@@ -132,6 +132,9 @@ func (v *Executor) leafText(x int64) string {
 		return syscall.Errno(v.values[-stackBase-x][1]).Error()
 	}
 	g, value := v.sentinelOf(x)
+	if g == nil {
+		panic(limitation("cannot call the Error method of " + v.dynamicType(x).String()))
+	}
 	if !value.hasText {
 		panic(limitation("the model does not know the text of the sentinel " + g.String()))
 	}
@@ -148,6 +151,11 @@ func (v *Executor) errorLabel(x int64) string {
 }
 
 func (v *Executor) leafLabel(x int64) string {
+	// A join can contain user-defined errors. Label them as we do
+	// direct arguments to Fatal, without running their Error methods.
+	if !v.builtinError(x) {
+		return "(" + v.dynamicType(x).String() + ")"
+	}
 	if g, value := v.sentinelOf(x); g != nil && !value.hasText {
 		return configName(v.program.root, g.Pkg.Pkg, g.Name())
 	}

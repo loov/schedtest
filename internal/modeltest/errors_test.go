@@ -437,3 +437,36 @@ func TestScalarErrorPanicText(t *testing.T) {
 		}
 	}
 }
+
+// A join may contain errors that the interpreter can label but cannot
+// print without running their Error methods.
+func TestJoinedCustomFailureText(t *testing.T) {
+	for i, want := range []string{"plainError)", "privateMessage)", "plainError)", "plainError)"} {
+		m, err := schedtest.CompileCase(i, func(s *schedtest.Scenario, i int) {
+			s.Go("join", func(a *schedtest.Actor) {
+				switch i {
+				case 0:
+					a.Fatal(errors.Join(&plainError{1}))
+				case 1:
+					a.Fatalf("%v", errors.Join(io.EOF, errors.Join(privateMessage("secret"))))
+				case 2:
+					panic(errors.Join((*plainError)(nil)))
+				case 3:
+					defer func() { panic(recover()) }()
+					panic(errors.Join(io.EOF, errors.Join(&plainError{1})))
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if i < 2 {
+			if v, ok := errors.AsType[schedtest.Violation](err); !ok || !strings.HasSuffix(v.Error(), want) {
+				t.Errorf("case %d: want violation ending in %q, got %v", i, want, err)
+			}
+		} else if f, ok := errors.AsType[schedtest.Fault](err); !ok || !strings.HasSuffix(f.Error(), want) {
+			t.Errorf("case %d: want panic ending in %q, got %v", i, want, err)
+		}
+	}
+}
