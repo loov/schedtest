@@ -59,7 +59,7 @@ type queue struct {
 	n         int
 }
 
-func use(f func()) {}
+func use(f func()) { f() }
 
 `
 

@@ -1135,6 +1135,25 @@ func (f *funcs) launcherBindings(v token.Pos) bool {
 	return true
 }
 
+// A local function variable with one unescaped binding has the
+// argument behavior of its initializer.
+func (f *funcs) callable(x ast.Expr) ast.Expr {
+	seen := map[token.Pos]bool{}
+	for {
+		id, _ := ast.Unparen(x).(*ast.Ident)
+		v, _ := f.info.Uses[id].(*types.Var)
+		if v == nil || v.Kind() != types.LocalVar || f.addressed[v.Pos()] || seen[v.Pos()] {
+			return x
+		}
+		values := f.values[v.Pos()]
+		if len(values) != 1 || values[0].element != nil || values[0].packed {
+			return x
+		}
+		seen[v.Pos()] = true
+		x = values[0].x
+	}
+}
+
 // unlockCalls passes to yield each method that releases a lock and can run
 // when n does: one that n calls directly or defers, or one in a function
 // value that n calls or passes to a call. A function value that n stores,
@@ -1163,10 +1182,21 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 		if runs {
 			f.run(call.Fun, yield)
 		}
-		for _, arg := range call.Args {
-			if runs {
-				f.run(arg, yield)
+		// Local bodies already follow calls through their bound
+		// parameters. Only opaque calls may invoke every argument.
+		target := f.callable(call.Fun)
+		_, literal := ast.Unparen(target).(*ast.FuncLit)
+		fn := typeutil.StaticCallee(f.info, &ast.CallExpr{Fun: target})
+		op := collection(fn)
+		if runs && !literal && (fn == nil || !f.localBody(fn)) {
+			args := f.assigned(call.Args)
+			for i, arg := range args {
+				if op == otherOp || op.invokes(i, len(args)) {
+					f.followValue(arg, nil, yield)
+				}
 			}
+		}
+		for _, arg := range call.Args {
 			f.unlockCalls(arg, yield)
 		}
 		// go and defer compute the function right away, too.
@@ -1199,10 +1229,15 @@ func rangeCalls(t types.Type) bool {
 	return true
 }
 
+func (f *funcs) localBody(fn *types.Func) bool {
+	decl := f.decls[fn.Pos()]
+	return fn.Pkg() == f.pkg && decl != nil && decl.Body != nil
+}
+
 // knownResult reports whether we can inspect the body or know the
 // returned value cannot invoke a stored callback.
 func (f *funcs) knownResult(fn *types.Func) bool {
-	if decl := f.decls[fn.Pos()]; fn.Pkg() == f.pkg && decl != nil && decl.Body != nil {
+	if f.localBody(fn) {
 		return true
 	}
 	if collection(fn.Origin()).iterator() {
@@ -1271,6 +1306,9 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 			f.results(x.Type, x.Body, path, yield)
 		}
 	case *ast.CallExpr:
+		if f.collectionTarget(f.callable(x.Fun)).iterator() {
+			return // range calls the iterator, not the callbacks it yields
+		}
 		// The function in the result can come from anywhere in the call.
 		if holdsFunc(f.bindingType(value)) {
 			// A recursive callback type can admit arbitrarily many

@@ -63,6 +63,22 @@ func (op collectionOp) callback() bool {
 	return false
 }
 
+// invokes reports which arguments a collection operation calls.
+// Functions held in ordinary elements are data until explicitly called.
+func (op collectionOp) invokes(i, n int) bool {
+	switch {
+	case op.callback():
+		return i == n-1
+	case op.collects():
+		return true // the iterator and any comparator
+	case op == insertMapOp || op == appendSeqOp:
+		return i == 1
+	case op == mutateOp:
+		return i == 1 // sort.Slice and sort.SliceStable
+	}
+	return false
+}
+
 func (op collectionOp) iterator() bool {
 	switch op {
 	case valuesOp, keysOp, pairsOp, indexedOp, chunksOp:
