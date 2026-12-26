@@ -340,6 +340,10 @@ When a type parameter supplies a field type, the check follows it
 through generic callers. If any argument supplies a lock, or if the
 possible arguments are unknown, the field counts as a mutex. This
 includes generic declarations that other packages can instantiate.
+Taking the address of a field counts as a write, even if the pointer only
+serves for reads. An address passed directly to a function of `sync/atomic`
+is an exception, so an `ensures` can use `atomic.LoadInt64(&c.n)` when no
+other code writes `c.n`. Reading `c.n` itself stays an error.
 The check looks at the fields that the `ensures` names, not at those
 that its helpers read. Each pointer, slice or map on the way counts as a
 field of its own, so `c.cur.id` also reads `c.cur`. A function that does
