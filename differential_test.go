@@ -686,10 +686,15 @@ func TestRandomWrongReductions(t *testing.T) {
 				}
 			}
 			_, err := m.Explore(Options{Compact: true, Verify: true})
-			if _, ok := err.(*Failure); !ok {
+			switch err.(type) {
+			case *verificationError, *planError:
 				blamed++
-			} else if err := q.checkReplay(err, 0); err != nil {
-				t.Errorf("seed %d: accepted a wrong reduction: %v\n%+v", seed, err, *q)
+			case *Failure:
+				if err := q.checkReplay(err, 0); err != nil {
+					t.Errorf("seed %d: accepted a wrong reduction: %v\n%+v", seed, err, *q)
+				}
+			default:
+				t.Fatalf("seed %d: want a reduction error or a reproducible failure, got %v", seed, err)
 			}
 		}
 	}
