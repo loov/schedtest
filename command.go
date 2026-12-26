@@ -49,6 +49,14 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 		prefix = f.script.context + ": "
 	}
 	r := command.Record{Package: startDir, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: prefix + failureSignature(f.Cause)}
+	if p, ok := find[*panicFailure](f.Cause); ok {
+		typ, err := recordedType(reflect.TypeOf(p.raw))
+		if err != nil {
+			t.Errorf("schedtest: cannot identify the panic type for replay: %v", err)
+			return
+		}
+		r.PanicType = typ
+	}
 	if command.Current.Legacy {
 		r.OldCause = prefix + oldSignature(f.Cause)
 	}
@@ -66,6 +74,82 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 	if e := r.Report(dir); e != nil {
 		t.Error(e)
 	}
+}
+
+// recordedType keeps the type used by samePanicType across test binaries.
+// Use import paths even inside unnamed types. Two packages can declare
+// types with the same package name and the same type name.
+func recordedType(t reflect.Type) (string, error) {
+	var err error
+	names := make(map[reflect.Type]string)
+	key := describeType(t, func(t reflect.Type) string {
+		if name, ok := names[t]; ok {
+			return name
+		}
+		name := t.PkgPath() + "." + t.Name()
+		if err == nil && mayBeLocal(t) {
+			var extra string
+			extra, err = localTypeKey(t)
+			name += extra
+		}
+		names[t] = name
+		return name
+	})
+	return key, err
+}
+
+// describeType includes the identity of every named component, even
+// inside anonymous fields and function signatures.
+func describeType(t reflect.Type, named func(reflect.Type) string) string {
+	if t == nil {
+		return "<nil>"
+	}
+	if name := t.Name(); name != "" {
+		if t.PkgPath() != "" {
+			return named(t)
+		}
+		return name
+	}
+	describe := func(t reflect.Type) string { return describeType(t, named) }
+	var b strings.Builder
+	switch t.Kind() {
+	case reflect.Pointer:
+		return "*" + describe(t.Elem())
+	case reflect.Slice:
+		return "[]" + describe(t.Elem())
+	case reflect.Array:
+		return fmt.Sprintf("[%d]%s", t.Len(), describe(t.Elem()))
+	case reflect.Chan:
+		return t.ChanDir().String() + "(" + describe(t.Elem()) + ")"
+	case reflect.Map:
+		return "map[" + describe(t.Key()) + "]" + describe(t.Elem())
+	case reflect.Struct:
+		b.WriteString("struct{")
+		for f := range t.Fields() {
+			fmt.Fprintf(&b, "%s.%s %t %s %q;", f.PkgPath, f.Name, f.Anonymous, describe(f.Type), f.Tag)
+		}
+		b.WriteByte('}')
+	case reflect.Interface:
+		b.WriteString("interface{")
+		for m := range t.Methods() {
+			fmt.Fprintf(&b, "%s.%s %s;", m.PkgPath, m.Name, describe(m.Type))
+		}
+		b.WriteByte('}')
+	case reflect.Func:
+		b.WriteString("func(")
+		for i := range t.NumIn() {
+			if t.IsVariadic() && i == t.NumIn()-1 {
+				b.WriteString("...")
+			}
+			b.WriteString(describe(t.In(i)) + ",")
+		}
+		b.WriteString(")(")
+		for i := range t.NumOut() {
+			b.WriteString(describe(t.Out(i)) + ",")
+		}
+		b.WriteByte(')')
+	}
+	return b.String()
 }
 
 // oldSignature is the cause recorded before failureSignature dropped

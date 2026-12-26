@@ -26,6 +26,7 @@ import (
 type Record struct {
 	Version                        int `json:",omitempty"` // zero for unversioned files that may use OldCause
 	Package, Test, Schedule, Cause string
+	PanicType                      string `json:",omitempty"` // absent in earlier records
 	Benchmark                      bool   `json:",omitempty"`
 	OldCause                       string `json:",omitempty"`
 	Requested                      string `json:",omitempty"` // schedule before minimization, only in reports

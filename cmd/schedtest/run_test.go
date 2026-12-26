@@ -446,3 +446,55 @@ func TestHits(t *testing.T){schedtest.Check(t,Hits,schedtest.Options{})}`
 		t.Error("changed source:", out)
 	}
 }
+
+// A saved replay must distinguish panic payloads with the same text.
+// Include two packages whose types have the same abbreviated spelling.
+func TestReplayPanicType(t *testing.T) {
+	module(t, "payload", map[string]string{
+		"a/item.go": "package item; type Code int",
+		"b/item.go": "package item; type Code int",
+		"panic_test.go": `package payload
+import("os";"testing"; "github.com/loov/schedtest"; a "example.test/payload/a"; b "example.test/payload/b")
+func TestBoom(t *testing.T) {
+ schedtest.Test(t, func(s *schedtest.Scenario) {
+  s.Go("boom", func(*schedtest.Actor) {
+   switch os.Getenv("PAYLOAD") {
+   case "a": panic([]a.Code{1})
+   case "b": panic([]b.Code{1})
+   case "text": panic("1")
+   default: panic(1)
+   }
+  })
+ }, schedtest.Options{})
+}`,
+	})
+	for _, pair := range [][2]string{{"number", "text"}, {"a", "b"}} {
+		path := pair[0] + ".json"
+		t.Setenv("PAYLOAD", pair[0])
+		if err := run([]string{"explore", "-out", path, "."}); exitCode(err) != 1 {
+			t.Fatal("expected panic", err)
+		}
+		if err := run([]string{"replay", path}); exitCode(err) != 1 {
+			t.Fatal("original panic did not reproduce", err)
+		}
+		t.Setenv("PAYLOAD", pair[1])
+		for _, mode := range []string{"replay", "minimize"} {
+			if err := run([]string{mode, "-out=", path}); exitCode(err) != statusNotReproduced {
+				t.Errorf("%s matched %s and %s: %v", mode, pair[0], pair[1], err)
+			}
+		}
+	}
+}
+
+func TestLegacyPanicType(t *testing.T) {
+	f := command.Record{Version: 1, Test: "Test", Cause: "panic: 1", Schedule: "0", PanicType: "int"}
+	legacy := f
+	legacy.PanicType = ""
+	if !reproduces(f, legacy) || reproduces(legacy, f) {
+		t.Fatal("only a saved record without a panic type can match by text alone")
+	}
+	legacy.Version = 0
+	if !reproduces(f, legacy) {
+		t.Fatal("unversioned record did not match")
+	}
+}

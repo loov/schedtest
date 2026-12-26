@@ -326,6 +326,15 @@ func summarize(ctx context.Context, kill <-chan struct{}, messages io.Writer, bi
 	return proctree.RunKill(cmd, kill)
 }
 
+// reproduces compares the requested schedule before minimization. A
+// record without a panic type uses the text-only match of older releases.
+func reproduces(f, want command.Record) bool {
+	return f.Test == want.Test && f.Package == want.Package &&
+		cmp.Or(f.Requested, f.Schedule) == want.Schedule &&
+		(want.PanicType == "" || f.PanicType == want.PanicType) &&
+		(f.Cause == want.Cause || want.Version == 0 && f.OldCause == want.Cause)
+}
+
 // finish prints the failures of a run and saves the one that replay asks
 // for, or the first when exploring. result is the error of go test. lost
 // tells that records are missing.
@@ -336,8 +345,7 @@ func finish(messages io.Writer, records []command.Record, replay *command.Record
 	defer func() { err = errors.Join(err, w.Flush()) }()
 	chosen := -1
 	for i, f := range records {
-		if replay == nil || f.Test == replay.Test && f.Package == replay.Package &&
-			cmp.Or(f.Requested, f.Schedule) == replay.Schedule && (f.Cause == replay.Cause || replay.Version == 0 && f.OldCause == replay.Cause) {
+		if replay == nil || reproduces(f, *replay) {
 			chosen = i
 			break
 		}
@@ -436,7 +444,7 @@ func collect(build gosource.Build, dir string) ([]command.Record, error) {
 		records = append(records, f)
 	}
 	slices.SortFunc(records, func(a, b command.Record) int {
-		return cmp.Or(cmp.Compare(a.Package, b.Package), cmp.Compare(a.Test, b.Test), cmp.Compare(a.Cause, b.Cause), cmp.Compare(a.Schedule, b.Schedule))
+		return cmp.Or(cmp.Compare(a.Package, b.Package), cmp.Compare(a.Test, b.Test), cmp.Compare(a.Cause, b.Cause), cmp.Compare(a.PanicType, b.PanicType), cmp.Compare(a.Schedule, b.Schedule))
 	})
 	return records, errors.Join(errs...)
 }
