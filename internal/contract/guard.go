@@ -606,10 +606,12 @@ func (c *Rewriter) guardedPaths(info *types.Info, x ast.Expr, skip int, aliases 
 	}
 }
 
-// holdsMutex reports whether a field of st is a mutex or a pointer to one.
-// It counts a sync.Locker and a type of the program with a method that
-// locks or unlocks. A field that points to a struct with an embedded mutex
-// is not a mutex of st but leads to another object, unless st embeds it too.
+// holdsMutex reports whether st holds a mutex or a pointer to one, also
+// in a struct or array stored inside st. It counts a sync.Locker, a
+// sync.Cond, a slice or map of locks and a type of the program with a
+// method that locks or unlocks. A field that points to a struct with an
+// embedded mutex is not a mutex of st but leads to another object, unless
+// st embeds it too. So do the structs in a slice or map.
 func (c *Rewriter) holdsMutex(st *types.Struct) bool {
 	for f := range st.Fields() {
 		if c.mutexType(f.Type(), f.Embedded()) {
@@ -629,8 +631,9 @@ func (c *Rewriter) mutexType(t types.Type, embedded bool) bool {
 	}
 	var seen map[key]bool
 	known := false
-	var visit func(types.Type, bool) bool
-	visit = func(t types.Type, pointer bool) bool {
+	// away is set for the elements of a slice or map.
+	var visit func(t types.Type, pointer, embedded, away bool) bool
+	visit = func(t types.Type, pointer, embedded, away bool) bool {
 		if ptr, ok := t.Underlying().(*types.Pointer); ok {
 			if pointer {
 				known = true
@@ -640,13 +643,39 @@ func (c *Rewriter) mutexType(t types.Type, embedded bool) bool {
 		}
 		for _, name := range []string{"Lock", "Unlock", "RLock", "RUnlock"} {
 			method, index, _ := types.LookupFieldOrMethod(t, true, nil, name)
-			if method != nil && lockSignature(method) && (len(index) == 1 || !pointer || embedded) {
+			if method != nil && lockSignature(method) && (len(index) == 1 || !pointer && !away || embedded) {
 				return true
 			}
 		}
 		p, ok := types.Unalias(t).(*types.TypeParam)
 		if !ok {
 			known = true
+			switch {
+			case syncType(t) != "":
+				// The others guard only their own state.
+				return syncType(t) == "sync.Cond"
+			case pointer:
+				return false
+			}
+			switch u := t.Underlying().(type) {
+			case *types.Struct:
+				for f := range u.Fields() {
+					if !away && visit(f.Type(), false, f.Embedded(), false) {
+						return true
+					}
+				}
+			case *types.Array:
+				return visit(u.Elem(), false, false, away)
+			case *types.Slice, *types.Map:
+				// An element that is a container again could be the
+				// type itself, as in type tree []tree.
+				elem := u.(elementType).Elem()
+				switch elem.Underlying().(type) {
+				case *types.Slice, *types.Map:
+					return false
+				}
+				return visit(elem, false, false, true)
+			}
 			return false
 		}
 		k := key{p, pointer}
@@ -662,13 +691,13 @@ func (c *Rewriter) mutexType(t types.Type, embedded bool) bool {
 			return true
 		}
 		for _, arg := range args {
-			if visit(arg, pointer) {
+			if visit(arg, pointer, embedded, away) {
 				return true
 			}
 		}
 		return false
 	}
-	return visit(t, false) || !known
+	return visit(t, false, embedded, false) || !known
 }
 
 // typeArguments follows the instances visible to the package. Exported

@@ -329,8 +329,11 @@ The model rejects a program when:
 
 A field counts as guarded when an assignment in the package writes it
 and a struct value around it holds a mutex or a pointer to one, so
-`c.stats.n` is guarded when `c` has one. In `cursor{in *list; at int}`,
-where `list` embeds a mutex, that mutex guards the list and not `at`.
+`c.stats.n` is guarded when `c` has one. The mutex can be in a struct or
+array inside that value. A `sync.Cond` and a slice or map of mutexes count
+too. In `cursor{in *list; at int}`, where `list` embeds a mutex, that mutex
+guards the list and not `at`. The same goes for the structs in a slice or
+map.
 A type with a method `Lock`, `Unlock`, `RLock` or `RUnlock` like the one
 in `sync` counts as a mutex, even if it has only one of them.
 When a type parameter supplies a field type, the check follows it
