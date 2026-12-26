@@ -99,10 +99,11 @@ func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 	}
 	elem := x.Type().Underlying().(*types.Pointer).Elem()
 	bytes := gcSizes.Sizeof(elem)
-	// Even the lowest legal Go address must leave room for the view.
-	const minLegalPointer = 4096 // runtime.minLegalPointer
+	// Tracked Go allocations start beyond the first heap page. The
+	// runtime's smaller minLegalPointer also allows non-Go addresses.
+	const pageSize = 1 << 13 // internal/runtime/gc.PageShift
 	hi, span := bits.Mul(uint(n), uint(bytes))
-	if hi != 0 || span > ^uint(minLegalPointer-1) {
+	if hi != 0 || span > ^uint(pageSize-1) {
 		panic(runtimeError("runtime error: unsafe.Slice: len out of range"))
 	}
 	if bytes == 0 {
@@ -122,6 +123,9 @@ func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 			panic(limitation("unsafe.Slice pointer is not at an element boundary"))
 		}
 		if n > (obj.base+obj.size-base)/size {
+			if span > math.MaxInt {
+				panic(limitation("unsafe.Slice overflow depends on the native address"))
+			}
 			panic(fmt.Sprintf("unsafe.Slice length %d runs past the end of the allocation", n))
 		}
 		if n == 0 {
