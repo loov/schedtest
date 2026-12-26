@@ -136,3 +136,61 @@ func TestSelectCannotPark(t *testing.T) {
 	}
 	outcomes(t, setup, true)
 }
+
+func TestBufferedHandoff(t *testing.T) {
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"empty": func(s *schedtest.Scenario) {
+			ch := make(chan int, 1)
+			s.Go("recv", func(*schedtest.Actor) {
+				if x, ok := <-ch; !ok || x != 7 {
+					panic("missed send")
+				}
+			})
+			s.Go("send", func(a *schedtest.Actor) {
+				ch <- 7
+				if len(ch) == 0 {
+					a.Step("out/direct")
+				} else {
+					a.Step("out/queued")
+				}
+			})
+		},
+		"full": func(s *schedtest.Scenario) {
+			ch := make(chan int, 2)
+			ch <- 1
+			ch <- 2
+			s.Go("send", func(*schedtest.Actor) {
+				select {
+				case ch <- 3:
+				case <-chan int(nil):
+				}
+			})
+			s.Go("recv", func(a *schedtest.Actor) {
+				select {
+				case x, ok := <-ch:
+					if !ok || x != 1 {
+						panic("head")
+					}
+				default:
+					panic("ready")
+				}
+				if len(ch) == 2 {
+					a.Step("out/direct")
+				} else {
+					a.Step("out/queued")
+				}
+				if <-ch != 2 || <-ch != 3 {
+					panic("fifo")
+				}
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := outcomes(t, setup, true)
+			if !got["direct "] || !got["queued "] {
+				t.Errorf("got %v", got)
+			}
+			schedtest.Check(t, setup, schedtest.Options{Verify: true})
+		})
+	}
+}

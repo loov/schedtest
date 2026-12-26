@@ -91,9 +91,7 @@ func (s *image) parkedAccess(t *thread) Access {
 			a.Read |= resourceBit(c.addr+1) | resourceBit(c.addr+2)
 			// A rendezvous can update two actors and withdraw all cases of
 			// the peer's select. Compare both orders before commuting it.
-			if s.load(c.addr) == 0 {
-				a.Probe = true
-			}
+			a.Probe = true
 		}
 	}
 	return a

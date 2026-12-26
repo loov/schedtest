@@ -123,7 +123,11 @@ func (v *Executor) transfers(ready []transfer) []transfer {
 		if v.immediate(c) {
 			ready = append(ready, transfer{op: c})
 			immediate = true
-		} else if v.Load(c.addr) == 0 {
+		}
+		// On an open channel, a reader can already be waiting only
+		// on an empty buffer, and a writer only on a full one.
+		n := v.Load(c.addr + 2)
+		if v.Load(c.addr+1) == 0 && (c.send && n == 0 || !c.send && n == v.Load(c.addr)) {
 			for j := range v.actors {
 				t := &v.actors[j]
 				if t.variants != communication || t == v.t {
@@ -177,13 +181,7 @@ func (v *Executor) delivered(c endpoint, x int64, ok bool) {
 func (v *Executor) communicate() bool {
 	if !v.runsIn(inSetup) && v.park("channel", communication) {
 		if v.tracking != nil {
-			var buf [4]endpoint
-			cases, _ := v.endpoints(buf[:0])
-			for _, c := range cases {
-				if c.addr != 0 && v.load(c.addr) == 0 {
-					v.tracking.Probe = true
-				}
-			}
+			v.tracking.Probe = true
 		}
 		return true
 	}
@@ -212,6 +210,10 @@ func (v *Executor) communicate() bool {
 		x := c.value
 		if !c.send {
 			x = r.other.value
+			if n := v.Load(c.addr + 2); n != 0 {
+				// Take the oldest value and refill from the parked sender.
+				x = v.dequeue(c.addr, n, x)
+			}
 		}
 		*r.peer = r.peer.clone()
 		peer := Executor{image: v.image, t: r.peer}
@@ -232,11 +234,7 @@ func (v *Executor) communicate() bool {
 			v.Store(a+3+n, c.value)
 			v.Store(a+2, n+1)
 		} else if n > 0 {
-			x, ok = v.Load(a+3), true
-			for j := int64(1); j < n; j++ {
-				v.Store(a+2+j, v.Load(a+3+j))
-			}
-			v.Store(a+2+n, 0)
+			x, ok = v.dequeue(a, n, 0), true
 			v.Store(a+2, n-1)
 		} else {
 			// Nobody can tell that a closed channel had a receiver,
@@ -246,6 +244,16 @@ func (v *Executor) communicate() bool {
 	}
 	v.delivered(c, x, ok)
 	return false
+}
+
+// dequeue takes the head and fills the last slot with tail.
+func (v *Executor) dequeue(a, n, tail int64) int64 {
+	x := v.Load(a + 3)
+	for j := int64(1); j < n; j++ {
+		v.Store(a+2+j, v.Load(a+3+j))
+	}
+	v.Store(a+2+n, tail)
+	return x
 }
 
 // channelOp recognizes sends, receives and selects that can suspend the
