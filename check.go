@@ -15,12 +15,12 @@ type registeredPlan interface {
 	Replay(*testing.T, Options) Stats
 }
 
-var plans sync.Map
+var plans sync.Map // key by closure identity, as in observer
 
 // RegisterPlan associates a generated constructor with its named scenario.
 // Generated test files call it during initialization.
 func RegisterPlan[Snapshot comparable](setup func(*Scenario), build func() Plan[Snapshot]) {
-	key := reflect.ValueOf(setup).Pointer()
+	key := reflect.ValueOf(setup)
 	if _, loaded := plans.LoadOrStore(key, func() registeredPlan { return build() }); loaded {
 		panic("schedtest: duplicate scenario plan")
 	}
@@ -29,7 +29,7 @@ func RegisterPlan[Snapshot comparable](setup func(*Scenario), build func() Plan[
 // lookupPlan builds a fresh plan for setup or returns nil if no generator
 // registered it.
 func lookupPlan(setup func(*Scenario)) registeredPlan {
-	build, ok := plans.Load(reflect.ValueOf(setup).Pointer())
+	build, ok := plans.Load(reflect.ValueOf(setup))
 	if !ok {
 		return nil
 	}
