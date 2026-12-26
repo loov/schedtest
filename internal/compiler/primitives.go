@@ -134,10 +134,10 @@ func (p *program) primitive(call *ast.CallExpr, lhs []ast.Expr, next int) (int, 
 // actor ends, not when the function returns.
 func (p *program) oneStep(call *ast.CallExpr, start int, what string) {
 	for _, op := range p.code[start:] {
-		if op.deferred {
+		if op.sync == deferUnlock {
 			p.fail(call, what+" cannot use defer")
 		}
-		if op.gate() || op.method != "" || op.invoke != nil {
+		if op.gate() || op.sync != notSync || op.invoke != nil {
 			p.fail(call, what+" must finish within one step")
 		}
 	}

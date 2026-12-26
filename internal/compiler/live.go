@@ -9,7 +9,7 @@ import (
 // gate reports whether the scheduler can suspend the actor at this
 // instruction.
 func (i instruction) gate() bool {
-	return i.variants > 0 || i.acquire || i.wait || i.method == "Signal"
+	return i.variants > 0 || i.sync.gate()
 }
 
 // liveness propagates reads backward to separate saved locals from step-local

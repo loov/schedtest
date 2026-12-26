@@ -20,15 +20,13 @@ type instruction struct {
 	cases                  []communication
 	appendValue            bool
 	site                   string
-	acquire, wait          bool
-	method                 string
+	sync                   syncKind
 	live                   map[string]bool
 	defs                   []string
 	write                  string
 	target, rhs, condition *operand
 	op                     token.Token
 	receiver               string
-	deferred               bool
 	panics                 bool
 	reads                  []string
 	stmt, test             string
@@ -88,7 +86,7 @@ func (p *program) validate(root ast.Node) {
 		p.fail(root, "empty actor")
 	}
 	first := p.code[p.entry]
-	if first.variants == 0 && !first.acquire {
+	if first.variants == 0 && first.sync != lockMutex {
 		p.fail(root, "actor must begin with Step, Choose or Lock")
 	}
 	p.checkCycles(root)
@@ -440,14 +438,9 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 				return p.function(helper, next)
 			}
 		}
-		i.stmt = p.syncCall(call)
+		i.stmt, i.sync = p.syncCall(call)
 		i.receiver = ast.Unparen(call.Fun.(*ast.SelectorExpr).X).(*ast.SelectorExpr).Sel.Name
-		i.method = call.Fun.(*ast.SelectorExpr).Sel.Name
-		switch i.method {
-		case "Lock":
-			i.acquire = true
-		case "Wait":
-			i.wait = true
+		if i.sync == waitCond {
 			// RWMutex.Lock announces the writer before it competes, so a
 			// notified waiter first requests the lock, then takes it.
 			l := p.lockers[i.receiver]
@@ -476,8 +469,9 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		if !ok || sel.Sel.Name != "Unlock" && sel.Sel.Name != "RUnlock" {
 			p.fail(st, "expected deferred unlock")
 		}
-		i.stmt = "defer " + p.syncCall(x.Call)
-		i.deferred = true
+		unlock, _ := p.syncCall(x.Call)
+		i.stmt = "defer " + unlock
+		i.sync = deferUnlock
 		i.receiver = ast.Unparen(sel.X).(*ast.SelectorExpr).Sel.Name
 	default:
 		p.fail(st, "unsupported actor statement")
@@ -486,22 +480,28 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 }
 
 // syncCall recognizes a no-argument synchronization call on a world field.
-func (p *program) syncCall(call *ast.CallExpr) string {
+func (p *program) syncCall(call *ast.CallExpr) (string, syncKind) {
 	if sel, ok := call.Fun.(*ast.SelectorExpr); ok && len(call.Args) == 0 {
 		if receiver, ok := ast.Unparen(sel.X).(*ast.SelectorExpr); ok && p.identity(receiver.X) == "w" {
 			method := sel.Sel.Name
 			prefix := "w." + receiver.Sel.Name + "." + method
 			// Match the receiver type too: a user type can have an Unlock method.
 			switch syncType(p.typeOf(receiver)) + "." + method {
-			case "sync.Mutex.Lock", "sync.Cond.Wait", "sync.Cond.Signal":
-				return prefix + "(a)"
-			case "sync.Mutex.Unlock", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock", "sync.Cond.Broadcast":
-				return prefix + "()"
+			case "sync.Mutex.Lock":
+				return prefix + "(a)", lockMutex
+			case "sync.Cond.Wait":
+				return prefix + "(a)", waitCond
+			case "sync.Cond.Signal":
+				return prefix + "(a)", signalCond
+			case "sync.Mutex.Unlock", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
+				return prefix + "()", unlockLock
+			case "sync.Cond.Broadcast":
+				return prefix + "()", broadcastCond
 			}
 		}
 	}
 	p.fail(call, "unsupported call")
-	return ""
+	return "", notSync
 }
 
 // checkCycles rejects paths that can loop without yielding and keep
@@ -518,7 +518,7 @@ func (p *program) checkCycles(root ast.Node) {
 		}
 		seen[pc] = 1
 		i := p.code[pc]
-		if i.variants == 0 && !i.acquire && !i.wait {
+		if i.variants == 0 && i.sync != lockMutex && i.sync != waitCond {
 			visit(i.next)
 			if i.condition != nil {
 				visit(i.other)

@@ -9,6 +9,38 @@ import (
 	"strings"
 )
 
+// syncKind says which operation on a lock or condition of the world an
+// instruction performs. Every switch over it lists all kinds that can reach
+// it, so a new one fails until each place handles it.
+type syncKind uint8
+
+const (
+	notSync syncKind = iota // anything else, including the gates of primitive
+	lockMutex
+	unlockLock
+	deferUnlock // unlocks when the actor returns
+	waitCond
+	signalCond
+	broadcastCond
+)
+
+// gate reports whether the scheduler can suspend the actor at the operation.
+func (k syncKind) gate() bool {
+	switch k {
+	case lockMutex, waitCond, signalCond:
+		return true
+	case notSync, unlockLock, deferUnlock, broadcastCond:
+		return false
+	}
+	panic(k.unexpected("gate"))
+}
+
+// unexpected describes a kind that the generated code named by what does
+// not cover.
+func (k syncKind) unexpected(what string) string {
+	return fmt.Sprintf("schedgen: no %s for synchronization kind %d", what, k)
+}
+
 // snapshot names the copyable form of the shared world.
 func (p *program) snapshot() string {
 	if p.controlled {
@@ -78,10 +110,12 @@ func (p *program) syncOffer(i instruction) string {
 	if i.ready != "" {
 		return "return " + i.label + "," + i.ready
 	}
-	switch i.method {
-	case "Lock":
+	switch i.sync {
+	case notSync:
+		return fmt.Sprintf("return %s,%d", i.label, i.variants)
+	case lockMutex:
 		return fmt.Sprintf("return %q,%s.Ready()", "lock "+i.receiver, "w."+i.receiver)
-	case "Wait":
+	case waitCond:
 		// A write locker only needs the notification here. Its lock
 		// gate follows.
 		l, m := p.lockers[i.receiver], p.held(i.receiver)
@@ -92,7 +126,7 @@ func (p *program) syncOffer(i instruction) string {
 			m = "false"
 		}
 		return fmt.Sprintf("return %q,w.%s.Ready(%s,id)", "reacquire "+i.receiver, i.receiver, m)
-	case "Signal":
+	case signalCond:
 		count := fmt.Sprintf("w.%s.Count(%s)", i.receiver, p.held(i.receiver))
 		if p.lockers[i.receiver].read {
 			// Another reader may wake every waiter while Signal is parked.
@@ -100,7 +134,7 @@ func (p *program) syncOffer(i instruction) string {
 		}
 		return fmt.Sprintf("return %q,%s", "signal "+i.receiver, count)
 	}
-	return fmt.Sprintf("return %s,%d", i.label, i.variants)
+	panic(i.sync.unexpected("offer"))
 }
 
 // writeResumeHeader starts a resume method with an actor ID when the operation
@@ -132,10 +166,11 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 			continue
 		}
 		fmt.Fprintf(b, "case %d:\n", p.pc(pc))
-		switch i.method {
-		case "Lock":
+		switch i.sync {
+		case notSync:
+		case lockMutex:
 			i.stmt = "w." + i.receiver + ".Lock()"
-		case "Wait":
+		case waitCond:
 			l := p.lockers[i.receiver]
 			switch {
 			case l.read:
@@ -145,8 +180,10 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 			default:
 				i.stmt = "w." + l.field + ".Lock()"
 			}
-		case "Signal":
+		case signalCond:
 			i.stmt = fmt.Sprintf("w.%s.Signal(%s,variant)", i.receiver, p.held(i.receiver))
+		default:
+			panic(i.sync.unexpected("resumption"))
 		}
 		i.next = p.pc(i.next)
 		i.writeAction(b)
@@ -157,8 +194,9 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 		fmt.Fprintf(b, "case %d:\n", p.pc(pc))
 		if i.gate() {
 			p.clearDead(b, i)
-			switch i.method {
-			case "Wait":
+			switch i.sync {
+			case notSync, lockMutex:
+			case waitCond:
 				switch l := p.lockers[i.receiver]; {
 				case l.read:
 					fmt.Fprintf(b, "w.%s.RUnlock()\nw.%s.Add(id)\n", l.field, i.receiver)
@@ -167,20 +205,25 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 				default:
 					fmt.Fprintf(b, "w.%s.Wait(&w.%s,id)\n", i.receiver, l.field)
 				}
-			case "Signal":
+			case signalCond:
 				m := p.held(i.receiver)
 				fmt.Fprintf(b, "if w.%s.Count(%s)>1{return}\nw.%s.Signal(%s,0)\nf.PC=%d\n", i.receiver, m, i.receiver, m, p.pc(i.next))
 				continue
+			default:
+				panic(i.sync.unexpected("suspension"))
 			}
 			b.WriteString("return\n")
 			continue
 		}
-		if i.deferred {
+		switch i.sync {
+		case notSync, unlockLock:
+		case deferUnlock:
 			unlock = i.stmt[len("defer "):]
 			i.stmt = ""
-		}
-		if i.method == "Broadcast" {
+		case broadcastCond:
 			i.stmt = fmt.Sprintf("w.%s.Broadcast(%s)", i.receiver, p.held(i.receiver))
+		default:
+			panic(i.sync.unexpected("action"))
 		}
 		i.next, i.other = p.pc(i.next), p.pc(i.other)
 		i.writeAction(b)
