@@ -96,8 +96,9 @@ func TestNativeJSONReach(t *testing.T) {
 		{name: "unmarshal does not marshal", decl: val, setup: "v := new(Val)", body: "json.Unmarshal([]byte(`{}`), v)"},
 		{name: "unmarshal without an address", decl: item, setup: "var v []Item", body: "json.Unmarshal([]byte(`[{}]`), v)"},
 
-		{name: "error of a method", decl: "type Fault struct{}\nfunc (Fault) Error() string { return `` }\nfunc (Fault) Is(error) bool " + lockedBody + "return false }\ntype Bad struct{}\nfunc (Bad) MarshalJSON() ([]byte, error) { return nil, Fault{} }\nfunc (*Bad) UnmarshalJSON([]byte) error { return Fault{} }\n", setup: "var v Bad", body: "json.Marshal(v)"},
-		{name: "unmarshal error of a method", decl: "type Fault struct{}\nfunc (Fault) Error() string { return `` }\nfunc (Fault) Unwrap() error " + lockedBody + "return nil }\ntype Bad struct{}\nfunc (*Bad) UnmarshalJSON([]byte) error { return Fault{} }\n", setup: "v := new(Bad)", body: "json.Unmarshal([]byte(`1`), v)"},
+		// Only the version behind encoding/json/v2 asks about the error.
+		{name: "error of a method", decl: "type Fault struct{}\nfunc (Fault) Error() string { return `` }\nfunc (Fault) Is(error) bool " + lockedBody + "return false }\ntype Bad struct{}\nfunc (Bad) MarshalJSON() ([]byte, error) { return nil, Fault{} }\nfunc (*Bad) UnmarshalJSON([]byte) error { return Fault{} }\n", setup: "var v Bad", body: "json.Marshal(v)", may: true},
+		{name: "unmarshal error of a method", decl: "type Fault struct{}\nfunc (Fault) Error() string { return `` }\nfunc (Fault) Unwrap() error " + lockedBody + "return nil }\ntype Bad struct{}\nfunc (*Bad) UnmarshalJSON([]byte) error { return Fault{} }\n", setup: "v := new(Bad)", body: "json.Unmarshal([]byte(`1`), v)", may: true},
 		{name: "error of another method", decl: "type Fault struct{}\nfunc (Fault) Error() string { return `` }\nfunc (Fault) Is(error) bool " + lockedBody + "return false }\n", setup: "v := []int{1}", body: "json.Marshal(v)"},
 		{name: "error instead of a call", decl: item, setup: "var v *Item", body: "json.Marshal(v)", may: true},
 	})

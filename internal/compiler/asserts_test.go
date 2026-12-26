@@ -51,7 +51,10 @@ func TestAssertedMethods(t *testing.T) {
 	fs := token.NewFileSet()
 	files := map[string][]*ast.File{}
 	var all []*ast.File
-	paths := append(slices.Sorted(maps.Keys(asserts)), "encoding/json/v2")
+	paths := slices.Sorted(maps.Keys(asserts))
+	if _, err := gosource.Resolve(".", "encoding/json/v2"); err == nil {
+		paths = append(paths, "encoding/json/v2") // Go 1.26 leaves it out
+	}
 	for _, path := range paths {
 		pkg, err := gosource.Resolve(".", path)
 		if err != nil {
@@ -150,7 +153,7 @@ func TestAssertedMethods(t *testing.T) {
 		}
 	}
 	for at := range exceptions {
-		if !used[at] {
+		if !used[at] && slices.Contains(paths, at.path) {
 			t.Errorf("%s does not look for %s any more", at.path, at.name)
 		}
 	}
