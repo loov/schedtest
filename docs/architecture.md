@@ -54,7 +54,7 @@ Before type checking, `internal/contract` turns the
 [contract](contracts.md) comments of a package into Go code that calls
 interpreter intrinsics.
 
-## Why keep three runners?
+## What the three runners do today
 
 Native tests check the actual runtime and external dependencies. A
 failure in the interpreter can be compared with the same setup on Go.
@@ -85,12 +85,12 @@ plan. Replay repeats the steps leading to each branch, so it takes more
 steps for the same states. `TestGenerated` checks the counts in this
 table.
 
-Use SSA for new support for ordinary Go methods. Keep the generator for
-fixed layouts. Its direct field accesses and typed copies still pay off
-on this example. Before replacing its source front end, an SSA backend
-would need to preserve channel and select behavior, replay numbering
-and compact rollback. Compare the same schedules and final states before
-comparing speed.
+The [research plan for one compiled SSA backend](compiled-overlay.md)
+aims to retire both `schedgen` and the interpreter while matching the
+speed of generated plans and supporting most of Go. Today's plans give
+us a baseline for direct field access, typed copies and compact rollback.
+The interpreter provides a reference for dynamic state, scheduling
+and replay during migration.
 
 ## Interpreted reductions
 
