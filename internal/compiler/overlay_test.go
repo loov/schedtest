@@ -437,7 +437,7 @@ func TestX(t *testing.T) {
 	}, sched.Options{})
 }
 `)
-	if err != nil || !strings.Contains(out, `c.Enter("Box.Add",func(_schedState *sched.State){`) || !strings.Contains(out, `_schedState.Uint64(uint64(n))`) || !strings.Contains(out, `_schedState.Uint64(uint64(_sched0))`) {
+	if err != nil || !strings.Contains(out, `_schedActor:=c;`) || !strings.Contains(out, `_schedActor.Enter("Box.Add",func(_schedState *sched.State){`) || !strings.Contains(out, `_schedState.Uint64(uint64(n))`) || !strings.Contains(out, `_schedState.Uint64(uint64(_sched0))`) {
 		t.Fatal(err, out)
 	}
 }
@@ -922,5 +922,40 @@ func model(s *schedtest.Scenario) {
 				t.Fatalf("want shadow diagnostic, got %v", err)
 			}
 		})
+	}
+}
+
+// The native gate belongs to the actor even if its parameter later changes.
+func TestNativeActorCapture(t *testing.T) {
+	overlayModule(t, map[string]string{
+		"number/number.go": "package _sched_Actor\nconst One=1\n",
+		"box.go":           overlayBox,
+		"box_test.go": `package box
+import ("testing"; st "github.com/loov/schedtest"; "example.test/overlay/number")
+func clearPtr[T any](p **T){ *p=nil }
+//schedtest:native
+func TestActor(t *testing.T){
+ for name, run := range map[string]func(*Box) func(*st.Actor){
+  "direct":func(b *Box) func(*st.Actor){return func(a *st.Actor){b.Add(_sched_Actor.One); a=nil; b.Add(2)}},
+  "deferred":func(b *Box) func(*st.Actor){return func(a *st.Actor){b.Add(1); defer b.Add(2); a=nil}},
+  "address":func(b *Box) func(*st.Actor){return func(a *st.Actor){_schedActor:=&a; clearPtr(_schedActor); b.Add(3)}},
+ } {
+  t.Run(name,func(t *testing.T){
+   var b *Box
+   st.Search(t,func(r *st.Run){
+    b=new(Box)
+    r.Go(run(b))
+   },st.Options{})
+   if b.n!=3 {t.Fatalf("sum = %d",b.n)}
+  })
+ }
+}
+`,
+	})
+	if out, err := exec.Command("go", "test", "-count=1", ".").CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	if out, err := testOverlay(t); err != nil {
+		t.Fatal(err, out)
 	}
 }

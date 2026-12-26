@@ -53,13 +53,11 @@ func (s *source) nativeReach() *nativeReach {
 	// One prefix for the whole package keeps wrapper names clear of every
 	// identifier in the package.
 	prefix := "_sched"
-	for collision := true; collision; {
-		collision = false
-		for id := range s.info.Defs {
-			if strings.HasPrefix(id.Name, prefix) {
-				collision = true
+	// Implicit import names appear in Uses but not Defs.
+	for _, names := range []map[*ast.Ident]types.Object{s.info.Defs, s.info.Uses} {
+		for id := range names {
+			for strings.HasPrefix(id.Name, prefix) {
 				prefix += "_"
-				break
 			}
 		}
 	}

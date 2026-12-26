@@ -15,7 +15,7 @@ func nativeFile(file *ast.File) bool {
 	return slices.ContainsFunc(file.Comments, func(group *ast.CommentGroup) bool { return marked(group, "native") })
 }
 
-// nativeCalls replaces just the callee and opening parenthesis. The receiver
+// nativeCalls saves the actor and wraps native calls. The receiver
 // and arguments still run once in order before the gate. Preserving line
 // numbers lets schedtest.Check find inline scenarios.
 func (reach *nativeReach) nativeCalls(file *ast.File, data []byte) []byte {
@@ -47,6 +47,14 @@ func (reach *nativeReach) nativeCalls(file *ast.File, data []byte) []byte {
 					return true
 				}
 				if a := s.actorParam(n); a != nil {
+					// The parameter can change before a call or while a
+					// deferred call waits. Keep the gate from actor entry.
+					if a.Name() != "" && a.Name() != "_" {
+						start := s.fs.Position(n.Body.Lbrace).Offset + 1
+						out.Write(data[offset:start])
+						fmt.Fprintf(&out, "%[1]sActor:=%s;_=%[1]sActor;", prefix, a.Name())
+						offset = start
+					}
 					walk(n, n, a, nested)
 					return false
 				}
@@ -142,7 +150,7 @@ func (reach *nativeReach) nativeCalls(file *ast.File, data []byte) []byte {
 		})
 	}
 	walk(file, nil, nil, false)
-	if offset == 0 {
+	if len(stepped) == 0 {
 		s.fail(file, "no direct calls to methods that synchronize inside native actors")
 	}
 	out.Write(data[offset:])
@@ -208,8 +216,8 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 		s.fail(recv, "native overlay requires a non-generic pointer method without variadic parameters")
 	}
 	scope := s.info.Scopes[lit.Type].Innermost(recv.Pos())
-	if _, obj := scope.LookupParent(actor.Name(), recv.Pos()); obj != actor {
-		s.fail(recv, "name the actor parameter and keep it in scope")
+	if actor.Name() == "" || actor.Name() == "_" {
+		s.fail(recv, "name the actor parameter")
 	}
 	// The wrapper is spliced in at the call, so each package must be
 	// reachable by its import name at that position.
@@ -292,7 +300,7 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 	// Match the labels of generated native wrappers, which do not depend
 	// on how the test spells the receiver type.
 	label := types.Unalias(ptr.Elem()).(*types.Named).Obj().Name() + "." + method.Name()
-	fmt.Fprintf(out, ")(%s){defer %s.Enter(%q,func(%sState *%s.State){%s})();", strings.Join(results, ","), actor.Name(), label, prefix, pkgName("github.com/loov/schedtest"), encode.String())
+	fmt.Fprintf(out, ")(%s){defer %sActor.Enter(%q,func(%sState *%s.State){%s})();", strings.Join(results, ","), prefix, label, prefix, pkgName("github.com/loov/schedtest"), encode.String())
 	if len(results) > 0 {
 		out.WriteString("return ")
 	}
