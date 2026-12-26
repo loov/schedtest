@@ -585,7 +585,7 @@ func find(slots []int, id worker) bool {
 }
 
 func TestSources(t *testing.T) {
-	correct, accepted, failing, ordered := 0, 0, 0, 0
+	correct, accepted, failing, ordered, dropped := 0, 0, 0, 0, 0
 	for i, setup := range all {
 		m, err := config.Compile(setup)
 		if err != nil {
@@ -597,6 +597,9 @@ func TestSources(t *testing.T) {
 		refused := err != nil && strings.Contains(err.Error(), "symmetry unavailable")
 		if !refused && (err == nil) != (full == nil) {
 			t.Errorf("program %d: %v\nfull search: %v", i, err, full)
+		}
+		if got.SymmetryDropped != "" {
+			dropped++
 		}
 		if got.SymmetryDropped != "" && full == nil {
 			t.Errorf("program %d: %s, full search %v", i, got.SymmetryDropped, full)
@@ -622,7 +625,7 @@ func TestSources(t *testing.T) {
 			correct++
 		}
 	}
-	t.Logf("%d fail, %d pass, symmetry reduces %d, partial order runs %d", failing, correct, accepted, ordered)
+	t.Logf("%d fail, %d pass, symmetry reduces %d and stops in %d, partial order runs %d", failing, correct, accepted, dropped, ordered)
 }
 `
 
@@ -721,8 +724,9 @@ func raced() bool {
 }
 
 // testLaneSources compares symmetry with the full search. It returns how many
-// programs fail and pass, and how many of the latter symmetry reduces.
-func testLaneSources(t *testing.T, programs []string, config schedtest.ModelConfig) (n [3]int) {
+// programs fail and pass, how many of the latter symmetry reduces, and how many
+// the scan accepts although laneChecker then finds two lanes that differ.
+func testLaneSources(t *testing.T, programs []string, config schedtest.ModelConfig) (n [4]int) {
 	t.Helper()
 	if raced() {
 		t.Skip("the programs run in a process without the race detector")
@@ -758,7 +762,7 @@ func testLaneSources(t *testing.T, programs []string, config schedtest.ModelConf
 		}
 		t.Fatalf("%v\n%s", err, data)
 	}
-	found := regexp.MustCompile(`(\d+) fail, (\d+) pass, symmetry reduces (\d+)`).FindSubmatch(data)
+	found := regexp.MustCompile(`(\d+) fail, (\d+) pass, symmetry reduces (\d+) and stops in (\d+)`).FindSubmatch(data)
 	if found == nil {
 		t.Fatalf("no result:\n%s", data)
 	}

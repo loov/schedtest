@@ -532,7 +532,7 @@ func fold[T, A any](p []T, a A, f func(A, T) A) A { for _, v := range p { a = f(
 // TestLaneForms compares symmetry with the full search for each program of the
 // tables. Every one of the first fails, and symmetry reduces most of the others.
 func TestLaneForms(t *testing.T) {
-	run := func(table map[string][][4]string, asymmetric, shared bool) [3]int {
+	run := func(table map[string][][4]string, asymmetric, shared bool) [4]int {
 		programs := []string{laneFormHelpers}
 		for _, who := range slices.Sorted(maps.Keys(table)) {
 			for _, code := range table[who] {
@@ -553,7 +553,7 @@ func TestLaneForms(t *testing.T) {
 		programs[1] = programs[0] + programs[1]
 		return testLaneSources(t, programs[1:], schedtest.ModelConfig{SharedMemory: shared})
 	}
-	for _, n := range [][3]int{run(laneAsymmetric, true, false), run(laneSharedAsymmetric, true, true)} {
+	for _, n := range [][4]int{run(laneAsymmetric, true, false), run(laneSharedAsymmetric, true, true)} {
 		if n[1] > 0 {
 			t.Errorf("%d asymmetric programs pass the full search", n[1])
 		}
