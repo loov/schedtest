@@ -1083,12 +1083,9 @@ func (m *Machine[S]) checkStep(before S, choice Choice, after S) error {
 	return nil
 }
 
+// validateFairness checks the fairness options against the machine. Call
+// Options.validate first, which rejects a nil action.
 func (m Machine[S]) validateFairness(opts Options) error {
-	for _, action := range opts.FairActions {
-		if action == nil {
-			return fmt.Errorf("schedtest: nil fair action")
-		}
-	}
 	if (opts.WeakFair || len(opts.FairActions) > 0) && !m.hasProgress() {
 		return fmt.Errorf("schedtest: weak fairness requires Eventually or Responses")
 	}
