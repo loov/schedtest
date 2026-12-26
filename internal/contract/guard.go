@@ -53,11 +53,11 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock
 	return nil
 }
 
-// A promoted method expression loads its receiver only when called.
+// A method expression loads its receiver only when called.
 // Follow aliases within the contract, including closure arguments.
 func (c *Rewriter) calledMethods(x ast.Expr, info *types.Info) map[*ast.SelectorExpr]bool {
 	for _, sel := range info.Selections {
-		if sel.Kind() != types.MethodExpr || len(sel.Index()) < 2 {
+		if sel.Kind() != types.MethodExpr {
 			continue
 		}
 		local := bindFuncs(&Rewriter{info: info, pkg: c.pkg}, nil, x)
@@ -81,9 +81,39 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 	info := t.info
 	called := c.calledMethods(x, info)
 	var read ast.Expr
-	part := map[ast.Expr]bool{} // selectors of a value that a longer one reads from
+	part := map[ast.Expr]bool{} // a longer expression selects part of this value
+	indirect := func(x ast.Expr) bool {
+		switch x.(type) {
+		case *ast.StarExpr, *ast.IndexExpr:
+			return true
+		}
+		return false
+	}
+	base := func(x ast.Expr) {
+		if x = ast.Unparen(x); indirect(x) {
+			part[x] = true
+		}
+	}
 	ast.Inspect(x, func(n ast.Node) bool {
 		if read != nil {
+			return false
+		}
+		switch e := n.(type) {
+		case *ast.ParenExpr:
+			return t.olds[e.Rparen] == nil
+		case *ast.UnaryExpr:
+			if e.Op == token.AND {
+				base(e.X)
+			}
+		case *ast.SelectorExpr:
+			base(e.X)
+		case *ast.SliceExpr:
+			base(e.X)
+		case *ast.IndexExpr:
+			base(e.X)
+		}
+		if e, ok := n.(ast.Expr); ok && indirect(e) && !part[e] && info.Types[e].IsValue() && c.guarded.aggregate(info.TypeOf(e), views) {
+			read = e
 			return false
 		}
 		sel, ok := n.(*ast.SelectorExpr)
@@ -93,6 +123,15 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 		s := info.Selections[sel]
 		if s == nil || s.Kind() == types.MethodExpr && !called[sel] {
 			return true
+		}
+		// Taking a value method on a pointer or indexed element
+		// implicitly copies the receiver, even before a method call.
+		if s.Kind() != types.FieldVal && len(s.Index()) == 1 {
+			_, pointer := s.Recv().Underlying().(*types.Pointer)
+			if (pointer || indirect(ast.Unparen(sel.X))) && c.guarded.aggregate(s.Obj().(*types.Func).Signature().Recv().Type(), views) {
+				read = sel
+				return false
+			}
 		}
 		if s.Kind() == types.FieldVal {
 			// Follow the same field and element paths as writes. A
@@ -125,6 +164,23 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 		return true
 	})
 	return read
+}
+
+// Copying a whole value reads its inline fields even if no selector
+// names them. A pointer or slice inside it only copies a reference.
+func (w *guardedWrites) aggregate(t types.Type, views fieldViews) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		return u.Len() > 0 && w.aggregate(u.Elem(), views)
+	case *types.Struct:
+		for f := range u.Fields() {
+			path := []*types.Var{f.Origin()}
+			if w.fields.overlaps(path, views.fields) || w.shared.overlaps(path, views.shared) || w.aggregate(f.Type(), views) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // fieldWrites indexes writes by the fields leading to them. A nil

@@ -23,3 +23,14 @@ func TestGenericGuardedIndex(t *testing.T) {
 		}
 	}
 }
+
+func TestGuardedAggregateRead(t *testing.T) {
+	const prefix = "type box struct{mu *sync.Mutex; n, sibling int};func inspect(b box)bool{return b.n==0};func(b box) value()bool{return true};func(b *box) ptr()bool{return true}\n//schedtest:ensures "
+	const end = "\nfunc(x *box) f(xs []box){x.mu.Lock();x.n++;x.mu.Unlock()"
+	for _, expr := range []string{"*x == (box{mu:x.mu, n:1})", "inspect(*x)", "inspect(xs[0])", "func()bool{ b:=*x;return b.n==0 }()", "inspect(*(&xs[0]))", "x.value()", "(*x).value()", "(*box).value(x)", "xs[0].value()"} {
+		checkGuard(t, prefix+expr+end, true)
+	}
+	for _, expr := range []string{"&(*x)==x", "(*x).sibling==0", "xs[0].sibling==0", "old(inspect(*x))", "x.mu!=nil", "&xs[0]==x", "x.ptr()", "xs[0].ptr()"} {
+		checkGuard(t, prefix+expr+end, false)
+	}
+}
