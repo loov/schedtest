@@ -679,8 +679,8 @@ func (l *laneLoop) foldsPhi(x *ssa.Phi) bool {
 // foldsMemory is foldsPhi for a variable in memory. The loop has to know the
 // address of everything else that it reads and writes.
 func (l *laneLoop) foldsMemory(store *ssa.Store) bool {
-	ptr := l.value(store.Addr)
-	if ptr.object == nil && (ptr.vals == nil || slices.ContainsFunc(ptr.vals, func(at int64) bool { return l.names(at, 1) != 0 })) || ptr.object != nil && ptr.object.escaped {
+	ptr, n := l.value(store.Addr), width(store.Val.Type())
+	if ptr.object == nil && (ptr.vals == nil || slices.ContainsFunc(ptr.vals, func(at int64) bool { return l.names(at, n) != 0 })) || ptr.object != nil && ptr.object.escaped {
 		return false
 	}
 	var loads []ssa.Value
@@ -699,7 +699,7 @@ func (l *laneLoop) foldsMemory(store *ssa.Store) bool {
 				f := l.value(addr)
 				if f.object == ptr.object && (ptr.object != nil || f.vals == nil || slices.ContainsFunc(f.vals, func(at int64) bool {
 					return slices.ContainsFunc(ptr.vals, func(to int64) bool {
-						return to >= at && to < at+width(addr.Type().Underlying().(*types.Pointer).Elem())
+						return to < at+width(addr.Type().Underlying().(*types.Pointer).Elem()) && at < to+n
 					})
 				})) {
 					return false
