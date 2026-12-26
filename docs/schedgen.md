@@ -53,6 +53,20 @@ For plain `go test` and editor support, run `go generate` and keep
 `schedtest_gen_test.go` alongside the test. Regenerate after changing a
 method or scenario. The helpers are private to the test package.
 
+A saved plan does not notice that its source has changed. Until you
+regenerate it, `go test` searches the code as it was, and can pass while
+the current method has a bug. `schedtest explore` generates a new plan on
+each run. For `go test` in CI, first compare the file with the source. Run
+this in the package directory, with any other flags that your
+`go:generate` line has.
+
+```sh
+go run github.com/loov/schedtest/cmd/schedgen -check
+```
+
+It writes nothing. If the file is missing or out of date, it names the file
+and exits with status 1.
+
 `schedgen` defaults to `-in . -tests -out schedtest_gen_test.go`. It reads
 the active Go files and same-package tests selected by `go list`, excluding
 the output. Set build flags through the environment, for example

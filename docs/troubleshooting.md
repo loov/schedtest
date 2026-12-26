@@ -21,6 +21,9 @@ before either writes. Check three things.
 If all three are true, check [whether the search finished](#the-search-stops-early).
 A bug that needs a third caller also needs a test with three actors.
 
+If the log says `generated runner`, the plan can also be older than the
+code. [Check that it is current](schedgen.md#test-existing-methods).
+
 ## The actors never switch where I expect
 
 On the interpreted runner, a call to `c.Add()` can pause at a mutex lock

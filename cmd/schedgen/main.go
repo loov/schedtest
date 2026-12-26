@@ -1,7 +1,7 @@
 // Command schedgen generates scheduling tests from Go declarations.
 //
-// The exit status is 0 on success, 1 when generation fails and 2 for a
-// usage error.
+// The exit status is 0 on success, 1 when generation fails or -check finds
+// an output that is out of date, and 2 for a usage error.
 package main
 
 import (
@@ -23,13 +23,15 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// run parses args, generates or explains, and returns the exit status.
+// run parses args, generates, checks or explains, and returns the exit
+// status.
 func run(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("schedgen", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	in := flags.String("in", ".", "Go file or package directory")
 	out := flags.String("out", "", "generated Go file (default "+compiler.DefaultOutput+" beside the input)")
 	explain := flags.Bool("explain", false, "check support and list generation blockers without writing")
+	verify := flags.Bool("check", false, "fail if the output file differs from what schedgen would write, without writing")
 	var opts compiler.Options
 	flags.BoolVar(&opts.Tests, "tests", true, "include same-package test files")
 	flags.StringVar(&opts.State, "state", "", "comma-separated struct names for state encoders")
@@ -52,6 +54,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "schedgen:", err)
 		flags.Usage()
 		return 2
+	}
+	if *verify && *explain {
+		fmt.Fprintln(stderr, "schedgen: -check and -explain cannot be combined")
+		flags.Usage()
+		return 2
+	}
+	if *verify {
+		if err := opts.Check(*in, *out); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 1
+		}
+		return 0
 	}
 	if *explain {
 		report, err := opts.Explain(*in, *out)
