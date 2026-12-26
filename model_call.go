@@ -567,7 +567,9 @@ func (v *Executor) notify(how behavior, addr int64, one bool) bool {
 // actor that is still in the Unlock of its Locker is on the wait list too,
 // but it can run, and what it waits for is up to Unlock.
 func (t *thread) waiting() bool {
-	if t.cond == 0 {
+	// A gap before a nested Wait still has the outer ticket. Let the
+	// nested call run so mustNotWait can reject it.
+	if t.cond == 0 || t.variants == delivered {
 		return false
 	}
 	f := t.top()

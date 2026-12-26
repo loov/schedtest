@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -226,11 +227,16 @@ func TestCondUnlockWaits(t *testing.T) {
 // nestedLock is a Locker whose Unlock waits on another condition.
 type nestedLock struct {
 	sync.Mutex
-	c *sync.Cond
+	c      *sync.Cond
+	before *atomic.Bool
 }
 
 func (l *nestedLock) Unlock() {
 	l.c.L.Lock()
+	if l.before != nil {
+		// Split the step before the nested Wait starts.
+		l.before.Store(true)
+	}
 	l.c.Wait()
 	l.c.L.Unlock()
 	l.Mutex.Unlock()
@@ -244,24 +250,32 @@ func (l *goexitLock) Unlock() { runtime.Goexit() }
 // TestCondUnlockLimits checks that the model refuses a Locker that leaves
 // an actor on two wait lists or on one after it ended.
 func TestCondUnlockLimits(t *testing.T) {
-	for name, setup := range map[string]func(*schedtest.Scenario){
-		"Cond.Wait before the Locker.Unlock": func(s *schedtest.Scenario) {
+	for _, tc := range []struct {
+		want  string
+		setup func(*schedtest.Scenario)
+	}{
+		{"Cond.Wait before the Locker.Unlock", func(s *schedtest.Scenario) {
 			var l sync.Locker = &nestedLock{c: sync.NewCond(new(sync.RWMutex))}
 			c := sync.NewCond(l)
 			s.Go("waiter", func(*schedtest.Actor) { l.Lock(); c.Wait() })
-		},
-		"an actor ended in the Locker.Unlock": func(s *schedtest.Scenario) {
+		}},
+		{"Cond.Wait before the Locker.Unlock", func(s *schedtest.Scenario) {
+			l := &nestedLock{c: sync.NewCond(new(sync.Mutex)), before: new(atomic.Bool)}
+			c := sync.NewCond(l)
+			s.Go("waiter", func(*schedtest.Actor) { l.Lock(); c.Wait() })
+		}},
+		{"an actor ended in the Locker.Unlock", func(s *schedtest.Scenario) {
 			var l sync.Locker = new(goexitLock)
 			c := sync.NewCond(l)
 			s.Go("waiter", func(*schedtest.Actor) { l.Lock(); c.Wait() })
-		},
+		}},
 	} {
-		m, err := schedtest.Compile(setup)
+		m, err := schedtest.Compile(tc.setup)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := m.Explore(schedtest.Options{}); !errors.As(err, new(schedtest.Limitation)) || !strings.Contains(err.Error(), name) {
-			t.Errorf("want a limitation with %q, got %v", name, err)
+		if _, err := m.Explore(schedtest.Options{}); !errors.As(err, new(schedtest.Limitation)) || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("want a limitation with %q, got %v", tc.want, err)
 		}
 	}
 }
