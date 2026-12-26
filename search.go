@@ -170,6 +170,9 @@ func (d decision) selected() Choice {
 	return c
 }
 
+// A crossRunError depends on a previous run that replay would skip.
+type crossRunError struct{ error }
+
 // explorer keeps the replay prefix, visited snapshots and search counters
 // across native runs.
 type explorer struct {
@@ -410,7 +413,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 			x.path = append(x.path, decision{choices: replay[x.depth : x.depth+1], variant: want.Variant})
 		} else if x.depth < len(x.path) {
 			if prev := x.path[x.depth].choices; !slices.Equal(prev, choices) {
-				return fmt.Errorf("replay diverged at step %d: offered %v, previously %v", x.depth+1, choices, prev)
+				return crossRunError{fmt.Errorf("replay diverged at step %d: offered %v, previously %v", x.depth+1, choices, prev)}
 			}
 		} else if len(choices) == 0 {
 			return r.terminal(x.depth == 0)
@@ -510,7 +513,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		// earlier steps must match the previous run.
 		if x.depth < len(x.path) {
 			if d.hash != h {
-				return fmt.Errorf("replay diverged after step %d: state changed", x.depth)
+				return crossRunError{fmt.Errorf("replay diverged after step %d: state changed", x.depth)}
 			}
 			continue
 		}

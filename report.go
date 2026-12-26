@@ -116,9 +116,13 @@ type Failure struct {
 func (f *Failure) Unwrap() error { return f.Cause }
 
 // Reproducer returns the reduced schedule if available, then the requested
-// replay schedule, otherwise the original path. A panic in a reduction
-// callback has no replay schedule and returns nil. Treat the slice as read-only.
+// replay schedule, otherwise the original path. It returns nil when a
+// failure requires several runs or a reduction callback. Treat the slice
+// as read-only.
 func (f *Failure) Reproducer() []Choice {
+	if has[crossRunError](f.Cause) {
+		return nil
+	}
 	if p, ok := find[*panicFailure](f.Cause); ok && p.callback == reductionCallback {
 		return nil
 	}

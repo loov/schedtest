@@ -134,7 +134,6 @@ func TestAllowedWait(t *testing.T) {
 // TestFailures checks how the scheduler reports failed checks and blocked
 // actors.
 func TestFailures(t *testing.T) {
-	run := 0
 	for _, tc := range []struct {
 		want  string
 		setup func(*Run)
@@ -148,10 +147,6 @@ func TestFailures(t *testing.T) {
 				}
 				return nil
 			}
-		}},
-		{"replay diverged", func(r *Run) {
-			run++
-			r.Go(func(a *Actor) { a.Choose(fmt.Sprint(run), 2) })
 		}},
 		{"longer than 3 steps", func(r *Run) {
 			r.Go(func(a *Actor) {
@@ -269,6 +264,7 @@ func TestDivergentStateWithIdenticalOffers(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "replay diverged") {
 		t.Fatal(err)
 	}
+	requireMultipleRuns(t, err)
 }
 
 // TestProbeOnce checks that a blocked run invokes the wakeup probe once.
@@ -683,4 +679,27 @@ func TestFatalBeforeBlockedDefer(t *testing.T) {
 			t.Errorf("lost assertion: %v", err)
 		}
 	}
+}
+
+func requireMultipleRuns(t *testing.T, err error) {
+	t.Helper()
+	f, ok := errors.AsType[*Failure](err)
+	if !ok || f.Run < 2 || f.Path == nil {
+		t.Fatalf("expected a failure comparing two paths: %v", err)
+	}
+	if _, e := f.ReplayOptions(); e == nil || f.Reproducer() != nil || strings.Contains(f.Error(), "-schedtest.replay") {
+		t.Errorf("advertised a single schedule for %v", err)
+	}
+}
+
+func TestDivergentChoices(t *testing.T) {
+	run := 0
+	_, err := search(t, func(r *Run) {
+		run++
+		r.Go(func(a *Actor) { a.Choose(fmt.Sprint(run), 2) })
+	}, Options{})
+	if err == nil || !strings.Contains(err.Error(), "replay diverged") {
+		t.Fatal(err)
+	}
+	requireMultipleRuns(t, err)
 }
