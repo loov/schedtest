@@ -99,6 +99,7 @@ type Failure struct {
 	Waits         []string
 	WaitFor       []WaitEdge
 	requested     []Choice
+	requestLimit  int // polls at this step can fail before the next requested choice
 	Run           int
 	Cause         error
 	reducedCause  error

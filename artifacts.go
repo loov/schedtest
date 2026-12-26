@@ -249,10 +249,12 @@ func (f *Failure) ReplayOptions() (string, error) {
 	case f.customFair && (needsFairActions(f.reportCause()) || has[pathLimit](f.Cause)):
 		return "", fmt.Errorf("schedtest: cannot generate custom FairActions for a progress check or step limit")
 	}
-	// A replay that uses up the step limit fails if more steps are
-	// possible. Leave room for one unless that is the failure.
+	// Leave room for another step unless the limit mattered. Polling
+	// offers or pending responses at the limit can itself panic.
 	steps := max(defaultMaxSteps, len(path)+1)
-	if limit, ok := find[pathLimit](f.Cause); ok {
+	if f.requestLimit > 0 {
+		steps = f.requestLimit
+	} else if limit, ok := find[pathLimit](f.Cause); ok {
 		steps = int(limit)
 	}
 	opts := fmt.Sprintf("schedtest.Options{Schedule:%q,MaxSteps:%d", Schedule(path), steps)

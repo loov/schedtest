@@ -539,3 +539,50 @@ func TestRegressionResponseFairActions(t *testing.T) {
 		}
 	}
 }
+
+// A replay that asks for another step at the limit polls the other
+// actors and pending responses before following the requested actor.
+func TestRegressionLimitPanic(t *testing.T) {
+	for _, callback := range []string{"offer", "delay", "response"} {
+		t.Run(callback, func(t *testing.T) {
+			m := Machine[int]{Actors: 2,
+				Offer: func(s, id int) (string, int) {
+					if callback == "offer" && s == 1 && id == 1 {
+						panic(callback)
+					}
+					return "inc", 1
+				},
+				Resume: func(s int, _ Choice) int { return s + 1 },
+			}
+			switch callback {
+			case "delay":
+				m.Delay = func(s int) time.Duration {
+					if s == 1 {
+						panic(callback)
+					}
+					return 0
+				}
+			case "response":
+				m.Responses = []Response[int]{{"ready", func(s int) bool {
+					if s == 1 {
+						panic(callback)
+					}
+					return false
+				}, func(int) bool { return false }}}
+				m.Check = func(s int) error { return when(s == 2, Violation("later")) }
+			}
+			_, err := m.Explore(Options{MaxSteps: 1, Schedule: "0,0"})
+			f, ok := errors.AsType[*Failure](err)
+			if !ok || !has[*panicFailure](err) || len(f.Path) != 1 {
+				t.Fatal(err)
+			}
+			var source bytes.Buffer
+			if err := f.WriteRegression(&source, "demo", "TestFound", "newPlan"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.Explore(regressionOptions(t, source.String())); !f.Matches(err) {
+				t.Errorf("generated regression returned %v\n%s", err, source.String())
+			}
+		})
+	}
+}

@@ -155,7 +155,7 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 				return err
 			}
 		}
-		r := ref.newReplay(Options{Stutter: f.stutter})
+		r := ref.newReplay(Options{Stutter: f.stutter, MaxSteps: f.requestLimit})
 		result.Reference = r.run(f.Reproducer())
 		if checkingProgress && r.due && r.open {
 			return result, fmt.Errorf("schedtest: native projection cannot verify that actors stutter forever")

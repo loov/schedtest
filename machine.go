@@ -522,6 +522,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		}
 		f := &Failure{Run: x.stats.Runs, Cause: err, Path: x.path, requested: route,
 			stutter: opts.Stutter, weakFair: opts.WeakFair, customFair: len(opts.FairActions) > 0}
+		if len(route) > opts.MaxSteps {
+			f.requestLimit = opts.MaxSteps
+		}
 		if opts.Graph != nil {
 			opts.Graph.highlight(x.path)
 			g := *opts.Graph
