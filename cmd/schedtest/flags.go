@@ -146,6 +146,7 @@ var refusals = []refusal{
 	{"skip", func(mode string, _ config, value string) bool { return replays(mode) && value != "" }, "could skip the test of the failure file"},
 	{"fuzz", func(mode string, _ config, value string) bool { return replays(mode) && value != "" }, "could start fuzzing instead of replaying the saved input"},
 	{"schedtest.replay", func(mode string, _ config, _ string) bool { return replays(mode) }, "would replace the schedule of the failure file"},
+	{"schedtest.replay-file", func(mode string, _ config, _ string) bool { return replays(mode) }, "would replace the schedule of the failure file"},
 	{"cpuprofile", profiles, "would hide the profile; use -cpu before --"},
 	{"o", profiles, "would move the test binary that the profile needs"},
 	{"h", always, "would run no test"},

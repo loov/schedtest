@@ -39,6 +39,12 @@ advance the clock by 10 ms.
 go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,0,1,1,1,0
 ```
 
+For schedules too long for a command line, use
+`-schedtest.replay-file=path/to/failure.json` with the same test filter.
+The flag reads only the schedule. The `schedtest replay` and
+`schedtest minimize` commands select the test and pass long schedules
+through a temporary file automatically.
+
 Use `-schedtest.replay='[]'` to replay the initial state alone. An empty
 schedule string requests a fresh search.
 
@@ -158,7 +164,7 @@ Set the test pattern with `-run` before the `--`, where `replay` and
 `minimize` take it from the failure file, and the profile with `-cpu`. The
 runner refuses `-run` and `-cpuprofile` after the `--` when they would
 replace its own. It also refuses `-c`, `-n`, `-list` and `-count=0`, which
-run no test, `-C`, `-skip` and `-schedtest.replay` in `replay` and
+run no test, `-C`, `-skip` and the schedule flags in `replay` and
 `minimize`, and `-o` in `profile`. The same applies to a flag in
 `GOFLAGS` that would take effect.
 

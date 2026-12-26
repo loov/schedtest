@@ -118,7 +118,18 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	// argument for the tests ends the flags.
 	argv = append(argv, target)
 	if replay != nil {
-		argv = append(argv, "-schedtest.replay="+replay.Schedule)
+		// Leave room for the rest of the command on Windows and avoid
+		// per-argument limits on Unix. Keep short replays compatible
+		// with test binaries that only know the original flag.
+		if len(replay.Schedule) <= 16<<10 {
+			argv = append(argv, "-schedtest.replay="+replay.Schedule)
+		} else {
+			path := filepath.Join(dir, "replay.json")
+			if err := replay.Save(path); err != nil {
+				return err
+			}
+			argv = append(argv, "-schedtest.replay-file="+path)
+		}
 	}
 	argv = append(argv, c.goTest...)
 	cmd := exec.CommandContext(ctx, "go", argv...)

@@ -18,6 +18,20 @@ import (
 
 var replayFlag = flag.String("schedtest.replay", "", "run one schedule, e.g. 0,1.2,@1s")
 
+func init() {
+	flag.Func("schedtest.replay-file", "read a schedule from a saved failure", func(path string) error {
+		record, err := command.Load(path)
+		if err != nil {
+			return err
+		}
+		if record.Schedule == "" {
+			return fmt.Errorf("no schedule in %s", path)
+		}
+		*replayFlag = record.Schedule
+		return nil
+	})
+}
+
 // flagSchedule returns the schedule of the replay flag. Read the flag only
 // here, because it does not apply while an input is minimized.
 func flagSchedule() string {

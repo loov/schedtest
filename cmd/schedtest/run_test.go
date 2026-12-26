@@ -366,3 +366,35 @@ func TestFinishClosedStdout(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// A saved schedule can exceed the kernel's limit on a single argument.
+// Check the flag in the child so both modes have to transfer every step.
+func TestLongReplay(t *testing.T) {
+	module(t, "long", map[string]string{
+		"long_test.go": `package long
+import ("flag"; "os"; "testing"; _ "github.com/loov/schedtest")
+func TestLong(t *testing.T) {
+	s := flag.Lookup("schedtest.replay").Value.String()
+	if err := os.WriteFile("received", []byte(s), 0600); err != nil { t.Fatal(err) }
+}`,
+	})
+	record := command.Record{Package: "example.test/long", Test: "TestLong", Schedule: strings.Repeat("0,", 69999) + "1", Cause: "failure"}
+	if err := record.Save("saved.json"); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"replay", "minimize"} {
+		if err := run([]string{mode, "saved.json"}); exitCode(err) != statusNotReproduced {
+			t.Fatalf("%s: %v", mode, err)
+		}
+		got, err := os.ReadFile("received")
+		if err != nil || string(got) != record.Schedule {
+			t.Fatalf("%s received %d bytes: %v", mode, len(got), err)
+		}
+		if err := os.Remove("received"); err != nil {
+			t.Fatal(err)
+		}
+		if err := run([]string{mode, "saved.json", "--", "-schedtest.replay-file=other.json"}); exitCode(err) != 2 {
+			t.Errorf("%s accepted a second schedule: %v", mode, err)
+		}
+	}
+}
