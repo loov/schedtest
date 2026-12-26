@@ -1,0 +1,152 @@
+package schedtest
+
+import (
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"slices"
+
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/ssac"
+	"golang.org/x/tools/go/ssa"
+)
+
+func studyPackage(t *testing.T, dir string) *ssa.Package {
+	t.Helper()
+	meta, err := gosource.List(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := meta.TestFiles(append(meta.GoFiles, meta.TestGoFiles...)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := loadPackage(meta, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkg
+}
+
+func studyWrite(t *testing.T, name string, b []byte) {
+	t.Helper()
+	if err := os.WriteFile(name, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func studyBuild(t *testing.T, dir string, src []byte, extra map[string]string) string {
+	t.Helper()
+	tmp := t.TempDir()
+	dest, err := filepath.Abs(filepath.Join(dir, "study_ssa_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
+		t.Fatal("would shadow", dest)
+	}
+	path := filepath.Join(tmp, "study.go")
+	studyWrite(t, path, src)
+	if extra == nil {
+		extra = map[string]string{}
+	}
+	extra[dest] = path
+	overlay := filepath.Join(tmp, "overlay.json")
+	b, err := json.Marshal(map[string]any{"Replace": extra})
+	if err != nil {
+		t.Fatal(err)
+	}
+	studyWrite(t, overlay, b)
+	bin := filepath.Join(tmp, "study.test")
+	cmd := exec.Command("go", "test", "-c", "-overlay="+overlay, "-o", bin, ".")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, src)
+	}
+	return bin
+}
+
+func studyRun(t *testing.T, dir, bin string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return string(out)
+}
+
+// TestFixedSSA compiles a fresh source fixture without a plan file. The
+// overlay removes the bodies of both earlier execution paths.
+func TestFixedSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/fixed"
+	pkg := studyPackage(t, dir)
+	fn := pkg.Func("PageHits")
+	if _, err := analyze(fn, ModelConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	code, err := ssac.Fixed(fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ssac.Fixed(pkg.Func("Unsupported")); err == nil || !strings.Contains(err.Error(), "program.go:") {
+		t.Fatalf("missing diagnostic: %v", err)
+	}
+	dest, err := filepath.Abs(dir + "/check_ssa_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	over := map[string]string{dest: filepath.Join(filepath.Dir(dest), "check.txt")}
+	guardRunners(t, over)
+	bin := studyBuild(t, dir, code, over)
+	studyRun(t, dir, bin, "-test.run=^TestCompiled$")
+}
+
+// guardRunners replaces the actual entry points in the test build. Merely
+// checking the symbol table is insufficient because Machine links model
+// callbacks even when the experiment never invokes them.
+func guardRunners(t *testing.T, over map[string]string) {
+	for name, want := range map[string][]string{"model_exec.go": {"runFrames", "stepSSA"}, "check.go": {"lookupPlan"}} {
+		path, err := filepath.Abs(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := token.NewFileSet()
+		file, err := parser.ParseFile(fs, path, data, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range slices.Backward(file.Decls) {
+			f, ok := decl.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			idx := slices.Index(want, f.Name.Name)
+			if idx < 0 {
+				continue
+			}
+			want = slices.Delete(want, idx, idx+1)
+			start, end := fs.Position(f.Body.Lbrace).Offset+1, fs.Position(f.Body.Rbrace).Offset
+			data = slices.Replace(data, start, end, []byte(fmt.Sprintf("panic(%q)", f.Name.Name))...)
+		}
+		if len(want) != 0 {
+			t.Fatal("missing guards", want)
+		}
+		tmp := filepath.Join(t.TempDir(), name)
+		studyWrite(t, tmp, data)
+		over[path] = tmp
+	}
+}
