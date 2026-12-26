@@ -23,6 +23,7 @@ const (
 	mutateOp
 	mutateFuncOp
 	predicateOp
+	selectOp
 	compareOp
 	searchOp
 	mapDeleteOp
@@ -55,7 +56,7 @@ func (op collectionOp) writes() bool {
 
 func (op collectionOp) callback() bool {
 	switch op {
-	case mutateFuncOp, predicateOp, compareOp, searchOp, mapDeleteOp:
+	case mutateFuncOp, predicateOp, selectOp, compareOp, searchOp, mapDeleteOp:
 		return true
 	}
 	return false
@@ -91,8 +92,10 @@ func collection(fn *types.Func) collectionOp {
 			return mutateOp
 		case lookup("SortFunc"), lookup("SortStableFunc"), lookup("CompactFunc"), lookup("DeleteFunc"):
 			return mutateFuncOp
-		case lookup("ContainsFunc"), lookup("IndexFunc"), lookup("IsSortedFunc"), lookup("MinFunc"), lookup("MaxFunc"):
+		case lookup("ContainsFunc"), lookup("IndexFunc"), lookup("IsSortedFunc"):
 			return predicateOp
+		case lookup("MinFunc"), lookup("MaxFunc"):
+			return selectOp
 		case lookup("EqualFunc"), lookup("CompareFunc"):
 			return compareOp
 		case lookup("BinarySearchFunc"):

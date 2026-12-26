@@ -498,6 +498,8 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 						switch {
 						case op == viewOp || op == clipOp || op.writes() && c.keepsStorage(e, op, len(keys)):
 							walk(single(e.Args[0]))
+						case op == selectOp:
+							selectElement(single(e.Args[0]), selectValue)
 						case op == concatOp:
 							if len(keys) > 0 {
 								for _, src := range c.assigned(e.Args) {
