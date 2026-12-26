@@ -533,6 +533,7 @@ func (b *laneBody) copied(ins ssa.Instruction, x ssa.Value) *laneFact {
 	if f.object != nil {
 		f = b.read(ins, f.object, -1, 1)
 	}
+	b.readsBehind(ins, x)
 	s, ok := x.Type().Underlying().(*types.Slice)
 	if !ok {
 		return f

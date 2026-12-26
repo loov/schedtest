@@ -1288,8 +1288,8 @@ func (b *laneBody) loadFrom(x *ssa.UnOp) *laneFact {
 			vals[i] = b.pack(words...)
 		}
 		return b.known(vals, t)
-	case ptr.vals == nil && b.hidden && b.worker() && types.Identical(b.indexType(), t):
-		b.refuse(x, "a pointer that the check does not follow can lead to the actor index")
+	case ptr.vals == nil:
+		b.readsTarget(x, b.target(x.X))
 	}
 	return b.clean
 }
@@ -1326,20 +1326,9 @@ func (b *laneBody) orZero(f, ptr *laneFact, t types.Type) *laneFact {
 	return b.settled(b.structured(parts), f)
 }
 
-// indexType returns the type of the variable that holds the index.
-func (c *laneScan) indexType() types.Type {
-	if c.indexed.id != nil {
-		return c.indexed.id
-	}
-	return types.Typ[types.Int]
-}
-
 func (b *laneBody) store(x *ssa.Store, ptr, f *laneFact) {
 	t := x.Val.Type()
-	if ptr.leads {
-		b.refuse(x, "the actor index changes")
-	}
-	b.writes(ptr, width(t), b.target(x.Addr))
+	b.writes(x, ptr, width(t), b.target(x.Addr))
 	if o := ptr.object; o != nil {
 		if !b.quiet {
 			o.store(ptr.offset, b.split(f, t), x)
@@ -1772,7 +1761,7 @@ func (b *laneBody) builtin(ins ssa.Instruction, name string, args []ssa.Value) *
 		if base, n := b.elements(args[0]); base != nil {
 			elem := args[0].Type().Underlying().(*types.Slice).Elem()
 			for i := range base {
-				b.writesAt(base[i], n[i]*width(elem))
+				b.writesAt(ins, base[i], n[i]*width(elem))
 			}
 		}
 		if name == "clear" {
@@ -1814,6 +1803,7 @@ func (b *laneBody) modeled(ins ssa.Instruction, op *intrinsic, args []ssa.Value)
 		return b.clean
 	}
 	for i, x := range args {
+		b.readsBehind(ins, x)
 		// A lock or an atomic keeps to its own words.
 		if ptr, ok := x.Type().Underlying().(*types.Pointer); ok && i == 0 && b.value(x).object != nil && special(ptr.Elem()) != "" {
 			continue

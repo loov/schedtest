@@ -146,29 +146,86 @@ func (c *laneScan) changes(vals []int64, n int64) bool {
 	return false
 }
 
+// leadsToIndex reports whether a pointer that the scan does not know can lead to
+// the captured index of a worker.
+func (c *laneScan) leadsToIndex(to laneTarget) bool {
+	return c.hidden && slices.ContainsFunc(c.indexed.captures, func(addr int64) bool { return addr != 0 && c.includes(to, addr) })
+}
+
+// readsTarget refuses a load through a pointer that the scan does not know if it
+// can give a worker its index.
+func (b *laneBody) readsTarget(ins ssa.Instruction, to laneTarget) {
+	if b.worker() && b.leadsToIndex(to) {
+		b.refuse(ins, "a pointer that the check does not follow can lead to the actor index")
+	}
+}
+
+// readsBehind is readsTarget for an operation that can read everything that x
+// points to.
+func (b *laneBody) readsBehind(ins ssa.Instruction, x ssa.Value) {
+	if f := b.value(x); b.hidden && b.worker() && f.object == nil && f.vals == nil && !f.null {
+		b.pointees(x.Type(), func(to laneTarget) { b.readsTarget(ins, to) })
+	}
+}
+
 // writes records that an actor stores n words through a pointer, which leads to
 // the target if the scan does not know its value.
-func (b *laneBody) writes(ptr *laneFact, n int64, to laneTarget) {
+func (b *laneBody) writes(ins ssa.Instruction, ptr *laneFact, n int64, to laneTarget) {
 	switch {
 	case b.quiet || ptr.object != nil || ptr.null:
 	case len(ptr.vals) > 0:
 		for _, addr := range ptr.vals {
-			b.writesAt(addr, n)
+			b.writesAt(ins, addr, n)
 		}
 	default:
-		b.writesTo(to)
+		b.writesTo(ins, to)
 	}
 }
 
-func (b *laneBody) writesAt(addr, n int64) {
+func (b *laneBody) writesAt(ins ssa.Instruction, addr, n int64) {
 	for at := max(addr, 1); at < min(addr+n, b.fixedEnd); at++ {
+		if b.capture(at) >= 0 {
+			b.refuse(ins, "the actor index changes")
+		}
 		b.grew = b.grew || !b.changed[at]
 		b.changed[at] = true
 	}
 }
 
-func (b *laneBody) writesTo(to laneTarget) {
+func (b *laneBody) writesTo(ins ssa.Instruction, to laneTarget) {
+	if b.leadsToIndex(to) {
+		b.refuse(ins, "a pointer that the check does not follow can change the actor index")
+	}
 	if !slices.Contains(b.changedTargets, to) {
 		b.changedTargets, b.grew = append(b.changedTargets, to), true
 	}
+}
+
+// pointees calls visit for the targets of all pointers and slices in a value of
+// type t.
+func (c *laneScan) pointees(t types.Type, visit func(laneTarget)) {
+	seen := map[types.Type]bool{} // a struct in an interface can hold the interface
+	var walk func(t types.Type) bool
+	walk = func(t types.Type) bool {
+		if t = c.canonical(t); seen[t] {
+			return false
+		}
+		seen[t] = true
+		switch u := t.Underlying().(type) {
+		case *types.Pointer:
+			visit(c.variable(u.Elem()))
+		case *types.Slice:
+			visit(c.elementsOf(u.Elem()))
+		case *types.Array:
+			walk(u.Elem())
+		case *types.Struct:
+			for f := range u.Fields() {
+				walk(f.Type())
+			}
+		case *types.Interface:
+			c.boxes(t, walk)
+		}
+		return false
+	}
+	walk(t)
 }
