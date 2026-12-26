@@ -264,7 +264,7 @@ func (p *program) history(events []Event, resume func(ModelState, Choice) ModelS
 			case groupWait:
 				edge.Reason = fmt.Sprintf("counter is %d", n)
 			case onceDo:
-				edge.Reason = "another actor is running the initializer"
+				edge.Reason = "initializer has not returned"
 			case readLock, writerArrived:
 				if n < 0 {
 					edge.Reason = "writer holds the lock"

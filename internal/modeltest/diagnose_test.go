@@ -658,3 +658,24 @@ func TestEmptySelectWait(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+// The actor that waits can be the one running the initializer.
+func TestRecursiveOnceWait(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var once sync.Once
+		s.Go("init", func(*schedtest.Actor) {
+			once.Do(func() { once.Do(func() {}) })
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	var f *schedtest.Failure
+	if !errors.As(err, &f) || len(f.WaitFor) != 1 {
+		t.Fatal(err)
+	}
+	if e := f.WaitFor[0]; e.Operation != "Once.Do" || e.Reason != "initializer has not returned" {
+		t.Fatal(e)
+	}
+}
