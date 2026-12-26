@@ -26,6 +26,102 @@ func (c *Rewriter) firstUnlock(body *ast.BlockStmt) ast.Expr {
 	return f.unknown
 }
 
+// packageUnlock locates a release of a lock that a package variable holds.
+// Such a lock can guard other package variables.
+func (c *Rewriter) packageUnlock(body *ast.BlockStmt) ast.Expr {
+	scope := c.pkg.Scope()
+	if !slices.ContainsFunc(scope.Names(), func(name string) bool {
+		v, ok := scope.Lookup(name).(*types.Var)
+		return ok && c.lockInside(v.Type())
+	}) {
+		return nil
+	}
+	var unlock *ast.SelectorExpr
+	f := newFuncs(c, body)
+	f.unlockCalls(body, func(sel *ast.SelectorExpr) {
+		if unlock == nil && c.packageLock(sel) {
+			unlock = sel
+		}
+	})
+	if unlock != nil {
+		return unlock
+	}
+	return f.unknown
+}
+
+func (c *Rewriter) lockInside(t types.Type) bool {
+	if ptr, ok := t.Underlying().(*types.Pointer); ok {
+		t = ptr.Elem()
+	}
+	if st, ok := t.Underlying().(*types.Struct); ok && c.holdsMutex(st) {
+		return true
+	}
+	return c.mutexType(t, true)
+}
+
+// packageLock reports whether the receiver of an unlock can lead back to
+// a package variable. A pointer from outside the package can, but not a
+// lock in a field of some object from there.
+func (c *Rewriter) packageLock(sel *ast.SelectorExpr) bool {
+	s := c.info.Selections[sel]
+	direct := s == nil || len(s.Index()) == 1
+	found := false
+	seen := map[ast.Expr]bool{}
+	var visit func(ast.Expr)
+	visit = func(x ast.Expr) {
+		x = ast.Unparen(x)
+		if found || seen[x] {
+			return
+		}
+		seen[x] = true
+		if c.packageVar(c.info, x) != nil {
+			found = true
+			return
+		}
+		switch e := x.(type) {
+		case *ast.SelectorExpr:
+			if s := c.info.Selections[e]; s != nil && s.Kind() == types.FieldVal {
+				if t := c.info.TypeOf(e); t != nil && !storedReference(t) {
+					direct = false
+				}
+				visit(e.X)
+			}
+		case *ast.StarExpr:
+			visit(e.X)
+		case *ast.IndexExpr:
+			visit(e.X)
+		case *ast.UnaryExpr:
+			visit(e.X)
+		}
+		if t := c.info.TypeOf(x); t != nil && storedReference(t) {
+			c.traceValues(search{
+				copies: true, // look through &x
+				found:  func(source ast.Expr, _ int) { visit(source) },
+				unbound: func() {
+					if direct {
+						found = true
+					}
+				},
+			}, single(x))
+		}
+	}
+	visit(sel.X)
+	return found
+}
+
+// packageVar returns the variable of this package that x names, or nil.
+func (c *Rewriter) packageVar(info *types.Info, x ast.Expr) *types.Var {
+	id, ok := x.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	v, ok := info.Uses[id].(*types.Var)
+	if !ok || v.IsField() || c.pkg == nil || v.Parent() != c.pkg.Scope() {
+		return nil
+	}
+	return v
+}
+
 // unguarded rejects an ensures of a function that releases a lock when
 // the condition reads a field that a lock guards. The check runs after
 // the release, so another actor may be in the middle of changing the
@@ -43,10 +139,22 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock
 		c.guarded = &guardedWrites{}
 	}
 	views := c.views.with(t.info)
-	read := c.guardedRead(t.checked, t, views)
-	for _, state := range t.states {
-		if x := c.guardedRead(state.recv, t, views); x != nil && (read == nil || x.Pos() < read.Pos()) {
-			read = x
+	find := func(variables bool) ast.Expr {
+		read := c.guardedRead(t.checked, t, views, variables)
+		for _, state := range t.states {
+			if x := c.guardedRead(state.recv, t, views, variables); x != nil && (read == nil || x.Pos() < read.Pos()) {
+				read = x
+			}
+		}
+		return read
+	}
+	read := find(false)
+	if read == nil {
+		if read = find(true); read != nil && !c.exhausted() {
+			// The search for the unlock can reach the limit as well.
+			if unlock = c.packageUnlock(fn.Body); unlock == nil && !c.exhausted() {
+				return nil
+			}
 		}
 	}
 	if read != nil && c.exhausted() {
@@ -96,8 +204,9 @@ func (c *Rewriter) calledMethods(x ast.Expr, info *types.Info) map[*ast.Selector
 	return nil
 }
 
-// guardedRead finds a read of a field that a lock guards in x.
-func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr {
+// guardedRead finds a read of a field that a lock guards in x, or also
+// one of a package variable that some function writes.
+func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews, variables bool) ast.Expr {
 	info := t.info
 	called := c.calledMethods(x, info)
 	var read ast.Expr
@@ -175,6 +284,13 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 			read = e
 			return false
 		}
+		if id, ok := n.(*ast.Ident); ok && variables && !part[id] && !t.entry[id.Pos()] {
+			// The lock state methods read a mutex in place.
+			if v := c.packageVar(info, id); v != nil && syncType(v.Type()) == "" && c.guarded.overlaps([]*types.Var{v}, views, reads[id]) {
+				read = id
+				return false
+			}
+		}
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok || part[sel] || t.entry[sel.Sel.Pos()] {
 			return true
@@ -209,6 +325,9 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 				case *ast.SelectorExpr:
 					part[e] = true
 					x = e.X
+				case *ast.Ident:
+					part[e] = true
+					x = nil
 				default:
 					x = nil
 				}
@@ -216,6 +335,9 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 		}
 		// The first path is the field, the others lead to it.
 		for i, path := range c.readPaths(info, sel) {
+			if !path[0].IsField() && !variables {
+				continue
+			}
 			how := reads[sel]
 			if i > 0 {
 				how = access{} // the field also leads to other memory
@@ -446,6 +568,13 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 		mark()
 		into = plain
 	}
+	// The init functions run before others can read a package variable.
+	starting := false
+	add := func(w fieldWrites, path []*types.Var) {
+		if !starting || path[0].IsField() {
+			w.add(path)
+		}
+	}
 	// Keep the remainder of an element path when following its
 	// container back to the field that supplied the storage.
 	aliasesFrom := func(container binding, keys selections, path []*types.Var) {
@@ -461,9 +590,9 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 			}
 			c.storagePaths(source, skip, indexes, func(base []*types.Var) {
 				fields := append(base, path...)
-				into.fields.add(fields)
+				add(into.fields, fields)
 				if t != nil && sharesElement(t, indexes, false) {
-					into.shared.add(fields)
+					add(into.shared, fields)
 				}
 			})
 		}}, container)
@@ -471,14 +600,14 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 	aliases := func(container ast.Expr, path []*types.Var) { aliasesFrom(single(container), "", path) }
 	atomics := map[*ast.UnaryExpr]bool{}
 	mark := func(x ast.Expr) {
-		c.guardedPaths(c.info, x, 0, aliases, func(path []*types.Var) { into.fields.add(path) })
+		c.guardedPaths(c.info, x, 0, aliases, func(path []*types.Var) { add(into.fields, path) })
 		if ptr, ok := ast.Unparen(x).(*ast.StarExpr); ok {
 			// A store through p can change the pointee, but never
 			// writes through the value that it stores there.
 			c.storage(ptr.X, func(source ast.Expr) {
 				c.storagePaths(source, 0, 0, func(path []*types.Var) {
-					into.fields.add(path)
-					into.shared.add(path)
+					add(into.fields, path)
+					add(into.shared, path)
 				})
 			})
 		}
@@ -533,8 +662,25 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 			}
 		}
 	}
+	atStart := map[ast.Node]bool{}
+	for _, file := range c.files {
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "init" && fn.Body != nil {
+				ast.Inspect(fn.Body, func(n ast.Node) bool {
+					switch n.(type) {
+					case *ast.FuncLit:
+						return false // can run later
+					case *ast.AssignStmt, *ast.IncDecStmt, *ast.RangeStmt:
+						atStart[n] = true
+					}
+					return true
+				})
+			}
+		}
+	}
 	for _, file := range c.files {
 		ast.Inspect(file, func(n ast.Node) bool {
+			starting = atStart[n]
 			switch n := n.(type) {
 			case *ast.SliceExpr:
 				// Slicing an array exposes its elements through a mutable alias.
@@ -634,7 +780,8 @@ func (c *Rewriter) readPaths(info *types.Info, sel *ast.SelectorExpr) [][]*types
 // the memory x names, outermost first. In c.stats.n, where only c holds a
 // mutex, they are stats and n. It visits none when no enclosing struct
 // value holds a mutex, since a pointer on the way leads to memory that
-// another lock may guard. It leaves out the last skip fields that a
+// another lock may guard. A path from a package variable comes last and
+// starts with the variable. It leaves out the last skip fields that a
 // selector x names or passes through.
 func (c *Rewriter) guardedPaths(info *types.Info, x ast.Expr, skip int, aliases func(ast.Expr, []*types.Var), visit func([]*types.Var)) {
 	var path []*types.Var
@@ -703,6 +850,9 @@ func (c *Rewriter) guardedPaths(info *types.Info, x ast.Expr, skip int, aliases 
 			}
 			x = e.X
 		default:
+			if v := c.packageVar(info, x); v != nil {
+				visit(append([]*types.Var{v}, path...))
+			}
 			return
 		}
 	}
