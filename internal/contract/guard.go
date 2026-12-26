@@ -164,13 +164,14 @@ func (v fieldGroups) group(field *types.Var) []*types.Var {
 	return []*types.Var{field}
 }
 
-// A struct assigned to a compatible unnamed type shares storage
-// reached through its fields, just like an explicit value conversion.
+// A copy may introduce distinct declarations for corresponding fields,
+// including those in element and key types. References still alias.
 func (v fieldViews) copied(to, from types.Type) {
 	if to == nil || from == nil || to == from {
 		return
 	}
-	if _, ok := to.Underlying().(*types.Struct); ok {
+	switch to.Underlying().(type) {
+	case *types.Struct, elementType:
 		v.shared.link(to, from)
 	}
 }
@@ -221,6 +222,9 @@ func (v fieldGroups) link(a, b types.Type) {
 	}
 	switch x := a.Underlying().(type) {
 	case elementType:
+		if m, ok := x.(*types.Map); ok {
+			v.link(m.Key(), b.Underlying().(*types.Map).Key())
+		}
 		v.link(x.Elem(), b.Underlying().(elementType).Elem())
 	case *types.Struct:
 		y := b.Underlying().(*types.Struct)
