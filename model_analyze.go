@@ -62,6 +62,7 @@ type analysis struct {
 	replacements   map[*ssa.Function]*ssa.Function
 	recovers       bool // recover or Goexit can stop a panic
 	unwinds        bool // a deferred call may block or replace a panic even without recover
+	tryWriter      bool // TryLock can observe the internal writer mutex
 	tryLocks       bool // TryLock, TryRLock or a contract can see a held lock
 	syncState      bool // a contract reads a WaitGroup, Once or Cond
 	holders        bool // a contract or lock order needs to know who holds a lock, see thread.held. initialize sets it for a directive that locks
@@ -435,6 +436,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					}
 					a.hasBacking = a.hasBacking || use&needsBacking != 0
 					a.guarded = a.guarded || use&needsGuard != 0
+					a.tryWriter = a.tryWriter || op.is("sync.RWMutex.TryLock")
 					a.tryLocks = a.tryLocks || use&needsTryLocks != 0
 					a.syncState = a.syncState || use&needsSyncState != 0
 					a.contexts = a.contexts || use&needsContexts != 0

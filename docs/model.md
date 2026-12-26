@@ -116,6 +116,12 @@ actor holds gets one. `Done`, any other `Add`, the end of a function
 that `WaitGroup.Go` runs and the end of `Once.Do` get one if a contract
 calls `Count`, `Done` or `Waiters`.
 
+When `RWMutex.TryLock` is reachable, the interpreter can switch actors
+while `Lock` or `TryLock` holds the internal writer mutex before it
+checks for readers. It can also switch after `Unlock` admits readers
+but before it releases the writer mutex. In both windows `TryLock`
+can fail while `TryRLock` succeeds.
+
 Passing `Once.Do` and receiving from a closed channel are not acts,
 since the step could as well start later. Neither is taking a lock,
 unless a try-lock or a contract can see it, so `mu.Lock(); close(ch)`

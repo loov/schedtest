@@ -715,6 +715,9 @@ func TestGoBehavior(t *testing.T) {
 			s.Go("", func(a *schedtest.Actor) {
 				panicProgram(a, nilText, func() { var mu *sync.Mutex; mu.Lock() })
 				panicProgram(a, nilText, func() { var mu *sync.RWMutex; mu.RLock() })
+				panicProgram(a, nilText, func() { var mu *sync.Mutex; mu.TryLock() })
+				panicProgram(a, nilText, func() { var mu *sync.RWMutex; mu.TryLock() })
+				panicProgram(a, nilText, func() { var mu *sync.RWMutex; mu.TryRLock() })
 				panicProgram(a, nilText, func() { var c *sync.Cond; c.Broadcast() })
 			})
 		}},

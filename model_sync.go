@@ -20,6 +20,8 @@ const (
 	foreignRead
 	delivered
 	writerArrived
+	writerHolding   // holds the writer mutex before announcing to readers
+	writerReleasing // allows readers again but still holds the writer mutex
 	directiveLock
 	directiveRLock
 )
@@ -29,12 +31,12 @@ const (
 func (s *image) ready(t *thread) bool {
 	state := s.load(t.mutex)
 	switch t.variants {
-	case foreignRead:
+	case foreignRead, writerHolding, writerReleasing:
 		return true
 	case readLock, writerArrived:
 		// A writer announces itself to readers only after acquiring
 		// Go's writer mutex. No other writer can announce or pass it.
-		return state >= 0 && !s.writerParked(t.mutex)
+		return state >= 0 && !s.writerParked(t.mutex, t.variants == writerArrived)
 	case directiveRLock:
 		return state >= 0
 	case onceDo:
@@ -65,17 +67,26 @@ func (v *Executor) guard(how behavior, addr int64, name string, guard int) bool 
 	// A writer queues in a step of its own. Go can preempt it between its
 	// earlier writes and Lock, so readers that see those writes can still
 	// take the lock first.
-	if guard == writeLock && v.t.variants != writerArrived {
-		if v.park(name, writerArrived) {
-			v.t.mutex = addr
-			return true
+	if guard == writeLock {
+		switch v.t.variants {
+		case writerHolding:
+			// Announce the writer to readers below.
+		case writerArrived:
+			if v.tryWriter {
+				v.parkWriter(addr, writerHolding)
+				return true
+			}
+		default:
+			if v.park(name, writerArrived) {
+				v.t.mutex = addr
+				return true
+			}
+			v.acted = false
+			return false
 		}
-		v.acted = false
-		return false
 	}
-	// An arrived writer that finds the lock free takes it in the same step,
-	// as Go's Lock does when no reader holds the lock. Only a held lock
-	// leaves it queued. A reader that is parked at the free lock does not
+	// A writer that finds no readers takes the lock in the same step
+	// as its announcement. A reader parked at the free lock does not
 	// matter. The step cannot depend on it, since parking records no write
 	// that would keep partial order from swapping the two.
 	if guard == writeLock && v.Load(addr) == 0 {
@@ -206,8 +217,7 @@ func (s *image) blockers(t *thread) (ids []int) {
 		}
 		switch {
 		case queued:
-			// Only the announced writer blocks them then.
-			if other.variants == writeLock && other.mutex == t.mutex {
+			if other.blocksRW(t.mutex, t.variants == writerArrived) {
 				ids = append(ids, i)
 			}
 		case slices.Contains(held, t.mutex) || slices.Contains(held, -t.mutex):
@@ -228,14 +238,39 @@ func (s *image) holder(addr int64) int {
 	})
 }
 
-// writerParked reports whether a writer queues for the RWMutex at addr.
-func (s *image) writerParked(addr int64) bool {
+// A writer in Lock or TryLock takes the writer mutex before checking
+// the reader count. Unlock gives readers access before releasing it.
+func (t *thread) blocksRW(addr int64, write bool) bool {
+	return t.mutex == addr && (t.variants == writeLock ||
+		write && (t.variants == writerHolding || t.variants == writerReleasing))
+}
+
+func (s *image) writerParked(addr int64, write bool) bool {
 	for i := range s.actors {
-		if t := &s.actors[i]; t.variants == writeLock && t.mutex == addr {
+		if s.actors[i].blocksRW(addr, write) {
 			return true
 		}
 	}
 	return false
+}
+
+func (v *Executor) parkWriter(addr int64, phase int) {
+	v.t.gate, v.t.variants, v.t.mutex = "RWMutex.writer", phase, addr
+	if v.tracking != nil {
+		v.tracking.Write |= resourceBit(addr)
+	}
+}
+
+// A try-lock reads other actors' continuations, outside the words
+// that the transition cache checks before reusing a result.
+func (v *Executor) writerBusy(addr int64, write bool) bool {
+	if v.work != nil {
+		v.work.record = nil
+	}
+	if v.tracking != nil {
+		v.tracking.Read |= resourceBit(addr)
+	}
+	return v.writerParked(addr, write)
 }
 
 // tryRWMutex reports whether Lock or RLock of the RWMutex at addr would not
@@ -243,12 +278,8 @@ func (s *image) writerParked(addr int64) bool {
 // A queued writer holds Go's writer mutex and has announced itself to
 // readers, so it makes both attempts fail even while the lock is free.
 func (v *Executor) tryRWMutex(addr int64, write, take bool) bool {
-	if v.tracking != nil {
-		// A queued writer changes the outcome.
-		v.tracking.Read |= resourceBit(addr)
-	}
 	n := v.Load(addr)
-	if n < 0 || write && n != 0 || v.writerParked(addr) {
+	if n < 0 || write && n != 0 || v.writerBusy(addr, write) {
 		return false
 	}
 	if !take {
@@ -264,12 +295,63 @@ func (v *Executor) tryRWMutex(addr int64, write, take bool) bool {
 	return true
 }
 
-func (v *Executor) unlockWrite(addr int64) {
+func (v *Executor) tryWrite(how behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
+	addr := a[0]
+	if how != parks {
+		return boolWord(v.tryRWMutex(addr, true, how != peeks)), finished
+	}
+	switch v.t.variants {
+	case writerReleasing:
+		v.releaseWriter(addr)
+		return 0, finished
+	case writerHolding:
+		v.t.variants = 0
+		if v.Load(addr) == 0 {
+			v.Store(addr, -1)
+			v.holdTried(addr)
+			return 1, finished
+		}
+		// A failed reader-count CAS still has to release the mutex.
+		v.parkWriter(addr, writerReleasing)
+	default:
+		if v.park("try lock", 1) {
+			return 0, stopped
+		}
+		if v.Load(addr) < 0 || v.writerBusy(addr, true) {
+			return 0, finished
+		}
+		v.parkWriter(addr, writerHolding)
+	}
+	return 0, stopped
+}
+
+func (v *Executor) releaseWriter(addr int64) {
+	v.t.variants = 0
+	v.act()
+	if v.tracking != nil {
+		v.tracking.Write |= resourceBit(addr)
+	}
+}
+
+func (v *Executor) unlockWrite(how behavior, a words) bool {
+	addr := notNil(a[0])
+	if how == skips {
+		return false
+	}
+	if v.t.variants == writerReleasing {
+		v.releaseWriter(addr)
+		return false
+	}
 	if v.Load(addr) != -1 {
 		panic(fatalUnlock("sync: Unlock of unlocked RWMutex"))
 	}
 	v.Store(addr, 0)
 	v.drop(addr)
+	if v.tryWriter && v.mode == inActor {
+		v.parkWriter(addr, writerReleasing)
+		return true
+	}
+	return false
 }
 
 // readOwners yields one choice per reader, including a single anonymous

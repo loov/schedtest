@@ -92,3 +92,31 @@ func TestLaneHeldLocks(t *testing.T) {
 		}
 	}
 }
+
+// Both workers stop at the same TryLock or Unlock instruction with and
+// without the internal writer mutex. A saved lane must distinguish them.
+func TestLaneWriterMutex(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var mu sync.RWMutex
+		slots := make([]bool, 2)
+		for id := range worker(2) {
+			s.Go("worker", func(*schedtest.Actor) {
+				if mu.TryLock() {
+					defer mu.Unlock()
+					slots[id] = true
+				} else if mu.TryRLock() {
+					mu.RUnlock()
+				}
+			})
+		}
+		schedtest.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := m.Search(t, schedtest.Options{})
+	reduced := m.Search(t, schedtest.Options{Symmetry: true, Verify: true})
+	if reduced.States >= full.States {
+		t.Fatal(full, reduced)
+	}
+}

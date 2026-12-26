@@ -344,3 +344,66 @@ func TestSemantics(t *testing.T) {
 		})
 	}
 }
+
+// The writer mutex excludes TryLock before Lock or TryLock announces
+// the writer to readers and after Unlock admits readers again.
+func TestWriterMutexWindows(t *testing.T) {
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"Lock": func(s *schedtest.Scenario) {
+			var mu sync.RWMutex
+			var entered atomic.Bool
+			s.Go("write", func(*schedtest.Actor) { mu.Lock(); entered.Store(true); mu.Unlock() })
+			observeWriter(s, &mu, &entered)
+		},
+		"TryLock": func(s *schedtest.Scenario) {
+			var mu sync.RWMutex
+			var entered atomic.Bool
+			s.Go("write", func(*schedtest.Actor) {
+				if mu.TryLock() {
+					entered.Store(true)
+					mu.Unlock()
+				}
+			})
+			observeWriter(s, &mu, &entered)
+		},
+		"Unlock": func(s *schedtest.Scenario) {
+			var mu sync.RWMutex
+			mu.Lock()
+			s.Go("release", func(*schedtest.Actor) { defer mu.Unlock() })
+			s.Go("try", func(a *schedtest.Actor) {
+				if mu.TryRLock() {
+					mu.RUnlock()
+					if !mu.TryLock() {
+						a.Step("out/window")
+					} else {
+						mu.Unlock()
+					}
+				}
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := outcomes(t, setup, true)
+			if !got["window "] || !got[""] {
+				t.Fatal(got)
+			}
+			schedtest.Check(t, setup, schedtest.Options{Verify: true})
+		})
+	}
+}
+
+func observeWriter(s *schedtest.Scenario, mu *sync.RWMutex, entered *atomic.Bool) {
+	s.Go("observe", func(a *schedtest.Actor) {
+		if mu.TryLock() {
+			mu.Unlock()
+			return
+		}
+		if mu.TryRLock() {
+			before := !entered.Load()
+			mu.RUnlock()
+			if before {
+				a.Step("out/window")
+			}
+		}
+	})
+}

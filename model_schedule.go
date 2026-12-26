@@ -402,11 +402,12 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 		v.resuming, v.resumes = t.started && t.variants > delivered, t.gate
 		t.wake = 0
 		t.started = true
-		arrived := t.variants == writerArrived
-		t.gate, t.variants, t.mutex, t.signal = "", 0, 0, 0
-		if arrived {
-			// The writer's guard queues it on this resume.
-			t.variants = writerArrived
+		t.gate, t.mutex, t.signal = "", 0, 0
+		switch t.variants {
+		case writerArrived, writerHolding, writerReleasing:
+			// The writer must resume at the same phase of the call.
+		default:
+			t.variants = 0
 		}
 		if builtin {
 			v.runBuiltin()
