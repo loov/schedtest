@@ -22,6 +22,7 @@ func TestBuildConstraint(t *testing.T) {
 	host := "box_" + runtime.GOOS + "_test.go"
 	const line = "//go:build !a\n\npackage box\n"
 	const cup = "package box\nimport \"sync\"\ntype Cup struct{ mu sync.Mutex; "
+	const atomic = "package box\nimport \"github.com/loov/schedtest\"\ntype Cup struct{ N int }\n//schedtest:actor\nfunc Dip(a *schedtest.Actor, c *Cup) { a.Step(\"sip\"); c.Put() }\n//schedtest:atomic\nfunc(c *Cup) Put(){ "
 	const cupTest = "package box\n//schedtest:scenario Sip Cup.Put*2\n"
 	// limited returns a method that compares with a constant expression.
 	limited := func(imports, limit, more string) string {
@@ -51,6 +52,9 @@ func TestBuildConstraint(t *testing.T) {
 		{name: "named type", files: map[string]string{"box_test.go": cupTest, "cup_" + runtime.GOOS + ".go": cup + "Last item }\ntype item int\nfunc (c *Cup) Put() { c.mu.Lock(); c.Last++; c.mu.Unlock() }\n"}, want: "//go:build " + runtime.GOOS},
 		{name: "method", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "N int }\n", "put.go": line + "func (c *Cup) Put() { c.mu.Lock(); c.N++; c.mu.Unlock() }\n"}, want: "//go:build !a"},
 		{name: "helper", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "N int }\nfunc (c *Cup) Put() { c.mu.Lock(); c.put(); c.mu.Unlock() }\n", "put.go": line + "func (c *Cup) put() { c.N++ }\n"}, want: "//go:build !a"},
+		{name: "atomic helper", files: map[string]string{"cup.go": atomic + "bump(c) }\n", "helper.go": line + "func bump(c *Cup) { c.N++ }\n"}, want: "//go:build !a"},
+		{name: "atomic transitive call", files: map[string]string{"cup.go": atomic + "c.help() }\nfunc(c *Cup) help(){ func(){ bump(&c.N) }() }\n", "helper.go": line + "func bump[T ~int](n *T) { *n++ }\n"}, want: "//go:build !a"},
+		{name: "atomic interface call", files: map[string]string{"cup.go": atomic + "var x interface{ help() } = c; x.help() }\n", "helper.go": line + "func(c *Cup) help(){ c.N++ }\n"}, want: "//go:build !a"},
 		{name: "field type", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "P pair }\nfunc (c *Cup) Put() { c.mu.Lock(); c.P.N++; c.mu.Unlock() }\n", "pair.go": line + "type pair struct{ N, M int }\n"}, want: "//go:build !a"},
 		{name: "constant", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "N int }\nconst full = size + 1\nfunc (c *Cup) Put() { c.mu.Lock(); if c.N < full { c.N++ }; c.mu.Unlock() }\n", "size.go": line + "const size = 1\n"}, want: "//go:build !a"},
 		{name: "array length", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "N [size]int }\nfunc (c *Cup) Put() { c.mu.Lock(); c.N[0]++; c.mu.Unlock() }\n", "size.go": line + "const size = 1\n"}, want: "//go:build !a"},

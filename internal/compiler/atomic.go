@@ -70,6 +70,8 @@ func (c *confinement) function(n ast.Node, fn *types.Func) {
 		c.refuse(n, "function "+fn.Name()+" without a Go body")
 	}
 	c.defined(decl)
+	// A different build may select an unchecked implementation of a helper.
+	c.useCode(decl)
 	ast.PreorderStack(decl.Body, nil, c.node)
 	// A call or a variable explains more than the type of its value, so
 	// look at the types last.
