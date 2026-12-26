@@ -49,3 +49,24 @@ func TestAssignedElementViews(t *testing.T) {
 		})
 	}
 }
+
+func TestAssertedFieldViews(t *testing.T) {
+	const typ = "struct{a []int}"
+	const val = typ + "{x.a}"
+	for _, tt := range []struct{ name, pre, init string }{
+		{"boxed", "", "y:=any(" + val + ").(" + typ + ")"},
+		{"local", "", "var v any=" + val + ";y:=v.(" + typ + ")"},
+		{"helper", "func boxIt(s []int) any{return " + typ + "{s}}\n", "y:=boxIt(x.a).(" + typ + ")"},
+		{"closure", "", "y:=func()any{return " + val + "}().(" + typ + ")"},
+		{"slice", "", "v:=[]any{" + val + "};y:=v[0].(" + typ + ")"},
+		{"ok", "", "y,_:=any(" + val + ").(" + typ + ")"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			src := tt.pre + guardedSlice + tt.init + ";"
+			checkGuard(t, src+"clear(y.a);x.mu.Unlock()", true)
+			checkGuard(t, src+"y.a=nil;_=y;x.mu.Unlock()", false)
+		})
+	}
+	checkGuard(t, guardedSlice+"switch y:=any("+val+").(type){case "+typ+":clear(y.a)};x.mu.Unlock()", true)
+	checkGuard(t, guardedSlice+"_ = any("+val+");y:=any("+typ+"{}).("+typ+");clear(y.a);x.mu.Unlock()", false)
+}

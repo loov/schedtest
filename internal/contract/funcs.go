@@ -89,6 +89,9 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 		c.elements = map[token.Pos][]element{}
 		for changed := true; changed; {
 			changed = false
+			for _, a := range pending.assertions {
+				c.traceValues(single(a.x), false, map[binding]bool{}, func(ast.Expr, int) {}, a.to)
+			}
 			for _, target := range pending.calls {
 				call := target.call
 				fun := binding{x: call.Fun, index: target.index}
@@ -122,13 +125,19 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 	return f
 }
 
+type assertion struct {
+	x  ast.Expr
+	to types.Type
+}
+
 // A store can supply a function to an indirect call. That call
 // can in turn supply the destination of another store.
 type bindings struct {
-	stores    []store
-	calls     []pendingCall
-	yields    map[ast.Expr]yieldBinding
-	sequences map[*ast.CallExpr]bool
+	assertions []assertion
+	stores     []store
+	calls      []pendingCall
+	yields     map[ast.Expr]yieldBinding
+	sequences  map[*ast.CallExpr]bool
 }
 
 type pendingCall struct {
@@ -318,6 +327,10 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 // itself come from an indexed element, a channel or another call. Keep
 // the enclosing selection path for the result, not for the function.
 func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]bool, visit func(ast.Expr, int)) {
+	c.traceValues(root, calls, active, visit, nil)
+}
+
+func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool, visit func(ast.Expr, int), asserted types.Type) {
 	var walk func(binding)
 	var keys []selection
 	// Another path through the same variable may select a map key.
@@ -333,7 +346,7 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 		old := keys
 		keys = slices.Clip(keys[:len(keys)-depth])
 		t := c.bindingType(value)
-		if t == nil || sharesElement(t, len(keys), calls) {
+		if t == nil || asserted != nil || sharesElement(t, len(keys), calls) {
 			walk(value)
 		}
 		keys = old
@@ -357,6 +370,12 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 	}
 	walk = func(b binding) {
 		x := b.x
+		// An assertion copies the concrete value out of the interface. An
+		// identical anonymous type can have different field declarations.
+		if asserted != nil && len(keys) == 0 && types.Identical(asserted, c.bindingType(b)) {
+			c.views.copied(asserted, c.bindingType(b))
+			return
+		}
 		if b.packed {
 			b.packed = false
 			element(b, 1, false)
@@ -730,6 +749,26 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 				f.bindArgs(n.Fun, n)
 			} else {
 				pending.calls = append(pending.calls, pendingCall{call: n})
+			}
+		case *ast.TypeAssertExpr:
+			record := func(t ast.Expr) {
+				if t == nil {
+					return
+				}
+				to := f.info.TypeOf(t)
+				switch to.Underlying().(type) {
+				case *types.Struct, elementType:
+					pending.assertions = append(pending.assertions, assertion{n.X, to})
+				}
+			}
+			if n.Type != nil {
+				record(n.Type)
+			} else if sw, ok := stack[len(stack)-2].(*ast.TypeSwitchStmt); ok {
+				for _, clause := range sw.Body.List {
+					for _, typ := range clause.(*ast.CaseClause).List {
+						record(typ)
+					}
+				}
 			}
 		case *ast.AssignStmt:
 			f.assign(n.Lhs, f.assigned(n.Rhs), pending)
