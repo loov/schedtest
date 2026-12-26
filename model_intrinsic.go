@@ -43,6 +43,9 @@ const (
 	// takesCallee marks a call whose first word is the called value. The
 	// other words are the arguments.
 	takesCallee
+	// stopsTimer marks a call that stops or resets a timer or stops a context
+	// callback. The clock stands still in the gap before it, see timerGap.
+	stopsTimer
 
 	// The rest is what the lane checks may assume, see model_lanekept.go. An
 	// operation without a flag gets the answer that is always correct.
@@ -220,7 +223,7 @@ func init() {
 		"close": {run: effect(func(v *Executor, a words) { v.closeChannel(a[0]) }), use: deferrable | spawnable | invisible | comparesNone, gap: gapBefore, in: modes(runs, runs, fails, runs, fails)},
 
 		"context.cancel": {run: blocking((*Executor).cancel), use: deferrable | spawnable | invisible | takesCallee | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "cancel in %s"},
-		"context.stop":   {run: compute(func(v *Executor, a words) int64 { return v.stopContext(a[0]) }), use: deferrable | spawnable | takesCallee | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "context.AfterFunc stop in %s"},
+		"context.stop":   {run: compute(func(v *Executor, a words) int64 { return v.stopContext(a[0]) }), use: stopsTimer | deferrable | spawnable | takesCallee | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "context.AfterFunc stop in %s"},
 
 		"runtime.Gosched": {run: blocking((*Executor).gosched), use: invisible | comparesNone, gap: noGap, in: modes(parks, runs, parks, parks, asAround)},
 		"runtime.Goexit":  {run: (*Executor).goexit, use: invisible | comparesNone, gap: noGap, in: modes(runs, refuses, refuses, refuses, refuses), refusal: "runtime.Goexit outside an actor"},
@@ -389,8 +392,8 @@ func init() {
 		"time.After":        {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.After", a[0]) }), use: needsBacking | needsGuard | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 		"time.NewTicker":    {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.NewTicker", a[0]) }), use: needsBacking | needsGuard | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 		"time.Tick":         {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.Tick", a[0]) }), use: needsBacking | needsGuard | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
-		"time.Ticker.Reset": {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Ticker.Reset", a[0], a[1]) }), use: needsBacking | needsGuard | needsClock | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
-		"time.Ticker.Stop":  {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Ticker.Stop", a[0], a[1]) }), use: needsBacking | needsGuard | needsClock | deferrable | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
+		"time.Ticker.Reset": {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Ticker.Reset", a[0], a[1]) }), use: stopsTimer | needsBacking | needsGuard | needsClock | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
+		"time.Ticker.Stop":  {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Ticker.Stop", a[0], a[1]) }), use: stopsTimer | needsBacking | needsGuard | needsClock | deferrable | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
 		"time.Sleep":        {run: blocking((*Executor).sleep), use: needsClock | invisible | comparesNone, gap: noGap, in: modes(parks, parks, parks, parks, parks)},
 		"time.AfterFunc": {run: setClock(func(v *Executor, a words) int64 {
 			return v.newTimer(timer{callback: cmp.Or(a[1], nilFunc), due: v.deadline(a[0])})
@@ -408,8 +411,8 @@ func init() {
 		"time.Duration.Microseconds": {run: compute(func(_ *Executor, a words) int64 { return a[0] / 1e3 }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 		"time.Duration.Milliseconds": {run: compute(func(_ *Executor, a words) int64 { return a[0] / 1e6 }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 		"time.Time.IsZero":           {run: compute(func(_ *Executor, a words) int64 { return boolWord(a[0] == 0) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
-		"time.Timer.Reset":           {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Timer.Reset", a[0], a[1]) }), use: comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
-		"time.Timer.Stop":            {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Timer.Stop", a[0], a[1]) }), use: deferrable | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
+		"time.Timer.Reset":           {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Timer.Reset", a[0], a[1]) }), use: stopsTimer | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
+		"time.Timer.Stop":            {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Timer.Stop", a[0], a[1]) }), use: stopsTimer | deferrable | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
 
 		"schedtest.InferLanes": register(effect(func(v *Executor, a words) { v.inferLanes(int(a[1]), int(a[2])) })),
 		"schedtest.Scratch": register(func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {

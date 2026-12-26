@@ -208,6 +208,7 @@ type thread struct {
 	frames              []frame
 	stack               []int64
 	gate                string
+	stopsTimer          bool // the gap at gate is before a call with the flag stopsTimer
 	mutex, cond, signal int64
 	join                int64
 	variants            int
@@ -293,7 +294,7 @@ func (p *program) save(t *thread) {
 	t.stack = p.values[stack]
 	// Only the actor itself can change its gate, wake time and
 	// variant count. Include them once in the saved continuation.
-	key := append(p.frameKey[:0], stack, boolWord(t.started), boolWord(t.builtin), boolWord(t.removing), t.wake, p.str(t.gate), int64(t.variants))
+	key := append(p.frameKey[:0], stack, boolWord(t.started), boolWord(t.builtin), boolWord(t.removing), boolWord(t.stopsTimer), t.wake, p.str(t.gate), int64(t.variants))
 	for i := range t.frames {
 		f := &t.frames[i]
 		regs := p.saveRegisters(f)

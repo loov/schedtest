@@ -163,7 +163,7 @@ func (s *image) relative(t *thread, index int) laneFrame {
 		return f
 	}
 	// The waits can change without the frame, so laneActor adds them.
-	local := (thread{started: t.started, builtin: t.builtin, removing: t.removing, frameID: t.frameID, wake: t.wake, frames: t.frames, stack: t.stack, gate: t.gate, variants: t.variants}).clone()
+	local := (thread{started: t.started, builtin: t.builtin, removing: t.removing, frameID: t.frameID, wake: t.wake, frames: t.frames, stack: t.stack, gate: t.gate, stopsTimer: t.stopsTimer, variants: t.variants}).clone()
 	l.loaded = false
 	pins := s.actorRefs(l.first+index, &local)
 	s.save(&local)

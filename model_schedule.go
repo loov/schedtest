@@ -274,7 +274,7 @@ func (s *image) delay() time.Duration {
 // timerGap reports whether an actor is at the gap before a call that stops
 // or resets a timer or stops a context callback.
 func timerGap(t thread) bool {
-	return t.variants == delivered && (t.gate == "stop" || strings.HasPrefix(t.gate, "Timer.") || strings.HasPrefix(t.gate, "Ticker."))
+	return t.variants == delivered && t.stopsTimer
 }
 
 func (s *image) propagationActor(id int) bool {
@@ -419,7 +419,7 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 		v.resuming, v.resumes = t.started && t.variants > delivered, t.gate
 		t.wake = 0
 		t.started = true
-		t.gate, t.mutex, t.signal = "", 0, 0
+		t.gate, t.stopsTimer, t.mutex, t.signal = "", false, 0, 0
 		switch t.variants {
 		case writerArrived, writerHolding, writerReleasing:
 			// The writer must resume at the same phase of the call.

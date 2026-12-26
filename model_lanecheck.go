@@ -713,7 +713,7 @@ func (l *lanes) newRenaming(to []int) *renaming {
 				if !known {
 					all := ok
 					ok = true
-					local := (thread{started: t.started, builtin: t.builtin, removing: t.removing, frameID: t.frameID, wake: t.wake, frames: t.frames, stack: t.stack, gate: t.gate, variants: t.variants}).clone()
+					local := (thread{started: t.started, builtin: t.builtin, removing: t.removing, frameID: t.frameID, wake: t.wake, frames: t.frames, stack: t.stack, gate: t.gate, stopsTimer: t.stopsTimer, variants: t.variants}).clone()
 					found := len(behindWords)
 					rename(&local)
 					s.save(&local)

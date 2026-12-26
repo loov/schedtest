@@ -698,6 +698,7 @@ func (v *Executor) operands(op *intrinsic, c *ssa.CallCommon) (a words) {
 // operate runs an operation of the model, after a gap if the rule asks for one.
 func (v *Executor) operate(op *intrinsic, gap gapRule, c *ssa.CallCommon, a words) (int64, outcome) {
 	if v.acted && v.split(gap, a[0], a[1]) && v.gap(op.label) {
+		v.t.stopsTimer = op.has(stopsTimer)
 		return 0, stopped
 	}
 	if op.use&needsContexts != 0 && kindOf(a[0]) == wordBox {
