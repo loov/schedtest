@@ -29,11 +29,7 @@ func (c *Rewriter) firstUnlock(body *ast.BlockStmt) ast.Expr {
 // packageUnlock locates a release of a lock that a package variable holds.
 // Such a lock can guard other package variables.
 func (c *Rewriter) packageUnlock(body *ast.BlockStmt) ast.Expr {
-	scope := c.pkg.Scope()
-	if !slices.ContainsFunc(scope.Names(), func(name string) bool {
-		v, ok := scope.Lookup(name).(*types.Var)
-		return ok && c.lockInside(v.Type())
-	}) {
+	if !c.packageHolds(isLock) {
 		return nil
 	}
 	var unlock *ast.SelectorExpr
@@ -49,14 +45,18 @@ func (c *Rewriter) packageUnlock(body *ast.BlockStmt) ast.Expr {
 	return f.unknown
 }
 
-func (c *Rewriter) lockInside(t types.Type) bool {
-	if ptr, ok := t.Underlying().(*types.Pointer); ok {
-		t = ptr.Elem()
-	}
-	if st, ok := t.Underlying().(*types.Struct); ok && c.holdsMutex(st) {
+// isLock reports whether a variable of type t is a lock itself, not only a
+// value that holds one.
+func isLock(t types.Type) bool {
+	if syncType(t) == "sync.Cond" {
 		return true
 	}
-	return c.mutexType(t, true)
+	for _, name := range []string{"Unlock", "RUnlock"} {
+		if m, _, _ := types.LookupFieldOrMethod(t, true, nil, name); m != nil && lockSignature(m) {
+			return true
+		}
+	}
+	return false
 }
 
 // packageLock reports whether the receiver of an unlock can lead back to
@@ -97,6 +97,18 @@ func (c *Rewriter) packageLock(sel *ast.SelectorExpr) bool {
 			c.traceValues(search{
 				copies: true, // look through &x
 				found:  func(source ast.Expr, _ int) { visit(source) },
+				// A container such as atomic.Pointer or sync.Map returns
+				// what it holds.
+				made: func(call *ast.CallExpr) {
+					for _, o := range c.opaqueCalls(call) {
+						if o.fn == nil {
+							visit(o.target)
+						}
+						for _, b := range append(c.receivers(&o), o.args...) {
+							visit(b.x)
+						}
+					}
+				},
 				unbound: func() {
 					if direct {
 						found = true
