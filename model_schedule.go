@@ -422,9 +422,8 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 	s.log = nil
 	defer func() { s.log = log }()
 	for i, fn := range s.checks {
-		v := Executor{image: s, t: new(thread), mode: inInvariant}
-		v.invoke(fn)
-		v.run()
+		v := Executor{image: s, t: &thread{gate: s.checkSites[i]}, mode: inInvariant}
+		v.runCallback(fn)
 		if s.failure != "" {
 			return
 		}

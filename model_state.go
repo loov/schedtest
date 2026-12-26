@@ -977,8 +977,7 @@ func (s *image) terminal() error {
 // so a fault in the callback cannot change the saved failure field.
 func (s image) evaluate(fn int64, args ...int64) int64 {
 	v := Executor{image: &s, t: new(thread), mode: inInvariant}
-	v.invoke(fn, args...)
-	v.run()
+	v.runCallback(fn, args...)
 	if s.failure != "" {
 		s.raise()
 	}
@@ -1038,8 +1037,7 @@ func (s *image) can(fn, held int64) bool {
 		s.readWords(0, n.flat)
 	}
 	v := Executor{image: n, t: &thread{held: held}, mode: inProbe}
-	v.invoke(fn)
-	v.run()
+	v.runCallback(fn)
 	if n.failure != "" {
 		n.raise()
 	}

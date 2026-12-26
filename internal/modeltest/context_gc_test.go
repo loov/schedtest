@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -100,4 +101,59 @@ func TestContextTail(t *testing.T) {
 			}
 		})
 	}, schedtest.Options{})
+}
+
+func TestCanStopCallback(t *testing.T) {
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		ctx, cancel := context.WithCancel(context.Background())
+		stop := context.AfterFunc(ctx, func() { panic("stopped callback") })
+		s.Go("probe", func(a *schedtest.Actor) {
+			defer cancel()
+			if !s.Can(stop) || !s.Can(func() bool { return stop() }) || !stop() {
+				a.Fatal("lost callback")
+			}
+			a.Step("stopped")
+			if s.Can(stop) || s.Can(func() bool { return stop() }) {
+				a.Fatal("stopped twice")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+func TestReadOnlyStopCallback(t *testing.T) {
+	for i := range 7 {
+		m, err := schedtest.CompileCase(i, func(s *schedtest.Scenario, i int) {
+			stop := context.AfterFunc(context.Background(), func() {})
+			switch i {
+			case 0:
+				s.Invariant(stop)
+			case 1:
+				s.Invariant(func() bool { return stop() })
+			case 2:
+				s.Eventually(stop)
+			case 3:
+				s.Cover("stop", stop)
+			case 4:
+				schedtest.Transition(s, stop, func(bool, bool) bool { return true })
+			case 5:
+				s.LeadsTo("stop", stop, func() bool { return true })
+			case 6:
+				s.Invariant(stop)
+				slots := make([]int, 2)
+				for id := range slots {
+					s.Go("worker", func(*schedtest.Actor) { slots[id]++ })
+				}
+				schedtest.Lanes(s, 0, slots)
+				return
+			}
+			s.Go("test", func(*schedtest.Actor) {})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if err == nil || !strings.Contains(err.Error(), "context.AfterFunc stop in invariant") {
+			t.Errorf("case %d: %v", i, err)
+		}
+	}
 }

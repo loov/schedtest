@@ -119,6 +119,18 @@ func (v *Executor) invoke(fn int64, args ...int64) {
 	v.push(v.list[closure[0]], closure[1:], args)
 }
 
+// A callback passed directly to a probe or check may be the stop
+// function from context.AfterFunc. It has no interpreted frame.
+func (v *Executor) runCallback(fn int64, args ...int64) {
+	if v.stopFunc(fn) {
+		defer v.recoverFailure(nil)
+		v.result, _ = v.operate(intrinsics["context.stop"], noGap, nil, words{fn})
+		return
+	}
+	v.invoke(fn, args...)
+	v.run()
+}
+
 // args evaluates the call operands in order.
 func (v *Executor) args(xs []ssa.Value) []int64 {
 	return v.arguments(nil, xs)

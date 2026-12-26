@@ -313,6 +313,9 @@ func (c *laneScan) checkGroups() [][]int64 {
 		same[fn] = append(same[fn], i)
 	}
 	for i, id := range c.checks {
+		if c.values[id][0] == stopCallback {
+			continue // the invariant reports misuse without running actor code
+		}
 		all := same[c.values[id][0]]
 		ids := make([]int64, len(all))
 		for k, at := range all {
