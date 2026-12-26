@@ -44,6 +44,12 @@ func TestStudyBenchmarks(t *testing.T) {
 	}
 	t.Log("results in", out)
 	targets := studyTargets
+	if os.Getenv("SCHEDTEST_STUDY_LOOPS") != "" {
+		targets = nil
+		for _, name := range []string{"word", "narrow", "helper", "pointer", "slice", "nested"} {
+			targets = append(targets, studyTarget{dir: "internal/ssac/testdata/loops", name: name})
+		}
+	}
 	fixedOnly := os.Getenv("SCHEDTEST_STUDY_FIXED") != ""
 	if fixedOnly {
 		targets = slices.DeleteFunc(slices.Clone(targets), func(x studyTarget) bool { return !x.fixed })

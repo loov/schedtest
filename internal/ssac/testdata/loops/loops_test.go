@@ -1,0 +1,91 @@
+package loops
+
+import st "github.com/loov/schedtest"
+
+// Each actor runs 2,048 iterations between scheduling points. Compare
+// arithmetic, a call or the addressing mode without changing the search.
+func word(s *st.Scenario) {
+	s.Go("word", func(a *st.Actor) {
+		a.Step("loop")
+		v := 0
+		for i := 0; i < 2048; i++ {
+			v = v*3 + 1
+		}
+		if v&255 != 0 {
+			panic("word")
+		}
+	})
+}
+
+func narrow(s *st.Scenario) {
+	s.Go("narrow", func(a *st.Actor) {
+		a.Step("loop")
+		v := uint8(0)
+		for i := 0; i < 2048; i++ {
+			v = v*3 + 1
+		}
+		if v != 0 {
+			panic("narrow")
+		}
+	})
+}
+
+func next(v int) int { return v*3 + 1 }
+
+func helper(s *st.Scenario) {
+	s.Go("helper", func(a *st.Actor) {
+		a.Step("loop")
+		v := 0
+		for i := 0; i < 2048; i++ {
+			v = next(v)
+		}
+		if v&255 != 0 {
+			panic("helper")
+		}
+	})
+}
+
+func pointer(s *st.Scenario) {
+	x := &[8]int{1, 2, 3, 4, 5, 6, 7, 8}
+	s.Go("pointer", func(a *st.Actor) {
+		a.Step("loop")
+		v := 0
+		for i := 0; i < 2048; i++ {
+			v += x[i&7]
+		}
+		if v != 9216 {
+			panic("array")
+		}
+	})
+}
+
+func slice(s *st.Scenario) {
+	x := []int{1, 2, 3, 4, 5, 6, 7, 8}
+	s.Go("slice", func(a *st.Actor) {
+		a.Step("loop")
+		v := 0
+		for i := 0; i < 2048; i++ {
+			v += x[i&7]
+		}
+		if v != 9216 {
+			panic("slice")
+		}
+	})
+}
+
+func nested(s *st.Scenario) {
+	x := []int{1, 2, 3, 4, 5, 6, 7, 8}
+	s.Go("nested", func(a *st.Actor) {
+		a.Step("loop")
+		v, p, q := 0, 1, 2
+		for i := 0; i < 256; i++ {
+			for j := range x {
+				p, q = q, p
+				v += p * x[j] % 7
+			}
+		}
+		if v != 6144 {
+			panic("nested")
+		}
+	})
+}
