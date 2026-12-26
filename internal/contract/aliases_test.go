@@ -547,3 +547,33 @@ func TestNewValue(t *testing.T) {
 	checkGuard(t, guardedSlice+"new:=func([]int)*[]int{return &[]int{1}};clear(*new(x.a));x.mu.Unlock()", false)
 	checkGuard(t, guardedSlice+"x.a[0]++;p:=new(x.mu.Unlock);(*p)()", true)
 }
+
+const transferImports = "package p\nimport(\"sync\";\"maps\";\"slices\")\nvar _=maps.Clone[map[int]int];var _=slices.Clone[[]int]\n"
+
+func TestCollectionTransfer(t *testing.T) {
+	for _, tt := range []struct{ name, pre, init string }{
+		{"map copy", "", "a:=make(map[int][]int);maps.Copy(a,map[int][]int{0:x.a})"},
+		{"map tuple", "func pair(a map[int][]int,b []int)(map[int][]int,map[int][]int){return a,map[int][]int{0:b}}\n", "a:=map[int][]int{};maps.Copy(pair(a,x.a))"},
+		{"sequence tuple", "func pair(b []int)([][]int,func(func([]int)bool)){return nil,func(y func([]int)bool){y(b)}}\n", "a:=slices.AppendSeq(pair(x.a))"},
+		{"map insert", "", "a:=make(map[int][]int);seq:=maps.All(map[int][]int{0:x.a});maps.Insert(a,seq)"},
+		{"map yield", "", "a:=make(map[int][]int);maps.Insert(a, func(y func(int,[]int)bool){y(0,x.a)})"},
+		{"insert", "", "a:=slices.Insert([][]int(nil),0,x.a)"},
+		{"insert alias", "", "f:=slices.Insert[[][]int];a:=f(nil,0,x.a)"},
+		{"spread", "", "a:=slices.Insert([][]int(nil),0,[][]int{x.a}...)"},
+		{"insert destination", "", "a:=make([][]int,1,2);_=slices.Insert(a,0,x.a)"},
+		{"replace", "", "a:=slices.Replace([][]int(nil),0,0,x.a)"},
+		{"append seq", "", "a:=slices.AppendSeq([][]int(nil),slices.Values([][]int{x.a}))"},
+		{"helper", "func seq[T any](s T) func(func(T)bool){return func(y func(T)bool){y(s)}}\n", "a:=slices.AppendSeq([][]int(nil),seq(x.a))"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			src := transferImports + tt.pre + guardedSlice + tt.init + ";"
+			checkGuardSource(t, src+"a[0]=nil;x.mu.Unlock()", false)
+			checkGuardSource(t, src+"a[0][0]++;x.mu.Unlock()", true)
+		})
+	}
+	const ptr = "type box struct{mu sync.Mutex;p *int}\n//schedtest:ensures *x.p==1\nfunc(x *box) f(){x.mu.Lock();a:=map[*int]*int{};src:=map[*int]*int{x.p:new(int)};"
+	for _, op := range []string{"maps.Copy(a,src)", "maps.Insert(a,maps.All(src))"} {
+		checkGuardSource(t, transferImports+ptr+op+";for p:=range a{*p=1};x.mu.Unlock()", true)
+		checkGuardSource(t, transferImports+ptr+op+";for _,p:=range a{*p=1};x.mu.Unlock()", false)
+	}
+}

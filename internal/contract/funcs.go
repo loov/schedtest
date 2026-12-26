@@ -89,14 +89,22 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 		c.elements = map[token.Pos][]element{}
 		for changed := true; changed; {
 			changed = false
-			for _, call := range pending.calls {
-				c.sources(call.Fun, true, func(target ast.Expr, _ int) {
-					if loop := pending.yields[target]; loop != nil {
-						if c.assign([]ast.Expr{loop.Key, loop.Value}, c.assigned(call.Args), &pending) {
-							changed = true
+			for _, target := range pending.calls {
+				call := target.call
+				fun := binding{x: call.Fun, index: target.index}
+				c.sourceValues(fun, true, map[binding]bool{}, func(target ast.Expr, _ int) {
+					if yield := pending.yields[target]; yield != nil {
+						for i, value := range c.assigned(call.Args) {
+							if yield(i, value) {
+								changed = true
+							}
 						}
 					} else if seq, ok := target.(*ast.CallExpr); ok {
-						if loop := pending.yields[call.Args[0]]; loop != nil && c.bindIterator(loop, seq, &pending) {
+						if yield := pending.yields[call.Args[0]]; yield != nil && c.bindIterator(seq, yield) {
+							changed = true
+						}
+					} else if op := c.collectionTarget(target); op.transfers() {
+						if c.transfer(call, op, &pending) {
 							changed = true
 						}
 					} else if c.bindArgs(target, call) {
@@ -117,9 +125,29 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 // A store can supply a function to an indirect call. That call
 // can in turn supply the destination of another store.
 type bindings struct {
-	stores []store
-	calls  []*ast.CallExpr
-	yields map[ast.Expr]*ast.RangeStmt
+	stores    []store
+	calls     []pendingCall
+	yields    map[ast.Expr]yieldBinding
+	sequences map[*ast.CallExpr]bool
+}
+
+type pendingCall struct {
+	call  *ast.CallExpr
+	index int // result supplying the callee, e.g. the sequence in AppendSeq(pair())
+}
+
+type yieldBinding func(index int, value binding) bool
+
+// Bind a call of the implicit yield argument, whether the consumer is
+// a range loop or a library function collecting the sequence.
+func (p *bindings) iterate(seq binding, bind yieldBinding) {
+	yield := &ast.FuncLit{Body: &ast.BlockStmt{}}
+	if p.yields == nil {
+		p.yields = make(map[ast.Expr]yieldBinding)
+	}
+	p.yields[yield] = bind
+	call := &ast.CallExpr{Fun: seq.x, Args: []ast.Expr{yield}}
+	p.calls = append(p.calls, pendingCall{call, seq.index})
 }
 
 // A call can supply several arguments, assignments or return values.
@@ -416,15 +444,21 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 					} else if fn := c.decls[c.variable(fun)]; fn != nil && fn.Body != nil {
 						c.resultValues(fn.Type, fn.Body, b.index, walk)
 					} else if len(e.Args) > 0 {
-						switch c.collectionTarget(fun) {
-						case viewOp, clipOp, mutateOp:
+						op := c.collectionTarget(fun)
+						if op.transfers() {
+							for _, src := range c.elements[e.Lparen] {
+								element(src.value, src.depth, src.mapKey)
+							}
+						}
+						switch {
+						case op == viewOp || op == clipOp || op.writes():
 							walk(single(e.Args[0]))
-						case cloneOp:
+						case op == cloneOp:
 							// A shallow copy keeps references in the elements.
 							if len(keys) > 0 {
 								walk(single(e.Args[0]))
 							}
-						case valuesOp, keysOp, pairsOp, indexedOp, chunksOp:
+						case op.iterator():
 							if calls {
 								visit(e, len(keys))
 							}
@@ -669,12 +703,12 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 			if len(n.Args) == 0 || f.info.Types[n.Fun].IsType() || f.info.Types[n.Fun].IsBuiltin() {
 				break
 			}
-			_, direct := typeutil.Callee(f.info, n).(*types.Func)
+			fn, direct := typeutil.Callee(f.info, n).(*types.Func)
 			_, literal := ast.Unparen(n.Fun).(*ast.FuncLit)
-			if direct || literal {
+			if literal || direct && !collection(fn).transfers() {
 				f.bindArgs(n.Fun, n)
 			} else {
-				pending.calls = append(pending.calls, n)
+				pending.calls = append(pending.calls, pendingCall{call: n})
 			}
 		case *ast.AssignStmt:
 			f.assign(n.Lhs, f.assigned(n.Rhs), pending)
@@ -705,15 +739,13 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 			}
 		case *ast.RangeStmt:
 			if rangeCalls(f.info.TypeOf(n.X)) {
-				// Bind the implicit iterator call like any other call. Its
-				// synthetic yield callback follows aliases and helper arguments
-				// until the iterator calls it with the loop variables' values.
-				yield := &ast.FuncLit{Body: &ast.BlockStmt{}}
-				if pending.yields == nil {
-					pending.yields = make(map[ast.Expr]*ast.RangeStmt)
-				}
-				pending.yields[yield] = n
-				pending.calls = append(pending.calls, &ast.CallExpr{Fun: n.X, Args: []ast.Expr{yield}})
+				pending.iterate(single(n.X), func(i int, value binding) bool {
+					x := n.Key
+					if i == 1 {
+						x = n.Value
+					}
+					return f.assign([]ast.Expr{x}, []binding{value}, pending)
+				})
 				break
 			}
 			f.bindRange(n, f.info.TypeOf(n.X), pending)
@@ -902,8 +934,7 @@ func (f *funcs) knownResult(fn *types.Func) bool {
 	if decl := f.decls[fn.Pos()]; fn.Pkg() == f.pkg && decl != nil && decl.Body != nil {
 		return true
 	}
-	switch collection(fn.Origin()) {
-	case keysOp, valuesOp, pairsOp, indexedOp, chunksOp:
+	if collection(fn.Origin()).iterator() {
 		return true // the only callback the iterator invokes is yield
 	}
 	pkg := fn.Pkg()
