@@ -104,6 +104,12 @@ func comparePanics(a, b any) (bool, error) {
 				}
 			}
 			l, r := panicReference(x), panicReference(y)
+			// Named map conversions share storage. Only ignore the name
+			// here, since different error types can unwrap differently.
+			if x.Kind() == reflect.Map {
+				l.typ = reflect.MapOf(x.Type().Key(), x.Type().Elem())
+				r.typ = l.typ
+			}
 			if prev, seen := left[l]; seen {
 				return prev == r
 			}

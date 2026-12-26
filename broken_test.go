@@ -424,3 +424,19 @@ func TestWideErrorSiblings(t *testing.T) {
 		}
 	}
 }
+
+type mapErrors map[int]error
+
+func (mapErrors) Error() string     { return "errors" }
+func (m mapErrors) Unwrap() []error { return []error{cyclicMap(m)} }
+
+func TestMapErrorMethods(t *testing.T) {
+	m := mapErrors{0: Violation("x")}
+	if !has[Violation](m) || !errors.Is(sound(m), Violation("x")) {
+		t.Fatal("lost the error returned by the second map type")
+	}
+	m[0] = m
+	if _, broken := sound(m).(*brokenError); !broken || has[Violation](m) {
+		t.Fatal("missed a cycle through both map types")
+	}
+}
