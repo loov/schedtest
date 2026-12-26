@@ -1,7 +1,9 @@
 package modeltest
 
 import (
+	"errors"
 	"math"
+	"slices"
 	"testing"
 	"unsafe"
 
@@ -99,4 +101,42 @@ func TestMakeRuntimeLimit(t *testing.T) {
 			panicProgram(a, "runtime makechan: size out of range", func() { _ = make(chan byte, n) })
 		})
 	})
+}
+
+func TestGrowRuntimeLimit(t *testing.T) {
+	if unsafe.Sizeof(int(0)) < 8 {
+		t.Skip("MaxInt bytes fit in a 32-bit allocation size")
+	}
+	// Instrumented builds may panic in the temporary make before append.
+	n := math.MaxInt
+	want := [2]string{
+		recoveredText(func() { _ = slices.Grow([]byte{1}, n) }),
+		recoveredText(func() { _ = slices.Grow([]int(nil), n) }),
+	}
+	schedtest.CheckCase(t, want, func(s *schedtest.Scenario, want [2]string) {
+		s.Go("grow", func(a *schedtest.Actor) {
+			n := math.MaxInt - a.Choose("delta", 1)
+			panicProgram(a, want[0], func() { _ = slices.Grow([]byte{1}, n) })
+			panicProgram(a, want[1], func() { _ = slices.Grow([]int(nil), n) })
+			const bad = "runtime runtime error: growslice: len out of range"
+			panicProgram(a, bad, func() { _ = slices.Grow([]struct{}{{}}, n) })
+			if cap(slices.Grow([]struct{}(nil), n)) != n {
+				a.Fatal("lost representable growth")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+func TestGrowModelLimit(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("grow", func(*schedtest.Actor) {
+			_ = slices.Grow([]byte(nil), 1<<21)
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); !errors.As(err, new(schedtest.Limitation)) {
+		t.Fatal(err)
+	}
 }

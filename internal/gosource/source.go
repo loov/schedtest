@@ -564,6 +564,16 @@ var settings = sync.OnceValue(func() []debug.BuildSetting {
 	return info.Settings
 })
 
+// Instrumented reports whether the compiler added race or sanitizer checks.
+func Instrumented() bool {
+	for _, s := range settings() {
+		if s.Value == "true" && (s.Key == "-race" || s.Key == "-msan" || s.Key == "-asan") {
+			return true
+		}
+	}
+	return false
+}
+
 // flagsFrom selects the go build flags that change which files and
 // export data belong to a package.
 func flagsFrom(settings []debug.BuildSetting, env []string) []string {
