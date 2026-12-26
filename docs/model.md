@@ -18,6 +18,12 @@ that state. Use a named setup function or put each inline scenario on
 its own line. Keep invariants read-only. They run after each step, but
 not between setup and the first step. Every runner does the same.
 
+Declare the scenario in a function without type parameters. The test
+binary does not tell the interpreter which type arguments an enclosing
+generic function or method got, so it refuses a literal inside one.
+Calling generic code from the scenario is fine, as in
+`queueScenario[uint8](s)`.
+
 Use the `*Actor` passed to each actor function for its scheduling
 points. Do not copy the Actor. Register actors and checks on the
 Scenario that setup receives. The interpreted runner treats its

@@ -109,6 +109,15 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal te
 		root.Signature.Variadic() || root.Signature.Results().Len() != 0 || root.Signature.TypeParams().Len() != 0 {
 		return machine, fmt.Errorf("model: cannot locate scenario at %s:%d (check that the test binary matches the source)", source, line)
 	}
+	// The binary does not record which instance built a literal, so its
+	// source still has the type parameters of the functions around it.
+	if uninstantiated(root) {
+		outer := root
+		for outer.Parent() != nil {
+			outer = outer.Parent()
+		}
+		return machine, fmt.Errorf("model: %s:%d: scenario literal inside %s, whose type arguments the model cannot see (move the literal to a function without type parameters and call generic code from it)", filepath.Base(source), line, outer.RelString(pkg.Pkg))
+	}
 	for _, free := range root.FreeVars {
 		if testHandle(free.Type()) {
 			continue
@@ -142,6 +151,12 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal te
 		})
 	}
 	return machine, err
+}
+
+// uninstantiated reports whether fn, or a function around it, has type
+// parameters without type arguments. Literals share those of their parent.
+func uninstantiated(fn *ssa.Function) bool {
+	return fn.TypeParams().Len() != len(fn.TypeArgs())
 }
 
 // A test binary's sources do not change while it runs. The directory
