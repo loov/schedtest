@@ -448,3 +448,72 @@ func TestDeferredUnlockShapes(t *testing.T) {
 		}
 	}
 }
+
+// TestIndexedPointerSpellings checks that parentheses do not change what an
+// actor can do with a pointer to an array element.
+func TestIndexedPointerSpellings(t *testing.T) {
+	compileBody := func(body string) ([]byte, error) {
+		return compile("actor.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ type Cell struct{ N int; In struct{ N int } }
+ type World struct{ A [3]Cell; B [3]int; N int }
+ //schedtest:atomic
+ func (w *World) get(i int) int { return i }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ a.Step("start")
+ n := w.N
+ `+body+`
+ w.N += n
+ }
+ `))
+	}
+	for _, tt := range []struct{ plain, paren string }{
+		{"e := &w.A[n]; e.N++", "e := &w.A[n]; (e).N++"},
+		{"e := &w.A[n]; e.N++", "e := &w.A[n]; ((e)).N++"},
+		{"e := &w.A[n]; e.In.N = e.N", "e := &w.A[n]; (e).In.N = (e.N)"},
+		{"e := &w.B[n]; *e = 1", "e := &w.B[n]; *(e) = 1"},
+		{"e := &w.B[n]; *e = 1", "e := (&w.B[n]); *e = 1"},
+		{"e := &w.B[n]; *e = 1", "e := &(w.B[n]); *e = 1"},
+		{"e := &w.B[n]; *e = 1", "e := &(w.B)[n]; (*e) = 1"},
+		{"e := &w.B[n]; w.N = *e", "e := (&(w.B[(n)])); w.N = (*((e)))"},
+		{"x := w.get(1); w.N = x", "x := (w.get)(1); w.N = x"},
+		{"x := w.get(1); w.N = x", "x := ((w).get(1)); w.N = x"},
+		{"x := 0; x = w.get(1); w.N = x", "x := 0; (x) = w.get(1); w.N = x"},
+		{"w.get(1)", "(w.get(1))"},
+	} {
+		want, err := compileBody(tt.plain)
+		if err != nil {
+			t.Fatal(tt.plain, err)
+		}
+		if got, err := compileBody(tt.paren); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("%s: %v\n%s", tt.paren, err, got)
+		}
+	}
+	if _, err := compileBody("e := &w.B[n]; (e) = &w.B[0]; w.N = *e"); err == nil || !strings.Contains(err.Error(), "cannot reassign an indexed pointer") {
+		t.Error(err)
+	}
+}
+
+// TestPointerTargets checks that a pointer the compiler cannot store as an
+// index names what it accepts.
+func TestPointerTargets(t *testing.T) {
+	for _, expr := range []string{"&w.T.A[1]", "&(w.T.A)[1]", "(&w.T.A[1])", "&w.Rows[0][1]", "&w.Ts[0].A[1]", "&w.T", "&w.N", "&w.A", "&n", "&T{}"} {
+		_, err := compile("actor.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ type T struct{ A [3]int }
+ type World struct{ T T; Ts [2]T; Rows [2][3]int; A [3]int; N int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ a.Step("start")
+ n := w.N
+ e := `+expr+`
+ w.N = n
+ _ = e
+ }
+ `))
+		if err == nil || !strings.Contains(err.Error(), "actor.go:9:") || !strings.Contains(err.Error(), "or a pointer to an element of an array field of the world") {
+			t.Errorf("%s: %v", expr, err)
+		}
+	}
+}

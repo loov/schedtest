@@ -308,7 +308,7 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		return p.block(x, next, exit)
 	case *ast.AssignStmt:
 		if len(x.Rhs) == 1 {
-			if c, ok := x.Rhs[0].(*ast.CallExpr); ok {
+			if c, ok := ast.Unparen(x.Rhs[0]).(*ast.CallExpr); ok {
 				if step, ok := p.primitive(c, x.Lhs, next); ok {
 					if p.code[step].invoke != nil {
 						p.code[step].invoke.op = x.Tok
@@ -324,14 +324,13 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 					return step
 				}
 			}
-			if id, ok := x.Lhs[0].(*ast.Ident); ok && p.refs[p.info.ObjectOf(id)] != nil {
-				ref := p.refs[p.info.ObjectOf(id)]
+			if ref := p.ref(x.Lhs[0]); ref != nil {
 				if x.Tok != token.DEFINE {
 					p.fail(st, "cannot reassign an indexed pointer")
 				}
 				i.target = ref.y
 				i.op = token.ASSIGN
-				i.rhs = p.expr(x.Rhs[0].(*ast.UnaryExpr).X.(*ast.IndexExpr).Index)
+				i.rhs = p.expr(ast.Unparen(ast.Unparen(x.Rhs[0]).(*ast.UnaryExpr).X).(*ast.IndexExpr).Index)
 				i.bounds = ref
 				return p.emit(i)
 			}
@@ -401,7 +400,7 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		p.code[index].next = body
 		return index
 	case *ast.ExprStmt:
-		call, ok := x.X.(*ast.CallExpr)
+		call, ok := ast.Unparen(x.X).(*ast.CallExpr)
 		if !ok {
 			p.fail(st, "expected an actor helper or synchronization call")
 		}

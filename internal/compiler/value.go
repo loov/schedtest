@@ -40,25 +40,26 @@ func (p *program) valueName(t types.Type) string {
 
 // indexedRef stores an index so a copied world never points back into the old
 // array. It checks bounds when taking the address even if the actor never uses
-// it.
+// it. Every other address would need storage of its own, so refuse it.
 func (p *program) indexedRef(a *ast.AssignStmt) {
 	if a.Tok != token.DEFINE || len(a.Lhs) != 1 {
 		return
 	}
-	addr, ok := a.Rhs[0].(*ast.UnaryExpr)
+	addr, ok := ast.Unparen(a.Rhs[0]).(*ast.UnaryExpr)
 	if !ok || addr.Op != token.AND {
 		return
 	}
-	x, ok := addr.X.(*ast.IndexExpr)
+	const want = "expected a private int, bool or string, or a pointer to an element of an array field of the world"
+	x, ok := ast.Unparen(addr.X).(*ast.IndexExpr)
 	if !ok {
-		return
+		p.fail(addr, want)
 	}
 	if _, ok := p.typeOf(x.X).Underlying().(*types.Array); !ok {
-		return
+		p.fail(addr, want)
 	}
 	base := p.expr(x.X)
 	if base.kind != shared {
-		return
+		p.fail(addr, want)
 	}
 	id := a.Lhs[0].(*ast.Ident)
 	obj := p.info.Defs[id]
@@ -73,7 +74,7 @@ func (p *program) indexedRef(a *ast.AssignStmt) {
 
 // ref looks up an indexed reference bound to an identifier.
 func (p *program) ref(x ast.Expr) *operand {
-	if id, ok := x.(*ast.Ident); ok {
+	if id, ok := ast.Unparen(x).(*ast.Ident); ok {
 		return p.refs[p.info.ObjectOf(id)]
 	}
 	return nil
@@ -90,7 +91,7 @@ type invocation struct {
 // invocation binds a call's arguments and result destinations for later
 // emission.
 func (p *program) invocation(call *ast.CallExpr, lhs []ast.Expr) *invocation {
-	sel, ok := call.Fun.(*ast.SelectorExpr)
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok || p.identity(sel.X) != "w" {
 		return nil
 	}
@@ -107,7 +108,7 @@ func (p *program) invocation(call *ast.CallExpr, lhs []ast.Expr) *invocation {
 		inv.args = append(inv.args, p.expr(a))
 	}
 	for _, x := range lhs {
-		id, ok := x.(*ast.Ident)
+		id, ok := ast.Unparen(x).(*ast.Ident)
 		if ok && id.Name == "_" {
 			p.fail(x, "atomic results cannot be blank; capture each one in a scalar local")
 		}

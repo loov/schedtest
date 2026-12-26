@@ -192,7 +192,9 @@ integers, strings, booleans or named versions of these types. Shared
 fields can also contain nested structs and arrays.
 
 A pointer such as `entry := &w.Accounts[i]` stores the index into the
-fixed array. Use it only to dereference the element or select a field.
+fixed array. The array must be a field of the world itself, not of a
+struct or array in it such as `w.Bank.Accounts` or `w.Rows[0]`. Use the
+pointer only to dereference the element or select a field.
 Avoid pointers to locals, arbitrary heap aliases and recursion.
 Generated code calls built-ins such as `len` and `max` by name. In
 every mode, schedgen rejects a package-level declaration that redeclares
