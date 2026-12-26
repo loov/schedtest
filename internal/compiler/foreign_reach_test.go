@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // reachRow is a call that code of another package makes from an actor.
@@ -84,4 +86,85 @@ func TestNativePrintReach(t *testing.T) {
 		{name: "field behind a method", decl: item + "type Q struct{ I *Item }\nfunc (*Q) String() string { return `` }\n", setup: "v := &Q{new(Item)}", body: "_ = fmt.Sprint(v)"},
 		{name: "recursive", decl: val + "type Node struct{ Next *Node; All []Node }\n", setup: "v := new(Node)", body: "_ = fmt.Sprint(v)"},
 	})
+}
+
+// TestNativeUnknownReach checks the values that a package which the rewrite
+// does not know can get to with reflection.
+func TestNativeUnknownReach(t *testing.T) {
+	const (
+		item  = "type Item struct{ N int }\nfunc (x *Item) MarshalXML(e *xml.Encoder, s xml.StartElement) error " + lockedBody + "return nil }\n"
+		text  = "type Text struct{ N int }\nfunc (x *Text) MarshalText() ([]byte, error) " + lockedBody + "return nil, nil }\n"
+		shape = "type shape interface{ Area() int }\ntype Sq struct{ I *Item }\nfunc (*Sq) Area() int { return 1 }\n"
+	)
+	checkReach(t, `"encoding/xml"`, []reachRow{
+		{name: "pointer", decl: item, setup: "v := new(Item)", body: "xml.Marshal(v)"},
+		{name: "field", decl: item + "type Outer struct{ I Item }\n", setup: "v := new(Outer)", body: "xml.Marshal(v)"},
+		{name: "elements", decl: item, setup: "v := make([]Item, 1)", body: "xml.Marshal(v)"},
+		{name: "array", decl: item, setup: "v := new([1]Item)", body: "xml.Marshal(v)"},
+		{name: "nested pointers", decl: item + "type Outer struct{ I **Item }\n", setup: "p := new(Item); v := &Outer{&p}", body: "xml.Marshal(v)"},
+		{name: "embedded", decl: item + "type inner struct{ I Item }\ntype Outer struct{ inner }\n", setup: "v := new(Outer)", body: "xml.Marshal(v)"},
+		{name: "embedded pointer", decl: item + "type inner struct{ I Item }\ntype Outer struct{ *inner }\n", setup: "v := &Outer{new(inner)}", body: "xml.Marshal(v)"},
+		{name: "attribute", decl: text + "type Outer struct{ T Text `xml:\",attr\"` }\n", setup: "v := new(Outer)", body: "xml.Marshal(v)"},
+		{name: "behind an interface", decl: item + shape, setup: "var v shape = &Sq{new(Item)}", body: "xml.Marshal(v)"},
+		{name: "generic", decl: item + "type Cell[T any] struct{ V T; Next *Cell[T] }\n", setup: "v := new(Cell[Item])", body: "xml.Marshal(v)"},
+		{name: "alias", decl: item + "type A = []Item\n", setup: "v := make(A, 1)", body: "xml.Marshal(v)"},
+		{name: "helper", decl: item + "func enc(v []Item) { xml.Marshal(v) }\n", setup: "v := make([]Item, 1)", body: "enc(v)"},
+		{name: "closure in a loop", decl: item, setup: "v := make([]Item, 1)", body: "for range 2 { func() { xml.Marshal(v) }() }"},
+		{name: "saved function", decl: item, setup: "v := make([]Item, 1); f := xml.Marshal", body: "f(v)"},
+		{name: "value without an address", decl: item, setup: "var v Item", body: "xml.Marshal(v)", may: true},
+		{name: "map", decl: item, setup: "v := map[string]*Item{}", body: "xml.Marshal(v)", may: true},
+		{name: "map key", decl: item, setup: "v := map[*Item]int{}", body: "xml.Marshal(v)", may: true},
+		{name: "channel", decl: item, setup: "v := make(chan *Item)", body: "xml.Marshal(v)", may: true},
+
+		{name: "unexported field", decl: item + "type Outer struct{ i *Item; N int }\n", setup: "v := &Outer{i: new(Item)}", body: "xml.Marshal(v)"},
+		{name: "unexported embedded slice", decl: item + "type inner []Item\ntype Outer struct{ inner; N int }\n", setup: "v := &Outer{inner: make(inner, 1)}", body: "xml.Marshal(v)"},
+		{name: "plain data", decl: item + "type Outer struct{ N int; L []string; M *Outer }\n", setup: "v := new(Outer)", body: "xml.Marshal(v)"},
+		{name: "quiet method in a field", decl: item + "type Q struct{ N int }\nfunc (*Q) MarshalText() ([]byte, error) { return nil, nil }\ntype Outer struct{ Q *Q }\n", setup: "v := &Outer{new(Q)}", body: "xml.Marshal(v)"},
+		{name: "error without fields", decl: item + "type Fault struct{ i *Item }\nfunc (Fault) Error() string { return `` }\n", setup: "err := error(Fault{new(Item)})", body: "xml.Marshal(err)"},
+	})
+}
+
+// TestNativeUnknownElements checks interfaces inside the parameter types of
+// another package.
+func TestNativeUnknownElements(t *testing.T) {
+	for _, tt := range []struct {
+		name, expr string
+		safe       bool
+	}{
+		{"slice", "other.Slice([]other.Adder{b})", false},
+		{"slice variable", "list := []other.Adder{b}; other.Slice(list)", false},
+		{"variadic slices", "other.Slices([]other.Adder{b})", false},
+		{"map", "other.Map(map[string]other.Adder{`a`: b})", false},
+		{"array pointer", "other.Array(&[1]other.Adder{b})", false},
+		{"other method", "other.Names([]other.Namer{})", true},
+		{"other elements", "other.Ints([]int{1})", true},
+	} {
+		overlayModule(t, map[string]string{
+			"box.go": overlayBox,
+			"other/other.go": `package other
+type Adder interface{ Add(int) int }
+type Namer interface{ Name() string }
+func Slice(xs []Adder) { xs[0].Add(1) }
+func Slices(xs ...[]Adder) { xs[0][0].Add(1) }
+func Map(xs map[string]Adder) { xs["a"].Add(1) }
+func Array(xs *[1]Adder) { xs[0].Add(1) }
+func Names(xs []Namer) {}
+func Ints(xs []int) {}
+`,
+			"box_test.go": `package box
+import ("testing";"example.test/overlay/other";st "github.com/loov/schedtest")
+//schedtest:native
+func TestX(t *testing.T) {
+	st.Search(t, func(r *st.Run) {
+		b := new(Box)
+		r.Go(func(a *st.Actor){ b.Add(1); ` + tt.expr + ` })
+	},st.Options{})
+}
+`,
+		})
+		_, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
+		if tt.safe && err != nil || !tt.safe && (err == nil || !strings.Contains(err.Error(), "may run Box.Add")) {
+			t.Errorf("%s: %v", tt.name, err)
+		}
+	}
 }

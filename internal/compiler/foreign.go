@@ -17,8 +17,9 @@ type assertion struct {
 }
 
 // asserts describes the packages whose source shows which methods they look
-// for. A package that is not here may look for any method. Those with prints
-// also visit the exported fields and the elements of a value.
+// for. Those with prints also visit the exported fields and the elements of a
+// value. A package that is not here may look for any method, and use
+// reflection on everything that a value leads to.
 var asserts = func() map[string]struct {
 	methods []assertion
 	prints  bool
@@ -126,6 +127,10 @@ func (s *source) foreignMethods(call *ast.CallExpr, fn *types.Func, id *ast.Iden
 				return
 			}
 			methods := types.NewMethodSet(t)
+			if _, ok := t.Underlying().(*types.Pointer); !ok && !listed {
+				// Reflection can copy a value to get its address.
+				methods = types.NewMethodSet(types.NewPointer(t))
+			}
 			for m := range methods.Methods() {
 				add(m.Obj().(*types.Func))
 			}
@@ -133,12 +138,12 @@ func (s *source) foreignMethods(call *ast.CallExpr, fn *types.Func, id *ast.Iden
 				// The chain can hold any other error.
 				anyOf(types.Universe.Lookup("error").Type().Underlying().(*types.Interface))
 			}
-			if !known.prints || plain && printsItself(methods) {
+			if listed && !known.prints || plain && printsItself(methods) {
 				return
 			}
 			switch u := t.Underlying().(type) {
 			case *types.Pointer:
-				if top {
+				if top || !listed {
 					visit(u.Elem(), false)
 				}
 			case *types.Slice:
@@ -148,8 +153,12 @@ func (s *source) foreignMethods(call *ast.CallExpr, fn *types.Func, id *ast.Iden
 			case *types.Map:
 				visit(u.Key(), false)
 				visit(u.Elem(), false)
+			case *types.Chan:
+				if !listed {
+					visit(u.Elem(), false)
+				}
 			case *types.Struct:
-				for _, f := range reachedFields(u) {
+				for _, f := range reachedFields(u, !listed, nil) {
 					visit(f, false)
 				}
 			}
@@ -176,20 +185,30 @@ func printsItself(methods *types.MethodSet) bool {
 
 // reachedFields returns the types of the fields whose methods reflection can
 // call. The exported fields of an embedded struct are among them even if the
-// struct itself is not exported.
-func reachedFields(st *types.Struct) (list []types.Type) {
+// struct itself is not exported. With pointers, that includes a struct behind
+// an embedded pointer. outer holds the enclosing structs.
+func reachedFields(st *types.Struct, pointers bool, outer []*types.Struct) (list []types.Type) {
+	if slices.Contains(outer, st) {
+		return nil
+	}
+	outer = append(outer, st)
 	for f := range st.Fields() {
+		t := f.Type()
+		if pointers {
+			t = pointee(t)
+		}
 		if f.Exported() {
 			list = append(list, f.Type())
-		} else if inner, ok := f.Type().Underlying().(*types.Struct); ok && f.Embedded() {
-			list = append(list, reachedFields(inner)...)
+		} else if inner, ok := t.Underlying().(*types.Struct); ok && f.Embedded() {
+			list = append(list, reachedFields(inner, pointers, outer)...)
 		}
 	}
 	return list
 }
 
 // foreignArgs returns the arguments of a call of fn that it receives as an
-// interface or through a type parameter.
+// interface or through a type parameter, and the interfaces in the elements of
+// the others.
 func (s *source) foreignArgs(call *ast.CallExpr, fn *types.Func, id *ast.Ident) (args []foreignArg) {
 	var given []types.Type
 	for _, x := range call.Args {
@@ -218,6 +237,8 @@ func (s *source) foreignArgs(call *ast.CallExpr, fn *types.Func, id *ast.Ident) 
 			}
 			if iface, ok := param.Underlying().(*types.Interface); ok {
 				args = append(args, foreignArg{iface, typ})
+			} else {
+				args = append(args, elementArgs(param, nil)...)
 			}
 		}
 		return false
@@ -234,6 +255,24 @@ func (s *source) foreignArgs(call *ast.CallExpr, fn *types.Func, id *ast.Ident) 
 		}
 	}
 	return args
+}
+
+// elementArgs returns the interfaces that the elements of a parameter of type t
+// hold. outer lists the types that t is an element of.
+func elementArgs(t types.Type, outer []types.Type) (args []foreignArg) {
+	if slices.Contains(outer, t) {
+		return nil
+	}
+	outer = append(outer, t)
+	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		return []foreignArg{{u, t}}
+	case *types.Map:
+		return append(elementArgs(u.Key(), outer), elementArgs(u.Elem(), outer)...)
+	case interface{ Elem() types.Type }:
+		return elementArgs(u.Elem(), outer)
+	}
+	return nil
 }
 
 // methods returns the methods that the package declares in source order.

@@ -233,9 +233,10 @@ It includes the methods that another package may call on an argument, such
 as `String` for `fmt.Sprint`, `Unwrap` for `errors.Is`, `ReadFrom` for
 `io.Copy` and `MarshalJSON` for `json.Marshal`, also on the fields and
 elements that `encoding/json` visits. For a package that the check does not know, that is every
-exported method of a value passed as an interface or a type argument. It
-cannot see calls through reflection, calls on a value that another package
-kept from an earlier call, or calls that a type of another package makes
+exported method of a value passed as an interface or a type argument, and
+of everything that its exported fields, elements and pointers lead to. It
+cannot see other calls through reflection, calls on a value that another
+package kept from an earlier call, or calls that a type of another package makes
 when an actor uses it through an interface of this package.
 Setup and checks outside the actors can call the methods in any way. The
 command also rejects directives in external `package x_test` files.
