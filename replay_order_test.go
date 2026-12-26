@@ -3,6 +3,7 @@ package schedtest
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // failsLike checks that replaying err with the options of its search reports
@@ -209,6 +210,26 @@ func TestTraceAtMergedLimit(t *testing.T) {
 					t.Errorf("native %v, limit %d, schedule %q: %v", native, limit, schedule, err)
 				}
 			}
+		}
+	}
+}
+
+// A merge can end a path before the search polls the other offers.
+func TestTraceAtMerge(t *testing.T) {
+	for _, callback := range []string{"offer", "delay"} {
+		m := Machine[int]{Actors: 2, Offer: func(_ int, id int) (string, int) {
+			if callback == "offer" && id == 1 {
+				panic(callback)
+			}
+			return "loop", 1
+		}, Resume: func(s int, _ Choice) int { return s }}
+		if callback == "delay" {
+			m.Delay = func(int) time.Duration { panic(callback) }
+		}
+		for _, workers := range []int{1, 2} {
+			o := Options{Workers: workers, Trace: func([]Choice) { panic("trace") }}
+			_, err := m.Explore(o)
+			failsLike(t, callback, m, o, err, "panic: "+callback)
 		}
 	}
 }

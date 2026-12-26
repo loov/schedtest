@@ -494,9 +494,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 				p.callback = x.callback
 			}
 		}
-		// Trace runs after the path and can interrupt a search before
-		// progress checks or at a merge on the step limit. Replay the
-		// path to give its own failure precedence over the callback.
+		// A merge can reach Trace before the search polls every actor
+		// and the clock. Give a failure on the path precedence over Trace.
 		trace := x.callback == traceCallback
 		if route == nil && (x.callback == noCallback || trace) {
 			// Workers check safety before Eventually, a response search
@@ -506,8 +505,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 			// The path shows none of this, so report what its replay
 			// finds first.
 			_, limited := find[pathLimit](err)
-			if limited || opts.Workers > 1 && m.Eventually != nil || len(m.Responses) > 0 || len(m.goals) > 0 ||
-				trace && (m.hasProgress() || len(x.path) >= opts.MaxSteps) {
+			if trace || limited || opts.Workers > 1 && m.Eventually != nil || len(m.Responses) > 0 || len(m.goals) > 0 {
 				r := original.newReplay(opts)
 				first := r.run(x.path)
 				// A path of a wrong Mutation may not replay at all.
