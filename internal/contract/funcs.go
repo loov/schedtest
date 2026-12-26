@@ -526,6 +526,8 @@ type search struct {
 	concrete func(binding)
 	// unbound is called where a value enters the package.
 	unbound func()
+	// made gets each call outside the package that returns the value.
+	made func(*ast.CallExpr)
 }
 
 func (c *Rewriter) traceValues(s search, root binding) {
@@ -535,9 +537,12 @@ func (c *Rewriter) traceValues(s search, root binding) {
 			s.found(x, indexes)
 		}
 	}
-	unbound := func() {
+	unbound := func(call *ast.CallExpr) {
 		if s.unbound != nil {
 			s.unbound()
+		}
+		if s.made != nil && call != nil {
+			s.made(call)
 		}
 	}
 	var walk func(binding)
@@ -679,7 +684,7 @@ func (c *Rewriter) traceValues(s search, root binding) {
 				}
 				callees := c.callees(e.Fun)
 				if len(callees) == 0 {
-					unbound()
+					unbound(e)
 				}
 				for _, fun := range callees {
 					if lit, ok := fun.(*ast.FuncLit); ok {
@@ -695,7 +700,7 @@ func (c *Rewriter) traceValues(s search, root binding) {
 					} else if fn := c.decls[c.variable(fun)]; fn != nil && fn.Body != nil {
 						c.resultValues(fn.Type, fn.Body, b.index, walk)
 					} else if len(e.Args) == 0 {
-						unbound()
+						unbound(e)
 					} else if views(c.info, fun) {
 						// The first selection of a list of parts picks a part.
 						if len(keys) > 0 || !nestedReference(c.info.TypeOf(e)) {
@@ -708,7 +713,7 @@ func (c *Rewriter) traceValues(s search, root binding) {
 					} else {
 						op := c.collectionTarget(fun)
 						if op == otherOp {
-							unbound()
+							unbound(e)
 						}
 						if op.transfers() {
 							for _, src := range c.elements[e.Lparen] {
@@ -769,7 +774,14 @@ func (c *Rewriter) traceValues(s search, root binding) {
 					}
 				}
 			}
+			// A variable of a known library does not hold our values
+			// unless this package stores one. A field of type any does,
+			// such as the Value of a list.Element.
 			bound := function
+			if v, ok := c.info.Uses[id].(*types.Var); ok && v.Pkg() != c.pkg && libraryOf(v.Pkg()) != nil {
+				iface, ok := v.Type().Underlying().(*types.Interface)
+				bound = !ok || !v.IsField() || iface.NumMethods() > 0
+			}
 			c.eachField(x, func(pos token.Pos) {
 				bound = bound || len(c.values[pos])+len(c.elements[pos]) > 0
 				if field && !enter(traced{pos: pos, follow: follow}) {
@@ -791,7 +803,7 @@ func (c *Rewriter) traceValues(s search, root binding) {
 				}
 			})
 			if !bound {
-				unbound()
+				unbound(nil)
 			}
 		}
 	}
@@ -1422,9 +1434,15 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 					f.implicitCalls(callee, call, yield)
 				})
 			}
+			opaque := f.opaqueCalls(call)
+			for _, o := range opaque {
+				if !f.launches(o.target) {
+					f.opaqueUnlocks(&o, call, yield)
+				}
+			}
 			args := f.assigned(call.Args)
 			for i, arg := range args {
-				if op == otherOp || op.invokes(i, len(args)) {
+				if op == otherOp && f.passesFunc(opaque, i) || op.invokes(i, len(args)) {
 					f.followValue(arg, nil, yield)
 				}
 			}
@@ -1436,6 +1454,28 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 		f.unlockCalls(call.Fun, yield)
 		return false
 	})
+}
+
+// passesFunc reports whether argument i can hold a function that one of
+// the targets calls. A known library only calls a parameter that is one.
+func (f *funcs) passesFunc(targets []opaqueCall, i int) bool {
+	for _, o := range targets {
+		if o.lib == nil {
+			return true
+		}
+		params := o.fn.Signature().Params()
+		if params.Len() == 0 {
+			continue
+		}
+		t := params.At(min(i, params.Len()-1)).Type()
+		if s, ok := t.Underlying().(*types.Slice); ok && o.fn.Signature().Variadic() {
+			t = s.Elem()
+		}
+		if _, ok := t.Underlying().(*types.Signature); ok {
+			return true
+		}
+	}
+	return len(targets) == 0
 }
 
 // rangeCalls reports whether range can invoke its operand. One embedded

@@ -357,6 +357,14 @@ guarded fields. An unlock in a function literal counts, except in one
 that runs on another goroutine or that the function returns. The
 check follows callback assignments and arguments across the package.
 A callback variable with no known binding can release a lock too.
+So can a function of another package that gets a mutex, a `sync.Locker`, or
+an interface or function that the check cannot trace, through its receiver,
+an argument or a field that it can name. Unexported fields of the package
+stay out of its reach. The check knows the common packages of the standard
+library, such as `fmt`, `io`, `sort` and `sync`. They release a lock only
+through a method or function that they call back, for example the `Write`
+method of an argument of `fmt.Fprint` or the `New` function of a
+`sync.Pool`.
 Reads saved by `old` run on entry and need no post-return check.
 A package whose assignments connect too many variables, as in `go/types`,
 exceeds the limit of the check. The loader then rejects each `ensures`

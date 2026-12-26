@@ -37,23 +37,7 @@ func (f *funcs) implicitCalls(fn *types.Func, call *ast.CallExpr, yield func(*as
 		}
 		return true
 	}
-	switch fn.Pkg().Path() {
-	case "fmt":
-		switch types.Object(fn.Origin()) {
-		case lookup("Sprint"), lookup("Sprintln"), lookup("Sprintf"), lookup("Errorf"):
-			for _, arg := range f.assigned(call.Args) {
-				t := f.bindingType(arg)
-				if call.Ellipsis.IsValid() {
-					if s, ok := t.Underlying().(*types.Slice); ok {
-						t = s.Elem()
-					}
-				}
-				method(t, "Error", nil, types.Typ[types.String])
-				method(t, "String", nil, types.Typ[types.String])
-			}
-			return true
-		}
-	case "errors":
+	if fn.Pkg().Path() == "errors" {
 		t := f.bindingType(f.assigned(call.Args)[0])
 		var hook string
 		var arg types.Type

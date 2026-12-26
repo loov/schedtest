@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -287,5 +288,153 @@ func (c *Rewriter) operandWrites(o *opaqueCall, operands []binding, store func(b
 	}
 	for _, b := range operands {
 		r.visit(b, "", c.bindingType(b))
+	}
+}
+
+// opaqueUnlocks passes to yield the unlock calls that a call may make
+// outside the package, by calling back methods and functions that an
+// operand holds. It sets f.unknown if the call could release a lock that
+// it gets.
+func (f *funcs) opaqueUnlocks(o *opaqueCall, call *ast.CallExpr, yield func(*ast.SelectorExpr)) {
+	unknown := func() {
+		if f.unknown == nil {
+			f.unknown = call.Fun
+		}
+	}
+	recvs := f.receivers(o)
+	if o.fn == nil || o.lib == nil {
+		if o.fn != nil && o.fn.Signature().Recv() != nil && len(recvs) == 0 {
+			unknown()
+		}
+		f.handsLock(append(recvs, o.args...), unknown, yield)
+		return
+	}
+	calls := strings.Fields(o.lib.calls)
+	r := reach{Rewriter: f.Rewriter}
+	// follow checks the method m that a value of type t supplies.
+	follow := func(b binding, t types.Type, m *types.Func) {
+		if types.IsInterface(m.Signature().Recv().Type()) {
+			f.implementations(m, func(decl *ast.FuncDecl, _ *types.Signature) { f.follow(decl.Name, nil, yield) })
+		} else if m.Pkg() == f.pkg {
+			if decl := f.decls[m.Origin().Pos()]; decl != nil {
+				f.follow(decl.Name, nil, yield)
+			}
+		} else if libraryOf(m.Pkg()) == nil {
+			f.handsLock([]binding{b}, unknown, yield)
+		}
+	}
+	r.hidden = func(t types.Type) {
+		// Any type of the package that fits can be behind it.
+		iface := t.Underlying().(*types.Interface)
+		for _, file := range f.files {
+			for _, decl := range file.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok || fn.Recv == nil || !slices.Contains(calls, fn.Name.Name) {
+					continue
+				}
+				recv := f.info.TypeOf(fn.Recv.List[0].Type)
+				if _, generic := types.Unalias(t).(*types.TypeParam); generic || types.Implements(recv, iface) || types.Implements(types.NewPointer(recv), iface) {
+					f.follow(fn.Name, nil, yield)
+				}
+			}
+		}
+	}
+	r.value = func(b binding, keys selections, t types.Type) bool {
+		if b.x == nil {
+			return false
+		}
+		set := types.NewMethodSet(t)
+		for _, name := range calls {
+			if m := set.Lookup(f.pkg, name); m != nil {
+				follow(b, t, m.Obj().(*types.Func))
+			}
+		}
+		if n := namedType(t); n != nil && n.Obj().Pkg() != f.pkg && libraryOf(n.Obj().Pkg()) != nil {
+			// A value of a library can hold what its constructor got, and
+			// its exported fields can hold functions for it to call.
+			f.traceValues(search{keys: keys, made: func(made *ast.CallExpr) {
+				for _, p := range f.opaqueCalls(made) {
+					for _, b := range append(f.receivers(&p), p.args...) {
+						r.visit(b, "", f.bindingType(b))
+					}
+				}
+			}}, b)
+			if st, ok := n.Underlying().(*types.Struct); ok {
+				for field := range st.Fields() {
+					for _, v := range f.values[field.Origin().Pos()] {
+						if _, ok := field.Type().Underlying().(*types.Signature); ok {
+							f.followValue(v, nil, yield)
+						}
+					}
+				}
+			}
+		}
+		return len(calls) > 0
+	}
+	for _, b := range append(recvs, o.args...) {
+		if t := f.bindingType(b); t != nil {
+			r.visit(b, "", t)
+		}
+	}
+}
+
+func namedType(t types.Type) *types.Named {
+	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = ptr.Elem()
+	}
+	n, _ := types.Unalias(t).(*types.Named)
+	return n
+}
+
+// handsLock follows every method and function that unknown code can call
+// on the operands. It calls unknown if the code can get at a lock.
+func (f *funcs) handsLock(operands []binding, unknown func(), yield func(*ast.SelectorExpr)) {
+	r := reach{Rewriter: f.Rewriter, hidden: func(types.Type) { unknown() }}
+	r.value = func(b binding, keys selections, t types.Type) bool {
+		if n := namedType(t); n != nil && n.Obj().Pkg() != nil && n.Obj().Pkg() != f.pkg {
+			if lib := libraryOf(n.Obj().Pkg()); lib != nil && syncType(n) == "" {
+				return true // its own locks guard nothing here
+			}
+		}
+		if _, ok := t.Underlying().(*types.Signature); ok && b.x != nil {
+			if keys == "" {
+				f.followValue(b, nil, yield)
+				return false
+			}
+			f.sourceValues(b, true, func(target ast.Expr, _ int) { f.follow(target, nil, yield) })
+			return false
+		}
+		switch syncType(t) {
+		case "sync.Mutex", "sync.RWMutex", "sync.Cond":
+			unknown()
+			return false
+		case "":
+		default:
+			return true // a sync.Pool can hold a function
+		}
+		if _, ok := t.Underlying().(*types.Pointer); !ok {
+			t = types.NewPointer(t) // a variable has the methods of both
+		}
+		for m := range types.NewMethodSet(t).Methods() {
+			fn := m.Obj().(*types.Func)
+			if !fn.Exported() {
+				continue // only code of this package can name it
+			}
+			if lockSignature(fn) && strings.HasSuffix(fn.Name(), "Unlock") {
+				unknown()
+				return false
+			}
+			if types.IsInterface(fn.Signature().Recv().Type()) {
+				f.implementations(fn, func(decl *ast.FuncDecl, _ *types.Signature) { f.follow(decl.Name, nil, yield) })
+			} else if decl := f.decls[fn.Origin().Pos()]; decl != nil && fn.Pkg() == f.pkg {
+				f.follow(decl.Name, nil, yield)
+			}
+		}
+		return true
+	}
+	for _, b := range operands {
+		if t := f.bindingType(b); t != nil {
+			r.visit(b, "", t)
+		}
 	}
 }
