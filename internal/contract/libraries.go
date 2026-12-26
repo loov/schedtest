@@ -99,7 +99,7 @@ var libraries = map[string]*library{
 	"strconv":                    {},
 	"strings":                    {calls: streamCalls, reads: "Join NewReplacer", writes: "Builder.Write"},
 	"sync":                       {},
-	"sync/atomic":                {},
+	"sync/atomic":                {reads: "LoadInt32 LoadInt64 LoadPointer LoadUint32 LoadUint64 LoadUintptr"},
 	"testing":                    {calls: formatCalls, reads: testMethods("T") + testMethods("B") + testMethods("F") + testMethods("TB")},
 	"time":                       {},
 	"unicode":                    {},

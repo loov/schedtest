@@ -215,7 +215,7 @@ func (c *Rewriter) opaqueWrites(o *opaqueCall, store func(binding, selections), 
 		if path := o.fn.Pkg().Path(); path == "sync" || path == "sync/atomic" {
 			// These synchronize the memory of the receiver or behind the
 			// first argument, but can return the other arguments later.
-			if path == "sync/atomic" && o.fn.Signature().Recv() == nil && len(operands) > 0 {
+			if atomicFunction(o.fn) && len(operands) > 0 {
 				operands = operands[1:]
 			}
 			c.operandWrites(o, operands, store, whole)

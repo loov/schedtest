@@ -249,8 +249,12 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews, variables
 		case *ast.ParenExpr:
 			return t.olds[e.Rparen] == nil
 		case *ast.CallExpr:
-			if addr := atomicOperand(info, e); addr != nil {
-				x := ast.Unparen(addr.X)
+			if x := atomicMemory(info, e); x != nil {
+				how := access{pointee: true}
+				if addr, ok := x.(*ast.UnaryExpr); ok && addr.Op == token.AND {
+					how = access{atomic: true}
+					x = ast.Unparen(addr.X)
+				}
 				for {
 					index, ok := x.(*ast.IndexExpr)
 					if !ok {
@@ -258,7 +262,7 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews, variables
 					}
 					x = ast.Unparen(index.X)
 				}
-				reads[x] = access{atomic: true}
+				reads[x] = how
 			}
 			switch typeutil.Callee(info, e) {
 			case types.Universe.Lookup("len"), types.Universe.Lookup("cap"):
@@ -428,12 +432,14 @@ func newWrites() *guardedWrites {
 type access struct {
 	atomic bool // a function of sync/atomic gets the address
 	header bool // it compares a reference or takes the length of a slice
+	// A function of sync/atomic gets the pointer that the variable holds.
+	pointee bool
 }
 
 // overlaps reports whether a write may change what the read of path sees.
 func (w *guardedWrites) overlaps(path []*types.Var, views fieldViews, read access) bool {
 	return w.fields.overlaps(path, views.fields) || w.shared.overlaps(path, views.shared) ||
-		!read.atomic && w.atomic != nil && w.atomic.overlaps(path, views, access{}) ||
+		!read.atomic && w.atomic != nil && w.atomic.overlaps(path, views, access{header: read.header || read.pointee}) ||
 		!read.header && w.behind != nil && w.behind.overlaps(path, views, access{})
 }
 
@@ -441,22 +447,30 @@ func (w *guardedWrites) overlaps(path []*types.Var, views fieldViews, read acces
 // function of sync/atomic as the memory to operate on, or nil. It does not
 // look through an alias, which could serve for a plain access as well.
 func atomicOperand(info *types.Info, call *ast.CallExpr) *ast.UnaryExpr {
-	fn := typeutil.StaticCallee(info, call)
-	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != "sync/atomic" || fn.Signature().Recv() != nil || len(call.Args) == 0 {
+	if addr, ok := atomicMemory(info, call).(*ast.UnaryExpr); ok && addr.Op == token.AND {
+		return addr
+	}
+	return nil
+}
+
+// atomicMemory returns the pointer to the memory that call operates on, if
+// it calls a function of sync/atomic, without the conversions around it.
+func atomicMemory(info *types.Info, call *ast.CallExpr) ast.Expr {
+	if fn := typeutil.StaticCallee(info, call); !atomicFunction(fn) || len(call.Args) == 0 {
 		return nil
 	}
 	x := ast.Unparen(call.Args[0])
 	for {
 		conv, ok := x.(*ast.CallExpr)
 		if !ok || !info.Types[conv.Fun].IsType() {
-			break
+			return x
 		}
 		x = ast.Unparen(conv.Args[0])
 	}
-	if addr, ok := x.(*ast.UnaryExpr); ok && addr.Op == token.AND {
-		return addr
-	}
-	return nil
+}
+
+func atomicFunction(fn *types.Func) bool {
+	return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "sync/atomic" && fn.Signature().Recv() == nil
 }
 
 // Group corresponding fields by index only for types connected by an
@@ -561,6 +575,7 @@ func (v fieldGroups) linkStruct(x, y *types.Struct) {
 func (c *Rewriter) guardedFields() *guardedWrites {
 	plain := newWrites()
 	plain.atomic, plain.behind = newWrites(), newWrites()
+	plain.atomic.behind = newWrites()
 	into := plain
 	// using records the writes of mark apart from the plain ones.
 	using := func(w *guardedWrites, mark func()) {
@@ -695,6 +710,10 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 				for _, o := range c.opaqueCalls(n) {
 					if collection(o.fn) != otherOp {
 						continue
+					}
+					if atomicFunction(o.fn) && len(o.args) > 0 && !listed(o.fn, o.lib.reads) {
+						// The case above covers &v, whose memory v names.
+						using(plain.atomic.behind, func() { aliasesFrom(o.args[0], "", nil) })
 					}
 					c.opaqueWrites(&o, func(b binding, keys selections) {
 						using(plain.behind, func() { aliasesFrom(b, keys, nil) })

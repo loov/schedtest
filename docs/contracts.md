@@ -349,6 +349,8 @@ Taking the address of a field counts as a write, even if the pointer only
 serves for reads. An address passed directly to a function of `sync/atomic`
 is an exception, so an `ensures` can use `atomic.LoadInt64(&c.n)` when no
 other code writes `c.n`. Reading `c.n` itself stays an error.
+With a pointer field `c.p`, `atomic.AddInt64(c.p, 1)` counts as a write of
+`*c.p` in the same way, while `atomic.LoadInt64(c.p)` is safe.
 So does passing a slice, map or pointer to a function of another package,
 unless the check knows that the function only reads it, as with
 `bytes.Equal` or `fmt.Println`. A pointer to a struct then stands for all of
