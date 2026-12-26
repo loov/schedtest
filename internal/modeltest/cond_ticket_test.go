@@ -125,3 +125,93 @@ func TestCondTicketChoices(t *testing.T) {
 		step(2)
 	}
 }
+
+type probeLocker struct {
+	c      *sync.Cond
+	action int
+	locked bool
+}
+
+func (l *probeLocker) Lock() { l.locked = true }
+func (l *probeLocker) Unlock() {
+	l.locked = false
+	switch l.action {
+	case 1:
+		panic("failed unlock")
+	case 2:
+		l.c.Signal()
+	case 3:
+		l.c.Broadcast()
+	}
+}
+
+func TestCanCondWait(t *testing.T) {
+	for kind, want := range []string{"invalid memory address", "failed unlock", "", "", "", "unlock of unlocked mutex", ""} {
+		m, err := schedtest.CompileCase(kind, func(s *schedtest.Scenario, kind int) {
+			var c sync.Cond
+			l := &probeLocker{c: &c, action: kind}
+			var mu sync.Mutex
+			if kind >= 5 {
+				c.L = &mu
+			} else if kind != 0 {
+				c.L = l
+			}
+			s.Go("waiter", func(*schedtest.Actor) {
+				if kind == 6 {
+					mu.Lock()
+				}
+				can := s.Can(func() bool { c.Wait(); return l.locked })
+				if can != (kind == 2 || kind == 3) || l.locked {
+					panic("wrong readiness or leaked probe lock")
+				}
+				if kind == 6 {
+					mu.Unlock()
+				}
+				if can {
+					c.Wait()
+					if !l.locked {
+						panic("did not reacquire")
+					}
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("case %d: want %q, got %v", kind, want, err)
+		}
+	}
+}
+
+type countingLocker struct {
+	c     *sync.Cond
+	count func() int
+}
+
+func (l *countingLocker) Lock() {}
+
+//schedtest:requires l.c.Waiters() == 1
+//schedtest:ensures l.c.Waiters() == 0
+func (l *countingLocker) Unlock() {
+	if l.count() == 1 {
+		l.c.Signal()
+	}
+}
+
+func TestCanCountOwnWaiter(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		var c sync.Cond
+		c.L = &countingLocker{&c, func() int { return s.Waiters(&c) }}
+		s.Go("waiter", func(*schedtest.Actor) {
+			wait := func() bool {
+				c.Wait()
+				return s.Waiters(&c) == 0
+			}
+			if !s.Can(wait) || !wait() {
+				panic("missing or stale waiter")
+			}
+		})
+	}, schedtest.Options{})
+}

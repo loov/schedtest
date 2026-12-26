@@ -247,8 +247,8 @@ func init() {
 			return v.str(new(runtime.PanicNilError).Error())
 		}), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 		"libmodel.yield":    {run: blocking((*Executor).yieldNamed), gap: noGap, in: modes(parks, runs, runs, runs, runs)},
-		"libmodel.condJoin": {run: blocking((*Executor).condJoin), gap: noGap, in: modes(runs, runs, refuses, blocks, refuses), refusal: "condition operation in read-only check"},
-		"libmodel.condPark": {run: blocking((*Executor).condPark), gap: noGap, in: modes(parks, parks, parks, parks, parks)},
+		"libmodel.condJoin": {run: blocking((*Executor).condJoin), gap: noGap, in: modes(runs, runs, refuses, runs, refuses), refusal: "condition operation in read-only check"},
+		"libmodel.condPark": {run: blocking((*Executor).condPark), gap: noGap, in: modes(parks, parks, parks, blocks, parks)},
 
 		"testing.common.Helper": {run: effect(func(*Executor, words) {}), use: invisible | quiet | comparesNone, gap: noGap, in: anywhere},
 		"testing.common.Fatal":  {run: fatal("Fatal"), use: asserts | invisible | quiet | comparesNone, gap: noGap, in: anywhere},

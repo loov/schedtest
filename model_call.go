@@ -474,9 +474,6 @@ func (v *Executor) changeWaiters(addr int64) {
 // whether the actor suspended.
 func (v *Executor) waitMutex(how behavior, addr int64) bool {
 	v.changeWaiters(addr)
-	if how == blocks {
-		return true
-	}
 	mu := v.Load(addr + condLocker)
 	if mu == 0 {
 		if !v.resuming {
@@ -498,7 +495,7 @@ func (v *Executor) waitMutex(how behavior, addr int64) bool {
 	if mu < 0 || mu >= v.size {
 		panic(limitation("internal error: expected shared condition mutex"))
 	}
-	if v.park("reacquire", 1) {
+	if how == blocks || v.park("reacquire", 1) {
 		v.mustNotWait()
 		v.unlock(mu)
 		v.note("wait", addr)
@@ -555,8 +552,13 @@ func (v *Executor) notify(how behavior, addr int64, one bool) bool {
 		}
 		v.wake(&v.actors[id], addr)
 		if one {
-			break
+			return false
 		}
+	}
+	// Can runs a separate thread on a copy. Its Locker can notify
+	// its own waiter during Unlock, after any earlier waiters.
+	if v.probeWaiting(addr) {
+		v.wake(v.t, addr)
 	}
 	return false
 }
@@ -954,9 +956,14 @@ func (v *Executor) formatsOwn(name string, c *ssa.CallCommon, a words) bool {
 	return true
 }
 
+// Can uses a detached thread, including while its Locker runs a contract.
+func (v *Executor) probeWaiting(addr int64) bool {
+	return v.runsIn(inProbe) && v.t.cond == addr
+}
+
 // waiters counts the actors on the wait list of the Cond at addr.
 func (v *Executor) waiters(addr int64) int64 {
-	var n int64
+	n := boolWord(v.probeWaiting(addr))
 	for i := range v.actors {
 		if v.actors[i].cond == addr {
 			n++
@@ -973,7 +980,7 @@ func (v *Executor) newCond(_ behavior, c *ssa.CallCommon, a words) (int64, outco
 }
 
 func (v *Executor) waitCond(how behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
-	if how == parks && v.boxedLock(a[0]) {
+	if v.boxedLock(a[0]) {
 		// Go runs Wait through the Locker. The call returns when
 		// condWait does. A Wait that began with a *sync.Mutex locks
 		// the Locker that L holds after the wakeup.
@@ -992,10 +999,7 @@ func (v *Executor) waitCond(how behavior, _ *ssa.CallCommon, a words) (int64, ou
 }
 
 // condJoin puts the actor on the wait list of a Cond with another Locker.
-func (v *Executor) condJoin(how behavior, a words) bool {
-	if how == blocks {
-		return true
-	}
+func (v *Executor) condJoin(_ behavior, a words) bool {
 	v.changeWaiters(a[0])
 	v.mustNotWait()
 	v.note("wait", a[0])
@@ -1004,7 +1008,10 @@ func (v *Executor) condJoin(how behavior, a words) bool {
 }
 
 // condPark waits until a notification clears cond.
-func (v *Executor) condPark(behavior, words) bool {
+func (v *Executor) condPark(how behavior, _ words) bool {
+	if how == blocks {
+		return v.t.cond != 0
+	}
 	return (v.t.cond != 0 || v.resuming) && v.park(condPark, 1)
 }
 

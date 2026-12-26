@@ -66,7 +66,7 @@ func intrinsicOps(s *Scenario, c [2]string) {
 	var wg, busy sync.WaitGroup
 	busy.Add(1)
 	var once sync.Once
-	cond, rwCond := sync.NewCond(&mu), sync.NewCond(&rw)
+	cond, rwCond := sync.NewCond(&locked), sync.NewCond(&rw)
 	var m sync.Map
 	ctx, cancel := context.WithCancel(context.Background())
 	stop := context.AfterFunc(ctx, func() {})
