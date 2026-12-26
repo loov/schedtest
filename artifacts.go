@@ -380,13 +380,17 @@ const sourcePosition = `([^/\\:\n]+[.]go):([0-9]+)`
 var sourceLocation = regexp.MustCompile(`(?:^|[/\\])` + sourcePosition)
 
 // A native site ends at the line number. Location follows it with a
-// generated frame. The actor label can itself look like a position.
-var labeledSource = regexp.MustCompile(` [.]/` + sourcePosition + `(?:$| \{)`)
+// generated frame and quotes any label that imitates that boundary.
+var nativeSource = regexp.MustCompile(` [.]/` + sourcePosition + `$`)
+var frameSource = regexp.MustCompile(` [.]/` + sourcePosition + ` \{`)
 
 // sourceLink splits a site into text before the location, filename, line and
 // remaining text. It returns nil if there is no Go location.
 func sourceLink(site string) []string {
-	return splitSource(site, labeledSource.FindStringSubmatchIndex(site))
+	if loc := nativeSource.FindStringSubmatchIndex(site); loc != nil {
+		return splitSource(site, loc)
+	}
+	return splitSource(site, frameSource.FindStringSubmatchIndex(site))
 }
 
 // Stack sites start with the actual location. An actor label can have

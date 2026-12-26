@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"html"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -348,7 +349,7 @@ func TestHTMLWithoutCause(t *testing.T) {
 }
 
 func TestSourceLinkInLabel(t *testing.T) {
-	for _, label := range []string{"literal.go:4", "actor ./old.go:7", "literal.go:4  copy", "copy ./old.go:7  name"} {
+	for _, label := range []string{"literal.go:4", "actor ./old.go:7", "literal.go:4  copy", "copy ./old.go:7  name", "actor ./old.go:7 {label}"} {
 		site := Location(label+" ./right file.go:23", struct{}{})
 		if link := sourceLink(site); len(link) != 4 || link[1] != "right file.go" || link[2] != "23" {
 			t.Error(site, link)
@@ -470,5 +471,34 @@ func TestReplayAudit(t *testing.T) {
 	retry.Schedule = Schedule(f.Reproducer())
 	if _, err := Explore(t, setup, retry); !has[*panicFailure](err) {
 		t.Errorf("shortening lost the stale fragment: %v", err)
+	}
+}
+
+// Both the label and a field may look like a position and a frame.
+func TestAmbiguousSourceLink(t *testing.T) {
+	var pc [1]uintptr
+	runtime.Callers(1, pc[:])
+	native := sourceSite{"actor ./old.go:7 {PC:2}", pc[0]}
+	const label = "actor ./old.go:7 {label}"
+	legacy := Location(label+" right.go:23", struct{}{})
+	quoted, ok := strings.CutSuffix(legacy, " ./right.go:23 {}")
+	if decoded, err := strconv.Unquote(quoted); !ok || err != nil || decoded != label {
+		t.Errorf("lost actor label in %q", legacy)
+	}
+	for _, tt := range []struct {
+		site string
+		want string
+	}{
+		{native.String(), "artifacts_test.go#L"},
+		{legacy, "right.go#L23"},
+		{Location("actor ./old.go:7 {label} ./right.go:23", struct{ PC int }{}), "right.go#L23"},
+		{Location("actor ./old.go:7 {PC:2} ./right.go:23", struct{ PC int }{}), "right.go#L23"},
+		{Location("actor ./right.go:23", struct{ Path string }{" ./old.go:7 {PC:2}"}), "right.go#L23"},
+	} {
+		f := Failure{Cause: Violation("bad"), Events: []Event{{Step: 1, Site: tt.site}}}
+		page, _ := htmlEvents(t, &f)
+		if strings.Contains(page, "./old.go#L") || !strings.Contains(page, "./"+tt.want) {
+			t.Errorf("wrong source link in %q, want %q", tt.site, tt.want)
+		}
 	}
 }

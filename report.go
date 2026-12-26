@@ -577,6 +577,13 @@ func Location(site string, frame any) string {
 	mark := strings.LastIndex(site, " ./")
 	if i := strings.LastIndexByte(site, ' '); i >= 0 && (mark < 0 || strings.Contains(site[mark:i], ":")) {
 		site = site[:i+1] + "./" + site[i+1:]
+		mark = i
+	}
+	// A frame value can also contain a position. Escape a misleading
+	// label while we still know where the actual position starts.
+	if mark >= 0 && frameSource.MatchString(site[:mark]) {
+		label := strings.ReplaceAll(strconv.Quote(site[:mark]), " ./", `\x20./`)
+		site = label + site[mark:]
 	}
 	return fmt.Sprintf("%s %+v", site, frame)
 }
