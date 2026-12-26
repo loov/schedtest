@@ -166,7 +166,9 @@ runner refuses `-run` and `-cpuprofile` after the `--` when they would
 replace its own. It also refuses `-c`, `-n`, `-list` and `-count=0`, which
 run no test, `-C`, `-skip` and the schedule flags in `replay` and
 `minimize`, and `-o` in `profile`. The same applies to a flag in
-`GOFLAGS` that would take effect.
+`GOFLAGS` that would take effect. Without a `-run` of their own,
+`explore` and `profile` follow the one in `GOFLAGS`. The runner's
+`-count=1` and `-v` override `GOFLAGS`, so change those after the `--`.
 
 A flag that `go test` does not know goes to the test binary, as in
 `schedtest explore ./queue -- -queue.size=4`. Put other arguments for the
@@ -191,8 +193,12 @@ recorded failure reproduces or go test fails before recording any
 failure, as when the package does not build, and with 3 when the test
 ran without the recorded failure.
 An interrupt, SIGTERM or a closed terminal stops the tests. The runner
-then saves the failures recorded so far and exits with 1. Under `nohup`
-the tests keep running when the terminal closes. The tests run in the
+then saves the failures recorded so far and exits with 1. On Unix it
+first gives the processes of the tests up to 10 seconds to clean up. A
+second interrupt or SIGTERM kills them at once, and the runner still
+saves the failures. It takes a signal within 250ms of the first for a
+repeat of that one. On Windows the first signal already kills them.
+Under `nohup` the tests keep running when the terminal closes. The tests run in the
 background of the terminal, so one that opens `/dev/tty` hangs when it
 reads, and with `stty tostop` when it writes. Their standard output and
 error reach the terminal through the runner. A process that the tests
