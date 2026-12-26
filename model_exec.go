@@ -567,7 +567,7 @@ func (v *Executor) recoverFailure(unwound *bool) {
 				// A second failed assertion has its own pointer even if the
 				// message is identical. Allocation can hit the heap limit.
 				defer v.recoverFailure(nil)
-				addr := v.allocate(1, v.tables[table-1].typ.(*types.Pointer).Elem())
+				addr := v.allocate(1, v.tables[table-1].typ.Underlying().(*types.Pointer).Elem())
 				v.Store(addr, v.assertionID(e))
 				value = addr
 			}
@@ -884,11 +884,8 @@ func (v *Executor) stepSSA(f *frame) bool {
 			if !v.unwinds {
 				panic(runtimeError(msg))
 			}
-			// The runtime turns a nil interface into a non-nil pointer.
-			elem := v.tables[v.panicNil-1].typ.(*types.Pointer).Elem()
-			addr := v.allocate(width(elem), elem)
 			f.unwind, f.panicText = panicking, v.str(v.t.site()+": "+msg)
-			f.panicValue = -stackBase - v.pack(v.panicNil, addr)
+			f.panicValue = v.nilPanicValue
 			return false
 		}
 		text := "panic: "

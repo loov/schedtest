@@ -1327,3 +1327,29 @@ func TestRecoveredPanicNilType(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+// The runtime gives recovered nil panics the same zero-sized allocation.
+// A typed nil pointer still travels through panic unchanged.
+func TestPanicNilIdentity(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("recover", func(a *schedtest.Actor) {
+			type ptr = *runtime.PanicNilError
+			first := catchPanic(func() { panic(nil) })
+			for range 2 {
+				a.Step("again")
+				next := catchPanic(func() { panicArg[any](nil) })
+				if first != next || first.(ptr) != next.(ptr) || first == ptr(nil) {
+					panic("wrong nil panic identity")
+				}
+			}
+			if catchPanic(func() { panicArg(ptr(nil)) }) == first {
+				panic("typed nil changed")
+			}
+			type assertion = *runtime.TypeAssertionError
+			bad := func() { _ = first.(int) }
+			if catchPanic(bad).(assertion) == catchPanic(bad).(assertion) {
+				panic("shared assertion panic")
+			}
+		})
+	})
+}

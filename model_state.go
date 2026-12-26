@@ -39,6 +39,7 @@ type program struct {
 	historyAddr   int64
 	contextRoot   int64
 	contextTail   int64 // heap word pointing to the last live context
+	nilPanicValue int64 // shared *runtime.PanicNilError interface
 	closedDone    int64 // shared channel for contexts canceled before Done
 	indexed       *lanes
 	reference     bool
@@ -673,6 +674,13 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	if a.contexts {
 		p.closedDone = setup.channel(0, nil)
 		setup.Store(p.closedDone+1, 1)
+	}
+	if a.panicNil != 0 {
+		// panic(nil) creates a zero-sized PanicNilError. The runtime
+		// returns the same non-nil pointer on successive panics.
+		elem := p.tables[a.panicNil-1].typ.Underlying().(*types.Pointer).Elem()
+		addr := setup.allocate(width(elem), elem)
+		p.nilPanicValue = -stackBase - p.pack(a.panicNil, addr)
 	}
 	setup.initGlobals()
 	if a.pkgInit != nil {
