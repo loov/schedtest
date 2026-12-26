@@ -353,7 +353,7 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 					t = s.Obj().(*types.Func).Signature().Recv().Type()
 				}
 			}
-			guardedPaths(c.info, source, skip, nil, func(base []*types.Var) {
+			c.storagePaths(source, skip, indexes, func(base []*types.Var) {
 				fields := append(base, path...)
 				guarded.add(fields)
 				if t != nil && sharesElement(t, indexes, false) {
@@ -368,7 +368,7 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 			// A store through p can change the pointee, but never
 			// writes through the value that it stores there.
 			c.storage(ptr.X, func(source ast.Expr) {
-				guardedPaths(c.info, source, 0, nil, func(path []*types.Var) {
+				c.storagePaths(source, 0, 0, func(path []*types.Var) {
 					guarded.add(path)
 					shared.add(path)
 				})

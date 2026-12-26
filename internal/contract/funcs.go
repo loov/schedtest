@@ -115,7 +115,7 @@ func bindFuncs(c *Rewriter, body *ast.BlockStmt, expr ast.Expr) *funcs {
 		for changed := true; changed; {
 			changed = false
 			for _, a := range pending.assertions {
-				c.traceValues(single(a.x), false, map[binding]bool{}, func(ast.Expr, int) {}, a.to)
+				c.traceValues(single(a.x), false, map[binding]bool{}, func(ast.Expr, int) {}, a.to, false)
 			}
 			for _, target := range pending.calls {
 				call := target.call
@@ -373,10 +373,10 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 // itself come from an indexed element, a channel or another call. Keep
 // the enclosing selection path for the result, not for the function.
 func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]bool, visit func(ast.Expr, int)) {
-	c.traceValues(root, calls, active, visit, nil)
+	c.traceValues(root, calls, active, visit, nil, false)
 }
 
-func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool, visit func(ast.Expr, int), asserted types.Type) {
+func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool, visit func(ast.Expr, int), asserted types.Type, copies bool) {
 	var walk func(binding)
 	var keys []selection
 	// An interface may hold several unrelated functions. Only a source
@@ -398,7 +398,7 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 		old := keys
 		keys = slices.Clip(keys[:len(keys)-depth])
 		t := c.bindingType(value)
-		if t == nil || asserted != nil || sharesElement(t, len(keys), calls) {
+		if copies || t == nil || asserted != nil || sharesElement(t, len(keys), calls) {
 			walk(value)
 		}
 		keys = old
@@ -468,7 +468,7 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 			case token.AND:
 				// Taking &p already marks p. Writing to it cannot
 				// reach the old pointer value stored there.
-				if calls || len(keys) > 0 {
+				if copies || calls || len(keys) > 0 {
 					old := keys
 					if len(keys) > 0 && keys[len(keys)-1] == dereference {
 						keys = slices.Clip(keys[:len(keys)-1])
@@ -584,7 +584,7 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 				for _, e := range c.elements[pos] {
 					element(e.value, e.depth, e.mapKey)
 				}
-				if t == nil || sharesElement(t, len(keys), calls) { // a named result declaration may lack a type
+				if copies || t == nil || sharesElement(t, len(keys), calls) { // a named result declaration may lack a type
 					for _, value := range c.values[pos] {
 						walk(value)
 					}
@@ -630,16 +630,20 @@ func sharesStorage(t types.Type) bool {
 	return false
 }
 
-// storedReference reports whether assigning an element can carry a
-// callback or a reference through later indexing, even in an array.
+// A copied struct or array can retain references in any of its parts.
 func storedReference(t types.Type) bool {
-	for {
-		array, ok := t.Underlying().(*types.Array)
-		if !ok {
-			return sharesStorage(t) || holdsFunc(t)
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		return storedReference(u.Elem())
+	case *types.Struct:
+		for field := range u.Fields() {
+			if storedReference(field.Type()) {
+				return true
+			}
 		}
-		t = array.Elem()
+		return false
 	}
+	return sharesStorage(t) || holdsFunc(t)
 }
 
 // sliceValues describes the elements written by append or copy. A
