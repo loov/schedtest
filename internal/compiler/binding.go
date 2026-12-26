@@ -52,18 +52,23 @@ const (
 	cleared            // resets a field on an existing world
 )
 
+// outerParens includes any surrounding parentheses in x.
+func outerParens(x ast.Expr, stack []ast.Node) (ast.Expr, []ast.Node) {
+	for {
+		paren, ok := stack[len(stack)-1].(*ast.ParenExpr)
+		if !ok {
+			return x, stack
+		}
+		x, stack = paren, stack[:len(stack)-1]
+	}
+}
+
 // useOf classifies a use of x, which has the given ancestors. For a store,
 // value is the expression stored, or nil when it is one of several results
 // or comes from a range loop. outer holds the ancestors above any
 // parentheses.
 func useOf(x ast.Expr, stack []ast.Node) (how use, value ast.Expr, outer []ast.Node) {
-	for {
-		paren, ok := stack[len(stack)-1].(*ast.ParenExpr)
-		if !ok {
-			break
-		}
-		x, stack = paren, stack[:len(stack)-1]
-	}
+	x, stack = outerParens(x, stack)
 	switch parent := stack[len(stack)-1].(type) {
 	case *ast.AssignStmt:
 		if i := slices.Index(parent.Lhs, x); i >= 0 {
@@ -114,6 +119,43 @@ func (p *source) fieldUses(st *types.Struct, visit func(field *types.Var, u fiel
 				}
 				visit(v, u)
 			}
+		case *ast.CallExpr:
+			if p.builtin(n, "clear") && len(n.Args) == 1 && sliceHolds(p.info.TypeOf(n.Args[0]), st) {
+				for f := range st.Fields() {
+					visit(f, fieldUse{at: n, how: cleared})
+				}
+			}
+		case *ast.AssignStmt:
+			// A fresh value can still overwrite an existing world, even
+			// through a struct or array that contains it. Direct world
+			// literals below can supply bindings for individual fields.
+			for i, lhs := range n.Lhs {
+				if id, ok := ast.Unparen(lhs).(*ast.Ident); ok && (id.Name == "_" || p.info.Defs[id] != nil) {
+					continue
+				}
+				t := p.info.TypeOf(lhs)
+				if t == nil || !holds(t, st) {
+					continue
+				}
+				rhs := n.Rhs[0]
+				if len(n.Rhs) == len(n.Lhs) {
+					rhs = n.Rhs[i]
+				}
+				switch ast.Unparen(rhs).(type) {
+				case *ast.CompositeLit:
+					if t.Underlying() == st {
+						continue
+					}
+				case *ast.CallExpr:
+				default:
+					continue // copies checks values taken from variables
+				}
+				for f := range st.Fields() {
+					if t.Underlying() != st || !p.bindsNext(lhs, f, append(stack, n)) {
+						visit(f, fieldUse{at: rhs, how: cleared})
+					}
+				}
+			}
 		case *ast.CompositeLit:
 			// The literals in []*World{{}} have the pointer type.
 			if t := p.info.TypeOf(n); t == nil || pointee(t).Underlying() != st {
@@ -121,8 +163,9 @@ func (p *source) fieldUses(st *types.Struct, visit func(field *types.Var, u fiel
 			}
 			var world ast.Expr
 			var reset map[*types.Var]bool
+			x, stack := outerParens(n, stack)
 			if as, ok := stack[len(stack)-1].(*ast.AssignStmt); ok && len(as.Lhs) == len(as.Rhs) {
-				world = as.Lhs[slices.Index(as.Rhs, ast.Expr(n))]
+				world = as.Lhs[slices.Index(as.Rhs, x)]
 				id, _ := world.(*ast.Ident)
 				if id == nil || id.Name != "_" && p.info.Defs[id] == nil {
 					reset = maps.Clone(fields)
@@ -502,10 +545,12 @@ func holds(t types.Type, st *types.Struct) bool {
 	return !walkValue(t, func(t types.Type) bool { return t.Underlying() != st })
 }
 
-// copiesElements reports whether append or copy can move a world in
-// the destination slice. A type parameter gets its element type from
-// the slice terms in its constraint.
-func copiesElements(t types.Type, st *types.Struct) bool {
+// sliceHolds reports whether a slice stores worlds by value. For a type
+// parameter, inspect each slice term in its constraint.
+func sliceHolds(t types.Type, st *types.Struct) bool {
+	if t == nil {
+		return false
+	}
 	return someTerm(t, func(t types.Type) bool {
 		sl, ok := t.(*types.Slice)
 		return ok && holds(sl.Elem(), st)
@@ -593,7 +638,7 @@ func (p *source) copiesAt(n ast.Node, stack []ast.Node, st *types.Struct) bool {
 	case *ast.CallExpr:
 		if p.builtin(n, "append") || p.builtin(n, "copy") {
 			t := p.info.TypeOf(n.Args[0])
-			return t != nil && copiesElements(t, st)
+			return sliceHolds(t, st)
 		}
 		if p.info.Types[n.Fun].IsType() && len(n.Args) == 1 {
 			break
@@ -615,6 +660,10 @@ func (p *source) copiesAt(n ast.Node, stack []ast.Node, st *types.Struct) bool {
 	if _, lit := x.(*ast.CompositeLit); lit || !holds(t, st) {
 		return false
 	}
+	if _, paren := x.(*ast.ParenExpr); paren {
+		return false // check the enclosed expression
+	}
+	x, stack = outerParens(x, stack)
 	switch parent := stack[len(stack)-1].(type) {
 	case *ast.RangeStmt:
 		return parent.Value != nil // the loop copies the array and the element
@@ -624,7 +673,7 @@ func (p *source) copiesAt(n ast.Node, stack []ast.Node, st *types.Struct) bool {
 			loop, ok := stack[len(stack)-2].(*ast.ForStmt)
 			return ok && loop.Init == parent && parent.Tok == token.DEFINE
 		}
-	case *ast.ParenExpr, *ast.SelectorExpr, *ast.IndexExpr, *ast.SliceExpr, *ast.UnaryExpr:
+	case *ast.SelectorExpr, *ast.IndexExpr, *ast.SliceExpr, *ast.UnaryExpr:
 		return false
 	case *ast.CallExpr:
 		if p.builtin(parent, "len") || p.builtin(parent, "cap") {
