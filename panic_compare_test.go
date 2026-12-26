@@ -40,6 +40,17 @@ func nativePanicPair(t *testing.T, a, b any, match, unknown bool) {
 	}
 }
 
+type pointerError struct{ id int }
+
+var privatePointer = &pointerError{1}
+
+func (e *pointerError) Error() string {
+	if e == privatePointer {
+		return "sentinel"
+	}
+	return "other"
+}
+
 var privatePanic = errors.New("private")
 var privateWrapped = fmt.Errorf("private: %w", io.EOF)
 
@@ -109,6 +120,10 @@ func TestCompactPanicGraph(t *testing.T) {
 		{"zero key", map[float64]int{neg: 0}, map[float64]int{0: 0}, false, false},
 		{"complex key", map[any]int{key{complex(neg, 0)}: 0}, map[any]int{key{}: 0}, false, false},
 		{"negative zeros", map[float64]int{neg: 0}, map[float64]int{neg: 0}, true, false},
+		{"pointer sentinel", privatePointer, &pointerError{1}, false, true},
+		{"pointer alias", []error{privatePointer}, []error{&pointerError{1}}, false, true},
+		{"pointer match", privatePointer, privatePointer, true, false},
+		{"pointer mismatch", privatePointer, &pointerError{2}, false, false},
 		{"private sentinel", privatePanic, errors.New("private"), false, true},
 		{"private match", privatePanic, privatePanic, true, false},
 		{"wrapper identity", privateWrapped, fmt.Errorf("private: %w", io.EOF), false, true},

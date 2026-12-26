@@ -342,9 +342,10 @@ recovered type assertion or map-key panic, replay also refuses a type
 whose Go identity it cannot establish, such as a local named type.
 
 A panic in a sequential specification is compared by value, as for
-a compact plan. Two separately allocated `errors.New` values or
-error wrappers can have the same contents even when one is a private
-package sentinel. This includes `fmt.Errorf` with `%w` and `errors.Join`.
+a compact plan. Two separately allocated error pointers can have
+the same contents even when one is a private package sentinel.
+This includes custom errors, `errors.New`, `fmt.Errorf` with `%w`
+and `errors.Join`.
 Unless another difference settles the comparison, replay reports
 that it cannot compare the values. Reusing the same sentinel in
 both runs preserves its identity.
