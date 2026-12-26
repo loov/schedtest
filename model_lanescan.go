@@ -904,6 +904,9 @@ func (b *laneBody) eval(pc int, ins ssa.Instruction) *laneFact {
 		b.subscript(ins, x.X, x.Index)
 	case *ssa.Lookup:
 		b.subscript(ins, x.X, x.Index)
+	case *operandCheck:
+		// Both values come from one expression, so every worker gets the
+		// same answer.
 	default:
 		b.leave(ins, "the actor index flows into "+kindName(ins)+", which the check does not follow", operandsOf(ins)...)
 	}

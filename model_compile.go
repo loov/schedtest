@@ -340,7 +340,8 @@ func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 // operands caches the parts of an instruction that depend only on its Go types
 // and SSA operands.
 type operands struct {
-	rangeResume         bool // reads the jump variable after a normal iterator return
+	rangeResume         bool      // reads the jump variable after a normal iterator return
+	early               token.Pos // set for an early copy of an operand, see operandOrder
 	inputs              []registerInput
 	op                  *intrinsic // what a call runs, or nil
 	gap                 gapRule    // of op, or what directiveParks says for the start of a directive
@@ -370,7 +371,8 @@ type function struct {
 	types    []types.Type
 	slots    map[ssa.Value]int
 	start    map[*ssa.BasicBlock]int
-	unshared bool // loads and stores do not park, see libraryStep
+	copies   map[ssa.Instruction]ssa.Instruction // see operandOrder
+	unshared bool                                // loads and stores do not park, see libraryStep
 }
 
 // deferredOperation is an operation that a defer statement calls, with the
@@ -466,10 +468,31 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 	for _, v := range fn.Params {
 		f.slots[v] = len(f.slots)
 	}
-	appends := orderMapAppends(fn)
+	appends, order := orderMapAppends(fn), orderOperands(fn)
+	emit := func(ins ssa.Instruction) {
+		f.code = appends.emit(f.code, ins)
+		if v, ok := ins.(ssa.Value); ok {
+			f.slots[v] = len(f.slots)
+		}
+	}
+	if order != nil {
+		f.copies = order.copies
+	}
 	for _, block := range fn.Blocks {
 		f.start[block] = len(f.code)
-		for _, ins := range block.Instrs {
+		code := block.Instrs
+		if order != nil && order.blocks[block] != nil {
+			code = order.blocks[block]
+		}
+		var results []ssa.Instruction // wait for the last phi
+		for _, ins := range code {
+			_, phi := ins.(*ssa.Phi)
+			if !phi {
+				for _, x := range results {
+					emit(x)
+				}
+				results = nil
+			}
 			if _, debug := ins.(*ssa.DebugRef); debug || p.importInit(fn, ins) || p.preinitialized[ins] {
 				continue
 			}
@@ -478,9 +501,19 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 			if store, ok := ins.(*ssa.Store); ok && blankField(store.Addr) {
 				continue
 			}
-			f.code = appends.emit(f.code, ins)
-			if v, ok := ins.(ssa.Value); ok {
-				f.slots[v] = len(f.slots)
+			if order == nil {
+				emit(ins)
+				continue
+			}
+			if !order.moved[ins] {
+				emit(ins)
+			}
+			if phi {
+				results = append(results, order.after[ins]...)
+				continue
+			}
+			for _, x := range order.after[ins] {
+				emit(x)
 			}
 		}
 	}
@@ -499,6 +532,9 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 		op := &f.ops[pc]
 		if v, ok := ins.(ssa.Value); ok {
 			op.dst = f.slots[v]
+		}
+		if order != nil {
+			op.early = order.opened[ins]
 		}
 		switch i := ins.(type) {
 		case ssa.CallInstruction:

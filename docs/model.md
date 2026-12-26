@@ -233,6 +233,17 @@ execute.
   comparisons can differ there. An explicit conversion, as in
   `float64(x*y) + z`, prevents the fusion. String ranges yield byte offsets and
   decoded runes, including a replacement rune per invalid byte.
+- Operands in the order that the gc compiler uses. Go runs the calls and
+  receives of a statement from left to right, but does not say when it
+  reads a variable, field or element relative to them. The compiler reads
+  most of them after the last call, so in `r.n + <-done` a write by another
+  actor during the receive counts, and so does a write by `f` in
+  `r.n + f()`. For some operands the choice depends on inlining or on build
+  flags such as `-race`. Examples are map lookups and structs converted to
+  an interface. When a later call or receive changes such an operand, the
+  path fails as a model limitation that names the line. An operand that
+  nothing changes meanwhile is fine. Assign the operand to a variable in a
+  statement of its own to fix the order.
 - `sync.Mutex`, `sync.RWMutex` lock, unlock and try-lock operations,
   `RWMutex.RLocker`, calls through `sync.Locker`, `sync.Cond` with any
   Locker, `sync.Once.Do`, `sync.OnceFunc`, `sync.OnceValue`,

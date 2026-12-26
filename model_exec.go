@@ -549,6 +549,16 @@ func (v *Executor) recoverFailure(unwound *bool) {
 		return
 	}
 	site := v.t.site()
+	if len(v.t.frames) > 0 {
+		// The compiler may run a call before the operand panics.
+		if f := v.t.top(); f.unwind == 0 && f.ops[f.pc].early.IsValid() {
+			if _, _, ok := v.recoverable(e); ok {
+				pos := f.fn.Prog.Fset.Position(f.ops[f.pc].early)
+				v.limit(fmt.Sprintf("%s:%d %s: %s", filepath.Base(pos.Filename), pos.Line, f.fn.Name(), openOrder))
+				return
+			}
+		}
+	}
 	if msg, table, ok := v.recoverable(e); ok {
 		if unwound != nil && v.unwinds && len(v.t.frames) > 0 && (v.mode != inContract || len(v.t.frames) > v.contractDepth) {
 			f := v.t.top()
@@ -905,6 +915,11 @@ func (v *Executor) stepSSA(f *frame) bool {
 			panic(text)
 		}
 		f.unwind, f.panicValue, f.panicText = panicking, v.eval(i.X), v.str(v.t.site()+": "+text)
+	case *operandCheck:
+		if v.eval(i.late) != v.eval(i.early) {
+			panic(limitation(openOrder))
+		}
+		f.pc++
 	default:
 		value, ok := ins.(ssa.Value)
 		if !ok {

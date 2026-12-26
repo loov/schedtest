@@ -197,6 +197,11 @@ func (v *Executor) boxed(i *ssa.MakeInterface) int64 {
 	if x == 0 && mutexLocker(i) {
 		return -stackBase - v.pack(v.locker, x)
 	}
+	if len(v.t.frames) > 0 {
+		if box, ok := v.t.top().copies[i].(*ssa.MakeInterface); ok {
+			i = box
+		}
+	}
 	if id := v.box[i]; id != 0 {
 		return v.interfaceBox(id, x, v.boxStorage[i])
 	}
