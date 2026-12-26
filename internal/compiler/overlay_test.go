@@ -299,6 +299,8 @@ func TestNativeRewriteReach(t *testing.T) {
 	const adder = "type adder interface{ Add(int) int }\n"
 	const locked = "type Locked struct{ mu sync.Mutex; c *sync.Cond; ch chan int; n atomic.Int64 }\nfunc (l *Locked) lock() { l.mu.Lock() }\nfunc (l *Locked) unlock() { l.mu.Unlock() }\nfunc (l *Locked) wait() { l.c.Wait() }\nfunc (l *Locked) send() { l.ch <- 1 }\n"
 	const run = "func run(a *st.Actor, f func(*st.Actor)) { f(a) }\n"
+	const fault = "type Fault struct{ mu sync.Mutex }\nfunc (f *Fault) Error() string { return \"\" }\n"
+	const name = "type Name struct{ Box }\n"
 	const put = locked + "func (l *Locked) put(i int){ l.ch<-i }\n"
 	for _, tt := range []struct{ name, head, setup, body, want string }{
 		{"shadowed any", "func(b *Box) Push(x any){b.mu.Lock();b.mu.Unlock()}\n", "var q Box", "type any = int8; q.Push(1)", "shadowed"},
@@ -449,6 +451,47 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"cancel initialized var", "", "f:=func(){b.Add(2)}; f(); var _, stop = context.WithCancel(t.Context())", "stop()", ""},
 		{"cancel beside closures that lock", "", "f := func() { b.Add(1) }; f()", "ctx, cancel := context.WithCancel(t.Context()); b.Add(1); cancel(); _ = ctx", ""},
 		{"argument", "", "", "b.Add(b.Add(1))", ""},
+
+		{"errors.Is method", fault + "func (f *Fault) Is(error) bool { f.mu.Lock(); f.mu.Unlock(); return false }\n", "err := error(new(Fault))", "errors.Is(err, io.EOF)", "may run Fault.Is"},
+		{"errors.Is with a concrete type", fault + "func (f *Fault) Is(error) bool { f.mu.Lock(); f.mu.Unlock(); return false }\n", "f := new(Fault)", "errors.Is(f, nil)", "may run Fault.Is"},
+		{"errors.Is through a helper", fault + "func (f *Fault) Is(error) bool { f.mu.Lock(); f.mu.Unlock(); return false }\nfunc eof(err error) bool { return errors.Is(err, io.EOF) }\n", "f := new(Fault)", "eof(f)", "may run Fault.Is"},
+		{"errors.Is in a closure", fault + "func (f *Fault) Is(error) bool { f.mu.Lock(); f.mu.Unlock(); return false }\n", "f := new(Fault)", "func() { errors.Is(f, nil) }()", "may run Fault.Is"},
+		{"saved errors.Is", fault + "func (f *Fault) Is(error) bool { f.mu.Lock(); f.mu.Unlock(); return false }\n", "f := new(Fault); is := errors.Is", "is(f, nil)", "may run Fault.Is"},
+		{"errors.Is through a pointer", fault + "func (f *Fault) Is(error) bool { f.mu.Lock(); f.mu.Unlock(); return false }\n", "f := new(Fault); is := errors.Is; p := &is", "(*p)(f, nil)", "may run Fault.Is"},
+		{"errors.Is with an embedded type", fault + "func (f *Fault) Is(error) bool { f.mu.Lock(); f.mu.Unlock(); return false }\ntype outer struct{ *Fault }\n", "o := outer{new(Fault)}", "errors.Is(o, nil)", "may run Fault.Is"},
+		{"errors.Is with an unnamed type", fault + "func (f *Fault) Is(error) bool { f.mu.Lock(); f.mu.Unlock(); return false }\n", "o := struct{ *Fault }{new(Fault)}", "errors.Is(o, nil)", "may run Fault.Is"},
+		{"errors.Is with a value receiver", "type Fault struct{ mu *sync.Mutex }\nfunc (f Fault) Error() string { return \"\" }\nfunc (f Fault) Is(error) bool { f.mu.Lock(); f.mu.Unlock(); return false }\n", "f := Fault{new(sync.Mutex)}", "errors.Is(f, nil)", "may run Fault.Is"},
+		{"errors.Is with a generic type", "type Fault[T any] struct{ mu sync.Mutex; v T }\nfunc (f *Fault[T]) Error() string { return \"\" }\nfunc (f *Fault[T]) Is(error) bool { f.mu.Lock(); f.mu.Unlock(); return false }\n", "f := new(Fault[int])", "errors.Is(f, nil)", "may run Fault[T].Is"},
+		{"errors.Is in a generic function", fault + "func (f *Fault) Is(error) bool { f.mu.Lock(); f.mu.Unlock(); return false }\nfunc eof[E error](err E) bool { return errors.Is(err, io.EOF) }\n", "f := new(Fault)", "eof(f)", "may run Fault.Is"},
+		{"errors.Is through Unwrap", fault + "func (f *Fault) Is(error) bool { f.mu.Lock(); f.mu.Unlock(); return false }\ntype wrap struct{ err error }\nfunc (w wrap) Error() string { return \"\" }\nfunc (w wrap) Unwrap() error { return w.err }\n", "w := wrap{new(Fault)}", "errors.Is(w, nil)", "may run Fault.Is"},
+		{"errors.Is under a lock", fault + "func (f *Fault) Is(error) bool { f.mu.Lock(); f.mu.Unlock(); return false }\n" + locked + "func (l *Locked) Pop(err error) { l.lock(); defer l.unlock(); errors.Is(err, io.EOF) }\n", "l := new(Locked)", "l.Pop(nil)", "Pop runs Fault.Is"},
+		{"errors.Unwrap", fault + "func (f *Fault) Unwrap() error { f.mu.Lock(); f.mu.Unlock(); return nil }\n", "err := error(new(Fault))", "errors.Unwrap(err)", "may run Fault.Unwrap"},
+		{"errors.Is calls Unwrap", fault + "func (f *Fault) Unwrap() error { f.mu.Lock(); f.mu.Unlock(); return nil }\n", "err := error(new(Fault))", "errors.Is(err, io.EOF)", "may run Fault.Unwrap"},
+		{"errors.Is calls Unwrap with a list", fault + "func (f *Fault) Unwrap() []error { f.mu.Lock(); f.mu.Unlock(); return nil }\n", "err := error(new(Fault))", "errors.Is(err, io.EOF)", "may run Fault.Unwrap"},
+		{"errors.As", fault + "func (f *Fault) As(any) bool { f.mu.Lock(); f.mu.Unlock(); return false }\n", "err := error(new(Fault)); var target *Fault", "errors.As(err, &target)", "may run Fault.As"},
+		{"errors.AsType", fault + "func (f *Fault) As(any) bool { f.mu.Lock(); f.mu.Unlock(); return false }\n", "err := error(new(Fault))", "errors.AsType[*Fault](err)", "may run Fault.As"},
+		{"errors.Is with quiet methods", fault + "func (f *Fault) Is(error) bool { return false }\nfunc (f *Fault) Unwrap() error { return nil }\nfunc (f *Fault) As(any) bool { return false }\nfunc (f *Fault) Add(n int) { f.mu.Lock(); f.mu.Unlock() }\n", "err := error(new(Fault)); f := new(Fault)", "errors.Is(err, io.EOF); errors.Is(f, io.EOF); errors.As(f, new(*Fault)); errors.Unwrap(f)", ""},
+		{"errors.Is with another Is", fault + "func (f *Fault) Is(a, b error) bool { f.mu.Lock(); f.mu.Unlock(); return false }\n", "f := new(Fault)", "errors.Is(f, nil)", ""},
+		{"errors.Is with a value of a type with pointer methods", "type Fault struct{ mu sync.Mutex }\nfunc (f Kind) Error() string { return \"\" }\ntype Kind int\nfunc (f *Kind) Is(error) bool { shared.Add(1); return false }\nvar shared Box\n", "k := Kind(1)", "errors.Is(k, nil)", ""},
+		{"io.Copy to ReadFrom", "type Sink struct{ Box }\nfunc (s *Sink) Write(p []byte) (int, error) { return len(p), nil }\nfunc (s *Sink) ReadFrom(io.Reader) (int64, error) { s.mu.Lock(); s.mu.Unlock(); return 0, nil }\n", "s := new(Sink)", "io.Copy(s, strings.NewReader(\"x\"))", "may run Sink.ReadFrom"},
+		{"io.Copy from WriteTo", "type Tap struct{ Box }\nfunc (s *Tap) Read(p []byte) (int, error) { return 0, io.EOF }\nfunc (s *Tap) WriteTo(io.Writer) (int64, error) { s.mu.Lock(); s.mu.Unlock(); return 0, nil }\n", "var s io.Reader = new(Tap)", "io.Copy(io.Discard, s)", "may run Tap.WriteTo"},
+		{"io.WriteString", "type Sink struct{ Box }\nfunc (s *Sink) Write(p []byte) (int, error) { return len(p), nil }\nfunc (s *Sink) WriteString(string) (int, error) { s.mu.Lock(); s.mu.Unlock(); return 0, nil }\n", "s := new(Sink)", "io.WriteString(s, \"x\")", "may run Sink.WriteString"},
+		{"io.Copy with quiet methods", "type Sink struct{ Box }\nfunc (s *Sink) Write(p []byte) (int, error) { return len(p), nil }\nfunc (s *Sink) ReadFrom(io.Reader) (int64, error) { return 0, nil }\nfunc (s *Sink) Len() int { s.mu.Lock(); s.mu.Unlock(); return 0 }\n", "s := new(Sink)", "io.Copy(s, strings.NewReader(\"x\"))", ""},
+		{"fmt String", name + "func (n *Name) String() string { n.mu.Lock(); n.mu.Unlock(); return \"\" }\n", "n := new(Name)", "_ = fmt.Sprint(n)", "may run Name.String"},
+		{"fmt String in a list", name + "func (n *Name) String() string { n.mu.Lock(); n.mu.Unlock(); return \"\" }\n", "n := new(Name)", "_ = fmt.Sprint([]any{n}...)", "may run Name.String"},
+		{"fmt String in a slice", name + "func (n *Name) String() string { n.mu.Lock(); n.mu.Unlock(); return \"\" }\n", "n := new(Name)", "_ = fmt.Sprint([]*Name{n})", "may run Name.String"},
+		{"fmt String in a field", name + "func (n *Name) String() string { n.mu.Lock(); n.mu.Unlock(); return \"\" }\ntype card struct{ N *Name }\n", "c := &card{new(Name)}", "_ = fmt.Sprint(c)", "may run Name.String"},
+		{"fmt Format", name + "func (n *Name) Format(fmt.State, rune) { n.mu.Lock(); n.mu.Unlock() }\n", "n := new(Name)", "_ = fmt.Sprintf(\"%v\", n)", "may run Name.Format"},
+		{"fmt error", "type Bad struct{ Box }\nfunc (b *Bad) Error() string { b.mu.Lock(); b.mu.Unlock(); return \"\" }\n", "err := error(new(Bad))", "_ = fmt.Sprint(err)", "may run Bad.Error"},
+		{"t.Log String", name + "func (n *Name) String() string { n.mu.Lock(); n.mu.Unlock(); return \"\" }\n", "n := new(Name)", "t.Log(n)", "may run Name.String"},
+		{"fmt with several results", name + "func (n *Name) String() string { n.mu.Lock(); n.mu.Unlock(); return \"\" }\nfunc pair() (int, *Name) { return 1, nil }\n", "", "_ = fmt.Sprint(pair())", "may run Name.String"},
+		{"fmt with quiet methods", name + "func (n *Name) String() string { return \"\" }\n", "n := new(Name)", "_ = fmt.Sprint(n, b, b.n); t.Log(n, b, []*Box{b}); a.Fatalf(\"%v\", b)", ""},
+		{"fmt of a value of a type with pointer methods", name + "type Num int\nfunc (n *Num) String() string { shared.Add(1); return \"\" }\nvar shared Box\n", "n := Num(1)", "_ = fmt.Sprint(n)", ""},
+		{"unknown package", "", "", "template.HTMLEscaper(b)", add},
+		{"unknown package with an interface", "", "x := any(b)", "template.HTMLEscaper(x)", add},
+		{"unknown package with quiet methods", name + "type quiet struct{}\nfunc (quiet) Add(int) {}\n", "q := quiet{}", "template.HTMLEscaper(q, 1, \"x\")", ""},
+		{"packages that call no methods", "", "l := stdlist.New(); var v atomic.Value; var p atomic.Pointer[Box]", "l.PushBack(b); v.Store(b); p.Store(b); _ = slices.Contains([]*Box{b}, b); runtime.KeepAlive(b)", ""},
+		{"local callback with any", "", "report := func(v any) {}", "report(b)", ""},
 		{"nested actor", "", "", "r.Go(func(c *st.Actor) { b.Add(1) })", ""},
 		{"helper without a native call", "func bump(n int) int { return n + 1 }\n", "", "b.Add(bump(1))", ""},
 		{"interface without a native method", "type namer interface{ Name() string }\ntype tag struct{}\nfunc (tag) Name() string { return \"\" }\n", "var i namer = tag{}", "b.Add(len(i.Name()))", ""},
@@ -456,8 +499,8 @@ func TestNativeRewriteReach(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			out, err := rewriteNative(`package box
-import ("context"; "sort"; "sync"; "sync/atomic"; "testing"; st "github.com/loov/schedtest")
-var _ sync.Mutex
+import (stdlist "container/list"; "context"; "errors"; "fmt"; "io"; "runtime"; "slices"; "sort"; "strings"; "sync"; "sync/atomic"; "testing"; "text/template"; st "github.com/loov/schedtest")
+var _ sync.Mutex; var _ = stdlist.New; var _ = errors.New; var _ = fmt.Sprint; var _ = io.EOF; var _ = runtime.KeepAlive; var _ = slices.Contains[[]int]; var _ = strings.NewReader; var _ = template.New
 var _ = sort.Sort
 var _ context.Context; var _ atomic.Bool
 ` + tt.head + `//schedtest:native

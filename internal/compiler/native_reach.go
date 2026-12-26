@@ -85,12 +85,7 @@ func (s *source) nativeReach() *nativeReach {
 			}
 		}
 	}
-	for fn := range s.functions {
-		if fn.Signature().Recv() != nil {
-			r.declared = append(r.declared, fn)
-		}
-	}
-	slices.SortFunc(r.declared, func(a, b *types.Func) int { return int(a.Pos() - b.Pos()) })
+	r.declared = s.methods()
 	var wrapped []functionValue // after the others, which name the code that runs
 	for _, file := range s.files {
 		if s.generated[file] {
@@ -610,6 +605,11 @@ func (r *nativeReach) from(n ast.Node, mask syncOp, seen map[ast.Node]bool) (fou
 			if found.name != "" {
 				return found
 			}
+			for _, m := range r.assertedMethods(n, fn) {
+				if found = r.function(m, mask, seen); found.name != "" {
+					return found
+				}
+			}
 		}
 	case *ast.IndexExpr:
 		if _, ok := callee(r.info, n.X); ok {
@@ -622,6 +622,30 @@ func (r *nativeReach) from(n ast.Node, mask syncOp, seen map[ast.Node]bool) (fou
 	if x := n.(ast.Expr); r.info.Types[x].IsValue() {
 		return r.held(r.info.TypeOf(x), nil, mask, seen)
 	}
+	return found
+}
+
+// assertedMethods returns the methods that a call of code outside this package
+// can reach on its arguments, including ones that the code finds with a type
+// assertion. Without a direct callee the call can run any function of another
+// package that the source mentions as a value.
+func (r *nativeReach) assertedMethods(call *ast.CallExpr, direct *types.Func) (found []*types.Func) {
+	if direct != nil {
+		return r.foreignMethods(call, direct, calleeName(r.info, call.Fun))
+	}
+	someTerm(r.info.TypeOf(call.Fun), func(t types.Type) bool {
+		sig, ok := t.(*types.Signature)
+		if !ok {
+			return false
+		}
+		for _, value := range r.values {
+			id, _ := value.node.(*ast.Ident)
+			if fn, ok := r.info.Uses[id].(*types.Func); ok && sameArity(value.sig, sig) {
+				found = append(found, r.foreignMethods(call, fn, id)...)
+			}
+		}
+		return false
+	})
 	return found
 }
 

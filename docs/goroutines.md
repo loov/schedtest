@@ -226,7 +226,13 @@ before those.
 The check looks at names and argument counts, so it can refuse an
 interface or a function value that never leads to such a method. Move
 those tests to a file without the directive and add the steps by hand.
-It cannot see calls through reflection, such as `fmt` calling `String`.
+It includes the methods that another package may call on an argument, such
+as `String` for `fmt.Sprint`, `Unwrap` for `errors.Is`, `ReadFrom` for
+`io.Copy` and `MarshalJSON` for `json.Marshal`, also on the fields and
+elements that `encoding/json` visits. For a package that the check does not know, that is every
+exported method of a value passed as an interface or a type argument. It
+cannot see calls through reflection or on a value that another package kept
+from an earlier call.
 Setup and checks outside the actors can call the methods in any way. The
 command also rejects directives in external `package x_test` files.
 

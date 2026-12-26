@@ -145,21 +145,27 @@ func (p *program) oneStep(call *ast.CallExpr, start int, what string) {
 
 // callee returns the function a call expression names, if any.
 func callee(info types.Info, fun ast.Expr) (*types.Func, bool) {
+	id := calleeName(info, fun)
+	fn, ok := info.Uses[id].(*types.Func)
+	return fn, ok
+}
+
+// calleeName returns the identifier that names the function in a call
+// expression, or nil.
+func calleeName(info types.Info, fun ast.Expr) *ast.Ident {
 	switch f := ast.Unparen(fun).(type) {
 	case *ast.IndexExpr:
 		if info.Types[f.Index].IsType() {
-			return callee(info, f.X)
+			return calleeName(info, f.X)
 		}
 	case *ast.IndexListExpr:
-		return callee(info, f.X)
+		return calleeName(info, f.X)
 	case *ast.SelectorExpr:
-		fn, ok := info.Uses[f.Sel].(*types.Func)
-		return fn, ok
+		return f.Sel
 	case *ast.Ident:
-		fn, ok := info.Uses[f].(*types.Func)
-		return fn, ok
+		return f
 	}
-	return nil, false
+	return nil
 }
 
 // onceType returns the snapshot type for a world field bound by

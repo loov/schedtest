@@ -227,6 +227,7 @@ type source struct {
 	sizes     types.Sizes    // of the platform that go list selects files for
 	folded    []ast.Expr     // constants whose values the output holds, see platform
 	foreign   []types.Object // constants and types of other packages behind them
+	locals    []types.Type   // see localTypes
 }
 
 // diagnostic carries a source error out of a nested compiler pass.
