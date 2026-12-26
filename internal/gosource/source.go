@@ -289,14 +289,33 @@ func (b Build) Match(pattern string) ([]Package, error) {
 		return nil, fmt.Errorf("listing %s: %w", pattern, err)
 	}
 	var pkgs []Package
-	for dec := json.NewDecoder(bytes.NewReader(data)); dec.More(); {
-		pkg := Package{Build: b}
-		if err := dec.Decode(&pkg); err != nil {
-			return nil, err
-		}
+	err = b.readList(data, func(pkg Package, _ string) {
 		pkgs = append(pkgs, pkg)
+	})
+	if err != nil {
+		return nil, err
 	}
 	return pkgs, nil
+}
+
+// readList consumes a stream of package objects. Only a clean EOF
+// establishes that the last record really was the last package.
+func (b Build) readList(data []byte, visit func(Package, string)) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	for {
+		var pkg struct {
+			Package
+			Export string
+		}
+		if err := dec.Decode(&pkg); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return fmt.Errorf("decoding go list output: %w", err)
+		}
+		pkg.Build = b
+		visit(pkg.Package, pkg.Export)
+	}
 }
 
 // Resolve asks Go which files belong to path in the current build.
@@ -414,27 +433,18 @@ func (b Build) Exports(dir string, files []*ast.File) *Exports {
 func (e *Exports) list(args ...string) (last string, err error) {
 	data, err := e.build.goList(e.dir, append([]string{"-deps", "-export", "-json=Export," + packageFields}, args...)...)
 	key, keyErr := e.build.listKey(e.dir, "")
-	for dec := json.NewDecoder(bytes.NewReader(data)); ; {
-		var pkg struct {
-			Package
-			Export string
-		}
-		if dec.Decode(&pkg) != nil {
-			break
-		}
+	decodeErr := e.build.readList(data, func(pkg Package, export string) {
 		last = pkg.ImportPath
 		if _, ok := e.files[last]; !ok {
-			dep := pkg.Package
-			dep.Build = e.build
-			e.deps = append(e.deps, dep)
+			e.deps = append(e.deps, pkg)
 		}
-		e.files[last] = pkg.Export
+		e.files[last] = export
 		if keyErr == nil {
 			key.path = last
-			listed.Store(key, pkg.Package)
+			listed.Store(key, pkg)
 		}
-	}
-	return last, err
+	})
+	return last, errors.Join(err, decodeErr)
 }
 
 // Find lists path unless an earlier listing has its export data.
