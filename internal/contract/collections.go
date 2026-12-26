@@ -184,11 +184,27 @@ func (c *Rewriter) transfer(call *ast.CallExpr, op collectionOp, pending *bindin
 	}
 	dst := &ast.IndexExpr{X: args[0].x}
 	isMap := op == copyMapOp || op == insertMapOp || op == collectMapOp
+	dstType := c.bindingType(args[0])
+	if !isMap || op.collects() {
+		result := c.info.TypeOf(call)
+		if !op.collects() {
+			c.views.copied(result, dstType)
+		}
+		dstType = result
+	}
 	bind := func(i int, b binding) bool {
-		if t := c.bindingType(b); t != nil && !storedReference(t) {
+		key := isMap && i == 0
+		src := c.bindingType(b)
+		if u, ok := dstType.Underlying().(elementType); ok {
+			to := u.Elem()
+			if m, ok := u.(*types.Map); key && ok {
+				to = m.Key()
+			}
+			c.views.copied(to, src)
+		}
+		if src != nil && !storedReference(src) {
 			return false
 		}
-		key := isMap && i == 0
 		changed := op.writes() && c.bindStore(store{dst, b, key})
 		if !isMap || op.collects() {
 			pos := call.Lparen

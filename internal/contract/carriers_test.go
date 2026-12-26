@@ -29,3 +29,23 @@ func TestCopiedMapKeys(t *testing.T) {
 		checkGuard(t, src+"k.p=nil};x.mu.Unlock()", false)
 	}
 }
+
+func TestAssignedElementViews(t *testing.T) {
+	const prefix = transferImports + "type view struct{a []int}\n" + guardedSlice
+	const insert = "[[]struct{a []int},struct{a []int}]"
+	for _, tt := range []struct{ name, init string }{
+		{"insert", "a:=slices.Insert" + insert + "(nil,0,view{x.a})"},
+		{"replace", "f:=slices.Replace" + insert + ";a:=f(nil,0,0,view{x.a})"},
+		{"append", "a:=append([]struct{a []int}{},view{x.a})"},
+		{"stored", "a:=make([]struct{a []int},1);slices.Insert" + insert + "(a[:0],0,view{x.a})"},
+		{"forced", "s:=make([]struct{a []int},1);a:=append(s[:0:0],view{x.a})"},
+		{"spread", "a:=append([]struct{a []int}{},[]struct{a []int}{{x.a}}...)"},
+		{"copy", "a:=make([]struct{a []int},1);copy(a,[]struct{a []int}{{x.a}})"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			src := prefix + tt.init + ";"
+			checkGuardSource(t, src+"clear(a[0].a);x.mu.Unlock()", true)
+			checkGuardSource(t, src+"a[0].a=nil;x.mu.Unlock()", false)
+		})
+	}
+}

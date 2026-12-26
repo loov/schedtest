@@ -571,12 +571,19 @@ func (c *Rewriter) sliceValues(call *ast.CallExpr) []binding {
 	elem := dst // a generic slice can keep references
 	if s, ok := dst.Underlying().(*types.Slice); ok {
 		elem = s.Elem()
-		if !storedReference(elem) {
-			return nil
-		}
 	}
 	if call.Ellipsis.IsValid() || typeutil.Callee(c.info, call) == types.Universe.Lookup("copy") {
+		src := c.bindingType(args[1])
 		args[1].element = elem
+		if s, ok := src.Underlying().(*types.Slice); ok {
+			args[1].element = s.Elem()
+		}
+	}
+	for _, src := range args[1:] {
+		c.views.copied(elem, c.bindingType(src))
+	}
+	if !storedReference(elem) {
+		return nil
 	}
 	return args[1:]
 }
@@ -705,8 +712,13 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 				}
 			}
 		case *ast.CallExpr:
-			if f.sliceStore(n) {
-				for _, value := range f.sliceValues(n) {
+			switch typeutil.Callee(f.info, n) {
+			case types.Universe.Lookup("append"), types.Universe.Lookup("copy"):
+				values := f.sliceValues(n)
+				if !f.sliceStore(n) {
+					break
+				}
+				for _, value := range values {
 					pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Args[0]}, value, false})
 				}
 			}
