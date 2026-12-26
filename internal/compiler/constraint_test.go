@@ -301,3 +301,16 @@ func checkExcludedWithExtra(t *testing.T) {
 		t.Fatalf("ignored files under extra: %s (%v)", out, err)
 	}
 }
+
+func TestExcludedSingleFile(t *testing.T) {
+	for _, expr := range []string{"!go1.22", "linux && !go1.22", "!(go1.20 || custom)"} {
+		t.Run(expr, func(t *testing.T) {
+			overlayModule(t, map[string]string{
+				"old.go": "//go:build " + expr + "\n\npackage box\n//schedtest:state\ntype State struct{ N int }\n",
+			})
+			if err := (Options{}).Generate("old.go", DefaultOutput); err == nil || !strings.Contains(err.Error(), "old.go") || !strings.Contains(err.Error(), "build constraint") {
+				t.Fatalf("want excluded input error, got %v", err)
+			}
+		})
+	}
+}

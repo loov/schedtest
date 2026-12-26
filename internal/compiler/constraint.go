@@ -52,8 +52,8 @@ func (s *source) constraint() (string, error) {
 		return "", err
 	}
 	used = append(used, platform...)
-	if terms, _ = operands(join(append(terms, used...), true), false, true); len(terms) == 0 {
-		return "", nil
+	if terms, err = required(first, append(terms, used...)); err != nil || len(terms) == 0 {
+		return "", err
 	}
 	return "//go:build " + join(terms, true).String() + "\n\n", nil
 }
@@ -323,8 +323,18 @@ func fileConstraint(name string, file *ast.File) ([]constraint.Expr, error) {
 			parts = append(parts, &constraint.TagExpr{Tag: "cgo"})
 		}
 	}
-	parts, _ = operands(join(parts, true), false, true)
-	return parts, nil
+	return required(name, parts)
+}
+
+// required simplifies a conjunction. An explicit input file can be
+// excluded even on the oldest supported Go release. In that case an
+// empty list would wrongly make the generated code unconditional.
+func required(name string, parts []constraint.Expr) ([]constraint.Expr, error) {
+	terms, excluded := operands(join(parts, true), false, true)
+	if excluded {
+		return nil, fmt.Errorf("%s: build constraint %q excludes all supported Go versions", name, join(parts, true))
+	}
+	return terms, nil
 }
 
 // nameTags returns the tags that a file name such as queue_linux_arm64.go
