@@ -51,3 +51,22 @@ func TestTimeoutCause(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func TestDetachedDeadline(t *testing.T) {
+	type key struct{}
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("child", func(a *schedtest.Actor) {
+			for _, delay := range []time.Duration{0, time.Second} {
+				parent, cancel := context.WithTimeout(context.Background(), delay)
+				detached := context.WithoutCancel(context.WithValue(parent, key{}, 1))
+				child, stop := context.WithTimeoutCause(context.WithValue(detached, key{}, 2), 2*time.Second, io.EOF)
+				<-child.Done()
+				if child.Err() != context.DeadlineExceeded || context.Cause(child) != io.EOF || detached.Value(key{}) != 1 {
+					a.Fatal("detached child lost its own deadline or inherited value")
+				}
+				stop()
+				cancel()
+			}
+		})
+	}, schedtest.Options{Verify: true})
+}

@@ -113,6 +113,10 @@ func (s *image) cancelSource(a int64) int64 {
 	for a > 0 && s.load(a+ctxKey) != 0 {
 		a = s.load(a + ctxParent)
 	}
+	if a > 0 && s.load(a+ctxDone) == 0 {
+		// WithoutCancel keeps the value chain but ends the cancellation chain.
+		return backgroundContext
+	}
 	return a
 }
 
