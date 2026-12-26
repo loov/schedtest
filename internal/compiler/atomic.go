@@ -33,8 +33,8 @@ var pure = map[string][]string{
 	"math": nil, "math/big": nil, "math/bits": nil, "math/cmplx": nil, "slices": nil, "sort": nil, "strconv": nil,
 	"strings": nil, "unicode": nil, "unicode/utf16": nil, "unicode/utf8": nil,
 	"fmt": {"Append", "Appendf", "Appendln", "Errorf", "Sprint", "Sprintf", "Sprintln"},
-	// The others return the entries in a random order.
-	"maps": {"Clone", "Copy", "DeleteFunc", "Equal", "EqualFunc"},
+	// The others expose iteration order to a caller or callback.
+	"maps": {"Clone", "Copy", "Equal"},
 	"time": {
 		"Duration.Abs", "Duration.Hours", "Duration.Microseconds", "Duration.Milliseconds", "Duration.Minutes",
 		"Duration.Nanoseconds", "Duration.Round", "Duration.Seconds", "Duration.String", "Duration.Truncate", "Month.String", "Weekday.String",
@@ -178,6 +178,15 @@ func (c *confinement) ident(id *ast.Ident, stack []ast.Node) {
 		if names, ok := pure[obj.Pkg().Path()]; !ok || names != nil && !slices.Contains(names, name) {
 			c.refuse(id, "call of "+obj.Pkg().Name()+"."+name)
 		}
+		// maps.Equal can return false before reaching a comparison
+		// that panics. Check V at the instantiation, even if the
+		// function is passed on as a value.
+		if obj.Pkg().Path() == "maps" && name == "Equal" {
+			args := c.info.Instances[id].TypeArgs
+			if args.Len() != 4 || !safeMapOperand(args.At(3), false) {
+				c.refuse(id, "maps.Equal element comparison can panic in random map order")
+			}
+		}
 		// Only a direct call shows whose methods the function calls.
 		if called(id, stack) == nil && takesInterface(obj.Signature()) {
 			c.refuse(id, obj.Pkg().Name()+"."+name+" used as a value")
@@ -189,6 +198,28 @@ func (c *confinement) ident(id *ast.Ident, stack []ast.Node) {
 			c.refuse(id, "call of "+obj.Name())
 		}
 	}
+}
+
+// safeMapOperand checks that equality cannot panic, even in a field.
+// For printing we also need the key order to distinguish every entry:
+// NaNs can tie and pointers are ordered by allocation address.
+func safeMapOperand(t types.Type, ordered bool) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return !ordered || u.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0
+	case *types.Pointer, *types.Chan:
+		return !ordered
+	case *types.Array:
+		return u.Len() == 0 || safeMapOperand(u.Elem(), ordered)
+	case *types.Struct:
+		for f := range u.Fields() {
+			if f.Name() != "_" && !safeMapOperand(f.Type(), ordered) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // reads reports whether the code around x, which has the given ancestors,
