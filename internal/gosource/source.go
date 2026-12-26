@@ -101,8 +101,11 @@ func replacements(path string) (map[string]string, error) {
 		}
 		replace := make(map[string]string, len(overlay.Replace))
 		for from, to := range overlay.Replace {
+			// Go resolves a relative entry in the directory it was started
+			// in. go list runs in others, and a test binary sees only the
+			// one of its package, so nothing here can know that directory.
 			if !filepath.IsAbs(from) || to != "" && !filepath.IsAbs(to) {
-				return nil, fmt.Errorf("%s: overlay replacement %q -> %q must use absolute paths", path, from, to)
+				return nil, fmt.Errorf("%s: overlay replacement %q -> %q must use absolute paths, because a test binary does not know where go was started", path, from, to)
 			}
 			from = filepath.Clean(from)
 			if _, duplicate := replace[from]; duplicate {

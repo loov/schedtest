@@ -367,6 +367,8 @@ func TestSingleGoList(t *testing.T) {
 	}
 }
 
+// TestOverlayEntries refuses relative entries. Go accepts them, but their
+// meaning depends on a directory that a test binary does not know.
 func TestOverlayEntries(t *testing.T) {
 	dir := writeModule(t, map[string]string{"go.mod": "module m\n\ngo 1.26\n", "sub/x.go": "package sub\n", "new": "package sub\n"})
 	src := filepath.Join(dir, "sub", "x.go")
