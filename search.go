@@ -247,8 +247,12 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 			synctest.Test(t, func(t *testing.T) {
 				defer catchPanic(&err)
 				r := &Run{scratch: &scratch}
+				// A callback panic still leaves shorter schedules at risk
+				// of stranding an actor in a native operation.
+				defer func() {
+					needsStop = needsStop || r.nativeWait && r.Stop == nil
+				}()
 				err = x.run(r, opts.MaxSteps, setup)
-				needsStop = needsStop || r.nativeWait && r.Stop == nil
 			})
 		}()
 		err = sound(err)

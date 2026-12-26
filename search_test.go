@@ -703,3 +703,46 @@ func TestDivergentChoices(t *testing.T) {
 	}
 	requireMultipleRuns(t, err)
 }
+
+// A shorter prefix can strand the receiver even when both actors
+// finished on the failing path. Panic and returned errors need the
+// same cleanup check before attempting a retry.
+func TestMinimizeNativeWait(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		panics, stop bool
+	}{
+		{"invariant", true, false},
+		{"violation", false, false},
+		{"cleanup", true, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			setups := 0
+			stats, err := Explore(t, func(s *Scenario) {
+				setups++
+				ch := make(chan struct{})
+				done := false
+				s.Go("recv", func(*Actor) { <-ch; done = true })
+				s.Go("close", func(*Actor) { close(ch) })
+				if tt.stop {
+					s.Stop = func() {
+						select {
+						case <-ch:
+						default:
+							close(ch)
+						}
+					}
+				}
+				s.Invariant(func() bool {
+					if done && tt.panics {
+						panic("failed after wakeup")
+					}
+					return !done
+				})
+			}, Options{})
+			if err == nil || stats.Runs != 1 || (setups > 1) != tt.stop {
+				t.Fatalf("runs %d, setups %d, error %v", stats.Runs, setups, err)
+			}
+		})
+	}
+}
