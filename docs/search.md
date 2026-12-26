@@ -133,6 +133,15 @@ for !cp.Done() {
 ```
 
 Runs and steps count work in this chunk. States accumulate across chunks.
+
+Each chunk first replays the steps of the path where the last one stopped.
+These count toward `TimeLimit` and `MaxBytes`, but not in `stats.Steps`. A
+time limit shorter than this replay ends the chunk without a new step, and
+a loop until `Done` never ends if every chunk does that. Allow time for at least
+one full path, up to `MaxSteps` steps with their callbacks, or limit the
+chunks with `MaxRuns`. If a chunk under a time limit reports zero steps and
+`cp.Done()` is still false, raise the limit.
+
 `Done` means the search exhausted its configured bounds. Under a
 preemption bound a cheaper visit to the same state with the same last
 actor leaves more preemptions available, so the search can reopen that
