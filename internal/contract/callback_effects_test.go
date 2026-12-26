@@ -29,3 +29,11 @@ func TestStoredCallbacks(t *testing.T) {
 	const pass = "func pass(cb func())func(){return cb}\n"
 	checkGuard(t, pass+"type box struct{mu sync.Mutex;n int}\n//schedtest:ensures x.n>0\nfunc(x *box) f()func(){x.mu.Lock();x.n++;return pass(x.mu.Unlock)", false)
 }
+
+func TestRecursiveResultCalls(t *testing.T) {
+	const prefix = "type box struct{mu sync.Mutex;a []int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(get bool)func(){if get{return x.mu.Unlock};x.mu.Lock();x.a[0]++;"
+	for _, body := range []string{"x.f(true)()", "f:=x.f;defer f(true)()", "u:=x.f(true);func(){u()}()"} {
+		checkGuard(t, prefix+body+";return nil", true)
+	}
+	checkGuard(t, prefix+"return x.f(true)", false)
+}

@@ -1368,8 +1368,8 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 					f.follow(fn.Name, path, yield)
 				})
 			}
-			if fn := f.decls[v]; fn != nil && fn.Body != nil && fn.Body != f.body {
-				if !f.visited[v] {
+			if fn := f.decls[v]; fn != nil && fn.Body != nil {
+				if fn.Body != f.body && !f.visited[v] {
 					f.visited[v] = true
 					f.unlockCalls(fn.Body, yield)
 				}
