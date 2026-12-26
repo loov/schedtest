@@ -128,25 +128,28 @@ func (v *Executor) formatting() bool {
 	return slices.ContainsFunc(v.t.frames, func(f frame) bool { return formatsErrors(f.fn) })
 }
 
-// sprintf formats like fmt.Sprintf and returns the operand index of a %w
-// verb, or -1. Only fmt.Errorf accepts %w.
-func (v *Executor) sprintf(format string, slice ssa.Value, errorf bool) (string, int) {
-	verbs, at := operandVerbs(format)
-	wrap := slices.Index(verbs, 'w')
-	if wrap >= 0 && !errorf {
-		panic(limitation("%w outside fmt.Errorf"))
-	}
+// A formatPlan checks the verbs before dispatching any custom error
+// methods. Both the dispatch and the host formatting use this plan.
+type formatPlan struct {
+	format string
+	verbs  []byte
+	wrap   int // index of the wrapped operand, or -1
+	at     int // offset of its w
+}
+
+func (v *Executor) sprintf(plan formatPlan, slice ssa.Value) string {
 	values := v.formatArgs(slice)
-	v.checkTypeNames(slice, verbs)
-	if wrap >= 0 && wrap < len(values) {
-		format = format[:at] + "v" + format[at+1:]
+	v.checkTypeNames(slice, plan.verbs)
+	format := plan.format
+	if wrap := plan.wrap; wrap >= 0 && wrap < len(values) {
+		format = format[:plan.at] + "v" + format[plan.at+1:]
 		if values[wrap] == nil {
 			values[wrap] = "%!w(<nil>)"
 		} else if _, ok := values[wrap].(error); !ok {
 			panic(limitation(fmt.Sprintf("%%w with an operand of type %T, which is not an error", values[wrap])))
 		}
 	}
-	return checkedSprintf(format, values), wrap
+	return checkedSprintf(format, values)
 }
 
 // checkTypeNames rejects operands whose host value has another type name
@@ -184,9 +187,9 @@ func (v *Executor) checkTypeNames(slice ssa.Value, verbs []byte) {
 // errorf models fmt.Errorf with at most one %w. It formats the operands in
 // text and wraps the one from operands. A %w without an operand wraps
 // nothing.
-func (v *Executor) errorf(format int64, text, operands ssa.Value) int64 {
-	s, wrap := v.sprintf(v.text[format], text, true)
-	msg := v.str(s)
+func (v *Executor) errorf(plan formatPlan, text, operands ssa.Value) int64 {
+	msg := v.str(v.sprintf(plan, text))
+	wrap := plan.wrap
 	base, n, _, _ := v.slice(operands)
 	if wrap < 0 || int64(wrap) >= n {
 		return v.newError(msg, false, nil)
@@ -200,13 +203,10 @@ func (v *Executor) errorf(format int64, text, operands ssa.Value) int64 {
 	return v.newError(msg, false, []int64{x})
 }
 
-// operandVerbs returns the verb of each operand in format, with '*' for a
-// width or precision operand, and the position of the w in %w or -1. The
-// verbs are not nil. It rejects verbs whose output the host values would
-// change: %T, %p and %#v print Go types, and fmt.Errorf supports a single
-// plain %w.
-func operandVerbs(format string) (verbs []byte, wrap int) {
-	verbs, wrap = []byte{}, -1
+// parseFormat rejects verbs whose output the host values would change.
+// Only fmt.Errorf accepts a single plain %w.
+func parseFormat(format string, errorf bool) formatPlan {
+	plan := formatPlan{format: format, verbs: []byte{}, wrap: -1}
 	for i := 0; i < len(format); i++ {
 		if format[i] != '%' {
 			continue
@@ -214,7 +214,7 @@ func operandVerbs(format string) (verbs []byte, wrap int) {
 		i++
 		start := i
 		formatFields(format, &i, nil, func() int64 {
-			verbs = append(verbs, '*')
+			plan.verbs = append(plan.verbs, '*')
 			return 0
 		})
 		if i == len(format) {
@@ -227,14 +227,17 @@ func operandVerbs(format string) (verbs []byte, wrap int) {
 		case verb == 'T' || verb == 'p' || verb == 'v' && strings.Contains(flags, "#"):
 			panic(limitation(fmt.Sprintf("unsupported fmt verb %%%s%c", flags, verb)))
 		case verb == 'w':
-			if wrap >= 0 || flags != "" {
+			if !errorf {
+				panic(limitation("%w outside fmt.Errorf"))
+			}
+			if plan.wrap >= 0 || flags != "" {
 				panic(limitation("fmt.Errorf supports a single plain %w"))
 			}
-			wrap = i
+			plan.wrap, plan.at = len(plan.verbs), i
 		}
-		verbs = append(verbs, verb)
+		plan.verbs = append(plan.verbs, verb)
 	}
-	return verbs, wrap
+	return plan
 }
 
 func checkedSprintf(format string, values []any) string {

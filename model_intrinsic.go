@@ -335,20 +335,22 @@ func init() {
 		"libmodel.sameError": {run: compute(func(v *Executor, a words) int64 { return boolWord(v.sameError(a[0], a[1])) }), use: invisible | quiet, gap: noGap, in: anywhere},
 		"libmodel.hash":      {run: effect(func(v *Executor, a words) { v.hash(a[0]) }), use: invisible | quiet, gap: noGap, in: anywhere},
 		"libmodel.errorf": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
-			return v.errorf(a[0], c.Args[1], c.Args[2]), finished
+			return v.errorf(parseFormat(v.text[a[0]], true), c.Args[1], c.Args[2]), finished
 		}, use: needsBacking | invisible | quiet, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
 
 		"fmt.Errorf": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
-			if v.formatsOwn("fmt.Errorf", c, a) {
+			plan := parseFormat(v.text[a[0]], true)
+			if v.formatsOwn("fmt.Errorf", c, a, plan) {
 				return 0, entered
 			}
-			return v.errorf(a[0], c.Args[1], c.Args[1]), finished
+			return v.errorf(plan, c.Args[1], c.Args[1]), finished
 		}, use: needsBacking | invisible | comparesNone | describes, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
 		"fmt.Sprintf": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
-			if v.formatsOwn("fmt.Sprintf", c, a) {
+			plan := parseFormat(v.text[a[0]], false)
+			if v.formatsOwn("fmt.Sprintf", c, a, plan) {
 				return 0, entered
 			}
-			text, _ := v.sprintf(v.text[a[0]], c.Args[1], false)
+			text := v.sprintf(plan, c.Args[1])
 			return v.str(text), finished
 		}, use: invisible | computesPlain | total | comparesNone | describes, gap: noGap, in: anywhere},
 		"fmt.Sprint": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {

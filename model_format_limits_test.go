@@ -58,7 +58,8 @@ func TestFormatOperands(t *testing.T) {
 		"%*% %w":        "*w",
 		"%99999999v %w": "",
 	} {
-		verbs, wrap := operandVerbs(format)
+		plan := parseFormat(format, true)
+		verbs, wrap := plan.verbs, plan.wrap
 		if string(verbs) != want || (wrap >= 0) != strings.Contains(want, "w") {
 			t.Errorf("%q: verbs %q, wrap %d", format, verbs, wrap)
 		}

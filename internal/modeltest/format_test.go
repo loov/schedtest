@@ -67,6 +67,13 @@ func TestSprintfLimits(t *testing.T) {
 			format := "%w"
 			s.Go("", func(a *schedtest.Actor) { a.Step(fmt.Sprintf(format, errors.New("x"))) })
 		},
+		"%w must not call Error": func(s *schedtest.Scenario) {
+			format := "%w"
+			s.Go("", func(a *schedtest.Actor) {
+				a.Step(fmt.Sprintf(format, exitingError{}))
+				panic("continued")
+			})
+		},
 		"named type with a wrong verb": func(s *schedtest.Scenario) {
 			format := "%s"
 			s.Go("", func(a *schedtest.Actor) { a.Step(fmt.Sprintf(format, index(1))) })
