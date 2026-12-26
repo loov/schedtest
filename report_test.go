@@ -279,6 +279,54 @@ func TestFailureMatches(t *testing.T) {
 	}
 }
 
+// TestPanicTypeMatches checks that panics whose values print alike match only
+// if the values have one type, for a machine and for goroutines, where the
+// cause wraps the panic. The recorded signature leaves the type out, since
+// saved failure files hold it.
+func TestPanicTypeMatches(t *testing.T) {
+	type local int
+	type text string
+	values := []any{1, int8(1), "1", text("1"), local(1), errors.New("1"), fmt.Errorf("1%w", errors.New("")), Violation("1"), new(1), struct{}{}, nil}
+	machine := func(v any) error {
+		_, err := Machine[int]{Actors: 1,
+			Offer:  func(int, int) (string, int) { return "x", 1 },
+			Resume: func(int, Choice) int { panic(v) },
+		}.Explore(Options{})
+		return err
+	}
+	native := func(v any) error {
+		_, err := Explore(t, func(s *Scenario) { s.Go("a", func(*Actor) { panic(v) }) }, Options{})
+		return err
+	}
+	for name, run := range map[string]func(any) error{"machine": machine, "native": native} {
+		for i, a := range values {
+			f, ok := errors.AsType[*Failure](run(a))
+			if !ok {
+				t.Fatalf("%s: panic(%#v) passed", name, a)
+			}
+			for j, b := range values {
+				if got := f.Matches(run(b)); got != (i == j) {
+					t.Errorf("%s: %T matches %T = %v", name, a, b, got)
+				}
+			}
+		}
+	}
+	if a, b := machine(1).(*Failure).Cause, machine("1").(*Failure).Cause; failureSignature(a) != failureSignature(b) {
+		t.Error("the recorded signature changed")
+	}
+
+	// A smaller input must not trade one panic for the other.
+	small, err := MinimizeInputs(2, func(n int) []int { return []int{n - 1} }, func(n int) error {
+		if n == 1 {
+			return machine("1")
+		}
+		return machine(1)
+	})
+	if small != 2 || err == nil {
+		t.Errorf("minimized to %d, %v", small, err)
+	}
+}
+
 // TestProgressWaits keeps a starved actor out of the blocked actors when the
 // failure is a cycle rather than a terminal state.
 func TestProgressWaits(t *testing.T) {

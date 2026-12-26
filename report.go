@@ -419,7 +419,8 @@ func modelFailure(err error) bool {
 // because removing an actor renumbers the rest. A progress failure keeps
 // its response name and whether the path stops or cycles, since a smaller input moves the
 // cycle. A panic drops its stack and keeps the rest of its text even if the
-// panic value is one of the errors above, as saved failure files expect.
+// panic value is one of the errors above, as saved failure files expect. It
+// does not hold the type of the panic value, see samePanicType.
 func failureSignature(err error) string {
 	err = sound(err)
 	if has[*panicFailure](err) {
@@ -451,6 +452,14 @@ func samePanic(a, b error) bool {
 	return ok && both && p.message == q.message
 }
 
+// samePanicType reports whether two panics have values of one type, which
+// tells panic(1) from panic("1"). It is true if neither error is a panic.
+func samePanicType(a, b error) bool {
+	p, ok := find[*panicFailure](a)
+	q, both := find[*panicFailure](b)
+	return ok == both && (!ok || reflect.TypeOf(p.raw) == reflect.TypeOf(q.raw))
+}
+
 // withoutStack formats err without the stack of a panic.
 func withoutStack(err error) string {
 	if p, ok := find[*panicFailure](err); ok {
@@ -470,6 +479,7 @@ func searchFailure(err error) (*Failure, bool) {
 
 // Matches reports whether err is a Failure with the same violation,
 // fault, panic, lost wakeup or progress failure as f, or another deadlock.
+// Two panics match if their values have the same type and text.
 // Detail wrapped around a violation, such as a linearizability history,
 // is ignored so a smaller input can match. Errors from verification, invalid
 // options, a Trace callback, misuse of the schedtest API or step limits
@@ -478,7 +488,7 @@ func searchFailure(err error) (*Failure, bool) {
 func (f *Failure) Matches(err error) bool {
 	other, ok := searchFailure(err)
 	return ok && modelFailure(other.Cause) && modelFailure(f.Cause) &&
-		failureSignature(f.Cause) == failureSignature(other.Cause)
+		failureSignature(f.Cause) == failureSignature(other.Cause) && samePanicType(f.Cause, other.Cause)
 }
 
 // switches counts changes of actor across the path, ignoring clock advances.

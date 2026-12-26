@@ -128,14 +128,16 @@ func TestNativeSpecPanicGraph(t *testing.T) {
 	}
 }
 
-// Both orders panic with the same text. Moving the read past the write
-// changes the type, so the shorter schedule must use its own cause.
+// sameText prints alike for all values.
+type sameText int
+
+func (sameText) String() string { return "same" }
+
+// Both orders panic with the same type and text. Moving the read past the
+// write changes the value, so the shorter schedule must use its own cause.
 func TestNativeShorterPanic(t *testing.T) {
 	step := func(state, input int) (int, int) {
-		if input == 0 {
-			panic(1)
-		}
-		panic("1")
+		panic(sameText(input))
 	}
 	m, err := schedtest.CompileLinear(schedtest.ModelConfig{Interpret: true}, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
 		x := 0
