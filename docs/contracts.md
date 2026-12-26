@@ -343,14 +343,14 @@ requires failed at queue.go:12: Queue.TryPut requires v >= 0, called from queue_
 The loader finds directives by comment position, parses each expression
 with `go/parser.ParseExpr` and adds it to the source before the type
 check, `requires` and `assert` in place and `ensures` as a deferred
-method or function:
+function. Passing the receiver as an argument preserves its method set.
 
 ```go
 func (q *Queue) TryPut(v int) (n int, ok bool) {
 	if schedtest_contractBegin(0 != 0) {
 		schedtest_contract(v >= 0, "requires failed at ...", 0 == 0, 0 != 0)
 	}
-	defer q.schedtest_ensures1(v, &n, &ok)
+	defer schedtest_ensures1(q, v, &n, &ok)
 	...
 }
 ```
@@ -420,7 +420,7 @@ counts as an acquisition.
 ## Plan
 
 1. `requires` and `ensures` without `old`. Done. A receiver needs a
-   name for `ensures`, because the check is a method called on it.
+   name for `ensures` so the deferred check can save its entry value.
 2. The lock state methods. Done. Tracking holders keeps lock owners
    in the saved state, so the interpreter does it only when a contract
    calls `Held` or `RHeld` or a package declares a lock order.

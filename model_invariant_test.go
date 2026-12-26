@@ -7,8 +7,8 @@ import (
 )
 
 // TestTypeCheckCount counts the checks of an embedded value with an
-// invariant. A struct around it has the invariant method too, and a second
-// check through that method would pass and fail with the first.
+// invariant. A second check through the enclosing struct would pass
+// and fail with the first.
 func TestTypeCheckCount(t *testing.T) {
 	for _, tt := range []struct {
 		setup func(*Scenario)

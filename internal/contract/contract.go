@@ -34,8 +34,8 @@ func kind(cm *ast.Comment) string {
 	return ""
 }
 
-// InvariantMethod names the method that checks the invariants of a type.
-const InvariantMethod = "schedtest_invariant"
+// InvariantPrefix marks generated functions that check type invariants.
+const InvariantPrefix = "schedtest_invariant_"
 
 // stubs declares the calls that contract code makes. The interpreter runs
 // them as intrinsics, except for schedtest_lockBefore and schedtest_lockBy,
@@ -446,7 +446,7 @@ func (r *fileContracts) function(fn *ast.FuncDecl) error {
 	return nil
 }
 
-// ensures turns an ensures directive into a deferred method or function
+// ensures turns an ensures directive into a deferred function
 // that the caller registers first, so it runs after every other deferred
 // call. It gets the parameters it uses at entry and pointers to the results it
 // names. recvName is the name of the receiver, if any.
@@ -458,14 +458,23 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 	}
 	// old values become arguments of the deferred call, which Go
 	// evaluates at the defer, on entry.
+	_, generic := receiverBase(fn)
+	param := func(name, typ string) string {
+		if generic {
+			return name
+		}
+		return name + " " + typ
+	}
 	var oldParams, oldArgs []string
 	old := func(arg ast.Expr, src, code string, pos token.Pos) (string, error) {
 		t := types.Default(x.info.TypeOf(arg))
 		if !copiesWhole(t) {
 			return "", fmt.Errorf("%s: old(%s) would share memory with %s; save a number, bool, string or a struct or array of those, such as old(len(%s))", r.fs.Position(pos), src, t, src)
 		}
-		missing := ""
-		spelled := types.TypeString(t, r.qualifier(r.file, &missing))
+		var missing, spelled string
+		if !generic {
+			spelled = types.TypeString(t, r.qualifier(r.file, &missing))
+		}
 		if missing != "" {
 			return "", fmt.Errorf("%s: old(%s) has a type from %s, which this file does not import", r.fs.Position(pos), src, missing)
 		}
@@ -474,7 +483,7 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		if err := r.available(x, name, arg.Pos()); err != nil {
 			return "", err
 		}
-		oldParams = append(oldParams, name+" "+spelled)
+		oldParams = append(oldParams, param(name, spelled))
 		oldArgs = append(oldArgs, r.at(pos)+code)
 		return name, nil
 	}
@@ -496,7 +505,7 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 			if id.Name == "_" || !x.uses[r.info.Scopes[fn.Type].Lookup(id.Name)] {
 				continue
 			}
-			params = append(params, id.Name+" "+typText)
+			params = append(params, param(id.Name, typText))
 			args = append(args, id.Name)
 		}
 	}
@@ -506,7 +515,7 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 				if id.Name == "_" || !x.uses[r.info.Scopes[fn.Type].Lookup(id.Name)] {
 					continue
 				}
-				params = append(params, id.Name+" *"+r.text(field.Type))
+				params = append(params, param(id.Name, "*"+r.text(field.Type)))
 				args = append(args, "&"+id.Name)
 			}
 		}
@@ -514,11 +523,6 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 	params, args = append(params, oldParams...), append(args, oldArgs...)
 	r.count++
 	gen := fmt.Sprintf("schedtest_ensures%d", r.count)
-	if fn.Recv == nil {
-		if err := r.available(x, gen, token.NoPos); err != nil {
-			return "", err
-		}
-	}
 	if err := r.stubs(x, "schedtest_contractUnwinding", "schedtest_contractBegin"); err != nil {
 		return "", err
 	}
@@ -544,14 +548,33 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 			typeArgs = "[" + strings.Join(names, ", ") + "]"
 		}
 	}
-	recv, callee := "", gen+typeArgs
-	if fn.Recv != nil {
-		recv = "(" + recvName + " " + r.text(fn.Recv.List[0].Type) + ") "
-		callee = recvName + "." + gen
+	// Adding a method to the receiver could make it implement an
+	// interface. Pass the receiver as an ordinary argument instead.
+	body := "if schedtest_contractUnwinding() || !schedtest_contractBegin(" + flag(false) + ") { return }; " + stmt
+	var register string
+	if generic {
+		// Only the method can name its receiver type parameters. Infer
+		// the capture types here, since parameters and results can hide
+		// the type names and imports used in the method signature.
+		if x.uses[r.info.Scopes[fn.Type].Lookup(recvName)] {
+			params = append(params, recvName)
+			args = append(args, recvName)
+		}
+		register = "defer func() { " + body + " }();"
+		if len(params) > 0 {
+			register = "{ " + strings.Join(params, ", ") + " := " + strings.Join(args, ", ") + "; " + register + " };"
+		}
+	} else {
+		if err := r.available(x, gen, token.NoPos); err != nil {
+			return "", err
+		}
+		if fn.Recv != nil {
+			params = append([]string{recvName + " " + r.text(fn.Recv.List[0].Type)}, params...)
+			args = append([]string{recvName}, args...)
+		}
+		fmt.Fprintf(&r.appended, "\nfunc %s%s(%s) {\n\t%s\n}\n", gen, typeParams, strings.Join(params, ", "), body)
+		register = fmt.Sprintf("defer %s%s(%s);", gen, typeArgs, strings.Join(args, ", "))
 	}
-	fmt.Fprintf(&r.appended, "\nfunc %s%s%s(%s) {\n\tif schedtest_contractUnwinding() || !schedtest_contractBegin(%s) { return }\n\t%s\n}\n",
-		recv, gen, typeParams, strings.Join(params, ", "), flag(false), stmt)
-	register := fmt.Sprintf("defer %s(%s);", callee, strings.Join(args, ", "))
 	if len(oldArgs) > 0 {
 		if err := r.stubs(x, "schedtest_contractEnd"); err != nil {
 			return "", err
@@ -584,7 +607,7 @@ func local(file *ast.File, cm *ast.Comment) bool {
 	return found
 }
 
-// invariant adds a method that checks the invariant directives of a type.
+// invariant adds a function that checks the invariant directives of a type.
 func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 	doc := gosource.TypeDoc(gd, ts)
 	if doc == nil {
@@ -606,7 +629,7 @@ func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 		if ts.TypeParams != nil {
 			return fmt.Errorf("%s: invariants of generic types are not supported yet", r.fs.Position(cm.Slash))
 		}
-		// The check is a method, so the type must be one that can have them.
+		// Each invariant belongs to one named type in this package.
 		if ts.Name.Name == "_" {
 			return fmt.Errorf("%s: an invariant cannot be on _, since no value has that type", r.fs.Position(cm.Slash))
 		}
@@ -644,7 +667,7 @@ func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 		body.WriteString(stmt)
 	}
 	if body.Len() > 0 {
-		fmt.Fprintf(&r.appended, "\nfunc (%s *%s) %s() {\n\t%s\n}\n", recv, ts.Name.Name, InvariantMethod, body.String())
+		fmt.Fprintf(&r.appended, "\nfunc %s%s(%s *%s) {\n\t%s\n}\n", InvariantPrefix, ts.Name.Name, recv, ts.Name.Name, body.String())
 	}
 	return nil
 }
@@ -837,23 +860,31 @@ func (c *Rewriter) qualifier(file *ast.File, missing *string) types.Qualifier {
 // contractName names a function in failure messages, with the type of
 // its receiver.
 func contractName(fn *ast.FuncDecl) string {
-	if fn.Recv == nil {
-		return fn.Name.Name
-	}
-	t := fn.Recv.List[0].Type
-	if star, ok := t.(*ast.StarExpr); ok {
-		t = star.X
-	}
-	switch x := t.(type) {
-	case *ast.IndexExpr:
-		t = x.X
-	case *ast.IndexListExpr:
-		t = x.X
-	}
-	if id, ok := t.(*ast.Ident); ok {
+	if id, _ := receiverBase(fn); id != nil {
 		return id.Name + "." + fn.Name.Name
 	}
 	return fn.Name.Name
+}
+
+// receiverBase returns the type name and whether the receiver declares
+// type parameters, including blank ones.
+func receiverBase(fn *ast.FuncDecl) (*ast.Ident, bool) {
+	if fn.Recv == nil {
+		return nil, false
+	}
+	t := ast.Unparen(fn.Recv.List[0].Type)
+	if ptr, ok := t.(*ast.StarExpr); ok {
+		t = ast.Unparen(ptr.X)
+	}
+	base := t
+	switch x := t.(type) {
+	case *ast.IndexExpr:
+		base = x.X
+	case *ast.IndexListExpr:
+		base = x.X
+	}
+	id, _ := ast.Unparen(base).(*ast.Ident)
+	return id, base != t
 }
 
 // bodyPlace checks that an assert or a snapshot stands where a statement

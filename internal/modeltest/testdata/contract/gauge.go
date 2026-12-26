@@ -32,7 +32,7 @@ func (g *Gauge) Skew() {
 	g.level = g.high + 1
 }
 
-// Panel and Dial have the invariant method of the Gauge they embed.
+// Panel and Dial each embed a Gauge with an invariant.
 type Panel struct {
 	*Gauge
 	N int

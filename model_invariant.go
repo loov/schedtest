@@ -3,6 +3,7 @@ package schedtest
 import (
 	"go/types"
 	"iter"
+	"strings"
 
 	"github.com/loov/schedtest/internal/contract"
 	"golang.org/x/tools/go/ssa"
@@ -12,33 +13,20 @@ import (
 // memory that setup allocated, so its address never moves.
 type typeCheck struct {
 	addr    int64
-	fn      int64   // function ID of the type's invariant method
+	fn      int64   // function ID of the type's invariant check
 	mutexes []int64 // addresses of the mutexes inside the value
 }
 
-// typeInvariants finds the invariant methods that the contract rewrite
-// added to the types of local packages. A type that embeds one of them has
-// the method too, but the invariant is about the embedded value, whose
-// mutexes say when it is at rest.
+// typeInvariants indexes the generated checks by their pointer argument.
+// A check on an alias belongs to the underlying named type.
 func typeInvariants(prog *ssa.Program) map[types.Type]*ssa.Function {
 	found := map[types.Type]*ssa.Function{}
 	for _, pkg := range prog.AllPackages() {
-		for _, member := range pkg.Members {
-			t, ok := member.(*ssa.Type)
-			if !ok {
-				continue
-			}
-			// Only declared methods count, never promoted ones.
-			named, ok := types.Unalias(t.Type()).(*types.Named)
-			if !ok {
-				continue
-			}
-			for m := range named.Methods() {
-				if m.Name() == contract.InvariantMethod {
-					if fn := prog.FuncValue(m); contractFunc(fn) {
-						found[named] = fn
-					}
-				}
+		for name, member := range pkg.Members {
+			fn, ok := member.(*ssa.Function)
+			if ok && strings.HasPrefix(name, contract.InvariantPrefix) && contractFunc(fn) {
+				ptr := fn.Signature.Params().At(0).Type().(*types.Pointer)
+				found[types.Unalias(ptr.Elem())] = fn
 			}
 		}
 	}
