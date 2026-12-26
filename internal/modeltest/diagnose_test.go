@@ -636,3 +636,25 @@ func TestChannelAfterCondHistory(t *testing.T) {
 		t.Fatal(f.Events)
 	}
 }
+
+func TestEmptySelectWait(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("blocked", func(*schedtest.Actor) { select {} })
+		s.Go("ready", func(*schedtest.Actor) {
+			select {
+			default:
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	var f *schedtest.Failure
+	if !errors.As(err, &f) || len(f.WaitFor) != 1 {
+		t.Fatal(err)
+	}
+	if e := f.WaitFor[0]; e.Actor != 0 || e.Operation != "select" || e.Reason == "" || e.AcquiredBy != -1 {
+		t.Fatal(e)
+	}
+}

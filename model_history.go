@@ -224,7 +224,13 @@ func (p *program) history(events []Event, resume func(ModelState, Choice) ModelS
 				continue
 			}
 			var buf [4]endpoint
-			cases, _ := s.parked(&t).endpoints(buf[:0])
+			cases, hasDefault := s.parked(&t).endpoints(buf[:0])
+			if len(cases) == 0 && !hasDefault {
+				edge.Operation = "select"
+				edge.Resource = "no cases"
+				edge.Reason = "an empty select blocks forever"
+				edges = append(edges, edge)
+			}
 			for _, op := range cases {
 				edge.Operation = "receive"
 				if op.send {
