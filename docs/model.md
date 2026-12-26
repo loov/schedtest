@@ -250,7 +250,13 @@ execute.
   statements, `WaitGroup.Go` and `context.AfterFunc` share the slots set
   by `ModelConfig.Goroutines` (eight by default, at most 1024).
   Returning frees a slot. Use a closure for builtins without direct
-  support. Use wait groups according to the Go contract.
+  support. A wait group may count up from zero again only after every
+  `Wait` it released has returned. When an `Add` or `Go` comes earlier,
+  Go can panic with `WaitGroup is reused before previous Wait has
+  returned` or `WaitGroup misuse: Add called concurrently with Wait`. The
+  model has neither panic. A released `Wait` that has not run yet waits
+  for the counter to reach zero again, so the search passes or reports a
+  deadlock.
 - Integer functions in `sync/atomic`, typed integers, `atomic.Bool`,
   `atomic.Value` and `atomic.Pointer[T]`. Operations in actors are sequentially consistent
   scheduling points. Setup and invariant reads run without yielding.

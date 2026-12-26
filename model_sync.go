@@ -480,8 +480,19 @@ func (v *Executor) groupGo(_ behavior, _ *ssa.CallCommon, a words) (int64, outco
 }
 
 // add applies a WaitGroup delta and rejects a negative counter. It does
-// not detect Go's other WaitGroup misuse panics, such as Add racing with
-// Wait or reuse before Wait returns.
+// not detect Go's two other misuse panics. A Wait that the counter
+// released at zero panics if the counter is positive again when it runs,
+// and an Add panics if it raises the counter from zero before the Add that
+// reached zero has cleared the number of waiters.
+//
+// The word holds only the counter, so a parked Wait cannot tell a release
+// followed by an Add from a counter that never reached zero. It keeps
+// waiting. Marking the released actors here would make arriving at Wait
+// depend on the counter, which partial order does not see, and change
+// actors that a cached step does not restore. Generated plans could not
+// agree either, since CounterState has no waiters. An Add that comes
+// before a Wait has looked at the counter is not a panic in Go, so the
+// check cannot simply reject an Add from zero while an actor is at Wait.
 func (v *Executor) add(addr, delta int64) {
 	n := int64(int32(v.Load(addr) + delta))
 	if n <= 0 || v.syncState {
