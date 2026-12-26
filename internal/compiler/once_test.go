@@ -258,15 +258,26 @@ func TestExplainUnmodeledOnceFunc(t *testing.T) {
 	}
 }
 
-func TestOnceFuncRangeVersion(t *testing.T) {
+func TestOnceFuncLoopVersion(t *testing.T) {
+	const bind = "w.f = sync.OnceFunc(func(){w.Count++})"
+	const each = "for _,w:= range []*World{a,b}"
+	const post = "for w:=a; w!=nil; w=nil"
+	const body = "for w,i:=a,0; i<2; i++"
 	for _, tc := range []struct {
-		version, bind string
-		reject        bool
+		version, loop, bind string
+		reject              bool
 	}{
-		{"go1.21", "w.f = sync.OnceFunc(func(){w.Count++})", true},
-		{"go1.22", "w.f = sync.OnceFunc(func(){w.Count++})", false},
-		{"go1.21", "w := w; w.f = sync.OnceFunc(func(){w.Count++})", false},
-		{"go1.21", "w.f = sync.OnceFunc(w.inc)", false},
+		{"go1.21", each, bind, true},
+		{"go1.22", each, bind, false},
+		{"go1.21", each, "w := w; " + bind, false},
+		{"go1.21", each, "w.f = sync.OnceFunc(w.inc)", false},
+		{"go1.21", post, bind, true},
+		{"go1.22", post, bind, false},
+		{"go1.21", post, "w := w; " + bind, false},
+		{"go1.21", post, "w.f = sync.OnceFunc(w.inc)", false},
+		{"go1.21", body, "if i>0 {w=b}; " + bind, true},
+		{"go1.22", body, "if i>0 {w=b}; " + bind, false},
+		{"go1.21", body, bind, false},
 	} {
 		_, err := compile("actor.go", []byte(`//go:build `+tc.version+`
 
@@ -274,12 +285,12 @@ package example
 import ("sync"; "github.com/loov/schedtest")
 type World struct{ Count int; f func() }
 func (w *World) inc(){ w.Count++ }
-func link(a,b *World) { for _,w:= range []*World{a,b} { `+tc.bind+` } }
+func link(a,b *World) { `+tc.loop+` { `+tc.bind+` } }
 //schedtest:actor
 func Work(a *schedtest.Actor,w *World){a.Step("start"); w.f()}
 `))
 		if tc.reject && (err == nil || !strings.Contains(err.Error(), "may hold another world")) || !tc.reject && err != nil {
-			t.Errorf("%s %s: %v", tc.version, tc.bind, err)
+			t.Errorf("%s %s %s: %v", tc.version, tc.loop, tc.bind, err)
 		}
 	}
 }

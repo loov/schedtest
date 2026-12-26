@@ -634,6 +634,9 @@ func (p *source) rebound(v types.Object, binding fieldUse) (found ast.Node) {
 		return nil
 	}
 	within := func(pos token.Pos, n ast.Node) bool { return n.Pos() <= pos && pos < n.End() }
+	// Both kinds of loop reused their declared variables before Go 1.22.
+	lang := p.info.FileVersions[binding.outer[0].(*ast.File)]
+	reuse := lang != "" && version.Compare(lang, "go1.22") < 0
 	jumps := false // goto can repeat any statement of the function
 	p.inspect(func(n ast.Node, stack []ast.Node) {
 		if b, ok := n.(*ast.BranchStmt); ok && b.Tok == token.GOTO && len(stack) > 1 && within(as.Pos(), stack[1]) {
@@ -650,16 +653,10 @@ func (p *source) rebound(v types.Object, binding fieldUse) (found ast.Node) {
 			writes = n.Lhs
 		case *ast.RangeStmt:
 			writes = []ast.Expr{n.Key, n.Value}
-			// Before Go 1.22 even a range declaration assigns the
-			// same variable on every iteration. A file can select the
-			// old rule with its build constraint.
-			if n.Tok == token.DEFINE && within(v.Pos(), n) && within(as.Pos(), n.Body) {
-				file := stack[0].(*ast.File)
-				if lang := p.info.FileVersions[file]; lang != "" && version.Compare(lang, "go1.22") < 0 {
-					for _, x := range writes {
-						if id, ok := x.(*ast.Ident); ok && p.info.Defs[id] == v {
-							found = n
-						}
+			if reuse && n.Tok == token.DEFINE && within(as.Pos(), n.Body) {
+				for _, x := range writes {
+					if id, ok := x.(*ast.Ident); ok && p.info.Defs[id] == v {
+						found = n
 					}
 				}
 			}
@@ -680,6 +677,11 @@ func (p *source) rebound(v types.Object, binding fieldUse) (found ast.Node) {
 		again := address || jumps || n.Pos() >= as.Pos()
 		for _, outer := range append(stack, n) {
 			if within(v.Pos(), outer) {
+				// The post statement and the next iteration can write
+				// the captured variable despite preceding as in the file.
+				if loop, ok := outer.(*ast.ForStmt); ok && reuse && loop.Init != nil && within(v.Pos(), loop.Init) {
+					again = true
+				}
 				continue
 			}
 			// The variable outlives this node, so it can run again.
