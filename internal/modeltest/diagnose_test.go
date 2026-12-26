@@ -577,3 +577,27 @@ func TestCompositeDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Inspecting a parked channel after replay must not add the sender
+// to the causal chain of an unrelated failure.
+func TestChannelWaitHistory(t *testing.T) {
+	for _, capacity := range []int{1, 2} {
+		m, err := schedtest.CompileCase(capacity, func(s *schedtest.Scenario, n int) {
+			c := make(chan int, n)
+			s.Go("fill", func(*schedtest.Actor) { c <- 1 })
+			s.Go("offer", func(*schedtest.Actor) { c <- 2 })
+			s.Go("fail", func(a *schedtest.Actor) { a.Step("before"); panic("stop") })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{Schedule: "0,0,1,2,2"})
+		var f *schedtest.Failure
+		if !errors.As(err, &f) || len(f.Events) != 5 {
+			t.Fatal(err)
+		}
+		if got := f.Events[4].Causes; !slices.Equal(got, []int{4}) {
+			t.Errorf("capacity %d: causes %v, want [4]", capacity, got)
+		}
+	}
+}

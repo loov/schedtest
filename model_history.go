@@ -204,6 +204,10 @@ func (p *program) history(events []Event, resume func(ModelState, Choice) ModelS
 			break
 		}
 	}
+	// Inspecting the remaining waits reads channels on behalf of other
+	// actors. The last event is complete and must not inherit those reads.
+	h := s.log
+	s.log = nil
 	var edges []WaitEdge
 	for id, t := range s.actors {
 		edge := WaitEdge{Actor: id, AcquiredBy: -1}
@@ -264,12 +268,12 @@ func (p *program) history(events []Event, resume func(ModelState, Choice) ModelS
 		case t.waiting():
 			edge.Resource = s.resource(t.cond)
 			edge.Operation = "Cond.Wait"
-			edge.Since = s.log.waits[id]
-			edge.LastNotify = s.log.signals[t.cond]
+			edge.Since = h.waits[id]
+			edge.LastNotify = h.signals[t.cond]
 		case t.variants > 0 && t.mutex != 0 && s.load(t.mutex) != 0:
 			edge.Resource = s.resource(t.mutex)
 			edge.Operation = "Mutex.Lock"
-			if owner, ok := s.log.locks[t.mutex]; ok {
+			if owner, ok := h.locks[t.mutex]; ok {
 				edge.AcquiredBy = owner
 			}
 		default:
