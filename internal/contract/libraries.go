@@ -30,9 +30,15 @@ type library struct {
 
 const (
 	streamCalls  = "Read Write Close Seek ReadAt WriteAt ReadFrom WriteTo ReadByte UnreadByte WriteByte ReadRune UnreadRune WriteString"
-	formatCalls  = "Error Format GoString String Read ReadRune Scan UnreadRune Write"
-	contextCalls = "Deadline Done Err Error String Value"
-	encodeCalls  = "Error IsZero MarshalJSON MarshalText Read String UnmarshalJSON UnmarshalText Write"
+	formatCalls  = "Error Flag Format GoString Precision Read ReadRune Scan String Token UnreadRune Width Write"
+	contextCalls = "AfterFunc Deadline Done Err Error String Value"
+	errorCalls   = "As Error Is Unwrap"
+	// encoding/json is built on encoding/json/v2, which has methods of its
+	// own and formats some errors.
+	encodeCalls = errorCalls + " AppendStackPointer AppendText Format GoString IsZero MarshalJSON MarshalJSONTo MarshalText " +
+		"Read String UnmarshalJSON UnmarshalJSONFrom UnmarshalText Write"
+	fileCalls  = "Close Info IsDir Lstat ModTime Mode Name Open ReadDir ReadFile ReadLink Size Stat Sys Type"
+	orderCalls = "AppendUint16 AppendUint32 AppendUint64 PutUint16 PutUint32 PutUint64 String Uint16 Uint32 Uint64"
 )
 
 var libraries = map[string]*library{
@@ -61,14 +67,14 @@ var libraries = map[string]*library{
 	"crypto/sha512":   {reads: "Sum384 Sum512"},
 	"encoding/base64": {calls: streamCalls, reads: "Encoding.EncodeToString"},
 	"encoding/binary": {
-		calls:  streamCalls,
+		calls:  streamCalls + " " + orderCalls,
 		fills:  true,
 		reads:  "Size Uvarint Varint " + byteOrder("ByteOrder") + byteOrder("BigEndian") + byteOrder("LittleEndian") + byteOrder("NativeEndian"),
 		writes: "Write",
 	},
 	"encoding/hex":  {calls: streamCalls, reads: "EncodeToString"},
 	"encoding/json": {calls: encodeCalls, fills: true, reads: "Marshal MarshalIndent Valid", writes: "Encoder.Encode"},
-	"errors":        {calls: "As Error Is Unwrap", reads: "Is Join Unwrap"},
+	"errors":        {calls: errorCalls, reads: "Is Join Unwrap"},
 	"fmt": {
 		calls:  formatCalls,
 		reads:  "Errorf Print Printf Println Sprint Sprintf Sprintln",
@@ -80,28 +86,28 @@ var libraries = map[string]*library{
 	"hash/crc64":                 {reads: "Checksum Update"},
 	"hash/fnv":                   {},
 	"hash/maphash":               {reads: "Bytes Comparable String", writes: "Hash.Write"},
-	"io":                         {calls: streamCalls, writes: "WriteString Writer.Write StringWriter.WriteString"},
+	"io":                         {calls: streamCalls + " Error", writes: "WriteString Writer.Write StringWriter.WriteString"},
 	"iter":                       {},
 	"log":                        {calls: formatCalls, reads: "Fatal Fatalf Fatalln Output Panic Panicf Panicln Print Printf Println", writes: "Logger.Fatal Logger.Fatalf Logger.Fatalln Logger.Output Logger.Panic Logger.Panicf Logger.Panicln Logger.Print Logger.Printf Logger.Println"},
-	"log/slog":                   {calls: formatCalls + " " + encodeCalls + " Enabled Handle LogValue WithAttrs WithGroup", reads: "Debug Error Info Log Warn", writes: "Logger.Debug Logger.Error Logger.Info Logger.Log Logger.Warn"},
+	"log/slog":                   {calls: formatCalls + " " + encodeCalls + " " + contextCalls + " Enabled Handle Level LogValue WithAttrs WithGroup", reads: "Debug Error Info Log Warn", writes: "Logger.Debug Logger.Error Logger.Info Logger.Log Logger.Warn"},
 	"maps":                       {reads: "Equal"},
 	"math":                       {},
 	"math/bits":                  {},
 	"math/rand":                  {calls: "Int63 Seed Uint64"},
 	"math/rand/v2":               {calls: "Uint64"},
-	"os":                         {reads: "WriteFile", writes: "File.Write File.WriteAt File.WriteString"},
+	"os":                         {calls: streamCalls + " " + fileCalls + " " + errorCalls + " Signal String SyscallConn Timeout", reads: "WriteFile", writes: "File.Write File.WriteAt File.WriteString"},
 	"path":                       {reads: "Join"},
-	"path/filepath":              {reads: "Join"},
-	"regexp":                     {calls: "ReadRune", reads: "Match Regexp.FindIndex Regexp.FindSubmatchIndex Regexp.Match"},
+	"path/filepath":              {calls: errorCalls + " " + fileCalls, reads: "Join"},
+	"regexp":                     {calls: "Error ReadRune", reads: "Match Regexp.FindIndex Regexp.FindSubmatchIndex Regexp.Match"},
 	"runtime":                    {reads: "KeepAlive"},
 	"slices":                     {reads: "BinarySearch Compare Contains Equal Index IsSorted Max Min"},
 	"sort":                       {calls: "Len Less Swap", reads: "Float64sAreSorted IntsAreSorted IsSorted SearchFloat64s SearchInts SearchStrings SliceIsSorted StringsAreSorted", views: "Reverse"},
-	"strconv":                    {},
+	"strconv":                    {calls: "Error"},
 	"strings":                    {calls: streamCalls, reads: "Join NewReplacer", writes: "Builder.Write"},
 	"sync":                       {},
 	"sync/atomic":                {reads: "LoadInt32 LoadInt64 LoadPointer LoadUint32 LoadUint64 LoadUintptr"},
-	"testing":                    {calls: formatCalls, reads: testMethods("T") + testMethods("B") + testMethods("F") + testMethods("TB")},
-	"time":                       {},
+	"testing":                    {calls: formatCalls + " " + errorCalls, reads: testMethods("T") + testMethods("B") + testMethods("F") + testMethods("TB")},
+	"time":                       {calls: "Error"},
 	"unicode":                    {},
 	"unicode/utf16":              {reads: "Decode"},
 	"unicode/utf8":               {reads: "DecodeLastRune DecodeRune FullRune RuneCount Valid"},
