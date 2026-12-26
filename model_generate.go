@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"go/format"
+	"go/parser"
 	"go/token"
 	"maps"
 	"regexp"
@@ -102,8 +103,19 @@ func GenerateBlocksContext(ctx context.Context, dir string, paths []string, buil
 		b.WriteString(")\n")
 	}
 	b.WriteString("}\n")
-	code, err = format.Source(b.Bytes())
-	return code, len(blocks) + len(regions), err
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, "", b.Bytes(), parser.ParseComments)
+	if err != nil {
+		return nil, 0, err
+	}
+	if err := gosource.CheckPredeclared(pkg.Prog.Fset, pkg.Pkg, file); err != nil {
+		return nil, 0, err
+	}
+	b.Reset()
+	if err := format.Node(&b, fs, file); err != nil {
+		return nil, 0, err
+	}
+	return b.Bytes(), len(blocks) + len(regions), nil
 }
 
 // operand spells a register or literal reference in generated Go code.

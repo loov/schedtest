@@ -900,3 +900,27 @@ func TestX(t *testing.T) {
 		})
 	}
 }
+
+func TestOverlayBlockShadow(t *testing.T) {
+	for _, stmt := range []string{"x[j]=1", "x[j]++"} {
+		t.Run(stmt, func(t *testing.T) {
+			overlayModule(t, map[string]string{"box_test.go": `package box
+import "github.com/loov/schedtest"
+type uint64 = uint8
+func model(s *schedtest.Scenario) {
+	s.Go("act",func(a *schedtest.Actor){
+		x:=make([]int,1,257)
+		j:=a.Choose("j",2)
+		if j==1 {j=256}
+		` + stmt + `
+	})
+}
+`})
+			// A narrowing cast in the generated bounds check allows the
+			// write at index 256 even though the length is one.
+			if _, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), true); err == nil || !strings.Contains(err.Error(), "uint64 shadows") {
+				t.Fatalf("want shadow diagnostic, got %v", err)
+			}
+		})
+	}
+}

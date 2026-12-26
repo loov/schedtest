@@ -6,6 +6,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io"
 	"path"
 	"strconv"
@@ -99,6 +100,20 @@ func checkShadowed(src []byte, names []string) error {
 		}
 		if declared[name] {
 			return fmt.Errorf("the generated test declares its own %s, rename the declaration it hides", name)
+		}
+	}
+	return nil
+}
+
+// CheckPredeclared checks that generated references to predeclared names
+// still resolve to the universe scope when compiled in pkg.
+func CheckPredeclared(fs *token.FileSet, pkg *types.Package, file *ast.File) error {
+	for _, id := range file.Unresolved {
+		if types.Universe.Lookup(id.Name) == nil {
+			continue
+		}
+		if obj := pkg.Scope().Lookup(id.Name); obj != nil {
+			return fmt.Errorf("%v: package-level %s shadows a predeclared identifier used by generated code", fs.Position(obj.Pos()), id.Name)
 		}
 	}
 	return nil
