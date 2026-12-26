@@ -440,3 +440,38 @@ func TestMapErrorMethods(t *testing.T) {
 		t.Fatal("missed a cycle through both map types")
 	}
 }
+
+// These wrappers change the zero sign before returning the leaf error.
+// The cycle detector must distinguish the two calls of Unwrap.
+type signedWrap float64
+
+func (e signedWrap) Error() string { return "signed" }
+func (e signedWrap) Unwrap() error {
+	if math.Signbit(float64(e)) {
+		return Violation("leaf")
+	}
+	return signedWrap(math.Copysign(0, -1))
+}
+
+type boxedSign struct{ key [1]any }
+
+func (e boxedSign) Error() string { return "boxed" }
+func (e boxedSign) Unwrap() []error {
+	if math.Signbit(imag(e.key[0].(complex128))) {
+		return []error{Violation("leaf")}
+	}
+	e.key[0] = complex(0, math.Copysign(0, -1))
+	return []error{e}
+}
+
+func TestSignedErrorCycle(t *testing.T) {
+	leaf := Violation("leaf")
+	for _, err := range []error{signedWrap(0), boxedSign{[1]any{complex128(0)}}} {
+		if !errors.Is(err, leaf) || !errors.Is(sound(err), leaf) || !wraps(err, leaf) || !has[Violation](err) {
+			t.Errorf("%T lost its leaf", err)
+		}
+		if !errors.Is(sound(errors.Join(cyclic{}, err)), leaf) {
+			t.Errorf("%T lost its leaf after a cycle", err)
+		}
+	}
+}

@@ -3,6 +3,8 @@ package schedtest
 import (
 	"fmt"
 	"reflect"
+
+	"github.com/loov/schedtest/internal/statekey"
 )
 
 // brokenError stands in for an error whose own methods panic, such as a nil
@@ -66,6 +68,13 @@ func walkError(err error, strict bool, visit func(error) bool) bool {
 			key = panicReference(v)
 		case v.Comparable() && v.Equal(v):
 			key = err
+			// Equal zeroes can unwrap differently.
+			if signs := statekey.SignsValue(v); signs != "" {
+				key = struct {
+					value error
+					signs string
+				}{err, signs}
+			}
 		}
 		if key != nil {
 			if active[key] {
