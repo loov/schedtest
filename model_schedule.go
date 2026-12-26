@@ -17,6 +17,17 @@ const clockBit uint64 = 1 << 63
 // target.
 type timer struct{ callback, due, handle, period, ctx int64 }
 
+// freeCallback is the slot that the next timer dispatch will start.
+func (s *image) freeCallback() int {
+	first := len(s.entryLabels) + s.children
+	for i := first; i < first+callbackSlots; i++ {
+		if len(s.actors[i].frames) == 0 {
+			return i
+		}
+	}
+	return -1
+}
+
 // expire processes deadlines, deliveries and callbacks due at the current
 // logical time. No actor starts these callbacks, so a failure to start one
 // has no site.
@@ -59,17 +70,15 @@ func (s *image) expire(root, dispatch int64) {
 		if tm.callback == nilFunc {
 			panic("go of nil func value")
 		}
-		first := len(s.entryLabels) + s.children
-		slots := s.actors[first : first+callbackSlots]
-		index := slices.IndexFunc(slots, func(t thread) bool { return len(t.frames) == 0 })
+		index := s.freeCallback()
 		if index < 0 {
 			panic(limitation("too many simultaneous timer callbacks"))
 		}
 		if s.tracking != nil {
 			s.tracking.Unknown = true
 		}
-		s.log.start(first + index)
-		v := Executor{image: s, t: &slots[index]}
+		s.log.start(index)
+		v := Executor{image: s, t: &s.actors[index]}
 		v.t.gate = "timer"
 		v.t.variants = 1
 		v.invoke(tm.callback)
@@ -272,6 +281,14 @@ func (s *image) propagationActor(id int) bool {
 	return s.contexts && s.timed && id == len(s.actors)-1
 }
 
+func (s *image) pendingCallbacks(yield func(timer) bool) {
+	for _, tm := range s.timers {
+		if tm.callback != 0 && tm.due == s.now && !yield(tm) {
+			return
+		}
+	}
+}
+
 // clockWork gives each unfinished deadline walk and each immediate timer
 // a scheduling choice. Their actors have no frames of their own.
 func (s *image) clockWork(id int) (string, iter.Seq[int64]) {
@@ -280,8 +297,8 @@ func (s *image) clockWork(id int) (string, iter.Seq[int64]) {
 	}
 	if s.dispatchTimers && id == len(s.entryLabels)+s.children+callbackSlots {
 		return "timer dispatch", func(yield func(int64) bool) {
-			for _, tm := range s.timers {
-				if tm.callback != 0 && tm.due == s.now && !yield(tm.handle) {
+			for tm := range s.pendingCallbacks {
+				if !yield(tm.handle) {
 					return
 				}
 			}

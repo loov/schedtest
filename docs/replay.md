@@ -94,6 +94,11 @@ If several instances are live, `"go:read[1]"` selects the second by
 actor slot, counting blocked instances. Slots can be reused after an
 actor returns. An ambiguous name fails the script.
 
+A timer selector also matches a callback due immediately that has yet
+to start. If `Stop` or `Reset` can still prevent that callback, the
+script takes a `timer dispatch` step before running it. That step counts
+towards `MaxSteps` and appears in replay.
+
 Use `m.ActorID("owner")` to look up a registered actor for a fairness rule.
 
 Set `script.MaxSteps` to change the default limit of 1000 steps.

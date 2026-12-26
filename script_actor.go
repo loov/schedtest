@@ -70,15 +70,20 @@ func (t *thread) rootName() string {
 	if len(t.frames) == 0 || t.builtin {
 		return ""
 	}
+	return scriptName(t.frames[0].function)
+}
+
+func scriptName(fn *function) string {
 	// Method values and expressions have different SSA wrappers. Instantiated functions
 	// carry type arguments in their SSA name.
-	name := strings.TrimSuffix(t.frames[0].fn.Name(), "$bound")
+	name := strings.TrimSuffix(fn.fn.Name(), "$bound")
 	name = strings.TrimSuffix(name, "$thunk")
 	base, _, _ := strings.Cut(name, "[")
 	return base
 }
 
-func (p *program) scriptActor(state ModelState, name string) (int, error) {
+func (r *scriptRun) scriptActor(name string) (int, error) {
+	p := r.m.model
 	id, err := p.registeredActor(name)
 	if err != nil {
 		return -1, err
@@ -88,9 +93,14 @@ func (p *program) scriptActor(state ModelState, name string) (int, error) {
 		return -1, err
 	}
 	if err == nil && a.kind != "" {
-		child, err := p.selectChild(state, a)
-		if err != nil || child >= 0 && id >= 0 {
+		child, dispatch, err := p.selectChild(r.state, a)
+		if err != nil || (child >= 0 || dispatch != nil) && id >= 0 {
 			return -1, fmt.Errorf("ambiguous actor %q", name)
+		}
+		if dispatch != nil {
+			if err := r.step(*dispatch); err != nil {
+				return -1, err
+			}
 		}
 		if child >= 0 {
 			return child, nil
@@ -102,7 +112,7 @@ func (p *program) scriptActor(state ModelState, name string) (int, error) {
 	return id, nil
 }
 
-func (p *program) selectChild(state ModelState, a actorSelector) (int, error) {
+func (p *program) selectChild(state ModelState, a actorSelector) (int, *Choice, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := p.view(state)
@@ -123,7 +133,7 @@ func (p *program) selectChild(state ModelState, a actorSelector) (int, error) {
 		// command to a peer. The caller checks readiness before running.
 		if a.indexed {
 			if a.index == 0 {
-				return i, nil
+				return i, nil, nil
 			}
 			a.index--
 			continue
@@ -132,9 +142,35 @@ func (p *program) selectChild(state ModelState, a actorSelector) (int, error) {
 			continue
 		}
 		if id >= 0 {
-			return -1, fmt.Errorf("multiple runnable children")
+			return -1, nil, fmt.Errorf("multiple runnable children")
 		}
 		id = i
 	}
-	return id, nil
+	// An immediate callback can still be waiting for dispatch when
+	// Stop or Reset can observe it. Include it in the same selection
+	// as running callbacks and record its dispatch in the replay.
+	var dispatch *Choice
+	if a.kind == "timer" && s.dispatchTimers {
+		label, _ := s.clockWork(last)
+		variant := -1
+		for tm := range s.pendingCallbacks {
+			variant++
+			if a.function != "" && (tm.callback == nilFunc || scriptName(s.list[s.values[tm.callback][0]]) != a.function) {
+				continue
+			}
+			if a.indexed && a.index != 0 {
+				a.index--
+				continue
+			}
+			if id >= 0 || dispatch != nil {
+				return -1, nil, fmt.Errorf("multiple runnable callbacks")
+			}
+			dispatch = &Choice{Actor: last, Label: label, Variant: variant}
+			id = s.freeCallback()
+			if a.indexed {
+				break
+			}
+		}
+	}
+	return id, dispatch, nil
 }

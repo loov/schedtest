@@ -211,7 +211,7 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 			return r.expect(fmt.Errorf("%q already true before running %q", cmd.label, cmd.actor))
 		}
 	}
-	actor, err := r.m.model.scriptActor(r.state, cmd.actor)
+	actor, err := r.scriptActor(cmd.actor)
 	if err != nil {
 		return err
 	}

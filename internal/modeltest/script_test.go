@@ -477,3 +477,36 @@ func TestScriptMethodExpression(t *testing.T) {
 		}
 	}
 }
+
+// A script that names a callback due now may need to dispatch it first.
+// The dispatch counts as a step and must survive replay.
+func TestScriptImmediateTimer(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		x := time.AfterFunc(0, firstChild)
+		y := time.AfterFunc(0, secondChild)
+		a := time.AfterFunc(0, new(alarm).expire)
+		a.Stop()
+		s.Go("stop", func(*schedtest.Actor) {
+			if x.Stop() || y.Stop() {
+				panic("stopped dispatched callback")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s schedtest.Script
+	ambiguous := s
+	ambiguous.Run("timer")
+	if _, err := ambiguous.Resolve(m); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatal(err)
+	}
+	s.Run("timer:secondChild")
+	s.Run("timer")
+	s.Run("stop")
+	path, err := s.Resolve(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Search(t, schedtest.Options{Schedule: schedtest.Schedule(path)})
+}
