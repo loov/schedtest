@@ -273,8 +273,8 @@ deferred unlock releases a lock during a panic.
 
 The model rejects a program when:
 
-- a `//schedtest:` comment has an unknown name or a block comment starts
-  with `/*schedtest:`. The model also checks for misplaced spaces after
+- a `//schedtest:` comment has an unknown name or more than two slashes,
+  or a block comment starts with `/*schedtest:`. The model also checks for misplaced spaces after
   `//` and directive lines inside block comments where the directive
   would apply. Elsewhere it allows prose, including a detached
   `// schedtest:ensures n > 0` and examples of line comments inside a
