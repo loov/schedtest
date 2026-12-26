@@ -11,3 +11,16 @@ func TestSelectedElements(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalSliceTransfer(t *testing.T) {
+	const prefix = transferImports + guardedSlice + "a:=[][]int{{1}};src:=[][]int{x.a};"
+	for _, tt := range []struct{ init, set, call string }{
+		{"dst:=a[:0:0];", "a[:0]", "_=append(dst,src...)"},
+		{"dst:=a[:0];", "a", "copy(dst,src)"},
+		{"dst:=src[:0];", "src", "copy(a,dst)"},
+	} {
+		src := prefix + tt.init
+		checkGuardSource(t, src+tt.call+";clear(a[0]);x.mu.Unlock()", false)
+		checkGuardSource(t, src+"for range 1{dst="+tt.set+"};"+tt.call+";clear(a[0]);x.mu.Unlock()", true)
+	}
+}

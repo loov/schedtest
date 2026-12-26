@@ -130,6 +130,18 @@ func bindFuncs(c *Rewriter, body *ast.BlockStmt, expr ast.Expr) *funcs {
 					}
 				})
 			}
+			// Even a no-op copy links element types. Decide which
+			// elements it can write only after binding the headers.
+			for _, call := range pending.builtins {
+				values := c.sliceValues(call)
+				if c.sliceStore(call) {
+					for _, value := range values {
+						if c.bindStore(store{&ast.IndexExpr{X: call.Args[0]}, value, false}) {
+							changed = true
+						}
+					}
+				}
+			}
 			for _, s := range pending.stores {
 				if c.bindStore(s) {
 					changed = true
@@ -150,6 +162,7 @@ type assertion struct {
 type bindings struct {
 	assertions []assertion
 	stores     []store
+	builtins   []*ast.CallExpr
 	calls      []pendingCall
 	yields     map[ast.Expr]yieldBinding
 	sequences  map[*ast.CallExpr]bool
@@ -821,13 +834,7 @@ func (f *funcs) bind(file ast.Node, pending *bindings) {
 		case *ast.CallExpr:
 			switch typeutil.Callee(f.info, n) {
 			case types.Universe.Lookup("append"), types.Universe.Lookup("copy"):
-				values := f.sliceValues(n)
-				if !f.sliceStore(n) {
-					break
-				}
-				for _, value := range values {
-					pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Args[0]}, value, false})
-				}
+				pending.builtins = append(pending.builtins, n)
 			}
 			if len(n.Args) == 0 || f.info.Types[n.Fun].IsType() || f.info.Types[n.Fun].IsBuiltin() {
 				break
