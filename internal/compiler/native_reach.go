@@ -29,11 +29,12 @@ type nativeReach struct {
 type syncOp int
 
 const (
-	noSync   syncOp = 0
-	releases syncOp = 1 << iota // only unlocks
-	syncs                       // blocks, wakes others or accesses shared data atomically
-	locks                       // may enter a critical section
-	anySync  = releases | syncs | locks
+	noSync     syncOp = 0
+	releases   syncOp = 1 << iota // only unlocks
+	syncs                         // blocks, wakes others or accesses shared data atomically
+	locks                         // may enter a critical section
+	callsActor                    // calls an actor callback, possibly using the original gate
+	anySync    = releases | syncs | locks
 )
 
 // reached describes the function with an operation that a search found.
@@ -508,6 +509,10 @@ func (r *nativeReach) search(root ast.Node, name string, mask syncOp, seen map[a
 	seen[root] = true
 	r.each(root, func(n ast.Node, _ []ast.Node) {
 		if found.name != "" {
+			return
+		}
+		if call, ok := n.(*ast.CallExpr); ok && mask&callsActor != 0 && r.actorFunc(call.Fun) {
+			found.name = name
 			return
 		}
 		if r.operation(n)&mask != 0 {

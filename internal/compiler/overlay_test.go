@@ -217,6 +217,7 @@ func TestNativeRewriteReach(t *testing.T) {
 	const reader = "type reader interface{ Load() int64 }\ntype Q struct{ mu sync.Mutex; r reader }\nfunc(q *Q) Pop(){ q.mu.Lock(); defer q.mu.Unlock(); q.r.Load() }\n"
 	const adder = "type adder interface{ Add(int) int }\n"
 	const locked = "type Locked struct{ mu sync.Mutex; c *sync.Cond; ch chan int; n atomic.Int64 }\nfunc (l *Locked) lock() { l.mu.Lock() }\nfunc (l *Locked) unlock() { l.mu.Unlock() }\nfunc (l *Locked) wait() { l.c.Wait() }\nfunc (l *Locked) send() { l.ch <- 1 }\n"
+	const run = "func run(a *st.Actor, f func(*st.Actor)) { f(a) }\n"
 	const put = locked + "func (l *Locked) put(i int){ l.ch<-i }\n"
 	for _, tt := range []struct{ name, head, setup, body, want string }{
 		{"shadowed any", "func(b *Box) Push(x any){b.mu.Lock();b.mu.Unlock()}\n", "var q Box", "type any = int8; q.Push(1)", "shadowed"},
@@ -247,6 +248,12 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"helper", "func twice(b *Box) { b.Add(1); b.Add(1) }\n", "", "twice(b)", add},
 		{"nested helper", "func twice(b *Box) { once(b) }\nfunc once(b *Box) { b.Add(1) }\n", "", "twice(b)", add},
 		{"recursive helper", "func even(b *Box, n int) { if n > 0 { odd(b, n-1) } }\nfunc odd(b *Box, n int) { even(b, n-1); b.Add(1) }\n", "", "even(b, 3)", add},
+		{"go callback", run, "", "go run(a, func(x *st.Actor) { b.Add(1) })", "goroutine"},
+		{"go callback alias", run, "", "f := func(x *st.Actor) { b.Add(1) }; go run(a, f)", "goroutine"},
+		{"go callback generic", "func run[T ~func(*st.Actor)](a *st.Actor, f T){ f(a) }\n", "", "go run(a, func(x *st.Actor){ b.Add(1) })", "goroutine"},
+		{"go callback indirect", run + "func launch(a *st.Actor,b *Box){ run(a,func(x *st.Actor){b.Add(1)}) }\n", "", "go launch(a,b)", "goroutine"},
+		{"go callback slice", "func run(a *st.Actor, fs ...func(*st.Actor)){ for _, f := range fs { f(a) } }\n", "", "fs:=[]func(*st.Actor){func(x *st.Actor){ b.Add(1) }}; go run(a,fs...)", "goroutine"},
+		{"synchronous callback", run, "", "run(a,func(x *st.Actor){ b.Add(1) })", ""},
 		{"helper in go", "func once(b *Box) { b.Add(1) }\n", "", "go once(b)", add},
 		{"deferred helper", "func once(b *Box) { b.Add(1) }\n", "", "defer once(b)", add},
 		{"helper in closure", "func once(b *Box) { b.Add(1) }\n", "", "func() { once(b) }()", add},
