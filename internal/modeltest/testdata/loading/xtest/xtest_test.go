@@ -17,3 +17,11 @@ func TestExport(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func TestOwnInitializer(t *testing.T) {
+	m, err := schedtest.CompileCase(true, xtest.CheckClosed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Search(t, schedtest.Options{})
+}

@@ -23,6 +23,34 @@ func LinkerSets(name string) bool { return !Installed && slices.Contains(linkerV
 // directories before compiling its scenario.
 var testDir, _ = os.Getwd()
 
+// binaryPackage returns the import path of the main package or the
+// package under test, even when running an external test package.
+func binaryPackage() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	if testing.Testing() {
+		return strings.TrimSuffix(info.Path, ".test")
+	}
+	return info.Path
+}
+
+// BinaryFiles selects files for a scenario in the running binary. An
+// imported setup does not include that dependency's test initializers.
+func (pkg Package) BinaryFiles(source string) ([]string, error) {
+	tests := false
+	if testing.Testing() {
+		switch path := binaryPackage(); path {
+		case "", "command-line-arguments":
+			tests = pkg.Dir == testDir
+		default:
+			tests = pkg.ImportPath == path
+		}
+	}
+	return pkg.Files(source, tests)
+}
+
 var linkerVars = sync.OnceValue(func() []string {
 	flags := command.Current.Linker
 	if len(flags) == 0 {
@@ -35,13 +63,7 @@ var linkerVars = sync.OnceValue(func() []string {
 	if len(flags) == 0 {
 		return nil
 	}
-	var pkg string
-	if info, ok := debug.ReadBuildInfo(); ok {
-		pkg = info.Path
-		if testing.Testing() {
-			pkg = strings.TrimSuffix(pkg, ".test")
-		}
-	}
+	pkg := binaryPackage()
 	// The last matching flag wins, even if it sets no variables.
 	for _, flag := range slices.Backward(flags) {
 		if linkMatch(flag, pkg, testDir) {

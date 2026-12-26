@@ -1,6 +1,7 @@
 package chdir
 
 import (
+	"loading/xtest"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -21,4 +22,13 @@ func TestChdirOutside(t *testing.T) {
 	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
 		s.Go("step", func(a *schedtest.Actor) { a.Step("once") })
 	}, schedtest.Options{})
+}
+
+func TestImportedInitializer(t *testing.T) {
+	t.Chdir("../xtest")
+	m, err := schedtest.CompileCase(false, xtest.CheckClosed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Search(t, schedtest.Options{})
 }
