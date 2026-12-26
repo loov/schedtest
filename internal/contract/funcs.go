@@ -1192,7 +1192,7 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 		_, literal := ast.Unparen(target).(*ast.FuncLit)
 		fn := typeutil.StaticCallee(f.info, &ast.CallExpr{Fun: target})
 		op := collection(fn)
-		if runs && !literal && (fn == nil || !f.localBody(fn)) {
+		if runs && !literal && (fn == nil || !f.localBody(fn)) && !f.implicitCalls(fn, call, yield) {
 			args := f.assigned(call.Args)
 			for i, arg := range args {
 				if op == otherOp || op.invokes(i, len(args)) {
