@@ -1555,7 +1555,8 @@ func appendOfMake(m *ssa.MakeSlice) ssa.Value {
 		for _, ins := range m.Block().Instrs {
 			if call, ok := ins.(*ssa.Call); ok && call.Pos() == a.Lparen {
 				fn, ok := call.Call.Value.(*ssa.Builtin)
-				if ok && fn.Name() == "append" {
+				// A fused map assignment evaluates the make first.
+				if ok && fn.Name() == "append" && mapAppendRead(call) == nil {
 					return call.Call.Args[0]
 				}
 			}

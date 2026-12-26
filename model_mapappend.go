@@ -5,6 +5,8 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 // prepareMapAppends marks the lookup in m[k] = append(m[k], ...) with
@@ -19,7 +21,13 @@ func prepareMapAppends(info *types.Info, files []*ast.File) {
 				continue
 			}
 			left, ok := ast.Unparen(as.Lhs[0]).(*ast.IndexExpr)
-			if !ok || !types.IsInterface(info.TypeOf(left.Index)) {
+			if !ok || !info.Types[left].HasOk() { // also recognizes M ~map[K]V
+				continue
+			}
+			m, ok := info.TypeOf(left.X).Underlying().(*types.Map)
+			if ok && types.IsInterface(m.Key()) && !types.Identical(m.Key(), info.TypeOf(left.Index)) {
+				// An implicit interface conversion makes the indexes
+				// distinct in the compiler.
 				continue
 			}
 			call, ok := ast.Unparen(as.Rhs[0]).(*ast.CallExpr)
@@ -95,4 +103,100 @@ func sameMapExpr(info *types.Info, x, y ast.Expr) bool {
 			sameMapExpr(info, x.X, b.X) && sameMapExpr(info, x.Y, b.Y)
 	}
 	return false
+}
+
+// mapAppends replaces instructions in the interpreter's private copy of
+// the function, before liveness accounts for calls that can park.
+type mapAppends map[ssa.Instruction][]ssa.Instruction
+
+func (m mapAppends) emit(dst []ssa.Instruction, ins ssa.Instruction) []ssa.Instruction {
+	if replacement, ok := m[ins]; ok {
+		return append(dst, replacement...)
+	}
+	return append(dst, ins)
+}
+
+// mapAppendRead identifies the lookup marked by prepareMapAppends.
+func mapAppendRead(call *ssa.Call) *ssa.Lookup {
+	if len(call.Call.Args) != 2 || !call.Pos().IsValid() {
+		return nil
+	}
+	read, ok := call.Call.Args[0].(*ssa.Lookup)
+	if !ok || read.Pos() != call.Pos() {
+		return nil
+	}
+	if b, ok := call.Call.Value.(*ssa.Builtin); !ok || b.Name() != "append" {
+		return nil
+	}
+	return read
+}
+
+// orderMapAppends delays the fused lookup until all append arguments
+// have run. One can change or even delete the original entry.
+func orderMapAppends(fn *ssa.Function) mapAppends {
+	var order mapAppends
+	for _, block := range fn.Blocks {
+		for _, ins := range block.Instrs {
+			call, ok := ins.(*ssa.Call)
+			if !ok {
+				continue
+			}
+			read := mapAppendRead(call)
+			if read == nil {
+				continue
+			}
+			if order == nil {
+				order = mapAppends{}
+			}
+			order[read] = nil
+			order[call] = []ssa.Instruction{read, call}
+			if load := mapVariable(read.X, read); load != nil {
+				order.delayVariable(load, read, call)
+			}
+		}
+	}
+	return order
+}
+
+// A map variable can itself be reassigned by an argument. Go keeps
+// the name until mapassign and reads it once for both accesses.
+func (m mapAppends) delayVariable(load *ssa.UnOp, read *ssa.Lookup, call *ssa.Call) {
+	for _, ref := range *call.Referrers() {
+		store, ok := ref.(*ssa.MapUpdate)
+		if !ok || store.Value != call {
+			continue
+		}
+		dst := mapVariable(store.Map, store)
+		if dst == nil || dst.X != load.X {
+			continue
+		}
+		m[load], m[dst] = nil, nil
+		m[call] = []ssa.Instruction{load, read, call}
+		update := *store
+		update.Map = load
+		m[store] = []ssa.Instruction{&update}
+	}
+}
+
+// mapVariable recognizes a load of a captured map variable used only
+// by this access. A selector or explicit dereference evaluates earlier.
+func mapVariable(x ssa.Value, access ssa.Instruction) *ssa.UnOp {
+	load, ok := x.(*ssa.UnOp)
+	if !ok || load.Op != token.MUL {
+		return nil
+	}
+	var variable bool
+	for _, ref := range *load.Referrers() {
+		if debug, ok := ref.(*ssa.DebugRef); ok {
+			if _, ok := debug.Expr.(*ast.Ident); ok && debug.Pos() == load.Pos() {
+				variable = true
+			}
+		} else if ref != access {
+			return nil
+		}
+	}
+	if !variable {
+		return nil
+	}
+	return load
 }

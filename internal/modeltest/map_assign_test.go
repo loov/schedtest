@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"math"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -140,6 +141,85 @@ func TestMapAppendKey(t *testing.T) {
 			panicProgram(a, nilMap, func() { m[list(keys.list)[0]] = append(m[keys.list[0]], 1) })
 			// A conversion can still contain an ordinary call.
 			panicProgram(a, lookup, func() { m[keys.list[int(opaque(i))]] = append(m[keys.list[int(opaque(i))]], 1) })
+		})
+	})
+}
+
+func appendMutate[K comparable, M ~map[K][]int](m M, key K) {
+	m[key] = append(m[key], func() int {
+		m[key] = []int{7}
+		return 8
+	}())
+}
+
+func TestMapAppendEffects(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("append", func(a *schedtest.Actor) {
+			m := map[int][]int{}
+			type alias = map[int][]int
+			var other alias = m
+			replace := func() int {
+				other[0] = []int{7}
+				return 8
+			}
+			m[0] = append(m[0], replace())
+			if len(m[0]) != 2 || m[0][0] != 7 || m[0][1] != 8 {
+				panic("stale entry")
+			}
+			appendMutate(m, 1)
+			if len(m[1]) != 2 || m[1][0] != 7 {
+				panic("generic append")
+			}
+			key := 1
+			m[key] = append(m[key], func() []int {
+				a.Step("replace")
+				key = 2
+				m[1] = []int{9}
+				return []int{10}
+			}()...)
+			if len(m[1]) != 2 || m[1][0] != 9 || m[1][1] != 10 || m[2] != nil {
+				panic("append after step")
+			}
+			m[0] = append(m[0], func() int {
+				m = map[int][]int{0: {11}}
+				return 12
+			}())
+			if len(m[0]) != 2 || m[0][0] != 11 || m[0][1] != 12 || len(other[0]) != 2 || other[0][1] != 8 {
+				panic("replaced map")
+			}
+		})
+	}
+	schedtest.Both(t, setup)
+	schedtest.ModelConfig{SharedMemory: true}.Check(t, setup, schedtest.Options{Verify: true})
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, setup, schedtest.Options{})
+}
+
+func TestMapAppendBranch(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("branch", func(a *schedtest.Actor) {
+			m := map[int][]bool{1: {true}}
+			m[1] = append(m[1], a.Choose("skip", 2) == 1 || func() bool { delete(m, 1); a.Step("cleared"); return false }())
+			if len(m[1]) == 1 && !m[1][0] {
+				return
+			}
+			if len(m[1]) != 2 || !m[1][0] || !m[1][1] {
+				panic("wrong branch")
+			}
+		})
+	}
+	schedtest.Both(t, setup)
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, setup, schedtest.Options{})
+}
+
+func TestMapAppendMake(t *testing.T) {
+	// Go uses a temporary for make even when ordinary append would fuse it.
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("grow", func(a *schedtest.Actor) {
+			n := math.MaxInt - a.Choose("delta", 1)
+			m := map[int][]int{}
+			panicProgram(a, "runtime runtime error: makeslice: len out of range", func() {
+				m[0] = append(m[0], make([]int, n)...)
+			})
 		})
 	})
 }

@@ -451,6 +451,7 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 	for _, v := range fn.Params {
 		f.slots[v] = len(f.slots)
 	}
+	appends := orderMapAppends(fn)
 	for _, block := range fn.Blocks {
 		f.start[block] = len(f.code)
 		for _, ins := range block.Instrs {
@@ -462,7 +463,7 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 			if store, ok := ins.(*ssa.Store); ok && blankField(store.Addr) {
 				continue
 			}
-			f.code = append(f.code, ins)
+			f.code = appends.emit(f.code, ins)
 			if v, ok := ins.(ssa.Value); ok {
 				f.slots[v] = len(f.slots)
 			}
