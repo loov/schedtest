@@ -125,6 +125,7 @@ func TestRejectOnceFunc(t *testing.T) {
 		{pool + "func(w *World) bind(){ w.f=sync.OnceFunc(func(){w.Count++}); *w=World{f:nil} }", "clears f"},
 		{pool + "func(w *World) bind(){ w.f=sync.OnceFunc(w.conn) }; func reset(x *World){ *x=World{Count:1} }", "clears f"},
 		{pool + "func(w *World) bind(){ w.f=sync.OnceFunc(w.conn); x:=w; *x=World{} }", "clears f"},
+		{pool + "func bind(ws []*World,i int){ *ws[i],i=World{},i+1; ws[i].f=sync.OnceFunc(ws[i].conn) }", "clears f"},
 		{pool + "func(w *World) bind(){ *w=World{f:nil}; w.f=sync.OnceFunc(w.conn) }", ""},
 		{"type World struct{ f func() int }\nfunc (w *World) bind() { w.f = sync.OnceValue[int](w.load) }\nfunc (w *World) load() int { return 1 }", ""},
 		{"type World struct{ f func() (int, bool) }\nfunc (w *World) bind() { w.f = sync.OnceValues[int, bool](w.both) }\nfunc (w *World) both() (int, bool) { return 1, true }", ""},

@@ -165,6 +165,7 @@ func TestRejectCondLockers(t *testing.T) {
 		{one + "func(w *World) bind(){ w.c.L=w.rw.RLocker(); *w=World{} }", "clears c.L"},
 		{one + "func(w *World) bind(){ w.c.L=&w.a; *w=World{c:sync.Cond{}} }", "clears c.L"},
 		{one + rebind + "func reset(x *World){ x.c=sync.Cond{} }", "clears c.L"},
+		{"func(w *World) bind(other *World){ w.c,w=sync.Cond{},other; w.c.L=&w.a }", "clears c.L"},
 		{"func(w *World) bind(){ w.c=sync.Cond{}; w.c.L=&w.a }", ""},
 		{"func(w *World) bind(){ *w=World{}; w.c.L=&w.a }", ""},
 		{"", "assign c.L to name its mutex"},

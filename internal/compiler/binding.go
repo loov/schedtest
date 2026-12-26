@@ -167,7 +167,12 @@ func (p *source) bindsNext(world ast.Expr, field *types.Var, stack []ast.Node) b
 	if !ok {
 		return false
 	}
-	i := slices.Index(block.List, stack[len(stack)-1].(ast.Stmt)) + 1
+	// A parallel assignment can also change the world pointer or index.
+	reset, ok := stack[len(stack)-1].(*ast.AssignStmt)
+	if !ok || len(reset.Lhs) != 1 {
+		return false
+	}
+	i := slices.Index(block.List, ast.Stmt(reset)) + 1
 	if i == 0 || i >= len(block.List) {
 		return false
 	}
