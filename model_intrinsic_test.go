@@ -2,13 +2,17 @@ package schedtest
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"go/constant"
 	"go/types"
 	"runtime"
+	"runtime/trace"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -319,43 +323,291 @@ func TestIntrinsicReadOnly(t *testing.T) {
 	}
 }
 
-// TestIntrinsicWrites checks that each intrinsic counts for the lane scan as one
-// that stores in everything that its arguments lead to, or has a reason not to.
+// kinded is an error with every method that the errors and fmt functions call.
+type kinded struct{ inner error }
+
+func (e *kinded) Error() string   { return "kinded" }
+func (e *kinded) Is(error) bool   { return false }
+func (e *kinded) As(any) bool     { return false }
+func (e *kinded) Unwrap() []error { return []error{e.inner} }
+
+//schedtest:requires mu.Locked()
+func whileLocked(mu *sync.Mutex) {}
+
+//schedtest:requires mu.Held()
+func whileHeld(mu *sync.Mutex) {}
+
+//schedtest:requires mu.RHeld() && mu.Readers() > 0
+func whileRead(mu *sync.RWMutex) {}
+
+//schedtest:requires mu.Locked()
+func whileWritten(mu *sync.RWMutex) {}
+
+//schedtest:requires once.Done()
+func afterOnce(once *sync.Once) {}
+
+//schedtest:requires cond.Waiters() == 0
+func unwaited(cond *sync.Cond) {}
+
+// intrinsicArguments passes variables and slices that setup made to operations
+// that intrinsicOps does not call, or not with such arguments.
+func intrinsicArguments(s *Scenario) {
+	numbers, words, operands := []int{1, 2, 3}, []string{"x", "y"}, []any{1, "x"}
+	sentinel := errors.New("sentinel")
+	wrapped, own := fmt.Errorf("%w", sentinel), &kinded{sentinel}
+	joined := errors.Join(sentinel, own)
+	failed := []error{sentinel, own, nil}
+	var target *kinded
+	var number syscall.Errno
+	var counter struct{ before, n, after int64 }
+	var bits struct{ before, n, after uint32 }
+	var flag struct{ before, on, after atomic.Bool }
+	var pointer struct{ before, p, after atomic.Pointer[int] }
+	var value struct{ before, v, after atomic.Value }
+	var mu sync.Mutex
+	var rw sync.RWMutex
+	var once sync.Once
+	var m sync.Map
+	cond := sync.NewCond(&rw)
+	timer := time.NewTimer(time.Hour)
+	ctx, cancel := context.WithCancelCause(context.WithValue(context.Background(), number, own))
+	s.Go("", func(a *Actor) {
+		_ = slices.Contains(numbers, 2)
+		_ = slices.Grow(numbers[:1], 1)
+		_ = slices.Grow(numbers, 9)
+		_ = strings.Join(words, "")
+		_ = fmt.Sprint(operands...) + fmt.Sprintf("%d%s", operands...) + fmt.Sprintln(operands...)
+		_ = fmt.Errorf("%v%v", operands...)
+		_ = fmt.Sprint(wrapped) + fmt.Sprintf("%v", own) + fmt.Sprintln(own) + fmt.Errorf("%w", own).Error()
+		_ = errors.Is(wrapped, sentinel) && errors.Is(joined, own) && errors.Is(joined, number)
+		_ = errors.As(syscall.Errno(1), &number)
+		_ = errors.As(wrapped, &target)
+		_ = errors.As(joined, &target)
+		_ = errors.As(joined, &number) || errors.As(errors.Join(own, syscall.Errno(1)), &number)
+		_, _ = errors.AsType[*kinded](joined)
+		_, _ = errors.Unwrap(wrapped), errors.Unwrap(own)
+		_ = errors.Join(failed...)
+
+		atomic.AddInt64(&counter.n, 1)
+		atomic.StoreInt64(&counter.n, 2)
+		atomic.LoadInt64(&counter.n)
+		atomic.SwapInt64(&counter.n, 3)
+		atomic.CompareAndSwapInt64(&counter.n, 3, 4)
+		atomic.AndInt64(&counter.n, 1)
+		atomic.OrInt64(&counter.n, 1)
+		atomic.AddUint32(&bits.n, 1)
+		flag.on.Store(true)
+		flag.on.Swap(false)
+		flag.on.CompareAndSwap(false, true)
+		flag.on.Load()
+		pointer.p.Store(&numbers[0])
+		pointer.p.Swap(nil)
+		pointer.p.CompareAndSwap(nil, &numbers[1])
+		pointer.p.Load()
+		value.v.Store(1)
+		value.v.Swap(2)
+		value.v.CompareAndSwap(2, 3)
+		value.v.Load()
+
+		mu.Lock()
+		whileLocked(&mu)
+		whileHeld(&mu)
+		mu.Unlock()
+		rw.RLock()
+		whileRead(&rw)
+		rw.RUnlock()
+		rw.Lock()
+		whileWritten(&rw)
+		rw.Unlock()
+		once.Do(func() {})
+		afterOnce(&once)
+		unwaited(cond)
+		s.Waiters(cond)
+		sync.NewCond(&mu)
+		m.Store(own, 1)
+
+		_ = context.WithoutCancel(ctx).Value(number)
+		_ = context.WithValue(ctx, 1, own)
+		_ = context.Cause(ctx)
+		cancel(own)
+		_ = context.Cause(ctx)
+		_, task := trace.NewTask(ctx, "task")
+		task.End()
+		timer.Stop()
+		a.ChooseNamed("name", words)
+		rw.Lock()
+		cond.Wait() // for good
+	})
+}
+
+// extent is a range of setup words.
+type extent struct{ from, to int64 }
+
+// argumentWords returns the words that writesArguments takes for changed if the
+// operation stores through an argument.
+func argumentWords(v *Executor, t types.Type, x int64) []extent {
+	if kindOf(x) == wordBox && types.IsInterface(t) {
+		box := v.values[-stackBase-x]
+		t, x = v.tables[box[0]-1].typ, box[1]
+	}
+	switch t := t.Underlying().(type) {
+	case *types.Pointer:
+		if special(t.Elem()) == "sync.Cond" {
+			return []extent{{x, x + condLocker}, {x + condLocker + 1, x + width(t.Elem())}}
+		}
+		return []extent{{x, x + width(t.Elem())}}
+	case *types.Slice:
+		if x > 0 {
+			return []extent{{v.values[x][0], v.values[x][0] + v.values[x][1]*width(t.Elem())}}
+		}
+	}
+	return nil
+}
+
+// modelOnly reports whether a word of a variable of type t belongs to a value that
+// only modeled operations read, such as a mutex or a context.
+func modelOnly(t types.Type, at int64) bool {
+	for {
+		if _, ok := t.(*backing); ok || t == opaque {
+			return true
+		}
+		at %= width(t)
+		if special(t) == "sync.Cond" {
+			return at != condLocker // a program can read L
+		}
+		if _, ok := specialKind(t); ok {
+			return true
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Array:
+			t = u.Elem()
+		case *types.Struct:
+			k := u.NumFields() - 1
+			for k > 0 && offset(u, k) > at {
+				k--
+			}
+			if k < 0 {
+				return false
+			}
+			t, at = u.Field(k).Type(), at-offset(u, k)
+		default:
+			return false
+		}
+	}
+}
+
+// TestIntrinsicWrites runs operations on setup memory and checks that they
+// change only what the lane scan expects, see intrinsic.writes. Words that only
+// the model reads do not count, since the scan never trusts what setup left there.
 func TestIntrinsicWrites(t *testing.T) {
 	const (
-		fresh    = "stores only in what it allocates"
-		reads    = "only reads"
-		contexts = "stores only in words of the model behind a context"
-		history  = "stores only in the history"
+		plain   = "takes only numbers and strings"
+		handler = "has the handler of the other atomics"
+		noArg   = "takes no reference to a variable"
 	)
-	none := map[string]string{
-		"context.cancel": contexts, "context.stop": contexts, "context.AfterFunc": contexts,
-		"context.WithCancel": contexts, "context.WithCancelCause": contexts,
-		"context.WithTimeout": contexts, "context.WithTimeoutCause": contexts,
-		"context.WithDeadline": contexts, "context.WithDeadlineCause": contexts,
-		"context.WithValue": fresh, "context.WithoutCancel": fresh, "context.Cause": reads,
-		"contract.check": reads, "contract.begin": reads, "contract.Held": reads, "contract.RHeld": reads,
-		"contract.MutexLocked": reads, "contract.RWMutexLocked": reads, "contract.Readers": reads,
-		"contract.Count": reads, "contract.Done": reads, "contract.Waiters": reads,
-		"sync.NewCond": fresh, "slices.Grow": fresh, "trace.End": reads, "libmodel.newTask": fresh,
-		"errors.New": fresh, "errors.Join": fresh, "errors.Unwrap": reads, "errors.Is": reads, "fmt.Errorf": fresh, "syscall.Errno.Is": reads,
-		"libmodel.customOperand": reads, "libmodel.errorChildren": fresh, "libmodel.sameError": reads, "libmodel.hash": reads, "libmodel.errorf": fresh,
-		"schedtest.Scenario.Waiters": reads, "schedtest.Scenario.Can": "runs on a copy of the state",
-		"schedtest.History.Begin": history, "schedtest.History.End": history,
-		"schedtest.Actor.ChooseNamed": reads,
+	untested := map[string]string{
+		"contract.end": noArg, "contract.unwinding": noArg,
+		"contract.snapshotBegin": plain, "contract.snapshotEnd": noArg,
+		"libmodel.panicNilText": noArg, "libmodel.assertionText": "reads the panic of a type assertion",
+		"context.Background": noArg, "context.TODO": noArg, "trace.IsEnabled": noArg,
+		"testing.common.Helper": noArg, "testing.common.Fatal": "ends the path", "testing.common.Fatalf": "ends the path",
+		"testing.common.Error": "ends the path", "testing.common.Errorf": "ends the path",
+		"schedtest.Actor.Fatal": "ends the path", "schedtest.Actor.Fatalf": "ends the path", "schedtest.Actor.Index": noArg,
+		"schedtest.History.Begin": "needs CompileLinear, and no code can read a History", "schedtest.History.End": "needs CompileLinear, and no code can read a History",
+		"sync.Pool.Get": "needs ModelConfig.Pools, and counts as one that writes", "sync.Pool.Put": "needs ModelConfig.Pools, and keeps the other argument as it is",
+		"syscall.Errno.Error": plain, "syscall.Errno.Timeout": plain, "syscall.Errno.Temporary": plain,
+		"syscall.Errno.Is": "calls errors.Is, which is tested", "time.Now": noArg, "time.Since": plain, "time.Until": plain,
 	}
-	first := map[string]string{"sync.Pool.Put": "keeps the other argument as it is"}
-	second := map[string]string{"errors.As": "the target", "libmodel.asBuiltin": "the target", "libmodel.assignError": "the target"}
-	for name, op := range intrinsics {
-		want := [2]bool{none[name] == "" && second[name] == "", none[name] == "" && first[name] == ""}
-		switch {
-		case op.has(computes | computesPlain):
-			want = [2]bool{}
-		case strings.HasPrefix(name, "atomic."):
-			want = [2]bool{!strings.HasPrefix(name, "atomic.Load"), false}
+	for _, functions := range []map[string]wordFunc{stringFunctions, bitFunctions, floatFunctions} {
+		for name := range functions {
+			if name != "strings.Join" {
+				untested[name] = plain
+			}
 		}
-		if got := [2]bool{op.writes(0), op.writes(1)}; got != want {
-			t.Errorf("%s stores through its first two arguments: %v, want %v", name, got, want)
+	}
+	tested := map[string]bool{}
+	var mu sync.Mutex // the crosscheck of Compile runs handlers on several workers
+	for name, op := range intrinsics {
+		if strings.HasPrefix(name, "time.Time.") || strings.HasPrefix(name, "time.Duration.") {
+			untested[name] = plain
+		}
+		run := op.run
+		op.run = func(v *Executor, how behavior, c *ssa.CallCommon, a words) (int64, outcome) {
+			if v.mode != inActor && v.mode != inContract || v.fixedEnd == 0 || c == nil {
+				return run(v, how, c, a)
+			}
+			mu.Lock()
+			tested[name] = true
+			mu.Unlock()
+			before := make([]int64, v.fixedEnd)
+			v.readWords(0, before)
+			var expected []extent
+			for i, x := range c.Args {
+				if op.writes(i) {
+					expected = append(expected, argumentWords(v, x.Type(), v.eval(x))...)
+				}
+			}
+			x, out := run(v, how, c, a)
+			for addr, old := range before {
+				at := int64(addr)
+				if at == 0 || v.load(at) == old || slices.ContainsFunc(expected, func(e extent) bool { return at >= e.from && at < e.to }) {
+					continue
+				}
+				if obj := v.objectAt(at); obj != nil && !modelOnly(obj.elem, at-obj.base) {
+					t.Errorf("%s changes word %d of a %s that setup made", name, at-obj.base, obj.elem)
+				}
+			}
+			return x, out
+		}
+		defer func() { op.run = run }()
+	}
+	play := func(m Machine[ModelState]) error {
+		state := m.Initial
+		for range 200 {
+			if err := m.Check(state); err != nil {
+				return err
+			}
+			actor := -1
+			for i := range m.Actors {
+				if _, n := m.Offer(state, i); n > 0 {
+					actor = i
+				}
+			}
+			if actor < 0 {
+				return nil
+			}
+			state = m.Resume(state, Choice{Actor: actor})
+		}
+		return errors.New("the program does not end")
+	}
+	m, err := Compile(intrinsicArguments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := play(m); err != nil {
+		t.Fatal(err)
+	}
+	for name, op := range intrinsics {
+		if tested[name] || untested[name] != "" || op.registers() {
+			continue
+		}
+		if repeated(name) {
+			untested[name] = handler
+			continue
+		}
+		m, err := CompileCase([2]string{name, "call"}, intrinsicOps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		play(m) // some of them fail or block for good
+	}
+	for name, op := range intrinsics {
+		switch listed := untested[name] != ""; {
+		case op.registers():
+		case !tested[name] && !listed:
+			t.Errorf("%s: call it in intrinsicArguments or say in untested why not", name)
+		case tested[name] && listed && untested[name] != handler:
+			t.Logf("%s runs, but untested says that it %s", name, untested[name])
 		}
 	}
 }
