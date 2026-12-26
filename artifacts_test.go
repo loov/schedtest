@@ -152,7 +152,7 @@ func TestReplayBound(t *testing.T) {
 		*opts.PreemptionBound = 99
 		rerun(t, f, func(o Options) (Stats, error) { return Explore(t, setup, o) })
 		src, err := f.ReplayOptions()
-		if err != nil || src != fmt.Sprintf(`schedtest.Options{Schedule:"0",MaxSteps:1,PreemptionBound:&[]int{%d}[0]}`, bound) {
+		if err != nil || src != fmt.Sprintf(`func()schedtest.Options{bound:=%d;return schedtest.Options{Schedule:"0",MaxSteps:1,PreemptionBound:&bound}}()`, bound) {
 			t.Errorf("bound %d: %s, %v", bound, src, err)
 		}
 	}

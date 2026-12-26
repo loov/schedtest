@@ -10,13 +10,13 @@ import (
 	"github.com/loov/schedtest"
 )
 
-func TestRegressionShadowedNew(t *testing.T) {
+func TestRegressionShadowedBuiltins(t *testing.T) {
 	dir := docModule(t)
 	const pkg = `package demo
 import ("testing"; "github.com/loov/schedtest")
-func new(int) *int { return nil }
+func new[T any](T) *T { return nil }
 type plan struct{}
-func constructor() plan { return plan{} }
+func int() plan { return plan{} }
 func (plan) Test(t *testing.T, opts schedtest.Options) {
 	if opts.PreemptionBound == nil || *opts.PreemptionBound != 0 { t.Fatal("lost bound") }
 }
@@ -29,7 +29,7 @@ func (plan) Test(t *testing.T, opts schedtest.Options) {
 	if !ok {
 		t.Fatal(err)
 	}
-	if err := f.WriteRegression(&src, "demo", "TestFound", "constructor"); err != nil {
+	if err := f.WriteRegression(&src, "demo", "TestFound", "int"); err != nil {
 		t.Fatal(err)
 	}
 	for name, data := range map[string]string{"plan_test.go": pkg, "found_test.go": src.String()} {

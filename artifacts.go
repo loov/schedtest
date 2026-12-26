@@ -229,7 +229,7 @@ func needsFairActions(cause error) bool {
 	return ok && p.responseCheck || progressFailure(cause)
 }
 
-// ReplayOptions returns an Options literal in Go source that replays the
+// ReplayOptions returns an Options expression in Go source that replays the
 // shortest known failing schedule under the options that made it fail. Use it
 // to generate a regression test that WriteRegression and WriteScenario do not
 // cover. A FairActions callback has no source. Omitting it can turn a
@@ -258,10 +258,6 @@ func (f *Failure) ReplayOptions() (string, error) {
 		steps = int(limit)
 	}
 	opts := fmt.Sprintf("schedtest.Options{Schedule:%q,MaxSteps:%d", Schedule(path), steps)
-	if f.nativeBound != nil {
-		// A package function named new could silently return a nil bound.
-		opts += fmt.Sprintf(",PreemptionBound:&[]int{%d}[0]", *f.nativeBound)
-	}
 	if f.nativeAudit {
 		opts += ",Audit:" + gosource.Bool(true)
 	}
@@ -270,6 +266,10 @@ func (f *Failure) ReplayOptions() (string, error) {
 	}
 	if f.weakFair {
 		opts += ",WeakFair:" + gosource.Bool(true)
+	}
+	if f.nativeBound != nil {
+		// Both new and int can be shadowed in the destination package.
+		return fmt.Sprintf("func()schedtest.Options{bound:=%d;return %s,PreemptionBound:&bound}}()", *f.nativeBound, opts), nil
 	}
 	return opts + "}", nil
 }
