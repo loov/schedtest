@@ -144,6 +144,7 @@ func TestCompactPanicGraph(t *testing.T) {
 		{"separate", separate, separate, true, false},
 		{"separate leaves", separate, errors.Join(privatePanic, io.EOF), false, true},
 		{"slice", []func(){f}, []func(){f}, false, true},
+		{"nan keys", map[float64]int{math.NaN(): 1}, map[float64]int{math.NaN(): 1}, false, true},
 		{"nan", []float64{math.NaN()}, []float64{math.NaN()}, false, true},
 		{"map", map[string]func(){"f": f}, map[string]func(){"f": f}, false, true},
 		{"array", [1]any{f}, [1]any{f}, false, true},
@@ -258,5 +259,26 @@ func TestPanicMapSibling(t *testing.T) {
 	}
 	if match, err := comparePanics([]any{x["keys"], x["first"]}, []any{y["keys"], y["first"]}); !match || err != nil {
 		t.Fatalf("ordered: match %t, %v", match, err)
+	}
+}
+
+// TestNaNKeyMismatch checks the map comparison directly. Native projection
+// would compare the failure to its own full-copy replay first, which is
+// inconclusive if both runs encounter a NaN key.
+func TestNaNKeyMismatch(t *testing.T) {
+	type key struct {
+		n float64
+		p *int
+	}
+	for _, pair := range [][2]any{
+		{map[float64]int{math.NaN(): 1}, map[float64]int{1: 1}},
+		{map[any]int{key{math.NaN(), nil}: 1, 2: 2}, map[any]int{key{}: 1, 2: 2}},
+		{map[key]int{{math.NaN(), new(int)}: 1}, map[key]int{{0, new(int)}: 1}},
+	} {
+		for i, x := range pair {
+			if match, err := comparePanics(x, pair[1-i]); match || err != nil {
+				t.Errorf("%T order %d: match %t, %v", x, i, match, err)
+			}
+		}
 	}
 }

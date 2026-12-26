@@ -127,8 +127,8 @@ func compareValues(a, b any, inconclusive error) (bool, error) {
 		value := e.x.MapIndex(e.key)
 		keys := e.y.MapRange()
 		for keys.Next() {
-			if e.x.MapIndex(keys.Key()).IsValid() {
-				continue // already matched directly
+			if !keys.Key().Equal(keys.Key()) || e.x.MapIndex(keys.Key()).IsValid() {
+				continue // unmatchable or already matched directly
 			}
 			if trials == 0 {
 				g.unknown = true
@@ -231,10 +231,12 @@ func compareValues(a, b any, inconclusive error) (bool, error) {
 			// Bind all shared keys before trying fresh pointers. Otherwise
 			// iteration order can make a unique match look ambiguous.
 			var missing []reflect.Value
+			nanKeys := 0
 			it := x.MapRange()
 			for it.Next() {
 				key := it.Key()
 				if !key.Equal(key) {
+					nanKeys++
 					g.unknown = true
 					continue
 				}
@@ -260,6 +262,17 @@ func compareValues(a, b any, inconclusive error) (bool, error) {
 				}
 				// Bind pointer keys too. They can alias the values.
 				if !equal(key, other) || !equal(it.Value(), value) {
+					return false
+				}
+			}
+			// A NaN key cannot account for an ordinary key on the other side.
+			if nanKeys > 0 {
+				for keys := y.MapRange(); keys.Next(); {
+					if !keys.Key().Equal(keys.Key()) {
+						nanKeys--
+					}
+				}
+				if nanKeys != 0 {
 					return false
 				}
 			}
