@@ -43,9 +43,14 @@ func TestStudyBenchmarks(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log("results in", out)
+	targets := studyTargets
+	fixedOnly := os.Getenv("SCHEDTEST_STUDY_FIXED") != ""
+	if fixedOnly {
+		targets = slices.DeleteFunc(slices.Clone(targets), func(x studyTarget) bool { return !x.fixed })
+	}
 	pkgs := map[string]*ssa.Package{}
 	var w wholeStudy
-	for _, target := range studyTargets {
+	for _, target := range targets {
 		pkg := pkgs[target.dir]
 		if pkg == nil {
 			pkg = studyPackage(t, target.dir)
@@ -62,7 +67,7 @@ func TestStudyBenchmarks(t *testing.T) {
 	var binaries []executable
 	type block struct{ path, src string }
 	blocks := map[string]block{}
-	for _, target := range studyTargets {
+	for _, target := range targets {
 		dir := target.dir
 		pkg := pkgs[dir]
 		path := func(base string) string {
@@ -97,6 +102,9 @@ func TestStudyBenchmarks(t *testing.T) {
 			}
 		}
 		modes := []string{"model", "region", "whole"}
+		if fixedOnly {
+			modes = nil
+		}
 		if target.plan != "" {
 			modes = append(modes, "plan")
 		}
