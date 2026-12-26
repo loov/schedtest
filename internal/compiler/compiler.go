@@ -147,6 +147,7 @@ type source struct {
 	omit      map[string]bool
 	states    []string            // type names from -state
 	imports   map[string]string   // package path by the name generated code uses
+	packages  map[string]string   // declared name of each package in imports, by path
 	scenarios map[string]ast.Node // generated plans by lowercased name
 	fs        *token.FileSet
 	info      types.Info
@@ -229,6 +230,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		return nil, fmt.Errorf("-omit requires -state")
 	}
 	s := source{values: map[string]types.Type{}, imports: map[string]string{"schedtest": "github.com/loov/schedtest", "strconv": "strconv", "time": "time"}, scenarios: map[string]ast.Node{}, Options: o, omit: map[string]bool{}, fs: token.NewFileSet(), functions: make(map[*types.Func]*ast.FuncDecl)}
+	s.packages = map[string]string{"github.com/loov/schedtest": "schedtest", "strconv": "strconv", "time": "time"}
 	for _, v := range names(o.Omit) {
 		s.omit[v] = false
 	}
@@ -426,6 +428,7 @@ func (s *source) qualify(pkg *types.Package) string {
 		name = fmt.Sprintf("%s%d", pkg.Name(), i)
 	}
 	s.imports[name] = pkg.Path()
+	s.packages[pkg.Path()] = pkg.Name()
 	return name
 }
 
@@ -458,7 +461,9 @@ func (s *source) checked(cfg types.Config, file *ast.File, body []byte) ([]byte,
 		if obj := s.pkg.Scope().Lookup(alias); obj != nil {
 			return nil, fmt.Errorf("%v: %s conflicts with the generated import of %q; rename it", s.fs.Position(obj.Pos()), alias, path)
 		}
-		if alias == pathpkg.Base(path) {
+		// The directory can differ from the package name. Leave out the
+		// alias only when both match, so that a reader sees the name too.
+		if alias == s.packages[path] && alias == pathpkg.Base(path) {
 			alias = ""
 		}
 		imports = append(imports, fmt.Sprintf("%s %q", alias, path))

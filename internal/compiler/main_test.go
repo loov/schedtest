@@ -773,6 +773,57 @@ func TestForeignTypes(t *testing.T) {
 	}
 }
 
+// TestForeignPackageNames checks imports of packages whose name differs from
+// the last element of their path, also when that element is the numbered
+// name that the generated code uses.
+func TestForeignPackageNames(t *testing.T) {
+	const actor = `
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ a.Step("read")
+ x := w.X
+ y := w.Y
+ a.Step("write")
+ w.X = x+1
+ w.Y = y+1
+ }
+ //schedtest:scenario Pair Run*2
+`
+	for _, tt := range []struct {
+		name, imports, x, y string
+		want                []string
+	}{
+		{"shared name", `"demo/d/kind"; other "demo/d/x/kind2"`, "kind.K", "other.K", []string{"\t\"demo/d/kind\"", `kind2 "demo/d/x/kind2"`}},
+		{"version suffix", `"demo/d/unit/v2"`, "unit.U", "int", []string{`unit "demo/d/unit/v2"`}},
+		{"dashed directory", `"demo/d/go-unit"`, "unit.U", "int", []string{`unit "demo/d/go-unit"`}},
+		{"plain", `"demo/d/kind"`, "kind.K", "int", []string{"\t\"demo/d/kind\""}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := module(t, map[string]string{
+				"d/kind/k.go":    "package kind\ntype K int\n",
+				"d/x/kind2/k.go": "package kind\ntype K int\n",
+				"d/unit/v2/u.go": "package unit\ntype U int\n",
+				"d/go-unit/u.go": "package unit\ntype U int\n",
+				"actors.go": "package demo\n import (\"github.com/loov/schedtest\"; " + tt.imports + ")\n" +
+					" type World struct{ X " + tt.x + "; Y " + tt.y + " }" + actor,
+			})
+			out := filepath.Join(dir, "gen.go")
+			if err := (Options{}).Generate(filepath.Join(dir, "actors.go"), out); err != nil {
+				t.Fatal(err)
+			}
+			code, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tt.want {
+				if !bytes.Contains(code, []byte(want)) {
+					t.Errorf("no import %s in\n%s", want, code)
+				}
+			}
+		})
+	}
+}
+
 // TestImportConflict checks that a package identifier with the name of a
 // generated import is reported at its declaration.
 func TestImportConflict(t *testing.T) {
