@@ -34,6 +34,24 @@ type sentinelTimeout interface{ Timeout() bool }
 
 func newSentinel(n int) error { return &sentinelBusy{n} }
 
+func nilSentinel[T any]() error { return nil }
+
+func maybeSentinel(yes bool) error {
+	if yes {
+		return &sentinelBusy{}
+	}
+	return nil
+}
+
+var (
+	errSentinelZero     error
+	errSentinelNil      error = nil
+	errSentinelAlias          = errSentinelZero
+	errSentinelNilCall        = nilSentinel[int]()
+	errSentinelMaybe          = maybeSentinel(false)
+	errSentinelTypedNil error = (*sentinelBusy)(nil)
+)
+
 // The model knows only the identity of these variables.
 var (
 	errSentinelBusy error = &sentinelBusy{1}
@@ -89,6 +107,8 @@ var (
 func init() { errSentinelMoved = &sentinelBusy{2} }
 
 var sentinelConfig = schedtest.ModelConfig{Sentinels: []string{
+	"modeltest.errSentinelZero", "modeltest.errSentinelNil", "modeltest.errSentinelAlias",
+	"modeltest.errSentinelNilCall", "modeltest.errSentinelMaybe", "modeltest.errSentinelTypedNil",
 	"modeltest.errSentinelBusy", "modeltest.errSentinelLike", "modeltest.errSentinelWrap", "modeltest.errSentinelCall",
 	"modeltest.errSentinelExtra", "modeltest.errSentinelLiteral", "modeltest.errSentinelNilArgs",
 	"modeltest.errSentinelText", "modeltest.errSentinelErrno", "modeltest.errSentinelMoved",
@@ -231,6 +251,13 @@ func TestSentinelTypes(t *testing.T) {
 
 func sentinelNames() []sentinelCase {
 	return []sentinelCase{
+		{"zero", false, func() bool { return errSentinelZero == nil && nil == errSentinelNil }},
+		{"nil call", false, func() bool { return errSentinelNilCall == nil }},
+		{"nil alias", false, func() bool { return errors.Is(errSentinelAlias, nil) && errors.Is(nil, errSentinelAlias) }},
+		{"nil join", false, func() bool { return errors.Join(errSentinelNil, errSentinelZero) == nil }},
+		{"typed nil", false, func() bool { return errSentinelTypedNil != nil && !errors.Is(errSentinelTypedNil, nil) }},
+		{"maybe nil", true, func() bool { return errSentinelMaybe == nil }},
+		{"maybe nil is", true, func() bool { return errors.Is(nil, errSentinelMaybe) }},
 		{"alias", false, func() bool { return errAliasBusy == errSentinelBusy && !(errSentinelBusy != errAliasBusy) }},
 		{"chain", false, func() bool { return errAliasChain == errSentinelBusy && errAliasChain == errAliasBusy }},
 		{"other package", false, func() bool {

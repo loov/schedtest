@@ -35,6 +35,14 @@ func (v *Executor) sentinel(g *ssa.Global) int64 {
 	if g.Pkg.Pkg.Path() == "os" && g.Name() == "ErrDeadlineExceeded" {
 		return osDeadlineExceeded
 	}
+	// Every consumer, including compiled nil comparisons, must see
+	// zero for a nil interface. Never give it a nonzero identity.
+	if value.presence == nilSentinel {
+		return 0
+	}
+	if known && value.typ == nil && value.presence != nonNilSentinel {
+		panic(limitation(needsValue("whether the error is nil", g)))
+	}
 	if id, ok := v.sentinels[g]; ok {
 		return id
 	}

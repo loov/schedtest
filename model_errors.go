@@ -273,14 +273,25 @@ func needsValue(question string, g *ssa.Global) string {
 	return question + " depends on the value of the sentinel " + g.String() + ", which the model does not know"
 }
 
+// A declaration can prove that an error is non-nil without telling its
+// dynamic type. In particular a helper can return several boxed types.
+type sentinelPresence uint8
+
+const (
+	unknownPresence sentinelPresence = iota
+	nilSentinel
+	nonNilSentinel
+)
+
 // sentinelValue is what the source of an error variable tells about its
 // value at the start of a scenario.
 type sentinelValue struct {
 	// typ is nil if unknown, and stringError for the unexported type that
 	// errors.New returns.
-	typ     types.Type
-	text    string
-	hasText bool
+	typ      types.Type
+	presence sentinelPresence // when typ is unknown
+	text     string
+	hasText  bool
 	// root is the variable that the declaration copies, directly or through
 	// others, or the variable itself.
 	root *ssa.Global
@@ -302,6 +313,10 @@ func (a *analysis) sentinelValue(g *ssa.Global) sentinelValue {
 		} else {
 			x := a.declaration(g)
 			value = declaredValue(x)
+			if init := g.Pkg.Func("init"); x == nil && init != nil && len(init.Blocks) > 0 && preset(g) == "" {
+				// There is no store in a visible initializer.
+				value.presence = nilSentinel
+			}
 			value.root = g
 			if load, ok := x.(*ssa.UnOp); ok && load.Op == token.MUL {
 				// A variable that changes later can have had another value.
@@ -335,6 +350,9 @@ func (a *analysis) declaration(g *ssa.Global) ssa.Value {
 var wrapVerb = regexp.MustCompile(`%[^a-zA-Z%]*w`)
 
 func declaredValue(x ssa.Value) sentinelValue {
+	if nilConst(x) {
+		return sentinelValue{presence: nilSentinel}
+	}
 	switch x := x.(type) {
 	case *ssa.MakeInterface:
 		value := sentinelValue{typ: x.X.Type()}
@@ -348,8 +366,11 @@ func declaredValue(x ssa.Value) sentinelValue {
 		return value
 	case *ssa.Call:
 		fn := x.Call.StaticCallee()
-		if fn == nil || fn.Pkg == nil {
+		if fn == nil {
 			break
+		}
+		if fn.Pkg == nil {
+			return sentinelValue{presence: returnedError(fn)}
 		}
 		format, constant := constantText(x.Call.Args)
 		switch fn.Pkg.Pkg.Path() + "." + fn.Name() {
@@ -363,9 +384,38 @@ func declaredValue(x ssa.Value) sentinelValue {
 				literal := !strings.Contains(format, "%") && nilConst(x.Call.Args[1])
 				return sentinelValue{typ: stringError, text: format, hasText: literal, fresh: true}
 			}
+			return sentinelValue{presence: nonNilSentinel}
 		}
+		return sentinelValue{presence: returnedError(fn)}
 	}
 	return sentinelValue{}
+}
+
+// returnedError recognizes helpers whose exits all return nil, or all
+// put concrete values in the error interface. A typed nil also puts a
+// concrete type in the interface.
+func returnedError(fn *ssa.Function) sentinelPresence {
+	buildPackage(fn)
+	var result sentinelPresence
+	for _, block := range fn.Blocks {
+		ret, ok := block.Instrs[len(block.Instrs)-1].(*ssa.Return)
+		if !ok {
+			continue
+		}
+		var current sentinelPresence
+		if nilConst(ret.Results[0]) {
+			current = nilSentinel
+		} else if _, ok := ret.Results[0].(*ssa.MakeInterface); ok {
+			current = nonNilSentinel
+		} else {
+			return unknownPresence
+		}
+		if result != unknownPresence && result != current {
+			return unknownPresence
+		}
+		result = current
+	}
+	return result
 }
 
 // constantText returns the first argument if it is a constant.

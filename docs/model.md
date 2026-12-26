@@ -568,6 +568,10 @@ An error variable declared with `errors.New` keeps its identity. The
 model rejects it when initialization code or a test changes it. For
 another error that only needs identity comparisons, list its qualified
 name in `ModelConfig.Sentinels`.
+A sentinel declared with no initializer or initialized to nil stays
+nil. A typed nil pointer in an error interface is a non-nil error.
+If the model cannot tell whether a sentinel is nil, reading it fails as
+a model limitation.
 The model keeps only the identity of such an error. Comparing it and
 `errors.Is` with it as the target work. If a type assertion, `errors.As`,
 `errors.Unwrap` or an `Is` method depends on its value, the path fails as
