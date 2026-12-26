@@ -11,6 +11,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/loov/schedtest/internal/command"
 )
 
 // TestVerifyReductions catches a missing dependency between actors that
@@ -799,5 +801,63 @@ func TestVerifyMissedGoals(t *testing.T) {
 	_, err := m.Explore(Options{Verify: true})
 	if goals, ok := err.(missedGoals); !ok || !slices.Equal(goals, missedGoals{"never"}) {
 		t.Fatal(err)
+	}
+}
+
+// A compact transition reaches a failure that Resume cannot reach.
+// Keep the evidence for errors.As, but never use it as a counterexample.
+func TestVerificationDisagreement(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer:  func(s, _ int) (string, int) { return "do", 1 - s },
+		Resume: func(int, Choice) int { return 1 },
+		Check:  func(s int) error { return when(s == 2, Violation("bad")) },
+		Mutation: &Mutation[int]{
+			Offer:  func(s *int, _ int) (string, int) { return "do", 1 - *s },
+			Bind:   func(j *Journal, s *int) { TrackPart(j, s) },
+			Access: func(*int, int) Access { return Access{} },
+			Apply:  func(s *int, _ Choice) { *s = 2 },
+		},
+	}
+	opts := Options{Compact: true, Verify: true}
+	_, err := m.Explore(opts)
+	if _, ok := errors.AsType[*Failure](err); !ok {
+		t.Fatalf("missing compact failure: %v", err)
+	}
+	suspect := fmt.Errorf("search: %w", err)
+	m.Resume = func(int, Choice) int { return 2 }
+	_, err = m.Explore(opts)
+	valid, ok := err.(*Failure)
+	if !ok {
+		t.Fatalf("missing verified failure: %v", err)
+	}
+	genuine := fmt.Errorf("search: %w", valid)
+	if !valid.Matches(genuine) || valid.Matches(suspect) {
+		t.Error("matching confused a verification disagreement with a failure")
+	}
+
+	previous := command.Current
+	defer func() { command.Current = previous }()
+	dir := t.TempDir()
+	command.Current = command.Request{Reports: dir}
+	change := SourceMutation{"source_mutation_test.go", "want !=" + " 41", "want != 42"}
+	for i, trial := range []error{suspect, genuine} {
+		reportRun(t, opts, Stats{}, trial)
+		if records, err := command.Reported(dir); err != nil || len(records) != i {
+			t.Errorf("CLI recorded %v, %v", records, err)
+		}
+		r, err := change.Run(func(ModelConfig) (Stats, error) { return Stats{}, trial })
+		if trial == suspect {
+			if r.Failure != nil || !errors.Is(err, suspect) {
+				t.Errorf("accepted a disputed mutation: %v, %v", r.Failure, err)
+			}
+		} else if r.Failure != valid || err != nil {
+			t.Errorf("lost a verified mutation: %v, %v", r.Failure, err)
+		}
+	}
+	for _, pair := range [][2]error{{suspect, genuine}, {genuine, suspect}} {
+		input, err := MinimizeInputs(1, func(int) []int { return []int{0} }, func(i int) error { return pair[i] })
+		if input != 1 || !errors.Is(err, pair[1]) {
+			t.Errorf("shrank %v to %d: %v", pair[1], input, err)
+		}
 	}
 }

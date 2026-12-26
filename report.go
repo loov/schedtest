@@ -444,15 +444,24 @@ func withoutStack(err error) string {
 	return fmt.Sprint(err)
 }
 
+// searchFailure excludes failures wrapped as evidence in a verification
+// diagnostic. Those paths may never fail on replay.
+func searchFailure(err error) (*Failure, bool) {
+	if has[*verificationError](err) {
+		return nil, false
+	}
+	return find[*Failure](err)
+}
+
 // Matches reports whether err is a Failure with the same violation,
 // fault, panic, lost wakeup or progress failure as f, or another deadlock.
 // Detail wrapped around a violation, such as a linearizability history,
-// is ignored so a smaller input can match. Errors from invalid options,
-// a Trace callback, misuse of the schedtest API or step limits never match. Unlocking an
-// unlocked Mutex, or calling Cond.Wait without it, fails like sync does
-// and matches as a failure of the code under test.
+// is ignored so a smaller input can match. Errors from verification, invalid
+// options, a Trace callback, misuse of the schedtest API or step limits
+// never match. Unlocking an unlocked Mutex, or calling Cond.Wait without
+// it, fails like sync does and matches as a failure of the code under test.
 func (f *Failure) Matches(err error) bool {
-	other, ok := find[*Failure](err)
+	other, ok := searchFailure(err)
 	return ok && modelFailure(other.Cause) && modelFailure(f.Cause) &&
 		failureSignature(f.Cause) == failureSignature(other.Cause)
 }
@@ -618,7 +627,7 @@ func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run 
 	}
 	search := func(x Case) error { return command.SearchFresh(func() error { return run(x) }) }
 	result := search(input)
-	f, ok := find[*Failure](result)
+	f, ok := searchFailure(result)
 	if !ok || !modelFailure(f.Cause) {
 		return input, result
 	}

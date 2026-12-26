@@ -29,7 +29,7 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 	if o.Profile != nil {
 		t.Logf("schedtest native: %+v", *o.Profile)
 	}
-	f, ok := find[*Failure](err)
+	f, ok := searchFailure(err)
 	if !ok || f.Reproducer() == nil {
 		if err != nil {
 			t.Log("schedtest: no replayable schedule for this failure")

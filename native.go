@@ -32,7 +32,7 @@ type NativeReplay struct {
 // Use only with scenarios that can stop between explicit steps.
 func (m Machine[Snapshot]) ReplayNative(t *testing.T, failure error) (NativeReplay, error) {
 	t.Helper()
-	f, ok := find[*Failure](failure)
+	f, ok := searchFailure(failure)
 	if !ok || m.native == nil {
 		return NativeReplay{}, fmt.Errorf("schedtest: expected a failure from the interpreted runner")
 	}

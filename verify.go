@@ -9,6 +9,16 @@ import (
 	"time"
 )
 
+// A verificationError keeps disputed failures available to errors.As.
+// The schedule of such a failure may pass under ordinary execution.
+type verificationError struct{ error }
+
+func (e *verificationError) Unwrap() error { return e.error }
+
+func verificationErrorf(format string, args ...any) error {
+	return &verificationError{fmt.Errorf(format, args...)}
+}
+
 // verify compares a finite value search with exhaustive execution.
 // Backtracking may skip intermediate states, so it only needs to match
 // terminal outcomes. The probes replace Check and Terminal, so a lane
@@ -93,7 +103,7 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 				return fmt.Errorf("schedtest: exhaustive search needs more than %d steps on a path; raise MaxSteps to verify", o.MaxSteps)
 			}
 			if err == nil {
-				return fmt.Errorf("schedtest: %s missed exhaustive failure: %w", name, baseline)
+				return verificationErrorf("schedtest: %s missed exhaustive failure: %w", name, baseline)
 			}
 			// A model can have several bugs, and a wrong reduction can
 			// report any of them on a path that does not fail. Only an
@@ -101,18 +111,18 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 			// same.
 			same, issue := m.fails(err, baseline, o.MaxSteps)
 			if issue != nil {
-				return fmt.Errorf("%s: %w: %w", name, issue, err)
+				return verificationErrorf("%s: %w: %w", name, issue, err)
 			}
 			if !same {
 				if has[*Failure](err) {
-					return fmt.Errorf("schedtest: %s reported a different failure, which its path does not reproduce without the reduction: %w\nexhaustive: %w", name, err, baseline)
+					return verificationErrorf("schedtest: %s reported a different failure, which its path does not reproduce without the reduction: %w\nexhaustive: %w", name, err, baseline)
 				}
-				return fmt.Errorf("schedtest: %s reported a different failure: %w\nexhaustive: %w", name, err, baseline)
+				return verificationErrorf("schedtest: %s reported a different failure: %w\nexhaustive: %w", name, err, baseline)
 			}
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("schedtest: %s failed but exhaustive search passed: %w", name, err)
+			return verificationErrorf("schedtest: %s failed but exhaustive search passed: %w", name, err)
 		}
 		// Check every key we will use to compare the two searches,
 		// including keys supplied after compilation.
