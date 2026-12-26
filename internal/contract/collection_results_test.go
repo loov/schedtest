@@ -24,3 +24,25 @@ func TestLocalSliceTransfer(t *testing.T) {
 		checkGuardSource(t, src+"for range 1{dst="+tt.set+"};"+tt.call+";clear(a[0]);x.mu.Unlock()", true)
 	}
 }
+
+func TestFreshResults(t *testing.T) {
+	for _, tt := range []struct {
+		name, expr string
+		shared     bool
+	}{
+		{"grow", "slices.Grow(x.a[:1:1],1)", false},
+		{"clip", "slices.Grow(slices.Clip(x.a),2)", false},
+		{"spare", "slices.Grow(x.a,1)", true},
+		{"zero", "slices.Grow(x.a[:1:1],0)", true},
+		{"sequence", "slices.AppendSeq(x.a[:0:0],slices.Values([]int{1}))", false},
+		{"sequence local", "slices.AppendSeq(x.a[:0:0],slices.Values(a))", false},
+		{"sequence spare", "slices.AppendSeq(x.a[:0],slices.Values(a))", true},
+		{"sequence empty", "slices.AppendSeq(x.a[:1:1],slices.Values([]int{}))", true},
+		{"sequence unknown", "slices.AppendSeq(x.a[:1:1],slices.Values(x.a))", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			checkGuardSource(t, transferImports+guardedSlice+"a:=[]int{1};_=a;s:="+tt.expr+";clear(s);x.mu.Unlock()", tt.shared)
+		})
+	}
+	checkGuardSource(t, transferImports+guardedSlice+"rows:=[][]int{x.a};b:=slices.Grow(rows[:1:1],1);clear(b[0]);x.mu.Unlock()", true)
+}

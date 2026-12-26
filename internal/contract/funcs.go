@@ -509,7 +509,7 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 							}
 						}
 						switch {
-						case op == viewOp || op == clipOp || op.writes() && c.keepsStorage(e, op, len(keys)):
+						case op == clipOp || (op == growOp || op.writes()) && c.keepsStorage(e, op, len(keys)):
 							walk(single(e.Args[0]))
 						case op == selectOp:
 							selectElement(single(e.Args[0]), selectValue)
@@ -670,7 +670,7 @@ func (c *Rewriter) sliceStore(call *ast.CallExpr) bool {
 // append has no collection operation and uses otherOp.
 func (c *Rewriter) allocatesOnWrite(call *ast.CallExpr, op collectionOp) bool {
 	switch op {
-	case otherOp, insertOp, appendSeqOp:
+	case otherOp, insertOp, appendSeqOp, growOp:
 	case replaceOp:
 		if len(call.Args) < 3 || !c.sameBound(call.Args[1], call.Args[2]) {
 			return false
@@ -704,8 +704,23 @@ func (c *Rewriter) keepsStorage(call *ast.CallExpr, op collectionOp, indexes int
 		return len(call.Args) == 2
 	case replaceOp:
 		return len(call.Args) == 3
+	case growOp:
+		if len(call.Args) == 2 {
+			n := c.info.Types[call.Args[1]].Value
+			return n == nil || constant.Sign(n) <= 0
+		}
+		return true
 	case appendSeqOp:
-		return true // the iterator may yield nothing
+		// Values captures the slice header. Map entries, by contrast,
+		// can disappear before an iterator starts.
+		if len(call.Args) == 2 {
+			if seq, ok := ast.Unparen(call.Args[1]).(*ast.CallExpr); ok && c.collectionTarget(seq.Fun) == valuesOp {
+				if _, slice := c.info.TypeOf(seq.Args[0]).Underlying().(*types.Slice); slice {
+					return !c.nonemptySlice(seq.Args[0])
+				}
+			}
+		}
+		return true
 	}
 	return len(call.Args) == 1
 }

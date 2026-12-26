@@ -14,7 +14,7 @@ type collectionOp uint8
 
 const (
 	otherOp collectionOp = iota
-	viewOp
+	growOp
 	clipOp
 	cloneOp
 	concatOp
@@ -85,7 +85,7 @@ func collection(fn *types.Func) collectionOp {
 		case lookup("Clip"):
 			return clipOp
 		case lookup("Grow"):
-			return viewOp
+			return growOp
 		case lookup("Clone"), lookup("Repeat"):
 			return cloneOp
 		case lookup("Sort"), lookup("Reverse"), lookup("Compact"), lookup("Delete"):
