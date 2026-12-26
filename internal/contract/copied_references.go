@@ -41,7 +41,7 @@ func (c *Rewriter) storagePaths(source ast.Expr, skip, indexes int, found func([
 		}
 		path := append(fields, suffix...)
 		active[sel] = true
-		c.traceValues(single(sel.X), false, func(base ast.Expr, _ int) {
+		c.traceValues(search{copies: true, found: func(base ast.Expr, _ int) {
 			if t := c.info.TypeOf(base); t != nil {
 				if _, ptr := t.Underlying().(*types.Pointer); ptr {
 					return
@@ -49,7 +49,7 @@ func (c *Rewriter) storagePaths(source ast.Expr, skip, indexes int, found func([
 			}
 			c.guardedPaths(c.info, base, 0, nil, func(p []*types.Var) { found(slices.Concat(p, path)) })
 			copies(base, path)
-		}, nil, true)
+		}}, single(sel.X))
 		delete(active, sel)
 	}
 	copies(source, nil)

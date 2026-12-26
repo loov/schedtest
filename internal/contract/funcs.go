@@ -504,18 +504,43 @@ type callTargets struct {
 // keeps the enclosing selection path for the result of a call, not for
 // the function, which can itself come from an indexed element.
 func (c *Rewriter) sourceValues(root binding, calls bool, found func(ast.Expr, int)) {
-	c.traceValues(root, calls, found, nil, false)
+	c.traceValues(search{calls: calls, found: found}, root)
 }
 
 // dynamicTypes visits the values of concrete type that an interface
 // value x can hold.
 func (c *Rewriter) dynamicTypes(x binding, visit func(binding)) {
-	c.traceValues(x, false, func(ast.Expr, int) {}, visit, false)
+	c.traceValues(search{concrete: visit}, x)
 }
 
-func (c *Rewriter) traceValues(root binding, calls bool, found func(ast.Expr, int), concrete func(binding), copies bool) {
+// search says what traceValues looks for.
+type search struct {
+	calls  bool       // follow functions instead of storage
+	copies bool       // also follow values that share no storage
+	keys   selections // the part of the value to start from
+	// found gets each variable or function on the way and the number of
+	// selections that remain there.
+	found func(ast.Expr, int)
+	// concrete gets the values of concrete type that an interface can
+	// hold. The search does not go beyond them.
+	concrete func(binding)
+	// unbound is called where a value enters the package.
+	unbound func()
+}
+
+func (c *Rewriter) traceValues(s search, root binding) {
+	calls, copies, keys, concrete := s.calls, s.copies, s.keys, s.concrete
+	found := func(x ast.Expr, indexes int) {
+		if s.found != nil {
+			s.found(x, indexes)
+		}
+	}
+	unbound := func() {
+		if s.unbound != nil {
+			s.unbound()
+		}
+	}
 	var walk func(binding)
-	var keys selections
 	// An interface may hold several unrelated functions. Only a source
 	// compatible with the call can supply its parameters or results.
 	var want *types.Signature
@@ -652,7 +677,11 @@ func (c *Rewriter) traceValues(root binding, calls bool, found func(ast.Expr, in
 				if !enter(call) {
 					return
 				}
-				for _, fun := range c.callees(e.Fun) {
+				callees := c.callees(e.Fun)
+				if len(callees) == 0 {
+					unbound()
+				}
+				for _, fun := range callees {
 					if lit, ok := fun.(*ast.FuncLit); ok {
 						if lit.Type != nil { // the synthetic yield has no result storage
 							c.resultValues(lit.Type, lit.Body, b.index, walk)
@@ -665,8 +694,22 @@ func (c *Rewriter) traceValues(root binding, calls bool, found func(ast.Expr, in
 						})
 					} else if fn := c.decls[c.variable(fun)]; fn != nil && fn.Body != nil {
 						c.resultValues(fn.Type, fn.Body, b.index, walk)
-					} else if len(e.Args) > 0 {
+					} else if len(e.Args) == 0 {
+						unbound()
+					} else if views(c.info, fun) {
+						// The first selection of a list of parts picks a part.
+						if len(keys) > 0 || !nestedReference(c.info.TypeOf(e)) {
+							for _, arg := range c.assigned(e.Args) {
+								if t := c.bindingType(arg); t == nil || sharesStorage(t) {
+									walk(arg)
+								}
+							}
+						}
+					} else {
 						op := c.collectionTarget(fun)
+						if op == otherOp {
+							unbound()
+						}
 						if op.transfers() {
 							for _, src := range c.elements[e.Lparen] {
 								element(src.value, src.depth, src.mapKey)
@@ -726,7 +769,9 @@ func (c *Rewriter) traceValues(root binding, calls bool, found func(ast.Expr, in
 					}
 				}
 			}
+			bound := function
 			c.eachField(x, func(pos token.Pos) {
+				bound = bound || len(c.values[pos])+len(c.elements[pos]) > 0
 				if field && !enter(traced{pos: pos, follow: follow}) {
 					return
 				}
@@ -745,6 +790,9 @@ func (c *Rewriter) traceValues(root binding, calls bool, found func(ast.Expr, in
 					}
 				}
 			})
+			if !bound {
+				unbound()
+			}
 		}
 	}
 	walk(root)
@@ -783,6 +831,22 @@ func sharesStorage(t types.Type) bool {
 		return true
 	}
 	return false
+}
+
+// views reports whether fun is a library function that returns a part
+// or a wrapper of its arguments.
+func views(info *types.Info, fun ast.Expr) bool {
+	fn := typeutil.StaticCallee(info, &ast.CallExpr{Fun: fun})
+	if fn == nil || fn.Pkg() == nil {
+		return false
+	}
+	lib := libraryOf(fn.Pkg())
+	return lib != nil && listed(fn, lib.views)
+}
+
+func nestedReference(t types.Type) bool {
+	u, ok := t.Underlying().(elementType)
+	return ok && storedReference(u.Elem())
 }
 
 // A copied struct or array can retain references in any of its parts.

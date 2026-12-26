@@ -101,8 +101,14 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 	info := t.info
 	called := c.calledMethods(x, info)
 	var read ast.Expr
-	part := map[ast.Expr]bool{}   // a longer expression selects part of this value
-	atomic := map[ast.Expr]bool{} // a function of sync/atomic reads this value
+	part := map[ast.Expr]bool{} // a longer expression selects part of this value
+	reads := map[ast.Expr]access{}
+	header := func(x ast.Expr) {
+		x = ast.Unparen(x)
+		if t := info.TypeOf(x); t != nil && sharesStorage(t) {
+			reads[x] = access{header: true}
+		}
+	}
 	indirect := func(x ast.Expr) bool {
 		switch x.(type) {
 		case *ast.StarExpr, *ast.IndexExpr:
@@ -143,8 +149,17 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 					}
 					x = ast.Unparen(index.X)
 				}
-				atomic[x] = true
+				reads[x] = access{atomic: true}
 			}
+			switch typeutil.Callee(info, e) {
+			case types.Universe.Lookup("len"), types.Universe.Lookup("cap"):
+				if _, ok := info.TypeOf(e.Args[0]).Underlying().(*types.Slice); ok {
+					header(e.Args[0])
+				}
+			}
+		case *ast.BinaryExpr:
+			header(e.X)
+			header(e.Y)
 		case *ast.UnaryExpr:
 			if e.Op == token.AND {
 				base(e.X)
@@ -201,7 +216,11 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 		}
 		// The first path is the field, the others lead to it.
 		for i, path := range c.readPaths(info, sel) {
-			if c.guarded.overlaps(path, views, atomic[sel] && i == 0) {
+			how := reads[sel]
+			if i > 0 {
+				how = access{} // the field also leads to other memory
+			}
+			if c.guarded.overlaps(path, views, how) {
 				read = sel
 				return false
 			}
@@ -220,7 +239,7 @@ func (w *guardedWrites) aggregate(t types.Type, views fieldViews) bool {
 	case *types.Struct:
 		for f := range u.Fields() {
 			path := []*types.Var{f.Origin()}
-			if w.overlaps(path, views, false) || w.aggregate(f.Type(), views) {
+			if w.overlaps(path, views, access{}) || w.aggregate(f.Type(), views) {
 				return true
 			}
 		}
@@ -274,13 +293,26 @@ type guardedWrites struct {
 	// atomic holds the writes by functions of sync/atomic. They matter to
 	// a plain read, but not to an atomic one.
 	atomic *guardedWrites
+	// behind holds the writes to what a slice, map, pointer or interface
+	// leads to, which leave that reference itself unchanged.
+	behind *guardedWrites
 }
 
-// overlaps reports whether a write may change the memory at path. The
-// address of an atomic read goes to a function of sync/atomic.
-func (w *guardedWrites) overlaps(path []*types.Var, views fieldViews, atomic bool) bool {
+func newWrites() *guardedWrites {
+	return &guardedWrites{fields: fieldWrites{}, shared: fieldWrites{}}
+}
+
+// access says how an expression reads a variable.
+type access struct {
+	atomic bool // a function of sync/atomic gets the address
+	header bool // it compares a reference or takes the length of a slice
+}
+
+// overlaps reports whether a write may change what the read of path sees.
+func (w *guardedWrites) overlaps(path []*types.Var, views fieldViews, read access) bool {
 	return w.fields.overlaps(path, views.fields) || w.shared.overlaps(path, views.shared) ||
-		!atomic && w.atomic != nil && w.atomic.overlaps(path, views, true)
+		!read.atomic && w.atomic != nil && w.atomic.overlaps(path, views, access{}) ||
+		!read.header && w.behind != nil && w.behind.overlaps(path, views, access{})
 }
 
 // atomicOperand returns the variable whose address call passes to a
@@ -405,12 +437,19 @@ func (v fieldGroups) linkStruct(x, y *types.Struct) {
 // composite literals does not change after construction and needs no
 // guard.
 func (c *Rewriter) guardedFields() *guardedWrites {
-	plain := &guardedWrites{fieldWrites{}, fieldWrites{}, &guardedWrites{fields: fieldWrites{}, shared: fieldWrites{}}}
-	guarded, shared := plain.fields, plain.shared
+	plain := newWrites()
+	plain.atomic, plain.behind = newWrites(), newWrites()
+	into := plain
+	// using records the writes of mark apart from the plain ones.
+	using := func(w *guardedWrites, mark func()) {
+		into = w
+		mark()
+		into = plain
+	}
 	// Keep the remainder of an element path when following its
 	// container back to the field that supplied the storage.
-	aliases := func(container ast.Expr, path []*types.Var) {
-		c.sources(container, false, func(source ast.Expr, indexes int) {
+	aliasesFrom := func(container binding, keys selections, path []*types.Var) {
+		c.traceValues(search{keys: keys, found: func(source ast.Expr, indexes int) {
 			skip := 0
 			t := c.info.TypeOf(source)
 			if sel, ok := ast.Unparen(source).(*ast.SelectorExpr); ok {
@@ -422,23 +461,24 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 			}
 			c.storagePaths(source, skip, indexes, func(base []*types.Var) {
 				fields := append(base, path...)
-				guarded.add(fields)
+				into.fields.add(fields)
 				if t != nil && sharesElement(t, indexes, false) {
-					shared.add(fields)
+					into.shared.add(fields)
 				}
 			})
-		})
+		}}, container)
 	}
+	aliases := func(container ast.Expr, path []*types.Var) { aliasesFrom(single(container), "", path) }
 	atomics := map[*ast.UnaryExpr]bool{}
 	mark := func(x ast.Expr) {
-		c.guardedPaths(c.info, x, 0, aliases, func(path []*types.Var) { guarded.add(path) })
+		c.guardedPaths(c.info, x, 0, aliases, func(path []*types.Var) { into.fields.add(path) })
 		if ptr, ok := ast.Unparen(x).(*ast.StarExpr); ok {
 			// A store through p can change the pointee, but never
 			// writes through the value that it stores there.
 			c.storage(ptr.X, func(source ast.Expr) {
 				c.storagePaths(source, 0, 0, func(path []*types.Var) {
-					guarded.add(path)
-					shared.add(path)
+					into.fields.add(path)
+					into.shared.add(path)
 				})
 			})
 		}
@@ -459,7 +499,7 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 			lock := c.holdsMutex(u)
 			for field := range u.Fields() {
 				if lock {
-					guarded[field.Origin()] = nil
+					plain.fields[field.Origin()] = nil
 				}
 				whole(field.Type())
 			}
@@ -504,9 +544,15 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 			case *ast.CallExpr:
 				if addr := atomicOperand(c.info, n); addr != nil {
 					atomics[addr] = true
-					guarded, shared = plain.atomic.fields, plain.atomic.shared
-					mark(addr.X)
-					guarded, shared = plain.fields, plain.shared
+					using(plain.atomic, func() { mark(addr.X) })
+				}
+				for _, o := range c.opaqueCalls(n) {
+					if collection(o.fn) != otherOp {
+						continue
+					}
+					c.opaqueWrites(&o, func(b binding, keys selections) {
+						using(plain.behind, func() { aliasesFrom(b, keys, nil) })
+					}, whole)
 				}
 				if c.writesElements(n) {
 					elements(n.Args[0])

@@ -344,6 +344,11 @@ Taking the address of a field counts as a write, even if the pointer only
 serves for reads. An address passed directly to a function of `sync/atomic`
 is an exception, so an `ensures` can use `atomic.LoadInt64(&c.n)` when no
 other code writes `c.n`. Reading `c.n` itself stays an error.
+So does passing a slice, map or pointer to a function of another package,
+unless the check knows that the function only reads it, as with
+`bytes.Equal` or `fmt.Println`. A pointer to a struct then stands for all of
+its fields. Comparing a reference or taking the length of a slice is safe
+after such a call, since it cannot change the field itself.
 The check looks at the fields that the `ensures` names, not at those
 that its helpers read. Each pointer, slice or map on the way counts as a
 field of its own, so `c.cur.id` also reads `c.cur`. A function that does

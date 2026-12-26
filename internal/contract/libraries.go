@@ -1,0 +1,149 @@
+package contract
+
+import (
+	"go/types"
+	"strings"
+)
+
+// library describes the functions of a package that the analysis does not
+// see. Its functions never unlock a mutex on their own. A package without
+// an entry could do anything with what it gets.
+//
+// Names are separated by spaces. A method follows its type or a variable
+// of its type, as in Buffer.Write.
+type library struct {
+	// calls names the methods that the package can call on a value passed
+	// to it. The package calls a function only if a parameter is one.
+	calls string
+	// fills says that the package can set the fields of a struct.
+	fills bool
+	// reads lists functions that leave all memory behind their arguments
+	// unchanged and return no reference to it.
+	reads string
+	// writes lists functions that change what the first argument or the
+	// receiver leads to, and only read the others.
+	writes string
+	// views lists functions that only read, but return a part or a
+	// wrapper of an argument.
+	views string
+}
+
+const (
+	streamCalls  = "Read Write Close Seek ReadAt WriteAt ReadFrom WriteTo ReadByte UnreadByte WriteByte ReadRune UnreadRune WriteString"
+	formatCalls  = "Error Format GoString String Read ReadRune Scan UnreadRune Write"
+	contextCalls = "Deadline Done Err Error String Value"
+	encodeCalls  = "Error IsZero MarshalJSON MarshalText Read String UnmarshalJSON UnmarshalText Write"
+)
+
+var libraries = map[string]*library{
+	"": {}, // the Error method of the predeclared error
+	"bufio": {
+		calls:  streamCalls,
+		writes: "Writer.Write Writer.WriteString",
+	},
+	"bytes": {
+		calls: streamCalls,
+		reads: "Clone Compare Contains ContainsAny ContainsFunc ContainsRune Count Equal EqualFold HasPrefix HasSuffix " +
+			"Index IndexAny IndexByte IndexFunc IndexRune Join LastIndex LastIndexAny LastIndexByte LastIndexFunc Map NewReader " +
+			"Repeat Replace ReplaceAll Runes Title ToLower ToLowerSpecial ToTitle ToTitleSpecial ToUpper ToUpperSpecial ToValidUTF8",
+		writes: "Buffer.Write Buffer.WriteString",
+		views: "Cut CutPrefix CutSuffix Fields FieldsFunc FieldsFuncSeq FieldsSeq Lines Split SplitAfter SplitAfterN SplitAfterSeq SplitN SplitSeq " +
+			"Trim TrimFunc TrimLeft TrimLeftFunc TrimPrefix TrimRight TrimRightFunc TrimSpace TrimSuffix",
+	},
+	"cmp":             {},
+	"container/heap":  {calls: "Len Less Pop Push Swap"},
+	"container/list":  {},
+	"container/ring":  {},
+	"context":         {calls: contextCalls, reads: "Cause WithCancel WithCancelCause WithDeadline WithDeadlineCause WithTimeout WithTimeoutCause WithoutCancel"},
+	"crypto/md5":      {reads: "Sum"},
+	"crypto/sha1":     {reads: "Sum"},
+	"crypto/sha256":   {reads: "Sum224 Sum256"},
+	"crypto/sha512":   {reads: "Sum384 Sum512"},
+	"encoding/base64": {calls: streamCalls, reads: "Encoding.EncodeToString"},
+	"encoding/binary": {
+		calls:  streamCalls,
+		fills:  true,
+		reads:  "Size Uvarint Varint " + byteOrder("ByteOrder") + byteOrder("BigEndian") + byteOrder("LittleEndian") + byteOrder("NativeEndian"),
+		writes: "Write",
+	},
+	"encoding/hex":  {calls: streamCalls, reads: "EncodeToString"},
+	"encoding/json": {calls: encodeCalls, fills: true, reads: "Marshal MarshalIndent Valid", writes: "Encoder.Encode"},
+	"errors":        {calls: "As Error Is Unwrap", reads: "Is Join Unwrap"},
+	"fmt": {
+		calls:  formatCalls,
+		reads:  "Errorf Print Printf Println Sprint Sprintf Sprintln",
+		writes: "Fprint Fprintf Fprintln",
+	},
+	"hash":                       {},
+	"hash/adler32":               {reads: "Checksum"},
+	"hash/crc32":                 {reads: "Checksum ChecksumIEEE Update"},
+	"hash/crc64":                 {reads: "Checksum Update"},
+	"hash/fnv":                   {},
+	"hash/maphash":               {reads: "Bytes Comparable String", writes: "Hash.Write"},
+	"io":                         {calls: streamCalls, writes: "WriteString Writer.Write StringWriter.WriteString"},
+	"iter":                       {},
+	"log":                        {calls: formatCalls, reads: "Fatal Fatalf Fatalln Output Panic Panicf Panicln Print Printf Println", writes: "Logger.Fatal Logger.Fatalf Logger.Fatalln Logger.Output Logger.Panic Logger.Panicf Logger.Panicln Logger.Print Logger.Printf Logger.Println"},
+	"log/slog":                   {calls: formatCalls + " " + encodeCalls + " Enabled Handle LogValue WithAttrs WithGroup", reads: "Debug Error Info Log Warn", writes: "Logger.Debug Logger.Error Logger.Info Logger.Log Logger.Warn"},
+	"maps":                       {reads: "Equal"},
+	"math":                       {},
+	"math/bits":                  {},
+	"math/rand":                  {calls: "Int63 Seed Uint64"},
+	"math/rand/v2":               {calls: "Uint64"},
+	"os":                         {reads: "WriteFile", writes: "File.Write File.WriteAt File.WriteString"},
+	"path":                       {reads: "Join"},
+	"path/filepath":              {reads: "Join"},
+	"regexp":                     {calls: "ReadRune", reads: "Match Regexp.FindIndex Regexp.FindSubmatchIndex Regexp.Match"},
+	"runtime":                    {reads: "KeepAlive"},
+	"slices":                     {reads: "BinarySearch Compare Contains Equal Index IsSorted Max Min"},
+	"sort":                       {calls: "Len Less Swap", reads: "Float64sAreSorted IntsAreSorted IsSorted SearchFloat64s SearchInts SearchStrings SliceIsSorted StringsAreSorted", views: "Reverse"},
+	"strconv":                    {},
+	"strings":                    {calls: streamCalls, reads: "Join NewReplacer", writes: "Builder.Write"},
+	"sync":                       {},
+	"sync/atomic":                {},
+	"testing":                    {calls: formatCalls, reads: testMethods("T") + testMethods("B") + testMethods("F") + testMethods("TB")},
+	"time":                       {},
+	"unicode":                    {},
+	"unicode/utf16":              {reads: "Decode"},
+	"unicode/utf8":               {reads: "DecodeLastRune DecodeRune FullRune RuneCount Valid"},
+	"github.com/loov/schedtest":  {},
+	"golang.org/x/sync/errgroup": {calls: contextCalls, reads: "WithContext"},
+}
+
+func methods(typ, names string) string {
+	var b strings.Builder
+	for name := range strings.FieldsSeq(names) {
+		b.WriteString(typ + "." + name + " ")
+	}
+	return b.String()
+}
+
+func testMethods(typ string) string {
+	return methods(typ, "Error Errorf Fatal Fatalf Helper Log Logf Skip Skipf")
+}
+
+func byteOrder(typ string) string { return methods(typ, "Uint16 Uint32 Uint64") }
+
+// libraryOf returns nil for a function that could do anything. The methods
+// that a contract calls on lock state never get here.
+func libraryOf(pkg *types.Package) *library {
+	if pkg == nil {
+		return libraries[""]
+	}
+	return libraries[pkg.Path()]
+}
+
+// listed reports whether names, a list of a library, has fn.
+func listed(fn *types.Func, names string) bool {
+	fn = fn.Origin()
+	for name := range strings.FieldsSeq(names) {
+		name, method, ok := strings.Cut(name, ".")
+		obj := fn.Pkg().Scope().Lookup(name)
+		if ok && obj != nil {
+			obj, _, _ = types.LookupFieldOrMethod(obj.Type(), true, fn.Pkg(), method)
+		}
+		if obj == fn {
+			return true
+		}
+	}
+	return false
+}
