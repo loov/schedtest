@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -192,5 +193,60 @@ func TestBufferedHandoff(t *testing.T) {
 			}
 			schedtest.Check(t, setup, schedtest.Options{Verify: true})
 		})
+	}
+}
+
+func contractChannel[T any](c chan T, op int) bool {
+	switch op {
+	case 0:
+		_, ok := <-c
+		return !ok
+	case 1:
+		private := make(chan int, 1)
+		private <- 1
+	default:
+		select {
+		case <-c:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+//schedtest:requires contractChannel(c, op)
+func requireChannel(c chan int, op int) {}
+
+// Ready operations can run in setup itself, but a contract must
+// reject even a closed-channel read or a write to its own buffer.
+func TestContractChannel(t *testing.T) {
+	type input struct {
+		Op    int
+		Setup bool
+	}
+	for _, setup := range []bool{false, true} {
+		for op := range 3 {
+			m, err := schedtest.CompileCase(input{op, setup}, func(s *schedtest.Scenario, in input) {
+				c := make(chan int)
+				close(c)
+				if !contractChannel(c, in.Op) {
+					panic("setup")
+				}
+				if in.Setup {
+					requireChannel(c, in.Op)
+				}
+				s.Go("check", func(*schedtest.Actor) {
+					if !in.Setup {
+						requireChannel(c, in.Op)
+					}
+				})
+			})
+			if err == nil {
+				_, err = m.Explore(schedtest.Options{})
+			}
+			if err == nil || !strings.Contains(err.Error(), "scheduling point in contract: channel") {
+				t.Errorf("setup %v op %d: %v", setup, op, err)
+			}
+		}
 	}
 }

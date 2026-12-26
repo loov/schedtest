@@ -179,7 +179,7 @@ func (v *Executor) delivered(c endpoint, x int64, ok bool) {
 // communicate offers a channel operation and completes the chosen transfer on
 // resume.
 func (v *Executor) communicate() bool {
-	if !v.runsIn(inSetup) && v.park("channel", communication) {
+	if v.mode != inSetup && v.park("channel", communication) {
 		if v.tracking != nil {
 			v.tracking.Probe = true
 		}
@@ -190,7 +190,7 @@ func (v *Executor) communicate() bool {
 	if len(ready) == 0 {
 		panic("blocked channel operation in setup")
 	}
-	if len(ready) > 1 && v.runsIn(inSetup) {
+	if len(ready) > 1 && v.mode == inSetup {
 		panic(limitation("select with multiple ready cases in setup"))
 	}
 	r := ready[v.variant]
