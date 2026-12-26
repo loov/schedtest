@@ -40,8 +40,8 @@ func directive(text string) (name, args string, ok bool) {
 }
 
 // CheckDirectives rejects comments that look like a directive but that no
-// tool would read, because of a misspelled name or a space after the
-// slashes. Otherwise the check or actor they ask for would be missing
+// tool would read, because of a misspelled name, extra slashes or a space
+// after the slashes. Otherwise the check or actor they ask for would be missing
 // without notice. With a space it can also be prose, so that is an error only
 // where the directive would have an effect.
 func CheckDirectives(fs *token.FileSet, file *ast.File) error {
@@ -85,6 +85,19 @@ func CheckDirectives(fs *token.FileSet, file *ast.File) error {
 				continue
 			}
 			rest := strings.TrimPrefix(c.Text, "//")
+			if more := strings.TrimLeft(rest, "/"); more != rest {
+				// Prose never starts right after the slashes. A directive
+				// commented out as "// //schedtest:" stays off.
+				text := strings.TrimLeft(more, " \t")
+				name, args, ok := directive(text)
+				if ok && text == more && !directives[name] {
+					return unknown(c.Pos(), name)
+				}
+				if ok && directives[name] && (text == more || applies(file, c, name, args)) {
+					return fmt.Errorf("%s: write //schedtest:%s with two slashes", fs.Position(c.Pos()), name)
+				}
+				continue
+			}
 			if text := strings.TrimLeft(rest, " \t"); text != rest {
 				if name, args, ok := directive(text); ok && directives[name] && applies(file, c, name, args) {
 					return fmt.Errorf("%s: write //schedtest:%s without a space after the slashes", fs.Position(c.Pos()), name)
