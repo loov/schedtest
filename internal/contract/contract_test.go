@@ -840,3 +840,16 @@ func (b *box) Set() { b.mu.Lock(); b.n++; `
 		})
 	}
 }
+
+func TestOldTypeSwitchBinding(t *testing.T) {
+	for _, expr := range []string{"old(k)", "old(func() int { return k }())"} {
+		_, err := rewrite(t, "", decls+"//schedtest:ensures func() bool { switch k := any(2).(type) { case int: return "+expr+" == k }; return false }()\nfunc f(k int) {}\n")
+		if err == nil || !strings.Contains(err.Error(), "k has no value on entry") {
+			t.Errorf("%s: got %v", expr, err)
+		}
+	}
+	_, err := rewrite(t, "", decls+"//schedtest:ensures old(func() int { switch k := any(k).(type) { case int: return k }; return 0 }()) == k\nfunc f(k int) {}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+}

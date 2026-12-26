@@ -74,6 +74,7 @@ func (c *Rewriter) typed(parsed ast.Expr, src string, start token.Pos, in scope)
 	t.info = &types.Info{
 		Types:      map[ast.Expr]types.TypeAndValue{},
 		Defs:       map[*ast.Ident]types.Object{},
+		Implicits:  map[ast.Node]types.Object{},
 		Scopes:     map[ast.Node]*types.Scope{},
 		Uses:       map[*ast.Ident]types.Object{},
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
@@ -216,7 +217,7 @@ func (t *typed) oldArguments(fs *token.FileSet) (bool, error) {
 // inner returns an identifier in x that stands for something that a function
 // literal around x declares, or nil.
 func (t *typed) inner(x ast.Expr) *ast.Ident {
-	if len(t.info.Defs) == 0 {
+	if len(t.info.Defs) == 0 && len(t.info.Implicits) == 0 {
 		return nil
 	}
 	var found *ast.Ident
@@ -225,6 +226,13 @@ func (t *typed) inner(x ast.Expr) *ast.Ident {
 	for use, obj := range t.info.Uses {
 		if use.Pos() < x.Pos() || use.Pos() >= x.End() || found != nil && found.Pos() <= use.Pos() {
 			continue
+		}
+		// Each type switch case has its own implicit variable.
+		for clause, decl := range t.info.Implicits {
+			if obj == decl && (clause.Pos() < x.Pos() || clause.Pos() >= x.End()) {
+				found = use
+				break
+			}
 		}
 		for def, decl := range t.info.Defs {
 			if obj == decl && (def.Pos() < x.Pos() || def.Pos() >= x.End()) {
