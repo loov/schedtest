@@ -162,7 +162,7 @@ func (s *nativeReach) operation(n ast.Node) syncOp {
 		if t == nil {
 			return false
 		}
-		return someTerm(t, func(t types.Type) bool {
+		return gosource.SomeTerm(t, func(t types.Type) bool {
 			_, ok := t.(*types.Chan)
 			return ok
 		})
@@ -572,7 +572,7 @@ func (r *nativeReach) from(n ast.Node, mask syncOp, seen map[ast.Node]bool) (fou
 		fn, direct := callee(r.info, n.Fun)
 		_, literal := ast.Unparen(n.Fun).(*ast.FuncLit)
 		if !literal && (!direct || fn.Pkg() != r.pkg) && r.info.Types[n.Fun].IsValue() {
-			someTerm(r.info.TypeOf(n.Fun), func(t types.Type) bool {
+			gosource.SomeTerm(r.info.TypeOf(n.Fun), func(t types.Type) bool {
 				sig, ok := t.(*types.Signature)
 				if !ok {
 					return false
@@ -633,7 +633,7 @@ func (r *nativeReach) assertedMethods(call *ast.CallExpr, direct *types.Func) (f
 	if direct != nil {
 		return r.foreignMethods(call, direct, calleeName(r.info, call.Fun))
 	}
-	someTerm(r.info.TypeOf(call.Fun), func(t types.Type) bool {
+	gosource.SomeTerm(r.info.TypeOf(call.Fun), func(t types.Type) bool {
 		sig, ok := t.(*types.Signature)
 		if !ok {
 			return false
@@ -671,7 +671,7 @@ func (r *nativeReach) function(fn *types.Func, mask syncOp, seen map[ast.Node]bo
 // held is search for a function of type t that a variable or an expression
 // supplies.
 func (r *nativeReach) held(t types.Type, v *types.Var, mask syncOp, seen map[ast.Node]bool) (found reached) {
-	someTerm(t, func(t types.Type) bool {
+	gosource.SomeTerm(t, func(t types.Type) bool {
 		sig, ok := t.(*types.Signature)
 		if !ok || v != nil && r.foreign(v) {
 			return false

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // nativeFile reports whether the file requests native method wrappers.
@@ -178,7 +180,7 @@ func (s *source) actorFunc(x ast.Expr) bool {
 	if t == nil {
 		return false
 	}
-	return someTerm(t, func(t types.Type) bool {
+	return gosource.SomeTerm(t, func(t types.Type) bool {
 		sig, ok := t.(*types.Signature)
 		return ok && takesActor(sig)
 	})

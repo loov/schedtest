@@ -9,6 +9,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // A plan has one world. It inlines the function that a OnceFunc field runs
@@ -551,32 +553,10 @@ func sliceHolds(t types.Type, st *types.Struct) bool {
 	if t == nil {
 		return false
 	}
-	return someTerm(t, func(t types.Type) bool {
+	return gosource.SomeTerm(t, func(t types.Type) bool {
 		sl, ok := t.(*types.Slice)
 		return ok && holds(sl.Elem(), st)
 	})
-}
-
-// someTerm checks the underlying type, including every possible term of a
-// type parameter. A term of an intersected constraint may overapproximate it.
-func someTerm(t types.Type, matches func(types.Type) bool) bool {
-	switch u := t.Underlying().(type) {
-	case *types.Interface:
-		for e := range u.EmbeddedTypes() {
-			if someTerm(e, matches) {
-				return true
-			}
-		}
-	case *types.Union:
-		for term := range u.Terms() {
-			if someTerm(term.Type(), matches) {
-				return true
-			}
-		}
-	default:
-		return matches(u)
-	}
-	return false
 }
 
 // copies returns a place in the package that may copy a value holding st,

@@ -5,6 +5,8 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // confinement checks that a method which the plan calls as written depends
@@ -161,7 +163,7 @@ func (c *confinement) node(n ast.Node, stack []ast.Node) bool {
 			c.refuse(n, "channel receive")
 		}
 	case *ast.RangeStmt:
-		if t := c.info.TypeOf(n.X); t != nil && someTerm(t, func(t types.Type) bool {
+		if t := c.info.TypeOf(n.X); t != nil && gosource.SomeTerm(t, func(t types.Type) bool {
 			_, ok := t.(*types.Map)
 			return ok
 		}) {

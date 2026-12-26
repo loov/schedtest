@@ -234,7 +234,7 @@ func (s *source) foreignArgs(call *ast.CallExpr, fn *types.Func, id *ast.Ident) 
 			given = append(given, t)
 		}
 	}
-	someTerm(s.info.TypeOf(call.Fun), func(t types.Type) bool {
+	gosource.SomeTerm(s.info.TypeOf(call.Fun), func(t types.Type) bool {
 		sig, ok := t.(*types.Signature)
 		if !ok {
 			return false
