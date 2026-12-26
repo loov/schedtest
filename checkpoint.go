@@ -3,6 +3,7 @@ package schedtest
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/gob"
 	"fmt"
 	"strconv"
@@ -11,7 +12,11 @@ import (
 
 // checkpointVersion changes when saved data or the order of choices does. A
 // resumed search has to continue in the order it started with.
-const checkpointVersion = 4
+const checkpointVersion = 5
+
+// checkpointHeader starts the saved bytes, and a SHA-256 sum of everything
+// before it ends them. Versions before 5 had neither.
+const checkpointHeader = "schedtest checkpoint\n"
 
 // Interpreted machine numbers start over in each process.
 var checkpointProcess = rand.Text()
@@ -70,7 +75,8 @@ type branch struct {
 func (c *Checkpoint) Done() bool { return c.done.Load() }
 
 // MarshalBinary serializes the DFS stack and exact visited keys. Only
-// use checkpoints from a trusted source with the same model version.
+// use checkpoints from a trusted source with the same model version. The
+// checksum in the data finds damage, not a deliberate change.
 func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 	if err := c.claim(); err != nil {
 		return nil, err
@@ -84,18 +90,33 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 	if data.Version == 0 {
 		data.ID = c.ID
 	}
-	err := gob.NewEncoder(&buf).Encode(data)
-	return buf.Bytes(), err
+	buf.WriteString(checkpointHeader)
+	if err := gob.NewEncoder(&buf).Encode(data); err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(buf.Bytes())
+	return append(buf.Bytes(), sum[:]...), nil
 }
 
-// UnmarshalBinary restores a checkpoint into a handle with the same ID.
+// UnmarshalBinary restores a checkpoint into a handle with the same ID. It
+// returns an error for damaged data and for data of another version, and
+// then leaves the handle as it was.
 func (c *Checkpoint) UnmarshalBinary(b []byte) error {
 	if err := c.claim(); err != nil {
 		return err
 	}
 	defer c.release()
+	if !bytes.HasPrefix(b, []byte(checkpointHeader)) {
+		return fmt.Errorf("schedtest: incompatible checkpoint: the data has no checkpoint header, an older version may have saved it")
+	}
+	// Damaged keys or frames could decode and resume to a complete result
+	// that skipped states.
+	end := len(b) - sha256.Size
+	if end < len(checkpointHeader) || sha256.Sum256(b[:end]) != [sha256.Size]byte(b[end:]) {
+		return fmt.Errorf("schedtest: checkpoint checksum mismatch, the data is damaged or incomplete")
+	}
 	var d frontier
-	if err := gob.NewDecoder(bytes.NewReader(b)).Decode(&d); err != nil {
+	if err := gob.NewDecoder(bytes.NewReader(b[len(checkpointHeader):end])).Decode(&d); err != nil {
 		return err
 	}
 	if d.Version == 0 && d.ID != "" && d.ID == c.ID {
@@ -106,8 +127,26 @@ func (c *Checkpoint) UnmarshalBinary(b []byte) error {
 	if d.Version != checkpointVersion || c.ID == "" || d.ID != c.ID || d.Hits == nil || d.Seen == nil {
 		return fmt.Errorf("schedtest: incompatible checkpoint")
 	}
+	for i, f := range d.Frames {
+		if !f.valid() {
+			return fmt.Errorf("schedtest: invalid checkpoint: step %d is outside the choices saved for it", i+1)
+		}
+	}
 	c.data = d
 	return nil
+}
+
+// valid reports whether a saved cursor points at one of its choices. A search
+// that stops leaves no other kind.
+func (f *cursor) valid() bool {
+	for _, a := range f.Choices {
+		c := a.Choice
+		clock := c.Actor == -1 && c.Delay > 0 && c.Variant == 0 && a.Count == 1
+		if actor := c.Actor >= 0 && c.Delay == 0 && c.Variant >= 0 && a.Count > 0; !actor && !clock {
+			return false
+		}
+	}
+	return 0 <= f.Pick && f.Pick < len(f.Choices) && 0 <= f.Variant && f.Variant < f.Choices[f.Pick].Count
 }
 
 // claim takes the checkpoint for one search or serialization.
