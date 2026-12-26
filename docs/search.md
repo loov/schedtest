@@ -201,6 +201,8 @@ Use one worker. You can combine Compact with Symmetry. On small inputs,
 set `Audit: true` to check offered choices, transitions, incremental
 hashes and rollback against copied states. For a handwritten journal,
 call `Touch` on every changed index or leave the field for a full scan.
+One `Touch` turns off the scan of that field for the step. A changed index
+without its own call can then hide states, which only `Audit` reports.
 
 ### Equivalent actors and independent steps
 

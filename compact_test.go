@@ -113,6 +113,66 @@ func TestIndexedJournal(t *testing.T) {
 	}
 }
 
+// TestAuditMissedTouch checks what happens to a step that changes two array
+// elements and calls Touch for only one. The journal then does not rescan the
+// array, so a plain search can take different states for the same one. Audit
+// has to report it. Touching both or neither is correct.
+func TestAuditMissedTouch(t *testing.T) {
+	type state struct {
+		Data [4]int
+		Done bool
+	}
+	for _, tt := range []struct {
+		name    string
+		touched []int
+		missed  bool
+	}{
+		{"both", []int{0, 2}, false},
+		{"twice", []int{2, 0, 2}, false},
+		{"neither", nil, false},
+		{"first", []int{0}, true},
+		{"second", []int{2}, true},
+		{"unchanged element", []int{1}, true},
+	} {
+		m := Machine[state]{Actors: 1,
+			Offer: func(s state, _ int) (string, int) {
+				if s.Done {
+					return "", 0
+				}
+				return "write", 2
+			},
+			// Only the second element tells the variants apart.
+			Resume: func(s state, c Choice) state {
+				s.Data[0], s.Data[2], s.Done = 1, 1+c.Variant, true
+				return s
+			},
+		}
+		m.Mutation = &Mutation[state]{
+			Bind:   func(j *Journal, s *state) { TrackArray(j, s.Data[:]); TrackPart(j, &s.Done) },
+			Offer:  func(s *state, i int) (string, int) { return m.Offer(*s, i) },
+			Access: func(*state, int) Access { return Access{Write: 1} },
+			ApplyTracked: func(s *state, c Choice, j *Journal) {
+				for _, i := range tt.touched {
+					j.Touch(0, i)
+				}
+				*s = m.Resume(*s, c)
+			},
+		}
+		_, err := m.Explore(Options{Compact: true, Audit: true})
+		if !tt.missed {
+			st, plain := m.Explore(Options{Compact: true})
+			if err != nil || plain != nil || st.States != 2 {
+				t.Errorf("%s: %+v, %v, audit %v", tt.name, st, plain, err)
+			}
+			continue
+		}
+		planBug(t, err)
+		if !strings.Contains(err.Error(), "Touch") {
+			t.Errorf("%s: %v", tt.name, err)
+		}
+	}
+}
+
 // TestAuditOmittedChoice checks that the audit detects an enabled step missing
 // from the compact plan.
 func TestAuditOmittedChoice(t *testing.T) {

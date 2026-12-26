@@ -138,6 +138,9 @@ func (j *Journal) audit() error {
 	for i, p := range j.parts {
 		id := p.intern()
 		if id != j.ids[i] {
+			if p.touch != nil {
+				return fmt.Errorf("write to array part %d without Access or without Touch for each index", i)
+			}
 			return fmt.Errorf("undeclared write to part %d", i)
 		}
 		salt := uint64(i) << 32

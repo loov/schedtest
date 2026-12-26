@@ -33,7 +33,10 @@ func TrackArray[Elem comparable](j *Journal, data []Elem) {
 }
 
 // Touch marks an index changed by ApplyTracked. Call it for every changed
-// index in the field, or skip all calls for that field to rescan it.
+// index in the field, or skip all calls for that field to rescan it. After
+// one call the search does not look at the other elements in that step, so a
+// change without its own call can merge different states. Options.Audit
+// reports such a change.
 func (j *Journal) Touch(field, index int) {
 	if j != nil && j.parts[field].touch != nil {
 		j.parts[field].touch(index)
