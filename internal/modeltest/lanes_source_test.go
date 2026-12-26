@@ -241,6 +241,41 @@ func (r laneSource) invariants() string {
 	return "for " + loop + " { " + extra + "s.Invariant(func() bool { return " + cond + " }) }"
 }
 
+// bound returns code that writes to one field of a limits, see boundProgram, and
+// the type and the text of a bound that reads one. They can be the same field.
+func (r laneSource) bound() (write, typ, load string) {
+	fields := []string{"pad", "in.pad", "in.n", "in.n", "list[0]", "list[1]", "e.n", "k"}
+	field := fields[r.IntN(len(fields))]
+	typ = "int64"
+	if field == "k" {
+		typ = "code"
+	}
+	load = r.pick("c."+field, "cp."+field, "*func() *"+typ+" { return &c."+field+" }()")
+	if r.IntN(3) == 0 {
+		field, _, _ = strings.Cut(fields[r.IntN(len(fields))], "[")
+	}
+	owner := r.pick("c", "cp", "m[0]", "m[0]", "m[0]", "func() *limits { return m[0] }()", "(*limits2)(m[0])")
+	ptr := "&" + owner + "." + field
+	switch top, _, _ := strings.Cut(field, "."); {
+	case field == "k":
+		write = r.pick("*P = 0", "put(P, 0)", "errors.As(code(0), P)", "errors.As(fmt.Errorf(\"%w\", code(0)), P)", "func(x any) { errors.As(code(0), x) }(P)")
+	case field == "list":
+		write = r.pick("*P = [2]int64{}", "copy((*P)[:], zero)", "copy((*P)[1:], zero)", "clear((*P)[:])", "_ = append((*P)[:1], 0)", "_ = append((*P)[:0], zero...)",
+			"for i := range *P { (*P)[i] = 0 }", "fill((*P)[:], 0)", "x := (*P)[:]; x[1] = 0")
+	case r.IntN(4) == 0 && top != field:
+		write = strings.ReplaceAll(r.pick("O.in = inner{}", "*(*inner2)(&O.in) = inner2{}", "O.e = &lowered{}", "*O.e = lowered{}", "errors.As(&lowered{}, &O.e)"), "O", owner)
+	default:
+		write = r.pick("*P = 0", "(*P)--", "set(P)", "put(P, 0)", "*(*num64)(P) = 0", "x := P; *x = 0", "for _, x := range []*int64{P} { *x = 0 }",
+			"atomic.AddInt64(P, -1)", "atomic.StoreInt64(P, 0)", "atomic.SwapInt64(P, 0)", "atomic.CompareAndSwapInt64(P, 1, 0)", "atomic.AndInt64(P, 0)")
+	}
+	if r.IntN(12) == 0 {
+		write = "*m[0] = limits{e: &lowered{}}"
+	}
+	around := r.pick("W", "W", "func() { W }()", "func() { defer func() { W }() }()", "for range 1 { W }", "if len(slots) > 0 { W }", "f := func() { W }; f()",
+		"var once sync.Once; once.Do(func() { W })", "done := make(chan bool); go func() { W; close(done) }(); <-done")
+	return strings.ReplaceAll(around, "W", strings.ReplaceAll(write, "P", ptr)), typ, load
+}
+
 // refs returns a call of a function that puts references to the slots together
 // and follows them in order.
 func (r laneSource) refs() string {
@@ -646,6 +681,21 @@ func TestLaneSources(t *testing.T) {
 	}
 	if n := testLaneSources(t, programs, schedtest.ModelConfig{}); n[2] < laneSourceFloor {
 		t.Errorf("symmetry reduces %d programs, want at least %d", n[2], laneSourceFloor)
+	}
+}
+
+// TestLaneBounds writes programs that loop up to a bound and that change a field
+// like it.
+func TestLaneBounds(t *testing.T) {
+	r := laneSource{rand.New(rand.NewPCG(5, 6)), 3}
+	var programs []string
+	for i := range laneSourceRuns {
+		write, typ, load := r.bound()
+		programs = append(programs, fmt.Sprintf(boundProgram, i, write, typ, load))
+	}
+	programs[0] = boundHelpers + programs[0]
+	if n := testLaneSources(t, programs, schedtest.ModelConfig{}); n[0] < laneSourceRuns/2 || n[2] < laneSourceRuns/5 || n[3] > 0 {
+		t.Errorf("%d programs fail, symmetry reduces %d of %d, and the scan accepts %d that it should not", n[0], n[2], n[1], n[3])
 	}
 }
 
