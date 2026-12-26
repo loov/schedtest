@@ -29,9 +29,9 @@ type Overlay struct {
 	// another name that is there to hold them.
 	Skipped map[string]string
 
-	// Outdated holds the paths of schedgen output under another name whose
-	// plans no longer match the source. The error tells why the source
-	// could not be compared, or is nil if the plans differ.
+	// Outdated holds the paths of schedgen output that this run uses
+	// although it no longer matches the source. The error tells why the
+	// source could not be compared, or is nil if the code differs.
 	Outdated map[string]error
 }
 
@@ -94,8 +94,8 @@ func writeOverlay(path string, replace map[string]string) (string, error) {
 
 // generateOverlay stages the generated plans and native wrappers that pkg
 // needs. It returns the name of the custom output that keeps it from
-// generating plans, and adds each custom output of this build that does not
-// match the source to outdated.
+// generating plans, and adds each output of this build that it keeps and that
+// does not match the source to outdated.
 func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, replace map[string]string, outdated map[string]error) (custom string, err error) {
 	data := make(map[string][]byte)
 	needed, native, custom, err := needsOverlay(pkg, data)
@@ -103,8 +103,15 @@ func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, rep
 		return "", err
 	}
 	for _, base := range slices.Concat(pkg.TestGoFiles, pkg.GoFiles) {
-		if base == DefaultOutput || !generatedFile(data[base]) || helpersOnly(data[base]) {
+		if !generatedFile(data[base]) {
 			continue
+		}
+		if helpersOnly(data[base]) {
+			if _, _, ok := parseFlags(data[base]); !ok {
+				continue // no telling which types it was made for
+			}
+		} else if base == DefaultOutput {
+			continue // see below
 		}
 		if current, err := currentPlans(build, pkg, base, data); !current {
 			outdated[filepath.Join(pkg.Dir, base)] = err
@@ -162,16 +169,22 @@ func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, rep
 	}
 	if needed {
 		err = stage(dir, dst, code, replace)
+		delete(outdated, dst)
 	}
 	return custom, err
 }
 
-// currentPlans reports whether the plans in the file base are what schedgen
-// writes now. The file does not record the flags it was made with, so try
-// each input that -in and -tests can select. The error tells why none of
-// them generates plans.
+// currentPlans reports whether the code in the file base is what schedgen
+// writes now. If the file does not record its flags, it was made with the
+// defaults or by an earlier version. Then try each input that -in and -tests
+// can select. The error tells why none of them generates plans.
 func currentPlans(build gosource.Build, pkg gosource.Package, base string, data map[string][]byte) (bool, error) {
 	out := filepath.Join(pkg.Dir, base)
+	if opts, in, ok := recorded(data[base], out); ok {
+		opts.Build = build
+		code, _, err := opts.generate(in, out)
+		return err == nil && sameCode(data[base], code), err
+	}
 	var inputs [][]input
 	var first error
 	for _, tests := range []bool{true, false} {
@@ -203,7 +216,7 @@ func currentPlans(build gosource.Build, pkg gosource.Package, base string, data 
 	for _, files := range inputs {
 		opts := Options{Build: build, Tests: true, output: out}
 		code, err := opts.build(files, pkg.Dir)
-		if err == nil && sameCode(code, data[base]) {
+		if err == nil && sameCode(data[base], code) {
 			return true, nil
 		}
 		differs = differs || err == nil

@@ -891,6 +891,7 @@ func TestOverlayOutdated(t *testing.T) {
 	generate := func(in, out string, tests bool) func() error {
 		return func() error { return (Options{Tests: tests}).Generate(in, out) }
 	}
+	encoders := func() error { return (Options{State: "Box", Omit: "mu"}).Generate(".", "plans_test.go") }
 	edit := func(old, new string) func() error {
 		return func() error {
 			return os.WriteFile("box.go", []byte(strings.Replace(overlayBox, old, new, 1)), 0600)
@@ -915,7 +916,19 @@ func TestOverlayOutdated(t *testing.T) {
 		}}, outdated: "more_test.go"},
 		{name: "removed directive", steps: []func() error{generate(".", "plans_test.go", true), func() error { return os.Remove("box_test.go") }}, outdated: "plans_test.go"},
 		{name: "unsupported now", steps: []func() error{generate(".", "plans_test.go", true), edit("b.n++", "go b.put()")}, outdated: "plans_test.go", err: "box.go:"},
-		{name: "encoders", steps: []func() error{func() error { return (Options{State: "Box", Omit: "mu"}).Generate(".", "plans_test.go") }, edit("n int", "n, m int")}},
+		{name: "encoders", steps: []func() error{encoders, edit("n int", "n, m int")}, outdated: "plans_test.go"},
+		{name: "current encoders", steps: []func() error{encoders, edit("b.n++", "b.n--")}},
+		{name: "encoders replaced by plans", steps: []func() error{func() error { return (Options{State: "Box", Omit: "mu"}).Generate(".", DefaultOutput) }, edit("n int", "n, m int")}},
+		{name: "encoders in use in the default output", files: map[string]string{"box.go": overlayBox, "box_test.go": fill + "var _ = encodeBox\n"}, steps: []func() error{func() error { return (Options{State: "Box", Omit: "mu"}).Generate("box.go", DefaultOutput) }, edit("n int", "n, m int")}, outdated: DefaultOutput},
+		{name: "encoders without flags", steps: []func() error{encoders, func() error {
+			data, err := os.ReadFile("plans_test.go")
+			if err != nil {
+				return err
+			}
+			lines := strings.SplitN(string(data), "\n", 3)
+			return os.WriteFile("plans_test.go", []byte(lines[0]+"\n"+lines[2]), 0600)
+		}, edit("n int", "n, m int")}},
+		{name: "wrappers", steps: []func() error{func() error { return (Options{Native: "Box", Tests: true}).Generate("box.go", "plans_test.go") }, edit("func (b *Box) put", "func (b *Box) Take(){ b.mu.Lock(); b.mu.Unlock() }\nfunc (b *Box) put")}, outdated: "plans_test.go"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			files := tt.files

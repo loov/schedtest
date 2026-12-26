@@ -61,6 +61,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if *verify {
+		// Without flags of its own, -check uses the ones that made the file.
+		given := false
+		flags.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "in":
+				// The directory of the output says nothing new.
+				dir, err := filepath.Abs(filepath.Dir(*out))
+				path, pathErr := filepath.Abs(*in)
+				given = given || err != nil || pathErr != nil || path != dir
+			case "tests", "state", "omit", "native":
+				given = true
+			}
+		})
+		if made, from, ok := compiler.Recorded(*out); ok && !given {
+			opts, *in = made, from
+		}
 		if err := opts.Check(*in, *out); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1

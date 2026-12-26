@@ -55,6 +55,7 @@ type Options struct {
 	report    *strings.Builder
 	rewritten map[string][]byte
 	output    string
+	flags     string // see flagsLine
 
 	// Build selects the files and dependencies.
 	Build gosource.Build
@@ -154,10 +155,15 @@ func (o Options) Check(in, out string) error {
 	return nil
 }
 
-// sameCode compares generated files apart from their line endings.
-func sameCode(a, b []byte) bool {
+// sameCode compares a generated file with new code, apart from the line
+// endings. A file from a version that did not record its flags can still be
+// current.
+func sameCode(current, code []byte) bool {
+	if _, _, ok := parseFlags(current); !ok {
+		code = withoutFlags(code)
+	}
 	crlf, lf := []byte("\r\n"), []byte("\n")
-	return bytes.Equal(bytes.ReplaceAll(a, crlf, lf), bytes.ReplaceAll(b, crlf, lf))
+	return bytes.Equal(bytes.ReplaceAll(current, crlf, lf), bytes.ReplaceAll(code, crlf, lf))
 }
 
 // contents returns the code that Generate writes to out.
@@ -178,7 +184,7 @@ func (o Options) generate(in, out string) ([]byte, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	o.output = out
+	o.output, o.flags = out, o.flagsLine(in, out)
 	code, err := o.build(files, dir)
 	return code, len(files), err
 }
@@ -546,7 +552,11 @@ func (s *source) checked(cfg types.Config, file *ast.File, body []byte) ([]byte,
 		}
 	}
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "%s\n\n%spackage %s\n\n", header, constraint, file.Name)
+	b.WriteString(header + "\n")
+	if s.flags != "" {
+		b.WriteString(s.flags + "\n")
+	}
+	fmt.Fprintf(&b, "\n%spackage %s\n\n", constraint, file.Name)
 	switch len(imports) {
 	case 0:
 	case 1:

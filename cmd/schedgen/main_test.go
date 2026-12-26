@@ -204,6 +204,7 @@ func TestCheck(t *testing.T) {
 		{"-out=plans_test.go"},
 		{"-out=state_test.go", "-state=Box", "-omit=mu"},
 		{"-out=native_test.go", "-native=Box"},
+		{"-out=file_test.go", "-in=box.go", "-state=Box", "-omit=mu", "-tests=false"},
 	} {
 		t.Run(strings.Join(flags, " "), func(t *testing.T) {
 			out := compiler.DefaultOutput
@@ -234,6 +235,28 @@ func TestCheck(t *testing.T) {
 			}
 			check("")
 			current := read(out)
+			// The file records the flags, so -check does without them.
+			var stderr bytes.Buffer
+			for _, in := range []string{"", "."} {
+				args := []string{"-check", "-out=" + out}
+				if in != "" {
+					args = append(args, "-in="+in)
+				}
+				if code := run(args, io.Discard, &stderr); code != 0 {
+					t.Errorf("%q: status %d: %s", args, code, &stderr)
+				}
+			}
+			if code := run([]string{"-check", "-out=" + out, "-state=Box", "-omit=mu,n"}, io.Discard, &stderr); code != 1 || !strings.Contains(stderr.String(), "out of date") {
+				t.Errorf("with other flags: status %d: %s", code, &stderr)
+			}
+			// Earlier versions did not record them.
+			if first, rest, _ := strings.Cut(current, "\n"); strings.HasPrefix(rest, "//schedgen:flags ") {
+				_, rest, _ = strings.Cut(rest, "\n")
+				write(out, first+"\n"+rest)
+				check("")
+			} else if len(flags) > 1 {
+				t.Errorf("the output does not record %q", flags)
+			}
 			write(out, strings.ReplaceAll(current, "\n", "\r\n"))
 			check("")
 			write(out, current+"\n// edited\n")

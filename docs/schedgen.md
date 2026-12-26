@@ -57,15 +57,21 @@ A saved plan does not notice that its source has changed. Until you
 regenerate it, `go test` searches the code as it was, and can pass while
 the current method has a bug. `schedtest explore` generates a new plan on
 each run, unless you keep the plans under another name with `-out`. Then it
-runs the saved plans and prints a warning if they are out of date.
+runs the saved plans and prints a warning if they are out of date. It
+prints the same warning for encoders and native wrappers.
 
 For `go test` in CI, first compare the file with the source. Run this in
-the package directory, with any other flags that your `go:generate` line
-has.
+the package directory, with the `-out` of your `go:generate` line if it
+has one.
 
 ```sh
 go run github.com/loov/schedtest/cmd/schedgen -check
 ```
+
+The second line of the file records the flags that it was made with, unless
+they are the defaults, so `-check` does not need them. If you do pass any,
+it checks against those instead. A file from an earlier version has no such
+line. Pass its flags, or regenerate it.
 
 It writes nothing. If the file is missing or out of date, it names the file
 and exits with status 1.
