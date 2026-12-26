@@ -26,6 +26,10 @@ type library struct {
 	// views lists functions that only read, but return a part or a
 	// wrapper of an argument.
 	views string
+	// results lists functions whose results call only what an argument
+	// holds, such as sync.OnceFunc. Other results can hold a function that
+	// the program stored elsewhere.
+	results string
 }
 
 const (
@@ -56,11 +60,15 @@ var libraries = map[string]*library{
 		views: "Cut CutPrefix CutSuffix Fields FieldsFunc Split SplitAfter SplitAfterN SplitN " +
 			"Trim TrimFunc TrimLeft TrimLeftFunc TrimPrefix TrimRight TrimRightFunc TrimSpace TrimSuffix",
 	},
-	"cmp":             {},
-	"container/heap":  {calls: "Len Less Pop Push Swap"},
-	"container/list":  {},
-	"container/ring":  {},
-	"context":         {calls: contextCalls, reads: "Cause WithCancel WithCancelCause WithDeadline WithDeadlineCause WithTimeout WithTimeoutCause WithoutCancel"},
+	"cmp":            {},
+	"container/heap": {calls: "Len Less Pop Push Swap"},
+	"container/list": {},
+	"container/ring": {},
+	"context": {
+		calls:   contextCalls,
+		reads:   "Cause WithCancel WithCancelCause WithDeadline WithDeadlineCause WithTimeout WithTimeoutCause WithoutCancel",
+		results: "AfterFunc Background TODO WithCancel WithCancelCause WithDeadline WithDeadlineCause WithTimeout WithTimeoutCause",
+	},
 	"crypto/md5":      {reads: "Sum"},
 	"crypto/sha1":     {reads: "Sum"},
 	"crypto/sha256":   {reads: "Sum224 Sum256"},
@@ -103,8 +111,8 @@ var libraries = map[string]*library{
 	"slices":                     {reads: "BinarySearch Compare Contains Equal Index IsSorted Max Min"},
 	"sort":                       {calls: "Len Less Swap", reads: "Float64sAreSorted IntsAreSorted IsSorted SearchFloat64s SearchInts SearchStrings SliceIsSorted StringsAreSorted", views: "Reverse"},
 	"strconv":                    {calls: "Error"},
-	"strings":                    {calls: streamCalls, reads: "Join NewReplacer", writes: "Builder.Write"},
-	"sync":                       {},
+	"strings":                    {calls: streamCalls, reads: "Join NewReplacer", writes: "Builder.Write", results: "FieldsFuncSeq FieldsSeq Lines SplitAfterSeq SplitSeq"},
+	"sync":                       {results: "OnceFunc OnceValue OnceValues"},
 	"sync/atomic":                {reads: "LoadInt32 LoadInt64 LoadPointer LoadUint32 LoadUint64 LoadUintptr"},
 	"testing":                    {calls: formatCalls + " " + errorCalls, reads: testMethods("T") + testMethods("B") + testMethods("F") + testMethods("TB")},
 	"time":                       {calls: "Error"},

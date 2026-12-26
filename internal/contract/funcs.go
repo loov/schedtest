@@ -1527,11 +1527,8 @@ func (f *funcs) knownResult(fn *types.Func) bool {
 	if collection(fn.Origin()).iterator() {
 		return true // the only callback the iterator invokes is yield
 	}
-	pkg := fn.Pkg()
-	if pkg == nil || pkg.Path() != "context" {
-		return false
-	}
-	return pkg.Scope().Lookup("Background") == fn || pkg.Scope().Lookup("TODO") == fn || gosource.CancelConstructor(fn)
+	lib := libraryOf(fn.Pkg())
+	return lib != nil && listed(fn, lib.results)
 }
 
 // run passes to yield the unlock calls that x makes when something calls it,
@@ -1593,6 +1590,9 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 		if f.collectionTarget(f.callable(x.Fun)).iterator() {
 			return // range calls the iterator, not the callbacks it yields
 		}
+		if spawns(typeutil.StaticCallee(f.info, x)) {
+			return // the stop function of context.AfterFunc runs nothing
+		}
 		if f.collectionTarget(f.callable(x.Fun)) == pullOp {
 			// Both functions run the iterator, and next returns its values.
 			f.run(x.Args[0], yield)
@@ -1619,7 +1619,12 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 			f.pending[x] = len(path) + 1
 			defer func() { f.pending[x] = prev }()
 			f.follow(x.Fun, append(slices.Clip(path), value.index), yield)
-			for _, part := range f.assigned(x.Args) {
+			fn := typeutil.StaticCallee(f.info, x)
+			lib := fn != nil && fn.Pkg() != f.pkg && f.knownResult(fn)
+			for i, part := range f.assigned(x.Args) {
+				if lib && !f.passesFunc([]opaqueCall{{fn: fn, lib: libraryOf(fn.Pkg())}}, i) {
+					continue // such as the parent of context.WithCancel
+				}
 				f.followValue(part, path, yield)
 			}
 		}

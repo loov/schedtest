@@ -22,7 +22,7 @@ func TestLibraryNames(t *testing.T) {
 			t.Error(err)
 			continue
 		}
-		for name := range strings.FieldsSeq(lib.reads + " " + lib.writes + " " + lib.views) {
+		for name := range strings.FieldsSeq(lib.reads + " " + lib.writes + " " + lib.views + " " + lib.results) {
 			base, method, ok := strings.Cut(name, ".")
 			obj := pkg.Scope().Lookup(base)
 			if ok && obj != nil {
