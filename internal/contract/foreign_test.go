@@ -26,6 +26,7 @@ func Release(v interface{Release()})bool{v.Release();return true}
 type Releaser=interface{Release()}
 func Release2(v Releaser)bool{return Release(v)}
 func Any[T any](T)bool{return true}
+func Find()any{return nil}
 func Drop(*sync.Mutex)bool{return true}
 func Each(seq func(func([]byte)bool)){for l:=range seq{l[0]=1}}
 func Count()int{return 0}

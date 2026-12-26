@@ -69,3 +69,67 @@ func TestPackageLockReach(t *testing.T) {
 		})
 	}
 }
+
+// The caller of an exported method can use any package variable as the
+// receiver, even if this package calls the method on other objects only.
+func TestUnknownReceivers(t *testing.T) {
+	const put = "s.mu.Lock();hits++;s.mu.Unlock()"
+	for _, tt := range []struct {
+		decl, fn string // everything up to the body
+		body     string
+		want     bool
+	}{
+		{"var Default=&Store{}", "func(s *Store) Put()", put, true},
+		{"var Default Store", "func(s *Store) Put()", put, true},
+		{"var Default=&Store{}", "func(s *Store) Put()", "s.mu.Lock();defer s.mu.Unlock();hits++", true},
+		{"var Default=&Store{}", "func(s *Store) Put()", "s.mu.Lock();hits++;s.unlock()", true},
+		{"var Default=&Store{}", "func(s *Store) Put()", "s.mu.Lock();hits++;f:=s.mu.Unlock;f()", true},
+		{"var Default=&Store{}", "func(s *Store) Put()", "hits++;l:=&s.mu;func(){l.Unlock()}()", true},
+		{"var Default=&Store{}", "func(s *Store) Put()", "for range 2{t:=s;t.mu.Lock();hits++;t.mu.Unlock()}", true},
+		{"var Default=&Store{}", "func Put(s *Store)", put, true},
+		{"var Default=&Store{}", "func put(s *Store)", put, true},
+		{"var Default=&Store{}", "func Put(i Out)", "s:=i.S;" + put, true},
+		{"var Default=&Store{}", "func Put(c chan *Store)", "s:=<-c;" + put, true},
+		{"var Default=&Store{}", "func Put(l ...*Store)", "s:=l[0];" + put, true},
+		{"var Default=&Store{}", "func Put(p any)", "s:=p.(*Store);" + put, true},
+		{"var Default=&Store{}", "func Put(get func()*Store)", "s:=get();" + put, true},
+		{"var Default=&Store{}", "func Put()", "s:=foreign.Find().(*Store);" + put, true},
+		{"var Default Inner", "func Put(s *Store)", put, true},
+		{"var Default=map[string][]*Inner{}", "func Put(s *Store)", put, true},
+		{"var Default putter", "func(s *Store) Put()", put, true},
+		{"var Default any", "func(s *Store) Put()", put, true},
+		{"var Default atomic.Pointer[Store]", "func(s *Store) Put()", put, true},
+		{"var def=&Store{};func Get()*Store{return def}", "func(s *Store) Put()", put, true},
+		{"var def=&Store{};func init(){foreign.Any(def)}", "func(s *Store) Put()", put, true},
+		// Calls here must not hide the ones from elsewhere.
+		{"var Default=&Store{};func use(){new(Store).Put()}", "func(s *Store) Put()", put, true},
+		{"var Default=&Store{};func use(){Put(new(Store))}", "func Put(s *Store)", put, true},
+		{"var Default=&Inner{};func use(){In(&Inner{new(Store)})}", "func In(i *Inner)", "s:=i.store;" + put, true},
+		{"var Default=&Store{};func use(){put(&Out{new(Store)})}", "func put(o *Out)", "s:=o.S;" + put, true},
+		{"var Default=&Store{};func use(){new(Store).Put()};type wrap struct{Store};var w wrap", "func(s *Store) Put()", put, true},
+		{"var Pool=&Gen[int]{};type Gen[T any] struct{mu sync.Mutex;v T}", "func(s *Gen[T]) Put()", put, true},
+
+		{"", "func(s *Store) Put()", put, false},
+		{"var mu sync.Mutex", "func(s *Store) Put()", put, false},
+		{"var Other struct{mu sync.Mutex}", "func(s *Store) Put()", put, false},
+		{"var Default=&unrelated{}", "func(s *Store) Put()", put, false},
+		{"var Err error", "func(s *Store) Put()", put, false},
+		{"var Default=&Store{}", "func(s *Store) Put()", "s.mu.Lock();s.mu.Unlock()", false},
+		{"var Default=&Store{}", "func Put()", "s:=new(Store);" + put, false},
+		{"var Default=&Store{}", "func Put()", "var s Store;" + put, false},
+		{"var def=&Store{};func use(){put(new(Store))}", "func put(s *Store)", put, false},
+		{"var def=&Store{};func use(){(&Store{}).put()}", "func(s *Store) put()", put, false},
+		{"var def=&Store{};func use(){put(&Inner{new(Store)})}", "func put(i *Inner)", "s:=i.store;" + put, false},
+		{"var def=&Store{};func use(){new(own).Put()}", "func(o *own) Put()", "s:=&o.st;" + put, false},
+		{"var Default=&Store{}", "func(o *own) Put()", "s:=o.pool.Get().(*Store);" + put, false},
+		{"var Default=&Store{};func use(){In(&Inner{new(Store)})}", "func In(i *Inner)", "s:=i.store;" + put, false},
+	} {
+		t.Run(tt.decl+" "+tt.fn+" "+tt.body, func(t *testing.T) {
+			src := storeDecls + "type own struct{st Store;pool sync.Pool};type Out struct{S *Store};func(s *Store) unlock(){s.mu.Unlock()}\n" + tt.decl + "\n//schedtest:ensures hits>0\n" + tt.fn + "{"
+			checkGuardSource(t, src+tt.body, tt.want)
+			if tt.want {
+				checkGuardSource(t, src+strings.Replace(tt.body, "hits++", "", 1), false)
+			}
+		})
+	}
+}

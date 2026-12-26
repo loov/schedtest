@@ -60,8 +60,8 @@ func isLock(t types.Type) bool {
 }
 
 // packageLock reports whether the receiver of an unlock can lead back to
-// a package variable. A pointer from outside the package can, but not a
-// lock in a field of some object from there.
+// a package variable. A lock from outside the package can, and so can an
+// object from there if a package variable can hold one of its type.
 func (c *Rewriter) packageLock(sel *ast.SelectorExpr) bool {
 	s := c.info.Selections[sel]
 	direct := s == nil || len(s.Index()) == 1
@@ -74,7 +74,7 @@ func (c *Rewriter) packageLock(sel *ast.SelectorExpr) bool {
 			return
 		}
 		seen[x] = true
-		if c.packageVar(c.info, x) != nil {
+		if c.packageVar(c.info, x) != nil || c.fromOutside(x) && c.heldType(c.info.TypeOf(x)) {
 			found = true
 			return
 		}
@@ -101,6 +101,9 @@ func (c *Rewriter) packageLock(sel *ast.SelectorExpr) bool {
 				// what it holds.
 				made: func(call *ast.CallExpr) {
 					for _, o := range c.opaqueCalls(call) {
+						if o.lib == nil && c.heldType(c.info.TypeOf(call)) {
+							found = true
+						}
 						if o.fn == nil {
 							visit(o.target)
 						}

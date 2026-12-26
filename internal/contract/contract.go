@@ -136,6 +136,10 @@ type Rewriter struct {
 	scopes int        // expressions checked so far, for unique positions
 	// arguments maps type parameters to the types supplied at instantiation.
 	arguments map[*types.TypeParam][]types.Type
+	// open holds the parameters of functions that other packages can call,
+	// see fromOutside.
+	open map[token.Pos]bool
+	held map[types.Type]bool // results of heldType
 	// snapshots holds the variables that snapshots declare, see snapshot.
 	snapshots map[types.Object]bool
 	stubbed   map[string]bool // stubs already added to a file

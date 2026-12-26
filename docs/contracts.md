@@ -343,8 +343,10 @@ includes generic declarations that other packages can instantiate.
 A package variable that a function writes counts as guarded too, but only
 if the function with the `ensures` releases a lock that a package variable
 holds, or may do so. Writes in `init` do not count, except in a function
-literal. The check does not look for a package variable that only the lock
-of some other object guards.
+literal. A lock in an object that the function gets from another package,
+such as the receiver of an exported method, counts if a package variable can
+lead to an object of the same type. The check does not look for a package
+variable that only the lock of some other object guards.
 Taking the address of a field counts as a write, even if the pointer only
 serves for reads. An address passed directly to a function of `sync/atomic`
 is an exception, so an `ensures` can use `atomic.LoadInt64(&c.n)` when no

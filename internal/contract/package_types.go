@@ -1,6 +1,97 @@
 package contract
 
-import "go/types"
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+)
+
+// fromOutside reports whether x names a parameter or a field that code
+// outside the package can set, whatever this package assigns to it.
+func (c *Rewriter) fromOutside(x ast.Expr) bool {
+	id, ok := x.(*ast.Ident)
+	if sel, field := x.(*ast.SelectorExpr); field {
+		id, ok = sel.Sel, true
+	}
+	if !ok {
+		return false
+	}
+	v, ok := c.info.Uses[id].(*types.Var)
+	if !ok {
+		return false
+	}
+	if v.IsField() {
+		return v.Exported()
+	}
+	if v.Kind() != types.ParamVar && v.Kind() != types.RecvVar {
+		return false
+	}
+	if c.open == nil {
+		c.open = map[token.Pos]bool{}
+		for _, fn := range c.decls {
+			if !fn.Name.IsExported() {
+				continue
+			}
+			for _, list := range []*ast.FieldList{fn.Recv, fn.Type.Params} {
+				if list == nil {
+					continue
+				}
+				for _, field := range list.List {
+					for _, name := range field.Names {
+						c.open[name.Pos()] = true
+					}
+				}
+			}
+		}
+	}
+	return c.open[v.Pos()] || len(c.values[v.Pos()])+len(c.elements[v.Pos()]) == 0
+}
+
+// heldType reports whether a package variable can lead to a value that a
+// variable of type t gives access to.
+func (c *Rewriter) heldType(t types.Type) bool {
+	if held, ok := c.held[t]; ok {
+		return held
+	}
+	seen := map[types.Type]bool{}
+	var visit func(types.Type) bool
+	visit = func(t types.Type) bool {
+		if seen[t] {
+			return false
+		}
+		seen[t] = true
+		switch u := t.Underlying().(type) {
+		case *types.Tuple:
+			for v := range u.Variables() {
+				if visit(v.Type()) {
+					return true
+				}
+			}
+		case *types.Map:
+			return visit(u.Key()) || visit(u.Elem())
+		case elementType:
+			return visit(u.Elem())
+		case *types.Signature:
+			return visit(u.Results())
+		case *types.Interface:
+			return c.packageHolds(isLock)
+		case *types.Struct:
+			n, named := types.Unalias(t).(*types.Named)
+			return c.packageHolds(func(other types.Type) bool {
+				if m, ok := types.Unalias(other).(*types.Named); ok && named {
+					return m.Origin() == n.Origin() // the arguments may be parameters
+				}
+				return types.Identical(t, other)
+			})
+		}
+		return false
+	}
+	if c.held == nil {
+		c.held = map[types.Type]bool{}
+	}
+	c.held[t] = visit(t)
+	return c.held[t]
+}
 
 // packageHolds reports whether a package variable can lead to a value
 // whose type match accepts, through any number of references. The value of
