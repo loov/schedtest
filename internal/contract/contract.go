@@ -465,7 +465,7 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		}
 		return name + " " + typ
 	}
-	var oldParams, oldArgs []string
+	var oldParams, oldArgs, constants []string
 	old := func(arg ast.Expr, src, code string, pos token.Pos) (string, error) {
 		t := types.Default(x.info.TypeOf(arg))
 		if !copiesWhole(t) {
@@ -482,6 +482,32 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		name := fmt.Sprintf("schedtest_old%d", r.olds)
 		if err := r.available(x, name, arg.Pos()); err != nil {
 			return "", err
+		}
+		// In a generic method the short declaration below would give
+		// an untyped constant its default type. Keep it a constant so
+		// that the deferred expression supplies its original context.
+		if generic && x.info.Types[arg].Value != nil {
+			constants = append(constants, "const "+name+" = "+r.at(pos)+code+"; ")
+			return name, nil
+		}
+		// A shift with a variable count can also depend on context.
+		// Supply that type only when inference would change it, since
+		// a parameter can hide the type name inside the method.
+		if generic && hasShift(arg) {
+			at := r.visible(x.in)
+			// Infer from the same expression that passed type checking.
+			// The source can include lock methods such as wg.Count that
+			// only exist after substituting their stand-in variables.
+			inferred := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
+			err := types.CheckExpr(token.NewFileSet(), r.pkg, at, arg, inferred)
+			if err != nil || !types.Identical(types.Default(inferred.TypeOf(arg)), t) {
+				spelled = types.TypeString(t, r.qualifier(r.file, &missing))
+				tv, err := types.Eval(token.NewFileSet(), r.pkg, at, spelled)
+				if err != nil || !tv.IsType() || !types.Identical(tv.Type, t) {
+					return "", fmt.Errorf("%s: cannot name the type %s of old(%s) in this method", r.fs.Position(pos), t, src)
+				}
+				code = "(" + spelled + ")(" + code + ")"
+			}
 		}
 		oldParams = append(oldParams, param(name, spelled))
 		oldArgs = append(oldArgs, r.at(pos)+code)
@@ -564,6 +590,9 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		if len(params) > 0 {
 			register = "{ " + strings.Join(params, ", ") + " := " + strings.Join(args, ", ") + "; " + register + " };"
 		}
+		if len(constants) > 0 {
+			register = "{ " + strings.Join(constants, "") + register + " };"
+		}
 	} else {
 		if err := r.available(x, gen, token.NoPos); err != nil {
 			return "", err
@@ -582,6 +611,15 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		register = "if schedtest_contractBegin(" + flag(true) + ") { " + register + " schedtest_contractEnd() };"
 	}
 	return register, nil
+}
+
+func hasShift(x ast.Expr) bool {
+	for node := range ast.Preorder(x) {
+		if op, ok := node.(*ast.BinaryExpr); ok && (op.Op == token.SHL || op.Op == token.SHR) {
+			return true
+		}
+	}
+	return false
 }
 
 // local reports whether cm is in the doc comment of a type declared inside
