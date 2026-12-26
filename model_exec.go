@@ -304,6 +304,14 @@ func (v *Executor) binary(i *ssa.BinOp) int64 {
 		}
 		return x >> n
 	}
+	if y < 0 && (i.Op == token.SHL || i.Op == token.SHR) {
+		// Go obtains the map slot before checking the shift count. SSA
+		// leaves the update after the shift, unreachable on this path.
+		if read, ok := i.X.(*ssa.Lookup); ok && compoundMapUpdate(read, i) {
+			v.update(read.X, read.Index, read)
+		}
+		panic(negativeShift)
+	}
 	if unsigned {
 		switch i.Op {
 		case token.QUO:
@@ -317,9 +325,6 @@ func (v *Executor) binary(i *ssa.BinOp) int64 {
 			}
 			return int64(uint64(x) % uint64(y))
 		case token.SHR:
-			if y < 0 {
-				panic(negativeShift)
-			}
 			return int64(uint64(x) >> y)
 		}
 	}

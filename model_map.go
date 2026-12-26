@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // mapKey selects one of eight dependency bits per map. Whole-map operations
@@ -338,6 +340,21 @@ func (v *Executor) publishMaps() {
 		}
 	}
 	v.mapEdits = nil
+}
+
+// compoundMapUpdate recognizes m[k] op= x. SSA gives the lookup and store
+// the same bracket position only for a compound assignment. Instrumented
+// builds split it into a read and a write, as do division and remainder.
+func compoundMapUpdate(read *ssa.Lookup, op *ssa.BinOp) bool {
+	if op.X != read || op.Op == token.QUO || op.Op == token.REM {
+		return false
+	}
+	for _, ref := range *op.Referrers() {
+		if store, ok := ref.(*ssa.MapUpdate); ok && store.Value == op && store.Pos() == read.Pos() {
+			return !gosource.Instrumented()
+		}
+	}
+	return false
 }
 
 // lookup reads a map element and packs the presence flag for a comma-ok
