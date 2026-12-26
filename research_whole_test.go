@@ -436,8 +436,75 @@ func TestStudyCorpus(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_CORPUS") == "" {
 		t.Skip("set SCHEDTEST_STUDY_CORPUS to compile the Go corpus")
 	}
+	compareStudy(t, runStudyCorpus)
+}
+
+// TestStudyWorkflows runs selected package tests twice. The second test
+// executable prebinds all reachable functions and traps old dispatch
+// before any scenario runs.
+func TestStudyWorkflows(t *testing.T) {
+	if os.Getenv("SCHEDTEST_STUDY_WORKFLOWS") == "" {
+		t.Skip("set SCHEDTEST_STUDY_WORKFLOWS to compare model callers")
+	}
+	compareStudy(t, runStudyWorkflows)
+}
+
+func runStudyWorkflows(t *testing.T, edits map[string]string, label string) map[string]string {
+	t.Helper()
+	buf, err := json.Marshal(map[string]any{"Replace": edits})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "overlay.json")
+	studyWrite(t, file, buf)
+	const pattern = "^Test.*(Case|Linear|History|Script|Overlay|Replac|Shared|Timer|Alias|Suspend|Contract|Replay|Panic|Cancel|Select|Recover|Channel|Mutex|Checkpoint|Reduce|Budget|Inline)"
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-timeout=15m", "-overlay="+file, "-run", pattern, "./internal/modeltest", "./examples/...")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	data, runErr := cmd.Output()
+	dec := json.NewDecoder(bytes.NewReader(data))
+	result := map[string]string{}
+	records := map[string]*strings.Builder{}
+	var passed, skipped int
+	for dec.More() {
+		var ev struct{ Package, Action, Test, Output string }
+		if err := dec.Decode(&ev); err != nil {
+			t.Fatal(err)
+		}
+		key := ev.Package + "/" + ev.Test
+		switch ev.Action {
+		case "output", "build-output":
+			if records[key] == nil {
+				records[key] = new(strings.Builder)
+			}
+			records[key].WriteString(ev.Output)
+		case "fail":
+			if log := records[key]; log != nil {
+				t.Log(key, log.String())
+			}
+		case "skip", "pass":
+			if ev.Test != "" {
+				result[key] = ev.Action
+				if !strings.Contains(ev.Test, "/") {
+					if ev.Action == "pass" {
+						passed++
+					} else {
+						skipped++
+					}
+				}
+			}
+		}
+	}
+	if runErr != nil {
+		t.Fatal(label, runErr, stderr.String())
+	}
+	t.Log(label, "top-level passes", passed, "skips", skipped)
+	return result
+}
+
+func compareStudy(t *testing.T, run func(*testing.T, map[string]string, string) map[string]string) {
 	dir := t.TempDir()
-	reference := runStudyCorpus(t, recordShapes(t, dir), "reference")
+	reference := run(t, recordShapes(t, dir), "reference")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -459,7 +526,7 @@ func TestStudyCorpus(t *testing.T) {
 	if len(w.shapes) == 0 || len(reference) == 0 {
 		t.Fatal("empty corpus")
 	}
-	candidate := runStudyCorpus(t, w.overlay(t), "compiled")
+	candidate := run(t, w.overlay(t), "compiled")
 	if !maps.Equal(reference, candidate) {
 		for k, v := range reference {
 			if candidate[k] != v {

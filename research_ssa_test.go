@@ -65,7 +65,7 @@ func studyBuild(t *testing.T, dir string, src []byte, extra map[string]string) s
 	}
 	studyWrite(t, overlay, b)
 	bin := filepath.Join(tmp, "study.test")
-	cmd := exec.Command("go", "test", "-c", "-overlay="+overlay, "-o", bin, ".")
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-c", "-overlay="+overlay, "-o", bin, ".")
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s\n%s", err, out, src)
@@ -75,7 +75,7 @@ func studyBuild(t *testing.T, dir string, src []byte, extra map[string]string) s
 
 func studyRun(t *testing.T, dir, bin string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command(bin, args...)
+	cmd := exec.CommandContext(t.Context(), bin, args...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {
