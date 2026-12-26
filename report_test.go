@@ -311,6 +311,10 @@ func TestPanicTypeMatches(t *testing.T) {
 			}
 		}
 	}
+	a, b := machine(1).(*Failure).Cause, native("1").(*Failure).Cause
+	if samePanic(a, b) || !samePanic(a, native(1).(*Failure).Cause) {
+		t.Error("samePanic ignores the type")
+	}
 	if a, b := machine(1).(*Failure).Cause, machine("1").(*Failure).Cause; failureSignature(a) != failureSignature(b) {
 		t.Error("the recorded signature changed")
 	}

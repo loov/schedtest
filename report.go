@@ -449,7 +449,7 @@ func failureSignature(err error) string {
 func samePanic(a, b error) bool {
 	p, ok := find[*panicFailure](a)
 	q, both := find[*panicFailure](b)
-	return ok && both && p.message == q.message
+	return ok && both && p.message == q.message && samePanicType(a, b)
 }
 
 // samePanicType reports whether two panics have values of one type, which
