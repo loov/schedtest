@@ -410,3 +410,24 @@ func TestAuditClock(t *testing.T) {
 		}
 	}
 }
+
+// A successful mutation followed by a panic from the reference callback
+// is a disagreement. Repeating the reference only repeats that panic.
+func TestCompactReferencePanic(t *testing.T) {
+	for _, name := range []string{"Offer", "Delay", "Resume"} {
+		t.Run(name, func(t *testing.T) {
+			m := tableMachine()
+			switch name {
+			case "Offer":
+				m.Offer = func(tableState, int) (string, int) { panic("copy only") }
+			case "Delay":
+				m.Delay = func(tableState) time.Duration { panic("copy only") }
+				m.BindObservers(Observers[tableState]{Delay: func(*tableState) time.Duration { return 0 }})
+			case "Resume":
+				m.Resume = func(tableState, Choice) tableState { panic("copy only") }
+			}
+			_, err := m.Explore(Options{Compact: true, Audit: true})
+			planBug(t, err)
+		})
+	}
+}

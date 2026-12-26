@@ -58,11 +58,12 @@ func (x *traversal[S]) planBug(format string, args ...any) error {
 
 // Journal owns the immutable values and undo stack for one traversal.
 type Journal struct {
-	parts []part
-	ids   []uint32
-	hash  uint64
-	undo  []change
-	seen  visited
+	parts     []part
+	ids       []uint32
+	hash      uint64
+	undo      []change
+	seen      visited
+	comparing bool // running the reference after a successful compact operation
 }
 
 // part binds one field or frame to its journal entries and optional index
@@ -163,9 +164,14 @@ func (x *traversal[S]) canonicalKey(s *S, j *Journal) bool {
 
 // compact binds the initial state to a fresh journal and explores it in place.
 func (x *traversal[S]) compact() (err error) {
+	var j Journal
 	// Only a panic that also occurs without the journal has a
 	// replayable path. Trace panics belong to the caller.
 	defer func() {
+		if j.comparing {
+			err = x.planBug("reference panicked after compact operation succeeded: %v", err)
+			return
+		}
 		p, ok := err.(*panicFailure) //nolint:errorlint // Only a panic caught here can be a journal bug.
 		if !ok || x.callback == traceCallback {
 			return
@@ -190,7 +196,6 @@ func (x *traversal[S]) compact() (err error) {
 	defer catchPanic(&err)
 	x.views = x.machine.observers()
 	state := x.machine.Initial
-	var j Journal
 	x.machine.Mutation.Bind(&j, &state)
 	if len(j.ids) < x.machine.Actors {
 		return x.planBug("Bind registered %d parts for %d actor frames", len(j.ids), x.machine.Actors)
@@ -218,7 +223,10 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			c.Actor = -1
 			c.Delay = x.views.Delay(s)
 			if x.opts.Audit {
-				if want := m.Delay(*s); want != c.Delay {
+				j.comparing = true
+				want := m.Delay(*s)
+				j.comparing = false
+				if want != c.Delay {
 					return false, x.planBug("clock offer is %s, expected %s", c.Delay, want)
 				}
 			}
@@ -232,7 +240,10 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			// A negative count is the caller's mistake only if the machine
 			// returns it too.
 			if x.opts.Audit || n < 0 {
-				if name, count := m.Offer(*s, id); name != c.Label || count != n {
+				j.comparing = true
+				name, count := m.Offer(*s, id)
+				j.comparing = false
+				if name != c.Label || count != n {
 					return false, x.planBug("offer for actor %d is %q/%d, expected %q/%d", id, c.Label, n, name, count)
 				}
 			}
@@ -269,8 +280,13 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			} else {
 				ops.Apply(s, c)
 			}
-			if before != nil && m.Resume(*before, c) != *s {
-				return false, x.planBug("mutation differs from Resume")
+			if before != nil {
+				j.comparing = true
+				same := m.Resume(*before, c) == *s
+				j.comparing = false
+				if !same {
+					return false, x.planBug("mutation differs from Resume")
+				}
 			}
 			if x.views.Check != nil {
 				if err := x.views.Check(s); err != nil {
