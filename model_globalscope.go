@@ -256,7 +256,7 @@ type boxedMethod struct {
 	prog   *ssa.Program
 	sel    *types.Selection
 	stored *ssa.Global
-	// contained marks a value that onlyPrinted accepts, so that no hidden
+	// contained marks a value that boxUsage classifies as printed, so that no hidden
 	// call can reach the method.
 	contained bool
 }
@@ -272,7 +272,7 @@ type boxedMethod struct {
 // A method counts when an interface call in the code uses its name. Test
 // code can also hand a value to a library such as net/http, whose calls are
 // not visible. So with test set, every method of a value that the code
-// converts counts, unless onlyPrinted follows the value to its end. So does
+// converts counts, unless boxUsage follows the value to its end. So does
 // every method of an interface value that the code reads or gets from a
 // call, and the methods that fmt looks for.
 func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []*ssa.Function, boxed []boxedMethod) {
@@ -289,7 +289,7 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		}
 		// A helper need not import the global's package to call back
 		// into it through an interface or a type parameter. Follow all
-		// available bodies, as onlyPrinted assumes for helper arguments.
+		// available bodies, as boxUsage assumes for helper arguments.
 		buildPackage(fn)
 		if len(fn.Blocks) == 0 {
 			return
@@ -379,9 +379,11 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 						called[call.Common().Method.Name()] = true
 					}
 					if box, ok := ins.(*ssa.MakeInterface); ok {
-						c := conversion{t: box.X.Type(), addressable: reflected(box, map[ssa.Value]bool{})}
+						c := conversion{t: box.X.Type()}
+						usage := boxUsage(box, c.t, map[ssa.Value]bool{})
+						c.addressable = usage == boxEscapes
 						if test {
-							c.contained = onlyPrinted(box, c.t, map[ssa.Value]bool{})
+							c.contained = usage == boxPrinted
 						} else {
 							c.stored = boxedGlobal(box)
 						}
@@ -425,7 +427,7 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 								reads[x] = true
 								if test && !escapes[x] && types.IsInterface(x.Type().Underlying().(*types.Pointer).Elem()) {
 									load, ok := ins.(*ssa.UnOp)
-									escapes[x] = !ok || !onlyPrinted(load, load.Type(), map[ssa.Value]bool{})
+									escapes[x] = !ok || boxUsage(load, load.Type(), map[ssa.Value]bool{}) != boxPrinted
 								}
 								for _, fn := range s.stored[x] {
 									add(fn)
@@ -468,43 +470,6 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 	return list[:named:named], list[named:], boxed
 }
 
-// reflect.New can make an addressable copy from the type of a value
-// passed to TypeOf or ValueOf, exposing pointer methods too.
-func reflected(x ssa.Value, seen map[ssa.Value]bool) bool {
-	if seen[x] || x.Referrers() == nil {
-		return false
-	}
-	seen[x] = true
-	for _, ref := range *x.Referrers() {
-		switch use := ref.(type) {
-		case *ssa.ChangeInterface:
-			if reflected(use, seen) {
-				return true
-			}
-		case *ssa.Phi:
-			if reflected(use, seen) {
-				return true
-			}
-		case ssa.CallInstruction:
-			call := use.Common()
-			fn := call.StaticCallee()
-			if fn == nil {
-				continue
-			}
-			if fn.Pkg != nil && fn.Pkg.Pkg.Path() == "reflect" && (fn.Name() == "TypeOf" || fn.Name() == "ValueOf") {
-				return true
-			}
-			buildPackage(fn)
-			for i, arg := range call.Args {
-				if arg == x && i < len(fn.Params) && reflected(fn.Params[i], seen) {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
 // boxedGlobal returns the sole destination of a box stored directly
 // in a package variable. For other flows assume the box can escape.
 func boxedGlobal(box *ssa.MakeInterface) *ssa.Global {
@@ -527,74 +492,85 @@ func boxedGlobal(box *ssa.MakeInterface) *ssa.Global {
 	return g
 }
 
-// onlyPrinted reports whether a value of type t that is converted to the
-// interface x stays in loaded code, whose calls reach follows, or goes to
-// functions such as fmt.Println and testing.T.Log. Those call only the
-// methods that reach always counts. x can also be an argument list with
-// that value or the array behind it.
-func onlyPrinted(x ssa.Value, t types.Type, seen map[ssa.Value]bool) bool {
+type boxUse uint8
+
+const (
+	boxPrinted boxUse = iota // only the methods used by formatters
+	boxEncoded               // may also call methods on addressable elements
+	boxEscapes               // can construct pointers with reflect.New
+)
+
+// boxUsage follows a boxed value, including through a variadic argument
+// list. A store or return can expose the type to reflection outside this
+// function. Rule out pointer methods only if every use is known.
+func boxUsage(x ssa.Value, t types.Type, seen map[ssa.Value]bool) boxUse {
 	if seen[x] {
-		return true
+		return boxPrinted
 	}
 	seen[x] = true
 	refs := x.Referrers()
 	if refs == nil {
-		return false
+		return boxEscapes
 	}
+	usage := boxPrinted
+	follow := func(v ssa.Value) { usage = max(usage, boxUsage(v, t, seen)) }
 	for _, ref := range *refs {
 		switch use := ref.(type) {
 		case *ssa.DebugRef, *ssa.BinOp:
 		case *ssa.ChangeInterface:
-			if !onlyPrinted(use, t, seen) {
-				return false
-			}
+			follow(use)
 		case *ssa.Phi:
-			if !onlyPrinted(use, t, seen) {
-				return false
-			}
+			follow(use)
 		case *ssa.Slice:
-			if !onlyPrinted(use, t, seen) {
-				return false
-			}
+			follow(use)
 		case *ssa.TypeAssert:
 			if types.IsInterface(use.AssertedType) {
-				return false
+				return boxEscapes
 			}
 		case *ssa.IndexAddr:
 			// Building the list stores to its elements.
 			for _, ref := range *use.Referrers() {
 				if store, ok := ref.(*ssa.Store); !ok || store.Addr != use {
-					return false
+					return boxEscapes
 				}
 			}
 		case *ssa.Store:
 			elem, ok := use.Addr.(*ssa.IndexAddr)
 			if !ok {
-				return false
+				return boxEscapes
 			}
-			if list, ok := elem.X.(*ssa.Alloc); !ok || !onlyPrinted(list, t, seen) {
-				return false
+			list, ok := elem.X.(*ssa.Alloc)
+			if !ok {
+				return boxEscapes
 			}
+			follow(list)
 		case ssa.CallInstruction:
 			call := use.Common()
 			if prints(call, x, t) || call.IsInvoke() && call.Value == x && !slices.Contains(call.Args, x) {
 				continue
 			}
 			fn := call.StaticCallee()
+			if fn != nil && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "encoding/json" && fn.Name() == "Marshal" {
+				usage = max(usage, boxEncoded)
+				continue
+			}
 			buildPackage(fn)
 			if fn == nil || len(fn.Blocks) == 0 {
-				return false
+				return boxEscapes
 			}
 			for i, arg := range call.Args {
-				if arg == x && !onlyPrinted(fn.Params[i], t, seen) {
-					return false
+				if arg == x {
+					follow(fn.Params[i])
 				}
 			}
 		default:
-			return false
+			return boxEscapes
+		}
+		if usage == boxEscapes {
+			break
 		}
 	}
-	return true
+	return usage
 }
 
 // prints reports whether call only formats the argument list x, which holds

@@ -827,3 +827,38 @@ func TestGlobalReflectedPointer(t *testing.T) {
 		}
 	}
 }
+
+type fromReturn struct{}
+type fromClosure struct{}
+type fromMap struct{}
+type fromGlobal struct{}
+
+var returnWrites, closureWrites, mapWrites, globalWrites int
+
+func (*fromReturn) Touch()  { returnWrites++ }
+func (*fromClosure) Touch() { closureWrites++ }
+func (*fromMap) Touch()     { mapWrites++ }
+func (*fromGlobal) Touch()  { globalWrites++ }
+
+func returnBox[T any](v T) any { return v }
+
+var storedBox any = fromGlobal{}
+
+func TestGlobalReflectedEscape(t *testing.T) {
+	var saved any = fromClosure{}
+	f := func() any { return saved }
+	m := map[int]any{1: fromMap{}}
+	for _, x := range []any{returnBox(fromReturn{}), f(), m[1], storedBox} {
+		reflect.New(reflect.TypeOf(x)).Interface().(interface{ Touch() }).Touch()
+	}
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"returnWrites":  func(s *schedtest.Scenario) { s.Go("op", func(*schedtest.Actor) { _ = returnWrites }) },
+		"closureWrites": func(s *schedtest.Scenario) { s.Go("op", func(*schedtest.Actor) { _ = closureWrites }) },
+		"mapWrites":     func(s *schedtest.Scenario) { s.Go("op", func(*schedtest.Actor) { _ = mapWrites }) },
+		"globalWrites":  func(s *schedtest.Scenario) { s.Go("op", func(*schedtest.Actor) { _ = globalWrites }) },
+	} {
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "modeltest."+name) {
+			t.Errorf("want rejection of %s, got %v", name, err)
+		}
+	}
+}
