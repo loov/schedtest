@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
-	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -31,11 +30,17 @@ type loader struct {
 	dir, module, root string
 	xtest             bool
 	prog              *ssa.Program
-	exports           importer.Lookup
+	exports           *gosource.Exports
 	imports           map[string]*types.Package
 	preload           []string
 	sizes             types.Sizes // of the platform that build selects
 	local             map[string]*ssa.Package
+
+	// contracts holds the position of a contract in each package that
+	// exports listed and that has one, and checked those packages with each
+	// one after its imports.
+	contracts map[string]token.Position
+	checked   []string
 }
 
 // loadPackage loads the selected files as a single SSA package for scenario
@@ -52,7 +57,7 @@ func overlayPath(dir, name string) string {
 }
 
 func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byte) (*ssa.Package, error) {
-	l := &loader{build: meta.Build, dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}}
+	l := &loader{build: meta.Build, dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}, contracts: map[string]token.Position{}}
 	if len(overlay) > 0 {
 		l.overlay = make(map[string][]byte, len(overlay))
 		for name, src := range overlay {
@@ -257,9 +262,7 @@ func (l *loader) Import(path string) (*types.Package, error) {
 		return pkg.Pkg, nil
 	}
 	if sourceLibrary[path] {
-		if prior := l.imports[path]; prior != nil && prior.Scope().Len() != 0 && !slices.Contains(l.preload, path) {
-			l.preload = append(l.preload, path)
-		}
+		l.sourceFirst(path)
 		// The importer's go list call covered this dependency, so this does
 		// not start another one.
 		meta, err := l.build.Resolve(l.dir, path)
@@ -279,15 +282,24 @@ func (l *loader) Import(path string) (*types.Package, error) {
 		return pkg.Pkg, nil
 	}
 	// Scenario helpers run inside the interpreter even across module boundaries.
+	// Export data has no comments, so a package with contracts needs its
+	// source, whatever its module.
+	directive, checked := l.contracts[path]
 	driver := path == "github.com/loov/schedtest/linear" || path == "github.com/loov/schedtest/transport"
 	local := l.module != "" && (path == l.module || strings.HasPrefix(path, l.module+"/"))
-	if driver || local && path != "github.com/loov/schedtest" {
+	if driver || checked || local && path != "github.com/loov/schedtest" {
 		meta, err := l.build.Resolve(l.dir, path)
 		if err != nil {
 			return nil, err
 		}
-		if driver || meta.Module != nil && meta.Module.Path == l.module {
+		if driver || checked || meta.Module != nil && meta.Module.Path == l.module {
+			if checked {
+				l.sourceFirst(path)
+			}
 			if len(meta.CgoFiles) > 0 || len(meta.GoFiles) == 0 {
+				if checked {
+					return nil, fmt.Errorf("%s: model: cannot check the contracts of %s, which uses cgo", directive, path)
+				}
 				return nil, fmt.Errorf("model: cannot load Go source for %s", path)
 			}
 			files := meta.GoFiles
@@ -305,6 +317,9 @@ func (l *loader) Import(path string) (*types.Package, error) {
 				return nil, err
 			}
 			l.local[path] = pkg
+			if checked {
+				l.imports[path] = pkg.Pkg
+			}
 			return pkg.Pkg, nil
 		}
 	}
@@ -314,7 +329,22 @@ func (l *loader) Import(path string) (*types.Package, error) {
 	if pkg := l.imports[path]; pkg != nil && pkg.Complete() {
 		return pkg, nil
 	}
-	f, err := l.exports(path)
+	// A listing that starts here can add packages with contracts, which
+	// have to come before the export data that names their types.
+	if err := l.exports.Find(path); err != nil {
+		return nil, err
+	}
+	if found, err := l.findContracts(); err != nil {
+		return nil, err
+	} else if len(found) > 0 {
+		for _, dep := range found {
+			if _, err := l.Import(dep); err != nil {
+				return nil, err
+			}
+		}
+		return l.Import(path)
+	}
+	f, err := l.exports.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -324,6 +354,34 @@ func (l *loader) Import(path string) (*types.Package, error) {
 		return nil, fmt.Errorf("reading export data for %s: %w", path, err)
 	}
 	return gcexportdata.Read(data, l.prog.Fset, l.imports, path)
+}
+
+// findContracts returns the packages with contracts that exports listed since
+// the last call.
+func (l *loader) findContracts() ([]string, error) {
+	n := len(l.checked)
+	for _, pkg := range l.exports.TakeDeps() {
+		if pkg.Standard {
+			continue
+		}
+		pos, err := pkg.FirstContract(l.dir)
+		if err != nil {
+			return nil, err
+		}
+		if pos.IsValid() {
+			l.contracts[pkg.ImportPath] = pos
+			l.checked = append(l.checked, pkg.ImportPath)
+		}
+	}
+	return l.checked[n:], nil
+}
+
+// sourceFirst asks for another check that loads path first if export data has
+// already given its types another identity.
+func (l *loader) sourceFirst(path string) {
+	if prior := l.imports[path]; prior != nil && prior.Scope().Len() != 0 && !slices.Contains(l.preload, path) {
+		l.preload = append(l.preload, path)
+	}
 }
 
 // exportReader finds the export data in a file that go list -export names.
@@ -395,12 +453,16 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 			path += "_test"
 		}
 		if l.exports == nil {
-			l.exports = l.build.ExportLookup(l.dir, files)
+			l.exports = l.build.Exports(l.dir, files)
+			if _, err := l.findContracts(); err != nil {
+				return nil, err
+			}
 		}
 		l.imports = make(map[string]*types.Package)
 		// libmodel always imports strings (and hence io) and slices.
-		// Load them before export data can give them different types.
-		for _, dep := range append([]string{"strings", "slices"}, l.preload...) {
+		// Load them, and the packages with contracts, before export data
+		// can give them different types.
+		for _, dep := range slices.Concat([]string{"strings", "slices"}, l.preload, l.checked) {
 			if _, err := l.Import(dep); err != nil {
 				return nil, err
 			}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/importer"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"go/version"
@@ -199,6 +200,7 @@ type Package struct {
 	Build                                        Build `json:"-"` // what selected the files
 	Dir, ImportPath                              string
 	Module                                       *struct{ Path, GoVersion string }
+	Standard                                     bool // from the standard library
 	GoFiles, TestGoFiles, XTestGoFiles, CgoFiles []string
 	IgnoredGoFiles                               []string // left out by build constraints
 	Error                                        *struct{ Err string }
@@ -244,7 +246,7 @@ func (b Build) List(dir string) (Package, error) {
 }
 
 // packageFields are the go list fields that fill a Package.
-const packageFields = "Dir,ImportPath,Module,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles,Error,DepsErrors"
+const packageFields = "Dir,ImportPath,Module,Standard,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles,Error,DepsErrors"
 
 // listed holds the packages that an Importer's go list call already
 // described, keyed by build, directory and import path, so Resolve need
@@ -371,58 +373,161 @@ func (b Build) Importer(dir string, fs *token.FileSet, files []*ast.File) types.
 
 // ExportLookup opens compiler export data for the same build as Importer.
 func (b Build) ExportLookup(dir string, files []*ast.File) importer.Lookup {
+	return b.Exports(dir, files).Open
+}
+
+// Exports finds the compiler export data of the packages that a type check
+// imports. It is not safe for concurrent use.
+type Exports struct {
+	build Build
+	dir   string
+	files map[string]string // export data by import path
+	batch error             // from listing the direct imports
+	deps  []Package
+}
+
+// Exports lists what files import, as seen from dir.
+func (b Build) Exports(dir string, files []*ast.File) *Exports {
 	// Ask Go for every direct import in one invocation. A generated
 	// file can introduce an extra import during a later type check.
-	exports := map[string]string{}
-	var batch error
-	args := []string{"-e", "-deps", "-export", "-json=Export," + packageFields}
+	e := &Exports{build: b, dir: dir, files: map[string]string{}}
+	var args []string
 	for _, file := range files {
 		for _, spec := range file.Imports {
 			path, err := strconv.Unquote(spec.Path.Value)
 			if err != nil || path == "" || strings.HasPrefix(path, "-") {
 				continue
 			}
-			if _, ok := exports[path]; !ok {
+			if !slices.Contains(args, path) {
 				args = append(args, path)
-				exports[path] = ""
 			}
 		}
 	}
-	if len(exports) > 0 {
-		data, err := b.goList(dir, args...)
-		batch = err
-		key, keyErr := b.listKey(dir, "")
-		for dec := json.NewDecoder(bytes.NewReader(data)); ; {
-			var pkg struct {
-				Package
-				Export string
-			}
-			if dec.Decode(&pkg) != nil {
-				break
-			}
-			exports[pkg.ImportPath] = pkg.Export
-			if keyErr == nil {
-				key.path = pkg.ImportPath
-				listed.Store(key, pkg.Package)
-			}
+	if len(args) > 0 {
+		_, e.batch = e.list(append([]string{"-e"}, args...)...)
+	}
+	return e
+}
+
+// list records the packages that args name and everything they import. It
+// returns the import path of the last one that args name.
+func (e *Exports) list(args ...string) (last string, err error) {
+	data, err := e.build.goList(e.dir, append([]string{"-deps", "-export", "-json=Export," + packageFields}, args...)...)
+	key, keyErr := e.build.listKey(e.dir, "")
+	for dec := json.NewDecoder(bytes.NewReader(data)); ; {
+		var pkg struct {
+			Package
+			Export string
+		}
+		if dec.Decode(&pkg) != nil {
+			break
+		}
+		last = pkg.ImportPath
+		if _, ok := e.files[last]; !ok {
+			dep := pkg.Package
+			dep.Build = e.build
+			e.deps = append(e.deps, dep)
+		}
+		e.files[last] = pkg.Export
+		if keyErr == nil {
+			key.path = last
+			listed.Store(key, pkg.Package)
 		}
 	}
-	return func(path string) (io.ReadCloser, error) {
-		if path == "" || strings.HasPrefix(path, "-") {
-			return nil, fmt.Errorf("unsupported import %q", path)
-		}
-		if name := exports[path]; name != "" {
-			return os.Open(name)
-		}
-		data, err := b.goList(dir, "-export", "-json=false", "-f", "{{.Export}}", path)
-		if err == nil && len(bytes.TrimSpace(data)) == 0 {
-			err = errors.New("no export data")
-		}
+	return last, err
+}
+
+// Find lists path unless an earlier listing has its export data.
+func (e *Exports) Find(path string) error {
+	if path == "" || strings.HasPrefix(path, "-") {
+		return fmt.Errorf("unsupported import %q", path)
+	}
+	if e.files[path] != "" {
+		return nil
+	}
+	last, err := e.list(path)
+	if err == nil && e.files[last] == "" {
+		err = errors.New("no export data")
+	}
+	if err != nil {
+		return fmt.Errorf("loading %s: %w", path, errors.Join(err, e.batch))
+	}
+	e.files[path] = e.files[last] // vendoring can give it another path
+	return nil
+}
+
+// Open opens the export data of path.
+func (e *Exports) Open(path string) (io.ReadCloser, error) {
+	if err := e.Find(path); err != nil {
+		return nil, err
+	}
+	return os.Open(e.files[path])
+}
+
+// TakeDeps returns the packages listed since its last call, each one after
+// the packages it imports.
+func (e *Exports) TakeDeps() []Package {
+	deps := e.deps
+	e.deps = nil
+	return deps
+}
+
+// contracts caches FirstContract. Like listed, it assumes the files do not
+// change while the process runs.
+var contracts sync.Map // listKey → firstContract
+
+type firstContract struct {
+	pos token.Position
+	err error
+}
+
+// FirstContract returns the position of a contract directive in the Go files
+// of the package without its tests. The position is not valid if there is
+// none. A directive that no tool would read is an error, since the check it
+// asks for would be missing. dir is where the listing of the package ran.
+func (pkg Package) FirstContract(dir string) (token.Position, error) {
+	key, err := pkg.Build.listKey(dir, pkg.ImportPath)
+	if err != nil {
+		return token.Position{}, err
+	}
+	if found, ok := contracts.Load(key); ok {
+		found := found.(firstContract)
+		return found.pos, found.err
+	}
+	pos, err := pkg.firstContract()
+	if ctx := pkg.Build.Context; ctx == nil || ctx.Err() == nil {
+		contracts.Store(key, firstContract{pos, err})
+	}
+	return pos, err
+}
+
+func (pkg Package) firstContract() (first token.Position, err error) {
+	for _, base := range slices.Concat(pkg.GoFiles, pkg.CgoFiles) {
+		name := filepath.Join(pkg.Dir, base)
+		data, err := pkg.Build.ReadFile(name)
 		if err != nil {
-			return nil, fmt.Errorf("loading %s: %w", path, errors.Join(err, batch))
+			return first, err
 		}
-		return os.Open(strings.TrimSpace(string(data)))
+		if !bytes.Contains(data, []byte("schedtest:")) {
+			continue
+		}
+		fs := token.NewFileSet()
+		file, err := parser.ParseFile(fs, name, data, parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			return first, err
+		}
+		if err := CheckDirectives(fs, file); err != nil {
+			return first, err
+		}
+		for _, group := range file.Comments {
+			for _, c := range group.List {
+				if name, _, _ := Directive(c.Text); IsContract(name) && !first.IsValid() {
+					first = fs.Position(c.Pos())
+				}
+			}
+		}
 	}
+	return first, nil
 }
 
 // Sizes returns the type sizes of the platform that go list compiles the

@@ -18,6 +18,16 @@ var directives = map[string]bool{
 	"assert": true, "ensures": true, "invariant": true, "lockorder": true, "requires": true, "snapshot": true,
 }
 
+// IsContract reports whether the directive called name is a contract, which
+// only the interpreter checks.
+func IsContract(name string) bool {
+	switch name {
+	case "assert", "ensures", "invariant", "lockorder", "requires", "snapshot":
+		return true
+	}
+	return false
+}
+
 // Directive splits a //schedtest: comment into its name and arguments. Any
 // white space may separate them.
 func Directive(comment string) (name, args string, ok bool) {

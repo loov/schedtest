@@ -27,8 +27,7 @@ import (
 // that of a type, assert and snapshot on a line of their own inside a function
 // body, and lockorder anywhere at package level. See docs/contracts.md.
 func kind(cm *ast.Comment) string {
-	switch name, _, _ := gosource.Directive(cm.Text); name {
-	case "requires", "ensures", "assert", "snapshot", "invariant", "lockorder":
+	if name, _, _ := gosource.Directive(cm.Text); gosource.IsContract(name) {
 		return name
 	}
 	return ""

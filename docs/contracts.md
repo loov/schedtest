@@ -77,6 +77,21 @@ Contracts on generic functions are allowed. Interface methods and
 function literals cannot carry `requires` or `ensures`. An `assert` works
 inside a literal.
 
+## Contracts in other modules
+
+Contracts hold for the types and functions of any package that the
+scenario package imports, directly or through others, whatever its module.
+This includes modules from a `replace` directive or a `go.work` file and
+those in the module cache. The interpreter loads such a package from source,
+so a scenario can also call its functions. The functions of packages
+without contracts in other modules still need a
+[replacement](model.md). A package that has contracts and uses cgo is a
+load error. The interpreter does not read contracts in the standard
+library.
+
+A directive with an unknown name or in the wrong form is an error in those
+modules too.
+
 ## Snapshots
 
 A snapshot names the value that an expression has at its line, so that
@@ -345,10 +360,16 @@ requires failed at queue.go:12: Queue.TryPut requires v >= 0, called from queue_
 
 ## Implementation
 
-The loader finds directives by comment position, parses each expression
+The loader imports most packages of other modules from compiler export
+data, which has no comments. So it first reads the source of every
+dependency outside the standard library, and type-checks those with
+contracts from source like the packages of the module.
+
+It finds directives by comment position, parses each expression
 with `go/parser.ParseExpr` and adds it to the source before the type
 check, `requires` and `assert` in place and `ensures` as a deferred
-function. Passing the receiver as an argument preserves its method set.
+function, or as a closure when a new function could not name the types
+it needs. Passing the receiver as an argument preserves its method set.
 
 ```go
 func (q *Queue) TryPut(v int) (n int, ok bool) {
