@@ -93,6 +93,13 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		for _, path := range slices.Sorted(maps.Keys(files.Skipped)) {
 			fmt.Fprintf(os.Stderr, "schedtest: no plans generated for %s, which has its schedgen output in %s\n", path, files.Skipped[path])
 		}
+		for _, path := range slices.Sorted(maps.Keys(files.Outdated)) {
+			if err := files.Outdated[path]; err != nil {
+				fmt.Fprintf(os.Stderr, "schedtest: cannot compare the plans in %s with their source: %v\n", path, err)
+			} else {
+				fmt.Fprintf(os.Stderr, "schedtest: the plans in %s are out of date and this run uses them; regenerate the file with schedgen\n", path)
+			}
+		}
 		if c.compiled {
 			fmt.Fprintf(os.Stderr, "schedtest: compiled %d register blocks\n", files.Blocks)
 		}

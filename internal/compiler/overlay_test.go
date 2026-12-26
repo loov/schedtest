@@ -3,6 +3,7 @@ package compiler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -837,6 +838,72 @@ func TestOverlayOtherOutput(t *testing.T) {
 			t.Errorf("%s: %v\n%s", tt.name, err, out)
 		}
 	}
+}
+
+// TestOverlayOutdated checks that plans under another name are compared with
+// the source they came from, whichever input flags schedgen had.
+func TestOverlayOutdated(t *testing.T) {
+	const fill = "package box\n//schedtest:scenario Fill Box.put*2\n"
+	generate := func(in, out string, tests bool) func() error {
+		return func() error { return (Options{Tests: tests}).Generate(in, out) }
+	}
+	edit := func(old, new string) func() error {
+		return func() error {
+			return os.WriteFile("box.go", []byte(strings.Replace(overlayBox, old, new, 1)), 0600)
+		}
+	}
+	for _, tt := range []struct {
+		name     string
+		files    map[string]string
+		steps    []func() error
+		outdated string
+		err      string
+	}{
+		{name: "current", steps: []func() error{generate(".", "plans_test.go", true)}},
+		{name: "changed method", steps: []func() error{generate(".", "plans_test.go", true), edit("b.n++", "b.n--")}, outdated: "plans_test.go"},
+		{name: "moved line", steps: []func() error{generate(".", "plans_test.go", true), edit("\n", "\n\n")}, outdated: "plans_test.go"},
+		{name: "directives outside tests", files: map[string]string{"box.go": overlayBox + "//schedtest:scenario Fill Box.put*2\n", "box_test.go": "package box\n"}, steps: []func() error{generate(".", "plans_test.go", false)}},
+		{name: "part of the package", files: map[string]string{"box.go": overlayBox + "//schedtest:scenario Fill Box.put*2\n", "box_test.go": "package box\n//schedtest:scenario Other Box.put*3\n"}, steps: []func() error{generate("box.go", "plans_test.go", true)}},
+		{name: "without tests", files: map[string]string{"box.go": overlayBox + "//schedtest:scenario Fill Box.put*2\n", "box_test.go": "package box\n//schedtest:scenario Other Box.put*3\n"}, steps: []func() error{generate(".", "plans_test.go", false)}},
+		{name: "two outputs", files: twoBoxes(""), steps: []func() error{generate("a.go", "plans_test.go", true), generate("b.go", "more_test.go", true)}},
+		{name: "one of two outputs", files: twoBoxes(""), steps: []func() error{generate("a.go", "plans_test.go", true), generate("b.go", "more_test.go", true), func() error {
+			return os.WriteFile("b.go", []byte(twoBoxes("+1")["b.go"]), 0600)
+		}}, outdated: "more_test.go"},
+		{name: "removed directive", steps: []func() error{generate(".", "plans_test.go", true), func() error { return os.Remove("box_test.go") }}, outdated: "plans_test.go"},
+		{name: "unsupported now", steps: []func() error{generate(".", "plans_test.go", true), edit("b.n++", "go b.put()")}, outdated: "plans_test.go", err: "box.go:"},
+		{name: "encoders", steps: []func() error{func() error { return (Options{State: "Box", Omit: "mu"}).Generate(".", "plans_test.go") }, edit("n int", "n, m int")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			files := tt.files
+			if files == nil {
+				files = map[string]string{"box.go": overlayBox, "box_test.go": fill}
+			}
+			overlayModule(t, files)
+			for _, step := range tt.steps {
+				if err := step(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			o, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for path, err := range o.Outdated {
+				if filepath.Base(path) != tt.outdated || (err == nil) != (tt.err == "") || err != nil && !strings.Contains(err.Error(), tt.err) {
+					t.Errorf("%s is out of date: %v", path, err)
+				}
+			}
+			if (len(o.Outdated) == 1) != (tt.outdated != "") {
+				t.Errorf("got %v, want %q", o.Outdated, tt.outdated)
+			}
+		})
+	}
+}
+
+// twoBoxes has a scenario in each of two files that compile on their own.
+func twoBoxes(add string) map[string]string {
+	const src = "package box\nimport \"sync\"\ntype %[1]s struct{ mu sync.Mutex; n int }\nfunc (b *%[1]s) put(){ b.mu.Lock(); b.n = b.n+1%[2]s; b.mu.Unlock() }\n//schedtest:scenario Fill%[1]s %[1]s.put*2\n"
+	return map[string]string{"a.go": fmt.Sprintf(src, "A", ""), "b.go": fmt.Sprintf(src, "B", add)}
 }
 
 // TestOverlayTarget compiles blocks of a package that builds only where int

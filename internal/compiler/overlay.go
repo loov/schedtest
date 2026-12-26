@@ -27,6 +27,11 @@ type Overlay struct {
 	// Skipped maps the packages that need plans to the schedgen output under
 	// another name that is there to hold them.
 	Skipped map[string]string
+
+	// Outdated holds the paths of schedgen output under another name whose
+	// plans no longer match the source. The error tells why the source
+	// could not be compared, or is nil if the plans differ.
+	Outdated map[string]error
 }
 
 // BuildOverlay prepares go build overlays for go test in the caller's
@@ -38,8 +43,9 @@ func BuildOverlay(build gosource.Build, pattern, dir string, compiled bool) (o O
 	}
 	replace := make(map[string]string)
 	o.Skipped = make(map[string]string)
+	o.Outdated = make(map[string]error)
 	for _, pkg := range pkgs {
-		custom, err := generateOverlay(build, pkg, dir, replace)
+		custom, err := generateOverlay(build, pkg, dir, replace, o.Outdated)
 		if err != nil {
 			return o, err
 		}
@@ -87,12 +93,21 @@ func writeOverlay(path string, replace map[string]string) (string, error) {
 
 // generateOverlay stages the generated plans and native wrappers that pkg
 // needs. It returns the name of the custom output that keeps it from
-// generating plans.
-func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, replace map[string]string) (custom string, err error) {
+// generating plans, and adds each custom output of this build that does not
+// match the source to outdated.
+func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, replace map[string]string, outdated map[string]error) (custom string, err error) {
 	data := make(map[string][]byte)
 	needed, native, custom, err := needsOverlay(pkg, data)
 	if err != nil {
 		return "", err
+	}
+	for _, base := range slices.Concat(pkg.TestGoFiles, pkg.GoFiles) {
+		if base == DefaultOutput || !generatedFile(data[base]) || helpersOnly(data[base]) {
+			continue
+		}
+		if current, err := currentPlans(build, pkg, base, data); !current {
+			outdated[filepath.Join(pkg.Dir, base)] = err
+		}
 	}
 	// A stale output must stay out of both the native and plan passes.
 	var dst string
@@ -142,6 +157,57 @@ func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, rep
 		err = stage(dir, dst, code, replace)
 	}
 	return custom, err
+}
+
+// currentPlans reports whether the plans in the file base are what schedgen
+// writes now. The file does not record the flags it was made with, so try
+// each input that -in and -tests can select. The error tells why none of
+// them generates plans.
+func currentPlans(build gosource.Build, pkg gosource.Package, base string, data map[string][]byte) (bool, error) {
+	out := filepath.Join(pkg.Dir, base)
+	var inputs [][]input
+	var first error
+	for _, tests := range []bool{true, false} {
+		if files, _, err := loadFiles(pkg, out, tests, data); err == nil {
+			inputs = append(inputs, files)
+		} else if first == nil {
+			first = err
+		}
+	}
+	directed := false
+	for _, name := range slices.Concat(pkg.TestGoFiles, pkg.GoFiles) {
+		if generatedFile(data[name]) {
+			continue
+		}
+		path := filepath.Join(pkg.Dir, name)
+		fs, file := parseDirectives(path, data[name])
+		if file == nil {
+			continue
+		}
+		if plans, _, _, err := directives(fs, file); err == nil && plans {
+			directed = true
+			inputs = append(inputs, []input{{path, data[name]}})
+		}
+	}
+	if !directed {
+		return false, nil // schedgen has nothing to write plans for
+	}
+	differs := false
+	for _, files := range inputs {
+		opts := Options{Build: build, Tests: true, output: out}
+		code, err := opts.build(files, pkg.Dir)
+		if err == nil && sameCode(code, data[base]) {
+			return true, nil
+		}
+		differs = differs || err == nil
+		if first == nil {
+			first = err
+		}
+	}
+	if differs {
+		return false, nil
+	}
+	return false, first
 }
 
 // plansBeside returns the path of a test file that pkg does not have, for

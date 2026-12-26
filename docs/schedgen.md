@@ -56,9 +56,12 @@ method or scenario. The helpers are private to the test package.
 A saved plan does not notice that its source has changed. Until you
 regenerate it, `go test` searches the code as it was, and can pass while
 the current method has a bug. `schedtest explore` generates a new plan on
-each run. For `go test` in CI, first compare the file with the source. Run
-this in the package directory, with any other flags that your
-`go:generate` line has.
+each run, unless you keep the plans under another name with `-out`. Then it
+runs the saved plans and prints a warning if they are out of date.
+
+For `go test` in CI, first compare the file with the source. Run this in
+the package directory, with any other flags that your `go:generate` line
+has.
 
 ```sh
 go run github.com/loov/schedtest/cmd/schedgen -check

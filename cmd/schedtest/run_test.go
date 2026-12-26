@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/compiler"
 )
 
 func TestSameFailureDifferentSchedule(t *testing.T) {
@@ -396,5 +397,52 @@ func TestLong(t *testing.T) {
 		if err := run([]string{mode, "saved.json", "--", "-schedtest.replay-file=other.json"}); exitCode(err) != 2 {
 			t.Errorf("%s accepted a second schedule: %v", mode, err)
 		}
+	}
+}
+
+// TestOutdatedPlans checks that a run on plans under another name tells
+// when their source has changed since.
+func TestOutdatedPlans(t *testing.T) {
+	const source = `package plans
+import ("testing";"github.com/loov/schedtest")
+//schedtest:scenario
+func Hits(s *schedtest.Scenario){
+ var hits, served int
+ s.Group("h",2,func(a *schedtest.Actor){hits++;served++})
+ s.Invariant(func()bool{return hits==served})
+}
+func TestHits(t *testing.T){schedtest.Check(t,Hits,schedtest.Options{})}`
+	module(t, "plans", map[string]string{"hits_test.go": source})
+	if err := (compiler.Options{Tests: true}).Generate(".", "plans_test.go"); err != nil {
+		t.Fatal(err)
+	}
+	explore := func() string {
+		t.Helper()
+		log, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer log.Close()
+		stderr := os.Stderr
+		os.Stderr = log
+		defer func() { os.Stderr = stderr }()
+		if err := run([]string{"explore", "."}); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(log.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if out := explore(); !strings.Contains(out, "plans_test.go") || strings.Contains(out, "out of date") {
+		t.Error("current plans:", out)
+	}
+	raced := strings.Replace(source, "hits++;served++", `seen:=hits;a.Step("read");hits=seen+1;served++`, 1)
+	if err := os.WriteFile("hits_test.go", []byte(raced), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out := explore(); !strings.Contains(out, "plans_test.go are out of date") {
+		t.Error("changed source:", out)
 	}
 }
