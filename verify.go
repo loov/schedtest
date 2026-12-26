@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"reflect"
 	"slices"
 	"time"
 )
@@ -99,10 +100,12 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 			// error without a path, such as a missed goal, has to be the
 			// same.
 			if f, ok := find[*Failure](err); ok {
-				if !m.fails(f, o.MaxSteps) {
+				if same, issue := m.fails(f, o.MaxSteps); issue != nil {
+					return issue
+				} else if !same {
 					return fmt.Errorf("schedtest: %s reported a different failure, which its path does not reproduce without the reduction: %w\nexhaustive: %w", name, err, baseline)
 				}
-			} else if failureSignature(err) != failureSignature(baseline) {
+			} else if !reflect.DeepEqual(err, baseline) {
 				return fmt.Errorf("schedtest: %s reported a different failure: %w\nexhaustive: %w", name, err, baseline)
 			}
 			return nil
@@ -220,13 +223,21 @@ func (m Machine[S]) verifyKeys(states map[S]bool) error {
 	return nil
 }
 
-// fails reports whether the path of a reduction's failure fails the same
-// way without the reduction. It compares any cause, unlike
-// Failure.Matches, because a check may return a plain error.
-func (m Machine[Snapshot]) fails(f *Failure, maxSteps int) bool {
+// A reduction keeps the input and actor IDs. Compare values, including
+// detail that failureSignature drops during minimization. A recovered
+// panic keeps its value but has a different stack during replay.
+func (m Machine[Snapshot]) fails(f *Failure, maxSteps int) (bool, error) {
 	r := m.newReplay(Options{MaxSteps: maxSteps})
 	cause := r.run(f.Path)
-	return cause != nil && slices.Equal(r.path, f.Path) && failureSignature(cause) == failureSignature(f.Cause)
+	if cause == nil || !slices.Equal(r.path, f.Path) {
+		return false, nil
+	}
+	p, panicked := find[*panicFailure](cause)
+	q, again := find[*panicFailure](f.Cause)
+	if panicked && again {
+		return comparePanics(p.raw, q.raw)
+	}
+	return reflect.DeepEqual(cause, f.Cause), nil
 }
 
 // cyclic reports whether a merged search reaches a state from itself. Then

@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -688,4 +689,53 @@ func TestProbeLimits(t *testing.T) {
 			}
 		}
 	})
+}
+
+type stateErrorID int
+
+func (stateErrorID) Error() string { return "failure" }
+
+// A schedule replayed against the same machine must fail for the same
+// actor and return the same value even when an Error method omits detail.
+func TestVerifyFailureCause(t *testing.T) {
+	type state = [2]int
+	offer := func(s state, id int) (string, int) {
+		if s[0] == 0 && id == 0 {
+			return "step", 1
+		}
+		return "", 0
+	}
+	for name, cause := range map[string]func(state) error{
+		"deadlock": func(s state) error { return Deadlock(s[0] - 1) },
+		"error":    func(s state) error { return stateErrorID(s[0]) },
+		"wrapped":  func(s state) error { return fmt.Errorf("check: %w", stateErrorID(s[0])) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, got := range []int{1, 2} {
+				m := Machine[state]{Actors: 2, Offer: offer, Resume: func(state, Choice) state { return state{1} }, Terminal: cause,
+					Mutation: &Mutation[state]{
+						Offer:  func(s *state, id int) (string, int) { return offer(*s, id) },
+						Access: func(*state, int) Access { return Access{} },
+						Apply:  func(s *state, c Choice) { s[0] = got },
+						Bind:   func(j *Journal, s *state) { TrackPart(j, &s[0]); TrackPart(j, &s[1]) },
+					}}
+				_, err := m.Explore(Options{Compact: true, Verify: true})
+				if got == 1 {
+					if _, ok := err.(*Failure); !ok {
+						t.Fatalf("matching replay: %v", err)
+					}
+				} else if err == nil || !strings.Contains(err.Error(), "which its path does not reproduce") {
+					t.Fatalf("mutation returned %d: %v", got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestVerifyInconclusivePanic(t *testing.T) {
+	m := twoWriters()
+	m.Check = func([2]int) error { panic([1]any{func() {}}) }
+	if _, err := m.Explore(Options{Verify: true}); !errors.Is(err, errPanicComparison) {
+		t.Fatalf("expected inconclusive replay, got %.120v", err)
+	}
 }

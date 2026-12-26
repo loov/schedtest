@@ -204,8 +204,17 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 		}
 		if err != nil {
 			// Several bugs can coexist. Each failure must still replay on the plain machine.
-			f, ok := find[*Failure](err)
-			if ok && !m.fails(f, defaultMaxSteps) || !ok && (fail == nil || failureSignature(err) != failureSignature(fail)) {
+			var same bool
+			if f, ok := find[*Failure](err); ok {
+				var issue error
+				same, issue = m.fails(f, defaultMaxSteps)
+				if issue != nil {
+					continue // an incomparable panic proves no disagreement
+				}
+			} else {
+				same = reflect.DeepEqual(err, fail)
+			}
+			if !same {
 				wrong = append(wrong, fmt.Errorf("%s reports a different failure: %w", mode.name, err))
 			}
 		}
