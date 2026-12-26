@@ -31,7 +31,7 @@ var goTestFlags = func() map[string]bool {
 }()
 
 // testFlag is a flag in the arguments for go test. The name has no dashes
-// and no "test." prefix, which go test accepts too. The zero value marks
+// and drops "test." for flags go test accepts too. The zero value marks
 // a possible end of the flags at a custom argument.
 type testFlag struct{ name, value string }
 
@@ -81,7 +81,11 @@ func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 		}
 		short := strings.TrimPrefix(name, "test.")
 		takesValue, known := goTestFlags[short]
-		if short != name {
+		if name == "test.fuzzworker" {
+			// A private testing flag. Only the prefixed spelling
+			// belongs to the test binary.
+			short, takesValue, known = name, false, true
+		} else if short != name {
 			takesValue, known = command.TestFlags[short]
 		} else if name == "h" || name == "help" {
 			// Both go test and the test binary recognize these.
@@ -98,7 +102,7 @@ func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 		// inject its own earlier in the argument list. A custom
 		// string flag may then consume the terminator after -v.
 		_, forwarded := command.TestFlags[short]
-		if binary || !known || forwarded && !(json && short == "v") {
+		if binary || !known || short == "test.fuzzworker" || forwarded && !(json && short == "v") {
 			custom = !known && !joined
 		}
 		if !joined {
@@ -153,6 +157,7 @@ var refusals = []refusal{
 	{"help", always, "would run no test"},
 	{"c", enabled, "would run no test"},
 	{"n", enabled, "would run no test"},
+	{"test.fuzzworker", enabled, "would run no test"},
 	{"list", func(_ string, _ config, value string) bool { return value != "" }, "would run no test"},
 	{"count", func(_ string, _ config, value string) bool {
 		n, err := strconv.ParseInt(value, 0, 64)

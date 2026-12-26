@@ -108,3 +108,29 @@ func TestJSONCustomTerminator(t *testing.T) {
 		}
 	}
 }
+
+// The test binary accepts -test.fuzzworker even though go test does not
+// list a -fuzzworker flag. It skips all ordinary tests when set.
+func TestFuzzWorker(t *testing.T) {
+	for _, args := range [][]string{
+		{"-test.fuzzworker"},
+		{"--test.fuzzworker=1"},
+		{"-args", "-test.fuzzworker=true"},
+		{"-test.fuzzworker", "-args", "-custom", "x", "-test.fuzzworker=false"},
+	} {
+		if err := checkFlags("explore", config{goTest: args}, nil); exitCode(err) != 2 {
+			t.Errorf("%q: got %v, want refusal", args, err)
+		}
+	}
+	for _, args := range [][]string{
+		{"-test.fuzzworker=false"},
+		{"-test.fuzzworker", "-args", "-test.fuzzworker=false"},
+		{"-args", "-fuzzworker"},
+		{"-args", "--", "-test.fuzzworker"},
+		{"-args", "-test.run", "-test.fuzzworker"},
+	} {
+		if err := checkFlags("explore", config{goTest: args}, nil); err != nil {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+}
