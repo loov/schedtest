@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -551,5 +552,29 @@ func TestPass(t *testing.T) {}`,
 	}
 	if r, err := command.Load("saved.json"); err != nil || r != record {
 		t.Fatalf("replay input overwritten: %+v, %v", r, err)
+	}
+}
+
+func TestGoBinaryCollisions(t *testing.T) {
+	module(t, "binary", map[string]string{
+		"sub/v2/test_test.go": `package other
+import ("testing";_ "github.com/loov/schedtest")
+func TestPass(t *testing.T) {}`,
+	})
+	binary := "sub.test"
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
+	for _, args := range [][]string{
+		{"explore", "-out=" + binary, "./sub/v2", "--", "-memprofile=mem.pprof"},
+		{"explore", "-out=sub/" + binary, "./sub/v2", "--", "-o=sub"},
+	} {
+		if err := run(args); exitCode(err) != 2 {
+			t.Errorf("%q: want refusal, got %v", args, err)
+		}
+	}
+	// A trace alone does not leave a test binary behind.
+	if err := run([]string{"explore", "-out=" + binary, "./sub/v2", "--", "-trace=trace.out"}); err != nil {
+		t.Fatal(err)
 	}
 }

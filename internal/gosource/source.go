@@ -198,7 +198,7 @@ func (b Build) ReadFile(name string) ([]byte, error) {
 // Package contains the files selected by the Go tool for this build.
 type Package struct {
 	Build                                        Build `json:"-"` // what selected the files
-	Dir, ImportPath                              string
+	Dir, ImportPath, Name                        string
 	Module                                       *struct{ Path, GoVersion string }
 	Standard                                     bool // from the standard library
 	GoFiles, TestGoFiles, XTestGoFiles, CgoFiles []string
@@ -246,7 +246,7 @@ func (b Build) List(dir string) (Package, error) {
 }
 
 // packageFields are the go list fields that fill a Package.
-const packageFields = "Dir,ImportPath,Module,Standard,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles,Error,DepsErrors"
+const packageFields = "Dir,ImportPath,Name,Module,Standard,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles,Error,DepsErrors"
 
 // listed holds the packages that an Importer's go list call already
 // described, keyed by build, directory and import path, so Resolve need
@@ -284,7 +284,7 @@ func (b Build) listKey(dir, path string) (listKey, error) {
 // Match lists the packages that a pattern names in the working directory.
 // It leaves errors in a package for go test to report.
 func (b Build) Match(pattern string) ([]Package, error) {
-	data, err := b.goList("", "-e", "-json=Dir,ImportPath,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles,IgnoredGoFiles", pattern)
+	data, err := b.goList("", "-e", "-json=Dir,ImportPath,Name,Module,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles,IgnoredGoFiles", pattern)
 	if err != nil {
 		return nil, fmt.Errorf("listing %s: %w", pattern, err)
 	}

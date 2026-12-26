@@ -1,9 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/loov/schedtest/internal/gosource"
 )
@@ -92,14 +96,33 @@ func goOutputs(build gosource.Build, mode, target string, env map[string]string,
 		}
 	}
 	defaultDir := mode == "profile" || enabled(mode, config{}, driver["artifacts"])
+	keepBinary := false
 	for _, name := range profileFlags {
 		if driver[name] != "" {
 			defaultDir = true
+			if name != "trace" {
+				keepBinary = true
+			}
 		}
 	}
 	// An explicit -outputdir= suppresses injection of the default.
 	packageDir := dir == "" && (explicit || !defaultDir)
+	// A profile can leave a test executable in the working directory,
+	// independent of -outputdir. With -o set to a directory, go test
+	// chooses a name there for each package.
 	var pkgs []gosource.Package
+	if out := driver["o"]; mode != "profile" && (out == "" && keepBinary || outputDirectory(out)) {
+		var err error
+		pkgs, err = build.Match(target)
+		if err != nil {
+			return err
+		}
+		for _, pkg := range pkgs {
+			if err := check("o", filepath.Join(out, testBinaryName(pkg))); err != nil {
+				return err
+			}
+		}
+	}
 	// A coverage profile set by go test is merged from a temporary
 	// file. Only a separate -test.coverprofile can name another file.
 	delete(driver, "coverprofile")
@@ -145,6 +168,33 @@ func goOutputs(build gosource.Build, mode, target string, env map[string]string,
 		}
 	}
 	return nil
+}
+
+func outputDirectory(out string) bool {
+	if out == "" {
+		return false
+	}
+	if strings.HasSuffix(filepath.ToSlash(out), "/") {
+		return true
+	}
+	fi, err := os.Stat(out)
+	return err == nil && fi.IsDir()
+}
+
+// Like cmd/go, use the last path element before a major version
+// suffix. A command given source files uses the declared package name.
+func testBinaryName(pkg gosource.Package) string {
+	name := path.Base(pkg.ImportPath)
+	if pkg.ImportPath == "command-line-arguments" {
+		name = pkg.Name
+	} else if v, ok := strings.CutPrefix(name, "v"); ok && pkg.Module != nil && name != pkg.ImportPath &&
+		v != "" && v != "1" && v[0] != '0' && strings.Trim(v, "0123456789") == "" {
+		name = path.Base(path.Dir(pkg.ImportPath))
+	}
+	if cmp.Or(os.Getenv("GOOS"), runtime.GOOS) == "windows" {
+		return name + ".test.exe"
+	}
+	return name + ".test"
 }
 
 // profilePath follows testing.toOutputDir. Leave .. in place so the OS
