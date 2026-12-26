@@ -178,6 +178,16 @@ func collection(fn *types.Func) collectionOp {
 	return otherOp
 }
 
+// sorts reports whether fn works on a sort.Interface. Its methods can
+// change more than the elements of the operand itself.
+func sorts(fn *types.Func) bool {
+	if collection(fn) != mutateOp || fn.Pkg().Path() != "sort" {
+		return false
+	}
+	lookup := fn.Pkg().Scope().Lookup
+	return fn == lookup("Sort") || fn == lookup("Stable")
+}
+
 func (c *Rewriter) collectionTarget(target ast.Expr) collectionOp {
 	return collection(typeutil.StaticCallee(c.info, &ast.CallExpr{Fun: target}))
 }
@@ -256,25 +266,34 @@ func (c *Rewriter) bindCollectionCallback(call *ast.CallExpr, op collectionOp, p
 	}
 	changed := false
 	for i := range params.Len() {
-		src := args[0]
-		if i == 1 && (op == compareOp || op == searchOp) {
-			src = args[1]
-		}
-		if i != 1 || op != searchOp {
-			src.mapKey = op == mapDeleteOp && i == 0
-			container := literalContainer(c.bindingType(src))
-			src.element = params.At(i).Type()
-			if m, ok := container.(*types.Map); src.mapKey && ok {
-				src.element = m.Key()
-			} else if container != nil {
-				src.element = container.Elem()
-			}
-		}
-		if c.bindCallback(fn, i, src, pending) {
+		if c.bindCallback(fn, i, c.callbackArg(op, sig, args, i), pending) {
 			changed = true
 		}
 	}
 	return changed
+}
+
+// callbackArg returns what a collection operation passes to parameter i of
+// its callback, or an empty binding for a callback of another shape.
+func (c *Rewriter) callbackArg(op collectionOp, sig *types.Signature, args []binding, i int) binding {
+	if i > 1 {
+		return binding{}
+	}
+	src := args[0]
+	if i == 1 && (op == compareOp || op == searchOp) {
+		src = args[1]
+	}
+	if i != 1 || op != searchOp {
+		src.mapKey = op == mapDeleteOp && i == 0
+		container := literalContainer(c.bindingType(src))
+		src.element = sig.Params().At(i).Type()
+		if m, ok := container.(*types.Map); src.mapKey && ok {
+			src.element = m.Key()
+		} else if container != nil {
+			src.element = container.Elem()
+		}
+	}
+	return src
 }
 
 // A library iterator passes its input's keys or elements to the

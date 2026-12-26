@@ -708,7 +708,7 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 					using(plain.atomic, func() { mark(addr.X) })
 				}
 				for _, o := range c.opaqueCalls(n) {
-					if collection(o.fn) != otherOp {
+					if collection(o.fn) != otherOp && !sorts(o.fn) {
 						continue
 					}
 					if atomicFunction(o.fn) && len(o.args) > 0 && !listed(o.fn, o.lib.reads) {

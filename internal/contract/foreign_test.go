@@ -9,7 +9,7 @@ import (
 
 // foreign is a package without an entry in libraries.
 const foreign = `package foreign
-import "unsafe"
+import("sync";"unsafe")
 type ByKey struct{Items []int}
 func(b *ByKey) Len()int{return len(b.Items)}
 func(b *ByKey) Less(i,j int)bool{return b.Items[i]<b.Items[j]}
@@ -23,6 +23,10 @@ func(b Rows) Swap(i,j int){b[i][0],b[j][0]=1,1}
 func Clear(b []int)bool{clear(b);return true}
 func Compare(a,b []int)int{clear(a);return 0}
 func Release(v interface{Release()})bool{v.Release();return true}
+type Releaser=interface{Release()}
+func Release2(v Releaser)bool{return Release(v)}
+func Any[T any](T)bool{return true}
+func Drop(*sync.Mutex)bool{return true}
 func Each(seq func(func([]byte)bool)){for l:=range seq{l[0]=1}}
 func Count()int{return 0}
 func Raw(p unsafe.Pointer){}

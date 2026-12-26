@@ -27,25 +27,58 @@ func (c *Rewriter) opaqueCalls(call *ast.CallExpr) []opaqueCall {
 	if c.info.Types[call.Fun].IsType() || c.info.Types[call.Fun].IsBuiltin() {
 		return nil
 	}
-	switch typeutil.Callee(c.info, call).(type) {
+	args := c.assigned(call.Args)
+	switch fn := typeutil.Callee(c.info, call).(type) {
 	case *types.Builtin:
 		return nil // unsafe.Slice and similar
 	case *types.Func:
-		return c.opaqueTarget(call.Fun, call, nil)
+		return c.opaqueCallbacks(collection(fn), args, c.opaqueTarget(call.Fun, args, nil))
 	}
 	var out []opaqueCall
 	known := false
 	c.sources(call.Fun, true, func(target ast.Expr, _ int) {
 		known = true
-		out = c.opaqueTarget(target, call, out)
+		out = c.opaqueTarget(target, args, out)
+		out = c.opaqueCallbacks(c.collectionTarget(target), args, out)
 	})
 	if !known {
-		out = append(out, opaqueCall{target: call.Fun, args: c.assigned(call.Args)})
+		out = append(out, opaqueCall{target: call.Fun, args: args})
 	}
 	return out
 }
 
-func (c *Rewriter) opaqueTarget(target ast.Expr, call *ast.CallExpr, out []opaqueCall) []opaqueCall {
+// opaqueCallbacks adds the calls of a function without a body here that a
+// collection operation makes. The function gets the elements.
+func (c *Rewriter) opaqueCallbacks(op collectionOp, args []binding, out []opaqueCall) []opaqueCall {
+	if !op.callback() && (op != collectOp || len(args) < 2) {
+		return out
+	}
+	fn := args[len(args)-1]
+	sig, ok := c.bindingType(fn).Underlying().(*types.Signature)
+	if !ok {
+		return out // untyped nil
+	}
+	var values []binding
+	for i := range sig.Params().Len() {
+		if op == collectOp {
+			// Any value of the iterator can be either operand.
+			c.yielded(args[0], func(v binding) { values = append(values, v) })
+		} else if v := c.callbackArg(op, sig, args, i); v.x != nil {
+			values = append(values, v)
+		}
+	}
+	known := false
+	c.sourceValues(fn, true, func(target ast.Expr, _ int) {
+		known = true
+		out = c.opaqueTarget(target, values, out)
+	})
+	if !known {
+		out = append(out, opaqueCall{target: fn.x, args: values})
+	}
+	return out
+}
+
+func (c *Rewriter) opaqueTarget(target ast.Expr, args []binding, out []opaqueCall) []opaqueCall {
 	target = ast.Unparen(target)
 	if x, ok := target.(*ast.IndexExpr); ok {
 		target = ast.Unparen(x.X)
@@ -60,7 +93,7 @@ func (c *Rewriter) opaqueTarget(target ast.Expr, call *ast.CallExpr, out []opaqu
 	if fn == nil || iface == nil && c.hasBody(fn) {
 		return out // a function literal or a declaration
 	}
-	o := opaqueCall{fn: fn, target: target, args: c.assigned(call.Args)}
+	o := opaqueCall{fn: fn, target: target, args: args}
 	if fn.Pkg() != c.pkg {
 		o.lib = libraryOf(fn.Pkg())
 	}
@@ -240,6 +273,21 @@ func (c *Rewriter) opaqueWrites(o *opaqueCall, store func(binding, selections), 
 	c.operandWrites(o, append(c.receivers(o), operands...), store, whole)
 }
 
+// ownMethods reports whether each method that the package can call on a
+// value of type t has a body here, which shows what it changes.
+func (c *Rewriter) ownMethods(lib *library, t types.Type) bool {
+	if n := namedType(t); n == nil || n.Obj().Pkg() != c.pkg {
+		return false
+	}
+	for name := range strings.FieldsSeq(lib.calls) {
+		obj, _, _ := types.LookupFieldOrMethod(t, true, c.pkg, name)
+		if m, ok := obj.(*types.Func); ok && !c.hasBody(m) {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *Rewriter) operandWrites(o *opaqueCall, operands []binding, store func(binding, selections), whole func(types.Type)) {
 	fills := o.lib == nil || o.lib.fills
 	r := reach{Rewriter: c, hidden: func(types.Type) {}}
@@ -247,15 +295,16 @@ func (c *Rewriter) operandWrites(o *opaqueCall, operands []binding, store func(b
 		if b.x == nil {
 			return false
 		}
+		if sorts(o.fn) && c.ownMethods(o.lib, t) {
+			return false // it keeps no part of its operand
+		}
 		switch u := t.Underlying().(type) {
 		case *types.Pointer:
 			if syncType(u.Elem()) != "" || atomicField(u.Elem()) {
 				return false // synchronizes its own accesses
 			}
-			if n, ok := types.Unalias(u.Elem()).(*types.Named); ok && n.Obj().Pkg() == c.pkg && !fills {
-				if _, ok := n.Underlying().(*types.Struct); ok {
-					return false // at most its methods change it
-				}
+			if _, ok := u.Elem().Underlying().(*types.Struct); ok && !fills && c.ownMethods(o.lib, t) {
+				return false // at most its methods change it
 			}
 			store(b, keys)
 			if fills {
@@ -270,7 +319,7 @@ func (c *Rewriter) operandWrites(o *opaqueCall, operands []binding, store func(b
 			// A callback hands over what it returns and what it passes to
 			// a function that it gets, such as the yield of an iterator.
 			c.traceValues(search{calls: true, keys: keys, found: func(fun ast.Expr, _ int) {
-				c.yielded(fun, func(v binding) { r.visit(v, "", c.bindingType(v)) })
+				c.yields(fun, func(v binding) { r.visit(v, "", c.bindingType(v)) })
 			}}, b)
 			for i := range u.Results().Len() {
 				if !storedReference(u.Results().At(i).Type()) {
@@ -299,10 +348,15 @@ func (c *Rewriter) operandWrites(o *opaqueCall, operands []binding, store func(b
 	}
 }
 
-// yielded visits the values that fun passes to the functions among its
-// arguments. If fun passes such a function on, it counts as a callback of
+// yielded visits the values that a function value passes to the functions
+// among its arguments.
+func (c *Rewriter) yielded(fun binding, visit func(binding)) {
+	c.traceValues(search{calls: true, found: func(fun ast.Expr, _ int) { c.yields(fun, visit) }}, fun)
+}
+
+// yields is yielded for one function. If fun passes such a function on, it counts as a callback of
 // the function that gets it.
-func (c *Rewriter) yielded(fun ast.Expr, visit func(binding)) {
+func (c *Rewriter) yields(fun ast.Expr, visit func(binding)) {
 	var typ *ast.FuncType
 	var body *ast.BlockStmt
 	switch e := fun.(type) {
