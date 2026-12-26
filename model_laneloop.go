@@ -233,7 +233,7 @@ func equalValue(x, y ssa.Value) bool {
 func (b *laneBody) fixedNumber(x ssa.Value) int64 {
 	vals := b.value(x).vals
 	if load, ok := x.(*ssa.UnOp); ok && load.Op == token.MUL && vals == nil {
-		if ptr := b.value(load.X).vals; b.fixedWords(ptr, 1) && !b.changes(load, ptr) {
+		if ptr := b.value(load.X).vals; b.fixedWords(ptr, 1) && !b.changes(ptr, 1) {
 			for _, addr := range ptr {
 				vals = append(vals, b.load(addr))
 			}
@@ -337,7 +337,7 @@ func (b *laneBody) path(x ssa.Value) *lanePath {
 			return nil
 		}
 		p = b.path(x.X)
-		if p == nil || p.addrs == nil || b.changes(x, p.addrs) {
+		if p == nil || p.addrs == nil || b.changes(p.addrs, 1) {
 			return nil
 		}
 		for i, addr := range p.addrs {
@@ -556,7 +556,7 @@ func (l *laneLoop) allows(ins ssa.Instruction, early bool) bool {
 		}
 		// The loop may have changed another lane that x reads.
 		n := width(x.Type())
-		return !l.lanes || l.fixedWords(f.vals, n) && !l.changes(x, f.vals) || f.object != nil && !f.object.escaped || f.object == nil && !slices.ContainsFunc(f.vals, func(at int64) bool { return l.names(at, n) != 0 })
+		return !l.lanes || l.fixedWords(f.vals, n) && !l.changes(f.vals, n) || f.object != nil && !f.object.escaped || f.object == nil && !slices.ContainsFunc(f.vals, func(at int64) bool { return l.names(at, n) != 0 })
 	case *ssa.Call:
 		if _, ok := x.Call.Value.(*ssa.Builtin); ok {
 			return !l.acting[ins]

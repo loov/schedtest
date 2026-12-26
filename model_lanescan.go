@@ -41,12 +41,16 @@ type laneScan struct {
 	reason  string
 	own     map[*ssa.Function]map[int]bool // registers that hold the own index in all calls
 	objects map[string]*laneObject
-	// changed holds the setup words that the actors write, by address, struct
-	// field or type of the pointer. Their value after setup says little.
-	changed       map[int64]bool
-	changedFields map[*types.Var]bool
-	changedTypes  []types.Type
-	unresolved    bool // a worker calls a closure that the scan does not know
+	// changed holds the setup words that the actors write, and changedTargets
+	// what they write through pointers that the scan does not know. See changes.
+	changed        map[int64]bool
+	changedTargets []laneTarget
+	// converted holds the types behind the pointers that the program converts to
+	// another pointer type, as (*T)(&x) does. unsafeSlices tells that it calls
+	// unsafe.Slice.
+	converted    map[types.Type]bool
+	unsafeSlices bool
+	unresolved   bool // a worker calls a closure that the scan does not know
 
 	laneGroup
 	gaveUp bool // the code is too large
@@ -109,10 +113,11 @@ func (s *image) scanLanes(cells map[int64]rootCell) string {
 	l := s.indexed
 	c := &laneScan{
 		image: s, facts: map[factKey]*laneFact{}, objects: map[string]*laneObject{},
-		changed: map[int64]bool{}, changedFields: map[*types.Var]bool{},
-		wide: map[*ssa.Function]bool{}, closures: map[int64]bool{},
+		changed: map[int64]bool{},
+		wide:    map[*ssa.Function]bool{}, closures: map[int64]bool{},
 	}
 	c.clean = c.fact(laneFact{})
+	c.findConversions()
 	c.startVisits()
 	for _, r := range cells {
 		if r.kind == traceScalar || r.typ == nil {
@@ -383,7 +388,7 @@ func (c *laneScan) laneOf(ids []int64, id int64) int {
 		_, want := c.indexed.column(first)
 		if own < 0 {
 			t := ptr.Elem()
-			if !c.fixedWords([]int64{at, first}, 1) || c.changed[at] || slices.ContainsFunc(c.changedTypes, func(old types.Type) bool { return types.Identical(t, old) }) {
+			if !c.fixedWords([]int64{at, first}, 1) || c.changes([]int64{at}, 1) {
 				return -1
 			}
 			if _, ok := t.Underlying().(*types.Pointer); ok {
@@ -1269,7 +1274,7 @@ func (b *laneBody) loadFrom(x *ssa.UnOp) *laneFact {
 			}
 		}
 		return b.fact(laneFact{vals: vals, index: true})
-	case b.fixedWords(ptr.vals, n) && !b.changes(x, ptr.vals):
+	case b.fixedWords(ptr.vals, n) && !b.changes(ptr.vals, n):
 		vals := make([]int64, len(ptr.vals))
 		for i, addr := range ptr.vals {
 			if n == 1 {
@@ -1321,22 +1326,6 @@ func (b *laneBody) orZero(f, ptr *laneFact, t types.Type) *laneFact {
 	return b.settled(b.structured(parts), f)
 }
 
-// changes reports whether an actor can write the words that x loads.
-func (b *laneBody) changes(x *ssa.UnOp, vals []int64) bool {
-	n := width(x.Type())
-	for _, addr := range vals {
-		for at := addr; at < addr+n; at++ {
-			if b.changed[at] {
-				return true
-			}
-		}
-	}
-	if addr, ok := x.X.(*ssa.FieldAddr); ok && b.changedFields[pointed(addr)] {
-		return true
-	}
-	return slices.ContainsFunc(b.changedTypes, func(t types.Type) bool { return types.Identical(t, x.Type()) })
-}
-
 // indexType returns the type of the variable that holds the index.
 func (c *laneScan) indexType() types.Type {
 	if c.indexed.id != nil {
@@ -1345,34 +1334,12 @@ func (c *laneScan) indexType() types.Type {
 	return types.Typ[types.Int]
 }
 
-// writes records that an actor stores n words of type t through a pointer.
-func (b *laneBody) writes(addr ssa.Value, ptr *laneFact, n int64, t types.Type) {
-	if b.quiet || ptr.object != nil {
-		return
-	}
-	if len(ptr.vals) > 0 {
-		for _, x := range ptr.vals {
-			for at := x; at < min(x+n, b.fixedEnd); at++ {
-				b.grew = b.grew || !b.changed[at]
-				b.changed[at] = true
-			}
-		}
-		return
-	}
-	if f, ok := addr.(*ssa.FieldAddr); ok {
-		b.grew = b.grew || !b.changedFields[pointed(f)]
-		b.changedFields[pointed(f)] = true
-	} else if !slices.ContainsFunc(b.changedTypes, func(old types.Type) bool { return types.Identical(t, old) }) {
-		b.changedTypes, b.grew = append(b.changedTypes, t), true
-	}
-}
-
 func (b *laneBody) store(x *ssa.Store, ptr, f *laneFact) {
 	t := x.Val.Type()
 	if ptr.leads {
 		b.refuse(x, "the actor index changes")
 	}
-	b.writes(x.Addr, ptr, width(t), t)
+	b.writes(ptr, width(t), b.target(x.Addr))
 	if o := ptr.object; o != nil {
 		if !b.quiet {
 			o.store(ptr.offset, b.split(f, t), x)
@@ -1805,7 +1772,7 @@ func (b *laneBody) builtin(ins ssa.Instruction, name string, args []ssa.Value) *
 		if base, n := b.elements(args[0]); base != nil {
 			elem := args[0].Type().Underlying().(*types.Slice).Elem()
 			for i := range base {
-				b.writes(args[0], b.fact(laneFact{vals: base[i : i+1]}), n[i]*width(elem), elem)
+				b.writesAt(base[i], n[i]*width(elem))
 			}
 		}
 		if name == "clear" {

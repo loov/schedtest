@@ -838,7 +838,7 @@ func (b *laneBody) visitLoad(x *ssa.UnOp, f *laneFact) bool {
 		return true
 	case ptr.object != nil || ptr.fixed:
 	case ptr.vals != nil:
-		if b.fixedWords(ptr.vals, n) && !b.changes(x, ptr.vals) {
+		if b.fixedWords(ptr.vals, n) && !b.changes(ptr.vals, n) {
 			break // setup fixed the value
 		}
 		for at := range n {
