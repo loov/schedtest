@@ -37,7 +37,7 @@ func overlayModule(t *testing.T, files map[string]string) {
 // tests with it.
 func testOverlay(t *testing.T) (string, error) {
 	t.Helper()
-	overlay, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+	overlay, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
 	if err != nil {
 		return "", err
 	}
@@ -109,7 +109,7 @@ func TestSetup(t *testing.T){schedtest.Check(t,Setup,schedtest.Options{})}
 	if err := os.WriteFile("box_test.go", []byte(changed), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), true); err != nil {
+	if _, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), true); err != nil {
 		t.Fatalf("compile without stale output: %v", err)
 	}
 	if out, err := testOverlay(t); err == nil || !strings.Contains(out, "invariant failed") {
@@ -123,7 +123,7 @@ func TestOverlayKeepHelpers(t *testing.T) {
 		if err := o.Generate(".", DefaultOutput); err != nil {
 			t.Fatal(err)
 		}
-		if overlay, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false); err != nil || overlay.Tests != "" {
+		if overlay, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false); err != nil || overlay.Tests != "" {
 			t.Fatal(overlay, err)
 		}
 	}
@@ -136,7 +136,7 @@ func TestOverlayExternalNative(t *testing.T) {
 		"box.go":         overlayBox,
 		"native_test.go": strings.Replace(overlayNative, "package box", "package box_test", 1),
 	})
-	_, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+	_, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
 	if err == nil || !strings.Contains(err.Error(), "external test") {
 		t.Fatal("expected external native tests to be rejected", err)
 	}
@@ -514,7 +514,7 @@ import "github.com/loov/schedtest"
 func Fill(s *schedtest.Scenario) {}
 `,
 	})
-	_, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+	_, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
 	if err == nil || !strings.Contains(err.Error(), "box_test.go:3:1: //schedtest:scenario must be in the doc comment") {
 		t.Fatal("expected a detached directive error", err)
 	}
@@ -543,7 +543,7 @@ func TestExternalTestDirectiveScan(t *testing.T) {
 		{"package box\n", "package box_test\n//schedtest:scenario\n\nfunc Fill() {}\n", "external test"},
 	} {
 		overlayModule(t, map[string]string{"box.go": overlayBox, "box_test.go": tt.internal, "doc_test.go": tt.xtest})
-		_, overlayErr := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+		_, overlayErr := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
 		genErr := (Options{Tests: true}).Generate(".", DefaultOutput)
 		for _, err := range []error{overlayErr, genErr} {
 			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
@@ -642,7 +642,7 @@ func TestDirectiveErrors(t *testing.T) {
 			files[tt.file] = "package box_test\n" + tt.text
 		}
 		overlayModule(t, files)
-		_, overlayErr := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+		_, overlayErr := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
 		_, explainErr := (Options{Tests: true}).Explain(".", "")
 		for name, err := range map[string]error{
 			"overlay":  overlayErr,
@@ -676,7 +676,7 @@ func (b *box) add(n int) {
 		"box_test.go": "package box\n//schedtest:scenario\tFill\tBox.put*2\n//schedtest:requires n > 0\nfunc helper(n int) {}\n",
 		"x_test.go":   "package box_test\nimport \"sync\"\n" + contracts,
 	})
-	if _, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false); err != nil {
+	if _, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false); err != nil {
 		t.Error("overlay:", err)
 	}
 	if report, err := (Options{Tests: true}).Explain(".", ""); err != nil || !strings.Contains(report, "selects Box.put") {
@@ -704,7 +704,7 @@ func TestOverlayCustomOutput(t *testing.T) {
 			"box_test.go":   "package box\n//schedtest:scenario Fill Box.put*2\n",
 			"plans_test.go": header + "\n\n" + line + "package box\n",
 		})
-		overlay, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+		overlay, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
 		if err != nil || overlay.Tests != "" || overlay.Skipped["example.test/overlay"] != "plans_test.go" {
 			t.Errorf("%q: got %+v, %v", line, overlay, err)
 		}
@@ -748,7 +748,7 @@ func TestOverlayOtherOutput(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		o, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+		o, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
 		if err != nil || o.Skipped["example.test/overlay"] != tt.skipped || (o.Tests == "") != (tt.skipped != "") {
 			t.Errorf("%s: got %+v, %v", tt.name, o, err)
 			continue
@@ -768,7 +768,7 @@ func TestOverlayTarget(t *testing.T) {
 	t.Setenv("GOARCH", "386")
 	gosource.Installed = true
 	defer func() { gosource.Installed = false }()
-	if o, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), true); err != nil || o.Blocks == 0 {
+	if o, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), true); err != nil || o.Blocks == 0 {
 		t.Fatalf("compiled %d blocks: %v", o.Blocks, err)
 	}
 }
@@ -781,7 +781,7 @@ func TestOverlayCanceled(t *testing.T) {
 		if want != nil {
 			build.Context = late{context.Background()}
 		}
-		o, err := TestOverlay(build, ".", t.TempDir(), true)
+		o, err := BuildOverlay(build, ".", t.TempDir(), true)
 		if !errors.Is(err, want) || want == nil && o.Blocks == 0 {
 			t.Errorf("compiled %d blocks: got %v, want %v", o.Blocks, err, want)
 		}
@@ -815,7 +815,7 @@ func TestSourceOverlay(t *testing.T) {
 	if err != nil || !strings.Contains(report, "selects Box.late") {
 		t.Error("explain:", report, err)
 	}
-	overlay, err := TestOverlay(gosource.Build{}, "./box", t.TempDir(), false)
+	overlay, err := BuildOverlay(gosource.Build{}, "./box", t.TempDir(), false)
 	if err != nil || overlay.Tests == "" {
 		t.Errorf("overlay: %+v, %v", overlay, err)
 	}
@@ -913,7 +913,7 @@ func TestX(t *testing.T) {
 }
 `,
 			})
-			_, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+			_, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
 			if tt.safe {
 				if err != nil {
 					t.Fatal(err)
@@ -942,7 +942,7 @@ func model(s *schedtest.Scenario) {
 `})
 			// A narrowing cast in the generated bounds check allows the
 			// write at index 256 even though the length is one.
-			if _, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), true); err == nil || !strings.Contains(err.Error(), "uint64 shadows") {
+			if _, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), true); err == nil || !strings.Contains(err.Error(), "uint64 shadows") {
 				t.Fatalf("want shadow diagnostic, got %v", err)
 			}
 		})

@@ -83,7 +83,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	}
 	var files compiler.Overlay
 	if c.overlay {
-		files, err = compiler.TestOverlay(build, target, overlay, c.compiled)
+		files, err = compiler.BuildOverlay(build, target, overlay, c.compiled)
 		if ctx.Err() != nil {
 			return errInterrupted
 		}

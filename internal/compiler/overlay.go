@@ -28,9 +28,9 @@ type Overlay struct {
 	Skipped map[string]string
 }
 
-// TestOverlay prepares go build overlays in the caller's temporary
-// directory. With compiled, it adds compiled interpreter blocks.
-func TestOverlay(build gosource.Build, pattern, dir string, compiled bool) (o Overlay, err error) {
+// BuildOverlay prepares go build overlays for go test in the caller's
+// temporary directory. With compiled, it adds compiled interpreter blocks.
+func BuildOverlay(build gosource.Build, pattern, dir string, compiled bool) (o Overlay, err error) {
 	pkgs, err := build.Match(pattern)
 	if err != nil {
 		return o, err
