@@ -73,6 +73,8 @@ func TestTypeErrors(t *testing.T) {
 		{"invariant", "//schedtest:invariant l.q.mu.Free()\ntype L struct{ q queue }\n", "p.go:20:30: l.q.mu.Free undefined"},
 		{"old of a parameter in the contract", "//schedtest:ensures func(k int) bool { return old(k) == 1 }(2)\nfunc g(k int) {}\n", "p.go:20:51: old: k has no value on entry"},
 		{"old of a variable in the contract", "//schedtest:ensures func() bool { k := 1; return old(k+q.n) == k }()\nfunc g(q *queue) {}\n", "p.go:20:54: old: k has no value on entry"},
+		{"old with spread", "//schedtest:ensures old(k...) == 1\nfunc g(k int) {}\n", "p.go:20:21: old takes one value"},
+		{"nested spread", "//schedtest:ensures old(old(k...)) == 1\nfunc g(k int) {}\n", "p.go:20:25: old takes one value"},
 		{"old without a value", "//schedtest:ensures old() == 1\nfunc g(k int) {}\n", "p.go:20:21: old takes one value"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

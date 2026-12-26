@@ -204,7 +204,7 @@ func (t *typed) oldArguments(fs *token.FileSet) (bool, error) {
 	for n := range ast.Preorder(t.x) {
 		if call, ok := n.(*ast.CallExpr); ok {
 			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "old" {
-				if len(call.Args) != 1 {
+				if len(call.Args) != 1 || call.Ellipsis.IsValid() {
 					return false, fmt.Errorf("%s: old takes one value", fs.Position(t.start+call.Pos()-1))
 				}
 				found = true
