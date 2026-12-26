@@ -49,3 +49,43 @@ func TestBoom(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReplayInterpretedPanicType(t *testing.T) {
+	const source = `package typed
+import ("testing"; st "github.com/loov/schedtest")
+func TestBoom(t *testing.T) {
+ st.ModelConfig{Interpret:true}.Check(t, func(s *st.Scenario) {
+  s.Go("panic",func(a *st.Actor){
+   // unwind
+   panic(1)
+  })
+ },st.Options{})
+}`
+	module(t, "typed", map[string]string{"panic_test.go": source})
+	for _, unwind := range []bool{false, true} {
+		text, path := source, "direct.json"
+		if unwind {
+			text = strings.Replace(text, "// unwind", "defer func(){panic(recover())}()", 1)
+			path = "deferred.json"
+		}
+		write := func(src string) {
+			t.Helper()
+			if err := os.WriteFile("panic_test.go", []byte(src), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(text)
+		if err := run([]string{"explore", "-out=" + path, "."}); exitCode(err) != 1 {
+			t.Fatal(err)
+		}
+		if err := run([]string{"replay", path}); exitCode(err) != 1 {
+			t.Fatal(err)
+		}
+		write(strings.Replace(text, "panic(1)", `panic("1")`, 1))
+		for _, mode := range []string{"replay", "minimize"} {
+			if err := run([]string{mode, "-out=", path}); exitCode(err) != statusNotReproduced {
+				t.Errorf("%s matched int and string for %s: %v", mode, path, err)
+			}
+		}
+	}
+}

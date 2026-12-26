@@ -56,6 +56,8 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 			return
 		}
 		r.PanicType = typ
+	} else if p, ok := find[modelPanic](f.Cause); ok {
+		r.PanicType = p.typ
 	}
 	if command.Current.Legacy {
 		r.OldCause = prefix + oldSignature(f.Cause)
@@ -164,6 +166,9 @@ func describeType(t reflect.Type, named func(reflect.Type) string) string {
 // later release that recorded the violation alone, before its text started
 // with the kind of contract.
 func oldSignature(err error) string {
+	if p, ok := err.(modelPanic); ok { //nolint:errorlint // Only the top-level type appears in the old record.
+		err = p.Fault
+	}
 	if v, ok := find[Violation](err); ok {
 		if strings.HasPrefix(string(v), directiveWait) {
 			return failureSignature(v)

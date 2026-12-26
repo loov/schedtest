@@ -422,6 +422,7 @@ func TestSameImage(t *testing.T) {
 		"violation": func(s *image) { s.violation = true },
 		"limited":   func(s *image) { s.limited = true },
 		"failure":   func(s *image) { s.failure = "found" },
+		"panicType": func(s *image) { s.panicType = "string" },
 		// The layout ID stands for the address, size and type of each
 		// object of the moving heap. The others never change.
 		"lastLayout":  func(s *image) { s.lastLayout++ },

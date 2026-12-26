@@ -474,7 +474,7 @@ func (k *laneChecker) fail(what string) { k.err = &asymmetry{what: what} }
 // sameImage compares two sealed images of one program. TestSameImage lists the
 // fields that it leaves out.
 func sameImage(a, b *image) bool {
-	if a.now != b.now || a.size != b.size || a.lastLayout != b.lastLayout || a.failure != b.failure ||
+	if a.now != b.now || a.size != b.size || a.lastLayout != b.lastLayout || a.failure != b.failure || a.panicType != b.panicType ||
 		a.misused != b.misused || a.limited != b.limited || a.violation != b.violation ||
 		a.first != b.first || a.root != b.root || a.shift != b.shift || !slices.Equal(a.flat, b.flat) || !slices.Equal(a.timers, b.timers) {
 		return false

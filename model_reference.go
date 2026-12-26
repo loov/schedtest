@@ -33,6 +33,9 @@ func (s *image) difference(other *image) string {
 		return fmt.Sprintf("failure %q versus %q", s.failure, other.failure)
 	}
 	// s is the reference runner, and its limit alone returned above.
+	if s.panicType != other.panicType {
+		return fmt.Sprintf("panic type %q versus %q", s.panicType, other.panicType)
+	}
 	if s.limited != other.limited {
 		return fmt.Sprintf("only the optimized runner hit a limit with %q", s.failure)
 	}

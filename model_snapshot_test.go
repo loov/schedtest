@@ -156,6 +156,12 @@ func TestSnapshotViews(t *testing.T) {
 	next.failure = "failed"
 	next.violation, next.limited, next.misused = true, true, true
 	third := next.freeze()
+	next.panicType = "int"
+	typed := next.freeze()
+	if typed == third || p.view(typed).panicType != "int" {
+		t.Fatal("lost panic type")
+	}
+
 	for _, id := range []ModelState{first, second, third, first, third, second, first} {
 		s := p.view(id)
 		objects, size := 0, int64(320)
@@ -172,14 +178,14 @@ func TestSnapshotViews(t *testing.T) {
 		} else if s.load(310) != 0 || s.actors[0].cond != 0 || s.actors[1].signal != 64 || len(s.timers) != 0 {
 			t.Fatal(id, "stale state")
 		}
-		if (id == third) != s.misused || (id == third) != s.violation || (id == third) != s.limited || (id == third) != (s.failure == "failed") {
+		if s.panicType != "" || (id == third) != s.misused || (id == third) != s.violation || (id == third) != s.limited || (id == third) != (s.failure == "failed") {
 			t.Fatal(id, "wrong failure")
 		}
 		if got := s.fork(-1).freeze(); got != id {
 			t.Fatal(id, got)
 		}
 	}
-	if len(p.copies) != 0 || p.states.count != 3 || len(p.savedActors) != 4 {
+	if len(p.copies) != 0 || p.states.count != 4 || len(p.savedActors) != 4 {
 		t.Fatal("unexpected snapshot retention")
 	}
 }

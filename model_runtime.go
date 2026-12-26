@@ -458,21 +458,22 @@ func (v *Executor) assertionError(from types.Type, x int64, to types.Type) asser
 }
 
 // recoverable returns the text of a modeled panic that Go lets a deferred
-// function recover, and the dispatch table for the recovered value.
-func (a *analysis) recoverable(e any) (msg string, table int64, ok bool) {
+// function recover, the dispatch table for the recovered value and the
+// dynamic type name for an unhandled panic, even without a table.
+func (a *analysis) recoverable(e any) (msg string, table int64, typ string, ok bool) {
 	switch e := e.(type) {
 	case *boundsPanic:
-		return e.text, a.boundsError, true
+		return e.text, a.boundsError, "runtime.boundsError", true
 	case unhashablePanic:
-		return e.text, a.unhashableError, true
+		return e.text, a.unhashableError, "maps.unhashableTypeError", true
 	case plainPanic:
-		return string(e), a.plainError, true
+		return string(e), a.plainError, "runtime.plainError", true
 	case assertionPanic:
-		return e.text, a.assertionPanic, true
+		return e.text, a.assertionPanic, "*runtime.TypeAssertionError", true
 	case runtimeError:
-		return string(e), a.runtimeError, true
+		return string(e), a.runtimeError, "runtime.errorString", true
 	case libraryPanic:
-		return string(e), a.panicString, true
+		return string(e), a.panicString, "string", true
 	}
-	return "", 0, false
+	return "", 0, "", false
 }

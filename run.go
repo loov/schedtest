@@ -500,6 +500,9 @@ func panicError(v any) error {
 	if fromAction {
 		v = fair.value
 	}
+	if p, ok := v.(modelPanic); ok {
+		return p
+	}
 	if msg, ok := v.(contractViolation); ok {
 		return Violation(msg)
 	}

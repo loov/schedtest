@@ -552,14 +552,14 @@ func (v *Executor) recoverFailure(unwound *bool) {
 	if len(v.t.frames) > 0 {
 		// The compiler may run a call before the operand panics.
 		if f := v.t.top(); f.unwind == 0 && f.ops[f.pc].early.IsValid() {
-			if _, _, ok := v.recoverable(e); ok {
+			if _, _, _, ok := v.recoverable(e); ok {
 				pos := f.fn.Prog.Fset.Position(f.ops[f.pc].early)
 				v.limit(fmt.Sprintf("%s:%d %s: %s", filepath.Base(pos.Filename), pos.Line, f.fn.Name(), openOrder))
 				return
 			}
 		}
 	}
-	if msg, table, ok := v.recoverable(e); ok {
+	if msg, table, typ, ok := v.recoverable(e); ok {
 		if unwound != nil && v.unwinds && len(v.t.frames) > 0 && (v.mode != inContract || len(v.t.frames) > v.contractDepth) {
 			f := v.t.top()
 			f.unwind, f.panicText = f.unwind.panicked(), v.str(site+": "+msg)
@@ -606,9 +606,14 @@ func (v *Executor) recoverFailure(unwound *bool) {
 			}
 		}
 		v.failure = site + ": " + msg
+		if v.panicType == "" { // panic(nil) already supplied its type
+			v.panicType = typ
+		}
 		return
 	}
 	switch e := e.(type) {
+	case modelPanic:
+		v.failure, v.panicType = site+": "+e.Error(), e.typ
 	case fatalUnlock:
 		if v.projectedPanic != nil {
 			*v.projectedPanic = e
@@ -891,6 +896,7 @@ func (v *Executor) stepSSA(f *frame) bool {
 		if _, boxed := i.X.(*ssa.MakeInterface); !boxed && v.eval(i.X) == 0 {
 			msg := new(runtime.PanicNilError).Error()
 			if !v.unwinds {
+				v.panicType = "*runtime.PanicNilError"
 				panic(runtimeError(msg))
 			}
 			f.unwind, f.panicText = panicking, v.str(v.t.site()+": "+msg)
@@ -911,6 +917,11 @@ func (v *Executor) stepSSA(f *frame) bool {
 				} else {
 					v.projectPanic(v.eval(i.X))
 				}
+			}
+			if x, ok := i.X.(*ssa.MakeInterface); ok {
+				v.panicType = v.writeType(x.X.Type(), true)
+			} else {
+				v.panicType = v.panicWordType(v.eval(i.X))
 			}
 			panic(text)
 		}
@@ -1078,10 +1089,34 @@ func (v *Executor) delayedPanic(x int64) bool {
 func (v *Executor) escapedPanic(f *frame) {
 	v.projectPanic(f.panicValue)
 	v.failure = v.text[f.panicText]
+	v.panicType = v.panicWordType(f.panicValue)
 	if v.delayedPanic(f.panicValue) {
 		text, _ := v.formatWord(f.panicValue, anyType)
 		v.failure += text
 	}
+}
+
+// panicWordType uses the full import path and local type number, as
+// in a Go type argument. Unboxed errors and contexts and the model's
+// copies of runtime errors have their own concrete Go type names.
+func (v *Executor) panicWordType(x int64) string {
+	switch kindOf(x) {
+	case wordBox:
+		switch v.values[-stackBase-x][0] {
+		case v.runtimeError, v.plainError, v.boundsError, v.unhashableError:
+			return v.dynamicTypeName(x)
+		}
+		return v.writeType(v.dynamicType(x), true)
+	case wordSentinel:
+		if g, value := v.opaque(x); g != nil {
+			if value.typ != nil {
+				return v.writeType(value.typ, true)
+			}
+			// A sentinel can have a known identity but an unknown type.
+			return "sentinel " + g.String()
+		}
+	}
+	return v.dynamicTypeName(x)
 }
 
 // rangeCaller returns the frame running the iterator that received this

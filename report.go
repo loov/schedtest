@@ -458,7 +458,12 @@ func samePanic(a, b error) bool {
 func samePanicType(a, b error) bool {
 	p, ok := find[*panicFailure](a)
 	q, both := find[*panicFailure](b)
-	return ok == both && (!ok || reflect.TypeOf(p.raw) == reflect.TypeOf(q.raw))
+	if ok || both {
+		return ok && both && reflect.TypeOf(p.raw) == reflect.TypeOf(q.raw)
+	}
+	x, left := find[modelPanic](a)
+	y, right := find[modelPanic](b)
+	return left == right && x.typ == y.typ
 }
 
 // withoutStack formats err without the stack of a panic.

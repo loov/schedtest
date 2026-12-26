@@ -84,6 +84,9 @@ func (s *image) snapshotKey(layout int64) []byte {
 	key = binary.AppendUvarint(key, uint64(s.root)<<5|uint64(s.shift))
 	key = binary.AppendUvarint(key, uint64(s.now))
 	key = binary.AppendUvarint(key, uint64(s.str(s.failure))<<3|uint64(boolWord(s.misused))<<2|uint64(boolWord(s.limited))<<1|uint64(boolWord(s.violation)))
+	if s.failure != "" {
+		key = binary.AppendUvarint(key, uint64(s.str(s.panicType)))
+	}
 	for i := range s.actors {
 		key = binary.AppendUvarint(key, uint64(s.actorID(&s.actors[i])))
 	}
@@ -151,6 +154,9 @@ func (s *image) decode(p *program, data []byte) {
 	s.now = read()
 	failure := read()
 	s.failure, s.violation, s.limited, s.misused = p.text[failure>>3], failure&1 != 0, failure&2 != 0, failure&4 != 0
+	if s.failure != "" {
+		s.panicType = p.text[read()]
+	}
 	if s.actors == nil {
 		s.actors = make([]thread, p.actorCount)
 	}

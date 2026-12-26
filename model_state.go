@@ -173,6 +173,7 @@ type image struct {
 	misused   bool // failure comes from an invalid use of the scenario API
 	limited   bool // failure is a model limitation, see limit
 	failure   string
+	panicType string // dynamic payload of an escaping panic, for replay and minimization
 	tracking  *Access
 	// moved reports whether the last collection moved or dropped an
 	// object below stepBase, the heap size when the step began, so
@@ -933,6 +934,15 @@ type modelMisuse string
 
 func (m modelMisuse) Error() string { return string(m) }
 
+// modelPanic keeps the type separate from the text of the fault.
+// Existing failures and saved schedules still match through Fault.
+type modelPanic struct {
+	Fault
+	typ string
+}
+
+func (p modelPanic) Unwrap() error { return p.Fault }
+
 // checkError returns the failure with the classification saved in the image.
 func (s *image) checkError() error {
 	if msg := s.mismatch; msg != "" {
@@ -947,6 +957,9 @@ func (s *image) checkError() error {
 		}
 		if s.limited {
 			return Limitation(msg)
+		}
+		if s.panicType != "" {
+			return modelPanic{Fault(msg), s.panicType}
 		}
 		return Fault(msg)
 	}
@@ -1006,6 +1019,9 @@ func (s *image) raise() {
 	}
 	if s.limited {
 		panic(limitation(strings.TrimPrefix(s.failure, "model: ")))
+	}
+	if s.panicType != "" {
+		panic(modelPanic{Fault(s.failure), s.panicType})
 	}
 	panic(s.failure)
 }

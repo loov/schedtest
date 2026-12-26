@@ -199,6 +199,13 @@ ran without the recorded failure. For panics the runner checks the
 recorded payload type as well as the cause text. Older reports without
 a type still match by text alone.
 
+Two functions can each declare a type with the same name. The
+interpreter includes the declaration number in the type it records.
+For a native panic, reflection hides that number. If a local type is
+possible or its source is unavailable, the report also identifies the
+type inside the exact test executable. Rebuilding a different executable
+can require a new report for such a panic.
+
 An interrupt, SIGTERM or a closed terminal stops the tests. The runner
 then saves the failures recorded so far and exits with 1. On Unix it
 first gives the processes of the tests up to 10 seconds to clean up. A

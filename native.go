@@ -355,7 +355,7 @@ func sameOutcome(want, got error) (bool, error) {
 		}
 		return false, nil
 	}
-	return failureSignature(want) == failureSignature(got), nil
+	return failureSignature(want) == failureSignature(got) && samePanicType(want, got), nil
 }
 
 // A fatalUnlock is a matchable model fault, but Go would terminate the
