@@ -11,6 +11,13 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 )
 
+// Byte and Rune let generated regressions name the predeclared aliases
+// even in packages that declare their own uint8 or int32.
+type (
+	Byte = byte
+	Rune = rune
+)
+
 // WriteRegression writes a test that replays this case against a
 // package-level Spec. Use the case and failure returned by Minimize.
 //
@@ -119,6 +126,14 @@ func (g *generator) spelling(t reflect.Type) (string, error) {
 		}
 	} else if prev != t {
 		return "", fmt.Errorf("linear: %s and %s both use the name %s in the regression", prev, t, name)
+	}
+	if t.PkgPath() == "" {
+		switch t.Kind() {
+		case reflect.Uint8:
+			return "linear.Byte", nil
+		case reflect.Int32:
+			return "linear.Rune", nil
+		}
 	}
 	return name, nil
 }

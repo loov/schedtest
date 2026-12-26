@@ -165,13 +165,19 @@ var swapSpec = linear.Spec[state, int, int, int]{Initial: func(s state) int { re
 // package.
 func typecheck(t *testing.T, src string) {
 	t.Helper()
-	fset := token.NewFileSet()
-	var files []*ast.File
 	// mixed exercises literals for arrays and strings.
 	const mixed = `package linear_test
 import "github.com/loov/schedtest/linear"
 var mixed linear.Spec[[2]int, int, string, int]`
-	for name, text := range map[string]any{"linear_test.go": nil, "mixed_test.go": mixed, "regression_test.go": src} {
+	typecheckRegression(t, "linear_test", src, map[string]any{"linear_test.go": nil, "mixed_test.go": mixed})
+}
+
+func typecheckRegression(t *testing.T, pkg, src string, sources map[string]any) {
+	t.Helper()
+	fset := token.NewFileSet()
+	var files []*ast.File
+	sources["regression_test.go"] = src
+	for name, text := range sources {
 		f, err := parser.ParseFile(fset, name, text, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -179,7 +185,7 @@ var mixed linear.Spec[[2]int, int, string, int]`
 		files = append(files, f)
 	}
 	cfg := types.Config{Importer: gosource.Importer(".", fset, files)}
-	if _, err := cfg.Check("linear_test", fset, files, nil); err != nil {
+	if _, err := cfg.Check(pkg, fset, files, nil); err != nil {
 		t.Fatalf("%v\n%s", err, src)
 	}
 }
@@ -587,4 +593,19 @@ func TestMinimizeSignedConfig(t *testing.T) {
 	if err == nil || got.Config != neg || !math.Signbit(got.Config.X[0]) {
 		t.Fatalf("got %v, %v", got.Config, err)
 	}
+}
+
+func TestRegressionShadowedAliases(t *testing.T) {
+	var out strings.Builder
+	c := linear.Case[[1]byte, rune]{Config: [1]byte{255}, Actors: linear.Repeat[rune](1, 1, 'a')}
+	if err := c.WriteRegression(&out, "demo", "TestFound", "spec", minimizedFailure(t)); err != nil {
+		t.Fatal(err)
+	}
+	typecheckRegression(t, "demo", out.String(), map[string]any{
+		"demo.go": `package demo
+import "github.com/loov/schedtest/linear"
+type uint8 int
+type int32 int
+var spec linear.Spec[[1]byte, int, rune, int]`,
+	})
 }
