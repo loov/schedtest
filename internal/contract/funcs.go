@@ -93,6 +93,22 @@ func bindFuncs(c *Rewriter, body *ast.BlockStmt, expr ast.Expr) *funcs {
 				}
 			}
 		}
+		// T{...} names the fields of the constraint. Connect them to
+		// the fields used by callers of each instantiation.
+		for id, inst := range c.info.Instances {
+			fn, ok := c.info.Uses[id].(*types.Func)
+			if !ok || fn.Pkg() != c.pkg {
+				continue
+			}
+			for i := range inst.TypeArgs.Len() {
+				param := fn.Signature().TypeParams().At(i)
+				if st := pending.literals[param]; st != nil {
+					if actual, ok := literalShape(inst.TypeArgs.At(i)).(*types.Struct); ok {
+						c.views.shared.linkStruct(st, actual)
+					}
+				}
+			}
+		}
 		// All parameter bindings and assignments must be available before
 		// following references, including those in other files or loops.
 		c.elements = map[token.Pos][]element{}
@@ -160,6 +176,7 @@ type assertion struct {
 // A store can supply a function to an indirect call. That call
 // can in turn supply the destination of another store.
 type bindings struct {
+	literals   map[*types.TypeParam]*types.Struct
 	assertions []assertion
 	stores     []store
 	builtins   []*ast.CallExpr
@@ -928,7 +945,13 @@ func (f *funcs) bind(file ast.Node, pending *bindings) {
 			if ptr, ok := t.Underlying().(*types.Pointer); ok {
 				t = ptr.Elem()
 			}
-			if st, ok := t.Underlying().(*types.Struct); ok {
+			if st, ok := literalShape(t).(*types.Struct); ok {
+				if param, ok := types.Unalias(t).(*types.TypeParam); ok {
+					if pending.literals == nil {
+						pending.literals = map[*types.TypeParam]*types.Struct{}
+					}
+					pending.literals[param] = st
+				}
 				for i, value := range n.Elts {
 					field := st.Field(i)
 					if kv, keyed := value.(*ast.KeyValueExpr); keyed {
@@ -958,21 +981,26 @@ func (f *funcs) bind(file ast.Node, pending *bindings) {
 // A well-typed collection literal has one element shape even if the
 // literal type is a type parameter with an interface constraint.
 func literalContainer(t types.Type) elementType {
+	u, _ := literalShape(t).(elementType)
+	return u
+}
+
+func literalShape(t types.Type) types.Type {
 	switch u := t.Underlying().(type) {
 	case *types.Interface:
 		for e := range u.EmbeddedTypes() {
-			if v := literalContainer(e); v != nil {
+			if v := literalShape(e); v != nil {
 				return v
 			}
 		}
 	case *types.Union:
 		for term := range u.Terms() {
-			if v := literalContainer(term.Type()); v != nil {
+			if v := literalShape(term.Type()); v != nil {
 				return v
 			}
 		}
-	case *types.Array, *types.Slice, *types.Map:
-		return u.(elementType)
+	case *types.Array, *types.Slice, *types.Map, *types.Struct:
+		return u
 	}
 	return nil
 }

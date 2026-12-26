@@ -302,18 +302,23 @@ func (v fieldGroups) link(a, b types.Type) {
 		}
 		v.link(x.Elem(), b.Underlying().(elementType).Elem())
 	case *types.Struct:
-		y := b.Underlying().(*types.Struct)
-		for i := range x.NumFields() {
-			left, right := x.Field(i).Origin(), y.Field(i).Origin()
-			if left == right || slices.Contains(v[left], right) {
-				continue
-			}
-			fields := slices.Concat(v.group(left), v.group(right))
-			for _, field := range fields {
-				v[field] = fields
-			}
-			v.link(x.Field(i).Type(), y.Field(i).Type())
+		v.linkStruct(x, b.Underlying().(*types.Struct))
+	}
+}
+
+// A constrained literal has the same field layout as each instance,
+// even when substituting a type parameter changes a field type.
+func (v fieldGroups) linkStruct(x, y *types.Struct) {
+	for i := range x.NumFields() {
+		left, right := x.Field(i).Origin(), y.Field(i).Origin()
+		if left == right || slices.Contains(v[left], right) {
+			continue
 		}
+		fields := slices.Concat(v.group(left), v.group(right))
+		for _, field := range fields {
+			v[field] = fields
+		}
+		v.link(x.Field(i).Type(), y.Field(i).Type())
 	}
 }
 

@@ -31,7 +31,7 @@ func rewrite(t *testing.T, version, code string) (string, error) {
 		}
 		return fs, file, pkg
 	}
-	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}, Scopes: map[ast.Node]*types.Scope{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}, Scopes: map[ast.Node]*types.Scope{}, Selections: map[*ast.SelectorExpr]*types.Selection{}, Instances: map[*ast.Ident]types.Instance{}}
 	fs, file, pkg := check(code, info)
 	out, err := New(fs, pkg, info, []*ast.File{file}).Rewrite(file, []byte(code))
 	if err != nil {
