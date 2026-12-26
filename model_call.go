@@ -247,17 +247,17 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 		}
 		return y
 	case "ssa:wrapnilchk":
-		// A pointer wrapper for a value method checks its receiver. The
-		// other arguments name the type and method for the panic.
+		// The SSA name may refer to an alias. Go names the wrapper
+		// after the defined receiver type and hides its type arguments.
 		p := v.eval(x)
 		if p == 0 {
-			typ := constant.StringVal(args[1].(*ssa.Const).Value)
-			// Go prints type arguments as three dots.
-			name, _, generic := strings.Cut(typ, "[")
-			short := name[strings.LastIndexByte(name, '.')+1:]
-			if generic {
-				name, short = name+"[...]", short+"[...]"
+			ptr := types.Unalias(x.Type()).(*types.Pointer)
+			recv := types.Unalias(ptr.Elem()).(*types.Named)
+			short := recv.Obj().Name()
+			if recv.TypeArgs().Len() > 0 {
+				short += "[...]"
 			}
+			name := linkPrefix(recv.Obj().Pkg()) + "." + short
 			panic(plainPanic(fmt.Sprintf("value method %s.%s called using nil *%s pointer", name, constant.StringVal(args[2].(*ssa.Const).Value), short)))
 		}
 		return p

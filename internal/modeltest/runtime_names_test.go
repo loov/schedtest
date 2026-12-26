@@ -61,3 +61,26 @@ func TestLocalTypeArgument(t *testing.T) {
 		})
 	})
 }
+
+type aliasReceiver struct{}
+
+func (aliasReceiver) act() {}
+
+type receiverAlias = aliasReceiver
+type genericAlias = box[int]
+
+func TestNilMethodAlias(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("method", func(a *schedtest.Actor) {
+			const pkg = "runtime value method github.com/loov/schedtest/internal/modeltest."
+			call := opaque((*receiverAlias).act)
+			panicProgram(a, pkg+"aliasReceiver.act called using nil *aliasReceiver pointer", func() { call(nil) })
+			call(&receiverAlias{})
+			type aliasPointer = *receiverAlias
+			panicProgram(a, pkg+"aliasReceiver.act called using nil *aliasReceiver pointer", func() {
+				opaque[interface{ act() }](aliasPointer(nil)).act()
+			})
+			panicProgram(a, pkg+"box[...].Error called using nil *box[...] pointer", func() { _ = opaque((*genericAlias).Error)(nil) })
+		})
+	})
+}
