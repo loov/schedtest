@@ -12,6 +12,10 @@ snapshots from SSA where possible and retaining a general heap for the
 rest. It does not establish a single production implementation or
 coverage of most Go programs.
 
+The [slice follow-up](slices.md) extends typed snapshots to bounded
+appends, aliases and views captured in setup. It adds two search
+comparisons and measures the cost of changing the visited map key size.
+
 ## What ran
 
 * [Fixed storage](../../internal/ssac/fixed.go) emits a value machine
