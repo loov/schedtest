@@ -1,0 +1,157 @@
+// Buffers and deliveries contain scalar bits. The generated sends
+// convert to the declared element type before widening to a word.
+func bitsSSA[T ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr](x T) uint64 {
+	return uint64(x)
+}
+func boolBitsSSA(x bool) uint64 {
+	if x {
+		return 1
+	}
+	return 0
+}
+
+type bufferSSA struct {
+	data   []uint64
+	n      *int
+	closed bool
+}
+
+type endpointSSA struct {
+	field int
+	send  bool
+}
+
+type operationSSA struct {
+	cases    []endpointSSA
+	fallback bool
+}
+
+type resultSSA struct {
+	index int
+	value uint64
+	ok    bool
+}
+
+type transferSSA struct {
+	index, peer, other int
+}
+
+func (b bufferSSA) ready(send bool) bool {
+	return b.closed || send && *b.n < len(b.data) || !send && *b.n != 0
+}
+
+// A select with a default or an immediately ready case can initiate
+// a transfer but cannot be a waiting partner.
+func waitingSSA(s *worldSSA, op operationSSA) bool {
+	if op.fallback {
+		return false
+	}
+	for _, c := range op.cases {
+		if bufferAtSSA(s, c.field).ready(c.send) {
+			return false
+		}
+	}
+	return true
+}
+
+// A negative variant counts all options without constructing a slice
+// of transfers. Resume enumerates the same options up to its variant.
+func transfersSSA(s *worldSSA, id, variant int) (transferSSA, int) {
+	op := operationsSSA[s.Wait[id].op]
+	n := 0
+	immediate := false
+	for i, c := range op.cases {
+		b := bufferAtSSA(s, c.field)
+		if b.ready(c.send) {
+			if n == variant {
+				return transferSSA{i, -1, 0}, 0
+			}
+			n++
+			immediate = true
+		}
+		if b.closed || c.send && *b.n != 0 || !c.send && *b.n != len(b.data) {
+			continue
+		}
+		for j := range s.Wait {
+			peer := &s.Wait[j]
+			if j == id || peer.op == 0 || peer.done {
+				continue
+			}
+			other := operationsSSA[peer.op]
+			if !waitingSSA(s, other) {
+				continue
+			}
+			for k, d := range other.cases {
+				if d.field == c.field && d.send != c.send {
+					if n == variant {
+						return transferSSA{i, j, k}, 0
+					}
+					n++
+				}
+			}
+		}
+	}
+	if !immediate && op.fallback {
+		if n == variant {
+			return transferSSA{-1, -1, 0}, 0
+		}
+		n++
+	}
+	if variant >= 0 {
+		panic("invalid channel variant")
+	}
+	return transferSSA{}, n
+}
+
+func channelOfferSSA(s *worldSSA, id int) (string, int) {
+	if s.Wait[id].done {
+		return "handoff", 1
+	}
+	_, n := transfersSSA(s, id, -1)
+	return "channel", n
+}
+
+func (b bufferSSA) pop(tail uint64) uint64 {
+	v := b.data[0]
+	copy(b.data, b.data[1:*b.n])
+	b.data[*b.n-1] = tail
+	return v
+}
+
+// The peer's private frame belongs to its next scheduled step. Keep
+// its completed result in shared storage until it consumes the handoff.
+func transferStepSSA(s *worldSSA, id, variant int) resultSSA {
+	p := &s.Wait[id]
+	if p.done {
+		r := resultSSA{int(p.index), p.values[0], p.ok}
+		*p = pendingSSA{}
+		return r
+	}
+	t, _ := transfersSSA(s, id, variant)
+	r := resultSSA{index: t.index}
+	if t.index >= 0 {
+		c := operationsSSA[p.op].cases[t.index]
+		b := bufferAtSSA(s, c.field)
+		if t.peer >= 0 {
+			peer := &s.Wait[t.peer]
+			if c.send {
+				*peer = pendingSSA{done: true, index: uint16(t.other), ok: true}
+				peer.values[0] = p.values[t.index]
+			} else {
+				r.value, r.ok = peer.values[t.other], true
+				if *b.n != 0 {
+					r.value = b.pop(r.value)
+				}
+				*peer = pendingSSA{done: true, index: uint16(t.other)}
+			}
+		} else if c.send {
+			b.data[*b.n] = p.values[t.index]
+			*b.n++
+		} else if *b.n != 0 {
+			r.value, r.ok = b.pop(0), true
+			*b.n--
+		}
+	}
+	*p = pendingSSA{}
+	return r
+}

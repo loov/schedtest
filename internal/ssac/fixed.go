@@ -19,6 +19,9 @@ import (
 type emitter struct {
 	strings.Builder
 	root           *ssa.Function
+	channels       map[int]*channel
+	channelInit    map[*ssa.MakeChan]bool
+	ops            []*communication
 	fields         map[ssa.Value]int
 	types          []types.Type
 	headers        []*viewCell
@@ -37,7 +40,9 @@ type emitter struct {
 type body struct {
 	blocks      []*ssa.BasicBlock
 	code        []ssa.Instruction
-	live        map[*ssa.Call]map[ssa.Value]bool
+	live        map[ssa.Instruction]map[ssa.Value]bool
+	channels    map[ssa.Value]*channel
+	comm        map[ssa.Instruction]*communication
 	fn          *ssa.Function
 	captures    map[ssa.Value]int
 	views       map[ssa.Value]*viewCell
@@ -102,9 +107,12 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 	e.line("package %s", root.Pkg.Pkg.Name())
 	e.line(`import st "github.com/loov/schedtest"`)
 	e.nodeTypes()
+	e.channelCode()
 	e.line("type worldSSA struct {")
 	for i, t := range e.types {
 		switch t := t.(type) {
+		case *types.Chan:
+			e.line("W%d struct{Data [%d]uint64;N int;Closed bool}", i, e.channels[i].capacity)
 		case *types.Array:
 			e.line("W%d [%d]%s", i, t.Len(), e.storedType(t.Elem()))
 		case *types.Pointer:
@@ -114,6 +122,9 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 		default:
 			e.line("W%d %s", i, t)
 		}
+	}
+	if len(e.channels) > 0 {
+		e.line("Wait [%d]pendingSSA", len(e.labels))
 	}
 	e.frames()
 	for _, b := range e.groups {
@@ -145,6 +156,8 @@ func scalar(t types.Type) bool {
 
 func (e *emitter) setup() {
 	fn := e.root
+	e.channels = map[int]*channel{}
+	e.channelInit = map[*ssa.MakeChan]bool{}
 	if len(fn.Blocks) != 1 || len(fn.Params) != 1 || len(fn.FreeVars) != 0 {
 		fail(fn, nil, "need straight-line setup")
 	}
@@ -152,9 +165,18 @@ func (e *emitter) setup() {
 	for _, ins := range fn.Blocks[0].Instrs {
 		switch x := ins.(type) {
 		case *ssa.DebugRef, *ssa.MakeClosure, *ssa.Return:
+		case *ssa.MakeChan:
+			if _, ok := x.Type().(*types.Chan); !ok {
+				fail(fn, x, "named channel")
+			}
+			e.channelInit[x] = false
 		case *ssa.Alloc:
 			t := x.Type().(*types.Pointer).Elem()
 			switch t := t.(type) {
+			case *types.Chan:
+				e.fields[x] = len(e.types)
+				e.types = append(e.types, t)
+				continue
 			case *types.Pointer:
 				// A zero-initialized node root uses the same packed
 				// representation as an element of an array of roots.
@@ -178,7 +200,13 @@ func (e *emitter) setup() {
 			}
 			e.fields[x] = len(e.types)
 			e.types = append(e.types, t)
-		case *ssa.UnOp, *ssa.IndexAddr, *ssa.Slice, *ssa.Store:
+		case *ssa.Store:
+			if _, ok := x.Val.Type().(*types.Chan); ok {
+				e.initChannel(x)
+			} else {
+				e.viewInstruction(&views, ins)
+			}
+		case *ssa.UnOp, *ssa.IndexAddr, *ssa.Slice:
 			e.viewInstruction(&views, ins)
 		case *ssa.Call:
 			args := x.Call.Args
@@ -241,6 +269,18 @@ func (e *emitter) setup() {
 			fail(fn, x, fmt.Sprintf("unsupported setup operation %T", ins))
 		}
 	}
+	for _, ins := range fn.Blocks[0].Instrs {
+		switch x := ins.(type) {
+		case *ssa.MakeChan:
+			if !e.channelInit[x] {
+				fail(fn, x, "channel outside a setup cell")
+			}
+		case *ssa.Alloc:
+			if _, ok := x.Type().(*types.Pointer).Elem().(*types.Chan); ok && e.channels[e.fields[x]] == nil {
+				fail(fn, x, "uninitialized channel")
+			}
+		}
+	}
 	if len(e.groups) == 0 {
 		fail(fn, nil, "no actor")
 	}
@@ -258,7 +298,8 @@ func count(fn *ssa.Function, x *ssa.Call, v ssa.Value) int {
 
 type gate struct {
 	pc          int
-	call        *ssa.Call
+	at          ssa.Instruction
+	comm        *communication
 	label       string
 	variants    int
 	live        []ssa.Value
@@ -275,20 +316,24 @@ func (e *emitter) planBody(b *body) {
 	names := map[ssa.Value]string{}
 	for _, block := range b.blocks {
 		for _, ins := range block.Instrs {
-			if x, ok := ins.(*ssa.Call); ok && (builtin(x) == "" || len(l.refs) == 0) {
-				if !actor || len(fn.Params) != 1 || (!method(x, fn.Params[0], "Step") && !method(x, fn.Params[0], "Choose")) {
-					fail(fn, x, "unsupported call")
-				}
-				label, ok := x.Call.Args[1].(*ssa.Const)
-				if !ok {
-					fail(fn, x, "dynamic label")
-				}
-				g := gate{pc: len(gates), call: x, label: constant.StringVal(label.Value), variants: 1}
-				if len(x.Call.Args) == 3 {
-					g.variants = count(fn, x, x.Call.Args[2])
+			if _, pause := b.live[ins]; pause {
+				g := gate{pc: len(gates), at: ins, comm: b.comm[ins]}
+				if g.comm == nil {
+					x := ins.(*ssa.Call)
+					if !actor || len(fn.Params) != 1 || (!method(x, fn.Params[0], "Step") && !method(x, fn.Params[0], "Choose")) {
+						fail(fn, x, "unsupported call")
+					}
+					label, ok := x.Call.Args[1].(*ssa.Const)
+					if !ok {
+						fail(fn, x, "dynamic label")
+					}
+					g.label, g.variants = constant.StringVal(label.Value), 1
+					if len(x.Call.Args) == 3 {
+						g.variants = count(fn, x, x.Call.Args[2])
+					}
 				}
 				for _, v := range vals {
-					if b.live[x][v] {
+					if b.live[ins][v] {
 						if f, ok := v.(*ssa.FieldAddr); ok {
 							fail(fn, f, "field address live across a step")
 						}
@@ -296,13 +341,19 @@ func (e *emitter) planBody(b *body) {
 					}
 				}
 				for _, prev := range b.code {
-					if alloc, ok := prev.(*ssa.Alloc); ok && e.published[alloc] == nil && b.live[x][alloc] {
+					if alloc, ok := prev.(*ssa.Alloc); ok && e.published[alloc] == nil && b.live[ins][alloc] {
 						g.arrays = append(g.arrays, l.alloc[alloc].id)
 					}
 				}
 				gates = append(gates, g)
 			}
 			if v, ok := ins.(ssa.Value); ok {
+				if b.channels[v] != nil {
+					continue
+				}
+				if call, ok := v.(*ssa.Call); ok && builtin(call) != "" && len(l.refs) == 0 {
+					fail(fn, call, "unsupported builtin")
+				}
 				if _, alloc := v.(*ssa.Alloc); alloc && e.published[v] == nil {
 					if _, ok := l.alloc[v]; !ok {
 						fail(fn, ins, "unsupported allocation")
@@ -445,6 +496,51 @@ func (e *emitter) lower(b *body) {
 		seg.start(block)
 		e.line("B%d:", block.Index)
 		for _, ins := range block.Instrs {
+			if v, ok := ins.(ssa.Value); ok && b.channels[v] != nil {
+				continue
+			}
+			if _, pause := b.live[ins]; pause {
+				seg.flush(gates)
+				pc++
+				seg.active = map[int]bool{pc: true}
+				g := gates[pc]
+				e.line("*f=frame%sSSA{PC:%d,", b.suffix, pc)
+				for _, v := range g.live {
+					if !e.movable(l.refs[v]) {
+						l.save(e, v, arg(v))
+					}
+				}
+				e.line("}")
+				if len(e.sites) > 0 {
+					e.line("%s=roots%sSSA{", e.rootSlot(b), b.suffix)
+					for _, v := range g.live {
+						if e.movable(l.refs[v]) {
+							l.save(e, v, arg(v))
+						}
+					}
+					e.line("}")
+				}
+				for _, slot := range l.private {
+					if cond := l.live(g, slot.id, names); cond != "" {
+						e.line("if %s{f.%s=%s}", cond, slot.name(), slot.name())
+					}
+				}
+				if g.comm != nil {
+					e.parkChannel(g.comm, arg)
+				}
+				e.line("return;G%d:", pc)
+				if g.comm != nil {
+					e.resumeChannel(ins, arg)
+				} else {
+					x := ins.(*ssa.Call)
+					if len(x.Call.Args) == 3 {
+						e.line("%s=c.Variant", arg(x))
+					} else {
+						e.line("%s=true", arg(x))
+					}
+				}
+				continue
+			}
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.Phi:
 			case *ssa.Alloc:
@@ -473,7 +569,7 @@ func (e *emitter) lower(b *body) {
 					fail(fn, x, "unsupported array")
 				}
 				for _, g := range gates[1:] {
-					if b.live[g.call][x] {
+					if b.live[g.at][x] {
 						fail(fn, x, "array address live across a step")
 					}
 				}
@@ -536,37 +632,7 @@ func (e *emitter) lower(b *body) {
 					l.call(e, &seg.effects, x, arg)
 					continue
 				}
-				seg.flush(gates)
-				pc++
-				seg.active = map[int]bool{pc: true}
-				g := gates[pc]
-				e.line("*f=frame%sSSA{PC:%d,", b.suffix, pc)
-				for _, v := range g.live {
-					if !e.movable(l.refs[v]) {
-						l.save(e, v, arg(v))
-					}
-				}
-				e.line("}")
-				if len(e.sites) > 0 {
-					e.line("%s=roots%sSSA{", e.rootSlot(b), b.suffix)
-					for _, v := range g.live {
-						if e.movable(l.refs[v]) {
-							l.save(e, v, arg(v))
-						}
-					}
-					e.line("}")
-				}
-				for _, slot := range l.private {
-					if cond := l.live(g, slot.id, names); cond != "" {
-						e.line("if %s{f.%s=%s}", cond, slot.name(), slot.name())
-					}
-				}
-				e.line("return;G%d:", pc)
-				if len(x.Call.Args) == 3 {
-					e.line("%s=c.Variant", arg(x))
-				} else {
-					e.line("%s=true", arg(x))
-				}
+				fail(fn, x, "missing call gate")
 			case *ssa.Return:
 				if actor {
 					if len(e.sites) > 0 {
@@ -603,7 +669,13 @@ func (e *emitter) machine() {
 	// Reduction includes the invariant's reads even on a gate that
 	// only changes the local frame. The journal only needs actor writes.
 	e.line("m.Access=func(s worldSSA,id int)st.Access{a:=accessSSA(&s,id);a.Read|=%d;return a}", e.checkRead)
-	e.line(`m.BindObservers(st.Observers[worldSSA]{Check:checkSSA})
+	if len(e.channels) > 0 {
+		e.line("m.Terminal=func(s worldSSA)error{return terminalSSA(&s)}")
+		e.line("m.BindObservers(st.Observers[worldSSA]{Check:checkSSA,Terminal:terminalSSA})")
+	} else {
+		e.line("m.BindObservers(st.Observers[worldSSA]{Check:checkSSA})")
+	}
+	e.line(`
  m.Mutation=&st.Mutation[worldSSA]{
  Offer:offerSSA, ApplyTracked:applySSA,
  Apply:func(s *worldSSA,c st.Choice){applySSA(s,c,nil)},
@@ -620,6 +692,9 @@ func (e *emitter) machine() {
 	}
 	if len(e.sites) > 0 {
 		e.line("st.TrackPart(j,&s.Roots)")
+	}
+	if len(e.channels) > 0 {
+		e.line("st.TrackPart(j,&s.Wait)")
 	}
 	for _, b := range e.groups {
 		e.line("for i:=range s.Actors%s{st.TrackPart(j,&s.Actors%s[i])}", b.suffix, b.suffix)

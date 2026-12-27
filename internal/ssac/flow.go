@@ -45,6 +45,7 @@ func (e *emitter) flow(b *body) {
 			}
 		}
 	}
+	e.planChannels(b)
 	b.liveness()
 }
 
@@ -52,7 +53,7 @@ func (e *emitter) flow(b *body) {
 // operand as live in the join would save uninitialized registers
 // from untaken branches and keep unreachable objects alive.
 func (b *body) liveness() {
-	b.live = make(map[*ssa.Call]map[ssa.Value]bool)
+	b.live = make(map[ssa.Instruction]map[ssa.Value]bool)
 	entry := make(map[*ssa.BasicBlock]map[ssa.Value]bool)
 	for _, block := range slices.Backward(b.blocks) {
 		live := map[ssa.Value]bool{}
@@ -71,13 +72,12 @@ func (b *body) liveness() {
 			if v, ok := ins.(ssa.Value); ok {
 				delete(live, v)
 			}
-			switch x := ins.(type) {
+			switch ins.(type) {
 			case *ssa.DebugRef, *ssa.Phi:
 				continue
-			case *ssa.Call:
-				if builtin(x) == "" {
-					b.live[x] = maps.Clone(live)
-				}
+			}
+			if x, call := ins.(*ssa.Call); b.comm[ins] != nil || call && builtin(x) == "" {
+				b.live[ins] = maps.Clone(live)
 			}
 			for _, v := range ins.Operands(nil) {
 				if *v != nil {

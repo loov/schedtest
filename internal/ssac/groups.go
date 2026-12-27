@@ -110,7 +110,11 @@ func (e *emitter) dispatch(collection uint64) {
 	e.byGroup("id", func(b *body) {
 		e.line("switch s.Actors%s[id-%d].PC{case 0:return labelsSSA[id],1", b.suffix, b.first)
 		for _, g := range b.gates[1:] {
-			e.line("case %d:return %q,%d", g.pc, g.label, g.variants)
+			if g.comm != nil {
+				e.line("case %d:return channelOfferSSA(s,id)", g.pc)
+			} else {
+				e.line("case %d:return %q,%d", g.pc, g.label, g.variants)
+			}
 		}
 		e.line("}")
 	})
@@ -119,13 +123,15 @@ func (e *emitter) dispatch(collection uint64) {
 	e.byGroup("id", func(b *body) {
 		e.line("switch s.Actors%s[id-%d].PC{case 0:return labelsSSA[id]+%q", b.suffix, b.first, " ./"+b.site)
 		for _, g := range b.gates[1:] {
-			e.line("case %d:return labelsSSA[id]+%q", g.pc, " ./"+site(b.fn, g.call.Pos()))
+			e.line("case %d:return labelsSSA[id]+%q", g.pc, " ./"+site(b.fn, g.at.Pos()))
 		}
 		e.line("}")
 	})
 	e.line("return labelsSSA[id]}")
 	e.line("func accessSSA(s *worldSSA,id int)st.Access{")
-	if len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0 {
+	// Enabling a peer can change its entire offer, even when the
+	// buffer stays empty. Keep channel dependencies conservative.
+	if len(e.channels) == 0 && (len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0) {
 		e.byGroup("id", func(b *body) {
 			e.line("switch s.Actors%s[id-%d].PC{", b.suffix, b.first)
 			for _, g := range b.gates {

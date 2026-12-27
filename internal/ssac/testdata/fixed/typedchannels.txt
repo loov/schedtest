@@ -1,0 +1,76 @@
+package selectcase
+
+import (
+	st "github.com/loov/schedtest"
+	"testing"
+)
+
+func TestCompiled(t *testing.T) {
+	m := machineSSA()
+	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+		got, err := m.Explore(opts)
+		if err != nil || !got.Complete {
+			t.Fatal(opts, got, err)
+		}
+		if opts.Exhaustive && got.Runs != allSSA {
+			t.Fatal(got)
+		}
+		if !opts.Exhaustive && !opts.Verify && (got.States != statesSSA || got.Steps != stepsSSA || got.Runs != runsSSA) {
+			t.Fatal(got)
+		}
+	}
+}
+
+// Walk every prefix in lockstep. Check both directions of the state
+// mapping so a lost merge cannot mask an extra merge elsewhere.
+func TestChannelGraph(t *testing.T) {
+	f := machineSSA()
+	for _, interpret := range []bool{false, true} {
+		m, err := (st.ModelConfig{Interpret: interpret}).Compile(setupSSA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Actors != f.Actors {
+			t.Fatal(m.Actors, f.Actors)
+		}
+		forward := map[st.ModelState]worldSSA{}
+		reverse := map[worldSSA]st.ModelState{}
+		leaves := 0
+		var walk func(st.ModelState, worldSSA, []st.Choice)
+		walk = func(a st.ModelState, b worldSSA, path []st.Choice) {
+			if old, ok := forward[a]; ok && old != b {
+				t.Fatal(path, "lost merge", old, b)
+			}
+			if old, ok := reverse[b]; ok && old != a {
+				t.Fatal(path, "extra merge", old, a, b)
+			}
+			forward[a], reverse[b] = b, a
+			if m.Check(a) != nil || f.Check(b) != nil {
+				t.Fatal(path, "invariant", b)
+			}
+			leaf := true
+			for i := range m.Actors {
+				l, n := m.Offer(a, i)
+				label, count := f.Offer(b, i)
+				if n != count || n != 0 && l != label {
+					t.Fatal(path, i, l, n, label, count, b)
+				}
+				for v := range n {
+					leaf = false
+					c := st.Choice{Actor: i, Label: l, Variant: v}
+					walk(m.Resume(a, c), f.Resume(b, c), append(path, c))
+				}
+			}
+			if leaf {
+				leaves++
+				if m.Terminal(a) != nil || f.Terminal(b) != nil {
+					t.Fatal(path, "deadlock", b)
+				}
+			}
+		}
+		walk(m.Initial, f.Initial, nil)
+		if leaves != allSSA {
+			t.Fatal(leaves)
+		}
+	}
+}
