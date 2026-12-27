@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
@@ -15,6 +16,7 @@ import (
 type studyResult struct {
 	Package     string
 	Declaration string
+	Subtest     string `json:",omitempty"`
 	File        string
 	Line        int
 	Column      int
@@ -87,8 +89,12 @@ func (results studyInventory) compare(previous studyInventory) error {
 				if !ok {
 					got = "missing"
 				}
-				return fmt.Errorf("%s %s:%d:%d %s %s changed from %s to %s",
-					r.Package, r.File, r.Line, r.Column, r.Declaration, r.Input, r.Outcome, got)
+				name := r.Declaration
+				if r.Subtest != "" {
+					name += "/" + r.Subtest
+				}
+				return fmt.Errorf("%s %s:%d:%d %s (config=%q input=%q) changed from %s to %s",
+					r.Package, r.File, r.Line, r.Column, name, r.Config, r.Input, r.Outcome, got)
 			}
 		}
 	}
@@ -161,10 +167,19 @@ func TestStudyInventory(t *testing.T) {
 	}
 	other := fixture
 	other.Input = "seed=4"
-	for _, now := range []studyInventory{nil, {other}, {fixture, fixture}} {
+	verified := fixture
+	verified.Declaration, verified.Subtest = "TestProbe", "row"
+	verified.Config = "default,Verify"
+	for _, now := range []studyInventory{nil, {other}, {verified}, {fixture, fixture}} {
 		if now.compare(studyInventory{fixture}) == nil {
 			t.Fatalf("accepted a missing or duplicated invocation: %v", now)
 		}
+	}
+	skipped := verified
+	skipped.Outcome = "skip"
+	err := (studyInventory{fixture, skipped}).compare(studyInventory{fixture, verified})
+	if err == nil || !strings.Contains(err.Error(), "TestProbe/row") || !strings.Contains(err.Error(), verified.Config) {
+		t.Fatalf("lost subtest or configuration in comparison: %v", err)
 	}
 	t.Setenv("SCHEDTEST_STUDY_BASELINE", "")
 	t.Setenv("SCHEDTEST_STUDY_INVENTORY", t.TempDir())

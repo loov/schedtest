@@ -60,39 +60,71 @@ func TestStudyFixedPackage(t *testing.T) {
 	t.Logf("%d bytes", info.Size())
 	// Each original test checks its own result, including expected
 	// failures. A failing test process is always a mismatch.
-	for _, tc := range []struct{ id, name, input, outcome string }{
-		{"select-variants", "TestSelectVariants", "variants=0,1", "expected-violation"},
-		{"deferred-close", "TestDeferredClose", "", "pass"},
-		{"nonblocking-select", "TestNonblockingSelect", "", "pass"},
-		{"select-park", "TestSelectCannotPark", "", "pass"},
-		{"buffered-handoff", "TestBufferedHandoff", "empty,full", "pass"},
-		{"eventually", "TestEventually", "target=0..3", "expected-violation"},
-		{"mutable-global", "TestMutableGlobalRace", "", "expected-violation"},
-		{"script-predicates", "TestScriptPredicates", "", "pass"},
-		{"script-generated", "TestScriptGeneratedPredicate", "initial=true,false", "expected-violation"},
-		{"loop-fields", "TestLoopFieldChanges", "", "expected-violation"},
-		{"script-initial", "TestScriptInitialPredicate", "", "expected-violation"},
-		{"ambiguous-names", "TestAmbiguousNames", "", "expected-rejection"},
-		{"unsupported-instruction", "TestUnsupported", "", "expected-rejection"},
-	} {
-		r := studyResult{Package: meta.ImportPath, Config: "default", Declaration: tc.name}
-		fn := pkg.Func(tc.name)
+	run := func(id, name, config, input, outcome string) {
+		decl, subtest, _ := strings.Cut(name, "/")
+		r := studyResult{Package: meta.ImportPath, Declaration: decl}
+		fn := pkg.Func(decl)
 		if fn != nil {
 			r = studySite(fn)
 		}
-		r.Fixture, r.Input, r.Outcome = tc.id, tc.input, "skip"
-		t.Run(tc.name, func(t *testing.T) {
+		r.Config, r.Subtest = config, subtest
+		r.Fixture, r.Input, r.Outcome = id, input, "skip"
+		t.Run(name, func(t *testing.T) {
 			if fn == nil {
 				r.Outcome, r.Diagnostic = "missing", "missing model test"
 				t.Fatal("missing model test")
 			}
-			r.Outcome, r.Diagnostic = studyInvocation(t, dir, bin, tc.name)
+			r.Outcome, r.Diagnostic = studyInvocation(t, dir, bin, name)
 			if r.Outcome != "pass" {
 				t.Fatalf("%s: %s", r.Outcome, r.Diagnostic)
 			}
-			r.Outcome = tc.outcome
+			r.Outcome = outcome
 		})
 		results = append(results, r)
+	}
+
+	run("select-variants", "TestSelectVariants", "default", "variants=0,1", "expected-violation")
+	run("deferred-close", "TestDeferredClose", "default", "", "pass")
+	run("nonblocking-select", "TestNonblockingSelect", "default", "", "pass")
+	run("select-park", "TestSelectCannotPark", "default", "", "pass")
+	run("buffered-handoff", "TestBufferedHandoff", "default", "empty,full", "pass")
+	run("eventually", "TestEventually", "default", "target=0..3", "expected-violation")
+	run("mutable-global", "TestMutableGlobalRace", "default", "", "expected-violation")
+	run("script-predicates", "TestScriptPredicates", "default", "", "pass")
+	run("script-generated", "TestScriptGeneratedPredicate", "default", "initial=true,false", "expected-violation")
+	run("loop-fields", "TestLoopFieldChanges", "default", "", "expected-violation")
+	run("script-initial", "TestScriptInitialPredicate", "default", "", "expected-violation")
+	run("ambiguous-names", "TestAmbiguousNames", "default", "", "expected-rejection")
+	run("unsupported-instruction", "TestUnsupported", "default", "", "expected-rejection")
+	// Both calls its model subtest "interpreted". In this binary
+	// ModelConfig.Check uses the compiled registration there too.
+	run("case-limits", "TestCases/interpreted", "default", "Limit=2,3,1 n=2", "expected-violation")
+	run("setup-aliases", "TestSetupAliases", "default", "Value=1", "expected-violation")
+	run("atomic", "TestAtomic", "default,Verify,Reduction=DPOR", "", "pass")
+	run("wrapped-resume", "TestWrappedResume", "default,Reduction=PartialOrder", "", "pass")
+	run("replay", "TestReplay", "default", "", "expected-violation")
+	run("live-registers", "TestLiveRegisters", "default", "variants=0,1", "pass")
+	run("narrow-integers", "TestNarrowIntegers", "default", "", "pass")
+	// Select one original table row per invocation. A missing row
+	// must fail even when the parent test and its other rows pass.
+	for _, row := range []string{"missing_signal", "early_publication", "early_reuse", "missing_CAS_retry", "stale_read_cursor"} {
+		run("mutation", "TestMutations/"+row, "default", row+" mutated=false,true", "expected-violation")
+	}
+	for _, row := range []string{"channel", "select", "writer", "wait"} {
+		run("dependencies", "TestDependencies/"+row, "default,Verify,Reduction=DPOR|PartialOrder", row, "pass")
+	}
+	for _, row := range []string{
+		"fused_send", "fused_writer", "fused_close", "fused_deferred_close",
+		"fused_unlock", "fused_deferred_unlock", "fused_read_unlock", "fused_write_unlock",
+		"queued_writers", "try_behind_writer",
+	} {
+		run("semantics", "TestSemantics/"+row, "default,Exhaustive", row, "pass")
+	}
+	// Keep reproductions of known execution gaps. Run them with
+	// SCHEDTEST_STUDY_PACKAGE=gaps and keep every original assertion.
+	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "gaps" {
+		run("concurrent-explore", "TestConcurrentExplore", "default,Reduction=None|PartialOrder|DynamicOrder|DPOR|Entry", "", "pass")
+		run("channel-wait", "TestChannelWaitHistory", "default,Schedule=0,0,1,2,2", "capacity=1,2", "expected-violation")
 	}
 }
 
@@ -100,8 +132,13 @@ func TestStudyFixedPackage(t *testing.T) {
 // Require the named test to start and pass, including its subtests.
 func studyInvocation(t *testing.T, dir, bin, name string) (outcome, diagnostic string) {
 	t.Helper()
+	// testing matches each slash-delimited component independently.
+	parts := strings.Split(name, "/")
+	for i, part := range parts {
+		parts[i] = "^" + regexp.QuoteMeta(part) + "$"
+	}
 	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin,
-		"-test.v=test2json", "-test.run=^"+regexp.QuoteMeta(name)+"$")
+		"-test.v=test2json", "-test.run="+strings.Join(parts, "/"))
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -132,10 +169,10 @@ func studyInvocation(t *testing.T, dir, bin, name string) (outcome, diagnostic s
 	switch {
 	case runErr != nil:
 		return "mismatch", fmt.Sprintf("%v\n%s%s", runErr, stderr.String(), log.String())
-	case !ran:
-		return "missing", log.String()
 	case skipped:
 		return "skip", log.String()
+	case !ran:
+		return "missing", fmt.Sprintf("%s did not run\n%s", name, log.String())
 	case !passed:
 		return "mismatch", log.String()
 	}
@@ -154,21 +191,36 @@ func TestStudySelection(t *testing.T) {
 	case "partial":
 		t.Run("case", func(t *testing.T) { t.Skip() })
 		return
+	case "row":
+		t.Run("item.1", func(t *testing.T) {
+			t.Run("ok", func(t *testing.T) {})
+			t.Run("ok-extra", func(t *testing.T) { t.Fatal("wrong suffix") })
+			t.Run("wrong", func(t *testing.T) { t.Fatal("planted wrong answer") })
+		})
+		t.Run("itemX1", func(t *testing.T) { t.Fatal("unquoted pattern") })
+		t.Run("other-item.1", func(t *testing.T) { t.Fatal("wrong prefix") })
+		return
 	}
 	bin, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ probe, want string }{
-		{"pass", "pass"}, {"wrong", "mismatch"}, {"skip", "skip"}, {"partial", "skip"}, {"absent", "missing"},
+	for _, tc := range []struct{ probe, suffix, want, detail string }{
+		{"pass", "", "pass", ""},
+		{"wrong", "", "mismatch", "planted wrong answer"},
+		{"skip", "", "skip", ""},
+		{"partial", "", "skip", "/case"},
+		{"absent", "Missing", "missing", "Missing"},
+		{"row", "/item.1/ok", "pass", ""},
+		{"row", "/item.1/wrong", "mismatch", "planted wrong answer"},
+		{"row", "/item.1/absent", "missing", "/item.1/absent"},
+		{"skip", "/child", "skip", ""},
 	} {
 		t.Setenv(key, tc.probe)
-		name := t.Name()
-		if tc.probe == "absent" {
-			name += "Missing"
-		}
-		if got, diagnostic := studyInvocation(t, ".", bin, name); got != tc.want {
-			t.Errorf("%s: got %s, want %s\n%s", tc.probe, got, tc.want, diagnostic)
+		name := t.Name() + tc.suffix
+		got, diagnostic := studyInvocation(t, ".", bin, name)
+		if got != tc.want || !strings.Contains(diagnostic, tc.detail) {
+			t.Errorf("%s %s: got %s, want %s with %q\n%s", tc.probe, name, got, tc.want, tc.detail, diagnostic)
 		}
 	}
 }
