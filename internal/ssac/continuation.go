@@ -26,10 +26,35 @@ func (b *body) caller(block *ssa.BasicBlock) *continuation {
 	return nil
 }
 
-// Values needed only by the callee stay in the active frame. Movable
-// addresses stay in the journaled roots part, regardless of their owner.
-func (g *gate) inCaller(e *emitter, l *layout, v ssa.Value) bool {
-	return g.caller != nil && g.caller.live[v] && !e.movable(l.refs[v])
+// A scalar saved by a shared call can use the same field before the
+// call and after return. While the helper runs, its caller occupies
+// those fields. Movable references always stay in the journaled roots.
+func (b *body) planCallerSlots(e *emitter) {
+	if len(b.calls) == 0 {
+		return
+	}
+	b.callerSlots = make(map[ssa.Value]bool)
+	if b.shared != nil {
+		for _, c := range b.calls {
+			for _, v := range b.vals {
+				if c.live[v] {
+					c.saved = append(c.saved, v)
+					b.callerSlots[v] = true
+				}
+			}
+		}
+		return
+	}
+	for _, g := range b.gates {
+		if g.caller == nil {
+			continue
+		}
+		for _, v := range g.live {
+			if g.caller.live[v] && !e.movable(b.layout.refs[v]) {
+				b.callerSlots[v] = true
+			}
+		}
+	}
 }
 
 func (e *emitter) callerType(b *body) {
@@ -37,37 +62,28 @@ func (e *emitter) callerType(b *body) {
 		return
 	}
 	e.line("type caller%sSSA struct{PC int", b.suffix)
-	seen := map[ssa.Value]bool{}
-	for _, c := range b.calls {
-		for _, v := range c.saved {
-			if !seen[v] {
-				e.line("%s %s", b.names[v], b.layout.frameType(v))
-				seen[v] = true
-			}
-		}
-	}
-	for _, g := range b.gates {
-		for _, v := range g.live {
-			if g.inCaller(e, b.layout, v) && !seen[v] {
-				e.line("%s %s", b.names[v], b.layout.frameType(v))
-				seen[v] = true
-			}
+	for _, v := range b.vals {
+		if b.callerSlots[v] {
+			e.line("%s %s", b.names[v], b.layout.frameType(v))
 		}
 	}
 	e.line("}")
 }
 
 func (e *emitter) saveCaller(b *body, g *gate) {
-	if g.caller == nil {
-		return
-	}
-	if b.shared != nil {
+	switch {
+	case g.caller != nil && b.shared != nil:
 		e.line("Caller:caller,")
 		return
+	case g.caller != nil:
+		e.line("Caller:caller%sSSA{PC:caller.PC,", b.suffix)
+	case b.shared != nil:
+		e.line("Caller:caller%sSSA{", b.suffix)
+	default:
+		return
 	}
-	e.line("Caller:caller%sSSA{PC:caller.PC,", b.suffix)
-	for _, v := range g.live {
-		if g.inCaller(e, b.layout, v) {
+	for i, v := range g.live {
+		if g.slots[i] == nil {
 			e.line("%s:%s,", b.names[v], b.layout.encode(v, b.names[v]))
 		}
 	}

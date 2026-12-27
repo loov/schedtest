@@ -69,6 +69,7 @@ type emitter struct {
 type body struct {
 	predicate   bool
 	calls       []*continuation
+	callerSlots map[ssa.Value]bool
 	shared      map[*ssa.BasicBlock]*ssa.BasicBlock
 	blocks      []*ssa.BasicBlock
 	elided      map[*ssa.BasicBlock]int
@@ -680,15 +681,6 @@ func (e *emitter) planBody(b *body) {
 		}
 	}
 	b.layout, b.gates, b.vals, b.names = l, gates, vals, names
-	if b.shared != nil {
-		for _, c := range b.calls {
-			for _, v := range vals {
-				if c.live[v] {
-					c.saved = append(c.saved, v)
-				}
-			}
-		}
-	}
 	b.assignSlots(e)
 }
 
@@ -697,6 +689,7 @@ func (e *emitter) planBody(b *body) {
 // field. References keep their own fields for relocation. Keep the
 // original field order for lanes, where it also orders the workers.
 func (b *body) assignSlots(e *emitter) {
+	b.planCallerSlots(e)
 	pool := map[types.Type][]ssa.Value{}
 	seen := map[ssa.Value]bool{}
 	for _, g := range b.gates {
@@ -712,7 +705,7 @@ func (b *body) assignSlots(e *emitter) {
 		g := &b.gates[i]
 		count := map[types.Type]int{}
 		for _, v := range g.live {
-			if g.inCaller(e, b.layout, v) {
+			if b.callerSlots[v] && (b.shared != nil || g.caller != nil && g.caller.live[v]) {
 				g.slots = append(g.slots, nil)
 				continue
 			}

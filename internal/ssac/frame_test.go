@@ -36,3 +36,29 @@ func TestSavedSlots(t *testing.T) {
 		}
 	}
 }
+
+// Both caller values survive the second call and the following pause.
+// Only the helper's argument and the final result need an active slot.
+func TestSharedCallerSlots(t *testing.T) {
+	value := func(n int64) ssa.Value { return ssa.NewConst(constant.MakeInt64(n), types.Typ[types.Int]) }
+	input, first, param, second := value(1), value(2), value(3), value(4)
+	left := &continuation{live: map[ssa.Value]bool{input: true}}
+	right := &continuation{live: map[ssa.Value]bool{input: true, first: true}}
+	b := body{
+		shared: map[*ssa.BasicBlock]*ssa.BasicBlock{},
+		calls:  []*continuation{left, right},
+		vals:   []ssa.Value{input, first, param, second},
+		layout: new(layout),
+		gates: []gate{
+			{caller: left, live: []ssa.Value{param}},
+			{live: []ssa.Value{input, first, second}},
+		},
+	}
+	b.assignSlots(&emitter{})
+	if len(b.saved) != 1 || b.gates[0].slots[0] != b.gates[1].slots[2] {
+		t.Fatalf("want one active register, got %v", b.saved)
+	}
+	if !slices.Equal(left.saved, []ssa.Value{input}) || !slices.Equal(right.saved, []ssa.Value{input, first}) {
+		t.Fatalf("caller registers %v and %v", left.saved, right.saved)
+	}
+}
