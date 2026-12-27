@@ -71,7 +71,14 @@ func (e *emitter) planChannels(b *body) {
 			if id, ok := b.captures[x.Addr]; ok && e.channels[id] != nil {
 				fail(b.fn, x, "reassigned channel")
 			}
+		case *ssa.ChangeType:
+			if _, ok := x.Type().(*types.Chan); ok {
+				b.channels[x] = b.channelAt(x, x.X)
+			}
 		case *ssa.Call:
+			if b.results[x] != nil {
+				continue
+			}
 			if len(x.Call.Args) == 1 {
 				if ch := b.channels[x.Call.Args[0]]; ch != nil {
 					switch builtin(x) {

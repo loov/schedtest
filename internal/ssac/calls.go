@@ -71,8 +71,12 @@ func (p *expansion) walk(g *invocation, emit func(ssa.Instruction)) {
 		g.last[src] = p.block
 	}
 	for _, src := range g.blocks {
-		for _, pred := range src.Preds {
-			g.first[src].Preds = append(g.first[src].Preds, g.last[pred])
+		// The entry edge comes from the caller, including at the
+		// last level of a bounded recursive invocation.
+		if src != g.blocks[0] {
+			for _, pred := range src.Preds {
+				g.first[src].Preds = append(g.first[src].Preds, g.last[pred])
+			}
 		}
 		for _, succ := range src.Succs {
 			g.last[src].Succs = append(g.last[src].Succs, g.first[succ])

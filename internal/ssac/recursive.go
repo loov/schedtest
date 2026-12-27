@@ -49,13 +49,10 @@ func (p *expansion) countdown(fn *ssa.Function, call *ssa.Call, g *invocation) (
 		reject()
 	}
 	leaf, more := entry.Succs[base], entry.Succs[1-base]
-	if len(leaf.Preds) != 1 || len(more.Preds) != 1 || len(leaf.Succs) != 0 {
+	if len(leaf.Preds) != 1 || len(more.Preds) != 1 {
 		reject()
 	}
 	if _, ok := leaf.Instrs[0].(*ssa.Phi); ok {
-		reject()
-	}
-	if _, ok := leaf.Instrs[len(leaf.Instrs)-1].(*ssa.Return); !ok {
 		reject()
 	}
 	index := slices.Index(fn.Params, n)
@@ -85,8 +82,17 @@ func (p *expansion) countdown(fn *ssa.Function, call *ssa.Call, g *invocation) (
 	if remaining > 0 {
 		return remaining, nil
 	}
-	// At depth zero the only possible successor is the returning
-	// block. Keep all entry effects, including any defers and pauses.
+	// The zero arm may branch again. Keep its entire subgraph, but
+	// only if no path can leave it and join the recursive arm.
+	g.blocks = slices.DeleteFunc(g.blocks, func(b *ssa.BasicBlock) bool { return !leaf.Dominates(b) })
+	for _, block := range g.blocks {
+		for _, next := range block.Succs {
+			if !leaf.Dominates(next) {
+				reject()
+			}
+		}
+	}
+	g.loops = slices.DeleteFunc(g.loops, func(edge backEdge) bool { return !leaf.Dominates(edge.tail) })
 	p.elided[p.block]++
-	return 0, slices.Concat(entry.Instrs[:len(entry.Instrs)-1], leaf.Instrs)
+	return 0, entry.Instrs[:len(entry.Instrs)-1]
 }

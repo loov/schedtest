@@ -47,7 +47,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 	case *ssa.Extract:
 		if call, ok := x.Tuple.(*ssa.Call); ok && p.tuples[call] != nil {
 			p.results[x] = p.tuples[call][x.Index]
-		} else if p.depth > 0 {
+		} else if p.depth > 0 && !channelTuple(x.Tuple) {
 			fail(p.fn, x, "unsupported helper tuple")
 		}
 	case *ssa.Call:
@@ -108,6 +108,11 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 		if scalar(arg.Type()) {
 			continue
 		}
+		if _, ok := arg.Type().(*types.Chan); ok && p.end != 0 {
+			// planChannels proves the setup binding after expansion.
+			bound = true
+			continue
+		}
 		id, ok := p.captures[arg]
 		if p.records[arg] == nil && !(ok && (scalar(p.e.types[id]) || p.e.mutexes[id])) && !(p.end != 0 && arg == p.fn.Params[0]) {
 			return false
@@ -131,7 +136,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	if p.depth >= 32 || p.work > 1<<16 {
 		fail(p.fn, call, "helper expansion exceeds budget")
 	}
-	remaining, base := p.countdown(fn, call, g)
+	remaining, prefix := p.countdown(fn, call, g)
 	p.depth++
 	args := map[ssa.Value]ssa.Value{}
 	for i, param := range fn.Params {
@@ -187,6 +192,15 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			}
 			p.elided[p.block]++
 			return
+		case *ssa.Send:
+			c := *x
+			copyIns = &c
+		case *ssa.ChangeType:
+			if _, ok := x.Type().(*types.Chan); !ok {
+				fail(fn, x, "unsupported helper type change")
+			}
+			c := *x
+			copyIns = &c
 		case *ssa.Extract:
 			c := *x
 			copyIns = &c
@@ -199,7 +213,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 				p.elided[p.block]++
 				return
 			}
-			if !scalar(x.Type()) || x.Op == token.ARROW {
+			if !scalar(x.Type()) && !channelTuple(x) {
 				fail(fn, x, "unsupported helper load")
 			}
 			c := *x
@@ -271,11 +285,11 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		p.emit(copyIns)
 	}
 	var results []ssa.Value
-	if len(g.blocks) == 1 || base != nil {
-		body := base
-		if body == nil {
-			body = g.blocks[0].Instrs
-		}
+	for _, ins := range prefix {
+		emit(ins)
+	}
+	if len(g.blocks) == 1 {
+		body := g.blocks[0].Instrs
 		ret, ok := body[len(body)-1].(*ssa.Return)
 		if !ok {
 			fail(p.fn, call, "need a returning helper")

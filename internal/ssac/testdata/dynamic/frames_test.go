@@ -67,3 +67,55 @@ func conditionalResult(a *st.Actor) (n int) {
 func conditionalDefer(s *st.Scenario) {
 	s.Go("defer", func(a *st.Actor) { conditionalResult(a) })
 }
+
+// Channel delivery can resume the innermost frame directly or leave
+// it waiting for a handoff. Each invocation has a separate result cell.
+func receiveAt(a *st.Actor, depth int, in <-chan int) (x, y int) {
+	defer func() { y++ }()
+	if depth == 0 {
+		v, ok := <-in
+		if !ok {
+			return -1, -1
+		}
+		return v, 0
+	}
+	return receiveAt(a, depth-1, in)
+}
+
+func deliver(out chan<- int, n int) {
+	out <- n
+}
+
+func handoffFrames(s *st.Scenario) {
+	in := make(chan int)
+	s.Go("recv", func(a *st.Actor) {
+		n := a.Choose("depth", 3)
+		x, y := receiveAt(a, n, in)
+		if x != 7 || y != n+1 {
+			panic("wrong transfer")
+		}
+	})
+	s.Go("send", func(*st.Actor) { deliver(in, 7) })
+}
+
+func closedFrames(s *st.Scenario) {
+	in := make(chan int)
+	s.Go("recv", func(a *st.Actor) {
+		x, y := receiveAt(a, 2, in)
+		if x != -1 || y != 2 {
+			panic("missed close")
+		}
+	})
+	s.Go("close", func(*st.Actor) { close(in) })
+}
+
+func dynamicChannel(s *st.Scenario) {
+	left, right := make(chan int, 1), make(chan int, 1)
+	s.Go("send", func(a *st.Actor) {
+		target := left
+		if a.Choose("channel", 2) == 1 {
+			target = right
+		}
+		deliver(target, 1)
+	})
+}
