@@ -161,7 +161,16 @@ func Closure(s *st.Scenario) {
 func (p *pair) address() *int { return &p.left.value }
 func Escape(s *st.Scenario) {
 	var p pair
-	s.Go("addr", func(a *st.Actor) { *p.address() = 1 })
+	s.Go("addr", func(a *st.Actor) {
+		p.right.value = 7
+		x := p.address()
+		*p.address() = 1
+		a.Step("held")
+		*x++
+		if p.left.value != 2 || p.right.value != 7 {
+			panic("lost field address")
+		}
+	})
 }
 
 func Repeat(s *st.Scenario) {

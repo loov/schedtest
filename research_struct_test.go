@@ -27,7 +27,8 @@ func TestFixedStructSSA(t *testing.T) {
 		const dir = "internal/modeltest"
 		checkFixedGraph(t, dir, studyPackage(t, dir).Func("TestAliasMethod").AnonFuncs[0], 1, 1, 1, 1)
 	})
-	for _, name := range []string{"Copy", "ArrayCopy", "WrongLock", "Mutable", "Contract", "Ordered", "Recursive", "Other", "Escape", "Closure", "Budget"} {
+	t.Run("Escape", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Escape"), 2, 2, 1, 1) })
+	for _, name := range []string{"Copy", "ArrayCopy", "WrongLock", "Mutable", "Contract", "Ordered", "Recursive", "Other", "Closure", "Budget"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
