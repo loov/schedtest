@@ -70,3 +70,16 @@ func TestUnsupported(t *testing.T) {
 	}
 	st.RunTest(t, func(t *testing.T) { st.Check(t, unsupported, st.Options{}) })
 }
+
+func TestGroup(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		for _, name := range []string{"left", "right", "skipped"} {
+			t.Run(name, func(t *testing.T) {
+				if os.Getenv("BOUNDARY_SELECT") != "" && (name != "left" || !testing.Short()) {
+					t.Fatal("unexpected selection", t.Name())
+				}
+				st.Check(t, count, st.Options{})
+			})
+		}
+	})
+}

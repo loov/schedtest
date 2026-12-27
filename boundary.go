@@ -45,7 +45,11 @@ func RunTest(t *testing.T, body func(*testing.T)) {
 		t.Fatal("schedtest: compiling test package:", err)
 	}
 	result := filepath.Join(dir, "result")
-	args := []string{"-test.run=^" + regexp.QuoteMeta(t.Name()) + "$"}
+	filter, err := childFilter(t.Name(), flag.Lookup("test.run").Value.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-test.run=" + filter}
 	if testing.Short() {
 		args = append(args, "-test.short")
 	}
@@ -55,8 +59,10 @@ func RunTest(t *testing.T, body func(*testing.T)) {
 	if deadline, ok := t.Deadline(); ok {
 		args = append(args, "-test.timeout="+time.Until(deadline).String())
 	}
-	if skip := flag.Lookup("test.skip"); skip != nil && skip.Value.String() != "" {
-		args = append(args, "-test.skip="+skip.Value.String())
+	for _, key := range []string{"test.skip", "test.parallel", "test.failfast"} {
+		if f := flag.Lookup(key); f != nil && f.Value.String() != "" {
+			args = append(args, "-"+key+"="+f.Value.String())
+		}
 	}
 	cmd := exec.CommandContext(t.Context(), binary, args...)
 	cmd.Dir = startDir
@@ -133,4 +139,60 @@ func runBody(t *testing.T, body func(*testing.T)) {
 		}
 	})
 	body(t)
+}
+
+// Restrict each matching alternative to this top-level test and keep
+// its subtest filters. Like testing, split at unescaped separators
+// outside parentheses and character classes.
+func childFilter(name, pattern string) (string, error) {
+	exact := "^" + regexp.QuoteMeta(name) + "$"
+	if !strings.Contains(pattern, "/") {
+		return exact, nil
+	}
+	var matches []string
+	var brackets, parens int
+	start, slash := 0, -1
+	for i := 0; i <= len(pattern); i++ {
+		if i < len(pattern) {
+			switch pattern[i] {
+			case '\\':
+				i++
+				continue
+			case '[':
+				brackets++
+			case ']':
+				brackets = max(0, brackets-1)
+			case '(':
+				if brackets == 0 {
+					parens++
+				}
+			case ')':
+				if brackets == 0 {
+					parens--
+				}
+			case '/':
+				if brackets == 0 && parens == 0 && slash < 0 {
+					slash = i
+				}
+			}
+			if pattern[i] != '|' || brackets != 0 || parens != 0 {
+				continue
+			}
+		}
+		if slash < 0 {
+			slash = i
+		}
+		found, err := regexp.MatchString(pattern[start:slash], name)
+		if err != nil {
+			return "", err
+		}
+		if found {
+			matches = append(matches, exact+pattern[slash:i])
+		}
+		start, slash = i+1, -1
+	}
+	if len(matches) == 0 {
+		return "", fmt.Errorf("schedtest: cannot match %s with -run=%s", name, pattern)
+	}
+	return strings.Join(matches, "|"), nil
 }
