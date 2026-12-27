@@ -52,6 +52,7 @@ func TestStudyFrameAllocs(t *testing.T) {
 		steps        int
 	}{
 		{"FramedCalls", "pick", 36},
+		{"Recursion", "descend", 75},
 		{"Multi", "double", 23},
 		{"Records", "forward", 14},
 		{"FrameAddresses", "orderElements", 9},

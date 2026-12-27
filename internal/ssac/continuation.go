@@ -12,11 +12,14 @@ import (
 // dispatch, even if the helper parked on the way there.
 type continuation struct {
 	entry, landing *ssa.BasicBlock
+	parent         *continuation
 	blocks         map[*ssa.BasicBlock]*ssa.BasicBlock
 	saved          []ssa.Value
 	live           map[ssa.Value]bool // needed after the call, excluding its results
 }
 
+// Expansion finishes each nested call before its parent. The first
+// enclosing interval therefore owns the innermost active frame.
 func (b *body) caller(block *ssa.BasicBlock) *continuation {
 	for _, c := range b.calls {
 		if c.entry.Index <= block.Index && block.Index < c.landing.Index {
@@ -135,6 +138,11 @@ func (e *emitter) returnDispatch(b *body) {
 			if _, ok := b.layout.refs[slot]; ok {
 				e.line("a%s=areturned%d", name, i)
 			}
+		}
+		// Each recursive expansion has a fixed parent. Restore its
+		// return PC even when it returns without another suspension.
+		if c.parent != nil {
+			e.line("caller.PC=%d", c.parent.landing.Index)
 		}
 		e.line("goto B%d", c.landing.Index)
 	}

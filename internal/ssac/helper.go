@@ -15,6 +15,7 @@ type expansion struct {
 	*body
 	e              *emitter
 	depth, work    int
+	frameParent    *continuation
 	block          *ssa.BasicBlock
 	startAt        int
 	tuples         map[*ssa.Call][][]ssa.Value
@@ -587,7 +588,11 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	p.expandLaneRange(g, args, emit)
 	scan = p.orderedScan(g, args)
 	if fn == p.e.frame {
-		if p.end == 0 || p.depth != 1 || p.e.lanes != nil || call.Call.Value != fn || len(widths) == 0 {
+		// countdown proves a decreasing argument at every direct
+		// recursive edge before the call receives a remaining depth.
+		_, recursive := p.remaining[call]
+		direct := p.depth == 1 || recursive && p.frameParent != nil
+		if p.end == 0 || !direct || p.e.lanes != nil || call.Call.Value != fn || len(widths) == 0 {
 			fail(p.fn, call, "explicit frame needs a direct actor call with results")
 		}
 		results = p.frameCall(call, g, args, emit, returns)

@@ -41,7 +41,7 @@ func scalarFrame(fn *ssa.Function) bool {
 
 func (p *expansion) frameCall(call *ssa.Call, g *invocation, args map[ssa.Value]ssa.Value, emit func(ssa.Instruction), returns func(*ssa.Return) []ssa.Value) []ssa.Value {
 	fn := p.e.frame
-	c := new(continuation)
+	c := &continuation{parent: p.frameParent}
 	var params []*returnSlot
 	if scalarFrame(fn) && p.actors[call.Call.Args[0]] {
 		// Treat parameter binding like a phi on the edge into the
@@ -53,7 +53,9 @@ func (p *expansion) frameCall(call *ssa.Call, g *invocation, args map[ssa.Value]
 		}
 		c.blocks = g.first
 	}
+	p.frameParent = c
 	results := p.branch(call, g, emit, returns)
+	p.frameParent = c.parent
 	c.entry, c.landing = g.first[g.blocks[0]], p.block
 	p.merges[c.entry] = params
 	p.calls = append(p.calls, c)
