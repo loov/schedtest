@@ -22,17 +22,15 @@ a compare and swap as a potential write even when it fails. Setup
 can load and store directly. Invariants can load without suspending.
 
 [Deferred stores](../../internal/ssac/defer.go) share a stack with
-mutex releases at compile time. Every path to a join must have the
-same pending calls. The compiler expands them in reverse order before
+mutex releases and [WaitGroup completions](waitgroups.md) at compile
+time. Every path to a join must have the same pending calls. The
+compiler expands them in reverse order before
 computing which registers to save across each pause. A helper return
 pops its own calls. A scalar panic unwinds all pending calls.
 
-The experiment rejects dynamic targets, cyclic actors with defers,
-other deferred atomic operations, Pointer, Value and Uintptr. Snapshot
-validation excludes uintptr. The publication mutation now runs with
-both inputs. Other [mutations](../../internal/modeltest/mutation_test.go)
-still need empty-struct channels, WaitGroup support or helper results
-that contain records.
+The experiment rejects dynamic targets, defer stacks that change
+across a loop, other deferred atomic operations, Pointer, Value and
+Uintptr. Snapshot validation excludes uintptr.
 
 ## Agreement
 
@@ -60,12 +58,30 @@ compares both pauses during unwinding and checks the value after each
 store. The [projection check](../../internal/ssac/testdata/fixed/atomicprojection.txt)
 replays the failing variant of TestNativeProjection in both machines.
 
-The [publication check](../../internal/ssac/testdata/fixed/publication.txt)
-compares every prefix with the default model, Interpret and ModelCompare.
-The faulty writer sets the ready flag before storing the payload.
-The compiled search finds the panic and reproduces it with the same
-path. SharedMemory adds ordinary reads of the case parameter, so the
-test checks outcomes and replay on that model's own schedules.
+## Mutation checks
+
+Three of the five [mutation setups](../../internal/modeltest/mutation_test.go)
+compile for both inputs. The [comparison](../../internal/ssac/testdata/fixed/publication.txt)
+walks every prefix with the default model, Interpret and ModelCompare.
+For a faulty input, each machine replays both the original schedule
+and the reproducer from the other machine. The panic must match,
+including its source and type. SharedMemory adds ordinary reads of
+the case parameter, so the test checks outcomes and replay on that
+model's own schedules.
+
+| Setup | Fault | Control schedules | Example failing schedule |
+| --- | --- | ---: | --- |
+| publish | Set ready before storing the payload | 10 | `0,0,1,1,1` |
+| reuse | Overwrite the buffer before receiving the close | 4 | `0,0,1,1` |
+| increment | Return after a failed compare-and-swap | 164 | `0,0,1,1,0,1,2,2,2` |
+
+The schedules above come from default model searches on linux/amd64.
+In increment, both workers load the old value before either attempts
+the swap. Minimization can reverse which worker wins. The waiter
+still sees one increment after both workers call Done.
+
+The other two setups need support for sync.Cond in notification and
+a helper returning a record in readCursor.
 
 ## Matching schedgen
 

@@ -36,6 +36,12 @@ the chosen variant on resume.
 * A producer that commits its last send yields before closing. If
   the receiver committed the send, the producer resumes at a handoff
   and can close in that step. A dedicated closer can close on entry.
+  If every path to close has performed a scalar atomic operation,
+  the actor yields before closing. The [reuse mutation](atomics.md#mutation-checks)
+  exercises that gap after a load.
+* A channel of `struct{}` keeps its count, capacity and closed bit.
+  Its buffer has zero payload words. A receive still commits the
+  transfer and supplies the comma-ok result.
 
 ## Agreement and replay
 
@@ -59,6 +65,8 @@ behavior and state equivalence. It does not compare the underlying heaps.
 | Closed | 4 | 5 | 2 | 2 |
 | Drain | 20 | 32 | 13 | 39 |
 | Deliver | 9 | 12 | 4 | 6 |
+| Signals | 18 | 28 | 11 | 32 |
+| Relay | 23 | 44 | 22 | 152 |
 
 The [extra cases](../../internal/ssac/testdata/selectcase) exercise
 signed and wide integers, mixed sends and receives, duplicate send
@@ -120,12 +128,12 @@ larger workloads before choosing a general storage policy.
 
 ## Limits
 
-The emitter accepts bounded channels of basic integers and booleans
-with one fresh setup binding. [Recursive helpers](calls.md) can receive
-through a directional parameter bound to that channel. The compiler
-requires a single straight-line closer
-and proof that any sends to that channel precede close in the same
-actor. Other senders, dynamic channel identity, pointer payloads,
+The emitter accepts bounded channels of basic integers, booleans and
+`struct{}` with one fresh setup binding. [Recursive helpers](calls.md)
+can receive through a directional parameter bound to that channel.
+The compiler accepts a single straight-line closer that performs all
+sends before close, or an acyclic closer after a scalar atomic operation
+on a channel with no sends. Other senders, dynamic identity, pointer payloads,
 empty selects and repeated transfers in loops remain unsupported.
 The dispatch check proves
 the blocking select's final panic unreachable by following every

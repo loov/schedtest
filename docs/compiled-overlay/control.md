@@ -10,11 +10,17 @@ workloads remains a separate [retirement criterion](../compiled-overlay.md#5-ret
 
 ## What the compiler proves
 
-* For each [back edge](../../internal/ssac/loops.go), the loop head
+* For a [counting loop](../../internal/ssac/loops.go), the loop head
   dominates the tail. One incoming edge supplies a constant initial
   int of 0 or -1. The other supplies that register plus one. A strict
   upper bound guards the body or the back edge. The bound is constant
   or the length of a setup slice whose descriptor no actor can change.
+* A single [atomic retry](atomics.md#mutation-checks) can also loop.
+  Its header loads a word, compares and swaps against that load and
+  exits on success. A failure can only take a read-only path back to
+  the load. Both operations suspend on every trip, so a resume can
+  span at most the tail and the next header. The pending defers must
+  be identical on the first and subsequent trips.
 * The compiler multiplies visit bounds for nested loops and sums
   instruction costs across blocks, including helper bodies. It rejects
   a bound above the default model budget of 1,048,576 instructions.
