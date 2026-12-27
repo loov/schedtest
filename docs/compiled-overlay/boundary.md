@@ -86,6 +86,16 @@ pointer see each other's writes, and the caller keeps the original
 value. A direct `Invariant() bool` method on a pointer receiver runs
 before explicit scenario checks. Its failure points to the method.
 
+For [nested arrays](../../internal/ssac/testdata/boundary/array_test.go),
+the compiler needs a constant index for each outer dimension. With a
+`[2][3]int` input, an actor can read `g[1][i]` after a choice sets
+`i`. Selecting a row with `g[i][1]` produces a source diagnostic.
+Each innermost array has its own snapshot slot, so a saved pointer
+and a later write through the same row refer to the same storage.
+Dimensions must be positive. The compiler limits each array to
+65,536 scalar elements in total and the layout to 1,024 shared
+fields when allocating rows.
+
 The machine constructor evaluates [scalar setup expressions](setup.md#using-case-inputs)
 and branches for each input. A branch can initialize fields or choose
 a count. Its paths must rejoin before registering actors or allocating

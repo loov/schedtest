@@ -126,9 +126,13 @@ calls and releases by the acquiring actor.
   itself. Once actor 0 does so, actor 2 is the only enabled actor.
   After the reader releases, only actor 0 can take the write lock.
 
-A compiled snapshot for these cases needs the reader count, exclusive
-lock state and identity of the announced writer. The announcement
-changes which actors can run even when the reader count stays the same.
+The [compiled snapshot](../../internal/ssac/mutex.go) stores a reader
+count and a writer field per RWMutex. Zero means no writer, a positive
+value identifies the announced actor and -1 means exclusive ownership.
+The announcement changes which actors can run even when the reader
+count stays the same. The writer stays at the same Lock with its
+[saved values and addresses](../../internal/ssac/testdata/boundary/rwframe_test.go)
+until the last reader releases.
 The [uncontended case](../../internal/modeltest/sync_test.go) needs only
 two steps including entry. A writer finding no readers takes the lock
 in the announcement step.
@@ -137,7 +141,8 @@ These are reference counts for the existing model on linux/amd64.
 Compile each setup with the default ModelConfig and with Interpret.
 Both gave the same States, Steps and Runs under default options and
 the same Runs under Exhaustive. The last column repeats the exhaustive
-search with SharedMemory. The typed emitter still rejects all five.
+search with SharedMemory. The typed emitter matches the first two
+rows. The last three still need try-lock support.
 
 | Setup | States | Steps | Runs | Exhaustive | SharedMemory exhaustive |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -146,6 +151,22 @@ search with SharedMemory. The typed emitter still rejects all five.
 | tryBehindWriter | 143 | 310 | 168 | 17,945 | 17,945 |
 | fusedWriteUnlock | 20 | 29 | 11 | 23 | 65 |
 | fusedReadUnlock | 24 | 35 | 13 | 31 | 85 |
+
+The [agreement tests](../../research_rwmutex_test.go) compare every
+prefix and both directions of state merging across 865 schedules.
+In addition to the first two rows, these cover the uncontended writer
+(1 schedule), the writer in TestDependencies (6), grouped readers
+(576), a mixed lock setup with a generic helper (21) and nested read
+locks (21). The [deadlock test](../../internal/ssac/testdata/fixed/rwreplay.txt)
+also replays a writer announcing itself between two read locks by
+one actor. The second read blocks behind the writer, which in turn
+needs the first read lock released.
+
+The compiler tracks the minimum read depth on incoming paths, so a
+deferred RUnlock requires a matching RLock on each path. The current
+subset excludes foreign releases, locks held at setup, RWMutex as a
+condition locker and symmetric lanes. Renumbering workers would also
+have to update any announced writer ID.
 
 ## Actor assertions
 

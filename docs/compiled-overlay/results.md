@@ -427,6 +427,12 @@ None of the 37 analyzed multi-block setups built. Those include 36
 in internal/modeltest and the dining philosophers example, which uses
 an array of mutexes and an optional channel with input-dependent capacity.
 
+At 059e6146 the survey retained the same 13 builds. The
+[random programs](../../internal/modeltest/random_test.go) now pass
+the input check for their `[2][3]int` operations. The first rejection
+in randomLocks is a condition backed by an RWMutex. In randomTimers
+it is an array of receive-only timer channels.
+
 The survey logs the setup block count with each rejection. Of those
 37 setups, three stopped inside an input-dependent branch. The branches
 in scripted and TestNativeCleanupOrder change actor registration order.
@@ -443,7 +449,8 @@ counts separate from the single-parameter survey above.
 The [agreement test](../../internal/ssac/testdata/caseinput/check.txt)
 uses a [separate fixture](../../internal/ssac/testdata/caseinput/input.go).
 Varying two counts from 1 to 4 and the invariant limit from 0 to 3
-gives 64 inputs per setup. Each setup uses one compiled factory.
+gives 64 inputs each for Pick and Conditional. A second fixture adds
+18 inputs for Grid. Each setup uses one compiled factory.
 
 * Pick lets one actor change the count before another calls Choose,
   while it is parked or after it returns. For a passing input the
@@ -452,6 +459,10 @@ gives 64 inputs per setup. Each setup uses one compiled factory.
 * Conditional uses a branch to set an initial value through an alias
   and select one to three workers. Each worker pauses once and then
   increments that value. Passing inputs have 1, 6 or 90 schedules.
+* [Grid](../../internal/ssac/testdata/caseinput/array.go) stores a
+  nested array in a struct. An actor chooses a column and pauses
+  before adding its first row to its second. Another actor changes
+  one source element. Each passing input has 12 schedules.
 
 The walk compares offers at every prefix and invariant results after
 each step against the default model, Interpret and ModelCompare. The first
