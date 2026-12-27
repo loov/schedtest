@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**96 of 997** setups that passed default model analysis on linux/amd64.
+**97 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 87 |
+| internal/modeltest | 1,110 | 983 | 88 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -409,6 +409,14 @@ TestUncontendedWriteLock and the writer in TestDependencies.
 The [comparisons](../../research_rwmutex_test.go) cover all 247
 schedules for those four setups and 618 more for the new fixtures.
 
+At 64671d67 the [try-lock study](mutexes.md#try-locks) retained all
+96 builds and added "load then Unlock" from TestLitmus. A failed
+TryLock between the holder's load and unlock lets the second actor
+set busy. The [replay test](../../internal/ssac/testdata/fixed/tryreplay.txt)
+checks the failure and a schedule that releases the lock earlier.
+The writer examples in TestWriterMutexWindows still stop at a helper
+that registers actors or a lock taken in setup.
+
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
   -run '^TestStudyFixedCoverage$' .
@@ -433,8 +441,9 @@ None of the 37 analyzed multi-block setups built. Those include 36
 in internal/modeltest and the dining philosophers example, which uses
 an array of mutexes and an optional channel with input-dependent capacity.
 
-At 059e6146 the survey retained the same 13 builds. The
-[random programs](../../internal/modeltest/random_test.go) now pass
+The survey retained all 13 builds at 059e6146 and again at 64671d67
+after adding [bounded row indices](boundary.md#passing-case-inputs).
+The [random programs](../../internal/modeltest/random_test.go) now pass
 the input check for their `[2][3]int` operations. The first rejection
 in randomLocks is a condition backed by an RWMutex. In randomTimers
 it is an array of receive-only timer channels.
