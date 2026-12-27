@@ -9,6 +9,7 @@ import (
 func TestLaneShared(t *testing.T) {
 	t.Run("Two", func(t *testing.T) { checkShared(t, Two) })
 	t.Run("InferredFields", func(t *testing.T) { checkShared(t, InferredFields) })
+	t.Run("PrivateLock", func(t *testing.T) { checkShared(t, PrivateLock) })
 }
 
 func checkShared(t *testing.T, setup func(*st.Scenario)) {

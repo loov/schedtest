@@ -62,6 +62,7 @@ type body struct {
 	builtins    map[*ssa.Call]*channel
 	afterSend   *ssa.Call
 	mutex       map[ssa.Instruction]*mutexOp
+	laneMutex   map[ssa.Instruction]bool
 	unwind      map[ssa.Instruction][]int
 	assertions  map[ssa.Instruction]*assertion
 	panics      map[ssa.Instruction]ssa.Value
@@ -413,7 +414,7 @@ func (e *emitter) planBody(b *body) {
 			}
 			if _, pause := b.live[ins]; pause {
 				g := gate{block: block, pc: len(gates), at: ins, comm: b.comm[ins]}
-				if b.mutex[ins] != nil {
+				if b.laneMutex[ins] || b.mutex[ins] != nil {
 					g.label, g.variants = "lock", 1
 				} else if ins == b.afterSend {
 					g.label, g.variants = "close", 1
@@ -450,7 +451,7 @@ func (e *emitter) planBody(b *body) {
 				gates = append(gates, g)
 			}
 			if v, ok := ins.(ssa.Value); ok {
-				if b.index[v] || b.channels[v] != nil || b.mutex[ins] != nil {
+				if b.index[v] || b.channels[v] != nil || b.laneMutex[ins] || b.mutex[ins] != nil {
 					continue
 				}
 				if call, ok := v.(*ssa.Call); ok && builtin(call) != "" {
@@ -666,6 +667,9 @@ func (e *emitter) lower(b *body) {
 					e.parkChannel(g.comm, arg)
 				}
 				e.line("return;G%d:", pc)
+				if b.laneMutex[ins] {
+					continue
+				}
 				if op := b.mutex[ins]; op != nil {
 					seg.effects.read |= 1 << op.field
 					seg.effects.write |= 1 << op.field

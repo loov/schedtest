@@ -1,6 +1,10 @@
 package lanes
 
-import st "github.com/loov/schedtest"
+import (
+	"sync"
+
+	st "github.com/loov/schedtest"
+)
 
 type cell[T any] struct{ value T }
 type item struct {
@@ -49,8 +53,9 @@ func InferredFields(s *st.Scenario) {
 	rows := make([]item, 2)
 	for i := range worker(2) {
 		s.Go("worker", func(a *st.Actor) {
+			p := &rows[i].count.value
 			for range 2 {
-				rows[i].count.value++
+				*p++
 				a.Step("work")
 			}
 		})
@@ -145,6 +150,121 @@ func CheckedRecord(s *st.Scenario) {
 	rows := make([]struct{ inner guard }, 2)
 	for i := range worker(2) {
 		s.Go("worker", func(*st.Actor) { rows[i].inner.n-- })
+	}
+	st.Lanes(s, 0, rows)
+}
+
+type localLock = sync.Mutex
+type locked struct {
+	mu    localLock
+	other sync.Mutex
+	n     int
+}
+
+func PrivateLock(s *st.Scenario) {
+	rows := make([]locked, 2)
+	for i := range worker(2) {
+		s.Go("worker", func(a *st.Actor) {
+			r := &rows[i]
+			m := &r.mu
+			m.Lock()
+			a.Step("held")
+			r.n++
+			r.mu.Unlock()
+		})
+	}
+	st.Lanes(s, 0, rows)
+}
+
+func NestedLocks(s *st.Scenario) {
+	rows := make([]locked, 2)
+	var shared sync.Mutex
+	var total int
+	for i := range worker(2) {
+		s.Go("worker", func(a *st.Actor) {
+			rows[i].mu.Lock()
+			shared.Lock()
+			rows[i].other.Lock()
+			rows[i].n++
+			total += rows[i].n
+			rows[i].other.Unlock()
+			shared.Unlock()
+			rows[i].mu.Unlock()
+		})
+	}
+	s.Invariant(func() bool { return total <= 2 })
+	st.InferLanes(s, 0, 2)
+}
+
+func WrongUnlock(s *st.Scenario) {
+	rows := make([]locked, 2)
+	for i := range worker(2) {
+		s.Go("worker", func(*st.Actor) { rows[i].mu.Lock(); rows[i].other.Unlock() })
+	}
+	st.Lanes(s, 0, rows)
+}
+
+func Relock(s *st.Scenario) {
+	rows := make([]locked, 2)
+	for i := range worker(2) {
+		s.Go("worker", func(*st.Actor) { rows[i].mu.Lock(); rows[i].mu.Lock(); rows[i].mu.Unlock() })
+	}
+	st.Lanes(s, 0, rows)
+}
+
+func Unbalanced(s *st.Scenario) {
+	rows := make([]locked, 2)
+	for i := range worker(2) {
+		s.Go("worker", func(*st.Actor) {
+			for range 2 {
+				rows[i].mu.Lock()
+			}
+		})
+	}
+	st.Lanes(s, 0, rows)
+}
+
+func ConditionalLock(s *st.Scenario) {
+	rows := make([]locked, 2)
+	for i := range worker(2) {
+		s.Go("worker", func(a *st.Actor) {
+			if a.Choose("lock", 2) == 1 {
+				rows[i].mu.Lock()
+			}
+			rows[i].mu.Unlock()
+		})
+	}
+	st.Lanes(s, 0, rows)
+}
+
+func LockEscape(s *st.Scenario) {
+	rows := make([]locked, 2)
+	for i := range worker(2) {
+		s.Go("worker", func(*st.Actor) {
+			lock(&rows[i].mu)
+			rows[i].mu.Unlock()
+		})
+	}
+	st.Lanes(s, 0, rows)
+}
+func lock(mu *sync.Mutex) { mu.Lock() }
+
+func DeferredLock(s *st.Scenario) {
+	rows := make([]locked, 2)
+	for i := range worker(2) {
+		s.Go("worker", func(*st.Actor) { rows[i].mu.Lock(); defer rows[i].mu.Unlock() })
+	}
+	st.Lanes(s, 0, rows)
+}
+
+func TryLock(s *st.Scenario) {
+	rows := make([]locked, 2)
+	for i := range worker(2) {
+		s.Go("worker", func(*st.Actor) {
+			if rows[i].mu.TryLock() {
+				rows[i].mu.Unlock()
+			}
+		})
 	}
 	st.Lanes(s, 0, rows)
 }

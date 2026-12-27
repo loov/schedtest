@@ -37,8 +37,8 @@ func (s *setup) laneArray(at *ssa.Alloc, a *types.Array) bool {
 	for range a.Len() {
 		r := s.record(at, a.Elem())
 		for _, t := range s.types[r.slot:r.end] {
-			if !scalar(t) {
-				fail(s.root, at, "need scalar lane fields")
+			if !scalar(t) && !isMutex(t) {
+				fail(s.root, at, "need scalar or mutex lane fields")
 			}
 		}
 		layout.rows = append(layout.rows, r)
@@ -218,14 +218,16 @@ func (s *setup) planLanes() {
 			fail(s.root, a.at, "record array outside lanes")
 		}
 	}
-	b.bindLanes(index, l, s.arrays)
+	s.bindLanes(index)
 	s.packLanes(ids)
 }
 
 // No other use may expose the actor number, access another lane,
 // retain an element pointer, or rebind a column. Resolve the validated
 // addresses directly on resume, even when the RHS parks at Choose.
-func (b *body) bindLanes(index *ssa.FreeVar, l *laneGroup, arrays map[int]*laneArray) {
+func (s *setup) bindLanes(index *ssa.FreeVar) {
+	l, b := s.lanes, s.lanes.workers
+	b.laneMutex = map[ssa.Instruction]bool{}
 	b.own = map[ssa.Value]int{}
 	indices := map[ssa.Value]bool{}
 	columns := map[ssa.Value]int{}
@@ -267,7 +269,7 @@ func (b *body) bindLanes(index *ssa.FreeVar, l *laneGroup, arrays map[int]*laneA
 				if !col || !indices[x.Index] {
 					fail(b.fn, x, "need direct own-lane index")
 				}
-				if a := arrays[id]; a != nil {
+				if a := s.arrays[id]; a != nil {
 					paths[x] = a.rows[0]
 				} else {
 					b.own[x] = id
@@ -282,6 +284,7 @@ func (b *body) bindLanes(index *ssa.FreeVar, l *laneGroup, arrays map[int]*laneA
 		}
 	}
 	for _, block := range b.fn.Blocks {
+		held := map[int]*ssa.Call{}
 		for _, ins := range block.Instrs {
 			if b.omit[ins] {
 				continue
@@ -300,7 +303,11 @@ func (b *body) bindLanes(index *ssa.FreeVar, l *laneGroup, arrays map[int]*laneA
 						fail(b.fn, ins, "escaping lane actor")
 					}
 				}
-				if _, addr := b.own[v]; addr {
+				if id, addr := b.own[v]; addr {
+					if s.mutexes[id] {
+						b.bindPrivateMutex(held, ins, v, id)
+						continue
+					}
 					switch x := ins.(type) {
 					case *ssa.UnOp:
 						if x.Op == token.MUL {
@@ -315,10 +322,37 @@ func (b *body) bindLanes(index *ssa.FreeVar, l *laneGroup, arrays map[int]*laneA
 				}
 			}
 		}
+		for _, call := range held {
+			fail(b.fn, call, "private lock needs an unlock in the same block")
+		}
 	}
 	if len(used) != len(l.columns) {
 		fail(b.fn, l.at, "unused or aliased lane column")
 	}
+}
+
+// A private lock always pauses, but only its own worker can observe
+// it. Require balanced direct calls in each basic block. The PC then
+// determines which locks are held, even when a step separates the
+// calls or the block repeats. No lock bit or shared access is needed.
+func (b *body) bindPrivateMutex(held map[int]*ssa.Call, ins ssa.Instruction, v ssa.Value, id int) {
+	call, ok := ins.(*ssa.Call)
+	switch {
+	case ok && method(call, v, "Lock"):
+		if held[id] != nil {
+			fail(b.fn, ins, "private mutex already locked")
+		}
+		held[id] = call
+	case ok && method(call, v, "Unlock"):
+		if held[id] == nil {
+			fail(b.fn, ins, "unmatched private unlock")
+		}
+		delete(held, id)
+		b.omit[ins] = true
+	default:
+		fail(b.fn, ins, "need a direct private mutex operation")
+	}
+	b.laneMutex[ins] = true
 }
 
 // Each slot is private to one worker. Keep it alongside the frame
@@ -332,11 +366,18 @@ func (s *setup) packLanes(removed map[int]bool) {
 		base := len(l.slots)
 		if a := s.arrays[id]; a != nil {
 			removed[id] = true
-			first := a.rows[0]
-			l.slots = append(l.slots, s.types[first.slot:first.end]...)
 			for i, r := range a.rows {
+				slot := base
 				for j := r.slot; j < r.end; j++ {
-					cols[j] = position{base + j - r.slot, i}
+					if s.mutexes[j] {
+						removed[j] = true
+						continue
+					}
+					if i == 0 {
+						l.slots = append(l.slots, s.types[j])
+					}
+					cols[j] = position{slot, i}
+					slot++
 				}
 			}
 		} else {
@@ -347,6 +388,10 @@ func (s *setup) packLanes(removed map[int]bool) {
 	b := l.workers
 	b.views = nil
 	for v, id := range b.own {
+		if s.mutexes[id] {
+			delete(b.own, v)
+			continue
+		}
 		b.own[v] = cols[id].slot
 	}
 	next := make([]int, len(s.types))
@@ -365,7 +410,7 @@ func (s *setup) packLanes(removed map[int]bool) {
 	s.types, s.mutexes = shared, locks
 	for _, b := range slices.Concat(s.groups, s.checks) {
 		for v, id := range b.captures {
-			if _, private := cols[id]; private {
+			if _, private := cols[id]; private || removed[id] {
 				fail(s.root, l.at, "lane field captured by address")
 			}
 			b.captures[v] = next[id]

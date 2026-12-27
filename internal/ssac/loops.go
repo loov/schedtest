@@ -115,7 +115,7 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 		if b.results[x] != nil {
 			return wordType(x.Type())
 		}
-		if b.leaves[x] != "" || builtin(x) == "len" || builtin(x) == "cap" {
+		if b.laneMutex[x] || b.leaves[x] != "" || builtin(x) == "len" || builtin(x) == "cap" {
 			return true
 		}
 		return b.end != 0 && (b.index[x] || method(x, b.fn.Params[0], "Choose") || method(x, b.fn.Params[0], "Step"))
