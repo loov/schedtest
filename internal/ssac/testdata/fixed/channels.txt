@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/ssac/testdata/baseline"
 )
 
 type counts struct{ states, steps, paths, all int }
@@ -53,6 +54,7 @@ func TestChannelSchedules(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			baseline.Diverge(t, p, m, baseline.Difference{Path: []st.Choice{{Actor: 1}}, Actor: 1, Plan: 1, Model: 0})
 			checkCounts(t, m, counts{18, 32, 16, 39})
 			a := take(t, m, m.Initial, 1, 0)
 			choices(t, m, a, 1, 0)
@@ -75,6 +77,7 @@ func TestChannelSchedules(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			baseline.Diverge(t, p, m, baseline.Difference{Path: []st.Choice{{Actor: 0}}, Actor: 0, Plan: 1, Model: 0})
 			checkCounts(t, m, counts{20, 33, 16, 39})
 			a := take(t, m, m.Initial, 0, 0)
 			choices(t, m, a, 0, 0)
@@ -92,6 +95,7 @@ func TestChannelSchedules(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			baseline.Diverge(t, p, m, baseline.Difference{Path: []st.Choice{{Actor: 1}}, Actor: 1, Plan: 1, Model: 0})
 			checkCounts(t, m, counts{22, 34, 13, 122})
 			a := take(t, m, m.Initial, 1, 0)
 			choices(t, m, a, 1, 0)

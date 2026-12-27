@@ -1,0 +1,13 @@
+package indexed
+
+import (
+	"testing"
+
+	"github.com/loov/schedtest/internal/ssac/testdata/baseline"
+)
+
+func TestBaseline(t *testing.T) {
+	baseline.Match(t, newLatency().Machine, machineSSA(), func(a *latencyState, b *worldSSA) bool {
+		return a.World.buckets == b.W0 && a.World.status == b.W1
+	}, 1014, 2994, 1990)
+}

@@ -16,7 +16,7 @@ func TestStudyChannelSchedules(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := studyBuild(t, dir, src, nil)
-	studyRun(t, dir, bin, "-test.run=^TestChannelSchedules$")
+	t.Log(studyRun(t, dir, bin, "-test.v", "-test.run=^TestChannelSchedules$"))
 }
 
 func TestFixedChannelSSA(t *testing.T) {

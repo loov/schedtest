@@ -14,5 +14,5 @@ func TestStudyRowBufferSchedules(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := studyBuild(t, dir, src, nil)
-	studyRun(t, dir, bin, "-test.run=^TestTransferGraph$")
+	t.Log(studyRun(t, dir, bin, "-test.v", "-test.run=^TestTransferGraph$"))
 }

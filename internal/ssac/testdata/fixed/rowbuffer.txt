@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/ssac/testdata/baseline"
 )
 
 // The model starts before each method's first lock. The saved plan
@@ -42,6 +43,19 @@ func (s transferKey) step(p st.Machine[transferState], id int) (transferKey, int
 	return s, 1
 }
 
+func writers[S comparable](t *testing.T, m st.Machine[S], first int) S {
+	t.Helper()
+	s := m.Initial
+	for _, id := range []int{first, 1 - first} {
+		label, n := m.Offer(s, id)
+		if n != 1 {
+			t.Fatal("writer", id, label, n)
+		}
+		s = m.Resume(s, st.Choice{Actor: id, Label: label})
+	}
+	return s
+}
+
 func TestTransferGraph(t *testing.T) {
 	p := newTransfer().Machine
 	g, err := p.Explore(st.Options{})
@@ -55,6 +69,13 @@ func TestTransferGraph(t *testing.T) {
 		}
 		if m.Actors != 4 || p.Actors != m.Actors {
 			t.Fatal(p.Actors, m.Actors)
+		}
+		baseline.Diverge(t, p, m, baseline.Difference{Path: []st.Choice{{Actor: 2}}, Actor: 2, Plan: 0, Model: 1})
+		// In the plan each writer owns a column after one step.
+		// In the model both are still at the lock, so the two
+		// entry orders lead to the same state.
+		if writers(t, p, 0) == writers(t, p, 1) || writers(t, m, 0) != writers(t, m, 1) {
+			t.Fatal("expected only the model to merge 0,1 and 1,0")
 		}
 		initial := transferKey{plan: p.Initial}
 		queue := []st.ModelState{m.Initial}
