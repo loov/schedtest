@@ -15,10 +15,10 @@ type assertion struct {
 	args   []ssa.Value
 }
 
-// Fold the compiler's temporary argument array into a direct assertion.
+// Identify actor operations that do not introduce a scheduling point.
 // Keep the original argument values, including ones evaluated before a
 // scheduling point. No interface or slice belongs in the saved frame.
-func (e *emitter) planAssertions(b *body) {
+func (e *emitter) planActorCalls(b *body) {
 	if b.end == 0 || len(b.fn.Params) != 1 {
 		return
 	}
@@ -29,6 +29,12 @@ func (e *emitter) planAssertions(b *body) {
 		}
 		var a assertion
 		switch {
+		case method(call, b.fn.Params[0], "Index"):
+			if b.index == nil {
+				b.index = map[ssa.Value]bool{}
+			}
+			b.index[call] = true
+			continue
 		case method(call, b.fn.Params[0], "Fatal"):
 		case method(call, b.fn.Params[0], "Fatalf"):
 			a.format, ok = call.Call.Args[1].(*ssa.Const)

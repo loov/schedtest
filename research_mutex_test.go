@@ -13,6 +13,7 @@ func TestFixedMutexSSA(t *testing.T) {
 	t.Run("Counter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Counter"), 53, 99, 47, 168) })
 	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Reset"), 59, 139, 83, 630) })
 	t.Run("Deferred", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Deferred"), 30, 44, 17, 40) })
+	t.Run("Slots", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Slots"), 17, 33, 17, 30) })
 	t.Run("Cycle", func(t *testing.T) {
 		fn := pkg.Func("Cycle")
 		if _, err := analyze(fn, ModelConfig{}); err != nil {

@@ -53,7 +53,7 @@ func (e *emitter) flow(b *body) {
 			}
 		}
 	}
-	e.planAssertions(b)
+	e.planActorCalls(b)
 	if b.omit != nil {
 		b.code = slices.DeleteFunc(b.code, func(ins ssa.Instruction) bool { return b.omit[ins] })
 	}
@@ -93,6 +93,9 @@ func (b *body) liveness() {
 			}
 			if v, ok := ins.(ssa.Value); ok {
 				delete(live, v)
+				if b.index[v] {
+					continue
+				}
 			}
 			switch ins.(type) {
 			case *ssa.DebugRef, *ssa.Phi:

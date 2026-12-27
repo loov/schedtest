@@ -50,6 +50,7 @@ type body struct {
 	mutex       map[ssa.Instruction]*mutexOp
 	unwind      map[ssa.Instruction][]int
 	assertions  map[ssa.Instruction]*assertion
+	index       map[ssa.Value]bool
 	omit        map[ssa.Instruction]bool
 	impossible  map[*ssa.BasicBlock]bool
 	fn          *ssa.Function
@@ -388,7 +389,7 @@ func (e *emitter) planBody(b *body) {
 				gates = append(gates, g)
 			}
 			if v, ok := ins.(ssa.Value); ok {
-				if b.channels[v] != nil || b.mutex[ins] != nil {
+				if b.index[v] || b.channels[v] != nil || b.mutex[ins] != nil {
 					continue
 				}
 				if call, ok := v.(*ssa.Call); ok && builtin(call) != "" {
@@ -478,6 +479,11 @@ func (e *emitter) lower(b *body) {
 		e.line("goto B0")
 	}
 	arg := func(v ssa.Value) string {
+		// The fixed setup cannot spawn unregistered actors. Index is
+		// the global slot on every resume, including later groups.
+		if b.index[v] {
+			return "c.Actor"
+		}
 		if c, ok := v.(*ssa.Const); ok {
 			if c.IsNil() {
 				return "nil"
@@ -558,7 +564,7 @@ func (e *emitter) lower(b *body) {
 			if b.omit[ins] {
 				continue
 			}
-			if v, ok := ins.(ssa.Value); ok && b.channels[v] != nil {
+			if v, ok := ins.(ssa.Value); ok && (b.index[v] || b.channels[v] != nil) {
 				continue
 			}
 			if _, pause := b.live[ins]; pause {

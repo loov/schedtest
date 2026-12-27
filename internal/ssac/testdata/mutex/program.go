@@ -123,3 +123,25 @@ func OtherDefer(s *st.Scenario) {
 		defer func() { mu.Unlock() }()
 	})
 }
+
+// Slots uses global actor indices, including the preceding registration.
+// The index crosses a lock gate and is read again inside an assertion.
+func Slots(s *st.Scenario) {
+	var mu sync.Mutex
+	var visited [3]bool
+	s.Go("first", func(a *st.Actor) {
+		if a.Index() != 0 {
+			a.Fatal("wrong leader")
+		}
+	})
+	s.Group("slot", 2, func(a *st.Actor) {
+		i := a.Index()
+		mu.Lock()
+		defer mu.Unlock()
+		if i == 0 || visited[i] {
+			a.Fatalf("repeated slot %d", a.Index())
+		}
+		visited[i] = true
+	})
+	s.Invariant(func() bool { return !visited[0] })
+}
