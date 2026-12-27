@@ -286,10 +286,6 @@ func (l *layout) live(g gate, id int, names map[ssa.Value]string) string {
 	return strings.Join(tests, "||")
 }
 
-func (l *layout) restore(e *emitter, v ssa.Value, name string) {
-	l.decode(e, v, name, "f."+name)
-}
-
 func (l *layout) decode(e *emitter, v ssa.Value, name, saved string) {
 	r, ok := l.refs[v]
 	if !ok {

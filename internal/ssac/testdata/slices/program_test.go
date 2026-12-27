@@ -46,7 +46,7 @@ func TestShared(t *testing.T) {
 	for _, tc := range []struct {
 		setup  func(*st.Scenario)
 		verify bool
-	}{{Grow, false}, {Capture, false}, {Rebind, false}, {Reassign, true}, {Publish, false}, {Replace, false}, {Observe, true}, {Identity, true}, {Overlap, true}, {Direct, true}, {Offset, true}} {
+	}{{Grow, false}, {Capture, false}, {Rebind, false}, {Reassign, true}, {Publish, false}, {Replace, false}, {Chain, true}, {Boundary, true}, {Observe, true}, {Identity, true}, {Overlap, true}, {Direct, true}, {Offset, true}} {
 		m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
 		if err != nil {
 			t.Fatal(err)

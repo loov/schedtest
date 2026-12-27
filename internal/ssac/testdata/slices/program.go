@@ -210,3 +210,43 @@ func TooLarge(s *st.Scenario) {
 	s.Group("owner", 2, func(*st.Actor) { buf = make([]int, 40000) })
 	s.Invariant(func() bool { return len(buf) > 0 })
 }
+
+// Boundary keeps a one-past-end view while the next actor can allocate
+// at the same site. The array itself is also live past the step.
+func Boundary(s *st.Scenario) {
+	var base [1]int
+	shared := base[:]
+	var count int
+	s.Group("writer", 2, func(a *st.Actor) {
+		var data [2]int
+		data[1] = 4
+		tail := data[2:]
+		shared = data[:]
+		a.Step("read")
+		count += data[1] + cap(tail)
+		shared[0]++
+	})
+	s.Invariant(func() bool { return count <= 8 })
+}
+
+// Chain sends a reslice through two mutable descriptors. Saving the
+// append result must preserve the offset of every surviving alias.
+func Chain(s *st.Scenario) {
+	var base [2]int
+	view := base[:1:1]
+	other := view
+	var result int
+	s.Go("writer", func(a *st.Actor) {
+		buf := append(view, 3)
+		view = buf
+		other = view[1:]
+		p := &other[0]
+		a.Step("again")
+		buf = append(view, 7)
+		view = buf
+		a.Step("observe")
+		*p += 1
+		result = 100*other[0] + 10*view[1] + buf[2]
+	})
+	s.Invariant(func() bool { return result+len(view)+len(other) <= 441 })
+}

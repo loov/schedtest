@@ -9,6 +9,9 @@ func TestCompiled(t *testing.T) {
 	m := machineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		got, err := m.Explore(opts)
+		if !opts.Exhaustive && !opts.Verify && (got.States != 63 || got.Steps != 84 || got.Runs != 33) {
+			t.Fatal(got, err)
+		}
 		if err != nil || !got.Complete || opts.Exhaustive && got.Runs != 80 {
 			t.Fatal(got, err)
 		}

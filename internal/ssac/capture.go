@@ -180,7 +180,7 @@ func (e *emitter) planViews() {
 	}
 
 	e.sizing = false
-	for _, slot := range e.published {
-		e.types[slot.id] = types.NewArray(slot.elem, int64(slot.size*len(e.labels)))
+	for _, slot := range e.sites {
+		e.types[slot.id] = types.NewArray(slot.elem, int64(slot.stride()*len(e.labels)))
 	}
 }

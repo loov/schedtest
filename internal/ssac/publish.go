@@ -20,14 +20,6 @@ func (e *emitter) publish(v ssa.Value) {
 		case *ssa.IndexAddr:
 			v = x.X
 			continue
-		case *ssa.FreeVar:
-			if _, ok := e.actor.captures[x]; ok {
-				return
-			}
-		case *ssa.UnOp:
-			if e.actor.views[x.X] != nil {
-				return
-			}
 		case *ssa.Alloc:
 			if a, ok := x.Type().(*types.Pointer).Elem().(*types.Array); ok {
 				elem = a.Elem()
@@ -39,10 +31,13 @@ func (e *emitter) publish(v ssa.Value) {
 				elem = x.Type().Underlying().(*types.Slice).Elem()
 			}
 		}
+		// Stop at setup storage or a load from another cell. planViews
+		// rejects sources without a known backing.
 		if elem == nil || e.published[v] != nil {
 			return
-		} // planViews checks every source
+		}
 		e.published[v] = &backing{id: len(e.types), elem: elem}
+		e.sites = append(e.sites, e.published[v])
 		// Each site has a flat array and a cursor. Allocate in execution
 		// order so that equal publications by different actors can merge.
 		e.types = append(e.types, types.NewArray(elem, 0), types.Typ[types.Int])
@@ -67,6 +62,6 @@ func (l *layout) fresh(e *emitter, g *gate, v ssa.Value, name string) string {
 	g.read |= 1 << cursor
 	g.write |= 1 << cursor
 	e.line("a%s=addrSSA{base:%d,off:wordSSA(s.W%d)}", name, slot.id, cursor)
-	e.line("s.W%d+=%d", cursor, slot.size)
-	return fmt.Sprintf("s.W%d[a%s.off:s.W%d:s.W%d]", slot.id, name, cursor, cursor)
+	e.line("s.W%d+=%d", cursor, slot.stride())
+	return fmt.Sprintf("s.W%d[a%s.off:s.W%d-1:s.W%d-1]", slot.id, name, cursor, cursor)
 }

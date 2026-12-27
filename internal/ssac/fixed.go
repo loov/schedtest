@@ -23,6 +23,7 @@ type emitter struct {
 	types        []types.Type
 	headers      []*viewCell
 	published    map[ssa.Value]*backing
+	sites        []*backing
 	sizing       bool
 	actor, check *body
 	labels       []string
@@ -85,6 +86,9 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 		default:
 			e.line("W%d %s", i, t)
 		}
+	}
+	if len(e.sites) > 0 {
+		e.line("Roots [%d]rootsSSA", len(e.labels))
 	}
 	e.line("Actors [%d]frameSSA\n}", len(e.labels))
 	e.lower(e.actor)
@@ -306,6 +310,7 @@ func (e *emitter) lower(b *body) {
 			}
 		}
 	}
+	var collection uint64
 	if actor {
 		if len(l.refs) > 0 || e.check != nil && len(e.check.views) > 0 {
 			e.line("type wordSSA = %s", l.word())
@@ -321,11 +326,16 @@ func (e *emitter) lower(b *body) {
 			}
 		}
 		saved := map[ssa.Value]bool{}
+		var savedOrder []ssa.Value
 		for _, g := range gates {
 			for _, v := range g.live {
 				if !saved[v] {
-					e.line("%s %s", names[v], l.frameType(v))
+					savedOrder = append(savedOrder, v)
 					saved[v] = true
+					if e.movable(l.refs[v]) {
+						continue
+					}
+					e.line("%s %s", names[v], l.frameType(v))
 				}
 			}
 		}
@@ -345,7 +355,12 @@ func (e *emitter) lower(b *body) {
 			e.line("case %d:return labelsSSA[id]+%q", g.pc, " ./"+site(fn, g.call.Pos()))
 		}
 		e.line("};return labelsSSA[id]}")
-		e.line("func applySSA(s *worldSSA,c st.Choice,j *st.Journal){ f:=&s.Actors[c.Actor]")
+		collection = e.collect(l, savedOrder, names)
+		resume := "applySSA"
+		if len(e.sites) > 0 {
+			resume = "resumeSSA"
+		}
+		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){ f:=&s.Actors[c.Actor]", resume)
 	} else {
 		e.line("func checkSSA(s *worldSSA)error{")
 	}
@@ -368,7 +383,11 @@ func (e *emitter) lower(b *body) {
 				}
 			}
 			for _, v := range g.live {
-				l.restore(e, v, names[v])
+				src := "f."
+				if e.movable(l.refs[v]) {
+					src = "s.Roots[c.Actor]."
+				}
+				l.decode(e, v, names[v], src+names[v])
 			}
 			e.line("goto G%d", g.pc)
 		}
@@ -528,9 +547,20 @@ func (e *emitter) lower(b *body) {
 				g := gates[pc]
 				e.line("*f=frameSSA{PC:%d,", pc)
 				for _, v := range g.live {
-					l.save(e, v, arg(v))
+					if !e.movable(l.refs[v]) {
+						l.save(e, v, arg(v))
+					}
 				}
 				e.line("}")
+				if len(e.sites) > 0 {
+					e.line("s.Roots[c.Actor]=rootsSSA{")
+					for _, v := range g.live {
+						if e.movable(l.refs[v]) {
+							l.save(e, v, arg(v))
+						}
+					}
+					e.line("}")
+				}
 				for _, slot := range l.private {
 					if cond := l.live(g, slot.id, names); cond != "" {
 						e.line("if %s{f.%s=%s}", cond, slot.name(), slot.name())
@@ -544,6 +574,9 @@ func (e *emitter) lower(b *body) {
 				}
 			case *ssa.Return:
 				if actor {
+					if len(e.sites) > 0 {
+						e.line("s.Roots[c.Actor]=rootsSSA{}")
+					}
 					e.line("*f=frameSSA{PC:-1};return")
 				} else {
 					e.line("if !%s{return st.Violation(%s)};return nil", arg(x.Results[0]), strconv.Quote(e.checkSite))
@@ -559,9 +592,9 @@ func (e *emitter) lower(b *body) {
 		return
 	}
 	e.line("func accessSSA(s *worldSSA,id int)st.Access{switch s.Actors[id].PC{")
-	if len(e.types) <= 64 {
+	if len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0 {
 		for _, g := range gates {
-			e.line("case %d:return st.Access{Read:%d,Write:%d}", g.pc, g.read, g.write)
+			e.line("case %d:return st.Access{Read:%d,Write:%d}", g.pc, g.read|collection, g.write|collection)
 		}
 	}
 	e.line("};return st.Access{Unknown:true}}")
@@ -585,12 +618,17 @@ func (e *emitter) machine() {
  Apply:func(s *worldSSA,c st.Choice){applySSA(s,c,nil)},
  Access:accessSSA,
  Bind:func(j *st.Journal,s *worldSSA){`)
+	// Collection can rewrite a whole backing, including elements
+	// outside the recorded scalar writes. Journal it as one value.
 	for i, t := range e.types {
-		if a, array := t.(*types.Array); array && a.Len() > 0 {
+		if _, array := t.(*types.Array); array && !e.collected(i) {
 			e.line("st.TrackArray(j,s.W%d[:])", i)
 		} else {
 			e.line("st.TrackPart(j,&s.W%d)", i)
 		}
+	}
+	if len(e.sites) > 0 {
+		e.line("st.TrackPart(j,&s.Roots)")
 	}
 	e.line(`for i:=range s.Actors{st.TrackPart(j,&s.Actors[i])}
  }}
