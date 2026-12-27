@@ -38,6 +38,9 @@ func RegisterSSA[S comparable](file string, line int, labels []string, build fun
 		compile: func(any) (Machine[ModelState], error) { return compiledView(build(), labels), nil },
 		search: func(t testing.TB, opts Options) Stats {
 			t.Helper()
+			if opts.accountSnapshots() {
+				return compiledView(build(), labels).Search(t, opts)
+			}
 			return build().Search(t, opts)
 		},
 	})
@@ -153,11 +156,17 @@ func BindSSAPredicate[S comparable](m *Machine[S], name string, holds func(S) bo
 	m.bindSSAPredicate(name, holds, cover)
 }
 
+// Only the ID view interns snapshots across calls. Keep the report
+// and the limit on the same state table as manual Resume calls.
+func (opts Options) accountSnapshots() bool {
+	return opts.Storage != nil || opts.MaxBytes != 0
+}
+
 // A user can replace any public Machine callback or start from a
 // different state. Only bypass the ID view if the machine is intact.
 // Keep checkpoints on the ID view throughout a resumed campaign.
 func (m *Machine[S]) directSearch(opts Options) searchMethods {
-	if m.execution.typed != nil && opts.Checkpoint == nil && m.bound == m.built.bound && m.unchanged(m.built, inWalk|searchOnly) {
+	if m.execution.typed != nil && opts.Checkpoint == nil && !opts.accountSnapshots() && m.bound == m.built.bound && m.unchanged(m.built, inWalk|searchOnly) {
 		// unchanged compares slice headers. An in-place edit to a
 		// response must also disable the original typed search.
 		if slices.EqualFunc(m.Responses, m.execution.responses, func(a, b Response[S]) bool {
@@ -170,13 +179,21 @@ func (m *Machine[S]) directSearch(opts Options) searchMethods {
 }
 
 // Compile returns a Machine[ModelState]. Keep typed states behind
-// stable IDs only when a caller steps manually or edits the machine.
+// stable IDs for manual stepping, edits, checkpoints and accounting.
 // Ordinary searches still work entirely on the generated value type.
 func compiledView[S comparable](src Machine[S], labels []string) Machine[ModelState] {
 	m := newModelMachine(src.Actors)
 	var mu sync.Mutex
 	states := []S{src.Initial}
 	ids := map[S]ModelState{src.Initial: 0}
+	// Each state appears once in the slice and once as a map key.
+	// Count the ID value too, excluding map overhead and spare capacity.
+	perState := int64(2*reflect.TypeFor[S]().Size() + reflect.TypeFor[ModelState]().Size())
+	m.StorageBytes = func() int64 {
+		mu.Lock()
+		defer mu.Unlock()
+		return int64(len(states)) * perState
+	}
 	load := func(id ModelState) S {
 		mu.Lock()
 		defer mu.Unlock()
