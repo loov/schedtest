@@ -116,6 +116,7 @@ func Pointers(s *st.Scenario) {
 func UserPanic(s *st.Scenario) {
 	c := make(chan int)
 	d := make(chan int)
+	s.Go("send", func(*st.Actor) { c <- 1 })
 	s.Go("read", func(a *st.Actor) {
 		select {
 		case <-c:

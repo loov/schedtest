@@ -229,7 +229,7 @@ func (b *body) singleClose(call *ssa.Call, ch *channel) bool {
 
 // SSA ends a blocking select with a panic if all index tests fail.
 // Prove that the false edges reaching this block rule out every case.
-// A user panic in a case body must still fail compilation.
+// A user panic in a case body must still be evaluated.
 func (b *body) checkSelect(x *ssa.Select) {
 	block := x.Block()
 	for i := range x.States {

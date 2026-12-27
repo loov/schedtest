@@ -53,11 +53,12 @@ func (e *emitter) flow(b *body) {
 			}
 		}
 	}
+	e.planChannels(b)
 	e.planActorCalls(b)
+	e.planPanics(b)
 	if b.omit != nil {
 		b.code = slices.DeleteFunc(b.code, func(ins ssa.Instruction) bool { return b.omit[ins] })
 	}
-	e.planChannels(b)
 	e.planMutexes(b)
 	b.liveness()
 }
@@ -83,6 +84,10 @@ func (b *body) liveness() {
 		}
 		for _, ins := range slices.Backward(block.Instrs) {
 			if b.omit[ins] {
+				continue
+			}
+			if v := b.panics[ins]; v != nil {
+				live[v] = true
 				continue
 			}
 			if a := b.assertions[ins]; a != nil {

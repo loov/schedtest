@@ -174,3 +174,37 @@ func (e *emitter) emitAssertion(b *body, call *ssa.Call, a *assertion, arg func(
 	// reachable to the Go compiler, even on an unconditional failure.
 	e.line("if s.Failure!=\"\"{*f=frame%sSSA{PC:-1};return}", b.suffix)
 }
+
+// A concrete operand with a single boxing use needs no saved interface.
+// Skip only the compiler trap proved unreachable by checkSelect. Other
+// synthetic panics (for instance range protocol checks) are unsupported.
+func (e *emitter) planPanics(b *body) {
+	for _, ins := range b.code {
+		p, ok := ins.(*ssa.Panic)
+		if !ok || b.impossible[p.Block()] {
+			continue
+		}
+		box, ok := p.X.(*ssa.MakeInterface)
+		if b.end == 0 || !p.Pos().IsValid() || !ok || !scalar(box.X.Type()) || onlyUser(box) != p {
+			fail(b.fn, p, "need a direct scalar actor panic")
+		}
+		if b.panics == nil {
+			b.panics = map[ssa.Instruction]ssa.Value{}
+		}
+		if b.omit == nil {
+			b.omit = map[ssa.Instruction]bool{}
+		}
+		b.panics[p] = box.X
+		b.omit[box] = true
+		e.panics = true
+	}
+}
+
+func (e *emitter) emitPanic(b *body, p *ssa.Panic, arg func(ssa.Value) string) {
+	v := b.panics[p]
+	// Canonicalize byte and rune just as the model does for replay.
+	typ := types.Typ[v.Type().(*types.Basic).Kind()]
+	prefix := fmt.Sprintf("%s %s: panic: ", site(b.fn, p.Pos()), b.fn.Name())
+	e.line("s.Panic=st.NewStudyPanic(%q+fmt.Sprint(%s(%s)),%q)", prefix, typ, arg(v), typ.String())
+	e.line("*f=frame%sSSA{PC:-1};return", b.suffix)
+}

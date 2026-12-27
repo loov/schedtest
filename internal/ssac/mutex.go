@@ -91,7 +91,7 @@ func (e *emitter) planMutexes(b *body) {
 				if op == nil {
 					fail(b.fn, ins, "need a direct deferred mutex unlock")
 				}
-			case *ssa.RunDefers:
+			case *ssa.RunDefers, *ssa.Panic:
 				b.unwind[ins] = stack
 				stack = nil
 			case *ssa.Return:

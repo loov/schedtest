@@ -6,7 +6,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,6 +58,15 @@ func studyBuild(t *testing.T, dir string, src []byte, extra map[string]string) s
 		extra = map[string]string{}
 	}
 	extra[dest] = path
+	runtime, err := filepath.Abs("study_runtime.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	support, err := filepath.Abs("internal/ssac/testdata/fixed/runtime.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra[runtime] = support
 	overlay := filepath.Join(tmp, "overlay.json")
 	b, err := json.Marshal(map[string]any{"Replace": extra})
 	if err != nil {
@@ -135,33 +143,22 @@ func checkFixedGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, 
 	studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
 	// A group offers one name in the model. Its native replay
 	// label includes the member index, as does the fixed machine.
-	entry, err := filepath.Abs("study_entry.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	temp := filepath.Join(t.TempDir(), "entry.go")
-	studyWrite(t, temp, []byte(`package schedtest
-func StudyEntry(m Machine[ModelState],s ModelState,id int)string{
- label,ok:=m.model.nativeStep(s,id)
- if !ok{panic("missing native entry")}
- return label
-}`))
-	runFixedStudy(t, dir, path, code, true, map[string]string{entry: temp})
+	runFixedStudy(t, dir, path, code, true)
 }
 
 func compareFixedStudy(t *testing.T, dir, fixture string, code []byte) {
 	t.Helper()
-	runFixedStudy(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, true, nil)
+	runFixedStudy(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, true)
 }
 
 func checkFixedStudy(t *testing.T, dir, fixture string, code []byte) {
 	t.Helper()
-	runFixedStudy(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, false, nil)
+	runFixedStudy(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, false)
 }
 
 // Run the fixed search without access to the prior runners. For
 // comparison tests, rebuild with the model available as a reference.
-func runFixedStudy(t *testing.T, dir, path string, code []byte, compare bool, extra map[string]string) {
+func runFixedStudy(t *testing.T, dir, path string, code []byte, compare bool) {
 	t.Helper()
 	tests, err := filepath.Abs(path)
 	if err != nil {
@@ -172,13 +169,11 @@ func runFixedStudy(t *testing.T, dir, path string, code []byte, compare bool, ex
 		t.Fatal(err)
 	}
 	over := map[string]string{dest: tests}
-	maps.Copy(over, extra)
 	guardRunners(t, over)
 	bin := studyBuild(t, dir, code, over)
 	studyRun(t, dir, bin, "-test.run=^TestCompiled$")
 	if compare {
 		over = map[string]string{dest: tests}
-		maps.Copy(over, extra)
 		bin = studyBuild(t, dir, code, over)
 		studyRun(t, dir, bin, "-test.run=^TestCompare$")
 	}

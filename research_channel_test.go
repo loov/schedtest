@@ -52,7 +52,7 @@ func TestFixedChannelSSA(t *testing.T) {
 func TestFixedChannelLimitsSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := studyPackage(t, dir)
-	for _, name := range []string{"Both", "CloseFirst", "Twice", "Later", "Rebind", "Alias", "Missing", "Pointers", "UserPanic"} {
+	for _, name := range []string{"Both", "CloseFirst", "Twice", "Later", "Rebind", "Alias", "Missing", "Pointers"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := ssac.Fixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
@@ -77,4 +77,30 @@ func TestFixedChannelReplaySSA(t *testing.T) {
 		t.Fatal(err)
 	}
 	compareFixedStudy(t, dir, "channelreplay", code)
+}
+
+func TestFixedPanicSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/selectcase"
+	pkg := studyPackage(t, dir)
+	for _, name := range []string{"PointerPanic", "NilPanic", "BoxedPanic", "RecoverPanic"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ssac.Fixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "panic.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+	for _, name := range []string{"ScalarPanic", "UserPanic"} {
+		t.Run(name, func(t *testing.T) {
+			fn := pkg.Func(name)
+			if _, err := analyze(fn, ModelConfig{}); err != nil {
+				t.Fatal(err)
+			}
+			code, err := ssac.Fixed(fn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code = append(code, "\nvar setupSSA = "+name+"\n"...)
+			compareFixedStudy(t, dir, "panic", code)
+		})
+	}
 }

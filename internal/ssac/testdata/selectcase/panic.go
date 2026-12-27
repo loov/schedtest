@@ -1,0 +1,53 @@
+package selectcase
+
+import (
+	"sync"
+
+	st "github.com/loov/schedtest"
+)
+
+func ScalarPanic(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("run", func(a *st.Actor) {
+		n := a.Choose("payload", 7)
+		mu.Lock()
+		defer mu.Unlock()
+		switch n {
+		case 1:
+			panic(n)
+		case 2:
+			panic("1")
+		case 3:
+			panic(byte(n))
+		case 4:
+			panic(uint64(1 << 63))
+		case 5:
+			panic(a.Step("here"))
+		case 6:
+			panic(rune(-1))
+		}
+	})
+}
+
+func PointerPanic(s *st.Scenario) {
+	var n int
+	s.Go("run", func(*st.Actor) { panic(&n) })
+}
+func NilPanic(s *st.Scenario) {
+	s.Go("run", func(*st.Actor) { panic(nil) })
+}
+func BoxedPanic(s *st.Scenario) {
+	s.Go("run", func(a *st.Actor) {
+		var v any = true
+		if a.Choose("pick", 2) > 0 {
+			v = "true"
+		}
+		panic(v)
+	})
+}
+func RecoverPanic(s *st.Scenario) {
+	s.Go("run", func(*st.Actor) {
+		defer func() { recover() }()
+		panic(1)
+	})
+}

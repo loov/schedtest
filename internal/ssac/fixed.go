@@ -20,6 +20,7 @@ type emitter struct {
 	strings.Builder
 	root           *ssa.Function
 	assertions     bool
+	panics         bool
 	mutexes        map[int]bool
 	channels       map[int]*channel
 	channelInit    map[*ssa.MakeChan]bool
@@ -50,6 +51,7 @@ type body struct {
 	mutex       map[ssa.Instruction]*mutexOp
 	unwind      map[ssa.Instruction][]int
 	assertions  map[ssa.Instruction]*assertion
+	panics      map[ssa.Instruction]ssa.Value
 	index       map[ssa.Value]bool
 	omit        map[ssa.Instruction]bool
 	impossible  map[*ssa.BasicBlock]bool
@@ -116,7 +118,7 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 	}
 	e.line("package %s", root.Pkg.Pkg.Name())
 	e.line(`import st "github.com/loov/schedtest"`)
-	if e.assertions {
+	if e.assertions || e.panics {
 		e.line(`import "fmt"`)
 	}
 	e.nodeTypes()
@@ -145,6 +147,9 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 	}
 	if e.assertions {
 		e.line("Failure st.Violation")
+	}
+	if e.panics {
+		e.line("Panic st.StudyPanic")
 	}
 	e.frames()
 	for _, b := range e.groups {
@@ -708,14 +713,18 @@ func (e *emitter) lower(b *body) {
 				if b.mutex[x] == nil {
 					fail(fn, x, "unsupported deferred call")
 				}
-			case *ssa.RunDefers:
-				stack, ok := b.unwind[x]
-				if !ok {
-					fail(fn, x, "unknown defer stack")
+			case *ssa.RunDefers, *ssa.Panic:
+				stack, ok := b.unwind[ins]
+				p, panicking := ins.(*ssa.Panic)
+				if !ok && !panicking {
+					fail(fn, ins, "unknown defer stack")
 				}
 				for _, field := range slices.Backward(stack) {
 					seg.effects.write |= 1 << field
 					e.line("s.W%d=false", field)
+				}
+				if panicking {
+					e.emitPanic(b, p, arg)
 				}
 			case *ssa.Extract:
 				e.channelExtract(b, x, arg)
@@ -810,6 +819,9 @@ func (e *emitter) machine() {
 	}
 	if e.assertions {
 		e.line("st.TrackPart(j,&s.Failure)")
+	}
+	if e.panics {
+		e.line("st.TrackPart(j,&s.Panic)")
 	}
 	for _, b := range e.groups {
 		e.line("for i:=range s.Actors%s{st.TrackPart(j,&s.Actors%s[i])}", b.suffix, b.suffix)

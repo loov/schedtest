@@ -1,0 +1,17 @@
+package schedtest
+
+// Share the model's panic identity and group replay labels with test
+// overlays without adding an API to the production runtime.
+type StudyPanic = modelPanic
+
+func NewStudyPanic(text, typ string) StudyPanic {
+	return modelPanic{Fault(text), typ}
+}
+
+func StudyEntry(m Machine[ModelState], s ModelState, id int) string {
+	label, ok := m.model.nativeStep(s, id)
+	if !ok {
+		panic("missing native entry")
+	}
+	return label
+}
