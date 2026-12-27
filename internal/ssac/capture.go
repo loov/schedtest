@@ -207,7 +207,7 @@ func (e *emitter) planViews() {
 		}
 	}
 	e.published = make(map[ssa.Value]*backing)
-	e.publishedJoins = make(map[*ssa.Phi]bool)
+	e.publishedJoins = make(map[ssa.Value]bool)
 	for _, b := range e.groups {
 		e.planEdges(b)
 	}
@@ -216,7 +216,7 @@ func (e *emitter) planViews() {
 	}
 	for _, b := range e.groups {
 		for _, x := range b.stores {
-			e.publish(x.Val)
+			e.publish(b, x.Val)
 		}
 	}
 	e.sizing = true

@@ -48,7 +48,7 @@ type emitter struct {
 	types          []types.Type
 	headers        []*viewCell
 	published      map[ssa.Value]*backing
-	publishedJoins map[*ssa.Phi]bool
+	publishedJoins map[ssa.Value]bool
 	sites          []*backing
 	sizing         bool
 	edges          bool

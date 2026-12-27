@@ -103,7 +103,7 @@ func (e *emitter) planEdges(b *body) {
 		case *ssa.Store:
 			if _, ptr := x.Val.Type().(*types.Pointer); ptr && b.views[x.Addr] == nil {
 				e.edges = true
-				e.publish(x.Val)
+				e.publish(b, x.Val)
 			}
 		case *ssa.Alloc:
 			t := x.Type().(*types.Pointer).Elem()
@@ -112,17 +112,17 @@ func (e *emitter) planEdges(b *body) {
 			}
 			if pointerDepth(t) > 0 || e.node(t) {
 				e.edges = true
-				e.publish(x)
+				e.publish(b, x)
 			}
 		case *ssa.MakeSlice:
 			if pointerDepth(x.Type().Underlying().(*types.Slice).Elem()) > 0 {
 				e.edges = true
-				e.publish(x)
+				e.publish(b, x)
 			}
 		case *ssa.Call:
 			if builtin(x) == "append" && pointerDepth(x.Type().Underlying().(*types.Slice).Elem()) > 0 {
 				e.edges = true
-				e.publish(x)
+				e.publish(b, x)
 			}
 		}
 	}

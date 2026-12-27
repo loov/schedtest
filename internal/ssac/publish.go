@@ -10,21 +10,21 @@ import (
 // publish follows the backing of a value written into a shared cell.
 // Appending can keep the destination or allocate a fresh backing.
 // Scalar elements copied from the source do not carry aliases.
-func (e *emitter) publish(v ssa.Value) {
+func (e *emitter) publish(b *body, v ssa.Value) {
 	for {
+		// Inlined calls and tuple extracts name their result in the
+		// expanded body. Only that result can escape through the store.
+		if source := b.results[v]; source != nil {
+			v = source
+			continue
+		}
 		var elem types.Type
+		var inputs []ssa.Value
 		switch x := v.(type) {
 		case *ssa.Phi:
-			// A chain of diamonds can have exponentially many paths
-			// to one backing. Follow each join only once.
-			if e.publishedJoins[x] {
-				return
-			}
-			e.publishedJoins[x] = true
-			for _, edge := range x.Edges {
-				e.publish(edge)
-			}
-			return
+			inputs = x.Edges
+		case *returnSlot:
+			inputs = x.inputs
 		case *ssa.Slice:
 			v = x.X
 			continue
@@ -42,6 +42,17 @@ func (e *emitter) publish(v ssa.Value) {
 			if builtin(x) == "append" {
 				elem = x.Type().Underlying().(*types.Slice).Elem()
 			}
+		}
+		if inputs != nil {
+			// A chain of diamonds can have exponentially many paths
+			// to one backing. Follow each join only once.
+			if !e.publishedJoins[v] {
+				e.publishedJoins[v] = true
+				for _, input := range inputs {
+					e.publish(b, input)
+				}
+			}
+			return
 		}
 		// Stop at setup storage or a load from another cell. planViews
 		// rejects sources without a known backing.
