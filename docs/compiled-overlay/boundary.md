@@ -63,7 +63,11 @@ import (
 func TestChoices(t *testing.T) {
 	st.RunTest(t, func(t *testing.T) {
 		st.CheckCases(t, []int{1, 2, 4}, strconv.Itoa, func(s *st.Scenario, n int) {
-			s.Go("pick", func(a *st.Actor) {
+			workers := 1
+			if n > 2 {
+				workers = 2
+			}
+			s.Group("pick", workers, func(a *st.Actor) {
 				if a.Choose("index", n) >= n {
 					panic("index out of range")
 				}
@@ -82,13 +86,22 @@ pointer see each other's writes, and the caller keeps the original
 value. A direct `Invariant() bool` method on a pointer receiver runs
 before explicit scenario checks. Its failure points to the method.
 
-The input can supply initial data and affect actor behavior. The
-compiler still needs the setup path and storage layout at build time.
-For example, the count in `a.Choose("index", n)` can come from an
-input. The actor records it when it pauses. The group size in
-`s.Group("worker", n, ...)` must be known during setup specialization.
+The machine constructor evaluates [scalar setup expressions](setup.md#using-case-inputs)
+and branches for each input. A branch can initialize fields or choose
+a count. Its paths must rejoin before registering actors or allocating
+storage. The count in `a.Choose("index", n)` can also change during
+the search. The actor records it when it pauses.
+
+The last actor registration can be a group sized by the input.
+Its size must be positive and the total actor count must fit in 64,
+including any earlier actors. For example, after one `s.Go`, the group
+can have 1 through 63 workers. `CompileCase` returns an error at the
+group's source line for an invalid count. The snapshot reserves all
+64 slots even for small inputs. Lane declarations require fixed groups.
+
 Inputs containing slices or maps, reassignment of a captured case
-pointer and setup branches that depend on the input remain unsupported.
+pointer and loops whose trip count depends on the input remain
+unsupported.
 
 ## Which code runs twice?
 

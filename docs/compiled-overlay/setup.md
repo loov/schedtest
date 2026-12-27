@@ -1,7 +1,8 @@
 # Bounded setup branches and loops
 
-The fixed emitter follows setup branches and loops when all their
-inputs are known at compile time. The [coverage survey](results.md#how-many-setups-can-use-typed-snapshots)
+The fixed emitter specializes setup branches and loops with known
+inputs. It can also [defer scalar branches](#using-case-inputs) until
+the caller supplies a case. The [coverage survey](results.md#how-many-setups-can-use-typed-snapshots)
 reached 67 of 997 analyzed setups at this stage. The two additions were
 TestConcurrentExplore and TestLoopFieldChanges. The first agrees with
 both model modes on all 34,650 schedules. The second fails the same
@@ -35,9 +36,33 @@ against a budget of 65,536. It caps the setup layout at 1,024 fields,
 1,024 actors, 1,024 checks and 262,144 storage units. An array or
 channel can contribute up to 65,536 elements each. These conservative
 limits can reject otherwise valid programs. Configurable model budgets,
-general setup calls and input-dependent setup paths remain open.
-[Case inputs](boundary.md#passing-case-inputs) can now supply initial
-values when the layout and setup path are fixed.
+general setup calls and input-dependent loop bounds remain open.
+
+## Using case inputs
+
+The [machine constructor](../../internal/ssac/initialize.go) evaluates
+scalar expressions once per [case](boundary.md#passing-case-inputs).
+Typed Go locals preserve narrowing conversions and overflow. Direct
+one-block arithmetic helpers can use the same local functions as
+actors. Division and remainder in setup need a nonzero constant
+divisor.
+
+For a [branch](../../internal/ssac/branch.go) controlled by the input,
+the compiler visits blocks after all their incoming edges and emits
+assignments for each edge's phi operands. A scalar slot written on
+either arm gets one local initialized before the branch. A load saves
+its value so a later store through an alias cannot change it. When
+all paths rejoin, specialization continues with those locals. A loop
+with a known trip count can include such a branch on each iteration.
+The compiler rejects cycles inside a branch and paths that would
+change the allocation or actor layout.
+
+The last Group can use a computed size. The compiler reserves enough
+frames for 64 total actors, the width of the reduction masks. The
+constructor checks the count before adding the earlier actors, marks
+unused frames finished for deadlock checks and binds only active
+frames to the compact journal. Copies of the world still include the
+unused capacity. Fixed groups retain their original sizes.
 
 ## Validation
 
