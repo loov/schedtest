@@ -68,8 +68,8 @@ the plan uses different labels.
 
 ## Where compilation stops
 
-The [survey](results.md#how-many-setups-can-use-typed-snapshots) built
-65 setups. Each of the remaining 932 reports only its first blocker.
+At 6863becc the [survey](results.md#how-many-setups-can-use-typed-snapshots)
+built 65 setups. Each of the remaining 932 reports only its first blocker.
 The compiler stopped on 169 unsupported shared types, 120 setups
 outside the single-block form, 111 unknown setup calls, 106 external
 structs or types with contracts and 89 unsupported calls in actors
@@ -77,10 +77,8 @@ or checks. Twelve setups reached helpers outside the straight-line subset.
 These counts include negative tests. Removing a first blocker can
 expose another one.
 
-An immediate next experiment is to evaluate bounded setup branches and
-loops. Preserve registration order, field identity and setup errors
-when different paths allocate or capture different values. Compare
-initial worlds and actor labels before comparing the first step.
+The [setup study](setup.md) follows up on bounded branches and loops.
+It also counts direct lane declarations beyond the first rejection.
 
 ## Cost per complete MethodCounter search
 
