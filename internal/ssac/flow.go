@@ -116,7 +116,7 @@ func (b *body) liveness() {
 					continue
 				}
 				if op := b.mutex[ins]; op != nil {
-					if !op.release || b.unlockGaps {
+					if !op.release || op.pause {
 						b.live[ins] = maps.Clone(live)
 					}
 					continue

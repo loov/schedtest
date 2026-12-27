@@ -37,6 +37,9 @@ func (e *emitter) frames() {
 		limit = max(limit, l.limit())
 		nilID = max(nilID, l.shared+len(l.private))
 		e.line("type frame%sSSA struct{PC int", b.suffix)
+		if b.foreignRead {
+			e.line("Foreign bool")
+		}
 		if b.varCount {
 			e.line("Choices int")
 		}
@@ -154,7 +157,7 @@ func (e *emitter) dispatch(collection uint64) {
 			} else if op := b.wait[g.at]; op != nil {
 				e.line("case %d:if s.W%d!=0{return %q,0};return %q,1", g.pc, op.field, g.label, g.label)
 			} else if op := b.mutex[g.at]; op != nil {
-				e.offerMutex(g, op)
+				e.offerMutex(b, g, op)
 			} else if g.comm != nil {
 				e.line("case %d:return channelOfferSSA(s,id)", g.pc)
 			} else if g.choices != nil {

@@ -75,6 +75,8 @@ type body struct {
 	atomic      map[ssa.Instruction]*atomicOp
 	mutex       map[ssa.Instruction]*mutexOp
 	unlockGaps  bool
+	foreignRead bool
+	readerIDs   []int
 	wait        map[ssa.Instruction]*waitOp
 	cond        map[ssa.Instruction]*condOp
 	laneMutex   map[ssa.Instruction]bool
@@ -162,10 +164,10 @@ func Fixed(root, invariant *ssa.Function, locks LockObservations, intrinsic func
 	for _, b := range e.checks {
 		e.flow(b)
 	}
-	// A try-lock in a later group can add pauses to earlier groups.
+	// A release in a later group can add pauses to earlier groups.
 	// Decide which releases suspend before computing live registers.
+	e.planReaders()
 	for _, b := range e.groups {
-		e.checkInitialReaders(b)
 		e.planUnlocks(b)
 		b.liveness()
 	}
@@ -186,6 +188,7 @@ func Fixed(root, invariant *ssa.Function, locks LockObservations, intrinsic func
 	}
 	e.nodeTypes()
 	e.channelCode()
+	e.readerCode()
 	e.line("type worldSSA struct {")
 	for i, t := range e.types {
 		if scalar := atomicScalar(t); scalar != nil {
@@ -201,7 +204,9 @@ func Fixed(root, invariant *ssa.Function, locks LockObservations, intrinsic func
 			continue
 		}
 		if isRWMutex(t) {
-			if e.locks.TryWriter {
+			if e.tracksReaders(i) {
+				e.line("W%d readersSSA", i)
+			} else if e.locks.TryWriter {
 				e.line("W%d struct{readers,writer,pending int}", i)
 			} else {
 				e.line("W%d struct{readers,writer int}", i)
@@ -851,7 +856,11 @@ func (e *emitter) lower(b *body) {
 					e.parkChannel(g.comm, arg)
 				}
 				if op := b.mutex[ins]; op != nil && op.release {
-					e.line("if acted{return};G%d:", pc)
+					if !e.locks.TryLocks && op.mode == readLock && e.tracksReaders(op.field) {
+						e.line("if acted && s.W%d.owners[c.Actor]==0{return};G%d:", op.field, pc)
+					} else {
+						e.line("if acted{return};G%d:", pc)
+					}
 				} else {
 					e.line("return;G%d:", pc)
 				}
@@ -872,6 +881,9 @@ func (e *emitter) lower(b *body) {
 						e.releaseMutex(&seg.effects, op)
 					default:
 						e.acquireMutex(&seg.effects, op)
+						if !e.locks.TryLocks {
+							continue
+						}
 					}
 				} else if ins == b.closeGate {
 					e.line("s.W%d.Closed=true", b.builtins[b.closeGate].id)
@@ -1000,6 +1012,9 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Defer:
 				// expandDefers placed this release at the exit.
 				e.releaseMutex(&seg.effects, b.mutex[x])
+				if b.unlockGaps {
+					e.line("acted=true")
+				}
 			case *ssa.Panic:
 				e.emitPanic(b, x, arg)
 			case *ssa.Extract:
@@ -1019,6 +1034,9 @@ func (e *emitter) lower(b *body) {
 				}
 				if op := b.mutex[x]; op != nil {
 					e.releaseMutex(&seg.effects, op)
+					if b.unlockGaps {
+						e.line("acted=true")
+					}
 					continue
 				}
 				if a, ok := b.assertions[x]; ok {
@@ -1046,6 +1064,11 @@ func (e *emitter) lower(b *body) {
 				fail(fn, x, "missing call gate")
 			case *ssa.Return:
 				if actor {
+					// Locks left held by a finished actor become anonymous.
+					for _, id := range b.readerIDs {
+						seg.effects.write |= 1 << id
+						e.line("s.W%d.owners[c.Actor]=0", id)
+					}
 					if len(e.sites) > 0 {
 						e.line("%s=roots%sSSA{}", e.rootSlot(b), b.suffix)
 					}

@@ -21,6 +21,8 @@ type mutexOp struct {
 	mode    lockMode
 	release bool
 	try     bool
+	setup   bool // this release consumes the initial lock
+	pause   bool // release can stop for a gap or reader choice
 }
 
 // Recognize the standard declaration, including type aliases. A
@@ -45,6 +47,7 @@ func syncType(t types.Type, name string) bool {
 type initialLock struct {
 	mode     lockMode
 	releaser *body
+	track    bool
 }
 
 func (s *setup) acquireInitial(call *ssa.Call) bool {
@@ -231,8 +234,7 @@ func (e *emitter) checkLocks(b *body) {
 			if b.omit[ins] {
 				continue
 			}
-			before := clean
-			if len(b.cond) > 0 || e.locks.Holders && len(e.initialLocks) > 0 {
+			if len(b.cond) > 0 {
 				clean = b.quietAfter(ins, clean)
 				if op := b.cond[ins]; op != nil && op.kind == condWait && held[op.mutex] != -1 {
 					fail(b.fn, ins, "condition wait without the associated mutex")
@@ -251,9 +253,11 @@ func (e *emitter) checkLocks(b *body) {
 				if b.end-b.first != 1 || lock.releaser != nil && lock.releaser != b {
 					fail(b.fn, ins, "need one actor to release a setup lock")
 				}
-				if e.locks.Holders && !e.locks.TryLocks && !before {
-					fail(b.fn, ins, "setup release may need a gap for holder tracking")
-				}
+				// A defer can expand at several exits. Give this
+				// particular release its own ownership proof.
+				release := *op
+				release.setup = true
+				b.mutex[ins] = &release
 				lock.releaser = b
 				released[block][op.field] = true
 			case op.release && op.mode == readLock:
@@ -272,27 +276,6 @@ func (e *emitter) checkLocks(b *body) {
 		}
 		exit[block] = held
 		quiet[block] = clean
-	}
-}
-
-// With holder tracking the model can choose which reader a foreign
-// RUnlock releases. A reader count alone cannot represent that choice.
-// The releasing actor drops its own read locks first. Only another
-// actor can supply a second possible owner. Check after visiting all
-// actors, including a later releasing actor.
-func (e *emitter) checkInitialReaders(b *body) {
-	if !e.locks.Holders || len(e.initialLocks) == 0 {
-		return
-	}
-	for _, ins := range b.code {
-		op := b.mutex[ins]
-		if op == nil || op.mode != readLock || op.release {
-			continue
-		}
-		lock := e.initialLocks[op.field]
-		if lock != nil && lock.mode == readLock && lock.releaser != nil && lock.releaser != b {
-			fail(b.fn, ins, "overlapping setup readers need a choice of lock holder")
-		}
 	}
 }
 
@@ -324,13 +307,16 @@ func (op *mutexOp) label() string {
 // resume it either takes the lock or claims the next turn. Keep the
 // actor's frame at the same gate until all existing readers release.
 // writer is zero when free, actor ID + 1 when announced, -1 when held.
-func (e *emitter) offerMutex(g gate, op *mutexOp) {
+func (e *emitter) offerMutex(b *body, g gate, op *mutexOp) {
 	e.line("case %d:", g.pc)
 	if e.locks.TryWriter && op.mode == writeLock {
 		e.line("if s.W%d.pending==id+1 || s.W%d.pending==-(id+1){return %q,1}", op.field, op.field, "RWMutex.writer")
 		if !op.try && !op.release {
 			e.line("if s.W%d.pending!=0{return %q,0}", op.field, g.label)
 		}
+	}
+	if op.mode == readLock && op.release && e.tracksReaders(op.field) {
+		e.line("if s.%s.Foreign{return %q,s.W%d.choices()}", b.actorFrame(), g.label, op.field)
 	}
 	if op.try || op.release {
 		e.line("return %q,1", g.label)
@@ -353,6 +339,9 @@ func (e *emitter) acquireMutex(g *gate, op *mutexOp) {
 	switch op.mode {
 	case readLock:
 		e.line("s.W%d.readers++", op.field)
+		if e.tracksReaders(op.field) {
+			e.line("s.W%d.owners[c.Actor]++", op.field)
+		}
 	case writeLock:
 		if e.locks.TryWriter {
 			e.line("if s.W%d.writer==0 && s.W%d.pending==0{s.W%d.pending=c.Actor+1;return}", op.field, op.field, op.field)
@@ -370,7 +359,11 @@ func (e *emitter) releaseMutex(g *gate, op *mutexOp) {
 	switch op.mode {
 	case readLock:
 		g.read |= 1 << op.field
-		e.line("s.W%d.readers--", op.field)
+		if e.tracksReaders(op.field) {
+			e.line("if !s.W%d.release(c.Actor,c.Variant,f.Foreign){f.Foreign=true;return}", op.field)
+		} else {
+			e.line("s.W%d.readers--", op.field)
+		}
 	case writeLock:
 		if e.locks.TryWriter {
 			g.read |= 1 << op.field

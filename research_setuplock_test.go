@@ -23,8 +23,8 @@ func TestFixedSetupLockSSA(t *testing.T) {
 		// Model a package with a lock order. A foreign release can
 		// now park after Store even without a try-lock.
 		a.holders = true
-		if _, err := emitFixed(fn, &a); err == nil || !strings.Contains(err.Error(), "program.go:") {
-			t.Fatalf("missing source diagnostic: %v", err)
+		if _, err := emitFixed(fn, &a); err != nil {
+			t.Fatal(err)
 		}
 	})
 	for _, name := range []string{
@@ -54,9 +54,7 @@ func TestFixedSetupLockModelSSA(t *testing.T) {
 		if !a.holders {
 			t.Fatal("expected holder tracking")
 		}
-		if _, err := emitFixed(fn, &a); err == nil || !strings.Contains(err.Error(), "semantics_test.go:") {
-			t.Fatalf("missing source diagnostic: %v", err)
-		}
+		checkFixedGraph(t, dir, fn, 143, 310, 168, 17945)
 	})
 	t.Run("TestWriterMutexWindows", func(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("TestWriterMutexWindows").AnonFuncs[2], 17, 24, 8, 12)
@@ -66,4 +64,25 @@ func TestFixedSetupLockModelSSA(t *testing.T) {
 		// the same actor, so there is no choice of another holder.
 		checkFixedGraph(t, dir, pkg.Func("TestAnnouncedWriter").AnonFuncs[0], 21, 29, 9, 15)
 	})
+}
+
+func TestFixedReaderOwnerSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/readerowner"
+	pkg := studyPackage(t, dir)
+	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	t.Run("RunTest", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestCaseReaderOwner$", ".") })
+	for _, tc := range []struct {
+		name                     string
+		states, steps, runs, all int
+	}{
+		{"Grouped", 55, 122, 68, 492},
+		{"Nested", 15, 27, 13, 22},
+		{"Gap", 26, 43, 18, 86},
+		{"Stranded", 51, 114, 64, 448},
+		{"Store", 9, 12, 4, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+		})
+	}
 }
