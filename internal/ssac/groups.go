@@ -134,7 +134,9 @@ func (e *emitter) dispatch(collection uint64) {
 	e.byGroup("id", func(b *body) {
 		e.line("switch s.Actors%s[id-%d].PC{case 0:return labelsSSA[id],1", b.suffix, b.first)
 		for _, g := range b.gates[1:] {
-			if op := b.wait[g.at]; op != nil {
+			if op := b.cond[g.at]; op != nil {
+				e.offerCond(g, op)
+			} else if op := b.wait[g.at]; op != nil {
 				e.line("case %d:if s.W%d!=0{return %q,0};return %q,1", g.pc, op.field, g.label, g.label)
 			} else if op := b.mutex[g.at]; op != nil {
 				e.line("case %d:if s.W%d{return %q,0};return %q,1", g.pc, op.field, g.label, g.label)

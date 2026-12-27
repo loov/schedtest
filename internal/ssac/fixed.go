@@ -27,6 +27,7 @@ type emitter struct {
 	panics         bool
 	mutexes        map[int]bool
 	waitBudget     map[int]int
+	conditions     map[int]*condition
 	channels       map[int]*channel
 	channelInit    map[*ssa.MakeChan]bool
 	ops            []*communication
@@ -72,6 +73,7 @@ type body struct {
 	atomic      map[ssa.Instruction]*atomicOp
 	mutex       map[ssa.Instruction]*mutexOp
 	wait        map[ssa.Instruction]*waitOp
+	cond        map[ssa.Instruction]*condOp
 	laneMutex   map[ssa.Instruction]bool
 	comparisons map[ssa.Instruction]*laneComparison
 	assertions  map[ssa.Instruction]*assertion
@@ -164,6 +166,10 @@ func Fixed(root, invariant *ssa.Function, intrinsic func(*ssa.Function) bool, al
 			e.line("W%d %s", i, scalar)
 			continue
 		}
+		if e.conditions[i] != nil {
+			e.line("W%d [%d]bool", i, len(e.labels))
+			continue
+		}
 		if isWaitGroup(t) {
 			e.line("W%d int32", i)
 			continue
@@ -251,6 +257,13 @@ func (s *setup) emit(ins ssa.Instruction) {
 			e.types = append(e.types, t)
 			return
 		}
+		if ptr, ok := types.Unalias(t).(*types.Pointer); ok && syncType(ptr.Elem(), "Cond") {
+			id := len(e.types)
+			e.fields[x] = id
+			e.types = append(e.types, t)
+			e.conditions[id] = &condition{field: id, mutex: -1, site: x}
+			return
+		}
 		if atomicScalar(t) != nil || isWaitGroup(t) {
 			e.fields[x] = len(e.types)
 			e.types = append(e.types, t)
@@ -301,7 +314,9 @@ func (s *setup) emit(ins ssa.Instruction) {
 		e.fields[x] = len(e.types)
 		e.types = append(e.types, t)
 	case *ssa.Store:
-		if v, ok := x.Val.(*caseValue); ok {
+		if id, ok := e.fields[x.Addr]; ok && e.conditions[id] != nil {
+			s.initCond(x, e.conditions[id])
+		} else if v, ok := x.Val.(*caseValue); ok {
 			s.storeCase(x, x.Addr, v)
 		} else if c, ok := x.Val.(*ssa.Const); ok && namedIndex(c.Type()) {
 			id, ok := e.fields[x.Addr]
@@ -471,6 +486,11 @@ func (e *emitter) planBody(b *body) {
 				g := gate{block: block, pc: len(gates), at: ins, comm: b.comm[ins]}
 				if op := b.atomic[ins]; op != nil {
 					g.label, g.variants = op.label, 1
+				} else if op := b.cond[ins]; op != nil {
+					g.label, g.variants = "reacquire", 1
+					if op.kind == condSignal {
+						g.label = "signal"
+					}
 				} else if b.wait[ins] != nil {
 					g.label, g.variants = "WaitGroup.Wait", 1
 				} else if b.laneMutex[ins] || b.mutex[ins] != nil {
@@ -520,7 +540,7 @@ func (e *emitter) planBody(b *body) {
 				if op := b.atomic[ins]; op != nil && op.kind == "Store" {
 					continue
 				}
-				if b.wait[ins] != nil || signalReceive(v) || b.index[v] || b.channels[v] != nil || b.laneMutex[ins] || b.mutex[ins] != nil {
+				if b.cond[ins] != nil || b.wait[ins] != nil || signalReceive(v) || b.index[v] || b.channels[v] != nil || b.laneMutex[ins] || b.mutex[ins] != nil {
 					continue
 				}
 				if call, ok := v.(*ssa.Call); ok && builtin(call) != "" {
@@ -737,6 +757,9 @@ func (e *emitter) lower(b *body) {
 				continue
 			}
 			if _, pause := b.live[ins]; pause {
+				if op := b.cond[ins]; op != nil && op.kind == condWait {
+					e.parkWait(&seg.effects, op)
+				}
 				seg.flush(gates)
 				pc++
 				seg.active = map[int]bool{pc: true}
@@ -777,6 +800,8 @@ func (e *emitter) lower(b *body) {
 				}
 				if op := b.atomic[ins]; op != nil {
 					e.emitAtomic(&seg.effects, op, ins.(ssa.CallInstruction), arg)
+				} else if op := b.cond[ins]; op != nil {
+					e.emitCond(&seg.effects, op)
 				} else if op := b.wait[ins]; op != nil {
 					seg.effects.read |= 1 << op.field
 				} else if op := b.mutex[ins]; op != nil {
@@ -795,6 +820,10 @@ func (e *emitter) lower(b *body) {
 						e.line("%s=true", arg(x))
 					}
 				}
+				continue
+			}
+			if op := b.cond[ins]; op != nil {
+				e.emitCond(&seg.effects, op)
 				continue
 			}
 			if v, ok := ins.(ssa.Value); ok && b.results[v] != nil {

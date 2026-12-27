@@ -22,6 +22,7 @@ type setup struct {
 	copies           map[ssa.Value][]ssa.Value
 	arrays           map[int]*laneArray
 	channelSites     []ssa.Instruction
+	condInit         map[*ssa.Call]bool
 	named            []*ssa.Alloc
 	lastRegistration token.Pos
 	budget           int
@@ -33,16 +34,18 @@ func (e *emitter) setup(invariant *ssa.Function) {
 	if len(fn.Blocks) == 0 || len(fn.Params) < 1 || len(fn.Params) > 2 || len(fn.FreeVars) != 0 {
 		fail(fn, nil, "need a closed setup")
 	}
+	e.conditions = map[int]*condition{}
 	e.channels = map[int]*channel{}
 	e.mutexes = map[int]bool{}
 	e.channelInit = map[*ssa.MakeChan]bool{}
 	e.initialIndex = map[scalarCell]int{}
 	s := setup{
-		emitter: e,
-		values:  map[ssa.Value]ssa.Value{fn.Params[0]: fn.Params[0]},
-		views:   setupViews{values: map[ssa.Value]setupView{}, cells: map[ssa.Value]*viewCell{}},
-		copies:  map[ssa.Value][]ssa.Value{},
-		budget:  1 << 16,
+		emitter:  e,
+		values:   map[ssa.Value]ssa.Value{fn.Params[0]: fn.Params[0]},
+		views:    setupViews{values: map[ssa.Value]setupView{}, cells: map[ssa.Value]*viewCell{}},
+		copies:   map[ssa.Value][]ssa.Value{},
+		condInit: map[*ssa.Call]bool{},
+		budget:   1 << 16,
 	}
 	if len(fn.Params) == 2 {
 		param := fn.Params[1]
@@ -74,6 +77,11 @@ func (e *emitter) setup(invariant *ssa.Function) {
 			if e.channels[e.fields[x]] == nil {
 				fail(fn, x, "uninitialized channel")
 			}
+		}
+	}
+	for _, c := range e.conditions {
+		if c.mutex < 0 || s.lanes != nil {
+			fail(fn, c.site, "need a fixed condition without symmetric lanes")
 		}
 	}
 	s.planLanes()
@@ -215,11 +223,24 @@ func (s *setup) specialize(at ssa.Instruction) {
 		c := *x
 		ins = &c
 		s.channelSites = append(s.channelSites, ins)
+	case *ssa.MakeInterface:
+		call, ok := onlyUser(x).(*ssa.Call)
+		if !ok || !newCond(call) {
+			fail(s.root, x, "unsupported setup interface")
+		}
+		c := *x
+		ins = &c
 	case *ssa.MakeClosure:
 		c := *x
 		c.Bindings = slices.Clone(x.Bindings)
 		ins = &c
 	case *ssa.Call:
+		if newCond(x) {
+			store, ok := onlyUser(x).(*ssa.Store)
+			if !ok || store.Val != x {
+				fail(s.root, x, "need one setup cell for sync.NewCond")
+			}
+		}
 		c := *x
 		c.Call.Args = slices.Clone(x.Call.Args)
 		ins = &c
@@ -308,9 +329,31 @@ func (s *setup) specialize(at ssa.Instruction) {
 }
 
 func (s *setup) fold(ins ssa.Instruction) ssa.Value {
+	if box, ok := ins.(*ssa.MakeInterface); ok {
+		return box
+	}
+	if load, ok := ins.(*ssa.UnOp); ok && load.Op == token.MUL {
+		if id, ok := s.fields[load.X]; ok && s.conditions[id] != nil {
+			if s.conditions[id].mutex < 0 {
+				fail(s.root, load, "uninitialized condition")
+			}
+			return load
+		}
+	}
 	if call, ok := ins.(*ssa.Call); ok {
 		if method(call, s.root.Params[0], "Group") {
 			return nil
+		}
+		if newCond(call) {
+			return call
+		}
+		if len(call.Call.Args) == 1 {
+			if load, ok := call.Call.Args[0].(*ssa.UnOp); ok {
+				if id, ok := s.fields[load.X]; ok && s.conditions[id] != nil && (method(call, load, "Signal") || method(call, load, "Broadcast")) {
+					// Setup runs before any actor can wait.
+					return call
+				}
+			}
 		}
 		if s.addWaitGroup(call) {
 			return call

@@ -19,6 +19,7 @@ type expansion struct {
 	startAt        int
 	tuples         map[*ssa.Call][][]ssa.Value
 	locals, copies map[ssa.Value][]ssa.Value
+	handles        map[ssa.Value]*condition
 	remaining      map[*ssa.Call]int
 	actorCells     map[ssa.Value]*ssa.Store
 	closures       map[ssa.Value]*ssa.MakeClosure
@@ -64,6 +65,14 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			return
 		}
 	case *ssa.UnOp:
+		if id, ok := p.captures[x.X]; ok && x.Op == token.MUL && p.e.conditions[id] != nil {
+			if p.handles == nil {
+				p.handles = map[ssa.Value]*condition{}
+			}
+			p.handles[x] = p.e.conditions[id]
+			p.elided[p.block]++
+			return
+		}
 		if p.actors[x] || p.omit[x] {
 			p.elided[p.block]++
 			return
@@ -92,6 +101,9 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			fail(p.fn, x, "unsupported helper tuple")
 		}
 	case *ssa.Call:
+		if p.condCall(x) {
+			return
+		}
 		if targets := p.targets[x.Call.Value]; targets != nil {
 			p.indirect(x, targets)
 			return
@@ -125,6 +137,9 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		}
 		if p.closures[*operand] != nil || p.targets[*operand] != nil {
 			fail(p.fn, ins, "escaping local closure")
+		}
+		if id, ok := p.captures[*operand]; p.handles[*operand] != nil || ok && p.e.conditions[id] != nil {
+			fail(p.fn, ins, "unsupported condition use")
 		}
 		if p.locals[*operand] != nil || p.copies[*operand] != nil {
 			fail(p.fn, ins, "unsupported local record use")
@@ -171,7 +186,7 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 		if scalar(arg.Type()) {
 			continue
 		}
-		if p.copies[arg] != nil || p.end != 0 && scalarLocal(arg) {
+		if p.handles[arg] != nil || p.copies[arg] != nil || p.end != 0 && scalarLocal(arg) {
 			bound = true
 			continue
 		}
@@ -323,7 +338,8 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 				p.elided[p.block]++
 				return
 			}
-			if !scalar(x.Type()) && !channelTuple(x) && !signalReceive(x) && p.locals[args[x.X]] == nil {
+			id, captured := p.captures[args[x.X]]
+			if !(captured && p.e.conditions[id] != nil) && !scalar(x.Type()) && !channelTuple(x) && !signalReceive(x) && p.locals[args[x.X]] == nil {
 				fail(fn, x, "unsupported helper load")
 			}
 			c := *x

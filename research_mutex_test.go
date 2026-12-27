@@ -91,3 +91,45 @@ func TestFixedMutexPlanSSA(t *testing.T) {
 		})
 	}
 }
+
+func TestFixedConditionSSA(t *testing.T) {
+	pkg := studyPackage(t, mutexDir)
+	for _, tc := range []struct {
+		name                     string
+		states, steps, runs, all int
+	}{
+		{"Signals", 52, 98, 47, 280},
+		{"Broadcast", 33, 66, 34, 156},
+		{"Recheck", 17, 25, 9, 14},
+		{"Distinct", 38, 77, 40, 168},
+		{"FreshLoop", 8, 12, 5, 6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkFixedGraph(t, mutexDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+		})
+	}
+	for _, name := range []string{"LoopCondAlias", "DoubleUnlock", "UnlockedWait", "ConditionalWait", "RebindCond", "CondAlias", "DifferentLock", "RWCond", "CondGap", "ChangeLocker"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+}
+
+func TestFixedConditionModelSSA(t *testing.T) {
+	const dir = "internal/modeltest"
+	pkg := studyPackage(t, dir)
+	for _, tc := range []struct {
+		name                     string
+		states, steps, runs, all int
+	}{
+		{"TestSignalAndBroadcast", 7, 10, 4, 4},
+		{"TestWaiterSets", 28, 52, 25, 50},
+		{"TestSignalInSetup", 2, 2, 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkFixedGraph(t, dir, pkg.Func(tc.name).AnonFuncs[0], tc.states, tc.steps, tc.runs, tc.all)
+		})
+	}
+}

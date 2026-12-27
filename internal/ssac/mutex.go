@@ -63,19 +63,34 @@ func (e *emitter) planMutexes(b *body) {
 			b.mutex[call] = op
 		}
 	}
-	if len(b.loops) != 0 {
+}
+
+func (b *body) checkLocks() {
+	if len(b.mutex) == 0 && len(b.cond) == 0 {
+		return
+	}
+	if len(b.loops) != 0 && !b.waitLoop(b.loops[0]) {
 		for _, ins := range b.code {
-			if b.mutex[ins] != nil {
+			if b.mutex[ins] != nil || b.cond[ins] != nil {
 				fail(b.fn, ins, "mutex in a cyclic actor")
 			}
 		}
 		return
 	}
 	exit := map[*ssa.BasicBlock]map[int]bool{}
+	quiet := map[*ssa.BasicBlock]bool{}
 	for _, block := range b.blocks {
 		held := map[int]bool{}
-		for i, pred := range block.Preds {
-			if i == 0 {
+		clean, first := true, true
+		for _, pred := range block.Preds {
+			// A permitted back edge ends with Wait, which preserves
+			// ownership and resumes with no prior act.
+			if exit[pred] == nil {
+				continue
+			}
+			clean = clean && quiet[pred]
+			if first {
+				first = false
 				held = maps.Clone(exit[pred])
 				continue
 			}
@@ -86,6 +101,15 @@ func (e *emitter) planMutexes(b *body) {
 			}
 		}
 		for _, ins := range block.Instrs {
+			if b.omit[ins] {
+				continue
+			}
+			if len(b.cond) > 0 {
+				clean = b.quietAfter(ins, clean)
+				if op := b.cond[ins]; op != nil && op.kind == condWait && !held[op.mutex] {
+					fail(b.fn, ins, "condition wait without the associated mutex")
+				}
+			}
 			op := b.mutex[ins]
 			if op == nil {
 				continue
@@ -100,5 +124,6 @@ func (e *emitter) planMutexes(b *body) {
 			}
 		}
 		exit[block] = held
+		quiet[block] = clean
 	}
 }

@@ -33,7 +33,7 @@ func checkMutation[S comparable](t *testing.T, m st.Machine[S], broken, model bo
 		}
 		var f *st.Failure
 		var p st.StudyPanic
-		if !errors.As(err, &f) || !errors.As(f.Cause, &p) {
+		if !errors.As(err, &f) || deadlockSSA && f.Cause != st.Deadlock(0) || !deadlockSSA && !errors.As(f.Cause, &p) {
 			t.Fatal(opts, err)
 		}
 		_, err = m.Explore(st.Options{Schedule: st.Schedule(f.Path)})
@@ -70,7 +70,11 @@ func TestCompare(t *testing.T) {
 			}
 			var walk func(st.ModelState, worldSSA, []st.Choice)
 			walk = func(a st.ModelState, b worldSSA, path []st.Choice) {
-				want, got := m.Check(a), f.Check(b)
+				want := m.Check(a)
+				var got error
+				if f.Check != nil {
+					got = f.Check(b)
+				}
 				if want != got {
 					t.Fatal(cfg, path, want, got)
 				}
@@ -96,8 +100,17 @@ func TestCompare(t *testing.T) {
 						walk(after, f.Resume(b, c), append(path, c))
 					}
 				}
-				if leaf && (m.Terminal != nil && m.Terminal(a) != nil || f.Terminal != nil && f.Terminal(b) != nil) {
-					t.Fatal(cfg, path, "unexpected deadlock")
+				if leaf {
+					var want, got error
+					if m.Terminal != nil {
+						want = m.Terminal(a)
+					}
+					if f.Terminal != nil {
+						got = f.Terminal(b)
+					}
+					if want != got || want != nil && !(deadlockSSA && broken) {
+						t.Fatal(cfg, path, want, got)
+					}
 				}
 			}
 			walk(m.Initial, f.Initial, nil)

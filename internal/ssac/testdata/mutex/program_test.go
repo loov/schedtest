@@ -22,6 +22,11 @@ func TestMutexShared(t *testing.T) {
 		{"Deferred", Deferred, false},
 		{"Slots", Slots, false},
 		{"Cycle", Cycle, true},
+		{"Signals", Signals, false},
+		{"Broadcast", Broadcast, false},
+		{"Recheck", Recheck, false},
+		{"Distinct", Distinct, false},
+		{"FreshLoop", FreshLoop, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)

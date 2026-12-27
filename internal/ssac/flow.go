@@ -32,6 +32,7 @@ func (e *emitter) flow(b *body) {
 	e.planAtomics(b)
 	e.planWaitGroups(b)
 	b.expandDefers()
+	b.checkLocks()
 	b.liveness()
 }
 
@@ -102,6 +103,12 @@ func (b *body) liveness() {
 						live[v] = true
 					}
 					if b.end != 0 {
+						b.live[ins] = maps.Clone(live)
+					}
+					continue
+				}
+				if op := b.cond[ins]; op != nil {
+					if op.kind != condBroadcast {
 						b.live[ins] = maps.Clone(live)
 					}
 					continue

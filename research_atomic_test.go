@@ -55,13 +55,28 @@ func TestFixedAtomicModelSSA(t *testing.T) {
 		code := fixedWithModel(t, pkg.Func("TestNativeProjection").AnonFuncs[0])
 		compareFixedStudy(t, dir, "atomicprojection", code)
 	})
-	for _, name := range []string{"publish", "reuse", "increment", "readCursor"} {
+}
+
+func TestFixedMutationSSA(t *testing.T) {
+	const dir = "internal/modeltest"
+	pkg := studyPackage(t, dir)
+	for _, tc := range []struct {
+		name     string
+		deadlock bool
+	}{
+		{"publish", false},
+		{"reuse", false},
+		{"increment", false},
+		{"readCursor", false},
+		{"notification", true},
+	} {
+		name := tc.name
 		t.Run(name, func(t *testing.T) {
 			code, err := boundaryCode(pkg.Func(name))
 			if err != nil {
 				t.Fatal(err)
 			}
-			code = fmt.Appendf(code, "\nvar mutationSSA = %s\n", name)
+			code = fmt.Appendf(code, "\nvar mutationSSA = %s\nconst deadlockSSA = %t\n", name, tc.deadlock)
 			compareFixedStudy(t, dir, "publication", code)
 		})
 	}

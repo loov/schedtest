@@ -120,6 +120,9 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 		if b.results[x] != nil {
 			return wordType(x.Type())
 		}
+		if op := b.cond[x]; op != nil {
+			return op.kind == condWait
+		}
 		if b.atomic[x] != nil || b.laneMutex[x] || b.leaves[x] != "" || builtin(x) == "len" || builtin(x) == "cap" {
 			return true
 		}
@@ -214,8 +217,8 @@ func (b *body) checkLoops() {
 		}
 		visit(edge.from)
 		if !ok {
-			if !edge.retry(b, seen) {
-				fail(b.fn, at, "need a bounded counting loop or atomic retry")
+			if !b.waitLoop(edge) && !edge.retry(b, seen) {
+				fail(b.fn, at, "need a bounded counting loop, condition wait or atomic retry")
 			}
 			// One resume can span the tail and the next header at most.
 			n = 0
