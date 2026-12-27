@@ -8,6 +8,13 @@ func NewStudyPanic(text, typ string) StudyPanic {
 	return modelPanic{Fault(text), typ}
 }
 
+func SSAChoiceCount(n int, site string) int {
+	if n < 1 {
+		panic(misuse(site + ": invalid choice count"))
+	}
+	return n
+}
+
 func StudyEntry(m Machine[ModelState], s ModelState, id int) string {
 	label, ok := m.model.nativeStep(s, id)
 	if !ok {
