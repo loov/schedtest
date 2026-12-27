@@ -45,7 +45,6 @@ func (e *emitter) setup() {
 		budget:  1 << 16,
 	}
 	s.run()
-	s.planLanes()
 	for _, ins := range s.channelSites {
 		switch x := ins.(type) {
 		case *ssa.MakeChan:
@@ -58,6 +57,7 @@ func (e *emitter) setup() {
 			}
 		}
 	}
+	s.planLanes()
 	if len(e.groups) == 0 {
 		fail(fn, nil, "no actor")
 	}

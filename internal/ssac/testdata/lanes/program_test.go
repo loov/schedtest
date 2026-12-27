@@ -8,6 +8,7 @@ import (
 
 func TestLaneShared(t *testing.T) {
 	t.Run("Two", func(t *testing.T) { checkShared(t, Two) })
+	t.Run("Receive", func(t *testing.T) { checkShared(t, Receive) })
 	t.Run("InferredFields", func(t *testing.T) { checkShared(t, InferredFields) })
 	t.Run("PrivateLock", func(t *testing.T) { checkShared(t, PrivateLock) })
 }

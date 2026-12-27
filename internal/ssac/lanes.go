@@ -180,7 +180,7 @@ func (s *setup) planLanes() {
 	} else if b.end != l.first+l.n || l.first != 0 || l.inferred {
 		bad("need one complete zero-based actor group")
 	}
-	if len(s.channels) > 0 || s.edges || len(s.initialEdges) > 0 {
+	if s.edges || len(s.initialEdges) > 0 {
 		bad("unsupported lane storage")
 	}
 	for _, alloc := range s.named {
@@ -193,7 +193,7 @@ func (s *setup) planLanes() {
 			bad("lane storage visible outside workers")
 		}
 		for _, id := range other.captures {
-			if ids[id] || !(scalar(s.types[id]) || s.mutexes[id]) {
+			if ids[id] || !(scalar(s.types[id]) || s.mutexes[id] || s.channels[id] != nil) {
 				bad("unsupported shared lane capture")
 			}
 		}
@@ -408,6 +408,12 @@ func (s *setup) packLanes(removed map[int]bool) {
 		shared = append(shared, t)
 	}
 	s.types, s.mutexes = shared, locks
+	channels := map[int]*channel{}
+	for id, ch := range s.channels {
+		ch.id = next[id]
+		channels[ch.id] = ch
+	}
+	s.channels = channels
 	for _, b := range slices.Concat(s.groups, s.checks) {
 		for v, id := range b.captures {
 			if _, private := cols[id]; private || removed[id] {
@@ -467,6 +473,17 @@ func (e *emitter) laneCode() {
 	for i, t := range l.slots {
 		compare(fmt.Sprintf("a.Slot%d", i), fmt.Sprintf("b.Slot%d", i), t)
 	}
+	// A peer can finish a transfer while the worker is asleep. The
+	// pending operation belongs to the worker even though a handoff
+	// journals the wait table separately from the actor frames.
+	if len(b.comm) > 0 {
+		e.line("x,y:=s.Wait[%d+i],s.Wait[%d+j]", l.first, l.first)
+		compare("x.op", "y.op", types.Typ[types.Uint16])
+		compare("x.index", "y.index", types.Typ[types.Uint16])
+		compare("x.done", "y.done", types.Typ[types.Bool])
+		compare("x.ok", "y.ok", types.Typ[types.Bool])
+		e.line("for k,v:=range x.values{if w:=y.values[k];v!=w{return v<w}}")
+	}
 	e.line("return false}")
 	e.line("func canonicalSSA(s worldSSA)worldSSA{")
 	if e.panics {
@@ -474,7 +491,14 @@ func (e *emitter) laneCode() {
 	}
 	e.line("for k:=1;k<%d;k++{for i:=k;i>0;i--{j:=i-1;if !lessSSA(&s,i,j){break}", l.n)
 	e.line("a:=&s.Actors%s;a[i],a[j]=a[j],a[i]", b.suffix)
+	if len(b.comm) > 0 {
+		e.line("q:=s.Wait[%d:];q[i],q[j]=q[j],q[i]", l.first)
+	}
 	e.line("}};return s}")
 	e.line("func representativeSSA(s *worldSSA,id int)bool{i:=id-%d;if i<0||i>=%d{return true}", l.first, l.n)
-	e.line("for j:=0;j<i;j++{if s.Actors%s[i]==s.Actors%s[j]{return false}};return true}", b.suffix, b.suffix)
+	e.line("for j:=0;j<i;j++{")
+	if len(b.comm) > 0 {
+		e.line("if s.Wait[id]!=s.Wait[%d+j]{continue}", l.first)
+	}
+	e.line("if s.Actors%s[i]==s.Actors%s[j]{return false}};return true}", b.suffix, b.suffix)
 }
