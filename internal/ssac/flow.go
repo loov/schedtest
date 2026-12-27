@@ -227,6 +227,14 @@ func (b *body) segments() segments {
 			reach(next, pc)
 		}
 	}
+	// The emitted prefix also executes for every omitted copy. Its
+	// memory effects belong to the incoming PCs of all those copies.
+	for block, first := range b.shared {
+		if in[first] == nil {
+			in[first] = map[int]bool{}
+		}
+		maps.Copy(in[first], in[block])
+	}
 	return segments{incoming: in}
 }
 

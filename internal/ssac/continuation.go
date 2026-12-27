@@ -38,7 +38,7 @@ func (b *body) planCallerSlots(e *emitter) {
 	}
 	b.callerSlots = make(map[ssa.Value]bool)
 	if b.stack != nil {
-		b.stack.plan(b)
+		b.stack.plan(e, b)
 		return
 	}
 	if b.shared != nil {

@@ -632,7 +632,9 @@ func (e *emitter) planBody(b *body) {
 						if f, ok := v.(*ssa.FieldAddr); ok {
 							fail(fn, f, "field address live across a step")
 						}
-						if b.shared != nil && g.caller != nil && g.caller.live[v] {
+						// Keep the actor's views in the ordinary live set so
+						// collection can relocate them while the helper runs.
+						if _, ref := l.refs[v]; !ref && b.shared != nil && g.caller != nil && g.caller.live[v] {
 							continue
 						}
 						g.live = append(g.live, v)
@@ -933,6 +935,9 @@ func (e *emitter) lower(b *body) {
 				e.line("}")
 				if len(e.sites) > 0 {
 					e.line("%s=roots%sSSA{", e.rootSlot(b), b.suffix)
+					if g.caller != nil && b.stack != nil && len(b.stack.roots) > 0 {
+						e.line("Stack:%s.Stack,", e.rootSlot(b))
+					}
 					for _, v := range g.live {
 						if e.movable(l.refs[v]) {
 							l.save(e, v, arg(v))

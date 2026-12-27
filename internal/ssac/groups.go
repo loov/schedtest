@@ -63,6 +63,9 @@ func (e *emitter) frames() {
 		e.line("}")
 		if len(e.sites) > 0 {
 			e.line("type roots%sSSA struct{", b.suffix)
+			if b.stack != nil && len(b.stack.roots) > 0 {
+				e.line("Stack [%d]stackRoots%sSSA", len(b.calls)-1, b.suffix)
+			}
 			for _, v := range b.saved {
 				if e.movable(l.refs[v]) {
 					e.line("%s %s", b.names[v], l.frameType(v))

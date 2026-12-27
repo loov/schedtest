@@ -1,21 +1,37 @@
 package ssac
 
-import "golang.org/x/tools/go/ssa"
+import (
+	"fmt"
+
+	"golang.org/x/tools/go/ssa"
+)
 
 // One call from the actor and one self call give every recursive
 // frame the same return address. Only the depth and the values live
 // after the self call vary. The countdown proof bounds the array.
 type frameStack struct {
 	outer, inner *continuation
+	roots        []ssa.Value // movable addresses, separate from the private stack
 }
 
-func (b *body) shareRecursion() {
+func (b *body) shareRecursion(l *layout) {
 	for i, c := range b.calls[:len(b.calls)-1] {
 		if c.parent != b.calls[i+1] {
 			return
 		}
 	}
 	stack := &frameStack{outer: b.calls[len(b.calls)-1], inner: b.calls[len(b.calls)-2]}
+	// A shared parameter can refer to a different array at each
+	// depth. Decode and charge accesses against every possible base.
+	for i, slot := range b.merges[stack.outer.entry] {
+		if elementPointer(slot.Type()) {
+			var bases origins
+			for _, c := range b.calls {
+				bases.include(l.refs[b.merges[c.entry][i]])
+			}
+			l.refs[slot] = bases
+		}
+	}
 	b.stack = stack
 	b.shared = make(map[*ssa.BasicBlock]*ssa.BasicBlock)
 	for _, c := range b.calls[:len(b.calls)-1] {
@@ -31,19 +47,33 @@ func (b *body) shareRecursion() {
 	}
 }
 
-func (s *frameStack) plan(b *body) {
+func (s *frameStack) plan(e *emitter, b *body) {
 	for _, v := range b.vals {
 		switch {
 		case s.outer.live[v]:
+			if _, ref := b.layout.refs[v]; ref {
+				continue
+			}
 			s.outer.saved = append(s.outer.saved, v)
 			b.callerSlots[v] = true
 		case s.inner.live[v]:
-			s.inner.saved = append(s.inner.saved, v)
+			if e.movable(b.layout.refs[v]) {
+				s.roots = append(s.roots, v)
+			} else {
+				s.inner.saved = append(s.inner.saved, v)
+			}
 		}
 	}
 }
 
 func (s *frameStack) declare(e *emitter, b *body) {
+	if len(s.roots) > 0 {
+		e.line("type stackRoots%sSSA struct{", b.suffix)
+		for i := range s.roots {
+			e.line("R%d addrSSA", i)
+		}
+		e.line("}")
+	}
 	e.line("type stack%sSSA struct{", b.suffix)
 	for _, v := range s.inner.saved {
 		e.line("%s %s", b.names[v], b.layout.frameType(v))
@@ -59,10 +89,17 @@ func (s *frameStack) push(e *emitter, b *body, c *continuation) {
 		e.line("caller.Stack[caller.Depth]=stack%sSSA{", b.suffix)
 	}
 	for _, v := range c.saved {
-		e.line("%s:%s,", b.names[v], b.names[v])
+		b.layout.save(e, v, b.names[v])
 	}
 	e.line("}")
 	if c == s.inner {
+		if len(s.roots) > 0 {
+			e.line("%s.Stack[caller.Depth]=stackRoots%sSSA{", e.rootSlot(b), b.suffix)
+			for i, v := range s.roots {
+				e.line("R%d:%s,", i, b.layout.encode(v, b.names[v]))
+			}
+			e.line("}")
+		}
 		e.line("caller.Depth++")
 	}
 }
@@ -70,7 +107,14 @@ func (s *frameStack) push(e *emitter, b *body, c *continuation) {
 func (s *frameStack) pop(e *emitter, b *body) {
 	e.line("deliver: if caller.Depth>0 {caller.Depth--")
 	for _, v := range s.inner.saved {
-		e.line("%s=caller.Stack[caller.Depth].%s", b.names[v], b.names[v])
+		b.layout.decode(e, v, b.names[v], "caller.Stack[caller.Depth]."+b.names[v])
+	}
+	if len(s.roots) > 0 {
+		top := e.rootSlot(b) + ".Stack[caller.Depth]"
+		for i, v := range s.roots {
+			b.layout.decode(e, v, b.names[v], fmt.Sprintf("%s.R%d", top, i))
+		}
+		e.line("%s=stackRoots%sSSA{}", top, b.suffix)
 	}
 	// A popped value must not distinguish otherwise identical states.
 	e.line("caller.Stack[caller.Depth]=stack%sSSA{}", b.suffix)

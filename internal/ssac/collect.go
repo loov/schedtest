@@ -65,12 +65,15 @@ func (e *emitter) collect() uint64 {
 		for _, b := range e.groups {
 			l := b.layout
 			loop := false
+			actors := func() {
+				if !loop {
+					e.line("for i:=range %s{", e.roots(b))
+					loop = true
+				}
+			}
 			for _, v := range b.saved {
 				if matches(l.refs[v]) {
-					if !loop {
-						e.line("for i:=range %s{", e.roots(b))
-						loop = true
-					}
+					actors()
 					_, slice := v.Type().Underlying().(*types.Slice)
 					// Inactive root slots are zeroed. Field zero can itself
 					// be a moving site if setup has no shared variables.
@@ -88,6 +91,24 @@ func (e *emitter) collect() uint64 {
 					if guard {
 						e.line("}")
 					}
+				}
+			}
+			if b.stack != nil {
+				// Only occupied entries are roots. A cleared address
+				// can itself denote the first element of site zero.
+				stack := false
+				for k, v := range b.stack.roots {
+					if matches(l.refs[v]) {
+						actors()
+						if !stack {
+							e.line("for j:=range s.%s.Caller.Depth{", b.frame("i"))
+							stack = true
+						}
+						move(fmt.Sprintf("%s[i].Stack[j].R%d", e.roots(b), k), false)
+					}
+				}
+				if stack {
+					e.line("}")
 				}
 			}
 			if loop {

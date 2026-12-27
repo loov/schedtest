@@ -161,16 +161,22 @@ func elementPointer(t types.Type) bool {
 	return ok && scalar(ptr.Elem())
 }
 
-// An inlined helper can index a bounded slice or forward a proven
-// element address. Layout verifies the backing for each index and
-// carries its offset through each result and tuple extraction.
+// A frame parameter can only forward another such parameter or
+// an indexed address. Layout proves the backing at the original index.
+func indexedAddress(v ssa.Value) bool {
+	if slot, ok := v.(*returnSlot); ok {
+		_, formal := slot.Value.(*ssa.Parameter)
+		return formal
+	}
+	_, indexed := v.(*ssa.IndexAddr)
+	return indexed
+}
+
+// An inlined helper can also forward addresses through results and
+// tuple extractions. Layout carries the offset through each one.
 func (p *expansion) elementOperand(v ssa.Value) bool {
 	if t, ok := v.Type().(*types.Slice); ok {
 		return scalar(t.Elem())
 	}
-	if !elementPointer(v.Type()) {
-		return false
-	}
-	_, indexed := v.(*ssa.IndexAddr)
-	return indexed || p.results[v] != nil
+	return elementPointer(v.Type()) && (indexedAddress(v) || p.results[v] != nil)
 }

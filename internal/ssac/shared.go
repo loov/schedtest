@@ -1,21 +1,31 @@
 package ssac
 
 import (
+	"go/token"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
 
 // A shared helper must be independent of call-site specialization.
-// Keep memory operations, closures and calls to other helpers on the per-site path.
-func scalarFrame(fn *ssa.Function) bool {
+// A recursive helper may dereference a parameter if every call passes
+// a tracked element address, including when a self call swaps parameters.
+func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value) bool {
 	if len(fn.FreeVars) != 0 || len(fn.Params) == 0 {
 		return false
 	}
+	pointers := false
 	for _, v := range fn.Params[1:] {
-		if !scalar(v.Type()) {
+		if elementPointer(v.Type()) && indexedAddress(args[v]) {
+			pointers = true
+		} else if !scalar(v.Type()) {
 			return false
 		}
+	}
+	parameter := func(v ssa.Value) bool {
+		arg, ok := v.(*ssa.Parameter)
+		return ok && elementPointer(arg.Type()) && slices.Contains(fn.Params[1:], arg)
 	}
 	for v := range fn.Signature.Results().Variables() {
 		if !scalar(v.Type()) {
@@ -27,6 +37,14 @@ func scalarFrame(fn *ssa.Function) bool {
 		for _, ins := range block.Instrs {
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.BinOp, *ssa.Convert, *ssa.Phi, *ssa.If, *ssa.Jump, *ssa.Return:
+			case *ssa.UnOp:
+				if x.Op != token.MUL || !parameter(x.X) {
+					return false
+				}
+			case *ssa.Store:
+				if !parameter(x.Addr) {
+					return false
+				}
 			case *ssa.Extract:
 				if call, ok := x.Tuple.(*ssa.Call); !ok || call.Call.Value != fn {
 					return false
@@ -35,6 +53,11 @@ func scalarFrame(fn *ssa.Function) bool {
 				if x.Call.Value == fn {
 					if recursive || x.Call.Args[0] != fn.Params[0] {
 						return false
+					}
+					for i, arg := range x.Call.Args {
+						if elementPointer(fn.Params[i].Type()) && !parameter(arg) {
+							return false
+						}
 					}
 					recursive = true
 					continue
@@ -71,14 +94,14 @@ func scalarFrame(fn *ssa.Function) bool {
 			}
 		}
 	}
-	return pause
+	return pause && (recursive || !pointers)
 }
 
 func (p *expansion) frameCall(call *ssa.Call, g *invocation, args map[ssa.Value]ssa.Value, emit func(ssa.Instruction), returns func(*ssa.Return) []ssa.Value) []ssa.Value {
 	fn := p.e.frame
 	c := &continuation{parent: p.frameParent}
 	var params []*returnSlot
-	if len(call.Call.Args) > 0 && p.actors[call.Call.Args[0]] && scalarFrame(fn) {
+	if len(call.Call.Args) > 0 && p.actors[call.Call.Args[0]] && shareableFrame(fn, args) {
 		// Treat parameter binding like a phi on the edge into the
 		// helper. Even a literal must not specialize the shared body.
 		for _, param := range fn.Params[1:] {
@@ -100,7 +123,16 @@ func (p *expansion) frameCall(call *ssa.Call, g *invocation, args map[ssa.Value]
 // Keep each path for liveness, instruction budgets and effect analysis.
 // Emit just the first copy. Match blocks by their original SSA identity.
 func (b *body) shareCalls(l *layout) {
-	if len(b.calls) < 2 || len(l.refs) != 0 || len(l.alloc) != 0 || len(b.comm) != 0 {
+	// Expansion records children first. Bind each formal to its
+	// caller's backing even if the calls keep separate bodies.
+	for _, c := range slices.Backward(b.calls) {
+		for _, slot := range b.merges[c.entry] {
+			if elementPointer(slot.Type()) {
+				l.refs[slot] = l.refs[slot.inputs[0]]
+			}
+		}
+	}
+	if len(b.calls) < 2 || len(l.private) != 0 || len(b.comm) != 0 {
 		return
 	}
 	for _, c := range b.calls {
@@ -110,9 +142,12 @@ func (b *body) shareCalls(l *layout) {
 	}
 	for _, c := range b.calls {
 		if c.parent != nil {
-			b.shareRecursion()
+			b.shareRecursion(l)
 			return
 		}
+	}
+	if len(l.refs) != 0 || len(l.alloc) != 0 {
+		return
 	}
 	b.shared = make(map[*ssa.BasicBlock]*ssa.BasicBlock)
 	for _, c := range b.calls[1:] {
@@ -143,8 +178,9 @@ func (e *emitter) enterCall(b *body, c *continuation, arg func(ssa.Value) string
 	// A recursive call can permute the current parameters.
 	var dst, src []string
 	for i, slot := range b.merges[c.entry] {
-		dst = append(dst, arg(b.merges[target.entry][i]))
-		src = append(src, arg(slot.inputs[0]))
+		d, s := b.layout.move(b.merges[target.entry][i], slot.inputs[0], arg)
+		dst = append(dst, d)
+		src = append(src, s)
 	}
 	if len(dst) > 0 {
 		e.line("%s=%s", strings.Join(dst, ","), strings.Join(src, ","))

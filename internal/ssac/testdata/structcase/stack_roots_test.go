@@ -1,0 +1,180 @@
+package structcase
+
+import (
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+func addDepth(a *st.Actor, n int, p *int) int {
+	if n == 0 {
+		a.Step("leaf")
+		return 0
+	}
+	x := addDepth(a, n-1, p)
+	*p += n
+	a.Step("wrote")
+	return x + n
+}
+
+// Each writer publishes at the same allocation site. The second
+// publication moves the first writer's array while its two callers
+// and the actor's original view still refer to the second element.
+func StackRoots(s *st.Scenario) {
+	data := []int{1, 7}
+	s.Group("writer", 2, func(a *st.Actor) {
+		saved := []int{1, 7 + a.Index()}
+		data = saved
+		view := saved[1:]
+		sum := addDepth(a, 2, &saved[1])
+		if sum != 3 || view[0] != 10+a.Index() {
+			panic("lost recursive alias")
+		}
+	})
+	s.Invariant(func() bool { return data[0] == 1 })
+}
+
+func swapElements(a *st.Actor, n int, p, q *int) int {
+	if n == 0 {
+		a.Step("leaf")
+		return 0
+	}
+	x := swapElements(a, n-1, q, p)
+	*p += n
+	*q += 2 * n
+	a.Step("wrote")
+	return x + n
+}
+
+// The two pointers share an allocation but the offsets change places
+// at each call. Every return must restore both original offsets.
+func StackSwapRoots(s *st.Scenario) {
+	data := []int{1, 7}
+	s.Group("writer", 2, func(a *st.Actor) {
+		saved := []int{1, 7 + a.Index()}
+		data = saved
+		sum := swapElements(a, 2, &saved[1], &saved[0])
+		if sum != 3 || saved[0] != 6 || saved[1] != 11+a.Index() {
+			panic("wrong recursive offsets")
+		}
+	})
+	s.Invariant(func() bool { return data[0] >= 1 })
+}
+
+// A pause before the guard must still run once at the last depth.
+func enterDepth(a *st.Actor, n int, p *int) int {
+	a.Step("enter")
+	if n == 0 {
+		return 0
+	}
+	x := enterDepth(a, n-1, p)
+	*p += n
+	return x + n
+}
+
+func StackRootPrefix(s *st.Scenario) {
+	data := []int{1, 7}
+	s.Go("caller", func(a *st.Actor) {
+		if enterDepth(a, 2, &data[1]) != 3 || data[1] != 10 {
+			panic("wrong recursive prefix")
+		}
+	})
+}
+
+// Only p is dereferenced. At odd depths it points into the other array.
+func writeDepth(a *st.Actor, n int, p, q *int) int {
+	if n == 0 {
+		a.Step("leaf")
+		return 0
+	}
+	*p += n
+	a.Step("push")
+	x := writeDepth(a, n-1, q, p)
+	*p += 2 * n
+	a.Step("wrote")
+	return x + n
+}
+
+func StackFixedRoots(s *st.Scenario) {
+	var left, right [2]int
+	s.Go("caller", func(a *st.Actor) {
+		writeDepth(a, 2, &left[1], &right[0])
+	})
+	s.Go("left", func(*st.Actor) { left[1] += 10 })
+	s.Go("right", func(*st.Actor) { right[0] += 10 })
+}
+
+func TestStackRootsSharedMemory(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(*st.Scenario)
+		pause string
+	}{
+		{"StackRoots", StackRoots, "wrote"},
+		{"StackSwapRoots", StackSwapRoots, "wrote"},
+		{"StackLastOwner", StackLastOwner, "leaf"},
+		{"StackRootPrefix", StackRootPrefix, ""},
+		{"StackFixedRoots", StackFixedRoots, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run := func(verify bool) {
+				t.Helper()
+				for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
+					if got, err := m.Explore(st.Options{Reduction: r, Verify: verify && r != st.ReductionNone}); err != nil || !got.Complete {
+						t.Fatal(r, got, err)
+					}
+				}
+			}
+			if tc.pause != "" {
+				// SharedMemory gives StackSwapRoots over two billion
+				// schedules. Explore the full graph with state merging,
+				// then verify every interleaving of the remaining writes
+				// with both writers parked after the second publication.
+				run(false)
+				for id := range m.Actors {
+					for {
+						label, n := m.Offer(m.Initial, id)
+						if n != 1 {
+							t.Fatal(id, label, n)
+						}
+						if label == tc.pause {
+							break
+						}
+						m.Initial = m.Resume(m.Initial, st.Choice{Actor: id, Label: label})
+					}
+				}
+			}
+			run(true)
+		})
+	}
+}
+
+func readDepth(a *st.Actor, n int, p, q *int) int {
+	if n == 0 {
+		a.Step("leaf")
+		return *p
+	}
+	x := readDepth(a, n-1, q, q)
+	*p += n
+	return x + *p
+}
+
+// Only the outermost saved p still reaches the first writer's
+// allocation after the second publication. The same parameter points
+// into the fixed array in every other frame, including the leaf.
+func StackLastOwner(s *st.Scenario) {
+	var fixed [2]int
+	data := []int{1, 7}
+	s.Group("writer", 2, func(a *st.Actor) {
+		saved := []int{1, 7 + a.Index()}
+		data = saved
+		if readDepth(a, 2, &saved[1], &fixed[a.Index()]) != 10+a.Index() {
+			panic("lost last owner")
+		}
+	})
+	s.Invariant(func() bool { return data[0] == 1 })
+}
