@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**86 of 997** setups that passed default model analysis on linux/amd64.
+**92 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 77 |
+| internal/modeltest | 1,110 | 983 | 83 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -396,6 +396,13 @@ and deferred cases from TestReplacedOperation and TestWaitReason.
 The survey uses the default model. It does not configure replacements
 or check the text of deadlock diagnostics.
 
+At 459d2046 the [condition study](mutexes.md#condition-variables)
+retained all 86 builds and added six. TestSignalAndBroadcast,
+TestWaiterSets and TestSignalInSetup agree on all 55 schedules.
+TestConditionWaitGraph, TestWakeHistory and TestChannelAfterCondHistory
+also build. The replay tests compare their failure causes and paths.
+The original tests additionally inspect model-specific diagnostics.
+
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
   -run '^TestStudyFixedCoverage$' .
@@ -403,16 +410,18 @@ SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
 
 ### How many setups with inputs can compile?
 
-The [case input survey](../../research_coverage_test.go) at 62049f15
+The [case input survey](../../research_coverage_test.go) at 459d2046
 found 173 closed, nonvariadic two-parameter setups in the same packages
-on linux/amd64. Of the 168 that passed default analysis, **11 built with
-fixed storage**. All eleven came from internal/modeltest. The seven from
+on linux/amd64. Of the 168 that passed default analysis, **13 built with
+fixed storage**. All thirteen came from internal/modeltest. The seven from
 9f81656a still build, including addTwo, a pointer case with an array
 and an invariant. The inline setup in TestCases added an input-dependent
 worker count at e5218a6f. Scalar atomics added publish, which uses
 a boolean input to select correct or early publication. Signal channels
 and wait groups added [reuse and increment](atomics.md#mutation-checks).
-All nine setups that built at ce106817 still build.
+The latest run retained all eleven builds from 62049f15 and added
+notification and readCursor. All five mutation setups now run together
+through [one test boundary](boundary.md#building-and-binding).
 
 None of the 37 analyzed multi-block setups built. Those include 36
 in internal/modeltest and the dining philosophers example, which uses
@@ -455,6 +464,7 @@ with Audit, exhaustive and all three reduction modes with Verify.
 SCHEDTEST_STUDY_COVERAGE=cases go test -timeout 15m -count=1 -v \
   -run '^TestStudyFixedCoverage$' .
 go test -count=1 -run '^TestFixedCaseSSA$' .
+go test -count=1 -run '^Test(RunTestMutations|Fixed(Condition|RecordResults|Mutation))' .
 ```
 
 ### Runtime and integration

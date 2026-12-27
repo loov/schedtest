@@ -29,7 +29,10 @@ workloads remains a separate [retirement criterion](../compiled-overlay.md#5-ret
 * Repeated operations must preserve the storage layout. A register
   carried through a loop join must be scalar. The current subset leaves
   out repeated allocations, string growth, channel transfers inside
-  loops and actors that combine mutex operations with loops.
+  loops and most combinations of mutex operations with loops. A
+  [condition wait](mutexes.md#condition-variables) can end a single
+  loop body because Wait suspends on every trip and returns with
+  the same mutex held.
 * [Setup constants](../../internal/ssac/capture.go) initialize scalar
   fields and array elements in source order. Two overlapping views
   see the last write. A saved pointer to a setup array resolves to

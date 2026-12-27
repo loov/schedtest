@@ -15,14 +15,15 @@ declaration, including through type aliases. Lock suspends the actor
 until the mutex is free. Unlock clears the bit and continues in the
 same step. An actor can suspend while holding several locks.
 
-For each unlock, the compiler proves the same actor acquired the lock
-on every incoming path. Registering a deferred unlock consumes that
-proof so a second unlock fails compilation. Every path to a join must
-have the same ordered list of pending calls. The compiler
-[expands those calls](../../internal/ssac/defer.go) in reverse order
-on return and panic. A [deferred atomic store](atomics.md) can pause
-before or after a release without a runtime defer stack. The subset excludes cross-actor releases, TryLock,
-indirect calls, deferred closures and general panic unwinding.
+Every path to a join must have the same ordered list of pending calls.
+The compiler [expands those calls](../../internal/ssac/defer.go) in
+reverse order on return and panic. At each actual release it checks
+that the actor holds the mutex on every incoming path. An actor can
+register a deferred unlock and still call Wait while holding the
+mutex. Releasing it twice without relocking fails compilation. A [deferred atomic store](atomics.md)
+can pause before or after a release without a runtime defer stack.
+The subset excludes cross-actor releases, TryLock, indirect calls,
+deferred closures and general panic unwinding.
 The [scalar panic tests](control.md#panic-replay) cover the direct
 deferred unlock case on a failing path.
 
@@ -54,6 +55,55 @@ enable Verify for partial order, dynamic order and DPOR. The
 [SharedMemory tests](../../internal/ssac/testdata/mutex/program_test.go)
 also check the entry reduction. Only the model supplies these extra
 memory scheduling points.
+
+## Condition variables
+
+Each [condition](../../internal/ssac/condition.go) needs one fresh
+sync.NewCond in setup and a known sync.Mutex. Two conditions can share
+a mutex. Each has its own set of waiting actor IDs. Wait adds the actor
+and releases the mutex in one step. The actor can resume only after
+notification and once the mutex is free. It reacquires the lock before
+continuing.
+
+Signal offers one variant per waiter in actor order. The set can
+change between reaching Signal and resuming it. With no waiters the
+only variant does nothing. Broadcast clears the entire set for that
+condition. A notification never carries over to the next Wait.
+
+The compiler accepts a single loop with a back edge immediately after
+Wait. It rejects changes to mutex ownership inside the loop, reassignment
+of the condition and other Locker implementations. It also rejects
+paths that might need a scheduling point before Wait or Broadcast
+after an earlier visible operation, such as Signal.
+
+The [litmus tests](../../internal/modeltest/litmus_test.go) contain
+two examples. One stores an atomic flag before Wait. A competing actor
+can observe the flag while the waiter still holds the lock. The other
+unlocks before Broadcast. Another actor can start waiting in that gap.
+Fusing either pair would lose a failing schedule.
+
+The [tests](../../research_mutex_test.go) compare every prefix of
+679 schedules with the default model and Interpret. Signals passes
+the condition through a generic helper. Recheck can wake up before
+the predicate holds. Distinct checks that a signal on one condition
+leaves the other waiters asleep.
+
+| Scenario | States | Steps | Paths | Exhaustive schedules |
+| --- | ---: | ---: | ---: | ---: |
+| Signals | 52 | 98 | 47 | 280 |
+| Broadcast | 33 | 66 | 34 | 156 |
+| Recheck | 17 | 25 | 9 | 14 |
+| Distinct | 38 | 77 | 40 | 168 |
+| FreshLoop | 8 | 12 | 5 | 6 |
+| TestSignalAndBroadcast | 7 | 10 | 4 | 4 |
+| TestWaiterSets | 28 | 52 | 25 | 50 |
+| TestSignalInSetup | 2 | 2 | 1 | 1 |
+
+The [failure tests](../../internal/ssac/testdata/fixed/condreplay.txt)
+replay a lost notification, a panic after reacquisition and a channel
+handoff after Broadcast. They check the cause and choices, including
+minimized schedules. The model still supplies the wait graph and
+the event history used in the original diagnostic tests.
 
 ## Actor assertions
 

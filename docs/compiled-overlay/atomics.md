@@ -60,17 +60,19 @@ replays the failing variant of TestNativeProjection in both machines.
 
 ## Mutation checks
 
-Three of the five [mutation setups](../../internal/modeltest/mutation_test.go)
+All five [mutation setups](../../internal/modeltest/mutation_test.go)
 compile for both inputs. The [comparison](../../internal/ssac/testdata/fixed/publication.txt)
 walks every prefix with the default model, Interpret and ModelCompare.
 For a faulty input, each machine replays both the original schedule
-and the reproducer from the other machine. The panic must match,
-including its source and type. SharedMemory adds ordinary reads of
-the case parameter, so the test checks outcomes and replay on that
-model's own schedules.
+and the reproducer from the other machine. The tests check the blocked
+actor for a deadlock and the source and type for a panic. SharedMemory
+adds ordinary reads of the case parameter, so the test checks outcomes
+and replay on that model's own schedules.
 
 | Setup | Fault | Control schedules | Example failing schedule |
 | --- | --- | ---: | --- |
+| notification | Set ready without waking the waiter | 7 | `0,0,1,1` |
+| readCursor | Report an empty queue after refreshing the cursor | 1 | `0,0,0` |
 | publish | Set ready before storing the payload | 10 | `0,0,1,1,1` |
 | reuse | Overwrite the buffer before receiving the close | 4 | `0,0,1,1` |
 | increment | Return after a failed compare-and-swap | 164 | `0,0,1,1,0,1,2,2,2` |
@@ -80,8 +82,11 @@ In increment, both workers load the old value before either attempts
 the swap. Minimization can reverse which worker wins. The waiter
 still sees one increment after both workers call Done.
 
-The other two setups need support for sync.Cond in notification and
-a helper returning a record in readCursor.
+The [condition wait](mutexes.md#condition-variables) in notification
+can only deadlock if the waiter parks before the writer sets ready.
+The [record result](calls.md#returning-a-record) in readCursor fails
+even with a single actor. The same [test table](boundary.md#building-and-binding)
+also runs inside one compiled test process.
 
 ## Matching schedgen
 

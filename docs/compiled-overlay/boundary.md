@@ -135,6 +135,13 @@ scenario gets its own declarations in a temporary Go overlay. Rejected
 setups keep their diagnostics, so an unsupported map in one scenario
 does not prevent running a different scenario in the same package.
 
+The [mutation test](../../internal/ssac/testdata/fixed/mutations.txt)
+wraps the existing table with `st.RunTest(t, TestMutations)`. Each of
+its five subtests selects a different setup at runtime. The
+[integration test](../../boundary_test.go) disables both older runners
+in both builds. This also checks that unrelated machines in the same
+overlay still compile after the builder prefixes their declarations.
+
 The first selected boundary looks for a compiled test binary. On a
 miss it runs `go test -c` with that overlay and the private
 `schedtest_ssa` build tag. Concurrent callers in one process wait for

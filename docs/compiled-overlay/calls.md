@@ -52,17 +52,24 @@ frames keep the field order used for worker comparisons.
 
 ## Returning a record
 
-The [readCursor mutation](../../internal/modeltest/mutation_test.go)
-still stops at the result of tryRecv. One branch returns a zero
-record. The other fills a local record and returns a copy. The caller
-stores that copy in a second local, then reads OK and Value through
-field addresses on different branches.
+In the [readCursor mutation](../../internal/modeltest/mutation_test.go),
+tryRecv suspends on an atomic load. One branch returns a zero record.
+The other fills a local record and returns a copy. The caller reads OK
+and Value through field addresses on different branches.
 
-A narrow next step is to use one return slot per scalar field and
-supply zeros on the empty branch. This needs a proof that the local
-addresses are only used to construct and read the value. The fields
-must keep their values at the time of the copy, even if the actor
-pauses or changes the original record before the last read.
+The [compiler](../../internal/ssac/returns.go) binds each field to a
+scalar register and copies the bindings on a whole-record load.
+Overwriting the original after a pause leaves the copy intact.
+A return can mix records and scalars. Each incoming edge supplies all
+the fields, including zeros for an empty result.
+
+This path accepts private records with 1 to 64 scalar fields, no blank
+fields and no escaping addresses. A named record must be local to the
+package and pass the contract check. Writes must occur in the block
+that allocates the record. Reads can occur in later blocks. The
+[tests](../../internal/ssac/testdata/structcase/returns.go) cover a
+generic helper called twice, an alias, a closure over a mutable input
+and a loop with a mixed return tuple.
 
 ## Checking the graphs
 
@@ -85,6 +92,9 @@ and termination. Selected counts follow.
 | Closures | 8 | 9 | 2 |
 | SwitchClosure | 8 | 9 | 2 |
 | ActorCapture | 8 | 9 | 2 |
+| Records | 11 | 14 | 4 |
+| RecordClosure | 4 | 5 | 2 |
+| RecordLoop | 3 | 3 | 1 |
 
 NestedBranches is the one exception to equal state partitions. At
 the second commit step, starting at 1 and adding 2 gives the same
