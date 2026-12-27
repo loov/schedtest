@@ -64,6 +64,14 @@ an intervening Step and reuse of a single load each prevent swaps.
 The [RunTest case](../../internal/ssac/testdata/laneobserver/program_test.go)
 checks that a late write cannot change a choice already on offer.
 
+There is a diagnostic difference with both Symmetry and Verify
+enabled. The model tests the declared swaps independently. For Direct
+it reports a change in state identity, and for Callback a change in
+enabled choices. The fixed machine verifies its identity key and
+keeps every worker eligible, so it passes both checks. A passing
+overlay run here gives no evidence that the declared swaps are valid.
+With Symmetry alone both backends visit 13 states in 25 steps.
+
 The model can try a swap and restart when it later discovers a saved
 pointer. In TestLaneReferences the model takes 23 steps with symmetry.
 The overlay keeps worker order from entry and takes 20. Both visit 11
