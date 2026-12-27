@@ -1,0 +1,175 @@
+package schedtest
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// The coverage survey records one result per source site. The package
+// study records one per test invocation, which can use several sites.
+type studyResult struct {
+	Package     string
+	Declaration string
+	File        string
+	Line        int
+	Column      int
+	Config      string
+	Fixture     string `json:",omitempty"`
+	Input       string `json:",omitempty"`
+	Outcome     string
+	Diagnostic  string `json:",omitempty"`
+}
+
+func studySite(fn *ssa.Function) studyResult {
+	pos := fn.Prog.Fset.Position(fn.Pos())
+	return studyResult{
+		Package: fn.Pkg.Pkg.Path(), Declaration: fn.RelString(fn.Pkg.Pkg),
+		File: filepath.Base(pos.Filename), Line: pos.Line, Column: pos.Column,
+		Config: "default",
+	}
+}
+
+// A named fixture can move. For the uncurated survey, a moved literal
+// needs review. Reusing an SSA closure number could hide a lost site.
+type studyKey struct {
+	pkg, config, fixture, input, file string
+	line, column                      int
+}
+
+func (r studyResult) key() studyKey {
+	k := studyKey{pkg: r.Package, config: r.Config, fixture: r.Fixture, input: r.Input}
+	if r.Fixture == "" {
+		k.file, k.line, k.column = r.File, r.Line, r.Column
+	}
+	return k
+}
+
+type studyInventory []studyResult
+
+func (results studyInventory) index() (map[studyKey]string, error) {
+	out := make(map[studyKey]string, len(results))
+	for _, r := range results {
+		k := r.key()
+		if k.pkg == "" || k.config == "" || k.fixture == "" && (k.file == "" || k.line == 0) {
+			return nil, fmt.Errorf("incomplete study result for %q", r.Declaration)
+		}
+		if _, ok := out[k]; ok {
+			return nil, fmt.Errorf("duplicate study result for %+v", k)
+		}
+		switch r.Outcome {
+		case "built", "pass", "expected-rejection", "expected-violation",
+			"analysis-error", "model-limit", "rejected", "build-failure", "missing", "skip", "mismatch":
+		default:
+			return nil, fmt.Errorf("unknown study outcome %q for %+v", r.Outcome, k)
+		}
+		out[k] = r.Outcome
+	}
+	return out, nil
+}
+
+func (results studyInventory) compare(previous studyInventory) error {
+	now, err := results.index()
+	if err != nil {
+		return err
+	}
+	if _, err := previous.index(); err != nil {
+		return err
+	}
+	for _, r := range previous {
+		switch r.Outcome {
+		case "built", "pass", "expected-rejection", "expected-violation":
+			if got, ok := now[r.key()]; !ok || got != r.Outcome {
+				if !ok {
+					got = "missing"
+				}
+				return fmt.Errorf("%s %s:%d:%d %s %s changed from %s to %s",
+					r.Package, r.File, r.Line, r.Column, r.Declaration, r.Input, r.Outcome, got)
+			}
+		}
+	}
+	return nil
+}
+
+// Write failed runs too. Use separate directories for a new inventory
+// and its baseline so a failed run cannot overwrite the comparison.
+func (results studyInventory) report(t *testing.T, name string) {
+	t.Helper()
+	var previous studyInventory
+	base := os.Getenv("SCHEDTEST_STUDY_BASELINE")
+	if base != "" {
+		data, err := os.ReadFile(filepath.Join(base, name+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, &previous); err != nil {
+			t.Fatal(err)
+		}
+		if len(previous) == 0 {
+			t.Fatal("empty study baseline")
+		}
+	}
+	if err := results.compare(previous); err != nil {
+		t.Error(err)
+	}
+	if dir := os.Getenv("SCHEDTEST_STUDY_INVENTORY"); dir != "" {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, name+".json")
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		enc := json.NewEncoder(f)
+		enc.SetIndent("", "  ")
+		err = enc.Encode(results)
+		closeErr := f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if closeErr != nil {
+			t.Fatal(closeErr)
+		}
+		t.Logf("%d study results in %s", len(results), path)
+	}
+}
+
+func TestStudyInventory(t *testing.T) {
+	built := studyResult{Package: "pkg", Config: "default", File: "setup.go", Line: 10, Column: 1, Outcome: "built"}
+	rejected := built
+	rejected.Column++
+	rejected.Outcome = "rejected"
+	previous := studyInventory{built, rejected}
+	lost, added := built, rejected
+	lost.Outcome, added.Outcome = "rejected", "built"
+	if (studyInventory{lost, added}).compare(previous) == nil {
+		t.Fatal("one new build hid a lost build")
+	}
+	if (studyInventory{built, added}).compare(previous) != nil {
+		t.Fatal("an additional build broke the comparison")
+	}
+	fixture := studyResult{Package: "pkg", Config: "default", Fixture: "probe", Input: "seed=3", Outcome: "expected-violation"}
+	moved := fixture
+	moved.Line++
+	if err := (studyInventory{moved}).compare(studyInventory{fixture}); err != nil {
+		t.Fatal(err)
+	}
+	other := fixture
+	other.Input = "seed=4"
+	for _, now := range []studyInventory{nil, {other}, {fixture, fixture}} {
+		if now.compare(studyInventory{fixture}) == nil {
+			t.Fatalf("accepted a missing or duplicated invocation: %v", now)
+		}
+	}
+	t.Setenv("SCHEDTEST_STUDY_BASELINE", "")
+	t.Setenv("SCHEDTEST_STUDY_INVENTORY", t.TempDir())
+	previous.report(t, "sample")
+	t.Setenv("SCHEDTEST_STUDY_BASELINE", os.Getenv("SCHEDTEST_STUDY_INVENTORY"))
+	t.Setenv("SCHEDTEST_STUDY_INVENTORY", t.TempDir())
+	studyInventory{built, added}.report(t, "sample")
+}

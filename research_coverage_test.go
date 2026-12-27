@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"cmp"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,9 +21,13 @@ func TestStudyFixedCoverage(t *testing.T) {
 	}
 	// Keep the original one-parameter survey comparable across revisions.
 	params := 1
+	survey := "single"
 	if mode == "cases" {
 		params = 2
+		survey = "cases"
 	}
+	var results studyInventory
+	t.Cleanup(func() { results.report(t, survey) })
 	dirs, err := filepath.Glob("examples/*")
 	if err != nil {
 		t.Fatal(err)
@@ -33,12 +38,12 @@ func TestStudyFixedCoverage(t *testing.T) {
 			t.Fatal(err)
 		}
 		if info.IsDir() {
-			t.Run(dir, func(t *testing.T) { studyFixedPackage(t, dir, params) })
+			t.Run(dir, func(t *testing.T) { studyFixedPackage(t, dir, params, &results) })
 		}
 	}
 }
 
-func studyFixedPackage(t *testing.T, dir string, params int) {
+func studyFixedPackage(t *testing.T, dir string, params int, results *studyInventory) {
 	pkg := studyPackage(t, dir)
 	programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
 	defer programScopes.Delete(pkg.Prog)
@@ -52,8 +57,14 @@ func studyFixedPackage(t *testing.T, dir string, params int) {
 	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
 	var analyzed, built, multi, lanes, compiledMulti int
 	for _, fn := range roots {
-		a := studyAnalysis(fn)
-		if a == nil {
+		r := studySite(fn)
+		a, err := studyAnalysis(fn)
+		if err != nil {
+			r.Outcome, r.Diagnostic = "analysis-error", err.Error()
+			if errors.As(err, new(Limitation)) {
+				r.Outcome = "model-limit"
+			}
+			*results = append(*results, r)
 			continue
 		}
 		analyzed++
@@ -63,20 +74,26 @@ func studyFixedPackage(t *testing.T, dir string, params int) {
 				lanes++
 			}
 		}
-		src, err := emitFixed(fn, a)
+		src, err := emitFixed(fn, &a)
 		if err != nil {
+			r.Outcome, r.Diagnostic = "rejected", err.Error()
+			*results = append(*results, r)
 			t.Logf("rejected (setup blocks %d) %v", len(fn.Blocks), err)
 			continue
 		}
+		r.Outcome = "skip"
 		t.Run(fn.String(), func(t *testing.T) {
+			r.Outcome = "build-failure"
 			over := map[string]string{}
 			guardRunners(t, over)
 			studyBuild(t, dir, src, over)
+			r.Outcome = "built"
 			built++
 			if len(fn.Blocks) > 1 {
 				compiledMulti++
 			}
 		})
+		*results = append(*results, r)
 	}
 	if multi > 0 {
 		t.Logf("%s multi-block setups %d with lane declarations %d built %d", dir, multi, lanes, compiledMulti)
@@ -109,17 +126,15 @@ func studyDeclaresLanes(fn *ssa.Function) bool {
 
 // Analysis can report a model limitation by panic during discovery.
 // Keep that recovery separate from the emitter and the compiler.
-func studyAnalysis(fn *ssa.Function) *analysis {
+func studyAnalysis(fn *ssa.Function) (result analysis, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			if _, ok := r.(limitation); !ok {
+			l, ok := r.(limitation)
+			if !ok {
 				panic(r)
 			}
+			err = Limitation(l)
 		}
 	}()
-	a, err := analyze(fn, ModelConfig{})
-	if err != nil {
-		return nil
-	}
-	return &a
+	return analyze(fn, ModelConfig{})
 }

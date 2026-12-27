@@ -12,7 +12,11 @@ func TestFixedSetupGlobalSSA(t *testing.T) {
 		pkg := studyPackage(t, dir)
 		checkFixedGraph(t, dir, pkg.Func("TestOperandOrderActors").AnonFuncs[1], 7, 10, 4, 5)
 		fn := pkg.Func("TestOperandOrderCondition").AnonFuncs[0]
-		if _, err := emitFixed(fn, studyAnalysis(fn)); err == nil || !strings.Contains(err.Error(), "operand_order_test.go:") {
+		a, err := studyAnalysis(fn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := emitFixed(fn, &a); err == nil || !strings.Contains(err.Error(), "operand_order_test.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
