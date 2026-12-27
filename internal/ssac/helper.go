@@ -120,6 +120,15 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		} else if p.depth > 0 && !channelTuple(x.Tuple) {
 			fail(p.fn, x, "unsupported helper tuple")
 		}
+	case *ssa.Defer:
+		if p.depth == 0 && p.end != 0 && terminalPanic(x) {
+			call := &ssa.Call{Call: x.Call}
+			fn := x.Call.StaticCallee()
+			if p.helper(call, fn) {
+				p.inline(call, fn)
+				return
+			}
+		}
 	case *ssa.Call:
 		if p.condCall(x) {
 			return
@@ -555,7 +564,9 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	}
 	p.expandLaneRange(g, args, emit)
 	scan = p.orderedScan(g, args)
-	if body, removed := g.straight(args); body != nil {
+	if len(widths) == 0 && p.end != 0 && g.panics() {
+		p.panicCall(g, emit)
+	} else if body, removed := g.straight(args); body != nil {
 		p.elided[p.block] += removed
 		ret, ok := body[len(body)-1].(*ssa.Return)
 		if !ok {

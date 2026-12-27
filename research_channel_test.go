@@ -79,14 +79,14 @@ func TestFixedChannelReplaySSA(t *testing.T) {
 func TestFixedPanicSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := studyPackage(t, dir)
-	for _, name := range []string{"PointerPanic", "NilPanic", "BoxedPanic", "RecoverPanic", "helperPointerPanic"} {
+	for _, name := range []string{"PointerPanic", "NilPanic", "BoxedPanic", "RecoverPanic", "helperPointerPanic", "MethodPanic", "NonterminalPanic", "DivideDefer"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "panic.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
-	for _, name := range []string{"ScalarPanic", "UserPanic", "HelperPanic", "ClosurePanic"} {
+	for _, name := range []string{"ScalarPanic", "UserPanic", "HelperPanic", "ClosurePanic", "PanicOnly"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
 			code, err := studyFixed(fn)

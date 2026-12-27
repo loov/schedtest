@@ -113,3 +113,58 @@ func panicPointer(n int) {
 func helperPointerPanic(s *st.Scenario) {
 	s.Go("run", func(a *st.Actor) { panicPointer(a.Choose("payload", 2)) })
 }
+
+type panicCode[T any] int
+type panicAlias = panicCode[string]
+
+func alwaysPanic(a *st.Actor, n int) {
+	switch n {
+	case 1:
+		panic(n)
+	case 2:
+		panic(panicAlias(2))
+	case 3:
+		panic(panicCode[byte](2))
+	case 4:
+		panic("alias")
+	case 5:
+		a.Step("here")
+		panic(n)
+	default:
+		panic("last")
+	}
+}
+
+func PanicOnly(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("run", func(a *st.Actor) {
+		n := a.Choose("payload", 7)
+		mu.Lock()
+		defer mu.Unlock()
+		if n != 0 {
+			alwaysPanic(a, n)
+			a.Step("unreachable")
+		}
+	})
+}
+
+type panicString int
+
+func (panicString) String() string { return "custom" }
+func methodPanic()                 { panic(panicString(3)) }
+func MethodPanic(s *st.Scenario)   { s.Go("run", func(*st.Actor) { methodPanic() }) }
+func latePanic()                   { panic(3) }
+func NonterminalPanic(s *st.Scenario) {
+	s.Go("run", func(a *st.Actor) {
+		defer latePanic()
+		a.Step("must run first")
+	})
+}
+func DivideDefer(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("run", func(a *st.Actor) {
+		mu.Lock()
+		defer mu.Unlock()
+		_ = 1 % a.Choose("divisor", 2)
+	})
+}

@@ -25,7 +25,8 @@ import (
 func emitFixed(fn *ssa.Function, a *analysis) (src []byte, err error) {
 	defer recoverFixed(fn, &err)
 	// Match initialize, including a directive that acquires a lock.
-	holders := a.holders || (&program{analysis: *a}).directivesLock()
+	p := &program{analysis: *a}
+	holders := a.holders || p.directivesLock()
 	locks := ssac.LockObservations{TryLocks: a.tryLocks, TryWriter: a.tryWriter, Holders: holders}
 	// FreshGlobals records zeroed cells and relies on executing the
 	// package initializer before setup. The overlay cannot omit it.
@@ -40,7 +41,8 @@ func emitFixed(fn *ssa.Function, a *analysis) (src []byte, err error) {
 			globals = append(globals, ssac.Global{Addr: init.global, Value: init.value})
 		}
 	}
-	return ssac.Fixed(fn, a.invariant, globals, locks, fixedOperands, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
+	panicType := func(t types.Type) string { return p.writeType(t, true) }
+	return ssac.Fixed(fn, a.invariant, globals, locks, fixedOperands, panicType, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
 		sc := a.programScopes(fn.Prog)
 		if sc.invariants()[n] != nil {
 			return false

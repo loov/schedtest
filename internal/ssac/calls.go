@@ -2,6 +2,7 @@ package ssac
 
 import (
 	"go/constant"
+	"go/types"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -165,6 +166,33 @@ type returnSlot struct {
 func connect(from, to *ssa.BasicBlock) {
 	from.Succs = append(from.Succs, to)
 	to.Preds = append(to.Preds, from)
+}
+
+// A call still has a continuation in the caller's SSA when every exit
+// in the callee panics. Keep that edge for phi inputs and loop proofs.
+// Only the edge into the helper can execute, even across a suspension.
+func (p *expansion) panicCall(g *invocation, emit func(ssa.Instruction)) {
+	caller := p.block
+	p.code = append(p.code, &ssa.If{Cond: ssa.NewConst(constant.MakeBool(true), types.Typ[types.Bool])})
+	p.finish()
+	p.walk(g, emit)
+	connect(caller, g.first[g.blocks[0]])
+	p.start(&ssa.BasicBlock{})
+	connect(caller, p.block)
+}
+
+func (g *invocation) panics() bool {
+	if len(g.loops) != 0 {
+		return false
+	}
+	for _, block := range g.blocks {
+		if len(block.Succs) == 0 {
+			if _, ok := block.Instrs[len(block.Instrs)-1].(*ssa.Panic); !ok {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (p *expansion) branch(call *ssa.Call, g *invocation, emit func(ssa.Instruction), returns func(*ssa.Return) []ssa.Value) []ssa.Value {

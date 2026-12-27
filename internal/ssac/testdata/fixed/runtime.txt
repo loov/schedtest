@@ -1,5 +1,7 @@
 package schedtest
 
+import "reflect"
+
 // Share the model's panic identity and group replay labels with test
 // overlays without adding an API to the production runtime.
 func BindSSALanes[S comparable](m *Machine[S], first, count int, transfers func(S, int, func(int, int, int))) {
@@ -38,18 +40,21 @@ func StudyEntry(m Machine[ModelState], s ModelState, id int) string {
 
 // An anonymous setup inside a test has no package-level Go name.
 // Resolve the original source site using the model's literal index.
-func StudyInline(cfg ModelConfig, source string, line int) (Machine[ModelState], error) {
+func StudyInline(cfg ModelConfig, source string, line int, input ...any) (Machine[ModelState], error) {
 	pkg, _, err := scenarioPackage(source, nil)
 	if err != nil {
 		return Machine[ModelState]{}, err
 	}
-	root := inline(pkg, source, line, 1)
+	root := inline(pkg, source, line, 1+len(input))
 	if root == nil || len(root.FreeVars) != 0 {
 		panic("expected a unique capture-free setup")
 	}
 	a, err := analyze(root, cfg)
 	if err != nil {
 		return Machine[ModelState]{}, err
+	}
+	if len(input) == 1 {
+		a.input = reflect.ValueOf(input[0])
 	}
 	return build(root, cfg.Mode, a, nil), nil
 }

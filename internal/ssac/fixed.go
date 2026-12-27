@@ -20,6 +20,7 @@ type emitter struct {
 	strings.Builder
 	root           *ssa.Function
 	operands       OperandOrder
+	panicType      func(types.Type) string
 	parameter      string
 	groupSize      *caseValue
 	initVars       []types.Type
@@ -154,7 +155,8 @@ type LockObservations struct {
 // invariant is the optional check on a pointer case.
 // allowStruct must exclude types requiring implicit contract checks.
 // intrinsic identifies operations whose Go bodies omit model behavior.
-func Fixed(root, invariant *ssa.Function, globals []Global, locks LockObservations, operands OperandOrder, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
+// panicType supplies the model's replay identity for a panic payload.
+func Fixed(root, invariant *ssa.Function, globals []Global, locks LockObservations, operands OperandOrder, panicType func(types.Type) string, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if msg, ok := r.(unsupported); ok {
@@ -164,7 +166,7 @@ func Fixed(root, invariant *ssa.Function, globals []Global, locks LockObservatio
 			panic(r)
 		}
 	}()
-	e := &emitter{root: root, operands: operands, locks: locks, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
+	e := &emitter{root: root, operands: operands, panicType: panicType, locks: locks, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
 	e.setup(invariant, globals)
 	if len(e.initialLocks) > 0 && e.lanes != nil {
 		fail(root, e.lanes.at, "locks acquired in setup need fixed actor and lock identities")
@@ -197,7 +199,7 @@ func Fixed(root, invariant *ssa.Function, globals []Global, locks LockObservatio
 	// Give every import an explicit local name so namespaceMachine
 	// can move it out of the way of a type in the scenario package.
 	e.line(`import st "github.com/loov/schedtest"`)
-	if e.printf || e.assertions || e.panics || e.groupSize != nil {
+	if e.printf || e.assertions || e.groupSize != nil {
 		e.line(`import fmt "fmt"`)
 	}
 	if e.errno {
@@ -1007,6 +1009,9 @@ func (e *emitter) lower(b *body) {
 					e.line("%s=%s", arg(x), arithmetic(x, arg))
 				}
 			case *ssa.BinOp, *ssa.Convert:
+				if div, ok := ins.(*ssa.BinOp); ok && mayDivideByZero(div) {
+					e.guardDivisor(b, div, arg)
+				}
 				if add, ok := ins.(*ssa.BinOp); ok && concatenates(add) {
 					if actor {
 						e.line("if %s{s.TextLimit=true;*f=frame%sSSA{PC:-1};return}", textOverflow(add, arg), b.suffix)

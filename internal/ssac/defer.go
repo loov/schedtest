@@ -6,6 +6,33 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// A direct panic helper registered immediately before RunDefers
+// executes first. Calling it here preserves the order of earlier
+// registrations and avoids a conditional stack at the return block.
+func terminalPanic(d *ssa.Defer) bool {
+	fn, ok := d.Call.Value.(*ssa.Function)
+	if !ok || len(d.Call.Args) != 0 || len(fn.Blocks) != 1 || fn.Signature.Results().Len() != 0 {
+		return false
+	}
+	body := fn.Blocks[0].Instrs
+	if _, ok := body[len(body)-1].(*ssa.Panic); !ok {
+		return false
+	}
+	block := d.Block()
+	tail := block.Instrs[slices.Index(block.Instrs, ssa.Instruction(d))+1:]
+	if len(tail) == 1 && len(block.Succs) == 1 {
+		if _, ok := tail[0].(*ssa.Jump); ok {
+			tail = block.Succs[0].Instrs
+		}
+	}
+	if len(tail) != 2 {
+		return false
+	}
+	_, run := tail[0].(*ssa.RunDefers)
+	_, ret := tail[1].(*ssa.Return)
+	return run && ret
+}
+
 // Expand direct defers before liveness. A deferred store can park, so
 // each exit needs a fresh instruction with the operands evaluated at
 // registration. An unlock on either side must keep its place in order.

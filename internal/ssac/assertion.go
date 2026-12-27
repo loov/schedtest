@@ -3,6 +3,7 @@ package ssac
 import (
 	"fmt"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -169,6 +170,14 @@ func (e *emitter) emitAssertion(b *body, call *ssa.Call, a *assertion, arg func(
 // synthetic panics (for instance range protocol checks) are unsupported.
 func (e *emitter) planPanics(b *body) {
 	for _, ins := range b.code {
+		if div, ok := ins.(*ssa.BinOp); ok && mayDivideByZero(div) {
+			// A runtime fault would have to unwind the active stack.
+			// Only explicit panic exits run through expandDefers.
+			if b.end == 0 || b.fn.Recover != nil || len(b.scope) != 0 || !wordType(div.Type()) {
+				fail(b.fn, div, "need a nonzero divisor or an actor without defers")
+			}
+			e.panics = true
+		}
 		p, ok := ins.(*ssa.Panic)
 		if !ok || b.impossible[p.Block()] {
 			continue
@@ -178,18 +187,42 @@ func (e *emitter) planPanics(b *body) {
 			b.recordPanic(p, box.X)
 			b.omit[box] = true
 		}
-		e.panics = true
+		e.panics, e.printf = true, true
 	}
+}
+
+func mayDivideByZero(op *ssa.BinOp) bool {
+	if op.Op != token.QUO && op.Op != token.REM {
+		return false
+	}
+	d, ok := op.Y.(*ssa.Const)
+	return !ok || constant.Sign(d.Value) == 0
+}
+
+func (e *emitter) guardDivisor(b *body, div *ssa.BinOp, arg func(ssa.Value) string) {
+	text := fmt.Sprintf("%s %s: runtime error: integer divide by zero", site(div.Parent(), div.Pos()), div.Parent().Name())
+	e.line("if %s==0{s.Panic=st.NewStudyPanic(%q,%q);*f=frame%sSSA{PC:-1};return}", arg(div.Y), text, "runtime.errorString", b.suffix)
 }
 
 // Check the original use list before expanding a helper. Cloned
 // instructions keep their source position but have no new use list.
 func (b *body) panicBox(p *ssa.Panic) *ssa.MakeInterface {
 	box, ok := p.X.(*ssa.MakeInterface)
-	if b.end == 0 || !p.Pos().IsValid() || !ok || !scalar(box.X.Type()) || onlyUser(box) != p {
+	if b.end == 0 || !p.Pos().IsValid() || !ok || !panicScalar(box.X) || onlyUser(box) != p {
 		fail(p.Parent(), p, "need a direct scalar actor panic")
 	}
 	return box
+}
+
+func panicScalar(v ssa.Value) bool {
+	if scalar(v.Type()) {
+		return true
+	}
+	// Constants need no named register or import. Only format the
+	// underlying scalar when no user method can affect its text.
+	_, literal := v.(*ssa.Const)
+	n, named := types.Unalias(v.Type()).(*types.Named)
+	return literal && named && n.NumMethods() == 0 && scalar(n.Underlying())
 }
 
 func (b *body) recordPanic(p *ssa.Panic, v ssa.Value) {
@@ -202,8 +235,8 @@ func (b *body) recordPanic(p *ssa.Panic, v ssa.Value) {
 func (e *emitter) emitPanic(b *body, p *ssa.Panic, arg func(ssa.Value) string) {
 	v := b.panics[p]
 	// Canonicalize byte and rune just as the model does for replay.
-	typ := types.Typ[v.Type().(*types.Basic).Kind()]
+	typ := types.Typ[v.Type().Underlying().(*types.Basic).Kind()]
 	prefix := fmt.Sprintf("%s %s: panic: ", site(p.Parent(), p.Pos()), p.Parent().Name())
-	e.line("s.Panic=st.NewStudyPanic(%q+fmt.Sprint(%s(%s)),%q)", prefix, typ, arg(v), typ.String())
+	e.line("s.Panic=st.NewStudyPanic(%q+fmt.Sprint(%s(%s)),%q)", prefix, typ, arg(v), e.panicType(v.Type()))
 	e.line("*f=frame%sSSA{PC:-1};return", b.suffix)
 }
