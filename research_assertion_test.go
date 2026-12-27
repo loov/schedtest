@@ -3,8 +3,6 @@ package schedtest
 import (
 	"strings"
 	"testing"
-
-	"github.com/loov/schedtest/internal/ssac"
 )
 
 func TestFixedDeliverySSA(t *testing.T) {
@@ -18,7 +16,7 @@ func TestFixedAssertionSSA(t *testing.T) {
 	pkg := studyPackage(t, dir)
 	for _, name := range []string{"SharedArgs", "LateStore", "AliasArgs", "PointerArg", "HelperArg", "DynamicWidth", "Repeated"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := ssac.Fixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "assert.go:") {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "assert.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -27,7 +25,7 @@ func TestFixedAssertionSSA(t *testing.T) {
 	if _, err := analyze(fn, ModelConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	code, err := ssac.Fixed(fn)
+	code, err := studyFixed(fn)
 	if err != nil {
 		t.Fatal(err)
 	}

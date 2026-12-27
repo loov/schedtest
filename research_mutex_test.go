@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/loov/schedtest/internal/ssac"
 )
 
 func TestFixedMutexSSA(t *testing.T) {
@@ -23,7 +21,7 @@ func TestFixedMutexSSA(t *testing.T) {
 		if _, err := analyze(fn, ModelConfig{}); err != nil {
 			t.Fatal(err)
 		}
-		code, err := ssac.Fixed(fn)
+		code, err := studyFixed(fn)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -31,7 +29,7 @@ func TestFixedMutexSSA(t *testing.T) {
 	})
 	for _, name := range []string{"Conditional", "Foreign", "Double", "Try", "Lookalike", "Split", "TwiceDeferred", "OtherDefer"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := ssac.Fixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -75,7 +73,7 @@ func TestFixedMutexPlanSSA(t *testing.T) {
 		{"Reset", "newResetPlan", "resetPlanState", "", 59, 139},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, err := ssac.Fixed(pkg.Func(tc.name))
+			code, err := studyFixed(pkg.Func(tc.name))
 			if err != nil {
 				t.Fatal(err)
 			}

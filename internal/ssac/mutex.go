@@ -35,13 +35,14 @@ func (e *emitter) planMutexes(b *body) {
 		return
 	}
 	b.mutex = map[ssa.Instruction]*mutexOp{}
-	for _, v := range b.fn.FreeVars {
-		id, ok := b.captures[v]
-		if !ok || !e.mutexes[id] {
+	for _, use := range b.code {
+		if _, debug := use.(*ssa.DebugRef); debug {
 			continue
 		}
-		for _, use := range *v.Referrers() {
-			if _, debug := use.(*ssa.DebugRef); debug {
+		for _, arg := range use.Operands(nil) {
+			v := *arg
+			id, ok := b.captures[v]
+			if !ok || !e.mutexes[id] {
 				continue
 			}
 			call, ok := use.(ssa.CallInstruction)

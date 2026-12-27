@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,10 +14,39 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loov/schedtest/internal/contract"
 	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
+
+// Fixed layouts cannot yet run implicit checks on a setup object.
+// Use the model's own index, including directives on nested fields.
+func studyFixed(fn *ssa.Function) ([]byte, error) {
+	var a analysis
+	return ssac.Fixed(fn, func(n *types.Named) bool {
+		sc := a.programScopes(fn.Prog)
+		if sc.invariants()[n] != nil {
+			return false
+		}
+		order, err := sc.order()
+		if err != nil {
+			return false
+		}
+		name := contract.ClassName(n)
+		for class := range order.by {
+			if class.typ == name {
+				return false
+			}
+		}
+		for pair := range order.before {
+			if pair[0].typ == name || pair[1].typ == name {
+				return false
+			}
+		}
+		return true
+	})
+}
 
 func studyPackage(t *testing.T, dir string) *ssa.Package {
 	t.Helper()
@@ -102,11 +132,11 @@ func TestFixedSSA(t *testing.T) {
 	if _, err := analyze(fn, ModelConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	code, err := ssac.Fixed(fn)
+	code, err := studyFixed(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ssac.Fixed(pkg.Func("Unsupported")); err == nil || !strings.Contains(err.Error(), "program.go:") {
+	if _, err := studyFixed(pkg.Func("Unsupported")); err == nil || !strings.Contains(err.Error(), "program.go:") {
 		t.Fatalf("missing diagnostic: %v", err)
 	}
 	checkFixedStudy(t, dir, "check", code)
@@ -118,7 +148,7 @@ func TestFixedIndexedSSA(t *testing.T) {
 	if _, err := analyze(fn, ModelConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	code, err := ssac.Fixed(fn)
+	code, err := studyFixed(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +160,7 @@ func checkFixedGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, 
 	if _, err := analyze(fn, ModelConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	code, err := ssac.Fixed(fn)
+	code, err := studyFixed(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +301,7 @@ func TestFixedSliceSSA(t *testing.T) {
 			if _, err := analyze(fn, ModelConfig{}); err != nil {
 				t.Fatal(err)
 			}
-			src, err := ssac.Fixed(fn)
+			src, err := studyFixed(fn)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -281,7 +311,7 @@ func TestFixedSliceSSA(t *testing.T) {
 	for _, name := range []string{"Unbounded", "TooLarge", "Reinitialize", "ClearView", "BadSecond", "MapField", "EscapeField", "SaveField", "DynamicLinks"} {
 		fn := pkg.Func(name)
 		file := filepath.Base(fn.Prog.Fset.Position(fn.Pos()).Filename)
-		if _, err := ssac.Fixed(fn); err == nil || !strings.Contains(err.Error(), file+":") {
+		if _, err := studyFixed(fn); err == nil || !strings.Contains(err.Error(), file+":") {
 			t.Errorf("%s: expected source diagnostic, got %v", name, err)
 		}
 	}
@@ -293,7 +323,7 @@ func TestFixedRestoreSSA(t *testing.T) {
 	if _, err := analyze(fn, ModelConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	src, err := ssac.Fixed(fn)
+	src, err := studyFixed(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +333,7 @@ func TestFixedRestoreSSA(t *testing.T) {
 func TestFixedInitialSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/slices"
 	pkg := studyPackage(t, dir)
-	if _, err := ssac.Fixed(pkg.Func("ReassignArray")); err == nil || !strings.Contains(err.Error(), "initial.go:") {
+	if _, err := studyFixed(pkg.Func("ReassignArray")); err == nil || !strings.Contains(err.Error(), "initial.go:") {
 		t.Fatalf("missing source diagnostic: %v", err)
 	}
 	checkFixedGraph(t, dir, pkg.Func("Initial"), 5, 7, 3, 3)

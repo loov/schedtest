@@ -43,7 +43,7 @@ func (e *emitter) node(t types.Type) bool {
 // follow the register convention and are moved separately.
 func (e *emitter) nodeRoot(id int) bool {
 	p, ok := e.types[id].(*types.Pointer)
-	return id < len(e.fields) && ok && e.nodeIndex(p.Elem()) >= 0
+	return id < e.setupFields && ok && e.nodeIndex(p.Elem()) >= 0
 }
 
 func (e *emitter) nodeIndex(t types.Type) int {

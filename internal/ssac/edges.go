@@ -131,7 +131,7 @@ func (e *emitter) planEdges(b *body) {
 // Cursor fields also have integer type. They are implementation
 // details and cannot be the target of an application pointer.
 func (e *emitter) setupScalar(id int) bool {
-	return id < len(e.fields) && scalar(e.types[id])
+	return id < e.setupFields && scalar(e.types[id])
 }
 
 func (l *layout) storeEdge(b *body, x *ssa.Store, arg func(ssa.Value) string) string {

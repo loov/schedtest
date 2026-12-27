@@ -7,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -52,7 +51,7 @@ func studyFixedPackage(t *testing.T, dir string) {
 			continue
 		}
 		analyzed++
-		src, err := ssac.Fixed(fn)
+		src, err := studyFixed(fn)
 		if err != nil {
 			t.Log("rejected", err)
 			continue

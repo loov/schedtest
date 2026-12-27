@@ -98,6 +98,8 @@ func (b *body) loopLimit(v ssa.Value) (int, bool) {
 // operations that do not allocate backing storage or change its identity.
 func (b *body) repeatable(ins ssa.Instruction) bool {
 	switch x := ins.(type) {
+	case *ssa.FieldAddr:
+		return b.omit[x]
 	case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.IndexAddr:
 		return true
 	case *ssa.BinOp, *ssa.Convert:

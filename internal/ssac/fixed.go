@@ -25,6 +25,9 @@ type emitter struct {
 	channels       map[int]*channel
 	channelInit    map[*ssa.MakeChan]bool
 	ops            []*communication
+	allowStruct    func(*types.Named) bool
+	records        records
+	setupFields    int
 	fields         map[ssa.Value]int
 	types          []types.Type
 	headers        []*viewCell
@@ -60,6 +63,7 @@ type body struct {
 	omit        map[ssa.Instruction]bool
 	impossible  map[*ssa.BasicBlock]bool
 	fn          *ssa.Function
+	records     records
 	captures    map[ssa.Value]int
 	views       map[ssa.Value]*viewCell
 	site        string
@@ -95,7 +99,8 @@ func fail(fn *ssa.Function, ins ssa.Instruction, reason string) {
 // Fixed accepts bounded actor groups with scalar values,
 // bounded arrays and slices, and individually allocated nodes. The
 // caller has checked the scenario signature and model reachability.
-func Fixed(root *ssa.Function) (src []byte, err error) {
+// allowStruct must exclude types requiring implicit contract checks.
+func Fixed(root *ssa.Function, allowStruct func(*types.Named) bool) (src []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if msg, ok := r.(unsupported); ok {
@@ -105,8 +110,9 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 			panic(r)
 		}
 	}()
-	e := &emitter{root: root, fields: make(map[ssa.Value]int)}
+	e := &emitter{root: root, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
 	e.setup()
+	e.setupFields = len(e.types)
 	for _, b := range e.groups {
 		e.flow(b)
 	}
@@ -205,12 +211,20 @@ func (e *emitter) setup() {
 				fail(fn, x, "named channel")
 			}
 			e.channelInit[x] = false
+		case *ssa.FieldAddr:
+			if !e.records.bind(x, e.fields) {
+				fail(fn, x, "unknown setup field owner")
+			}
 		case *ssa.Alloc:
 			t := x.Type().(*types.Pointer).Elem()
 			if isMutex(t) {
 				e.fields[x] = len(e.types)
 				e.mutexes[len(e.types)] = true
 				e.types = append(e.types, t)
+				continue
+			}
+			if _, ok := t.Underlying().(*types.Struct); ok {
+				e.records[x] = e.record(x, t)
 				continue
 			}
 			switch t := t.(type) {
@@ -257,11 +271,15 @@ func (e *emitter) setup() {
 			if len(args) < 2 {
 				fail(fn, x, "unknown setup call")
 			}
-			b := &body{captures: map[ssa.Value]int{}, views: map[ssa.Value]*viewCell{}}
+			b := &body{omit: map[ssa.Instruction]bool{}, records: records{}, captures: map[ssa.Value]int{}, views: map[ssa.Value]*viewCell{}}
 			switch c := args[len(args)-1].(type) {
 			case *ssa.MakeClosure:
 				b.fn = c.Fn.(*ssa.Function)
 				for i, v := range c.Bindings {
+					if r := e.records[v]; r != nil {
+						b.records[b.fn.FreeVars[i]] = r
+						continue
+					}
 					if r, ok := views.cells[v]; ok {
 						b.views[b.fn.FreeVars[i]] = r
 						continue

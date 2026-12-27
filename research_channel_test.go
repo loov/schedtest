@@ -4,8 +4,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/loov/schedtest/internal/ssac"
 )
 
 // TestStudyChannelSchedules records the scheduling semantics a compiled
@@ -54,12 +52,12 @@ func TestFixedChannelLimitsSSA(t *testing.T) {
 	pkg := studyPackage(t, dir)
 	for _, name := range []string{"Both", "CloseFirst", "Twice", "Later", "Rebind", "Alias", "Missing", "Pointers"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := ssac.Fixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
-	code, err := ssac.Fixed(pkg.Func("Stuck"))
+	code, err := studyFixed(pkg.Func("Stuck"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +70,7 @@ func TestFixedChannelReplaySSA(t *testing.T) {
 	if _, err := analyze(fn, ModelConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	code, err := ssac.Fixed(fn)
+	code, err := studyFixed(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +82,7 @@ func TestFixedPanicSSA(t *testing.T) {
 	pkg := studyPackage(t, dir)
 	for _, name := range []string{"PointerPanic", "NilPanic", "BoxedPanic", "RecoverPanic"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := ssac.Fixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "panic.go:") {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "panic.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -95,7 +93,7 @@ func TestFixedPanicSSA(t *testing.T) {
 			if _, err := analyze(fn, ModelConfig{}); err != nil {
 				t.Fatal(err)
 			}
-			code, err := ssac.Fixed(fn)
+			code, err := studyFixed(fn)
 			if err != nil {
 				t.Fatal(err)
 			}

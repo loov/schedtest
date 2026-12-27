@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/loov/schedtest/internal/gosource"
-	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -184,7 +183,7 @@ func TestStudyBenchmarks(t *testing.T) {
 				}
 			case "fixed", "reserved", "dispatch":
 				start := time.Now()
-				src, err := ssac.Fixed(pkg.Func(target.name))
+				src, err := studyFixed(pkg.Func(target.name))
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -46,7 +46,6 @@ func (e *emitter) planActorCalls(b *body) {
 		}
 		if b.assertions == nil {
 			b.assertions = map[ssa.Instruction]*assertion{}
-			b.omit = map[ssa.Instruction]bool{}
 		}
 		a.args = b.assertionArgs(call)
 		b.assertions[call] = &a
@@ -190,9 +189,6 @@ func (e *emitter) planPanics(b *body) {
 		}
 		if b.panics == nil {
 			b.panics = map[ssa.Instruction]ssa.Value{}
-		}
-		if b.omit == nil {
-			b.omit = map[ssa.Instruction]bool{}
 		}
 		b.panics[p] = box.X
 		b.omit[box] = true

@@ -52,6 +52,7 @@ func (e *emitter) flow(b *body) {
 			}
 		}
 	}
+	b.bindFields()
 	e.planChannels(b)
 	e.planActorCalls(b)
 	e.planPanics(b)

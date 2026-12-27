@@ -3,8 +3,6 @@ package schedtest
 import (
 	"strings"
 	"testing"
-
-	"github.com/loov/schedtest/internal/ssac"
 )
 
 func TestFixedLoopSSA(t *testing.T) {
@@ -19,7 +17,7 @@ func TestFixedLoopSSA(t *testing.T) {
 	t.Run("updates", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("updates"), 71, 118, 52, 140) })
 	for _, name := range []string{"unlimited", "descending", "overBudget", "skipIncrement", "skipTest", "changing", "allocating", "wrapping", "growingText", "division", "writeHelper", "capturedHelper", "helperBudget"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := ssac.Fixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "control_test.go:") {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "control_test.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
