@@ -1,6 +1,7 @@
 package ssac
 
 import (
+	"go/constant"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -14,6 +15,49 @@ type invocation struct {
 	ordered     map[*ssa.BasicBlock][]ssa.Instruction
 	loops       []backEdge
 	first, last map[*ssa.BasicBlock]*ssa.BasicBlock
+}
+
+// A constant guard can keep a callback with an unsupported body
+// unreachable. Follow the entire path to a return before removing any
+// branches. Keep instructions before each test, including side effects.
+func (g *invocation) straight(args map[ssa.Value]ssa.Value) ([]ssa.Instruction, int) {
+	if len(g.blocks) == 1 {
+		return g.code(g.blocks[0]), 0
+	}
+	if len(g.loops) != 0 {
+		return nil, 0
+	}
+	var body []ssa.Instruction
+	block := g.blocks[0]
+	for removed := 0; ; removed++ {
+		code := g.code(block)
+		if _, ok := code[0].(*ssa.Phi); ok {
+			return nil, 0
+		}
+		last := code[len(code)-1]
+		body = append(body, code[:len(code)-1]...)
+		switch x := last.(type) {
+		case *ssa.Return:
+			return append(body, last), removed
+		case *ssa.Jump:
+			block = block.Succs[0]
+		case *ssa.If:
+			c, ok := x.Cond.(*ssa.Const)
+			if !ok {
+				c, ok = args[x.Cond].(*ssa.Const)
+			}
+			if !ok || c.Value == nil || c.Value.Kind() != constant.Bool {
+				return nil, 0
+			}
+			if constant.BoolVal(c.Value) {
+				block = block.Succs[0]
+			} else {
+				block = block.Succs[1]
+			}
+		default:
+			return nil, 0
+		}
+	}
 }
 
 // OperandOrder supplies the model's evaluation order for calls and

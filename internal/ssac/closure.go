@@ -13,6 +13,68 @@ func scalarLocal(v ssa.Value) bool {
 	return ok && scalar(a.Type().(*types.Pointer).Elem())
 }
 
+// A callback parameter can be forwarded through other helpers. Keep
+// the original target so each call sees the same captured cells. The
+// ordinary call checks still apply when the callback actually runs.
+func (p *expansion) callback(v ssa.Value) bool {
+	if p.closures[v] != nil || p.targets[v] != nil {
+		return true
+	}
+	fn, ok := v.(*ssa.Function)
+	return ok && fn.Pkg == p.e.root.Pkg && len(fn.FreeVars) == 0
+}
+
+// SSA spills a callback parameter when a nested closure captures it.
+// Each invocation gets its own binding. A direct load can recover the
+// target, but neither a later assignment nor an alias may escape.
+type callbackCell struct {
+	ssa.Value
+	init   *ssa.Store
+	target ssa.Value
+}
+
+func (p *expansion) callbackParam(x *ssa.Alloc, args map[ssa.Value]ssa.Value) *callbackCell {
+	if _, ok := x.Type().(*types.Pointer).Elem().Underlying().(*types.Signature); !ok || x.Block() != x.Parent().Blocks[0] {
+		return nil
+	}
+	var init *ssa.Store
+	for _, use := range *x.Referrers() {
+		if store, ok := use.(*ssa.Store); ok && store.Addr == x {
+			if init != nil || store.Block() != x.Block() {
+				return nil
+			}
+			init = store
+		}
+	}
+	if init == nil {
+		return nil
+	}
+	param, ok := init.Val.(*ssa.Parameter)
+	if !ok || !p.callback(args[param]) {
+		return nil
+	}
+	for _, use := range *x.Referrers() {
+		if use == init {
+			continue
+		}
+		switch u := use.(type) {
+		case *ssa.DebugRef:
+			continue
+		case *ssa.UnOp:
+			if u.Op != token.MUL {
+				return nil
+			}
+		case *ssa.MakeClosure:
+		default:
+			return nil
+		}
+		if !before(init, use) {
+			return nil
+		}
+	}
+	return &callbackCell{Value: x, init: init, target: args[param]}
+}
+
 // Only direct calls may consume a known closure. Bind cells, not
 // their current contents, so later stores are visible to every call.
 func (p *expansion) closure(x *ssa.MakeClosure) {
@@ -21,6 +83,9 @@ func (p *expansion) closure(x *ssa.MakeClosure) {
 		fail(p.fn, x, "need a local actor closure")
 	}
 	for _, v := range x.Bindings {
+		if _, ok := v.(*callbackCell); ok {
+			continue
+		}
 		_, shared := p.captures[v]
 		if !scalarLocal(v) && p.actorCells[v] == nil && !shared && p.records[v] == nil {
 			fail(p.fn, x, "unsupported closure cell")

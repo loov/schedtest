@@ -222,7 +222,7 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 		if scalar(arg.Type()) {
 			continue
 		}
-		if _, col := p.observer.columns[arg]; col || p.handles[arg] != nil || p.copies[arg] != nil || p.end != 0 && scalarLocal(arg) {
+		if _, col := p.observer.columns[arg]; col || p.handles[arg] != nil || p.copies[arg] != nil || p.end != 0 && (scalarLocal(arg) || p.callback(arg)) {
 			bound = true
 			continue
 		}
@@ -347,6 +347,11 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 				p.elided[p.block]++
 				return
 			}
+			if cell := p.callbackParam(x, args); cell != nil {
+				args[x] = cell
+				p.elided[p.block]++
+				return
+			}
 			if p.unusedReceiver(x) {
 				args[x] = x
 				p.elided[p.block]++
@@ -399,6 +404,11 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.UnOp:
+			if cell, ok := args[x.X].(*callbackCell); ok && x.Op == token.MUL {
+				args[x] = cell.target
+				p.elided[p.block]++
+				return
+			}
 			if x.Op == token.MUL && p.actorCells[args[x.X]] != nil {
 				args[x] = p.fn.Params[0]
 				p.elided[p.block]++
@@ -441,6 +451,10 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.Store:
+			if cell, ok := args[x.Addr].(*callbackCell); ok && cell.init == x {
+				p.elided[p.block]++
+				return
+			}
 			if cell := cells[x.Addr]; cell != nil {
 				cell.block, cell.value = x.Block(), subst(x.Val)
 				p.elided[p.block]++
@@ -516,8 +530,8 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	}
 	p.expandLaneRange(g, args, emit)
 	scan = p.orderedScan(g, args)
-	if len(g.blocks) == 1 {
-		body := g.code(g.blocks[0])
+	if body, removed := g.straight(args); body != nil {
+		p.elided[p.block] += removed
 		ret, ok := body[len(body)-1].(*ssa.Return)
 		if !ok {
 			fail(p.fn, call, "need a returning helper")
