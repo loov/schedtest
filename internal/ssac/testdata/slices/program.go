@@ -124,3 +124,23 @@ func Reinitialize(s *st.Scenario) {
 	s.Go("writer", func(*st.Actor) { *p = 4 })
 	p = &data[1]
 }
+
+// Identity reaches the same step with all backing elements zero.
+// The only difference between the two frames is which array q addresses.
+func Identity(s *st.Scenario) {
+	var same bool
+	var value int
+	var done bool
+	s.Go("owner", func(a *st.Actor) {
+		data := make([]int, 1, 2)
+		n := a.Choose("capacity", 2)
+		other := append(data[:1:1+n], 0)
+		p, q := &data[0], &other[0]
+		a.Step("compare")
+		same = p == q
+		*p = 7
+		value = *q
+		done = true
+	})
+	s.Invariant(func() bool { return !done || same == (value == 7) })
+}

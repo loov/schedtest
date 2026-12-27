@@ -46,7 +46,7 @@ func TestShared(t *testing.T) {
 	for _, tc := range []struct {
 		setup  func(*st.Scenario)
 		verify bool
-	}{{Grow, false}, {Capture, false}, {Observe, true}, {Overlap, true}, {Direct, true}, {Offset, true}} {
+	}{{Grow, false}, {Capture, false}, {Observe, true}, {Identity, true}, {Overlap, true}, {Direct, true}, {Offset, true}} {
 		m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
 		if err != nil {
 			t.Fatal(err)
@@ -56,6 +56,19 @@ func TestShared(t *testing.T) {
 			if err != nil || !got.Complete {
 				t.Fatal(reduction, got, err)
 			}
+		}
+	}
+}
+
+func TestIdentity(t *testing.T) {
+	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}} {
+		m, err := cfg.Compile(Identity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := m.Explore(st.Options{})
+		if err != nil || !got.Complete || got.States != 5 || got.Steps != 5 || got.Runs != 2 {
+			t.Fatal(got, err)
 		}
 	}
 }

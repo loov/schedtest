@@ -194,10 +194,16 @@ func guardRunners(t *testing.T, over map[string]string) {
 
 func TestFixedSliceSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/slices"
+	// go test ./... skips testdata. Run the reference searches before
+	// installing the guards that disable the existing runners.
+	t.Run("Model", func(t *testing.T) {
+		studyRun(t, dir, "go", "test", "-count=1", ".")
+	})
 	pkg := studyPackage(t, dir)
 	for _, tc := range []struct{ name, fixture string }{
 		{"Grow", "slices"}, {"Overlap", "overlap"}, {"Direct", "direct"},
 		{"Offset", "offset"}, {"Capture", "capture"}, {"Observe", "observe"},
+		{"Identity", "identity"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
