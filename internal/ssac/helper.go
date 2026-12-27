@@ -259,6 +259,18 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			c.Bindings = slices.Clone(x.Bindings)
 			copyIns = &c
+		case *ssa.MakeInterface:
+			if _, ok := onlyUser(x).(*ssa.Panic); !ok {
+				fail(fn, x, "unsupported boxed helper value")
+			}
+			p.elided[p.block]++
+			return
+		case *ssa.Panic:
+			box := p.panicBox(x)
+			c := *x
+			p.recordPanic(&c, subst(box.X))
+			p.emit(&c)
+			return
 		case *ssa.Send:
 			c := *x
 			copyIns = &c

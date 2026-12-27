@@ -51,3 +51,65 @@ func RecoverPanic(s *st.Scenario) {
 		panic(1)
 	})
 }
+
+func panicAt(a *st.Actor, n int) int {
+	switch n {
+	case 1:
+		panic(n)
+	case 2:
+		panic("1")
+	case 3:
+		panic(byte(n))
+	case 4:
+		panic(uint64(1 << 63))
+	case 5:
+		panic(a.Step("here"))
+	case 6:
+		panic(rune(-1))
+	}
+	return n
+}
+
+func HelperPanic(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("run", func(a *st.Actor) {
+		n := a.Choose("payload", 7)
+		mu.Lock()
+		defer mu.Unlock()
+		if panicAt(a, n) != 0 {
+			panic("bad return")
+		}
+	})
+}
+
+func closurePanic(a *st.Actor, n int) {
+	f := func() {
+		if n != 0 {
+			panic(n)
+		}
+	}
+	if n == 5 {
+		a.Step("here")
+	}
+	f()
+}
+
+func ClosurePanic(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("run", func(a *st.Actor) {
+		n := a.Choose("payload", 7)
+		mu.Lock()
+		defer mu.Unlock()
+		closurePanic(a, n)
+	})
+}
+
+func panicPointer(n int) {
+	if n != 0 {
+		panic(&n)
+	}
+}
+
+func helperPointerPanic(s *st.Scenario) {
+	s.Go("run", func(a *st.Actor) { panicPointer(a.Choose("payload", 2)) })
+}

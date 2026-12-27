@@ -183,24 +183,37 @@ func (e *emitter) planPanics(b *body) {
 		if !ok || b.impossible[p.Block()] {
 			continue
 		}
-		box, ok := p.X.(*ssa.MakeInterface)
-		if b.end == 0 || !p.Pos().IsValid() || !ok || !scalar(box.X.Type()) || onlyUser(box) != p {
-			fail(b.fn, p, "need a direct scalar actor panic")
+		if b.panics[p] == nil {
+			box := b.panicBox(p)
+			b.recordPanic(p, box.X)
+			b.omit[box] = true
 		}
-		if b.panics == nil {
-			b.panics = map[ssa.Instruction]ssa.Value{}
-		}
-		b.panics[p] = box.X
-		b.omit[box] = true
 		e.panics = true
 	}
+}
+
+// Check the original use list before expanding a helper. Cloned
+// instructions keep their source position but have no new use list.
+func (b *body) panicBox(p *ssa.Panic) *ssa.MakeInterface {
+	box, ok := p.X.(*ssa.MakeInterface)
+	if b.end == 0 || !p.Pos().IsValid() || !ok || !scalar(box.X.Type()) || onlyUser(box) != p {
+		fail(p.Parent(), p, "need a direct scalar actor panic")
+	}
+	return box
+}
+
+func (b *body) recordPanic(p *ssa.Panic, v ssa.Value) {
+	if b.panics == nil {
+		b.panics = map[ssa.Instruction]ssa.Value{}
+	}
+	b.panics[p] = v
 }
 
 func (e *emitter) emitPanic(b *body, p *ssa.Panic, arg func(ssa.Value) string) {
 	v := b.panics[p]
 	// Canonicalize byte and rune just as the model does for replay.
 	typ := types.Typ[v.Type().(*types.Basic).Kind()]
-	prefix := fmt.Sprintf("%s %s: panic: ", site(b.fn, p.Pos()), b.fn.Name())
+	prefix := fmt.Sprintf("%s %s: panic: ", site(p.Parent(), p.Pos()), p.Parent().Name())
 	e.line("s.Panic=st.NewStudyPanic(%q+fmt.Sprint(%s(%s)),%q)", prefix, typ, arg(v), typ.String())
 	e.line("*f=frame%sSSA{PC:-1};return", b.suffix)
 }
