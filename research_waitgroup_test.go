@@ -32,5 +32,7 @@ func TestFixedWaitGroupSSA(t *testing.T) {
 
 func TestFixedWaitGroupModelSSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	checkFixedGraph(t, dir, studyPackage(t, dir).Func("lostUpdate"), 8, 13, 6, 6)
+	pkg := studyPackage(t, dir)
+	t.Run("Dependencies", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("TestDependencies").AnonFuncs[4], 4, 5, 2, 2) })
+	t.Run("LostUpdate", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("lostUpdate"), 8, 13, 6, 6) })
 }
