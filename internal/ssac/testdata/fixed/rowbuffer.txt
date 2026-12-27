@@ -1,0 +1,116 @@
+package rowbuffer
+
+import (
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+// The model starts before each method's first lock. The saved plan
+// starts at that lock. The plan also combines the last reader's two
+// broadcasts and unlock. Record the reader that still holds the lock
+// in the model after copying the final row.
+type transferKey struct {
+	plan      transferState
+	entered   uint8
+	finishing int // actor ID plus one
+}
+
+func (s transferKey) step(p st.Machine[transferState], id int) (transferKey, int) {
+	if s.entered&(1<<id) == 0 {
+		s.entered |= 1 << id
+		return s, 1
+	}
+	if s.finishing != 0 {
+		// Other actors can still enter above. None can acquire the
+		// mutex until the reader broadcasts and returns.
+		if s.finishing != id+1 {
+			return s, 0
+		}
+		s.finishing = 0
+		return s, 1
+	}
+	label, n := p.Offer(s.plan, id)
+	if n != 1 {
+		return s, n
+	}
+	before := s.plan.World.next
+	s.plan = p.Resume(s.plan, st.Choice{Actor: id, Label: label})
+	if before < rows && s.plan.World.next == rows {
+		s.finishing = id + 1
+	}
+	return s, 1
+}
+
+func TestTransferGraph(t *testing.T) {
+	p := newTransfer().Machine
+	g, err := p.Explore(st.Options{})
+	if err != nil || !g.Complete || g.States != 775 || g.Steps != 2350 || g.Runs != 1576 {
+		t.Fatal(g, err)
+	}
+	for _, interpret := range []bool{false, true} {
+		m, err := (st.ModelConfig{Interpret: interpret}).Compile(transferSSA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Actors != 4 || p.Actors != m.Actors {
+			t.Fatal(p.Actors, m.Actors)
+		}
+		initial := transferKey{plan: p.Initial}
+		queue := []st.ModelState{m.Initial}
+		forward := map[st.ModelState]transferKey{m.Initial: initial}
+		reverse := map[transferKey]st.ModelState{initial: m.Initial}
+		worlds := map[transferState]bool{}
+		var entries, finishes, steps, terminals int
+		for i := 0; i < len(queue); i++ {
+			a := queue[i]
+			b := forward[a]
+			worlds[b.plan] = true
+			if err := check(b.plan.World); err != nil {
+				t.Fatal(b, err)
+			}
+			start := steps
+			for id := range m.Actors {
+				label, n := m.Offer(a, id)
+				next, count := b.step(p, id)
+				if n != count || n > 1 {
+					t.Fatal(b, id, label, n, count, m.Site(a, id))
+				}
+				if n == 0 {
+					continue
+				}
+				if b.entered != next.entered {
+					entries++
+				} else if b.finishing != 0 {
+					finishes++
+				}
+				steps++
+				after := m.Resume(a, st.Choice{Actor: id, Label: label})
+				if err := m.Check(after); err != nil {
+					t.Fatal(b, err)
+				}
+				if old, ok := forward[after]; ok {
+					if old != next {
+						t.Fatal("model merged distinct plan states", old, next)
+					}
+					continue
+				}
+				if old, ok := reverse[next]; ok {
+					t.Fatal("plan merged distinct model states", old, after, next)
+				}
+				forward[after], reverse[next] = next, after
+				queue = append(queue, after)
+			}
+			if start == steps {
+				terminals++
+				if m.Terminal(a) != nil || p.Terminal(b.plan) != nil || b.plan.World.output != expected {
+					t.Fatal(a, b)
+				}
+			}
+		}
+		// The graph walk includes the initial state. Explore counts successors.
+		if len(queue) != 1388 || steps != 4332 || len(worlds) != g.States+1 || entries != 734 || finishes != 8 || terminals != 1 {
+			t.Fatal(interpret, len(queue), steps, len(worlds), entries, finishes, terminals)
+		}
+	}
+}
