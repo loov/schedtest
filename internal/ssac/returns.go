@@ -50,7 +50,9 @@ func (p *expansion) fieldsOf(v ssa.Value) []ssa.Value {
 func (p *expansion) localRecord(ins ssa.Instruction) bool {
 	switch x := ins.(type) {
 	case *ssa.Alloc:
-		if x.Heap {
+		// compareLane already bound the fields of its literal. Leave
+		// that allocation and its uses to the lane comparison.
+		if x.Heap || p.omit[x] {
 			return false
 		}
 		st := p.flatRecord(x.Type().(*types.Pointer).Elem())
