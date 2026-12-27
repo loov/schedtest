@@ -215,6 +215,32 @@ for the overlay with empty Go caches and eight logical CPUs. These
 exclude source generation. The first process including an audited
 symmetric compact search took 2.15 ms and 2.36 ms respectively.
 
+## Callback comparison
+
+The [160 samples](callback-samples.csv) compare CallbackCollect with
+the Collect plan at d10bd821. Times are medians in microseconds per
+search. The ratio is the median of the compiled time divided by the
+plan time within each round. The last column applies to both machines.
+
+| Search | Plan | Callback | Ratio | Upper 95% | B / allocs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full copy | 268.9 | 269.2 | 1.0013 | 1.0027 | 366,492 / 39 |
+| Full compact | 255.6 | 251.5 | 0.9781 | 0.9877 | 135,976 / 92 |
+| Symmetric copy | 339.7 | 340.7 | 1.0019 | 1.0038 | 215,804 / 82 |
+| Symmetric compact | 357.2 | 357.2 | 1.0005 | 1.0013 | 193,048 / 138 |
+
+All four upper bounds meet the [study tolerance](../compiled-overlay.md#5-retire-both-backends)
+for this workload. Full compact was fastest on both machines. Benchstat
+measured a 1.60% saving there (p < 0.001) and a 0.29% slowdown for
+symmetric copy (p = 0.001). The other two differences were inconclusive.
+Step counts, bytes and allocations matched in every sample.
+
+With an empty Go build cache per child, one build took 9.34 s for the
+plan and 8.98 s for the compiled callback. The first process including
+an audited symmetric compact search took 2.30 ms and 2.40 ms respectively.
+The builds used GOMAXPROCS=6 and excluded source loading and generation.
+Other tests ran concurrently, so these one-off costs are approximate.
+
 ## Private record comparison
 
 LockedCollect holds each worker's contribution in a nested field.
@@ -327,6 +353,28 @@ rounds for 20 rounds per series.
 Use benchstat and the [paired bootstrap](mutexes.md#reproduction).
 Profile full/compact and symmetric/copy separately with a three-second
 benchmark interval and the Go test CPU and memory profile flags.
+
+For the callback comparison, build with SCHEDTEST_STUDY_LANES=callbacks
+in the first command above. Add SCHEDTEST_STUDY_COLD=1 for cold child
+builds. The timing series used the same Go version, machine, CPU 12,
+GOMAXPROCS=1 and 200 ms target as the worker rows. The last race tests
+overlapped the start of sampling on other cores. From the lanes package
+directory, use the following commands with the absolute output path.
+
+```sh
+bench=$(find "$out" -maxdepth 1 -type d -name 'bench-*')
+for round in $(seq 1 20); do
+  modes="plan fixed"
+  if [ $((round % 2)) = 0 ]; then modes="fixed plan"; fi
+  for mode in $modes; do
+    GOMAXPROCS=1 GOMEMLIMIT=4GiB taskset -c 12 \
+      "$bench/CallbackCollect.$mode.test" -test.run='^$' \
+      -test.bench='^BenchmarkStudyCallbackCollect$' -test.benchmem \
+      -test.benchtime=200ms >> "$bench/$mode.txt"
+  done
+done
+benchstat "$bench/plan.txt" "$bench/fixed.txt"
+```
 
 For the channel comparison use the same machine and Go version.
 Build both backends from 6c4186ad using the following command.
