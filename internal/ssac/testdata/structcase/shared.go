@@ -18,3 +18,59 @@ func SharedReturns(s *st.Scenario) {
 		return 0 <= x && x <= 3 && (y == 0 || y-x == 1 || y-x == 3)
 	})
 }
+
+// A recursive edge assigns the next parameter registers in parallel.
+// Returning reads each frame's own first argument.
+func swapDepth(a *st.Actor, depth, x, y int) int {
+	if depth == 0 {
+		a.Step("leaf")
+		return x
+	}
+	n := swapDepth(a, depth-1, y, x)
+	a.Step("unwind")
+	return 10*n + x
+}
+
+func SwapDepths(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		if swapDepth(a, 3, 1, 2) != 2121 {
+			panic("wrong arguments")
+		}
+	})
+}
+
+// The final expansion moves the prefix before its depth guard into
+// the parent block. Sharing that block would execute this step twice.
+func beforeGuard(a *st.Actor, n int) int {
+	a.Step("before")
+	if n == 0 {
+		return 1
+	}
+	return 1 + beforeGuard(a, n-1)
+}
+
+func GuardPrefix(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		if beforeGuard(a, 1) != 2 {
+			panic("wrong count")
+		}
+	})
+}
+
+func sumDepth(a *st.Actor, n int) int {
+	if n == 0 {
+		a.Step("leaf")
+		return 0
+	}
+	sum := sumDepth(a, n-1)
+	a.Step("add")
+	return sum + n
+}
+
+func DeepSum(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		if sumDepth(a, 16) != 136 {
+			panic("lost a frame")
+		}
+	})
+}

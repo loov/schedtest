@@ -70,6 +70,7 @@ type body struct {
 	predicate   bool
 	calls       []*continuation
 	callerSlots map[ssa.Value]bool
+	stack       *frameStack
 	shared      map[*ssa.BasicBlock]*ssa.BasicBlock
 	blocks      []*ssa.BasicBlock
 	elided      map[*ssa.BasicBlock]int

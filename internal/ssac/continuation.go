@@ -37,6 +37,10 @@ func (b *body) planCallerSlots(e *emitter) {
 		return
 	}
 	b.callerSlots = make(map[ssa.Value]bool)
+	if b.stack != nil {
+		b.stack.plan(b)
+		return
+	}
 	if b.shared != nil {
 		for _, c := range b.calls {
 			for _, v := range b.vals {
@@ -64,7 +68,11 @@ func (e *emitter) callerType(b *body) {
 	if len(b.calls) == 0 {
 		return
 	}
-	e.line("type caller%sSSA struct{PC int", b.suffix)
+	if b.stack != nil {
+		b.stack.declare(e, b)
+	} else {
+		e.line("type caller%sSSA struct{PC int", b.suffix)
+	}
 	for _, v := range b.vals {
 		if b.callerSlots[v] {
 			e.line("%s %s", b.names[v], b.layout.frameType(v))
@@ -125,26 +133,34 @@ func (e *emitter) returnDispatch(b *body) {
 	if len(b.calls) == 0 {
 		return
 	}
+	if b.stack != nil {
+		b.stack.pop(e, b)
+		return
+	}
 	e.line("deliver: switch caller.PC{")
 	for _, c := range b.calls {
 		e.line("case %d:", c.landing.Index)
 		for _, v := range c.saved {
 			e.line("%s=caller.%s", b.names[v], b.names[v])
 		}
-		for i, slot := range b.merges[c.landing] {
-			name := b.names[slot]
-			e.line("%s=returned%d", name, i)
-			// A discarded tuple has no Extract to track its address.
-			if _, ok := b.layout.refs[slot]; ok {
-				e.line("a%s=areturned%d", name, i)
-			}
-		}
 		// Each recursive expansion has a fixed parent. Restore its
 		// return PC even when it returns without another suspension.
 		if c.parent != nil {
 			e.line("caller.PC=%d", c.parent.landing.Index)
 		}
-		e.line("goto B%d", c.landing.Index)
+		e.land(b, c)
 	}
 	e.line(`}; panic("invalid return continuation")`)
+}
+
+func (e *emitter) land(b *body, c *continuation) {
+	for i, slot := range b.merges[c.landing] {
+		name := b.names[slot]
+		e.line("%s=returned%d", name, i)
+		// A discarded tuple has no Extract to track its address.
+		if _, ok := b.layout.refs[slot]; ok {
+			e.line("a%s=areturned%d", name, i)
+		}
+	}
+	e.line("goto B%d", c.landing.Index)
 }

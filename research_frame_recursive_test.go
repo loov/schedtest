@@ -12,6 +12,9 @@ func TestStudyRecursiveFrames(t *testing.T) {
 	}{
 		{"structcase", "Recursion", "descend", 61, 75, 15, 15},
 		{"structcase", "Trees", "twiceRec", 5, 5, 1, 1},
+		{"structcase", "SwapDepths", "swapDepth", 5, 5, 1, 1},
+		{"structcase", "DeepSum", "sumDepth", 18, 18, 1, 1},
+		{"structcase", "GuardPrefix", "beforeGuard", 3, 3, 1, 1},
 		{"dynamic", "recursiveFrames", "nested", 10, 13, 4, 4},
 		{"dynamic", "handoffFrames", "receiveAt", 14, 23, 10, 18},
 		{"dynamic", "closedFrames", "receiveAt", 4, 5, 2, 2},
@@ -21,6 +24,16 @@ func TestStudyRecursiveFrames(t *testing.T) {
 			pkg := studyPackage(t, dir)
 			fn := pkg.Func(tc.name)
 			code := frameCode(t, fn, pkg.Func(tc.helper))
+			if tc.name == "DeepSum" || tc.name == "Recursion" {
+				inline := fixedWithModel(t, fn)
+				t.Logf("Go source with model adapter: %d bytes inline, %d bytes explicit", len(inline), len(code))
+				if tc.name == "DeepSum" && len(code) >= len(inline) {
+					t.Fatal("shared recursive body should shrink the deep expansion")
+				}
+			}
+			if tc.name == "Recursion" {
+				checkFixedStudy(t, dir, "stack", code)
+			}
 			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 		})
 	}
