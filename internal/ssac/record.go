@@ -6,8 +6,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// A setup struct has a stable address. Resolve field paths to world
-// slots once so every use shares the slot's journal and access mask.
+// Setup structs and nested arrays have stable addresses. Resolve field
+// and row paths once so every use shares a journal and access mask.
 type record struct {
 	fields    []*record
 	slot, end int // contiguous world slots [slot,end)
@@ -35,12 +35,43 @@ func (e *emitter) record(at ssa.Instruction, t types.Type) *record {
 		}
 		r.end = len(e.types)
 		return r
-	} else if a, ok := t.(*types.Array); !word && !scalar(t) && (!ok || a.Len() == 0 || a.Len() > 1<<16 || !scalar(a.Elem())) {
-		fail(e.root, at, "unsupported shared field "+t.String())
+	} else if !word && !scalar(t) {
+		a, ok := t.(*types.Array)
+		if !ok || !scalarArray(a) {
+			fail(e.root, at, "unsupported shared field "+t.String())
+		}
+		if !scalar(a.Elem()) {
+			r := &record{slot: len(e.types)}
+			for range a.Len() {
+				r.fields = append(r.fields, e.record(at, a.Elem()))
+			}
+			r.end = len(e.types)
+			return r
+		}
 	}
 	id := len(e.types)
 	e.types = append(e.types, t)
 	return &record{slot: id, end: id + 1}
+}
+
+// Charge the array limit across all dimensions before allocating any
+// row slots. Each innermost array keeps its ordinary scalar backing.
+func scalarArray(a *types.Array) bool {
+	limit := int64(1 << 16)
+	for {
+		if a.Len() == 0 || a.Len() > limit {
+			return false
+		}
+		if scalar(a.Elem()) {
+			return true
+		}
+		limit /= a.Len()
+		row, ok := a.Elem().(*types.Array)
+		if !ok {
+			return false
+		}
+		a = row
+	}
 }
 
 type records map[ssa.Value]*record
@@ -50,13 +81,29 @@ func (r records) bind(x *ssa.FieldAddr, slots map[ssa.Value]int) bool {
 	if parent == nil {
 		return false
 	}
-	field := parent.fields[x.Field]
+	r.bindChild(x, parent.fields[x.Field], slots)
+	return true
+}
+
+func (r records) bindRow(x *ssa.IndexAddr, slots map[ssa.Value]int) bool {
+	parent := r[x.X]
+	if parent == nil {
+		return false
+	}
+	i, ok := staticIndex(x.Index)
+	if !ok || i >= len(parent.fields) {
+		fail(x.Parent(), x, "need a constant row index in bounds")
+	}
+	r.bindChild(x, parent.fields[i], slots)
+	return true
+}
+
+func (r records) bindChild(x ssa.Value, field *record, slots map[ssa.Value]int) {
 	if field.fields != nil {
 		r[x] = field
 	} else {
 		slots[x] = field.slot
 	}
-	return true
 }
 
 // SSA often builds a composite literal in a temporary and then copies

@@ -52,7 +52,7 @@ func (s *setup) bindCase(param *ssa.Parameter) {
 			}
 			return
 		case *types.Array:
-			if scalar(x.Elem()) && x.Len() > 0 && x.Len() <= 1<<16 {
+			if scalarArray(x) {
 				return
 			}
 		case *types.Basic:
@@ -143,6 +143,12 @@ func (s *setup) storeCase(x ssa.Instruction, addr ssa.Value, v *caseValue) {
 				store(v.field(i), child.slot, child)
 			}
 		case *types.Array:
+			if r != nil && r.fields != nil {
+				for i, child := range r.fields {
+					store(v.element(i), child.slot, child)
+				}
+				return
+			}
 			s.charge(x, int(t.Len()))
 			for i := range int(t.Len()) {
 				s.initialize(setupView{field: id, low: i, element: true}, v.element(i))

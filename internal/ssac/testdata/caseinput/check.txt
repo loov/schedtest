@@ -36,8 +36,22 @@ func expectedConditional(x input) (maxGot, runs int) {
 	}
 }
 
+func grids() []grid {
+	var cases []grid
+	for n := 1; n <= 3; n++ {
+		for limit := 2; limit <= 7; limit++ {
+			cases = append(cases, grid{Cells: [2][3]int{{1, n, 2}, {2, 3, 1}}, Limit: limit})
+		}
+	}
+	return cases
+}
+
+func expectedGrid(x grid) (maxGot, runs int) {
+	return x.Cells[0][1] + x.Cells[1][1] + 1, 12
+}
+
 func TestCompiled(t *testing.T) {
-	for _, x := range inputs() {
+	for _, x := range casesSSA() {
 		initial := x
 		maxGot, runs := expectedSSA(x)
 		m, err := machineSSA(&x)
@@ -61,7 +75,7 @@ func TestCompiled(t *testing.T) {
 }
 
 func TestCompare(t *testing.T) {
-	for _, x := range inputs() {
+	for _, x := range casesSSA() {
 		f, err := machineSSA(&x)
 		if err != nil {
 			t.Fatal(x, err)

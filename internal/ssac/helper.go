@@ -80,6 +80,11 @@ func (p *expansion) emit(ins ssa.Instruction) {
 	case *ssa.MakeClosure:
 		p.closure(x)
 		return
+	case *ssa.IndexAddr:
+		if p.records.bindRow(x, p.captures) {
+			p.elided[p.block]++
+			return
+		}
 	case *ssa.FieldAddr:
 		if p.records.bind(x, p.captures) {
 			p.elided[p.block]++
@@ -322,6 +327,9 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.Field:
+			c := *x
+			copyIns = &c
+		case *ssa.IndexAddr:
 			c := *x
 			copyIns = &c
 		case *ssa.FieldAddr:

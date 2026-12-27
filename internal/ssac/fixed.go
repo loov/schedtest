@@ -308,6 +308,10 @@ func (s *setup) emit(ins ssa.Instruction) {
 				return
 			}
 		}
+		if a, ok := types.Unalias(t).(*types.Array); ok && !scalar(a.Elem()) && scalarArray(a) {
+			e.records[x] = e.record(x, a)
+			return
+		}
 		a, ok := t.(*types.Array)
 		if ok && s.laneArray(x, a) {
 			return
@@ -348,6 +352,9 @@ func (s *setup) emit(ins ssa.Instruction) {
 			e.viewInstruction(&s.views, ins)
 		}
 	case *ssa.IndexAddr:
+		if e.records.bindRow(x, e.fields) {
+			return
+		}
 		e.viewInstruction(&s.views, ins)
 		r := s.views.values[x]
 		if a := s.arrays[r.field]; a != nil {
