@@ -17,6 +17,7 @@ func Change(s *st.Scenario, want int) {
 func Responses(s *st.Scenario) {
 	x := 0
 	s.Invariant(func() bool { return x <= 2 })
+	s.Eventually(func() bool { return x == 1 })
 	s.LeadsTo("start", always, func() bool { return x != 0 })
 	s.LeadsTo("finish", func() bool { return x == 1 }, func() bool { return x == 2 })
 	s.Go("change", func(a *st.Actor) {

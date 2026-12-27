@@ -27,6 +27,11 @@ func TestStudyTransitionAllocs(t *testing.T) {
 		{"selectcase", "DeferredHelper", 18},
 		{"selectcase", "AtomicClose", 26},
 		{"caseinput", "Drain", 18},
+		{"selectcase", "Initial", 5},
+		{"selectcase", "Disabled", 5},
+		{"setupcallback", "CapturedLoop", 21},
+		{"setupcallback", "PollTwice", 7},
+		{"progress", "Responses", 2},
 	} {
 		t.Run(tc.setup, func(t *testing.T) {
 			dir := "internal/ssac/testdata/" + tc.pkg

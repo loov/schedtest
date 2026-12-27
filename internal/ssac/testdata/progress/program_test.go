@@ -45,6 +45,10 @@ func TestProgress(t *testing.T) {
 			t.Fatal(m.Responses)
 		}
 		checkProgress(t, m, st.Options{}, false)
+		checkProgress(t, m, st.Options{Auto: true}, false)
+		if _, err := m.Explore(st.Options{Reduction: st.ReductionPartialOrder, Verify: true}); err == nil {
+			t.Fatal("progress search accepted a reduction")
+		}
 		end := &m.Responses[1]
 		then := end.Then
 		end.Then = func(st.ModelState) bool { return false }

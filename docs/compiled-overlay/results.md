@@ -590,13 +590,14 @@ go test -count=1 -run '^Test(RunTestMutations|Fixed(Condition|RecordResults|Muta
 
 The [allocation study](../../research_transition_test.go) first finds
 all reachable states. It then calls Offer for every actor in each
-state, Resume for each choice and Check where available. Each pass
-visits all transitions, including those that lead to an already known
+state, Resume for each choice and Check where available. It calls
+Eventually and both halves of each response on every source state
+that has those checks. Each pass visits all transitions, including those that lead to an already known
 state. The [test](../../internal/ssac/testdata/fixed/transitions.txt)
 checks the step count and measures 25 passes with testing.AllocsPerRun.
 The build disables both older runners.
 
-On linux/amd64 and linux/386 with Go 1.27.5, all six machines measured
+On linux/amd64 and linux/386 with Go 1.27.5, all eleven machines measured
 zero heap allocations per pass. The table gives the size of one copied
 snapshot and the number of transitions in a pass. Drain reserves room
 for 64 messages even though the input selects capacity one.
@@ -609,6 +610,11 @@ for 64 messages even though the input selects capacity one.
 | DeferredHelper | 96 | 72 | 18 |
 | AtomicClose | 96 | 68 | 26 |
 | Drain with a case input | 648 | 600 | 18 |
+| Initial | 88 | 68 | 5 |
+| Disabled | 56 | 36 | 5 |
+| CapturedLoop | 48 | 24 | 21 |
+| PollTwice | 56 | 44 | 7 |
+| Responses | 16 | 8 | 2 |
 
 This measurement excludes setup, graph discovery, the public state
 ID table, search and failure reporting. It leaves the cost of copying
