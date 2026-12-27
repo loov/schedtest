@@ -24,17 +24,17 @@ func (p *expansion) callback(v ssa.Value) bool {
 	return ok && fn.Pkg == p.e.root.Pkg && len(fn.FreeVars) == 0
 }
 
-// SSA spills a callback parameter when a nested closure captures it.
-// Each invocation gets its own binding. A direct load can recover the
-// target, but neither a later assignment nor an alias may escape.
-type callbackCell struct {
+// SSA spills captured parameters into cells. Keep the original callback,
+// slice or element pointer when even nested closures only read the cell.
+// A write through the pointer still updates the backing array.
+type parameterCell struct {
 	ssa.Value
 	init   *ssa.Store
 	target ssa.Value
 }
 
-func (p *expansion) callbackParam(x *ssa.Alloc, args map[ssa.Value]ssa.Value) *callbackCell {
-	if _, ok := x.Type().(*types.Pointer).Elem().Underlying().(*types.Signature); !ok || x.Block() != x.Parent().Blocks[0] {
+func (p *expansion) capturedParam(x *ssa.Alloc, args map[ssa.Value]ssa.Value) *parameterCell {
+	if x.Block() != x.Parent().Blocks[0] {
 		return nil
 	}
 	var init *ssa.Store
@@ -50,10 +50,22 @@ func (p *expansion) callbackParam(x *ssa.Alloc, args map[ssa.Value]ssa.Value) *c
 		return nil
 	}
 	param, ok := init.Val.(*ssa.Parameter)
-	if !ok || !p.callback(args[param]) {
+	if !ok {
 		return nil
 	}
-	for _, use := range *x.Referrers() {
+	target := args[param]
+	element := p.end != 0 && p.e.lanes == nil && p.elementOperand(target)
+	if !element && !p.callback(target) {
+		return nil
+	}
+	if !onlyReadsCell(x, init) {
+		return nil
+	}
+	return &parameterCell{Value: x, init: init, target: target}
+}
+
+func onlyReadsCell(v ssa.Value, init *ssa.Store) bool {
+	for _, use := range *v.Referrers() {
 		if use == init {
 			continue
 		}
@@ -62,17 +74,23 @@ func (p *expansion) callbackParam(x *ssa.Alloc, args map[ssa.Value]ssa.Value) *c
 			continue
 		case *ssa.UnOp:
 			if u.Op != token.MUL {
-				return nil
+				return false
 			}
 		case *ssa.MakeClosure:
+			fn := u.Fn.(*ssa.Function)
+			for i, binding := range u.Bindings {
+				if binding == v && !onlyReadsCell(fn.FreeVars[i], nil) {
+					return false
+				}
+			}
 		default:
-			return nil
+			return false
 		}
-		if !before(init, use) {
-			return nil
+		if init != nil && !before(init, use) {
+			return false
 		}
 	}
-	return &callbackCell{Value: x, init: init, target: args[param]}
+	return true
 }
 
 // Only direct calls may consume a known closure. Bind cells, not
@@ -83,7 +101,7 @@ func (p *expansion) closure(x *ssa.MakeClosure) {
 		fail(p.fn, x, "need a local actor closure")
 	}
 	for _, v := range x.Bindings {
-		if _, ok := v.(*callbackCell); ok {
+		if _, ok := v.(*parameterCell); ok {
 			continue
 		}
 		_, shared := p.captures[v]

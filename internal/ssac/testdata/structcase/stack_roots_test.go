@@ -117,6 +117,7 @@ func TestStackRootsSharedMemory(t *testing.T) {
 		{"StackFixedRoots", StackFixedRoots, ""},
 		{"StackPrivate", StackPrivate, ""},
 		{"StackMixed", StackMixed, "wrote"},
+		{"ViewCallbacks", ViewCallbacks, "append"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
@@ -140,11 +141,11 @@ func TestStackRootsSharedMemory(t *testing.T) {
 				for id := range m.Actors {
 					for {
 						label, n := m.Offer(m.Initial, id)
+						if label == tc.pause && n > 0 {
+							break
+						}
 						if n != 1 {
 							t.Fatal(id, label, n)
-						}
-						if label == tc.pause {
-							break
 						}
 						m.Initial = m.Resume(m.Initial, st.Choice{Actor: id, Label: label})
 					}

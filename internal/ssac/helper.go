@@ -391,7 +391,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 				p.elided[p.block]++
 				return
 			}
-			if cell := p.callbackParam(x, args); cell != nil {
+			if cell := p.capturedParam(x, args); cell != nil {
 				args[x] = cell
 				p.elided[p.block]++
 				return
@@ -461,7 +461,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.UnOp:
-			if cell, ok := args[x.X].(*callbackCell); ok && x.Op == token.MUL {
+			if cell, ok := args[x.X].(*parameterCell); ok && x.Op == token.MUL {
 				args[x] = cell.target
 				p.elided[p.block]++
 				return
@@ -508,7 +508,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.Store:
-			if cell, ok := args[x.Addr].(*callbackCell); ok && cell.init == x {
+			if cell, ok := args[x.Addr].(*parameterCell); ok && cell.init == x {
 				p.elided[p.block]++
 				return
 			}

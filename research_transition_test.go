@@ -63,6 +63,7 @@ func TestStudyFrameAllocs(t *testing.T) {
 		{"FrameAddresses", "orderElements", 9},
 		{"ReturnElement", "pausedElement", 4},
 		{"ReturnMoved", "pausedElement", 36},
+		{"ViewCallbacks", "pausedElement", 122},
 		{"FreshCells", "freshCell", 9},
 		{"PublishCell", "freshCell", 28},
 	} {

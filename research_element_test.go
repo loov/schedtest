@@ -33,8 +33,8 @@ func TestFixedElementBoundarySSA(t *testing.T) {
 	// in both go test builds that exercise RunTest.
 	studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(StructShared|PublishedShared)$", ".")
 	guardBoundary(t, map[string]string{})
-	out := studyRun(t, dir, "go", "test", "-count=1", "-v", "-run", "^Test(CaseArguments|PublishedElements)$", ".")
-	if strings.Count(out, "schedtest: compiled SSA runner") != 2 {
+	out := studyRun(t, dir, "go", "test", "-count=1", "-v", "-run", "^Test(CaseArguments|PublishedElements|ViewCallbacks)$", ".")
+	if strings.Count(out, "schedtest: compiled SSA runner") != 3 {
 		t.Fatal(out)
 	}
 }
