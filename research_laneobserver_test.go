@@ -36,6 +36,7 @@ func TestFixedLaneObserverSSA(t *testing.T) {
 		{"Sum", 15, 31, 17, 20, 11, 20, -1},
 		{"SumThree", 35, 94, 60, 120, 17, 36, -1},
 		{"RangeSum", 35, 94, 60, 120, 17, 36, -1},
+		{"RepeatedRange", 23, 50, 28, 66, 17, 33, -1},
 		{"ReverseSum", 15, 31, 17, 20, 11, 20, -1},
 		{"MixedSum", 16, 36, 21, 24, 16, 36, 0},
 		{"RepeatedSum", 13, 27, 15, 20, 13, 27, 1},

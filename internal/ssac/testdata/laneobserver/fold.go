@@ -69,3 +69,34 @@ func OtherGlobal(s *st.Scenario) {
 		return largest
 	})
 }
+
+// A worker can change the total between the two choices.
+func RepeatedRange(s *st.Scenario) {
+	slots := make([]int, 2)
+	for id := range worker(2) {
+		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
+	}
+	s.Go("reader", func(a *st.Actor) {
+		for range 2 {
+			a.Choose("sum", total(slots)+1)
+		}
+	})
+	st.Lanes(s, 0, slots)
+}
+
+// The outer loop alone fits the budget. Counting every row on
+// every iteration takes the reader over the limit before it pauses.
+func RangeBudget(s *st.Scenario) {
+	slots := make([]int, 16)
+	for id := range worker(16) {
+		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
+	}
+	s.Go("reader", func(a *st.Actor) {
+		n := 0
+		for range 10000 {
+			n += countZero(slots)
+		}
+		a.Choose("seen", n+1)
+	})
+	st.Lanes(s, 0, slots)
+}

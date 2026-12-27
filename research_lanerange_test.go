@@ -34,6 +34,11 @@ func TestFixedLaneRangeSSA(t *testing.T) {
 
 	const dir = "internal/ssac/testdata/laneobserver"
 	pkg := studyPackage(t, dir)
+	t.Run("RangeBudget", func(t *testing.T) {
+		if _, err := studyFixed(pkg.Func("RangeBudget")); err == nil || !strings.Contains(err.Error(), "fold.go:") || !strings.Contains(err.Error(), "instruction budget") {
+			t.Fatalf("missing budget diagnostic: %v", err)
+		}
+	})
 	t.Run("CountZero", func(t *testing.T) {
 		fn := pkg.Func("CountZero")
 		checkFixedGraph(t, dir, fn, 15, 37, 23, 28)

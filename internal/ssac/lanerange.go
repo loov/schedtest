@@ -240,8 +240,15 @@ func (p *expansion) expandLaneRange(g *invocation, args map[ssa.Value]ssa.Value,
 	for _, ins := range before {
 		emit(ins)
 	}
-	// Even an early exit may visit every row.
-	p.observer.rows = uint64(1)<<p.e.lanes.n - 1
+	// Charge the original loop at this call site. Even an early
+	// exit may visit every row, and an outer loop can repeat it.
+	n := p.e.lanes.n
+	cost := 2 + (n+1)*len(test) + n*len(step)
+	if len(body.Succs) == 2 {
+		cost += n * len(g.code(body.Succs[0]))
+	}
+	p.elided[p.block] += cost - 1 // the fold itself costs one
+	p.observer.rows = uint64(1)<<n - 1
 	p.code = append(p.code, f)
 	args[f.laneResult] = f
 	if store != nil {

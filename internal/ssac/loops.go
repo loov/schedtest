@@ -100,7 +100,7 @@ func (b *body) loopLimit(v ssa.Value) (int, bool) {
 // operations that do not allocate backing storage or change its identity.
 func (b *body) repeatable(ins ssa.Instruction) bool {
 	switch x := ins.(type) {
-	case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.IndexAddr:
+	case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.IndexAddr, *laneFold:
 		return true
 	case *ssa.FieldAddr, *ssa.Alloc, *ssa.MakeInterface:
 		return b.omit[x]
@@ -189,7 +189,7 @@ func (edge backEdge) retry(b *body, loop map[*ssa.BasicBlock]bool) bool {
 // Multiply visit counts only for blocks inside each natural loop. This
 // accounts for nested loops without multiplying unrelated loops.
 func (b *body) checkLoops() {
-	if len(b.loops) == 0 {
+	if len(b.loops) == 0 && b.observer.rows == 0 {
 		return
 	}
 	const budget = 1 << 20
