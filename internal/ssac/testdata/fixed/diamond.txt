@@ -29,7 +29,7 @@ func TestCompiled(t *testing.T) {
 			if s.W4 != 1 || s.W6 != 1 || s.W8 != 1 || left.F1.base != 6 || right.F1.base != 4 || left.F2.base != 8 || left.F2 != right.F2 || child.F0 != 7 {
 				t.Fatal(step, s)
 			}
-			if step == 0 && (s.W2.base != 9 || s.W9[0].base != 4) || step == 1 && s.W9[0] != (addrSSA{}) {
+			if step == 0 && (s.W2.addr.base != 9 || s.W9[0].base != 4) || step == 1 && s.W9[0] != (addrSSA{}) {
 				t.Fatal(step, s)
 			}
 		} else if s.W1 != 11 || s.W4 != 0 || s.W6 != 0 || s.W8 != 0 || s.W3[0] != (node0SSA{}) || s.W5[0] != (node0SSA{}) || s.W7[0] != (node0SSA{}) {
