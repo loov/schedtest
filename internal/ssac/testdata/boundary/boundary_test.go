@@ -83,3 +83,39 @@ func TestGroup(t *testing.T) {
 		}
 	})
 }
+
+func TestMain(m *testing.M) {
+	if os.Getenv("BOUNDARY_MASK") == "missing" && os.Getenv("SCHEDTEST_SSA_RESULT") != "" {
+		os.Exit(0)
+	}
+	code := m.Run()
+	if os.Getenv("BOUNDARY_MASK") == "cleanup" && os.Getenv("SCHEDTEST_SSA_RESULT") != "" {
+		os.Exit(0)
+	}
+	os.Exit(code)
+}
+
+func TestResult(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		switch os.Getenv("BOUNDARY_MASK") {
+		case "cleanup":
+			t.Cleanup(func() { t.Error("cleanup failure") })
+		case "skip":
+			t.Skip("intentional skip")
+		case "scenario":
+			st.Check(t, func(s *st.Scenario) {
+				s.Go("panic", func(a *st.Actor) { a.Step("before"); panic("boundary panic") })
+			}, st.Options{})
+		case "duplicate":
+			st.Check(t, first(), st.Options{})
+		}
+	})
+}
+
+// Two literal setup functions with the same source position must
+// never silently select the other one's machine.
+func first() func(*st.Scenario) {
+	a, b := func(s *st.Scenario) { s.Go("a", func(*st.Actor) {}) }, func(s *st.Scenario) { s.Go("b", func(*st.Actor) {}) }
+	_ = b
+	return a
+}

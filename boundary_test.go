@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,5 +68,41 @@ func TestChildFilter(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Errorf("%q: got %q, %v, want %q", tc.pattern, got, err, tc.want)
 		}
+	}
+}
+
+func TestRunTestExternal(t *testing.T) {
+	// Keep the runner traps in both builds, even though the second
+	// go command also needs its own overlay for the generated files.
+	edits := map[string]string{}
+	guardRunners(t, edits)
+	data, err := json.Marshal(map[string]any{"Replace": edits})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "overlay.json")
+	studyWrite(t, path, data)
+	t.Setenv("GOFLAGS", os.Getenv("GOFLAGS")+" \"-overlay="+path+"\"")
+	out, err := testBoundary(t, "-tags=boundarytag", "-run", "^Test(External|Tagged)$", ".")
+	if err != nil || strings.Count(out, "schedtest: compiled SSA runner") != 2 {
+		t.Fatal(err, out)
+	}
+}
+
+func TestRunTestResult(t *testing.T) {
+	for _, tc := range []struct{ mode, want string }{
+		{"missing", "compiled test TestResult failed"},
+		{"cleanup", "cleanup failure"},
+		{"skip", "--- SKIP: TestResult"},
+		{"scenario", "boundary panic"},
+		{"duplicate", "put each scenario on its own line"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			t.Setenv("BOUNDARY_MASK", tc.mode)
+			out, err := testBoundary(t, "-run", "^TestResult$", ".")
+			if (err == nil) != (tc.mode == "skip") || !strings.Contains(out, tc.want) {
+				t.Fatal(err, out)
+			}
+		})
 	}
 }
