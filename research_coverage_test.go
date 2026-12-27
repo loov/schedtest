@@ -64,7 +64,7 @@ func studyFixedPackage(t *testing.T, dir string, params int) {
 		}
 		src, err := studyFixed(fn)
 		if err != nil {
-			t.Log("rejected", err)
+			t.Logf("rejected (setup blocks %d) %v", len(fn.Blocks), err)
 			continue
 		}
 		t.Run(fn.String(), func(t *testing.T) {

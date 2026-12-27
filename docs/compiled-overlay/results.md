@@ -389,8 +389,18 @@ on linux/amd64. Of the 168 that passed default analysis, **8 built with
 fixed storage**. All eight came from internal/modeltest. The seven from
 9f81656a still build, including addTwo, a pointer case with an array
 and an invariant. The new one is the inline setup in TestCases that
-uses the input as its worker count. None of the 36 analyzed multi-block
-setups built.
+uses the input as its worker count. None of the 37 analyzed multi-block
+setups built. Those include 36 in internal/modeltest and the dining
+philosophers example, which uses an array of mutexes and an optional
+channel with input-dependent capacity.
+
+The survey logs the setup block count with each rejection. Of those
+37 setups, three stopped inside an input-dependent branch. The branches
+in scripted and TestNativeCleanupOrder change actor registration order.
+TestNativeImplicitSwitch also allocates state on one arm. Seven other
+setups stopped at storage for context.Context or context.CancelFunc.
+Each rejection gives only the first obstacle. For example, scripted
+also uses named choices, a goroutine and a timer.
 
 This survey selects functions by signature. It includes negative tests
 and setups whose second parameter is a linear history. A build does
