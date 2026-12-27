@@ -77,13 +77,16 @@ func RunTest(t *testing.T, body func(*testing.T)) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), binary, args...)
-	cmd.Dir = startDir
-	cmd.Env = append(cmd.Environ(), boundaryResult+"="+result)
-	cmd.WaitDelay = time.Second
 	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	err = proctree.Run(cmd)
+	ctx := t.Context()
+	err = proctree.RunBinary(ctx, func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, binary, args...)
+		cmd.Dir = startDir
+		cmd.Env = append(cmd.Environ(), boundaryResult+"="+result)
+		cmd.WaitDelay = time.Second
+		cmd.Stdout, cmd.Stderr = &out, &out
+		return cmd
+	})
 	state, readErr := os.ReadFile(result)
 	if err != nil || readErr != nil || string(state) != "pass" && string(state) != "skip" {
 		t.Fatalf("schedtest: compiled test %s failed (%v, result %q)\n%s", t.Name(), err, state, &out)
