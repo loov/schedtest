@@ -45,6 +45,25 @@ the chosen variant on resume.
   Its buffer has zero payload words. A receive still commits the
   transfer and supplies the comma-ok result.
 
+## Causes and waits
+
+For direct sends and receives on one setup channel, the generated
+machine can [replay a failed path](../../ssa_history.go) to explain
+each step. It tracks the preceding step of the same actor, handoffs,
+the writer of the queue length and the writers of the occupied slots.
+A dequeue shifts the contents, so it depends on every occupied slot.
+A full-buffer handoff replaces the tail without changing the length.
+These records live only during replay.
+
+The [comparison](../../internal/ssac/testdata/fixed/queuehistory.txt)
+walks every prefix for two sends and two receives at capacities zero,
+one and two. It checks causes, wakeups and outstanding wait reasons.
+Replaying the same events twice must preserve the causal edges
+and record each wakeup only once. The typed machine names the resource `channel`. The model includes its
+heap address. The proof excludes selects, closes, helper calls,
+checks, other shared fields and private addressable memory. Unsupported
+layouts leave the history callback unset.
+
 ## Initial buffers and disabled cases
 
 Setup can [fill and close a channel](../../research_initialchannel_test.go)

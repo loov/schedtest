@@ -186,6 +186,21 @@ with replaced callbacks. The ID table belongs to that machine and
 can grow as those operations discover states. An edited machine loses
 the generated compact mutation path.
 
+[Storage accounting](../../internal/ssac/testdata/boundary/storage_test.go)
+and `MaxBytes` use the same ID table as manual stepping. Each entry
+counts two copies of the fixed-size snapshot, one in the slice and
+one as a map key, plus the ID. The estimate excludes spare capacity,
+map overhead and string backing storage. A normal typed search does
+not populate this table.
+
+[Entry reduction](../../internal/ssac/entry.go) can move an actor's
+first step to the front when that step just parks at a plain mutex
+acquisition or a choice with a constant count. The proof requires
+the gate to be the first instruction and the entry to have no reads
+or writes. It excludes checks, channels, shared lanes and moving
+roots. When the proof is unavailable or a caller changes a relevant
+callback or the initial state, the search explores all starts.
+
 ## Progress, coverage and scripts
 
 [Progress checks](../../research_progress_test.go) use the same
@@ -229,6 +244,20 @@ failures have separate outcomes. The binary size includes test code,
 diagnostics and the traps. It illustrates the
 cost of linking every supported setup for a package even if only one
 test runs.
+
+At `25b91a71`, the binary with 1,315 registrations took 142,212,351
+bytes. The expanded selection runs 43 invocations including individual
+mutation and dependency subtests, concurrent searches, case inputs
+and [channel wait histories](channels.md#causes-and-waits). Of these,
+25 check ordinary success, 16 check a violation and two check
+rejection. All must pass their original assertions. A parent test
+that ran without the requested subtest cannot satisfy the inventory.
+
+[History during replay](../../internal/ssac/testdata/boundary/history_test.go)
+also works for storage and checkpoint searches that use state IDs.
+Verification resolves history before wrapping Check and Terminal to
+record visited states. Changing the initial state, Offer or Resume
+invalidates the generated history. A caller-supplied History still runs.
 
 ```sh
 SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 20m -count=1 -v \

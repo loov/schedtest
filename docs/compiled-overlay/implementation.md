@@ -1,9 +1,12 @@
 # Implementation plan for one compiled SSA backend
 
-**The next step is to share one emitted helper across call sites.**
-A suspended helper now returns an element address through ordinary
-`go test` with both old runners disabled. The [caller frame study](calls.md#explicit-caller-frames)
-still duplicates the helper blocks and increases the saved state.
+**The next step is to track movable roots in suspended stack frames.**
+The [caller frame study](calls.md#explicit-caller-frames) shares a
+scalar helper across call sites and can run a bounded recursive
+helper with one emitted body. The stack reduces generated source
+size but adds 16 bytes to the amd64 Recursion snapshot over inline.
+Ordinary `go test` can now run a helper that returns a fresh scalar
+address with both old runners disabled.
 Keep the small typed machines fast while removing the requirement that
 the compiler know every actor, allocation and call frame in advance.
 
@@ -31,7 +34,7 @@ checks and native projection still need integration.
 The baseline below is `bc282780` on `research/compiled-ssa`. The
 [first parallel changes](#first-four-changes) raised ordinary builds
 from 178 to [180](results.md#how-many-setups-can-use-typed-snapshots)
-and guarded test executions from 11 to [13](boundary.md#progress-coverage-and-scripts).
+and guarded test executions from 11 to [43](boundary.md#progress-coverage-and-scripts).
 All 18 case-input builds still pass.
 The surveys used Go 1.27.5 on linux/amd64. Keep the two populations
 separate and compare individual cases when the corpus changes.
@@ -96,8 +99,8 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON and guarded test results, including missing tests and skips | Add configuration and seed coverage beyond the default fixtures |
-| [Calls](calls.md#explicit-caller-frames) | One explicit caller frame in the study, returned element pointers and publication in ordinary `RunTest` | Share one emitted helper across call sites, then stack multiple frames |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, individual guarded subtests, case inputs and reductions | Add seeded tests and nondefault model configurations |
+| [Calls](calls.md#explicit-caller-frames) | Shared scalar helper PCs and a bounded recursive stack in the study, fresh scalar pointers in `RunTest` | Preserve pointer identity through collection while a recursive call is parked |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Literal named choices, numeric replay and ambiguity checks | Enable the remaining configuration modes and dynamic tables |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, shortest differences for three channel programs and the row buffer | Resolve unmatched schedules in D and collect paired timings on an idle machine |
 
@@ -161,6 +164,14 @@ describe the intended scope of each change.
    deferred operation that blocks using the [frame fixtures](../../internal/ssac/testdata/dynamic/frames_test.go).
    Keep the inline path for proven small calls. Exceeding call depth or
    the instruction budget must produce the existing limitation.
+
+   The scalar stack now passes the single-site recursion check. Next
+   pass an element pointer through two recursive frames, suspend at the
+   leaf and publish another allocation to trigger collection. On each
+   return, write through the saved pointer and observe the change
+   through the original view. Restore the leaf, replay with the opposite
+   publication order and compare the graph and live roots with both
+   model modes. Recheck snapshot size and transition allocations.
 3. **Add snapshot-owned storage.** Start with a captured scalar that
    escapes a helper. Give references allocation identity and offset.
    Keep the visited key immutable and comparable. Start with a full-copy
@@ -421,7 +432,7 @@ SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 25m -count=1 -v -run '^TestStudyFixe
 SCHEDTEST_STUDY_COVERAGE=cases go test -timeout 25m -count=1 -v -run '^TestStudyFixedCoverage$' .
 SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 20m -count=1 -v -run '^TestStudyFixedPackage$' .
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudy(Transition|Frame)Allocs$' .
-go test -count=1 -run '^Test(StudyDynamic|StudyExplicitFrames|StudyMatchedSchedules|StudyRowBufferSchedules|StudyChannelSchedules)$' .
+go test -count=1 -run '^Test(StudyDynamic|StudyExplicitFrames|StudySharedReturns|StudyFrameResults|StudyRecursiveFrames|FixedCellResultsSSA|StudyMatchedSchedules|StudyRowBufferSchedules|StudyChannelSchedules)$' .
 go test -count=1 -run '^FuzzRunnerAgreement$' ./internal/modeltest
 go test ./...
 go test -race . ./internal/modeltest

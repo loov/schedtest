@@ -16,7 +16,7 @@ return slot takes one input from each incoming edge. Parallel moves
 preserve swaps. The original SSA and its dominator tree remain available
 to check back edges. Expanded bodies count toward the loop budget.
 
-The program counter at a pause identifies the caller chain. A saved
+On the inline path the program counter identifies the caller chain. A saved
 frame needs only the live values at that point. Each scalar type has
 as many fields as its peak live count. The same field may hold a
 different register at the next pause. A fresh frame literal clears
@@ -82,8 +82,16 @@ pointer and its backing and offset. In ReturnElement the saved view
 reads 9 on either branch. The current slice reads 7 after growth
 and 9 without growth. ReturnMoved publishes two arrays at one site.
 Collection can move an array while the pointer is in the helper or
-after it has returned. An unproven address, including a nil alternative
-or a pointer to a private scalar cell, still prevents compilation.
+after it has returned.
+
+The [scalar cell tests](../../research_cells_test.go) cover pointers to
+fresh helper locals. A private cell gets a backing slot with offset
+zero. Returning its address materializes the pointer and the backing
+identity together. Two calls to the same generic function must return
+distinct cells. Two results referring to the same local must stay
+aliases. Publishing a cell gives it a relocatable address so collection
+can follow a saved pointer. Borrowed scalar arguments, a nil alternative
+and repeated allocation at the same loop site still need support.
 
 [Publication tests](../../research_publish_result_test.go) follow
 returned addresses into shared variables and pointer arrays. When the
@@ -106,7 +114,19 @@ effects. The [generated caller frame](../../internal/ssac/continuation.go)
 keeps the return block and live caller operands separately from the
 helper's temporaries. Movable references stay in the shared roots so
 collection can update them. Each return supplies its result to a common
-switch that resumes the selected caller.
+switch that resumes the selected caller. The [result tests](../../research_frame_results_test.go)
+cover scalars, element addresses and record fields in one or more
+return slots, including discarded results.
+
+For [scalar helpers](../../internal/ssac/shared.go) with direct Step and
+Choose calls, the compiler can now emit one body for several invocations
+in an actor. It binds even literal arguments to parameter registers.
+The helper PC identifies the suspension and the caller PC identifies
+the return block. The compiler retains separate paths for liveness,
+instruction charges and effect analysis. A shared PC includes writes
+on every possible return. The [SharedReturns test](../../internal/ssac/testdata/fixed/shared.txt)
+checks both PCs, the delivered values and the access mask of a step
+that writes different variables at its two destinations.
 
 FramedCalls calls the same helper twice. The second call must preserve
 the first result and the caller's original choice. Both the explicit
@@ -115,22 +135,56 @@ transitions and eight schedules. The study also checks a loop, both
 append branches in ReturnElement, relocation in ReturnMoved and a panic
 after suspension. A missing target fails the build.
 
+[Bounded recursion](../../research_frame_recursive_test.go) has two
+forms. With one actor call, one scalar self call and a depth guard at
+entry, a [typed stack](../../internal/ssac/stack.go) saves the live
+values across the self call. Each level returns to the same block.
+The depth proof sets the stack capacity. Entry moves the parameters in
+parallel, so an argument swap works. Return clears the popped slot
+to keep dead values out of state comparisons. The [stack test](../../internal/ssac/testdata/fixed/stack.txt)
+checks the same PC at three depths on the way down and again on the
+way up. [StackWrite](../../internal/ssac/testdata/fixed/stackwrite.txt)
+checks that a recursive return and a competing actor both declare
+their writes to the same field.
+
+Other recursive helpers still use separate expansions with a known
+parent return PC. The tests cover two recursive calls in one expression,
+deferred changes to named results, a handoff and a closed channel.
+GuardPrefix pauses before the depth comparison. The compiler moves
+that prefix into the caller of the final specialized expansion.
+Sharing that block would run the pause twice.
+
+At `dcf196dc` on linux/amd64, shared recursion reduced the generated
+Go source for Recursion from 6,915 to 4,964 bytes. DeepSum, with 16
+recursive calls, fell from 19,423 to 3,609 bytes. Both measurements
+include the same model adapter. Analysis still expands each depth and
+the existing call and instruction budgets apply.
+
 The [allocation check](../../research_transition_test.go) uses the
 same discovery and 25 measured passes as the [transition study](results.md#do-transitions-allocate).
 With Go 1.27.5 on Linux both layouts took zero allocations per measured
-pass. The explicit frame made every key larger. Sizes include padding.
+pass. Reusing the caller's fields outside the helper cut FramedCalls
+from 88 to 72 bytes on amd64. Sharing the recursive body increased
+Recursion from 80 to 88 bytes compared with separate explicit
+expansions. Sizes include padding.
 
 | Scenario | Steps | Inline amd64 bytes | Explicit amd64 bytes | Inline 386 bytes | Explicit 386 bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| FramedCalls | 36 | 64 | 88 | 32 | 44 |
-| ReturnElement | 4 | 72 | 88 | 40 | 52 |
+| FramedCalls | 36 | 64 | 72 | 32 | 36 |
+| Recursion | 75 | 72 | 88 | 36 | 44 |
+| DeepSum | 18 | 168 | 192 | 84 | 96 |
+| Multi | 23 | 56 | 64 | 28 | 32 |
+| Records | 14 | 72 | 80 | 36 | 40 |
+| FrameAddresses | 9 | 80 | 96 | 48 | 52 |
+| ReturnElement | 4 | 72 | 80 | 40 | 44 |
 | ReturnMoved | 36 | 144 | 160 | 80 | 88 |
+| FreshCells | 9 | 72 | 88 | 40 | 44 |
+| PublishCell | 28 | 112 | 128 | 60 | 68 |
 
-Only the study requests an explicit frame. It handles one level of
-direct calls returning a scalar or an element pointer. The compiler
-still emits distinct helper blocks for each invocation. Sharing those
-blocks, a variable-depth stack and general heap storage remain open.
-Ordinary `RunTest` uses the inline path.
+Only the study requests explicit frames. Ordinary `RunTest` uses
+the inline path. Sharing recursive helpers with several return
+destinations, tracing movable roots on the stack and handling general
+heap storage remain open.
 
 ## Returning a record
 
@@ -164,10 +218,20 @@ and termination. Selected counts follow.
 
 | Scenario | Compiled states | Transitions | Exhaustive schedules |
 | --- | ---: | ---: | ---: |
+| FramedCalls | 29 | 36 | 8 |
+| SharedReturns | 35 | 35 | 8 |
 | Multi | 20 | 23 | 4 |
+| FrameAddresses | 7 | 9 | 4 |
+| FreshCells | 8 | 9 | 2 |
+| CellPair | 6 | 9 | 4 |
+| PublishCell | 19 | 28 | 20 |
 | BranchCalls | 101 | 164 | 428 |
 | NestedBranches | 34 | 46 | 16 |
 | Recursion | 61 | 75 | 15 |
+| DeepSum | 18 | 18 | 1 |
+| SwapDepths | 5 | 5 | 1 |
+| StackWrite | 10 | 13 | 5 |
+| GuardPrefix | 3 | 3 | 1 |
 | recursiveFrames | 10 | 13 | 4 |
 | handoffFrames | 14 | 23 | 18 |
 | closedFrames | 4 | 5 | 2 |
@@ -248,7 +312,7 @@ builds separate executables for the variants from the same fixtures.
 ```sh
 tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementBoundary|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?SSA$'
 go test -count=1 -run "$tests" .
-go test -count=1 -run '^TestStudyExplicitFrames$' .
+go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|SharedReturns)|FixedCellResultsSSA)$' .
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyFrameAllocs$' .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .
