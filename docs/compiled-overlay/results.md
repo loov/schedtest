@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**92 of 997** setups that passed default model analysis on linux/amd64.
+**96 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 83 |
+| internal/modeltest | 1,110 | 983 | 87 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -402,6 +402,12 @@ TestWaiterSets and TestSignalInSetup agree on all 55 schedules.
 TestConditionWaitGraph, TestWakeHistory and TestChannelAfterCondHistory
 also build. The replay tests compare their failure causes and paths.
 The original tests additionally inspect model-specific diagnostics.
+
+At 059e6146 the [RWMutex study](mutexes.md#reader-and-writer-locks)
+retained all 92 builds and added fusedWriter, queuedWriters,
+TestUncontendedWriteLock and the writer in TestDependencies.
+The [comparisons](../../research_rwmutex_test.go) cover all 247
+schedules for those four setups and 618 more for the new fixtures.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
