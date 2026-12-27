@@ -38,16 +38,31 @@ frames keep the field order used for worker comparisons.
 * [Deferred updates](../../internal/ssac/result.go) to named scalar
   results run in reverse order. Each invocation has its own cells.
   These defers must be registered in the entry block and may only
-  perform straight-line work on the results. Deferred mutex unlocks
-  use a separate stack. A scalar panic unwinds pending unlocks and
-  keeps the original function, source line and payload type.
-  General recovery, pausing defers and dynamic receivers remain open.
+  perform straight-line work on the results. Deferred mutex unlocks,
+  [atomic stores](atomics.md) and [WaitGroup completions](waitgroups.md)
+  share a separate stack. A deferred store can pause during unwinding.
+  A scalar panic keeps the original function, source line and payload
+  type. General recovery and dynamic receivers remain open.
 * Channel arguments must resolve to known setup channels. The
   [transfer tests](../../internal/ssac/testdata/dynamic/frames_test.go)
   check the receive value and success flag after handoff and close.
   They also call the recursive helper from the general storage study.
   The full scenario there still needs maps, interface dispatch and
   recovery from a bounds panic.
+
+## Returning a record
+
+The [readCursor mutation](../../internal/modeltest/mutation_test.go)
+still stops at the result of tryRecv. One branch returns a zero
+record. The other fills a local record and returns a copy. The caller
+stores that copy in a second local, then reads OK and Value through
+field addresses on different branches.
+
+A narrow next step is to use one return slot per scalar field and
+supply zeros on the empty branch. This needs a proof that the local
+addresses are only used to construct and read the value. The fields
+must keep their values at the time of the copy, even if the actor
+pauses or changes the original record before the last read.
 
 ## Checking the graphs
 
