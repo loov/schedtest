@@ -19,21 +19,43 @@ func inputs() []input {
 	return cases
 }
 
+func expectedPick(x input) (maxGot, runs int) {
+	return max(x.Count, x.Next) - 1, 2*x.Count + x.Next
+}
+
+func expectedConditional(x input) (maxGot, runs int) {
+	switch {
+	case x.Next == 3 && x.Count < 3:
+		return x.Count + 2, 90
+	case x.Next == 2 && x.Count == 1:
+		return 2, 6
+	case x.Count%2 == 0:
+		return 3, 6
+	default:
+		return 1, 1
+	}
+}
+
 func TestCompiled(t *testing.T) {
 	for _, x := range inputs() {
+		initial := x
+		maxGot, runs := expectedSSA(x)
 		m, err := machineSSA(&x)
 		if err != nil {
 			t.Fatal(x, err)
 		}
 		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 			stats, err := m.Explore(opts)
-			if max(x.Count, x.Next)-1 > x.Limit {
+			if maxGot > x.Limit {
 				if _, ok := errors.AsType[st.Violation](err); !ok {
 					t.Fatal(x, opts, err)
 				}
-			} else if err != nil || !stats.Complete || opts.Exhaustive && stats.Runs != 2*x.Count+x.Next {
+			} else if err != nil || !stats.Complete || opts.Exhaustive && stats.Runs != runs {
 				t.Fatal(x, opts, stats, err)
 			}
+		}
+		if x != initial {
+			t.Fatal("case input changed", initial, x)
 		}
 	}
 }
@@ -45,7 +67,7 @@ func TestCompare(t *testing.T) {
 			t.Fatal(x, err)
 		}
 		for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}} {
-			m, err := st.CompileCaseWithConfig(cfg, &x, Pick)
+			m, err := st.CompileCaseWithConfig(cfg, &x, setupSSA)
 			if err != nil {
 				t.Fatal(x, err)
 			}
@@ -64,22 +86,31 @@ func TestCompare(t *testing.T) {
 					t.Fatal(x, cfg, path, "extra merge", old, a)
 				}
 				forward[a], reverse[b] = b, a
-				want, got := m.Check(a), f.Check(b)
-				if want != got {
-					t.Fatal(x, path, want, got)
-				}
-				if want != nil {
-					return
+				// Scenario invariants run after each transition.
+				if len(path) != 0 {
+					want, got := m.Check(a), f.Check(b)
+					if want != got {
+						t.Fatal(x, cfg, path, want, got)
+					}
+					if want != nil {
+						return
+					}
 				}
 				for i := range m.Actors {
 					label, n := m.Offer(a, i)
 					name, k := f.Offer(b, i)
-					if n != k || n > 0 && label != name {
-						t.Fatal(x, path, i, label, n, name, k)
+					want := label
+					if m.Unstarted(a, i) {
+						want = st.StudyEntry(m, a, i)
+					}
+					if n != k || n > 0 && want != name {
+						t.Fatal(x, path, i, want, n, name, k)
 					}
 					for j := range n {
 						c := st.Choice{Actor: i, Label: label, Variant: j}
-						walk(m.Resume(a, c), f.Resume(b, c), append(path, c))
+						after := m.Resume(a, c)
+						c.Label = name
+						walk(after, f.Resume(b, c), append(path, c))
 					}
 				}
 			}

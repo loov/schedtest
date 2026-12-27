@@ -18,3 +18,20 @@ func Pick(s *st.Scenario, x *input) {
 	})
 	s.Go("change", func(*st.Actor) { x.Count = x.Next })
 }
+
+// Conditional uses the same branch to initialize the world and size the group.
+func Conditional(s *st.Scenario, x *input) {
+	workers := 1
+	alias := x
+	if x.Count < x.Next && x.Next <= 3 {
+		workers = x.Next
+		alias.Got = x.Count - 1
+	} else if x.Count%2 == 0 {
+		workers = 2
+		x.Got = 1
+	}
+	s.Group("worker", workers, func(a *st.Actor) {
+		a.Step("ready")
+		x.Got++
+	})
+}

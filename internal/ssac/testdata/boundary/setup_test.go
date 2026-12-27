@@ -154,7 +154,12 @@ func workers(s *st.Scenario, n int) {
 
 func TestCaseSetupSize(t *testing.T) {
 	st.RunTest(t, func(t *testing.T) {
-		for _, n := range []int{1, 2, 3, 64, 2} {
+		var counts []int
+		for n := 1; n <= 64; n++ {
+			counts = append(counts, n)
+		}
+		// Reuse the compiled setup with a smaller group after the largest.
+		for _, n := range append(counts, 2) {
 			m, err := st.CompileCase(n, workers)
 			if err != nil || m.Actors != n {
 				t.Fatal(n, m.Actors, err)
