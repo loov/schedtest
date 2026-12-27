@@ -37,6 +37,9 @@ func (e *emitter) frames() {
 		limit = max(limit, l.limit())
 		nilID = max(nilID, l.shared+len(l.private))
 		e.line("type frame%sSSA struct{PC int", b.suffix)
+		if b.varCount {
+			e.line("Choices int")
+		}
 		for _, slot := range l.private {
 			for _, g := range b.gates {
 				if l.live(g, slot.id, b.names) != "" {
@@ -133,6 +136,8 @@ func (e *emitter) dispatch(collection uint64) {
 				e.line("case %d:if s.W%d{return %q,0};return %q,1", g.pc, op.field, g.label, g.label)
 			} else if g.comm != nil {
 				e.line("case %d:return channelOfferSSA(s,id)", g.pc)
+			} else if g.choices != nil {
+				e.line("case %d:return %q,s.Actors%s[id-%d].Choices", g.pc, g.label, b.suffix, b.first)
 			} else {
 				e.line("case %d:return %q,%d", g.pc, g.label, g.variants)
 			}

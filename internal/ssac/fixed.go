@@ -84,6 +84,7 @@ type body struct {
 	stores      []*ssa.Store
 	layout      *layout
 	gates       []gate
+	varCount    bool
 	vals, saved []ssa.Value
 	names       map[ssa.Value]string
 }
@@ -396,6 +397,7 @@ type gate struct {
 	comm        *communication
 	label       string
 	variants    int
+	choices     ssa.Value
 	live        []ssa.Value
 	slots       []ssa.Value
 	arrays      []int
@@ -438,7 +440,14 @@ func (e *emitter) planBody(b *body) {
 					}
 					g.label, g.variants = constant.StringVal(label.Value), 1
 					if len(x.Call.Args) == 3 {
-						g.variants = count(fn, x, x.Call.Args[2])
+						n := x.Call.Args[2]
+						if _, ok := n.(*ssa.Const); ok {
+							g.variants = count(fn, x, n)
+						} else {
+							// A later write must not change an already parked offer.
+							g.choices = n
+							b.varCount = true
+						}
 					}
 				}
 				for _, v := range vals {
@@ -685,6 +694,9 @@ func (e *emitter) lower(b *body) {
 					e.line("if handed{goto G%d}", pc)
 				}
 				e.line("*f=frame%sSSA{PC:%d,", b.suffix, pc)
+				if g.choices != nil {
+					e.line("Choices:st.SSAChoiceCount(%s,%q),", arg(g.choices), site(fn, ins.Pos()))
+				}
 				for i, v := range g.live {
 					if !e.movable(l.refs[v]) {
 						e.line("%s:%s,", names[g.slots[i]], l.encode(v, arg(v)))

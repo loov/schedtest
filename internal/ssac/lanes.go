@@ -479,6 +479,9 @@ func (e *emitter) laneCode() {
 	}
 	e.line("a,b:=s.Actors%s[i],s.Actors%s[j]", b.suffix, b.suffix)
 	compare("a.PC", "b.PC", types.Typ[types.Int])
+	if b.varCount {
+		compare("a.Choices", "b.Choices", types.Typ[types.Int])
+	}
 	for _, v := range b.saved {
 		compare("a."+b.names[v], "b."+b.names[v], v.Type())
 	}

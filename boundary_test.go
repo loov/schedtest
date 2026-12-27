@@ -84,8 +84,8 @@ func TestRunTestExternal(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "overlay.json")
 	studyWrite(t, path, data)
 	t.Setenv("GOFLAGS", os.Getenv("GOFLAGS")+" \"-overlay="+path+"\"")
-	out, err := testBoundary(t, "-tags=boundarytag", "-run", "^Test(External|Tagged|Compile)$", ".")
-	if err != nil || strings.Count(out, "schedtest: compiled SSA runner") != 2 {
+	out, err := testBoundary(t, "-tags=boundarytag", "-run", "^Test(External|Tagged|Compile|RuntimeChoices)$", ".")
+	if err != nil || strings.Count(out, "schedtest: compiled SSA runner") != 4 {
 		t.Fatal(err, out)
 	}
 }

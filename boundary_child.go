@@ -84,6 +84,15 @@ func lookupCompiled(setup func(*Scenario)) (compiledSite, error) {
 	return site, nil
 }
 
+// SSAChoiceCount checks the argument before the actor parks. An
+// invalid count is API misuse, not a blocked offer or a user panic.
+func SSAChoiceCount(n int, site string) int {
+	if n < 1 {
+		panic(misuse(site + ": invalid choice count"))
+	}
+	return n
+}
+
 type StudyPanic = modelPanic
 
 func NewStudyPanic(text, typ string) StudyPanic { return modelPanic{Fault(text), typ} }
