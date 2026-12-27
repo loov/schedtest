@@ -178,6 +178,7 @@ func TestCrosscheckExemptions(t *testing.T) {
 		scratch  = "github.com/loov/schedtest/internal/modeltest.indexed"
 		waiters  = "github.com/loov/schedtest/internal/modeltest.TestWaiters.func1"
 		hits     = "github.com/loov/schedtest/examples/race.PageHits"
+		batch    = "github.com/loov/schedtest/internal/ssac/testdata/boundary/batch.hits"
 		snapshot = "github.com/loov/schedtest/internal/modeltest/testdata/snapshotprogram.Setup"
 		loop     = "github.com/loov/schedtest/internal/modeltest.TestRecoveredRuntimeErrorLoop.func1"
 	)
@@ -197,6 +198,10 @@ func TestCrosscheckExemptions(t *testing.T) {
 		want           bool
 	}{
 		{"shared invariant", hits, false, nil, hit, true},
+		{"batch invariant", batch, false, nil, hit, true},
+		{"batch plain", batch, false, hit, nil, false},
+		{"batch other site", batch, false, nil, assert, false},
+		{"batch overlay", batch, true, nil, hit, false},
 		{"plain invariant", hits, false, hit, nil, false},
 		{"other package", "other/race.PageHits", false, nil, hit, false},
 		{"other invariant", hits, false, nil, &Failure{Cause: Violation("race.go:23")}, false},

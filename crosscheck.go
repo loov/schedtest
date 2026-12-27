@@ -46,6 +46,7 @@ func expectedCrossFailure(symbol string, overlay bool, model *program, plain, sh
 	const (
 		examples = "github.com/loov/schedtest/examples/"
 		tests    = "github.com/loov/schedtest/internal/modeltest"
+		batch    = "github.com/loov/schedtest/internal/ssac/testdata/boundary/batch"
 	)
 	if plain != nil {
 		// In the plain run the loop has no scheduling point. Shared
@@ -83,6 +84,7 @@ func expectedCrossFailure(symbol string, overlay bool, model *program, plain, sh
 	switch symbol {
 	case examples + "basic.TestCounter.func1", // increments done after unlocking
 		examples + "race.PageHits",                        // updates hits and served separately
+		batch + ".hits",                                   // same handler in the RunTest benchmark
 		tests + ".TestSemaphore.func1",                    // counts actors inside without a lock
 		tests + ".TestSyncMapRace.func1",                  // increments winners after the map changed
 		tests + ".probeCounter", tests + ".TestCan.func1", // sets two elements separately
