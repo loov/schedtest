@@ -1,0 +1,71 @@
+package laneobserver
+
+import st "github.com/loov/schedtest"
+
+func countZero[T ~int](slots []T) int {
+	n := 0
+	for _, v := range slots {
+		if v == 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// The predicate and starting worker differ from the model's count.
+func CountZero(s *st.Scenario) {
+	observe(s, func(slots []int) int {
+		alias := slots
+		return countZero(alias)
+	})
+}
+
+func FirstIndex(s *st.Scenario) {
+	observe(s, func(slots []int) int {
+		x := 0
+		for i, v := range slots {
+			if v == 1 {
+				x = i
+				break
+			}
+		}
+		return x
+	})
+}
+
+func CountRecords(s *st.Scenario) {
+	observe(s, func(slots []int) int {
+		n := 0
+		for _, v := range slots {
+			if v > n {
+				n++
+			}
+		}
+		return n
+	})
+}
+
+func ByTwo(s *st.Scenario) {
+	observe(s, func(slots []int) int {
+		n := 0
+		for _, v := range slots {
+			if v == 1 {
+				n += 2
+			}
+		}
+		return n
+	})
+}
+
+var seed, largest int
+
+func OtherGlobal(s *st.Scenario) {
+	seed, largest = 0, 0
+	observe(s, func(slots []int) int {
+		largest = 0
+		for _, v := range slots {
+			largest = max(seed, v)
+		}
+		return largest
+	})
+}

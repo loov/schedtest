@@ -929,6 +929,8 @@ func (e *emitter) lower(b *body) {
 			}
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.Phi:
+			case *laneFold:
+				x.lower(e, arg(x))
 			case *ssa.Alloc:
 				if e.published[x] != nil {
 					data := l.fresh(e, &seg.effects, x, arg(x))

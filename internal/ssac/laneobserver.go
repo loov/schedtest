@@ -12,7 +12,6 @@ import (
 type laneObserver struct {
 	columns   map[ssa.Value]int
 	addresses map[ssa.Value]lanePosition
-	partial   map[ssa.Value]bool // unrolled sum feeding only the next addition
 	rows      uint64
 }
 
@@ -31,7 +30,6 @@ func (s *setup) bindLaneObserver(b *body, cols map[int]lanePosition) {
 	b.observer = laneObserver{
 		columns:   map[ssa.Value]int{},
 		addresses: map[ssa.Value]lanePosition{},
-		partial:   map[ssa.Value]bool{},
 	}
 	l.observed = true
 	for free, r := range b.views {
@@ -128,7 +126,7 @@ func (b *body) sumsLanes(n int) bool {
 				rows = 0
 				continue
 			}
-			if _, only := onlyUser(add).(*ssa.BinOp); !only && !b.observer.partial[add] {
+			if _, only := onlyUser(add).(*ssa.BinOp); !only {
 				return false
 			}
 			parts[add] = true
