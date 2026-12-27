@@ -10,6 +10,11 @@ import (
 
 func TestCompiled(t *testing.T) {
 	m := machineSSA()
+	_, nativeErr := st.Explore(t, Restore, st.Options{Exhaustive: true})
+	var native *st.Failure
+	if !errors.As(nativeErr, &native) || st.Schedule(native.Path) != "1,0" {
+		t.Fatal(nativeErr)
+	}
 	for i, want := range []string{"restore", "handler"} {
 		label, n := m.Offer(m.Initial, i)
 		if label != want || n != 1 || !strings.HasPrefix(m.Site(m.Initial, i), want+" ./race_sched_test.go:") {

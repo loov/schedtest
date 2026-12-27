@@ -7,6 +7,7 @@ import (
 
 func TestCompiled(t *testing.T) {
 	m := machineSSA()
+	checkNativeTraces(t, Roles, m)
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		got, err := m.Explore(opts)
 		if err != nil || !got.Complete {

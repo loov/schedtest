@@ -65,7 +65,11 @@ counts so backtracking restores their previous addresses together.
 All four timed modes agreed on the first three rows. The last two
 cases exercise specific collector behavior without timing it. The
 [reference tests](../../internal/ssac/testdata/slices/graphs_test.go)
-run the model, interpreter and native comparison. The guarded builds
+run the default and interpreted configurations. ModelCompare checks
+optimized state against a full copy at every prefix. A separate
+[native run](../../internal/ssac/testdata/slices/traces_test.go)
+compares all 582 complete schedules with the fixed overlay, including
+actor IDs, labels and variants. The guarded builds
 trap both old execution paths, audit compact rollback and verify
 partial order, dynamic order and DPOR against exhaustive search.
 The model also runs all three reductions with SharedMemory and
