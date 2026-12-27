@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**157 of 997** setups that passed default model analysis on linux/amd64.
+**163 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 148 |
+| internal/modeltest | 1,110 | 983 | 154 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -477,18 +477,32 @@ cases of TestLaneKept. The overlay matches the panic and the passing
 schedule for each. The last three come from
 [formatting](mutexes.md#actor-assertions) in TestGoBehavior. Two of
 these match native Go where both model modes report a limitation.
-The input survey remains at 13 of 168.
+The input survey stayed at 13 of 168 at that revision.
 
-Of the remaining 35 calls to laneIndexUse, 30 first stop at an
-unproven index or slice use, two at an escaping element address
-and three at a helper argument. Of the 39 calls to laneRead, 24
-build. The other 15 include readers that shrink a slice, build
-collections from slots or call an iterator.
+Of the 39 calls to laneRead, 24 build. The other 15 include readers
+that shrink a slice, build collections from slots or call an iterator.
 
-Of the 840 setups still rejected, 61 first stopped at an unsupported
+Of the 840 setups rejected at 08bac07b, 61 first stopped at an unsupported
 call and 61 at storage for a captured variable. These counts describe
 the first diagnostic only. For example, a call to a helper that
 recovers a panic can also require support for a deferred closure.
+
+The next survey retained all 157 builds and added six. In
+[TestUnusedCallback](calls.md#callback-and-element-arguments) a
+constant guard keeps the callback unreachable. TestProtectedMemory
+passes a pointer to a slice element to a helper under a lock. Its
+six schedules match both model modes with ordinary scheduling.
+[Deferred closes](channels.md#agreement-and-replay) added
+TestDeferredClose and fusedDeferredClose. The other two builds
+come from [peer reads](lanes.md#callbacks-in-workers) in
+TestLanesIndexUses. Eight of the 41 calls to laneIndexUse now build.
+Many of the remaining callbacks deliberately distinguish workers
+and check the diagnostic when symmetry is unavailable.
+
+Of the 834 setups still rejected, 57 first stopped at storage for a
+captured variable and 46 at an unsupported call. A change in the first
+diagnostic can mean the compiler got further in the same setup. The
+build totals count only setups that produced a test binary.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
@@ -497,16 +511,16 @@ SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
 
 ### How many setups with inputs can compile?
 
-The [case input survey](../../research_coverage_test.go) at 459d2046
+The [case input survey](../../research_coverage_test.go)
 found 173 closed, nonvariadic two-parameter setups in the same packages
-on linux/amd64. Of the 168 that passed default analysis, **13 built with
-fixed storage**. All thirteen came from internal/modeltest. The seven from
+on linux/amd64. Of the 168 that passed default analysis, **14 built with
+fixed storage**. All fourteen came from internal/modeltest. The seven from
 9f81656a still build, including addTwo, a pointer case with an array
 and an invariant. The inline setup in TestCases added an input-dependent
 worker count at e5218a6f. Scalar atomics added publish, which uses
 a boolean input to select correct or early publication. Signal channels
 and wait groups added [reuse and increment](atomics.md#mutation-checks).
-The latest run retained all eleven builds from 62049f15 and added
+The run at 459d2046 retained all eleven builds from 62049f15 and added
 notification and readCursor. All five mutation setups now run together
 through [one test boundary](boundary.md#building-and-binding).
 
@@ -518,7 +532,10 @@ The survey retained all 13 builds at 059e6146, at 64671d67 after
 adding [bounded row indices](boundary.md#passing-case-inputs),
 at dedef6cf with setup helpers and locks, at cff6ff8b with bound
 methods and reader choices and at d10bd821 with helper loops and
-callbacks.
+callbacks. [Variable channel sizes](channels.md#channel-capacity-from-a-case-input)
+retained all thirteen and added TestChannelWaitHistory. The compiled
+case replays its failure at two capacities.
+
 The [random programs](../../internal/modeltest/random_test.go) now pass
 the input check for their `[2][3]int` operations. The first rejection
 in randomLocks is a condition backed by an RWMutex. In randomTimers
@@ -569,6 +586,38 @@ go test -count=1 -run '^TestFixedCaseSSA$' .
 go test -count=1 -run '^Test(RunTestMutations|Fixed(Condition|RecordResults|Mutation))' .
 ```
 
+### Do transitions allocate?
+
+The [allocation study](../../research_transition_test.go) first finds
+all reachable states. It then calls Offer for every actor in each
+state, Resume for each choice and Check where available. Each pass
+visits all transitions, including those that lead to an already known
+state. The [test](../../internal/ssac/testdata/fixed/transitions.txt)
+checks the step count and measures 25 passes with testing.AllocsPerRun.
+The build disables both older runners.
+
+On linux/amd64 and linux/386 with Go 1.27.5, all six machines measured
+zero heap allocations per pass. The table gives the size of one copied
+snapshot and the number of transitions in a pass. Drain reserves room
+for 64 messages even though the input selects capacity one.
+
+| Setup | Bytes on amd64 | Bytes on 386 | Transitions |
+| --- | ---: | ---: | ---: |
+| WrappedCallback | 56 | 28 | 9 |
+| RebindElement | 136 | 68 | 8 |
+| PeerOffset | 72 | 36 | 112 |
+| DeferredHelper | 96 | 72 | 18 |
+| AtomicClose | 96 | 68 | 26 |
+| Drain with a case input | 648 | 600 | 18 |
+
+This measurement excludes setup, graph discovery, the public state
+ID table, search and failure reporting. It leaves the cost of copying
+larger snapshots and timing parity with saved plans open.
+
+```sh
+SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyTransitionAllocs$' .
+```
+
 ### Runtime and integration
 
 The [dynamic fixture](../../internal/ssac/testdata/dynamic/program_test.go)
@@ -599,8 +648,8 @@ uses ordinary go test. It discovers local setups from source, builds
 one package overlay on demand and delegates only the selected tests.
 Later runs can reuse the binary after checking both build graphs.
 [Case inputs](boundary.md#passing-case-inputs) can change the initial
-state, the number of choices and the active size of the final group
-within a fixed layout.
+state, channel capacity, the number of choices and the active size
+of the final group within a fixed layout.
 The callback runs once in the compiled process. Package initialization,
 TestMain and code outside the callback run again. The CLI still
 generates hybrid regions.

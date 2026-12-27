@@ -104,6 +104,12 @@ a count. Its paths must rejoin before registering actors or allocating
 storage. The count in `a.Choose("index", n)` can also change during
 the search. The actor records it when it pauses.
 
+An input can set the [channel capacity](channels.md#channel-capacity-from-a-case-input)
+at `make`. Use a value from 0 to 64. The constructor checks the
+original integer before narrowing it and reports the source line for
+an invalid capacity. A later assignment to the input leaves the
+channel size unchanged.
+
 The last actor registration can be a group sized by the input.
 Its size must be positive and the total actor count must fit in 64,
 including any earlier actors. For example, after one `s.Go`, the group

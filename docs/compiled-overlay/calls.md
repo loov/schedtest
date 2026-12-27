@@ -39,7 +39,8 @@ frames keep the field order used for worker comparisons.
   results run in reverse order. Each invocation has its own cells.
   These defers must be registered in the entry block and may only
   perform straight-line work on the results. Deferred mutex unlocks,
-  [atomic stores](atomics.md) and [WaitGroup completions](waitgroups.md)
+  [channel closes](channels.md#agreement-and-replay), [atomic stores](atomics.md)
+  and [WaitGroup completions](waitgroups.md)
   share a separate stack. A deferred store can pause during unwinding.
   A scalar panic keeps the original function, source line and payload
   type. General recovery and dynamic receivers remain open.
@@ -49,6 +50,32 @@ frames keep the field order used for worker comparisons.
   They also call the recursive helper from the general storage study.
   The full scenario there still needs maps, interface dispatch and
   recovery from a bounds panic.
+
+## Callback and element arguments
+
+A helper can pass a callback to another helper or return a closure
+that calls it later. The compiler tracks the original target and its
+captured cells through each invocation. If a closure captures the
+callback parameter by address, one store must initialize it before
+every use. The [callback tests](../../research_callback_test.go) check
+two distinct bindings of the same wrapper, a choice between functions
+and a pause inside a callback that updates its caller's variable.
+
+In TestUnusedCallback a constant false guard keeps a formatting call
+unreachable. The compiler follows a known path through a helper when
+it leads straight to a return. It keeps argument evaluation and the
+instructions before and after the branch. A runtime choice still
+requires both paths to compile.
+
+An actor can pass the address of a scalar array or slice element
+through a helper. The saved backing and offset identify the element
+on resume. The [element tests](../../research_element_test.go) pass
+the same pointer twice to a generic helper, then repeat the call at
+a chosen index. In RebindElement a second actor appends to the slice
+while the helper is paused. The next store still updates the original
+array. With shared-memory scheduling the append can even copy the
+array before the first store. Returning an element pointer remains
+unsupported.
 
 ## Returning a record
 
@@ -92,6 +119,14 @@ and termination. Selected counts follow.
 | Closures | 8 | 9 | 2 |
 | SwitchClosure | 8 | 9 | 2 |
 | ActorCapture | 8 | 9 | 2 |
+| Callback | 6 | 7 | 2 |
+| GuardedCallback | 3 | 4 | 2 |
+| SelectedCallback | 4 | 5 | 2 |
+| WrappedCallback | 8 | 9 | 2 |
+| ElementArg | 12 | 13 | 4 |
+| ArrayArg | 3 | 3 | 2 |
+| RebindElement | 8 | 8 | 3 |
+| TestProtectedMemory | 8 | 12 | 6 |
 | Records | 11 | 14 | 4 |
 | RecordClosure | 4 | 5 | 2 |
 | RecordLoop | 3 | 3 | 1 |
@@ -153,7 +188,7 @@ not affect these scenarios. The [harness](../../research_bench_test.go)
 builds separate executables for the variants from the same fixtures.
 
 ```sh
-tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Panic|Loop)?SSA$'
+tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|RebindElement|Panic|Loop)?SSA$'
 go test -count=1 -run "$tests" .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .

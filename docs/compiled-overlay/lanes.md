@@ -3,7 +3,7 @@
 The [fixed emitter](../../internal/ssac/lanes.go) can compile nine of
 the 101 multi-block setups that declare lanes directly in
 internal/modeltest. The [survey](results.md#how-many-setups-can-use-typed-snapshots)
-also includes 30 setups that declare lanes through a helper.
+also includes 32 setups that declare lanes through a helper.
 
 ## What makes a worker interchangeable
 
@@ -145,6 +145,14 @@ only index the given column with the worker's index. The
 [tests](../../research_lanealias_test.go) cover a generic helper and
 copies used on either side of a choice between two columns.
 
+With exactly two workers, swapping them preserves the relationship
+between a worker and its peer. For explicit Lanes the compiler can
+read the other row using `1-i`, `i^1` or `(i+1)%2`. The read mask
+includes the peer's row. Only the owner can write it. The
+[peer tests](../../research_lanepeer_test.go) cover a pause between
+the read and a choice, an earlier actor outside the group, two
+columns and a pointer to the worker index.
+
 The compiler rejects a comparison that singles out a worker, an
 escaping element address or a slice with worker-dependent capacity.
 InferLanes requires direct indexing in the original worker. Expanding
@@ -247,7 +255,9 @@ Counts follow Stats and exclude the initial state.
 | Group, explicit Actor.Index | 26 | 54 | 9 | 12 |
 | Helper loop with two workers | 3 | 4 | 2 | 2 |
 | Callback, IndirectIndex and CopiedSlot, each | 35 | 60 | 20 | 30 |
-| TestLanesIndexUses, six callbacks, each | 18 | 28 | 10 | 14 |
+| TestLanesIndexUses, eight callbacks, each | 18 | 28 | 10 | 14 |
+| PeerOffset | 47 | 112 | 25 | 57 |
+| PeerColumns and PeerPointer, each | 24 | 50 | 14 | 25 |
 | TestInferLanes, first setup | 8 | 12 | 5 | 6 |
 | TestLaneWalkMatchesPersistentStates | 211 | 350 | 112 | 175 |
 | TestIndependentEntry | 26 | 54 | 9 | 12 |

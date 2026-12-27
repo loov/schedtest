@@ -36,12 +36,39 @@ the chosen variant on resume.
 * A producer that commits its last send yields before closing. If
   the receiver committed the send, the producer resumes at a handoff
   and can close in that step. A dedicated closer can close on entry.
-  If every path to close has performed a scalar atomic operation,
-  the actor yields before closing. The [reuse mutation](atomics.md#mutation-checks)
+  A deferred close follows the same rule when the actor unwinds.
+  If the last operation releases a mutex or every path to close
+  has performed a scalar atomic operation, the actor yields before
+  closing. The [reuse mutation](atomics.md#mutation-checks)
   exercises that gap after a load.
 * A channel of `struct{}` keeps its count, capacity and closed bit.
   Its buffer has zero payload words. A receive still commits the
   transfer and supplies the comma-ok result.
+
+## Channel capacity from a case input
+
+The [setup code](../../internal/ssac/channel.go) saves the capacity
+when it evaluates `make`. Each search uses that value for readiness,
+buffer transfers and `cap`. A capacity of zero requires a rendezvous.
+For a size supplied by a case input, every integer or boolean channel
+reserves 64 payload words per snapshot even if the input requests a
+smaller buffer. A constant size reserves only the requested slots.
+
+The [case tests](../../research_casechannel_test.go) reuse each compiled
+factory at capacities 0, 1, 2 and 64. Pipe sends two messages. Drain
+adds a deferred close. The overlay matches the model on the passing
+and failing variants at every capacity.
+
+| Case | Capacity 0 | Capacity 1 | Capacity 2 | Capacity 64 |
+| --- | ---: | ---: | ---: | ---: |
+| Pipe, complete schedules | 8 | 18 | 16 | 16 |
+| Drain, complete schedules | 6 | 11 | 11 | 11 |
+
+The [replay](../../internal/ssac/testdata/fixed/casechannel.txt) for
+TestChannelWaitHistory follows a five-step failure. After the third
+step the second sender is blocked at capacity one and ready at two.
+The test checks the pending operation and the panic. Recording the
+channel history for diagnostics remains open.
 
 ## Agreement and replay
 
@@ -67,6 +94,17 @@ behavior and state equivalence. It does not compare the underlying heaps.
 | Deliver | 9 | 12 | 4 | 6 |
 | Signals | 18 | 28 | 11 | 32 |
 | Relay | 23 | 44 | 22 | 152 |
+| DeferredOnly | 4 | 5 | 2 | 2 |
+| DeferredHelper | 12 | 18 | 7 | 11 |
+| TestDeferredClose | 9 | 12 | 4 | 6 |
+| fusedDeferredClose | 16 | 24 | 9 | 16 |
+| AtomicClose | 18 | 26 | 9 | 16 |
+
+The [deferred close tests](../../research_deferredclose_test.go)
+check 51 schedules across the last five rows. A separate panic test
+checks the order of unwinding and replay in both directions. The
+compiler resolves the channel when registering the defer and checks
+the order of operations after expanding the deferred calls.
 
 The [extra cases](../../internal/ssac/testdata/selectcase) exercise
 signed and wide integers, mixed sends and receives, duplicate send
@@ -131,9 +169,10 @@ larger workloads before choosing a general storage policy.
 The emitter accepts bounded channels of basic integers, booleans and
 `struct{}` with one fresh setup binding. [Recursive helpers](calls.md)
 can receive through a directional parameter bound to that channel.
-The compiler accepts a single straight-line closer that performs all
-sends before close, or an acyclic closer after a scalar atomic operation
-on a channel with no sends. Other senders, dynamic identity, pointer payloads,
+One straight-line producer can perform all sends and then close the
+channel. On a channel with no sends, a single actor can also close
+after a plain mutex unlock or a scalar atomic operation. These rules
+apply to direct and deferred closes. Other senders, dynamic identity, pointer payloads,
 empty selects and repeated transfers in loops remain unsupported.
 The dispatch check proves
 the blocking select's final panic unreachable by following every
@@ -162,9 +201,10 @@ separate cores. Compare within each series.
 
 ```sh
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
-go test -count=1 -run '^Test(FixedChannel.*SSA|StudyChannelSchedules)$' .
-GOFLAGS=-race go test -count=1 -run '^TestFixedChannel.*SSA$' .
-GOARCH=386 go test -count=1 -run '^TestFixedChannel.*SSA$' .
+tests='^TestFixed(Channel.*|CaseChannel|DeferredClose|AtomicClose)SSA$'
+go test -count=1 -run "$tests|^TestStudyChannelSchedules$" .
+GOFLAGS=-race go test -count=1 -run "$tests" .
+CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .
 out=$(mktemp -d)
 SCHEDTEST_STUDY_CHANNELS=1 SCHEDTEST_STUDY_BENCH="$out" \
   taskset -c 0-7 go test -count=1 -v -run '^TestStudyBenchmarks$' .
