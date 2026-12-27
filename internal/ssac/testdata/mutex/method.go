@@ -17,3 +17,13 @@ func (c *total) increment(a *st.Actor) {
 	a.Step("update")
 	c.n = n + 1
 }
+
+// LoopCounter registers the actors one at a time. Each gets the same
+// label and a distinct continuation, and all share the counter.
+func LoopCounter(s *st.Scenario) {
+	var c total
+	for range 3 {
+		s.Go("inc", func(a *st.Actor) { c.increment(a) })
+	}
+	s.Invariant(func() bool { return c.n <= 3 })
+}

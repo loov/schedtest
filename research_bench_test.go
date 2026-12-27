@@ -89,6 +89,10 @@ func TestStudyBenchmarks(t *testing.T) {
 			{mutexDir, "Reset", "newResetPlan", true},
 		}
 	}
+	if os.Getenv("SCHEDTEST_STUDY_SETUP") != "" {
+		plans = mutexPlanOverlay(t)
+		targets = []studyTarget{{mutexDir, "LoopCounter", "newCountPlan", true}}
+	}
 	fixedOnly := os.Getenv("SCHEDTEST_STUDY_FIXED") != ""
 	if fixedOnly {
 		targets = slices.DeleteFunc(slices.Clone(targets), func(x studyTarget) bool { return !x.fixed })
