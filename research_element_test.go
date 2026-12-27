@@ -25,7 +25,18 @@ func TestFixedElementArgSSA(t *testing.T) {
 func TestFixedRebindElementSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	checkFixedGraph(t, dir, studyPackage(t, dir).Func("RebindElement"), 8, 8, 3, 3)
-	studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(CaseArguments|StructShared)$", ".")
+}
+
+func TestFixedElementBoundarySSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	// Run the SharedMemory reference before trapping legacy dispatch
+	// in both go test builds that exercise RunTest.
+	studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(StructShared|PublishedShared)$", ".")
+	guardBoundary(t, map[string]string{})
+	out := studyRun(t, dir, "go", "test", "-count=1", "-v", "-run", "^Test(CaseArguments|PublishedElements)$", ".")
+	if strings.Count(out, "schedtest: compiled SSA runner") != 2 {
+		t.Fatal(out)
+	}
 }
 
 func TestFixedElementResultsSSA(t *testing.T) {

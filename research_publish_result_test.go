@@ -22,5 +22,4 @@ func TestFixedElementPublicationSSA(t *testing.T) {
 	if _, err := studyFixed(pkg.Func("PublishScalar")); err == nil || !strings.Contains(err.Error(), "element.go:") {
 		t.Fatalf("missing source diagnostic: %v", err)
 	}
-	studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestPublished(Elements|Shared)$", ".")
 }
