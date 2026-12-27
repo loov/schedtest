@@ -1,12 +1,20 @@
 package ssac
 
 import (
-	"go/types"
 	"maps"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
+
+func emptyRecovery(fn *ssa.Function) bool {
+	r := fn.Recover
+	if r == nil || len(r.Preds) != 0 || len(r.Instrs) != 1 {
+		return false
+	}
+	ret, ok := r.Instrs[0].(*ssa.Return)
+	return ok && len(ret.Results) == 0
+}
 
 // Use reverse postorder for forward joins. Only scalar phis can carry
 // values around a loop, so reference layouts still use a single pass.
@@ -33,31 +41,20 @@ func (e *emitter) flow(b *body) {
 	// A function with defer has an extra recovery block outside
 	// normal control flow. Direct deferred Unlock cannot recover.
 	reachable := len(b.fn.Blocks)
-	if r := b.fn.Recover; r != nil && len(e.mutexes) > 0 && len(r.Preds) == 0 && len(r.Instrs) == 1 {
-		if ret, ok := r.Instrs[0].(*ssa.Return); ok && len(ret.Results) == 0 {
-			reachable--
-		}
+	if len(e.mutexes) > 0 && emptyRecovery(b.fn) {
+		reachable--
 	}
 	if len(b.blocks) != reachable {
 		fail(b.fn, nil, "unreachable block")
 	}
 	slices.Reverse(b.blocks)
-	for _, block := range b.blocks {
-		b.code = append(b.code, block.Instrs...)
-		for _, ins := range block.Instrs {
-			if p, ok := ins.(*ssa.Phi); ok {
-				if _, ptr := p.Type().(*types.Pointer); ptr {
-					e.edges = true
-				}
-			}
-		}
-	}
-	b.bindFields()
+	e.expand(b)
 	e.planChannels(b)
 	e.planActorCalls(b)
 	e.planPanics(b)
-	if b.omit != nil {
-		b.code = slices.DeleteFunc(b.code, func(ins ssa.Instruction) bool { return b.omit[ins] })
+	// The block slices still reference the original instruction stream.
+	if len(b.omit) > 0 {
+		b.code = slices.DeleteFunc(slices.Clone(b.code), func(ins ssa.Instruction) bool { return b.omit[ins] })
 	}
 	e.planLeaves(b)
 	e.planMutexes(b)
@@ -87,7 +84,7 @@ func (b *body) liveness() {
 					live[p.Edges[pred]] = true
 				}
 			}
-			for _, ins := range slices.Backward(block.Instrs) {
+			for _, ins := range slices.Backward(b.instrs[block]) {
 				if b.omit[ins] {
 					continue
 				}
@@ -103,6 +100,10 @@ func (b *body) liveness() {
 				}
 				if v, ok := ins.(ssa.Value); ok {
 					delete(live, v)
+					if call, ok := v.(*ssa.Call); ok && b.results[call] != nil {
+						live[b.results[call]] = true
+						continue
+					}
 					if b.index[v] {
 						continue
 					}
@@ -163,7 +164,7 @@ type segments struct {
 func (b *body) segments() segments {
 	last := map[*ssa.BasicBlock]int{}
 	for _, g := range b.gates[1:] {
-		last[g.at.Block()] = g.pc
+		last[g.block] = g.pc
 	}
 	in := map[*ssa.BasicBlock]map[int]bool{}
 	var reach func(*ssa.BasicBlock, int)

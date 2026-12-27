@@ -14,8 +14,9 @@ func TestFixedLoopSSA(t *testing.T) {
 	}
 	t.Run("arithmetic", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("arithmetic"), 3, 3, 1, 1) })
 	t.Run("branch", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("branch"), 11, 13, 3, 3) })
+	t.Run("writeHelper", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("writeHelper"), 1, 1, 1, 1) })
 	t.Run("updates", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("updates"), 71, 118, 52, 140) })
-	for _, name := range []string{"unlimited", "descending", "overBudget", "skipIncrement", "skipTest", "changing", "allocating", "wrapping", "growingText", "division", "writeHelper", "capturedHelper", "helperBudget"} {
+	for _, name := range []string{"unlimited", "descending", "overBudget", "skipIncrement", "skipTest", "changing", "allocating", "wrapping", "growingText", "division", "capturedHelper", "helperBudget"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "control_test.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

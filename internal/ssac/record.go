@@ -56,22 +56,3 @@ func (r records) bind(x *ssa.FieldAddr, slots map[ssa.Value]int) bool {
 	}
 	return true
 }
-
-func (b *body) bindFields() {
-	for _, ins := range b.code {
-		switch x := ins.(type) {
-		case *ssa.DebugRef:
-			continue
-		case *ssa.FieldAddr:
-			if b.records.bind(x, b.captures) {
-				b.omit[x] = true
-				continue
-			}
-		}
-		for _, operand := range ins.Operands(nil) {
-			if b.records[*operand] != nil {
-				fail(b.fn, ins, "unsupported use of shared struct")
-			}
-		}
-	}
-}

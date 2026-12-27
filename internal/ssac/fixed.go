@@ -47,6 +47,10 @@ type emitter struct {
 
 type body struct {
 	blocks      []*ssa.BasicBlock
+	elided      map[*ssa.BasicBlock]int
+	instrs      map[*ssa.BasicBlock][]ssa.Instruction
+	results     map[*ssa.Call]ssa.Value
+	localDefers map[*ssa.RunDefers]int
 	loops       []backEdge
 	leaves      map[*ssa.Call]string
 	code        []ssa.Instruction
@@ -359,6 +363,7 @@ func count(fn *ssa.Function, x *ssa.Call, v ssa.Value) int {
 }
 
 type gate struct {
+	block       *ssa.BasicBlock
 	pc          int
 	at          ssa.Instruction
 	comm        *communication
@@ -381,12 +386,12 @@ func (e *emitter) planBody(b *body) {
 		if b.impossible[block] {
 			continue
 		}
-		for _, ins := range block.Instrs {
+		for _, ins := range b.instrs[block] {
 			if b.omit[ins] || b.assertions[ins] != nil {
 				continue
 			}
 			if _, pause := b.live[ins]; pause {
-				g := gate{pc: len(gates), at: ins, comm: b.comm[ins]}
+				g := gate{block: block, pc: len(gates), at: ins, comm: b.comm[ins]}
 				if b.mutex[ins] != nil {
 					g.label, g.variants = "lock", 1
 				} else if ins == b.afterSend {
@@ -595,7 +600,7 @@ func (e *emitter) lower(b *body) {
 			e.line(`panic("invalid select index")`)
 			continue
 		}
-		for _, ins := range block.Instrs {
+		for _, ins := range b.instrs[block] {
 			if b.omit[ins] {
 				continue
 			}
@@ -757,6 +762,10 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Extract:
 				e.channelExtract(b, x, arg)
 			case *ssa.Call:
+				if result := b.results[x]; result != nil {
+					e.line("%s=%s", arg(x), arg(result))
+					continue
+				}
 				if leaf := b.leaves[x]; leaf != "" {
 					var args []string
 					for _, v := range x.Call.Args {

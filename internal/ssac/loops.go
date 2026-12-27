@@ -98,8 +98,6 @@ func (b *body) loopLimit(v ssa.Value) (int, bool) {
 // operations that do not allocate backing storage or change its identity.
 func (b *body) repeatable(ins ssa.Instruction) bool {
 	switch x := ins.(type) {
-	case *ssa.FieldAddr:
-		return b.omit[x]
 	case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.IndexAddr:
 		return true
 	case *ssa.BinOp, *ssa.Convert:
@@ -112,6 +110,9 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 	case *ssa.Phi:
 		return scalar(x.Type())
 	case *ssa.Call:
+		if b.results[x] != nil {
+			return wordType(x.Type())
+		}
 		if b.leaves[x] != "" || builtin(x) == "len" || builtin(x) == "cap" {
 			return true
 		}
@@ -142,7 +143,7 @@ func (b *body) checkLoops() {
 				return
 			}
 			seen[block] = true
-			for _, ins := range block.Instrs {
+			for _, ins := range b.instrs[block] {
 				if !b.repeatable(ins) {
 					fail(b.fn, ins, "unsupported operation in loop")
 				}
@@ -164,7 +165,11 @@ func (b *body) checkLoops() {
 	left := budget
 	for _, block := range b.blocks {
 		count := max(1, visits[block])
-		for _, ins := range block.Instrs {
+		if b.elided[block] > left/count {
+			fail(b.fn, block.Instrs[0], "loop exceeds instruction budget")
+		}
+		left -= b.elided[block] * count
+		for _, ins := range b.instrs[block] {
 			cost := 1
 			if call, ok := ins.(*ssa.Call); ok && b.leaves[call] != "" {
 				cost += len(call.Call.StaticCallee().Blocks[0].Instrs)

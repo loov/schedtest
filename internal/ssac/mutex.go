@@ -36,7 +36,7 @@ func (e *emitter) planMutexes(b *body) {
 	}
 	b.mutex = map[ssa.Instruction]*mutexOp{}
 	for _, use := range b.code {
-		if _, debug := use.(*ssa.DebugRef); debug {
+		if call, ok := use.(*ssa.Call); ok && b.results[call] != nil {
 			continue
 		}
 		for _, arg := range use.Operands(nil) {
@@ -93,14 +93,23 @@ func (e *emitter) planMutexes(b *body) {
 				}
 			}
 		}
-		for _, ins := range block.Instrs {
+		for _, ins := range b.instrs[block] {
 			op := b.mutex[ins]
-			switch ins.(type) {
+			switch x := ins.(type) {
 			case *ssa.Defer:
 				if op == nil {
 					fail(b.fn, ins, "need a direct deferred mutex unlock")
 				}
-			case *ssa.RunDefers, *ssa.Panic:
+			case *ssa.RunDefers:
+				// A helper returns to the actor with the caller's stack intact.
+				n, local := b.localDefers[x]
+				if !local {
+					n = len(stack)
+				}
+				cut := len(stack) - n
+				b.unwind[ins] = stack[cut:]
+				stack = stack[:cut:cut]
+			case *ssa.Panic:
 				b.unwind[ins] = stack
 				stack = nil
 			case *ssa.Return:

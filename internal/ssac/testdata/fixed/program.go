@@ -14,8 +14,18 @@ func PageHits(s *schedtest.Scenario) {
 	s.Invariant(func() bool { return hits <= served })
 }
 
-func missing(a *schedtest.Actor) { a.Step("not linked") }
+func pause(a *schedtest.Actor) { a.Step("pause") }
+
+func Pause(s *schedtest.Scenario) {
+	s.Go("helper", func(a *schedtest.Actor) { pause(a) })
+}
+
+func conditional(a *schedtest.Actor) {
+	if a.Choose("condition", 2) != 0 {
+		a.Step("conditional")
+	}
+}
 
 func Unsupported(s *schedtest.Scenario) {
-	s.Go("", func(a *schedtest.Actor) { missing(a) })
+	s.Go("", func(a *schedtest.Actor) { conditional(a) })
 }

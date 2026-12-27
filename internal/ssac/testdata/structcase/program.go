@@ -87,3 +87,106 @@ func Ordered(s *st.Scenario) {
 	var x ordered
 	s.Go("ordered", func(a *st.Actor) { x.mu.Lock(); x.mu.Unlock() })
 }
+
+func (c *cell[T]) get() T { return c.value }
+func increment(a *st.Actor, n *int, step int) int {
+	old := *n
+	a.Step("apply")
+	*n = old + step
+	return old
+}
+
+func (p *pair) add(a *st.Actor, delta int) {
+	p.left.mu.Lock()
+	defer p.left.mu.Unlock()
+	old := increment(a, &p.left.value, delta)
+	p.right.value = old + delta
+}
+
+// Each helper unlocks before the next call. The caller's deferred
+// unlock must survive both returns and the pause between them.
+func Nested(s *st.Scenario) {
+	var outer sync.Mutex
+	var p pair
+	s.Group("work", 2, func(a *st.Actor) {
+		outer.Lock()
+		defer outer.Unlock()
+		delta := a.Index() + 1
+		p.add(a, delta)
+		a.Step("between")
+		p.add(a, delta)
+		if p.left.get() != p.right.get() {
+			a.Fatal("wrong value")
+		}
+	})
+	s.Invariant(func() bool { return p.left.get() <= 6 && p.right.get() <= 6 })
+}
+
+func choose(a *st.Actor, n int) int { return n + a.Choose("delta", 2) }
+func update(a *st.Actor, x *int, n int) int {
+	prior := increment(a, x, n)
+	a.Step("saved")
+	return prior + n
+}
+
+func Results(s *st.Scenario) {
+	var p pair
+	p.left.value = 2
+	p.right.value = 4
+	s.Go("update", func(a *st.Actor) {
+		n := choose(a, 1)
+		left := update(a, &p.left.value, n)
+		right := update(a, &p.right.value, n)
+		if left != 2+n || right != 4+n || left != p.left.get() || right != p.right.get() {
+			a.Fatal("wrong results")
+		}
+	})
+}
+
+func recurse(p *pair) { recurse(p) }
+func Recursive(s *st.Scenario) {
+	var p pair
+	s.Go("recurse", func(a *st.Actor) { recurse(&p) })
+}
+func release(mu *sync.Mutex) { mu.Unlock() }
+func Other(s *st.Scenario) {
+	var p pair
+	s.Go("other", func(a *st.Actor) { p.left.mu.Lock(); release(&p.right.mu) })
+}
+func cleanup(p *pair) { defer func() { p.left.value++ }() }
+func Closure(s *st.Scenario) {
+	var p pair
+	s.Go("defer", func(a *st.Actor) { cleanup(&p) })
+}
+func (p *pair) address() *int { return &p.left.value }
+func Escape(s *st.Scenario) {
+	var p pair
+	s.Go("addr", func(a *st.Actor) { *p.address() = 1 })
+}
+
+func Repeat(s *st.Scenario) {
+	var p pair
+	s.Go("loop", func(a *st.Actor) {
+		sum := 0
+		for i := 0; i < 2; i++ {
+			sum += increment(a, &p.left.value, 1)
+		}
+		if sum != 1 || p.left.value != 2 {
+			a.Fatal("wrong prior values")
+		}
+	})
+}
+func empty(*pair) {}
+func Budget(s *st.Scenario) {
+	var p pair
+	s.Go("loop", func(a *st.Actor) {
+		for i := 0; i < 100000; i++ {
+			empty(&p)
+			empty(&p)
+			empty(&p)
+			empty(&p)
+			empty(&p)
+			empty(&p)
+		}
+	})
+}
