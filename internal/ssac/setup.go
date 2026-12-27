@@ -77,6 +77,16 @@ func (e *emitter) setup(invariant *ssa.Function) {
 		}
 	}
 	s.planLanes()
+	e.waitBudget = map[int]int{}
+	for id, t := range e.types {
+		if isWaitGroup(t) {
+			n, ok := staticIndex(e.initial(scalarCell{field: id}, types.Typ[types.Int32]))
+			if !ok {
+				fail(fn, nil, "unknown WaitGroup count")
+			}
+			e.waitBudget[id] = n
+		}
+	}
 	if len(e.groups) == 0 {
 		fail(fn, nil, "no actor")
 	}
@@ -301,6 +311,9 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 	if call, ok := ins.(*ssa.Call); ok {
 		if method(call, s.root.Params[0], "Group") {
 			return nil
+		}
+		if s.addWaitGroup(call) {
+			return call
 		}
 		if op := s.atomicCall(call, s.fields); op != nil {
 			switch op.kind {

@@ -1,0 +1,35 @@
+package schedtest
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestFixedWaitGroupSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/waitgroup"
+	pkg := studyPackage(t, dir)
+	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	for _, tc := range []struct {
+		name                     string
+		states, steps, runs, all int
+	}{
+		{"Join", 20, 40, 21, 60},
+		{"Order", 7, 9, 3, 3},
+		{"Zero", 3, 3, 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all) })
+	}
+	t.Run("Blocked", func(t *testing.T) { compareFixedStudy(t, dir, "waitgroup", fixedWithModel(t, pkg.Func("Blocked"))) })
+	for _, name := range []string{"Extra", "Duplicate", "Underflow", "Overflow", "Add", "Indirect", "Repeated", "DeferredWait"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+}
+
+func TestFixedWaitGroupModelSSA(t *testing.T) {
+	const dir = "internal/modeltest"
+	checkFixedGraph(t, dir, studyPackage(t, dir).Func("lostUpdate"), 8, 13, 6, 6)
+}

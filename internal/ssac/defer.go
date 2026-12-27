@@ -35,8 +35,8 @@ func (b *body) expandDefers() {
 		for _, ins := range block.Instrs {
 			switch x := ins.(type) {
 			case *ssa.Defer:
-				if len(b.loops) != 0 || b.mutex[x] == nil && b.atomic[x] == nil {
-					fail(b.fn, x, "need an acyclic deferred unlock or atomic store")
+				if len(b.loops) != 0 || b.mutex[x] == nil && b.atomic[x] == nil && b.wait[x] == nil {
+					fail(b.fn, x, "need an acyclic deferred unlock, Done or atomic store")
 				}
 				stack = append(stack, x)
 				continue
@@ -55,7 +55,9 @@ func (b *body) expandDefers() {
 					}
 					budget--
 					c := *d
-					if op := b.mutex[d]; op != nil {
+					if op := b.wait[d]; op != nil {
+						b.wait[&c] = op
+					} else if op := b.mutex[d]; op != nil {
 						b.mutex[&c] = op
 					} else {
 						b.atomic[&c] = b.atomic[d]

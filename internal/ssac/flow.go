@@ -30,6 +30,7 @@ func (e *emitter) flow(b *body) {
 	e.planLeaves(b)
 	e.planMutexes(b)
 	e.planAtomics(b)
+	e.planWaitGroups(b)
 	b.expandDefers()
 	b.liveness()
 }
@@ -103,6 +104,9 @@ func (b *body) liveness() {
 					if b.end != 0 {
 						b.live[ins] = maps.Clone(live)
 					}
+					continue
+				}
+				if op := b.wait[ins]; op != nil && op.done {
 					continue
 				}
 				if op := b.mutex[ins]; op != nil && op.release {

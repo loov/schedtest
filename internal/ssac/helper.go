@@ -94,7 +94,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		}
 		if p.depth > 0 && p.e.atomicCall(x, p.captures) == nil && !p.e.leaf(x.Call.StaticCallee()) {
 			v := p.receiver(x)
-			if v == nil || !(method(x, v, "Lock") || method(x, v, "Unlock") || method(x, v, "Step") || method(x, v, "Choose") || method(x, v, "Index")) {
+			if v == nil || !(method(x, v, "Wait") || method(x, v, "Done") || method(x, v, "Lock") || method(x, v, "Unlock") || method(x, v, "Step") || method(x, v, "Choose") || method(x, v, "Index")) {
 				fail(p.fn, x, "unsupported helper call")
 			}
 		}
@@ -129,7 +129,7 @@ func (p *expansion) receiver(call *ssa.Call) ssa.Value {
 	if p.actors[v] {
 		return v
 	}
-	if id, ok := p.captures[v]; ok && p.e.mutexes[id] {
+	if id, ok := p.captures[v]; ok && (p.e.mutexes[id] || isWaitGroup(p.e.types[id])) {
 		return v
 	}
 	return nil
@@ -166,7 +166,7 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 			continue
 		}
 		id, ok := p.captures[arg]
-		if p.records[arg] == nil && !(ok && (scalar(p.e.types[id]) || atomicScalar(p.e.types[id]) != nil || p.e.mutexes[id])) && !p.actors[arg] {
+		if p.records[arg] == nil && !(ok && (scalar(p.e.types[id]) || atomicScalar(p.e.types[id]) != nil || p.e.mutexes[id] || isWaitGroup(p.e.types[id]))) && !p.actors[arg] {
 			return false
 		}
 		bound = true

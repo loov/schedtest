@@ -14,14 +14,17 @@ type mutexOp struct {
 
 // Recognize the standard declaration, including type aliases. A
 // similarly shaped type can have arbitrary methods.
-func isMutex(t types.Type) bool {
+func isMutex(t types.Type) bool     { return syncType(t, "Mutex") }
+func isWaitGroup(t types.Type) bool { return syncType(t, "WaitGroup") }
+
+func syncType(t types.Type, name string) bool {
 	named, ok := types.Unalias(t).(*types.Named)
 	if !ok {
 		return false
 	}
 	obj := named.Obj()
 	pkg := obj.Pkg()
-	return pkg != nil && pkg.Path() == "sync" && pkg.Scope().Lookup("Mutex") == obj
+	return pkg != nil && pkg.Path() == "sync" && pkg.Scope().Lookup(name) == obj
 }
 
 // Only direct Lock and Unlock on a captured setup mutex may use its

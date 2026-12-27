@@ -26,6 +26,7 @@ type emitter struct {
 	assertions     bool
 	panics         bool
 	mutexes        map[int]bool
+	waitBudget     map[int]int
 	channels       map[int]*channel
 	channelInit    map[*ssa.MakeChan]bool
 	ops            []*communication
@@ -70,6 +71,7 @@ type body struct {
 	closeGate   *ssa.Call
 	atomic      map[ssa.Instruction]*atomicOp
 	mutex       map[ssa.Instruction]*mutexOp
+	wait        map[ssa.Instruction]*waitOp
 	laneMutex   map[ssa.Instruction]bool
 	comparisons map[ssa.Instruction]*laneComparison
 	assertions  map[ssa.Instruction]*assertion
@@ -162,6 +164,10 @@ func Fixed(root, invariant *ssa.Function, intrinsic func(*ssa.Function) bool, al
 			e.line("W%d %s", i, scalar)
 			continue
 		}
+		if isWaitGroup(t) {
+			e.line("W%d int32", i)
+			continue
+		}
 		if e.mutexes[i] {
 			e.line("W%d bool", i)
 			continue
@@ -245,7 +251,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 			e.types = append(e.types, t)
 			return
 		}
-		if atomicScalar(t) != nil {
+		if atomicScalar(t) != nil || isWaitGroup(t) {
 			e.fields[x] = len(e.types)
 			e.types = append(e.types, t)
 			return
@@ -465,6 +471,8 @@ func (e *emitter) planBody(b *body) {
 				g := gate{block: block, pc: len(gates), at: ins, comm: b.comm[ins]}
 				if op := b.atomic[ins]; op != nil {
 					g.label, g.variants = op.label, 1
+				} else if b.wait[ins] != nil {
+					g.label, g.variants = "WaitGroup.Wait", 1
 				} else if b.laneMutex[ins] || b.mutex[ins] != nil {
 					g.label, g.variants = "lock", 1
 				} else if ins == b.closeGate {
@@ -512,7 +520,7 @@ func (e *emitter) planBody(b *body) {
 				if op := b.atomic[ins]; op != nil && op.kind == "Store" {
 					continue
 				}
-				if signalReceive(v) || b.index[v] || b.channels[v] != nil || b.laneMutex[ins] || b.mutex[ins] != nil {
+				if b.wait[ins] != nil || signalReceive(v) || b.index[v] || b.channels[v] != nil || b.laneMutex[ins] || b.mutex[ins] != nil {
 					continue
 				}
 				if call, ok := v.(*ssa.Call); ok && builtin(call) != "" {
@@ -769,6 +777,8 @@ func (e *emitter) lower(b *body) {
 				}
 				if op := b.atomic[ins]; op != nil {
 					e.emitAtomic(&seg.effects, op, ins.(ssa.CallInstruction), arg)
+				} else if op := b.wait[ins]; op != nil {
+					seg.effects.read |= 1 << op.field
 				} else if op := b.mutex[ins]; op != nil {
 					seg.effects.read |= 1 << op.field
 					seg.effects.write |= 1 << op.field
@@ -785,6 +795,12 @@ func (e *emitter) lower(b *body) {
 						e.line("%s=true", arg(x))
 					}
 				}
+				continue
+			}
+			if op := b.wait[ins]; op != nil {
+				seg.effects.read |= 1 << op.field
+				seg.effects.write |= 1 << op.field
+				e.line("s.W%d--", op.field)
 				continue
 			}
 			switch x := ins.(type) {
