@@ -12,17 +12,21 @@ per search than the plan.
 The [emitter](../../internal/ssac/mutex.go) assigns one bit of logical
 state to each captured setup mutex. It identifies sync.Mutex by its
 declaration, including through type aliases. Lock suspends the actor
-until the mutex is free. Unlock clears the bit and continues in the
-same step. An actor can suspend while holding several locks.
+until the mutex is free. In scenarios without try-locks, Unlock clears
+the bit and continues in the same step. An actor can suspend while
+holding several locks.
 
-Every path to a join must have the same ordered list of pending calls.
+Paths to a join must have the same ordered list of pending calls.
+The compiler can split a two-way join that only runs defers and
+returns when exactly one path has a single deferred unlock and the
+other has no defers.
 The compiler [expands those calls](../../internal/ssac/defer.go) in
 reverse order on return and panic. At each actual release it checks
 that the actor holds the mutex on every incoming path. An actor can
 register a deferred unlock and still call Wait while holding the
 mutex. Releasing it twice without relocking fails compilation. A [deferred atomic store](atomics.md)
 can pause before or after a release without a runtime defer stack.
-The subset excludes cross-actor releases, TryLock, indirect calls,
+The subset excludes cross-actor releases, indirect calls,
 deferred closures and general panic unwinding.
 The [scalar panic tests](control.md#panic-replay) cover the direct
 deferred unlock case on a failing path.
@@ -142,7 +146,8 @@ Compile each setup with the default ModelConfig and with Interpret.
 Both gave the same States, Steps and Runs under default options and
 the same Runs under Exhaustive. The last column repeats the exhaustive
 search with SharedMemory. The typed emitter matches the first two
-rows. The last three still need try-lock support.
+rows. The third acquires a lock during setup and releases it in
+another actor. The last two pass a bound method to a setup helper.
 
 | Setup | States | Steps | Runs | Exhaustive | SharedMemory exhaustive |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -167,6 +172,41 @@ deferred RUnlock requires a matching RLock on each path. The current
 subset excludes foreign releases, locks held at setup, RWMutex as a
 condition locker and symmetric lanes. Renumbering workers would also
 have to update any announced writer ID.
+
+## Try-locks
+
+The [emitter](../../internal/ssac/trylock.go) supports direct calls
+to Mutex.TryLock, RWMutex.TryLock and RWMutex.TryRLock. An actor
+can unlock after testing the result in the same expanded block.
+Only the successful branch proves ownership. An intervening operation
+on the same lock invalidates that proof.
+
+A try-lock anywhere in the scenario lets the model pause before an
+unlock if the actor has already performed an observable action in
+that step. For example, after a choice, reading a channel's length
+allows a pause before Unlock. Reading its capacity leaves both in
+the same step. The compiler saves the frame at a possible pause and
+includes the effects of an immediate release in the access mask of
+the preceding step.
+
+With RWMutex.TryLock, a writer can hold the internal writer mutex
+while readers can still enter. The snapshot records the actor ID
+and whether the writer is acquiring or releasing that mutex. A
+failed attempt that found readers must still release it. Another
+writer can observe both intervals.
+
+The [agreement tests](../../research_trylock_test.go) cover 987
+schedules across six scenarios, including a failed write attempt
+and two deferred releases after a choice. Three single-actor tests
+add one schedule each. The [litmus replay](../../internal/ssac/testdata/fixed/tryreplay.txt)
+checks that moving an unlock past a try changes the outcome. The
+[test boundary](../../internal/ssac/testdata/boundary/trylock_test.go)
+also explores 44 schedules per input with a reader and a writer.
+
+The compiler rejects try-locks combined with condition variables or
+symmetric lanes. An actor with an observable release cannot also
+transfer a value through a channel. A resumed handoff can start a
+fresh step without an action, which changes when an unlock can pause.
 
 ## Actor assertions
 
@@ -273,7 +313,7 @@ variants over 12 rounds at 100 ms. Compare within each series.
 
 ```sh
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
-tests='^TestFixed(Assertion|Condition|Delivery|Mutex).*SSA$'
+tests='^TestFixed(Assertion|Condition|Delivery|Mutex|RWMutex|TryLock).*SSA$'
 go test -count=1 -run "$tests" .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 GOARCH=386 go test -count=1 -run "$tests" .

@@ -87,11 +87,13 @@ value. A direct `Invariant() bool` method on a pointer receiver runs
 before explicit scenario checks. Its failure points to the method.
 
 For [nested arrays](../../internal/ssac/testdata/boundary/array_test.go),
-the compiler needs a constant index for each outer dimension. With a
-`[2][3]int` input, an actor can read `g[1][i]` after a choice sets
-`i`. Selecting a row with `g[i][1]` produces a source diagnostic.
-Each innermost array has its own snapshot slot, so a saved pointer
-and a later write through the same row refer to the same storage.
+each innermost row has its own snapshot slot. A saved pointer or slice
+still refers to the same row after a pause. With a `[2][3]int` input,
+an actor can use `g[a.Choose("row", 2)][1]` or `g[a.Index()][1]`.
+Actor indices include earlier groups. The compiler checks that every
+possible row is in bounds and includes those rows in the access mask.
+Earlier dimensions still need constant indices, as in
+`cube[1][a.Index()][i]`.
 Dimensions must be positive. The compiler limits each array to
 65,536 scalar elements in total and the layout to 1,024 shared
 fields when allocating rows.
