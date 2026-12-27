@@ -13,8 +13,9 @@ import (
 var channelRuntime string
 
 type channel struct {
-	id, capacity int
-	elem         types.Type
+	id, capacity  int
+	elem          types.Type
+	sends, closes bool
 }
 
 type endpoint struct {
@@ -56,22 +57,49 @@ func (b *body) channelAt(ins ssa.Instruction, v ssa.Value) *channel {
 }
 
 func (e *emitter) planChannels(b *body) {
+	b.builtins = map[*ssa.Call]*channel{}
+	b.impossible = map[*ssa.BasicBlock]bool{}
 	b.channels = map[ssa.Value]*channel{}
 	b.comm = map[ssa.Instruction]*communication{}
 	for _, ins := range b.code {
 		var cases []endpoint
+		fallback := false
 		switch x := ins.(type) {
 		case *ssa.Store:
 			if id, ok := b.captures[x.Addr]; ok && e.channels[id] != nil {
 				fail(b.fn, x, "reassigned channel")
 			}
+		case *ssa.Call:
+			if len(x.Call.Args) == 1 {
+				if ch := b.channels[x.Call.Args[0]]; ch != nil {
+					switch builtin(x) {
+					case "len", "cap":
+					case "close":
+						if ch.closes || ch.sends || !b.singleClose(x) {
+							fail(b.fn, x, "need one dedicated closer and no sends")
+						}
+						ch.closes = true
+					default:
+						fail(b.fn, x, "unsupported channel call")
+					}
+					b.builtins[x] = ch
+				}
+			}
+		case *ssa.Select:
+			if len(x.States) == 0 {
+				fail(b.fn, x, "empty select")
+			}
+			for _, state := range x.States {
+				cases = append(cases, endpoint{b.channelAt(x, state.Chan), state.Send})
+			}
+			fallback = !x.Blocking
+			if x.Blocking {
+				b.checkSelect(x)
+			}
 		case *ssa.Send:
 			cases = []endpoint{{b.channelAt(x, x.Chan), x.X}}
 		case *ssa.UnOp:
 			if x.Op == token.ARROW {
-				if x.CommaOk {
-					fail(b.fn, x, "tuple receive")
-				}
 				cases = []endpoint{{b.channelAt(x, x.X), nil}}
 			} else if id, ok := b.captures[x.X]; ok && e.channels[id] != nil && x.Op == token.MUL {
 				b.channels[x] = e.channels[id]
@@ -84,7 +112,15 @@ func (e *emitter) planChannels(b *body) {
 			if b.end == 0 {
 				fail(b.fn, ins, "communication in invariant")
 			}
-			op := &communication{id: len(e.ops) + 1, cases: cases}
+			for _, c := range cases {
+				if c.send != nil {
+					if c.ch.closes {
+						fail(b.fn, ins, "send on channel with closer")
+					}
+					c.ch.sends = true
+				}
+			}
+			op := &communication{id: len(e.ops) + 1, cases: cases, fallback: fallback}
 			b.comm[ins] = op
 			e.ops = append(e.ops, op)
 		}
@@ -144,9 +180,111 @@ func channelValue(t types.Type, word string) string {
 
 func (e *emitter) resumeChannel(ins ssa.Instruction, arg func(ssa.Value) string) {
 	const call = "transferStepSSA(s,c.Actor,c.Variant)"
-	if x, ok := ins.(*ssa.UnOp); ok {
+	if b, ok := ins.(ssa.Value); ok && channelTuple(b) {
+		e.line("%s=%s", arg(b), call)
+	} else if x, ok := ins.(*ssa.UnOp); ok {
 		e.line("%s=%s", arg(x), channelValue(x.Type(), call+".value"))
 	} else {
 		e.line(call)
 	}
+}
+
+// A close after another effect can introduce a separate gate. Limit
+// this lowering to actors whose only operation closes one channel.
+func (b *body) singleClose(call *ssa.Call) bool {
+	if b.end-b.first != 1 {
+		return false
+	}
+	for _, ins := range b.code {
+		switch x := ins.(type) {
+		case *ssa.DebugRef, *ssa.Return:
+		case *ssa.UnOp:
+			if b.channels[x] == nil {
+				return false
+			}
+		case *ssa.Call:
+			if x != call {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// SSA ends a blocking select with a panic if all index tests fail.
+// Prove that the false edges reaching this block rule out every case.
+// A user panic in a case body must still fail compilation.
+func (b *body) checkSelect(x *ssa.Select) {
+	block := x.Block()
+	for i := range x.States {
+		mismatch := func() { fail(b.fn, x, "unsupported blocking select dispatch") }
+		branch, ok := block.Instrs[len(block.Instrs)-1].(*ssa.If)
+		if !ok {
+			mismatch()
+		}
+		cmp, ok := branch.Cond.(*ssa.BinOp)
+		if !ok || cmp.Op != token.EQL {
+			mismatch()
+		}
+		index, ok := cmp.X.(*ssa.Extract)
+		n, constant := staticIndex(cmp.Y)
+		if !ok || index.Tuple != x || index.Index != 0 || !constant || n != i {
+			mismatch()
+		}
+		block = block.Succs[1]
+		if len(block.Preds) != 1 {
+			mismatch()
+		}
+	}
+	if len(block.Instrs) == 2 {
+		box, ok := block.Instrs[0].(*ssa.MakeInterface)
+		trap, panics := block.Instrs[1].(*ssa.Panic)
+		if ok && panics && trap.X == box {
+			b.impossible[block] = true
+			return
+		}
+	}
+	fail(b.fn, x, "unsupported blocking select tail")
+}
+
+func channelTuple(v ssa.Value) bool {
+	switch x := v.(type) {
+	case *ssa.Select:
+		return true
+	case *ssa.UnOp:
+		return x.Op == token.ARROW && x.CommaOk
+	}
+	return false
+}
+
+func (e *emitter) channelExtract(b *body, x *ssa.Extract, arg func(ssa.Value) string) {
+	if !channelTuple(x.Tuple) {
+		fail(b.fn, x, "expected channel result")
+	}
+	dst, src := arg(x), arg(x.Tuple)
+	if x.Index == 1 {
+		e.line("%s=%s.ok", dst, src)
+		return
+	}
+	if sel, ok := x.Tuple.(*ssa.Select); ok {
+		if x.Index == 0 {
+			e.line("%s=%s.index", dst, src)
+			return
+		}
+		// Receive results follow the index and ok bit. Sends have no slot.
+		slot := 2
+		for i, c := range sel.States {
+			if c.Dir == types.RecvOnly {
+				if x.Index == slot {
+					e.line("if %s.index==%d{%s=%s}", src, i, dst, channelValue(x.Type(), src+".value"))
+					return
+				}
+				slot++
+			}
+		}
+		fail(b.fn, x, "missing receive case")
+	}
+	e.line("%s=%s", dst, channelValue(x.Type(), src+".value"))
 }

@@ -30,6 +30,8 @@ func TestFixedChannelSSA(t *testing.T) {
 		states, steps, runs, all int
 	}{
 		{"Stream", 22, 34, 13, 122},
+		{"JobResult", 18, 32, 16, 39},
+		{"QueuedResult", 20, 33, 16, 39},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)

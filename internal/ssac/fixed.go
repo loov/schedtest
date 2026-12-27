@@ -43,6 +43,8 @@ type body struct {
 	live        map[ssa.Instruction]map[ssa.Value]bool
 	channels    map[ssa.Value]*channel
 	comm        map[ssa.Instruction]*communication
+	builtins    map[*ssa.Call]*channel
+	impossible  map[*ssa.BasicBlock]bool
 	fn          *ssa.Function
 	captures    map[ssa.Value]int
 	views       map[ssa.Value]*viewCell
@@ -315,6 +317,9 @@ func (e *emitter) planBody(b *body) {
 	var vals []ssa.Value
 	names := map[ssa.Value]string{}
 	for _, block := range b.blocks {
+		if b.impossible[block] {
+			continue
+		}
 		for _, ins := range block.Instrs {
 			if _, pause := b.live[ins]; pause {
 				g := gate{pc: len(gates), at: ins, comm: b.comm[ins]}
@@ -334,6 +339,9 @@ func (e *emitter) planBody(b *body) {
 				}
 				for _, v := range vals {
 					if b.live[ins][v] {
+						if channelTuple(v) {
+							fail(fn, ins, "channel tuple live across step")
+						}
 						if f, ok := v.(*ssa.FieldAddr); ok {
 							fail(fn, f, "field address live across a step")
 						}
@@ -351,8 +359,14 @@ func (e *emitter) planBody(b *body) {
 				if b.channels[v] != nil {
 					continue
 				}
-				if call, ok := v.(*ssa.Call); ok && builtin(call) != "" && len(l.refs) == 0 {
-					fail(fn, call, "unsupported builtin")
+				if call, ok := v.(*ssa.Call); ok && builtin(call) != "" {
+					if b.builtins[call] != nil {
+						if builtin(call) == "close" {
+							continue
+						}
+					} else if len(l.refs) == 0 {
+						fail(fn, call, "unsupported builtin")
+					}
 				}
 				if _, alloc := v.(*ssa.Alloc); alloc && e.published[v] == nil {
 					if _, ok := l.alloc[v]; !ok {
@@ -363,7 +377,7 @@ func (e *emitter) planBody(b *body) {
 				if _, addr := v.(*ssa.IndexAddr); addr && len(l.refs) == 0 {
 					continue
 				}
-				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) {
+				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) && !channelTuple(v) {
 					fail(fn, ins, "non-scalar register")
 				}
 				names[v] = fmt.Sprintf("r%d", len(vals))
@@ -398,7 +412,11 @@ func (e *emitter) lower(b *body) {
 		if _, ok := l.refs[v]; ok {
 			e.line("var a%s addrSSA;_=a%s", names[v], names[v])
 		}
-		e.line("var %s %s;_=%s", names[v], e.nativeType(v.Type()), names[v])
+		if channelTuple(v) {
+			e.line("var %s resultSSA;_=%s", names[v], names[v])
+		} else {
+			e.line("var %s %s;_=%s", names[v], e.nativeType(v.Type()), names[v])
+		}
 	}
 	if actor {
 		e.line("switch f.PC{case 0:goto B0")
@@ -495,6 +513,10 @@ func (e *emitter) lower(b *body) {
 	for _, block := range b.blocks {
 		seg.start(block)
 		e.line("B%d:", block.Index)
+		if b.impossible[block] {
+			e.line(`panic("invalid select index")`)
+			continue
+		}
 		for _, ins := range block.Instrs {
 			if v, ok := ins.(ssa.Value); ok && b.channels[v] != nil {
 				continue
@@ -627,7 +649,20 @@ func (e *emitter) lower(b *body) {
 				jump(block, block.Succs[1])
 			case *ssa.Jump:
 				jump(block, block.Succs[0])
+			case *ssa.Extract:
+				e.channelExtract(b, x, arg)
 			case *ssa.Call:
+				if ch := b.builtins[x]; ch != nil {
+					switch builtin(x) {
+					case "len":
+						e.line("%s=s.W%d.N", arg(x), ch.id)
+					case "cap":
+						e.line("%s=%d", arg(x), ch.capacity)
+					case "close":
+						e.line("s.W%d.Closed=true", ch.id)
+					}
+					continue
+				}
 				if builtin(x) != "" {
 					l.call(e, &seg.effects, x, arg)
 					continue

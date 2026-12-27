@@ -198,6 +198,9 @@ func (e *emitter) layout(b *body) *layout {
 		case *ssa.IndexAddr:
 			l.refs[x] = source(x.X)
 		case *ssa.Call:
+			if b.builtins[x] != nil {
+				continue
+			}
 			args := x.Call.Args
 			switch builtin(x) {
 			case "append", "copy":
