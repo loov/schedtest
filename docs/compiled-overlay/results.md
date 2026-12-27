@@ -49,6 +49,10 @@ typed snapshots. Search time fell 53–97% from the region overlay.
 The study also checks state merges across pauses in loops and the
 identity of escaping scalar panics.
 
+The [method study](methods.md) moves two scheduling points into a
+method on a shared struct. All 99 transitions still match CountPlan.
+The paired median time ratios were 0.981 for copy and 0.923 for compact.
+
 ## What ran
 
 * [Fixed storage](../../internal/ssac/fixed.go) emits a value machine
@@ -306,14 +310,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**62 of 997** setups that passed default model analysis on linux/amd64.
+**65 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
-| Examples | 14 | 14 | 8 |
-| internal/modeltest | 1,110 | 983 | 54 |
+| Examples | 14 | 14 | 9 |
+| internal/modeltest | 1,110 | 983 | 56 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -339,6 +343,12 @@ Scalar actor panics added 13 setups, including TestInlineCheck.
 Setup literals added three. Bounded loops added TestBranchResult,
 TestLiveRegisters, TestNarrowIntegers, TestPhiMoves, memoryProbe and
 snapshotGrid. Direct arithmetic helpers added TestRegisterInputs.
+
+Shared structs, suspending methods and setup copies added TestCounter,
+TestAliasMethod and TestAliasReceiver. The [method tests](methods.md)
+compare the first two with both model modes. TestAliasReceiver uses a
+method replacement in its original test. The survey builds its default
+configuration only, so that build gives no evidence about replacements.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
