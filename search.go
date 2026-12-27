@@ -55,8 +55,8 @@ const (
 	// actors' guard reads, every variant and reads by safety checks. DPOR
 	// treats Access.Probe as Unknown, so probed steps always backtrack.
 	ReductionDPOR
-	// ReductionEntry runs independent actor starts first in an interpreted
-	// safety search. If an input changes, the search retries without it.
+	// ReductionEntry runs independent actor starts first in a safety
+	// search. If an input changes, the search retries without it.
 	ReductionEntry
 )
 

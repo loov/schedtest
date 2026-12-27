@@ -741,7 +741,7 @@ func (m *Machine[Snapshot]) validateSearch(opts Options, route *[]Choice) error 
 		}
 	case ReductionEntry:
 		if m.entry == nil || opts.Workers > 1 || opts.MaxRuns > 0 || opts.budgeted() || opts.Trace != nil || opts.Graph != nil || opts.Symmetry {
-			return fmt.Errorf("schedtest: entry reduction requires an unlimited serial interpreted safety search without tracing or symmetry")
+			return fmt.Errorf("schedtest: entry reduction requires entry information and an unlimited serial safety search without tracing or symmetry")
 		}
 	case ReductionDPOR:
 		if m.Access == nil || m.Actors > 64 || m.Delay != nil && (m.ClockAccess == nil || m.Actors == 64) || opts.Workers > 1 {

@@ -127,6 +127,10 @@ func BindSSALanes[S comparable](m *Machine[S], first, count int, transfers func(
 	m.compiledLanes = &laneVerification[S]{actorRange{first, count}, transfers}
 }
 
+func BindSSAEntry[S comparable](m *Machine[S], independent func(int) bool) {
+	m.bindSSAEntry(independent)
+}
+
 type StudyPanic = modelPanic
 
 func NewStudyPanic(text, typ string) StudyPanic { return modelPanic{Fault(text), typ} }
@@ -212,7 +216,11 @@ func compiledView[S comparable](src Machine[S], labels []string) Machine[ModelSt
 	if src.Changes != nil {
 		m.Changes = func(before, after ModelState) []Change { return src.Changes(load(before), load(after)) }
 	}
-	if src.Check != nil {
+	// Match Compile's callable Check even for generated machines that
+	// omit the check in their typed search. Callers can wrap it.
+	if src.Check == nil {
+		m.Check = func(ModelState) error { return nil }
+	} else {
 		m.Check = func(id ModelState) error {
 			// The model records violations only after a step. Generated
 			// actors leave their entry PC permanently on the first step,
@@ -255,5 +263,17 @@ func compiledView[S comparable](src Machine[S], labels []string) Machine[ModelSt
 	m.execution.typed = src
 	original := m
 	m.built = &original
+	if src.entry != nil {
+		m.entry = func(current Machine[ModelState]) ([]Choice, func(ModelState) bool) {
+			if !current.unchanged(&original, inEntry) {
+				return nil, nil
+			}
+			prefix, stable := src.entry(src)
+			if stable == nil {
+				return prefix, nil
+			}
+			return prefix, func(id ModelState) bool { return stable(load(id)) }
+		}
+	}
 	return m
 }

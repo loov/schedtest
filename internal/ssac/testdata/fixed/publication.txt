@@ -21,8 +21,8 @@ func TestCompiled(t *testing.T) {
 func checkMutation[S comparable](t *testing.T, m st.Machine[S], broken, model bool) {
 	t.Helper()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
-		if opts.Reduction == st.ReductionEntry && !model || opts.Compact && model {
-			continue // Entry requires the model. Compact requires a journal.
+		if opts.Compact && model {
+			continue // Compact requires a journal.
 		}
 		stats, err := m.Explore(opts)
 		if !broken {

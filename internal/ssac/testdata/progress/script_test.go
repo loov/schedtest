@@ -35,9 +35,9 @@ func TestScript(t *testing.T) {
 		if path, err := through.Resolve(m); err != nil || len(path) != 2 {
 			t.Fatal(path, err)
 		}
-		checkWitnesses(t, m, false)
+		checkWitnesses(t, m)
 		m.Terminal = func(st.ModelState) error { return nil }
-		checkWitnesses(t, m, false)
+		checkWitnesses(t, m)
 	})
 }
 
@@ -47,16 +47,13 @@ func TestModelWitnesses(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkWitnesses(t, m, true)
+		checkWitnesses(t, m)
 	}
 }
 
-func checkWitnesses(t *testing.T, m st.Machine[st.ModelState], model bool) {
+func checkWitnesses(t *testing.T, m st.Machine[st.ModelState]) {
 	t.Helper()
 	for _, opts := range []st.Options{{}, {Auto: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
-		if !model && opts.Reduction == st.ReductionEntry {
-			continue
-		}
 		var hits []st.Witness
 		opts.OnCover = func(w st.Witness) { hits = append(hits, w) }
 		if _, err := m.Explore(opts); err != nil || len(hits) != 2 || hits[0].Name != "initial" || len(hits[0].Path) != 0 || hits[1].Name != "finished" || len(hits[1].Reduced) < 2 {

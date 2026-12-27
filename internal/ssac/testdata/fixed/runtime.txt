@@ -8,6 +8,10 @@ func BindSSALanes[S comparable](m *Machine[S], first, count int, transfers func(
 	m.compiledLanes = &laneVerification[S]{actorRange{first, count}, transfers}
 }
 
+func BindSSAEntry[S comparable](m *Machine[S], independent func(int) bool) {
+	m.bindSSAEntry(independent)
+}
+
 func StudyRejectedSwap(err error) int {
 	if v, ok := err.(swapViolation); ok {
 		return v.left

@@ -22,7 +22,7 @@ func TestCompare(t *testing.T) {
 func checkBlocked[S comparable](t *testing.T, m st.Machine[S], model, merges bool) {
 	t.Helper()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
-		if opts.Verify && !merges || opts.Reduction == st.ReductionEntry && !model || opts.Compact && model {
+		if opts.Verify && !merges || opts.Compact && model {
 			continue
 		}
 		_, err := m.Explore(opts)

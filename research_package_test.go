@@ -102,6 +102,8 @@ func TestStudyFixedPackage(t *testing.T) {
 	run("setup-aliases", "TestSetupAliases", "default", "Value=1", "expected-violation")
 	run("atomic", "TestAtomic", "default,Verify,Reduction=DPOR", "", "pass")
 	run("wrapped-resume", "TestWrappedResume", "default,Reduction=PartialOrder", "", "pass")
+	run("entry", "TestEntry", "default,Reduction=Entry,Verify=true|false", "", "pass")
+	run("concurrent-explore", "TestConcurrentExplore", "default,Reduction=None|PartialOrder|DynamicOrder|DPOR|Entry", "", "pass")
 	run("replay", "TestReplay", "default", "", "expected-violation")
 	run("live-registers", "TestLiveRegisters", "default", "variants=0,1", "pass")
 	run("narrow-integers", "TestNarrowIntegers", "default", "", "pass")
@@ -123,7 +125,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	// Keep reproductions of known execution gaps. Run them with
 	// SCHEDTEST_STUDY_PACKAGE=gaps and keep every original assertion.
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "gaps" {
-		run("concurrent-explore", "TestConcurrentExplore", "default,Reduction=None|PartialOrder|DynamicOrder|DPOR|Entry", "", "pass")
+		run("entry-conflict", "TestEntryConflict", "default,Reduction=Entry,Storage", "", "expected-violation")
 		run("channel-wait", "TestChannelWaitHistory", "default,Schedule=0,0,1,2,2", "capacity=1,2", "expected-violation")
 	}
 }

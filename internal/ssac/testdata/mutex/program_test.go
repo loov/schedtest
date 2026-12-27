@@ -19,6 +19,7 @@ func TestMutexShared(t *testing.T) {
 		{"MethodCounter", MethodCounter, false},
 		{"LoopCounter", LoopCounter, false},
 		{"Reset", Reset, false},
+		{"ReadBeforeLock", ReadBeforeLock, false},
 		{"Deferred", Deferred, false},
 		{"Slots", Slots, false},
 		{"Cycle", Cycle, true},
