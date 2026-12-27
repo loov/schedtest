@@ -31,6 +31,30 @@ type communication struct {
 	fallback bool
 }
 
+func signal(t types.Type) bool {
+	s, ok := types.Unalias(t).(*types.Struct)
+	return ok && s.NumFields() == 0
+}
+
+// A signal has just one possible value. Keep the transfer and ok bit,
+// but neither registers nor buffer slots need to store its payload.
+func signalReceive(v ssa.Value) bool {
+	switch x := v.(type) {
+	case *ssa.UnOp:
+		return x.Op == token.ARROW && signal(x.Type())
+	case *ssa.Extract:
+		return channelTuple(x.Tuple) && signal(x.Type())
+	}
+	return false
+}
+
+func (ch *channel) words() int {
+	if signal(ch.elem) {
+		return 0
+	}
+	return ch.capacity
+}
+
 func (e *emitter) initChannel(x *ssa.Store) {
 	id, ok := e.fields[x.Addr]
 	makeChan, fresh := x.Val.(*ssa.MakeChan)
@@ -40,8 +64,8 @@ func (e *emitter) initChannel(x *ssa.Store) {
 	capacity, ok := staticIndex(makeChan.Size)
 	elem := makeChan.Type().(*types.Chan).Elem()
 	b, basic := elem.(*types.Basic)
-	if !ok || capacity > 1<<16 || !basic || b.Info()&(types.IsBoolean|types.IsInteger) == 0 {
-		fail(e.root, makeChan, "need bounded integer or boolean channel")
+	if !ok || capacity > 1<<16 || !signal(elem) && (!basic || b.Info()&(types.IsBoolean|types.IsInteger) == 0) {
+		fail(e.root, makeChan, "need bounded integer, boolean or empty struct channel")
 	}
 	if e.channelInit[makeChan] {
 		fail(e.root, x, "aliased channel initializer")
@@ -84,7 +108,7 @@ func (e *emitter) planChannels(b *body) {
 					switch builtin(x) {
 					case "len", "cap":
 					case "close":
-						if ch.closes || !b.singleClose(x, ch) {
+						if ch.closes || !(b.singleClose(x, ch) || e.closeAfterAtomic(b, x, ch)) {
 							fail(b.fn, x, "need one closer after all sends in the same actor")
 						}
 						ch.closes = true
@@ -159,8 +183,8 @@ func (e *emitter) channelCode() {
 	e.line("type pendingSSA struct{op,index uint16;done,ok bool;values [%d]uint64}", maxSends)
 	e.line("func bufferAtSSA(s *worldSSA,id int)bufferSSA{switch id{")
 	for id := range e.types {
-		if e.channels[id] != nil {
-			e.line("case %d:return bufferSSA{s.W%d.Data[:],&s.W%d.N,s.W%d.Closed}", id, id, id, id)
+		if ch := e.channels[id]; ch != nil {
+			e.line("case %d:return bufferSSA{s.W%d.Data[:],%d,&s.W%d.N,s.W%d.Closed}", id, id, ch.capacity, id, id)
 		}
 	}
 	e.line("};panic(\"invalid channel\")}")
@@ -169,7 +193,7 @@ func (e *emitter) channelCode() {
 func (e *emitter) parkChannel(op *communication, arg func(ssa.Value) string) {
 	e.line("s.Wait[c.Actor]=pendingSSA{op:%d}", op.id)
 	for _, c := range op.cases {
-		if c.send != nil {
+		if c.send != nil && !signal(c.ch.elem) {
 			fn := fmt.Sprintf("bitsSSA[%s]", c.ch.elem)
 			if c.ch.elem.(*types.Basic).Info()&types.IsBoolean != 0 {
 				fn = "boolBitsSSA"
@@ -190,7 +214,7 @@ func (e *emitter) resumeChannel(ins ssa.Instruction, arg func(ssa.Value) string)
 	const call = "transferStepSSA(s,c.Actor,c.Variant)"
 	if b, ok := ins.(ssa.Value); ok && channelTuple(b) {
 		e.line("%s=%s", arg(b), call)
-	} else if x, ok := ins.(*ssa.UnOp); ok {
+	} else if x, ok := ins.(*ssa.UnOp); ok && !signalReceive(x) {
 		e.line("%s=%s", arg(x), channelValue(x.Type(), call+".value"))
 	} else {
 		e.line(call)
@@ -229,8 +253,48 @@ func (b *body) singleClose(call *ssa.Call, ch *channel) bool {
 		return false
 	}
 	if sends > 0 {
-		b.afterSend = call
+		b.closeGate = call
 	}
+	return true
+}
+
+// A successful atomic operation always acts. Prove that every path
+// reaching close has performed one. A handoff or a second closer
+// would require different scheduling or panic handling.
+func (e *emitter) closeAfterAtomic(b *body, call *ssa.Call, ch *channel) bool {
+	if ch.sends != 0 || b.end-b.first != 1 || len(b.loops) != 0 {
+		return false
+	}
+	acted := map[*ssa.BasicBlock]bool{}
+	for _, block := range b.blocks {
+		active := len(block.Preds) > 0
+		for _, pred := range block.Preds {
+			active = active && acted[pred]
+		}
+		for _, ins := range block.Instrs {
+			switch x := ins.(type) {
+			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.BinOp, *ssa.MakeInterface, *ssa.Panic, *ssa.Return:
+			case *ssa.UnOp:
+				if x.Op == token.ARROW {
+					return false
+				}
+			case *ssa.Call:
+				if x == call {
+					if !active {
+						return false
+					}
+				} else if e.atomicCall(x, b.captures) != nil {
+					active = true
+				} else {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+		acted[block] = active
+	}
+	b.closeGate = call
 	return true
 }
 
@@ -284,6 +348,9 @@ func channelTuple(v ssa.Value) bool {
 func (e *emitter) channelExtract(b *body, x *ssa.Extract, arg func(ssa.Value) string) {
 	if !channelTuple(x.Tuple) {
 		fail(b.fn, x, "expected channel result")
+	}
+	if signalReceive(x) {
+		return
 	}
 	dst, src := arg(x), arg(x.Tuple)
 	if x.Index == 1 {

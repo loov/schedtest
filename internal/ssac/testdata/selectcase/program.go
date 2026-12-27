@@ -1,6 +1,10 @@
 package selectcase
 
-import st "github.com/loov/schedtest"
+import (
+	"sync/atomic"
+
+	st "github.com/loov/schedtest"
+)
 
 // Pair has two possible transfers, initiated from either end. The
 // receive result's tuple slot differs from its case number.
@@ -124,4 +128,68 @@ func UserPanic(s *st.Scenario) {
 		case <-d:
 		}
 	})
+}
+
+type signal = struct{}
+
+func Signals(s *st.Scenario) {
+	c := make(chan signal, 1)
+	s.Go("send", func(*st.Actor) { c <- signal{}; c <- signal{}; close(c) })
+	s.Go("read", func(*st.Actor) {
+		_, ok := <-c
+		if !ok {
+			panic("early close")
+		}
+		select {
+		case _, ok = <-c:
+			if !ok {
+				panic("lost signal")
+			}
+		}
+		if _, ok := <-c; ok || len(c) != 0 || cap(c) != 1 {
+			panic("open")
+		}
+	})
+}
+
+func relay[T any](c <-chan T, d chan<- T) { d <- <-c }
+
+func Relay(s *st.Scenario) {
+	c, d := make(chan struct{}), make(chan struct{})
+	s.Go("send", func(*st.Actor) {
+		select {
+		case c <- struct{}{}:
+		default:
+			c <- struct{}{}
+		}
+	})
+	s.Go("relay", func(*st.Actor) { relay(c, d) })
+	s.Go("receive", func(*st.Actor) { <-d })
+}
+
+func MixedClose(s *st.Scenario) {
+	c := make(chan signal)
+	var x atomic.Int32
+	s.Go("mixed", func(a *st.Actor) {
+		if a.Index() == 0 {
+			x.Load()
+		}
+		close(c)
+	})
+}
+
+func LoopClose(s *st.Scenario) {
+	c := make(chan signal)
+	var x atomic.Int32
+	s.Go("loop", func(*st.Actor) {
+		for range 2 {
+			x.Load()
+			close(c)
+		}
+	})
+}
+
+func Records(s *st.Scenario) {
+	c := make(chan struct{ n int })
+	s.Go("receive", func(*st.Actor) { <-c })
 }

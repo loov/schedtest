@@ -11,9 +11,10 @@ func boolBitsSSA(x bool) uint64 {
 }
 
 type bufferSSA struct {
-	data   []uint64
-	n      *uint32
-	closed bool
+	data     []uint64
+	capacity int
+	n        *uint32
+	closed   bool
 }
 
 type endpointSSA struct {
@@ -38,7 +39,7 @@ type transferSSA struct {
 }
 
 func (b bufferSSA) ready(send bool) bool {
-	return b.closed || send && int(*b.n) < len(b.data) || !send && *b.n != 0
+	return b.closed || send && int(*b.n) < b.capacity || !send && *b.n != 0
 }
 
 // A select with a default or an immediately ready case can initiate
@@ -70,7 +71,7 @@ func transfersSSA(s *worldSSA, id, variant int) (transferSSA, int) {
 			n++
 			immediate = true
 		}
-		if b.closed || c.send && *b.n != 0 || !c.send && int(*b.n) != len(b.data) {
+		if b.closed || c.send && *b.n != 0 || !c.send && int(*b.n) != b.capacity {
 			continue
 		}
 		for j := range s.Wait {
@@ -113,6 +114,9 @@ func channelOfferSSA(s *worldSSA, id int) (string, int) {
 }
 
 func (b bufferSSA) pop(tail uint64) uint64 {
+	if len(b.data) == 0 {
+		return 0
+	}
 	v := b.data[0]
 	copy(b.data, b.data[1:*b.n])
 	b.data[*b.n-1] = tail
@@ -146,7 +150,9 @@ func transferStepSSA(s *worldSSA, id, variant int) resultSSA {
 				*peer = pendingSSA{done: true, index: uint16(t.other)}
 			}
 		} else if c.send {
-			b.data[*b.n] = p.values[c.slot]
+			if len(b.data) != 0 {
+				b.data[*b.n] = p.values[c.slot]
+			}
 			*b.n++
 		} else if *b.n != 0 {
 			r.value, r.ok = b.pop(0), true

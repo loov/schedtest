@@ -297,7 +297,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 				p.elided[p.block]++
 				return
 			}
-			if !scalar(x.Type()) && !channelTuple(x) {
+			if !scalar(x.Type()) && !channelTuple(x) && !signalReceive(x) {
 				fail(fn, x, "unsupported helper load")
 			}
 			c := *x

@@ -67,7 +67,7 @@ type body struct {
 	channels    map[ssa.Value]*channel
 	comm        map[ssa.Instruction]*communication
 	builtins    map[*ssa.Call]*channel
-	afterSend   *ssa.Call
+	closeGate   *ssa.Call
 	atomic      map[ssa.Instruction]*atomicOp
 	mutex       map[ssa.Instruction]*mutexOp
 	laneMutex   map[ssa.Instruction]bool
@@ -168,7 +168,7 @@ func Fixed(root, invariant *ssa.Function, intrinsic func(*ssa.Function) bool, al
 		}
 		switch t := t.(type) {
 		case *types.Chan:
-			e.line("W%d struct{Data [%d]uint64;N uint32;Closed bool}", i, e.channels[i].capacity)
+			e.line("W%d struct{Data [%d]uint64;N uint32;Closed bool}", i, e.channels[i].words())
 		case *types.Array:
 			e.line("W%d [%d]%s", i, t.Len(), e.storedType(t.Elem()))
 		case *types.Pointer:
@@ -467,7 +467,7 @@ func (e *emitter) planBody(b *body) {
 					g.label, g.variants = op.label, 1
 				} else if b.laneMutex[ins] || b.mutex[ins] != nil {
 					g.label, g.variants = "lock", 1
-				} else if ins == b.afterSend {
+				} else if ins == b.closeGate {
 					g.label, g.variants = "close", 1
 				} else if g.comm == nil {
 					x := ins.(*ssa.Call)
@@ -512,7 +512,7 @@ func (e *emitter) planBody(b *body) {
 				if op := b.atomic[ins]; op != nil && op.kind == "Store" {
 					continue
 				}
-				if b.index[v] || b.channels[v] != nil || b.laneMutex[ins] || b.mutex[ins] != nil {
+				if signalReceive(v) || b.index[v] || b.channels[v] != nil || b.laneMutex[ins] || b.mutex[ins] != nil {
 					continue
 				}
 				if call, ok := v.(*ssa.Call); ok && builtin(call) != "" {
@@ -603,7 +603,7 @@ func (e *emitter) lower(b *body) {
 		}
 	}
 	if actor {
-		if b.afterSend != nil {
+		if b.closeGate != nil {
 			// Resuming a handoff starts a fresh step. A send that
 			// commits here has acted, so the model parks before close.
 			e.line("handed:=s.Wait[c.Actor].done")
@@ -733,7 +733,7 @@ func (e *emitter) lower(b *body) {
 				pc++
 				seg.active = map[int]bool{pc: true}
 				g := gates[pc]
-				if ins == b.afterSend {
+				if ins == b.closeGate {
 					e.line("if handed{goto G%d}", pc)
 				}
 				e.line("*f=frame%sSSA{PC:%d,", b.suffix, pc)
@@ -773,8 +773,8 @@ func (e *emitter) lower(b *body) {
 					seg.effects.read |= 1 << op.field
 					seg.effects.write |= 1 << op.field
 					e.line("s.W%d=true", op.field)
-				} else if ins == b.afterSend {
-					e.line("s.W%d.Closed=true", b.builtins[b.afterSend].id)
+				} else if ins == b.closeGate {
+					e.line("s.W%d.Closed=true", b.builtins[b.closeGate].id)
 				} else if g.comm != nil {
 					e.resumeChannel(ins, arg)
 				} else {

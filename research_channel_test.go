@@ -31,6 +31,8 @@ func TestFixedChannelSSA(t *testing.T) {
 			{examples, "Stream", 22, 34, 13, 122},
 			{examples, "JobResult", 18, 32, 16, 39},
 			{examples, "QueuedResult", 20, 33, 16, 39},
+			{cases, "Signals", 18, 28, 11, 32},
+			{cases, "Relay", 23, 44, 22, 152},
 			{cases, "Pair", 9, 12, 5, 8},
 			{cases, "Poll", 22, 35, 16, 28},
 			{cases, "Closed", 4, 5, 2, 2},
@@ -50,7 +52,7 @@ func TestFixedChannelSSA(t *testing.T) {
 func TestFixedChannelLimitsSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := studyPackage(t, dir)
-	for _, name := range []string{"Both", "CloseFirst", "Twice", "Later", "Rebind", "Alias", "Missing", "Pointers"} {
+	for _, name := range []string{"MixedClose", "LoopClose", "Records", "Both", "CloseFirst", "Twice", "Later", "Rebind", "Alias", "Missing", "Pointers"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

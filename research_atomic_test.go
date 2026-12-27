@@ -55,11 +55,16 @@ func TestFixedAtomicModelSSA(t *testing.T) {
 		code := fixedWithModel(t, pkg.Func("TestNativeProjection").AnonFuncs[0])
 		compareFixedStudy(t, dir, "atomicprojection", code)
 	})
-	code, err := boundaryCode(pkg.Func("publish"))
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"publish", "reuse"} {
+		t.Run(name, func(t *testing.T) {
+			code, err := boundaryCode(pkg.Func(name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			code = fmt.Appendf(code, "\nvar mutationSSA = %s\n", name)
+			compareFixedStudy(t, dir, "publication", code)
+		})
 	}
-	compareFixedStudy(t, dir, "publication", code)
 }
 
 const atomicDir = "internal/ssac/testdata/atomics"
