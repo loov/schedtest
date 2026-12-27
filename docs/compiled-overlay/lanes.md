@@ -1,9 +1,9 @@
 # Symmetry for workers with private slice elements
 
-The [fixed emitter](../../internal/ssac/lanes.go) can compile eight of
+The [fixed emitter](../../internal/ssac/lanes.go) can compile nine of
 the 101 multi-block setups that declare lanes directly in
 internal/modeltest. The [survey](results.md#how-many-setups-can-use-typed-snapshots)
-also includes four setups that declare lanes through a helper.
+also includes 14 setups that declare lanes through a helper.
 
 ## What makes a worker interchangeable
 
@@ -18,7 +18,8 @@ For direct access, each index must go into an address calculation
 for one of the declared slices. The worker may follow field addresses within
 that element, then load or store a scalar or use a private mutex.
 Other actors and invariants can see shared scalars, and actors can use
-shared mutexes and channels. Only the workers may capture lane views.
+shared mutexes and channels. With explicit Lanes, another actor can
+[read a scalar column](#readers-outside-the-worker-group).
 The compiler rejects an escaping index, a pointer saved elsewhere,
 slice reassignment, a partial view or a second name for the same
 backing. The [negative cases](../../internal/ssac/testdata/lanes/program.go)
@@ -31,6 +32,50 @@ of these rows, leaving replay order intact. A choice is redundant only
 when an earlier worker has an identical row. Workers with different
 initial slot values can become interchangeable after overwriting them.
 Keeping the original values in the key would miss four merges in Shapes.
+
+## Readers outside the worker group
+
+A reader can load a fixed position of the same full scalar slice
+captured by the workers. The [compiler](../../internal/ssac/laneobserver.go)
+resolves each subscript after substituting helper arguments. Position
+zero names the first worker even if a reader registered first. Taking
+the address before a pause and dereferencing it later reads the value
+at the later step. The reader cannot write through the address, pass
+it on or rebind the slice.
+
+The visited key keeps the original worker order whenever a position
+can affect the result. Every worker remains a candidate. The reduction
+mask assigns a bit to each row after the shared fields. Each worker
+claims a write to its row and the reader claims all rows it can read.
+If the bits do not fit, search treats access as unknown. Compact
+rollback already journals each worker's slots with its frame.
+
+A sum allows sorting when it uses every row of one integer column
+exactly once. Only loads and additions may occur between the first
+read and the final addition. A second use of a load or partial result
+keeps the original order. A [range sum](../../internal/ssac/lanerange.go)
+in a helper expands into the same expression if it starts at zero and
+adds one element per iteration. A lock and unlock around the loop
+remain in place.
+
+The [reader tests](../../research_laneobserver_test.go) compare each
+prefix and both state partitions. Repeated indices, mixed columns,
+an intervening Step and reuse of a single load each prevent swaps.
+The [RunTest case](../../internal/ssac/testdata/laneobserver/program_test.go)
+checks that a late write cannot change a choice already on offer.
+
+The model can try a swap and restart when it later discovers a saved
+pointer. In TestLaneReferences the model takes 23 steps with symmetry.
+The overlay keeps worker order from entry and takes 20. Both visit 11
+states. The test compares the full graph across all 12 schedules.
+
+The [shared-memory checks](../../internal/ssac/testdata/laneobserver/shared_test.go)
+also exercise the reference model. With three workers, SumThree has
+1,349 states and 6,966,141,000 schedules. An exhaustive Verify run
+timed out. The test counts paths through the acyclic graph once per
+state and compares terminal sets for every reduction. It compares all
+reached states for the reductions that preserve them. The two-worker
+Direct, Callback and Sum cases run each reduction under Verify.
 
 ## Callbacks in workers
 
@@ -119,6 +164,10 @@ Counts follow Stats and exclude the initial state.
 
 | Scenario | Full states | Full steps | Symmetric states | Symmetric steps |
 | --- | ---: | ---: | ---: | ---: |
+| Direct and Callback readers, each | 13 | 25 | 13 | 25 |
+| Sum and ReverseSum, each | 15 | 31 | 11 | 20 |
+| SumThree and RangeSum, each | 35 | 94 | 17 | 36 |
+| TestLaneKept, three complete sums, each | 155 | 370 | 90 | 195 |
 | Pairs, two columns and a saved local | 143 | 264 | 77 | 132 |
 | Shapes, unequal initial slots | 63 | 144 | 35 | 75 |
 | Offset, another actor before the workers | 37 | 53 | 22 | 28 |
@@ -164,12 +213,12 @@ fixtures check SharedMemory with each reduction under Verify. An
 earlier shared-memory run timed out on Offset after three minutes
 across the fixtures. The overlay still uses ordinary scheduling.
 
-Of the remaining 93 setups with direct declarations, 30 first stop
+Of the remaining 92 setups with direct declarations, 30 first stop
 on an unsupported shared type and seven on an index other than a
 direct access to the worker's own element. Some intentionally misuse
 lanes. The two remaining cases of TestOperandOrderLanes first stop
-on a shared function value and on outside access to the declared
-slots, respectively.
+on a shared function value and on another actor writing to the
+record column, respectively.
 
 ## Matching the generated plan
 

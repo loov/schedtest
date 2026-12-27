@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**110 of 997** setups that passed default model analysis on linux/amd64.
+**122 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 101 |
+| internal/modeltest | 1,110 | 983 | 113 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -446,9 +446,23 @@ model modes before and after symmetry reduction.
 Of the other 37 calls to laneIndexUse, 31 first stopped at an unproven
 use of the index or slice, three at an escaping element address and
 three at the helper argument check. Some deliberately distinguish
-workers. All 39 calls to laneRead first stopped at the setup write
-to the package variable keptSlot. They also need support for an actor
-outside the worker group reading the columns.
+workers. At that stage all 39 calls to laneRead first stopped at
+the setup write to the package variable keptSlot.
+
+At 28a817f7 the survey retained all 110 builds and added 12.
+[Explicitly initialized globals](setup.md#package-variables-and-operand-order)
+and [readers of worker slots](lanes.md#readers-outside-the-worker-group)
+enabled ten cases of TestLaneKept. Seven reproduce the same panic
+and choice sequence in both directions. Three complete sums match
+both model graphs with and without symmetry. The other additions
+are a saved slot address in TestLaneReferences and a read across
+a receive in TestOperandOrderActors. The latter exposed a premature
+load in the overlay. The fixed reader now matches the model on all
+five schedules.
+
+The 29 remaining calls to laneRead include loops that skip slots,
+collections built from the slots and helpers with local allocations.
+The input survey remains at 13 of 168.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \

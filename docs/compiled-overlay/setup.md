@@ -39,6 +39,36 @@ channel can contribute up to 65,536 elements each. These conservative
 limits can reject otherwise valid programs. Configurable model budgets,
 general setup calls and input-dependent loop bounds remain open.
 
+## Package variables and operand order
+
+A direct setup assignment can initialize a [package-local scalar](../../internal/ssac/global.go).
+Every actor, helper and check refers to the same snapshot field,
+including registrations before that assignment. The initial value
+comes from setup. A read before initialization, a first store
+conditional on the case input or a composite global stops compilation.
+
+The [isolation test](../../internal/ssac/testdata/setupglobal/program_test.go)
+runs three case widths twice each. A change to the snapshot leaves the
+host variable at 47. The [graph tests](../../research_setupglobal_test.go)
+cover an alias passed through a helper, a callback that reads the
+same field, and remapping the field when the compiler packs workers.
+
+Go leaves the timing of some variable reads relative to calls and
+receives unspecified. The model and the overlay share an
+[instruction order](../../model_operandorder.go) for these expressions.
+For example, in `shared*10 + <-done` the reader can park before it
+loads shared. When another actor changes shared from 1 to 7 and
+sends 2, the overlay used to report 12. Both model modes report 72.
+An assignment to a temporary in an earlier statement still preserves
+the earlier value.
+
+The [operand tests](../../internal/ssac/testdata/setupglobal/order.go)
+exercise captured locals, package variables and generic helpers. If
+the model needs to compare an early and a late copy, the fixed
+compiler needs proof that the value stays the same. A worker can
+supply that proof for an unchanged private record. Other such
+operands produce a source diagnostic.
+
 ## Registering actors through helpers
 
 The compiler [expands a direct call](../../internal/ssac/setuphelper.go)
@@ -187,7 +217,7 @@ and compares the resulting state classes with the model.
 ## Reproduction
 
 ```sh
-tests='^TestFixed(Setup(Replay)?|Mutex(Plan)?)SSA$'
+tests='^TestFixed(Setup(Replay|Global)?|Mutex(Plan)?)SSA$'
 go test -count=1 -run "$tests" .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .
