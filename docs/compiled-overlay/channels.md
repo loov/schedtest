@@ -128,10 +128,10 @@ Channel machines declare unknown access because a transfer can change
 another actor's offer without changing a buffer. Verify exercises
 the reductions conservatively. This gives no evidence for pruning
 independent channels. SharedMemory instrumentation, channel histories
-and general panic handling remain open. The next comparison needs
-equivalent scheduling in the saved plan and the compiled machine
-before measuring parity. The [delivery example](../../examples/channel/channel_test.go)
-now reaches the unsupported variadic arguments to Actor.Fatal.
+and general panic handling remain open. Measuring parity for channels
+still requires a plan with equivalent scheduling. With support for
+[actor assertions](mutexes.md#actor-assertions), the fixed emitter
+also runs all six schedules of the [delivery example](../../examples/channel/channel_test.go).
 
 ## Reproduction
 

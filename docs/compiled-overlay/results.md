@@ -1,7 +1,7 @@
 # Measurements for one compiled SSA backend
 
 **Keep both existing runners for now.** SSA produced code as fast as a
-saved plan on two bounded scenarios. On the seven scenarios with general
+saved plan on several bounded scenarios. On the seven scenarios with general
 storage, compiling the operation sequence increased median search time
 by 26% to 91%. Giving all of Go the second execution strategy would
 regress existing users.
@@ -38,6 +38,11 @@ snapshots. The compiled search agrees with both model modes on all
 283 schedules across eight scenarios and replays an invariant failure
 in both directions. The three example searches took 66–78% less time
 than the default model. Their saved plans still explore different graphs.
+
+The [mutex study](mutexes.md) compares 868 schedules with both model
+modes. Two of the scenarios also match generated plans on every
+transition. Both meet the proposed timing target with copied and
+compact storage. Copying Reset costs 19% more bytes than its plan.
 
 ## What ran
 
@@ -294,14 +299,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**29 of 997** setups that passed default model analysis on linux/amd64.
+**39 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
-| Examples | 14 | 14 | 6 |
-| internal/modeltest | 1,110 | 983 | 23 |
+| Examples | 14 | 14 | 7 |
+| internal/modeltest | 1,110 | 983 | 32 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -316,11 +321,12 @@ backend can handle.
 Multiple actor groups and ordered invariants raised the build count
 from 22 to 25. Acyclic branches enabled the new fixtures without
 raising the survey count further. Channel support added JobResult,
-QueuedResult, Stream and the select in TestDependencies. The other
-three examples are Latency, PageHits and Restore. The channel
-delivery example now reaches the unsupported variadic arguments to
-Actor.Fatal. A new storage shape can expose the next unsupported
-operation in the same setup.
+QueuedResult, Stream and the select in TestDependencies. Actor
+assertions raised the count from 29 to 33, including TestDelivery.
+Direct mutex operations added TestEntry and TestEntryConflict.
+Deferred unlocks and Actor.Index added four more setups across
+TestInferredReductions, TestPartialAllocationOrder and TestWaitGraph.
+The other three examples are Latency, PageHits and Restore.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \

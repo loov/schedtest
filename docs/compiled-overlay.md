@@ -29,7 +29,9 @@ extends collection to recursive structs and cycles. The
 suspension and checks the channel scheduling differences. The
 [channel study](compiled-overlay/channels.md) checks typed transfers
 against the model at every prefix and replays failures in both
-directions. The [row buffer comparison](compiled-overlay/results.md#row-buffer-scheduling)
+directions. The [mutex study](compiled-overlay/mutexes.md) matches
+two search graphs to generated plans and measures the cost of copying
+and rolling back their states. The [row buffer comparison](compiled-overlay/results.md#row-buffer-scheduling)
 accounts for the extra model steps around locks and broadcasts.
 
 ## What runs today
