@@ -37,6 +37,7 @@ type emitter struct {
 	initialEdges   []initialEdge
 	initialValues  []initialValue
 	groups, checks []*body
+	leaves         []*ssa.Function
 	labels         []string
 	checkRead      uint64
 }
@@ -44,6 +45,7 @@ type emitter struct {
 type body struct {
 	blocks      []*ssa.BasicBlock
 	loops       []backEdge
+	leaves      map[*ssa.Call]string
 	code        []ssa.Instruction
 	live        map[ssa.Instruction]map[ssa.Value]bool
 	channels    map[ssa.Value]*channel
@@ -154,6 +156,9 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 		e.line("Panic st.StudyPanic")
 	}
 	e.frames()
+	for i, fn := range e.leaves {
+		e.emitLeaf(i, fn)
+	}
 	for _, b := range e.groups {
 		e.lower(b)
 	}
@@ -735,6 +740,14 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Extract:
 				e.channelExtract(b, x, arg)
 			case *ssa.Call:
+				if leaf := b.leaves[x]; leaf != "" {
+					var args []string
+					for _, v := range x.Call.Args {
+						args = append(args, arg(v))
+					}
+					e.line("%s=%s(%s)", arg(x), leaf, strings.Join(args, ","))
+					continue
+				}
 				if op := b.mutex[x]; op != nil {
 					seg.effects.write |= 1 << op.field
 					e.line("s.W%d=false", op.field)

@@ -71,7 +71,7 @@ func TestStudyBenchmarks(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_LOOPS") != "" {
 		targets = nil
 		for _, name := range []string{"word", "narrow", "helper", "pointer", "slice", "nested"} {
-			targets = append(targets, studyTarget{dir: "internal/ssac/testdata/loops", name: name})
+			targets = append(targets, studyTarget{dir: "internal/ssac/testdata/loops", name: name, fixed: true})
 		}
 	}
 	if os.Getenv("SCHEDTEST_STUDY_CHANNELS") != "" {

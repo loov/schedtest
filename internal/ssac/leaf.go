@@ -1,0 +1,129 @@
+package ssac
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+func wordType(t types.Type) bool {
+	b, ok := t.(*types.Basic)
+	return ok && b.Info()&(types.IsBoolean|types.IsInteger) != 0
+}
+
+// A direct arithmetic leaf can run entirely between scheduling points.
+// Prove this from its SSA, including the body of a generic instance.
+// Exclude division and shifts, which can panic for some operands.
+func (e *emitter) leaf(fn *ssa.Function) bool {
+	if fn == nil || fn.Parent() != nil || fn.Signature.Recv() != nil || len(fn.FreeVars) != 0 || len(fn.Blocks) != 1 || fn.Signature.Results().Len() != 1 {
+		return false
+	}
+	decl := fn
+	if origin := fn.Origin(); origin != nil {
+		decl = origin
+	}
+	if decl.Pkg != e.root.Pkg || !wordType(fn.Signature.Results().At(0).Type()) {
+		return false
+	}
+	for _, p := range fn.Params {
+		if !wordType(p.Type()) {
+			return false
+		}
+	}
+	for _, ins := range fn.Blocks[0].Instrs {
+		switch x := ins.(type) {
+		case *ssa.DebugRef, *ssa.Return:
+		case *ssa.BinOp:
+			if !wordType(x.X.Type()) || !wordType(x.Y.Type()) || !wordType(x.Type()) {
+				return false
+			}
+			switch x.Op {
+			case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.EQL, token.NEQ, token.LSS, token.GTR, token.LEQ, token.GEQ:
+			default:
+				return false
+			}
+		case *ssa.UnOp:
+			if !wordType(x.X.Type()) || !wordType(x.Type()) || (x.Op != token.SUB && x.Op != token.NOT && x.Op != token.XOR) {
+				return false
+			}
+		case *ssa.Convert:
+			if !wordType(x.X.Type()) || !wordType(x.Type()) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (e *emitter) planLeaves(b *body) {
+	for _, ins := range b.code {
+		call, ok := ins.(*ssa.Call)
+		if !ok {
+			continue
+		}
+		fn, ok := call.Call.Value.(*ssa.Function)
+		if !ok || !e.leaf(fn) {
+			continue
+		}
+		i := slices.Index(e.leaves, fn)
+		if i < 0 {
+			i = len(e.leaves)
+			e.leaves = append(e.leaves, fn)
+		}
+		if b.leaves == nil {
+			b.leaves = map[*ssa.Call]string{}
+		}
+		b.leaves[call] = fmt.Sprintf("leaf%dSSA", i)
+	}
+}
+
+// Use one typed local per result. Reusing an expression at every use
+// would duplicate work and can grow exponentially for repeated squaring.
+func (e *emitter) emitLeaf(i int, fn *ssa.Function) {
+	names := map[ssa.Value]string{}
+	var params []string
+	for j, p := range fn.Params {
+		names[p] = fmt.Sprintf("x%d", j)
+		params = append(params, names[p]+" "+p.Type().String())
+	}
+	e.line("func leaf%dSSA(%s)%s{", i, strings.Join(params, ","), fn.Signature.Results().At(0).Type())
+	arg := func(v ssa.Value) string {
+		if c, ok := v.(*ssa.Const); ok {
+			return c.Value.ExactString()
+		}
+		if n := names[v]; n != "" {
+			return n
+		}
+		fail(fn, nil, "unknown leaf operand")
+		return ""
+	}
+	for _, ins := range fn.Blocks[0].Instrs {
+		var expr string
+		switch x := ins.(type) {
+		case *ssa.DebugRef:
+			continue
+		case *ssa.BinOp:
+			expr = fmt.Sprintf("%s %s %s", arg(x.X), x.Op, arg(x.Y))
+		case *ssa.UnOp:
+			expr = fmt.Sprintf("%s(%s)", x.Op, arg(x.X))
+		case *ssa.Convert:
+			expr = fmt.Sprintf("%s(%s)", x.Type(), arg(x.X))
+		case *ssa.Return:
+			e.line("return %s", arg(x.Results[0]))
+			continue
+		default:
+			fail(fn, ins, "unsupported leaf instruction")
+		}
+		v := ins.(ssa.Value)
+		name := fmt.Sprintf("x%d", len(names))
+		names[v] = name
+		e.line("var %s %s=%s;_=%s", name, v.Type(), expr, name)
+	}
+	e.line("}")
+}

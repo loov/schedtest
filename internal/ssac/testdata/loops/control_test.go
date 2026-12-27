@@ -130,3 +130,59 @@ func growingText(s *st.Scenario) {
 		}
 	})
 }
+
+func mix[T int8 | uint64](v, delta T) T {
+	x := v + delta
+	return (x * x) ^ x
+}
+
+func odd(v uint64) bool { return v&1 != 0 }
+func fold(v int8) int8  { return -v ^ int8(uint8(v)+1) }
+
+// Both specializations are reachable from the same actor. Preserve
+// the narrow intermediate as well as the result over the pause.
+func arithmetic(s *st.Scenario) {
+	var n uint64
+	s.Go("calculate", func(a *st.Actor) {
+		x, y := int8(126), uint64(1<<63)
+		for range 2 {
+			x = mix(x, int8(5))
+			y = mix(y, uint64(3))
+			a.Step("keep")
+			x = fold(x)
+		}
+		if x != -3 || y != 9223372036854775972 || odd(y) {
+			panic("result")
+		}
+		n = y
+	})
+	s.Invariant(func() bool { return !odd(n) })
+}
+
+func quotient(x, y int) int { return x / y }
+func division(s *st.Scenario) {
+	s.Go("divide", func(a *st.Actor) { _ = quotient(2, a.Choose("d", 2)) })
+}
+func increment(p *int) int { *p++; return *p }
+func writeHelper(s *st.Scenario) {
+	var n int
+	s.Go("write", func(a *st.Actor) { _ = increment(&n) })
+}
+func capturedHelper(s *st.Scenario) {
+	s.Go("choose", func(a *st.Actor) {
+		k := a.Choose("factor", 2)
+		f := func(x int) int { return x * k }
+		_ = f(3)
+	})
+}
+func helperBudget(s *st.Scenario) {
+	s.Go("loop", func(a *st.Actor) {
+		v := 1
+		for range 30000 {
+			v = next(next(next(next(next(next(next(next(v))))))))
+		}
+		if v == 1 {
+			panic("unchanged")
+		}
+	})
+}

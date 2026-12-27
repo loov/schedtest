@@ -102,8 +102,7 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 		return true
 	case *ssa.BinOp, *ssa.Convert:
 		// Even a short loop can double a string on each trip.
-		t, ok := ins.(ssa.Value).Type().(*types.Basic)
-		return ok && t.Info()&(types.IsBoolean|types.IsInteger) != 0
+		return wordType(ins.(ssa.Value).Type())
 	case *ssa.UnOp:
 		return x.Op == token.MUL || x.Op == token.NOT || x.Op == token.SUB || x.Op == token.XOR
 	case *ssa.Store:
@@ -111,7 +110,7 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 	case *ssa.Phi:
 		return scalar(x.Type())
 	case *ssa.Call:
-		if builtin(x) == "len" || builtin(x) == "cap" {
+		if b.leaves[x] != "" || builtin(x) == "len" || builtin(x) == "cap" {
 			return true
 		}
 		return b.end != 0 && (b.index[x] || method(x, b.fn.Params[0], "Choose") || method(x, b.fn.Params[0], "Step"))
@@ -163,9 +162,15 @@ func (b *body) checkLoops() {
 	left := budget
 	for _, block := range b.blocks {
 		count := max(1, visits[block])
-		if len(block.Instrs) > left/count {
-			fail(b.fn, block.Instrs[0], "loop exceeds instruction budget")
+		for _, ins := range block.Instrs {
+			cost := 1
+			if call, ok := ins.(*ssa.Call); ok && b.leaves[call] != "" {
+				cost += len(call.Call.StaticCallee().Blocks[0].Instrs)
+			}
+			if cost > left/count {
+				fail(b.fn, ins, "loop exceeds instruction budget")
+			}
+			left -= cost * count
 		}
-		left -= len(block.Instrs) * count
 	}
 }

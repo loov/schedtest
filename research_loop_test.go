@@ -11,12 +11,13 @@ func TestFixedLoopSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/loops"
 	pkg := studyPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestUpdatesShared$", ".") })
-	for _, name := range []string{"word", "narrow", "slice", "nested", "pointer"} {
+	for _, name := range []string{"word", "narrow", "helper", "slice", "nested", "pointer"} {
 		t.Run(name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(name), 2, 2, 1, 1) })
 	}
+	t.Run("arithmetic", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("arithmetic"), 3, 3, 1, 1) })
 	t.Run("branch", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("branch"), 11, 13, 3, 3) })
 	t.Run("updates", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("updates"), 71, 118, 52, 140) })
-	for _, name := range []string{"unlimited", "descending", "overBudget", "skipIncrement", "skipTest", "changing", "allocating", "wrapping", "growingText"} {
+	for _, name := range []string{"unlimited", "descending", "overBudget", "skipIncrement", "skipTest", "changing", "allocating", "wrapping", "growingText", "division", "writeHelper", "capturedHelper", "helperBudget"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := ssac.Fixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "control_test.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

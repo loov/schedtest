@@ -58,6 +58,7 @@ func (e *emitter) flow(b *body) {
 	if b.omit != nil {
 		b.code = slices.DeleteFunc(b.code, func(ins ssa.Instruction) bool { return b.omit[ins] })
 	}
+	e.planLeaves(b)
 	e.planMutexes(b)
 	b.liveness()
 }
@@ -112,7 +113,7 @@ func (b *body) liveness() {
 				if op := b.mutex[ins]; op != nil && op.release {
 					continue
 				}
-				if x, call := ins.(*ssa.Call); b.comm[ins] != nil || call && (builtin(x) == "" || x == b.afterSend) {
+				if x, call := ins.(*ssa.Call); b.comm[ins] != nil || call && b.leaves[x] == "" && (builtin(x) == "" || x == b.afterSend) {
 					b.live[ins] = maps.Clone(live)
 				}
 				for _, v := range ins.Operands(nil) {
