@@ -134,3 +134,80 @@ func TestCaseCopies(t *testing.T) {
 		}
 	})
 }
+
+func incCase(x *valueCase) { x.delta++ }
+
+func pointer(s *st.Scenario, tc *valueCase) {
+	alias := tc
+	s.Go("change", func(a *st.Actor) {
+		incCase(alias)
+		a.Step("after")
+		if tc.delta != 4 {
+			panic("lost alias")
+		}
+		a.Choose("pick", tc.delta)
+	})
+	s.Invariant(func() bool { return tc.delta >= 3 && tc.delta <= 4 })
+}
+
+func TestCasePointer(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		input := &valueCase{delta: 3}
+		m, err := st.CompileCase(input, pointer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		input.delta = 9
+		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
+			stats, err := m.Explore(opts)
+			if err != nil || stats.Runs != 4 || input.delta != 9 {
+				t.Fatal(stats, err, input)
+			}
+		}
+		n := 2
+		got := st.CheckCase(t, &n, func(s *st.Scenario, p *int) {
+			s.Go("inc", func(a *st.Actor) {
+				*p++
+				a.Choose("n", *p)
+			})
+		}, st.Options{})
+		if got.Runs != 3 || n != 2 {
+			t.Fatal(got, n)
+		}
+		arr := [2]int{1, 2}
+		got = st.CheckCase(t, &arr, func(s *st.Scenario, p *[2]int) {
+			s.Go("both", func(a *st.Actor) {
+				p[0]++
+				a.Choose("n", p[0]+p[1])
+			})
+		}, st.Options{})
+		if got.Runs != 4 || arr[0] != 1 {
+			t.Fatal(got, arr)
+		}
+	})
+}
+
+type guardedCase struct{ n int }
+
+func (x *guardedCase) Invariant() bool { return x.n == 0 }
+
+func TestCasePointerErrors(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		_, err := st.CompileCase(nil, pointer)
+		if err == nil || !strings.Contains(err.Error(), "nil case input") {
+			t.Fatal(err)
+		}
+		_, err = st.CompileCase(new(valueCase), func(s *st.Scenario, x *valueCase) {
+			s.Go("reassign", func(*st.Actor) { x = nil })
+		})
+		if err == nil || !strings.Contains(err.Error(), "cases_test.go:") {
+			t.Fatal(err)
+		}
+		_, err = st.CompileCase(new(guardedCase), func(s *st.Scenario, x *guardedCase) {
+			s.Go("guard", func(*st.Actor) { x.n++ })
+		})
+		if err == nil || !strings.Contains(err.Error(), "cases_test.go:") {
+			t.Fatal(err)
+		}
+	})
+}

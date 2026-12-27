@@ -13,7 +13,7 @@ type record struct {
 	slot, end int // contiguous world slots [slot,end)
 }
 
-func (e *emitter) record(at *ssa.Alloc, t types.Type) *record {
+func (e *emitter) record(at ssa.Instruction, t types.Type) *record {
 	if len(e.types) >= 1024 {
 		fail(e.root, at, "too many shared fields")
 	}

@@ -58,7 +58,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			return
 		}
 	case *ssa.UnOp:
-		if p.actors[x] {
+		if p.actors[x] || p.omit[x] {
 			p.elided[p.block]++
 			return
 		}

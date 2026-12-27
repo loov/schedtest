@@ -2,6 +2,7 @@ package ssac
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
@@ -61,14 +62,72 @@ func (s *setup) bindCase(param *ssa.Parameter) {
 		}
 		fail(s.root, nil, "unsupported case input "+t.String())
 	}
+	ptr, indirect := t.(*types.Pointer)
+	if indirect {
+		t = types.Unalias(ptr.Elem())
+	}
 	check(t)
-	s.parameter = "inputSSA " + types.TypeString(t, func(*types.Package) string { return "" })
-	s.values[param] = &caseValue{param, t, "inputSSA"}
+	s.parameter = "inputSSA " + types.TypeString(types.Unalias(param.Type()), func(*types.Package) string { return "" })
+	if !indirect {
+		s.values[param] = &caseValue{param, t, "inputSSA"}
+		return
+	}
+	// Copy the pointee into one set of world slots. Captured copies
+	// of the pointer refer to these slots, never to the caller's data.
+	s.values[param] = param
+	r := s.record(nil, t)
+	if r.fields != nil {
+		s.records[param] = r
+	} else {
+		s.fields[param] = r.slot
+	}
+	s.storeCase(nil, param, &caseValue{param, t, "(*inputSSA)"})
+	s.caseCells = map[ssa.Value]bool{}
+	s.bindPointer(param)
+}
+
+// Follow copies through captured variables only while each variable
+// has one dominating initializer and no stores through another path.
+func (s *setup) bindPointer(value ssa.Value) {
+	for _, use := range *value.Referrers() {
+		init, ok := use.(*ssa.Store)
+		if !ok || init.Val != value {
+			continue
+		}
+		cell, ok := init.Addr.(*ssa.Alloc)
+		if !ok {
+			fail(s.root, init, "escaping case pointer")
+		}
+		if s.caseCells[cell] {
+			continue
+		}
+		s.caseCells[cell] = true
+		for _, user := range *cell.Referrers() {
+			if user == init {
+				continue
+			}
+			switch x := user.(type) {
+			case *ssa.DebugRef:
+				continue
+			case *ssa.UnOp:
+				if x.Op != token.MUL {
+					fail(s.root, user, "unsupported case pointer load")
+				}
+				s.bindPointer(x)
+			case *ssa.MakeClosure:
+			default:
+				fail(s.root, user, "mutable or escaping case pointer")
+			}
+			if !before(init, user) {
+				fail(s.root, user, "case pointer used before initialization")
+			}
+		}
+	}
 }
 
 // Use the same slots as ordinary setup stores. Later assignments can
 // overwrite individual elements, and a load captures the old value.
-func (s *setup) storeCase(x *ssa.Store, v *caseValue) {
+func (s *setup) storeCase(x ssa.Instruction, addr ssa.Value, v *caseValue) {
 	var store func(*caseValue, int, *record)
 	store = func(v *caseValue, id int, r *record) {
 		switch t := v.typ.Underlying().(type) {
@@ -88,11 +147,11 @@ func (s *setup) storeCase(x *ssa.Store, v *caseValue) {
 			s.initialize(setupView{field: id}, v)
 		}
 	}
-	if r := s.records[x.Addr]; r != nil {
+	if r := s.records[addr]; r != nil {
 		store(v, r.slot, r)
-	} else if id, ok := s.fields[x.Addr]; ok {
+	} else if id, ok := s.fields[addr]; ok {
 		store(v, id, nil)
-	} else if dst, ok := s.views.values[x.Addr]; ok && dst.element && scalar(v.typ) {
+	} else if dst, ok := s.views.values[addr]; ok && dst.element && scalar(v.typ) {
 		s.initialize(dst, v)
 	} else {
 		fail(s.root, x, "unknown case destination")
@@ -104,4 +163,25 @@ func (init initialValue) expression() string {
 		return v.expr
 	}
 	return init.value.(*ssa.Const).Value.ExactString()
+}
+
+// A captured pointer variable adds a level of indirection. Only fold
+// loads of that variable, leaving all reads and writes to its target.
+func (s *setup) captureCase(b *body, free *ssa.FreeVar) {
+	param := s.root.Params[1]
+	for _, user := range *free.Referrers() {
+		if _, debug := user.(*ssa.DebugRef); debug {
+			continue
+		}
+		load, ok := user.(*ssa.UnOp)
+		if !ok || load.Op != token.MUL {
+			fail(b.fn, user, "mutable or escaping case pointer")
+		}
+		b.omit[load] = true
+		if r := s.records[param]; r != nil {
+			b.records[load] = r
+		} else {
+			b.captures[load] = s.fields[param]
+		}
+	}
 }

@@ -144,8 +144,12 @@ func boundaryCode(fn *ssa.Function) (src []byte, err error) {
 	if uninstantiated(fn) || len(fn.FreeVars) != 0 {
 		return nil, fmt.Errorf("%s: need a closed non-generic scenario", fn)
 	}
-	if _, err := analyze(fn, ModelConfig{}); err != nil {
+	a, err := analyze(fn, ModelConfig{})
+	if err != nil {
 		return nil, err
+	}
+	if a.invariant != nil {
+		return nil, fmt.Errorf("%s: implicit case invariant requires an explicit scenario check", fn)
 	}
 	return emitFixed(fn)
 }

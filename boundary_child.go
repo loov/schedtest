@@ -51,6 +51,9 @@ func RegisterCaseSSA[C any, S comparable](file string, line int, build func(C) M
 			if !ok {
 				return Machine[ModelState]{}, fmt.Errorf("schedtest: %s:%d: incompatible case input", file, line)
 			}
+			if v := reflect.ValueOf(x); v.Kind() == reflect.Pointer && v.IsNil() {
+				return Machine[ModelState]{}, fmt.Errorf("schedtest: %s:%d: nil case input", file, line)
+			}
 			return compiledView(build(x)), nil
 		},
 	})

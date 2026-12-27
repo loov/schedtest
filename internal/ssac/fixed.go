@@ -279,7 +279,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 		e.types = append(e.types, t)
 	case *ssa.Store:
 		if v, ok := x.Val.(*caseValue); ok {
-			s.storeCase(x, v)
+			s.storeCase(x, x.Addr, v)
 		} else if c, ok := x.Val.(*ssa.Const); ok && namedIndex(c.Type()) {
 			id, ok := e.fields[x.Addr]
 			if !ok || !types.Identical(e.types[id], c.Type()) {
@@ -327,6 +327,10 @@ func (s *setup) emit(ins ssa.Instruction) {
 		case *ssa.MakeClosure:
 			b.fn = c.Fn.(*ssa.Function)
 			for i, v := range c.Bindings {
+				if s.caseCells[v] {
+					s.captureCase(b, b.fn.FreeVars[i])
+					continue
+				}
 				if r := e.records[v]; r != nil {
 					b.records[b.fn.FreeVars[i]] = r
 					continue

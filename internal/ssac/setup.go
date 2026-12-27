@@ -18,6 +18,7 @@ import (
 type setup struct {
 	*emitter
 	values           map[ssa.Value]ssa.Value
+	caseCells        map[ssa.Value]bool
 	views            setupViews
 	copies           map[ssa.Value][]ssa.Value
 	arrays           map[int]*laneArray
@@ -165,6 +166,10 @@ func (s *setup) specialize(at ssa.Instruction) {
 	var ins ssa.Instruction
 	switch x := at.(type) {
 	case *ssa.Alloc:
+		if s.caseCells[x] {
+			s.values[x] = x
+			return
+		}
 		c := *x
 		ins = &c
 		if _, ok := x.Type().(*types.Pointer).Elem().(*types.Chan); ok {
@@ -208,9 +213,16 @@ func (s *setup) specialize(at ssa.Instruction) {
 		c := *x
 		ins = &c
 	case *ssa.Store:
+		if s.caseCells[x.Addr] {
+			return
+		}
 		c := *x
 		ins = &c
 	case *ssa.UnOp:
+		if s.caseCells[x.X] {
+			s.values[x] = s.root.Params[1]
+			return
+		}
 		c := *x
 		ins = &c
 	case *ssa.BinOp:
