@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**122 of 997** setups that passed default model analysis on linux/amd64.
+**128 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 113 |
+| internal/modeltest | 1,110 | 983 | 119 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -460,9 +460,20 @@ a receive in TestOperandOrderActors. The latter exposed a premature
 load in the overlay. The fixed reader now matches the model on all
 five schedules.
 
-The 29 remaining calls to laneRead include loops that skip slots,
-collections built from the slots and helpers with local allocations.
-The input survey remains at 13 of 168.
+The next six builds come from two more uses of laneIndexUse and
+four of laneRead. [Callback tests](../../research_lanealias_test.go)
+cover an index read through a pointer and a slot address copied in a
+struct. [Range tests](../../research_lanerange_test.go) cover counting
+matches, finding any match and tracking a maximum in a local or a
+package variable. All six graphs match both model modes with and
+without symmetry. This covers all seven cases where TestLaneKept
+expects symmetry to reduce the search.
+
+Of the remaining 35 calls to laneIndexUse, 30 first stop at an
+unproven index or slice use, two at an escaping element address
+and three at a helper argument. The 25 remaining calls to laneRead
+include loops that skip slots, collections built from the slots and
+helpers with local allocations. The input survey remains at 13 of 168.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \

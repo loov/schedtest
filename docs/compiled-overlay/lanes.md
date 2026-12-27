@@ -3,7 +3,7 @@
 The [fixed emitter](../../internal/ssac/lanes.go) can compile nine of
 the 101 multi-block setups that declare lanes directly in
 internal/modeltest. The [survey](results.md#how-many-setups-can-use-typed-snapshots)
-also includes 14 setups that declare lanes through a helper.
+also includes 20 setups that declare lanes through a helper.
 
 ## What makes a worker interchangeable
 
@@ -53,10 +53,22 @@ rollback already journals each worker's slots with its frame.
 A sum allows sorting when it uses every row of one integer column
 exactly once. Only loads and additions may occur between the first
 read and the final addition. A second use of a load or partial result
-keeps the original order. A [range sum](../../internal/ssac/lanerange.go)
-in a helper expands into the same expression if it starts at zero and
-adds one element per iteration. A lock and unlock around the loop
-remain in place.
+keeps the original order.
+
+A [range loop](../../internal/ssac/lanerange.go) in a helper reads the
+packed column directly. It can sum the elements, count matches against
+an integer literal, report whether any element matches or take a
+maximum starting at zero. The maximum can also use a package variable
+if the reader resets it before the loop and updates only that variable.
+The compiler checks every back edge and keeps surrounding locks in
+place. The access mask covers the entire column even for early exits.
+
+A bounded outer loop can repeat the read. The compiler counts the
+inner loop's work on each trip against the instruction budget.
+[RepeatedRange](../../internal/ssac/testdata/laneobserver/fold.go)
+checks all 66 schedules when a worker can change the sum between
+two choices. RangeBudget would exceed the budget before its first
+choice and fails at compile time.
 
 The [reader tests](../../research_laneobserver_test.go) compare each
 prefix and both state partitions. Repeated indices, mixed columns,
@@ -64,13 +76,14 @@ an intervening Step and reuse of a single load each prevent swaps.
 The [RunTest case](../../internal/ssac/testdata/laneobserver/program_test.go)
 checks that a late write cannot change a choice already on offer.
 
-There is a diagnostic difference with both Symmetry and Verify
-enabled. The model tests the declared swaps independently. For Direct
-it reports a change in state identity, and for Callback a change in
-enabled choices. The fixed machine verifies its identity key and
-keeps every worker eligible, so it passes both checks. A passing
-overlay run here gives no evidence that the declared swaps are valid.
-With Symmetry alone both backends visit 13 states in 25 steps.
+With Symmetry and Verify, the compiled machine replays adjacent
+worker swaps independently of its key and representative checks.
+This catches an invalid declaration even when the key keeps every
+position distinct. The overlay and both model modes reject the same
+pair in eight reader cases. Direct changes state identity and Callback
+changes the enabled choices. With Symmetry alone both cases still
+visit 13 states in 25 steps. Replacing a callback on the public
+machine preserves the swap check.
 
 The model can try a swap and restart when it later discovers a saved
 pointer. In TestLaneReferences the model takes 23 steps with symmetry.
@@ -82,8 +95,16 @@ also exercise the reference model. With three workers, SumThree has
 1,349 states and 6,966,141,000 schedules. An exhaustive Verify run
 timed out. The test counts paths through the acyclic graph once per
 state and compares terminal sets for every reduction. It compares all
-reached states for the reductions that preserve them. The two-worker
-Direct, Callback and Sum cases run each reduction under Verify.
+reached states for the reductions that preserve them. The same check
+covers 525,525 schedules for CountZero and 3,280,410 for RepeatedRange.
+The two-worker Direct, Callback and Sum cases run each reduction under
+Verify.
+
+The overlay still uses ordinary scheduling. Under SharedMemory a
+worker can change a slot during a scan. For CountZero the reference
+model then rejects the swap of actors 1 and 2 under Symmetry and
+Verify. With ordinary scheduling the scan runs in one step and the
+swap passes.
 
 ## Callbacks in workers
 
@@ -94,6 +115,14 @@ checks every use of both arguments. It resolves `slots[i]` and
 `slots[i:i+1:i+1][0]` to the same private slot. Integer conversions
 preserve the index because the largest worker number is 63. A guard
 such as `int(i) >= len(slots)` is false for every worker.
+
+A [local pointer or copied struct](../../internal/ssac/lanealias.go)
+can carry an index or slot address. Each local or field must have a
+single initialization in the entry block. A whole struct copy requires
+every field to be initialized. A helper returning a slot address can
+only index the given column with the worker's index. The
+[tests](../../research_lanealias_test.go) cover a generic helper and
+copies used on either side of a choice between two columns.
 
 The compiler rejects a comparison that singles out a worker, an
 escaping element address or a slice with worker-dependent capacity.
@@ -116,6 +145,12 @@ comparison includes the operation, selected case, completion and
 receive flags, and all send or delivery values. The representative
 check also requires identical wait entries. The live wait table stays
 in actor order so a variant still identifies the same peer on replay.
+
+Swapping two waiting receivers can change a sender's variant number
+even when the sender is outside the worker group. Verify matches each
+transfer by its case, the peer after the swap and the peer's case.
+The [RunTest checks](../../internal/ssac/testdata/lanes/program_test.go)
+exercise that mapping with typed snapshots and public state IDs.
 
 The [channel cases](../../internal/ssac/testdata/lanes/channels.go)
 cover an empty buffer with two waiting receivers, a full buffer with
@@ -175,14 +210,18 @@ Counts follow Stats and exclude the initial state.
 | Direct and Callback readers, each | 13 | 25 | 13 | 25 |
 | Sum and ReverseSum, each | 15 | 31 | 11 | 20 |
 | SumThree and RangeSum, each | 35 | 94 | 17 | 36 |
-| TestLaneKept, three complete sums, each | 155 | 370 | 90 | 195 |
+| RepeatedRange, sum before each choice | 23 | 50 | 17 | 33 |
+| CountZero, generic helper | 15 | 37 | 11 | 24 |
+| TestLaneKept, three complete sums and count, each | 155 | 370 | 90 | 195 |
+| TestLaneKept, any and largest, each | 154 | 369 | 89 | 194 |
+| TestLaneKept, largest in memory | 165 | 379 | 95 | 199 |
 | Pairs, two columns and a saved local | 143 | 264 | 77 | 132 |
 | Shapes, unequal initial slots | 63 | 144 | 35 | 75 |
 | Offset, another actor before the workers | 37 | 53 | 22 | 28 |
 | Group, explicit Actor.Index | 26 | 54 | 9 | 12 |
 | Helper loop with two workers | 3 | 4 | 2 | 2 |
-| Callback, choice of two columns | 35 | 60 | 20 | 30 |
-| TestLanesIndexUses, four callbacks, each | 18 | 28 | 10 | 14 |
+| Callback, IndirectIndex and CopiedSlot, each | 35 | 60 | 20 | 30 |
+| TestLanesIndexUses, six callbacks, each | 18 | 28 | 10 | 14 |
 | TestInferLanes, first setup | 8 | 12 | 5 | 6 |
 | TestLaneWalkMatchesPersistentStates | 211 | 350 | 112 | 175 |
 | TestIndependentEntry | 26 | 54 | 9 | 12 |
