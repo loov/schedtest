@@ -42,3 +42,21 @@ func ChannelAlias(s *st.Scenario, n int) {
 	s.Go("send", func(*st.Actor) { ch <- 1 })
 	s.Go("receive", func(*st.Actor) { <-alias })
 }
+
+// A receiver can arrive before the send, after it or after the
+// deferred close. It must see the buffered value before the close.
+func Drain(s *st.Scenario, x *input) {
+	ch := make(chan int, x.Count)
+	s.Go("send", func(*st.Actor) {
+		defer close(ch)
+		ch <- 12
+	})
+	s.Go("receive", func(*st.Actor) {
+		v, ok := <-ch
+		_, more := <-ch
+		if !ok || more {
+			panic("wrong close order")
+		}
+		x.Got = v + cap(ch)
+	})
+}

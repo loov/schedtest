@@ -8,14 +8,16 @@ import (
 )
 
 func TestPipeShared(t *testing.T) {
-	for _, n := range []int{0, 1, 2, 64} {
-		m, err := st.CompileCaseWithConfig(st.ModelConfig{SharedMemory: true}, &input{Count: n, Limit: 12 + n}, Pipe)
-		if err != nil {
-			t.Fatal(n, err)
-		}
-		for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-			if got, err := m.Explore(st.Options{Reduction: r, Verify: true}); err != nil || !got.Complete {
-				t.Fatal(n, r, got, err)
+	for _, setup := range []func(*st.Scenario, *input){Pipe, Drain} {
+		for _, n := range []int{0, 1, 2, 64} {
+			m, err := st.CompileCaseWithConfig(st.ModelConfig{SharedMemory: true}, &input{Count: n, Limit: 12 + n}, setup)
+			if err != nil {
+				t.Fatal(n, err)
+			}
+			for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
+				if got, err := m.Explore(st.Options{Reduction: r, Verify: true}); err != nil || !got.Complete {
+					t.Fatal(n, r, got, err)
+				}
 			}
 		}
 	}

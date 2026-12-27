@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -16,14 +17,16 @@ func TestFixedCaseChannelSSA(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	t.Run("Pipe", func(t *testing.T) {
-		code, err := studyFixed(pkg.Func("Pipe"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		code = append(code, "\nvar setupSSA = Pipe\nvar expectedSSA = expectedPipe\nvar casesSSA = pipes\n"...)
-		runFixedStudy(t, dir, dir+"/check.txt", code, true)
-	})
+	for _, name := range []string{"Pipe", "Drain"} {
+		t.Run(name, func(t *testing.T) {
+			code, err := studyFixed(pkg.Func(name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			code = fmt.Appendf(code, "\nvar setupSSA = %s\nvar expectedSSA = expected%s\nvar casesSSA = pipes\n", name, name)
+			runFixedStudy(t, dir, dir+"/check.txt", code, true)
+		})
+	}
 	t.Run("History", func(t *testing.T) {
 		const model = "internal/modeltest"
 		fn := studyPackage(t, model).Func("TestChannelWaitHistory").AnonFuncs[0]

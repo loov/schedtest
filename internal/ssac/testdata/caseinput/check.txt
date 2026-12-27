@@ -157,3 +157,10 @@ func expectedPipe(x input) (maxGot, runs int) {
 		return 12 + x.Count, 16
 	}
 }
+
+func expectedDrain(x input) (maxGot, runs int) {
+	if x.Count == 0 {
+		return 12, 6
+	}
+	return 12 + x.Count, 11
+}
