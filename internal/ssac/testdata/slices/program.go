@@ -144,3 +144,29 @@ func Identity(s *st.Scenario) {
 	})
 	s.Invariant(func() bool { return !done || same == (value == 7) })
 }
+
+// Rebind retains a pointer across another writer's replacement of both
+// captured variables. Left and right have different lengths and offsets.
+func Rebind(s *st.Scenario) {
+	var left [2]int
+	var right [4]int
+	view := left[:1]
+	p := &left[0]
+	s.Group("writer", 2, func(a *st.Actor) {
+		old := &view[0]
+		n := a.Choose("offset", 2)
+		view = right[n+1 : n+2 : n+3]
+		p = &view[0]
+		a.Step("write")
+		*old++
+		*p += 2
+		view[0] += 4
+	})
+	s.Invariant(func() bool { return *p+view[0] <= 28 })
+}
+
+func ClearView(s *st.Scenario) {
+	view := make([]int, 1)
+	s.Go("owner", func(*st.Actor) { view = nil })
+	s.Invariant(func() bool { return len(view) <= 1 })
+}

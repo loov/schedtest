@@ -3,13 +3,13 @@ package ssac
 import (
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
 
 // setupView describes a constant view into a shared world field. The
-// elements remain mutable. Replacing the descriptor itself would need
-// another shared field and a different set of possible backings.
+// elements remain mutable even if the descriptor never changes.
 type setupView struct {
 	field, low, high, limit int
 	element                 bool
@@ -17,7 +17,7 @@ type setupView struct {
 
 type setupViews struct {
 	values map[ssa.Value]setupView
-	cells  map[ssa.Value]setupView
+	cells  map[ssa.Value]*viewCell
 }
 
 func (e *emitter) viewInstruction(v *setupViews, ins ssa.Instruction) {
@@ -69,13 +69,13 @@ func (e *emitter) viewInstruction(v *setupViews, ins ssa.Instruction) {
 		if !cell || !known || set {
 			fail(e.root, x, "expected one setup view initializer")
 		}
-		v.cells[x.Addr] = r
+		v.cells[x.Addr] = &viewCell{setupView: r, id: -1}
 	case *ssa.UnOp:
 		r, ok := v.cells[x.X]
 		if !ok || x.Op != token.MUL {
 			fail(e.root, x, "unsupported setup load")
 		}
-		v.values[x] = r
+		v.values[x] = r.setupView
 	default:
 		panic("unexpected setup view instruction")
 	}
@@ -88,4 +88,86 @@ func (r setupView) load(e *emitter, name string) {
 		e.line("%s=s.W%d[%d:%d:%d]", name, r.field, r.low, r.high, r.limit)
 	}
 	e.line("a%s=addrSSA{base:%d,off:%d}", name, r.field, r.low)
+}
+
+// A captured variable has one cell even if several closures reference
+// it. Assigning a view to another variable copies the descriptor and
+// gives the new variable a distinct cell.
+type viewCell struct {
+	setupView
+	id      int // world field, or -1 for an immutable descriptor
+	targets origins
+}
+
+func (r setupView) initial() origins {
+	return origins{slots: []int{r.field}, bound: r.limit - r.low, length: r.high - r.low}
+}
+
+func (h *viewCell) init(e *emitter) {
+	if h.element {
+		e.line("m.Initial.W%d=addrSSA{%d,%d}", h.id, h.field, h.low)
+	} else {
+		e.line("m.Initial.W%d=sliceSSA{addrSSA{%d,%d},%d,%d}", h.id, h.field, h.low, h.high-h.low, h.limit-h.low)
+	}
+}
+
+func (r *origins) include(other origins) bool {
+	before, bound, length := len(r.slots), r.bound, r.length
+	for _, id := range other.slots {
+		if !slices.Contains(r.slots, id) {
+			r.slots = append(r.slots, id)
+		}
+	}
+	r.bound = max(r.bound, other.bound)
+	r.length = max(r.length, other.length)
+	return len(r.slots) != before || r.bound != bound || r.length != length
+}
+
+// planViews follows stores across scheduling points and actor instances.
+// Each pass includes one more store in the chain leading to a load.
+// Straight-line actors execute each store at most once.
+func (e *emitter) planViews() {
+	b := e.actor
+	if len(b.views) == 0 || len(b.fn.Blocks) != 1 {
+		return
+	}
+	var stores []*ssa.Store
+	for _, ins := range b.fn.Blocks[0].Instrs {
+		x, ok := ins.(*ssa.Store)
+		if !ok {
+			continue
+		}
+		h := b.views[x.Addr]
+		if h == nil {
+			continue
+		}
+		if h.id < 0 {
+			h.id = len(e.types)
+			h.targets = h.initial()
+			e.types = append(e.types, x.Val.Type())
+			e.headers = append(e.headers, h)
+		}
+		stores = append(stores, x)
+	}
+	for range len(stores) * len(e.labels) {
+		l := e.layout(b)
+		changed := false
+		for _, x := range stores {
+			r, ok := l.refs[x.Val]
+			if !ok {
+				fail(b.fn, x, "unknown captured view source")
+			}
+			for _, id := range r.slots {
+				if id >= l.shared {
+					fail(b.fn, x, "private backing escapes to shared view")
+				}
+			}
+			if b.views[x.Addr].targets.include(r) {
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
 }

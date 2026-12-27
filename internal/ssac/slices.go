@@ -109,7 +109,11 @@ func (e *emitter) layout(b *body) *layout {
 		switch x := ins.(type) {
 		case *ssa.UnOp:
 			if r, ok := b.views[x.X]; ok {
-				l.refs[x] = origins{slots: []int{r.field}, bound: r.limit - r.low, length: r.high - r.low}
+				if r.id < 0 {
+					l.refs[x] = r.initial()
+				} else {
+					l.refs[x] = r.targets
+				}
 			}
 		case *ssa.Alloc:
 			a, ok := x.Type().(*types.Pointer).Elem().(*types.Array)
@@ -262,21 +266,25 @@ func (l *layout) live(g gate, id int, names map[ssa.Value]string) string {
 }
 
 func (l *layout) restore(e *emitter, v ssa.Value, name string) {
+	l.decode(e, v, name, "f."+name)
+}
+
+func (l *layout) decode(e *emitter, v ssa.Value, name, saved string) {
 	r, ok := l.refs[v]
 	if !ok {
-		e.line("%s=f.%s", name, name)
+		e.line("%s=%s", name, saved)
 		return
 	}
 	_, slice := v.Type().Underlying().(*types.Slice)
 	if slice {
-		e.line("a%s=f.%s.addrSSA", name, name)
+		e.line("a%s=%s.addrSSA", name, saved)
 	} else {
-		e.line("a%s=f.%s", name, name)
+		e.line("a%s=%s", name, saved)
 	}
 	e.line("switch a%s.base{", name)
 	for _, id := range r.slots {
 		if slice {
-			e.line("case %d: %s=%s[a%s.off:a%s.off+f.%s.n:a%s.off+f.%s.limit]", id, name, l.array(id), name, name, name, name, name)
+			e.line("case %d: %s=%s[a%s.off:a%s.off+%s.n:a%s.off+%s.limit]", id, name, l.array(id), name, name, saved, name, saved)
 		} else {
 			e.line("case %d: %s=&%s[a%s.off]", id, name, l.array(id), name)
 		}
@@ -285,15 +293,17 @@ func (l *layout) restore(e *emitter, v ssa.Value, name string) {
 }
 
 func (l *layout) save(e *emitter, v ssa.Value, name string) {
+	e.line("%s:%s,", name, l.encode(v, name))
+}
+
+func (l *layout) encode(v ssa.Value, name string) string {
 	if _, ok := l.refs[v]; !ok {
-		e.line("%s:%s,", name, name)
-		return
+		return name
 	}
 	if _, slice := v.Type().Underlying().(*types.Slice); slice {
-		e.line("%s:sliceSSA{a%s,wordSSA(len(%s)),wordSSA(cap(%s))},", name, name, name, name)
-	} else {
-		e.line("%s:a%s,", name, name)
+		return fmt.Sprintf("sliceSSA{a%s,wordSSA(len(%s)),wordSSA(cap(%s))}", name, name, name)
 	}
+	return "a" + name
 }
 
 func (l *layout) access(g *gate, v ssa.Value, write bool) {

@@ -41,12 +41,12 @@ func TestCapture(t *testing.T) {
 func TestShared(t *testing.T) {
 	// SharedMemory adds a step for each shared access. Keep the
 	// exhaustive comparison on the small graphs, including two writers
-	// in Observe. Grow and Capture run Verify with explicit steps in
+	// in Observe. Larger cases run Verify with explicit steps in
 	// the generated machine tests.
 	for _, tc := range []struct {
 		setup  func(*st.Scenario)
 		verify bool
-	}{{Grow, false}, {Capture, false}, {Observe, true}, {Identity, true}, {Overlap, true}, {Direct, true}, {Offset, true}} {
+	}{{Grow, false}, {Capture, false}, {Rebind, false}, {Observe, true}, {Identity, true}, {Overlap, true}, {Direct, true}, {Offset, true}} {
 		m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
 		if err != nil {
 			t.Fatal(err)
@@ -69,6 +69,28 @@ func TestIdentity(t *testing.T) {
 		got, err := m.Explore(st.Options{})
 		if err != nil || !got.Complete || got.States != 5 || got.Steps != 5 || got.Runs != 2 {
 			t.Fatal(got, err)
+		}
+	}
+}
+
+func TestRebind(t *testing.T) {
+	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}} {
+		m, err := cfg.Compile(Rebind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, opts := range []st.Options{{}, {Exhaustive: true}} {
+			got, err := m.Explore(opts)
+			if err != nil || !got.Complete {
+				t.Fatal(got, err)
+			}
+			if opts.Exhaustive || cfg.Mode == st.ModelCompare {
+				if got.Runs != 80 || got.Steps != 224 {
+					t.Fatal(got)
+				}
+			} else if got.Runs != 47 || got.Steps != 112 || got.States != 75 {
+				t.Fatal(got)
+			}
 		}
 	}
 }

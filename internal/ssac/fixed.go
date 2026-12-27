@@ -21,6 +21,7 @@ type emitter struct {
 	root         *ssa.Function
 	fields       map[ssa.Value]int
 	types        []types.Type
+	headers      []*viewCell
 	actor, check *body
 	labels       []string
 	checkSite    string
@@ -31,7 +32,7 @@ type emitter struct {
 type body struct {
 	fn       *ssa.Function
 	captures map[ssa.Value]int
-	views    map[ssa.Value]setupView
+	views    map[ssa.Value]*viewCell
 }
 
 func (e *emitter) line(s string, args ...any) { fmt.Fprintf(&e.Builder, s+"\n", args...) }
@@ -69,11 +70,19 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 	}()
 	e := &emitter{root: root, fields: make(map[ssa.Value]int)}
 	e.setup()
+	e.planViews()
 	e.line("package %s", root.Pkg.Pkg.Name())
 	e.line(`import st "github.com/loov/schedtest"`)
 	e.line("type worldSSA struct {")
 	for i, t := range e.types {
-		e.line("W%d %s", i, t)
+		switch t.(type) {
+		case *types.Pointer:
+			e.line("W%d addrSSA", i)
+		case *types.Slice:
+			e.line("W%d sliceSSA", i)
+		default:
+			e.line("W%d %s", i, t)
+		}
 	}
 	e.line("Actors [%d]frameSSA\n}", len(e.labels))
 	e.lower(e.actor)
@@ -107,7 +116,7 @@ func (e *emitter) setup() {
 	if len(fn.Blocks) != 1 || len(fn.Params) != 1 || len(fn.FreeVars) != 0 {
 		fail(fn, nil, "need straight-line setup")
 	}
-	views := setupViews{values: map[ssa.Value]setupView{}, cells: map[ssa.Value]setupView{}}
+	views := setupViews{values: map[ssa.Value]setupView{}, cells: map[ssa.Value]*viewCell{}}
 	for _, ins := range fn.Blocks[0].Instrs {
 		switch x := ins.(type) {
 		case *ssa.DebugRef, *ssa.MakeClosure, *ssa.Return:
@@ -136,7 +145,7 @@ func (e *emitter) setup() {
 			if len(args) < 2 {
 				fail(fn, x, "unknown setup call")
 			}
-			b := &body{captures: map[ssa.Value]int{}, views: map[ssa.Value]setupView{}}
+			b := &body{captures: map[ssa.Value]int{}, views: map[ssa.Value]*viewCell{}}
 			switch c := args[len(args)-1].(type) {
 			case *ssa.MakeClosure:
 				b.fn = c.Fn.(*ssa.Function)
@@ -471,7 +480,12 @@ func (e *emitter) lower(b *body) {
 				e.line("_=&%s", field(x, x, false))
 			case *ssa.UnOp:
 				if r, ok := b.views[x.X]; ok && x.Op == token.MUL {
-					r.load(e, arg(x))
+					if r.id < 0 {
+						r.load(e, arg(x))
+					} else {
+						gates[pc].read |= 1 << r.id
+						l.decode(e, x, arg(x), fmt.Sprintf("s.W%d", r.id))
+					}
 					continue
 				}
 				if x.Op == token.MUL {
@@ -486,6 +500,11 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Store:
 				if !actor {
 					fail(fn, x, "write in invariant")
+				}
+				if r := b.views[x.Addr]; r != nil {
+					gates[pc].write |= 1 << r.id
+					e.line("s.W%d=%s", r.id, l.encode(x.Val, arg(x.Val)))
+					continue
 				}
 				e.line("%s=%s", field(x, x.Addr, true), arg(x.Val))
 			case *ssa.If:
@@ -549,6 +568,9 @@ func (e *emitter) machine() {
  m.Offer=func(s worldSSA,id int)(string,int){return offerSSA(&s,id)}
  m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}
  m.Check=func(s worldSSA)error{return checkSSA(&s)}`)
+	for _, h := range e.headers {
+		h.init(e)
+	}
 	// Reduction includes the invariant's reads even on a gate that
 	// only changes the local frame. The journal only needs actor writes.
 	e.line("m.Access=func(s worldSSA,id int)st.Access{a:=accessSSA(&s,id);a.Read|=%d;return a}", e.checkRead)
