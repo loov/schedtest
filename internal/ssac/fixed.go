@@ -705,7 +705,7 @@ func (b *body) assignSlots(e *emitter) {
 		g := &b.gates[i]
 		count := map[types.Type]int{}
 		for _, v := range g.live {
-			if b.callerSlots[v] && (b.shared != nil || g.caller != nil && g.caller.live[v]) {
+			if b.callerSlots[v] {
 				g.slots = append(g.slots, nil)
 				continue
 			}

@@ -62,3 +62,25 @@ func TestSharedCallerSlots(t *testing.T) {
 		t.Fatalf("caller registers %v and %v", left.saved, right.saved)
 	}
 }
+
+// A value can be local to one invocation and live in its caller
+// during the next one. Its reserved field is available in both.
+func TestNestedCallerSlots(t *testing.T) {
+	v := ssa.NewConst(constant.MakeInt64(1), types.Typ[types.Int])
+	outer := new(continuation)
+	inner := &continuation{parent: outer, live: map[ssa.Value]bool{v: true}}
+	b := body{
+		calls:  []*continuation{inner, outer},
+		vals:   []ssa.Value{v},
+		layout: new(layout),
+		gates: []gate{
+			{caller: inner, live: []ssa.Value{v}},
+			{caller: outer, live: []ssa.Value{v}},
+			{live: []ssa.Value{v}},
+		},
+	}
+	b.assignSlots(&emitter{})
+	if len(b.saved) != 0 || !b.callerSlots[v] {
+		t.Fatal("duplicate active storage for a saved register")
+	}
+}

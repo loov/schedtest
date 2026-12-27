@@ -29,7 +29,7 @@ func (b *body) caller(block *ssa.BasicBlock) *continuation {
 	return nil
 }
 
-// A scalar saved by a shared call can use the same field before the
+// Each register saved by a call can use the same field before the
 // call and after return. While the helper runs, its caller occupies
 // those fields. Movable references always stay in the journaled roots.
 func (b *body) planCallerSlots(e *emitter) {
@@ -80,7 +80,7 @@ func (e *emitter) saveCaller(b *body, g *gate) {
 		return
 	case g.caller != nil:
 		e.line("Caller:caller%sSSA{PC:caller.PC,", b.suffix)
-	case b.shared != nil:
+	case len(b.callerSlots) > 0:
 		e.line("Caller:caller%sSSA{", b.suffix)
 	default:
 		return
