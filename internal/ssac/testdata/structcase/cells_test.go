@@ -69,3 +69,50 @@ func RepeatedCell(s *st.Scenario) {
 		}
 	})
 }
+
+func borrowCell[T ~int](a *st.Actor, p *T) *T {
+	*p++
+	a.Step("borrowed")
+	return p
+}
+
+// Both closures borrow the same local. Calls nested in a closure
+// and direct generic calls must all produce the same address.
+func BorrowCell(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		initial := a.Choose("start", 2)
+		x := initial
+		get := func() *int { return &x }
+		bump := func() *int { return borrowCell(a, &x) }
+		p := get()
+		q := bump()
+		r := borrowCell(a, &x)
+		a.Step("returned")
+		*r += 3
+		if p != q || q != r || *p != initial+5 || x != *p {
+			panic("lost borrowed alias")
+		}
+	})
+}
+
+// Only the selected cell escapes into the shared pointer array.
+func PublishBorrow(s *st.Scenario) {
+	var sink [1]*int
+	s.Go("caller", func(a *st.Actor) {
+		x, y := 7, 2
+		p, i := chooseElement(a, &x, &y)
+		sink[0] = p
+		a.Step("published")
+		*sink[0]++
+		if *p != 8-5*i || x != 8-i || y != 2+i {
+			panic("wrong published alias")
+		}
+	})
+}
+
+func NilBorrow(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		x := 1
+		*badResult(a, &x)++
+	})
+}

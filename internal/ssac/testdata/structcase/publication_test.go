@@ -44,9 +44,14 @@ func PublishTuple(s *st.Scenario) {
 // The helper only borrows a pointer to the caller's local.
 func PublishScalar(s *st.Scenario) {
 	var sink [1]*int
-	s.Go("writer", func(*st.Actor) {
+	s.Go("writer", func(a *st.Actor) {
 		local := 1
 		sink[0] = reveal(&local)
+		a.Step("published")
+		*sink[0]++
+		if local != 2 {
+			panic("lost published scalar")
+		}
 	})
 }
 
@@ -59,7 +64,7 @@ func TestPublishedElements(t *testing.T) {
 }
 
 func TestPublishedShared(t *testing.T) {
-	for _, setup := range []func(*st.Scenario){PublishReturned, PublishTuple, FreshCells, CellPair, PublishCell} {
+	for _, setup := range []func(*st.Scenario){PublishReturned, PublishTuple, FreshCells, CellPair, PublishCell, PublishScalar, PublishBorrow, BorrowCell} {
 		m, err := (st.ModelConfig{SharedMemory: true}).Compile(setup)
 		if err != nil {
 			t.Fatal(err)

@@ -564,10 +564,10 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		var out []ssa.Value
 		for i, v := range ret.Results {
 			value := subst(v)
-			// Check the original operand for a fresh allocation. After
-			// substitution a borrowed parameter can also look like one.
-			if elementPointer(v.Type()) && !scalarLocal(v) && !p.elementOperand(value) {
-				fail(fn, ret, "need an element address or fresh scalar cell")
+			// After substitution a parameter or a closure binding can
+			// name a caller's allocation. Keep that cell through return.
+			if elementPointer(v.Type()) && !scalarLocal(value) && !p.elementOperand(value) {
+				fail(fn, ret, "need an element address or scalar allocation")
 			}
 			if scalar(v.Type()) || factory || elementPointer(v.Type()) {
 				out = append(out, value)
