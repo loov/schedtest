@@ -46,7 +46,7 @@ func TestShared(t *testing.T) {
 	for _, tc := range []struct {
 		setup  func(*st.Scenario)
 		verify bool
-	}{{Grow, false}, {Capture, false}, {Rebind, false}, {Observe, true}, {Identity, true}, {Overlap, true}, {Direct, true}, {Offset, true}} {
+	}{{Grow, false}, {Capture, false}, {Rebind, false}, {Reassign, true}, {Publish, false}, {Replace, false}, {Observe, true}, {Identity, true}, {Overlap, true}, {Direct, true}, {Offset, true}} {
 		m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
 		if err != nil {
 			t.Fatal(err)
@@ -89,6 +89,31 @@ func TestRebind(t *testing.T) {
 					t.Fatal(got)
 				}
 			} else if got.Runs != 47 || got.Steps != 112 || got.States != 75 {
+				t.Fatal(got)
+			}
+		}
+	}
+}
+
+func TestPublish(t *testing.T) {
+	for _, tc := range []struct {
+		fn                         func(*st.Scenario)
+		states, steps, runs, paths int
+	}{{Reassign, 1, 1, 1, 1}, {Publish, 63, 84, 33, 80}, {Replace, 83, 132, 57, 280}} {
+		for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}} {
+			m, err := cfg.Compile(tc.fn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := m.Explore(st.Options{})
+			if err != nil || !got.Complete {
+				t.Fatal(got, err)
+			}
+			if cfg.Mode == st.ModelCompare {
+				if got.Runs != tc.paths {
+					t.Fatal(got)
+				}
+			} else if got.States != tc.states || got.Steps != tc.steps || got.Runs != tc.runs {
 				t.Fatal(got)
 			}
 		}

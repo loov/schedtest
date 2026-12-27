@@ -204,6 +204,7 @@ func TestFixedSliceSSA(t *testing.T) {
 		{"Grow", "slices"}, {"Overlap", "overlap"}, {"Direct", "direct"},
 		{"Offset", "offset"}, {"Capture", "capture"}, {"Observe", "observe"},
 		{"Identity", "identity"}, {"Rebind", "rebind"},
+		{"Reassign", "reassign"}, {"Publish", "publish"}, {"Replace", "replace"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
@@ -217,7 +218,7 @@ func TestFixedSliceSSA(t *testing.T) {
 			checkFixedStudy(t, dir, tc.fixture, src)
 		})
 	}
-	for _, name := range []string{"Unbounded", "Reassign", "Reinitialize", "ClearView"} {
+	for _, name := range []string{"Unbounded", "TooLarge", "Reinitialize", "ClearView"} {
 		if _, err := ssac.Fixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 			t.Errorf("%s: expected source diagnostic, got %v", name, err)
 		}

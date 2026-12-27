@@ -149,6 +149,14 @@ func (e *emitter) planViews() {
 		}
 		stores = append(stores, x)
 	}
+	if len(stores) == 0 {
+		return
+	}
+	e.published = make(map[ssa.Value]*backing)
+	for _, x := range stores {
+		e.publish(x.Val)
+	}
+	e.sizing = true
 	for range len(stores) * len(e.labels) {
 		l := e.layout(b)
 		changed := false
@@ -169,5 +177,10 @@ func (e *emitter) planViews() {
 		if !changed {
 			break
 		}
+	}
+
+	e.sizing = false
+	for _, slot := range e.published {
+		e.types[slot.id] = types.NewArray(slot.elem, int64(slot.size*len(e.labels)))
 	}
 }

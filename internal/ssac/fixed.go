@@ -22,6 +22,8 @@ type emitter struct {
 	fields       map[ssa.Value]int
 	types        []types.Type
 	headers      []*viewCell
+	published    map[ssa.Value]*backing
+	sizing       bool
 	actor, check *body
 	labels       []string
 	checkSite    string
@@ -280,14 +282,14 @@ func (e *emitter) lower(b *body) {
 					}
 				}
 				for _, prev := range block.Instrs {
-					if alloc, ok := prev.(*ssa.Alloc); ok && survives(alloc, x) {
+					if alloc, ok := prev.(*ssa.Alloc); ok && e.published[alloc] == nil && survives(alloc, x) {
 						g.arrays = append(g.arrays, l.alloc[alloc].id)
 					}
 				}
 				gates = append(gates, g)
 			}
 			if v, ok := ins.(ssa.Value); ok {
-				if _, alloc := v.(*ssa.Alloc); alloc {
+				if _, alloc := v.(*ssa.Alloc); alloc && e.published[v] == nil {
 					if _, ok := l.alloc[v]; !ok {
 						fail(fn, ins, "unsupported allocation")
 					}
@@ -451,10 +453,13 @@ func (e *emitter) lower(b *body) {
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.Phi:
 			case *ssa.Alloc:
-				// The local array was declared above the continuation switch.
+				if e.published[x] != nil {
+					data := l.fresh(e, &gates[pc], x, arg(x))
+					e.line("%s=(%s)(%s)", arg(x), x.Type(), data)
+				}
 			case *ssa.MakeSlice:
-				slot := l.alloc[x]
-				e.line("%s=%s[:%s];a%s=addrSSA{base:%d}", arg(x), slot.name(), arg(x.Len), arg(x), slot.id)
+				data := l.fresh(e, &gates[pc], x, arg(x))
+				e.line("%s=%s[:%s]", arg(x), data, arg(x.Len))
 			case *ssa.Slice:
 				l.slice(e, x, arg)
 			case *ssa.IndexAddr:
@@ -581,7 +586,7 @@ func (e *emitter) machine() {
  Access:accessSSA,
  Bind:func(j *st.Journal,s *worldSSA){`)
 	for i, t := range e.types {
-		if _, array := t.(*types.Array); array {
+		if a, array := t.(*types.Array); array && a.Len() > 0 {
 			e.line("st.TrackArray(j,s.W%d[:])", i)
 		} else {
 			e.line("st.TrackPart(j,&s.W%d)", i)

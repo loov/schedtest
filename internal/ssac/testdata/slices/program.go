@@ -170,3 +170,43 @@ func ClearView(s *st.Scenario) {
 	s.Go("owner", func(*st.Actor) { view = nil })
 	s.Invariant(func() bool { return len(view) <= 1 })
 }
+
+// Publish grows the shared buffer twice. The first element pointer
+// remains live in another actor after the second growth.
+func Publish(s *st.Scenario) {
+	buf := make([]int, 1)
+	var sum int
+	s.Group("writer", 2, func(a *st.Actor) {
+		n := a.Choose("delta", 2) + 1
+		buf = append(buf, n)
+		p := &buf[0]
+		a.Step("update")
+		*p += n
+		sum += buf[0]
+	})
+	s.Invariant(func() bool { return len(buf)+cap(buf) <= 7 })
+}
+
+// Replace publishes both a slice and a pointer into it after a step.
+func Replace(s *st.Scenario) {
+	view := make([]int, 1)
+	p := &view[0]
+	s.Group("writer", 2, func(a *st.Actor) {
+		n := a.Choose("value", 2) + 1
+		fresh := make([]int, n, 3)
+		fresh[0] = n
+		a.Step("publish")
+		view = fresh
+		p = &fresh[0]
+		a.Step("read")
+		*p += fresh[0]
+	})
+	s.Invariant(func() bool { return view[0]+*p <= 16 })
+}
+
+// TooLarge would need more than the maximum number of published elements.
+func TooLarge(s *st.Scenario) {
+	buf := make([]int, 1)
+	s.Group("owner", 2, func(*st.Actor) { buf = make([]int, 40000) })
+	s.Invariant(func() bool { return len(buf) > 0 })
+}

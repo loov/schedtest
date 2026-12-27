@@ -1,0 +1,72 @@
+package ssac
+
+import (
+	"fmt"
+	"go/types"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// publish follows the backing of a value written into a shared cell.
+// Appending can keep the destination or allocate a fresh backing.
+// Scalar elements copied from the source do not carry aliases.
+func (e *emitter) publish(v ssa.Value) {
+	for {
+		var elem types.Type
+		switch x := v.(type) {
+		case *ssa.Slice:
+			v = x.X
+			continue
+		case *ssa.IndexAddr:
+			v = x.X
+			continue
+		case *ssa.FreeVar:
+			if _, ok := e.actor.captures[x]; ok {
+				return
+			}
+		case *ssa.UnOp:
+			if e.actor.views[x.X] != nil {
+				return
+			}
+		case *ssa.Alloc:
+			if a, ok := x.Type().(*types.Pointer).Elem().(*types.Array); ok {
+				elem = a.Elem()
+			}
+		case *ssa.MakeSlice:
+			elem = x.Type().Underlying().(*types.Slice).Elem()
+		case *ssa.Call:
+			if builtin(x) == "append" {
+				elem = x.Type().Underlying().(*types.Slice).Elem()
+			}
+		}
+		if elem == nil || e.published[v] != nil {
+			return
+		} // planViews checks every source
+		e.published[v] = &backing{id: len(e.types), elem: elem}
+		// Each site has a flat array and a cursor. Allocate in execution
+		// order so that equal publications by different actors can merge.
+		e.types = append(e.types, types.NewArray(elem, 0), types.Typ[types.Int])
+		if call, ok := v.(*ssa.Call); ok {
+			v = call.Call.Args[0]
+			continue
+		}
+		return
+	}
+}
+
+// An actor can allocate at a given site at most once. Advancing a
+// cursor by a full slot (including unused capacity) keeps different
+// allocations disjoint. The journal rolls the cursor back with the data.
+func (l *layout) fresh(e *emitter, g *gate, v ssa.Value, name string) string {
+	slot := l.alloc[v]
+	if slot.id >= l.shared {
+		e.line("a%s=addrSSA{base:%d}", name, slot.id)
+		return slot.name()
+	}
+	cursor := slot.id + 1
+	g.read |= 1 << cursor
+	g.write |= 1 << cursor
+	e.line("a%s=addrSSA{base:%d,off:wordSSA(s.W%d)}", name, slot.id, cursor)
+	e.line("s.W%d+=%d", cursor, slot.size)
+	return fmt.Sprintf("s.W%d[a%s.off:s.W%d:s.W%d]", slot.id, name, cursor, cursor)
+}

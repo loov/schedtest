@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/types"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -86,8 +87,18 @@ func (e *emitter) layout(b *body) *layout {
 			fail(b.fn, v.(ssa.Instruction), "unbounded or non-scalar backing")
 		}
 		slot := backing{l.shared + len(l.private), int(n), elem}
+		if site := e.published[v]; site != nil {
+			if e.sizing {
+				if n*int64(len(e.labels)) > maxElements {
+					fail(b.fn, v.(ssa.Instruction), "published backing too large")
+				}
+				site.size = max(site.size, int(n))
+			}
+			slot = *site
+		} else {
+			l.private = append(l.private, slot)
+		}
 		l.alloc[v] = slot
-		l.private = append(l.private, slot)
 		l.refs[v] = origins{[]int{slot.id}, slot.size, slot.size}
 		return slot
 	}
@@ -169,7 +180,12 @@ func (e *emitter) layout(b *body) *layout {
 					length := dst.length + src.length
 					n := growthBound(dst.bound, length)
 					slot := reserve(x, int64(n), x.Type().Underlying().(*types.Slice).Elem())
-					l.refs[x] = origins{slots: append(dst.slots[:len(dst.slots):len(dst.slots)], slot.id), bound: max(dst.bound, n), length: length}
+					// A previous actor can already have grown at this site.
+					ids := dst.slots
+					if !slices.Contains(ids, slot.id) {
+						ids = append(ids[:len(ids):len(ids)], slot.id)
+					}
+					l.refs[x] = origins{slots: ids, bound: max(dst.bound, n), length: length}
 				}
 			case "len", "cap":
 				if _, ok := args[0].Type().Underlying().(*types.Slice); !ok {
@@ -220,9 +236,14 @@ func (l *layout) word() string {
 	}
 }
 
+func (l *layout) publishedArray(v ssa.Value) bool {
+	slot, ok := l.alloc[v]
+	return ok && slot.id < l.shared
+}
+
 func (l *layout) address(v ssa.Value, arg func(ssa.Value) string) string {
 	if ptr, ok := v.Type().Underlying().(*types.Pointer); ok {
-		if _, ok := ptr.Elem().Underlying().(*types.Array); ok {
+		if _, ok := ptr.Elem().Underlying().(*types.Array); ok && !l.publishedArray(v) {
 			return fmt.Sprintf("(addrSSA{base:%d})", l.refs[v].slots[0])
 		}
 	}
@@ -285,6 +306,8 @@ func (l *layout) decode(e *emitter, v ssa.Value, name, saved string) {
 	for _, id := range r.slots {
 		if slice {
 			e.line("case %d: %s=%s[a%s.off:a%s.off+%s.n:a%s.off+%s.limit]", id, name, l.array(id), name, name, saved, name, saved)
+		} else if l.publishedArray(v) {
+			e.line("case %d: %s=(%s)(%s[a%s.off:])", id, name, v.Type(), l.array(id), name)
 		} else {
 			e.line("case %d: %s=&%s[a%s.off]", id, name, l.array(id), name)
 		}
@@ -340,7 +363,6 @@ func (l *layout) call(e *emitter, g *gate, x *ssa.Call, arg func(ssa.Value) stri
 			return
 		}
 		l.access(g, args[0], false)
-		slot := l.alloc[x]
 		e.line("if len(%s)<=cap(%s)-len(%s){", src, dst, dst)
 		e.line("a%s=a%s", result, dst)
 		l.touch(e, "a"+dst, "len("+dst+")", "len("+src+")")
@@ -348,16 +370,21 @@ func (l *layout) call(e *emitter, g *gate, x *ssa.Call, arg func(ssa.Value) stri
 		e.line("}else{")
 		// The model doubles capacity unless the requested length is larger.
 		e.line("n:=len(%s)+len(%s)", dst, src)
-		e.line("%s=%s[:n:max(n,2*cap(%s))]", result, slot.name(), dst)
+		data := l.fresh(e, g, x, result)
+		if slot := l.alloc[x]; slot.id < l.shared {
+			g.write |= 1 << slot.id
+			l.touch(e, "a"+result, "0", "n")
+		}
+		e.line("%s=%s[:n:max(n,2*cap(%s))]", result, data, dst)
 		e.line("copy(%s,%s);copy(%s[len(%s):],%s)", result, dst, result, dst, src)
-		e.line("a%s=addrSSA{base:%d}}", result, slot.id)
+		e.line("}")
 	default:
 		panic("unhandled slice builtin")
 	}
 }
 
 func (l *layout) source(v ssa.Value, arg func(ssa.Value) string) string {
-	if _, ok := v.Type().Underlying().(*types.Pointer); ok {
+	if _, ok := v.Type().Underlying().(*types.Pointer); ok && !l.publishedArray(v) {
 		return l.array(l.refs[v].slots[0])
 	}
 	return arg(v)
