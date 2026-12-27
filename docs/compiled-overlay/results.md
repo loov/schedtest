@@ -28,10 +28,15 @@ The [graph study](graphs.md) adds recursive structs and initially nil
 roots. It checks aliasing through cycles and measures how much of a
 search goes to copying live nodes and recording visited states.
 
+The [actor group study](groups.md) adds distinct continuations,
+conditional suspension and ordered checks. It compares 8,325 complete
+schedules with native goroutines and locates the first scheduling
+differences in the channel examples.
+
 ## What ran
 
 * [Fixed storage](../../internal/ssac/fixed.go) emits a value machine
-  from a single static actor group. It saves live scalar locals across
+  from static actor groups. It saves live scalar locals across
   steps, supports shared scalars and fixed arrays, and emits the
   invariant and journal accesses. Unsupported shapes fail at emission.
   In the directive-free fixture the test binary traps plan lookup,
@@ -133,10 +138,13 @@ The other saved plans explored different graphs. JobResult took
 and Transfer in the row buffer 276.6 µs for 775 and 2,350. Stream
 uses queued delivery. The row buffer uses method plans and an ordinary
 SSA setup with two readers and two writers. The timed search omits the
-extra test-installed observers. The first diverging choices and state
-merges have not been reconciled. These three timings cannot count
-toward parity. Neither cancellation in Interruptible nor a port of its
-custom terminal checks is covered by this comparison.
+extra test-installed observers. The
+[channel comparison](groups.md#channel-scheduling-differences)
+locates the first differences in close, queue registration and
+handoff. The row-buffer divergence remains unexplained. These three
+timings cannot count toward parity. Neither cancellation in
+Interruptible nor a port of its custom terminal checks is covered
+by this comparison.
 
 ### Profiles and exits
 
@@ -252,14 +260,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**22 of 997** setups that passed default model analysis on linux/amd64.
+**25 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
-| Examples | 14 | 14 | 2 |
-| internal/modeltest | 1,110 | 983 | 20 |
+| Examples | 14 | 14 | 3 |
+| internal/modeltest | 1,110 | 983 | 22 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -271,11 +279,12 @@ the old runners guarded. This measures compilation only. It gives
 no evidence of runtime agreement or the fraction of Go programs the
 backend can handle.
 
-Only Latency and PageHits built in the examples. The first rejection
-was channel storage in five setups, other shared types in six and
-multiple actor groups in one. A new storage shape may uncover another
-unsupported operation in the same setup. Re-run the survey after each
-extension to see whether it actually enables complete scenarios.
+Multiple actor groups and ordered invariants raised the build count
+from 22 to 25. Acyclic branches enabled the new fixtures without
+raising the survey count further. Latency, PageHits and Restore
+built in the examples. Channel storage was the first rejection in
+five other setups and other shared types in six. A new storage shape
+may uncover another unsupported operation in the same setup.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \

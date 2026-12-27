@@ -100,7 +100,7 @@ verifies the smaller cases exhaustively.
 
 ## Limits
 
-The emitter requires straight-line actors with bounded allocations.
+This study used straight-line actors with bounded allocations.
 It accepts individual named structs with supported scalar fields and
 pointers to other supported nodes. Arrays can hold node pointers.
 Inline node arrays, maps in nodes, pointers from nodes to scalar
@@ -108,10 +108,9 @@ storage and field addresses saved or published across steps need
 additional representation. Unsupported shapes get a source diagnostic.
 Invalid dereferences remain outside this study.
 
-A useful next case is a conditional list pop. It needs a nil check
-before following the head pointer, a join that carries pointer identity
-across branches and a scheduling point on just one path. These are
-common operations even when the number of allocations stays bounded.
+The [actor group study](groups.md) adds a conditional list pop with a
+nil check, a pause on just one path and a second group that can push
+while the pop is suspended.
 
 ## Reproduction
 
