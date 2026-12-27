@@ -90,8 +90,22 @@ zero. Returning its address materializes the pointer and the backing
 identity together. Two calls to the same generic function must return
 distinct cells. Two results referring to the same local must stay
 aliases. Publishing a cell gives it a relocatable address so collection
-can follow a saved pointer. Borrowed scalar arguments, a nil alternative
-and repeated allocation at the same loop site still need support.
+can follow a saved pointer. A helper can also return an address borrowed
+from an actor or a setup variable. A setup field keeps its original
+identity even when another return path selects an actor-local cell.
+A nil alternative and repeated allocation at the same loop site still
+need support.
+
+A single-block factory can return multiple known closures sharing one
+scalar cell, or a closure and an address. CounterPair checks that a
+second call has independent storage. The [view test](../../internal/ssac/testdata/structcase/view_closure_test.go)
+returns closures bound to a slice and a pointer into it. These bindings
+must remain unchanged, including in nested closures. The pointed-to
+element can change. Two actors publish arrays, suspend and choose
+whether to append. After writing 9, the original view reads 9 on both
+branches and the grown slice reads 7. The guarded test restores the
+choice and replays both orders. Both layouts match both model modes
+over 60 states, 122 transitions and 280 exhaustive schedules.
 
 [Publication tests](../../research_publish_result_test.go) follow
 returned addresses into shared variables and pointer arrays. When the
@@ -136,7 +150,7 @@ append branches in ReturnElement, relocation in ReturnMoved and a panic
 after suspension. A missing target fails the build.
 
 [Bounded recursion](../../research_frame_recursive_test.go) has two
-forms. With one actor call, one scalar self call and a depth guard at
+forms. With one actor call, one self call and a depth guard at
 entry, a [typed stack](../../internal/ssac/stack.go) saves the live
 values across the self call. Each level returns to the same block.
 The depth proof sets the stack capacity. Entry moves the parameters in
@@ -147,6 +161,38 @@ way up. [StackWrite](../../internal/ssac/testdata/fixed/stackwrite.txt)
 checks that a recursive return and a competing actor both declare
 their writes to the same field.
 
+For a literal starting depth the compiler recovers the countdown on
+resume and return by subtracting the occupied depth from the capacity.
+DeepSum needs only a [one-word caller](../../internal/ssac/testdata/fixed/stackdepth.txt)
+for all 16 levels. A Choose result still needs its own value since
+the capacity covers the largest possible choice.
+
+The [pointer stack tests](../../research_stack_roots_test.go) pass
+indexed addresses through two calls. A shared parameter can refer to a
+different array at each depth. Its access mask includes every possible
+base and each predecessor of the shared code. The collector traces
+occupied stack entries alongside the actor's live views. StackLastOwner
+keeps an allocation alive with only one saved pointer. StackSwapRoots
+swaps two offsets and checks every write and popped slot across all
+70 schedules. [StackMixed](../../internal/ssac/testdata/fixed/stackmixed.txt)
+alternates between published and private arrays. A private array drops
+out of the snapshot as soon as the last caller releases it.
+
+[StackResult](../../internal/ssac/testdata/fixed/stackresult.txt)
+returns one element address. The caller pauses with that result
+before writing through it. The same return register can refer to a
+fixed array at one depth and a published array at another. The test
+changes the publication order at both pauses and again after return to
+the actor. [PublishDepth](../../internal/ssac/testdata/fixed/stackpublish.txt)
+checks each combination of returning a parameter or forwarding the
+child's result. Only the selected array survives publication.
+
+Both model modes agree at every prefix with default scheduling.
+SharedMemory adds over two billion schedules to StackSwapRoots alone.
+For the two-writer publication tests we explore the entire graph with
+state merging under each reduction and run Verify from the parked
+writers. The compiled graphs run Verify from entry.
+
 Other recursive helpers still use separate expansions with a known
 parent return PC. The tests cover two recursive calls in one expression,
 deferred changes to named results, a handoff and a closed channel.
@@ -154,9 +200,9 @@ GuardPrefix pauses before the depth comparison. The compiler moves
 that prefix into the caller of the final specialized expansion.
 Sharing that block would run the pause twice.
 
-At `dcf196dc` on linux/amd64, shared recursion reduced the generated
-Go source for Recursion from 6,915 to 4,964 bytes. DeepSum, with 16
-recursive calls, fell from 19,423 to 3,609 bytes. Both measurements
+At `2de8da34` on linux/amd64, shared recursion reduced the generated
+Go source for Recursion from 7,219 to 5,116 bytes. DeepSum, with 16
+recursive calls, fell from 20,039 to 3,509 bytes. Both measurements
 include the same model adapter. Analysis still expands each depth and
 the existing call and instruction budgets apply.
 
@@ -166,25 +212,32 @@ With Go 1.27.5 on Linux both layouts took zero allocations per measured
 pass. Reusing the caller's fields outside the helper cut FramedCalls
 from 88 to 72 bytes on amd64. Sharing the recursive body increased
 Recursion from 80 to 88 bytes compared with separate explicit
-expansions. Sizes include padding.
+expansions. Recovering literal countdowns cut the explicit DeepSum
+snapshot from 192 to 56 bytes. Sizes include padding.
 
 | Scenario | Steps | Inline amd64 bytes | Explicit amd64 bytes | Inline 386 bytes | Explicit 386 bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | FramedCalls | 36 | 64 | 72 | 32 | 36 |
 | Recursion | 75 | 72 | 88 | 36 | 44 |
-| DeepSum | 18 | 168 | 192 | 84 | 96 |
+| DeepSum | 18 | 168 | 56 | 84 | 28 |
+| StackRoots | 64 | 176 | 176 | 92 | 96 |
+| StackSwapRoots | 64 | 176 | 184 | 96 | 104 |
+| StackPrivate | 10 | 88 | 120 | 44 | 60 |
+| StackMixed | 64 | 216 | 216 | 108 | 112 |
+| StackResult | 100 | 216 | 192 | 116 | 108 |
 | Multi | 23 | 56 | 64 | 28 | 32 |
 | Records | 14 | 72 | 80 | 36 | 40 |
 | FrameAddresses | 9 | 80 | 96 | 48 | 52 |
 | ReturnElement | 4 | 72 | 80 | 40 | 44 |
 | ReturnMoved | 36 | 144 | 160 | 80 | 88 |
+| ViewCallbacks | 122 | 240 | 256 | 136 | 144 |
 | FreshCells | 9 | 72 | 88 | 40 | 44 |
 | PublishCell | 28 | 112 | 128 | 60 | 68 |
 
 Only the study requests explicit frames. Ordinary `RunTest` uses
 the inline path. Sharing recursive helpers with several return
-destinations, tracing movable roots on the stack and handling general
-heap storage remain open.
+destinations, returning tuples containing movable addresses through a
+shared stack and handling general heap storage remain open.
 
 ## Returning a record
 
@@ -312,7 +365,8 @@ builds separate executables for the variants from the same fixtures.
 ```sh
 tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementBoundary|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?SSA$'
 go test -count=1 -run "$tests" .
-go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|SharedReturns)|FixedCellResultsSSA)$' .
+go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth)|Fixed(CellResults|ViewCallbacks)SSA)$' .
+go test -count=1 -run '^TestStackRootsSharedMemory$' ./internal/ssac/testdata/structcase
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyFrameAllocs$' .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .

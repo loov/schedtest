@@ -22,6 +22,11 @@ registers. A helper can take the current actor, use its index, step,
 choose, lock, unlock, call another helper and return a scalar. The
 caller saves live arguments and intermediate values at each pause.
 A returned value becomes an assignment to the original call result.
+Methods can also return pointers to flattened scalar fields. In
+[Escape](../../internal/ssac/testdata/structcase/program.go), the actor
+keeps one result across a pause and writes through a second result.
+Both addresses must identify the same nested field and leave the
+adjacent field unchanged.
 
 The [lock analysis](../../internal/ssac/mutex.go) tracks how many
 deferred unlocks belong to each helper. On return it pops just those

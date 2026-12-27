@@ -1,12 +1,13 @@
 # Implementation plan for one compiled SSA backend
 
-**The next step is to track movable roots in suspended stack frames.**
-The [caller frame study](calls.md#explicit-caller-frames) shares a
-scalar helper across call sites and can run a bounded recursive
-helper with one emitted body. The stack reduces generated source
-size but adds 16 bytes to the amd64 Recursion snapshot over inline.
-Ordinary `go test` can now run a helper that returns a fresh scalar
-address with both old runners disabled.
+**The next step is to share one recursive body across two return destinations.**
+The [caller frame study](calls.md#explicit-caller-frames) traces
+private and movable addresses through a bounded recursive stack and
+can return one element pointer. A literal countdown costs one word
+for all 16 levels in DeepSum. A runtime choice still adds 16 bytes to
+the amd64 Recursion snapshot over inline. Ordinary `go test` uses the
+inline path and can run helpers returning closures with shared scalar
+cells and captured slice views with both old runners disabled.
 Keep the small typed machines fast while removing the requirement that
 the compiler know every actor, allocation and call frame in advance.
 
@@ -34,7 +35,7 @@ checks and native projection still need integration.
 The baseline below is `bc282780` on `research/compiled-ssa`. The
 [first parallel changes](#first-four-changes) raised ordinary builds
 from 178 to [180](results.md#how-many-setups-can-use-typed-snapshots)
-and guarded test executions from 11 to [43](boundary.md#progress-coverage-and-scripts).
+and guarded test executions from 11 to [79](boundary.md#progress-coverage-and-scripts).
 All 18 case-input builds still pass.
 The surveys used Go 1.27.5 on linux/amd64. Keep the two populations
 separate and compare individual cases when the corpus changes.
@@ -99,8 +100,8 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, individual guarded subtests, case inputs and reductions | Add seeded tests and nondefault model configurations |
-| [Calls](calls.md#explicit-caller-frames) | Shared scalar helper PCs and a bounded recursive stack in the study, fresh scalar pointers in `RunTest` | Preserve pointer identity through collection while a recursive call is parked |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, guarded subtests, case inputs, reductions and seeded checkpoint replay | Add nondefault model configurations |
+| [Calls](calls.md#explicit-caller-frames) | Recursive pointer arguments and results in the study, closure pairs and borrowed scalar pointers in `RunTest` | Share a recursive helper between two call sites with distinct return PCs |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Literal named choices, numeric replay and ambiguity checks | Enable the remaining configuration modes and dynamic tables |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, shortest differences for three channel programs and the row buffer | Resolve unmatched schedules in D and collect paired timings on an idle machine |
 
@@ -165,19 +166,24 @@ describe the intended scope of each change.
    Keep the inline path for proven small calls. Exceeding call depth or
    the instruction budget must produce the existing limitation.
 
-   The scalar stack now passes the single-site recursion check. Next
-   pass an element pointer through two recursive frames, suspend at the
-   leaf and publish another allocation to trigger collection. On each
-   return, write through the saved pointer and observe the change
-   through the original view. Restore the leaf, replay with the opposite
-   publication order and compare the graph and live roots with both
-   model modes. Recheck snapshot size and transition allocations.
+   The [stack tests](../../research_stack_roots_test.go) now cover
+   relocation between two suspended calls, writes through saved pointers
+   and replay in both publication orders. Next call the same recursive
+   helper twice from an actor. Give the two sites different depths,
+   keep the first result live across the second call and write different
+   fields on each return. Check both destinations and their access masks.
+   Compare the graph, snapshot size and transition allocations with the
+   inline form before choosing a production policy.
 3. **Add snapshot-owned storage.** Start with a captured scalar that
    escapes a helper. Give references allocation identity and offset.
    Keep the visited key immutable and comparable. Start with a full-copy
    reference and exact equality, then measure sharing, journaling and
    collection. Check equality after a merge, rollback and relocation.
    A hash collision must never merge distinct states.
+
+   [Fresh and borrowed cells](calls.md#how-a-call-resumes) now pass in
+   typed storage, including two closures that share a cell. Repeated
+   allocation at one loop site still needs general storage.
 4. **Join the two representations.** Implement just the slice operations
    for the following test here. A fixed actor passes a slice of two
    integers with capacity two to a compiled helper. The helper keeps a
@@ -199,6 +205,10 @@ describe the intended scope of each change.
    fixed scenario still avoids the heap path. Extend the same test to
    aliases in closures in B2 and queued messages in D2. Derive roots,
    access sets and undo records from the same layout.
+
+   [ViewCallbacks](../../research_view_closure_test.go) combines growth,
+   relocation, closure aliases and replay under the guarded boundary.
+   The general storage comparison and queued pointers are still open.
 
 If the mixed design imposes a per-step allocation or a measurable copy
 cost on the fixed controls, isolate the dynamic fields before extending
