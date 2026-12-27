@@ -60,3 +60,41 @@ func Nested(s *st.Scenario) {
 		done <- 2
 	})
 }
+
+func changeTotal() int {
+	total = 7
+	return total
+}
+
+// Reading the left side waits for both paths through the condition.
+// The short circuit leaves total alone on one of them.
+func equalAfter(a *st.Actor) bool {
+	return (total == 7) == (a.Choose("pick", 2) == 1 && changeTotal() == 7)
+}
+
+func Joined(s *st.Scenario) {
+	total = 1
+	s.Go("reader", func(a *st.Actor) {
+		if !equalAfter(a) {
+			a.Fatal("wrong operand order")
+		}
+	})
+}
+
+type record struct{ value int }
+
+// The stationary worker record does not prove that the other operand,
+// which reads a mutable variable of the package, stays unchanged.
+func EarlyCopy(s *st.Scenario) {
+	total = 1
+	slots := make([]record, 2)
+	for i := range 2 {
+		s.Go("worker", func(a *st.Actor) {
+			slots[i].value = 1
+			if (any(record{total}) == any(slots[i])) == (changeTotal() == 7) {
+				a.Step("same")
+			}
+		})
+	}
+	st.Lanes(s, 0, slots)
+}

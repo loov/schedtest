@@ -18,6 +18,12 @@ func TestFixedSetupGlobalSSA(t *testing.T) {
 	})
 	const dir = "internal/ssac/testdata/setupglobal"
 	pkg := studyPackage(t, dir)
+	t.Run("Joined", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Joined"), 3, 3, 2, 2) })
+	t.Run("EarlyCopy", func(t *testing.T) {
+		if _, err := studyFixed(pkg.Func("EarlyCopy")); err == nil || !strings.Contains(err.Error(), "order.go:") {
+			t.Fatalf("missing source diagnostic: %v", err)
+		}
+	})
 	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Reset"), 3, 3, 2, 2) })
 	t.Run("Relay", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Relay"), 11, 20, 10, 10) })
 	t.Run("Lanes", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Lanes"), 3, 4, 2, 2) })
