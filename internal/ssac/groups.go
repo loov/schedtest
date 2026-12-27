@@ -20,7 +20,11 @@ func (e *emitter) frames() {
 		}
 	}
 	for _, b := range e.groups {
-		e.line("Actors%s [%d]frame%sSSA", b.suffix, b.end-b.first, b.suffix)
+		if b.own != nil {
+			e.line("Actors%s [%d]laneSSA", b.suffix, b.end-b.first)
+		} else {
+			e.line("Actors%s [%d]frame%sSSA", b.suffix, b.end-b.first, b.suffix)
+		}
 	}
 	e.line("}")
 

@@ -17,6 +17,8 @@ type laneGroup struct {
 	first, n int
 	inferred bool
 	columns  []int
+	slots    []types.Type
+	initial  []initialValue
 	workers  *body
 }
 
@@ -173,7 +175,7 @@ func (s *setup) planLanes() {
 		bad("need one captured slice per lane column")
 	}
 	b.bindLanes(index, l)
-	s.removeIndices(ids)
+	s.packLanes(ids)
 }
 
 // No other use may expose the actor number, access another lane,
@@ -263,45 +265,48 @@ func (b *body) bindLanes(index *ssa.FreeVar, l *laneGroup) {
 	}
 }
 
-// The index cells are compile-time constants. Remove them before
-// assigning journal parts so even a large group keeps a small key.
-func (s *setup) removeIndices(ids map[int]bool) {
-	if len(ids) == 0 {
-		return
+// Each slot is private to one worker. Keep it alongside the frame
+// so compact rollback saves the two as one part. The index cells are
+// constants and the old array fields have no remaining users.
+func (s *setup) packLanes(indices map[int]bool) {
+	l := s.lanes
+	cols := map[int]int{}
+	for i, id := range l.columns {
+		cols[id] = i
+		l.slots = append(l.slots, s.types[id].(*types.Array).Elem())
+	}
+	b := l.workers
+	b.views = nil
+	for v, id := range b.own {
+		b.own[v] = cols[id]
 	}
 	next := make([]int, len(s.types))
-	var typesOut []types.Type
+	var shared []types.Type
 	locks := map[int]bool{}
 	for id, t := range s.types {
-		if ids[id] {
+		if _, col := cols[id]; col || indices[id] {
 			continue
 		}
-		next[id] = len(typesOut)
+		next[id] = len(shared)
 		if s.mutexes[id] {
 			locks[next[id]] = true
 		}
-		typesOut = append(typesOut, t)
+		shared = append(shared, t)
 	}
-	s.types, s.mutexes = typesOut, locks
+	s.types, s.mutexes = shared, locks
 	for _, b := range slices.Concat(s.groups, s.checks) {
 		for v, id := range b.captures {
 			b.captures[v] = next[id]
 		}
 	}
-	for _, r := range s.lanes.workers.views {
-		r.field = next[r.field]
-	}
-	for v, id := range s.lanes.workers.own {
-		s.lanes.workers.own[v] = next[id]
-	}
-	for i, id := range s.lanes.columns {
-		s.lanes.columns[i] = next[id]
-	}
 	inits := s.initialValues
 	s.initialValues = nil
 	clear(s.initialIndex)
 	for _, init := range inits {
-		if !ids[init.dst.field] {
+		if slot, ok := cols[init.dst.field]; ok {
+			init.dst.field = slot
+			l.initial = append(l.initial, init)
+		} else if !indices[init.dst.field] {
 			init.dst.field = next[init.dst.field]
 			s.initialize(init.dst, init.value)
 		}
@@ -316,6 +321,13 @@ func (e *emitter) laneCode() {
 	if len(b.layout.private) != 0 || len(e.sites) != 0 {
 		fail(e.root, l.at, "private allocations in lanes")
 	}
+	// Reset only the continuation on a pause or return. The slot
+	// survives until the actor explicitly overwrites it.
+	e.line("type laneSSA struct{frame%sSSA", b.suffix)
+	for i, t := range l.slots {
+		e.line("Slot%d %s", i, t)
+	}
+	e.line("}")
 	e.line("func lessSSA(s *worldSSA,i,j int)bool{")
 	compare := func(left, right string, t types.Type) {
 		if !scalar(t) {
@@ -332,8 +344,8 @@ func (e *emitter) laneCode() {
 	for _, v := range b.saved {
 		compare("a."+b.names[v], "b."+b.names[v], v.Type())
 	}
-	for _, id := range l.columns {
-		compare(fmt.Sprintf("s.W%d[i]", id), fmt.Sprintf("s.W%d[j]", id), e.types[id].(*types.Array).Elem())
+	for i, t := range l.slots {
+		compare(fmt.Sprintf("a.Slot%d", i), fmt.Sprintf("b.Slot%d", i), t)
 	}
 	e.line("return false}")
 	e.line("func canonicalSSA(s worldSSA)worldSSA{")
@@ -342,14 +354,7 @@ func (e *emitter) laneCode() {
 	}
 	e.line("for k:=1;k<%d;k++{for i:=k;i>0;i--{j:=i-1;if !lessSSA(&s,i,j){break}", l.n)
 	e.line("a:=&s.Actors%s;a[i],a[j]=a[j],a[i]", b.suffix)
-	for _, id := range l.columns {
-		e.line("s.W%d[i],s.W%d[j]=s.W%d[j],s.W%d[i]", id, id, id, id)
-	}
 	e.line("}};return s}")
 	e.line("func representativeSSA(s *worldSSA,id int)bool{i:=id-%d;if i<0||i>=%d{return true}", l.first, l.n)
-	e.line("for j:=0;j<i;j++{if s.Actors%s[i]!=s.Actors%s[j]{continue}", b.suffix, b.suffix)
-	for _, id := range l.columns {
-		e.line("if s.W%d[i]!=s.W%d[j]{continue}", id, id)
-	}
-	e.line("return false};return true}")
+	e.line("for j:=0;j<i;j++{if s.Actors%s[i]==s.Actors%s[j]{return false}};return true}", b.suffix, b.suffix)
 }

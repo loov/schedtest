@@ -484,7 +484,9 @@ func (e *emitter) planBody(b *body) {
 func (e *emitter) lower(b *body) {
 	fn, actor := b.fn, b.end != 0
 	l, gates, vals, names := b.layout, b.gates, b.vals, b.names
-	if actor {
+	if b.own != nil {
+		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){ row:=&s.Actors%s[c.Actor-%d];f:=&row.frame%sSSA", e.resumeName(b), b.suffix, b.first, b.suffix)
+	} else if actor {
 		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){ f:=&s.Actors%s[c.Actor-%d]", e.resumeName(b), b.suffix, b.first)
 	} else {
 		e.line("func check%sSSA(s *worldSSA)error{", b.suffix)
@@ -553,14 +555,7 @@ func (e *emitter) lower(b *body) {
 	// element only on the steps that actually write the array.
 	field := func(ins ssa.Instruction, v ssa.Value, store bool) string {
 		if id, ok := b.own[v]; ok {
-			idx := fmt.Sprintf("c.Actor-%d", b.first)
-			if store {
-				seg.effects.write |= 1 << id
-				e.line("j.Touch(%d,%s)", id, idx)
-			} else {
-				seg.effects.read |= 1 << id
-			}
-			return fmt.Sprintf("s.W%d[%s]", id, idx)
+			return fmt.Sprintf("row.Slot%d", id)
 		}
 		if _, cell := b.views[v]; cell {
 			fail(fn, ins, "cannot reassign captured view")
@@ -847,6 +842,11 @@ func (e *emitter) machine() {
  m.Offer=func(s worldSSA,id int)(string,int){return offerSSA(&s,id)}
  m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}
  m.Check=func(s worldSSA)error{return checkSSA(&s)}`)
+	if l := e.lanes; l != nil {
+		for _, init := range l.initial {
+			e.line("m.Initial.Actors%s[%d].Slot%d=%s", l.workers.suffix, init.dst.low, init.dst.field, init.value.Value.ExactString())
+		}
+	}
 	for _, init := range e.initialValues {
 		if init.dst.element {
 			e.line("m.Initial.W%d[%d]=%s", init.dst.field, init.dst.low, init.value.Value.ExactString())
