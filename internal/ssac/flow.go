@@ -50,6 +50,7 @@ func (e *emitter) flow(b *body) {
 		b.code = slices.DeleteFunc(b.code, func(ins ssa.Instruction) bool { return b.omit[ins] })
 	}
 	e.planChannels(b)
+	e.planMutexes(b)
 	b.liveness()
 }
 
@@ -87,6 +88,9 @@ func (b *body) liveness() {
 			}
 			switch ins.(type) {
 			case *ssa.DebugRef, *ssa.Phi:
+				continue
+			}
+			if op := b.mutex[ins]; op != nil && op.release {
 				continue
 			}
 			if x, call := ins.(*ssa.Call); b.comm[ins] != nil || call && (builtin(x) == "" || x == b.afterSend) {

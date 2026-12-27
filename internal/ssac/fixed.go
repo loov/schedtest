@@ -20,6 +20,7 @@ type emitter struct {
 	strings.Builder
 	root           *ssa.Function
 	assertions     bool
+	mutexes        map[int]bool
 	channels       map[int]*channel
 	channelInit    map[*ssa.MakeChan]bool
 	ops            []*communication
@@ -46,6 +47,7 @@ type body struct {
 	comm        map[ssa.Instruction]*communication
 	builtins    map[*ssa.Call]*channel
 	afterSend   *ssa.Call
+	mutex       map[ssa.Instruction]*mutexOp
 	assertions  map[ssa.Instruction]*assertion
 	omit        map[ssa.Instruction]bool
 	impossible  map[*ssa.BasicBlock]bool
@@ -119,6 +121,10 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 	e.channelCode()
 	e.line("type worldSSA struct {")
 	for i, t := range e.types {
+		if e.mutexes[i] {
+			e.line("W%d bool", i)
+			continue
+		}
 		switch t := t.(type) {
 		case *types.Chan:
 			e.line("W%d struct{Data [%d]uint64;N uint32;Closed bool}", i, e.channels[i].capacity)
@@ -150,9 +156,9 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 	return format.Source([]byte(e.String()))
 }
 
-// method identifies a call by its resolved declaration on the parameter's
+// method identifies a call by its resolved declaration on the receiver's
 // own method set. A promoted method or an indirect call cannot qualify.
-func method(c *ssa.Call, param *ssa.Parameter, name string) bool {
+func method(c *ssa.Call, param ssa.Value, name string) bool {
 	if len(c.Call.Args) == 0 || c.Call.Args[0] != param {
 		return false
 	}
@@ -169,6 +175,7 @@ func scalar(t types.Type) bool {
 func (e *emitter) setup() {
 	fn := e.root
 	e.channels = map[int]*channel{}
+	e.mutexes = map[int]bool{}
 	e.channelInit = map[*ssa.MakeChan]bool{}
 	if len(fn.Blocks) != 1 || len(fn.Params) != 1 || len(fn.FreeVars) != 0 {
 		fail(fn, nil, "need straight-line setup")
@@ -184,6 +191,12 @@ func (e *emitter) setup() {
 			e.channelInit[x] = false
 		case *ssa.Alloc:
 			t := x.Type().(*types.Pointer).Elem()
+			if isMutex(t) {
+				e.fields[x] = len(e.types)
+				e.mutexes[len(e.types)] = true
+				e.types = append(e.types, t)
+				continue
+			}
 			switch t := t.(type) {
 			case *types.Chan:
 				e.fields[x] = len(e.types)
@@ -336,7 +349,9 @@ func (e *emitter) planBody(b *body) {
 			}
 			if _, pause := b.live[ins]; pause {
 				g := gate{pc: len(gates), at: ins, comm: b.comm[ins]}
-				if ins == b.afterSend {
+				if b.mutex[ins] != nil {
+					g.label, g.variants = "lock", 1
+				} else if ins == b.afterSend {
 					g.label, g.variants = "close", 1
 				} else if g.comm == nil {
 					x := ins.(*ssa.Call)
@@ -371,7 +386,7 @@ func (e *emitter) planBody(b *body) {
 				gates = append(gates, g)
 			}
 			if v, ok := ins.(ssa.Value); ok {
-				if b.channels[v] != nil {
+				if b.channels[v] != nil || b.mutex[ins] != nil {
 					continue
 				}
 				if call, ok := v.(*ssa.Call); ok && builtin(call) != "" {
@@ -577,7 +592,11 @@ func (e *emitter) lower(b *body) {
 					e.parkChannel(g.comm, arg)
 				}
 				e.line("return;G%d:", pc)
-				if ins == b.afterSend {
+				if op := b.mutex[ins]; op != nil {
+					seg.effects.read |= 1 << op.field
+					seg.effects.write |= 1 << op.field
+					e.line("s.W%d=true", op.field)
+				} else if ins == b.afterSend {
 					e.line("s.W%d.Closed=true", b.builtins[b.afterSend].id)
 				} else if g.comm != nil {
 					e.resumeChannel(ins, arg)
@@ -680,6 +699,11 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Extract:
 				e.channelExtract(b, x, arg)
 			case *ssa.Call:
+				if op := b.mutex[x]; op != nil {
+					seg.effects.write |= 1 << op.field
+					e.line("s.W%d=false", op.field)
+					continue
+				}
 				if a, ok := b.assertions[x]; ok {
 					e.emitAssertion(b, x, a, arg)
 					continue
@@ -736,7 +760,7 @@ func (e *emitter) machine() {
 	// Reduction includes the invariant's reads even on a gate that
 	// only changes the local frame. The journal only needs actor writes.
 	e.line("m.Access=func(s worldSSA,id int)st.Access{a:=accessSSA(&s,id);a.Read|=%d;return a}", e.checkRead)
-	if len(e.channels) > 0 {
+	if e.canBlock() {
 		e.line("m.Terminal=func(s worldSSA)error{return terminalSSA(&s)}")
 		e.line("m.BindObservers(st.Observers[worldSSA]{Check:checkSSA,Terminal:terminalSSA})")
 	} else {

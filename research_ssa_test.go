@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -116,26 +117,53 @@ func TestFixedIndexedSSA(t *testing.T) {
 	checkFixedStudy(t, dir, "indexed", code)
 }
 
-// Run the fixed search without access to the prior runners, then
-// rebuild with the model available as a comparison.
-func compareFixedStudy(t *testing.T, dir, fixtureName string, code []byte) {
+func checkFixedGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all int) {
 	t.Helper()
-	checkFixedStudy(t, dir, fixtureName, code)
-	fixture, err := filepath.Abs("internal/ssac/testdata/fixed/" + fixtureName + ".txt")
+	if _, err := analyze(fn, ModelConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	code, err := ssac.Fixed(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dest, err := filepath.Abs(dir + "/check_ssa_test.go")
+	code = fmt.Appendf(code, "\nvar setupSSA = %s\nconst statesSSA,stepsSSA,runsSSA,allSSA=%d,%d,%d,%d\n", fn.Name(), states, steps, runs, all)
+	body, err := os.ReadFile("internal/ssac/testdata/fixed/graph.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := studyBuild(t, dir, code, map[string]string{dest: fixture})
-	studyRun(t, dir, bin, "-test.run=^TestCompare$")
+	path := filepath.Join(t.TempDir(), "graph.go")
+	studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
+	// A group offers one name in the model. Its native replay
+	// label includes the member index, as does the fixed machine.
+	entry, err := filepath.Abs("study_entry.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	temp := filepath.Join(t.TempDir(), "entry.go")
+	studyWrite(t, temp, []byte(`package schedtest
+func StudyEntry(m Machine[ModelState],s ModelState,id int)string{
+ label,ok:=m.model.nativeStep(s,id)
+ if !ok{panic("missing native entry")}
+ return label
+}`))
+	runFixedStudy(t, dir, path, code, true, map[string]string{entry: temp})
+}
+
+func compareFixedStudy(t *testing.T, dir, fixture string, code []byte) {
+	t.Helper()
+	runFixedStudy(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, true, nil)
 }
 
 func checkFixedStudy(t *testing.T, dir, fixture string, code []byte) {
 	t.Helper()
-	tests, err := filepath.Abs("internal/ssac/testdata/fixed/" + fixture + ".txt")
+	runFixedStudy(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, false, nil)
+}
+
+// Run the fixed search without access to the prior runners. For
+// comparison tests, rebuild with the model available as a reference.
+func runFixedStudy(t *testing.T, dir, path string, code []byte, compare bool, extra map[string]string) {
+	t.Helper()
+	tests, err := filepath.Abs(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,9 +172,16 @@ func checkFixedStudy(t *testing.T, dir, fixture string, code []byte) {
 		t.Fatal(err)
 	}
 	over := map[string]string{dest: tests}
+	maps.Copy(over, extra)
 	guardRunners(t, over)
 	bin := studyBuild(t, dir, code, over)
 	studyRun(t, dir, bin, "-test.run=^TestCompiled$")
+	if compare {
+		over = map[string]string{dest: tests}
+		maps.Copy(over, extra)
+		bin = studyBuild(t, dir, code, over)
+		studyRun(t, dir, bin, "-test.run=^TestCompare$")
+	}
 }
 
 // guardRunners replaces the actual entry points in the test build. Merely

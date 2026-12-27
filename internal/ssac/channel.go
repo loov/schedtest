@@ -157,11 +157,6 @@ func (e *emitter) channelCode() {
 		}
 	}
 	e.line("};panic(\"invalid channel\")}")
-	e.line("func terminalSSA(s *worldSSA)error{")
-	for _, b := range e.groups {
-		e.line("for i:=range s.Actors%s {if s.Actors%s[i].PC>=0{return st.Deadlock(i+%d)}}", b.suffix, b.suffix, b.first)
-	}
-	e.line("return nil}")
 }
 
 func (e *emitter) parkChannel(op *communication, arg func(ssa.Value) string) {

@@ -1,0 +1,90 @@
+package ssac
+
+import (
+	"go/types"
+	"maps"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+type mutexOp struct {
+	field   int
+	release bool
+}
+
+// Recognize the standard declaration, including type aliases. A
+// similarly shaped type can have arbitrary methods.
+func isMutex(t types.Type) bool {
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return false
+	}
+	obj := named.Obj()
+	pkg := obj.Pkg()
+	return pkg != nil && pkg.Path() == "sync" && pkg.Scope().Lookup("Mutex") == obj
+}
+
+// Only direct Lock and Unlock on a captured setup mutex may use its
+// address. Prove that the current actor holds a lock on every path
+// reaching an unlock. Then no actor can release another actor's lock
+// and no runtime ownership or unlock-failure state is needed.
+func (e *emitter) planMutexes(b *body) {
+	if len(e.mutexes) == 0 {
+		return
+	}
+	b.mutex = map[ssa.Instruction]*mutexOp{}
+	for _, v := range b.fn.FreeVars {
+		id, ok := b.captures[v]
+		if !ok || !e.mutexes[id] {
+			continue
+		}
+		for _, use := range *v.Referrers() {
+			if _, debug := use.(*ssa.DebugRef); debug {
+				continue
+			}
+			call, ok := use.(*ssa.Call)
+			if !ok || b.end == 0 {
+				fail(b.fn, use, "need direct actor mutex operation")
+			}
+			op := &mutexOp{field: id}
+			switch {
+			case method(call, v, "Lock"):
+			case method(call, v, "Unlock"):
+				op.release = true
+			default:
+				fail(b.fn, use, "unsupported mutex method")
+			}
+			b.mutex[call] = op
+		}
+	}
+	exit := map[*ssa.BasicBlock]map[int]bool{}
+	for _, block := range b.blocks {
+		held := map[int]bool{}
+		for i, pred := range block.Preds {
+			if i == 0 {
+				held = maps.Clone(exit[pred])
+				continue
+			}
+			for id := range held {
+				if !exit[pred][id] {
+					delete(held, id)
+				}
+			}
+		}
+		for _, ins := range block.Instrs {
+			op := b.mutex[ins]
+			if op == nil {
+				continue
+			}
+			if op.release {
+				if !held[op.field] {
+					fail(b.fn, ins, "unlock without a matching lock on every path")
+				}
+				delete(held, op.field)
+			} else {
+				held[op.field] = true
+			}
+		}
+		exit[block] = held
+	}
+}

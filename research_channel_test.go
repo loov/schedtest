@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -44,16 +43,7 @@ func TestFixedChannelSSA(t *testing.T) {
 				continue
 			}
 			t.Run(tc.name, func(t *testing.T) {
-				fn := pkg.Func(tc.name)
-				if _, err := analyze(fn, ModelConfig{}); err != nil {
-					t.Fatal(err)
-				}
-				code, err := ssac.Fixed(fn)
-				if err != nil {
-					t.Fatal(err)
-				}
-				code = fmt.Appendf(code, "\nvar setupSSA = %s\nconst statesSSA,stepsSSA,runsSSA,allSSA=%d,%d,%d,%d\n", tc.name, tc.states, tc.steps, tc.runs, tc.all)
-				compareFixedStudy(t, dir, "typedchannels", code)
+				checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 			})
 		}
 	}

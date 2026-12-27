@@ -38,7 +38,7 @@ the chosen variant on resume.
 The [test harness](../../research_channel_test.go) builds twice per
 scenario. The first build disables the old runners and checks default
 search, compact search with audit, exhaustive search and all three
-reductions with Verify. The second runs a [lockstep walk](../../internal/ssac/testdata/fixed/typedchannels.txt)
+reductions with Verify. The second runs a [lockstep walk](../../internal/ssac/testdata/fixed/graph.txt)
 against the default model and Interpret separately. Each walk checks
 enabled actors, labels, variants, invariant success and terminal status.
 A map in each direction checks that two prefixes merge in one machine

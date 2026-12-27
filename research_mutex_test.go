@@ -1,0 +1,33 @@
+package schedtest
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/loov/schedtest/internal/ssac"
+)
+
+func TestFixedMutexSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/mutex"
+	pkg := studyPackage(t, dir)
+	t.Run("Counter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Counter"), 53, 99, 47, 168) })
+	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Reset"), 59, 139, 83, 630) })
+	t.Run("Cycle", func(t *testing.T) {
+		fn := pkg.Func("Cycle")
+		if _, err := analyze(fn, ModelConfig{}); err != nil {
+			t.Fatal(err)
+		}
+		code, err := ssac.Fixed(fn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		compareFixedStudy(t, dir, "cycle", code)
+	})
+	for _, name := range []string{"Conditional", "Foreign", "Double", "Try", "Lookalike"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ssac.Fixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+}

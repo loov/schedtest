@@ -1,5 +1,3 @@
-package selectcase
-
 import (
 	st "github.com/loov/schedtest"
 	"testing"
@@ -52,13 +50,19 @@ func TestCompare(t *testing.T) {
 			for i := range m.Actors {
 				l, n := m.Offer(a, i)
 				label, count := f.Offer(b, i)
-				if n != count || n != 0 && l != label {
-					t.Fatal(path, i, l, n, label, count, b)
+				want := l
+				if m.Unstarted(a, i) {
+					want = st.StudyEntry(m, a, i)
+				}
+				if n != count || n != 0 && want != label {
+					t.Fatal(path, i, want, n, label, count, b)
 				}
 				for v := range n {
 					leaf = false
 					c := st.Choice{Actor: i, Label: l, Variant: v}
-					walk(m.Resume(a, c), f.Resume(b, c), append(path, c))
+					after := m.Resume(a, c)
+					c.Label = label
+					walk(after, f.Resume(b, c), append(path, c))
 				}
 			}
 			if leaf {

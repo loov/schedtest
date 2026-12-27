@@ -100,7 +100,16 @@ func (e *emitter) byGroup(id string, emit func(*body)) {
 	e.line("}")
 }
 
+func (e *emitter) canBlock() bool { return len(e.channels) > 0 || len(e.mutexes) > 0 }
+
 func (e *emitter) dispatch(collection uint64) {
+	if e.canBlock() {
+		e.line("func terminalSSA(s *worldSSA)error{")
+		for _, b := range e.groups {
+			e.line("for i:=range s.Actors%s {if s.Actors%s[i].PC>=0{return st.Deadlock(i+%d)}}", b.suffix, b.suffix, b.first)
+		}
+		e.line("return nil}")
+	}
 	e.line("var labelsSSA=[...]string{")
 	for _, label := range e.labels {
 		e.line("%q,", label)
@@ -110,7 +119,9 @@ func (e *emitter) dispatch(collection uint64) {
 	e.byGroup("id", func(b *body) {
 		e.line("switch s.Actors%s[id-%d].PC{case 0:return labelsSSA[id],1", b.suffix, b.first)
 		for _, g := range b.gates[1:] {
-			if g.comm != nil {
+			if op := b.mutex[g.at]; op != nil {
+				e.line("case %d:if s.W%d{return %q,0};return %q,1", g.pc, op.field, g.label, g.label)
+			} else if g.comm != nil {
 				e.line("case %d:return channelOfferSSA(s,id)", g.pc)
 			} else {
 				e.line("case %d:return %q,%d", g.pc, g.label, g.variants)
