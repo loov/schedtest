@@ -28,7 +28,9 @@ func (b *body) expandDefers() {
 	}
 	var code []ssa.Instruction
 	budget := 1 << 16
-	for _, block := range b.blocks {
+	// Splitting an exit appends its other arm to b.blocks.
+	for i := 0; i < len(b.blocks); i++ {
+		block := b.blocks[i]
 		var stack []*ssa.Defer
 		first := true
 		for _, pred := range block.Preds {
@@ -39,7 +41,10 @@ func (b *body) expandDefers() {
 				first = false
 				stack = slices.Clone(stacks[pred])
 			} else if !slices.Equal(stack, stacks[pred]) {
-				fail(b.fn, block.Instrs[0], "conditional defer at join")
+				if !b.splitUnlockExit(block, stack, stacks[pred]) {
+					fail(b.fn, block.Instrs[0], "conditional defer at join")
+				}
+				break
 			}
 		}
 		if _, header := headers[block]; header {
@@ -97,4 +102,31 @@ func (b *body) expandDefers() {
 		}
 	}
 	b.code = slices.DeleteFunc(slices.Clone(code), func(ins ssa.Instruction) bool { return b.omit[ins] })
+}
+
+// An actor that defers an unlock only on a successful try can have
+// a common implicit return. Give each arm its own exit so checkLocks
+// sees the ownership on that arm. Keep joins with work left to do
+// subject to the ordinary equal-stack rule.
+func (b *body) splitUnlockExit(block *ssa.BasicBlock, left, right []*ssa.Defer) bool {
+	if len(block.Preds) != 2 || len(block.Succs) != 0 || len(b.merges[block]) != 0 || len(block.Instrs) != 2 {
+		return false
+	}
+	_, run := block.Instrs[0].(*ssa.RunDefers)
+	ret, ok := block.Instrs[1].(*ssa.Return)
+	if !run || !ok || len(ret.Results) != 0 || len(left)+len(right) != 1 {
+		return false
+	}
+	if len(left) == 0 {
+		left = right
+	}
+	if op := b.mutex[left[0]]; op == nil || !op.release {
+		return false
+	}
+	pred := block.Preds[1]
+	other := &ssa.BasicBlock{Index: len(b.blocks), Instrs: block.Instrs, Preds: []*ssa.BasicBlock{pred}}
+	pred.Succs[slices.Index(pred.Succs, block)] = other
+	block.Preds = block.Preds[:1]
+	b.blocks = append(b.blocks, other)
+	return true
 }

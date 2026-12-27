@@ -37,11 +37,10 @@ func Read(s *st.Scenario) {
 	})
 	s.Go("writer", func(*st.Actor) { mu.Lock(); mu.Unlock() })
 	s.Go("try", func(a *st.Actor) {
-		if !mu.TryRLock() {
-			return
+		if mu.TryRLock() {
+			defer mu.RUnlock()
+			a.Step("read")
 		}
-		defer mu.RUnlock()
-		a.Step("read")
 	})
 }
 
@@ -134,6 +133,15 @@ func WrongMode(s *st.Scenario) {
 	s.Go("try", func(*st.Actor) {
 		if mu.TryLock() {
 			defer mu.RUnlock()
+		}
+	})
+}
+
+func DeferredFailure(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("try", func(*st.Actor) {
+		if !mu.TryLock() {
+			defer mu.Unlock()
 		}
 	})
 }
