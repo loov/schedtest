@@ -130,3 +130,45 @@ go test -count=1 -run '^Test(RunTest|ChildFilter)' .
 GOFLAGS=-race go test -timeout 15m -count=1 -run '^Test(RunTest|ChildFilter)' .
 go test -trimpath -tags=boundarytag ./internal/ssac/testdata/boundary/...
 ```
+
+## Whole command timing
+
+The [PageHits fixture](../../internal/ssac/testdata/boundary/batch/batch_test.go)
+uses the same Compile and Explore calls under both tests. TestBoundary
+puts the search inside RunTest. Each invocation compiles one machine
+and searches it the requested number of times. Every search must
+visit 1,120 states and execute 2,804 steps in 1,688 paths.
+
+Median wall time includes the outer go command, test startup, source
+analysis, child build and execution where applicable. These are warm
+build cache measurements with test-result caching disabled.
+
+| Searches per command | TestModel | TestBoundary | Difference |
+| ---: | ---: | ---: | ---: |
+| 1 | 181.3 ms | 413.9 ms | +128.25% |
+| 173 | 448.3 ms | 447.4 ms | Inconclusive |
+| 256 | 577.0 ms | 464.3 ms | −19.52% |
+
+One search costs an extra 232.6 ms with the boundary. The gap
+changes by 345.2 ms across the next 255 searches, about 1.35 ms
+saved per additional search. Linear interpolation predicts a crossover
+at 173 searches. In a separate run there, benchstat found no significant
+difference (p = 0.265). Both endpoint differences have p < 0.001.
+A single short search favors the model on this fixture. A larger
+graph or a persistent binary cache could change the crossover.
+
+The [120 samples](boundary-samples.csv) use the code at dd5ab7fc
+on linux/amd64, Go 1.27.5, AMD Ryzen 9 9950X3D2, GOMAXPROCS=8
+and GOMEMLIMIT=4GiB. Run from the batch fixture directory with
+affinity to CPUs 0–7 and 16–23. Warm both tests once. For 20 rounds
+time each of the following commands separately with a monotonic clock.
+Reverse the order on even rounds.
+
+```sh
+SCHEDTEST_STUDY_BATCH=1 go test -count=1 -run '^TestModel$' .
+SCHEDTEST_STUDY_BATCH=1 go test -count=1 -run '^TestBoundary$' .
+SCHEDTEST_STUDY_BATCH=256 go test -count=1 -run '^TestModel$' .
+SCHEDTEST_STUDY_BATCH=256 go test -count=1 -run '^TestBoundary$' .
+```
+
+Repeat the paired comparison separately with 173 searches per command.
