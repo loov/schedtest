@@ -9,7 +9,7 @@ import (
 )
 
 // An input expression survives setup specialization. It can supply
-// initial data but never determines the layout or the setup path.
+// initial data and select scalar setup paths within a fixed layout.
 type caseValue struct {
 	ssa.Value
 	typ  types.Type

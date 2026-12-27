@@ -12,9 +12,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// The layout is independent of case data. Specialize the one known
-// path at compile time. No setup instruction or control flow survives
-// in the search machine.
+// Specialize known paths and leave case-dependent scalar work in the
+// machine constructor. The search itself never executes setup.
 type setup struct {
 	*emitter
 	values           map[ssa.Value]ssa.Value
@@ -133,7 +132,12 @@ func (s *setup) run() {
 			if !ok {
 				break
 			}
-			incoming = append(incoming, s.value(phi, phi.Edges[edge]))
+			if pred == nil {
+				// The emitted branch already selected the incoming edge.
+				incoming = append(incoming, s.value(phi, phi))
+			} else {
+				incoming = append(incoming, s.value(phi, phi.Edges[edge]))
+			}
 		}
 		for i, v := range incoming {
 			s.values[ins[i].(*ssa.Phi)] = v
@@ -151,7 +155,13 @@ func (s *setup) run() {
 		case *ssa.Jump:
 			block = pred.Succs[0]
 		case *ssa.If:
-			c, ok := s.value(x, x.Cond).(*ssa.Const)
+			cond := s.value(x, x.Cond)
+			if _, ok := cond.(*caseValue); ok {
+				block = s.branch(block)
+				pred = nil
+				continue
+			}
+			c, ok := cond.(*ssa.Const)
 			if !ok || c.Value == nil || c.Value.Kind() != constant.Bool {
 				fail(s.root, x, "unknown setup condition")
 			}
@@ -299,6 +309,9 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 	}
 	switch x := ins.(type) {
 	case *ssa.Call:
+		if fn, ok := x.Call.Value.(*ssa.Function); ok && s.parameter != "" && s.leaf(fn) {
+			return s.compute(x)
+		}
 		switch builtin(x) {
 		case "len", "cap":
 			v := x.Call.Args[0]
