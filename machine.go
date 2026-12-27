@@ -107,7 +107,7 @@ type Machine[Snapshot comparable] struct {
 	// it.
 	CompiledBlocks int
 
-	execution compiledExecution
+	execution compiledExecution[Snapshot]
 	model     *program
 	goals     []goal[Snapshot]
 	// reached holds the witnesses of an earlier search with a reduction.

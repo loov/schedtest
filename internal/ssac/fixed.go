@@ -56,12 +56,15 @@ type emitter struct {
 	initialIndex   map[scalarCell]int
 	lanes          *laneGroup
 	groups, checks []*body
+	eventually     *body
+	responses      []response
 	leaves         []*ssa.Function
 	labels         []string
 	checkRead      uint64
 }
 
 type body struct {
+	predicate   bool
 	blocks      []*ssa.BasicBlock
 	elided      map[*ssa.BasicBlock]int
 	entry       map[*ssa.BasicBlock]*ssa.BasicBlock
@@ -434,41 +437,13 @@ func (s *setup) emit(ins ssa.Instruction) {
 		if len(args) < 2 {
 			fail(fn, x, "unknown setup call")
 		}
-		b := newBody()
-		switch c := args[len(args)-1].(type) {
-		case *ssa.MakeClosure:
-			b.fn = c.Fn.(*ssa.Function)
-			for i, v := range c.Bindings {
-				if target := s.boundCells[v]; target != nil {
-					s.captureBinding(b, b.fn.FreeVars[i], target)
-					continue
-				}
-				if r := e.records[v]; r != nil {
-					b.records[b.fn.FreeVars[i]] = r
-					continue
-				}
-				if r, ok := s.views.cells[v]; ok {
-					b.views[b.fn.FreeVars[i]] = r
-					continue
-				}
-				id, ok := e.fields[v]
-				if !ok {
-					fail(fn, x, "capture is not a setup allocation")
-				}
-				b.captures[b.fn.FreeVars[i]] = id
-			}
-		case *ssa.Function:
-			b.fn = c
-		default:
-			fail(fn, x, "need direct actor or check")
-		}
+		b := s.registration(x, args[len(args)-1])
 		switch {
 		case method(x, fn.Params[0], "Group"), method(x, fn.Params[0], "Go"):
 			if e.groupSize != nil {
 				fail(fn, x, "case-sized group must be the final actor registration")
 			}
 			b.first = len(e.labels)
-			b.site = site(fn, x.Pos())
 			if len(e.groups) != 0 {
 				b.suffix = strconv.Itoa(len(e.groups))
 			}
@@ -502,9 +477,19 @@ func (s *setup) emit(ins ssa.Instruction) {
 			b.end = len(e.labels)
 			s.register(x.Pos(), b)
 		case method(x, fn.Params[0], "Invariant"):
-			b.site = site(fn, x.Pos())
-			b.suffix = strconv.Itoa(len(e.checks))
-			e.checks = append(e.checks, b)
+			e.addCheck(b, false)
+		case method(x, fn.Params[0], "Eventually"):
+			if e.eventually != nil {
+				fail(fn, x, "multiple eventual conditions")
+			}
+			e.eventually = e.addCheck(b, true)
+		case method(x, fn.Params[0], "LeadsTo"):
+			name, ok := args[1].(*ssa.Const)
+			if !ok {
+				fail(fn, x, "dynamic response name")
+			}
+			when := s.registration(x, args[2])
+			e.responses = append(e.responses, response{constant.StringVal(name.Value), e.addCheck(when, true), e.addCheck(b, true)})
 		default:
 			fail(fn, x, "unknown setup call")
 		}
@@ -697,6 +682,8 @@ func (e *emitter) lower(b *body) {
 		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){ row:=&s.Actors%s[c.Actor-%d];f:=&row.frame", e.resumeName(b), b.suffix, b.first)
 	} else if actor {
 		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){ f:=&s.Actors%s[c.Actor-%d]", e.resumeName(b), b.suffix, b.first)
+	} else if b.predicate {
+		e.line("func check%sSSA(s *worldSSA)bool{", b.suffix)
 	} else {
 		e.line("func check%sSSA(s *worldSSA)error{", b.suffix)
 	}
@@ -1023,6 +1010,8 @@ func (e *emitter) lower(b *body) {
 				if add, ok := ins.(*ssa.BinOp); ok && concatenates(add) {
 					if actor {
 						e.line("if %s{s.TextLimit=true;*f=frame%sSSA{PC:-1};return}", textOverflow(add, arg), b.suffix)
+					} else if b.predicate {
+						e.line("if %s{panic(%s)}", textOverflow(add, arg), concatLimit)
 					} else {
 						e.line("if %s{return %s}", textOverflow(add, arg), concatLimit)
 					}
@@ -1126,6 +1115,8 @@ func (e *emitter) lower(b *body) {
 						e.line("%s=roots%sSSA{}", e.rootSlot(b), b.suffix)
 					}
 					e.line("*f=frame%sSSA{PC:-1};return", b.suffix)
+				} else if b.predicate {
+					e.line("return %s", arg(x.Results[0]))
 				} else {
 					e.line("if !%s{return st.Violation(%s)};return nil", arg(x.Results[0]), strconv.Quote(b.site))
 				}
@@ -1213,6 +1204,7 @@ func (e *emitter) machine() {
 	e.line("m.Access=func(s worldSSA,id int)st.Access{a:=accessSSA(&s,id);a.Read|=%d", e.checkRead)
 	e.laneAccess()
 	e.line("return a}")
+	e.bindProgress()
 	var observers []string
 	if e.needsCheck() {
 		e.line("m.Check=func(s worldSSA)error{return checkSSA(&s)}")

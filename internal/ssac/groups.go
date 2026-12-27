@@ -128,7 +128,12 @@ func (e *emitter) byGroup(id string, emit func(*body)) {
 // A non-nil check copies the snapshot on every transition in the
 // value search, even if the body would always return nil.
 func (e *emitter) needsCheck() bool {
-	return e.panics || e.assertions || e.concat || len(e.checks) > 0
+	for _, b := range e.checks {
+		if !b.predicate {
+			return true
+		}
+	}
+	return e.panics || e.assertions || e.concat
 }
 
 func (e *emitter) canBlock() bool {
@@ -214,6 +219,9 @@ func (e *emitter) dispatch(collection uint64) {
 		e.line(`if s.Failure!=""{return s.Failure}`)
 	}
 	for _, b := range e.checks {
+		if b.predicate {
+			continue
+		}
 		e.line("if err:=check%sSSA(s);err!=nil{return err}", b.suffix)
 	}
 	e.line("return nil}")

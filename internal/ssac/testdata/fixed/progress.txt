@@ -1,0 +1,46 @@
+package modeltest
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+func unmet[S comparable](t *testing.T, m st.Machine[S], opts st.Options) []st.Choice {
+	t.Helper()
+	_, err := m.Explore(opts)
+	f, ok := errors.AsType[*st.Failure](err)
+	p, progress := errors.AsType[st.ProgressError](err)
+	if !ok || !progress || p.CycleStart != -1 {
+		t.Fatal(opts, err)
+	}
+	return f.Path
+}
+
+func TestCompiled(t *testing.T) {
+	m := machineSSA()
+	path := unmet(t, m, st.Options{})
+	unmet(t, m, st.Options{Schedule: st.Schedule(path)})
+}
+
+func TestCompare(t *testing.T) {
+	m := machineSSA()
+	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
+		ref, err := modelSSA(cfg)
+		if err != nil {
+			t.Fatal(cfg, err)
+		}
+		path := unmet(t, ref, st.Options{})
+		if cfg.SharedMemory {
+			continue
+		}
+		for _, schedule := range [][]st.Choice{path, unmet(t, m, st.Options{})} {
+			opts := st.Options{Schedule: st.Schedule(schedule)}
+			if !slices.Equal(unmet(t, m, opts), unmet(t, ref, opts)) {
+				t.Fatal(cfg, opts)
+			}
+		}
+	}
+}

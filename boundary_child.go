@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -130,8 +131,9 @@ type StudyPanic = modelPanic
 
 func NewStudyPanic(text, typ string) StudyPanic { return modelPanic{Fault(text), typ} }
 
-type compiledExecution struct {
-	typed searchMethods
+type compiledExecution[S comparable] struct {
+	typed     searchMethods
+	responses []Response[S]
 }
 
 // A user can replace any public Machine callback or start from a
@@ -139,7 +141,13 @@ type compiledExecution struct {
 // Keep checkpoints on the ID view throughout a resumed campaign.
 func (m *Machine[S]) directSearch(opts Options) searchMethods {
 	if m.execution.typed != nil && opts.Checkpoint == nil && m.bound == m.built.bound && m.unchanged(m.built, inWalk|searchOnly) {
-		return m.execution.typed
+		// unchanged compares slice headers. An in-place edit to a
+		// response must also disable the original typed search.
+		if slices.EqualFunc(m.Responses, m.execution.responses, func(a, b Response[S]) bool {
+			return a.Name == b.Name && reflect.ValueOf(a.When) == reflect.ValueOf(b.When) && reflect.ValueOf(a.Then) == reflect.ValueOf(b.Then)
+		}) {
+			return m.execution.typed
+		}
 	}
 	return nil
 }
@@ -186,6 +194,17 @@ func compiledView[S comparable](src Machine[S]) Machine[ModelState] {
 			return src.Check(load(id))
 		}
 	}
+	if src.Eventually != nil {
+		m.Eventually = func(id ModelState) bool { return src.Eventually(load(id)) }
+	}
+	for _, r := range src.Responses {
+		m.Responses = append(m.Responses, Response[ModelState]{
+			Name: r.Name,
+			When: func(id ModelState) bool { return r.When(load(id)) },
+			Then: func(id ModelState) bool { return r.Then(load(id)) },
+		})
+	}
+	m.execution.responses = slices.Clone(m.Responses)
 	if src.Terminal != nil {
 		m.Terminal = func(id ModelState) error { return src.Terminal(load(id)) }
 	}

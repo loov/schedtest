@@ -3,6 +3,6 @@
 package schedtest
 
 // Only a compiled child needs to adapt a typed machine to ModelState.
-type compiledExecution struct{}
+type compiledExecution[S comparable] struct{}
 
 func (m *Machine[S]) directSearch(Options) searchMethods { return nil }
