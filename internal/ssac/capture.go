@@ -20,7 +20,7 @@ type setupView struct {
 // Only its backing field and absolute offset identify the cell.
 type scalarCell struct{ field, offset int }
 
-func (e *emitter) initialize(dst setupView, c *ssa.Const) {
+func (e *emitter) initialize(dst setupView, c ssa.Value) {
 	key := scalarCell{dst.field, dst.low}
 	if i, ok := e.initialIndex[key]; ok {
 		e.initialValues[i].value = c
@@ -30,7 +30,7 @@ func (e *emitter) initialize(dst setupView, c *ssa.Const) {
 	e.initialValues = append(e.initialValues, initialValue{dst, c})
 }
 
-func (e *emitter) initial(key scalarCell, t types.Type) *ssa.Const {
+func (e *emitter) initial(key scalarCell, t types.Type) ssa.Value {
 	if i, ok := e.initialIndex[key]; ok {
 		return e.initialValues[i].value
 	}
@@ -39,7 +39,7 @@ func (e *emitter) initial(key scalarCell, t types.Type) *ssa.Const {
 
 type initialValue struct {
 	dst   setupView
-	value *ssa.Const
+	value ssa.Value
 }
 
 type setupViews struct {

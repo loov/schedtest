@@ -88,7 +88,7 @@ func Pairwise[T any](cases []T, factors func(T) []int) []T {
 	return selected
 }
 
-// CheckCases runs each input as a separately replayable interpreted subtest.
+// CheckCases runs each input as a separately replayable subtest.
 // Names must be unique after go test replaces spaces with underscores.
 // Pass all valid inputs or a subset chosen by Pairwise. Every case shares
 // opts, including what its pointer fields such as Checkpoint, Graph and

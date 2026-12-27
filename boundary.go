@@ -22,8 +22,9 @@ import (
 // setup, subtests and cleanup inside body. Package initialization and
 // code outside body run again in the child.
 //
-// This experimental boundary supports Check and Compile on local scenarios. An
-// unsupported scenario fails the test without using the interpreter.
+// This experimental boundary supports Check, Compile and their case
+// variants on local scenarios with fixed layouts. Unsupported scenarios
+// fail the test without using the interpreter.
 func RunTest(t *testing.T, body func(*testing.T)) {
 	t.Helper()
 	if strings.Contains(t.Name(), "/") {
@@ -108,7 +109,7 @@ type searchMethods interface {
 }
 
 var (
-	compiledSetup   func(func(*Scenario)) (Machine[ModelState], error)
+	compiledSetup   func(setup, input any) (Machine[ModelState], error)
 	boundaries      sync.Map
 	compiledCheck   func(testing.TB, func(*Scenario), Options) Stats
 	compiledPackage struct {

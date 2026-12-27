@@ -95,7 +95,7 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 	defer programScopes.Delete(pkg.Prog)
 	var roots []*ssa.Function
 	visitScenarios(pkg, func(fn *ssa.Function) {
-		if len(fn.Params) == 1 && fn.Signature.Results().Len() == 0 {
+		if len(fn.Params) <= 2 && fn.Signature.Results().Len() == 0 && !fn.Signature.Variadic() {
 			roots = append(roots, fn)
 		}
 	})
@@ -111,7 +111,11 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 		if err != nil {
 			src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.RejectSSA(%q,%d,%q)}\n", pkg.Pkg.Name(), "github.com/loov/schedtest", file, pos.Line, err.Error()))
 		} else {
-			src = fmt.Appendf(src, "\nfunc init(){st.RegisterSSA(%q,%d,machineSSA)}\n", file, pos.Line)
+			register := "RegisterSSA"
+			if len(fn.Params) == 2 {
+				register = "RegisterCaseSSA"
+			}
+			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%d,machineSSA)}\n", register, file, pos.Line)
 			src, err = namespaceMachine(src, n)
 			if err != nil {
 				return err

@@ -14,7 +14,7 @@ import (
 // The private build tag makes the registration API visible only to
 // generated test files. All registrations finish before tests start.
 type compiledSite struct {
-	compile func() Machine[ModelState]
+	compile func(any) (Machine[ModelState], error)
 	search  func(testing.TB, Options) Stats
 	reason  string
 }
@@ -23,21 +23,35 @@ var compiledSites = map[literalSite]compiledSite{}
 
 func init() {
 	compiledCheck = checkCompiled
-	compiledSetup = func(setup func(*Scenario)) (Machine[ModelState], error) {
+	compiledSetup = func(setup, input any) (Machine[ModelState], error) {
 		site, err := lookupCompiled(setup)
 		if err != nil {
 			return Machine[ModelState]{}, err
 		}
-		return site.compile(), nil
+		return site.compile(input)
 	}
 }
 
 func RegisterSSA[S comparable](file string, line int, build func() Machine[S]) {
 	addSite(file, line, compiledSite{
-		compile: func() Machine[ModelState] { return compiledView(build()) },
+		compile: func(any) (Machine[ModelState], error) { return compiledView(build()), nil },
 		search: func(t testing.TB, opts Options) Stats {
 			t.Helper()
 			return build().Search(t, opts)
+		},
+	})
+}
+
+// RegisterCaseSSA binds each input to a fresh initial state. Only the
+// factory is shared across calls, even for concurrent table subtests.
+func RegisterCaseSSA[C any, S comparable](file string, line int, build func(C) Machine[S]) {
+	addSite(file, line, compiledSite{
+		compile: func(input any) (Machine[ModelState], error) {
+			x, ok := input.(C)
+			if !ok {
+				return Machine[ModelState]{}, fmt.Errorf("schedtest: %s:%d: incompatible case input", file, line)
+			}
+			return compiledView(build(x)), nil
 		},
 	})
 }
@@ -68,18 +82,22 @@ func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	return site.search(t, opts)
 }
 
-func lookupCompiled(setup func(*Scenario)) (compiledSite, error) {
-	if setup == nil {
+func lookupCompiled(setup any) (compiledSite, error) {
+	v := reflect.ValueOf(setup)
+	if v.IsNil() {
 		return compiledSite{}, fmt.Errorf("schedtest: missing scenario")
 	}
-	fn := runtime.FuncForPC(reflect.ValueOf(setup).Pointer())
+	fn := runtime.FuncForPC(v.Pointer())
 	file, line := fn.FileLine(fn.Entry())
 	site, ok := compiledSites[literalSite{filepath.Clean(file), line, 1}]
 	if !ok {
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: no compiled scenario", file, line)
 	}
-	if site.search == nil {
+	if site.compile == nil {
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: %s", file, line, site.reason)
+	}
+	if (site.search == nil) != (v.Type().NumIn() == 2) {
+		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: incompatible compiled scenario", file, line)
 	}
 	return site, nil
 }

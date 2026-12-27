@@ -12,14 +12,14 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Setup has no inputs except the scenario. Specialize its one known
+// The layout is independent of case data. Specialize the one known
 // path at compile time. No setup instruction or control flow survives
 // in the search machine.
 type setup struct {
 	*emitter
 	values           map[ssa.Value]ssa.Value
 	views            setupViews
-	copies           map[ssa.Value][]*ssa.Const
+	copies           map[ssa.Value][]ssa.Value
 	arrays           map[int]*laneArray
 	channelSites     []ssa.Instruction
 	named            []*ssa.Alloc
@@ -30,7 +30,7 @@ type setup struct {
 
 func (e *emitter) setup() {
 	fn := e.root
-	if len(fn.Blocks) == 0 || len(fn.Params) != 1 || len(fn.FreeVars) != 0 {
+	if len(fn.Blocks) == 0 || len(fn.Params) < 1 || len(fn.Params) > 2 || len(fn.FreeVars) != 0 {
 		fail(fn, nil, "need a closed setup")
 	}
 	e.channels = map[int]*channel{}
@@ -41,8 +41,11 @@ func (e *emitter) setup() {
 		emitter: e,
 		values:  map[ssa.Value]ssa.Value{fn.Params[0]: fn.Params[0]},
 		views:   setupViews{values: map[ssa.Value]setupView{}, cells: map[ssa.Value]*viewCell{}},
-		copies:  map[ssa.Value][]*ssa.Const{},
+		copies:  map[ssa.Value][]ssa.Value{},
 		budget:  1 << 16,
+	}
+	if len(fn.Params) == 2 {
+		s.bindCase(fn.Params[1])
 	}
 	s.run()
 	for _, ins := range s.channelSites {
@@ -182,6 +185,22 @@ func (s *setup) specialize(at ssa.Instruction) {
 	case *ssa.IndexAddr:
 		c := *x
 		ins = &c
+	case *ssa.Field:
+		if v, ok := s.value(at, x.X).(*caseValue); ok {
+			s.values[x] = v.field(x.Field)
+			return
+		}
+		fail(s.root, x, "unknown setup field")
+	case *ssa.Index:
+		if v, ok := s.value(at, x.X).(*caseValue); ok {
+			if i, ok := staticIndex(s.value(at, x.Index)); ok {
+				if a, ok := v.typ.Underlying().(*types.Array); ok && int64(i) < a.Len() {
+					s.values[x] = v.element(i)
+					return
+				}
+			}
+		}
+		fail(s.root, x, "unknown setup index")
 	case *ssa.FieldAddr:
 		c := *x
 		ins = &c
@@ -240,7 +259,7 @@ func (s *setup) specialize(at ssa.Instruction) {
 	}
 }
 
-func (s *setup) fold(ins ssa.Instruction) *ssa.Const {
+func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 	operand := func(v ssa.Value) constant.Value {
 		c, ok := v.(*ssa.Const)
 		if !ok || (!scalar(v.Type()) && !namedIndex(v.Type())) || c.Value == nil {

@@ -70,8 +70,7 @@ func (cfg ModelConfig) Check(t testing.TB, setup func(*Scenario), opts Options) 
 	return checkMachine(t, m, err, opts)
 }
 
-// CheckCase copies input into a scenario and searches it on the
-// interpreted runner.
+// CheckCase copies input into a scenario and searches it.
 func CheckCase[Case any](t testing.TB, input Case, setup func(*Scenario, Case), opts Options) Stats {
 	t.Helper()
 	m, err := CompileCase(input, setup)

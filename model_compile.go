@@ -35,7 +35,7 @@ type terminalCheck func(Machine[ModelState], bool) func(ModelState) error
 // operation history types. A linear check also applies to crosscheck runs.
 func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine Machine[ModelState], err error) {
 	if compiledCheck != nil {
-		return machine, fmt.Errorf("schedtest: RunTest supports only Check and Compile with the default configuration")
+		return machine, fmt.Errorf("schedtest: RunTest supports only Check, Compile and their case variants with the default configuration")
 	}
 	if err := checkPanicNil(); err != nil {
 		return machine, err

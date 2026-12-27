@@ -19,6 +19,7 @@ import (
 type emitter struct {
 	strings.Builder
 	root           *ssa.Function
+	parameter      string
 	assertions     bool
 	panics         bool
 	mutexes        map[int]bool
@@ -277,7 +278,9 @@ func (s *setup) emit(ins ssa.Instruction) {
 		e.fields[x] = len(e.types)
 		e.types = append(e.types, t)
 	case *ssa.Store:
-		if c, ok := x.Val.(*ssa.Const); ok && namedIndex(c.Type()) {
+		if v, ok := x.Val.(*caseValue); ok {
+			s.storeCase(x, v)
+		} else if c, ok := x.Val.(*ssa.Const); ok && namedIndex(c.Type()) {
 			id, ok := e.fields[x.Addr]
 			if !ok || !types.Identical(e.types[id], c.Type()) {
 				fail(fn, x, "unknown index destination")
@@ -913,20 +916,20 @@ func (e *emitter) lower(b *body) {
 }
 
 func (e *emitter) machine() {
-	e.line(`func machineSSA() st.Machine[worldSSA] {
+	e.line(`func machineSSA(%s) st.Machine[worldSSA] {
  m:=st.Machine[worldSSA]{Actors:len(labelsSSA),Site:siteSSA}
  m.Offer=func(s worldSSA,id int)(string,int){return offerSSA(&s,id)}
- m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}`)
+ m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}`, e.parameter)
 	if l := e.lanes; l != nil {
 		for _, init := range l.initial {
-			e.line("m.Initial.Actors%s[%d].Slot%d=%s", l.workers.suffix, init.dst.low, init.dst.field, init.value.Value.ExactString())
+			e.line("m.Initial.Actors%s[%d].Slot%d=%s", l.workers.suffix, init.dst.low, init.dst.field, init.expression())
 		}
 	}
 	for _, init := range e.initialValues {
 		if init.dst.element {
-			e.line("m.Initial.W%d[%d]=%s", init.dst.field, init.dst.low, init.value.Value.ExactString())
+			e.line("m.Initial.W%d[%d]=%s", init.dst.field, init.dst.low, init.expression())
 		} else {
-			e.line("m.Initial.W%d=%s", init.dst.field, init.value.Value.ExactString())
+			e.line("m.Initial.W%d=%s", init.dst.field, init.expression())
 		}
 	}
 	for _, edge := range e.initialEdges {

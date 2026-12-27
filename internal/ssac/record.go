@@ -61,8 +61,8 @@ func (r records) bind(x *ssa.FieldAddr, slots map[ssa.Value]int) bool {
 // SSA often builds a composite literal in a temporary and then copies
 // it into the captured allocation. Freeze its fields at the load, since
 // later stores can overwrite the source before the assignment.
-func (e *emitter) loadRecord(x *ssa.UnOp, r *record) []*ssa.Const {
-	fields := make([]*ssa.Const, r.end-r.slot)
+func (e *emitter) loadRecord(x *ssa.UnOp, r *record) []ssa.Value {
+	fields := make([]ssa.Value, r.end-r.slot)
 	for i, t := range e.types[r.slot:r.end] {
 		if !scalar(t) {
 			fail(e.root, x, "need scalar fields for setup struct copy")
