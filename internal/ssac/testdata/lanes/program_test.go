@@ -61,3 +61,21 @@ func TestCaseLaneCallback(t *testing.T) {
 		}
 	})
 }
+
+func TestLaneCallbackRestrictions(t *testing.T) {
+	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}} {
+		if _, err := cfg.Compile(InferredCallback); err == nil {
+			t.Fatal("inferred lanes through a callback")
+		}
+		m, err := cfg.Compile(SliceOpen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := m.Explore(st.Options{}); err != nil || !got.Complete {
+			t.Fatal(got, err)
+		}
+		if _, err := m.Explore(st.Options{Symmetry: true}); err == nil {
+			t.Fatal("accepted a slice with worker-dependent capacity")
+		}
+	}
+}

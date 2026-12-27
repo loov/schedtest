@@ -12,6 +12,11 @@ import (
 // slots. Prove this before packing the rows. Specialize each call
 // separately since another call can pass a different column.
 func (s *setup) laneCallback(call *ssa.Call, indices map[ssa.Value]bool, columns map[ssa.Value]int, used map[int]bool) bool {
+	// InferLanes examines the original actor, where the subscript
+	// must be direct. Only explicit lanes can use the callback proof.
+	if s.lanes.inferred {
+		return false
+	}
 	b := s.lanes.workers
 	fn, ok := b.bound[call.Call.Value].(*ssa.Function)
 	if !ok || len(fn.Params) != len(call.Call.Args) {
@@ -63,19 +68,15 @@ func (s *setup) laneCallback(call *ssa.Call, indices map[ssa.Value]bool, columns
 					}
 				}
 			case *ssa.Slice:
-				// The first element of slots[i:i+1] is slots[i].
-				// Check the maximum too, even though no capacity
-				// observation can survive the use check below.
+				// As in the model, require both length and capacity
+				// to be one. A two-index slice retains other slots.
 				id, ok := column[x.X]
 				if !ok || !index[x.Low] || !afterIndex(x.High, index) ||
-					x.Max != nil && !afterIndex(x.Max, index) {
+					!afterIndex(x.Max, index) {
 					continue
 				}
 				single[x] = id
-				fold[x], fold[x.High] = nil, nil
-				if x.Max != nil {
-					fold[x.Max] = nil
-				}
+				fold[x], fold[x.High], fold[x.Max] = nil, nil, nil
 			case *ssa.IndexAddr:
 				id, ok := column[x.X]
 				if !ok {

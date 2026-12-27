@@ -84,7 +84,7 @@ func SliceEnd(s *st.Scenario) {
 func SliceLeak(s *st.Scenario) {
 	register(s, func(i worker, slots []int) int {
 		end := i + 1
-		return slots[i:end][0] + int(end)
+		return slots[i:end:end][0] + int(end)
 	})
 }
 
@@ -109,4 +109,26 @@ func collect(s *st.Scenario, take update) {
 		})
 	}
 	st.Lanes(s, 0, values)
+}
+
+// InferLanes requires direct indexing even if an explicit declaration
+// could prove the same accesses safe after callback expansion.
+func infer(s *st.Scenario, change update) {
+	slots := make([]int, 2)
+	for id := range worker(2) {
+		s.Go("worker", func(*st.Actor) {
+			slots[id] = change(id, slots)
+		})
+	}
+	st.InferLanes(s, 0, 2)
+}
+
+func InferredCallback(s *st.Scenario) { infer(s, increment[worker]) }
+
+// Omitting the maximum leaves a capacity that depends on the worker.
+// The model refuses symmetry even when this caller only reads element zero.
+func SliceOpen(s *st.Scenario) {
+	register(s, func(i worker, slots []int) int {
+		return slots[i : i+1][0] + 1
+	})
 }

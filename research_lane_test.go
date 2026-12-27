@@ -19,7 +19,7 @@ func TestFixedLaneSSA(t *testing.T) {
 	t.Run("RunTest", func(t *testing.T) {
 		studyRun(t, lanes, "go", "test", "-count=1", "-run", "^TestCaseLaneCallback$", ".")
 	})
-	for _, name := range []string{"WrongColumn", "Expose", "ViaPointer", "IndexBranch", "SliceCapacity", "SliceEnd", "SliceLeak"} {
+	for _, name := range []string{"WrongColumn", "Expose", "ViaPointer", "IndexBranch", "SliceCapacity", "SliceEnd", "SliceLeak", "SliceOpen", "InferredCallback"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "callback.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
