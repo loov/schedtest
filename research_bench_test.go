@@ -211,7 +211,9 @@ func TestStudyBenchmarks(t *testing.T) {
 					init = "m:=dispatchSSA()"
 				}
 			}
-			compact := target.name == "Latency" && (mode == "fixed" || mode == "plan")
+			// Use the two-runner series for paired copied and compact
+			// searches. The general model exposes no compact journal.
+			compact := (target.name == "Latency" || plans != nil && fixedOnly) && (mode == "fixed" || mode == "plan")
 			var before, after, extra string
 			if mode == "dispatch" {
 				before = "checkDispatch(b)"

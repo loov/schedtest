@@ -11,6 +11,16 @@ import (
 // lock bit as well as a bijection of the complete state keys.
 func TestPlanGraph(t *testing.T) {
 	p, f := planSSA(), machineSSA()
+	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
+		a, err := p.Explore(opts)
+		if err != nil || !a.Complete {
+			t.Fatal(opts, a, err)
+		}
+		b, err := f.Explore(opts)
+		if err != nil || !b.Complete || a.States != b.States || a.Steps != b.Steps || a.Runs != b.Runs {
+			t.Fatal(opts, a, b, err)
+		}
+	}
 	if p.Actors != f.Actors {
 		t.Fatal(p.Actors, f.Actors)
 	}
