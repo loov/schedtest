@@ -26,7 +26,7 @@ that the actor holds the mutex on every incoming path. An actor can
 register a deferred unlock and still call Wait while holding the
 mutex. Releasing it twice without relocking fails compilation. A [deferred atomic store](atomics.md)
 can pause before or after a release without a runtime defer stack.
-The subset excludes cross-actor releases, indirect calls,
+The subset excludes releases of another actor's lock, indirect calls,
 deferred closures and general panic unwinding.
 The [scalar panic tests](control.md#panic-replay) cover the direct
 deferred unlock case on a failing path.
@@ -146,8 +146,9 @@ Compile each setup with the default ModelConfig and with Interpret.
 Both gave the same States, Steps and Runs under default options and
 the same Runs under Exhaustive. The last column repeats the exhaustive
 search with SharedMemory. The typed emitter matches the first two
-rows. The third acquires a lock during setup and releases it in
-another actor. The last two pass a bound method to a setup helper.
+rows. The third needs a choice of reader when releasing a
+[setup lock](#locks-acquired-in-setup). The last two pass a bound
+method to a setup helper.
 
 | Setup | States | Steps | Runs | Exhaustive | SharedMemory exhaustive |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -169,9 +170,35 @@ needs the first read lock released.
 
 The compiler tracks the minimum read depth on incoming paths, so a
 deferred RUnlock requires a matching RLock on each path. The current
-subset excludes foreign releases, locks held at setup, RWMutex as a
+subset excludes releases of another actor's lock, RWMutex as a
 condition locker and symmetric lanes. Renumbering workers would also
 have to update any announced writer ID.
+
+## Locks acquired in setup
+
+The compiler accepts one direct Lock or RLock per setup lock. The
+constructor starts the lock in that state, even for actors registered
+before the acquisition. An actor can release the setup lock directly
+or with a defer. The compiler checks that only one actor can do so,
+and that no path reaching that release has already released it.
+An actor can still take and release its own locks.
+
+The [agreement tests](../../research_setuplock_test.go) cover 198
+exhaustive schedules including the single release in
+[rwmutex.Setup](../../research_rwmutex_test.go). In TestAnnouncedWriter,
+the actor releasing a setup read lock can take another read lock
+first. It releases its own lock before the one from setup. In the
+last case of TestWriterMutexWindows, a reader can enter while the
+actor releasing the setup write lock still holds the writer mutex.
+
+The model tracks holders when a package declares a lock order.
+In tryBehindWriter, another actor can hold a read lock at the time
+of the setup release. The model then offers a choice of reader.
+The compiler rejects this combination because a count cannot tell
+which reader the actor released. It also rejects a tracked setup
+release that might need a pause before it when no try-lock enables
+the ordinary release gates. Symmetric lanes remain unsupported
+with locks acquired in setup.
 
 ## Try-locks
 
@@ -183,8 +210,13 @@ on the same lock invalidates that proof.
 
 A try-lock anywhere in the scenario lets the model pause before an
 unlock if the actor has already performed an observable action in
-that step. For example, after a choice, reading a channel's length
-allows a pause before Unlock. Reading its capacity leaves both in
+that step. The [analysis tests](../../research_lockanalysis_test.go)
+include a setup loop that skips a registration containing a try-lock.
+The compiler uses the same flags as the model, which analyzes the
+whole loop before setup runs.
+
+After a choice, reading a channel's length allows a pause before
+Unlock. Reading its capacity leaves both in
 the same step. The compiler saves the frame at a possible pause and
 includes the effects of an immediate release in the access mask of
 the preceding step.
@@ -313,7 +345,7 @@ variants over 12 rounds at 100 ms. Compare within each series.
 
 ```sh
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
-tests='^TestFixed(Assertion|Condition|Delivery|Mutex|RWMutex|TryLock).*SSA$'
+tests='^TestFixed(Assertion|Condition|Delivery|Mutex|RWMutex|SetupLock|SetupHelper|TryLock).*SSA$'
 go test -count=1 -run "$tests" .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 GOARCH=386 go test -count=1 -run "$tests" .

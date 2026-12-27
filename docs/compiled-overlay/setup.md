@@ -38,6 +38,29 @@ channel can contribute up to 65,536 elements each. These conservative
 limits can reject otherwise valid programs. Configurable model budgets,
 general setup calls and input-dependent loop bounds remain open.
 
+## Registering actors through helpers
+
+The compiler [expands a direct call](../../internal/ssac/setuphelper.go)
+to a local setup function when its first argument is the scenario.
+The helper must have a single block and return no results. It can
+call other setup helpers, including generic functions. Recursive
+calls and nesting beyond 32 levels produce a source diagnostic.
+
+Each call gets its own parameter bindings. In the
+[case test](../../internal/ssac/testdata/boundary/setuphelper_test.go),
+the helper receives both a pointer and a copy of the input width.
+The actor sees the later setup write through its pointer and the
+original width through its scalar capture. A pointer must refer to
+known storage. A captured pointer variable must keep its initial
+binding, though the actor can still change its target.
+
+The [agreement tests](../../research_setuphelper_test.go) cover 313
+exhaustive schedules. Calls in a loop that capture different cells
+and repeated calls with aliases each account for six schedules.
+The other 301 exercise the first two cases of TestWriterMutexWindows,
+where a helper registers the actor observing a writer. The third
+case uses a [lock acquired in setup](mutexes.md#locks-acquired-in-setup).
+
 ## Using case inputs
 
 The [machine constructor](../../internal/ssac/initialize.go) evaluates
