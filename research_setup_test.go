@@ -49,3 +49,9 @@ func TestFixedSetupSSA(t *testing.T) {
 		checkFixedGraph(t, dir, studyPackage(t, dir).Func("TestConcurrentExplore").AnonFuncs[0], 255, 486, 237, 34650)
 	})
 }
+
+func TestFixedSetupReplaySSA(t *testing.T) {
+	const dir = "internal/modeltest"
+	fn := studyPackage(t, dir).Func("TestLoopFieldChanges").AnonFuncs[0]
+	compareFixedStudy(t, dir, "setupreplay", fixedWithModel(t, fn))
+}

@@ -155,7 +155,7 @@ func TestFixedIndexedSSA(t *testing.T) {
 	checkFixedStudy(t, dir, "indexed", code)
 }
 
-func checkFixedGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all int) {
+func fixedWithModel(t *testing.T, fn *ssa.Function) []byte {
 	t.Helper()
 	if _, err := analyze(fn, ModelConfig{}); err != nil {
 		t.Fatal(err)
@@ -170,6 +170,12 @@ func checkFixedGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, 
 		pos := fn.Prog.Fset.Position(fn.Pos())
 		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return st.StudyInline(cfg,%q,%d)}\n", pos.Filename, pos.Line)
 	}
+	return code
+}
+
+func checkFixedGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all int) {
+	t.Helper()
+	code := fixedWithModel(t, fn)
 	code = fmt.Appendf(code, "const statesSSA,stepsSSA,runsSSA,allSSA=%d,%d,%d,%d\n", states, steps, runs, all)
 	body, err := os.ReadFile("internal/ssac/testdata/fixed/graph.txt")
 	if err != nil {
