@@ -105,6 +105,48 @@ handoff after Broadcast. They check the cause and choices, including
 minimized schedules. The model still supplies the wait graph and
 the event history used in the original diagnostic tests.
 
+## Reader and writer locks
+
+The [survey](results.md#how-many-setups-can-use-typed-snapshots) at
+459d2046 stopped at sync.RWMutex in 24 single-parameter setups and
+six setups with inputs. This counts the first rejection only. Several
+also use interface methods, try-locks or releases by another actor.
+
+The [model](../../model_sync.go) distinguishes a writer arriving at
+Lock from a writer announcing itself to readers. Consider two
+[scenarios](../../internal/modeltest/semantics_test.go) with direct
+calls and releases by the acquiring actor.
+
+* In fusedWriter, replay `0,0,1,1,1,0,1,0`. After actor 0 publishes
+  the flag it reaches Lock. Actor 1 can still observe the flag, take
+  the read lock and see zero. Actor 0 then announces itself and must
+  wait for actor 1 to release the read lock.
+* In queuedWriters, replay `2,2,0,1,0,2,0,0,1`. Both writers reach
+  Lock while actor 2 holds the read lock. Either writer can announce
+  itself. Once actor 0 does so, actor 2 is the only enabled actor.
+  After the reader releases, only actor 0 can take the write lock.
+
+A compiled snapshot for these cases needs the reader count, exclusive
+lock state and identity of the announced writer. The announcement
+changes which actors can run even when the reader count stays the same.
+The [uncontended case](../../internal/modeltest/sync_test.go) needs only
+two steps including entry. A writer finding no readers takes the lock
+in the announcement step.
+
+These are reference counts for the existing model on linux/amd64.
+Compile each setup with the default ModelConfig and with Interpret.
+Both gave the same States, Steps and Runs under default options and
+the same Runs under Exhaustive. The last column repeats the exhaustive
+search with SharedMemory. The typed emitter still rejects all five.
+
+| Setup | States | Steps | Runs | Exhaustive | SharedMemory exhaustive |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| fusedWriter | 17 | 25 | 9 | 16 | 24 |
+| queuedWriters | 60 | 109 | 51 | 224 | 494 |
+| tryBehindWriter | 143 | 310 | 168 | 17,945 | 17,945 |
+| fusedWriteUnlock | 20 | 29 | 11 | 23 | 65 |
+| fusedReadUnlock | 24 | 35 | 13 | 31 | 85 |
+
 ## Actor assertions
 
 The [assertion code](../../internal/ssac/assertion.go) accepts direct
@@ -210,7 +252,7 @@ variants over 12 rounds at 100 ms. Compare within each series.
 
 ```sh
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
-tests='^TestFixed(Assertion|Delivery|Mutex).*SSA$'
+tests='^TestFixed(Assertion|Condition|Delivery|Mutex).*SSA$'
 go test -count=1 -run "$tests" .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 GOARCH=386 go test -count=1 -run "$tests" .
