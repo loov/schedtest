@@ -6,6 +6,9 @@ On three two-writer scenarios the typed machines agreed with the
 reference search and took 13.85–15.09 µs per search. This extends the
 bounded SSA prototype. The ordinary Compile path is unchanged.
 
+This report describes the scalar-array collector. The [pointer
+element study](edges.md) extends it to references stored inside arrays.
+
 ## Measurements
 
 Medians from the published series. Each sample measures repeated
@@ -118,8 +121,8 @@ a single straight-line actor group. Each published site allows at most
 overestimate reachable sizes. Collection works within each site.
 Equivalent data allocated at different sites can still produce distinct
 keys. Loops, general pointer graphs, maps and a production build path
-remain open. A useful next test is a pointer stored inside an array
-element, where collection must follow edges beyond the immediate roots.
+remain open. The follow-up study covers plain pointer chains that
+terminate in scalars.
 
 ## Reproduction
 

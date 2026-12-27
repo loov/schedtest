@@ -20,6 +20,10 @@ The [publication study](publication.md) adds mutable slice and pointer
 captures and a collector for bounded arrays. It measures the extra
 states that dead allocations and allocation order can create.
 
+The [pointer element study](edges.md) follows aliases through arrays
+and slices. It checks reclamation when a discarded array still holds
+the last pointer to an allocation.
+
 ## What ran
 
 * [Fixed storage](../../internal/ssac/fixed.go) emits a value machine

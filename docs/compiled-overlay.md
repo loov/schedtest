@@ -21,7 +21,9 @@ apply to the entire supported language subset.
 Read the [experiment results](compiled-overlay/results.md) for the
 measured storage and execution costs, Go corpus coverage and outstanding
 retirement gates. The [publication study](compiled-overlay/publication.md)
-checks shared array identity across collection and rollback.
+checks shared array identity across collection and rollback. The
+[pointer element study](compiled-overlay/edges.md) covers references
+inside those arrays.
 
 ## What runs today
 
