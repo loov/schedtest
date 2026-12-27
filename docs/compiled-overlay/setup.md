@@ -28,8 +28,9 @@ the generated initializer.
 
 Each registration appends labels in execution order. Consecutive
 visits to the same call site share actor code only if the function,
-captured slots, records and view cells all agree. Each actor keeps
-its own frame and global index. No setup loop runs during search.
+callback targets, captured slots, records and view cells all agree.
+Each actor keeps its own frame and global index. No setup loop runs
+during search.
 
 The experiment charges visited instructions and copied record fields
 against a budget of 65,536. It caps the setup layout at 1,024 fields,
@@ -42,9 +43,18 @@ general setup calls and input-dependent loop bounds remain open.
 
 The compiler [expands a direct call](../../internal/ssac/setuphelper.go)
 to a local setup function when its first argument is the scenario.
-The helper must have a single block and return no results. It can
-call other setup helpers, including generic functions. Recursive
-calls and nesting beyond 32 levels produce a source diagnostic.
+The helper returns no results. It can branch, loop and call other
+setup helpers, including generic functions. Each invocation gets its
+own control flow and values. The compiler shares the expansion and
+layout budgets across the entire setup. Recursive calls and nesting
+beyond 32 levels produce a source diagnostic.
+
+The [control flow tests](../../research_helperflow_test.go) cover
+14 schedules across a loop with a skipped iteration, repeated calls
+with different addresses and a loop registering symmetric workers.
+The [case test](../../internal/ssac/testdata/helperflow/program_test.go)
+sets the number of choices inside a helper based on the input. The
+compiler still needs to know how many times a registration loop runs.
 
 Each call gets its own parameter bindings. In the
 [case test](../../internal/ssac/testdata/boundary/setuphelper_test.go),
@@ -54,22 +64,36 @@ original width through its scalar capture. A pointer must refer to
 known storage. A captured pointer variable must keep its initial
 binding, though the actor can still change its target.
 
-The [agreement tests](../../research_setuphelper_test.go) cover 313
+The first [agreement tests](../../research_setuphelper_test.go) cover 314
 exhaustive schedules. Calls in a loop that capture different cells
 and repeated calls with aliases each account for six schedules.
-The other 301 exercise the first two cases of TestWriterMutexWindows,
-where a helper registers the actor observing a writer. The third
+One takes a constant branch. The other 301 exercise the first two
+cases of TestWriterMutexWindows, where a helper registers the actor
+observing a writer. The third
 case uses a [lock acquired in setup](mutexes.md#locks-acquired-in-setup).
 
 A helper can also receive a bound Mutex.TryLock, RWMutex.TryLock
 or RWMutex.TryRLock method. The compiler checks the method wrapper
-and its receiver before expanding the actor's call. A reassigned
-function variable or an arbitrary closure produces a diagnostic.
+and its receiver before expanding the actor's call.
 The [additional comparisons](../../internal/ssac/testdata/setuphelper/program.go)
 exercise 51 schedules with different receivers and different methods
 of one receiver. Four more setups in internal/modeltest cover 100
 schedules where an actor probes a lock between a store and a direct
 or deferred unlock.
+
+Other callback arguments can be a local function, a generic instance or
+a function literal without free variables. The actor can call it
+through an immutable alias. The compiler expands the call before
+assigning program counters, so a callback can pause and return a
+value after resuming. Mutable bindings, unknown targets and ordinary
+closures with captures still produce a source diagnostic.
+
+The [callback comparisons](../../research_setupcallback_test.go)
+cover all 128 schedules. In Distinct, the same registration site
+offers four choices for the first actor and three for the second.
+Loop passes a generic function through another helper. Pause keeps
+the argument live across a step. Callbacks that receive a worker
+index and private storage need a [separate proof](lanes.md#callbacks-in-workers).
 
 ## Using case inputs
 

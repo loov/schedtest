@@ -1,9 +1,9 @@
 # Symmetry for workers with private slice elements
 
-The [fixed emitter](../../internal/ssac/lanes.go) can compile eight of the
-101 multi-block setups that declare lanes in internal/modeltest. This
-brings the [survey](results.md#how-many-setups-can-use-typed-snapshots)
-to **75 of 997** analyzed setups. The public runner still uses the model.
+The [fixed emitter](../../internal/ssac/lanes.go) can compile eight of
+the 101 multi-block setups that declare lanes directly in
+internal/modeltest. The [survey](results.md#how-many-setups-can-use-typed-snapshots)
+also includes four setups that declare lanes through a helper.
 
 ## What makes a worker interchangeable
 
@@ -14,8 +14,8 @@ checks that the only varying capture is an immutable int index starting
 at zero. A named int or alias can serve as the index. A group starting
 at actor zero can instead use Actor.Index with explicit declarations.
 
-Every index must go directly into an address calculation for one of
-the declared slices. The worker may follow field addresses within
+For direct access, each index must go into an address calculation
+for one of the declared slices. The worker may follow field addresses within
 that element, then load or store a scalar or use a private mutex.
 Other actors and invariants can see shared scalars, and actors can use
 shared mutexes and channels. Only the workers may capture lane views.
@@ -31,6 +31,28 @@ of these rows, leaving replay order intact. A choice is redundant only
 when an earlier worker has an identical row. Workers with different
 initial slot values can become interchangeable after overwriting them.
 Keeping the original values in the key would miss four merges in Shapes.
+
+## Callbacks in workers
+
+With explicit Lanes, a [setup helper](setup.md#registering-actors-through-helpers)
+can register workers that pass their index and a full scalar column
+to a known callback. The [compiler](../../internal/ssac/lanecallback.go)
+checks every use of both arguments. It resolves `slots[i]` and
+`slots[i:i+1:i+1][0]` to the same private slot. Integer conversions
+preserve the index because the largest worker number is 63. A guard
+such as `int(i) >= len(slots)` is false for every worker.
+
+The compiler rejects a comparison that singles out a worker, an
+escaping element address or a slice with worker-dependent capacity.
+InferLanes requires direct indexing in the original worker. Expanding
+the callback cannot satisfy that requirement.
+
+The [two-column test](../../internal/ssac/testdata/lanes/callback.go)
+passes a different column to the same generic function on each arm
+of a choice. The returned value must still match the selected column
+after a pause. The [RunTest check](../../internal/ssac/testdata/lanes/program_test.go)
+steps each worker through entry, compares the canonical keys and
+checks all 80 schedules as well as compact search with symmetry.
 
 ## Workers waiting on channels
 
@@ -101,6 +123,9 @@ Counts follow Stats and exclude the initial state.
 | Shapes, unequal initial slots | 63 | 144 | 35 | 75 |
 | Offset, another actor before the workers | 37 | 53 | 22 | 28 |
 | Group, explicit Actor.Index | 26 | 54 | 9 | 12 |
+| Helper loop with two workers | 3 | 4 | 2 | 2 |
+| Callback, choice of two columns | 35 | 60 | 20 | 30 |
+| TestLanesIndexUses, four callbacks, each | 18 | 28 | 10 | 14 |
 | TestInferLanes, first setup | 8 | 12 | 5 | 6 |
 | TestLaneWalkMatchesPersistentStates | 211 | 350 | 112 | 175 |
 | TestIndependentEntry | 26 | 54 | 9 | 12 |
@@ -119,7 +144,7 @@ Counts follow Stats and exclude the initial state.
 | PrivateLock, pause while held | 15 | 24 | 9 | 12 |
 | NestedLocks, shared and private | 23 | 36 | 13 | 18 |
 | TestLaneMutexKey | 215 | 540 | 55 | 105 |
-| Collect and LockedCollect, each | 1,124 | 4,000 | 125 | 280 |
+| Collect, LockedCollect and CallbackCollect, each | 1,124 | 4,000 | 125 | 280 |
 
 In [Compared](../../internal/ssac/testdata/lanes/compare.go) the model
 keeps the contents of a temporary literal at the next Step. The overlay
@@ -134,7 +159,7 @@ TestEntryDependency, TestLaneReadConflict and HandoffPanic reproduce
 the same panics and choice sequences on replay in both directions,
 including the model's comparison mode. HandoffPanic covers a direct
 receive, a delivery by the sender and a sender choosing the second
-waiting worker. The Two, InferredFields, PrivateLock and Receive
+waiting worker. The Two, Callback, InferredFields, PrivateLock and Receive
 fixtures check SharedMemory with each reduction under Verify. An
 earlier shared-memory run timed out on Offset after three minutes
 across the fixtures. The overlay still uses ordinary scheduling.
@@ -156,6 +181,11 @@ after adding it. The [comparison](../../internal/ssac/testdata/fixed/laneplan.tx
 checks every slot against the corresponding local, the sum, all 4,000
 transitions, the state classes and representative actors. Both searches
 check compact rollback under Audit.
+
+CallbackCollect passes a function literal to a helper that registers
+the same four workers. Each worker calls it after the pause to read
+and clear its contribution. The same comparison checks its search
+against the Collect plan.
 
 A separate array initially cost 33% more than the plan in full compact
 search. CPU profiles attributed 24% of that search to array refresh.
