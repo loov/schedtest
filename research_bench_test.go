@@ -74,6 +74,13 @@ func TestStudyBenchmarks(t *testing.T) {
 			targets = append(targets, studyTarget{dir: "internal/ssac/testdata/loops", name: name})
 		}
 	}
+	if os.Getenv("SCHEDTEST_STUDY_CHANNELS") != "" {
+		// The saved channel plans explore different graphs.
+		targets = nil
+		for _, name := range []string{"Stream", "JobResult", "QueuedResult"} {
+			targets = append(targets, studyTarget{dir: "examples/selectcase", name: name, fixed: true})
+		}
+	}
 	fixedOnly := os.Getenv("SCHEDTEST_STUDY_FIXED") != ""
 	if fixedOnly {
 		targets = slices.DeleteFunc(slices.Clone(targets), func(x studyTarget) bool { return !x.fixed })
