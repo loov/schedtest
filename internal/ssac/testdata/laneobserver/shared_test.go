@@ -10,7 +10,7 @@ import (
 // Verify enumerates nearly seven billion paths for SumThree under
 // SharedMemory. Count paths through the acyclic graph once per state
 // and compare the same reached and terminal sets for each reduction.
-func TestSharedThree(t *testing.T) {
+func TestSharedGraph(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		setup  func(*st.Scenario)
@@ -19,6 +19,8 @@ func TestSharedThree(t *testing.T) {
 	}{
 		{"SumThree", SumThree, 1349, 6966141000},
 		{"RangeSum", RangeSum, 1024, 1010809800},
+		{"CountZero", CountZero, 189, 525525},
+		{"RepeatedRange", RepeatedRange, 279, 3280410},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
