@@ -78,3 +78,48 @@ func Lookalike(s *st.Scenario) {
 	var mu fake
 	s.Go("fake", func(a *st.Actor) { mu.Lock(); mu.Unlock() })
 }
+
+type alias = sync.Mutex
+
+// Deferred holds both locks over a suspension and releases them on
+// either return path, including the early one.
+func Deferred(s *st.Scenario) {
+	var x, y alias
+	var count int
+	s.Group("work", 2, func(a *st.Actor) {
+		x.Lock()
+		defer x.Unlock()
+		y.Lock()
+		defer y.Unlock()
+		if a.Choose("skip", 2) == 1 {
+			return
+		}
+		count++
+	})
+	s.Invariant(func() bool { return count <= 2 })
+}
+func Split(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("actor", func(a *st.Actor) {
+		mu.Lock()
+		if a.Choose("defer", 2) == 1 {
+			defer mu.Unlock()
+		}
+		a.Step("join")
+	})
+}
+func TwiceDeferred(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("actor", func(a *st.Actor) {
+		mu.Lock()
+		defer mu.Unlock()
+		mu.Unlock()
+	})
+}
+func OtherDefer(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("actor", func(a *st.Actor) {
+		mu.Lock()
+		defer func() { mu.Unlock() }()
+	})
+}

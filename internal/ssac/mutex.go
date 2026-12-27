@@ -3,13 +3,15 @@ package ssac
 import (
 	"go/types"
 	"maps"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
 
 type mutexOp struct {
-	field   int
-	release bool
+	field    int
+	release  bool
+	deferred bool
 }
 
 // Recognize the standard declaration, including type aliases. A
@@ -42,14 +44,16 @@ func (e *emitter) planMutexes(b *body) {
 			if _, debug := use.(*ssa.DebugRef); debug {
 				continue
 			}
-			call, ok := use.(*ssa.Call)
+			call, ok := use.(ssa.CallInstruction)
 			if !ok || b.end == 0 {
 				fail(b.fn, use, "need direct actor mutex operation")
 			}
-			op := &mutexOp{field: id}
+			_, direct := call.(*ssa.Call)
+			_, deferred := call.(*ssa.Defer)
+			op := &mutexOp{field: id, deferred: deferred}
 			switch {
-			case method(call, v, "Lock"):
-			case method(call, v, "Unlock"):
+			case direct && method(call, v, "Lock"):
+			case (direct || deferred) && method(call, v, "Unlock"):
 				op.release = true
 			default:
 				fail(b.fn, use, "unsupported mutex method")
@@ -58,12 +62,21 @@ func (e *emitter) planMutexes(b *body) {
 		}
 	}
 	exit := map[*ssa.BasicBlock]map[int]bool{}
+	// A single sequence per block makes the defer stack implicit
+	// in the program counter, even when a lock spans a pause.
+	stacks := map[*ssa.BasicBlock][]int{}
+	b.unwind = map[ssa.Instruction][]int{}
 	for _, block := range b.blocks {
 		held := map[int]bool{}
+		var stack []int
 		for i, pred := range block.Preds {
 			if i == 0 {
 				held = maps.Clone(exit[pred])
+				stack = slices.Clone(stacks[pred])
 				continue
+			}
+			if !slices.Equal(stack, stacks[pred]) {
+				fail(b.fn, block.Instrs[0], "conditional deferred unlock")
 			}
 			for id := range held {
 				if !exit[pred][id] {
@@ -73,6 +86,19 @@ func (e *emitter) planMutexes(b *body) {
 		}
 		for _, ins := range block.Instrs {
 			op := b.mutex[ins]
+			switch ins.(type) {
+			case *ssa.Defer:
+				if op == nil {
+					fail(b.fn, ins, "need a direct deferred mutex unlock")
+				}
+			case *ssa.RunDefers:
+				b.unwind[ins] = stack
+				stack = nil
+			case *ssa.Return:
+				if len(stack) != 0 {
+					fail(b.fn, ins, "missing deferred unlock")
+				}
+			}
 			if op == nil {
 				continue
 			}
@@ -81,10 +107,14 @@ func (e *emitter) planMutexes(b *body) {
 					fail(b.fn, ins, "unlock without a matching lock on every path")
 				}
 				delete(held, op.field)
+				if op.deferred {
+					stack = append(stack, op.field)
+				}
 			} else {
 				held[op.field] = true
 			}
 		}
 		exit[block] = held
+		stacks[block] = stack
 	}
 }

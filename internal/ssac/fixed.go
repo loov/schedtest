@@ -48,6 +48,7 @@ type body struct {
 	builtins    map[*ssa.Call]*channel
 	afterSend   *ssa.Call
 	mutex       map[ssa.Instruction]*mutexOp
+	unwind      map[ssa.Instruction][]int
 	assertions  map[ssa.Instruction]*assertion
 	omit        map[ssa.Instruction]bool
 	impossible  map[*ssa.BasicBlock]bool
@@ -158,11 +159,12 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 
 // method identifies a call by its resolved declaration on the receiver's
 // own method set. A promoted method or an indirect call cannot qualify.
-func method(c *ssa.Call, param ssa.Value, name string) bool {
-	if len(c.Call.Args) == 0 || c.Call.Args[0] != param {
+func method(call ssa.CallInstruction, param ssa.Value, name string) bool {
+	c := call.Common()
+	if len(c.Args) == 0 || c.Args[0] != param {
 		return false
 	}
-	fn := c.Call.StaticCallee()
+	fn := c.StaticCallee()
 	obj, idx, _ := types.LookupFieldOrMethod(param.Type(), false, nil, name)
 	return fn != nil && obj != nil && len(idx) == 1 && fn.Object() == obj
 }
@@ -696,6 +698,19 @@ func (e *emitter) lower(b *body) {
 				jump(block, block.Succs[1])
 			case *ssa.Jump:
 				jump(block, block.Succs[0])
+			case *ssa.Defer:
+				if b.mutex[x] == nil {
+					fail(fn, x, "unsupported deferred call")
+				}
+			case *ssa.RunDefers:
+				stack, ok := b.unwind[x]
+				if !ok {
+					fail(fn, x, "unknown defer stack")
+				}
+				for _, field := range slices.Backward(stack) {
+					seg.effects.write |= 1 << field
+					e.line("s.W%d=false", field)
+				}
 			case *ssa.Extract:
 				e.channelExtract(b, x, arg)
 			case *ssa.Call:

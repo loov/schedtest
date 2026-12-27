@@ -31,7 +31,15 @@ func (e *emitter) flow(b *body) {
 		b.blocks = append(b.blocks, block)
 	}
 	visit(b.fn.Blocks[0])
-	if len(b.blocks) != len(b.fn.Blocks) {
+	// A function with defer has an extra recovery block outside
+	// normal control flow. Direct deferred Unlock cannot recover.
+	reachable := len(b.fn.Blocks)
+	if r := b.fn.Recover; r != nil && len(e.mutexes) > 0 && len(r.Preds) == 0 && len(r.Instrs) == 1 {
+		if ret, ok := r.Instrs[0].(*ssa.Return); ok && len(ret.Results) == 0 {
+			reachable--
+		}
+	}
+	if len(b.blocks) != reachable {
 		fail(b.fn, nil, "unreachable block")
 	}
 	slices.Reverse(b.blocks)
