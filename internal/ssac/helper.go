@@ -46,7 +46,7 @@ func (e *emitter) expand(b *body) {
 			p.closures[load] = c
 		}
 	}
-	g := order(b.fn, emptyRecovery(b.fn))
+	g := p.order(b.fn, emptyRecovery(b.fn))
 	p.bindActor()
 	b.entry = g.first
 	p.walk(g, p.emit)
@@ -256,7 +256,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		}
 	}
 	cells := resultCells(fn)
-	g := order(fn, emptyRecovery(fn) || len(cells) > 0)
+	g := p.order(fn, emptyRecovery(fn) || len(cells) > 0)
 	for _, block := range g.blocks {
 		p.work += len(block.Instrs)
 	}
@@ -264,6 +264,9 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		fail(p.fn, call, "helper expansion exceeds budget")
 	}
 	remaining, prefix := p.countdown(fn, call, g)
+	if len(prefix) != 0 && g.ordered != nil {
+		fail(fn, call, "reordered operands in recursive helper")
+	}
 	p.depth++
 	args := map[ssa.Value]ssa.Value{}
 	if c := p.closures[call.Call.Value]; c != nil {
@@ -482,7 +485,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	}
 	p.expandLaneRange(g, args, emit)
 	if len(g.blocks) == 1 {
-		body := g.blocks[0].Instrs
+		body := g.code(g.blocks[0])
 		ret, ok := body[len(body)-1].(*ssa.Return)
 		if !ok {
 			fail(p.fn, call, "need a returning helper")

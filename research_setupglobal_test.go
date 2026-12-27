@@ -6,6 +6,16 @@ import (
 )
 
 func TestFixedSetupGlobalSSA(t *testing.T) {
+	// The receive must complete before reading the other operand.
+	t.Run("OperandOrder", func(t *testing.T) {
+		const dir = "internal/modeltest"
+		pkg := studyPackage(t, dir)
+		checkFixedGraph(t, dir, pkg.Func("TestOperandOrderActors").AnonFuncs[1], 7, 10, 4, 5)
+		fn := pkg.Func("TestOperandOrderCondition").AnonFuncs[0]
+		if _, err := emitFixed(fn, studyAnalysis(fn)); err == nil || !strings.Contains(err.Error(), "operand_order_test.go:") {
+			t.Fatalf("missing source diagnostic: %v", err)
+		}
+	})
 	const dir = "internal/ssac/testdata/setupglobal"
 	pkg := studyPackage(t, dir)
 	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Reset"), 3, 3, 2, 2) })

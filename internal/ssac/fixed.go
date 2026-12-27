@@ -19,6 +19,7 @@ import (
 type emitter struct {
 	strings.Builder
 	root           *ssa.Function
+	operands       OperandOrder
 	parameter      string
 	groupSize      *caseValue
 	initVars       []types.Type
@@ -144,7 +145,7 @@ type LockObservations struct {
 // invariant is the optional check on a pointer case.
 // allowStruct must exclude types requiring implicit contract checks.
 // intrinsic identifies operations whose Go bodies omit model behavior.
-func Fixed(root, invariant *ssa.Function, locks LockObservations, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
+func Fixed(root, invariant *ssa.Function, locks LockObservations, operands OperandOrder, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if msg, ok := r.(unsupported); ok {
@@ -154,7 +155,7 @@ func Fixed(root, invariant *ssa.Function, locks LockObservations, intrinsic func
 			panic(r)
 		}
 	}()
-	e := &emitter{root: root, locks: locks, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
+	e := &emitter{root: root, operands: operands, locks: locks, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
 	e.setup(invariant)
 	if len(e.initialLocks) > 0 && e.lanes != nil {
 		fail(root, e.lanes.at, "locks acquired in setup need fixed actor and lock identities")

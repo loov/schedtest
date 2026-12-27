@@ -481,44 +481,18 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 	if order != nil {
 		f.copies = order.copies
 	}
+	skip := func(ins ssa.Instruction) bool {
+		if p.importInit(fn, ins) || p.preinitialized[ins] {
+			return true
+		}
+		// Evaluate blank initializers for their side effects, but keep
+		// the words zero in comparisons, boxes and map keys.
+		store, ok := ins.(*ssa.Store)
+		return ok && blankField(store.Addr)
+	}
 	for _, block := range fn.Blocks {
 		f.start[block] = len(f.code)
-		code := block.Instrs
-		if order != nil && order.blocks[block] != nil {
-			code = order.blocks[block]
-		}
-		var results []ssa.Instruction // wait for the last phi
-		for _, ins := range code {
-			_, phi := ins.(*ssa.Phi)
-			if !phi {
-				for _, x := range results {
-					emit(x)
-				}
-				results = nil
-			}
-			if _, debug := ins.(*ssa.DebugRef); debug || p.importInit(fn, ins) || p.preinitialized[ins] {
-				continue
-			}
-			// Evaluate blank initializers for their side effects, but keep
-			// the words zero in comparisons, boxes and map keys.
-			if store, ok := ins.(*ssa.Store); ok && blankField(store.Addr) {
-				continue
-			}
-			if order == nil {
-				emit(ins)
-				continue
-			}
-			if !order.moved[ins] {
-				emit(ins)
-			}
-			if phi {
-				results = append(results, order.after[ins]...)
-				continue
-			}
-			for _, x := range order.after[ins] {
-				emit(x)
-			}
-		}
+		order.emitBlock(block, skip, emit)
 	}
 	f.types = make([]types.Type, len(f.slots))
 	for value, i := range f.slots {

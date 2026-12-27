@@ -22,11 +22,12 @@ import (
 
 // Fixed layouts cannot yet run implicit checks on a setup object.
 // Use the model's own index, including directives on nested fields.
-func emitFixed(fn *ssa.Function, a *analysis) ([]byte, error) {
+func emitFixed(fn *ssa.Function, a *analysis) (src []byte, err error) {
+	defer recoverFixed(fn, &err)
 	// Match initialize, including a directive that acquires a lock.
 	holders := a.holders || (&program{analysis: *a}).directivesLock()
 	locks := ssac.LockObservations{TryLocks: a.tryLocks, TryWriter: a.tryWriter, Holders: holders}
-	return ssac.Fixed(fn, a.invariant, locks, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
+	return ssac.Fixed(fn, a.invariant, locks, fixedOperands, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
 		sc := a.programScopes(fn.Prog)
 		if sc.invariants()[n] != nil {
 			return false
@@ -48,6 +49,30 @@ func emitFixed(fn *ssa.Function, a *analysis) ([]byte, error) {
 		}
 		return true
 	})
+}
+
+// The fixed emitter can omit an early copy only when it proves the
+// checked value cannot change. Keep the original SSA instruction as
+// the key for that proof, including inside an expanded helper.
+func fixedOperands(fn *ssa.Function) (map[*ssa.BasicBlock][]ssa.Instruction, []ssa.Instruction) {
+	order := orderOperands(fn)
+	if order == nil {
+		return nil, nil
+	}
+	blocks := make(map[*ssa.BasicBlock][]ssa.Instruction, len(fn.Blocks))
+	var checks []ssa.Instruction
+	for _, block := range fn.Blocks {
+		var code []ssa.Instruction
+		order.emitBlock(block, nil, func(ins ssa.Instruction) {
+			if check, ok := ins.(*operandCheck); ok {
+				checks = append(checks, check.Instruction)
+			} else if order.copies[ins] == nil {
+				code = append(code, ins)
+			}
+		})
+		blocks[block] = code
+	}
+	return blocks, checks
 }
 
 const boundaryTag = "schedtest_ssa"
@@ -133,16 +158,20 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 	return nil
 }
 
-func boundaryCode(fn *ssa.Function) (src []byte, err error) {
-	defer func() {
-		if v := recover(); v != nil {
-			if l, ok := v.(limitation); ok {
-				err = fmt.Errorf("%s: %s", fn, l)
-				return
-			}
-			panic(v)
+// The coverage survey calls emitFixed directly after analysis. Report
+// model limitations during either phase as source diagnostics.
+func recoverFixed(fn *ssa.Function, err *error) {
+	if v := recover(); v != nil {
+		if l, ok := v.(limitation); ok {
+			*err = fmt.Errorf("%s: %s", fn, l)
+			return
 		}
-	}()
+		panic(v)
+	}
+}
+
+func boundaryCode(fn *ssa.Function) (src []byte, err error) {
+	defer recoverFixed(fn, &err)
 	if uninstantiated(fn) || len(fn.FreeVars) != 0 {
 		return nil, fmt.Errorf("%s: need a closed non-generic scenario", fn)
 	}

@@ -26,7 +26,7 @@ func (p *expansion) expandLaneRange(g *invocation, args map[ssa.Value]ssa.Value,
 		return
 	}
 	instructions := func(block *ssa.BasicBlock) []ssa.Instruction {
-		return slices.DeleteFunc(slices.Clone(block.Instrs), func(ins ssa.Instruction) bool {
+		return slices.DeleteFunc(slices.Clone(g.code(block)), func(ins ssa.Instruction) bool {
 			_, debug := ins.(*ssa.DebugRef)
 			return debug
 		})

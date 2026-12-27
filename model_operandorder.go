@@ -48,6 +48,42 @@ type operandOrder struct {
 	opened map[ssa.Instruction]token.Pos
 }
 
+// emitBlock gives both compilers the same instruction stream. A read
+// moved past a phi has to wait for all the phis on that edge.
+func (o *operandOrder) emitBlock(block *ssa.BasicBlock, skip func(ssa.Instruction) bool, emit func(ssa.Instruction)) {
+	code := block.Instrs
+	if o != nil && o.blocks[block] != nil {
+		code = o.blocks[block]
+	}
+	var results []ssa.Instruction
+	for _, ins := range code {
+		_, phi := ins.(*ssa.Phi)
+		if !phi {
+			for _, x := range results {
+				emit(x)
+			}
+			results = nil
+		}
+		if _, debug := ins.(*ssa.DebugRef); debug || skip != nil && skip(ins) {
+			continue
+		}
+		if o == nil {
+			emit(ins)
+			continue
+		}
+		if !o.moved[ins] {
+			emit(ins)
+		}
+		if phi {
+			results = append(results, o.after[ins]...)
+			continue
+		}
+		for _, x := range o.after[ins] {
+			emit(x)
+		}
+	}
+}
+
 // operandCheck compares an early copy of an operand with its final value.
 type operandCheck struct {
 	ssa.Instruction // reads the final value

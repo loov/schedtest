@@ -11,15 +11,37 @@ import (
 // Leave the SSA graph intact. Loop proofs use its dominator tree.
 type invocation struct {
 	blocks      []*ssa.BasicBlock
+	ordered     map[*ssa.BasicBlock][]ssa.Instruction
 	loops       []backEdge
 	first, last map[*ssa.BasicBlock]*ssa.BasicBlock
 }
 
-func order(fn *ssa.Function, allowRecovery bool) *invocation {
+// OperandOrder supplies the model's evaluation order for calls and
+// receives, plus reads that need an early and a late value to agree.
+type OperandOrder func(*ssa.Function) (map[*ssa.BasicBlock][]ssa.Instruction, []ssa.Instruction)
+
+func (g *invocation) code(b *ssa.BasicBlock) []ssa.Instruction {
+	if g.ordered != nil {
+		return g.ordered[b]
+	}
+	return b.Instrs
+}
+
+func (p *expansion) order(fn *ssa.Function, allowRecovery bool) *invocation {
 	if len(fn.Blocks) == 0 {
 		fail(fn, nil, "missing body")
 	}
 	g := &invocation{first: map[*ssa.BasicBlock]*ssa.BasicBlock{}, last: map[*ssa.BasicBlock]*ssa.BasicBlock{}}
+	var checks []ssa.Instruction
+	g.ordered, checks = p.e.operands(fn)
+	for _, read := range checks {
+		// A worker's index and column bindings are immutable. compareLane
+		// also proves a private record unchanged through its comparison.
+		load, ok := read.(*ssa.UnOp)
+		if !ok || p.own == nil || !p.omit[load] {
+			fail(fn, read, "operand needs a runtime order check")
+		}
+	}
 	seen := map[*ssa.BasicBlock]bool{}
 	var visit func(*ssa.BasicBlock)
 	visit = func(block *ssa.BasicBlock) {
@@ -64,7 +86,7 @@ func (p *expansion) walk(g *invocation, emit func(ssa.Instruction)) {
 		block := &ssa.BasicBlock{}
 		g.first[src] = block
 		p.start(block)
-		for _, ins := range src.Instrs {
+		for _, ins := range g.code(src) {
 			emit(ins)
 		}
 		p.finish()
