@@ -9,6 +9,7 @@ import (
 
 func TestFixedMutexSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/mutex"
+	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestMutexShared$", ".") })
 	pkg := studyPackage(t, dir)
 	t.Run("Counter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Counter"), 53, 99, 47, 168) })
 	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Reset"), 59, 139, 83, 630) })
