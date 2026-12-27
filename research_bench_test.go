@@ -48,7 +48,8 @@ func TestStudyBenchmarks(t *testing.T) {
 		diag = studyDiagnostics(t)
 	}
 	targets := studyTargets
-	if os.Getenv("SCHEDTEST_STUDY_SLICES") != "" {
+	sliceStudy := os.Getenv("SCHEDTEST_STUDY_SLICES")
+	if sliceStudy != "" {
 		targets = []studyTarget{
 			{dir: "internal/ssac/testdata/slices", name: "Grow", fixed: true},
 			{dir: "internal/ssac/testdata/slices", name: "Capture", fixed: true},
@@ -127,6 +128,9 @@ func TestStudyBenchmarks(t *testing.T) {
 		if target.fixed {
 			modes = append(modes, "fixed")
 		}
+		if sliceStudy == "reserve" && target.fixed {
+			modes = []string{"fixed", "reserved"}
+		}
 		if target.name == "PageHits" {
 			modes = append(modes, "dispatch")
 		}
@@ -136,6 +140,7 @@ func TestStudyBenchmarks(t *testing.T) {
 		for _, mode := range modes {
 			edits := map[string]string{}
 			init := "m,err:=st.Compile(" + target.name + ");if err!=nil{b.Fatal(err)}"
+			expectedStates := 0
 			switch mode {
 			case "whole":
 				edits = maps.Clone(whole)
@@ -145,7 +150,7 @@ func TestStudyBenchmarks(t *testing.T) {
 				}
 			case "plan":
 				init = "m:=" + target.plan + "().Machine"
-			case "fixed", "dispatch":
+			case "fixed", "reserved", "dispatch":
 				start := time.Now()
 				src, err := ssac.Fixed(pkg.Func(target.name))
 				if err != nil {
@@ -156,6 +161,11 @@ func TestStudyBenchmarks(t *testing.T) {
 				studyWrite(t, tmp, src)
 				edits[path("fixed_ssa_test.go")] = tmp
 				init = "m:=machineSSA()"
+				if mode == "reserved" {
+					// Both graphs fit in 75 states. Give the visited map
+					// this information without changing the state key.
+					expectedStates = 75
+				}
 				if mode == "dispatch" {
 					x := blocks[dir]
 					edits[x.path] = x.src
@@ -180,7 +190,7 @@ func TestStudyBenchmarks(t *testing.T) {
 				before = "st.StudyCounts=st.StudyReport{}"
 				after = `b.Logf("counts %+v",st.StudyCounts)`
 			}
-			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact, before, after) + extra
+			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact, before, after, expectedStates) + extra
 			label := target.name + "." + mode
 			start := time.Now()
 			bin := studyBuild(t, dir, []byte(src), edits)
@@ -231,7 +241,7 @@ const studyBenchSource = `package %s
 import("testing";st "github.com/loov/schedtest")
 func BenchmarkStudy%[2]s(b *testing.B){
  %[3]s
- opts:=st.Options{}
+ opts:=st.Options{ExpectedStates:%[7]d}
  bench:=func(b *testing.B){
  first,err:=m.Explore(opts)
  if err!=nil||!first.Complete{b.Fatal(first,err)}
@@ -249,7 +259,7 @@ func BenchmarkStudy%[2]s(b *testing.B){
 func TestStudyCheck(b *testing.T){
  %[3]s
  %[5]s
- stats,err:=m.Explore(st.Options{Compact:%[4]t,Audit:%[4]t})
+ stats,err:=m.Explore(st.Options{Compact:%[4]t,Audit:%[4]t,ExpectedStates:%[7]d})
  if err!=nil||!stats.Complete{b.Fatal(stats,err)}
  %[6]s
  var bytes int64
