@@ -5,8 +5,6 @@ import (
 	"go/types"
 	"slices"
 	"strings"
-
-	"golang.org/x/tools/go/ssa"
 )
 
 // Published references in suspended actors can move during another
@@ -40,18 +38,11 @@ func (b backing) stride() int {
 // within a slot and forward all aliases to the same copy. Process
 // arrays of *T before arrays of T so that only reachable slots in the
 // former can keep the latter alive.
-func (e *emitter) collect(l *layout, saved []ssa.Value, names map[ssa.Value]string, gates []gate) uint64 {
+func (e *emitter) collect() uint64 {
 	if len(e.sites) == 0 {
 		return 0
 	}
 	mask := uint64(1) << len(e.types) // Roots
-	e.line("type rootsSSA struct {")
-	for _, v := range saved {
-		if e.movable(l.refs[v]) {
-			e.line("%s %s", names[v], l.frameType(v))
-		}
-	}
-	e.line("}")
 	e.line("func applySSA(s *worldSSA,c st.Choice,j *st.Journal){resumeSSA(s,c,j);collectSSA(s)}")
 	e.line("func collectSSA(s *worldSSA){")
 	order := slices.Clone(e.sites)
@@ -71,34 +62,37 @@ func (e *emitter) collect(l *layout, saved []ssa.Value, names map[ssa.Value]stri
 				move(fmt.Sprintf("s.W%d", h.id), !h.element)
 			}
 		}
-		loop := false
-		for _, v := range saved {
-			if matches(l.refs[v]) {
-				if !loop {
-					e.line("for i:=range s.Roots{")
-					loop = true
-				}
-				_, slice := v.Type().Underlying().(*types.Slice)
-				// Inactive root slots are zeroed. Field zero can itself
-				// be a moving site if setup has no shared variables.
-				guard := e.collected(0) && slices.Contains(l.refs[v].slots, 0)
-				if guard {
-					var pcs []string
-					for _, g := range gates {
-						if slices.Contains(g.live, v) {
-							pcs = append(pcs, fmt.Sprintf("s.Actors[i].PC==%d", g.pc))
-						}
+		for _, b := range e.groups {
+			l := b.layout
+			loop := false
+			for _, v := range b.saved {
+				if matches(l.refs[v]) {
+					if !loop {
+						e.line("for i:=range %s{", e.roots(b))
+						loop = true
 					}
-					e.line("if %s{", strings.Join(pcs, "||"))
-				}
-				move("s.Roots[i]."+names[v], slice)
-				if guard {
-					e.line("}")
+					_, slice := v.Type().Underlying().(*types.Slice)
+					// Inactive root slots are zeroed. Field zero can itself
+					// be a moving site if setup has no shared variables.
+					guard := e.collected(0) && slices.Contains(l.refs[v].slots, 0)
+					if guard {
+						var pcs []string
+						for _, g := range b.gates {
+							if slices.Contains(g.live, v) {
+								pcs = append(pcs, fmt.Sprintf("s.Actors%s[i].PC==%d", b.suffix, g.pc))
+							}
+						}
+						e.line("if %s{", strings.Join(pcs, "||"))
+					}
+					move(e.roots(b)+"[i]."+b.names[v], slice)
+					if guard {
+						e.line("}")
+					}
 				}
 			}
-		}
-		if loop {
-			e.line("}")
+			if loop {
+				e.line("}")
+			}
 		}
 	}
 	var nodes []*backing

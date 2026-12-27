@@ -53,7 +53,7 @@ func (e *emitter) layout(b *body) *layout {
 			l.largest = max(l.largest, int(a.Len()))
 		}
 	}
-	if b != e.actor && len(b.views) == 0 && !e.edges {
+	if b.end == 0 && len(b.views) == 0 && !e.edges {
 		return l
 	}
 	// Leave the scalar and constant-array fast path alone unless the
@@ -184,7 +184,7 @@ func (e *emitter) layout(b *body) *layout {
 			args := x.Call.Args
 			switch builtin(x) {
 			case "append", "copy":
-				if b != e.actor {
+				if b.end == 0 {
 					fail(b.fn, x, "mutation in invariant")
 				}
 				if len(args) != 2 {
@@ -239,11 +239,15 @@ func staticIndex(v ssa.Value) (int, bool) {
 // A saved offset is relative to the whole array even for a short
 // subslice. Include the one-past-end position of a zero-length slice,
 // every backing ID and the shared/private cutoff used by the journal.
-func (l *layout) word() string {
+func (l *layout) limit() int {
 	largest := max(l.largest, l.shared+len(l.private))
 	for _, r := range l.refs {
 		largest = max(largest, r.bound)
 	}
+	return largest
+}
+
+func word(largest int) string {
 	switch {
 	case largest <= math.MaxUint8:
 		return "uint8"

@@ -137,52 +137,60 @@ func (r *origins) include(other origins) bool {
 // Each pass includes one more store in the chain leading to a load.
 // Straight-line actors execute each store at most once.
 func (e *emitter) planViews() {
-	b := e.actor
-	if len(b.fn.Blocks) != 1 {
-		return
-	}
-	var stores []*ssa.Store
-	for _, ins := range b.fn.Blocks[0].Instrs {
-		x, ok := ins.(*ssa.Store)
-		if !ok {
-			continue
+	stores := 0
+	for _, b := range e.groups {
+		if len(b.fn.Blocks) != 1 {
+			fail(b.fn, nil, "actor with branches")
 		}
-		h := b.views[x.Addr]
-		if h == nil {
-			continue
+		for _, ins := range b.fn.Blocks[0].Instrs {
+			x, ok := ins.(*ssa.Store)
+			if !ok {
+				continue
+			}
+			h := b.views[x.Addr]
+			if h == nil {
+				continue
+			}
+			if h.id < 0 {
+				h.id = len(e.types)
+				h.targets = h.initial()
+				e.types = append(e.types, x.Val.Type())
+				e.headers = append(e.headers, h)
+			}
+			b.stores = append(b.stores, x)
+			stores += b.end - b.first
 		}
-		if h.id < 0 {
-			h.id = len(e.types)
-			h.targets = h.initial()
-			e.types = append(e.types, x.Val.Type())
-			e.headers = append(e.headers, h)
-		}
-		stores = append(stores, x)
 	}
 	e.published = make(map[ssa.Value]*backing)
-	e.planEdges(b)
-	if len(stores) == 0 && len(e.sites) == 0 {
+	for _, b := range e.groups {
+		e.planEdges(b)
+	}
+	if stores == 0 && len(e.sites) == 0 {
 		return
 	}
-	for _, x := range stores {
-		e.publish(x.Val)
+	for _, b := range e.groups {
+		for _, x := range b.stores {
+			e.publish(x.Val)
+		}
 	}
 	e.sizing = true
-	for range max(1, len(stores)*len(e.labels)) {
-		l := e.layout(b)
+	for range max(1, stores) {
 		changed := false
-		for _, x := range stores {
-			r, ok := l.refs[x.Val]
-			if !ok {
-				fail(b.fn, x, "unknown captured view source")
-			}
-			for _, id := range r.slots {
-				if id >= l.shared {
-					fail(b.fn, x, "private backing escapes to shared view")
+		for _, b := range e.groups {
+			l := e.layout(b)
+			for _, x := range b.stores {
+				r, ok := l.refs[x.Val]
+				if !ok {
+					fail(b.fn, x, "unknown captured view source")
 				}
-			}
-			if b.views[x.Addr].targets.include(r) {
-				changed = true
+				for _, id := range r.slots {
+					if id >= l.shared {
+						fail(b.fn, x, "private backing escapes to shared view")
+					}
+				}
+				if b.views[x.Addr].targets.include(r) {
+					changed = true
+				}
 			}
 		}
 		if !changed {

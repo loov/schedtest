@@ -1,0 +1,152 @@
+package ssac
+
+import "fmt"
+
+// Each registration owns a contiguous range of actor IDs. Give that
+// range its own frame type so one large local need not be reserved
+// for every actor in the scenario.
+func (e *emitter) frames() {
+	if len(e.sites) > 0 {
+		if len(e.groups) == 1 {
+			e.line("Roots [%d]rootsSSA", len(e.labels))
+		} else {
+			// Relocation can update registers in any group. Bind all
+			// of them as one shared part before the private frames.
+			e.line("Roots struct{")
+			for _, b := range e.groups {
+				e.line("G%d [%d]roots%sSSA", b.first, b.end-b.first, b.suffix)
+			}
+			e.line("}")
+		}
+	}
+	for _, b := range e.groups {
+		e.line("Actors%s [%d]frame%sSSA", b.suffix, b.end-b.first, b.suffix)
+	}
+	e.line("}")
+
+	// Private backing IDs may be reused across groups. The nil ID
+	// must be outside every group's range, even when only another
+	// actor loads pointers from the shared heap.
+	limit, nilID := 0, 0
+	for _, b := range e.groups {
+		l := b.layout
+		limit = max(limit, l.limit())
+		nilID = max(nilID, l.shared+len(l.private))
+		e.line("type frame%sSSA struct{PC int", b.suffix)
+		for _, slot := range l.private {
+			for _, g := range b.gates {
+				if l.live(g, slot.id, b.names) != "" {
+					e.line("%s [%d]%s", slot.name(), slot.size, slot.elem)
+					break
+				}
+			}
+		}
+		for _, v := range b.saved {
+			if !e.movable(l.refs[v]) {
+				e.line("%s %s", b.names[v], l.frameType(v))
+			}
+		}
+		e.line("}")
+		if len(e.sites) > 0 {
+			e.line("type roots%sSSA struct{", b.suffix)
+			for _, v := range b.saved {
+				if e.movable(l.refs[v]) {
+					e.line("%s %s", b.names[v], l.frameType(v))
+				}
+			}
+			e.line("}")
+		}
+	}
+	e.line("type wordSSA = %s", word(limit))
+	e.line("type addrSSA struct{base,off wordSSA}; type sliceSSA struct{addrSSA;n,limit wordSSA}")
+	if e.edges {
+		e.edgeCode(nilID)
+	}
+}
+
+func (e *emitter) roots(b *body) string {
+	if len(e.groups) == 1 {
+		return "s.Roots"
+	}
+	return fmt.Sprintf("s.Roots.G%d", b.first)
+}
+
+func (e *emitter) rootSlot(b *body) string {
+	return fmt.Sprintf("%s[c.Actor-%d]", e.roots(b), b.first)
+}
+
+func (e *emitter) resumeName(b *body) string {
+	if len(e.groups) > 1 {
+		return fmt.Sprintf("run%dSSA", b.first)
+	}
+	if len(e.sites) > 0 {
+		return "resumeSSA"
+	}
+	return "applySSA"
+}
+
+// Select by actor ID, never by label or function. Two registrations
+// can use the same closure or have identical labels.
+func (e *emitter) byGroup(id string, emit func(*body)) {
+	if len(e.groups) == 1 {
+		emit(e.groups[0])
+		return
+	}
+	e.line("switch {")
+	for _, b := range e.groups {
+		e.line("case %s<%d:", id, b.end)
+		emit(b)
+	}
+	e.line("}")
+}
+
+func (e *emitter) dispatch(collection uint64) {
+	e.line("var labelsSSA=[...]string{")
+	for _, label := range e.labels {
+		e.line("%q,", label)
+	}
+	e.line("}")
+	e.line("func offerSSA(s *worldSSA,id int)(string,int){")
+	e.byGroup("id", func(b *body) {
+		e.line("switch s.Actors%s[id-%d].PC{case 0:return labelsSSA[id],1", b.suffix, b.first)
+		for _, g := range b.gates[1:] {
+			e.line("case %d:return %q,%d", g.pc, g.label, g.variants)
+		}
+		e.line("}")
+	})
+	e.line("return \"\",0}")
+	e.line("func siteSSA(s worldSSA,id int)string{")
+	e.byGroup("id", func(b *body) {
+		e.line("switch s.Actors%s[id-%d].PC{case 0:return labelsSSA[id]+%q", b.suffix, b.first, " ./"+b.site)
+		for _, g := range b.gates[1:] {
+			e.line("case %d:return labelsSSA[id]+%q", g.pc, " ./"+site(b.fn, g.call.Pos()))
+		}
+		e.line("}")
+	})
+	e.line("return labelsSSA[id]}")
+	e.line("func accessSSA(s *worldSSA,id int)st.Access{")
+	if len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0 {
+		e.byGroup("id", func(b *body) {
+			e.line("switch s.Actors%s[id-%d].PC{", b.suffix, b.first)
+			for _, g := range b.gates {
+				e.line("case %d:return st.Access{Read:%d,Write:%d}", g.pc, g.read|collection, g.write|collection)
+			}
+			e.line("}")
+		})
+	}
+	e.line("return st.Access{Unknown:true}}")
+	if len(e.groups) > 1 {
+		name := "applySSA"
+		if len(e.sites) > 0 {
+			name = "resumeSSA"
+		}
+		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){", name)
+		e.byGroup("c.Actor", func(b *body) { e.line("%s(s,c,j);return", e.resumeName(b)) })
+		e.line("panic(\"invalid actor\")}")
+	}
+	e.line("func checkSSA(s *worldSSA)error{")
+	for _, b := range e.checks {
+		e.line("if err:=check%sSSA(s);err!=nil{return err}", b.suffix)
+	}
+	e.line("return nil}")
+}

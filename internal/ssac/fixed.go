@@ -18,27 +18,33 @@ import (
 
 type emitter struct {
 	strings.Builder
-	root         *ssa.Function
-	fields       map[ssa.Value]int
-	types        []types.Type
-	headers      []*viewCell
-	published    map[ssa.Value]*backing
-	sites        []*backing
-	sizing       bool
-	edges        bool
-	nodes        []*types.Named
-	initialEdges []initialEdge
-	actor, check *body
-	labels       []string
-	checkSite    string
-	checkRead    uint64
-	entrySite    string
+	root           *ssa.Function
+	fields         map[ssa.Value]int
+	types          []types.Type
+	headers        []*viewCell
+	published      map[ssa.Value]*backing
+	sites          []*backing
+	sizing         bool
+	edges          bool
+	nodes          []*types.Named
+	initialEdges   []initialEdge
+	groups, checks []*body
+	labels         []string
+	checkRead      uint64
 }
 
 type body struct {
-	fn       *ssa.Function
-	captures map[ssa.Value]int
-	views    map[ssa.Value]*viewCell
+	fn          *ssa.Function
+	captures    map[ssa.Value]int
+	views       map[ssa.Value]*viewCell
+	site        string
+	first, end  int // global actor IDs in [first,end), or both zero for a check
+	suffix      string
+	stores      []*ssa.Store
+	layout      *layout
+	gates       []gate
+	vals, saved []ssa.Value
+	names       map[ssa.Value]string
 }
 
 func (e *emitter) line(s string, args ...any) { fmt.Fprintf(&e.Builder, s+"\n", args...) }
@@ -61,7 +67,7 @@ func fail(fn *ssa.Function, ins ssa.Instruction, reason string) {
 	panic(unsupported(fmt.Sprintf("%s: %s: %s", site(fn, p), fn, reason)))
 }
 
-// Fixed accepts one straight-line actor group with scalar values,
+// Fixed accepts straight-line actor groups with scalar values,
 // bounded arrays and slices, and individually allocated nodes. The
 // caller has checked the scenario signature and model reachability.
 func Fixed(root *ssa.Function) (src []byte, err error) {
@@ -77,6 +83,12 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 	e := &emitter{root: root, fields: make(map[ssa.Value]int)}
 	e.setup()
 	e.planViews()
+	for _, b := range e.groups {
+		e.planBody(b)
+	}
+	for _, b := range e.checks {
+		e.planBody(b)
+	}
 	e.line("package %s", root.Pkg.Pkg.Name())
 	e.line(`import st "github.com/loov/schedtest"`)
 	e.nodeTypes()
@@ -93,16 +105,14 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 			e.line("W%d %s", i, t)
 		}
 	}
-	if len(e.sites) > 0 {
-		e.line("Roots [%d]rootsSSA", len(e.labels))
+	e.frames()
+	for _, b := range e.groups {
+		e.lower(b)
 	}
-	e.line("Actors [%d]frameSSA\n}", len(e.labels))
-	e.lower(e.actor)
-	if e.check != nil {
-		e.lower(e.check)
-	} else {
-		e.line("func checkSSA(*worldSSA) error{return nil}")
+	for _, b := range e.checks {
+		e.lower(b)
 	}
+	e.dispatch(e.collect())
 	e.machine()
 	return format.Source([]byte(e.String()))
 }
@@ -187,11 +197,11 @@ func (e *emitter) setup() {
 			}
 			switch {
 			case method(x, fn.Params[0], "Group"), method(x, fn.Params[0], "Go"):
-				if e.actor != nil {
-					fail(fn, x, "multiple groups")
+				b.first = len(e.labels)
+				b.site = site(fn, x.Pos())
+				if len(e.groups) != 0 {
+					b.suffix = strconv.Itoa(len(e.groups))
 				}
-				e.actor = b
-				e.entrySite = site(fn, x.Pos())
 				name, ok := args[1].(*ssa.Const)
 				if !ok {
 					fail(fn, x, "dynamic label")
@@ -204,16 +214,16 @@ func (e *emitter) setup() {
 					}
 				} else {
 					if label == "" {
-						label = "actor0"
+						label = fmt.Sprintf("actor%d", b.first)
 					}
-					e.labels = []string{label}
+					e.labels = append(e.labels, label)
 				}
+				b.end = len(e.labels)
+				e.groups = append(e.groups, b)
 			case method(x, fn.Params[0], "Invariant"):
-				if e.check != nil {
-					fail(fn, x, "multiple checks")
-				}
-				e.check = b
-				e.checkSite = site(fn, x.Pos())
+				b.site = site(fn, x.Pos())
+				b.suffix = strconv.Itoa(len(e.checks))
+				e.checks = append(e.checks, b)
 			default:
 				fail(fn, x, "unknown setup call")
 			}
@@ -221,7 +231,7 @@ func (e *emitter) setup() {
 			fail(fn, x, fmt.Sprintf("unsupported setup operation %T", ins))
 		}
 	}
-	if e.actor == nil {
+	if len(e.groups) == 0 {
 		fail(fn, nil, "no actor")
 	}
 }
@@ -267,14 +277,11 @@ func survives(v ssa.Value, call *ssa.Call) bool {
 	return false
 }
 
-func (e *emitter) lower(b *body) {
+func (e *emitter) planBody(b *body) {
 	fn := b.fn
-	actor := b == e.actor
+	actor := b.end != 0
 	if (len(b.views) > 0 || e.edges) && len(fn.Blocks) != 1 {
 		fail(fn, nil, "captured view with branches")
-	}
-	if actor && len(fn.Blocks) != 1 {
-		fail(fn, nil, "actor with branches")
 	}
 	l := e.layout(b)
 	gates := []gate{{variants: 1}}
@@ -327,62 +334,25 @@ func (e *emitter) lower(b *body) {
 			}
 		}
 	}
-	var collection uint64
+	b.layout, b.gates, b.vals, b.names = l, gates, vals, names
+	saved := map[ssa.Value]bool{}
+	for _, g := range gates {
+		for _, v := range g.live {
+			if !saved[v] {
+				b.saved = append(b.saved, v)
+				saved[v] = true
+			}
+		}
+	}
+}
+
+func (e *emitter) lower(b *body) {
+	fn, actor := b.fn, b.end != 0
+	l, gates, vals, names := b.layout, b.gates, b.vals, b.names
 	if actor {
-		if e.edges || len(l.refs) > 0 || e.check != nil && len(e.check.views) > 0 {
-			e.line("type wordSSA = %s", l.word())
-			e.line("type addrSSA struct{base,off wordSSA}; type sliceSSA struct{addrSSA;n,limit wordSSA}")
-		}
-		if e.edges {
-			e.edgeCode(l)
-		}
-		e.line("type frameSSA struct{PC int")
-		for _, slot := range l.private {
-			for _, g := range gates {
-				if l.live(g, slot.id, names) != "" {
-					e.line("%s [%d]%s", slot.name(), slot.size, slot.elem)
-					break
-				}
-			}
-		}
-		saved := map[ssa.Value]bool{}
-		var savedOrder []ssa.Value
-		for _, g := range gates {
-			for _, v := range g.live {
-				if !saved[v] {
-					savedOrder = append(savedOrder, v)
-					saved[v] = true
-					if e.movable(l.refs[v]) {
-						continue
-					}
-					e.line("%s %s", names[v], l.frameType(v))
-				}
-			}
-		}
-		e.line("}")
-		e.line("var labelsSSA=[...]string{")
-		for _, label := range e.labels {
-			e.line("%q,", label)
-		}
-		e.line("}")
-		e.line("func offerSSA(s *worldSSA,id int)(string,int){ switch s.Actors[id].PC{case 0:return labelsSSA[id],1")
-		for _, g := range gates[1:] {
-			e.line("case %d:return %q,%d", g.pc, g.label, g.variants)
-		}
-		e.line("};return \"\",0}")
-		e.line("func siteSSA(s worldSSA,id int)string{switch s.Actors[id].PC{case 0:return labelsSSA[id]+%q", " ./"+e.entrySite)
-		for _, g := range gates[1:] {
-			e.line("case %d:return labelsSSA[id]+%q", g.pc, " ./"+site(fn, g.call.Pos()))
-		}
-		e.line("};return labelsSSA[id]}")
-		collection = e.collect(l, savedOrder, names, gates)
-		resume := "applySSA"
-		if len(e.sites) > 0 {
-			resume = "resumeSSA"
-		}
-		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){ f:=&s.Actors[c.Actor]", resume)
+		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){ f:=&s.Actors%s[c.Actor-%d]", e.resumeName(b), b.suffix, b.first)
 	} else {
-		e.line("func checkSSA(s *worldSSA)error{")
+		e.line("func check%sSSA(s *worldSSA)error{", b.suffix)
 	}
 	for _, slot := range l.private {
 		e.line("var %s [%d]%s; _=%s", slot.name(), slot.size, slot.elem, slot.name())
@@ -405,7 +375,7 @@ func (e *emitter) lower(b *body) {
 			for _, v := range g.live {
 				src := "f."
 				if e.movable(l.refs[v]) {
-					src = "s.Roots[c.Actor]."
+					src = e.rootSlot(b) + "."
 				}
 				l.decode(e, v, names[v], src+names[v])
 			}
@@ -582,7 +552,7 @@ func (e *emitter) lower(b *body) {
 				}
 				pc++
 				g := gates[pc]
-				e.line("*f=frameSSA{PC:%d,", pc)
+				e.line("*f=frame%sSSA{PC:%d,", b.suffix, pc)
 				for _, v := range g.live {
 					if !e.movable(l.refs[v]) {
 						l.save(e, v, arg(v))
@@ -590,7 +560,7 @@ func (e *emitter) lower(b *body) {
 				}
 				e.line("}")
 				if len(e.sites) > 0 {
-					e.line("s.Roots[c.Actor]=rootsSSA{")
+					e.line("%s=roots%sSSA{", e.rootSlot(b), b.suffix)
 					for _, v := range g.live {
 						if e.movable(l.refs[v]) {
 							l.save(e, v, arg(v))
@@ -612,11 +582,11 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Return:
 				if actor {
 					if len(e.sites) > 0 {
-						e.line("s.Roots[c.Actor]=rootsSSA{}")
+						e.line("%s=roots%sSSA{}", e.rootSlot(b), b.suffix)
 					}
-					e.line("*f=frameSSA{PC:-1};return")
+					e.line("*f=frame%sSSA{PC:-1};return", b.suffix)
 				} else {
-					e.line("if !%s{return st.Violation(%s)};return nil", arg(x.Results[0]), strconv.Quote(e.checkSite))
+					e.line("if !%s{return st.Violation(%s)};return nil", arg(x.Results[0]), strconv.Quote(b.site))
 				}
 			default:
 				fail(fn, ins, fmt.Sprintf("unsupported operation %T", ins))
@@ -625,16 +595,8 @@ func (e *emitter) lower(b *body) {
 	}
 	e.line("}")
 	if !actor {
-		e.checkRead = gates[0].read
-		return
+		e.checkRead |= gates[0].read
 	}
-	e.line("func accessSSA(s *worldSSA,id int)st.Access{switch s.Actors[id].PC{")
-	if len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0 {
-		for _, g := range gates {
-			e.line("case %d:return st.Access{Read:%d,Write:%d}", g.pc, g.read|collection, g.write|collection)
-		}
-	}
-	e.line("};return st.Access{Unknown:true}}")
 }
 
 func (e *emitter) machine() {
@@ -670,8 +632,8 @@ func (e *emitter) machine() {
 	if len(e.sites) > 0 {
 		e.line("st.TrackPart(j,&s.Roots)")
 	}
-	e.line(`for i:=range s.Actors{st.TrackPart(j,&s.Actors[i])}
- }}
- return m
- }`)
+	for _, b := range e.groups {
+		e.line("for i:=range s.Actors%s{st.TrackPart(j,&s.Actors%s[i])}", b.suffix, b.suffix)
+	}
+	e.line("}}; return m}")
 }

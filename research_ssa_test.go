@@ -210,6 +210,7 @@ func TestFixedSliceSSA(t *testing.T) {
 		{"Setup", "setup"}, {"Bulk", "bulk"},
 		{"Recursive", "recursive"}, {"Diamond", "diamond"}, {"Mutual", "mutual"},
 		{"Push", "push"}, {"Drop", "drop"},
+		{"Exchange", "exchange"}, {"Roles", "roles"}, {"Wide", "wide"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
@@ -223,11 +224,24 @@ func TestFixedSliceSSA(t *testing.T) {
 			checkFixedStudy(t, dir, tc.fixture, src)
 		})
 	}
-	for _, name := range []string{"Unbounded", "TooLarge", "Reinitialize", "ClearView", "MapField", "EscapeField", "SaveField", "DynamicLinks"} {
+	for _, name := range []string{"Unbounded", "TooLarge", "Reinitialize", "ClearView", "BadSecond", "MapField", "EscapeField", "SaveField", "DynamicLinks"} {
 		fn := pkg.Func(name)
 		file := filepath.Base(fn.Prog.Fset.Position(fn.Pos()).Filename)
 		if _, err := ssac.Fixed(fn); err == nil || !strings.Contains(err.Error(), file+":") {
 			t.Errorf("%s: expected source diagnostic, got %v", name, err)
 		}
 	}
+}
+
+func TestFixedRestoreSSA(t *testing.T) {
+	const dir = "examples/race"
+	fn := studyPackage(t, dir).Func("Restore")
+	if _, err := analyze(fn, ModelConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	src, err := ssac.Fixed(fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFixedStudy(t, dir, "restore", src)
 }

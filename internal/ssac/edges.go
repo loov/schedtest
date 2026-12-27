@@ -62,8 +62,8 @@ func (e *emitter) nativeType(t types.Type) string {
 // A zero-initialized array must contain nil pointers even if field
 // zero is a valid target. Store one-based field numbers in elements.
 // Registers use the usual field number or a reserved ID for nil.
-func (e *emitter) edgeCode(l *layout) {
-	e.line("const nilSSA wordSSA=%d", l.shared+len(l.private))
+func (e *emitter) edgeCode(nilID int) {
+	e.line("const nilSSA wordSSA=%d", nilID)
 	e.line(`func packSSA(a addrSSA)addrSSA{
   if a.base==nilSSA{return addrSSA{}}
   a.base++
