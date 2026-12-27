@@ -249,6 +249,41 @@ workflow count includes checks of rejection and native-only behavior.
 It is not a count of compiled Go programs. No independent corpus of
 third-party concurrent packages was measured.
 
+### How many setups can use typed snapshots?
+
+The [fixed emitter survey](../../research_coverage_test.go) built
+**22 of 997** setups that passed default model analysis on linux/amd64.
+The table above measures the general emitter with its existing runtime.
+The fixed path has much narrower coverage.
+
+| Source | Selected setups | Passed analysis | Built with fixed storage |
+| --- | ---: | ---: | ---: |
+| Examples | 14 | 14 | 2 |
+| internal/modeltest | 1,110 | 983 | 20 |
+
+The survey walks the same SSA declarations and literals as block
+generation in each package and its internal tests. It selects a single
+Scenario pointer parameter, no results, no free variables and no open
+type parameters. It uses unmodified source without per-test inputs or
+overlays. Some setups belong to negative tests or loading tests with
+empty actors. Each accepted setup must build in its own overlay with
+the old runners guarded. This measures compilation only. It gives
+no evidence of runtime agreement or the fraction of Go programs the
+backend can handle.
+
+Only Latency and PageHits built in the examples. The first rejection
+was channel storage in five setups, other shared types in six and
+multiple actor groups in one. A new storage shape may uncover another
+unsupported operation in the same setup. Re-run the survey after each
+extension to see whether it actually enables complete scenarios.
+
+```sh
+SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
+  -run '^TestStudyFixedCoverage$' .
+```
+
+### Runtime and integration
+
 The [dynamic fixture](../../internal/ssac/testdata/dynamic/program_test.go)
 compares traces, counts, failure and replay, and 110 instruction
 limits in separate processes. It exercises recursive suspension,
