@@ -114,7 +114,7 @@ func (b *branch) instruction(at ssa.Instruction) {
 	case *ssa.Store:
 		b.store(x)
 	case *ssa.UnOp:
-		if x.Op == token.MUL && !b.caseCells[x.X] {
+		if x.Op == token.MUL && b.boundCells[x.X] == nil {
 			// A later store to the same slot must not change this load.
 			if !scalar(x.Type()) {
 				fail(b.root, x, "need scalar setup load")

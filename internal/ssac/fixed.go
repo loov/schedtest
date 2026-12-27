@@ -392,8 +392,8 @@ func (s *setup) emit(ins ssa.Instruction) {
 		case *ssa.MakeClosure:
 			b.fn = c.Fn.(*ssa.Function)
 			for i, v := range c.Bindings {
-				if s.caseCells[v] {
-					s.captureCase(b, b.fn.FreeVars[i])
+				if target := s.boundCells[v]; target != nil {
+					s.capturePointer(b, b.fn.FreeVars[i], target)
 					continue
 				}
 				if r := e.records[v]; r != nil {

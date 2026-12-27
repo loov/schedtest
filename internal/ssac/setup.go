@@ -17,7 +17,8 @@ import (
 type setup struct {
 	*emitter
 	values           map[ssa.Value]ssa.Value
-	caseCells        map[ssa.Value]bool
+	boundCells       map[ssa.Value]ssa.Value
+	helpers          []*ssa.Function
 	views            setupViews
 	copies           map[ssa.Value][]ssa.Value
 	arrays           map[int]*laneArray
@@ -217,7 +218,7 @@ func (s *setup) specialize(at ssa.Instruction) {
 	var ins ssa.Instruction
 	switch x := at.(type) {
 	case *ssa.Alloc:
-		if s.caseCells[x] {
+		if s.boundCells[x] != nil {
 			s.values[x] = x
 			return
 		}
@@ -277,14 +278,14 @@ func (s *setup) specialize(at ssa.Instruction) {
 		c := *x
 		ins = &c
 	case *ssa.Store:
-		if s.caseCells[x.Addr] {
+		if s.boundCells[x.Addr] != nil {
 			return
 		}
 		c := *x
 		ins = &c
 	case *ssa.UnOp:
-		if s.caseCells[x.X] {
-			s.values[x] = s.root.Params[1]
+		if target := s.boundCells[x.X]; target != nil {
+			s.values[x] = target
 			return
 		}
 		c := *x
@@ -300,6 +301,9 @@ func (s *setup) specialize(at ssa.Instruction) {
 	}
 	for _, arg := range ins.Operands(nil) {
 		*arg = s.value(at, *arg)
+	}
+	if call, ok := ins.(*ssa.Call); ok && s.setupHelper(at.(*ssa.Call), call.Call.Args) {
+		return
 	}
 	if v, ok := at.(ssa.Value); ok {
 		if c := s.fold(ins); c != nil {

@@ -86,13 +86,13 @@ func (s *setup) bindCase(param *ssa.Parameter) {
 		s.fields[param] = r.slot
 	}
 	s.storeCase(nil, param, &caseValue{param, t, "(*inputSSA)"})
-	s.caseCells = map[ssa.Value]bool{}
-	s.bindPointer(param)
+	s.boundCells = map[ssa.Value]ssa.Value{}
+	s.bindPointer(param, param)
 }
 
 // Follow copies through captured variables only while each variable
 // has one dominating initializer and no stores through another path.
-func (s *setup) bindPointer(value ssa.Value) {
+func (s *setup) bindPointer(value, target ssa.Value) {
 	for _, use := range *value.Referrers() {
 		init, ok := use.(*ssa.Store)
 		if !ok || init.Val != value {
@@ -100,12 +100,12 @@ func (s *setup) bindPointer(value ssa.Value) {
 		}
 		cell, ok := init.Addr.(*ssa.Alloc)
 		if !ok {
-			fail(s.root, init, "escaping case pointer")
+			fail(s.root, init, "escaping setup pointer")
 		}
-		if s.caseCells[cell] {
+		if s.boundCells[cell] != nil {
 			continue
 		}
-		s.caseCells[cell] = true
+		s.boundCells[cell] = target
 		for _, user := range *cell.Referrers() {
 			if user == init {
 				continue
@@ -115,15 +115,15 @@ func (s *setup) bindPointer(value ssa.Value) {
 				continue
 			case *ssa.UnOp:
 				if x.Op != token.MUL {
-					fail(s.root, user, "unsupported case pointer load")
+					fail(s.root, user, "unsupported setup pointer load")
 				}
-				s.bindPointer(x)
+				s.bindPointer(x, target)
 			case *ssa.MakeClosure:
 			default:
-				fail(s.root, user, "mutable or escaping case pointer")
+				fail(s.root, user, "mutable or escaping setup pointer")
 			}
 			if !before(init, user) {
-				fail(s.root, user, "case pointer used before initialization")
+				fail(s.root, user, "setup pointer used before initialization")
 			}
 		}
 	}
@@ -177,21 +177,20 @@ func (init initialValue) expression() string {
 
 // A captured pointer variable adds a level of indirection. Only fold
 // loads of that variable, leaving all reads and writes to its target.
-func (s *setup) captureCase(b *body, free *ssa.FreeVar) {
-	param := s.root.Params[1]
+func (s *setup) capturePointer(b *body, free *ssa.FreeVar, target ssa.Value) {
 	for _, user := range *free.Referrers() {
 		if _, debug := user.(*ssa.DebugRef); debug {
 			continue
 		}
 		load, ok := user.(*ssa.UnOp)
 		if !ok || load.Op != token.MUL {
-			fail(b.fn, user, "mutable or escaping case pointer")
+			fail(b.fn, user, "mutable or escaping setup pointer")
 		}
 		b.omit[load] = true
-		if r := s.records[param]; r != nil {
+		if r := s.records[target]; r != nil {
 			b.records[load] = r
 		} else {
-			b.captures[load] = s.fields[param]
+			b.captures[load] = s.fields[target]
 		}
 	}
 }

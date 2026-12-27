@@ -1,0 +1,65 @@
+package ssac
+
+import (
+	"go/types"
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// Expand straight-line setup functions that receive the scenario.
+// Check the original call target, even if specialization has resolved
+// a function value. Only a direct call can enter a setup helper.
+func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
+	fn, ok := at.Call.Value.(*ssa.Function)
+	if !ok || len(args) == 0 || args[0] != s.root.Params[0] || fn.Signature.Recv() != nil {
+		return false
+	}
+	decl := fn
+	if origin := fn.Origin(); origin != nil {
+		decl = origin
+	}
+	if decl.Pkg != s.root.Pkg || decl.Parent() != nil {
+		return false
+	}
+	if len(fn.Blocks) != 1 || len(fn.FreeVars) != 0 || len(fn.Params) != len(args) ||
+		fn.Signature.Results().Len() != 0 || fn.Signature.Variadic() || s.intrinsic == nil || s.intrinsic(fn) {
+		fail(s.root, at, "need a direct straight-line setup helper")
+	}
+	if fn == s.root || slices.Contains(s.helpers, fn) || len(s.helpers) == 32 {
+		fail(s.root, at, "recursive or deep setup helper call")
+	}
+	ins := fn.Blocks[0].Instrs
+	if _, ok := ins[len(ins)-1].(*ssa.Return); !ok {
+		fail(s.root, at, "setup helper must return normally")
+	}
+	s.charge(at, len(ins))
+
+	// Each call binds the same SSA parameters and capture cells to a
+	// fresh set of arguments. Only the resulting storage and registrations
+	// survive the return to the caller.
+	values, cells := s.values, s.boundCells
+	s.values = map[ssa.Value]ssa.Value{fn.Params[0]: args[0]}
+	s.boundCells = map[ssa.Value]ssa.Value{}
+	for i, arg := range args[1:] {
+		p := fn.Params[i+1]
+		s.values[p] = arg
+		if scalar(p.Type()) {
+			continue
+		}
+		_, slot := s.fields[arg]
+		if _, ptr := types.Unalias(p.Type()).(*types.Pointer); !ptr || !slot && s.records[arg] == nil {
+			fail(s.root, at, "need scalar or known storage for setup helper argument")
+		}
+		s.bindPointer(p, arg)
+	}
+	s.helpers = append(s.helpers, fn)
+	for _, x := range ins[:len(ins)-1] {
+		if _, debug := x.(*ssa.DebugRef); !debug {
+			s.specialize(x)
+		}
+	}
+	s.helpers = s.helpers[:len(s.helpers)-1]
+	s.values, s.boundCells = values, cells
+	return true
+}
