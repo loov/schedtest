@@ -34,6 +34,23 @@ func (b *body) shareRecursion(l *layout) {
 			l.refs[slot] = bases
 		}
 	}
+	// All recursive returns land in the same register. A callee may
+	// return a different parameter at each depth, even when its caller
+	// consumes that pointer and returns an unrelated address.
+	for i, slot := range b.merges[stack.inner.landing] {
+		if elementPointer(slot.Type()) {
+			var bases origins
+			for _, c := range b.calls[:len(b.calls)-1] {
+				bases.include(l.refs[b.merges[c.landing][i]])
+			}
+			l.refs[slot] = bases
+			for v, result := range b.results {
+				if result == slot {
+					l.refs[v] = bases
+				}
+			}
+		}
+	}
 	b.stack = stack
 	b.shared = make(map[*ssa.BasicBlock]*ssa.BasicBlock)
 	for _, c := range b.calls[:len(b.calls)-1] {

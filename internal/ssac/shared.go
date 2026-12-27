@@ -27,8 +27,13 @@ func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value) bool {
 		arg, ok := v.(*ssa.Parameter)
 		return ok && elementPointer(arg.Type()) && slices.Contains(fn.Params[1:], arg)
 	}
-	for v := range fn.Signature.Results().Variables() {
-		if !scalar(v.Type()) {
+	address := func(v ssa.Value) bool {
+		call, ok := v.(*ssa.Call)
+		return parameter(v) || ok && call.Call.Value == fn && elementPointer(call.Type())
+	}
+	results := fn.Signature.Results()
+	for v := range results.Variables() {
+		if !scalar(v.Type()) && !(pointers && results.Len() == 1 && elementPointer(v.Type())) {
 			return false
 		}
 	}
@@ -36,13 +41,19 @@ func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value) bool {
 	for _, block := range fn.Blocks {
 		for _, ins := range block.Instrs {
 			switch x := ins.(type) {
-			case *ssa.DebugRef, *ssa.BinOp, *ssa.Convert, *ssa.Phi, *ssa.If, *ssa.Jump, *ssa.Return:
+			case *ssa.DebugRef, *ssa.BinOp, *ssa.Convert, *ssa.Phi, *ssa.If, *ssa.Jump:
+			case *ssa.Return:
+				for _, v := range x.Results {
+					if elementPointer(v.Type()) && !address(v) {
+						return false
+					}
+				}
 			case *ssa.UnOp:
-				if x.Op != token.MUL || !parameter(x.X) {
+				if x.Op != token.MUL || !address(x.X) {
 					return false
 				}
 			case *ssa.Store:
-				if !parameter(x.Addr) {
+				if !address(x.Addr) {
 					return false
 				}
 			case *ssa.Extract:

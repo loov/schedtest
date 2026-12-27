@@ -129,6 +129,16 @@ func (e *emitter) layout(b *body) *layout {
 	}
 	for _, ins := range b.code {
 		source := func(v ssa.Value) origins {
+			// A return may forward a frame parameter before the
+			// shared registers have been assigned. Follow the actual
+			// argument of this invocation back to its original index.
+			for {
+				slot, ok := v.(*returnSlot)
+				if !ok || !indexedAddress(slot) {
+					break
+				}
+				v = slot.inputs[0]
+			}
 			if id, ok := l.scalars[v]; ok {
 				return origins{[]int{id}, 1, 1}
 			}
