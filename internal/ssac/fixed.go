@@ -26,6 +26,8 @@ type emitter struct {
 	assertions     bool
 	panics         bool
 	mutexes        map[int]bool
+	tryLocks       bool
+	tryWriter      bool
 	waitBudget     map[int]int
 	conditions     map[int]*condition
 	channels       map[int]*channel
@@ -72,6 +74,7 @@ type body struct {
 	closeGate   *ssa.Call
 	atomic      map[ssa.Instruction]*atomicOp
 	mutex       map[ssa.Instruction]*mutexOp
+	unlockGaps  bool
 	wait        map[ssa.Instruction]*waitOp
 	cond        map[ssa.Instruction]*condOp
 	laneMutex   map[ssa.Instruction]bool
@@ -146,6 +149,15 @@ func Fixed(root, invariant *ssa.Function, intrinsic func(*ssa.Function) bool, al
 	for _, b := range e.checks {
 		e.flow(b)
 	}
+	// A try-lock in a later group can add pauses to earlier groups.
+	// Decide which releases suspend before computing live registers.
+	for _, b := range e.groups {
+		e.planUnlocks(b)
+		b.liveness()
+	}
+	for _, b := range e.checks {
+		b.liveness()
+	}
 	e.planViews()
 	for _, b := range e.groups {
 		e.planBody(b)
@@ -175,7 +187,11 @@ func Fixed(root, invariant *ssa.Function, intrinsic func(*ssa.Function) bool, al
 			continue
 		}
 		if isRWMutex(t) {
-			e.line("W%d struct{readers,writer int}", i)
+			if e.tryWriter {
+				e.line("W%d struct{readers,writer,pending int}", i)
+			} else {
+				e.line("W%d struct{readers,writer int}", i)
+			}
 			continue
 		}
 		if e.mutexes[i] {
@@ -471,6 +487,7 @@ type gate struct {
 	live        []ssa.Value
 	slots       []ssa.Value
 	arrays      []int
+	bypass      map[int]bool
 	read, write uint64
 }
 
@@ -553,7 +570,10 @@ func (e *emitter) planBody(b *body) {
 				if op := b.atomic[ins]; op != nil && op.kind == "Store" {
 					continue
 				}
-				if b.cond[ins] != nil || b.wait[ins] != nil || signalReceive(v) || b.index[v] || b.channels[v] != nil || b.laneMutex[ins] || b.mutex[ins] != nil {
+				if op := b.mutex[ins]; op != nil && !op.try {
+					continue
+				}
+				if b.cond[ins] != nil || b.wait[ins] != nil || signalReceive(v) || b.index[v] || b.channels[v] != nil || b.laneMutex[ins] {
 					continue
 				}
 				if call, ok := v.(*ssa.Call); ok && builtin(call) != "" {
@@ -644,6 +664,9 @@ func (e *emitter) lower(b *body) {
 		}
 	}
 	if actor {
+		if b.unlockGaps {
+			e.line("var acted bool")
+		}
 		if b.closeGate != nil {
 			// Resuming a handoff starts a fresh step. A send that
 			// commits here has acted, so the model parks before close.
@@ -775,6 +798,9 @@ func (e *emitter) lower(b *body) {
 				}
 				seg.flush(gates)
 				pc++
+				if op := b.mutex[ins]; op != nil && op.release {
+					gates[pc].bypass = seg.active
+				}
 				seg.active = map[int]bool{pc: true}
 				g := gates[pc]
 				if ins == b.closeGate {
@@ -807,7 +833,11 @@ func (e *emitter) lower(b *body) {
 				if g.comm != nil {
 					e.parkChannel(g.comm, arg)
 				}
-				e.line("return;G%d:", pc)
+				if op := b.mutex[ins]; op != nil && op.release {
+					e.line("if acted{return};G%d:", pc)
+				} else {
+					e.line("return;G%d:", pc)
+				}
 				if b.laneMutex[ins] {
 					continue
 				}
@@ -818,7 +848,14 @@ func (e *emitter) lower(b *body) {
 				} else if op := b.wait[ins]; op != nil {
 					seg.effects.read |= 1 << op.field
 				} else if op := b.mutex[ins]; op != nil {
-					e.acquireMutex(&seg.effects, op)
+					switch {
+					case op.try:
+						e.tryMutex(&seg.effects, op, arg(ins.(*ssa.Call)))
+					case op.release:
+						e.releaseMutex(&seg.effects, op)
+					default:
+						e.acquireMutex(&seg.effects, op)
+					}
 				} else if ins == b.closeGate {
 					e.line("s.W%d.Closed=true", b.builtins[b.closeGate].id)
 				} else if g.comm != nil {
@@ -830,6 +867,11 @@ func (e *emitter) lower(b *body) {
 					} else {
 						e.line("%s=true", arg(x))
 					}
+					// Step and Choose start a fresh step with no visible act.
+					continue
+				}
+				if b.unlockGaps {
+					e.line("acted=true")
 				}
 				continue
 			}
@@ -845,6 +887,9 @@ func (e *emitter) lower(b *body) {
 				seg.effects.read |= 1 << op.field
 				seg.effects.write |= 1 << op.field
 				e.line("s.W%d--", op.field)
+				if b.unlockGaps {
+					e.line("if s.W%d==0{acted=true}", op.field)
+				}
 				continue
 			}
 			switch x := ins.(type) {
@@ -967,6 +1012,9 @@ func (e *emitter) lower(b *body) {
 					switch builtin(x) {
 					case "len":
 						e.line("%s=int(s.W%d.N)", arg(x), ch.id)
+						if b.unlockGaps {
+							e.line("acted=true")
+						}
 					case "cap":
 						e.line("%s=%d", arg(x), ch.capacity)
 					case "close":
@@ -995,6 +1043,15 @@ func (e *emitter) lower(b *body) {
 		seg.flush(gates)
 	}
 	e.line("}")
+	// A skipped release gate runs the rest of its segment under the
+	// preceding PC. Locks with conditional gaps only occur in acyclic
+	// bodies, so a reverse walk also covers consecutive releases.
+	for _, g := range slices.Backward(gates) {
+		for prev := range g.bypass {
+			gates[prev].read |= g.read
+			gates[prev].write |= g.write
+		}
+	}
 	if !actor {
 		e.checkRead |= gates[0].read
 	}

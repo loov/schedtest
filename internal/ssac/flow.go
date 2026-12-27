@@ -33,7 +33,6 @@ func (e *emitter) flow(b *body) {
 	e.planWaitGroups(b)
 	b.expandDefers()
 	b.checkLocks()
-	b.liveness()
 }
 
 // A phi operand is a use on one incoming edge. Treating every
@@ -116,7 +115,10 @@ func (b *body) liveness() {
 				if op := b.wait[ins]; op != nil && op.done {
 					continue
 				}
-				if op := b.mutex[ins]; op != nil && op.release {
+				if op := b.mutex[ins]; op != nil {
+					if !op.release || b.unlockGaps {
+						b.live[ins] = maps.Clone(live)
+					}
 					continue
 				}
 				if x, call := ins.(*ssa.Call); b.comm[ins] != nil || call && b.leaves[x] == "" && (builtin(x) == "" || x == b.closeGate) {

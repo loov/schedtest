@@ -1,6 +1,7 @@
 package ssac
 
 import (
+	"go/token"
 	"go/types"
 	"maps"
 
@@ -19,6 +20,7 @@ type mutexOp struct {
 	field   int
 	mode    lockMode
 	release bool
+	try     bool
 }
 
 // Recognize the standard declaration, including type aliases. A
@@ -38,7 +40,6 @@ func syncType(t types.Type, name string) bool {
 }
 
 // Only direct locking operations may use a captured mutex address.
-// In particular TryLock would expose intermediate writer phases.
 func (e *emitter) planMutexes(b *body) {
 	if len(e.mutexes) == 0 {
 		return
@@ -72,11 +73,69 @@ func (e *emitter) planMutexes(b *body) {
 				op.mode = readLock
 			case op.mode == writeLock && (direct || deferred) && method(call, v, "RUnlock"):
 				op.mode, op.release = readLock, true
+			case direct && method(call, v, "TryLock"):
+				op.try = true
+				e.tryLocks = true
+				e.tryWriter = e.tryWriter || op.mode == writeLock
+			case direct && op.mode == writeLock && method(call, v, "TryRLock"):
+				op.try, op.mode = true, readLock
+				e.tryLocks = true
 			default:
 				fail(b.fn, use, "unsupported mutex method")
 			}
 			b.mutex[call] = op
 		}
+	}
+}
+
+// A try-lock proves ownership only on its success edge. Require the
+// branch to test the result in the same expanded block, with no
+// intervening operation on this lock. Testing a saved result again
+// after releasing the lock must not restore ownership.
+func (b *body) trySuccess(pred, next *ssa.BasicBlock) *mutexOp {
+	if len(pred.Succs) != 2 || pred.Succs[0] == pred.Succs[1] {
+		return nil
+	}
+	branch, ok := pred.Instrs[len(pred.Instrs)-1].(*ssa.If)
+	if !ok {
+		return nil
+	}
+	v := branch.Cond
+	success := pred.Succs[0] == next
+	for {
+		if u, ok := v.(*ssa.UnOp); ok && u.Op == token.NOT {
+			v, success = u.X, !success
+		} else if result := b.results[v]; result != nil {
+			v = result
+		} else {
+			break
+		}
+	}
+	call, ok := v.(*ssa.Call)
+	if !ok || !success {
+		return nil
+	}
+	op := b.mutex[call]
+	if op == nil || !op.try {
+		return nil
+	}
+	for i := len(pred.Instrs) - 2; i >= 0; i-- {
+		ins := pred.Instrs[i]
+		if ins == call {
+			return op
+		}
+		if other := b.mutex[ins]; other != nil && other.field == op.field {
+			break
+		}
+	}
+	return nil
+}
+
+func (op *mutexOp) hold(held map[int]int) {
+	if op.mode == readLock {
+		held[op.field]++
+	} else {
+		held[op.field] = -1
 	}
 }
 
@@ -107,13 +166,18 @@ func (b *body) checkLocks() {
 				continue
 			}
 			clean = clean && quiet[pred]
+			in := exit[pred]
+			if op := b.trySuccess(pred, block); op != nil {
+				in = maps.Clone(in)
+				op.hold(in)
+			}
 			if first {
 				first = false
-				held = maps.Clone(exit[pred])
+				held = maps.Clone(in)
 				continue
 			}
 			for id, n := range held {
-				m := exit[pred][id]
+				m := in[id]
 				if n > 0 && m > 0 {
 					held[id] = min(n, m)
 				} else if m != n {
@@ -132,7 +196,7 @@ func (b *body) checkLocks() {
 				}
 			}
 			op := b.mutex[ins]
-			if op == nil {
+			if op == nil || op.try {
 				continue
 			}
 			switch {
@@ -146,10 +210,8 @@ func (b *body) checkLocks() {
 					fail(b.fn, ins, "unlock without a matching lock on every path")
 				}
 				delete(held, op.field)
-			case op.mode == readLock:
-				held[op.field]++
 			default:
-				held[op.field] = -1
+				op.hold(held)
 			}
 		}
 		exit[block] = held
@@ -158,6 +220,19 @@ func (b *body) checkLocks() {
 }
 
 func (op *mutexOp) label() string {
+	if op.try {
+		return "try lock"
+	}
+	if op.release {
+		switch op.mode {
+		case readLock:
+			return "RWMutex.RUnlock"
+		case writeLock:
+			return "RWMutex.Unlock"
+		default:
+			return "Mutex.Unlock"
+		}
+	}
 	switch op.mode {
 	case readLock:
 		return "RWMutex.RLock"
@@ -174,6 +249,16 @@ func (op *mutexOp) label() string {
 // writer is zero when free, actor ID + 1 when announced, -1 when held.
 func (e *emitter) offerMutex(g gate, op *mutexOp) {
 	e.line("case %d:", g.pc)
+	if e.tryWriter && op.mode == writeLock {
+		e.line("if s.W%d.pending==id+1 || s.W%d.pending==-(id+1){return %q,1}", op.field, op.field, "RWMutex.writer")
+		if !op.try && !op.release {
+			e.line("if s.W%d.pending!=0{return %q,0}", op.field, g.label)
+		}
+	}
+	if op.try || op.release {
+		e.line("return %q,1", g.label)
+		return
+	}
 	switch op.mode {
 	case readLock:
 		e.line("if s.W%d.writer==0{return %q,1}", op.field, g.label)
@@ -192,6 +277,10 @@ func (e *emitter) acquireMutex(g *gate, op *mutexOp) {
 	case readLock:
 		e.line("s.W%d.readers++", op.field)
 	case writeLock:
+		if e.tryWriter {
+			e.line("if s.W%d.writer==0 && s.W%d.pending==0{s.W%d.pending=c.Actor+1;return}", op.field, op.field, op.field)
+			e.line("s.W%d.pending=0", op.field)
+		}
 		e.line("if s.W%d.readers!=0{s.W%d.writer=c.Actor+1;return}", op.field, op.field)
 		e.line("s.W%d.writer=-1", op.field)
 	default:
@@ -206,6 +295,12 @@ func (e *emitter) releaseMutex(g *gate, op *mutexOp) {
 		g.read |= 1 << op.field
 		e.line("s.W%d.readers--", op.field)
 	case writeLock:
+		if e.tryWriter {
+			g.read |= 1 << op.field
+			e.line("if s.W%d.pending==0{s.W%d.writer=0;s.W%d.pending=-(c.Actor+1);return}", op.field, op.field, op.field)
+			e.line("s.W%d.pending=0", op.field)
+			return
+		}
 		e.line("s.W%d.writer=0", op.field)
 	default:
 		e.line("s.W%d=false", op.field)
