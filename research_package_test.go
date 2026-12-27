@@ -88,6 +88,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	run("nonblocking-select", "TestNonblockingSelect", "default", "", "pass")
 	run("select-park", "TestSelectCannotPark", "default", "", "pass")
 	run("buffered-handoff", "TestBufferedHandoff", "default", "empty,full", "pass")
+	run("channel-wait", "TestChannelWaitHistory", "default,Schedule=0,0,1,2,2", "capacity=1,2", "expected-violation")
 	run("eventually", "TestEventually", "default", "target=0..3", "expected-violation")
 	run("mutable-global", "TestMutableGlobalRace", "default", "", "expected-violation")
 	run("script-predicates", "TestScriptPredicates", "default", "", "pass")
@@ -122,11 +123,6 @@ func TestStudyFixedPackage(t *testing.T) {
 		"queued_writers", "try_behind_writer",
 	} {
 		run("semantics", "TestSemantics/"+row, "default,Exhaustive", row, "pass")
-	}
-	// Keep reproductions of known execution gaps. Run them with
-	// SCHEDTEST_STUDY_PACKAGE=gaps and keep every original assertion.
-	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "gaps" {
-		run("channel-wait", "TestChannelWaitHistory", "default,Schedule=0,0,1,2,2", "capacity=1,2", "expected-violation")
 	}
 }
 
