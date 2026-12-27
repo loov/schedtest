@@ -21,3 +21,9 @@ func TestFixedElementArgSSA(t *testing.T) {
 		checkFixedGraph(t, model, fn, 8, 12, 5, 6)
 	})
 }
+
+func TestFixedRebindElementSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	checkFixedGraph(t, dir, studyPackage(t, dir).Func("RebindElement"), 8, 8, 3, 3)
+	studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(CaseArguments|StructShared)$", ".")
+}

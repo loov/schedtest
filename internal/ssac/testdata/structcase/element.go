@@ -47,3 +47,22 @@ func EscapeElementArg(s *st.Scenario) {
 	data := []int{1, 2}
 	s.Go("actor", func(*st.Actor) { *reveal(&data[0])++ })
 }
+
+// An append between argument evaluation and the helper's store
+// replaces the slice backing. Both aliases must still update the
+// element chosen at entry, even after resuming from another snapshot.
+func RebindElement(s *st.Scenario) {
+	data := []int{1}
+	original := data
+	s.Go("actor", func(a *st.Actor) {
+		p := &data[0]
+		forwardAdjust(a, p)
+		if *p != 4 {
+			panic("stale address")
+		}
+	})
+	s.Go("grow", func(*st.Actor) { data = append(data, 9) })
+	// If the helper writes the original array, the copy can lag
+	// behind it. SharedMemory can copy even before the first write.
+	s.Invariant(func() bool { return original[0] == 1 || data[0] <= original[0] })
+}
