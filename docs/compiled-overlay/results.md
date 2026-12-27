@@ -429,6 +429,16 @@ fusedUnlock, fusedDeferredUnlock, fusedWriteUnlock and fusedReadUnlock.
 tryBehindWriter. Across these five setups the compiled backend agrees
 with both model modes on all 18,045 schedules.
 
+Of the 891 remaining setups, 80 first stopped at the straight-line
+restriction on setup helpers. All 80 calls go to just two helpers.
+[laneIndexUse](../../internal/modeltest/lanes_test.go) accounts for
+41 and passes the worker index and slots to a callback after a pause.
+[laneRead](../../internal/modeltest/lanes_refs_test.go) accounts for
+39 and lets a separate actor read the slots through callbacks. Both
+register workers in a loop. Even after expanding the loop, the
+[symmetry check](lanes.md#what-makes-a-worker-interchangeable) would
+need to account for callbacks that distinguish worker positions.
+
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
   -run '^TestStudyFixedCoverage$' .
