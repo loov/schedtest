@@ -18,9 +18,10 @@ same step. An actor can suspend while holding several locks.
 For each unlock, the compiler proves the same actor acquired the lock
 on every incoming path. Registering a deferred unlock consumes that
 proof so a second unlock fails compilation. Every path to a join must
-have the same ordered list of pending releases. This lets the compiler
-emit the releases in reverse order on normal returns without storing
-a defer stack. The subset excludes cross-actor releases, TryLock,
+have the same ordered list of pending calls. The compiler
+[expands those calls](../../internal/ssac/defer.go) in reverse order
+on return and panic. A [deferred atomic store](atomics.md) can pause
+before or after a release without a runtime defer stack. The subset excludes cross-actor releases, TryLock,
 indirect calls, deferred closures and general panic unwinding.
 The [scalar panic tests](control.md#panic-replay) cover the direct
 deferred unlock case on a failing path.

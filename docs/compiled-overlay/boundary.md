@@ -141,7 +141,10 @@ miss it runs `go test -c` with that overlay and the private
 the same binary. The parent keeps the executable bytes until the
 package process exits and gives each test its own temporary copy.
 This costs one executable in memory and one child launch per selected
-test.
+test. On Unix a concurrent fork can briefly hold the copy open for
+writing. The [launcher](../../internal/proctree/binary_unix.go) retries
+a busy executable only if the child has yet to start. Cancellation
+ends the wait. Once started, a failing child reports its own result.
 
 [Registration](../../boundary_child.go) uses the source file and line.
 Keep each scenario on its own line. The child recognizes absolute and

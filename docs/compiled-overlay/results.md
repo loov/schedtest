@@ -44,6 +44,11 @@ modes. Two of the scenarios also match generated plans on every
 transition. Both meet the proposed timing target with copied and
 compact storage. Copying Reset costs 19% more bytes than its plan.
 
+The [atomic study](atomics.md) compares a two-actor counter with a
+generated plan. Both explore the same 48 transitions. The SSA search
+took 6.34% less time with copied snapshots and 7.86% less with compact
+snapshots.
+
 The [loop study](control.md) runs six 2,048-iteration workloads with
 typed snapshots. Search time fell 53–97% from the region overlay.
 The study also checks state merges across pauses in loops and the
@@ -320,14 +325,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**77 of 997** setups that passed default model analysis on linux/amd64.
+**81 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 68 |
+| internal/modeltest | 1,110 | 983 | 72 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -376,6 +381,11 @@ and TestClosureRelocation. Both agree with the default model and
 Interpret on every prefix. All 75 previously built setups still build.
 The general emitter and its corpus counts are unchanged by this work.
 
+The [atomic study](atomics.md) at ce106817 retained all 77 builds and
+added TestAtomic, TestNativeProjection, the atomic case of
+TestOperandOrderActors and fusedSend. The compiled machine can run
+the scenario in TestNativeProjection. Native replay still needs the model.
+
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
   -run '^TestStudyFixedCoverage$' .
@@ -383,16 +393,18 @@ SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
 
 ### How many setups with inputs can compile?
 
-The [case input survey](../../research_coverage_test.go) at e5218a6f
+The [case input survey](../../research_coverage_test.go) at ce106817
 found 173 closed, nonvariadic two-parameter setups in the same packages
-on linux/amd64. Of the 168 that passed default analysis, **8 built with
-fixed storage**. All eight came from internal/modeltest. The seven from
+on linux/amd64. Of the 168 that passed default analysis, **9 built with
+fixed storage**. All nine came from internal/modeltest. The seven from
 9f81656a still build, including addTwo, a pointer case with an array
-and an invariant. The new one is the inline setup in TestCases that
-uses the input as its worker count. None of the 37 analyzed multi-block
-setups built. Those include 36 in internal/modeltest and the dining
-philosophers example, which uses an array of mutexes and an optional
-channel with input-dependent capacity.
+and an invariant. The inline setup in TestCases added an input-dependent
+worker count at e5218a6f. Scalar atomics added publish, which uses
+a boolean input to select correct or early publication.
+
+None of the 37 analyzed multi-block setups built. Those include 36
+in internal/modeltest and the dining philosophers example, which uses
+an array of mutexes and an optional channel with input-dependent capacity.
 
 The survey logs the setup block count with each rejection. Of those
 37 setups, three stopped inside an input-dependent branch. The branches
