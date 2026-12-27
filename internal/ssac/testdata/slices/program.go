@@ -82,3 +82,45 @@ func Offset(s *st.Scenario) {
 		data[0] = cap(tail)
 	})
 }
+
+// Capture shares setup views between the actor group and the invariant.
+// The slice headers stay constant while their elements change.
+func Capture(s *st.Scenario) {
+	var data [4]int
+	p := &data[1]
+	view := data[1:2:4]
+	buf := make([]int, 2)
+	s.Group("worker", 2, func(a *st.Actor) {
+		n := a.Choose("capacity", 2)
+		before := view[: 1 : 1+n]
+		a.Step("add")
+		after := append(before, *p+1)
+		buf[n]++
+		a.Step("observe")
+		*p += after[1]
+		data[0] += buf[n]
+	})
+	s.Invariant(func() bool { return buf[0]+buf[1] <= 2 })
+}
+
+// Observe uses the setup view only in the invariant. Its offset is
+// larger than the largest address needed by the actors.
+func Observe(s *st.Scenario) {
+	var data [257]int
+	tail := data[256:]
+	p := &tail[0]
+	s.Group("writer", 2, func(*st.Actor) { data[256]++ })
+	s.Invariant(func() bool { return *p+tail[0] <= 4 })
+}
+
+func Reassign(s *st.Scenario) {
+	buf := make([]int, 0, 2)
+	s.Go("writer", func(*st.Actor) { buf = append(buf, 1) })
+}
+
+func Reinitialize(s *st.Scenario) {
+	var data [3]int
+	p := &data[0]
+	s.Go("writer", func(*st.Actor) { *p = 4 })
+	p = &data[1]
+}

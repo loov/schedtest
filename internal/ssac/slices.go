@@ -32,6 +32,7 @@ type origins struct {
 
 type layout struct {
 	shared  int
+	largest int
 	refs    map[ssa.Value]origins
 	alloc   map[ssa.Value]backing
 	private []backing
@@ -46,12 +47,17 @@ func builtin(c *ssa.Call) string {
 
 func (e *emitter) layout(b *body) *layout {
 	l := &layout{shared: len(e.types), refs: map[ssa.Value]origins{}, alloc: map[ssa.Value]backing{}}
-	if b != e.actor {
+	for _, t := range e.types {
+		if a, ok := t.(*types.Array); ok {
+			l.largest = max(l.largest, int(a.Len()))
+		}
+	}
+	if b != e.actor && len(b.views) == 0 {
 		return l
 	}
 	// Leave the scalar and constant-array fast path alone unless the
 	// actor needs references in its registers.
-	enabled := false
+	enabled := len(b.views) > 0
 	for _, ins := range b.fn.Blocks[0].Instrs {
 		switch x := ins.(type) {
 		case *ssa.Alloc, *ssa.Slice, *ssa.MakeSlice:
@@ -101,6 +107,10 @@ func (e *emitter) layout(b *body) *layout {
 			}
 		}
 		switch x := ins.(type) {
+		case *ssa.UnOp:
+			if r, ok := b.views[x.X]; ok {
+				l.refs[x] = origins{slots: []int{r.field}, bound: r.limit - r.low, length: r.high - r.low}
+			}
 		case *ssa.Alloc:
 			a, ok := x.Type().(*types.Pointer).Elem().(*types.Array)
 			if !ok {
@@ -141,6 +151,9 @@ func (e *emitter) layout(b *body) *layout {
 			args := x.Call.Args
 			switch builtin(x) {
 			case "append", "copy":
+				if b != e.actor {
+					fail(b.fn, x, "mutation in invariant")
+				}
 				if len(args) != 2 {
 					fail(b.fn, x, "expected two slice operands")
 				}
@@ -189,7 +202,7 @@ func staticIndex(v ssa.Value) (int, bool) {
 // subslice. Include the one-past-end position of a zero-length slice,
 // every backing ID and the shared/private cutoff used by the journal.
 func (l *layout) word() string {
-	largest := l.shared + len(l.private)
+	largest := max(l.largest, l.shared+len(l.private))
 	for _, r := range l.refs {
 		largest = max(largest, r.bound)
 	}

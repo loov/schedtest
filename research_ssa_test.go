@@ -195,7 +195,10 @@ func guardRunners(t *testing.T, over map[string]string) {
 func TestFixedSliceSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/slices"
 	pkg := studyPackage(t, dir)
-	for _, tc := range []struct{ name, fixture string }{{"Grow", "slices"}, {"Overlap", "overlap"}, {"Direct", "direct"}, {"Offset", "offset"}} {
+	for _, tc := range []struct{ name, fixture string }{
+		{"Grow", "slices"}, {"Overlap", "overlap"}, {"Direct", "direct"},
+		{"Offset", "offset"}, {"Capture", "capture"}, {"Observe", "observe"},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			if _, err := analyze(fn, ModelConfig{}); err != nil {
@@ -208,7 +211,9 @@ func TestFixedSliceSSA(t *testing.T) {
 			checkFixedStudy(t, dir, tc.fixture, src)
 		})
 	}
-	if _, err := ssac.Fixed(pkg.Func("Unbounded")); err == nil || !strings.Contains(err.Error(), "program.go:") {
-		t.Fatalf("expected unbounded allocation diagnostic, got %v", err)
+	for _, name := range []string{"Unbounded", "Reassign", "Reinitialize"} {
+		if _, err := ssac.Fixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			t.Errorf("%s: expected source diagnostic, got %v", name, err)
+		}
 	}
 }

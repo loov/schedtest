@@ -31,6 +31,7 @@ type emitter struct {
 type body struct {
 	fn       *ssa.Function
 	captures map[ssa.Value]int
+	views    map[ssa.Value]setupView
 }
 
 func (e *emitter) line(s string, args ...any) { fmt.Fprintf(&e.Builder, s+"\n", args...) }
@@ -106,27 +107,44 @@ func (e *emitter) setup() {
 	if len(fn.Blocks) != 1 || len(fn.Params) != 1 || len(fn.FreeVars) != 0 {
 		fail(fn, nil, "need straight-line setup")
 	}
+	views := setupViews{values: map[ssa.Value]setupView{}, cells: map[ssa.Value]setupView{}}
 	for _, ins := range fn.Blocks[0].Instrs {
 		switch x := ins.(type) {
 		case *ssa.DebugRef, *ssa.MakeClosure, *ssa.Return:
 		case *ssa.Alloc:
 			t := x.Type().(*types.Pointer).Elem()
+			switch t := t.(type) {
+			case *types.Pointer:
+				if scalar(t.Elem()) {
+					continue
+				}
+			case *types.Slice:
+				if scalar(t.Elem()) {
+					continue
+				}
+			}
 			a, ok := t.(*types.Array)
 			if !scalar(t) && (!ok || a.Len() == 0 || !scalar(a.Elem())) {
 				fail(fn, x, "unsupported shared type "+t.String())
 			}
 			e.fields[x] = len(e.types)
 			e.types = append(e.types, t)
+		case *ssa.UnOp, *ssa.IndexAddr, *ssa.Slice, *ssa.Store:
+			e.viewInstruction(&views, ins)
 		case *ssa.Call:
 			args := x.Call.Args
 			if len(args) < 2 {
 				fail(fn, x, "unknown setup call")
 			}
-			b := &body{captures: map[ssa.Value]int{}}
+			b := &body{captures: map[ssa.Value]int{}, views: map[ssa.Value]setupView{}}
 			switch c := args[len(args)-1].(type) {
 			case *ssa.MakeClosure:
 				b.fn = c.Fn.(*ssa.Function)
 				for i, v := range c.Bindings {
+					if r, ok := views.cells[v]; ok {
+						b.views[b.fn.FreeVars[i]] = r
+						continue
+					}
 					id, ok := e.fields[v]
 					if !ok {
 						fail(fn, x, "capture is not a setup allocation")
@@ -223,6 +241,9 @@ func survives(v ssa.Value, call *ssa.Call) bool {
 func (e *emitter) lower(b *body) {
 	fn := b.fn
 	actor := b == e.actor
+	if len(b.views) > 0 && len(fn.Blocks) != 1 {
+		fail(fn, nil, "captured view with branches")
+	}
 	if actor && len(fn.Blocks) != 1 {
 		fail(fn, nil, "actor with branches")
 	}
@@ -275,7 +296,7 @@ func (e *emitter) lower(b *body) {
 		}
 	}
 	if actor {
-		if len(l.refs) > 0 {
+		if len(l.refs) > 0 || e.check != nil && len(e.check.views) > 0 {
 			e.line("type wordSSA = %s", l.word())
 			e.line("type addrSSA struct{base,off wordSSA}; type sliceSSA struct{addrSSA;n,limit wordSSA}")
 		}
@@ -361,8 +382,11 @@ func (e *emitter) lower(b *body) {
 	// Resolve the part and its mask together. Touch identifies the changed
 	// element only on the steps that actually write the array.
 	field := func(ins ssa.Instruction, v ssa.Value, store bool) string {
+		if _, cell := b.views[v]; cell {
+			fail(fn, ins, "cannot reassign captured view")
+		}
 		if _, ok := l.refs[v]; ok {
-			if _, ptr := v.(*ssa.IndexAddr); !ptr {
+			if ptr, ok := v.Type().(*types.Pointer); !ok || !scalar(ptr.Elem()) {
 				fail(fn, ins, "expected array element address")
 			}
 			l.access(&gates[pc], v, store)
@@ -446,6 +470,10 @@ func (e *emitter) lower(b *body) {
 				}
 				e.line("_=&%s", field(x, x, false))
 			case *ssa.UnOp:
+				if r, ok := b.views[x.X]; ok && x.Op == token.MUL {
+					r.load(e, arg(x))
+					continue
+				}
 				if x.Op == token.MUL {
 					e.line("%s=%s", arg(x), field(x, x.X, false))
 				} else {

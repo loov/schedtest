@@ -23,3 +23,39 @@ func TestGrow(t *testing.T) {
 		}
 	}
 }
+
+func TestCapture(t *testing.T) {
+	m, err := st.Compile(Capture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats, err := m.Explore(st.Options{})
+	if err != nil || !stats.Complete {
+		t.Fatal(stats, err)
+	}
+	if stats.States != 74 || stats.Steps != 120 || stats.Runs != 53 {
+		t.Fatal(stats)
+	}
+}
+
+func TestShared(t *testing.T) {
+	// SharedMemory adds a step for each shared access. Keep the
+	// exhaustive comparison on the small graphs, including two writers
+	// in Observe. Grow and Capture run Verify with explicit steps in
+	// the generated machine tests.
+	for _, tc := range []struct {
+		setup  func(*st.Scenario)
+		verify bool
+	}{{Grow, false}, {Capture, false}, {Observe, true}, {Overlap, true}, {Direct, true}, {Offset, true}} {
+		m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, reduction := range []st.Reduction{st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
+			got, err := m.Explore(st.Options{Reduction: reduction, Verify: tc.verify})
+			if err != nil || !got.Complete {
+				t.Fatal(reduction, got, err)
+			}
+		}
+	}
+}
