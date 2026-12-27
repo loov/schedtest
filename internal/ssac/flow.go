@@ -76,7 +76,7 @@ func (b *body) liveness() {
 			case *ssa.DebugRef, *ssa.Phi:
 				continue
 			}
-			if x, call := ins.(*ssa.Call); b.comm[ins] != nil || call && builtin(x) == "" {
+			if x, call := ins.(*ssa.Call); b.comm[ins] != nil || call && (builtin(x) == "" || x == b.afterSend) {
 				b.live[ins] = maps.Clone(live)
 			}
 			for _, v := range ins.Operands(nil) {

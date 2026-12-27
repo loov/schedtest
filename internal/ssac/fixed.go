@@ -44,6 +44,7 @@ type body struct {
 	channels    map[ssa.Value]*channel
 	comm        map[ssa.Instruction]*communication
 	builtins    map[*ssa.Call]*channel
+	afterSend   *ssa.Call
 	impossible  map[*ssa.BasicBlock]bool
 	fn          *ssa.Function
 	captures    map[ssa.Value]int
@@ -323,7 +324,9 @@ func (e *emitter) planBody(b *body) {
 		for _, ins := range block.Instrs {
 			if _, pause := b.live[ins]; pause {
 				g := gate{pc: len(gates), at: ins, comm: b.comm[ins]}
-				if g.comm == nil {
+				if ins == b.afterSend {
+					g.label, g.variants = "close", 1
+				} else if g.comm == nil {
 					x := ins.(*ssa.Call)
 					if !actor || len(fn.Params) != 1 || (!method(x, fn.Params[0], "Step") && !method(x, fn.Params[0], "Choose")) {
 						fail(fn, x, "unsupported call")
@@ -419,6 +422,11 @@ func (e *emitter) lower(b *body) {
 		}
 	}
 	if actor {
+		if b.afterSend != nil {
+			// Resuming a handoff starts a fresh step. A send that
+			// commits here has acted, so the model parks before close.
+			e.line("handed:=s.Wait[c.Actor].done")
+		}
 		e.line("switch f.PC{case 0:goto B0")
 		for _, g := range gates[1:] {
 			e.line("case %d:", g.pc)
@@ -526,6 +534,9 @@ func (e *emitter) lower(b *body) {
 				pc++
 				seg.active = map[int]bool{pc: true}
 				g := gates[pc]
+				if ins == b.afterSend {
+					e.line("if handed{goto G%d}", pc)
+				}
 				e.line("*f=frame%sSSA{PC:%d,", b.suffix, pc)
 				for _, v := range g.live {
 					if !e.movable(l.refs[v]) {
@@ -551,7 +562,9 @@ func (e *emitter) lower(b *body) {
 					e.parkChannel(g.comm, arg)
 				}
 				e.line("return;G%d:", pc)
-				if g.comm != nil {
+				if ins == b.afterSend {
+					e.line("s.W%d.Closed=true", b.builtins[b.afterSend].id)
+				} else if g.comm != nil {
 					e.resumeChannel(ins, arg)
 				} else {
 					x := ins.(*ssa.Call)

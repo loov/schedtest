@@ -38,6 +38,8 @@ func TestFixedChannelSSA(t *testing.T) {
 			{cases, "Pair", 9, 12, 5, 8},
 			{cases, "Poll", 22, 35, 16, 28},
 			{cases, "Closed", 4, 5, 2, 2},
+			{cases, "Drain", 20, 32, 13, 39},
+			{cases, "Deliver", 9, 12, 4, 6},
 		} {
 			if tc.path != dir {
 				continue

@@ -13,9 +13,10 @@ import (
 var channelRuntime string
 
 type channel struct {
-	id, capacity  int
-	elem          types.Type
-	sends, closes bool
+	id, capacity int
+	elem         types.Type
+	sends        int
+	closes       bool
 }
 
 type endpoint struct {
@@ -76,8 +77,8 @@ func (e *emitter) planChannels(b *body) {
 					switch builtin(x) {
 					case "len", "cap":
 					case "close":
-						if ch.closes || ch.sends || !b.singleClose(x) {
-							fail(b.fn, x, "need one dedicated closer and no sends")
+						if ch.closes || !b.singleClose(x, ch) {
+							fail(b.fn, x, "need one closer after all sends in the same actor")
 						}
 						ch.closes = true
 					default:
@@ -119,7 +120,7 @@ func (e *emitter) planChannels(b *body) {
 					if c.ch.closes {
 						fail(b.fn, ins, "send on channel with closer")
 					}
-					c.ch.sends = true
+					c.ch.sends++
 					cases[i].slot = sends
 					sends++
 				}
@@ -194,12 +195,14 @@ func (e *emitter) resumeChannel(ins ssa.Instruction, arg func(ssa.Value) string)
 	}
 }
 
-// A close after another effect can introduce a separate gate. Limit
-// this lowering to actors whose only operation closes one channel.
-func (b *body) singleClose(call *ssa.Call) bool {
+// Allow one straight-line producer to close its own channel after
+// sending. Count its sends against all sends seen so far. Once the
+// close is registered, planChannels rejects any later sender.
+func (b *body) singleClose(call *ssa.Call, ch *channel) bool {
 	if b.end-b.first != 1 {
 		return false
 	}
+	sends := 0
 	for _, ins := range b.code {
 		switch x := ins.(type) {
 		case *ssa.DebugRef, *ssa.Return:
@@ -207,6 +210,11 @@ func (b *body) singleClose(call *ssa.Call) bool {
 			if b.channels[x] == nil {
 				return false
 			}
+		case *ssa.Send:
+			if b.channels[x.Chan] != ch {
+				return false
+			}
+			sends++
 		case *ssa.Call:
 			if x != call {
 				return false
@@ -214,6 +222,12 @@ func (b *body) singleClose(call *ssa.Call) bool {
 		default:
 			return false
 		}
+	}
+	if sends != ch.sends {
+		return false
+	}
+	if sends > 0 {
+		b.afterSend = call
 	}
 	return true
 }
