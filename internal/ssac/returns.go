@@ -1,0 +1,128 @@
+package ssac
+
+import (
+	"go/token"
+	"go/types"
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// The expanded graph only needs scalar registers. A record occupies one
+// register per field, in declaration order, even when a return is zero.
+func (p *expansion) flatRecord(t types.Type) *types.Struct {
+	st, ok := t.Underlying().(*types.Struct)
+	if !ok || st.NumFields() == 0 || st.NumFields() > 64 || p.end == 0 {
+		return nil
+	}
+	if n, ok := types.Unalias(t).(*types.Named); ok && (n.Obj().Pkg() != p.e.root.Pkg.Pkg || p.e.allowStruct == nil || !p.e.allowStruct(n)) {
+		return nil
+	}
+	for field := range st.Fields() {
+		if field.Name() == "_" || !scalar(field.Type()) {
+			return nil
+		}
+	}
+	return st
+}
+
+func zeroFields(st *types.Struct) []ssa.Value {
+	values := make([]ssa.Value, st.NumFields())
+	for i := range values {
+		values[i] = ssa.NewConst(nil, st.Field(i).Type())
+	}
+	return values
+}
+
+func (p *expansion) fieldsOf(v ssa.Value) []ssa.Value {
+	if c, ok := v.(*ssa.Const); ok && c.Value == nil {
+		if st := p.flatRecord(c.Type()); st != nil {
+			return zeroFields(st)
+		}
+	}
+	return p.copies[v]
+}
+
+// All writes to a private record must be in the allocating block.
+// Its instructions run in order, and any later block that can read the
+// record sees the final bindings from that block. Copy the bindings
+// on each whole load so later assignments cannot change a saved value.
+func (p *expansion) localRecord(ins ssa.Instruction) bool {
+	switch x := ins.(type) {
+	case *ssa.Alloc:
+		if x.Heap {
+			return false
+		}
+		st := p.flatRecord(x.Type().(*types.Pointer).Elem())
+		if st == nil {
+			return false
+		}
+		p.locals[x] = zeroFields(st)
+	case *ssa.FieldAddr:
+		if p.locals[x.X] == nil {
+			return false
+		}
+		for _, user := range *x.Referrers() {
+			switch u := user.(type) {
+			case *ssa.DebugRef:
+				continue
+			case *ssa.Store:
+				if scalar(u.Val.Type()) {
+					continue
+				}
+			case *ssa.UnOp:
+				if u.Op == token.MUL {
+					continue
+				}
+			}
+			fail(x.Parent(), user, "escaping local field address")
+		}
+	case *ssa.Store:
+		addr := x.Addr
+		field, part := addr.(*ssa.FieldAddr)
+		if part {
+			addr = field.X
+		}
+		dst := p.locals[addr]
+		if dst == nil {
+			return false
+		}
+		if addr.(*ssa.Alloc).Block() != x.Block() {
+			fail(x.Parent(), x, "record write outside its allocating block")
+		}
+		if part {
+			dst[field.Field] = x.Val
+		} else {
+			src := p.fieldsOf(x.Val)
+			if len(src) != len(dst) {
+				fail(x.Parent(), x, "unknown local record source")
+			}
+			copy(dst, src)
+		}
+	case *ssa.UnOp:
+		if x.Op != token.MUL {
+			return false
+		}
+		if src := p.locals[x.X]; src != nil {
+			p.copies[x] = slices.Clone(src)
+		} else if f, ok := x.X.(*ssa.FieldAddr); ok && p.locals[f.X] != nil {
+			p.results[x] = p.locals[f.X][f.Field]
+			p.code = append(p.code, x)
+			return true
+		} else {
+			return false
+		}
+	case *ssa.Field:
+		values := p.fieldsOf(x.X)
+		if values == nil {
+			return false
+		}
+		p.results[x] = values[x.Field]
+		p.code = append(p.code, x)
+		return true
+	default:
+		return false
+	}
+	p.elided[p.block]++
+	return true
+}

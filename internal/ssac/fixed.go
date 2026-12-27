@@ -797,6 +797,10 @@ func (e *emitter) lower(b *body) {
 				}
 				continue
 			}
+			if v, ok := ins.(ssa.Value); ok && b.results[v] != nil {
+				e.line("%s=%s", arg(v), arg(b.results[v]))
+				continue
+			}
 			if op := b.wait[ins]; op != nil {
 				seg.effects.read |= 1 << op.field
 				seg.effects.write |= 1 << op.field
@@ -899,16 +903,8 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Panic:
 				e.emitPanic(b, x, arg)
 			case *ssa.Extract:
-				if result := b.results[x]; result != nil {
-					e.line("%s=%s", arg(x), arg(result))
-				} else {
-					e.channelExtract(b, x, arg)
-				}
+				e.channelExtract(b, x, arg)
 			case *ssa.Call:
-				if result := b.results[x]; result != nil {
-					e.line("%s=%s", arg(x), arg(result))
-					continue
-				}
 				if leaf := b.leaves[x]; leaf != "" {
 					var args []string
 					for _, v := range x.Call.Args {

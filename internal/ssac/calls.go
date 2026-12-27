@@ -101,7 +101,7 @@ func connect(from, to *ssa.BasicBlock) {
 	to.Preds = append(to.Preds, from)
 }
 
-func (p *expansion) branch(call *ssa.Call, g *invocation, emit func(ssa.Instruction), subst func(ssa.Value) ssa.Value) []ssa.Value {
+func (p *expansion) branch(call *ssa.Call, g *invocation, emit func(ssa.Instruction), returns func(*ssa.Return) []ssa.Value) []ssa.Value {
 	caller := p.block
 	p.code = append(p.code, &ssa.Jump{})
 	p.finish()
@@ -113,13 +113,14 @@ func (p *expansion) branch(call *ssa.Call, g *invocation, emit func(ssa.Instruct
 			emit(ins)
 			return
 		}
+		values := returns(ret)
 		if len(landing.Preds) == 0 {
-			for _, v := range ret.Results {
+			for _, v := range values {
 				slots = append(slots, &returnSlot{Value: v})
 			}
 		}
-		for i, v := range ret.Results {
-			slots[i].inputs = append(slots[i].inputs, subst(v))
+		for i, v := range values {
+			slots[i].inputs = append(slots[i].inputs, v)
 		}
 		connect(p.block, landing)
 		p.code = append(p.code, &ssa.Jump{})
