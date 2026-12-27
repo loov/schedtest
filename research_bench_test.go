@@ -93,10 +93,13 @@ func TestStudyBenchmarks(t *testing.T) {
 		plans = studyPlanOverlay(t, mutexDir)
 		targets = []studyTarget{{mutexDir, "LoopCounter", "newCountPlan", true}}
 	}
-	lanes := os.Getenv("SCHEDTEST_STUDY_LANES") != ""
-	if lanes {
+	lanes := os.Getenv("SCHEDTEST_STUDY_LANES")
+	if lanes != "" {
 		plans = studyPlanOverlay(t, laneDir)
 		targets = []studyTarget{{laneDir, "Collect", "newCollectPlan", true}}
+		if lanes == "records" {
+			targets = []studyTarget{{laneDir, "LockedCollect", "newLockedPlan", true}}
+		}
 	}
 	fixedOnly := os.Getenv("SCHEDTEST_STUDY_FIXED") != ""
 	if fixedOnly {
@@ -233,7 +236,7 @@ func TestStudyBenchmarks(t *testing.T) {
 				before = "st.StudyCounts=st.StudyReport{}"
 				after = `b.Logf("counts %+v",st.StudyCounts)`
 			}
-			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact, before, after, expectedStates, lanes) + extra
+			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact, before, after, expectedStates, lanes != "") + extra
 			label := target.name + "." + mode
 			start := time.Now()
 			bin := studyBuild(t, dir, []byte(src), edits)

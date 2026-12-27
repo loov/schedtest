@@ -6,7 +6,7 @@ import (
 )
 
 func TestCompiled(t *testing.T) {
-	p, f := newCollectPlan().Machine, machineSSA()
+	p, f := planSSA(), machineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Symmetry: true}, {Symmetry: true, Compact: true, Audit: true}} {
 		want, err := p.Explore(opts)
 		if err != nil || !want.Complete || want.SymmetryDropped != "" {
@@ -18,12 +18,12 @@ func TestCompiled(t *testing.T) {
 		}
 	}
 	// schedgen holds the slot in the frame. Check each local against
-	// the corresponding array element even on unreduced paths.
-	queue := []collectPlanState{p.Initial}
-	fixed := map[collectPlanState]worldSSA{p.Initial: f.Initial}
-	plan := map[worldSSA]collectPlanState{f.Initial: p.Initial}
-	classes := map[collectPlanState]worldSSA{}
-	reverse := map[worldSSA]collectPlanState{}
+	// the corresponding worker slot even on unreduced paths.
+	queue := []referenceSSA{p.Initial}
+	fixed := map[referenceSSA]worldSSA{p.Initial: f.Initial}
+	plan := map[worldSSA]referenceSSA{f.Initial: p.Initial}
+	classes := map[referenceSSA]worldSSA{}
+	reverse := map[worldSSA]referenceSSA{}
 	edges := 0
 	for len(queue) > 0 {
 		a := queue[0]

@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,6 +39,7 @@ func TestFixedLaneSSA(t *testing.T) {
 	}{
 		{lanes, "Two", 8, 12, 5, 6},
 		{lanes, "Collect", 1124, 4000, 125, 280},
+		{lanes, "LockedCollect", 1124, 4000, 125, 280},
 		{lanes, "PrivateLock", 15, 24, 9, 12},
 		{lanes, "NestedLocks", 23, 36, 13, 18},
 		{model, "TestLaneMutexKey", 215, 540, 55, 105},
@@ -85,10 +87,7 @@ func TestFixedLaneSSA(t *testing.T) {
 const laneDir = "internal/ssac/testdata/lanes"
 
 func TestFixedLanePlanSSA(t *testing.T) {
-	code, err := studyFixed(studyPackage(t, laneDir).Func("Collect"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	pkg := studyPackage(t, laneDir)
 	over := studyPlanOverlay(t, laneDir)
 	dest, err := filepath.Abs(filepath.Join(laneDir, "compare_ssa_test.go"))
 	if err != nil {
@@ -100,6 +99,18 @@ func TestFixedLanePlanSSA(t *testing.T) {
 	}
 	over[dest] = fixture
 	guardRunners(t, over)
-	bin := studyBuild(t, laneDir, code, over)
-	studyRun(t, laneDir, bin, "-test.run=^TestCompiled$")
+	for _, tc := range []struct{ name, plan, state string }{
+		{"Collect", "newCollectPlan", "collectPlanState"},
+		{"LockedCollect", "newLockedPlan", "lockedPlanState"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, err := studyFixed(pkg.Func(tc.name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			code = fmt.Appendf(code, "type referenceSSA=%s\nfunc planSSA()st.Machine[referenceSSA]{return %s().Machine}\n", tc.state, tc.plan)
+			bin := studyBuild(t, laneDir, code, maps.Clone(over))
+			studyRun(t, laneDir, bin, "-test.run=^TestCompiled$")
+		})
+	}
 }

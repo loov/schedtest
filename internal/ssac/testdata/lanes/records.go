@@ -268,3 +268,24 @@ func TryLock(s *st.Scenario) {
 	}
 	st.Lanes(s, 0, rows)
 }
+
+// LockedCollect uses an uncontended private lock for the pause
+// between choosing a contribution and adding it to the shared sum.
+func LockedCollect(s *st.Scenario) {
+	rows := make([]struct {
+		mu   sync.Mutex
+		part cell[int]
+	}, 4)
+	var sum int
+	for i := range worker(4) {
+		s.Go("worker", func(a *st.Actor) {
+			row := &rows[i]
+			row.part.value = a.Choose("value", 2)
+			row.mu.Lock()
+			sum += row.part.value
+			row.part.value = 0
+			row.mu.Unlock()
+		})
+	}
+	st.Lanes(s, 0, rows)
+}
