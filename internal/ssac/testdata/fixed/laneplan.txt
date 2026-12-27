@@ -71,3 +71,10 @@ func TestCompiled(t *testing.T) {
 		t.Fatal(len(fixed), edges, len(classes))
 	}
 }
+
+// Both contribution scenarios have no invariants, assertions or panics.
+func TestEmptyCheck(t *testing.T) {
+	if machineSSA().Check != nil {
+		t.Fatal("empty check would copy the snapshot on every transition")
+	}
+}

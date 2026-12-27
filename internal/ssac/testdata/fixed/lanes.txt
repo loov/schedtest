@@ -73,7 +73,7 @@ func TestCompare(t *testing.T) {
 				t.Fatal("extra symmetry", old, ca, cb)
 			}
 			reduced[ca], classes[cb] = cb, ca
-			if f.Canonical(cb) != cb || m.Check(a) != nil || f.Check(b) != nil {
+			if f.Canonical(cb) != cb || m.Check(a) != nil || f.Check != nil && f.Check(b) != nil {
 				t.Fatal(b, cb)
 			}
 			leaf := true

@@ -104,6 +104,12 @@ func (e *emitter) byGroup(id string, emit func(*body)) {
 	e.line("}")
 }
 
+// A non-nil check copies the snapshot on every transition in the
+// value search, even if the body would always return nil.
+func (e *emitter) needsCheck() bool {
+	return e.panics || e.assertions || len(e.checks) > 0
+}
+
 func (e *emitter) canBlock() bool { return len(e.channels) > 0 || len(e.mutexes) > 0 }
 
 func (e *emitter) dispatch(collection uint64) {
@@ -164,6 +170,9 @@ func (e *emitter) dispatch(collection uint64) {
 		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){", name)
 		e.byGroup("c.Actor", func(b *body) { e.line("%s(s,c,j);return", e.resumeName(b)) })
 		e.line("panic(\"invalid actor\")}")
+	}
+	if !e.needsCheck() {
+		return
 	}
 	e.line("func checkSSA(s *worldSSA)error{")
 	if e.panics {

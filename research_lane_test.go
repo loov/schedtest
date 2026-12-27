@@ -110,7 +110,7 @@ func TestFixedLanePlanSSA(t *testing.T) {
 			}
 			code = fmt.Appendf(code, "type referenceSSA=%s\nfunc planSSA()st.Machine[referenceSSA]{return %s().Machine}\n", tc.state, tc.plan)
 			bin := studyBuild(t, laneDir, code, maps.Clone(over))
-			studyRun(t, laneDir, bin, "-test.run=^TestCompiled$")
+			studyRun(t, laneDir, bin, "-test.run=^(TestCompiled|TestEmptyCheck)$")
 		})
 	}
 }

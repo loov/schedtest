@@ -43,7 +43,7 @@ func TestCompare(t *testing.T) {
 				t.Fatal(path, "extra merge", old, a, b)
 			}
 			forward[a], reverse[b] = b, a
-			if m.Check(a) != nil || f.Check(b) != nil {
+			if m.Check(a) != nil || f.Check != nil && f.Check(b) != nil {
 				t.Fatal(path, "invariant", b)
 			}
 			leaf := true

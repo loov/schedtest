@@ -854,8 +854,7 @@ func (e *emitter) machine() {
 	e.line(`func machineSSA() st.Machine[worldSSA] {
  m:=st.Machine[worldSSA]{Actors:len(labelsSSA),Site:siteSSA}
  m.Offer=func(s worldSSA,id int)(string,int){return offerSSA(&s,id)}
- m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}
- m.Check=func(s worldSSA)error{return checkSSA(&s)}`)
+ m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}`)
 	if l := e.lanes; l != nil {
 		for _, init := range l.initial {
 			e.line("m.Initial.Actors%s[%d].Slot%d=%s", l.workers.suffix, init.dst.low, init.dst.field, init.value.Value.ExactString())
@@ -877,16 +876,22 @@ func (e *emitter) machine() {
 	// Reduction includes the invariant's reads even on a gate that
 	// only changes the local frame. The journal only needs actor writes.
 	e.line("m.Access=func(s worldSSA,id int)st.Access{a:=accessSSA(&s,id);a.Read|=%d;return a}", e.checkRead)
-	observers := "Check:checkSSA"
+	var observers []string
+	if e.needsCheck() {
+		e.line("m.Check=func(s worldSSA)error{return checkSSA(&s)}")
+		observers = append(observers, "Check:checkSSA")
+	}
 	if e.lanes != nil {
-		observers += ",Representative:representativeSSA"
+		observers = append(observers, "Representative:representativeSSA")
 		e.line("m.Canonical=canonicalSSA;m.Representative=func(s worldSSA,id int)bool{return representativeSSA(&s,id)}")
 	}
 	if e.canBlock() {
 		e.line("m.Terminal=func(s worldSSA)error{return terminalSSA(&s)}")
-		observers += ",Terminal:terminalSSA"
+		observers = append(observers, "Terminal:terminalSSA")
 	}
-	e.line("m.BindObservers(st.Observers[worldSSA]{%s})", observers)
+	if len(observers) > 0 {
+		e.line("m.BindObservers(st.Observers[worldSSA]{%s})", strings.Join(observers, ","))
+	}
 	e.line(`
  m.Mutation=&st.Mutation[worldSSA]{
  Offer:offerSSA, ApplyTracked:applySSA,

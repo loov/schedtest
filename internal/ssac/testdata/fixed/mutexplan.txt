@@ -34,7 +34,7 @@ func TestPlanGraph(t *testing.T) {
 		if bool(a.World.mu) != b.W0 || a.World.n != b.W1 {
 			t.Fatal(a, b)
 		}
-		if p.Check != nil && p.Check(a) != nil || f.Check(b) != nil {
+		if p.Check != nil && p.Check(a) != nil || f.Check != nil && f.Check(b) != nil {
 			t.Fatal("check", a, b)
 		}
 		before := steps
