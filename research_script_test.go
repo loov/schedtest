@@ -18,6 +18,9 @@ func TestFixedScriptSSA(t *testing.T) {
 		}
 	})
 	pkg := studyPackage(t, dir)
+	t.Run("NamedRows", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("namedRows"), 6, 7, 4, 4)
+	})
 	for _, name := range []string{"mutableNames", "computedNames", "emptyNames", "partialNames"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "names_test.go:") {
