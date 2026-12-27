@@ -409,6 +409,7 @@ twice and would duplicate external effects in a user workflow.
 **Build experiment.** The [explicit test boundary](boundary.md)
 uses ordinary go test. It discovers local setups from source, builds
 one package overlay on demand and delegates only the selected tests.
+Later runs can reuse the binary after checking both build graphs.
 The callback runs once in the compiled process. Package initialization,
 TestMain and code outside the callback run again. The CLI still
 generates hybrid regions.

@@ -75,13 +75,13 @@ scenario gets its own declarations in a temporary Go overlay. Rejected
 setups keep their diagnostics, so an unsupported map in one scenario
 does not prevent running a different scenario in the same package.
 
-The first selected boundary runs `go test -c` with that overlay and
-the private `schedtest_ssa` build tag. Concurrent callers wait for
-the same build. The parent keeps the executable bytes until the package
-process exits and gives each test its own temporary copy. This costs
-one executable in memory and one child launch per selected test.
-Go's build and test-result caches still apply. A new uncached test
-process repeats discovery and requests a build.
+The first selected boundary looks for a compiled test binary. On a
+miss it runs `go test -c` with that overlay and the private
+`schedtest_ssa` build tag. Concurrent callers in one process wait for
+the same binary. The parent keeps the executable bytes until the
+package process exits and gives each test its own temporary copy.
+This costs one executable in memory and one child launch per selected
+test.
 
 [Registration](../../boundary_child.go) uses the source file and line.
 Keep each scenario on its own line. The child recognizes absolute and
@@ -91,6 +91,31 @@ ModelState identifiers for manual steps, checkpoints and searches
 with replaced callbacks. The ID table belongs to that machine and
 can grow as those operations discover states. An edited machine loses
 the generated compact mutation path.
+
+## When does go test rebuild?
+
+The [binary cache](../../boundary_cache.go) keeps one successful build
+per package directory. A different test filter can reuse that binary.
+Each invocation still runs the selected callback unless Go reuses the
+whole test result. Use `go test -count=1 -v .` to run the test again
+and see whether schedtest builds or reuses the binary.
+
+The [input check](../../internal/gosource/testinputs.go) asks
+`go list -test -deps -export` for Go build IDs with and without the
+private tag. It includes the source directories, module information,
+build settings and overlay mappings. An edit in a dependency or in
+a file selected only by the child can force a rebuild. A new build
+replaces the previous entry only if a second check sees the same
+inputs. Concurrent processes can both build on a miss.
+
+By default, the cache lives under `schedtest/ssa-v1` in the user cache
+directory. Set `SCHEDTEST_SSA_CACHE` to an absolute directory to put
+`ssa-v1` there, or to `off` to disable reuse across processes. Use a
+trusted private directory because it holds executables. The checksum
+detects damage. Anyone who can replace an entry can also replace its
+checksum. An unavailable cache or a damaged entry falls back to a
+fresh build. To reclaim the space, delete the `ssa-v1` directory.
+`go clean -cache` manages Go's own cache separately.
 
 Go caches the parent's test result. The [input tracker](../../boundary_inputs.go)
 uses the child test log to repeat file and environment observations
@@ -126,12 +151,12 @@ points. They exercise nested selection, parallel tests, repeated
 searches, modified observers, panic propagation and cache invalidation.
 
 ```sh
-go test -count=1 -run '^Test(RunTest|ChildFilter)' .
-GOFLAGS=-race go test -timeout 15m -count=1 -run '^Test(RunTest|ChildFilter)' .
+go test -count=1 -run '^Test(BoundaryCache|RunTest|ChildFilter)' .
+GOFLAGS=-race go test -timeout 15m -count=1 -run '^Test(BoundaryCache|RunTest|ChildFilter)' .
 go test -trimpath -tags=boundarytag ./internal/ssac/testdata/boundary/...
 ```
 
-## Whole command timing
+## Whole command timing before binary reuse
 
 The [PageHits fixture](../../internal/ssac/testdata/boundary/batch/batch_test.go)
 uses the same Compile and Explore calls under both tests. TestBoundary
@@ -154,8 +179,8 @@ changes by 345.2 ms across the next 255 searches, about 1.35 ms
 saved per additional search. Linear interpolation predicts a crossover
 at 173 searches. In a separate run there, benchstat found no significant
 difference (p = 0.265). Both endpoint differences have p < 0.001.
-A single short search favors the model on this fixture. A larger
-graph or a persistent binary cache could change the crossover.
+These figures describe the original boundary, which requested a
+build on every invocation.
 
 The [120 samples](boundary-samples.csv) use the code at dd5ab7fc
 on linux/amd64, Go 1.27.5, AMD Ryzen 9 9950X3D2, GOMAXPROCS=8
@@ -165,6 +190,7 @@ time each of the following commands separately with a monotonic clock.
 Reverse the order on even rounds.
 
 ```sh
+export SCHEDTEST_SSA_CACHE=off
 SCHEDTEST_STUDY_BATCH=1 go test -count=1 -run '^TestModel$' .
 SCHEDTEST_STUDY_BATCH=1 go test -count=1 -run '^TestBoundary$' .
 SCHEDTEST_STUDY_BATCH=256 go test -count=1 -run '^TestModel$' .
