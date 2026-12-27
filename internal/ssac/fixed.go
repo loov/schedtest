@@ -75,8 +75,8 @@ type body struct {
 	live        map[ssa.Instruction]map[ssa.Value]bool
 	channels    map[ssa.Value]*channel
 	comm        map[ssa.Instruction]*communication
-	builtins    map[*ssa.Call]*channel
-	closeGate   *ssa.Call
+	builtins    map[ssa.Instruction]*channel
+	closeGate   ssa.Instruction
 	atomic      map[ssa.Instruction]*atomicOp
 	mutex       map[ssa.Instruction]*mutexOp
 	unlockGaps  bool
@@ -1051,6 +1051,10 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Jump:
 				jump(block, block.Succs[0])
 			case *ssa.Defer:
+				if ch := b.builtins[x]; ch != nil {
+					e.line("s.W%d.Closed=true", ch.id)
+					continue
+				}
 				// expandDefers placed this release at the exit.
 				e.releaseMutex(&seg.effects, b.mutex[x])
 				if b.unlockGaps {

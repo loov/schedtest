@@ -119,7 +119,7 @@ func (b *body) channelAt(ins ssa.Instruction, v ssa.Value) *channel {
 }
 
 func (e *emitter) planChannels(b *body) {
-	b.builtins = map[*ssa.Call]*channel{}
+	b.builtins = map[ssa.Instruction]*channel{}
 	b.impossible = map[*ssa.BasicBlock]bool{}
 	b.channels = map[ssa.Value]*channel{}
 	b.comm = map[ssa.Instruction]*communication{}
@@ -135,6 +135,10 @@ func (e *emitter) planChannels(b *body) {
 			if _, ok := x.Type().(*types.Chan); ok {
 				b.channels[x] = b.channelAt(x, x.X)
 			}
+		case *ssa.Defer:
+			if fn, ok := x.Call.Value.(*ssa.Builtin); ok && fn.Object() == types.Universe.Lookup("close") {
+				b.builtins[x] = b.channelAt(x, x.Call.Args[0])
+			}
 		case *ssa.Call:
 			if b.results[x] != nil {
 				continue
@@ -142,12 +146,7 @@ func (e *emitter) planChannels(b *body) {
 			if len(x.Call.Args) == 1 {
 				if ch := b.channels[x.Call.Args[0]]; ch != nil {
 					switch builtin(x) {
-					case "len", "cap":
-					case "close":
-						if ch.closes || !(b.singleClose(x, ch) || e.closeAfterAtomic(b, x, ch)) {
-							fail(b.fn, x, "need one closer after all sends in the same actor")
-						}
-						ch.closes = true
+					case "len", "cap", "close":
 					default:
 						fail(b.fn, x, "unsupported channel call")
 					}
@@ -257,38 +256,75 @@ func (e *emitter) resumeChannel(ins ssa.Instruction, arg func(ssa.Value) string)
 	}
 }
 
-// Allow one straight-line producer to close its own channel after
-// sending. Count its sends against all sends seen so far. Once the
-// close is registered, planChannels rejects any later sender.
-func (b *body) singleClose(call *ssa.Call, ch *channel) bool {
-	if b.end-b.first != 1 {
+// A deferred close captures the channel at registration but must
+// follow the last send at execution. Check the expanded call order,
+// including helper exits and deferred unlocks.
+func (e *emitter) planCloses(b *body) {
+	if len(b.builtins) == 0 {
+		return
+	}
+	for _, ins := range b.code {
+		ch := b.builtins[ins]
+		if ch == nil {
+			continue
+		}
+		call, direct := ins.(*ssa.Call)
+		if direct && builtin(call) != "close" {
+			continue
+		}
+		if ch.closes || !(b.singleClose(ins, ch) || direct && e.closeAfterAtomic(b, call, ch)) {
+			fail(b.fn, ins, "need one closer after all sends in the same actor")
+		}
+		ch.closes = true
+	}
+}
+
+// Count all sends through this close against all sends seen so far.
+// planChannels rejects senders in subsequent actors. An unlock always
+// acts, but a send resumed by handoff need not. Keep these paths apart.
+func (b *body) singleClose(call ssa.Instruction, ch *channel) bool {
+	n := len(b.code)
+	if b.end-b.first != 1 || len(b.blocks) != 1 || n < 2 || b.code[n-2] != call {
+		return false
+	}
+	switch b.code[n-1].(type) {
+	case *ssa.Return, *ssa.Panic:
+	default:
 		return false
 	}
 	sends := 0
-	for _, ins := range b.code {
+	locks, released := false, false
+	for _, ins := range b.code[:n-2] {
+		if op := b.mutex[ins]; op != nil {
+			if op.try || op.mode != plainLock || sends > 0 {
+				return false
+			}
+			locks, released = true, op.release
+			continue
+		}
 		switch x := ins.(type) {
-		case *ssa.DebugRef, *ssa.Return:
-		case *ssa.UnOp:
-			if b.channels[x] == nil {
+		case *ssa.DebugRef:
+		case *ssa.UnOp, *ssa.ChangeType:
+			if b.channels[x.(ssa.Value)] != ch {
 				return false
 			}
 		case *ssa.Send:
-			if b.channels[x.Chan] != ch {
+			if locks || b.channels[x.Chan] != ch {
 				return false
 			}
 			sends++
-		case *ssa.Call:
-			if x != call {
+		case *ssa.Store:
+			if !locks || !scalar(x.Val.Type()) {
 				return false
 			}
 		default:
 			return false
 		}
 	}
-	if sends != ch.sends {
+	if sends != ch.sends || locks && !released {
 		return false
 	}
-	if sends > 0 {
+	if sends > 0 || released {
 		b.closeGate = call
 	}
 	return true

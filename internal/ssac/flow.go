@@ -32,6 +32,7 @@ func (e *emitter) flow(b *body) {
 	e.planAtomics(b)
 	e.planWaitGroups(b)
 	b.expandDefers()
+	e.planCloses(b)
 	e.checkLocks(b)
 }
 
@@ -127,7 +128,7 @@ func (b *body) liveness() {
 					}
 					continue
 				}
-				if x, call := ins.(*ssa.Call); b.comm[ins] != nil || call && b.leaves[x] == "" && (builtin(x) == "" || x == b.closeGate) {
+				if x, call := ins.(*ssa.Call); b.comm[ins] != nil || ins == b.closeGate || call && b.leaves[x] == "" && builtin(x) == "" {
 					b.live[ins] = maps.Clone(live)
 				}
 				for _, v := range ins.Operands(nil) {

@@ -1,0 +1,30 @@
+package schedtest
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestFixedDeferredCloseSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/selectcase"
+	pkg := studyPackage(t, dir)
+	for _, name := range []string{"DeferredEarly", "DeferredOther", "DeferredLater", "DeferredTwice", "DeferredMix", "DeferredLoop", "DeferredNil", "DeferredRebind", "DeferredPointer", "DeferredClosure", "DeferredOrder"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "deferred.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+	t.Run("DeferredOnly", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("DeferredOnly"), 4, 5, 2, 2) })
+	t.Run("DeferredHelper", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("DeferredHelper"), 12, 18, 7, 11) })
+	t.Run("DeferredPanic", func(t *testing.T) {
+		compareFixedStudy(t, dir, "closepanic", fixedWithModel(t, pkg.Func("DeferredPanic")))
+	})
+	t.Run("RunTest", func(t *testing.T) {
+		studyRun(t, dir, "go", "test", "-count=1", "-run", "^(TestCaseDeferredClose|TestDeferredCloseShared)$", ".")
+	})
+	const model = "internal/modeltest"
+	m := studyPackage(t, model)
+	t.Run("TestDeferredClose", func(t *testing.T) { checkFixedGraph(t, model, m.Func("TestDeferredClose").AnonFuncs[0], 9, 12, 4, 6) })
+	t.Run("fusedDeferredClose", func(t *testing.T) { checkFixedGraph(t, model, m.Func("fusedDeferredClose"), 16, 24, 9, 16) })
+}

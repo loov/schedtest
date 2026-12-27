@@ -286,9 +286,13 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		if v == nil {
 			return nil
 		}
-		switch v.(type) {
+		switch x := v.(type) {
 		case *ssa.Function, *ssa.Const:
 			return v
+		case *ssa.Builtin:
+			if x.Object() == types.Universe.Lookup("close") {
+				return v
+			}
 		case *ssa.Global:
 			if _, ok := p.captures[v]; ok {
 				return v
