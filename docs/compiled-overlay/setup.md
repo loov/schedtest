@@ -35,7 +35,9 @@ against a budget of 65,536. It caps the setup layout at 1,024 fields,
 1,024 actors, 1,024 checks and 262,144 storage units. An array or
 channel can contribute up to 65,536 elements each. These conservative
 limits can reject otherwise valid programs. Configurable model budgets,
-general setup calls and runtime inputs remain open.
+general setup calls and input-dependent setup paths remain open.
+[Case inputs](boundary.md#passing-case-inputs) can now supply initial
+values when the layout and setup path are fixed.
 
 ## Validation
 

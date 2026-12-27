@@ -381,6 +381,42 @@ SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
   -run '^TestStudyFixedCoverage$' .
 ```
 
+### How many setups with inputs can compile?
+
+The [case input survey](../../research_coverage_test.go) at 9f81656a
+found 173 closed, nonvariadic two-parameter setups in the same packages
+on linux/amd64. Of the 168 that passed default analysis, **7 built with
+fixed storage**. All seven came from internal/modeltest, including
+addTwo, a pointer case with a two-element array and an invariant.
+None of the 36 analyzed multi-block setups built.
+
+This survey selects functions by signature. It includes negative tests
+and setups whose second parameter is a linear history. A build does
+not exercise the original test's configuration or inputs. Keep these
+counts separate from the single-parameter survey above.
+
+The [agreement test](../../internal/ssac/testdata/caseinput/check.txt)
+uses a [separate fixture](../../internal/ssac/testdata/caseinput/input.go).
+One actor calls Choose and another changes the count. The change can
+happen before the call, while it is parked, or after it returns.
+Varying both counts from 1 to 4 and the invariant limit from 0 to 3
+gives 64 inputs. Each uses the same compiled factory.
+
+The walk compares every offer and invariant result at each prefix
+against the default model, Interpret and ModelCompare. The first
+two modes also agree with the compiled machine on state merges in
+both directions. ModelCompare gives each prefix a fresh state ID.
+With the old runners guarded, the test checks ordinary, compact
+with Audit, exhaustive and all three reduction modes with Verify.
+For a passing input the exhaustive search must find twice the
+original count plus the new count in complete schedules.
+
+```sh
+SCHEDTEST_STUDY_COVERAGE=cases go test -timeout 15m -count=1 -v \
+  -run '^TestStudyFixedCoverage$' .
+go test -count=1 -run '^TestFixedCaseSSA$' .
+```
+
 ### Runtime and integration
 
 The [dynamic fixture](../../internal/ssac/testdata/dynamic/program_test.go)
@@ -410,6 +446,8 @@ twice and would duplicate external effects in a user workflow.
 uses ordinary go test. It discovers local setups from source, builds
 one package overlay on demand and delegates only the selected tests.
 Later runs can reuse the binary after checking both build graphs.
+[Case inputs](boundary.md#passing-case-inputs) can change the initial
+state and the number of choices without changing the layout.
 The callback runs once in the compiled process. Package initialization,
 TestMain and code outside the callback run again. The CLI still
 generates hybrid regions.
@@ -418,7 +456,7 @@ generates hybrid regions.
 ModelReference, ModelCompare, Interpret and the CLI flags. No replay or
 checkpoint format changed. Migration still needs equivalent saved-plan
 scheduling for channels and the row buffer, live dynamic snapshots at
-near-plan cost, discovery of dynamic inputs without a test prepass,
+near-plan cost, input-dependent setup without a test prepass,
 coverage and profiling across processes, complete observer and
 method-wrapper support, and independent agreement tests.
 No existing package has been switched over or deleted. No build without

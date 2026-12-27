@@ -43,6 +43,53 @@ the boundary. An unsupported setup fails at Check or returns an error
 from Compile. Calls outside the boundary in the original executable
 keep their existing behavior.
 
+## Passing case inputs
+
+Use `CheckCases` inside the boundary to run a table of inputs with
+one compiled setup. Each subtest gets fresh state. For a single input
+use `CheckCase`, or build a machine with `CompileCase` to explore that
+input repeatedly.
+
+```go
+package counter_test
+
+import (
+	"strconv"
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+func TestChoices(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		st.CheckCases(t, []int{1, 2, 4}, strconv.Itoa, func(s *st.Scenario, n int) {
+			s.Go("pick", func(a *st.Actor) {
+				if a.Choose("index", n) >= n {
+					panic("index out of range")
+				}
+			})
+		}, st.Options{})
+	})
+}
+```
+
+The [case binder](../../internal/ssac/case.go) accepts booleans,
+integers, strings, fixed arrays of those scalars and local structs
+with supported fields. Use ordinary fields and package-level type
+declarations. One pointer to a supported value also works. The
+machine copies the pointee at compilation. Actors sharing that
+pointer see each other's writes, and the caller keeps the original
+value. A direct `Invariant() bool` method on a pointer receiver runs
+before explicit scenario checks. Its failure points to the method.
+
+The input can supply initial data and affect actor behavior. The
+compiler still needs the setup path and storage layout at build time.
+For example, the count in `a.Choose("index", n)` can come from an
+input. The actor records it when it pauses. The group size in
+`s.Group("worker", n, ...)` must be known during setup specialization.
+Inputs containing slices or maps, reassignment of a captured case
+pointer and setup branches that depend on the input remain unsupported.
+
 ## Which code runs twice?
 
 [RunTest](../../boundary.go) delegates one top-level test. The original
@@ -125,10 +172,10 @@ test log format. An unrecognized log causes a test failure.
 
 ## Scope of the prototype
 
-* Check and Compile support package-local, capture-free setups
-  accepted by the [typed emitter](results.md#how-many-setups-can-use-typed-snapshots).
-  The default ModelConfig works. Case inputs, nondefault configs,
-  linear checks and native projection still need integration.
+* Check, Compile and their case variants support capture-free setups
+  in the test package accepted by the [typed emitter](results.md#how-many-setups-can-use-typed-snapshots).
+  The default ModelConfig works. Nondefault configurations, linear
+  checks and native projection still need integration.
 * The parent narrows each matching `-run` alternative, forwards
   `-skip`, package flags and positional arguments, and controls
   repetition and CPU selection. Output from the child appears under
@@ -151,8 +198,8 @@ points. They exercise nested selection, parallel tests, repeated
 searches, modified observers, panic propagation and cache invalidation.
 
 ```sh
-go test -count=1 -run '^Test(BoundaryCache|RunTest|ChildFilter)' .
-GOFLAGS=-race go test -timeout 15m -count=1 -run '^Test(BoundaryCache|RunTest|ChildFilter)' .
+go test -count=1 -run '^Test(BoundaryCache|RunTest|ChildFilter|FixedCaseSSA)' .
+GOFLAGS=-race go test -timeout 15m -count=1 -run '^Test(BoundaryCache|RunTest|ChildFilter|FixedCaseSSA)' .
 go test -trimpath -tags=boundarytag ./internal/ssac/testdata/boundary/...
 ```
 
