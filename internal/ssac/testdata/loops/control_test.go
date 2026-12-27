@@ -186,3 +186,36 @@ func helperBudget(s *st.Scenario) {
 		}
 	})
 }
+
+// These operands were variables in Go, even where SSA propagated a
+// constant across an assignment. The operations must wrap at runtime.
+func truncate[T int8 | uint8]() T {
+	wide := 511
+	return T(wide)
+}
+func complement() uint8 {
+	v := uint8(1)
+	return ^v
+}
+func signedSum() int8 {
+	a, b := int8(127), int8(1)
+	return a + b
+}
+func wraps(s *st.Scenario) {
+	var ok bool
+	s.Go("wrap", func(a *st.Actor) {
+		n := 257
+		u := uint8(0)
+		left, right := uint8(250), uint8(10)
+		x := truncate[int8]()
+		a.Step("check")
+		ok = uint8(n) == 1 && ^u == 255 && left+right == 4 && x == -1 && truncate[uint8]() == 255 && complement() == 254 && signedSum() == -128
+		if !ok {
+			panic("wrap")
+		}
+	})
+	s.Invariant(func() bool {
+		i := 128
+		return !ok || int8(i) == -128
+	})
+}

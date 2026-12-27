@@ -108,12 +108,8 @@ func (e *emitter) emitLeaf(i int, fn *ssa.Function) {
 		switch x := ins.(type) {
 		case *ssa.DebugRef:
 			continue
-		case *ssa.BinOp:
-			expr = fmt.Sprintf("%s %s %s", arg(x.X), x.Op, arg(x.Y))
-		case *ssa.UnOp:
-			expr = fmt.Sprintf("%s(%s)", x.Op, arg(x.X))
-		case *ssa.Convert:
-			expr = fmt.Sprintf("%s(%s)", x.Type(), arg(x.X))
+		case *ssa.BinOp, *ssa.UnOp, *ssa.Convert:
+			expr = arithmetic(ins, arg)
 		case *ssa.Return:
 			e.line("return %s", arg(x.Results[0]))
 			continue
@@ -126,4 +122,26 @@ func (e *emitter) emitLeaf(i int, fn *ssa.Function) {
 		e.line("var %s %s=%s;_=%s", name, v.Type(), expr, name)
 	}
 	e.line("}")
+}
+
+// SSA propagates constants through variables. In Go source, converting
+// the literal 257 to uint8 is an error, whereas converting an int holding
+// 257 gives 1. Restore the operand's type and nonconstant semantics before
+// arithmetic or conversion, in both actor and helper code.
+func arithmetic(ins ssa.Instruction, arg func(ssa.Value) string) string {
+	operand := func(v ssa.Value) string {
+		if c, ok := v.(*ssa.Const); ok && wordType(c.Type()) {
+			return fmt.Sprintf("valueSSA[%s](%s)", c.Type(), arg(c))
+		}
+		return arg(v)
+	}
+	switch x := ins.(type) {
+	case *ssa.BinOp:
+		return fmt.Sprintf("%s %s %s", operand(x.X), x.Op, operand(x.Y))
+	case *ssa.UnOp:
+		return fmt.Sprintf("%s(%s)", x.Op, operand(x.X))
+	case *ssa.Convert:
+		return fmt.Sprintf("%s(%s)", x.Type(), operand(x.X))
+	}
+	panic("not an arithmetic operation")
 }

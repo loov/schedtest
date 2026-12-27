@@ -11,7 +11,7 @@ func TestFixedLoopSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/loops"
 	pkg := studyPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestUpdatesShared$", ".") })
-	for _, name := range []string{"word", "narrow", "helper", "slice", "nested", "pointer"} {
+	for _, name := range []string{"word", "narrow", "wraps", "helper", "slice", "nested", "pointer"} {
 		t.Run(name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(name), 2, 2, 1, 1) })
 	}
 	t.Run("arithmetic", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("arithmetic"), 3, 3, 1, 1) })

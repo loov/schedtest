@@ -156,6 +156,7 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 		e.line("Panic st.StudyPanic")
 	}
 	e.frames()
+	e.line("func valueSSA[T any](x T) T{return x}")
 	for i, fn := range e.leaves {
 		e.emitLeaf(i, fn)
 	}
@@ -692,12 +693,10 @@ func (e *emitter) lower(b *body) {
 						e.line("%s=%s", arg(x), src)
 					}
 				} else {
-					e.line("%s=%s%s", arg(x), x.Op, arg(x.X))
+					e.line("%s=%s", arg(x), arithmetic(x, arg))
 				}
-			case *ssa.BinOp:
-				e.line("%s=%s %s %s", arg(x), arg(x.X), x.Op, arg(x.Y))
-			case *ssa.Convert:
-				e.line("%s=%s(%s)", arg(x), x.Type(), arg(x.X))
+			case *ssa.BinOp, *ssa.Convert:
+				e.line("%s=%s", arg(ins.(ssa.Value)), arithmetic(ins, arg))
 			case *ssa.Store:
 				if !actor {
 					fail(fn, x, "write in invariant")
