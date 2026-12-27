@@ -121,16 +121,27 @@ var (
 func boundaryBinary(t *testing.T, dir string) (string, error) {
 	t.Helper()
 	bin := filepath.Join(dir, "compiled.test")
-	first := false
+	built := false
 	compiledPackage.Do(func() {
+		ctx := t.Context()
+		cache := lookupBoundary(ctx)
+		if code := cache.read(); code != nil {
+			t.Log("schedtest: reusing compiled tests")
+			compiledPackage.code = code
+			return
+		}
 		t.Log("schedtest: building compiled tests")
-		first = true
-		compiledPackage.code, compiledPackage.err = buildBoundary(t.Context(), dir)
+		built = true
+		compiledPackage.code, compiledPackage.err = buildBoundary(ctx, dir)
+		// Avoid caching a build if its inputs changed during compilation.
+		if compiledPackage.err == nil && cache.path != "" && lookupBoundary(ctx) == cache {
+			cache.write(compiledPackage.code)
+		}
 	})
 	if compiledPackage.err != nil {
 		return "", compiledPackage.err
 	}
-	if !first {
+	if !built {
 		if err := os.WriteFile(bin, compiledPackage.code, 0700); err != nil {
 			return "", err
 		}

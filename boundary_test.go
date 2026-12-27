@@ -20,6 +20,7 @@ func testBoundary(t *testing.T, args ...string) (string, error) {
 }
 
 func TestRunTest(t *testing.T) {
+	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
 	dir := t.TempDir()
 	t.Setenv("BOUNDARY_RECORD", dir)
 	t.Setenv("BOUNDARY_NEGATIVE", "")
@@ -108,6 +109,7 @@ func TestRunTestResult(t *testing.T) {
 }
 
 func TestRunTestInputs(t *testing.T) {
+	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
 	// Leave result caching on. The child alone observes this variable.
 	run := func(value string) (string, error) {
 		t.Helper()
@@ -137,5 +139,41 @@ func TestRunTestArguments(t *testing.T) {
 	out, err := testBoundary(t, "-run", "^TestArguments$", "-cpu=2", ".", "-args", "-enabled", "--value=first", "-value", "-test.run=other", "--", "plain", "-test.run=last")
 	if err != nil {
 		t.Fatal(err, out)
+	}
+}
+
+func TestBoundaryCacheEntry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "entry")
+	a := boundaryCache{path, [32]byte{1}}
+	b := boundaryCache{path, [32]byte{2}}
+	a.write([]byte("binary"))
+	if got := a.read(); string(got) != "binary" || b.read() != nil {
+		t.Fatal("wrong build", got)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[len(data)-1] ^= 1
+	for _, n := range []int{0, 40, len(data) - 1, len(data)} {
+		if err := os.WriteFile(path, data[:n], 0600); err != nil {
+			t.Fatal(err)
+		}
+		if a.read() != nil {
+			t.Fatalf("used damaged entry of length %d", n)
+		}
+	}
+	// Different test processes may finish compiling different inputs
+	// at the same time. A miss is fine, another build's bytes are not.
+	for name, c := range map[string]boundaryCache{"a": a, "b": b} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			for range 20 {
+				c.write(c.key[:])
+				if got := c.read(); got != nil && string(got) != string(c.key[:]) {
+					t.Fatalf("mixed builds: %x", got)
+				}
+			}
+		})
 	}
 }

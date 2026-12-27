@@ -48,6 +48,8 @@ func emitFixed(fn *ssa.Function) ([]byte, error) {
 	})
 }
 
+const boundaryTag = "schedtest_ssa"
+
 // Build once per package process. Keep a copy independent of the
 // first test's TempDir so its cleanup cannot race another test.
 func buildBoundary(ctx context.Context, dir string) ([]byte, error) {
@@ -80,7 +82,7 @@ func buildBoundary(ctx context.Context, dir string) ([]byte, error) {
 		}
 	}
 	out := filepath.Join(dir, "compiled.test")
-	if err := b.TestBinary(meta.Dir, out, filepath.Join(dir, "overlay.json"), "schedtest_ssa", files); err != nil {
+	if err := b.TestBinary(meta.Dir, out, filepath.Join(dir, "overlay.json"), boundaryTag, files); err != nil {
 		return nil, err
 	}
 	return os.ReadFile(out)

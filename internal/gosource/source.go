@@ -802,17 +802,24 @@ func (b Build) TestBinary(dir, out, overlay, tag string, files map[string]string
 	if err := os.WriteFile(overlay, data, 0600); err != nil {
 		return err
 	}
+	args := append([]string{"test", "-c"}, b.testFlags(env, tag)...)
+	args = append(args, "-overlay="+overlay, "-o", out, ".")
+	_, err = b.goCommand(dir, args...)
+	return err
+}
+
+func (b Build) testFlags(env []string, tag string) []string {
 	flags := b.flags(env)
 	for _, s := range settings() {
 		if s.Key == "-trimpath" && s.Value == "true" {
 			flags = append(flags, "-trimpath")
 		}
 	}
-	if tags, ok := flagValue(flags, "tags"); ok && tags != "" {
-		tag = tags + "," + tag
+	if tag != "" {
+		if tags, ok := flagValue(flags, "tags"); ok && tags != "" {
+			tag = tags + "," + tag
+		}
+		flags = append(flags, "-tags="+tag)
 	}
-	args := append([]string{"test", "-c"}, flags...)
-	args = append(args, "-tags="+tag, "-overlay="+overlay, "-o", out, ".")
-	_, err = b.goCommand(dir, args...)
-	return err
+	return flags
 }
