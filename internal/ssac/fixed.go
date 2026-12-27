@@ -397,6 +397,7 @@ type gate struct {
 	label       string
 	variants    int
 	live        []ssa.Value
+	slots       []ssa.Value
 	arrays      []int
 	read, write uint64
 }
@@ -489,12 +490,38 @@ func (e *emitter) planBody(b *body) {
 		}
 	}
 	b.layout, b.gates, b.vals, b.names = l, gates, vals, names
-	saved := map[ssa.Value]bool{}
-	for _, g := range gates {
+	b.assignSlots()
+}
+
+// The program counter determines which registers a frame contains.
+// At each pause the nth live scalar of a given type uses its nth
+// field. References keep their own fields for relocation. Keep the
+// original field order for lanes, where it also orders the workers.
+func (b *body) assignSlots() {
+	pool := map[types.Type][]ssa.Value{}
+	seen := map[ssa.Value]bool{}
+	for _, g := range b.gates {
 		for _, v := range g.live {
-			if !saved[v] {
-				b.saved = append(b.saved, v)
-				saved[v] = true
+			if !seen[v] {
+				pool[v.Type()] = append(pool[v.Type()], v)
+				seen[v] = true
+			}
+		}
+	}
+	clear(seen)
+	for i := range b.gates {
+		g := &b.gates[i]
+		count := map[types.Type]int{}
+		for _, v := range g.live {
+			slot := v
+			if t := v.Type(); b.own == nil && scalar(t) {
+				slot = pool[t][count[t]]
+				count[t]++
+			}
+			g.slots = append(g.slots, slot)
+			if !seen[slot] {
+				b.saved = append(b.saved, slot)
+				seen[slot] = true
 			}
 		}
 	}
@@ -537,12 +564,12 @@ func (e *emitter) lower(b *body) {
 					e.line("%s=f.%s", slot.name(), slot.name())
 				}
 			}
-			for _, v := range g.live {
+			for i, v := range g.live {
 				src := "f."
 				if e.movable(l.refs[v]) {
 					src = e.rootSlot(b) + "."
 				}
-				l.decode(e, v, names[v], src+names[v])
+				l.decode(e, v, names[v], src+names[g.slots[i]])
 			}
 			e.line("goto G%d", g.pc)
 		}
@@ -658,9 +685,9 @@ func (e *emitter) lower(b *body) {
 					e.line("if handed{goto G%d}", pc)
 				}
 				e.line("*f=frame%sSSA{PC:%d,", b.suffix, pc)
-				for _, v := range g.live {
+				for i, v := range g.live {
 					if !e.movable(l.refs[v]) {
-						l.save(e, v, arg(v))
+						e.line("%s:%s,", names[g.slots[i]], l.encode(v, arg(v)))
 					}
 				}
 				e.line("}")
