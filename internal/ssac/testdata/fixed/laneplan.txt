@@ -1,0 +1,73 @@
+package lanes
+
+import (
+	st "github.com/loov/schedtest"
+	"testing"
+)
+
+func TestCompiled(t *testing.T) {
+	p, f := newCollectPlan().Machine, machineSSA()
+	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Symmetry: true}, {Symmetry: true, Compact: true, Audit: true}} {
+		want, err := p.Explore(opts)
+		if err != nil || !want.Complete || want.SymmetryDropped != "" {
+			t.Fatal(opts, want, err)
+		}
+		got, err := f.Explore(opts)
+		if err != nil || got != want {
+			t.Fatal(opts, got, want, err)
+		}
+	}
+	// schedgen holds the slot in the frame. Check each local against
+	// the corresponding array element even on unreduced paths.
+	queue := []collectPlanState{p.Initial}
+	fixed := map[collectPlanState]worldSSA{p.Initial: f.Initial}
+	plan := map[worldSSA]collectPlanState{f.Initial: p.Initial}
+	classes := map[collectPlanState]worldSSA{}
+	reverse := map[worldSSA]collectPlanState{}
+	edges := 0
+	for len(queue) > 0 {
+		a := queue[0]
+		queue = queue[1:]
+		b := fixed[a]
+		ca, cb := p.Canonical(a), f.Canonical(b)
+		if old, ok := classes[ca]; ok && old != cb {
+			t.Fatal("lost symmetry", a, b)
+		}
+		if old, ok := reverse[cb]; ok && old != ca {
+			t.Fatal("extra symmetry", a, b)
+		}
+		classes[ca], reverse[cb] = cb, ca
+		if a.World.sum != b.W1 {
+			t.Fatal("sum", a, b)
+		}
+		for i := range p.Actors {
+			if a.A0[i].V0_value != b.W0[i] || p.Representative(a, i) != f.Representative(b, i) {
+				t.Fatal(i, a, b)
+			}
+			l, n := p.Offer(a, i)
+			label, count := f.Offer(b, i)
+			if n != count || n != 0 && l != label {
+				t.Fatal(i, l, n, label, count)
+			}
+			for v := range n {
+				edges++
+				c := st.Choice{Actor: i, Label: l, Variant: v}
+				x, y := p.Resume(a, c), f.Resume(b, c)
+				if old, ok := fixed[x]; ok {
+					if old != y {
+						t.Fatal("lost merge", x, y)
+					}
+					continue
+				}
+				if _, ok := plan[y]; ok {
+					t.Fatal("extra merge", x, y)
+				}
+				fixed[x], plan[y] = y, x
+				queue = append(queue, x)
+			}
+		}
+	}
+	if len(fixed) != 1125 || edges != 4000 || len(classes) != 126 {
+		t.Fatal(len(fixed), edges, len(classes))
+	}
+}

@@ -42,14 +42,14 @@ const mutexDir = "internal/ssac/testdata/mutex"
 
 // Generate the reference in a temporary directory. Only the comparison
 // and plan benchmarks link it into the test package.
-func mutexPlanOverlay(t *testing.T) map[string]string {
+func studyPlanOverlay(t *testing.T, dir string) map[string]string {
 	t.Helper()
-	dest, err := filepath.Abs(filepath.Join(mutexDir, "plan_ssa_test.go"))
+	dest, err := filepath.Abs(filepath.Join(dir, "plan_ssa_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	generated := filepath.Join(t.TempDir(), "generated_test.go")
-	studyRun(t, ".", "go", "run", "./cmd/schedgen", "-in", filepath.Join(mutexDir, "plans.go"), "-out", generated)
+	studyRun(t, ".", "go", "run", "./cmd/schedgen", "-in", filepath.Join(dir, "plans.go"), "-out", generated)
 	return map[string]string{dest: generated}
 }
 
@@ -57,7 +57,7 @@ const countCheck = `m.Check=func(s countPlanState)error{if s.World.n>3{return st
 
 func TestFixedMutexPlanSSA(t *testing.T) {
 	pkg := studyPackage(t, mutexDir)
-	plans := mutexPlanOverlay(t)
+	plans := studyPlanOverlay(t, mutexDir)
 	dest, err := filepath.Abs(filepath.Join(mutexDir, "compare_ssa_test.go"))
 	if err != nil {
 		t.Fatal(err)

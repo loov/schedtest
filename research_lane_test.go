@@ -9,7 +9,7 @@ import (
 )
 
 func TestFixedLaneSSA(t *testing.T) {
-	const lanes = "internal/ssac/testdata/lanes"
+	const lanes = laneDir
 	const model = "internal/modeltest"
 	pkg := studyPackage(t, lanes)
 	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, lanes, "go", "test", "-count=1", "-run", "^TestLaneShared$", ".") })
@@ -30,6 +30,7 @@ func TestFixedLaneSSA(t *testing.T) {
 		states, steps, reduced, edges int
 	}{
 		{lanes, "Two", 8, 12, 5, 6},
+		{lanes, "Collect", 1124, 4000, 125, 280},
 		{lanes, "Pairs", 143, 264, 77, 132},
 		{lanes, "Shapes", 63, 144, 35, 75},
 		{lanes, "Offset", 37, 53, 22, 28},
@@ -65,4 +66,26 @@ func TestFixedLaneSSA(t *testing.T) {
 			compareFixedStudy(t, model, "lanepanic", fixedWithModel(t, fn))
 		})
 	}
+}
+
+const laneDir = "internal/ssac/testdata/lanes"
+
+func TestFixedLanePlanSSA(t *testing.T) {
+	code, err := studyFixed(studyPackage(t, laneDir).Func("Collect"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	over := studyPlanOverlay(t, laneDir)
+	dest, err := filepath.Abs(filepath.Join(laneDir, "compare_ssa_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := filepath.Abs("internal/ssac/testdata/fixed/laneplan.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	over[dest] = fixture
+	guardRunners(t, over)
+	bin := studyBuild(t, laneDir, code, over)
+	studyRun(t, laneDir, bin, "-test.run=^TestCompiled$")
 }

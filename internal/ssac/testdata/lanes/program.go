@@ -193,3 +193,19 @@ func Partial(s *st.Scenario) {
 	}
 	st.Lanes(s, 0, values)
 }
+
+// Collect holds one contribution per worker across a pause.
+// Each slot returns to zero once the total includes its value.
+func Collect(s *st.Scenario) {
+	values := make([]int, 4)
+	var sum int
+	for i := range worker(4) {
+		s.Go("worker", func(a *st.Actor) {
+			values[i] = a.Choose("value", 2)
+			a.Step("add")
+			sum += values[i]
+			values[i] = 0
+		})
+	}
+	st.Lanes(s, 0, values)
+}

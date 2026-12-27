@@ -82,7 +82,7 @@ func TestStudyBenchmarks(t *testing.T) {
 	}
 	var plans map[string]string
 	if os.Getenv("SCHEDTEST_STUDY_MUTEXES") != "" {
-		plans = mutexPlanOverlay(t)
+		plans = studyPlanOverlay(t, mutexDir)
 		targets = []studyTarget{
 			{mutexDir, "Counter", "newCountPlan", true},
 			{mutexDir, "MethodCounter", "newCountPlan", true},
@@ -90,8 +90,13 @@ func TestStudyBenchmarks(t *testing.T) {
 		}
 	}
 	if os.Getenv("SCHEDTEST_STUDY_SETUP") != "" {
-		plans = mutexPlanOverlay(t)
+		plans = studyPlanOverlay(t, mutexDir)
 		targets = []studyTarget{{mutexDir, "LoopCounter", "newCountPlan", true}}
+	}
+	lanes := os.Getenv("SCHEDTEST_STUDY_LANES") != ""
+	if lanes {
+		plans = studyPlanOverlay(t, laneDir)
+		targets = []studyTarget{{laneDir, "Collect", "newCollectPlan", true}}
 	}
 	fixedOnly := os.Getenv("SCHEDTEST_STUDY_FIXED") != ""
 	if fixedOnly {
@@ -228,7 +233,7 @@ func TestStudyBenchmarks(t *testing.T) {
 				before = "st.StudyCounts=st.StudyReport{}"
 				after = `b.Logf("counts %+v",st.StudyCounts)`
 			}
-			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact, before, after, expectedStates) + extra
+			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact, before, after, expectedStates, lanes) + extra
 			label := target.name + "." + mode
 			start := time.Now()
 			bin := studyBuild(t, dir, []byte(src), edits)
@@ -282,7 +287,7 @@ func BenchmarkStudy%[2]s(b *testing.B){
  opts:=st.Options{ExpectedStates:%[7]d}
  bench:=func(b *testing.B){
  first,err:=m.Explore(opts)
- if err!=nil||!first.Complete{b.Fatal(first,err)}
+ if err!=nil||!first.Complete||first.SymmetryDropped!=""{b.Fatal(first,err)}
  b.ReportAllocs()
  for b.Loop(){
  got,err:=m.Explore(opts)
@@ -290,15 +295,20 @@ func BenchmarkStudy%[2]s(b *testing.B){
  }
  b.ReportMetric(float64(first.Steps),"steps/op")
  }
+ run:=func(b *testing.B){
  if %[4]t{
  b.Run("copy",bench);opts.Compact=true;b.Run("compact",bench)
  }else{bench(b)}
+ }
+ if %[8]t{
+ b.Run("full",run);opts.Compact=false;opts.Symmetry=true;b.Run("symmetric",run)
+ }else{run(b)}
 }
 func TestStudyCheck(b *testing.T){
  %[3]s
  %[5]s
- stats,err:=m.Explore(st.Options{Compact:%[4]t,Audit:%[4]t,ExpectedStates:%[7]d})
- if err!=nil||!stats.Complete{b.Fatal(stats,err)}
+ stats,err:=m.Explore(st.Options{Compact:%[4]t,Audit:%[4]t,ExpectedStates:%[7]d,Symmetry:%[8]t})
+ if err!=nil||!stats.Complete||stats.SymmetryDropped!=""{b.Fatal(stats,err)}
  %[6]s
  var bytes int64
  if m.StorageBytes!=nil{bytes=m.StorageBytes()}
