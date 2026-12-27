@@ -1,6 +1,10 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import (
+	"sync"
+
+	st "github.com/loov/schedtest"
+)
 
 func adjust[T ~int](a *st.Actor, p, q *T) {
 	old := *p
@@ -181,5 +185,77 @@ func GuardedIndex(s *st.Scenario) {
 		if *right != 5 || *wide != 10 {
 			panic("invalid constant index")
 		}
+	})
+}
+
+func unsafeSlot[T ~int](a *st.Actor, v []T, i int) *T {
+	a.Step("index")
+	return &v[i]
+}
+
+func BadSliceIndex(s *st.Scenario) {
+	data := []int{9}
+	s.Go("caller", func(a *st.Actor) {
+		*unsafeSlot(a, data, a.Choose("slot", 2))++
+	})
+}
+
+func BadArrayIndex(s *st.Scenario) {
+	var data [1]int
+	s.Go("caller", func(a *st.Actor) {
+		i := -a.Choose("slot", 2)
+		a.Step("index")
+		data[i]++
+	})
+}
+
+func BadUnsignedIndex(s *st.Scenario) {
+	var data [1]int
+	s.Go("caller", func(a *st.Actor) {
+		i := uint64(-a.Choose("slot", 2))
+		a.Step("index")
+		p := &data[i]
+		*p = 9
+	})
+}
+
+// The saved view can have a smaller length than both its backing and
+// its initial descriptor. The second branch must fault before the store.
+func BadReboundIndex(s *st.Scenario) {
+	data := []int{9, 8}
+	s.Go("caller", func(a *st.Actor) {
+		i := a.Choose("slot", 2)
+		data = data[:1]
+		a.Step("index")
+		data[i]++
+	})
+}
+
+func BadStride(s *st.Scenario) {
+	var data [2]int
+	s.Go("caller", func(a *st.Actor) {
+		i := a.Choose("slot", 2)
+		a.Step("index")
+		data[i*2]++
+	})
+}
+
+func DeferredIndex(s *st.Scenario) {
+	data := []int{9}
+	var mu sync.Mutex
+	s.Go("caller", func(a *st.Actor) {
+		mu.Lock()
+		defer mu.Unlock()
+		data[a.Choose("slot", 2)]++
+	})
+}
+
+func BoundedIndex(s *st.Scenario) {
+	data := []int{9, 8}
+	var mu sync.Mutex
+	s.Go("caller", func(a *st.Actor) {
+		mu.Lock()
+		defer mu.Unlock()
+		data[a.Choose("slot", 2)]++
 	})
 }

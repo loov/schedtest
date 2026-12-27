@@ -98,6 +98,7 @@ type body struct {
 	assertions  map[ssa.Instruction]*assertion
 	formats     map[ssa.Value]*formatOp
 	panics      map[ssa.Instruction]ssa.Value
+	bounds      map[*ssa.IndexAddr]bool
 	index       map[ssa.Value]bool
 	named       map[ssa.Value][]string
 	omit        map[ssa.Instruction]bool
@@ -568,6 +569,9 @@ func (e *emitter) planBody(b *body) {
 			if b.omit[ins] || b.assertions[ins] != nil {
 				continue
 			}
+			if x, ok := ins.(*ssa.IndexAddr); ok && b.end != 0 {
+				e.planIndex(b, x)
+			}
 			if x, ok := ins.(*ssa.BinOp); ok && b.end != 0 && concatenates(x) {
 				e.concat = true
 			}
@@ -1033,6 +1037,7 @@ func (e *emitter) lower(b *body) {
 				e.line("%s=&%s.F%d", arg(x), arg(x.X), x.Field)
 				e.line("a%s=a%s", arg(x), arg(x.X))
 			case *ssa.IndexAddr:
+				e.guardIndex(b, x, arg)
 				if _, ok := l.refs[x]; ok {
 					l.index(e, x, arg)
 					continue

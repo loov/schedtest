@@ -47,3 +47,22 @@ func TestFixedElementResultsSSA(t *testing.T) {
 		})
 	}
 }
+
+func TestFixedIndexFaultsSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	pkg := studyPackage(t, dir)
+	for _, name := range []string{"BadSliceIndex", "BadArrayIndex", "BadUnsignedIndex", "BadReboundIndex", "BadStride"} {
+		t.Run(name, func(t *testing.T) {
+			compareFixedStudy(t, dir, "framefault", fixedWithModel(t, pkg.Func(name)))
+		})
+	}
+}
+
+func TestFixedDeferredIndexSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	pkg := studyPackage(t, dir)
+	if _, err := studyFixed(pkg.Func("DeferredIndex")); err == nil || !strings.Contains(err.Error(), "element.go:") || !strings.Contains(err.Error(), "deferred cleanup") {
+		t.Fatalf("missing source diagnostic: %v", err)
+	}
+	checkFixedGraph(t, dir, pkg.Func("BoundedIndex"), 4, 4, 2, 2)
+}
