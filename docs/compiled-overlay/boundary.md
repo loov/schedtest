@@ -201,7 +201,16 @@ group members by index and excludes inactive slots. Predicate and
 Cover share a namespace of unique nonempty constant names. Cover
 also registers a search goal. The tests replay each reduced witness
 on the typed machine and on a machine with a replaced callback.
-Dynamic actors, timers and ChooseNamed remain outside this path.
+Dynamic actors and timers remain outside this path.
+
+[Named choices](../../internal/ssac/testdata/progress/names_test.go)
+accept a private, full slice literal with 1 to 256 constant string
+options. The compiler checks that the array and its slice have no
+other uses. A script resolves a name at the actor's suspended call.
+Two calls can use the same label with different option orders. A
+missing or ambiguous name fails resolution. Numeric schedules retain
+their variant numbers. Tables built at runtime, subslices and writes
+through aliases still prevent compilation.
 
 Failure replay [compares source values](../../internal/ssac/changes.go)
 when all shared fields map to scalar variables and scalar arrays.
@@ -211,10 +220,13 @@ Mixed layouts and packed lanes still lack this mapping.
 The [package study](../../research_package_test.go) builds the
 internal/modeltest sites together, including diagnostics for rejected
 setups. With Go 1.27.5 on linux/amd64, the binary containing 1,315
-registrations took 134,181,649 bytes. Eleven unmodified tests passed
+registrations at `79ab400d` took 139,668,974 bytes. Thirteen tests passed
 with both interpreter entry points and plan lookup trapped. These
-exercise channels, progress, scripts and failure reports. The binary
-size includes test code, diagnostics and the traps. It illustrates the
+exercise channels, progress, scripts, failure reports and deliberate
+rejections. The [inventory](../../research_inventory_test.go) requires
+a successful test event for each selection. Missing tests, skips and
+failures have separate outcomes. The binary size includes test code,
+diagnostics and the traps. It illustrates the
 cost of linking every supported setup for a package even if only one
 test runs.
 

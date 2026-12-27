@@ -1,7 +1,9 @@
 # Implementation plan for one compiled SSA backend
 
-**The first milestone is to run a suspended helper with a live heap
-reference through ordinary `go test`, with both old runners disabled.**
+**The next step is to share one emitted helper across call sites.**
+A suspended helper now returns an element address through ordinary
+`go test` with both old runners disabled. The [caller frame study](calls.md#explicit-caller-frames)
+still duplicates the helper blocks and increases the saved state.
 Keep the small typed machines fast while removing the requirement that
 the compiler know every actor, allocation and call frame in advance.
 
@@ -11,7 +13,7 @@ It covers scenarios and modeled Go code. The scheduler, value search,
 handwritten machines and native Go comparisons remain useful after
 `schedgen` and the interpreter are gone.
 
-Start with [four parallel changes](#first-four-changes). The
+See the status of the [four parallel changes](#first-four-changes). The
 [implementation order](#implementation-order) shows which features can
 proceed independently. The [performance comparisons](#performance-and-build-cost)
 and [release checklist](#release-checklist) govern removal of the old code.
@@ -26,7 +28,11 @@ mutex and atomic operations, progress checks and scripts. The child
 reports unsupported code. Nondefault configurations, linearizability
 checks and native projection still need integration.
 
-Use `bc282780` on `research/compiled-ssa` as the recorded baseline.
+The baseline below is `bc282780` on `research/compiled-ssa`. The
+[first parallel changes](#first-four-changes) raised ordinary builds
+from 178 to [180](results.md#how-many-setups-can-use-typed-snapshots)
+and guarded test executions from 11 to [13](boundary.md#progress-coverage-and-scripts).
+All 18 case-input builds still pass.
 The surveys used Go 1.27.5 on linux/amd64. Keep the two populations
 separate and compare individual cases when the corpus changes.
 
@@ -88,9 +94,15 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 ## First four changes
 
-Start these in parallel. Each can land with its own tests. The inventory
-and continuation work meet in A. The scripts provide the first new
-guarded test. The benchmark fixtures give D a reference for scheduling.
+| Work | Landed | Next check |
+| --- | --- | --- |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON and guarded test results, including missing tests and skips | Add configuration and seed coverage beyond the default fixtures |
+| [Calls](calls.md#explicit-caller-frames) | One explicit caller frame in the study, returned element pointers and publication in ordinary `RunTest` | Share one emitted helper across call sites, then stack multiple frames |
+| [Scripts](boundary.md#progress-coverage-and-scripts) | Literal named choices, numeric replay and ambiguity checks | Enable the remaining configuration modes and dynamic tables |
+| [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, shortest differences for three channel programs and the row buffer | Resolve unmatched schedules in D and collect paired timings on an idle machine |
+
+The inventory and continuation work meet in A. The following checks
+describe the intended scope of each change.
 
 1. **Track runnable tests.** Extend `research_coverage_test.go` and
    `research_package_test.go` with a machine-readable result per source
@@ -395,13 +407,21 @@ over fewer paths cannot close a performance gate.
 
 These are existing checks. The first four measure different things.
 Retain verbose survey logs and compare the identities of accepted sites.
+Set `SCHEDTEST_STUDY_INVENTORY` to a new directory to save `single.json`,
+`cases.json` and `package.json` from the first three commands. In a later
+run set `SCHEDTEST_STUDY_BASELINE` to the earlier directory and use a
+fresh output directory. Previously successful sites must keep their
+outcomes. A moved anonymous setup requires review. Guarded tests have
+stable fixture IDs. A filter that skips a previous success also fails
+the comparison.
 
 ```sh
+export SCHEDTEST_STUDY_INVENTORY="$(mktemp -d)"
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 25m -count=1 -v -run '^TestStudyFixedCoverage$' .
 SCHEDTEST_STUDY_COVERAGE=cases go test -timeout 25m -count=1 -v -run '^TestStudyFixedCoverage$' .
 SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 20m -count=1 -v -run '^TestStudyFixedPackage$' .
-SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyTransitionAllocs$' .
-go test -count=1 -run '^Test(StudyDynamic|StudyRowBufferSchedules|StudyChannelSchedules)$' .
+SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudy(Transition|Frame)Allocs$' .
+go test -count=1 -run '^Test(StudyDynamic|StudyExplicitFrames|StudyMatchedSchedules|StudyRowBufferSchedules|StudyChannelSchedules)$' .
 go test -count=1 -run '^FuzzRunnerAgreement$' ./internal/modeltest
 go test ./...
 go test -race . ./internal/modeltest

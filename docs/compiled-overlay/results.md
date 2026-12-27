@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**178 of 997** setups that passed default model analysis on linux/amd64.
+**180 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 169 |
+| internal/modeltest | 1,110 | 983 | 171 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -512,6 +512,16 @@ added three builds each. A [named panic](control.md#panic-replay) in
 TestNativeAliasPanic accounts for the last one. Twelve of the 120
 multi-block setups now build. Of 819 rejections, 57 first stopped at
 storage for a captured variable and 47 at an unsupported call.
+
+The [inventory](../../research_inventory_test.go) retained those 178
+sites and recorded two new builds after [named choices](boundary.md#progress-coverage-and-scripts)
+landed. TestAmbiguousNames and TestScriptEntryLabel both build in the
+default configuration. TestAmbiguousNames also runs in the guarded
+package study. The full TestScriptEntryLabel test still needs the two
+additional model modes. The new survey has 817 emission rejections,
+including 57 closure cells and 46 unsupported calls. The case survey
+retained all 18 builds. See [the reproduction steps](implementation.md#verification-during-implementation)
+to compare individual sites and test outcomes.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \

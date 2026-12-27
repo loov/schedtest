@@ -246,7 +246,7 @@ not affect these scenarios. The [harness](../../research_bench_test.go)
 builds separate executables for the variants from the same fixtures.
 
 ```sh
-tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?SSA$'
+tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementBoundary|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?SSA$'
 go test -count=1 -run "$tests" .
 go test -count=1 -run '^TestStudyExplicitFrames$' .
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyFrameAllocs$' .
