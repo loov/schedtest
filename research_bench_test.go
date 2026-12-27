@@ -94,7 +94,12 @@ func TestStudyBenchmarks(t *testing.T) {
 		targets = []studyTarget{{mutexDir, "LoopCounter", "newCountPlan", true}}
 	}
 	lanes := os.Getenv("SCHEDTEST_STUDY_LANES")
-	if lanes != "" {
+	if lanes == "channels" {
+		targets = []studyTarget{
+			{dir: laneDir, name: "Receive", fixed: true},
+			{dir: laneDir, name: "Send", fixed: true},
+		}
+	} else if lanes != "" {
 		plans = studyPlanOverlay(t, laneDir)
 		targets = []studyTarget{{laneDir, "Collect", "newCollectPlan", true}}
 		if lanes == "records" {
