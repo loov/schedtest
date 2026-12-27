@@ -76,3 +76,53 @@ func ReusedLoad(s *st.Scenario) {
 		return sum + first
 	})
 }
+
+func total[T ~int](slots []T) T {
+	var sum T
+	for _, v := range slots {
+		sum += v
+	}
+	return sum
+}
+
+func RangeSum(s *st.Scenario) {
+	slots := make([]int, 3)
+	for id := range worker(3) {
+		s.Go("worker", func(*st.Actor) { slots[id] = 1 })
+	}
+	s.Go("reader", func(a *st.Actor) { a.Choose("seen", total(slots)+1) })
+	st.Lanes(s, 0, slots)
+}
+
+func MutatingRange(s *st.Scenario) {
+	observe(s, func(slots []int) int {
+		sum := 0
+		for i, v := range slots {
+			sum += v
+			slots[i] = 0
+		}
+		return sum
+	})
+}
+
+func SkipRange(s *st.Scenario) {
+	observe(s, func(slots []int) int {
+		sum := 0
+		for i, v := range slots {
+			if i != 0 {
+				sum += v
+			}
+		}
+		return sum
+	})
+}
+
+func ShiftedRange(s *st.Scenario) {
+	observe(s, func(slots []int) int {
+		sum := 0
+		for i := range slots {
+			sum += slots[i+1]
+		}
+		return sum
+	})
+}

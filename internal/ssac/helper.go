@@ -480,6 +480,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	for _, ins := range prefix {
 		emit(ins)
 	}
+	p.expandLaneRange(g, args, emit)
 	if len(g.blocks) == 1 {
 		body := g.blocks[0].Instrs
 		ret, ok := body[len(body)-1].(*ssa.Return)
