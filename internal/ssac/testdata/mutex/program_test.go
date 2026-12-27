@@ -16,6 +16,7 @@ func TestMutexShared(t *testing.T) {
 		deadlock bool
 	}{
 		{"Counter", Counter, false},
+		{"MethodCounter", MethodCounter, false},
 		{"Reset", Reset, false},
 		{"Deferred", Deferred, false},
 		{"Slots", Slots, false},

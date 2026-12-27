@@ -13,6 +13,7 @@ func TestFixedMutexSSA(t *testing.T) {
 	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestMutexShared$", ".") })
 	pkg := studyPackage(t, dir)
 	t.Run("Counter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Counter"), 53, 99, 47, 168) })
+	t.Run("MethodCounter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("MethodCounter"), 53, 99, 47, 168) })
 	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Reset"), 59, 139, 83, 630) })
 	t.Run("Deferred", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Deferred"), 30, 44, 17, 40) })
 	t.Run("Slots", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Slots"), 17, 33, 17, 30) })
@@ -70,6 +71,7 @@ func TestFixedMutexPlanSSA(t *testing.T) {
 		states, steps            int
 	}{
 		{"Counter", "newCountPlan", "countPlanState", countCheck, 53, 99},
+		{"MethodCounter", "newCountPlan", "countPlanState", countCheck, 53, 99},
 		{"Reset", "newResetPlan", "resetPlanState", "", 59, 139},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -85,6 +85,7 @@ func TestStudyBenchmarks(t *testing.T) {
 		plans = mutexPlanOverlay(t)
 		targets = []studyTarget{
 			{mutexDir, "Counter", "newCountPlan", true},
+			{mutexDir, "MethodCounter", "newCountPlan", true},
 			{mutexDir, "Reset", "newResetPlan", true},
 		}
 	}
@@ -178,7 +179,7 @@ func TestStudyBenchmarks(t *testing.T) {
 			case "plan":
 				init = "m:=" + target.plan + "().Machine"
 				maps.Copy(edits, plans)
-				if plans != nil && target.name == "Counter" {
+				if plans != nil && target.plan == "newCountPlan" {
 					init += ";" + countCheck
 				}
 			case "fixed", "reserved", "dispatch":

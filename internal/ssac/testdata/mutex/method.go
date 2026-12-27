@@ -1,0 +1,19 @@
+package mutex
+
+import st "github.com/loov/schedtest"
+
+// MethodCounter has the same actor graph as Counter and CountPlan.
+// Leave the registration in setup and move both pauses into a method.
+func MethodCounter(s *st.Scenario) {
+	var c total
+	s.Group("inc", 3, func(a *st.Actor) { c.increment(a) })
+	s.Invariant(func() bool { return c.n <= 3 })
+}
+
+func (c *total) increment(a *st.Actor) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := c.n
+	a.Step("update")
+	c.n = n + 1
+}
