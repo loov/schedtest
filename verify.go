@@ -53,6 +53,9 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 		var reached map[Snapshot]bool
 		terminal := make(map[Snapshot]bool)
 		probe := m
+		// Check history against the caller's machine before the
+		// verification probes wrap Terminal and Check.
+		probe.History = m.replayHistory()
 		probe.untested = true
 		probe.Terminal = func(s Snapshot) error {
 			terminal[s] = true

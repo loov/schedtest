@@ -38,20 +38,30 @@ func TestCaseStorageHistory(t *testing.T) {
 				}
 			})
 		}
-		t.Run("checkpoint", func(t *testing.T) {
-			_, err := m.Explore(st.Options{Seed: 7, Checkpoint: &st.Checkpoint{ID: "history"}})
-			f, ok := errors.AsType[*st.Failure](err)
-			if !ok || len(f.Events) < 2 {
-				t.Fatal(err)
-			}
-			last := f.Events[len(f.Events)-1]
-			for _, event := range f.Events[:len(f.Events)-1] {
-				if event.Choice.Actor == last.Choice.Actor && slices.Equal(last.Causes, []int{event.Step}) {
-					return
+		for _, tc := range []struct {
+			name string
+			opts st.Options
+		}{
+			{"checkpoint", st.Options{Seed: 7, Checkpoint: &st.Checkpoint{ID: "history"}}},
+			{"verify", st.Options{Verify: true, Storage: func(st.StorageStats) {}}},
+			{"verify-entry", st.Options{Verify: true, Reduction: st.ReductionEntry, Storage: func(st.StorageStats) {}}},
+			{"verify-order", st.Options{Verify: true, Reduction: st.ReductionPartialOrder, Storage: func(st.StorageStats) {}}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := m.Explore(tc.opts)
+				f, ok := errors.AsType[*st.Failure](err)
+				if !ok || len(f.Events) < 2 {
+					t.Fatal(err)
 				}
-			}
-			t.Fatal(f.Events)
-		})
+				last := f.Events[len(f.Events)-1]
+				for _, event := range f.Events[:len(f.Events)-1] {
+					if event.Choice.Actor == last.Choice.Actor && slices.Equal(last.Causes, []int{event.Step}) {
+						return
+					}
+				}
+				t.Fatal(f.Events)
+			})
+		}
 
 		// A replay from the generated initial state could explain
 		// different steps after the user edits the machine.
@@ -69,6 +79,13 @@ func TestCaseStorageHistory(t *testing.T) {
 					edited.Offer = func(s st.ModelState, id int) (string, int) { return m.Offer(s, id) }
 				case "history":
 					edited.History = func([]st.Event) []st.WaitEdge { called = true; return nil }
+				}
+				if change == "resume" {
+					_, err := edited.Explore(st.Options{Verify: true, Storage: func(st.StorageStats) {}})
+					f, ok := errors.AsType[*st.Failure](err)
+					if !ok || len(f.Events) == 0 || f.Events[len(f.Events)-1].Causes != nil {
+						t.Fatal("used stale history under verification", err)
+					}
 				}
 				f := replay(t, edited, schedule)
 				if len(f.WaitFor) != 0 || len(f.Events[len(f.Events)-1].Causes) != 0 || called != (change == "history") {

@@ -112,7 +112,16 @@ type searchMethods interface {
 	replayHistory() func([]Event) []WaitEdge
 }
 
-func (m Machine[S]) replayHistory() func([]Event) []WaitEdge { return m.History }
+// Storage accounting and checkpoints run on state IDs. Reuse typed
+// history only while the original callbacks and initial state match.
+func (m Machine[S]) replayHistory() func([]Event) []WaitEdge {
+	if m.History == nil {
+		if direct := m.directSearch(Options{}); direct != nil {
+			return direct.replayHistory()
+		}
+	}
+	return m.History
+}
 
 var (
 	compiledSetup   func(setup, input any) (Machine[ModelState], error)
