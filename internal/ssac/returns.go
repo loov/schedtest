@@ -155,3 +155,22 @@ func (p *expansion) localRecord(ins ssa.Instruction) bool {
 	p.elided[p.block]++
 	return true
 }
+
+func elementPointer(t types.Type) bool {
+	ptr, ok := t.(*types.Pointer)
+	return ok && scalar(ptr.Elem())
+}
+
+// An inlined helper can index a bounded slice or forward a proven
+// element address. Layout verifies the backing for each index and
+// carries its offset through each result and tuple extraction.
+func (p *expansion) elementOperand(v ssa.Value) bool {
+	if t, ok := v.Type().(*types.Slice); ok {
+		return scalar(t.Elem())
+	}
+	if !elementPointer(v.Type()) {
+		return false
+	}
+	_, indexed := v.(*ssa.IndexAddr)
+	return indexed || p.results[v] != nil
+}

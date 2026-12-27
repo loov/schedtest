@@ -119,10 +119,10 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 		return scalar(x.Type())
 	case *ssa.Extract, *ssa.Field:
 		v := x.(ssa.Value)
-		return b.results[v] != nil && wordType(v.Type())
+		return b.results[v] != nil && (wordType(v.Type()) || elementPointer(v.Type()))
 	case *ssa.Call:
 		if b.results[x] != nil {
-			return wordType(x.Type())
+			return wordType(x.Type()) || elementPointer(x.Type())
 		}
 		if op := b.cond[x]; op != nil {
 			return op.kind == condWait

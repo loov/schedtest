@@ -153,7 +153,7 @@ func (b *body) liveness() {
 
 // A reference phi must select both the native register and the
 // relocatable address from the same predecessor.
-func (l *layout) phi(p *ssa.Phi, edge ssa.Value, arg func(ssa.Value) string) (dst, src string) {
+func (l *layout) move(p, edge ssa.Value, arg func(ssa.Value) string) (dst, src string) {
 	from, to := arg(edge), arg(p)
 	if _, ok := l.refs[p]; !ok {
 		return to, from

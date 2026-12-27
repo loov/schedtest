@@ -74,8 +74,16 @@ the same pointer twice to a generic helper, then repeat the call at
 a chosen index. In RebindElement a second actor appends to the slice
 while the helper is paused. The next store still updates the original
 array. With shared-memory scheduling the append can even copy the
-array before the first store. Returning an element pointer remains
-unsupported.
+array before the first store.
+
+Helpers can take a bounded slice of scalars and return an element
+address directly or in a tuple. Each return edge copies both the
+pointer and its backing and offset. In ReturnElement the saved view
+reads 9 on either branch. The current slice reads 7 after growth
+and 9 without growth. ReturnMoved publishes two arrays at one site.
+Collection can move an array while the pointer is in the helper or
+after it has returned. An unproven address, including a nil alternative
+or a pointer to a private scalar cell, still prevents compilation.
 
 ## Returning a record
 
@@ -126,6 +134,9 @@ and termination. Selected counts follow.
 | ElementArg | 12 | 13 | 4 |
 | ArrayArg | 3 | 3 | 2 |
 | RebindElement | 8 | 8 | 3 |
+| ReturnElement | 3 | 4 | 2 |
+| ReturnPair | 12 | 13 | 4 |
+| ReturnMoved | 23 | 36 | 20 |
 | TestProtectedMemory | 8 | 12 | 6 |
 | Records | 11 | 14 | 4 |
 | RecordClosure | 4 | 5 | 2 |
@@ -188,7 +199,7 @@ not affect these scenarios. The [harness](../../research_bench_test.go)
 builds separate executables for the variants from the same fixtures.
 
 ```sh
-tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|RebindElement|Panic|Loop)?SSA$'
+tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|RebindElement|Panic|Loop)?SSA$'
 go test -count=1 -run "$tests" .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .

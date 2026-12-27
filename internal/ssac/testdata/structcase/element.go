@@ -66,3 +66,97 @@ func RebindElement(s *st.Scenario) {
 	// behind it. SharedMemory can copy even before the first write.
 	s.Invariant(func() bool { return original[0] == 1 || data[0] <= original[0] })
 }
+
+func pausedElement[T ~int](a *st.Actor, data []T) *T {
+	p := &data[1]
+	a.Step("held")
+	return p
+}
+
+// A returned pointer and a retained subslice keep the same backing
+// even when append moves the caller's slice to a different array.
+func ReturnElement(s *st.Scenario) {
+	data := []int{1, 7}
+	s.Go("caller", func(a *st.Actor) {
+		current := data
+		view := current[1:]
+		p := pausedElement(a, current)
+		grow := a.Choose("append", 2)
+		if grow != 0 {
+			current = append(current, 3)
+		}
+		*p = 9
+		if view[0] != 9 || current[1] != 9-2*grow {
+			panic("returned pointer lost its backing")
+		}
+	})
+}
+
+func chooseElement(a *st.Actor, x, y *int) (*int, int) {
+	if a.Choose("array", 2) == 0 {
+		return x, 0
+	}
+	return y, 1
+}
+
+func ReturnPair(s *st.Scenario) {
+	left, right := []int{1, 7}, []int{2}
+	s.Go("caller", func(a *st.Actor) {
+		for range 2 {
+			p, i := chooseElement(a, &left[1], &right[0])
+			before := *p
+			q := reveal(p)
+			a.Step("selected")
+			incrementSlot(q)
+			if *p != before+1 || i == 0 && left[1] != *p || i == 1 && right[0] != *p {
+				panic("wrong returned element")
+			}
+		}
+	})
+}
+
+// Each actor publishes a new array at the same allocation site.
+// Collection can move a previously published array while its only
+// remaining owner is a suspended actor.
+func ReturnMoved(s *st.Scenario) {
+	data := []int{1, 7}
+	s.Group("caller", 2, func(a *st.Actor) {
+		saved := []int{2, a.Index() + 7}
+		data = saved
+		p := pausedElement(a, saved)
+		a.Step("returned")
+		if *p != a.Index()+7 {
+			panic("wrong relocated array")
+		}
+		*p = 9
+		if saved[1] != 9 {
+			panic("alias lost during collection")
+		}
+	})
+	s.Invariant(func() bool { return data[0] != 0 })
+}
+
+func ReturnClosure(s *st.Scenario) {
+	var values [2]int
+	s.Go("caller", func(a *st.Actor) {
+		get := func(q *int) *int { return reveal(q) }
+		p := get(&values[1])
+		a.Step("write")
+		*p++
+		if values[1] != 1 {
+			panic("wrong closure result")
+		}
+	})
+}
+
+func badResult(a *st.Actor, p *int) *int {
+	if a.Choose("nil", 2) == 1 {
+		return nil
+	}
+	return p
+}
+
+func NilElementResult(s *st.Scenario) {
+	data := []int{1, 2}
+	s.Go("actor", func(a *st.Actor) { *badResult(a, &data[0])++ })
+}

@@ -122,6 +122,17 @@ func (e *emitter) layout(b *body) *layout {
 			return r
 		}
 		if v, ok := ins.(ssa.Value); ok {
+			if result := b.results[v]; result != nil && elementPointer(v.Type()) {
+				if slot, ok := result.(*returnSlot); ok {
+					var targets origins
+					for _, input := range slot.inputs {
+						targets.include(source(input))
+					}
+					l.refs[slot] = targets
+				}
+				l.refs[v] = source(result)
+				continue
+			}
 			if _, slice := v.Type().Underlying().(*types.Slice); slice {
 				if _, plain := v.Type().(*types.Slice); !plain {
 					fail(b.fn, ins, "named slice type")

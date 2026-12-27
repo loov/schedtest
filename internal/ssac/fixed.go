@@ -820,15 +820,16 @@ func (e *emitter) lower(b *body) {
 		pred := slices.Index(to.Preds, from)
 		var dst, src []string
 		for _, slot := range b.merges[to] {
-			dst = append(dst, arg(slot))
-			src = append(src, arg(slot.inputs[pred]))
+			d, s := l.move(slot, slot.inputs[pred], arg)
+			dst = append(dst, d)
+			src = append(src, s)
 		}
 		for _, ins := range to.Instrs {
 			p, ok := ins.(*ssa.Phi)
 			if !ok {
 				break
 			}
-			d, s := l.phi(p, p.Edges[pred], arg)
+			d, s := l.move(p, p.Edges[pred], arg)
 			dst = append(dst, d)
 			src = append(src, s)
 		}
@@ -946,7 +947,8 @@ func (e *emitter) lower(b *body) {
 				continue
 			}
 			if v, ok := ins.(ssa.Value); ok && b.results[v] != nil {
-				e.line("%s=%s", arg(v), arg(b.results[v]))
+				dst, src := l.move(v, b.results[v], arg)
+				e.line("%s=%s", dst, src)
 				continue
 			}
 			if op := b.wait[ins]; op != nil {

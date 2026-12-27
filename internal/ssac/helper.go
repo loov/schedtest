@@ -111,7 +111,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 	case *ssa.Extract:
 		if call, ok := x.Tuple.(*ssa.Call); ok && p.tuples[call] != nil {
 			values := p.tuples[call][x.Index]
-			if !scalar(x.Type()) {
+			if !scalar(x.Type()) && !elementPointer(x.Type()) {
 				p.copies[x] = values
 				p.elided[p.block]++
 				return
@@ -234,7 +234,7 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 		// Inlining leaves each load and store on the original address.
 		// Use a saved backing and offset even for a fixed array, since
 		// the helper can pause before it dereferences the argument.
-		if addr, ok := arg.(*ssa.IndexAddr); ok && p.end != 0 && p.e.lanes == nil && scalar(addr.Type().(*types.Pointer).Elem()) {
+		if p.end != 0 && p.e.lanes == nil && p.elementOperand(arg) {
 			p.elementArgs = true
 			bound = true
 			continue
@@ -273,8 +273,10 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			factory = true
 		} else if st := p.flatRecord(t); st != nil {
 			widths[i] = st.NumFields()
+		} else if elementPointer(t) && p.end != 0 && p.e.lanes == nil {
+			p.elementArgs = true
 		} else if !scalar(t) {
-			fail(p.fn, call, "need scalar or flat record helper results")
+			fail(p.fn, call, "unsupported helper result")
 		}
 	}
 	cells := resultCells(fn)
@@ -546,7 +548,10 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		var out []ssa.Value
 		for i, v := range ret.Results {
 			value := subst(v)
-			if scalar(v.Type()) || factory {
+			if elementPointer(v.Type()) && !p.elementOperand(value) {
+				fail(fn, ret, "need a returned array element address")
+			}
+			if scalar(v.Type()) || factory || elementPointer(v.Type()) {
 				out = append(out, value)
 				continue
 			}
@@ -578,7 +583,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		results = returns(ret)
 		// Keep charging returns and removed calls against the loop budget.
 		p.elided[p.block] += 2
-		if len(widths) == 1 && (factory || scalar(call.Type())) {
+		if len(widths) == 1 && (factory || scalar(call.Type()) || elementPointer(call.Type())) {
 			p.elided[p.block]--
 		}
 	} else {
@@ -603,7 +608,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			p.elided[p.block]++
 			return
 		}
-		if !scalar(call.Type()) {
+		if !scalar(call.Type()) && !elementPointer(call.Type()) {
 			p.copies[call] = results
 			return
 		}

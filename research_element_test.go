@@ -11,7 +11,7 @@ func TestFixedElementArgSSA(t *testing.T) {
 	t.Run("Slice", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("ElementArg"), 12, 13, 4, 4) })
 	t.Run("Array", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("ArrayArg"), 3, 3, 2, 2) })
 	t.Run("Escape", func(t *testing.T) {
-		if _, err := studyFixed(pkg.Func("EscapeElementArg")); err == nil || !strings.Contains(err.Error(), "element.go:") {
+		if _, err := studyFixed(pkg.Func("NilElementResult")); err == nil || !strings.Contains(err.Error(), "element.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
@@ -26,4 +26,23 @@ func TestFixedRebindElementSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	checkFixedGraph(t, dir, studyPackage(t, dir).Func("RebindElement"), 8, 8, 3, 3)
 	studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(CaseArguments|StructShared)$", ".")
+}
+
+func TestFixedElementResultsSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	pkg := studyPackage(t, dir)
+	for _, tc := range []struct {
+		name                     string
+		states, steps, runs, all int
+	}{
+		{"EscapeElementArg", 1, 1, 1, 1},
+		{"ReturnElement", 3, 4, 2, 2},
+		{"ReturnPair", 12, 13, 4, 4},
+		{"ReturnMoved", 23, 36, 14, 20},
+		{"ReturnClosure", 2, 2, 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+		})
+	}
 }
