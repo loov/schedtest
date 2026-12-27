@@ -1,0 +1,310 @@
+package ssac
+
+import (
+	"fmt"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"runtime"
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// Setup has no inputs except the scenario. Specialize its one known
+// path at compile time. No setup instruction or control flow survives
+// in the search machine.
+type setup struct {
+	*emitter
+	values       map[ssa.Value]ssa.Value
+	views        setupViews
+	copies       map[ssa.Value][]*ssa.Const
+	channelSites []ssa.Instruction
+	budget       int
+	words        int64
+}
+
+func (e *emitter) setup() {
+	fn := e.root
+	if len(fn.Blocks) == 0 || len(fn.Params) != 1 || len(fn.FreeVars) != 0 {
+		fail(fn, nil, "need a closed setup")
+	}
+	e.channels = map[int]*channel{}
+	e.mutexes = map[int]bool{}
+	e.channelInit = map[*ssa.MakeChan]bool{}
+	e.initialIndex = map[scalarCell]int{}
+	s := setup{
+		emitter: e,
+		values:  map[ssa.Value]ssa.Value{fn.Params[0]: fn.Params[0]},
+		views:   setupViews{values: map[ssa.Value]setupView{}, cells: map[ssa.Value]*viewCell{}},
+		copies:  map[ssa.Value][]*ssa.Const{},
+		budget:  1 << 16,
+	}
+	s.run()
+	for _, ins := range s.channelSites {
+		switch x := ins.(type) {
+		case *ssa.MakeChan:
+			if !e.channelInit[x] {
+				fail(fn, x, "channel outside a setup cell")
+			}
+		case *ssa.Alloc:
+			if e.channels[e.fields[x]] == nil {
+				fail(fn, x, "uninitialized channel")
+			}
+		}
+	}
+	if len(e.groups) == 0 {
+		fail(fn, nil, "no actor")
+	}
+}
+
+func (s *setup) value(at ssa.Instruction, v ssa.Value) ssa.Value {
+	if v == nil {
+		return nil
+	}
+	switch v.(type) {
+	case *ssa.Function, *ssa.Const, *ssa.Builtin:
+		return v
+	}
+	if known := s.values[v]; known != nil {
+		return known
+	}
+	fail(s.root, at, "unknown setup operand")
+	return nil
+}
+
+func (s *setup) charge(at ssa.Instruction, n int) {
+	s.budget -= n
+	if s.budget < 0 {
+		fail(s.root, at, "setup exceeds expansion budget")
+	}
+}
+
+func (s *setup) run() {
+	var pred *ssa.BasicBlock
+	block := s.root.Blocks[0]
+	var incoming []ssa.Value
+	for {
+		ins := block.Instrs
+		s.charge(ins[len(ins)-1], len(ins))
+		// Read every operand from the previous iteration before replacing
+		// any phi. This also preserves allocation identity around a back edge.
+		edge := slices.Index(block.Preds, pred)
+		incoming = incoming[:0]
+		for _, at := range ins {
+			phi, ok := at.(*ssa.Phi)
+			if !ok {
+				break
+			}
+			incoming = append(incoming, s.value(phi, phi.Edges[edge]))
+		}
+		for i, v := range incoming {
+			s.values[ins[i].(*ssa.Phi)] = v
+		}
+		for _, at := range ins[len(incoming) : len(ins)-1] {
+			if _, debug := at.(*ssa.DebugRef); debug {
+				continue
+			}
+			s.specialize(at)
+		}
+		pred = block
+		switch x := ins[len(ins)-1].(type) {
+		case *ssa.Return:
+			return
+		case *ssa.Jump:
+			block = pred.Succs[0]
+		case *ssa.If:
+			c, ok := s.value(x, x.Cond).(*ssa.Const)
+			if !ok || c.Value == nil || c.Value.Kind() != constant.Bool {
+				fail(s.root, x, "unknown setup condition")
+			}
+			block = pred.Succs[1]
+			if constant.BoolVal(c.Value) {
+				block = pred.Succs[0]
+			}
+		default:
+			fail(s.root, x, "unsupported setup exit")
+		}
+	}
+}
+
+// Each visit needs fresh addresses, channels and closure bindings. Clone
+// operand slices before substituting so other users of the SSA still see
+// the original code.
+func (s *setup) specialize(at ssa.Instruction) {
+	var ins ssa.Instruction
+	switch x := at.(type) {
+	case *ssa.Alloc:
+		c := *x
+		ins = &c
+		if _, ok := x.Type().(*types.Pointer).Elem().(*types.Chan); ok {
+			s.channelSites = append(s.channelSites, ins)
+		}
+	case *ssa.MakeChan:
+		c := *x
+		ins = &c
+		s.channelSites = append(s.channelSites, ins)
+	case *ssa.MakeClosure:
+		c := *x
+		c.Bindings = slices.Clone(x.Bindings)
+		ins = &c
+	case *ssa.Call:
+		c := *x
+		c.Call.Args = slices.Clone(x.Call.Args)
+		ins = &c
+	case *ssa.IndexAddr:
+		c := *x
+		ins = &c
+	case *ssa.FieldAddr:
+		c := *x
+		ins = &c
+	case *ssa.Slice:
+		c := *x
+		ins = &c
+	case *ssa.Store:
+		c := *x
+		ins = &c
+	case *ssa.UnOp:
+		c := *x
+		ins = &c
+	case *ssa.BinOp:
+		c := *x
+		ins = &c
+	case *ssa.Convert:
+		c := *x
+		ins = &c
+	default:
+		fail(s.root, at, fmt.Sprintf("unsupported setup operation %T", at))
+	}
+	for _, arg := range ins.Operands(nil) {
+		*arg = s.value(at, *arg)
+	}
+	if v, ok := at.(ssa.Value); ok {
+		if c := s.fold(ins); c != nil {
+			s.values[v] = c
+			return
+		}
+		s.values[v] = ins.(ssa.Value)
+	}
+	start := len(s.types)
+	s.emit(ins)
+	// A short loop can allocate many large arrays or register groups
+	// faster than it consumes the instruction budget.
+	for _, t := range s.types[start:] {
+		switch x := t.(type) {
+		case *types.Array:
+			if x.Len() > 1<<16 {
+				fail(s.root, at, "setup array too large")
+			}
+			s.words += x.Len()
+		default:
+			s.words++
+		}
+	}
+	if x, ok := ins.(*ssa.MakeChan); ok {
+		n, ok := staticIndex(x.Size)
+		if !ok || n > 1<<16 {
+			fail(s.root, at, "need bounded channel capacity")
+		}
+		s.words += int64(n)
+	}
+	if s.words > 1<<18 || len(s.types) > 1024 || len(s.labels) > 1024 || len(s.checks) > 1024 {
+		fail(s.root, at, "setup exceeds fixed layout budget")
+	}
+}
+
+func (s *setup) fold(ins ssa.Instruction) *ssa.Const {
+	operand := func(v ssa.Value) constant.Value {
+		c, ok := v.(*ssa.Const)
+		if !ok || !scalar(v.Type()) || c.Value == nil {
+			fail(s.root, ins, "need constant setup operand")
+		}
+		return c.Value
+	}
+	switch x := ins.(type) {
+	case *ssa.Call:
+		switch builtin(x) {
+		case "len", "cap":
+			v := x.Call.Args[0]
+			if r, ok := s.views.values[v]; ok && !r.element && !r.array {
+				end := r.high
+				if builtin(x) == "cap" {
+					end = r.limit
+				}
+				return ssa.NewConst(constant.MakeInt64(int64(end-r.low)), x.Type())
+			}
+			fail(s.root, x, "unknown setup slice bounds")
+		}
+	case *ssa.UnOp:
+		if x.Op == token.MUL {
+			if !scalar(x.Type()) {
+				if r := s.records[x.X]; r != nil {
+					s.charge(x, r.end-r.slot)
+				}
+				return nil
+			}
+			if id, ok := s.fields[x.X]; ok && scalar(s.types[id]) {
+				return s.initial(scalarCell{field: id}, x.Type())
+			}
+			if r, ok := s.views.values[x.X]; ok && r.element {
+				return s.initial(scalarCell{r.field, r.low}, x.Type())
+			}
+			fail(s.root, x, "unknown scalar setup address")
+		}
+		switch x.Op {
+		case token.SUB, token.XOR, token.NOT:
+			return setupConstant(constant.UnaryOp(x.Op, operand(x.X), 0), x.Type())
+		default:
+			fail(s.root, x, "unsupported setup unary operation")
+		}
+	case *ssa.Convert:
+		if !integer(x.X.Type()) || !integer(x.Type()) {
+			fail(s.root, x, "need integer setup conversion")
+		}
+		return setupConstant(operand(x.X), x.Type())
+	case *ssa.BinOp:
+		a, b := operand(x.X), operand(x.Y)
+		op := x.Op
+		switch op {
+		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+			return ssa.NewConst(constant.MakeBool(constant.Compare(a, op, b)), x.Type())
+		}
+		if !integer(x.Type()) {
+			fail(s.root, x, "need integer setup arithmetic")
+		}
+		switch op {
+		case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT:
+		case token.QUO, token.REM:
+			if constant.Sign(b) == 0 {
+				fail(s.root, x, "division by zero during setup")
+			}
+			if op == token.QUO {
+				op = token.QUO_ASSIGN
+			}
+		default:
+			fail(s.root, x, "unsupported setup arithmetic")
+		}
+		return setupConstant(constant.BinaryOp(a, op, b), x.Type())
+	}
+	return nil
+}
+
+func integer(t types.Type) bool {
+	b, ok := t.(*types.Basic)
+	return ok && b.Info()&types.IsInteger != 0
+}
+
+// Untyped arithmetic in go/constant has arbitrary precision. Truncate
+// after each operation, before testing a branch or using an array index.
+func setupConstant(v constant.Value, t types.Type) *ssa.Const {
+	if integer(t) {
+		bits := uint(types.SizesFor("gc", runtime.GOARCH).Sizeof(t)) * 8
+		modulus := constant.Shift(constant.MakeInt64(1), token.SHL, bits)
+		mask := constant.BinaryOp(modulus, token.SUB, constant.MakeInt64(1))
+		v = constant.BinaryOp(v, token.AND, mask)
+		if t.(*types.Basic).Info()&types.IsUnsigned == 0 && constant.BitLen(v) == int(bits) {
+			v = constant.BinaryOp(v, token.SUB, modulus)
+		}
+	}
+	return ssa.NewConst(v, t)
+}

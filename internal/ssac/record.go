@@ -67,12 +67,7 @@ func (e *emitter) loadRecord(x *ssa.UnOp, r *record) []*ssa.Const {
 		if !scalar(t) {
 			fail(e.root, x, "need scalar fields for setup struct copy")
 		}
-		fields[i] = ssa.NewConst(nil, t)
-	}
-	for _, init := range e.initialValues {
-		if id := init.dst.field; id >= r.slot && id < r.end {
-			fields[id-r.slot] = init.value
-		}
+		fields[i] = e.initial(scalarCell{field: r.slot + i}, t)
 	}
 	return fields
 }

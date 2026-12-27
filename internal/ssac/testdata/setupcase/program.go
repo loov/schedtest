@@ -1,0 +1,195 @@
+package setupcase
+
+import st "github.com/loov/schedtest"
+
+// Every trip through the first loop allocates a new i. Both actors
+// from the second loop share the final value of j.
+func Bindings(s *st.Scenario) {
+	for i := 0; i < 2; i++ {
+		s.Go("local", func(a *st.Actor) {
+			if i != a.Index() {
+				a.Fatal("wrong iteration")
+			}
+		})
+	}
+	var j int
+	for j = 0; j < 2; j++ {
+		s.Go("", func(a *st.Actor) {
+			if j != 2 {
+				a.Fatal("unshared loop variable")
+			}
+		})
+	}
+}
+
+type cell[T any] struct{ value T }
+
+// Skip an iteration, choose a registration name and count, and bind
+// one struct per registration, shared by every member of that group.
+func Branches(s *st.Scenario) {
+	for i := range 3 {
+		if i == 1 {
+			continue
+		}
+		name, n := "first", 1
+		if i > 0 {
+			name, n = "pair", 2
+		}
+		var box cell[int]
+		box.value = i
+		s.Group(name, n, func(a *st.Actor) {
+			before := box.value
+			a.Step("pause")
+			if a.Index() == 0 && before != 0 || a.Index() > 0 && before < 2 {
+				a.Fatal("wrong group")
+			}
+			box.value = before + 1
+		})
+		s.Invariant(func() bool { return box.value >= i && box.value <= i+n })
+	}
+}
+
+func Views(s *st.Scenario) {
+	var data [4]int
+	tail := data[1:3:4]
+	for i := range tail {
+		tail[i] = i + 1
+	}
+	for j := 0; j < cap(tail); j++ {
+		data[j+1] += data[j]
+	}
+	for i := range len(tail) {
+		if data[i+1] != tail[i] {
+			panic("wrong alias")
+		}
+		s.Go("write", func(a *st.Actor) {
+			v := tail[i]
+			if i != a.Index() || v != 2*i+1 {
+				a.Fatal("wrong element")
+			}
+			tail[i] = v + 1
+		})
+	}
+	s.Invariant(func() bool { return data[0] == 0 && data[3] == 3 })
+}
+
+// The incoming operands of the two loop phis must swap in parallel.
+func Rotate(s *st.Scenario) {
+	a, b := 1, 2
+	for range 3 {
+		a, b = b, a
+	}
+	var saved int
+	if a > b {
+		saved = a*10 + b
+	} else {
+		panic("lost swap")
+	}
+	s.Go("rotate", func(x *st.Actor) {
+		if saved != 21 {
+			x.Fatal("wrong rotation")
+		}
+	})
+}
+
+func Width(s *st.Scenario) {
+	n := 257
+	u := uint8(255)
+	k := int8(-128)
+	v := uint64(1 << 63)
+	z := ^uint(0)
+	if uint8(n) != 1 || u+1 != 0 || k/-1 != -128 || v+v != 0 || int(z) != -1 || ^u != 0 {
+		panic("wrong width")
+	}
+	s.Go("live", func(*st.Actor) {})
+}
+
+func Nested(s *st.Scenario) {
+	var v int
+	for i := range 4 {
+		for j := range 3 {
+			if i == 2 {
+				break
+			}
+			v += i + j
+		}
+	}
+	if v == 21 {
+		s.Go("nested", func(*st.Actor) { v++ })
+		return
+	}
+	panic("wrong sum")
+}
+
+func Endless(s *st.Scenario) {
+	for {
+	}
+}
+func OverBudget(s *st.Scenario) {
+	for range 100000 {
+		s.Go("many", func(*st.Actor) {})
+	}
+}
+func BadGroup(s *st.Scenario) {
+	for i := range 2 {
+		s.Group("bad", 1-i, func(*st.Actor) {})
+	}
+}
+func Divide(s *st.Scenario) {
+	for i := range 2 {
+		s.Group("bad", 1/(1-i), func(*st.Actor) {})
+	}
+}
+func Bounds(s *st.Scenario) {
+	var a [1]int
+	for i := range 2 {
+		a[i] = i
+	}
+	s.Go("bad", func(*st.Actor) { a[0]++ })
+}
+func Taken(s *st.Scenario) {
+	for i := range 2 {
+		if i == 1 {
+			panic("setup")
+		}
+		s.Go("first", func(*st.Actor) {})
+	}
+}
+
+var global bool
+
+func Unknown(s *st.Scenario) {
+	if global {
+		s.Go("unknown", func(*st.Actor) {})
+	}
+	s.Go("fixed", func(*st.Actor) {})
+}
+func Symmetric(s *st.Scenario) {
+	slots := make([]int, 2)
+	for i := range slots {
+		s.Go("worker", func(*st.Actor) { slots[i]++ })
+	}
+	st.Lanes(s, 0, slots)
+}
+
+// Neither a channel nor the captured index belongs to the allocation
+// in the previous iteration, even though the actor code is identical.
+func Channels(s *st.Scenario) {
+	for i := range 2 {
+		ch := make(chan int, 1)
+		s.Go("local", func(a *st.Actor) {
+			ch <- i
+			a.Step("receive")
+			if <-ch != a.Index() {
+				a.Fatal("wrong channel")
+			}
+		})
+	}
+}
+
+func Large(s *st.Scenario) {
+	for range 40 {
+		var data [65536]int
+		s.Go("large", func(a *st.Actor) { data[0]++ })
+	}
+}

@@ -16,8 +16,27 @@ type setupView struct {
 	array                   bool
 }
 
-// Keep source order so repeated writes through overlapping setup views
-// leave the last value in the initial snapshot.
+// An element can be reached through slices with different bounds.
+// Only its backing field and absolute offset identify the cell.
+type scalarCell struct{ field, offset int }
+
+func (e *emitter) initialize(dst setupView, c *ssa.Const) {
+	key := scalarCell{dst.field, dst.low}
+	if i, ok := e.initialIndex[key]; ok {
+		e.initialValues[i].value = c
+		return
+	}
+	e.initialIndex[key] = len(e.initialValues)
+	e.initialValues = append(e.initialValues, initialValue{dst, c})
+}
+
+func (e *emitter) initial(key scalarCell, t types.Type) *ssa.Const {
+	if i, ok := e.initialIndex[key]; ok {
+		return e.initialValues[i].value
+	}
+	return ssa.NewConst(nil, t)
+}
+
 type initialValue struct {
 	dst   setupView
 	value *ssa.Const
@@ -78,7 +97,7 @@ func (e *emitter) viewInstruction(v *setupViews, ins ssa.Instruction) {
 			} else if !ok || !dst.element {
 				fail(e.root, x, "unknown scalar initializer destination")
 			}
-			e.initialValues = append(e.initialValues, initialValue{dst, c})
+			e.initialize(dst, c)
 			return
 		}
 		r, known := v.values[x.Val]

@@ -39,6 +39,7 @@ type emitter struct {
 	nodes          []*types.Named
 	initialEdges   []initialEdge
 	initialValues  []initialValue
+	initialIndex   map[scalarCell]int
 	groups, checks []*body
 	leaves         []*ssa.Function
 	labels         []string
@@ -198,172 +199,147 @@ func scalar(t types.Type) bool {
 	return ok && b.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0
 }
 
-func (e *emitter) setup() {
-	fn := e.root
-	e.channels = map[int]*channel{}
-	e.mutexes = map[int]bool{}
-	e.channelInit = map[*ssa.MakeChan]bool{}
-	if len(fn.Blocks) != 1 || len(fn.Params) != 1 || len(fn.FreeVars) != 0 {
-		fail(fn, nil, "need straight-line setup")
-	}
-	copies := map[ssa.Value][]*ssa.Const{}
-	views := setupViews{values: map[ssa.Value]setupView{}, cells: map[ssa.Value]*viewCell{}}
-	for _, ins := range fn.Blocks[0].Instrs {
-		switch x := ins.(type) {
-		case *ssa.DebugRef, *ssa.MakeClosure, *ssa.Return:
-		case *ssa.MakeChan:
-			if _, ok := x.Type().(*types.Chan); !ok {
-				fail(fn, x, "named channel")
-			}
-			e.channelInit[x] = false
-		case *ssa.FieldAddr:
-			if !e.records.bind(x, e.fields) {
-				fail(fn, x, "unknown setup field owner")
-			}
-		case *ssa.Alloc:
-			t := x.Type().(*types.Pointer).Elem()
-			if isMutex(t) {
-				e.fields[x] = len(e.types)
-				e.mutexes[len(e.types)] = true
-				e.types = append(e.types, t)
-				continue
-			}
-			if _, ok := t.Underlying().(*types.Struct); ok {
-				e.records[x] = e.record(x, t)
-				continue
-			}
-			switch t := t.(type) {
-			case *types.Chan:
-				e.fields[x] = len(e.types)
-				e.types = append(e.types, t)
-				continue
-			case *types.Pointer:
-				if a, ok := t.Elem().(*types.Array); ok && scalar(a.Elem()) {
-					continue
-				}
-				// A zero-initialized node root uses the same packed
-				// representation as an element of an array of roots.
-				if e.node(t.Elem()) {
-					e.edges = true
-					e.fields[x] = len(e.types)
-					e.types = append(e.types, t)
-					continue
-				}
-				if e.element(t.Elem()) {
-					continue
-				}
-			case *types.Slice:
-				if e.element(t.Elem()) {
-					continue
-				}
-			}
-			a, ok := t.(*types.Array)
-			if !scalar(t) && (!ok || a.Len() == 0 || !e.element(a.Elem())) {
-				fail(fn, x, "unsupported shared type "+t.String())
-			}
+func (s *setup) emit(ins ssa.Instruction) {
+	e, fn := s.emitter, s.root
+	switch x := ins.(type) {
+	case *ssa.MakeClosure:
+	case *ssa.MakeChan:
+		if _, ok := x.Type().(*types.Chan); !ok {
+			fail(fn, x, "named channel")
+		}
+		e.channelInit[x] = false
+	case *ssa.FieldAddr:
+		if !e.records.bind(x, e.fields) {
+			fail(fn, x, "unknown setup field owner")
+		}
+	case *ssa.Alloc:
+		t := x.Type().(*types.Pointer).Elem()
+		if isMutex(t) {
+			e.fields[x] = len(e.types)
+			e.mutexes[len(e.types)] = true
+			e.types = append(e.types, t)
+			return
+		}
+		if _, ok := t.Underlying().(*types.Struct); ok {
+			e.records[x] = e.record(x, t)
+			return
+		}
+		switch t := t.(type) {
+		case *types.Chan:
 			e.fields[x] = len(e.types)
 			e.types = append(e.types, t)
-		case *ssa.Store:
-			if vals := copies[x.Val]; vals != nil {
-				r := e.records[x.Addr]
-				if r == nil || r.end-r.slot != len(vals) {
-					fail(fn, x, "unknown setup struct destination")
-				}
-				for i, c := range vals {
-					e.initialValues = append(e.initialValues, initialValue{setupView{field: r.slot + i}, c})
-				}
-			} else if _, ok := x.Val.Type().(*types.Chan); ok {
-				e.initChannel(x)
-			} else {
-				e.viewInstruction(&views, ins)
+			return
+		case *types.Pointer:
+			if a, ok := t.Elem().(*types.Array); ok && scalar(a.Elem()) {
+				return
 			}
-		case *ssa.UnOp:
-			if r := e.records[x.X]; r != nil && x.Op == token.MUL {
-				copies[x] = e.loadRecord(x, r)
-			} else {
-				e.viewInstruction(&views, ins)
+			// A zero-initialized node root uses the same packed
+			// representation as an element of an array of roots.
+			if e.node(t.Elem()) {
+				e.edges = true
+				e.fields[x] = len(e.types)
+				e.types = append(e.types, t)
+				return
 			}
-		case *ssa.IndexAddr, *ssa.Slice:
-			e.viewInstruction(&views, ins)
-		case *ssa.Call:
-			args := x.Call.Args
-			if len(args) < 2 {
-				fail(fn, x, "unknown setup call")
+			if e.element(t.Elem()) {
+				return
 			}
-			b := &body{omit: map[ssa.Instruction]bool{}, records: records{}, captures: map[ssa.Value]int{}, views: map[ssa.Value]*viewCell{}}
-			switch c := args[len(args)-1].(type) {
-			case *ssa.MakeClosure:
-				b.fn = c.Fn.(*ssa.Function)
-				for i, v := range c.Bindings {
-					if r := e.records[v]; r != nil {
-						b.records[b.fn.FreeVars[i]] = r
-						continue
-					}
-					if r, ok := views.cells[v]; ok {
-						b.views[b.fn.FreeVars[i]] = r
-						continue
-					}
-					id, ok := e.fields[v]
-					if !ok {
-						fail(fn, x, "capture is not a setup allocation")
-					}
-					b.captures[b.fn.FreeVars[i]] = id
+		case *types.Slice:
+			if e.element(t.Elem()) {
+				return
+			}
+		}
+		a, ok := t.(*types.Array)
+		if !scalar(t) && (!ok || a.Len() == 0 || !e.element(a.Elem())) {
+			fail(fn, x, "unsupported shared type "+t.String())
+		}
+		e.fields[x] = len(e.types)
+		e.types = append(e.types, t)
+	case *ssa.Store:
+		if vals := s.copies[x.Val]; vals != nil {
+			r := e.records[x.Addr]
+			if r == nil || r.end-r.slot != len(vals) {
+				fail(fn, x, "unknown setup struct destination")
+			}
+			for i, c := range vals {
+				e.initialize(setupView{field: r.slot + i}, c)
+			}
+		} else if _, ok := x.Val.Type().(*types.Chan); ok {
+			e.initChannel(x)
+		} else {
+			e.viewInstruction(&s.views, ins)
+		}
+	case *ssa.UnOp:
+		if r := e.records[x.X]; r != nil && x.Op == token.MUL {
+			s.copies[x] = e.loadRecord(x, r)
+		} else {
+			e.viewInstruction(&s.views, ins)
+		}
+	case *ssa.IndexAddr, *ssa.Slice:
+		e.viewInstruction(&s.views, ins)
+	case *ssa.Call:
+		args := x.Call.Args
+		if len(args) < 2 {
+			fail(fn, x, "unknown setup call")
+		}
+		b := &body{omit: map[ssa.Instruction]bool{}, records: records{}, captures: map[ssa.Value]int{}, views: map[ssa.Value]*viewCell{}}
+		switch c := args[len(args)-1].(type) {
+		case *ssa.MakeClosure:
+			b.fn = c.Fn.(*ssa.Function)
+			for i, v := range c.Bindings {
+				if r := e.records[v]; r != nil {
+					b.records[b.fn.FreeVars[i]] = r
+					continue
 				}
-			case *ssa.Function:
-				b.fn = c
-			default:
-				fail(fn, x, "need direct actor or check")
-			}
-			switch {
-			case method(x, fn.Params[0], "Group"), method(x, fn.Params[0], "Go"):
-				b.first = len(e.labels)
-				b.site = site(fn, x.Pos())
-				if len(e.groups) != 0 {
-					b.suffix = strconv.Itoa(len(e.groups))
+				if r, ok := s.views.cells[v]; ok {
+					b.views[b.fn.FreeVars[i]] = r
+					continue
 				}
-				name, ok := args[1].(*ssa.Const)
+				id, ok := e.fields[v]
 				if !ok {
-					fail(fn, x, "dynamic label")
+					fail(fn, x, "capture is not a setup allocation")
 				}
-				label := constant.StringVal(name.Value)
-				if len(args) == 4 {
-					n := count(fn, x, args[2])
-					for i := range n {
-						e.labels = append(e.labels, fmt.Sprintf("%s[%d]", label, i))
-					}
-				} else {
-					if label == "" {
-						label = fmt.Sprintf("actor%d", b.first)
-					}
-					e.labels = append(e.labels, label)
-				}
-				b.end = len(e.labels)
-				e.groups = append(e.groups, b)
-			case method(x, fn.Params[0], "Invariant"):
-				b.site = site(fn, x.Pos())
-				b.suffix = strconv.Itoa(len(e.checks))
-				e.checks = append(e.checks, b)
-			default:
-				fail(fn, x, "unknown setup call")
+				b.captures[b.fn.FreeVars[i]] = id
 			}
+		case *ssa.Function:
+			b.fn = c
 		default:
-			fail(fn, x, fmt.Sprintf("unsupported setup operation %T", ins))
+			fail(fn, x, "need direct actor or check")
 		}
-	}
-	for _, ins := range fn.Blocks[0].Instrs {
-		switch x := ins.(type) {
-		case *ssa.MakeChan:
-			if !e.channelInit[x] {
-				fail(fn, x, "channel outside a setup cell")
+		switch {
+		case method(x, fn.Params[0], "Group"), method(x, fn.Params[0], "Go"):
+			b.first = len(e.labels)
+			b.site = site(fn, x.Pos())
+			if len(e.groups) != 0 {
+				b.suffix = strconv.Itoa(len(e.groups))
 			}
-		case *ssa.Alloc:
-			if _, ok := x.Type().(*types.Pointer).Elem().(*types.Chan); ok && e.channels[e.fields[x]] == nil {
-				fail(fn, x, "uninitialized channel")
+			name, ok := args[1].(*ssa.Const)
+			if !ok {
+				fail(fn, x, "dynamic label")
 			}
+			label := constant.StringVal(name.Value)
+			if len(args) == 4 {
+				n := count(fn, x, args[2])
+				for i := range n {
+					e.labels = append(e.labels, fmt.Sprintf("%s[%d]", label, i))
+				}
+			} else {
+				if label == "" {
+					label = fmt.Sprintf("actor%d", b.first)
+				}
+				e.labels = append(e.labels, label)
+			}
+			b.end = len(e.labels)
+			e.groups = append(e.groups, b)
+		case method(x, fn.Params[0], "Invariant"):
+			b.site = site(fn, x.Pos())
+			b.suffix = strconv.Itoa(len(e.checks))
+			e.checks = append(e.checks, b)
+		default:
+			fail(fn, x, "unknown setup call")
 		}
-	}
-	if len(e.groups) == 0 {
-		fail(fn, nil, "no actor")
+	default:
+		fail(fn, x, fmt.Sprintf("unsupported setup operation %T", ins))
 	}
 }
 
