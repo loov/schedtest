@@ -26,7 +26,7 @@ func TestFixedLaneSSA(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"Other", "Observer", "Check", "Mutable", "Rebind", "Escaping", "Pointer", "Alias", "Conditional", "Reversed", "Outside", "Generic", "Captured", "LateReader", "Partial"} {
+	for _, name := range []string{"Other", "Check", "Mutable", "Rebind", "Escaping", "Pointer", "Alias", "Conditional", "Reversed", "Outside", "Generic", "Captured", "Partial"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
@@ -73,6 +73,7 @@ func TestFixedLaneSSA(t *testing.T) {
 		dir, name                     string
 		states, steps, reduced, edges int
 	}{
+		{lanes, "LateReader", 9, 15, 9, 15},
 		{lanes, "Two", 8, 12, 5, 6},
 		{lanes, "Callback", 35, 60, 20, 30},
 		{"internal/ssac/testdata/helperflow", "Lanes", 3, 4, 2, 2},
@@ -126,16 +127,24 @@ func TestFixedLaneSSA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"TestEntryDependency", "TestLaneReadConflict", "HandoffPanic"} {
+	failure := func(name, dir string, fn *ssa.Function, schedules ...string) {
 		t.Run(name, func(t *testing.T) {
-			dir, fn := lanes, pkg.Func(name)
-			if fn == nil {
-				dir, fn = model, modelPkg.Func(name).AnonFuncs[0]
-			}
 			path := filepath.Join(t.TempDir(), "replay.go")
 			studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), replay...))
-			runFixedStudy(t, dir, path, fixedWithModel(t, fn), true)
+			code := fmt.Appendf(fixedWithModel(t, fn), "var schedulesSSA=%#v\n", schedules)
+			runFixedStudy(t, dir, path, code, true)
 		})
+	}
+	failure("TestEntryDependency", model, modelPkg.Func("TestEntryDependency").AnonFuncs[0], "0,0,1,1", "1,1,0,0")
+	failure("TestLaneReadConflict", model, modelPkg.Func("TestLaneReadConflict").AnonFuncs[0], "0,0,3,3,0", "2,2,3,3,2")
+	// Receive directly, collect a delivery, then have the sender
+	// choose the second of two waiting workers.
+	failure("HandoffPanic", lanes, pkg.Func("HandoffPanic"), "2,1,1", "0,2,2,0", "0,1,2,2.1,1")
+	failure("Observer", lanes, pkg.Func("Observer"), "0,2", "1,0,2")
+	kept := modelPkg.Func("TestLaneKept").AnonFuncs
+	failure("KeptGlobal", model, kept[7], "0,0.1,1,1,1,2,2,0,2,2")
+	for i, name := range map[int]string{0: "Result", 1: "Pointer", 3: "Merge", 4: "Branch", 5: "Order", 6: "Difference"} {
+		failure("Kept"+name, model, kept[i], "0,0.1,1,1,1,2,2,0,2")
 	}
 }
 

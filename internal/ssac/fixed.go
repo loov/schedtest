@@ -90,6 +90,7 @@ type body struct {
 	fn          *ssa.Function
 	records     records
 	own         map[ssa.Value]int
+	observer    laneObserver
 	captures    map[ssa.Value]int
 	bound       map[ssa.Value]ssa.Value // load of a setup function or bound method
 	views       map[ssa.Value]*viewCell
@@ -745,6 +746,9 @@ func (e *emitter) lower(b *body) {
 		if id, ok := b.own[v]; ok {
 			return fmt.Sprintf("row.Slot%d", id)
 		}
+		if pos, ok := b.observer.addresses[v]; ok && !store {
+			return fmt.Sprintf("s.Actors%s[%d].Slot%d", e.lanes.workers.suffix, pos.row, pos.slot)
+		}
 		if _, cell := b.views[v]; cell {
 			fail(fn, ins, "cannot reassign captured view")
 		}
@@ -1154,7 +1158,9 @@ func (e *emitter) machine() {
 	}
 	// Reduction includes the invariant's reads even on a gate that
 	// only changes the local frame. The journal only needs actor writes.
-	e.line("m.Access=func(s worldSSA,id int)st.Access{a:=accessSSA(&s,id);a.Read|=%d;return a}", e.checkRead)
+	e.line("m.Access=func(s worldSSA,id int)st.Access{a:=accessSSA(&s,id);a.Read|=%d", e.checkRead)
+	e.laneAccess()
+	e.line("return a}")
 	var observers []string
 	if e.needsCheck() {
 		e.line("m.Check=func(s worldSSA)error{return checkSSA(&s)}")

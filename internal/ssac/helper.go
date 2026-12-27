@@ -86,6 +86,10 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		p.closure(x)
 		return
 	case *ssa.IndexAddr:
+		if slot, ok := p.observer.columns[x.X]; ok {
+			p.observeLane(x, slot)
+			return
+		}
 		if _, fixed := x.Index.(*ssa.Const); !fixed && p.records[x.X] != nil {
 			// Layout checks runtime row indices once actor IDs are known.
 			p.code = append(p.code, x)
@@ -153,6 +157,9 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		}
 	}
 	for _, operand := range ins.Operands(nil) {
+		if _, col := p.observer.columns[*operand]; col {
+			fail(p.fn, ins, "unsupported use of observed lane slice")
+		}
 		if p.actorCells[*operand] != nil {
 			fail(p.fn, ins, "escaping actor cell")
 		}
@@ -210,7 +217,7 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 		if scalar(arg.Type()) {
 			continue
 		}
-		if p.handles[arg] != nil || p.copies[arg] != nil || p.end != 0 && scalarLocal(arg) {
+		if _, col := p.observer.columns[arg]; col || p.handles[arg] != nil || p.copies[arg] != nil || p.end != 0 && scalarLocal(arg) {
 			bound = true
 			continue
 		}

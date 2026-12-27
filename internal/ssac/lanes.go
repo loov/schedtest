@@ -52,6 +52,7 @@ type laneGroup struct {
 	at       *ssa.Call
 	first, n int
 	inferred bool
+	observed bool
 	columns  []int
 	slots    []types.Type
 	initial  []initialValue
@@ -192,7 +193,7 @@ func (s *setup) planLanes() {
 		}
 	}
 	for _, other := range slices.Concat(s.groups, s.checks) {
-		if len(other.records) != 0 || other != b && len(other.views) != 0 {
+		if len(other.records) != 0 || other.end == 0 && len(other.views) != 0 {
 			bad("lane storage visible outside workers")
 		}
 		for _, id := range other.captures {
@@ -375,8 +376,7 @@ func (b *body) bindPrivateMutex(held map[int]*ssa.Call, ins ssa.Instruction, v s
 // constants and the old array fields have no remaining users.
 func (s *setup) packLanes(removed map[int]bool) {
 	l := s.lanes
-	type position struct{ slot, row int }
-	cols := map[int]position{}
+	cols := map[int]lanePosition{}
 	for _, id := range l.columns {
 		base := len(l.slots)
 		if a := s.arrays[id]; a != nil {
@@ -391,16 +391,21 @@ func (s *setup) packLanes(removed map[int]bool) {
 					if i == 0 {
 						l.slots = append(l.slots, s.types[j])
 					}
-					cols[j] = position{slot, i}
+					cols[j] = lanePosition{slot, i}
 					slot++
 				}
 			}
 		} else {
-			cols[id] = position{base, -1}
+			cols[id] = lanePosition{base, -1}
 			l.slots = append(l.slots, s.types[id].(*types.Array).Elem())
 		}
 	}
 	b := l.workers
+	for _, other := range s.groups {
+		if other != b && len(other.views) > 0 {
+			s.bindLaneObserver(other, cols)
+		}
+	}
 	b.views = nil
 	for _, cmp := range b.comparisons {
 		cmp.base = cols[cmp.base].slot
@@ -472,6 +477,11 @@ func (e *emitter) laneCode() {
 		e.line("Slot%d %s", i, t)
 	}
 	e.line("}")
+	if l.observed {
+		e.line("func canonicalSSA(s worldSSA)worldSSA{return s}")
+		e.line("func representativeSSA(*worldSSA,int)bool{return true}")
+		return
+	}
 	e.line("func lessSSA(s *worldSSA,i,j int)bool{")
 	compare := func(left, right string, t types.Type) {
 		if !scalar(t) {
