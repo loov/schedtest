@@ -12,6 +12,8 @@ import (
 // dispatch, even if the helper parked on the way there.
 type continuation struct {
 	entry, landing *ssa.BasicBlock
+	blocks         map[*ssa.BasicBlock]*ssa.BasicBlock
+	saved          []ssa.Value
 	live           map[ssa.Value]bool // needed after the call, excluding its results
 }
 
@@ -36,6 +38,14 @@ func (e *emitter) callerType(b *body) {
 	}
 	e.line("type caller%sSSA struct{PC int", b.suffix)
 	seen := map[ssa.Value]bool{}
+	for _, c := range b.calls {
+		for _, v := range c.saved {
+			if !seen[v] {
+				e.line("%s %s", b.names[v], b.layout.frameType(v))
+				seen[v] = true
+			}
+		}
+	}
 	for _, g := range b.gates {
 		for _, v := range g.live {
 			if g.inCaller(e, b.layout, v) && !seen[v] {
@@ -51,7 +61,11 @@ func (e *emitter) saveCaller(b *body, g *gate) {
 	if g.caller == nil {
 		return
 	}
-	e.line("Caller:caller%sSSA{PC:retPC,", b.suffix)
+	if b.shared != nil {
+		e.line("Caller:caller,")
+		return
+	}
+	e.line("Caller:caller%sSSA{PC:caller.PC,", b.suffix)
 	for _, v := range g.live {
 		if g.inCaller(e, b.layout, v) {
 			e.line("%s:%s,", b.names[v], b.layout.encode(v, b.names[v]))
@@ -66,7 +80,7 @@ func (e *emitter) returnLocals(b *body) {
 	if len(b.calls) == 0 {
 		return
 	}
-	e.line("var retPC int")
+	e.line("var caller caller%sSSA", b.suffix)
 	for i, slot := range b.merges[b.calls[0].landing] {
 		e.line("var returned%d %s", i, e.nativeType(slot.Type()))
 		if elementPointer(slot.Type()) {
@@ -92,9 +106,12 @@ func (e *emitter) returnDispatch(b *body) {
 	if len(b.calls) == 0 {
 		return
 	}
-	e.line("deliver: switch retPC{")
+	e.line("deliver: switch caller.PC{")
 	for _, c := range b.calls {
 		e.line("case %d:", c.landing.Index)
+		for _, v := range c.saved {
+			e.line("%s=caller.%s", b.names[v], b.names[v])
+		}
 		for i, slot := range b.merges[c.landing] {
 			name := b.names[slot]
 			e.line("%s=returned%d", name, i)

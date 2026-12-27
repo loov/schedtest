@@ -195,6 +195,12 @@ func (b *body) segments() segments {
 	for _, g := range b.gates[1:] {
 		last[g.block] = g.pc
 	}
+	// Include effects after every possible return from a shared PC.
+	for block, first := range b.shared {
+		if pc := last[first]; pc != 0 {
+			last[block] = pc
+		}
+	}
 	in := map[*ssa.BasicBlock]map[int]bool{}
 	var reach func(*ssa.BasicBlock, int)
 	reach = func(block *ssa.BasicBlock, pc int) {

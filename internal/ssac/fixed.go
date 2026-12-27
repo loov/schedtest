@@ -69,6 +69,7 @@ type emitter struct {
 type body struct {
 	predicate   bool
 	calls       []*continuation
+	shared      map[*ssa.BasicBlock]*ssa.BasicBlock
 	blocks      []*ssa.BasicBlock
 	elided      map[*ssa.BasicBlock]int
 	entry       map[*ssa.BasicBlock]*ssa.BasicBlock
@@ -554,11 +555,12 @@ func (e *emitter) planBody(b *body) {
 	b.checkLoops()
 	fn := b.fn
 	l := e.layout(b)
+	b.shareCalls(l)
 	gates := []gate{{variants: 1}}
 	var vals []ssa.Value
 	names := map[ssa.Value]string{}
 	for _, block := range b.blocks {
-		if b.impossible[block] {
+		if b.impossible[block] || b.shared[block] != nil {
 			continue
 		}
 		for _, slot := range b.merges[block] {
@@ -628,6 +630,9 @@ func (e *emitter) planBody(b *body) {
 						if f, ok := v.(*ssa.FieldAddr); ok {
 							fail(fn, f, "field address live across a step")
 						}
+						if b.shared != nil && g.caller != nil && g.caller.live[v] {
+							continue
+						}
 						g.live = append(g.live, v)
 					}
 				}
@@ -675,6 +680,15 @@ func (e *emitter) planBody(b *body) {
 		}
 	}
 	b.layout, b.gates, b.vals, b.names = l, gates, vals, names
+	if b.shared != nil {
+		for _, c := range b.calls {
+			for _, v := range vals {
+				if c.live[v] {
+					c.saved = append(c.saved, v)
+				}
+			}
+		}
+	}
 	b.assignSlots(e)
 }
 
@@ -755,7 +769,7 @@ func (e *emitter) lower(b *body) {
 		for _, g := range gates[1:] {
 			e.line("case %d:", g.pc)
 			if g.caller != nil {
-				e.line("retPC=f.Caller.PC")
+				e.line("caller=f.Caller")
 			}
 			for _, slot := range l.private {
 				if l.live(g, slot.id, names) != "" {
@@ -851,7 +865,10 @@ func (e *emitter) lower(b *body) {
 	}
 	jump := func(from, to *ssa.BasicBlock) {
 		if c := b.caller(to); c != nil && to == c.entry {
-			e.line("retPC=%d", c.landing.Index)
+			e.enterCall(b, c, arg)
+			if b.shared != nil {
+				return
+			}
 		}
 		pred := slices.Index(to.Preds, from)
 		if c := b.caller(from); c != nil && to == c.landing {
@@ -879,6 +896,9 @@ func (e *emitter) lower(b *body) {
 		e.line("goto B%d", to.Index)
 	}
 	for _, block := range b.blocks {
+		if b.shared[block] != nil {
+			continue
+		}
 		seg.active = seg.incoming[block]
 		e.line("B%d:", block.Index)
 		if b.impossible[block] {

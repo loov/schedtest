@@ -74,3 +74,12 @@ func TestStudyExplicitFrames(t *testing.T) {
 		compareFixedStudy(t, dir, "framefault", fixedWithModel(t, fn))
 	})
 }
+
+func TestStudySharedReturns(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	pkg := studyPackage(t, dir)
+	fn := pkg.Func("SharedReturns")
+	code := frameCode(t, fn, pkg.Func("pick"))
+	checkFixedStudy(t, dir, "shared", code)
+	checkStudyGraph(t, dir, fn, code, 35, 35, 8, 8, 0)
+}
