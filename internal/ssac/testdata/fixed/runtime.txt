@@ -2,6 +2,17 @@ package schedtest
 
 // Share the model's panic identity and group replay labels with test
 // overlays without adding an API to the production runtime.
+func BindSSALanes[S comparable](m *Machine[S], first, count int, transfers func(S, int, func(int, int, int))) {
+	m.compiledLanes = &laneVerification[S]{actorRange{first, count}, transfers}
+}
+
+func StudyRejectedSwap(err error) int {
+	if v, ok := err.(swapViolation); ok {
+		return v.left
+	}
+	return -1
+}
+
 type StudyPanic = modelPanic
 
 func NewStudyPanic(text, typ string) StudyPanic {

@@ -3,6 +3,10 @@ import (
 	"testing"
 )
 
+// A position-sensitive observer can invalidate the declared swap
+// even when the generated key keeps every position distinct.
+var rejectedSwapSSA = -1
+
 func TestCompiled(t *testing.T) {
 	f := machineSSA()
 	if f.Canonical == nil || f.Representative == nil {
@@ -13,11 +17,17 @@ func TestCompiled(t *testing.T) {
 		{Symmetry: true}, {Symmetry: true, Compact: true, Audit: true},
 		{Symmetry: true, Workers: 2}, {Symmetry: true, Reduction: st.ReductionDPOR},
 	}
-	if f.Actors < 4 {
+	if f.Actors < 4 || rejectedSwapSSA >= 0 {
 		options = append(options, st.Options{Symmetry: true, Verify: true})
 	}
 	for _, opts := range options {
 		got, err := f.Explore(opts)
+		if opts.Verify && rejectedSwapSSA >= 0 {
+			if got.Complete || st.StudyRejectedSwap(err) != rejectedSwapSSA {
+				t.Fatal("compiled swap", rejectedSwapSSA, got, err)
+			}
+			continue
+		}
 		if err != nil || !got.Complete || got.SymmetryDropped != "" {
 			t.Fatal(opts, got, err)
 		}
@@ -40,6 +50,12 @@ func TestCompare(t *testing.T) {
 		}
 		if m.Actors != f.Actors {
 			t.Fatal(m.Actors, f.Actors)
+		}
+		if rejectedSwapSSA >= 0 {
+			got, err := m.Explore(st.Options{Symmetry: true, Verify: true})
+			if got.Complete || st.StudyRejectedSwap(err) != rejectedSwapSSA {
+				t.Fatal("model swap", interpret, rejectedSwapSSA, got, err)
+			}
 		}
 		type pair struct {
 			a st.ModelState

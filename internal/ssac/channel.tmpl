@@ -162,3 +162,16 @@ func transferStepSSA(s *worldSSA, id, variant int) resultSSA {
 	*p = pendingSSA{}
 	return r
 }
+
+// Verification follows the same transfer after two worker IDs trade
+// places. Its ordinal can change even for an actor outside the group.
+func transferIDsSSA(s worldSSA, id int, add func(int, int, int)) {
+	if s.Wait[id].op == 0 || s.Wait[id].done {
+		return
+	}
+	_, n := transfersSSA(&s, id, -1)
+	for v := range n {
+		t, _ := transfersSSA(&s, id, v)
+		add(t.index, t.peer, t.other)
+	}
+}

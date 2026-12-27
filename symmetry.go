@@ -92,35 +92,15 @@ func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
 			s = p
 		}
 	}
-	type pair struct{ a, b Snapshot }
+	join := func(a, b Snapshot) {
+		x, y := find(a), find(b)
+		if x != y {
+			parent[y] = x
+		}
+	}
 	for _, g := range m.exchange {
-		for left := g.first; left < g.first+g.count-1; left++ {
-			pairs := map[Snapshot]Snapshot{}
-			// An explicit stack keeps deep state spaces off the call stack.
-			stack := []pair{{m.Initial, m.Initial}}
-			for len(stack) > 0 {
-				p := stack[len(stack)-1]
-				stack = stack[:len(stack)-1]
-				a, b := p.a, p.b
-				if other, ok := pairs[a]; ok {
-					if other != b {
-						return nil, swapError(left, "state identity")
-					}
-					continue
-				}
-				pairs[a] = b
-				x, y := find(a), find(b)
-				if x != y {
-					parent[y] = x
-				}
-				err := m.swapSteps(a, b, left, func(c, d Choice) error {
-					stack = append(stack, pair{m.Resume(a, c), m.Resume(b, d)})
-					return nil
-				})
-				if err != nil {
-					return nil, err
-				}
-			}
+		if err := m.verifySwaps(g, join); err != nil {
+			return nil, err
 		}
 	}
 	for k := range parent {
@@ -129,8 +109,52 @@ func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
 	return parent, nil
 }
 
+// A compiled lane declaration needs the same swap proof as the model.
+// Its generated key and representative have their own checks. Keep
+// the swap proof independent of the merges those callbacks permit.
+func (m Machine[Snapshot]) verifySwaps(g actorRange, join func(Snapshot, Snapshot)) error {
+	type pair struct{ a, b Snapshot }
+	for left := g.first; left < g.first+g.count-1; left++ {
+		pairs := map[Snapshot]Snapshot{}
+		// An explicit stack keeps deep state spaces off the call stack.
+		stack := []pair{{m.Initial, m.Initial}}
+		for len(stack) > 0 {
+			p := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			a, b := p.a, p.b
+			if other, ok := pairs[a]; ok {
+				if other != b {
+					return swapError(left, "state identity")
+				}
+				continue
+			}
+			pairs[a] = b
+			if join != nil {
+				join(a, b)
+			}
+			err := m.swapSteps(a, b, left, func(c, d Choice) error {
+				stack = append(stack, pair{m.Resume(a, c), m.Resume(b, d)})
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+type swapViolation struct {
+	left int
+	what string
+}
+
+func (e swapViolation) Error() string {
+	return fmt.Sprintf("schedtest: swapping actors %d and %d changes %s", e.left, e.left+1, e.what)
+}
+
 func swapError(left int, what string) error {
-	return fmt.Errorf("schedtest: swapping actors %d and %d changes %s", left, left+1, what)
+	return swapViolation{left, what}
 }
 
 // swapSteps calls visit with each choice of a and the one of b that corresponds
@@ -152,7 +176,18 @@ func (m *Machine[Snapshot]) swapSteps(a, b Snapshot, left int, visit func(c, d C
 			return swapError(left, "enabled choices")
 		}
 		var same []int
-		if x, ok := any(a).(ModelState); ok && n > 1 && m.model != nil && m.model.indexed != nil {
+		if lanes := m.compiledLanes; n > 1 && lanes != nil && lanes.transfers != nil {
+			from, to := lanes.variants(a, i), lanes.variants(b, j)
+			if len(from) != 0 || len(to) != 0 {
+				if len(from) != n || len(to) != n {
+					return swapError(left, "enabled choices")
+				}
+				same = matchVariants(from, to, left, lanes.first)
+				if same == nil {
+					return swapError(left, "enabled choices")
+				}
+			}
+		} else if x, ok := any(a).(ModelState); ok && n > 1 && m.model != nil && m.model.indexed != nil {
 			if same = m.model.swapVariants(x, any(b).(ModelState), i, j, left); same == nil {
 				return swapError(left, "enabled choices")
 			}

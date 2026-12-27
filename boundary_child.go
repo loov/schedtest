@@ -118,6 +118,12 @@ func SSAChoiceCount(n int, site string) int {
 	return n
 }
 
+// BindSSALanes records the original declaration independently of
+// which rows the generated search can actually merge.
+func BindSSALanes[S comparable](m *Machine[S], first, count int, transfers func(S, int, func(int, int, int))) {
+	m.compiledLanes = &laneVerification[S]{actorRange{first, count}, transfers}
+}
+
 type StudyPanic = modelPanic
 
 func NewStudyPanic(text, typ string) StudyPanic { return modelPanic{Fault(text), typ} }
@@ -186,6 +192,15 @@ func compiledView[S comparable](src Machine[S]) Machine[ModelState] {
 	}
 	if src.Representative != nil {
 		m.Representative = func(id ModelState, a int) bool { return src.Representative(load(id), a) }
+	}
+	if lanes := src.compiledLanes; lanes != nil {
+		check := &laneVerification[ModelState]{actorRange: lanes.actorRange}
+		if lanes.transfers != nil {
+			check.transfers = func(id ModelState, actor int, add func(int, int, int)) {
+				lanes.transfers(load(id), actor, add)
+			}
+		}
+		m.compiledLanes = check
 	}
 	m.execution.typed = src
 	original := m

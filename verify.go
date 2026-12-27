@@ -9,6 +9,22 @@ import (
 	"time"
 )
 
+// The generated key handles worker order during ordinary search.
+// Only Verify should replay the declared swaps, even when the key
+// preserves every position. Interchangeable would also prune entries.
+type laneVerification[S comparable] struct {
+	actorRange
+	transfers func(S, int, func(index, peer, other int))
+}
+
+func (l *laneVerification[S]) variants(s S, id int) []variantID {
+	var out []variantID
+	l.transfers(s, id, func(index, peer, other int) {
+		out = append(out, variantID{number: index, peer: peer, other: other, lane: -1})
+	})
+	return out
+}
+
 // A verificationError keeps disputed failures available to errors.As.
 // The schedule of such a failure may pass under ordinary execution.
 type verificationError struct{ error }
@@ -129,6 +145,11 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 		useKey := opts.Symmetry && (m.model == nil || m.model.indexed == nil)
 		if useKey {
 			if err := m.verifyKeys(full.reached); err != nil {
+				return err
+			}
+		}
+		if opts.Symmetry && m.compiledLanes != nil {
+			if err := m.verifySwaps(m.compiledLanes.actorRange, nil); err != nil {
 				return err
 			}
 		}

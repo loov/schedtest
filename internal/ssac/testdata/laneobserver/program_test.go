@@ -36,6 +36,26 @@ func TestCaseObserver(t *testing.T) {
 		if m.Representative == nil || !m.Representative(m.Initial, 1) || !m.Representative(m.Initial, 2) {
 			t.Fatal("the reader can distinguish the workers")
 		}
+		// Compile goes straight to the typed machine. Replacing a
+		// callback forces the view over public state IDs instead.
+		for _, edited := range []bool{false, true} {
+			probe := m
+			if edited {
+				probe.Check = func(st.ModelState) error { return nil }
+			}
+			for _, opts := range []st.Options{
+				{Symmetry: true, Verify: true},
+				{Verify: true},
+			} {
+				if got, err := probe.Explore(opts); err == nil || got.Complete {
+					t.Fatal("missing invalid swap", edited, opts, got, err)
+				}
+			}
+			got, err := probe.Explore(st.Options{Symmetry: true})
+			if err != nil || !got.Complete || got.States != 13 || got.Steps != 25 || got.SymmetryDropped != "" {
+				t.Fatal("ordinary search changed", edited, got, err)
+			}
+		}
 		// Only actor one can enable variant one. A write after the
 		// reader parks must leave the number of choices unchanged.
 		for _, path := range []string{"1,0,0.1,2", "2,0,1,0"} {

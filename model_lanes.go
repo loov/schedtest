@@ -524,6 +524,12 @@ func (s *image) variantIDs(id int) []variantID {
 func (p *program) swapVariants(a, b ModelState, i, j, left int) []int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return matchVariants(p.view(a).variantIDs(i), p.view(b).variantIDs(j), left, p.indexed.first)
+}
+
+// Match by the destination of a choice. Peers move with their workers,
+// so a transfer can have a different variant number after the swap.
+func matchVariants(from, to []variantID, left, first int) []int {
 	swap := func(x, left int) int {
 		switch x {
 		case left:
@@ -533,12 +539,11 @@ func (p *program) swapVariants(a, b ModelState, i, j, left int) []int {
 		}
 		return x
 	}
-	to := p.view(b).variantIDs(j)
 	var out []int
-	for _, v := range p.view(a).variantIDs(i) {
+	for _, v := range from {
 		v.peer = swap(v.peer, left)
 		if v.lane >= 0 {
-			v.lane = swap(v.lane, left-p.indexed.first)
+			v.lane = swap(v.lane, left-first)
 			v.number = v.lane
 		}
 		w := slices.Index(to, v)

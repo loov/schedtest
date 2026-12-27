@@ -28,25 +28,26 @@ func TestFixedLaneObserverSSA(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lanes.go")
 	studyWrite(t, path, append([]byte("package "+pkg.Pkg.Name()+"\n"), body...))
 	for _, tc := range []struct {
-		name                                       string
-		states, steps, runs, paths, reduced, edges int
+		name                                             string
+		states, steps, runs, paths, reduced, edges, swap int
 	}{
-		{"Direct", 13, 25, 13, 16, 13, 25},
-		{"Callback", 13, 25, 13, 16, 13, 25},
-		{"Sum", 15, 31, 17, 20, 11, 20},
-		{"SumThree", 35, 94, 60, 120, 17, 36},
-		{"RangeSum", 35, 94, 60, 120, 17, 36},
-		{"ReverseSum", 15, 31, 17, 20, 11, 20},
-		{"MixedSum", 16, 36, 21, 24, 16, 36},
-		{"RepeatedSum", 13, 27, 15, 20, 13, 27},
-		{"PausedSum", 21, 42, 22, 35, 21, 42},
-		{"ExtraSum", 16, 36, 21, 24, 16, 36},
-		{"ReusedLoad", 16, 36, 21, 24, 16, 36},
+		{"Direct", 13, 25, 13, 16, 13, 25, 0},
+		{"Callback", 13, 25, 13, 16, 13, 25, 1},
+		{"Sum", 15, 31, 17, 20, 11, 20, -1},
+		{"SumThree", 35, 94, 60, 120, 17, 36, -1},
+		{"RangeSum", 35, 94, 60, 120, 17, 36, -1},
+		{"ReverseSum", 15, 31, 17, 20, 11, 20, -1},
+		{"MixedSum", 16, 36, 21, 24, 16, 36, 0},
+		{"RepeatedSum", 13, 27, 15, 20, 13, 27, 1},
+		{"PausedSum", 21, 42, 22, 35, 21, 42, 0},
+		{"ExtraSum", 16, 36, 21, 24, 16, 36, 1},
+		{"ReusedLoad", 16, 36, 21, 24, 16, 36, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.paths)
 			code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", tc.states, tc.steps, tc.reduced, tc.edges)
+			code = fmt.Appendf(code, "func init(){rejectedSwapSSA=%d}\n", tc.swap)
 			runFixedStudy(t, dir, path, code, true)
 		})
 	}

@@ -79,3 +79,30 @@ func TestLaneCallbackRestrictions(t *testing.T) {
 		}
 	}
 }
+
+func TestCaseLaneTransfer(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		// Swapping parked receivers permutes the sender's variants.
+		// The first worker is actor 1 for Rendezvous. In Select each
+		// worker offers two cases on the same channel.
+		a, err := st.Compile(Rendezvous)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := st.Compile(Select)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range []st.Machine[st.ModelState]{a, b} {
+			for _, edited := range []bool{false, true} {
+				if edited {
+					m.Check = func(st.ModelState) error { return nil }
+				}
+				got, err := m.Explore(st.Options{Symmetry: true, Verify: true, Compact: !edited, Audit: !edited})
+				if err != nil || !got.Complete || got.SymmetryDropped != "" {
+					t.Fatal(edited, got, err)
+				}
+			}
+		}
+	})
+}

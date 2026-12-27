@@ -17,7 +17,7 @@ func TestFixedLaneSSA(t *testing.T) {
 	pkg := studyPackage(t, lanes)
 	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, lanes, "go", "test", "-count=1", "-run", "^TestLaneShared$", ".") })
 	t.Run("RunTest", func(t *testing.T) {
-		studyRun(t, lanes, "go", "test", "-count=1", "-run", "^TestCaseLaneCallback$", ".")
+		studyRun(t, lanes, "go", "test", "-count=1", "-run", "^TestCaseLane(Callback|Transfer)$", ".")
 	})
 	for _, name := range []string{"WrongColumn", "Expose", "ViaPointer", "IndexBranch", "SliceCapacity", "SliceEnd", "SliceLeak", "SliceOpen", "InferredCallback"} {
 		t.Run(name, func(t *testing.T) {
@@ -62,6 +62,9 @@ func TestFixedLaneSSA(t *testing.T) {
 		studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
 		code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\n", states, steps, reduced, edges)
 		code = fmt.Appendf(code, "const dropLiteralSSA = %t\n", drop)
+		if fn == pkg.Func("LateReader") {
+			code = append(code, "func init(){rejectedSwapSSA=0}\n"...)
+		}
 		runFixedStudy(t, dir, path, code, true)
 	}
 	modelPkg := studyPackage(t, model)

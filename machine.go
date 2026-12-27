@@ -117,6 +117,7 @@ type Machine[Snapshot comparable] struct {
 	// or why symmetry is unavailable when Canonical is nil.
 	symmetryReason string
 	exchange       []actorRange
+	compiledLanes  *laneVerification[Snapshot]
 	// built is the compiled machine before the caller could change it.
 	built *Machine[Snapshot]
 	// testSymmetry returns a test of the assumption behind Symmetry for the

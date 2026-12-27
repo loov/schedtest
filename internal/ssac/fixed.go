@@ -1169,7 +1169,12 @@ func (e *emitter) machine() {
 		e.line("m.Check=func(s worldSSA)error{return checkSSA(&s)}")
 		observers = append(observers, "Check:checkSSA")
 	}
-	if e.lanes != nil {
+	if l := e.lanes; l != nil {
+		transfers := "nil"
+		if len(e.channels) > 0 {
+			transfers = "transferIDsSSA"
+		}
+		e.line("st.BindSSALanes(&m,%d,%d,%s)", l.first, l.n, transfers)
 		observers = append(observers, "Representative:representativeSSA")
 		e.line("m.Canonical=canonicalSSA;m.Representative=func(s worldSSA,id int)bool{return representativeSSA(&s,id)}")
 	}
