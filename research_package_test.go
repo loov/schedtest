@@ -89,6 +89,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	run("select-park", "TestSelectCannotPark", "default", "", "pass")
 	run("buffered-handoff", "TestBufferedHandoff", "default", "empty,full", "pass")
 	run("channel-wait", "TestChannelWaitHistory", "default,Schedule=0,0,1,2,2", "capacity=1,2", "expected-violation")
+	run("channel-history", "TestChannelHistory", "default", "value=42", "expected-violation")
 	run("eventually", "TestEventually", "default", "target=0..3", "expected-violation")
 	run("mutable-global", "TestMutableGlobalRace", "default", "", "expected-violation")
 	run("script-predicates", "TestScriptPredicates", "default", "", "pass")

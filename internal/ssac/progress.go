@@ -50,6 +50,7 @@ func (s *setup) registration(x *ssa.Call, v ssa.Value) *body {
 	}
 
 	b.site = site(fn, x.Pos())
+	b.entryPos = x.Pos()
 	return b
 }
 

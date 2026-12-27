@@ -3,6 +3,7 @@ package boundary
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -10,12 +11,7 @@ import (
 
 func TestCaseStorageHistory(t *testing.T) {
 	st.RunTest(t, func(t *testing.T) {
-		m, err := st.Compile(func(s *st.Scenario) {
-			ch := make(chan int, 1)
-			s.Go("fill", func(*st.Actor) { ch <- 1 })
-			s.Go("offer", func(*st.Actor) { ch <- 2 })
-			s.Go("fail", func(a *st.Actor) { a.Step("before"); panic("stop") })
-		})
+		m, err := st.Compile(pendingSend)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -35,6 +31,9 @@ func TestCaseStorageHistory(t *testing.T) {
 				f := replay(t, m, path)
 				if len(f.Events) != 5 || len(f.WaitFor) != 1 || f.WaitFor[0].Actor != 1 || !slices.Equal(f.Events[4].Causes, []int{4}) {
 					t.Fatal(f.Events, f.WaitFor)
+				}
+				if !strings.Contains(f.Events[1].Site, "generated.go:70  ch <- 1") || !strings.Contains(f.Events[0].Site, `s.Go("fill"`) {
+					t.Fatal(f.Events)
 				}
 			})
 		}
@@ -94,4 +93,16 @@ func TestCaseStorageHistory(t *testing.T) {
 			})
 		}
 	})
+}
+
+// Keep the logical filename in the trace and the actual source text
+// from this file. No generated.go file needs to be present at replay.
+func pendingSend(s *st.Scenario) {
+	ch := make(chan int, 1)
+	s.Go("fill", func(*st.Actor) {
+//line generated.go:70
+		ch <- 1
+	})
+	s.Go("offer", func(*st.Actor) { ch <- 2 })
+	s.Go("fail", func(a *st.Actor) { a.Step("before"); panic("stop") })
 }

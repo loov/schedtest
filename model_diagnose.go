@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"maps"
 	"slices"
@@ -67,7 +68,10 @@ func (p *program) display(t types.Type, x int64) string {
 
 // source reads a replay site's source line when the file is still available.
 func (p *program) source(f *frame) string {
-	pos := f.position()
+	return p.sourceAt(f.position())
+}
+
+func (p *program) sourceAt(pos token.Position) string {
 	if p.sources == nil {
 		p.sources = map[string][]string{}
 	}

@@ -21,6 +21,7 @@ type emitter struct {
 	root           *ssa.Function
 	frame          *ssa.Function
 	operands       OperandOrder
+	source         func(token.Position) string
 	panicType      func(types.Type) string
 	parameter      string
 	groupSize      *caseValue
@@ -114,6 +115,7 @@ type body struct {
 	bound       map[ssa.Value]ssa.Value // load of a setup function or bound method
 	views       map[ssa.Value]*viewCell
 	site        string
+	entryPos    token.Pos
 	first, end  int // global actor IDs in [first,end), or both zero for a check
 	suffix      string
 	stores      []*ssa.Store
@@ -136,6 +138,18 @@ func site(fn *ssa.Function, p token.Pos) string {
 	}
 	pos := fn.Prog.Fset.Position(p)
 	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
+}
+
+// Keep the logical location for diagnostics but look up the line in
+// the actual input file, even when a //line directive names another.
+func (e *emitter) replaySite(fn *ssa.Function, p token.Pos) string {
+	where := " ./" + site(fn, p)
+	if p.IsValid() {
+		if line := e.source(fn.Prog.Fset.PositionFor(p, false)); line != "" {
+			where += "  " + line
+		}
+	}
+	return where
 }
 
 type unsupported string
@@ -163,10 +177,11 @@ type LockObservations struct {
 // invariant is the optional check on a pointer case.
 // allowStruct must exclude types requiring implicit contract checks.
 // intrinsic identifies operations whose Go bodies omit model behavior.
+// source supplies the text at a replay site.
 // panicType supplies the model's replay identity for a panic payload.
 // A non-nil frame forces a direct helper through the explicit caller
 // frame for comparisons with inline execution.
-func Fixed(root, invariant, frame *ssa.Function, globals []Global, locks LockObservations, operands OperandOrder, panicType func(types.Type) string, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
+func Fixed(root, invariant, frame *ssa.Function, globals []Global, locks LockObservations, operands OperandOrder, source func(token.Position) string, panicType func(types.Type) string, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if msg, ok := r.(unsupported); ok {
@@ -176,7 +191,7 @@ func Fixed(root, invariant, frame *ssa.Function, globals []Global, locks LockObs
 			panic(r)
 		}
 	}()
-	e := &emitter{root: root, frame: frame, operands: operands, panicType: panicType, locks: locks, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
+	e := &emitter{root: root, frame: frame, operands: operands, source: source, panicType: panicType, locks: locks, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
 	e.setup(invariant, globals)
 	if len(e.initialLocks) > 0 && e.lanes != nil {
 		fail(root, e.lanes.at, "locks acquired in setup need fixed actor and lock identities")

@@ -183,9 +183,9 @@ func (e *emitter) dispatch(collection uint64) {
 	e.line("return \"\",0}")
 	e.line("func siteSSA(s worldSSA,id int)string{")
 	e.byGroup("id", func(b *body) {
-		e.line("switch s.%s.PC{case 0:return labelsSSA[id]+%q", b.actorFrame(), " ./"+b.site)
+		e.line("switch s.%s.PC{case 0:return labelsSSA[id]+%q", b.actorFrame(), e.replaySite(b.fn, b.entryPos))
 		for _, g := range b.gates[1:] {
-			e.line("case %d:return labelsSSA[id]+%q", g.pc, " ./"+site(b.fn, g.at.Pos()))
+			e.line("case %d:return labelsSSA[id]+%q", g.pc, e.replaySite(b.fn, g.at.Pos()))
 		}
 		e.line("}")
 	})
