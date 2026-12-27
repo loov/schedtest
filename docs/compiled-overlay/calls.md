@@ -1,0 +1,153 @@
+# Suspending calls in typed snapshots
+
+A pause inside a helper now preserves the caller's live arguments,
+locals and pending returns. The [call tests](../../research_call_test.go)
+cover branches, loops, multiple scalar results, bounded recursion,
+local closures and channel transfers. The recursive channel case
+can resume at three different depths, including after a handoff from
+a different actor.
+
+## How a call resumes
+
+The [compiler](../../internal/ssac/calls.go) gives each invocation a
+private graph. It splits the caller at the call and reconnects each
+return to a common continuation. Just like a phi at a branch, a
+return slot takes one input from each incoming edge. Parallel moves
+preserve swaps. The original SSA and its dominator tree remain available
+to check back edges. Expanded bodies count toward the loop budget.
+
+The program counter at a pause identifies the caller chain. A saved
+frame needs only the live values at that point. Each scalar type has
+as many fields as its peak live count. The same field may hold a
+different register at the next pause. A fresh frame literal clears
+unused fields. References keep their own relocation metadata, and lane
+frames keep the field order used for worker comparisons.
+
+* [Direct recursion](../../internal/ssac/recursive.go) needs a guard
+  against zero, a nonnegative literal or bounded Choose result for
+  the first depth, and a decrement of one on every recursive edge.
+  Only the final expansion specializes the branch to the base case.
+  The compiler limits expansion to 32 levels and 65,536 instructions
+  per actor or check. There is no runtime stack for unbounded calls.
+* [Local closures](../../internal/ssac/closure.go) capture scalar cells.
+  Aliases see subsequent writes. Two calls to a factory allocate
+  distinct cells. A choice between two known targets saves one bit
+  on the incoming edge. Arguments are evaluated once before dispatch.
+  A captured actor needs an immutable binding. The compiler rejects
+  an escaping closure, a nil alternative or a mutable actor cell.
+* [Deferred updates](../../internal/ssac/result.go) to named scalar
+  results run in reverse order. Each invocation has its own cells.
+  These defers must be registered in the entry block and may only
+  perform straight-line work on the results. Deferred mutex unlocks
+  use a separate stack. A scalar panic unwinds pending unlocks and
+  keeps the original function, source line and payload type.
+  General recovery, pausing defers and dynamic receivers remain open.
+* Channel arguments must resolve to known setup channels. The
+  [transfer tests](../../internal/ssac/testdata/dynamic/frames_test.go)
+  check the receive value and success flag after handoff and close.
+  They also call the recursive helper from the general storage study.
+  The full scenario there still needs maps, interface dispatch and
+  recovery from a bounds panic.
+
+## Checking the graphs
+
+The first build guards both old runners. It runs copied, compact
+with audit, exhaustive and verified reduction searches. A second
+build walks every choice at every prefix with the default model
+and Interpret. The [comparison](../../internal/ssac/testdata/fixed/graph.txt)
+checks labels, variants, both directions of state merging, invariants
+and termination. Selected counts follow.
+
+| Scenario | Compiled states | Transitions | Exhaustive schedules |
+| --- | ---: | ---: | ---: |
+| Multi | 20 | 23 | 4 |
+| BranchCalls | 101 | 164 | 428 |
+| NestedBranches | 34 | 46 | 16 |
+| Recursion | 61 | 75 | 15 |
+| recursiveFrames | 10 | 13 | 4 |
+| handoffFrames | 14 | 23 | 18 |
+| closedFrames | 4 | 5 | 2 |
+| Closures | 8 | 9 | 2 |
+| SwitchClosure | 8 | 9 | 2 |
+| ActorCapture | 8 | 9 | 2 |
+
+NestedBranches is the one exception to equal state partitions. At
+the second commit step, starting at 1 and adding 2 gives the same
+continuation as starting at 3 and adding 0. The model keeps the
+original input and visits 38 states in 50 transitions. The test
+requires exactly four extra merges and walks all 16 schedules. This
+case is excluded from the timing comparison.
+
+The [panic tests](../../internal/ssac/testdata/fixed/panic.txt) replay
+failures from model to compiled search and back. They compare the
+path and typed cause after an optional pause and check the caller's
+mutex after unwind. A local contract stub that looks like a constant
+function must still produce a diagnostic. Inlining its Go body would
+silently replace the modeled operation.
+
+## Repeated searches
+
+Each workload has the same number of states, steps and paths across
+the three timed binaries. The table shows median microseconds per
+complete copied search. Fixed reserves a separate field for every
+saved register. Packed reuses scalar fields. The last two columns
+compare the model with packed storage.
+
+| Workload | Model µs | Fixed µs | Packed µs | Bytes | Allocations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| BranchCalls | 148.57 | 18.87 | 17.75 | 101,364 → 27,820 | 1,004 → 28 |
+| Recursion | 44.71 | 11.12 | 9.84 | 9,076 → 25,068 | 170 → 28 |
+| Closures | 9.26 | 1.73 | 1.74 | 4,148 → 3,588 | 37 → 18 |
+| handoffFrames | 26.13 | 4.14 | 4.13 | 8,600 → 5,964 | 95 → 21 |
+
+Compared with the default model, packed storage cut time by 78–88%
+on these four searches (benchstat, p < 0.001 each). The largest
+remaining cost relative to the model is bytes per search in Recursion.
+The recursive actor used twelve integer fields before reuse and six
+afterwards. Bytes fell from 40,428 to 25,068, still 2.76 times the
+model. Time fell 11.49% for Recursion and 5.92% for BranchCalls.
+Closures took 0.32% longer (p < 0.001 for all three differences).
+The difference for handoffFrames was inconclusive (p = 0.49).
+
+In a separate allocation profile, inserting the world key into the
+[visited map](../../machine.go) accounted for 85% of allocated bytes
+in the packed recursive search. Reserving 75 states for its 61 states
+moved this cost to the initial map allocation. Bytes per search fell
+to 14,796 and allocations to 21. This diagnostic uses advance knowledge
+of the graph size. All timed rows above start without a size hint.
+
+These are warm searches. The comparison excludes compilation, setup
+and first use. These fixtures have no matching saved plan, so this
+experiment cannot establish parity with schedgen.
+
+## Reproduction
+
+The [samples](call-samples.csv) use the sources at 3aba05a2 for model
+and fixed, and 1867e75e for packed. The intervening panic change does
+not affect these scenarios. The [harness](../../research_bench_test.go)
+builds separate executables for the variants from the same fixtures.
+
+```sh
+tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Panic|Loop)?SSA$'
+go test -count=1 -run "$tests" .
+GOFLAGS=-race go test -count=1 -run "$tests" .
+CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .
+export SCHEDTEST_STUDY_BENCH="$(mktemp -d)"
+SCHEDTEST_STUDY_CALLS=1 SCHEDTEST_STUDY_BUILD=1 \
+  go test -timeout 15m -count=1 -v -run '^TestStudyBenchmarks$' .
+```
+
+Use Go 1.27.5 on linux/amd64, AMD Ryzen 9 9950X3D2. Build with
+GOMAXPROCS=8 and GOMEMLIMIT=4GiB. Run each binary in its fixture
+package directory with GOMAXPROCS=1 pinned to CPU 12. Use structcase
+for the first three workloads and dynamic for handoffFrames. Run
+20 rounds, reversing workload and binary order on even rounds. Start
+a new process for each sample with `-test.run=^$`, `-test.bench=^BenchmarkStudy`,
+`-test.benchtime=200ms` and `-test.benchmem`. Check steps/op for every sample
+and compare both baselines with the new fixed binaries using benchstat.
+
+For the allocation check, add `SCHEDTEST_STUDY_SLICES=reserve` to
+the call benchmark build. Run the fixed and reserved Recursion
+binaries separately with `-test.benchtime=10000x`, a memory profile
+per binary and `-test.memprofilerate=16384`. Inspect the alloc_space
+samples for traversal.claim and Machine.Explore with go tool pprof.

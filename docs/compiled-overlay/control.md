@@ -28,14 +28,15 @@ workloads remains a separate [retirement criterion](../compiled-overlay.md#5-ret
   fields and array elements in source order. Two overlapping views
   see the last write. A saved pointer to a setup array resolves to
   the corresponding field of the restored world.
-* A [direct helper](../../internal/ssac/leaf.go) must be a same-package
+* An [arithmetic leaf](../../internal/ssac/leaf.go) must be a same-package
   function with one block, integer or boolean inputs and one such
   result. The compiler checks each generic instance and emits typed Go
   from its SSA. The allowed operations exclude memory access, calls,
   division and shifts. A typed identity function restores variable
   semantics where SSA propagated a constant. For example, converting
   an int variable holding 257 to uint8 yields 1. Writing the same
-  conversion with a literal would fail to build.
+  conversion with a literal would fail to build. The [call study](calls.md)
+  covers helpers with branches, nested calls and suspension points.
 
 ## Checking the back edge
 

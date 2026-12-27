@@ -29,14 +29,14 @@ locks. In Nested, a second actor must remain blocked on the outer lock
 while the first actor pauses between calls. Each call acquires the same
 inner lock, so leaving it locked would also change the graph.
 
-The experiment accepts one ordinary block per helper, with an optional
-empty recovery block. It caps expansion at 32 levels and 65,536 helper
+The initial experiment accepted one ordinary block per helper, with
+an optional empty recovery block. The [call study](calls.md) extends
+this to branches, loops, multiple scalar results, local closures and
+bounded recursion. Expansion is capped at 32 levels and 65,536 helper
 instructions per actor or check. The loop bound includes removed calls,
-returns and field selections. Conditional helpers, general closures,
-recursion, dynamic receivers, multiple results and arbitrary deferred
-calls still need a more general call representation. A setup type with
-a declared invariant or lock order is rejected. Temporary struct
-allocations used to initialize a literal can still occupy world slots.
+returns and field selections. A setup type with a declared invariant
+or lock order is rejected. Temporary struct allocations used to
+initialize a literal can still occupy world slots.
 
 ## Checking the graphs
 

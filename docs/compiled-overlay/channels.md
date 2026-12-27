@@ -121,7 +121,9 @@ larger workloads before choosing a general storage policy.
 ## Limits
 
 The emitter accepts bounded channels of basic integers and booleans
-with one fresh setup binding. It requires a single straight-line closer
+with one fresh setup binding. [Recursive helpers](calls.md) can receive
+through a directional parameter bound to that channel. The compiler
+requires a single straight-line closer
 and proof that any sends to that channel precede close in the same
 actor. Other senders, dynamic channel identity, pointer payloads,
 empty selects and repeated transfers in loops remain unsupported.

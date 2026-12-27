@@ -35,6 +35,9 @@ and rolling back their states. The [loop study](compiled-overlay/control.md)
 checks back edges, arithmetic helpers and panic replay in typed snapshots.
 The [method study](compiled-overlay/methods.md) checks shared struct
 fields and lock lifetimes across nested calls that suspend.
+The [call study](compiled-overlay/calls.md) follows bounded recursion,
+closure captures and deferred results across pauses. It measures the
+cost of reserving a separate field for every saved register.
 The [setup study](compiled-overlay/setup.md) follows bounded branches
 and loops and measures the cost of repeated actor registrations.
 The [lane study](compiled-overlay/lanes.md) compares symmetry classes

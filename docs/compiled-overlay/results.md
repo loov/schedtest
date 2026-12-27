@@ -57,6 +57,11 @@ The [setup study](setup.md) checks closure bindings across loop trips.
 Sharing an actor body when all captures agree cut copied search time
 by 8.97% on LoopCounter.
 
+The [call study](calls.md) adds branches and loops in helpers,
+multiple results, local closures and bounded recursion. Reusing saved
+scalar fields cut recursive search time by 11.49%. That search still
+allocates 2.76 times the bytes of the default model.
+
 ## What ran
 
 * [Fixed storage](../../internal/ssac/fixed.go) emits a value machine
@@ -314,14 +319,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**75 of 997** setups that passed default model analysis on linux/amd64.
+**77 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 66 |
+| internal/modeltest | 1,110 | 983 | 68 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -364,6 +369,11 @@ TestOperandOrderLanes with a comparison across a receive. That brings
 the number of multi-block builds to ten. Of the eight lane setups,
 six match both model graphs and two replay lock failures in both
 directions.
+
+The [call tests](../../research_call_test.go) added TestIntegralConstants
+and TestClosureRelocation. Both agree with the default model and
+Interpret on every prefix. All 75 previously built setups still build.
+The general emitter and its corpus counts are unchanged by this work.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
