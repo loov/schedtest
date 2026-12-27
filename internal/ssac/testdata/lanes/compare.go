@@ -80,3 +80,20 @@ func ReusedLiteral(s *st.Scenario) {
 	}
 	st.Lanes(s, 0, rows)
 }
+
+// A receiver can initiate the rendezvous or wake up with a delivery
+// from the sender. Both routes must report the same source position.
+func HandoffPanic(s *st.Scenario) {
+	rows := make([]entry, 2)
+	in := make(chan int)
+	for id := range worker(2) {
+		s.Go("worker", func(*st.Actor) {
+			rows[id].n = 1
+			if any(rows[id]) == any(entry{n: <-in}) {
+				panic("matched")
+			}
+		})
+	}
+	s.Go("feed", func(*st.Actor) { in <- 1; in <- 2 })
+	st.Lanes(s, 0, rows)
+}

@@ -1,4 +1,3 @@
-package modeltest
 
 import (
 	"errors"
@@ -22,7 +21,7 @@ func escaped[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.F
 func TestCompiled(t *testing.T) {
 	m := machineSSA()
 	options := []st.Options{{}, {Symmetry: true}, {Symmetry: true, Compact: true, Audit: true}}
-	if m.Actors == 2 {
+	if m.Actors <= 3 {
 		options = append(options, st.Options{Symmetry: true, Verify: true}, st.Options{Exhaustive: true})
 		for _, r := range []st.Reduction{st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
 			options = append(options, st.Options{Reduction: r, Verify: true})
@@ -48,6 +47,11 @@ func TestCompiled(t *testing.T) {
 func TestCompare(t *testing.T) {
 	f := machineSSA()
 	schedules := []string{"0,0,1,1", "1,1,0,0"}
+	if f.Actors == 3 {
+		// Receive directly, collect a delivery, then have the sender
+		// choose the second of two waiting workers.
+		schedules = []string{"2,1,1", "0,2,2,0", "0,1,2,2.1,1"}
+	}
 	if f.Actors == 4 {
 		schedules = []string{"0,0,3,3,0", "2,2,3,3,2"}
 	}

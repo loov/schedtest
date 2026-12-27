@@ -93,10 +93,19 @@ func TestFixedLaneSSA(t *testing.T) {
 			runFixedStudy(t, tc.dir, path, code, true)
 		})
 	}
-	for _, name := range []string{"TestEntryDependency", "TestLaneReadConflict"} {
+	replay, err := os.ReadFile("internal/ssac/testdata/fixed/lanereplay.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"TestEntryDependency", "TestLaneReadConflict", "HandoffPanic"} {
 		t.Run(name, func(t *testing.T) {
-			fn := modelPkg.Func(name).AnonFuncs[0]
-			compareFixedStudy(t, model, "lanepanic", fixedWithModel(t, fn))
+			dir, fn := lanes, pkg.Func(name)
+			if fn == nil {
+				dir, fn = model, modelPkg.Func(name).AnonFuncs[0]
+			}
+			path := filepath.Join(t.TempDir(), "replay.go")
+			studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), replay...))
+			runFixedStudy(t, dir, path, fixedWithModel(t, fn), true)
 		})
 	}
 }
