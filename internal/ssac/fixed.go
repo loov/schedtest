@@ -72,7 +72,6 @@ type body struct {
 	mutex       map[ssa.Instruction]*mutexOp
 	laneMutex   map[ssa.Instruction]bool
 	comparisons map[ssa.Instruction]*laneComparison
-	unwind      map[ssa.Instruction][]int
 	assertions  map[ssa.Instruction]*assertion
 	panics      map[ssa.Instruction]ssa.Value
 	index       map[ssa.Value]bool
@@ -769,7 +768,7 @@ func (e *emitter) lower(b *body) {
 					continue
 				}
 				if op := b.atomic[ins]; op != nil {
-					e.emitAtomic(&seg.effects, op, ins.(*ssa.Call), arg)
+					e.emitAtomic(&seg.effects, op, ins.(ssa.CallInstruction), arg)
 				} else if op := b.mutex[ins]; op != nil {
 					seg.effects.read |= 1 << op.field
 					seg.effects.write |= 1 << op.field
@@ -877,22 +876,12 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Jump:
 				jump(block, block.Succs[0])
 			case *ssa.Defer:
-				if b.mutex[x] == nil {
-					fail(fn, x, "unsupported deferred call")
-				}
-			case *ssa.RunDefers, *ssa.Panic:
-				stack, ok := b.unwind[ins]
-				p, panicking := ins.(*ssa.Panic)
-				if !ok && !panicking {
-					fail(fn, ins, "unknown defer stack")
-				}
-				for _, field := range slices.Backward(stack) {
-					seg.effects.write |= 1 << field
-					e.line("s.W%d=false", field)
-				}
-				if panicking {
-					e.emitPanic(b, p, arg)
-				}
+				// expandDefers placed this release at the exit.
+				op := b.mutex[x]
+				seg.effects.write |= 1 << op.field
+				e.line("s.W%d=false", op.field)
+			case *ssa.Panic:
+				e.emitPanic(b, x, arg)
 			case *ssa.Extract:
 				if result := b.results[x]; result != nil {
 					e.line("%s=%s", arg(x), arg(result))

@@ -42,12 +42,12 @@ type atomicOp struct {
 
 // Match direct methods and package functions by declaration. A dynamic
 // address cannot identify the world slot or the reduction mask.
-func (e *emitter) atomicCall(x *ssa.Call, fields map[ssa.Value]int) *atomicOp {
-	fn, ok := x.Call.Value.(*ssa.Function)
-	if !ok || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "sync/atomic" || len(x.Call.Args) == 0 {
+func (e *emitter) atomicCall(x ssa.CallInstruction, fields map[ssa.Value]int) *atomicOp {
+	fn, ok := x.Common().Value.(*ssa.Function)
+	if !ok || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "sync/atomic" || len(x.Common().Args) == 0 {
 		return nil
 	}
-	v := x.Call.Args[0]
+	v := x.Common().Args[0]
 	id, ok := fields[v]
 	if !ok {
 		return nil
@@ -76,11 +76,16 @@ func (e *emitter) atomicCall(x *ssa.Call, fields map[ssa.Value]int) *atomicOp {
 
 func (e *emitter) planAtomics(b *body) {
 	for _, ins := range b.code {
-		if x, ok := ins.(*ssa.Call); ok {
-			if b.results[x] != nil {
+		if x, ok := ins.(ssa.CallInstruction); ok {
+			if x.Value() != nil && b.results[x.Value()] != nil {
 				continue
 			}
 			if op := e.atomicCall(x, b.captures); op != nil {
+				if x.Value() == nil {
+					if _, ok := x.(*ssa.Defer); !ok || op.kind != "Store" || b.end == 0 {
+						fail(b.fn, x, "need direct call or deferred atomic store")
+					}
+				}
 				if b.end == 0 && op.kind != "Load" {
 					fail(b.fn, x, "atomic write in invariant")
 				}
@@ -99,7 +104,7 @@ func (e *emitter) planAtomics(b *body) {
 	}
 }
 
-func (e *emitter) emitAtomic(g *gate, op *atomicOp, x *ssa.Call, arg func(ssa.Value) string) {
+func (e *emitter) emitAtomic(g *gate, op *atomicOp, x ssa.CallInstruction, arg func(ssa.Value) string) {
 	dst := fmt.Sprintf("s.W%d", op.field)
 	if op.kind != "Store" {
 		g.read |= 1 << op.field
@@ -107,22 +112,22 @@ func (e *emitter) emitAtomic(g *gate, op *atomicOp, x *ssa.Call, arg func(ssa.Va
 	if op.kind != "Load" {
 		g.write |= 1 << op.field
 	}
-	args := x.Call.Args
+	args := x.Common().Args
 	switch op.kind {
 	case "Load":
-		e.line("%s=%s", arg(x), dst)
+		e.line("%s=%s", arg(x.Value()), dst)
 	case "Store":
 		e.line("%s=%s", dst, arg(args[1]))
 	case "Swap":
-		e.line("%s,%s=%s,%s", arg(x), dst, dst, arg(args[1]))
+		e.line("%s,%s=%s,%s", arg(x.Value()), dst, dst, arg(args[1]))
 	case "CompareAndSwap":
-		e.line("%s=%s==%s;if %s{%s=%s}", arg(x), dst, arg(args[1]), arg(x), dst, arg(args[2]))
+		e.line("%s=%s==%s;if %s{%s=%s}", arg(x.Value()), dst, arg(args[1]), arg(x.Value()), dst, arg(args[2]))
 	case "Add":
-		e.line("%s+=%s;%s=%s", dst, arg(args[1]), arg(x), dst)
+		e.line("%s+=%s;%s=%s", dst, arg(args[1]), arg(x.Value()), dst)
 	case "And":
-		e.line("%s=%s;%s&=%s", arg(x), dst, dst, arg(args[1]))
+		e.line("%s=%s;%s&=%s", arg(x.Value()), dst, dst, arg(args[1]))
 	case "Or":
-		e.line("%s=%s;%s|=%s", arg(x), dst, dst, arg(args[1]))
+		e.line("%s=%s;%s|=%s", arg(x.Value()), dst, dst, arg(args[1]))
 	default:
 		panic("unknown scalar atomic operation")
 	}

@@ -13,6 +13,7 @@ func TestFixedAtomicSSA(t *testing.T) {
 		name                     string
 		states, steps, runs, all int
 	}{
+		{"Deferred", 28, 42, 15, 44},
 		{"Compete", 31, 48, 19, 58},
 		{"Words", 14, 14, 1, 1},
 		{"Argument", 7, 8, 3, 3},
@@ -20,7 +21,14 @@ func TestFixedAtomicSSA(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all) })
 	}
-	for _, name := range []string{"Pointer", "Box", "Address", "WriteCheck", "Unknown"} {
+	t.Run("Panic", func(t *testing.T) {
+		code, err := boundaryCode(pkg.Func("Panic"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		compareFixedStudy(t, dir, "atomicpanic", code)
+	})
+	for _, name := range []string{"ConditionalDefer", "LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
@@ -32,6 +40,9 @@ func TestFixedAtomicSSA(t *testing.T) {
 func TestFixedAtomicMutationSSA(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := studyPackage(t, dir)
+	t.Run("TestAtomic", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("TestAtomic").AnonFuncs[0], 28, 44, 17, 45)
+	})
 	code, err := boundaryCode(pkg.Func("publish"))
 	if err != nil {
 		t.Fatal(err)

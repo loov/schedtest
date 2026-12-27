@@ -1,6 +1,7 @@
 package atomics
 
 import (
+	"sync"
 	"sync/atomic"
 
 	st "github.com/loov/schedtest"
@@ -113,4 +114,63 @@ func Unknown(s *st.Scenario) {
 func Address(s *st.Scenario) {
 	var x atomic.Uintptr
 	s.Go("address", func(*st.Actor) { x.Add(1) })
+}
+
+func finish(mu *sync.Mutex, n *atomic.Int32) {
+	mu.Lock()
+	defer mu.Unlock()
+	defer n.Store(n.Load() + 1)
+	n.Store(9)
+}
+
+// The inner store runs under the lock and restores its saved argument.
+// The outer store waits until after the helper returns.
+func Deferred(s *st.Scenario) {
+	var mu sync.Mutex
+	var n atomic.Int32
+	var done uint32
+	s.Go("change", func(*st.Actor) {
+		defer atomic.StoreUint32(&done, 1)
+		finish(&mu, &n)
+		if n.Load() != 1 {
+			panic("defer operand")
+		}
+	})
+	s.Go("observe", func(*st.Actor) {
+		mu.Lock()
+		defer mu.Unlock()
+		if n.Load() == 9 {
+			panic("early unlock")
+		}
+	})
+	s.Invariant(func() bool { return atomic.LoadUint32(&done) == 0 || n.Load() == 1 })
+}
+
+func ConditionalDefer(s *st.Scenario) {
+	var n atomic.Int32
+	s.Go("write", func(a *st.Actor) {
+		if a.Choose("pick", 2) == 1 {
+			defer n.Store(1)
+		}
+		a.Step("wait")
+	})
+}
+
+func LoopDefer(s *st.Scenario) {
+	var n atomic.Int32
+	s.Go("write", func(*st.Actor) {
+		for i := range 2 {
+			defer n.Store(int32(i))
+		}
+	})
+}
+
+func Panic(s *st.Scenario) {
+	var x atomic.Int64
+	s.Go("actor", func(a *st.Actor) {
+		n := a.Choose("n", 3)
+		defer x.Store(int64(n))
+		defer x.Store(4)
+		panic(n)
+	})
 }

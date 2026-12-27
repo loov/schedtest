@@ -30,6 +30,7 @@ func (e *emitter) flow(b *body) {
 	e.planLeaves(b)
 	e.planMutexes(b)
 	e.planAtomics(b)
+	b.expandDefers()
 	b.liveness()
 }
 
@@ -96,7 +97,7 @@ func (b *body) liveness() {
 				if b.atomic[ins] != nil {
 					// Atomic arguments have already been evaluated when the
 					// actor parks. Only the memory operation waits for resume.
-					for _, v := range ins.(*ssa.Call).Call.Args[1:] {
+					for _, v := range ins.(ssa.CallInstruction).Common().Args[1:] {
 						live[v] = true
 					}
 					if b.end != 0 {

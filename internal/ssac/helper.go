@@ -37,7 +37,7 @@ func (e *emitter) expand(b *body) {
 		closures:   map[ssa.Value]*ssa.MakeClosure{},
 		targets:    map[ssa.Value]*targets{},
 	}
-	g := order(b.fn, len(e.mutexes) > 0 && emptyRecovery(b.fn))
+	g := order(b.fn, emptyRecovery(b.fn))
 	p.bindActor()
 	b.entry = g.first
 	p.walk(g, p.emit)
@@ -185,7 +185,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		}
 	}
 	cells := resultCells(fn)
-	g := order(fn, len(p.e.mutexes) > 0 || len(cells) > 0)
+	g := order(fn, emptyRecovery(fn) || len(cells) > 0)
 	for _, block := range g.blocks {
 		p.work += len(block.Instrs)
 	}
