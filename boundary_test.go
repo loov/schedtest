@@ -106,3 +106,21 @@ func TestRunTestResult(t *testing.T) {
 		})
 	}
 }
+
+func TestRunTestInputs(t *testing.T) {
+	// Leave result caching on. The child alone observes this variable.
+	run := func(value string) (string, error) {
+		t.Helper()
+		t.Setenv("BOUNDARY_INPUT", value)
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-run", "^TestInput$", ".")
+		cmd.Dir = boundaryDir
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if out, err := run("first"); err != nil {
+		t.Fatal(err, out)
+	}
+	if out, err := run("second"); err == nil || !strings.Contains(out, "changed input") {
+		t.Fatal("stale child result", err, out)
+	}
+}

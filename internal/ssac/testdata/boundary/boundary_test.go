@@ -119,3 +119,11 @@ func first() func(*st.Scenario) {
 	_ = b
 	return a
 }
+
+func TestInput(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		if os.Getenv("BOUNDARY_INPUT") == "second" {
+			t.Fatal("changed input")
+		}
+	})
+}

@@ -64,6 +64,11 @@ func RunTest(t *testing.T, body func(*testing.T)) {
 			args = append(args, "-"+key+"="+f.Value.String())
 		}
 	}
+	var inputs string
+	if log := flag.Lookup("test.testlogfile"); log != nil && log.Value.String() != "" {
+		inputs = filepath.Join(dir, "inputs")
+		args = append(args, "-test.testlogfile="+inputs)
+	}
 	cmd := exec.CommandContext(t.Context(), binary, args...)
 	cmd.Dir = startDir
 	cmd.Env = append(cmd.Environ(), boundaryResult+"="+result)
@@ -74,6 +79,11 @@ func RunTest(t *testing.T, body func(*testing.T)) {
 	state, readErr := os.ReadFile(result)
 	if err != nil || readErr != nil || string(state) != "pass" && string(state) != "skip" {
 		t.Fatalf("schedtest: compiled test %s failed (%v, result %q)\n%s", t.Name(), err, state, &out)
+	}
+	if inputs != "" {
+		if err := trackInputs(inputs, startDir); err != nil {
+			t.Fatal("schedtest: recording child inputs:", err)
+		}
 	}
 	if string(state) == "skip" {
 		t.Skip(out.String())
