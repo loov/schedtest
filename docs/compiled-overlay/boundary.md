@@ -156,7 +156,7 @@ GOFLAGS=-race go test -timeout 15m -count=1 -run '^Test(BoundaryCache|RunTest|Ch
 go test -trimpath -tags=boundarytag ./internal/ssac/testdata/boundary/...
 ```
 
-## Whole command timing before binary reuse
+## Whole command timing
 
 The [PageHits fixture](../../internal/ssac/testdata/boundary/batch/batch_test.go)
 uses the same Compile and Explore calls under both tests. TestBoundary
@@ -167,6 +167,44 @@ visit 1,120 states and execute 2,804 steps in 1,688 paths.
 Median wall time includes the outer go command, test startup, source
 analysis, child build and execution where applicable. These are warm
 build cache measurements with test-result caching disabled.
+
+### Reusing the test binary
+
+On this fixture, the first cache hit saves more time than the miss
+costs. For one search, checking and storing the build adds 64.9 ms
+to the first invocation. Reuse saves 241.5 ms on the next one.
+The entry takes 21.5 MiB on disk.
+
+| Searches per command | TestModel | RunTest off | RunTest miss | RunTest hit |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 181.2 ms | 415.0 ms | 479.9 ms | 173.5 ms |
+| 256 | 576.1 ms | 464.1 ms | 530.3 ms | 222.8 ms |
+
+Compared with disabling the binary cache, a hit reduces command time
+by 58.19% for one search and 51.98% for 256. A miss adds 15.64% and
+14.27% respectively. Compared with TestModel, hits save 4.23% and
+61.32%. All six comparisons have p < 0.001 in benchstat with 20
+samples per case. These times include the cost of checking both build
+graphs on a hit. They do not measure a cold Go build cache.
+
+The [160 samples](cache-samples.csv) use 33314c16 on linux/amd64,
+Go 1.27.5, AMD Ryzen 9 9950X3D2, GOMAXPROCS=8 and GOMEMLIMIT=4GiB.
+From the batch fixture directory, pin the commands to CPUs 0–7 and
+16–23. Prime one absolute cache directory with TestBoundary. Warm
+each case once, then time the commands below with a monotonic clock.
+Set `SCHEDTEST_STUDY_BATCH` to 1 and then 256. Reverse the order of
+all eight commands on even rounds. Prepare a new empty directory
+for each miss before starting the clock. Check the verbose output for
+`building compiled tests` or `reusing compiled tests` as appropriate.
+
+```sh
+SCHEDTEST_SSA_CACHE="$primed" go test -count=1 -v -run '^TestModel$' .
+SCHEDTEST_SSA_CACHE=off go test -count=1 -v -run '^TestBoundary$' .
+SCHEDTEST_SSA_CACHE="$empty" go test -count=1 -v -run '^TestBoundary$' .
+SCHEDTEST_SSA_CACHE="$primed" go test -count=1 -v -run '^TestBoundary$' .
+```
+
+### Before binary reuse
 
 | Searches per command | TestModel | TestBoundary | Difference |
 | ---: | ---: | ---: | ---: |
