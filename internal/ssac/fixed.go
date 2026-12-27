@@ -81,6 +81,7 @@ type body struct {
 	mutex       map[ssa.Instruction]*mutexOp
 	unlockGaps  bool
 	foreignRead bool
+	elementArgs bool
 	readerIDs   []int
 	wait        map[ssa.Instruction]*waitOp
 	cond        map[ssa.Instruction]*condOp

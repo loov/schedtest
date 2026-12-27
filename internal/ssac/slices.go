@@ -60,7 +60,7 @@ func (e *emitter) layout(b *body) *layout {
 	}
 	// Leave the scalar and constant-array fast path alone unless the
 	// actor needs references in its registers.
-	enabled := e.edges || len(b.views) > 0
+	enabled := e.edges || b.elementArgs || len(b.views) > 0
 	for _, ins := range b.code {
 		switch x := ins.(type) {
 		case *ssa.Alloc, *ssa.Slice, *ssa.MakeSlice:

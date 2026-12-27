@@ -222,6 +222,14 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 		if scalar(arg.Type()) {
 			continue
 		}
+		// Inlining leaves each load and store on the original address.
+		// Use a saved backing and offset even for a fixed array, since
+		// the helper can pause before it dereferences the argument.
+		if addr, ok := arg.(*ssa.IndexAddr); ok && p.end != 0 && p.e.lanes == nil && scalar(addr.Type().(*types.Pointer).Elem()) {
+			p.elementArgs = true
+			bound = true
+			continue
+		}
 		if _, col := p.observer.columns[arg]; col || p.handles[arg] != nil || p.copies[arg] != nil || p.end != 0 && (scalarLocal(arg) || p.callback(arg)) {
 			bound = true
 			continue
