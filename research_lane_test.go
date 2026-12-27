@@ -65,6 +65,16 @@ func TestFixedLaneSSA(t *testing.T) {
 		runFixedStudy(t, dir, path, code, true)
 	}
 	modelPkg := studyPackage(t, model)
+	t.Run("KeptAddress", func(t *testing.T) {
+		fn := modelPkg.Func("TestLaneReferences").AnonFuncs[10]
+		checkFixedGraph(t, model, fn, 11, 20, 10, 12)
+		// The model first tries swapping workers and restarts when
+		// the reader saves a pointer. The overlay pins them at entry.
+		path := filepath.Join(t.TempDir(), "lanes.go")
+		studyWrite(t, path, append([]byte("package modeltest\n"), body...))
+		code := append(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=11,20,11,20\nconst dropLiteralSSA=false\n"...)
+		runFixedStudy(t, model, path, code, false)
+	})
 	indices := modelPkg.Func("TestLanesIndexUses").AnonFuncs
 	for name, i := range map[string]int{"Slot": 7, "Converted": 30, "Sliced": 32, "Checked": 39} {
 		t.Run(name, func(t *testing.T) { check(t, model, indices[i], 18, 28, 10, 14, false) })
