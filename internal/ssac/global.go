@@ -6,19 +6,34 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Only a direct store on the specialized setup path can establish the
-// initial value. Earlier loads and stores in case-dependent branches
-// must already have a slot. Never read the host package's variable.
-func (s *setup) initGlobal(at *ssa.Store, g *ssa.Global) {
-	if _, ok := s.fields[g]; ok {
-		return
+// Global gives a package variable's proven initial value. A nil
+// Value means that the model starts the variable at zero.
+type Global struct {
+	Addr  *ssa.Global
+	Value *ssa.Const
+}
+
+// Install the cells before setup. A helper may read through an alias
+// before the first assignment, or a case may skip that assignment.
+// Never read the current value in the host package.
+func (s *setup) initGlobals(globals []Global) {
+	for _, init := range globals {
+		g := init.Addr
+		t := g.Type().(*types.Pointer).Elem()
+		if g.Pkg != s.root.Pkg || !scalar(t) {
+			continue
+		}
+		if len(s.types) >= 1024 {
+			fail(s.root, nil, "setup exceeds fixed layout budget")
+		}
+		id := len(s.types)
+		s.fields[g] = id
+		s.types = append(s.types, t)
+		s.words++
+		if init.Value != nil {
+			s.initialize(setupView{field: id}, init.Value)
+		}
 	}
-	t := g.Type().(*types.Pointer).Elem()
-	if g.Pkg != s.root.Pkg || !scalar(t) {
-		fail(s.root, at, "need a package-local scalar global")
-	}
-	s.fields[g] = len(s.types)
-	s.types = append(s.types, t)
 }
 
 // Global operands bypass closure bindings in SSA. Actors and checks

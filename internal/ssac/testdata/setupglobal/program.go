@@ -22,7 +22,7 @@ func reset(s *st.Scenario) {
 	}
 }
 
-func increment[T ~int](p *T) { *p++ }
+func increment[T ~int | ~uint8](p *T) { *p++ }
 
 func register(s *st.Scenario, alias *int, read func() int) {
 	s.Go("write", func(a *st.Actor) {

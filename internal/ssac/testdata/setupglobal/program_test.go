@@ -7,7 +7,7 @@ import (
 )
 
 func TestShared(t *testing.T) {
-	for name, setup := range map[string]func(*st.Scenario){"Reset": Reset, "Relay": Relay, "Lanes": Lanes} {
+	for name, setup := range map[string]func(*st.Scenario){"Reset": Reset, "Relay": Relay, "Lanes": Lanes, "Declared": Declared} {
 		t.Run(name, func(t *testing.T) {
 			m, err := (st.ModelConfig{SharedMemory: true}).Compile(setup)
 			if err != nil {
@@ -49,6 +49,39 @@ func TestCaseIsolation(t *testing.T) {
 		write, read := m.Access(m.Initial, 0), m.Access(m.Initial, 1)
 		if write.Write&read.Read == 0 {
 			t.Fatal("missing global dependency", write, read)
+		}
+	})
+}
+
+func TestCaseDeclared(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		for _, n := range []int{0, 3, 0} {
+			m, err := st.CompileCase(n, Conditional)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := n
+			if n == 0 {
+				want = 47
+			}
+			got, err := m.Explore(st.Options{Exhaustive: true})
+			if err != nil || !got.Complete || got.Runs != want {
+				t.Fatal(n, got, err)
+			}
+		}
+
+		m, err := st.Compile(Declared)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			got, err := m.Explore(st.Options{Compact: true, Audit: true})
+			if err != nil || !got.Complete || got.States != 10 || got.Steps != 17 {
+				t.Fatal(got, err)
+			}
+			if !ready || word != "ready" || count != 0 || total != 47 {
+				t.Fatal("host globals changed", ready, word, count, total)
+			}
 		}
 	})
 }

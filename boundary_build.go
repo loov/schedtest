@@ -27,7 +27,20 @@ func emitFixed(fn *ssa.Function, a *analysis) (src []byte, err error) {
 	// Match initialize, including a directive that acquires a lock.
 	holders := a.holders || (&program{analysis: *a}).directivesLock()
 	locks := ssac.LockObservations{TryLocks: a.tryLocks, TryWriter: a.tryWriter, Holders: holders}
-	return ssac.Fixed(fn, a.invariant, locks, fixedOperands, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
+	// FreshGlobals records zeroed cells and relies on executing the
+	// package initializer before setup. The overlay cannot omit it.
+	if a.pkgInit != nil {
+		return nil, fmt.Errorf("%s: cannot run package initialization in fixed setup", fn.Prog.Fset.Position(fn.Pos()))
+	}
+	// Use only values that analysis can recreate in the model. A
+	// mutable cell without an initializer starts at its zero value.
+	var globals []ssac.Global
+	for _, init := range a.globals {
+		if init.value != nil || init.mutable && !init.hasValue() {
+			globals = append(globals, ssac.Global{Addr: init.global, Value: init.value})
+		}
+	}
+	return ssac.Fixed(fn, a.invariant, globals, locks, fixedOperands, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
 		sc := a.programScopes(fn.Prog)
 		if sc.invariants()[n] != nil {
 			return false

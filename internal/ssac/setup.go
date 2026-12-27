@@ -30,7 +30,7 @@ type setup struct {
 	words            int64
 }
 
-func (e *emitter) setup(invariant *ssa.Function) {
+func (e *emitter) setup(invariant *ssa.Function, globals []Global) {
 	fn := e.root
 	if len(fn.Blocks) == 0 || len(fn.Params) < 1 || len(fn.Params) > 2 || len(fn.FreeVars) != 0 {
 		fail(fn, nil, "need a closed setup")
@@ -48,6 +48,7 @@ func (e *emitter) setup(invariant *ssa.Function) {
 		condInit: map[*ssa.Call]bool{},
 		budget:   1 << 16,
 	}
+	s.initGlobals(globals)
 	if len(fn.Params) == 2 {
 		param := fn.Params[1]
 		s.bindCase(param)
@@ -132,7 +133,7 @@ func (s *setup) value(at ssa.Instruction, v ssa.Value) ssa.Value {
 	switch x := v.(type) {
 	case *ssa.Global:
 		if _, ok := s.fields[x]; !ok {
-			fail(s.root, at, "global needs an earlier setup store")
+			fail(s.root, at, "need a known package-local scalar global")
 		}
 		return x
 	case *ssa.Function, *ssa.Const, *ssa.Builtin:
@@ -290,9 +291,6 @@ func (s *setup) specialize(at ssa.Instruction) {
 	case *ssa.Store:
 		if s.boundCells[x.Addr] != nil {
 			return
-		}
-		if g, ok := x.Addr.(*ssa.Global); ok {
-			s.initGlobal(x, g)
 		}
 		c := *x
 		ins = &c
