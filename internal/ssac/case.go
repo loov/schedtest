@@ -71,7 +71,7 @@ func (s *setup) bindCase(param *ssa.Parameter) {
 	if indirect {
 		arg = types.NewPointer(t)
 	}
-	s.parameter = "inputSSA " + types.TypeString(arg, func(*types.Package) string { return "" })
+	s.parameter = types.TypeString(arg, func(*types.Package) string { return "" })
 	if !indirect {
 		s.values[param] = &caseValue{param, t, "inputSSA"}
 		return

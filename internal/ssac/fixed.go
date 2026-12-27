@@ -190,12 +190,14 @@ func Fixed(root, invariant *ssa.Function, globals []Global, locks LockObservatio
 		e.planBody(b)
 	}
 	e.line("package %s", root.Pkg.Pkg.Name())
+	// Give every import an explicit local name so namespaceMachine
+	// can move it out of the way of a type in the scenario package.
 	e.line(`import st "github.com/loov/schedtest"`)
 	if e.printf || e.assertions || e.panics || e.groupSize != nil {
-		e.line(`import "fmt"`)
+		e.line(`import fmt "fmt"`)
 	}
 	if e.errno {
-		e.line(`import "syscall"`)
+		e.line(`import syscall "syscall"`)
 	}
 	for i, t := range e.formatTypes {
 		e.line("type formatType%dSSA = %s", i, t.Obj().Name())
@@ -1137,7 +1139,8 @@ func (e *emitter) lower(b *body) {
 
 func (e *emitter) machine() {
 	if len(e.root.Params) == 2 {
-		e.line("func machineSSA(%s) (st.Machine[worldSSA],error) {", e.parameter)
+		e.line("type inputTypeSSA = %s", e.parameter)
+		e.line("func machineSSA(inputSSA inputTypeSSA) (st.Machine[worldSSA],error) {")
 	} else {
 		e.line("func machineSSA() st.Machine[worldSSA] {")
 	}

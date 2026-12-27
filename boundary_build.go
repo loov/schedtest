@@ -156,10 +156,10 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 				register = "RegisterCaseSSA"
 			}
 			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%d,machineSSA)}\n", register, file, pos.Line)
-			src, err = namespaceMachine(src, n)
-			if err != nil {
-				return err
-			}
+		}
+		src, err = namespaceMachine(src, n, pkg.Pkg.Scope())
+		if err != nil {
+			return err
 		}
 		name := fmt.Sprintf("zz_schedtest_%d_test.go", n)
 		path := filepath.Join(dir, name)
@@ -195,19 +195,60 @@ func boundaryCode(fn *ssa.Function) (src []byte, err error) {
 	return emitFixed(fn, &a)
 }
 
-// Each generated file is self-contained. Rename only identifiers
-// bound to its top-level declarations, leaving fields and locals alone.
-func namespaceMachine(src []byte, n int) ([]byte, error) {
+// Move each machine's declarations and imports out of the way of
+// the source package and of other machines in the same build.
+func namespaceMachine(src []byte, n int, scope *types.Scope) ([]byte, error) {
 	fs := token.NewFileSet()
 	f, err := parser.ParseFile(fs, "", src, 0)
 	if err != nil {
 		return nil, err
 	}
 	prefix := fmt.Sprintf("schedtest%d_", n)
+	// The package can already declare a name with our prefix.
+	fresh := func(name string) string {
+		name = prefix + name
+		for scope.Lookup(name) != nil {
+			name += "_"
+		}
+		return name
+	}
+	names := make(map[*ast.Object]string)
+	for name, obj := range f.Scope.Objects {
+		if name != "init" {
+			names[obj] = fresh(name)
+		}
+	}
+	// The parser binds declarations but leaves imports unresolved.
+	// All imports in a generated file have explicit names.
+	imports := make(map[string]string)
+	for _, imp := range f.Imports {
+		if imp.Name == nil {
+			return nil, fmt.Errorf("schedtest: missing generated import name for %s", imp.Path.Value)
+		}
+		local := imp.Name.Name
+		imp.Name.Name = fresh(local)
+		imports[local] = imp.Name.Name
+	}
 	ast.Inspect(f, func(node ast.Node) bool {
-		id, ok := node.(*ast.Ident)
-		if ok && id.Obj != nil && f.Scope.Lookup(id.Name) == id.Obj && id.Name != "init" {
-			id.Name = prefix + id.Name
+		switch x := node.(type) {
+		case *ast.TypeSpec:
+			// Top-level aliases in the emitter refer to source or
+			// predeclared types. Parsing this file alone can bind
+			// their operands to unrelated generated declarations.
+			if name, ok := names[x.Name.Obj]; ok && x.Assign.IsValid() {
+				x.Name.Name = name
+				return false
+			}
+		case *ast.SelectorExpr:
+			if id, ok := x.X.(*ast.Ident); ok && id.Obj == nil {
+				if name, ok := imports[id.Name]; ok {
+					id.Name = name
+				}
+			}
+		case *ast.Ident:
+			if name, ok := names[x.Obj]; ok {
+				x.Name = name
+			}
 		}
 		return true
 	})
