@@ -26,9 +26,10 @@ type laneResult interface {
 // temporaries survive, even when the caller pauses with the result.
 type laneFold struct {
 	laneResult
-	kind   laneFoldKind
-	slot   int
-	target int64
+	kind      laneFoldKind
+	slot      int
+	target    int64
+	increment int64
 }
 
 func (f *laneFold) Operands(dst []*ssa.Value) []*ssa.Value { return dst }
@@ -40,7 +41,7 @@ func (f *laneFold) lower(e *emitter, result string) {
 	case laneSum:
 		e.line("%s+=v", result)
 	case laneCount:
-		e.line("if v==%d{%s++}", f.target, result)
+		e.line("if v==%d{%s+=%d}", f.target, result, f.increment)
 	case laneAny:
 		e.line("if v==%d{%s=1;break}", f.target, result)
 	case laneMax:
@@ -75,19 +76,14 @@ func laneIterator(head *ssa.BasicBlock, test, step []ssa.Instruction, limit *ssa
 	inc, iok := test[len(test)-3].(*ssa.BinOp)
 	cmp, cok := test[len(test)-2].(*ssa.BinOp)
 	branch, bok := test[len(test)-1].(*ssa.If)
-	if !iok || inc.Op != token.ADD || !laneConstant(inc.Y, 1) ||
+	if !iok ||
 		!cok || cmp.Op != token.LSS || cmp.X != inc || cmp.Y != limit ||
 		!bok || branch.Cond != cmp {
 		return nil, nil
 	}
-	index, ok := inc.X.(*ssa.Phi)
-	if !ok || index.Block() != head || !laneConstant(index.Edges[0], -1) {
+	index := scanIndex(head, inc)
+	if index == nil {
 		return nil, nil
-	}
-	for _, edge := range index.Edges[1:] {
-		if edge != inc {
-			return nil, nil
-		}
 	}
 	addr, aok := step[0].(*ssa.IndexAddr)
 	load, lok := step[1].(*ssa.UnOp)
@@ -152,8 +148,16 @@ func (f *laneFold) conditional(g *invocation, body *ssa.BasicBlock, step []ssa.I
 			return false
 		}
 		add, ok := update[0].(*ssa.BinOp)
+		if !ok || add.Op != token.ADD || add.X != acc || acc.Edges[2] != add {
+			return false
+		}
+		c, ok := add.Y.(*ssa.Const)
+		if !ok {
+			return false
+		}
 		f.kind = laneCount
-		return ok && add.Op == token.ADD && add.X == acc && laneConstant(add.Y, 1) && acc.Edges[2] == add
+		f.increment, ok = integerValue(c)
+		return ok
 	}
 	return false
 }

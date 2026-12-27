@@ -13,7 +13,7 @@ func TestFixedLaneObserverSSA(t *testing.T) {
 	pkg := studyPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared(Graph)?$", ".") })
 	t.Run("RunTest", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestCaseObserver$", ".") })
-	for _, name := range []string{"Write", "CallbackWrite", "Escape", "Dynamic", "Rebind", "Alias", "Inferred", "Outside", "MutatingRange", "SkipRange", "ShiftedRange"} {
+	for _, name := range []string{"Write", "CallbackWrite", "Escape", "Dynamic", "Rebind", "Alias", "Inferred", "Outside", "MutatingRange", "ShiftedRange"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") && !strings.Contains(err.Error(), "sum.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

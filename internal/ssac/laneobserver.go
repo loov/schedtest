@@ -97,6 +97,9 @@ func (b *body) sumsLanes(n int) bool {
 		var slot int
 		parts := map[ssa.Value]bool{}
 		for _, ins := range block.Instrs {
+			if _, ordered := ins.(*laneRead); ordered {
+				return false
+			}
 			load, ok := ins.(*ssa.UnOp)
 			if ok && load.Op == token.MUL {
 				if pos, seen := b.observer.addresses[load.X]; seen {

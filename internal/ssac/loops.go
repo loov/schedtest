@@ -11,6 +11,7 @@ import (
 type backEdge struct {
 	tail, head *ssa.BasicBlock // original loop used for the bound
 	from, to   *ssa.BasicBlock // edge after call expansion
+	scan       int             // column length for a verified ordered scan
 }
 
 // Accept natural loops with a single entry and one increment per trip.
@@ -18,6 +19,9 @@ type backEdge struct {
 // integers (test at the tail). Range over slices increments before the
 // head test, starting from -1.
 func (edge backEdge) bound(b *body) (int, bool) {
+	if edge.scan != 0 {
+		return edge.scan, true
+	}
 	head, tail := edge.head, edge.tail
 	if len(head.Preds) != 2 || !head.Dominates(tail) {
 		return 0, false
@@ -100,7 +104,7 @@ func (b *body) loopLimit(v ssa.Value) (int, bool) {
 // operations that do not allocate backing storage or change its identity.
 func (b *body) repeatable(ins ssa.Instruction) bool {
 	switch x := ins.(type) {
-	case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.IndexAddr, *laneFold:
+	case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.IndexAddr, *laneFold, *laneRead:
 		return true
 	case *ssa.FieldAddr, *ssa.Alloc, *ssa.MakeInterface:
 		return b.omit[x]
@@ -215,7 +219,18 @@ func (b *body) checkLoops() {
 				}
 			}
 		}
-		visit(edge.from)
+		if edge.scan != 0 {
+			// A scan may continue along several back edges. Their
+			// trips share one counter, so charge their union once.
+			if edge.from != edge.to.Preds[1] {
+				continue
+			}
+			for _, tail := range edge.to.Preds[1:] {
+				visit(tail)
+			}
+		} else {
+			visit(edge.from)
+		}
 		if !ok {
 			if !b.waitLoop(edge) && !edge.retry(b, seen) {
 				fail(b.fn, at, "need a bounded counting loop, condition wait or atomic retry")

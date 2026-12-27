@@ -939,6 +939,8 @@ func (e *emitter) lower(b *body) {
 			}
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.Phi:
+			case *laneRead:
+				e.line("%s=s.Actors%s[%s].Slot%d", arg(x), e.lanes.workers.suffix, arg(x.index), x.slot)
 			case *laneFold:
 				x.lower(e, arg(x))
 			case *ssa.Alloc:

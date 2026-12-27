@@ -298,8 +298,12 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	deferred := cells.deferred(fn)
 	var phis []*ssa.Phi
 	lane := p.laneCalls[call]
+	var scan *laneScan
 	var emit func(ssa.Instruction)
 	emit = func(ins ssa.Instruction) {
+		if scan != nil && p.scanInstruction(scan, ins, args) {
+			return
+		}
 		if lane != nil {
 			if store, ok := ins.(*ssa.Store); ok && lane.stores[store] {
 				p.elided[p.block]++
@@ -407,6 +411,14 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			}
 			switch x.Op {
 			case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+			case token.SHL, token.SHR:
+				if scan == nil || x.Y != scan.index || !wordType(x.X.Type()) {
+					fail(fn, x, "need a nonnegative scan index for shift")
+				}
+			case token.QUO, token.REM:
+				if n, ok := staticIndex(x.Y); scan == nil || !ok || n == 0 || !wordType(x.X.Type()) {
+					fail(fn, x, "need a positive constant divisor in scan")
+				}
 			default:
 				fail(fn, x, "unsupported helper arithmetic")
 			}
@@ -430,6 +442,11 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.Call:
+			if builtin(x) == "len" {
+				if _, column := p.observer.columns[args[x.Call.Args[0]]]; column {
+					fail(fn, x, "need a bounded scan of the observed column")
+				}
+			}
 			c := *x
 			if x.Call.Value == fn {
 				p.remaining[&c] = remaining - 1
@@ -488,6 +505,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		emit(ins)
 	}
 	p.expandLaneRange(g, args, emit)
+	scan = p.orderedScan(g, args)
 	if len(g.blocks) == 1 {
 		body := g.code(g.blocks[0])
 		ret, ok := body[len(body)-1].(*ssa.Return)

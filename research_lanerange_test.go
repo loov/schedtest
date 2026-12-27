@@ -34,9 +34,16 @@ func TestFixedLaneRangeSSA(t *testing.T) {
 
 	const dir = "internal/ssac/testdata/laneobserver"
 	pkg := studyPackage(t, dir)
-	t.Run("RangeBudget", func(t *testing.T) {
-		if _, err := studyFixed(pkg.Func("RangeBudget")); err == nil || !strings.Contains(err.Error(), "fold.go:") || !strings.Contains(err.Error(), "instruction budget") {
-			t.Fatalf("missing budget diagnostic: %v", err)
+	for _, name := range []string{"RangeBudget", "ScanBudget"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") || !strings.Contains(err.Error(), "instruction budget") {
+				t.Fatalf("missing budget diagnostic: %v", err)
+			}
+		})
+	}
+	t.Run("MultipleContinues", func(t *testing.T) {
+		if _, err := studyFixed(pkg.Func("MultipleContinues")); err != nil {
+			t.Fatal(err)
 		}
 	})
 	t.Run("CountZero", func(t *testing.T) {
@@ -48,7 +55,7 @@ func TestFixedLaneRangeSSA(t *testing.T) {
 		runFixedStudy(t, dir, path, code, true)
 	})
 	t.Run("RunTest", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestCaseRange$", ".") })
-	for _, name := range []string{"FirstIndex", "CountRecords", "ByTwo", "OtherGlobal"} {
+	for _, name := range []string{"VariableShift", "VariableDivisor", "CrossColumn", "LockInScan", "OtherGlobal"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

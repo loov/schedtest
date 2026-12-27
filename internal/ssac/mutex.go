@@ -181,7 +181,10 @@ func (e *emitter) checkLocks(b *body) {
 	if len(b.mutex) == 0 && len(b.cond) == 0 {
 		return
 	}
-	if len(b.loops) != 0 && !b.waitLoop(b.loops[0]) {
+	for _, edge := range b.loops {
+		if edge.scan != 0 || b.waitLoop(edge) {
+			continue
+		}
 		for _, ins := range b.code {
 			if b.mutex[ins] != nil || b.cond[ins] != nil {
 				fail(b.fn, ins, "mutex in a cyclic actor")
@@ -204,8 +207,8 @@ func (e *emitter) checkLocks(b *body) {
 		}
 		clean, first := true, true
 		for _, pred := range block.Preds {
-			// A permitted back edge ends with Wait, which preserves
-			// ownership and resumes with no prior act.
+			// A permitted back edge ends with Wait or belongs to a
+			// bounded column scan. Both preserve lock ownership.
 			if exit[pred] == nil {
 				continue
 			}

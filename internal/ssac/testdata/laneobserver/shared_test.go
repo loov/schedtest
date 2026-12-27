@@ -21,6 +21,7 @@ func TestSharedGraph(t *testing.T) {
 		{"RangeSum", RangeSum, 1024, 1010809800},
 		{"CountZero", CountZero, 189, 525525},
 		{"RepeatedRange", RepeatedRange, 279, 3280410},
+		{"OrderedRead", OrderedRead, 1261, 2804092200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
