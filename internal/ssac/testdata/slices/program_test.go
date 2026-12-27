@@ -51,6 +51,7 @@ func TestShared(t *testing.T) {
 		{Publish, false}, {Replace, false}, {Chain, true}, {Boundary, true},
 		{Observe, true}, {Identity, true}, {Overlap, true}, {Direct, true}, {Offset, true},
 		{Links, false}, {Relay, false}, {Deep, true}, {Setup, true}, {Bulk, true},
+		{Recursive, false}, {Diamond, true}, {Mutual, true},
 	} {
 		m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)
 		if err != nil {

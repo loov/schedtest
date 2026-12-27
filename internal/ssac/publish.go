@@ -64,5 +64,8 @@ func (l *layout) fresh(e *emitter, g *gate, v ssa.Value, name string) string {
 	g.write |= 1 << cursor
 	e.line("a%s=addrSSA{base:%d,off:wordSSA(s.W%d)}", name, slot.id, cursor)
 	e.line("s.W%d+=%d", cursor, slot.stride())
+	if e.nodeIndex(slot.elem) >= 0 {
+		return fmt.Sprintf("s.W%d[a%s.off:s.W%d]", slot.id, name, cursor)
+	}
 	return fmt.Sprintf("s.W%d[a%s.off:s.W%d-1:s.W%d-1]", slot.id, name, cursor, cursor)
 }

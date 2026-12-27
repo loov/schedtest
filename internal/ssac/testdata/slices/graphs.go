@@ -1,0 +1,96 @@
+package slices
+
+import st "github.com/loov/schedtest"
+
+type node struct {
+	value      int
+	next, peer *node
+}
+
+// Recursive replaces a self-cycle while a writer can still hold the
+// previous cycle. Following the saved link must update the original.
+func Recursive(s *st.Scenario) {
+	var roots [2]*node
+	var sum int
+	s.Group("writer", 2, func(a *st.Actor) {
+		n := a.Choose("slot", 2)
+		p := new(node)
+		p.value = n + 1
+		p.next = p
+		roots[n] = p
+		a.Step("load")
+		q := roots[n]
+		a.Step("add")
+		q.next.value += 3
+		sum += roots[n].value
+	})
+	s.Invariant(func() bool { return sum <= 16 })
+}
+
+// Diamond publishes a cycle through a slice. Both parents share a
+// child and only the suspended actor keeps the graph alive at "read".
+func Diamond(s *st.Scenario) {
+	view := make([]*node, 1)
+	var out int
+	s.Go("owner", func(a *st.Actor) {
+		left, right, child := new(node), new(node), new(node)
+		left.next, right.next = right, left
+		left.peer, right.peer = child, child
+		child.value = 7
+		row := make([]*node, 1)
+		row[0] = left
+		view = row
+		a.Step("load")
+		p := view[0].next
+		view[0] = nil
+		a.Step("read")
+		p.peer.value += 4
+		out = p.next.peer.value
+		a.Step("drop")
+	})
+	s.Invariant(func() bool { return out <= 11 })
+}
+
+type parent struct{ child *leaf[int] }
+type leaf[T any] struct {
+	value T
+	up    *parent
+}
+
+// Mutual has no setup roots. A dead register must not retain an
+// allocation at offset zero in field zero.
+func Mutual(s *st.Scenario) {
+	s.Group("owner", 2, func(a *st.Actor) {
+		p := new(parent)
+		q := new(leaf[int])
+		p.child, q.up = q, p
+		q.value = 7
+		a.Step("keep")
+		p.child.up.child.value++
+		a.Step("drop")
+	})
+}
+
+type unsupportedNode struct {
+	next *unsupportedNode
+	data map[int]int
+}
+
+func MapField(s *st.Scenario) {
+	var roots [1]*unsupportedNode
+	s.Go("owner", func(*st.Actor) { roots[0] = new(unsupportedNode) })
+}
+
+func EscapeField(s *st.Scenario) {
+	var roots [1]*int
+	s.Go("owner", func(*st.Actor) { p := new(node); roots[0] = &p.value })
+}
+
+func SaveField(s *st.Scenario) {
+	s.Go("owner", func(a *st.Actor) {
+		p := new(node)
+		q := &p.value
+		a.Step("write")
+		*q++
+	})
+}

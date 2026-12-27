@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -27,14 +28,19 @@ func (e *emitter) collected(id int) bool {
 
 // A slice of length and capacity zero can start one past the backing
 // array. Leave a gap so that even this offset identifies the right slot.
-func (b backing) stride() int { return b.size + 1 }
+func (b backing) stride() int {
+	if _, ok := b.elem.(*types.Named); ok { // Only individual nodes have a named type.
+		return 1
+	}
+	return b.size + 1
+}
 
 // collect emits a copying collector for typed arrays. Visit shared
 // storage first, then suspended actors in ID order. Keep the offset
 // within a slot and forward all aliases to the same copy. Process
 // arrays of *T before arrays of T so that only reachable slots in the
 // former can keep the latter alive.
-func (e *emitter) collect(l *layout, saved []ssa.Value, names map[ssa.Value]string) uint64 {
+func (e *emitter) collect(l *layout, saved []ssa.Value, names map[ssa.Value]string, gates []gate) uint64 {
 	if len(e.sites) == 0 {
 		return 0
 	}
@@ -52,9 +58,57 @@ func (e *emitter) collect(l *layout, saved []ssa.Value, names map[ssa.Value]stri
 	slices.SortStableFunc(order, func(a, b *backing) int {
 		return pointerDepth(b.elem) - pointerDepth(a.elem)
 	})
+	roots := func(matches func(origins) bool) {
+		move := func(name string, slice bool) {
+			if slice {
+				name += ".addrSSA"
+			}
+			e.line("move(&%s)", name)
+		}
+		for _, h := range e.headers {
+			if matches(h.targets) {
+				mask |= uint64(1) << h.id
+				move(fmt.Sprintf("s.W%d", h.id), !h.element)
+			}
+		}
+		loop := false
+		for _, v := range saved {
+			if matches(l.refs[v]) {
+				if !loop {
+					e.line("for i:=range s.Roots{")
+					loop = true
+				}
+				_, slice := v.Type().Underlying().(*types.Slice)
+				// Inactive root slots are zeroed. Field zero can itself
+				// be a moving site if setup has no shared variables.
+				guard := e.collected(0) && slices.Contains(l.refs[v].slots, 0)
+				if guard {
+					var pcs []string
+					for _, g := range gates {
+						if slices.Contains(g.live, v) {
+							pcs = append(pcs, fmt.Sprintf("s.Actors[i].PC==%d", g.pc))
+						}
+					}
+					e.line("if %s{", strings.Join(pcs, "||"))
+				}
+				move("s.Roots[i]."+names[v], slice)
+				if guard {
+					e.line("}")
+				}
+			}
+		}
+		if loop {
+			e.line("}")
+		}
+	}
+	var nodes []*backing
 	for _, slot := range order {
 		id := slot.id
 		mask |= uint64(3) << id
+		if e.nodeIndex(slot.elem) >= 0 {
+			nodes = append(nodes, slot)
+			continue
+		}
 		e.line("{ const stride=%d; old:=s.W%d; clear(s.W%d[:]); s.W%d=0", slot.stride(), id, id, id+1)
 		e.line("var end [%d]int", len(e.labels))
 		e.line(`move:=func(a *addrSSA){
@@ -67,18 +121,6 @@ func (e *emitter) collect(l *layout, saved []ssa.Value, names map[ssa.Value]stri
 			}
 			a.off=wordSSA(end[index]-stride+int(a.off)%%stride)
 		}`, id, id, id+1, id+1, id+1)
-		move := func(name string, slice bool) {
-			if slice {
-				name += ".addrSSA"
-			}
-			e.line("move(&%s)", name)
-		}
-		for _, h := range e.headers {
-			if slices.Contains(h.targets.slots, id) {
-				mask |= uint64(1) << h.id
-				move(fmt.Sprintf("s.W%d", h.id), !h.element)
-			}
-		}
 		// Dead slots in a published pointer array have already been
 		// cleared. Setup arrays remain roots for the entire search.
 		for i, t := range e.types {
@@ -87,23 +129,23 @@ func (e *emitter) collect(l *layout, saved []ssa.Value, names map[ssa.Value]stri
 				e.line("for i,p:=range s.W%d {if p.base==%d {a:=unpackSSA(p);move(&a);s.W%d[i]=packSSA(a)}}", i, id+1, i)
 			}
 		}
-		loop := false
-		for _, v := range saved {
-			if slices.Contains(l.refs[v].slots, id) {
-				if !loop {
-					e.line("for i:=range s.Roots{")
-					loop = true
-				}
-				_, slice := v.Type().Underlying().(*types.Slice)
-				move("s.Roots[i]."+names[v], slice)
-			}
-		}
-		if loop {
-			e.line("}")
-		}
+		roots(func(r origins) bool { return slices.Contains(r.slots, id) })
 		// A temporary backing such as the arguments to append can
 		// have no roots at any scheduling point.
 		e.line("_=move}")
+	}
+	if len(nodes) > 0 {
+		e.graphCollector(nodes)
+		for i, t := range e.types {
+			if slices.ContainsFunc(nodes, func(n *backing) bool { return pointsInto(t, n.elem) }) {
+				mask |= uint64(1) << i
+				e.line("for i:=range s.W%d {edge(&s.W%d[i])}", i, i)
+			}
+		}
+		roots(func(r origins) bool {
+			return slices.ContainsFunc(nodes, func(n *backing) bool { return slices.Contains(r.slots, n.id) })
+		})
+		e.scanNodes(nodes)
 	}
 	e.line("}")
 	return mask

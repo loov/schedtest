@@ -117,14 +117,6 @@ func Bulk(s *st.Scenario) {
 	s.Invariant(func() bool { return out <= 24 })
 }
 
-// These shapes need general storage beyond the typed pointer chains.
-type node struct{ next *node }
-
-func Recursive(s *st.Scenario) {
-	var roots [1]*node
-	s.Go("owner", func(*st.Actor) { roots[0] = new(node) })
-}
-
 func DynamicLinks(s *st.Scenario) {
 	view := make([]*int, 1)
 	s.Go("owner", func(a *st.Actor) {

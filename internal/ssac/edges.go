@@ -9,8 +9,7 @@ import (
 
 type initialEdge struct{ dst, src setupView }
 
-// Only plain pointer chains terminating in a supported scalar can be
-// traced by depth. A named recursive type needs a graph traversal.
+// Depth orders the outer arrays before their referents.
 func pointerDepth(t types.Type) int {
 	n := 0
 	for {
@@ -23,11 +22,12 @@ func pointerDepth(t types.Type) int {
 	}
 }
 
-func element(t types.Type) bool {
+func (e *emitter) element(t types.Type) bool {
+	_, indirect := t.(*types.Pointer)
 	for {
 		p, ok := t.(*types.Pointer)
 		if !ok {
-			return scalar(t)
+			return scalar(t) || indirect && e.node(t)
 		}
 		t = p.Elem()
 	}
@@ -36,22 +36,25 @@ func element(t types.Type) bool {
 // A native pointer lives only in a register. In memory, a pointer is
 // an address into the current snapshot, including in slices used by
 // copy and append. Taking the address of such a cell yields *addrSSA.
-func storedType(t types.Type) string {
+func (e *emitter) storedType(t types.Type) string {
 	if _, ok := t.(*types.Pointer); ok {
 		return "addrSSA"
+	}
+	if id := e.nodeIndex(t); id >= 0 {
+		return fmt.Sprintf("node%dSSA", id)
 	}
 	return t.String()
 }
 
-func nativeType(t types.Type) string {
+func (e *emitter) nativeType(t types.Type) string {
 	switch t := t.(type) {
 	case *types.Pointer:
 		if a, ok := t.Elem().(*types.Array); ok {
-			return fmt.Sprintf("*[%d]%s", a.Len(), storedType(a.Elem()))
+			return fmt.Sprintf("*[%d]%s", a.Len(), e.storedType(a.Elem()))
 		}
-		return "*" + storedType(t.Elem())
+		return "*" + e.storedType(t.Elem())
 	case *types.Slice:
-		return "[]" + storedType(t.Elem())
+		return "[]" + e.storedType(t.Elem())
 	}
 	return t.String()
 }
@@ -107,7 +110,7 @@ func (e *emitter) planEdges(b *body) {
 			if a, ok := t.(*types.Array); ok {
 				t = a.Elem()
 			}
-			if pointerDepth(t) > 0 {
+			if pointerDepth(t) > 0 || e.node(t) {
 				e.edges = true
 				e.publish(x)
 			}

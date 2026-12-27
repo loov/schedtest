@@ -26,6 +26,7 @@ type emitter struct {
 	sites        []*backing
 	sizing       bool
 	edges        bool
+	nodes        []*types.Named
 	initialEdges []initialEdge
 	actor, check *body
 	labels       []string
@@ -61,8 +62,8 @@ func fail(fn *ssa.Function, ins ssa.Instruction, reason string) {
 }
 
 // Fixed accepts one straight-line actor group with scalar values,
-// fixed arrays and bounded slices of scalars or pointers. The caller has already
-// checked the scenario signature and the model's reachability rules.
+// bounded arrays and slices, and individually allocated nodes. The
+// caller has checked the scenario signature and model reachability.
 func Fixed(root *ssa.Function) (src []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -78,11 +79,12 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 	e.planViews()
 	e.line("package %s", root.Pkg.Pkg.Name())
 	e.line(`import st "github.com/loov/schedtest"`)
+	e.nodeTypes()
 	e.line("type worldSSA struct {")
 	for i, t := range e.types {
 		switch t := t.(type) {
 		case *types.Array:
-			e.line("W%d [%d]%s", i, t.Len(), storedType(t.Elem()))
+			e.line("W%d [%d]%s", i, t.Len(), e.storedType(t.Elem()))
 		case *types.Pointer:
 			e.line("W%d addrSSA", i)
 		case *types.Slice:
@@ -134,16 +136,16 @@ func (e *emitter) setup() {
 			t := x.Type().(*types.Pointer).Elem()
 			switch t := t.(type) {
 			case *types.Pointer:
-				if element(t.Elem()) {
+				if e.element(t.Elem()) {
 					continue
 				}
 			case *types.Slice:
-				if element(t.Elem()) {
+				if e.element(t.Elem()) {
 					continue
 				}
 			}
 			a, ok := t.(*types.Array)
-			if !scalar(t) && (!ok || a.Len() == 0 || !element(a.Elem())) {
+			if !scalar(t) && (!ok || a.Len() == 0 || !e.element(a.Elem())) {
 				fail(fn, x, "unsupported shared type "+t.String())
 			}
 			e.fields[x] = len(e.types)
@@ -286,6 +288,9 @@ func (e *emitter) lower(b *body) {
 				}
 				for _, v := range vals {
 					if survives(v, x) {
+						if f, ok := v.(*ssa.FieldAddr); ok {
+							fail(fn, f, "field address live across a step")
+						}
 						g.live = append(g.live, v)
 					}
 				}
@@ -362,7 +367,7 @@ func (e *emitter) lower(b *body) {
 			e.line("case %d:return labelsSSA[id]+%q", g.pc, " ./"+site(fn, g.call.Pos()))
 		}
 		e.line("};return labelsSSA[id]}")
-		collection = e.collect(l, savedOrder, names)
+		collection = e.collect(l, savedOrder, names, gates)
 		resume := "applySSA"
 		if len(e.sites) > 0 {
 			resume = "resumeSSA"
@@ -378,7 +383,7 @@ func (e *emitter) lower(b *body) {
 		if _, ok := l.refs[v]; ok {
 			e.line("var a%s addrSSA;_=a%s", names[v], names[v])
 		}
-		e.line("var %s %s;_=%s", names[v], nativeType(v.Type()), names[v])
+		e.line("var %s %s;_=%s", names[v], e.nativeType(v.Type()), names[v])
 	}
 	if actor {
 		e.line("switch f.PC{case 0:goto B0")
@@ -423,7 +428,7 @@ func (e *emitter) lower(b *body) {
 			fail(fn, ins, "cannot reassign captured view")
 		}
 		if _, ok := l.refs[v]; ok {
-			if ptr, ok := v.Type().(*types.Pointer); !ok || !element(ptr.Elem()) {
+			if ptr, ok := v.Type().(*types.Pointer); !ok || !e.element(ptr.Elem()) {
 				fail(fn, ins, "expected array element address")
 			}
 			l.access(&gates[pc], v, store)
@@ -482,7 +487,7 @@ func (e *emitter) lower(b *body) {
 				if e.published[x] != nil {
 					data := l.fresh(e, &gates[pc], x, arg(x))
 					if l.publishedArray(x) {
-						e.line("%s=(%s)(%s)", arg(x), nativeType(x.Type()), data)
+						e.line("%s=(%s)(%s)", arg(x), e.nativeType(x.Type()), data)
 					} else {
 						e.line("%s=&%s[0]", arg(x), data)
 					}
@@ -492,6 +497,9 @@ func (e *emitter) lower(b *body) {
 				e.line("%s=%s[:%s]", arg(x), data, arg(x.Len))
 			case *ssa.Slice:
 				l.slice(e, x, arg)
+			case *ssa.FieldAddr:
+				e.line("%s=&%s.F%d", arg(x), arg(x.X), x.Field)
+				e.line("a%s=a%s", arg(x), arg(x.X))
 			case *ssa.IndexAddr:
 				if _, ok := l.refs[x]; ok {
 					l.index(e, x, arg)

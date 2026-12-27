@@ -83,7 +83,13 @@ func (e *emitter) layout(b *body) *layout {
 	// need general heap storage.
 	const maxElements = 1 << 16
 	reserve := func(v ssa.Value, n int64, elem types.Type) backing {
-		if n < 0 || n > maxElements || !element(elem) || pointerDepth(elem) > 0 && e.published[v] == nil {
+		// Nodes have a single object per slot. Arrays and slices
+		// may contain pointers to them, never inline node values.
+		valid := e.element(elem)
+		if a, ok := v.(*ssa.Alloc); ok && e.nodeIndex(elem) >= 0 {
+			valid = e.published[v] != nil && types.Identical(a.Type().(*types.Pointer).Elem(), elem)
+		}
+		if n < 0 || n > maxElements || !valid || pointerDepth(elem) > 0 && e.published[v] == nil {
 			fail(b.fn, v.(ssa.Instruction), "unsupported or unbounded backing")
 		}
 		slot := backing{l.shared + len(l.private), int(n), elem}
@@ -167,6 +173,9 @@ func (e *emitter) layout(b *body) *layout {
 				r.length = max(r.length-low, 0)
 			}
 			l.refs[x] = r
+		case *ssa.FieldAddr:
+			e.fieldOwner(b, x)
+			l.refs[x] = source(x.X)
 		case *ssa.IndexAddr:
 			l.refs[x] = source(x.X)
 		case *ssa.Call:
@@ -323,7 +332,7 @@ func (l *layout) decode(e *emitter, v ssa.Value, name, saved string) {
 		} else if e.setupScalar(id) {
 			e.line("case %d: %s=&s.W%d", id, name, id)
 		} else if l.publishedArray(v) {
-			e.line("case %d: %s=(%s)(%s[a%s.off:])", id, name, nativeType(v.Type()), l.array(id), name)
+			e.line("case %d: %s=(%s)(%s[a%s.off:])", id, name, e.nativeType(v.Type()), l.array(id), name)
 		} else {
 			e.line("case %d: %s=&%s[a%s.off]", id, name, l.array(id), name)
 		}
