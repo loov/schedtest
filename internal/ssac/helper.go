@@ -118,7 +118,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		}
 		if p.depth > 0 && p.e.atomicCall(x, p.captures) == nil && !p.e.leaf(x.Call.StaticCallee()) {
 			v := p.receiver(x)
-			if v == nil || !(method(x, v, "Wait") || method(x, v, "Done") || method(x, v, "Lock") || method(x, v, "Unlock") || method(x, v, "Step") || method(x, v, "Choose") || method(x, v, "Index")) {
+			if v == nil || !(method(x, v, "Wait") || method(x, v, "Done") || method(x, v, "Lock") || method(x, v, "Unlock") || method(x, v, "RLock") || method(x, v, "RUnlock") || method(x, v, "Step") || method(x, v, "Choose") || method(x, v, "Index")) {
 				fail(p.fn, x, "unsupported helper call")
 			}
 		}

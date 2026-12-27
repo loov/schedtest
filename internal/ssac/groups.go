@@ -154,7 +154,7 @@ func (e *emitter) dispatch(collection uint64) {
 			} else if op := b.wait[g.at]; op != nil {
 				e.line("case %d:if s.W%d!=0{return %q,0};return %q,1", g.pc, op.field, g.label, g.label)
 			} else if op := b.mutex[g.at]; op != nil {
-				e.line("case %d:if s.W%d{return %q,0};return %q,1", g.pc, op.field, g.label, g.label)
+				e.offerMutex(g, op)
 			} else if g.comm != nil {
 				e.line("case %d:return channelOfferSSA(s,id)", g.pc)
 			} else if g.choices != nil {

@@ -1,0 +1,38 @@
+package schedtest
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestFixedRWMutexSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/rwmutex"
+	pkg := studyPackage(t, dir)
+	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	t.Run("Readers", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Readers"), 68, 136, 69, 576) })
+	t.Run("Mixed", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Mixed"), 20, 30, 11, 21) })
+	t.Run("Nested", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Nested"), 19, 29, 11, 21) })
+	t.Run("Recursive", func(t *testing.T) {
+		compareFixedStudy(t, dir, "rwreplay", fixedWithModel(t, pkg.Func("Recursive")))
+	})
+	for _, name := range []string{"WrongRead", "WrongWrite", "Twice", "Foreign", "Conditional", "Different", "TryRead", "TryWrite", "Setup", "Loop", "Symmetric"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+}
+
+func TestFixedRWMutexModelSSA(t *testing.T) {
+	const dir = "internal/modeltest"
+	pkg := studyPackage(t, dir)
+	t.Run("fusedWriter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("fusedWriter"), 17, 25, 9, 16) })
+	t.Run("queuedWriters", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("queuedWriters"), 60, 109, 51, 224) })
+	t.Run("TestUncontendedWriteLock", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("TestUncontendedWriteLock").AnonFuncs[0], 2, 2, 1, 1)
+	})
+	t.Run("TestDependencies", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("TestDependencies").AnonFuncs[3], 8, 12, 5, 6)
+	})
+}

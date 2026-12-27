@@ -43,7 +43,7 @@ func (s *setup) initCond(x *ssa.Store, c *condition) {
 		fail(s.root, call, "need an explicit condition locker")
 	}
 	id, ok := s.fields[box.X]
-	if !ok || !s.mutexes[id] {
+	if !ok || !isMutex(s.types[id]) {
 		fail(s.root, call, "need a setup mutex for sync.NewCond")
 	}
 	s.condInit[call] = true

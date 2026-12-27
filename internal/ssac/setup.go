@@ -84,6 +84,13 @@ func (e *emitter) setup(invariant *ssa.Function) {
 			fail(fn, c.site, "need a fixed condition without symmetric lanes")
 		}
 	}
+	if s.lanes != nil {
+		for id := range e.mutexes {
+			if isRWMutex(e.types[id]) {
+				fail(fn, s.lanes.at, "announced writer needs stable actor IDs")
+			}
+		}
+	}
 	s.planLanes()
 	e.waitBudget = map[int]int{}
 	for id, t := range e.types {

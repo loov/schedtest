@@ -18,7 +18,7 @@ func (e *emitter) record(at ssa.Instruction, t types.Type) *record {
 		fail(e.root, at, "too many shared fields")
 	}
 	word := isWaitGroup(t) || atomicScalar(t) != nil
-	if isMutex(t) {
+	if isMutex(t) || isRWMutex(t) {
 		e.mutexes[len(e.types)] = true
 	} else if st, ok := t.Underlying().(*types.Struct); ok && !word {
 		if n, ok := types.Unalias(t).(*types.Named); ok {

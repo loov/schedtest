@@ -174,6 +174,10 @@ func Fixed(root, invariant *ssa.Function, intrinsic func(*ssa.Function) bool, al
 			e.line("W%d int32", i)
 			continue
 		}
+		if isRWMutex(t) {
+			e.line("W%d struct{readers,writer int}", i)
+			continue
+		}
 		if e.mutexes[i] {
 			e.line("W%d bool", i)
 			continue
@@ -269,7 +273,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 			e.types = append(e.types, t)
 			return
 		}
-		if isMutex(t) {
+		if isMutex(t) || isRWMutex(t) {
 			e.fields[x] = len(e.types)
 			e.mutexes[len(e.types)] = true
 			e.types = append(e.types, t)
@@ -493,7 +497,9 @@ func (e *emitter) planBody(b *body) {
 					}
 				} else if b.wait[ins] != nil {
 					g.label, g.variants = "WaitGroup.Wait", 1
-				} else if b.laneMutex[ins] || b.mutex[ins] != nil {
+				} else if op := b.mutex[ins]; op != nil {
+					g.label, g.variants = op.label(), 1
+				} else if b.laneMutex[ins] {
 					g.label, g.variants = "lock", 1
 				} else if ins == b.closeGate {
 					g.label, g.variants = "close", 1
@@ -805,9 +811,7 @@ func (e *emitter) lower(b *body) {
 				} else if op := b.wait[ins]; op != nil {
 					seg.effects.read |= 1 << op.field
 				} else if op := b.mutex[ins]; op != nil {
-					seg.effects.read |= 1 << op.field
-					seg.effects.write |= 1 << op.field
-					e.line("s.W%d=true", op.field)
+					e.acquireMutex(&seg.effects, op)
 				} else if ins == b.closeGate {
 					e.line("s.W%d.Closed=true", b.builtins[b.closeGate].id)
 				} else if g.comm != nil {
@@ -926,9 +930,7 @@ func (e *emitter) lower(b *body) {
 				jump(block, block.Succs[0])
 			case *ssa.Defer:
 				// expandDefers placed this release at the exit.
-				op := b.mutex[x]
-				seg.effects.write |= 1 << op.field
-				e.line("s.W%d=false", op.field)
+				e.releaseMutex(&seg.effects, b.mutex[x])
 			case *ssa.Panic:
 				e.emitPanic(b, x, arg)
 			case *ssa.Extract:
@@ -947,8 +949,7 @@ func (e *emitter) lower(b *body) {
 					continue
 				}
 				if op := b.mutex[x]; op != nil {
-					seg.effects.write |= 1 << op.field
-					e.line("s.W%d=false", op.field)
+					e.releaseMutex(&seg.effects, op)
 					continue
 				}
 				if a, ok := b.assertions[x]; ok {
