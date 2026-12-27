@@ -124,6 +124,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	run("signal-in-setup", "TestSignalInSetup/interpreted", "default", "", "pass")
 	run("signal-and-broadcast", "TestSignalAndBroadcast", "default", "", "pass")
 	run("waiter-sets", "TestWaiterSets", "default,Verify,Reduction=DPOR|PartialOrder", "", "pass")
+	run("wait-reason", "TestWaitReason", "default", "counter=2", "expected-violation")
 	run("lane-mutex", "TestLaneMutexKey", "default,Symmetry,Verify", "workers=3", "pass")
 	run("lane-walk", "TestLaneWalkMatchesPersistentStates", "default,Symmetry,Graph=false|true", "workers=2", "pass")
 	run("cached-walk", "TestCachedWalk", "default,Symmetry,Graph=false|true,Workers=1|4", "workers=4", "pass")

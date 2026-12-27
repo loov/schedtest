@@ -59,6 +59,19 @@ func Blocked(s *st.Scenario) {
 	s.Go("wait", func(*st.Actor) { wg.Wait() })
 }
 
+// Two groups block at different counts. The zero counter is ready.
+func BlockedGroups(s *st.Scenario) {
+	var zero, a, b counter
+	a.Add(2)
+	b.Add(3)
+	s.Go("done", func(*st.Actor) { defer b.Done() })
+	s.Group("a", 2, func(*st.Actor) {
+		zero.Wait()
+		func() { a.Wait() }()
+	})
+	s.Go("b", func(*st.Actor) { b.Done(); b.Wait() })
+}
+
 func Extra(s *st.Scenario) {
 	var wg sync.WaitGroup
 	wg.Add(1)

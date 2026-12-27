@@ -22,6 +22,9 @@ func TestFixedWaitGroupSSA(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all) })
 	}
 	t.Run("Blocked", func(t *testing.T) { compareFixedStudy(t, dir, "waitgroup", fixedWithModel(t, pkg.Func("Blocked"))) })
+	t.Run("BlockedGroups", func(t *testing.T) {
+		compareFixedStudy(t, dir, "waitgroups", fixedWithModel(t, pkg.Func("BlockedGroups")))
+	})
 	for _, name := range []string{"LoopDefer", "NoProgress", "Spin", "Extra", "Duplicate", "Underflow", "Overflow", "Add", "Indirect", "Repeated", "DeferredWait"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {

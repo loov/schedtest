@@ -69,6 +69,7 @@ func (b *body) condition() string {
 func (e *emitter) bindConditions() {
 	e.bindEntry()
 	e.bindChannelHistory()
+	e.bindWaitGroupHistory()
 	e.bindChoices()
 	for _, p := range e.predicates {
 		e.line("st.BindSSAPredicate(&m,%q,%s,%t)", p.name, p.check.condition(), p.cover)

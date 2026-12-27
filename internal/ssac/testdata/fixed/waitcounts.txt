@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -39,6 +40,9 @@ func blockedState[S comparable](t *testing.T, m st.Machine[S], opts st.Options) 
 	var f *st.Failure
 	if !errors.As(err, &f) || f.Cause != st.Deadlock(0) || len(f.Path) != 1 {
 		t.Fatal(opts, err)
+	}
+	if len(f.WaitFor) != 1 || f.WaitFor[0].Actor != 0 || f.WaitFor[0].Reason != fmt.Sprintf("counter is %d", remainingSSA) {
+		t.Fatal(opts, f.WaitFor)
 	}
 	s := m.Resume(m.Initial, f.Path[0])
 	if _, n := m.Offer(s, 0); n != 0 || m.Terminal(s) != f.Cause {

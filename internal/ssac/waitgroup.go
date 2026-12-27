@@ -74,3 +74,22 @@ func (e *emitter) planWaitGroups(b *body) {
 		}
 	}
 }
+
+// Inspect the gate and counter after replay. A Wait can be ready or
+// already past the gate, and Done can run after the waiter parked.
+func (e *emitter) bindWaitGroupHistory() {
+	if len(e.waitBudget) == 0 {
+		return
+	}
+	e.line("st.BindSSAWaitGroupHistory(&m,func(s *worldSSA,id int)(string,int32){")
+	e.byGroup("id", func(b *body) {
+		e.line("switch s.%s.PC{", b.actorFrame())
+		for _, g := range b.gates[1:] {
+			if op := b.wait[g.at]; op != nil && !op.done {
+				e.line(`case %d:return "W%d",s.W%d`, g.pc, op.field, op.field)
+			}
+		}
+		e.line("}")
+	})
+	e.line(`return "",0})`)
+}

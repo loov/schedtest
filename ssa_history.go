@@ -1,5 +1,29 @@
 package schedtest
 
+import "fmt"
+
+// The channel history requires a single channel and no other fields,
+// so it cannot also be present on a machine with a WaitGroup.
+func (m *Machine[S]) bindSSAWaitGroupHistory(wait func(*S, int) (string, int32)) {
+	initial, actors, resume := m.Initial, m.Actors, m.Resume
+	m.History = func(events []Event) []WaitEdge {
+		s := initial
+		for _, event := range events {
+			s = resume(s, event.Choice)
+		}
+		var edges []WaitEdge
+		for id := range actors {
+			if resource, count := wait(&s, id); count > 0 {
+				edges = append(edges, WaitEdge{
+					Actor: id, AcquiredBy: -1, Operation: "WaitGroup.Wait", Resource: resource,
+					Reason: fmt.Sprintf("counter is %d", count),
+				})
+			}
+		}
+		return edges
+	}
+}
+
 // ssaChannelStep describes a direct send or receive before a transition.
 // A completed handoff resumes the actor without accessing the channel.
 type ssaChannelStep struct {
