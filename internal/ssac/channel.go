@@ -21,6 +21,7 @@ type channel struct {
 type endpoint struct {
 	ch   *channel
 	send ssa.Value
+	slot int
 }
 
 type communication struct {
@@ -90,17 +91,17 @@ func (e *emitter) planChannels(b *body) {
 				fail(b.fn, x, "empty select")
 			}
 			for _, state := range x.States {
-				cases = append(cases, endpoint{b.channelAt(x, state.Chan), state.Send})
+				cases = append(cases, endpoint{ch: b.channelAt(x, state.Chan), send: state.Send})
 			}
 			fallback = !x.Blocking
 			if x.Blocking {
 				b.checkSelect(x)
 			}
 		case *ssa.Send:
-			cases = []endpoint{{b.channelAt(x, x.Chan), x.X}}
+			cases = []endpoint{{ch: b.channelAt(x, x.Chan), send: x.X}}
 		case *ssa.UnOp:
 			if x.Op == token.ARROW {
-				cases = []endpoint{{b.channelAt(x, x.X), nil}}
+				cases = []endpoint{{ch: b.channelAt(x, x.X)}}
 			} else if id, ok := b.captures[x.X]; ok && e.channels[id] != nil && x.Op == token.MUL {
 				b.channels[x] = e.channels[id]
 			}
@@ -112,12 +113,15 @@ func (e *emitter) planChannels(b *body) {
 			if b.end == 0 {
 				fail(b.fn, ins, "communication in invariant")
 			}
-			for _, c := range cases {
+			sends := 0
+			for i, c := range cases {
 				if c.send != nil {
 					if c.ch.closes {
 						fail(b.fn, ins, "send on channel with closer")
 					}
 					c.ch.sends = true
+					cases[i].slot = sends
+					sends++
 				}
 			}
 			op := &communication{id: len(e.ops) + 1, cases: cases, fallback: fallback}
@@ -132,18 +136,19 @@ func (e *emitter) channelCode() {
 		return
 	}
 	e.line("%s", channelRuntime)
-	maxCases := 1
+	// Only sends need saved operands. A completed receive reuses slot zero.
+	maxSends := 1
 	e.line("var operationsSSA=[...]operationSSA{{},")
 	for _, op := range e.ops {
-		maxCases = max(maxCases, len(op.cases))
 		e.line("{fallback:%t,cases:[]endpointSSA{", op.fallback)
 		for _, c := range op.cases {
-			e.line("{%d,%t},", c.ch.id, c.send != nil)
+			maxSends = max(maxSends, c.slot+1)
+			e.line("{%d,%t,%d},", c.ch.id, c.send != nil, c.slot)
 		}
 		e.line("}},")
 	}
 	e.line("}")
-	e.line("type pendingSSA struct{op,index uint16;done,ok bool;values [%d]uint64}", maxCases)
+	e.line("type pendingSSA struct{op,index uint16;done,ok bool;values [%d]uint64}", maxSends)
 	e.line("func bufferAtSSA(s *worldSSA,id int)bufferSSA{switch id{")
 	for id := range e.types {
 		if e.channels[id] != nil {
@@ -160,13 +165,13 @@ func (e *emitter) channelCode() {
 
 func (e *emitter) parkChannel(op *communication, arg func(ssa.Value) string) {
 	e.line("s.Wait[c.Actor]=pendingSSA{op:%d}", op.id)
-	for i, c := range op.cases {
+	for _, c := range op.cases {
 		if c.send != nil {
 			fn := fmt.Sprintf("bitsSSA[%s]", c.ch.elem)
 			if c.ch.elem.(*types.Basic).Info()&types.IsBoolean != 0 {
 				fn = "boolBitsSSA"
 			}
-			e.line("s.Wait[c.Actor].values[%d]=%s(%s)", i, fn, arg(c.send))
+			e.line("s.Wait[c.Actor].values[%d]=%s(%s)", c.slot, fn, arg(c.send))
 		}
 	}
 }

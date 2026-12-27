@@ -39,10 +39,10 @@ func Poll(s *st.Scenario) {
 		select {
 		case data <- 11:
 			sent = 11
-		case data <- 22:
-			sent = 22
 		case <-cancel:
 			sent = -1
+		case data <- 22:
+			sent = 22
 		}
 	})
 	s.Go("poll", func(a *st.Actor) {

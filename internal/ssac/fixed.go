@@ -114,7 +114,7 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 	for i, t := range e.types {
 		switch t := t.(type) {
 		case *types.Chan:
-			e.line("W%d struct{Data [%d]uint64;N int;Closed bool}", i, e.channels[i].capacity)
+			e.line("W%d struct{Data [%d]uint64;N uint32;Closed bool}", i, e.channels[i].capacity)
 		case *types.Array:
 			e.line("W%d [%d]%s", i, t.Len(), e.storedType(t.Elem()))
 		case *types.Pointer:
@@ -655,7 +655,7 @@ func (e *emitter) lower(b *body) {
 				if ch := b.builtins[x]; ch != nil {
 					switch builtin(x) {
 					case "len":
-						e.line("%s=s.W%d.N", arg(x), ch.id)
+						e.line("%s=int(s.W%d.N)", arg(x), ch.id)
 					case "cap":
 						e.line("%s=%d", arg(x), ch.capacity)
 					case "close":
