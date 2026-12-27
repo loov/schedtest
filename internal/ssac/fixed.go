@@ -97,6 +97,7 @@ type body struct {
 	formats     map[ssa.Value]*formatOp
 	panics      map[ssa.Instruction]ssa.Value
 	index       map[ssa.Value]bool
+	named       map[ssa.Value][]string
 	omit        map[ssa.Instruction]bool
 	impossible  map[*ssa.BasicBlock]bool
 	fn          *ssa.Function
@@ -532,6 +533,7 @@ type gate struct {
 	label       string
 	variants    int
 	choices     ssa.Value
+	options     []string
 	live        []ssa.Value
 	slots       []ssa.Value
 	arrays      []int
@@ -580,7 +582,8 @@ func (e *emitter) planBody(b *body) {
 					g.label, g.variants = "close", 1
 				} else if g.comm == nil {
 					x := ins.(*ssa.Call)
-					if !b.actorMethod(x, "Step") && !b.actorMethod(x, "Choose") {
+					named := b.actorMethod(x, "ChooseNamed")
+					if !named && !b.actorMethod(x, "Step") && !b.actorMethod(x, "Choose") {
 						fail(fn, x, "unsupported call")
 					}
 					label, ok := x.Call.Args[1].(*ssa.Const)
@@ -588,7 +591,13 @@ func (e *emitter) planBody(b *body) {
 						fail(fn, x, "dynamic label")
 					}
 					g.label, g.variants = constant.StringVal(label.Value), 1
-					if len(x.Call.Args) == 3 {
+					if named {
+						g.options = b.named[x.Call.Args[2]]
+						g.variants = len(g.options)
+						if g.variants == 0 {
+							fail(fn, x, "missing choice names")
+						}
+					} else if len(x.Call.Args) == 3 {
 						n := x.Call.Args[2]
 						if _, ok := n.(*ssa.Const); ok {
 							g.variants = count(fn, x, n)

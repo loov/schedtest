@@ -72,6 +72,7 @@ func TestStudyFixedPackage(t *testing.T) {
 		{"script-generated", "TestScriptGeneratedPredicate", "initial=true,false", "expected-violation"},
 		{"loop-fields", "TestLoopFieldChanges", "", "expected-violation"},
 		{"script-initial", "TestScriptInitialPredicate", "", "expected-violation"},
+		{"ambiguous-names", "TestAmbiguousNames", "", "expected-rejection"},
 		{"unsupported-instruction", "TestUnsupported", "", "expected-rejection"},
 	} {
 		r := studyResult{Package: meta.ImportPath, Config: "default", Declaration: tc.name}

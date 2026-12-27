@@ -139,6 +139,12 @@ type compiledExecution[S comparable] struct {
 
 func (e *compiledExecution[S]) script() *compiledScript[S] { return &e.bindings }
 
+// BindSSAChoices associates each suspended ChooseNamed with its options.
+// Entry, numeric choices and ordinary steps have no option names.
+func BindSSAChoices[S comparable](m *Machine[S], options func(S, int) []string) {
+	m.execution.bindings.options = options
+}
+
 func BindSSAPredicate[S comparable](m *Machine[S], name string, holds func(S) bool, cover bool) {
 	m.bindSSAPredicate(name, holds, cover)
 }
@@ -194,6 +200,9 @@ func compiledView[S comparable](src Machine[S], labels []string) Machine[ModelSt
 	// Keep the registered names even when a caller replaces Offer
 	// or starts the search from another snapshot.
 	m.execution.bindings.labels = labels[:src.Actors]
+	if options := src.execution.bindings.options; options != nil {
+		BindSSAChoices(&m, func(id ModelState, actor int) []string { return options(load(id), actor) })
+	}
 	for name, test := range src.execution.bindings.predicates {
 		m.bindSSAPredicate(name, func(id ModelState) bool { return test(load(id)) }, false)
 	}

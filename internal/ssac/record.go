@@ -109,8 +109,8 @@ func (l *layout) bindRows(b *body, x *ssa.IndexAddr, rows *record) {
 	var first, end int
 	if b.index[x.Index] {
 		first, end = b.first, b.end
-	} else if c, ok := x.Index.(*ssa.Call); ok && b.actorMethod(c, "Choose") {
-		end = count(b.fn, c, c.Call.Args[2])
+	} else if c, ok := x.Index.(*ssa.Call); ok {
+		end = b.choiceBound(c)
 	}
 	if end <= first || end > len(rows.fields) {
 		fail(b.fn, x, "need a bounded actor index or choice within the array rows")

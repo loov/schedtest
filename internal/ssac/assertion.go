@@ -75,14 +75,18 @@ func simpleFormat(format string) bool {
 	}
 }
 
+func (b *body) privateArgs(operand ssa.Value, use ssa.Instruction, call *ssa.Call) []*ssa.Store {
+	return literalArgs(operand, use, call, b.omit, "need private formatting arguments")
+}
+
 // Recover a full slice with a private backing and one consuming
 // instruction. This covers both variadic operands and a format
 // loaded from a literal slice.
-func (b *body) privateArgs(operand ssa.Value, use ssa.Instruction, call *ssa.Call) []*ssa.Store {
+func literalArgs(operand ssa.Value, use ssa.Instruction, call *ssa.Call, omit map[ssa.Instruction]bool, reason string) []*ssa.Store {
 	if c, ok := operand.(*ssa.Const); ok && c.IsNil() {
 		return nil
 	}
-	reject := func() { fail(b.fn, call, "need private formatting arguments") }
+	reject := func() { fail(call.Parent(), call, reason) }
 	view, ok := operand.(*ssa.Slice)
 	if !ok || view.Low != nil || view.High != nil || view.Max != nil || onlyUser(view) != use {
 		reject()
@@ -98,7 +102,7 @@ func (b *body) privateArgs(operand ssa.Value, use ssa.Instruction, call *ssa.Cal
 	args := make([]*ssa.Store, array.Len())
 	// Every element must have exactly one store that dominates the
 	// call. No other access to the array or its elements is allowed.
-	b.omit[alloc], b.omit[view] = true, true
+	omit[alloc], omit[view] = true, true
 	for _, ref := range *alloc.Referrers() {
 		if _, debug := ref.(*ssa.DebugRef); debug || ref == view {
 			continue
@@ -116,7 +120,7 @@ func (b *body) privateArgs(operand ssa.Value, use ssa.Instruction, call *ssa.Cal
 			reject()
 		}
 		args[i] = store
-		b.omit[addr], b.omit[store] = true, true
+		omit[addr], omit[store] = true, true
 	}
 	for _, v := range args {
 		if v == nil {

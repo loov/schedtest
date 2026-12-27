@@ -50,7 +50,14 @@ func (e *emitter) expand(b *body) {
 	g := p.order(b.fn, emptyRecovery(b.fn))
 	p.bindActor()
 	b.entry = g.first
-	p.walk(g, p.emit)
+	omit := b.choiceLiterals(g.blocks)
+	p.walk(g, func(ins ssa.Instruction) {
+		if omit[ins] {
+			p.elided[p.block]++
+			return
+		}
+		p.emit(ins)
+	})
 }
 
 func (p *expansion) emit(ins ssa.Instruction) {
@@ -153,7 +160,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			if v == nil || !(method(x, v, "Wait") || method(x, v, "Done") ||
 				method(x, v, "Lock") || method(x, v, "Unlock") || method(x, v, "TryLock") ||
 				method(x, v, "RLock") || method(x, v, "RUnlock") || method(x, v, "TryRLock") ||
-				method(x, v, "Step") || method(x, v, "Choose") || method(x, v, "Index")) {
+				method(x, v, "Step") || method(x, v, "Choose") || method(x, v, "ChooseNamed") || method(x, v, "Index")) {
 				fail(p.fn, x, "unsupported helper call")
 			}
 		}
@@ -324,11 +331,19 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		return nil
 	}
 	deferred := cells.deferred(fn)
+	omit := p.choiceLiterals(g.blocks)
 	var phis []*ssa.Phi
 	lane := p.laneCalls[call]
 	var scan *laneScan
 	var emit func(ssa.Instruction)
 	emit = func(ins ssa.Instruction) {
+		if omit[ins] {
+			if view, ok := ins.(*ssa.Slice); ok {
+				args[view] = view
+			}
+			p.elided[p.block]++
+			return
+		}
 		if scan != nil && p.scanInstruction(scan, ins, args) {
 			return
 		}

@@ -265,8 +265,13 @@ func (s *setup) bindLanes(index *ssa.FreeVar) {
 	// Every worker has the same field paths. Use the first row as
 	// a template and translate its field numbers in packLanes.
 	paths := records{}
+	// A private option table has no lane addresses.
+	options := b.choiceLiterals(b.fn.Blocks)
 	for _, block := range b.fn.DomPreorder() {
 		for _, ins := range block.Instrs {
+			if options[ins] {
+				continue
+			}
 			switch x := ins.(type) {
 			case *ssa.IndexAddr:
 				id, col := columns[x.X]
@@ -317,7 +322,7 @@ func (s *setup) bindLanes(index *ssa.FreeVar) {
 				}
 				if v == b.fn.Params[0] {
 					c, ok := ins.(*ssa.Call)
-					if !ok || !(method(c, v, "Step") || method(c, v, "Choose")) {
+					if !ok || !(method(c, v, "Step") || method(c, v, "Choose") || method(c, v, "ChooseNamed")) {
 						fail(b.fn, ins, "escaping lane actor")
 					}
 				}

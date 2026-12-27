@@ -112,6 +112,7 @@ func (s Script) Resolve(m Machine[ModelState]) ([]Choice, error) {
 
 type compiledScript[S comparable] struct {
 	labels     []string
+	options    func(S, int) []string
 	predicates map[string]func(S) bool
 }
 
@@ -259,10 +260,14 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 			match = !r.m.Unstarted(r.state, actor)
 		}
 		if match && cmd.kind == chooseOption {
-			// Fixed actors currently offer only numeric choices.
 			match = false
 			if r.m.model != nil {
 				c.Variant, match, err = r.m.model.namedVariant(r.state, actor, cmd.option)
+			} else if options := r.m.execution.script().options; options != nil {
+				if names := options(r.state, actor); names != nil {
+					match = true
+					c.Variant, err = choiceIndex(cmd.option, int64(len(names)), func(i int64) string { return names[i] })
+				}
 			}
 			if err != nil {
 				return fmt.Errorf("%s at %q: %w", cmd.actor, label, err)
@@ -413,17 +418,22 @@ func (p *program) namedVariant(state ModelState, id int, name string) (int, bool
 	f = t.top()
 	v := Executor{image: s, t: &t}
 	base, n, _, _ := v.slice(f.code[f.pc].(*ssa.Call).Call.Args[2])
+	index, err := choiceIndex(name, n, func(i int64) string { return p.text[v.Load(base+i)] })
+	return index, true, err
+}
+
+func choiceIndex(name string, n int64, at func(int64) string) (int, error) {
 	found := -1
 	for i := range n {
-		if p.text[v.Load(base+i)] == name {
+		if at(i) == name {
 			if found >= 0 {
-				return 0, true, fmt.Errorf("ambiguous choice %q", name)
+				return 0, fmt.Errorf("ambiguous choice %q", name)
 			}
 			found = int(i)
 		}
 	}
 	if found < 0 {
-		return 0, true, fmt.Errorf("unknown choice %q", name)
+		return 0, fmt.Errorf("unknown choice %q", name)
 	}
-	return found, true, nil
+	return found, nil
 }
