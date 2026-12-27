@@ -109,8 +109,27 @@ func Bulk(s *st.Scenario) {
 		a.Step("alias")
 		*view[1] += 3
 		out = *view[2] + *view[3]
-		view[1], view[2], view[3] = nil, nil, nil
+		// Drop the entire row without clearing its elements. Scanning
+		// the scalar site first would keep a dead target alive.
+		view = tmp[:]
 		a.Step("empty")
 	})
 	s.Invariant(func() bool { return out <= 24 })
+}
+
+// These shapes need general storage beyond the typed pointer chains.
+type node struct{ next *node }
+
+func Recursive(s *st.Scenario) {
+	var roots [1]*node
+	s.Go("owner", func(*st.Actor) { roots[0] = new(node) })
+}
+
+func DynamicLinks(s *st.Scenario) {
+	view := make([]*int, 1)
+	s.Go("owner", func(a *st.Actor) {
+		n := a.Choose("capacity", 2) + 1
+		view = make([]*int, n)
+	})
+	s.Invariant(func() bool { return len(view) > 0 })
 }

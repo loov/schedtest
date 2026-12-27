@@ -221,8 +221,10 @@ func TestFixedSliceSSA(t *testing.T) {
 			checkFixedStudy(t, dir, tc.fixture, src)
 		})
 	}
-	for _, name := range []string{"Unbounded", "TooLarge", "Reinitialize", "ClearView"} {
-		if _, err := ssac.Fixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+	for _, name := range []string{"Unbounded", "TooLarge", "Reinitialize", "ClearView", "Recursive", "DynamicLinks"} {
+		fn := pkg.Func(name)
+		file := filepath.Base(fn.Prog.Fset.Position(fn.Pos()).Filename)
+		if _, err := ssac.Fixed(fn); err == nil || !strings.Contains(err.Error(), file+":") {
 			t.Errorf("%s: expected source diagnostic, got %v", name, err)
 		}
 	}
