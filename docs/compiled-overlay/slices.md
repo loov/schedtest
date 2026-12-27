@@ -6,6 +6,10 @@ does this when it can bound the size and number of possible arrays.
 The [original study](results.md) covers the general runtime and the
 comparison with saved plans. These new fixtures have no saved plans.
 
+This report describes the initial implementation. The [publication
+study](publication.md) extends it to mutable descriptors and published
+arrays, including moving live allocations during rollback searches.
+
 ## What survives a step
 
 Each shared array has a world field. Each private array or growing
@@ -27,7 +31,7 @@ The mutation journal records individual elements of shared bulk writes.
 [Setup views](../../internal/ssac/capture.go) can refer to an element or
 a constant subslice, including through another view. An actor can mutate
 the elements. Replacing a captured descriptor would invalidate the
-static mapping, so the emitter rejects it with a source location.
+static mapping, so the initial emitter rejected it with a source location.
 
 ## Correctness checks
 
@@ -143,10 +147,11 @@ This is a research path behind ssac.Fixed. It accepts a single
 straight-line actor group with scalar elements and statically bounded
 storage, including make with dynamic length and constant capacity.
 Private sites are limited to 65,536 elements each. The tests use valid
-bounds. They do not establish panic and recovery semantics. Dynamic
-shared headers, escaping private arrays, loops that revisit allocation
-sites, maps and general object graphs still need other storage and
-control flow. Neither existing runner can be retired on this evidence.
+bounds. They do not establish panic and recovery semantics. Later
+work covers bounded shared headers and escaping arrays. Loops that
+revisit allocation sites, maps and general object graphs still need
+other storage and control flow. Neither existing runner can be retired on
+this evidence.
 
 ## Reproduction
 

@@ -20,7 +20,8 @@ apply to the entire supported language subset.
 
 Read the [experiment results](compiled-overlay/results.md) for the
 measured storage and execution costs, Go corpus coverage and outstanding
-retirement gates.
+retirement gates. The [publication study](compiled-overlay/publication.md)
+checks shared array identity across collection and rollback.
 
 ## What runs today
 
