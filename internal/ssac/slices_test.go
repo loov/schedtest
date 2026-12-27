@@ -58,3 +58,24 @@ func TestStaticIndex(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexedArrayAlias(t *testing.T) {
+	alias := func(name string, typ types.Type) types.Type {
+		return types.NewAlias(types.NewTypeName(0, nil, name, nil), typ)
+	}
+	cell := types.Typ[types.Int]
+	row := types.NewArray(cell, 3)
+	grid := types.NewArray(row, 2)
+	for _, typ := range []types.Type{
+		types.NewPointer(grid),
+		types.NewPointer(alias("Grid", grid)),
+		alias("Pointer", types.NewPointer(alias("Table", grid))),
+	} {
+		if got := indexedArray(typ); got != grid {
+			t.Errorf("%v: got %v, want %v", typ, got, grid)
+		}
+	}
+	if got := indexedArray(alias("View", types.NewSlice(row))); got != nil {
+		t.Errorf("slice of rows treated as %v", got)
+	}
+}

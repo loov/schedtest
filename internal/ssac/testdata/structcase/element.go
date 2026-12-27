@@ -256,6 +256,8 @@ func BoundedIndex(s *st.Scenario) {
 	s.Go("caller", func(a *st.Actor) {
 		mu.Lock()
 		defer mu.Unlock()
-		data[a.Choose("slot", 2)]++
+		i := a.Choose("slot", 2)
+		data[i]++
+		data[1-i]--
 	})
 }

@@ -35,6 +35,11 @@ func (b *body) within(v ssa.Value, limit int) bool {
 		if x.Type() != types.Typ[types.Int] {
 			return false
 		}
+		if x.Op == token.SUB {
+			// A reverse traversal k-i stays in [0,k] for 0 <= i <= k.
+			k, ok := staticIndex(x.X)
+			return ok && k < limit && b.within(x.Y, k+1)
+		}
 		k, ok := staticIndex(x.Y)
 		if !ok {
 			return false
@@ -49,6 +54,17 @@ func (b *body) within(v ssa.Value, limit int) bool {
 	return false
 }
 
+// An SSA index takes a pointer to an array or a slice. Both the
+// pointer and its element may be aliases in case inputs.
+func indexedArray(t types.Type) *types.Array {
+	ptr, ok := t.Underlying().(*types.Pointer)
+	if !ok {
+		return nil
+	}
+	a, _ := ptr.Elem().Underlying().(*types.Array)
+	return a
+}
+
 // Only use lengths guaranteed on reaching the index. A capacity or
 // the largest possible backing is not a lower bound. Stop at cycles
 // and long chains of stores and emit the runtime check instead.
@@ -57,10 +73,8 @@ func (e *emitter) minLength(b *body, v ssa.Value, budget *int) int {
 		return 0
 	}
 	*budget--
-	if t, ok := v.Type().(*types.Pointer); ok {
-		if a, ok := t.Elem().(*types.Array); ok {
-			return int(a.Len())
-		}
+	if a := indexedArray(v.Type()); a != nil {
+		return int(a.Len())
 	}
 	switch x := v.(type) {
 	case *ssa.UnOp:
@@ -133,8 +147,8 @@ func (e *emitter) guardIndex(b *body, x *ssa.IndexAddr, arg func(ssa.Value) stri
 	}
 	i := runtimeOperand(x.Index, arg)
 	var n string
-	if t, ok := x.X.Type().(*types.Pointer); ok {
-		n = fmt.Sprint(t.Elem().(*types.Array).Len())
+	if a := indexedArray(x.X.Type()); a != nil {
+		n = fmt.Sprint(a.Len())
 	} else {
 		n = "len(" + arg(x.X) + ")"
 	}
