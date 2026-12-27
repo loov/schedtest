@@ -18,6 +18,7 @@ type expansion struct {
 	block       *ssa.BasicBlock
 	startAt     int
 	tuples      map[*ssa.Call][]ssa.Value
+	remaining   map[*ssa.Call]int
 }
 
 func (e *emitter) expand(b *body) {
@@ -25,7 +26,7 @@ func (e *emitter) expand(b *body) {
 	b.merges = make(map[*ssa.BasicBlock][]*returnSlot)
 	b.results = make(map[ssa.Value]ssa.Value)
 	b.scope = make(map[ssa.Instruction]*ssa.Call)
-	p := expansion{body: b, e: e, tuples: map[*ssa.Call][]ssa.Value{}}
+	p := expansion{body: b, e: e, tuples: map[*ssa.Call][]ssa.Value{}, remaining: map[*ssa.Call]int{}}
 	g := order(b.fn, len(e.mutexes) > 0 && emptyRecovery(b.fn))
 	b.entry = g.first
 	p.walk(g, p.emit)
@@ -130,6 +131,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	if p.depth >= 32 || p.work > 1<<16 {
 		fail(p.fn, call, "helper expansion exceeds budget")
 	}
+	remaining, base := p.countdown(fn, call, g)
 	p.depth++
 	args := map[ssa.Value]ssa.Value{}
 	for i, param := range fn.Params {
@@ -229,6 +231,9 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			copyIns = &c
 		case *ssa.Call:
 			c := *x
+			if x.Call.Value == fn {
+				p.remaining[&c] = remaining - 1
+			}
 			c.Call.Args = slices.Clone(x.Call.Args)
 			copyIns = &c
 		case *ssa.Defer:
@@ -252,8 +257,11 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		p.emit(copyIns)
 	}
 	var results []ssa.Value
-	if len(g.blocks) == 1 {
-		body := g.blocks[0].Instrs
+	if len(g.blocks) == 1 || base != nil {
+		body := base
+		if body == nil {
+			body = g.blocks[0].Instrs
+		}
 		ret, ok := body[len(body)-1].(*ssa.Return)
 		if !ok {
 			fail(p.fn, call, "need a returning helper")
