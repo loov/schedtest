@@ -61,6 +61,9 @@ func (e *emitter) setup(invariant *ssa.Function) {
 		}
 	}
 	s.run()
+	if e.groupSize != nil && e.lanes != nil {
+		fail(fn, e.lanes.at, "need fixed group size for lanes")
+	}
 	for _, ins := range s.channelSites {
 		switch x := ins.(type) {
 		case *ssa.MakeChan:
@@ -83,7 +86,7 @@ func (e *emitter) setup(invariant *ssa.Function) {
 // frame layout only if every capture names exactly the same storage.
 // Each actor still has its own frame, label and global actor index.
 func (s *setup) register(site token.Pos, b *body) {
-	if site.IsValid() && site == s.lastRegistration {
+	if s.groupSize == nil && site.IsValid() && site == s.lastRegistration {
 		prev := s.groups[len(s.groups)-1]
 		if b.fn == prev.fn && maps.Equal(b.captures, prev.captures) && maps.Equal(b.records, prev.records) && maps.Equal(b.views, prev.views) {
 			prev.end = b.end
@@ -295,6 +298,9 @@ func (s *setup) specialize(at ssa.Instruction) {
 }
 
 func (s *setup) fold(ins ssa.Instruction) ssa.Value {
+	if call, ok := ins.(*ssa.Call); ok && method(call, s.root.Params[0], "Group") {
+		return nil
+	}
 	for _, operand := range ins.Operands(nil) {
 		if _, ok := (*operand).(*caseValue); ok {
 			return s.compute(ins)
@@ -309,7 +315,7 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 	}
 	switch x := ins.(type) {
 	case *ssa.Call:
-		if fn, ok := x.Call.Value.(*ssa.Function); ok && s.parameter != "" && s.leaf(fn) {
+		if fn, ok := x.Call.Value.(*ssa.Function); ok && len(s.root.Params) == 2 && s.leaf(fn) {
 			return s.compute(x)
 		}
 		switch builtin(x) {

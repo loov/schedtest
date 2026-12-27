@@ -1,7 +1,9 @@
 package boundary_test
 
 import (
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -141,6 +143,68 @@ func TestCaseSetupLoop(t *testing.T) {
 			}, st.Options{})
 			if want := 2<<n - 1; stats.Runs != want {
 				t.Fatal(n, want, stats)
+			}
+		}
+	})
+}
+
+func workers(s *st.Scenario, n int) {
+	s.Group("worker", n, func(a *st.Actor) { a.Step("ready") })
+}
+
+func TestCaseSetupSize(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		for _, n := range []int{1, 2, 3, 64, 2} {
+			m, err := st.CompileCase(n, workers)
+			if err != nil || m.Actors != n {
+				t.Fatal(n, m.Actors, err)
+			}
+			if label, count := m.Offer(m.Initial, n-1); label != "worker["+strconv.Itoa(n-1)+"]" || count != 1 {
+				t.Fatal(n, label, count)
+			}
+			if n <= 3 {
+				// Each worker has three states. Exclude the initial combination.
+				for _, opts := range []st.Options{{Exhaustive: true}, {Compact: true, Audit: true}} {
+					got, err := m.Explore(opts)
+					if err != nil || !got.Complete || got.States != []int{2, 8, 26}[n-1] || opts.Exhaustive && got.Runs != []int{1, 6, 90}[n-1] {
+						t.Fatal(n, got, err)
+					}
+				}
+			}
+		}
+		for _, n := range []int{0, -1, 65, 1024, int(^uint(0) >> 1)} {
+			if _, err := st.CompileCase(n, workers); err == nil || !strings.Contains(err.Error(), "setup_test.go:") {
+				t.Fatal(n, err)
+			}
+		}
+	})
+}
+
+func TestCaseSetupGroupAfterActor(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		for _, n := range []int{1, 2, 3} {
+			m, err := st.CompileCase(n, func(s *st.Scenario, n int) {
+				var mu sync.Mutex
+				var done [4]bool
+				s.Go("first", func(a *st.Actor) { done[a.Index()] = true })
+				count := n
+				if n > 2 {
+					count = 1
+				}
+				s.Group("work", count, func(a *st.Actor) {
+					mu.Lock()
+					done[a.Index()] = true
+					mu.Unlock()
+				})
+				s.Invariant(func() bool { return !done[3] })
+			})
+			if err != nil || m.Actors != []int{2, 3, 2}[n-1] {
+				t.Fatal(n, m.Actors, err)
+			}
+			for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+				if stats, err := m.Explore(opts); err != nil || !stats.Complete {
+					t.Fatal(n, stats, err)
+				}
 			}
 		}
 	})

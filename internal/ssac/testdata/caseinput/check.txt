@@ -21,7 +21,10 @@ func inputs() []input {
 
 func TestCompiled(t *testing.T) {
 	for _, x := range inputs() {
-		m := machineSSA(&x)
+		m, err := machineSSA(&x)
+		if err != nil {
+			t.Fatal(x, err)
+		}
 		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 			stats, err := m.Explore(opts)
 			if max(x.Count, x.Next)-1 > x.Limit {
@@ -37,7 +40,10 @@ func TestCompiled(t *testing.T) {
 
 func TestCompare(t *testing.T) {
 	for _, x := range inputs() {
-		f := machineSSA(&x)
+		f, err := machineSSA(&x)
+		if err != nil {
+			t.Fatal(x, err)
+		}
 		for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}} {
 			m, err := st.CompileCaseWithConfig(cfg, &x, Pick)
 			if err != nil {

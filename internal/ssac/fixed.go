@@ -20,6 +20,7 @@ type emitter struct {
 	strings.Builder
 	root           *ssa.Function
 	parameter      string
+	groupSize      *caseValue
 	initVars       []types.Type
 	initCode       []string
 	assertions     bool
@@ -150,7 +151,7 @@ func Fixed(root, invariant *ssa.Function, intrinsic func(*ssa.Function) bool, al
 	}
 	e.line("package %s", root.Pkg.Pkg.Name())
 	e.line(`import st "github.com/loov/schedtest"`)
-	if e.assertions || e.panics {
+	if e.assertions || e.panics || e.groupSize != nil {
 		e.line(`import "fmt"`)
 	}
 	e.nodeTypes()
@@ -359,6 +360,9 @@ func (s *setup) emit(ins ssa.Instruction) {
 		}
 		switch {
 		case method(x, fn.Params[0], "Group"), method(x, fn.Params[0], "Go"):
+			if e.groupSize != nil {
+				fail(fn, x, "case-sized group must be the final actor registration")
+			}
 			b.first = len(e.labels)
 			b.site = site(fn, x.Pos())
 			if len(e.groups) != 0 {
@@ -370,7 +374,18 @@ func (s *setup) emit(ins ssa.Instruction) {
 			}
 			label := constant.StringVal(name.Value)
 			if len(args) == 4 {
-				n := count(fn, x, args[2])
+				var n int
+				if size, dynamic := args[2].(*caseValue); dynamic {
+					// Keep the actor slots comparable and reserve up to the
+					// same total as the reduction masks can represent.
+					n = 64 - b.first
+					if n < 1 {
+						fail(fn, x, "no room for case-sized group")
+					}
+					e.groupSize = size
+				} else {
+					n = count(fn, x, args[2])
+				}
 				for i := range n {
 					e.labels = append(e.labels, fmt.Sprintf("%s[%d]", label, i))
 				}
@@ -927,15 +942,28 @@ func (e *emitter) lower(b *body) {
 }
 
 func (e *emitter) machine() {
-	e.line(`func machineSSA(%s) st.Machine[worldSSA] {
+	if len(e.root.Params) == 2 {
+		e.line("func machineSSA(%s) (st.Machine[worldSSA],error) {", e.parameter)
+	} else {
+		e.line("func machineSSA() st.Machine[worldSSA] {")
+	}
+	e.line(`
  m:=st.Machine[worldSSA]{Actors:len(labelsSSA),Site:siteSSA}
  m.Offer=func(s worldSSA,id int)(string,int){return offerSSA(&s,id)}
- m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}`, e.parameter)
+ m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}`)
 	for i, t := range e.initVars {
 		e.line("var v%d %s; _=v%d", i, t, i)
 	}
 	for _, line := range e.initCode {
 		e.line("%s", line)
+	}
+	if e.groupSize != nil {
+		b := e.groups[len(e.groups)-1]
+		e.line("activeSSA:=%s", e.groupSize.expr)
+		e.line(`if activeSSA<1 || activeSSA>%d {return st.Machine[worldSSA]{},fmt.Errorf("%%s: group size %%d outside 1..%d",%q,activeSSA)}`, b.end-b.first, b.end-b.first, b.site)
+		e.line("m.Actors=%d+activeSSA", b.first)
+		// Inactive slots must look finished to terminal checks.
+		e.line("for i:=activeSSA;i<len(m.Initial.Actors%s);i++{m.Initial.Actors%s[i].PC=-1}", b.suffix, b.suffix)
 	}
 	if l := e.lanes; l != nil {
 		for _, init := range l.initial {
@@ -1002,7 +1030,15 @@ func (e *emitter) machine() {
 		e.line("st.TrackPart(j,&s.Panic)")
 	}
 	for _, b := range e.groups {
-		e.line("for i:=range s.Actors%s{st.TrackPart(j,&s.Actors%s[i])}", b.suffix, b.suffix)
+		if e.groupSize != nil && b == e.groups[len(e.groups)-1] {
+			e.line("for i:=range activeSSA{st.TrackPart(j,&s.Actors%s[i])}", b.suffix)
+		} else {
+			e.line("for i:=range s.Actors%s{st.TrackPart(j,&s.Actors%s[i])}", b.suffix, b.suffix)
+		}
 	}
-	e.line("}}; return m}")
+	if len(e.root.Params) == 2 {
+		e.line("}}; return m,nil}")
+	} else {
+		e.line("}}; return m}")
+	}
 }

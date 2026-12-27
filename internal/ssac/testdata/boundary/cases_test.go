@@ -81,6 +81,7 @@ func TestCaseRejections(t *testing.T) {
 		}
 		_, err = st.CompileCase(1, func(s *st.Scenario, n int) {
 			s.Group("size", n, func(*st.Actor) {})
+			s.Go("after", func(*st.Actor) {})
 		})
 		if err == nil || !strings.Contains(err.Error(), "cases_test.go:") {
 			t.Fatal(err)
