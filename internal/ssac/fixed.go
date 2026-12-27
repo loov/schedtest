@@ -40,6 +40,7 @@ type emitter struct {
 	initialEdges   []initialEdge
 	initialValues  []initialValue
 	initialIndex   map[scalarCell]int
+	lanes          *laneGroup
 	groups, checks []*body
 	leaves         []*ssa.Function
 	labels         []string
@@ -69,6 +70,7 @@ type body struct {
 	impossible  map[*ssa.BasicBlock]bool
 	fn          *ssa.Function
 	records     records
+	own         map[ssa.Value]int
 	captures    map[ssa.Value]int
 	views       map[ssa.Value]*viewCell
 	site        string
@@ -167,6 +169,9 @@ func Fixed(root *ssa.Function, allowStruct func(*types.Named) bool) (src []byte,
 		e.line("Panic st.StudyPanic")
 	}
 	e.frames()
+	if e.lanes != nil {
+		e.laneCode()
+	}
 	e.line("func valueSSA[T any](x T) T{return x}")
 	for i, fn := range e.leaves {
 		e.emitLeaf(i, fn)
@@ -214,6 +219,12 @@ func (s *setup) emit(ins ssa.Instruction) {
 		}
 	case *ssa.Alloc:
 		t := x.Type().(*types.Pointer).Elem()
+		if namedIndex(t) {
+			s.named = append(s.named, x)
+			e.fields[x] = len(e.types)
+			e.types = append(e.types, t)
+			return
+		}
 		if isMutex(t) {
 			e.fields[x] = len(e.types)
 			e.mutexes[len(e.types)] = true
@@ -256,7 +267,13 @@ func (s *setup) emit(ins ssa.Instruction) {
 		e.fields[x] = len(e.types)
 		e.types = append(e.types, t)
 	case *ssa.Store:
-		if vals := s.copies[x.Val]; vals != nil {
+		if c, ok := x.Val.(*ssa.Const); ok && namedIndex(c.Type()) {
+			id, ok := e.fields[x.Addr]
+			if !ok || !types.Identical(e.types[id], c.Type()) {
+				fail(fn, x, "unknown index destination")
+			}
+			e.initialize(setupView{field: id}, c)
+		} else if vals := s.copies[x.Val]; vals != nil {
 			r := e.records[x.Addr]
 			if r == nil || r.end-r.slot != len(vals) {
 				fail(fn, x, "unknown setup struct destination")
@@ -278,6 +295,9 @@ func (s *setup) emit(ins ssa.Instruction) {
 	case *ssa.IndexAddr, *ssa.Slice:
 		e.viewInstruction(&s.views, ins)
 	case *ssa.Call:
+		if s.declareLanes(x) {
+			return
+		}
 		args := x.Call.Args
 		if len(args) < 2 {
 			fail(fn, x, "unknown setup call")
@@ -532,6 +552,16 @@ func (e *emitter) lower(b *body) {
 	// Resolve the part and its mask together. Touch identifies the changed
 	// element only on the steps that actually write the array.
 	field := func(ins ssa.Instruction, v ssa.Value, store bool) string {
+		if id, ok := b.own[v]; ok {
+			idx := fmt.Sprintf("c.Actor-%d", b.first)
+			if store {
+				seg.effects.write |= 1 << id
+				e.line("j.Touch(%d,%s)", id, idx)
+			} else {
+				seg.effects.read |= 1 << id
+			}
+			return fmt.Sprintf("s.W%d[%s]", id, idx)
+		}
 		if _, cell := b.views[v]; cell {
 			fail(fn, ins, "cannot reassign captured view")
 		}
@@ -833,12 +863,16 @@ func (e *emitter) machine() {
 	// Reduction includes the invariant's reads even on a gate that
 	// only changes the local frame. The journal only needs actor writes.
 	e.line("m.Access=func(s worldSSA,id int)st.Access{a:=accessSSA(&s,id);a.Read|=%d;return a}", e.checkRead)
+	observers := "Check:checkSSA"
+	if e.lanes != nil {
+		observers += ",Representative:representativeSSA"
+		e.line("m.Canonical=canonicalSSA;m.Representative=func(s worldSSA,id int)bool{return representativeSSA(&s,id)}")
+	}
 	if e.canBlock() {
 		e.line("m.Terminal=func(s worldSSA)error{return terminalSSA(&s)}")
-		e.line("m.BindObservers(st.Observers[worldSSA]{Check:checkSSA,Terminal:terminalSSA})")
-	} else {
-		e.line("m.BindObservers(st.Observers[worldSSA]{Check:checkSSA})")
+		observers += ",Terminal:terminalSSA"
 	}
+	e.line("m.BindObservers(st.Observers[worldSSA]{%s})", observers)
 	e.line(`
  m.Mutation=&st.Mutation[worldSSA]{
  Offer:offerSSA, ApplyTracked:applySSA,

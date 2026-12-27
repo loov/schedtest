@@ -21,6 +21,7 @@ type setup struct {
 	views            setupViews
 	copies           map[ssa.Value][]*ssa.Const
 	channelSites     []ssa.Instruction
+	named            []*ssa.Alloc
 	lastRegistration token.Pos
 	budget           int
 	words            int64
@@ -43,6 +44,7 @@ func (e *emitter) setup() {
 		budget:  1 << 16,
 	}
 	s.run()
+	s.planLanes()
 	for _, ins := range s.channelSites {
 		switch x := ins.(type) {
 		case *ssa.MakeChan:
@@ -149,6 +151,13 @@ func (s *setup) run() {
 // operand slices before substituting so other users of the SSA still see
 // the original code.
 func (s *setup) specialize(at ssa.Instruction) {
+	if s.lanes != nil {
+		switch at.(type) {
+		case *ssa.UnOp, *ssa.Call, *ssa.MakeClosure:
+		default:
+			fail(s.root, at, "lane declarations must finish setup")
+		}
+	}
 	var ins ssa.Instruction
 	switch x := at.(type) {
 	case *ssa.Alloc:
@@ -233,7 +242,7 @@ func (s *setup) specialize(at ssa.Instruction) {
 func (s *setup) fold(ins ssa.Instruction) *ssa.Const {
 	operand := func(v ssa.Value) constant.Value {
 		c, ok := v.(*ssa.Const)
-		if !ok || !scalar(v.Type()) || c.Value == nil {
+		if !ok || (!scalar(v.Type()) && !namedIndex(v.Type())) || c.Value == nil {
 			fail(s.root, ins, "need constant setup operand")
 		}
 		return c.Value
@@ -286,7 +295,7 @@ func (s *setup) fold(ins ssa.Instruction) *ssa.Const {
 		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 			return ssa.NewConst(constant.MakeBool(constant.Compare(a, op, b)), x.Type())
 		}
-		if !integer(x.Type()) {
+		if !integer(x.Type()) && !namedIndex(x.Type()) {
 			fail(s.root, x, "need integer setup arithmetic")
 		}
 		switch op {
@@ -306,6 +315,11 @@ func (s *setup) fold(ins ssa.Instruction) *ssa.Const {
 	return nil
 }
 
+func namedIndex(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && types.Identical(n.Underlying(), types.Typ[types.Int])
+}
+
 func integer(t types.Type) bool {
 	b, ok := t.(*types.Basic)
 	return ok && b.Info()&types.IsInteger != 0
@@ -314,12 +328,12 @@ func integer(t types.Type) bool {
 // Untyped arithmetic in go/constant has arbitrary precision. Truncate
 // after each operation, before testing a branch or using an array index.
 func setupConstant(v constant.Value, t types.Type) *ssa.Const {
-	if integer(t) {
+	if integer(t) || namedIndex(t) {
 		bits := uint(types.SizesFor("gc", runtime.GOARCH).Sizeof(t)) * 8
 		modulus := constant.Shift(constant.MakeInt64(1), token.SHL, bits)
 		mask := constant.BinaryOp(modulus, token.SUB, constant.MakeInt64(1))
 		v = constant.BinaryOp(v, token.AND, mask)
-		if t.(*types.Basic).Info()&types.IsUnsigned == 0 && constant.BitLen(v) == int(bits) {
+		if t.Underlying().(*types.Basic).Info()&types.IsUnsigned == 0 && constant.BitLen(v) == int(bits) {
 			v = constant.BinaryOp(v, token.SUB, modulus)
 		}
 	}

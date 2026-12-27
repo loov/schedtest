@@ -39,7 +39,7 @@ func TestFixedSetupSSA(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"Endless", "OverBudget", "Large", "BadGroup", "Divide", "Bounds", "Taken", "Unknown", "Symmetric"} {
+	for _, name := range []string{"Endless", "OverBudget", "Large", "BadGroup", "Divide", "Bounds", "Taken", "Unknown"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

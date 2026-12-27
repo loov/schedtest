@@ -1,0 +1,68 @@
+package schedtest
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestFixedLaneSSA(t *testing.T) {
+	const lanes = "internal/ssac/testdata/lanes"
+	const model = "internal/modeltest"
+	pkg := studyPackage(t, lanes)
+	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, lanes, "go", "test", "-count=1", "-run", "^TestLaneShared$", ".") })
+	for _, name := range []string{"Other", "Observer", "Check", "Mutable", "Rebind", "Escaping", "Pointer", "Alias", "Conditional", "Reversed", "Outside", "Generic", "Captured", "LateReader", "Partial"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+	body, err := os.ReadFile("internal/ssac/testdata/fixed/lanes.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	modelPkg := studyPackage(t, model)
+	for _, tc := range []struct {
+		dir, name                     string
+		states, steps, reduced, edges int
+	}{
+		{lanes, "Two", 8, 12, 5, 6},
+		{lanes, "Pairs", 143, 264, 77, 132},
+		{lanes, "Shapes", 63, 144, 35, 75},
+		{lanes, "Offset", 37, 53, 22, 28},
+		{lanes, "Group", 26, 54, 9, 12},
+		{"internal/ssac/testdata/setupcase", "Symmetric", 3, 4, 2, 2},
+		{model, "TestInferLanes", 8, 12, 5, 6},
+		{model, "TestLaneWalkMatchesPersistentStates", 211, 350, 112, 175},
+		{model, "TestIndependentEntry", 26, 54, 9, 12},
+		{model, "TestCachedWalk", 624, 2000, 69, 140},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := pkg
+			switch tc.dir {
+			case model:
+				p = modelPkg
+			case lanes:
+			default:
+				p = studyPackage(t, tc.dir)
+			}
+			fn := p.Func(tc.name)
+			if tc.dir == model {
+				fn = fn.AnonFuncs[0]
+			}
+			path := filepath.Join(t.TempDir(), "lanes.go")
+			studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
+			code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\n", tc.states, tc.steps, tc.reduced, tc.edges)
+			runFixedStudy(t, tc.dir, path, code, true)
+		})
+	}
+	for _, name := range []string{"TestEntryDependency", "TestLaneReadConflict"} {
+		t.Run(name, func(t *testing.T) {
+			fn := modelPkg.Func(name).AnonFuncs[0]
+			compareFixedStudy(t, model, "lanepanic", fixedWithModel(t, fn))
+		})
+	}
+}

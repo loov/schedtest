@@ -1,0 +1,116 @@
+import (
+	st "github.com/loov/schedtest"
+	"testing"
+)
+
+func TestCompiled(t *testing.T) {
+	f := machineSSA()
+	if f.Canonical == nil || f.Representative == nil {
+		t.Fatal("missing symmetry callbacks")
+	}
+	options := []st.Options{
+		{}, {Compact: true, Audit: true},
+		{Symmetry: true}, {Symmetry: true, Compact: true, Audit: true},
+		{Symmetry: true, Workers: 2}, {Symmetry: true, Reduction: st.ReductionDPOR},
+	}
+	if f.Actors < 4 {
+		options = append(options, st.Options{Symmetry: true, Verify: true})
+	}
+	for _, opts := range options {
+		got, err := f.Explore(opts)
+		if err != nil || !got.Complete || got.SymmetryDropped != "" {
+			t.Fatal(opts, got, err)
+		}
+		states, steps := statesSSA, stepsSSA
+		if opts.Symmetry {
+			states, steps = reducedSSA, edgesSSA
+		}
+		if opts.Reduction == st.ReductionNone && opts.Workers == 0 && !opts.Verify && (got.States != states || got.Steps != steps) {
+			t.Fatal(opts, got, states, steps)
+		}
+	}
+}
+
+func TestCompare(t *testing.T) {
+	f := machineSSA()
+	for _, interpret := range []bool{false, true} {
+		m, err := modelSSA(st.ModelConfig{Interpret: interpret})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Actors != f.Actors {
+			t.Fatal(m.Actors, f.Actors)
+		}
+		type pair struct {
+			a st.ModelState
+			b worldSSA
+		}
+		forward := map[st.ModelState]worldSSA{}
+		reverse := map[worldSSA]st.ModelState{}
+		reduced := map[st.ModelState]worldSSA{}
+		classes := map[worldSSA]st.ModelState{}
+		// Check both equivalence relations on the full graph. Totals alone
+		// would miss a lost merge that cancels an extra one.
+		queue := []pair{{m.Initial, f.Initial}}
+		for len(queue) > 0 {
+			a, b := queue[0].a, queue[0].b
+			queue = queue[1:]
+			if old, ok := forward[a]; ok {
+				if old != b {
+					t.Fatal("lost merge", old, b)
+				}
+				continue
+			}
+			if old, ok := reverse[b]; ok {
+				t.Fatal("extra merge", old, a, b)
+			}
+			forward[a], reverse[b] = b, a
+			ca, cb := m.Canonical(a), f.Canonical(b)
+			if old, ok := reduced[ca]; ok && old != cb {
+				t.Fatal("lost symmetry", old, cb)
+			}
+			if old, ok := classes[cb]; ok && old != ca {
+				t.Fatal("extra symmetry", old, ca, cb)
+			}
+			reduced[ca], classes[cb] = cb, ca
+			if f.Canonical(cb) != cb || m.Check(a) != nil || f.Check(b) != nil {
+				t.Fatal(b, cb)
+			}
+			leaf := true
+			for i := range m.Actors {
+				if m.Representative(a, i) != f.Representative(b, i) {
+					t.Fatal("representative", i, b)
+				}
+				l, n := m.Offer(a, i)
+				label, count := f.Offer(b, i)
+				want := l
+				if m.Unstarted(a, i) {
+					want = st.StudyEntry(m, a, i)
+				}
+				if n != count || n != 0 && want != label {
+					t.Fatal(i, want, n, label, count, b)
+				}
+				for v := range n {
+					leaf = false
+					c := st.Choice{Actor: i, Label: l, Variant: v}
+					next := m.Resume(a, c)
+					c.Label = label
+					queue = append(queue, pair{next, f.Resume(b, c)})
+				}
+			}
+			if leaf && (m.Terminal != nil && m.Terminal(a) != nil || f.Terminal != nil && f.Terminal(b) != nil) {
+				t.Fatal("deadlock", b)
+			}
+		}
+		for _, sym := range []bool{false, true} {
+			want, err := m.Explore(st.Options{Symmetry: sym, Graph: new(st.StateGraph)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := f.Explore(st.Options{Symmetry: sym, Graph: new(st.StateGraph)})
+			if err != nil || got != want {
+				t.Fatal(sym, got, want, err)
+			}
+		}
+	}
+}
