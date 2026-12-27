@@ -14,8 +14,14 @@ import (
 // runtime agreement. Each accepted setup gets its own test binary
 // because the fixed emitter uses the same declarations for every world.
 func TestStudyFixedCoverage(t *testing.T) {
-	if os.Getenv("SCHEDTEST_STUDY_COVERAGE") == "" {
+	mode := os.Getenv("SCHEDTEST_STUDY_COVERAGE")
+	if mode == "" {
 		t.Skip("set SCHEDTEST_STUDY_COVERAGE to build fixed snapshots for discovered scenarios")
+	}
+	// Keep the original one-parameter survey comparable across revisions.
+	params := 1
+	if mode == "cases" {
+		params = 2
 	}
 	dirs, err := filepath.Glob("examples/*")
 	if err != nil {
@@ -27,20 +33,19 @@ func TestStudyFixedCoverage(t *testing.T) {
 			t.Fatal(err)
 		}
 		if info.IsDir() {
-			t.Run(dir, func(t *testing.T) { studyFixedPackage(t, dir) })
+			t.Run(dir, func(t *testing.T) { studyFixedPackage(t, dir, params) })
 		}
 	}
 }
 
-func studyFixedPackage(t *testing.T, dir string) {
+func studyFixedPackage(t *testing.T, dir string, params int) {
 	pkg := studyPackage(t, dir)
 	programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
 	defer programScopes.Delete(pkg.Prog)
 	var roots []*ssa.Function
 	visitScenarios(pkg, func(fn *ssa.Function) {
-		// Exclude case inputs, open generics and captured values
-		// supplied by the test. The survey builds without running the binaries.
-		if len(fn.Params) == 1 && fn.Signature.Results().Len() == 0 && fn.TypeParams().Len() == 0 && len(fn.FreeVars) == 0 {
+		if len(fn.Params) == params && !fn.Signature.Variadic() && fn.Signature.Results().Len() == 0 &&
+			fn.TypeParams().Len() == 0 && len(fn.FreeVars) == 0 {
 			roots = append(roots, fn)
 		}
 	})
