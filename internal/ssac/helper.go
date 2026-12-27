@@ -567,7 +567,9 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			// After substitution a parameter or a closure binding can
 			// name a caller's allocation. Keep that cell through return.
 			if elementPointer(v.Type()) && !scalarLocal(value) && !p.elementOperand(value) {
-				fail(fn, ret, "need an element address or scalar allocation")
+				if _, ok := p.e.scalarCapture(p.body, value); !ok {
+					fail(fn, ret, "need an element address or scalar cell")
+				}
 			}
 			if scalar(v.Type()) || factory || elementPointer(v.Type()) {
 				out = append(out, value)

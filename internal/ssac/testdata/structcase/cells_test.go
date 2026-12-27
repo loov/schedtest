@@ -116,3 +116,40 @@ func NilBorrow(s *st.Scenario) {
 		*badResult(a, &x)++
 	})
 }
+
+// A setup closure keeps the original scalar allocation as its binding.
+// Publishing its address must not allocate a second cell for the result.
+func SetupGetter(s *st.Scenario) {
+	n := 3
+	registerGetter(s, &n, func(a *st.Actor) *int { a.Step("borrow"); return &n })
+}
+
+func registerGetter(s *st.Scenario, n *int, get func(*st.Actor) *int) {
+	var sink [1]*int
+	s.Go("caller", func(a *st.Actor) {
+		p := get(a)
+		sink[0] = p
+		a.Step("published")
+		*sink[0]++
+		if *p != 4 || *n != 4 {
+			panic("lost setup binding")
+		}
+	})
+}
+
+// A returned pointer can target a fixed setup field or an actor's
+// local allocation. Save the selected backing and offset on each edge.
+func MixedBorrow(s *st.Scenario) {
+	var sink [1]*int
+	x := 7
+	s.Go("caller", func(a *st.Actor) {
+		y := 2
+		p, i := chooseElement(a, &x, &y)
+		sink[0] = p
+		a.Step("published")
+		*sink[0]++
+		if *p != 8-5*i || x != 8-i || y != 2+i {
+			panic("wrong shared alias")
+		}
+	})
+}

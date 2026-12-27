@@ -165,6 +165,9 @@ func (l *layout) move(p, edge ssa.Value, arg func(ssa.Value) string) (dst, src s
 	if slot, ok := l.locals[edge]; ok {
 		from = "&" + slot.name() + "[0]"
 		addr = fmt.Sprintf("addrSSA{base:%d}", slot.id)
+	} else if id, ok := l.scalars[edge]; ok {
+		from = fmt.Sprintf("&s.W%d", id)
+		addr = fmt.Sprintf("addrSSA{base:%d}", id)
 	} else {
 		from = arg(edge)
 		addr = "a" + from

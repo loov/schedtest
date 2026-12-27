@@ -32,6 +32,11 @@ func (e *emitter) publish(b *body, v ssa.Value) {
 			v = x.X
 			continue
 		case *ssa.Alloc:
+			// A setup closure can retain the original allocation as
+			// its binding. The world already owns the scalar field.
+			if _, ok := e.scalarCapture(b, x); ok {
+				return
+			}
 			elem = x.Type().(*types.Pointer).Elem()
 			if a, ok := elem.(*types.Array); ok {
 				elem = a.Elem()

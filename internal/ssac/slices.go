@@ -38,7 +38,14 @@ type layout struct {
 	alloc   map[ssa.Value]backing
 	private []backing
 	locals  map[ssa.Value]backing
-	rows    records // dynamically selected rows keyed by their SSA address
+	scalars map[ssa.Value]int // addresses of setup fields, materialized on return
+	rows    records           // dynamically selected rows keyed by their SSA address
+}
+
+func (e *emitter) scalarCapture(b *body, v ssa.Value) (int, bool) {
+	id, ok := b.captures[v]
+	ptr, pointer := v.Type().(*types.Pointer)
+	return id, ok && pointer && e.setupScalar(id) && types.Identical(ptr.Elem(), e.types[id])
 }
 
 func builtin(c *ssa.Call) string {
@@ -82,6 +89,13 @@ func (e *emitter) layout(b *body) *layout {
 	for v, id := range b.captures {
 		if a, ok := e.types[id].(*types.Array); ok {
 			l.refs[v] = origins{[]int{id}, int(a.Len()), int(a.Len())}
+		} else if _, ok := e.scalarCapture(b, v); ok && b.elementArgs {
+			// Direct loads and stores still name the field without a
+			// register. Only a returned pointer needs a saved address.
+			if l.scalars == nil {
+				l.scalars = make(map[ssa.Value]int)
+			}
+			l.scalars[v] = id
 		}
 	}
 	// Cap the experiment's frame size. Larger or unbounded allocations
@@ -115,6 +129,9 @@ func (e *emitter) layout(b *body) *layout {
 	}
 	for _, ins := range b.code {
 		source := func(v ssa.Value) origins {
+			if id, ok := l.scalars[v]; ok {
+				return origins{[]int{id}, 1, 1}
+			}
 			r, ok := l.refs[v]
 			if !ok {
 				fail(b.fn, ins, "unknown backing array")

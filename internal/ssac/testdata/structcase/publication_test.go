@@ -64,7 +64,10 @@ func TestPublishedElements(t *testing.T) {
 }
 
 func TestPublishedShared(t *testing.T) {
-	for _, setup := range []func(*st.Scenario){PublishReturned, PublishTuple, FreshCells, CellPair, PublishCell, PublishScalar, PublishBorrow, BorrowCell} {
+	for _, setup := range []func(*st.Scenario){
+		PublishReturned, PublishTuple, FreshCells, CellPair, PublishCell,
+		PublishScalar, PublishBorrow, BorrowCell, SetupGetter, MixedBorrow, PointerResult,
+	} {
 		m, err := (st.ModelConfig{SharedMemory: true}).Compile(setup)
 		if err != nil {
 			t.Fatal(err)

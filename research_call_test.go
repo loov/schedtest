@@ -24,7 +24,7 @@ func TestFixedCallsSSA(t *testing.T) {
 		// second iteration, 1+2 and 3+0 have the same continuation.
 		checkFixedGraphMerges(t, dir, pkg.Func("NestedBranches"), 34, 46, 13, 16, 4)
 	})
-	for _, name := range []string{"PointerResult", "UnboundedCall", "LargeCall", "ConditionalDefer"} {
+	for _, name := range []string{"UnboundedCall", "LargeCall", "ConditionalDefer"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "calls.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

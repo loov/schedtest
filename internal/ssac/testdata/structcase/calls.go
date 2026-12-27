@@ -52,7 +52,16 @@ func addressPair(a *st.Actor, n *int) (int, *int) {
 
 func PointerResult(s *st.Scenario) {
 	var n int
-	s.Go("pointer", func(a *st.Actor) { _, p := addressPair(a, &n); *p = 2 })
+	s.Go("pointer", func(a *st.Actor) {
+		before, p := addressPair(a, &n)
+		a.Step("returned")
+		*p = before + 2
+		// With shared-memory scheduling the writer can run here too.
+		if got := n; got != before+2 && got != 1 {
+			panic("lost shared cell")
+		}
+	})
+	s.Go("writer", func(*st.Actor) { n = 1 })
 }
 
 type branchBox struct {

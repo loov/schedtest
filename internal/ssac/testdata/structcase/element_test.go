@@ -18,6 +18,7 @@ func TestCaseArguments(t *testing.T) {
 			{EscapeElementArg, 1, 1}, {ReturnElement, 2, 2}, {ReturnPair, 4, 4}, {ReturnClosure, 1, 1}, {ReturnMoved, 14, 20},
 			{FreshCells, 2, 2}, {CellPair, 4, 4}, {PublishCell, 11, 20},
 			{PublishScalar, 1, 1}, {PublishBorrow, 2, 2}, {BorrowCell, 2, 2},
+			{SetupGetter, 1, 1}, {MixedBorrow, 2, 2}, {PointerResult, 4, 4},
 		} {
 			m, err := st.Compile(tc.setup)
 			if err != nil {
