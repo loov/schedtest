@@ -16,6 +16,7 @@ func TestCaseArguments(t *testing.T) {
 			{Callback, 2, 2}, {GuardedCallback, 2, 2}, {SelectedCallback, 2, 2}, {WrappedCallback, 2, 2},
 			{ArrayArg, 2, 2}, {ElementArg, 4, 4}, {RebindElement, 3, 3},
 			{EscapeElementArg, 1, 1}, {ReturnElement, 2, 2}, {ReturnPair, 4, 4}, {ReturnClosure, 1, 1}, {ReturnMoved, 14, 20},
+			{FreshCells, 2, 2}, {CellPair, 4, 4}, {PublishCell, 11, 20},
 		} {
 			m, err := st.Compile(tc.setup)
 			if err != nil {

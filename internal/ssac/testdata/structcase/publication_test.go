@@ -41,7 +41,7 @@ func PublishTuple(s *st.Scenario) {
 	})
 }
 
-// Respect the existing restriction to returned array element addresses.
+// The helper only borrows a pointer to the caller's local.
 func PublishScalar(s *st.Scenario) {
 	var sink [1]*int
 	s.Go("writer", func(*st.Actor) {
@@ -59,7 +59,7 @@ func TestPublishedElements(t *testing.T) {
 }
 
 func TestPublishedShared(t *testing.T) {
-	for _, setup := range []func(*st.Scenario){PublishReturned, PublishTuple} {
+	for _, setup := range []func(*st.Scenario){PublishReturned, PublishTuple, FreshCells, CellPair, PublishCell} {
 		m, err := (st.ModelConfig{SharedMemory: true}).Compile(setup)
 		if err != nil {
 			t.Fatal(err)

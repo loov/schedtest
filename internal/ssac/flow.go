@@ -1,6 +1,7 @@
 package ssac
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 
@@ -157,11 +158,20 @@ func (b *body) liveness() {
 // A reference phi must select both the native register and the
 // relocatable address from the same predecessor.
 func (l *layout) move(p, edge ssa.Value, arg func(ssa.Value) string) (dst, src string) {
-	from, to := arg(edge), arg(p)
+	to := arg(p)
+	var from, addr string
+	// A private scalar has no pointer register until a helper returns
+	// its address. Published cells already have a relocatable register.
+	if slot, ok := l.locals[edge]; ok {
+		from = "&" + slot.name() + "[0]"
+		addr = fmt.Sprintf("addrSSA{base:%d}", slot.id)
+	} else {
+		from = arg(edge)
+		addr = "a" + from
+	}
 	if _, ok := l.refs[p]; !ok {
 		return to, from
 	}
-	addr := "a" + from
 	if c, ok := edge.(*ssa.Const); ok && c.IsNil() {
 		addr = "addrSSA{base:nilSSA}"
 	}

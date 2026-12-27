@@ -54,6 +54,8 @@ func TestStudyFrameAllocs(t *testing.T) {
 		{"FramedCalls", "pick", 36},
 		{"ReturnElement", "pausedElement", 4},
 		{"ReturnMoved", "pausedElement", 36},
+		{"FreshCells", "freshCell", 9},
+		{"PublishCell", "freshCell", 28},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
