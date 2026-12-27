@@ -30,3 +30,34 @@ func checkShared(t *testing.T, setup func(*st.Scenario)) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestCaseLaneCallback(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		m, err := st.Compile(Callback)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Canonical == nil || m.Representative == nil ||
+			!m.Representative(m.Initial, 0) || m.Representative(m.Initial, 1) {
+			t.Fatal("expected interchangeable workers at entry")
+		}
+		// Once just one worker advances, either worker can run.
+		step := func(id int) st.ModelState {
+			label, _ := m.Offer(m.Initial, id)
+			return m.Resume(m.Initial, st.Choice{Actor: id, Label: label})
+		}
+		left, right := step(0), step(1)
+		if left == right || m.Canonical(left) != m.Canonical(right) ||
+			!m.Representative(left, 1) || !m.Representative(right, 1) {
+			t.Fatal("incorrect worker partition after entry")
+		}
+		got, err := m.Explore(st.Options{Symmetry: true, Compact: true, Audit: true})
+		if err != nil || !got.Complete || got.States != 20 || got.Steps != 30 || got.SymmetryDropped != "" {
+			t.Fatal(got, err)
+		}
+		got, err = m.Explore(st.Options{Exhaustive: true})
+		if err != nil || !got.Complete || got.Runs != 80 {
+			t.Fatal(got, err)
+		}
+	})
+}
