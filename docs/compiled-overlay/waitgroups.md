@@ -51,8 +51,12 @@ Three [model test setups](../../internal/ssac/testdata/fixed/waitcounts.txt)
 also deadlock with the default configuration. TestWaitReason leaves
 the counter at two. The direct and deferred calls in TestReplacedOperation
 each leave it at one. Those tests check the compiled counter, access
-mask and deadlock. The original tests use a detailed wait reason or
-a replacement for Done, which the fixed machine still lacks.
+mask and deadlock. The [wait graph](../../ssa_history.go) replays the
+path and reads the counter at each actor's final Wait gate. This counts
+later Done calls, including deferred ones. Ready waiters have no edge.
+The [grouped fixture](../../internal/ssac/testdata/fixed/waitgroups.txt)
+checks two counters and multiple waiters. The original TestWaitReason
+passes in the guarded package. Replacing Done remains unsupported.
 
 The [lostUpdate setup](../../internal/modeltest/memory_test.go) uses
 ordinary increments. The default model runs each increment in one

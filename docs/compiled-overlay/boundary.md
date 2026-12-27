@@ -253,6 +253,21 @@ and [channel wait histories](channels.md#causes-and-waits). Of these,
 rejection. All must pass their original assertions. A parent test
 that ran without the requested subtest cannot satisfy the inventory.
 
+At `0b8015fa`, the same 1,315 registrations took 142,325,620 bytes.
+All 79 selected invocations passed with both earlier runners disabled.
+Of these, 44 check ordinary success, 27 check a violation and eight
+check rejection. The [seeded searches](../../internal/modeltest/seeded_test.go)
+use three seeds with and without coverage. They serialize and restore
+the checkpoint after each successful path, compare the whole search
+order with an uninterrupted search and replay the failing schedule
+in native Go. These options change the search within one binary.
+The model configuration still uses its default values.
+
+The original TestWaitReason checks [outstanding WaitGroup counts](waitgroups.md).
+TestChannelHistory checks the expression at a receive. The overlay
+reads source text at build time using the physical position, keeping
+the logical file and line for the report.
+
 [History during replay](../../internal/ssac/testdata/boundary/history_test.go)
 also works for storage and checkpoint searches that use state IDs.
 Verification resolves history before wrapping Check and Terminal to
