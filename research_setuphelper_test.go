@@ -24,10 +24,11 @@ func TestFixedSetupHelperSSA(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Branch", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Branch"), 1, 1, 1, 1) })
 	t.Run("Receivers", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Receivers"), 15, 24, 10, 20) })
 	t.Run("Modes", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Modes"), 21, 32, 13, 31) })
 	for _, name := range []string{
-		"Mutable", "CapturedStore", "Recursive", "Branch", "Nil",
+		"Mutable", "CapturedStore", "Recursive", "Nil",
 		"Lookalike", "Closure", "Rebound", "ReboundInActor", "NilReceiver", "WrongReceiver",
 	} {
 		t.Run(name, func(t *testing.T) {

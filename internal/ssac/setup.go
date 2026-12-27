@@ -64,7 +64,7 @@ func (e *emitter) setup(invariant *ssa.Function) {
 			e.checks = append(e.checks, b)
 		}
 	}
-	s.run()
+	s.run(fn)
 	if e.groupSize != nil && e.lanes != nil {
 		fail(fn, e.lanes.at, "need fixed group size for lanes")
 	}
@@ -146,9 +146,11 @@ func (s *setup) charge(at ssa.Instruction, n int) {
 	}
 }
 
-func (s *setup) run() {
+// The root and each helper have their own control flow and values.
+// All of them consume the same expansion and storage budgets.
+func (s *setup) run(fn *ssa.Function) {
 	var pred *ssa.BasicBlock
-	block := s.root.Blocks[0]
+	block := fn.Blocks[0]
 	var incoming []ssa.Value
 	for {
 		ins := block.Instrs
