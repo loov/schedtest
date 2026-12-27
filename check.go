@@ -85,7 +85,9 @@ func checkMachine(t testing.TB, m Machine[ModelState], err error, opts Options) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.CompiledBlocks > 0 {
+	if compiledCheck != nil {
+		t.Log("schedtest: compiled SSA runner")
+	} else if m.CompiledBlocks > 0 {
 		t.Logf("schedtest: interpreted runner with %d compiled blocks", m.CompiledBlocks)
 	} else {
 		t.Log("schedtest: interpreted runner")

@@ -21,7 +21,7 @@ import (
 // setup, subtests and cleanup inside body. Package initialization and
 // code outside body run again in the child.
 //
-// This experimental boundary supports Check on local scenarios. An
+// This experimental boundary supports Check and Compile on local scenarios. An
 // unsupported scenario fails the test without using the interpreter.
 func RunTest(t *testing.T, body func(*testing.T)) {
 	t.Helper()
@@ -95,7 +95,13 @@ func RunTest(t *testing.T, body func(*testing.T)) {
 
 const boundaryResult = "SCHEDTEST_SSA_RESULT"
 
+type searchMethods interface {
+	Explore(Options) (Stats, error)
+	Explain(Options) string
+}
+
 var (
+	compiledSetup   func(func(*Scenario)) (Machine[ModelState], error)
 	boundaries      sync.Map
 	compiledCheck   func(testing.TB, func(*Scenario), Options) Stats
 	compiledPackage struct {

@@ -127,3 +127,69 @@ func TestInput(t *testing.T) {
 		}
 	})
 }
+
+func TestCompile(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		m, err := st.Compile(count)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var first st.Stats
+		for i := range 2 {
+			traces := 0
+			opts := st.Options{Trace: func([]st.Choice) { traces++ }}
+			got, err := m.Explore(opts)
+			if err != nil || !got.Complete || traces == 0 || i > 0 && got != first {
+				t.Fatal(got, err, traces)
+			}
+			first = got
+		}
+		if got, err := m.Explore(st.Options{Compact: true, Audit: true}); err != nil || got != first {
+			t.Fatal(got, err)
+		}
+		label, n := m.Offer(m.Initial, 0)
+		if n != 1 {
+			t.Fatal(label, n)
+		}
+		choice := st.Choice{Actor: 0, Label: label}
+		next := m.Resume(m.Initial, choice)
+		if next == m.Initial || m.Resume(m.Initial, choice) != next {
+			t.Fatal("unstable snapshot")
+		}
+		changed := m
+		changed.Check = func(s st.ModelState) error {
+			if s == next {
+				return st.Violation("observer")
+			}
+			return nil
+		}
+		if _, err := changed.Explore(st.Options{}); err == nil {
+			t.Fatal("missed observer")
+		}
+		if got, err := m.Explore(st.Options{}); err != nil || got != first {
+			t.Fatal(got, err)
+		}
+		if _, err := (st.ModelConfig{SharedMemory: true}).Compile(count); err == nil {
+			t.Fatal("lost model configuration")
+		}
+		for range 4 {
+			t.Run("parallel", func(t *testing.T) {
+				t.Parallel()
+				if m.Resume(m.Initial, choice) != next {
+					t.Fatal("unstable state ID")
+				}
+				if got, err := m.Explore(st.Options{}); err != nil || got != first {
+					t.Fatal(got, err)
+				}
+				edited := m
+				edited.Initial = next
+				if got, err := edited.Explore(st.Options{}); err != nil || got.Steps >= first.Steps {
+					t.Fatal(got, err)
+				}
+			})
+		}
+		if _, err := st.Compile(unsupported); err == nil {
+			t.Fatal("unsupported setup compiled")
+		}
+	})
+}

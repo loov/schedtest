@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// ModelState identifies an immutable snapshot on the interpreted runner.
+// ModelState identifies an immutable snapshot of a compiled scenario.
 type ModelState uint32
 
 // ModelMode controls how the interpreted runner stores and checks states.
@@ -109,6 +109,9 @@ func Compile(setup func(*Scenario)) (Machine[ModelState], error) {
 
 // Compile loads the source of a named or inline scenario.
 func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], error) {
+	if compiledSetup != nil && reflect.ValueOf(cfg).IsZero() {
+		return compiledSetup(setup)
+	}
 	m, err := cfg.compile(setup, nil)
 	if err == nil {
 		m.native = nativeRunner(m.model, cfg.replacementNames(), setup, nil)

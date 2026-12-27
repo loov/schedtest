@@ -3,28 +3,43 @@
 package schedtest
 
 import (
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sync"
 	"testing"
 )
 
 // The private build tag makes the registration API visible only to
 // generated test files. All registrations finish before tests start.
 type compiledSite struct {
-	search func(testing.TB, Options) Stats
-	reason string
+	compile func() Machine[ModelState]
+	search  func(testing.TB, Options) Stats
+	reason  string
 }
 
 var compiledSites = map[literalSite]compiledSite{}
 
-func init() { compiledCheck = checkCompiled }
+func init() {
+	compiledCheck = checkCompiled
+	compiledSetup = func(setup func(*Scenario)) (Machine[ModelState], error) {
+		site, err := lookupCompiled(setup)
+		if err != nil {
+			return Machine[ModelState]{}, err
+		}
+		return site.compile(), nil
+	}
+}
 
 func RegisterSSA[S comparable](file string, line int, build func() Machine[S]) {
-	addSite(file, line, compiledSite{search: func(t testing.TB, opts Options) Stats {
-		t.Helper()
-		return build().Search(t, opts)
-	}})
+	addSite(file, line, compiledSite{
+		compile: func() Machine[ModelState] { return compiledView(build()) },
+		search: func(t testing.TB, opts Options) Stats {
+			t.Helper()
+			return build().Search(t, opts)
+		},
+	})
 }
 
 func RejectSSA(file string, line int, reason string) {
@@ -41,22 +56,93 @@ func addSite(file string, line int, s compiledSite) {
 
 func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
-	if setup == nil {
-		t.Fatal("schedtest: missing scenario")
-	}
-	fn := runtime.FuncForPC(reflect.ValueOf(setup).Pointer())
-	file, line := fn.FileLine(fn.Entry())
-	site, ok := compiledSites[literalSite{filepath.Clean(file), line, 1}]
-	if !ok {
-		t.Fatalf("schedtest: %s:%d: no compiled scenario", file, line)
-	}
-	if site.search == nil {
-		t.Fatalf("schedtest: %s:%d: %s", file, line, site.reason)
+	site, err := lookupCompiled(setup)
+	if err != nil {
+		t.Fatal(err)
 	}
 	t.Log("schedtest: compiled SSA runner")
 	return site.search(t, opts)
 }
 
+func lookupCompiled(setup func(*Scenario)) (compiledSite, error) {
+	if setup == nil {
+		return compiledSite{}, fmt.Errorf("schedtest: missing scenario")
+	}
+	fn := runtime.FuncForPC(reflect.ValueOf(setup).Pointer())
+	file, line := fn.FileLine(fn.Entry())
+	site, ok := compiledSites[literalSite{filepath.Clean(file), line, 1}]
+	if !ok {
+		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: no compiled scenario", file, line)
+	}
+	if site.search == nil {
+		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: %s", file, line, site.reason)
+	}
+	return site, nil
+}
+
 type StudyPanic = modelPanic
 
 func NewStudyPanic(text, typ string) StudyPanic { return modelPanic{Fault(text), typ} }
+
+type compiledExecution struct {
+	typed searchMethods
+}
+
+// A user can replace any public Machine callback or start from a
+// different state. Only bypass the ID view if the machine is intact.
+// Keep checkpoints on the ID view throughout a resumed campaign.
+func (m *Machine[S]) directSearch(opts Options) searchMethods {
+	if m.execution.typed != nil && opts.Checkpoint == nil && m.bound == m.built.bound && m.unchanged(m.built, inWalk|searchOnly) {
+		return m.execution.typed
+	}
+	return nil
+}
+
+// Compile returns a Machine[ModelState]. Keep typed states behind
+// stable IDs only when a caller steps manually or edits the machine.
+// Ordinary searches still work entirely on the generated value type.
+func compiledView[S comparable](src Machine[S]) Machine[ModelState] {
+	m := newModelMachine(src.Actors)
+	var mu sync.Mutex
+	states := []S{src.Initial}
+	ids := map[S]ModelState{src.Initial: 0}
+	load := func(id ModelState) S {
+		mu.Lock()
+		defer mu.Unlock()
+		return states[id]
+	}
+	save := func(s S) ModelState {
+		mu.Lock()
+		defer mu.Unlock()
+		if id, ok := ids[s]; ok {
+			return id
+		}
+		id := ModelState(len(states))
+		if int(id) != len(states) {
+			panic(limitation("compiled state ID limit exceeded"))
+		}
+		ids[s] = id
+		states = append(states, s)
+		return id
+	}
+	m.Offer = func(id ModelState, a int) (string, int) { return src.Offer(load(id), a) }
+	m.Resume = func(id ModelState, c Choice) ModelState { return save(src.Resume(load(id), c)) }
+	m.Access = func(id ModelState, a int) Access { return src.Access(load(id), a) }
+	m.Site = func(id ModelState, a int) string { return src.Site(load(id), a) }
+	if src.Check != nil {
+		m.Check = func(id ModelState) error { return src.Check(load(id)) }
+	}
+	if src.Terminal != nil {
+		m.Terminal = func(id ModelState) error { return src.Terminal(load(id)) }
+	}
+	if src.Canonical != nil {
+		m.Canonical = func(id ModelState) ModelState { return save(src.Canonical(load(id))) }
+	}
+	if src.Representative != nil {
+		m.Representative = func(id ModelState, a int) bool { return src.Representative(load(id), a) }
+	}
+	m.execution.typed = src
+	original := m
+	m.built = &original
+	return m
+}

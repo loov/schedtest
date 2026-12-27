@@ -107,8 +107,9 @@ type Machine[Snapshot comparable] struct {
 	// it.
 	CompiledBlocks int
 
-	model *program
-	goals []goal[Snapshot]
+	execution compiledExecution
+	model     *program
+	goals     []goal[Snapshot]
 	// reached holds the witnesses of an earlier search with a reduction.
 	reached []Witness
 	native  replayFunc
@@ -210,6 +211,9 @@ type traversal[S comparable] struct {
 // that differ, Explore repeats the search without it. Trace can see both
 // attempts. OnCover gets each witness once, after the final search.
 func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
+	if direct := m.directSearch(opts); direct != nil {
+		return direct.Explore(opts)
+	}
 	opts.defaults()
 	if opts.Auto {
 		m.selectMode(&opts)

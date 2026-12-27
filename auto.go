@@ -8,6 +8,9 @@ import (
 
 // Explain describes the engine and optimization selected for these options.
 func (m Machine[Snapshot]) Explain(o Options) string {
+	if direct := m.directSearch(o); direct != nil {
+		return direct.Explain(o)
+	}
 	o.defaults()
 	mode := m.selectMode(&o)
 	if err := m.validate(o); err != nil {
