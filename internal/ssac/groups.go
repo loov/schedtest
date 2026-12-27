@@ -65,10 +65,25 @@ func (e *emitter) frames() {
 		}
 	}
 	e.line("type wordSSA = %s", word(limit))
-	e.line("type addrSSA struct{base,off wordSSA}; type sliceSSA struct{addrSSA;n,limit wordSSA}")
+	e.line("type addrSSA struct{base,off wordSSA}; type sliceSSA struct{addr addrSSA;n,limit wordSSA}")
 	if e.edges {
 		e.edgeCode(nilID)
 	}
+}
+
+// Use explicit field names for the frame and slice address. When a
+// package contains several machines the overlay renames their types,
+// which would also change the names of embedded fields.
+func (b *body) frame(index string) string {
+	name := fmt.Sprintf("Actors%s[%s]", b.suffix, index)
+	if b.own != nil {
+		name += ".frame"
+	}
+	return name
+}
+
+func (b *body) actorFrame() string {
+	return b.frame(fmt.Sprintf("id-%d", b.first))
 }
 
 func (e *emitter) roots(b *body) string {
@@ -121,7 +136,7 @@ func (e *emitter) dispatch(collection uint64) {
 	if e.canBlock() {
 		e.line("func terminalSSA(s *worldSSA)error{")
 		for _, b := range e.groups {
-			e.line("for i:=range s.Actors%s {if s.Actors%s[i].PC>=0{return st.Deadlock(i+%d)}}", b.suffix, b.suffix, b.first)
+			e.line("for i:=range s.Actors%s {if s.%s.PC>=0{return st.Deadlock(i+%d)}}", b.suffix, b.frame("i"), b.first)
 		}
 		e.line("return nil}")
 	}
@@ -132,7 +147,7 @@ func (e *emitter) dispatch(collection uint64) {
 	e.line("}")
 	e.line("func offerSSA(s *worldSSA,id int)(string,int){")
 	e.byGroup("id", func(b *body) {
-		e.line("switch s.Actors%s[id-%d].PC{case 0:return labelsSSA[id],1", b.suffix, b.first)
+		e.line("switch s.%s.PC{case 0:return labelsSSA[id],1", b.actorFrame())
 		for _, g := range b.gates[1:] {
 			if op := b.cond[g.at]; op != nil {
 				e.offerCond(g, op)
@@ -143,7 +158,7 @@ func (e *emitter) dispatch(collection uint64) {
 			} else if g.comm != nil {
 				e.line("case %d:return channelOfferSSA(s,id)", g.pc)
 			} else if g.choices != nil {
-				e.line("case %d:return %q,s.Actors%s[id-%d].Choices", g.pc, g.label, b.suffix, b.first)
+				e.line("case %d:return %q,s.%s.Choices", g.pc, g.label, b.actorFrame())
 			} else {
 				e.line("case %d:return %q,%d", g.pc, g.label, g.variants)
 			}
@@ -153,7 +168,7 @@ func (e *emitter) dispatch(collection uint64) {
 	e.line("return \"\",0}")
 	e.line("func siteSSA(s worldSSA,id int)string{")
 	e.byGroup("id", func(b *body) {
-		e.line("switch s.Actors%s[id-%d].PC{case 0:return labelsSSA[id]+%q", b.suffix, b.first, " ./"+b.site)
+		e.line("switch s.%s.PC{case 0:return labelsSSA[id]+%q", b.actorFrame(), " ./"+b.site)
 		for _, g := range b.gates[1:] {
 			e.line("case %d:return labelsSSA[id]+%q", g.pc, " ./"+site(b.fn, g.at.Pos()))
 		}
@@ -165,7 +180,7 @@ func (e *emitter) dispatch(collection uint64) {
 	// buffer stays empty. Keep channel dependencies conservative.
 	if !e.panics && !e.assertions && len(e.channels) == 0 && (len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0) {
 		e.byGroup("id", func(b *body) {
-			e.line("switch s.Actors%s[id-%d].PC{", b.suffix, b.first)
+			e.line("switch s.%s.PC{", b.actorFrame())
 			for _, g := range b.gates {
 				e.line("case %d:return st.Access{Read:%d,Write:%d}", g.pc, g.read|collection, g.write|collection)
 			}

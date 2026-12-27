@@ -461,7 +461,7 @@ func (e *emitter) laneCode() {
 	}
 	// Reset only the continuation on a pause or return. The slot
 	// survives until the actor explicitly overwrites it.
-	e.line("type laneSSA struct{frame%sSSA", b.suffix)
+	e.line("type laneSSA struct{frame frame%sSSA", b.suffix)
 	for i, t := range l.slots {
 		e.line("Slot%d %s", i, t)
 	}
@@ -478,12 +478,12 @@ func (e *emitter) laneCode() {
 		}
 	}
 	e.line("a,b:=s.Actors%s[i],s.Actors%s[j]", b.suffix, b.suffix)
-	compare("a.PC", "b.PC", types.Typ[types.Int])
+	compare("a.frame.PC", "b.frame.PC", types.Typ[types.Int])
 	if b.varCount {
-		compare("a.Choices", "b.Choices", types.Typ[types.Int])
+		compare("a.frame.Choices", "b.frame.Choices", types.Typ[types.Int])
 	}
 	for _, v := range b.saved {
-		compare("a."+b.names[v], "b."+b.names[v], v.Type())
+		compare("a.frame."+b.names[v], "b.frame."+b.names[v], v.Type())
 	}
 	for i, t := range l.slots {
 		compare(fmt.Sprintf("a.Slot%d", i), fmt.Sprintf("b.Slot%d", i), t)

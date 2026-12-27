@@ -52,7 +52,7 @@ func (e *emitter) collect() uint64 {
 	roots := func(matches func(origins) bool) {
 		move := func(name string, slice bool) {
 			if slice {
-				name += ".addrSSA"
+				name += ".addr"
 			}
 			e.line("move(&%s)", name)
 		}
@@ -79,7 +79,7 @@ func (e *emitter) collect() uint64 {
 						var pcs []string
 						for _, g := range b.gates {
 							if slices.Contains(g.live, v) {
-								pcs = append(pcs, fmt.Sprintf("s.Actors%s[i].PC==%d", b.suffix, g.pc))
+								pcs = append(pcs, fmt.Sprintf("s.%s.PC==%d", b.frame("i"), g.pc))
 							}
 						}
 						e.line("if %s{", strings.Join(pcs, "||"))

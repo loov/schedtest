@@ -34,10 +34,10 @@ func TestCompiled(t *testing.T) {
 			t.Fatal(s, w)
 		}
 		if owner := w.links[0]; owner != 0 {
-			if s.W2.base != 3 || s.W2.n != 2 {
+			if s.W2.addr.base != 3 || s.W2.n != 2 {
 				t.Fatal(s, w)
 			}
-			p, q := s.W3[s.W2.off], s.W3[s.W2.off+1]
+			p, q := s.W3[s.W2.addr.off], s.W3[s.W2.addr.off+1]
 			if p != q || p.base != 6 || s.W5[p.off] != w.values[owner] {
 				t.Fatal(s, w)
 			}

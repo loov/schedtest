@@ -53,13 +53,13 @@ func TestCompiled(t *testing.T) {
 				t.Fatal(s, w)
 			}
 		}
-		check(s.W2.addrSSA, w.current)
+		check(s.W2.addr, w.current)
 		if w.pc[0] == 1 {
 			check(s.Roots.G0[0].r1, w.saved)
 		}
 		for i := 1; i < 3; i++ {
 			if w.pc[i] == 2 {
-				check(s.Roots.G1[i-1].r2.addrSSA, i)
+				check(s.Roots.G1[i-1].r2.addr, i)
 			}
 		}
 		if live*2 != s.W4 || live == 2 && owners[0] == owners[1] {

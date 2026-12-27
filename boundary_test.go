@@ -72,10 +72,10 @@ func TestChildFilter(t *testing.T) {
 	}
 }
 
-func TestRunTestExternal(t *testing.T) {
+func guardBoundary(t *testing.T, edits map[string]string) {
+	t.Helper()
 	// Keep the runner traps in both builds, even though the second
 	// go command also needs its own overlay for the generated files.
-	edits := map[string]string{}
 	guardRunners(t, edits)
 	data, err := json.Marshal(map[string]any{"Replace": edits})
 	if err != nil {
@@ -84,6 +84,10 @@ func TestRunTestExternal(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "overlay.json")
 	studyWrite(t, path, data)
 	t.Setenv("GOFLAGS", os.Getenv("GOFLAGS")+" \"-overlay="+path+"\"")
+}
+
+func TestRunTestExternal(t *testing.T) {
+	guardBoundary(t, map[string]string{})
 	out, err := testBoundary(t, "-tags=boundarytag", "-run", "^Test(External|Tagged|Compile|RuntimeChoices)$", ".")
 	if err != nil || strings.Count(out, "schedtest: compiled SSA runner") != 4 {
 		t.Fatal(err, out)
@@ -179,5 +183,25 @@ func TestBoundaryCacheEntry(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Run the original mutation tests through one boundary, including the
+// table's dynamic selection of a different setup in each subtest.
+func TestRunTestMutations(t *testing.T) {
+	const dir = "internal/modeltest"
+	target, err := filepath.Abs(dir + "/compiled_mutations_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := filepath.Abs("internal/ssac/testdata/fixed/mutations.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guardBoundary(t, map[string]string{target: source})
+	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
+	out := studyRun(t, dir, "go", "test", "-count=1", "-v", "-run", "^TestCompiledMutations$", ".")
+	if strings.Count(out, "--- PASS: TestCompiledMutations/") != 5 {
+		t.Fatal(out)
 	}
 }

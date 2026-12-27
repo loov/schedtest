@@ -31,7 +31,7 @@ func TestCompiled(t *testing.T) {
 			t.Fatal(s, w)
 		}
 		if w.current > 0 {
-			if h.base != 3 || [3]int(s.W3[h.off:h.off+3]) != w.data[w.current] {
+			if h.addr.base != 3 || [3]int(s.W3[h.addr.off:h.addr.off+3]) != w.data[w.current] {
 				t.Fatal(s, w)
 			}
 		}

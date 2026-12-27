@@ -18,7 +18,7 @@ func TestCompiled(t *testing.T) {
 		label, _ := m.Offer(s, id)
 		s = m.Resume(s, st.Choice{Label: label, Actor: id})
 	}
-	if s.W1 != 8 || s.W2.limit != 2 || s.W3[s.W2.off] != 2 {
+	if s.W1 != 8 || s.W2.limit != 2 || s.W3[s.W2.addr.off] != 2 {
 		t.Fatal(s)
 	}
 }

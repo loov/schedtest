@@ -27,10 +27,10 @@ func TestCompiled(t *testing.T) {
 	var walk func(worldSSA, state)
 	walk = func(s worldSSA, w state) {
 		h := s.W1
-		if h.addrSSA != s.W2 || int(h.n) != w.length[w.current] {
+		if h.addr != s.W2 || int(h.n) != w.length[w.current] {
 			t.Fatal(s, w)
 		}
-		if w.current != 0 && (h.base != 3 || h.limit != 3 || s.W3[h.off] != w.value[w.current]) {
+		if w.current != 0 && (h.addr.base != 3 || h.limit != 3 || s.W3[h.addr.off] != w.value[w.current]) {
 			t.Fatal(s, w)
 		}
 		if w.pc == [2]int{4, 4} {

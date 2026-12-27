@@ -14,7 +14,7 @@ func TestCompiled(t *testing.T) {
 	for _, label := range []string{"writer", "again", "observe"} {
 		s = m.Resume(s, st.Choice{Label: label})
 	}
-	if s.W1 != 437 || s.W2.base == s.W3.base || s.W3.off != 1 {
+	if s.W1 != 437 || s.W2.addr.base == s.W3.addr.base || s.W3.addr.off != 1 {
 		t.Fatal(s)
 	}
 }

@@ -363,7 +363,7 @@ func (l *layout) decode(e *emitter, v ssa.Value, name, saved string) {
 	}
 	_, slice := v.Type().Underlying().(*types.Slice)
 	if slice {
-		e.line("a%s=%s.addrSSA", name, saved)
+		e.line("a%s=%s.addr", name, saved)
 	} else {
 		e.line("a%s=%s", name, saved)
 	}

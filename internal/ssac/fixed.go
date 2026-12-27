@@ -611,7 +611,7 @@ func (e *emitter) lower(b *body) {
 	fn, actor := b.fn, b.end != 0
 	l, gates, vals, names := b.layout, b.gates, b.vals, b.names
 	if b.own != nil {
-		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){ row:=&s.Actors%s[c.Actor-%d];f:=&row.frame%sSSA", e.resumeName(b), b.suffix, b.first, b.suffix)
+		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){ row:=&s.Actors%s[c.Actor-%d];f:=&row.frame", e.resumeName(b), b.suffix, b.first)
 	} else if actor {
 		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){ f:=&s.Actors%s[c.Actor-%d]", e.resumeName(b), b.suffix, b.first)
 	} else {
@@ -1014,7 +1014,7 @@ func (e *emitter) machine() {
 		e.line(`if activeSSA<1 || activeSSA>%d {return st.Machine[worldSSA]{},fmt.Errorf("%%s: group size %%d outside 1..%d",%q,activeSSA)}`, b.end-b.first, b.end-b.first, b.site)
 		e.line("m.Actors=%d+activeSSA", b.first)
 		// Inactive slots must look finished to terminal checks.
-		e.line("for i:=activeSSA;i<len(m.Initial.Actors%s);i++{m.Initial.Actors%s[i].PC=-1}", b.suffix, b.suffix)
+		e.line("for i:=activeSSA;i<len(m.Initial.Actors%s);i++{m.Initial.%s.PC=-1}", b.suffix, b.frame("i"))
 	}
 	if l := e.lanes; l != nil {
 		for _, init := range l.initial {
