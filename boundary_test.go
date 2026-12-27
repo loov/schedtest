@@ -124,3 +124,10 @@ func TestRunTestInputs(t *testing.T) {
 		t.Fatal("stale child result", err, out)
 	}
 }
+
+func TestRunTestExternalOnly(t *testing.T) {
+	out, err := testBoundary(t, "-trimpath", "./external")
+	if err != nil || !strings.Contains(out, "schedtest: compiled SSA runner") {
+		t.Fatal(err, out)
+	}
+}

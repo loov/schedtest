@@ -47,11 +47,15 @@ func RejectSSA(file string, line int, reason string) {
 }
 
 func addSite(file string, line int, s compiledSite) {
-	key := literalSite{filepath.Join(startDir, file), line, 1}
-	if _, duplicate := compiledSites[key]; duplicate {
-		s = compiledSite{reason: "put each scenario on its own line"}
+	// With -trimpath, FileLine reports an import path instead of
+	// the package directory. Preserve the package in either key.
+	for _, source := range []string{file, filepath.Join(startDir, filepath.Base(file))} {
+		key := literalSite{source, line, 1}
+		if _, duplicate := compiledSites[key]; duplicate {
+			s = compiledSite{reason: "put each scenario on its own line"}
+		}
+		compiledSites[key] = s
 	}
-	compiledSites[key] = s
 }
 
 func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {

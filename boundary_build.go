@@ -57,7 +57,13 @@ func buildBoundary(ctx context.Context, dir string) ([]byte, error) {
 		return nil, err
 	}
 	files := map[string]string{}
-	for _, tests := range [][]string{meta.TestGoFiles, meta.XTestGoFiles} {
+	// A package with external tests alone can still declare a setup
+	// in its ordinary files.
+	local := meta.TestGoFiles
+	if len(local) == 0 {
+		local = meta.GoFiles
+	}
+	for _, tests := range [][]string{local, meta.XTestGoFiles} {
 		if len(tests) == 0 {
 			continue
 		}
@@ -69,7 +75,7 @@ func buildBoundary(ctx context.Context, dir string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := boundaryFiles(pkg, meta.Dir, dir, files); err != nil {
+		if err := boundaryFiles(pkg, meta, dir, files); err != nil {
 			return nil, err
 		}
 	}
@@ -82,7 +88,7 @@ func buildBoundary(ctx context.Context, dir string) ([]byte, error) {
 
 // Discover the package without executing tests. Keep rejections with
 // their sites so an unrelated unsupported setup cannot fail this test.
-func boundaryFiles(pkg *ssa.Package, base, dir string, files map[string]string) error {
+func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string) error {
 	programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
 	defer programScopes.Delete(pkg.Prog)
 	var roots []*ssa.Function
@@ -97,7 +103,7 @@ func boundaryFiles(pkg *ssa.Package, base, dir string, files map[string]string) 
 		if !pos.IsValid() {
 			continue
 		}
-		file := filepath.Base(pos.Filename)
+		file := filepath.Join(meta.ImportPath, filepath.Base(pos.Filename))
 		n := len(files)
 		src, err := boundaryCode(fn)
 		if err != nil {
@@ -114,7 +120,7 @@ func boundaryFiles(pkg *ssa.Package, base, dir string, files map[string]string) 
 		if err := os.WriteFile(path, src, 0600); err != nil {
 			return err
 		}
-		files[filepath.Join(base, name)] = path
+		files[filepath.Join(meta.Dir, name)] = path
 	}
 	return nil
 }

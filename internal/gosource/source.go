@@ -803,6 +803,11 @@ func (b Build) TestBinary(dir, out, overlay, tag string, files map[string]string
 		return err
 	}
 	flags := b.flags(env)
+	for _, s := range settings() {
+		if s.Key == "-trimpath" && s.Value == "true" {
+			flags = append(flags, "-trimpath")
+		}
+	}
 	if tags, ok := flagValue(flags, "tags"); ok && tags != "" {
 		tag = tags + "," + tag
 	}
