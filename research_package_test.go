@@ -134,6 +134,14 @@ func TestStudyFixedPackage(t *testing.T) {
 	run("checkpoint-recompiled", "TestCheckpointRecompiled", "default,Checkpoint,MaxRuns=1", "", "expected-rejection")
 	// Select one original table row per invocation. A missing row
 	// must fail even when the parent test and its other rows pass.
+	for _, seed := range []int64{7, 43, -1} {
+		for _, coverage := range []bool{false, true} {
+			input := fmt.Sprintf("seed=%d", seed)
+			name := fmt.Sprintf("TestSeededCheckpoint/%s/coverage=%t", input, coverage)
+			config := fmt.Sprintf("default,Exhaustive,Coverage=%t,Checkpoint,MaxRuns=1", coverage)
+			run("seeded-checkpoint", name, config, input, "expected-violation")
+		}
+	}
 	for _, row := range []string{"value_first", "address_first"} {
 		run("global-address", "TestGlobalAddressOrder/"+row, "default", row, "pass")
 	}
