@@ -14,13 +14,43 @@ func TestFixedCallsSSA(t *testing.T) {
 	}{
 		{"Multi", 20, 23, 4, 4},
 		{"Ignored", 19, 25, 7, 8},
+		{"BranchCalls", 101, 164, 67, 428},
+		{"BranchLoop", 10, 13, 4, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all) })
 	}
-	for _, name := range []string{"PointerResult"} {
+	t.Run("NestedBranches", func(t *testing.T) {
+		// pick no longer needs its input at the commit step. At the
+		// second iteration, 1+2 and 3+0 have the same continuation.
+		checkFixedGraphMerges(t, dir, pkg.Func("NestedBranches"), 34, 46, 13, 16, 4)
+	})
+	for _, name := range []string{"PointerResult", "UnboundedCall", "LargeCall", "ConditionalDefer"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "calls.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+}
+
+func TestFixedModelCallsSSA(t *testing.T) {
+	const dir = "internal/modeltest"
+	pkg := studyPackage(t, dir)
+	t.Run("IntegralConstants", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("TestIntegralConstants").AnonFuncs[0], 1, 1, 1, 1)
+	})
+	for _, tc := range []struct {
+		name  string
+		setup int
+	}{
+		{"TestContractSharedMemory", 0},
+		{"TestLockStateReductions", 9},
+		{"TestSnapshotHistory", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := pkg.Func(tc.name).AnonFuncs[tc.setup]
+			if _, err := studyFixed(fn); err == nil || !strings.Contains(err.Error(), "unsupported modeled helper") {
+				t.Fatalf("missing modeled call diagnostic: %v", err)
 			}
 		})
 	}

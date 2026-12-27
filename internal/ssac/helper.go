@@ -8,7 +8,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Expand straight-line calls before choosing program counters. Each call
+// Expand local calls before choosing program counters. Each call
 // gets distinct registers, even when two closures use the same method
 // with different receivers. Leave the program and its use lists intact.
 type expansion struct {
@@ -16,23 +16,19 @@ type expansion struct {
 	e           *emitter
 	depth, work int
 	block       *ssa.BasicBlock
+	startAt     int
 	tuples      map[*ssa.Call][]ssa.Value
 }
 
 func (e *emitter) expand(b *body) {
 	b.elided = make(map[*ssa.BasicBlock]int)
-	b.instrs = make(map[*ssa.BasicBlock][]ssa.Instruction)
+	b.merges = make(map[*ssa.BasicBlock][]*returnSlot)
 	b.results = make(map[ssa.Value]ssa.Value)
-	b.localDefers = make(map[*ssa.RunDefers]int)
+	b.scope = make(map[ssa.Instruction]*ssa.Call)
 	p := expansion{body: b, e: e, tuples: map[*ssa.Call][]ssa.Value{}}
-	for _, block := range b.blocks {
-		p.block = block
-		start := len(b.code)
-		for _, ins := range block.Instrs {
-			p.emit(ins)
-		}
-		b.instrs[block] = b.code[start:len(b.code):len(b.code)]
-	}
+	g := order(b.fn, len(e.mutexes) > 0 && emptyRecovery(b.fn))
+	b.entry = g.first
+	p.walk(g, p.emit)
 }
 
 func (p *expansion) emit(ins ssa.Instruction) {
@@ -101,6 +97,11 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 	if decl.Pkg != p.e.root.Pkg || fn.Parent() != nil || len(fn.FreeVars) != 0 || len(fn.Params) != len(call.Call.Args) {
 		return false
 	}
+	// A local contract stub may look exactly like a constant leaf.
+	// Never substitute its native result for the modeled operation.
+	if p.e.intrinsic == nil || p.e.intrinsic(fn) {
+		fail(p.fn, call, "unsupported modeled helper")
+	}
 	bound := false
 	for _, arg := range call.Call.Args {
 		if scalar(arg.Type()) {
@@ -112,24 +113,20 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 		}
 		bound = true
 	}
-	return bound
+	return bound || !p.e.leaf(fn)
 }
 
 func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
-	if len(fn.Blocks) != 1 && !(len(fn.Blocks) == 2 && fn.Blocks[1] == fn.Recover && emptyRecovery(fn)) {
-		fail(p.fn, call, "need a straight-line helper")
-	}
-	body := fn.Blocks[0].Instrs
-	ret, ok := body[len(body)-1].(*ssa.Return)
-	if !ok {
-		fail(p.fn, call, "need a returning helper")
-	}
-	for _, v := range ret.Results {
-		if !scalar(v.Type()) {
+	for i := range fn.Signature.Results().Len() {
+		if !scalar(fn.Signature.Results().At(i).Type()) {
 			fail(p.fn, call, "need scalar helper results")
 		}
 	}
-	p.work += len(body)
+	cells := resultCells(fn)
+	g := order(fn, len(p.e.mutexes) > 0)
+	for _, block := range g.blocks {
+		p.work += len(block.Instrs)
+	}
 	if p.depth >= 32 || p.work > 1<<16 {
 		fail(p.fn, call, "helper expansion exceeds budget")
 	}
@@ -152,12 +149,35 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		fail(fn, call, "unbound helper operand")
 		return nil
 	}
-	pending := 0
-	for _, ins := range body[:len(body)-1] {
+	stores := map[ssa.Value]*ssa.Store{}
+	var phis []*ssa.Phi
+	emit := func(ins ssa.Instruction) {
 		var copyIns ssa.Instruction
 		switch x := ins.(type) {
 		case *ssa.DebugRef:
-			continue
+			return
+		case *ssa.Phi:
+			if !scalar(x.Type()) {
+				fail(fn, x, "non-scalar helper phi")
+			}
+			c := *x
+			c.Edges = slices.Clone(x.Edges)
+			phis = append(phis, &c)
+			args[x] = &c
+			p.emit(&c)
+			return
+		case *ssa.Jump:
+			c := *x
+			copyIns = &c
+		case *ssa.If:
+			c := *x
+			copyIns = &c
+		case *ssa.Alloc:
+			if !cells[x] {
+				fail(fn, x, "unsupported helper allocation")
+			}
+			p.elided[p.block]++
+			return
 		case *ssa.Extract:
 			c := *x
 			copyIns = &c
@@ -165,6 +185,15 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.UnOp:
+			if cell, ok := x.X.(*ssa.Alloc); ok && cells[cell] {
+				store := stores[cell]
+				if store == nil || store.Block() != x.Block() {
+					fail(fn, x, "need a local assignment before loading a result")
+				}
+				args[x] = subst(store.Val)
+				p.elided[p.block]++
+				return
+			}
 			if !scalar(x.Type()) || x.Op == token.ARROW {
 				fail(fn, x, "unsupported helper load")
 			}
@@ -188,6 +217,11 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.Store:
+			if cell, ok := x.Addr.(*ssa.Alloc); ok && cells[cell] {
+				stores[cell] = x
+				p.elided[p.block]++
+				return
+			}
 			if !scalar(x.Val.Type()) {
 				fail(fn, x, "non-scalar helper store")
 			}
@@ -201,12 +235,11 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			c.Call.Args = slices.Clone(x.Call.Args)
 			copyIns = &c
-			pending++
+			p.scope[copyIns] = call
 		case *ssa.RunDefers:
 			c := *x
 			copyIns = &c
-			p.localDefers[&c] = pending
-			pending = 0
+			p.scope[copyIns] = call
 		default:
 			fail(fn, ins, "unsupported helper instruction")
 		}
@@ -218,24 +251,42 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		}
 		p.emit(copyIns)
 	}
-	if pending != 0 {
-		fail(fn, ret, "unrun helper defers")
+	var results []ssa.Value
+	if len(g.blocks) == 1 {
+		body := g.blocks[0].Instrs
+		ret, ok := body[len(body)-1].(*ssa.Return)
+		if !ok {
+			fail(p.fn, call, "need a returning helper")
+		}
+		for _, ins := range body[:len(body)-1] {
+			emit(ins)
+		}
+		for _, v := range ret.Results {
+			results = append(results, subst(v))
+		}
+		// Keep charging returns and removed calls against the loop budget.
+		p.elided[p.block] += 2
+		if len(results) == 1 {
+			p.elided[p.block]--
+		}
+	} else {
+		results = p.branch(call, g, emit, subst)
+	}
+	// A back edge can name a register defined later in this call.
+	for _, phi := range phis {
+		for i, v := range phi.Edges {
+			phi.Edges[i] = subst(v)
+		}
 	}
 	p.depth--
-	// Keep charging returns and removed calls against the loop budget.
-	p.elided[p.block] += 2
-	switch len(ret.Results) {
+	switch len(results) {
 	case 0:
 	case 1:
-		p.elided[p.block]--
-		// Keep the original result identity as a scalar assignment.
-		p.results[call] = subst(ret.Results[0])
+		p.results[call] = results[0]
 		p.code = append(p.code, call)
 	default:
 		// Each Extract takes its value from this invocation. The
 		// tuple itself needs no storage, even across a suspension.
-		for _, v := range ret.Results {
-			p.tuples[call] = append(p.tuples[call], subst(v))
-		}
+		p.tuples[call] = results
 	}
 }

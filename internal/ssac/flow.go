@@ -19,35 +19,6 @@ func emptyRecovery(fn *ssa.Function) bool {
 // Use reverse postorder for forward joins. Only scalar phis can carry
 // values around a loop, so reference layouts still use a single pass.
 func (e *emitter) flow(b *body) {
-	if len(b.fn.Blocks) == 0 {
-		fail(b.fn, nil, "missing body")
-	}
-	seen := map[*ssa.BasicBlock]bool{}
-	var visit func(*ssa.BasicBlock)
-	visit = func(block *ssa.BasicBlock) {
-		seen[block] = false
-		for _, next := range block.Succs {
-			done, ok := seen[next]
-			if !ok {
-				visit(next)
-			} else if !done {
-				b.loops = append(b.loops, backEdge{block, next})
-			}
-		}
-		seen[block] = true
-		b.blocks = append(b.blocks, block)
-	}
-	visit(b.fn.Blocks[0])
-	// A function with defer has an extra recovery block outside
-	// normal control flow. Direct deferred Unlock cannot recover.
-	reachable := len(b.fn.Blocks)
-	if len(e.mutexes) > 0 && emptyRecovery(b.fn) {
-		reachable--
-	}
-	if len(b.blocks) != reachable {
-		fail(b.fn, nil, "unreachable block")
-	}
-	slices.Reverse(b.blocks)
 	e.expand(b)
 	e.planChannels(b)
 	e.planActorCalls(b)
@@ -76,6 +47,9 @@ func (b *body) liveness() {
 			for _, next := range block.Succs {
 				maps.Copy(live, entry[next])
 				pred := slices.Index(next.Preds, block)
+				for _, slot := range b.merges[next] {
+					live[slot.inputs[pred]] = true
+				}
 				for _, ins := range next.Instrs {
 					p, ok := ins.(*ssa.Phi)
 					if !ok {
@@ -84,7 +58,7 @@ func (b *body) liveness() {
 					live[p.Edges[pred]] = true
 				}
 			}
-			for _, ins := range slices.Backward(b.instrs[block]) {
+			for _, ins := range slices.Backward(block.Instrs) {
 				if b.omit[ins] {
 					continue
 				}
@@ -129,6 +103,9 @@ func (b *body) liveness() {
 						live[*v] = true
 					}
 				}
+			}
+			for _, slot := range b.merges[block] {
+				delete(live, slot)
 			}
 			if len(live) != len(entry[block]) {
 				changed = true

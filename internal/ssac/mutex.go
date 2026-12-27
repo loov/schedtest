@@ -73,11 +73,15 @@ func (e *emitter) planMutexes(b *body) {
 	exit := map[*ssa.BasicBlock]map[int]bool{}
 	// A single sequence per block makes the defer stack implicit
 	// in the program counter, even when a lock spans a pause.
-	stacks := map[*ssa.BasicBlock][]int{}
+	type pending struct {
+		field int
+		owner *ssa.Call
+	}
+	stacks := map[*ssa.BasicBlock][]pending{}
 	b.unwind = map[ssa.Instruction][]int{}
 	for _, block := range b.blocks {
 		held := map[int]bool{}
-		var stack []int
+		var stack []pending
 		for i, pred := range block.Preds {
 			if i == 0 {
 				held = maps.Clone(exit[pred])
@@ -93,25 +97,27 @@ func (e *emitter) planMutexes(b *body) {
 				}
 			}
 		}
-		for _, ins := range b.instrs[block] {
+		for _, ins := range block.Instrs {
 			op := b.mutex[ins]
-			switch x := ins.(type) {
+			switch ins.(type) {
 			case *ssa.Defer:
 				if op == nil {
 					fail(b.fn, ins, "need a direct deferred mutex unlock")
 				}
-			case *ssa.RunDefers:
-				// A helper returns to the actor with the caller's stack intact.
-				n, local := b.localDefers[x]
-				if !local {
-					n = len(stack)
+			case *ssa.RunDefers, *ssa.Panic:
+				// Return runs only this invocation's defers. A panic
+				// unwinds the entire stack.
+				_, panicking := ins.(*ssa.Panic)
+				cut := len(stack)
+				for cut > 0 && (panicking || stack[cut-1].owner == b.scope[ins]) {
+					cut--
 				}
-				cut := len(stack) - n
-				b.unwind[ins] = stack[cut:]
+				var fields []int
+				for _, d := range stack[cut:] {
+					fields = append(fields, d.field)
+				}
+				b.unwind[ins] = fields
 				stack = stack[:cut:cut]
-			case *ssa.Panic:
-				b.unwind[ins] = stack
-				stack = nil
 			case *ssa.Return:
 				if len(stack) != 0 {
 					fail(b.fn, ins, "missing deferred unlock")
@@ -126,7 +132,7 @@ func (e *emitter) planMutexes(b *body) {
 				}
 				delete(held, op.field)
 				if op.deferred {
-					stack = append(stack, op.field)
+					stack = append(stack, pending{op.field, b.scope[ins]})
 				}
 			} else {
 				held[op.field] = true

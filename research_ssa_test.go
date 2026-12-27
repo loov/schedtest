@@ -24,7 +24,7 @@ import (
 // Use the model's own index, including directives on nested fields.
 func studyFixed(fn *ssa.Function) ([]byte, error) {
 	var a analysis
-	return ssac.Fixed(fn, func(n *types.Named) bool {
+	return ssac.Fixed(fn, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
 		sc := a.programScopes(fn.Prog)
 		if sc.invariants()[n] != nil {
 			return false
@@ -175,8 +175,15 @@ func fixedWithModel(t *testing.T, fn *ssa.Function) []byte {
 
 func checkFixedGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all int) {
 	t.Helper()
+	checkFixedGraphMerges(t, dir, fn, states, steps, runs, all, 0)
+}
+
+// Some continuations no longer need a caller operand retained by the
+// model. Still check every prefix leading into and out of each merge.
+func checkFixedGraphMerges(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all, extra int) {
+	t.Helper()
 	code := fixedWithModel(t, fn)
-	code = fmt.Appendf(code, "const statesSSA,stepsSSA,runsSSA,allSSA=%d,%d,%d,%d\n", states, steps, runs, all)
+	code = fmt.Appendf(code, "const statesSSA,stepsSSA,runsSSA,allSSA,extraSSA=%d,%d,%d,%d,%d\n", states, steps, runs, all, extra)
 	body, err := os.ReadFile("internal/ssac/testdata/fixed/graph.txt")
 	if err != nil {
 		t.Fatal(err)

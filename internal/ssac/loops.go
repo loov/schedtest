@@ -1,7 +1,6 @@
 package ssac
 
 import (
-	"go/constant"
 	"go/token"
 	"go/types"
 	"slices"
@@ -10,7 +9,8 @@ import (
 )
 
 type backEdge struct {
-	tail, head *ssa.BasicBlock
+	tail, head *ssa.BasicBlock // original loop used for the bound
+	from, to   *ssa.BasicBlock // edge after call expansion
 }
 
 // Accept natural loops with a single entry and one increment per trip.
@@ -31,14 +31,16 @@ func (edge backEdge) bound(b *body) (int, bool) {
 		if !ok {
 			break
 		}
-		if !types.Identical(p.Type(), types.Typ[types.Int]) {
+		// With a strict upper bound of the counter's own type,
+		// incrementing a value below it cannot wrap.
+		if t, ok := p.Type().(*types.Basic); !ok || t.Info()&types.IsInteger == 0 {
 			continue
 		}
 		init, ok := p.Edges[1-back].(*ssa.Const)
 		if !ok {
 			continue
 		}
-		start, ok := constant.Int64Val(init.Value)
+		start, ok := integerValue(init)
 		if !ok || (start != 0 && start != -1) {
 			continue
 		}
@@ -147,7 +149,7 @@ func (b *body) checkLoops() {
 				return
 			}
 			seen[block] = true
-			for _, ins := range b.instrs[block] {
+			for _, ins := range block.Instrs {
 				if !b.repeatable(ins) {
 					fail(b.fn, ins, "unsupported operation in loop")
 				}
@@ -158,13 +160,13 @@ func (b *body) checkLoops() {
 				fail(b.fn, at, "loop exceeds instruction budget")
 			}
 			visits[block] = count * (n + 2)
-			if block != edge.head {
+			if block != edge.to {
 				for _, pred := range block.Preds {
 					visit(pred)
 				}
 			}
 		}
-		visit(edge.tail)
+		visit(edge.from)
 	}
 	left := budget
 	for _, block := range b.blocks {
@@ -173,7 +175,7 @@ func (b *body) checkLoops() {
 			fail(b.fn, block.Instrs[0], "loop exceeds instruction budget")
 		}
 		left -= b.elided[block] * count
-		for _, ins := range b.instrs[block] {
+		for _, ins := range block.Instrs {
 			cost := 1
 			if call, ok := ins.(*ssa.Call); ok && b.leaves[call] != "" {
 				cost += len(call.Call.StaticCallee().Blocks[0].Instrs)

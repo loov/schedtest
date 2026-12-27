@@ -169,7 +169,7 @@ func (e *emitter) layout(b *body) *layout {
 			if !ok {
 				fail(b.fn, x, "dynamic allocation capacity")
 			}
-			n, ok := constant.Int64Val(c.Value)
+			n, ok := integerValue(c)
 			if !ok {
 				fail(b.fn, x, "invalid allocation capacity")
 			}
@@ -247,12 +247,22 @@ func growthBound(capacity, length int) int {
 	return max(length, 2*min(capacity, length-1))
 }
 
+// Generic instantiation can leave an integral float or complex
+// constant behind an integer SSA type. Int64Val requires an Int.
+func integerValue(c *ssa.Const) (int64, bool) {
+	t, ok := c.Type().Underlying().(*types.Basic)
+	if !ok || t.Info()&types.IsInteger == 0 || c.Value == nil {
+		return 0, false
+	}
+	return constant.Int64Val(constant.ToInt(c.Value))
+}
+
 func staticIndex(v ssa.Value) (int, bool) {
 	c, ok := v.(*ssa.Const)
 	if !ok {
 		return 0, false
 	}
-	n, ok := constant.Int64Val(c.Value)
+	n, ok := integerValue(c)
 	return int(n), ok && n >= 0 && n <= math.MaxInt
 }
 

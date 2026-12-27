@@ -39,7 +39,7 @@ func TestCompare(t *testing.T) {
 			if old, ok := forward[a]; ok && old != b {
 				t.Fatal(path, "lost merge", old, b)
 			}
-			if old, ok := reverse[b]; ok && old != a {
+			if old, ok := reverse[b]; ok && old != a && extraSSA == 0 {
 				t.Fatal(path, "extra merge", old, a, b)
 			}
 			forward[a], reverse[b] = b, a
@@ -73,6 +73,9 @@ func TestCompare(t *testing.T) {
 			}
 		}
 		walk(m.Initial, f.Initial, nil)
+		if len(forward)-len(reverse) != extraSSA {
+			t.Fatal("model and compiled state counts", len(forward), len(reverse))
+		}
 		if leaves != allSSA {
 			t.Fatal(leaves)
 		}

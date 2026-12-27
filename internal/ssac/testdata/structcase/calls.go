@@ -1,6 +1,8 @@
 package structcase
 
 import (
+	"sync"
+
 	st "github.com/loov/schedtest"
 )
 
@@ -51,4 +53,111 @@ func addressPair(a *st.Actor, n *int) (int, *int) {
 func PointerResult(s *st.Scenario) {
 	var n int
 	s.Go("pointer", func(a *st.Actor) { _, p := addressPair(a, &n); *p = 2 })
+}
+
+type branchBox struct {
+	mu    sync.Mutex
+	value int
+}
+
+func (b *branchBox) change(a *st.Actor, n int) (int, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	old := b.value
+	if a.Choose("path", 2) == 0 {
+		a.Step("add")
+		b.value = old + n
+		return old, true
+	}
+	a.Step("subtract")
+	b.value = old - n
+	return old, false
+}
+
+func BranchCalls(s *st.Scenario) {
+	var b branchBox
+	s.Group("work", 2, func(a *st.Actor) {
+		n := a.Index() + 1
+		old, add := b.change(a, n)
+		a.Step("after")
+		if old == 0 && add {
+			a.Step("added first")
+		}
+	})
+	s.Invariant(func() bool { return b.value >= -3 && b.value <= 3 })
+}
+
+func pick(a *st.Actor, base int) int {
+	n := base
+	if a.Choose("left", 2) != 0 {
+		n += 2
+	}
+	a.Step("commit")
+	return n
+}
+
+func BranchLoop(s *st.Scenario) {
+	s.Go("sum", func(a *st.Actor) {
+		sum := 0
+		for i := range 2 {
+			sum += pick(a, i)
+		}
+		if sum != 1 && sum != 3 && sum != 5 {
+			a.Fatal("wrong sum")
+		}
+	})
+}
+
+func repeat(a *st.Actor, n int) int {
+	for range 2 {
+		n = pick(a, n)
+	}
+	return n
+}
+
+// A back edge inside a helper returns to the same invocation. The
+// next call starts with new locals and can take different branches.
+func NestedBranches(s *st.Scenario) {
+	s.Go("nested", func(a *st.Actor) {
+		left := repeat(a, 1)
+		right := repeat(a, 10)
+		if left > 5 || left < 1 || right < 10 || right > 14 {
+			a.Fatal("wrong values")
+		}
+		if left+right == 15 {
+			a.Step("middle")
+		}
+	})
+}
+
+func unbounded(a *st.Actor, n int) int {
+	for n > 0 {
+		n += a.Choose("delta", 2)
+	}
+	return n
+}
+
+func UnboundedCall(s *st.Scenario) {
+	s.Go("spin", func(a *st.Actor) { unbounded(a, 1) })
+}
+
+func LargeCall(s *st.Scenario) {
+	s.Go("budget", func(a *st.Actor) {
+		for range 100000 {
+			repeat(a, 1)
+		}
+	})
+}
+
+func conditional(b *branchBox, a *st.Actor) (value int) {
+	b.mu.Lock()
+	if a.Choose("release", 2) == 1 {
+		defer b.mu.Unlock()
+	}
+	return b.value
+}
+
+func ConditionalDefer(s *st.Scenario) {
+	var b branchBox
+	s.Go("caller", func(a *st.Actor) { conditional(&b, a) })
 }

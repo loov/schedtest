@@ -257,6 +257,7 @@ func (b *body) checkSelect(x *ssa.Select) {
 		trap, panics := block.Instrs[1].(*ssa.Panic)
 		if ok && panics && trap.X == box {
 			b.impossible[block] = true
+			b.impossible[b.entry[block]] = true
 			return
 		}
 	}

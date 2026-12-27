@@ -26,6 +26,7 @@ type emitter struct {
 	channelInit    map[*ssa.MakeChan]bool
 	ops            []*communication
 	allowStruct    func(*types.Named) bool
+	intrinsic      func(*ssa.Function) bool
 	records        records
 	setupFields    int
 	fields         map[ssa.Value]int
@@ -50,9 +51,10 @@ type emitter struct {
 type body struct {
 	blocks      []*ssa.BasicBlock
 	elided      map[*ssa.BasicBlock]int
-	instrs      map[*ssa.BasicBlock][]ssa.Instruction
+	entry       map[*ssa.BasicBlock]*ssa.BasicBlock
+	merges      map[*ssa.BasicBlock][]*returnSlot
 	results     map[ssa.Value]ssa.Value
-	localDefers map[*ssa.RunDefers]int
+	scope       map[ssa.Instruction]*ssa.Call
 	loops       []backEdge
 	leaves      map[*ssa.Call]string
 	code        []ssa.Instruction
@@ -109,7 +111,8 @@ func fail(fn *ssa.Function, ins ssa.Instruction, reason string) {
 // bounded arrays and slices, and individually allocated nodes. The
 // caller has checked the scenario signature and model reachability.
 // allowStruct must exclude types requiring implicit contract checks.
-func Fixed(root *ssa.Function, allowStruct func(*types.Named) bool) (src []byte, err error) {
+// intrinsic identifies operations whose Go bodies omit model behavior.
+func Fixed(root *ssa.Function, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if msg, ok := r.(unsupported); ok {
@@ -119,7 +122,7 @@ func Fixed(root *ssa.Function, allowStruct func(*types.Named) bool) (src []byte,
 			panic(r)
 		}
 	}()
-	e := &emitter{root: root, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
+	e := &emitter{root: root, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
 	e.setup()
 	e.setupFields = len(e.types)
 	for _, b := range e.groups {
@@ -377,7 +380,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 
 func count(fn *ssa.Function, x *ssa.Call, v ssa.Value) int {
 	if c, ok := v.(*ssa.Const); ok {
-		if n, ok := constant.Int64Val(c.Value); ok && n > 0 && n <= 1024 {
+		if n, ok := integerValue(c); ok && n > 0 && n <= 1024 {
 			return int(n)
 		}
 	}
@@ -409,7 +412,11 @@ func (e *emitter) planBody(b *body) {
 		if b.impossible[block] {
 			continue
 		}
-		for _, ins := range b.instrs[block] {
+		for _, slot := range b.merges[block] {
+			names[slot] = fmt.Sprintf("r%d", len(vals))
+			vals = append(vals, slot)
+		}
+		for _, ins := range block.Instrs {
 			if b.omit[ins] || b.assertions[ins] != nil {
 				continue
 			}
@@ -607,6 +614,10 @@ func (e *emitter) lower(b *body) {
 	jump := func(from, to *ssa.BasicBlock) {
 		pred := slices.Index(to.Preds, from)
 		var dst, src []string
+		for _, slot := range b.merges[to] {
+			dst = append(dst, arg(slot))
+			src = append(src, arg(slot.inputs[pred]))
+		}
 		for _, ins := range to.Instrs {
 			p, ok := ins.(*ssa.Phi)
 			if !ok {
@@ -628,7 +639,7 @@ func (e *emitter) lower(b *body) {
 			e.line(`panic("invalid select index")`)
 			continue
 		}
-		for _, ins := range b.instrs[block] {
+		for _, ins := range block.Instrs {
 			if b.omit[ins] {
 				continue
 			}
