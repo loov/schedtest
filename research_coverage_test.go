@@ -39,18 +39,24 @@ func studyFixedPackage(t *testing.T, dir string) {
 	var roots []*ssa.Function
 	visitScenarios(pkg, func(fn *ssa.Function) {
 		// Exclude case inputs, open generics and captured values
-		// supplied by the test. No setup is executed by this survey.
+		// supplied by the test. The survey builds without running the binaries.
 		if len(fn.Params) == 1 && fn.Signature.Results().Len() == 0 && fn.TypeParams().Len() == 0 && len(fn.FreeVars) == 0 {
 			roots = append(roots, fn)
 		}
 	})
 	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
-	var analyzed, built int
+	var analyzed, built, multi, lanes, compiledMulti int
 	for _, fn := range roots {
 		if !studyAnalyzes(fn) {
 			continue
 		}
 		analyzed++
+		if len(fn.Blocks) > 1 {
+			multi++
+			if studyDeclaresLanes(fn) {
+				lanes++
+			}
+		}
 		src, err := studyFixed(fn)
 		if err != nil {
 			t.Log("rejected", err)
@@ -61,9 +67,38 @@ func studyFixedPackage(t *testing.T, dir string) {
 			guardRunners(t, over)
 			studyBuild(t, dir, src, over)
 			built++
+			if len(fn.Blocks) > 1 {
+				compiledMulti++
+			}
 		})
 	}
+	if multi > 0 {
+		t.Logf("%s multi-block setups %d with lane declarations %d built %d", dir, multi, lanes, compiledMulti)
+	}
 	t.Logf("%s setups %d analyzed %d built %d", dir, len(roots), analyzed, built)
+}
+
+// A lane declaration can occur after an instruction the compiler
+// rejects. Count direct declarations separately from the first error.
+func studyDeclaresLanes(fn *ssa.Function) bool {
+	pkg := fn.Prog.ImportedPackage("github.com/loov/schedtest")
+	if pkg == nil {
+		return false
+	}
+	scope := pkg.Pkg.Scope()
+	lanes, infer := scope.Lookup("Lanes"), scope.Lookup("InferLanes")
+	for _, block := range fn.Blocks {
+		for _, ins := range block.Instrs {
+			if call, ok := ins.(*ssa.Call); ok {
+				if callee := call.Call.StaticCallee(); callee != nil {
+					if obj := callee.Object(); obj != nil && (obj == lanes || obj == infer) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 // Analysis can report a model limitation by panic during discovery.
