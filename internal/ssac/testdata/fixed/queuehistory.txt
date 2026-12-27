@@ -37,11 +37,21 @@ func TestCompare(t *testing.T) {
 		walk = func(s worldSSA, path []st.Event) {
 			a, b := slices.Clone(path), slices.Clone(path)
 			got, want := f.History(a), m.History(b)
-			for i := range path {
-				if a[i].Causes == nil || !slices.Equal(a[i].Causes, b[i].Causes) || !slices.Equal(a[i].Sync, b[i].Sync) {
-					t.Fatal(capacity, path, i, a[i], b[i])
+			compare := func() {
+				t.Helper()
+				for i := range path {
+					if a[i].Causes == nil || !slices.Equal(a[i].Causes, b[i].Causes) || !slices.Equal(a[i].Sync, b[i].Sync) {
+						t.Fatal(capacity, path, i, a[i], b[i])
+					}
 				}
 			}
+			compare()
+			// Compare after each replay. Replaying both at once could
+			// hide duplicate wake records in their shared history code.
+			f.History(a)
+			compare()
+			m.History(b)
+			compare()
 			// The model's channel resource name includes a heap address.
 			for i := range want {
 				want[i].Resource = "channel"

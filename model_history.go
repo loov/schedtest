@@ -36,6 +36,8 @@ func newEventHistory() eventHistory {
 
 func (h *eventHistory) begin(event *Event) {
 	h.event = event
+	// Replaying a path replaces the previous synchronization records.
+	event.Sync = nil
 	// A nil slice means this step has no dependency information.
 	event.Causes = []int{}
 	if id := event.Choice.Actor; id >= 0 {
