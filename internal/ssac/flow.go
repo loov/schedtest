@@ -1,0 +1,138 @@
+package ssac
+
+import (
+	"go/types"
+	"maps"
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// Order blocks before planning storage. Each predecessor must have a
+// layout before a join merges its possible backing arrays. A cycle
+// could repeat an allocation or run forever without yielding.
+func (e *emitter) flow(b *body) {
+	if len(b.fn.Blocks) == 0 {
+		fail(b.fn, nil, "missing body")
+	}
+	seen := map[*ssa.BasicBlock]bool{}
+	var visit func(*ssa.BasicBlock)
+	visit = func(block *ssa.BasicBlock) {
+		seen[block] = false
+		for _, next := range block.Succs {
+			done, ok := seen[next]
+			if !ok {
+				visit(next)
+			} else if !done {
+				fail(b.fn, block.Instrs[len(block.Instrs)-1], "back edge")
+			}
+		}
+		seen[block] = true
+		b.blocks = append(b.blocks, block)
+	}
+	visit(b.fn.Blocks[0])
+	if len(b.blocks) != len(b.fn.Blocks) {
+		fail(b.fn, nil, "unreachable block")
+	}
+	slices.Reverse(b.blocks)
+	for _, block := range b.blocks {
+		b.code = append(b.code, block.Instrs...)
+		for _, ins := range block.Instrs {
+			if p, ok := ins.(*ssa.Phi); ok {
+				if _, ptr := p.Type().(*types.Pointer); ptr {
+					e.edges = true
+				}
+			}
+		}
+	}
+	b.liveness()
+}
+
+// A phi operand is a use on one incoming edge. Treating every
+// operand as live in the join would save uninitialized registers
+// from untaken branches and keep unreachable objects alive.
+func (b *body) liveness() {
+	b.live = make(map[*ssa.Call]map[ssa.Value]bool)
+	entry := make(map[*ssa.BasicBlock]map[ssa.Value]bool)
+	for _, block := range slices.Backward(b.blocks) {
+		live := map[ssa.Value]bool{}
+		for _, next := range block.Succs {
+			maps.Copy(live, entry[next])
+			pred := slices.Index(next.Preds, block)
+			for _, ins := range next.Instrs {
+				p, ok := ins.(*ssa.Phi)
+				if !ok {
+					break
+				}
+				live[p.Edges[pred]] = true
+			}
+		}
+		for _, ins := range slices.Backward(block.Instrs) {
+			if v, ok := ins.(ssa.Value); ok {
+				delete(live, v)
+			}
+			switch x := ins.(type) {
+			case *ssa.DebugRef, *ssa.Phi:
+				continue
+			case *ssa.Call:
+				if builtin(x) == "" {
+					b.live[x] = maps.Clone(live)
+				}
+			}
+			for _, v := range ins.Operands(nil) {
+				if *v != nil {
+					live[*v] = true
+				}
+			}
+		}
+		entry[block] = live
+	}
+}
+
+// A reference phi must select both the native register and the
+// relocatable address from the same predecessor.
+func (l *layout) phi(p *ssa.Phi, edge ssa.Value, arg func(ssa.Value) string) (dst, src string) {
+	from, to := arg(edge), arg(p)
+	if _, ok := l.refs[p]; !ok {
+		return to, from
+	}
+	addr := "a" + from
+	if c, ok := edge.(*ssa.Const); ok && c.IsNil() {
+		addr = "addrSSA{base:nilSSA}"
+	}
+	return to + ",a" + to, from + "," + addr
+}
+
+// The segment after a join can belong to several different scheduling
+// points. Propagate its effects to each one. An intervening call starts
+// a new segment on that branch only.
+type segments struct {
+	incoming map[*ssa.BasicBlock]map[int]bool
+	active   map[int]bool
+	effects  gate
+}
+
+func (s *segments) start(block *ssa.BasicBlock) {
+	if s.incoming == nil {
+		s.incoming = map[*ssa.BasicBlock]map[int]bool{block: {0: true}}
+	}
+	s.active = s.incoming[block]
+}
+
+func (s *segments) flush(gates []gate) {
+	for pc := range s.active {
+		gates[pc].read |= s.effects.read
+		gates[pc].write |= s.effects.write
+	}
+	s.effects = gate{}
+}
+
+func (s *segments) finish(block *ssa.BasicBlock, gates []gate) {
+	s.flush(gates)
+	for _, next := range block.Succs {
+		if s.incoming[next] == nil {
+			s.incoming[next] = map[int]bool{}
+		}
+		maps.Copy(s.incoming[next], s.active)
+	}
+}

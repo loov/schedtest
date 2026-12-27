@@ -14,6 +14,17 @@ func (e *emitter) publish(v ssa.Value) {
 	for {
 		var elem types.Type
 		switch x := v.(type) {
+		case *ssa.Phi:
+			// A chain of diamonds can have exponentially many paths
+			// to one backing. Follow each join only once.
+			if e.publishedJoins[x] {
+				return
+			}
+			e.publishedJoins[x] = true
+			for _, edge := range x.Edges {
+				e.publish(edge)
+			}
+			return
 		case *ssa.Slice:
 			v = x.X
 			continue

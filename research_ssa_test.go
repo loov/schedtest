@@ -211,6 +211,7 @@ func TestFixedSliceSSA(t *testing.T) {
 		{"Recursive", "recursive"}, {"Diamond", "diamond"}, {"Mutual", "mutual"},
 		{"Push", "push"}, {"Drop", "drop"},
 		{"Exchange", "exchange"}, {"Roles", "roles"}, {"Wide", "wide"},
+		{"Pop", "pop"}, {"Branches", "branches"}, {"Fork", "fork"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
@@ -224,7 +225,7 @@ func TestFixedSliceSSA(t *testing.T) {
 			checkFixedStudy(t, dir, tc.fixture, src)
 		})
 	}
-	for _, name := range []string{"Unbounded", "TooLarge", "Reinitialize", "ClearView", "BadSecond", "MapField", "EscapeField", "SaveField", "DynamicLinks"} {
+	for _, name := range []string{"Unbounded", "TooLarge", "Reinitialize", "ClearView", "BackEdge", "BadSecond", "MapField", "EscapeField", "SaveField", "DynamicLinks"} {
 		fn := pkg.Func(name)
 		file := filepath.Base(fn.Prog.Fset.Position(fn.Pos()).Filename)
 		if _, err := ssac.Fixed(fn); err == nil || !strings.Contains(err.Error(), file+":") {

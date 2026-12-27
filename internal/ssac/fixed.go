@@ -23,6 +23,7 @@ type emitter struct {
 	types          []types.Type
 	headers        []*viewCell
 	published      map[ssa.Value]*backing
+	publishedJoins map[*ssa.Phi]bool
 	sites          []*backing
 	sizing         bool
 	edges          bool
@@ -34,6 +35,9 @@ type emitter struct {
 }
 
 type body struct {
+	blocks      []*ssa.BasicBlock
+	code        []ssa.Instruction
+	live        map[*ssa.Call]map[ssa.Value]bool
 	fn          *ssa.Function
 	captures    map[ssa.Value]int
 	views       map[ssa.Value]*viewCell
@@ -67,7 +71,7 @@ func fail(fn *ssa.Function, ins ssa.Instruction, reason string) {
 	panic(unsupported(fmt.Sprintf("%s: %s: %s", site(fn, p), fn, reason)))
 }
 
-// Fixed accepts straight-line actor groups with scalar values,
+// Fixed accepts acyclic actor groups with scalar values,
 // bounded arrays and slices, and individually allocated nodes. The
 // caller has checked the scenario signature and model reachability.
 func Fixed(root *ssa.Function) (src []byte, err error) {
@@ -82,6 +86,12 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 	}()
 	e := &emitter{root: root, fields: make(map[ssa.Value]int)}
 	e.setup()
+	for _, b := range e.groups {
+		e.flow(b)
+	}
+	for _, b := range e.checks {
+		e.flow(b)
+	}
 	e.planViews()
 	for _, b := range e.groups {
 		e.planBody(b)
@@ -256,38 +266,14 @@ type gate struct {
 	read, write uint64
 }
 
-// survives follows uses after a gate. Stop at a new definition of v,
-// including the result of the gate itself. Actor loops are initially
-// excluded so instruction limits cannot disappear on a back edge.
-func survives(v ssa.Value, call *ssa.Call) bool {
-	def := v.(ssa.Instruction)
-	if def.Block() != call.Block() {
-		return false
-	}
-	code := call.Block().Instrs
-	at := slices.Index(code, ssa.Instruction(call))
-	if slices.Index(code, def) >= at {
-		return false
-	}
-	for _, use := range *v.Referrers() {
-		if _, debug := use.(*ssa.DebugRef); !debug && slices.Index(code, use) > at {
-			return true
-		}
-	}
-	return false
-}
-
 func (e *emitter) planBody(b *body) {
 	fn := b.fn
 	actor := b.end != 0
-	if (len(b.views) > 0 || e.edges) && len(fn.Blocks) != 1 {
-		fail(fn, nil, "captured view with branches")
-	}
 	l := e.layout(b)
 	gates := []gate{{variants: 1}}
 	var vals []ssa.Value
 	names := map[ssa.Value]string{}
-	for _, block := range fn.Blocks {
+	for _, block := range b.blocks {
 		for _, ins := range block.Instrs {
 			if x, ok := ins.(*ssa.Call); ok && (builtin(x) == "" || len(l.refs) == 0) {
 				if !actor || len(fn.Params) != 1 || (!method(x, fn.Params[0], "Step") && !method(x, fn.Params[0], "Choose")) {
@@ -302,15 +288,15 @@ func (e *emitter) planBody(b *body) {
 					g.variants = count(fn, x, x.Call.Args[2])
 				}
 				for _, v := range vals {
-					if survives(v, x) {
+					if b.live[x][v] {
 						if f, ok := v.(*ssa.FieldAddr); ok {
 							fail(fn, f, "field address live across a step")
 						}
 						g.live = append(g.live, v)
 					}
 				}
-				for _, prev := range block.Instrs {
-					if alloc, ok := prev.(*ssa.Alloc); ok && e.published[alloc] == nil && survives(alloc, x) {
+				for _, prev := range b.code {
+					if alloc, ok := prev.(*ssa.Alloc); ok && e.published[alloc] == nil && b.live[x][alloc] {
 						g.arrays = append(g.arrays, l.alloc[alloc].id)
 					}
 				}
@@ -399,6 +385,7 @@ func (e *emitter) lower(b *body) {
 		return ""
 	}
 	pc := 0
+	var seg segments
 	// Resolve the part and its mask together. Touch identifies the changed
 	// element only on the steps that actually write the array.
 	field := func(ins ssa.Instruction, v ssa.Value, store bool) string {
@@ -409,7 +396,7 @@ func (e *emitter) lower(b *body) {
 			if ptr, ok := v.Type().(*types.Pointer); !ok || !e.element(ptr.Elem()) {
 				fail(fn, ins, "expected array element address")
 			}
-			l.access(&gates[pc], v, store)
+			l.access(&seg.effects, v, store)
 			if store {
 				l.touch(e, "a"+arg(v), "0", "1")
 			}
@@ -425,9 +412,9 @@ func (e *emitter) lower(b *body) {
 			fail(fn, ins, "address outside world")
 		}
 		if store {
-			gates[pc].write |= 1 << id
+			seg.effects.write |= 1 << id
 		} else {
-			gates[pc].read |= 1 << id
+			seg.effects.read |= 1 << id
 		}
 		if indexed {
 			if store {
@@ -438,9 +425,6 @@ func (e *emitter) lower(b *body) {
 		return fmt.Sprintf("s.W%d", id)
 	}
 	jump := func(from, to *ssa.BasicBlock) {
-		if to.Index <= from.Index && to.Dominates(from) {
-			fail(fn, from.Instrs[len(from.Instrs)-1], "back edge")
-		}
 		pred := slices.Index(to.Preds, from)
 		var dst, src []string
 		for _, ins := range to.Instrs {
@@ -448,22 +432,24 @@ func (e *emitter) lower(b *body) {
 			if !ok {
 				break
 			}
-			dst = append(dst, arg(p))
-			src = append(src, arg(p.Edges[pred]))
+			d, s := l.phi(p, p.Edges[pred], arg)
+			dst = append(dst, d)
+			src = append(src, s)
 		}
 		if len(dst) > 0 {
 			e.line("%s=%s", strings.Join(dst, ","), strings.Join(src, ","))
 		}
 		e.line("goto B%d", to.Index)
 	}
-	for _, block := range fn.Blocks {
+	for _, block := range b.blocks {
+		seg.start(block)
 		e.line("B%d:", block.Index)
 		for _, ins := range block.Instrs {
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.Phi:
 			case *ssa.Alloc:
 				if e.published[x] != nil {
-					data := l.fresh(e, &gates[pc], x, arg(x))
+					data := l.fresh(e, &seg.effects, x, arg(x))
 					if l.publishedArray(x) {
 						e.line("%s=(%s)(%s)", arg(x), e.nativeType(x.Type()), data)
 					} else {
@@ -471,7 +457,7 @@ func (e *emitter) lower(b *body) {
 					}
 				}
 			case *ssa.MakeSlice:
-				data := l.fresh(e, &gates[pc], x, arg(x))
+				data := l.fresh(e, &seg.effects, x, arg(x))
 				e.line("%s=%s[:%s]", arg(x), data, arg(x.Len))
 			case *ssa.Slice:
 				l.slice(e, x, arg)
@@ -487,7 +473,7 @@ func (e *emitter) lower(b *body) {
 					fail(fn, x, "unsupported array")
 				}
 				for _, g := range gates[1:] {
-					if survives(x, g.call) {
+					if b.live[g.call][x] {
 						fail(fn, x, "array address live across a step")
 					}
 				}
@@ -504,7 +490,7 @@ func (e *emitter) lower(b *body) {
 					if r.id < 0 {
 						r.load(e, arg(x))
 					} else {
-						gates[pc].read |= 1 << r.id
+						seg.effects.read |= 1 << r.id
 						l.decode(e, x, arg(x), fmt.Sprintf("s.W%d", r.id))
 					}
 					continue
@@ -528,7 +514,7 @@ func (e *emitter) lower(b *body) {
 					fail(fn, x, "write in invariant")
 				}
 				if r := b.views[x.Addr]; r != nil {
-					gates[pc].write |= 1 << r.id
+					seg.effects.write |= 1 << r.id
 					e.line("s.W%d=%s", r.id, l.encode(x.Val, arg(x.Val)))
 					continue
 				}
@@ -547,10 +533,12 @@ func (e *emitter) lower(b *body) {
 				jump(block, block.Succs[0])
 			case *ssa.Call:
 				if builtin(x) != "" {
-					l.call(e, &gates[pc], x, arg)
+					l.call(e, &seg.effects, x, arg)
 					continue
 				}
+				seg.flush(gates)
 				pc++
+				seg.active = map[int]bool{pc: true}
 				g := gates[pc]
 				e.line("*f=frame%sSSA{PC:%d,", b.suffix, pc)
 				for _, v := range g.live {
@@ -592,6 +580,7 @@ func (e *emitter) lower(b *body) {
 				fail(fn, ins, fmt.Sprintf("unsupported operation %T", ins))
 			}
 		}
+		seg.finish(block, gates)
 	}
 	e.line("}")
 	if !actor {

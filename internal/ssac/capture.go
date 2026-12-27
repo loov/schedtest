@@ -135,14 +135,11 @@ func (r *origins) include(other origins) bool {
 
 // planViews follows stores across scheduling points and actor instances.
 // Each pass includes one more store in the chain leading to a load.
-// Straight-line actors execute each store at most once.
+// Acyclic actors execute each store at most once.
 func (e *emitter) planViews() {
 	stores := 0
 	for _, b := range e.groups {
-		if len(b.fn.Blocks) != 1 {
-			fail(b.fn, nil, "actor with branches")
-		}
-		for _, ins := range b.fn.Blocks[0].Instrs {
+		for _, ins := range b.code {
 			x, ok := ins.(*ssa.Store)
 			if !ok {
 				continue
@@ -162,6 +159,7 @@ func (e *emitter) planViews() {
 		}
 	}
 	e.published = make(map[ssa.Value]*backing)
+	e.publishedJoins = make(map[*ssa.Phi]bool)
 	for _, b := range e.groups {
 		e.planEdges(b)
 	}

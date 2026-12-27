@@ -98,7 +98,7 @@ func (e *emitter) planEdges(b *body) {
 			e.edges = true
 		}
 	}
-	for _, ins := range b.fn.Blocks[0].Instrs {
+	for _, ins := range b.code {
 		switch x := ins.(type) {
 		case *ssa.Store:
 			if _, ptr := x.Val.Type().(*types.Pointer); ptr && b.views[x.Addr] == nil {

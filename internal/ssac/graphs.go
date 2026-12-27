@@ -85,7 +85,7 @@ func (e *emitter) fieldOwner(b *body, x *ssa.FieldAddr) {
 	}
 }
 
-// Copy each node at most once. A straight-line actor allocates at
+// Copy each node at most once. An acyclic actor allocates at
 // most one node per site, bounding both the work queue and each
 // forwarding table. Entries hold the destination offset plus one.
 func (e *emitter) graphCollector(nodes []*backing) {

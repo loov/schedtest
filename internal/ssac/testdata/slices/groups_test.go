@@ -11,6 +11,9 @@ func TestGroups(t *testing.T) {
 		fn                       func(*st.Scenario)
 		states, steps, runs, all int
 	}{
+		{"Pop", Pop, 91, 170, 89, 408},
+		{"Branches", Branches, 24, 40, 20, 46},
+		{"Fork", Fork, 8, 8, 3, 3},
 		{"Exchange", Exchange, 405, 728, 353, 2240},
 		{"Roles", Roles, 235, 573, 344, 5040},
 		{"Wide", Wide, 8, 12, 5, 6},
@@ -43,6 +46,9 @@ func TestGroupsShared(t *testing.T) {
 		setup  func(*st.Scenario)
 		verify bool
 	}{
+		{"Pop", Pop, false},
+		{"Branches", Branches, true},
+		{"Fork", Fork, true},
 		{"Wide", Wide, true},
 		{"Exchange", Exchange, false},
 		{"Roles", Roles, false},

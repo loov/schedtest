@@ -12,7 +12,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// A straight-line actor executes each allocation at most once. Its
+// An acyclic actor executes each allocation at most once. Its
 // private slots follow the shared fields in the address space. A slot
 // number only has meaning within the current actor, so a private
 // reference must never escape into shared storage.
@@ -59,13 +59,13 @@ func (e *emitter) layout(b *body) *layout {
 	// Leave the scalar and constant-array fast path alone unless the
 	// actor needs references in its registers.
 	enabled := e.edges || len(b.views) > 0
-	for _, ins := range b.fn.Blocks[0].Instrs {
+	for _, ins := range b.code {
 		switch x := ins.(type) {
 		case *ssa.Alloc, *ssa.Slice, *ssa.MakeSlice:
 			enabled = true
 		case *ssa.IndexAddr:
-			for _, other := range b.fn.Blocks[0].Instrs {
-				if call, ok := other.(*ssa.Call); ok && survives(x, call) {
+			for _, live := range b.live {
+				if live[x] {
 					enabled = true
 				}
 			}
@@ -108,7 +108,7 @@ func (e *emitter) layout(b *body) *layout {
 		l.refs[v] = origins{[]int{slot.id}, slot.size, slot.size}
 		return slot
 	}
-	for _, ins := range b.fn.Blocks[0].Instrs {
+	for _, ins := range b.code {
 		source := func(v ssa.Value) origins {
 			r, ok := l.refs[v]
 			if !ok {
@@ -124,6 +124,23 @@ func (e *emitter) layout(b *body) *layout {
 			}
 		}
 		switch x := ins.(type) {
+		case *ssa.Phi:
+			_, ptr := x.Type().(*types.Pointer)
+			_, slice := x.Type().(*types.Slice)
+			if !ptr && !slice {
+				continue
+			}
+			if ptr && !e.element(x.Type()) {
+				fail(b.fn, x, "unsupported pointer join")
+			}
+			var r origins
+			for _, edge := range x.Edges {
+				if c, ok := edge.(*ssa.Const); ok && c.IsNil() && ptr {
+					continue
+				}
+				r.include(source(edge))
+			}
+			l.refs[x] = r
 		case *ssa.UnOp:
 			if r, ok := b.views[x.X]; ok {
 				if r.id < 0 {
