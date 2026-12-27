@@ -160,3 +160,26 @@ func NilElementResult(s *st.Scenario) {
 	data := []int{1, 2}
 	s.Go("actor", func(a *st.Actor) { *badResult(a, &data[0])++ })
 }
+
+func checkedSlot(data []int, i int) *int {
+	if i < 0 || i > 1 {
+		return &data[0]
+	}
+	return &data[i]
+}
+
+// Inlining must keep even the untaken index expressions valid Go.
+// The last index exceeds both the backing and the snapshot word.
+func GuardedIndex(s *st.Scenario) {
+	data := []int{9, 5}
+	s.Go("caller", func(a *st.Actor) {
+		left := checkedSlot(data, -1)
+		right := checkedSlot(data, 1)
+		wide := checkedSlot(data, 1000000)
+		a.Step("held")
+		*left++
+		if *right != 5 || *wide != 10 {
+			panic("invalid constant index")
+		}
+	})
+}

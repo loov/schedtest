@@ -36,6 +36,7 @@ func TestFixedElementResultsSSA(t *testing.T) {
 		states, steps, runs, all int
 	}{
 		{"EscapeElementArg", 1, 1, 1, 1},
+		{"GuardedIndex", 2, 2, 1, 1},
 		{"ReturnElement", 3, 4, 2, 2},
 		{"ReturnPair", 12, 13, 4, 4},
 		{"ReturnMoved", 23, 36, 14, 20},

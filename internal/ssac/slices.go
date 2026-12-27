@@ -484,13 +484,13 @@ func (l *layout) source(v ssa.Value, arg func(ssa.Value) string) string {
 func (l *layout) slice(e *emitter, x *ssa.Slice, arg func(ssa.Value) string) {
 	low, high, limit := "0", "", ""
 	if x.Low != nil {
-		low = arg(x.Low)
+		low = runtimeOperand(x.Low, arg)
 	}
 	if x.High != nil {
-		high = arg(x.High)
+		high = runtimeOperand(x.High, arg)
 	}
 	if x.Max != nil {
-		limit = ":" + arg(x.Max)
+		limit = ":" + runtimeOperand(x.Max, arg)
 	}
 	e.line("%s=%s[%s:%s%s]", arg(x), l.source(x.X, arg), low, high, limit)
 	e.line("a%s=%s;a%s.off+=wordSSA(%s)", arg(x), l.address(x.X, arg), arg(x), low)
@@ -498,9 +498,9 @@ func (l *layout) slice(e *emitter, x *ssa.Slice, arg func(ssa.Value) string) {
 
 func (l *layout) index(e *emitter, x *ssa.IndexAddr, arg func(ssa.Value) string) {
 	if rows := l.rows[x]; rows != nil {
-		l.decode(e, x, arg(x), fmt.Sprintf("addrSSA{base:wordSSA(%d+%s)}", rows.slot, arg(x.Index)))
+		l.decode(e, x, arg(x), fmt.Sprintf("addrSSA{base:wordSSA(%d+%s)}", rows.slot, runtimeOperand(x.Index, arg)))
 		return
 	}
-	e.line("%s=&%s[%s]", arg(x), l.source(x.X, arg), arg(x.Index))
-	e.line("a%s=%s;a%s.off+=wordSSA(%s)", arg(x), l.address(x.X, arg), arg(x), arg(x.Index))
+	e.line("%s=&%s[%s]", arg(x), l.source(x.X, arg), runtimeOperand(x.Index, arg))
+	e.line("a%s=%s;a%s.off+=wordSSA(%s)", arg(x), l.address(x.X, arg), arg(x), runtimeOperand(x.Index, arg))
 }

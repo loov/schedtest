@@ -845,9 +845,9 @@ func (e *emitter) lower(b *body) {
 		}
 		if indexed {
 			if store {
-				e.line("j.Touch(%d,int(%s))", id, arg(a.Index))
+				e.line("j.Touch(%d,int(%s))", id, runtimeOperand(a.Index, arg))
 			}
-			return fmt.Sprintf("s.W%d[%s]", id, arg(a.Index))
+			return fmt.Sprintf("s.W%d[%s]", id, runtimeOperand(a.Index, arg))
 		}
 		return fmt.Sprintf("s.W%d", id)
 	}
@@ -1026,7 +1026,7 @@ func (e *emitter) lower(b *body) {
 				}
 			case *ssa.MakeSlice:
 				data := l.fresh(e, &seg.effects, x, arg(x))
-				e.line("%s=%s[:%s]", arg(x), data, arg(x.Len))
+				e.line("%s=%s[:%s]", arg(x), data, runtimeOperand(x.Len, arg))
 			case *ssa.Slice:
 				l.slice(e, x, arg)
 			case *ssa.FieldAddr:

@@ -144,14 +144,16 @@ func textOverflow(x *ssa.BinOp, arg func(ssa.Value) string) string {
 // SSA propagates constants through variables. In Go source, converting
 // the literal 257 to uint8 is an error, whereas converting an int holding
 // 257 gives 1. Restore the operand's type and nonconstant semantics before
-// arithmetic or conversion, in both actor and helper code.
-func arithmetic(ins ssa.Instruction, arg func(ssa.Value) string) string {
-	operand := func(v ssa.Value) string {
-		if c, ok := v.(*ssa.Const); ok && wordType(c.Type()) {
-			return fmt.Sprintf("valueSSA[%s](%s)", c.Type(), arg(c))
-		}
-		return arg(v)
+// arithmetic, conversion or indexing, including after inlining a call.
+func runtimeOperand(v ssa.Value, arg func(ssa.Value) string) string {
+	if c, ok := v.(*ssa.Const); ok && wordType(c.Type()) {
+		return fmt.Sprintf("valueSSA[%s](%s)", c.Type(), arg(c))
 	}
+	return arg(v)
+}
+
+func arithmetic(ins ssa.Instruction, arg func(ssa.Value) string) string {
+	operand := func(v ssa.Value) string { return runtimeOperand(v, arg) }
 	switch x := ins.(type) {
 	case *ssa.BinOp:
 		return fmt.Sprintf("%s %s %s", operand(x.X), x.Op, operand(x.Y))
