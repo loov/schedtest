@@ -119,6 +119,11 @@ func (p *expansion) emit(ins ssa.Instruction) {
 	case *ssa.Extract:
 		if call, ok := x.Tuple.(*ssa.Call); ok && p.tuples[call] != nil {
 			values := p.tuples[call][x.Index]
+			if _, ok := x.Type().(*types.Signature); ok {
+				p.closures[x] = p.closures[values[0]]
+				p.elided[p.block]++
+				return
+			}
 			if !scalar(x.Type()) && !elementPointer(x.Type()) {
 				p.copies[x] = values
 				p.elided[p.block]++
@@ -277,8 +282,8 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	for i := range widths {
 		widths[i] = 1
 		t := fn.Signature.Results().At(i).Type()
-		if _, ok := t.(*types.Signature); ok && fn.Signature.Results().Len() == 1 && len(fn.Blocks) == 1 {
-			factory = true
+		if _, ok := t.(*types.Signature); ok && len(fn.Blocks) == 1 {
+			factory = len(widths) == 1
 		} else if st := p.flatRecord(t); st != nil {
 			widths[i] = st.NumFields()
 		} else if elementPointer(t) && p.end != 0 && p.e.lanes == nil {
@@ -571,7 +576,13 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 					fail(fn, ret, "need an element address or scalar cell")
 				}
 			}
-			if scalar(v.Type()) || factory || elementPointer(v.Type()) {
+			// Check every closure here, even if the caller omits its
+			// Extract. The binding stays local to this invocation.
+			_, closure := v.Type().(*types.Signature)
+			if closure && p.closures[value] == nil {
+				fail(fn, ret, "need a known closure result")
+			}
+			if scalar(v.Type()) || closure || elementPointer(v.Type()) {
 				out = append(out, value)
 				continue
 			}
@@ -634,11 +645,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	case 0:
 	case 1:
 		if factory {
-			c := p.closures[results[0]]
-			if c == nil {
-				fail(p.fn, call, "need a single closure result")
-			}
-			p.closures[call] = c
+			p.closures[call] = p.closures[results[0]]
 			p.elided[p.block]++
 			return
 		}

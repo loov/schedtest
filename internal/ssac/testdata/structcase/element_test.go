@@ -19,6 +19,7 @@ func TestCaseArguments(t *testing.T) {
 			{FreshCells, 2, 2}, {CellPair, 4, 4}, {PublishCell, 11, 20},
 			{PublishScalar, 1, 1}, {PublishBorrow, 2, 2}, {BorrowCell, 2, 2},
 			{SetupGetter, 1, 1}, {MixedBorrow, 2, 2}, {PointerResult, 4, 4},
+			{CounterPair, 2, 2},
 		} {
 			m, err := st.Compile(tc.setup)
 			if err != nil {

@@ -22,6 +22,55 @@ func Closures(s *st.Scenario) {
 	})
 }
 
+func counterPair[T ~int](start T) (func(*st.Actor, T) T, func(*st.Actor) *T) {
+	add := func(a *st.Actor, delta T) T {
+		start += delta
+		a.Step("stored")
+		return start
+	}
+	cell := func(a *st.Actor) *T {
+		a.Step("borrowed")
+		return &start
+	}
+	return add, cell
+}
+
+func aliasedCounter(a *st.Actor, start int) (*int, func(*st.Actor, int) int) {
+	add, cell := counterPair(start)
+	return cell(a), add
+}
+
+// Each pair shares a single mutable cell. A second call gets a distinct
+// cell, even when both pairs start with the same value.
+func CounterPair(s *st.Scenario) {
+	s.Go("actor", func(a *st.Actor) {
+		left, get := counterPair(1)
+		p := get(a)
+		q, right := aliasedCounter(a, 1)
+		k := a.Choose("delta", 2)
+		alias := left
+		if alias(a, k+1) != k+2 || *p != k+2 || *q != 1 || p == q {
+			panic("lost counter identity")
+		}
+		*q += 3
+		a.Step("updated")
+		if right(a, *p) != k+6 || *q != k+6 || *p != k+2 {
+			panic("lost shared capture")
+		}
+	})
+}
+
+func nilCounter(start int) (func() int, func() int) {
+	return func() int { return start }, nil
+}
+
+func nilClosureResult(s *st.Scenario) {
+	s.Go("actor", func(a *st.Actor) {
+		get, _ := nilCounter(1)
+		_ = get()
+	})
+}
+
 func CapturedCell(s *st.Scenario) {
 	s.Go("actor", func(a *st.Actor) {
 		n := a.Choose("first", 2)

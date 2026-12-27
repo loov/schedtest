@@ -93,10 +93,11 @@ func TestFixedClosuresSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := studyPackage(t, dir)
 	t.Run("Closures", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Closures"), 8, 9, 2, 2) })
+	t.Run("CounterPair", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("CounterPair"), 10, 11, 2, 2) })
 	t.Run("CapturedCell", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("CapturedCell"), 4, 5, 2, 2) })
 	t.Run("SwitchClosure", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("SwitchClosure"), 8, 9, 2, 2) })
 	t.Run("ActorCapture", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("ActorCapture"), 8, 9, 2, 2) })
-	for _, name := range []string{"SharedClosure", "closureInLoop", "replaceActor", "writeActor", "leakActor"} {
+	for _, name := range []string{"SharedClosure", "nilClosureResult", "closureInLoop", "replaceActor", "writeActor", "leakActor"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "closures.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
