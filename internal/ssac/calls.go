@@ -1,7 +1,6 @@
 package ssac
 
 import (
-	"go/token"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -132,51 +131,4 @@ func (p *expansion) branch(call *ssa.Call, g *invocation, emit func(ssa.Instruct
 		results = append(results, slot)
 	}
 	return results
-}
-
-// With deferred calls SSA stores results in addressable locals, then
-// reloads them after RunDefers. The only supported defer is Unlock,
-// which cannot recover or change a result. Require direct local loads
-// and stores and forward the value assigned on each return path.
-func resultCells(fn *ssa.Function) map[*ssa.Alloc]bool {
-	r := fn.Recover
-	if r == nil || emptyRecovery(fn) {
-		return nil
-	}
-	n := fn.Signature.Results().Len()
-	if len(r.Preds) != 0 || len(r.Instrs) != n+1 {
-		fail(fn, nil, "unsupported recovery block")
-	}
-	ret, ok := r.Instrs[n].(*ssa.Return)
-	if !ok || len(ret.Results) != n {
-		fail(fn, nil, "unsupported recovery return")
-	}
-	cells := map[*ssa.Alloc]bool{}
-	for i, v := range ret.Results {
-		load, ok := r.Instrs[i].(*ssa.UnOp)
-		if !ok || load.Op != token.MUL || load != v || !scalar(v.Type()) {
-			fail(fn, r.Instrs[i], "need a scalar recovery result")
-		}
-		cell, ok := load.X.(*ssa.Alloc)
-		if !ok || cell.Heap || cells[cell] {
-			fail(fn, load, "need a private result cell")
-		}
-		for _, use := range *cell.Referrers() {
-			switch x := use.(type) {
-			case *ssa.DebugRef:
-				continue
-			case *ssa.Store:
-				if x.Addr == cell {
-					continue
-				}
-			case *ssa.UnOp:
-				if x.Op == token.MUL {
-					continue
-				}
-			}
-			fail(fn, use, "escaping helper result")
-		}
-		cells[cell] = true
-	}
-	return cells
 }

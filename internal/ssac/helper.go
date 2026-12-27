@@ -124,7 +124,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		}
 	}
 	cells := resultCells(fn)
-	g := order(fn, len(p.e.mutexes) > 0)
+	g := order(fn, len(p.e.mutexes) > 0 || len(cells) > 0)
 	for _, block := range g.blocks {
 		p.work += len(block.Instrs)
 	}
@@ -151,9 +151,10 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		fail(fn, call, "unbound helper operand")
 		return nil
 	}
-	stores := map[ssa.Value]*ssa.Store{}
+	deferred := cells.deferred(fn)
 	var phis []*ssa.Phi
-	emit := func(ins ssa.Instruction) {
+	var emit func(ssa.Instruction)
+	emit = func(ins ssa.Instruction) {
 		var copyIns ssa.Instruction
 		switch x := ins.(type) {
 		case *ssa.DebugRef:
@@ -175,8 +176,14 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.Alloc:
-			if !cells[x] {
+			if cells[x] == nil {
 				fail(fn, x, "unsupported helper allocation")
+			}
+			p.elided[p.block]++
+			return
+		case *ssa.MakeClosure:
+			if !slices.Contains(deferred, x) {
+				fail(fn, x, "unsupported helper closure")
 			}
 			p.elided[p.block]++
 			return
@@ -187,12 +194,8 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.UnOp:
-			if cell, ok := x.X.(*ssa.Alloc); ok && cells[cell] {
-				store := stores[cell]
-				if store == nil || store.Block() != x.Block() {
-					fail(fn, x, "need a local assignment before loading a result")
-				}
-				args[x] = subst(store.Val)
+			if cell := cells[x.X]; cell != nil {
+				args[x] = cell.load(x)
 				p.elided[p.block]++
 				return
 			}
@@ -219,8 +222,8 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.Store:
-			if cell, ok := x.Addr.(*ssa.Alloc); ok && cells[cell] {
-				stores[cell] = x
+			if cell := cells[x.Addr]; cell != nil {
+				cell.block, cell.value = x.Block(), subst(x.Val)
 				p.elided[p.block]++
 				return
 			}
@@ -237,11 +240,22 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c.Call.Args = slices.Clone(x.Call.Args)
 			copyIns = &c
 		case *ssa.Defer:
+			if len(deferred) > 0 {
+				p.elided[p.block]++
+				return
+			}
 			c := *x
 			c.Call.Args = slices.Clone(x.Call.Args)
 			copyIns = &c
 			p.scope[copyIns] = call
 		case *ssa.RunDefers:
+			if len(deferred) > 0 {
+				for _, d := range slices.Backward(deferred) {
+					p.runResultDefer(x, d, cells, args, subst, emit)
+				}
+				p.elided[p.block]++
+				return
+			}
 			c := *x
 			copyIns = &c
 			p.scope[copyIns] = call

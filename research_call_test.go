@@ -69,3 +69,17 @@ func TestFixedRecursiveSSA(t *testing.T) {
 		})
 	}
 }
+
+func TestFixedResultDeferSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/dynamic"
+	pkg := studyPackage(t, dir)
+	t.Run("recursiveFrames", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("recursiveFrames"), 10, 13, 4, 4) })
+	t.Run("returnOrder", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("returnOrder"), 4, 5, 2, 2) })
+	for _, name := range []string{"externalDefer", "pausingDefer", "conditionalDefer"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "frames_test.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+}
