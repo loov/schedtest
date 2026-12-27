@@ -206,6 +206,7 @@ func (e *emitter) setup() {
 	if len(fn.Blocks) != 1 || len(fn.Params) != 1 || len(fn.FreeVars) != 0 {
 		fail(fn, nil, "need straight-line setup")
 	}
+	copies := map[ssa.Value][]*ssa.Const{}
 	views := setupViews{values: map[ssa.Value]setupView{}, cells: map[ssa.Value]*viewCell{}}
 	for _, ins := range fn.Blocks[0].Instrs {
 		switch x := ins.(type) {
@@ -263,12 +264,26 @@ func (e *emitter) setup() {
 			e.fields[x] = len(e.types)
 			e.types = append(e.types, t)
 		case *ssa.Store:
-			if _, ok := x.Val.Type().(*types.Chan); ok {
+			if vals := copies[x.Val]; vals != nil {
+				r := e.records[x.Addr]
+				if r == nil || r.end-r.slot != len(vals) {
+					fail(fn, x, "unknown setup struct destination")
+				}
+				for i, c := range vals {
+					e.initialValues = append(e.initialValues, initialValue{setupView{field: r.slot + i}, c})
+				}
+			} else if _, ok := x.Val.Type().(*types.Chan); ok {
 				e.initChannel(x)
 			} else {
 				e.viewInstruction(&views, ins)
 			}
-		case *ssa.UnOp, *ssa.IndexAddr, *ssa.Slice:
+		case *ssa.UnOp:
+			if r := e.records[x.X]; r != nil && x.Op == token.MUL {
+				copies[x] = e.loadRecord(x, r)
+			} else {
+				e.viewInstruction(&views, ins)
+			}
+		case *ssa.IndexAddr, *ssa.Slice:
 			e.viewInstruction(&views, ins)
 		case *ssa.Call:
 			args := x.Call.Args

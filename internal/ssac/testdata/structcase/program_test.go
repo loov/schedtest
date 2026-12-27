@@ -7,7 +7,7 @@ import (
 )
 
 func TestStructShared(t *testing.T) {
-	for name, setup := range map[string]func(*st.Scenario){"Fields": Fields, "Loop": Loop, "Nested": Nested, "Results": Results, "Repeat": Repeat} {
+	for name, setup := range map[string]func(*st.Scenario){"Fields": Fields, "Loop": Loop, "Nested": Nested, "Results": Results, "Repeat": Repeat, "Initialized": Initialized} {
 		t.Run(name, func(t *testing.T) {
 			m, err := (st.ModelConfig{SharedMemory: true}).Compile(setup)
 			if err != nil {

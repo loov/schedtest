@@ -22,7 +22,12 @@ func TestFixedStructSSA(t *testing.T) {
 	t.Run("Nested", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Nested"), 38, 52, 15, 16) })
 	t.Run("Results", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Results"), 11, 11, 2, 2) })
 	t.Run("Repeat", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Repeat"), 3, 3, 1, 1) })
-	for _, name := range []string{"Copy", "WrongLock", "Mutable", "Contract", "Ordered", "Recursive", "Other", "Escape", "Closure", "Budget"} {
+	t.Run("Initialized", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Initialized"), 1, 1, 1, 1) })
+	t.Run("AliasMethod", func(t *testing.T) {
+		const dir = "internal/modeltest"
+		checkFixedGraph(t, dir, studyPackage(t, dir).Func("TestAliasMethod").AnonFuncs[0], 1, 1, 1, 1)
+	})
+	for _, name := range []string{"Copy", "ArrayCopy", "WrongLock", "Mutable", "Contract", "Ordered", "Recursive", "Other", "Escape", "Closure", "Budget"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

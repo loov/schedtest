@@ -190,3 +190,28 @@ func Budget(s *st.Scenario) {
 		}
 	})
 }
+
+type values struct {
+	n    int
+	set  bool
+	text string
+}
+
+func Initialized(s *st.Scenario) {
+	left := values{n: 2, set: true, text: "left"}
+	right := values{n: 4}
+	left, right = right, left
+	left.n = 6
+	s.Go("check", func(a *st.Actor) {
+		if left.n != 6 || left.set || left.text != "" || right.n != 2 || !right.set || right.text != "left" {
+			a.Fatal("wrong initial values")
+		}
+	})
+}
+
+func ArrayCopy(s *st.Scenario) {
+	var x, y struct{ a [2]int }
+	y.a[0] = 1
+	x = y
+	s.Go("array", func(a *st.Actor) { x.a[0]++ })
+}
