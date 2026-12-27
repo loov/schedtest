@@ -131,3 +131,11 @@ func TestRunTestExternalOnly(t *testing.T) {
 		t.Fatal(err, out)
 	}
 }
+
+func TestRunTestArguments(t *testing.T) {
+	t.Setenv("BOUNDARY_ARGS", "1")
+	out, err := testBoundary(t, "-run", "^TestArguments$", "-cpu=2", ".", "-args", "-enabled", "--value=first", "-value", "-test.run=other", "--", "plain", "-test.run=last")
+	if err != nil {
+		t.Fatal(err, out)
+	}
+}

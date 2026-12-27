@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -68,6 +69,12 @@ func RunTest(t *testing.T, body func(*testing.T)) {
 	if log := flag.Lookup("test.testlogfile"); log != nil && log.Value.String() != "" {
 		inputs = filepath.Join(dir, "inputs")
 		args = append(args, "-test.testlogfile="+inputs)
+	}
+	// The parent already repeats the test for each -cpu and -count.
+	args = append(args, fmt.Sprintf("-test.cpu=%d", runtime.GOMAXPROCS(0)))
+	args, err = appendTestArgs(args, os.Args[1:])
+	if err != nil {
+		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), binary, args...)
 	cmd.Dir = startDir
@@ -211,4 +218,38 @@ func childFilter(name, pattern string) (string, error) {
 		return "", fmt.Errorf("schedtest: cannot match %s with -run=%s", name, pattern)
 	}
 	return strings.Join(matches, "|"), nil
+}
+
+// Copy package flags as passed, including repeated flags and values
+// beginning with a dash. Value.String need not be a valid argument
+// to Set. The testing flags belong to the parent and are handled above.
+func appendTestArgs(dst, args []string) ([]string, error) {
+	for len(args) > 0 {
+		arg := args[0]
+		if arg == "--" || arg == "-" || !strings.HasPrefix(arg, "-") {
+			dst = append(dst, "--")
+			if arg == "--" {
+				args = args[1:]
+			}
+			return append(dst, args...), nil
+		}
+		key, _, joined := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
+		f := flag.Lookup(key)
+		if f == nil {
+			return nil, fmt.Errorf("schedtest: unrecognized parent test flag %q", key)
+		}
+		n := 1
+		b, ok := f.Value.(interface{ IsBoolFlag() bool })
+		if !joined && !(ok && b.IsBoolFlag()) {
+			if len(args) < 2 {
+				return nil, fmt.Errorf("schedtest: missing value for %q", key)
+			}
+			n++
+		}
+		if !strings.HasPrefix(key, "test.") {
+			dst = append(dst, args[:n]...)
+		}
+		args = args[n:]
+	}
+	return dst, nil
 }
