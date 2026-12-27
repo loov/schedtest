@@ -11,7 +11,7 @@ func TestFixedCaseSSA(t *testing.T) {
 	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestGridShared$", ".") })
 	pkg := studyPackage(t, dir)
 	for _, tc := range []struct{ name, inputs string }{
-		{"Pick", "inputs"}, {"Conditional", "inputs"}, {"Grid", "grids"},
+		{"Pick", "inputs"}, {"Conditional", "inputs"}, {"Grid", "grids"}, {"DynamicRow", "grids"},
 	} {
 		name := tc.name
 		t.Run(name, func(t *testing.T) {
@@ -23,7 +23,7 @@ func TestFixedCaseSSA(t *testing.T) {
 			runFixedStudy(t, dir, dir+"/check.txt", code, true)
 		})
 	}
-	for _, name := range []string{"DynamicRow", "EmptyRow", "Oversize", "PointerRow"} {
+	for _, name := range []string{"OffsetGroup", "TooManyChoices", "UnknownRow", "UnknownPlane", "EmptyRow", "Oversize", "PointerRow"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "array.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

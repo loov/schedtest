@@ -50,6 +50,10 @@ func expectedGrid(x grid) (maxGot, runs int) {
 	return x.Cells[0][1] + x.Cells[1][1] + 1, 12
 }
 
+func expectedDynamicRow(x grid) (maxGot, runs int) {
+	return x.Cells[1][1] + 4, 30
+}
+
 func TestCompiled(t *testing.T) {
 	for _, x := range casesSSA() {
 		initial := x

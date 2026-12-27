@@ -81,6 +81,11 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		p.closure(x)
 		return
 	case *ssa.IndexAddr:
+		if _, fixed := x.Index.(*ssa.Const); !fixed && p.records[x.X] != nil {
+			// Layout checks runtime row indices once actor IDs are known.
+			p.code = append(p.code, x)
+			return
+		}
 		if p.records.bindRow(x, p.captures) {
 			p.elided[p.block]++
 			return

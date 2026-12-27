@@ -27,8 +27,38 @@ func Grid(s *st.Scenario, g *grid) {
 	s.Go("change", func(*st.Actor) { g.Cells[0][1]++ })
 }
 
-func DynamicRow(s *st.Scenario, p [2][3]int) {
+func editRow[T ~int](a *st.Actor, cells *[2][3]T, i, j int) {
+	row := &cells[i]
+	p := &row[j]
+	a.Step("edit")
+	*p += 2
+	row[j]++
+}
+
+// Both the row and its selected element survive the pause. The other
+// actor can update the same element through a constant row address.
+func DynamicRow(s *st.Scenario, g *grid) {
+	s.Go("choose", func(a *st.Actor) {
+		editRow(a, &g.Cells, a.Choose("row", 2), a.Choose("column", 3))
+	})
+	s.Go("increment", func(*st.Actor) { g.Cells[1][1]++ })
+}
+
+func OffsetGroup(s *st.Scenario, p [2][3]int) {
+	s.Go("first", func(*st.Actor) {})
 	s.Group("change", 2, func(a *st.Actor) { p[a.Index()][1]++ })
+}
+
+func TooManyChoices(s *st.Scenario, p [2][3]int) {
+	s.Go("choose", func(a *st.Actor) { p[a.Choose("row", 3)][0]++ })
+}
+
+func UnknownRow(s *st.Scenario, p [2][3]int) {
+	s.Go("choose", func(*st.Actor) { p[p[0][0]][0]++ })
+}
+
+func UnknownPlane(s *st.Scenario, p [2][3][4]int) {
+	s.Group("choose", 2, func(a *st.Actor) { p[a.Index()][0][0]++ })
 }
 
 func EmptyRow(s *st.Scenario, p [2][0]int) {

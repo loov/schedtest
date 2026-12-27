@@ -98,6 +98,34 @@ func (r records) bindRow(x *ssa.IndexAddr, slots map[ssa.Value]int) bool {
 	return true
 }
 
+// Each innermost row occupies one consecutive world slot. Restrict
+// the address and dependency masks to the rows reachable by this actor
+// group. Actor.Index gives a global ID, including any earlier groups.
+func (l *layout) bindRows(b *body, x *ssa.IndexAddr, rows *record) {
+	row, ok := x.Type().(*types.Pointer).Elem().(*types.Array)
+	if !ok || !scalar(row.Elem()) || b.end == 0 {
+		fail(b.fn, x, "need an innermost array row in an actor")
+	}
+	var first, end int
+	if b.index[x.Index] {
+		first, end = b.first, b.end
+	} else if c, ok := x.Index.(*ssa.Call); ok && b.actorMethod(c, "Choose") {
+		end = count(b.fn, c, c.Call.Args[2])
+	}
+	if end <= first || end > len(rows.fields) {
+		fail(b.fn, x, "need a bounded actor index or choice within the array rows")
+	}
+	r := origins{bound: int(row.Len()), length: int(row.Len())}
+	for _, field := range rows.fields[first:end] {
+		r.slots = append(r.slots, field.slot)
+	}
+	if l.rows == nil {
+		l.rows = records{}
+	}
+	l.rows[x] = rows
+	l.refs[x] = r
+}
+
 func (r records) bindChild(x ssa.Value, field *record, slots map[ssa.Value]int) {
 	if field.fields != nil {
 		r[x] = field

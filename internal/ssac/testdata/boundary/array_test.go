@@ -39,7 +39,7 @@ func TestCaseNestedArray(t *testing.T) {
 		m, err := st.CompileCase(&cube, func(s *st.Scenario, p *[2][2][2]int) {
 			s.Go("edit", func(a *st.Actor) {
 				for i := range 2 {
-					p[1][0][i]++
+					p[1][a.Index()][i]++
 				}
 				a.Choose("count", p[1][0][1])
 			})
@@ -53,8 +53,52 @@ func TestCaseNestedArray(t *testing.T) {
 			t.Fatal(cube, stats, err)
 		}
 
+		rows, err := st.CompileCase(grid{{1}, {2}}, func(s *st.Scenario, g grid) {
+			s.Group("row", 2, func(a *st.Actor) {
+				view := g[a.Index()][:]
+				a.Step("write")
+				for j := range 3 {
+					g[a.Index()][j]++
+				}
+				if view[0] != a.Index()+2 || view[2] != 1 {
+					panic("wrong row")
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, opts := range []st.Options{{Exhaustive: true}, {Compact: true, Audit: true}} {
+			stats, err := rows.Explore(opts)
+			if err != nil || !stats.Complete || opts.Exhaustive && stats.Runs != 6 {
+				t.Fatal(stats, err)
+			}
+		}
+
+		// Index includes preceding actors. Choose can reach both rows.
+		access, err := st.CompileCase(grid{}, func(s *st.Scenario, g grid) {
+			s.Go("first", func(*st.Actor) { g[0][0]++ })
+			s.Go("index", func(a *st.Actor) { g[a.Index()][0]++ })
+			s.Go("second", func(*st.Actor) { g[1][0]++ })
+			s.Go("either", func(a *st.Actor) { g[a.Choose("row", 2)][0]++ })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := access.Access(access.Initial, 0)
+		index := access.Access(access.Initial, 1)
+		second := access.Access(access.Initial, 2)
+		pick := access.Resume(access.Initial, st.Choice{Actor: 3})
+		either := access.Access(pick, 3)
+		if first.Write == 0 || second.Write == 0 || first.Write&second.Write != 0 ||
+			first.Read != first.Write || second.Read != second.Write ||
+			index.Unknown || index.Write != second.Write || index.Read != second.Read ||
+			either.Unknown || either.Write != first.Write|second.Write || either.Read != first.Read|second.Read {
+			t.Fatal(first, index, second, either)
+		}
+
 		_, err = st.CompileCase(grid{}, func(s *st.Scenario, g grid) {
-			s.Group("row", 2, func(a *st.Actor) { g[a.Index()][0]++ })
+			s.Group("row", 3, func(a *st.Actor) { g[a.Index()][0]++ })
 		})
 		if err == nil || !strings.Contains(err.Error(), "array_test.go:") {
 			t.Fatal(err)

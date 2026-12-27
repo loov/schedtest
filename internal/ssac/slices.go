@@ -38,6 +38,7 @@ type layout struct {
 	alloc   map[ssa.Value]backing
 	private []backing
 	locals  map[ssa.Value]backing
+	rows    records // dynamically selected rows keyed by their SSA address
 }
 
 func builtin(c *ssa.Call) string {
@@ -65,6 +66,9 @@ func (e *emitter) layout(b *body) *layout {
 		case *ssa.Alloc, *ssa.Slice, *ssa.MakeSlice:
 			enabled = true
 		case *ssa.IndexAddr:
+			if b.records[x.X] != nil {
+				enabled = true
+			}
 			for _, live := range b.live {
 				if live[x] {
 					enabled = true
@@ -204,7 +208,11 @@ func (e *emitter) layout(b *body) *layout {
 			e.fieldOwner(b, x)
 			l.refs[x] = source(x.X)
 		case *ssa.IndexAddr:
-			l.refs[x] = source(x.X)
+			if rows := b.records[x.X]; rows != nil {
+				l.bindRows(b, x, rows)
+			} else {
+				l.refs[x] = source(x.X)
+			}
 		case *ssa.Call:
 			if b.builtins[x] != nil {
 				continue
@@ -312,7 +320,7 @@ func (l *layout) publishedArray(v ssa.Value) bool {
 
 func (l *layout) address(v ssa.Value, arg func(ssa.Value) string) string {
 	if ptr, ok := v.Type().Underlying().(*types.Pointer); ok {
-		if _, ok := ptr.Elem().Underlying().(*types.Array); ok && !l.publishedArray(v) {
+		if _, ok := ptr.Elem().Underlying().(*types.Array); ok && !l.publishedArray(v) && l.rows[v] == nil {
 			return fmt.Sprintf("(addrSSA{base:%d})", l.refs[v].slots[0])
 		}
 	}
@@ -456,7 +464,7 @@ func (l *layout) call(e *emitter, g *gate, x *ssa.Call, arg func(ssa.Value) stri
 }
 
 func (l *layout) source(v ssa.Value, arg func(ssa.Value) string) string {
-	if _, ok := v.Type().Underlying().(*types.Pointer); ok && !l.publishedArray(v) {
+	if _, ok := v.Type().Underlying().(*types.Pointer); ok && !l.publishedArray(v) && l.rows[v] == nil {
 		return l.array(l.refs[v].slots[0])
 	}
 	return arg(v)
@@ -478,6 +486,10 @@ func (l *layout) slice(e *emitter, x *ssa.Slice, arg func(ssa.Value) string) {
 }
 
 func (l *layout) index(e *emitter, x *ssa.IndexAddr, arg func(ssa.Value) string) {
+	if rows := l.rows[x]; rows != nil {
+		l.decode(e, x, arg(x), fmt.Sprintf("addrSSA{base:wordSSA(%d+%s)}", rows.slot, arg(x.Index)))
+		return
+	}
 	e.line("%s=&%s[%s]", arg(x), l.source(x.X, arg), arg(x.Index))
 	e.line("a%s=%s;a%s.off+=wordSSA(%s)", arg(x), l.address(x.X, arg), arg(x), arg(x.Index))
 }
