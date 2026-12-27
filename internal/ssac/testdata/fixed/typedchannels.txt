@@ -23,7 +23,7 @@ func TestCompiled(t *testing.T) {
 
 // Walk every prefix in lockstep. Check both directions of the state
 // mapping so a lost merge cannot mask an extra merge elsewhere.
-func TestChannelGraph(t *testing.T) {
+func TestCompare(t *testing.T) {
 	f := machineSSA()
 	for _, interpret := range []bool{false, true} {
 		m, err := (st.ModelConfig{Interpret: interpret}).Compile(setupSSA)

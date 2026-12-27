@@ -1,0 +1,170 @@
+package ssac
+
+import (
+	"fmt"
+	"go/constant"
+	"go/types"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+type assertion struct {
+	format *ssa.Const
+	args   []ssa.Value
+}
+
+// Fold the compiler's temporary argument array into a direct assertion.
+// Keep the original argument values, including ones evaluated before a
+// scheduling point. No interface or slice belongs in the saved frame.
+func (e *emitter) planAssertions(b *body) {
+	if b.end == 0 || len(b.fn.Params) != 1 {
+		return
+	}
+	for _, ins := range b.code {
+		call, ok := ins.(*ssa.Call)
+		if !ok {
+			continue
+		}
+		var a assertion
+		switch {
+		case method(call, b.fn.Params[0], "Fatal"):
+		case method(call, b.fn.Params[0], "Fatalf"):
+			a.format, ok = call.Call.Args[1].(*ssa.Const)
+			if !ok || !simpleFormat(constant.StringVal(a.format.Value)) {
+				fail(b.fn, call, "need a bounded constant assertion format")
+			}
+		default:
+			continue
+		}
+		if b.assertions == nil {
+			b.assertions = map[ssa.Instruction]*assertion{}
+			b.omit = map[ssa.Instruction]bool{}
+		}
+		a.args = b.assertionArgs(call)
+		b.assertions[call] = &a
+		e.assertions = true
+	}
+}
+
+// Exclude dynamic widths, repeated operand indices and large fields.
+// The model caps the output of fmt separately from ordinary strings.
+func simpleFormat(format string) bool {
+	if len(format) > 1<<16 {
+		return false
+	}
+	for {
+		_, tail, ok := strings.Cut(format, "%")
+		if !ok {
+			return true
+		}
+		if len(tail) == 0 || !strings.ContainsRune("%vTtbcdoOqxXUs", rune(tail[0])) {
+			return false
+		}
+		format = tail[1:]
+	}
+}
+
+func (b *body) assertionArgs(call *ssa.Call) []ssa.Value {
+	operand := call.Call.Args[len(call.Call.Args)-1]
+	if c, ok := operand.(*ssa.Const); ok && c.IsNil() {
+		return nil
+	}
+	reject := func() { fail(b.fn, call, "need private scalar assertion arguments") }
+	view, ok := operand.(*ssa.Slice)
+	if !ok || view.Low != nil || view.High != nil || view.Max != nil || onlyUser(view) != call {
+		reject()
+	}
+	alloc, ok := view.X.(*ssa.Alloc)
+	if !ok {
+		reject()
+	}
+	array, ok := alloc.Type().(*types.Pointer).Elem().(*types.Array)
+	if !ok || array.Len() > 256 {
+		reject()
+	}
+	args := make([]ssa.Value, array.Len())
+	// Every element must have exactly one store that dominates the
+	// call. No other access to the array or its elements is allowed.
+	b.omit[alloc], b.omit[view] = true, true
+	text := 0
+	for _, ref := range *alloc.Referrers() {
+		if _, debug := ref.(*ssa.DebugRef); debug || ref == view {
+			continue
+		}
+		addr, ok := ref.(*ssa.IndexAddr)
+		if !ok {
+			reject()
+		}
+		i, ok := staticIndex(addr.Index)
+		if !ok || i >= len(args) || args[i] != nil {
+			reject()
+		}
+		store, ok := onlyUser(addr).(*ssa.Store)
+		if !ok || store.Addr != addr || !before(store, call) {
+			reject()
+		}
+		box, ok := store.Val.(*ssa.MakeInterface)
+		if !ok || !scalar(box.X.Type()) || onlyUser(box) != store {
+			reject()
+		}
+		if box.X.Type().(*types.Basic).Info()&types.IsString != 0 {
+			c, ok := box.X.(*ssa.Const)
+			if !ok {
+				reject()
+			}
+			text += len(constant.StringVal(c.Value))
+			if text > 1<<20 {
+				reject()
+			}
+		}
+		args[i] = box.X
+		b.omit[addr], b.omit[box], b.omit[store] = true, true, true
+	}
+	for _, v := range args {
+		if v == nil {
+			reject()
+		}
+	}
+	return args
+}
+
+func before(x, y ssa.Instruction) bool {
+	if x.Block() != y.Block() {
+		return x.Block().Dominates(y.Block())
+	}
+	ins := x.Block().Instrs
+	return slices.Index(ins, x) < slices.Index(ins, y)
+}
+
+func onlyUser(v ssa.Value) ssa.Instruction {
+	var found ssa.Instruction
+	for _, ref := range *v.Referrers() {
+		if _, debug := ref.(*ssa.DebugRef); debug {
+			continue
+		}
+		if found != nil {
+			return nil
+		}
+		found = ref
+	}
+	return found
+}
+
+func (e *emitter) emitAssertion(b *body, call *ssa.Call, a *assertion, arg func(ssa.Value) string) {
+	prefix := fmt.Sprintf("%s %s: ", site(b.fn, call.Pos()), b.fn.Name())
+	var args []string
+	for _, v := range a.args {
+		// Preserve the concrete type when a constant becomes an interface.
+		args = append(args, fmt.Sprintf("%s(%s)", v.Type(), arg(v)))
+	}
+	if a.format != nil {
+		e.line("s.Failure=st.Violation(%q+fmt.Sprintf(%s,[]any{%s}...))", prefix, arg(a.format), strings.Join(args, ","))
+	} else {
+		e.line("s.Failure=st.Violation(%q+fmt.Sprintln(%s));s.Failure=s.Failure[:len(s.Failure)-1]", prefix, strings.Join(args, ","))
+	}
+	// SSA still has a successor after the call. Keep its label
+	// reachable to the Go compiler, even on an unconditional failure.
+	e.line("if s.Failure!=\"\"{*f=frame%sSSA{PC:-1};return}", b.suffix)
+}

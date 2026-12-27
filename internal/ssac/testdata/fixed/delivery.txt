@@ -1,0 +1,23 @@
+package channel
+
+import (
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+func TestCompiled(t *testing.T) {
+	m := machineSSA()
+	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+		g, err := m.Explore(opts)
+		if err != nil || !g.Complete {
+			t.Fatal(g, err)
+		}
+		if opts.Exhaustive && g.Runs != 6 {
+			t.Fatal(g)
+		}
+		if !opts.Exhaustive && !opts.Verify && (g.States != 9 || g.Steps != 12 || g.Runs != 4) {
+			t.Fatal(g)
+		}
+	}
+}

@@ -116,6 +116,23 @@ func TestFixedIndexedSSA(t *testing.T) {
 	checkFixedStudy(t, dir, "indexed", code)
 }
 
+// Run the fixed search without access to the prior runners, then
+// rebuild with the model available as a comparison.
+func compareFixedStudy(t *testing.T, dir, fixtureName string, code []byte) {
+	t.Helper()
+	checkFixedStudy(t, dir, fixtureName, code)
+	fixture, err := filepath.Abs("internal/ssac/testdata/fixed/" + fixtureName + ".txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest, err := filepath.Abs(dir + "/check_ssa_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := studyBuild(t, dir, code, map[string]string{dest: fixture})
+	studyRun(t, dir, bin, "-test.run=^TestCompare$")
+}
+
 func checkFixedStudy(t *testing.T, dir, fixture string, code []byte) {
 	t.Helper()
 	tests, err := filepath.Abs("internal/ssac/testdata/fixed/" + fixture + ".txt")

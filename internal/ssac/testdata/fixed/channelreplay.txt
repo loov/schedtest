@@ -39,7 +39,7 @@ func TestCompiled(t *testing.T) {
 	}
 }
 
-func TestChannelGraph(t *testing.T) {
+func TestCompare(t *testing.T) {
 	f := machineSSA()
 	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}} {
 		m, err := cfg.Compile(Snapshot)

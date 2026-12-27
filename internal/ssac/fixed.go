@@ -19,6 +19,7 @@ import (
 type emitter struct {
 	strings.Builder
 	root           *ssa.Function
+	assertions     bool
 	channels       map[int]*channel
 	channelInit    map[*ssa.MakeChan]bool
 	ops            []*communication
@@ -45,6 +46,8 @@ type body struct {
 	comm        map[ssa.Instruction]*communication
 	builtins    map[*ssa.Call]*channel
 	afterSend   *ssa.Call
+	assertions  map[ssa.Instruction]*assertion
+	omit        map[ssa.Instruction]bool
 	impossible  map[*ssa.BasicBlock]bool
 	fn          *ssa.Function
 	captures    map[ssa.Value]int
@@ -109,6 +112,9 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 	}
 	e.line("package %s", root.Pkg.Pkg.Name())
 	e.line(`import st "github.com/loov/schedtest"`)
+	if e.assertions {
+		e.line(`import "fmt"`)
+	}
 	e.nodeTypes()
 	e.channelCode()
 	e.line("type worldSSA struct {")
@@ -128,6 +134,9 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 	}
 	if len(e.channels) > 0 {
 		e.line("Wait [%d]pendingSSA", len(e.labels))
+	}
+	if e.assertions {
+		e.line("Failure st.Violation")
 	}
 	e.frames()
 	for _, b := range e.groups {
@@ -322,6 +331,9 @@ func (e *emitter) planBody(b *body) {
 			continue
 		}
 		for _, ins := range block.Instrs {
+			if b.omit[ins] || b.assertions[ins] != nil {
+				continue
+			}
 			if _, pause := b.live[ins]; pause {
 				g := gate{pc: len(gates), at: ins, comm: b.comm[ins]}
 				if ins == b.afterSend {
@@ -526,6 +538,9 @@ func (e *emitter) lower(b *body) {
 			continue
 		}
 		for _, ins := range block.Instrs {
+			if b.omit[ins] {
+				continue
+			}
 			if v, ok := ins.(ssa.Value); ok && b.channels[v] != nil {
 				continue
 			}
@@ -665,6 +680,10 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Extract:
 				e.channelExtract(b, x, arg)
 			case *ssa.Call:
+				if a, ok := b.assertions[x]; ok {
+					e.emitAssertion(b, x, a, arg)
+					continue
+				}
 				if ch := b.builtins[x]; ch != nil {
 					switch builtin(x) {
 					case "len":
@@ -743,6 +762,9 @@ func (e *emitter) machine() {
 	}
 	if len(e.channels) > 0 {
 		e.line("st.TrackPart(j,&s.Wait)")
+	}
+	if e.assertions {
+		e.line("st.TrackPart(j,&s.Failure)")
 	}
 	for _, b := range e.groups {
 		e.line("for i:=range s.Actors%s{st.TrackPart(j,&s.Actors%s[i])}", b.suffix, b.suffix)

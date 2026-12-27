@@ -131,7 +131,7 @@ func (e *emitter) dispatch(collection uint64) {
 	e.line("func accessSSA(s *worldSSA,id int)st.Access{")
 	// Enabling a peer can change its entire offer, even when the
 	// buffer stays empty. Keep channel dependencies conservative.
-	if len(e.channels) == 0 && (len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0) {
+	if !e.assertions && len(e.channels) == 0 && (len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0) {
 		e.byGroup("id", func(b *body) {
 			e.line("switch s.Actors%s[id-%d].PC{", b.suffix, b.first)
 			for _, g := range b.gates {
@@ -151,6 +151,9 @@ func (e *emitter) dispatch(collection uint64) {
 		e.line("panic(\"invalid actor\")}")
 	}
 	e.line("func checkSSA(s *worldSSA)error{")
+	if e.assertions {
+		e.line(`if s.Failure!=""{return s.Failure}`)
+	}
 	for _, b := range e.checks {
 		e.line("if err:=check%sSSA(s);err!=nil{return err}", b.suffix)
 	}
