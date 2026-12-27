@@ -22,7 +22,7 @@ func (p *expansion) closure(x *ssa.MakeClosure) {
 	}
 	for _, v := range x.Bindings {
 		_, shared := p.captures[v]
-		if !scalarLocal(v) && !shared && p.records[v] == nil {
+		if !scalarLocal(v) && p.actorCells[v] == nil && !shared && p.records[v] == nil {
 			fail(p.fn, x, "unsupported closure cell")
 		}
 	}
@@ -118,4 +118,51 @@ func (p *expansion) indirect(call *ssa.Call, t *targets) {
 		p.results[call] = slot
 		p.code = append(p.code, call)
 	}
+}
+
+// Capturing the actor parameter can spill it into an addressable
+// cell. Its identity is still known if the entry store dominates
+// every use and nothing can overwrite the cell.
+func (p *expansion) bindActor() {
+	if p.end == 0 || len(p.fn.Params) != 1 {
+		return
+	}
+	param := p.fn.Params[0]
+	p.actors = map[ssa.Value]bool{param: true}
+	for _, ins := range p.fn.Blocks[0].Instrs {
+		init, ok := ins.(*ssa.Store)
+		if !ok || init.Val != param {
+			continue
+		}
+		cell, ok := init.Addr.(*ssa.Alloc)
+		if !ok || cell.Block() != init.Block() {
+			continue
+		}
+		for _, user := range *cell.Referrers() {
+			if user == init {
+				continue
+			}
+			switch x := user.(type) {
+			case *ssa.DebugRef:
+				continue
+			case *ssa.UnOp:
+				if x.Op != token.MUL {
+					fail(p.fn, user, "unsupported actor load")
+				}
+				p.actors[x] = true
+			case *ssa.MakeClosure:
+			default:
+				fail(p.fn, user, "mutable or escaping actor cell")
+			}
+			if !before(init, user) {
+				fail(p.fn, user, "actor use before initialization")
+			}
+		}
+		p.actorCells[cell] = init
+	}
+}
+
+func (b *body) actorMethod(c *ssa.Call, name string) bool {
+	args := c.Call.Args
+	return len(args) > 0 && b.actors[args[0]] && method(c, args[0], name)
 }

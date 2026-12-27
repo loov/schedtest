@@ -54,6 +54,7 @@ type body struct {
 	entry       map[*ssa.BasicBlock]*ssa.BasicBlock
 	merges      map[*ssa.BasicBlock][]*returnSlot
 	results     map[ssa.Value]ssa.Value
+	actors      map[ssa.Value]bool
 	scope       map[ssa.Instruction]*ssa.Call
 	loops       []backEdge
 	leaves      map[*ssa.Call]string
@@ -403,7 +404,6 @@ type gate struct {
 func (e *emitter) planBody(b *body) {
 	b.checkLoops()
 	fn := b.fn
-	actor := b.end != 0
 	l := e.layout(b)
 	gates := []gate{{variants: 1}}
 	var vals []ssa.Value
@@ -428,7 +428,7 @@ func (e *emitter) planBody(b *body) {
 					g.label, g.variants = "close", 1
 				} else if g.comm == nil {
 					x := ins.(*ssa.Call)
-					if !actor || len(fn.Params) != 1 || (!method(x, fn.Params[0], "Step") && !method(x, fn.Params[0], "Choose")) {
+					if !b.actorMethod(x, "Step") && !b.actorMethod(x, "Choose") {
 						fail(fn, x, "unsupported call")
 					}
 					label, ok := x.Call.Args[1].(*ssa.Const)

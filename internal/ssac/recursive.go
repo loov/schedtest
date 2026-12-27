@@ -73,7 +73,7 @@ func (p *expansion) countdown(fn *ssa.Function, call *ssa.Call, g *invocation) (
 		arg := call.Call.Args[index]
 		if k, ok := staticIndex(arg); ok {
 			remaining = k
-		} else if c, ok := arg.(*ssa.Call); ok && p.end != 0 && method(c, p.fn.Params[0], "Choose") {
+		} else if c, ok := arg.(*ssa.Call); ok && p.end != 0 && p.actorMethod(c, "Choose") {
 			remaining = count(p.fn, c, c.Call.Args[2]) - 1
 		} else {
 			fail(p.fn, call, "need a bounded initial recursion depth")

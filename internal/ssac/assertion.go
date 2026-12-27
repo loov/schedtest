@@ -29,14 +29,14 @@ func (e *emitter) planActorCalls(b *body) {
 		}
 		var a assertion
 		switch {
-		case method(call, b.fn.Params[0], "Index"):
+		case b.actorMethod(call, "Index"):
 			if b.index == nil {
 				b.index = map[ssa.Value]bool{}
 			}
 			b.index[call] = true
 			continue
-		case method(call, b.fn.Params[0], "Fatal"):
-		case method(call, b.fn.Params[0], "Fatalf"):
+		case b.actorMethod(call, "Fatal"):
+		case b.actorMethod(call, "Fatalf"):
 			a.format, ok = call.Call.Args[1].(*ssa.Const)
 			if !ok || !simpleFormat(constant.StringVal(a.format.Value)) {
 				fail(b.fn, call, "need a bounded constant assertion format")

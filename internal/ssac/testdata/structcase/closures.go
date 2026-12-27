@@ -68,3 +68,45 @@ func closureInLoop(s *st.Scenario) {
 		}
 	})
 }
+
+func ActorCapture(s *st.Scenario) {
+	s.Go("actor", func(a *st.Actor) {
+		n := a.Choose("start", 2)
+		f := func(v int) int {
+			n += v
+			a.Step("updated")
+			return n + a.Index()
+		}
+		old := f(3)
+		a.Step("pause")
+		if f(2) != old+2 {
+			a.Fatal("wrong actor")
+		}
+	})
+}
+
+func replaceActor(s *st.Scenario) {
+	s.Go("actor", func(a *st.Actor) {
+		f := func() { a.Step("pause") }
+		a = nil
+		f()
+	})
+}
+
+func writeActor(s *st.Scenario) {
+	s.Go("actor", func(a *st.Actor) {
+		f := func() { a = nil }
+		f()
+		a.Step("pause")
+	})
+}
+
+func leakActor(s *st.Scenario) {
+	s.Go("actor", func(a *st.Actor) {
+		f := func() { a.Step("pause") }
+		rebind(&a)
+		f()
+	})
+}
+
+func rebind(p **st.Actor) { *p = nil }

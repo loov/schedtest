@@ -19,6 +19,7 @@ type expansion struct {
 	startAt     int
 	tuples      map[*ssa.Call][]ssa.Value
 	remaining   map[*ssa.Call]int
+	actorCells  map[ssa.Value]*ssa.Store
 	closures    map[ssa.Value]*ssa.MakeClosure
 	targets     map[ssa.Value]*targets
 }
@@ -28,8 +29,16 @@ func (e *emitter) expand(b *body) {
 	b.merges = make(map[*ssa.BasicBlock][]*returnSlot)
 	b.results = make(map[ssa.Value]ssa.Value)
 	b.scope = make(map[ssa.Instruction]*ssa.Call)
-	p := expansion{body: b, e: e, tuples: map[*ssa.Call][]ssa.Value{}, remaining: map[*ssa.Call]int{}, closures: map[ssa.Value]*ssa.MakeClosure{}, targets: map[ssa.Value]*targets{}}
+	p := expansion{
+		body: b, e: e,
+		tuples:     map[*ssa.Call][]ssa.Value{},
+		remaining:  map[*ssa.Call]int{},
+		actorCells: map[ssa.Value]*ssa.Store{},
+		closures:   map[ssa.Value]*ssa.MakeClosure{},
+		targets:    map[ssa.Value]*targets{},
+	}
 	g := order(b.fn, len(e.mutexes) > 0 && emptyRecovery(b.fn))
+	p.bindActor()
 	b.entry = g.first
 	p.walk(g, p.emit)
 }
@@ -38,6 +47,21 @@ func (p *expansion) emit(ins ssa.Instruction) {
 	switch x := ins.(type) {
 	case *ssa.DebugRef:
 		return
+	case *ssa.Alloc:
+		if p.actorCells[x] != nil {
+			p.elided[p.block]++
+			return
+		}
+	case *ssa.Store:
+		if p.actorCells[x.Addr] == x {
+			p.elided[p.block]++
+			return
+		}
+	case *ssa.UnOp:
+		if p.actors[x] {
+			p.elided[p.block]++
+			return
+		}
 	case *ssa.MakeClosure:
 		p.closure(x)
 		return
@@ -84,6 +108,9 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		}
 	}
 	for _, operand := range ins.Operands(nil) {
+		if p.actorCells[*operand] != nil {
+			fail(p.fn, ins, "escaping actor cell")
+		}
 		if p.closures[*operand] != nil || p.targets[*operand] != nil {
 			fail(p.fn, ins, "escaping local closure")
 		}
@@ -99,7 +126,7 @@ func (p *expansion) receiver(call *ssa.Call) ssa.Value {
 		return nil
 	}
 	v := call.Call.Args[0]
-	if p.end != 0 && v == p.fn.Params[0] {
+	if p.actors[v] {
 		return v
 	}
 	if id, ok := p.captures[v]; ok && p.e.mutexes[id] {
@@ -139,7 +166,7 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 			continue
 		}
 		id, ok := p.captures[arg]
-		if p.records[arg] == nil && !(ok && (scalar(p.e.types[id]) || p.e.mutexes[id])) && !(p.end != 0 && arg == p.fn.Params[0]) {
+		if p.records[arg] == nil && !(ok && (scalar(p.e.types[id]) || p.e.mutexes[id])) && !p.actors[arg] {
 			return false
 		}
 		bound = true
@@ -248,6 +275,11 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.UnOp:
+			if x.Op == token.MUL && p.actorCells[args[x.X]] != nil {
+				args[x] = p.fn.Params[0]
+				p.elided[p.block]++
+				return
+			}
 			if cell := cells[x.X]; cell != nil {
 				args[x] = cell.load(x)
 				p.elided[p.block]++
