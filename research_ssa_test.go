@@ -293,3 +293,12 @@ func TestFixedRestoreSSA(t *testing.T) {
 	}
 	checkFixedStudy(t, dir, "restore", src)
 }
+
+func TestFixedInitialSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/slices"
+	pkg := studyPackage(t, dir)
+	if _, err := ssac.Fixed(pkg.Func("ReassignArray")); err == nil || !strings.Contains(err.Error(), "initial.go:") {
+		t.Fatalf("missing source diagnostic: %v", err)
+	}
+	checkFixedGraph(t, dir, pkg.Func("Initial"), 5, 7, 3, 3)
+}

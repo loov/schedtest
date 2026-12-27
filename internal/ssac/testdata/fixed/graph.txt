@@ -67,7 +67,7 @@ func TestCompare(t *testing.T) {
 			}
 			if leaf {
 				leaves++
-				if m.Terminal(a) != nil || f.Terminal(b) != nil {
+				if m.Terminal != nil && m.Terminal(a) != nil || f.Terminal != nil && f.Terminal(b) != nil {
 					t.Fatal(path, "deadlock", b)
 				}
 			}

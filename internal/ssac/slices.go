@@ -357,6 +357,8 @@ func (l *layout) decode(e *emitter, v ssa.Value, name, saved string) {
 			e.line("case %d: %s=%s[a%s.off:a%s.off+%s.n:a%s.off+%s.limit]", id, name, l.array(id), name, name, saved, name, saved)
 		} else if e.setupScalar(id) {
 			e.line("case %d: %s=&s.W%d", id, name, id)
+		} else if ptr, ok := v.Type().(*types.Pointer); ok && id < l.shared && types.Identical(ptr.Elem(), e.types[id]) {
+			e.line("case %d: %s=&%s", id, name, l.array(id))
 		} else if l.publishedArray(v) {
 			e.line("case %d: %s=(%s)(%s[a%s.off:])", id, name, e.nativeType(v.Type()), l.array(id), name)
 		} else {

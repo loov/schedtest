@@ -35,6 +35,7 @@ type emitter struct {
 	edges          bool
 	nodes          []*types.Named
 	initialEdges   []initialEdge
+	initialValues  []initialValue
 	groups, checks []*body
 	labels         []string
 	checkRead      uint64
@@ -211,6 +212,9 @@ func (e *emitter) setup() {
 				e.types = append(e.types, t)
 				continue
 			case *types.Pointer:
+				if a, ok := t.Elem().(*types.Array); ok && scalar(a.Elem()) {
+					continue
+				}
 				// A zero-initialized node root uses the same packed
 				// representation as an element of an array of roots.
 				if e.node(t.Elem()) {
@@ -781,6 +785,13 @@ func (e *emitter) machine() {
  m.Offer=func(s worldSSA,id int)(string,int){return offerSSA(&s,id)}
  m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}
  m.Check=func(s worldSSA)error{return checkSSA(&s)}`)
+	for _, init := range e.initialValues {
+		if init.dst.element {
+			e.line("m.Initial.W%d[%d]=%s", init.dst.field, init.dst.low, init.value.Value.ExactString())
+		} else {
+			e.line("m.Initial.W%d=%s", init.dst.field, init.value.Value.ExactString())
+		}
+	}
 	for _, edge := range e.initialEdges {
 		e.line("m.Initial.W%d[%d]=packSSA(addrSSA{base:%d,off:%d})", edge.dst.field, edge.dst.low, edge.src.field, edge.src.low)
 	}

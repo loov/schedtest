@@ -13,6 +13,14 @@ import (
 type setupView struct {
 	field, low, high, limit int
 	element                 bool
+	array                   bool
+}
+
+// Keep source order so repeated writes through overlapping setup views
+// leave the last value in the initial snapshot.
+type initialValue struct {
+	dst   setupView
+	value *ssa.Const
 }
 
 type setupViews struct {
@@ -51,7 +59,7 @@ func (e *emitter) viewInstruction(v *setupViews, ins ssa.Instruction) {
 			fail(e.root, x, "setup index out of bounds")
 		}
 		r.low += i
-		r.element = true
+		r.element, r.array = true, false
 		v.values[x] = r
 	case *ssa.Slice:
 		r := source(x.X)
@@ -63,6 +71,16 @@ func (e *emitter) viewInstruction(v *setupViews, ins ssa.Instruction) {
 		}
 		v.values[x] = setupView{field: r.field, low: r.low + low, high: r.low + high, limit: r.low + limit}
 	case *ssa.Store:
+		if c, ok := x.Val.(*ssa.Const); ok && scalar(c.Type()) {
+			dst, ok := v.values[x.Addr]
+			if id, field := e.fields[x.Addr]; field && scalar(e.types[id]) {
+				dst = setupView{field: id}
+			} else if !ok || !dst.element {
+				fail(e.root, x, "unknown scalar initializer destination")
+			}
+			e.initialValues = append(e.initialValues, initialValue{dst, c})
+			return
+		}
 		r, known := v.values[x.Val]
 		if dst, ok := v.values[x.Addr]; ok && dst.element {
 			if id, shared := e.fields[x.Val]; shared && scalar(e.types[id]) {
@@ -73,6 +91,12 @@ func (e *emitter) viewInstruction(v *setupViews, ins ssa.Instruction) {
 			}
 			e.initialEdges = append(e.initialEdges, initialEdge{dst, r})
 			return
+		}
+		if id, ok := e.fields[x.Val]; ok {
+			if a, array := e.types[id].(*types.Array); array && scalar(a.Elem()) {
+				r = source(x.Val)
+				r.array, known = true, true
+			}
 		}
 		_, cell := x.Addr.(*ssa.Alloc)
 		_, set := v.cells[x.Addr]
@@ -92,7 +116,9 @@ func (e *emitter) viewInstruction(v *setupViews, ins ssa.Instruction) {
 }
 
 func (r setupView) load(e *emitter, name string) {
-	if r.element {
+	if r.array {
+		e.line("%s=&s.W%d", name, r.field)
+	} else if r.element {
 		e.line("%s=&s.W%d[%d]", name, r.field, r.low)
 	} else {
 		e.line("%s=s.W%d[%d:%d:%d]", name, r.field, r.low, r.high, r.limit)
@@ -147,6 +173,9 @@ func (e *emitter) planViews() {
 			h := b.views[x.Addr]
 			if h == nil {
 				continue
+			}
+			if h.array {
+				fail(b.fn, x, "reassigned setup array pointer")
 			}
 			if h.id < 0 {
 				h.id = len(e.types)
