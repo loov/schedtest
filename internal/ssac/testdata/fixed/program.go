@@ -30,11 +30,21 @@ func Conditional(s *schedtest.Scenario) {
 	s.Go("", func(a *schedtest.Actor) { conditional(a) })
 }
 
-func Unsupported(s *schedtest.Scenario) {
+func SelectCall(s *schedtest.Scenario) {
 	s.Go("", func(a *schedtest.Actor) {
 		f := conditional
 		if a.Choose("target", 2) != 0 {
 			f = func(a *schedtest.Actor) { a.Step("other") }
+		}
+		f(a)
+	})
+}
+
+func Unsupported(s *schedtest.Scenario) {
+	s.Go("", func(a *schedtest.Actor) {
+		var f func(*schedtest.Actor)
+		if a.Choose("target", 2) != 0 {
+			f = conditional
 		}
 		f(a)
 	})

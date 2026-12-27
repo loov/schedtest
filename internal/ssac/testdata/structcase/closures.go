@@ -38,10 +38,15 @@ func CapturedCell(s *st.Scenario) {
 func SwitchClosure(s *st.Scenario) {
 	s.Go("actor", func(a *st.Actor) {
 		f := counter(3)
-		if a.Choose("swap", 2) != 0 {
+		k := a.Choose("swap", 2)
+		if k != 0 {
 			f = counter(2)
 		}
-		f(a, 3)
+		a.Step("selected")
+		n := f(a, 3)
+		if n != 6-k || f(a, 2) != 8-k {
+			a.Fatal("wrong function")
+		}
 	})
 }
 

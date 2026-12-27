@@ -1,6 +1,7 @@
 package ssac
 
 import (
+	"go/constant"
 	"go/token"
 	"go/types"
 
@@ -56,5 +57,65 @@ func (l *layout) checkLocals(b *body) {
 			}
 			fail(b.fn, ins, "escaping private scalar cell")
 		}
+	}
+}
+
+// A function phi can keep a single bit instead of storing a Go
+// function value in the snapshot. Its inputs still own distinct
+// capture cells even when both refer to the same function body.
+type targets struct {
+	flag  *returnSlot
+	funcs []ssa.Value
+}
+
+func (p *expansion) functionPhi(x *ssa.Phi) {
+	if len(x.Edges) != 2 || p.depth != 0 || p.end == 0 {
+		fail(p.fn, x, "need two direct function targets")
+	}
+	for _, v := range x.Edges {
+		if p.closures[v] != nil {
+			continue
+		}
+		fn, ok := v.(*ssa.Function)
+		if !ok || fn.Pkg != p.e.root.Pkg || len(fn.FreeVars) != 0 {
+			fail(p.fn, x, "unknown function target")
+		}
+	}
+	yes := ssa.NewConst(constant.MakeBool(true), types.Typ[types.Bool])
+	no := ssa.NewConst(constant.MakeBool(false), types.Typ[types.Bool])
+	flag := &returnSlot{Value: yes, inputs: []ssa.Value{yes, no}}
+	p.merges[p.block] = append(p.merges[p.block], flag)
+	p.targets[x] = &targets{flag, x.Edges}
+}
+
+// Fork at the call, after evaluating the arguments once. Each arm
+// gets a separate continuation and returns into the same result slot.
+func (p *expansion) indirect(call *ssa.Call, t *targets) {
+	results := call.Call.Signature().Results()
+	if results.Len() > 1 || results.Len() == 1 && !scalar(call.Type()) {
+		fail(p.fn, call, "need void or scalar indirect return")
+	}
+	head := p.block
+	p.code = append(p.code, &ssa.If{Cond: t.flag})
+	p.finish()
+	landing := &ssa.BasicBlock{}
+	slot := &returnSlot{Value: call}
+	for _, v := range t.funcs {
+		arm := &ssa.BasicBlock{}
+		connect(head, arm)
+		p.start(arm)
+		c := *call
+		c.Call.Value = v
+		p.emit(&c)
+		slot.inputs = append(slot.inputs, &c)
+		connect(p.block, landing)
+		p.code = append(p.code, &ssa.Jump{})
+		p.finish()
+	}
+	p.start(landing)
+	if results.Len() != 0 {
+		p.merges[landing] = []*returnSlot{slot}
+		p.results[call] = slot
+		p.code = append(p.code, call)
 	}
 }

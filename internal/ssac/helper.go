@@ -20,6 +20,7 @@ type expansion struct {
 	tuples      map[*ssa.Call][]ssa.Value
 	remaining   map[*ssa.Call]int
 	closures    map[ssa.Value]*ssa.MakeClosure
+	targets     map[ssa.Value]*targets
 }
 
 func (e *emitter) expand(b *body) {
@@ -27,7 +28,7 @@ func (e *emitter) expand(b *body) {
 	b.merges = make(map[*ssa.BasicBlock][]*returnSlot)
 	b.results = make(map[ssa.Value]ssa.Value)
 	b.scope = make(map[ssa.Instruction]*ssa.Call)
-	p := expansion{body: b, e: e, tuples: map[*ssa.Call][]ssa.Value{}, remaining: map[*ssa.Call]int{}, closures: map[ssa.Value]*ssa.MakeClosure{}}
+	p := expansion{body: b, e: e, tuples: map[*ssa.Call][]ssa.Value{}, remaining: map[*ssa.Call]int{}, closures: map[ssa.Value]*ssa.MakeClosure{}, targets: map[ssa.Value]*targets{}}
 	g := order(b.fn, len(e.mutexes) > 0 && emptyRecovery(b.fn))
 	b.entry = g.first
 	p.walk(g, p.emit)
@@ -55,6 +56,10 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			fail(p.fn, x, "unsupported helper tuple")
 		}
 	case *ssa.Call:
+		if targets := p.targets[x.Call.Value]; targets != nil {
+			p.indirect(x, targets)
+			return
+		}
 		fn, _ := x.Call.Value.(*ssa.Function)
 		if c := p.closures[x.Call.Value]; c != nil {
 			fn = c.Fn.(*ssa.Function)
@@ -70,12 +75,16 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			}
 		}
 	case *ssa.Phi:
+		if _, ok := x.Type().(*types.Signature); ok {
+			p.functionPhi(x)
+			return
+		}
 		if _, ptr := x.Type().(*types.Pointer); ptr {
 			p.e.edges = true
 		}
 	}
 	for _, operand := range ins.Operands(nil) {
-		if p.closures[*operand] != nil {
+		if p.closures[*operand] != nil || p.targets[*operand] != nil {
 			fail(p.fn, ins, "escaping local closure")
 		}
 		if p.records[*operand] != nil {
@@ -107,7 +116,7 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 		decl = origin
 	}
 	closure := p.closures[call.Call.Value]
-	if decl.Pkg != p.e.root.Pkg || closure == nil && (fn.Parent() != nil || len(fn.FreeVars) != 0) || len(fn.Params) != len(call.Call.Args) {
+	if decl.Pkg != p.e.root.Pkg || closure == nil && len(fn.FreeVars) != 0 || len(fn.Params) != len(call.Call.Args) {
 		return false
 	}
 	// A local contract stub may look exactly like a constant leaf.

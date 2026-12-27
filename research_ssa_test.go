@@ -130,6 +130,7 @@ func TestFixedSSA(t *testing.T) {
 	pkg := studyPackage(t, dir)
 	fn := pkg.Func("PageHits")
 	checkFixedGraph(t, dir, pkg.Func("Conditional"), 3, 4, 2, 2)
+	checkFixedGraph(t, dir, pkg.Func("SelectCall"), 5, 7, 3, 3)
 	if _, err := analyze(fn, ModelConfig{}); err != nil {
 		t.Fatal(err)
 	}
