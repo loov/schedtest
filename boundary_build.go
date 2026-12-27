@@ -23,6 +23,10 @@ import (
 // Fixed layouts cannot yet run implicit checks on a setup object.
 // Use the model's own index, including directives on nested fields.
 func emitFixed(fn *ssa.Function, a *analysis) (src []byte, err error) {
+	return emitFixedCalls(fn, a, nil)
+}
+
+func emitFixedCalls(fn *ssa.Function, a *analysis, frame *ssa.Function) (src []byte, err error) {
 	defer recoverFixed(fn, &err)
 	// Match initialize, including a directive that acquires a lock.
 	p := &program{analysis: *a}
@@ -42,7 +46,7 @@ func emitFixed(fn *ssa.Function, a *analysis) (src []byte, err error) {
 		}
 	}
 	panicType := func(t types.Type) string { return p.writeType(t, true) }
-	return ssac.Fixed(fn, a.invariant, globals, locks, fixedOperands, panicType, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
+	return ssac.Fixed(fn, a.invariant, frame, globals, locks, fixedOperands, panicType, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
 		sc := a.programScopes(fn.Prog)
 		if sc.invariants()[n] != nil {
 			return false

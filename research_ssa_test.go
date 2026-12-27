@@ -135,6 +135,10 @@ func fixedWithModel(t *testing.T, fn *ssa.Function) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return studyWithModel(fn, code)
+}
+
+func studyWithModel(fn *ssa.Function, code []byte) []byte {
 	if fn.Parent() == nil {
 		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return cfg.Compile(%s)}\n", fn.Name())
 	} else {
@@ -153,7 +157,11 @@ func checkFixedGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, 
 // model. Still check every prefix leading into and out of each merge.
 func checkFixedGraphMerges(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all, extra int) {
 	t.Helper()
-	code := fixedWithModel(t, fn)
+	checkStudyGraph(t, dir, fn, fixedWithModel(t, fn), states, steps, runs, all, extra)
+}
+
+func checkStudyGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, states, steps, runs, all, extra int) {
+	t.Helper()
 	code = fmt.Appendf(code, "const statesSSA,stepsSSA,runsSSA,allSSA,extraSSA=%d,%d,%d,%d,%d\n", states, steps, runs, all, extra)
 	body, err := os.ReadFile("internal/ssac/testdata/fixed/graph.txt")
 	if err != nil {

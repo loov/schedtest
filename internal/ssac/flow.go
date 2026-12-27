@@ -149,6 +149,9 @@ func (b *body) liveness() {
 			break
 		}
 	}
+	for _, c := range b.calls {
+		c.live = entry[c.landing]
+	}
 }
 
 // A reference phi must select both the native register and the

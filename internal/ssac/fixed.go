@@ -19,6 +19,7 @@ import (
 type emitter struct {
 	strings.Builder
 	root           *ssa.Function
+	frame          *ssa.Function
 	operands       OperandOrder
 	panicType      func(types.Type) string
 	parameter      string
@@ -67,6 +68,7 @@ type emitter struct {
 
 type body struct {
 	predicate   bool
+	calls       []*continuation
 	blocks      []*ssa.BasicBlock
 	elided      map[*ssa.BasicBlock]int
 	entry       map[*ssa.BasicBlock]*ssa.BasicBlock
@@ -158,7 +160,9 @@ type LockObservations struct {
 // allowStruct must exclude types requiring implicit contract checks.
 // intrinsic identifies operations whose Go bodies omit model behavior.
 // panicType supplies the model's replay identity for a panic payload.
-func Fixed(root, invariant *ssa.Function, globals []Global, locks LockObservations, operands OperandOrder, panicType func(types.Type) string, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
+// A non-nil frame forces a direct helper through the explicit caller
+// frame for comparisons with inline execution.
+func Fixed(root, invariant, frame *ssa.Function, globals []Global, locks LockObservations, operands OperandOrder, panicType func(types.Type) string, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if msg, ok := r.(unsupported); ok {
@@ -168,7 +172,7 @@ func Fixed(root, invariant *ssa.Function, globals []Global, locks LockObservatio
 			panic(r)
 		}
 	}()
-	e := &emitter{root: root, operands: operands, panicType: panicType, locks: locks, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
+	e := &emitter{root: root, frame: frame, operands: operands, panicType: panicType, locks: locks, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
 	e.setup(invariant, globals)
 	if len(e.initialLocks) > 0 && e.lanes != nil {
 		fail(root, e.lanes.at, "locks acquired in setup need fixed actor and lock identities")
@@ -196,6 +200,9 @@ func Fixed(root, invariant *ssa.Function, globals []Global, locks LockObservatio
 	}
 	for _, b := range e.checks {
 		e.planBody(b)
+	}
+	if frame != nil && !slices.ContainsFunc(e.groups, func(b *body) bool { return len(b.calls) > 0 }) {
+		fail(frame, nil, "no direct invocation for explicit frame")
 	}
 	e.line("package %s", root.Pkg.Pkg.Name())
 	// Give every import an explicit local name so namespaceMachine
@@ -526,6 +533,7 @@ func count(fn *ssa.Function, x *ssa.Call, v ssa.Value) int {
 }
 
 type gate struct {
+	caller      *continuation
 	block       *ssa.BasicBlock
 	pc          int
 	at          ssa.Instruction
@@ -535,7 +543,7 @@ type gate struct {
 	choices     ssa.Value
 	options     []string
 	live        []ssa.Value
-	slots       []ssa.Value
+	slots       []ssa.Value // nil entries use the explicit caller frame
 	arrays      []int
 	bypass      map[int]bool
 	read, write uint64
@@ -564,7 +572,7 @@ func (e *emitter) planBody(b *body) {
 				e.concat = true
 			}
 			if _, pause := b.live[ins]; pause {
-				g := gate{block: block, pc: len(gates), at: ins, comm: b.comm[ins]}
+				g := gate{caller: b.caller(block), block: block, pc: len(gates), at: ins, comm: b.comm[ins]}
 				if op := b.atomic[ins]; op != nil {
 					g.label, g.variants = op.label, 1
 				} else if op := b.cond[ins]; op != nil {
@@ -663,14 +671,14 @@ func (e *emitter) planBody(b *body) {
 		}
 	}
 	b.layout, b.gates, b.vals, b.names = l, gates, vals, names
-	b.assignSlots()
+	b.assignSlots(e)
 }
 
 // The program counter determines which registers a frame contains.
 // At each pause the nth live scalar of a given type uses its nth
 // field. References keep their own fields for relocation. Keep the
 // original field order for lanes, where it also orders the workers.
-func (b *body) assignSlots() {
+func (b *body) assignSlots(e *emitter) {
 	pool := map[types.Type][]ssa.Value{}
 	seen := map[ssa.Value]bool{}
 	for _, g := range b.gates {
@@ -686,6 +694,10 @@ func (b *body) assignSlots() {
 		g := &b.gates[i]
 		count := map[types.Type]int{}
 		for _, v := range g.live {
+			if g.inCaller(e, b.layout, v) {
+				g.slots = append(g.slots, nil)
+				continue
+			}
 			slot := v
 			if t := v.Type(); b.own == nil && scalar(t) {
 				slot = pool[t][count[t]]
@@ -725,6 +737,13 @@ func (e *emitter) lower(b *body) {
 			e.line("var %s %s;_=%s", names[v], e.nativeType(v.Type()), names[v])
 		}
 	}
+	if len(b.calls) > 0 {
+		t := e.frame.Signature.Results().At(0).Type()
+		e.line("var retPC int; var returned %s", e.nativeType(t))
+		if elementPointer(t) {
+			e.line("var areturned addrSSA")
+		}
+	}
 	if actor {
 		if b.unlockGaps {
 			e.line("var acted bool")
@@ -737,12 +756,19 @@ func (e *emitter) lower(b *body) {
 		e.line("switch f.PC{case 0:goto B0")
 		for _, g := range gates[1:] {
 			e.line("case %d:", g.pc)
+			if g.caller != nil {
+				e.line("retPC=f.Caller.PC")
+			}
 			for _, slot := range l.private {
 				if l.live(g, slot.id, names) != "" {
 					e.line("%s=f.%s", slot.name(), slot.name())
 				}
 			}
 			for i, v := range g.live {
+				if g.slots[i] == nil {
+					l.decode(e, v, names[v], "f.Caller."+names[v])
+					continue
+				}
 				src := "f."
 				if e.movable(l.refs[v]) {
 					src = e.rootSlot(b) + "."
@@ -826,7 +852,20 @@ func (e *emitter) lower(b *body) {
 		return fmt.Sprintf("s.W%d", id)
 	}
 	jump := func(from, to *ssa.BasicBlock) {
+		if c := b.caller(to); c != nil && to == c.entry {
+			e.line("retPC=%d", c.landing.Index)
+		}
 		pred := slices.Index(to.Preds, from)
+		if c := b.caller(from); c != nil && to == c.landing {
+			slot := b.merges[to][0]
+			src := arg(slot.inputs[pred])
+			e.line("returned=%s", src)
+			if elementPointer(slot.Type()) {
+				e.line("areturned=a%s", src)
+			}
+			e.line("goto deliver")
+			return
+		}
 		var dst, src []string
 		for _, slot := range b.merges[to] {
 			d, s := l.move(slot, slot.inputs[pred], arg)
@@ -876,11 +915,12 @@ func (e *emitter) lower(b *body) {
 					e.line("if handed{goto G%d}", pc)
 				}
 				e.line("*f=frame%sSSA{PC:%d,", b.suffix, pc)
+				e.saveCaller(b, &g)
 				if g.choices != nil {
 					e.line("Choices:st.SSAChoiceCount(%s,%q),", arg(g.choices), site(fn, ins.Pos()))
 				}
 				for i, v := range g.live {
-					if !e.movable(l.refs[v]) {
+					if g.slots[i] != nil && !e.movable(l.refs[v]) {
 						e.line("%s:%s,", names[g.slots[i]], l.encode(v, arg(v)))
 					}
 				}
@@ -1156,6 +1196,7 @@ func (e *emitter) lower(b *body) {
 		}
 		seg.flush(gates)
 	}
+	e.returnDispatch(b)
 	e.line("}")
 	// A skipped release gate runs the rest of its segment under the
 	// preceding PC. Locks with conditional gaps only occur in acyclic

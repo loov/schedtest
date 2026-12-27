@@ -584,7 +584,13 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	}
 	p.expandLaneRange(g, args, emit)
 	scan = p.orderedScan(g, args)
-	if len(widths) == 0 && p.end != 0 && g.panics() {
+	if fn == p.e.frame {
+		if p.end == 0 || p.depth != 1 || p.e.lanes != nil || call.Call.Value != fn || len(widths) != 1 || (!scalar(call.Type()) && !elementPointer(call.Type())) {
+			fail(p.fn, call, "explicit frame needs a direct actor call returning one scalar or element address")
+		}
+		results = p.branch(call, g, emit, returns)
+		p.calls = append(p.calls, &continuation{entry: g.first[g.blocks[0]], landing: p.block})
+	} else if len(widths) == 0 && p.end != 0 && g.panics() {
 		p.panicCall(g, emit)
 	} else if body, removed := g.straight(args); body != nil {
 		p.elided[p.block] += removed

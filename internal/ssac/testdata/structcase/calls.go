@@ -161,3 +161,36 @@ func ConditionalDefer(s *st.Scenario) {
 	var b branchBox
 	s.Go("caller", func(a *st.Actor) { conditional(&b, a) })
 }
+
+func FramedCalls(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		original := a.Choose("input", 2)
+		first := pick(a, 1)
+		second := pick(a, 3)
+		a.Step("inspect")
+		if first < 1 || first > 3 || second < 3 || second > 5 {
+			panic("wrong return")
+		}
+		if original == 1 {
+			a.Step("one")
+		}
+	})
+}
+
+func maybeFault(a *st.Actor, v int) int {
+	a.Step("before fault")
+	if v == 1 {
+		panic("fault in callee")
+	}
+	return v + 3
+}
+
+func FramedFault(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		v := a.Choose("input", 2)
+		result := maybeFault(a, v)
+		if result != v+3 {
+			panic("wrong result")
+		}
+	})
+}

@@ -21,7 +21,7 @@ func TestSavedSlots(t *testing.T) {
 		{live: []ssa.Value{a, u, b, q}},
 		{live: []ssa.Value{c, p, a}},
 	}}
-	frame.assignSlots()
+	frame.assignSlots(&emitter{})
 	if len(frame.saved) != 5 {
 		t.Fatalf("got %d fields, want two ints, one uint and two pointers", len(frame.saved))
 	}

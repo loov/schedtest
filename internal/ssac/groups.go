@@ -36,7 +36,11 @@ func (e *emitter) frames() {
 		l := b.layout
 		limit = max(limit, l.limit())
 		nilID = max(nilID, l.shared+len(l.private))
+		e.callerType(b)
 		e.line("type frame%sSSA struct{PC int", b.suffix)
+		if len(b.calls) > 0 {
+			e.line("Caller caller%sSSA", b.suffix)
+		}
 		if b.foreignRead {
 			e.line("Foreign bool")
 		}
