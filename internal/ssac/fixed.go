@@ -90,7 +90,7 @@ type body struct {
 	records     records
 	own         map[ssa.Value]int
 	captures    map[ssa.Value]int
-	bound       map[ssa.Value]*ssa.MakeClosure
+	bound       map[ssa.Value]ssa.Value // load of a setup function or bound method
 	views       map[ssa.Value]*viewCell
 	site        string
 	first, end  int // global actor IDs in [first,end), or both zero for a check

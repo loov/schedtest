@@ -42,6 +42,18 @@ func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
 		if scalar(p.Type()) {
 			continue
 		}
+		if f, ok := arg.(*ssa.Function); ok {
+			decl := f
+			if origin := f.Origin(); origin != nil {
+				decl = origin
+			}
+			if decl.Pkg != s.root.Pkg || decl.Synthetic != "" || len(f.FreeVars) != 0 ||
+				len(f.Blocks) == 0 || f.Signature.Recv() != nil || f.Signature.Variadic() || s.intrinsic(f) {
+				fail(s.root, at, "need a closed local callback")
+			}
+			s.bindValue(p, f)
+			continue
+		}
 		if c, ok := arg.(*ssa.MakeClosure); ok && s.boundProbe(c) {
 			s.bindValue(p, c)
 			continue

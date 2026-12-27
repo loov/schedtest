@@ -3,7 +3,6 @@ package ssac
 import (
 	"go/token"
 	"go/types"
-	"maps"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -42,7 +41,11 @@ func (e *emitter) expand(b *body) {
 		closures:   map[ssa.Value]*ssa.MakeClosure{},
 		targets:    map[ssa.Value]*targets{},
 	}
-	maps.Copy(p.closures, b.bound)
+	for load, target := range b.bound {
+		if c, ok := target.(*ssa.MakeClosure); ok {
+			p.closures[load] = c
+		}
+	}
 	g := order(b.fn, emptyRecovery(b.fn))
 	p.bindActor()
 	b.entry = g.first
@@ -121,10 +124,13 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			return
 		}
 		fn, _ := x.Call.Value.(*ssa.Function)
-		if c := p.closures[x.Call.Value]; c != nil {
+		if callback, ok := p.bound[x.Call.Value].(*ssa.Function); ok {
+			fn = callback
+		} else if c := p.closures[x.Call.Value]; c != nil {
 			fn = c.Fn.(*ssa.Function)
 		}
-		if fn != nil && (p.bound[x.Call.Value] != nil || p.helper(x, fn)) {
+		_, probe := p.bound[x.Call.Value].(*ssa.MakeClosure)
+		if fn != nil && (probe || p.helper(x, fn)) {
 			p.inline(x, fn)
 			return
 		}
@@ -150,7 +156,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		if p.actorCells[*operand] != nil {
 			fail(p.fn, ins, "escaping actor cell")
 		}
-		if p.closures[*operand] != nil || p.targets[*operand] != nil {
+		if p.closures[*operand] != nil || p.targets[*operand] != nil || p.bound[*operand] != nil {
 			fail(p.fn, ins, "escaping local closure")
 		}
 		if id, ok := p.captures[*operand]; p.handles[*operand] != nil || ok && p.e.conditions[id] != nil {
@@ -220,7 +226,9 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 		}
 		bound = true
 	}
-	return bound || !p.e.leaf(fn)
+	// A call through a captured variable has no direct callee for
+	// planLeaves. Expand it even if the body is purely arithmetic.
+	return bound || p.bound[call.Call.Value] != nil || !p.e.leaf(fn)
 }
 
 func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {

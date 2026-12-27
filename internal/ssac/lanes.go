@@ -139,7 +139,8 @@ func (s *setup) planLanes() {
 			bad("missing worker registrations")
 		}
 		for _, other := range s.groups[start:end] {
-			if other.end != other.first+1 || b.fn != other.fn || !maps.Equal(b.views, other.views) || len(other.records) != 0 {
+			if other.end != other.first+1 || b.fn != other.fn || !maps.Equal(b.views, other.views) ||
+				!maps.Equal(b.bound, other.bound) || len(other.records) != 0 {
 				bad("need identical lane closures")
 			}
 		}
@@ -148,11 +149,6 @@ func (s *setup) planLanes() {
 				continue
 			}
 			if b.captures[v] == s.groups[start+1].captures[v] {
-				for _, other := range s.groups[start:end] {
-					if other.captures[v] != b.captures[v] {
-						bad("varying shared lane capture")
-					}
-				}
 				continue
 			}
 			if index != nil {
@@ -174,7 +170,14 @@ func (s *setup) planLanes() {
 		if index == nil {
 			bad("missing lane index")
 		}
-		delete(b.captures, index)
+		// Folding a captured pointer can key a binding by its load
+		// instead of the free variable. Compare all remaining keys.
+		for _, other := range s.groups[start:end] {
+			delete(other.captures, index)
+			if !maps.Equal(b.captures, other.captures) {
+				bad("varying shared lane capture")
+			}
+		}
 		b.end = l.first + l.n
 		s.groups = slices.Delete(s.groups, start+1, end)
 	} else if b.end != l.first+l.n || l.first != 0 || l.inferred {

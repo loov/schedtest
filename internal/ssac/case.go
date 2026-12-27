@@ -175,7 +175,7 @@ func (init initialValue) expression() string {
 	return init.value.(*ssa.Const).Value.ExactString()
 }
 
-// Fold loads of an immutable pointer or method variable. The pointed-to
+// Fold loads of an immutable pointer or function variable. The pointed-to
 // data and the receiver's lock state remain live in the snapshot.
 func (s *setup) captureBinding(b *body, free *ssa.FreeVar, target ssa.Value) {
 	for _, user := range *free.Referrers() {
@@ -187,17 +187,22 @@ func (s *setup) captureBinding(b *body, free *ssa.FreeVar, target ssa.Value) {
 			fail(b.fn, user, "mutable or escaping setup binding")
 		}
 		b.omit[load] = true
-		if c, ok := target.(*ssa.MakeClosure); ok {
+		switch target.(type) {
+		case *ssa.MakeClosure, *ssa.Function:
 			if b.bound == nil {
-				b.bound = map[ssa.Value]*ssa.MakeClosure{}
+				b.bound = map[ssa.Value]ssa.Value{}
 			}
-			b.bound[load] = c
-			recv := c.Bindings[0]
-			b.captures[recv] = s.fields[recv]
-		} else if r := s.records[target]; r != nil {
-			b.records[load] = r
-		} else {
-			b.captures[load] = s.fields[target]
+			b.bound[load] = target
+			if c, ok := target.(*ssa.MakeClosure); ok {
+				recv := c.Bindings[0]
+				b.captures[recv] = s.fields[recv]
+			}
+		default:
+			if r := s.records[target]; r != nil {
+				b.records[load] = r
+			} else {
+				b.captures[load] = s.fields[target]
+			}
 		}
 	}
 }
