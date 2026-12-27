@@ -49,7 +49,7 @@ func waitingSSA(s *worldSSA, op operationSSA) bool {
 		return false
 	}
 	for _, c := range op.cases {
-		if bufferAtSSA(s, c.field).ready(c.send) {
+		if c.field >= 0 && bufferAtSSA(s, c.field).ready(c.send) {
 			return false
 		}
 	}
@@ -63,6 +63,9 @@ func transfersSSA(s *worldSSA, id, variant int) (transferSSA, int) {
 	n := 0
 	immediate := false
 	for i, c := range op.cases {
+		if c.field < 0 {
+			continue
+		}
 		b := bufferAtSSA(s, c.field)
 		if b.ready(c.send) {
 			if n == variant {

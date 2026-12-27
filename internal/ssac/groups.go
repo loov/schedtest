@@ -137,7 +137,7 @@ func (e *emitter) needsCheck() bool {
 }
 
 func (e *emitter) canBlock() bool {
-	return len(e.channels) > 0 || len(e.mutexes) > 0 || len(e.waitBudget) > 0
+	return e.hasChannels() || len(e.mutexes) > 0 || len(e.waitBudget) > 0
 }
 
 func (e *emitter) dispatch(collection uint64) {
@@ -186,7 +186,7 @@ func (e *emitter) dispatch(collection uint64) {
 	e.line("func accessSSA(s *worldSSA,id int)st.Access{")
 	// Enabling a peer can change its entire offer, even when the
 	// buffer stays empty. Keep channel dependencies conservative.
-	if !e.panics && !e.assertions && !e.concat && len(e.channels) == 0 && (len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0) {
+	if !e.panics && !e.assertions && !e.concat && !e.hasChannels() && (len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0) {
 		e.byGroup("id", func(b *body) {
 			e.line("switch s.%s.PC{", b.actorFrame())
 			for _, g := range b.gates {

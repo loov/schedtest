@@ -92,6 +92,11 @@ func (ch *channel) capacity() string {
 	return fmt.Sprint(ch.bound)
 }
 
+func channelElement(elem types.Type) bool {
+	b, basic := elem.(*types.Basic)
+	return signal(elem) || basic && b.Info()&(types.IsBoolean|types.IsInteger) != 0
+}
+
 func (e *emitter) initChannel(x *ssa.Store) {
 	id, ok := e.fields[x.Addr]
 	makeChan, fresh := x.Val.(*ssa.MakeChan)
@@ -100,8 +105,7 @@ func (e *emitter) initChannel(x *ssa.Store) {
 	}
 	bound, ok := channelBound(makeChan)
 	elem := makeChan.Type().(*types.Chan).Elem()
-	b, basic := elem.(*types.Basic)
-	if !ok || !signal(elem) && (!basic || b.Info()&(types.IsBoolean|types.IsInteger) == 0) {
+	if !ok || !channelElement(elem) {
 		fail(e.root, makeChan, "need bounded integer, boolean or empty struct channel")
 	}
 	if e.channelInit[makeChan] {
@@ -218,7 +222,19 @@ func (e *emitter) planChannels(b *body) {
 				fail(b.fn, x, "empty select")
 			}
 			for _, state := range x.States {
-				cases = append(cases, endpoint{ch: b.channelAt(x, state.Chan), send: state.Send})
+				// Keep disabled cases in the dispatch table so case indices,
+				// receive slots and send operand evaluation stay in SSA order.
+				var ch *channel
+				if c, ok := state.Chan.(*ssa.Const); ok && c.IsNil() {
+					elem := c.Type().Underlying().(*types.Chan).Elem()
+					if !channelElement(elem) {
+						fail(b.fn, x, "unsupported nil channel element")
+					}
+					ch = &channel{id: -1, elem: elem}
+				} else {
+					ch = b.channelAt(x, state.Chan)
+				}
+				cases = append(cases, endpoint{ch: ch, send: state.Send})
 			}
 			fallback = !x.Blocking
 			if x.Blocking {
@@ -258,8 +274,13 @@ func (e *emitter) planChannels(b *body) {
 	}
 }
 
+// A select may have only nil cases and no allocated channels.
+func (e *emitter) hasChannels() bool {
+	return len(e.channels) > 0 || len(e.ops) > 0
+}
+
 func (e *emitter) channelCode() {
-	if len(e.channels) == 0 {
+	if !e.hasChannels() {
 		return
 	}
 	e.line("%s", channelRuntime)

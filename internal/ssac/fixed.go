@@ -257,7 +257,7 @@ func Fixed(root, invariant *ssa.Function, globals []Global, locks LockObservatio
 			e.line("W%d %s", i, t)
 		}
 	}
-	if len(e.channels) > 0 {
+	if e.hasChannels() {
 		e.line("Wait [%d]pendingSSA", len(e.labels))
 	}
 	if e.concat {
@@ -1217,7 +1217,7 @@ func (e *emitter) machine() {
 	}
 	if l := e.lanes; l != nil {
 		transfers := "nil"
-		if len(e.channels) > 0 {
+		if e.hasChannels() {
 			transfers = "transferIDsSSA"
 		}
 		e.line("st.BindSSALanes(&m,%d,%d,%s)", l.first, l.n, transfers)
@@ -1249,7 +1249,7 @@ func (e *emitter) machine() {
 	if len(e.sites) > 0 {
 		e.line("st.TrackPart(j,&s.Roots)")
 	}
-	if len(e.channels) > 0 {
+	if e.hasChannels() {
 		e.line("st.TrackPart(j,&s.Wait)")
 	}
 	if e.concat {
