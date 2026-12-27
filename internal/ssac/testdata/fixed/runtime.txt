@@ -19,6 +19,8 @@ func NewStudyPanic(text, typ string) StudyPanic {
 	return modelPanic{Fault(text), typ}
 }
 
+const SSAMaxText = maxText
+
 func SSAChoiceCount(n int, site string) int {
 	if n < 1 {
 		panic(misuse(site + ": invalid choice count"))

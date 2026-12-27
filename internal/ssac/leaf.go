@@ -128,6 +128,19 @@ func (e *emitter) emitLeaf(i int, fn *ssa.Function) {
 	e.line("}")
 }
 
+// Even a straight-line chain of additions can double a string on
+// every instruction. Check the combined length before allocating,
+// including in case setup, after a helper call or inside a check.
+const concatLimit = `st.Limitation("model: string concatenation exceeds model allocation limit")`
+
+func concatenates(x *ssa.BinOp) bool {
+	return x.Op == token.ADD && types.Identical(x.Type(), types.Typ[types.String])
+}
+
+func textOverflow(x *ssa.BinOp, arg func(ssa.Value) string) string {
+	return fmt.Sprintf("int64(len(%s))+int64(len(%s))>st.SSAMaxText", arg(x.X), arg(x.Y))
+}
+
 // SSA propagates constants through variables. In Go source, converting
 // the literal 257 to uint8 is an error, whereas converting an int holding
 // 257 gives 1. Restore the operand's type and nonconstant semantics before

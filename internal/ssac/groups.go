@@ -128,7 +128,7 @@ func (e *emitter) byGroup(id string, emit func(*body)) {
 // A non-nil check copies the snapshot on every transition in the
 // value search, even if the body would always return nil.
 func (e *emitter) needsCheck() bool {
-	return e.panics || e.assertions || len(e.checks) > 0
+	return e.panics || e.assertions || e.concat || len(e.checks) > 0
 }
 
 func (e *emitter) canBlock() bool {
@@ -181,7 +181,7 @@ func (e *emitter) dispatch(collection uint64) {
 	e.line("func accessSSA(s *worldSSA,id int)st.Access{")
 	// Enabling a peer can change its entire offer, even when the
 	// buffer stays empty. Keep channel dependencies conservative.
-	if !e.panics && !e.assertions && len(e.channels) == 0 && (len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0) {
+	if !e.panics && !e.assertions && !e.concat && len(e.channels) == 0 && (len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0) {
 		e.byGroup("id", func(b *body) {
 			e.line("switch s.%s.PC{", b.actorFrame())
 			for _, g := range b.gates {
@@ -204,6 +204,9 @@ func (e *emitter) dispatch(collection uint64) {
 		return
 	}
 	e.line("func checkSSA(s *worldSSA)error{")
+	if e.concat {
+		e.line("if s.TextLimit{return %s}", concatLimit)
+	}
 	if e.panics {
 		e.line(`if s.Panic.Fault!=""{return s.Panic}`)
 	}

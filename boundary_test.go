@@ -116,6 +116,12 @@ func TestRunTestResult(t *testing.T) {
 	}
 }
 
+func TestRunTestTextLimit(t *testing.T) {
+	if out, err := testBoundary(t, "-run", "^TestCaseTextLimit$", "."); err != nil {
+		t.Fatal(err, out)
+	}
+}
+
 func TestRunTestInputs(t *testing.T) {
 	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
 	// Leave result caching on. The child alone observes this variable.

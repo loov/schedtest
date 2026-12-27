@@ -109,6 +109,8 @@ func lookupCompiled(setup any) (compiledSite, error) {
 	return site, nil
 }
 
+const SSAMaxText = maxText
+
 // SSAChoiceCount checks the argument before the actor parks. An
 // invalid count is API misuse, not a blocked offer or a user panic.
 func SSAChoiceCount(n int, site string) int {

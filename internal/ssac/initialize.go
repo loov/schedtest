@@ -49,6 +49,9 @@ func (s *setup) compute(ins ssa.Instruction) ssa.Value {
 		}
 		expr = s.leafName(fn) + "(" + strings.Join(args, ",") + ")"
 	case *ssa.BinOp:
+		if concatenates(x) {
+			s.initCode = append(s.initCode, fmt.Sprintf("if %s{return m,%s}", textOverflow(x, arg), concatLimit))
+		}
 		switch x.Op {
 		case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.EQL, token.NEQ, token.LSS, token.GTR, token.LEQ, token.GEQ:
 		case token.QUO, token.REM:

@@ -25,6 +25,7 @@ type emitter struct {
 	initVars       []types.Type
 	initCode       []string
 	assertions     bool
+	concat         bool
 	printf         bool
 	errno          bool
 	formatTypes    []*types.Named
@@ -245,6 +246,9 @@ func Fixed(root, invariant *ssa.Function, globals []Global, locks LockObservatio
 	}
 	if len(e.channels) > 0 {
 		e.line("Wait [%d]pendingSSA", len(e.labels))
+	}
+	if e.concat {
+		e.line("TextLimit bool")
 	}
 	if e.assertions {
 		e.line("Failure st.Violation")
@@ -544,6 +548,9 @@ func (e *emitter) planBody(b *body) {
 		for _, ins := range block.Instrs {
 			if b.omit[ins] || b.assertions[ins] != nil {
 				continue
+			}
+			if x, ok := ins.(*ssa.BinOp); ok && b.end != 0 && concatenates(x) {
+				e.concat = true
 			}
 			if _, pause := b.live[ins]; pause {
 				g := gate{block: block, pc: len(gates), at: ins, comm: b.comm[ins]}
@@ -1002,6 +1009,13 @@ func (e *emitter) lower(b *body) {
 					e.line("%s=%s", arg(x), arithmetic(x, arg))
 				}
 			case *ssa.BinOp, *ssa.Convert:
+				if add, ok := ins.(*ssa.BinOp); ok && concatenates(add) {
+					if actor {
+						e.line("if %s{s.TextLimit=true;*f=frame%sSSA{PC:-1};return}", textOverflow(add, arg), b.suffix)
+					} else {
+						e.line("if %s{return %s}", textOverflow(add, arg), concatLimit)
+					}
+				}
 				if c := b.comparisons[ins]; c != nil {
 					e.line("%s=%s", arg(ins.(ssa.Value)), c.expression(arg))
 				} else {
@@ -1221,6 +1235,9 @@ func (e *emitter) machine() {
 	}
 	if len(e.channels) > 0 {
 		e.line("st.TrackPart(j,&s.Wait)")
+	}
+	if e.concat {
+		e.line("st.TrackPart(j,&s.TextLimit)")
 	}
 	if e.assertions {
 		e.line("st.TrackPart(j,&s.Failure)")
