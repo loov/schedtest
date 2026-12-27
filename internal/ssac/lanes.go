@@ -296,6 +296,9 @@ func (s *setup) bindLanes(index *ssa.FreeVar) {
 			if _, debug := ins.(*ssa.DebugRef); debug {
 				continue
 			}
+			if call, ok := ins.(*ssa.Call); ok && s.laneCallback(call, indices, columns, used) {
+				continue
+			}
 			if x, ok := ins.(*ssa.UnOp); ok && x.Op == token.MUL && paths[x.X] != nil {
 				loads = append(loads, x)
 				continue

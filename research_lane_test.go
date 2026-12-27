@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 func TestFixedLaneSSA(t *testing.T) {
@@ -14,6 +16,13 @@ func TestFixedLaneSSA(t *testing.T) {
 	const model = "internal/modeltest"
 	pkg := studyPackage(t, lanes)
 	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, lanes, "go", "test", "-count=1", "-run", "^TestLaneShared$", ".") })
+	for _, name := range []string{"WrongColumn", "Expose", "ViaPointer", "IndexBranch"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "callback.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
 	for _, name := range []string{"Other", "Observer", "Check", "Mutable", "Rebind", "Escaping", "Pointer", "Alias", "Conditional", "Reversed", "Outside", "Generic", "Captured", "LateReader", "Partial"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
@@ -44,12 +53,26 @@ func TestFixedLaneSSA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	check := func(t *testing.T, dir string, fn *ssa.Function, states, steps, reduced, edges int, drop bool) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "lanes.go")
+		studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
+		code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\n", states, steps, reduced, edges)
+		code = fmt.Appendf(code, "const dropLiteralSSA = %t\n", drop)
+		runFixedStudy(t, dir, path, code, true)
+	}
 	modelPkg := studyPackage(t, model)
+	indices := modelPkg.Func("TestLanesIndexUses").AnonFuncs
+	for name, i := range map[string]int{"Slot": 7, "Converted": 30, "Checked": 39} {
+		t.Run(name, func(t *testing.T) { check(t, model, indices[i], 18, 28, 10, 14, false) })
+	}
 	for _, tc := range []struct {
 		dir, name                     string
 		states, steps, reduced, edges int
 	}{
 		{lanes, "Two", 8, 12, 5, 6},
+		{lanes, "Callback", 35, 60, 20, 30},
+		{"internal/ssac/testdata/helperflow", "Lanes", 3, 4, 2, 2},
 		{lanes, "Collect", 1124, 4000, 125, 280},
 		{lanes, "LockedCollect", 1124, 4000, 125, 280},
 		{lanes, "PrivateLock", 15, 24, 9, 12},
@@ -90,13 +113,9 @@ func TestFixedLaneSSA(t *testing.T) {
 			if tc.dir == model {
 				fn = fn.AnonFuncs[0]
 			}
-			path := filepath.Join(t.TempDir(), "lanes.go")
-			studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
-			code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\n", tc.states, tc.steps, tc.reduced, tc.edges)
 			// Compared drops the literal after testing it. The model
 			// retains its contents at the next Step.
-			code = fmt.Appendf(code, "const dropLiteralSSA = %t\n", tc.name == "Compared")
-			runFixedStudy(t, tc.dir, path, code, true)
+			check(t, tc.dir, fn, tc.states, tc.steps, tc.reduced, tc.edges, tc.name == "Compared")
 		})
 	}
 	replay, err := os.ReadFile("internal/ssac/testdata/fixed/lanereplay.txt")

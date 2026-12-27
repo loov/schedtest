@@ -202,6 +202,9 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 	if p.e.intrinsic == nil || p.e.intrinsic(fn) {
 		fail(p.fn, call, "unsupported modeled helper")
 	}
+	if p.laneCalls[call] != nil {
+		return true
+	}
 	bound := false
 	for _, arg := range call.Call.Args {
 		if scalar(arg.Type()) {
@@ -280,8 +283,18 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	}
 	deferred := cells.deferred(fn)
 	var phis []*ssa.Phi
+	lane := p.laneCalls[call]
 	var emit func(ssa.Instruction)
 	emit = func(ins ssa.Instruction) {
+		if lane != nil {
+			if v, ok := ins.(ssa.Value); ok {
+				if replacement, folded := lane[v]; folded {
+					args[v] = replacement
+					p.elided[p.block]++
+					return
+				}
+			}
+		}
 		var copyIns ssa.Instruction
 		switch x := ins.(type) {
 		case *ssa.DebugRef:
