@@ -207,6 +207,7 @@ func TestFixedSliceSSA(t *testing.T) {
 		{"Reassign", "reassign"}, {"Publish", "publish"}, {"Replace", "replace"},
 		{"Boundary", "boundary"}, {"Chain", "chain"},
 		{"Links", "links"}, {"Relay", "relay"}, {"Deep", "deep"},
+		{"Setup", "setup"}, {"Bulk", "bulk"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)

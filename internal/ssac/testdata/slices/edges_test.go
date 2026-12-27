@@ -10,7 +10,7 @@ func TestEdges(t *testing.T) {
 		name                     string
 		fn                       func(*st.Scenario)
 		states, steps, runs, all int
-	}{{"Links", Links, 94, 148, 61, 280}, {"Relay", Relay, 89, 144, 61, 280}, {"Deep", Deep, 4, 4, 1, 1}} {
+	}{{"Links", Links, 94, 148, 61, 280}, {"Relay", Relay, 89, 144, 61, 280}, {"Deep", Deep, 4, 4, 1, 1}, {"Setup", Setup, 2, 2, 1, 1}, {"Bulk", Bulk, 4, 4, 1, 1}} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}} {
 				m, err := cfg.Compile(tc.fn)

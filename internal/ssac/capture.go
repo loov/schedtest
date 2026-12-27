@@ -64,6 +64,16 @@ func (e *emitter) viewInstruction(v *setupViews, ins ssa.Instruction) {
 		v.values[x] = setupView{field: r.field, low: r.low + low, high: r.low + high, limit: r.low + limit}
 	case *ssa.Store:
 		r, known := v.values[x.Val]
+		if dst, ok := v.values[x.Addr]; ok && dst.element {
+			if id, shared := e.fields[x.Val]; shared && scalar(e.types[id]) {
+				r, known = setupView{field: id, element: true}, true
+			}
+			if !known || !r.element {
+				fail(e.root, x, "expected a setup element address")
+			}
+			e.initialEdges = append(e.initialEdges, initialEdge{dst, r})
+			return
+		}
 		_, cell := x.Addr.(*ssa.Alloc)
 		_, set := v.cells[x.Addr]
 		if !cell || !known || set {

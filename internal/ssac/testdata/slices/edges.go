@@ -65,3 +65,52 @@ func Deep(s *st.Scenario) {
 	})
 	s.Invariant(func() bool { return out <= 11 })
 }
+
+// Setup stores addresses of a captured scalar and an array element.
+// The first field is also a valid address, distinct from a nil entry.
+func Setup(s *st.Scenario) {
+	var count int
+	var data [2]int
+	var table [3]*int
+	table[0] = &count
+	table[1] = &data[1]
+	var wasNil [1]bool
+	s.Go("writer", func(a *st.Actor) {
+		p := table[0]
+		q := table[2]
+		table[2] = &count
+		a.Step("write")
+		wasNil[0] = q == nil
+		*p += 2
+		*table[1] = *table[2] + 1
+		table[0] = q
+	})
+	s.Invariant(func() bool { return *table[1] <= 3 })
+}
+
+// Bulk holds the only pointer to the scalar beyond the slice length.
+// Reslicing, overlapping copy and append must preserve the address.
+func Bulk(s *st.Scenario) {
+	var tmp [1]*int
+	view := make([]*int, 1)
+	var out int
+	s.Go("owner", func(a *st.Actor) {
+		p := new(int)
+		*p = 9
+		tmp[0] = p
+		row := make([]*int, 3)
+		row[2] = tmp[0]
+		tmp[0] = nil
+		view = row[:1]
+		a.Step("extend")
+		v := view[:cap(view)]
+		copy(v, v[1:])
+		view = append(v, v[1])
+		a.Step("alias")
+		*view[1] += 3
+		out = *view[2] + *view[3]
+		view[1], view[2], view[3] = nil, nil, nil
+		a.Step("empty")
+	})
+	s.Invariant(func() bool { return out <= 24 })
+}

@@ -7,6 +7,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+type initialEdge struct{ dst, src setupView }
+
 // Only plain pointer chains terminating in a supported scalar can be
 // traced by depth. A named recursive type needs a graph traversal.
 func pointerDepth(t types.Type) int {
@@ -77,7 +79,7 @@ func (e *emitter) targets(elem types.Type) origins {
 	var r origins
 	for id, t := range e.types {
 		a, ok := t.(*types.Array)
-		if ok && types.Identical(a.Elem(), elem) {
+		if (ok && types.Identical(a.Elem(), elem)) || (e.setupScalar(id) && types.Identical(t, elem)) {
 			r.slots = append(r.slots, id)
 		}
 	}
@@ -123,17 +125,28 @@ func (e *emitter) planEdges(b *body) {
 	}
 }
 
-func (l *layout) storeEdge(fn *ssa.Function, x *ssa.Store, arg func(ssa.Value) string) string {
+// Cursor fields also have integer type. They are implementation
+// details and cannot be the target of an application pointer.
+func (e *emitter) setupScalar(id int) bool {
+	return id < len(e.fields) && scalar(e.types[id])
+}
+
+func (l *layout) storeEdge(b *body, x *ssa.Store, arg func(ssa.Value) string) string {
 	if c, ok := x.Val.(*ssa.Const); ok && c.IsNil() {
 		return "addrSSA{}"
 	}
+	if id, ok := b.captures[x.Val]; ok {
+		if ptr, ok := x.Val.Type().(*types.Pointer); ok && scalar(ptr.Elem()) {
+			return fmt.Sprintf("packSSA(addrSSA{base:%d})", id)
+		}
+	}
 	r, ok := l.refs[x.Val]
 	if !ok {
-		fail(fn, x, "unknown pointer element source")
+		fail(b.fn, x, "unknown pointer element source")
 	}
 	for _, id := range r.slots {
 		if id >= l.shared {
-			fail(fn, x, "private backing escapes through pointer element")
+			fail(b.fn, x, "private backing escapes through pointer element")
 		}
 	}
 	return "packSSA(a" + arg(x.Val) + ")"

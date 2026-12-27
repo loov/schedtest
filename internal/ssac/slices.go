@@ -320,6 +320,8 @@ func (l *layout) decode(e *emitter, v ssa.Value, name, saved string) {
 	for _, id := range r.slots {
 		if slice {
 			e.line("case %d: %s=%s[a%s.off:a%s.off+%s.n:a%s.off+%s.limit]", id, name, l.array(id), name, name, saved, name, saved)
+		} else if e.setupScalar(id) {
+			e.line("case %d: %s=&s.W%d", id, name, id)
 		} else if l.publishedArray(v) {
 			e.line("case %d: %s=(%s)(%s[a%s.off:])", id, name, nativeType(v.Type()), l.array(id), name)
 		} else {

@@ -26,6 +26,7 @@ type emitter struct {
 	sites        []*backing
 	sizing       bool
 	edges        bool
+	initialEdges []initialEdge
 	actor, check *body
 	labels       []string
 	checkSite    string
@@ -547,7 +548,7 @@ func (e *emitter) lower(b *body) {
 				}
 				dst := field(x, x.Addr, true)
 				if _, ok := x.Val.Type().(*types.Pointer); ok {
-					e.line("%s=%s", dst, l.storeEdge(fn, x, arg))
+					e.line("%s=%s", dst, l.storeEdge(b, x, arg))
 				} else {
 					e.line("%s=%s", dst, arg(x.Val))
 				}
@@ -626,6 +627,9 @@ func (e *emitter) machine() {
  m.Offer=func(s worldSSA,id int)(string,int){return offerSSA(&s,id)}
  m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}
  m.Check=func(s worldSSA)error{return checkSSA(&s)}`)
+	for _, edge := range e.initialEdges {
+		e.line("m.Initial.W%d[%d]=packSSA(addrSSA{base:%d,off:%d})", edge.dst.field, edge.dst.low, edge.src.field, edge.src.low)
+	}
 	for _, h := range e.headers {
 		h.init(e)
 	}
