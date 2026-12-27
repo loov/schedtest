@@ -235,7 +235,12 @@ func Fixed(root, invariant *ssa.Function, globals []Global, locks LockObservatio
 		}
 		switch t := t.(type) {
 		case *types.Chan:
-			e.line("W%d struct{Data [%d]uint64;N uint32;Closed bool}", i, e.channels[i].words())
+			ch := e.channels[i]
+			e.line("W%d struct{Data [%d]uint64;N uint32;Closed bool", i, ch.words())
+			if ch.size != nil {
+				e.line("Cap uint8")
+			}
+			e.line("}")
 		case *types.Array:
 			e.line("W%d [%d]%s", i, t.Len(), e.storedType(t.Elem()))
 		case *types.Pointer:
@@ -1091,7 +1096,7 @@ func (e *emitter) lower(b *body) {
 							e.line("acted=true")
 						}
 					case "cap":
-						e.line("%s=%d", arg(x), ch.capacity)
+						e.line("%s=%s", arg(x), ch.capacity())
 					case "close":
 						e.line("s.W%d.Closed=true", ch.id)
 					}
@@ -1155,6 +1160,9 @@ func (e *emitter) machine() {
 		e.line("%s", line)
 	}
 	for id := range e.types {
+		if ch := e.channels[id]; ch != nil && ch.size != nil {
+			e.line("m.Initial.W%d.Cap=%s", id, ch.size.expr)
+		}
 		if lock := e.initialLocks[id]; lock != nil {
 			switch lock.mode {
 			case plainLock:

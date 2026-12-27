@@ -13,10 +13,11 @@ import (
 var channelRuntime string
 
 type channel struct {
-	id, capacity int
-	elem         types.Type
-	sends        int
-	closes       bool
+	id, bound int
+	size      *caseValue
+	elem      types.Type
+	sends     int
+	closes    bool
 }
 
 type endpoint struct {
@@ -52,7 +53,41 @@ func (ch *channel) words() int {
 	if signal(ch.elem) {
 		return 0
 	}
-	return ch.capacity
+	return ch.bound
+}
+
+// Keep small case-dependent buffers inside the comparable world.
+// Charge the whole reservation against the layout budget even when
+// the caller supplies zero for a rendezvous channel.
+const caseCapacity = 64
+
+func channelBound(x *ssa.MakeChan) (int, bool) {
+	if _, ok := x.Size.(*caseValue); ok {
+		return caseCapacity, true
+	}
+	n, ok := staticIndex(x.Size)
+	return n, ok && n <= 1<<16
+}
+
+// Evaluate the size at make, before any subsequent setup stores.
+// Check even a wide unsigned input before narrowing to the saved byte.
+func (s *setup) channelSize(x *ssa.MakeChan, size *caseValue) {
+	if !integer(size.typ) {
+		fail(s.root, x, "need an integer channel capacity")
+	}
+	s.printf = true
+	v := s.local(x, types.Typ[types.Uint8])
+	s.initCode = append(s.initCode,
+		fmt.Sprintf(`if uint64(%s)>%d {return m,fmt.Errorf("%%s: channel capacity %%d outside 0..%d",%q,%s)}`, size.expr, caseCapacity, caseCapacity, site(s.root, x.Pos()), size.expr),
+		fmt.Sprintf("%s=uint8(%s)", v.expr, size.expr))
+	x.Size = v
+}
+
+func (ch *channel) capacity() string {
+	if ch.size != nil {
+		return fmt.Sprintf("int(s.W%d.Cap)", ch.id)
+	}
+	return fmt.Sprint(ch.bound)
 }
 
 func (e *emitter) initChannel(x *ssa.Store) {
@@ -61,17 +96,18 @@ func (e *emitter) initChannel(x *ssa.Store) {
 	if !ok || !fresh || e.channels[id] != nil {
 		fail(e.root, x, "need one fresh channel per setup cell")
 	}
-	capacity, ok := staticIndex(makeChan.Size)
+	bound, ok := channelBound(makeChan)
 	elem := makeChan.Type().(*types.Chan).Elem()
 	b, basic := elem.(*types.Basic)
-	if !ok || capacity > 1<<16 || !signal(elem) && (!basic || b.Info()&(types.IsBoolean|types.IsInteger) == 0) {
+	if !ok || !signal(elem) && (!basic || b.Info()&(types.IsBoolean|types.IsInteger) == 0) {
 		fail(e.root, makeChan, "need bounded integer, boolean or empty struct channel")
 	}
 	if e.channelInit[makeChan] {
 		fail(e.root, x, "aliased channel initializer")
 	}
 	e.channelInit[makeChan] = true
-	e.channels[id] = &channel{id: id, capacity: capacity, elem: elem}
+	size, _ := makeChan.Size.(*caseValue)
+	e.channels[id] = &channel{id: id, bound: bound, size: size, elem: elem}
 }
 
 func (b *body) channelAt(ins ssa.Instruction, v ssa.Value) *channel {
@@ -184,7 +220,7 @@ func (e *emitter) channelCode() {
 	e.line("func bufferAtSSA(s *worldSSA,id int)bufferSSA{switch id{")
 	for id := range e.types {
 		if ch := e.channels[id]; ch != nil {
-			e.line("case %d:return bufferSSA{s.W%d.Data[:],%d,&s.W%d.N,s.W%d.Closed}", id, id, ch.capacity, id, id)
+			e.line("case %d:return bufferSSA{s.W%d.Data[:],%s,&s.W%d.N,s.W%d.Closed}", id, id, ch.capacity(), id, id)
 		}
 	}
 	e.line("};panic(\"invalid channel\")}")

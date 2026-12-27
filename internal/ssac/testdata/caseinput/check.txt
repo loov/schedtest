@@ -136,3 +136,24 @@ func TestCompare(t *testing.T) {
 		}
 	}
 }
+
+func pipes() []input {
+	var cases []input
+	for _, n := range []int{0, 1, 2, 64} {
+		for _, bound := range []int{11 + n, 12 + n} {
+			cases = append(cases, input{Count: n, Limit: bound})
+		}
+	}
+	return cases
+}
+
+func expectedPipe(x input) (maxGot, runs int) {
+	switch x.Count {
+	case 0:
+		return 12, 8
+	case 1:
+		return 13, 18
+	default:
+		return 12 + x.Count, 16
+	}
+}

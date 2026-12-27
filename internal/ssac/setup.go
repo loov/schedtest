@@ -338,8 +338,8 @@ func (s *setup) specialize(at ssa.Instruction) {
 		}
 	}
 	if x, ok := ins.(*ssa.MakeChan); ok {
-		n, ok := staticIndex(x.Size)
-		if !ok || n > 1<<16 {
+		n, ok := channelBound(x)
+		if !ok {
 			fail(s.root, at, "need bounded channel capacity")
 		}
 		s.words += int64(n)
@@ -350,6 +350,12 @@ func (s *setup) specialize(at ssa.Instruction) {
 }
 
 func (s *setup) fold(ins ssa.Instruction) ssa.Value {
+	if ch, ok := ins.(*ssa.MakeChan); ok {
+		if size, ok := ch.Size.(*caseValue); ok {
+			s.channelSize(ch, size)
+		}
+		return nil
+	}
 	if box, ok := ins.(*ssa.MakeInterface); ok {
 		return box
 	}
