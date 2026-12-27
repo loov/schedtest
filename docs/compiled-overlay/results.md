@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**106 of 997** setups that passed default model analysis on linux/amd64.
+**110 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 97 |
+| internal/modeltest | 1,110 | 983 | 101 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -429,15 +429,26 @@ fusedUnlock, fusedDeferredUnlock, fusedWriteUnlock and fusedReadUnlock.
 tryBehindWriter. Across these five setups the compiled backend agrees
 with both model modes on all 18,045 schedules.
 
-Of the 891 remaining setups, 80 first stopped at the straight-line
+Of the 891 remaining setups at cff6ff8b, 80 first stopped at the straight-line
 restriction on setup helpers. All 80 calls go to just two helpers.
 [laneIndexUse](../../internal/modeltest/lanes_test.go) accounts for
 41 and passes the worker index and slots to a callback after a pause.
 [laneRead](../../internal/modeltest/lanes_refs_test.go) accounts for
 39 and lets a separate actor read the slots through callbacks. Both
-register workers in a loop. Even after expanding the loop, the
-[symmetry check](lanes.md#what-makes-a-worker-interchangeable) would
-need to account for callbacks that distinguish worker positions.
+register workers in a loop.
+
+At d10bd821 the compiler retained all 106 builds and added four calls
+to laneIndexUse from TestLanesIndexUses. The [callback checks](lanes.md#callbacks-in-workers)
+cover a direct subscript, integer conversions, a single-element slice
+and an explicit bounds check. Each compiled graph agrees with both
+model modes before and after symmetry reduction.
+
+Of the other 37 calls to laneIndexUse, 31 first stopped at an unproven
+use of the index or slice, three at an escaping element address and
+three at the helper argument check. Some deliberately distinguish
+workers. All 39 calls to laneRead first stopped at the setup write
+to the package variable keptSlot. They also need support for an actor
+outside the worker group reading the columns.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
@@ -465,8 +476,9 @@ an array of mutexes and an optional channel with input-dependent capacity.
 
 The survey retained all 13 builds at 059e6146, at 64671d67 after
 adding [bounded row indices](boundary.md#passing-case-inputs),
-at dedef6cf with setup helpers and locks and at cff6ff8b with bound
-methods and reader choices.
+at dedef6cf with setup helpers and locks, at cff6ff8b with bound
+methods and reader choices and at d10bd821 with helper loops and
+callbacks.
 The [random programs](../../internal/modeltest/random_test.go) now pass
 the input check for their `[2][3]int` operations. The first rejection
 in randomLocks is a condition backed by an RWMutex. In randomTimers
