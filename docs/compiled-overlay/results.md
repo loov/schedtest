@@ -86,7 +86,8 @@ allocates 2.76 times the bytes of the default model.
   width-correct arithmetic and checked pointer-to-array indexing.
   The R4 key includes instruction count, array length and stride.
   Old registrations cannot match. Saved plans and the default runner
-  remain available. No user command selects the two research emitters.
+  remain available. RunTest opts into fixed storage for a selected test.
+  The general emitter still requires the research harness.
 
 A monolithic general emitter expanded to about 68 MB of source and
 the Go compiler reached about 55 GiB of resident memory before the
@@ -405,20 +406,20 @@ identity belong to that executable. A child cannot install generated
 functions in an already running parent. The corpus prepass runs tests
 twice and would duplicate external effects in a user workflow.
 
-**Build decision.** Use a pre-build overlay for whole test executables
-in the next prototype. Keep callbacks and repeated searches in that
-process. A plain go test caller would need a wrapper, an earlier build
-step or another compilation mechanism. The existing CLI still
-generates hybrid regions. The research harness directly builds Go
-overlays and does not provide transparent in-process compilation.
+**Build experiment.** The [explicit test boundary](boundary.md)
+uses ordinary go test. It discovers local setups from source, builds
+one package overlay on demand and delegates only the selected tests.
+The callback runs once in the compiled process. Package initialization,
+TestMain and code outside the callback run again. The CLI still
+generates hybrid regions.
 
 **Retirement decision.** Preserve schedgen, its outputs, the interpreter,
 ModelReference, ModelCompare, Interpret and the CLI flags. No replay or
 checkpoint format changed. Migration still needs equivalent saved-plan
 scheduling for channels and the row buffer, live dynamic snapshots at
-near-plan cost, source discovery without a test prepass, a choice of
-build workflow, complete observer and method-wrapper support, and
-independent agreement tests.
+near-plan cost, discovery of dynamic inputs without a test prepass,
+coverage and profiling across processes, complete observer and
+method-wrapper support, and independent agreement tests.
 No existing package has been switched over or deleted. No build without
 both old implementations has passed the repository suite.
 

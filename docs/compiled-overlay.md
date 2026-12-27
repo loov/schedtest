@@ -45,6 +45,10 @@ and worker choices with both model modes and a generated plan.
 The [row buffer comparison](compiled-overlay/results.md#row-buffer-scheduling)
 accounts for the extra model steps around locks and broadcasts.
 
+The [explicit test boundary](compiled-overlay/boundary.md) runs
+selected tests in compiled children under ordinary `go test`. It
+keeps setup, observers and repeated searches in one process.
+
 ## What runs today
 
 [BuildOverlay](../internal/compiler/overlay.go) prepares the test sources
