@@ -8,6 +8,10 @@ import (
 func TestFixedPanicCasesSSA(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := studyPackage(t, dir)
+	t.Run("TestNativeAliasPanic", func(t *testing.T) {
+		fn := pkg.Func("TestNativeAliasPanic").AnonFuncs[0]
+		compareFixedStudy(t, dir, "aliaspanic", fixedWithModel(t, fn))
+	})
 	for _, tc := range []struct{ name, cases string }{
 		{"TestNativeCasePanic", "[]bool{false,true}"},
 		{"TestNativeGenericIdentifier", "[]int{0,1,2,3,4,5,6}"},

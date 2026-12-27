@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -27,9 +28,18 @@ func TestFixedProgressSSA(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"TestReplayNativeChecks", "TestMutableGlobalRace"} {
-		t.Run(name, func(t *testing.T) {
-			compareFixedStudy(t, model, "progress", fixedWithModel(t, tests.Func(name).AnonFuncs[0]))
+	for _, tc := range []struct {
+		name    string
+		stutter bool
+	}{
+		{"TestReplayNativeChecks", false},
+		{"TestMutableGlobalRace", false},
+		{"TestReplayNativeStutter", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code := fixedWithModel(t, tests.Func(tc.name).AnonFuncs[0])
+			code = fmt.Appendf(code, "\nconst stutterSSA = %t\n", tc.stutter)
+			compareFixedStudy(t, model, "progress", code)
 		})
 	}
 	t.Run("Case", func(t *testing.T) {
