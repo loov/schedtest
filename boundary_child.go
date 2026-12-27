@@ -168,7 +168,15 @@ func compiledView[S comparable](src Machine[S]) Machine[ModelState] {
 	m.Access = func(id ModelState, a int) Access { return src.Access(load(id), a) }
 	m.Site = func(id ModelState, a int) string { return src.Site(load(id), a) }
 	if src.Check != nil {
-		m.Check = func(id ModelState) error { return src.Check(load(id)) }
+		m.Check = func(id ModelState) error {
+			// The model records violations only after a step. Generated
+			// actors leave their entry PC permanently on the first step,
+			// so no transition can return to the setup snapshot.
+			if id == 0 {
+				return nil
+			}
+			return src.Check(load(id))
+		}
 	}
 	if src.Terminal != nil {
 		m.Terminal = func(id ModelState) error { return src.Terminal(load(id)) }

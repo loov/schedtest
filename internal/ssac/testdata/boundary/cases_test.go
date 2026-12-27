@@ -257,3 +257,38 @@ func TestCaseInvariant(t *testing.T) {
 		}
 	})
 }
+
+func TestCaseInitialCheck(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		// The input method and the explicit invariant both start false.
+		m, err := st.CompileCase(&counterCase{Limit: -1}, addTwo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Check(m.Initial); err != nil {
+			t.Fatal("checked setup", err)
+		}
+		label, _ := m.Offer(m.Initial, 0)
+		after := m.Resume(m.Initial, st.Choice{Label: label})
+		if _, ok := errors.AsType[st.Violation](m.Check(after)); !ok {
+			t.Fatal("missed first operation")
+		}
+		// A first operation that establishes the invariant must pass.
+		m, err = st.Compile(func(s *st.Scenario) {
+			var ready bool
+			s.Go("init", func(*st.Actor) { ready = true })
+			s.Invariant(func() bool { return ready })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Check(m.Initial); err != nil {
+			t.Fatal("checked setup", err)
+		}
+		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
+			if stats, err := m.Explore(opts); err != nil || !stats.Complete {
+				t.Fatal(stats, err)
+			}
+		}
+	})
+}
