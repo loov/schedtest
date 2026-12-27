@@ -109,7 +109,10 @@ const boundaryResult = "SCHEDTEST_SSA_RESULT"
 type searchMethods interface {
 	Explore(Options) (Stats, error)
 	Explain(Options) string
+	replayHistory() func([]Event) []WaitEdge
 }
+
+func (m Machine[S]) replayHistory() func([]Event) []WaitEdge { return m.History }
 
 var (
 	compiledSetup   func(setup, input any) (Machine[ModelState], error)

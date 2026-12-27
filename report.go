@@ -549,6 +549,14 @@ func (m Machine[Snapshot]) diagnose(f *Failure, o Options, shrink bool) {
 	f.Events, f.Waits, f.WaitFor = nil, nil, nil
 	err := m.recording(f).newReplay(o).run(f.ran())
 	var diverged error
+	// Storage accounting and checkpoints run on state IDs. Their
+	// replay can use the typed history only while the original
+	// machine, including its initial state and callbacks, is intact.
+	if m.History == nil {
+		if direct := m.directSearch(Options{}); direct != nil {
+			m.History = direct.replayHistory()
+		}
+	}
 	if m.History != nil {
 		func() {
 			// A broken replay must not replace the failure it explains.

@@ -1,0 +1,80 @@
+package boundary
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+func TestCaseStorageHistory(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		m, err := st.Compile(func(s *st.Scenario) {
+			ch := make(chan int, 1)
+			s.Go("fill", func(*st.Actor) { ch <- 1 })
+			s.Go("offer", func(*st.Actor) { ch <- 2 })
+			s.Go("fail", func(a *st.Actor) { a.Step("before"); panic("stop") })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		const path = "0,0,1,2,2"
+		replay := func(t *testing.T, machine st.Machine[st.ModelState], schedule string) *st.Failure {
+			t.Helper()
+			_, err := machine.Explore(st.Options{Schedule: schedule, Storage: func(st.StorageStats) {}})
+			f, ok := errors.AsType[*st.Failure](err)
+			if !ok || len(f.Events) == 0 {
+				t.Fatal(err)
+			}
+			return f
+		}
+		for range 3 {
+			t.Run("intact", func(t *testing.T) {
+				t.Parallel()
+				f := replay(t, m, path)
+				if len(f.Events) != 5 || len(f.WaitFor) != 1 || f.WaitFor[0].Actor != 1 || !slices.Equal(f.Events[4].Causes, []int{4}) {
+					t.Fatal(f.Events, f.WaitFor)
+				}
+			})
+		}
+		t.Run("checkpoint", func(t *testing.T) {
+			_, err := m.Explore(st.Options{Seed: 7, Checkpoint: &st.Checkpoint{ID: "history"}})
+			f, ok := errors.AsType[*st.Failure](err)
+			if !ok || len(f.Events) < 2 {
+				t.Fatal(err)
+			}
+			last := f.Events[len(f.Events)-1]
+			for _, event := range f.Events[:len(f.Events)-1] {
+				if event.Choice.Actor == last.Choice.Actor && slices.Equal(last.Causes, []int{event.Step}) {
+					return
+				}
+			}
+			t.Fatal(f.Events)
+		})
+
+		// A replay from the generated initial state could explain
+		// different steps after the user edits the machine.
+		for _, change := range []string{"initial", "resume", "offer", "history"} {
+			t.Run(change, func(t *testing.T) {
+				edited, schedule := m, path
+				var called bool
+				switch change {
+				case "initial":
+					edited.Initial = m.Resume(m.Initial, st.Choice{Actor: 0})
+					schedule = "0,1,2,2"
+				case "resume":
+					edited.Resume = func(s st.ModelState, c st.Choice) st.ModelState { return m.Resume(s, c) }
+				case "offer":
+					edited.Offer = func(s st.ModelState, id int) (string, int) { return m.Offer(s, id) }
+				case "history":
+					edited.History = func([]st.Event) []st.WaitEdge { called = true; return nil }
+				}
+				f := replay(t, edited, schedule)
+				if len(f.WaitFor) != 0 || len(f.Events[len(f.Events)-1].Causes) != 0 || called != (change == "history") {
+					t.Fatal(f.Events, f.WaitFor, called)
+				}
+			})
+		}
+	})
+}
