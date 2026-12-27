@@ -26,6 +26,33 @@ func (p *expansion) flatRecord(t types.Type) *types.Struct {
 	return st
 }
 
+// Passing a private record to a method can put it on the heap even
+// when the method never inspects its receiver. Erase just the allocation.
+// Argument evaluation and the method body still run in their usual order.
+func (p *expansion) unusedReceiver(a *ssa.Alloc) bool {
+	if !a.Heap || p.omit[a] {
+		return false
+	}
+	call, ok := onlyUser(a).(*ssa.Call)
+	if !ok || len(call.Call.Args) == 0 || call.Call.Args[0] != a {
+		return false
+	}
+	fn, ok := call.Call.Value.(*ssa.Function)
+	if !ok || fn.Signature.Recv() == nil || len(fn.Blocks) == 0 || p.flatRecord(a.Type().(*types.Pointer).Elem()) == nil {
+		return false
+	}
+	for _, use := range *fn.Params[0].Referrers() {
+		if _, debug := use.(*ssa.DebugRef); !debug {
+			return false
+		}
+	}
+	if p.receivers == nil {
+		p.receivers = map[ssa.Value]*ssa.Function{}
+	}
+	p.receivers[a] = fn
+	return true
+}
+
 func zeroFields(st *types.Struct) []ssa.Value {
 	values := make([]ssa.Value, st.NumFields())
 	for i := range values {

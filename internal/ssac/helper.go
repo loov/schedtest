@@ -22,6 +22,7 @@ type expansion struct {
 	handles        map[ssa.Value]*condition
 	remaining      map[*ssa.Call]int
 	actorCells     map[ssa.Value]*ssa.Store
+	receivers      map[ssa.Value]*ssa.Function
 	closures       map[ssa.Value]*ssa.MakeClosure
 	targets        map[ssa.Value]*targets
 }
@@ -60,7 +61,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 	case *ssa.DebugRef:
 		return
 	case *ssa.Alloc:
-		if p.actorCells[x] != nil {
+		if p.actorCells[x] != nil || p.unusedReceiver(x) {
 			p.elided[p.block]++
 			return
 		}
@@ -213,7 +214,11 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 		return true
 	}
 	bound := false
-	for _, arg := range call.Call.Args {
+	for i, arg := range call.Call.Args {
+		if i == 0 && p.receivers[arg] == fn {
+			bound = true
+			continue
+		}
 		if scalar(arg.Type()) {
 			continue
 		}
@@ -339,6 +344,11 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			copyIns = &c
 		case *ssa.Alloc:
 			if cells[x] != nil {
+				p.elided[p.block]++
+				return
+			}
+			if p.unusedReceiver(x) {
+				args[x] = x
 				p.elided[p.block]++
 				return
 			}
