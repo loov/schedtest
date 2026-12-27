@@ -49,7 +49,12 @@ func TestStudyFixedPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%d bytes", info.Size())
-	for _, name := range []string{"TestSelectVariants", "TestDeferredClose", "TestNonblockingSelect", "TestSelectCannotPark", "TestBufferedHandoff", "TestEventually", "TestMutableGlobalRace", "TestScriptPredicates", "TestScriptGeneratedPredicate"} {
+	for _, name := range []string{
+		"TestSelectVariants", "TestDeferredClose", "TestNonblockingSelect",
+		"TestSelectCannotPark", "TestBufferedHandoff", "TestEventually",
+		"TestMutableGlobalRace", "TestScriptPredicates", "TestScriptGeneratedPredicate",
+		"TestLoopFieldChanges", "TestScriptInitialPredicate",
+	} {
 		t.Run(name, func(t *testing.T) {
 			if pkg.Func(name) == nil {
 				t.Fatal("missing model test")

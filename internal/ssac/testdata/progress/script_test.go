@@ -2,6 +2,7 @@ package progress
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -96,6 +97,26 @@ func TestLabels(t *testing.T) {
 			if id, err := m.ActorID("worker[0]"); err != nil || id != 2 {
 				t.Fatal(id, err)
 			}
+		}
+	})
+}
+
+func TestChanges(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		m, err := st.Compile(Details)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := m.Resume(m.Initial, st.Choice{})
+		if m.Changes == nil {
+			t.Fatal("missing source changes")
+		}
+		changes := m.Changes(m.Initial, s)
+		if !slices.Equal(changes, []st.Change{{Field: "words[1]", Before: `""`, After: `"ok\n"`}, {Field: "ready", Before: "false", After: "true"}, {Field: "count", Before: "0", After: "9223372036854775808"}}) {
+			t.Fatal(changes)
+		}
+		if diff := m.Changes(s, m.Resume(s, st.Choice{})); len(diff) != 0 {
+			t.Fatal(diff)
 		}
 	})
 }

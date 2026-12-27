@@ -31,3 +31,18 @@ func Dynamic(s *st.Scenario, name string) {
 	s.Predicate(name, always)
 	s.Go("", func(a *st.Actor) {})
 }
+
+func assign[T comparable](dst *T, v T) { *dst = v }
+
+func Details(s *st.Scenario) {
+	var words [2]string
+	var ready bool
+	var count uint64
+	s.Go("writer", func(a *st.Actor) {
+		p := &ready
+		assign(p, true)
+		words[1] = "ok\n"
+		count += 1 << 63
+		a.Step("pause")
+	})
+}

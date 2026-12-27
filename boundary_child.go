@@ -200,6 +200,9 @@ func compiledView[S comparable](src Machine[S], labels []string) Machine[ModelSt
 	for _, g := range src.goals {
 		m.goals = append(m.goals, goal[ModelState]{g.name, m.execution.bindings.predicates[g.name]})
 	}
+	if src.Changes != nil {
+		m.Changes = func(before, after ModelState) []Change { return src.Changes(load(before), load(after)) }
+	}
 	if src.Check != nil {
 		m.Check = func(id ModelState) error {
 			// The model records violations only after a step. Generated

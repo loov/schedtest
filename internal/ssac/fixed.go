@@ -200,7 +200,8 @@ func Fixed(root, invariant *ssa.Function, globals []Global, locks LockObservatio
 	// Give every import an explicit local name so namespaceMachine
 	// can move it out of the way of a type in the scenario package.
 	e.line(`import st "github.com/loov/schedtest"`)
-	if e.printf || e.assertions || e.groupSize != nil {
+	changeLabels := e.changeLabels()
+	if e.printf || e.assertions || e.groupSize != nil || len(changeLabels) > 0 {
 		e.line(`import fmt "fmt"`)
 	}
 	if e.errno {
@@ -285,7 +286,7 @@ func Fixed(root, invariant *ssa.Function, globals []Global, locks LockObservatio
 		e.lower(b)
 	}
 	e.dispatch(e.collect())
-	e.machine()
+	e.machine(changeLabels)
 	return format.Source([]byte(e.String()))
 }
 
@@ -1159,7 +1160,7 @@ func (e *emitter) lower(b *body) {
 	}
 }
 
-func (e *emitter) machine() {
+func (e *emitter) machine(changeLabels []string) {
 	if len(e.root.Params) == 2 {
 		e.line("type inputTypeSSA = %s", e.parameter)
 		e.line("func machineSSA(inputSSA inputTypeSSA) (st.Machine[worldSSA],error) {")
@@ -1229,6 +1230,7 @@ func (e *emitter) machine() {
 	}
 	e.line("}")
 	e.bindConditions()
+	e.bindChanges(changeLabels)
 	var observers []string
 	if e.needsCheck() {
 		e.line("m.Check=func(s worldSSA)error{return checkSSA(&s)}")
