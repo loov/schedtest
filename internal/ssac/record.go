@@ -19,7 +19,7 @@ func (e *emitter) record(at ssa.Instruction, t types.Type) *record {
 	}
 	if isMutex(t) {
 		e.mutexes[len(e.types)] = true
-	} else if st, ok := t.Underlying().(*types.Struct); ok {
+	} else if st, ok := t.Underlying().(*types.Struct); ok && atomicScalar(t) == nil {
 		if n, ok := types.Unalias(t).(*types.Named); ok {
 			if n.Obj().Pkg() != e.root.Pkg.Pkg || e.allowStruct == nil || !e.allowStruct(n) {
 				fail(e.root, at, "external or contract-bearing struct "+t.String())
@@ -34,7 +34,7 @@ func (e *emitter) record(at ssa.Instruction, t types.Type) *record {
 		}
 		r.end = len(e.types)
 		return r
-	} else if a, ok := t.(*types.Array); !scalar(t) && (!ok || a.Len() == 0 || a.Len() > 1<<16 || !scalar(a.Elem())) {
+	} else if a, ok := t.(*types.Array); atomicScalar(t) == nil && !scalar(t) && (!ok || a.Len() == 0 || a.Len() > 1<<16 || !scalar(a.Elem())) {
 		fail(e.root, at, "unsupported shared field "+t.String())
 	}
 	id := len(e.types)

@@ -298,8 +298,23 @@ func (s *setup) specialize(at ssa.Instruction) {
 }
 
 func (s *setup) fold(ins ssa.Instruction) ssa.Value {
-	if call, ok := ins.(*ssa.Call); ok && method(call, s.root.Params[0], "Group") {
-		return nil
+	if call, ok := ins.(*ssa.Call); ok {
+		if method(call, s.root.Params[0], "Group") {
+			return nil
+		}
+		if op := s.atomicCall(call, s.fields); op != nil {
+			switch op.kind {
+			case "Load":
+				return s.initial(scalarCell{field: op.field}, call.Type())
+			case "Store":
+				v := call.Call.Args[1]
+				s.expr(call, v)
+				s.initialize(setupView{field: op.field}, v)
+				return call
+			default:
+				fail(s.root, call, "need an atomic load or store in setup")
+			}
+		}
 	}
 	for _, operand := range ins.Operands(nil) {
 		if _, ok := (*operand).(*caseValue); ok {

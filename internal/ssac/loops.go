@@ -119,7 +119,7 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 		if b.results[x] != nil {
 			return wordType(x.Type())
 		}
-		if b.laneMutex[x] || b.leaves[x] != "" || builtin(x) == "len" || builtin(x) == "cap" {
+		if b.atomic[x] != nil || b.laneMutex[x] || b.leaves[x] != "" || builtin(x) == "len" || builtin(x) == "cap" {
 			return true
 		}
 		return b.end != 0 && (b.index[x] || b.actorMethod(x, "Choose") || b.actorMethod(x, "Step"))

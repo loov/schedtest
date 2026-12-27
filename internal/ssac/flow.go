@@ -29,6 +29,7 @@ func (e *emitter) flow(b *body) {
 	}
 	e.planLeaves(b)
 	e.planMutexes(b)
+	e.planAtomics(b)
 	b.liveness()
 }
 
@@ -90,6 +91,17 @@ func (b *body) liveness() {
 				}
 				switch ins.(type) {
 				case *ssa.DebugRef, *ssa.Phi:
+					continue
+				}
+				if b.atomic[ins] != nil {
+					// Atomic arguments have already been evaluated when the
+					// actor parks. Only the memory operation waits for resume.
+					for _, v := range ins.(*ssa.Call).Call.Args[1:] {
+						live[v] = true
+					}
+					if b.end != 0 {
+						b.live[ins] = maps.Clone(live)
+					}
 					continue
 				}
 				if op := b.mutex[ins]; op != nil && op.release {

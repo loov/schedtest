@@ -1,0 +1,91 @@
+package modeltest
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+func TestCompiled(t *testing.T) {
+	for _, broken := range []bool{false, true} {
+		m, err := machineSSA(broken)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkMutation(t, m, broken, false)
+	}
+}
+
+func checkMutation[S comparable](t *testing.T, m st.Machine[S], broken, model bool) {
+	t.Helper()
+	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+		if opts.Reduction == st.ReductionEntry && !model || opts.Compact && model {
+			continue // Entry requires the model. Compact requires a journal.
+		}
+		stats, err := m.Explore(opts)
+		if !broken {
+			if err != nil || !stats.Complete {
+				t.Fatal(opts, stats, err)
+			}
+			continue
+		}
+		var f *st.Failure
+		var p st.StudyPanic
+		if !errors.As(err, &f) || !errors.As(f.Cause, &p) {
+			t.Fatal(opts, err)
+		}
+		_, err = m.Explore(st.Options{Schedule: st.Schedule(f.Path)})
+		var replay *st.Failure
+		if !errors.As(err, &replay) || replay.Cause != f.Cause || !slices.Equal(f.Path, replay.Path) {
+			t.Fatal(f, err)
+		}
+	}
+}
+
+func TestCompare(t *testing.T) {
+	for _, broken := range []bool{false, true} {
+		f, err := machineSSA(broken)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
+			m, err := st.CompileCaseWithConfig(cfg, broken, publish)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.Actors != f.Actors {
+				t.Fatal(m.Actors, f.Actors)
+			}
+			// SharedMemory also parks on ordinary reads of the case
+			// parameter. Check outcomes and replay on its own schedules.
+			if cfg.SharedMemory {
+				checkMutation(t, m, broken, true)
+				continue
+			}
+			var walk func(st.ModelState, worldSSA, []st.Choice)
+			walk = func(a st.ModelState, b worldSSA, path []st.Choice) {
+				want, got := m.Check(a), f.Check(b)
+				if want != got {
+					t.Fatal(cfg, path, want, got)
+				}
+				if want != nil {
+					return
+				}
+				for i := range m.Actors {
+					label, n := m.Offer(a, i)
+					name, k := f.Offer(b, i)
+					if n != k || n > 0 && label != name {
+						t.Fatal(cfg, path, i, label, n, name, k)
+					}
+					for v := range n {
+						c := st.Choice{Actor: i, Label: label, Variant: v}
+						walk(m.Resume(a, c), f.Resume(b, c), append(path, c))
+					}
+				}
+			}
+			walk(m.Initial, f.Initial, nil)
+		}
+	}
+}
