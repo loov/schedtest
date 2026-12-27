@@ -59,6 +59,7 @@ type emitter struct {
 	groups, checks []*body
 	eventually     *body
 	responses      []response
+	predicates     []namedPredicate
 	leaves         []*ssa.Function
 	labels         []string
 	checkRead      uint64
@@ -480,6 +481,18 @@ func (s *setup) emit(ins ssa.Instruction) {
 			s.register(x.Pos(), b)
 		case method(x, fn.Params[0], "Invariant"):
 			e.addCheck(b, false)
+		case method(x, fn.Params[0], "Predicate"), method(x, fn.Params[0], "Cover"):
+			name, ok := args[1].(*ssa.Const)
+			if !ok || constant.StringVal(name.Value) == "" {
+				fail(fn, x, "need a nonempty constant predicate name")
+			}
+			label := constant.StringVal(name.Value)
+			for _, p := range e.predicates {
+				if p.name == label {
+					fail(fn, x, "duplicate predicate "+label)
+				}
+			}
+			e.predicates = append(e.predicates, namedPredicate{label, e.addCheck(b, true), method(x, fn.Params[0], "Cover")})
 		case method(x, fn.Params[0], "Eventually"):
 			if e.eventually != nil {
 				fail(fn, x, "multiple eventual conditions")
@@ -1209,7 +1222,13 @@ func (e *emitter) machine() {
 	e.line("m.Access=func(s worldSSA,id int)st.Access{a:=accessSSA(&s,id);a.Read|=%d", e.checkRead)
 	e.laneAccess()
 	e.line("return a}")
-	e.bindProgress()
+	e.line("m.Unstarted=func(s worldSSA,id int)bool{")
+	e.byGroup("id", func(b *body) { e.line("return s.%s.PC==0", b.actorFrame()) })
+	if len(e.groups) > 1 {
+		e.line("return false")
+	}
+	e.line("}")
+	e.bindConditions()
 	var observers []string
 	if e.needsCheck() {
 		e.line("m.Check=func(s worldSSA)error{return checkSSA(&s)}")

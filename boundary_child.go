@@ -33,9 +33,9 @@ func init() {
 	}
 }
 
-func RegisterSSA[S comparable](file string, line int, build func() Machine[S]) {
+func RegisterSSA[S comparable](file string, line int, labels []string, build func() Machine[S]) {
 	addSite(file, line, compiledSite{
-		compile: func(any) (Machine[ModelState], error) { return compiledView(build()), nil },
+		compile: func(any) (Machine[ModelState], error) { return compiledView(build(), labels), nil },
 		search: func(t testing.TB, opts Options) Stats {
 			t.Helper()
 			return build().Search(t, opts)
@@ -45,7 +45,7 @@ func RegisterSSA[S comparable](file string, line int, build func() Machine[S]) {
 
 // RegisterCaseSSA binds each input to a fresh initial state. Only the
 // factory is shared across calls, even for concurrent table subtests.
-func RegisterCaseSSA[C any, S comparable](file string, line int, build func(C) (Machine[S], error)) {
+func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string, build func(C) (Machine[S], error)) {
 	addSite(file, line, compiledSite{
 		compile: func(input any) (Machine[ModelState], error) {
 			x, ok := input.(C)
@@ -59,7 +59,7 @@ func RegisterCaseSSA[C any, S comparable](file string, line int, build func(C) (
 			if err != nil {
 				return Machine[ModelState]{}, err
 			}
-			return compiledView(m), nil
+			return compiledView(m, labels), nil
 		},
 	})
 }
@@ -134,6 +134,13 @@ func NewStudyPanic(text, typ string) StudyPanic { return modelPanic{Fault(text),
 type compiledExecution[S comparable] struct {
 	typed     searchMethods
 	responses []Response[S]
+	bindings  compiledScript[S]
+}
+
+func (e *compiledExecution[S]) script() *compiledScript[S] { return &e.bindings }
+
+func BindSSAPredicate[S comparable](m *Machine[S], name string, holds func(S) bool, cover bool) {
+	m.bindSSAPredicate(name, holds, cover)
 }
 
 // A user can replace any public Machine callback or start from a
@@ -155,7 +162,7 @@ func (m *Machine[S]) directSearch(opts Options) searchMethods {
 // Compile returns a Machine[ModelState]. Keep typed states behind
 // stable IDs only when a caller steps manually or edits the machine.
 // Ordinary searches still work entirely on the generated value type.
-func compiledView[S comparable](src Machine[S]) Machine[ModelState] {
+func compiledView[S comparable](src Machine[S], labels []string) Machine[ModelState] {
 	m := newModelMachine(src.Actors)
 	var mu sync.Mutex
 	states := []S{src.Initial}
@@ -183,6 +190,16 @@ func compiledView[S comparable](src Machine[S]) Machine[ModelState] {
 	m.Resume = func(id ModelState, c Choice) ModelState { return save(src.Resume(load(id), c)) }
 	m.Access = func(id ModelState, a int) Access { return src.Access(load(id), a) }
 	m.Site = func(id ModelState, a int) string { return src.Site(load(id), a) }
+	m.Unstarted = func(id ModelState, a int) bool { return src.Unstarted(load(id), a) }
+	// Keep the registered names even when a caller replaces Offer
+	// or starts the search from another snapshot.
+	m.execution.bindings.labels = labels[:src.Actors]
+	for name, test := range src.execution.bindings.predicates {
+		m.bindSSAPredicate(name, func(id ModelState) bool { return test(load(id)) }, false)
+	}
+	for _, g := range src.goals {
+		m.goals = append(m.goals, goal[ModelState]{g.name, m.execution.bindings.predicates[g.name]})
+	}
 	if src.Check != nil {
 		m.Check = func(id ModelState) error {
 			// The model records violations only after a step. Generated

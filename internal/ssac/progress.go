@@ -7,6 +7,12 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+type namedPredicate struct {
+	name  string
+	check *body
+	cover bool
+}
+
 type response struct {
 	name       string
 	when, then *body
@@ -60,7 +66,10 @@ func (b *body) condition() string {
 	return fmt.Sprintf("func(s worldSSA)bool{return check%sSSA(&s)}", b.suffix)
 }
 
-func (e *emitter) bindProgress() {
+func (e *emitter) bindConditions() {
+	for _, p := range e.predicates {
+		e.line("st.BindSSAPredicate(&m,%q,%s,%t)", p.name, p.check.condition(), p.cover)
+	}
 	if e.eventually != nil {
 		e.line("m.Eventually=%s", e.eventually.condition())
 	}

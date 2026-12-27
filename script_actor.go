@@ -11,20 +11,26 @@ import (
 // the slot counts goroutines started during setup. Dynamic actors have
 // no fixed slot.
 func (m Machine[S]) ActorID(name string) (int, error) {
-	if m.model == nil {
-		return -1, fmt.Errorf("schedtest: actor lookup requires a compiled scenario")
-	}
-	id, err := m.model.registeredActor(name)
+	id, err := m.registeredActor(name)
 	if err == nil && id < 0 {
 		err = fmt.Errorf("unknown actor %q", name)
 	}
 	return id, err
 }
 
-func (p *program) registeredActor(name string) (int, error) {
+func (m *Machine[S]) registeredActor(name string) (int, error) {
+	var labels []string
+	var children map[int]bool
+	if p := m.model; p != nil {
+		labels, children = p.entryLabels, p.setupChildren
+	} else if b := m.execution.script(); b != nil && b.labels != nil {
+		labels = b.labels
+	} else {
+		return -1, fmt.Errorf("schedtest: actor lookup requires a compiled scenario")
+	}
 	id := -1
-	for i, label := range p.entryLabels {
-		if label != name || p.setupChildren[i] {
+	for i, label := range labels {
+		if label != name || children[i] {
 			continue
 		}
 		if id >= 0 {
@@ -84,7 +90,7 @@ func scriptName(fn *function) string {
 
 func (r *scriptRun) scriptActor(name string) (int, error) {
 	p := r.m.model
-	id, err := p.registeredActor(name)
+	id, err := r.m.registeredActor(name)
 	if err != nil {
 		return -1, err
 	}
@@ -92,7 +98,7 @@ func (r *scriptRun) scriptActor(name string) (int, error) {
 	if err != nil && id < 0 {
 		return -1, err
 	}
-	if err == nil && a.kind != "" {
+	if p != nil && err == nil && a.kind != "" {
 		child, dispatch, err := p.selectChild(r.state, a)
 		if err != nil || (child >= 0 || dispatch != nil) && id >= 0 {
 			return -1, fmt.Errorf("ambiguous actor %q", name)

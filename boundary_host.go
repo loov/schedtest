@@ -6,3 +6,5 @@ package schedtest
 type compiledExecution[S comparable] struct{}
 
 func (m *Machine[S]) directSearch(Options) searchMethods { return nil }
+
+func (*compiledExecution[S]) script() *compiledScript[S] { return nil }

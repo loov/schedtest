@@ -1,0 +1,33 @@
+package progress
+
+import st "github.com/loov/schedtest"
+
+func Publish(s *st.Scenario) {
+	n := 0
+	s.Predicate("published", func() bool { return n == 1 })
+	s.Cover("initial", func() bool { return n == 0 })
+	s.Go("writer", func(a *st.Actor) { n++; a.Step("writer"); n++ })
+	s.Cover("finished", func() bool { return n == 2 })
+}
+
+func Workers(s *st.Scenario, n int) {
+	s.Go("dup", func(a *st.Actor) {})
+	s.Go("dup", func(a *st.Actor) {})
+	s.Group("worker", n, func(a *st.Actor) { a.Choose("pick", 2) })
+}
+
+func Invalid(s *st.Scenario) {
+	s.Predicate("check", always)
+	s.Cover("check", always)
+	s.Go("", func(a *st.Actor) {})
+}
+
+func Empty(s *st.Scenario) {
+	s.Cover("", always)
+	s.Go("", func(a *st.Actor) {})
+}
+
+func Dynamic(s *st.Scenario, name string) {
+	s.Predicate(name, always)
+	s.Go("", func(a *st.Actor) {})
+}

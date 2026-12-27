@@ -58,3 +58,7 @@ func StudyInline(cfg ModelConfig, source string, line int, input ...any) (Machin
 	}
 	return build(root, cfg.Mode, a, nil), nil
 }
+
+func BindSSAPredicate[S comparable](m *Machine[S], name string, holds func(S) bool, cover bool) {
+	m.bindSSAPredicate(name, holds, cover)
+}

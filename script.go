@@ -110,6 +110,23 @@ func (s Script) Resolve(m Machine[ModelState]) ([]Choice, error) {
 	return s.execute(m, false)
 }
 
+type compiledScript[S comparable] struct {
+	labels     []string
+	predicates map[string]func(S) bool
+}
+
+func (m *Machine[S]) bindSSAPredicate(name string, holds func(S) bool, cover bool) {
+	if b := m.execution.script(); b != nil {
+		if b.predicates == nil {
+			b.predicates = make(map[string]func(S) bool)
+		}
+		b.predicates[name] = holds
+	}
+	if cover {
+		m.goals = append(m.goals, goal[S]{name, holds})
+	}
+}
+
 type scriptRun struct {
 	*replay[ModelState]
 	maxSteps  int
@@ -127,7 +144,8 @@ func (r *scriptRun) expect(err error) error {
 }
 
 func (s Script) execute(m Machine[ModelState], check bool) (path []Choice, err error) {
-	if m.model == nil || len(s.commands) == 0 {
+	bindings := m.execution.script()
+	if len(s.commands) == 0 || m.model == nil && (bindings == nil || bindings.labels == nil) {
 		return nil, fmt.Errorf("schedtest: a script needs a compiled scenario and at least one command")
 	}
 	opts := Options{MaxSteps: s.MaxSteps, WeakFair: s.WeakFair, FairActions: s.FairActions}
@@ -185,6 +203,7 @@ func (r *scriptRun) play(commands []scriptCommand, check bool) (err error) {
 }
 
 func (r *scriptRun) run(cmd scriptCommand) error {
+	var test func(ModelState) bool
 	switch cmd.kind {
 	case advanceClock:
 		c := Choice{Actor: -1, Delay: cmd.delay}
@@ -196,11 +215,17 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 		}
 		return r.step(c)
 	case expectState, untilState:
-		fn, ok := r.m.model.predicates[cmd.label]
-		if !ok {
+		if p := r.m.model; p != nil {
+			if fn, ok := p.predicates[cmd.label]; ok {
+				test = func(state ModelState) bool { return p.holds(state, fn) }
+			}
+		} else {
+			test = r.m.execution.script().predicates[cmd.label]
+		}
+		if test == nil {
 			return fmt.Errorf("unknown predicate %q", cmd.label)
 		}
-		holds := r.holds(fn)
+		holds := r.holds(test)
 		if cmd.kind == expectState {
 			if !holds {
 				return r.expect(fmt.Errorf("expected %q after %d steps", cmd.label, len(r.path)))
@@ -234,7 +259,11 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 			match = !r.m.Unstarted(r.state, actor)
 		}
 		if match && cmd.kind == chooseOption {
-			c.Variant, match, err = r.m.model.namedVariant(r.state, actor, cmd.option)
+			// Fixed actors currently offer only numeric choices.
+			match = false
+			if r.m.model != nil {
+				c.Variant, match, err = r.m.model.namedVariant(r.state, actor, cmd.option)
+			}
 			if err != nil {
 				return fmt.Errorf("%s at %q: %w", cmd.actor, label, err)
 			}
@@ -251,7 +280,7 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 				return nil
 			}
 		case untilState:
-			if r.holds(r.m.model.predicates[cmd.label]) {
+			if r.holds(test) {
 				return nil
 			}
 		}
@@ -353,9 +382,9 @@ func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
 }
 
 // Leave predicate set on panic. A schedule alone never calls it.
-func (r *scriptRun) holds(fn int64) bool {
+func (r *scriptRun) holds(test func(ModelState) bool) bool {
 	r.predicate = true
-	ok := r.m.model.holds(r.state, fn)
+	ok := test(r.state)
 	r.predicate = false
 	return ok
 }

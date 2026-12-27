@@ -157,7 +157,7 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 			if len(fn.Params) == 2 {
 				register = "RegisterCaseSSA"
 			}
-			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%d,machineSSA)}\n", register, file, pos.Line)
+			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%d,labelsSSA[:],machineSSA)}\n", register, file, pos.Line)
 		}
 		src, err = namespaceMachine(src, n, pkg.Pkg.Scope())
 		if err != nil {
