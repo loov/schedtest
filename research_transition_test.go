@@ -52,6 +52,9 @@ func TestStudyFrameAllocs(t *testing.T) {
 		steps        int
 	}{
 		{"FramedCalls", "pick", 36},
+		{"Multi", "double", 23},
+		{"Records", "forward", 14},
+		{"FrameAddresses", "orderElements", 9},
 		{"ReturnElement", "pausedElement", 4},
 		{"ReturnMoved", "pausedElement", 36},
 		{"FreshCells", "freshCell", 9},
