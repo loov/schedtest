@@ -1,0 +1,415 @@
+# Implementation plan for one compiled SSA backend
+
+**The first milestone is to run a suspended helper with a live heap
+reference through ordinary `go test`, with both old runners disabled.**
+Keep the small typed machines fast while removing the requirement that
+the compiler know every actor, allocation and call frame in advance.
+
+The [research plan](../compiled-overlay.md) describes the experiments.
+This is the proposed build order after [the measurements](results.md).
+It covers scenarios and modeled Go code. The scheduler, value search,
+handwritten machines and native Go comparisons remain useful after
+`schedgen` and the interpreter are gone.
+
+Start with [four parallel changes](#first-four-changes). The
+[implementation order](#implementation-order) shows which features can
+proceed independently. The [performance comparisons](#performance-and-build-cost)
+and [release checklist](#release-checklist) govern removal of the old code.
+
+## Starting point
+
+Today [`RunTest`](boundary.md) supports `Check`, `Compile` and their case
+variants for capture-free setups in the test package with the default
+configuration. Inside those setups the compiler handles fixed groups,
+bounded loops, some closures and deferred calls, selected channel,
+mutex and atomic operations, progress checks and scripts. The child
+reports unsupported code. Nondefault configurations, linearizability
+checks and native projection still need integration.
+
+Use `bc282780` on `research/compiled-ssa` as the recorded baseline.
+The surveys used Go 1.27.5 on linux/amd64. Keep the two populations
+separate and compare individual cases when the corpus changes.
+
+| Survey | Selected | Passed default analysis | Built | Rejected after analysis |
+| --- | ---: | ---: | ---: | ---: |
+| [Single scenario parameter](results.md#how-many-setups-can-use-typed-snapshots) | 1,124 | 997 | 178 | 819 |
+| [Case input](results.md#how-many-setups-with-inputs-can-compile) | 173 | 168 | 18 | 150 |
+
+The 127 and 5 sites outside default analysis also need classification.
+Some require a different configuration. Some deliberately test errors.
+The [package study](../../research_package_test.go) has a different
+selection. It registered 1,315 sites including diagnostics and ran 11
+original tests with traps at plan lookup and both interpreter entry
+points. Its binary was 134,181,649 bytes. A registration, a successful
+build and a passing test answer three different questions.
+
+First diagnostics from [the surveys](../../research_coverage_test.go)
+help identify work that several tests share.
+
+| First obstacle | Single | Case | What to investigate |
+| --- | ---: | ---: | --- |
+| Unsupported closure cell | 57 | 3 | Captures that must survive a call, yield or branch restore |
+| Unsupported call | 47 | 4 | Split by resolved callee and distinguish modeled operations from indirect calls |
+| Restricted defer forms | 28 | 0 | A common unwind path for normal returns, faults and recovery |
+| Escaping callback index or slice | 28 | 0 | 27 are in `TestLanesIndexUses`. Separate invalid symmetry claims from missing execution support |
+| Shared `context.Context` | 21 | 5 | Context identity, cancellation and pending work |
+| Case type requires a local struct without contracts | — | 30 | Separate history parameters, implicit checks and input representation |
+| Shared pair of timer channels | 0 | 16 | 15 are in the timer order suite. One model must handle reset, reuse and dispatch |
+
+These are selected buckets. A site can expose another obstacle after
+its first one is fixed. Never waive a safety check to increase a count.
+
+## Engineering decisions
+
+* **One compiler owns execution.** Extend [`internal/ssac`](../../internal/ssac/)
+  from the existing typed emitter. Share one description of operations,
+  continuations, source positions and effects between setup, actors,
+  callbacks and checks. Specialize proven bounded values into Go fields.
+  Represent other values by references into snapshot storage. Both can
+  occur in the same machine. A failed specialization must still use
+  compiled code or report an unsupported operation at its source.
+* **Keep scheduling and storage separate.** Generated Go chooses the
+  next continuation. Runtime helpers implement operations such as
+  parking, collection and unwinding. The runtime can select a compiled
+  function by ID. It must never fetch and interpret the next operation.
+  Use [the general experiment](../../research_whole_test.go) for test
+  cases and semantics only. It extracts interpreter bodies and its
+  [seven general searches](results.md#general-storage) regressed by 26–91%.
+* **Keep the explicit test boundary.** `st.RunTest` encloses the
+  selected test, its setup, callbacks and searches. Reuse one compiled
+  package per compatible build. A table row supplies data. Changing a
+  case value or search option should not compile another executable.
+  A child cannot return a live machine or Go closure to its parent.
+  Migrate callers that need those objects together, inside the boundary.
+* **Preserve observable scheduling first.** Use the interpreter's
+  ordinary and `SharedMemory` schedules as separate references. Keep
+  saved-plan differences visible until each has a compatibility decision
+  and a matched benchmark. Never remove an interleaving to win a timing.
+
+## First four changes
+
+Start these in parallel. Each can land with its own tests. The inventory
+and continuation work meet in A. The scripts provide the first new
+guarded test. The benchmark fixtures give D a reference for scheduling.
+
+1. **Track runnable tests.** Extend `research_coverage_test.go` and
+   `research_package_test.go` with a machine-readable result per source
+   site and test invocation. Capture package, declaration, position,
+   configuration, input or seed, outcome and the first unsupported
+   operation. Use resolved objects within a build and explicit fixture
+   IDs across revisions. Preserve analysis failures and distinguish
+   expected rejection, expected violation, model limit, skip, build
+   failure, mismatch and pass. Require the selected test to execute.
+   Start with the eleven guarded tests, a deliberate rejection, a missing
+   test and a planted wrong answer. Compare against the previous inventory
+   so a newly compiling setup cannot hide a lost one.
+2. **Prove a common continuation.** In [the compiler](../../internal/ssac/fixed.go)
+   and [call expansion](../../internal/ssac/calls.go), lower one direct
+   helper through an explicit frame as well as today's inline form.
+   Have a test-only switch force either form. Resume at the same PC
+   with two different caller values and compare every successor, including
+   return, branch merge and panic site. Keep `PageHits` and `Latency` as
+   controls. Do this before generalizing all calls.
+3. **Complete one user-visible script feature.** Bind `ChooseNamed`
+   with immutable literal choices first. Expose the option table at the
+   suspended call to [scripts](../../script.go) and replay. Preserve
+   numeric variants. Test duplicate and missing options, a label shared
+   with actor entry and a helper that suspends. Run `TestAmbiguousNames`
+   and the default-mode scenario from `TestScriptEntryLabel`. The full
+   mode matrix depends on configuration support below.
+4. **Freeze the migration benchmarks.** Record the plan and model
+   revisions, inputs, flags, callbacks, traces, failure witnesses and
+   machine sizes for all four [performance groups](#performance-and-build-cost).
+   Save the first differing prefix of the channel and row-buffer graphs.
+   Measure the current package build and repeated `go test` use before
+   adding more generated code. Keep timings off machines running the
+   comparison suites concurrently.
+
+## Implementation order
+
+| Milestone | Can start after | Evidence needed to close it |
+| --- | --- | --- |
+| A. Calls and storage | First changes 1 and 2 | Mixed fixed and dynamic state restores correctly under a guarded `go test` |
+| B. Go operations | A for escaping values, immediately for local operations | The dynamic language fixture passes through the production compiler |
+| C. Configuration and setup | Immediately for binding, A for dynamic registration | One test binary handles multiple cases, configurations and fresh globals without stale bindings |
+| D. Scheduling | Immediately for fixed operations, A–C for dynamic ones | All example gaps and the randomized synchronization programs have matching outcomes |
+| E. Checks and replay | Immediately for existing shapes, then B–D | Original failures, minimized paths, histories and corrections agree |
+| F. Tools and migration | Immediately for build measurements, then C–E | Both entry points pass without checked-in plans or interpreter execution |
+
+### A. Calls and storage
+
+1. **Describe each suspension once.** Record live inputs and outputs,
+   parallel phi moves, the next PC, fault site, read and write locations,
+   heap roots and instruction charges. Include the caller's pending
+   operands when a callee parks. Keep operand ordering from
+   [`fixedOperands`](../../boundary_build.go). Compare charges immediately
+   below, at and above each call, branch, fault and yield limit.
+2. **Add resumable frames.** Save return destinations, receiver,
+   environment and pending defers. Test recursion, multiple results and a
+   deferred operation that blocks using the [frame fixtures](../../internal/ssac/testdata/dynamic/frames_test.go).
+   Keep the inline path for proven small calls. Exceeding call depth or
+   the instruction budget must produce the existing limitation.
+3. **Add snapshot-owned storage.** Start with a captured scalar that
+   escapes a helper. Give references allocation identity and offset.
+   Keep the visited key immutable and comparable. Start with a full-copy
+   reference and exact equality, then measure sharing, journaling and
+   collection. Check equality after a merge, rollback and relocation.
+   A hash collision must never merge distinct states.
+4. **Join the two representations.** Implement just the slice operations
+   for the following test here. A fixed actor passes a slice of two
+   integers with capacity two to a compiled helper. The helper keeps a
+   pointer to the second element across a pause and returns it. The
+   caller also keeps a view starting at that element. Start the element
+   at 7. After the pause, choose whether to append a third element to
+   the original slice, then write 9 through the returned pointer.
+
+   | Branch | Second element of current slice | First element of saved view |
+   | --- | ---: | ---: |
+   | Keep backing array | 9 | 9 |
+   | Grow backing array | 7 | 9 |
+   | Restore to pause | 7 | 7 |
+
+   Explore in both orders, force collection while suspended and replay
+   each branch from the same saved state. Compare typed and general
+   storage in the new compiler with the model. Run this under `RunTest`
+   with [runner traps](../../research_ssa_test.go). Prove a completely
+   fixed scenario still avoids the heap path. Extend the same test to
+   aliases in closures in B2 and queued messages in D2. Derive roots,
+   access sets and undo records from the same layout.
+
+If the mixed design imposes a per-step allocation or a measurable copy
+cost on the fixed controls, isolate the dynamic fields before extending
+the operation set. Do not fork the semantics of calls or scheduling.
+
+### B. Go operations
+
+| Order | Remaining work | Acceptance cases |
+| --- | --- | --- |
+| B1 | Input-dependent loops and exits, safe operand order, full aggregate arguments and returns, named types, conversions, floating-point, complex values, string and range semantics | [Go behavior](../../internal/modeltest/gobehavior_test.go), operand-order seeds, invalid UTF-8, narrow overflow, swapped phi operands and 386 widths |
+| B2 | Mutable closure environments, method values, generic instantiations, variadics, interface boxing, typed nils, assertions, switches and indirect dispatch | Two closures share one cell, two factory calls keep distinct cells, two concrete receivers resume after the same call site. Reject an unresolved reachable target with its call path |
+| B3 | Dynamic arrays, pointers, slice growth and copy, maps and iteration, equality and identity through interfaces and collection | [Map tests](../../internal/modeltest/map_test.go), overlapping backings, nil writes, composite keys, repeated append after restoring a branch |
+| B4 | Conditional and repeated defers, named returns, panic replacement, direct `recover`, runtime faults, `Goexit` and error trees | [Recovery tests](../../internal/modeltest/recover_test.go), deferred blocking, divide by zero with an active defer, same-text panics with different concrete types, `errors.Is` and `As` through custom unwraps |
+
+Run `exercise` in [the dynamic fixture](../../internal/ssac/testdata/dynamic/program_test.go)
+through `RunTest` with all legacy dispatch trapped. It combines a
+recursive call, a generic receiver, an interface, a map of pointers,
+overlapping slices and recovery from a bounds fault. Its timer and
+shared-memory cases close with D. Track the remaining math, bytes,
+strings, formatting and standard-library operations against the
+[modeled operation registry](../../model_intrinsic.go) and the
+[documented scope](../model.md#scope). Carry over the restrictions on
+external effects and unsafe operations with explicit diagnostics.
+
+### C. Configuration and setup
+
+* **Separate source selection from run inputs.** Extend the
+  [builder](../../boundary_build.go), [cache](../../boundary_cache.go)
+  and [registration](../../boundary_child.go) together. Key a variant by
+  source graph, build settings, concrete signature and choices that change
+  reachable code or instrumentation. Test two replacements at the same
+  source line, changed imports, external tests, trimmed paths, moved
+  literals, stale binaries and concurrent table rows. Resolve declarations
+  by object and position. Report ambiguous registrations.
+* **Cover every [`ModelConfig` field](../../model.go).** Compile
+  `Overlay`, `Replace`, `Reject`, `Yield`, `Sentinels` and `Pools` into
+  the correct variant. A `Reject` call fails when reached. Bind
+  `ReusePools`, heap, call, instruction and goroutine limits at runtime
+  where the layout allows. Implement `FreshGlobals` with modeled package
+  initialization and isolate searches from host writes. Compile distinct
+  `SharedMemory` instrumentation. Test both pool policies, source mutations
+  and concurrent searches with different limits. Mode compatibility
+  belongs to F.
+* **Compile the full constructor.** Handle input-driven branches, loops,
+  conditional allocations and registrations, multiple variable groups
+  and helpers returning pointers. Preserve evaluation order, late writes
+  to captured cells, group indices and failed setup diagnostics. Expand
+  [case binding](../../internal/ssac/case.go) to named and nested inputs,
+  aliases and supported zero synchronization values. Test a reused input,
+  a nil pointer, `TestCaseSyncFields` and `TestCaseSyncFieldsInUse`.
+  Route `History` signatures to E before interpreting them as case data.
+
+**Decision before changing the public API.** A replacement supplied
+inside the callback can require source the child never compiled.
+Prototype declaring build variants before launch and selecting one
+inside the callback. Compare with building a changed package explicitly
+through the CLI. Require changed imports and two variants in one table
+without executing the test to discover inputs. If those cases cannot
+share a binary, partition by build inputs and document the boundary.
+Never restart a partially executed user callback to discover a variant.
+
+### D. Scheduling and reductions
+
+Run D1 and D2 on existing typed layouts first. D3 and D4 need references
+and resumable callbacks. Each step must retain the ordinary schedule
+when fine-grained scheduling is disabled.
+
+1. **Memory and synchronization.** Insert `SharedMemory` scheduling
+   points at eligible modeled heap reads and writes, including aliases
+   inside helpers. Keep stack accesses local. Cover arrays of locks,
+   `RWMutex.RLocker`, `sync.Locker` dispatch, condition release and
+   reacquisition, `Once` variants, wait-group reuse and atomic pointers
+   and values. Compare [`randomLocks`](../../internal/modeltest/random_test.go)
+   and the plain-read close in [`TestLitmus`](../../internal/modeltest/litmus_test.go).
+   Include failed try-locks and changed condition lockers.
+2. **Channels.** Support changing channel identity, runtime nils,
+   directional aliases, pointer and aggregate payloads, competing closers,
+   blocked sends, repeated selects, range and close faults. Preserve
+   send evaluation, offer order, queue and handoff choices through
+   restore. Use [the three channel graphs](groups.md#channel-scheduling-differences)
+   and all [dining philosopher cases](../../examples/philosophers/forks_test.go).
+   The latter also need indexed mutexes and conditional setup.
+3. **Dynamic actors.** Implement `go` in setup and actors, argument
+   evaluation in the parent, `WaitGroup.Go`, child slot reuse, handle
+   ownership, `Gosched`, completion and deadlock. A stale handle must
+   never control a later occupant. Check [actor handles](../../internal/modeltest/actor_handles_test.go),
+   dynamic scripts, blocked instances and the configured slot limit.
+4. **Time and cancellation.** Add a snapshot clock, pending events,
+   simultaneous expirations, timer channels, stop/reset races, callback
+   slots and timed starts. Then add context trees, deadlines, values,
+   causes, cancellation propagation and `AfterFunc`. Compare
+   [timer order](../../internal/modeltest/timer_order_test.go),
+   `randomTimers`, cancellation histories and `TestNamedScript`.
+   Add `sync.Map`, pool reuse and remaining modeled synchronization
+   with the same per-operation scheduling tests.
+5. **Reduction proofs.** Start each new operation with full exploration
+   and conservative effects. Derive and verify dependency sets, journal
+   writes and actor permutations, including observers, enabled peers,
+   pending messages, callbacks and time. Distinguish a valid program
+   with no safe optimization from a false user assertion of symmetry.
+   Exercise entry reduction, partial order, dynamic order, DPOR, lane
+   exchange, compact rollback and automatic selection. Keep the existing
+   restrictions on progress searches. Check legal combinations under
+   `Verify` and invalid ones for explicit rejection.
+
+### E. Checks, diagnostics and replay
+
+| Deliverable | Work and completion test |
+| --- | --- |
+| Observers | Add `Transition`, `Can` and `Waiters`, including read-only probes and rollback after a failed probe. Use [progress tests](../../internal/modeltest/progress_test.go) and compare edited callbacks against direct search, including known states and zero-step replay |
+| Contracts | Compile type invariants, preconditions, postconditions, old values, assertions, lock ownership and declared lock order through helpers, defers and panic exits. Run [contract failures](../../internal/modeltest/contract_test.go) and all four [bank setups](../../examples/lockorder/bank_test.go). Keep the current rejection until every implicit check runs |
+| Linearizability | Bind [`CompileLinear` and `CompileLinearCase`](../../history.go) separately from ordinary case input. Preserve operation identity, values, order and unfinished calls across snapshots. Compare `TestRecordedCalls`, unfinished histories, failing reference steps and symmetry |
+| Failure reports | Extend [source changes](../../internal/ssac/changes.go) to records, slices, maps, references and lanes. Recover stack sites, synchronization history and wait graphs. Compare the cause, type, values and locations from the same minimized replay in text, HTML and generated regression tests |
+| Replay and persistence | Project schedules to native Go when eligible, including group labels, child identity and named choices. Preserve unsupported-projection reasons. Test [native replay](../../native.go), saved schedules, edited machines, parallel search and checkpoint resume. Reject incompatible source or state identity before resuming |
+
+### F. Tools and migration
+
+1. **Use one package builder.** Route [the CLI](../../cmd/schedtest/run.go)
+   and [`RunTest`](../../boundary.go) through the same analysis, emission,
+   registration and diagnostics. Verify explore, minimize, replay,
+   saved reports, overlays, filtering, cancellation, exit codes, JSON
+   subtests, cache invalidation, race instrumentation, coverage and
+   profiles. Preserve callback cleanup and parallelism. Document that
+   package initialization, `TestMain` and code outside the callback can
+   run in both processes.
+2. **Port all nine directories with generated test files.** Start with
+   `race` and `indexed` for direct scenarios and compact storage. Port
+   `counter` and `ledger` for standalone actors and atomic methods.
+   Use `barrier`, `signal` and `mailbox` for method groups, custom
+   initialization, observers, native wrappers and timed starts.
+   Finish `selectcase` and `rowbuffer` against the scheduling decisions
+   below. For each directory, run the tests without its generated file
+   and replay its saved failures. Supply equivalents for [state encoders
+   and native wrappers](../schedgen.md#state-encoders) used outside the
+   examples.
+3. **Publish a migration table before switching defaults.** Cover
+   `Check`, direct `Compile` callers outside the boundary, `Both`,
+   `Replay`, generated constructors, `RegisterPlan`, `Interpret`,
+   `ModelReference`, `ModelCompare` and CLI flags including `-compiled`.
+   Prefer full-copy and differential checks over compiled machines for
+   reference modes. Identify which guarantees would change. Require a
+   migration decision for every incompatible public call or stored
+   format. Do not silently ignore flags or claim identical semantics
+   for comparison modes that share a new implementation.
+
+## Performance and build cost
+
+Freeze workload inputs before measuring. Compare the same checks,
+choices, reductions and completion conditions. Publish the fastest
+supported settings separately from matched settings.
+
+| Workload | Comparison still required |
+| --- | --- |
+| PageHits | Keep 1,120 states and 2,804 steps. Repeat after introducing general frames and storage |
+| Latency | Keep 2,994 steps. Compare full copies and compact rollback, including sparse writes |
+| JobResult, QueuedResult and Stream | Resolve [close, queue registration and handoff differences](groups.md#channel-scheduling-differences) before comparing speed. Preserve the existing plan traces and explicitly account for each different choice |
+| Row buffer | Compile [`transferSSA`](../../examples/rowbuffer/ssa_test.go) through `NewBuffer`, loops, nested arrays, conditions and deferred unlock. Reproduce [1,388 states including entry and 4,332 steps](results.md#row-buffer-scheduling) with the adjusted plan. The saved plan has 776 and 2,350. Add cancellation and timeout for `Interruptible` |
+
+For a different schedule, first test whether the extra steps change
+observable outcomes. Preserve both traces as fixtures. Either establish a
+checked mapping that preserves choices and replay, or explicitly support
+the required scheduling policy in the same compiler. A faster search
+over fewer paths cannot close a performance gate.
+
+* Follow the [paired timing procedure](../compiled-overlay.md#5-retire-both-backends).
+  Use at least 20 alternating pairs on an idle machine, report the paired
+  median and bootstrap upper 95% bound. The proposed retirement targets
+  are at most 1.00 and 1.05 respectively **on every matched group**.
+  An unmatched graph remains open. Compare dynamic workloads without
+  plans against the default model, including Transfer and SparseHeapWarm.
+  Investigate any significant slowdown above 5% or new per-step allocation.
+* Retain the [eleven allocation checks](results.md#do-transitions-allocate).
+  Separately measure CPU, allocation sites, escapes, bytes retained per
+  state, peak memory, generated source and executable size. Include
+  checkpoints and the public ID view in long runs.
+* Measure cold and warm `go test` with one selected test, repeated tests
+  and a full package. Separate discovery, generation, Go compilation,
+  cache validation, child launch, setup and search. Compare package-wide
+  generation against emitting only proven reachable sites. Keep whole
+  package discovery when selection is ambiguous. Require identical test
+  selection and outcomes, then publish the build cost and break-even
+  search count before adopting a narrower build strategy.
+
+## Release checklist
+
+- [ ] **Behavior.** Every supported scenario and configuration has a
+  guarded compiled result. Negative tests still fail for the intended
+  reason. No unexplained mismatches, lost cases or silent skips. Compare
+  every small prefix, terminal state, live alias and failure in both
+  replay directions. Keep minimized seeds for larger searches.
+- [ ] **Independent checks.** Run native comparisons, saved fixtures and
+  [runner agreement](../../internal/modeltest/agreement_test.go). Use
+  `ModelCompare` separately from `Verify` during migration. Run regular,
+  race and crosscheck suites including `SharedMemory`, and check 386
+  widths. Preserve the seeds and a reference independent of optimized
+  storage after removal.
+- [ ] **Language coverage.** Pin the Go revision and selections.
+  Reproduce the [general experiment](results.md#coverage-and-integration)
+  through the production compiler. Account individually for the 320
+  standalone matches, 302 standard-library matches, 44 skips and 210
+  top-level workflow results. Add a pinned set of third-party concurrent
+  packages with named feature coverage and exclusions before claiming
+  broad Go support. Record unsupported external behavior separately.
+- [ ] **Performance and usability.** Close all four timing comparisons,
+  publish dynamic and build-cost results, and exercise both entry points
+  without generated files. Review the migration table and remaining
+  limitations before making the compiler the default.
+- [ ] **Remove legacy code.** First run the complete suite in a build
+  excluding plan registration, hybrid dispatch and SSA evaluation. Keep
+  a pinned comparison checkout. Remove `schedgen` and checked-in output
+  after the plan users migrate. Remove interpreter dispatch, block
+  generation and obsolete options after their users and tests migrate.
+  Keep analysis and runtime primitives used by emitted code. Repeat the
+  suites, corpus, replay and benchmarks from a clean checkout.
+
+## Verification during implementation
+
+These are existing checks. The first four measure different things.
+Retain verbose survey logs and compare the identities of accepted sites.
+
+```sh
+SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 25m -count=1 -v -run '^TestStudyFixedCoverage$' .
+SCHEDTEST_STUDY_COVERAGE=cases go test -timeout 25m -count=1 -v -run '^TestStudyFixedCoverage$' .
+SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 20m -count=1 -v -run '^TestStudyFixedPackage$' .
+SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyTransitionAllocs$' .
+go test -count=1 -run '^Test(StudyDynamic|StudyRowBufferSchedules|StudyChannelSchedules)$' .
+go test -count=1 -run '^FuzzRunnerAgreement$' ./internal/modeltest
+go test ./...
+go test -race . ./internal/modeltest
+go test -tags crosscheck -timeout 20m . ./internal/modeltest ./examples/...
+go vet ./...
+```
+
+Use [the corpus and benchmark commands](results.md#reproduction) for
+the longer comparisons. The existing dynamic and corpus experiments
+still exercise research code. Add the same inputs to the guarded package
+run as each family becomes available.

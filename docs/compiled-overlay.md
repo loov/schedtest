@@ -5,6 +5,10 @@ through one SSA backend that supports most of Go and matches the search
 speed of today's [generated plans](schedgen.md). Users should be able to
 run tests without generating or checking in files.
 
+Start with the [implementation plan](compiled-overlay/implementation.md)
+for the remaining features, work that can proceed in parallel and tests
+for each milestone. This document describes the original experiments.
+
 The compiler emits resumable Go for setup, actors, reachable helpers,
 callbacks and checks. Generated code calls runtime functions for operations
 such as parking on a channel, taking a snapshot or unwinding a panic.
@@ -12,9 +16,9 @@ The runtime owns scheduling and state. It never fetches the next SSA
 instruction or dispatches register opcodes. Calls to native Go in the
 comparison tests provide independent evidence of correctness.
 
-Two experiments come first. Prove a whole scenario runs with both old
-backends disabled. Then separate the speed of direct execution from the
-benefit of small, typed snapshots. Keep the old implementations available
+The first experiments tested whole scenarios with both old backends
+disabled and separated the speed of direct execution from the benefit
+of small, typed snapshots. Keep the old implementations available
 for comparisons during migration. The [retirement criteria](#5-retire-both-backends)
 apply to the entire supported language subset.
 
@@ -50,6 +54,12 @@ selected tests in compiled children under ordinary `go test`. It
 keeps setup, observers and repeated searches in one process.
 
 ## What runs today
+
+On the research branch, [RunTest](compiled-overlay/boundary.md) uses
+the [typed compiler](../internal/ssac/) in a child test executable.
+Outside that boundary, [Check](../check.go) still looks for a registered
+plan before falling back to the model. The [CLI](../cmd/schedtest/run.go)
+also supports the earlier hybrid overlay described below.
 
 [BuildOverlay](../internal/compiler/overlay.go) prepares the test sources
 and gives the interpreter a view without the generated blocks.

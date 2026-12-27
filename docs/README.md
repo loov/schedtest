@@ -40,9 +40,9 @@ If a test surprises you, look up the symptom in [troubleshooting](troubleshootin
   show when it is safe to skip an ordering.
 - [The compiler](../internal/compiler/) turns [scenario declarations](schedgen.md#compile-a-scenario)
   into Go code that can pause and resume each actor.
-- [Research plan for one compiled SSA backend](compiled-overlay.md)
-  describes how to replace both `schedgen` and the interpreter.
-  The [measurements](compiled-overlay/results.md) show which scenarios
-  reached generated performance and what still blocks migration.
+- [Implementation plan for one compiled SSA backend](compiled-overlay/implementation.md)
+  lists missing features, dependencies and tests for retiring `schedgen`
+  and the interpreter. The [research plan](compiled-overlay.md) and
+  [measurements](compiled-overlay/results.md) explain the design choices.
 - [Checks for changes](architecture.md#checks-for-changes) list the tests,
   fuzz targets and benchmarks for comparing runners.
