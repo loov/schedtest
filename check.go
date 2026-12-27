@@ -52,6 +52,9 @@ func Replay(t *testing.T, setup func(*Scenario), opts Options) Stats {
 // the native runner.
 func Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
+	if compiledCheck != nil {
+		return compiledCheck(t, setup, opts)
+	}
 	if plan := lookupPlan(setup); plan != nil {
 		t.Log("schedtest: generated runner")
 		return plan.Search(t, opts)

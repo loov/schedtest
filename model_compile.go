@@ -34,6 +34,9 @@ type terminalCheck func(Machine[ModelState], bool) func(ModelState) error
 // prepare builds the selected machine from a scenario, its input and any
 // operation history types. A linear check also applies to crosscheck runs.
 func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine Machine[ModelState], err error) {
+	if compiledCheck != nil {
+		return machine, fmt.Errorf("schedtest: Compile is unavailable in RunTest, use Check")
+	}
 	if err := checkPanicNil(); err != nil {
 		return machine, err
 	}

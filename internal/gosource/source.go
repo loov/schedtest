@@ -769,3 +769,45 @@ func CancelConstructor(fn *types.Func) bool {
 	}
 	return false
 }
+
+// TestBinary builds the same package that List and ReadFile selected,
+// adding a private build tag and generated test files. The temporary
+// overlay must preserve any replacements used during analysis.
+func (b Build) TestBinary(dir, out, overlay, tag string, files map[string]string) error {
+	env, err := b.GOFLAGS()
+	if err != nil {
+		return err
+	}
+	base, err := b.overlay(env)
+	if err != nil {
+		return err
+	}
+	replace := make(map[string]string)
+	for name, path := range base {
+		replace[name] = path
+	}
+	for name, path := range files {
+		if _, exists := replace[name]; exists {
+			return fmt.Errorf("test overlay already replaces %s", name)
+		}
+		if _, err := os.Lstat(name); !os.IsNotExist(err) {
+			return fmt.Errorf("refusing to shadow %s", name)
+		}
+		replace[name] = path
+	}
+	data, err := json.Marshal(struct{ Replace map[string]string }{replace})
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(overlay, data, 0600); err != nil {
+		return err
+	}
+	flags := b.flags(env)
+	if tags, ok := flagValue(flags, "tags"); ok && tags != "" {
+		tag = tags + "," + tag
+	}
+	args := append([]string{"test", "-c"}, flags...)
+	args = append(args, "-tags="+tag, "-overlay="+overlay, "-o", out, ".")
+	_, err = b.goCommand(dir, args...)
+	return err
+}

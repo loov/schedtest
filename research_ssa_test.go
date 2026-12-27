@@ -6,7 +6,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"go/types"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,38 +13,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/loov/schedtest/internal/contract"
 	"github.com/loov/schedtest/internal/gosource"
-	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
-// Fixed layouts cannot yet run implicit checks on a setup object.
-// Use the model's own index, including directives on nested fields.
 func studyFixed(fn *ssa.Function) ([]byte, error) {
-	var a analysis
-	return ssac.Fixed(fn, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
-		sc := a.programScopes(fn.Prog)
-		if sc.invariants()[n] != nil {
-			return false
-		}
-		order, err := sc.order()
-		if err != nil {
-			return false
-		}
-		name := contract.ClassName(n)
-		for class := range order.by {
-			if class.typ == name {
-				return false
-			}
-		}
-		for pair := range order.before {
-			if pair[0].typ == name || pair[1].typ == name {
-				return false
-			}
-		}
-		return true
-	})
+	return emitFixed(fn)
 }
 
 func studyPackage(t *testing.T, dir string) *ssa.Package {

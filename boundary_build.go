@@ -1,0 +1,160 @@
+package schedtest
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"fmt"
+	"go/ast"
+	"go/format"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/loov/schedtest/internal/contract"
+	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/ssac"
+	"golang.org/x/tools/go/ssa"
+)
+
+// Fixed layouts cannot yet run implicit checks on a setup object.
+// Use the model's own index, including directives on nested fields.
+func emitFixed(fn *ssa.Function) ([]byte, error) {
+	var a analysis
+	return ssac.Fixed(fn, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
+		sc := a.programScopes(fn.Prog)
+		if sc.invariants()[n] != nil {
+			return false
+		}
+		order, err := sc.order()
+		if err != nil {
+			return false
+		}
+		name := contract.ClassName(n)
+		for class := range order.by {
+			if class.typ == name {
+				return false
+			}
+		}
+		for pair := range order.before {
+			if pair[0].typ == name || pair[1].typ == name {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// Build once per package process. Keep a copy independent of the
+// first test's TempDir so its cleanup cannot race another test.
+func buildBoundary(ctx context.Context, dir string) ([]byte, error) {
+	b := gosource.Build{Context: ctx}
+	meta, err := b.List(startDir)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]string{}
+	for _, tests := range [][]string{meta.TestGoFiles, meta.XTestGoFiles} {
+		if len(tests) == 0 {
+			continue
+		}
+		paths, err := meta.TestFiles(tests[0])
+		if err != nil {
+			return nil, err
+		}
+		pkg, err := loadPackage(meta, paths)
+		if err != nil {
+			return nil, err
+		}
+		if err := boundaryFiles(pkg, meta.Dir, dir, files); err != nil {
+			return nil, err
+		}
+	}
+	out := filepath.Join(dir, "compiled.test")
+	if err := b.TestBinary(meta.Dir, out, filepath.Join(dir, "overlay.json"), "schedtest_ssa", files); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(out)
+}
+
+// Discover the package without executing tests. Keep rejections with
+// their sites so an unrelated unsupported setup cannot fail this test.
+func boundaryFiles(pkg *ssa.Package, base, dir string, files map[string]string) error {
+	programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
+	defer programScopes.Delete(pkg.Prog)
+	var roots []*ssa.Function
+	visitScenarios(pkg, func(fn *ssa.Function) {
+		if len(fn.Params) == 1 && fn.Signature.Results().Len() == 0 {
+			roots = append(roots, fn)
+		}
+	})
+	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
+	for _, fn := range roots {
+		pos := pkg.Prog.Fset.Position(fn.Pos())
+		if !pos.IsValid() {
+			continue
+		}
+		file := filepath.Base(pos.Filename)
+		n := len(files)
+		src, err := boundaryCode(fn)
+		if err != nil {
+			src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.RejectSSA(%q,%d,%q)}\n", pkg.Pkg.Name(), "github.com/loov/schedtest", file, pos.Line, err.Error()))
+		} else {
+			src = fmt.Appendf(src, "\nfunc init(){st.RegisterSSA(%q,%d,machineSSA)}\n", file, pos.Line)
+			src, err = namespaceMachine(src, n)
+			if err != nil {
+				return err
+			}
+		}
+		name := fmt.Sprintf("zz_schedtest_%d_test.go", n)
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, src, 0600); err != nil {
+			return err
+		}
+		files[filepath.Join(base, name)] = path
+	}
+	return nil
+}
+
+func boundaryCode(fn *ssa.Function) (src []byte, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			if l, ok := v.(limitation); ok {
+				err = fmt.Errorf("%s: %s", fn, l)
+				return
+			}
+			panic(v)
+		}
+	}()
+	if uninstantiated(fn) || len(fn.FreeVars) != 0 {
+		return nil, fmt.Errorf("%s: need a closed non-generic scenario", fn)
+	}
+	if _, err := analyze(fn, ModelConfig{}); err != nil {
+		return nil, err
+	}
+	return emitFixed(fn)
+}
+
+// Each generated file is self-contained. Rename only identifiers
+// bound to its top-level declarations, leaving fields and locals alone.
+func namespaceMachine(src []byte, n int) ([]byte, error) {
+	fs := token.NewFileSet()
+	f, err := parser.ParseFile(fs, "", src, 0)
+	if err != nil {
+		return nil, err
+	}
+	prefix := fmt.Sprintf("schedtest%d_", n)
+	ast.Inspect(f, func(node ast.Node) bool {
+		id, ok := node.(*ast.Ident)
+		if ok && id.Obj != nil && f.Scope.Lookup(id.Name) == id.Obj && id.Name != "init" {
+			id.Name = prefix + id.Name
+		}
+		return true
+	})
+	var out bytes.Buffer
+	err = format.Node(&out, fs, f)
+	return out.Bytes(), err
+}
