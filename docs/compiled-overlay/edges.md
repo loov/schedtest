@@ -90,19 +90,13 @@ using exhaustive verification on the smaller cases.
   build with the depth sort removed failed this test. It retained the
   scalar for one extra transition.
 
-## Limits and next experiment
+## Limits and follow-up
 
-The collector relies on the type depth decreasing at every link. A
-recursive struct can point back to its own type. That case needs a
-worklist and forwarding records established before visiting children.
-The emitter rejects recursive structs and unbounded pointer arrays
-with a source location. The existing straight-line and allocation
-bounds still apply. The experiment does not cover arbitrary Go
-pointers or invalid dereferences.
-
-The next useful test is a pair of nodes with a shared child and a
-cycle. Check identity after rollback, then disconnect the last root
-and require the entire cycle to disappear in one transition.
+The collector in this study required decreasing pointer depth at
+every link. The [graph study](graphs.md) extends it to cycles,
+including two parents sharing a child. Both studies require bounded
+allocations and straight-line actors. Invalid dereferences remain
+outside the experiment.
 
 ## Reproduction
 

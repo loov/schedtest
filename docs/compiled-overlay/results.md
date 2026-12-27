@@ -24,6 +24,10 @@ The [pointer element study](edges.md) follows aliases through arrays
 and slices. It checks reclamation when a discarded array still holds
 the last pointer to an allocation.
 
+The [graph study](graphs.md) adds recursive structs and initially nil
+roots. It checks aliasing through cycles and measures how much of a
+search goes to copying live nodes and recording visited states.
+
 ## What ran
 
 * [Fixed storage](../../internal/ssac/fixed.go) emits a value machine

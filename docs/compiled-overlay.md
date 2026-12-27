@@ -23,7 +23,8 @@ measured storage and execution costs, Go corpus coverage and outstanding
 retirement gates. The [publication study](compiled-overlay/publication.md)
 checks shared array identity across collection and rollback. The
 [pointer element study](compiled-overlay/edges.md) covers references
-inside those arrays.
+inside those arrays. The [graph study](compiled-overlay/graphs.md)
+extends collection to recursive structs and cycles.
 
 ## What runs today
 
