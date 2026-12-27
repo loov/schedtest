@@ -51,7 +51,7 @@ type body struct {
 	blocks      []*ssa.BasicBlock
 	elided      map[*ssa.BasicBlock]int
 	instrs      map[*ssa.BasicBlock][]ssa.Instruction
-	results     map[*ssa.Call]ssa.Value
+	results     map[ssa.Value]ssa.Value
 	localDefers map[*ssa.RunDefers]int
 	loops       []backEdge
 	leaves      map[*ssa.Call]string
@@ -795,7 +795,11 @@ func (e *emitter) lower(b *body) {
 					e.emitPanic(b, p, arg)
 				}
 			case *ssa.Extract:
-				e.channelExtract(b, x, arg)
+				if result := b.results[x]; result != nil {
+					e.line("%s=%s", arg(x), arg(result))
+				} else {
+					e.channelExtract(b, x, arg)
+				}
 			case *ssa.Call:
 				if result := b.results[x]; result != nil {
 					e.line("%s=%s", arg(x), arg(result))

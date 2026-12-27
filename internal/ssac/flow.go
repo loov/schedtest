@@ -100,8 +100,8 @@ func (b *body) liveness() {
 				}
 				if v, ok := ins.(ssa.Value); ok {
 					delete(live, v)
-					if call, ok := v.(*ssa.Call); ok && b.results[call] != nil {
-						live[b.results[call]] = true
+					if result := b.results[v]; result != nil {
+						live[result] = true
 						continue
 					}
 					if b.index[v] {

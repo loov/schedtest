@@ -16,14 +16,15 @@ type expansion struct {
 	e           *emitter
 	depth, work int
 	block       *ssa.BasicBlock
+	tuples      map[*ssa.Call][]ssa.Value
 }
 
 func (e *emitter) expand(b *body) {
 	b.elided = make(map[*ssa.BasicBlock]int)
 	b.instrs = make(map[*ssa.BasicBlock][]ssa.Instruction)
-	b.results = make(map[*ssa.Call]ssa.Value)
+	b.results = make(map[ssa.Value]ssa.Value)
 	b.localDefers = make(map[*ssa.RunDefers]int)
-	p := expansion{body: b, e: e}
+	p := expansion{body: b, e: e, tuples: map[*ssa.Call][]ssa.Value{}}
 	for _, block := range b.blocks {
 		p.block = block
 		start := len(b.code)
@@ -45,6 +46,12 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		}
 		if p.depth > 0 {
 			fail(p.fn, x, "dynamic field in helper")
+		}
+	case *ssa.Extract:
+		if call, ok := x.Tuple.(*ssa.Call); ok && p.tuples[call] != nil {
+			p.results[x] = p.tuples[call][x.Index]
+		} else if p.depth > 0 {
+			fail(p.fn, x, "unsupported helper tuple")
 		}
 	case *ssa.Call:
 		if fn, ok := x.Call.Value.(*ssa.Function); ok && p.helper(x, fn) {
@@ -114,8 +121,13 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	}
 	body := fn.Blocks[0].Instrs
 	ret, ok := body[len(body)-1].(*ssa.Return)
-	if !ok || len(ret.Results) > 1 || len(ret.Results) == 1 && !scalar(ret.Results[0].Type()) {
-		fail(p.fn, call, "need void or scalar helper return")
+	if !ok {
+		fail(p.fn, call, "need a returning helper")
+	}
+	for _, v := range ret.Results {
+		if !scalar(v.Type()) {
+			fail(p.fn, call, "need scalar helper results")
+		}
 	}
 	p.work += len(body)
 	if p.depth >= 32 || p.work > 1<<16 {
@@ -146,6 +158,9 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		switch x := ins.(type) {
 		case *ssa.DebugRef:
 			continue
+		case *ssa.Extract:
+			c := *x
+			copyIns = &c
 		case *ssa.FieldAddr:
 			c := *x
 			copyIns = &c
@@ -208,10 +223,19 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	}
 	p.depth--
 	// Keep charging returns and removed calls against the loop budget.
-	p.elided[p.block] += 2 - len(ret.Results)
-	if len(ret.Results) == 1 {
+	p.elided[p.block] += 2
+	switch len(ret.Results) {
+	case 0:
+	case 1:
+		p.elided[p.block]--
 		// Keep the original result identity as a scalar assignment.
 		p.results[call] = subst(ret.Results[0])
 		p.code = append(p.code, call)
+	default:
+		// Each Extract takes its value from this invocation. The
+		// tuple itself needs no storage, even across a suspension.
+		for _, v := range ret.Results {
+			p.tuples[call] = append(p.tuples[call], subst(v))
+		}
 	}
 }

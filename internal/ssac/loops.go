@@ -111,6 +111,8 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 		return scalar(x.Val.Type())
 	case *ssa.Phi:
 		return scalar(x.Type())
+	case *ssa.Extract:
+		return b.results[x] != nil && wordType(x.Type())
 	case *ssa.Call:
 		if b.results[x] != nil {
 			return wordType(x.Type())
