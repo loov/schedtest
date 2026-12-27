@@ -16,7 +16,7 @@ func TestFixedLaneSSA(t *testing.T) {
 	const model = "internal/modeltest"
 	pkg := studyPackage(t, lanes)
 	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, lanes, "go", "test", "-count=1", "-run", "^TestLaneShared$", ".") })
-	for _, name := range []string{"WrongColumn", "Expose", "ViaPointer", "IndexBranch"} {
+	for _, name := range []string{"WrongColumn", "Expose", "ViaPointer", "IndexBranch", "SliceCapacity", "SliceEnd", "SliceLeak"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "callback.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
@@ -63,7 +63,7 @@ func TestFixedLaneSSA(t *testing.T) {
 	}
 	modelPkg := studyPackage(t, model)
 	indices := modelPkg.Func("TestLanesIndexUses").AnonFuncs
-	for name, i := range map[string]int{"Slot": 7, "Converted": 30, "Checked": 39} {
+	for name, i := range map[string]int{"Slot": 7, "Converted": 30, "Sliced": 32, "Checked": 39} {
 		t.Run(name, func(t *testing.T) { check(t, model, indices[i], 18, 28, 10, 14, false) })
 	}
 	for _, tc := range []struct {

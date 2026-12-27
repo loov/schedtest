@@ -67,3 +67,23 @@ func IndexBranch(s *st.Scenario) {
 		return slots[i]
 	})
 }
+
+func SliceCapacity(s *st.Scenario) {
+	register(s, func(i worker, slots []int) int {
+		slots[i]++
+		return cap(slots[i : i+1])
+	})
+}
+
+func SliceEnd(s *st.Scenario) {
+	register(s, func(i worker, slots []int) int {
+		return slots[i : i+1 : i+2][0]
+	})
+}
+
+func SliceLeak(s *st.Scenario) {
+	register(s, func(i worker, slots []int) int {
+		end := i + 1
+		return slots[i:end][0] + int(end)
+	})
+}

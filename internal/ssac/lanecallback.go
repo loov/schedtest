@@ -32,9 +32,10 @@ func (s *setup) laneCallback(call *ssa.Call, indices map[ssa.Value]bool, columns
 		return false
 	}
 
-	// A nil replacement erases a conversion whose uses are themselves
+	// A nil replacement erases an expression whose uses are themselves
 	// folded. No index or column may reach an ordinary instruction.
 	fold := map[ssa.Value]ssa.Value{}
+	single := map[ssa.Value]int{}
 	for _, block := range fn.DomPreorder() {
 		s.charge(call, len(block.Instrs))
 		for _, ins := range block.Instrs {
@@ -61,9 +62,28 @@ func (s *setup) laneCallback(call *ssa.Call, indices map[ssa.Value]bool, columns
 						fold[x] = ssa.NewConst(constant.MakeBool(x.Op == token.LSS), x.Type())
 					}
 				}
+			case *ssa.Slice:
+				// The first element of slots[i:i+1] is slots[i].
+				// Check the maximum too, even though no capacity
+				// observation can survive the use check below.
+				id, ok := column[x.X]
+				if !ok || !index[x.Low] || !afterIndex(x.High, index) ||
+					x.Max != nil && !afterIndex(x.Max, index) {
+					continue
+				}
+				single[x] = id
+				fold[x], fold[x.High] = nil, nil
+				if x.Max != nil {
+					fold[x.Max] = nil
+				}
 			case *ssa.IndexAddr:
 				id, ok := column[x.X]
-				if !ok || !index[x.Index] {
+				if !ok {
+					id, ok = single[x.X]
+					if i, known := staticIndex(x.Index); !ok || !known || i != 0 {
+						continue
+					}
+				} else if !index[x.Index] {
 					continue
 				}
 				for _, use := range *x.Referrers() {
@@ -99,15 +119,30 @@ func (s *setup) laneCallback(call *ssa.Call, indices map[ssa.Value]bool, columns
 			}
 		}
 	}
-	for v := range index {
-		check(v)
+	for _, v := range fn.Params {
+		if _, ok := column[v]; ok || index[v] {
+			check(v)
+		}
 	}
-	for v := range column {
-		check(v)
+	for v, replacement := range fold {
+		if replacement == nil {
+			check(v)
+		}
 	}
 	if b.laneCalls == nil {
 		b.laneCalls = map[*ssa.Call]map[ssa.Value]ssa.Value{}
 	}
 	b.laneCalls[call] = fold
 	return true
+}
+
+// The largest possible lane index is 63. Adding one still fits
+// after any of the integer conversions accepted for an index.
+func afterIndex(v ssa.Value, index map[ssa.Value]bool) bool {
+	add, ok := v.(*ssa.BinOp)
+	if !ok || add.Op != token.ADD || !index[add.X] {
+		return false
+	}
+	n, ok := staticIndex(add.Y)
+	return ok && n == 1
 }
