@@ -87,3 +87,26 @@ func SliceLeak(s *st.Scenario) {
 		return slots[i:end][0] + int(end)
 	})
 }
+
+// CallbackCollect has the same scheduling points and contributions
+// as Collect. The callback reads and clears a worker's saved value.
+func CallbackCollect(s *st.Scenario) {
+	collect(s, func(i worker, slots []int) int {
+		v := slots[i]
+		slots[i] = 0
+		return v
+	})
+}
+
+func collect(s *st.Scenario, take update) {
+	values := make([]int, 4)
+	var sum int
+	for i := range worker(4) {
+		s.Go("worker", func(a *st.Actor) {
+			values[i] = a.Choose("value", 2)
+			a.Step("add")
+			sum += take(i, values)
+		})
+	}
+	st.Lanes(s, 0, values)
+}

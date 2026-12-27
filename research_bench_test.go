@@ -113,6 +113,9 @@ func TestStudyBenchmarks(t *testing.T) {
 	} else if lanes != "" {
 		plans = studyPlanOverlay(t, laneDir)
 		targets = []studyTarget{{laneDir, "Collect", "newCollectPlan", true}}
+		if lanes == "callbacks" {
+			targets = []studyTarget{{laneDir, "CallbackCollect", "newCollectPlan", true}}
+		}
 		if lanes == "records" {
 			targets = []studyTarget{{laneDir, "LockedCollect", "newLockedPlan", true}}
 		}

@@ -77,6 +77,7 @@ func TestFixedLaneSSA(t *testing.T) {
 		{lanes, "Callback", 35, 60, 20, 30},
 		{"internal/ssac/testdata/helperflow", "Lanes", 3, 4, 2, 2},
 		{lanes, "Collect", 1124, 4000, 125, 280},
+		{lanes, "CallbackCollect", 1124, 4000, 125, 280},
 		{lanes, "LockedCollect", 1124, 4000, 125, 280},
 		{lanes, "PrivateLock", 15, 24, 9, 12},
 		{lanes, "NestedLocks", 23, 36, 13, 18},
@@ -155,6 +156,7 @@ func TestFixedLanePlanSSA(t *testing.T) {
 	guardRunners(t, over)
 	for _, tc := range []struct{ name, plan, state string }{
 		{"Collect", "newCollectPlan", "collectPlanState"},
+		{"CallbackCollect", "newCollectPlan", "collectPlanState"},
 		{"LockedCollect", "newLockedPlan", "lockedPlanState"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
