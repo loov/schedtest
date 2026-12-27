@@ -4,7 +4,7 @@ package ssac
 // on a different lock. Keep the decision local to each resume. Only
 // actors with releases need to track whether the step already acted.
 func (e *emitter) planUnlocks(b *body) {
-	if !e.tryLocks {
+	if !e.locks.TryLocks {
 		return
 	}
 	if e.lanes != nil {

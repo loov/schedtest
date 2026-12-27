@@ -26,8 +26,7 @@ type emitter struct {
 	assertions     bool
 	panics         bool
 	mutexes        map[int]bool
-	tryLocks       bool
-	tryWriter      bool
+	locks          LockObservations
 	waitBudget     map[int]int
 	conditions     map[int]*condition
 	channels       map[int]*channel
@@ -124,13 +123,22 @@ func fail(fn *ssa.Function, ins ssa.Instruction, reason string) {
 	panic(unsupported(fmt.Sprintf("%s: %s: %s", site(fn, p), fn, reason)))
 }
 
+// LockObservations records which lock state the model can observe.
+// Analysis visits all reachable code, including registrations that
+// specialization skips for the particular setup.
+type LockObservations struct {
+	TryLocks  bool
+	TryWriter bool
+	Holders   bool
+}
+
 // Fixed accepts bounded actor groups with scalar values,
 // bounded arrays and slices, and individually allocated nodes. The
 // caller has checked the scenario signature and model reachability.
 // invariant is the optional check on a pointer case.
 // allowStruct must exclude types requiring implicit contract checks.
 // intrinsic identifies operations whose Go bodies omit model behavior.
-func Fixed(root, invariant *ssa.Function, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
+func Fixed(root, invariant *ssa.Function, locks LockObservations, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if msg, ok := r.(unsupported); ok {
@@ -140,7 +148,7 @@ func Fixed(root, invariant *ssa.Function, intrinsic func(*ssa.Function) bool, al
 			panic(r)
 		}
 	}()
-	e := &emitter{root: root, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
+	e := &emitter{root: root, locks: locks, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
 	e.setup(invariant)
 	e.setupFields = len(e.types)
 	for _, b := range e.groups {
@@ -187,7 +195,7 @@ func Fixed(root, invariant *ssa.Function, intrinsic func(*ssa.Function) bool, al
 			continue
 		}
 		if isRWMutex(t) {
-			if e.tryWriter {
+			if e.locks.TryWriter {
 				e.line("W%d struct{readers,writer,pending int}", i)
 			} else {
 				e.line("W%d struct{readers,writer int}", i)

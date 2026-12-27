@@ -75,11 +75,8 @@ func (e *emitter) planMutexes(b *body) {
 				op.mode, op.release = readLock, true
 			case direct && method(call, v, "TryLock"):
 				op.try = true
-				e.tryLocks = true
-				e.tryWriter = e.tryWriter || op.mode == writeLock
 			case direct && op.mode == writeLock && method(call, v, "TryRLock"):
 				op.try, op.mode = true, readLock
-				e.tryLocks = true
 			default:
 				fail(b.fn, use, "unsupported mutex method")
 			}
@@ -249,7 +246,7 @@ func (op *mutexOp) label() string {
 // writer is zero when free, actor ID + 1 when announced, -1 when held.
 func (e *emitter) offerMutex(g gate, op *mutexOp) {
 	e.line("case %d:", g.pc)
-	if e.tryWriter && op.mode == writeLock {
+	if e.locks.TryWriter && op.mode == writeLock {
 		e.line("if s.W%d.pending==id+1 || s.W%d.pending==-(id+1){return %q,1}", op.field, op.field, "RWMutex.writer")
 		if !op.try && !op.release {
 			e.line("if s.W%d.pending!=0{return %q,0}", op.field, g.label)
@@ -277,7 +274,7 @@ func (e *emitter) acquireMutex(g *gate, op *mutexOp) {
 	case readLock:
 		e.line("s.W%d.readers++", op.field)
 	case writeLock:
-		if e.tryWriter {
+		if e.locks.TryWriter {
 			e.line("if s.W%d.writer==0 && s.W%d.pending==0{s.W%d.pending=c.Actor+1;return}", op.field, op.field, op.field)
 			e.line("s.W%d.pending=0", op.field)
 		}
@@ -295,7 +292,7 @@ func (e *emitter) releaseMutex(g *gate, op *mutexOp) {
 		g.read |= 1 << op.field
 		e.line("s.W%d.readers--", op.field)
 	case writeLock:
-		if e.tryWriter {
+		if e.locks.TryWriter {
 			g.read |= 1 << op.field
 			e.line("if s.W%d.pending==0{s.W%d.writer=0;s.W%d.pending=-(c.Actor+1);return}", op.field, op.field, op.field)
 			e.line("s.W%d.pending=0", op.field)

@@ -18,7 +18,7 @@ import (
 )
 
 func studyFixed(fn *ssa.Function) ([]byte, error) {
-	return emitFixed(fn, invariant(fn))
+	return boundaryCode(fn)
 }
 
 func studyPackage(t *testing.T, dir string) *ssa.Package {

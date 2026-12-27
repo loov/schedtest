@@ -22,9 +22,11 @@ import (
 
 // Fixed layouts cannot yet run implicit checks on a setup object.
 // Use the model's own index, including directives on nested fields.
-func emitFixed(fn, check *ssa.Function) ([]byte, error) {
-	var a analysis
-	return ssac.Fixed(fn, check, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
+func emitFixed(fn *ssa.Function, a *analysis) ([]byte, error) {
+	// Match initialize, including a directive that acquires a lock.
+	holders := a.holders || (&program{analysis: *a}).directivesLock()
+	locks := ssac.LockObservations{TryLocks: a.tryLocks, TryWriter: a.tryWriter, Holders: holders}
+	return ssac.Fixed(fn, a.invariant, locks, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
 		sc := a.programScopes(fn.Prog)
 		if sc.invariants()[n] != nil {
 			return false
@@ -148,7 +150,7 @@ func boundaryCode(fn *ssa.Function) (src []byte, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return emitFixed(fn, a.invariant)
+	return emitFixed(fn, &a)
 }
 
 // Each generated file is self-contained. Rename only identifiers
