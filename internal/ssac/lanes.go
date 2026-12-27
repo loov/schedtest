@@ -283,6 +283,7 @@ func (s *setup) bindLanes(index *ssa.FreeVar) {
 			}
 		}
 	}
+	var loads []*ssa.UnOp
 	for _, block := range b.fn.Blocks {
 		held := map[int]*ssa.Call{}
 		for _, ins := range block.Instrs {
@@ -290,6 +291,10 @@ func (s *setup) bindLanes(index *ssa.FreeVar) {
 				continue
 			}
 			if _, debug := ins.(*ssa.DebugRef); debug {
+				continue
+			}
+			if x, ok := ins.(*ssa.UnOp); ok && x.Op == token.MUL && paths[x.X] != nil {
+				loads = append(loads, x)
 				continue
 			}
 			for _, arg := range ins.Operands(nil) {
@@ -325,6 +330,10 @@ func (s *setup) bindLanes(index *ssa.FreeVar) {
 		for _, call := range held {
 			fail(b.fn, call, "private lock needs an unlock in the same block")
 		}
+	}
+	b.comparisons = map[ssa.Instruction]*laneComparison{}
+	for _, load := range loads {
+		b.compareLane(load, paths[load.X])
 	}
 	if len(used) != len(l.columns) {
 		fail(b.fn, l.at, "unused or aliased lane column")
@@ -387,6 +396,9 @@ func (s *setup) packLanes(removed map[int]bool) {
 	}
 	b := l.workers
 	b.views = nil
+	for _, cmp := range b.comparisons {
+		cmp.base = cols[cmp.base].slot
+	}
 	for v, id := range b.own {
 		if s.mutexes[id] {
 			delete(b.own, v)

@@ -100,7 +100,7 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 	switch x := ins.(type) {
 	case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.IndexAddr:
 		return true
-	case *ssa.FieldAddr:
+	case *ssa.FieldAddr, *ssa.Alloc, *ssa.MakeInterface:
 		return b.omit[x]
 	case *ssa.BinOp, *ssa.Convert:
 		// Even a short loop can double a string on each trip.

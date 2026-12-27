@@ -108,6 +108,12 @@ func (b *body) liveness() {
 						continue
 					}
 				}
+				if c := b.comparisons[ins]; c != nil {
+					for _, v := range c.fields {
+						live[v] = true
+					}
+					continue
+				}
 				switch ins.(type) {
 				case *ssa.DebugRef, *ssa.Phi:
 					continue

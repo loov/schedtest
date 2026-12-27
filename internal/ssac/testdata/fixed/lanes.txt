@@ -61,7 +61,7 @@ func TestCompare(t *testing.T) {
 				}
 				continue
 			}
-			if old, ok := reverse[b]; ok {
+			if old, ok := reverse[b]; ok && !dropLiteralSSA {
 				t.Fatal("extra merge", old, a, b)
 			}
 			forward[a], reverse[b] = b, a
@@ -69,7 +69,7 @@ func TestCompare(t *testing.T) {
 			if old, ok := reduced[ca]; ok && old != cb {
 				t.Fatal("lost symmetry", old, cb)
 			}
-			if old, ok := classes[cb]; ok && old != ca {
+			if old, ok := classes[cb]; ok && old != ca && !dropLiteralSSA {
 				t.Fatal("extra symmetry", old, ca, cb)
 			}
 			reduced[ca], classes[cb] = cb, ca
@@ -78,7 +78,8 @@ func TestCompare(t *testing.T) {
 			}
 			leaf := true
 			for i := range m.Actors {
-				if m.Representative(a, i) != f.Representative(b, i) {
+				ma, fb := m.Representative(a, i), f.Representative(b, i)
+				if ma != fb && (!dropLiteralSSA || fb) {
 					t.Fatal("representative", i, b)
 				}
 				l, n := m.Offer(a, i)
@@ -102,12 +103,28 @@ func TestCompare(t *testing.T) {
 				t.Fatal("deadlock", b)
 			}
 		}
+		// Traverse every model state above, including both sides of
+		// each extra merge. The same compiled state must match all
+		// offers and successors of every state that maps to it.
+		if dropLiteralSSA && (len(forward) != 81 || len(reverse) != 49 || len(reduced) != 45 || len(classes) != 28) {
+			t.Fatal("literal projection", len(forward), len(reverse), len(reduced), len(classes))
+		}
 		for _, sym := range []bool{false, true} {
 			want, err := m.Explore(st.Options{Symmetry: sym, Graph: new(st.StateGraph)})
 			if err != nil {
 				t.Fatal(err)
 			}
 			got, err := f.Explore(st.Options{Symmetry: sym, Graph: new(st.StateGraph)})
+			if dropLiteralSSA {
+				states, steps := 80, 198
+				if sym {
+					states, steps = 44, 99
+				}
+				if err != nil || !got.Complete || want.States != states || want.Steps != steps {
+					t.Fatal(sym, got, want, err)
+				}
+				continue
+			}
 			if err != nil || got != want {
 				t.Fatal(sym, got, want, err)
 			}

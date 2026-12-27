@@ -63,6 +63,7 @@ type body struct {
 	afterSend   *ssa.Call
 	mutex       map[ssa.Instruction]*mutexOp
 	laneMutex   map[ssa.Instruction]bool
+	comparisons map[ssa.Instruction]*laneComparison
 	unwind      map[ssa.Instruction][]int
 	assertions  map[ssa.Instruction]*assertion
 	panics      map[ssa.Instruction]ssa.Value
@@ -749,7 +750,11 @@ func (e *emitter) lower(b *body) {
 					e.line("%s=%s", arg(x), arithmetic(x, arg))
 				}
 			case *ssa.BinOp, *ssa.Convert:
-				e.line("%s=%s", arg(ins.(ssa.Value)), arithmetic(ins, arg))
+				if c := b.comparisons[ins]; c != nil {
+					e.line("%s=%s", arg(ins.(ssa.Value)), c.expression(arg))
+				} else {
+					e.line("%s=%s", arg(ins.(ssa.Value)), arithmetic(ins, arg))
+				}
 			case *ssa.Store:
 				if !actor {
 					fail(fn, x, "write in invariant")

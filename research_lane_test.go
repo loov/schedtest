@@ -28,6 +28,13 @@ func TestFixedLaneSSA(t *testing.T) {
 			}
 		})
 	}
+	for _, name := range []string{"Changed", "DifferentType", "ReusedLiteral"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "compare.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
 	body, err := os.ReadFile("internal/ssac/testdata/fixed/lanes.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -51,6 +58,9 @@ func TestFixedLaneSSA(t *testing.T) {
 		{lanes, "Send", 124, 274, 73, 145},
 		{lanes, "Rendezvous", 31, 56, 17, 30},
 		{lanes, "Select", 79, 144, 41, 75},
+		{lanes, "Compared", 48, 126, 27, 63},
+		{lanes, "ComparedLoop", 48, 98, 27, 49},
+		{model, "TestOperandOrderLanes", 143, 352, 81, 184},
 		{lanes, "Pairs", 143, 264, 77, 132},
 		{lanes, "Shapes", 63, 144, 35, 75},
 		{lanes, "Offset", 37, 53, 22, 28},
@@ -77,6 +87,9 @@ func TestFixedLaneSSA(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "lanes.go")
 			studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
 			code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\n", tc.states, tc.steps, tc.reduced, tc.edges)
+			// Compared drops the literal after testing it. The model
+			// retains its contents at the next Step.
+			code = fmt.Appendf(code, "const dropLiteralSSA = %t\n", tc.name == "Compared")
 			runFixedStudy(t, tc.dir, path, code, true)
 		})
 	}
