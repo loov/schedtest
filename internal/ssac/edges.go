@@ -1,0 +1,160 @@
+package ssac
+
+import (
+	"fmt"
+	"go/types"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// Only plain pointer chains terminating in a supported scalar can be
+// traced by depth. A named recursive type needs a graph traversal.
+func pointerDepth(t types.Type) int {
+	n := 0
+	for {
+		p, ok := t.(*types.Pointer)
+		if !ok {
+			return n
+		}
+		n++
+		t = p.Elem()
+	}
+}
+
+func element(t types.Type) bool {
+	for {
+		p, ok := t.(*types.Pointer)
+		if !ok {
+			return scalar(t)
+		}
+		t = p.Elem()
+	}
+}
+
+// A native pointer lives only in a register. In memory, a pointer is
+// an address into the current snapshot, including in slices used by
+// copy and append. Taking the address of such a cell yields *addrSSA.
+func storedType(t types.Type) string {
+	if _, ok := t.(*types.Pointer); ok {
+		return "addrSSA"
+	}
+	return t.String()
+}
+
+func nativeType(t types.Type) string {
+	switch t := t.(type) {
+	case *types.Pointer:
+		if a, ok := t.Elem().(*types.Array); ok {
+			return fmt.Sprintf("*[%d]%s", a.Len(), storedType(a.Elem()))
+		}
+		return "*" + storedType(t.Elem())
+	case *types.Slice:
+		return "[]" + storedType(t.Elem())
+	}
+	return t.String()
+}
+
+// A zero-initialized array must contain nil pointers even if field
+// zero is a valid target. Store one-based field numbers in elements.
+// Registers use the usual field number or a reserved ID for nil.
+func (e *emitter) edgeCode(l *layout) {
+	e.line("const nilSSA wordSSA=%d", l.shared+len(l.private))
+	e.line(`func packSSA(a addrSSA)addrSSA{
+  if a.base==nilSSA{return addrSSA{}}
+  a.base++
+  return a
+ }
+ func unpackSSA(a addrSSA)addrSSA{
+  if a.base==0{return addrSSA{base:nilSSA}}
+  a.base--
+  return a
+ }`)
+}
+
+// A pointer read from an arbitrary element can address any compatible
+// shared backing. Private slots cannot be stored in a pointer element.
+func (e *emitter) targets(elem types.Type) origins {
+	var r origins
+	for id, t := range e.types {
+		a, ok := t.(*types.Array)
+		if ok && types.Identical(a.Elem(), elem) {
+			r.slots = append(r.slots, id)
+		}
+	}
+	return r
+}
+
+// All arrays that contain pointers go in the world. This lets the
+// collector rewrite the contents even while the owner is suspended.
+// The target of a stored pointer needs the same treatment.
+func (e *emitter) planEdges(b *body) {
+	for _, t := range e.types {
+		if a, ok := t.(*types.Array); ok && pointerDepth(a.Elem()) > 0 {
+			e.edges = true
+		}
+	}
+	for _, ins := range b.fn.Blocks[0].Instrs {
+		switch x := ins.(type) {
+		case *ssa.Store:
+			if _, ptr := x.Val.Type().(*types.Pointer); ptr && b.views[x.Addr] == nil {
+				e.edges = true
+				e.publish(x.Val)
+			}
+		case *ssa.Alloc:
+			t := x.Type().(*types.Pointer).Elem()
+			if a, ok := t.(*types.Array); ok {
+				t = a.Elem()
+			}
+			if pointerDepth(t) > 0 {
+				e.edges = true
+				e.publish(x)
+			}
+		case *ssa.MakeSlice:
+			if pointerDepth(x.Type().Underlying().(*types.Slice).Elem()) > 0 {
+				e.edges = true
+				e.publish(x)
+			}
+		case *ssa.Call:
+			if builtin(x) == "append" && pointerDepth(x.Type().Underlying().(*types.Slice).Elem()) > 0 {
+				e.edges = true
+				e.publish(x)
+			}
+		}
+	}
+}
+
+func (l *layout) storeEdge(fn *ssa.Function, x *ssa.Store, arg func(ssa.Value) string) string {
+	if c, ok := x.Val.(*ssa.Const); ok && c.IsNil() {
+		return "addrSSA{}"
+	}
+	r, ok := l.refs[x.Val]
+	if !ok {
+		fail(fn, x, "unknown pointer element source")
+	}
+	for _, id := range r.slots {
+		if id >= l.shared {
+			fail(fn, x, "private backing escapes through pointer element")
+		}
+	}
+	return "packSSA(a" + arg(x.Val) + ")"
+}
+
+// An array of *T can contain an address into any published array of T.
+// Relocation rewrites its entries, so sparse element tracking is unsafe.
+func (e *emitter) traced(id int) bool {
+	for _, slot := range e.sites {
+		if pointsInto(e.types[id], slot.elem) {
+			return true
+		}
+	}
+	return false
+}
+
+func pointsInto(t, elem types.Type) bool {
+	a, ok := t.(*types.Array)
+	if !ok {
+		return false
+	}
+	p, ok := a.Elem().(*types.Pointer)
+	return ok && types.Identical(p.Elem(), elem)
+}

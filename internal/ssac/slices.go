@@ -53,12 +53,12 @@ func (e *emitter) layout(b *body) *layout {
 			l.largest = max(l.largest, int(a.Len()))
 		}
 	}
-	if b != e.actor && len(b.views) == 0 {
+	if b != e.actor && len(b.views) == 0 && !e.edges {
 		return l
 	}
 	// Leave the scalar and constant-array fast path alone unless the
 	// actor needs references in its registers.
-	enabled := len(b.views) > 0
+	enabled := e.edges || len(b.views) > 0
 	for _, ins := range b.fn.Blocks[0].Instrs {
 		switch x := ins.(type) {
 		case *ssa.Alloc, *ssa.Slice, *ssa.MakeSlice:
@@ -83,8 +83,8 @@ func (e *emitter) layout(b *body) *layout {
 	// need general heap storage.
 	const maxElements = 1 << 16
 	reserve := func(v ssa.Value, n int64, elem types.Type) backing {
-		if n < 0 || n > maxElements || !scalar(elem) {
-			fail(b.fn, v.(ssa.Instruction), "unbounded or non-scalar backing")
+		if n < 0 || n > maxElements || !element(elem) || pointerDepth(elem) > 0 && e.published[v] == nil {
+			fail(b.fn, v.(ssa.Instruction), "unsupported or unbounded backing")
 		}
 		slot := backing{l.shared + len(l.private), int(n), elem}
 		if site := e.published[v]; site != nil {
@@ -125,10 +125,17 @@ func (e *emitter) layout(b *body) *layout {
 				} else {
 					l.refs[x] = r.targets
 				}
+			} else if ptr, ok := x.Type().(*types.Pointer); ok && e.edges {
+				source(x.X)
+				l.refs[x] = e.targets(ptr.Elem())
 			}
 		case *ssa.Alloc:
 			a, ok := x.Type().(*types.Pointer).Elem().(*types.Array)
 			if !ok {
+				if e.published[x] != nil {
+					reserve(x, 1, x.Type().(*types.Pointer).Elem())
+					continue
+				}
 				fail(b.fn, x, "need an array allocation")
 			}
 			reserve(x, a.Len(), a.Elem())
@@ -238,7 +245,15 @@ func (l *layout) word() string {
 
 func (l *layout) publishedArray(v ssa.Value) bool {
 	slot, ok := l.alloc[v]
-	return ok && slot.id < l.shared
+	if !ok || slot.id >= l.shared {
+		return false
+	}
+	ptr, ok := v.Type().(*types.Pointer)
+	if !ok {
+		return false
+	}
+	_, array := ptr.Elem().(*types.Array)
+	return array
 }
 
 func (l *layout) address(v ssa.Value, arg func(ssa.Value) string) string {
@@ -299,11 +314,14 @@ func (l *layout) decode(e *emitter, v ssa.Value, name, saved string) {
 		e.line("a%s=%s", name, saved)
 	}
 	e.line("switch a%s.base{", name)
+	if e.edges && !slice {
+		e.line("case nilSSA:%s=nil", name)
+	}
 	for _, id := range r.slots {
 		if slice {
 			e.line("case %d: %s=%s[a%s.off:a%s.off+%s.n:a%s.off+%s.limit]", id, name, l.array(id), name, name, saved, name, saved)
 		} else if l.publishedArray(v) {
-			e.line("case %d: %s=(%s)(%s[a%s.off:])", id, name, v.Type(), l.array(id), name)
+			e.line("case %d: %s=(%s)(%s[a%s.off:])", id, name, nativeType(v.Type()), l.array(id), name)
 		} else {
 			e.line("case %d: %s=&%s[a%s.off]", id, name, l.array(id), name)
 		}

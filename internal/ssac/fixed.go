@@ -25,6 +25,7 @@ type emitter struct {
 	published    map[ssa.Value]*backing
 	sites        []*backing
 	sizing       bool
+	edges        bool
 	actor, check *body
 	labels       []string
 	checkSite    string
@@ -59,7 +60,7 @@ func fail(fn *ssa.Function, ins ssa.Instruction, reason string) {
 }
 
 // Fixed accepts one straight-line actor group with scalar values,
-// fixed arrays and bounded slices of scalars. The caller has already
+// fixed arrays and bounded slices of scalars or pointers. The caller has already
 // checked the scenario signature and the model's reachability rules.
 func Fixed(root *ssa.Function) (src []byte, err error) {
 	defer func() {
@@ -78,7 +79,9 @@ func Fixed(root *ssa.Function) (src []byte, err error) {
 	e.line(`import st "github.com/loov/schedtest"`)
 	e.line("type worldSSA struct {")
 	for i, t := range e.types {
-		switch t.(type) {
+		switch t := t.(type) {
+		case *types.Array:
+			e.line("W%d [%d]%s", i, t.Len(), storedType(t.Elem()))
 		case *types.Pointer:
 			e.line("W%d addrSSA", i)
 		case *types.Slice:
@@ -130,16 +133,16 @@ func (e *emitter) setup() {
 			t := x.Type().(*types.Pointer).Elem()
 			switch t := t.(type) {
 			case *types.Pointer:
-				if scalar(t.Elem()) {
+				if element(t.Elem()) {
 					continue
 				}
 			case *types.Slice:
-				if scalar(t.Elem()) {
+				if element(t.Elem()) {
 					continue
 				}
 			}
 			a, ok := t.(*types.Array)
-			if !scalar(t) && (!ok || a.Len() == 0 || !scalar(a.Elem())) {
+			if !scalar(t) && (!ok || a.Len() == 0 || !element(a.Elem())) {
 				fail(fn, x, "unsupported shared type "+t.String())
 			}
 			e.fields[x] = len(e.types)
@@ -256,7 +259,7 @@ func survives(v ssa.Value, call *ssa.Call) bool {
 func (e *emitter) lower(b *body) {
 	fn := b.fn
 	actor := b == e.actor
-	if len(b.views) > 0 && len(fn.Blocks) != 1 {
+	if (len(b.views) > 0 || e.edges) && len(fn.Blocks) != 1 {
 		fail(fn, nil, "captured view with branches")
 	}
 	if actor && len(fn.Blocks) != 1 {
@@ -312,9 +315,12 @@ func (e *emitter) lower(b *body) {
 	}
 	var collection uint64
 	if actor {
-		if len(l.refs) > 0 || e.check != nil && len(e.check.views) > 0 {
+		if e.edges || len(l.refs) > 0 || e.check != nil && len(e.check.views) > 0 {
 			e.line("type wordSSA = %s", l.word())
 			e.line("type addrSSA struct{base,off wordSSA}; type sliceSSA struct{addrSSA;n,limit wordSSA}")
+		}
+		if e.edges {
+			e.edgeCode(l)
 		}
 		e.line("type frameSSA struct{PC int")
 		for _, slot := range l.private {
@@ -371,7 +377,7 @@ func (e *emitter) lower(b *body) {
 		if _, ok := l.refs[v]; ok {
 			e.line("var a%s addrSSA;_=a%s", names[v], names[v])
 		}
-		e.line("var %s %s;_=%s", names[v], v.Type(), names[v])
+		e.line("var %s %s;_=%s", names[v], nativeType(v.Type()), names[v])
 	}
 	if actor {
 		e.line("switch f.PC{case 0:goto B0")
@@ -416,7 +422,7 @@ func (e *emitter) lower(b *body) {
 			fail(fn, ins, "cannot reassign captured view")
 		}
 		if _, ok := l.refs[v]; ok {
-			if ptr, ok := v.Type().(*types.Pointer); !ok || !scalar(ptr.Elem()) {
+			if ptr, ok := v.Type().(*types.Pointer); !ok || !element(ptr.Elem()) {
 				fail(fn, ins, "expected array element address")
 			}
 			l.access(&gates[pc], v, store)
@@ -474,7 +480,11 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Alloc:
 				if e.published[x] != nil {
 					data := l.fresh(e, &gates[pc], x, arg(x))
-					e.line("%s=(%s)(%s)", arg(x), x.Type(), data)
+					if l.publishedArray(x) {
+						e.line("%s=(%s)(%s)", arg(x), nativeType(x.Type()), data)
+					} else {
+						e.line("%s=&%s[0]", arg(x), data)
+					}
 				}
 			case *ssa.MakeSlice:
 				data := l.fresh(e, &gates[pc], x, arg(x))
@@ -513,7 +523,12 @@ func (e *emitter) lower(b *body) {
 					continue
 				}
 				if x.Op == token.MUL {
-					e.line("%s=%s", arg(x), field(x, x.X, false))
+					src := field(x, x.X, false)
+					if _, ok := x.Type().(*types.Pointer); ok {
+						l.decode(e, x, arg(x), "unpackSSA("+src+")")
+					} else {
+						e.line("%s=%s", arg(x), src)
+					}
 				} else {
 					e.line("%s=%s%s", arg(x), x.Op, arg(x.X))
 				}
@@ -530,7 +545,12 @@ func (e *emitter) lower(b *body) {
 					e.line("s.W%d=%s", r.id, l.encode(x.Val, arg(x.Val)))
 					continue
 				}
-				e.line("%s=%s", field(x, x.Addr, true), arg(x.Val))
+				dst := field(x, x.Addr, true)
+				if _, ok := x.Val.Type().(*types.Pointer); ok {
+					e.line("%s=%s", dst, l.storeEdge(fn, x, arg))
+				} else {
+					e.line("%s=%s", dst, arg(x.Val))
+				}
 			case *ssa.If:
 				e.line("if %s {", arg(x.Cond))
 				jump(block, block.Succs[0])
@@ -621,7 +641,7 @@ func (e *emitter) machine() {
 	// Collection can rewrite a whole backing, including elements
 	// outside the recorded scalar writes. Journal it as one value.
 	for i, t := range e.types {
-		if _, array := t.(*types.Array); array && !e.collected(i) {
+		if _, array := t.(*types.Array); array && !e.collected(i) && !e.traced(i) {
 			e.line("st.TrackArray(j,s.W%d[:])", i)
 		} else {
 			e.line("st.TrackPart(j,&s.W%d)", i)

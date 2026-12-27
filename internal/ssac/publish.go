@@ -21,7 +21,8 @@ func (e *emitter) publish(v ssa.Value) {
 			v = x.X
 			continue
 		case *ssa.Alloc:
-			if a, ok := x.Type().(*types.Pointer).Elem().(*types.Array); ok {
+			elem = x.Type().(*types.Pointer).Elem()
+			if a, ok := elem.(*types.Array); ok {
 				elem = a.Elem()
 			}
 		case *ssa.MakeSlice:

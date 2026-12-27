@@ -49,9 +49,13 @@ func TestStudyBenchmarks(t *testing.T) {
 	}
 	targets := studyTargets
 	sliceStudy := os.Getenv("SCHEDTEST_STUDY_SLICES")
-	if sliceStudy == "publish" {
+	if sliceStudy == "publish" || sliceStudy == "edges" {
 		targets = nil
-		for _, name := range []string{"Rebind", "Publish", "Replace"} {
+		names := []string{"Rebind", "Publish", "Replace"}
+		if sliceStudy == "edges" {
+			names = []string{"Links", "Relay", "Deep"}
+		}
+		for _, name := range names {
 			targets = append(targets, studyTarget{dir: "internal/ssac/testdata/slices", name: name, fixed: true})
 		}
 	} else if sliceStudy != "" {

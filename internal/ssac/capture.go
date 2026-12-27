@@ -128,7 +128,7 @@ func (r *origins) include(other origins) bool {
 // Straight-line actors execute each store at most once.
 func (e *emitter) planViews() {
 	b := e.actor
-	if len(b.views) == 0 || len(b.fn.Blocks) != 1 {
+	if len(b.fn.Blocks) != 1 {
 		return
 	}
 	var stores []*ssa.Store
@@ -149,15 +149,16 @@ func (e *emitter) planViews() {
 		}
 		stores = append(stores, x)
 	}
-	if len(stores) == 0 {
+	e.published = make(map[ssa.Value]*backing)
+	e.planEdges(b)
+	if len(stores) == 0 && len(e.sites) == 0 {
 		return
 	}
-	e.published = make(map[ssa.Value]*backing)
 	for _, x := range stores {
 		e.publish(x.Val)
 	}
 	e.sizing = true
-	for range len(stores) * len(e.labels) {
+	for range max(1, len(stores)*len(e.labels)) {
 		l := e.layout(b)
 		changed := false
 		for _, x := range stores {

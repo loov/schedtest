@@ -29,10 +29,11 @@ func (e *emitter) collected(id int) bool {
 // array. Leave a gap so that even this offset identifies the right slot.
 func (b backing) stride() int { return b.size + 1 }
 
-// collect emits a copying collector for scalar arrays. Visit shared
-// headers first, then suspended actors in ID order. Keep the offset
-// within a slot and forward all aliases to the same copy. There are no
-// references in the data, so no recursive tracing is necessary.
+// collect emits a copying collector for typed arrays. Visit shared
+// storage first, then suspended actors in ID order. Keep the offset
+// within a slot and forward all aliases to the same copy. Process
+// arrays of *T before arrays of T so that only reachable slots in the
+// former can keep the latter alive.
 func (e *emitter) collect(l *layout, saved []ssa.Value, names map[ssa.Value]string) uint64 {
 	if len(e.sites) == 0 {
 		return 0
@@ -47,7 +48,11 @@ func (e *emitter) collect(l *layout, saved []ssa.Value, names map[ssa.Value]stri
 	e.line("}")
 	e.line("func applySSA(s *worldSSA,c st.Choice,j *st.Journal){resumeSSA(s,c,j);collectSSA(s)}")
 	e.line("func collectSSA(s *worldSSA){")
-	for _, slot := range e.sites {
+	order := slices.Clone(e.sites)
+	slices.SortStableFunc(order, func(a, b *backing) int {
+		return pointerDepth(b.elem) - pointerDepth(a.elem)
+	})
+	for _, slot := range order {
 		id := slot.id
 		mask |= uint64(3) << id
 		e.line("{ const stride=%d; old:=s.W%d; clear(s.W%d[:]); s.W%d=0", slot.stride(), id, id, id+1)
@@ -74,6 +79,14 @@ func (e *emitter) collect(l *layout, saved []ssa.Value, names map[ssa.Value]stri
 				move(fmt.Sprintf("s.W%d", h.id), !h.element)
 			}
 		}
+		// Dead slots in a published pointer array have already been
+		// cleared. Setup arrays remain roots for the entire search.
+		for i, t := range e.types {
+			if pointsInto(t, slot.elem) {
+				mask |= uint64(1) << i
+				e.line("for i,p:=range s.W%d {if p.base==%d {a:=unpackSSA(p);move(&a);s.W%d[i]=packSSA(a)}}", i, id+1, i)
+			}
+		}
 		loop := false
 		for _, v := range saved {
 			if slices.Contains(l.refs[v].slots, id) {
@@ -88,7 +101,9 @@ func (e *emitter) collect(l *layout, saved []ssa.Value, names map[ssa.Value]stri
 		if loop {
 			e.line("}")
 		}
-		e.line("}")
+		// A temporary backing such as the arguments to append can
+		// have no roots at any scheduling point.
+		e.line("_=move}")
 	}
 	e.line("}")
 	return mask
