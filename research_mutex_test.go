@@ -1,6 +1,9 @@
 package schedtest
 
 import (
+	"fmt"
+	"maps"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -31,6 +34,54 @@ func TestFixedMutexSSA(t *testing.T) {
 			if _, err := ssac.Fixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
+		})
+	}
+}
+
+const mutexDir = "internal/ssac/testdata/mutex"
+
+// Generate the reference in a temporary directory. Only the comparison
+// and plan benchmarks link it into the test package.
+func mutexPlanOverlay(t *testing.T) map[string]string {
+	t.Helper()
+	dest, err := filepath.Abs(filepath.Join(mutexDir, "plan_ssa_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	generated := filepath.Join(t.TempDir(), "generated_test.go")
+	studyRun(t, ".", "go", "run", "./cmd/schedgen", "-in", filepath.Join(mutexDir, "plans.go"), "-out", generated)
+	return map[string]string{dest: generated}
+}
+
+const countCheck = `m.Check=func(s countPlanState)error{if s.World.n>3{return st.Violation("count exceeded three")};return nil}`
+
+func TestFixedMutexPlanSSA(t *testing.T) {
+	pkg := studyPackage(t, mutexDir)
+	plans := mutexPlanOverlay(t)
+	dest, err := filepath.Abs(filepath.Join(mutexDir, "compare_ssa_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := filepath.Abs("internal/ssac/testdata/fixed/mutexplan.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plans[dest] = fixture
+	for _, tc := range []struct {
+		name, plan, state, check string
+		states, steps            int
+	}{
+		{"Counter", "newCountPlan", "countPlanState", countCheck, 53, 99},
+		{"Reset", "newResetPlan", "resetPlanState", "", 59, 139},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, err := ssac.Fixed(pkg.Func(tc.name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			code = fmt.Appendf(code, "\ntype planStateSSA=%s\nfunc planSSA()st.Machine[planStateSSA]{m:=%s().Machine;%s;return m}\nconst statesSSA,stepsSSA=%d,%d\n", tc.state, tc.plan, tc.check, tc.states, tc.steps)
+			bin := studyBuild(t, mutexDir, code, maps.Clone(plans))
+			studyRun(t, mutexDir, bin, "-test.run=^TestPlanGraph$")
 		})
 	}
 }

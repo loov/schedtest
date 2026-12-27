@@ -81,6 +81,14 @@ func TestStudyBenchmarks(t *testing.T) {
 			targets = append(targets, studyTarget{dir: "examples/selectcase", name: name, fixed: true})
 		}
 	}
+	var plans map[string]string
+	if os.Getenv("SCHEDTEST_STUDY_MUTEXES") != "" {
+		plans = mutexPlanOverlay(t)
+		targets = []studyTarget{
+			{mutexDir, "Counter", "newCountPlan", true},
+			{mutexDir, "Reset", "newResetPlan", true},
+		}
+	}
 	fixedOnly := os.Getenv("SCHEDTEST_STUDY_FIXED") != ""
 	if fixedOnly {
 		targets = slices.DeleteFunc(slices.Clone(targets), func(x studyTarget) bool { return !x.fixed })
@@ -170,6 +178,10 @@ func TestStudyBenchmarks(t *testing.T) {
 				}
 			case "plan":
 				init = "m:=" + target.plan + "().Machine"
+				maps.Copy(edits, plans)
+				if plans != nil && target.name == "Counter" {
+					init += ";" + countCheck
+				}
 			case "fixed", "reserved", "dispatch":
 				start := time.Now()
 				src, err := ssac.Fixed(pkg.Func(target.name))
