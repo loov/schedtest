@@ -28,3 +28,16 @@ func TestFixedDeferredCloseSSA(t *testing.T) {
 	t.Run("TestDeferredClose", func(t *testing.T) { checkFixedGraph(t, model, m.Func("TestDeferredClose").AnonFuncs[0], 9, 12, 4, 6) })
 	t.Run("fusedDeferredClose", func(t *testing.T) { checkFixedGraph(t, model, m.Func("fusedDeferredClose"), 16, 24, 9, 16) })
 }
+
+func TestFixedAtomicCloseSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/selectcase"
+	pkg := studyPackage(t, dir)
+	for _, name := range []string{"ReverseClose", "OptionalStore"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "atomicclose.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+	t.Run("AtomicClose", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("AtomicClose"), 18, 26, 9, 16) })
+}

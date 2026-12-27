@@ -259,7 +259,7 @@ func (e *emitter) resumeChannel(ins ssa.Instruction, arg func(ssa.Value) string)
 // A deferred close captures the channel at registration but must
 // follow the last send at execution. Check the expanded call order,
 // including helper exits and deferred unlocks.
-func (e *emitter) planCloses(b *body) {
+func (b *body) planCloses() {
 	if len(b.builtins) == 0 {
 		return
 	}
@@ -268,11 +268,10 @@ func (e *emitter) planCloses(b *body) {
 		if ch == nil {
 			continue
 		}
-		call, direct := ins.(*ssa.Call)
-		if direct && builtin(call) != "close" {
+		if call, direct := ins.(*ssa.Call); direct && builtin(call) != "close" {
 			continue
 		}
-		if ch.closes || !(b.singleClose(ins, ch) || direct && e.closeAfterAtomic(b, call, ch)) {
+		if ch.closes || !(b.singleClose(ins, ch) || b.closeAfterAtomic(ins, ch)) {
 			fail(b.fn, ins, "need one closer after all sends in the same actor")
 		}
 		ch.closes = true
@@ -333,7 +332,7 @@ func (b *body) singleClose(call ssa.Instruction, ch *channel) bool {
 // A successful atomic operation always acts. Prove that every path
 // reaching close has performed one. A handoff or a second closer
 // would require different scheduling or panic handling.
-func (e *emitter) closeAfterAtomic(b *body, call *ssa.Call, ch *channel) bool {
+func (b *body) closeAfterAtomic(call ssa.Instruction, ch *channel) bool {
 	if ch.sends != 0 || b.end-b.first != 1 || len(b.loops) != 0 {
 		return false
 	}
@@ -350,12 +349,12 @@ func (e *emitter) closeAfterAtomic(b *body, call *ssa.Call, ch *channel) bool {
 				if x.Op == token.ARROW {
 					return false
 				}
-			case *ssa.Call:
+			case *ssa.Call, *ssa.Defer:
 				if x == call {
 					if !active {
 						return false
 					}
-				} else if e.atomicCall(x, b.captures) != nil {
+				} else if b.atomic[ins] != nil {
 					active = true
 				} else {
 					return false

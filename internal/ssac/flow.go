@@ -32,7 +32,7 @@ func (e *emitter) flow(b *body) {
 	e.planAtomics(b)
 	e.planWaitGroups(b)
 	b.expandDefers()
-	e.planCloses(b)
+	b.planCloses()
 	e.checkLocks(b)
 }
 
