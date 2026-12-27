@@ -154,6 +154,12 @@ its five subtests selects a different setup at runtime. The
 in both builds. This also checks that unrelated machines in the same
 overlay still compile after the builder prefixes their declarations.
 
+The builder gives generated imports and declarations fresh names
+while preserving the package's own type names in case inputs and
+formatting arguments. The [name tests](../../internal/ssac/testdata/boundary/formatnames/names_test.go)
+check the types reported by `%T` and the number of choices derived
+from each input when names such as `fmt` and `wordSSA` overlap.
+
 The first selected boundary looks for a compiled test binary. On a
 miss it runs `go test -c` with that overlay and the private
 `schedtest_ssa` build tag. Concurrent callers in one process wait for

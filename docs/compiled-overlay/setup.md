@@ -41,17 +41,34 @@ general setup calls and input-dependent loop bounds remain open.
 
 ## Package variables and operand order
 
-A direct setup assignment can initialize a [package-local scalar](../../internal/ssac/global.go).
-Every actor, helper and check refers to the same snapshot field,
-including registrations before that assignment. The initial value
-comes from setup. A read before initialization, a first store
-conditional on the case input or a composite global stops compilation.
+The compiler gives each [package-local scalar](../../internal/ssac/global.go)
+a private snapshot field when model analysis proves a constant initial
+value or an implicit zero. Setup, actors, helpers and checks all see
+the same field, including through an alias. The first read may precede
+the first assignment. Composite and imported globals remain unsupported,
+as do initial values that depend on arbitrary code in an init function.
+The overlay rejects FreshGlobals when it would have to execute the
+package initializer.
 
-The [isolation test](../../internal/ssac/testdata/setupglobal/program_test.go)
-runs three case widths twice each. A change to the snapshot leaves the
-host variable at 47. The [graph tests](../../research_setupglobal_test.go)
-cover an alias passed through a helper, a callback that reads the
-same field, and remapping the field when the compiler packs workers.
+The [isolation tests](../../internal/ssac/testdata/setupglobal/program_test.go)
+run the same compiled test with several inputs. In Conditional the
+widths 0, 3 and 0 produce 47, 3 and 47 schedules. Each setup starts
+with the declared value. A second test changes a boolean, a string
+and a byte in the snapshot. Two searches with compact rollback and
+audit leave the host variables unchanged. The
+[graph tests](../../research_setupglobal_test.go) cover early reads,
+callbacks, generic helpers and worker rows. The
+[branch tests](../../research_setup_test.go) check how many actors
+register for an implicit false and an explicit true.
+
+A method can update a global without reading its receiver. The
+[inliner](../../internal/ssac/returns.go) can omit the allocation of
+a private record used only as the receiver of one direct call when
+the method never uses that parameter. Arguments still run before
+the method body, even if the body ignores them. The
+[receiver tests](../../research_receiver_test.go) check this order
+across a loop and a helper and compare six cases of TestGlobalPrinted
+with the model.
 
 Go leaves the timing of some variable reads relative to calls and
 receives unspecified. The model and the overlay share an

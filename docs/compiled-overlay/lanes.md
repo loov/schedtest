@@ -3,7 +3,7 @@
 The [fixed emitter](../../internal/ssac/lanes.go) can compile nine of
 the 101 multi-block setups that declare lanes directly in
 internal/modeltest. The [survey](results.md#how-many-setups-can-use-typed-snapshots)
-also includes 20 setups that declare lanes through a helper.
+also includes 30 setups that declare lanes through a helper.
 
 ## What makes a worker interchangeable
 
@@ -56,10 +56,11 @@ read and the final addition. A second use of a load or partial result
 keeps the original order.
 
 A [range loop](../../internal/ssac/lanerange.go) in a helper reads the
-packed column directly. It can sum the elements, count matches against
-an integer literal, report whether any element matches or take a
-maximum starting at zero. The maximum can also use a package variable
-if the reader resets it before the loop and updates only that variable.
+packed column directly. It can sum the elements, add a fixed increment
+for each match against an integer literal, report whether any element
+matches or take a maximum starting at zero. The maximum can also use
+a package variable if the reader resets it before the loop and updates
+only that variable.
 The compiler checks every back edge and keeps surrounding locks in
 place. The access mask covers the entire column even for early exits.
 
@@ -70,6 +71,25 @@ checks all 66 schedules when a worker can change the sum between
 two choices. RangeBudget would exceed the budget before its first
 choice and fails at compile time.
 
+For a [position-dependent scan](../../internal/ssac/laneordered.go),
+the compiler keeps the original branches and worker order. It reads
+the packed row at the current loop index. The loop condition must
+bound the index by the length of the same column or by that length
+divided by a positive integer constant. Each path back to the test
+must advance the index by one. Several continue statements share a
+single trip count. A caller can hold the mutex throughout the scan.
+Locks, pauses, writes to slots and escaping element addresses inside
+the loop stop compilation.
+
+[OrderedRead](../../internal/ssac/testdata/laneobserver/ordered.go)
+treats the three slots as binary digits. If only the first worker
+has written, the reader saves four across a pause. If only the last
+has written, it saves one. The [test](../../research_laneordered_test.go)
+compares all 330 schedules against both model modes. It also checks
+ten readers in TestLaneKept on schedules where a worker writes
+before or after the read. The later write must reproduce the same
+failure on replay.
+
 The [reader tests](../../research_laneobserver_test.go) compare each
 prefix and both state partitions. Repeated indices, mixed columns,
 an intervening Step and reuse of a single load each prevent swaps.
@@ -79,9 +99,9 @@ checks that a late write cannot change a choice already on offer.
 With Symmetry and Verify, the compiled machine replays adjacent
 worker swaps independently of its key and representative checks.
 This catches an invalid declaration even when the key keeps every
-position distinct. The overlay and both model modes reject the same
-pair in eight reader cases. Direct changes state identity and Callback
-changes the enabled choices. With Symmetry alone both cases still
+position distinct. In each rejected case, the overlay and both model
+modes identify the same pair. Direct changes state identity and
+Callback changes the enabled choices. With Symmetry alone both cases still
 visit 13 states in 25 steps. Replacing a callback on the public
 machine preserves the swap check.
 
@@ -96,7 +116,8 @@ also exercise the reference model. With three workers, SumThree has
 timed out. The test counts paths through the acyclic graph once per
 state and compares terminal sets for every reduction. It compares all
 reached states for the reductions that preserve them. The same check
-covers 525,525 schedules for CountZero and 3,280,410 for RepeatedRange.
+covers 525,525 schedules for CountZero, 3,280,410 for RepeatedRange
+and 2,804,092,200 for OrderedRead.
 The two-worker Direct, Callback and Sum cases run each reduction under
 Verify.
 
@@ -210,6 +231,11 @@ Counts follow Stats and exclude the initial state.
 | Direct and Callback readers, each | 13 | 25 | 13 | 25 |
 | Sum and ReverseSum, each | 15 | 31 | 11 | 20 |
 | SumThree and RangeSum, each | 35 | 94 | 17 | 36 |
+| OrderedRead, three binary digits | 69 | 203 | 69 | 203 |
+| ContinuePaths, three early continues | 27 | 68 | 27 | 68 |
+| FirstIndex and SkipRange, each | 13 | 25 | 13 | 25 |
+| CountRecords, compare to running count | 14 | 28 | 14 | 28 |
+| ByTwo, add two per match | 15 | 36 | 11 | 24 |
 | RepeatedRange, sum before each choice | 23 | 50 | 17 | 33 |
 | CountZero, generic helper | 15 | 37 | 11 | 24 |
 | TestLaneKept, three complete sums and count, each | 155 | 370 | 90 | 195 |

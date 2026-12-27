@@ -264,14 +264,35 @@ suspensions and boxes them only for formatting. On failure it records
 the violation in the snapshot and stops the actor. Check reports
 the violation before evaluating invariants.
 
-The limit is 256 plain booleans, integers or constant strings, with
-at most 1 MiB of string arguments. Fatalf takes a constant format up
+The limit is 256 booleans, integers or bounded strings, with at
+most 1 MiB of string arguments. Fatalf takes a constant format up
 to 64 KiB with simple verbs, no widths or argument indices.
 [Replay tests](../../internal/ssac/testdata/fixed/assert.txt) check
 the failure site, message and choices against both model modes and
 ModelCompare. They exercise an empty message, a wide unsigned integer
 and an argument evaluated before a step. The [delivery example](../../examples/channel/channel_test.go)
 now completes all six schedules with the old runners disabled.
+
+The [formatter](../../internal/ssac/format.go) can evaluate
+`fmt.Sprintf` on a private argument list. A format can come from
+a constant or a constant index into a private literal. The compiler
+bounds nested results and keeps concrete types for method-free
+package-level scalar constants and `syscall.Errno`. A pause while
+evaluating arguments preserves earlier values. A later pause preserves
+the resulting string.
+
+The [format tests](../../research_format_test.go) compare failure
+messages and schedules and check quoted Unicode and NUL bytes.
+Two cases in TestGoBehavior need the name of a concrete type in Go's
+diagnostic for a mismatched verb or extra argument. The compiled
+actor matches native Go in both. The existing model modes report a
+limitation for those cases.
+
+Repeated string additions can turn even a small result into a large
+allocation. Setup, actors and invariants check the combined length
+before concatenating. A result over 64 MiB produces a Limitation.
+The [regression test](../../internal/ssac/testdata/boundary/text_test.go)
+also checks an inlined helper and compact rollback with audit enabled.
 
 ## Matching schedgen
 

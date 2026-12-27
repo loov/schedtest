@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**128 of 997** setups that passed default model analysis on linux/amd64.
+**157 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 119 |
+| internal/modeltest | 1,110 | 983 | 148 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -469,11 +469,26 @@ package variable. All six graphs match both model modes with and
 without symmetry. This covers all seven cases where TestLaneKept
 expects symmetry to reduce the search.
 
+At 08bac07b the survey retained all 128 builds from 2e7ffc1c and added 29.
+Ten use [initial values of package variables](setup.md#package-variables-and-operand-order).
+Six more update a global in a method that ignores its receiver.
+[Ordered scans](lanes.md#readers-outside-the-worker-group) added ten
+cases of TestLaneKept. The overlay matches the panic and the passing
+schedule for each. The last three come from
+[formatting](mutexes.md#actor-assertions) in TestGoBehavior. Two of
+these match native Go where both model modes report a limitation.
+The input survey remains at 13 of 168.
+
 Of the remaining 35 calls to laneIndexUse, 30 first stop at an
 unproven index or slice use, two at an escaping element address
-and three at a helper argument. The 25 remaining calls to laneRead
-include loops that skip slots, collections built from the slots and
-helpers with local allocations. The input survey remains at 13 of 168.
+and three at a helper argument. Of the 39 calls to laneRead, 24
+build. The other 15 include readers that shrink a slice, build
+collections from slots or call an iterator.
+
+Of the 840 setups still rejected, 61 first stopped at an unsupported
+call and 61 at storage for a captured variable. These counts describe
+the first diagnostic only. For example, a call to a helper that
+recovers a panic can also require support for a deferred closure.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
