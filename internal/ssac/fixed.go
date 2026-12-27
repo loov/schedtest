@@ -88,6 +88,7 @@ type body struct {
 	records     records
 	own         map[ssa.Value]int
 	captures    map[ssa.Value]int
+	bound       map[ssa.Value]*ssa.MakeClosure
 	views       map[ssa.Value]*viewCell
 	site        string
 	first, end  int // global actor IDs in [first,end), or both zero for a check
@@ -409,7 +410,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 			b.fn = c.Fn.(*ssa.Function)
 			for i, v := range c.Bindings {
 				if target := s.boundCells[v]; target != nil {
-					s.capturePointer(b, b.fn.FreeVars[i], target)
+					s.captureBinding(b, b.fn.FreeVars[i], target)
 					continue
 				}
 				if r := e.records[v]; r != nil {

@@ -24,7 +24,12 @@ func TestFixedSetupHelperSSA(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"Mutable", "CapturedStore", "Recursive", "Branch", "Nil"} {
+	t.Run("Receivers", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Receivers"), 15, 24, 10, 20) })
+	t.Run("Modes", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Modes"), 21, 32, 13, 31) })
+	for _, name := range []string{
+		"Mutable", "CapturedStore", "Recursive", "Branch", "Nil",
+		"Lookalike", "Closure", "Rebound", "ReboundInActor", "NilReceiver", "WrongReceiver",
+	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
@@ -35,7 +40,12 @@ func TestFixedSetupHelperSSA(t *testing.T) {
 
 func TestFixedSetupHelperModelSSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	setups := studyPackage(t, dir).Func("TestWriterMutexWindows").AnonFuncs
+	pkg := studyPackage(t, dir)
+	setups := pkg.Func("TestWriterMutexWindows").AnonFuncs
 	t.Run("Lock", func(t *testing.T) { checkFixedGraph(t, dir, setups[0], 49, 77, 29, 149) })
 	t.Run("TryLock", func(t *testing.T) { checkFixedGraph(t, dir, setups[1], 56, 88, 34, 152) })
+	for _, name := range []string{"fusedUnlock", "fusedDeferredUnlock", "fusedWriteUnlock"} {
+		t.Run(name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(name), 20, 29, 11, 23) })
+	}
+	t.Run("fusedReadUnlock", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("fusedReadUnlock"), 24, 35, 13, 31) })
 }

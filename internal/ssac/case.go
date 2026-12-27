@@ -87,12 +87,12 @@ func (s *setup) bindCase(param *ssa.Parameter) {
 	}
 	s.storeCase(nil, param, &caseValue{param, t, "(*inputSSA)"})
 	s.boundCells = map[ssa.Value]ssa.Value{}
-	s.bindPointer(param, param)
+	s.bindValue(param, param)
 }
 
 // Follow copies through captured variables only while each variable
 // has one dominating initializer and no stores through another path.
-func (s *setup) bindPointer(value, target ssa.Value) {
+func (s *setup) bindValue(value, target ssa.Value) {
 	for _, use := range *value.Referrers() {
 		init, ok := use.(*ssa.Store)
 		if !ok || init.Val != value {
@@ -100,7 +100,7 @@ func (s *setup) bindPointer(value, target ssa.Value) {
 		}
 		cell, ok := init.Addr.(*ssa.Alloc)
 		if !ok {
-			fail(s.root, init, "escaping setup pointer")
+			fail(s.root, init, "escaping setup binding")
 		}
 		if s.boundCells[cell] != nil {
 			continue
@@ -115,15 +115,15 @@ func (s *setup) bindPointer(value, target ssa.Value) {
 				continue
 			case *ssa.UnOp:
 				if x.Op != token.MUL {
-					fail(s.root, user, "unsupported setup pointer load")
+					fail(s.root, user, "unsupported setup binding load")
 				}
-				s.bindPointer(x, target)
+				s.bindValue(x, target)
 			case *ssa.MakeClosure:
 			default:
-				fail(s.root, user, "mutable or escaping setup pointer")
+				fail(s.root, user, "mutable or escaping setup binding")
 			}
 			if !before(init, user) {
-				fail(s.root, user, "setup pointer used before initialization")
+				fail(s.root, user, "setup binding used before initialization")
 			}
 		}
 	}
@@ -175,19 +175,26 @@ func (init initialValue) expression() string {
 	return init.value.(*ssa.Const).Value.ExactString()
 }
 
-// A captured pointer variable adds a level of indirection. Only fold
-// loads of that variable, leaving all reads and writes to its target.
-func (s *setup) capturePointer(b *body, free *ssa.FreeVar, target ssa.Value) {
+// Fold loads of an immutable pointer or method variable. The pointed-to
+// data and the receiver's lock state remain live in the snapshot.
+func (s *setup) captureBinding(b *body, free *ssa.FreeVar, target ssa.Value) {
 	for _, user := range *free.Referrers() {
 		if _, debug := user.(*ssa.DebugRef); debug {
 			continue
 		}
 		load, ok := user.(*ssa.UnOp)
 		if !ok || load.Op != token.MUL {
-			fail(b.fn, user, "mutable or escaping setup pointer")
+			fail(b.fn, user, "mutable or escaping setup binding")
 		}
 		b.omit[load] = true
-		if r := s.records[target]; r != nil {
+		if c, ok := target.(*ssa.MakeClosure); ok {
+			if b.bound == nil {
+				b.bound = map[ssa.Value]*ssa.MakeClosure{}
+			}
+			b.bound[load] = c
+			recv := c.Bindings[0]
+			b.captures[recv] = s.fields[recv]
+		} else if r := s.records[target]; r != nil {
 			b.records[load] = r
 		} else {
 			b.captures[load] = s.fields[target]

@@ -1,6 +1,10 @@
 package setuphelper
 
-import st "github.com/loov/schedtest"
+import (
+	"sync"
+
+	st "github.com/loov/schedtest"
+)
 
 func register[T ~int](s *st.Scenario, p *T, initial T) {
 	alias := p
@@ -78,3 +82,83 @@ func branch(s *st.Scenario, flag bool) {
 func Branch(s *st.Scenario) { branch(s, true) }
 
 func Nil(s *st.Scenario) { register[int](s, nil, 0) }
+
+func watch(s *st.Scenario, probe func() bool) {
+	poll := probe
+	s.Go("poll", func(a *st.Actor) {
+		if poll() {
+			a.Step("acquired")
+		}
+	})
+}
+
+func relay[T ~int](s *st.Scenario, poll func() bool, _ T) {
+	watch(s, poll)
+}
+
+// Each trip binds the same method to a different lock.
+func Receivers(s *st.Scenario) {
+	for i := range 2 {
+		var mu sync.Mutex
+		relay(s, mu.TryLock, i)
+	}
+}
+
+// Two registrations can name the same lock but probe different modes.
+func Modes(s *st.Scenario) {
+	type gate = sync.RWMutex
+	var mu gate
+	watch(s, mu.TryRLock)
+	watch(s, mu.TryLock)
+}
+
+type fake struct{ n int }
+
+func (*fake) TryLock() bool { return true }
+
+func Lookalike(s *st.Scenario) {
+	var mu fake
+	watch(s, mu.TryLock)
+}
+
+func Closure(s *st.Scenario) {
+	var mu sync.Mutex
+	watch(s, func() bool { return mu.TryLock() })
+}
+
+func rebind(s *st.Scenario, p, q func() bool) {
+	s.Go("poll", func(a *st.Actor) { p() })
+	p = q
+}
+
+func Rebound(s *st.Scenario) {
+	var x, y sync.Mutex
+	rebind(s, x.TryLock, y.TryLock)
+}
+
+func mutate(s *st.Scenario, p, q func() bool) {
+	s.Go("poll", func(a *st.Actor) { p = q; p() })
+}
+
+func ReboundInActor(s *st.Scenario) {
+	var x, y sync.Mutex
+	mutate(s, x.TryLock, y.TryLock)
+}
+
+func NilReceiver(s *st.Scenario) {
+	var p *sync.Mutex
+	watch(s, p.TryLock)
+}
+
+func release(s *st.Scenario, try func() bool, mu *sync.Mutex) {
+	s.Go("release", func(*st.Actor) {
+		if try() {
+			mu.Unlock()
+		}
+	})
+}
+
+func WrongReceiver(s *st.Scenario) {
+	var x, y sync.Mutex
+	release(s, x.TryLock, &y)
+}

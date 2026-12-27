@@ -3,6 +3,7 @@ package ssac
 import (
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -41,6 +42,7 @@ func (e *emitter) expand(b *body) {
 		closures:   map[ssa.Value]*ssa.MakeClosure{},
 		targets:    map[ssa.Value]*targets{},
 	}
+	maps.Copy(p.closures, b.bound)
 	g := order(b.fn, emptyRecovery(b.fn))
 	p.bindActor()
 	b.entry = g.first
@@ -122,7 +124,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		if c := p.closures[x.Call.Value]; c != nil {
 			fn = c.Fn.(*ssa.Function)
 		}
-		if fn != nil && p.helper(x, fn) {
+		if fn != nil && (p.bound[x.Call.Value] != nil || p.helper(x, fn)) {
 			p.inline(x, fn)
 			return
 		}

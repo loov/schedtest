@@ -114,7 +114,8 @@ func (e *emitter) setup(invariant *ssa.Function) {
 func (s *setup) register(site token.Pos, b *body) {
 	if s.groupSize == nil && site.IsValid() && site == s.lastRegistration {
 		prev := s.groups[len(s.groups)-1]
-		if b.fn == prev.fn && maps.Equal(b.captures, prev.captures) && maps.Equal(b.records, prev.records) && maps.Equal(b.views, prev.views) {
+		if b.fn == prev.fn && maps.Equal(b.captures, prev.captures) && maps.Equal(b.bound, prev.bound) &&
+			maps.Equal(b.records, prev.records) && maps.Equal(b.views, prev.views) {
 			prev.end = b.end
 			return
 		}

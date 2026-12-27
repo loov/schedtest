@@ -47,11 +47,15 @@ func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
 		if scalar(p.Type()) {
 			continue
 		}
+		if c, ok := arg.(*ssa.MakeClosure); ok && s.boundProbe(c) {
+			s.bindValue(p, c)
+			continue
+		}
 		_, slot := s.fields[arg]
 		if _, ptr := types.Unalias(p.Type()).(*types.Pointer); !ptr || !slot && s.records[arg] == nil {
 			fail(s.root, at, "need scalar or known storage for setup helper argument")
 		}
-		s.bindPointer(p, arg)
+		s.bindValue(p, arg)
 	}
 	s.helpers = append(s.helpers, fn)
 	for _, x := range ins[:len(ins)-1] {
@@ -62,4 +66,28 @@ func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
 	s.helpers = s.helpers[:len(s.helpers)-1]
 	s.values, s.boundCells = values, cells
 	return true
+}
+
+// Accept only a wrapper that calls the captured lock's try method
+// and returns its result. An ordinary closure can do other work even
+// if its signature matches and it captures the very same lock.
+func (s *setup) boundProbe(c *ssa.MakeClosure) bool {
+	fn, ok := c.Fn.(*ssa.Function)
+	if !ok || fn.Synthetic == "" || len(fn.Params) != 0 || len(fn.FreeVars) != 1 ||
+		len(c.Bindings) != 1 || len(fn.Blocks) != 1 || len(fn.Blocks[0].Instrs) != 2 {
+		return false
+	}
+	id, known := s.fields[c.Bindings[0]]
+	if !known || !s.mutexes[id] {
+		return false
+	}
+	ins := fn.Blocks[0].Instrs
+	call, ok := ins[0].(*ssa.Call)
+	ret, returns := ins[1].(*ssa.Return)
+	if !ok || !returns || len(ret.Results) != 1 || ret.Results[0] != call || len(call.Call.Args) != 1 {
+		return false
+	}
+	recv := fn.FreeVars[0]
+	return (method(call, recv, "TryLock") || method(call, recv, "TryRLock")) &&
+		fn.Object() == call.Call.StaticCallee().Object()
 }

@@ -7,7 +7,9 @@ import (
 )
 
 func TestShared(t *testing.T) {
-	for name, setup := range map[string]func(*st.Scenario){"Distinct": Distinct, "Shared": Shared} {
+	for name, setup := range map[string]func(*st.Scenario){
+		"Distinct": Distinct, "Shared": Shared, "Receivers": Receivers, "Modes": Modes,
+	} {
 		t.Run(name, func(t *testing.T) {
 			m, err := (st.ModelConfig{SharedMemory: true}).Compile(setup)
 			if err != nil {
