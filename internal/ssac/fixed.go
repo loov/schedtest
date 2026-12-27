@@ -741,13 +741,7 @@ func (e *emitter) lower(b *body) {
 			e.line("var %s %s;_=%s", names[v], e.nativeType(v.Type()), names[v])
 		}
 	}
-	if len(b.calls) > 0 {
-		t := e.frame.Signature.Results().At(0).Type()
-		e.line("var retPC int; var returned %s", e.nativeType(t))
-		if elementPointer(t) {
-			e.line("var areturned addrSSA")
-		}
-	}
+	e.returnLocals(b)
 	if actor {
 		if b.unlockGaps {
 			e.line("var acted bool")
@@ -861,13 +855,7 @@ func (e *emitter) lower(b *body) {
 		}
 		pred := slices.Index(to.Preds, from)
 		if c := b.caller(from); c != nil && to == c.landing {
-			slot := b.merges[to][0]
-			src := arg(slot.inputs[pred])
-			e.line("returned=%s", src)
-			if elementPointer(slot.Type()) {
-				e.line("areturned=a%s", src)
-			}
-			e.line("goto deliver")
+			e.deliver(b, c, pred, arg)
 			return
 		}
 		var dst, src []string

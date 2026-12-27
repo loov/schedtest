@@ -1,14 +1,18 @@
 package ssac
 
-import "golang.org/x/tools/go/ssa"
+import (
+	"fmt"
+
+	"golang.org/x/tools/go/ssa"
+)
 
 // The explicit call experiment keeps the same control-flow graph for
 // liveness, instruction counts and effects. Each direct call pushes its
-// landing block number. All exits deliver a result through one return
+// landing block number. All exits deliver results through one return
 // dispatch, even if the helper parked on the way there.
 type continuation struct {
 	entry, landing *ssa.BasicBlock
-	live           map[ssa.Value]bool // needed after the call, excluding its result
+	live           map[ssa.Value]bool // needed after the call, excluding its results
 }
 
 func (b *body) caller(block *ssa.BasicBlock) *continuation {
@@ -56,17 +60,48 @@ func (e *emitter) saveCaller(b *body, g *gate) {
 	e.line("},")
 }
 
+// All calls target the same function. Their landing slots describe the
+// shared return registers after record results have been split into fields.
+func (e *emitter) returnLocals(b *body) {
+	if len(b.calls) == 0 {
+		return
+	}
+	e.line("var retPC int")
+	for i, slot := range b.merges[b.calls[0].landing] {
+		e.line("var returned%d %s", i, e.nativeType(slot.Type()))
+		if elementPointer(slot.Type()) {
+			e.line("var areturned%d addrSSA; _=areturned%d", i, i)
+		}
+	}
+}
+
+func (e *emitter) deliver(b *body, c *continuation, pred int, arg func(ssa.Value) string) {
+	for i, slot := range b.merges[c.landing] {
+		dst, src := b.layout.move(slot, slot.inputs[pred], func(v ssa.Value) string {
+			if v == slot {
+				return fmt.Sprintf("returned%d", i)
+			}
+			return arg(v)
+		})
+		e.line("%s=%s", dst, src)
+	}
+	e.line("goto deliver")
+}
+
 func (e *emitter) returnDispatch(b *body) {
 	if len(b.calls) == 0 {
 		return
 	}
 	e.line("deliver: switch retPC{")
 	for _, c := range b.calls {
-		slot := b.merges[c.landing][0]
-		name := b.names[slot]
-		e.line("case %d: %s=returned", c.landing.Index, name)
-		if elementPointer(slot.Type()) {
-			e.line("a%s=areturned", name)
+		e.line("case %d:", c.landing.Index)
+		for i, slot := range b.merges[c.landing] {
+			name := b.names[slot]
+			e.line("%s=returned%d", name, i)
+			// A discarded tuple has no Extract to track its address.
+			if _, ok := b.layout.refs[slot]; ok {
+				e.line("a%s=areturned%d", name, i)
+			}
 		}
 		e.line("goto B%d", c.landing.Index)
 	}
