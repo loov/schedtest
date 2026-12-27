@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**101 of 997** setups that passed default model analysis on linux/amd64.
+**106 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 92 |
+| internal/modeltest | 1,110 | 983 | 97 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -422,6 +422,13 @@ enabled the first two cases of TestWriterMutexWindows.
 the third case and TestAnnouncedWriter. The compiled backend agrees
 with both model modes on all 328 schedules for these four setups.
 
+At cff6ff8b the survey retained all 101 builds and added five.
+[Bound methods](setup.md#registering-actors-through-helpers) enabled
+fusedUnlock, fusedDeferredUnlock, fusedWriteUnlock and fusedReadUnlock.
+[Reader choices](mutexes.md#locks-acquired-in-setup) enabled
+tryBehindWriter. Across these five setups the compiled backend agrees
+with both model modes on all 18,045 schedules.
+
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
   -run '^TestStudyFixedCoverage$' .
@@ -447,8 +454,9 @@ in internal/modeltest and the dining philosophers example, which uses
 an array of mutexes and an optional channel with input-dependent capacity.
 
 The survey retained all 13 builds at 059e6146, at 64671d67 after
-adding [bounded row indices](boundary.md#passing-case-inputs) and
-at dedef6cf with setup helpers and locks.
+adding [bounded row indices](boundary.md#passing-case-inputs),
+at dedef6cf with setup helpers and locks and at cff6ff8b with bound
+methods and reader choices.
 The [random programs](../../internal/modeltest/random_test.go) now pass
 the input check for their `[2][3]int` operations. The first rejection
 in randomLocks is a condition backed by an RWMutex. In randomTimers
