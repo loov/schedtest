@@ -29,6 +29,7 @@ func TestFixedLaneOrderedSSA(t *testing.T) {
 		states, steps, runs, paths, reduced, edges, swap int
 	}{
 		{"OrderedRead", 69, 203, 135, 330, 69, 203, 1},
+		{"ContinuePaths", 27, 68, 42, 100, 27, 68, 0},
 		{"FirstIndex", 13, 25, 13, 14, 13, 25, 1},
 		{"SkipRange", 13, 25, 13, 16, 13, 25, 1},
 		// Counting records depends on order in general. With only

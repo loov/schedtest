@@ -111,3 +111,15 @@ func ScanBudget(s *st.Scenario) {
 	})
 	st.Lanes(s, 0, slots)
 }
+
+// Before any worker runs the reader adds the first element, skips
+// the second by position and the third by value. Running any worker
+// before the scan also exercises the early continue for zero.
+func ContinuePaths(s *st.Scenario) {
+	slots := []int{1, 1, 2}
+	for i := range worker(3) {
+		s.Go("worker", func(*st.Actor) { slots[i] = 0 })
+	}
+	s.Go("reader", func(a *st.Actor) { a.Choose("seen", skip(slots)+1) })
+	st.Lanes(s, 0, slots)
+}
