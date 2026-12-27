@@ -21,9 +21,6 @@ func TestFixedMutexSSA(t *testing.T) {
 	t.Run("Slots", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Slots"), 17, 33, 17, 30) })
 	t.Run("Cycle", func(t *testing.T) {
 		fn := pkg.Func("Cycle")
-		if _, err := analyze(fn, ModelConfig{}); err != nil {
-			t.Fatal(err)
-		}
 		code, err := studyFixed(fn)
 		if err != nil {
 			t.Fatal(err)

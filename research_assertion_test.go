@@ -22,9 +22,6 @@ func TestFixedAssertionSSA(t *testing.T) {
 		})
 	}
 	fn := pkg.Func("Assert")
-	if _, err := analyze(fn, ModelConfig{}); err != nil {
-		t.Fatal(err)
-	}
 	code, err := studyFixed(fn)
 	if err != nil {
 		t.Fatal(err)

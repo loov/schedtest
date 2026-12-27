@@ -69,9 +69,6 @@ func TestFixedChannelLimitsSSA(t *testing.T) {
 func TestFixedChannelReplaySSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	fn := studyPackage(t, dir).Func("Snapshot")
-	if _, err := analyze(fn, ModelConfig{}); err != nil {
-		t.Fatal(err)
-	}
 	code, err := studyFixed(fn)
 	if err != nil {
 		t.Fatal(err)
@@ -92,9 +89,6 @@ func TestFixedPanicSSA(t *testing.T) {
 	for _, name := range []string{"ScalarPanic", "UserPanic", "HelperPanic", "ClosurePanic"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
-			if _, err := analyze(fn, ModelConfig{}); err != nil {
-				t.Fatal(err)
-			}
 			code, err := studyFixed(fn)
 			if err != nil {
 				t.Fatal(err)

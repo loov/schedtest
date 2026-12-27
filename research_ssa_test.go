@@ -109,9 +109,6 @@ func TestFixedSSA(t *testing.T) {
 	fn := pkg.Func("PageHits")
 	checkFixedGraph(t, dir, pkg.Func("Conditional"), 3, 4, 2, 2)
 	checkFixedGraph(t, dir, pkg.Func("SelectCall"), 5, 7, 3, 3)
-	if _, err := analyze(fn, ModelConfig{}); err != nil {
-		t.Fatal(err)
-	}
 	code, err := studyFixed(fn)
 	if err != nil {
 		t.Fatal(err)
@@ -125,9 +122,6 @@ func TestFixedSSA(t *testing.T) {
 func TestFixedIndexedSSA(t *testing.T) {
 	const dir = "examples/indexed"
 	fn := studyPackage(t, dir).Func("Latency")
-	if _, err := analyze(fn, ModelConfig{}); err != nil {
-		t.Fatal(err)
-	}
 	code, err := studyFixed(fn)
 	if err != nil {
 		t.Fatal(err)
@@ -137,9 +131,6 @@ func TestFixedIndexedSSA(t *testing.T) {
 
 func fixedWithModel(t *testing.T, fn *ssa.Function) []byte {
 	t.Helper()
-	if _, err := analyze(fn, ModelConfig{}); err != nil {
-		t.Fatal(err)
-	}
 	code, err := studyFixed(fn)
 	if err != nil {
 		t.Fatal(err)
@@ -291,9 +282,6 @@ func TestFixedSliceSSA(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
-			if _, err := analyze(fn, ModelConfig{}); err != nil {
-				t.Fatal(err)
-			}
 			src, err := studyFixed(fn)
 			if err != nil {
 				t.Fatal(err)
@@ -313,9 +301,6 @@ func TestFixedSliceSSA(t *testing.T) {
 func TestFixedRestoreSSA(t *testing.T) {
 	const dir = "examples/race"
 	fn := studyPackage(t, dir).Func("Restore")
-	if _, err := analyze(fn, ModelConfig{}); err != nil {
-		t.Fatal(err)
-	}
 	src, err := studyFixed(fn)
 	if err != nil {
 		t.Fatal(err)

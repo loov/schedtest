@@ -52,7 +52,8 @@ func studyFixedPackage(t *testing.T, dir string, params int) {
 	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
 	var analyzed, built, multi, lanes, compiledMulti int
 	for _, fn := range roots {
-		if !studyAnalyzes(fn) {
+		a := studyAnalysis(fn)
+		if a == nil {
 			continue
 		}
 		analyzed++
@@ -62,7 +63,7 @@ func studyFixedPackage(t *testing.T, dir string, params int) {
 				lanes++
 			}
 		}
-		src, err := studyFixed(fn)
+		src, err := emitFixed(fn, a)
 		if err != nil {
 			t.Logf("rejected (setup blocks %d) %v", len(fn.Blocks), err)
 			continue
@@ -108,7 +109,7 @@ func studyDeclaresLanes(fn *ssa.Function) bool {
 
 // Analysis can report a model limitation by panic during discovery.
 // Keep that recovery separate from the emitter and the compiler.
-func studyAnalyzes(fn *ssa.Function) bool {
+func studyAnalysis(fn *ssa.Function) *analysis {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, ok := r.(limitation); !ok {
@@ -116,6 +117,9 @@ func studyAnalyzes(fn *ssa.Function) bool {
 			}
 		}
 	}()
-	_, err := analyze(fn, ModelConfig{})
-	return err == nil
+	a, err := analyze(fn, ModelConfig{})
+	if err != nil {
+		return nil
+	}
+	return &a
 }
