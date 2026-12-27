@@ -37,6 +37,7 @@ type layout struct {
 	refs    map[ssa.Value]origins
 	alloc   map[ssa.Value]backing
 	private []backing
+	locals  map[ssa.Value]backing
 }
 
 func builtin(c *ssa.Call) string {
@@ -161,6 +162,13 @@ func (e *emitter) layout(b *body) *layout {
 					reserve(x, 1, x.Type().(*types.Pointer).Elem())
 					continue
 				}
+				if scalarLocal(x) && b.end != 0 {
+					if l.locals == nil {
+						l.locals = map[ssa.Value]backing{}
+					}
+					l.locals[x] = reserve(x, 1, x.Type().(*types.Pointer).Elem())
+					continue
+				}
 				fail(b.fn, x, "need an array allocation")
 			}
 			reserve(x, a.Len(), a.Elem())
@@ -236,6 +244,7 @@ func (e *emitter) layout(b *body) *layout {
 			}
 		}
 	}
+	l.checkLocals(b)
 	return l
 }
 

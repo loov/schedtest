@@ -19,6 +19,7 @@ type expansion struct {
 	startAt     int
 	tuples      map[*ssa.Call][]ssa.Value
 	remaining   map[*ssa.Call]int
+	closures    map[ssa.Value]*ssa.MakeClosure
 }
 
 func (e *emitter) expand(b *body) {
@@ -26,7 +27,7 @@ func (e *emitter) expand(b *body) {
 	b.merges = make(map[*ssa.BasicBlock][]*returnSlot)
 	b.results = make(map[ssa.Value]ssa.Value)
 	b.scope = make(map[ssa.Instruction]*ssa.Call)
-	p := expansion{body: b, e: e, tuples: map[*ssa.Call][]ssa.Value{}, remaining: map[*ssa.Call]int{}}
+	p := expansion{body: b, e: e, tuples: map[*ssa.Call][]ssa.Value{}, remaining: map[*ssa.Call]int{}, closures: map[ssa.Value]*ssa.MakeClosure{}}
 	g := order(b.fn, len(e.mutexes) > 0 && emptyRecovery(b.fn))
 	b.entry = g.first
 	p.walk(g, p.emit)
@@ -35,6 +36,9 @@ func (e *emitter) expand(b *body) {
 func (p *expansion) emit(ins ssa.Instruction) {
 	switch x := ins.(type) {
 	case *ssa.DebugRef:
+		return
+	case *ssa.MakeClosure:
+		p.closure(x)
 		return
 	case *ssa.FieldAddr:
 		if p.records.bind(x, p.captures) {
@@ -51,7 +55,11 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			fail(p.fn, x, "unsupported helper tuple")
 		}
 	case *ssa.Call:
-		if fn, ok := x.Call.Value.(*ssa.Function); ok && p.helper(x, fn) {
+		fn, _ := x.Call.Value.(*ssa.Function)
+		if c := p.closures[x.Call.Value]; c != nil {
+			fn = c.Fn.(*ssa.Function)
+		}
+		if fn != nil && p.helper(x, fn) {
 			p.inline(x, fn)
 			return
 		}
@@ -67,6 +75,9 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		}
 	}
 	for _, operand := range ins.Operands(nil) {
+		if p.closures[*operand] != nil {
+			fail(p.fn, ins, "escaping local closure")
+		}
 		if p.records[*operand] != nil {
 			fail(p.fn, ins, "unsupported use of shared struct")
 		}
@@ -95,7 +106,8 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 	if origin := fn.Origin(); origin != nil {
 		decl = origin
 	}
-	if decl.Pkg != p.e.root.Pkg || fn.Parent() != nil || len(fn.FreeVars) != 0 || len(fn.Params) != len(call.Call.Args) {
+	closure := p.closures[call.Call.Value]
+	if decl.Pkg != p.e.root.Pkg || closure == nil && (fn.Parent() != nil || len(fn.FreeVars) != 0) || len(fn.Params) != len(call.Call.Args) {
 		return false
 	}
 	// A local contract stub may look exactly like a constant leaf.
@@ -106,6 +118,10 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 	bound := false
 	for _, arg := range call.Call.Args {
 		if scalar(arg.Type()) {
+			continue
+		}
+		if p.end != 0 && scalarLocal(arg) {
+			bound = true
 			continue
 		}
 		if _, ok := arg.Type().(*types.Chan); ok && p.end != 0 {
@@ -123,8 +139,12 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 }
 
 func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
+	factory := false
 	for i := range fn.Signature.Results().Len() {
-		if !scalar(fn.Signature.Results().At(i).Type()) {
+		t := fn.Signature.Results().At(i).Type()
+		if _, ok := t.(*types.Signature); ok && fn.Signature.Results().Len() == 1 && len(fn.Blocks) == 1 {
+			factory = true
+		} else if !scalar(t) {
 			fail(p.fn, call, "need scalar helper results")
 		}
 	}
@@ -139,6 +159,11 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	remaining, prefix := p.countdown(fn, call, g)
 	p.depth++
 	args := map[ssa.Value]ssa.Value{}
+	if c := p.closures[call.Call.Value]; c != nil {
+		for i, v := range fn.FreeVars {
+			args[v] = c.Bindings[i]
+		}
+	}
 	for i, param := range fn.Params {
 		args[param] = call.Call.Args[i]
 	}
@@ -181,17 +206,23 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.Alloc:
-			if cells[x] == nil {
+			if cells[x] != nil {
+				p.elided[p.block]++
+				return
+			}
+			if !scalarLocal(x) || p.end == 0 {
 				fail(fn, x, "unsupported helper allocation")
 			}
-			p.elided[p.block]++
-			return
+			c := *x
+			copyIns = &c
 		case *ssa.MakeClosure:
-			if !slices.Contains(deferred, x) {
-				fail(fn, x, "unsupported helper closure")
+			if slices.Contains(deferred, x) {
+				p.elided[p.block]++
+				return
 			}
-			p.elided[p.block]++
-			return
+			c := *x
+			c.Bindings = slices.Clone(x.Bindings)
+			copyIns = &c
 		case *ssa.Send:
 			c := *x
 			copyIns = &c
@@ -318,6 +349,15 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	switch len(results) {
 	case 0:
 	case 1:
+		if factory {
+			c := p.closures[results[0]]
+			if c == nil {
+				fail(p.fn, call, "need a single closure result")
+			}
+			p.closures[call] = c
+			p.elided[p.block]++
+			return
+		}
 		p.results[call] = results[0]
 		p.code = append(p.code, call)
 	default:

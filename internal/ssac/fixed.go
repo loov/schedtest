@@ -573,6 +573,9 @@ func (e *emitter) lower(b *body) {
 	// Resolve the part and its mask together. Touch identifies the changed
 	// element only on the steps that actually write the array.
 	field := func(ins ssa.Instruction, v ssa.Value, store bool) string {
+		if slot, ok := l.locals[v]; ok {
+			return slot.name() + "[0]"
+		}
 		if id, ok := b.own[v]; ok {
 			return fmt.Sprintf("row.Slot%d", id)
 		}

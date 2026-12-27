@@ -36,6 +36,9 @@ func TestFixedCallsSSA(t *testing.T) {
 func TestFixedModelCallsSSA(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := studyPackage(t, dir)
+	t.Run("ClosureRelocation", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("TestClosureRelocation").AnonFuncs[0], 3, 3, 1, 1)
+	})
 	t.Run("IntegralConstants", func(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("TestIntegralConstants").AnonFuncs[0], 1, 1, 1, 1)
 	})
@@ -80,6 +83,20 @@ func TestFixedResultDeferSSA(t *testing.T) {
 	for _, name := range []string{"externalDefer", "pausingDefer", "conditionalDefer", "dynamicChannel"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "frames_test.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+}
+
+func TestFixedClosuresSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	pkg := studyPackage(t, dir)
+	t.Run("Closures", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Closures"), 8, 9, 2, 2) })
+	t.Run("CapturedCell", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("CapturedCell"), 4, 5, 2, 2) })
+	for _, name := range []string{"SwitchClosure", "SharedClosure", "closureInLoop"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "closures.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})

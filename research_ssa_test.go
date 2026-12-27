@@ -129,6 +129,7 @@ func TestFixedSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/fixed"
 	pkg := studyPackage(t, dir)
 	fn := pkg.Func("PageHits")
+	checkFixedGraph(t, dir, pkg.Func("Conditional"), 3, 4, 2, 2)
 	if _, err := analyze(fn, ModelConfig{}); err != nil {
 		t.Fatal(err)
 	}
