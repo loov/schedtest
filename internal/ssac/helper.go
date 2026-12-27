@@ -274,6 +274,10 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		switch v.(type) {
 		case *ssa.Function, *ssa.Const:
 			return v
+		case *ssa.Global:
+			if _, ok := p.captures[v]; ok {
+				return v
+			}
 		}
 		if arg := args[v]; arg != nil {
 			return arg

@@ -92,6 +92,7 @@ func (e *emitter) setup(invariant *ssa.Function) {
 			}
 		}
 	}
+	s.bindGlobals()
 	s.planLanes()
 	e.waitBudget = map[int]int{}
 	for id, t := range e.types {
@@ -128,7 +129,12 @@ func (s *setup) value(at ssa.Instruction, v ssa.Value) ssa.Value {
 	if v == nil {
 		return nil
 	}
-	switch v.(type) {
+	switch x := v.(type) {
+	case *ssa.Global:
+		if _, ok := s.fields[x]; !ok {
+			fail(s.root, at, "global needs an earlier setup store")
+		}
+		return x
 	case *ssa.Function, *ssa.Const, *ssa.Builtin:
 		return v
 	}
@@ -218,6 +224,7 @@ func (s *setup) specialize(at ssa.Instruction) {
 			fail(s.root, at, "lane declarations must finish setup")
 		}
 	}
+	start := len(s.types)
 	var ins ssa.Instruction
 	switch x := at.(type) {
 	case *ssa.Alloc:
@@ -284,6 +291,9 @@ func (s *setup) specialize(at ssa.Instruction) {
 		if s.boundCells[x.Addr] != nil {
 			return
 		}
+		if g, ok := x.Addr.(*ssa.Global); ok {
+			s.initGlobal(x, g)
+		}
 		c := *x
 		ins = &c
 	case *ssa.UnOp:
@@ -315,7 +325,6 @@ func (s *setup) specialize(at ssa.Instruction) {
 		}
 		s.values[v] = ins.(ssa.Value)
 	}
-	start := len(s.types)
 	s.emit(ins)
 	// A short loop can allocate many large arrays or register groups
 	// faster than it consumes the instruction budget.
