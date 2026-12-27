@@ -20,6 +20,8 @@ type emitter struct {
 	strings.Builder
 	root           *ssa.Function
 	parameter      string
+	initVars       []types.Type
+	initCode       []string
 	assertions     bool
 	panics         bool
 	mutexes        map[int]bool
@@ -929,6 +931,12 @@ func (e *emitter) machine() {
  m:=st.Machine[worldSSA]{Actors:len(labelsSSA),Site:siteSSA}
  m.Offer=func(s worldSSA,id int)(string,int){return offerSSA(&s,id)}
  m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}`, e.parameter)
+	for i, t := range e.initVars {
+		e.line("var v%d %s; _=v%d", i, t, i)
+	}
+	for _, line := range e.initCode {
+		e.line("%s", line)
+	}
 	if l := e.lanes; l != nil {
 		for _, init := range l.initial {
 			e.line("m.Initial.Actors%s[%d].Slot%d=%s", l.workers.suffix, init.dst.low, init.dst.field, init.expression())

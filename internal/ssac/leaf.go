@@ -71,16 +71,20 @@ func (e *emitter) planLeaves(b *body) {
 		if !ok || !e.leaf(fn) {
 			continue
 		}
-		i := slices.Index(e.leaves, fn)
-		if i < 0 {
-			i = len(e.leaves)
-			e.leaves = append(e.leaves, fn)
-		}
 		if b.leaves == nil {
 			b.leaves = map[*ssa.Call]string{}
 		}
-		b.leaves[call] = fmt.Sprintf("leaf%dSSA", i)
+		b.leaves[call] = e.leafName(fn)
 	}
+}
+
+func (e *emitter) leafName(fn *ssa.Function) string {
+	i := slices.Index(e.leaves, fn)
+	if i < 0 {
+		i = len(e.leaves)
+		e.leaves = append(e.leaves, fn)
+	}
+	return fmt.Sprintf("leaf%dSSA", i)
 }
 
 // Use one typed local per result. Reusing an expression at every use

@@ -285,6 +285,11 @@ func (s *setup) specialize(at ssa.Instruction) {
 }
 
 func (s *setup) fold(ins ssa.Instruction) ssa.Value {
+	for _, operand := range ins.Operands(nil) {
+		if _, ok := (*operand).(*caseValue); ok {
+			return s.compute(ins)
+		}
+	}
 	operand := func(v ssa.Value) constant.Value {
 		c, ok := v.(*ssa.Const)
 		if !ok || (!scalar(v.Type()) && !namedIndex(v.Type())) || c.Value == nil {
