@@ -129,18 +129,27 @@ schedules where an actor probes a lock between a store and a direct
 or deferred unlock.
 
 Other callback arguments can be a local function, a generic instance or
-a function literal without free variables. The actor can call it
-through an immutable alias. The compiler expands the call before
-assigning program counters, so a callback can pause and return a
-value after resuming. Mutable bindings, unknown targets and ordinary
-closures with captures still produce a source diagnostic.
+a function literal. A local closure can capture a scalar, a scalar
+atomic or a channel with a fixed setup binding. The actor reads those
+cells when the callback runs, so it sees writes after registration.
+It can call the function through an immutable alias. The compiler
+expands the call before assigning program counters, so a callback
+can pause and return a value after resuming. Mutable callback
+bindings, unknown targets and captures outside these layouts still
+produce a source diagnostic.
 
 The [callback comparisons](../../research_setupcallback_test.go)
-cover all 128 schedules. In Distinct, the same registration site
-offers four choices for the first actor and three for the second.
+cover the original 128 schedules plus 44 with captured cells.
+In Distinct, the same registration site offers four choices for the
+first actor and three for the second.
 Loop passes a generic function through another helper. Pause keeps
 the argument live across a step. Callbacks that receive a worker
 index and private storage need a [separate proof](lanes.md#callbacks-in-workers).
+
+PollTwice runs two nonblocking selects in helper calls. Each call
+retains its own channel binding. The load and failed compare-and-swap
+variants in TestLitmus reproduce the same failures as both model modes.
+The plain read variant needs a different scheduling gap before close.
 
 ## Using case inputs
 

@@ -118,8 +118,17 @@ the complete typed cause and path in both directions with the default
 model, Interpret and ModelCompare. They exercise six payloads under
 a mutex and two ways to enter a failing select case. A string and
 an integer can display the same payload. Matching the type catches
-that distinction. General unwinding, recovery, panic(nil) and implicit
-runtime faults remain open.
+that distinction.
+
+The [helper tests](../../research_panichelper_test.go) compare 15 case
+inputs across TestNativeCasePanic, TestNativeNamedPanic and
+TestNativeGenericIdentifier. The compiler follows acyclic void helpers
+whose paths all panic, including a terminal deferred call to a
+single-block panic helper. A named scalar constant without methods
+keeps its concrete type. Integer division and remainder by zero
+produce the model's runtime fault in supported actors without defers.
+General unwinding, recovery, panic(nil) and other implicit runtime
+faults remain open.
 
 ## Search cost
 

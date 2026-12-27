@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**163 of 997** setups that passed default model analysis on linux/amd64.
+**178 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 154 |
+| internal/modeltest | 1,110 | 983 | 169 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -499,10 +499,19 @@ TestLanesIndexUses. Eight of the 41 calls to laneIndexUse now build.
 Many of the remaining callbacks deliberately distinguish workers
 and check the diagnostic when symmetry is unavailable.
 
-Of the 834 setups still rejected, 57 first stopped at storage for a
+Of the 834 setups rejected at 2f1d0198, 57 first stopped at storage for a
 captured variable and 46 at an unsupported call. A change in the first
 diagnostic can mean the compiler got further in the same setup. The
 build totals count only setups that produced a test binary.
+
+The next survey retained all 163 builds and added 15. Five come from
+[initial buffers, closed channels and disabled select cases](channels.md#initial-buffers-and-disabled-cases).
+[Setup callbacks](setup.md) added fusedClose and two variants of
+TestLitmus. [Progress and script checks](boundary.md#progress-coverage-and-scripts)
+added three builds each. A [named panic](control.md#panic-replay) in
+TestNativeAliasPanic accounts for the last one. Twelve of the 120
+multi-block setups now build. Of 819 rejections, 57 first stopped at
+storage for a captured variable and 47 at an unsupported call.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
@@ -513,8 +522,8 @@ SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
 
 The [case input survey](../../research_coverage_test.go)
 found 173 closed, nonvariadic two-parameter setups in the same packages
-on linux/amd64. Of the 168 that passed default analysis, **14 built with
-fixed storage**. All fourteen came from internal/modeltest. The seven from
+on linux/amd64. Of the 168 that passed default analysis, **18 built with
+fixed storage**. All 18 came from internal/modeltest. The seven from
 9f81656a still build, including addTwo, a pointer case with an array
 and an invariant. The inline setup in TestCases added an input-dependent
 worker count at e5218a6f. Scalar atomics added publish, which uses
@@ -535,6 +544,11 @@ methods and reader choices and at d10bd821 with helper loops and
 callbacks. [Variable channel sizes](channels.md#channel-capacity-from-a-case-input)
 retained all thirteen and added TestChannelWaitHistory. The compiled
 case replays its failure at two capacities.
+
+The latest run retained all 14 builds. TestEventually checks four
+targets including the initial state, an intermediate state and a
+failure replay. [Panic helpers](control.md#panic-replay) added
+TestNativeCasePanic, TestNativeGenericIdentifier and TestNativeNamedPanic.
 
 The [random programs](../../internal/modeltest/random_test.go) now pass
 the input check for their `[2][3]int` operations. The first rejection
@@ -592,9 +606,10 @@ The [allocation study](../../research_transition_test.go) first finds
 all reachable states. It then calls Offer for every actor in each
 state, Resume for each choice and Check where available. It calls
 Eventually and both halves of each response on every source state
-that has those checks. Each pass visits all transitions, including those that lead to an already known
-state. The [test](../../internal/ssac/testdata/fixed/transitions.txt)
-checks the step count and measures 25 passes with testing.AllocsPerRun.
+that has those checks. Each pass visits all transitions, including
+those that lead to an already known state. The
+[test](../../internal/ssac/testdata/fixed/transitions.txt) checks
+the step count and measures 25 passes with testing.AllocsPerRun.
 The build disables both older runners.
 
 On linux/amd64 and linux/386 with Go 1.27.5, all eleven machines measured

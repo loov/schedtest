@@ -45,6 +45,21 @@ the chosen variant on resume.
   Its buffer has zero payload words. A receive still commits the
   transfer and supplies the comma-ok result.
 
+## Initial buffers and disabled cases
+
+Setup can [fill and close a channel](../../research_initialchannel_test.go)
+before actors run. The constructor stores the initial messages in FIFO
+order and preserves their values at each send. A send that would block
+fails at its source line. When the case supplies the capacity, the
+constructor checks each send against the capacity saved at make.
+
+A [constant nil channel](../../research_nilchannel_test.go) in a select
+keeps its case index. The actor evaluates a disabled send's value but
+the offer skips that case when counting transfers. TestChannels matches
+the model across 12 schedules including closed reads after draining.
+The full buffer in TestBufferedHandoff matches across 25 schedules,
+including a receive that refills the buffer from a waiting sender.
+
 ## Channel capacity from a case input
 
 The [setup code](../../internal/ssac/channel.go) saves the capacity

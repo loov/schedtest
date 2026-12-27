@@ -186,6 +186,43 @@ with replaced callbacks. The ID table belongs to that machine and
 can grow as those operations discover states. An edited machine loses
 the generated compact mutation path.
 
+## Progress, coverage and scripts
+
+[Progress checks](../../research_progress_test.go) use the same
+read-only operations as invariants. Eventually accepts one condition.
+LeadsTo keeps each trigger and response in registration order. Progress
+searches need the full graph. An edit to a callback inside the public
+Responses slice also switches the search to the ID view.
+
+[Scripts](../../research_script_test.go) can use Run, Through, Expect
+and Until with registered actors and named conditions. A Through step
+skips the actor's entry even if the labels match. ActorID looks up
+group members by index and excludes inactive slots. Predicate and
+Cover share a namespace of unique nonempty constant names. Cover
+also registers a search goal. The tests replay each reduced witness
+on the typed machine and on a machine with a replaced callback.
+Dynamic actors, timers and ChooseNamed remain outside this path.
+
+Failure replay [compares source values](../../internal/ssac/changes.go)
+when all shared fields map to scalar variables and scalar arrays.
+Loop iterations with the same variable name get distinct slot suffixes.
+Mixed layouts and packed lanes still lack this mapping.
+
+The [package study](../../research_package_test.go) builds the
+internal/modeltest sites together, including diagnostics for rejected
+setups. With Go 1.27.5 on linux/amd64, the binary containing 1,315
+registrations took 134,181,649 bytes. Eleven unmodified tests passed
+with both interpreter entry points and plan lookup trapped. These
+exercise channels, progress, scripts and failure reports. The binary
+size includes test code, diagnostics and the traps. It illustrates the
+cost of linking every supported setup for a package even if only one
+test runs.
+
+```sh
+SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 20m -count=1 -v \
+  -run '^TestStudyFixedPackage$' .
+```
+
 ## When does go test rebuild?
 
 The [binary cache](../../boundary_cache.go) keeps one successful build
