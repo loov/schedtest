@@ -1,9 +1,9 @@
 # Symmetry for workers with private slice elements
 
-The [fixed emitter](../../internal/ssac/lanes.go) can compile seven of the
+The [fixed emitter](../../internal/ssac/lanes.go) can compile eight of the
 101 multi-block setups that declare lanes in internal/modeltest. This
 brings the [survey](results.md#how-many-setups-can-use-typed-snapshots)
-to **74 of 997** analyzed setups. The public runner still uses the model.
+to **75 of 997** analyzed setups. The public runner still uses the model.
 
 ## What makes a worker interchangeable
 
@@ -18,7 +18,7 @@ Every index must go directly into an address calculation for one of
 the declared slices. The worker may follow field addresses within
 that element, then load or store a scalar or use a private mutex.
 Other actors and invariants can see shared scalars, and actors can use
-shared mutexes. No other actor or invariant can capture a lane view.
+shared mutexes and channels. Only the workers may capture lane views.
 The compiler rejects an escaping index, a pointer saved elsewhere,
 slice reassignment, a partial view or a second name for the same
 backing. The [negative cases](../../internal/ssac/testdata/lanes/program.go)
@@ -32,6 +32,21 @@ when an earlier worker has an identical row. Workers with different
 initial slot values can become interchangeable after overwriting them.
 Keeping the original values in the key would miss four merges in Shapes.
 
+## Workers waiting on channels
+
+A worker may have a pending send or a value from a peer, even if its
+continuation and private slots match another worker's. The canonical
+key sorts the worker and its [wait entry](channels.md) together. The
+comparison includes the operation, selected case, completion and
+receive flags, and all send or delivery values. The representative
+check also requires identical wait entries. The live wait table stays
+in actor order so a variant still identifies the same peer on replay.
+
+The [channel cases](../../internal/ssac/testdata/lanes/channels.go)
+cover an empty buffer with two waiting receivers, a full buffer with
+a waiting sender, an unbuffered channel with workers starting at
+actor one and two receive cases on the same channel.
+
 ## Records and private locks
 
 The compiler reuses the [setup record layout](../../internal/ssac/record.go)
@@ -44,10 +59,19 @@ the compiler resolves it against the current row on every resume.
 
 The [record cases](../../internal/ssac/testdata/lanes/records.go) include
 a type alias, a generic field and a mixture of scalar and record slices.
-The compiler rejects copying a whole record in an actor, passing a
-field address to a helper, closing over the pointer or publishing it
-to another worker. External structs and types with implicit contracts
-remain unsupported.
+The compiler rejects passing a field address to a helper, closing over
+the pointer or publishing it to another worker. External structs and
+types with implicit contracts remain unsupported.
+
+A [record comparison](../../internal/ssac/lanecompare.go) can compare
+a row with a local literal of the same type, including through two
+interface conversions. Both operands must have a single use in the
+comparison. The fields must be nonblank scalars. The compiler keeps
+the literal's scalar values live across any pauses while evaluating
+the remaining fields. It reads the row at comparison time only after
+proving that no store changes the record between the load and the
+comparison in that block. Other workers cannot reach the row. General
+record copies in an actor remain unsupported.
 
 A private sync.Mutex can only be used by its own worker. Each Lock
 must have a matching Unlock on that field in the same basic block.
@@ -66,8 +90,8 @@ The [tests](../../research_lane_test.go) first run the compiled search
 with the old runners guarded. A second build walks the full graph with
 the optimized and interpreted models in turn. It compares all offers,
 successors, representative actors and the partitions of both the full
-and canonical state keys in both directions. Counts below follow Stats
-and exclude the initial state.
+and canonical state keys in both directions for the cases below.
+Counts follow Stats and exclude the initial state.
 
 | Scenario | Full states | Full steps | Symmetric states | Symmetric steps |
 | --- | ---: | ---: | ---: | ---: |
@@ -83,26 +107,41 @@ and exclude the initial state.
 | InitialFields, mixed slices | 8 | 12 | 8 | 12 |
 | InferredFields, loop | 15 | 24 | 9 | 12 |
 | FieldGroup, explicit Actor.Index | 35 | 60 | 20 | 30 |
+| Receive, two buffered values | 39 | 80 | 23 | 44 |
+| Send, chosen values and one buffer slot | 124 | 274 | 73 | 145 |
+| Rendezvous, workers at an offset | 31 | 56 | 17 | 30 |
+| Select, duplicate receive cases | 79 | 144 | 41 | 75 |
+| ComparedLoop, literal in a loop | 48 | 98 | 27 | 49 |
+| TestOperandOrderLanes, first setup | 143 | 352 | 81 | 184 |
 | PrivateLock, pause while held | 15 | 24 | 9 | 12 |
 | NestedLocks, shared and private | 23 | 36 | 13 | 18 |
 | TestLaneMutexKey | 215 | 540 | 55 | 105 |
 | Collect and LockedCollect, each | 1,124 | 4,000 | 125 | 280 |
 
-TestEntryDependency and TestLaneReadConflict reproduce the same
-panics and choice sequences on replay in both directions, including
-the model's comparison mode. The latter registers a writer after
-declaring the readers' slots. The Two, InferredFields and PrivateLock
+In [Compared](../../internal/ssac/testdata/lanes/compare.go) the model
+keeps the contents of a temporary literal at the next Step. The overlay
+discards them after the comparison. The full graph goes from 80 states
+and 198 steps to 48 and 126. With symmetry the counts go from 44 and
+99 to 27 and 63. The test visits every model state, checks its offers
+and successors against the overlay and verifies that the overlay
+preserves every merge made by the model. This checks both sides of
+each extra merge even when several choices yield the same result.
+
+TestEntryDependency, TestLaneReadConflict and HandoffPanic reproduce
+the same panics and choice sequences on replay in both directions,
+including the model's comparison mode. HandoffPanic covers a direct
+receive, a delivery by the sender and a sender choosing the second
+waiting worker. The Two, InferredFields, PrivateLock and Receive
 fixtures check SharedMemory with each reduction under Verify. An
 earlier shared-memory run timed out on Offset after three minutes
 across the fixtures. The overlay still uses ordinary scheduling.
 
-Of the remaining 94 setups with direct declarations, 30 first stop
+Of the remaining 93 setups with direct declarations, 30 first stop
 on an unsupported shared type and seven on an index other than a
 direct access to the worker's own element. Some intentionally misuse
-lanes. The first case of TestOperandOrderLanes now reaches the channel
-restriction. It needs both channel scheduling and a comparison of
-whole records across a receive. The other cases include outside
-access to the declared slots.
+lanes. The two remaining cases of TestOperandOrderLanes first stop
+on a shared function value and on outside access to the declared
+slots, respectively.
 
 ## Matching the generated plan
 

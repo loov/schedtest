@@ -8,6 +8,10 @@ on every prefix of their 200 schedules. Their complete searches take
 [different schedules](groups.md#channel-scheduling-differences),
 so this experiment leaves the generated performance target open.
 
+[Symmetric workers](lanes.md#workers-waiting-on-channels) can now
+share these channels. Their pending operations move with the workers
+when the compiler forms a canonical key.
+
 ## What happens at a channel operation
 
 The emitter resolves each channel to a setup allocation. A pending
