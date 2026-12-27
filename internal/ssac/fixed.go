@@ -26,6 +26,7 @@ type emitter struct {
 	assertions     bool
 	panics         bool
 	mutexes        map[int]bool
+	initialLocks   map[int]*initialLock
 	locks          LockObservations
 	waitBudget     map[int]int
 	conditions     map[int]*condition
@@ -150,6 +151,9 @@ func Fixed(root, invariant *ssa.Function, locks LockObservations, intrinsic func
 	}()
 	e := &emitter{root: root, locks: locks, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
 	e.setup(invariant)
+	if len(e.initialLocks) > 0 && e.lanes != nil {
+		fail(root, e.lanes.at, "locks acquired in setup need fixed actor and lock identities")
+	}
 	e.setupFields = len(e.types)
 	for _, b := range e.groups {
 		e.flow(b)
@@ -160,6 +164,7 @@ func Fixed(root, invariant *ssa.Function, locks LockObservations, intrinsic func
 	// A try-lock in a later group can add pauses to earlier groups.
 	// Decide which releases suspend before computing live registers.
 	for _, b := range e.groups {
+		e.checkInitialReaders(b)
 		e.planUnlocks(b)
 		b.liveness()
 	}
@@ -388,6 +393,9 @@ func (s *setup) emit(ins ssa.Instruction) {
 	case *ssa.Slice:
 		e.viewInstruction(&s.views, ins)
 	case *ssa.Call:
+		if s.acquireInitial(x) {
+			return
+		}
 		if s.declareLanes(x) {
 			return
 		}
@@ -1080,6 +1088,18 @@ func (e *emitter) machine() {
 	}
 	for _, line := range e.initCode {
 		e.line("%s", line)
+	}
+	for id := range e.types {
+		if lock := e.initialLocks[id]; lock != nil {
+			switch lock.mode {
+			case plainLock:
+				e.line("m.Initial.W%d=true", id)
+			case writeLock:
+				e.line("m.Initial.W%d.writer=-1", id)
+			case readLock:
+				e.line("m.Initial.W%d.readers=1", id)
+			}
+		}
 	}
 	if e.groupSize != nil {
 		b := e.groups[len(e.groups)-1]

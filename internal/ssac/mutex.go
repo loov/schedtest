@@ -39,6 +39,44 @@ func syncType(t types.Type, name string) bool {
 	return pkg != nil && pkg.Path() == "sync" && pkg.Scope().Lookup(name) == obj
 }
 
+// Setup finishes before any actor can run. Track one acquisition per
+// lock and prove that at most one actor can release it. The generated
+// world only needs the same lock state as an ordinary acquisition.
+type initialLock struct {
+	mode     lockMode
+	releaser *body
+}
+
+func (s *setup) acquireInitial(call *ssa.Call) bool {
+	if len(call.Call.Args) != 1 {
+		return false
+	}
+	v := call.Call.Args[0]
+	id, ok := s.fields[v]
+	if !ok || !s.mutexes[id] {
+		return false
+	}
+	var mode lockMode
+	switch {
+	case isMutex(s.types[id]) && method(call, v, "Lock"):
+		mode = plainLock
+	case isRWMutex(s.types[id]) && method(call, v, "Lock"):
+		mode = writeLock
+	case isRWMutex(s.types[id]) && method(call, v, "RLock"):
+		mode = readLock
+	default:
+		fail(s.root, call, "need direct Lock or RLock in setup")
+	}
+	if s.initialLocks == nil {
+		s.initialLocks = map[int]*initialLock{}
+	}
+	if s.initialLocks[id] != nil {
+		fail(s.root, call, "need one setup acquisition per lock")
+	}
+	s.initialLocks[id] = &initialLock{mode: mode}
+	return true
+}
+
 // Only direct locking operations may use a captured mutex address.
 func (e *emitter) planMutexes(b *body) {
 	if len(e.mutexes) == 0 {
@@ -136,7 +174,7 @@ func (op *mutexOp) hold(held map[int]int) {
 	}
 }
 
-func (b *body) checkLocks() {
+func (e *emitter) checkLocks(b *body) {
 	if len(b.mutex) == 0 && len(b.cond) == 0 {
 		return
 	}
@@ -152,9 +190,15 @@ func (b *body) checkLocks() {
 	// number of read locks held by this actor on all incoming paths.
 	// Foreign releases would need a runtime choice of reader.
 	exit := map[*ssa.BasicBlock]map[int]int{}
+	// A lock from setup can be released only if no incoming path
+	// has spent it. Local ownership instead needs every path.
+	released := map[*ssa.BasicBlock]map[int]bool{}
 	quiet := map[*ssa.BasicBlock]bool{}
 	for _, block := range b.blocks {
 		held := map[int]int{}
+		if len(e.initialLocks) != 0 {
+			released[block] = map[int]bool{}
+		}
 		clean, first := true, true
 		for _, pred := range block.Preds {
 			// A permitted back edge ends with Wait, which preserves
@@ -163,6 +207,7 @@ func (b *body) checkLocks() {
 				continue
 			}
 			clean = clean && quiet[pred]
+			maps.Copy(released[block], released[pred])
 			in := exit[pred]
 			if op := b.trySuccess(pred, block); op != nil {
 				in = maps.Clone(in)
@@ -186,7 +231,8 @@ func (b *body) checkLocks() {
 			if b.omit[ins] {
 				continue
 			}
-			if len(b.cond) > 0 {
+			before := clean
+			if len(b.cond) > 0 || e.locks.Holders && len(e.initialLocks) > 0 {
 				clean = b.quietAfter(ins, clean)
 				if op := b.cond[ins]; op != nil && op.kind == condWait && held[op.mutex] != -1 {
 					fail(b.fn, ins, "condition wait without the associated mutex")
@@ -197,6 +243,19 @@ func (b *body) checkLocks() {
 				continue
 			}
 			switch {
+			case op.release && held[op.field] == 0 && e.initialLocks[op.field] != nil:
+				lock := e.initialLocks[op.field]
+				if op.mode != lock.mode || released[block][op.field] {
+					fail(b.fn, ins, "no matching setup lock on every path")
+				}
+				if b.end-b.first != 1 || lock.releaser != nil && lock.releaser != b {
+					fail(b.fn, ins, "need one actor to release a setup lock")
+				}
+				if e.locks.Holders && !e.locks.TryLocks && !before {
+					fail(b.fn, ins, "setup release may need a gap for holder tracking")
+				}
+				lock.releaser = b
+				released[block][op.field] = true
 			case op.release && op.mode == readLock:
 				if held[op.field] <= 0 {
 					fail(b.fn, ins, "read unlock without a matching read lock on every path")
@@ -213,6 +272,27 @@ func (b *body) checkLocks() {
 		}
 		exit[block] = held
 		quiet[block] = clean
+	}
+}
+
+// With holder tracking the model can choose which reader a foreign
+// RUnlock releases. A reader count alone cannot represent that choice.
+// The releasing actor drops its own read locks first. Only another
+// actor can supply a second possible owner. Check after visiting all
+// actors, including a later releasing actor.
+func (e *emitter) checkInitialReaders(b *body) {
+	if !e.locks.Holders || len(e.initialLocks) == 0 {
+		return
+	}
+	for _, ins := range b.code {
+		op := b.mutex[ins]
+		if op == nil || op.mode != readLock || op.release {
+			continue
+		}
+		lock := e.initialLocks[op.field]
+		if lock != nil && lock.mode == readLock && lock.releaser != nil && lock.releaser != b {
+			fail(b.fn, ins, "overlapping setup readers need a choice of lock holder")
+		}
 	}
 }
 

@@ -11,13 +11,14 @@ func TestFixedRWMutexSSA(t *testing.T) {
 	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
 	t.Run("TryRead", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("TryRead"), 3, 3, 1, 1) })
 	t.Run("TryWrite", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("TryWrite"), 5, 5, 1, 1) })
+	t.Run("Setup", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Setup"), 1, 1, 1, 1) })
 	t.Run("Readers", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Readers"), 68, 136, 69, 576) })
 	t.Run("Mixed", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Mixed"), 20, 30, 11, 21) })
 	t.Run("Nested", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Nested"), 19, 29, 11, 21) })
 	t.Run("Recursive", func(t *testing.T) {
 		compareFixedStudy(t, dir, "rwreplay", fixedWithModel(t, pkg.Func("Recursive")))
 	})
-	for _, name := range []string{"WrongRead", "WrongWrite", "Twice", "Foreign", "Conditional", "Different", "Setup", "Loop", "Symmetric"} {
+	for _, name := range []string{"WrongRead", "WrongWrite", "Twice", "Foreign", "Conditional", "Different", "Loop", "Symmetric"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

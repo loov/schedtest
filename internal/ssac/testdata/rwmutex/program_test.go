@@ -13,6 +13,7 @@ func TestShared(t *testing.T) {
 		setup    func(*st.Scenario)
 		deadlock bool
 	}{
+		{"Setup", Setup, false},
 		{"Readers", Readers, false},
 		{"Mixed", Mixed, false},
 		{"Nested", Nested, false},

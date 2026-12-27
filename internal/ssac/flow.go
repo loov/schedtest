@@ -32,7 +32,7 @@ func (e *emitter) flow(b *body) {
 	e.planAtomics(b)
 	e.planWaitGroups(b)
 	b.expandDefers()
-	b.checkLocks()
+	e.checkLocks(b)
 }
 
 // A phi operand is a use on one incoming edge. Treating every
