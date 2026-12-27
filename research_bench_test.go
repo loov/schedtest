@@ -117,6 +117,13 @@ func TestStudyBenchmarks(t *testing.T) {
 			targets = []studyTarget{{laneDir, "LockedCollect", "newLockedPlan", true}}
 		}
 	}
+	readers := os.Getenv("SCHEDTEST_STUDY_READERS") != ""
+	if readers {
+		targets = []studyTarget{
+			{dir: "internal/modeltest", name: "tryBehindWriter", fixed: true},
+			{dir: "internal/modeltest", name: "fusedReadUnlock", fixed: true},
+		}
+	}
 	fixedOnly := os.Getenv("SCHEDTEST_STUDY_FIXED") != ""
 	if fixedOnly {
 		targets = slices.DeleteFunc(slices.Clone(targets), func(x studyTarget) bool { return !x.fixed })
@@ -129,13 +136,18 @@ func TestStudyBenchmarks(t *testing.T) {
 			pkg = studyPackage(t, target.dir)
 			pkgs[target.dir] = pkg
 		}
-		if err := w.add(pkg.Func(target.name), ModelConfig{}); err != nil {
-			t.Fatal(err)
+		if !readers {
+			if err := w.add(pkg.Func(target.name), ModelConfig{}); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
-	start := time.Now()
-	whole := w.overlay(t)
-	t.Log("emit general", time.Since(start))
+	var whole map[string]string
+	if !readers {
+		start := time.Now()
+		whole = w.overlay(t)
+		t.Log("emit general", time.Since(start))
+	}
 	type executable struct{ dir, bin, mode, label string }
 	var binaries []executable
 	type block struct{ path, src string }
@@ -150,7 +162,7 @@ func TestStudyBenchmarks(t *testing.T) {
 			}
 			return p
 		}
-		if _, ok := blocks[dir]; !ok {
+		if _, ok := blocks[dir]; !ok && !readers {
 			// Limit block generation to the scenario's own package.
 			meta, err := gosource.List(dir)
 			if err != nil {
@@ -175,6 +187,9 @@ func TestStudyBenchmarks(t *testing.T) {
 			}
 		}
 		modes := []string{"model", "region", "whole"}
+		if readers {
+			modes = []string{"interpret"}
+		}
 		if fixedOnly {
 			modes = nil
 		}
@@ -198,6 +213,8 @@ func TestStudyBenchmarks(t *testing.T) {
 			init := "m,err:=st.Compile(" + target.name + ");if err!=nil{b.Fatal(err)}"
 			expectedStates := 0
 			switch mode {
+			case "interpret":
+				init = "m,err:=(st.ModelConfig{Interpret:true}).Compile(" + target.name + ");if err!=nil{b.Fatal(err)}"
 			case "whole":
 				edits = maps.Clone(whole)
 			case "region":
