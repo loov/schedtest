@@ -90,6 +90,10 @@ type body struct {
 	names       map[ssa.Value]string
 }
 
+func newBody() *body {
+	return &body{omit: map[ssa.Instruction]bool{}, records: records{}, captures: map[ssa.Value]int{}, views: map[ssa.Value]*viewCell{}}
+}
+
 func (e *emitter) line(s string, args ...any) { fmt.Fprintf(&e.Builder, s+"\n", args...) }
 
 func site(fn *ssa.Function, p token.Pos) string {
@@ -113,9 +117,10 @@ func fail(fn *ssa.Function, ins ssa.Instruction, reason string) {
 // Fixed accepts bounded actor groups with scalar values,
 // bounded arrays and slices, and individually allocated nodes. The
 // caller has checked the scenario signature and model reachability.
+// invariant is the optional check on a pointer case.
 // allowStruct must exclude types requiring implicit contract checks.
 // intrinsic identifies operations whose Go bodies omit model behavior.
-func Fixed(root *ssa.Function, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
+func Fixed(root, invariant *ssa.Function, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if msg, ok := r.(unsupported); ok {
@@ -126,7 +131,7 @@ func Fixed(root *ssa.Function, intrinsic func(*ssa.Function) bool, allowStruct f
 		}
 	}()
 	e := &emitter{root: root, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
-	e.setup()
+	e.setup(invariant)
 	e.setupFields = len(e.types)
 	for _, b := range e.groups {
 		e.flow(b)
@@ -322,7 +327,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 		if len(args) < 2 {
 			fail(fn, x, "unknown setup call")
 		}
-		b := &body{omit: map[ssa.Instruction]bool{}, records: records{}, captures: map[ssa.Value]int{}, views: map[ssa.Value]*viewCell{}}
+		b := newBody()
 		switch c := args[len(args)-1].(type) {
 		case *ssa.MakeClosure:
 			b.fn = c.Fn.(*ssa.Function)

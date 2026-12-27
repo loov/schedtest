@@ -1,6 +1,9 @@
 package boundary_test
 
 import (
+	"errors"
+	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -189,7 +192,7 @@ func TestCasePointer(t *testing.T) {
 
 type guardedCase struct{ n int }
 
-func (x *guardedCase) Invariant() bool { return x.n == 0 }
+func (x *guardedCase) Invariant() bool { x.n++; return true }
 
 func TestCasePointerErrors(t *testing.T) {
 	st.RunTest(t, func(t *testing.T) {
@@ -208,6 +211,48 @@ func TestCasePointerErrors(t *testing.T) {
 		})
 		if err == nil || !strings.Contains(err.Error(), "cases_test.go:") {
 			t.Fatal(err)
+		}
+	})
+}
+
+// Same two writers as internal/modeltest.TestCases. Check the original
+// method site even when an explicit check also fails on the last write.
+type counterCase struct {
+	Limit int
+	Next  [2]int
+}
+
+func (c *counterCase) Invariant() bool { return c.Next[0]+c.Next[1] <= c.Limit }
+
+func addTwo(s *st.Scenario, c *counterCase) {
+	s.Group("writer", 2, func(a *st.Actor) { c.Next[a.Index()]++ })
+	s.Invariant(func() bool { return c.Next[0]+c.Next[1] <= c.Limit })
+}
+
+func TestCaseInvariant(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		fn := runtime.FuncForPC(reflect.ValueOf((*counterCase).Invariant).Pointer())
+		_, line := fn.FileLine(fn.Entry())
+		want := st.Violation("cases_test.go:" + strconv.Itoa(line))
+		for _, limit := range []int{2, 1, 3} {
+			input := counterCase{Limit: limit}
+			m, err := st.CompileCase(&input, addTwo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
+				stats, err := m.Explore(opts)
+				if limit < 2 {
+					if got, ok := errors.AsType[st.Violation](err); !ok || got != want {
+						t.Fatalf("want invariant at %s, got %v", want, err)
+					}
+				} else if err != nil || !stats.Complete {
+					t.Fatal(err, stats)
+				}
+				if input.Next != [2]int{} {
+					t.Fatal(input)
+				}
+			}
 		}
 	})
 }

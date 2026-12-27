@@ -22,9 +22,9 @@ import (
 
 // Fixed layouts cannot yet run implicit checks on a setup object.
 // Use the model's own index, including directives on nested fields.
-func emitFixed(fn *ssa.Function) ([]byte, error) {
+func emitFixed(fn, check *ssa.Function) ([]byte, error) {
 	var a analysis
-	return ssac.Fixed(fn, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
+	return ssac.Fixed(fn, check, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
 		sc := a.programScopes(fn.Prog)
 		if sc.invariants()[n] != nil {
 			return false
@@ -148,10 +148,7 @@ func boundaryCode(fn *ssa.Function) (src []byte, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if a.invariant != nil {
-		return nil, fmt.Errorf("%s: implicit case invariant requires an explicit scenario check", fn)
-	}
-	return emitFixed(fn)
+	return emitFixed(fn, a.invariant)
 }
 
 // Each generated file is self-contained. Rename only identifiers

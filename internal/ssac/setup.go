@@ -29,7 +29,7 @@ type setup struct {
 	words            int64
 }
 
-func (e *emitter) setup() {
+func (e *emitter) setup(invariant *ssa.Function) {
 	fn := e.root
 	if len(fn.Blocks) == 0 || len(fn.Params) < 1 || len(fn.Params) > 2 || len(fn.FreeVars) != 0 {
 		fail(fn, nil, "need a closed setup")
@@ -46,7 +46,20 @@ func (e *emitter) setup() {
 		budget:  1 << 16,
 	}
 	if len(fn.Params) == 2 {
-		s.bindCase(fn.Params[1])
+		param := fn.Params[1]
+		s.bindCase(param)
+		if invariant != nil {
+			// The model registers the input method before the setup's
+			// explicit checks. Its receiver aliases the actors' slots.
+			if invariant.Pkg != fn.Pkg || invariant.Synthetic != "" || len(invariant.Params) != 1 ||
+				!types.Identical(invariant.Params[0].Type(), param.Type()) || s.records[param] == nil {
+				fail(fn, nil, "need a direct case invariant on a local pointer receiver")
+			}
+			b := newBody()
+			b.fn, b.site, b.suffix = invariant, site(invariant, invariant.Pos()), "0"
+			b.records[invariant.Params[0]] = s.records[param]
+			e.checks = append(e.checks, b)
+		}
 	}
 	s.run()
 	for _, ins := range s.channelSites {

@@ -67,7 +67,11 @@ func (s *setup) bindCase(param *ssa.Parameter) {
 		t = types.Unalias(ptr.Elem())
 	}
 	check(t)
-	s.parameter = "inputSSA " + types.TypeString(types.Unalias(param.Type()), func(*types.Package) string { return "" })
+	arg := t
+	if indirect {
+		arg = types.NewPointer(t)
+	}
+	s.parameter = "inputSSA " + types.TypeString(arg, func(*types.Package) string { return "" })
 	if !indirect {
 		s.values[param] = &caseValue{param, t, "inputSSA"}
 		return
