@@ -301,8 +301,12 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	var emit func(ssa.Instruction)
 	emit = func(ins ssa.Instruction) {
 		if lane != nil {
+			if store, ok := ins.(*ssa.Store); ok && lane.stores[store] {
+				p.elided[p.block]++
+				return
+			}
 			if v, ok := ins.(ssa.Value); ok {
-				if replacement, folded := lane[v]; folded {
+				if replacement, folded := lane.values[v]; folded {
 					args[v] = replacement
 					p.elided[p.block]++
 					return

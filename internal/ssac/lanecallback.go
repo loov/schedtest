@@ -40,11 +40,25 @@ func (s *setup) laneCallback(call *ssa.Call, indices map[ssa.Value]bool, columns
 	// A nil replacement erases an expression whose uses are themselves
 	// folded. No index or column may reach an ordinary instruction.
 	fold := map[ssa.Value]ssa.Value{}
+	stores := map[*ssa.Store]bool{}
+	locals := laneLocals{}
+	own := func(v ssa.Value, x *ssa.IndexAddr, id int) {
+		addr := *x
+		fold[v] = &addr
+		b.own[&addr] = id
+		used[id] = true
+	}
 	single := map[ssa.Value]int{}
 	for _, block := range fn.DomPreorder() {
 		s.charge(call, len(block.Instrs))
 		for _, ins := range block.Instrs {
 			switch x := ins.(type) {
+			case *ssa.Store:
+				if locals.store(x, index, fold) {
+					stores[x] = true
+				}
+			case *ssa.UnOp:
+				locals.load(x, index, fold)
 			case *ssa.ChangeType:
 				if index[x.X] && integer(x.Type().Underlying()) {
 					index[x], fold[x] = true, nil
@@ -55,7 +69,9 @@ func (s *setup) laneCallback(call *ssa.Call, indices map[ssa.Value]bool, columns
 					index[x], fold[x] = true, nil
 				}
 			case *ssa.Call:
-				if builtin(x) == "len" || builtin(x) == "cap" {
+				if addr, id := s.laneAddress(x, index, column); addr != nil {
+					own(x, addr, id)
+				} else if builtin(x) == "len" || builtin(x) == "cap" {
 					if _, ok := column[x.Call.Args[0]]; ok {
 						fold[x] = ssa.NewConst(constant.MakeInt64(int64(s.lanes.n)), x.Type())
 					}
@@ -87,31 +103,36 @@ func (s *setup) laneCallback(call *ssa.Call, indices map[ssa.Value]bool, columns
 				} else if !index[x.Index] {
 					continue
 				}
-				for _, use := range *x.Referrers() {
-					switch u := use.(type) {
-					case *ssa.DebugRef:
-						continue
-					case *ssa.UnOp:
-						if u.Op == token.MUL {
-							continue
-						}
-					case *ssa.Store:
-						if u.Addr == x && scalar(u.Val.Type()) {
-							continue
-						}
-					}
-					fail(fn, use, "escaping callback element address")
-				}
-				addr := *x
-				fold[x] = &addr
-				b.own[&addr] = id
-				used[id] = true
+				own(x, x, id)
 			}
+		}
+	}
+	for addr, replacement := range fold {
+		if _, ok := replacement.(*ssa.IndexAddr); !ok {
+			continue
+		}
+		for _, use := range *addr.Referrers() {
+			switch u := use.(type) {
+			case *ssa.DebugRef:
+				continue
+			case *ssa.UnOp:
+				if u.Op == token.MUL {
+					continue
+				}
+			case *ssa.Store:
+				if stores[u] || u.Addr == addr && scalar(u.Val.Type()) {
+					continue
+				}
+			}
+			fail(fn, use, "escaping callback element address")
 		}
 	}
 	check := func(v ssa.Value) {
 		for _, use := range *v.Referrers() {
 			if _, debug := use.(*ssa.DebugRef); debug {
+				continue
+			}
+			if store, ok := use.(*ssa.Store); ok && stores[store] {
 				continue
 			}
 			x, _ := use.(ssa.Value)
@@ -131,9 +152,9 @@ func (s *setup) laneCallback(call *ssa.Call, indices map[ssa.Value]bool, columns
 		}
 	}
 	if b.laneCalls == nil {
-		b.laneCalls = map[*ssa.Call]map[ssa.Value]ssa.Value{}
+		b.laneCalls = map[*ssa.Call]*laneBindings{}
 	}
-	b.laneCalls[call] = fold
+	b.laneCalls[call] = &laneBindings{values: fold, stores: stores}
 	return true
 }
 

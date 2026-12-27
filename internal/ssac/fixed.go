@@ -81,7 +81,7 @@ type body struct {
 	wait        map[ssa.Instruction]*waitOp
 	cond        map[ssa.Instruction]*condOp
 	laneMutex   map[ssa.Instruction]bool
-	laneCalls   map[*ssa.Call]map[ssa.Value]ssa.Value
+	laneCalls   map[*ssa.Call]*laneBindings
 	comparisons map[ssa.Instruction]*laneComparison
 	assertions  map[ssa.Instruction]*assertion
 	panics      map[ssa.Instruction]ssa.Value
