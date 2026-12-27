@@ -81,3 +81,56 @@ func (e *emitter) laneAccess() {
 		}
 	})
 }
+
+// An integer sum cannot distinguish a permutation if it consumes every
+// row of one column exactly once. Require one uninterrupted expression
+// so no pause can expose a partial result or change a remaining input.
+func (b *body) sumsLanes(n int) bool {
+	if b.observer.rows == 0 {
+		return true
+	}
+	for _, block := range b.blocks {
+		var rows uint64
+		var slot int
+		parts := map[ssa.Value]bool{}
+		for _, ins := range block.Instrs {
+			load, ok := ins.(*ssa.UnOp)
+			if ok && load.Op == token.MUL {
+				if pos, seen := b.observer.addresses[load.X]; seen {
+					bit := uint64(1) << pos.row
+					if rows&bit != 0 || rows != 0 && pos.slot != slot {
+						return false
+					}
+					rows |= bit
+					slot = pos.slot
+					parts[load] = true
+					if _, only := onlyUser(load).(*ssa.BinOp); !only {
+						return false
+					}
+					continue
+				}
+			}
+			if rows == 0 {
+				continue
+			}
+			add, ok := ins.(*ssa.BinOp)
+			if !ok || add.Op != token.ADD || !wordType(add.Type()) || add.X == add.Y || !parts[add.X] || !parts[add.Y] {
+				return false
+			}
+			delete(parts, add.X)
+			delete(parts, add.Y)
+			if rows == uint64(1)<<n-1 && len(parts) == 0 {
+				rows = 0
+				continue
+			}
+			if _, only := onlyUser(add).(*ssa.BinOp); !only {
+				return false
+			}
+			parts[add] = true
+		}
+		if rows != 0 {
+			return false
+		}
+	}
+	return true
+}

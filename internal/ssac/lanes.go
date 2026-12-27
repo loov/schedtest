@@ -477,7 +477,7 @@ func (e *emitter) laneCode() {
 		e.line("Slot%d %s", i, t)
 	}
 	e.line("}")
-	if l.observed {
+	if l.observed && slices.ContainsFunc(e.groups, func(actor *body) bool { return !actor.sumsLanes(l.n) }) {
 		e.line("func canonicalSSA(s worldSSA)worldSSA{return s}")
 		e.line("func representativeSSA(*worldSSA,int)bool{return true}")
 		return

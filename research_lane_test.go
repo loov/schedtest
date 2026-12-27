@@ -142,6 +142,7 @@ func TestFixedLaneSSA(t *testing.T) {
 	failure("HandoffPanic", lanes, pkg.Func("HandoffPanic"), "2,1,1", "0,2,2,0", "0,1,2,2.1,1")
 	failure("Observer", lanes, pkg.Func("Observer"), "0,2", "1,0,2")
 	kept := modelPkg.Func("TestLaneKept").AnonFuncs
+	t.Run("KeptBoth", func(t *testing.T) { check(t, model, kept[38], 155, 370, 90, 195, false) })
 	failure("KeptGlobal", model, kept[7], "0,0.1,1,1,1,2,2,0,2,2")
 	for i, name := range map[int]string{0: "Result", 1: "Pointer", 3: "Merge", 4: "Branch", 5: "Order", 6: "Difference"} {
 		failure("Kept"+name, model, kept[i], "0,0.1,1,1,1,2,2,0,2")

@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,12 +27,25 @@ func TestFixedLaneObserverSSA(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "lanes.go")
 	studyWrite(t, path, append([]byte("package "+pkg.Pkg.Name()+"\n"), body...))
-	for _, name := range []string{"Direct", "Callback"} {
-		t.Run(name, func(t *testing.T) {
-			fn := pkg.Func(name)
-			checkFixedGraph(t, dir, fn, 13, 25, 13, 16)
-			// A reader of slot zero rules out every worker swap.
-			code := append(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=13,25,13,25\nconst dropLiteralSSA=false\n"...)
+	for _, tc := range []struct {
+		name                                       string
+		states, steps, runs, paths, reduced, edges int
+	}{
+		{"Direct", 13, 25, 13, 16, 13, 25},
+		{"Callback", 13, 25, 13, 16, 13, 25},
+		{"Sum", 15, 31, 17, 20, 11, 20},
+		{"SumThree", 35, 94, 60, 120, 17, 36},
+		{"ReverseSum", 15, 31, 17, 20, 11, 20},
+		{"MixedSum", 16, 36, 21, 24, 16, 36},
+		{"RepeatedSum", 13, 27, 15, 20, 13, 27},
+		{"PausedSum", 21, 42, 22, 35, 21, 42},
+		{"ExtraSum", 16, 36, 21, 24, 16, 36},
+		{"ReusedLoad", 16, 36, 21, 24, 16, 36},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := pkg.Func(tc.name)
+			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.paths)
+			code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", tc.states, tc.steps, tc.reduced, tc.edges)
 			runFixedStudy(t, dir, path, code, true)
 		})
 	}

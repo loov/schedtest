@@ -7,7 +7,7 @@ import (
 )
 
 func TestShared(t *testing.T) {
-	for name, setup := range map[string]func(*st.Scenario){"Direct": Direct, "Callback": Callback} {
+	for name, setup := range map[string]func(*st.Scenario){"Direct": Direct, "Callback": Callback, "Sum": Sum} {
 		t.Run(name, func(t *testing.T) {
 			m, err := (st.ModelConfig{SharedMemory: true}).Compile(setup)
 			if err != nil {
