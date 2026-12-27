@@ -229,6 +229,40 @@ overlay. The first process, including an audited symmetric compact
 search, took 2.62 ms and 3.06 ms respectively. Other test jobs were
 running during these observations.
 
+## Buffered channel costs
+
+The [160 samples](lane-channel-samples.csv) compare repeated searches
+on the same source with the default optimized model and the fixed
+overlay. Each uses copied snapshots. Both backends visit the same
+graphs for these two fixtures. Neither has a matching schedgen plan.
+The table shows benchstat medians per search. Times are in microseconds.
+The last two columns give model and overlay values in that order.
+
+| Search | Steps | Model | Overlay | Time change | Bytes | Allocations |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Receive, full | 80 | 42.75 | 11.74 | −72.54% | 10,356 / 18,700 | 195 / 25 |
+| Receive, symmetric | 44 | 121.78 | 27.50 | −77.42% | 41,784 / 23,980 | 436 / 118 |
+| Send, full | 274 | 233.73 | 38.15 | −83.68% | 162,692 / 68,620 | 1,728 / 30 |
+| Send, symmetric | 145 | 492.84 | 83.87 | −82.98% | 271,072 / 83,948 | 2,623 / 272 |
+
+All four time differences had p < 0.001 across 20 samples per backend.
+The overlay made fewer allocations in all four cases. Full Receive
+allocated **81% more bytes**. A separate allocation profile attributed
+83% of its bytes to inserting keys in the [visited map](../../machine.go).
+For full Send, claiming states took 64% of sampled CPU time and 94%
+of allocated bytes. The next place to look for savings is the size
+and storage of the visited keys.
+
+Symmetry took longer on both small examples despite cutting the step
+counts. In symmetric Send the [post-search check](../../symmetry.go)
+took 72% of sampled overlay CPU time. The channel transfer enumeration
+accounted for about 7%. Keep that check enabled when comparing the
+cost of complete searches.
+
+The emitted files used 8,892 bytes for Receive and 9,712 for Send.
+The fixed test binaries were 565 KB larger than the corresponding model
+binaries. The table excludes emission, build and first-run costs.
+
 ## Reproduction
 
 ```sh
@@ -263,3 +297,28 @@ rounds for 20 rounds per series.
 Use benchstat and the [paired bootstrap](mutexes.md#reproduction).
 Profile full/compact and symmetric/copy separately with a three-second
 benchmark interval and the Go test CPU and memory profile flags.
+
+For the channel comparison use the same machine and Go version.
+Build both backends from 6c4186ad using the following command.
+
+```sh
+out=$(mktemp -d)
+GOMAXPROCS=8 GOMEMLIMIT=4GiB SCHEDTEST_STUDY_LANES=channels \
+  SCHEDTEST_STUDY_BUILD=1 SCHEDTEST_STUDY_BENCH="$out" \
+  go test -count=1 -v -run '^TestStudyBenchmarks$' .
+```
+
+From internal/ssac/testdata/lanes, run Receive.model.test,
+Receive.fixed.test, Send.model.test and Send.fixed.test from the
+output directory in that order, reversing it on alternate rounds
+for 20 rounds. Pin each fresh process to CPU 12 with GOMAXPROCS=1
+and GOMEMLIMIT=4GiB. Compare the model and fixed logs with benchstat.
+
+```sh
+-test.run='^$' -test.bench='^BenchmarkStudy(Receive|Send)$' -test.benchmem -test.benchtime=200ms
+```
+
+For separate CPU and memory profiles select one sub-benchmark per
+process, such as `-test.bench='^BenchmarkStudySend$/^symmetric$'`,
+with a five-second benchmark interval. Inspect cumulative CPU and
+allocated bytes with go tool pprof.
