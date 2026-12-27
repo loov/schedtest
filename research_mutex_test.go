@@ -133,3 +133,25 @@ func TestFixedConditionModelSSA(t *testing.T) {
 		})
 	}
 }
+
+// These scenarios can lose a notification. When the waiter gets there
+// first, the last two panic instead. Check both orders, including a
+// channel rendezvous initiated by either side after Broadcast.
+func TestFixedConditionReplaySSA(t *testing.T) {
+	const dir = "internal/modeltest"
+	pkg := studyPackage(t, dir)
+	for _, tc := range []struct {
+		name, blocked string
+		awake         []string
+	}{
+		{"TestConditionWaitGraph", "0,0,0", nil},
+		{"TestWakeHistory", "1,1,0,0", []string{"0,0,1,1,0"}},
+		{"TestChannelAfterCondHistory", "1,1,1,0,0", []string{"0,0,1,1,0,1,1,0", "0,0,1,1,1,0,0"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code := fixedWithModel(t, pkg.Func(tc.name).AnonFuncs[0])
+			code = fmt.Appendf(code, "\nconst blockedSSA = %q\nvar awakeSSA = %#v\n", tc.blocked, tc.awake)
+			compareFixedStudy(t, dir, "condreplay", code)
+		})
+	}
+}
