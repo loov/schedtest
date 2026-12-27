@@ -530,3 +530,43 @@ func (e *emitter) channelExtract(b *body, x *ssa.Extract, arg func(ssa.Value) st
 	}
 	e.line("%s=%s", dst, channelValue(x.Type(), src+".value"))
 }
+
+// A transfer can inspect every parked peer. With one channel all those
+// readiness checks read the same length. Leave causes untracked when
+// other memory, a select, or another channel could affect the result.
+func (e *emitter) bindChannelHistory() {
+	if len(e.types) != 1 || e.channels[0] == nil || e.channels[0].closes || len(e.ops) == 0 || len(e.checks) != 0 || e.lanes != nil {
+		return
+	}
+	for _, b := range e.groups {
+		for _, block := range b.fn.Blocks {
+			for _, ins := range block.Instrs {
+				switch x := ins.(type) {
+				case *ssa.DebugRef, *ssa.BinOp, *ssa.Convert, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.Panic, *ssa.MakeInterface, *ssa.Send, *ssa.Extract:
+				case *ssa.UnOp:
+					if x.Op == token.MUL && b.channels[x] == nil {
+						return
+					}
+				case *ssa.Call:
+					if !b.actorMethod(x, "Step") && !b.actorMethod(x, "Choose") && !b.actorMethod(x, "Index") {
+						return
+					}
+				default:
+					return
+				}
+			}
+		}
+	}
+	e.line(`st.BindSSAChannelHistory(&m,func(s *worldSSA,c st.Choice)st.SSAChannelStep{
+		p:=s.Wait[c.Actor]
+		if p.op==0 || p.done {return st.SSAChannelStep{}}
+		op:=operationsSSA[p.op].cases[0]
+		b:=bufferAtSSA(s,op.field)
+		peer:=-1
+		if c.Variant>=0 {
+			t,_:=transfersSSA(s,c.Actor,c.Variant)
+			peer=t.peer
+		}
+		return st.SSAChannelStep{Active:true,Send:op.send,Peer:peer,Len:int(*b.n),Cap:b.capacity}
+	})`)
+}

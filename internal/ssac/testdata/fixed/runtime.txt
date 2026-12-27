@@ -74,3 +74,9 @@ func BindSSAChoices[S comparable](m *Machine[S], options func(S, int) []string) 
 		b.options = options
 	}
 }
+
+type SSAChannelStep = ssaChannelStep
+
+func BindSSAChannelHistory[S comparable](m *Machine[S], step func(*S, Choice) SSAChannelStep) {
+	m.bindSSAChannelHistory(step)
+}

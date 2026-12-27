@@ -14,6 +14,9 @@ func TestCompiled(t *testing.T) {
 		if !errors.As(err, &f) || f.Cause != st.Deadlock(0) || len(f.Path) != 2 {
 			t.Fatal(opts, err)
 		}
+		if len(f.WaitFor) != 1 || f.WaitFor[0].Actor != 0 || f.WaitFor[0].Reason != "buffer holds 1 of 1 values" {
+			t.Fatal(opts, f.WaitFor)
+		}
 		s := m.Initial
 		for _, c := range f.Path {
 			s = m.Resume(s, c)

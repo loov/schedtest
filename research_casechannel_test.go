@@ -27,6 +27,13 @@ func TestFixedCaseChannelSSA(t *testing.T) {
 			runFixedStudy(t, dir, dir+"/check.txt", code, true)
 		})
 	}
+	t.Run("QueueHistory", func(t *testing.T) {
+		code, err := studyFixed(pkg.Func("QueueHistory"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		compareFixedStudy(t, dir, "queuehistory", code)
+	})
 	t.Run("History", func(t *testing.T) {
 		const model = "internal/modeltest"
 		fn := studyPackage(t, model).Func("TestChannelWaitHistory").AnonFuncs[0]

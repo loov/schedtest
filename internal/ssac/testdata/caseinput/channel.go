@@ -76,3 +76,17 @@ func Prefilled(s *st.Scenario, x *input) {
 		}
 	})
 }
+
+// The same operations can rendezvous, hand off through a full buffer,
+// or shift a queued value written by an earlier step.
+func QueueHistory(s *st.Scenario, n int) {
+	ch := make(chan int, n)
+	s.Go("producer", func(*st.Actor) {
+		ch <- 1
+		ch <- 2
+	})
+	s.Go("consumer", func(*st.Actor) {
+		<-ch
+		<-ch
+	})
+}

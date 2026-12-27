@@ -11,18 +11,39 @@ import (
 // history tracks synchronization during diagnostic replay. The heap stays in
 // allocation order so resource addresses remain stable.
 type history struct {
-	event    *Event
+	eventHistory
 	writes   map[int64]int
 	old      map[int64]int64 // values before the current step wrote them
 	reads    map[int]map[int64]int
-	last     map[int]int
 	locks    map[int64]int
 	releases map[int64]int // Cond reacquires a mutex without loading it
-	woken    map[int]int
 	waits    map[int]int
 	signals  map[int64]int
 	contract int // causes of the event before the running contract
 	olds     []oldRead
+}
+
+// Both replay engines record the preceding step of an actor and the
+// step that delivered its pending operation before any observed writes.
+type eventHistory struct {
+	event       *Event
+	last, woken map[int]int
+}
+
+func newEventHistory() eventHistory {
+	return eventHistory{last: map[int]int{}, woken: map[int]int{}}
+}
+
+func (h *eventHistory) begin(event *Event) {
+	h.event = event
+	// A nil slice means this step has no dependency information.
+	event.Causes = []int{}
+	if id := event.Choice.Actor; id >= 0 {
+		h.after(h.last[id])
+		h.last[id] = event.Step
+		h.after(h.woken[id])
+		delete(h.woken, id)
+	}
 }
 
 // oldRead holds the steps that explain an old value, which the function fn
@@ -150,7 +171,7 @@ func (s *image) note(action string, addr int64) {
 }
 
 // after adds an earlier step to this event's causes once.
-func (h *history) after(step int) {
+func (h *eventHistory) after(step int) {
 	if step > 0 && step < h.event.Step && !slices.Contains(h.event.Causes, step) {
 		h.event.Causes = append(h.event.Causes, step)
 	}
@@ -164,7 +185,7 @@ func (h *history) wake(id int) {
 }
 
 // resume links the step that parked the actor to the one that woke it.
-func (h *history) resume(id, parked int) {
+func (h *eventHistory) resume(id, parked int) {
 	h.after(parked)
 	h.woken[id] = h.event.Step
 	h.event.Sync = append(h.event.Sync, fmt.Sprintf("wake actor %d", id))
@@ -191,19 +212,14 @@ func (p *program) history(events []Event, resume func(ModelState, Choice) ModelS
 	// its dirty pages never reach the cached view's spare buffer.
 	s.writes, s.spareWrites = nil, nil
 	s.log = &history{
-		reads: map[int]map[int64]int{}, writes: map[int64]int{}, last: map[int]int{}, locks: map[int64]int{}, releases: map[int64]int{},
-		woken: map[int]int{}, waits: map[int]int{}, signals: map[int64]int{},
+		eventHistory: newEventHistory(),
+		reads:        map[int]map[int64]int{}, writes: map[int64]int{}, locks: map[int64]int{}, releases: map[int64]int{},
+		waits: map[int]int{}, signals: map[int64]int{},
 	}
 	for i := range events {
-		s.log.event = &events[i]
-		// A nil slice means this step has no dependency information.
-		events[i].Causes = []int{}
+		s.log.begin(&events[i])
 		c := events[i].Choice
 		if c.Actor >= 0 {
-			s.log.after(s.log.last[c.Actor])
-			s.log.last[c.Actor] = events[i].Step
-			s.log.after(s.log.woken[c.Actor])
-			delete(s.log.woken, c.Actor)
 			// The events come from replaying the same machine, so a
 			// choice it no longer offers is a model bug.
 			if _, n := s.offer(c.Actor); c.Variant < 0 || c.Variant >= n {
@@ -248,15 +264,7 @@ func (p *program) history(events []Event, resume func(ModelState, Choice) ModelS
 				edge.Reason = "a nil channel never becomes ready"
 				if op.addr != 0 {
 					edge.Resource = fmt.Sprintf("channel at %d", op.addr)
-					capacity, n := s.load(op.addr), s.load(op.addr+2)
-					switch {
-					case capacity == 0 && op.send:
-						edge.Reason = "no waiting receiver"
-					case capacity == 0:
-						edge.Reason = "no waiting sender"
-					default:
-						edge.Reason = fmt.Sprintf("buffer holds %d of %d values", n, capacity)
-					}
+					edge.Reason = channelWaitReason(op.send, s.load(op.addr), s.load(op.addr+2))
 				}
 				edges = append(edges, edge)
 			}
@@ -303,4 +311,14 @@ func (p *program) history(events []Event, resume func(ModelState, Choice) ModelS
 		edges = append(edges, edge)
 	}
 	return edges
+}
+
+func channelWaitReason(send bool, capacity, n int64) string {
+	if capacity > 0 {
+		return fmt.Sprintf("buffer holds %d of %d values", n, capacity)
+	}
+	if send {
+		return "no waiting receiver"
+	}
+	return "no waiting sender"
 }

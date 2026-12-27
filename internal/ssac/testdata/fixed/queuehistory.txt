@@ -1,0 +1,62 @@
+package caseinput
+
+import (
+	"slices"
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+func TestCompiled(t *testing.T) {
+	for capacity := range 3 {
+		m, err := machineSSA(capacity)
+		if err != nil || m.History == nil {
+			t.Fatal(capacity, err)
+		}
+		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+			if got, err := m.Explore(opts); err != nil || !got.Complete {
+				t.Fatal(opts, got, err)
+			}
+		}
+	}
+}
+
+// Inspect every prefix, including offers that remain parked and
+// handoffs that the other actor has not consumed yet.
+func TestCompare(t *testing.T) {
+	for capacity := range 3 {
+		f, err := machineSSA(capacity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := st.CompileCase(capacity, QueueHistory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var walk func(worldSSA, []st.Event)
+		walk = func(s worldSSA, path []st.Event) {
+			a, b := slices.Clone(path), slices.Clone(path)
+			got, want := f.History(a), m.History(b)
+			for i := range path {
+				if a[i].Causes == nil || !slices.Equal(a[i].Causes, b[i].Causes) || !slices.Equal(a[i].Sync, b[i].Sync) {
+					t.Fatal(capacity, path, i, a[i], b[i])
+				}
+			}
+			// The model's channel resource name includes a heap address.
+			for i := range want {
+				want[i].Resource = "channel"
+			}
+			if !slices.Equal(got, want) {
+				t.Fatal(capacity, path, got, want)
+			}
+			for id := range f.Actors {
+				label, n := f.Offer(s, id)
+				for v := range n {
+					c := st.Choice{Actor: id, Label: label, Variant: v}
+					walk(f.Resume(s, c), append(path, st.Event{Step: len(path) + 1, Choice: c}))
+				}
+			}
+		}
+		walk(f.Initial, nil)
+	}
+}

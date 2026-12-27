@@ -21,6 +21,11 @@ func failureSSA[S comparable](t *testing.T, m st.Machine[S], opts st.Options) []
 
 func TestCompiled(t *testing.T) {
 	m := machineSSA()
+	// Recording only a channel transfer would omit the shared write
+	// and the invariant read that explain this failure.
+	if m.History != nil {
+		t.Fatal("partial history for a select with shared state")
+	}
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		path := failureSSA(t, m, opts)
 		s := m.Initial

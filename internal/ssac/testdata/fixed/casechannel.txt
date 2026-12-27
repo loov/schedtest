@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -18,6 +19,14 @@ func TestCompiled(t *testing.T) {
 		var p st.StudyPanic
 		if !errors.As(err, &f) || !errors.As(f.Cause, &p) || len(f.Path) != 5 {
 			t.Fatal(n, err)
+		}
+		if len(f.Events) != 5 || !slices.Equal(f.Events[4].Causes, []int{4}) || len(f.WaitFor) != 2-n {
+			t.Fatal(n, f.Events, f.WaitFor)
+		}
+		if n == 1 {
+			if edge := f.WaitFor[0]; edge.Actor != 1 || edge.Operation != "send" || edge.Reason != "buffer holds 1 of 1 values" {
+				t.Fatal(edge)
+			}
 		}
 		s := m.Initial
 		for _, c := range f.Path[:3] {
