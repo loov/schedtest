@@ -109,8 +109,37 @@ func TestStudyFixedPackage(t *testing.T) {
 	run("replay", "TestReplay", "default", "", "expected-violation")
 	run("live-registers", "TestLiveRegisters", "default", "variants=0,1", "pass")
 	run("narrow-integers", "TestNarrowIntegers", "default", "", "pass")
+	run("alias-method", "TestAliasMethod", "default", "", "pass")
+	run("method-scenario", "TestMethodScenario", "default", "", "pass")
+	run("ambiguous-scenarios", "TestAmbiguousScenarios", "default", "", "expected-rejection")
+	run("unused-callback", "TestUnusedCallback", "default", "disabled,enabled", "expected-rejection")
+	run("zero-global", "TestZeroGlobal", "default", "", "pass")
+	run("global-printed", "TestGlobalPrinted", "default", "", "expected-rejection")
+	run("global-library-call", "TestGlobalBoxedLibraryCall", "default", "", "expected-rejection")
+	run("script-builtin", "TestScriptBuiltinEntry", "default", "go builtin", "pass")
+	run("unnamed", "TestUnnamed", "default", "", "pass")
+	run("plain-actors", "TestPlainActors", "default,Verify", "", "pass")
+	run("announced-writer", "TestAnnouncedWriter", "default", "", "pass")
+	run("uncontended-write-lock", "TestUncontendedWriteLock", "default", "", "pass")
+	run("signal-in-setup", "TestSignalInSetup/interpreted", "default", "", "pass")
+	run("signal-and-broadcast", "TestSignalAndBroadcast", "default", "", "pass")
+	run("waiter-sets", "TestWaiterSets", "default,Verify,Reduction=DPOR|PartialOrder", "", "pass")
+	run("lane-mutex", "TestLaneMutexKey", "default,Symmetry,Verify", "workers=3", "pass")
+	run("lane-walk", "TestLaneWalkMatchesPersistentStates", "default,Symmetry,Graph=false|true", "workers=2", "pass")
+	run("cached-walk", "TestCachedWalk", "default,Symmetry,Graph=false|true,Workers=1|4", "workers=4", "pass")
+	run("invariant-dependencies", "TestInvariantDependencies", "default,Reduction=PartialOrder|DPOR|DynamicOrder", "", "expected-violation")
+	run("sleep-after-probe", "TestSleepAfterProbe", "default,Schedule=1,2,0|Verify,Reduction=PartialOrder", "", "expected-violation")
+	run("minimize-fault", "TestMinimizeFault", "default", "", "expected-violation")
+	run("checkpoint-process", "TestCheckpointAcrossProcesses", "default,Checkpoint,MaxRuns=1", "", "expected-rejection")
+	run("checkpoint-recompiled", "TestCheckpointRecompiled", "default,Checkpoint,MaxRuns=1", "", "expected-rejection")
 	// Select one original table row per invocation. A missing row
 	// must fail even when the parent test and its other rows pass.
+	for _, row := range []string{"value_first", "address_first"} {
+		run("global-address", "TestGlobalAddressOrder/"+row, "default", row, "pass")
+	}
+	for _, row := range []string{"Lock", "TryLock", "Unlock"} {
+		run("writer-windows", "TestWriterMutexWindows/"+row, "default,Exhaustive|Verify", row, "pass")
+	}
 	for _, row := range []string{"missing_signal", "early_publication", "early_reuse", "missing_CAS_retry", "stale_read_cursor"} {
 		run("mutation", "TestMutations/"+row, "default", row+" mutated=false,true", "expected-violation")
 	}
