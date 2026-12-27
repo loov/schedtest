@@ -1,21 +1,22 @@
 # Symmetry for workers with private slice elements
 
-The [fixed emitter](../../internal/ssac/lanes.go) can compile six of the
+The [fixed emitter](../../internal/ssac/lanes.go) can compile seven of the
 101 multi-block setups that declare lanes in internal/modeltest. This
 brings the [survey](results.md#how-many-setups-can-use-typed-snapshots)
-to **73 of 997** analyzed setups. The public runner still uses the model.
+to **74 of 997** analyzed setups. The public runner still uses the model.
 
 ## What makes a worker interchangeable
 
 The compiler accepts one contiguous range of 2 to 64 workers with
-one or more full, disjoint slices of scalar values. It resolves Lanes
-and InferLanes by Go object identity. For consecutive registrations it
+one or more full, disjoint slices of scalars or records. It resolves
+Lanes and InferLanes by Go object identity. For consecutive registrations it
 checks that the only varying capture is an immutable int index starting
 at zero. A named int or alias can serve as the index. A group starting
 at actor zero can instead use Actor.Index with explicit declarations.
 
 Every index must go directly into an address calculation for one of
-the declared slices. Each address can only load or store its scalar.
+the declared slices. The worker may follow field addresses within
+that element, then load or store a scalar or use a private mutex.
 Other actors and invariants can see shared scalars, and actors can use
 shared mutexes. No other actor or invariant can capture a lane view.
 The compiler rejects an escaping index, a pointer saved elsewhere,
@@ -30,6 +31,34 @@ of these rows, leaving replay order intact. A choice is redundant only
 when an earlier worker has an identical row. Workers with different
 initial slot values can become interchangeable after overwriting them.
 Keeping the original values in the key would miss four merges in Shapes.
+
+## Records and private locks
+
+The compiler reuses the [setup record layout](../../internal/ssac/record.go)
+for each array element. This gives initialized fields, including nested
+struct literals, the same meaning as in a standalone setup variable.
+It flattens the scalar fields into the worker row before assigning
+journal parts. An address such as `&rows[i].count.value` becomes a
+field number. The worker can use the address after a pause because
+the compiler resolves it against the current row on every resume.
+
+The [record cases](../../internal/ssac/testdata/lanes/records.go) include
+a type alias, a generic field and a mixture of scalar and record slices.
+The compiler rejects copying a whole record in an actor, passing a
+field address to a helper, closing over the pointer or publishing it
+to another worker. External structs and types with implicit contracts
+remain unsupported.
+
+A private sync.Mutex can only be used by its own worker. Each Lock
+must have a matching Unlock on that field in the same basic block.
+The compiler checks this independently for every field. It rejects
+a second acquisition while held, a release without an acquisition,
+conditional pairs across blocks, TryLock and deferred release. The
+worker pauses at Lock. When it resumes the lock is available, since
+no other worker can hold it. The program counter determines whether
+the lock is held, even if a step occurs between the calls. This saves
+a lock bit and keeps raw addresses out of the symmetry key. A shared
+mutex still tracks its lock bit and can block a worker.
 
 ## Checks against the model and schedgen
 
@@ -50,21 +79,30 @@ and exclude the initial state.
 | TestLaneWalkMatchesPersistentStates | 211 | 350 | 112 | 175 |
 | TestIndependentEntry | 26 | 54 | 9 | 12 |
 | TestCachedWalk | 624 | 2,000 | 69 | 140 |
-| Collect | 1,124 | 4,000 | 125 | 280 |
+| Records, nested address across a pause | 143 | 264 | 77 | 132 |
+| InitialFields, mixed slices | 8 | 12 | 8 | 12 |
+| InferredFields, loop | 15 | 24 | 9 | 12 |
+| FieldGroup, explicit Actor.Index | 35 | 60 | 20 | 30 |
+| PrivateLock, pause while held | 15 | 24 | 9 | 12 |
+| NestedLocks, shared and private | 23 | 36 | 13 | 18 |
+| TestLaneMutexKey | 215 | 540 | 55 | 105 |
+| Collect and LockedCollect, each | 1,124 | 4,000 | 125 | 280 |
 
 TestEntryDependency and TestLaneReadConflict reproduce the same
 panics and choice sequences on replay in both directions, including
 the model's comparison mode. The latter registers a writer after
-declaring the readers' slots. A separate two-worker fixture checks
-SharedMemory with each reduction under Verify. A larger run timed out
-on Offset after three minutes across the fixtures. The overlay still
-uses ordinary scheduling.
+declaring the readers' slots. The Two, InferredFields and PrivateLock
+fixtures check SharedMemory with each reduction under Verify. An
+earlier shared-memory run timed out on Offset after three minutes
+across the fixtures. The overlay still uses ordinary scheduling.
 
-Of the remaining 95 setups with direct declarations, 39 first stop
+Of the remaining 94 setups with direct declarations, 30 first stop
 on an unsupported shared type and seven on an index other than a
 direct access to the worker's own element. Some intentionally misuse
-lanes. A useful next test is a slice of records with scalar fields.
-It needs a check that a field address cannot escape to another actor.
+lanes. The first case of TestOperandOrderLanes now reaches the channel
+restriction. It needs both channel scheduling and a comparison of
+whole records across a receive. The other cases include outside
+access to the declared slots.
 
 ## Matching the generated plan
 
@@ -105,6 +143,50 @@ for the overlay with empty Go caches and eight logical CPUs. These
 exclude source generation. The first process including an audited
 symmetric compact search took 2.15 ms and 2.36 ms respectively.
 
+## Private record comparison
+
+LockedCollect holds each worker's contribution in a nested field.
+The worker pauses at Lock before adding to the shared sum. Its lock
+is private and always available, so the reference plan uses a step
+named lock. The [comparison](../../internal/ssac/testdata/fixed/laneplan.txt)
+checks all 4,000 transitions, including labels, variants, saved values
+and representative choices. Both machines visit 125 states and take
+280 steps with symmetry.
+
+The first full copy series put the overlay 4.25% behind schedgen.
+The emitter installed a Check callback even for machines with no
+invariants, actor assertions or modeled panics. The search copied
+the snapshot into that callback on every step. A separate control
+series cleared just that callback. The median fell from 284.5 to
+273.8 microseconds against the plan's 273.2.
+
+The emitter now leaves Check unset in these machines. The final
+paired series compares the plan, the original overlay and the
+revised overlay in microseconds per search. Ratios compare revised
+to plan within each round. The upper bound uses the same one-sided
+95% bootstrap as the scalar study.
+
+| Search | Plan | Original | Revised | Ratio | Upper | B / allocs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full copy | 282.9 | 294.5 | 282.6 | 0.998 | 1.011 | 366,492 / 39 |
+| Full compact | 277.5 | 268.4 | 264.4 | 0.957 | 0.961 | 135,976 / 92 |
+| Symmetric copy | 361.7 | 360.7 | 360.3 | 0.997 | 1.001 | 215,804 / 82 |
+| Symmetric compact | 380.7 | 383.3 | 377.7 | 0.994 | 1.000 | 193,048 / 138 |
+
+Benchstat measured a 4.04% reduction in full copy time from the
+original to the revised overlay. All four upper bounds fit the
+study tolerance. Each search allocated the same bytes and objects
+on all three machines. In separate four-second full copy profiles,
+map lookup accounted for 28% of sampled CPU time in the revised
+overlay. The traversal's claim method accounted for about 99% of
+allocated bytes in both the plan and the overlay.
+
+One cold child build per variant with eight logical CPUs and separate
+empty Go caches took 7.75 s for the plan and 7.79 s for the revised
+overlay. The first process, including an audited symmetric compact
+search, took 2.62 ms and 3.06 ms respectively. Other test jobs were
+running during these observations.
+
 ## Reproduction
 
 ```sh
@@ -123,6 +205,18 @@ packed and the reverse order for 20 rounds in fresh processes.
 ```sh
 -test.run='^$' -test.bench='^BenchmarkStudyCollect$' -test.benchmem -test.benchtime=200ms
 ```
+
+The [460 record samples](record-samples.csv) cover three series.
+Use SCHEDTEST_STUDY_LANES=records with the same CPU, GOMAXPROCS
+and flags, changing the filter to `-test.bench=^BenchmarkStudyLockedCollect$`.
+Run the following binaries in order and reverse the order on alternate
+rounds for 20 rounds per series.
+
+* Baseline uses plan and original at 078f6adc.
+* Control uses plan, original and a copy of original with
+  `m.Check = nil` after construction. Select full/copy only.
+* Paired uses plan, original and fixed. Build original at 078f6adc
+  and both other binaries at 35337821.
 
 Use benchstat and the [paired bootstrap](mutexes.md#reproduction).
 Profile full/compact and symmetric/copy separately with a three-second

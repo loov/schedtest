@@ -314,14 +314,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**73 of 997** setups that passed default model analysis on linux/amd64.
+**74 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 64 |
+| internal/modeltest | 1,110 | 983 | 65 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -358,8 +358,9 @@ Bounded setup loops added TestConcurrentExplore and TestLoopFieldChanges.
 The [setup tests](setup.md) compare the first across all 34,650 schedules
 and replay both failing orders of the second. Of 120 analyzed setups
 with multiple blocks, 101 contain direct lane declarations. The
-[lane study](lanes.md) added six of these, bringing the number of
-multi-block builds to eight. Four match both model graphs and two
+[lane study](lanes.md) added six setups with scalar slots and
+TestLaneMutexKey with private record fields, bringing the number of
+multi-block builds to nine. Five match both model graphs and two
 replay lock failures in both directions.
 
 ```sh
