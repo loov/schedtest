@@ -43,6 +43,7 @@ type emitter struct {
 
 type body struct {
 	blocks      []*ssa.BasicBlock
+	loops       []backEdge
 	code        []ssa.Instruction
 	live        map[ssa.Instruction]map[ssa.Value]bool
 	channels    map[ssa.Value]*channel
@@ -89,7 +90,7 @@ func fail(fn *ssa.Function, ins ssa.Instruction, reason string) {
 	panic(unsupported(fmt.Sprintf("%s: %s: %s", site(fn, p), fn, reason)))
 }
 
-// Fixed accepts acyclic actor groups with scalar values,
+// Fixed accepts bounded actor groups with scalar values,
 // bounded arrays and slices, and individually allocated nodes. The
 // caller has checked the scenario signature and model reachability.
 func Fixed(root *ssa.Function) (src []byte, err error) {
@@ -345,6 +346,7 @@ type gate struct {
 }
 
 func (e *emitter) planBody(b *body) {
+	b.checkLoops()
 	fn := b.fn
 	actor := b.end != 0
 	l := e.layout(b)
@@ -506,7 +508,7 @@ func (e *emitter) lower(b *body) {
 		return ""
 	}
 	pc := 0
-	var seg segments
+	seg := b.segments()
 	// Resolve the part and its mask together. Touch identifies the changed
 	// element only on the steps that actually write the array.
 	field := func(ins ssa.Instruction, v ssa.Value, store bool) string {
@@ -563,7 +565,7 @@ func (e *emitter) lower(b *body) {
 		e.line("goto B%d", to.Index)
 	}
 	for _, block := range b.blocks {
-		seg.start(block)
+		seg.active = seg.incoming[block]
 		e.line("B%d:", block.Index)
 		if b.impossible[block] {
 			e.line(`panic("invalid select index")`)
@@ -771,7 +773,7 @@ func (e *emitter) lower(b *body) {
 				fail(fn, ins, fmt.Sprintf("unsupported operation %T", ins))
 			}
 		}
-		seg.finish(block, gates)
+		seg.flush(gates)
 	}
 	e.line("}")
 	if !actor {

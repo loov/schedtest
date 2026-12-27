@@ -1,0 +1,171 @@
+package ssac
+
+import (
+	"go/constant"
+	"go/token"
+	"go/types"
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+type backEdge struct {
+	tail, head *ssa.BasicBlock
+}
+
+// Accept natural loops with a single entry and one increment per trip.
+// Count both the ordinary for form (test at the head) and range over
+// integers (test at the tail). Range over slices increments before the
+// head test, starting from -1.
+func (edge backEdge) bound(b *body) (int, bool) {
+	head, tail := edge.head, edge.tail
+	if len(head.Preds) != 2 || !head.Dominates(tail) {
+		return 0, false
+	}
+	back := slices.Index(head.Preds, tail)
+	if back < 0 || head.Dominates(head.Preds[1-back]) {
+		return 0, false
+	}
+	for _, ins := range head.Instrs {
+		p, ok := ins.(*ssa.Phi)
+		if !ok {
+			break
+		}
+		if !types.Identical(p.Type(), types.Typ[types.Int]) {
+			continue
+		}
+		init, ok := p.Edges[1-back].(*ssa.Const)
+		if !ok {
+			continue
+		}
+		start, ok := constant.Int64Val(init.Value)
+		if !ok || (start != 0 && start != -1) {
+			continue
+		}
+		inc, ok := p.Edges[back].(*ssa.BinOp)
+		if !ok || inc.Op != token.ADD || inc.X != p {
+			continue
+		}
+		if one, ok := staticIndex(inc.Y); !ok || one != 1 {
+			continue
+		}
+		for _, test := range []*ssa.BasicBlock{head, tail} {
+			branch, ok := test.Instrs[len(test.Instrs)-1].(*ssa.If)
+			if !ok {
+				continue
+			}
+			cmp, ok := branch.Cond.(*ssa.BinOp)
+			if !ok || cmp.Op != token.LSS || (cmp.X != p && cmp.X != inc) {
+				continue
+			}
+			// A head test must guard every path to the back edge.
+			// A tail test must take the back edge on true.
+			next := test.Succs[0]
+			if test == tail {
+				if next != head || cmp.X != inc {
+					continue
+				}
+			} else if len(next.Preds) != 1 || !next.Dominates(tail) {
+				continue
+			}
+			return b.loopLimit(cmp.Y)
+		}
+	}
+	return 0, false
+}
+
+func (b *body) loopLimit(v ssa.Value) (int, bool) {
+	if n, ok := staticIndex(v); ok {
+		return n, true
+	}
+	call, ok := v.(*ssa.Call)
+	if !ok || builtin(call) != "len" {
+		return 0, false
+	}
+	load, ok := call.Call.Args[0].(*ssa.UnOp)
+	if !ok || load.Op != token.MUL {
+		return 0, false
+	}
+	// planViews has seen every actor's stores to this descriptor.
+	r := b.views[load.X]
+	if r == nil || r.id >= 0 || r.element || r.array {
+		return 0, false
+	}
+	return r.high - r.low, true
+}
+
+// A repeated allocation needs a different storage proof. Keep only
+// operations that do not allocate backing storage or change its identity.
+func (b *body) repeatable(ins ssa.Instruction) bool {
+	switch x := ins.(type) {
+	case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.IndexAddr:
+		return true
+	case *ssa.BinOp, *ssa.Convert:
+		// Even a short loop can double a string on each trip.
+		t, ok := ins.(ssa.Value).Type().(*types.Basic)
+		return ok && t.Info()&(types.IsBoolean|types.IsInteger) != 0
+	case *ssa.UnOp:
+		return x.Op == token.MUL || x.Op == token.NOT || x.Op == token.SUB || x.Op == token.XOR
+	case *ssa.Store:
+		return scalar(x.Val.Type())
+	case *ssa.Phi:
+		return scalar(x.Type())
+	case *ssa.Call:
+		if builtin(x) == "len" || builtin(x) == "cap" {
+			return true
+		}
+		return b.end != 0 && (b.index[x] || method(x, b.fn.Params[0], "Choose") || method(x, b.fn.Params[0], "Step"))
+	}
+	return false
+}
+
+// Bound the whole body by the default model budget, even if it parks.
+// Multiply visit counts only for blocks inside each natural loop. This
+// accounts for nested loops without multiplying unrelated loops.
+func (b *body) checkLoops() {
+	if len(b.loops) == 0 {
+		return
+	}
+	const budget = 1 << 20
+	visits := map[*ssa.BasicBlock]int{}
+	for _, edge := range b.loops {
+		at := edge.tail.Instrs[len(edge.tail.Instrs)-1]
+		n, ok := edge.bound(b)
+		if !ok || n > budget-2 {
+			fail(b.fn, at, "need a bounded counting loop")
+		}
+		seen := map[*ssa.BasicBlock]bool{}
+		var visit func(*ssa.BasicBlock)
+		visit = func(block *ssa.BasicBlock) {
+			if seen[block] {
+				return
+			}
+			seen[block] = true
+			for _, ins := range block.Instrs {
+				if !b.repeatable(ins) {
+					fail(b.fn, ins, "unsupported operation in loop")
+				}
+			}
+			// Include the final test and a possible initial -1.
+			count := max(1, visits[block])
+			if count > budget/(n+2) {
+				fail(b.fn, at, "loop exceeds instruction budget")
+			}
+			visits[block] = count * (n + 2)
+			if block != edge.head {
+				for _, pred := range block.Preds {
+					visit(pred)
+				}
+			}
+		}
+		visit(edge.tail)
+	}
+	left := budget
+	for _, block := range b.blocks {
+		count := max(1, visits[block])
+		if len(block.Instrs) > left/count {
+			fail(b.fn, block.Instrs[0], "loop exceeds instruction budget")
+		}
+		left -= len(block.Instrs) * count
+	}
+}

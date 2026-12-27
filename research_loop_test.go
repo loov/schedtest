@@ -1,0 +1,50 @@
+package schedtest
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/loov/schedtest/internal/ssac"
+)
+
+func TestFixedLoopSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/loops"
+	pkg := studyPackage(t, dir)
+	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestUpdatesShared$", ".") })
+	for _, name := range []string{"word", "narrow", "slice", "nested", "pointer"} {
+		t.Run(name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(name), 2, 2, 1, 1) })
+	}
+	t.Run("branch", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("branch"), 11, 13, 3, 3) })
+	t.Run("updates", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("updates"), 71, 118, 52, 140) })
+	for _, name := range []string{"unlimited", "descending", "overBudget", "skipIncrement", "skipTest", "changing", "allocating", "wrapping", "growingText"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ssac.Fixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "control_test.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+	const slices = "internal/ssac/testdata/slices"
+	t.Run("BackEdge", func(t *testing.T) { checkFixedGraph(t, slices, studyPackage(t, slices).Func("BackEdge"), 3, 3, 1, 1) })
+}
+
+func TestFixedInlineSSA(t *testing.T) {
+	const dir = "internal/modeltest"
+	pkg := studyPackage(t, dir)
+	for _, tc := range []struct {
+		name                     string
+		states, steps, runs, all int
+	}{
+		{"TestNarrowIntegers", 1, 1, 1, 1},
+		{"TestLiveRegisters", 7, 8, 2, 2},
+		{"TestPhiMoves", 9, 13, 5, 5},
+		{"TestBranchResult", 11, 13, 3, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkFixedGraph(t, dir, pkg.Func(tc.name).AnonFuncs[0], tc.states, tc.steps, tc.runs, tc.all)
+		})
+	}
+	t.Run("TestInlineCheck", func(t *testing.T) {
+		const dir = "examples/race"
+		checkFixedGraph(t, dir, studyPackage(t, dir).Func("TestInlineCheck").AnonFuncs[0], 6, 8, 3, 4)
+	})
+}

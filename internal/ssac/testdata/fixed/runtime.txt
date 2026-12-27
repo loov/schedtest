@@ -15,3 +15,21 @@ func StudyEntry(m Machine[ModelState], s ModelState, id int) string {
 	}
 	return label
 }
+
+// An anonymous setup inside a test has no package-level Go name.
+// Resolve the original source site using the model's literal index.
+func StudyInline(cfg ModelConfig, source string, line int) (Machine[ModelState], error) {
+	pkg, _, err := scenarioPackage(source, nil)
+	if err != nil {
+		return Machine[ModelState]{}, err
+	}
+	root := inline(pkg, source, line, 1)
+	if root == nil || len(root.FreeVars) != 0 {
+		panic("expected a unique capture-free setup")
+	}
+	a, err := analyze(root, cfg)
+	if err != nil {
+		return Machine[ModelState]{}, err
+	}
+	return build(root, cfg.Mode, a, nil), nil
+}

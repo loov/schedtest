@@ -10,14 +10,7 @@ import (
 func TestFixedDeliverySSA(t *testing.T) {
 	const dir = "examples/channel"
 	fn := studyPackage(t, dir).Func("TestDelivery").AnonFuncs[0]
-	if _, err := analyze(fn, ModelConfig{}); err != nil {
-		t.Fatal(err)
-	}
-	code, err := ssac.Fixed(fn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkFixedStudy(t, dir, "delivery", code)
+	checkFixedGraph(t, dir, fn, 9, 12, 4, 6)
 }
 
 func TestFixedAssertionSSA(t *testing.T) {

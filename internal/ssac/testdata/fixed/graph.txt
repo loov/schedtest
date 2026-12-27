@@ -24,7 +24,7 @@ func TestCompiled(t *testing.T) {
 func TestCompare(t *testing.T) {
 	f := machineSSA()
 	for _, interpret := range []bool{false, true} {
-		m, err := (st.ModelConfig{Interpret: interpret}).Compile(setupSSA)
+		m, err := modelSSA(st.ModelConfig{Interpret: interpret})
 		if err != nil {
 			t.Fatal(err)
 		}

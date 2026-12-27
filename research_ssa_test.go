@@ -134,7 +134,13 @@ func checkFixedGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	code = fmt.Appendf(code, "\nvar setupSSA = %s\nconst statesSSA,stepsSSA,runsSSA,allSSA=%d,%d,%d,%d\n", fn.Name(), states, steps, runs, all)
+	if fn.Parent() == nil {
+		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return cfg.Compile(%s)}\n", fn.Name())
+	} else {
+		pos := fn.Prog.Fset.Position(fn.Pos())
+		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return st.StudyInline(cfg,%q,%d)}\n", pos.Filename, pos.Line)
+	}
+	code = fmt.Appendf(code, "const statesSSA,stepsSSA,runsSSA,allSSA=%d,%d,%d,%d\n", states, steps, runs, all)
 	body, err := os.ReadFile("internal/ssac/testdata/fixed/graph.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -272,7 +278,7 @@ func TestFixedSliceSSA(t *testing.T) {
 			checkFixedStudy(t, dir, tc.fixture, src)
 		})
 	}
-	for _, name := range []string{"Unbounded", "TooLarge", "Reinitialize", "ClearView", "BackEdge", "BadSecond", "MapField", "EscapeField", "SaveField", "DynamicLinks"} {
+	for _, name := range []string{"Unbounded", "TooLarge", "Reinitialize", "ClearView", "BadSecond", "MapField", "EscapeField", "SaveField", "DynamicLinks"} {
 		fn := pkg.Func(name)
 		file := filepath.Base(fn.Prog.Fset.Position(fn.Pos()).Filename)
 		if _, err := ssac.Fixed(fn); err == nil || !strings.Contains(err.Error(), file+":") {

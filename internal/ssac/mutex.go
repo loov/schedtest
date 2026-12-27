@@ -61,6 +61,14 @@ func (e *emitter) planMutexes(b *body) {
 			b.mutex[call] = op
 		}
 	}
+	if len(b.loops) != 0 {
+		for _, ins := range b.code {
+			if b.mutex[ins] != nil {
+				fail(b.fn, ins, "mutex in a cyclic actor")
+			}
+		}
+		return
+	}
 	exit := map[*ssa.BasicBlock]map[int]bool{}
 	// A single sequence per block makes the defer stack implicit
 	// in the program counter, even when a lock spans a pause.
