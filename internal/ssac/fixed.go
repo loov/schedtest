@@ -330,7 +330,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 				e.labels = append(e.labels, label)
 			}
 			b.end = len(e.labels)
-			e.groups = append(e.groups, b)
+			s.register(x.Pos(), b)
 		case method(x, fn.Params[0], "Invariant"):
 			b.site = site(fn, x.Pos())
 			b.suffix = strconv.Itoa(len(e.checks))

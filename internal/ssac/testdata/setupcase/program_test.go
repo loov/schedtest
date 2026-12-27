@@ -9,6 +9,7 @@ import (
 func TestSetupShared(t *testing.T) {
 	for name, setup := range map[string]func(*st.Scenario){
 		"Bindings": Bindings, "Branches": Branches, "Views": Views,
+		"DistinctViews": DistinctViews, "DistinctRecords": DistinctRecords,
 		"Rotate": Rotate, "Width": Width, "Nested": Nested, "Channels": Channels,
 	} {
 		t.Run(name, func(t *testing.T) {

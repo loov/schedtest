@@ -81,6 +81,10 @@ func TestFixedMutexPlanSSA(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if tc.name == "LoopCounter" {
+				// A loop over identical registrations needs one shared body.
+				code = append(code, "\nvar _ [3]frameSSA=worldSSA{}.Actors\n"...)
+			}
 			code = fmt.Appendf(code, "\ntype planStateSSA=%s\nfunc planSSA()st.Machine[planStateSSA]{m:=%s().Machine;%s;return m}\nconst statesSSA,stepsSSA=%d,%d\n", tc.state, tc.plan, tc.check, tc.states, tc.steps)
 			bin := studyBuild(t, mutexDir, code, maps.Clone(plans))
 			studyRun(t, mutexDir, bin, "-test.run=^TestPlanGraph$")

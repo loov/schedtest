@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 	"runtime"
 	"slices"
 
@@ -16,12 +17,13 @@ import (
 // in the search machine.
 type setup struct {
 	*emitter
-	values       map[ssa.Value]ssa.Value
-	views        setupViews
-	copies       map[ssa.Value][]*ssa.Const
-	channelSites []ssa.Instruction
-	budget       int
-	words        int64
+	values           map[ssa.Value]ssa.Value
+	views            setupViews
+	copies           map[ssa.Value][]*ssa.Const
+	channelSites     []ssa.Instruction
+	lastRegistration token.Pos
+	budget           int
+	words            int64
 }
 
 func (e *emitter) setup() {
@@ -56,6 +58,21 @@ func (e *emitter) setup() {
 	if len(e.groups) == 0 {
 		fail(fn, nil, "no actor")
 	}
+}
+
+// Consecutive registrations at one call site can share code and a
+// frame layout only if every capture names exactly the same storage.
+// Each actor still has its own frame, label and global actor index.
+func (s *setup) register(site token.Pos, b *body) {
+	if site.IsValid() && site == s.lastRegistration {
+		prev := s.groups[len(s.groups)-1]
+		if b.fn == prev.fn && maps.Equal(b.captures, prev.captures) && maps.Equal(b.records, prev.records) && maps.Equal(b.views, prev.views) {
+			prev.end = b.end
+			return
+		}
+	}
+	s.lastRegistration = site
+	s.groups = append(s.groups, b)
 }
 
 func (s *setup) value(at ssa.Instruction, v ssa.Value) ssa.Value {

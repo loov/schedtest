@@ -193,3 +193,30 @@ func Large(s *st.Scenario) {
 		s.Go("large", func(a *st.Actor) { data[0]++ })
 	}
 }
+
+// These actors differ only in which view they capture.
+func DistinctViews(s *st.Scenario) {
+	var data [2]int
+	data[1] = 1
+	for i := range 2 {
+		local := data[i : i+1]
+		s.Go("local", func(a *st.Actor) {
+			if local[0] != a.Index() {
+				a.Fatal("wrong view")
+			}
+		})
+	}
+}
+
+// Two captures of the same Go type can denote different records.
+func DistinctRecords(s *st.Scenario) {
+	for i := range 2 {
+		var item cell[int]
+		item.value = i
+		s.Go("item", func(a *st.Actor) {
+			if item.value != a.Index() {
+				a.Fatal("wrong record")
+			}
+		})
+	}
+}

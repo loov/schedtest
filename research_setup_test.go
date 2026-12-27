@@ -17,6 +17,8 @@ func TestFixedSetupSSA(t *testing.T) {
 		{"Bindings", 15, 32, 18, 24},
 		{"Branches", 35, 66, 33, 90},
 		{"Views", 3, 4, 2, 2},
+		{"DistinctViews", 3, 4, 2, 2},
+		{"DistinctRecords", 3, 4, 2, 2},
 		{"Channels", 24, 40, 17, 70},
 		{"Rotate", 1, 1, 1, 1},
 		{"Width", 1, 1, 1, 1},
