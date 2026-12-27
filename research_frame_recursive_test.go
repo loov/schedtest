@@ -14,6 +14,7 @@ func TestStudyRecursiveFrames(t *testing.T) {
 		{"structcase", "Trees", "twiceRec", 5, 5, 1, 1},
 		{"structcase", "SwapDepths", "swapDepth", 5, 5, 1, 1},
 		{"structcase", "DeepSum", "sumDepth", 18, 18, 1, 1},
+		{"structcase", "StackWrite", "sumDepth", 10, 13, 5, 5},
 		{"structcase", "GuardPrefix", "beforeGuard", 3, 3, 1, 1},
 		{"dynamic", "recursiveFrames", "nested", 10, 13, 4, 4},
 		{"dynamic", "handoffFrames", "receiveAt", 14, 23, 10, 18},
@@ -33,6 +34,8 @@ func TestStudyRecursiveFrames(t *testing.T) {
 			}
 			if tc.name == "Recursion" {
 				checkFixedStudy(t, dir, "stack", code)
+			} else if tc.name == "StackWrite" {
+				checkFixedStudy(t, dir, "stackwrite", code)
 			}
 			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 		})

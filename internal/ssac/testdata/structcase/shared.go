@@ -74,3 +74,12 @@ func DeepSum(s *st.Scenario) {
 		}
 	})
 }
+
+// The last add returns directly into a shared store. Its PC is the
+// same as the earlier add, which only modifies private registers.
+func StackWrite(s *st.Scenario) {
+	var x int
+	s.Go("caller", func(a *st.Actor) { x = sumDepth(a, 2) })
+	s.Go("writer", func(*st.Actor) { x = -1 })
+	s.Invariant(func() bool { return x == 0 || x == -1 || x == 3 })
+}
