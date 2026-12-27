@@ -67,6 +67,13 @@ func TestStudyBenchmarks(t *testing.T) {
 			{dir: "internal/ssac/testdata/slices", name: "Capture", fixed: true},
 		}
 	}
+	if os.Getenv("SCHEDTEST_STUDY_CALLS") != "" {
+		targets = nil
+		for _, name := range []string{"BranchCalls", "Recursion", "Closures"} {
+			targets = append(targets, studyTarget{dir: "internal/ssac/testdata/structcase", name: name, fixed: true})
+		}
+		targets = append(targets, studyTarget{dir: "internal/ssac/testdata/dynamic", name: "handoffFrames", fixed: true})
+	}
 	if os.Getenv("SCHEDTEST_STUDY_LOOPS") != "" {
 		targets = nil
 		for _, name := range []string{"word", "narrow", "helper", "pointer", "slice", "nested"} {
