@@ -341,6 +341,38 @@ The int32 change also affected other programs. Among six controls,
 Stream, Pop and Roles took 7%, 8% and 13% longer by median. The
 emitter keeps int for now.
 
+## Reader search cost
+
+The [reader series](reader-samples.csv) compares the interpreter
+(`ModelConfig{Interpret: true}`) with the typed snapshot machine
+(`machineSSA()`). Both use copied states. On tryBehindWriter each
+search visited 143 states in 310 steps. On fusedReadUnlock each
+visited 24 states in 35 steps. These scenarios have no schedgen plan
+in the comparison.
+
+| Search | Interpreter µs | Fixed µs | Ratio | Upper 95% | Interpreter → fixed bytes | Allocations |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| tryBehindWriter | 262.220 | 27.519 | 0.1054 | 0.1064 | 407,076 → 46,861 | 2,190 → 30 |
+| fusedReadUnlock | 27.131 | 3.614 | 0.1331 | 0.1342 | 43,920 → 7,436 | 288 → 24 |
+
+Time, bytes and allocations are medians per complete search. Benchstat
+reported p < 0.001 for each difference. The ratios use fixed time
+divided by interpreter time within each round and the
+[bootstrap procedure](#reproduction) from the plan comparison.
+The 80 samples used the benchmark code from de31d037 on
+linux/amd64, Go 1.27.5, AMD Ryzen 9 9950X3D2. The harness reversed
+the order of four binaries on alternate rounds. Each sample ran in a
+fresh process with one warmup search and a 100 ms benchmark target.
+Timing excludes compilation, process startup and the warmup.
+
+```sh
+out=$(mktemp -d)
+GOMAXPROCS=4 GOMEMLIMIT=4GiB SCHEDTEST_STUDY_READERS=1 \
+  SCHEDTEST_STUDY_BENCH="$out" taskset -c 8-11 go test -count=1 -v \
+  -timeout 15m -run '^TestStudyBenchmarks$' .
+benchstat "$out"/bench-*/{interpret,fixed}.txt
+```
+
 ## Reproduction
 
 The [584 samples](mutex-samples.csv) come from linux/amd64, Go 1.27.5,
@@ -359,7 +391,7 @@ variants over 12 rounds at 100 ms. Compare within each series.
 
 ```sh
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
-tests='^TestFixed(Assertion|Condition|Delivery|Mutex|RWMutex|SetupLock|SetupHelper|TryLock).*SSA$'
+tests='^TestFixed(Assertion|Condition|Delivery|Mutex|RWMutex|ReaderOwner|SetupLock|SetupHelper|TryLock).*SSA$'
 go test -count=1 -run "$tests" .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 GOARCH=386 go test -count=1 -run "$tests" .
