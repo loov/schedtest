@@ -21,22 +21,24 @@ func TestFixedLaneAliasSSA(t *testing.T) {
 			}
 		})
 	}
-	body, err := os.ReadFile("internal/ssac/testdata/fixed/lanes.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	check := func(t *testing.T, dir string, fn *ssa.Function, states, steps, reduced, edges int) {
-		path := filepath.Join(t.TempDir(), "lanes.go")
-		studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
-		code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", states, steps, reduced, edges)
-		runFixedStudy(t, dir, path, code, true)
-	}
 	for _, name := range []string{"IndirectIndex", "CopiedSlot"} {
-		t.Run(name, func(t *testing.T) { check(t, laneDir, pkg.Func(name), 35, 60, 20, 30) })
+		t.Run(name, func(t *testing.T) { checkFixedLanePartitions(t, laneDir, pkg.Func(name), 35, 60, 20, 30) })
 	}
 	const model = "internal/modeltest"
 	indices := studyPackage(t, model).Func("TestLanesIndexUses").AnonFuncs
 	for name, i := range map[string]int{"SlotByPointer": 31, "SlotByStruct": 34} {
-		t.Run(name, func(t *testing.T) { check(t, model, indices[i], 18, 28, 10, 14) })
+		t.Run(name, func(t *testing.T) { checkFixedLanePartitions(t, model, indices[i], 18, 28, 10, 14) })
 	}
+}
+
+func checkFixedLanePartitions(t *testing.T, dir string, fn *ssa.Function, states, steps, reduced, edges int) {
+	t.Helper()
+	body, err := os.ReadFile("internal/ssac/testdata/fixed/lanes.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "lanes.go")
+	studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
+	code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", states, steps, reduced, edges)
+	runFixedStudy(t, dir, path, code, true)
 }

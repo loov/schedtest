@@ -771,6 +771,9 @@ func (e *emitter) lower(b *body) {
 		if id, ok := b.own[v]; ok {
 			return fmt.Sprintf("row.Slot%d", id)
 		}
+		if id, ok := b.observer.peer[v]; ok && !store {
+			return fmt.Sprintf("s.Actors%s[%d-c.Actor].Slot%d", b.suffix, b.first+1, id)
+		}
 		if pos, ok := b.observer.addresses[v]; ok && !store {
 			return fmt.Sprintf("s.Actors%s[%d].Slot%d", e.lanes.workers.suffix, pos.row, pos.slot)
 		}

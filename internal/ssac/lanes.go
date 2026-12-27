@@ -226,9 +226,9 @@ func (s *setup) planLanes() {
 	s.packLanes(ids)
 }
 
-// No other use may expose the actor number, access another lane,
-// retain an element pointer, or rebind a column. Resolve the validated
-// addresses directly on resume, even when the RHS parks at Choose.
+// No other use may expose the actor number, retain an element pointer,
+// or rebind a column. Resolve the validated addresses directly on
+// resume, even when the RHS parks at Choose.
 func (s *setup) bindLanes(index *ssa.FreeVar) {
 	l, b := s.lanes, s.lanes.workers
 	b.laneMutex = map[ssa.Instruction]bool{}
@@ -270,6 +270,12 @@ func (s *setup) bindLanes(index *ssa.FreeVar) {
 			switch x := ins.(type) {
 			case *ssa.IndexAddr:
 				id, col := columns[x.X]
+				if col && s.arrays[id] == nil && l.peerRead(x, indices, func(op *ssa.BinOp) { b.omit[op] = true }) {
+					l.bindPeer(x, id)
+					used[id] = true
+					b.omit[x] = true
+					continue
+				}
 				if !col || !indices[x.Index] {
 					fail(b.fn, x, "need direct own-lane index")
 				}
@@ -416,6 +422,9 @@ func (s *setup) packLanes(removed map[int]bool) {
 			continue
 		}
 		b.own[v] = cols[id].slot
+	}
+	for v, id := range b.observer.peer {
+		b.observer.peer[v] = cols[id].slot
 	}
 	next := make([]int, len(s.types))
 	var shared []types.Type

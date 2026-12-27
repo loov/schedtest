@@ -12,10 +12,50 @@ import (
 type laneObserver struct {
 	columns   map[ssa.Value]int
 	addresses map[ssa.Value]lanePosition
+	peer      map[ssa.Value]int
 	rows      uint64
 }
 
 type lanePosition struct{ slot, row int }
+
+// With two workers a swap preserves both the own and the opposite
+// subscript. A peer can read but cannot write the slot, so a change
+// still belongs to exactly one row in the rollback journal.
+func (l *laneGroup) peerRead(x *ssa.IndexAddr, index map[ssa.Value]bool, omit func(*ssa.BinOp)) bool {
+	if l.inferred || l.n != 2 {
+		return false
+	}
+	load, ok := onlyUser(x).(*ssa.UnOp)
+	if !ok || load.Op != token.MUL {
+		return false
+	}
+	sub, ok := x.Index.(*ssa.BinOp)
+	if !ok || onlyUser(sub) != x {
+		return false
+	}
+	switch {
+	case sub.Op == token.SUB && laneConstant(sub.X, 1) && index[sub.Y]:
+	case sub.Op == token.XOR && index[sub.X] && laneConstant(sub.Y, 1):
+	case sub.Op == token.REM && afterIndex(sub.X, index) && laneConstant(sub.Y, 2):
+		add := sub.X.(*ssa.BinOp)
+		if onlyUser(add) != sub {
+			return false
+		}
+		omit(add)
+	default:
+		return false
+	}
+	omit(sub)
+	return true
+}
+
+func (l *laneGroup) bindPeer(x *ssa.IndexAddr, id int) {
+	l.observed = true
+	if l.workers.observer.peer == nil {
+		l.workers.observer.peer = map[ssa.Value]int{}
+	}
+	l.workers.observer.peer[x] = id
+}
 
 func (s *setup) bindLaneObserver(b *body, cols map[int]lanePosition) {
 	l := s.lanes
@@ -79,6 +119,9 @@ func (e *emitter) laneAccess() {
 	e.byGroup("id", func(b *body) {
 		if b == l.workers {
 			e.line("a.Write|=uint64(1)<<uint(id-%d+%d)", l.first, len(e.types))
+			if len(b.observer.peer) != 0 {
+				e.line("a.Read|=uint64(1)<<uint(%d-id+%d)", l.first+1, len(e.types))
+			}
 		} else if b.observer.rows != 0 {
 			e.line("a.Read|=%d", b.observer.rows<<len(e.types))
 		}
