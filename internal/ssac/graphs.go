@@ -39,6 +39,13 @@ func (e *emitter) node(t types.Type) bool {
 	return true
 }
 
+// Only setup cells hold packed roots. Captured view descriptors
+// follow the register convention and are moved separately.
+func (e *emitter) nodeRoot(id int) bool {
+	p, ok := e.types[id].(*types.Pointer)
+	return id < len(e.fields) && ok && e.nodeIndex(p.Elem()) >= 0
+}
+
 func (e *emitter) nodeIndex(t types.Type) int {
 	return slices.IndexFunc(e.nodes, func(n *types.Named) bool { return types.Identical(n, t) })
 }

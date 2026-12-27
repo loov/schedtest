@@ -94,3 +94,36 @@ func SaveField(s *st.Scenario) {
 		*q++
 	})
 }
+
+// Push can publish a stale head. The suspended writer's new node
+// must retain its predecessor even after another writer replaces it.
+func Push(s *st.Scenario) {
+	var head *node
+	var sum int
+	s.Group("writer", 2, func(a *st.Actor) {
+		n := a.Choose("value", 2)
+		p := &node{value: n + 1, next: head}
+		a.Step("publish")
+		head = p
+		a.Step("add")
+		head.value += 3
+		sum += p.value
+	})
+	s.Invariant(func() bool { return sum <= 16 })
+}
+
+// Drop removes the last root of a cycle and reads the cleared cell
+// after the next scheduling point.
+func Drop(s *st.Scenario) {
+	var head *node
+	var empty [1]bool
+	s.Go("owner", func(a *st.Actor) {
+		p := new(node)
+		p.next = p
+		head = p
+		a.Step("clear")
+		head = nil
+		a.Step("read")
+		empty[0] = head == nil
+	})
+}

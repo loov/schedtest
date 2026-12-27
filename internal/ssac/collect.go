@@ -137,7 +137,10 @@ func (e *emitter) collect(l *layout, saved []ssa.Value, names map[ssa.Value]stri
 	if len(nodes) > 0 {
 		e.graphCollector(nodes)
 		for i, t := range e.types {
-			if slices.ContainsFunc(nodes, func(n *backing) bool { return pointsInto(t, n.elem) }) {
+			if e.nodeRoot(i) {
+				mask |= uint64(1) << i
+				e.line("edge(&s.W%d)", i)
+			} else if slices.ContainsFunc(nodes, func(n *backing) bool { return pointsInto(t, n.elem) }) {
 				mask |= uint64(1) << i
 				e.line("for i:=range s.W%d {edge(&s.W%d[i])}", i, i)
 			}

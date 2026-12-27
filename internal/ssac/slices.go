@@ -132,7 +132,9 @@ func (e *emitter) layout(b *body) *layout {
 					l.refs[x] = r.targets
 				}
 			} else if ptr, ok := x.Type().(*types.Pointer); ok && e.edges {
-				source(x.X)
+				if id, captured := b.captures[x.X]; !captured || !e.nodeRoot(id) {
+					source(x.X)
+				}
 				l.refs[x] = e.targets(ptr.Elem())
 			}
 		case *ssa.Alloc:

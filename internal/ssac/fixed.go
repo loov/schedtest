@@ -136,6 +136,14 @@ func (e *emitter) setup() {
 			t := x.Type().(*types.Pointer).Elem()
 			switch t := t.(type) {
 			case *types.Pointer:
+				// A zero-initialized node root uses the same packed
+				// representation as an element of an array of roots.
+				if e.node(t.Elem()) {
+					e.edges = true
+					e.fields[x] = len(e.types)
+					e.types = append(e.types, t)
+					continue
+				}
 				if e.element(t.Elem()) {
 					continue
 				}
