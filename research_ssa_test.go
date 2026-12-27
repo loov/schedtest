@@ -79,6 +79,11 @@ func studyBuild(t *testing.T, dir string, src []byte, extra map[string]string) s
 	bin := filepath.Join(tmp, "study.test")
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-c", "-overlay="+overlay, "-o", bin, ".")
 	cmd.Dir = dir
+	if os.Getenv("SCHEDTEST_STUDY_COLD") != "" {
+		// Isolate each child build. The host already loaded the SSA and
+		// can otherwise warm much of the cache before timing starts.
+		cmd.Env = append(cmd.Environ(), "GOCACHE="+filepath.Join(tmp, "cache"))
+	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s\n%s", err, out, src)
 	}
