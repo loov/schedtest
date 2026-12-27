@@ -85,6 +85,53 @@ Collection can move an array while the pointer is in the helper or
 after it has returned. An unproven address, including a nil alternative
 or a pointer to a private scalar cell, still prevents compilation.
 
+[Publication tests](../../research_publish_result_test.go) follow
+returned addresses into shared variables and pointer arrays. When the
+return selects between two local allocations the compiler reserves
+space for both sites. The collector follows only the selected backing
+through a saved pointer.
+
+[Bounds tests](../../research_element_test.go) check the fault type,
+source and value for a negative index, a large unsigned index, a
+shortened slice and a scaled choice. Inlining preserves the runtime
+type of a constant index even on an untaken branch. The compiler
+omits checks for proven ranges. An actor index that could fault while
+a defer needs to run still requires unwind support.
+
+## Explicit caller frames
+
+The [frame study](../../research_frame_test.go) selects a direct helper
+by its SSA function. It uses the same expanded graph for liveness and
+effects. The [generated caller frame](../../internal/ssac/continuation.go)
+keeps the return block and live caller operands separately from the
+helper's temporaries. Movable references stay in the shared roots so
+collection can update them. Each return supplies its result to a common
+switch that resumes the selected caller.
+
+FramedCalls calls the same helper twice. The second call must preserve
+the first result and the caller's original choice. Both the explicit
+and inline forms match the model over 29 states excluding entry, 36
+transitions and eight schedules. The study also checks a loop, both
+append branches in ReturnElement, relocation in ReturnMoved and a panic
+after suspension. A missing target fails the build.
+
+The [allocation check](../../research_transition_test.go) uses the
+same discovery and 25 measured passes as the [transition study](results.md#do-transitions-allocate).
+With Go 1.27.5 on Linux both layouts took zero allocations per measured
+pass. The explicit frame made every key larger. Sizes include padding.
+
+| Scenario | Steps | Inline amd64 bytes | Explicit amd64 bytes | Inline 386 bytes | Explicit 386 bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FramedCalls | 36 | 64 | 88 | 32 | 44 |
+| ReturnElement | 4 | 72 | 88 | 40 | 52 |
+| ReturnMoved | 36 | 144 | 160 | 80 | 88 |
+
+Only the study requests an explicit frame. It handles one level of
+direct calls returning a scalar or an element pointer. The compiler
+still emits distinct helper blocks for each invocation. Sharing those
+blocks, a variable-depth stack and general heap storage remain open.
+Ordinary `RunTest` uses the inline path.
+
 ## Returning a record
 
 In the [readCursor mutation](../../internal/modeltest/mutation_test.go),
@@ -199,8 +246,10 @@ not affect these scenarios. The [harness](../../research_bench_test.go)
 builds separate executables for the variants from the same fixtures.
 
 ```sh
-tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|RebindElement|Panic|Loop)?SSA$'
+tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?SSA$'
 go test -count=1 -run "$tests" .
+go test -count=1 -run '^TestStudyExplicitFrames$' .
+SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyFrameAllocs$' .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .
 export SCHEDTEST_STUDY_BENCH="$(mktemp -d)"

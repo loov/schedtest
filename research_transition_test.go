@@ -13,10 +13,6 @@ func TestStudyTransitionAllocs(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_ALLOCS") == "" {
 		t.Skip("set SCHEDTEST_STUDY_ALLOCS to measure compiled transitions")
 	}
-	body, err := os.ReadFile("internal/ssac/testdata/fixed/transitions.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, tc := range []struct {
 		pkg, setup string
 		steps      int
@@ -34,28 +30,69 @@ func TestStudyTransitionAllocs(t *testing.T) {
 		{"progress", "Responses", 2},
 	} {
 		t.Run(tc.setup, func(t *testing.T) {
-			dir := "internal/ssac/testdata/" + tc.pkg
-			fn := studyPackage(t, dir).Func(tc.setup)
+			fn := studyPackage(t, "internal/ssac/testdata/"+tc.pkg).Func(tc.setup)
 			code, err := studyFixed(fn)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(fn.Params) == 1 {
-				code = append(code, "\nfunc initialSSA()(st.Machine[worldSSA],error){return machineSSA(),nil}\n"...)
-			} else {
-				code = append(code, "\nfunc initialSSA()(st.Machine[worldSSA],error){return machineSSA(&input{Count:1,Limit:100})}\n"...)
-			}
-			code = fmt.Appendf(code, "const stepsSSA=%d\n", tc.steps)
-			tmp := filepath.Join(t.TempDir(), "transitions.go")
-			studyWrite(t, tmp, append([]byte("package "+tc.pkg+"\n"), body...))
-			dest, err := filepath.Abs(filepath.Join(dir, "transitions_ssa_test.go"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			over := map[string]string{dest: tmp}
-			guardRunners(t, over)
-			bin := studyBuild(t, dir, code, over)
-			t.Log(studyRun(t, dir, bin, "-test.run=^TestTransitions$", "-test.v"))
+			checkStudyAllocs(t, tc.pkg, code, len(fn.Params), tc.steps)
 		})
 	}
+}
+
+// Measure the same graph with both layouts. The extra return block
+// and saved registers may increase key size, even without allocation.
+func TestStudyFrameAllocs(t *testing.T) {
+	if os.Getenv("SCHEDTEST_STUDY_ALLOCS") == "" {
+		t.Skip("set SCHEDTEST_STUDY_ALLOCS to compare caller frames")
+	}
+	pkg := studyPackage(t, "internal/ssac/testdata/structcase")
+	for _, tc := range []struct {
+		name, helper string
+		steps        int
+	}{
+		{"FramedCalls", "pick", 36},
+		{"ReturnElement", "pausedElement", 4},
+		{"ReturnMoved", "pausedElement", 36},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := pkg.Func(tc.name)
+			t.Run("inline", func(t *testing.T) {
+				src, err := studyFixed(fn)
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkStudyAllocs(t, "structcase", src, len(fn.Params), tc.steps)
+			})
+			t.Run("explicit", func(t *testing.T) {
+				src := frameCode(t, fn, pkg.Func(tc.helper))
+				checkStudyAllocs(t, "structcase", src, len(fn.Params), tc.steps)
+			})
+		})
+	}
+}
+
+func checkStudyAllocs(t *testing.T, pkg string, code []byte, params, steps int) {
+	t.Helper()
+	dir := "internal/ssac/testdata/" + pkg
+	body, err := os.ReadFile("internal/ssac/testdata/fixed/transitions.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if params == 1 {
+		code = append(code, "\nfunc initialSSA()(st.Machine[worldSSA],error){return machineSSA(),nil}\n"...)
+	} else {
+		code = append(code, "\nfunc initialSSA()(st.Machine[worldSSA],error){return machineSSA(&input{Count:1,Limit:100})}\n"...)
+	}
+	code = fmt.Appendf(code, "const stepsSSA=%d\n", steps)
+	tmp := filepath.Join(t.TempDir(), "transitions.go")
+	studyWrite(t, tmp, append([]byte("package "+pkg+"\n"), body...))
+	dest, err := filepath.Abs(filepath.Join(dir, "transitions_ssa_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	over := map[string]string{dest: tmp}
+	guardRunners(t, over)
+	bin := studyBuild(t, dir, code, over)
+	t.Log(studyRun(t, dir, bin, "-test.run=^TestTransitions$", "-test.v"))
 }
