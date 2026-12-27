@@ -13,6 +13,7 @@ func TestFixedWaitGroupSSA(t *testing.T) {
 		name                     string
 		states, steps, runs, all int
 	}{
+		{"Retry", 37, 72, 36, 164},
 		{"Join", 20, 40, 21, 60},
 		{"Order", 7, 9, 3, 3},
 		{"Zero", 3, 3, 1, 1},
@@ -20,7 +21,7 @@ func TestFixedWaitGroupSSA(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all) })
 	}
 	t.Run("Blocked", func(t *testing.T) { compareFixedStudy(t, dir, "waitgroup", fixedWithModel(t, pkg.Func("Blocked"))) })
-	for _, name := range []string{"Extra", "Duplicate", "Underflow", "Overflow", "Add", "Indirect", "Repeated", "DeferredWait"} {
+	for _, name := range []string{"LoopDefer", "NoProgress", "Spin", "Extra", "Duplicate", "Underflow", "Overflow", "Add", "Indirect", "Repeated", "DeferredWait"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

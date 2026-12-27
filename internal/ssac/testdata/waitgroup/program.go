@@ -108,3 +108,72 @@ func DeferredWait(s *st.Scenario) {
 	var wg sync.WaitGroup
 	s.Go("wait", func(*st.Actor) { defer wg.Wait() })
 }
+
+func retry(n *atomic.Int32) {
+	for {
+		v := n.Load()
+		if n.CompareAndSwap(v, v+1) {
+			return
+		}
+	}
+}
+
+func Retry(s *st.Scenario) {
+	var wg counter
+	var n atomic.Int32
+	wg.Add(2)
+	s.Group("work", 2, func(*st.Actor) {
+		defer wg.Done()
+		retry(&n)
+	})
+	s.Go("join", func(*st.Actor) {
+		wg.Wait()
+		if n.Load() != 2 {
+			panic("lost update")
+		}
+	})
+}
+
+func LoopDefer(s *st.Scenario) {
+	var wg counter
+	var n atomic.Int32
+	wg.Add(1)
+	s.Go("work", func(*st.Actor) {
+		for {
+			defer wg.Done()
+			v := n.Load()
+			if n.CompareAndSwap(v, v+1) {
+				return
+			}
+		}
+	})
+}
+
+func NoProgress(s *st.Scenario) {
+	var n atomic.Int32
+	s.Go("work", func(*st.Actor) {
+		for {
+			v := n.Load()
+			n.Store(v + 1)
+			if n.CompareAndSwap(v, v+2) {
+				return
+			}
+		}
+	})
+}
+
+func Spin(s *st.Scenario) {
+	var n atomic.Int32
+	var skip bool
+	s.Go("work", func(*st.Actor) {
+		for {
+			if skip {
+				continue
+			}
+			v := n.Load()
+			if n.CompareAndSwap(v, v+1) {
+				return
+			}
+		}
+	})
+}

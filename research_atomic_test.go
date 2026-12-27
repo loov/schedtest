@@ -55,7 +55,7 @@ func TestFixedAtomicModelSSA(t *testing.T) {
 		code := fixedWithModel(t, pkg.Func("TestNativeProjection").AnonFuncs[0])
 		compareFixedStudy(t, dir, "atomicprojection", code)
 	})
-	for _, name := range []string{"publish", "reuse"} {
+	for _, name := range []string{"publish", "reuse", "increment"} {
 		t.Run(name, func(t *testing.T) {
 			code, err := boundaryCode(pkg.Func(name))
 			if err != nil {

@@ -7,7 +7,7 @@ import (
 )
 
 func TestShared(t *testing.T) {
-	for _, setup := range []func(*st.Scenario){Join, Order, Zero} {
+	for _, setup := range []func(*st.Scenario){Join, Order, Zero, Retry} {
 		m, err := (st.ModelConfig{SharedMemory: true}).Compile(setup)
 		if err != nil {
 			t.Fatal(err)

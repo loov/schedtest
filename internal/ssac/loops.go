@@ -127,7 +127,61 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 	return false
 }
 
-// Bound the whole body by the default model budget, even if it parks.
+// A failed compare-and-swap can retry without a counting induction
+// variable. Both the load and the swap park on every trip. Require a
+// single natural loop with a read-only retry path and an immediate
+// exit on success. A failure then requires another actor's write.
+func (edge backEdge) retry(b *body, loop map[*ssa.BasicBlock]bool) bool {
+	if b.end == 0 || len(b.loops) != 1 || !edge.head.Dominates(edge.tail) {
+		return false
+	}
+	head := edge.to
+	if len(head.Instrs) == 0 || len(head.Succs) != 2 || loop[head.Succs[0]] || !loop[head.Succs[1]] {
+		return false
+	}
+	branch, ok := head.Instrs[len(head.Instrs)-1].(*ssa.If)
+	if !ok {
+		return false
+	}
+	cas, ok := branch.Cond.(*ssa.Call)
+	if !ok {
+		return false
+	}
+	op := b.atomic[cas]
+	if op == nil || op.kind != "CompareAndSwap" {
+		return false
+	}
+	load, ok := cas.Call.Args[1].(*ssa.Call)
+	if !ok {
+		return false
+	}
+	read := b.atomic[load]
+	if read == nil || read.kind != "Load" || read.field != op.field {
+		return false
+	}
+	var loaded, swapped bool
+	for block := range loop {
+		for _, ins := range block.Instrs {
+			switch ins.(type) {
+			case *ssa.BinOp, *ssa.Convert, *ssa.UnOp, *ssa.If, *ssa.Jump, *ssa.Phi:
+			case *ssa.Call:
+				switch {
+				case block == head && ins == load:
+					loaded = true
+				case block == head && ins == cas:
+					swapped = true
+				default:
+					return false
+				}
+			default:
+				return false
+			}
+		}
+	}
+	return loaded && swapped
+}
+
+// Bound the work between suspensions by the default model budget.
 // Multiply visit counts only for blocks inside each natural loop. This
 // accounts for nested loops without multiplying unrelated loops.
 func (b *body) checkLoops() {
@@ -139,9 +193,6 @@ func (b *body) checkLoops() {
 	for _, edge := range b.loops {
 		at := edge.tail.Instrs[len(edge.tail.Instrs)-1]
 		n, ok := edge.bound(b)
-		if !ok || n > budget-2 {
-			fail(b.fn, at, "need a bounded counting loop")
-		}
 		seen := map[*ssa.BasicBlock]bool{}
 		var visit func(*ssa.BasicBlock)
 		visit = func(block *ssa.BasicBlock) {
@@ -154,12 +205,6 @@ func (b *body) checkLoops() {
 					fail(b.fn, ins, "unsupported operation in loop")
 				}
 			}
-			// Include the final test and a possible initial -1.
-			count := max(1, visits[block])
-			if count > budget/(n+2) {
-				fail(b.fn, at, "loop exceeds instruction budget")
-			}
-			visits[block] = count * (n + 2)
 			if block != edge.to {
 				for _, pred := range block.Preds {
 					visit(pred)
@@ -167,6 +212,24 @@ func (b *body) checkLoops() {
 			}
 		}
 		visit(edge.from)
+		if !ok {
+			if !edge.retry(b, seen) {
+				fail(b.fn, at, "need a bounded counting loop or atomic retry")
+			}
+			// One resume can span the tail and the next header at most.
+			n = 0
+		}
+		if n > budget-2 {
+			fail(b.fn, at, "loop exceeds instruction budget")
+		}
+		for block := range seen {
+			// Include the final test and a possible initial -1.
+			count := max(1, visits[block])
+			if count > budget/(n+2) {
+				fail(b.fn, at, "loop exceeds instruction budget")
+			}
+			visits[block] = count * (n + 2)
+		}
 	}
 	left := budget
 	for _, block := range b.blocks {
