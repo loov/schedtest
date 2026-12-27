@@ -399,6 +399,11 @@ func (b *body) closeAfterAtomic(call ssa.Instruction, ch *channel) bool {
 			active = active && acted[pred]
 		}
 		for _, ins := range block.Instrs {
+			// Inlined results copy a value. The operations producing
+			// it already appear in the expanded blocks.
+			if v, ok := ins.(ssa.Value); b.omit[ins] || b.assertions[ins] != nil || ok && b.results[v] != nil {
+				continue
+			}
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.BinOp, *ssa.MakeInterface, *ssa.Panic, *ssa.Return:
 			case *ssa.UnOp:

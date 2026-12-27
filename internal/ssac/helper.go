@@ -134,8 +134,8 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		} else if c := p.closures[x.Call.Value]; c != nil {
 			fn = c.Fn.(*ssa.Function)
 		}
-		_, probe := p.bound[x.Call.Value].(*ssa.MakeClosure)
-		if fn != nil && (probe || p.helper(x, fn)) {
+		_, boundClosure := p.bound[x.Call.Value].(*ssa.MakeClosure)
+		if fn != nil && (boundClosure && fn.Synthetic != "" || p.helper(x, fn)) {
 			p.inline(x, fn)
 			return
 		}
@@ -394,6 +394,19 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			p.recordPanic(&c, subst(box.X))
 			p.emit(&c)
 			return
+		case *ssa.Select:
+			if x.Blocking {
+				fail(fn, x, "need a select with default in helper")
+			}
+			// Operand substitution rewrites the channel and send value
+			// inside each state. Never change the callee's SSA.
+			c := *x
+			c.States = make([]*ssa.SelectState, len(x.States))
+			for i, state := range x.States {
+				s := *state
+				c.States[i] = &s
+			}
+			copyIns = &c
 		case *ssa.Send:
 			c := *x
 			copyIns = &c
@@ -432,7 +445,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 				return
 			}
 			id, captured := p.captures[args[x.X]]
-			if !(captured && p.e.conditions[id] != nil) && !scalar(x.Type()) && !channelTuple(x) && !signalReceive(x) && p.locals[args[x.X]] == nil {
+			if !(captured && (p.e.conditions[id] != nil || p.e.channels[id] != nil)) && !scalar(x.Type()) && !channelTuple(x) && !signalReceive(x) && p.locals[args[x.X]] == nil {
 				fail(fn, x, "unsupported helper load")
 			}
 			c := *x

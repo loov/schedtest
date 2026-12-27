@@ -54,7 +54,7 @@ func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
 			s.bindValue(p, f)
 			continue
 		}
-		if c, ok := arg.(*ssa.MakeClosure); ok && s.boundProbe(c) {
+		if c, ok := arg.(*ssa.MakeClosure); ok && (s.boundProbe(c) || s.capturedCallback(c)) {
 			s.bindValue(p, c)
 			continue
 		}
@@ -68,6 +68,24 @@ func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
 	s.run(fn)
 	s.helpers = s.helpers[:len(s.helpers)-1]
 	s.values, s.boundCells = values, cells
+	return true
+}
+
+// A setup callback can outlive its registration. Only bind addresses
+// that the actor can still read and write in the machine snapshot.
+func (s *setup) capturedCallback(c *ssa.MakeClosure) bool {
+	fn, ok := c.Fn.(*ssa.Function)
+	if !ok || fn.Parent() == nil || fn.Pkg != s.root.Pkg || fn.Synthetic != "" ||
+		len(fn.Blocks) == 0 || fn.Signature.Recv() != nil || fn.Signature.Variadic() ||
+		len(fn.FreeVars) != len(c.Bindings) || s.intrinsic(fn) {
+		return false
+	}
+	for _, v := range c.Bindings {
+		id, ok := s.fields[v]
+		if !ok || !(scalar(s.types[id]) || atomicScalar(s.types[id]) != nil || s.channels[id] != nil) {
+			return false
+		}
+	}
 	return true
 }
 

@@ -194,8 +194,9 @@ func (s *setup) captureBinding(b *body, free *ssa.FreeVar, target ssa.Value) {
 			}
 			b.bound[load] = target
 			if c, ok := target.(*ssa.MakeClosure); ok {
-				recv := c.Bindings[0]
-				b.captures[recv] = s.fields[recv]
+				for _, v := range c.Bindings {
+					b.captures[v] = s.fields[v]
+				}
 			}
 		default:
 			if r := s.records[target]; r != nil {

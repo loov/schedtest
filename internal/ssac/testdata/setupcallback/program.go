@@ -89,3 +89,42 @@ func Dynamic(s *st.Scenario) { register(s, current) }
 func Nil(s *st.Scenario) { register(s, nil) }
 
 func Foreign(s *st.Scenario) { register(s, hex.EncodedLen) }
+
+func CapturedLoop(s *st.Scenario) {
+	for i := range 2 {
+		width := i
+		relay(s, func(n int) int { return n + width }, i)
+	}
+}
+
+func UnknownCapture(s *st.Scenario) {
+	width := []int{1}
+	register(s, func(n int) int { return n + width[0] })
+}
+
+func poll(ch chan int) int {
+	select {
+	case <-ch:
+		return 0
+	default:
+		return 1
+	}
+}
+
+// Both polls inline the same select, each with a different capture.
+func PollTwice(s *st.Scenario) {
+	left, right := make(chan int), make(chan int)
+	register(s, func(n int) int { return n + poll(left) + poll(right) })
+}
+
+func Blocking(s *st.Scenario) {
+	left, right := make(chan int), make(chan int)
+	register(s, func(n int) int {
+		select {
+		case <-left:
+			return n
+		case <-right:
+			return n + 1
+		}
+	})
+}
