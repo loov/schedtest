@@ -145,10 +145,11 @@ These are reference counts for the existing model on linux/amd64.
 Compile each setup with the default ModelConfig and with Interpret.
 Both gave the same States, Steps and Runs under default options and
 the same Runs under Exhaustive. The last column repeats the exhaustive
-search with SharedMemory. The typed emitter matches the first two
-rows. The third needs a choice of reader when releasing a
-[setup lock](#locks-acquired-in-setup). The last two pass a bound
-method to a setup helper.
+search with SharedMemory. The typed emitter matches the default graph
+and exhaustive count in all five rows. The third needs a choice of
+reader when releasing a [setup lock](#locks-acquired-in-setup).
+The last two pass a bound method to a
+[setup helper](setup.md#registering-actors-through-helpers).
 
 | Setup | States | Steps | Runs | Exhaustive | SharedMemory exhaustive |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -168,11 +169,11 @@ also replays a writer announcing itself between two read locks by
 one actor. The second read blocks behind the writer, which in turn
 needs the first read lock released.
 
-The compiler tracks the minimum read depth on incoming paths, so a
-deferred RUnlock requires a matching RLock on each path. The current
-subset excludes releases of another actor's lock, RWMutex as a
-condition locker and symmetric lanes. Renumbering workers would also
-have to update any announced writer ID.
+The compiler tracks the minimum read depth on incoming paths. Each
+release must match a local acquisition or the single acquisition
+in setup. The current subset excludes RWMutex as a condition locker
+and symmetric lanes. Renumbering workers would also have to update
+announced writer IDs and reader ownership.
 
 ## Locks acquired in setup
 
@@ -183,8 +184,8 @@ or with a defer. The compiler checks that only one actor can do so,
 and that no path reaching that release has already released it.
 An actor can still take and release its own locks.
 
-The [agreement tests](../../research_setuplock_test.go) cover 198
-exhaustive schedules including the single release in
+The first eight [agreement cases](../../research_setuplock_test.go)
+cover 198 exhaustive schedules including the single release in
 [rwmutex.Setup](../../research_rwmutex_test.go). In TestAnnouncedWriter,
 the actor releasing a setup read lock can take another read lock
 first. It releases its own lock before the one from setup. In the
@@ -193,12 +194,25 @@ actor releasing the setup write lock still holds the writer mutex.
 
 The model tracks holders when a package declares a lock order.
 In tryBehindWriter, another actor can hold a read lock at the time
-of the setup release. The model then offers a choice of reader.
-The compiler rejects this combination because a count cannot tell
-which reader the actor released. It also rejects a tracked setup
-release that might need a pause before it when no try-lock enables
-the ordinary release gates. Symmetric lanes remain unsupported
-with locks acquired in setup.
+of the setup release. If the releasing actor has no read lock of
+its own and the total exceeds one, the model offers a choice of
+reader. This can happen even after an earlier pause at the same
+RUnlock. The [compiled snapshot](../../internal/ssac/reader.go)
+keeps the two pauses distinct and records the read depth per actor
+only for locks that need it.
+
+The [owner tests](../../internal/ssac/testdata/readerowner/program_test.go)
+let another reader enter while the release waits. Each current
+holder supplies one choice in actor order, regardless of its depth.
+The setup lock and any locks left held by finished actors supply
+one anonymous choice together. A reader returning without releasing
+its lock can therefore change the choices without changing the total.
+The compiler counts this as a write to the lock for reductions.
+
+The graph comparisons cover all 17,945 schedules of tryBehindWriter
+and 1,052 schedules in five additional scenarios. These include
+nested deferred releases and a store that lets another actor run
+before the setup release even without a try-lock.
 
 ## Try-locks
 

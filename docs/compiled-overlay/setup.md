@@ -61,6 +61,16 @@ The other 301 exercise the first two cases of TestWriterMutexWindows,
 where a helper registers the actor observing a writer. The third
 case uses a [lock acquired in setup](mutexes.md#locks-acquired-in-setup).
 
+A helper can also receive a bound Mutex.TryLock, RWMutex.TryLock
+or RWMutex.TryRLock method. The compiler checks the method wrapper
+and its receiver before expanding the actor's call. A reassigned
+function variable or an arbitrary closure produces a diagnostic.
+The [additional comparisons](../../internal/ssac/testdata/setuphelper/program.go)
+exercise 51 schedules with different receivers and different methods
+of one receiver. Four more setups in internal/modeltest cover 100
+schedules where an actor probes a lock between a store and a direct
+or deferred unlock.
+
 ## Using case inputs
 
 The [machine constructor](../../internal/ssac/initialize.go) evaluates
