@@ -31,7 +31,9 @@ suspension and checks the channel scheduling differences. The
 against the model at every prefix and replays failures in both
 directions. The [mutex study](compiled-overlay/mutexes.md) matches
 two search graphs to generated plans and measures the cost of copying
-and rolling back their states. The [row buffer comparison](compiled-overlay/results.md#row-buffer-scheduling)
+and rolling back their states. The [loop study](compiled-overlay/control.md)
+checks back edges, arithmetic helpers and panic replay in typed snapshots.
+The [row buffer comparison](compiled-overlay/results.md#row-buffer-scheduling)
 accounts for the extra model steps around locks and broadcasts.
 
 ## What runs today

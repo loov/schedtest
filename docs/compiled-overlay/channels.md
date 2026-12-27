@@ -120,9 +120,11 @@ The emitter accepts bounded channels of basic integers and booleans
 with one fresh setup binding. It requires a single straight-line closer
 and proof that any sends to that channel precede close in the same
 actor. Other senders, dynamic channel identity, pointer payloads,
-empty selects and loops remain unsupported. The dispatch check proves
+empty selects and repeated transfers in loops remain unsupported.
+The dispatch check proves
 the blocking select's final panic unreachable by following every
-index comparison. A reachable user panic still fails compilation.
+index comparison. A reachable [scalar panic](control.md#panic-replay)
+in a case body now reports a typed fault.
 
 Channel machines declare unknown access because a transfer can change
 another actor's offer without changing a buffer. Verify exercises

@@ -44,6 +44,11 @@ modes. Two of the scenarios also match generated plans on every
 transition. Both meet the proposed timing target with copied and
 compact storage. Copying Reset costs 19% more bytes than its plan.
 
+The [loop study](control.md) runs six 2,048-iteration workloads with
+typed snapshots. Search time fell 53–97% from the region overlay.
+The study also checks state merges across pauses in loops and the
+identity of escaping scalar panics.
+
 ## What ran
 
 * [Fixed storage](../../internal/ssac/fixed.go) emits a value machine
@@ -217,6 +222,8 @@ trips from zero through a recovered bounds fault.
 
 ## Loop trials
 
+These trials measured changes to the region overlay. See the
+[fixed emitter results](control.md#search-cost) for the later runs.
 Each actor executes 2,048 iterations in a two-step search. For the
 nested loop use 256 passes over eight elements. The first two changes
 are on the branch. Apply either optional patch separately to repeat
@@ -299,14 +306,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**39 of 997** setups that passed default model analysis on linux/amd64.
+**62 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
-| Examples | 14 | 14 | 7 |
-| internal/modeltest | 1,110 | 983 | 32 |
+| Examples | 14 | 14 | 8 |
+| internal/modeltest | 1,110 | 983 | 54 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -327,6 +334,11 @@ Direct mutex operations added TestEntry and TestEntryConflict.
 Deferred unlocks and Actor.Index added four more setups across
 TestInferredReductions, TestPartialAllocationOrder and TestWaitGraph.
 The other three examples are Latency, PageHits and Restore.
+
+Scalar actor panics added 13 setups, including TestInlineCheck.
+Setup literals added three. Bounded loops added TestBranchResult,
+TestLiveRegisters, TestNarrowIntegers, TestPhiMoves, memoryProbe and
+snapshotGrid. Direct arithmetic helpers added TestRegisterInputs.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \

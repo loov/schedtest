@@ -21,7 +21,9 @@ proof so a second unlock fails compilation. Every path to a join must
 have the same ordered list of pending releases. This lets the compiler
 emit the releases in reverse order on normal returns without storing
 a defer stack. The subset excludes cross-actor releases, TryLock,
-indirect calls, deferred closures and panic unwinding.
+indirect calls, deferred closures and general panic unwinding.
+The [scalar panic tests](control.md#panic-replay) cover the direct
+deferred unlock case on a failing path.
 
 | Scenario | States | Steps | Paths | Exhaustive schedules |
 | --- | ---: | ---: | ---: | ---: |
