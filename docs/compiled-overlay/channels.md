@@ -1,0 +1,161 @@
+# Channel transfers in typed snapshots
+
+The [fixed emitter](../../internal/ssac/channel.go) now runs the
+[three select examples](../../examples/selectcase/selectcase_sched_test.go)
+with the model's scheduling choices. It agrees with both model modes
+on every prefix of their 200 schedules. Their complete searches take
+66–78% less time than the default model. The saved plans expose
+[different schedules](groups.md#channel-scheduling-differences),
+so this experiment leaves the generated performance target open.
+
+## What happens at a channel operation
+
+The emitter resolves each channel to a setup allocation. A pending
+operation names a table of cases in source order. The actor evaluates
+all send operands before parking, including those for losing cases.
+The [transfer code](../../internal/ssac/channel.tmpl) counts enabled
+variants without allocating a list and repeats the enumeration up to
+the chosen variant on resume.
+
+* For each case, offer an immediate transfer first, then eligible
+  partners in actor and case order. With an empty buffer a sender can
+  enqueue or deliver directly. With a full buffer a receiver can
+  take the oldest item or take it and refill from a waiting sender.
+* A select with a default or an immediately ready case cannot be a
+  parked partner. It can initiate a transfer. If no case is immediately
+  ready, a default remains possible even when a peer could participate.
+* Commit both sides together. Keep the peer's result in shared,
+  journaled storage until its handoff runs. This preserves the rule
+  that only the scheduled actor writes its private frame. Removing
+  a buffered item shifts the remaining entries and clears the tail
+  so equal queues have equal keys.
+* A producer that commits its last send yields before closing. If
+  the receiver committed the send, the producer resumes at a handoff
+  and can close in that step. A dedicated closer can close on entry.
+
+## Agreement and replay
+
+The [test harness](../../research_channel_test.go) builds twice per
+scenario. The first build disables the old runners and checks default
+search, compact search with audit, exhaustive search and all three
+reductions with Verify. The second runs a [lockstep walk](../../internal/ssac/testdata/fixed/typedchannels.txt)
+against the default model and Interpret separately. Each walk checks
+enabled actors, labels, variants, invariant success and terminal status.
+A map in each direction checks that two prefixes merge in one machine
+exactly when they merge in the other. The test compares observable
+behavior and state equivalence. It does not compare the underlying heaps.
+
+| Scenario | States | Steps | Paths | Exhaustive schedules |
+| --- | ---: | ---: | ---: | ---: |
+| Stream | 22 | 34 | 13 | 122 |
+| JobResult | 18 | 32 | 16 | 39 |
+| QueuedResult | 20 | 33 | 16 | 39 |
+| Pair | 9 | 12 | 5 | 8 |
+| Poll | 22 | 35 | 16 | 28 |
+| Closed | 4 | 5 | 2 | 2 |
+| Drain | 20 | 32 | 13 | 39 |
+| Deliver | 9 | 12 | 4 | 6 |
+
+The [extra cases](../../internal/ssac/testdata/selectcase) exercise
+signed and wide integers, mixed sends and receives, duplicate send
+arms, default selection, comma-ok results and buffered values after
+close. Stuck fills a buffer and blocks on a second send. Replaying
+the failure preserves the first value and the blocked actor.
+
+[Snapshot](../../internal/ssac/testdata/selectcase/replay.go) parks a
+sender with two cases, then overwrites the input from the receiving
+actor. The second case still delivers 1 when the input has become 5.
+The invariant fails for either initiator. The [replay check](../../internal/ssac/testdata/fixed/channelreplay.txt)
+passes each runner's failure to the other and compares the complete
+choices, including labels and variants. It covers the default model,
+Interpret and ModelCompare. The adjacent passing schedules check
+the first case and reversed entry order.
+
+## Search cost
+
+Median µs per complete search after setup and compilation. All four
+modes agreed on states, steps and paths. Regions use the existing
+hybrid overlay. Whole uses compiled operations with general storage.
+Fixed emits a typed world for the scenario.
+
+| Scenario | Model | Regions | Whole | Fixed | Model → fixed bytes | Allocations |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stream | 25.63 | 25.53 | 34.41 | 5.94 | 25,460 → 10,156 | 238 → 24 |
+| JobResult | 23.21 | 23.53 | 30.21 | 7.84 | 22,004 → 10,140 | 219 → 41 |
+| QueuedResult | 27.73 | 28.92 | 40.88 | 6.23 | 41,492 → 11,756 | 357 → 23 |
+
+Building each fixed binary took 277–346 ms with a warm cache. These
+small searches alone would need many repetitions to cover that cost.
+The experiment does not address distribution or startup.
+
+In separate three-second profiles, recording visited states in
+traversal.claim accounted for 38–44% of cumulative CPU samples and
+61–72% of allocated bytes. Transfer enumeration accounted for 3–6%
+of cumulative CPU samples. Compiler escape analysis with -m=2 reported
+that the world pointer stays local to the call for channel offers,
+enumeration, transfer and apply in all three binaries.
+
+### Smaller pending operations
+
+The initial representation reserved a value for every case. Only
+sends need saved operands. A completed receive can reuse slot zero.
+The channel capacity bound also allows a 32-bit queue length.
+A separate experiment alternated the two fixed binaries for 20 rounds.
+
+| Scenario | Snapshot bytes | Search µs | Bytes per search | Allocations |
+| --- | ---: | ---: | ---: | ---: |
+| Stream | 112 → 96 | 5.80 → 5.56 | 11,180 → 10,156 | 24 → 24 |
+| JobResult | 328 → 288 | 9.94 → 7.35 | 11,420 → 10,140 | 41 → 41 |
+| QueuedResult | 160 → 120 | 7.88 → 5.67 | 7,772 → 11,756 | 43 → 23 |
+
+QueuedResult crossed Go's 128-byte inline map key limit. The visited
+map stopped allocating one key per state but reserved more bytes in
+its tables. The smaller representation used 51% more bytes per search
+there. Keep it for the 28% time reduction and measure map growth on
+larger workloads before choosing a general storage policy.
+
+## Limits
+
+The emitter accepts bounded channels of basic integers and booleans
+with one fresh setup binding. It requires a single straight-line closer
+and proof that any sends to that channel precede close in the same
+actor. Other senders, dynamic channel identity, pointer payloads,
+empty selects and loops remain unsupported. The dispatch check proves
+the blocking select's final panic unreachable by following every
+index comparison. A reachable user panic still fails compilation.
+
+Channel machines declare unknown access because a transfer can change
+another actor's offer without changing a buffer. Verify exercises
+the reductions conservatively. This gives no evidence for pruning
+independent channels. SharedMemory instrumentation, channel histories
+and general panic handling remain open. The next comparison needs
+equivalent scheduling in the saved plan and the compiled machine
+before measuring parity. The [delivery example](../../examples/channel/channel_test.go)
+now reaches the unsupported variadic arguments to Actor.Fatal.
+
+## Reproduction
+
+The [360 samples](channel-samples.csv) cover 20 rounds per workload
+and mode on linux/amd64, Go 1.27.5, AMD Ryzen 9 9950X3D2. The channels
+series used 947afe74. The operands series compares 048eae5c with the
+layout in d5bc5ee7. Each invocation ran a fresh process with a warmup
+and a 100 ms benchmark target. The order reversed on alternate rounds
+for the four-mode series. The layout experiment reversed the order
+of the two modes and kept workload order fixed. Other tests ran on
+separate cores. Compare within each series.
+
+```sh
+export GOMAXPROCS=8 GOMEMLIMIT=4GiB
+go test -count=1 -run '^Test(FixedChannel.*SSA|StudyChannelSchedules)$' .
+GOFLAGS=-race go test -count=1 -run '^TestFixedChannel.*SSA$' .
+GOARCH=386 go test -count=1 -run '^TestFixedChannel.*SSA$' .
+out=$(mktemp -d)
+SCHEDTEST_STUDY_CHANNELS=1 SCHEDTEST_STUDY_BENCH="$out" \
+  taskset -c 0-7 go test -count=1 -v -run '^TestStudyBenchmarks$' .
+benchstat "$out"/bench-*/{model,region,whole,fixed}.txt
+```
+
+For the layout comparison set SCHEDTEST_STUDY_FIXED=1 and
+SCHEDTEST_STUDY_BUILD=1 in the benchmark command at both revisions.
+Run each saved NAME.fixed.test binary with -test.run=^$,
+-test.bench=^BenchmarkStudy, -test.benchmem and -test.benchtime=100ms.

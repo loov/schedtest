@@ -112,8 +112,8 @@ reductions with SharedMemory and verify the smaller cases exhaustively.
 ## Channel scheduling differences
 
 The [channel comparison](../../internal/ssac/testdata/fixed/channels.txt)
-uses the existing models and saved plans. The fixed emitter still
-rejects channel storage. The table gives merged states and steps,
+uses the existing models and saved plans. It predates the
+[typed channel experiment](channels.md). The table gives merged states and steps,
 then the number of schedules from a separate exhaustive search.
 
 | Scenario | Model states / steps | Plan states / steps | Model schedules | Plan schedules |
@@ -134,11 +134,11 @@ then the number of schedules from a separate exhaustive search.
   the buffered item can drain the slot or refill it atomically from
   the next waiting send.
 
-These differences precede any need to compare state keys. A useful
-next target is Stream with typed channel storage. Match the model's
-enabled actors, variants and successor states from every prefix
-before measuring speed. Keep the saved plan's queued semantics as a
-separate comparison until the scheduling choice is resolved.
+These differences occur before any state merges. The subsequent
+[typed channel experiment](channels.md) follows the model's enabled
+actors, variants and successor states at every prefix. Keep the
+saved plans separate in performance comparisons until the scheduling
+choice is resolved.
 
 ## Reproduction
 

@@ -26,7 +26,11 @@ checks shared array identity across collection and rollback. The
 inside those arrays. The [graph study](compiled-overlay/graphs.md)
 extends collection to recursive structs and cycles. The
 [actor group study](compiled-overlay/groups.md) adds conditional
-suspension and checks the channel scheduling differences.
+suspension and checks the channel scheduling differences. The
+[channel study](compiled-overlay/channels.md) checks typed transfers
+against the model at every prefix and replays failures in both
+directions. The [row buffer comparison](compiled-overlay/results.md#row-buffer-scheduling)
+accounts for the extra model steps around locks and broadcasts.
 
 ## What runs today
 

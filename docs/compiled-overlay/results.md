@@ -33,6 +33,12 @@ conditional suspension and ordered checks. It compares 8,325 complete
 schedules with native goroutines and locates the first scheduling
 differences in the channel examples.
 
+The [channel study](channels.md) runs those examples with typed
+snapshots. The compiled search agrees with both model modes on all
+283 schedules across eight scenarios and replays an invariant failure
+in both directions. The three example searches took 66–78% less time
+than the default model. Their saved plans still explore different graphs.
+
 ## What ran
 
 * [Fixed storage](../../internal/ssac/fixed.go) emits a value machine
@@ -141,10 +147,38 @@ SSA setup with two readers and two writers. The timed search omits the
 extra test-installed observers. The
 [channel comparison](groups.md#channel-scheduling-differences)
 locates the first differences in close, queue registration and
-handoff. The row-buffer divergence remains unexplained. These three
-timings cannot count toward parity. Neither cancellation in
-Interruptible nor a port of its custom terminal checks is covered
-by this comparison.
+handoff. These three timings cannot count toward parity. Neither
+cancellation in Interruptible nor a port of its custom terminal
+checks is covered by this comparison.
+
+### Row buffer scheduling
+
+The [graph comparison](../../internal/ssac/testdata/fixed/rowbuffer.txt)
+explains the difference between the two-reader, two-writer row
+buffer and its saved Transfer plan. The model starts before the first
+lock in each method. The plan starts at that lock. The model also
+allows a step between the last reader's broadcasts to space and
+ready. The reader still holds the mutex there. Other actors can
+enter their methods but cannot acquire the lock.
+
+Adding an entry bit per actor and the identity of the finishing
+reader to the saved plan state gives a one-to-one mapping to the
+model states. The test walks every pair and checks each actor's
+variant count and every state merge in the default and interpreted
+models. It checks row contents in the plan at every step. Actor
+labels and raw model heap values are outside this comparison.
+
+| Graph | States including initial | Steps |
+| --- | ---: | ---: |
+| Saved plan | 776 | 2,350 |
+| Plan with entry and final broadcast steps | 1,388 | 4,332 |
+| Model | 1,388 | 4,332 |
+
+Of the 4,332 model steps, 734 enter a method and eight finish the
+final broadcast and unlock. The remaining 3,590 include repetitions
+of plan steps with different actors still at entry. Dropping the
+extra fields leaves all 776 plan states. Run the comparison with
+`go test -count=1 -run '^TestStudyRowBufferSchedules$' .`.
 
 ### Profiles and exits
 
@@ -260,14 +294,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**25 of 997** setups that passed default model analysis on linux/amd64.
+**29 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
-| Examples | 14 | 14 | 3 |
-| internal/modeltest | 1,110 | 983 | 22 |
+| Examples | 14 | 14 | 6 |
+| internal/modeltest | 1,110 | 983 | 23 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -281,10 +315,12 @@ backend can handle.
 
 Multiple actor groups and ordered invariants raised the build count
 from 22 to 25. Acyclic branches enabled the new fixtures without
-raising the survey count further. Latency, PageHits and Restore
-built in the examples. Channel storage was the first rejection in
-five other setups and other shared types in six. A new storage shape
-may uncover another unsupported operation in the same setup.
+raising the survey count further. Channel support added JobResult,
+QueuedResult, Stream and the select in TestDependencies. The other
+three examples are Latency, PageHits and Restore. The channel
+delivery example now reaches the unsupported variadic arguments to
+Actor.Fatal. A new storage shape can expose the next unsupported
+operation in the same setup.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
@@ -325,10 +361,11 @@ overlays and does not provide transparent in-process compilation.
 
 **Retirement decision.** Preserve schedgen, its outputs, the interpreter,
 ModelReference, ModelCompare, Interpret and the CLI flags. No replay or
-checkpoint format changed. Migration still needs matched channel and
-row-buffer graphs, live dynamic snapshots at near-plan cost, source
-discovery without a test prepass, a choice of build workflow, complete
-observer and method-wrapper support, and independent agreement tests.
+checkpoint format changed. Migration still needs equivalent saved-plan
+scheduling for channels and the row buffer, live dynamic snapshots at
+near-plan cost, source discovery without a test prepass, a choice of
+build workflow, complete observer and method-wrapper support, and
+independent agreement tests.
 No existing package has been switched over or deleted. No build without
 both old implementations has passed the repository suite.
 
