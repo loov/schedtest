@@ -77,6 +77,12 @@ func (b *body) liveness() {
 				}
 				if v, ok := ins.(ssa.Value); ok {
 					delete(live, v)
+					if op := b.formats[v]; op != nil {
+						for _, a := range op.args {
+							live[a] = true
+						}
+						continue
+					}
 					if result := b.results[v]; result != nil {
 						live[result] = true
 						continue

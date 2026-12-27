@@ -27,6 +27,9 @@ func (e *emitter) planActorCalls(b *body) {
 		if !ok {
 			continue
 		}
+		if e.planFormat(b, call) {
+			continue
+		}
 		var a assertion
 		switch {
 		case b.actorMethod(call, "Index"):
@@ -47,7 +50,7 @@ func (e *emitter) planActorCalls(b *body) {
 		if b.assertions == nil {
 			b.assertions = map[ssa.Instruction]*assertion{}
 		}
-		a.args = b.assertionArgs(call)
+		a.args, _ = e.formatArgs(b, call, false)
 		b.assertions[call] = &a
 		e.assertions = true
 	}
@@ -71,14 +74,16 @@ func simpleFormat(format string) bool {
 	}
 }
 
-func (b *body) assertionArgs(call *ssa.Call) []ssa.Value {
-	operand := call.Call.Args[len(call.Call.Args)-1]
+// Recover a full slice with a private backing and one consuming
+// instruction. This covers both variadic operands and a format
+// loaded from a literal slice.
+func (b *body) privateArgs(operand ssa.Value, use ssa.Instruction, call *ssa.Call) []*ssa.Store {
 	if c, ok := operand.(*ssa.Const); ok && c.IsNil() {
 		return nil
 	}
-	reject := func() { fail(b.fn, call, "need private scalar assertion arguments") }
+	reject := func() { fail(b.fn, call, "need private formatting arguments") }
 	view, ok := operand.(*ssa.Slice)
-	if !ok || view.Low != nil || view.High != nil || view.Max != nil || onlyUser(view) != call {
+	if !ok || view.Low != nil || view.High != nil || view.Max != nil || onlyUser(view) != use {
 		reject()
 	}
 	alloc, ok := view.X.(*ssa.Alloc)
@@ -89,11 +94,10 @@ func (b *body) assertionArgs(call *ssa.Call) []ssa.Value {
 	if !ok || array.Len() > 256 {
 		reject()
 	}
-	args := make([]ssa.Value, array.Len())
+	args := make([]*ssa.Store, array.Len())
 	// Every element must have exactly one store that dominates the
 	// call. No other access to the array or its elements is allowed.
 	b.omit[alloc], b.omit[view] = true, true
-	text := 0
 	for _, ref := range *alloc.Referrers() {
 		if _, debug := ref.(*ssa.DebugRef); debug || ref == view {
 			continue
@@ -107,25 +111,11 @@ func (b *body) assertionArgs(call *ssa.Call) []ssa.Value {
 			reject()
 		}
 		store, ok := onlyUser(addr).(*ssa.Store)
-		if !ok || store.Addr != addr || !before(store, call) {
+		if !ok || store.Addr != addr || !before(store, use) {
 			reject()
 		}
-		box, ok := store.Val.(*ssa.MakeInterface)
-		if !ok || !scalar(box.X.Type()) || onlyUser(box) != store {
-			reject()
-		}
-		if box.X.Type().(*types.Basic).Info()&types.IsString != 0 {
-			c, ok := box.X.(*ssa.Const)
-			if !ok {
-				reject()
-			}
-			text += len(constant.StringVal(c.Value))
-			if text > 1<<20 {
-				reject()
-			}
-		}
-		args[i] = box.X
-		b.omit[addr], b.omit[box], b.omit[store] = true, true, true
+		args[i] = store
+		b.omit[addr], b.omit[store] = true, true
 	}
 	for _, v := range args {
 		if v == nil {

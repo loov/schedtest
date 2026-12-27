@@ -25,6 +25,9 @@ type emitter struct {
 	initVars       []types.Type
 	initCode       []string
 	assertions     bool
+	printf         bool
+	errno          bool
+	formatTypes    []*types.Named
 	panics         bool
 	mutexes        map[int]bool
 	initialLocks   map[int]*initialLock
@@ -84,6 +87,7 @@ type body struct {
 	laneCalls   map[*ssa.Call]*laneBindings
 	comparisons map[ssa.Instruction]*laneComparison
 	assertions  map[ssa.Instruction]*assertion
+	formats     map[ssa.Value]*formatOp
 	panics      map[ssa.Instruction]ssa.Value
 	index       map[ssa.Value]bool
 	omit        map[ssa.Instruction]bool
@@ -186,8 +190,14 @@ func Fixed(root, invariant *ssa.Function, globals []Global, locks LockObservatio
 	}
 	e.line("package %s", root.Pkg.Pkg.Name())
 	e.line(`import st "github.com/loov/schedtest"`)
-	if e.assertions || e.panics || e.groupSize != nil {
+	if e.printf || e.assertions || e.panics || e.groupSize != nil {
 		e.line(`import "fmt"`)
+	}
+	if e.errno {
+		e.line(`import "syscall"`)
+	}
+	for i, t := range e.formatTypes {
+		e.line("type formatType%dSSA = %s", i, t.Obj().Name())
 	}
 	e.nodeTypes()
 	e.channelCode()
@@ -1045,6 +1055,10 @@ func (e *emitter) lower(b *body) {
 					if b.unlockGaps {
 						e.line("acted=true")
 					}
+					continue
+				}
+				if op := b.formats[x]; op != nil {
+					e.emitFormat(op, x, arg)
 					continue
 				}
 				if a, ok := b.assertions[x]; ok {
