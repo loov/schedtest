@@ -1,0 +1,126 @@
+package selectcase
+
+import st "github.com/loov/schedtest"
+
+// Pair has two possible transfers, initiated from either end. The
+// receive result's tuple slot differs from its case number.
+func Pair(s *st.Scenario) {
+	small := make(chan int8)
+	large := make(chan uint64)
+	var negative int8
+	var high uint64
+	var read, valid bool
+	s.Go("left", func(a *st.Actor) {
+		select {
+		case small <- -127:
+		case v, ok := <-large:
+			high, read, valid = v, true, ok
+		}
+	})
+	s.Go("right", func(a *st.Actor) {
+		select {
+		case large <- 1<<63 + 1:
+		case v, ok := <-small:
+			negative, read, valid = v, true, ok
+		}
+	})
+	s.Invariant(func() bool {
+		return !read || valid && (negative == -127 || high == 1<<63+1)
+	})
+}
+
+// A default arm may win even with a peer if none of the channels
+// is immediately ready. The two sends use the same channel.
+func Poll(s *st.Scenario) {
+	data := make(chan int)
+	cancel := make(chan bool)
+	var sent, got int
+	s.Go("offer", func(a *st.Actor) {
+		select {
+		case data <- 11:
+			sent = 11
+		case data <- 22:
+			sent = 22
+		case <-cancel:
+			sent = -1
+		}
+	})
+	s.Go("poll", func(a *st.Actor) {
+		select {
+		case v := <-data:
+			got = v
+		default:
+			got = -1
+		}
+	})
+	s.Go("cancel", func(a *st.Actor) { close(cancel) })
+	s.Invariant(func() bool { return sent == 0 || got == 0 || sent == got })
+}
+
+func Closed(s *st.Scenario) {
+	c := make(chan bool, 2)
+	var v, ok bool
+	s.Go("cancel", func(a *st.Actor) { close(c) })
+	s.Go("read", func(a *st.Actor) { v, ok = <-c })
+	s.Invariant(func() bool { return !v && !ok && len(c) == 0 && cap(c) == 2 })
+}
+
+func Stuck(s *st.Scenario) {
+	c := make(chan int, 1)
+	s.Go("send", func(a *st.Actor) { c <- 1; c <- 2 })
+}
+
+func Both(s *st.Scenario) {
+	c := make(chan int)
+	s.Go("send", func(a *st.Actor) {
+		select {
+		case c <- 1:
+		default:
+		}
+	})
+	s.Go("close", func(a *st.Actor) { close(c) })
+}
+func CloseFirst(s *st.Scenario) {
+	c := make(chan int)
+	s.Go("close", func(a *st.Actor) { close(c) })
+	s.Go("send", func(a *st.Actor) { c <- 1 })
+}
+func Twice(s *st.Scenario) {
+	c := make(chan bool)
+	s.Group("close", 2, func(a *st.Actor) { close(c) })
+}
+func Later(s *st.Scenario) {
+	c := make(chan bool)
+	s.Go("close", func(a *st.Actor) { a.Step("before"); close(c) })
+}
+func Rebind(s *st.Scenario) {
+	c := make(chan bool)
+	other := make(chan bool)
+	s.Go("change", func(a *st.Actor) { c = other })
+	s.Go("read", func(a *st.Actor) { <-c })
+}
+func Alias(s *st.Scenario) {
+	c := make(chan int)
+	other := c
+	s.Go("send", func(a *st.Actor) { c <- 1 })
+	s.Go("read", func(a *st.Actor) { <-other })
+}
+func Missing(s *st.Scenario) {
+	var c chan int
+	s.Go("read", func(a *st.Actor) { <-c })
+}
+func Pointers(s *st.Scenario) {
+	c := make(chan *int)
+	s.Go("read", func(a *st.Actor) { <-c })
+}
+func UserPanic(s *st.Scenario) {
+	c := make(chan int)
+	d := make(chan int)
+	s.Go("read", func(a *st.Actor) {
+		select {
+		case <-c:
+			panic("failed")
+		case <-d:
+		}
+	})
+}
