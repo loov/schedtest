@@ -11,7 +11,7 @@ import (
 func TestFixedLaneObserverSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/laneobserver"
 	pkg := studyPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared(Three)?$", ".") })
 	t.Run("RunTest", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestCaseObserver$", ".") })
 	for _, name := range []string{"Write", "CallbackWrite", "Escape", "Dynamic", "Rebind", "Alias", "Inferred", "Outside", "MutatingRange", "SkipRange", "ShiftedRange"} {
 		t.Run(name, func(t *testing.T) {
