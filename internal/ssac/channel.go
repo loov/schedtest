@@ -13,11 +13,13 @@ import (
 var channelRuntime string
 
 type channel struct {
-	id, bound int
-	size      *caseValue
-	elem      types.Type
-	sends     int
-	closes    bool
+	id, bound       int
+	size            *caseValue
+	elem            types.Type
+	sends           int
+	closes          bool
+	initial         []string
+	closedInitially bool
 }
 
 type endpoint struct {
@@ -116,6 +118,64 @@ func (b *body) channelAt(ins ssa.Instruction, v ssa.Value) *channel {
 		fail(b.fn, ins, "need a channel captured from setup")
 	}
 	return ch
+}
+
+// initChannel proves that this cell holds one fresh channel throughout
+// setup. Actor stores to the cell are rejected in planChannels.
+func (s *setup) setupChannel(v ssa.Value) *channel {
+	if load, ok := v.(*ssa.UnOp); ok && load.Op == token.MUL {
+		if id, ok := s.fields[load.X]; ok {
+			return s.channels[id]
+		}
+	}
+	return nil
+}
+
+// No actor can drain the buffer until setup returns. Check each send
+// against the capacity saved at make, before evaluating later setup.
+func (s *setup) prefill(at *ssa.Send, dst, v ssa.Value) {
+	ch := s.setupChannel(dst)
+	if ch == nil || ch.closes || len(ch.initial) >= ch.bound {
+		fail(s.root, at, "setup send needs an open channel with buffer space")
+	}
+	if ch.size != nil {
+		s.initCode = append(s.initCode, fmt.Sprintf(`if %s<=%d {return m,fmt.Errorf("%%s: setup send would block",%q)}`, ch.size.expr, len(ch.initial), site(s.root, at.Pos())))
+	}
+	var value string
+	if !signal(ch.elem) {
+		value = s.expr(at, v)
+		if _, ok := v.(*caseValue); ok {
+			local := s.local(at, ch.elem)
+			s.initCode = append(s.initCode, local.expr+"="+value)
+			value = local.expr
+		}
+	}
+	ch.initial = append(ch.initial, value)
+}
+
+// The final field numbers are only known after planning lanes.
+func (e *emitter) initialChannel(ch *channel) {
+	if ch.size != nil {
+		e.line("m.Initial.W%d.Cap=%s", ch.id, ch.size.expr)
+	}
+	if ch.closedInitially {
+		e.line("m.Initial.W%d.Closed=true", ch.id)
+	}
+	if len(ch.initial) > 0 {
+		e.line("m.Initial.W%d.N=%d", ch.id, len(ch.initial))
+		if !signal(ch.elem) {
+			for i, value := range ch.initial {
+				e.line("m.Initial.W%d.Data[%d]=%s(%s)", ch.id, i, ch.encoder(), value)
+			}
+		}
+	}
+}
+
+func (ch *channel) encoder() string {
+	if ch.elem.(*types.Basic).Info()&types.IsBoolean != 0 {
+		return "boolBitsSSA"
+	}
+	return fmt.Sprintf("bitsSSA[%s]", ch.elem)
 }
 
 func (e *emitter) planChannels(b *body) {
@@ -229,11 +289,7 @@ func (e *emitter) parkChannel(op *communication, arg func(ssa.Value) string) {
 	e.line("s.Wait[c.Actor]=pendingSSA{op:%d}", op.id)
 	for _, c := range op.cases {
 		if c.send != nil && !signal(c.ch.elem) {
-			fn := fmt.Sprintf("bitsSSA[%s]", c.ch.elem)
-			if c.ch.elem.(*types.Basic).Info()&types.IsBoolean != 0 {
-				fn = "boolBitsSSA"
-			}
-			e.line("s.Wait[c.Actor].values[%d]=%s(%s)", c.slot, fn, arg(c.send))
+			e.line("s.Wait[c.Actor].values[%d]=%s(%s)", c.slot, c.ch.encoder(), arg(c.send))
 		}
 	}
 }

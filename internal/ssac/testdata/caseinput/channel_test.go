@@ -46,3 +46,23 @@ func TestChannelSize(t *testing.T) {
 		}
 	})
 }
+
+func TestPrefillSize(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		for _, n := range []int{0, 2, 1, 64, 3} {
+			m, err := st.CompileCase(&input{Count: n}, Prefilled)
+			if n < 2 {
+				if err == nil || !strings.Contains(err.Error(), "channel.go:") {
+					t.Fatal(n, err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatal(n, err)
+			}
+			if got, err := m.Explore(st.Options{Compact: true, Audit: true, Verify: true}); err != nil || !got.Complete {
+				t.Fatal(n, got, err)
+			}
+		}
+	})
+}

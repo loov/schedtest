@@ -238,6 +238,9 @@ func (s *setup) specialize(at ssa.Instruction) {
 		if _, ok := x.Type().(*types.Pointer).Elem().(*types.Chan); ok {
 			s.channelSites = append(s.channelSites, ins)
 		}
+	case *ssa.Send:
+		s.prefill(x, s.value(x, x.Chan), s.value(x, x.X))
+		return
 	case *ssa.MakeChan:
 		c := *x
 		ins = &c
@@ -360,6 +363,9 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 		return box
 	}
 	if load, ok := ins.(*ssa.UnOp); ok && load.Op == token.MUL {
+		if s.setupChannel(load) != nil {
+			return load
+		}
 		if id, ok := s.fields[load.X]; ok && s.conditions[id] != nil {
 			if s.conditions[id].mutex < 0 {
 				fail(s.root, load, "uninitialized condition")
@@ -375,6 +381,23 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 			return call
 		}
 		if len(call.Call.Args) == 1 {
+			if ch := s.setupChannel(call.Call.Args[0]); ch != nil {
+				switch builtin(call) {
+				case "close":
+					if ch.closes {
+						fail(s.root, call, "setup close of closed channel")
+					}
+					ch.closedInitially, ch.closes = true, true
+					return call
+				case "len":
+					return ssa.NewConst(constant.MakeInt64(int64(len(ch.initial))), call.Type())
+				case "cap":
+					if ch.size != nil {
+						return &caseValue{s.root.Params[1], call.Type(), "int(" + ch.size.expr + ")"}
+					}
+					return ssa.NewConst(constant.MakeInt64(int64(ch.bound)), call.Type())
+				}
+			}
 			if load, ok := call.Call.Args[0].(*ssa.UnOp); ok {
 				if id, ok := s.fields[load.X]; ok && s.conditions[id] != nil && (method(call, load, "Signal") || method(call, load, "Broadcast")) {
 					// Setup runs before any actor can wait.

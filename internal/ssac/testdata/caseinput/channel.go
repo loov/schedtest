@@ -60,3 +60,19 @@ func Drain(s *st.Scenario, x *input) {
 		x.Got = v + cap(ch)
 	})
 }
+
+// Prefilled snapshots both the capacity and the message before
+// changing the input that supplied them.
+func Prefilled(s *st.Scenario, x *input) {
+	ch := make(chan int, x.Count)
+	ch <- x.Count
+	x.Count = -1
+	ch <- x.Count
+	x.Next = len(ch) + cap(ch)
+	close(ch)
+	s.Go("drain", func(*st.Actor) {
+		if <-ch != cap(ch) || <-ch != -1 || x.Next != 2+cap(ch) {
+			panic("setup changed")
+		}
+	})
+}

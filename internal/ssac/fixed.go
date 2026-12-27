@@ -1168,8 +1168,8 @@ func (e *emitter) machine() {
 		e.line("%s", line)
 	}
 	for id := range e.types {
-		if ch := e.channels[id]; ch != nil && ch.size != nil {
-			e.line("m.Initial.W%d.Cap=%s", id, ch.size.expr)
+		if ch := e.channels[id]; ch != nil {
+			e.initialChannel(ch)
 		}
 		if lock := e.initialLocks[id]; lock != nil {
 			switch lock.mode {
