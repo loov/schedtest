@@ -23,6 +23,8 @@ func TestFixedSetupSSA(t *testing.T) {
 		{"Rotate", 1, 1, 1, 1},
 		{"Width", 1, 1, 1, 1},
 		{"Nested", 1, 1, 1, 1},
+		{"ZeroGlobal", 1, 1, 1, 1},
+		{"TrueGlobal", 3, 4, 2, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)

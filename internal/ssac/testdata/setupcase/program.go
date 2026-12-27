@@ -156,14 +156,34 @@ func Taken(s *st.Scenario) {
 	}
 }
 
-var global bool
+var disabled bool
+var enabled = true
+var byInit bool
+
+func init()   { enable() }
+func enable() { byInit = true }
+
+func ZeroGlobal(s *st.Scenario) {
+	if disabled {
+		s.Go("optional", func(*st.Actor) {})
+	}
+	s.Go("fixed", func(*st.Actor) {})
+}
+
+func TrueGlobal(s *st.Scenario) {
+	if enabled {
+		s.Go("optional", func(*st.Actor) {})
+	}
+	s.Go("fixed", func(*st.Actor) {})
+}
 
 func Unknown(s *st.Scenario) {
-	if global {
+	if byInit {
 		s.Go("unknown", func(*st.Actor) {})
 	}
 	s.Go("fixed", func(*st.Actor) {})
 }
+
 func Symmetric(s *st.Scenario) {
 	slots := make([]int, 2)
 	for i := range slots {
