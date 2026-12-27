@@ -1,12 +1,14 @@
 package schedtest
 
 import (
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestFixedAtomicSSA(t *testing.T) {
-	const dir = "internal/ssac/testdata/atomics"
+	const dir = atomicDir
 	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
 	pkg := studyPackage(t, dir)
 	for _, tc := range []struct {
@@ -48,4 +50,32 @@ func TestFixedAtomicMutationSSA(t *testing.T) {
 		t.Fatal(err)
 	}
 	compareFixedStudy(t, dir, "publication", code)
+}
+
+const atomicDir = "internal/ssac/testdata/atomics"
+const contestSetup = `m.Initial.World.total.Value=10
+m.Check=func(s contestPlanState) error {
+	if s.World.flag.Value && s.World.total.Value < 11 {return st.Violation("flag before count")}
+	return nil
+}`
+
+func TestFixedAtomicPlanSSA(t *testing.T) {
+	pkg := studyPackage(t, atomicDir)
+	code, err := studyFixed(pkg.Func("Compete"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code = fmt.Appendf(code, "\nfunc planSSA()st.Machine[contestPlanState]{m:=newContestPlan().Machine;%s;return m}\n", contestSetup)
+	over := studyPlanOverlay(t, atomicDir)
+	dest, err := filepath.Abs(atomicDir + "/compare_ssa_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := filepath.Abs("internal/ssac/testdata/fixed/atomicplan.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	over[dest] = fixture
+	bin := studyBuild(t, atomicDir, code, over)
+	studyRun(t, atomicDir, bin, "-test.run=^TestPlanGraph$")
 }

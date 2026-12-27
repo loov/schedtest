@@ -88,6 +88,10 @@ func TestStudyBenchmarks(t *testing.T) {
 		}
 	}
 	var plans map[string]string
+	if os.Getenv("SCHEDTEST_STUDY_ATOMICS") != "" {
+		plans = studyPlanOverlay(t, atomicDir)
+		targets = []studyTarget{{atomicDir, "Compete", "newContestPlan", true}}
+	}
 	if os.Getenv("SCHEDTEST_STUDY_MUTEXES") != "" {
 		plans = studyPlanOverlay(t, mutexDir)
 		targets = []studyTarget{
@@ -203,6 +207,9 @@ func TestStudyBenchmarks(t *testing.T) {
 			case "plan":
 				init = "m:=" + target.plan + "().Machine"
 				maps.Copy(edits, plans)
+				if target.plan == "newContestPlan" {
+					init += ";" + contestSetup
+				}
 				if plans != nil && target.plan == "newCountPlan" {
 					init += ";" + countCheck
 				}

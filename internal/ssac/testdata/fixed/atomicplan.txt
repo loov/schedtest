@@ -1,0 +1,65 @@
+package atomics
+
+import (
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+// The plan names each gate by the field and the compiled machine
+// names it by the operation. Step both by actor and compare all
+// shared values and the complete state partition.
+func TestPlanGraph(t *testing.T) {
+	p, f := planSSA(), machineSSA()
+	if p.Actors != f.Actors {
+		t.Fatal(p.Actors, f.Actors)
+	}
+	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
+		a, err := p.Explore(opts)
+		if err != nil || !a.Complete {
+			t.Fatal(opts, a, err)
+		}
+		b, err := f.Explore(opts)
+		if err != nil || !b.Complete || a.States != b.States || a.Steps != b.Steps || a.Runs != b.Runs {
+			t.Fatal(opts, a, b, err)
+		}
+	}
+	forward := map[contestPlanState]worldSSA{}
+	reverse := map[worldSSA]contestPlanState{}
+	steps := 0
+	var walk func(contestPlanState, worldSSA)
+	walk = func(a contestPlanState, b worldSSA) {
+		if prev, ok := forward[a]; ok {
+			if prev != b {
+				t.Fatal("lost merge", a, prev, b)
+			}
+			return
+		}
+		if prev, ok := reverse[b]; ok {
+			t.Fatal("extra merge", b, prev, a)
+		}
+		forward[a], reverse[b] = b, a
+		if a.World.total.Value != b.W0 || a.World.flag.Value != b.W1 || p.Check(a) != nil || f.Check(b) != nil {
+			t.Fatal(a, b)
+		}
+		before := steps
+		for i := range f.Actors {
+			l, n := p.Offer(a, i)
+			r, k := f.Offer(b, i)
+			if n != k {
+				t.Fatal(i, a, b, n, k)
+			}
+			for v := range n {
+				steps++
+				walk(p.Resume(a, st.Choice{Actor: i, Label: l, Variant: v}), f.Resume(b, st.Choice{Actor: i, Label: r, Variant: v}))
+			}
+		}
+		if before == steps && p.Terminal(a) != nil {
+			t.Fatal(a, b)
+		}
+	}
+	walk(p.Initial, f.Initial)
+	if len(forward) != 32 || steps != 48 {
+		t.Fatal(len(forward), steps)
+	}
+}
