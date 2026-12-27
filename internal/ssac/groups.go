@@ -49,7 +49,7 @@ func (e *emitter) frames() {
 		}
 		for _, slot := range l.private {
 			for _, g := range b.gates {
-				if l.live(g, slot.id, b.names) != "" {
+				if b.liveBacking(e, g, slot.id) != "" {
 					e.line("%s [%d]%s", slot.name(), slot.size, slot.elem)
 					break
 				}

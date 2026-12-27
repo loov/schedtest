@@ -374,7 +374,7 @@ func (l *layout) frameType(v ssa.Value) string {
 
 // Save backing data only while some live operand points to it. Dead
 // private bytes would otherwise keep equivalent schedules apart.
-func (l *layout) live(g gate, id int, names map[ssa.Value]string) string {
+func (b *body) liveBacking(e *emitter, g gate, id int) string {
 	for _, slot := range g.arrays {
 		if slot == id {
 			return "true"
@@ -382,10 +382,13 @@ func (l *layout) live(g gate, id int, names map[ssa.Value]string) string {
 	}
 	var tests []string
 	for _, v := range g.live {
-		for _, base := range l.refs[v].slots {
-			if base == id {
-				tests = append(tests, fmt.Sprintf("a%s.base==%d", names[v], id))
-			}
+		if slices.Contains(b.layout.refs[v].slots, id) {
+			tests = append(tests, fmt.Sprintf("a%s.base==%d", b.names[v], id))
+		}
+	}
+	if b.stack != nil && g.caller != nil {
+		if held := b.stack.holds(e, b, id); held != "" {
+			tests = append(tests, held)
 		}
 	}
 	return strings.Join(tests, "||")

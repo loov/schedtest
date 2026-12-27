@@ -115,6 +115,8 @@ func TestStackRootsSharedMemory(t *testing.T) {
 		{"StackLastOwner", StackLastOwner, "leaf"},
 		{"StackRootPrefix", StackRootPrefix, ""},
 		{"StackFixedRoots", StackFixedRoots, ""},
+		{"StackPrivate", StackPrivate, ""},
+		{"StackMixed", StackMixed, "wrote"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)

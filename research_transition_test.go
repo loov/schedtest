@@ -56,6 +56,8 @@ func TestStudyFrameAllocs(t *testing.T) {
 		{"DeepSum", "sumDepth", 18},
 		{"StackRoots", "addDepth", 64},
 		{"StackSwapRoots", "swapElements", 64},
+		{"StackPrivate", "privateDepth", 10},
+		{"StackMixed", "privateDepth", 64},
 		{"Multi", "double", 23},
 		{"Records", "forward", 14},
 		{"FrameAddresses", "orderElements", 9},

@@ -783,7 +783,7 @@ func (e *emitter) lower(b *body) {
 				e.line("caller=f.Caller")
 			}
 			for _, slot := range l.private {
-				if l.live(g, slot.id, names) != "" {
+				if b.liveBacking(e, g, slot.id) != "" {
 					e.line("%s=f.%s", slot.name(), slot.name())
 				}
 			}
@@ -961,7 +961,7 @@ func (e *emitter) lower(b *body) {
 					e.line("}")
 				}
 				for _, slot := range l.private {
-					if cond := l.live(g, slot.id, names); cond != "" {
+					if cond := b.liveBacking(e, g, slot.id); cond != "" {
 						e.line("if %s{f.%s=%s}", cond, slot.name(), slot.name())
 					}
 				}

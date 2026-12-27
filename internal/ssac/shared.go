@@ -132,7 +132,7 @@ func (b *body) shareCalls(l *layout) {
 			}
 		}
 	}
-	if len(b.calls) < 2 || len(l.private) != 0 || len(b.comm) != 0 {
+	if len(b.calls) < 2 || len(b.comm) != 0 {
 		return
 	}
 	for _, c := range b.calls {

@@ -2,6 +2,8 @@ package ssac
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -64,6 +66,27 @@ func (s *frameStack) plan(e *emitter, b *body) {
 			}
 		}
 	}
+}
+
+// A suspended caller can be the last owner of a private array. A
+// parameter may switch between private and published storage as the
+// recursion descends, so check the saved base at each occupied depth.
+func (s *frameStack) holds(e *emitter, b *body, id int) string {
+	var tests []string
+	for _, v := range s.inner.saved {
+		if slices.Contains(b.layout.refs[v].slots, id) {
+			tests = append(tests, fmt.Sprintf("caller.Stack[i].%s.base==%d", b.names[v], id))
+		}
+	}
+	for k, v := range s.roots {
+		if slices.Contains(b.layout.refs[v].slots, id) {
+			tests = append(tests, fmt.Sprintf("%s.Stack[i].R%d.base==%d", e.rootSlot(b), k, id))
+		}
+	}
+	if len(tests) == 0 {
+		return ""
+	}
+	return "func()bool{for i:=range caller.Depth{if " + strings.Join(tests, "||") + "{return true}};return false}()"
 }
 
 func (s *frameStack) declare(e *emitter, b *body) {
