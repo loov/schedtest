@@ -36,6 +36,8 @@ func TestStudyRecursiveFrames(t *testing.T) {
 				checkFixedStudy(t, dir, "stack", code)
 			} else if tc.name == "StackWrite" {
 				checkFixedStudy(t, dir, "stackwrite", code)
+			} else if tc.name == "DeepSum" {
+				checkFixedStudy(t, dir, "stackdepth", code)
 			}
 			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 		})

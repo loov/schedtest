@@ -12,6 +12,7 @@ import (
 // continuation inside a callee therefore identifies its callers too.
 // Leave the SSA graph intact. Loop proofs use its dominator tree.
 type invocation struct {
+	countdown   *ssa.Parameter // proven depth with a literal initial value
 	blocks      []*ssa.BasicBlock
 	ordered     map[*ssa.BasicBlock][]ssa.Instruction
 	loops       []backEdge

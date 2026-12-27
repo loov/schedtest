@@ -647,6 +647,9 @@ func (e *emitter) planBody(b *body) {
 						if f, ok := v.(*ssa.FieldAddr); ok {
 							fail(fn, f, "field address live across a step")
 						}
+						if b.stack != nil && v == b.stack.outer.countdown {
+							continue
+						}
 						// Keep the actor's views in the ordinary live set so
 						// collection can relocate them while the helper runs.
 						if _, ref := l.refs[v]; !ref && b.shared != nil && g.caller != nil && g.caller.live[v] {
@@ -781,6 +784,9 @@ func (e *emitter) lower(b *body) {
 			e.line("case %d:", g.pc)
 			if g.caller != nil {
 				e.line("caller=f.Caller")
+				if b.stack != nil {
+					b.stack.restoreCountdown(e, b, b.live[g.at])
+				}
 			}
 			for _, slot := range l.private {
 				if b.liveBacking(e, g, slot.id) != "" {

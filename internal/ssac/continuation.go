@@ -13,6 +13,7 @@ import (
 type continuation struct {
 	entry, landing *ssa.BasicBlock
 	parent         *continuation
+	countdown      *returnSlot
 	blocks         map[*ssa.BasicBlock]*ssa.BasicBlock
 	saved          []ssa.Value
 	live           map[ssa.Value]bool // needed after the call, excluding its results

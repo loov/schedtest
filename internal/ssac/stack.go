@@ -52,6 +52,8 @@ func (b *body) shareRecursion(l *layout) {
 func (s *frameStack) plan(e *emitter, b *body) {
 	for _, v := range b.vals {
 		switch {
+		case v == s.outer.countdown:
+			continue
 		case s.outer.live[v]:
 			if _, ref := b.layout.refs[v]; ref {
 				continue
@@ -65,6 +67,15 @@ func (s *frameStack) plan(e *emitter, b *body) {
 				s.inner.saved = append(s.inner.saved, v)
 			}
 		}
+	}
+}
+
+// With one self call per level and a literal starting depth, the
+// countdown parameter is the unused capacity of the stack. A Choose
+// supplies only an upper bound and needs its actual value saved.
+func (s *frameStack) restoreCountdown(e *emitter, b *body, live map[ssa.Value]bool) {
+	if v := s.outer.countdown; v != nil && live[v] {
+		e.line("%s=%d-caller.Depth", b.names[v], len(b.calls)-1)
 	}
 }
 
@@ -97,6 +108,10 @@ func (s *frameStack) declare(e *emitter, b *body) {
 		}
 		e.line("}")
 	}
+	if len(s.inner.saved) == 0 {
+		e.line("type caller%sSSA struct{Depth int", b.suffix)
+		return
+	}
 	e.line("type stack%sSSA struct{", b.suffix)
 	for _, v := range s.inner.saved {
 		e.line("%s %s", b.names[v], b.layout.frameType(v))
@@ -106,15 +121,17 @@ func (s *frameStack) declare(e *emitter, b *body) {
 }
 
 func (s *frameStack) push(e *emitter, b *body, c *continuation) {
-	if c == s.outer {
-		e.line("caller=caller%sSSA{", b.suffix)
-	} else {
-		e.line("caller.Stack[caller.Depth]=stack%sSSA{", b.suffix)
+	if c == s.outer || len(c.saved) > 0 {
+		if c == s.outer {
+			e.line("caller=caller%sSSA{", b.suffix)
+		} else {
+			e.line("caller.Stack[caller.Depth]=stack%sSSA{", b.suffix)
+		}
+		for _, v := range c.saved {
+			b.layout.save(e, v, b.names[v])
+		}
+		e.line("}")
 	}
-	for _, v := range c.saved {
-		b.layout.save(e, v, b.names[v])
-	}
-	e.line("}")
 	if c == s.inner {
 		if len(s.roots) > 0 {
 			e.line("%s.Stack[caller.Depth]=stackRoots%sSSA{", e.rootSlot(b), b.suffix)
@@ -129,6 +146,7 @@ func (s *frameStack) push(e *emitter, b *body, c *continuation) {
 
 func (s *frameStack) pop(e *emitter, b *body) {
 	e.line("deliver: if caller.Depth>0 {caller.Depth--")
+	s.restoreCountdown(e, b, s.inner.live)
 	for _, v := range s.inner.saved {
 		b.layout.decode(e, v, b.names[v], "caller.Stack[caller.Depth]."+b.names[v])
 	}
@@ -140,7 +158,9 @@ func (s *frameStack) pop(e *emitter, b *body) {
 		e.line("%s=stackRoots%sSSA{}", top, b.suffix)
 	}
 	// A popped value must not distinguish otherwise identical states.
-	e.line("caller.Stack[caller.Depth]=stack%sSSA{}", b.suffix)
+	if len(s.inner.saved) > 0 {
+		e.line("caller.Stack[caller.Depth]=stack%sSSA{}", b.suffix)
+	}
 	e.land(b, s.inner)
 	e.line("}")
 	for _, v := range s.outer.saved {

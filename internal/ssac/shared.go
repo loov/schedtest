@@ -106,6 +106,9 @@ func (p *expansion) frameCall(call *ssa.Call, g *invocation, args map[ssa.Value]
 		// helper. Even a literal must not specialize the shared body.
 		for _, param := range fn.Params[1:] {
 			slot := &returnSlot{Value: param, inputs: []ssa.Value{args[param]}}
+			if param == g.countdown {
+				c.countdown = slot
+			}
 			args[param] = slot
 			params = append(params, slot)
 		}
