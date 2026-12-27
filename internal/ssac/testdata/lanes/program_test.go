@@ -7,7 +7,12 @@ import (
 )
 
 func TestLaneShared(t *testing.T) {
-	m, err := (st.ModelConfig{SharedMemory: true}).Compile(Two)
+	t.Run("Two", func(t *testing.T) { checkShared(t, Two) })
+	t.Run("InferredFields", func(t *testing.T) { checkShared(t, InferredFields) })
+}
+
+func checkShared(t *testing.T, setup func(*st.Scenario)) {
+	m, err := (st.ModelConfig{SharedMemory: true}).Compile(setup)
 	if err != nil {
 		t.Fatal(err)
 	}

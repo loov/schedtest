@@ -20,6 +20,13 @@ func TestFixedLaneSSA(t *testing.T) {
 			}
 		})
 	}
+	for _, name := range []string{"FieldPointer", "FieldHelper", "FieldObserver", "FieldClosure", "OtherField", "PointerRecord", "WholeRecord", "Undeclared", "CheckedRecord"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "records.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
 	body, err := os.ReadFile("internal/ssac/testdata/fixed/lanes.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +38,10 @@ func TestFixedLaneSSA(t *testing.T) {
 	}{
 		{lanes, "Two", 8, 12, 5, 6},
 		{lanes, "Collect", 1124, 4000, 125, 280},
+		{lanes, "Records", 143, 264, 77, 132},
+		{lanes, "InitialFields", 8, 12, 8, 12},
+		{lanes, "InferredFields", 15, 24, 9, 12},
+		{lanes, "FieldGroup", 35, 60, 20, 30},
 		{lanes, "Pairs", 143, 264, 77, 132},
 		{lanes, "Shapes", 63, 144, 35, 75},
 		{lanes, "Offset", 37, 53, 22, 28},

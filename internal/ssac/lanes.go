@@ -10,8 +10,44 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// One contiguous range of workers. Each column has one scalar per
-// worker. Other actors and checks may observe shared scalars only.
+// A record array keeps its original slice bounds during setup. Each
+// element uses the ordinary setup record layout for field accesses,
+// nested literals and copies. Only a declared column can use this
+// representation, since it disappears before emitting world fields.
+type laneArray struct {
+	at   *ssa.Alloc
+	rows []*record
+}
+
+func (s *setup) laneArray(at *ssa.Alloc, a *types.Array) bool {
+	if _, ok := a.Elem().Underlying().(*types.Struct); !ok {
+		return false
+	}
+	if a.Len() < 2 || a.Len() > 64 || isMutex(a.Elem()) {
+		fail(s.root, at, "need 2..64 lane records")
+	}
+	if s.arrays == nil {
+		s.arrays = map[int]*laneArray{}
+	}
+	id := len(s.types)
+	s.fields[at] = id
+	s.types = append(s.types, a)
+	layout := &laneArray{at: at}
+	s.arrays[id] = layout
+	for range a.Len() {
+		r := s.record(at, a.Elem())
+		for _, t := range s.types[r.slot:r.end] {
+			if !scalar(t) {
+				fail(s.root, at, "need scalar lane fields")
+			}
+		}
+		layout.rows = append(layout.rows, r)
+	}
+	return true
+}
+
+// One contiguous range of workers. Each column contributes one or
+// more private scalar slots to each worker's row.
 type laneGroup struct {
 	at       *ssa.Call
 	first, n int
@@ -67,8 +103,8 @@ func (s *setup) declareLanes(x *ssa.Call) bool {
 func (s *setup) column(at *ssa.Call, r setupView) {
 	l := s.lanes
 	a, ok := s.types[r.field].(*types.Array)
-	if !ok || !scalar(a.Elem()) || r.array || r.element || r.low != 0 || r.high != l.n || r.limit != l.n || a.Len() != int64(l.n) || slices.Contains(l.columns, r.field) {
-		fail(s.root, at, "need disjoint full scalar lane slices")
+	if !ok || !scalar(a.Elem()) && s.arrays[r.field] == nil || r.array || r.element || r.low != 0 || r.high != l.n || r.limit != l.n || a.Len() != int64(l.n) || slices.Contains(l.columns, r.field) {
+		fail(s.root, at, "need disjoint full lane slices")
 	}
 	l.columns = append(l.columns, r.field)
 }
@@ -79,6 +115,9 @@ func (s *setup) column(at *ssa.Call, r setupView) {
 func (s *setup) planLanes() {
 	l := s.lanes
 	if l == nil {
+		for _, a := range s.arrays {
+			fail(s.root, a.at, "record array needs a lane declaration")
+		}
 		if len(s.named) > 0 {
 			fail(s.root, s.named[0], "named int outside lanes")
 		}
@@ -174,14 +213,19 @@ func (s *setup) planLanes() {
 	if len(l.columns) == 0 || len(l.columns) != len(b.views) {
 		bad("need one captured slice per lane column")
 	}
-	b.bindLanes(index, l)
+	for id, a := range s.arrays {
+		if !slices.Contains(l.columns, id) {
+			fail(s.root, a.at, "record array outside lanes")
+		}
+	}
+	b.bindLanes(index, l, s.arrays)
 	s.packLanes(ids)
 }
 
 // No other use may expose the actor number, access another lane,
 // retain an element pointer, or rebind a column. Resolve the validated
 // addresses directly on resume, even when the RHS parks at Choose.
-func (b *body) bindLanes(index *ssa.FreeVar, l *laneGroup) {
+func (b *body) bindLanes(index *ssa.FreeVar, l *laneGroup, arrays map[int]*laneArray) {
 	b.own = map[ssa.Value]int{}
 	indices := map[ssa.Value]bool{}
 	columns := map[ssa.Value]int{}
@@ -212,16 +256,28 @@ func (b *body) bindLanes(index *ssa.FreeVar, l *laneGroup) {
 			}
 		}
 	}
-	for _, block := range b.fn.Blocks {
+	// Every worker has the same field paths. Use the first row as
+	// a template and translate its field numbers in packLanes.
+	paths := records{}
+	for _, block := range b.fn.DomPreorder() {
 		for _, ins := range block.Instrs {
-			if x, ok := ins.(*ssa.IndexAddr); ok {
+			switch x := ins.(type) {
+			case *ssa.IndexAddr:
 				id, col := columns[x.X]
 				if !col || !indices[x.Index] {
 					fail(b.fn, x, "need direct own-lane index")
 				}
-				b.own[x] = id
+				if a := arrays[id]; a != nil {
+					paths[x] = a.rows[0]
+				} else {
+					b.own[x] = id
+				}
 				used[id] = true
 				b.omit[x] = true
+			case *ssa.FieldAddr:
+				if paths.bind(x, b.own) {
+					b.omit[x] = true
+				}
 			}
 		}
 	}
@@ -235,7 +291,7 @@ func (b *body) bindLanes(index *ssa.FreeVar, l *laneGroup) {
 			}
 			for _, arg := range ins.Operands(nil) {
 				v := *arg
-				if _, col := columns[v]; col || b.views[v] != nil || indices[v] || index != nil && v == index {
+				if _, col := columns[v]; col || paths[v] != nil || b.views[v] != nil || indices[v] || index != nil && v == index {
 					fail(b.fn, ins, "escaping lane index or slice")
 				}
 				if v == b.fn.Params[0] {
@@ -268,23 +324,36 @@ func (b *body) bindLanes(index *ssa.FreeVar, l *laneGroup) {
 // Each slot is private to one worker. Keep it alongside the frame
 // so compact rollback saves the two as one part. The index cells are
 // constants and the old array fields have no remaining users.
-func (s *setup) packLanes(indices map[int]bool) {
+func (s *setup) packLanes(removed map[int]bool) {
 	l := s.lanes
-	cols := map[int]int{}
-	for i, id := range l.columns {
-		cols[id] = i
-		l.slots = append(l.slots, s.types[id].(*types.Array).Elem())
+	type position struct{ slot, row int }
+	cols := map[int]position{}
+	for _, id := range l.columns {
+		base := len(l.slots)
+		if a := s.arrays[id]; a != nil {
+			removed[id] = true
+			first := a.rows[0]
+			l.slots = append(l.slots, s.types[first.slot:first.end]...)
+			for i, r := range a.rows {
+				for j := r.slot; j < r.end; j++ {
+					cols[j] = position{base + j - r.slot, i}
+				}
+			}
+		} else {
+			cols[id] = position{base, -1}
+			l.slots = append(l.slots, s.types[id].(*types.Array).Elem())
+		}
 	}
 	b := l.workers
 	b.views = nil
 	for v, id := range b.own {
-		b.own[v] = cols[id]
+		b.own[v] = cols[id].slot
 	}
 	next := make([]int, len(s.types))
 	var shared []types.Type
 	locks := map[int]bool{}
 	for id, t := range s.types {
-		if _, col := cols[id]; col || indices[id] {
+		if _, col := cols[id]; col || removed[id] {
 			continue
 		}
 		next[id] = len(shared)
@@ -296,6 +365,9 @@ func (s *setup) packLanes(indices map[int]bool) {
 	s.types, s.mutexes = shared, locks
 	for _, b := range slices.Concat(s.groups, s.checks) {
 		for v, id := range b.captures {
+			if _, private := cols[id]; private {
+				fail(s.root, l.at, "lane field captured by address")
+			}
 			b.captures[v] = next[id]
 		}
 	}
@@ -303,10 +375,13 @@ func (s *setup) packLanes(indices map[int]bool) {
 	s.initialValues = nil
 	clear(s.initialIndex)
 	for _, init := range inits {
-		if slot, ok := cols[init.dst.field]; ok {
-			init.dst.field = slot
+		if pos, ok := cols[init.dst.field]; ok {
+			init.dst.field = pos.slot
+			if pos.row >= 0 {
+				init.dst.low = pos.row
+			}
 			l.initial = append(l.initial, init)
-		} else if !indices[init.dst.field] {
+		} else if !removed[init.dst.field] {
 			init.dst.field = next[init.dst.field]
 			s.initialize(init.dst, init.value)
 		}

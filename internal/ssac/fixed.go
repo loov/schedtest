@@ -256,11 +256,14 @@ func (s *setup) emit(ins ssa.Instruction) {
 				return
 			}
 		case *types.Slice:
-			if e.element(t.Elem()) {
+			if _, record := t.Elem().Underlying().(*types.Struct); record || e.element(t.Elem()) {
 				return
 			}
 		}
 		a, ok := t.(*types.Array)
+		if ok && s.laneArray(x, a) {
+			return
+		}
 		if !scalar(t) && (!ok || a.Len() == 0 || !e.element(a.Elem())) {
 			fail(fn, x, "unsupported shared type "+t.String())
 		}
@@ -292,7 +295,14 @@ func (s *setup) emit(ins ssa.Instruction) {
 		} else {
 			e.viewInstruction(&s.views, ins)
 		}
-	case *ssa.IndexAddr, *ssa.Slice:
+	case *ssa.IndexAddr:
+		e.viewInstruction(&s.views, ins)
+		r := s.views.values[x]
+		if a := s.arrays[r.field]; a != nil {
+			e.records[x] = a.rows[r.low]
+			delete(s.views.values, x)
+		}
+	case *ssa.Slice:
 		e.viewInstruction(&s.views, ins)
 	case *ssa.Call:
 		if s.declareLanes(x) {

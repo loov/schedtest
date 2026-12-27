@@ -20,6 +20,7 @@ type setup struct {
 	values           map[ssa.Value]ssa.Value
 	views            setupViews
 	copies           map[ssa.Value][]*ssa.Const
+	arrays           map[int]*laneArray
 	channelSites     []ssa.Instruction
 	named            []*ssa.Alloc
 	lastRegistration token.Pos
