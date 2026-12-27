@@ -37,6 +37,8 @@ The [method study](compiled-overlay/methods.md) checks shared struct
 fields and lock lifetimes across nested calls that suspend.
 The [setup study](compiled-overlay/setup.md) follows bounded branches
 and loops and measures the cost of repeated actor registrations.
+The [lane study](compiled-overlay/lanes.md) compares symmetry classes
+and worker choices with both model modes and a generated plan.
 The [row buffer comparison](compiled-overlay/results.md#row-buffer-scheduling)
 accounts for the extra model steps around locks and broadcasts.
 

@@ -1,8 +1,8 @@
 # Bounded setup branches and loops
 
-The fixed emitter now follows setup branches and loops when all their
+The fixed emitter follows setup branches and loops when all their
 inputs are known at compile time. The [coverage survey](results.md#how-many-setups-can-use-typed-snapshots)
-builds **67 of 997** analyzed setups. The two additions are
+reached 67 of 997 analyzed setups at this stage. The two additions were
 TestConcurrentExplore and TestLoopFieldChanges. The first agrees with
 both model modes on all 34,650 schedules. The second fails the same
 invariant in either actor order.
@@ -92,21 +92,13 @@ the shared body. The first process including an audited compact search
 took 1.80 ms and 1.89 ms respectively. These observations exclude
 driver setup and source generation. Fixed emission took 0.50 ms.
 
-## What still blocks coverage
+## Lane declarations
 
 Of the 120 analyzed setups with multiple blocks, 101 directly call
-Lanes or InferLanes. The survey identifies the declarations by Go
-object identity independently of the first rejection. Fifty setups
-first stop at a scalar operand the compiler cannot fold, including
-named loop indices. Another 41 first encounter an unsupported shared
-type. Accepting an index alone would leave the symmetry declaration
-unhandled.
-
-A useful next experiment is to preserve lane declarations for actors
-that index a single slice. Compare unreduced graphs first, then compare
-canonical state keys and reduced searches under Verify. Include cases
-where another actor reads a lane, where an index escapes and where the
-model declines symmetry.
+Lanes or InferLanes. At this stage the compiler could unroll the
+registrations but could not represent a symmetry declaration. The
+[lane study](lanes.md) follows the captured index into each worker
+and compares the resulting state classes with the model.
 
 ## Reproduction
 
