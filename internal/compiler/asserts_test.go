@@ -33,6 +33,7 @@ func TestAssertedMethods(t *testing.T) {
 		{"testing", "AfterFunc", "derives contexts from its own"},
 		{"testing", "ReadFrom WriteTo WriteString", "copies the output of an example"},
 		{module, "Get Set", "asks a flag of the testing package"},
+		{module, "IsBoolFlag", "RunTest reads a command-line flag before starting the child"},
 		{module, "Invariant", "runs between the steps"},
 		{module, "RuntimeError", "only asks whether a panic value has the method"},
 		{module, "Unwrap Is As", "reads errors after the actors have stopped"},
