@@ -28,6 +28,11 @@ func TestFixedLaneSSA(t *testing.T) {
 			}
 		})
 	}
+	t.Run("MultipleClosers", func(t *testing.T) {
+		if _, err := studyFixed(pkg.Func("MultipleClosers")); err == nil || !strings.Contains(err.Error(), "channels.go:") {
+			t.Fatalf("missing source diagnostic: %v", err)
+		}
+	})
 	for _, name := range []string{"Changed", "DifferentType", "ReusedLiteral"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "compare.go:") {
@@ -58,6 +63,7 @@ func TestFixedLaneSSA(t *testing.T) {
 		{lanes, "Send", 124, 274, 73, 145},
 		{lanes, "Rendezvous", 31, 56, 17, 30},
 		{lanes, "Select", 79, 144, 41, 75},
+		{lanes, "CloseAfterSend", 35, 70, 21, 39},
 		{lanes, "Compared", 48, 126, 27, 63},
 		{lanes, "ComparedLoop", 48, 98, 27, 49},
 		{model, "TestOperandOrderLanes", 143, 352, 81, 184},

@@ -60,3 +60,29 @@ func Select(s *st.Scenario) {
 	s.Go("feed", func(*st.Actor) { in <- 1; in <- 2 })
 	st.Lanes(s, 0, values)
 }
+
+// Both workers get a zero. Only the comma-ok result tells a delivery
+// from a receive on the closed channel.
+func CloseAfterSend(s *st.Scenario) {
+	rows := make([]entry, 2)
+	in := make(chan int, 1)
+	for i := range worker(2) {
+		s.Go("worker", func(*st.Actor) {
+			rows[i].n, rows[i].set = <-in
+		})
+	}
+	s.Go("feed", func(*st.Actor) { in <- 0; close(in) })
+	st.Lanes(s, 0, rows)
+}
+
+func MultipleClosers(s *st.Scenario) {
+	values := make([]int, 2)
+	out := make(chan int, 2)
+	for i := range worker(2) {
+		s.Go("worker", func(*st.Actor) {
+			out <- values[i]
+			close(out)
+		})
+	}
+	st.Lanes(s, 0, values)
+}

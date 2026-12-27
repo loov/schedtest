@@ -45,7 +45,9 @@ in actor order so a variant still identifies the same peer on replay.
 The [channel cases](../../internal/ssac/testdata/lanes/channels.go)
 cover an empty buffer with two waiting receivers, a full buffer with
 a waiting sender, an unbuffered channel with workers starting at
-actor one and two receive cases on the same channel.
+actor one and two receive cases on the same channel. CloseAfterSend
+checks that only one worker gets a successful receive when both
+get zero. The compiler rejects workers that each close the channel.
 
 ## Records and private locks
 
@@ -111,6 +113,7 @@ Counts follow Stats and exclude the initial state.
 | Send, chosen values and one buffer slot | 124 | 274 | 73 | 145 |
 | Rendezvous, workers at an offset | 31 | 56 | 17 | 30 |
 | Select, duplicate receive cases | 79 | 144 | 41 | 75 |
+| CloseAfterSend, zero with and without ok | 35 | 70 | 21 | 39 |
 | ComparedLoop, literal in a loop | 48 | 98 | 27 | 49 |
 | TestOperandOrderLanes, first setup | 143 | 352 | 81 | 184 |
 | PrivateLock, pause while held | 15 | 24 | 9 | 12 |
