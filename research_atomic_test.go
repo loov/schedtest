@@ -39,11 +39,21 @@ func TestFixedAtomicSSA(t *testing.T) {
 	}
 }
 
-func TestFixedAtomicMutationSSA(t *testing.T) {
+func TestFixedAtomicModelSSA(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := studyPackage(t, dir)
 	t.Run("TestAtomic", func(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("TestAtomic").AnonFuncs[0], 28, 44, 17, 45)
+	})
+	t.Run("OperandOrder", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("TestOperandOrderActors").AnonFuncs[3], 12, 18, 7, 10)
+	})
+	t.Run("FusedSend", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("fusedSend"), 17, 25, 9, 18)
+	})
+	t.Run("Projection", func(t *testing.T) {
+		code := fixedWithModel(t, pkg.Func("TestNativeProjection").AnonFuncs[0])
+		compareFixedStudy(t, dir, "atomicprojection", code)
 	})
 	code, err := boundaryCode(pkg.Func("publish"))
 	if err != nil {
