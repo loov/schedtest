@@ -39,6 +39,12 @@ func TestFixedInlineSSA(t *testing.T) {
 		{"TestLiveRegisters", 7, 8, 2, 2},
 		{"TestPhiMoves", 9, 13, 5, 5},
 		{"TestBranchResult", 11, 13, 3, 3},
+		{"TestRegisterInputs", 4, 5, 2, 2},
+		{"TestNonblockingSelect", 8, 12, 5, 6},
+		{"TestBufferedHandoff", 12, 18, 7, 11},
+		{"TestIndependentSlots", 26, 54, 29, 90},
+		{"TestPlainActors", 26, 54, 29, 90},
+		{"TestDependencies", 11, 17, 7, 11},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			checkFixedGraph(t, dir, pkg.Func(tc.name).AnonFuncs[0], tc.states, tc.steps, tc.runs, tc.all)
