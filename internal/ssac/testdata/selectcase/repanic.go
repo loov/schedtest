@@ -36,6 +36,16 @@ func RecoverReplacement(s *st.Scenario) {
 	})
 }
 
+// The deferred panic replaces a normal return and is itself recovered.
+// Only one actor exit should remain after expanding RunDefers.
+func RecoverOnReturn(s *st.Scenario) {
+	s.Go("run", func(a *st.Actor) {
+		defer consume()
+		defer latePanic()
+		a.Step("before return")
+	})
+}
+
 func ReplaceRecovery(s *st.Scenario) {
 	s.Go("run", func(*st.Actor) {
 		defer latePanic()

@@ -144,6 +144,15 @@ func (e *emitter) expandDefers(b *body) {
 				if len(stack) != 0 {
 					fail(b.fn, x, "unexecuted defer")
 				}
+				// A panic in RunDefers replaces the actor's return.
+				// Unwinding already emitted the final exit, even if
+				// an earlier defer recovered that panic.
+				if len(code) > begin {
+					switch code[len(code)-1].(type) {
+					case *ssa.Panic, *ssa.Return:
+						continue
+					}
+				}
 			}
 			code = append(code, ins)
 		}
