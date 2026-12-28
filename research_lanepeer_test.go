@@ -29,6 +29,7 @@ func TestFixedLanePeerSSA(t *testing.T) {
 		states, steps, reduced, edges int
 	}{
 		{"Other", 3, 4, 2, 2},
+		{"PeerLoop", 15, 24, 9, 12},
 		{"PeerMixed", 61, 123, 37, 73},
 		{"PeerIncrement", 35, 60, 20, 30},
 	} {

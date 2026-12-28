@@ -92,3 +92,17 @@ func PeerLeakWrite(s *st.Scenario) {
 		return slots[i]
 	})
 }
+
+// An address used before a pause does not survive around a back edge.
+func PeerLoop(s *st.Scenario) {
+	slots := make([]int, 2)
+	for i := range 2 {
+		s.Go("worker", func(a *st.Actor) {
+			for range 2 {
+				slots[1-i]++
+				a.Step("pause")
+			}
+		})
+	}
+	st.Lanes(s, 0, slots)
+}

@@ -119,18 +119,21 @@ func (b *body) pinnedPeers() []int {
 	if len(b.observer.peer) == 0 {
 		return nil
 	}
+	// Use the original worker before lane folding erased the address
+	// definitions. Otherwise the next iteration's load can make an
+	// already consumed address appear live around a loop back edge.
+	worker := body{blocks: b.fn.Blocks, comm: b.comm}
+	worker.computeLive(true) // SSA block order is arbitrary
 	var pcs []int
 	for _, g := range b.gates[1:] {
 		at := g.at
 		for b.scope[at] != nil {
 			at = b.scope[at]
 		}
-		for v := range b.live[g.at] {
-			if _, ok := b.observer.peer[v]; !ok {
-				continue
-			}
+		live := worker.live[at]
+		for v := range b.observer.peer {
 			x := v.(*ssa.IndexAddr)
-			if x.Parent() == b.fn && at.Parent() == b.fn && before(x.Index.(*ssa.BinOp), at) {
+			if live[x] || live[x.Index] {
 				pcs = append(pcs, g.pc)
 				break
 			}

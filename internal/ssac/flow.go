@@ -61,6 +61,11 @@ func (e *emitter) exits(b *body) {
 // operand as live in the join would save uninitialized registers
 // from untaken branches and keep unreachable objects alive.
 func (b *body) liveness() {
+	// Expanded blocks without loops are already in reverse postorder.
+	b.computeLive(len(b.loops) != 0)
+}
+
+func (b *body) computeLive(iterate bool) {
 	b.live = make(map[ssa.Instruction]map[ssa.Value]bool)
 	entry := make(map[*ssa.BasicBlock]map[ssa.Value]bool)
 	// A value may first be used on the next iteration. Propagate
@@ -186,7 +191,7 @@ func (b *body) liveness() {
 			}
 			entry[block] = live
 		}
-		if len(b.loops) == 0 || !changed {
+		if !iterate || !changed {
 			break
 		}
 	}
