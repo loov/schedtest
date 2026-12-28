@@ -135,6 +135,9 @@ func (p *expansion) closure(x *ssa.MakeClosure) {
 		fail(p.fn, x, "need a local actor closure")
 	}
 	for _, v := range x.Bindings {
+		if _, ok := p.bound[v].(*captureCell); ok {
+			continue
+		}
 		if _, ok := v.(*captureCell); ok || p.localViews[v] != nil {
 			continue
 		}

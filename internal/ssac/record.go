@@ -22,7 +22,7 @@ func (e *emitter) record(at ssa.Instruction, t types.Type) *record {
 		// and bind rejects an attempt to address it.
 		return &record{slot: len(e.types), end: len(e.types)}
 	}
-	word := isWaitGroup(t) || atomicScalar(t) != nil
+	word := isWaitGroup(t) || isOnce(t) || atomicScalar(t) != nil
 	if isMutex(t) || isRWMutex(t) {
 		e.mutexes[len(e.types)] = true
 	} else if st, ok := t.Underlying().(*types.Struct); ok && !word {

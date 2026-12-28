@@ -73,7 +73,14 @@ func testSyncInput(t *testing.T) {
 			x.After = 5
 		}
 	}
-	for _, setup := range []func(*st.Scenario, *syncInput){syncSetup, emptySync} {
+	m, err := st.CompileCase(new(syncInput), setOnce)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats, err := m.Explore(st.Options{Exhaustive: true}); err != nil || !stats.Complete || stats.Runs != 26 {
+		t.Fatal(stats, err)
+	}
+	for _, setup := range []func(*st.Scenario, *syncInput){syncSetup, emptySync, setOnce} {
 		for _, tc := range []struct {
 			name string
 			set  func(*syncInput)
@@ -104,5 +111,10 @@ func timeUse(s *st.Scenario, x *syncInput) {
 }
 
 func setOnce(s *st.Scenario, x *syncInput) {
-	s.Go("once", func(*st.Actor) { x.Once.Do(func() {}) })
+	s.Group("worker", 2, func(*st.Actor) {
+		x.Once.Do(func() { x.Count.Add(1) })
+		if x.Count.Load() != 1 {
+			panic("once returned early")
+		}
+	})
 }

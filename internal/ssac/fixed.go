@@ -176,6 +176,7 @@ type LockObservations struct {
 	TryLocks  bool
 	TryWriter bool
 	Holders   bool
+	SyncState bool
 }
 
 // Fixed accepts bounded actor groups with scalar values,
@@ -270,6 +271,10 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		}
 		if e.conditions[i] != nil {
 			e.line("W%d [%d]bool", i, len(e.labels))
+			continue
+		}
+		if isOnce(t) {
+			e.line("W%d uint8", i)
 			continue
 		}
 		if isWaitGroup(t) {
@@ -387,7 +392,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 			e.conditions[id] = &condition{field: id, mutex: -1, site: x}
 			return
 		}
-		if atomicScalar(t) != nil || isWaitGroup(t) {
+		if atomicScalar(t) != nil || isWaitGroup(t) || isOnce(t) {
 			e.fields[x] = len(e.types)
 			e.types = append(e.types, t)
 			return
@@ -628,6 +633,8 @@ func (e *emitter) planBody(b *body) {
 					if _, write := ins.(*ssa.Store); write {
 						g.label = "write"
 					}
+				} else if _, ok := ins.(*onceEnter); ok {
+					g.label, g.variants = "Once.Do", 1
 				} else if op := b.atomic[ins]; op != nil {
 					g.label, g.variants = op.label, 1
 				} else if op := b.cond[ins]; op != nil {
@@ -1045,6 +1052,12 @@ func (e *emitter) lower(b *body) {
 				if b.laneMutex[ins] {
 					continue
 				}
+				if op, ok := ins.(*onceEnter); ok {
+					seg.effects.read |= 1 << op.field
+					seg.effects.write |= 1 << op.field
+					e.line("%s=s.W%d==0;if %s {s.W%d=1}", arg(op), op.field, arg(op), op.field)
+					continue
+				}
 				if op := b.atomic[ins]; op != nil {
 					e.emitAtomic(&seg.effects, op, ins.(ssa.CallInstruction), arg)
 				} else if op := b.cond[ins]; op != nil {
@@ -1077,6 +1090,14 @@ func (e *emitter) lower(b *body) {
 					// Step and Choose start a fresh step with no visible act.
 					continue
 				}
+				if b.unlockGaps {
+					e.line("acted=true")
+				}
+				continue
+			}
+			if op, ok := ins.(*onceFinish); ok {
+				seg.effects.write |= 1 << op.field
+				e.line("s.W%d=2", op.field)
 				if b.unlockGaps {
 					e.line("acted=true")
 				}

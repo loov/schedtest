@@ -169,7 +169,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			}
 		}
 	case *ssa.Call:
-		if p.condCall(x) {
+		if p.condCall(x) || p.onceCall(x) {
 			return
 		}
 		if targets := p.targets[x.Call.Value]; targets != nil {
@@ -217,6 +217,9 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		}
 		if id, ok := p.captures[*operand]; p.handles[*operand] != nil || ok && p.e.conditions[id] != nil {
 			fail(p.fn, ins, "unsupported condition use")
+		}
+		if id, ok := p.captures[*operand]; ok && isOnce(p.e.types[id]) {
+			fail(p.fn, ins, "need a direct Once.Do call")
 		}
 		if p.locals[*operand] != nil || p.copies[*operand] != nil {
 			fail(p.fn, ins, "unsupported local record use")
@@ -292,7 +295,7 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 			continue
 		}
 		id, ok := p.captures[arg]
-		if p.records[arg] == nil && !(ok && (scalar(p.e.types[id]) || atomicScalar(p.e.types[id]) != nil || p.e.mutexes[id] || isWaitGroup(p.e.types[id]))) && !p.actors[arg] {
+		if p.records[arg] == nil && !(ok && (scalar(p.e.types[id]) || atomicScalar(p.e.types[id]) != nil || isOnce(p.e.types[id]) || p.e.mutexes[id] || isWaitGroup(p.e.types[id]))) && !p.actors[arg] {
 			return false
 		}
 		bound = true
@@ -335,6 +338,9 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	if c := p.closures[call.Call.Value]; c != nil {
 		for i, v := range fn.FreeVars {
 			args[v] = c.Bindings[i]
+			if cell, ok := p.bound[c.Bindings[i]].(*captureCell); ok {
+				args[v] = cell
+			}
 			if cell := p.localViews[c.Bindings[i]]; cell != nil {
 				args[v] = cell
 			}

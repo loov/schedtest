@@ -134,6 +134,10 @@ func (b *body) liveness() {
 				case *ssa.DebugRef, *ssa.Phi:
 					continue
 				}
+				if _, ok := ins.(*onceEnter); ok {
+					b.live[ins] = maps.Clone(live)
+					continue
+				}
 				if b.atomic[ins] != nil {
 					// Atomic arguments have already been evaluated when the
 					// actor parks. Only the memory operation waits for resume.

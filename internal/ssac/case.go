@@ -31,15 +31,12 @@ func (v *caseValue) element(i int) *caseValue {
 // model. Importing their internal fields or copying a lock into the
 // snapshot would expose the host implementation.
 func zeroCaseField(t types.Type) bool {
-	return isMutex(t) || isRWMutex(t) || isWaitGroup(t) || atomicScalar(t) != nil || opaqueCaseField(t)
+	return isMutex(t) || isRWMutex(t) || isWaitGroup(t) || atomicScalar(t) != nil || isOnce(t) || opaqueCaseField(t)
 }
 
 // The input may contain a field the scenario never touches. Require a
 // zero value even for these fields, and refuse any access during lowering.
 func opaqueCaseField(t types.Type) bool {
-	if syncType(t, "Once") {
-		return true
-	}
 	n, ok := types.Unalias(t).(*types.Named)
 	if !ok {
 		return false
@@ -215,6 +212,16 @@ func (init initialValue) expression() string {
 func (s *setup) captureBinding(b *body, free *ssa.FreeVar, target ssa.Value) {
 	for _, user := range *free.Referrers() {
 		if _, debug := user.(*ssa.DebugRef); debug {
+			continue
+		}
+		// Nested closures can share the immutable pointer cell. Inline
+		// loads of it just as we do for the enclosing actor.
+		if _, ok := user.(*ssa.MakeClosure); ok && s.records[target] != nil && onlyReadsCell(free, nil) {
+			if b.bound == nil {
+				b.bound = map[ssa.Value]ssa.Value{}
+			}
+			b.bound[free] = &captureCell{Value: free, target: target}
+			b.records[target] = s.records[target]
 			continue
 		}
 		load, ok := user.(*ssa.UnOp)
