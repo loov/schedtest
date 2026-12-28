@@ -479,21 +479,69 @@ func (s *setup) packLanes(removed map[int]bool) {
 	}
 }
 
+// A single fixed group can have interchangeable frames without any
+// private columns. Registration already proved that all actors have the
+// same closure and bindings. Restrict inference to straight-line scalar
+// updates and steps so no actor can observe its ID or leave other state
+// behind when its frame moves. Other groups still compile as usual.
+func (e *emitter) symmetryGroup() *laneGroup {
+	if e.lanes != nil {
+		return e.lanes
+	}
+	if len(e.groups) != 1 || e.groupSize != nil || e.sharedMemory || len(e.controls) != 0 || len(e.sites) != 0 {
+		return nil
+	}
+	b := e.groups[0]
+	if b.end < 2 || b.end > 64 || len(b.fn.Blocks) != 1 || len(b.layout.private) != 0 {
+		return nil
+	}
+	for _, t := range e.types {
+		if !scalar(t) {
+			return nil
+		}
+	}
+	for _, ins := range b.fn.Blocks[0].Instrs {
+		switch x := ins.(type) {
+		case *ssa.DebugRef, *ssa.Return:
+		case *ssa.UnOp:
+			if _, ok := b.captures[x.X]; !ok || x.Op != token.MUL || !scalar(x.Type()) {
+				return nil
+			}
+		case *ssa.Store:
+			if _, ok := b.captures[x.Addr]; !ok || !scalar(x.Val.Type()) {
+				return nil
+			}
+		case *ssa.BinOp:
+			if x.Op != token.ADD && x.Op != token.SUB || !scalar(x.Type()) {
+				return nil
+			}
+		case *ssa.Call:
+			if !b.actorMethod(x, "Step") {
+				return nil
+			}
+		default:
+			return nil
+		}
+	}
+	return &laneGroup{workers: b, n: b.end}
+}
+
 // Compare the entire frame and all private elements in a fixed order.
 // Equal rows are also the choices that Representative can skip.
-func (e *emitter) laneCode() {
-	l := e.lanes
+func (e *emitter) laneCode(l *laneGroup) {
 	b := l.workers
 	if len(b.layout.private) != 0 || len(e.sites) != 0 {
 		fail(e.root, l.at, "private allocations in lanes")
 	}
 	// Reset only the continuation on a pause or return. The slot
 	// survives until the actor explicitly overwrites it.
-	e.line("type laneSSA struct{frame frame%sSSA; slots struct{", b.suffix)
-	for i, t := range l.slots {
-		e.line("Slot%d %s", i, t)
+	if b.own != nil {
+		e.line("type laneSSA struct{frame frame%sSSA; slots struct{", b.suffix)
+		for i, t := range l.slots {
+			e.line("Slot%d %s", i, t)
+		}
+		e.line("}}")
 	}
-	e.line("}}")
 	if l.observed && slices.ContainsFunc(e.groups, func(actor *body) bool { return !actor.sumsLanes(l.n) }) {
 		e.line("func canonicalSSA(s worldSSA)worldSSA{return s}")
 		e.line("func representativeSSA(*worldSSA,int)bool{return true}")
@@ -510,16 +558,16 @@ func (e *emitter) laneCode() {
 			e.line("if %s!=%s{return %s<%s}", left, right, left, right)
 		}
 	}
-	e.line("a,b:=s.Actors%s[i],s.Actors%s[j]", b.suffix, b.suffix)
-	compare("a.frame.PC", "b.frame.PC", types.Typ[types.Int])
+	e.line("a,b:=s.%s,s.%s", b.frame("i"), b.frame("j"))
+	compare("a.PC", "b.PC", types.Typ[types.Int])
 	if b.varCount {
-		compare("a.frame.Choices", "b.frame.Choices", types.Typ[types.Int])
+		compare("a.Choices", "b.Choices", types.Typ[types.Int])
 	}
 	for _, v := range b.saved {
-		compare("a.frame."+b.names[v], "b.frame."+b.names[v], v.Type())
+		compare("a."+b.names[v], "b."+b.names[v], v.Type())
 	}
 	for i, t := range l.slots {
-		compare(fmt.Sprintf("a.slots.Slot%d", i), fmt.Sprintf("b.slots.Slot%d", i), t)
+		compare(fmt.Sprintf("s.Actors%s[i].slots.Slot%d", b.suffix, i), fmt.Sprintf("s.Actors%s[j].slots.Slot%d", b.suffix, i), t)
 	}
 	// A peer can finish a transfer while the worker is asleep. The
 	// pending operation belongs to the worker even though a handoff

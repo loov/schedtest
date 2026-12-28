@@ -14,6 +14,10 @@ func TestCompiled(t *testing.T) {
 		if err != nil || !stt.Complete || stt.States != 1120 || stt.Steps != 2804 || stt.Runs != 1688 {
 			t.Fatal(stt, err)
 		}
+		reduced, err := m.Explore(st.Options{Symmetry: true, Verify: true, Compact: compact, Audit: compact})
+		if err != nil || !reduced.Complete || reduced.SymmetryDropped != "" || reduced.States != 119 || reduced.Steps != 202 {
+			t.Fatal(reduced, err)
+		}
 	}
 	step := func(w worldSSA, i int, label string) worldSSA {
 		if l, n := m.Offer(w, i); l != label || n != 1 {

@@ -381,8 +381,9 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		e.line("Panic st.StudyPanic")
 	}
 	e.frames()
-	if e.lanes != nil {
-		e.laneCode()
+	lanes := e.symmetryGroup()
+	if lanes != nil {
+		e.laneCode(lanes)
 	}
 	e.line("func valueSSA[T any](x T) T{return x}")
 	for i, fn := range e.leaves {
@@ -395,7 +396,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		e.lower(b)
 	}
 	e.dispatch(e.collect())
-	e.machine(changeLabels)
+	e.machine(changeLabels, lanes)
 	return format.Source([]byte(e.String()))
 }
 
@@ -1481,7 +1482,7 @@ func (e *emitter) lower(b *body) {
 	}
 }
 
-func (e *emitter) machine(changeLabels []string) {
+func (e *emitter) machine(changeLabels []string, lanes *laneGroup) {
 	journal := e.journalAccess()
 	if len(e.root.Params) == 2 {
 		e.line("type inputTypeSSA = %s", e.parameter)
@@ -1567,7 +1568,7 @@ func (e *emitter) machine(changeLabels []string) {
 		e.line("m.Check=func(s worldSSA)error{return checkSSA(&s)}")
 		observers = append(observers, "Check:checkSSA")
 	}
-	if l := e.lanes; l != nil {
+	if l := lanes; l != nil {
 		transfers := "nil"
 		if e.hasChannels() {
 			transfers = "transferIDsSSA"

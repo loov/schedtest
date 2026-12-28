@@ -117,6 +117,7 @@ func TestFixedSSA(t *testing.T) {
 		t.Fatalf("missing diagnostic: %v", err)
 	}
 	checkFixedStudy(t, dir, "check", code)
+	checkFixedStudy(t, dir, "distinguished", fixedWithModel(t, pkg.Func("Distinguished")))
 }
 
 func TestFixedIndexedSSA(t *testing.T) {
