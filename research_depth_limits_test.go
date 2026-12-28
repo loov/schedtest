@@ -114,3 +114,12 @@ func %s(s *st.Scenario) {
 		}
 	}
 }
+
+func TestStudyReturnGuard(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	pkg := studyPackage(t, dir)
+	fn := pkg.Func("ReturnGuard")
+	checkFixedGraph(t, dir, fn, 3, 3, 1, 1)
+	code := frameCode(t, fn, pkg.Func("depthFlag"))
+	checkStudyGraph(t, dir, fn, code, 3, 3, 1, 1, 0)
+}

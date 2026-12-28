@@ -20,3 +20,21 @@ func GuardedTree(s *st.Scenario) {
 		}
 	})
 }
+
+// A specialized leaf still uses the condition as its return value.
+func depthFlag(a *st.Actor, n int) bool {
+	leaf := n == 0
+	if leaf {
+		a.Step("leaf")
+		return leaf
+	}
+	return depthFlag(a, n-1)
+}
+
+func ReturnGuard(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		if depthFlag(a, 3) {
+			a.Step("ok")
+		}
+	})
+}

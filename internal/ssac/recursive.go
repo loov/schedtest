@@ -89,7 +89,7 @@ func (p *expansion) countdown(fn *ssa.Function, call *ssa.Call, g *invocation) (
 		}
 		g.countdown = n
 	}
-	if remaining > 0 && !(known && p.summarizeTree(fn, g, leaf, remaining, len(calls))) {
+	if remaining > 0 && (!known || !p.summarizeTree(fn, g, leaf, remaining, len(calls))) {
 		return remaining, nil
 	}
 	// The zero arm may branch again. Keep its entire subgraph, but
@@ -104,5 +104,22 @@ func (p *expansion) countdown(fn *ssa.Function, call *ssa.Call, g *invocation) (
 	}
 	g.loops = slices.DeleteFunc(g.loops, func(edge backEdge) bool { return !leaf.Dominates(edge.tail) })
 	p.elided[p.block]++
-	return 0, entry.Instrs[:len(entry.Instrs)-1]
+	prefix := entry.Instrs[:len(entry.Instrs)-1]
+	// Keep any prefix effects in the caller, including a pause before
+	// the depth test. Its comparison is pure and can be dropped when
+	// the branch was its only use. Still charge it in enclosing loops.
+	if g.ordered == nil && guardOnly(cmp, branch) {
+		p.elided[p.block]++
+		prefix = slices.DeleteFunc(slices.Clone(prefix), func(ins ssa.Instruction) bool { return ins == cmp })
+	}
+	return 0, prefix
+}
+
+func guardOnly(cmp *ssa.BinOp, branch *ssa.If) bool {
+	for _, use := range *cmp.Referrers() {
+		if _, debug := use.(*ssa.DebugRef); !debug && use != branch {
+			return false
+		}
+	}
+	return true
 }

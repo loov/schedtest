@@ -84,3 +84,17 @@ func TestNestedCallerSlots(t *testing.T) {
 		t.Fatal("duplicate active storage for a saved register")
 	}
 }
+
+func TestGuardOnly(t *testing.T) {
+	cmp := new(ssa.BinOp)
+	branch := &ssa.If{Cond: cmp}
+	uses := cmp.Referrers()
+	*uses = []ssa.Instruction{&ssa.DebugRef{X: cmp}, branch}
+	if !guardOnly(cmp, branch) {
+		t.Fatal("debug reference kept a dead comparison")
+	}
+	*uses = append(*uses, &ssa.Return{Results: []ssa.Value{cmp}})
+	if guardOnly(cmp, branch) {
+		t.Fatal("discarded a returned comparison")
+	}
+}
