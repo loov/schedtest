@@ -349,3 +349,23 @@ func MissingWrite(s *st.Scenario) {
 		}
 	})
 }
+
+// Both edit paths must merge with the untouched table at the pause.
+// Inserting false shifts true to a slot that starts out empty.
+func Erase(s *st.Scenario) {
+	m := map[bool]string{true: "kept"}
+	s.Go("edit", func(a *st.Actor) {
+		switch a.Choose("path", 3) {
+		case 1:
+			m[false] = "removed"
+			delete(m, false)
+		case 2:
+			delete(m, true)
+			m[true] = "kept"
+		}
+		a.Step("joined")
+		if len(m) != 1 || m[true] != "kept" {
+			panic("shifted value")
+		}
+	})
+}

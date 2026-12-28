@@ -31,7 +31,7 @@ func newTable(fn *ssa.Function, x *ssa.MakeMap, id int) *table {
 		return &table{id: id, typ: t, targets: new(origins)}
 	}
 	if !scalar(t.Key()) || !scalar(t.Elem()) {
-		fail(fn, x, "need a map with scalar keys and values")
+		fail(fn, x, "need a map with scalar keys and values or pointers to setup array elements")
 	}
 	return &table{id: id, typ: t}
 }
@@ -308,12 +308,26 @@ func (m *table) code(e *emitter) {
 	if k.(*types.Basic).Info()&types.IsBoolean != 0 {
 		less = "!m.keys[i] && k"
 	}
-	e.line("i:=0;for i<m.n && %s{i++};return i,i<m.n && m.keys[i]==k}", less)
-	e.line("func(m *%s)get(k %s)(v %s,ok bool){i,ok:=m.find(k);if ok{v=m.values[i]};return}", t, k, v)
+	e.line("i:=0;for i<m.n && %s{i++}", less)
+	e.line("return i,i<m.n && m.keys[i]==k}")
+	e.line("func(m *%s)get(k %s)(v %s,ok bool){", t, k, v)
+	e.line("i,ok:=m.find(k);if ok{v=m.values[i]};return}")
 	e.line("func(m *%s)put(k %s,v %s){", t, k, v)
-	e.line("i,ok:=m.find(k);if !ok{m.n++;copy(m.keys[i+1:m.n],m.keys[i:]);copy(m.values[i+1:m.n],m.values[i:]);m.keys[i]=k};m.values[i]=v}")
-	e.line("func(m *%s)remove(k %s){i,ok:=m.find(k);if !ok{return};m.n--", t, k)
-	e.line("copy(m.keys[i:m.n],m.keys[i+1:]);copy(m.values[i:m.n],m.values[i+1:]);clear(m.keys[m.n:]);clear(m.values[m.n:])}")
+	e.line("i,ok:=m.find(k);if !ok{")
+	e.line("m.n++")
+	e.line("copy(m.keys[i+1:m.n],m.keys[i:])")
+	e.line("copy(m.values[i+1:m.n],m.values[i:])")
+	e.line("m.keys[i]=k}")
+	e.line("m.values[i]=v}")
+	e.line("func(m *%s)remove(k %s){", t, k)
+	e.line("i,ok:=m.find(k);if !ok{return}")
+	e.line("m.n--")
+	e.line("copy(m.keys[i:m.n],m.keys[i+1:])")
+	e.line("copy(m.values[i:m.n],m.values[i+1:])")
+	// Only the old last slot has become unused. The rest of the
+	// reserved capacity is already zero, even on a sparse table.
+	e.line("clear(m.keys[m.n:m.n+1])")
+	e.line("clear(m.values[m.n:m.n+1])}")
 }
 
 func tableTuple(v ssa.Value) bool {

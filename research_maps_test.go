@@ -23,6 +23,7 @@ func TestFixedMaps(t *testing.T) {
 		{"LocalRange", 8, 12, 5, 6},
 		{"LocalDead", 3, 4, 2, 2},
 		{"Range", 5, 5, 3, 3},
+		{"Erase", 3, 5, 3, 3},
 		{"Alias", 6, 7, 2, 2},
 		{"Merge", 8, 12, 6, 6},
 		{"Group", 26, 54, 29, 90},
