@@ -62,23 +62,41 @@ func RunTestWithVariants(t *testing.T, configs []ModelConfig, body func(*testing
 		runBody(t, body)
 		return
 	}
-	if os.Getenv(boundaryResult) != "" {
-		t.Fatal("schedtest: child has no compiled runner")
-	}
 	if _, loaded := boundaries.LoadOrStore(t, true); loaded {
 		t.Fatal("schedtest: use one RunTest per test")
 	}
 	t.Cleanup(func() { boundaries.Delete(t) })
+	filter, err := childFilter(t.Name(), flag.Lookup("test.run").Value.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-test.run=" + filter}
+	// The parent already repeats the test for each -cpu and -count.
+	args = append(args, fmt.Sprintf("-test.cpu=%d", runtime.GOMAXPROCS(0)))
+	out, state := runBoundary(t, "test", sources, args)
+	switch state {
+	case "skip":
+		t.Skip(out)
+	case "pass":
+		if testing.Verbose() {
+			t.Log(out)
+		}
+	default:
+		t.Fatalf("schedtest: compiled test %s failed (result %q)\n%s", t.Name(), state, out)
+	}
+}
+
+func runBoundary(t testing.TB, kind string, sources sourceVariants, flags []string) (string, string) {
+	t.Helper()
+	if os.Getenv(boundaryResult) != "" {
+		t.Fatal("schedtest: child has no compiled runner")
+	}
 	dir := t.TempDir()
 	binary, err := boundaryBinary(t, dir, sources)
 	if err != nil {
 		t.Fatal("schedtest: compiling test package:", err)
 	}
 	result := filepath.Join(dir, "result")
-	filter, err := childFilter(t.Name(), flag.Lookup("test.run").Value.String())
-	if err != nil {
-		t.Fatal(err)
-	}
 	// The parent consumed the CLI request at startup. The compiled child
 	// runs the selected test and must send its failures to the same CLI.
 	req := command.Current
@@ -86,15 +104,17 @@ func RunTestWithVariants(t *testing.T, configs []ModelConfig, body func(*testing
 	if req.Reports != "" {
 		args = append(args, req.Marker())
 	}
-	args = append(args, "-test.run="+filter)
+	args = append(args, flags...)
+	if test, ok := t.(*testing.T); ok {
+		if deadline, ok := test.Deadline(); ok {
+			args = append(args, "-test.timeout="+time.Until(deadline).String())
+		}
+	}
 	if testing.Short() {
 		args = append(args, "-test.short")
 	}
 	if testing.Verbose() {
 		args = append(args, "-test.v")
-	}
-	if deadline, ok := t.Deadline(); ok {
-		args = append(args, "-test.timeout="+time.Until(deadline).String())
 	}
 	for _, key := range []string{"test.skip", "test.parallel", "test.failfast"} {
 		if f := flag.Lookup(key); f != nil && f.Value.String() != "" {
@@ -106,8 +126,6 @@ func RunTestWithVariants(t *testing.T, configs []ModelConfig, body func(*testing
 		inputs = filepath.Join(dir, "inputs")
 		args = append(args, "-test.testlogfile="+inputs)
 	}
-	// The parent already repeats the test for each -cpu and -count.
-	args = append(args, fmt.Sprintf("-test.cpu=%d", runtime.GOMAXPROCS(0)))
 	args, err = appendTestArgs(args, os.Args[1:])
 	if err != nil {
 		t.Fatal(err)
@@ -126,20 +144,18 @@ func RunTestWithVariants(t *testing.T, configs []ModelConfig, body func(*testing
 		return cmd
 	})
 	state, readErr := os.ReadFile(result)
-	if err != nil || readErr != nil || string(state) != "pass" && string(state) != "skip" {
-		t.Fatalf("schedtest: compiled test %s failed (%v, result %q)\n%s", t.Name(), err, state, &out)
+	if err != nil || readErr != nil {
+		if err == nil {
+			err = readErr
+		}
+		t.Fatalf("schedtest: compiled %s %s failed (%v, result %q)\n%s", kind, t.Name(), err, state, &out)
 	}
 	if inputs != "" {
 		if err := trackInputs(inputs, startDir); err != nil {
 			t.Fatal("schedtest: recording child inputs:", err)
 		}
 	}
-	if string(state) == "skip" {
-		t.Skip(out.String())
-	}
-	if testing.Verbose() {
-		t.Log(out.String())
-	}
+	return out.String(), string(state)
 }
 
 const boundaryResult = "SCHEDTEST_SSA_RESULT"
@@ -176,7 +192,7 @@ type compiledPackage struct {
 	err  error
 }
 
-func boundaryBinary(t *testing.T, dir string, sources sourceVariants) (string, error) {
+func boundaryBinary(t testing.TB, dir string, sources sourceVariants) (string, error) {
 	t.Helper()
 	bin := filepath.Join(dir, "compiled.test")
 	built := false
@@ -286,7 +302,7 @@ func childFilter(name, pattern string) (string, error) {
 		start, slash = i+1, -1
 	}
 	if len(matches) == 0 {
-		return "", fmt.Errorf("schedtest: cannot match %s with -run=%s", name, pattern)
+		return "", fmt.Errorf("schedtest: cannot match %s with filter %q", name, pattern)
 	}
 	return strings.Join(matches, "|"), nil
 }

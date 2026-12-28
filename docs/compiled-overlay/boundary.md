@@ -43,6 +43,40 @@ the boundary. An unsupported setup fails at Check or returns an error
 from Compile. Calls outside the boundary in the original executable
 keep their existing behavior.
 
+## Running benchmarks
+
+Wrap a top-level benchmark in [RunBenchmark](../../boundary_benchmark.go).
+Keep sub-benchmarks inside the callback. Compile once before the loop
+to measure repeated searches. This example uses the race package.
+
+```go
+func BenchmarkPageHits(b *testing.B) {
+	schedtest.RunBenchmark(b, func(b *testing.B) {
+		m, err := schedtest.Compile(PageHits)
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.ReportAllocs()
+		for b.Loop() {
+			m.Search(b, schedtest.Options{})
+		}
+	})
+}
+```
+
+The compiled child runs Go's benchmark harness. It handles `b.Loop`,
+`b.N`, sub-benchmark filters, `-benchtime`, `-count`, `-cpu`,
+`-benchmem` and custom metrics. If you use `b.N`, call `b.ResetTimer()`
+after setup. Go can call the callback repeatedly during calibration.
+Compilation and child startup are outside the measured interval.
+
+The parent forwards the child's result lines, then skips its own
+measurement. Verbose and JSON output show that skip even when the
+child succeeds. A missing child, incomplete run or failed benchmark
+fails the parent. Profile flags on `go test` measure the launcher.
+For CPU or memory profiles of the search, run the compiled binary
+directly using the [research harness](baseline.md#repeating-measurements).
+
 ## Declaring source variants
 
 Use [RunTestWithVariants](../../boundary.go) to run several versions of

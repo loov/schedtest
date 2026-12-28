@@ -46,8 +46,8 @@ func Replay(t *testing.T, setup func(*Scenario), opts Options) Stats {
 	return plan.Replay(t, opts)
 }
 
-// Check explores a named or inline scenario. Inside RunTest it uses
-// compiled SSA. Outside RunTest it uses a registered plan when one
+// Check explores a named or inline scenario. Inside RunTest or
+// RunBenchmark it uses compiled SSA. Otherwise it uses a registered plan when one
 // exists and the interpreter otherwise.
 // Unsupported operations fail the test during compilation. Use Test for
 // the native runner.
@@ -64,7 +64,7 @@ func Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 }
 
 // Check runs setup using cfg, even if a generated plan exists.
-// Inside RunTest it uses the compiled scenario.
+// Inside RunTest or RunBenchmark it uses the compiled scenario.
 func (cfg ModelConfig) Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
 	m, err := cfg.Compile(setup)

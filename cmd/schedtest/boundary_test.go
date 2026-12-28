@@ -213,3 +213,39 @@ func TestRun(t *testing.T) {
 		t.Fatal(got, want)
 	}
 }
+
+func TestCompiledBenchmarkReplay(t *testing.T) {
+	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
+	module(t, "benchmark", map[string]string{
+		"scenario_test.go": `package example
+import ("testing"; st "github.com/loov/schedtest")
+
+func TestOther(t *testing.T) { t.Fatal("unselected test") }
+func BenchmarkRun(b *testing.B) {
+	st.RunBenchmark(b, func(b *testing.B) {
+		b.Run("case.1", func(b *testing.B) {
+			st.Check(b, func(s *st.Scenario) {
+				s.Go("worker", func(a *st.Actor) { a.Fatal("broken") })
+			}, st.Options{})
+		})
+	})
+}
+`,
+	})
+	if err := run([]string{"explore", "-overlay=false", "-run=^$", ".", "--", "-bench=BenchmarkRun"}); exitCode(err) != 1 {
+		t.Fatal(err)
+	}
+	want := load(t, "failure.json")
+	if !want.Benchmark || want.Test != "BenchmarkRun/case.1" || want.Scheduling != command.Model {
+		t.Fatal(want)
+	}
+	for _, mode := range []string{"replay", "minimize"} {
+		path := filepath.Join(t.TempDir(), mode+".json")
+		if err := run([]string{mode, "-overlay=false", "-out", path, "failure.json"}); exitCode(err) != 1 {
+			t.Fatal(mode, err)
+		}
+		if got := load(t, path); got != want {
+			t.Fatal(mode, got, want)
+		}
+	}
+}
