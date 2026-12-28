@@ -33,11 +33,11 @@ func init() {
 	}
 }
 
-func RegisterSSA[S comparable](file string, line int, labels []string, build func() Machine[S], reject, invariant string) {
+func RegisterSSA[S comparable](file string, line int, labels []string, build func() Machine[S], plan SSANativeProjection) {
 	addSite(file, line, compiledSite{
 		compile: func(setup, _ any) (Machine[ModelState], error) {
 			m := compiledView(build(), labels)
-			m.native = compiledNative(m, setup.(func(*Scenario)), reject)
+			m.native = compiledNative(m, setup.(func(*Scenario)), plan)
 			return m, nil
 		},
 		search: func(t testing.TB, opts Options) Stats {
@@ -52,7 +52,7 @@ func RegisterSSA[S comparable](file string, line int, labels []string, build fun
 
 // RegisterCaseSSA binds each input to a fresh initial state. Only the
 // factory is shared across calls, even for concurrent table subtests.
-func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string, build func(C) (Machine[S], error), reject, invariant string) {
+func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string, build func(C) (Machine[S], error), plan SSANativeProjection) {
 	addSite(file, line, compiledSite{
 		compile: func(setup, input any) (Machine[ModelState], error) {
 			x, ok := input.(C)
@@ -68,7 +68,7 @@ func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string
 				return Machine[ModelState]{}, err
 			}
 			view := compiledView(m, labels)
-			view.native = compiledNative(view, nativeCaseSetup(fn, copyCase(x), invariant), reject)
+			view.native = compiledNative(view, nativeCaseSetup(fn, copyCase(x), plan.Invariant), plan)
 			return view, nil
 		},
 	})

@@ -94,3 +94,47 @@ func TestCaseNativeRefuses(t *testing.T) {
 		}
 	})
 }
+
+func TestCaseNativeAssertions(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		m, err := st.Compile(func(s *st.Scenario) {
+			s.Group("reader", 2, func(a *st.Actor) {
+				if a.Index() == 1 {
+					a.Fatalf("reader %d: value %d", a.Index(), a.Choose("pick", 2))
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(st.Options{Schedule: "1,1.1"})
+		r, err := m.ReplayNative(t, failure)
+		if err != nil || !r.Reproduced || r.Schedule != "1,1.1" {
+			t.Fatal(err, r, failure)
+		}
+		if value, ok := errors.AsType[st.Violation](r.Native); !ok || value != "reader 1: value 1" {
+			t.Fatal(r.Native)
+		}
+
+		for _, setup := range []func(*st.Scenario){
+			func(s *st.Scenario) {
+				s.Go("one", func(a *st.Actor) { a.Fatal("same") })
+				s.Go("two", func(a *st.Actor) { a.Fatal("same") })
+			},
+			func(s *st.Scenario) {
+				s.Go("one", func(a *st.Actor) { a.Fatal("same") })
+				s.Invariant(func() bool { return false })
+			},
+		} {
+			m, err := st.Compile(setup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, failure := m.Explore(st.Options{})
+			r, err := m.ReplayNative(t, failure)
+			if err == nil || !strings.Contains(err.Error(), "cannot distinguish") || r.Native != nil || r.Reproduced {
+				t.Fatal(err, r)
+			}
+		}
+	})
+}

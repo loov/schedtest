@@ -162,7 +162,7 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 			if len(fn.Params) == 2 {
 				register = "RegisterCaseSSA"
 			}
-			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%d,labelsSSA[:],machineSSA,%q,%q)}\n", register, file, pos.Line, native.reject, native.invariant)
+			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%d,labelsSSA[:],machineSSA,st.SSANativeProjection{Reject:%q,Invariant:%q,Assertion:%q})}\n", register, file, pos.Line, native.Reject, native.Invariant, native.Assertion)
 		}
 		src, err = namespaceMachine(src, n, pkg.Pkg.Scope())
 		if err != nil {

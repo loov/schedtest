@@ -111,6 +111,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	run("native-invariant", "TestReplayNativeInvariant", "default,ReplayNative", "", "expected-violation")
 	run("native-script", "TestScriptNativeFailure", "default,ReplayNative", "writer", "expected-violation")
 	run("native-case-invariant", "TestNativeCaseInvariant", "default,ReplayNative", "N=1", "expected-violation")
+	run("native-case-copy", "TestNativeCaseCopy", "default,ReplayNative", "x=1,2", "expected-violation")
 	run("native-stutter", "TestReplayNativeStutter", "default,Stutter,ReplayNative", "fair=1", "expected-rejection")
 	run("live-registers", "TestLiveRegisters", "default", "variants=0,1", "pass")
 	run("narrow-integers", "TestNarrowIntegers", "default", "", "pass")

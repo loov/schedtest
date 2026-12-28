@@ -152,8 +152,14 @@ func onlyUser(v ssa.Value) ssa.Instruction {
 	return found
 }
 
+// AssertionPrefix qualifies the assertion payload in a compiled failure.
+// Native replay has the same payload without the source location.
+func AssertionPrefix(fn *ssa.Function, at token.Pos) string {
+	return fmt.Sprintf("%s %s: ", site(fn, at), fn.Name())
+}
+
 func (e *emitter) emitAssertion(b *body, call *ssa.Call, a *assertion, arg func(ssa.Value) string) {
-	prefix := fmt.Sprintf("%s %s: ", site(b.fn, call.Pos()), b.fn.Name())
+	prefix := AssertionPrefix(b.fn, call.Pos())
 	var args []string
 	for _, v := range a.args {
 		// Preserve the concrete type when a constant becomes an interface.
