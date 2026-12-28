@@ -34,6 +34,10 @@ func TestStudyTransitionAllocs(t *testing.T) {
 		{"maps", "Borrow", 5},
 		{"maps", "Totals", 7},
 		{"dynamic", "exercise", 7},
+		{"clock", "Variable", 104},
+		{"clock", "Pending", 110},
+		{"clock", "Controlled", 70},
+		{"clock", "Ticking", 210},
 	} {
 		t.Run(tc.setup, func(t *testing.T) {
 			fn := studyPackage(t, "internal/ssac/testdata/"+tc.pkg).Func(tc.setup)

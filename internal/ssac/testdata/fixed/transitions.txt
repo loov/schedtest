@@ -25,20 +25,28 @@ func TestTransitions(t *testing.T) {
 				r.When(s)
 				r.Then(s)
 			}
+			step := func(choice st.Choice) {
+				next := m.Resume(s, choice)
+				if m.Check != nil {
+					if err := m.Check(next); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if discover && !seen[next] {
+					seen[next] = true
+					states = append(states, next)
+				}
+				steps++
+			}
 			for id := range m.Actors {
 				label, n := m.Offer(s, id)
 				for k := range n {
-					next := m.Resume(s, st.Choice{Actor: id, Label: label, Variant: k})
-					if m.Check != nil {
-						if err := m.Check(next); err != nil {
-							t.Fatal(err)
-						}
-					}
-					if discover && !seen[next] {
-						seen[next] = true
-						states = append(states, next)
-					}
-					steps++
+					step(st.Choice{Actor: id, Label: label, Variant: k})
+				}
+			}
+			if m.Delay != nil {
+				if d := m.Delay(s); d > 0 {
+					step(st.Choice{Actor: -1, Delay: d})
 				}
 			}
 		}

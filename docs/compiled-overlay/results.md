@@ -688,7 +688,8 @@ go test -count=1 -run '^Test(RunTestMutations|Fixed(Condition|RecordResults|Muta
 
 The [allocation study](../../research_transition_test.go) first finds
 all reachable states. It then calls Offer for every actor in each
-state, Resume for each choice and Check where available. It calls
+state, Delay for the next clock move, Resume for each choice
+including a clock advance, and Check where available. It calls
 Eventually and both halves of each response on every source state
 that has those checks. Each pass visits all transitions, including
 those that lead to an already known state. The
@@ -696,7 +697,7 @@ those that lead to an already known state. The
 the step count and measures 25 passes with testing.AllocsPerRun.
 The build disables both older runners.
 
-On linux/amd64 and linux/386 with Go 1.27.5, all 17 machines measured
+On linux/amd64 and linux/386 with Go 1.27.5, all 21 machines measured
 zero heap allocations per pass. The table gives the size of one copied
 snapshot and the number of transitions in a pass. Drain reserves room
 for 64 messages even though the input selects capacity one.
@@ -720,6 +721,10 @@ for 64 messages even though the input selects capacity one.
 | Borrow | 104 | 52 | 5 |
 | Totals | 304 | 152 | 7 |
 | exercise | 112 | 56 | 7 |
+| Variable | 56 | 44 | 104 |
+| Pending | 128 | 92 | 110 |
+| Controlled | 112 | 76 | 70 |
+| Ticking | 136 | 96 | 210 |
 
 This measurement excludes setup, graph discovery, the public state
 ID table, search and failure reporting. It leaves the cost of copying
