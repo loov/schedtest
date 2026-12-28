@@ -101,6 +101,31 @@ uses a new variant, as in `0,1,1.1,0,2`. The test replays these
 witnesses through `Options.Schedule` and checks completion and values.
 Matching only the final outcome set cannot establish replay compatibility.
 
+## Matched timings with source variants
+
+The [160 observations](matched-samples.csv) use the compiler at
+`40c03124` with the benchmark harness extended to include PageHits
+compact rollback. Both graph checks passed before timing. Each binary
+ran in a fresh process for each of 20 rounds with the order reversed
+on alternate rounds and a 100 ms benchmark target. The machine was
+Oak, a Ryzen 9 9950X3D2 running Go 1.27.5 on linux/amd64. No other
+study ran during measurement.
+
+| Workload | Storage | Plan µs | SSA µs | Paired median SSA / plan | Upper 95% | Allocations per search on each |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| PageHits | Copy | 200.0 | 194.6 | 0.9719 | 0.9831 | 39 |
+| PageHits | Compact | 218.0 | 213.5 | 0.9776 | 0.9995 | 118 |
+| Latency | Copy | 14,701.8 | 14,581.3 | 1.0006 | 1.0196 | 1,053 |
+| Latency | Compact | 445.8 | 447.2 | 0.9935 | 1.0150 | 104 |
+
+The fastest setting for each workload met both timing targets in
+this series. Full-copy Latency narrowly missed the point target.
+The ratio is the median of the 20 within-round ratios. Dividing the
+two time columns gives a different statistic. Use the same
+[resampling procedure](results.md#execution-and-storage) for each row.
+Channel and row-buffer schedules remain unmatched. Repeat these
+measurements when adding general frames and storage.
+
 ## Repeating measurements
 
 On an idle machine, use the [benchmark harness](../../research_bench_test.go)
@@ -117,8 +142,7 @@ SCHEDTEST_STUDY_FIXED=1 taskset -c 0-7 go test -count=1 -v -timeout 20m -run '^T
 ```
 
 Compare `plan.txt` with `fixed.txt` in the logged directory. The harness
-times full copies for both workloads and a separate compact series for
-Latency. Use the [paired median procedure](results.md#execution-and-storage)
+times both full copies and compact rollback for each workload. Use the [paired median procedure](results.md#execution-and-storage)
 on each series. Rerun the [package build](boundary.md#building-and-binding)
 and [whole command measurements](boundary.md#whole-command-timing)
 separately. Preserve the child build log, executable size and hit or miss

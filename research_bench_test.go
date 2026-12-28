@@ -267,7 +267,8 @@ func TestStudyBenchmarks(t *testing.T) {
 			}
 			// Use the two-runner series for paired copied and compact
 			// searches. The general model exposes no compact journal.
-			compact := (target.name == "Latency" || plans != nil && fixedOnly) && (mode == "fixed" || mode == "plan")
+			paired := fixedOnly && (plans != nil || target.name == "PageHits")
+			compact := (target.name == "Latency" || paired) && (mode == "fixed" || mode == "plan")
 			var before, after, extra string
 			if mode == "dispatch" {
 				before = "checkDispatch(b)"
