@@ -170,7 +170,6 @@ type traversal[S comparable] struct {
 	pool         *pool
 	idle         chan *traversal[S]
 	machine      Machine[S]
-	views        Observers[S]
 	opts         Options
 	stats        Stats
 	seen         map[S]struct{}

@@ -12,6 +12,13 @@ func TestCompiledExecutionSize(t *testing.T) {
 	if n := unsafe.Sizeof(m.execution); n > unsafe.Sizeof(&m) {
 		t.Fatalf("compiled metadata occupies %d bytes in every machine copy", n)
 	}
+	// On 64-bit Go the heap header for this pointer-bearing object
+	// needs a word in the same 1024-byte allocation.
+	if word := unsafe.Sizeof(&m); word == 8 {
+		if n := unsafe.Sizeof(traversal[ModelState]{}); n+word > 1024 {
+			t.Fatalf("a %d-byte traversal exceeds the 1024-byte class with its header", n)
+		}
+	}
 }
 
 func TestCompiledBindingCopies(t *testing.T) {

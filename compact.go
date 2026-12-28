@@ -217,7 +217,7 @@ func (x *traversal[S]) compact() (err error) {
 		}
 	}()
 	defer catchPanic(&err)
-	x.views = x.machine.observers()
+	views := x.machine.observers()
 	state := x.machine.Initial
 	x.machine.Mutation.Bind(&j, &state)
 	if x.opts.Rescan {
@@ -232,13 +232,13 @@ func (x *traversal[S]) compact() (err error) {
 	}
 	j.seen.reserve(x.opts.ExpectedStates, len(j.ids))
 	defer func() { x.stats.States = j.seen.count }()
-	x.stats.Complete, err = x.mutate(&state, &j)
+	x.stats.Complete, err = x.mutate(&state, &j, &views)
 	return err
 }
 
 // mutate applies each variant, visits new states and undoes the writes before
 // trying the next variant.
-func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
+func (x *traversal[S]) mutate(s *S, j *Journal, views *Observers[S]) (bool, error) {
 	m := &x.machine
 	ops := m.Mutation
 	fields := len(j.ids) - m.Actors
@@ -247,11 +247,11 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 		var c Choice
 		var n int
 		if id == m.Actors {
-			if x.views.Delay == nil {
+			if views.Delay == nil {
 				break
 			}
 			c.Actor = -1
-			c.Delay = x.views.Delay(s)
+			c.Delay = views.Delay(s)
 			if x.opts.Audit {
 				j.comparing = true
 				want := m.Delay(*s)
@@ -282,7 +282,7 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			negativeCount(id)
 		}
 		// An enabled actor skipped by symmetry still makes s an inner node.
-		if n > 0 && c.Actor >= 0 && x.opts.Symmetry && x.views.Representative != nil && !x.views.Representative(s, id) {
+		if n > 0 && c.Actor >= 0 && x.opts.Symmetry && views.Representative != nil && !views.Representative(s, id) {
 			leaf = false
 			continue
 		}
@@ -318,8 +318,8 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 					return false, x.planBug("mutation differs from Resume")
 				}
 			}
-			if x.views.Check != nil {
-				if err := x.views.Check(s); err != nil {
+			if views.Check != nil {
+				if err := views.Check(s); err != nil {
 					return false, err
 				}
 			}
@@ -337,7 +337,7 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			}
 			if known {
 				x.finish()
-			} else if ok, err := x.mutate(s, j); !ok || err != nil {
+			} else if ok, err := x.mutate(s, j, views); !ok || err != nil {
 				return false, err
 			}
 			j.rollback(mark, hash)
@@ -353,8 +353,8 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 		}
 	}
 	if leaf {
-		if x.views.Terminal != nil {
-			if err := x.views.Terminal(s); err != nil {
+		if views.Terminal != nil {
+			if err := views.Terminal(s); err != nil {
 				return false, err
 			}
 		}
