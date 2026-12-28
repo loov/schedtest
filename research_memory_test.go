@@ -1,10 +1,11 @@
 package schedtest
 
 import (
-	"bytes"
 	"fmt"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 func TestStudySharedMemory(t *testing.T) {
@@ -141,26 +142,10 @@ func TestStudySharedMemoryCases(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
-			src, err := sharedBoundaryMachine(fn)
-			if err != nil {
-				t.Fatal(err)
-			}
-			src = bytes.Replace(src, []byte("func machineSSA("), []byte("func caseSSA("), 1)
-			src = fmt.Appendf(src, `
-func machineSSA()st.Machine[worldSSA]{
- m,err:=caseSSA(%s)
- if err!=nil{panic(err)}
- return m
-}
-func modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){
- cfg.SharedMemory=true
- return st.CompileCaseWithConfig(cfg,%s,%s)
-}
-`, tc.input, tc.input, tc.name)
 			if tc.pointer {
-				checkStudyGraph(t, dir, fn, src, 27, 42, 17, 70, 0)
+				checkSharedCaseGraph(t, dir, fn, tc.input, 27, 42, 17, 70)
 			} else {
-				checkStudyGraph(t, dir, fn, src, 18, 26, 10, 20, 0)
+				checkSharedCaseGraph(t, dir, fn, tc.input, 18, 26, 10, 20)
 			}
 		})
 	}
@@ -173,4 +158,34 @@ func TestStudySharedMemoryReturns(t *testing.T) {
 	fn := studyPackage(t, dir).Func("Returned")
 	checkFixedGraph(t, dir, fn, 13, 19, 8, 9)
 	checkSharedLoop(t, dir, fn, 78, 132, 58, 825)
+}
+
+func checkSharedCaseGraph(t *testing.T, dir string, fn *ssa.Function, input string, states, steps, runs, all int) {
+	t.Helper()
+	src, err := sharedBoundaryMachine(fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	src = fmt.Appendf(src, `
+func graphMachineSSA()st.Machine[worldSSA]{
+ m,err:=machineSSA(%s)
+ if err!=nil{panic(err)}
+ return m
+}
+func modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){
+ cfg.SharedMemory=true
+ return st.CompileCaseWithConfig(cfg,%s,%s)
+}
+`, input, input, fn.Name())
+
+	checkBoundStudyGraph(t, dir, fn, src, states, steps, runs, all, 0)
+}
+
+func TestStudySharedGrid(t *testing.T) {
+	const dir = "internal/ssac/testdata/caseinput"
+	const input = "&grid{Cells:[2][3]int{{1,2,2},{2,3,1}},Limit:7}"
+	pkg := studyPackage(t, dir)
+	checkSharedCaseGraph(t, dir, pkg.Func("Grid"), input, 102, 177, 79, 990)
+	checkSharedCaseGraph(t, dir, pkg.Func("DynamicRow"), input, 243, 422, 188, 4290)
 }

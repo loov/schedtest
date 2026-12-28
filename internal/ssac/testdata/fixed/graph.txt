@@ -4,7 +4,7 @@ import (
 )
 
 func TestCompiled(t *testing.T) {
-	m := machineSSA()
+	m := graphMachineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		// With billions of schedules, compare the state graph once
 		// per vertex and check copied and journaled searches.
@@ -27,7 +27,7 @@ func TestCompiled(t *testing.T) {
 // Walk every prefix in lockstep. Check both directions of the state
 // mapping so a lost merge cannot mask an extra merge elsewhere.
 func TestCompare(t *testing.T) {
-	f := machineSSA()
+	f := graphMachineSSA()
 	for _, interpret := range []bool{false, true} {
 		m, err := modelSSA(st.ModelConfig{Interpret: interpret})
 		if err != nil {

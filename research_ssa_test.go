@@ -163,6 +163,12 @@ func checkFixedGraphMerges(t *testing.T, dir string, fn *ssa.Function, states, s
 
 func checkStudyGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, states, steps, runs, all, extra int) {
 	t.Helper()
+	code = append(code, "\nvar graphMachineSSA=machineSSA\n"...)
+	checkBoundStudyGraph(t, dir, fn, code, states, steps, runs, all, extra)
+}
+
+func checkBoundStudyGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, states, steps, runs, all, extra int) {
+	t.Helper()
 	code = fmt.Appendf(code, "const statesSSA,stepsSSA,runsSSA,allSSA,extraSSA=%d,%d,%d,%d,%d\n", states, steps, runs, all, extra)
 	body, err := os.ReadFile("internal/ssac/testdata/fixed/graph.txt")
 	if err != nil {

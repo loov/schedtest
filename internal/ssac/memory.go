@@ -56,7 +56,7 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 				// Record binding proves the slot of each field access.
 				continue
 			case *ssa.IndexAddr:
-				if scalar(x.Type().(*types.Pointer).Elem()) {
+				if elem := x.Type().(*types.Pointer).Elem(); scalar(elem) || scalarRow(elem) {
 					continue
 				}
 			case *ssa.UnOp:
