@@ -337,14 +337,21 @@ external effects and unsafe operations with explicit diagnostics.
   `TestCaseSyncFields` and `TestCaseSyncFieldsInUse` in the guarded run.
   Route `History` signatures to E before interpreting them as case data.
 
-**Decision before changing the public API.** A replacement supplied
-inside the callback can require source the child never compiled.
-Prototype declaring build variants before launch and selecting one
-inside the callback. Compare with building a changed package explicitly
-through the CLI. Require changed imports and two variants in one table
-without executing the test to discover inputs. If those cases cannot
-share a binary, partition by build inputs and document the boundary.
-Never restart a partially executed user callback to discover a variant.
+**Decision before changing the public API.** The
+[source variant experiment](../../research_variants_test.go) builds
+two versions of one named setup with different imports. Parallel
+rows in a single `RunTest` callback select the compiled versions.
+Both the default machine and a Go call in the callback still see
+the original helper. In the control build, passing the edit through
+Go's package overlay changes both the model and the host call.
+
+This experiment uses a test-only registry and a fixed setup signature.
+Decide how tests declare the set of build inputs before launching
+the child. Keep the ordinary source separate from model-only edits.
+Check cache invalidation for each declared variant, reject unmatched
+registrations and handle edited setup files and changed types before
+exposing this through `ModelConfig`. Never restart a partially executed
+user callback to discover a variant.
 
 ### D. Scheduling and reductions
 
