@@ -8,6 +8,25 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// A direct assertion uses a private variadic backing. SharedMemory
+// still pauses at each heap store, even though the arguments themselves
+// are already live at the call. Keep those stores in evaluation order.
+func (b *body) assertionMemory(call *ssa.Call) {
+	view, stores := literalArgs(call.Call.Args[len(call.Call.Args)-1], call)
+	if view == nil {
+		return
+	}
+	if b.argWrites == nil {
+		b.argWrites = map[ssa.Instruction]bool{}
+	}
+	omitLiteral(view, stores, b.argWrites)
+	if view.X.(*ssa.Alloc).Heap {
+		for _, store := range stores {
+			delete(b.omit, store)
+		}
+	}
+}
+
 // Check the original actor bodies before relying on the expanded
 // instructions. Closure cells, aggregate copies and result cells can
 // disappear during expansion even though their loads and stores would
@@ -20,8 +39,14 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 	seen[fn] = true
 	for _, block := range fn.Blocks {
 		for _, ins := range block.Instrs {
+			if b.argWrites[ins] || b.assertions[ins] != nil {
+				continue
+			}
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.BinOp, *ssa.Convert, *ssa.If, *ssa.Jump, *ssa.Return, *ssa.Phi, *ssa.MakeInterface, *ssa.Panic, *ssa.RunDefers:
+				continue
+			case *ssa.Send, *ssa.Select:
+				// planChannels has checked the channel and transfer.
 				continue
 			case *ssa.Lookup, *ssa.MapUpdate:
 				// Map operations are indivisible. planTables checks their
@@ -41,7 +66,7 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 				if _, ok := x.Tuple.(*ssa.Call); ok && (scalar(x.Type()) || viewResult(x.Type())) {
 					continue
 				}
-				if tableTuple(x.Tuple) || bitPair(x.Tuple) {
+				if tableTuple(x.Tuple) || bitPair(x.Tuple) || channelTuple(x.Tuple) {
 					continue
 				}
 			case *ssa.Alloc:
@@ -60,6 +85,9 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 					continue
 				}
 			case *ssa.UnOp:
+				if x.Op == token.ARROW {
+					continue
+				}
 				if b.staticCells[x.X] != nil && x.Op == token.MUL {
 					continue
 				}
@@ -83,8 +111,14 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 					continue
 				}
 			case *ssa.Call, *ssa.Defer:
-				if c, ok := ins.(*ssa.Call); ok && (mapBuiltin(c) || e.controlled(c) || timerBuiltin(c) || readLocker(c)) {
-					continue
+				if c, ok := ins.(*ssa.Call); ok {
+					if closure, ok := b.bound[c.Call.Value].(*ssa.MakeClosure); ok {
+						e.memoryBody(b, closure.Fn.(*ssa.Function), seen)
+						continue
+					}
+					if builtin(c) == "close" || mapBuiltin(c) || e.controlled(c) || timerBuiltin(c) || readLocker(c) {
+						continue
+					}
 				}
 				call := x.(ssa.CallInstruction).Common()
 				// Expansion and planMutexes require a fixed receiver and
@@ -130,8 +164,8 @@ func (e *emitter) planMemory() {
 		t := e.types[id]
 		array, backing := t.(*types.Array)
 		param := len(e.root.Params) == 2 && v == e.root.Params[1]
-		if !(param || ok && a.Heap) || !(scalar(t) || isTime(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t) || isRWMutex(t)) {
-			fail(e.root, nil, "SharedMemory needs captured scalars, scalar arrays, scalar maps, Mutex, RWMutex or WaitGroup")
+		if !(param || ok && a.Heap) || !(scalar(t) || atomicScalar(t) != nil || e.channels[id] != nil || isTime(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t) || isRWMutex(t)) {
+			fail(e.root, nil, "SharedMemory needs captured scalar storage, a fixed channel, atomic, Mutex, RWMutex or WaitGroup")
 		}
 	}
 	words := map[memoryWord]int64{}
@@ -161,9 +195,15 @@ func (e *emitter) planMemory() {
 				}
 				addr = x.X
 			case *ssa.Store:
+				if b.argWrites[ins] {
+					accessed = true
+					b.memory[ins] = memoryAccess{base: next, static: true, private: true}
+					next += int64(b.end - b.first)
+					continue
+				}
 				addr = x.Addr
 			case *ssa.Call, *ssa.Defer:
-				if b.timer[ins] != nil || b.tables[ins] != nil || b.mutex[ins] != nil || b.wait[ins] != nil {
+				if b.atomic[ins] != nil || b.builtins[ins] != nil || b.assertions[ins] != nil || b.timer[ins] != nil || b.tables[ins] != nil || b.mutex[ins] != nil || b.wait[ins] != nil {
 					continue
 				}
 				if c, ok := ins.(*ssa.Call); ok && (b.results[c] != nil || b.clockOps[c] != noClockOp || b.leaves[c] != "" || b.index[c] || b.actorMethod(c, "Step") || b.actorMethod(c, "Choose")) {
@@ -214,6 +254,7 @@ type memoryWord struct {
 type memoryAccess struct {
 	base    int64
 	static  bool
+	private bool
 	element *ssa.IndexAddr
 }
 
@@ -242,7 +283,9 @@ func (e *emitter) bindMemoryHistory() {
 			if !ok {
 				continue
 			}
-			if x := access.element; x != nil {
+			if access.private {
+				e.line("case %d:return %d+int64(id-%d),%q", g.pc, access.base, b.first, g.label)
+			} else if x := access.element; x != nil {
 				i := slices.Index(g.live, ssa.Value(x))
 				if i < 0 || g.slots[i] != x {
 					fail(b.fn, g.at, "missing suspended element address")

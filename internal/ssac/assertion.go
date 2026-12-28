@@ -40,6 +40,9 @@ func (e *emitter) planActorCalls(b *body) {
 			continue
 		case b.actorMethod(call, "Fatal"), b.actorMethod(call, "Fatalf"):
 			e.bindAssertion(b, call, e.assertionArgs(b, call))
+			if e.sharedMemory {
+				b.assertionMemory(call)
+			}
 		}
 	}
 }

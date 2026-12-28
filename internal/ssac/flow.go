@@ -54,7 +54,6 @@ func (e *emitter) exits(b *body) {
 		e.panics = true
 		e.printf = e.printf || index
 	}
-	b.planCloses()
 	e.checkLocks(b)
 }
 

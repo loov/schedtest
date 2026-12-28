@@ -352,7 +352,7 @@ func (b *body) planCloses() {
 		if call, direct := ins.(*ssa.Call); direct && builtin(call) != "close" {
 			continue
 		}
-		if ch.closes || !(b.singleClose(ins, ch) || b.closeAfterAtomic(ins, ch)) {
+		if ch.closes || b.closeGate != nil || !(b.memory == nil && b.singleClose(ins, ch) || b.closeAfterAccess(ins, ch)) {
 			fail(b.fn, ins, "need one closer after all sends in the same actor")
 		}
 		ch.closes = true
@@ -410,20 +410,28 @@ func (b *body) singleClose(call ssa.Instruction, ch *channel) bool {
 	return true
 }
 
-// A successful atomic operation always acts. Prove that every path
-// reaching close has performed one. A handoff or a second closer
-// would require different scheduling or panic handling.
-func (b *body) closeAfterAtomic(call ssa.Instruction, ch *channel) bool {
+// Every path to close must agree on whether to pause first. A plain
+// load can stay in the current step, while a resumed SharedMemory
+// access or atomic operation always acts. A handoff or a second
+// closer would require different scheduling or panic handling.
+func (b *body) closeAfterAccess(call ssa.Instruction, ch *channel) bool {
 	if ch.sends != 0 || b.end-b.first != 1 || len(b.loops) != 0 {
 		return false
 	}
-	acted := map[*ssa.BasicBlock]bool{}
+	acted := map[*ssa.BasicBlock]activity{}
 	for _, block := range b.blocks {
-		active := len(block.Preds) > 0
+		var active activity
+		if len(block.Preds) == 0 {
+			active = quietStep
+		}
 		for _, pred := range block.Preds {
-			active = active && acted[pred]
+			active |= acted[pred]
 		}
 		for _, ins := range block.Instrs {
+			if _, memory := b.memory[ins]; memory {
+				active = actedStep
+				continue
+			}
 			// Inlined results copy a value. The operations producing
 			// it already appear in the expanded blocks.
 			if v, ok := ins.(ssa.Value); b.omit[ins] || b.assertions[ins] != nil || ok && b.results[v] != nil {
@@ -437,11 +445,14 @@ func (b *body) closeAfterAtomic(call ssa.Instruction, ch *channel) bool {
 				}
 			case *ssa.Call, *ssa.Defer:
 				if x == call {
-					if !active {
-						return false
+					// Blocks are in reverse postorder and there are no
+					// back edges. Later instructions cannot affect this gap.
+					if active == actedStep {
+						b.closeGate = call
 					}
+					return active == quietStep || active == actedStep
 				} else if b.atomic[ins] != nil {
-					active = true
+					active = actedStep
 				} else {
 					return false
 				}
@@ -451,8 +462,7 @@ func (b *body) closeAfterAtomic(call ssa.Instruction, ch *channel) bool {
 		}
 		acted[block] = active
 	}
-	b.closeGate = call
-	return true
+	return false
 }
 
 // SSA ends a blocking select with a panic if all index tests fail.

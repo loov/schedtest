@@ -115,6 +115,7 @@ type body struct {
 	builtins     map[ssa.Instruction]*channel
 	closeGate    ssa.Instruction
 	memory       map[ssa.Instruction]memoryAccess
+	argWrites    map[ssa.Instruction]bool
 	atomic       map[ssa.Instruction]*atomicOp
 	mutex        map[ssa.Instruction]*mutexOp
 	unlockGaps   bool
@@ -273,6 +274,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	}
 	e.planReaders()
 	for _, b := range e.groups {
+		b.planCloses()
 		e.planUnlocks(b)
 		if len(b.timerChanges) > 0 {
 			b.planNotifications()
@@ -280,6 +282,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		b.liveness()
 	}
 	for _, b := range e.checks {
+		b.planCloses()
 		b.liveness()
 	}
 	e.planViews()
@@ -1191,7 +1194,7 @@ func (e *emitter) lower(b *body) {
 			if b.omit[ins] {
 				continue
 			}
-			if v, ok := ins.(ssa.Value); ok && (b.index[v] || b.channels[v] != nil) {
+			if v, ok := ins.(ssa.Value); ok && (b.index[v] || b.channels[v] != nil && !b.memory[ins].static) {
 				continue
 			}
 			if ctrl, ok := ins.(*callControl); ok && ctrl.Reject != "" {
