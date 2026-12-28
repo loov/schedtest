@@ -115,7 +115,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			return
 		}
 	case *ssa.MakeInterface:
-		if p.receiverBox(x) {
+		if p.receiverBox(x, x) {
 			p.elided[p.block]++
 			return
 		}
@@ -222,6 +222,9 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		if p.actorCells[*operand] != nil {
 			fail(p.fn, ins, "escaping actor cell")
 		}
+		if p.boxes[*operand] != nil {
+			fail(p.fn, ins, "escaping interface receiver")
+		}
 		if p.closures[*operand] != nil || p.targets[*operand] != nil || p.bound[*operand] != nil {
 			fail(p.fn, ins, "escaping local closure")
 		}
@@ -276,7 +279,7 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 	}
 	bound := false
 	for i, arg := range call.Call.Args {
-		if i == 0 && p.receivers[arg] == fn {
+		if p.boxes[arg] != nil || i == 0 && p.receivers[arg] == fn {
 			bound = true
 			continue
 		}
@@ -503,7 +506,12 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			copyIns = &c
 		case *ssa.MakeInterface:
 			if _, ok := onlyUser(x).(*ssa.Panic); !ok {
-				fail(fn, x, "unsupported boxed helper value")
+				c := *x
+				c.X = subst(x.X)
+				if !p.receiverBox(&c, x) {
+					fail(fn, x, "unsupported boxed helper value")
+				}
+				args[x] = &c
 			}
 			p.elided[p.block]++
 			return

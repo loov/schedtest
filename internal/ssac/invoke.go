@@ -2,6 +2,7 @@ package ssac
 
 import (
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -13,20 +14,44 @@ type valueReceiver struct {
 	method *ssa.Function
 }
 
-// An actor can call a method on a value selected from local
-// records. The interface itself never enters the snapshot. Its only
-// consumer must be the call, possibly through a phi.
-func (p *expansion) receiverBox(box *ssa.MakeInterface) bool {
-	if p.depth != 0 || p.end == 0 || p.e.lanes != nil {
-		return false
-	}
-	var v ssa.Value = box
+// Follow the original use lists before substituting arguments. Each
+// helper must forward its parameter exactly once, ending at an invoke.
+// The ordinary inliner checks each helper body and the depth limit.
+func (p *expansion) receiverCall(v ssa.Value) *ssa.Call {
 	use := onlyUser(v)
-	if phi, ok := use.(*ssa.Phi); ok {
+	if phi, ok := use.(*ssa.Phi); ok && p.depth == 0 {
 		v, use = phi, onlyUser(phi)
 	}
-	call, ok := use.(*ssa.Call)
-	if !ok || !call.Call.IsInvoke() || call.Call.Value != v {
+	for range maxHelperDepth {
+		call, ok := use.(*ssa.Call)
+		if !ok {
+			return nil
+		}
+		if call.Call.IsInvoke() && call.Call.Value == v {
+			return call
+		}
+		fn := call.Call.StaticCallee()
+		if fn == nil || len(fn.Params) != len(call.Call.Args) {
+			return nil
+		}
+		i := slices.Index(call.Call.Args, v)
+		if i < 0 {
+			return nil
+		}
+		v = fn.Params[i]
+		use = onlyUser(v)
+	}
+	return nil
+}
+
+// Each expansion has its own receiver copy. Only the original box
+// has use lists that lead to the call.
+func (p *expansion) receiverBox(box, original *ssa.MakeInterface) bool {
+	if p.end == 0 || p.e.lanes != nil {
+		return false
+	}
+	call := p.receiverCall(original)
+	if call == nil {
 		return false
 	}
 	named, ok := types.Unalias(box.X.Type()).(*types.Named)

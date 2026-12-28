@@ -226,3 +226,92 @@ func LoopReceiver(s *st.Scenario) {
 		}
 	})
 }
+
+func callTransform(f transform, a *st.Actor, arg int) int {
+	a.Step("calling")
+	return f.apply(a, arg)
+}
+
+func forwardTransform[T ~int](a *st.Actor, arg T, f transform) int {
+	return callTransform(f, a, int(arg))
+}
+
+func ForwardReceiver(s *st.Scenario) {
+	s.Go("worker", func(a *st.Actor) {
+		type alias = transform
+		n := a.Choose("receiver", 2)
+		var fn alias = doubleValue{}
+		if n == 1 {
+			fn = addValue[int]{5}
+		}
+		arg := a.Choose("argument", 2)
+		v := forwardTransform(a, arg, fn)
+		if n == 0 && v != 2*arg || n == 1 && v != 5+arg {
+			panic("wrong forwarded receiver")
+		}
+	})
+}
+
+func DirectForward(s *st.Scenario) {
+	s.Go("worker", func(a *st.Actor) {
+		n := a.Choose("field", 2)
+		if callTransform(addValue[int]{n}, a, 3) != n+3 {
+			panic("wrong field")
+		}
+	})
+}
+
+func ClosureForward(s *st.Scenario) {
+	s.Go("worker", func(a *st.Actor) {
+		f := func(t transform) int { return t.apply(a, 2) }
+		n := a.Choose("field", 2)
+		if f(addValue[int]{n}) != n+2 {
+			panic("wrong closure argument")
+		}
+	})
+}
+
+func localTransform[T ~int](a *st.Actor, n T) int {
+	var fn transform = addValue[T]{n}
+	return callTransform(fn, a, 1)
+}
+
+func HelperReceiver(s *st.Scenario) {
+	s.Go("worker", func(a *st.Actor) {
+		n := a.Choose("field", 2)
+		first := localTransform(a, n)
+		second := localTransform(a, n+2)
+		if first != n+1 || second != n+3 {
+			panic("mixed receivers")
+		}
+	})
+}
+
+func maybeCall(f transform, a *st.Actor) int {
+	if f == nil {
+		return 0
+	}
+	return f.apply(a, 2)
+}
+
+func ReadForward(s *st.Scenario) {
+	s.Go("worker", func(a *st.Actor) {
+		maybeCall(doubleValue{}, a)
+	})
+}
+
+func PointerForward(s *st.Scenario) {
+	s.Go("worker", func(a *st.Actor) {
+		callTransform((*doubleValue)(nil), a, 3)
+	})
+}
+
+func LoopForward(s *st.Scenario) {
+	s.Go("worker", func(a *st.Actor) {
+		var fn transform = doubleValue{}
+		for range 2 {
+			callTransform(fn, a, 1)
+			fn = addValue[int]{3}
+		}
+	})
+}
