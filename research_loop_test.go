@@ -56,7 +56,8 @@ func TestFixedInlineSSA(t *testing.T) {
 	}
 	t.Run("TestInlineCheck", func(t *testing.T) {
 		const dir = "examples/race"
-		checkFixedGraph(t, dir, studyPackage(t, dir).Func("TestInlineCheck").AnonFuncs[0], 6, 8, 3, 4)
+		body := studyPackage(t, dir).Func("TestInlineCheck").AnonFuncs[0]
+		checkFixedGraph(t, dir, body.AnonFuncs[0], 6, 8, 3, 4)
 	})
 }
 

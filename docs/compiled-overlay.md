@@ -195,7 +195,7 @@ instruction would still miss the goal.
 
 ### Separate execution cost from state cost
 
-Start with `PageHits`. Its [generated frame](../examples/race/schedtest_gen_test.go)
+Start with `PageHits`. Its [saved frame](../internal/ssac/testdata/baseline/race_plan.txt)
 holds the program counter and the saved value of `seen`. Derive the
 equivalent live values and shared fields from SSA. Try all four
 combinations below with the same search and checks.
