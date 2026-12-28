@@ -11,7 +11,7 @@ import (
 // A shared helper must be independent of call-site specialization.
 // A recursive helper may dereference a parameter if every call passes
 // a tracked element address, including when a self call swaps parameters.
-func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value) bool {
+func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value, cells results) bool {
 	if len(fn.FreeVars) != 0 || len(fn.Params) == 0 {
 		return false
 	}
@@ -43,10 +43,53 @@ func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value) bool {
 			return false
 		}
 	}
+	// A deferred closure can spill the actor parameter to a cell.
+	// Only an immutable spill still denotes the original actor.
+	actorCell := func(v ssa.Value) bool {
+		cell, ok := v.(*ssa.Alloc)
+		if !ok || len(cells) == 0 {
+			return false
+		}
+		init := cellInit(cell)
+		return init != nil && init.Val == fn.Params[0]
+	}
+	actor := func(v ssa.Value) bool {
+		load, ok := v.(*ssa.UnOp)
+		return v == fn.Params[0] || ok && load.Op == token.MUL && actorCell(load.X)
+	}
+	// resultCells and bindResultDefer check each private cell and
+	// deferred body during expansion. These entry operations disappear
+	// before emission, including on the specialized leaf edge.
+	metadata := func(ins ssa.Instruction) bool {
+		if len(cells) == 0 {
+			return false
+		}
+		switch x := ins.(type) {
+		case *ssa.Alloc:
+			return cells[x] != nil || actorCell(x)
+		case *ssa.Store:
+			return actorCell(x.Addr)
+		case *ssa.MakeClosure:
+			d, ok := onlyUser(x).(*ssa.Defer)
+			return ok && d.Call.Value == x
+		case *ssa.Defer:
+			_, ok := x.Call.Value.(*ssa.MakeClosure)
+			return ok && x.Block() == fn.Blocks[0]
+		}
+		return false
+	}
 	pause, recursive := false, false
 	for _, block := range fn.Blocks {
 		for _, ins := range block.Instrs {
+			if metadata(ins) {
+				continue
+			}
 			switch x := ins.(type) {
+			case *ssa.RunDefers:
+				if len(cells) == 0 {
+					return false
+				}
+				pause = true
 			case *ssa.DebugRef, *ssa.BinOp, *ssa.Convert, *ssa.Phi, *ssa.If, *ssa.Jump:
 			case *ssa.Return:
 				for _, v := range x.Results {
@@ -55,11 +98,11 @@ func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value) bool {
 					}
 				}
 			case *ssa.UnOp:
-				if x.Op != token.MUL || !address(x.X) {
+				if x.Op != token.MUL || !address(x.X) && cells[x.X] == nil && !actorCell(x.X) {
 					return false
 				}
 			case *ssa.Store:
-				if !address(x.Addr) {
+				if !address(x.Addr) && cells[x.Addr] == nil {
 					return false
 				}
 			case *ssa.Extract:
@@ -67,10 +110,10 @@ func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value) bool {
 					return false
 				}
 			case *ssa.Call:
+				if len(x.Call.Args) == 0 || !actor(x.Call.Args[0]) {
+					return false
+				}
 				if x.Call.Value == fn {
-					if x.Call.Args[0] != fn.Params[0] {
-						return false
-					}
 					for i, arg := range x.Call.Args {
 						if elementPointer(fn.Params[i].Type()) && !parameter(arg) {
 							return false
@@ -79,7 +122,7 @@ func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value) bool {
 					recursive = true
 					continue
 				}
-				if !method(x, fn.Params[0], "Step") && !method(x, fn.Params[0], "Choose") {
+				if !method(x, x.Call.Args[0], "Step") && !method(x, x.Call.Args[0], "Choose") {
 					return false
 				}
 				if _, ok := x.Call.Args[1].(*ssa.Const); !ok {
@@ -100,6 +143,9 @@ func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value) bool {
 			return false
 		}
 		for _, ins := range entry[:len(entry)-1] {
+			if metadata(ins) {
+				continue
+			}
 			switch x := ins.(type) {
 			case *ssa.DebugRef:
 			case *ssa.BinOp:
@@ -114,11 +160,11 @@ func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value) bool {
 	return pause && (recursive || !pointers)
 }
 
-func (p *expansion) frameCall(call *ssa.Call, g *invocation, remaining int, args map[ssa.Value]ssa.Value, emit func(ssa.Instruction), returns func(*ssa.Return) []ssa.Value) []ssa.Value {
+func (p *expansion) frameCall(call *ssa.Call, g *invocation, remaining int, args map[ssa.Value]ssa.Value, cells results, emit func(ssa.Instruction), returns func(*ssa.Return) []ssa.Value) []ssa.Value {
 	fn := p.e.frame
 	c := &continuation{parent: p.frameParent, self: p.recursive[call].site, limit: remaining}
 	var params []*returnSlot
-	if len(call.Call.Args) > 0 && p.actors[call.Call.Args[0]] && shareableFrame(fn, args) {
+	if len(call.Call.Args) > 0 && p.actors[call.Call.Args[0]] && shareableFrame(fn, args, cells) {
 		// Treat parameter binding like a phi on the edge into the
 		// helper. Even a literal must not specialize the shared body.
 		for _, param := range fn.Params[1:] {

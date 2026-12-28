@@ -99,7 +99,9 @@ func treeCovered(fn *ssa.Function, blocks, levels int) bool {
 }
 
 func (p *expansion) summarizeTree(fn *ssa.Function, g *invocation, leaf *ssa.BasicBlock, depth, fanout int) bool {
-	if !p.directFrames || fn != p.e.frame || p.frameParent == nil || p.frameParent.blocks == nil ||
+	// A deferred closure adds instructions at every return that
+	// are absent from the SSA count of the enclosing helper.
+	if fn.Recover != nil || !p.directFrames || fn != p.e.frame || p.frameParent == nil || p.frameParent.blocks == nil ||
 		g.ordered != nil || len(g.loops) != 0 || depth >= maxHelperDepth-p.depth {
 		return false
 	}

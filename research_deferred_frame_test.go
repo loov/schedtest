@@ -20,7 +20,13 @@ func TestStudyDeferredFrames(t *testing.T) {
 				checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			}
 			t.Run("expanded", func(t *testing.T) { check(t, fixedWithModel(t, fn)) })
-			t.Run("framed", func(t *testing.T) { check(t, frameCode(t, fn, pkg.Func(tc.helper))) })
+			t.Run("framed", func(t *testing.T) {
+				code := frameCode(t, fn, pkg.Func(tc.helper))
+				if tc.setup == "DeferredElement" {
+					checkFixedStudy(t, dir, "deferstack", code)
+				}
+				check(t, code)
+			})
 		})
 	}
 }

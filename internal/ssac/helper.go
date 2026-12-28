@@ -646,7 +646,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		if p.end == 0 || !direct || p.e.lanes != nil || call.Call.Value != fn || len(widths) == 0 {
 			fail(p.fn, call, "explicit frame needs a direct actor call with results")
 		}
-		results = p.frameCall(call, g, remaining, args, emit, returns)
+		results = p.frameCall(call, g, remaining, args, cells, emit, returns)
 		for _, slot := range results {
 			if !scalar(slot.Type()) && !elementPointer(slot.Type()) {
 				fail(p.fn, call, "explicit frame needs scalar or element address result slots")
