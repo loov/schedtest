@@ -461,6 +461,16 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 					v.add(t.join, -1)
 				}()
 			}
+			if s.tracking != nil && t.held != 0 {
+				// Exiting makes this reader anonymous. The count stays
+				// put, but a parked RUnlock may lose or renumber a
+				// choice. Order the exit against reads of each lock.
+				for _, entry := range s.heldBy(t) {
+					if entry < 0 {
+						s.trackWrite(-entry)
+					}
+				}
+			}
 			*t = thread{}
 		}
 	}
