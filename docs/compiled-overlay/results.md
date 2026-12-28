@@ -365,7 +365,7 @@ fixed build. The general prototype has no break-even on these inputs.
 
 The [frame survey](../../research_coverage_test.go) uses the same
 source filters as the two fixed-layout surveys. It collects the
-reachable operations for both memory modes, then builds all 3,485
+reachable operations for both memory modes, then builds all 3,487
 distinct block shapes in one binary with the legacy dispatchers
 disabled. Each compiled block takes its operands from the current
 machine. The reference compiler refuses one additional ordinary
@@ -373,7 +373,7 @@ setup after analysis because of [ambiguous operand order](../../internal/modelte
 
 | Setup parameters | Selected | Passed analysis | Passed frame lowering |
 | --- | ---: | ---: | ---: |
-| Scenario | 1,138 | 1,011 | 1,010 |
+| Scenario | 1,140 | 1,013 | 1,012 |
 | Scenario and one argument | 174 | 169 | 169 |
 
 Each row counts source declarations and literals. A successful build
@@ -387,9 +387,9 @@ It also checks an incorrect sequential specification result between
 two correct runs. [Package checks](../../research_package_test.go)
 run the original tests with the compiler choosing the layout.
 
-On Go 1.27.5, linux/amd64, the guarded package passed all 166
-selections. Of those, 87 completed normally, 54 checked an expected
-violation, 19 checked a rejection and six exercised a model limit.
+On Go 1.27.5, linux/amd64, the guarded package passed all 185
+selections. Of those, 98 completed normally, 61 checked an expected
+violation, 20 checked a rejection and six exercised a model limit.
 All 25 selections repeated in the reference binary agreed. A separate
 binary passed 28 tests with fixed factories absent, including all 46
 [litmus cases](../../internal/modeltest/litmus_test.go). These suites
@@ -405,8 +405,9 @@ go test -count=1 -run '^TestRunTest(Frames|Reference|Initializers)$' .
 
 For a wider audit, keep the exact generated binary under a new name on
 the same filesystem as the Go test temp directory. Run it from the
-package directory. This deliberately runs tests that expect unsupported
-configurations or assume the interpreter is available.
+package directory. This deliberately runs tests that require source
+variants absent from this binary. Use the [split audit](#declaring-the-variants-used-by-a-test)
+to test those variants too.
 
 ```sh
 out=$(mktemp -d)
@@ -418,34 +419,75 @@ SCHEDTEST_STUDY_PACKAGE=1 SCHEDTEST_STUDY_PACKAGE_BINARY="$out/model.test" \
 
 ### What still differs
 
-In a broader run on `f6fa70da`, 647 of 769 top-level tests passed.
-Six of seven fuzz targets passed their seeds. `FuzzInterpreterValues`
-explicitly requests the interpreter. The audit excludes the two Go
-corpus drivers, which build their own binaries. Count each failing
-top-level test once, using the first applicable row.
+The audit excludes the two Go corpus drivers, which build their own
+binaries. A fuzz target counts as passing when all its seeds pass.
 
-| Failure in the mixed binary | Tests |
-| --- | ---: |
-| Reports at least one undeclared source variant | 87 |
-| Explicitly requests `Interpret` | 19 |
-| Wait graph or event history | 4 |
-| Reduction, symmetry or storage behavior | 9 |
-| Native projection | 2 |
-| Formatting that the model expects to report as a limitation | 1 |
+| Mixed package build | Top-level tests passed | Fuzz targets passed |
+| --- | ---: | ---: |
+| Initial run | 647 / 769 | 6 / 7 |
+| After fixing the 16 layout differences | 665 / 771 | 6 / 7 |
+| After selecting the backend in model tests | 678 / 771 | 7 / 7 |
 
-A test in the first two rows may expose another failure after its
-configuration changes. All 16 tests in the last four rows passed in
-the managed-only binary. For example, `TestNativeImplicitChoice`
-requires a reference trace when replay refuses a nondeterministic
-select. The fixed path refuses before producing that trace.
-`TestGoBehavior` checks that the model reports a limitation for two
-formatting cases where specialized Go can produce the correct text.
-These differences do not all indicate wrong search results.
+The second build (`32dfdad2`) passes all 16 previous differences in
+wait graphs, reductions, native projection and named format operands,
+plus two new tests. The managed and fixed format tests now require
+the same text as native Go. The third build selects the interpreter in
+ordinary tests and compiled SSA in the guarded child. Explicit requests
+for the interpreter still fail in a compiled child.
 
-Forcing managed frames for every call would break existing compact
-searches. Keep the tests for both layouts. The next step is to make
-specialization preserve the observations a caller needs and rerun
-the same audit after each change.
+All 93 remaining tests reported at least one undeclared variant.
+Six tests that previously stopped at the explicit interpreter request
+now reach a replacement. The package binary includes only a few
+preselected edits. The runs below supply the other declarations.
+
+### Declaring the variants used by a test
+
+The [variant study](../../research_source_variants_test.go) records
+the source settings and setup locations during a reference run.
+It builds registrations for the observed local sites and variants,
+includes the named setups of imported dependencies for the import
+groups and reruns the tests with legacy dispatch disabled. The reference run supplies no inputs,
+schedules or expected results to the compiled runner. This is a
+separate test of the compiler. Ordinary tests still declare variants
+before the callback runs.
+
+| Group | Tests | Calls | Source variants |
+| --- | ---: | ---: | ---: |
+| Replacements and sentinels | 34 | 214 | 53 |
+| Overlays and contracts | 30 | 185 | 149 |
+| Reference comparisons | 20 and one fuzz target | 105 | 7 |
+| Moved declarations | 2 | 10 | 7 |
+| Imported setups and globals | 8 | 32 | 32 |
+| Imported snapshots | 7 | 311 | 293 |
+| Imported locks and waits | 4 | 192 | 192 |
+| Imported start conditions | 1 | 208 | 208 |
+
+The first group covers 44 sites, including native panic identity,
+replacements through interfaces, sentinels and a case input whose
+caller clears its configuration before replay. The second covers 37
+sites. It also checks the edited line of a failing step. The reference
+group exercises 21 sites across both backend selections. It also
+passed with `CGO_ENABLED=0 GOARCH=386` on Linux. For moved
+declarations the interpreter requires the original line. The compiled
+test checks the first actor on a successful match and requires
+rejection when the owner cannot be identified safely.
+
+These groups passed in both binaries. They cover all 93 names absent
+from the passing set in the mixed run, plus 13 of the tests that passed
+there and one fuzz target. Across builds the audit covers **771 tests
+and seven fuzz targets**. It does not measure a single package binary
+containing every source edit.
+
+Run the split audit with the command below. The package study lists the
+tests in the generated binary, checks for duplicate or missing group
+entries, then runs the remaining 665 tests and six fuzz targets. The
+declared groups can run in parallel. Each group checks for skipped or
+missing tests. A new test runs in the main binary by default.
+
+```sh
+SCHEDTEST_STUDY_PACKAGE=all go test -parallel 4 -timeout 45m -count=1 -v \
+  -run '^TestStudy(FixedPackage|Declared)$' .
+```
 
 ## Coverage and integration
 

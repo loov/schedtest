@@ -67,6 +67,15 @@ setup and inside helper calls. [CompileLinear and CompileLinearCase](../../histo
 also use managed frames and retain the test's sequential specification.
 Both memory modes support all three storage modes.
 
+For lanes and groups without a fixed symmetry proof, optimized
+compilation can bind a managed machine alongside the typed search.
+Manual stepping and reduced searches use the model's access records
+and state IDs. An unmodified ordinary or compact search can still
+run on typed values. An explicit `Interchangeable` call selects the
+same groups for copied and compact searches. Groups with a compact
+journal and an invariant or saved predicate retain typed IDs so
+wrappers around `Check` and `Terminal` can observe the journal.
+
 The [differential test](../../internal/ssac/testdata/boundary/frames_test.go)
 compares complete schedules from separate binaries for recursive calls,
 a closure that parks and a spawned child sharing a slice. The compiled
@@ -155,15 +164,21 @@ can use it. A request for an undeclared combination fails at compilation.
 The callback runs once.
 
 * `Overlay` maps existing source paths to file contents. Relative paths
-  start at the scenario package. Edits affect only modeled code. A Go
+  start at the scenario package. Use the same relative or absolute
+  spelling for declaration and use. The key cleans each path and
+  keeps relative paths distinct from absolute paths. Edits affect
+  only modeled code. A Go
   call in the callback still uses the original package. A package-wide
   Go overlay changes that host call too. See the [comparison
   test](../../research_variants_test.go).
 * [Source binding](../../boundary_variant_build.go) follows a named
   setup that moves within an edited file. An anonymous setup can move
-  with its enclosing package function if the declaration is byte for
-  byte unchanged. The compiler matches the original source offset in
-  that declaration. Use a named setup when editing the function itself.
+  with its enclosing package function. The compiler matches the
+  original offset inside that function and checks the surrounding
+  declaration byte for byte. An edit inside the [setup body](../../internal/ssac/testdata/variants/checked.go)
+  is allowed. Use a named setup for edits outside that body. When
+  contract rewriting reparses a file, the check uses the rewritten
+  bytes that the new offsets address.
   A [named case input](../../internal/ssac/testdata/variants/input_test.go)
   can cross an overlay when both package scopes identify the same
   declaration and the type arguments and underlying types match.
@@ -670,6 +685,11 @@ Verification resolves history before wrapping Check and Terminal to
 record visited states. Changing the initial state, Offer or Resume
 invalidates the generated history. A caller-supplied History still runs.
 
+For an implicit operation without a typed history callback, the final
+failure replay binds a private set of managed frames. It records locks,
+condition waits and wakeups, including a channel handoff after a wake.
+A successful typed search never builds this history.
+
 ```sh
 out=$(mktemp -d)
 SCHEDTEST_STUDY_INVENTORY="$out" SCHEDTEST_STUDY_PACKAGE=1 \
@@ -699,6 +719,12 @@ For these overlays the key uses the logical names and build IDs in
 both graphs. A replay can reuse the binary when only the staging
 directory or plans outside this package's dependencies changed.
 The build and Go test log still use the real overlay paths.
+
+A relative edit can target a file in a dependency that declares the
+setup. The [cache](../../internal/gosource/testinputs.go) requires a
+unique directory in the analysis graph for the selected filename.
+An ambiguous or unresolved root skips the disk cache. The builder
+still checks the variant separately in each package.
 
 A model overlay can introduce imports outside both host graphs.
 For each such variant, the builder also checks the edited graph's
@@ -744,10 +770,19 @@ actor. A typed nil pointer can print the same message. The
 [setting test](../../internal/ssac/testdata/boundary/panicnil_test.go)
 changes `GODEBUG` after compilation and checks that compilation,
 search and replay reject `panicnil=1` until the setting is restored.
-Native replay rejects dynamic values, competing panic sites and
-potential runtime faults that could obscure which panic ran.
+When several panic sites or runtime faults are possible, the compiled
+full-copy replay identifies the payload on the failing path. It can
+compare dynamic scalar values and generic instantiations. It refuses
+an ambiguous local type before starting a native actor.
 
-The [source check](../../boundary_native.go) permits actor entry,
+A [full-copy replay](../../native.go) also checks implicit steps and
+declared variants. A deterministic atomic operation within an actor's
+turn can disappear from the native schedule. An actor switch at an
+implicit step, a nondeterministic select or a cut inside a native turn
+must stop projection. The reference result remains available for
+diagnosis. Native Go cannot apply source overlays.
+
+The faster [source check](../../boundary_native.go) permits actor entry,
 `Step`, `Choose`, `ChooseNamed`, group indices and direct calls to
 checked helpers in the same package, including direct calls to
 local generic instantiations. It checks branches in reverse postorder
@@ -783,10 +818,14 @@ generated file once all users in the package have moved.
 ## Scope of the prototype
 
 * `Check`, `Compile`, `CompileLinear` and their case variants support
-  local setups that pass model analysis and binding. Use
-  [declared source variants](#declaring-source-variants) for changes
-  to the call graph. Imported setups, undeclared runtime edits and
-  explicit `Interpret` requests remain outside the boundary.
+  local setups that pass model analysis and binding. The builder
+  also finds [named setups](../../boundary_imports.go) in same-module
+  dependencies loaded from source. These use managed frames and the
+  dependency's ordinary Go files. Both builds with and without
+  `-trimpath` keep the package in the lookup key. Imported closures,
+  undeclared runtime edits and explicit `Interpret` requests remain
+  outside the boundary. Use [declared variants](#declaring-source-variants)
+  for changes to the call graph.
 * The [fixed specialization](results.md#how-many-setups-can-use-typed-snapshots)
   has separate limits on native projection, diagnostic history and
   reductions. Check these capabilities before migrating a test that

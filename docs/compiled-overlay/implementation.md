@@ -1,16 +1,18 @@
 # Implementation plan for one compiled SSA backend
 
 **The compiler now has a general path and a fixed-layout specialization.**
-[Managed frames](boundary.md#which-compiled-code-runs) cover 1,010 ordinary
+[Managed frames](boundary.md#which-compiled-code-runs) cover 1,012 ordinary
 and 169 two-parameter setups in the source survey. The survey builds
 the union of their operations in one binary. The earlier surveys built
 [248 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
 and [23 case setups](results.md#how-many-setups-with-inputs-can-compile)
 with fixed layouts alone. See the [separate compilation and execution
 counts](results.md#managed-frame-coverage) before comparing these numbers.
-The guarded package passes 166 selections with both legacy runners
-disabled. A separate binary runs 28 tests with managed frames alone,
-including all 46 litmus cases.
+The guarded package passes 185 selections with both legacy runners
+disabled. The [split audit](results.md#declaring-the-variants-used-by-a-test)
+covers 771 model tests and seven fuzz targets across the ordinary and
+variant builds. A separate binary runs 28 tests with managed frames
+alone, including all 46 litmus cases.
 
 The [selectcase example](../../examples/selectcase/selectcase_test.go)
 runs through `RunTest` without a generated plan. Its three channel
@@ -58,18 +60,20 @@ and [release checklist](#release-checklist) govern removal of the old code.
 ## Starting point
 
 [`RunTest`](boundary.md) supports `Check`, `Compile`, `CompileLinear`
-and their case variants on local setups. `ModelOptimized`,
+and their case variants on local setups and named setups in
+same-module source dependencies. `ModelOptimized`,
 `ModelReference`, `ModelCompare`, [shared memory](boundary.md#shared-memory),
 pool reuse and runtime budgets can be selected in the callback.
 Declare source edits, package initialization, pool factories, sentinel
 errors and call controls with [RunTestWithVariants](boundary.md#declaring-source-variants).
 
-The next parity work is to check the same public behavior with and
-without specialization. In particular, keep the full model's wait
-graphs, reduction proofs and native replay where a fixed machine can
-currently lose them. Keep compact searches on the specialized path
-until managed frames support that storage contract. Measure cold
-binding, repeated searches and retained memory before retiring a runner.
+The [mixed-layout audit](results.md#what-still-differs) now covers the
+16 tests that previously passed only with managed frames. Keep checking
+the unmodified model tests against both layouts, including case inputs,
+replay and edited compact observers. The next steps are to extend the
+[declared variant audit](../../research_source_variants_test.go) to
+the Go corpus drivers and measure cold binding, repeated searches and
+retained memory before retiring a runner.
 
 The baseline below is `bc282780` on `research/compiled-ssa`. The
 [first parallel changes](#first-four-changes) raised ordinary builds
@@ -359,8 +363,9 @@ and known local value receivers use the replacement chosen by
 analysis. The [actor call tests](../../internal/ssac/testdata/variants/control_test.go)
 cover discarded `Reject` results and one scheduling point per `Yield`.
 The analysis records the original direct calls before redirection.
-A named setup or an unchanged function containing anonymous setups
-can move within an edited file. The [case binding tests](../../internal/ssac/testdata/variants/input_test.go)
+A named setup or a package function containing an anonymous setup
+can move within an edited file. Edits inside the setup body preserve
+the binding if its enclosing declaration otherwise matches. The [case binding tests](../../internal/ssac/testdata/variants/input_test.go)
 cover unchanged package types, pointers and generic arguments across
 overlays. Changed enclosing declarations, nested named fields loaded
 in different packages, deferred calls and function values
