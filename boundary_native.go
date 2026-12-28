@@ -10,9 +10,14 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-type nativeProjection struct {
+// The builder holds the original SSA constant. The compiled test
+// registers that constant as a Go value with its exact dynamic type.
+type projection[P any] struct {
 	Reject, Invariant, Assertion string
+	Panic                        P
 }
+
+type nativeProjection = projection[*ssa.Const]
 
 // A schedule made entirely of actor entries and explicit steps has the
 // same boundaries in Go. Check every reachable function, including setup
@@ -20,6 +25,7 @@ type nativeProjection struct {
 // can block Go without returning control to the scheduler.
 func explicitProjection(a *analysis) nativeProjection {
 	var plan nativeProjection
+	var fault ssa.Instruction
 	hasInvariant := a.invariant != nil
 	bodies := make(map[*ssa.Function]bool)
 	for _, fn := range a.functions {
@@ -54,18 +60,42 @@ func explicitProjection(a *analysis) nativeProjection {
 			for _, ins := range block.Instrs {
 				var callee *ssa.Function
 				switch x := ins.(type) {
-				case *ssa.DebugRef, *ssa.Alloc, *ssa.BinOp, *ssa.Store, *ssa.FieldAddr,
+				case *ssa.DebugRef, *ssa.Alloc, *ssa.Store, *ssa.FieldAddr,
 					*ssa.MakeClosure, *ssa.Phi, *ssa.If, *ssa.Jump, *ssa.Return,
-					*ssa.IndexAddr, *ssa.Slice:
+					*ssa.Slice:
+				case *ssa.BinOp:
+					if x.Op == token.QUO || x.Op == token.REM {
+						fault = x
+					}
+				case *ssa.IndexAddr:
+					// The type checker bounds constant array indices.
+					// A slice still needs its length at run time.
+					_, literal := x.Index.(*ssa.Const)
+					if _, fixed := x.X.Type().Underlying().(*types.Pointer); !literal || !fixed {
+						fault = x
+					}
 				case *ssa.UnOp:
 					if x.Op != token.MUL && x.Op != token.NOT && x.Op != token.SUB && x.Op != token.XOR {
 						return reject(x.Pos(), "requires explicit steps")
 					}
 				case *ssa.MakeInterface:
 					// Formatting a value with methods can run arbitrary Go.
-					if _, ok := types.Unalias(x.X.Type()).(*types.Basic); !ok {
-						return reject(x.Pos(), "needs basic assertion operands")
+					if !projectionScalar(a.root, x.X.Type()) {
+						return reject(x.Pos(), "needs package-visible scalar panic or assertion operands")
 					}
+				case *ssa.Panic:
+					box, ok := x.X.(*ssa.MakeInterface)
+					if !ok {
+						return reject(x.Pos(), "needs a direct panic operand")
+					}
+					value, ok := box.X.(*ssa.Const)
+					if !ok || value.Value == nil || !projectionScalar(a.root, value.Type()) {
+						return reject(x.Pos(), "needs a constant scalar panic")
+					}
+					if plan.Panic != nil {
+						return reject(x.Pos(), "cannot distinguish multiple panic sites")
+					}
+					plan.Panic = value
 				case *ssa.Call:
 					callee = x.Call.StaticCallee()
 					op := intrinsicOf(callee)
@@ -118,6 +148,12 @@ func explicitProjection(a *analysis) nativeProjection {
 			return failure
 		}
 	}
+	// Bounds and arithmetic faults share the modelPanic classification.
+	// Require a unique source so no diagnostic text needs decoding.
+	if plan.Panic != nil && fault != nil {
+		p := fault.Parent().Prog.Fset.Position(fault.Pos())
+		return nativeProjection{Reject: fmt.Sprintf("%s:%d: native projection cannot distinguish a runtime fault from an explicit panic", filepath.Base(p.Filename), p.Line)}
+	}
 	if inv := a.invariant; inv != nil {
 		p := inv.Prog.Fset.Position(inv.Pos())
 		plan.Invariant = fmt.Sprintf("%s:%d", filepath.Base(p.Filename), p.Line)
@@ -125,7 +161,31 @@ func explicitProjection(a *analysis) nativeProjection {
 	return plan
 }
 
-func (p nativeProjection) matchesAssertion(want Violation, actual error) bool {
+// Only emit a type that the generated package-level code can name.
+// Resolve aliases here, before leaving the source type universe.
+func projectionScalar(pkg *types.Package, typ types.Type) bool {
+	basic, ok := typ.Underlying().(*types.Basic)
+	if !ok || basic.Info()&(types.IsInteger|types.IsBoolean|types.IsString) == 0 {
+		return false
+	}
+	if basic.Kind() == types.Bool && (pkg.Scope().Lookup("true") != nil || pkg.Scope().Lookup("false") != nil) {
+		return false
+	}
+	switch t := types.Unalias(typ).(type) {
+	case *types.Basic:
+		return pkg.Scope().Lookup(t.Name()) == nil
+	case *types.Named:
+		return t.Obj().Parent() == pkg.Scope() && t.TypeArgs().Len() == 0 && t.NumMethods() == 0
+	}
+	return false
+}
+
+func matchesScalarPanic(want any, actual error) bool {
+	failure, ok := find[*panicFailure](actual)
+	return ok && failure.origin == actorPanic && want != nil && failure.raw == want
+}
+
+func (p projection[P]) matchesAssertion(want Violation, actual error) bool {
 	failure, ok := find[*panicFailure](actual)
 	if !ok || failure.origin != actorPanic {
 		return false

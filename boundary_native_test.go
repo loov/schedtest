@@ -2,6 +2,35 @@ package schedtest
 
 import "testing"
 
+func TestNativeScalarPanicPayload(t *testing.T) {
+	type code int
+	type other int
+	const text = "invariant failed: oops"
+	for _, tt := range []struct {
+		want, got any
+		match     bool
+	}{
+		{code(1), code(1), true},
+		{code(1), other(1), false},
+		{code(1), 1, false},
+		{code(1), code(2), false},
+		{uint8(7), int8(7), false},
+		{text, text, true},
+		{text, Violation(text), false},
+		{false, false, true},
+		{false, true, false},
+		{nil, nil, false},
+	} {
+		for _, origin := range []panicOrigin{actorPanic, callbackPanic, cleanupPanic} {
+			// A normalized payload or matching diagnostic is insufficient.
+			actual := &panicFailure{origin: origin, raw: tt.got, payload: tt.want, message: text}
+			if matchesScalarPanic(tt.want, actual) != (tt.match && origin == actorPanic) {
+				t.Errorf("origin %d, want %T(%v), got %T(%v)", origin, tt.want, tt.want, tt.got, tt.got)
+			}
+		}
+	}
+}
+
 func TestNativeAssertionPayload(t *testing.T) {
 	plan := nativeProjection{Assertion: "step.go:5 worker: "}
 	want := Violation("step.go:5 worker: value 7")

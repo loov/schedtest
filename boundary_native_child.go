@@ -8,12 +8,12 @@ import (
 	"testing"
 )
 
-type SSANativeProjection = nativeProjection
+type SSANativeProjection = projection[any]
 
 // Recompute the route against the original machine before starting
 // any Go actor. Use the actual path, since a requested replay can have
 // extra choices beyond the first violation.
-func compiledNative(m Machine[ModelState], setup func(*Scenario), plan nativeProjection) replayFunc {
+func compiledNative(m Machine[ModelState], setup func(*Scenario), plan SSANativeProjection) replayFunc {
 	return func(t *testing.T, f *Failure) (NativeReplay, error) {
 		var result NativeReplay
 		if plan.Reject != "" {
@@ -29,6 +29,10 @@ func compiledNative(m Machine[ModelState], setup func(*Scenario), plan nativePro
 		want := f.reportCause()
 		switch cause := want.(type) {
 		case Violation:
+		case modelPanic:
+			if plan.Panic == nil {
+				return result, fmt.Errorf("schedtest: native projection needs a verified constant panic")
+			}
 		case ProgressError:
 			// A terminal failure and stuttering have the same error.
 			// Only the former has a finite witness in native Go.
@@ -39,13 +43,17 @@ func compiledNative(m Machine[ModelState], setup func(*Scenario), plan nativePro
 				return result, fmt.Errorf("schedtest: native projection cannot verify that actors stutter forever")
 			}
 		default:
-			return result, fmt.Errorf("schedtest: compiled native projection requires a violation or terminal progress failure")
+			return result, fmt.Errorf("schedtest: compiled native projection requires a violation, constant panic or terminal progress failure")
 		}
 		if result.Reference != want || len(r.path) == 0 || !slices.Equal(r.path, f.ran()) {
 			return result, fmt.Errorf("schedtest: compiled replay disagrees with failure: %v", result.Reference)
 		}
 		if _, err := result.runRoute(t, r.path, setup, nil); err != nil {
 			return result, err
+		}
+		if _, ok := want.(modelPanic); ok {
+			result.Reproduced = matchesScalarPanic(plan.Panic, result.Native)
+			return result, nil
 		}
 		if violation, ok := want.(Violation); ok && plan.Assertion != "" {
 			result.Reproduced = plan.matchesAssertion(violation, result.Native)
