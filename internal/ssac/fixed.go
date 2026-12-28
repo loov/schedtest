@@ -41,6 +41,7 @@ type emitter struct {
 	waitBudget     map[int]int
 	conditions     map[int]*condition
 	tables         map[int]*table
+	privateTables  []*table
 	channels       map[int]*channel
 	channelInit    map[*ssa.MakeChan]bool
 	ops            []*communication
@@ -266,6 +267,9 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		if m := e.tables[id]; m != nil {
 			m.code(e)
 		}
+	}
+	for _, m := range e.privateTables {
+		m.code(e)
 	}
 	e.tableKeys()
 	e.nodeTypes()
@@ -834,7 +838,9 @@ func (e *emitter) lower(b *body) {
 		if _, ok := l.refs[v]; ok {
 			e.line("var a%s addrSSA;_=a%s", names[v], names[v])
 		}
-		if it, ok := v.(*ssa.Range); ok {
+		if a, ok := v.(*ssa.MakeMap); ok {
+			e.line("var %s %s;_=%s", names[v], b.tables[a].name(), names[v])
+		} else if it, ok := v.(*ssa.Range); ok {
 			e.line("var %s %s;_=%s", names[v], b.tables[it].cursor(), names[v])
 		} else if next, ok := v.(*ssa.Next); ok {
 			t := b.tables[next].typ

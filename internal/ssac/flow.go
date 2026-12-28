@@ -173,6 +173,11 @@ func (b *body) computeLive(iterate bool) {
 				if x, call := ins.(*ssa.Call); b.comm[ins] != nil || ins == b.closeGate || call && b.leaves[x] == "" && builtin(x) == "" {
 					b.live[ins] = maps.Clone(live)
 				}
+				// Next has only an iterator operand. Its current values still
+				// come from the original map. Include aliases as well.
+				if m := b.tables[ins]; m != nil && m.local != nil && m.local != ins {
+					live[m.local] = true
+				}
 				for _, v := range ins.Operands(nil) {
 					if *v != nil {
 						live[*v] = true

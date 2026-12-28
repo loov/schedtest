@@ -120,3 +120,33 @@ func Repeated(s *st.Scenario) {
 		}
 	})
 }
+
+// Both workers allocate at the same instruction. After the pause
+// the only use of the map is through the iterator.
+func LocalRange(s *st.Scenario) {
+	s.Group("scan", 2, func(a *st.Actor) {
+		n := a.Index() + 1
+		m := map[int]int{2: n, 1: 10}
+		sum := 0
+		for k, v := range m {
+			sum += v
+			if k == 1 {
+				a.Step("next")
+			}
+		}
+		if sum != 10+n {
+			panic("lost map")
+		}
+	})
+}
+
+func LocalDead(s *st.Scenario) {
+	s.Go("allocate", func(a *st.Actor) {
+		m := map[bool]int{true: a.Choose("v", 2)}
+		m[false] = m[true]
+		if len(m) != 2 || m[false] != m[true] {
+			panic("lookup")
+		}
+		a.Step("drop")
+	})
+}

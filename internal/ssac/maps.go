@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -14,6 +15,7 @@ import (
 // long as no operation can replace the map itself.
 type table struct {
 	id       int
+	local    *ssa.MakeMap
 	typ      *types.Map
 	capacity int
 	iter     bool
@@ -22,18 +24,23 @@ type table struct {
 	mask     uint64
 }
 
-func (s *setup) makeTable(x *ssa.MakeMap) {
+func newTable(fn *ssa.Function, x *ssa.MakeMap, id int) *table {
 	t := x.Type().Underlying().(*types.Map)
 	if !scalar(t.Key()) || !scalar(t.Elem()) {
-		fail(s.root, x, "need a map with scalar keys and values")
+		fail(fn, x, "need a map with scalar keys and values")
 	}
+	return &table{id: id, typ: t}
+}
+
+func (s *setup) makeTable(x *ssa.MakeMap) {
 	if s.tables == nil {
 		s.tables = make(map[int]*table)
 	}
 	id := len(s.types)
 	s.fields[x] = id
-	s.types = append(s.types, t)
-	s.tables[id] = &table{id: id, typ: t}
+	m := newTable(s.root, x, id)
+	s.types = append(s.types, m.typ)
+	s.tables[id] = m
 }
 
 func (s *setup) setupTable(ins ssa.Instruction, v ssa.Value) *table {
@@ -68,7 +75,7 @@ func (m *table) reserve(fn *ssa.Function, at ssa.Instruction, n int) {
 }
 
 func (e *emitter) planTables(b *body) {
-	if len(e.tables) == 0 {
+	if len(e.tables) == 0 && !slices.ContainsFunc(b.code, func(ins ssa.Instruction) bool { _, ok := ins.(*ssa.MakeMap); return ok }) {
 		return
 	}
 	refs := make(map[ssa.Value]*table)
@@ -82,6 +89,14 @@ func (e *emitter) planTables(b *body) {
 		var m *table
 		write := false
 		switch x := ins.(type) {
+		case *ssa.MakeMap:
+			if b.end == 0 || e.lanes != nil {
+				fail(b.fn, x, "need an actor-local map outside lanes")
+			}
+			m = newTable(b.fn, x, len(e.privateTables))
+			m.local = x
+			e.privateTables = append(e.privateTables, m)
+			refs[x] = m
 		case *ssa.UnOp:
 			if t := refs[x.X]; t != nil && x.Op == token.MUL {
 				refs[x] = t
@@ -96,7 +111,9 @@ func (e *emitter) planTables(b *body) {
 			}
 		case *ssa.MapUpdate:
 			m, write = refs[x.Map], true
-			if m != nil {
+			if m != nil && m.local != nil {
+				m.reserve(b.fn, x, 1)
+			} else if m != nil {
 				m.reserve(b.fn, x, b.end-b.first)
 			}
 		case *ssa.Range:
@@ -145,7 +162,7 @@ func (m *table) code(e *emitter) {
 		m.iterator(e)
 	}
 	k, v := m.typ.Key(), m.typ.Elem()
-	t := fmt.Sprintf("table%dSSA", m.id)
+	t := m.name()
 	e.line("type %s struct{n int; keys [%d]%s; values [%d]%s}", t, m.capacity, k, m.capacity, v)
 	e.line("func(m *%s)find(k %s)(int,bool){", t, k)
 	less := "m.keys[i]<k"
@@ -173,16 +190,26 @@ func tableTuple(v ssa.Value) bool {
 // Range freezes the key list only. A resumed Next must see the
 // current value of a key and skip any keys that have disappeared.
 func (m *table) iterator(e *emitter) {
-	e.line("type iter%dSSA struct{keys [%d]%s; n,i int}", m.id, m.capacity, m.typ.Key())
-	e.line("func(m *table%dSSA)next(it *iter%dSSA)(ok bool,k %s,v %s){", m.id, m.id, m.typ.Key(), m.typ.Elem())
+	e.line("type %s struct{keys [%d]%s; n,i int}", m.cursor(), m.capacity, m.typ.Key())
+	e.line("func(m *%s)next(it *%s)(ok bool,k %s,v %s){", m.name(), m.cursor(), m.typ.Key(), m.typ.Elem())
 	e.line("for it.i<it.n{key:=it.keys[it.i];it.i++;if val,found:=m.get(key);found{return true,key,val}};return}")
 }
 
-func (m *table) cursor() string { return fmt.Sprintf("iter%dSSA", m.id) }
+func (m *table) name() string {
+	if m.local != nil {
+		return fmt.Sprintf("privateMap%dSSA", m.id)
+	}
+	return fmt.Sprintf("table%dSSA", m.id)
+}
+
+func (m *table) cursor() string { return "iter" + m.name() }
 
 func (m *table) lower(e *emitter, g *gate, ins ssa.Instruction, arg func(ssa.Value) string) {
 	mask := m.mask
-	if key := tableKey(ins); key != nil {
+	target := fmt.Sprintf("s.W%d", m.id)
+	if m.local != nil {
+		target = arg(m.local)
+	} else if key := tableKey(ins); key != nil {
 		mask = 1 << m.id
 		if i := m.keyIndex(key); i >= 0 {
 			mask = 1 << (m.base + i)
@@ -190,29 +217,31 @@ func (m *table) lower(e *emitter, g *gate, ins ssa.Instruction, arg func(ssa.Val
 	}
 	g.read |= mask
 	switch x := ins.(type) {
+	case *ssa.MakeMap:
+		e.line("%s=%s{}", target, m.name())
 	case *ssa.Range:
-		e.line("%s=%s{keys:s.W%d.keys,n:s.W%d.n}", arg(x), m.cursor(), m.id, m.id)
+		e.line("%s=%s{keys:%s.keys,n:%s.n}", arg(x), m.cursor(), target, target)
 	case *ssa.Next:
-		e.line("%[1]s.ok,%[1]s.key,%[1]s.value=s.W%[2]d.next(&%[3]s)", arg(x), m.id, arg(x.Iter))
+		e.line("%[1]s.ok,%[1]s.key,%[1]s.value= %[2]s.next(&%[3]s)", arg(x), target, arg(x.Iter))
 	case *ssa.Lookup:
 		dst := arg(x) + ",_"
 		if x.CommaOk {
 			dst = arg(x) + ".value," + arg(x) + ".ok"
 		}
-		e.line("%s=s.W%d.get(%s)", dst, m.id, arg(x.Index))
+		e.line("%s=%s.get(%s)", dst, target, arg(x.Index))
 	case *ssa.MapUpdate:
 		g.write |= mask
-		e.line("s.W%d.put(%s,%s)", m.id, arg(x.Key), arg(x.Value))
+		e.line("%s.put(%s,%s)", target, arg(x.Key), arg(x.Value))
 	case *ssa.Call:
 		switch builtin(x) {
 		case "len":
-			e.line("%s=s.W%d.n", arg(x), m.id)
+			e.line("%s=%s.n", arg(x), target)
 		case "delete":
 			g.write |= mask
-			e.line("s.W%d.remove(%s)", m.id, arg(x.Call.Args[1]))
+			e.line("%s.remove(%s)", target, arg(x.Call.Args[1]))
 		case "clear":
 			g.write |= mask
-			e.line("s.W%d=table%dSSA{}", m.id, m.id)
+			e.line("%s=%s{}", target, m.name())
 		}
 	}
 }

@@ -402,6 +402,9 @@ func (l *layout) array(id int) string {
 }
 
 func (l *layout) frameType(v ssa.Value) string {
+	if a, ok := v.(*ssa.MakeMap); ok {
+		return l.tables[a].name()
+	}
 	if it, ok := v.(*ssa.Range); ok {
 		return l.tables[it].cursor()
 	}
