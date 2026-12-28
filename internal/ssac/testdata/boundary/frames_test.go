@@ -2,6 +2,7 @@ package boundary
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 	"testing"
@@ -39,7 +40,9 @@ func framePaths(t *testing.T) {
 	}
 	testFrameHistory(t)
 	var paths [][]st.Choice
+	var budgets []frameBudget
 	for _, shared := range []bool{false, true} {
+		budgets = append(budgets, frameBudgets(t, shared)...)
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			cfg := st.ModelConfig{Mode: mode, SharedMemory: shared}
 			cfg.Check(t, frameOperands, st.Options{})
@@ -62,7 +65,10 @@ func framePaths(t *testing.T) {
 			}
 		}
 	}
-	data, err := json.Marshal(paths)
+	data, err := json.Marshal(struct {
+		Paths   [][]st.Choice
+		Budgets []frameBudget
+	}{paths, budgets})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,6 +79,46 @@ func framePaths(t *testing.T) {
 
 func TestFrameReference(t *testing.T) { framePaths(t) }
 func TestFrameCompiled(t *testing.T)  { st.RunTest(t, framePaths) }
+
+type frameBudget struct {
+	Setup bool
+	Stats st.Stats
+}
+
+// Compare the exact limits where setup, a step and the complete search
+// first succeed. Recovery must not reset the count for the current step.
+func frameBudgets(t *testing.T, shared bool) []frameBudget {
+	var results []frameBudget
+	for n := 1; n <= 96; n++ {
+		cfg := st.ModelConfig{MaxInstructions: n, SharedMemory: shared}
+		m, err := cfg.Compile(frameRecovery)
+		result := frameBudget{Setup: err == nil}
+		if err == nil {
+			result.Stats, err = m.Explore(st.Options{})
+		}
+		if err != nil && !errors.As(err, new(st.Limitation)) {
+			t.Fatal(shared, n, err)
+		}
+		results = append(results, result)
+		if result.Stats.Complete {
+			return results
+		}
+	}
+	t.Fatal("instruction budget never completed the search", shared)
+	return nil
+}
+
+func frameRecovery(s *st.Scenario) {
+	p := &frameCounter{}
+	s.Go("recover", func(a *st.Actor) {
+		for i := 1; i <= 2; i++ {
+			a.Step("loop")
+			if !nilIndex[int](nil, i) || p.add(1) != i {
+				panic("lost recovery or call")
+			}
+		}
+	})
+}
 
 // Both binaries run the same terminal specification. A second check
 // with an incorrect result must fail even after the first one passed.

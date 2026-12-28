@@ -35,6 +35,7 @@ type program struct {
 	scratchRanges []object
 	scratchDirty  []int64 // scratch words written since the last reset
 	boundBlocks   int
+	directLimit   int   // instruction budget when no shared access can park a block
 	runAddr       int64 // opaque native Run embedded in Scenario
 	historyAddr   int64
 	contextRoot   int64
@@ -676,6 +677,9 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	// Validate the full call graph before evaluating package initializers
 	// or setup, including the comparison peer and full-copy replays.
 	if p.blockBinders != nil {
+		if !p.sharedMemory {
+			p.directLimit = p.stepLimit
+		}
 		for _, fn := range a.functions {
 			p.compiledFunction(fn)
 		}

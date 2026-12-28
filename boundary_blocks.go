@@ -32,6 +32,14 @@ func SSAValue[T ssa.Instruction](fn *function, pc int, _ func(*Executor, T, *ope
 }
 
 func (v *Executor) SSAEnter(ins ssa.Instruction) bool {
+	if v.compiledPrefix < v.directLimit {
+		v.compiledPrefix++
+		return false
+	}
+	return v.enterChecked(ins)
+}
+
+func (v *Executor) enterChecked(ins ssa.Instruction) bool {
 	v.chargeBlock()
 	return v.sharedMemory && (v.mode == inActor || v.mode == inContract && v.outer == inActor && v.keeps) && v.memoryGate(ins)
 }
