@@ -27,8 +27,8 @@ func init() {
 	compiledSetup = func(cfg ModelConfig, setup, input any) (Machine[ModelState], error) {
 		mode := cfg.Mode
 		cfg.Mode = ModelOptimized
-		if mode != ModelOptimized && mode != ModelReference || !reflect.ValueOf(cfg).IsZero() {
-			return Machine[ModelState]{}, fmt.Errorf("schedtest: RunTest supports only the default configuration or ModelReference")
+		if mode != ModelOptimized && mode != ModelReference && mode != ModelCompare || !reflect.ValueOf(cfg).IsZero() {
+			return Machine[ModelState]{}, fmt.Errorf("schedtest: RunTest supports only Mode with ModelOptimized, ModelReference or ModelCompare")
 		}
 		site, err := lookupCompiled(setup)
 		if err != nil {
@@ -41,14 +41,21 @@ func init() {
 func RegisterSSA[S comparable](file string, line int, labels []string, build func() Machine[S], plan SSANativeProjection) {
 	addSite(file, line, compiledSite{
 		compile: func(mode ModelMode, setup, _ any) (Machine[ModelState], error) {
-			m := compiledView(build(), labels, mode)
+			m, err := compiledView(build(), labels, mode)
+			if err != nil {
+				return m, err
+			}
 			m.native = compiledNative(m, setup.(func(*Scenario)), plan)
 			return m, nil
 		},
 		search: func(t testing.TB, opts Options) Stats {
 			t.Helper()
 			if opts.accountSnapshots() {
-				return compiledView(build(), labels, ModelOptimized).Search(t, opts)
+				m, err := compiledView(build(), labels, ModelOptimized)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return m.Search(t, opts)
 			}
 			return build().Search(t, opts)
 		},
@@ -72,7 +79,10 @@ func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string
 			if err != nil {
 				return Machine[ModelState]{}, err
 			}
-			view := compiledView(m, labels, mode)
+			view, err := compiledView(m, labels, mode)
+			if err != nil {
+				return view, err
+			}
 			view.native = compiledNative(view, nativeCaseSetup(fn, copyCase(x), plan.Invariant), plan)
 			return view, nil
 		},
@@ -157,7 +167,9 @@ type compiledExecution[S comparable] struct {
 	bindings  compiledScript[S]
 }
 
-func (e *compiledExecution[S]) reference() bool { return e.mode == ModelReference }
+func (e *compiledExecution[S]) reference() bool {
+	return e.mode == ModelReference || e.mode == ModelCompare
+}
 
 func (e *compiledExecution[S]) script() *compiledScript[S] { return &e.bindings }
 
@@ -204,9 +216,9 @@ func (m *Machine[S]) compiledSource() searchMethods {
 
 // Compile returns a Machine[ModelState]. Keep typed states behind
 // stable IDs for manual stepping, edits, checkpoints and accounting.
-// ModelReference keeps a fresh copy at every prefix, even when two
-// choices produce equal snapshots.
-func compiledView[S comparable](src Machine[S], labels []string, mode ModelMode) Machine[ModelState] {
+// ModelReference and ModelCompare keep a fresh copy at every prefix,
+// even when two choices produce equal snapshots.
+func compiledView[S comparable](src Machine[S], labels []string, mode ModelMode) (Machine[ModelState], error) {
 	m := newModelMachine(src.Actors)
 	m.execution.mode = mode
 	var mu sync.Mutex
@@ -312,6 +324,11 @@ func compiledView[S comparable](src Machine[S], labels []string, mode ModelMode)
 		}
 		m.compiledLanes = check
 	}
+	if mode == ModelCompare {
+		if err := bindComparison(&m, src, load); err != nil {
+			return Machine[ModelState]{}, err
+		}
+	}
 	m.execution.typed = src
 	original := m
 	m.built = &original
@@ -327,5 +344,5 @@ func compiledView[S comparable](src Machine[S], labels []string, mode ModelMode)
 			return prefix, func(id ModelState) bool { return stable(load(id)) }
 		}
 	}
-	return m
+	return m, nil
 }

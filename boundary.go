@@ -25,6 +25,9 @@ import (
 // This experimental boundary supports Check, Compile and their case
 // variants on local scenarios with fixed layouts. ModelConfig may
 // select ModelReference to retain a separate snapshot per prefix.
+// ModelCompare checks those snapshots against tracked mutations and
+// journal rollback. Both paths use the same generated actor code, so
+// a mistake in that code can affect both paths equally.
 // Other configuration fields must have their zero values. Unsupported
 // scenarios fail the test without using the interpreter.
 func RunTest(t *testing.T, body func(*testing.T)) {
