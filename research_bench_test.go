@@ -24,7 +24,7 @@ var studyTargets = []studyTarget{
 	{"examples/indexed", "Latency", "newLatency", true},
 	{"examples/selectcase", "JobResult", "newJobResult", false},
 	{"examples/selectcase", "Stream", "newStream", false},
-	{"examples/rowbuffer", "transferSSA", "newTransfer", false},
+	{"examples/rowbuffer", "transferSSA", "newTransfer", true},
 	{"internal/modeltest", "transfer", "", false},
 	{"internal/modeltest", "sparseHeap", "", false},
 }
@@ -225,7 +225,7 @@ func TestStudyBenchmarks(t *testing.T) {
 					edits[x.path] = x.src
 				}
 			case "plan":
-				if dir == "examples/selectcase" || dir == "examples/indexed" || dir == "examples/race" {
+				if dir == "examples/selectcase" || dir == "examples/indexed" || dir == "examples/race" || dir == "examples/rowbuffer" {
 					addExamplePlan(t, dir, edits)
 				}
 				init = "m:=" + target.plan + "().Machine"

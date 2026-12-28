@@ -41,7 +41,7 @@ Use methods declared directly on the same local type with pointer
 receivers. Each takes no arguments and returns no values.
 The compiler follows calls into supported helpers. It reports unsupported
 operations at their source locations. See the
-[full test](../examples/rowbuffer/buffer_sched_test.go) for checks on the contents of the ring.
+[saved plan test](../internal/ssac/testdata/baseline/rowbuffer_checks.txt) for checks on the contents of the ring.
 
 Run the test from the package directory without saving generated code.
 

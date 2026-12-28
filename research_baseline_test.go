@@ -49,6 +49,13 @@ func TestStudyMailbox(t *testing.T) {
 func studySavedTests(t *testing.T, dir, test, fixture string) {
 	t.Helper()
 	files := map[string]string{}
+	addSavedTests(t, dir, test, fixture, files)
+	bin := studyBuild(t, dir, []byte("package "+filepath.Base(dir)+"\n"), files)
+	t.Log(studyRun(t, dir, bin, "-test.v"))
+}
+
+func addSavedTests(t *testing.T, dir, test, fixture string, files map[string]string) {
+	t.Helper()
 	addExamplePlan(t, dir, files)
 	dest, err := filepath.Abs(filepath.Join(dir, test))
 	if err != nil {
@@ -59,8 +66,7 @@ func studySavedTests(t *testing.T, dir, test, fixture string) {
 		t.Fatal(err)
 	}
 	files[dest] = frames
-	bin := studyBuild(t, dir, []byte("package "+filepath.Base(dir)+"\n"), files)
-	t.Log(studyRun(t, dir, bin, "-test.v"))
+
 }
 
 func studyBaseline(t *testing.T, dir, name string) {

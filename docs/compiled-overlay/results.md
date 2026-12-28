@@ -206,12 +206,23 @@ labels and raw model heap values are outside this comparison.
 | Saved plan | 776 | 2,350 |
 | Plan with entry and final broadcast steps | 1,388 | 4,332 |
 | Model | 1,388 | 4,332 |
+| Compiled SSA | 1,388 | 4,332 |
+
+The [compiled comparison](../../research_rowbuffer_test.go) checks the
+mapping in both directions against both interpreter modes. It checks
+one outgoing edge per choice at each state and avoids expanding all
+20,413,229,920 complete schedules. The [interruptible version](../../examples/rowbuffer/buffer_sched_test.go)
+starts the timeout delay at actor entry. All three machines agree on
+49,585 states including entry and 180,748 transitions. Both stop
+reasons are reachable after zero, one or two rows. Replaying a full
+ring with two waiting readers lets either contender win even when
+the timer has already expired.
 
 Of the 4,332 model steps, 734 enter a method and eight finish the
 final broadcast and unlock. The remaining 3,590 include repetitions
 of plan steps with different actors still at entry. Dropping the
 extra fields leaves all 776 plan states. Run the comparison with
-`go test -count=1 -run '^TestStudyRowBufferSchedules$' .`.
+`go test -count=1 -run '^TestStudy(CompiledRowBuffer|RowBufferSchedules)$' .`.
 
 ### Profiles and exits
 

@@ -6,6 +6,11 @@ import (
 func TestCompiled(t *testing.T) {
 	m := machineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+		// With billions of schedules, compare the state graph once
+		// per vertex and check copied and journaled searches.
+		if allSSA == 0 && (opts.Exhaustive || opts.Verify) {
+			continue
+		}
 		got, err := m.Explore(opts)
 		if err != nil || !got.Complete {
 			t.Fatal(opts, got, err)
@@ -47,6 +52,9 @@ func TestCompare(t *testing.T) {
 			}
 			if old, ok := reverse[b]; ok && old != a && extraSSA == 0 {
 				t.Fatal(path, "extra merge", old, a, b)
+			}
+			if _, visited := forward[a]; visited && allSSA == 0 {
+				return
 			}
 			forward[a], reverse[b] = b, a
 			if m.Check(a) != nil || f.Check != nil && f.Check(b) != nil {
@@ -101,7 +109,7 @@ func TestCompare(t *testing.T) {
 		if len(forward)-len(reverse) != extraSSA {
 			t.Fatal("model and compiled state counts", len(forward), len(reverse))
 		}
-		if leaves != allSSA {
+		if allSSA != 0 && leaves != allSSA {
 			t.Fatal(leaves)
 		}
 	}

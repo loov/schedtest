@@ -442,8 +442,9 @@ when fine-grained scheduling is disabled.
    the untimed four-actor search from 115 states to 72.
    The `selectcase` tests now check model schedules for handoff,
    buffering and cancellation. Its [old plan](../../internal/ssac/testdata/baseline/selectcase_plan.txt)
-   loads only in historical comparisons. Finish `rowbuffer` with the
-   model's entry and unlock operations. For each directory, run the
+   loads only in historical comparisons. The [row buffer](results.md#row-buffer-scheduling)
+   now runs both transfer setups and the interruptible benchmark in a
+   compiled child. For each directory, run the
    tests without its generated file and record new model witnesses. Supply equivalents for [state encoders
    and native wrappers](../schedgen.md#state-encoders) used outside the
    examples.
@@ -467,7 +468,7 @@ supported settings separately from matched settings.
 | PageHits | Keep 1,120 states and 2,804 steps. Repeat after introducing general frames and storage |
 | Latency | Keep 2,994 steps. Compare full copies and compact rollback, including sparse writes |
 | JobResult, QueuedResult and Stream | Require 39, 39 and 122 exhaustive schedules respectively. Keep the [different schedgen workloads](groups.md#channel-scheduling-differences) separate from matched comparisons |
-| Row buffer | Compile [`transferSSA`](../../examples/rowbuffer/ssa_test.go) through `NewBuffer`, loops, nested arrays, conditions and deferred unlock. Reproduce [1,388 states including entry and 4,332 steps](results.md#row-buffer-scheduling) with the adjusted plan. The saved plan has 776 and 2,350. Add cancellation and timeout for `Interruptible` |
+| Row buffer | [Both graphs match](results.md#row-buffer-scheduling) with nested wait loops, array row copies and consecutive broadcasts. Measure the compiled transfer against the model on the same graph |
 
 The [outcome checks](baseline.md#can-saved-channel-schedules-be-shortened)
 preserve both traces. The channel examples agree on terminal values,
