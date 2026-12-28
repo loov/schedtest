@@ -222,7 +222,7 @@ func TestStudyFrameCoverage(t *testing.T) {
 	// replay and reduction proofs even when specialization is available.
 	names := []string{
 		"TestWaitGraph", "TestConditionWaitGraph", "TestWakeHistory", "TestChannelAfterCondHistory",
-		"TestGoBehavior", "TestLaneKept", "TestInferLanes", "TestIndependentEntry", "TestEntryDependency",
+		"TestGoBehavior", "TestLitmus", "TestLaneKept", "TestInferLanes", "TestIndependentEntry", "TestEntryDependency",
 		"TestLaneReadConflict", "TestNativeProjection", "TestInferredReductions", "TestPartialAllocationOrder",
 		"TestIndependentSlots", "TestSymmetryStorage", "TestRecordedCalls", "TestMPSCrsMC", "TestModelBudgets",
 		"TestCompositeMapKeys", "TestClosureRelocation", "TestAddressMapOrder", "TestDynamicMapKeys",
