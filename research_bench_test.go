@@ -225,8 +225,8 @@ func TestStudyBenchmarks(t *testing.T) {
 					edits[x.path] = x.src
 				}
 			case "plan":
-				if dir == "examples/selectcase" {
-					addChannelPlan(t, edits)
+				if dir == "examples/selectcase" || dir == "examples/indexed" {
+					addExamplePlan(t, dir, edits)
 				}
 				init = "m:=" + target.plan + "().Machine"
 				maps.Copy(edits, plans)

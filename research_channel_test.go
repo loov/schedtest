@@ -16,7 +16,7 @@ func TestStudyChannelSchedules(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := map[string]string{}
-	addChannelPlan(t, files)
+	addExamplePlan(t, dir, files)
 	bin := studyBuild(t, dir, src, files)
 	t.Log(studyRun(t, dir, bin, "-test.v", "-test.run=^TestChannelSchedules$"))
 }

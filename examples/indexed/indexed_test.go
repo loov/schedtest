@@ -6,16 +6,24 @@ import (
 	"github.com/loov/schedtest"
 )
 
-// TestLatency compares histogram exploration with copying, indexed writes and
-// replay.
+// TestLatency checks both journal modes against full copies.
 func TestLatency(t *testing.T) {
-	m := newLatency()
-	copyStats := m.Test(t, schedtest.Options{})
-	indexed := m.Test(t, schedtest.Options{Compact: true, Audit: true})
-	replay := m.Replay(t, schedtest.Options{Exact: true})
-	if copyStats != indexed || copyStats.States != 1014 || replay.States != copyStats.States || replay.Runs != copyStats.Runs {
-		t.Fatal(copyStats, indexed, replay)
-	}
+	schedtest.RunTest(t, func(t *testing.T) {
+		m, err := schedtest.Compile(Latency)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := m.Search(t, schedtest.Options{})
+		if !want.Complete || want.States != 1014 || want.Steps != 2994 || want.Runs != 1990 {
+			t.Fatal(want)
+		}
+		for _, rescan := range []bool{false, true} {
+			got := m.Search(t, schedtest.Options{Compact: true, Audit: true, Rescan: rescan})
+			if got != want {
+				t.Fatal(rescan, got, want)
+			}
+		}
+	})
 }
 
 // BenchmarkLatency measures the cost of copying, rescanning or tracking the
@@ -45,23 +53,27 @@ func BenchmarkLatency(b *testing.B) {
 // TestInvariantOverride checks that both search modes honor a replaced or
 // disabled histogram invariant.
 func TestInvariantOverride(t *testing.T) {
-	m := newLatency()
-	m.Initial.World.status = "served"
-	for _, compact := range []bool{false, true} {
-		opts := schedtest.Options{Compact: compact}
-		if _, err := m.Explore(opts); err == nil {
-			t.Fatal("missed a status without a recorded request", opts)
-		}
-		changed := m
-		changed.Check = nil
-		if _, err := changed.Explore(opts); err != nil {
+	schedtest.RunTest(t, func(t *testing.T) {
+		m, err := schedtest.Compile(func(s *schedtest.Scenario) { recordRequests(s, "served") })
+		if err != nil {
 			t.Fatal(err)
 		}
-		calls := 0
-		changed.Check = func(s latencyState) error { calls++; return nil }
-		st, err := changed.Explore(opts)
-		if err != nil || calls == 0 || calls != st.Steps {
-			t.Fatal(st, err, calls)
+		for _, compact := range []bool{false, true} {
+			opts := schedtest.Options{Compact: compact}
+			if _, err := m.Explore(opts); err == nil {
+				t.Fatal("missed a status without a recorded request", opts)
+			}
+			changed := m
+			changed.Check = nil
+			if _, err := changed.Explore(opts); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			changed.Check = func(s schedtest.ModelState) error { calls++; return nil }
+			st, err := changed.Explore(opts)
+			if err != nil || calls == 0 || calls != st.Steps {
+				t.Fatal(st, err, calls)
+			}
 		}
-	}
+	})
 }

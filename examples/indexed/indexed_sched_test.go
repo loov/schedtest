@@ -5,15 +5,15 @@ package indexed
 
 import "github.com/loov/schedtest"
 
-//go:generate go run ../../cmd/schedgen
-
 // Latency records three requests in widely separated buckets before marking
 // them served.
-//
-//schedtest:scenario
 func Latency(s *schedtest.Scenario) {
+	recordRequests(s, "")
+}
+
+func recordRequests(s *schedtest.Scenario, initial string) {
 	var buckets [4097]int
-	var status string
+	status := initial
 	s.Group("request", 3, func(a *schedtest.Actor) {
 		// Fast, medium or slow, two thousand buckets apart.
 		speed := a.Choose("latency", 3)

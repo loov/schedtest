@@ -3,11 +3,16 @@ package indexed
 import (
 	"testing"
 
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/ssac/testdata/baseline"
 )
 
 func TestBaseline(t *testing.T) {
-	baseline.Match(t, newLatency().Machine, machineSSA(), func(a *latencyState, b *worldSSA) bool {
+	plan := newLatency()
+	baseline.Match(t, plan.Machine, machineSSA(), func(a *latencyState, b *worldSSA) bool {
 		return a.World.buckets == b.W0 && a.World.status == b.W1
 	}, 1014, 2994, 1990)
+	if replay := plan.Replay(t, schedtest.Options{Exact: true}); replay.States != 1014 || replay.Runs != 1990 {
+		t.Fatal(replay)
+	}
 }
