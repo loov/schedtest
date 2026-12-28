@@ -125,3 +125,37 @@ func TestSharedIndexBounds(t *testing.T) {
 		}
 	})
 }
+
+// Both arrays use offset zero. The access after the header changes
+// conflicts with the right writer only if left loaded the old header.
+func TestSharedReplacement(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		m, err := (st.ModelConfig{SharedMemory: true, Mode: st.ModelCompare}).Compile(func(s *st.Scenario) {
+			old := []int{0}
+			next := []int{0}
+			current := old
+			s.Go("left", func(*st.Actor) { sharedBump(&current[0]) })
+			s.Go("right", func(*st.Actor) {
+				current = next
+				old[0]++
+				panic("report writes")
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, test := range []struct {
+			path        string
+			overwritten bool
+		}{
+			{"0,0,1,1,1,0,1,1,0,1", true},
+			{"1,1,1,0,0,0,1,1,0,1", false},
+		} {
+			_, err = m.Explore(st.Options{Schedule: test.path})
+			f, ok := errors.AsType[*st.Failure](err)
+			if !ok || len(f.Path) != 10 || !strings.Contains(err.Error(), "report writes") || strings.Contains(f.Details, "overwritten at step") != test.overwritten {
+				t.Fatal(test, err)
+			}
+		}
+	})
+}

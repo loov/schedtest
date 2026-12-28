@@ -20,3 +20,21 @@ func Changed(s *st.Scenario) {
 	s.Go("right", func(*st.Actor) { i = 1; data[0]++ })
 	s.Invariant(func() bool { return data[0]+data[1] <= 2 })
 }
+
+// A store through the old header must keep targeting the old array.
+func Replace(s *st.Scenario) {
+	old := []int{0, 0}
+	current := old[1:]
+	next := []int{0}
+	s.Go("left", func(*st.Actor) { bump(&current[0]) })
+	s.Go("right", func(*st.Actor) { current = next; old[1]++ })
+	s.Invariant(func() bool { return old[1]+next[0] <= 2 })
+}
+
+func Shift(s *st.Scenario) {
+	data := []int{0, 0}
+	current := data
+	s.Go("left", func(*st.Actor) { current[0]++ })
+	s.Go("right", func(*st.Actor) { current = current[1:]; data[1]++ })
+	s.Invariant(func() bool { return data[0]+data[1] <= 2 })
+}

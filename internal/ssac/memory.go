@@ -43,6 +43,10 @@ func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
 				if !x.Heap && scalar(x.Type().(*types.Pointer).Elem()) {
 					continue
 				}
+			case *ssa.Slice:
+				if t, ok := x.Type().(*types.Slice); ok && scalar(t.Elem()) {
+					continue
+				}
 			case *ssa.IndexAddr:
 				if scalar(x.Type().(*types.Pointer).Elem()) {
 					continue
@@ -58,6 +62,9 @@ func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
 					continue
 				}
 			case *ssa.Store:
+				if t, ok := x.Val.Type().(*types.Slice); ok && scalar(t.Elem()) {
+					continue
+				}
 				if scalar(x.Val.Type()) {
 					continue
 				}
@@ -109,6 +116,14 @@ func (e *emitter) planMemory() {
 	}
 	words := map[memoryWord]int64{}
 	var next int64
+	e.memoryBases = make([]int64, len(e.types))
+	for id, t := range e.types {
+		if a, ok := t.(*types.Array); ok {
+			e.memoryBases[id] = next
+			next += a.Len()
+		}
+	}
+	accessed := false
 	seen := map[*ssa.Function]bool{}
 	for _, b := range e.groups {
 		e.memoryBody(b.fn, seen)
@@ -137,23 +152,25 @@ func (e *emitter) planMemory() {
 			if a, ok := addr.(*ssa.Alloc); ok && !a.Heap {
 				continue
 			}
+			accessed = true
+			if x, ok := addr.(*ssa.IndexAddr); ok {
+				// Check the possible backings once planViews has
+				// followed assignments between captured headers.
+				b.memory[ins] = memoryAccess{element: x}
+				continue
+			}
 			word, ok := e.memoryAddress(b, addr)
 			if !ok {
 				fail(b.fn, ins, "SharedMemory needs a captured scalar or fixed element address")
 			}
-			element, _ := addr.(*ssa.IndexAddr)
 			if _, ok := words[word]; !ok {
 				words[word] = next
-				if element != nil {
-					next += e.types[word.field].(*types.Array).Len()
-				} else {
-					next++
-				}
+				next++
 			}
-			b.memory[ins] = memoryAccess{base: words[word], element: element}
+			b.memory[ins] = memoryAccess{base: words[word]}
 		}
 	}
-	if len(words) == 0 {
+	if !accessed {
 		fail(e.root, nil, "no captured scalar access for SharedMemory")
 	}
 }
@@ -184,27 +201,8 @@ func (e *emitter) memoryAddress(b *body, addr ssa.Value) (memoryWord, bool) {
 	if id, ok := b.captures[addr]; ok && scalar(e.types[id]) {
 		return memoryWord{field: id}, true
 	}
-	view := func(v ssa.Value) *viewCell {
-		r := b.views[v]
-		if r != nil && r.heap && r.id < 0 && !r.array && !r.element {
-			return r
-		}
-		return nil
-	}
-	if r := view(addr); r != nil {
+	if r := b.views[addr]; r != nil && r.heap && !r.array && !r.element {
 		return memoryWord{header: r}, true
-	}
-	if x, ok := addr.(*ssa.IndexAddr); ok {
-		if id, ok := b.captures[x.X]; ok {
-			if a, ok := e.types[id].(*types.Array); ok && scalar(a.Elem()) {
-				return memoryWord{field: id}, true
-			}
-		}
-		if load, ok := x.X.(*ssa.UnOp); ok && load.Op == token.MUL {
-			if r := view(load.X); r != nil {
-				return memoryWord{field: r.field}, true
-			}
-		}
 	}
 	return memoryWord{}, false
 }
@@ -225,7 +223,29 @@ func (e *emitter) bindMemoryHistory() {
 				if i < 0 || g.slots[i] != x {
 					fail(b.fn, g.at, "missing suspended element address")
 				}
-				e.line("case %d:return %d+int64(s.%s.%s.off),%q", g.pc, access.base, b.actorFrame(), b.names[x], g.label)
+				ids := b.layout.refs[x].slots
+				if len(ids) == 0 {
+					fail(b.fn, g.at, "missing shared array backing")
+				}
+				e.line("case %d:addr:=s.%s.%s", g.pc, b.actorFrame(), b.names[x])
+				if len(ids) > 1 {
+					e.line("switch addr.base{")
+				}
+				for _, id := range ids {
+					if id < 0 || id >= e.setupFields {
+						fail(b.fn, g.at, "SharedMemory needs fixed setup arrays")
+					}
+					if a, ok := e.types[id].(*types.Array); !ok || !scalar(a.Elem()) {
+						fail(b.fn, g.at, "SharedMemory needs scalar array elements")
+					}
+					if len(ids) > 1 {
+						e.line("case %d:", id)
+					}
+					e.line("return %d+int64(addr.off),%q", e.memoryBases[id], g.label)
+				}
+				if len(ids) > 1 {
+					e.line("default:panic(\"invalid shared array\")}")
+				}
 			} else {
 				e.line("case %d:return %d,%q", g.pc, access.base, g.label)
 			}

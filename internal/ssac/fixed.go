@@ -57,6 +57,7 @@ type emitter struct {
 	fields         map[ssa.Value]int
 	types          []types.Type
 	headers        []*viewCell
+	memoryBases    []int64 // first replay word of each setup array
 	published      map[ssa.Value]*backing
 	publishedJoins map[ssa.Value]bool
 	sites          []*backing
@@ -1194,20 +1195,12 @@ func (e *emitter) lower(b *body) {
 					e.line("return;G%d:", pc)
 				}
 				if _, memory := b.memory[ins]; memory {
-					switch x := ins.(type) {
-					case *ssa.UnOp:
-						if b.tables[x] != nil {
-							continue
-						}
-						if header := b.views[x.X]; header != nil {
-							header.load(e, arg(x))
-						} else {
-							e.line("%s=%s", arg(x), field(x, x.X, false))
-						}
-					case *ssa.Store:
-						e.line("%s=%s", field(x, x.Addr, true), arg(x.Val))
+					if b.tables[ins] != nil {
+						continue
 					}
-					continue
+					// Resume at the ordinary load or store. The address
+					// and store operand have already been evaluated.
+					goto operation
 				}
 				if b.laneMutex[ins] {
 					continue
@@ -1291,6 +1284,7 @@ func (e *emitter) lower(b *body) {
 				}
 				continue
 			}
+		operation:
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.Phi:
 			case *laneRead:

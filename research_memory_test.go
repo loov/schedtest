@@ -97,7 +97,7 @@ func TestStudyProtectedMemory(t *testing.T) {
 
 func TestStudySharedMemoryAliases(t *testing.T) {
 	guardBoundary(t, map[string]string{})
-	out, err := testBoundary(t, "-run", "^TestShared(Aliases|IndexBounds|LockHistory)$", ".")
+	out, err := testBoundary(t, "-run", "^TestShared(Aliases|IndexBounds|LockHistory|Replacement)$", ".")
 	if err != nil {
 		t.Fatal(err, out)
 	}
@@ -108,4 +108,14 @@ func TestStudySharedMemoryIndex(t *testing.T) {
 	pkg := studyPackage(t, dir)
 	checkSharedLoop(t, dir, pkg.Func("Chosen"), 52, 87, 38, 252)
 	checkSharedLoop(t, dir, pkg.Func("Changed"), 36, 54, 21, 70)
+}
+
+func TestStudySharedMemoryHeaders(t *testing.T) {
+	const dir = "internal/ssac/testdata/indexmem"
+	pkg := studyPackage(t, dir)
+	for _, name := range []string{"Replace", "Shift"} {
+		t.Run(name, func(t *testing.T) {
+			checkSharedLoop(t, dir, pkg.Func(name), 49, 77, 31, 210)
+		})
+	}
 }
