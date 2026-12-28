@@ -1,36 +1,16 @@
 package ssac
 
 import (
+	"fmt"
 	"go/token"
 	"go/types"
-	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
 
-// Only fuse the timer with a single, adjacent receive. Other uses
-// need an independent channel whose lifetime can span several gates.
 func isAfter(call *ssa.Call) bool {
 	fn, ok := call.Call.Value.(*ssa.Function)
 	return ok && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "time" && fn.Object() != nil && fn.Pkg.Pkg.Scope().Lookup("After") == fn.Object()
-}
-
-func (p *expansion) after(call *ssa.Call) {
-	recv, ok := onlyUser(call).(*ssa.UnOp)
-	if p.end == 0 || p.e.lanes != nil || !ok || recv.Op != token.ARROW || recv.CommaOk || recv.Block() != call.Block() {
-		fail(p.fn, call, "time.After needs an immediate receive in a fixed actor")
-	}
-	code := call.Block().Instrs
-	for _, ins := range code[slices.Index(code, ssa.Instruction(call))+1:] {
-		if ins == recv {
-			break
-		}
-		if _, debug := ins.(*ssa.DebugRef); !debug {
-			fail(p.fn, call, "time.After needs an immediate receive")
-		}
-	}
-	p.elided[p.block]++
-	p.e.clock = true
 }
 
 func afterCall(x *ssa.UnOp) *ssa.Call {
@@ -41,23 +21,100 @@ func afterCall(x *ssa.UnOp) *ssa.Call {
 	return call
 }
 
-func (p *expansion) delivery(x *ssa.UnOp, subst func(ssa.Value) ssa.Value) *ssa.UnOp {
-	call := afterCall(x)
-	if call == nil || p.e.controlled(call) {
-		return nil
+// Each actor in a group owns one slot per expanded timer creation.
+// A pending deadline can advance time even after the channel dies.
+// Once due, the deadline is the timestamp waiting in the channel.
+type channelTimer struct {
+	start     *ssa.Call
+	base      int
+	immediate bool
+}
+
+func (tm *channelTimer) slot(id string) string {
+	return fmt.Sprintf("s.Clock.Timers[%s+(%d)]", id, tm.base)
+}
+
+func timerBuiltin(x *ssa.Call) bool {
+	if builtin(x) != "len" && builtin(x) != "cap" {
+		return false
 	}
-	d := call.Call.Args[0]
-	if subst != nil {
-		copy := *x
-		x = &copy
-		d = subst(d)
+	ch, ok := x.Call.Args[0].(*ssa.Call)
+	return ok && isAfter(ch)
+}
+
+func (p *expansion) timerCall(x *ssa.Call) bool {
+	if isAfter(x) {
+		if p.end == 0 || p.e.lanes != nil || p.shared != nil {
+			fail(p.fn, x, "time.After needs a fixed actor with local registers")
+		}
+		for _, use := range *x.Referrers() {
+			switch u := use.(type) {
+			case *ssa.DebugRef:
+				continue
+			case *ssa.UnOp:
+				if afterCall(u) != nil {
+					continue
+				}
+			case *ssa.Call:
+				if builtin(u) == "len" || builtin(u) == "cap" {
+					continue
+				}
+			}
+			fail(p.fn, use, "time.After needs local receives, len or cap")
+		}
+		if p.timer == nil {
+			p.timer = map[ssa.Instruction]*channelTimer{}
+		}
+		p.e.clock = true
+		tm := &channelTimer{start: x, base: p.e.timerSlots - p.first}
+		p.e.timerSlots += p.end - p.first
+		p.timer[x] = tm
+		p.code = append(p.code, x)
+		return true
 	}
-	if p.afterWait == nil {
-		p.afterWait = map[ssa.Instruction]ssa.Value{}
+	if builtin(x) == "len" || builtin(x) == "cap" {
+		if ch, ok := x.Call.Args[0].(*ssa.Call); ok && p.timer[ch] != nil && p.timer[ch].start == ch {
+			p.timer[x] = p.timer[ch]
+			p.code = append(p.code, x)
+			return true
+		}
 	}
-	p.afterWait[x] = d
+	return false
+}
+
+// A loop may reuse a slot only when the receive consumes its deadline
+// before the next iteration can start.
+func (p *expansion) timerReceive(x *ssa.UnOp) bool {
+	tm := p.timer[afterCall(x)]
+	if tm == nil {
+		return false
+	}
+	tm.immediate = len(p.code) > 0 && p.code[len(p.code)-1] == tm.start && x.Block() == tm.start.Block() && onlyUser(tm.start) != nil
+	p.timer[x] = tm
 	p.code = append(p.code, x)
-	return x
+	return true
+}
+
+func (e *emitter) expireTimers() {
+	e.line("func expireSSA(s *worldSSA){")
+	for _, b := range e.groups {
+		for _, ins := range b.code {
+			tm := b.timer[ins]
+			if tm == nil || tm.start != ins {
+				continue
+			}
+			e.line("for id:=%d;id<%d;id++ {", b.first, b.end)
+			e.line("if due:=%s;due>0&&due<=s.Clock.Now{", tm.slot("id"))
+			e.line("switch s.%s.PC{", b.actorFrame())
+			for _, g := range b.gates[1:] {
+				if b.live[g.at][tm.start] {
+					e.line("case %d: continue", g.pc)
+				}
+			}
+			e.line("};%s=0}}", tm.slot("id"))
+		}
+	}
+	e.line("}")
 }
 
 // Sleep parks at the call. A deadline makes the wake gate runnable,
@@ -89,8 +146,8 @@ func (p *expansion) sleep(call *ssa.Call, subst func(ssa.Value) ssa.Value) bool 
 	return true
 }
 
-func (e *emitter) parkSleep(d string) {
-	e.line("if %s>st.SSALastClock-s.Clock.Now{s.Clock.Wake[c.Actor]=st.SSALastClock}else{s.Clock.Wake[c.Actor]=s.Clock.Now+%s}", d, d)
+func (e *emitter) deadline(slot, d string) {
+	e.line("%s=s.Clock.Now+min(max(int64(0),%s),st.SSALastClock-s.Clock.Now)", slot, d)
 }
 
 func (e *emitter) clockCode() {
@@ -99,8 +156,14 @@ func (e *emitter) clockCode() {
  for _,wake:=range s.Clock.Wake{
  if next:=wake-s.Clock.Now;next>0&&(d==0||next<d){d=next}
  }
- return time.Duration(d)
- }`)
+ `)
+	if e.timerSlots > 0 {
+		e.line("for _,due:=range s.Clock.Timers{if next:=due-s.Clock.Now;next>0&&(d==0||next<d){d=next}}")
+	}
+	e.line("return time.Duration(d)}")
+	if e.timerSlots > 0 {
+		e.expireTimers()
+	}
 }
 
 // Resolve the declared time operation before lowering. A method

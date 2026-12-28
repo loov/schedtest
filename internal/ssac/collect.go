@@ -41,6 +41,9 @@ func (b backing) stride() int {
 func (e *emitter) collect() uint64 {
 	if e.clock || len(e.sites) > 0 {
 		e.line("func applySSA(s *worldSSA,c st.Choice,j *st.Journal){")
+		if e.timerSlots > 0 {
+			e.line("defer expireSSA(s)")
+		}
 		if e.clock {
 			e.line("if c.Actor<0 {s.Clock.Now+=int64(c.Delay);return}")
 		}

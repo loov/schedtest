@@ -74,6 +74,7 @@ type emitter struct {
 	responses      []response
 	predicates     []namedPredicate
 	clock          bool
+	timerSlots     int
 	bits           bool
 	leaves         []*ssa.Function
 	labels         []string
@@ -103,7 +104,7 @@ type body struct {
 	tables      map[ssa.Instruction]*table
 	mapChecks   []*ssa.Lookup
 	clockOps    map[*ssa.Call]clockOp
-	afterWait   map[ssa.Instruction]ssa.Value
+	timer       map[ssa.Instruction]*channelTimer
 	staticCells map[ssa.Value]*ssa.Alloc
 	channels    map[ssa.Value]*channel
 	comm        map[ssa.Instruction]*communication
@@ -321,7 +322,11 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	e.readerCode()
 	e.line("type worldSSA struct {")
 	if e.clock {
-		e.line("Clock struct{Now int64; Wake [%d]int64}", len(e.labels))
+		e.line("Clock struct{Now int64; Wake [%d]int64", len(e.labels))
+		if e.timerSlots > 0 {
+			e.line("Timers [%d]int64", e.timerSlots)
+		}
+		e.line("}")
 	}
 	for i, t := range e.types {
 		if e.tables[i] != nil {
@@ -742,7 +747,7 @@ func (e *emitter) planBody(b *body) {
 					if _, write := ins.(*ssa.Store); write {
 						g.label = "write"
 					}
-				} else if b.afterWait[ins] != nil {
+				} else if b.timer[ins] != nil {
 					g.label, g.variants = "channel", 1
 				} else if ctrl, ok := ins.(*callControl); ok {
 					g.label, g.variants = "yield", 1
@@ -827,6 +832,9 @@ func (e *emitter) planBody(b *body) {
 				gates = append(gates, g)
 			}
 			if v, ok := ins.(ssa.Value); ok {
+				if tm := b.timer[ins]; tm != nil && ins == tm.start {
+					continue
+				}
 				if _, load := v.(*ssa.UnOp); load && (b.tables[ins] != nil || b.memory[ins].static) {
 					// The binding is static. Only the read gate survives.
 					continue
@@ -840,7 +848,7 @@ func (e *emitter) planBody(b *body) {
 				if b.cond[ins] != nil || b.wait[ins] != nil || signalReceive(v) || b.index[v] || b.channels[v] != nil || b.laneMutex[ins] {
 					continue
 				}
-				if call, ok := v.(*ssa.Call); ok && builtin(call) != "" {
+				if call, ok := v.(*ssa.Call); ok && builtin(call) != "" && b.timer[ins] == nil {
 					if b.tables[call] != nil {
 						if builtin(call) != "len" {
 							continue
@@ -1207,9 +1215,7 @@ func (e *emitter) lower(b *body) {
 					e.parkChannel(g.comm, arg)
 				}
 				if ctrl, ok := ins.(*callControl); ok && ctrl.sleep != nil {
-					e.parkSleep(arg(ctrl.sleep))
-				} else if d := b.afterWait[ins]; d != nil {
-					e.parkSleep("max(int64(0)," + arg(d) + ")")
+					e.deadline("s.Clock.Wake[c.Actor]", arg(ctrl.sleep))
 				}
 				if op := b.mutex[ins]; op != nil && op.release {
 					if !e.locks.TryLocks && op.mode == readLock && e.tracksReaders(op.field) {
@@ -1231,8 +1237,9 @@ func (e *emitter) lower(b *body) {
 				if b.laneMutex[ins] {
 					continue
 				}
-				if b.afterWait[ins] != nil {
-					e.line("%s=st.SSANow(s.Clock.Wake[c.Actor]);s.Clock.Wake[c.Actor]=0", arg(ins.(ssa.Value)))
+				if tm := b.timer[ins]; tm != nil {
+					slot := tm.slot("c.Actor")
+					e.line("%s=st.SSANow(%s);%s=0", arg(ins.(ssa.Value)), slot, slot)
 					continue
 				}
 				if ctrl, ok := ins.(*callControl); ok {
@@ -1488,6 +1495,14 @@ func (e *emitter) lower(b *body) {
 					e.channelExtract(b, x, arg)
 				}
 			case *ssa.Call:
+				if tm := b.timer[x]; tm != nil {
+					if x == tm.start {
+						e.deadline(tm.slot("c.Actor"), arg(x.Call.Args[0]))
+					} else {
+						e.line("%s=0", arg(x))
+					}
+					continue
+				}
 				if op := b.clockOps[x]; op != noClockOp {
 					e.emitClockCall(b, x, op, arg)
 					continue

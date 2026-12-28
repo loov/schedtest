@@ -34,13 +34,26 @@ func TestStudyCapturedClock(t *testing.T) {
 func TestStudyAfter(t *testing.T) {
 	const dir = "internal/ssac/testdata/clock"
 	pkg := studyPackage(t, dir)
-	for _, name := range []string{"DelayedReceive", "ReusedChannel"} {
+	for _, name := range []string{"Escapes", "DroppedLoop"} {
 		if _, err := studyFixed(pkg.Func(name)); err == nil {
-			t.Fatal(name, "accepted a timer with independent lifetime")
+			t.Fatal(name, "accepted an untracked timer")
 		}
 	}
 	fn := pkg.Func("After")
 	checkFixedGraph(t, dir, fn, 61, 101, 43, 92)
 	checkSharedLoop(t, dir, fn, 148, 257, 115, 1218)
 	checkFixedGraph(t, dir, pkg.Func("RepeatedAfter"), 6, 6, 1, 1)
+}
+
+func TestStudyPendingTimers(t *testing.T) {
+	const dir = "internal/ssac/testdata/clock"
+	pkg := studyPackage(t, dir)
+	t.Run("pending", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("Pending"), 68, 110, 45, 139)
+		checkSharedLoop(t, dir, pkg.Func("Pending"), 151, 256, 111, 1937)
+	})
+	t.Run("dropped", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Dropped"), 32, 58, 28, 50) })
+	t.Run("delayed", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("DelayedReceive"), 6, 7, 2, 2) })
+	guardBoundary(t, map[string]string{})
+	studyGoTest(t, dir, "TestOneShot")
 }

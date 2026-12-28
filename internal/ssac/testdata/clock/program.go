@@ -166,3 +166,44 @@ func RepeatedAfter(s *st.Scenario) {
 		}
 	})
 }
+
+func Pending(s *st.Scenario) {
+	var n int
+	s.Go("wait", func(a *st.Actor) {
+		start := time.Now()
+		first, second := time.After(1), time.After(2)
+		a.Step("armed")
+		if cap(first) != 0 || len(second) != 0 {
+			panic("timer queue exposed")
+		}
+		late := <-second
+		early := <-first
+		if early.Sub(start) != 1 || late.Sub(start) != 2 {
+			panic("swapped")
+		}
+		n++
+	})
+	s.Go("peer", func(*st.Actor) { time.Sleep(3); n++ })
+	s.Invariant(func() bool { return n <= 2 })
+}
+
+func Dropped(s *st.Scenario) {
+	s.Group("timer", 2, func(a *st.Actor) {
+		time.After(time.Duration(a.Index() + 1))
+		a.Step("dropped")
+	})
+}
+
+func Escapes(s *st.Scenario) {
+	var dest <-chan time.Time
+	s.Go("escape", func(*st.Actor) { dest = time.After(1) })
+	s.Go("peer", func(*st.Actor) { <-dest })
+}
+
+func DroppedLoop(s *st.Scenario) {
+	s.Go("wait", func(*st.Actor) {
+		for range 2 {
+			time.After(1)
+		}
+	})
+}

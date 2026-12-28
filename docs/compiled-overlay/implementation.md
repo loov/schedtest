@@ -394,8 +394,10 @@ when fine-grained scheduling is disabled.
    keeps the instant read during setup or at an earlier actor step.
    Fixed actors support `Now`, `Since`, `Until`, duration conversions and
    the time methods `Add`, `Sub`, `Before`, `After`, `Compare`, `Equal` and
-   `IsZero`. A direct `<-time.After(d)` receive keeps its deadline until the
-   actor resumes, even if a later deadline passes first. The
+   `IsZero`. A fixed actor can keep several `time.After` channels across
+   steps. Each delivers its own deadline once, even when received
+   out of order. An abandoned timer can advance the clock until it
+   fires. A loop can reuse a slot for an immediate receive. The
    [arithmetic tests](../../ssa_time_test.go) compare
    saturation and large instants with the interpreter. Clock moves and timed actors
    conservatively conflict with all other actions. Add pending events,

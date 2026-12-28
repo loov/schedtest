@@ -154,7 +154,7 @@ func (e *emitter) needsCheck() bool {
 }
 
 func (e *emitter) canBlock() bool {
-	return e.hasChannels() || len(e.mutexes) > 0 || len(e.waitBudget) > 0
+	return e.timerSlots > 0 || e.hasChannels() || len(e.mutexes) > 0 || len(e.waitBudget) > 0
 }
 
 func (e *emitter) dispatch(collection uint64) {
@@ -174,8 +174,8 @@ func (e *emitter) dispatch(collection uint64) {
 	e.byGroup("id", func(b *body) {
 		e.line("switch s.%s.PC{case 0:return labelsSSA[id],1", b.actorFrame())
 		for _, g := range b.gates[1:] {
-			if b.afterWait[g.at] != nil {
-				e.line(`case %d:if s.Clock.Wake[id]>s.Clock.Now{return "channel",0};return "channel",1`, g.pc)
+			if tm := b.timer[g.at]; tm != nil {
+				e.line(`case %d:if due:=%s;due==0||due>s.Clock.Now{return "channel",0};return "channel",1`, g.pc, tm.slot("id"))
 			} else if ctrl, ok := g.at.(*callControl); ok && ctrl.sleep != nil {
 				e.line(`case %d:if s.Clock.Wake[id]>s.Clock.Now{return "sleep",0};return "wake",1`, g.pc)
 			} else if op, ok := g.at.(*onceEnter); ok {

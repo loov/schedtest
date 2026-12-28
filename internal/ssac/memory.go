@@ -83,7 +83,7 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 					continue
 				}
 			case *ssa.Call, *ssa.Defer:
-				if c, ok := ins.(*ssa.Call); ok && (mapBuiltin(c) || e.controlled(c)) {
+				if c, ok := ins.(*ssa.Call); ok && (mapBuiltin(c) || e.controlled(c) || timerBuiltin(c)) {
 					continue
 				}
 				call := x.(ssa.CallInstruction).Common()
@@ -153,7 +153,7 @@ func (e *emitter) planMemory() {
 			case *ssa.Store:
 				addr = x.Addr
 			case *ssa.Call, *ssa.Defer:
-				if b.tables[ins] != nil || b.mutex[ins] != nil || b.wait[ins] != nil {
+				if b.timer[ins] != nil || b.tables[ins] != nil || b.mutex[ins] != nil || b.wait[ins] != nil {
 					continue
 				}
 				if c, ok := ins.(*ssa.Call); ok && (b.results[c] != nil || b.clockOps[c] != noClockOp || b.leaves[c] != "" || b.index[c] || b.actorMethod(c, "Step") || b.actorMethod(c, "Choose")) {

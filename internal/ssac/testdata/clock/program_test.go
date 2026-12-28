@@ -104,3 +104,19 @@ func TestArithmetic(t *testing.T) {
 		}
 	})
 }
+
+func TestOneShot(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+			m, err := (st.ModelConfig{Mode: mode}).Compile(ReusedChannel)
+			if err != nil {
+				t.Fatal(mode, err)
+			}
+			_, err = m.Explore(st.Options{})
+			f, ok := errors.AsType[*st.Failure](err)
+			if !ok || f.Cause != st.Deadlock(0) || len(f.Path) != 2 || f.Path[1].Label != "channel" {
+				t.Fatal(mode, err)
+			}
+		}
+	})
+}

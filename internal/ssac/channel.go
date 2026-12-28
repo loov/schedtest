@@ -243,7 +243,7 @@ func (e *emitter) planChannels(b *body) {
 		case *ssa.Send:
 			cases = []endpoint{{ch: b.channelAt(x, x.Chan), send: x.X}}
 		case *ssa.UnOp:
-			if x.Op == token.ARROW && b.afterWait[x] == nil {
+			if x.Op == token.ARROW && b.timer[x] == nil {
 				cases = []endpoint{{ch: b.channelAt(x, x.X)}}
 			} else if id, ok := b.captures[x.X]; ok && e.channels[id] != nil && x.Op == token.MUL {
 				b.channels[x] = e.channels[id]

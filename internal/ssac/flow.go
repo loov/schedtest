@@ -140,9 +140,15 @@ func (b *body) computeLive(iterate bool) {
 				case *ssa.DebugRef, *ssa.Phi:
 					continue
 				}
-				if d := b.afterWait[ins]; d != nil {
-					b.live[ins] = maps.Clone(live)
-					live[d] = true
+				if tm := b.timer[ins]; tm != nil {
+					if ins == tm.start {
+						live[tm.start.Call.Args[0]] = true
+					} else {
+						live[tm.start] = true
+						if _, recv := ins.(*ssa.UnOp); recv {
+							b.live[ins] = maps.Clone(live)
+						}
+					}
 					continue
 				}
 				if ctrl, ok := ins.(*callControl); ok {
