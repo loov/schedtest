@@ -32,6 +32,10 @@ func (e *emitter) flow(b *body) {
 	e.planMutexes(b)
 	e.planAtomics(b)
 	e.planWaitGroups(b)
+}
+
+func (e *emitter) exits(b *body) {
+	e.planFaults(b)
 	e.expandDefers(b)
 	b.planCloses()
 	e.checkLocks(b)
@@ -65,6 +69,17 @@ func (b *body) liveness() {
 			}
 			for _, ins := range slices.Backward(block.Instrs) {
 				if b.omit[ins] {
+					continue
+				}
+				if p, ok := ins.(*ssa.Panic); ok && b.faults[p] != nil {
+					// The message needs the original index and slice length,
+					// even after a deferred operation suspends the actor.
+					if x, ok := b.faults[p].(*ssa.IndexAddr); ok {
+						live[x.Index] = true
+						if indexedArray(x.X.Type()) == nil {
+							live[x.X] = true
+						}
+					}
 					continue
 				}
 				if v := b.panics[ins]; v != nil {

@@ -198,7 +198,8 @@ func (b *body) shareCalls(l *layout) {
 			}
 		}
 	}
-	if len(b.calls) < 2 || len(b.comm) != 0 {
+	// An implicit panic can unwind a different stack at each call.
+	if len(b.calls) < 2 || len(b.comm) != 0 || len(b.faults) != 0 {
 		return
 	}
 	for _, c := range b.calls {

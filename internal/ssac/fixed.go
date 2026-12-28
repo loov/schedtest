@@ -104,7 +104,8 @@ type body struct {
 	assertions  map[ssa.Instruction]*assertion
 	formats     map[ssa.Value]*formatOp
 	panics      map[ssa.Instruction]ssa.Value
-	bounds      map[*ssa.IndexAddr]bool
+	guards      map[ssa.Instruction]bool
+	faults      map[ssa.Instruction]ssa.Instruction
 	index       map[ssa.Value]bool
 	named       map[ssa.Value][]string
 	omit        map[ssa.Instruction]bool
@@ -204,6 +205,15 @@ func Fixed(root, invariant, frame *ssa.Function, globals []Global, locks LockObs
 	}
 	for _, b := range e.checks {
 		e.flow(b)
+	}
+	// Bounds proofs must include writes from every actor before we
+	// decide which indexing operations can enter the unwind stack.
+	e.collectViews()
+	for _, b := range e.groups {
+		e.exits(b)
+	}
+	for _, b := range e.checks {
+		e.exits(b)
 	}
 	// A release in a later group can add pauses to earlier groups.
 	// Decide which releases suspend before computing live registers.
@@ -592,9 +602,6 @@ func (e *emitter) planBody(b *body) {
 		for _, ins := range block.Instrs {
 			if b.omit[ins] || b.assertions[ins] != nil {
 				continue
-			}
-			if x, ok := ins.(*ssa.IndexAddr); ok && b.end != 0 {
-				e.planIndex(b, x)
 			}
 			if x, ok := ins.(*ssa.BinOp); ok && b.end != 0 && concatenates(x) {
 				e.concat = true
@@ -1077,7 +1084,9 @@ func (e *emitter) lower(b *body) {
 				e.line("%s=&%s.F%d", arg(x), arg(x.X), x.Field)
 				e.line("a%s=a%s", arg(x), arg(x.X))
 			case *ssa.IndexAddr:
-				e.guardIndex(b, x, arg)
+				if b.guards[x] {
+					e.guardFault(b, x, arg)
+				}
 				if _, ok := l.refs[x]; ok {
 					l.index(e, x, arg)
 					continue
@@ -1119,8 +1128,8 @@ func (e *emitter) lower(b *body) {
 					e.line("%s=%s", arg(x), arithmetic(x, arg))
 				}
 			case *ssa.BinOp, *ssa.Convert:
-				if div, ok := ins.(*ssa.BinOp); ok && mayDivideByZero(div) {
-					e.guardDivisor(b, div, arg)
+				if b.guards[ins] {
+					e.guardFault(b, ins, arg)
 				}
 				if add, ok := ins.(*ssa.BinOp); ok && concatenates(add) {
 					if actor {
@@ -1152,7 +1161,11 @@ func (e *emitter) lower(b *body) {
 					e.line("%s=%s", dst, arg(x.Val))
 				}
 			case *ssa.If:
-				e.line("if %s {", arg(x.Cond))
+				if op := b.faults[x]; op != nil {
+					e.line("if %s {", faultCondition(op, arg))
+				} else {
+					e.line("if %s {", arg(x.Cond))
+				}
 				jump(block, block.Succs[0])
 				e.line("}")
 				jump(block, block.Succs[1])
@@ -1169,7 +1182,11 @@ func (e *emitter) lower(b *body) {
 					e.line("acted=true")
 				}
 			case *ssa.Panic:
-				e.emitPanic(b, x, arg)
+				if op := b.faults[x]; op != nil {
+					e.emitFault(b, op, arg)
+				} else {
+					e.emitPanic(b, x, arg)
+				}
 			case *ssa.Extract:
 				e.channelExtract(b, x, arg)
 			case *ssa.Call:

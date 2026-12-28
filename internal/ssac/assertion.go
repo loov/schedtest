@@ -216,14 +216,6 @@ func (e *emitter) emitAssertion(b *body, call *ssa.Call, a *assertion, arg func(
 // synthetic panics (for instance range protocol checks) are unsupported.
 func (e *emitter) planPanics(b *body) {
 	for _, ins := range b.code {
-		if div, ok := ins.(*ssa.BinOp); ok && mayDivideByZero(div) {
-			// A runtime fault would have to unwind the active stack.
-			// Only explicit panic exits run through expandDefers.
-			if b.end == 0 || b.fn.Recover != nil || len(b.scope) != 0 || !wordType(div.Type()) {
-				fail(b.fn, div, "need a nonzero divisor or an actor without defers")
-			}
-			e.panics = true
-		}
 		p, ok := ins.(*ssa.Panic)
 		if !ok || b.impossible[p.Block()] {
 			continue
@@ -243,11 +235,6 @@ func mayDivideByZero(op *ssa.BinOp) bool {
 	}
 	d, ok := op.Y.(*ssa.Const)
 	return !ok || constant.Sign(d.Value) == 0
-}
-
-func (e *emitter) guardDivisor(b *body, div *ssa.BinOp, arg func(ssa.Value) string) {
-	text := fmt.Sprintf("%s %s: runtime error: integer divide by zero", site(div.Parent(), div.Pos()), div.Parent().Name())
-	e.line("if %s==0{s.Panic=st.NewStudyPanic(%q,%q);*f=frame%sSSA{PC:-1};return}", arg(div.Y), text, "runtime.errorString", b.suffix)
 }
 
 // Check the original use list before expanding a helper. Cloned

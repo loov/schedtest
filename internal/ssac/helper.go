@@ -518,7 +518,10 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 					fail(fn, x, "need a nonnegative scan index for shift")
 				}
 			case token.QUO, token.REM:
-				if n, ok := staticIndex(x.Y); scan == nil || !ok || n == 0 || !wordType(x.X.Type()) {
+				if !wordType(x.X.Type()) || x.Parent() != fn {
+					fail(fn, x, "need integer division outside deferred adjustments")
+				}
+				if n, ok := staticIndex(x.Y); scan != nil && (!ok || n == 0) {
 					fail(fn, x, "need a positive constant divisor in scan")
 				}
 			default:

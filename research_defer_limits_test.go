@@ -10,7 +10,8 @@ import (
 
 // The panic path replays only scheduling effects. Reject captures
 // that can change after registration, pauses that depend on a result,
-// and implicit faults whose unwind path has no explicit panic edge.
+// and faults inside the adjustment itself. A fault before the
+// adjustment must still run its pauses.
 func TestStudyDeferLimits(t *testing.T) {
 	cases := []struct {
 		name, body string
@@ -23,7 +24,8 @@ func TestStudyDeferLimits(t *testing.T) {
 		{"ConditionalPause", `defer func(){ if n != 0 { a.Step("wait") } }(); return 1`, false},
 		{"Loop", `for i:=0; i<2; i++ { defer func(){ a.Step("wait"); n++ }() }; return 1`, false},
 		{"SafeIndex", `defer func(){ a.Step("wait"); n++ }(); return data[a.Choose("at",2)]`, true},
-		{"IndexFault", `defer func(){ a.Step("wait"); n++ }(); return data[a.Choose("at",3)]`, false},
+		{"IndexFault", `defer func(){ a.Step("wait"); n++ }(); return data[a.Choose("at",3)]`, true},
+		{"FaultInDefer", `defer func(){ a.Step("wait"); n /= a.Choose("d",2) }(); return 4`, false},
 	}
 	src := []byte(`package structcase
 

@@ -126,35 +126,10 @@ func (e *emitter) minLength(b *body, v ssa.Value, budget *int) int {
 	return 0
 }
 
-func (e *emitter) planIndex(b *body, x *ssa.IndexAddr) {
-	budget := 32
-	if b.within(x.Index, e.minLength(b, x.X, &budget)) {
-		return
-	}
-	if b.fn.Recover != nil || len(b.scope) != 0 {
-		fail(b.fn, x, "index fault needs deferred cleanup")
-	}
-	if b.bounds == nil {
-		b.bounds = map[*ssa.IndexAddr]bool{}
-	}
-	b.bounds[x] = true
-	e.panics, e.printf = true, true
-}
-
-func (e *emitter) guardIndex(b *body, x *ssa.IndexAddr, arg func(ssa.Value) string) {
-	if !b.bounds[x] {
-		return
-	}
-	i := runtimeOperand(x.Index, arg)
-	var n string
+func indexOperands(x *ssa.IndexAddr, arg func(ssa.Value) string) (i, n string) {
+	i = runtimeOperand(x.Index, arg)
 	if a := indexedArray(x.X.Type()); a != nil {
-		n = fmt.Sprint(a.Len())
-	} else {
-		n = "len(" + arg(x.X) + ")"
+		return i, fmt.Sprint(a.Len())
 	}
-	prefix := fmt.Sprintf("%s %s: runtime error: index out of range [", site(x.Parent(), x.Pos()), x.Parent().Name())
-	e.line("if uint64(%s)>=uint64(%s){", i, n)
-	e.line("text:=%q+fmt.Sprint(%s)+\"]\"", prefix, i)
-	e.line("if %s>=0{text+=\" with length \"+fmt.Sprint(%s)}", i, n)
-	e.line("s.Panic=st.NewStudyPanic(text,\"runtime.boundsError\");*f=frame%sSSA{PC:-1};return}", b.suffix)
+	return i, "len(" + arg(x.X) + ")"
 }

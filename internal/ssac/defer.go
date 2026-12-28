@@ -54,6 +54,7 @@ func (e *emitter) expandDefers(b *body) {
 		headers[edge.to] = nil
 	}
 	var code []ssa.Instruction
+	var ordered []*ssa.BasicBlock
 	budget := 1 << 16
 	// Splitting an exit appends its other arm to b.blocks.
 	for i := 0; i < len(b.blocks); i++ {
@@ -77,8 +78,17 @@ func (e *emitter) expandDefers(b *body) {
 		if _, header := headers[block]; header {
 			headers[block] = slices.Clone(stack)
 		}
+		ordered = append(ordered, block)
 		begin := len(code)
 		for _, ins := range block.Instrs {
+			if len(stack) != 0 && b.guards[ins] {
+				branch, next := b.splitFault(block, ins)
+				code = append(code, branch)
+				block.Instrs = code[begin:len(code):len(code)]
+				stacks[block] = slices.Clone(stack)
+				ordered = append(ordered, next)
+				block, begin = next, len(code)
+			}
 			switch x := ins.(type) {
 			case *ssa.Defer:
 				if b.unwind[x] == nil && b.mutex[x] == nil && b.atomic[x] == nil && b.wait[x] == nil && b.builtins[x] == nil {
@@ -132,6 +142,10 @@ func (e *emitter) expandDefers(b *body) {
 		}
 		block.Instrs = code[begin:len(code):len(code)]
 		stacks[block] = stack
+	}
+	b.blocks = ordered
+	for i, block := range ordered {
+		block.Index = i
 	}
 	for _, edge := range b.loops {
 		if !slices.Equal(headers[edge.to], stacks[edge.from]) {

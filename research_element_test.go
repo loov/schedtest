@@ -72,8 +72,6 @@ func TestFixedIndexFaultsSSA(t *testing.T) {
 func TestFixedDeferredIndexSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := studyPackage(t, dir)
-	if _, err := studyFixed(pkg.Func("DeferredIndex")); err == nil || !strings.Contains(err.Error(), "element.go:") || !strings.Contains(err.Error(), "deferred cleanup") {
-		t.Fatalf("missing source diagnostic: %v", err)
-	}
+	checkFaultArms(t, dir, pkg.Func("DeferredIndex"), 1, "s.W1")
 	checkFixedGraph(t, dir, pkg.Func("BoundedIndex"), 4, 4, 2, 2)
 }

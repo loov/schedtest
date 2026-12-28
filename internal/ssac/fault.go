@@ -1,0 +1,93 @@
+package ssac
+
+import (
+	"fmt"
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+func (e *emitter) planFaults(b *body) {
+	for _, ins := range b.code {
+		switch x := ins.(type) {
+		case *ssa.IndexAddr:
+			budget := 32
+			if b.end == 0 || b.within(x.Index, e.minLength(b, x.X, &budget)) {
+				continue
+			}
+			e.printf = true
+		case *ssa.BinOp:
+			if !mayDivideByZero(x) {
+				continue
+			}
+			if b.end == 0 || !wordType(x.Type()) {
+				fail(b.fn, x, "need a nonzero divisor or an integer actor operation")
+			}
+		default:
+			continue
+		}
+		if b.guards == nil {
+			b.guards = make(map[ssa.Instruction]bool)
+		}
+		b.guards[ins] = true
+		e.panics = true
+	}
+}
+
+// A fault with pending defers needs a real edge for liveness, lock
+// ownership and the effects of each scheduling point. The failure arm
+// joins the work list for expandDefers just like an explicit panic.
+// Keep the original SSA instruction for the location and operands.
+func (b *body) splitFault(block *ssa.BasicBlock, op ssa.Instruction) (*ssa.If, *ssa.BasicBlock) {
+	branch, exit := &ssa.If{}, &ssa.Panic{}
+	if b.faults == nil {
+		b.faults = make(map[ssa.Instruction]ssa.Instruction)
+	}
+	b.faults[branch], b.faults[exit] = op, op
+	delete(b.guards, op)
+	failed := &ssa.BasicBlock{Preds: []*ssa.BasicBlock{block}, Instrs: []ssa.Instruction{exit}}
+	next := &ssa.BasicBlock{Preds: []*ssa.BasicBlock{block}, Succs: block.Succs}
+	for _, succ := range next.Succs {
+		succ.Preds[slices.Index(succ.Preds, block)] = next
+	}
+	for i := range b.loops {
+		if b.loops[i].from == block {
+			b.loops[i].from = next
+		}
+	}
+	block.Succs = []*ssa.BasicBlock{failed, next}
+	b.blocks = append(b.blocks, failed)
+	return branch, next
+}
+
+func faultCondition(op ssa.Instruction, arg func(ssa.Value) string) string {
+	switch x := op.(type) {
+	case *ssa.IndexAddr:
+		i, n := indexOperands(x, arg)
+		return fmt.Sprintf("uint64(%s)>=uint64(%s)", i, n)
+	case *ssa.BinOp:
+		return runtimeOperand(x.Y, arg) + "==0"
+	}
+	panic("unknown fault")
+}
+
+// Without a pending defer the fault can end the step immediately.
+func (e *emitter) guardFault(b *body, op ssa.Instruction, arg func(ssa.Value) string) {
+	e.line("if %s{", faultCondition(op, arg))
+	e.emitFault(b, op, arg)
+	e.line("}")
+}
+
+func (e *emitter) emitFault(b *body, op ssa.Instruction, arg func(ssa.Value) string) {
+	prefix := fmt.Sprintf("%s %s: runtime error: ", site(op.Parent(), op.Pos()), op.Parent().Name())
+	switch x := op.(type) {
+	case *ssa.IndexAddr:
+		i, n := indexOperands(x, arg)
+		e.line("{text:=%q+fmt.Sprint(%s)+\"]\"", prefix+"index out of range [", i)
+		e.line("if %s>=0{text+=\" with length \"+fmt.Sprint(%s)}", i, n)
+		e.line("s.Panic=st.NewStudyPanic(text,\"runtime.boundsError\")}")
+	case *ssa.BinOp:
+		e.line("s.Panic=st.NewStudyPanic(%q,\"runtime.errorString\")", prefix+"integer divide by zero")
+	}
+	e.line("*f=frame%sSSA{PC:-1};return", b.suffix)
+}

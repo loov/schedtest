@@ -178,11 +178,7 @@ func (r *origins) include(other origins) bool {
 	return len(r.slots) != before || r.bound != bound || r.length != length
 }
 
-// planViews follows stores across scheduling points and actor instances.
-// Each pass includes one more store in the chain leading to a load.
-// Acyclic actors execute each store at most once.
-func (e *emitter) planViews() {
-	stores := 0
+func (e *emitter) collectViews() {
 	for _, b := range e.groups {
 		for _, ins := range b.code {
 			x, ok := ins.(*ssa.Store)
@@ -203,8 +199,17 @@ func (e *emitter) planViews() {
 				e.headers = append(e.headers, h)
 			}
 			b.stores = append(b.stores, x)
-			stores += b.end - b.first
 		}
+	}
+}
+
+// planViews follows stores across scheduling points and actor instances.
+// Each pass includes one more store in the chain leading to a load.
+// Acyclic actors execute each store at most once.
+func (e *emitter) planViews() {
+	stores := 0
+	for _, b := range e.groups {
+		stores += len(b.stores) * (b.end - b.first)
 	}
 	e.published = make(map[ssa.Value]*backing)
 	e.publishedJoins = make(map[ssa.Value]bool)
