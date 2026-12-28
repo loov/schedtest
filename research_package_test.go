@@ -132,6 +132,8 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	run("litmus-lost-signal", "TestLitmus/lost_signal", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
 	run("litmus-lost-writer", "TestLitmus/lost_wakeup_on_an_RWMutex", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "RWMutex", "expected-violation")
 	run("litmus-broadcast-close", "TestLitmus/broadcast_before_close", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
+	run("litmus-load-unlock", "TestLitmus/load_then_Unlock", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "TryLock", "expected-violation")
+	run("litmus-store-wait", "TestLitmus/store_before_Wait", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "TryLock", "expected-violation")
 	run("litmus-unlock-broadcast", "TestLitmus/Unlock_before_Broadcast", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
 	run("select-variants", "TestSelectVariants", "default", "variants=0,1", "expected-violation")
 	run("deferred-close", "TestDeferredClose", "default", "", "pass")
@@ -278,6 +280,8 @@ func TestStudyModelConfigurations(t *testing.T) {
 	run("litmus-lost-signal", "TestLitmus/lost_signal", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
 	run("litmus-lost-writer", "TestLitmus/lost_wakeup_on_an_RWMutex", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "RWMutex", "expected-violation")
 	run("litmus-broadcast-close", "TestLitmus/broadcast_before_close", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
+	run("litmus-load-unlock", "TestLitmus/load_then_Unlock", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "TryLock", "expected-violation")
+	run("litmus-store-wait", "TestLitmus/store_before_Wait", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "TryLock", "expected-violation")
 	run("litmus-unlock-broadcast", "TestLitmus/Unlock_before_Broadcast", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
 }
 
