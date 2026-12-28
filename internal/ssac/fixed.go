@@ -101,7 +101,7 @@ type body struct {
 	live        map[ssa.Instruction]map[ssa.Value]bool
 	tables      map[ssa.Instruction]*table
 	mapChecks   []*ssa.Lookup
-	mapHeaders  map[ssa.Value]*ssa.Alloc
+	staticCells map[ssa.Value]*ssa.Alloc
 	channels    map[ssa.Value]*channel
 	comm        map[ssa.Instruction]*communication
 	builtins    map[ssa.Instruction]*channel
@@ -806,8 +806,8 @@ func (e *emitter) planBody(b *body) {
 				gates = append(gates, g)
 			}
 			if v, ok := ins.(ssa.Value); ok {
-				if _, load := v.(*ssa.UnOp); load && b.tables[ins] != nil {
-					// The map binding is static. Only the read gate survives.
+				if _, load := v.(*ssa.UnOp); load && (b.tables[ins] != nil || b.memory[ins].static) {
+					// The binding is static. Only the read gate survives.
 					continue
 				}
 				if op := b.atomic[ins]; op != nil && op.kind == "Store" {
@@ -1194,8 +1194,8 @@ func (e *emitter) lower(b *body) {
 				} else {
 					e.line("return;G%d:", pc)
 				}
-				if _, memory := b.memory[ins]; memory {
-					if b.tables[ins] != nil {
+				if access, memory := b.memory[ins]; memory {
+					if access.static {
 						continue
 					}
 					// Resume at the ordinary load or store. The address

@@ -110,6 +110,13 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			p.elided[p.block]++
 			return
 		}
+		// The case pointer itself is constant. Keep the read of
+		// its captured variable as an implicit scheduling point.
+		if p.end != 0 && p.omit[x] && p.staticCells[x.X] != nil {
+			delete(p.omit, x)
+			p.code = append(p.code, x)
+			return
+		}
 		if p.actors[x] || p.omit[x] {
 			p.elided[p.block]++
 			return

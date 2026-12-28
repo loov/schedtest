@@ -18,6 +18,19 @@ type response struct {
 	when, then *body
 }
 
+// Distinct captured variables can hold the same immutable binding.
+// Their reads still pause independently under SharedMemory.
+func (b *body) staticCell(fn *ssa.Function, at ssa.Instruction, free *ssa.FreeVar, v ssa.Value) {
+	a, ok := v.(*ssa.Alloc)
+	if !ok || !a.Heap {
+		fail(fn, at, "SharedMemory needs a captured variable")
+	}
+	if b.staticCells == nil {
+		b.staticCells = make(map[ssa.Value]*ssa.Alloc)
+	}
+	b.staticCells[free] = a
+}
+
 func (s *setup) registration(x *ssa.Call, v ssa.Value) *body {
 	e, fn := s.emitter, s.root
 	b := newBody()
@@ -27,6 +40,9 @@ func (s *setup) registration(x *ssa.Call, v ssa.Value) *body {
 		for i, v := range c.Bindings {
 			if target := s.binding(x, v); target != nil {
 				s.captureBinding(b, b.fn.FreeVars[i], target)
+				if _, param := target.(*ssa.Parameter); e.sharedMemory && param {
+					b.staticCell(fn, x, b.fn.FreeVars[i], v)
+				}
 				continue
 			}
 			if r := e.records[v]; r != nil {
@@ -43,14 +59,7 @@ func (s *setup) registration(x *ssa.Call, v ssa.Value) *body {
 			}
 			b.captures[b.fn.FreeVars[i]] = id
 			if e.sharedMemory && e.tables[id] != nil {
-				a, ok := v.(*ssa.Alloc)
-				if !ok || !a.Heap {
-					fail(fn, x, "SharedMemory needs a captured map variable")
-				}
-				if b.mapHeaders == nil {
-					b.mapHeaders = make(map[ssa.Value]*ssa.Alloc)
-				}
-				b.mapHeaders[b.fn.FreeVars[i]] = a
+				b.staticCell(fn, x, b.fn.FreeVars[i], v)
 			}
 		}
 	case *ssa.Function:

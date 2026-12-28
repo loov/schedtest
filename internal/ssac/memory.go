@@ -13,7 +13,7 @@ import (
 // disappear during expansion even though their loads and stores would
 // be visible to SharedMemory. The expanded code below identifies
 // the scalar, slice and map cells that need a pause.
-func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
+func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]bool) {
 	if seen[fn] {
 		return
 	}
@@ -52,11 +52,17 @@ func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
 				if t, ok := x.Type().(*types.Slice); ok && scalar(t.Elem()) {
 					continue
 				}
+			case *ssa.FieldAddr:
+				// Record binding proves the slot of each field access.
+				continue
 			case *ssa.IndexAddr:
 				if scalar(x.Type().(*types.Pointer).Elem()) {
 					continue
 				}
 			case *ssa.UnOp:
+				if b.staticCells[x.X] != nil && x.Op == token.MUL {
+					continue
+				}
 				if _, ok := x.Type().Underlying().(*types.Map); ok && x.Op == token.MUL {
 					continue
 				}
@@ -88,7 +94,7 @@ func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
 						decl = origin
 					}
 					if decl.Pkg == e.root.Pkg && len(target.Blocks) > 0 {
-						e.memoryBody(target, seen)
+						e.memoryBody(b, target, seen)
 						continue
 					}
 				}
@@ -115,7 +121,8 @@ func (e *emitter) planMemory() {
 		a, ok := v.(*ssa.Alloc)
 		t := e.types[id]
 		array, backing := t.(*types.Array)
-		if !ok || !a.Heap || !(scalar(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t)) {
+		param := len(e.root.Params) == 2 && v == e.root.Params[1]
+		if !(param || ok && a.Heap) || !(scalar(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t)) {
 			fail(e.root, nil, "SharedMemory needs captured scalars, scalar arrays, scalar maps, Mutex or WaitGroup")
 		}
 	}
@@ -129,9 +136,8 @@ func (e *emitter) planMemory() {
 		}
 	}
 	accessed := false
-	seen := map[*ssa.Function]bool{}
 	for _, b := range e.groups {
-		e.memoryBody(b.fn, seen)
+		e.memoryBody(b, b.fn, map[*ssa.Function]bool{})
 		b.memory = map[ssa.Instruction]memoryAccess{}
 		for _, ins := range b.code {
 			var addr ssa.Value
@@ -172,7 +178,7 @@ func (e *emitter) planMemory() {
 				words[word] = next
 				next++
 			}
-			b.memory[ins] = memoryAccess{base: words[word]}
+			b.memory[ins] = memoryAccess{base: words[word], static: word.cell != nil}
 		}
 	}
 	if !accessed {
@@ -185,7 +191,7 @@ func (e *emitter) planMemory() {
 // the actor loaded a different descriptor or passed it to a helper.
 type memoryWord struct {
 	header *viewCell
-	table  *ssa.Alloc
+	cell   *ssa.Alloc
 	field  int
 }
 
@@ -194,14 +200,14 @@ type memoryWord struct {
 // when another actor has since changed the index variable.
 type memoryAccess struct {
 	base    int64
+	static  bool
 	element *ssa.IndexAddr
 }
 
 func (e *emitter) memoryAddress(b *body, addr ssa.Value) (memoryWord, bool) {
-	// Aliased maps share entries, but their variables are distinct
-	// words. Report the loaded cell even though its binding is static.
-	if cell := b.mapHeaders[addr]; cell != nil {
-		return memoryWord{table: cell}, true
+	// Report the captured variable even for a fixed map or pointer.
+	if cell := b.staticCells[addr]; cell != nil {
+		return memoryWord{cell: cell}, true
 	}
 	if id, ok := b.captures[addr]; ok && scalar(e.types[id]) {
 		return memoryWord{field: id}, true

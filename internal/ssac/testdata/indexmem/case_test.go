@@ -47,3 +47,31 @@ func TestSharedCases(t *testing.T) {
 		}
 	})
 }
+
+func TestSharedPointers(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		cfg := st.ModelConfig{SharedMemory: true, Mode: st.ModelCompare}
+		for _, n := range []int{2, 3, 1} {
+			input := Input{N: n, Limit: 4}
+			m, err := st.CompileCaseWithConfig(cfg, &input, Fields)
+			if err != nil {
+				t.Fatal(n, err)
+			}
+			input.N = 8
+			got, err := m.Explore(st.Options{Exhaustive: true})
+			if n == 3 {
+				if _, ok := errors.AsType[st.Violation](err); !ok {
+					t.Fatal(n, err)
+				}
+			} else if err != nil || !got.Complete || got.Runs != 70 {
+				t.Fatal(n, got, err)
+			}
+			if input.N != 8 {
+				t.Fatal(input)
+			}
+		}
+		if _, err := st.CompileCaseWithConfig(cfg, (*Input)(nil), Fields); err == nil {
+			t.Fatal("accepted nil pointer")
+		}
+	})
+}

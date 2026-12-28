@@ -136,7 +136,7 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, 122 guarded invocations and eleven reference runs, including lost updates | Extend shared memory to pointer cases |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, 122 guarded invocations and eleven reference runs, including lost updates | Exercise shared memory with synchronization in case inputs |
 | [Calls](calls.md#explicit-caller-frames) | Recovered scalars, nil interfaces, checked recovery and conditional actor cleanup | Support repeated registrations and reading runtime error values |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Dynamic choice tables, replay and checks on executed predicate operations | Compile TestNamedScript with input-dependent actor registration, spawn and timers |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, terminal outcomes and replay differences for channels and the row buffer | Time equivalent searches on an idle machine and report different workloads separately |
@@ -366,8 +366,7 @@ when fine-grained scheduling is disabled.
    cover captured scalars, helper aliases and runtime indices into
    arrays and overlapping slices, including synchronization history.
    Rebinding a slice leaves pending accesses on their original
-   backing. Scalar and array case inputs passed by value also work.
-   Extend scheduling to pointer cases. Keep stack
+   backing. Case inputs include values and immutable pointers. Keep stack
    accesses local. Cover arrays of locks,
    `RWMutex.RLocker`, `sync.Locker` dispatch, condition release and
    reacquisition, `Once` variants, wait-group reuse and atomic pointers

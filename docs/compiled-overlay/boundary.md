@@ -489,9 +489,10 @@ during compilation.
 ### Shared memory
 
 Inside `RunTest`, pass `st.ModelConfig{SharedMemory: true}` to
-`Compile`, `Check` or `CompileCaseWithConfig`. [Scalar and array
-inputs](../../internal/ssac/testdata/indexmem/case.go) passed by value
-can initialize shared cells. All three model modes
+`Compile`, `Check` or `CompileCaseWithConfig`. [Scalar, array and record
+inputs](../../internal/ssac/testdata/indexmem/case.go) can initialize
+shared cells. Capturing a pointer to a copied case adds a read of
+the pointer variable before the target access. All three model modes
 can use this option. The [builder](../../boundary_build.go) emits a
 separate layout for supported setups with a captured memory access.
 The ordinary layout retains its original pauses and register slots.
@@ -509,7 +510,7 @@ reslices the variable or replaces its backing array. Replay uses
 the saved backing and offset to identify conflicting writes.
 A [captured map](maps.md#capacity-and-dependencies)
 also pauses on the variable load. An actor can use direct mutex and
-wait group operations. Movable backings, pointer case inputs and native
+wait group operations. Movable backings and native
 replay of implicit memory steps remain open.
 
 The [graph tests](../../research_memory_test.go) compare every prefix

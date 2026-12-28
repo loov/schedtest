@@ -129,7 +129,16 @@ func TestStudySharedMemoryHeaders(t *testing.T) {
 func TestStudySharedMemoryCases(t *testing.T) {
 	const dir = "internal/ssac/testdata/indexmem"
 	pkg := studyPackage(t, dir)
-	for _, tc := range []struct{ name, input string }{{"Scalar", "2"}, {"Pair", "[2]int{4,2}"}} {
+	for _, tc := range []struct {
+		name, input string
+		pointer     bool
+	}{
+		{"Scalar", "2", false},
+		{"Pair", "[2]int{4,2}", false},
+		{"Pointed", "new(int)", true},
+		{"Fields", "&Input{2,4}", true},
+		{"FieldValue", "Input{2,4}", false},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			src, err := sharedBoundaryMachine(fn)
@@ -148,11 +157,15 @@ func modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){
  return st.CompileCaseWithConfig(cfg,%s,%s)
 }
 `, tc.input, tc.input, tc.name)
-			checkStudyGraph(t, dir, fn, src, 18, 26, 10, 20, 0)
+			if tc.pointer {
+				checkStudyGraph(t, dir, fn, src, 27, 42, 17, 70, 0)
+			} else {
+				checkStudyGraph(t, dir, fn, src, 18, 26, 10, 20, 0)
+			}
 		})
 	}
 	guardBoundary(t, map[string]string{})
-	studyGoTest(t, dir, "TestSharedCases")
+	studyGoTest(t, dir, "TestSharedCases", "TestSharedPointers")
 }
 
 func TestStudySharedMemoryReturns(t *testing.T) {
