@@ -27,3 +27,17 @@ func TestStudyRecoveryWrites(t *testing.T) {
 		})
 	}
 }
+
+// All four inner exits reach the outer choice. The model retains five
+// more states after the inner call. Check every suffix of each merge.
+func TestStudyRecoverNested(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	pkg := studyPackage(t, dir)
+	fn := pkg.Func("NestedRecovery")
+	t.Run("inline", func(t *testing.T) {
+		checkFixedGraphMerges(t, dir, fn, 11, 15, 5, 8, 5)
+	})
+	t.Run("frame", func(t *testing.T) {
+		checkStudyGraph(t, dir, fn, frameCode(t, fn, pkg.Func("outerFault")), 11, 15, 5, 8, 5)
+	})
+}

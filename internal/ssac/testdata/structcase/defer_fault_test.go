@@ -20,6 +20,9 @@ func TestFaultSharedMemory(t *testing.T) {
 		{"Divide", DeferredDivide, "last"},
 		{"Callback", CallbackPanic, "held"},
 		{"Recovered", RecoveredResult, ""},
+		{"RecoverBool", RecoverBool, ""},
+		{"RecoveryWrites", RecoveryWrites, ""},
+		{"NestedRecovery", NestedRecovery, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, err := (st.ModelConfig{SharedMemory: true}).Compile(tc.setup)

@@ -53,3 +53,29 @@ func RecoveryWrites(s *st.Scenario) {
 		}
 	})
 }
+
+// An inner recovery must leave the outer registration in place.
+// An ordinary inner return must pop it before the second fault.
+func outerFault(a *st.Actor, data []int, i int) (failed bool) {
+	defer func() { failed = recover() != nil }()
+	if reportFault(a, data, i, false) {
+		a.Step("inner recovered")
+	} else {
+		a.Step("inner returned")
+	}
+	if a.Choose("outer", 2) != 0 {
+		panic("outer")
+	}
+	return false
+}
+
+func NestedRecovery(s *st.Scenario) {
+	data := []int{9, 6}
+	s.Go("caller", func(a *st.Actor) {
+		if outerFault(a, data, a.Choose("inner", 4)) {
+			a.Step("outer recovered")
+		} else {
+			a.Step("outer returned")
+		}
+	})
+}
