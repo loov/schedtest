@@ -86,3 +86,32 @@ func loopRead(s *st.Scenario) {
 		}
 	})
 }
+
+func release(mu *lockAlias) { mu.Unlock() }
+
+func loopBranch(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("both", func(a *st.Actor) {
+		for range 2 {
+			mu.Lock()
+			if a.Choose("path", 2) == 0 {
+				mu.Unlock()
+			} else {
+				release(&mu)
+			}
+		}
+	})
+}
+
+func loopPartialHelper(s *st.Scenario) {
+	var mu lockAlias
+	lock := &mu
+	s.Go("one", func(a *st.Actor) {
+		for range 2 {
+			lock.Lock()
+			if a.Choose("path", 2) == 0 {
+				release(lock)
+			}
+		}
+	})
+}

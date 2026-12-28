@@ -222,12 +222,14 @@ func (e *emitter) checkLocks(b *body) {
 		return
 	}
 	headers := map[*ssa.BasicBlock]bool{}
+	repeated := map[*ssa.BasicBlock]ssa.Instruction{}
 	for _, edge := range b.loops {
 		if edge.scan != 0 || b.waitLoop(edge) {
 			continue
 		}
 		if b.lockLoop(edge) {
 			headers[edge.to] = true
+			edge.walk(func(block *ssa.BasicBlock) { repeated[block] = edge.tail.Instrs[len(edge.tail.Instrs)-1] })
 			continue
 		}
 		for _, ins := range b.code {
@@ -271,6 +273,11 @@ func (e *emitter) checkLocks(b *body) {
 				first = false
 				held = maps.Clone(in)
 				continue
+			}
+			// Dropping a possibly held lock at a join can make the
+			// next trip appear balanced on only one incoming path.
+			if at := repeated[block]; at != nil && !maps.Equal(held, in) {
+				fail(b.fn, at, "loop joins paths with different mutex ownership")
 			}
 			for id, n := range held {
 				m := in[id]
