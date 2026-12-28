@@ -20,6 +20,34 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// Only nil and distinct allocations of errors.New support both equality
+// and errors.Is by identity alone. The host table also records aliases
+// such as os.ErrNotExist and fs.ErrNotExist across imported packages.
+func (a *analysis) sameFixedError(left, right *ssa.Global) (bool, bool) {
+	identity := func(g *ssa.Global) (any, bool) {
+		if g == nil {
+			return nil, true
+		}
+		v, ok := a.errorValues[g]
+		if !ok {
+			return nil, false
+		}
+		if v.presence == nilSentinel {
+			return nil, true
+		}
+		if !v.fresh || v.typ != stringError {
+			return nil, false
+		}
+		if host := hostSentinels[v.root.Pkg.Pkg.Path()+"."+v.root.Name()]; host != nil {
+			return host, true
+		}
+		return v.root, true
+	}
+	x, ok := identity(left)
+	y, known := identity(right)
+	return x == y, ok && known
+}
+
 // Fixed layouts cannot yet run implicit checks on a setup object.
 // Use the model's own index, including directives on nested fields.
 func emitFixed(fn *ssa.Function, a *analysis) (src []byte, err error) {
@@ -79,6 +107,9 @@ func emitFixedCalls(fn *ssa.Function, a *analysis, frame *ssa.Function) (src []b
 		Intrinsic:    func(f *ssa.Function) bool { return intrinsicOf(f) != nil },
 		AllowStruct:  allow,
 		Replacements: a.replacements,
+	}
+	if len(a.errorValues) != 0 {
+		bindings.SameError = a.sameFixedError
 	}
 	return ssac.Fixed(fn, a.invariant, frame, a.sharedMemory, globals, locks, fixedOperands, p.sourceAt, panicType, bindings)
 }

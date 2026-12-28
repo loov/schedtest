@@ -75,7 +75,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 	if call, ok := ins.(*ssa.Call); ok && p.control(call) {
 		return
 	}
-	if p.localRecord(ins) {
+	if p.sentinel(ins, nil) || p.localRecord(ins) {
 		return
 	}
 	switch x := ins.(type) {
@@ -464,6 +464,9 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 					return
 				}
 			}
+		}
+		if p.sentinel(ins, args) {
+			return
 		}
 		var copyIns ssa.Instruction
 		switch x := ins.(type) {

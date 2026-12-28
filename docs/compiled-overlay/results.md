@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**206 of 997** setups that passed default model analysis on linux/amd64.
+**209 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 197 |
+| internal/modeltest | 1,110 | 983 | 200 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -560,6 +560,12 @@ and all 21 case setups. Of 997 analyzed ordinary setups, 791 still
 failed emission. The [word tests](../../internal/ssac/testdata/variants/bits_test.go)
 exercise carry, borrow and multiplication across steps on amd64 and
 386. Division and remainder still need panic edges.
+
+[Sentinel identity](../../internal/ssac/sentinel.go) added three
+default builds from TestImportedSentinel. These use unedited source.
+The original test changes imported globals with an overlay and
+still needs binding for literals in edited files. Repeating emission
+retained all earlier builds and left 788 ordinary sites rejected.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \

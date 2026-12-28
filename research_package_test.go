@@ -42,12 +42,21 @@ func TestStudyFixedPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err := sourceConfig(ModelConfig{Yield: []string{"modeltest.retryDelay"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := writeMachines(pkg, meta, tmp, files, nil, loadVariant(meta, paths, source)); err != nil {
-		t.Fatal(err)
+	for _, cfg := range []ModelConfig{
+		{Yield: []string{"modeltest.retryDelay"}},
+		{Sentinels: []string{
+			"os.ErrNotExist", "io/fs.ErrNotExist", "os.ErrExist", "io/fs.ErrExist",
+			"os.ErrClosed", "io/fs.ErrClosed", "os.ErrPermission", "io/fs.ErrPermission",
+			"os.ErrInvalid", "io/fs.ErrInvalid",
+		}},
+	} {
+		source, err := sourceConfig(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := writeMachines(pkg, meta, tmp, files, nil, loadVariant(meta, paths, source)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	bin, err := guardedPackageBinary(t, b, meta, tmp, files)
 	if err != nil {
@@ -61,6 +70,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	t.Logf("%d bytes", info.Size())
 	run := studySelections(t, dir, bin, pkg, &results)
 	run("yield", "TestYield", "default,Yield=retryDelay", "4,3 steps", "pass")
+	run("sentinel", "TestFSSentinelAliases", "Sentinels", "os and io/fs", "pass")
 	run("word-width", "TestGoBehavior/platform_integers_wrap", "default", "", "pass")
 	run("case-sync", "TestCaseSyncFields", "default", "N=5", "pass")
 	run("case-in-use", "TestCaseSyncFieldsInUse", "default", "Count=1", "expected-rejection")
@@ -201,6 +211,7 @@ func TestStudyModelConfigurations(t *testing.T) {
 	}
 	run := studySelections(t, dir, bin, pkg, &results)
 	run("yield", "TestYield", "default,Yield=retryDelay", "4,3 steps", "pass")
+	run("sentinel", "TestFSSentinelAliases", "Sentinels", "os and io/fs", "pass")
 	run("word-width", "TestGoBehavior/platform_integers_wrap", "default", "", "pass")
 	run("script-entry", "TestScriptEntryLabel/default", "default", "fast", "pass")
 	run("script-entry", "TestScriptEntryLabel/reference", "Mode=ModelReference", "fast", "pass")

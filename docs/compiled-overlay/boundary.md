@@ -84,8 +84,8 @@ func TestWidths(t *testing.T) {
 
 The parent and child both construct the configurations. A changed set
 fails before the callback starts. Order and duplicate entries do not
-matter. Each combination of `Overlay`, `Replace`, `Reject`, `Yield` and
-`SharedMemory` selects a layout. All three model modes can use it. A request for an undeclared
+matter. Each combination of `Overlay`, `Replace`, `Reject`, `Yield`,
+`Sentinels` and `SharedMemory` selects a layout. All three model modes can use it. A request for an undeclared
 combination fails at compilation. The callback runs once.
 
 * `Overlay` maps existing source paths to file contents. Relative paths
@@ -108,6 +108,12 @@ combination fails at compilation. The callback runs once.
   scheduling point labeled `yield`, like `runtime.Gosched`. Both
   evaluate their arguments first. These [tests](../../internal/ssac/testdata/variants/control_test.go)
   check the choices and failure in a loop and a generic helper.
+* `Sentinels` declares error globals for identity comparisons. The
+  [compiler](../../internal/ssac/sentinel.go) can resolve direct
+  equality and `errors.Is` for known nil interfaces, fresh string
+  errors and aliases, including `os` and `io/fs` aliases. Two calls
+  to `errors.New` with the same text still give different identities.
+  Unknown values and user methods need more information.
 * Native replay cannot use the original host code to validate a
   changed implementation. Use compiled replay for these variants.
 
@@ -414,6 +420,11 @@ by one yield. The guarded binary passed 120 selections, including
 67 successes, 39 expected violations, 13 expected rejections and one
 instruction limit. All nine reference selections passed.
 
+Adding TestFSSentinelAliases brought the totals to 121 guarded
+selections and ten reference checks. Its configuration names both
+exports of each filesystem error. The test checks five pairs of
+aliases and distinguishes a missing file from an existing file.
+
 The [predicate checks](../../internal/ssac/testdata/progress/readonly_test.go)
 report a captured scalar write or a condition operation when evaluation
 reaches it. A script can leave the predicate unused or follow a read-only
@@ -621,7 +632,7 @@ generated file once all users in the package have moved.
   The default ModelConfig, [reference mode](#reference-mode) and
   [comparison mode](#comparison-mode) work. [Shared memory](#shared-memory)
   supports a subset of one-parameter setups. Declare [source
-  variants](#declaring-source-variants) for Overlay, Replace, Reject and Yield.
+  variants](#declaring-source-variants) for Overlay, Replace, Reject, Yield and Sentinels.
   Other configurations, linear checks and native projection beyond
   [explicit steps](#native-replay) still need integration.
 * The parent narrows each matching `-run` alternative, forwards

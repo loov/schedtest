@@ -17,6 +17,7 @@ import (
 )
 
 type emitter struct {
+	sameError       func(*ssa.Global, *ssa.Global) (bool, bool)
 	controls        map[*ssa.Call]CallControl
 	loweredControls map[*ssa.Call]bool
 	metered         bool
@@ -191,6 +192,7 @@ type LockObservations struct {
 
 // Bindings supplies the model decisions for source declarations.
 type Bindings struct {
+	SameError    func(*ssa.Global, *ssa.Global) (bool, bool) // identity and whether it is proven
 	Controls     []CallControl
 	Intrinsic    func(*ssa.Function) bool        // the Go body omits modeled behavior
 	AllowStruct  func(*types.Named) bool         // no implicit contract checks
@@ -219,7 +221,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		root: root, frame: frame, sharedMemory: sharedMemory, locks: locks,
 		operands: operands, source: source, panicType: panicType,
 		intrinsic: bindings.Intrinsic, allowStruct: bindings.AllowStruct,
-		methods: bindings.Replacements,
+		methods: bindings.Replacements, sameError: bindings.SameError,
 		records: records{}, fields: make(map[ssa.Value]int),
 	}
 	if len(bindings.Controls) > 0 {
