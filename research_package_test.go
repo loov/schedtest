@@ -131,6 +131,7 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	run("litmus-lost-broadcast", "TestLitmus/lost_broadcast", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
 	run("litmus-lost-signal", "TestLitmus/lost_signal", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
 	run("litmus-lost-writer", "TestLitmus/lost_wakeup_on_an_RWMutex", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "RWMutex", "expected-violation")
+	run("litmus-broadcast-close", "TestLitmus/broadcast_before_close", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
 	run("litmus-unlock-broadcast", "TestLitmus/Unlock_before_Broadcast", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
 	run("select-variants", "TestSelectVariants", "default", "variants=0,1", "expected-violation")
 	run("deferred-close", "TestDeferredClose", "default", "", "pass")
@@ -276,6 +277,7 @@ func TestStudyModelConfigurations(t *testing.T) {
 	run("litmus-lost-broadcast", "TestLitmus/lost_broadcast", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
 	run("litmus-lost-signal", "TestLitmus/lost_signal", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
 	run("litmus-lost-writer", "TestLitmus/lost_wakeup_on_an_RWMutex", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "RWMutex", "expected-violation")
+	run("litmus-broadcast-close", "TestLitmus/broadcast_before_close", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
 	run("litmus-unlock-broadcast", "TestLitmus/Unlock_before_Broadcast", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
 }
 
