@@ -47,7 +47,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	if err := boundaryFiles(pkg, meta, tmp, files, nil); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("%d setup registrations", len(files))
+	t.Logf("%d setup registration files", len(files))
 	for _, cfg := range []ModelConfig{
 		{Yield: []string{"modeltest.retryDelay"}},
 		{Sentinels: []string{

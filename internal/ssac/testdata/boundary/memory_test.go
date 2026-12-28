@@ -159,3 +159,37 @@ func TestSharedReplacement(t *testing.T) {
 		}
 	})
 }
+
+// No actor touches a heap cell. SharedMemory still needs its own
+// registration, execution mode and replay policy.
+func stepsOnly(s *st.Scenario) {
+	s.Go("left", func(a *st.Actor) { a.Step("pause") })
+}
+
+func stepsOnlyCase(s *st.Scenario, _ int) {
+	s.Go("right", func(a *st.Actor) { a.Step("pause") })
+}
+
+func TestSharedNoAccess(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+			for _, shared := range []bool{false, true} {
+				cfg := st.ModelConfig{Mode: mode, SharedMemory: shared}
+				m, err := cfg.Compile(stepsOnly)
+				if err != nil {
+					t.Fatal(cfg, err)
+				}
+				c, err := st.CompileCaseWithConfig(cfg, 3, stepsOnlyCase)
+				if err != nil {
+					t.Fatal(cfg, err)
+				}
+				for _, machine := range []st.Machine[st.ModelState]{m, c} {
+					got, err := machine.Explore(st.Options{Exhaustive: true})
+					if err != nil || !got.Complete || got.Runs != 1 || got.Steps != 2 {
+						t.Fatal(cfg, got, err)
+					}
+				}
+			}
+		}
+	})
+}

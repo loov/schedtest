@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"golang.org/x/tools/go/ssa"
 )
 
 // Internal tests, external tests and shared memory variants all add
@@ -41,5 +42,34 @@ func TestBoundaryFileSelection(t *testing.T) {
 				t.Errorf("%s excludes %s (err %v)", arch, name, err)
 			}
 		}
+	}
+}
+
+// Both a scalar input and a single-parameter setup can use the same
+// generated factory in the two modes. A lock needs separate history.
+func TestBoundarySharedFactories(t *testing.T) {
+	const dir = "internal/ssac/testdata/boundary"
+	meta, err := gosource.List(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := studyPackage(t, dir)
+	for _, test := range []struct {
+		name  string
+		files int
+	}{
+		{"stepsOnly", 1},
+		{"stepsOnlyCase", 1},
+		{"sharedLock", 2},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			files := map[string]string{}
+			if err := writeMachineRoots(pkg, meta, t.TempDir(), files, nil, nil, []*ssa.Function{pkg.Func(test.name)}); err != nil {
+				t.Fatal(err)
+			}
+			if len(files) != test.files {
+				t.Fatalf("got %d files, want %d", len(files), test.files)
+			}
+		})
 	}
 }

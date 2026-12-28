@@ -275,8 +275,12 @@ func (e *emitter) planMemory() {
 			b.memory[ins] = memoryAccess{base: words[word], static: word.cell != nil || word.locker != nil}
 		}
 	}
-	if !accessed {
-		fail(e.root, nil, "no captured scalar access for SharedMemory")
+	// A fully checked actor can need no extra memory gates. Keep
+	// synchronization history for lock and wait group operations.
+	if !accessed && len(e.mutexes) == 0 && len(e.waitBudget) == 0 {
+		for _, b := range e.groups {
+			b.memory = nil
+		}
 	}
 }
 

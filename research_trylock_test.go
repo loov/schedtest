@@ -62,6 +62,10 @@ func TestStudySharedTryLock(t *testing.T) {
 		name                     string
 		states, steps, runs, all int
 	}{
+		{"Read", 68, 141, 74, 672},
+		{"Windows", 51, 80, 30, 167},
+		{"FailedWrite", 26, 41, 16, 44},
+		{"Join", 36, 57, 23, 66},
 		{"Plain", 30, 42, 14, 24},
 		{"Observe", 36, 57, 23, 58},
 		{"Condition", 15, 24, 10, 20},

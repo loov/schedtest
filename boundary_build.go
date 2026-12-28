@@ -271,6 +271,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		} else if variant != nil && variant.config.SharedMemory {
 			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,machineSSA)}\n", shared, id, file, pos.Line)
 		} else {
+			ordinary := src
 			panicField := ""
 			if native.NilPanic {
 				panicField = ",NilPanic:true"
@@ -282,13 +283,15 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 				panicField = ",Panic:panicTypeSSA(" + v.Value.ExactString() + ")"
 			}
 			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,machineSSA,st.SSANativeProjection{Reject:%q,Invariant:%q,Assertion:%q%s})}\n", register, id, file, pos.Line, native.Reject, native.Invariant, native.Assertion, panicField)
-			// A shared-memory actor has different PCs and may need
-			// additional live registers. Emit a second layout only
-			// for supported setups with a captured scalar access.
+			// Always analyze and emit both modes independently. When
+			// the entire generated file is byte-identical, register
+			// its factory twice instead of compiling another copy.
 			if variant == nil && frames[fn] == nil {
 				memory, err := sharedBoundaryMachine(fn)
 				if err != nil {
 					src = fmt.Appendf(src, "\nfunc init(){st.RejectSharedSSA(%q,%q,%d,%q)}\n", id, file, pos.Line, err.Error())
+				} else if bytes.Equal(ordinary, memory) {
+					src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,machineSSA)}\n", shared, id, file, pos.Line)
 				} else {
 					memory = fmt.Appendf(memory, "\nfunc init(){st.%s(%q,%q,%d,machineSSA)}\n", shared, id, file, pos.Line)
 					if err := write(memory); err != nil {

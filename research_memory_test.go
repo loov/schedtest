@@ -104,7 +104,7 @@ func TestStudyProtectedMemory(t *testing.T) {
 
 func TestStudySharedMemoryAliases(t *testing.T) {
 	guardBoundary(t, map[string]string{})
-	out, err := testBoundary(t, "-run", "^TestShared(Aliases|IndexBounds|LockHistory|Replacement)$", ".")
+	out, err := testBoundary(t, "-run", "^TestShared(Aliases|IndexBounds|LockHistory|Replacement|NoAccess)$", ".")
 	if err != nil {
 		t.Fatal(err, out)
 	}
