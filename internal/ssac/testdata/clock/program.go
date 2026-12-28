@@ -33,3 +33,12 @@ func Saturate(s *st.Scenario) {
 		time.Sleep(10)
 	})
 }
+
+func DelayedWrite(s *st.Scenario) {
+	var n int
+	s.Go("write", func(*st.Actor) {
+		pause()
+		n++
+		panic("after wake")
+	})
+}

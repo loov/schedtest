@@ -1,6 +1,9 @@
 package clock
 
 import (
+	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -54,6 +57,25 @@ func TestClock(t *testing.T) {
 		for _, r := range []st.Reduction{st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
 			if got := m.Search(t, st.Options{Reduction: r, Verify: true}); !got.Complete {
 				t.Fatal(r, got)
+			}
+		}
+	})
+}
+
+func TestClockHistory(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		m, err := (st.ModelConfig{SharedMemory: true}).Compile(DelayedWrite)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(st.Options{})
+		failure, ok := errors.AsType[*st.Failure](err)
+		if !ok || len(failure.Events) != 5 || failure.Path[1].Actor != -1 || failure.Path[1].Delay != 2 || !strings.Contains(err.Error(), "after wake") {
+			t.Fatal(err)
+		}
+		for i, prev := range []int{1, 3, 4} {
+			if !slices.Equal(failure.Events[i+2].Causes, []int{prev}) {
+				t.Fatal(failure.Events)
 			}
 		}
 	})

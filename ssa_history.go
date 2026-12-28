@@ -43,6 +43,11 @@ func (m *Machine[S]) bindSSAChannelHistory(step func(*S, Choice) ssaChannelStep)
 		for i := range events {
 			c := events[i].Choice
 			h.begin(&events[i])
+			if c.Actor < 0 {
+				// Clock jumps have no frame to inspect.
+				s = resume(s, c)
+				continue
+			}
 			if op := step(&s, c); op.Active {
 				h.after(lengthWriter)
 				if op.Peer >= 0 {
@@ -117,6 +122,11 @@ func (m *Machine[S]) bindSSAMemoryHistory(access func(*S, int) (int64, string), 
 		for i := range events {
 			c := events[i].Choice
 			h.begin(&events[i])
+			if c.Actor < 0 {
+				// Clock jumps have no frame to inspect.
+				s = resume(s, c)
+				continue
+			}
 			if addr, kind := access(&s, c.Actor); kind != "" {
 				h.memory(kind, addr, fmt.Sprintf("word[%d]", addr))
 				if kind == "read" {
