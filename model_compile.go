@@ -392,6 +392,7 @@ func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 type operands struct {
 	unusedClosure       bool
 	direct              bool      // x and y address registers or literals in a managed frame
+	bound               opcode    // operation selected when binding a managed frame
 	rangeResume         bool      // reads the jump variable after a normal iterator return
 	early               token.Pos // set for an early copy of an operand, see operandOrder
 	inputs              []registerInput

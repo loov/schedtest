@@ -133,8 +133,42 @@ type registerInput struct {
 // Leave functions, globals and constants that require boxing or interning
 // to eval at the original instruction.
 func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
+	op := &f.ops[pc]
+	var bound opcode
 	var x, y ssa.Value
 	switch i := ins.(type) {
+	case *ssa.Call:
+		c := &i.Call
+		if len(c.Args) > 2 {
+			return false
+		}
+		switch {
+		case op.op != nil:
+			// Cancellation and stop operations also need the callee.
+			if op.op.use&takesCallee != 0 {
+				return false
+			}
+			bound = modeled
+		case sliceLen(c):
+			bound = sliceLength
+		default:
+			fn, ok := c.Value.(*ssa.Function)
+			if !ok || len(fn.FreeVars) != 0 {
+				return false
+			}
+			bound = callFunc
+		}
+		if len(c.Args) > 0 {
+			x = c.Args[0]
+		}
+		if len(c.Args) > 1 {
+			y = c.Args[1]
+		}
+	case *ssa.Return:
+		if len(i.Results) != 1 {
+			return false
+		}
+		x = i.Results[0]
 	case *ssa.If:
 		x = i.Cond
 	case *ssa.Store:
@@ -159,10 +193,11 @@ func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
 	default:
 		return false
 	}
-	op := &f.ops[pc]
 	n := len(f.literals)
-	var ok bool
-	op.x, ok = f.frameInput(x)
+	ok := true
+	if x != nil {
+		op.x, ok = f.frameInput(x)
+	}
 	if ok && y != nil {
 		op.y, ok = f.frameInput(y)
 	}
@@ -171,7 +206,17 @@ func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
 		return false
 	}
 	op.direct = true
+	op.bound = bound
 	return true
+}
+
+func sliceLen(c *ssa.CallCommon) bool {
+	b, ok := c.Value.(*ssa.Builtin)
+	if !ok || b.Object() != types.Universe.Lookup("len") {
+		return false
+	}
+	_, ok = c.Args[0].Type().Underlying().(*types.Slice)
+	return ok
 }
 
 func (f *function) frameInput(x ssa.Value) (int32, bool) {
@@ -347,10 +392,8 @@ func (p *program) lower(f *function) {
 			}
 			op.x, op.y = arg(i.X), arg(i.Y)
 		case *ssa.Call:
-			if b, ok := i.Call.Value.(*ssa.Builtin); ok && b.Name() == "len" {
-				if _, ok := i.Call.Args[0].Type().Underlying().(*types.Slice); ok {
-					op.kind, op.x = sliceLength, arg(i.Call.Args[0])
-				}
+			if sliceLen(&i.Call) {
+				op.kind, op.x = sliceLength, arg(i.Call.Args[0])
 				break
 			}
 			if callee, direct := i.Call.Value.(*ssa.Function); direct && f.ops[pc].op == nil && len(callee.FreeVars) == 0 {

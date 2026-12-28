@@ -931,7 +931,32 @@ func (frameOps) Go(v *Executor, f *frame, i *ssa.Go) bool {
 }
 
 func (frameOps) Call(v *Executor, f *frame, i *ssa.Call) bool {
-	return v.call(i)
+	op := &f.ops[f.pc]
+	switch op.bound {
+	case sliceLength:
+		f.regs[op.dst] = v.Len(f.operand(op.x))
+		f.pc++
+		return false
+	case callFunc, modeled:
+		var args words
+		n := len(i.Call.Args)
+		if n > 0 {
+			args[0] = f.operand(op.x)
+		}
+		if n > 1 {
+			args[1] = f.operand(op.y)
+		}
+		if op.bound == callFunc {
+			// Resolve replacements at the call. A recursive callee can
+			// still be under construction when we bind its caller.
+			v.push(v.function(i.Call.Value.(*ssa.Function)), nil, args[:n])
+			return false
+		}
+		x, out := v.operate(op.op, op.gap, &i.Call, args)
+		return v.finish(f, x, out)
+	default:
+		return v.call(i)
+	}
 }
 
 func (frameOps) Defer(v *Executor, f *frame, i *ssa.Defer) bool {
@@ -954,7 +979,8 @@ func (frameOps) Return(v *Executor, f *frame, i *ssa.Return) bool {
 	}
 	var x int64
 	if len(i.Results) == 1 {
-		x = v.eval(i.Results[0])
+		op := &f.ops[f.pc]
+		x = op.input(v, op.x, i.Results[0])
 	} else if len(i.Results) > 1 {
 		var buf [4]int64
 		x = v.pack(v.arguments(buf[:0], i.Results)...)

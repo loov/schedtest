@@ -43,6 +43,7 @@ func framePaths(t *testing.T) {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			cfg := st.ModelConfig{Mode: mode, SharedMemory: shared}
 			cfg.Check(t, frameOperands, st.Options{})
+			cfg.Check(t, frameCalls, st.Options{})
 			m, err := cfg.Compile(frameSetup)
 			if err != nil {
 				t.Fatal(err)
@@ -141,3 +142,45 @@ func nilIndex[T any](p *[1]T, i int) (caught bool) {
 	_ = &p[i]
 	return false
 }
+
+type frameCounter struct{ n int }
+
+func (c *frameCounter) add(x int) int {
+	c.n += x
+	return c.n
+}
+
+func descend[T ~int](a *st.Actor, n T) T {
+	if n == 0 {
+		a.Step("leaf")
+		return 0
+	}
+	return n + descend(a, n-1)
+}
+
+// Each return resumes a different caller at the same recursive call
+// site. A captured function and a slice length must still use the
+// values from the current iteration.
+func frameCalls(s *st.Scenario) {
+	s.Go("calls", func(a *st.Actor) {
+		var counter frameCounter
+		p := &counter
+		var xs []int
+		for i := 1; i <= 3; i++ {
+			n := descend(a, i)
+			if n != i*(i+1)/2 || len(xs) != i-1 {
+				panic("stale frame argument")
+			}
+			xs = append(xs, p.add(n))
+			read := func() int { return xs[len(xs)-1] }
+			if callFrameClosure(read) != counter.n {
+				panic("stale capture")
+			}
+		}
+		if counter.n != 10 {
+			panic("lost receiver")
+		}
+	})
+}
+
+func callFrameClosure(read func() int) int { return read() }
