@@ -175,7 +175,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			p.inline(x, fn)
 			return
 		}
-		if p.depth > 0 && p.e.atomicCall(x, p.captures) == nil && !p.e.leaf(x.Call.StaticCallee()) {
+		if p.depth > 0 && p.assertions[x] == nil && p.e.atomicCall(x, p.captures) == nil && !p.e.leaf(x.Call.StaticCallee()) {
 			v := p.receiver(x)
 			if v == nil || !(method(x, v, "Wait") || method(x, v, "Done") ||
 				method(x, v, "Lock") || method(x, v, "Unlock") || method(x, v, "TryLock") ||
@@ -354,7 +354,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		return nil
 	}
 	deferred := cells.deferred(fn)
-	omit := p.choiceLiterals(g.blocks)
+	assertions, omit := p.helperLiterals(g, args)
 	var phis []*ssa.Phi
 	lane := p.laneCalls[call]
 	var scan *laneScan
@@ -548,6 +548,12 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			if x.Call.Value == fn {
 				p.remaining[&c] = remaining - 1
+			}
+			if a := assertions[x]; a != nil {
+				for i, v := range a.args {
+					a.args[i] = subst(v)
+				}
+				p.e.bindAssertion(p.body, &c, a)
 			}
 			c.Call.Args = slices.Clone(x.Call.Args)
 			copyIns = &c

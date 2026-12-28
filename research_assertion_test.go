@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,7 @@ func TestFixedDeliverySSA(t *testing.T) {
 func TestFixedAssertionSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/fixed"
 	pkg := studyPackage(t, dir)
-	for _, name := range []string{"SharedArgs", "LateStore", "AliasArgs", "PointerArg", "HelperArg", "DynamicWidth", "Repeated"} {
+	for _, name := range []string{"SharedArgs", "LateStore", "AliasArgs", "PointerArg", "HelperAliasArgs", "HelperPointerArg", "DynamicWidth", "Repeated"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "assert.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
@@ -27,4 +28,19 @@ func TestFixedAssertionSSA(t *testing.T) {
 		t.Fatal(err)
 	}
 	compareFixedStudy(t, dir, "assert", code)
+}
+
+func TestFixedHelperAssertionsSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/fixed"
+	pkg := studyPackage(t, dir)
+	for _, tc := range []struct{ name, message string }{
+		{"HelperArg", "inside helper"},
+		{"HelperValues", "n=3 prior=7 ready=true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code := fixedWithModel(t, pkg.Func(tc.name))
+			code = fmt.Appendf(code, "const messageSSA = %q\n", tc.message)
+			compareFixedStudy(t, dir, "asserthelper", code)
+		})
+	}
 }

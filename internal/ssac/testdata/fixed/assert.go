@@ -66,3 +66,41 @@ func Repeated(s *st.Scenario) {
 		}
 	})
 }
+
+// Both calls use the same variadic backing in the original helper.
+// The second expansion must use its own parameter and saved load.
+func HelperValues(s *st.Scenario) {
+	var data [2]int
+	s.Go("worker", func(a *st.Actor) {
+		data[1] = 7
+		assertValues(a, 0, &data[1])
+		assertValues(a, 3, &data[1])
+	})
+}
+
+func assertValues[T ~int](a *st.Actor, n T, p *int) {
+	if n != 0 {
+		a.Fatalf("n=%d prior=%d ready=%t", n, *p, a.Step("report"))
+	}
+}
+
+func HelperAliasArgs(s *st.Scenario) {
+	s.Go("worker", func(a *st.Actor) { assertAlias(a) })
+}
+
+func assertAlias(a *st.Actor) {
+	args := []any{1}
+	if a.Step("alias") {
+		a.Fatal(args...)
+	}
+	a.Fatal(args...)
+}
+
+func HelperPointerArg(s *st.Scenario) {
+	s.Go("worker", func(a *st.Actor) { assertPointer(a) })
+}
+
+func assertPointer(a *st.Actor) {
+	var n int
+	a.Fatal(&n)
+}

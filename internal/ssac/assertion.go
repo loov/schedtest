@@ -28,10 +28,9 @@ func (e *emitter) planActorCalls(b *body) {
 		if !ok {
 			continue
 		}
-		if e.planFormat(b, call) {
+		if b.assertions[call] != nil || e.planFormat(b, call) {
 			continue
 		}
-		var a assertion
 		switch {
 		case b.actorMethod(call, "Index"):
 			if b.index == nil {
@@ -39,22 +38,59 @@ func (e *emitter) planActorCalls(b *body) {
 			}
 			b.index[call] = true
 			continue
-		case b.actorMethod(call, "Fatal"):
-		case b.actorMethod(call, "Fatalf"):
-			a.format, ok = call.Call.Args[1].(*ssa.Const)
-			if !ok || !simpleFormat(constant.StringVal(a.format.Value)) {
-				fail(b.fn, call, "need a bounded constant assertion format")
-			}
-		default:
-			continue
+		case b.actorMethod(call, "Fatal"), b.actorMethod(call, "Fatalf"):
+			e.bindAssertion(b, call, e.assertionArgs(b, call))
 		}
-		if b.assertions == nil {
-			b.assertions = map[ssa.Instruction]*assertion{}
-		}
-		a.args, _ = e.formatArgs(b, call, false)
-		b.assertions[call] = &a
-		e.assertions = true
 	}
+}
+
+func (e *emitter) assertionArgs(b *body, call *ssa.Call) *assertion {
+	a := new(assertion)
+	if method(call, call.Call.Args[0], "Fatalf") {
+		format, ok := call.Call.Args[1].(*ssa.Const)
+		if !ok || !simpleFormat(constant.StringVal(format.Value)) {
+			fail(b.fn, call, "need a bounded constant assertion format")
+		}
+		a.format = format
+	}
+	a.args, _ = e.formatArgs(b, call, false)
+	return a
+}
+
+func (e *emitter) bindAssertion(b *body, call *ssa.Call, a *assertion) {
+	if b.assertions == nil {
+		b.assertions = map[ssa.Instruction]*assertion{}
+	}
+	b.assertions[call] = a
+	e.assertions = true
+}
+
+// Inspect the original use lists before the helper's instructions are
+// cloned. Only the variadic backing and boxes disappear. Each call
+// still evaluates the operands in place, including intervening pauses.
+func (p *expansion) helperLiterals(g *invocation, args map[ssa.Value]ssa.Value) (map[*ssa.Call]*assertion, map[ssa.Instruction]bool) {
+	omit := p.choiceLiterals(g.blocks)
+	var calls map[*ssa.Call]*assertion
+	for _, block := range g.blocks {
+		for _, ins := range block.Instrs {
+			call, ok := ins.(*ssa.Call)
+			if !ok || len(call.Call.Args) == 0 {
+				continue
+			}
+			v := call.Call.Args[0]
+			if !p.actors[args[v]] || !method(call, v, "Fatal") && !method(call, v, "Fatalf") {
+				continue
+			}
+			if omit == nil {
+				omit = make(map[ssa.Instruction]bool)
+			}
+			if calls == nil {
+				calls = make(map[*ssa.Call]*assertion)
+			}
+			calls[call] = p.e.assertionArgs(&body{fn: call.Parent(), omit: omit}, call)
+		}
+	}
+	return calls, omit
 }
 
 // Exclude dynamic widths, repeated operand indices and large fields.
@@ -159,7 +195,7 @@ func AssertionPrefix(fn *ssa.Function, at token.Pos) string {
 }
 
 func (e *emitter) emitAssertion(b *body, call *ssa.Call, a *assertion, arg func(ssa.Value) string) {
-	prefix := AssertionPrefix(b.fn, call.Pos())
+	prefix := AssertionPrefix(call.Parent(), call.Pos())
 	var args []string
 	for _, v := range a.args {
 		// Preserve the concrete type when a constant becomes an interface.

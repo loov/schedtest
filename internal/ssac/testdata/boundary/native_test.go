@@ -243,3 +243,26 @@ func TestCaseNativeHelpers(t *testing.T) {
 		}
 	})
 }
+
+func nativeAssert(a *st.Actor, n int) int {
+	a.Step("ready")
+	if n == 1 {
+		a.Fatalf("chosen %d", n)
+	}
+	return n
+}
+
+func TestCaseNativeHelperAssertion(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		m, err := st.Compile(func(s *st.Scenario) {
+			s.Go("worker", func(a *st.Actor) { nativeAssert(a, a.Choose("pick", 2)) })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(st.Options{})
+		if r, err := m.ReplayNative(t, f); err != nil || !r.Reproduced || r.Schedule != "0,0.1,0" {
+			t.Fatal(r, err, f)
+		}
+	})
+}
