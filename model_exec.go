@@ -947,12 +947,20 @@ func (frameOps) Go(v *Executor, f *frame, i *ssa.Go) bool {
 }
 
 func (frameOps) Call(v *Executor, f *frame, i *ssa.Call) bool {
+	stop, _ := (frameOps{}).CallNext(v, f, i)
+	return stop
+}
+
+// CallNext reports whether the actor stopped and whether a generated
+// block can continue at the next instruction. A running actor can still
+// have changed frames or entered a callback.
+func (frameOps) CallNext(v *Executor, f *frame, i *ssa.Call) (stop, next bool) {
 	op := &f.ops[f.pc]
 	switch op.bound {
 	case sliceLength:
 		f.regs[op.dst] = v.Len(f.operand(op.x))
 		f.pc++
-		return false
+		return false, true
 	case callFunc, modeled, labeledChoice:
 		var args words
 		n := len(i.Call.Args)
@@ -972,12 +980,12 @@ func (frameOps) Call(v *Executor, f *frame, i *ssa.Call) bool {
 			// Resolve replacements at the call. A recursive callee can
 			// still be under construction when we bind its caller.
 			v.push(v.function(i.Call.Value.(*ssa.Function)), nil, args[:n])
-			return false
+			return false, false
 		}
 		x, out := v.operate(op.op, op.gap, &i.Call, args)
-		return v.finish(f, x, out)
+		return v.finish(f, x, out), out == finished
 	default:
-		return v.call(i)
+		return v.call(i), false
 	}
 }
 

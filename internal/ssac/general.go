@@ -196,8 +196,15 @@ func (s FrameShape) Emit(w io.Writer) {
 			continue
 		}
 		fmt.Fprintf(w, "case %d:if v.SSAEnter(i%d){return true}\n", j, j)
+		next := j+1 < len(s) && s[j+1] != emptyOp && s[j+1] != phiOp
 		switch op {
-		case opJump, opIf, opGo, opCall, opRunDefers, opReturn, opPanic, channelOp:
+		case opCall:
+			if next {
+				fmt.Fprintf(w, "if stop,next:=(st.SSAOps{}).CallNext(v,f,i%d);!next{return stop}\n", j)
+				break
+			}
+			fallthrough
+		case opJump, opIf, opGo, opRunDefers, opReturn, opPanic, channelOp:
 			fmt.Fprintf(w, "return st.SSAOps{}.%s(v,f,i%d)\n", frameMethods[op], j)
 			continue
 		case opMapUpdate, opStore, opDefer, OperandCheckOp:
@@ -205,7 +212,7 @@ func (s FrameShape) Emit(w io.Writer) {
 		default:
 			fmt.Fprintf(w, "f.SSAAssign(o%d,st.SSAOps{}.%s(v,i%d,o%d))\n", j, frameMethods[op], j, j)
 		}
-		if j+1 < len(s) && s[j+1] != emptyOp && s[j+1] != phiOp {
+		if next {
 			fmt.Fprintln(w, "fallthrough")
 		} else {
 			fmt.Fprintln(w, "return false")

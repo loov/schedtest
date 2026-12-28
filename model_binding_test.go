@@ -115,3 +115,30 @@ func TestFrameLiterals(t *testing.T) {
 		t.Fatal("register or literal changed")
 	}
 }
+
+// A running actor may have entered a callback or spawned another actor.
+// Only an ordinary result can go straight to the next instruction.
+func TestFrameCallNext(t *testing.T) {
+	for _, tc := range []struct {
+		out        outcome
+		mode       mode
+		stop, next bool
+		pc         int
+	}{
+		{finished, inActor, false, true, 1},
+		{entered, inActor, false, false, 0},
+		{stopped, inActor, true, false, 0},
+		{spawned, inActor, true, false, 1},
+		{spawned, inSetup, false, false, 1},
+	} {
+		op := &intrinsic{run: func(*Executor, behavior, *ssa.CallCommon, words) (int64, outcome) {
+			return 37, tc.out
+		}}
+		v := &Executor{mode: tc.mode, t: new(thread)}
+		f := &frame{function: &function{ops: []operands{{bound: modeled, op: op}}}, regs: []int64{0}}
+		stop, next := (frameOps{}).CallNext(v, f, new(ssa.Call))
+		if stop != tc.stop || next != tc.next || f.pc != tc.pc || f.regs[0] != int64(37*tc.pc) {
+			t.Errorf("%+v: got stop %v next %v pc %d result %d", tc, stop, next, f.pc, f.regs[0])
+		}
+	}
+}
