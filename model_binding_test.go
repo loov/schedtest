@@ -82,3 +82,36 @@ func TestFrameCallBinding(t *testing.T) {
 		})
 	}
 }
+
+// A literal index is the complement of its table slot. Reusing an
+// earlier word must survive later appends and a failed second operand.
+func TestFrameLiterals(t *testing.T) {
+	f := &function{ops: make([]operands, 1)}
+	input := func(n int64) int32 {
+		slot, ok := f.frameInput(ssa.NewConst(constant.MakeInt64(n), types.Typ[types.Int64]))
+		if !ok || slot >= 0 {
+			t.Fatal(n, slot, ok)
+		}
+		return slot
+	}
+	zero, one := input(0), input(1)
+	for n := int64(2); n < 20; n++ {
+		input(n)
+	}
+	if input(0) != zero || input(1) != one {
+		t.Fatal("duplicated common literals")
+	}
+	c := ssa.NewConst(constant.MakeBool(true), types.Typ[types.Bool])
+	if slot, ok := f.frameInput(c); !ok || slot != one {
+		t.Fatal("did not share the encoded word")
+	}
+	text := ssa.NewConst(constant.MakeString("late"), types.Typ[types.String])
+	call := &ssa.Call{Call: ssa.CallCommon{Value: new(ssa.Function), Args: []ssa.Value{c, text}}}
+	if f.bindInputs(0, call) || len(f.literals) != 20 {
+		t.Fatal("failed binding changed literals", f.literals)
+	}
+	active := frame{function: f, regs: []int64{42}}
+	if active.operand(0) != 42 || active.operand(zero) != 0 || active.operand(one) != 1 {
+		t.Fatal("register or literal changed")
+	}
+}

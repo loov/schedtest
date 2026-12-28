@@ -356,6 +356,12 @@ func (f *function) frameInput(x ssa.Value) (int32, bool) {
 	default:
 		return 0, false
 	}
+	// Loop bounds, field values and indexes often reuse the same
+	// words. Limit the scan so a long list of distinct constants
+	// still takes linear time to bind.
+	if i := slices.Index(f.literals[:min(8, len(f.literals))], word); i >= 0 {
+		return ^int32(i), true
+	}
 	f.literals = append(f.literals, word)
 	return -int32(len(f.literals)), true
 }
