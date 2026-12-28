@@ -1,0 +1,15 @@
+package schedtest
+
+import "testing"
+
+func TestStudyDeferPanic(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	pkg := studyPackage(t, dir)
+	fn := pkg.Func("DeferPanic")
+	t.Run("inline", func(t *testing.T) {
+		compareFixedStudy(t, dir, "deferpanic", fixedWithModel(t, fn))
+	})
+	t.Run("frame", func(t *testing.T) {
+		compareFixedStudy(t, dir, "deferpanic", frameCode(t, fn, pkg.Func("deferredExit")))
+	})
+}
