@@ -182,6 +182,8 @@ func (e *emitter) dispatch(collection uint64) {
 				e.offerMutex(b, g, op)
 			} else if g.comm != nil {
 				e.line("case %d:return channelOfferSSA(s,id)", g.pc)
+			} else if g.table != nil {
+				e.line("case %d:return %q,int(%s.n)", g.pc, g.label, b.optionRegister(g))
 			} else if g.choices != nil {
 				e.line("case %d:return %q,s.%s.Choices", g.pc, g.label, b.actorFrame())
 			} else {

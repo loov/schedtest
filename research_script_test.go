@@ -8,12 +8,12 @@ import (
 func TestFixedScriptSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/progress"
 	t.Run("Boundary", func(t *testing.T) {
-		studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(Script|Labels|ModelWitnesses|Changes|ModelChoices)$", ".")
+		studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(Script|Labels|ModelWitnesses|Changes|ModelChoices|ModelDynamicChoices)$", ".")
 	})
 	t.Run("NamedChoices", func(t *testing.T) {
 		guardBoundary(t, map[string]string{})
-		out := studyRun(t, dir, "go", "test", "-count=1", "-v", "-run", "^TestNamedChoices$", ".")
-		if !strings.Contains(out, "schedtest: compiled SSA runner") {
+		out := studyRun(t, dir, "go", "test", "-count=1", "-v", "-run", "^Test(NamedChoices|DynamicChoices)$", ".")
+		if strings.Count(out, "schedtest: compiled SSA runner") != 2 {
 			t.Fatal(out)
 		}
 	})
@@ -21,9 +21,23 @@ func TestFixedScriptSSA(t *testing.T) {
 	t.Run("NamedRows", func(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("namedRows"), 6, 7, 4, 4)
 	})
-	for _, name := range []string{"mutableNames", "computedNames", "emptyNames", "partialNames"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "names_test.go:") {
+	t.Run("DynamicOptions", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("dynamicOptions"), 5, 8, 5, 5)
+	})
+	t.Run("SnapshotOptions", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("snapshotOptions"), 4, 7, 4, 4)
+	})
+	t.Run("HelperOptions", func(t *testing.T) {
+		fn := pkg.Func("helperOptions")
+		checkStudyGraph(t, dir, fn, frameCode(t, fn, pkg.Func("pick")), 4, 5, 2, 2, 0)
+	})
+	for _, tc := range []struct{ name, file string }{
+		{"emptyNames", "names_test.go"},
+		{"maybeEmpty", "options_test.go"},
+		{"manyNames", "options_test.go"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(tc.name)); err == nil || !strings.Contains(err.Error(), tc.file+":") {
 				t.Fatal(err)
 			}
 		})

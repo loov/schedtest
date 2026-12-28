@@ -112,58 +112,67 @@ func simpleFormat(format string) bool {
 }
 
 func (b *body) privateArgs(operand ssa.Value, use ssa.Instruction, call *ssa.Call) []*ssa.Store {
-	return literalArgs(operand, use, call, b.omit, "need private formatting arguments")
-}
-
-// Recover a full slice with a private backing and one consuming
-// instruction. This covers both variadic operands and a format
-// loaded from a literal slice.
-func literalArgs(operand ssa.Value, use ssa.Instruction, call *ssa.Call, omit map[ssa.Instruction]bool, reason string) []*ssa.Store {
 	if c, ok := operand.(*ssa.Const); ok && c.IsNil() {
 		return nil
 	}
-	reject := func() { fail(call.Parent(), call, reason) }
+	view, stores := literalArgs(operand, use)
+	if view == nil {
+		fail(call.Parent(), call, "need private formatting arguments")
+	}
+	omitLiteral(view, stores, b.omit)
+	return stores
+}
+
+// Recover a full slice with a private backing and one consuming
+// instruction. Leave it intact until the caller has also checked
+// the stored values and decided to omit the literal.
+func literalArgs(operand ssa.Value, use ssa.Instruction) (*ssa.Slice, []*ssa.Store) {
 	view, ok := operand.(*ssa.Slice)
 	if !ok || view.Low != nil || view.High != nil || view.Max != nil || onlyUser(view) != use {
-		reject()
+		return nil, nil
 	}
 	alloc, ok := view.X.(*ssa.Alloc)
 	if !ok {
-		reject()
+		return nil, nil
 	}
 	array, ok := alloc.Type().(*types.Pointer).Elem().(*types.Array)
 	if !ok || array.Len() > 256 {
-		reject()
+		return nil, nil
 	}
 	args := make([]*ssa.Store, array.Len())
 	// Every element must have exactly one store that dominates the
 	// call. No other access to the array or its elements is allowed.
-	omit[alloc], omit[view] = true, true
 	for _, ref := range *alloc.Referrers() {
 		if _, debug := ref.(*ssa.DebugRef); debug || ref == view {
 			continue
 		}
 		addr, ok := ref.(*ssa.IndexAddr)
 		if !ok {
-			reject()
+			return nil, nil
 		}
 		i, ok := staticIndex(addr.Index)
 		if !ok || i >= len(args) || args[i] != nil {
-			reject()
+			return nil, nil
 		}
 		store, ok := onlyUser(addr).(*ssa.Store)
 		if !ok || store.Addr != addr || !before(store, use) {
-			reject()
+			return nil, nil
 		}
 		args[i] = store
-		omit[addr], omit[store] = true, true
 	}
 	for _, v := range args {
 		if v == nil {
-			reject()
+			return nil, nil
 		}
 	}
-	return args
+	return view, args
+}
+
+func omitLiteral(view *ssa.Slice, stores []*ssa.Store, omit map[ssa.Instruction]bool) {
+	omit[view.X.(*ssa.Alloc)], omit[view] = true, true
+	for _, store := range stores {
+		omit[store.Addr.(*ssa.IndexAddr)], omit[store] = true, true
+	}
 }
 
 func before(x, y ssa.Instruction) bool {

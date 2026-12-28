@@ -577,6 +577,7 @@ type gate struct {
 	variants    int
 	choices     ssa.Value
 	options     []string
+	table       ssa.Value
 	live        []ssa.Value
 	slots       []ssa.Value // nil entries use the explicit caller frame
 	arrays      []int
@@ -644,11 +645,7 @@ func (e *emitter) planBody(b *body) {
 					}
 					g.label, g.variants = constant.StringVal(label.Value), 1
 					if named {
-						g.options = b.named[x.Call.Args[2]]
-						g.variants = len(g.options)
-						if g.variants == 0 {
-							fail(fn, x, "missing choice names")
-						}
+						e.planChoice(b, l, &g, x)
 					} else if len(x.Call.Args) == 3 {
 						n := x.Call.Args[2]
 						if _, ok := n.(*ssa.Const); ok {

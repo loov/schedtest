@@ -3,6 +3,7 @@ package ssac
 import (
 	"go/constant"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -17,6 +18,7 @@ func (b *body) choiceLiterals(blocks []*ssa.BasicBlock) map[ssa.Instruction]bool
 	}
 	var omit map[ssa.Instruction]bool
 	for _, block := range blocks {
+	calls:
 		for _, ins := range block.Instrs {
 			call, ok := ins.(*ssa.Call)
 			if !ok || len(call.Call.Args) != 3 {
@@ -30,19 +32,19 @@ func (b *body) choiceLiterals(blocks []*ssa.BasicBlock) map[ssa.Instruction]bool
 				omit = make(map[ssa.Instruction]bool)
 			}
 			v := call.Call.Args[2]
-			const reason = "need a nonempty private literal of constant choice names"
-			stores := literalArgs(v, call, call, omit, reason)
+			view, stores := literalArgs(v, call)
 			if len(stores) == 0 {
-				fail(call.Parent(), call, reason)
+				continue
 			}
 			names := make([]string, len(stores))
 			for i, store := range stores {
 				c, ok := store.Val.(*ssa.Const)
 				if !ok || c.Value == nil || c.Value.Kind() != constant.String {
-					fail(call.Parent(), call, reason)
+					continue calls
 				}
 				names[i] = constant.StringVal(c.Value)
 			}
+			omitLiteral(view, stores, omit)
 			if b.named == nil {
 				b.named = make(map[ssa.Value][]string)
 			}
@@ -62,13 +64,68 @@ func (b *body) choiceBound(c *ssa.Call) int {
 	return 0
 }
 
+// A dynamic table belongs to the suspended call even when the actor
+// never uses it again. Keep its evaluated slice and backing in the
+// ordinary live registers so each saved state resolves its own names.
+func (e *emitter) planChoice(b *body, l *layout, g *gate, call *ssa.Call) {
+	v := call.Call.Args[2]
+	g.options = b.named[v]
+	g.variants = len(g.options)
+	if g.variants != 0 {
+		return
+	}
+	r := l.refs[v]
+	if len(r.slots) == 0 || r.length > 256 || e.movable(r) || b.own != nil || b.stack != nil {
+		fail(b.fn, call, "need a bounded choice table with fixed backing slots")
+	}
+	budget := 32
+	tables := []ssa.Value{v}
+	if phi, ok := v.(*ssa.Phi); ok {
+		tables = phi.Edges
+	}
+	for _, table := range tables {
+		if e.minLength(b, table, &budget) < 1 {
+			fail(b.fn, call, "need a nonempty choice table")
+		}
+	}
+	b.live[call][v] = true
+	g.table = v
+}
+
+func (b *body) optionRegister(g gate) string {
+	name := "s." + b.actorFrame() + "."
+	i := slices.Index(g.live, g.table)
+	if i < 0 {
+		fail(b.fn, g.at, "missing suspended choice table")
+	}
+	if g.slots[i] == nil {
+		name += "Caller."
+	}
+	return name + b.names[g.table]
+}
+
+func (e *emitter) emitChoiceTable(b *body, g gate) {
+	e.line("case %d: v:=%s; switch v.addr.base{", g.pc, b.optionRegister(g))
+	for _, id := range b.layout.refs[g.table].slots {
+		a := b.layout.array(id)
+		if id >= b.layout.shared {
+			a = "s." + b.actorFrame() + "." + a
+		}
+		e.line("case %d:return %s[v.addr.off:v.addr.off+v.n]", id, a)
+	}
+	e.line(`default: panic("invalid saved choice backing")}`)
+}
+
 // Script resolution needs names only at a suspended named choice.
 // Neither labels nor variant counts uniquely identify that call.
 func (e *emitter) bindChoices() {
+	dynamic := false
 	n := 0
 	for _, b := range e.groups {
 		for _, g := range b.gates {
-			if len(g.options) != 0 {
+			if g.table != nil {
+				dynamic = true
+			} else if len(g.options) != 0 {
 				if n == 0 {
 					e.line("optionsSSA:=[...][]string{")
 				}
@@ -77,19 +134,22 @@ func (e *emitter) bindChoices() {
 			}
 		}
 	}
-	if n == 0 {
+	if n > 0 {
+		e.line("}")
+	} else if !dynamic {
 		return
 	}
-	e.line("}")
 	e.line("st.BindSSAChoices(&m,func(s worldSSA,id int)[]string{")
 	n = 0
 	e.byGroup("id", func(b *body) {
-		if len(b.named) == 0 {
+		if len(b.named) == 0 && !dynamic {
 			return
 		}
 		e.line("switch s.%s.PC{", b.actorFrame())
 		for _, g := range b.gates {
-			if len(g.options) != 0 {
+			if g.table != nil {
+				e.emitChoiceTable(b, g)
+			} else if len(g.options) != 0 {
 				e.line("case %d:return optionsSSA[%d]", g.pc, n)
 				n++
 			}
