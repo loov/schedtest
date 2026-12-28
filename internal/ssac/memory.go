@@ -3,6 +3,7 @@ package ssac
 import (
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -43,7 +44,7 @@ func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
 					continue
 				}
 			case *ssa.IndexAddr:
-				if _, ok := staticIndex(x.Index); ok {
+				if scalar(x.Type().(*types.Pointer).Elem()) {
 					continue
 				}
 			case *ssa.UnOp:
@@ -106,11 +107,12 @@ func (e *emitter) planMemory() {
 			fail(e.root, nil, "SharedMemory needs captured scalars, scalar arrays, scalar maps, Mutex or WaitGroup")
 		}
 	}
-	words := map[memoryWord]int{}
+	words := map[memoryWord]int64{}
+	var next int64
 	seen := map[*ssa.Function]bool{}
 	for _, b := range e.groups {
 		e.memoryBody(b.fn, seen)
-		b.memory = map[ssa.Instruction]int{}
+		b.memory = map[ssa.Instruction]memoryAccess{}
 		for _, ins := range b.code {
 			var addr ssa.Value
 			switch x := ins.(type) {
@@ -139,10 +141,16 @@ func (e *emitter) planMemory() {
 			if !ok {
 				fail(b.fn, ins, "SharedMemory needs a captured scalar or fixed element address")
 			}
+			element, _ := addr.(*ssa.IndexAddr)
 			if _, ok := words[word]; !ok {
-				words[word] = len(words)
+				words[word] = next
+				if element != nil {
+					next += e.types[word.field].(*types.Array).Len()
+				} else {
+					next++
+				}
 			}
-			b.memory[ins] = words[word]
+			b.memory[ins] = memoryAccess{base: words[word], element: element}
 		}
 	}
 	if len(words) == 0 {
@@ -156,7 +164,15 @@ func (e *emitter) planMemory() {
 type memoryWord struct {
 	header *viewCell
 	table  *ssa.Alloc
-	cell   scalarCell
+	field  int
+}
+
+// Assign each backing a disjoint range. Its saved element address
+// already includes the slice offset and the evaluated index, even
+// when another actor has since changed the index variable.
+type memoryAccess struct {
+	base    int64
+	element *ssa.IndexAddr
 }
 
 func (e *emitter) memoryAddress(b *body, addr ssa.Value) (memoryWord, bool) {
@@ -166,7 +182,7 @@ func (e *emitter) memoryAddress(b *body, addr ssa.Value) (memoryWord, bool) {
 		return memoryWord{table: cell}, true
 	}
 	if id, ok := b.captures[addr]; ok && scalar(e.types[id]) {
-		return memoryWord{cell: scalarCell{field: id}}, true
+		return memoryWord{field: id}, true
 	}
 	view := func(v ssa.Value) *viewCell {
 		r := b.views[v]
@@ -179,25 +195,39 @@ func (e *emitter) memoryAddress(b *body, addr ssa.Value) (memoryWord, bool) {
 		return memoryWord{header: r}, true
 	}
 	if x, ok := addr.(*ssa.IndexAddr); ok {
+		if id, ok := b.captures[x.X]; ok {
+			if a, ok := e.types[id].(*types.Array); ok && scalar(a.Elem()) {
+				return memoryWord{field: id}, true
+			}
+		}
 		if load, ok := x.X.(*ssa.UnOp); ok && load.Op == token.MUL {
-			r := view(load.X)
-			if i, ok := staticIndex(x.Index); ok && r != nil && i < r.high-r.low {
-				return memoryWord{cell: scalarCell{field: r.field, offset: r.low + i}}, true
+			if r := view(load.X); r != nil {
+				return memoryWord{field: r.field}, true
 			}
 		}
 	}
 	return memoryWord{}, false
 }
 
-// Save only the PC during search. The replay callback identifies the
-// accessed word even when two writes stored the same value.
+// Read the PC and, for array accesses, the address kept for resume.
+// The replay callback identifies the word even on equal writes.
 func (e *emitter) bindMemoryHistory() {
 	e.line("st.BindSSAMemoryHistory(&m,func(s *worldSSA,id int)(int64,string){")
 	e.byGroup("id", func(b *body) {
 		e.line("switch s.%s.PC{", b.actorFrame())
 		for _, g := range b.gates[1:] {
-			if field, ok := b.memory[g.at]; ok {
-				e.line("case %d:return %d,%q", g.pc, field, g.label)
+			access, ok := b.memory[g.at]
+			if !ok {
+				continue
+			}
+			if x := access.element; x != nil {
+				i := slices.Index(g.live, ssa.Value(x))
+				if i < 0 || g.slots[i] != x {
+					fail(b.fn, g.at, "missing suspended element address")
+				}
+				e.line("case %d:return %d+int64(s.%s.%s.off),%q", g.pc, access.base, b.actorFrame(), b.names[x], g.label)
+			} else {
+				e.line("case %d:return %d,%q", g.pc, access.base, g.label)
 			}
 		}
 		e.line("}")

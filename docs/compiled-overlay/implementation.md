@@ -136,7 +136,7 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, 122 guarded invocations and eleven reference runs, including lost updates | Check shared memory with dynamic indices and mutable slice headers |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, 122 guarded invocations and eleven reference runs, including lost updates | Check shared memory with mutable slice headers |
 | [Calls](calls.md#explicit-caller-frames) | Recovered scalars, nil interfaces, checked recovery and conditional actor cleanup | Support repeated registrations and reading runtime error values |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Dynamic choice tables, replay and checks on executed predicate operations | Compile TestNamedScript with input-dependent actor registration, spawn and timers |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, terminal outcomes and replay differences for channels and the row buffer | Time equivalent searches on an idle machine and report different workloads separately |
@@ -363,9 +363,9 @@ and resumable callbacks. Each step must retain the ordinary schedule
 when fine-grained scheduling is disabled.
 
 1. **Memory and synchronization.** The [compiled memory tests](boundary.md#shared-memory)
-   cover captured scalars, helper aliases and constant indices into
-   overlapping slices, including synchronization history. Extend
-   scheduling to dynamic indices and mutable descriptors. Keep stack
+   cover captured scalars, helper aliases and runtime indices into
+   arrays and overlapping slices, including synchronization history.
+   Extend scheduling to mutable descriptors. Keep stack
    accesses local. Cover arrays of locks,
    `RWMutex.RLocker`, `sync.Locker` dispatch, condition release and
    reacquisition, `Once` variants, wait-group reuse and atomic pointers

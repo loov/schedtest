@@ -68,7 +68,7 @@ func LocalCapture(s *st.Scenario) {
 				t.Fatal(err)
 			}
 			_, err = emitFixed(fn, &a)
-			if name == "ScalarAlias" {
+			if name == "ScalarAlias" || name == "DynamicIndex" {
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -97,8 +97,15 @@ func TestStudyProtectedMemory(t *testing.T) {
 
 func TestStudySharedMemoryAliases(t *testing.T) {
 	guardBoundary(t, map[string]string{})
-	out, err := testBoundary(t, "-run", "^TestShared(Aliases|LockHistory)$", ".")
+	out, err := testBoundary(t, "-run", "^TestShared(Aliases|IndexBounds|LockHistory)$", ".")
 	if err != nil {
 		t.Fatal(err, out)
 	}
+}
+
+func TestStudySharedMemoryIndex(t *testing.T) {
+	const dir = "internal/ssac/testdata/indexmem"
+	pkg := studyPackage(t, dir)
+	checkSharedLoop(t, dir, pkg.Func("Chosen"), 52, 87, 38, 252)
+	checkSharedLoop(t, dir, pkg.Func("Changed"), 36, 54, 21, 70)
 }

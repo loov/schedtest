@@ -499,10 +499,12 @@ The [compiler](../../internal/ssac/memory.go) parks before reading
 or writing a captured scalar, including one passed to a helper by
 address. A paused store keeps its evaluated operand. Local stack
 accesses stay in the current step. Reading an immutable captured
-slice header and accessing an element at a constant index introduce
-separate pauses. A [captured map](maps.md#capacity-and-dependencies)
+slice header and accessing an element introduce separate pauses.
+A [runtime index](../../internal/ssac/testdata/indexmem/program.go)
+can select an element in a scalar array or slice. The paused store
+keeps the original address even if a peer changes the index. A [captured map](maps.md#capacity-and-dependencies)
 also pauses on the variable load. An actor can use direct mutex and
-wait group operations. Dynamic indices, mutable headers, case inputs and native
+wait group operations. Mutable headers, case inputs and native
 replay of implicit memory steps remain open.
 
 The [graph tests](../../research_memory_test.go) compare every prefix

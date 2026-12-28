@@ -105,7 +105,7 @@ type body struct {
 	comm        map[ssa.Instruction]*communication
 	builtins    map[ssa.Instruction]*channel
 	closeGate   ssa.Instruction
-	memory      map[ssa.Instruction]int
+	memory      map[ssa.Instruction]memoryAccess
 	atomic      map[ssa.Instruction]*atomicOp
 	mutex       map[ssa.Instruction]*mutexOp
 	unlockGaps  bool
