@@ -480,9 +480,8 @@ func init() {
 		"schedtest.Actor.Choose": {run: func(v *Executor, _ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
 			return v.choose(a[0], a[1], a[2])
 		}, use: invisible | comparesNone, gap: noGap, in: modes(parks, parks, parks, parks, parks)},
-		"schedtest.Actor.ChooseNamed": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
-			_, n, _, _ := v.slice(c.Args[2])
-			return v.choose(a[0], a[1], n)
+		"schedtest.Actor.ChooseNamed": {run: func(v *Executor, _ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
+			return v.choose(a[0], a[1], v.Len(a[2]))
 		}, use: writesNone | invisible | comparesNone, gap: noGap, in: modes(parks, parks, parks, parks, parks)},
 	}
 	for _, functions := range []map[string]wordFunc{stringFunctions, bitFunctions, floatFunctions} {

@@ -62,6 +62,10 @@ func TestFrameCallBinding(t *testing.T) {
 		{"wide", fn, []ssa.Value{arg, one, arg}, nil, slow},
 		{"interned", fn, []ssa.Value{one, text}, nil, slow},
 		{"operation", fn, []ssa.Value{arg}, intrinsics["sync.Mutex.Lock"], modeled},
+		{"step", fn, []ssa.Value{arg, text}, intrinsics["schedtest.Actor.Step"], labeledChoice},
+		{"count", fn, []ssa.Value{arg, text, one}, intrinsics["schedtest.Actor.Choose"], labeledChoice},
+		{"names", fn, []ssa.Value{arg, text, arg}, intrinsics["schedtest.Actor.ChooseNamed"], labeledChoice},
+		{"dynamic label", fn, []ssa.Value{arg, arg, one}, intrinsics["schedtest.Actor.Choose"], slow},
 		{"callee", arg, nil, intrinsics["context.cancel"], slow},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

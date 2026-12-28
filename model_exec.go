@@ -953,13 +953,19 @@ func (frameOps) Call(v *Executor, f *frame, i *ssa.Call) bool {
 		f.regs[op.dst] = v.Len(f.operand(op.x))
 		f.pc++
 		return false
-	case callFunc, modeled:
+	case callFunc, modeled, labeledChoice:
 		var args words
 		n := len(i.Call.Args)
 		if n > 0 {
 			args[0] = f.operand(op.x)
 		}
-		if n > 1 {
+		if op.bound == labeledChoice {
+			// A label on an unreachable path must not use the string budget.
+			args[1] = v.str(constant.StringVal(i.Call.Args[1].(*ssa.Const).Value))
+			if n == 3 {
+				args[2] = f.operand(op.y)
+			}
+		} else if n > 1 {
 			args[1] = f.operand(op.y)
 		}
 		if op.bound == callFunc {

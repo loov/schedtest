@@ -49,6 +49,9 @@ func framePaths(t *testing.T) {
 			cfg.Check(t, frameSlices, st.Options{})
 			cfg.Check(t, frameCalls, st.Options{})
 			cfg.Check(t, frameEdges, st.Options{})
+			if got := cfg.Check(t, frameLabels, st.Options{Exhaustive: true}); got.Runs != 4 {
+				t.Fatal("wrong number of choices", got)
+			}
 			m, err := cfg.Compile(frameSetup)
 			if err != nil {
 				t.Fatal(err)
@@ -263,6 +266,21 @@ func frameCalls(s *st.Scenario) {
 }
 
 func callFrameClosure(read func() int) int { return read() }
+
+// Each visit to the same call site has a different number of choices.
+// The dynamic step uses the name selected before it suspended.
+func frameLabels(s *st.Scenario) {
+	s.Go("labels", func(a *st.Actor) {
+		names := []string{"left", "right"}
+		for n := 1; n <= len(names); n++ {
+			i := a.ChooseNamed("name", names[:n])
+			a.Step(names[i])
+			if i >= n || a.Choose("index", n) >= n {
+				panic("stale choice count")
+			}
+		}
+	})
+}
 
 // The back edge swaps live registers. The incoming edge carries a
 // string literal and must still work when it can't bind all the moves.

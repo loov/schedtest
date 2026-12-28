@@ -44,6 +44,7 @@ const (
 	ret           // aux is 1 when x holds the result
 	arrayAddress  // x points to an array, aux indexes function.arrays
 	narrowInteger // integerOp with aux token|kind<<8 narrowed to the kind
+	labeledChoice // x is the actor, y the optional count or names
 )
 
 // arrayShape is the length and element width of an array reached through
@@ -191,8 +192,7 @@ type registerInput struct {
 
 // bindInputs resolves the operands used by a generated frame operation.
 // Read the registers anew on each visit, including after a suspension.
-// Leave functions, globals and constants that require boxing or interning
-// to eval at the original instruction.
+// Leave boxing and interning until the original instruction runs.
 func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
 	op := &f.ops[pc]
 	var bound opcode
@@ -201,6 +201,16 @@ func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
 	switch i := ins.(type) {
 	case *ssa.Call:
 		c := &i.Call
+		if op.op.chooses() && (len(c.Args) == 2 || len(c.Args) == 3) {
+			label, ok := c.Args[1].(*ssa.Const)
+			if ok && label.Value != nil && label.Value.Kind() == constant.String {
+				bound, x = labeledChoice, c.Args[0]
+				if len(c.Args) == 3 {
+					y = c.Args[2]
+				}
+				break
+			}
+		}
 		if len(c.Args) > 2 {
 			return false
 		}
