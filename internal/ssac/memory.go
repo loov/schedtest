@@ -168,5 +168,37 @@ func (e *emitter) bindMemoryHistory() {
 		}
 		e.line("}")
 	})
-	e.line(`return 0,""})`)
+	e.line(`return 0,""},`)
+	if len(e.mutexes) > 0 || len(e.waitBudget) > 0 {
+		e.memorySyncs()
+	}
+	e.line(")")
+}
+
+// A gate identifies Wait and Lock. A held mutex becoming free or
+// a monotonic counter decreasing identifies a release, including a
+// deferred one. An acquire and release can share a single step.
+func (e *emitter) memorySyncs() {
+	e.line("func(s,next *worldSSA,id int,note func(int,string)){")
+	e.byGroup("id", func(b *body) {
+		e.line("switch s.%s.PC{", b.actorFrame())
+		for _, g := range b.gates[1:] {
+			if op := b.wait[g.at]; op != nil && !op.done {
+				e.line(`case %d:note(%d,"wait")`, g.pc, op.field)
+			}
+			if op := b.mutex[g.at]; op != nil && !op.release {
+				e.line(`case %d:note(%d,"lock");if !next.W%d{note(%d,"unlock")}`, g.pc, op.field, op.field, op.field)
+			}
+		}
+		e.line("}")
+	})
+	for id, t := range e.types {
+		switch {
+		case isMutex(t):
+			e.line(`if s.W%d&&!next.W%d{note(%d,"unlock")}`, id, id, id)
+		case isWaitGroup(t):
+			e.line(`if s.W%d!=next.W%d{note(%d,"done")}`, id, id, id)
+		}
+	}
+	e.line("},")
 }

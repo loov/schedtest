@@ -94,26 +94,42 @@ func (m *Machine[S]) bindSSAChannelHistory(step func(*S, Choice) ssaChannelStep)
 // Replay into private tables so restoring a snapshot or retrying a
 // shorter schedule never reuses a previous writer. Keep the existing
 // wait graph for a path that ends blocked on a WaitGroup.
-func (m *Machine[S]) bindSSAMemoryHistory(access func(*S, int) (int64, string)) {
+func (m *Machine[S]) bindSSAMemoryHistory(access func(*S, int) (int64, string), syncs ...func(*S, *S, int, func(int, string))) {
 	initial, resume, waits := m.Initial, m.Resume, m.History
 	m.History = func(events []Event) []WaitEdge {
 		h := history{
 			eventHistory: newEventHistory(),
 			reads:        map[int]map[int64]int{}, writes: map[int64]int{},
 		}
+		// Locks and counters have their own field numbers. An unlock
+		// or Done may run after a scalar access in the same step.
+		last := map[int]int{}
+		note := func(field int, action string) {
+			h.after(last[field])
+			if action != "wait" {
+				last[field] = h.event.Step
+			}
+			if action == "lock" || action == "unlock" {
+				h.event.Sync = append(h.event.Sync, fmt.Sprintf("%s W%d", action, field))
+			}
+		}
 		s := initial
 		for i := range events {
 			c := events[i].Choice
 			h.begin(&events[i])
 			if addr, kind := access(&s, c.Actor); kind != "" {
-				h.memory(kind, addr, fmt.Sprintf("W%d", addr))
+				h.memory(kind, addr, fmt.Sprintf("word[%d]", addr))
 				if kind == "read" {
 					h.after(h.writes[addr])
 				} else {
 					h.writes[addr] = events[i].Step
 				}
 			}
-			s = resume(s, c)
+			next := resume(s, c)
+			for _, record := range syncs {
+				record(&s, &next, c.Actor, note)
+			}
+			s = next
 		}
 		if waits != nil {
 			return waits(events)

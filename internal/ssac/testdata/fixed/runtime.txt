@@ -85,6 +85,6 @@ func BindSSAWaitGroupHistory[S comparable](m *Machine[S], wait func(*S, int) (st
 	m.bindSSAWaitGroupHistory(wait)
 }
 
-func BindSSAMemoryHistory[S comparable](m *Machine[S], access func(*S, int) (int64, string)) {
-	m.bindSSAMemoryHistory(access)
+func BindSSAMemoryHistory[S comparable](m *Machine[S], access func(*S, int) (int64, string), syncs ...func(*S, *S, int, func(int, string))) {
+	m.bindSSAMemoryHistory(access, syncs...)
 }

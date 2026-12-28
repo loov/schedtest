@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,6 +28,21 @@ func TestCompare(t *testing.T) {
 		m, err := modelSSA(st.ModelConfig{SharedMemory: true, Mode: mode})
 		if err != nil {
 			t.Fatal(err)
+		}
+		// The scalar store ends with Done. The waiter must depend
+		// on that step even before its next step reads the count.
+		opts := st.Options{Schedule: "0,1,2,0,1,0,1,2,2"}
+		_, modelErr := m.Explore(opts)
+		_, compiledErr := f.Explore(opts)
+		want, wok := errors.AsType[*st.Failure](modelErr)
+		got, gok := errors.AsType[*st.Failure](compiledErr)
+		if !wok || !gok || len(got.Events) != 9 || len(want.Events) != 9 {
+			t.Fatal(mode, modelErr, compiledErr)
+		}
+		for i, event := range want.Events {
+			if !slices.Equal(event.Causes, got.Events[i].Causes) {
+				t.Fatal(mode, i+1, event.Causes, got.Events[i].Causes)
+			}
 		}
 		var passes, faults int
 		var walk func(st.ModelState, worldSSA, []st.Choice)

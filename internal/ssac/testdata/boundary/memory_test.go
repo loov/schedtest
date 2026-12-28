@@ -2,7 +2,9 @@ package boundary
 
 import (
 	"errors"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -49,6 +51,37 @@ func TestSharedAliases(t *testing.T) {
 					t.Fatal(mode, r, err)
 				}
 			}
+		}
+	})
+}
+
+// A deferred release follows the write in the same step. The peer can
+// then take and release the mutex in one step without changing its bit.
+func sharedLock(s *st.Scenario) {
+	var n int
+	var mu sync.Mutex
+	s.Go("left", func(*st.Actor) {
+		mu.Lock()
+		defer mu.Unlock()
+		n++
+	})
+	s.Go("right", func(*st.Actor) {
+		mu.Lock()
+		mu.Unlock()
+		panic("report lock")
+	})
+}
+
+func TestSharedLockHistory(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		m, err := (st.ModelConfig{SharedMemory: true}).Compile(sharedLock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(st.Options{Schedule: "0,0,1,0,0,1"})
+		f, ok := errors.AsType[*st.Failure](err)
+		if !ok || len(f.Events) != 6 || !slices.Equal(f.Events[4].Causes, []int{4, 2}) || !slices.Equal(f.Events[5].Causes, []int{3, 5}) {
+			t.Fatal(err)
 		}
 	})
 }
