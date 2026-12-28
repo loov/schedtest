@@ -1,12 +1,83 @@
 package main
 
 import (
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/command"
 )
+
+// A test can move to RunTest while other users of its constructor
+// still need the command's temporary plan. Compile both tests and
+// reuse the same SSA binary when replay targets just one package.
+func TestCompiledBoundaryOverlay(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "schedtest.exe")
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
+	module(t, "mixed", map[string]string{
+		"mixed_test.go": `package mixed
+
+import (
+	st "github.com/loov/schedtest"
+	"testing"
+)
+
+//schedtest:scenario
+func Set(s *st.Scenario) {
+	var x int
+	s.Go("set", func(a *st.Actor) { x = 1 })
+	s.Invariant(func() bool { return x == 0 })
+}
+func TestPlan(t *testing.T) { newSet().Test(t, st.Options{}) }
+func TestSSA(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) { st.Check(t, Set, st.Options{}) })
+}
+`,
+		"other/other_test.go": `package other
+import st "github.com/loov/schedtest"
+
+//schedtest:scenario
+func Other(s *st.Scenario) {
+	s.Go("other", func(a *st.Actor) { a.Step("start") })
+}
+var _ = newOther
+`,
+	})
+	fail := func(args ...string) string {
+		t.Helper()
+		out, err := exec.CommandContext(t.Context(), bin, args...).CombinedOutput()
+		if e, ok := errors.AsType[*exec.ExitError](err); !ok || e.ExitCode() != 1 {
+			t.Fatalf("%s: %v\n%s", args, err, out)
+		}
+		t.Logf("%s\n%s", args, out)
+		return string(out)
+	}
+	fail("explore", "-run", "TestPlan", "-out", "plan.json", ".")
+	if got := load(t, "plan.json"); got.Scheduling != command.Machine || got.Test != "TestPlan" {
+		t.Fatal(got)
+	}
+	fail("explore", "-run", "TestSSA", "./...")
+	want := load(t, "failure.json")
+	if want.Scheduling != command.Model || want.Test != "TestSSA" {
+		t.Fatal(want)
+	}
+	for _, mode := range []string{"replay", "minimize"} {
+		path := mode + ".json"
+		out := fail(mode, "-out", path, "failure.json")
+		if got := load(t, path); got != want {
+			t.Fatal(mode, got, want)
+		}
+		if !strings.Contains(out, "schedtest: reusing compiled tests") {
+			t.Errorf("%s rebuilt the package", mode)
+		}
+	}
+}
 
 // The CLI must receive the failure from the compiled child, even
 // though the parent consumed the request when it started.

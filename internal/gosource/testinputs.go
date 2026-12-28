@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+
+	"github.com/loov/schedtest/internal/command"
 )
 
 // TestInputs identifies the inputs to analysis and TestBinary. The
@@ -27,7 +29,25 @@ func (b Build) TestInputs(dir, tag string) ([32]byte, error) {
 	}
 	h := sha256.New()
 	flags := [2][]string{b.testFlags(env, ""), b.testFlags(env, tag)}
-	if err := json.NewEncoder(h).Encode([]any{runtime.Version(), runtime.GOROOT(), settings(), env, flags, overlay}); err != nil {
+	// Each command stages plans in a fresh directory. An exploration
+	// of ./... can also stage files outside this package's graph.
+	// Use go list below for the logical names and build IDs of both
+	// graphs. Keep the actual paths for go list and the test log.
+	keyFlags, keyOverlay := flags, overlay
+	if path := command.Current.Overlay; !Installed && path != "" {
+		for i, f := range flags {
+			keyFlags[i] = nil
+			for _, arg := range f {
+				if arg != "-overlay="+path {
+					keyFlags[i] = append(keyFlags[i], arg)
+				}
+			}
+		}
+		if _, override := flagValue(b.Flags, "overlay"); !override {
+			keyOverlay = nil
+		}
+	}
+	if err := json.NewEncoder(h).Encode([]any{runtime.Version(), runtime.GOROOT(), settings(), env, keyFlags, keyOverlay}); err != nil {
 		return zero, err
 	}
 	var lists [2][]byte
