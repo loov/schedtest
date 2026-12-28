@@ -29,6 +29,9 @@ func TestFixedMaps(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all) })
 	}
+	for _, name := range []string{"MissingRead", "MissingWrite"} {
+		t.Run(name, func(t *testing.T) { checkFaultArms(t, dir, pkg.Func(name), 1, "false") })
+	}
 	for _, name := range []string{"Rebound", "Unsupported", "NilWrite", "CheckWrite", "TooLarge", "Growing", "UnknownSize", "MapEscape", "ChangedOperand", "PausedOperand"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "maps.go:") {

@@ -324,3 +324,28 @@ func Totals(s *st.Scenario) {
 		}
 	})
 }
+
+func MissingRead(s *st.Scenario) {
+	data := []int{7}
+	m := map[int]*int{0: &data[0]}
+	s.Go("read", func(a *st.Actor) {
+		p := m[a.Choose("key", 2)]
+		a.Step("dereference")
+		if *p != 7 {
+			panic("stale value")
+		}
+	})
+}
+
+func MissingWrite(s *st.Scenario) {
+	data := []int{7}
+	m := map[int]*int{0: &data[0]}
+	s.Go("write", func(a *st.Actor) {
+		p := m[a.Choose("key", 2)]
+		a.Step("dereference")
+		*p = 9
+		if data[0] != 9 {
+			panic("stale address")
+		}
+	})
+}
