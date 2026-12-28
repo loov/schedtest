@@ -436,8 +436,10 @@ when fine-grained scheduling is disabled.
    The [barrier](../../examples/barrier/pool_sched_test.go) and
    [signal](../../examples/signal/signal_sched_test.go) examples call
    their original constructors and methods. Their graph tests compare
-   630 and seven schedules respectively. The mailbox still needs timed
-   starts and waiter symmetry.
+   630 and seven schedules respectively. The [mailbox](../../examples/mailbox/mailbox_sched_test.go)
+   starts each delay at actor entry. All 3,972 timed schedules agree
+   with the interpreter. Declaring both groups interchangeable reduces
+   the untimed four-actor search from 115 states to 72.
    The `selectcase` tests now check model schedules for handoff,
    buffering and cancellation. Its [old plan](../../internal/ssac/testdata/baseline/selectcase_plan.txt)
    loads only in historical comparisons. Finish `rowbuffer` with the

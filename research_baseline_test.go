@@ -37,6 +37,15 @@ func TestStudySignal(t *testing.T) {
 	studySavedTests(t, dir, "signal_sched_test.go", "signal_checks.txt")
 }
 
+func TestStudyMailbox(t *testing.T) {
+	const dir = "examples/mailbox"
+	pkg := studyPackage(t, dir)
+	checkFixedGraph(t, dir, pkg.Func("Ready"), 9, 13, 5, 6)
+	checkFixedGraph(t, dir, pkg.Func("Contended"), 115, 304, 190, 7092)
+	checkFixedGraph(t, dir, pkg.Func("Timed"), 142, 308, 168, 3972)
+	studySavedTests(t, dir, "mailbox_sched_test.go", "mailbox_checks.txt")
+}
+
 func studySavedTests(t *testing.T, dir, test, fixture string) {
 	t.Helper()
 	files := map[string]string{}

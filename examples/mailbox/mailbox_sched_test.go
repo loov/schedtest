@@ -1,38 +1,40 @@
 package mailbox
 
 import (
-	"fmt"
-	"reflect"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/loov/schedtest"
 )
 
-//go:generate go run ../../cmd/schedgen
-//schedtest:scenario Ready Result.Wait Result.Set
-//schedtest:scenario Contended Result.Wait*2 Result.Set*2
-//schedtest:scenario Stuck Result.Wait
-//schedtest:scenario Timed Result.Wait Result.Set@1ms Result.Set@2ms
-
-// TestBothOrders checks that a waiter observes completion whether Wait or Set
-// runs first.
-func TestBothOrders(t *testing.T) {
-	plan := newReady()
-	var seen bool
-	plan.Check = func(s readyState) error {
-		seen = s.World.Seen && s.World.Done
-		return nil
-	}
-	stats := plan.Replay(t, schedtest.Options{
-		Trace: func(path []schedtest.Choice) {
-			if !seen {
-				t.Errorf("no result on %v", path)
-			}
-		},
+func Ready(s *schedtest.Scenario) {
+	r := NewResult()
+	s.Go("wait", func(a *schedtest.Actor) {
+		r.Wait()
+		if !r.Done || !r.Seen {
+			a.Fatal("wait returned without a result")
+		}
 	})
-	if stats.Runs != 2 {
-		t.Fatal(stats)
-	}
+	s.Go("set", func(*schedtest.Actor) { r.Set() })
+}
+
+func Contended(s *schedtest.Scenario) {
+	r := NewResult()
+	s.Group("wait", 2, func(*schedtest.Actor) { r.Wait() })
+	s.Group("set", 2, func(*schedtest.Actor) { r.Set() })
+}
+
+func Stuck(s *schedtest.Scenario) {
+	r := NewResult()
+	s.Go("wait", func(*schedtest.Actor) { r.Wait() })
+}
+
+func Timed(s *schedtest.Scenario) {
+	r := NewResult()
+	s.Go("wait", func(*schedtest.Actor) { r.Wait() })
+	s.Go("retry", func(*schedtest.Actor) { time.Sleep(time.Millisecond); r.Set() })
+	s.Go("last", func(*schedtest.Actor) { time.Sleep(2 * time.Millisecond); r.Set() })
 }
 
 // TestNativeResult checks both orderings against the original sync.Cond
@@ -74,79 +76,74 @@ func testNativeResult(t *testing.T, opts schedtest.Options) {
 	}
 }
 
-// TestCopies compares copied and replayed waits and checks that a lone waiter
-// deadlocks.
-func TestCopies(t *testing.T) {
-	compare(t, newReady())
-	compare(t, newContended())
-	compare(t, newTimed())
-	p := newStuck()
-	s := p.Resume(p.Initial, schedtest.Choice{})
-	if _, n := p.Offer(s, 0); n != 0 || p.Terminal(s) == nil {
-		t.Fatal(s)
-	}
+// TestBothOrders runs the original methods with Set before and after Wait parks.
+func TestBothOrders(t *testing.T) {
+	schedtest.RunTest(t, func(t *testing.T) {
+		m, err := schedtest.Compile(Ready)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := m.Search(t, schedtest.Options{Exhaustive: true}); !got.Complete || got.Runs != 6 {
+			t.Fatal(got)
+		}
+	})
 }
 
-// compare matches every intermediate state on each replay path against its
-// copied counterpart.
-func compare[S comparable](t *testing.T, p schedtest.Plan[S]) {
-	t.Helper()
-	var copied, replayed [][]schedtest.Choice
-	p.Test(t, schedtest.Options{Trace: func(path []schedtest.Choice) {
-		copied = append(copied, path)
-	}})
-	var states []S
-	p.Check = func(s S) error {
-		states = append(states, s)
-		return nil
-	}
-	// Trace runs inside the search, so record the first mismatch and fail
-	// after Replay returns.
-	var mismatch error
-	p.Replay(t, schedtest.Options{Trace: func(path []schedtest.Choice) {
-		replayed = append(replayed, path)
-		if mismatch == nil && len(states) != len(path) {
-			mismatch = fmt.Errorf("%v: %d states for %d steps", path, len(states), len(path))
+func TestLoneWaiter(t *testing.T) {
+	schedtest.RunTest(t, func(t *testing.T) {
+		m, err := schedtest.Compile(Stuck)
+		if err != nil {
+			t.Fatal(err)
 		}
-		s := p.Initial
-		for j, c := range path {
-			s = p.Resume(s, c)
-			if mismatch == nil && j < len(states) && s != states[j] {
-				mismatch = fmt.Errorf("after %v: got %+v, want %+v", path[:j+1], states[j], s)
+		for _, opts := range []schedtest.Options{{}, {Compact: true, Audit: true}} {
+			got, err := m.Explore(opts)
+			if deadlock, ok := errors.AsType[schedtest.Deadlock](err); !ok || deadlock != 0 || got.Steps != 2 {
+				t.Fatal(got, err)
 			}
 		}
-		states = states[:0]
-	}})
-	if mismatch != nil {
-		t.Fatal(mismatch)
-	}
-	if !reflect.DeepEqual(copied, replayed) {
-		t.Fatal(copied, replayed)
-	}
+	})
 }
 
-// TestWaiterSymmetry checks that treating identical waiters as interchangeable
-// reduces the state count.
+// The result depends only on whether any setter has run. Neither
+// waiters nor setters use the identity of their peers.
 func TestWaiterSymmetry(t *testing.T) {
-	m := newContended()
-	full := m.Test(t, schedtest.Options{})
-	reduced := m.Test(t, schedtest.Options{Symmetry: true, Verify: true})
-	if reduced.States >= full.States {
-		t.Fatal(full, reduced)
-	}
-	t.Log(full, reduced)
+	schedtest.RunTest(t, func(t *testing.T) {
+		m, err := schedtest.Compile(Contended)
+		if err != nil {
+			t.Fatal(err)
+		}
+		full := m.Search(t, schedtest.Options{})
+		m = m.Interchangeable(0, 2).Interchangeable(2, 2)
+		reduced := m.Search(t, schedtest.Options{Symmetry: true, Verify: true})
+		undo := m.Search(t, schedtest.Options{Symmetry: true, Compact: true, Audit: true})
+		if !full.Complete || !reduced.Complete || full.States != 115 || reduced.States != 72 || undo != reduced {
+			t.Fatal(full, reduced, undo)
+		}
+	})
 }
 
-// TestReversibleWaits checks that undoing waits and timer deliveries preserves
-// the search results.
+// The setter deadlines start when each actor enters. The clock may
+// advance again before a runnable setter gets the lock.
 func TestReversibleWaits(t *testing.T) {
-	m := newContended()
-	want := m.Test(t, schedtest.Options{Symmetry: true})
-	if got := m.Test(t, schedtest.Options{Compact: true, Symmetry: true, Audit: true}); got != want {
-		t.Fatal(got, want)
-	}
-	timed := newTimed()
-	if got, want := timed.Test(t, schedtest.Options{Compact: true, Audit: true}), timed.Test(t, schedtest.Options{}); got != want {
-		t.Fatal(got, want)
-	}
+	schedtest.RunTest(t, func(t *testing.T) {
+		m, err := schedtest.Compile(Timed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		full := m.Search(t, schedtest.Options{})
+		undo := m.Search(t, schedtest.Options{Compact: true, Audit: true})
+		if !full.Complete || full.States != 142 || undo != full {
+			t.Fatal(full, undo)
+		}
+		var script schedtest.Script
+		script.Run("wait")
+		script.Run("retry")
+		script.Run("last")
+		script.Advance(time.Millisecond)
+		script.Advance(time.Millisecond)
+		script.Run("last")
+		script.Run("wait")
+		script.Run("retry")
+		script.Check(t, m)
+	})
 }

@@ -235,7 +235,7 @@ Add a separate directive to build a plan from named actors.
 //schedtest:scenario Timed Result.Wait Result.Set@1ms Result.Set@2ms
 ```
 
-These [result plans](../examples/mailbox/mailbox_sched_test.go) generate
+These [saved result plans](../internal/ssac/testdata/baseline/mailbox_checks.txt) generate
 `newContended()` and `newTimed()`. The duration suffix starts one actor
 after a positive delay. The deadline and callback are separate choices.
 Generated timers support neither cancellation nor reset.
