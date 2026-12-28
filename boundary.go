@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/loov/schedtest/internal/command"
 	"github.com/loov/schedtest/internal/proctree"
 )
 
@@ -56,7 +57,14 @@ func RunTest(t *testing.T, body func(*testing.T)) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"-test.run=" + filter}
+	// The parent consumed the CLI request at startup. The compiled child
+	// runs the selected test and must send its failures to the same CLI.
+	req := command.Current
+	var args []string
+	if req.Reports != "" {
+		args = append(args, req.Marker())
+	}
+	args = append(args, "-test.run="+filter)
 	if testing.Short() {
 		args = append(args, "-test.short")
 	}
@@ -88,6 +96,9 @@ func RunTest(t *testing.T, body func(*testing.T)) {
 		cmd := exec.CommandContext(ctx, binary, args...)
 		cmd.Dir = startDir
 		cmd.Env = append(cmd.Environ(), boundaryResult+"="+result)
+		if req.Reports != "" {
+			cmd.Env = req.Environ(cmd.Env)
+		}
 		cmd.WaitDelay = time.Second
 		cmd.Stdout, cmd.Stderr = &out, &out
 		return cmd
