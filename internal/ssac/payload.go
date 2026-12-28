@@ -16,11 +16,12 @@ type panicPayload struct {
 }
 
 type payloadRead struct {
-	slot    *returnSlot
-	typ     types.Type // nil for a comparison against nil
-	cmp     *ssa.BinOp
-	literal *ssa.Const
-	ok      bool
+	slot         *returnSlot
+	typ          types.Type // nil for a comparison against nil
+	cmp          *ssa.BinOp
+	literal      *ssa.Const
+	runtimeFault bool
+	ok           bool
 }
 
 func (p *expansion) bindPayload(cell *ssa.Alloc) bool {
@@ -140,7 +141,8 @@ func (v *panicPayload) observe(p *expansion, load *ssa.UnOp) {
 			}
 			v.bind(p, x, r)
 		case *ssa.TypeAssert:
-			if !x.CommaOk || !scalar(x.AssertedType) {
+			runtimeFault := runtimeAssertion(x)
+			if !x.CommaOk || !(scalar(x.AssertedType) || runtimeFault) {
 				fail(p.fn, x, "need a scalar comma-ok assertion on recover")
 			}
 			for _, user := range *x.Referrers() {
@@ -151,7 +153,16 @@ func (v *panicPayload) observe(p *expansion, load *ssa.UnOp) {
 				if !ok {
 					fail(p.fn, user, "escaping recovery tuple")
 				}
-				v.bind(p, get, payloadRead{typ: x.AssertedType, ok: get.Index == 1})
+				if runtimeFault && get.Index == 0 {
+					for _, ref := range *get.Referrers() {
+						if _, debug := ref.(*ssa.DebugRef); !debug {
+							fail(p.fn, ref, "need only the runtime error assertion flag")
+						}
+					}
+					p.omit[get] = true
+					continue
+				}
+				v.bind(p, get, payloadRead{typ: x.AssertedType, ok: get.Index == 1, runtimeFault: runtimeFault})
 			}
 			p.omit[x] = true
 		default:
@@ -188,6 +199,8 @@ func (v *panicPayload) edge(code []ssa.Instruction, value ssa.Value, panicking b
 				code = append(code, &cmp)
 				src = &cmp
 			}
+		case r.runtimeFault:
+			src = recoveryValue(panicking && value == nil)
 		case r.ok:
 			src = recoveryValue(matches)
 		case matches:
@@ -213,6 +226,19 @@ func (b *body) replacesPayload(d *ssa.Defer, stack []*ssa.Defer) bool {
 				return true
 			}
 		}
+	}
+	return false
+}
+
+// The supported scalar payloads have no methods. All supported runtime
+// faults implement both error and runtime.Error, including panic(nil).
+func runtimeAssertion(x *ssa.TypeAssert) bool {
+	if types.Identical(x.AssertedType, types.Universe.Lookup("error").Type()) {
+		return true
+	}
+	if pkg := x.Parent().Prog.ImportedPackage("runtime"); pkg != nil {
+		obj := pkg.Pkg.Scope().Lookup("Error")
+		return obj != nil && types.Identical(x.AssertedType, obj.Type())
 	}
 	return false
 }

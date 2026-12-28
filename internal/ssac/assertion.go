@@ -229,6 +229,16 @@ func (e *emitter) planPanics(b *body) {
 		if !ok || b.impossible[p.Block()] {
 			continue
 		}
+		if b.faults[p] != nil {
+			continue
+		}
+		if b.end != 0 && nilPanic(p) {
+			b.recordNilPanic(p)
+			if change, ok := p.X.(*ssa.ChangeInterface); ok {
+				b.omit[change] = true
+			}
+			continue
+		}
 		if b.panics[p] == nil {
 			box := b.panicBox(p)
 			b.recordPanic(p, box.X)

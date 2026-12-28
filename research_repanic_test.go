@@ -32,15 +32,18 @@ func TestStudyPanicReplacement(t *testing.T) {
 		labels   []string
 		variants int
 		observed string
+		stores   []int32
 	}{
-		{"NonterminalPanic", []string{"run", "must run first"}, 1, "0"},
-		{"ReplaceRecovery", []string{"run"}, 1, "0"},
-		{"NestedRecover", []string{"run"}, 1, "0"},
-		{"Replacement", []string{"run", "exit", "atomic.StoreInt32", "atomic.StoreInt32"}, 4, "s.W0"},
+		{"NonterminalPanic", []string{"run", "must run first"}, 1, "0", nil},
+		{"ReplaceRecovery", []string{"run"}, 1, "0", nil},
+		{"NestedRecover", []string{"run"}, 1, "0", nil},
+		{"NilPanic", []string{"run"}, 1, "0", nil},
+		{"NilAfterCleanup", []string{"run", "before", "atomic.StoreInt32"}, 1, "s.W0", []int32{0, 0, 1}},
+		{"Replacement", []string{"run", "exit", "atomic.StoreInt32", "atomic.StoreInt32"}, 4, "s.W0", []int32{0, 0, 2, 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, pkg.Func(tc.name))
-			code = fmt.Appendf(code, "var stepsSSA = %#v\nconst variantsSSA = %d\nfunc observedSSA(s worldSSA) int32 {return %s}\n", tc.labels, tc.variants, tc.observed)
+			code = fmt.Appendf(code, "var stepsSSA = %#v\nvar storesSSA = %#v\nconst variantsSSA = %d\nfunc observedSSA(s worldSSA) int32 {return %s}\n", tc.labels, tc.stores, tc.variants, tc.observed)
 			compareFixedStudy(t, dir, "repanic", code)
 		})
 	}

@@ -473,9 +473,20 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			}
 			p.elided[p.block]++
 			return
+		case *ssa.ChangeInterface:
+			if dst, ok := onlyUser(x).(*ssa.Panic); !ok || !nilPanic(dst) {
+				fail(fn, x, "unsupported interface change")
+			}
+			p.elided[p.block]++
+			return
 		case *ssa.Panic:
-			box := p.panicBox(x)
 			c := *x
+			if p.end != 0 && nilPanic(x) {
+				p.recordNilPanic(&c)
+				p.emit(&c)
+				return
+			}
+			box := p.panicBox(x)
 			p.recordPanic(&c, subst(box.X))
 			p.emit(&c)
 			return

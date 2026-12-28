@@ -113,3 +113,17 @@ func ConditionalReplacement(s *st.Scenario) {
 		panic(1)
 	})
 }
+
+func panicNilError(a *st.Actor) {
+	var err error
+	a.Step("before")
+	panic(err)
+}
+
+func NilAfterCleanup(s *st.Scenario) {
+	var value atomic.Int32
+	s.Go("run", func(a *st.Actor) {
+		defer value.Store(1)
+		panicNilError(a)
+	})
+}

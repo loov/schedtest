@@ -1,6 +1,7 @@
 package structcase
 
 import (
+	"runtime"
 	"sync"
 
 	st "github.com/loov/schedtest"
@@ -70,5 +71,37 @@ func PayloadReplacement(s *st.Scenario) {
 			panic("lost replacement")
 		}
 		mu.Unlock()
+	})
+}
+
+// A normal return stores nil. A nil interface panic is a runtime
+// error like a divide fault. An explicit string with identical text
+// must not satisfy the runtime.Error assertion.
+func PayloadRuntime(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		i := a.Choose("exit", 5)
+		var got any
+		func() {
+			defer func() { got = recover() }()
+			switch i {
+			case 0:
+				return
+			case 1:
+				panic(nil)
+			case 2:
+				var e error
+				panic(e)
+			case 3:
+				_ = 1 / (i - 3)
+			default:
+				panic("panic called with nil argument")
+			}
+		}()
+		a.Step("result")
+		_, ok := got.(runtime.Error)
+		_, err := got.(error)
+		if (got == nil) != (i == 0) || ok != (i > 0 && i < 4) || ok != err {
+			panic("wrong runtime fault")
+		}
 	})
 }

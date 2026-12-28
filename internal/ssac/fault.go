@@ -2,10 +2,37 @@ package ssac
 
 import (
 	"fmt"
+	"go/types"
+	"runtime"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
+
+// A nil interface is distinct from an interface holding a typed nil.
+// Only consume a change of interface used by this panic alone.
+func nilPanic(x *ssa.Panic) bool {
+	if !x.Pos().IsValid() {
+		return false
+	}
+	v := x.X
+	if change, ok := v.(*ssa.ChangeInterface); ok && onlyUser(change) == x {
+		v = change.X
+	}
+	c, ok := v.(*ssa.Const)
+	if !ok || !c.IsNil() {
+		return false
+	}
+	_, ok = c.Type().Underlying().(*types.Interface)
+	return ok
+}
+
+func (b *body) recordNilPanic(x *ssa.Panic) {
+	if b.faults == nil {
+		b.faults = make(map[ssa.Instruction]ssa.Instruction)
+	}
+	b.faults[x] = x
+}
 
 func (e *emitter) planFaults(b *body) {
 	for _, ins := range b.code {
@@ -78,6 +105,9 @@ func (e *emitter) guardFault(b *body, op ssa.Instruction, arg func(ssa.Value) st
 func (e *emitter) emitFault(b *body, op ssa.Instruction, arg func(ssa.Value) string) {
 	prefix := fmt.Sprintf("%s %s: runtime error: ", site(op.Parent(), op.Pos()), op.Parent().Name())
 	switch x := op.(type) {
+	case *ssa.Panic:
+		text := fmt.Sprintf("%s %s: %s", site(x.Parent(), x.Pos()), x.Parent().Name(), new(runtime.PanicNilError).Error())
+		e.line("s.Panic=st.NewStudyPanic(%q,%q)", text, "*runtime.PanicNilError")
 	case *ssa.IndexAddr:
 		i, n := indexOperands(x, arg)
 		e.line("{text:=%q+fmt.Sprint(%s)+\"]\"", prefix+"index out of range [", i)

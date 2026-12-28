@@ -40,6 +40,8 @@ func TestStudyRecoverPayloadLimits(t *testing.T) {
 		{"Reassign", `var got any;func(){defer func(){got=recover()}();panic(1)}();got=2;if got!=2{panic(1)}`, false},
 		{"Repeated", `var got any;func(){defer func(){got=recover()}();defer func(){got=recover()}();panic(1)}(); if got==nil{panic(1)}`, false},
 		{"ConditionalDefer", `var got any;func(){if a.Step("try"){defer func(){got=recover()}()};panic(1)}();if got!=nil{panic(1)}`, false},
+		{"TypedNil", `var got any;func(){defer func(){got=recover()}();panic((*int)(nil))}();if got==nil{panic(1)}`, false},
+		{"ReadError", `var got any;func(){defer func(){got=recover()}();panic(nil)}();if e,ok:=got.(error);ok && e==nil{panic(1)}`, false},
 		{"Assertion", `var got any;func(){defer func(){got=recover()}();panic(1)}(); _=got.(string)`, false},
 	}
 	src := []byte(`package structcase
@@ -109,4 +111,10 @@ func TestStudyPayloadReplacement(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	fn := studyPackage(t, dir).Func("PayloadReplacement")
 	checkFixedGraph(t, dir, fn, 4, 6, 3, 3)
+}
+
+func TestStudyPayloadRuntime(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	fn := studyPackage(t, dir).Func("PayloadRuntime")
+	checkFixedGraph(t, dir, fn, 7, 11, 5, 5)
 }

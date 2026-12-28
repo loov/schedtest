@@ -41,9 +41,11 @@ func (e *emitter) exits(b *body) {
 	// need storage for the panic and code to format its payload.
 	for _, ins := range b.code {
 		if p, ok := ins.(*ssa.Panic); ok && !b.impossible[p.Block()] {
-			_, division := b.faults[p].(*ssa.BinOp)
 			e.panics = true
-			e.printf = e.printf || !division
+			switch b.faults[p].(type) {
+			case nil, *ssa.IndexAddr:
+				e.printf = true
+			}
 		}
 	}
 	for op := range b.guards {

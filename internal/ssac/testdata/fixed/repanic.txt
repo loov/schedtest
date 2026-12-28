@@ -23,11 +23,8 @@ func replacementExit[S comparable](t *testing.T, m st.Machine[S], exit int) *st.
 		}
 		path = append(path, c)
 		s = m.Resume(s, c)
-		if w, ok := any(s).(worldSSA); ok {
-			want := []int32{0, 0, 2, 1}[i]
-			if observedSSA(w) != want {
-				t.Fatal(exit, i, w)
-			}
+		if w, ok := any(s).(worldSSA); ok && storesSSA != nil && observedSSA(w) != storesSSA[i] {
+			t.Fatal(exit, i, w)
 		}
 	}
 	if _, n := m.Offer(s, 0); n != 0 {

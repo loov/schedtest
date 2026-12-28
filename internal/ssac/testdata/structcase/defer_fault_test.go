@@ -24,6 +24,7 @@ func TestFaultSharedMemory(t *testing.T) {
 		{"RecoveryWrites", RecoveryWrites, ""},
 		{"NestedRecovery", NestedRecovery, ""},
 		{"PayloadTypes", PayloadTypes, ""},
+		{"PayloadRuntime", PayloadRuntime, ""},
 		{"PayloadReplacement", PayloadReplacement, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
