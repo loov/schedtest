@@ -16,6 +16,7 @@ type table struct {
 	id       int
 	typ      *types.Map
 	capacity int
+	iter     bool
 	base     int
 	keys     []constant.Value
 	mask     uint64
@@ -98,6 +99,15 @@ func (e *emitter) planTables(b *body) {
 			if m != nil {
 				m.reserve(b.fn, x, b.end-b.first)
 			}
+		case *ssa.Range:
+			m = refs[x.X]
+			if m != nil {
+				m.iter = true
+			}
+		case *ssa.Next:
+			if r, ok := x.Iter.(*ssa.Range); ok && !x.IsString {
+				m = b.tables[r]
+			}
 		case *ssa.Lookup:
 			m = refs[x.X]
 		case *ssa.Call:
@@ -131,6 +141,9 @@ func (e *emitter) planTables(b *body) {
 // zero the vacated tail on deletion so insertion order and old values
 // cannot distinguish two otherwise equal snapshots.
 func (m *table) code(e *emitter) {
+	if m.iter {
+		m.iterator(e)
+	}
 	k, v := m.typ.Key(), m.typ.Elem()
 	t := fmt.Sprintf("table%dSSA", m.id)
 	e.line("type %s struct{n int; keys [%d]%s; values [%d]%s}", t, m.capacity, k, m.capacity, v)
@@ -147,10 +160,25 @@ func (m *table) code(e *emitter) {
 	e.line("copy(m.keys[i:m.n],m.keys[i+1:]);copy(m.values[i:m.n],m.values[i+1:]);clear(m.keys[m.n:]);clear(m.values[m.n:])}")
 }
 
-func lookupTuple(v ssa.Value) bool {
-	x, ok := v.(*ssa.Lookup)
-	return ok && x.CommaOk
+func tableTuple(v ssa.Value) bool {
+	switch x := v.(type) {
+	case *ssa.Lookup:
+		return x.CommaOk
+	case *ssa.Next:
+		return !x.IsString
+	}
+	return false
 }
+
+// Range freezes the key list only. A resumed Next must see the
+// current value of a key and skip any keys that have disappeared.
+func (m *table) iterator(e *emitter) {
+	e.line("type iter%dSSA struct{keys [%d]%s; n,i int}", m.id, m.capacity, m.typ.Key())
+	e.line("func(m *table%dSSA)next(it *iter%dSSA)(ok bool,k %s,v %s){", m.id, m.id, m.typ.Key(), m.typ.Elem())
+	e.line("for it.i<it.n{key:=it.keys[it.i];it.i++;if val,found:=m.get(key);found{return true,key,val}};return}")
+}
+
+func (m *table) cursor() string { return fmt.Sprintf("iter%dSSA", m.id) }
 
 func (m *table) lower(e *emitter, g *gate, ins ssa.Instruction, arg func(ssa.Value) string) {
 	mask := m.mask
@@ -162,6 +190,10 @@ func (m *table) lower(e *emitter, g *gate, ins ssa.Instruction, arg func(ssa.Val
 	}
 	g.read |= mask
 	switch x := ins.(type) {
+	case *ssa.Range:
+		e.line("%s=%s{keys:s.W%d.keys,n:s.W%d.n}", arg(x), m.cursor(), m.id, m.id)
+	case *ssa.Next:
+		e.line("%[1]s.ok,%[1]s.key,%[1]s.value=s.W%[2]d.next(&%[3]s)", arg(x), m.id, arg(x.Iter))
 	case *ssa.Lookup:
 		dst := arg(x) + ",_"
 		if x.CommaOk {

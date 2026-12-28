@@ -86,3 +86,37 @@ func CheckWrite(s *st.Scenario) {
 	})
 	s.Invariant(func() bool { m[1] = 1; return true })
 }
+
+// A range starts with the keys in the map at entry. Later edits can
+// change values or remove keys while the iterator is suspended.
+func Range(s *st.Scenario) {
+	m := map[int]int{2: 2, 1: 1}
+	s.Go("scan", func(a *st.Actor) {
+		for k, v := range m {
+			if k == 1 {
+				a.Step("hold")
+				switch a.Choose("edit", 3) {
+				case 0:
+					delete(m, 2)
+				case 1:
+					m[2] = 9
+				case 2:
+					clear(m)
+					m[2] = 9
+				}
+				m[3] = 3
+			} else if k != 2 || v != 9 {
+				panic("stale iterator")
+			}
+		}
+	})
+}
+
+func Repeated(s *st.Scenario) {
+	m := map[int]int{}
+	s.Go("grow", func(a *st.Actor) {
+		for i := range 10 {
+			m[i] = i
+		}
+	})
+}

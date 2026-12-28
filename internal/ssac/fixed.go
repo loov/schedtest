@@ -702,7 +702,7 @@ func (e *emitter) planBody(b *body) {
 				}
 				for _, v := range vals {
 					if b.live[ins][v] {
-						if lookupTuple(v) {
+						if tableTuple(v) {
 							fail(fn, ins, "map tuple live across step")
 						}
 						if channelTuple(v) {
@@ -764,7 +764,7 @@ func (e *emitter) planBody(b *body) {
 					continue
 				}
 				_, copyArray := l.copies[ins]
-				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) && !e.caseLoad(b, v) && !channelTuple(v) && !lookupTuple(v) && !copyArray {
+				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) && !e.caseLoad(b, v) && !channelTuple(v) && b.tables[ins] == nil && !copyArray {
 					fail(fn, ins, "non-scalar register")
 				}
 				names[v] = fmt.Sprintf("r%d", len(vals))
@@ -834,7 +834,12 @@ func (e *emitter) lower(b *body) {
 		if _, ok := l.refs[v]; ok {
 			e.line("var a%s addrSSA;_=a%s", names[v], names[v])
 		}
-		if lookupTuple(v) {
+		if it, ok := v.(*ssa.Range); ok {
+			e.line("var %s %s;_=%s", names[v], b.tables[it].cursor(), names[v])
+		} else if next, ok := v.(*ssa.Next); ok {
+			t := b.tables[next].typ
+			e.line("var %s struct{ok bool;key %s;value %s};_=%s", names[v], t.Key(), t.Elem(), names[v])
+		} else if tableTuple(v) {
 			e.line("var %s struct{value %s;ok bool};_=%s", names[v], v.Type().(*types.Tuple).At(0).Type(), names[v])
 		} else if channelTuple(v) {
 			e.line("var %s resultSSA;_=%s", names[v], names[v])
@@ -1299,7 +1304,9 @@ func (e *emitter) lower(b *body) {
 					e.emitPanic(b, x, arg)
 				}
 			case *ssa.Extract:
-				if lookupTuple(x.Tuple) {
+				if n, ok := x.Tuple.(*ssa.Next); ok && b.tables[n] != nil {
+					e.line("%s=%s.%s", arg(x), arg(n), []string{"ok", "key", "value"}[x.Index])
+				} else if tableTuple(x.Tuple) {
 					e.line("%s=%s.%s", arg(x), arg(x.Tuple), []string{"value", "ok"}[x.Index])
 				} else {
 					e.channelExtract(b, x, arg)

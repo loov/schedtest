@@ -12,13 +12,14 @@ func TestFixedMaps(t *testing.T) {
 		name                     string
 		states, steps, runs, all int
 	}{
+		{"Range", 5, 5, 3, 3},
 		{"Alias", 6, 7, 2, 2},
 		{"Merge", 8, 12, 6, 6},
 		{"Group", 26, 54, 29, 90},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all) })
 	}
-	for _, name := range []string{"Rebound", "Unsupported", "NilWrite", "CheckWrite"} {
+	for _, name := range []string{"Rebound", "Unsupported", "NilWrite", "CheckWrite", "Repeated"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "maps.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

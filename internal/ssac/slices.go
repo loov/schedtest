@@ -33,6 +33,7 @@ type origins struct {
 }
 
 type layout struct {
+	tables  map[ssa.Instruction]*table
 	shared  int
 	largest int
 	refs    map[ssa.Value]origins
@@ -58,7 +59,7 @@ func builtin(c *ssa.Call) string {
 }
 
 func (e *emitter) layout(b *body) *layout {
-	l := &layout{shared: len(e.types), refs: map[ssa.Value]origins{}, alloc: map[ssa.Value]backing{}}
+	l := &layout{tables: b.tables, shared: len(e.types), refs: map[ssa.Value]origins{}, alloc: map[ssa.Value]backing{}}
 	for _, t := range e.types {
 		if a, ok := t.(*types.Array); ok {
 			l.largest = max(l.largest, int(a.Len()))
@@ -401,6 +402,9 @@ func (l *layout) array(id int) string {
 }
 
 func (l *layout) frameType(v ssa.Value) string {
+	if it, ok := v.(*ssa.Range); ok {
+		return l.tables[it].cursor()
+	}
 	if _, ok := l.refs[v]; ok {
 		if _, slice := v.Type().Underlying().(*types.Slice); slice {
 			return "sliceSSA"

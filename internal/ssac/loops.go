@@ -24,6 +24,17 @@ func (edge backEdge) bound(b *body) (int, bool) {
 		return edge.scan, true
 	}
 	head, tail := edge.head, edge.tail
+	// The only entry to the body must be a successful Next. Each
+	// trip consumes a key, even if the body deletes and reinserts it.
+	if branch, ok := head.Instrs[len(head.Instrs)-1].(*ssa.If); ok && head.Dominates(tail) && head.Succs[0].Dominates(tail) {
+		if test, ok := branch.Cond.(*ssa.Extract); ok && test.Index == 0 {
+			if next, ok := test.Tuple.(*ssa.Next); ok && next.Block() == head && b.tables[next] != nil {
+				if r, ok := next.Iter.(*ssa.Range); ok && r.Block() != head && r.Block().Dominates(head) {
+					return b.tables[next].capacity, true
+				}
+			}
+		}
+	}
 	if len(head.Preds) != 2 || !head.Dominates(tail) {
 		return 0, false
 	}
@@ -104,6 +115,19 @@ func (b *body) loopLimit(v ssa.Value) (int, bool) {
 // A repeated allocation needs a different storage proof. Keep only
 // operations that do not allocate backing storage or change its identity.
 func (b *body) repeatable(ins ssa.Instruction) bool {
+	if b.tables[ins] != nil {
+		switch x := ins.(type) {
+		case *ssa.Lookup, *ssa.Next, *ssa.Call:
+			return true
+		case *ssa.MapUpdate:
+			// A site inserting the same key never needs a second slot.
+			_, ok := x.Key.(*ssa.Const)
+			return ok
+		}
+	}
+	if x, ok := ins.(*ssa.Extract); ok && tableTuple(x.Tuple) {
+		return scalar(x.Type())
+	}
 	switch x := ins.(type) {
 	case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.IndexAddr, *laneFold, *laneRead:
 		return true
