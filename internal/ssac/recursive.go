@@ -8,6 +8,13 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// All copies of a recursive call return to the same point in the
+// shared body, even when two calls split the same original block.
+type recursiveEdge struct {
+	site      *ssa.Call
+	remaining int
+}
+
 // The first call supplies a nonnegative depth, either a literal or
 // the result of Choose. Check every recursive edge before specializing
 // the last invocation. All earlier invocations keep their runtime test.
@@ -68,7 +75,8 @@ func (p *expansion) countdown(fn *ssa.Function, call *ssa.Call, g *invocation) (
 			reject()
 		}
 	}
-	remaining, known := p.remaining[call]
+	edge, known := p.recursive[call]
+	remaining := edge.remaining
 	if !known {
 		arg := call.Call.Args[index]
 		if k, ok := staticIndex(arg); ok {

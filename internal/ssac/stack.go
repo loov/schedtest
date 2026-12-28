@@ -9,28 +9,26 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// The self call always returns to the same block. Only the outermost
-// return depends on which actor call started the recursion.
+// The outermost return selects an actor call. Each occupied level
+// selects a self call. A single destination needs no saved PC.
 type frameStack struct {
-	outer, inner *continuation
-	sites        []*continuation
-	capacity     int
-	countdown    *returnSlot
-	roots        []ssa.Value // movable addresses, separate from the private stack
-	callerRoots  []ssa.Value
+	outer       *continuation
+	edges       []*continuation
+	saved       []ssa.Value
+	sites       []*continuation
+	capacity    int
+	countdown   *returnSlot
+	roots       []ssa.Value // movable addresses, separate from the private stack
+	callerRoots []ssa.Value
 }
 
 func (b *body) shareRecursion(l *layout) {
-	// Each chain ends with the actor call. Use the longest chain for
-	// the emitted body since a zero-depth call has only the leaf.
+	// Use a deepest expansion as the shared body since a zero-depth
+	// call has only the leaf. Sibling calls reuse the same capacity.
 	stack := new(frameStack)
-	start := 0
 	recoverable := true
-	for i, c := range b.calls {
+	for _, c := range b.calls {
 		if c.parent != nil {
-			if i+1 == len(b.calls) || c.parent != b.calls[i+1] {
-				return
-			}
 			continue
 		}
 		stack.sites = append(stack.sites, c)
@@ -40,11 +38,16 @@ func (b *body) shareRecursion(l *layout) {
 		if _, literal := staticIndex(initial); !literal && !c.live[initial] {
 			recoverable = false
 		}
-		if depth := i - start; depth > stack.capacity {
-			stack.capacity = depth
-			stack.outer, stack.inner = c, b.calls[i-1]
+		if c.limit > stack.capacity {
+			stack.capacity, stack.outer = c.limit, c
 		}
-		start = i + 1
+	}
+	landings := make(map[*ssa.Call]*ssa.BasicBlock)
+	for _, c := range b.calls {
+		if c.parent == stack.outer {
+			stack.edges = append(stack.edges, c)
+			landings[c.self] = c.landing
+		}
 	}
 	if recoverable {
 		stack.countdown = stack.outer.countdown
@@ -60,24 +63,8 @@ func (b *body) shareRecursion(l *layout) {
 			l.refs[slot] = bases
 		}
 	}
-	// All recursive returns land in the same register. A callee may
-	// return a different parameter at each depth, even when its caller
-	// consumes that pointer and returns an unrelated address.
-	for i, slot := range b.merges[stack.inner.landing] {
-		if elementPointer(slot.Type()) {
-			var bases origins
-			for _, c := range b.calls {
-				if c.parent != nil {
-					bases.include(l.refs[b.merges[c.landing][i]])
-				}
-			}
-			l.refs[slot] = bases
-			for v, result := range b.results {
-				if result == slot {
-					l.refs[v] = bases
-				}
-			}
-		}
+	for _, edge := range stack.edges {
+		b.shareResults(l, edge)
 	}
 	b.stack = stack
 	b.shared = make(map[*ssa.BasicBlock]*ssa.BasicBlock)
@@ -91,8 +78,30 @@ func (b *body) shareRecursion(l *layout) {
 		// Expanding a self call splits the original block. The
 		// suffix starts at the landing, including on the way back
 		// from the specialized base case.
-		if c.parent != nil && c != stack.inner {
-			b.shared[c.landing] = stack.inner.landing
+		if c.parent != nil && c.parent != stack.outer {
+			b.shared[c.landing] = landings[c.self]
+		}
+	}
+}
+
+// A returned pointer can have a different backing at each depth.
+// Combine the possibilities at the landing of the same self call.
+func (b *body) shareResults(l *layout, edge *continuation) {
+	for i, slot := range b.merges[edge.landing] {
+		if !elementPointer(slot.Type()) {
+			continue
+		}
+		var bases origins
+		for _, c := range b.calls {
+			if c.self == edge.self {
+				bases.include(l.refs[b.merges[c.landing][i]])
+			}
+		}
+		l.refs[slot] = bases
+		for v, result := range b.results {
+			if result == slot {
+				l.refs[v] = bases
+			}
 		}
 	}
 }
@@ -117,12 +126,19 @@ func (s *frameStack) plan(e *emitter, b *body) {
 				b.callerSlots[v] = true
 			}
 		}
-		if v != s.countdown && !s.outer.live[v] && s.inner.live[v] {
+		if v == s.countdown || s.outer.live[v] {
+			continue
+		}
+		for _, edge := range s.edges {
+			if !edge.live[v] {
+				continue
+			}
 			if e.movable(b.layout.refs[v]) {
 				s.roots = append(s.roots, v)
 			} else {
-				s.inner.saved = append(s.inner.saved, v)
+				s.saved = append(s.saved, v)
 			}
+			break
 		}
 	}
 }
@@ -157,7 +173,7 @@ func (s *frameStack) restoreCountdown(e *emitter, b *body, live map[ssa.Value]bo
 // recursion descends, so check the saved base at each occupied depth.
 func (s *frameStack) holds(e *emitter, b *body, id int) string {
 	var tests []string
-	for _, v := range s.inner.saved {
+	for _, v := range s.saved {
 		if slices.Contains(b.layout.refs[v].slots, id) {
 			tests = append(tests, fmt.Sprintf("caller.Stack[i].%s.base==%d", b.names[v], id))
 		}
@@ -195,6 +211,8 @@ func (s *frameStack) holds(e *emitter, b *body, id int) string {
 	return strings.Join(held, "||")
 }
 
+func (s *frameStack) hasStack() bool { return len(s.edges) > 1 || len(s.saved) > 0 }
+
 func (s *frameStack) declare(e *emitter, b *body) {
 	if len(s.roots) > 0 {
 		e.line("type stackRoots%sSSA struct{", b.suffix)
@@ -203,9 +221,12 @@ func (s *frameStack) declare(e *emitter, b *body) {
 		}
 		e.line("}")
 	}
-	if len(s.inner.saved) > 0 {
+	if s.hasStack() {
 		e.line("type stack%sSSA struct{", b.suffix)
-		for _, v := range s.inner.saved {
+		if len(s.edges) > 1 {
+			e.line("PC int")
+		}
+		for _, v := range s.saved {
 			e.line("%s %s", b.names[v], b.layout.frameType(v))
 		}
 		e.line("}")
@@ -214,7 +235,7 @@ func (s *frameStack) declare(e *emitter, b *body) {
 	if len(s.sites) > 1 {
 		e.line("PC int")
 	}
-	if len(s.inner.saved) > 0 {
+	if s.hasStack() {
 		e.line("Stack [%d]stack%sSSA", s.capacity, b.suffix)
 	}
 }
@@ -242,10 +263,15 @@ func (s *frameStack) push(e *emitter, b *body, c *continuation) {
 		}
 		return
 	}
-	if len(c.saved) > 0 {
+	if s.hasStack() {
 		e.line("caller.Stack[caller.Depth]=stack%sSSA{", b.suffix)
-		for _, v := range c.saved {
-			b.layout.save(e, v, b.names[v])
+		if len(s.edges) > 1 {
+			e.line("PC:%d,", c.landing.Index)
+		}
+		for _, v := range s.saved {
+			if c.live[v] {
+				b.layout.save(e, v, b.names[v])
+			}
 		}
 		e.line("}")
 	}
@@ -261,22 +287,35 @@ func (s *frameStack) push(e *emitter, b *body, c *continuation) {
 
 func (s *frameStack) pop(e *emitter, b *body) {
 	e.line("deliver: if caller.Depth>0 {caller.Depth--")
-	s.restoreCountdown(e, b, s.inner.live)
-	for _, v := range s.inner.saved {
-		b.layout.decode(e, v, b.names[v], "caller.Stack[caller.Depth]."+b.names[v])
+	if len(s.edges) > 1 {
+		e.line("switch caller.Stack[caller.Depth].PC{")
 	}
-	if len(s.roots) > 0 {
-		top := e.rootSlot(b) + ".Stack[caller.Depth]"
-		for i, v := range s.roots {
-			b.layout.decode(e, v, b.names[v], fmt.Sprintf("%s.R%d", top, i))
+	for _, c := range s.edges {
+		if len(s.edges) > 1 {
+			e.line("case %d:", c.landing.Index)
 		}
-		e.line("%s=stackRoots%sSSA{}", top, b.suffix)
+		s.restoreCountdown(e, b, c.live)
+		for _, v := range s.saved {
+			if c.live[v] {
+				b.layout.decode(e, v, b.names[v], "caller.Stack[caller.Depth]."+b.names[v])
+			}
+		}
+		if len(s.roots) > 0 {
+			top := e.rootSlot(b) + ".Stack[caller.Depth]"
+			for i, v := range s.roots {
+				b.layout.decode(e, v, b.names[v], fmt.Sprintf("%s.R%d", top, i))
+			}
+			e.line("%s=stackRoots%sSSA{}", top, b.suffix)
+		}
+		// A popped value must not distinguish otherwise identical states.
+		if s.hasStack() {
+			e.line("caller.Stack[caller.Depth]=stack%sSSA{}", b.suffix)
+		}
+		e.land(b, c)
 	}
-	// A popped value must not distinguish otherwise identical states.
-	if len(s.inner.saved) > 0 {
-		e.line("caller.Stack[caller.Depth]=stack%sSSA{}", b.suffix)
+	if len(s.edges) > 1 {
+		e.line(`}; panic("invalid recursive continuation")`)
 	}
-	e.land(b, s.inner)
 	e.line("}")
 	if len(s.sites) > 1 {
 		e.line("switch caller.PC{")

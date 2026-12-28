@@ -13,6 +13,8 @@ import (
 type continuation struct {
 	entry, landing *ssa.BasicBlock
 	parent         *continuation
+	self           *ssa.Call // original instruction for a recursive edge
+	limit          int
 	countdown      *returnSlot
 	blocks         map[*ssa.BasicBlock]*ssa.BasicBlock
 	saved          []ssa.Value

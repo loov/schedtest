@@ -68,7 +68,7 @@ func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value) bool {
 				}
 			case *ssa.Call:
 				if x.Call.Value == fn {
-					if recursive || x.Call.Args[0] != fn.Params[0] {
+					if recursive && pointers || x.Call.Args[0] != fn.Params[0] {
 						return false
 					}
 					for i, arg := range x.Call.Args {
@@ -114,9 +114,9 @@ func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value) bool {
 	return pause && (recursive || !pointers)
 }
 
-func (p *expansion) frameCall(call *ssa.Call, g *invocation, args map[ssa.Value]ssa.Value, emit func(ssa.Instruction), returns func(*ssa.Return) []ssa.Value) []ssa.Value {
+func (p *expansion) frameCall(call *ssa.Call, g *invocation, remaining int, args map[ssa.Value]ssa.Value, emit func(ssa.Instruction), returns func(*ssa.Return) []ssa.Value) []ssa.Value {
 	fn := p.e.frame
-	c := &continuation{parent: p.frameParent}
+	c := &continuation{parent: p.frameParent, self: p.recursive[call].site, limit: remaining}
 	var params []*returnSlot
 	if len(call.Call.Args) > 0 && p.actors[call.Call.Args[0]] && shareableFrame(fn, args) {
 		// Treat parameter binding like a phi on the edge into the

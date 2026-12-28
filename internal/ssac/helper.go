@@ -21,7 +21,7 @@ type expansion struct {
 	tuples         map[*ssa.Call][][]ssa.Value
 	locals, copies map[ssa.Value][]ssa.Value
 	handles        map[ssa.Value]*condition
-	remaining      map[*ssa.Call]int
+	recursive      map[*ssa.Call]recursiveEdge
 	actorCells     map[ssa.Value]*ssa.Store
 	localViews     map[ssa.Value]*captureCell
 	receivers      map[ssa.Value]*ssa.Function
@@ -39,7 +39,7 @@ func (e *emitter) expand(b *body) {
 		tuples:     map[*ssa.Call][][]ssa.Value{},
 		locals:     map[ssa.Value][]ssa.Value{},
 		copies:     map[ssa.Value][]ssa.Value{},
-		remaining:  map[*ssa.Call]int{},
+		recursive:  map[*ssa.Call]recursiveEdge{},
 		actorCells: map[ssa.Value]*ssa.Store{},
 		closures:   map[ssa.Value]*ssa.MakeClosure{},
 		targets:    map[ssa.Value]*targets{},
@@ -547,7 +547,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			}
 			c := *x
 			if x.Call.Value == fn {
-				p.remaining[&c] = remaining - 1
+				p.recursive[&c] = recursiveEdge{x, remaining - 1}
 			}
 			if a := assertions[x]; a != nil {
 				for i, v := range a.args {
@@ -626,12 +626,12 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	if fn == p.e.frame {
 		// countdown proves a decreasing argument at every direct
 		// recursive edge before the call receives a remaining depth.
-		_, recursive := p.remaining[call]
+		_, recursive := p.recursive[call]
 		direct := p.depth == 1 || recursive && p.frameParent != nil
 		if p.end == 0 || !direct || p.e.lanes != nil || call.Call.Value != fn || len(widths) == 0 {
 			fail(p.fn, call, "explicit frame needs a direct actor call with results")
 		}
-		results = p.frameCall(call, g, args, emit, returns)
+		results = p.frameCall(call, g, remaining, args, emit, returns)
 		for _, slot := range results {
 			if !scalar(slot.Type()) && !elementPointer(slot.Type()) {
 				fail(p.fn, call, "explicit frame needs scalar or element address result slots")
