@@ -98,7 +98,7 @@ const boundaryTag = "schedtest_ssa"
 
 // Build once per package process. Keep a copy independent of the
 // first test's TempDir so its cleanup cannot race another test.
-func buildBoundary(ctx context.Context, dir string) ([]byte, error) {
+func buildBoundary(ctx context.Context, dir string, sources sourceVariants) ([]byte, error) {
 	b := gosource.Build{Context: ctx}
 	meta, err := b.List(startDir)
 	if err != nil {
@@ -126,6 +126,12 @@ func buildBoundary(ctx context.Context, dir string) ([]byte, error) {
 		if err := boundaryFiles(pkg, meta, dir, files, nil); err != nil {
 			return nil, err
 		}
+		for _, source := range sources {
+			variant := loadVariant(meta, paths, source)
+			if err := writeMachines(pkg, meta, dir, files, nil, variant); err != nil {
+				return nil, err
+			}
+		}
 	}
 	out := filepath.Join(dir, "compiled.test")
 	if err := b.TestBinary(meta.Dir, out, filepath.Join(dir, "overlay.json"), boundaryTag, files); err != nil {
@@ -139,8 +145,20 @@ func buildBoundary(ctx context.Context, dir string) ([]byte, error) {
 // A frame target applies to one setup in this SSA program. Ordinary
 // package builds keep the inline policy while the study compares both.
 func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function) error {
-	programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
-	defer programScopes.Delete(pkg.Prog)
+	return writeMachines(pkg, meta, dir, files, frames, nil)
+}
+
+func writeMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, variant *variantBuild) error {
+	prog := pkg.Prog
+	id := ""
+	if variant != nil {
+		id = variant.id
+		if variant.pkg != nil {
+			prog = variant.pkg.Prog
+		}
+	}
+	programScopes.Store(prog, newScopes(prog))
+	defer programScopes.Delete(prog)
 	var roots []*ssa.Function
 	visitScenarios(pkg, func(fn *ssa.Function) {
 		if len(fn.Params) <= 2 && fn.Signature.Results().Len() == 0 && !fn.Signature.Variadic() {
@@ -170,14 +188,26 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 		}
 		file := filepath.Join(meta.ImportPath, filepath.Base(pos.Filename))
 		var native nativeProjection
-		src, err := boundaryMachine(fn, frames[fn], &native)
-		if err != nil {
-			src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.RejectSSA(%q,%d,%q)}\n", pkg.Pkg.Name(), "github.com/loov/schedtest", file, pos.Line, err.Error()))
-		} else {
-			register := "RegisterSSA"
-			if len(fn.Params) == 2 {
-				register = "RegisterCaseSSA"
+		var src []byte
+		var err error
+		register, reject := "RegisterSSA", "RejectSSA"
+		if len(fn.Params) == 2 {
+			register = "RegisterCaseSSA"
+		}
+		if variant != nil {
+			src, err = variant.machine(fn)
+			native.Reject = fmt.Sprintf("%s:%d: native projection does not support source variants", file, pos.Line)
+			if variant.config.SharedMemory {
+				register, reject = "RegisterSharedSSA", "RejectSharedSSA"
 			}
+		} else {
+			src, err = boundaryMachine(fn, frames[fn], &native)
+		}
+		if err != nil {
+			src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.%s(%q,%q,%d,%q)}\n", pkg.Pkg.Name(), "github.com/loov/schedtest", reject, id, file, pos.Line, err.Error()))
+		} else if variant != nil && variant.config.SharedMemory {
+			src = fmt.Appendf(src, "\nfunc init(){st.RegisterSharedSSA(%q,%q,%d,labelsSSA[:],machineSSA)}\n", id, file, pos.Line)
+		} else {
 			panicField := ""
 			if native.NilPanic {
 				panicField = ",NilPanic:true"
@@ -188,16 +218,16 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 				src = fmt.Appendf(src, "\ntype panicTypeSSA = %s\n", typ)
 				panicField = ",Panic:panicTypeSSA(" + v.Value.ExactString() + ")"
 			}
-			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%d,labelsSSA[:],machineSSA,st.SSANativeProjection{Reject:%q,Invariant:%q,Assertion:%q%s})}\n", register, file, pos.Line, native.Reject, native.Invariant, native.Assertion, panicField)
+			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,labelsSSA[:],machineSSA,st.SSANativeProjection{Reject:%q,Invariant:%q,Assertion:%q%s})}\n", register, id, file, pos.Line, native.Reject, native.Invariant, native.Assertion, panicField)
 			// A shared-memory actor has different PCs and may need
 			// additional live registers. Emit a second layout only
 			// for supported setups with a captured scalar access.
-			if len(fn.Params) == 1 && frames[fn] == nil {
+			if variant == nil && len(fn.Params) == 1 && frames[fn] == nil {
 				memory, err := sharedBoundaryMachine(fn)
 				if err != nil {
-					src = fmt.Appendf(src, "\nfunc init(){st.RejectSharedSSA(%q,%d,%q)}\n", file, pos.Line, err.Error())
+					src = fmt.Appendf(src, "\nfunc init(){st.RejectSharedSSA(%q,%q,%d,%q)}\n", id, file, pos.Line, err.Error())
 				} else {
-					memory = fmt.Appendf(memory, "\nfunc init(){st.RegisterSharedSSA(%q,%d,labelsSSA[:],machineSSA)}\n", file, pos.Line)
+					memory = fmt.Appendf(memory, "\nfunc init(){st.RegisterSharedSSA(%q,%q,%d,labelsSSA[:],machineSSA)}\n", id, file, pos.Line)
 					if err := write(memory); err != nil {
 						return err
 					}

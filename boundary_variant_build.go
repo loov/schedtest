@@ -1,0 +1,158 @@
+package schedtest
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"path/filepath"
+
+	"github.com/loov/schedtest/internal/gosource"
+	"golang.org/x/tools/go/ssa"
+)
+
+// Each source configuration owns its SSA program. Keep the host program
+// for runtime registration positions and the generated file namespace.
+type variantBuild struct {
+	sourceVariant
+	pkg   *ssa.Package
+	err   error
+	sites map[token.Position]*ssa.Function
+}
+
+func loadVariant(meta gosource.Package, paths []string, source sourceVariant) *variantBuild {
+	v := &variantBuild{sourceVariant: source}
+	v.pkg, v.err = loadOverlay(meta, paths, source.config.Overlay)
+	if v.err != nil {
+		return v
+	}
+	v.sites = make(map[token.Position]*ssa.Function)
+	visitScenarios(v.pkg, func(fn *ssa.Function) {
+		pos := fn.Prog.Fset.PositionFor(fn.Pos(), false)
+		if _, dup := v.sites[pos]; dup {
+			fn = nil
+		}
+		v.sites[pos] = fn
+	})
+	return v
+}
+
+// Resolve declarations against the host file. A line in a changed file
+// can hold a completely different literal, even with the same signature.
+func (v *variantBuild) resolve(host *ssa.Function) (*ssa.Function, error) {
+	pos := host.Prog.Fset.PositionFor(host.Pos(), false)
+	if v.err != nil {
+		return nil, fmt.Errorf("%s: %w", pos, v.err)
+	}
+	fn := v.sites[pos]
+	if _, edited := v.config.Overlay[filepath.Clean(pos.Filename)]; edited {
+		obj := host.Object()
+		if obj == nil || obj.Parent() != host.Pkg.Pkg.Scope() {
+			return nil, fmt.Errorf("%s: use a named setup when replacing its source file", pos)
+		}
+		fn = v.pkg.Func(obj.Name())
+		if fn != nil && fn.Prog.Fset.PositionFor(fn.Pos(), false).Filename != pos.Filename {
+			fn = nil
+		}
+	}
+	if fn == nil || len(fn.Params) != len(host.Params) || !scenarioPointer(fn.Params[0].Type()) || fn.Signature.Results().Len() != 0 || fn.Signature.Variadic() || uninstantiated(fn) || len(fn.FreeVars) != 0 {
+		return nil, fmt.Errorf("%s: missing or incompatible setup in source variant", pos)
+	}
+	if len(fn.Params) == 2 {
+		if v.config.SharedMemory {
+			return nil, fmt.Errorf("%s: SharedMemory needs a one-parameter setup", pos)
+		}
+		// A named input may have different fields or methods in the
+		// edited program. Only share types identical across both loads.
+		if len(v.config.Overlay) > 0 && !types.Identical(fn.Params[1].Type(), host.Params[1].Type()) {
+			return nil, fmt.Errorf("%s: incompatible overlay case input", pos)
+		}
+	}
+	return fn, nil
+}
+
+func (v *variantBuild) machine(host *ssa.Function) (src []byte, err error) {
+	defer recoverFixed(host, &err)
+	fn, err := v.resolve(host)
+	if err != nil {
+		return nil, err
+	}
+	a, err := analyze(fn, v.config)
+	if err != nil {
+		return nil, err
+	}
+	if len(v.config.Replace) > 0 {
+		calls, err := variantCalls(fn, &a, v.config.Replace)
+		if err != nil {
+			return nil, err
+		}
+		// The next setup is analyzed independently. Restore even when
+		// emission rejects an operation or panics. All rewritten operands
+		// are package functions, which have no local SSA use lists.
+		defer func() {
+			for call, target := range calls {
+				call.Call.Value = target
+			}
+		}()
+		for call, target := range calls {
+			call.Call.Value = a.replacements[target]
+		}
+	}
+	return emitFixed(fn, &a)
+}
+
+// Analysis has already checked each replacement's identity and signature.
+// Limit substitutions to direct calls. An alias, a dispatch table or a
+// deferred call needs its own lowering before it can share this path.
+func variantCalls(root *ssa.Function, a *analysis, replace map[string]string) (map[*ssa.Call]*ssa.Function, error) {
+	targets := map[*ssa.Function]bool{}
+	for target, impl := range a.replacements {
+		if target.Pkg == nil {
+			continue
+		}
+		key, _ := boundary(root.Pkg.Pkg, target)
+		if _, ok := replace[key]; !ok {
+			continue
+		}
+		if impl != root.Pkg.Func(replace[key]) || target.Signature.Recv() != nil || target.Object() == nil || target.Object().Parent() != target.Pkg.Pkg.Scope() {
+			return nil, fmt.Errorf("%s: replacement needs a direct package function", root.Prog.Fset.Position(root.Pos()))
+		}
+		targets[target] = false
+	}
+	calls := map[*ssa.Call]*ssa.Function{}
+	for _, fn := range a.functions {
+		for _, block := range fn.Blocks {
+			for _, ins := range block.Instrs {
+				if _, debug := ins.(*ssa.DebugRef); debug {
+					continue
+				}
+				for _, arg := range ins.Operands(nil) {
+					if arg == nil {
+						continue
+					}
+					target, _ := (*arg).(*ssa.Function)
+					if g, ok := (*arg).(*ssa.Global); ok {
+						target = a.globalFuncs[g]
+					}
+					if _, ok := targets[target]; !ok {
+						continue
+					}
+					call, direct := ins.(*ssa.Call)
+					if !direct || arg != &call.Call.Value || call.Call.Value != target {
+						return nil, fmt.Errorf("%s: replacement needs a direct call", position(ins))
+					}
+					targets[target] = true
+					calls[call] = target
+				}
+			}
+		}
+	}
+	if len(targets) != len(replace) {
+		return nil, fmt.Errorf("%s: unresolved replacement", root.Prog.Fset.Position(root.Pos()))
+	}
+	for _, used := range targets {
+		if !used {
+			return nil, fmt.Errorf("%s: replacement needs a direct call", root.Prog.Fset.Position(root.Pos()))
+		}
+	}
+	return calls, nil
+}

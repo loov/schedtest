@@ -1,0 +1,94 @@
+package schedtest
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+)
+
+type sourceVariant struct {
+	id     string
+	config ModelConfig
+}
+
+// The default machine and its SharedMemory layout already ship together.
+// Mode selects a view of either layout after compilation.
+func sourceConfig(cfg ModelConfig) (sourceVariant, error) {
+	source := ModelConfig{Replace: cfg.Replace, SharedMemory: cfg.SharedMemory}
+	mode := cfg.Mode
+	overlay := cfg.Overlay
+	cfg.Mode, cfg.SharedMemory, cfg.Overlay, cfg.Replace = 0, false, nil, nil
+	if mode > ModelCompare || !reflect.ValueOf(cfg).IsZero() {
+		return sourceVariant{}, fmt.Errorf("schedtest: RunTest supports only SharedMemory and Mode with ModelOptimized, ModelReference or ModelCompare, plus declared Overlay and Replace variants")
+	}
+	if len(overlay) == 0 && len(source.Replace) == 0 {
+		return sourceVariant{}, nil
+	}
+	if len(overlay) > 0 {
+		source.Overlay = make(map[string][]byte, len(overlay))
+		for name, data := range overlay {
+			path := overlayPath(startDir, name)
+			if _, dup := source.Overlay[path]; dup {
+				return sourceVariant{}, fmt.Errorf("schedtest: duplicate overlay for %s", path)
+			}
+			source.Overlay[path] = data
+		}
+	}
+	// Length prefixes distinguish arbitrary file bytes, names and map
+	// boundaries. Config maps can arrive in any iteration order.
+	h := sha256.New()
+	put := func(data []byte) {
+		var size [8]byte
+		binary.LittleEndian.PutUint64(size[:], uint64(len(data)))
+		h.Write(size[:])
+		h.Write(data)
+	}
+	fmt.Fprintf(h, "%t/%d/", source.SharedMemory, len(source.Overlay))
+	for _, path := range slices.Sorted(maps.Keys(source.Overlay)) {
+		put([]byte(path))
+		put(source.Overlay[path])
+	}
+	for _, key := range slices.Sorted(maps.Keys(source.Replace)) {
+		put([]byte(key))
+		put([]byte(source.Replace[key]))
+	}
+	return sourceVariant{fmt.Sprintf("%x", h.Sum(nil)), source}, nil
+}
+
+type sourceVariants []sourceVariant
+
+func declaredSources(configs []ModelConfig) (sourceVariants, error) {
+	var all sourceVariants
+	for i, cfg := range configs {
+		v, err := sourceConfig(cfg)
+		if err != nil {
+			return nil, fmt.Errorf("config %d: %w", i, err)
+		}
+		if v.id == "" {
+			continue
+		}
+		v.config.Replace = maps.Clone(v.config.Replace)
+		for path, data := range v.config.Overlay {
+			v.config.Overlay[path] = bytes.Clone(data)
+		}
+		all = append(all, v)
+	}
+	slices.SortFunc(all, func(a, b sourceVariant) int { return strings.Compare(a.id, b.id) })
+	return slices.CompactFunc(all, func(a, b sourceVariant) bool { return a.id == b.id }), nil
+}
+
+func (all sourceVariants) key() string {
+	if len(all) == 0 {
+		return ""
+	}
+	h := sha256.New()
+	for _, v := range all {
+		h.Write([]byte(v.id))
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}

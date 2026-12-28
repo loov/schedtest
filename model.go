@@ -33,9 +33,11 @@ type ModelConfig struct {
 	// ReusePools retains the last non-nil Put for one Get. Otherwise all
 	// puts are discarded. Test both policies when reuse matters.
 	ReusePools bool
-	// Overlay replaces existing Go files in the interpreter only. Relative
+	// Overlay replaces existing Go files in modeled code. Relative
 	// paths start at the scenario package. Every file must be loaded.
-	// An overlay implies Interpret and skips the compiled package cache.
+	// Declare overlays before compilation with RunTestWithVariants.
+	// Outside that boundary an overlay implies Interpret and skips the
+	// compiled package cache.
 	// Failures report lines of the overlay, which may differ from the
 	// file on disk.
 	Overlay map[string][]byte
@@ -64,7 +66,8 @@ type ModelConfig struct {
 	Mode ModelMode
 	// Replace maps a function or method name to a function in the
 	// scenario package. Its signature must match, with
-	// the receiver as the first argument for a method.
+	// the receiver as the first argument for a method. RunTestWithVariants
+	// currently supports direct calls to package functions.
 	Replace map[string]string
 	// Reject names direct calls that must be unreachable in this scenario.
 	// The interpreter fails the search if it encounters one.

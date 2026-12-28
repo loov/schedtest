@@ -125,7 +125,7 @@ func (e *emitter) planMemory() {
 				if b.tables[ins] != nil || b.mutex[ins] != nil || b.wait[ins] != nil {
 					continue
 				}
-				if c, ok := ins.(*ssa.Call); ok && (b.results[c] != nil || b.index[c] || b.actorMethod(c, "Step") || b.actorMethod(c, "Choose")) {
+				if c, ok := ins.(*ssa.Call); ok && (b.results[c] != nil || b.leaves[c] != "" || b.index[c] || b.actorMethod(c, "Step") || b.actorMethod(c, "Choose")) {
 					continue
 				}
 				fail(b.fn, ins, "unsupported SharedMemory call")

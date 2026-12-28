@@ -18,7 +18,14 @@ type boundaryCache struct {
 	key  [32]byte
 }
 
-func lookupBoundary(ctx context.Context) boundaryCache {
+func lookupBoundary(ctx context.Context, sources sourceVariants) boundaryCache {
+	// An overlay can import packages absent from both host build
+	// graphs. Keep such binaries in this process only.
+	for _, v := range sources {
+		if len(v.config.Overlay) > 0 {
+			return boundaryCache{}
+		}
+	}
 	dir := os.Getenv("SCHEDTEST_SSA_CACHE")
 	switch dir {
 	case "off":
@@ -46,6 +53,10 @@ func lookupBoundary(ctx context.Context) boundaryCache {
 		return boundaryCache{}
 	}
 	name := fmt.Sprintf("%x", sha256.Sum256([]byte(startDir)))
+	if id := sources.key(); id != "" {
+		name += "-" + id
+		key = sha256.Sum256(append(key[:], id...))
+	}
 	return boundaryCache{filepath.Join(dir, name), key}
 }
 

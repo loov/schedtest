@@ -7,48 +7,6 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-// This registry belongs to the experiment. No production API needs
-// to interpret overlay bytes or re-enter the user's callback.
-var variants [2]func(st.Options) (st.Stats, error)
-
-func registerVariant[S comparable](i int, build func() st.Machine[S]) {
-	if variants[i] != nil {
-		panic("duplicate variant")
-	}
-	variants[i] = func(opts st.Options) (st.Stats, error) { return build().Explore(opts) }
-}
-
-func checkHost(t *testing.T, want int) {
-	t.Helper()
-	if got := count(); got != want {
-		t.Fatalf("host count = %d, want %d", got, want)
-	}
-	got := st.Check(t, setup, st.Options{})
-	if !got.Complete || got.Runs != want {
-		t.Fatal("default setup", got)
-	}
-}
-
-func TestVariants(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
-		checkHost(t, 2)
-		for i, want := range []int{strconv.IntSize/32 + 3, strconv.IntSize/32 + 7} {
-			t.Run(strconv.Itoa(i), func(t *testing.T) {
-				t.Parallel()
-				if variants[i] == nil {
-					t.Fatal("missing variant")
-				}
-				for range 2 {
-					got, err := variants[i](st.Options{})
-					if err != nil || !got.Complete || got.Runs != want {
-						t.Fatal(got, err)
-					}
-				}
-			})
-		}
-	})
-}
-
 func TestChangedPackage(t *testing.T) {
 	st.RunTest(t, func(t *testing.T) { checkHost(t, strconv.IntSize/32+3) })
 }

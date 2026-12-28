@@ -34,10 +34,31 @@ import (
 // scenarios fail the test without using the interpreter.
 func RunTest(t *testing.T, body func(*testing.T)) {
 	t.Helper()
+	RunTestWithVariants(t, nil, body)
+}
+
+// RunTestWithVariants runs body once in a child built with the declared
+// ModelConfig.Overlay and ModelConfig.Replace settings. Inside body use
+// the matching config with Compile, Check or CompileCaseWithConfig.
+// Mode can change at runtime. Declare SharedMemory with a source variant
+// to request that layout. Ordinary RunTest configurations remain available.
+//
+// The parent and child both construct configs before entering body.
+// Keep them deterministic. Source changes affect only modeled code.
+// Native replay of a changed source variant is unavailable.
+func RunTestWithVariants(t *testing.T, configs []ModelConfig, body func(*testing.T)) {
+	t.Helper()
+	sources, err := declaredSources(configs)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if strings.Contains(t.Name(), "/") {
 		t.Fatal("schedtest: call RunTest at the top level and put subtests inside it")
 	}
 	if compiledCheck != nil {
+		if sources.key() != os.Getenv(boundarySources) {
+			t.Fatal("schedtest: declared source variants changed between parent and child")
+		}
 		runBody(t, body)
 		return
 	}
@@ -49,7 +70,7 @@ func RunTest(t *testing.T, body func(*testing.T)) {
 	}
 	t.Cleanup(func() { boundaries.Delete(t) })
 	dir := t.TempDir()
-	binary, err := boundaryBinary(t, dir)
+	binary, err := boundaryBinary(t, dir, sources)
 	if err != nil {
 		t.Fatal("schedtest: compiling test package:", err)
 	}
@@ -96,7 +117,7 @@ func RunTest(t *testing.T, body func(*testing.T)) {
 	err = proctree.RunBinary(ctx, func() *exec.Cmd {
 		cmd := exec.CommandContext(ctx, binary, args...)
 		cmd.Dir = startDir
-		cmd.Env = append(cmd.Environ(), boundaryResult+"="+result)
+		cmd.Env = append(cmd.Environ(), boundaryResult+"="+result, boundarySources+"="+sources.key())
 		if req.Reports != "" {
 			cmd.Env = req.Environ(cmd.Env)
 		}
@@ -141,41 +162,47 @@ func (m Machine[S]) replayHistory() func([]Event) []WaitEdge {
 }
 
 var (
-	compiledSetup   func(ModelConfig, any, *compiledCase) (Machine[ModelState], error)
-	boundaries      sync.Map
-	compiledCheck   func(testing.TB, func(*Scenario), Options) Stats
-	compiledPackage struct {
-		sync.Once
-		code []byte
-		err  error
-	}
+	compiledSetup    func(ModelConfig, any, *compiledCase) (Machine[ModelState], error)
+	boundaries       sync.Map
+	compiledCheck    func(testing.TB, func(*Scenario), Options) Stats
+	compiledPackages sync.Map // source set key to *compiledPackage
 )
 
-func boundaryBinary(t *testing.T, dir string) (string, error) {
+const boundarySources = "SCHEDTEST_SSA_SOURCES"
+
+type compiledPackage struct {
+	sync.Once
+	code []byte
+	err  error
+}
+
+func boundaryBinary(t *testing.T, dir string, sources sourceVariants) (string, error) {
 	t.Helper()
 	bin := filepath.Join(dir, "compiled.test")
 	built := false
-	compiledPackage.Do(func() {
+	entry, _ := compiledPackages.LoadOrStore(sources.key(), new(compiledPackage))
+	pkg := entry.(*compiledPackage)
+	pkg.Do(func() {
 		ctx := t.Context()
-		cache := lookupBoundary(ctx)
+		cache := lookupBoundary(ctx, sources)
 		if code := cache.read(); code != nil {
 			t.Log("schedtest: reusing compiled tests")
-			compiledPackage.code = code
+			pkg.code = code
 			return
 		}
 		t.Log("schedtest: building compiled tests")
 		built = true
-		compiledPackage.code, compiledPackage.err = buildBoundary(ctx, dir)
+		pkg.code, pkg.err = buildBoundary(ctx, dir, sources)
 		// Avoid caching a build if its inputs changed during compilation.
-		if compiledPackage.err == nil && cache.path != "" && lookupBoundary(ctx) == cache {
-			cache.write(compiledPackage.code)
+		if pkg.err == nil && cache.path != "" && lookupBoundary(ctx, sources) == cache {
+			cache.write(pkg.code)
 		}
 	})
-	if compiledPackage.err != nil {
-		return "", compiledPackage.err
+	if pkg.err != nil {
+		return "", pkg.err
 	}
 	if !built {
-		if err := os.WriteFile(bin, compiledPackage.code, 0700); err != nil {
+		if err := os.WriteFile(bin, pkg.code, 0700); err != nil {
 			return "", err
 		}
 	}

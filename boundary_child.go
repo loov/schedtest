@@ -17,33 +17,38 @@ import (
 // The private build tag makes the registration API visible only to
 // generated test files. All registrations finish before tests start.
 type compiledSite struct {
-	compile func(ModelMode, any, *compiledCase) (Machine[ModelState], error)
-	search  func(testing.TB, Options) Stats
-	reason  string
+	caseInput bool
+	compile   func(ModelMode, any, *compiledCase) (Machine[ModelState], error)
+	search    func(testing.TB, Options) Stats
+	reason    string
 }
 
-type compiledRegistry map[literalSite]compiledSite
+type compiledAddress struct {
+	variant string
+	site    literalSite
+}
+
+type compiledRegistry map[compiledAddress]compiledSite
 
 var compiledSites, sharedSites = compiledRegistry{}, compiledRegistry{}
 
 func init() {
 	compiledCheck = checkCompiled
 	compiledSetup = func(cfg ModelConfig, setup any, input *compiledCase) (Machine[ModelState], error) {
-		mode, shared := cfg.Mode, cfg.SharedMemory
-		cfg.Mode, cfg.SharedMemory = ModelOptimized, false
-		if mode != ModelOptimized && mode != ModelReference && mode != ModelCompare || !reflect.ValueOf(cfg).IsZero() {
-			return Machine[ModelState]{}, fmt.Errorf("schedtest: RunTest supports only SharedMemory and Mode with ModelOptimized, ModelReference or ModelCompare")
-		}
-		site, err := lookupCompiled(setup, shared)
+		v, err := sourceConfig(cfg)
 		if err != nil {
 			return Machine[ModelState]{}, err
 		}
-		return site.compile(mode, setup, input)
+		site, err := lookupCompiled(setup, cfg.SharedMemory, v.id)
+		if err != nil {
+			return Machine[ModelState]{}, err
+		}
+		return site.compile(cfg.Mode, setup, input)
 	}
 }
 
-func RegisterSSA[S comparable](file string, line int, labels []string, build func() Machine[S], plan SSANativeProjection) {
-	compiledSites.add(file, line, compiledSite{
+func RegisterSSA[S comparable](variant, file string, line int, labels []string, build func() Machine[S], plan SSANativeProjection) {
+	compiledSites.add(variant, file, line, compiledSite{
 		compile: func(mode ModelMode, setup any, _ *compiledCase) (Machine[ModelState], error) {
 			m, err := compiledView(build(), labels, mode, command.Model)
 			if err != nil {
@@ -68,8 +73,8 @@ func RegisterSSA[S comparable](file string, line int, labels []string, build fun
 	})
 }
 
-func RegisterSharedSSA[S comparable](file string, line int, labels []string, build func() Machine[S]) {
-	sharedSites.add(file, line, compiledSite{
+func RegisterSharedSSA[S comparable](variant, file string, line int, labels []string, build func() Machine[S]) {
+	sharedSites.add(variant, file, line, compiledSite{
 		compile: func(mode ModelMode, setup any, _ *compiledCase) (Machine[ModelState], error) {
 			m, err := compiledView(build(), labels, mode, command.SharedMemory)
 			if err != nil {
@@ -83,14 +88,14 @@ func RegisterSharedSSA[S comparable](file string, line int, labels []string, bui
 	})
 }
 
-func RejectSharedSSA(file string, line int, reason string) {
-	sharedSites.add(file, line, compiledSite{reason: reason})
+func RejectSharedSSA(variant, file string, line int, reason string) {
+	sharedSites.add(variant, file, line, compiledSite{reason: reason})
 }
 
 // RegisterCaseSSA binds each input to a fresh initial state. Only the
 // factory is shared across calls, even for concurrent table subtests.
-func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string, build func(C) (Machine[S], error), plan SSANativeProjection) {
-	compiledSites.add(file, line, compiledSite{
+func RegisterCaseSSA[C any, S comparable](variant, file string, line int, labels []string, build func(C) (Machine[S], error), plan SSANativeProjection) {
+	compiledSites.add(variant, file, line, compiledSite{caseInput: true,
 		compile: func(mode ModelMode, _ any, input *compiledCase) (Machine[ModelState], error) {
 			x, ok := caseArgument[C](input)
 			if !ok {
@@ -148,15 +153,15 @@ func caseArgument[C any](input *compiledCase) (C, bool) {
 	return v.Convert(reflect.TypeFor[C]()).Interface().(C), true
 }
 
-func RejectSSA(file string, line int, reason string) {
-	compiledSites.add(file, line, compiledSite{reason: reason})
+func RejectSSA(variant, file string, line int, reason string) {
+	compiledSites.add(variant, file, line, compiledSite{reason: reason})
 }
 
-func (r compiledRegistry) add(file string, line int, s compiledSite) {
+func (r compiledRegistry) add(variant, file string, line int, s compiledSite) {
 	// With -trimpath, FileLine reports an import path instead of
 	// the package directory. Preserve the package in either key.
 	for _, source := range []string{file, filepath.Join(startDir, filepath.Base(file))} {
-		key := literalSite{source, line, 1}
+		key := compiledAddress{variant, literalSite{source, line, 1}}
 		if _, duplicate := r[key]; duplicate {
 			s = compiledSite{reason: "put each scenario on its own line"}
 		}
@@ -166,7 +171,7 @@ func (r compiledRegistry) add(file string, line int, s compiledSite) {
 
 func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
-	site, err := lookupCompiled(setup, false)
+	site, err := lookupCompiled(setup, false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +179,7 @@ func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	return site.search(t, opts)
 }
 
-func lookupCompiled(setup any, shared bool) (compiledSite, error) {
+func lookupCompiled(setup any, shared bool, variant string) (compiledSite, error) {
 	if err := checkPanicNil(); err != nil {
 		return compiledSite{}, err
 	}
@@ -184,18 +189,25 @@ func lookupCompiled(setup any, shared bool) (compiledSite, error) {
 	}
 	fn := runtime.FuncForPC(v.Pointer())
 	file, line := fn.FileLine(fn.Entry())
-	key := literalSite{filepath.Clean(file), line, 1}
-	site, ok := compiledSites[key]
+	key := compiledAddress{variant, literalSite{filepath.Clean(file), line, 1}}
+	registry := compiledSites
+	if shared && variant != "" {
+		registry = sharedSites
+	}
+	site, ok := registry[key]
 	if !ok {
+		if variant != "" {
+			return compiledSite{}, fmt.Errorf("schedtest: %s:%d: undeclared source variant, include the config in RunTestWithVariants", file, line)
+		}
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: no compiled scenario", file, line)
 	}
 	if site.compile == nil {
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: %s", file, line, site.reason)
 	}
-	if (site.search == nil) != (v.Type().NumIn() == 2) {
+	if site.caseInput != (v.Type().NumIn() == 2) {
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: incompatible compiled scenario", file, line)
 	}
-	if shared {
+	if shared && variant == "" {
 		// Check the ordinary registration first. Its ambiguity and
 		// signature checks apply even if only one variant compiled.
 		site, ok = sharedSites[key]
