@@ -1,138 +1,106 @@
 package selectcase
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/loov/schedtest"
 )
 
-// TestJobResult compares replay with copied schedules and checks that both
-// delivery and cancellation can win.
+// expectAtEnd checks a named predicate at the end of each path.
+// Starting the script at the terminal state avoids replaying its steps.
+func expectAtEnd(t *testing.T, m schedtest.Machine[schedtest.ModelState], name string, opts schedtest.Options) {
+	t.Helper()
+	done := false
+	var script schedtest.Script
+	script.Expect(name)
+	checked := m
+	checked.Terminal = func(s schedtest.ModelState) error {
+		if err := m.Terminal(s); err != nil {
+			return err
+		}
+		done = true
+		view := m
+		view.Initial = s
+		_, err := script.Resolve(view)
+		return err
+	}
+	checked.Search(t, opts)
+	if opts.Schedule != "" && !done {
+		t.Fatalf("schedule %s stopped before the terminal state", opts.Schedule)
+	}
+}
+
+func compile(t *testing.T, setup func(*schedtest.Scenario)) schedtest.Machine[schedtest.ModelState] {
+	t.Helper()
+	m, err := schedtest.Compile(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// TestJobResult explores the competing cases. Each complete schedule
+// must produce one outcome, even when both cases are ready.
 func TestJobResult(t *testing.T) {
-	p := newJobResult()
-	// outcome pairs the selected value with the schedule that produced it.
-	type outcome struct {
-		path  string
-		value int
-	}
-	var paths []outcome
-	var value int
-	terminal := p.Terminal
-	p.Terminal = func(s jobResultState) error {
-		if err := terminal(s); err != nil {
-			return err
-		}
-		h := s.World.outcomes
-		if h.N != 1 || h.Data[0] != 7 && h.Data[0] != cancelled {
-			return schedtest.Violation("expected one delivery or cancellation")
-		}
-		value = h.Data[0]
-		return nil
-	}
-	opts := schedtest.Options{
-		Exhaustive: true,
-		Trace: func(path []schedtest.Choice) {
-			paths = append(paths, outcome{schedtest.Schedule(path), value})
-		},
-	}
-	p.Test(t, opts)
-	copied := paths
-	paths = nil
-	p.Replay(t, opts)
-	if !slices.Equal(paths, copied) {
-		t.Fatalf("replay visited %v, copies visited %v", paths, copied)
-	}
-	delivered := slices.ContainsFunc(copied, func(o outcome) bool { return o.value == 7 })
-	cancelled := slices.ContainsFunc(copied, func(o outcome) bool { return o.value == -1 })
-	if !delivered || !cancelled {
-		t.Fatalf("expected both delivery and cancellation, got %v", copied)
-	}
+	schedtest.RunTest(t, func(t *testing.T) {
+		expectAtEnd(t, compile(t, JobResult), "one result", schedtest.Options{Exhaustive: true})
+	})
 }
 
-// TestJobResultAgainstGo compares a generated select with Go channels when
-// exactly one case is ready. TestJobResult covers competing cases.
+// TestJobResultAgainstGo compares each single-ready case with a native
+// select. The script runs the matching actor before the waiter.
 func TestJobResultAgainstGo(t *testing.T) {
-	// Each actor first takes its entry step, then its channel operation.
-	for _, schedule := range []string{"0,0,2,2", "1,1,2,2"} {
-		data := make(chan int, 1)
-		cancel := make(chan bool, 1)
-		if schedule == "0,0,2,2" {
-			data <- 7
-		} else {
-			close(cancel)
-		}
-		var want int
-		select {
-		case want = <-data:
-		case <-cancel:
-			want = -1
-		}
-
-		plan := newJobResult()
-		var got []int
-		invariant := plan.Check
-		plan.Check = func(s jobResultState) error {
-			if err := invariant(s); err != nil {
-				return err
+	schedtest.RunTest(t, func(t *testing.T) {
+		m := compile(t, JobResult)
+		for _, deliver := range []bool{true, false} {
+			data := make(chan int, 1)
+			cancel := make(chan bool)
+			var script schedtest.Script
+			if deliver {
+				data <- 7
+				script.Run("worker")
+			} else {
+				close(cancel)
+				script.Run("cancel")
 			}
-			h := s.World.outcomes
-			got = h.Data[:h.N]
-			return nil
+			script.Run("waiter")
+			select {
+			case <-data:
+				script.Expect("delivered")
+			case <-cancel:
+				script.Expect("cancelled")
+			}
+			if _, err := script.Resolve(m); err != nil {
+				t.Fatal(err)
+			}
 		}
-		if _, err := plan.Explore(schedtest.Options{Schedule: schedule}); err != nil {
-			t.Fatal(err)
-		}
-		if len(got) != 1 || got[0] != want {
-			t.Errorf("schedule %s recorded %v, native select returned %d", schedule, got, want)
-		}
-	}
+	})
 }
 
-// TestQueuedResult checks that the first wakeup decides the select and that
-// cancellation leaves the later value unread.
+// TestQueuedResult checks the sender's view of the one-slot buffer.
+// With the waiter parked, variant 1 hands off the value immediately.
+// Variant 0 buffers it until the waiter resumes.
 func TestQueuedResult(t *testing.T) {
-	m := newQueuedResult()
-	var got queuedResultState
-	// Keep the scenario's invariant: replacing Check would drop it.
-	invariant := m.Check
-	m.Check = func(s queuedResultState) error { got = s; return invariant(s) }
-	if _, err := m.Explore(schedtest.Options{Schedule: "0,0,1,1,2,2,0"}); err != nil {
-		t.Fatal(err)
-	}
-	if got.World.got != 7 || got.World.unread != 0 {
-		t.Fatal(got)
-	}
-	if _, err := m.Explore(schedtest.Options{Schedule: "0,0,2,2,1,1,0"}); err != nil {
-		t.Fatal(err)
-	}
-	if got.World.got != -1 || got.World.unread != 1 {
-		t.Fatal(got)
-	}
-	full := m.Test(t, schedtest.Options{})
-	if s := m.Test(t, schedtest.Options{Compact: true, Audit: true}); s != full {
-		t.Fatal(s, full)
-	}
-	if s := m.Replay(t, schedtest.Options{Exact: true}); s.States != full.States || s.Runs != full.Runs {
-		t.Fatal(s, full)
-	}
+	schedtest.RunTest(t, func(t *testing.T) {
+		m := compile(t, QueuedResult)
+		for _, tc := range []struct{ schedule, want string }{
+			{"0,1,1.1,0,2", "handoff"},
+			{"0,1,1,2,0", "buffered"},
+			{"0,2,0,1,1", "cancelled"},
+		} {
+			t.Run(tc.want, func(t *testing.T) {
+				expectAtEnd(t, m, tc.want, schedtest.Options{Schedule: tc.schedule})
+			})
+		}
+		full := m.Search(t, schedtest.Options{})
+		if compact := m.Search(t, schedtest.Options{Compact: true, Audit: true}); compact != full {
+			t.Fatal(compact, full)
+		}
+	})
 }
 
-// TestStream compares the copied and replayed paths through a one-slot stream.
 func TestStream(t *testing.T) {
-	m := newStream()
-	terminal := m.Terminal
-	m.Terminal = func(s streamState) error {
-		if err := terminal(s); err != nil {
-			return err
-		}
-		if s.World.order != 123 {
-			return schedtest.Violation("expected records 1, 2 and 3 in order")
-		}
-		return nil
-	}
-	full := m.Test(t, schedtest.Options{Verify: true})
-	if s := m.Replay(t, schedtest.Options{Exact: true}); s.States != full.States || s.Runs != full.Runs {
-		t.Fatal(s, full)
-	}
+	schedtest.RunTest(t, func(t *testing.T) {
+		expectAtEnd(t, compile(t, Stream), "in order", schedtest.Options{Verify: true})
+	})
 }

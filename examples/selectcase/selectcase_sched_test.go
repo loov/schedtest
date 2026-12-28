@@ -5,15 +5,11 @@ package selectcase
 
 import "github.com/loov/schedtest"
 
-//go:generate go run ../../cmd/schedgen
-
 // cancelled is what the waiter records when it gives up.
 const cancelled = -1
 
 // JobResult records one outcome from a select between job delivery and
 // cancellation.
-//
-//schedtest:scenario
 func JobResult(s *schedtest.Scenario) {
 	results := make(chan int, 1)
 	cancel := make(chan bool, 1)
@@ -30,13 +26,13 @@ func JobResult(s *schedtest.Scenario) {
 	})
 	// The waiter records exactly one outcome, never both.
 	s.Invariant(func() bool { return len(outcomes) <= 1 })
+	s.Predicate("one result", func() bool { return len(outcomes) == 1 && (outcomes[0] == 7 || outcomes[0] == cancelled) })
+	s.Predicate("delivered", func() bool { return len(outcomes) == 1 && outcomes[0] == 7 })
+	s.Predicate("cancelled", func() bool { return len(outcomes) == 1 && outcomes[0] == cancelled })
 }
 
 // QueuedResult starts the waiter first, so it can park in the select
 // before the worker or the cancellation is ready.
-//
-//schedtest:queued
-//schedtest:scenario
 func QueuedResult(s *schedtest.Scenario) {
 	results := make(chan int, 1)
 	cancel := make(chan bool, 1)
@@ -55,13 +51,13 @@ func QueuedResult(s *schedtest.Scenario) {
 	// the worker saw after its send.
 	s.Invariant(func() bool { return got != 7 || len(results) == 0 })
 	s.Invariant(func() bool { return got == 7 || len(results) == unread })
+	s.Predicate("handoff", func() bool { return got == 7 && unread == 0 })
+	s.Predicate("buffered", func() bool { return got == 7 && unread == 1 })
+	s.Predicate("cancelled", func() bool { return got == cancelled && unread == 1 })
 }
 
 // Stream sends three records through a one-slot buffer. The consumer
 // must see them in order, then acknowledges so the producer can finish.
-//
-//schedtest:queued
-//schedtest:scenario
 func Stream(s *schedtest.Scenario) {
 	records := make(chan int, 1)
 	ack := make(chan bool)
@@ -75,4 +71,5 @@ func Stream(s *schedtest.Scenario) {
 		ack <- true
 	})
 	s.Invariant(func() bool { return order == 0 || order == 123 })
+	s.Predicate("in order", func() bool { return order == 123 })
 }

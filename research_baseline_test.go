@@ -34,8 +34,26 @@ func studyBaseline(t *testing.T, dir, name string) {
 			t.Fatal(err)
 		}
 		over := map[string]string{path: file}
+		if dir == "examples/selectcase" {
+			addChannelPlan(t, over)
+		}
 		guardRunners(t, over)
 		bin := studyBuild(t, dir, code, over)
 		t.Log(studyRun(t, dir, bin, "-test.v", "-test.run=^TestBaseline$"))
 	})
+}
+
+// Keep the frozen schedgen output out of the example and all ordinary
+// builds. Only the historical comparisons need these constructors.
+func addChannelPlan(t *testing.T, files map[string]string) {
+	t.Helper()
+	dest, err := filepath.Abs("examples/selectcase/plan_ssa_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := filepath.Abs("internal/ssac/testdata/baseline/selectcase_plan.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files[dest] = src
 }
