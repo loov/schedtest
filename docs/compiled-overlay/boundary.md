@@ -480,12 +480,17 @@ contains its four anonymous setups. Registering those setups under
 the test’s own edit brought the totals to 122 guarded selections and
 eleven reference checks. The host test still reads the original file.
 
-The [logical clock](../../research_clock_test.go) added six original
+The [logical clock](../../research_clock_test.go) added nine original
 selections. TestEntryClock finds the expected violation when the
 reader starts late. Four TestGoBehavior cases check arithmetic
 around the zero time, the current time and a model limit. A fifth
-stops a timer and a ticker with the longest duration. All 128
-guarded selections matched their expected outcomes. This run used
+stops a timer and a ticker with the longest duration. TestTimeArithmetic
+and TestLastClock check duration units and differences at the end of
+the clock. TestModeledConversion accepts a time alias and rejects two
+conversions that would expose the underlying representation.
+
+All 131 guarded selections matched their expected outcomes, including
+40 violations, 13 rejections and two model limits. This run used
 1,352 registrations and a 212,830,494 byte binary.
 
 The [predicate checks](../../internal/ssac/testdata/progress/readonly_test.go)
