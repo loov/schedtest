@@ -713,7 +713,8 @@ func (e *emitter) planBody(b *body) {
 				if _, addr := v.(*ssa.IndexAddr); addr && len(l.refs) == 0 {
 					continue
 				}
-				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) && !channelTuple(v) {
+				_, copyArray := l.copies[ins]
+				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) && !channelTuple(v) && !copyArray {
 					fail(fn, ins, "non-scalar register")
 				}
 				names[v] = fmt.Sprintf("r%d", len(vals))
@@ -853,6 +854,9 @@ func (e *emitter) lower(b *body) {
 	// Resolve the part and its mask together. Touch identifies the changed
 	// element only on the steps that actually write the array.
 	field := func(ins ssa.Instruction, v ssa.Value, store bool) string {
+		if slot, ok := l.copies[ins]; ok {
+			return slot.name()
+		}
 		if slot, ok := l.locals[v]; ok {
 			return slot.name() + "[0]"
 		}

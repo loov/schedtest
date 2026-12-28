@@ -3,6 +3,7 @@ package ssac
 import (
 	"fmt"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"math"
 	"slices"
@@ -38,8 +39,9 @@ type layout struct {
 	alloc   map[ssa.Value]backing
 	private []backing
 	locals  map[ssa.Value]backing
-	scalars map[ssa.Value]int // addresses of setup fields, materialized on return
-	rows    records           // dynamically selected rows keyed by their SSA address
+	copies  map[ssa.Instruction]backing // source and destination of private array copies
+	scalars map[ssa.Value]int           // addresses of setup fields, materialized on return
+	rows    records                     // dynamically selected rows keyed by their SSA address
 }
 
 func (e *emitter) scalarCapture(b *body, v ssa.Value) (int, bool) {
@@ -215,6 +217,8 @@ func (e *emitter) layout(b *body) *layout {
 				fail(b.fn, x, "need an array allocation")
 			}
 			reserve(x, a.Len(), a.Elem())
+		case *ssa.Store:
+			l.arrayCopy(x)
 		case *ssa.MakeSlice:
 			c, ok := x.Cap.(*ssa.Const)
 			if !ok {
@@ -293,6 +297,29 @@ func (e *emitter) layout(b *body) *layout {
 	}
 	l.checkLocals(b)
 	return l
+}
+
+// Copy scalar arrays by value. The load must keep the original value
+// even if a later assignment changes the source. Both addresses name
+// whole private backings, so neither operation touches shared storage.
+func (l *layout) arrayCopy(store *ssa.Store) {
+	load, ok := store.Val.(*ssa.UnOp)
+	if !ok || load.Op != token.MUL {
+		return
+	}
+	a, ok := load.Type().(*types.Array)
+	if !ok || !scalar(a.Elem()) || onlyUser(load) != store {
+		return
+	}
+	src, from := l.alloc[load.X]
+	dst, to := l.alloc[store.Addr]
+	if !from || !to || src.id < l.shared || dst.id < l.shared {
+		return
+	}
+	if l.copies == nil {
+		l.copies = make(map[ssa.Instruction]backing)
+	}
+	l.copies[load], l.copies[store] = src, dst
 }
 
 // growthBound sizes only the fresh backing. On that path the old

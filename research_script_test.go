@@ -27,6 +27,15 @@ func TestFixedScriptSSA(t *testing.T) {
 	t.Run("SnapshotOptions", func(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("snapshotOptions"), 4, 7, 4, 4)
 	})
+	t.Run("ArrayOptions", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("arrayOptions"), 5, 7, 4, 4)
+	})
+	t.Run("CopyOptions", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("copyOptions"), 3, 4, 2, 2)
+	})
+	t.Run("ArrayAcrossPause", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("arrayAcrossPause"), 5, 6, 2, 2)
+	})
 	t.Run("HelperOptions", func(t *testing.T) {
 		fn := pkg.Func("helperOptions")
 		checkStudyGraph(t, dir, fn, frameCode(t, fn, pkg.Func("pick")), 4, 5, 2, 2, 0)
@@ -35,6 +44,8 @@ func TestFixedScriptSSA(t *testing.T) {
 		{"emptyNames", "names_test.go"},
 		{"maybeEmpty", "options_test.go"},
 		{"manyNames", "options_test.go"},
+		{"sharedArrayDestination", "array_options_test.go"},
+		{"sharedArraySource", "array_options_test.go"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(tc.name)); err == nil || !strings.Contains(err.Error(), tc.file+":") {
