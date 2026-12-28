@@ -28,12 +28,18 @@ func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value) bool {
 		return ok && elementPointer(arg.Type()) && slices.Contains(fn.Params[1:], arg)
 	}
 	address := func(v ssa.Value) bool {
+		if !elementPointer(v.Type()) {
+			return false
+		}
+		if part, ok := v.(*ssa.Extract); ok {
+			v = part.Tuple
+		}
 		call, ok := v.(*ssa.Call)
-		return parameter(v) || ok && call.Call.Value == fn && elementPointer(call.Type())
+		return parameter(v) || ok && call.Call.Value == fn
 	}
 	results := fn.Signature.Results()
 	for v := range results.Variables() {
-		if !scalar(v.Type()) && !(pointers && results.Len() == 1 && elementPointer(v.Type())) {
+		if !scalar(v.Type()) && !(pointers && elementPointer(v.Type())) {
 			return false
 		}
 	}

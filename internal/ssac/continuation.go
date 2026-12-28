@@ -119,12 +119,13 @@ func (e *emitter) returnLocals(b *body) {
 
 func (e *emitter) deliver(b *body, c *continuation, pred int, arg func(ssa.Value) string) {
 	for i, slot := range b.merges[c.landing] {
-		dst, src := b.layout.move(slot, slot.inputs[pred], func(v ssa.Value) string {
-			if v == slot {
-				return fmt.Sprintf("returned%d", i)
-			}
-			return arg(v)
-		})
+		// A shared body can return to a site that uses a pointer
+		// even if this particular expansion discards it.
+		_, ref := b.layout.refs[slot]
+		if b.stack != nil && elementPointer(slot.Type()) {
+			ref = true
+		}
+		dst, src := b.layout.moveTo(fmt.Sprintf("returned%d", i), ref, slot.inputs[pred], arg)
 		e.line("%s=%s", dst, src)
 	}
 	e.line("goto deliver")

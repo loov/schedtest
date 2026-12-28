@@ -65,6 +65,8 @@ func TestStudyFrameAllocs(t *testing.T) {
 		{"StackPointerCallers", "resultDepth", 196},
 		{"StackPrivateCallers", "resultDepth", 7},
 		{"StackChoice", "sumDepth", 18},
+		{"StackTupleCallers", "tupleDepth", 196},
+		{"StackDiscardTuple", "tupleDepth", 7},
 		{"Multi", "double", 23},
 		{"Records", "forward", 14},
 		{"FrameAddresses", "orderElements", 9},

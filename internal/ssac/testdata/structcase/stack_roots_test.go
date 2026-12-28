@@ -118,6 +118,14 @@ func TestStackRootsSharedMemory(t *testing.T) {
 		{"StackPrivate", StackPrivate, ""},
 		{"StackMixed", StackMixed, "wrote"},
 		{"StackResult", StackResult, "returned"},
+		{"StackCallers", StackCallers, ""},
+		{"StackZeroFirst", StackZeroFirst, ""},
+		{"StackZeroSecond", StackZeroSecond, ""},
+		{"StackPrivateCallers", StackPrivateCallers, ""},
+		{"StackPointerCallers", StackPointerCallers, "done"},
+		{"StackChoice", StackChoice, ""},
+		{"StackTupleCallers", StackTupleCallers, "returned"},
+		{"StackDiscardTuple", StackDiscardTuple, ""},
 		{"ViewCallbacks", ViewCallbacks, "append"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
