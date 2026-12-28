@@ -138,3 +138,45 @@ func TestCaseNativeAssertions(t *testing.T) {
 		}
 	})
 }
+
+// A terminal failure has a finite witness. A paused actor may still
+// satisfy the condition later, even after the same choices.
+func TestCaseNativeProgress(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		m, err := st.Compile(func(s *st.Scenario) {
+			var done bool
+			s.Go("worker", func(a *st.Actor) {
+				done = a.Choose("finish", 2) == 0
+				a.Step("last")
+			})
+			s.Eventually(func() bool { return done })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(st.Options{})
+		f, ok := errors.AsType[*st.Failure](failure)
+		if !ok {
+			t.Fatal(failure)
+		}
+		r, err := m.ReplayNative(t, f)
+		if err != nil || !r.Reproduced || r.Schedule != "0,0.1,0" {
+			t.Fatal(r, err)
+		}
+		for _, cause := range []error{r.Reference, r.Native} {
+			p, ok := errors.AsType[st.ProgressError](cause)
+			if !ok || p.CycleStart != -1 {
+				t.Fatal(cause)
+			}
+		}
+		for _, stale := range []*st.Failure{
+			{Path: f.Path[:2], Cause: f.Cause},
+			{Path: f.Path, Cause: st.ProgressError{CycleStart: 0}},
+			{Path: []st.Choice{{}, {Label: "finish"}, {Label: "last"}}, Cause: f.Cause},
+		} {
+			if r, err := m.ReplayNative(t, stale); err == nil || r.Native != nil || r.Schedule != "" {
+				t.Fatal("ran without terminal witness", r, err)
+			}
+		}
+	})
+}

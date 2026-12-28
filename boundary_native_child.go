@@ -26,12 +26,20 @@ func compiledNative(m Machine[ModelState], setup func(*Scenario), plan nativePro
 		}
 		r := m.newReplay(Options{Stutter: f.stutter, MaxSteps: f.requestLimit})
 		result.Reference = r.run(f.Reproducer())
-		if progressFailure(f.reportCause()) && r.due && r.open {
-			return result, fmt.Errorf("schedtest: native projection cannot verify that actors stutter forever")
-		}
-		want, ok := f.reportCause().(Violation)
-		if !ok {
-			return result, fmt.Errorf("schedtest: compiled native projection requires a violation")
+		want := f.reportCause()
+		switch cause := want.(type) {
+		case Violation:
+		case ProgressError:
+			// A terminal failure and stuttering have the same error.
+			// Only the former has a finite witness in native Go.
+			if cause.CycleStart >= 0 {
+				return result, fmt.Errorf("schedtest: native projection cannot verify progress cycles")
+			}
+			if r.due && r.open {
+				return result, fmt.Errorf("schedtest: native projection cannot verify that actors stutter forever")
+			}
+		default:
+			return result, fmt.Errorf("schedtest: compiled native projection requires a violation or terminal progress failure")
 		}
 		if result.Reference != want || len(r.path) == 0 || !slices.Equal(r.path, f.ran()) {
 			return result, fmt.Errorf("schedtest: compiled replay disagrees with failure: %v", result.Reference)
@@ -39,8 +47,8 @@ func compiledNative(m Machine[ModelState], setup func(*Scenario), plan nativePro
 		if _, err := result.runRoute(t, r.path, setup, nil); err != nil {
 			return result, err
 		}
-		if plan.Assertion != "" {
-			result.Reproduced = plan.matchesAssertion(want, result.Native)
+		if violation, ok := want.(Violation); ok && plan.Assertion != "" {
+			result.Reproduced = plan.matchesAssertion(violation, result.Native)
 			return result, nil
 		}
 		var err error
