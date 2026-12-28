@@ -455,22 +455,70 @@ func TestStudyCorpus(t *testing.T) {
 	}
 }
 
-// TestStudyWorkflows runs selected package tests twice. The second test
-// executable prebinds all reachable functions and traps old dispatch
-// before any scenario runs.
+const workflowPattern = "^Test.*(Binding|Case|Linear|History|Script|Overlay|Replac|Shared|Timer|Alias|Suspend|Contract|Replay|Panic|Cancel|Select|Recover|Channel|Mutex|Checkpoint|Reduce|Budget|Inline)"
+
+// Run the model workflows through the same variant builder as the
+// full package audit. The examples already call RunTest directly.
 func TestStudyWorkflows(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_WORKFLOWS") == "" {
 		t.Skip("set SCHEDTEST_STUDY_WORKFLOWS to compare model callers")
 	}
-	compareStudy(t, func(t *testing.T, edits map[string]string, label string) map[string]string {
-		return runStudyWorkflows(t, edits, label, "./internal/modeltest", "./examples/...")
+	var rows studyInventory
+	add := func(pkg, name, outcome string) {
+		decl, sub, _ := strings.Cut(name, "/")
+		rows = append(rows, studyResult{
+			Package: pkg, Declaration: decl, Subtest: sub, Fixture: name,
+			Config: "workflow", Outcome: outcome,
+		})
+	}
+	t.Run("model", func(t *testing.T) {
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-list", workflowPattern, "./internal/modeltest")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		var names []string
+		for line := range strings.Lines(string(out)) {
+			if strings.HasPrefix(line, "Test") {
+				names = append(names, strings.TrimSpace(line))
+			}
+		}
+		if len(names) == 0 {
+			t.Fatal("no model workflows")
+		}
+		for name := range studyDeclared(t, names) {
+			add("github.com/loov/schedtest/internal/modeltest", name, "pass")
+		}
 	})
+	t.Run("examples", func(t *testing.T) {
+		edits := map[string]string{}
+		guardRunners(t, edits)
+		results := runStudyWorkflows(t, edits, "compiled", "./examples/...")
+		if len(results) == 0 {
+			t.Fatal("no example workflows")
+		}
+		for name, result := range results {
+			add(name.pkg, name.test, result)
+			if result != "pass" {
+				t.Errorf("%s/%s: %s", name.pkg, name.test, result)
+			}
+		}
+	})
+	slices.SortFunc(rows, func(a, b studyResult) int {
+		if a.Package != b.Package {
+			return strings.Compare(a.Package, b.Package)
+		}
+		return strings.Compare(a.Fixture, b.Fixture)
+	})
+	rows.report(t, "workflows")
 }
+
+type studyWorkflow struct{ pkg, test string }
 
 func TestStudyBinding(t *testing.T) {
 	t.Setenv("GOFLAGS", "-tags=studybinding")
 	t.Setenv("SCHEDTEST_STUDY_STALE", "")
-	compareStudy(t, func(t *testing.T, edits map[string]string, label string) map[string]string {
+	compareStudy(t, func(t *testing.T, edits map[string]string, label string) map[studyWorkflow]string {
 		if label == "compiled" {
 			t.Setenv("SCHEDTEST_STUDY_STALE", "1")
 		}
@@ -478,7 +526,7 @@ func TestStudyBinding(t *testing.T) {
 	})
 }
 
-func runStudyWorkflows(t *testing.T, edits map[string]string, label string, pkgs ...string) map[string]string {
+func runStudyWorkflows(t *testing.T, edits map[string]string, label, pkg string) map[studyWorkflow]string {
 	t.Helper()
 	buf, err := json.Marshal(map[string]any{"Replace": edits})
 	if err != nil {
@@ -486,21 +534,23 @@ func runStudyWorkflows(t *testing.T, edits map[string]string, label string, pkgs
 	}
 	file := filepath.Join(t.TempDir(), "overlay.json")
 	studyWrite(t, file, buf)
-	const pattern = "^Test.*(Binding|Case|Linear|History|Script|Overlay|Replac|Shared|Timer|Alias|Suspend|Contract|Replay|Panic|Cancel|Select|Recover|Channel|Mutex|Checkpoint|Reduce|Budget|Inline)"
-	cmd := exec.CommandContext(t.Context(), "go", append([]string{"test", "-json", "-count=1", "-timeout=15m", "-overlay=" + file, "-run", pattern}, pkgs...)...)
+
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-timeout=15m", "-overlay="+file, "-run", workflowPattern, pkg)
 	var stderr bytes.Buffer
+	// Forward traps to children launched by RunTest as well.
+	cmd.Env = append(os.Environ(), "GOFLAGS="+os.Getenv("GOFLAGS")+" \"-overlay="+file+"\"")
 	cmd.Stderr = &stderr
 	data, runErr := cmd.Output()
 	dec := json.NewDecoder(bytes.NewReader(data))
-	result := map[string]string{}
-	records := map[string]*strings.Builder{}
+	result := map[studyWorkflow]string{}
+	records := map[studyWorkflow]*strings.Builder{}
 	var passed, skipped int
 	for dec.More() {
 		var ev struct{ Package, Action, Test, Output string }
 		if err := dec.Decode(&ev); err != nil {
 			t.Fatal(err)
 		}
-		key := ev.Package + "/" + ev.Test
+		key := studyWorkflow{ev.Package, ev.Test}
 		switch ev.Action {
 		case "output", "build-output":
 			if records[key] == nil {
@@ -531,7 +581,7 @@ func runStudyWorkflows(t *testing.T, edits map[string]string, label string, pkgs
 	return result
 }
 
-func compareStudy(t *testing.T, run func(*testing.T, map[string]string, string) map[string]string) {
+func compareStudy(t *testing.T, run func(*testing.T, map[string]string, string) map[studyWorkflow]string) {
 	dir := t.TempDir()
 	reference := run(t, recordShapes(t, dir), "reference")
 	entries, err := os.ReadDir(dir)
@@ -559,7 +609,7 @@ func compareStudy(t *testing.T, run func(*testing.T, map[string]string, string) 
 	if !maps.Equal(reference, candidate) {
 		for k, v := range reference {
 			if candidate[k] != v {
-				t.Errorf("%s: %s vs %s", k, v, candidate[k])
+				t.Errorf("%s/%s: %s vs %s", k.pkg, k.test, v, candidate[k])
 			}
 		}
 		t.Fatalf("different results for %d reference and %d candidate programs", len(reference), len(candidate))

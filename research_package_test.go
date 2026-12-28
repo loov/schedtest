@@ -398,12 +398,16 @@ func studyGoTest(t *testing.T, dir string, names ...string) {
 }
 
 func studyTestResult(cmd *exec.Cmd, dir string, names ...string) (outcome, diagnostic string) {
+	return studyTestPasses(cmd, dir, map[string]bool{}, names...)
+}
+
+func studyTestPasses(cmd *exec.Cmd, dir string, passed map[string]bool, names ...string) (outcome, diagnostic string) {
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, runErr := cmd.Output()
 	var skipped bool
-	ran, passed := map[string]bool{}, map[string]bool{}
+	ran := map[string]bool{}
 	var log strings.Builder
 	dec := json.NewDecoder(bytes.NewReader(out))
 	for {
@@ -418,7 +422,9 @@ func studyTestResult(cmd *exec.Cmd, dir string, names ...string) (outcome, diagn
 		case "run":
 			ran[event.Test] = true
 		case "pass":
-			passed[event.Test] = true
+			if event.Test != "" {
+				passed[event.Test] = true
+			}
 		}
 		if event.Action == "skip" && event.Test != "" {
 			skipped = true

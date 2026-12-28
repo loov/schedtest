@@ -127,11 +127,12 @@ func studyRemainder(t *testing.T, dir, bin string) {
 	t.Logf("%d tests and %d fuzz targets, %d passed here and %d assigned to TestStudyDeclared", tests, fuzz, len(selected), tests+fuzz-len(selected))
 }
 
-func studyDeclared(t *testing.T, names []string) {
+func studyDeclared(t *testing.T, names []string) map[string]bool {
 	const dir = "internal/modeltest"
 	pattern := "^(" + strings.Join(names, "|") + ")$"
 	tmp := t.TempDir()
-	observed := recordStudySources(t, dir, pattern, names)
+	reference := map[string]bool{}
+	observed := recordStudySources(t, dir, pattern, names, reference)
 	b := gosource.Build{Context: t.Context()}
 	meta, err := b.List(dir)
 	if err != nil {
@@ -212,10 +213,24 @@ func studyDeclared(t *testing.T, names []string) {
 		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin, "-test.v=test2json", "-test.run="+pattern)
-	if outcome, log := studyTestResult(cmd, dir, names...); outcome != "pass" {
+	compiled := map[string]bool{}
+	if outcome, log := studyTestPasses(cmd, dir, compiled, names...); outcome != "pass" {
 		t.Fatalf("%s: %s", outcome, log)
 	}
-	t.Logf("%d tests passed in both binaries", len(names))
+	if !maps.Equal(reference, compiled) {
+		for name := range reference {
+			if !compiled[name] {
+				t.Errorf("compiled binary missed %s", name)
+			}
+		}
+		for name := range compiled {
+			if !reference[name] {
+				t.Errorf("unexpected compiled test %s", name)
+			}
+		}
+	}
+	t.Logf("%d top-level tests, %d results with subtests in both binaries", len(names), len(compiled))
+	return compiled
 }
 
 type studySource struct {
@@ -227,7 +242,7 @@ type studySource struct {
 // Instrument the reference binary only. Store the source configuration
 // before the caller can mutate its maps, and before an overlay sets the
 // internal Interpret flag. Never copy case inputs, outcomes or schedules.
-func recordStudySources(t *testing.T, dir, pattern string, names []string) []studySource {
+func recordStudySources(t *testing.T, dir, pattern string, names []string, reference map[string]bool) []studySource {
 	t.Helper()
 	tmp := t.TempDir()
 	path, err := filepath.Abs("model_compile.go")
@@ -279,7 +294,7 @@ func recordSource(cfg ModelConfig, setup any) {
 	index := filepath.Join(tmp, "overlay.json")
 	studyWrite(t, index, overlay)
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-overlay="+index, "-run", pattern, ".")
-	if outcome, log := studyTestResult(cmd, dir, names...); outcome != "pass" {
+	if outcome, log := studyTestPasses(cmd, dir, reference, names...); outcome != "pass" {
 		t.Fatalf("%s: %s", outcome, log)
 	}
 	files, err := os.ReadDir(records)
