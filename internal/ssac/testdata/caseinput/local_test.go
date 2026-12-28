@@ -19,6 +19,16 @@ type batchInput[T any] struct {
 
 type count[T any] int16
 
+type pair[T any] struct{ A, B T }
+type pairs = [2]pair[int]
+
+type table struct {
+	Rows  pairs
+	Limit int
+}
+
+func incrementCell(p *int) { *p++ }
+
 func (x *batchInput[T]) Invariant() bool { return x.First >= 0 }
 
 func localRequest[T any](t *testing.T, cfg st.ModelConfig, x T, setup func(*st.Scenario, T), bad bool) {
@@ -64,6 +74,19 @@ func TestLocalRejections(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "nil case input") {
 			t.Fatalf("missing nil diagnostic: %v", err)
 		}
+		_, err = st.CompileCase(table{}, func(s *st.Scenario, x table) {
+			s.Go("one", func(a *st.Actor) { x.Rows[a.Choose("row", 2)].A++ })
+		})
+		if err == nil || !strings.Contains(err.Error(), "local_test.go:") {
+			t.Fatalf("missing dynamic row diagnostic: %v", err)
+		}
+		type many struct{ Rows [1025]pair[int] }
+		_, err = st.CompileCase(many{}, func(s *st.Scenario, x many) {
+			s.Go("one", func(*st.Actor) { x.Rows[0].A++ })
+		})
+		if err == nil || !strings.Contains(err.Error(), "local_test.go:") {
+			t.Fatalf("missing row limit diagnostic: %v", err)
+		}
 	})
 }
 
@@ -77,6 +100,21 @@ func testLocal(t *testing.T) {
 	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 		cfg := st.ModelConfig{Mode: mode}
 		for _, v := range []int{2, 3} {
+			t.Run("rows", func(t *testing.T) {
+				x := &table{Rows: pairs{{4, 5}, {6, 7}}, Limit: v + 10}
+				localRequest(t, cfg, x, func(s *st.Scenario, p *table) {
+					alias := p
+					s.Go("left", func(a *st.Actor) {
+						a.Step("pause")
+						incrementCell(&alias.Rows[0].A)
+					})
+					s.Go("right", func(*st.Actor) { p.Rows[1].B++ })
+					s.Invariant(func() bool { return p.Rows[0].A+alias.Rows[1].B <= p.Limit })
+				}, v == 2)
+				if x.Rows != (pairs{{4, 5}, {6, 7}}) {
+					t.Fatal(x)
+				}
+			})
 			t.Run("scalar", func(t *testing.T) {
 				type mark = count[input]
 				localRequest(t, cfg, mark(v), func(s *st.Scenario, n mark) {

@@ -126,6 +126,9 @@ func (s *setup) bindCase(param *ssa.Parameter) {
 			}
 			return x
 		case *types.Array:
+			if recordArray(x) {
+				return types.NewArray(check(x.Elem(), spell), x.Len())
+			}
 			if scalarArray(x) {
 				return x
 			}

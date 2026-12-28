@@ -13,8 +13,17 @@ type record struct {
 	slot, end int // contiguous world slots [slot,end)
 }
 
+const maxSharedFields = 1024
+
+// Each statically addressed row has its own field bindings. A row
+// must occupy at least one slot so the same limit bounds nested arrays.
+func recordArray(a *types.Array) bool {
+	_, ok := a.Elem().Underlying().(*types.Struct)
+	return ok && a.Len() > 0 && a.Len() <= maxSharedFields
+}
+
 func (e *emitter) record(at ssa.Instruction, t types.Type) *record {
-	if len(e.types) >= 1024 {
+	if len(e.types) >= maxSharedFields {
 		fail(e.root, at, "too many shared fields")
 	}
 	if at == nil && opaqueCaseField(t) {
@@ -41,18 +50,23 @@ func (e *emitter) record(at ssa.Instruction, t types.Type) *record {
 		r.end = len(e.types)
 		return r
 	} else if !word && !scalar(t) {
-		a, ok := t.(*types.Array)
-		if !ok || !scalarArray(a) {
+		a, ok := types.Unalias(t).(*types.Array)
+		if !ok || !scalarArray(a) && !recordArray(a) {
 			fail(e.root, at, "unsupported shared field "+t.String())
 		}
 		if !scalar(a.Elem()) {
 			r := &record{slot: len(e.types)}
 			for range a.Len() {
-				r.fields = append(r.fields, e.record(at, a.Elem()))
+				row := e.record(at, a.Elem())
+				if row.end == row.slot {
+					fail(e.root, at, "empty shared array row")
+				}
+				r.fields = append(r.fields, row)
 			}
 			r.end = len(e.types)
 			return r
 		}
+		t = a
 	}
 	id := len(e.types)
 	e.types = append(e.types, t)
