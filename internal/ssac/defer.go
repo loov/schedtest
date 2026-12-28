@@ -50,7 +50,7 @@ func (e *emitter) expandDefers(b *body) {
 	}) {
 		return
 	}
-	exits := deferExits{e: e, b: b, replacements: map[*ssa.Defer]*ssa.Panic{}, budget: 1 << 16}
+	exits := deferExits{e: e, b: b, replacements: map[*ssa.Defer]deferredPanic{}, budget: 1 << 16}
 	stacks := map[*ssa.BasicBlock][]*ssa.Defer{}
 	// A back edge must carry exactly the registrations seen on the
 	// first trip. Save each header's input until we have the tail.
@@ -102,9 +102,9 @@ func (e *emitter) expandDefers(b *body) {
 			case *ssa.Defer:
 				if b.unwind[x] == nil && b.mutex[x] == nil && b.atomic[x] == nil && b.wait[x] == nil && b.builtins[x] == nil && !e.actorRecovery(b, x) {
 					if b.end != 0 && (b.scope[x] == nil || b.replacesPayload(x, stack)) {
-						exits.replacements[x] = e.replacementPanic(b, x)
+						exits.replacements[x] = e.replacementPanic(x)
 					}
-					if exits.replacements[x] == nil {
+					if r := exits.replacements[x]; r.site == nil || r.onNil && b.scope[x] != nil {
 						fail(b.fn, x, "unsupported deferred call")
 					}
 				}
@@ -147,7 +147,7 @@ func (e *emitter) expandDefers(b *body) {
 type deferExits struct {
 	e            *emitter
 	b            *body
-	replacements map[*ssa.Defer]*ssa.Panic
+	replacements map[*ssa.Defer]deferredPanic
 	budget       int
 }
 
@@ -172,8 +172,12 @@ func (u *deferExits) unwind(block *ssa.BasicBlock, ins ssa.Instruction, code []s
 			fail(b.fn, d, "defer expansion exceeds budget")
 		}
 		u.budget--
-		if p := u.replacements[d]; p != nil {
-			ins, panicking, recovered = p, true, false
+		if p := u.replacements[d]; p.site != nil {
+			if p.onNil && panicking && !recovered {
+				recovered, scope = true, nil
+				continue
+			}
+			ins, panicking, recovered = b.copyPanic(p.site), true, false
 			continue
 		}
 		if u.e.actorRecovery(b, d) {

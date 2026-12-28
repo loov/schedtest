@@ -379,9 +379,21 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		}
 	}
 	if p.end != 0 && g.recovery == nil && emptyRecovery(fn) {
+		first := true
 		for _, ins := range fn.Blocks[0].Instrs {
 			d, ok := ins.(*ssa.Defer)
-			if ok && p.e.discardRecovery(d) {
+			if !ok {
+				continue
+			}
+			// A missing-panic check registered first runs last. On an
+			// ordinary return it can then panic directly into the caller.
+			if first {
+				if checked := p.e.replacementPanic(d); checked.onNil {
+					g.recovery = &helperRecovery{discard: d, missing: checked.site}
+				}
+			}
+			first = false
+			if p.e.discardRecovery(d) {
 				if g.recovery != nil {
 					fail(fn, d, "need one discarded recovery per helper")
 				}
@@ -720,6 +732,18 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 				fail(p.fn, call, "explicit frame needs scalar or element address result slots")
 			}
 		}
+	} else if r := g.recovery; r != nil && r.missing != nil {
+		// RunDefers consumes the helper's registrations. Only a
+		// recovered panic can resume the caller. Every ordinary return
+		// now raises the failure at the deferred assertion's site.
+		p.panicCall(g, func(ins ssa.Instruction) {
+			if _, ok := ins.(*ssa.Return); ok {
+				p.code = append(p.code, p.copyPanic(r.missing))
+				return
+			}
+			emit(ins)
+		})
+		r.landing = p.block
 	} else if g.recovery != nil {
 		// Even a straight-line helper can return at its caller's
 		// landing block via an inner call's panic.

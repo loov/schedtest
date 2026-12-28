@@ -13,6 +13,7 @@ import (
 // the result to the same return slot as the ordinary return paths.
 type helperRecovery struct {
 	discard *ssa.Defer
+	missing *ssa.Panic
 	payload *panicPayload
 	closure *ssa.MakeClosure
 	landing *ssa.BasicBlock

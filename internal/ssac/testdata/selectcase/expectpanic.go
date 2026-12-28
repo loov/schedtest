@@ -1,0 +1,72 @@
+package selectcase
+
+import st "github.com/loov/schedtest"
+
+// A bounds fault and an ordinary return reach the same defer. The
+// latter must raise the failure at the assertion, not at the return.
+func ExpectActor(s *st.Scenario) {
+	data := []int{9}
+	s.Go("run", func(a *st.Actor) {
+		i := a.Choose("index", 2)
+		defer func() {
+			if recover() == nil {
+				panic("missing panic")
+			}
+		}()
+		_ = data[i]
+	})
+}
+
+func requirePanic[T ~int]() {
+	if nil == recover() {
+		panic(T(17))
+	}
+}
+
+func expectDivide(a *st.Actor, i int) {
+	defer requirePanic[int]()
+	a.Step("divide")
+	_ = 1 / i
+}
+
+// Only the divide fault should resume the caller.
+func ExpectHelper(s *st.Scenario) {
+	s.Go("run", func(a *st.Actor) {
+		i := a.Choose("divisor", 2)
+		expectDivide(a, i)
+		a.Step("resumed")
+		if i != 0 {
+			panic("resumed after failed check")
+		}
+	})
+}
+
+// The second registration can consume the panic first. In that case
+// recover in the first registration sees nil and raises its own panic.
+func ExpectAfterRecovery(s *st.Scenario) {
+	s.Go("run", func(a *st.Actor) {
+		defer requirePanic[int]()
+		if a.Choose("recover", 2) != 0 {
+			defer consume()
+			panic(1)
+		}
+		panic(nil)
+	})
+}
+
+// A failed assertion in a helper must skip the caller's next step
+// and deliver the asserted value to the caller's active recovery.
+func ExpectOuter(s *st.Scenario) {
+	s.Go("run", func(a *st.Actor) {
+		i := a.Choose("divisor", 2)
+		var got any
+		func() {
+			defer func() { got = recover() }()
+			expectDivide(a, i)
+			a.Step("resumed")
+		}()
+		if i == 0 && got != nil || i == 1 && got != 17 {
+			panic("wrong recovery")
+		}
+	})
+}
