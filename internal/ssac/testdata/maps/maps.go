@@ -1,0 +1,88 @@
+package maps
+
+import st "github.com/loov/schedtest"
+
+type alias = map[string]int
+
+func Alias(s *st.Scenario) {
+	m := alias{"b": 2, "a": 1}
+	other := m
+	s.Go("edit", func(a *st.Actor) {
+		view := m
+		k := "a"
+		if a.Choose("pick", 2) != 0 {
+			k = "b"
+		}
+		x, ok := view[k]
+		a.Step("hold")
+		if !ok || x != other[k] {
+			panic("lost lookup")
+		}
+		delete(other, k)
+		if _, ok := view[k]; ok || len(view) != 1 {
+			panic("delete")
+		}
+		view[k] = x + 1
+		m[k]++
+		a.Step("replace")
+		if other[k] != x+2 || len(other) != 2 {
+			panic("alias")
+		}
+		clear(view)
+		if len(m) != 0 || m[k] != 0 {
+			panic("clear")
+		}
+	})
+	s.Invariant(func() bool { return len(m) <= 2 })
+}
+
+func Merge(s *st.Scenario) {
+	m := make(map[int]int)
+	s.Go("first", func(a *st.Actor) { m[1] = 7 })
+	s.Go("second", func(a *st.Actor) { m[2] = 9 })
+	s.Go("observe", func(a *st.Actor) {
+		if len(m) == 2 {
+			if m[1]+m[2] != 16 {
+				panic("missing")
+			}
+			clear(m)
+		}
+	})
+}
+
+func Group(s *st.Scenario) {
+	m := map[int]string{}
+	s.Group("fill", 3, func(a *st.Actor) {
+		i := a.Index()
+		m[i] = "value"
+		a.Step("check")
+		if m[i] != "value" {
+			panic("wrong key")
+		}
+	})
+}
+
+func Rebound(s *st.Scenario) {
+	m := map[int]int{}
+	s.Go("replace", func(a *st.Actor) { m = map[int]int{1: 2}; delete(m, 1) })
+}
+
+func Unsupported(s *st.Scenario) {
+	m := map[int][]int{}
+	s.Go("write", func(a *st.Actor) { m[1] = []int{2} })
+}
+
+func NilWrite(s *st.Scenario) {
+	var m map[int]int
+	s.Go("write", func(a *st.Actor) { m[1] = 2 })
+}
+
+func CheckWrite(s *st.Scenario) {
+	m := map[int]int{}
+	s.Go("read", func(a *st.Actor) {
+		if len(m) != 0 {
+			panic("bad")
+		}
+	})
+	s.Invariant(func() bool { m[1] = 1; return true })
+}

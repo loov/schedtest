@@ -257,7 +257,7 @@ func (e *emitter) layout(b *body) *layout {
 				l.refs[x] = source(x.X)
 			}
 		case *ssa.Call:
-			if b.builtins[x] != nil {
+			if b.builtins[x] != nil || b.tables[x] != nil {
 				continue
 			}
 			args := x.Call.Args

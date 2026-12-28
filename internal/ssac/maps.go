@@ -1,0 +1,172 @@
+package ssac
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// All aliases name one setup allocation. The captured cell and a
+// register holding its contents need no separate snapshot slots as
+// long as no operation can replace the map itself.
+type table struct {
+	id       int
+	typ      *types.Map
+	capacity int
+}
+
+func (s *setup) makeTable(x *ssa.MakeMap) {
+	t := x.Type().Underlying().(*types.Map)
+	if !scalar(t.Key()) || !scalar(t.Elem()) {
+		fail(s.root, x, "need a map with scalar keys and values")
+	}
+	if s.tables == nil {
+		s.tables = make(map[int]*table)
+	}
+	id := len(s.types)
+	s.fields[x] = id
+	s.types = append(s.types, t)
+	s.tables[id] = &table{id: id, typ: t}
+}
+
+func (s *setup) setupTable(ins ssa.Instruction, v ssa.Value) *table {
+	id, ok := s.fields[v]
+	if !ok || s.tables[id] == nil {
+		fail(s.root, ins, "need a map allocated during setup")
+	}
+	return s.tables[id]
+}
+
+func (s *setup) bindTable(x *ssa.Store) {
+	if _, ok := x.Addr.(*ssa.Alloc); !ok {
+		fail(s.root, x, "need direct map cell")
+	}
+	if _, set := s.fields[x.Addr]; set {
+		fail(s.root, x, "reassigned map cell")
+	}
+	s.fields[x.Addr] = s.setupTable(x, x.Val).id
+}
+
+func (s *setup) populateTable(x *ssa.MapUpdate) {
+	m := s.setupTable(x, x.Map)
+	m.reserve(s.root, x, 1)
+	s.initCode = append(s.initCode, fmt.Sprintf("m.Initial.W%d.put(%s,%s)", m.id, s.expr(x, x.Key), s.expr(x, x.Value)))
+}
+
+func (m *table) reserve(fn *ssa.Function, at ssa.Instruction, n int) {
+	if n > 1024-m.capacity {
+		fail(fn, at, "map exceeds fixed layout budget")
+	}
+	m.capacity += n
+}
+
+func (e *emitter) planTables(b *body) {
+	if len(e.tables) == 0 {
+		return
+	}
+	refs := make(map[ssa.Value]*table)
+	for v, id := range b.captures {
+		if m := e.tables[id]; m != nil {
+			refs[v] = m
+		}
+	}
+	b.tables = make(map[ssa.Instruction]*table)
+	for _, ins := range b.code {
+		var m *table
+		write := false
+		switch x := ins.(type) {
+		case *ssa.UnOp:
+			if t := refs[x.X]; t != nil && x.Op == token.MUL {
+				refs[x] = t
+				b.omit[x] = true
+				continue
+			}
+		case *ssa.ChangeType:
+			if t := refs[x.X]; t != nil && types.Identical(x.Type().Underlying(), t.typ) {
+				refs[x] = t
+				b.omit[x] = true
+				continue
+			}
+		case *ssa.MapUpdate:
+			m, write = refs[x.Map], true
+			if m != nil {
+				m.reserve(b.fn, x, b.end-b.first)
+			}
+		case *ssa.Lookup:
+			m = refs[x.X]
+		case *ssa.Call:
+			switch builtin(x) {
+			case "delete", "clear":
+				write = true
+				fallthrough
+			case "len":
+				m = refs[x.Call.Args[0]]
+			}
+		}
+		if m == nil {
+			for _, arg := range ins.Operands(nil) {
+				if refs[*arg] != nil {
+					fail(b.fn, ins, "unsupported use of setup map")
+				}
+			}
+			continue
+		}
+		if write && b.end == 0 {
+			fail(b.fn, ins, "map mutation in check")
+		}
+		b.tables[ins] = m
+	}
+}
+
+// A map occupies one comparable journal part. Keep keys ordered and
+// zero the vacated tail on deletion so insertion order and old values
+// cannot distinguish two otherwise equal snapshots.
+func (m *table) code(e *emitter) {
+	k, v := m.typ.Key(), m.typ.Elem()
+	t := fmt.Sprintf("table%dSSA", m.id)
+	e.line("type %s struct{n int; keys [%d]%s; values [%d]%s}", t, m.capacity, k, m.capacity, v)
+	e.line("func(m *%s)find(k %s)(int,bool){", t, k)
+	less := "m.keys[i]<k"
+	if k.(*types.Basic).Info()&types.IsBoolean != 0 {
+		less = "!m.keys[i] && k"
+	}
+	e.line("i:=0;for i<m.n && %s{i++};return i,i<m.n && m.keys[i]==k}", less)
+	e.line("func(m *%s)get(k %s)(v %s,ok bool){i,ok:=m.find(k);if ok{v=m.values[i]};return}", t, k, v)
+	e.line("func(m *%s)put(k %s,v %s){", t, k, v)
+	e.line("i,ok:=m.find(k);if !ok{m.n++;copy(m.keys[i+1:m.n],m.keys[i:]);copy(m.values[i+1:m.n],m.values[i:]);m.keys[i]=k};m.values[i]=v}")
+	e.line("func(m *%s)remove(k %s){i,ok:=m.find(k);if !ok{return};m.n--", t, k)
+	e.line("copy(m.keys[i:m.n],m.keys[i+1:]);copy(m.values[i:m.n],m.values[i+1:]);clear(m.keys[m.n:]);clear(m.values[m.n:])}")
+}
+
+func lookupTuple(v ssa.Value) bool {
+	x, ok := v.(*ssa.Lookup)
+	return ok && x.CommaOk
+}
+
+func (m *table) lower(e *emitter, g *gate, ins ssa.Instruction, arg func(ssa.Value) string) {
+	g.read |= 1 << m.id
+	switch x := ins.(type) {
+	case *ssa.Lookup:
+		dst := arg(x) + ",_"
+		if x.CommaOk {
+			dst = arg(x) + ".value," + arg(x) + ".ok"
+		}
+		e.line("%s=s.W%d.get(%s)", dst, m.id, arg(x.Index))
+	case *ssa.MapUpdate:
+		g.write |= 1 << m.id
+		e.line("s.W%d.put(%s,%s)", m.id, arg(x.Key), arg(x.Value))
+	case *ssa.Call:
+		switch builtin(x) {
+		case "len":
+			e.line("%s=s.W%d.n", arg(x), m.id)
+		case "delete":
+			g.write |= 1 << m.id
+			e.line("s.W%d.remove(%s)", m.id, arg(x.Call.Args[1]))
+		case "clear":
+			g.write |= 1 << m.id
+			e.line("s.W%d=table%dSSA{}", m.id, m.id)
+		}
+	}
+}

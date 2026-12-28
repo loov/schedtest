@@ -1,0 +1,28 @@
+package schedtest
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestFixedMaps(t *testing.T) {
+	const dir = "internal/ssac/testdata/maps"
+	pkg := studyPackage(t, dir)
+	for _, tc := range []struct {
+		name                     string
+		states, steps, runs, all int
+	}{
+		{"Alias", 6, 7, 2, 2},
+		{"Merge", 8, 12, 6, 6},
+		{"Group", 26, 54, 29, 90},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all) })
+	}
+	for _, name := range []string{"Rebound", "Unsupported", "NilWrite", "CheckWrite"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "maps.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+}

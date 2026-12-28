@@ -21,6 +21,7 @@ func emptyRecovery(fn *ssa.Function) bool {
 // values around a loop, so reference layouts still use a single pass.
 func (e *emitter) flow(b *body) {
 	e.expand(b)
+	e.planTables(b)
 	e.planChannels(b)
 	e.planActorCalls(b)
 	e.planPanics(b)

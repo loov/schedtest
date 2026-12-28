@@ -94,6 +94,9 @@ func (e *emitter) setup(invariant *ssa.Function, globals []Global) {
 		}
 	}
 	s.bindGlobals()
+	if s.lanes != nil && len(s.tables) != 0 {
+		fail(fn, s.lanes.at, "need map storage outside lanes")
+	}
 	s.planLanes()
 	e.waitBudget = map[int]int{}
 	for id, t := range e.types {
@@ -238,6 +241,12 @@ func (s *setup) specialize(at ssa.Instruction) {
 		if _, ok := x.Type().(*types.Pointer).Elem().(*types.Chan); ok {
 			s.channelSites = append(s.channelSites, ins)
 		}
+	case *ssa.MakeMap:
+		c := *x
+		ins = &c
+	case *ssa.MapUpdate:
+		c := *x
+		ins = &c
 	case *ssa.Send:
 		s.prefill(x, s.value(x, x.Chan), s.value(x, x.X))
 		return
@@ -363,6 +372,11 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 		return box
 	}
 	if load, ok := ins.(*ssa.UnOp); ok && load.Op == token.MUL {
+		if _, ok := load.Type().Underlying().(*types.Map); ok {
+			m := s.setupTable(load, load.X)
+			s.fields[load] = m.id
+			return load
+		}
 		if s.setupChannel(load) != nil {
 			return load
 		}

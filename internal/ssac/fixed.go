@@ -40,6 +40,7 @@ type emitter struct {
 	locks          LockObservations
 	waitBudget     map[int]int
 	conditions     map[int]*condition
+	tables         map[int]*table
 	channels       map[int]*channel
 	channelInit    map[*ssa.MakeChan]bool
 	ops            []*communication
@@ -89,6 +90,7 @@ type body struct {
 	leaves      map[*ssa.Call]string
 	code        []ssa.Instruction
 	live        map[ssa.Instruction]map[ssa.Value]bool
+	tables      map[ssa.Instruction]*table
 	channels    map[ssa.Value]*channel
 	comm        map[ssa.Instruction]*communication
 	builtins    map[ssa.Instruction]*channel
@@ -260,11 +262,20 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	for i, t := range e.formatTypes {
 		e.line("type formatType%dSSA = %s", i, t.Obj().Name())
 	}
+	for id := range e.types {
+		if m := e.tables[id]; m != nil {
+			m.code(e)
+		}
+	}
 	e.nodeTypes()
 	e.channelCode()
 	e.readerCode()
 	e.line("type worldSSA struct {")
 	for i, t := range e.types {
+		if e.tables[i] != nil {
+			e.line("W%d table%dSSA", i, i)
+			continue
+		}
 		if scalar := atomicScalar(t); scalar != nil {
 			e.line("W%d %s", i, scalar)
 			continue
@@ -367,6 +378,10 @@ func scalar(t types.Type) bool {
 func (s *setup) emit(ins ssa.Instruction) {
 	e, fn := s.emitter, s.root
 	switch x := ins.(type) {
+	case *ssa.MakeMap:
+		s.makeTable(x)
+	case *ssa.MapUpdate:
+		s.populateTable(x)
 	case *ssa.MakeClosure:
 	case *ssa.MakeChan:
 		if _, ok := x.Type().(*types.Chan); !ok {
@@ -379,6 +394,9 @@ func (s *setup) emit(ins ssa.Instruction) {
 		}
 	case *ssa.Alloc:
 		t := x.Type().(*types.Pointer).Elem()
+		if _, ok := t.Underlying().(*types.Map); ok {
+			return
+		}
 		if namedIndex(t) {
 			s.named = append(s.named, x)
 			e.fields[x] = len(e.types)
@@ -446,7 +464,9 @@ func (s *setup) emit(ins ssa.Instruction) {
 		e.fields[x] = len(e.types)
 		e.types = append(e.types, t)
 	case *ssa.Store:
-		if id, ok := e.fields[x.Addr]; ok && e.conditions[id] != nil {
+		if _, ok := x.Val.Type().Underlying().(*types.Map); ok {
+			s.bindTable(x)
+		} else if id, ok := e.fields[x.Addr]; ok && e.conditions[id] != nil {
 			s.initCond(x, e.conditions[id])
 		} else if v, ok := x.Val.(*caseValue); ok {
 			s.storeCase(x, x.Addr, v)
@@ -676,6 +696,9 @@ func (e *emitter) planBody(b *body) {
 				}
 				for _, v := range vals {
 					if b.live[ins][v] {
+						if lookupTuple(v) {
+							fail(fn, ins, "map tuple live across step")
+						}
 						if channelTuple(v) {
 							fail(fn, ins, "channel tuple live across step")
 						}
@@ -713,7 +736,11 @@ func (e *emitter) planBody(b *body) {
 					continue
 				}
 				if call, ok := v.(*ssa.Call); ok && builtin(call) != "" {
-					if b.builtins[call] != nil {
+					if b.tables[call] != nil {
+						if builtin(call) != "len" {
+							continue
+						}
+					} else if b.builtins[call] != nil {
 						if builtin(call) == "close" {
 							continue
 						}
@@ -731,7 +758,7 @@ func (e *emitter) planBody(b *body) {
 					continue
 				}
 				_, copyArray := l.copies[ins]
-				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) && !channelTuple(v) && !copyArray {
+				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) && !channelTuple(v) && !lookupTuple(v) && !copyArray {
 					fail(fn, ins, "non-scalar register")
 				}
 				names[v] = fmt.Sprintf("r%d", len(vals))
@@ -801,7 +828,9 @@ func (e *emitter) lower(b *body) {
 		if _, ok := l.refs[v]; ok {
 			e.line("var a%s addrSSA;_=a%s", names[v], names[v])
 		}
-		if channelTuple(v) {
+		if lookupTuple(v) {
+			e.line("var %s struct{value %s;ok bool};_=%s", names[v], v.Type().(*types.Tuple).At(0).Type(), names[v])
+		} else if channelTuple(v) {
 			e.line("var %s resultSSA;_=%s", names[v], names[v])
 		} else {
 			e.line("var %s %s;_=%s", names[v], e.nativeType(v.Type()), names[v])
@@ -1112,6 +1141,13 @@ func (e *emitter) lower(b *body) {
 				e.line("%s=%s", dst, src)
 				continue
 			}
+			if m := b.tables[ins]; m != nil {
+				if b.unlockGaps {
+					fail(fn, ins, "map operation with observable unlock")
+				}
+				m.lower(e, &seg.effects, ins, arg)
+				continue
+			}
 			if op := b.wait[ins]; op != nil {
 				seg.effects.read |= 1 << op.field
 				seg.effects.write |= 1 << op.field
@@ -1257,7 +1293,11 @@ func (e *emitter) lower(b *body) {
 					e.emitPanic(b, x, arg)
 				}
 			case *ssa.Extract:
-				e.channelExtract(b, x, arg)
+				if lookupTuple(x.Tuple) {
+					e.line("%s=%s.%s", arg(x), arg(x.Tuple), []string{"value", "ok"}[x.Index])
+				} else {
+					e.channelExtract(b, x, arg)
+				}
 			case *ssa.Call:
 				if leaf := b.leaves[x]; leaf != "" {
 					var args []string
