@@ -37,9 +37,10 @@ func TestStudyDeclaredPackage(t *testing.T) {
 	studyDeclared(t, names)
 }
 
-// The reference tests for shifted declarations require rejection even
-// when a named setup moves intact. TestMoved exercises the compiled
-// binding contract for that case separately.
+func TestStudyDeclaredMoves(t *testing.T) {
+	studyDeclared(t, []string{"TestShiftedSetup", "TestShiftedPromotedSetup"})
+}
+
 func TestStudyDeclaredOverlays(t *testing.T) {
 	studyDeclared(t, strings.Fields(`
  TestModelMisuseMutation TestCaseOverlayLayout TestHistoryOverlayLayout

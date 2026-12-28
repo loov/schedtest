@@ -56,6 +56,17 @@ func (v *variantBuild) literal(host *ssa.Function) *ssa.Function {
 	if !ok {
 		return nil
 	}
+	// The caller can supply an unchanged file, for example as a
+	// control before a mutation. A method literal needs no owner
+	// lookup when both parsed files are identical.
+	pos := host.Prog.Fset.PositionFor(host.Pos(), false)
+	if fn := v.sites[pos]; fn != nil {
+		before, one := v.inputs[host.Prog.Fset.File(host.Pos())]
+		after, two := v.inputs[fn.Prog.Fset.File(fn.Pos())]
+		if one && two && bytes.Equal(before, after) {
+			return fn
+		}
+	}
 	outer := func(fn *ssa.Function) *ssa.Function {
 		for fn.Parent() != nil {
 			fn = fn.Parent()
@@ -124,7 +135,7 @@ func (v *variantBuild) resolve(host *ssa.Function) (*ssa.Function, error) {
 		if obj == nil || obj.Parent() != host.Pkg.Pkg.Scope() {
 			fn = v.literal(host)
 			if fn == nil {
-				return nil, fmt.Errorf("%s: use a named setup when editing its enclosing declaration", pos)
+				return nil, fmt.Errorf("%s: cannot locate scenario, use a named setup when editing its enclosing declaration", pos)
 			}
 		} else {
 			fn = v.pkg.Func(obj.Name())

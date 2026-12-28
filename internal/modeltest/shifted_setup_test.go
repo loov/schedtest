@@ -43,18 +43,29 @@ func TestShiftedSetup(t *testing.T) {
 		setup  func(*schedtest.Scenario)
 		before string
 		lines  int
+		moved  string // expected first actor if compiled binding can follow the edit
 	}{
-		{namedSetup, "var adjacentSetup", 2},
-		{inline, "other :=", 1},
-		{secondSetup(), "func firstSetup", 3},
-		{secondOwner{}.setup(), "func (firstOwner)", 3},
+		{namedSetup, "var adjacentSetup", 2, "named"},
+		{inline, "other :=", 1, ""},
+		{secondSetup(), "func firstSetup", 3, "right"},
+		{secondOwner{}.setup(), "func (firstOwner)", 3, ""},
 	} {
 		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{path: src}}
 		if _, err := cfg.Compile(tt.setup); err != nil {
 			t.Fatal(err)
 		}
 		cfg.Overlay[path] = []byte(strings.Replace(string(src), tt.before, strings.Repeat("\n", tt.lines)+tt.before, 1))
-		if _, err := cfg.Compile(tt.setup); err == nil || !strings.Contains(err.Error(), "cannot locate scenario") {
+		m, err := cfg.Compile(tt.setup)
+		if !useInterpreter && tt.moved != "" {
+			// A compiled setup can move with its package function.
+			// Check which actor ran, since the old line still holds a setup.
+			if err != nil {
+				t.Fatal(err)
+			}
+			if label, n := m.Offer(m.Initial, 0); label != tt.moved || n != 1 {
+				t.Errorf("before %q: got %q with %d choices, want %q", tt.before, label, n, tt.moved)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "cannot locate scenario") {
 			t.Errorf("before %q: want shifted setup error, got %v", tt.before, err)
 		}
 	}
