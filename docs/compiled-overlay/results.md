@@ -4,9 +4,9 @@
 saved plan on several bounded scenarios. On the seven scenarios in the
 original general storage experiment, compiling the operation sequence increased
 median search time by 26% to 91%. The [managed frame compiler](#managed-frame-coverage)
-uses different code generation. Its [latest warm searches](#managed-calls-and-branches)
-match the default model's allocation counts and bytes. Both workloads
-still take longer than the default model.
+uses different code generation. Its [latest warm searches](#managed-block-dispatch)
+match the default model's allocation counts and bytes. Transfer still
+takes longer. The difference on SparseHeapWarm was inconclusive.
 
 The [plan](../compiled-overlay.md) sets separate gates for a useful
 experiment and for deletion. The evidence supports deriving typed
@@ -446,6 +446,153 @@ Run the binaries in table order and reverse the order on even rounds.
 | guard | `f019286e` | Guarded with an inline instruction check |
 | indexmodel | `4958e5ad` | Default |
 | index | `4958e5ad` | Guarded with indexed setups |
+
+### Saving suspended frames and binding literals
+
+The [snapshot code](../../model_state.go) now uses ID zero for
+empty stacks, defer lists and live register files. Empty components
+of a continuation cannot be distinguished by Go code. A nil slice
+and an allocated empty slice still have different representations.
+The [register saver](../../model_live.go) now checks the first
+snapshot even when fewer than six registers are live. If all live
+words match, the continuation can reuse that ID without interning
+the tuple again.
+
+The [frame binder](../../model_fast.go) resolves one-word loads and
+stores and array prefixes, including the backing array of a slice
+made with constant capacity. The runtime still checks for a nil base
+and uses the original panic handling for out-of-range lengths.
+The runtime interns a literal label when the call executes. On
+resumption, the current frame supplies the actor and choice count.
+Named choices use the length of the evaluated slice.
+
+Transfer visited 25 states in 37 steps over 14 paths. SparseHeapWarm
+visited six states in six steps over one path. Every warm sample
+reported 19 allocations and 3,572 bytes per search. The machines
+reported 9,592 and 9,317 retained bytes respectively. Times are
+medians in µs. The last column gives the paired median ratio and
+one-sided 95% upper bound against the default at the same revision.
+
+| Workload | Previous guarded | Default | New guarded | Guarded / default |
+| --- | ---: | ---: | ---: | ---: |
+| Transfer | 18.74 | 17.07 | 17.43 | 1.023 / 1.026 |
+| SparseHeapWarm | 7.210 | 6.881 | 6.615 | 0.966 / 0.970 |
+| SparseHeap | 85.08 | 82.08 | 83.70 | 1.020 / 1.032 |
+| CompileSentinel | 121.2 | 126.2 | 121.4 | 0.962 / 0.998 |
+
+Benchstat measured a 7.01% reduction for guarded Transfer and 8.25%
+for guarded SparseHeapWarm. The default model gained 4.21% on Transfer
+from the shared changes. Its SparseHeapWarm result was inconclusive
+(p = 0.846). The guarded median was 2.08% slower than the current
+default on Transfer and 3.87% faster on SparseHeapWarm. All four warm
+comparisons with the previous or current guarded build have p < 0.001.
+CompileSentinel was inconclusive against the default (p = 0.134).
+
+The individual changes to the guarded build gave the following
+median differences against the preceding guarded binary.
+Differences without an explicit p-value have p < 0.001.
+
+| Change | Transfer | SparseHeapWarm |
+| --- | ---: | ---: |
+| Avoid redundant snapshot lookups | −3.62% | Inconclusive (p = 0.482) |
+| Bind word accesses and array prefixes | −1.78% | −5.59% |
+| Bind labeled steps | −1.90% | −0.56% (p = 0.008) |
+| Reuse literal slots | Inconclusive (p = 0.794) | −1.85% (p = 0.001) |
+
+A separate instrumented build at `88cbd744` compared both runners
+through setup, warmup and one search of each benchmark. For each
+saved frame the trace recorded its source position, program counter,
+stack base, local count, live slots, restored register values and
+defers. It also recorded each saved thread's gate, stack, variant
+count and started flag, heap sizes and object counts before and after
+collection, and every heap store's address and old and new words.
+The ordered traces matched exactly. These builds were excluded
+from timing and allocation measurements.
+
+| Workload | Seals | Saved threads | Saved frames | Heap stores | Changed words |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Transfer | 75 | 56 | 80 | 111 | 105 |
+| SparseHeapWarm | 13 | 11 | 11 | 58 | 56 |
+
+Each seal contributed two trace events. The last column counts stores
+that changed the word, including repeated writes to one address.
+
+For 300,000 Transfer searches, the CPU profiles under `Explore`
+showed 1.07 s in `program.save` before and 0.76 s after, compared
+with 0.81 s in the current default. For SparseHeapWarm the time in
+`image.collect` was 0.35 s before and 0.38 s after, compared with
+0.35 s in the default. These samples do not point to excess
+collection as the cause of the earlier slowdown.
+
+Binding more operands grew the literal table. Searching its first
+eight entries before appending a word keeps binding linear even
+with many distinct constants. SparseHeap dropped from 491 allocations
+and 139,113 bytes per fresh machine and search to 489 and 138,729.
+The default used 477 and 138,905. For CompileSentinel, the guarded
+build used 223 allocations and 54,932 bytes. The default used 220
+allocations and 54,955 bytes.
+
+A separate allocation profile of 5,000 fresh SparseHeap iterations
+at `88cbd744` with `-test.memprofilerate=16384` attributed about 15
+objects per machine to generated block closures. Each binds up to
+four instructions. The default allocates its own register code.
+The difference in total allocations is smaller than the number of
+block closures. Reusing the closures across machines would retain
+the wrong instructions or operand tables.
+
+Use the [same four benchmarks and paired procedure](#managed-calls-and-branches)
+for the [560 samples](frame-costs.csv). Run the binaries in table order
+and reverse the order on even rounds.
+
+| CSV name | Revision | Build |
+| --- | --- | --- |
+| model | `2f0331c0` | Previous default |
+| before | `2f0331c0` | Previous guarded |
+| saved | `9c4c459e` | Guarded with fewer snapshot lookups |
+| access | `6d0e782c` | Guarded with word accesses and array prefixes |
+| guard | `88cbd744` | Guarded with labeled calls |
+| newmodel | `b93282c6` | Default |
+| reuse | `b93282c6` | Guarded with shared literal slots |
+
+### Managed block dispatch
+
+[Dispatch](../../model_compiled.go) divides the instruction index by
+four to select a block and uses the remainder to resume within it.
+Using an unsigned local removes the signed corrections from the
+amd64 assembly. The split uses a shift and a mask. Benchstat found
+no significant change from the preceding guarded binary on any of
+the four benchmarks (p ≥ 0.211).
+
+The [320 samples](frame-dispatch.csv) repeat the [preceding
+procedure](#saving-suspended-frames-and-binding-literals) in a
+separate series. Run `before` (guarded at `2f0331c0`), `reuse`
+(guarded at `b93282c6`), `splitmodel` (default at `0f085e65`) and
+`split` (guarded at `0f085e65`) in that order. Reverse it on even
+rounds. Times are medians in µs. The ratio and one-sided upper 95%
+bound use paired samples from `split` and `splitmodel`.
+
+| Workload | Previous guarded | Default | New guarded | Guarded / default |
+| --- | ---: | ---: | ---: | ---: |
+| Transfer | 18.81 | 17.12 | 17.40 | 1.015 / 1.021 |
+| SparseHeapWarm | 7.202 | 6.626 | 6.660 | 1.004 / 1.011 |
+| SparseHeap | 84.87 | 81.97 | 83.12 | 1.015 / 1.026 |
+| CompileSentinel | 120.3 | 121.6 | 122.6 | 1.009 / 1.051 |
+
+Both warm guarded medians fell by 7.52% against `before` (p < 0.001).
+Against the current default, Transfer took 1.59% longer (p < 0.001).
+The earlier lead on SparseHeapWarm did not repeat (p = 0.274).
+The warm searches still agree on graph sizes, retained bytes, and
+19 allocations totaling 3,572 bytes per search. Both upper bounds
+meet the [1.05 target](implementation.md#performance-and-build-cost).
+Neither paired median meets 1.00 in this series.
+
+The guarded package at `0f085e65` passed the 671 ordinary and 107
+declared-variant selections. Both binaries agreed on all 210 workflows
+and reproduced the [pinned corpus results](#coverage-and-integration).
+The allocation checks for 21 fixed machines and both layouts of 40
+frame fixtures passed at `88cbd744`. At that revision the root race
+suite with crosscheck ran in nine groups and the modeltest race suite
+in three. The two later changes passed focused race and 386 checks.
 
 ### Row buffer scheduling
 
