@@ -53,6 +53,8 @@ func TestStudyFixedPackage(t *testing.T) {
 	run("script-entry", "TestScriptEntryLabel/reference", "Mode=ModelReference", "fast", "pass")
 	run("script-entry", "TestScriptEntryLabel/compare", "Mode=ModelCompare", "fast", "pass")
 	run("lost-update", "TestSharedMemory/default", "default", "workers=2", "pass")
+	run("lost-update", "TestSharedMemory/shared", "SharedMemory", "workers=2", "expected-violation")
+	run("lost-update", "TestSharedMemory/shared-reference", "SharedMemory,Mode=ModelReference", "workers=2", "expected-violation")
 	run("select-variants", "TestSelectVariants", "default", "variants=0,1", "expected-violation")
 	run("deferred-close", "TestDeferredClose", "default", "", "pass")
 	run("recover", "TestRecover", "default", "", "pass")
