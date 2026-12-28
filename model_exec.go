@@ -892,14 +892,26 @@ func (v *Executor) stepSSA(f *frame) bool {
 type frameOps struct{}
 
 func (frameOps) Jump(v *Executor, f *frame, i *ssa.Jump) bool {
+	if op := &f.ops[f.pc]; op.direct {
+		f.pc = f.target(int32(op.dst))
+		return false
+	}
 	v.branch(i.Block(), i.Block().Succs[0])
 	return false
 }
 
 func (frameOps) If(v *Executor, f *frame, i *ssa.If) bool {
-	j := 0
 	op := &f.ops[f.pc]
-	if op.input(v, op.x, i.Cond) == 0 {
+	if op.direct {
+		dst := int32(op.dst)
+		if f.operand(op.x) == 0 {
+			dst = op.y
+		}
+		f.pc = f.target(dst)
+		return false
+	}
+	j := 0
+	if v.eval(i.Cond) == 0 {
 		j = 1
 	}
 	v.branch(i.Block(), i.Block().Succs[j])
@@ -1659,6 +1671,16 @@ func (frameOps) UnOp(v *Executor, i *ssa.UnOp, op *operands) int64 {
 
 func (frameOps) BinOp(v *Executor, i *ssa.BinOp, op *operands) int64 {
 	x, y := op.pair(v, i.X, i.Y)
+	switch op.bound {
+	case equal:
+		return boolWord(x == y)
+	case unequal:
+		return boolWord(x != y)
+	case integerOp:
+		return v.Integer(i.Op, x, y)
+	case narrowInteger:
+		return narrowKind(v.Integer(i.Op, x, y), types.BasicKind(op.basic))
+	}
 	return narrow(v.binary(i, x, y), i.Type())
 }
 

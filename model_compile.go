@@ -398,6 +398,7 @@ type operands struct {
 	inputs              []registerInput
 	op                  *intrinsic // what a call runs, or nil
 	gap                 gapRule    // of op, or what directiveParks says for the start of a directive
+	basic               uint8      // result kind of a bound narrow integer operation
 	locks               bool       // the directive that starts here may take a lock, see waitLock
 	deferred            int64      // of a defer statement with an op, its place in program.deferred plus one
 	dst                 int

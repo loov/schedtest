@@ -123,6 +123,67 @@ func (f *frame) phi(edge phiEdge) int {
 	return edge.pc
 }
 
+// branchTarget binds all phi moves on one edge or leaves the edge to
+// branch. The caller rolls back literals and edges if either arm fails.
+func (f *function) branchTarget(from *ssa.BasicBlock, index int, input func(ssa.Value) (int32, bool)) (int32, bool) {
+	to := from.Succs[index]
+	start := f.start[to]
+	if _, hasPhi := to.Instrs[0].(*ssa.Phi); !hasPhi {
+		return int32(start), true
+	}
+	pred := slices.Index(to.Preds, from)
+	edge := phiEdge{pc: start}
+	for _, next := range to.Instrs {
+		phi, yes := next.(*ssa.Phi)
+		if !yes {
+			break
+		}
+		if len(edge.moves) == maxPhiMoves {
+			return 0, false
+		}
+		src, ok := input(phi.Edges[pred])
+		if !ok {
+			return 0, false
+		}
+		edge.moves = append(edge.moves, phiMove{int32(f.slots[phi]), src})
+		edge.pc++
+	}
+	f.edges = append(f.edges, edge)
+	return ^int32(len(f.edges) - 1), true
+}
+
+// binaryOpcode selects operations that can work directly on register
+// words. Only narrowInteger needs the result kind for truncation.
+func binaryOpcode(i *ssa.BinOp) (opcode, types.BasicKind) {
+	switch i.Op {
+	case token.ADD, token.SUB, token.MUL, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.LSS, token.GTR, token.LEQ, token.GEQ:
+		t, ok := i.X.Type().Underlying().(*types.Basic)
+		if !ok || t.Info()&types.IsInteger == 0 {
+			return slow, 0
+		}
+		if t.Kind() == types.Int && strconv.IntSize == 64 || t.Kind() == types.Int64 {
+			return integerOp, 0
+		}
+		switch i.Op {
+		case token.REM, token.LSS, token.GTR, token.LEQ, token.GEQ:
+			// These depend on signedness. See binary.
+			return slow, 0
+		}
+		return narrowInteger, t.Kind()
+	case token.EQL, token.NEQ:
+		// Interface comparisons can panic. Floating point comparisons
+		// must account for NaNs and signed zeros inside aggregates.
+		if needsGoEquality(i.X.Type()) && !nilConst(i.X) && !nilConst(i.Y) {
+			return slow, 0
+		}
+		if i.Op == token.NEQ {
+			return unequal, 0
+		}
+		return equal, 0
+	}
+	return slow, 0
+}
+
 type registerInput struct {
 	value ssa.Value
 	slot  int
@@ -136,6 +197,7 @@ func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
 	op := &f.ops[pc]
 	var bound opcode
 	var x, y ssa.Value
+	var branch *ssa.BasicBlock
 	switch i := ins.(type) {
 	case *ssa.Call:
 		c := &i.Call
@@ -170,12 +232,17 @@ func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
 		}
 		x = i.Results[0]
 	case *ssa.If:
-		x = i.Cond
+		x, branch = i.Cond, i.Block()
+	case *ssa.Jump:
+		branch = i.Block()
 	case *ssa.Store:
 		x, y = i.Addr, i.Val
 	case *ssa.UnOp:
 		x = i.X
 	case *ssa.BinOp:
+		var kind types.BasicKind
+		bound, kind = binaryOpcode(i)
+		op.basic = uint8(kind)
 		x, y = i.X, i.Y
 	case *ssa.FieldAddr:
 		x = i.X
@@ -200,6 +267,19 @@ func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
 	}
 	if ok && y != nil {
 		op.y, ok = f.frameInput(y)
+	}
+	if ok && branch != nil {
+		// As in instruction, dst is the first target and y the second.
+		edges := len(f.edges)
+		var dst int32
+		dst, ok = f.branchTarget(branch, 0, f.frameInput)
+		op.dst = int(dst)
+		if ok && len(branch.Succs) == 2 {
+			op.y, ok = f.branchTarget(branch, 1, f.frameInput)
+		}
+		if !ok {
+			f.edges = f.edges[:edges]
+		}
 	}
 	if !ok {
 		f.literals = f.literals[:n]
@@ -291,39 +371,26 @@ func (p *program) lower(f *function) {
 	for pc, ins := range f.code {
 		ok := true
 		literals, edges := len(f.literals), len(f.edges)
-		arg := func(x ssa.Value) int32 {
+		input := func(x ssa.Value) (int32, bool) {
 			if r, found := f.slots[x]; found {
-				return int32(r)
+				return int32(r), true
 			}
 			// Analysis accepts a float constant in a block that never runs.
 			if c, constant := x.(*ssa.Const); constant && !floating(c.Type()) {
 				f.literals = append(f.literals, p.constant(c))
-				return -int32(len(f.literals))
+				return -int32(len(f.literals)), true
 			}
-			ok = false
-			return 0
+			return 0, false
+		}
+		arg := func(x ssa.Value) int32 {
+			slot, bound := input(x)
+			ok = ok && bound
+			return slot
 		}
 		target := func(index int) int32 {
-			to := ins.Block().Succs[index]
-			if _, hasPhi := to.Instrs[0].(*ssa.Phi); !hasPhi {
-				return int32(f.start[to])
-			}
-			pred := slices.Index(to.Preds, ins.Block())
-			edge := phiEdge{pc: f.start[to]}
-			for _, next := range to.Instrs {
-				phi, yes := next.(*ssa.Phi)
-				if !yes {
-					break
-				}
-				if len(edge.moves) == maxPhiMoves {
-					ok = false
-					return 0
-				}
-				edge.moves = append(edge.moves, phiMove{int32(f.slots[phi]), arg(phi.Edges[pred])})
-				edge.pc++
-			}
-			f.edges = append(f.edges, edge)
-			return ^int32(len(f.edges) - 1)
+			dst, bound := f.branchTarget(ins.Block(), index, input)
+			ok = ok && bound
+			return dst
 		}
 		op := instruction{dst: int32(f.ops[pc].dst)}
 		switch i := ins.(type) {
@@ -363,32 +430,13 @@ func (p *program) lower(f *function) {
 				op.kind, op.x, op.y = storeWord, arg(i.Addr), arg(i.Val)
 			}
 		case *ssa.BinOp:
-			switch i.Op {
-			case token.ADD, token.SUB, token.MUL, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.LSS, token.GTR, token.LEQ, token.GEQ:
-				t, ok := i.X.Type().Underlying().(*types.Basic)
-				if !ok || t.Info()&types.IsInteger == 0 {
-					continue
-				}
-				switch {
-				case t.Kind() == types.Int && strconv.IntSize == 64 || t.Kind() == types.Int64:
-					op.kind, op.aux = integerOp, uint16(i.Op)
-				case i.Op == token.REM || i.Op == token.LSS || i.Op == token.GTR || i.Op == token.LEQ || i.Op == token.GEQ:
-					// These depend on signedness. See binary.
-					continue
-				default:
-					op.kind, op.aux = narrowInteger, uint16(i.Op)|uint16(t.Kind())<<8
-				}
-			case token.EQL, token.NEQ:
-				// Comparing two interfaces can panic. See equalParts.
-				if needsGoEquality(i.X.Type()) && !nilConst(i.X) && !nilConst(i.Y) {
-					continue
-				}
-				op.kind = equal
-				if i.Op == token.NEQ {
-					op.kind = unequal
-				}
-			default:
+			var kind types.BasicKind
+			op.kind, kind = binaryOpcode(i)
+			switch op.kind {
+			case slow:
 				continue
+			case integerOp, narrowInteger:
+				op.aux = uint16(i.Op) | uint16(kind)<<8
 			}
 			op.x, op.y = arg(i.X), arg(i.Y)
 		case *ssa.Call:

@@ -44,6 +44,7 @@ func framePaths(t *testing.T) {
 			cfg := st.ModelConfig{Mode: mode, SharedMemory: shared}
 			cfg.Check(t, frameOperands, st.Options{})
 			cfg.Check(t, frameCalls, st.Options{})
+			cfg.Check(t, frameEdges, st.Options{})
 			m, err := cfg.Compile(frameSetup)
 			if err != nil {
 				t.Fatal(err)
@@ -184,3 +185,28 @@ func frameCalls(s *st.Scenario) {
 }
 
 func callFrameClosure(read func() int) int { return read() }
+
+// The back edge swaps live registers. The incoming edge carries a
+// string literal and must still work when it can't bind all the moves.
+func frameEdges(s *st.Scenario) {
+	s.Go("edges", func(a *st.Actor) {
+		type count uint8
+		n := a.Choose("count", 2) + 1
+		x, y := count(255), count(1)
+		text := "initial"
+		for i := 0; i < n; i++ {
+			odd := i%2 != 0
+			if odd {
+				text = "odd"
+			}
+			a.Step(text)
+			if odd != (text == "odd") || x+y != count(i) {
+				panic("stale comparison or wrap")
+			}
+			x, y = y, x+1
+		}
+		if n == 1 && (x != 1 || y != 0) || n == 2 && (x != 0 || y != 2) {
+			panic("sequential phi moves")
+		}
+	})
+}
