@@ -2,27 +2,48 @@ package ssac
 
 import (
 	"fmt"
+	"go/types"
 	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
 
-// One call from the actor and one self call give every recursive
-// frame the same return address. Only the depth and the values live
-// after the self call vary. The countdown proof bounds the array.
+// The self call always returns to the same block. Only the outermost
+// return depends on which actor call started the recursion.
 type frameStack struct {
 	outer, inner *continuation
+	sites        []*continuation
+	capacity     int
+	countdown    *returnSlot
 	roots        []ssa.Value // movable addresses, separate from the private stack
+	callerRoots  []ssa.Value
 }
 
 func (b *body) shareRecursion(l *layout) {
-	for i, c := range b.calls[:len(b.calls)-1] {
-		if c.parent != b.calls[i+1] {
-			return
+	// Each chain ends with the actor call. Use the longest chain for
+	// the emitted body since a zero-depth call has only the leaf.
+	stack := new(frameStack)
+	start := 0
+	literals := true
+	for i, c := range b.calls {
+		if c.parent != nil {
+			if i+1 == len(b.calls) || c.parent != b.calls[i+1] {
+				return
+			}
+			continue
 		}
+		stack.sites = append(stack.sites, c)
+		literals = literals && c.countdown != nil
+		if depth := i - start; depth > stack.capacity {
+			stack.capacity = depth
+			stack.outer, stack.inner = c, b.calls[i-1]
+		}
+		start = i + 1
 	}
-	stack := &frameStack{outer: b.calls[len(b.calls)-1], inner: b.calls[len(b.calls)-2]}
+	if literals {
+		stack.countdown = stack.outer.countdown
+	}
 	// A shared parameter can refer to a different array at each
 	// depth. Decode and charge accesses against every possible base.
 	for i, slot := range b.merges[stack.outer.entry] {
@@ -40,8 +61,10 @@ func (b *body) shareRecursion(l *layout) {
 	for i, slot := range b.merges[stack.inner.landing] {
 		if elementPointer(slot.Type()) {
 			var bases origins
-			for _, c := range b.calls[:len(b.calls)-1] {
-				bases.include(l.refs[b.merges[c.landing][i]])
+			for _, c := range b.calls {
+				if c.parent != nil {
+					bases.include(l.refs[b.merges[c.landing][i]])
+				}
 			}
 			l.refs[slot] = bases
 			for v, result := range b.results {
@@ -53,14 +76,17 @@ func (b *body) shareRecursion(l *layout) {
 	}
 	b.stack = stack
 	b.shared = make(map[*ssa.BasicBlock]*ssa.BasicBlock)
-	for _, c := range b.calls[:len(b.calls)-1] {
+	for _, c := range b.calls {
+		if c == stack.outer {
+			continue
+		}
 		for original, block := range c.blocks {
 			b.shared[block] = stack.outer.blocks[original]
 		}
 		// Expanding a self call splits the original block. The
 		// suffix starts at the landing, including on the way back
 		// from the specialized base case.
-		if c != stack.inner {
+		if c.parent != nil && c != stack.inner {
 			b.shared[c.landing] = stack.inner.landing
 		}
 	}
@@ -68,16 +94,25 @@ func (b *body) shareRecursion(l *layout) {
 
 func (s *frameStack) plan(e *emitter, b *body) {
 	for _, v := range b.vals {
-		switch {
-		case v == s.outer.countdown:
-			continue
-		case s.outer.live[v]:
-			if _, ref := b.layout.refs[v]; ref {
+		// With one actor call all its views are live at each helper
+		// gate. With several, save only the selected caller's values.
+		_, ref := b.layout.refs[v]
+		saved := false
+		for _, c := range s.sites {
+			if !c.live[v] || ref && len(s.sites) == 1 {
 				continue
 			}
-			s.outer.saved = append(s.outer.saved, v)
-			b.callerSlots[v] = true
-		case s.inner.live[v]:
+			c.saved = append(c.saved, v)
+			saved = true
+		}
+		if saved {
+			if e.movable(b.layout.refs[v]) {
+				s.callerRoots = append(s.callerRoots, v)
+			} else {
+				b.callerSlots[v] = true
+			}
+		}
+		if v != s.countdown && !s.outer.live[v] && s.inner.live[v] {
 			if e.movable(b.layout.refs[v]) {
 				s.roots = append(s.roots, v)
 			} else {
@@ -87,13 +122,22 @@ func (s *frameStack) plan(e *emitter, b *body) {
 	}
 }
 
-// With one self call per level and a literal starting depth, the
-// countdown parameter is the unused capacity of the stack. A Choose
+// Each literal starting depth belongs to its own call site. A Choose
 // supplies only an upper bound and needs its actual value saved.
 func (s *frameStack) restoreCountdown(e *emitter, b *body, live map[ssa.Value]bool) {
-	if v := s.outer.countdown; v != nil && live[v] {
-		e.line("%s=%d-caller.Depth", b.names[v], len(b.calls)-1)
+	if s.countdown == nil || !live[s.countdown] {
+		return
 	}
+	if len(s.sites) == 1 {
+		e.line("%s=%d-caller.Depth", b.names[s.countdown], s.capacity)
+		return
+	}
+	e.line("switch caller.PC{")
+	for _, c := range s.sites {
+		n, _ := staticIndex(c.countdown.inputs[0])
+		e.line("case %d: %s=%d-caller.Depth", c.landing.Index, b.names[s.countdown], n)
+	}
+	e.line("}")
 }
 
 // A suspended caller can be the last owner of a private array. A
@@ -111,10 +155,32 @@ func (s *frameStack) holds(e *emitter, b *body, id int) string {
 			tests = append(tests, fmt.Sprintf("%s.Stack[i].R%d.base==%d", e.rootSlot(b), k, id))
 		}
 	}
-	if len(tests) == 0 {
-		return ""
+	var held []string
+	if len(tests) > 0 {
+		held = append(held, "func()bool{for i:=range caller.Depth{if "+strings.Join(tests, "||")+"{return true}};return false}()")
 	}
-	return "func()bool{for i:=range caller.Depth{if " + strings.Join(tests, "||") + "{return true}};return false}()"
+	if len(s.sites) > 1 {
+		for _, c := range s.sites {
+			active := fmt.Sprintf("caller.PC==%d", c.landing.Index)
+			for v, slot := range b.layout.alloc {
+				if slot.id == id && c.live[v] {
+					if _, direct := v.(*ssa.Alloc); direct {
+						held = append(held, active)
+					}
+				}
+			}
+			for _, v := range c.saved {
+				if slices.Contains(b.layout.refs[v].slots, id) {
+					field := s.savedField(e, b, v)
+					if _, slice := v.Type().Underlying().(*types.Slice); slice {
+						field += ".addr"
+					}
+					held = append(held, fmt.Sprintf("%s&&%s.base==%d", active, field, id))
+				}
+			}
+		}
+	}
+	return strings.Join(held, "||")
 }
 
 func (s *frameStack) declare(e *emitter, b *body) {
@@ -125,40 +191,60 @@ func (s *frameStack) declare(e *emitter, b *body) {
 		}
 		e.line("}")
 	}
-	if len(s.inner.saved) == 0 {
-		e.line("type caller%sSSA struct{Depth int", b.suffix)
-		return
+	if len(s.inner.saved) > 0 {
+		e.line("type stack%sSSA struct{", b.suffix)
+		for _, v := range s.inner.saved {
+			e.line("%s %s", b.names[v], b.layout.frameType(v))
+		}
+		e.line("}")
 	}
-	e.line("type stack%sSSA struct{", b.suffix)
-	for _, v := range s.inner.saved {
-		e.line("%s %s", b.names[v], b.layout.frameType(v))
+	e.line("type caller%sSSA struct{Depth int", b.suffix)
+	if len(s.sites) > 1 {
+		e.line("PC int")
 	}
-	e.line("}")
-	e.line("type caller%sSSA struct{Depth int; Stack [%d]stack%sSSA", b.suffix, len(b.calls)-1, b.suffix)
+	if len(s.inner.saved) > 0 {
+		e.line("Stack [%d]stack%sSSA", s.capacity, b.suffix)
+	}
 }
 
 func (s *frameStack) push(e *emitter, b *body, c *continuation) {
-	if c == s.outer || len(c.saved) > 0 {
-		if c == s.outer {
-			e.line("caller=caller%sSSA{", b.suffix)
-		} else {
-			e.line("caller.Stack[caller.Depth]=stack%sSSA{", b.suffix)
+	if c.parent == nil {
+		e.line("caller=caller%sSSA{", b.suffix)
+		if len(s.sites) > 1 {
+			e.line("PC:%d,", c.landing.Index)
 		}
+		for _, v := range c.saved {
+			if b.callerSlots[v] {
+				b.layout.save(e, v, b.names[v])
+			}
+		}
+		e.line("}")
+		if len(s.callerRoots) > 0 {
+			e.line("%s.Caller=callerRoots%sSSA{", e.rootSlot(b), b.suffix)
+			for _, v := range c.saved {
+				if !b.callerSlots[v] {
+					b.layout.save(e, v, b.names[v])
+				}
+			}
+			e.line("}")
+		}
+		return
+	}
+	if len(c.saved) > 0 {
+		e.line("caller.Stack[caller.Depth]=stack%sSSA{", b.suffix)
 		for _, v := range c.saved {
 			b.layout.save(e, v, b.names[v])
 		}
 		e.line("}")
 	}
-	if c == s.inner {
-		if len(s.roots) > 0 {
-			e.line("%s.Stack[caller.Depth]=stackRoots%sSSA{", e.rootSlot(b), b.suffix)
-			for i, v := range s.roots {
-				e.line("R%d:%s,", i, b.layout.encode(v, b.names[v]))
-			}
-			e.line("}")
+	if len(s.roots) > 0 {
+		e.line("%s.Stack[caller.Depth]=stackRoots%sSSA{", e.rootSlot(b), b.suffix)
+		for i, v := range s.roots {
+			e.line("R%d:%s,", i, b.layout.encode(v, b.names[v]))
 		}
-		e.line("caller.Depth++")
+		e.line("}")
 	}
+	e.line("caller.Depth++")
 }
 
 func (s *frameStack) pop(e *emitter, b *body) {
@@ -180,8 +266,26 @@ func (s *frameStack) pop(e *emitter, b *body) {
 	}
 	e.land(b, s.inner)
 	e.line("}")
-	for _, v := range s.outer.saved {
-		e.line("%s=caller.%s", b.names[v], b.names[v])
+	if len(s.sites) > 1 {
+		e.line("switch caller.PC{")
 	}
-	e.land(b, s.outer)
+	for _, c := range s.sites {
+		if len(s.sites) > 1 {
+			e.line("case %d:", c.landing.Index)
+		}
+		for _, v := range c.saved {
+			b.layout.decode(e, v, b.names[v], s.savedField(e, b, v))
+		}
+		e.land(b, c)
+	}
+	if len(s.sites) > 1 {
+		e.line(`}; panic("invalid return continuation")`)
+	}
+}
+
+func (s *frameStack) savedField(e *emitter, b *body, v ssa.Value) string {
+	if b.callerSlots[v] {
+		return "caller." + b.names[v]
+	}
+	return e.rootSlot(b) + ".Caller." + b.names[v]
 }

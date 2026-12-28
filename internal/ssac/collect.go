@@ -94,6 +94,22 @@ func (e *emitter) collect() uint64 {
 				}
 			}
 			if b.stack != nil {
+				for _, v := range b.stack.callerRoots {
+					if !matches(l.refs[v]) {
+						continue
+					}
+					actors()
+					var pcs []string
+					for _, c := range b.stack.sites {
+						if c.live[v] {
+							pcs = append(pcs, fmt.Sprintf("s.%s.Caller.PC==%d", b.frame("i"), c.landing.Index))
+						}
+					}
+					e.line("if %s{", strings.Join(pcs, "||"))
+					_, slice := v.Type().Underlying().(*types.Slice)
+					move(e.roots(b)+"[i].Caller."+b.names[v], slice)
+					e.line("}")
+				}
 				// Only occupied entries are roots. A cleared address
 				// can itself denote the first element of site zero.
 				stack := false

@@ -1,0 +1,39 @@
+package schedtest
+
+import (
+	"fmt"
+	"testing"
+)
+
+func TestStudyStackCallers(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	pkg := studyPackage(t, dir)
+	for _, tc := range []struct {
+		name, helper             string
+		first, second            int
+		states, steps, runs, all int
+	}{
+		{"StackCallers", "sumDepth", 2, 3, 57, 97, 44, 110},
+		{"StackZeroFirst", "sumDepth", 0, 2, 6, 6, 1, 1},
+		{"StackZeroSecond", "sumDepth", 2, 0, 6, 6, 1, 1},
+		{"StackPointerCallers", "resultDepth", 1, 2, 112, 196, 86, 3432},
+		{"StackPrivateCallers", "resultDepth", 1, 2, 7, 7, 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := pkg.Func(tc.name)
+			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.all)
+			code := frameCode(t, fn, pkg.Func(tc.helper))
+			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			if tc.name == "StackPointerCallers" {
+				checkFixedStudy(t, dir, "stackpointercallers", code)
+				return
+			}
+			if tc.name == "StackPrivateCallers" {
+				checkFixedStudy(t, dir, "stackprivatecallers", code)
+				return
+			}
+			code = fmt.Appendf(code, "const firstSSA, secondSSA = %d, %d\n", tc.first, tc.second)
+			checkFixedStudy(t, dir, "stackcallers", code)
+		})
+	}
+}

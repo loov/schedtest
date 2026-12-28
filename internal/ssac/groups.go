@@ -62,9 +62,19 @@ func (e *emitter) frames() {
 		}
 		e.line("}")
 		if len(e.sites) > 0 {
+			if b.stack != nil && len(b.stack.callerRoots) > 0 {
+				e.line("type callerRoots%sSSA struct{", b.suffix)
+				for _, v := range b.stack.callerRoots {
+					e.line("%s %s", b.names[v], l.frameType(v))
+				}
+				e.line("}")
+			}
 			e.line("type roots%sSSA struct{", b.suffix)
 			if b.stack != nil && len(b.stack.roots) > 0 {
-				e.line("Stack [%d]stackRoots%sSSA", len(b.calls)-1, b.suffix)
+				e.line("Stack [%d]stackRoots%sSSA", b.stack.capacity, b.suffix)
+			}
+			if b.stack != nil && len(b.stack.callerRoots) > 0 {
+				e.line("Caller callerRoots%sSSA", b.suffix)
 			}
 			for _, v := range b.saved {
 				if e.movable(l.refs[v]) {

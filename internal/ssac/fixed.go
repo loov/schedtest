@@ -647,20 +647,22 @@ func (e *emitter) planBody(b *body) {
 						if f, ok := v.(*ssa.FieldAddr); ok {
 							fail(fn, f, "field address live across a step")
 						}
-						if b.stack != nil && v == b.stack.outer.countdown {
+						if b.stack != nil && v == b.stack.countdown {
 							continue
 						}
-						// Keep the actor's views in the ordinary live set so
-						// collection can relocate them while the helper runs.
-						if _, ref := l.refs[v]; !ref && b.shared != nil && g.caller != nil && g.caller.live[v] {
-							continue
+						if b.shared != nil && g.caller != nil && g.caller.live[v] {
+							if _, ref := l.refs[v]; !ref || b.stack != nil && len(b.stack.sites) > 1 {
+								continue
+							}
 						}
 						g.live = append(g.live, v)
 					}
 				}
-				for _, prev := range b.code {
-					if alloc, ok := prev.(*ssa.Alloc); ok && e.published[alloc] == nil && b.live[ins][alloc] {
-						g.arrays = append(g.arrays, l.alloc[alloc].id)
+				if g.caller == nil || b.stack == nil || len(b.stack.sites) == 1 {
+					for _, prev := range b.code {
+						if alloc, ok := prev.(*ssa.Alloc); ok && e.published[alloc] == nil && b.live[ins][alloc] {
+							g.arrays = append(g.arrays, l.alloc[alloc].id)
+						}
 					}
 				}
 				gates = append(gates, g)
@@ -956,8 +958,13 @@ func (e *emitter) lower(b *body) {
 				e.line("}")
 				if len(e.sites) > 0 {
 					e.line("%s=roots%sSSA{", e.rootSlot(b), b.suffix)
-					if g.caller != nil && b.stack != nil && len(b.stack.roots) > 0 {
-						e.line("Stack:%s.Stack,", e.rootSlot(b))
+					if g.caller != nil && b.stack != nil {
+						if len(b.stack.roots) > 0 {
+							e.line("Stack:%s.Stack,", e.rootSlot(b))
+						}
+						if len(b.stack.callerRoots) > 0 {
+							e.line("Caller:%s.Caller,", e.rootSlot(b))
+						}
 					}
 					for _, v := range g.live {
 						if e.movable(l.refs[v]) {
