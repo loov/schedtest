@@ -4,6 +4,7 @@ package schedtest
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/loov/schedtest/internal/command"
@@ -113,6 +114,21 @@ func fixedView[S comparable](b frameBinding, src Machine[S], plan SSANativeProje
 		steps = command.SharedMemory
 	}
 	bindFrameHistory(b, &src)
+	if b.cfg.Mode == ModelOptimized && needsFrameReductions(b, &src) {
+		m, err := b.machine()
+		if err != nil {
+			return m, err
+		}
+		// Expose one consistent ID space for manual steps, callbacks,
+		// accounting and reductions. An intact search without these
+		// observations can still run entirely on typed snapshots.
+		src.execution.steps = steps
+		m.execution.typed = src
+		m.execution.responses = slices.Clone(m.Responses)
+		original := m
+		m.built = &original
+		return m, nil
+	}
 	m, err := compiledView(src, b.cfg.Mode, steps)
 	if err != nil {
 		return m, err
@@ -133,4 +149,15 @@ func fixedView[S comparable](b frameBinding, src Machine[S], plan SSANativeProje
 		m.native = compiledNative(m, b.setup.(func(*Scenario)), plan)
 	}
 	return m, nil
+}
+
+// The fixed layout can prove symmetry for a simple group. Other groups
+// need the model's per-word access records and allocation probes. Even
+// with a fixed key, lanes need the entry proof and the indexed walk.
+func needsFrameReductions[S comparable](b frameBinding, src *Machine[S]) bool {
+	return b.features&actorLanes != 0 || b.features&actorGroups != 0 && src.Canonical == nil
+}
+
+func (opts Options) frameReductions() bool {
+	return !opts.Compact && (opts.Symmetry || opts.Auto || opts.Reduction != ReductionNone)
 }

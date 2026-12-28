@@ -109,3 +109,46 @@ func TestCaseNestedArray(t *testing.T) {
 		}
 	})
 }
+
+func TestCaseGroupSearch(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		setup := func(s *st.Scenario) {
+			slots := make([]int, 3)
+			s.Group("write", 3, func(a *st.Actor) {
+				i := a.Index()
+				slots[i] = 1
+				a.Step("consume")
+				if slots[i] != 1 {
+					panic("slot overwritten")
+				}
+			})
+		}
+		m, err := st.Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		full := m.Search(t, st.Options{})
+		if compact := m.Search(t, st.Options{Compact: true, Audit: true}); compact != full {
+			t.Fatal(compact, full)
+		}
+		opts := st.Options{Reduction: st.ReductionDPOR, Verify: true}
+		reduced := st.Check(t, setup, opts)
+		if got := m.Search(t, opts); got != reduced || got.Steps != 6 || got.Runs != 1 {
+			t.Fatal(got, reduced)
+		}
+		next := m.Resume(m.Initial, st.Choice{Actor: 0})
+		m.Check = func(id st.ModelState) error {
+			if id == next {
+				return st.Violation("observer")
+			}
+			return nil
+		}
+		_, failure := m.Explore(st.Options{})
+		if failure == nil || !strings.Contains(failure.Error(), "observer") {
+			t.Fatal(failure)
+		}
+		if r, err := m.ReplayNative(t, failure); err == nil || r.Reference != nil || r.Native != nil {
+			t.Fatal(r, err)
+		}
+	})
+}

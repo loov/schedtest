@@ -9,6 +9,8 @@ type compiledExecution[S comparable] struct{}
 
 func (*compiledExecution[S]) scheduling() command.Scheduling { return command.Machine }
 
+func (*compiledExecution[S]) specialized() bool { return false }
+
 func (*compiledExecution[S]) reference() bool { return false }
 
 func (m *Machine[S]) directSearch(Options) searchMethods { return nil }

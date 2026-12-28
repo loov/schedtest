@@ -85,7 +85,7 @@ func RegisterSSA[S comparable](variant, file string, line, offset int, features 
 		search: func(t testing.TB, b frameBinding, opts Options) Stats {
 			t.Helper()
 			src := build()
-			if opts.accountSnapshots() {
+			if opts.accountSnapshots() || opts.frameReductions() && needsFrameReductions(b, &src) {
 				m, err := fixedView(b, src, plan)
 				if err != nil {
 					t.Fatal(err)
@@ -318,6 +318,8 @@ func (e *compiledExecution[S]) scheduling() command.Scheduling {
 	return e.steps
 }
 
+func (e *compiledExecution[S]) specialized() bool { return e.typed != nil }
+
 func (e *compiledExecution[S]) reference() bool {
 	return e.mode == ModelReference || e.mode == ModelCompare
 }
@@ -348,6 +350,9 @@ func (opts Options) accountSnapshots() bool {
 // Typed searches merge equal snapshots. Keep reference searches and
 // checkpoints on the ID view throughout the campaign.
 func (m *Machine[S]) directSearch(opts Options) searchMethods {
+	if m.model != nil && opts.frameReductions() {
+		return nil
+	}
 	if m.execution.reference() || opts.Checkpoint != nil || opts.accountSnapshots() {
 		return nil
 	}

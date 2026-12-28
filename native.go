@@ -36,7 +36,7 @@ func (m Machine[Snapshot]) ReplayNative(t *testing.T, failure error) (NativeRepl
 	if !ok || m.native == nil {
 		return NativeReplay{}, fmt.Errorf("schedtest: expected a failure from the interpreted runner")
 	}
-	if m.model == nil && m.compiledSource() == nil {
+	if (m.model == nil || m.execution.specialized()) && m.compiledSource() == nil {
 		return NativeReplay{}, fmt.Errorf("schedtest: native projection requires an unmodified compiled machine")
 	}
 	if err := checkPanicNil(); err != nil {
