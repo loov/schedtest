@@ -1799,13 +1799,27 @@ func methodValueCheck(i *ssa.TypeAssert) bool {
 // A zero-size element still needs a model address, but the same storage
 // can serve every index. In particular, len and cap can reach MaxInt.
 func sliceStride(elem types.Type) int64 {
-	switch elem.Underlying().(type) {
-	case *types.Array, *types.Struct:
-		if gcSizes.Sizeof(elem) == 0 {
-			return 0
-		}
+	if zeroSize(elem) {
+		return 0
 	}
 	return width(elem)
+}
+
+// Only arrays and structs can occupy zero bytes. Asking go/types for
+// the exact size allocates field offsets on every struct access.
+func zeroSize(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		return u.Len() == 0 || zeroSize(u.Elem())
+	case *types.Struct:
+		for i := range u.NumFields() {
+			if !zeroSize(u.Field(i).Type()) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func (v *Executor) zeroSizeSlice(elem types.Type, n, c int64) int64 {

@@ -262,3 +262,36 @@ func TestArrayRegion(t *testing.T) {
 		t.Fatal("bound stale code")
 	}
 }
+
+// TestSliceStride checks the allocation-free size test against Go's
+// layout. The model still reserves a word for an empty value.
+func TestSliceStride(t *testing.T) {
+	field := func(name string, typ types.Type) *types.Var {
+		return types.NewField(token.NoPos, nil, name, typ, false)
+	}
+	integer := types.Typ[types.Int]
+	empty := types.NewStruct([]*types.Var{field("Z", types.NewArray(integer, 0))}, nil)
+	slot := types.NewStruct([]*types.Var{
+		field("data", types.NewSlice(integer)),
+		field("last", types.NewPointer(integer)),
+		field("tail", empty),
+	}, nil)
+	for _, elem := range []types.Type{
+		integer, empty, slot, types.NewPointer(empty),
+		types.NewArray(empty, 3), types.NewArray(slot, 0), types.NewArray(slot, 2),
+		types.NewStruct([]*types.Var{field("Z", empty), field("_", integer)}, nil),
+	} {
+		want := width(elem)
+		if gcSizes.Sizeof(elem) == 0 {
+			want = 0
+		}
+		allocs := testing.AllocsPerRun(100, func() {
+			if got := sliceStride(elem); got != want {
+				t.Fatalf("%v: stride %d, want %d", elem, got, want)
+			}
+		})
+		if allocs != 0 {
+			t.Errorf("%v: %g allocations per stride", elem, allocs)
+		}
+	}
+}
