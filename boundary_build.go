@@ -163,7 +163,14 @@ func buildBoundary(ctx context.Context, dir string, sources sourceVariants) ([]b
 		if err != nil {
 			return nil, err
 		}
-		pkg, err := loadPackage(meta, paths)
+		var inputs map[*token.File][]byte
+		for _, source := range sources {
+			if len(source.config.Overlay) > 0 {
+				inputs = make(map[*token.File][]byte)
+				break
+			}
+		}
+		pkg, err := loadOverlayFiles(meta, paths, nil, inputs)
 		if err != nil {
 			return nil, err
 		}
@@ -171,7 +178,7 @@ func buildBoundary(ctx context.Context, dir string, sources sourceVariants) ([]b
 			return nil, err
 		}
 		for _, source := range sources {
-			variant := loadVariant(meta, paths, source)
+			variant := loadVariant(meta, paths, source, inputs)
 			if err := writeMachines(pkg, meta, dir, files, nil, variant); err != nil {
 				return nil, err
 			}
@@ -193,6 +200,16 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 }
 
 func writeMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, variant *variantBuild) error {
+	var roots []*ssa.Function
+	visitScenarios(pkg, func(fn *ssa.Function) {
+		if len(fn.Params) <= 2 && fn.Signature.Results().Len() == 0 && !fn.Signature.Variadic() {
+			roots = append(roots, fn)
+		}
+	})
+	return writeMachineRoots(pkg, meta, dir, files, frames, variant, roots)
+}
+
+func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, variant *variantBuild, roots []*ssa.Function) error {
 	prog := pkg.Prog
 	id := ""
 	if variant != nil {
@@ -203,12 +220,6 @@ func writeMachines(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 	}
 	programScopes.Store(prog, newScopes(prog))
 	defer programScopes.Delete(prog)
-	var roots []*ssa.Function
-	visitScenarios(pkg, func(fn *ssa.Function) {
-		if len(fn.Params) <= 2 && fn.Signature.Results().Len() == 0 && !fn.Signature.Variadic() {
-			roots = append(roots, fn)
-		}
-	})
 	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
 	write := func(src []byte) error {
 		n := len(files)

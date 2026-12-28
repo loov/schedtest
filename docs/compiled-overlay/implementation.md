@@ -2,7 +2,7 @@
 
 **The compiled backend builds [209 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
 and 21 case setups.** The [guarded package](boundary.md#progress-coverage-and-scripts)
-passes 121 selections with both legacy runners disabled. The
+passes 122 selections with both legacy runners disabled. The
 [selectcase example](../../examples/selectcase/selectcase_test.go)
 runs through `RunTest` without a generated plan. Its three channel
 scenarios follow the interpreter's choice order.
@@ -136,7 +136,7 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, 121 guarded invocations and ten reference runs, including lost updates | Check shared memory with dynamic indices and mutable slice headers |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, 122 guarded invocations and eleven reference runs, including lost updates | Check shared memory with dynamic indices and mutable slice headers |
 | [Calls](calls.md#explicit-caller-frames) | Recovered scalars, nil interfaces, checked recovery and conditional actor cleanup | Support repeated registrations and reading runtime error values |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Dynamic choice tables, replay and checks on executed predicate operations | Compile TestNamedScript with input-dependent actor registration, spawn and timers |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, terminal outcomes and replay differences for channels and the row buffer | Time equivalent searches on an idle machine and report different workloads separately |
@@ -348,8 +348,9 @@ and known local value receivers use the replacement chosen by
 analysis. The [actor call tests](../../internal/ssac/testdata/variants/control_test.go)
 cover discarded `Reject` results and one scheduling point per `Yield`.
 The analysis records the original direct calls before redirection.
-Named setups can move within an edited file. Edited
-literals, changed case types, deferred calls and function values
+A named setup or an unchanged function containing anonymous setups
+can move within an edited file. Changed enclosing declarations,
+changed case types, deferred calls and function values
 still need a binding proof. Keep these diagnostics until a test
 demonstrates the matching host and variant identities.
 

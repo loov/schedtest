@@ -54,7 +54,7 @@ func TestUnusedSentinelVariant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := loadVariant(meta, paths, source)
+	v := loadVariant(meta, paths, source, nil)
 	for _, tc := range []struct {
 		name  string
 		reuse bool

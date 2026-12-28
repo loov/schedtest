@@ -86,7 +86,8 @@ The parent and child both construct the configurations. A changed set
 fails before the callback starts. Order and duplicate entries do not
 matter. Each combination of `Overlay`, `Replace`, `Reject`, `Yield`,
 `Sentinels` and `SharedMemory` selects a layout. All three model modes
-can use it. A request for an undeclared combination fails at compilation. The callback runs once.
+can use it. A request for an undeclared combination fails at compilation.
+The callback runs once.
 
 * `Overlay` maps existing source paths to file contents. Relative paths
   start at the scenario package. Edits affect only modeled code. A Go
@@ -94,9 +95,11 @@ can use it. A request for an undeclared combination fails at compilation. The ca
   Go overlay changes that host call too. See the [comparison
   test](../../research_variants_test.go).
 * [Source binding](../../boundary_variant_build.go) follows a named
-  setup that moves within an edited file. Keep literals in unedited
-  files. An edited literal might have a different setup at its old
-  line. Case inputs must have identical types in the original and
+  setup that moves within an edited file. An anonymous setup can move
+  with its enclosing package function if the declaration is byte for
+  byte unchanged. The compiler matches the original source offset in
+  that declaration. Use a named setup when editing the function itself.
+  Case inputs must have identical types in the original and
   edited programs. This rules out separately loaded named input types.
 * `Replace` can redirect direct calls and known local value methods
   to local functions with matching signatures. A replacement for a
@@ -429,6 +432,11 @@ aliases and distinguishes a missing file from an existing file.
 Emitting another copy of each unaffected machine increased the test
 binary to 308,458,354 bytes. Reusing the ordinary registrations
 reduced it to 183,375,272 bytes with the same selections and results.
+
+TestImportedSentinel appends declarations to the source file that
+contains its four anonymous setups. Registering those setups under
+the test’s own edit brought the totals to 122 guarded selections and
+eleven reference checks. The host test still reads the original file.
 
 The [predicate checks](../../internal/ssac/testdata/progress/readonly_test.go)
 report a captured scalar write or a condition operation when evaluation

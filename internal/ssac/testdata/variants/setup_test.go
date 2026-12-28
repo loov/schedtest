@@ -1,6 +1,8 @@
 package variants
 
 import (
+	"bytes"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -136,7 +138,16 @@ func moved(s *st.Scenario){
 }
 `)
 	cfg := st.ModelConfig{Overlay: map[string][]byte{"./moved.go": source}}
-	st.RunTestWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
+	original, err := os.ReadFile("moved.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shift := bytes.Replace(original, []byte("func literal()"), []byte("func other(){}\n\nfunc literal()"), 1)
+	shifted := st.ModelConfig{Overlay: map[string][]byte{"moved.go": shift}, Replace: replace(four).Replace}
+	st.RunTestWithVariants(t, []st.ModelConfig{cfg, shifted}, func(t *testing.T) {
+		if got := shifted.Check(t, literal(), st.Options{}); got.Runs != 4 {
+			t.Fatal(got)
+		}
 		if got := cfg.Check(t, moved, st.Options{}); got.Runs != 5 {
 			t.Fatal(got)
 		}

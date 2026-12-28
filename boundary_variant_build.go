@@ -1,9 +1,12 @@
 package schedtest
 
 import (
+	"bytes"
 	"fmt"
+	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"path/filepath"
 	"reflect"
 
@@ -15,14 +18,20 @@ import (
 // for runtime registration positions and the generated file namespace.
 type variantBuild struct {
 	sourceVariant
-	pkg   *ssa.Package
-	err   error
-	sites map[token.Position]*ssa.Function
+	pkg    *ssa.Package
+	err    error
+	sites  map[token.Position]*ssa.Function
+	inputs map[*token.File][]byte
 }
 
-func loadVariant(meta gosource.Package, paths []string, source sourceVariant) *variantBuild {
-	v := &variantBuild{sourceVariant: source}
-	v.pkg, v.err = loadOverlay(meta, paths, source.config.Overlay)
+func loadVariant(meta gosource.Package, paths []string, source sourceVariant, inputs map[*token.File][]byte) *variantBuild {
+	if len(source.config.Overlay) == 0 {
+		inputs = nil
+	} else {
+		inputs = maps.Clone(inputs)
+	}
+	v := &variantBuild{sourceVariant: source, inputs: inputs}
+	v.pkg, v.err = loadOverlayFiles(meta, paths, source.config.Overlay, inputs)
 	if v.err != nil {
 		return v
 	}
@@ -37,6 +46,57 @@ func loadVariant(meta gosource.Package, paths []string, source sourceVariant) *v
 	return v
 }
 
+// A literal can move with its enclosing declaration. Match the package
+// function first and preserve the physical offset within its exact source
+// span. A rewritten file has a new token.File and no original span.
+func (v *variantBuild) literal(host *ssa.Function) *ssa.Function {
+	if _, ok := host.Syntax().(*ast.FuncLit); !ok {
+		return nil
+	}
+	outer := func(fn *ssa.Function) *ssa.Function {
+		for fn.Parent() != nil {
+			fn = fn.Parent()
+		}
+		return fn
+	}
+	before := outer(host)
+	obj := before.Object()
+	if obj == nil || obj.Parent() != host.Pkg.Pkg.Scope() {
+		return nil
+	}
+	after := v.pkg.Func(obj.Name())
+	if after == nil {
+		return nil
+	}
+	span := func(fn *ssa.Function) (*token.File, int, []byte) {
+		decl, ok := fn.Syntax().(*ast.FuncDecl)
+		if !ok {
+			return nil, 0, nil
+		}
+		file := fn.Prog.Fset.File(decl.Pos())
+		data, ok := v.inputs[file]
+		if !ok {
+			return nil, 0, nil
+		}
+		start := file.Offset(decl.Pos())
+		return file, start, data[start:file.Offset(decl.End())]
+	}
+	old, start, a := span(before)
+	file, base, b := span(after)
+	if old == nil || file == nil || old.Name() != file.Name() || !bytes.Equal(a, b) {
+		return nil
+	}
+	delta := old.Offset(host.Pos()) - start
+	if delta < 0 || delta >= len(a) {
+		return nil
+	}
+	fn := v.sites[file.PositionFor(file.Pos(base+delta), false)]
+	if fn == nil || outer(fn) != after {
+		return nil
+	}
+	return fn
+}
+
 // Resolve declarations against the host file. A line in a changed file
 // can hold a completely different literal, even with the same signature.
 func (v *variantBuild) resolve(host *ssa.Function) (*ssa.Function, error) {
@@ -48,9 +108,13 @@ func (v *variantBuild) resolve(host *ssa.Function) (*ssa.Function, error) {
 	if _, edited := v.config.Overlay[filepath.Clean(pos.Filename)]; edited {
 		obj := host.Object()
 		if obj == nil || obj.Parent() != host.Pkg.Pkg.Scope() {
-			return nil, fmt.Errorf("%s: use a named setup when replacing its source file", pos)
+			fn = v.literal(host)
+			if fn == nil {
+				return nil, fmt.Errorf("%s: use a named setup when editing its enclosing declaration", pos)
+			}
+		} else {
+			fn = v.pkg.Func(obj.Name())
 		}
-		fn = v.pkg.Func(obj.Name())
 		if fn != nil && fn.Prog.Fset.PositionFor(fn.Pos(), false).Filename != pos.Filename {
 			fn = nil
 		}

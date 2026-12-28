@@ -563,8 +563,9 @@ exercise carry, borrow and multiplication across steps on amd64 and
 
 [Sentinel identity](../../internal/ssac/sentinel.go) added three
 default builds from TestImportedSentinel. These use unedited source.
-The original test changes imported globals with an overlay and
-still needs binding for literals in edited files. Repeating emission
+The [package study](../../research_package_test.go) also runs the
+original test with its own overlay. It rejects three changed globals
+and accepts one unaffected error. Repeating emission
 retained all earlier builds and left 788 ordinary sites rejected.
 
 ```sh

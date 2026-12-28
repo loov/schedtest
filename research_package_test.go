@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/token"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,7 +31,15 @@ func TestStudyFixedPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg := studyPackage(t, dir)
+	paths, err := meta.TestFiles(meta.TestGoFiles[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs := make(map[*token.File][]byte)
+	pkg, err := loadOverlayFiles(meta, paths, nil, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var results studyInventory
 	t.Cleanup(func() { results.report(t, "package") })
 	tmp := t.TempDir()
@@ -38,10 +48,6 @@ func TestStudyFixedPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%d setup registrations", len(files))
-	paths, err := meta.TestFiles(meta.TestGoFiles[0])
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, cfg := range []ModelConfig{
 		{Yield: []string{"modeltest.retryDelay"}},
 		{Sentinels: []string{
@@ -54,9 +60,34 @@ func TestStudyFixedPackage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := writeMachines(pkg, meta, tmp, files, nil, loadVariant(meta, paths, source)); err != nil {
+		if err := writeMachines(pkg, meta, tmp, files, nil, loadVariant(meta, paths, source, nil)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// Register the four anonymous setups of TestImportedSentinel under
+	// its own edit. Keep the unmodified host test and its config check.
+	path := filepath.Join(meta.Dir, "global_content_test.go")
+	data, err := b.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = append(data, `
+func changeError[T any](p *T, x T) { *p = x }
+func TestReplaceEOF(t *testing.T) { io.EOF = errors.New("changed") }
+func TestReplaceDiscard(t *testing.T) { changeError(&io.Discard, nil) }
+func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
+`...)
+	source, err := sourceConfig(ModelConfig{Overlay: map[string][]byte{path: data}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := pkg.Func("TestImportedSentinel")
+	if owner == nil || len(owner.AnonFuncs) != 4 {
+		t.Fatal("expected four imported sentinel setups")
+	}
+	variant := loadVariant(meta, paths, source, inputs)
+	if err := writeMachineRoots(pkg, meta, tmp, files, nil, variant, slices.Clone(owner.AnonFuncs)); err != nil {
+		t.Fatal(err)
 	}
 	bin, err := guardedPackageBinary(t, b, meta, tmp, files)
 	if err != nil {
@@ -70,6 +101,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	t.Logf("%d bytes", info.Size())
 	run := studySelections(t, dir, bin, pkg, &results)
 	run("yield", "TestYield", "default,Yield=retryDelay", "4,3 steps", "pass")
+	run("imported-sentinel", "TestImportedSentinel", "Overlay", "three mutable, one fixed", "pass")
 	run("sentinel", "TestFSSentinelAliases", "Sentinels", "os and io/fs", "pass")
 	run("word-width", "TestGoBehavior/platform_integers_wrap", "default", "", "pass")
 	run("case-sync", "TestCaseSyncFields", "default", "N=5", "pass")
@@ -211,6 +243,7 @@ func TestStudyModelConfigurations(t *testing.T) {
 	}
 	run := studySelections(t, dir, bin, pkg, &results)
 	run("yield", "TestYield", "default,Yield=retryDelay", "4,3 steps", "pass")
+	run("imported-sentinel", "TestImportedSentinel", "Overlay", "three mutable, one fixed", "pass")
 	run("sentinel", "TestFSSentinelAliases", "Sentinels", "os and io/fs", "pass")
 	run("word-width", "TestGoBehavior/platform_integers_wrap", "default", "", "pass")
 	run("script-entry", "TestScriptEntryLabel/default", "default", "fast", "pass")

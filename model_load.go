@@ -27,6 +27,7 @@ import (
 type loader struct {
 	build             gosource.Build
 	overlay           map[string][]byte
+	inputs            map[*token.File][]byte // optional original root files for matching overlay positions
 	dir, module, root string
 	xtest             bool
 	prog              *ssa.Program
@@ -57,7 +58,11 @@ func overlayPath(dir, name string) string {
 }
 
 func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byte) (*ssa.Package, error) {
-	l := &loader{build: meta.Build, dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}, contracts: map[string]token.Position{}}
+	return loadOverlayFiles(meta, paths, overlay, nil)
+}
+
+func loadOverlayFiles(meta gosource.Package, paths []string, overlay map[string][]byte, inputs map[*token.File][]byte) (*ssa.Package, error) {
+	l := &loader{inputs: inputs, build: meta.Build, dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}, contracts: map[string]token.Position{}}
 	if len(overlay) > 0 {
 		l.overlay = make(map[string][]byte, len(overlay))
 		for name, src := range overlay {
@@ -404,6 +409,7 @@ func exportReader(f io.Reader) (io.Reader, error) {
 func (l *loader) check(path string, paths []string, module *struct{ Path, GoVersion string }) (*ssa.Package, error) {
 	fs := l.prog.Fset
 	var files []*ast.File
+	root := path == ""
 	sources := make([][]byte, len(paths))
 	directives := false
 	var preset []string
@@ -429,6 +435,9 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		}
 		if err := gosource.CheckDirectives(fs, file); err != nil {
 			return nil, err
+		}
+		if root && l.inputs != nil {
+			l.inputs[fs.File(file.Pos())] = source
 		}
 		directives = directives || contract.Present(file)
 		preset = append(preset, presetVars(file)...)

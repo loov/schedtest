@@ -8,6 +8,6 @@ func moved(s *st.Scenario) {
 
 func literal() func(*st.Scenario) {
 	return func(s *st.Scenario) {
-		s.Go("actor", func(a *st.Actor) { a.Choose("pick", 3) })
+		s.Go("actor", func(a *st.Actor) { a.Choose("pick", count()) })
 	}
 }
