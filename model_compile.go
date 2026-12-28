@@ -390,6 +390,7 @@ func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 // operands caches the parts of an instruction that depend only on its Go types
 // and SSA operands.
 type operands struct {
+	unusedClosure       bool
 	rangeResume         bool      // reads the jump variable after a normal iterator return
 	early               token.Pos // set for an early copy of an operand, see operandOrder
 	inputs              []registerInput
@@ -587,6 +588,8 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 				}
 				op.locks = locks
 			}
+		case *ssa.MakeClosure:
+			op.unusedClosure = p.unusedClosures[i]
 		case *ssa.Alloc:
 			op.size = width(i.Type().Underlying().(*types.Pointer).Elem())
 			if !i.Heap {

@@ -22,6 +22,7 @@ type analysis struct {
 	depthLimit, stepLimit int
 	heapLimit             int64
 	preinitialized        map[ssa.Instruction]bool
+	unusedClosures        map[*ssa.MakeClosure]bool
 
 	root         *types.Package
 	overlay      map[string][]string
@@ -385,6 +386,10 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						continue
 					}
 					if closure, ok := ins.(*ssa.MakeClosure); ok && closure.Fn == target && unusedCallback(closure, root.Pkg, cfg) {
+						if a.unusedClosures == nil {
+							a.unusedClosures = make(map[*ssa.MakeClosure]bool)
+						}
+						a.unusedClosures[closure] = true
 						continue
 					}
 					if target.Pkg != nil && (len(cfg.Yield) > 0 || len(cfg.Reject) > 0) {

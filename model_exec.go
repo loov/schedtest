@@ -1490,6 +1490,11 @@ func (frameOps) MakeChan(v *Executor, i *ssa.MakeChan, op *operands) int64 {
 }
 
 func (frameOps) MakeClosure(v *Executor, i *ssa.MakeClosure, op *operands) int64 {
+	// Binding expressions have already run. Analysis omits the body
+	// only when no consumer can read the resulting function value.
+	if op.unusedClosure {
+		return 0
+	}
 	var buf [8]int64
 	return v.pack(v.arguments(append(buf[:0], v.function(i.Fn.(*ssa.Function)).id), i.Bindings)...)
 }
