@@ -30,7 +30,8 @@ func (p *expansion) countdown(fn *ssa.Function, call *ssa.Call, g *invocation) (
 	if len(calls) == 0 {
 		return 0, nil
 	}
-	reject := func() { fail(fn, calls[0], "need a guarded recursive call with decreasing depth") }
+	const reason = "need a guarded recursive call with decreasing depth"
+	reject := func() { fail(fn, calls[0], reason) }
 	entry := g.blocks[0]
 	branch, ok := entry.Instrs[len(entry.Instrs)-1].(*ssa.If)
 	if !ok {
@@ -69,10 +70,10 @@ func (p *expansion) countdown(fn *ssa.Function, call *ssa.Call, g *invocation) (
 	for _, c := range calls {
 		sub, ok := c.Call.Args[index].(*ssa.BinOp)
 		if !ok || sub.X != n || sub.Op != token.SUB || !more.Dominates(c.Block()) {
-			reject()
+			fail(fn, c, reason)
 		}
 		if one, ok := staticIndex(sub.Y); !ok || one != 1 {
-			reject()
+			fail(fn, c, reason)
 		}
 	}
 	edge, known := p.recursive[call]

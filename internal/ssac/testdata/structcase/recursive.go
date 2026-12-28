@@ -85,14 +85,30 @@ func DeepTree(s *st.Scenario) {
 	})
 }
 
+func SkipZeroSibling(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) { skipZero(a, 1) })
+}
+
+func skipZero(a *st.Actor, n int) int {
+	if n == 0 {
+		a.Step("leaf")
+		return 1
+	}
+	left := skipZero(a, n-1)
+//line skip.go:17
+	return left + skipZero(a, n-2)
+}
+
+func NondecreasingSibling(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) { stuckRight(a, 1) })
+}
+
 func stuckRight(a *st.Actor, n int) int {
 	if n == 0 {
 		a.Step("leaf")
 		return 1
 	}
-	return stuckRight(a, n-1) + stuckRight(a, n)
-}
-
-func NondecreasingSibling(s *st.Scenario) {
-	s.Go("caller", func(a *st.Actor) { stuckRight(a, 1) })
+	left := stuckRight(a, n-1)
+//line sibling.go:42
+	return left + stuckRight(a, n)
 }

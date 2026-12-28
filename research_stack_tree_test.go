@@ -1,6 +1,11 @@
 package schedtest
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"golang.org/x/tools/go/ssa"
+)
 
 func TestStudyStackTree(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
@@ -22,5 +27,31 @@ func TestStudyStackTree(t *testing.T) {
 			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			checkFixedStudy(t, dir, tc.fixture, code)
 		})
+	}
+}
+
+// The first self call decreases the depth by one. The second keeps
+// it or skips zero. Report that call in both layouts.
+func TestStudySiblingDiagnostic(t *testing.T) {
+	pkg := studyPackage(t, "internal/ssac/testdata/structcase")
+	for _, tc := range []struct{ setup, helper, site string }{
+		{"NondecreasingSibling", "stuckRight", "sibling.go:42:"},
+		{"SkipZeroSibling", "skipZero", "skip.go:17:"},
+	} {
+		fn, helper := pkg.Func(tc.setup), pkg.Func(tc.helper)
+		if fn == nil || helper == nil {
+			t.Fatal("missing recursive fixture", tc.setup)
+		}
+		for mode, frame := range map[string]*ssa.Function{"inline": nil, "explicit": helper} {
+			t.Run(tc.setup+"/"+mode, func(t *testing.T) {
+				a, err := analyze(fn, ModelConfig{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := emitFixedCalls(fn, &a, frame); err == nil || !strings.Contains(err.Error(), tc.site) {
+					t.Fatalf("want the second call at %s got %v", tc.site, err)
+				}
+			})
+		}
 	}
 }

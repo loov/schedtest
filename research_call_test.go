@@ -64,7 +64,7 @@ func TestFixedRecursiveSSA(t *testing.T) {
 	pkg := studyPackage(t, dir)
 	t.Run("Recursion", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Recursion"), 61, 75, 15, 15) })
 	t.Run("Trees", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Trees"), 5, 5, 1, 1) })
-	for _, name := range []string{"BadDepth", "TooDeep", "Mutual", "Increasing", "NondecreasingSibling"} {
+	for _, name := range []string{"BadDepth", "TooDeep", "Mutual", "Increasing"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "recursive.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
