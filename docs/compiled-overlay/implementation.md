@@ -400,11 +400,13 @@ when fine-grained scheduling is disabled.
    fires. A loop can reuse a slot for an immediate receive. An actor
    can stop and reset a local `time.NewTimer`. When the model offers
    a gap before either operation, other actors can run while logical
-   time stays fixed. The
-   [arithmetic tests](../../ssa_time_test.go) compare
+   time stays fixed. A local `time.NewTicker` with a positive constant
+   interval can drive the clock while its actor waits for a tick.
+   After missed periods it delivers the first tick and keeps the
+   original phase. The [arithmetic tests](../../ssa_time_test.go) compare
    saturation and large instants with the interpreter. Clock moves and timed actors
    conservatively conflict with all other actions. Add pending events,
-   simultaneous expirations, shared timer handles, callbacks,
+   simultaneous expirations, shared timer handles, callback
    slots and timed starts. Then add context trees, deadlines, values,
    causes, cancellation propagation and `AfterFunc`. Compare
    [timer order](../../internal/modeltest/timer_order_test.go),

@@ -13,9 +13,13 @@ func timeFunction(call *ssa.Call, name string) bool {
 	return ok && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "time" && fn.Object() != nil && fn.Pkg.Pkg.Scope().Lookup(name) == fn.Object()
 }
 
+func timerConstructor(call *ssa.Call) bool {
+	return timeFunction(call, "NewTimer") || timeFunction(call, "NewTicker")
+}
+
 func timerField(x *ssa.FieldAddr) *ssa.Call {
 	call, ok := x.X.(*ssa.Call)
-	if !ok || !timeFunction(call, "NewTimer") {
+	if !ok || !timerConstructor(call) {
 		return nil
 	}
 	_, index, _ := types.LookupFieldOrMethod(call.Type(), false, nil, "C")
@@ -112,10 +116,24 @@ type channelTimer struct {
 	start     *ssa.Call
 	base      int
 	immediate bool
+	ticker    bool
 }
 
 func (tm *channelTimer) slot(id string) string {
 	return fmt.Sprintf("s.Clock.Timers[%s+(%d)]", id, tm.base)
+}
+
+func (tm *channelTimer) period(id string) string {
+	return fmt.Sprintf("s.Clock.Periods[%s+(%d)]", id, tm.base)
+}
+
+func checkInterval(at *ssa.Call, v ssa.Value) {
+	if c, ok := v.(*ssa.Const); ok {
+		if n, ok := integerValue(c); ok && n > 0 {
+			return
+		}
+	}
+	fail(at.Parent(), at, "ticker needs a positive constant interval")
 }
 
 func timerBuiltin(x *ssa.Call) bool {
@@ -130,14 +148,14 @@ func timerReceiver(x *ssa.Call) *ssa.Call {
 		return nil
 	}
 	recv, ok := x.Call.Args[0].(*ssa.Call)
-	if ok && timeFunction(recv, "NewTimer") && (method(x, recv, "Stop") || method(x, recv, "Reset")) {
+	if ok && timerConstructor(recv) && (method(x, recv, "Stop") || method(x, recv, "Reset")) {
 		return recv
 	}
 	return nil
 }
 
 func (p *expansion) timerCall(x *ssa.Call) bool {
-	handle := timeFunction(x, "NewTimer")
+	handle := timerConstructor(x)
 	if handle || timeFunction(x, "After") {
 		if p.end == 0 || p.e.lanes != nil || p.shared != nil {
 			fail(p.fn, x, "timer needs a fixed actor with local registers")
@@ -152,6 +170,11 @@ func (p *expansion) timerCall(x *ssa.Call) bool {
 		}
 		p.e.clock = true
 		tm := &channelTimer{start: x, base: p.e.timerSlots - p.first}
+		if timeFunction(x, "NewTicker") {
+			checkInterval(x, x.Call.Args[0])
+			tm.ticker = true
+			p.e.tickers = true
+		}
 		p.e.timerSlots += p.end - p.first
 		p.timer[x] = tm
 		p.code = append(p.code, x)
@@ -171,6 +194,9 @@ func (p *expansion) timerCall(x *ssa.Call) bool {
 		op := new(timerChange)
 		if method(x, recv, "Reset") {
 			op.reset = x.Call.Args[1]
+			if p.timer[recv].ticker {
+				checkInterval(x, op.reset)
+			}
 		}
 		p.timerChanges[x] = op
 		p.timer[x] = p.timer[recv]
@@ -203,14 +229,20 @@ func (e *emitter) expireTimers() {
 				continue
 			}
 			e.line("for id:=%d;id<%d;id++ {", b.first, b.end)
-			e.line("if due:=%s;due>0&&due<=s.Clock.Now{", tm.slot("id"))
+			if !tm.ticker {
+				e.line("if due:=%s;due==0||due>s.Clock.Now{continue}", tm.slot("id"))
+			}
 			e.line("switch s.%s.PC{", b.actorFrame())
 			for _, g := range b.gates[1:] {
 				if b.live[g.at][tm.start] {
 					e.line("case %d: continue", g.pc)
 				}
 			}
-			e.line("};%s=0}}", tm.slot("id"))
+			e.line("};%s=0", tm.slot("id"))
+			if tm.ticker {
+				e.line("%s=0", tm.period("id"))
+			}
+			e.line("}")
 		}
 	}
 	e.line("}")
@@ -244,6 +276,49 @@ func (p *expansion) sleep(call *ssa.Call, subst func(ssa.Value) ssa.Value) bool 
 	return true
 }
 
+func (e *emitter) emitTimer(tm *channelTimer, op *timerChange, x *ssa.Call, arg func(ssa.Value) string) {
+	slot := tm.slot("c.Actor")
+	if op != nil {
+		if !tm.ticker {
+			e.line("%s=%s!=0", arg(x), slot)
+		}
+		if op.reset == nil {
+			e.line("%s=0", slot)
+			if tm.ticker {
+				e.line("%s=0", tm.period("c.Actor"))
+			}
+		} else {
+			e.deadline(slot, arg(op.reset))
+			if tm.ticker {
+				e.line("%s=%s", tm.period("c.Actor"), arg(op.reset))
+			}
+		}
+	} else if x == tm.start {
+		d := arg(x.Call.Args[0])
+		e.deadline(slot, d)
+		if tm.ticker {
+			e.line("%s=%s", tm.period("c.Actor"), d)
+		}
+	} else {
+		e.line("%s=0", arg(x))
+	}
+}
+
+// A ticker queues its first missed tick. After delivery, skip all
+// later missed periods and resume at the next point on its phase.
+func (e *emitter) receiveTimer(tm *channelTimer, dst string) {
+	slot := tm.slot("c.Actor")
+	e.line("%s=st.SSANow(%s)", dst, slot)
+	if !tm.ticker {
+		e.line("%s=0", slot)
+		return
+	}
+	e.line("if s.Clock.Now==st.SSALastClock{%s=0}else{", slot)
+	e.line("period:=%s", tm.period("c.Actor"))
+	e.deadline(slot, fmt.Sprintf("period-(s.Clock.Now-%s)%%period", slot))
+	e.line("}")
+}
+
 func (e *emitter) deadline(slot, d string) {
 	e.line("%s=s.Clock.Now+min(max(int64(0),%s),st.SSALastClock-s.Clock.Now)", slot, d)
 }
@@ -258,7 +333,28 @@ func (e *emitter) clockCode() {
  if next:=wake-s.Clock.Now;next>0&&(d==0||next<d){d=next}
  }
  `)
-	if e.timerSlots > 0 {
+	if e.tickers {
+		// An unattended ticker never makes the clock advance.
+		for _, b := range e.groups {
+			for _, ins := range b.code {
+				tm := b.timer[ins]
+				if tm == nil || tm.start != ins {
+					continue
+				}
+				e.line("for id:=%d;id<%d;id++{", b.first, b.end)
+				if tm.ticker {
+					e.line("switch s.%s.PC{", b.actorFrame())
+					for _, g := range b.gates[1:] {
+						if recv, ok := g.at.(*ssa.UnOp); ok && recv.Op == token.ARROW && b.timer[recv] == tm {
+							e.line("case %d:", g.pc)
+						}
+					}
+					e.line("default:continue}")
+				}
+				e.line("if next:=%s-s.Clock.Now;next>0&&(d==0||next<d){d=next}}", tm.slot("id"))
+			}
+		}
+	} else if e.timerSlots > 0 {
 		e.line("for _,due:=range s.Clock.Timers{if next:=due-s.Clock.Now;next>0&&(d==0||next<d){d=next}}")
 	}
 	e.line("return time.Duration(d)}")

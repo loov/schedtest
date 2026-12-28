@@ -74,3 +74,17 @@ func TestStudyTimerControl(t *testing.T) {
 		}
 	}
 }
+
+func TestStudyTicker(t *testing.T) {
+	const dir = "internal/ssac/testdata/clock"
+	pkg := studyPackage(t, dir)
+	fn := pkg.Func("Ticking")
+	checkFixedGraph(t, dir, fn, 146, 210, 71, 142)
+	checkSharedLoop(t, dir, fn, 414, 674, 274, 9942)
+	checkFixedGraph(t, dir, pkg.Func("Longest"), 3, 3, 1, 1)
+	for _, name := range []string{"InvalidTicker", "InvalidReset"} {
+		if _, err := studyFixed(pkg.Func(name)); err == nil {
+			t.Fatal(name, "accepted nonpositive interval")
+		}
+	}
+}

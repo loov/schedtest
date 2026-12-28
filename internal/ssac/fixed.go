@@ -76,6 +76,7 @@ type emitter struct {
 	clock          bool
 	timerSlots     int
 	timerControls  bool
+	tickers        bool
 	bits           bool
 	leaves         []*ssa.Function
 	labels         []string
@@ -333,6 +334,9 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		}
 		if e.timerSlots > 0 {
 			e.line("Timers [%d]int64", e.timerSlots)
+			if e.tickers {
+				e.line("Periods [%d]int64", e.timerSlots)
+			}
 		}
 		e.line("}")
 	}
@@ -756,9 +760,13 @@ func (e *emitter) planBody(b *body) {
 						g.label = "write"
 					}
 				} else if op := b.timerChanges[ins]; op != nil {
-					g.label, g.variants = "Timer.Stop", 1
+					kind := "Timer"
+					if b.timer[ins].ticker {
+						kind = "Ticker"
+					}
+					g.label, g.variants = kind+".Stop", 1
 					if op.reset != nil {
-						g.label = "Timer.Reset"
+						g.label = kind + ".Reset"
 					}
 				} else if b.timer[ins] != nil {
 					g.label, g.variants = "channel", 1
@@ -845,7 +853,7 @@ func (e *emitter) planBody(b *body) {
 				gates = append(gates, g)
 			}
 			if v, ok := ins.(ssa.Value); ok {
-				if tm := b.timer[ins]; tm != nil && ins == tm.start {
+				if tm := b.timer[ins]; tm != nil && (ins == tm.start || tm.ticker && b.timerChanges[ins] != nil) {
 					continue
 				}
 				if _, load := v.(*ssa.UnOp); load && (b.tables[ins] != nil || b.memory[ins].static) {
@@ -1258,8 +1266,7 @@ func (e *emitter) lower(b *body) {
 					goto operation
 				}
 				if tm := b.timer[ins]; tm != nil {
-					slot := tm.slot("c.Actor")
-					e.line("%s=st.SSANow(%s);%s=0", arg(ins.(ssa.Value)), slot, slot)
+					e.receiveTimer(tm, arg(ins.(ssa.Value)))
 					continue
 				}
 				if ctrl, ok := ins.(*callControl); ok {
@@ -1516,19 +1523,7 @@ func (e *emitter) lower(b *body) {
 				}
 			case *ssa.Call:
 				if tm := b.timer[x]; tm != nil {
-					if op := b.timerChanges[ins]; op != nil {
-						slot := tm.slot("c.Actor")
-						e.line("%s=%s!=0", arg(x), slot)
-						if op.reset == nil {
-							e.line("%s=0", slot)
-						} else {
-							e.deadline(slot, arg(op.reset))
-						}
-					} else if x == tm.start {
-						e.deadline(tm.slot("c.Actor"), arg(x.Call.Args[0]))
-					} else {
-						e.line("%s=0", arg(x))
-					}
+					e.emitTimer(tm, b.timerChanges[ins], x, arg)
 					continue
 				}
 				if op := b.clockOps[x]; op != noClockOp {

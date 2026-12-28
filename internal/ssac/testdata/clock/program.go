@@ -282,3 +282,50 @@ func ReadThenReset(s *st.Scenario) {
 	})
 	s.Go("peer", func(*st.Actor) { d = 2 })
 }
+
+func Ticking(s *st.Scenario) {
+	var n int
+	s.Go("watch", func(a *st.Actor) {
+		start := time.Now()
+		tick := time.NewTicker(2)
+		time.Sleep(5)
+		got := <-tick.C
+		if got.Sub(start) != 2 {
+			panic("first")
+		}
+		second := <-tick.C
+		if second.Sub(start) < 6 || second.Sub(start)%2 != 0 {
+			panic("phase")
+		}
+		tick.Reset(1)
+		now := time.Now()
+		if (<-tick.C).Sub(now) != 1 {
+			panic("stale")
+		}
+		tick.Stop()
+		n++
+	})
+	s.Go("peer", func(*st.Actor) { time.Sleep(7); n++ })
+	s.Invariant(func() bool { return n <= 2 })
+}
+func Longest(s *st.Scenario) {
+	s.Go("watch", func(a *st.Actor) {
+		tm := time.NewTimer(1<<63 - 1)
+		if !tm.Stop() {
+			panic("fired")
+		}
+		tick := time.NewTicker(1<<63 - 1)
+		tick.Stop()
+	})
+}
+
+func InvalidTicker(s *st.Scenario) {
+	s.Go("watch", func(*st.Actor) { time.NewTicker(0) })
+}
+
+func InvalidReset(s *st.Scenario) {
+	s.Go("watch", func(*st.Actor) {
+		t := time.NewTicker(2)
+		t.Reset(-1)
+	})
+}
