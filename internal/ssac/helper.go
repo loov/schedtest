@@ -113,6 +113,11 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			p.elided[p.block]++
 			return
 		}
+	case *ssa.MakeInterface:
+		if p.receiverBox(x) {
+			p.elided[p.block]++
+			return
+		}
 	case *ssa.MakeClosure:
 		p.closure(x)
 		return
@@ -176,6 +181,10 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			p.indirect(x, targets)
 			return
 		}
+		if box, ok := x.Call.Value.(*ssa.MakeInterface); ok && x.Call.IsInvoke() && p.receiverBox(box) {
+			p.invoke(x, box)
+			return
+		}
 		fn, _ := x.Call.Value.(*ssa.Function)
 		if callback, ok := p.bound[x.Call.Value].(*ssa.Function); ok {
 			fn = callback
@@ -197,7 +206,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			}
 		}
 	case *ssa.Phi:
-		if _, ok := x.Type().(*types.Signature); ok {
+		if _, ok := x.Type().(*types.Signature); ok || types.IsInterface(x.Type()) {
 			p.functionPhi(x)
 			return
 		}
@@ -306,6 +315,12 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 }
 
 func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
+	p.inlineTo(call, fn, call)
+}
+
+// The caller reads the original SSA instruction, even when dispatch
+// has supplied a different callee and an explicit receiver argument.
+func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call) {
 	factory := false
 	widths := make([]int, fn.Signature.Results().Len())
 	for i := range widths {
@@ -785,21 +800,21 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	case 0:
 	case 1:
 		if factory {
-			p.closures[call] = p.closures[results[0]]
+			p.closures[result] = p.closures[results[0]]
 			p.elided[p.block]++
 			return
 		}
 		if !scalar(call.Type()) && !elementPointer(call.Type()) {
-			p.copies[call] = results
+			p.copies[result] = results
 			return
 		}
-		p.results[call] = results[0]
-		p.code = append(p.code, call)
+		p.results[result] = results[0]
+		p.code = append(p.code, result)
 	default:
 		// Each Extract takes its value from this invocation. The
 		// tuple itself needs no storage, even across a suspension.
 		for _, n := range widths {
-			p.tuples[call] = append(p.tuples[call], results[:n:n])
+			p.tuples[result] = append(p.tuples[result], results[:n:n])
 			results = results[n:]
 		}
 	}

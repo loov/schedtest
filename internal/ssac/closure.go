@@ -193,6 +193,9 @@ func (p *expansion) functionPhi(x *ssa.Phi) {
 		fail(p.fn, x, "need two direct function targets")
 	}
 	for _, v := range x.Edges {
+		if box, ok := v.(*ssa.MakeInterface); ok && p.receiverBox(box) {
+			continue
+		}
 		if p.closures[v] != nil {
 			continue
 		}
