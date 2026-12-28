@@ -360,6 +360,11 @@ func (s *image) offer(id int) (string, int) {
 		}
 		return t.gate, n
 	}
+	// Group members share an internal gate so their frames can
+	// compare equal. Offer the numbered name used by scripts and Go.
+	if !t.started && id < len(s.entryLabels) {
+		return s.entryLabels[id], t.variants
+	}
 	return t.gate, t.variants
 }
 

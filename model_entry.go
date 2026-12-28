@@ -48,9 +48,8 @@ func (p *program) entryPlan(root *image) ([]Choice, func(ModelState) bool) {
 	}
 	var prefix []Choice
 	var inputs []cell
-	for id := range p.entryLabels {
-		t := &root.actors[id]
-		c := Choice{Actor: id, Label: t.gate}
+	for id, label := range p.entryLabels {
+		c := Choice{Actor: id, Label: label}
 		n := root.fork(id)
 		var a Access
 		n.tracking = &a

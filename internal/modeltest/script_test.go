@@ -533,3 +533,26 @@ func TestScriptImmediateTimer(t *testing.T) {
 	}
 	m.Search(t, schedtest.Options{Schedule: schedtest.Schedule(path)})
 }
+
+func TestGroupEntryLabels(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("before", func(*schedtest.Actor) {})
+		s.Group("worker", 2, func(a *schedtest.Actor) { a.Step("worker") })
+		s.Group("", 1, func(*schedtest.Actor) {})
+	}
+	for _, cfg := range []schedtest.ModelConfig{{}, {SharedMemory: true}, {Mode: schedtest.ModelReference}, {Mode: schedtest.ModelCompare}} {
+		m, err := cfg.Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for id, want := range []string{"before", "worker[0]", "worker[1]", "[0]"} {
+			if label, n := m.Offer(m.Initial, id); label != want || n != 1 {
+				t.Fatal(id, label, n, want)
+			}
+		}
+		next := m.Resume(m.Initial, schedtest.Choice{Actor: 2})
+		if label, n := m.Offer(next, 2); label != "worker" || n != 1 {
+			t.Fatal(label, n)
+		}
+	}
+}
