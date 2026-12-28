@@ -68,7 +68,7 @@ func shareableFrame(fn *ssa.Function, args map[ssa.Value]ssa.Value) bool {
 				}
 			case *ssa.Call:
 				if x.Call.Value == fn {
-					if recursive && pointers || x.Call.Args[0] != fn.Params[0] {
+					if x.Call.Args[0] != fn.Params[0] {
 						return false
 					}
 					for i, arg := range x.Call.Args {

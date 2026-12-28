@@ -70,7 +70,7 @@ func (e *emitter) frames() {
 				e.line("}")
 			}
 			e.line("type roots%sSSA struct{", b.suffix)
-			if b.stack != nil && len(b.stack.roots) > 0 {
+			if b.stack != nil && b.stack.rootCount > 0 {
 				e.line("Stack [%d]stackRoots%sSSA", b.stack.capacity, b.suffix)
 			}
 			if b.stack != nil && len(b.stack.callerRoots) > 0 {

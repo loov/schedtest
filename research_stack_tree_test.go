@@ -11,6 +11,8 @@ func TestStudyStackTree(t *testing.T) {
 	}{
 		{"Trees", "twiceRec", "stacktree", 5, 5, 1, 1},
 		{"StackTreeChoice", "foldTree", "stacktreechoice", 47, 68, 25, 27},
+		{"StackTreeRoots", "treeEnds", "treeroots", 84, 144, 62, 924},
+		{"StackTreePrivate", "consumeTree", "treeprivate", 3, 3, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)

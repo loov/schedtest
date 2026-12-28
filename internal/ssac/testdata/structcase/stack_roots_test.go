@@ -126,6 +126,8 @@ func TestStackRootsSharedMemory(t *testing.T) {
 		{"StackChoice", StackChoice, ""},
 		{"Trees", Trees, ""},
 		{"StackTreeChoice", StackTreeChoice, ""},
+		{"StackTreeRoots", StackTreeRoots, "returned"},
+		{"StackTreePrivate", StackTreePrivate, ""},
 		{"StackConsumedChoice", StackConsumedChoice, ""},
 		{"StackTupleCallers", StackTupleCallers, "returned"},
 		{"StackDiscardTuple", StackDiscardTuple, ""},

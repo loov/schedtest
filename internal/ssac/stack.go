@@ -18,7 +18,7 @@ type frameStack struct {
 	sites       []*continuation
 	capacity    int
 	countdown   *returnSlot
-	roots       []ssa.Value // movable addresses, separate from the private stack
+	rootCount   int // peak number of movable addresses at a self call
 	callerRoots []ssa.Value
 }
 
@@ -106,6 +106,11 @@ func (b *body) shareResults(l *layout, edge *continuation) {
 	}
 }
 
+type stackSlot struct {
+	value ssa.Value
+	field int
+}
+
 func (s *frameStack) plan(e *emitter, b *body) {
 	for _, v := range b.vals {
 		// With one actor call all its views are live at each helper
@@ -126,20 +131,31 @@ func (s *frameStack) plan(e *emitter, b *body) {
 				b.callerSlots[v] = true
 			}
 		}
-		if v == s.countdown || s.outer.live[v] {
-			continue
-		}
-		for _, edge := range s.edges {
-			if !edge.live[v] {
+	}
+
+	// Only one self call occupies a given level. Each return PC
+	// supplies its own register mapping for the same typed fields.
+	fields := make(map[types.Type][]int)
+	for _, c := range s.edges {
+		count := make(map[types.Type]int)
+		for _, v := range b.vals {
+			if v == s.countdown || s.outer.live[v] || !c.live[v] {
 				continue
 			}
 			if e.movable(b.layout.refs[v]) {
-				s.roots = append(s.roots, v)
-			} else {
+				c.roots = append(c.roots, v)
+				continue
+			}
+			t := v.Type()
+			i := count[t]
+			if i == len(fields[t]) {
+				fields[t] = append(fields[t], len(s.saved))
 				s.saved = append(s.saved, v)
 			}
-			break
+			c.stack = append(c.stack, stackSlot{v, fields[t][i]})
+			count[t]++
 		}
+		s.rootCount = max(s.rootCount, len(c.roots))
 	}
 }
 
@@ -173,15 +189,26 @@ func (s *frameStack) restoreCountdown(e *emitter, b *body, live map[ssa.Value]bo
 // recursion descends, so check the saved base at each occupied depth.
 func (s *frameStack) holds(e *emitter, b *body, id int) string {
 	var tests []string
-	for _, v := range s.saved {
-		if slices.Contains(b.layout.refs[v].slots, id) {
-			tests = append(tests, fmt.Sprintf("caller.Stack[i].%s.base==%d", b.names[v], id))
+	for _, c := range s.edges {
+		var live []string
+		for _, slot := range c.stack {
+			if slices.Contains(b.layout.refs[slot.value].slots, id) {
+				live = append(live, fmt.Sprintf("caller.Stack[i].V%d.base==%d", slot.field, id))
+			}
 		}
-	}
-	for k, v := range s.roots {
-		if slices.Contains(b.layout.refs[v].slots, id) {
-			tests = append(tests, fmt.Sprintf("%s.Stack[i].R%d.base==%d", e.rootSlot(b), k, id))
+		for k, v := range c.roots {
+			if slices.Contains(b.layout.refs[v].slots, id) {
+				live = append(live, fmt.Sprintf("%s.Stack[i].R%d.base==%d", e.rootSlot(b), k, id))
+			}
 		}
+		if len(live) == 0 {
+			continue
+		}
+		test := strings.Join(live, "||")
+		if len(s.edges) > 1 {
+			test = fmt.Sprintf("caller.Stack[i].PC==%d&&(%s)", c.landing.Index, test)
+		}
+		tests = append(tests, test)
 	}
 	var held []string
 	if len(tests) > 0 {
@@ -214,9 +241,9 @@ func (s *frameStack) holds(e *emitter, b *body, id int) string {
 func (s *frameStack) hasStack() bool { return len(s.edges) > 1 || len(s.saved) > 0 }
 
 func (s *frameStack) declare(e *emitter, b *body) {
-	if len(s.roots) > 0 {
+	if s.rootCount > 0 {
 		e.line("type stackRoots%sSSA struct{", b.suffix)
-		for i := range s.roots {
+		for i := range s.rootCount {
 			e.line("R%d addrSSA", i)
 		}
 		e.line("}")
@@ -226,8 +253,8 @@ func (s *frameStack) declare(e *emitter, b *body) {
 		if len(s.edges) > 1 {
 			e.line("PC int")
 		}
-		for _, v := range s.saved {
-			e.line("%s %s", b.names[v], b.layout.frameType(v))
+		for i, v := range s.saved {
+			e.line("V%d %s", i, b.layout.frameType(v))
 		}
 		e.line("}")
 	}
@@ -268,16 +295,14 @@ func (s *frameStack) push(e *emitter, b *body, c *continuation) {
 		if len(s.edges) > 1 {
 			e.line("PC:%d,", c.landing.Index)
 		}
-		for _, v := range s.saved {
-			if c.live[v] {
-				b.layout.save(e, v, b.names[v])
-			}
+		for _, slot := range c.stack {
+			e.line("V%d:%s,", slot.field, b.layout.encode(slot.value, b.names[slot.value]))
 		}
 		e.line("}")
 	}
-	if len(s.roots) > 0 {
+	if s.rootCount > 0 {
 		e.line("%s.Stack[caller.Depth]=stackRoots%sSSA{", e.rootSlot(b), b.suffix)
-		for i, v := range s.roots {
+		for i, v := range c.roots {
 			e.line("R%d:%s,", i, b.layout.encode(v, b.names[v]))
 		}
 		e.line("}")
@@ -295,14 +320,12 @@ func (s *frameStack) pop(e *emitter, b *body) {
 			e.line("case %d:", c.landing.Index)
 		}
 		s.restoreCountdown(e, b, c.live)
-		for _, v := range s.saved {
-			if c.live[v] {
-				b.layout.decode(e, v, b.names[v], "caller.Stack[caller.Depth]."+b.names[v])
-			}
+		for _, slot := range c.stack {
+			b.layout.decode(e, slot.value, b.names[slot.value], fmt.Sprintf("caller.Stack[caller.Depth].V%d", slot.field))
 		}
-		if len(s.roots) > 0 {
+		if s.rootCount > 0 {
 			top := e.rootSlot(b) + ".Stack[caller.Depth]"
-			for i, v := range s.roots {
+			for i, v := range c.roots {
 				b.layout.decode(e, v, b.names[v], fmt.Sprintf("%s.R%d", top, i))
 			}
 			e.line("%s=stackRoots%sSSA{}", top, b.suffix)

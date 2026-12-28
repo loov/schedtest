@@ -959,7 +959,7 @@ func (e *emitter) lower(b *body) {
 				if len(e.sites) > 0 {
 					e.line("%s=roots%sSSA{", e.rootSlot(b), b.suffix)
 					if g.caller != nil && b.stack != nil {
-						if len(b.stack.roots) > 0 {
+						if b.stack.rootCount > 0 {
 							e.line("Stack:%s.Stack,", e.rootSlot(b))
 						}
 						if len(b.stack.callerRoots) > 0 {

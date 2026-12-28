@@ -2,12 +2,17 @@ package structcase
 
 import (
 	"testing"
+	"unsafe"
 
 	st "github.com/loov/schedtest"
 )
 
 func TestCompiled(t *testing.T) {
 	m := machineSSA()
+	// The second return can reuse the first return's saved arguments.
+	if size := unsafe.Sizeof(stackSSA{}); size > 3*unsafe.Sizeof(int(0)) {
+		t.Fatal("expected a PC and two operands per level", size)
+	}
 	choose := m.Resume(m.Initial, st.Choice{Label: "caller"})
 	if label, count := m.Offer(choose, 0); label != "depth" || count != 3 {
 		t.Fatal(label, count)

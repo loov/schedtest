@@ -18,6 +18,8 @@ type continuation struct {
 	countdown      *returnSlot
 	blocks         map[*ssa.BasicBlock]*ssa.BasicBlock
 	saved          []ssa.Value
+	stack          []stackSlot
+	roots          []ssa.Value
 	live           map[ssa.Value]bool // needed after the call, excluding its results
 }
 

@@ -113,14 +113,25 @@ func (e *emitter) collect() uint64 {
 				// Only occupied entries are roots. A cleared address
 				// can itself denote the first element of site zero.
 				stack := false
-				for k, v := range b.stack.roots {
-					if matches(l.refs[v]) {
+				for _, c := range b.stack.edges {
+					guard := false
+					for k, v := range c.roots {
+						if !matches(l.refs[v]) {
+							continue
+						}
 						actors()
 						if !stack {
 							e.line("for j:=range s.%s.Caller.Depth{", b.frame("i"))
 							stack = true
 						}
+						if len(b.stack.edges) > 1 && !guard {
+							e.line("if s.%s.Caller.Stack[j].PC==%d{", b.frame("i"), c.landing.Index)
+							guard = true
+						}
 						move(fmt.Sprintf("%s[i].Stack[j].R%d", e.roots(b), k), false)
+					}
+					if guard {
+						e.line("}")
 					}
 				}
 				if stack {
