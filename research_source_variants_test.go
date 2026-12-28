@@ -81,7 +81,7 @@ func TestStudyDeclared(t *testing.T) {
 
 // Discover the remainder in the executable that will run it. Require
 // every selection to start and pass, including each declared group in
-// the inventory. The two corpus drivers build their own binaries.
+// the inventory. The corpus drivers build their own binaries.
 func studyRemainder(t *testing.T, dir, bin string) {
 	list := exec.CommandContext(t.Context(), bin, "-test.list=^(Test|Fuzz)")
 	list.Dir = dir
@@ -102,7 +102,7 @@ func studyRemainder(t *testing.T, dir, bin string) {
 	var tests, fuzz int
 	for _, name := range strings.Fields(string(out)) {
 		switch name {
-		case "TestGoStdlib", "TestGoCorpus":
+		case "TestGoStdlib", "TestGoCorpus", "TestXSyncCorpus":
 			continue
 		}
 		if strings.HasPrefix(name, "Fuzz") {

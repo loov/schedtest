@@ -415,7 +415,7 @@ func TestStudyCorpus(t *testing.T) {
 	}
 	file := filepath.Join(t.TempDir(), "guards.json")
 	studyWrite(t, file, data)
-	for _, name := range []string{"TestGoCorpus", "TestGoStdlib"} {
+	for _, name := range []string{"TestGoCorpus", "TestGoStdlib", "TestXSyncCorpus"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-timeout=30m", "-run", "^"+name+"$", ".")

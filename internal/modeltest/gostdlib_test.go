@@ -163,13 +163,7 @@ func TestGoStdlib(t *testing.T) {
 		case pkg == "sort/search" && name == "TestFind", pkg == "encoding/binary/varint" && name == "TestBufferTooBigWithOverflow":
 			options = ", sequentialSubtests"
 		}
-		fmt.Fprintf(b, `
-func TestModel_%[1]s(t *testing.T) {
-	compareProgram(t, %[2]t, func(s *schedtest.Scenario) {
-		s.Go("%[1]s", func(*schedtest.Actor) { %[1]s(t) })
-	}%[3]s)
-}
-`, name, optional, options)
+		addCorpusTest(b, name, optional, options)
 		total++
 	}
 
@@ -266,6 +260,16 @@ func TestModel_%[1]s(t *testing.T) {
 		write(filepath.Join(pkg, "schedtest_driver_test.go"), b.Bytes())
 	}
 	compareGoCorpus(t, dir, "^TestModel_", native, scan)
+}
+
+func addCorpusTest(b *bytes.Buffer, name string, optional bool, options string) {
+	fmt.Fprintf(b, `
+func TestModel_%[1]s(t *testing.T) {
+	compareProgram(t, %[2]t, func(s *schedtest.Scenario) {
+		s.Go("%[1]s", func(*schedtest.Actor) { %[1]s(t) })
+	}%[3]s)
+}
+`, name, optional, options)
 }
 
 // The scanner pool is the only mutable package variable in these tests.
