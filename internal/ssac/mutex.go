@@ -97,23 +97,50 @@ func rwPointer(t types.Type) bool {
 	return ok && isRWMutex(ptr.Elem())
 }
 
-func (p *expansion) bindLocker(dst, addr ssa.Value, read bool) bool {
-	id, ok := p.captures[addr]
-	if !ok || !p.e.mutexes[id] || !syncType(dst.Type(), "Locker") || p.end == 0 || p.e.lanes != nil {
-		return false
+// A setup interface carries the slot selected by this execution of
+// the constructor. Repeated helper calls may box different mutexes.
+type setupLocker struct {
+	ssa.Value
+	locker
+}
+
+func (e *emitter) fixedLocker(fields map[ssa.Value]int, addr ssa.Value, read bool) (locker, bool) {
+	id, ok := fields[addr]
+	if !ok || !e.mutexes[id] {
+		return locker{}, false
 	}
 	mode := plainLock
-	if isRWMutex(p.e.types[id]) {
+	if isRWMutex(e.types[id]) {
 		mode = writeLock
 		if read {
 			mode = readLock
 		}
 	}
+	return locker{field: id, mode: mode}, true
+}
+
+func (s *setup) boxLocker(v, addr ssa.Value, read bool) ssa.Value {
+	l, ok := s.fixedLocker(s.fields, addr, read)
+	if !ok || !syncType(v.Type(), "Locker") {
+		fail(s.root, v.(ssa.Instruction), "need a setup mutex for Locker")
+	}
+	return &setupLocker{v, l}
+}
+
+func (p *expansion) bindLocker(dst, addr ssa.Value, read bool) bool {
+	l, ok := p.e.fixedLocker(p.captures, addr, read)
+	if !ok || !syncType(dst.Type(), "Locker") || p.end == 0 || p.e.lanes != nil {
+		return false
+	}
+	p.setLocker(dst, &l)
+	return true
+}
+
+func (p *expansion) setLocker(dst ssa.Value, l *locker) {
 	if p.lockers == nil {
 		p.lockers = map[ssa.Value]*locker{}
 	}
-	p.lockers[dst] = &locker{field: id, mode: mode}
-	return true
+	p.lockers[dst] = l
 }
 
 func lockerMethod(c *ssa.CallCommon, name string) bool {

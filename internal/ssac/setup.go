@@ -270,12 +270,6 @@ func (s *setup) specialize(at ssa.Instruction) {
 		ins = &c
 		s.channelSites = append(s.channelSites, ins)
 	case *ssa.MakeInterface:
-		use := onlyUser(x)
-		call, _ := use.(*ssa.Call)
-		store, _ := use.(*ssa.Store)
-		if !(call != nil && newCond(call) || store != nil && store.Val == x && condLocker(store.Addr)) {
-			fail(s.root, x, "unsupported setup interface")
-		}
 		c := *x
 		ins = &c
 	case *ssa.MakeClosure:
@@ -392,7 +386,7 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 		return nil
 	}
 	if box, ok := ins.(*ssa.MakeInterface); ok {
-		return box
+		return s.boxLocker(box, box.X, false)
 	}
 	if load, ok := ins.(*ssa.UnOp); ok && load.Op == token.MUL {
 		if _, ok := load.Type().Underlying().(*types.Map); ok {
@@ -419,6 +413,9 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 		}
 		if method(call, s.root.Params[0], "Group") || method(call, s.root.Params[0], "Go") {
 			return nil
+		}
+		if readLocker(call) {
+			return s.boxLocker(call, call.Call.Args[0], true)
 		}
 		if newCond(call) {
 			return call

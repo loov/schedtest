@@ -70,15 +70,11 @@ func (s *setup) initCond(x *ssa.Store, c *condition) {
 		s.condInit[call] = true
 		locker = call.Call.Args[0]
 	}
-	box, ok := locker.(*ssa.MakeInterface)
-	if !ok {
-		fail(s.root, x, "need an explicit condition locker")
-	}
-	id, ok := s.fields[box.X]
-	if !ok || !isMutex(s.types[id]) {
+	box, ok := locker.(*setupLocker)
+	if !ok || box.mode != plainLock {
 		fail(s.root, x, "need a setup mutex for the condition")
 	}
-	c.mutex = id
+	c.mutex = box.field
 }
 
 func (p *expansion) condHandle(v ssa.Value, c *condition) {

@@ -34,12 +34,13 @@ func (s *setup) constructorCell(cell *ssa.Alloc) {
 		if !ok || store.Addr != cell {
 			continue
 		}
-		call, ok := store.Val.(*ssa.Call)
-		if ok && s.constructor(call) {
+		call, called := store.Val.(*ssa.Call)
+		_, boxed := store.Val.(*ssa.MakeInterface)
+		if called && (s.constructor(call) || readLocker(call)) || boxed && syncType(store.Val.Type(), "Locker") {
 			if s.boundCells == nil {
 				s.boundCells = map[ssa.Value]ssa.Value{}
 			}
-			s.bindValue(call, call)
+			s.bindValue(store.Val, store.Val)
 			return
 		}
 	}
@@ -47,8 +48,9 @@ func (s *setup) constructorCell(cell *ssa.Alloc) {
 
 func (s *setup) binding(at ssa.Instruction, v ssa.Value) ssa.Value {
 	target := s.boundCells[v]
-	if call, ok := target.(*ssa.Call); ok {
-		return s.value(at, call)
+	switch target.(type) {
+	case *ssa.Call, *ssa.MakeInterface:
+		return s.value(at, target)
 	}
 	return target
 }
@@ -88,6 +90,10 @@ func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
 		p := fn.Params[i]
 		s.values[p] = arg
 		if scenario && i == 0 || scalar(p.Type()) {
+			continue
+		}
+		if _, ok := arg.(*setupLocker); ok && syncType(p.Type(), "Locker") {
+			s.bindValue(p, arg)
 			continue
 		}
 		if f, ok := arg.(*ssa.Function); ok {

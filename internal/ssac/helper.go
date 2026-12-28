@@ -57,8 +57,14 @@ func (e *emitter) expand(b *body) {
 		targets:    map[ssa.Value]*targets{},
 	}
 	for load, target := range b.bound {
-		if c, ok := target.(*ssa.MakeClosure); ok {
+		switch c := target.(type) {
+		case *ssa.MakeClosure:
 			p.closures[load] = c
+		case *setupLocker:
+			if p.end == 0 || e.lanes != nil {
+				fail(b.fn, load.(ssa.Instruction), "need an actor without lanes for a captured Locker")
+			}
+			p.setLocker(load, &c.locker)
 		}
 	}
 	g := p.order(b.fn, emptyRecovery(b.fn))
@@ -126,7 +132,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			p.elided[p.block]++
 			return
 		}
-		// The case pointer itself is constant. Keep the read of
+		// The captured binding is constant. Keep the read of
 		// its captured variable as an implicit scheduling point.
 		if p.end != 0 && p.omit[x] && p.staticCells[x.X] != nil {
 			delete(p.omit, x)

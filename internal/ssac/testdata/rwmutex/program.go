@@ -269,3 +269,49 @@ func EscapeLocker(s *st.Scenario) {
 		}
 	})
 }
+
+func CapturedLockers(s *st.Scenario) {
+	var rw lock
+	var n, delta int
+	reader := rw.RLocker()
+	alias := reader
+	var writer sync.Locker = &rw
+	s.Go("reader", func(a *st.Actor) {
+		delta = under(alias, a, &n)
+	})
+	s.Go("writer", func(*st.Actor) {
+		writer.Lock()
+		n++
+		writer.Unlock()
+	})
+	s.Invariant(func() bool { return delta == 0 })
+}
+
+func withLocker(s *st.Scenario, l sync.Locker) {
+	s.Go("worker", func(a *st.Actor) {
+		l.Lock()
+		defer l.Unlock()
+		a.Step("held")
+	})
+}
+
+func DistinctLockers(s *st.Scenario) {
+	for range 2 {
+		var mu sync.Mutex
+		withLocker(s, &mu)
+	}
+}
+
+func ReboundLocker(s *st.Scenario) {
+	var rw lock
+	l := rw.RLocker()
+	s.Go("read", func(*st.Actor) { l.Lock(); l.Unlock() })
+	l = &rw
+}
+
+func MutableLocker(s *st.Scenario) {
+	var rw lock
+	l := rw.RLocker()
+	s.Go("write", func(*st.Actor) { l = &rw })
+	s.Go("read", func(*st.Actor) { l.Lock(); l.Unlock() })
+}

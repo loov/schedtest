@@ -165,8 +165,11 @@ func (s *setup) bindValue(value, target ssa.Value) {
 		if !ok {
 			fail(s.root, init, "escaping setup binding")
 		}
-		if _, result := target.(*ssa.Call); result && cell.Block() != init.Block() {
-			fail(s.root, init, "constructor binding needs a single initialization")
+		switch target.(type) {
+		case *ssa.Call, *ssa.MakeInterface:
+			if cell.Block() != init.Block() {
+				fail(s.root, init, "constructor binding needs a single initialization")
+			}
 		}
 		if s.boundCells[cell] != nil {
 			continue
@@ -272,7 +275,7 @@ func (s *setup) captureBinding(b *body, free *ssa.FreeVar, target ssa.Value) {
 		}
 		b.omit[load] = true
 		switch target.(type) {
-		case *ssa.MakeClosure, *ssa.Function:
+		case *ssa.MakeClosure, *ssa.Function, *setupLocker:
 			if b.bound == nil {
 				b.bound = map[ssa.Value]ssa.Value{}
 			}

@@ -61,7 +61,15 @@ func TestStudyLockers(t *testing.T) {
 	})
 	t.Run("overlap", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("SharedReaders"), 68, 136, 69, 576) })
 	t.Run("mutex", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("BoxedMutex"), 14, 20, 7, 8) })
-	for _, name := range []string{"WrongLocker", "EscapeLocker"} {
+	t.Run("captured", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("CapturedLockers"), 13, 19, 7, 10)
+		checkSharedLoop(t, dir, pkg.Func("CapturedLockers"), 51, 82, 32, 406)
+	})
+	t.Run("distinct", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("DistinctLockers"), 15, 24, 10, 20)
+		checkSharedLoop(t, dir, pkg.Func("DistinctLockers"), 35, 60, 26, 252)
+	})
+	for _, name := range []string{"WrongLocker", "EscapeLocker", "MutableLocker", "ReboundLocker"} {
 		if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 			t.Fatalf("%s: %v", name, err)
 		}

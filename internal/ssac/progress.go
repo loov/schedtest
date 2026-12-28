@@ -40,7 +40,9 @@ func (s *setup) registration(x *ssa.Call, v ssa.Value) *body {
 		for i, v := range c.Bindings {
 			if target := s.binding(x, v); target != nil {
 				s.captureBinding(b, b.fn.FreeVars[i], target)
-				if _, param := target.(*ssa.Parameter); e.sharedMemory && param {
+				_, param := target.(*ssa.Parameter)
+				_, locker := target.(*setupLocker)
+				if e.sharedMemory && (param || locker) {
 					b.staticCell(fn, x, b.fn.FreeVars[i], v)
 				}
 				continue
