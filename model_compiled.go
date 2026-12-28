@@ -7,10 +7,11 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// A block returns true to leave the actor. A call, return or branch
-// changes the continuation and returns false to reload the top frame.
+// A block returns true to leave the actor. A change of continuation
+// returns false to reload the top frame. Only the code is shared.
+// The active frame supplies its own instructions and operands.
 type compiledBlock func(*Executor, *frame, int) bool
-type blockBinders map[string]func(*function, int) compiledBlock
+type compiledBlocks map[string]compiledBlock
 
 func frameShape(code []ssa.Instruction) (ssac.FrameShape, error) {
 	var shape ssac.FrameShape
@@ -30,7 +31,7 @@ func frameShape(code []ssa.Instruction) (ssac.FrameShape, error) {
 
 const frameSpan = len(ssac.FrameShape{})
 
-func (code blockBinders) bind(f *function) {
+func (code compiledBlocks) bind(f *function) {
 	f.bodies = make([]compiledBlock, (len(f.code)+frameSpan-1)/frameSpan)
 	for j := range f.bodies {
 		start := j * frameSpan
@@ -38,11 +39,11 @@ func (code blockBinders) bind(f *function) {
 		if err != nil {
 			panic(limitation(err.Error()))
 		}
-		bind := code[shape.Key()]
-		if bind == nil {
+		block := code[shape.Key()]
+		if block == nil {
 			panic(limitation(fmt.Sprintf("%s: missing compiled block for %s at pc %d", f.fn.Prog.Fset.Position(f.fn.Pos()), f.fn, start)))
 		}
-		f.bodies[j] = bind(f, start)
+		f.bodies[j] = block
 	}
 }
 

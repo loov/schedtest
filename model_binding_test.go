@@ -142,3 +142,24 @@ func TestFrameCallNext(t *testing.T) {
 		}
 	}
 }
+
+// Repeating a shape adds entries to the function's dispatch table.
+// None of the entries should need their own machine-specific closure.
+func TestFrameBlockBinding(t *testing.T) {
+	f := &function{code: make([]ssa.Instruction, 32*frameSpan+1)}
+	for j := range f.code {
+		f.code[j] = &ssa.UnOp{Op: token.NOT}
+	}
+	blocks := compiledBlocks{}
+	for _, part := range [][]ssa.Instruction{f.code[:frameSpan], f.code[:1]} {
+		shape, err := frameShape(part)
+		if err != nil {
+			t.Fatal(err)
+		}
+		blocks[shape.Key()] = func(*Executor, *frame, int) bool { return false }
+	}
+	allocs := testing.AllocsPerRun(100, func() { blocks.bind(f) })
+	if len(f.bodies) != 33 || allocs > 1 {
+		t.Fatalf("bound %d blocks in %g allocations, want 33 blocks in one table", len(f.bodies), allocs)
+	}
+}

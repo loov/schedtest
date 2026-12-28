@@ -47,7 +47,7 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal te
 // The builder has already matched it against the host. Use its physical
 // position in the selected file, even when a line directive is present.
 type compiledRoot struct {
-	code   blockBinders
+	code   compiledBlocks
 	offset int
 }
 
@@ -132,7 +132,7 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 		historyWidth(t)
 	}
 	if compiled != nil {
-		a.blockBinders = compiled.code
+		a.compiledBlocks = compiled.code
 	}
 	a.historyTypes = history
 	a.input = reflect.ValueOf(input)
@@ -658,16 +658,16 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 	if !p.reference {
 		// Saved continuations cache their live register layout per pc.
 		f.keep = make([]*registerLayout, len(f.code))
-		if p.blockBinders == nil {
+		if p.compiledBlocks == nil {
 			p.lower(f)
 		}
 		p.cacheInputs(f)
-		if p.blockBinders == nil && !p.interpret && haveBlocks.Load() {
+		if p.compiledBlocks == nil && !p.interpret && haveBlocks.Load() {
 			p.bindBlocks(f)
 		}
 	}
-	if p.blockBinders != nil {
-		p.blockBinders.bind(f)
+	if p.compiledBlocks != nil {
+		p.compiledBlocks.bind(f)
 	}
 	p.funcs[fn] = f
 	p.list = append(p.list, f)

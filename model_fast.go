@@ -378,7 +378,7 @@ func (p *program) cacheInputs(f *function) {
 		if _, phi := ins.(*ssa.Phi); phi {
 			continue
 		}
-		if p.blockBinders != nil && f.bindInputs(pc, ins) {
+		if p.compiledBlocks != nil && f.bindInputs(pc, ins) {
 			continue
 		}
 		args := ins.Operands(buf[:0])

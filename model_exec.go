@@ -649,7 +649,7 @@ func (v *Executor) recoverFailure(unwound *bool) {
 
 // run executes the current actor until it parks or exits.
 func (v *Executor) run() {
-	if v.blockBinders != nil {
+	if v.compiledBlocks != nil {
 		v.compiledPrefix = 0
 		for v.runCompiled() {
 		}
@@ -926,12 +926,8 @@ func (frameOps) MapUpdate(v *Executor, f *frame, i *ssa.MapUpdate) bool {
 
 func (frameOps) Store(v *Executor, f *frame, i *ssa.Store) bool {
 	op := &f.ops[f.pc]
-	if op.bound == storeWord {
-		v.Store(f.operand(op.x), f.operand(op.y))
-	} else {
-		addr, x := op.pair(v, i.Addr, i.Val)
-		v.write(addr, op.size, x)
-	}
+	addr, x := op.pair(v, i.Addr, i.Val)
+	v.write(addr, op.size, x)
 	f.pc++
 	return false
 }
@@ -1651,9 +1647,6 @@ func (frameOps) Convert(v *Executor, i *ssa.Convert, op *operands) int64 {
 }
 
 func (frameOps) UnOp(v *Executor, i *ssa.UnOp, op *operands) int64 {
-	if op.bound == loadWord {
-		return v.Load(v.t.top().operand(op.x))
-	}
 	if g, ok := i.X.(*ssa.Global); ok && i.Op == token.MUL {
 		if x, ok := v.globalValues[g]; ok {
 			return x
@@ -1710,7 +1703,10 @@ func (frameOps) Extract(v *Executor, i *ssa.Extract, op *operands) int64 {
 }
 
 func (frameOps) FieldAddr(v *Executor, i *ssa.FieldAddr, op *operands) int64 {
-	base := op.input(v, op.x, i.X)
+	return op.fieldAddress(op.input(v, op.x, i.X))
+}
+
+func (op *operands) fieldAddress(base int64) int64 {
 	if base == 0 {
 		panic(nilDereference)
 	}
@@ -1722,14 +1718,6 @@ func (frameOps) Field(v *Executor, i *ssa.Field, op *operands) int64 {
 }
 
 func (frameOps) IndexAddr(v *Executor, i *ssa.IndexAddr, op *operands) int64 {
-	if op.direct {
-		f := v.t.top()
-		base, j := f.operand(op.x), f.operand(op.y)
-		if op.total < 0 {
-			return v.Index(base, j, op.size)
-		}
-		return v.ArrayIndex(base, j, op.total, op.size)
-	}
 	a, n, _, size := v.slice(i.X)
 	j := v.eval(i.Index)
 	if j < 0 || j >= n {

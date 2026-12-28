@@ -10,7 +10,7 @@ import (
 
 // FrameShape groups a short sequence of typed operations. Chunking keeps
 // generated functions small even for unrolled loops. Only the code is
-// shared. The binder supplies the current function's operands at each use.
+// shared. The current frame supplies the operands at each use.
 type FrameShape [4]FrameOp
 
 type FrameOp byte
@@ -175,42 +175,34 @@ func (s FrameShape) Key() string {
 	return string(key[:])
 }
 
-// Emit writes a binder and its resumable Go body. The method expression
-// passed to each binding helper infers the instruction type. The body then
-// calls the method directly, with no instruction lookup or type assertion.
+// Emit writes a resumable body shared by every occurrence of the shape.
+// The frame supplies the current instruction and operands. A method
+// expression gives the compiler the concrete instruction type.
 func (s FrameShape) Emit(w io.Writer) {
-	fmt.Fprintf(w, "func init(){st.RegisterSSABlock(%q,func(fn *st.SSAFunction,start int) st.SSABlock {\n", s.Key())
-	for j, op := range s {
-		switch op {
-		case emptyOp, phiOp:
-			continue
-		case opJump, opIf, opMapUpdate, opStore, opGo, opCall, opDefer, opRunDefers, opReturn, opPanic, OperandCheckOp, channelOp:
-			fmt.Fprintf(w, "i%d:=st.SSAAction(fn,start+%d,st.SSAOps{}.%s)\n", j, j, frameMethods[op])
-		default:
-			fmt.Fprintf(w, "i%d,o%d:=st.SSAValue(fn,start+%d,st.SSAOps{}.%s)\n", j, j, j, frameMethods[op])
-		}
-	}
-	fmt.Fprintln(w, "return func(v *st.Executor,f *st.SSAFrame,pc int)bool{switch pc{")
+	fmt.Fprintf(w, "func init(){st.RegisterSSABlock(%q,func(v *st.Executor,f *st.SSAFrame,pc int)bool{switch pc{\n", s.Key())
 	for j, op := range s {
 		if op == emptyOp || op == phiOp {
 			continue
 		}
-		fmt.Fprintf(w, "case %d:if v.SSAEnter(i%d){return true}\n", j, j)
+		fmt.Fprintf(w, "case %d:if v.SSAEnter(f){return true}\n", j)
 		next := j+1 < len(s) && s[j+1] != emptyOp && s[j+1] != phiOp
+		method := frameMethods[op]
 		switch op {
+		case opUnOp, opStore, opFieldAddr, opIndexAddr:
+			fmt.Fprintf(w, "f.SSA%s(v)\n", method)
 		case opCall:
 			if next {
-				fmt.Fprintf(w, "if stop,next:=(st.SSAOps{}).CallNext(v,f,i%d);!next{return stop}\n", j)
+				fmt.Fprintln(w, "if stop,next:=(st.SSAOps{}).CallNext(v,f,st.SSAAction(f,st.SSAOps{}.Call));!next{return stop}")
 				break
 			}
 			fallthrough
 		case opJump, opIf, opGo, opRunDefers, opReturn, opPanic, channelOp:
-			fmt.Fprintf(w, "return st.SSAOps{}.%s(v,f,i%d)\n", frameMethods[op], j)
+			fmt.Fprintf(w, "return st.SSAOps{}.%s(v,f,st.SSAAction(f,st.SSAOps{}.%s))\n", method, method)
 			continue
-		case opMapUpdate, opStore, opDefer, OperandCheckOp:
-			fmt.Fprintf(w, "st.SSAOps{}.%s(v,f,i%d)\n", frameMethods[op], j)
+		case opMapUpdate, opDefer, OperandCheckOp:
+			fmt.Fprintf(w, "st.SSAOps{}.%s(v,f,st.SSAAction(f,st.SSAOps{}.%s))\n", method, method)
 		default:
-			fmt.Fprintf(w, "f.SSAAssign(o%d,st.SSAOps{}.%s(v,i%d,o%d))\n", j, frameMethods[op], j, j)
+			fmt.Fprintf(w, "i,o:=st.SSAValue(f,st.SSAOps{}.%s);f.SSAAssign(o,st.SSAOps{}.%s(v,i,o))\n", method, method)
 		}
 		if next {
 			fmt.Fprintln(w, "fallthrough")
@@ -218,5 +210,5 @@ func (s FrameShape) Emit(w io.Writer) {
 			fmt.Fprintln(w, "return false")
 		}
 	}
-	fmt.Fprintln(w, "};panic(\"invalid compiled continuation\")}})}")
+	fmt.Fprintln(w, "};panic(\"invalid compiled continuation\")})}")
 }

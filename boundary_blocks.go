@@ -12,31 +12,29 @@ import (
 
 // Only the generated child can bind code. Registration ends before the
 // tests start. Identical shapes may occur in multiple source variants.
-var generatedBlocks = blockBinders{}
+var generatedBlocks = compiledBlocks{}
 
 type SSAOps = frameOps
-type SSAFunction = function
 type SSAFrame = frame
-type SSABlock = compiledBlock
 
-func RegisterSSABlock(key string, bind func(*function, int) compiledBlock) {
-	generatedBlocks[key] = bind
+func RegisterSSABlock(key string, block compiledBlock) {
+	generatedBlocks[key] = block
 }
 
-func SSAAction[T ssa.Instruction](fn *function, pc int, _ func(*Executor, *frame, T) bool) T {
-	return fn.code[pc].(T)
+func SSAAction[T ssa.Instruction](f *frame, _ func(*Executor, *frame, T) bool) T {
+	return f.code[f.pc].(T)
 }
 
-func SSAValue[T ssa.Instruction](fn *function, pc int, _ func(*Executor, T, *operands) int64) (T, *operands) {
-	return fn.code[pc].(T), &fn.ops[pc]
+func SSAValue[T ssa.Instruction](f *frame, _ func(*Executor, T, *operands) int64) (T, *operands) {
+	return f.code[f.pc].(T), &f.ops[f.pc]
 }
 
-func (v *Executor) SSAEnter(ins ssa.Instruction) bool {
+func (v *Executor) SSAEnter(f *frame) bool {
 	if v.compiledPrefix < v.directLimit {
 		v.compiledPrefix++
 		return false
 	}
-	return v.enterChecked(ins)
+	return v.enterChecked(f.code[f.pc])
 }
 
 func (v *Executor) enterChecked(ins ssa.Instruction) bool {
@@ -47,6 +45,49 @@ func (v *Executor) enterChecked(ins ssa.Instruction) bool {
 func (f *frame) SSAAssign(op *operands, x int64) {
 	f.regs[op.dst] = x
 	f.pc++
+}
+
+// A bound memory operation only needs the instruction on the slow path.
+func (f *frame) SSAUnOp(v *Executor) {
+	op := &f.ops[f.pc]
+	if op.bound == loadWord {
+		f.SSAAssign(op, v.Load(f.operand(op.x)))
+		return
+	}
+	f.SSAAssign(op, frameOps{}.UnOp(v, f.code[f.pc].(*ssa.UnOp), op))
+}
+
+func (f *frame) SSAStore(v *Executor) {
+	op := &f.ops[f.pc]
+	if op.bound == storeWord {
+		v.Store(f.operand(op.x), f.operand(op.y))
+		f.pc++
+		return
+	}
+	frameOps{}.Store(v, f, f.code[f.pc].(*ssa.Store))
+}
+
+func (f *frame) SSAFieldAddr(v *Executor) {
+	op := &f.ops[f.pc]
+	if op.direct {
+		f.SSAAssign(op, op.fieldAddress(f.operand(op.x)))
+		return
+	}
+	f.SSAAssign(op, frameOps{}.FieldAddr(v, f.code[f.pc].(*ssa.FieldAddr), op))
+}
+
+func (f *frame) SSAIndexAddr(v *Executor) {
+	op := &f.ops[f.pc]
+	if op.direct {
+		base, j := f.operand(op.x), f.operand(op.y)
+		if op.total < 0 {
+			f.SSAAssign(op, v.Index(base, j, op.size))
+		} else {
+			f.SSAAssign(op, v.ArrayIndex(base, j, op.total, op.size))
+		}
+		return
+	}
+	f.SSAAssign(op, frameOps{}.IndexAddr(v, f.code[f.pc].(*ssa.IndexAddr), op))
 }
 
 func (frameOps) Communication(v *Executor, _ *frame, _ ssa.Instruction) bool { return v.communicate() }

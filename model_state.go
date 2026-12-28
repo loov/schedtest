@@ -684,7 +684,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	p.holders = p.holders || p.directivesLock()
 	// Validate the full call graph before evaluating package initializers
 	// or setup, including the comparison peer and full-copy replays.
-	if p.blockBinders != nil {
+	if p.compiledBlocks != nil {
 		if !p.sharedMemory {
 			p.directLimit = p.stepLimit
 		}
@@ -791,7 +791,7 @@ func build(root *ssa.Function, mode ModelMode, a analysis, terminal terminalChec
 		}
 	}
 	p := s.program
-	if haveBlocks.Load() && p.blockBinders == nil && !p.interpret && !p.reference {
+	if haveBlocks.Load() && p.compiledBlocks == nil && !p.interpret && !p.reference {
 		for _, fn := range a.functions {
 			p.compiledFunction(fn)
 		}
