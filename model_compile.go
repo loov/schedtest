@@ -391,6 +391,7 @@ func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 // and SSA operands.
 type operands struct {
 	unusedClosure       bool
+	direct              bool      // x and y address registers or literals in a managed frame
 	rangeResume         bool      // reads the jump variable after a normal iterator return
 	early               token.Pos // set for an early copy of an operand, see operandOrder
 	inputs              []registerInput
@@ -399,6 +400,7 @@ type operands struct {
 	locks               bool       // the directive that starts here may take a lock, see waitLock
 	deferred            int64      // of a defer statement with an op, its place in program.deferred plus one
 	dst                 int
+	x, y                int32
 	offset, size, total int64
 }
 

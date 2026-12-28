@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"go/constant"
 	"go/token"
 	"go/types"
 	"math"
@@ -106,6 +107,76 @@ type registerInput struct {
 	slot  int
 }
 
+// bindInputs resolves the operands used by a generated frame operation.
+// Read the registers anew on each visit, including after a suspension.
+// Leave functions, globals and constants that require boxing or interning
+// to eval at the original instruction.
+func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
+	var x, y ssa.Value
+	switch i := ins.(type) {
+	case *ssa.If:
+		x = i.Cond
+	case *ssa.Store:
+		x, y = i.Addr, i.Val
+	case *ssa.UnOp:
+		x = i.X
+	case *ssa.BinOp:
+		x, y = i.X, i.Y
+	case *ssa.FieldAddr:
+		x = i.X
+	case *ssa.Field:
+		x = i.X
+	case *ssa.Extract:
+		x = i.Tuple
+	case *ssa.IndexAddr:
+		x, y = i.X, i.Index
+	default:
+		return false
+	}
+	op := &f.ops[pc]
+	n := len(f.literals)
+	var ok bool
+	op.x, ok = f.frameInput(x)
+	if ok && y != nil {
+		op.y, ok = f.frameInput(y)
+	}
+	if !ok {
+		f.literals = f.literals[:n]
+		return false
+	}
+	op.direct = true
+	return true
+}
+
+func (f *function) frameInput(x ssa.Value) (int32, bool) {
+	if slot, ok := f.slots[x]; ok {
+		return int32(slot), true
+	}
+	c, ok := x.(*ssa.Const)
+	if !ok {
+		return 0, false
+	}
+	var word int64
+	switch {
+	case c.IsNil():
+	case c.Value != nil && c.Value.Kind() == constant.Bool:
+		word = boolWord(constant.BoolVal(c.Value))
+	case c.Value != nil && c.Value.Kind() == constant.Int && hasInfo(c.Type(), types.IsInteger):
+		word, ok = constant.Int64Val(c.Value)
+		if !ok {
+			u, ok := constant.Uint64Val(c.Value)
+			if !ok {
+				return 0, false
+			}
+			word = int64(u)
+		}
+	default:
+		return 0, false
+	}
+	f.literals = append(f.literals, word)
+	return -int32(len(f.literals)), true
+}
+
 // cacheInputs resolves the register operands of instructions that still
 // run through eval. Skip wide calls and selects to bound the linear scan.
 func (p *program) cacheInputs(f *function) {
@@ -116,6 +187,9 @@ func (p *program) cacheInputs(f *function) {
 			continue
 		}
 		if _, phi := ins.(*ssa.Phi); phi {
+			continue
+		}
+		if p.blockBinders != nil && f.bindInputs(pc, ins) {
 			continue
 		}
 		args := ins.Operands(buf[:0])

@@ -42,6 +42,7 @@ func framePaths(t *testing.T) {
 	for _, shared := range []bool{false, true} {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			cfg := st.ModelConfig{Mode: mode, SharedMemory: shared}
+			cfg.Check(t, frameOperands, st.Options{})
 			m, err := cfg.Compile(frameSetup)
 			if err != nil {
 				t.Fatal(err)
@@ -95,4 +96,28 @@ func testFrameHistory(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A managed loop reuses its instruction bindings across choices and
+// suspensions. Its registers and the objects they point at change.
+func frameOperands(s *st.Scenario) {
+	type pair struct{ left, right uint64 }
+	type alias = pair
+	s.Go("operands", func(a *st.Actor) {
+		n := uint64(a.Choose("delta", 2))
+		rows := make([]alias, 2)
+		x, y := n, n+2
+		for i := range rows {
+			p := &rows[i]
+			p.left, p.right = x, y
+			a.Step("saved")
+			x, y = p.right, p.left
+		}
+		if x != n || y != n+2 || rows[1].left != y || rows[1].right != x {
+			panic("stale operand")
+		}
+		if ^uint64(0)-x != ^n || float64(y)+0.25 != float64(n)+2.25 {
+			panic("wrong literal")
+		}
+	})
 }

@@ -183,6 +183,21 @@ func (p *program) constant(x *ssa.Const) int64 {
 	panic(limitation("unsupported constant " + x.String()))
 }
 
+func (op *operands) input(v *Executor, slot int32, x ssa.Value) int64 {
+	if op.direct {
+		return v.t.top().operand(slot)
+	}
+	return v.eval(x)
+}
+
+func (op *operands) pair(v *Executor, x, y ssa.Value) (int64, int64) {
+	if op.direct {
+		f := v.t.top()
+		return f.operand(op.x), f.operand(op.y)
+	}
+	return v.eval(x), v.eval(y)
+}
+
 // eval reads a value from the active frame or the program's constants.
 func (v *Executor) eval(x ssa.Value) int64 {
 	switch x := x.(type) {
@@ -262,8 +277,7 @@ func narrowKind(x int64, kind types.BasicKind) int64 {
 }
 
 // binary evaluates a binary operation using the operands' Go types.
-func (v *Executor) binary(i *ssa.BinOp) int64 {
-	x, y := v.eval(i.X), v.eval(i.Y)
+func (v *Executor) binary(i *ssa.BinOp, x, y int64) int64 {
 	t := i.X.Type()
 	if floating(t) {
 		return v.numberBinary(t.Underlying().(*types.Basic).Kind(), i.Op, x, y)
@@ -884,7 +898,8 @@ func (frameOps) Jump(v *Executor, f *frame, i *ssa.Jump) bool {
 
 func (frameOps) If(v *Executor, f *frame, i *ssa.If) bool {
 	j := 0
-	if v.eval(i.Cond) == 0 {
+	op := &f.ops[f.pc]
+	if op.input(v, op.x, i.Cond) == 0 {
 		j = 1
 	}
 	v.branch(i.Block(), i.Block().Succs[j])
@@ -898,7 +913,9 @@ func (frameOps) MapUpdate(v *Executor, f *frame, i *ssa.MapUpdate) bool {
 }
 
 func (frameOps) Store(v *Executor, f *frame, i *ssa.Store) bool {
-	v.write(v.eval(i.Addr), f.ops[f.pc].size, v.eval(i.Val))
+	op := &f.ops[f.pc]
+	addr, x := op.pair(v, i.Addr, i.Val)
+	v.write(addr, op.size, x)
 	f.pc++
 	return false
 }
@@ -1586,7 +1603,7 @@ func (frameOps) UnOp(v *Executor, i *ssa.UnOp, op *operands) int64 {
 			return v.sentinel(g)
 		}
 	}
-	a := v.eval(i.X)
+	a := op.input(v, op.x, i.X)
 	switch i.Op {
 	case token.MUL:
 		x := v.read(a, op.size)
@@ -1615,15 +1632,16 @@ func (frameOps) UnOp(v *Executor, i *ssa.UnOp, op *operands) int64 {
 }
 
 func (frameOps) BinOp(v *Executor, i *ssa.BinOp, op *operands) int64 {
-	return narrow(v.binary(i), i.Type())
+	x, y := op.pair(v, i.X, i.Y)
+	return narrow(v.binary(i, x, y), i.Type())
 }
 
 func (frameOps) Extract(v *Executor, i *ssa.Extract, op *operands) int64 {
-	return v.values[v.eval(i.Tuple)][i.Index]
+	return v.values[op.input(v, op.x, i.Tuple)][i.Index]
 }
 
 func (frameOps) FieldAddr(v *Executor, i *ssa.FieldAddr, op *operands) int64 {
-	base := v.eval(i.X)
+	base := op.input(v, op.x, i.X)
 	if base == 0 {
 		panic(nilDereference)
 	}
@@ -1631,12 +1649,13 @@ func (frameOps) FieldAddr(v *Executor, i *ssa.FieldAddr, op *operands) int64 {
 }
 
 func (frameOps) Field(v *Executor, i *ssa.Field, op *operands) int64 {
-	return v.part(v.eval(i.X), op.total, op.offset, op.size)
+	return v.part(op.input(v, op.x, i.X), op.total, op.offset, op.size)
 }
 
 func (frameOps) IndexAddr(v *Executor, i *ssa.IndexAddr, op *operands) int64 {
-	a, n, _, size := v.slice(i.X)
-	j := v.eval(i.Index)
+	id := op.input(v, op.x, i.X)
+	a, n, _, size := v.sliceData(i.X, id)
+	j := op.input(v, op.y, i.Index)
 	if j < 0 || j >= n {
 		panic(v.indexError(j, n))
 	}
@@ -1833,7 +1852,10 @@ func (v *Executor) zeroSizeSlice(elem types.Type, n, c int64) int64 {
 // slice decodes a slice into its base address, length, capacity and element
 // width.
 func (v *Executor) slice(x ssa.Value) (base, n, c, size int64) {
-	id := v.eval(x)
+	return v.sliceData(x, v.eval(x))
+}
+
+func (v *Executor) sliceData(x ssa.Value, id int64) (base, n, c, size int64) {
 	switch t := x.Type().Underlying().(type) {
 	case *types.Pointer:
 		arr := t.Elem().Underlying().(*types.Array)
