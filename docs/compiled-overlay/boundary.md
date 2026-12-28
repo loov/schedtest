@@ -263,6 +263,13 @@ order with an uninterrupted search and replay the failing schedule
 in native Go. These options change the search within one binary.
 The model configuration still uses its default values.
 
+At `2690aa32`, the binary with 1,315 registrations took 142,737,976
+bytes. All 84 guarded invocations passed. Of these, 44 check ordinary
+success, 31 check violations and nine check rejection. The five new
+invocations cover replay of an invariant, a script, an implicit case
+invariant, an actor assertion with a copied input and refusal to
+project a stuttering path.
+
 The original TestWaitReason checks [outstanding WaitGroup counts](waitgroups.md).
 TestChannelHistory checks the expression at a receive. The overlay
 reads source text at build time using the physical position, keeping
@@ -310,12 +317,34 @@ in the parent. Without this step, changing a variable read only inside
 the callback could reuse a stale pass. This relies on Go's internal
 test log format. An unrecognized log causes a test failure.
 
+## Native replay
+
+[`ReplayNative`](../../boundary_native_child.go) can replay a compiled
+invariant failure, a single actor assertion or an unmet `Eventually`
+condition at termination. It first runs the schedule on the original
+compiled machine. The cause and every actual step must agree with the
+failure before any Go actor starts. The native run then checks actor,
+label and variant at every step. Each run gets a fresh copy of the
+original case input. Editing the machine disables this projection.
+
+The [source check](../../boundary_native.go) permits actor entry,
+`Step`, `Choose`, `ChooseNamed`, group indices and direct calls to
+checked helpers in the same package. It rejects implicit blocking
+operations, deferred cleanup, globals, backward branches, recursive
+calls and indirect calls. Stuttering and progress cycles have no
+finite native witness. Multiple assertion sites and assertions mixed
+with invariants still need unambiguous failure identity. The
+[boundary tests](../../internal/ssac/testdata/boundary/native_test.go)
+also exercise stale inputs, invalid routes and a helper that hides
+a lock.
+
 ## Scope of the prototype
 
 * Check, Compile and their case variants support capture-free setups
   in the test package accepted by the [typed emitter](results.md#how-many-setups-can-use-typed-snapshots).
   The default ModelConfig works. Nondefault configurations, linear
-  checks and native projection still need integration.
+  checks and native projection beyond [explicit steps](#native-replay)
+  still need integration.
 * The parent narrows each matching `-run` alternative, forwards
   `-skip`, package flags and positional arguments, and controls
   repetition and CPU selection. Output from the child appears under

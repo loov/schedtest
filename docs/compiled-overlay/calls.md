@@ -84,6 +84,22 @@ and 9 without growth. ReturnMoved publishes two arrays at one site.
 Collection can move an array while the pointer is in the helper or
 after it has returned.
 
+[LocalClosures](../../research_local_closure_test.go) keeps a view and
+an element address in two actor-local closures. Each binding must have
+one initialization before use. The backing array can still change
+through either alias. A nested reader sees the writer's update after
+the current slice grows or another actor replaces the published view.
+Both layouts agree on 51 states, 104 transitions and 280 schedules.
+The shared-memory check explores the merged graph and verifies the
+remaining reads for each pair of append choices.
+
+An [assertion inside a helper](../../research_assertion_test.go) uses
+the helper's source position and function name. The compiler checks
+the variadic backing on the original SSA use lists before expanding
+each call. It saves the scalar operands that are live across a pause
+during argument evaluation. A second user of the variadic backing or
+a boxed pointer still prevents compilation.
+
 The [scalar cell tests](../../research_cells_test.go) cover pointers to
 fresh helper locals. A private cell gets a backing slot with offset
 zero. Returning its address materializes the pointer and the backing
@@ -150,7 +166,7 @@ append branches in ReturnElement, relocation in ReturnMoved and a panic
 after suspension. A missing target fails the build.
 
 [Bounded recursion](../../research_frame_recursive_test.go) has two
-forms. With one actor call, one self call and a depth guard at
+forms. With one self call and a depth guard at
 entry, a [typed stack](../../internal/ssac/stack.go) saves the live
 values across the self call. Each level returns to the same block.
 The depth proof sets the stack capacity. Entry moves the parameters in
@@ -161,11 +177,22 @@ way up. [StackWrite](../../internal/ssac/testdata/fixed/stackwrite.txt)
 checks that a recursive return and a competing actor both declare
 their writes to the same field.
 
-For a literal starting depth the compiler recovers the countdown on
-resume and return by subtracting the occupied depth from the capacity.
+The [multi-caller tests](../../research_stack_callers_test.go) share
+one body between calls with different starting depths. The longest
+expansion sets the capacity even if the first call reaches the base
+case immediately. A caller PC selects the return block and the live
+roots to trace. StackCallers checks both return stores against competing
+writers over 110 schedules. StackPointerCallers keeps the first result
+as the only reference to a published array across the second call.
+
+For literal depths the compiler subtracts the occupied depth from
+the starting value at that call site on each resume and return.
 DeepSum needs only a [one-word caller](../../internal/ssac/testdata/fixed/stackdepth.txt)
-for all 16 levels. A Choose result still needs its own value since
-the capacity covers the largest possible choice.
+for all 16 levels. If the actor uses a Choose result again after the
+call, the helper can recover its countdown from that saved field.
+This cut StackChoice from 120 to 88 bytes on amd64. If a call consumes
+the choice, [StackConsumedChoice](../../internal/ssac/testdata/fixed/stackconsumed.txt)
+checks that the compiler saves and clears the per-level values.
 
 The [pointer stack tests](../../research_stack_roots_test.go) pass
 indexed addresses through two calls. A shared parameter can refer to a
@@ -186,6 +213,15 @@ changes the publication order at both pauses and again after return to
 the actor. [PublishDepth](../../internal/ssac/testdata/fixed/stackpublish.txt)
 checks each combination of returning a parameter or forwarding the
 child's result. Only the selected array survives publication.
+
+[StackTupleCallers](../../research_stack_tuple_test.go) returns two
+addresses and a scalar, swaps the parameters on each recursive edge
+and discards a different pointer at each actor call. The shared
+return registers must carry both offsets. The test moves the backing
+array on both sides of each return and writes through one result to
+check the other. The inline and shared graphs both have 112 states,
+196 transitions and 3,432 schedules. StackDiscardTuple checks that
+the writes survive when the first caller ignores the entire tuple.
 
 Both model modes agree at every prefix with default scheduling.
 SharedMemory adds over two billion schedules to StackSwapRoots alone.
@@ -222,22 +258,32 @@ snapshot from 192 to 56 bytes. Sizes include padding.
 | DeepSum | 18 | 168 | 56 | 84 | 28 |
 | StackRoots | 64 | 176 | 176 | 92 | 96 |
 | StackSwapRoots | 64 | 176 | 184 | 96 | 104 |
-| StackPrivate | 10 | 88 | 120 | 44 | 60 |
+| StackPrivate | 10 | 88 | 96 | 44 | 48 |
 | StackMixed | 64 | 216 | 216 | 108 | 112 |
 | StackResult | 100 | 216 | 192 | 116 | 108 |
+| StackCallers | 97 | 72 | 72 | 36 | 36 |
+| StackZeroFirst | 6 | 48 | 56 | 24 | 28 |
+| StackZeroSecond | 6 | 40 | 56 | 20 | 28 |
+| StackPointerCallers | 196 | 232 | 240 | 128 | 128 |
+| StackPrivateCallers | 7 | 128 | 128 | 68 | 68 |
+| StackChoice | 18 | 72 | 88 | 36 | 44 |
+| StackTupleCallers | 196 | 296 | 248 | 164 | 140 |
+| StackDiscardTuple | 7 | 128 | 120 | 72 | 64 |
 | Multi | 23 | 56 | 64 | 28 | 32 |
 | Records | 14 | 72 | 80 | 36 | 40 |
 | FrameAddresses | 9 | 80 | 96 | 48 | 52 |
 | ReturnElement | 4 | 72 | 80 | 40 | 44 |
 | ReturnMoved | 36 | 144 | 160 | 80 | 88 |
 | ViewCallbacks | 122 | 240 | 256 | 136 | 144 |
+| LocalClosures | 104 | 240 | 256 | 136 | 144 |
 | FreshCells | 9 | 72 | 88 | 40 | 44 |
 | PublishCell | 28 | 112 | 128 | 60 | 68 |
 
-Only the study requests explicit frames. Ordinary `RunTest` uses
-the inline path. Sharing recursive helpers with several return
-destinations, returning tuples containing movable addresses through a
-shared stack and handling general heap storage remain open.
+Only the study requests explicit frames. Ordinary `RunTest` keeps
+inlining. The stack saves space on DeepSum and StackTupleCallers but
+costs extra space on most shallow calls. Before enabling automatic
+selection, measure transition time as well as key size and generated
+source size. Two self calls in one helper still need separate bodies.
 
 ## Returning a record
 
@@ -365,8 +411,8 @@ builds separate executables for the variants from the same fixtures.
 ```sh
 tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementBoundary|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?SSA$'
 go test -count=1 -run "$tests" .
-go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth)|Fixed(CellResults|ViewCallbacks)SSA)$' .
-go test -count=1 -run '^TestStackRootsSharedMemory$' ./internal/ssac/testdata/structcase
+go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
+go test -count=1 -run '^Test(StackRootsSharedMemory|LocalClosuresShared)$' ./internal/ssac/testdata/structcase
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyFrameAllocs$' .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .

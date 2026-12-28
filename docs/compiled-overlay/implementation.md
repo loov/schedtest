@@ -1,13 +1,13 @@
 # Implementation plan for one compiled SSA backend
 
-**The next step is to share one recursive body across two return destinations.**
-The [caller frame study](calls.md#explicit-caller-frames) traces
-private and movable addresses through a bounded recursive stack and
-can return one element pointer. A literal countdown costs one word
-for all 16 levels in DeepSum. A runtime choice still adds 16 bytes to
-the amd64 Recursion snapshot over inline. Ordinary `go test` uses the
-inline path and can run helpers returning closures with shared scalar
-cells and captured slice views with both old runners disabled.
+**The next frame experiment is a helper with two self calls.**
+The [caller frame study](calls.md#explicit-caller-frames) now shares a
+recursive body across multiple actor calls and returns tuples with
+movable pointers. On amd64 the shared stack saves 48 bytes per
+StackTupleCallers snapshot and costs 16 extra bytes in StackChoice.
+Ordinary `go test` keeps inlining. It can run actor-local closures over
+slice views, compile helper assertions and [replay explicit schedules
+in Go](boundary.md#native-replay) with both old runners disabled.
 Keep the small typed machines fast while removing the requirement that
 the compiler know every actor, allocation and call frame in advance.
 
@@ -30,12 +30,12 @@ configuration. Inside those setups the compiler handles fixed groups,
 bounded loops, some closures and deferred calls, selected channel,
 mutex and atomic operations, progress checks and scripts. The child
 reports unsupported code. Nondefault configurations, linearizability
-checks and native projection still need integration.
+checks and native projection of implicit operations still need integration.
 
 The baseline below is `bc282780` on `research/compiled-ssa`. The
 [first parallel changes](#first-four-changes) raised ordinary builds
 from 178 to [180](results.md#how-many-setups-can-use-typed-snapshots)
-and guarded test executions from 11 to [79](boundary.md#progress-coverage-and-scripts).
+and guarded test executions from 11 to [84](boundary.md#progress-coverage-and-scripts).
 All 18 case-input builds still pass.
 The surveys used Go 1.27.5 on linux/amd64. Keep the two populations
 separate and compare individual cases when the corpus changes.
@@ -101,7 +101,7 @@ its first one is fixed. Never waive a safety check to increase a count.
 | Work | Landed | Next check |
 | --- | --- | --- |
 | [Inventory](../../research_inventory_test.go) | Per-site JSON, guarded subtests, case inputs, reductions and seeded checkpoint replay | Add nondefault model configurations |
-| [Calls](calls.md#explicit-caller-frames) | Recursive pointer arguments and results in the study, closure pairs and borrowed scalar pointers in `RunTest` | Share a recursive helper between two call sites with distinct return PCs |
+| [Calls](calls.md#explicit-caller-frames) | Multiple actor return PCs and tuple results in the study, closure aliases and helper assertions in `RunTest` | Save the return PC at each recursive level in Trees |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Literal named choices, numeric replay and ambiguity checks | Enable the remaining configuration modes and dynamic tables |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, shortest differences for three channel programs and the row buffer | Resolve unmatched schedules in D and collect paired timings on an idle machine |
 
@@ -166,14 +166,15 @@ describe the intended scope of each change.
    Keep the inline path for proven small calls. Exceeding call depth or
    the instruction budget must produce the existing limitation.
 
-   The [stack tests](../../research_stack_roots_test.go) now cover
-   relocation between two suspended calls, writes through saved pointers
-   and replay in both publication orders. Next call the same recursive
-   helper twice from an actor. Give the two sites different depths,
-   keep the first result live across the second call and write different
-   fields on each return. Check both destinations and their access masks.
-   Compare the graph, snapshot size and transition allocations with the
-   inline form before choosing a production policy.
+   The [caller tests](../../research_stack_callers_test.go) now cover
+   different depths, distinct return stores, their access masks and
+   a caller that owns the last reference to an array. The [tuple
+   tests](../../research_stack_tuple_test.go) vary which results survive
+   at each destination. Next use [Trees](../../internal/ssac/testdata/structcase/recursive.go)
+   to check two self calls in one expression. Save the first result
+   across the second call, clear each popped landing and bound storage
+   by maximum depth. Compare each prefix, key size, transition time and
+   allocations with the inline form before choosing a production policy.
 3. **Add snapshot-owned storage.** Start with a captured scalar that
    escapes a helper. Give references allocation identity and offset.
    Keep the visited key immutable and comparable. Start with a full-copy
@@ -206,7 +207,8 @@ describe the intended scope of each change.
    aliases in closures in B2 and queued messages in D2. Derive roots,
    access sets and undo records from the same layout.
 
-   [ViewCallbacks](../../research_view_closure_test.go) combines growth,
+   [ViewCallbacks](../../research_view_closure_test.go) and
+   [LocalClosures](../../research_local_closure_test.go) combine growth,
    relocation, closure aliases and replay under the guarded boundary.
    The general storage comparison and queued pointers are still open.
 
@@ -322,7 +324,7 @@ when fine-grained scheduling is disabled.
 | Contracts | Compile type invariants, preconditions, postconditions, old values, assertions, lock ownership and declared lock order through helpers, defers and panic exits. Run [contract failures](../../internal/modeltest/contract_test.go) and all four [bank setups](../../examples/lockorder/bank_test.go). Keep the current rejection until every implicit check runs |
 | Linearizability | Bind [`CompileLinear` and `CompileLinearCase`](../../history.go) separately from ordinary case input. Preserve operation identity, values, order and unfinished calls across snapshots. Compare `TestRecordedCalls`, unfinished histories, failing reference steps and symmetry |
 | Failure reports | Extend [source changes](../../internal/ssac/changes.go) to records, slices, maps, references and lanes. Recover stack sites, synchronization history and wait graphs. Compare the cause, type, values and locations from the same minimized replay in text, HTML and generated regression tests |
-| Replay and persistence | Project schedules to native Go when eligible, including group labels, child identity and named choices. Preserve unsupported-projection reasons. Test [native replay](../../native.go), saved schedules, edited machines, parallel search and checkpoint resume. Reject incompatible source or state identity before resuming |
+| Replay and persistence | [Explicit native replay](boundary.md#native-replay) covers group labels, named choices, copied inputs, terminal progress failures and one assertion site. Extend to implicit operations, child identity and panic payloads. Test saved schedules, edited machines, parallel search and checkpoint resume. Reject incompatible source or state identity before resuming |
 
 ### F. Tools and migration
 
