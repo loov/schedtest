@@ -59,3 +59,42 @@ func Variable(s *st.Scenario) {
 	})
 	s.Invariant(func() bool { return n <= 2 })
 }
+
+func future(d time.Duration) time.Time { return time.Now().Add(d) }
+
+func Elapsed(s *st.Scenario) {
+	var n int
+	s.Go("watch", func(a *st.Actor) {
+		start := time.Now()
+		next := future(2)
+		time.Sleep(1)
+		now := time.Now()
+		if now.Before(start) || !now.After(start) || now.Equal(start) || now.IsZero() || time.Since(start) != now.Sub(start) || time.Until(next) != next.Sub(now) {
+			panic("bad elapsed time")
+		}
+		if next.Compare(now) <= 0 {
+			n++
+		}
+	})
+	s.Go("other", func(*st.Actor) { time.Sleep(3) })
+	s.Invariant(func() bool { return n <= 1 })
+}
+
+func Extremes(s *st.Scenario) {
+	s.Go("watch", func(a *st.Actor) {
+		var zero time.Time
+		if !zero.IsZero() || time.Since(zero) != 1<<63-1 || time.Until(zero) != -1<<63 {
+			panic("zero")
+		}
+		early := zero.Add(-time.Hour)
+		now := time.Now()
+		late := now.Add(1<<63 - 1)
+		a.Step("saved")
+		if !early.Before(zero) || zero.Sub(early).Milliseconds() != 3600000 || late.Sub(now) != 1<<63-1 || now.Sub(late) != -(1<<63-1) || late.Sub(early) != 1<<63-1 {
+			panic("large interval")
+		}
+	})
+}
+func OutOfRange(s *st.Scenario) {
+	s.Go("past", func(*st.Actor) { time.Now().Add(-1 << 63) })
+}

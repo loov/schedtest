@@ -181,7 +181,7 @@ func (b *body) computeLive(iterate bool) {
 					}
 					continue
 				}
-				if x, call := ins.(*ssa.Call); b.comm[ins] != nil || ins == b.closeGate || call && b.leaves[x] == "" && builtin(x) == "" {
+				if x, call := ins.(*ssa.Call); b.comm[ins] != nil || ins == b.closeGate || call && b.clockOps[x] == noClockOp && b.leaves[x] == "" && builtin(x) == "" {
 					b.live[ins] = maps.Clone(live)
 				}
 				// Next has only an iterator operand. Its current values still

@@ -34,6 +34,7 @@ type emitter struct {
 	groupSize      *caseValue
 	initVars       []types.Type
 	initCode       []string
+	timeAdd        bool
 	assertions     bool
 	concat         bool
 	printf         bool
@@ -101,6 +102,7 @@ type body struct {
 	live        map[ssa.Instruction]map[ssa.Value]bool
 	tables      map[ssa.Instruction]*table
 	mapChecks   []*ssa.Lookup
+	clockOps    map[*ssa.Call]clockOp
 	staticCells map[ssa.Value]*ssa.Alloc
 	channels    map[ssa.Value]*channel
 	comm        map[ssa.Instruction]*communication
@@ -375,6 +377,9 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	}
 	if e.hasChannels() {
 		e.line("Wait [%d]pendingSSA", len(e.labels))
+	}
+	if e.timeAdd {
+		e.line("TimeLimit bool")
 	}
 	if e.concat {
 		e.line("TextLimit bool")
@@ -845,7 +850,7 @@ func (e *emitter) planBody(b *body) {
 				if load, ok := ins.(*ssa.UnOp); ok && load.Op == token.MUL && scalarRow(load.Type()) && l.sharedRow(e, b, load.X) {
 					copyArray = true
 				}
-				if _, ref := l.refs[v]; !ref && l.recordRows[v] == nil && !registerScalar(v.Type()) && !e.caseLoad(b, v) && !channelTuple(v) && !bitPair(v) && b.tables[ins] == nil && !copyArray {
+				if _, ref := l.refs[v]; !ref && l.recordRows[v] == nil && !registerScalar(v.Type()) && !opaqueCaseField(v.Type()) && !e.caseLoad(b, v) && !channelTuple(v) && !bitPair(v) && b.tables[ins] == nil && !copyArray {
 					fail(fn, ins, "non-scalar register")
 				}
 				names[v] = fmt.Sprintf("r%d", len(vals))
@@ -985,6 +990,9 @@ func (e *emitter) lower(b *body) {
 			return "c.Actor"
 		}
 		if c, ok := v.(*ssa.Const); ok {
+			if c.Value == nil && opaqueCaseField(c.Type()) {
+				return "(st.SSATime{})"
+			}
 			if c.IsNil() {
 				return "nil"
 			}
@@ -1455,6 +1463,10 @@ func (e *emitter) lower(b *body) {
 					e.channelExtract(b, x, arg)
 				}
 			case *ssa.Call:
+				if op := b.clockOps[x]; op != noClockOp {
+					e.emitClockCall(b, x, op, arg)
+					continue
+				}
 				if leaf := b.leaves[x]; leaf != "" {
 					var args []string
 					for _, v := range x.Call.Args {
@@ -1689,6 +1701,9 @@ func (e *emitter) machine(changeLabels []string, lanes *laneGroup) {
 	}
 	if e.hasChannels() {
 		e.line("st.TrackPart(j,&s.Wait)")
+	}
+	if e.timeAdd {
+		e.line("st.TrackPart(j,&s.TimeLimit)")
 	}
 	if e.concat {
 		e.line("st.TrackPart(j,&s.TextLimit)")

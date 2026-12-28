@@ -80,3 +80,27 @@ func TestClockHistory(t *testing.T) {
 		}
 	})
 }
+
+func TestArithmetic(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+			cfg := st.ModelConfig{Mode: mode}
+			for _, f := range []func(*st.Scenario){Elapsed, Extremes} {
+				m, err := cfg.Compile(f)
+				if err != nil {
+					t.Fatal(mode, err)
+				}
+				if got := m.Search(t, st.Options{Exhaustive: true}); !got.Complete {
+					t.Fatal(mode, got)
+				}
+			}
+			m, err := cfg.Compile(OutOfRange)
+			if err != nil {
+				t.Fatal(mode, err)
+			}
+			if _, err := m.Explore(st.Options{}); !errors.As(err, new(st.Limitation)) {
+				t.Fatal(mode, err)
+			}
+		}
+	})
+}

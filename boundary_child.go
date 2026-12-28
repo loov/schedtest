@@ -249,6 +249,10 @@ func SSAPredicateMisuse(site, reason string) {
 	panic(misuse(site + ": " + reason))
 }
 
+type SSATime = ssaTime
+
+func SSANow(now int64) SSATime { return ssaNow(now) }
+
 const SSALastClock = lastClock
 const SSAMaxText = maxText
 

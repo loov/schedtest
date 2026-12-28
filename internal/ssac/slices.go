@@ -433,6 +433,9 @@ func (l *layout) array(id int) string {
 }
 
 func (l *layout) frameType(v ssa.Value) string {
+	if opaqueCaseField(v.Type()) {
+		return "st.SSATime"
+	}
 	if l.recordRows[v] != nil {
 		return "int"
 	}
