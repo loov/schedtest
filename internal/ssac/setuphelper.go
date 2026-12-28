@@ -7,12 +7,60 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Expand setup functions that receive the scenario.
+// Constructors can return a known pointer into the setup layout. Only
+// a direct local call can bind an immutable capture to its result.
+func (s *setup) constructor(call *ssa.Call) bool {
+	fn, ok := call.Call.Value.(*ssa.Function)
+	if !ok || fn.Signature.Recv() != nil || fn.Parent() != nil || fn.Signature.Results().Len() != 1 {
+		return false
+	}
+	if origin := fn.Origin(); origin != nil {
+		fn = origin
+	}
+	ptr, ok := types.Unalias(call.Type()).(*types.Pointer)
+	if !ok || fn.Pkg != s.root.Pkg {
+		return false
+	}
+	_, ok = ptr.Elem().Underlying().(*types.Struct)
+	return ok
+}
+
+// An allocation for a captured pointer precedes the call that initializes
+// it. Check the cell's uses now, then resolve the call in the current
+// loop iteration when a closure captures the cell or setup loads it.
+func (s *setup) constructorCell(cell *ssa.Alloc) {
+	for _, use := range *cell.Referrers() {
+		store, ok := use.(*ssa.Store)
+		if !ok || store.Addr != cell {
+			continue
+		}
+		call, ok := store.Val.(*ssa.Call)
+		if ok && s.constructor(call) {
+			if s.boundCells == nil {
+				s.boundCells = map[ssa.Value]ssa.Value{}
+			}
+			s.bindValue(call, call)
+			return
+		}
+	}
+}
+
+func (s *setup) binding(at ssa.Instruction, v ssa.Value) ssa.Value {
+	target := s.boundCells[v]
+	if call, ok := target.(*ssa.Call); ok {
+		return s.value(at, call)
+	}
+	return target
+}
+
+// Expand setup functions that receive the scenario or construct a record.
 // Check the original call target, even if specialization has resolved
 // a function value. Only a direct call can enter a setup helper.
 func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
 	fn, ok := at.Call.Value.(*ssa.Function)
-	if !ok || len(args) == 0 || args[0] != s.root.Params[0] || fn.Signature.Recv() != nil {
+	scenario := len(args) > 0 && args[0] == s.root.Params[0]
+	constructor := s.constructor(at)
+	if !ok || !scenario && !constructor || fn.Signature.Recv() != nil {
 		return false
 	}
 	decl := fn
@@ -23,8 +71,8 @@ func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
 		return false
 	}
 	if len(fn.Blocks) == 0 || len(fn.FreeVars) != 0 || len(fn.Params) != len(args) ||
-		fn.Signature.Results().Len() != 0 || fn.Signature.Variadic() || s.intrinsic == nil || s.intrinsic(fn) {
-		fail(s.root, at, "need a direct setup helper without results")
+		!constructor && fn.Signature.Results().Len() != 0 || fn.Signature.Variadic() || s.intrinsic == nil || s.intrinsic(fn) {
+		fail(s.root, at, "need a direct setup helper returning at most a record pointer")
 	}
 	if fn == s.root || slices.Contains(s.helpers, fn) || len(s.helpers) == 32 {
 		fail(s.root, at, "recursive or deep setup helper call")
@@ -34,12 +82,12 @@ func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
 	// fresh set of arguments. Only the resulting storage and registrations
 	// survive the return to the caller.
 	values, cells := s.values, s.boundCells
-	s.values = map[ssa.Value]ssa.Value{fn.Params[0]: args[0]}
+	s.values = map[ssa.Value]ssa.Value{}
 	s.boundCells = map[ssa.Value]ssa.Value{}
-	for i, arg := range args[1:] {
-		p := fn.Params[i+1]
+	for i, arg := range args {
+		p := fn.Params[i]
 		s.values[p] = arg
-		if scalar(p.Type()) {
+		if scenario && i == 0 || scalar(p.Type()) {
 			continue
 		}
 		if f, ok := arg.(*ssa.Function); ok {
@@ -65,9 +113,12 @@ func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
 		s.bindValue(p, arg)
 	}
 	s.helpers = append(s.helpers, fn)
-	s.run(fn)
+	result := s.run(fn)
 	s.helpers = s.helpers[:len(s.helpers)-1]
 	s.values, s.boundCells = values, cells
+	if constructor {
+		s.values[at] = result
+	}
 	return true
 }
 

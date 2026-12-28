@@ -162,3 +162,49 @@ func WrongReceiver(s *st.Scenario) {
 	var x, y sync.Mutex
 	release(s, x.TryLock, &y)
 }
+
+func newState[T ~int](n T) *state { return &state{n: int(n)} }
+
+func makeState(n int) *state { return newState(n) }
+
+func Constructors(s *st.Scenario) {
+	for range 2 {
+		p := makeState(1)
+		alias := p
+		s.Go("change", func(a *st.Actor) {
+			p.n++
+			a.Step("held")
+			if alias.n != 2 {
+				a.Fatal("lost constructor identity")
+			}
+		})
+	}
+}
+
+func pass(p *state) *state { return p }
+
+func ReturnedArgument(s *st.Scenario) {
+	var v state
+	x := pass(&v)
+	add(s, x, &v)
+	add(s, &v, x)
+}
+
+func ReboundResult(s *st.Scenario) {
+	p := makeState(1)
+	s.Go("use", func(a *st.Actor) { p.n++ })
+	p = makeState(2)
+}
+
+func ReboundResultInActor(s *st.Scenario) {
+	p := makeState(1)
+	q := makeState(2)
+	s.Go("change", func(a *st.Actor) { p = q; p.n++ })
+}
+
+func nilResult() *state { return nil }
+
+func NilResult(s *st.Scenario) {
+	p := nilResult()
+	s.Go("use", func(a *st.Actor) { p.n++ })
+}

@@ -25,7 +25,7 @@ func (s *setup) registration(x *ssa.Call, v ssa.Value) *body {
 	case *ssa.MakeClosure:
 		b.fn = c.Fn.(*ssa.Function)
 		for i, v := range c.Bindings {
-			if target := s.boundCells[v]; target != nil {
+			if target := s.binding(x, v); target != nil {
 				s.captureBinding(b, b.fn.FreeVars[i], target)
 				continue
 			}

@@ -162,7 +162,7 @@ func (s *setup) charge(at ssa.Instruction, n int) {
 
 // The root and each helper have their own control flow and values.
 // All of them consume the same expansion and storage budgets.
-func (s *setup) run(fn *ssa.Function) {
+func (s *setup) run(fn *ssa.Function) ssa.Value {
 	var pred *ssa.BasicBlock
 	block := fn.Blocks[0]
 	var incoming []ssa.Value
@@ -197,7 +197,14 @@ func (s *setup) run(fn *ssa.Function) {
 		pred = block
 		switch x := ins[len(ins)-1].(type) {
 		case *ssa.Return:
-			return
+			if len(x.Results) == 0 {
+				return nil
+			}
+			v := s.value(x, x.Results[0])
+			if len(x.Results) != 1 || s.records[v] == nil {
+				fail(fn, x, "constructor must return a known setup record")
+			}
+			return v
 		case *ssa.Jump:
 			block = pred.Succs[0]
 		case *ssa.If:
@@ -239,6 +246,7 @@ func (s *setup) specialize(at ssa.Instruction) {
 	var ins ssa.Instruction
 	switch x := at.(type) {
 	case *ssa.Alloc:
+		s.constructorCell(x)
 		if s.boundCells[x] != nil {
 			s.values[x] = x
 			return
@@ -314,7 +322,7 @@ func (s *setup) specialize(at ssa.Instruction) {
 		c := *x
 		ins = &c
 	case *ssa.UnOp:
-		if target := s.boundCells[x.X]; target != nil {
+		if target := s.binding(x, x.X); target != nil {
 			s.values[x] = target
 			return
 		}

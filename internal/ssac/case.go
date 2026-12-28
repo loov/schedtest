@@ -176,6 +176,9 @@ func (s *setup) bindValue(value, target ssa.Value) {
 		if !ok {
 			fail(s.root, init, "escaping setup binding")
 		}
+		if _, result := target.(*ssa.Call); result && cell.Block() != init.Block() {
+			fail(s.root, init, "constructor binding needs a single initialization")
+		}
 		if s.boundCells[cell] != nil {
 			continue
 		}

@@ -10,7 +10,7 @@ func TestFixedSetupHelperSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/setuphelper"
 	pkg := studyPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
-	for _, name := range []string{"Distinct", "Shared"} {
+	for _, name := range []string{"Distinct", "Shared", "Constructors", "ReturnedArgument"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
 			before, err := studyFixed(fn)
@@ -29,6 +29,7 @@ func TestFixedSetupHelperSSA(t *testing.T) {
 	t.Run("Modes", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Modes"), 21, 32, 13, 31) })
 	for _, name := range []string{
 		"Mutable", "CapturedStore", "Recursive", "Nil",
+		"ReboundResult", "ReboundResultInActor", "NilResult",
 		"Lookalike", "Closure", "Rebound", "ReboundInActor", "NilReceiver", "WrongReceiver",
 	} {
 		t.Run(name, func(t *testing.T) {

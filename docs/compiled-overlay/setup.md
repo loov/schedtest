@@ -90,7 +90,14 @@ operands produce a source diagnostic.
 
 The compiler [expands a direct call](../../internal/ssac/setuphelper.go)
 to a local setup function when its first argument is the scenario.
-The helper returns no results. It can branch, loop and call other
+It can also expand a local constructor returning one pointer to a
+known record. A constructor may allocate a fresh record or return
+one of its arguments. Each captured pointer must have one dominating
+initializer. The [constructor comparisons](../../internal/ssac/testdata/setuphelper/program.go)
+check repeated calls in a loop and two names for the same record.
+Nil returns and later pointer assignments fail at compilation.
+
+A helper can branch, loop and call other
 setup helpers, including generic functions. Each invocation gets its
 own control flow and values. The compiler shares the expansion and
 layout budgets across the entire setup. Recursive calls and nesting
