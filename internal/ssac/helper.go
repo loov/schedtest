@@ -32,6 +32,7 @@ type expansion struct {
 	actorCells     map[ssa.Value]*ssa.Store
 	localViews     map[ssa.Value]*captureCell
 	receivers      map[ssa.Value]*ssa.Function
+	boxes          map[ssa.Value]*valueReceiver
 	closures       map[ssa.Value]*ssa.MakeClosure
 	targets        map[ssa.Value]*targets
 }
@@ -181,8 +182,8 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			p.indirect(x, targets)
 			return
 		}
-		if box, ok := x.Call.Value.(*ssa.MakeInterface); ok && x.Call.IsInvoke() && p.receiverBox(box) {
-			p.invoke(x, box)
+		if recv := p.boxes[x.Call.Value]; recv != nil && x.Call.IsInvoke() {
+			p.invoke(x, recv)
 			return
 		}
 		fn, _ := x.Call.Value.(*ssa.Function)

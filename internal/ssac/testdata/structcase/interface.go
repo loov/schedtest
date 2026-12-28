@@ -79,10 +79,50 @@ func ReadInterface(s *st.Scenario) {
 func BranchReceiver(s *st.Scenario) {
 	s.Go("worker", func(a *st.Actor) {
 		var fn transform = doubleValue{}
+		want := 2
 		if a.Choose("n", 2) != 0 {
-			fn = addValue[int]{a.Choose("field", 2)}
+			v := a.Choose("field", 2) + 4
+			fn = addValue[int]{v}
+			want = v + 1
 		}
 		a.Step("selected")
+		if fn.apply(a, 1) != want {
+			panic("lost field")
+		}
+	})
+}
+
+func BranchCopies(s *st.Scenario) {
+	s.Go("worker", func(a *st.Actor) {
+		var fn transform
+		var want int
+		if a.Choose("n", 2) == 0 {
+			v := 3 + a.Choose("left", 2)
+			fn = addValue[int]{v}
+			want = v + 1
+		} else {
+			v := 7 + a.Choose("right", 2)
+			fn = addValue[int]{v}
+			want = v + 1
+		}
+		a.Step("selected")
+		if fn.apply(a, 1) != want {
+			panic("wrong copy")
+		}
+	})
+}
+
+func ThreeReceivers(s *st.Scenario) {
+	s.Go("worker", func(a *st.Actor) {
+		var fn transform
+		switch a.Choose("n", 3) {
+		case 0:
+			fn = addValue[int]{3}
+		case 1:
+			fn = addValue[int]{5}
+		default:
+			fn = doubleValue{}
+		}
 		fn.apply(a, 1)
 	})
 }

@@ -192,8 +192,9 @@ func (p *expansion) functionPhi(x *ssa.Phi) {
 	if len(x.Edges) != 2 || p.depth != 0 || p.end == 0 {
 		fail(p.fn, x, "need two direct function targets")
 	}
-	for _, v := range x.Edges {
-		if box, ok := v.(*ssa.MakeInterface); ok && p.receiverBox(box) {
+	for i, v := range x.Edges {
+		if recv := p.boxes[v]; recv != nil {
+			p.mergeReceiver(recv, x, i)
 			continue
 		}
 		if p.closures[v] != nil {
