@@ -563,10 +563,22 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 		case *ssa.Lookup:
 			c := *x
 			copyIns = &c
+		case *ssa.Range:
+			if _, ok := x.X.Type().Underlying().(*types.Map); !ok {
+				fail(fn, x, "need a map range in helper")
+			}
+			c := *x
+			copyIns = &c
+		case *ssa.Next:
+			if x.IsString {
+				fail(fn, x, "need a map iterator in helper")
+			}
+			c := *x
+			copyIns = &c
 		case *ssa.ChangeType:
-			switch x.Type().Underlying().(type) {
-			case *types.Map, *types.Chan:
-			default:
+			_, channel := x.Type().(*types.Chan)
+			_, table := x.Type().Underlying().(*types.Map)
+			if !channel && !table {
 				fail(fn, x, "unsupported helper type change")
 			}
 			c := *x

@@ -15,6 +15,7 @@ func TestFixedMaps(t *testing.T) {
 	}{
 		{"Nested", 8, 12, 5, 6},
 		{"Repeated", 1, 1, 1, 1},
+		{"Totals", 7, 7, 1, 1},
 		{"Forward", 3, 3, 1, 1},
 		{"Parameter", 1, 1, 1, 1},
 		{"Borrow", 5, 5, 2, 2},

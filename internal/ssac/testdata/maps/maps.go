@@ -303,3 +303,24 @@ func UnknownSize(s *st.Scenario) {
 		}
 	})
 }
+
+// Both calls use the same generic function body but each has its
+// own iterator, saved key list and loop bound.
+func total[K comparable](a *st.Actor, m map[K]int) int {
+	n := 0
+	for _, v := range m {
+		a.Step("add")
+		n += v
+	}
+	return n
+}
+
+func Totals(s *st.Scenario) {
+	big := map[int]int{1: 1, 2: 2, 3: 3}
+	s.Go("sum", func(a *st.Actor) {
+		small := map[int]int{1: 8}
+		if total(a, small) != 8 || total(a, big) != 6 || total(a, map[string]int{"x": 4, "y": 3}) != 7 {
+			panic("sum")
+		}
+	})
+}

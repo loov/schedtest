@@ -23,19 +23,39 @@ func (edge backEdge) bound(b *body) (int, bool) {
 	if edge.scan != 0 {
 		return edge.scan, true
 	}
-	head, tail := edge.head, edge.tail
-	// The only entry to the body must be a successful Next. Each
-	// trip consumes a key, even if the body deletes and reinserts it.
-	if branch, ok := head.Instrs[len(head.Instrs)-1].(*ssa.If); ok && head.Dominates(tail) && head.Succs[0].Dominates(tail) {
-		if test, ok := branch.Cond.(*ssa.Extract); ok && test.Index == 0 {
-			if next, ok := test.Tuple.(*ssa.Next); ok && next.Block() == head && b.tables[next] != nil {
-				if r, ok := next.Iter.(*ssa.Range); ok && r.Block() != head && r.Block().Dominates(head) {
-					return b.tables[next].capacity, true
-				}
-			}
-		}
+	if it := edge.iterator(); it != nil && b.tables[it] != nil {
+		return b.tables[it].capacity, true
 	}
 	return edge.countBound(b.loopLimit)
+}
+
+// A successful Next must guard every trip through the body. It consumes
+// a key even if the body deletes and reinserts that key. Read the expanded
+// branch so two calls to the same helper use their own iterator bindings.
+// The original control flow proves dominance.
+func (edge backEdge) iterator() *ssa.Next {
+	head, tail := edge.head, edge.tail
+	expanded := edge.to.Instrs
+	if len(expanded) == 0 || len(head.Succs) != 2 || !head.Dominates(tail) || !head.Succs[0].Dominates(tail) {
+		return nil
+	}
+	branch, ok := expanded[len(expanded)-1].(*ssa.If)
+	if !ok || branch.Block() != head {
+		return nil
+	}
+	test, ok := branch.Cond.(*ssa.Extract)
+	if !ok || test.Index != 0 {
+		return nil
+	}
+	next, ok := test.Tuple.(*ssa.Next)
+	if !ok || next.Block() != head {
+		return nil
+	}
+	r, ok := next.Iter.(*ssa.Range)
+	if !ok || r.Block() == head || !r.Block().Dominates(head) {
+		return nil
+	}
+	return next
 }
 
 func (edge backEdge) countBound(limit func(ssa.Value) (int, bool)) (int, bool) {

@@ -54,6 +54,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	run("case-generic", "TestCaseGenericIdentifier", "default", "1", "pass")
 	run("map", "TestMap", "Mode=ModelCompare", "delete during range", "pass")
 	run("map-keys", "TestRangeKeys", "Mode=ModelCompare", "delete, clear, reinsert", "pass")
+	run("map-blank-key", "TestRangeBlankKey", "Mode=ModelCompare", "generic range", "pass")
 	run("synchronization", "TestSynchronization", "default", "", "pass")
 	run("lane-peer", "TestLaneOther", "default,Symmetry,Workers=1,2", "pointer,index", "pass")
 	run("loop-local", "TestLoopLocal", "default,MaxSteps=200", "", "pass")
