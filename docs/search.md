@@ -309,6 +309,13 @@ go test ./examples/indexed -run '^$' -bench BenchmarkLatency -benchmem
 go test ./examples/race -run '^$' -bench . -benchmem
 ```
 
+The race and indexed examples use
+[`RunBenchmark`](compiled-overlay/boundary.md#running-benchmarks).
+The child measures each search after setup. The histogram's `copy`
+and `indexed` cases use compiled SSA. The `rescan` control uses the
+saved plan so it can turn off index tracking. All three check that
+the search visits 1,014 states.
+
 ## Check a reduction
 
 On a small terminating model, run

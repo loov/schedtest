@@ -21,18 +21,30 @@ func TestLatency(t *testing.T) {
 // BenchmarkLatency measures the cost of copying, rescanning or tracking the
 // changed buckets.
 func BenchmarkLatency(b *testing.B) {
-	for _, name := range []string{"copy", "rescan", "indexed"} {
-		m := newLatency()
-		if name == "rescan" {
-			m.Mutation.ApplyTracked = nil
+	schedtest.RunBenchmark(b, func(b *testing.B) {
+		m, err := schedtest.Compile(Latency)
+		if err != nil {
+			b.Fatal(err)
 		}
-		b.Run(name, func(b *testing.B) {
-			b.ReportAllocs()
-			for b.Loop() {
-				m.Search(b, schedtest.Options{Compact: name != "copy"})
-			}
-		})
-	}
+		measure := func(name string, search func(testing.TB, schedtest.Options) schedtest.Stats, compact bool) {
+			b.Run(name, func(b *testing.B) {
+				b.ReportAllocs()
+				opts := schedtest.Options{Compact: compact}
+				for b.Loop() {
+					if stats := search(b, opts); !stats.Complete || stats.States != 1014 {
+						b.Fatal(stats)
+					}
+				}
+			})
+		}
+		// Only the saved plan exposes the mutation hook. Disable index
+		// tracking there to keep a full rescan as the control.
+		plan := newLatency()
+		plan.Mutation.ApplyTracked = nil
+		measure("copy", m.Search, false)
+		measure("rescan", plan.Search, true)
+		measure("indexed", m.Search, true)
+	})
 }
 
 // TestInvariantOverride checks that both search modes honor a replaced or

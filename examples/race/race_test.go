@@ -75,11 +75,24 @@ func thousands(n int) string {
 // BenchmarkPageHits measures the cost of exploring four competing hit
 // counters.
 func BenchmarkPageHits(b *testing.B) {
-	p := newPageHits()
-	b.ReportAllocs()
-	for b.Loop() {
-		p.Search(b, schedtest.Options{})
-	}
+	benchmarkPageHits(b, schedtest.Options{})
+}
+
+func benchmarkPageHits(b *testing.B, opts schedtest.Options) {
+	b.Helper()
+	schedtest.RunBenchmark(b, func(b *testing.B) {
+		m, err := schedtest.Compile(PageHits)
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.ReportAllocs()
+		for b.Loop() {
+			stats := m.Search(b, opts)
+			if !stats.Complete || stats.SymmetryDropped != "" {
+				b.Fatal(stats)
+			}
+		}
+	})
 }
 
 // TestLostHit checks that a lost update yields a short replayable schedule
@@ -144,11 +157,7 @@ func TestWrongSymmetry(t *testing.T) {
 
 // BenchmarkSymmetry measures search with interchangeable request handlers.
 func BenchmarkSymmetry(b *testing.B) {
-	p := newPageHits()
-	b.ReportAllocs()
-	for b.Loop() {
-		p.Search(b, schedtest.Options{Symmetry: true})
-	}
+	benchmarkPageHits(b, schedtest.Options{Symmetry: true})
 }
 
 // TestPartialOrder checks that skipping independent orderings preserves the
@@ -173,20 +182,12 @@ func TestPartialOrder(t *testing.T) {
 // BenchmarkPartialOrder measures the cost of exploring dependent handler
 // orderings.
 func BenchmarkPartialOrder(b *testing.B) {
-	p := newPageHits()
-	b.ReportAllocs()
-	for b.Loop() {
-		p.Search(b, schedtest.Options{Reduction: schedtest.ReductionPartialOrder})
-	}
+	benchmarkPageHits(b, schedtest.Options{Reduction: schedtest.ReductionPartialOrder})
 }
 
 // BenchmarkWorkers measures page-hit exploration with four search workers.
 func BenchmarkWorkers(b *testing.B) {
-	p := newPageHits()
-	b.ReportAllocs()
-	for b.Loop() {
-		p.Search(b, schedtest.Options{Workers: 4})
-	}
+	benchmarkPageHits(b, schedtest.Options{Workers: 4})
 }
 
 // TestRestoreConflicts checks that restoring a count conflicts with recording
