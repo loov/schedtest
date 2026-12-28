@@ -3,9 +3,12 @@ package schedtest
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/gosource"
@@ -142,7 +145,7 @@ func studyAnalysis(fn *ssa.Function) (result analysis, err error) {
 
 // TestStudyFrameCoverage uses the same source population as the two
 // fixed surveys. Compile the union of all blocks in one guarded binary.
-// This measures lowering and Go compilation, not execution agreement.
+// Run selected model tests without any fixed factories in the binary.
 func TestStudyFrameCoverage(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
 		t.Skip("set SCHEDTEST_STUDY_PACKAGE to compile all frame shapes")
@@ -151,6 +154,8 @@ func TestStudyFrameCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const modelDir = "internal/modeltest"
+	var registrations strings.Builder
 	shapes := frameShapes{}
 	var total, analyzed [2]int
 	for _, dir := range append(dirs, "internal/modeltest") {
@@ -185,26 +190,49 @@ func TestStudyFrameCoverage(t *testing.T) {
 			}
 			analyzed[i]++
 			for _, shared := range []bool{false, true} {
-				if _, err := shapes.add(fn, nil, shared); err != nil {
+				offset, err := shapes.add(fn, nil, shared)
+				if err != nil {
 					t.Errorf("%s shared=%t: %v", fn, shared, err)
+					continue
+				}
+				if dir == modelDir {
+					pos := pkg.Prog.Fset.Position(fn.Pos())
+					file := filepath.Join(pkg.Pkg.Path(), filepath.Base(pos.Filename))
+					fmt.Fprintf(&registrations, "func init(){st.RegisterSSAFrames(\"\",%q,%d,%d,%d,%t,%t)}\n", file, pos.Line, offset, i, historyArgs(fn) != nil, shared)
 				}
 			}
 		})
 		programScopes.Delete(pkg.Prog)
 	}
 	t.Logf("eligible %d/%d ordinary and %d/%d two-parameter setups, %d distinct blocks", analyzed[0], total[0], analyzed[1], total[1], len(shapes))
-	const dir = "internal/modeltest"
 	b := gosource.Build{Context: t.Context()}
-	meta, err := b.List(dir)
+	meta, err := b.List(modelDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tmp := t.TempDir()
 	file := filepath.Join(tmp, "frames.go")
-	studyWrite(t, file, shapes.source(meta.Name))
-	if _, err := guardedPackageBinary(t, b, meta, tmp, map[string]string{filepath.Join(meta.Dir, "zz_schedtest_frames_test.go"): file}); err != nil {
+	studyWrite(t, file, append(shapes.source(meta.Name), registrations.String()...))
+	bin, err := guardedPackageBinary(t, b, meta, tmp, map[string]string{filepath.Join(meta.Dir, "zz_schedtest_frames_test.go"): file})
+	if err != nil {
 		t.Fatal(err)
 	}
+	// Some of these setups can also use a fixed layout. Require the
+	// managed implementation to retain the model's histories, native
+	// replay and reduction proofs even when specialization is available.
+	names := []string{
+		"TestWaitGraph", "TestConditionWaitGraph", "TestWakeHistory", "TestChannelAfterCondHistory",
+		"TestGoBehavior", "TestLaneKept", "TestInferLanes", "TestIndependentEntry", "TestEntryDependency",
+		"TestLaneReadConflict", "TestNativeProjection", "TestInferredReductions", "TestPartialAllocationOrder",
+		"TestIndependentSlots", "TestSymmetryStorage", "TestRecordedCalls", "TestMPSCrsMC", "TestModelBudgets",
+		"TestCompositeMapKeys", "TestClosureRelocation", "TestAddressMapOrder", "TestDynamicMapKeys",
+		"TestSyncMapRangeUpdates", "TestTimerReachability", "TestRecursiveOnceWait", "TestRecoverInInterfaceMethod",
+	}
+	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin, "-test.v=test2json", "-test.run=^("+strings.Join(names, "|")+")$")
+	if outcome, log := studyTestResult(cmd, modelDir, names...); outcome != "pass" {
+		t.Fatalf("%s: %s", outcome, log)
+	}
+	t.Logf("%d tests passed with managed frames", len(names))
 }
 
 func studyOperandOrder(root *ssa.Function, a analysis) (err error) {
