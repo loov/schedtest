@@ -265,6 +265,7 @@ type compiledExecution[S comparable] struct {
 	steps     command.Scheduling
 	mode      ModelMode
 	typed     searchMethods
+	compact   func(Machine[S]) searchMethods
 	responses []Response[S]
 	bindings  compiledScript[S]
 }
@@ -304,7 +305,11 @@ func (m *Machine[S]) directSearch(opts Options) searchMethods {
 	if m.execution.reference() || opts.Checkpoint != nil || opts.accountSnapshots() {
 		return nil
 	}
-	return m.compiledSource()
+	direct := m.compiledSource()
+	if direct == nil && opts.Compact && m.execution.compact != nil {
+		return m.execution.compact(*m)
+	}
+	return direct
 }
 
 // A user can replace any public Machine callback or start from a
@@ -447,6 +452,27 @@ func compiledView[S comparable](src Machine[S], labels []string, mode ModelMode,
 	m.execution.typed = src
 	original := m
 	m.built = &original
+	if mode == ModelOptimized && src.Mutation != nil {
+		// The journal needs the concrete state. Translate only changes
+		// that leave its transitions and layout intact. Check the rest
+		// with the same guard as the unedited fast path.
+		m.execution.compact = func(current Machine[ModelState]) searchMethods {
+			initial, check, terminal := current.Initial, current.Check, current.Terminal
+			current.Initial, current.Check, current.Terminal = original.Initial, original.Check, original.Terminal
+			if current.compiledSource() == nil {
+				return nil
+			}
+			edited := src
+			edited.Initial = load(initial)
+			if reflect.ValueOf(check) != reflect.ValueOf(original.Check) {
+				edited.Check = compiledObserver(check, save)
+			}
+			if reflect.ValueOf(terminal) != reflect.ValueOf(original.Terminal) {
+				edited.Terminal = compiledObserver(terminal, save)
+			}
+			return edited
+		}
+	}
 	if mode == ModelOptimized && src.entry != nil {
 		m.entry = func(current Machine[ModelState]) ([]Choice, func(ModelState) bool) {
 			if !current.unchanged(&original, inEntry) {
@@ -460,4 +486,13 @@ func compiledView[S comparable](src Machine[S], labels []string, mode ModelMode,
 		}
 	}
 	return m, nil
+}
+
+// Give a replacement callback a stable ID before the journal changes
+// the state again. Clearing a callback also disables its pointer view.
+func compiledObserver[S comparable](check func(ModelState) error, save func(S) ModelState) func(S) error {
+	if check == nil {
+		return nil
+	}
+	return func(s S) error { return check(save(s)) }
 }

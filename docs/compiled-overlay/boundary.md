@@ -305,8 +305,11 @@ trimmed package paths. It refuses ambiguous or missing sites. A normal
 search uses the emitted typed machine. Compile also provides stable
 ModelState identifiers for manual steps, checkpoints and searches
 with replaced callbacks. The ID table belongs to that machine and
-can grow as those operations discover states. An edited machine loses
-the generated compact mutation path.
+can grow as those operations discover states. A compact search can
+start from another saved ID and run replaced or cleared `Check` and
+`Terminal` callbacks. The journal still holds the typed snapshot.
+A replacement callback receives a stable ID before rollback. Other
+edits disable the generated compact mutation path.
 
 [Storage accounting](../../internal/ssac/testdata/boundary/storage_test.go)
 and `MaxBytes` use the same ID table as manual stepping. Each entry

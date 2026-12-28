@@ -1,7 +1,9 @@
 package boundary
 
 import (
+	"errors"
 	"os"
+	"slices"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -172,6 +174,29 @@ func TestCompile(t *testing.T) {
 		if _, err := changed.Explore(st.Options{}); err == nil {
 			t.Fatal("missed observer")
 		}
+		compact := st.Options{Compact: true, Audit: true}
+		if _, err := changed.Explore(compact); !errors.Is(err, st.Violation("observer")) {
+			t.Fatal("compact check", err)
+		}
+		changed.Check = nil
+		if got, err := changed.Explore(compact); err != nil || got != first {
+			t.Fatal("cleared check", got, err)
+		}
+		changed.Initial = next
+		var states, leaves []st.ModelState
+		changed.Check = func(id st.ModelState) error { states = append(states, id); return nil }
+		changed.Terminal = func(id st.ModelState) error { leaves = append(leaves, id); return nil }
+		want := changed.Search(t, st.Options{})
+		checks, terminals := states, leaves
+		states, leaves = nil, nil
+		got := changed.Search(t, compact)
+		if got != want || got.Steps >= first.Steps || len(leaves) == 0 || !slices.Equal(checks, states) || !slices.Equal(terminals, leaves) {
+			t.Fatal(got, want, states, checks, leaves, terminals)
+		}
+		changed.Resume = func(id st.ModelState, c st.Choice) st.ModelState { return id }
+		if _, err := changed.Explore(compact); err == nil {
+			t.Fatal("ignored replaced transition")
+		}
 		if got, err := m.Explore(st.Options{}); err != nil || got != first {
 			t.Fatal(got, err)
 		}
@@ -211,8 +236,10 @@ func TestCompile(t *testing.T) {
 				}
 				edited := m
 				edited.Initial = next
-				if got, err := edited.Explore(st.Options{}); err != nil || got.Steps >= first.Steps {
-					t.Fatal(got, err)
+				var visited []st.ModelState
+				edited.Check = func(id st.ModelState) error { visited = append(visited, id); return nil }
+				if got, err := edited.Explore(compact); err != nil || got != want || !slices.Equal(visited, checks) {
+					t.Fatal(got, err, visited)
 				}
 			})
 		}
