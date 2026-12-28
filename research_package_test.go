@@ -51,6 +51,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	run := studySelections(t, dir, bin, pkg, &results)
 	run("script-entry", "TestScriptEntryLabel/default", "default", "fast", "pass")
 	run("script-entry", "TestScriptEntryLabel/reference", "Mode=ModelReference", "fast", "pass")
+	run("script-entry", "TestScriptEntryLabel/compare", "Mode=ModelCompare", "fast", "pass")
 	run("lost-update", "TestSharedMemory/default", "default", "workers=2", "pass")
 	run("select-variants", "TestSelectVariants", "default", "variants=0,1", "expected-violation")
 	run("deferred-close", "TestDeferredClose", "default", "", "pass")
