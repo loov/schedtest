@@ -12,8 +12,7 @@ import (
 // follows that call. Pass the observed scalars through its return
 // slots instead of storing an interface or address in a snapshot.
 type panicPayload struct {
-	reads  []payloadRead
-	panics bool // every path ends in a panic
+	reads []payloadRead
 }
 
 type payloadRead struct {
@@ -170,7 +169,7 @@ func (v *panicPayload) bind(p *expansion, dst ssa.Value, r payloadRead) {
 // A runtime fault is non-nil but cannot have any of the scalar types
 // accepted above. The ordinary return path stores nil. Compare types
 // before values so distinct named constants remain distinct.
-func (v *panicPayload) edge(code []ssa.Instruction, value ssa.Value, panicking bool) []ssa.Instruction {
+func (v *panicPayload) edge(code []ssa.Instruction, value ssa.Value, panicking bool, pred int) []ssa.Instruction {
 	for _, r := range v.reads {
 		matches := value != nil && r.typ != nil && types.Identical(value.Type(), r.typ)
 		var src ssa.Value
@@ -196,21 +195,24 @@ func (v *panicPayload) edge(code []ssa.Instruction, value ssa.Value, panicking b
 		default:
 			src = ssa.NewConst(nil, r.typ)
 		}
-		r.slot.inputs = append(r.slot.inputs, src)
+		if pred < 0 {
+			r.slot.inputs = append(r.slot.inputs, src)
+		} else {
+			r.slot.inputs[pred] = src
+		}
 	}
 	return code
 }
 
-// A replacement in a helper must unwind to that same call. Keep
-// normal returns on their original edge until RunDefers can redirect
-// it when a later registration panics.
+// A replacement in a helper must unwind to that same call. Earlier
+// releases and stores do not determine which call recovers the panic.
 func (b *body) replacesPayload(d *ssa.Defer, stack []*ssa.Defer) bool {
 	for _, prior := range stack {
-		if b.scope[prior] != b.scope[d] {
-			continue
+		if b.scope[prior] == b.scope[d] {
+			if r := b.unwind[prior]; r != nil && r.recovery != nil && r.recovery.payload != nil {
+				return true
+			}
 		}
-		r := b.unwind[prior]
-		return r != nil && r.recovery != nil && r.recovery.payload != nil && r.recovery.payload.panics
 	}
 	return false
 }

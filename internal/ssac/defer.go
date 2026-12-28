@@ -185,6 +185,7 @@ type deferExits struct {
 func (u *deferExits) unwind(block *ssa.BasicBlock, ins ssa.Instruction, code []ssa.Instruction, stack []*ssa.Defer) ([]ssa.Instruction, []*ssa.Defer) {
 	b := u.b
 	_, panicking := ins.(*ssa.Panic)
+	run, returning := ins.(*ssa.RunDefers)
 	scope := b.scope[ins]
 	var recovery *helperRecovery
 	recovered := false
@@ -233,13 +234,26 @@ func (u *deferExits) unwind(block *ssa.BasicBlock, ins ssa.Instruction, code []s
 	case !panicking:
 		return code, stack
 	case recovery != nil:
-		connect(block, recovery.landing)
+		// A replacement raised on an ordinary return already has
+		// a jump to the landing block. Replace its inputs in place.
+		pred := -1
+		if returning {
+			pred = slices.Index(recovery.landing.Preds, block)
+			if pred < 0 || len(block.Succs) != 1 || block.Succs[0] != recovery.landing || recovery.payload == nil {
+				fail(b.fn, run, "need a direct return after a replacement panic")
+			}
+		} else {
+			connect(block, recovery.landing)
+		}
 		if payload := recovery.payload; payload != nil {
 			if len(payload.reads) > u.budget {
 				fail(b.fn, recovery.closure, "defer expansion exceeds budget")
 			}
 			u.budget -= len(payload.reads)
-			code = payload.edge(code, b.panics[ins], true)
+			code = payload.edge(code, b.panics[ins], true, pred)
+			if returning {
+				return code, stack
+			}
 		} else {
 			slot := b.merges[recovery.landing][0]
 			slot.inputs = append(slot.inputs, recoveryValue(true))

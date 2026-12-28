@@ -235,7 +235,7 @@ func (p *expansion) branch(call *ssa.Call, g *invocation, emit func(ssa.Instruct
 				slots = append(slots, r.slot)
 			}
 			for range landing.Preds {
-				payload.edge(nil, nil, false)
+				payload.edge(nil, nil, false, -1)
 			}
 		} else if len(landing.Preds) == 0 {
 			// A panic may be the only return. expandDefers connects

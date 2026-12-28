@@ -364,7 +364,6 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	deferred := cells.deferred(fn)
 	if r := p.payloads[call]; r != nil {
 		g.recovery = r
-		r.payload.panics = g.panics()
 		deferred = append(deferred, r.closure)
 	}
 	for _, c := range deferred {

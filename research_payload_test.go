@@ -104,3 +104,9 @@ func Budget%d(s *st.Scenario) {
 		t.Fatalf("expected budget diagnostic, got %v", err)
 	}
 }
+
+func TestStudyPayloadReplacement(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	fn := studyPackage(t, dir).Func("PayloadReplacement")
+	checkFixedGraph(t, dir, fn, 4, 6, 3, 3)
+}

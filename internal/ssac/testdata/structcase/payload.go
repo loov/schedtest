@@ -1,6 +1,10 @@
 package structcase
 
-import st "github.com/loov/schedtest"
+import (
+	"sync"
+
+	st "github.com/loov/schedtest"
+)
 
 type payloadNumber int
 
@@ -40,5 +44,31 @@ func PayloadTypes(s *st.Scenario) {
 		if text, ok := got.(string); ok != (i == 3) || ok && text != "2" || !ok && text != "" {
 			panic("bad text")
 		}
+	})
+}
+
+// An earlier unlock must run after the replacement has been recovered.
+// The ordinary return already has an edge to the caller. A fault needs
+// a new one. The final lock checks the unlock on both paths.
+func PayloadReplacement(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("caller", func(a *st.Actor) {
+		var got any
+		func() {
+			mu.Lock()
+			defer mu.Unlock()
+			defer func() { got = recover() }()
+			defer func() { panic("new") }()
+			i := a.Choose("exit", 3)
+			if i == 1 {
+				panic("old")
+			}
+			_ = 1 / (i - 2)
+		}()
+		mu.Lock()
+		if got != "new" {
+			panic("lost replacement")
+		}
+		mu.Unlock()
 	})
 }
