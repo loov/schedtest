@@ -17,7 +17,8 @@ import (
 )
 
 type emitter struct {
-	metered bool
+	metered      bool
+	sharedMemory bool
 	strings.Builder
 	root           *ssa.Function
 	frame          *ssa.Function
@@ -93,6 +94,7 @@ type body struct {
 	live        map[ssa.Instruction]map[ssa.Value]bool
 	tables      map[ssa.Instruction]*table
 	mapChecks   []*ssa.Lookup
+	mapHeaders  map[ssa.Value]*ssa.Alloc
 	channels    map[ssa.Value]*channel
 	comm        map[ssa.Instruction]*communication
 	builtins    map[ssa.Instruction]*channel
@@ -204,6 +206,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		}
 	}()
 	e := &emitter{root: root, frame: frame, operands: operands, source: source, panicType: panicType, locks: locks, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
+	e.sharedMemory = sharedMemory
 	e.setup(invariant, globals)
 	if len(e.initialLocks) > 0 && e.lanes != nil {
 		fail(root, e.lanes.at, "locks acquired in setup need fixed actor and lock identities")
@@ -737,6 +740,10 @@ func (e *emitter) planBody(b *body) {
 				gates = append(gates, g)
 			}
 			if v, ok := ins.(ssa.Value); ok {
+				if _, load := v.(*ssa.UnOp); load && b.tables[ins] != nil {
+					// The map binding is static. Only the read gate survives.
+					continue
+				}
 				if op := b.atomic[ins]; op != nil && op.kind == "Store" {
 					continue
 				}
@@ -1086,6 +1093,9 @@ func (e *emitter) lower(b *body) {
 				if _, memory := b.memory[ins]; memory {
 					switch x := ins.(type) {
 					case *ssa.UnOp:
+						if b.tables[x] != nil {
+							continue
+						}
 						if header := b.views[x.X]; header != nil {
 							header.load(e, arg(x))
 						} else {

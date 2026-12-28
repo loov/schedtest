@@ -10,8 +10,8 @@ import (
 // Check the original actor bodies before relying on the expanded
 // instructions. Closure cells, aggregate copies and result cells can
 // disappear during expansion even though their loads and stores would
-// be visible to SharedMemory. Only direct scalar accesses survive this
-// check. The expanded code below identifies their actual destinations.
+// be visible to SharedMemory. The expanded code below identifies
+// the scalar, slice and map cells that need a pause.
 func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
 	if seen[fn] {
 		return
@@ -22,6 +22,22 @@ func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.BinOp, *ssa.Convert, *ssa.If, *ssa.Jump, *ssa.Return, *ssa.Phi, *ssa.MakeInterface, *ssa.Panic, *ssa.RunDefers:
 				continue
+			case *ssa.Lookup, *ssa.MapUpdate:
+				// Map operations are indivisible. planTables checks their
+				// bindings, and the load of the map variable gates separately.
+				continue
+			case *ssa.Range:
+				if _, ok := x.X.Type().Underlying().(*types.Map); ok {
+					continue
+				}
+			case *ssa.Next:
+				if !x.IsString {
+					continue
+				}
+			case *ssa.Extract:
+				if tableTuple(x.Tuple) {
+					continue
+				}
 			case *ssa.Alloc:
 				if !x.Heap && scalar(x.Type().(*types.Pointer).Elem()) {
 					continue
@@ -31,6 +47,9 @@ func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
 					continue
 				}
 			case *ssa.UnOp:
+				if _, ok := x.Type().Underlying().(*types.Map); ok && x.Op == token.MUL {
+					continue
+				}
 				if t, ok := x.Type().(*types.Slice); ok && x.Op == token.MUL && scalar(t.Elem()) {
 					continue
 				}
@@ -42,6 +61,9 @@ func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
 					continue
 				}
 			case *ssa.Call, *ssa.Defer:
+				if c, ok := ins.(*ssa.Call); ok && mapBuiltin(c) {
+					continue
+				}
 				call := x.(ssa.CallInstruction).Common()
 				target := call.StaticCallee()
 				if target != nil && e.intrinsic != nil {
@@ -71,11 +93,17 @@ func (e *emitter) planMemory() {
 		fail(e.root, nil, "SharedMemory needs an ordinary scalar setup")
 	}
 	for v, id := range e.fields {
+		if m := e.tables[id]; m != nil && m.targets == nil {
+			switch v.(type) {
+			case *ssa.MakeMap, *ssa.Alloc, *ssa.UnOp:
+				continue
+			}
+		}
 		a, ok := v.(*ssa.Alloc)
 		t := e.types[id]
 		array, backing := t.(*types.Array)
 		if !ok || !a.Heap || !(scalar(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t)) {
-			fail(e.root, nil, "SharedMemory needs captured scalars, scalar arrays, Mutex or WaitGroup")
+			fail(e.root, nil, "SharedMemory needs captured scalars, scalar arrays, scalar maps, Mutex or WaitGroup")
 		}
 	}
 	words := map[memoryWord]int{}
@@ -94,7 +122,7 @@ func (e *emitter) planMemory() {
 			case *ssa.Store:
 				addr = x.Addr
 			case *ssa.Call, *ssa.Defer:
-				if b.mutex[ins] != nil || b.wait[ins] != nil {
+				if b.tables[ins] != nil || b.mutex[ins] != nil || b.wait[ins] != nil {
 					continue
 				}
 				if c, ok := ins.(*ssa.Call); ok && (b.results[c] != nil || b.index[c] || b.actorMethod(c, "Step") || b.actorMethod(c, "Choose")) {
@@ -127,10 +155,16 @@ func (e *emitter) planMemory() {
 // the actor loaded a different descriptor or passed it to a helper.
 type memoryWord struct {
 	header *viewCell
+	table  *ssa.Alloc
 	cell   scalarCell
 }
 
 func (e *emitter) memoryAddress(b *body, addr ssa.Value) (memoryWord, bool) {
+	// Aliased maps share entries, but their variables are distinct
+	// words. Report the loaded cell even though its binding is static.
+	if cell := b.mapHeaders[addr]; cell != nil {
+		return memoryWord{table: cell}, true
+	}
 	if id, ok := b.captures[addr]; ok && scalar(e.types[id]) {
 		return memoryWord{cell: scalarCell{field: id}}, true
 	}

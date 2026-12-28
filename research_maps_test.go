@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -40,4 +41,45 @@ func TestFixedExercise(t *testing.T) {
 	checkFixedGraph(t, dir, pkg.Func("exercise"), 7, 7, 2, 2)
 	guardBoundary(t, map[string]string{})
 	studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestCompiledExercise$", ".")
+}
+
+func TestFixedSharedMaps(t *testing.T) {
+	const dir = "internal/ssac/testdata/maps"
+	pkg := studyPackage(t, dir)
+	for _, tc := range []struct {
+		name                     string
+		states, steps, runs, all int
+	}{
+		{"Alias", 21, 22, 2, 2},
+		{"Merge", 30, 57, 29, 90},
+		{"Range", 13, 13, 3, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := pkg.Func(tc.name)
+			a, err := analyze(fn, ModelConfig{SharedMemory: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, err := emitFixed(fn, &a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return cfg.Compile(%s)}\n", fn.Name())
+			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+		})
+	}
+	for _, name := range []string{"Borrow", "LocalRange"} {
+		t.Run(name, func(t *testing.T) {
+			fn := pkg.Func(name)
+			a, err := analyze(fn, ModelConfig{SharedMemory: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := emitFixed(fn, &a); err == nil || !strings.Contains(err.Error(), "maps.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+	guardBoundary(t, map[string]string{})
+	studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestSharedMaps$", ".")
 }

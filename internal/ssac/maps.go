@@ -119,7 +119,11 @@ func (e *emitter) planTables(b *body) {
 		case *ssa.UnOp:
 			if t := refs[x.X]; t != nil && x.Op == token.MUL {
 				refs[x] = t
-				b.omit[x] = true
+				if e.sharedMemory && b.end != 0 {
+					b.tables[x] = t
+				} else {
+					b.omit[x] = true
+				}
 				continue
 			}
 		case *ssa.ChangeType:
@@ -188,7 +192,7 @@ func (e *emitter) planTables(b *body) {
 // planTables rejects any assignment to the captured map variable.
 // For an entry, prove separately that both reads see the setup value.
 func (p *expansion) fixedMapOperand(read ssa.Instruction) bool {
-	if len(p.e.tables) == 0 || p.end == 0 {
+	if len(p.e.tables) == 0 || p.end == 0 || p.e.sharedMemory {
 		return false
 	}
 	switch x := read.(type) {

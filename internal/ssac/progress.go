@@ -42,6 +42,16 @@ func (s *setup) registration(x *ssa.Call, v ssa.Value) *body {
 				fail(fn, x, "capture is not a setup allocation")
 			}
 			b.captures[b.fn.FreeVars[i]] = id
+			if e.sharedMemory && e.tables[id] != nil {
+				a, ok := v.(*ssa.Alloc)
+				if !ok || !a.Heap {
+					fail(fn, x, "SharedMemory needs a captured map variable")
+				}
+				if b.mapHeaders == nil {
+					b.mapHeaders = make(map[ssa.Value]*ssa.Alloc)
+				}
+				b.mapHeaders[b.fn.FreeVars[i]] = a
+			}
 		}
 	case *ssa.Function:
 		b.fn = c
