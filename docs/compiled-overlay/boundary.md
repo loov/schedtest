@@ -308,6 +308,22 @@ park before recovery, and a bounds error that escapes after the
 recovering helper has returned. All three use the original tests
 with both old runners disabled.
 
+At `62e0adbe` all 106 guarded invocations passed, including 55
+successes, 39 expected violations and 12 expected rejections. All
+seven reference selections kept their original results. The binary
+took 167,651,355 bytes with 1,335 registrations, including 20 shared
+memory variants. Each [registration file](../../boundary_build.go)
+uses a name like `zz_schedtest_machine386_test.go`. Go would treat
+a bare `_386` suffix as an architecture constraint and silently omit
+that setup on amd64. The [selection test](../../boundary_build_test.go)
+checks the filenames on amd64 and 386.
+
+The [predicate checks](../../internal/ssac/testdata/progress/readonly_test.go)
+report a captured scalar write or a condition operation when evaluation
+reaches it. A script can leave the predicate unused or follow a read-only
+branch. TestScriptRejectsInvalidPredicates also checks duplicate names
+during compilation.
+
 ### Shared memory
 
 Inside `RunTest`, pass `st.ModelConfig{SharedMemory: true}` to
@@ -332,6 +348,8 @@ Two writers lose an increment on 84 of 140 schedules. Both store the
 same value, so replay uses the access at the saved program counter
 to identify the overwritten read. Two [overlapping slices](../../internal/ssac/testdata/boundary/memory_test.go)
 identify the same element by backing array and absolute offset.
+Replay also records synchronization edges from mutex releases and
+wait group completions so the causal history includes those steps.
 The mutex-protected increments match over 50 states, 68 steps and
 20 exhaustive schedules.
 
@@ -442,8 +460,14 @@ For [constant panics](../../internal/ssac/testdata/boundary/native_panic_test.go
 the generated registration records the typed operand. Native replay
 checks the origin and compares the recovered value including its Go
 type. Two distinct types can print the same message. The operand
-must be a boolean, string or integer. Aliases and method-free,
+can be a boolean, string or integer. Aliases and method-free,
 nongeneric types declared at package scope in the test package work.
+For a constant nil interface, the registration records a separate
+flag. Replay requires a non-nil `*runtime.PanicNilError` from the
+actor. A typed nil pointer can print the same message. The
+[setting test](../../internal/ssac/testdata/boundary/panicnil_test.go)
+changes `GODEBUG` after compilation and checks that compilation,
+search and replay reject `panicnil=1` until the setting is restored.
 Native replay rejects dynamic values, competing panic sites and
 potential runtime faults that could obscure which panic ran.
 

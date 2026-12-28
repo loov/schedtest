@@ -1,6 +1,14 @@
 # Implementation plan for one compiled SSA backend
 
-**A compiled helper can recover and return a named boolean.**
+**The compiled backend builds [194 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
+and 18 case setups.** The [guarded package](boundary.md#progress-coverage-and-scripts)
+passes 106 selections with both legacy runners disabled. The new
+[replay checks](baseline.md#unmatched-searches) show why changing
+the schedule format needs a migration decision. Removing steps can
+turn cancellation into delivery or leave a successful replay unfinished.
+
+A compiled helper can recover and return a named boolean or expose a
+[recovered scalar](calls.md#reading-a-recovered-value) to its caller.
 The [original recovery tests](../../internal/modeltest/recover_test.go)
 now run with the interpreter and generated plans disabled. A callback
 can release its mutex while panicking, a deferred lock can block
@@ -42,8 +50,9 @@ and [release checklist](#release-checklist) govern removal of the old code.
 
 Today [`RunTest`](boundary.md) supports `Check`, `Compile` and their case
 variants for capture-free setups in the test package. The configuration
-may select `ModelOptimized`, `ModelReference` or `ModelCompare` with
-all other fields left at zero. The compiler handles fixed
+may select `ModelOptimized`, `ModelReference` or `ModelCompare`.
+Some single-parameter setups also support
+[`SharedMemory`](boundary.md#shared-memory). Leave other fields at zero. The compiler handles fixed
 groups, bounded loops, some closures and deferred calls, selected
 channel, mutex and atomic operations, progress checks and scripts. The child
 reports unsupported code. Other configurations, linearizability
@@ -123,10 +132,10 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, 93 guarded invocations and seven separate reference runs | Match both lost-update rows under shared memory scheduling |
-| [Calls](calls.md#explicit-caller-frames) | Shared recursive frames, suspended defers, boolean recovery and scalar panic replacement | Read a recovered scalar payload and keep its dynamic type |
-| [Scripts](boundary.md#progress-coverage-and-scripts) | Named choices, replay and the original entry-label test in all three modes | Check dynamic option tables |
-| [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, shortest differences for three channel programs and the row buffer | Resolve unmatched schedules in D and collect paired timings on an idle machine |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, 106 guarded invocations and seven reference runs, including lost updates | Check shared memory with dynamic indices and mutable slice headers |
+| [Calls](calls.md#explicit-caller-frames) | Recovered scalars, nil interfaces, checked recovery and conditional actor cleanup | Support repeated registrations and reading runtime error values |
+| [Scripts](boundary.md#progress-coverage-and-scripts) | Dynamic choice tables, replay and checks on executed predicate operations | Compile TestNamedScript with input-dependent actor registration, spawn and timers |
+| [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, terminal outcomes and replay differences for channels and the row buffer | Decide how to handle saved schedules before matching paths and timing on an idle machine |
 
 The inventory and continuation work meet in A. The following checks
 describe the intended scope of each change.
@@ -220,17 +229,15 @@ describe the intended scope of each change.
    The helper `safely` in [TestRecover](../../internal/modeltest/recover_test.go)
    now reports a panicking callback to its caller. Both compiled
    layouts handle nested recovery and a deferred mutex acquisition
-   on either side of recovery. [Panic replacement](control.md#panic-replay) currently
-   covers a deferred scalar constant panic in an actor.
-
-   Next handle the actor-local `any` cell captured by the deferred
-   closure in `TestRecoverValue`. Preserve the scalar and its dynamic
-   type through unwinding. Check equality and the type assertion
-   after resuming the caller, including a named type with the same
-   underlying value. Combine that with a deferred lock and replacement
-   in `TestRecoverRepanic`.
-   Conditional and repeated registrations still need a representation
-   for the pending calls on each path.
+   on either side of recovery. [Panic replacement](control.md#panic-replay)
+   covers a deferred scalar constant in actors and selected helpers.
+   `TestRecoverValue` and `TestRecoverRepanic` check a recovered
+   payload across a closure boundary, including replacement before
+   a deferred lock can block. The [payload tests](../../research_payload_test.go)
+   check type identity, zero values and a nil interface. An actor can
+   keep distinct defer stacks on the way to its final pause. Repeated
+   registrations, general conditional stacks and access to recovered
+   error values still need support.
 3. **Add snapshot-owned storage.** Start with a captured scalar that
    escapes a helper. Give references allocation identity and offset.
    Keep the visited key immutable and comparable. Start with a full-copy
@@ -337,9 +344,11 @@ Run D1 and D2 on existing typed layouts first. D3 and D4 need references
 and resumable callbacks. Each step must retain the ordinary schedule
 when fine-grained scheduling is disabled.
 
-1. **Memory and synchronization.** Insert `SharedMemory` scheduling
-   points at eligible modeled heap reads and writes, including aliases
-   inside helpers. Keep stack accesses local. Cover arrays of locks,
+1. **Memory and synchronization.** The [compiled memory tests](boundary.md#shared-memory)
+   cover captured scalars, helper aliases and constant indices into
+   overlapping slices, including synchronization history. Extend
+   scheduling to dynamic indices and mutable descriptors. Keep stack
+   accesses local. Cover arrays of locks,
    `RWMutex.RLocker`, `sync.Locker` dispatch, condition release and
    reacquisition, `Once` variants, wait-group reuse and atomic pointers
    and values. Compare [`randomLocks`](../../internal/modeltest/random_test.go)
@@ -428,10 +437,14 @@ supported settings separately from matched settings.
 | JobResult, QueuedResult and Stream | Resolve [close, queue registration and handoff differences](groups.md#channel-scheduling-differences) before comparing speed. Preserve the existing plan traces and explicitly account for each different choice |
 | Row buffer | Compile [`transferSSA`](../../examples/rowbuffer/ssa_test.go) through `NewBuffer`, loops, nested arrays, conditions and deferred unlock. Reproduce [1,388 states including entry and 4,332 steps](results.md#row-buffer-scheduling) with the adjusted plan. The saved plan has 776 and 2,350. Add cancellation and timeout for `Interruptible` |
 
-For a different schedule, first test whether the extra steps change
-observable outcomes. Preserve both traces as fixtures. Either establish a
-checked mapping that preserves choices and replay, or explicitly support
-the required scheduling policy in the same compiler. A faster search
+The [outcome checks](baseline.md#can-saved-channel-schedules-be-shortened)
+preserve both traces. The channel examples agree on terminal values,
+but removing steps cannot translate 38 QueuedResult and 104 Stream
+schedules while preserving the result. Transfer also has 31,125,216
+complete saved schedules that replay as incomplete model prefixes.
+A compatible replay requires a checked mapping that preserves choices
+or explicit support for the required scheduling policy in the same
+compiler. A faster search
 over fewer paths cannot close a performance gate.
 
 * Follow the [paired timing procedure](../compiled-overlay.md#5-retire-both-backends).

@@ -163,6 +163,13 @@ deferred constant panic can replace either exit, even with a
 deferred unlock before the recovery registration. The compiler
 charges each result input to the expansion budget.
 
+A nil interface passed to `panic` raises a non-nil
+`*runtime.PanicNilError`. The caller can test the success bit of a
+comma-ok assertion to `error` or `runtime.Error`. Both assertions
+succeed for this panic and modeled runtime faults. Neither succeeds
+for a method-free scalar or a normal return. A typed nil pointer and
+the value returned by an error assertion still need separate handling.
+
 Mutating the cell elsewhere, reading it before the call, inspecting
 a runtime error's text and general conditional registrations still
 need support.

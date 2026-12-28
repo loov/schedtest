@@ -63,6 +63,18 @@ but merge before either lock in the model. The [adjusted plan](results.md#row-bu
 accounts for all 4,332 steps. It remains a test adapter. Do not compare
 the speed of the 2,350-step saved plan with that search.
 
+The [Transfer replay check](../../internal/ssac/testdata/fixed/rowbuffer.txt)
+counts suffixes of each state and intersects the two schedule graphs.
+Of 134,653,632 complete plan schedules, 31,125,216 run successfully
+as incomplete model prefixes. None complete on both machines. The
+model has 20,413,229,920 complete schedules. Replaying
+`0,0,0,1,1,1,2,0,1,2,2,3` on the model leaves both writers unfinished.
+Adding the four actor entries and releasing the last lock immediately
+gives `0,1,2,3,0,0,0,1,1,1,2,0,1,2,2,2,3`, which delivers the expected
+rows. A separate delivery predicate checks the model against the
+adjusted plan throughout all 1,388 states. This mapping only covers
+Transfer.
+
 ### Can saved channel schedules be shortened?
 
 The [terminal walk](../../internal/ssac/testdata/baseline/outcomes.go)

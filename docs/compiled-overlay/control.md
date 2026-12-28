@@ -138,8 +138,12 @@ compare the final type, location and path across two deferred atomic
 stores. They also check recovery on either side of the replacement.
 [Scalar payloads](calls.md#reading-a-recovered-value) can also reach
 a caller through a captured cell after replacement in a helper.
-Dynamic replacements, `panic(nil)` and other implicit runtime faults
-remain open.
+A [deferred check](../../research_expectpanic_test.go) can compare
+`recover()` directly with nil and panic with a scalar constant when
+the comparison succeeds. A missing-panic check in a helper must be
+the first registration so it runs last. The [nil panic](calls.md#reading-a-recovered-value)
+itself carries a runtime error. Dynamic replacements and additional
+implicit runtime faults remain open.
 
 ## Search cost
 

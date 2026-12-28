@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**183 of 997** setups that passed default model analysis on linux/amd64.
+**194 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 174 |
+| internal/modeltest | 1,110 | 983 | 185 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -526,7 +526,18 @@ total to 183 builds. TestRecover, TestRecoverAfterPark and
 TestUnrecoveredRuntimeError all built individually and ran in the
 guarded package. The survey retained every previous build, including
 all 18 case setups. Of the 997 ordinary setups that passed analysis,
-814 still failed emission. See [the reproduction steps](implementation.md#verification-during-implementation)
+814 still failed emission.
+
+At `62e0adbe`, 194 ordinary and 18 case setups built. The 11 new
+ordinary sites cover three Go behavior cases, TestRecoverValue,
+TestRecoverNested, TestRecoverRepanic, two TestLegacyPanicNil setups
+and three [predicate checks](boundary.md#progress-coverage-and-scripts).
+All 1,124 ordinary sites and 173 case sites were present. The survey
+built the first 190 ordinary and 18 case setups in shards, then
+repeated emission for all sites and built the new predicate and
+checked recovery cases individually. No previously successful site
+left the build set. Of the 997 ordinary setups that passed analysis,
+803 still failed emission. See [the reproduction steps](implementation.md#verification-during-implementation)
 to compare individual sites and test outcomes.
 
 ```sh
