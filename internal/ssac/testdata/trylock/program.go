@@ -323,3 +323,48 @@ func ReaderCondition(s *st.Scenario) {
 		}
 	})
 }
+
+// A writer may have reserved the internal mutex without having
+// acquired the write lock. Readers can still enter in that interval.
+func TryShared(s *st.Scenario) {
+	var rw sync.RWMutex
+	var n int
+	s.Go("hold", func(*st.Actor) {
+		rw.Lock()
+		n++
+		rw.Unlock()
+	})
+	s.Go("try", func(*st.Actor) {
+		if rw.TryRLock() {
+			defer rw.RUnlock()
+			if n > 1 {
+				panic("invalid read")
+			}
+		} else if rw.TryLock() {
+			n++
+			rw.Unlock()
+		}
+	})
+	s.Invariant(func() bool { return n <= 2 })
+}
+
+// Even a failed write attempt needs to release its reservation
+// while an overlapping reader keeps the writer out.
+func TryWhileRead(s *st.Scenario) {
+	var rw sync.RWMutex
+	var n int
+	s.Go("read", func(*st.Actor) {
+		rw.RLock()
+		before := n
+		if before != n {
+			panic("changed under read lock")
+		}
+		rw.RUnlock()
+	})
+	s.Go("write", func(*st.Actor) {
+		if rw.TryLock() {
+			defer rw.Unlock()
+			n++
+		}
+	})
+}

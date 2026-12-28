@@ -244,9 +244,6 @@ func (e *emitter) planMemory() {
 				}
 				addr = x.Addr
 			case *ssa.Call, *ssa.Defer:
-				if op := b.mutex[ins]; op != nil && op.try && op.mode != plainLock {
-					fail(b.fn, ins, "SharedMemory needs a plain mutex for try-locks")
-				}
 				if b.cond[ins] != nil || b.atomic[ins] != nil || b.builtins[ins] != nil || b.assertions[ins] != nil || b.timer[ins] != nil || b.tables[ins] != nil || b.mutex[ins] != nil || b.wait[ins] != nil {
 					continue
 				}
@@ -392,10 +389,20 @@ func (e *emitter) memorySyncs() {
 			}
 			if op != nil && !op.release {
 				e.line("case %d:", g.pc)
-				if op.try {
-					// Trying a held mutex never acquires it. With try-locks,
-					// the release after a successful attempt runs separately.
-					e.line(`if !s.W%[1]d && next.W%[1]d{note(%[1]d,"lock")}`, op.field)
+				if e.locks.TryLocks {
+					// Acquisitions and releases now run separately. A failed
+					// attempt or an internal writer reservation changes no
+					// ownership, even if a different actor holds the lock.
+					switch op.mode {
+					case plainLock:
+						e.line(`if !s.W%[1]d && next.W%[1]d{note(%[1]d,"lock")}`, op.field)
+					case readLock:
+						e.line(`if next.W%[1]d.readers>s.W%[1]d.readers{note(%[1]d,"rlock")}`, op.field)
+					case writeLock:
+						e.line(`if s.W%[1]d.writer>=0 && next.W%[1]d.writer<0{note(%[1]d,"lock")}`, op.field)
+					default:
+						fail(b.fn, g.at, "unsupported shared lock mode")
+					}
 					continue
 				}
 				switch op.mode {
