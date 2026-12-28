@@ -91,3 +91,60 @@ func TestCount(t *testing.T) {
 	t.Setenv("SCHEDTEST_SSA_CACHE", "off")
 	run("BX5", false, "-tags=extra")
 }
+
+// The host has no import of dep. Restaging the same variant must hit
+// the cache, but a change to dep must rebuild the modeled machine.
+func TestVariantCache(t *testing.T) {
+	dir := docModule(t)
+	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
+	write := func(name, src string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "dep"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write("dep/value.go", "package dep\nconst Value=3\n")
+	write("count.go", "package example\nfunc count() int {return 2}\n")
+	write("example_test.go", `package example
+import (
+    "os"
+    "strconv"
+    "testing"
+    st "github.com/loov/schedtest"
+)
+func setup(s *st.Scenario) {
+    s.Go("actor",func(a *st.Actor){ a.Choose("pick",count()) })
+}
+func three() int {return 3}
+func TestVariant(t *testing.T){
+    cfg:=st.ModelConfig{Overlay:map[string][]byte{"count.go":[]byte(os.Getenv("SOURCE"))}}
+    alt:=st.ModelConfig{Replace:map[string]string{"example.count":"three"}}
+    configs:=[]st.ModelConfig{cfg,alt}
+    if os.Getenv("REVERSE")=="1"{configs=[]st.ModelConfig{alt,cfg,alt}}
+    st.RunTestWithVariants(t,configs,func(t *testing.T){
+        if got:=cfg.Check(t,setup,st.Options{});strconv.Itoa(got.Runs)!=os.Getenv("WANT"){t.Fatal(got)}
+        if got:=alt.Check(t,setup,st.Options{});got.Runs!=3{t.Fatal(got)}
+    })
+}
+`)
+	run := func(delta, want string, hit bool) {
+		t.Helper()
+		t.Setenv("SOURCE", "package example\nimport \"doccheck/dep\"\nfunc count() int {return dep.Value+"+delta+"}\n")
+		t.Setenv("WANT", want)
+		out, err := goTest(dir, "-trimpath", "-v", ".")
+		if err != nil || strings.Contains(out, "schedtest: reusing compiled tests") != hit || strings.Contains(out, "schedtest: building compiled tests") == hit {
+			t.Fatalf("want %s, hit %v: %v\n%s", want, hit, err, out)
+		}
+	}
+	run("1", "4", false)
+	t.Setenv("REVERSE", "1")
+	run("1", "4", true)
+	run("2", "5", false)
+	run("1", "4", true)
+	write("dep/value.go", "package dep\nconst Value=5\n")
+	run("1", "6", false)
+	run("1", "6", true)
+}

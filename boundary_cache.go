@@ -19,13 +19,6 @@ type boundaryCache struct {
 }
 
 func lookupBoundary(ctx context.Context, sources sourceVariants) boundaryCache {
-	// An overlay can import packages absent from both host build
-	// graphs. Keep such binaries in this process only.
-	for _, v := range sources {
-		if len(v.config.Overlay) > 0 {
-			return boundaryCache{}
-		}
-	}
 	dir := os.Getenv("SCHEDTEST_SSA_CACHE")
 	switch dir {
 	case "off":
@@ -48,7 +41,14 @@ func lookupBoundary(ctx context.Context, sources sourceVariants) boundaryCache {
 	if err != nil || !info.IsDir() || runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
 		return boundaryCache{}
 	}
-	key, err := (gosource.Build{Context: ctx}).TestInputs(startDir, boundaryTag)
+	// A model-only edit can import packages absent from the host.
+	var variants []map[string][]byte
+	for _, v := range sources {
+		if len(v.config.Overlay) > 0 {
+			variants = append(variants, v.config.Overlay)
+		}
+	}
+	key, err := (gosource.Build{Context: ctx}).TestInputs(startDir, boundaryTag, variants...)
 	if err != nil {
 		return boundaryCache{}
 	}
