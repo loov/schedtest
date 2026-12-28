@@ -90,22 +90,10 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 	if err != nil {
 		return machine, err
 	}
-	root := pkg.Func(name)
-	if root != nil {
-		// A source overlay can move or replace a declaration.
-		if pos := pkg.Prog.Fset.Position(root.Pos()); pos.Filename != source || pos.Line != line {
-			root = nil
-		}
-	}
+	var root *ssa.Function
 	arity := reflect.TypeOf(scenario).NumIn()
 	if compiled != nil {
-		root = nil
-		visitScenarios(pkg, func(fn *ssa.Function) {
-			pos := pkg.Prog.Fset.PositionFor(fn.Pos(), false)
-			if pos.Filename == source && pos.Offset == compiled.offset {
-				root = fn
-			}
-		})
+		root = scenarioAt(pkg, source, compiled.offset)
 	} else if strings.Contains(name, ".") {
 		root = inline(pkg, source, line, arity)
 		for file := range cfg.Overlay {
@@ -119,6 +107,11 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 			if !sameLiteral(root, inline(original, source, line, arity)) {
 				root = nil
 			}
+		}
+	} else if fn := pkg.Func(name); fn != nil {
+		// A source overlay can move or replace a declaration.
+		if pos := pkg.Prog.Fset.Position(fn.Pos()); pos.Filename == source && pos.Line == line {
+			root = fn
 		}
 	}
 	// A named declaration can stay on the same line while losing or
@@ -244,7 +237,11 @@ func scenarioPackage(source string, overlay map[string][]byte) (*ssa.Package, st
 		load, _ = packages.LoadOrStore(key, sync.OnceValues(func() (*ssa.Package, error) {
 			pkg, err := loadPackage(meta, paths)
 			if err == nil {
-				programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
+				cache := newScopes(pkg.Prog)
+				if compiledSetup != nil {
+					cache.offsets = scenarioOffsets(pkg)
+				}
+				programScopes.Store(pkg.Prog, cache)
 			}
 			return pkg, err
 		}))
@@ -321,6 +318,42 @@ func sameLiteral(a, b *ssa.Function) bool {
 type literalSite struct {
 	source      string
 	line, arity int
+}
+
+type scenarioOffset struct {
+	file   string
+	offset int
+}
+
+func offsetOf(fn *ssa.Function) scenarioOffset {
+	pos := fn.Prog.Fset.PositionFor(fn.Pos(), false)
+	return scenarioOffset{pos.Filename, pos.Offset}
+}
+
+func scenarioOffsets(pkg *ssa.Package) map[scenarioOffset]*ssa.Function {
+	index := make(map[scenarioOffset]*ssa.Function)
+	visitScenarios(pkg, func(fn *ssa.Function) {
+		index[offsetOf(fn)] = fn
+	})
+	return index
+}
+
+// Only the unedited package lives in the process cache. A fresh overlay
+// has its own SSA identities and can move a setup within the file.
+func scenarioAt(pkg *ssa.Package, source string, offset int) *ssa.Function {
+	key := scenarioOffset{source, offset}
+	if shared, ok := programScopes.Load(pkg.Prog); ok {
+		if index := shared.(*scopes).offsets; index != nil {
+			return index[key]
+		}
+	}
+	var root *ssa.Function
+	visitScenarios(pkg, func(fn *ssa.Function) {
+		if offsetOf(fn) == key {
+			root = fn
+		}
+	})
+	return root
 }
 
 // inline finds a scenario literal by file, line and arity. A nil entry

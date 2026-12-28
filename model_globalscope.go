@@ -93,6 +93,7 @@ type initScope struct {
 // scopes holds the initScopes of one program. They depend only on its
 // source, so every analysis of the program can share them.
 type scopes struct {
+	offsets    map[scenarioOffset]*ssa.Function
 	literals   sync.Once
 	inline     map[literalSite]*ssa.Function
 	mu         sync.Mutex
