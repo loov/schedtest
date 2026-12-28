@@ -397,3 +397,30 @@ func TestObjectAt(t *testing.T) {
 		}
 	}
 }
+
+// TestResumeAllocations replays a normal actor step. No timer or
+// propagation iterator should need to capture the choice on this path.
+func TestResumeAllocations(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		s.Go("actor", func(a *Actor) { a.Step("pause") })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	label, n := m.Offer(m.Initial, 0)
+	if n != 1 {
+		t.Fatal(label, n)
+	}
+	c := Choice{Actor: 0, Label: label}
+	next := m.Resume(m.Initial, c)
+	if next == m.Initial {
+		t.Fatal("actor did not advance")
+	}
+	if allocs := testing.AllocsPerRun(25, func() {
+		if m.Resume(m.Initial, c) != next {
+			t.Fatal("unstable replay")
+		}
+	}); allocs != 0 {
+		t.Fatalf("warm Resume allocated %g times", allocs)
+	}
+}

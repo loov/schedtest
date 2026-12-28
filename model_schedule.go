@@ -307,6 +307,18 @@ func (s *image) clockWork(id int) (string, iter.Seq[int64]) {
 	return "", nil
 }
 
+// Keep the iterator captures off the ordinary actor path. Capturing
+// the Resume choice here would allocate it on every step.
+func clockChoice(choices iter.Seq[int64], variant int) int64 {
+	for handle := range choices {
+		if variant == 0 {
+			return handle
+		}
+		variant--
+	}
+	return 0
+}
+
 // offer returns the actor's current gate and the number of enabled choices.
 func (s *image) offer(id int) (string, int) {
 	if name, work := s.clockWork(id); work != nil {
@@ -400,16 +412,11 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 		s.now += int64(c.Delay)
 		dispatch = -1
 	} else if _, choices := s.clockWork(c.Actor); choices != nil {
-		for a := range choices {
-			if c.Variant == 0 {
-				if s.propagationActor(c.Actor) {
-					root = a
-				} else {
-					dispatch = a
-				}
-				break
-			}
-			c.Variant--
+		handle := clockChoice(choices, c.Variant)
+		if s.propagationActor(c.Actor) {
+			root = handle
+		} else {
+			dispatch = handle
 		}
 	} else {
 		t := &s.actors[c.Actor]
