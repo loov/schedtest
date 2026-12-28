@@ -37,6 +37,14 @@ func TestStudySignal(t *testing.T) {
 	studySavedTests(t, dir, "signal_sched_test.go", "signal_checks.txt")
 }
 
+func TestStudyLedger(t *testing.T) {
+	const dir = "examples/ledger"
+	pkg := studyPackage(t, dir)
+	checkFixedGraph(t, dir, pkg.Func("Payments"), 40, 68, 31, 80)
+	checkFixedGraph(t, dir, pkg.Func("Declined"), 3, 3, 2, 2)
+	studySavedTests(t, dir, "ledger_sched_test.go", "ledger_checks.txt")
+}
+
 func TestStudyMailbox(t *testing.T) {
 	const dir = "examples/mailbox"
 	pkg := studyPackage(t, dir)

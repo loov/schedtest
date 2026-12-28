@@ -426,13 +426,15 @@ when fine-grained scheduling is disabled.
    profiles. Preserve callback cleanup and parallelism. Document that
    package initialization, `TestMain` and code outside the callback can
    run in both processes.
-2. **Port all nine directories with generated test files.** The
+2. **All nine example directories now run without generated test files.** The
    [race](../../examples/race/race_test.go) and [indexed](../../examples/indexed/indexed_test.go)
    tests and benchmarks now run compiled searches without generated
    files. [Historical comparisons](../../research_baseline_test.go)
    load their saved plans only in test overlays. The [warehouse](../../examples/counter/counter_test.go)
    compares the stock after every native and compiled step on all
-   70 recount schedules, including actor entry. Port `ledger` for atomic methods.
+   70 recount schedules, including actor entry. The [ledger](../../examples/ledger/ledger_sched_test.go)
+   checks deferred audits on both return paths and all three receipt
+   splits across 80 schedules.
    The [barrier](../../examples/barrier/pool_sched_test.go) and
    [signal](../../examples/signal/signal_sched_test.go) examples call
    their original constructors and methods. Their graph tests compare
@@ -444,8 +446,7 @@ when fine-grained scheduling is disabled.
    buffering and cancellation. Its [old plan](../../internal/ssac/testdata/baseline/selectcase_plan.txt)
    loads only in historical comparisons. The [row buffer](results.md#row-buffer-scheduling)
    now runs both transfer setups and the interruptible benchmark in a
-   compiled child. For each directory, run the
-   tests without its generated file and record new model witnesses. Supply equivalents for [state encoders
+   compiled child. Supply equivalents for [state encoders
    and native wrappers](../schedgen.md#state-encoders) used outside the
    examples.
 3. **Review the [migration table](boundary.md#moving-tests-to-runtest)

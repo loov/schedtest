@@ -37,23 +37,22 @@ or cancellation. The test compiles the package in a temporary directory.
 The [scenarios](selectcase/selectcase_sched_test.go) need no generation
 directives or checked-in plan.
 
-## Explore generated plans
+## Explore compiled schedules
 
-The examples below include a `schedtest_gen_test.go` that `go generate`
-writes from [directives](../docs/schedgen.md). Start with the linked
-source files. The generated plans are checked in, so you can run these
-tests straight away.
+Run these examples with `go test`. The first selected test or benchmark
+builds the compiled child. The package keeps its scenarios in ordinary
+Go files. See [how to use RunTest and RunBenchmark](../docs/compiled-overlay/boundary.md).
 
 | Example | What it shows |
 | --- | --- |
-| [race](race/race_sched_test.go) | Request handlers losing page hits, explored by all three runners |
-| [counter](counter/counter_sched_test.go) | Warehouse returns keeping a local stock count across an inspection, and a machine built by hand |
-| [ledger](ledger/ledger_sched_test.go) | An existing method called as one atomic step |
+| [race](race/race_sched_test.go) | Request handlers losing page hits and replaying the failure |
+| [counter](counter/counter_sched_test.go) | Comparing native and compiled stock counts across an inspection |
+| [ledger](ledger/ledger_sched_test.go) | An account selected by index, a deferred audit and a receipt issued after a pause |
 | [barrier](barrier/pool_sched_test.go) | A worker pool and a reporter, using a wait group, a reader-writer lock, Once and atomics |
 | [mailbox](mailbox/mailbox_sched_test.go) | A one-shot job result with waiters, a missing Set and retried Sets on a timer |
 | [signal](signal/signal_sched_test.go) | A result handed to one waiter with Cond.Signal, which may run before anyone waits |
 | [indexed](indexed/indexed_sched_test.go) | A latency histogram with 4,097 buckets, measuring the cost of small writes to a large state |
-| [rowbuffer](rowbuffer/) | A bounded buffer with cancellation and timeouts on the generated runner and its native replay |
+| [rowbuffer](rowbuffer/) | A bounded buffer with cancellation and timeout races, checked against native Go |
 
 Race, counter and indexed are test-only models with no
 production code. Ledger, barrier, mailbox, signal and rowbuffer test an ordinary

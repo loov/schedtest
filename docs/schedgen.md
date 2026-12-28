@@ -224,7 +224,7 @@ in `strconv.ErrRange` or `unicode.Is(unicode.Han, r)`, but cannot copy one
 that leads to data which code could change. It cannot print the address of
 a value either, since each copy of the world has its own. The compiler
 assumes the method may change any shared field. See
-[ledger](../examples/ledger/ledger_sched_test.go).
+[the saved ledger test](../internal/ssac/testdata/baseline/ledger_checks.txt).
 
 ### Combine actors
 

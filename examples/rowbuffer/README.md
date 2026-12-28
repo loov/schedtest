@@ -6,8 +6,8 @@ unread data.
 
 The [buffer](buffer.go) uses ordinary Go mutexes and condition variables.
 The [native test](buffer_test.go) runs the original methods. The
-[scheduling tests](buffer_sched_test.go) name those methods in two
-scenarios and compare three ways to explore them.
+[scheduling tests](buffer_sched_test.go) call the same methods in two
+compiled scenarios and compare copied and reversible searches.
 
 - `Transfer` must produce all three rows in order.
 - `Interruptible` can also stop after zero, one or two rows. The first
@@ -22,8 +22,8 @@ go test ./examples/rowbuffer -run '^$' -bench BenchmarkInterruptible -benchmem
 ```
 
 In `TestDeadlineRace`, writer 0 fills the ring while writer 1 has yet to
-start. Readers 2 and 3 need the missing column. The clock advances by
-1 ms, then actor 5 starts the timeout callback. At that point actor 4
+start. Readers 2 and 3 need the missing column. Actor 5 sleeps for 1 ms
+on the model clock and wakes at the lock. At that point actor 4
 can still acquire the lock first and cancel the transfer. The test replays
 both orders and checks that every waiter can exit.
 
