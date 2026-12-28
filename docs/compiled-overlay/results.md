@@ -385,6 +385,12 @@ third-party concurrent packages was measured.
 
 ### How many setups can use typed snapshots?
 
+At `5c1bfb11` the same survey built **239 of 1,011** analyzed setups.
+Two more tests load a condition's locker. Two more run waiters with
+an RWMutex or its reader locker. The [counter migration](../../examples/basic/counter_test.go)
+moved its literal from column 21 to column 11 on line 26. The setup
+body is unchanged and the new site builds. No earlier success was lost.
+
 The [fixed emitter survey](../../research_coverage_test.go) built
 **235 of 1,011** setups at `11a74648` that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
@@ -397,7 +403,7 @@ The fixed path has much narrower coverage.
 
 Before the example migrations the survey built 209 of 997 analyzed
 setups. The example population grew by 14 and its build count rose
-from 9 to 24. At `5692bef7` the total was 225. The latest run kept
+from 9 to 24. At `5692bef7` the total was 225. The run at `11a74648` kept
 every previous success and added ten setups in `internal/modeltest`.
 These include a [clock at actor entry](../../internal/modeltest/entry_test.go),
 [duration arithmetic](../../internal/modeltest/time_test.go) and a
@@ -641,6 +647,10 @@ SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
 ```
 
 ### How many setups with inputs can compile?
+
+The run at `5c1bfb11` built **23 of 169** analyzed setups. The extra
+case is [TestParkedReader](../../internal/modeltest/sync_test.go).
+It uses the input to select both an actor name and a lock operation.
 
 The [case input survey](../../research_coverage_test.go)
 found 174 closed, nonvariadic two-parameter setups at `11a74648`

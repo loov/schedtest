@@ -170,6 +170,12 @@ one compiled setup. Each subtest gets fresh state. For a single input
 use `CheckCase`, or build a machine with `CompileCase` to explore that
 input repeatedly.
 
+An [actor or group name](../../internal/ssac/testdata/caseinput/labels_test.go)
+can come from the case input. Each registration keeps the name it saw.
+A later case cannot change the earlier machine's script or replay sites.
+An empty name for the second actor becomes `actor1`. An empty group
+name gives its members names such as `[0]` and `[1]`.
+
 ```go
 package counter_test
 
@@ -489,9 +495,13 @@ and TestLastClock check duration units and differences at the end of
 the clock. TestModeledConversion accepts a time alias and rejects two
 conversions that would expose the underlying representation.
 
-All 131 guarded selections matched their expected outcomes, including
-40 violations, 13 rejections and two model limits. This run used
-1,352 registrations and a 212,830,494 byte binary.
+The [parked reader](../../internal/modeltest/sync_test.go) uses the case
+input as an actor name. Its four operations run with three verified
+reductions. The two [load-then-close tests](../../internal/modeltest/litmus_test.go)
+find the expected late start. All 134 guarded selections matched at
+`2db38bae`, including 42 violations, 13 rejections and two model limits.
+The binary had 1,383 registrations and occupied 236,813,448 bytes.
+The reference run checked 13 selections.
 
 The [predicate checks](../../internal/ssac/testdata/progress/readonly_test.go)
 report a captured scalar write or a condition operation when evaluation
@@ -522,9 +532,25 @@ keeps the original address even if a peer changes the index,
 reslices the variable or replaces its backing array. Replay uses
 the saved backing and offset to identify conflicting writes.
 A [captured map](maps.md#capacity-and-dependencies)
-also pauses on the variable load. An actor can use direct mutex, reader-writer lock and
-wait group operations. Movable backings and native
-replay of implicit memory steps remain open.
+also pauses on the variable load. An actor can use mutex, reader-writer
+lock and wait group operations. Movable backings and native replay of
+implicit memory steps remain open.
+
+A [captured Locker](../../internal/ssac/testdata/rwmutex/program.go)
+can refer to a mutex, the writer side of an RWMutex or its RLocker.
+A helper or deferred unlock uses the same slot. A shared read of
+the interface still takes a step. Under ordinary scheduling, a
+[condition](../../internal/ssac/testdata/mutex/condition.go) using an
+RWMutex locker wakes before it reacquires the lock. A writer can
+announce itself during that interval. Changing the locker or using
+an observable try-lock alongside the condition remains unsupported.
+
+[Channel variables](../../internal/ssac/testdata/selectcase/shared.go)
+and captured setup callbacks have their own read steps. A plain read
+can precede a close in one ordinary step. With shared memory the
+close gives other actors another chance to run after the read.
+The callback test compares all 406 schedules. A direct `Fatal` or
+`Fatalf` also preserves each write to its private variadic arguments.
 
 The [graph tests](../../research_memory_test.go) compare every prefix
 of [lostUpdate and TestProtectedMemory](../../internal/modeltest/memory_test.go).
@@ -538,7 +564,7 @@ The mutex-protected increments match over 50 states, 68 steps and
 20 exhaustive schedules.
 
 ```sh
-go test -count=1 -run '^TestStudy(SharedMemory.*|ProtectedMemory)$' .
+go test -count=1 -run '^TestStudy(SharedMemory.*|ProtectedMemory|Lockers|SharedChannels|AssertionWrites)$' .
 ```
 
 ### Reference mode

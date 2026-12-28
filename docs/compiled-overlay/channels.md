@@ -201,8 +201,12 @@ larger workloads before choosing a general storage policy.
 ## Limits
 
 The emitter accepts bounded channels of basic integers, booleans and
-`struct{}` with one fresh setup binding. [Recursive helpers](calls.md)
-can receive through a directional parameter bound to that channel.
+`struct{}`. Each `make` reserves one queue. Captured variables can
+share it through a single assignment during setup. [Aliases](../../research_channel_test.go)
+can be send-only or receive-only. Repeated setup helper calls with
+fresh channels keep distinct queues. A closure can capture a channel
+before its setup assignment. [Recursive helpers](calls.md) can receive
+through a directional parameter bound to that channel.
 One straight-line producer can perform all sends and then close the
 channel. On a channel with no sends, a single actor can also close
 after a plain mutex unlock or a scalar atomic operation. These rules
@@ -216,8 +220,16 @@ in a case body now reports a typed fault.
 Channel machines declare unknown access because a transfer can change
 another actor's offer without changing a buffer. Verify exercises
 the reductions conservatively. This gives no evidence for pruning
-independent channels. SharedMemory instrumentation, channel histories
-and general panic handling remain open. Measuring parity for channels
+independent channels.
+
+With `SharedMemory`, loading a captured channel variable introduces
+a read. The [deferred close tests](../../research_deferredclose_test.go)
+match the model over ten schedules with a single close, 53 with a
+generic producer and 47 with an atomic store before close. A read
+following a completed handoff can require a new pause before close.
+The [case input tests](../../internal/ssac/testdata/caseinput/channel_test.go)
+exercise a rendezvous and buffered sends in the compiled child.
+General channel histories and panic handling remain open. Measuring parity for channels
 still requires a plan with equivalent scheduling. With support for
 [actor assertions](mutexes.md#actor-assertions), the fixed emitter
 also runs all six schedules of the [delivery example](../../examples/channel/channel_test.go).

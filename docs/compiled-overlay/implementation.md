@@ -1,8 +1,8 @@
 # Implementation plan for one compiled SSA backend
 
-**The compiled backend builds [235 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
-and 22 case setups at `11a74648`.** The [guarded package](boundary.md#progress-coverage-and-scripts)
-passes 131 selections with both legacy runners disabled. The
+**The compiled backend builds [239 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
+and 23 case setups at `5c1bfb11`.** The [guarded package](boundary.md#progress-coverage-and-scripts)
+passes 134 selections with both legacy runners disabled. The
 [selectcase example](../../examples/selectcase/selectcase_test.go)
 runs through `RunTest` without a generated plan. Its three channel
 scenarios follow the interpreter's choice order.
@@ -136,7 +136,7 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, 131 guarded invocations and eleven reference runs, including lost updates | Exercise shared memory with synchronization in case inputs |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, 134 guarded invocations and thirteen reference runs, including lost updates | Exercise shared memory with synchronization in case inputs |
 | [Calls](calls.md#explicit-caller-frames) | Recovered scalars, nil interfaces, checked recovery and conditional actor cleanup | Support repeated registrations and reading runtime error values |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Dynamic choice tables, replay and checks on executed predicate operations | Compile TestNamedScript with input-dependent actor registration, spawn and timers |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, terminal outcomes and replay differences for channels and the row buffer | Time equivalent searches on an idle machine and report different workloads separately |
@@ -367,14 +367,19 @@ when fine-grained scheduling is disabled.
    arrays and overlapping slices, including synchronization history.
    Rebinding a slice leaves pending accesses on their original
    backing. Case inputs include values and immutable pointers. Keep stack
-   accesses local. Cover arrays of locks,
-   `RWMutex.RLocker`, `sync.Locker` dispatch, condition release and
-   reacquisition, `Once` variants, wait-group reuse and atomic pointers
-   and values. Compare [`randomLocks`](../../internal/modeltest/random_test.go)
-   and the plain-read close in [`TestLitmus`](../../internal/modeltest/litmus_test.go).
-   Include failed try-locks and changed condition lockers.
-2. **Channels.** Support changing channel identity, runtime nils,
-   directional aliases, pointer and aggregate payloads, competing closers,
+   accesses local. [Locker calls](../../research_rwmutex_test.go) include
+   direct and captured `sync.Locker` and `RWMutex.RLocker` receivers.
+   [Condition tests](../../research_mutex_test.go) cover read and write
+   reacquisition after notification. The guarded package now runs the
+   atomic and plain reads before close in [`TestLitmus`](../../internal/modeltest/litmus_test.go).
+   Cover arrays of locks, `Once` variants, wait-group reuse and atomic
+   pointers and values. Compare [`randomLocks`](../../internal/modeltest/random_test.go),
+   including failed try-locks. Test changing the condition locker
+   and shared-memory waits.
+2. **Channels.** Fixed [aliases](channels.md#limits) and directional
+   helper arguments share the original queue, including when a setup
+   loop creates multiple queues. Support changing channel identity,
+   runtime nils, pointer and aggregate payloads, competing closers,
    blocked sends, repeated selects, range and close faults. Preserve
    send evaluation, offer order, queue and handoff choices through
    restore. Use [the three channel graphs](groups.md#channel-scheduling-differences)

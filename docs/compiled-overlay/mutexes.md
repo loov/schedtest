@@ -71,13 +71,21 @@ memory scheduling points.
 
 ## Condition variables
 
-Each [condition](../../internal/ssac/condition.go) needs a known
-`sync.Mutex`. Setup can call `sync.NewCond` or assign the address
-of a mutex to a record field's `Cond.L` once. Two conditions can share
-a mutex. Each has its own set of waiting actor IDs. Wait adds the actor
-and releases the mutex in one step. The actor can resume only after
-notification and once the mutex is free. It reacquires the lock before
-continuing.
+Each [condition](../../internal/ssac/condition.go) needs a fixed
+locker. Setup can use `sync.NewCond` or assign a record field's
+`Cond.L` once. Two conditions can share a mutex. Each has its own
+set of waiting actor IDs. Wait adds the actor and releases the
+mutex in one step. With a plain mutex, the actor can resume once
+it has been notified and the mutex is free.
+
+With an RWMutex or its RLocker, the model runs the
+[Locker methods](../../internal/libmodel/locker.go) through an
+interface. A notification enables the `Cond.Wait` step. A separate
+`RWMutex.Lock` or `RWMutex.RLock` step reacquires the lock. A writer
+can announce itself while the readers are waiting to reacquire.
+The [compiled tests](../../research_mutex_test.go) match every prefix
+of 326 schedules with a writer and 318 with two waiting readers.
+A wait with the wrong side of an RWMutex held fails at compilation.
 
 Signal offers one variant per waiter in actor order. The set can
 change between reaching Signal and resuming it. With no waiters the
@@ -181,9 +189,16 @@ needs the first read lock released.
 
 The compiler tracks the minimum read depth on incoming paths. Each
 release must match a local acquisition or the single acquisition
-in setup. The current subset excludes RWMutex as a condition locker
-and symmetric lanes. Renumbering workers would also have to update
-announced writer IDs and reader ownership.
+in setup. Symmetric lanes remain open. Renumbering workers would
+also have to update announced writer IDs and reader ownership.
+
+An [immutable Locker](../../internal/ssac/testdata/rwmutex/program.go)
+can be captured from setup or created inside an actor. A call through
+a helper and a deferred unlock use the same underlying mutex.
+`SharedMemory` still schedules reads of captured interface variables.
+The reader and writer using a generic helper have ten ordinary
+schedules and 406 with captured lockers under shared memory.
+Two calls to the same setup helper can capture different mutexes.
 
 ## Locks acquired in setup
 
