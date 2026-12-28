@@ -366,7 +366,7 @@ func (b *body) planCloses() {
 		if call, direct := ins.(*ssa.Call); direct && builtin(call) != "close" {
 			continue
 		}
-		if ch.closes || b.closeGate != nil || !(b.memory == nil && b.singleClose(ins, ch) || b.closeAfterAccess(ins, ch)) {
+		if ch.closes || b.closeGate != nil || !(b.singleClose(ins, ch) || b.closeAfterAccess(ins, ch)) {
 			fail(b.fn, ins, "need one closer after all sends in the same actor")
 		}
 		ch.closes = true
@@ -387,7 +387,7 @@ func (b *body) singleClose(call ssa.Instruction, ch *channel) bool {
 		return false
 	}
 	sends := 0
-	locks, released := false, false
+	locks, released, accessed := false, false, false
 	for _, ins := range b.code[:n-2] {
 		if op := b.mutex[ins]; op != nil {
 			if op.try || op.mode != plainLock || sends > 0 {
@@ -399,6 +399,11 @@ func (b *body) singleClose(call ssa.Instruction, ch *channel) bool {
 		switch x := ins.(type) {
 		case *ssa.DebugRef:
 		case *ssa.UnOp, *ssa.ChangeType:
+			// A channel read can itself require a gap. A completed
+			// handoff bypasses it only if no later read intervenes.
+			if _, ok := b.memory[ins]; ok {
+				accessed = true
+			}
 			if b.channels[x.(ssa.Value)] != ch {
 				return false
 			}
@@ -418,7 +423,7 @@ func (b *body) singleClose(call ssa.Instruction, ch *channel) bool {
 	if sends != ch.sends || locks && !released {
 		return false
 	}
-	if sends > 0 || released {
+	if sends > 0 || released || accessed {
 		b.closeGate = call
 	}
 	return true

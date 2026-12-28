@@ -8,12 +8,12 @@ import (
 func TestFixedCaseChannelSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/caseinput"
 	t.Run("Boundary", func(t *testing.T) {
-		studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(ChannelSize|PipeShared)$", ".")
+		studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(ChannelSize|ModelPipeShared)$", ".")
 	})
 	pkg := studyPackage(t, dir)
 	t.Run("Alias", func(t *testing.T) {
 		guardBoundary(t, map[string]string{})
-		studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestChannelAlias$", ".")
+		studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(ChannelAlias|PipeShared)$", ".")
 	})
 	for _, name := range []string{"Pipe", "Drain"} {
 		t.Run(name, func(t *testing.T) {

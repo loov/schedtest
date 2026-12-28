@@ -45,6 +45,10 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.BinOp, *ssa.Convert, *ssa.If, *ssa.Jump, *ssa.Return, *ssa.Phi, *ssa.MakeInterface, *ssa.Panic, *ssa.RunDefers:
 				continue
+			case *ssa.ChangeType:
+				if _, ok := x.Type().(*types.Chan); ok {
+					continue
+				}
 			case *ssa.Send, *ssa.Select:
 				// planChannels has checked the channel and transfer.
 				continue
@@ -111,16 +115,24 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 					continue
 				}
 			case *ssa.Call, *ssa.Defer:
+				call := x.(ssa.CallInstruction).Common()
+				if fn, ok := call.Value.(*ssa.Builtin); ok && len(call.Args) == 1 {
+					if _, channel := call.Args[0].Type().(*types.Chan); channel {
+						switch fn.Object() {
+						case types.Universe.Lookup("close"), types.Universe.Lookup("cap"), types.Universe.Lookup("len"):
+							continue
+						}
+					}
+				}
 				if c, ok := ins.(*ssa.Call); ok {
 					if closure, ok := b.bound[c.Call.Value].(*ssa.MakeClosure); ok {
 						e.memoryBody(b, closure.Fn.(*ssa.Function), seen)
 						continue
 					}
-					if builtin(c) == "close" || mapBuiltin(c) || e.controlled(c) || timerBuiltin(c) || readLocker(c) {
+					if mapBuiltin(c) || e.controlled(c) || timerBuiltin(c) || readLocker(c) {
 						continue
 					}
 				}
-				call := x.(ssa.CallInstruction).Common()
 				// Expansion and planMutexes require a fixed receiver and
 				// attach the same operation as a direct lock call.
 				if lockerMethod(call, "Lock") || lockerMethod(call, "Unlock") {
@@ -146,6 +158,31 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 	}
 }
 
+// Setup can read or initialize a case field before registering an actor.
+// Follow only addresses that the record layout has already resolved.
+func (e *emitter) sharedStorage(v ssa.Value) bool {
+	for {
+		switch x := v.(type) {
+		case *ssa.Parameter:
+			return len(e.root.Params) == 2 && x == e.root.Params[1]
+		case *ssa.Alloc:
+			return x.Heap
+		case *ssa.FieldAddr:
+			if e.records[x.X] == nil {
+				return false
+			}
+			v = x.X
+		case *ssa.IndexAddr:
+			if e.records[x.X] == nil {
+				return false
+			}
+			v = x.X
+		default:
+			return false
+		}
+	}
+}
+
 // A setup scalar has a stable world slot even when accessed through
 // several helper parameters. A stack allocation needs no pause. Refuse
 // other addresses until we can track their identity across resumes.
@@ -160,11 +197,9 @@ func (e *emitter) planMemory() {
 				continue
 			}
 		}
-		a, ok := v.(*ssa.Alloc)
 		t := e.types[id]
 		array, backing := t.(*types.Array)
-		param := len(e.root.Params) == 2 && v == e.root.Params[1]
-		if !(param || ok && a.Heap) || !(scalar(t) || atomicScalar(t) != nil || e.channels[id] != nil || isTime(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t) || isRWMutex(t)) {
+		if !e.sharedStorage(v) || !(scalar(t) || atomicScalar(t) != nil || e.channels[id] != nil || isTime(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t) || isRWMutex(t)) {
 			fail(e.root, nil, "SharedMemory needs captured scalar storage, a fixed channel, atomic, Mutex, RWMutex or WaitGroup")
 		}
 	}

@@ -7,7 +7,10 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-func TestPipeShared(t *testing.T) {
+func TestModelPipeShared(t *testing.T) { checkPipeShared(t) }
+func TestPipeShared(t *testing.T)      { st.RunTest(t, checkPipeShared) }
+
+func checkPipeShared(t *testing.T) {
 	for _, setup := range []func(*st.Scenario, *input){Pipe, Drain} {
 		for _, n := range []int{0, 1, 2, 64} {
 			m, err := st.CompileCaseWithConfig(st.ModelConfig{SharedMemory: true}, &input{Count: n, Limit: 12 + n}, setup)

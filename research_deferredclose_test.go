@@ -40,3 +40,11 @@ func TestFixedAtomicCloseSSA(t *testing.T) {
 	})
 	t.Run("AtomicClose", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("AtomicClose"), 18, 26, 9, 16) })
 }
+
+func TestStudySharedClose(t *testing.T) {
+	const dir = "internal/ssac/testdata/selectcase"
+	pkg := studyPackage(t, dir)
+	t.Run("DeferredOnly", func(t *testing.T) { checkSharedLoop(t, dir, pkg.Func("DeferredOnly"), 12, 18, 7, 10) })
+	t.Run("DeferredHelper", func(t *testing.T) { checkSharedLoop(t, dir, pkg.Func("DeferredHelper"), 21, 33, 13, 53) })
+	t.Run("AtomicClose", func(t *testing.T) { checkSharedLoop(t, dir, pkg.Func("AtomicClose"), 28, 43, 16, 47) })
+}
