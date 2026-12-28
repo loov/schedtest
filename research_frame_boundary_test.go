@@ -20,6 +20,9 @@ func TestStudyFrameBoundary(t *testing.T) {
 	}
 	pkg := studyPackage(t, dir)
 	frames := map[*ssa.Function]*ssa.Function{
+		pkg.Func("DeferredBounds"):  pkg.Func("deferredBounds"),
+		pkg.Func("DeferredDivide"):  pkg.Func("divideResult"),
+		pkg.Func("RecoveredResult"): pkg.Func("recoverResult"),
 		pkg.Func("DeferredPair"):    pkg.Func("deferredPair"),
 		pkg.Func("DeferredElement"): pkg.Func("deferredElement"),
 		pkg.Func("DeferredReceive"): pkg.Func("receiveResult"),

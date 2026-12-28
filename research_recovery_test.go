@@ -4,6 +4,9 @@ import "testing"
 
 func TestStudyActorRecovery(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
+	t.Run("SharedMemory", func(t *testing.T) {
+		studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestFaultSharedMemory$", ".")
+	})
 	pkg := studyPackage(t, dir)
 	fn := pkg.Func("RecoveredResult")
 	t.Run("inline", func(t *testing.T) {

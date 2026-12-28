@@ -1,6 +1,8 @@
 package structcase
 
 import (
+	"errors"
+	"slices"
 	"testing"
 	"unsafe"
 
@@ -9,6 +11,20 @@ import (
 
 func TestFrameBoundary(t *testing.T) {
 	st.RunTest(t, func(t *testing.T) {
+		t.Run("bounds", func(t *testing.T) { compareFault(t, DeferredBounds, "finish") })
+		t.Run("divide", func(t *testing.T) { compareFault(t, DeferredDivide, "last") })
+		t.Run("recover", func(t *testing.T) {
+			for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+				m, err := (st.ModelConfig{Mode: mode}).Compile(RecoveredResult)
+				if err != nil {
+					t.Fatal(mode, err)
+				}
+				got, err := m.Explore(st.Options{Exhaustive: true})
+				if err != nil || !got.Complete || got.Runs != 4 {
+					t.Fatal(mode, got, err)
+				}
+			}
+		})
 		for _, tc := range []struct {
 			name                string
 			setup               func(*st.Scenario)
@@ -65,4 +81,32 @@ func TestFrameBoundary(t *testing.T) {
 			})
 		}
 	})
+}
+
+// Replay the same failing prefix through both full-copy views. The
+// tracked path must preserve the fault until the last cleanup step.
+func compareFault(t *testing.T, setup func(*st.Scenario), last string) {
+	t.Helper()
+	var want *st.Failure
+	var opts st.Options
+	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+		m, err := (st.ModelConfig{Mode: mode}).Compile(setup)
+		if err != nil {
+			t.Fatal(mode, err)
+		}
+		_, err = m.Explore(opts)
+		got, ok := errors.AsType[*st.Failure](err)
+		if !ok || len(got.Path) == 0 || got.Path[len(got.Path)-1].Label != last {
+			t.Fatal(mode, err)
+		}
+		if _, ok := errors.AsType[st.StudyPanic](got.Cause); !ok {
+			t.Fatal(mode, got.Cause)
+		}
+		if want == nil {
+			want = got
+			opts.Schedule = st.Schedule(want.Path)
+		} else if !slices.Equal(got.Path, want.Path) || got.Cause != want.Cause {
+			t.Fatal(mode, got, want)
+		}
+	}
 }
