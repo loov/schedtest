@@ -661,7 +661,7 @@ those that lead to an already known state. The
 the step count and measures 25 passes with testing.AllocsPerRun.
 The build disables both older runners.
 
-On linux/amd64 and linux/386 with Go 1.27.5, all eleven machines measured
+On linux/amd64 and linux/386 with Go 1.27.5, all 17 machines measured
 zero heap allocations per pass. The table gives the size of one copied
 snapshot and the number of transitions in a pass. Drain reserves room
 for 64 messages even though the input selects capacity one.
@@ -679,6 +679,12 @@ for 64 messages even though the input selects capacity one.
 | CapturedLoop | 48 | 24 | 21 |
 | PollTwice | 56 | 44 | 7 |
 | Responses | 16 | 8 | 2 |
+| Alias | 176 | 88 | 7 |
+| Nested | 1,368 | 684 | 12 |
+| LocalRange | 224 | 112 | 12 |
+| Borrow | 104 | 52 | 5 |
+| Totals | 304 | 152 | 7 |
+| exercise | 112 | 56 | 7 |
 
 This measurement excludes setup, graph discovery, the public state
 ID table, search and failure reporting. It leaves the cost of copying

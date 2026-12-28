@@ -28,6 +28,12 @@ func TestStudyTransitionAllocs(t *testing.T) {
 		{"setupcallback", "CapturedLoop", 21},
 		{"setupcallback", "PollTwice", 7},
 		{"progress", "Responses", 2},
+		{"maps", "Alias", 7},
+		{"maps", "Nested", 12},
+		{"maps", "LocalRange", 12},
+		{"maps", "Borrow", 5},
+		{"maps", "Totals", 7},
+		{"dynamic", "exercise", 7},
 	} {
 		t.Run(tc.setup, func(t *testing.T) {
 			fn := studyPackage(t, "internal/ssac/testdata/"+tc.pkg).Func(tc.setup)

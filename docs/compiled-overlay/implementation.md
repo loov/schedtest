@@ -468,7 +468,7 @@ search over fewer paths cannot close a performance gate.
   An unmatched graph remains open. Compare dynamic workloads without
   plans against the default model, including Transfer and SparseHeapWarm.
   Investigate any significant slowdown above 5% or new per-step allocation.
-* Retain the [eleven allocation checks](results.md#do-transitions-allocate).
+* Retain the [17 allocation checks](results.md#do-transitions-allocate).
   Separately measure CPU, allocation sites, escapes, bytes retained per
   state, peak memory, generated source and executable size. Include
   checkpoints and the public ID view in long runs.
