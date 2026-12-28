@@ -27,7 +27,13 @@ type table struct {
 	Limit int
 }
 
-func incrementCell(p *int) { *p++ }
+func incrementCell[T ~int](p *T) { *p++ }
+
+func repeatCell[T ~int](p *T) {
+	for range 2 {
+		*p++
+	}
+}
 
 func (x *batchInput[T]) Invariant() bool { return x.First >= 0 }
 
@@ -86,6 +92,20 @@ func TestLocalRejections(t *testing.T) {
 		})
 		if err == nil || !strings.Contains(err.Error(), "local_test.go:") {
 			t.Fatalf("missing row limit diagnostic: %v", err)
+		}
+		m, err := st.CompileCase(1, func(s *st.Scenario, n int) {
+			s.Go("one", func(*st.Actor) { repeatCell(&n) })
+			s.Invariant(func() bool { return n == 1 })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(st.Options{})
+		if _, ok := errors.AsType[st.Violation](failure); !ok {
+			t.Fatal(failure)
+		}
+		if _, err := m.ReplayNative(t, failure); err == nil || !strings.Contains(err.Error(), "needs forward branches") {
+			t.Fatalf("missing source diagnostic for helper loop: %v", err)
 		}
 	})
 }

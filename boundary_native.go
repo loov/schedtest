@@ -21,6 +21,16 @@ type projection[P any] struct {
 
 type nativeProjection = projection[*ssa.Const]
 
+// Generic instances may have no package on the SSA function. Consult
+// the declaration only for ownership. The call graph and instruction
+// checks must still use the body for the concrete type arguments.
+func projectionLocal(fn *ssa.Function, pkg *types.Package) bool {
+	if origin := fn.Origin(); origin != nil {
+		fn = origin
+	}
+	return fn.Pkg != nil && fn.Pkg.Pkg == pkg
+}
+
 // A schedule made entirely of actor entries and explicit steps has the
 // same boundaries in Go. Check every reachable function, including setup
 // and callbacks. In particular a channel, a lock, or a deferred cleanup
@@ -121,7 +131,7 @@ func explicitProjection(a *analysis) nativeProjection {
 							return reject(x.Pos(), "cannot distinguish multiple assertions")
 						}
 						plan.Assertion = ssac.AssertionPrefix(fn, x.Pos())
-					case op == nil && bodies[callee] && x.Call.Value == callee && callee.Pkg != nil && callee.Pkg.Pkg == a.root:
+					case op == nil && bodies[callee] && x.Call.Value == callee && projectionLocal(callee, a.root):
 						if active[callee] {
 							return reject(x.Pos(), "cannot project recursive calls")
 						}
