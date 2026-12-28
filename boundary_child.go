@@ -19,12 +19,14 @@ import (
 // The private build tag makes the registration API visible only to
 // generated test files. All registrations finish before tests start.
 type compiledSite struct {
-	unchanged bool
-	inputs    int
-	linear    bool
-	compile   func(ModelConfig, any, *compiledCase) (Machine[ModelState], error)
-	search    func(testing.TB, Options) Stats
-	reason    error
+	file         string
+	line, offset int
+	unchanged    bool
+	inputs       int
+	linear       bool
+	compile      func(ModelConfig, any, *compiledCase) (Machine[ModelState], error)
+	search       func(testing.TB, Options) Stats
+	reason       error
 }
 
 type compiledAddress struct {
@@ -50,12 +52,15 @@ func init() {
 		if site.linear != (input != nil && len(input.history) > 0) {
 			return Machine[ModelState]{}, fmt.Errorf("schedtest: incompatible history setup")
 		}
+		if site.compile == nil || cfg.Goroutines != 0 || cfg.MaxCallDepth != 0 || cfg.MaxHeapWords != 0 || cfg.MaxInstructions != 0 || cfg.ReusePools {
+			return site.frames(cfg, setup, input)
+		}
 		return site.compile(cfg, setup, input)
 	}
 }
 
-func RegisterSSA[S comparable](variant, file string, line int, build func() Machine[S], plan SSANativeProjection) {
-	compiledSites.add(variant, file, line, compiledSite{
+func RegisterSSA[S comparable](variant, file string, line, offset int, build func() Machine[S], plan SSANativeProjection) {
+	compiledSites.add(variant, file, line, compiledSite{offset: offset,
 		compile: func(cfg ModelConfig, setup any, _ *compiledCase) (Machine[ModelState], error) {
 			m, err := compiledView(build(), cfg.Mode, command.Model)
 			if err != nil {
@@ -80,8 +85,8 @@ func RegisterSSA[S comparable](variant, file string, line int, build func() Mach
 	})
 }
 
-func RegisterSharedSSA[S comparable](variant, file string, line int, build func() Machine[S]) {
-	sharedSites.add(variant, file, line, compiledSite{
+func RegisterSharedSSA[S comparable](variant, file string, line, offset int, build func() Machine[S]) {
+	sharedSites.add(variant, file, line, compiledSite{offset: offset,
 		compile: func(cfg ModelConfig, setup any, _ *compiledCase) (Machine[ModelState], error) {
 			m, err := compiledView(build(), cfg.Mode, command.SharedMemory)
 			if err != nil {
@@ -97,20 +102,20 @@ func RegisterSharedSSA[S comparable](variant, file string, line int, build func(
 
 // RegisterCaseSSA binds each input to a fresh initial state. Only the
 // factory is shared across calls, even for concurrent table subtests.
-func RegisterCaseSSA[C any, S comparable](variant, file string, line int, build func(C) (Machine[S], error), plan SSANativeProjection) {
-	compiledSites.add(variant, file, line, caseSite(file, line, build, plan, command.Model))
+func RegisterCaseSSA[C any, S comparable](variant, file string, line, offset int, build func(C) (Machine[S], error), plan SSANativeProjection) {
+	compiledSites.add(variant, file, line, caseSite(file, line, offset, build, plan, command.Model))
 }
 
-func RegisterSharedCaseSSA[C any, S comparable](variant, file string, line int, build func(C) (Machine[S], error)) {
-	sharedSites.add(variant, file, line, caseSite(file, line, build, sharedProjection(file, line), command.SharedMemory))
+func RegisterSharedCaseSSA[C any, S comparable](variant, file string, line, offset int, build func(C) (Machine[S], error)) {
+	sharedSites.add(variant, file, line, caseSite(file, line, offset, build, sharedProjection(file, line), command.SharedMemory))
 }
 
 func sharedProjection(file string, line int) SSANativeProjection {
 	return SSANativeProjection{Reject: fmt.Sprintf("%s:%d: native projection does not support SharedMemory", file, line)}
 }
 
-func caseSite[C any, S comparable](file string, line int, build func(C) (Machine[S], error), plan SSANativeProjection, steps command.Scheduling) compiledSite {
-	return compiledSite{inputs: 1,
+func caseSite[C any, S comparable](file string, line, offset int, build func(C) (Machine[S], error), plan SSANativeProjection, steps command.Scheduling) compiledSite {
+	return compiledSite{inputs: 1, offset: offset,
 		compile: func(cfg ModelConfig, _ any, input *compiledCase) (Machine[ModelState], error) {
 			x, ok := caseArgument[C](input)
 			if !ok {
@@ -189,6 +194,7 @@ func RejectSSA(variant, file string, line int, reason string, shared, limited bo
 func (r compiledRegistry) add(variant, file string, line int, s compiledSite) {
 	// With -trimpath, FileLine reports an import path instead of
 	// the package directory. Preserve the package in either key.
+	s.file, s.line = file, line
 	for _, source := range []string{file, filepath.Join(startDir, filepath.Base(file))} {
 		key := compiledAddress{variant, literalSite{source, line, 1}}
 		if _, duplicate := r[key]; duplicate {
@@ -237,7 +243,7 @@ func lookupCompiled(setup any, shared bool, variant string) (compiledSite, error
 		}
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: no compiled scenario", file, line)
 	}
-	if site.compile == nil {
+	if site.reason != nil {
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: %w", file, line, site.reason)
 	}
 	if site.inputs != v.Type().NumIn()-1 {
@@ -250,7 +256,7 @@ func lookupCompiled(setup any, shared bool, variant string) (compiledSite, error
 		if !ok {
 			return compiledSite{}, fmt.Errorf("schedtest: %s:%d: no SharedMemory variant", file, line)
 		}
-		if site.compile == nil {
+		if site.reason != nil {
 			return compiledSite{}, fmt.Errorf("schedtest: %s:%d: SharedMemory: %w", file, line, site.reason)
 		}
 	}

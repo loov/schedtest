@@ -48,34 +48,33 @@ func RegisterSSAFrames(variant, file string, line, offset, inputs int, linear, s
 	if shared {
 		sites = sharedSites
 	}
-	sites.add(variant, file, line, compiledSite{
-		inputs: inputs, linear: linear,
-		compile: func(cfg ModelConfig, setup any, input *compiledCase) (Machine[ModelState], error) {
-			var saved any
-			if input != nil {
-				saved = copyCase(input.value)
-			}
-			root := compiledRoot{generatedBlocks, offset}
-			if linear {
-				// compileLinear owns the native replay and the reference step.
-				return cfg.prepareMachine(setup, saved, &root, nil, input.terminal, input.history...)
-			}
-			m, err := cfg.prepareMachine(setup, saved, &root, nil, nil)
-			if err != nil {
-				return m, fmt.Errorf("schedtest: %s:%d: %w", file, line, err)
-			}
-			var native func(*Scenario)
-			if input == nil {
-				native = setup.(func(*Scenario))
-			} else {
-				var invariant string
-				if m.model.invariant != nil {
-					invariant = m.model.checkSites[0]
-				}
-				native = input.native(invariant)
-			}
-			m.native = nativeRunner(m.model, cfg.replacementNames(), native, nil)
-			return m, nil
-		},
-	})
+	sites.add(variant, file, line, compiledSite{inputs: inputs, linear: linear, offset: offset})
+}
+
+func (site compiledSite) frames(cfg ModelConfig, setup any, input *compiledCase) (Machine[ModelState], error) {
+	var saved any
+	if input != nil {
+		saved = copyCase(input.value)
+	}
+	root := compiledRoot{generatedBlocks, site.offset}
+	if site.linear {
+		// compileLinear owns the native replay and the reference step.
+		return cfg.prepareMachine(setup, saved, &root, nil, input.terminal, input.history...)
+	}
+	m, err := cfg.prepareMachine(setup, saved, &root, nil, nil)
+	if err != nil {
+		return m, fmt.Errorf("schedtest: %s:%d: %w", site.file, site.line, err)
+	}
+	var native func(*Scenario)
+	if input == nil {
+		native = setup.(func(*Scenario))
+	} else {
+		var invariant string
+		if m.model.invariant != nil {
+			invariant = m.model.checkSites[0]
+		}
+		native = input.native(invariant)
+	}
+	m.native = nativeRunner(m.model, cfg.replacementNames(), native, nil)
+	return m, nil
 }

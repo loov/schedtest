@@ -50,9 +50,26 @@ func TestCompiledReference(t *testing.T) {
 		if got, err := shared.Explore(st.Options{}); err != nil || !got.Complete || got.Runs != 2 {
 			t.Fatal(got, err)
 		}
+		for _, shared := range []bool{false, true} {
+			cfg := st.ModelConfig{Mode: st.ModelReference, MaxInstructions: 1, SharedMemory: shared}
+			if _, err := cfg.Compile(referenceChoice); !errors.As(err, new(st.Limitation)) {
+				t.Fatal(err)
+			}
+			if _, err := st.CompileCaseWithConfig(cfg, new(int), referenceWrite); !errors.As(err, new(st.Limitation)) {
+				t.Fatal(err)
+			}
+			cfg.MaxInstructions = 100
+			m, err := cfg.Compile(referenceChoice)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := m.Explore(st.Options{}); err != nil || !got.Complete || got.Runs != 2 {
+				t.Fatal(got, err)
+			}
+		}
 		for _, cfg := range []st.ModelConfig{
 			{Mode: 255}, {Mode: st.ModelCompare, Interpret: true},
-			{Mode: st.ModelReference, MaxInstructions: 1},
+			{Mode: st.ModelReference, MaxInstructions: -1},
 		} {
 			if _, err := cfg.Compile(referenceChoice); err == nil {
 				t.Fatal("ignored configuration", cfg)

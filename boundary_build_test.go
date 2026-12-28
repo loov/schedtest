@@ -67,8 +67,9 @@ func TestBoundarySharedFactories(t *testing.T) {
 			if err := writeMachineRoots(pkg, meta, t.TempDir(), files, nil, nil, []*ssa.Function{pkg.Func(test.name)}); err != nil {
 				t.Fatal(err)
 			}
-			if len(files) != test.files {
-				t.Fatalf("got %d files, want %d", len(files), test.files)
+			// Managed blocks share one additional file across factories.
+			if len(files) != test.files+1 {
+				t.Fatalf("got %d files, want %d", len(files), test.files+1)
 			}
 		})
 	}

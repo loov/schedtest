@@ -270,41 +270,38 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		} else if !linear {
 			src, err = boundaryMachine(fn, frames[fn], &native)
 		}
-		// A failed layout proof can still use managed storage and calls.
-		// Explicit frame experiments must report their own lowering errors.
-		general := func(shared bool) ([]byte, error) {
-			offset, err := shapes.add(fn, variant, shared)
-			if err != nil {
-				return nil, err
-			}
-			return []byte(fmt.Sprintf("\nfunc init(){st.RegisterSSAFrames(%q,%q,%d,%d,%d,%t,%t)}\n", id, file, pos.Line, offset, len(fn.Params)-1, linear, shared)), nil
+		// A caller can set limits after the binary has been built.
+		// Generate the managed version even for specialized sites so
+		// budget checks apply inside calls, loops and setup.
+		memory := variant != nil && variant.config.SharedMemory
+		offset, bindErr := shapes.add(fn, variant, memory)
+		general := func(shared bool) []byte {
+			return []byte(fmt.Sprintf("\nfunc init(){st.RegisterSSAFrames(%q,%q,%d,%d,%d,%t,%t)}\n", id, file, pos.Line, offset, len(fn.Params)-1, linear, shared))
 		}
-		if linear || err != nil && frames[fn] == nil {
-			memory := variant != nil && variant.config.SharedMemory
-			registration, why := general(memory)
-			if why == nil {
-				src = []byte(fmt.Sprintf("package %s\nimport st %q\n", pkg.Pkg.Name(), "github.com/loov/schedtest"))
-				src = append(src, registration...)
+		var sharedErr error
+		if bindErr == nil && variant == nil && frames[fn] == nil {
+			_, sharedErr = shapes.add(fn, nil, true)
+		}
+		if frames[fn] != nil && err != nil {
+			// Explicit specialization experiments report their own errors.
+			bindErr = err
+		}
+		if bindErr != nil || linear || err != nil {
+			src = []byte(fmt.Sprintf("package %s\nimport st %q\n", pkg.Pkg.Name(), "github.com/loov/schedtest"))
+			if bindErr != nil {
+				src = append(src, reject(memory, bindErr)...)
+			} else {
+				src = append(src, general(memory)...)
 				if variant == nil {
-					registration, why = general(true)
-					if why != nil {
-						src = append(src, reject(true, why)...)
+					if sharedErr != nil {
+						src = append(src, reject(true, sharedErr)...)
 					} else {
-						src = append(src, registration...)
+						src = append(src, general(true)...)
 					}
 				}
-				if err := write(src); err != nil {
-					return err
-				}
-				continue
 			}
-			err = why
-		}
-		if err != nil {
-			src = []byte(fmt.Sprintf("package %s\nimport st %q\n", pkg.Pkg.Name(), "github.com/loov/schedtest"))
-			src = append(src, reject(variant != nil && variant.config.SharedMemory, err)...)
-		} else if variant != nil && variant.config.SharedMemory {
-			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,machineSSA)}\n", shared, id, file, pos.Line)
+		} else if memory {
+			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, offset)
 		} else {
 			ordinary := src
 			panicField := ""
@@ -317,22 +314,20 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 				src = fmt.Appendf(src, "\ntype panicTypeSSA = %s\n", typ)
 				panicField = ",Panic:panicTypeSSA(" + v.Value.ExactString() + ")"
 			}
-			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,machineSSA,st.SSANativeProjection{Reject:%q,Invariant:%q,Assertion:%q%s})}\n", register, id, file, pos.Line, native.Reject, native.Invariant, native.Assertion, panicField)
+			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%d,machineSSA,st.SSANativeProjection{Reject:%q,Invariant:%q,Assertion:%q%s})}\n", register, id, file, pos.Line, offset, native.Reject, native.Invariant, native.Assertion, panicField)
 			// Always analyze and emit both modes independently. When
 			// the entire generated file is byte-identical, register
 			// its factory twice instead of compiling another copy.
 			if variant == nil && frames[fn] == nil {
 				memory, err := sharedBoundaryMachine(fn)
-				if err != nil {
-					if registration, why := general(true); why == nil {
-						src = append(src, registration...)
-					} else {
-						src = append(src, reject(true, why)...)
-					}
+				if sharedErr != nil {
+					src = append(src, reject(true, sharedErr)...)
+				} else if err != nil {
+					src = append(src, general(true)...)
 				} else if bytes.Equal(ordinary, memory) {
-					src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,machineSSA)}\n", shared, id, file, pos.Line)
+					src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, offset)
 				} else {
-					memory = fmt.Appendf(memory, "\nfunc init(){st.%s(%q,%q,%d,machineSSA)}\n", shared, id, file, pos.Line)
+					memory = fmt.Appendf(memory, "\nfunc init(){st.%s(%q,%q,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, offset)
 					if err := write(memory); err != nil {
 						return err
 					}

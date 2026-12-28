@@ -24,11 +24,13 @@ func sourceConfig(cfg ModelConfig) (sourceVariant, error) {
 	source.Yield = sortedNames(cfg.Yield)
 	source.Sentinels = sortedNames(cfg.Sentinels)
 	cfg.Reject, cfg.Yield, cfg.Sentinels = nil, nil, nil
+	// These affect the runtime budget and storage, not the call graph.
+	cfg.Goroutines, cfg.MaxCallDepth, cfg.MaxInstructions, cfg.MaxHeapWords, cfg.ReusePools = 0, 0, 0, 0, false
 	mode := cfg.Mode
 	overlay := cfg.Overlay
 	cfg.Mode, cfg.SharedMemory, cfg.Overlay, cfg.Replace = 0, false, nil, nil
 	if mode > ModelCompare || !reflect.ValueOf(cfg).IsZero() {
-		return sourceVariant{}, fmt.Errorf("schedtest: RunTest supports only SharedMemory and Mode with ModelOptimized, ModelReference or ModelCompare, plus declared Overlay, Replace, Reject, Yield and Sentinels variants")
+		return sourceVariant{}, fmt.Errorf("schedtest: RunTest supports only runtime limits, ReusePools, SharedMemory and Mode with ModelOptimized, ModelReference or ModelCompare, plus declared Overlay, Replace, Reject, Yield and Sentinels variants")
 	}
 	if len(overlay) == 0 && len(source.Replace) == 0 && len(source.Reject) == 0 && len(source.Yield) == 0 && len(source.Sentinels) == 0 {
 		return sourceVariant{}, nil
