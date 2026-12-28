@@ -285,6 +285,16 @@ func TestSliceStride(t *testing.T) {
 		if gcSizes.Sizeof(elem) == 0 {
 			want = 0
 		}
+		for _, length := range []int64{-1, 0, 3} {
+			var typ types.Type = types.NewSlice(elem)
+			if length >= 0 {
+				typ = types.NewPointer(types.NewArray(elem, length))
+			}
+			n, stride, ok := indexLayout(typ)
+			if !ok || n != length || stride != want {
+				t.Errorf("%v: layout (%d, %d, %t), want (%d, %d, true)", typ, n, stride, ok, length, want)
+			}
+		}
 		allocs := testing.AllocsPerRun(100, func() {
 			if got := sliceStride(elem); got != want {
 				t.Fatalf("%v: stride %d, want %d", elem, got, want)
@@ -293,5 +303,29 @@ func TestSliceStride(t *testing.T) {
 		if allocs != 0 {
 			t.Errorf("%v: %g allocations per stride", elem, allocs)
 		}
+	}
+}
+
+// A function can index an element that exceeds the model limit without
+// ever reaching that instruction. Computing its stride is speculative.
+func TestUnusedIndexStride(t *testing.T) {
+	type huge = [1 << 21]byte
+	for _, mode := range []ModelMode{ModelOptimized, ModelReference, ModelCompare} {
+		ModelConfig{Mode: mode}.Check(t, func(s *Scenario) {
+			s.Go("index", func(a *Actor) {
+				var xs []huge
+				var p *[1]huge
+				switch a.Choose("path", 2) {
+				case 2:
+					if &xs[0] != nil {
+						panic("slice")
+					}
+				case 3:
+					if &p[0] != nil {
+						panic("array")
+					}
+				}
+			})
+		}, Options{})
 	}
 }

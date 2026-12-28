@@ -50,6 +50,27 @@ const (
 // a pointer.
 type arrayShape struct{ n, size int64 }
 
+// indexLayout uses a negative length for a slice, whose length comes
+// from its descriptor. An oversized element must only fail if the
+// program reaches the index, after checking an array pointer for nil.
+func indexLayout(t types.Type) (n, stride int64, ok bool) {
+	var elem types.Type
+	switch u := t.Underlying().(type) {
+	case *types.Slice:
+		n, elem = -1, u.Elem()
+	case *types.Pointer:
+		arr, array := u.Elem().Underlying().(*types.Array)
+		if !array {
+			return 0, 0, false
+		}
+		n, elem = arr.Len(), arr.Elem()
+	default:
+		return 0, 0, false
+	}
+	ok = withinLimits(func() { stride = sliceStride(elem) })
+	return n, stride, ok
+}
+
 // directCall is a call to a function value known at lowering. The callee
 // is resolved on first use, since lowering may still be building it.
 type directCall struct {
@@ -129,6 +150,11 @@ func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
 	case *ssa.Extract:
 		x = i.Tuple
 	case *ssa.IndexAddr:
+		n, stride, ok := indexLayout(i.X.Type())
+		if !ok {
+			return false
+		}
+		f.ops[pc].total, f.ops[pc].size = n, stride
 		x, y = i.X, i.Index
 	default:
 		return false
@@ -264,19 +290,20 @@ func (p *program) lower(f *function) {
 				}
 			}
 		case *ssa.IndexAddr:
-			switch t := i.X.Type().Underlying().(type) {
-			case *types.Slice:
-				size := sliceStride(t.Elem())
+			n, size, bound := indexLayout(i.X.Type())
+			if !bound {
+				continue
+			}
+			if n < 0 {
 				if size > math.MaxUint16 {
 					continue
 				}
 				op.kind, op.x, op.y, op.aux = sliceAddress, arg(i.X), arg(i.Index), uint16(size)
-			case *types.Pointer:
-				arr := t.Elem().Underlying().(*types.Array)
+			} else {
 				if len(f.arrays) == math.MaxUint16 {
 					continue
 				}
-				f.arrays = append(f.arrays, arrayShape{arr.Len(), sliceStride(arr.Elem())})
+				f.arrays = append(f.arrays, arrayShape{n, size})
 				op.kind, op.x, op.y, op.aux = arrayAddress, arg(i.X), arg(i.Index), uint16(len(f.arrays)-1)
 			}
 		case *ssa.UnOp:

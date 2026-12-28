@@ -1653,9 +1653,16 @@ func (frameOps) Field(v *Executor, i *ssa.Field, op *operands) int64 {
 }
 
 func (frameOps) IndexAddr(v *Executor, i *ssa.IndexAddr, op *operands) int64 {
-	id := op.input(v, op.x, i.X)
-	a, n, _, size := v.sliceData(i.X, id)
-	j := op.input(v, op.y, i.Index)
+	if op.direct {
+		f := v.t.top()
+		base, j := f.operand(op.x), f.operand(op.y)
+		if op.total < 0 {
+			return v.Index(base, j, op.size)
+		}
+		return v.ArrayIndex(base, j, op.total, op.size)
+	}
+	a, n, _, size := v.slice(i.X)
+	j := v.eval(i.Index)
 	if j < 0 || j >= n {
 		panic(v.indexError(j, n))
 	}
@@ -1852,10 +1859,7 @@ func (v *Executor) zeroSizeSlice(elem types.Type, n, c int64) int64 {
 // slice decodes a slice into its base address, length, capacity and element
 // width.
 func (v *Executor) slice(x ssa.Value) (base, n, c, size int64) {
-	return v.sliceData(x, v.eval(x))
-}
-
-func (v *Executor) sliceData(x ssa.Value, id int64) (base, n, c, size int64) {
+	id := v.eval(x)
 	switch t := x.Type().Underlying().(type) {
 	case *types.Pointer:
 		arr := t.Elem().Underlying().(*types.Array)

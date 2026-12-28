@@ -119,5 +119,25 @@ func frameOperands(s *st.Scenario) {
 		if ^uint64(0)-x != ^n || float64(y)+0.25 != float64(n)+2.25 {
 			panic("wrong literal")
 		}
+		var empty [2]struct{}
+		if &empty[n] == nil || &empty[:][n] == nil {
+			panic("lost empty element")
+		}
+		type huge = [1 << 21]byte
+		if n > 1 {
+			var xs []huge
+			_ = &xs[n]
+		}
+		if !nilIndex[huge](nil, int(n)) {
+			panic("missing nil check")
+		}
 	})
+}
+
+// Nil must panic before checking the index or computing the model
+// width of T, even when i is outside the array.
+func nilIndex[T any](p *[1]T, i int) (caught bool) {
+	defer func() { caught = recover() != nil }()
+	_ = &p[i]
+	return false
 }
