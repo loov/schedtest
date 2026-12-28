@@ -15,7 +15,7 @@ import (
 // The private build tag makes the registration API visible only to
 // generated test files. All registrations finish before tests start.
 type compiledSite struct {
-	compile func(any) (Machine[ModelState], error)
+	compile func(setup, input any) (Machine[ModelState], error)
 	search  func(testing.TB, Options) Stats
 	reason  string
 }
@@ -29,13 +29,17 @@ func init() {
 		if err != nil {
 			return Machine[ModelState]{}, err
 		}
-		return site.compile(input)
+		return site.compile(setup, input)
 	}
 }
 
-func RegisterSSA[S comparable](file string, line int, labels []string, build func() Machine[S]) {
+func RegisterSSA[S comparable](file string, line int, labels []string, build func() Machine[S], reject, invariant string) {
 	addSite(file, line, compiledSite{
-		compile: func(any) (Machine[ModelState], error) { return compiledView(build(), labels), nil },
+		compile: func(setup, _ any) (Machine[ModelState], error) {
+			m := compiledView(build(), labels)
+			m.native = compiledNative(m, setup.(func(*Scenario)), reject)
+			return m, nil
+		},
 		search: func(t testing.TB, opts Options) Stats {
 			t.Helper()
 			if opts.accountSnapshots() {
@@ -48,11 +52,12 @@ func RegisterSSA[S comparable](file string, line int, labels []string, build fun
 
 // RegisterCaseSSA binds each input to a fresh initial state. Only the
 // factory is shared across calls, even for concurrent table subtests.
-func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string, build func(C) (Machine[S], error)) {
+func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string, build func(C) (Machine[S], error), reject, invariant string) {
 	addSite(file, line, compiledSite{
-		compile: func(input any) (Machine[ModelState], error) {
+		compile: func(setup, input any) (Machine[ModelState], error) {
 			x, ok := input.(C)
-			if !ok {
+			fn, matches := setup.(func(*Scenario, C))
+			if !ok || !matches {
 				return Machine[ModelState]{}, fmt.Errorf("schedtest: %s:%d: incompatible case input", file, line)
 			}
 			if v := reflect.ValueOf(x); v.Kind() == reflect.Pointer && v.IsNil() {
@@ -62,7 +67,9 @@ func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string
 			if err != nil {
 				return Machine[ModelState]{}, err
 			}
-			return compiledView(m, labels), nil
+			view := compiledView(m, labels)
+			view.native = compiledNative(view, nativeCaseSetup(fn, copyCase(x), invariant), reject)
+			return view, nil
 		},
 	})
 }

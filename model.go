@@ -134,22 +134,29 @@ func CompileCaseWithConfig[Case any](cfg ModelConfig, input Case, setup func(*Sc
 	saved := copyCase(input)
 	m, err := cfg.compile(setup, saved)
 	if err == nil {
-		p := m.model
-		m.native = nativeRunner(p, cfg.replacementNames(), func(s *Scenario) {
-			x := copyCase(saved)
-			if p.invariant != nil {
-				inv := any(x).(interface{ Invariant() bool })
-				s.Check = func() error {
-					if !inv.Invariant() {
-						return Violation(p.checkSites[0])
-					}
-					return nil
-				}
-			}
-			setup(s, x)
-		}, nil)
+		var invariant string
+		if m.model.invariant != nil {
+			invariant = m.model.checkSites[0]
+		}
+		m.native = nativeRunner(m.model, cfg.replacementNames(), nativeCaseSetup(setup, saved, invariant), nil)
 	}
 	return m, err
+}
+
+func nativeCaseSetup[Case any](setup func(*Scenario, Case), saved Case, invariant string) func(*Scenario) {
+	return func(s *Scenario) {
+		x := copyCase(saved)
+		if invariant != "" {
+			inv := any(x).(interface{ Invariant() bool })
+			s.Check = func() error {
+				if !inv.Invariant() {
+					return Violation(invariant)
+				}
+				return nil
+			}
+		}
+		setup(s, x)
+	}
 }
 
 // copyCase keeps the model's reference input separate from the caller

@@ -36,6 +36,9 @@ func (m Machine[Snapshot]) ReplayNative(t *testing.T, failure error) (NativeRepl
 	if !ok || m.native == nil {
 		return NativeReplay{}, fmt.Errorf("schedtest: expected a failure from the interpreted runner")
 	}
+	if m.model == nil && m.directSearch(Options{}) == nil {
+		return NativeReplay{}, fmt.Errorf("schedtest: native projection requires an unmodified compiled machine")
+	}
 	if err := checkPanicNil(); err != nil {
 		return NativeReplay{}, err
 	}
@@ -206,40 +209,9 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		if err := ref.model.checkNativeDefers(last); err != nil {
 			return result, err
 		}
-		result.Schedule = Schedule(route)
-		var actual []Choice
-		// Call search directly. Explore would minimize the failure and
-		// repeat the scenario's external calls on every retry. Actors may
-		// have more steps after the route, so leave room in the limit.
-		var nativeTerminal bool
-		scenario := func(r *Run) {
-			r.scenario, r.orderedStop = true, true
-			setup(&Scenario{r})
-			if finish != nil {
-				// As in linearTerminal, check the history only after all
-				// actors finish and before reporting unmet progress. A
-				// schedule may stop while an actor still offers a step.
-				r.final = func() error {
-					for i, a := range r.actors {
-						if !a.finished() {
-							return Deadlock(i)
-						}
-					}
-					nativeTerminal = true
-					err := finish()
-					nativeTerminal = err != nil
-					return err
-				}
-			}
-		}
-		_, result.Native = search(t, scenario, Options{Schedule: result.Schedule, MaxSteps: len(route) + 1, Trace: func(path []Choice) { actual = path }})
-		if len(actual) != len(route) {
-			return result, fmt.Errorf("schedtest: native replay stopped after %d of %d steps", len(actual), len(route))
-		}
-		for i, c := range actual {
-			if c.Actor != route[i].Actor || c.Variant != route[i].Variant || c.Label != route[i].Label {
-				return result, fmt.Errorf("schedtest: native step %d changed from %s to %s", i+1, route[i], c)
-			}
+		nativeTerminal, err := result.runRoute(t, route, setup, finish)
+		if err != nil {
+			return result, err
 		}
 		if nativeTerminal != referenceTerminal {
 			return result, nil
@@ -276,6 +248,47 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		}
 		return result, nil
 	}
+}
+
+// runRoute executes one validated projection. Check the actual choices
+// before comparing failures, including the native names of group members.
+func (result *NativeReplay) runRoute(t *testing.T, route []Choice, setup func(*Scenario), finish func() error) (bool, error) {
+	result.Schedule = Schedule(route)
+	var actual []Choice
+	// Call search directly. Explore would minimize the failure and
+	// repeat the scenario's external calls on every retry. Actors may
+	// have more steps after the route, so leave room in the limit.
+	var nativeTerminal bool
+	scenario := func(r *Run) {
+		r.scenario, r.orderedStop = true, true
+		setup(&Scenario{r})
+		if finish != nil {
+			// As in linearTerminal, check the history only after all
+			// actors finish and before reporting unmet progress. A
+			// schedule may stop while an actor still offers a step.
+			r.final = func() error {
+				for i, a := range r.actors {
+					if !a.finished() {
+						return Deadlock(i)
+					}
+				}
+				nativeTerminal = true
+				err := finish()
+				nativeTerminal = err != nil
+				return err
+			}
+		}
+	}
+	_, result.Native = search(t, scenario, Options{Schedule: result.Schedule, MaxSteps: len(route) + 1, Trace: func(path []Choice) { actual = path }})
+	if len(actual) != len(route) {
+		return nativeTerminal, fmt.Errorf("schedtest: native replay stopped after %d of %d steps", len(actual), len(route))
+	}
+	for i, c := range actual {
+		if c.Actor != route[i].Actor || c.Variant != route[i].Variant || c.Label != route[i].Label {
+			return nativeTerminal, fmt.Errorf("schedtest: native step %d changed from %s to %s", i+1, route[i], c)
+		}
+	}
+	return nativeTerminal, nil
 }
 
 // checkNativeDefers runs the cleanup that native actors perform on

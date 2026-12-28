@@ -153,7 +153,8 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 		}
 		file := filepath.Join(meta.ImportPath, filepath.Base(pos.Filename))
 		n := len(files)
-		src, err := boundaryCode(fn)
+		var native nativeProjection
+		src, err := boundaryMachine(fn, &native)
 		if err != nil {
 			src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.RejectSSA(%q,%d,%q)}\n", pkg.Pkg.Name(), "github.com/loov/schedtest", file, pos.Line, err.Error()))
 		} else {
@@ -161,7 +162,7 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 			if len(fn.Params) == 2 {
 				register = "RegisterCaseSSA"
 			}
-			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%d,labelsSSA[:],machineSSA)}\n", register, file, pos.Line)
+			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%d,labelsSSA[:],machineSSA,%q,%q)}\n", register, file, pos.Line, native.reject, native.invariant)
 		}
 		src, err = namespaceMachine(src, n, pkg.Pkg.Scope())
 		if err != nil {
@@ -189,7 +190,11 @@ func recoverFixed(fn *ssa.Function, err *error) {
 	}
 }
 
-func boundaryCode(fn *ssa.Function) (src []byte, err error) {
+func boundaryCode(fn *ssa.Function) ([]byte, error) {
+	return boundaryMachine(fn, nil)
+}
+
+func boundaryMachine(fn *ssa.Function, native *nativeProjection) (src []byte, err error) {
 	defer recoverFixed(fn, &err)
 	if uninstantiated(fn) || len(fn.FreeVars) != 0 {
 		return nil, fmt.Errorf("%s: need a closed non-generic scenario", fn)
@@ -198,7 +203,11 @@ func boundaryCode(fn *ssa.Function) (src []byte, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return emitFixed(fn, &a)
+	src, err = emitFixed(fn, &a)
+	if err == nil && native != nil {
+		*native = explicitProjection(&a)
+	}
+	return src, err
 }
 
 // Move each machine's declarations and imports out of the way of

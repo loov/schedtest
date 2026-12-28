@@ -1,0 +1,96 @@
+package boundary
+
+import (
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+func TestCaseNativeReplay(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		setup := func(s *st.Scenario, n *int) {
+			s.Go("writer", func(a *st.Actor) {
+				delta := a.ChooseNamed("add", []string{"zero", "one"})
+				*n += delta
+			})
+			s.Invariant(func() bool { return *n == 1 })
+		}
+		input := 1
+		m, err := st.CompileCase(&input, setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		input = 2
+		_, err = m.Explore(st.Options{Storage: func(st.StorageStats) {}})
+		f, ok := errors.AsType[*st.Failure](err)
+		if !ok {
+			t.Fatal(err)
+		}
+		for range 2 {
+			r, err := m.ReplayNative(t, f)
+			if err != nil || !r.Reproduced || r.Native == nil || r.Reference == nil || r.Schedule != "0,0.1" || input != 2 {
+				t.Fatal(err, r, input)
+			}
+		}
+
+		refuse := func(machine st.Machine[st.ModelState], failure error) {
+			t.Helper()
+			if r, err := machine.ReplayNative(t, failure); err == nil || r.Native != nil || r.Reproduced || r.Schedule != "" {
+				t.Fatal("ran an invalid route", r, err)
+			}
+		}
+		other, err := st.CompileCase(&input, setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		refuse(other, f)
+		edited := m
+		edited.Initial = m.Resume(m.Initial, st.Choice{Actor: 0})
+		refuse(edited, f)
+		edited = m
+		edited.Check = func(st.ModelState) error { return nil }
+		refuse(edited, f)
+		edited = m
+		edited.Resume = func(st.ModelState, st.Choice) st.ModelState { panic("used edited resume") }
+		refuse(edited, f)
+		refuse(m, errors.New("wrong failure"))
+		refuse(m, &st.Failure{Path: f.Path, Cause: st.Violation("other invariant")})
+		refuse(m, &st.Failure{Path: []st.Choice{{Actor: 0, Variant: -1}}, Cause: f.Cause})
+		refuse(m, &st.Failure{Path: []st.Choice{{Actor: 0}}, Cause: f.Cause})
+	})
+}
+
+// Even if a violation occurs at entry, a native actor can run ahead
+// into an implicit operation before reaching another explicit step.
+func TestCaseNativeRefuses(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		for _, setup := range []func(*st.Scenario){
+			func(s *st.Scenario) {
+				ch := make(chan int, 1)
+				s.Go("send", func(*st.Actor) { ch <- 1 })
+				s.Invariant(func() bool { return false })
+			},
+			func(s *st.Scenario) {
+				var mu sync.Mutex
+				s.Go("lock", func(*st.Actor) { mu.Lock(); defer mu.Unlock() })
+				s.Invariant(func() bool { return false })
+			},
+		} {
+			m, err := st.Compile(setup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, failure := m.Explore(st.Options{})
+			if _, ok := errors.AsType[st.Violation](failure); !ok {
+				t.Fatal(failure)
+			}
+			r, err := m.ReplayNative(t, failure)
+			if err == nil || !strings.Contains(err.Error(), "native_test.go:") || r.Native != nil || r.Reproduced {
+				t.Fatal(err, r)
+			}
+		}
+	})
+}
