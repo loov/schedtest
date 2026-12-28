@@ -55,6 +55,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	run("lost-update", "TestSharedMemory/default", "default", "workers=2", "pass")
 	run("lost-update", "TestSharedMemory/shared", "SharedMemory", "workers=2", "expected-violation")
 	run("lost-update", "TestSharedMemory/shared-reference", "SharedMemory,Mode=ModelReference", "workers=2", "expected-violation")
+	run("protected-memory", "TestProtectedMemory", "SharedMemory,Mode=ModelCompare", "workers=2", "pass")
 	run("select-variants", "TestSelectVariants", "default", "variants=0,1", "expected-violation")
 	run("deferred-close", "TestDeferredClose", "default", "", "pass")
 	run("recover", "TestRecover", "default", "", "pass")
