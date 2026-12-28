@@ -128,6 +128,9 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	run("litmus-plain-close", "TestLitmus/plain_load_then_close", "SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "plain", "expected-violation")
 	run("litmus-writer-waiters", "TestLitmus/two_waiters_on_an_RWMutex", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "two waiters", "pass")
 	run("litmus-reader-waiters", "TestLitmus/two_waiters_on_an_RLocker", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "two waiters", "pass")
+	run("litmus-lost-broadcast", "TestLitmus/lost_broadcast", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
+	run("litmus-lost-signal", "TestLitmus/lost_signal", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
+	run("litmus-lost-writer", "TestLitmus/lost_wakeup_on_an_RWMutex", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "RWMutex", "expected-violation")
 	run("select-variants", "TestSelectVariants", "default", "variants=0,1", "expected-violation")
 	run("deferred-close", "TestDeferredClose", "default", "", "pass")
 	run("recover", "TestRecover", "default", "", "pass")
@@ -269,6 +272,9 @@ func TestStudyModelConfigurations(t *testing.T) {
 	run("litmus-plain-close", "TestLitmus/plain_load_then_close", "SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "plain", "expected-violation")
 	run("litmus-writer-waiters", "TestLitmus/two_waiters_on_an_RWMutex", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "two waiters", "pass")
 	run("litmus-reader-waiters", "TestLitmus/two_waiters_on_an_RLocker", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "two waiters", "pass")
+	run("litmus-lost-broadcast", "TestLitmus/lost_broadcast", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
+	run("litmus-lost-signal", "TestLitmus/lost_signal", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
+	run("litmus-lost-writer", "TestLitmus/lost_wakeup_on_an_RWMutex", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "RWMutex", "expected-violation")
 }
 
 func studySelections(t *testing.T, dir, bin string, pkg *ssa.Package, results *studyInventory) func(id, name, config, input, outcome string) {
