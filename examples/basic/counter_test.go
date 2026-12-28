@@ -23,7 +23,7 @@ func (c *Counter) Add() {
 
 // TestCounter checks that every completed call contributes one increment.
 func TestCounter(t *testing.T) {
-	schedtest.Check(t, func(s *schedtest.Scenario) {
+	setup := func(s *schedtest.Scenario) {
 		var c Counter
 		done := 0
 		s.Group("add", 2, func(*schedtest.Actor) {
@@ -31,5 +31,8 @@ func TestCounter(t *testing.T) {
 			done++
 		})
 		s.Invariant(func() bool { return c.n == done })
-	}, schedtest.Options{})
+	}
+	schedtest.RunTest(t, func(t *testing.T) {
+		schedtest.Check(t, setup, schedtest.Options{})
+	})
 }

@@ -3,8 +3,10 @@
 ## Start with one test file
 
 From the repository root, run any of these with Go 1.26 or later.
-Each example fits in one file and runs without code generation.
-The [first test guide](../docs/first-test.md) walks through the counter.
+Each example fits in one file. Counter and Channel build a compiled
+child automatically with [RunTest](../docs/compiled-overlay/boundary.md).
+The [first test guide](../docs/first-test.md) walks through the same
+counter using the interpreter.
 
 | Read | What to look for | Run |
 | --- | --- | --- |

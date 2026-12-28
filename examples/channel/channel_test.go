@@ -10,7 +10,7 @@ import (
 // TestDelivery checks that the consumer gets one value before the channel
 // closes, whichever actor starts first.
 func TestDelivery(t *testing.T) {
-	schedtest.Check(t, func(s *schedtest.Scenario) {
+	setup := func(s *schedtest.Scenario) {
 		jobs := make(chan int)
 		s.Go("producer", func(*schedtest.Actor) {
 			jobs <- 42
@@ -24,5 +24,8 @@ func TestDelivery(t *testing.T) {
 				a.Fatal("expected the channel to close")
 			}
 		})
-	}, schedtest.Options{})
+	}
+	schedtest.RunTest(t, func(t *testing.T) {
+		schedtest.Check(t, setup, schedtest.Options{})
+	})
 }

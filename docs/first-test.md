@@ -10,9 +10,10 @@ each make one call. After both return, the count should be two.
 
 Use Go 1.26 or later. In your module, run
 `go get github.com/loov/schedtest`. Save this file as `counter_test.go`
-in a new `counter` package. If you have the schedtest repository, the
-[same test](../examples/basic/counter_test.go) is ready to run with
-`go test -v ./examples/basic`.
+in a new `counter` package. The repository also has a
+[compiled version](../examples/basic/counter_test.go) of this scenario.
+Run it with `go test -v ./examples/basic`. It wraps the check in
+[`RunTest`](compiled-overlay/boundary.md) and logs `compiled SSA runner`.
 
 ```go
 package counter

@@ -85,7 +85,7 @@ Run the same test, input and runner that produced it.
 Look for the blocked actor at the end of the report. In the
 [channel example](../examples/channel/channel_test.go), removing
 `close(jobs)` leaves the consumer waiting for a second receive.
-The producer has returned, so the report says `no waiting sender`.
+The report identifies actor 1 and points to the second receive.
 Restore the close after the last send.
 
 ## The search takes too long

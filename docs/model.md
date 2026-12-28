@@ -8,8 +8,8 @@ methods. Run it with `go test`. No annotations or generated files are
 needed.
 
 [Write your first test](first-test.md) walks through a counter with
-two callers. See [the complete test](../examples/basic/counter_test.go)
-for a passing example.
+two callers. The [compiled example](../examples/basic/counter_test.go)
+runs the same scenario inside [RunTest](compiled-overlay/boundary.md).
 
 ## Setup and inputs
 
