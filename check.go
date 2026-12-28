@@ -46,8 +46,9 @@ func Replay(t *testing.T, setup func(*Scenario), opts Options) Stats {
 	return plan.Replay(t, opts)
 }
 
-// Check explores a named or inline scenario on the generated runner when a
-// plan is registered for it and on the interpreted runner otherwise.
+// Check explores a named or inline scenario. Inside RunTest it uses
+// compiled SSA. Outside RunTest it uses a registered plan when one
+// exists and the interpreter otherwise.
 // Unsupported operations fail the test during compilation. Use Test for
 // the native runner.
 func Check(t testing.TB, setup func(*Scenario), opts Options) Stats {

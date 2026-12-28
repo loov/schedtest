@@ -490,6 +490,26 @@ with invariants still need unambiguous failure identity. The
 also exercise stale inputs, invalid routes and a helper that hides
 a lock.
 
+## Moving tests to RunTest
+
+The default outside the boundary is unchanged. Start with one
+[top-level test](../../examples/selectcase/selectcase_test.go) and run it
+with `go test -run`. Compare its choices and failure against the same
+setup with the interpreter. Remove generation directives and the
+generated file once all users in the package have moved.
+
+| Existing use | What to do on this branch |
+| --- | --- |
+| `Check` and `CheckCase` | Keep the call inside `RunTest`. [Compiled dispatch](../../check.go) takes precedence over registered plans. |
+| `Compile` and `CompileCase` | Move the call and every use of its returned machine into the callback. A live machine cannot cross the process boundary. |
+| `Both` | Inside the callback the `native` subtest still runs Go. The subtest named `interpreted` calls `ModelConfig.Check`, so it now runs compiled SSA. Run an independent interpreter comparison outside the callback. |
+| Generated constructors and `RegisterPlan` | Use `Compile` and scenario predicates for observable results. Tests that edit generated snapshot fields need a new setup or observer. Keep their old checks until those replacements exist. |
+| `Replay` and `Plan.Replay` | These still require generated actors. Use `Test` for native exploration or [`ReplayNative`](#native-replay) for supported failures. Neither preserves a plan's step numbers. |
+| `Interpret` | Set this outside the callback for differential tests. The compiled child rejects it. |
+| `ModelReference` and `ModelCompare` | Select either with `ModelConfig.Mode`. They check state storage and rollback using the same actor code, so both can miss an error in the emitted operations. |
+| CLI `-compiled` and `-overlay` | The flags control the older register blocks and generated plans. `RunTest` builds its own child. Use `-overlay=false` for [CLI exploration and replay](../../cmd/schedtest/boundary_test.go) without plan generation. |
+| Saved failure files | [Re-record old or unmarked schedules](../replay.md#saved-schedule-compatibility). A model record can move between interpreted and compiled tests with the same scheduling mode. Ordinary and shared-memory choices differ. |
+
 ## Scope of the prototype
 
 * Check, Compile and their case variants support capture-free setups
@@ -512,8 +532,8 @@ a lock.
   builds. The Go toolchain and source tree must be available.
 * Parent coverage and profiling do not automatically include child
   code. A debugger attached to the parent needs to follow the child.
-  The existing CLI remains separate. These tests do not establish
-  compatibility with its replay and reporting protocol.
+  The [CLI test](../../cmd/schedtest/boundary_test.go) checks failure
+  reports, replay and minimization with the plan overlay disabled.
 
 The [integration tests](../../boundary_test.go) include an external
 package built with traps at plan lookup and both interpreter entry

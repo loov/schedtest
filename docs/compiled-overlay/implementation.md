@@ -419,10 +419,9 @@ when fine-grained scheduling is disabled.
    tests without its generated file and record new model witnesses. Supply equivalents for [state encoders
    and native wrappers](../schedgen.md#state-encoders) used outside the
    examples.
-3. **Publish a migration table before switching defaults.** Cover
-   `Check`, direct `Compile` callers outside the boundary, `Both`,
-   `Replay`, generated constructors, `RegisterPlan`, `Interpret`,
-   `ModelReference`, `ModelCompare` and CLI flags including `-compiled`.
+3. **Review the [migration table](boundary.md#moving-tests-to-runtest)
+   before switching defaults.** Check the remaining plan callers and
+   CLI flags against the available replacements.
    Prefer full-copy and differential checks over compiled machines for
    reference modes. Identify which guarantees would change. Require a
    migration decision for every incompatible public call or stored
