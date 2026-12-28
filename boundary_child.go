@@ -303,12 +303,13 @@ type StudyPanic = modelPanic
 func NewStudyPanic(text, typ string) StudyPanic { return modelPanic{Fault(text), typ} }
 
 type compiledExecution[S comparable] struct {
-	steps     command.Scheduling
-	mode      ModelMode
-	typed     searchMethods
-	compact   func(Machine[S]) searchMethods
-	responses []Response[S]
-	bindings  compiledScript[S]
+	steps            command.Scheduling
+	mode             ModelMode
+	typed            searchMethods
+	explicitExchange bool
+	compact          func(Machine[S]) searchMethods
+	responses        []Response[S]
+	bindings         compiledScript[S]
 }
 
 func (e *compiledExecution[S]) scheduling() command.Scheduling {
@@ -352,7 +353,7 @@ func (opts Options) accountSnapshots() bool {
 func (m *Machine[S]) directSearch(opts Options) searchMethods {
 	// Interchangeable installs the same explicit group on the typed
 	// machine. Use that declaration in both copied and compact searches.
-	if m.model != nil && opts.frameReductions() && len(m.exchange) == 0 {
+	if m.model != nil && opts.frameReductions() && !m.execution.explicitExchange {
 		return nil
 	}
 	if m.execution.reference() || opts.Checkpoint != nil || opts.accountSnapshots() {
@@ -388,6 +389,7 @@ func (m *Machine[S]) bindExchange(source searchMethods, first, count int) {
 		return
 	}
 	m.execution.typed = source.withExchange(first, count)
+	m.execution.explicitExchange = true
 	built := *m
 	built.built = nil
 	m.built = &built

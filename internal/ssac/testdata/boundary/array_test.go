@@ -152,3 +152,33 @@ func TestCaseGroupSearch(t *testing.T) {
 		}
 	})
 }
+
+// A lane proof records a range too. Only an explicit Interchangeable
+// call should replace the model's indexed search with the typed one.
+func TestCaseLaneSearch(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		m, err := st.Compile(func(s *st.Scenario) {
+			type worker int
+			slots := make([]int, 3)
+			for i := range worker(3) {
+				s.Go("worker", func(a *st.Actor) {
+					slots[i] = 1
+					a.Step("consume")
+					if slots[i] != 1 {
+						panic("lost")
+					}
+				})
+			}
+			st.Lanes(s, 0, slots)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		full := m.Search(t, st.Options{})
+		verified := m.Search(t, st.Options{Symmetry: true, Verify: true})
+		reduced := m.Search(t, st.Options{Symmetry: true, Reduction: st.ReductionPartialOrder})
+		if verified.Steps >= full.Steps || reduced.Steps > verified.Steps {
+			t.Fatal(full, verified, reduced)
+		}
+	})
+}
