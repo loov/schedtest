@@ -144,7 +144,7 @@ func (v *variantBuild) resolve(host *ssa.Function) (*ssa.Function, error) {
 			fn = nil
 		}
 	}
-	if fn == nil || len(fn.Params) != len(host.Params) || !scenarioPointer(fn.Params[0].Type()) || fn.Signature.Results().Len() != 0 || fn.Signature.Variadic() || uninstantiated(fn) || len(fn.FreeVars) != 0 {
+	if fn == nil || len(fn.Params) != len(host.Params) || !scenarioPointer(fn.Params[0].Type()) || fn.Signature.Results().Len() != 0 || fn.Signature.Variadic() || uninstantiated(fn) {
 		return nil, fmt.Errorf("%s: cannot locate scenario with the original signature in source variant", pos)
 	}
 	if len(fn.Params) == 2 && historyArgs(host) == nil {
@@ -196,6 +196,11 @@ func (v *variantBuild) machine(host *ssa.Function) (src []byte, unchanged bool, 
 	fn, err := v.resolve(host)
 	if err != nil {
 		return nil, false, err
+	}
+	// A managed setup can reconstruct a captured testing handle.
+	// The fixed constructor has no capture arguments.
+	if len(fn.FreeVars) != 0 {
+		return nil, false, fmt.Errorf("%s: need a closed scenario", fn)
 	}
 	a, err := analyze(fn, v.config)
 	if err != nil {
