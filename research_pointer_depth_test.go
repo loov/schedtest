@@ -23,3 +23,13 @@ func TestStudyPointerDepth(t *testing.T) {
 		})
 	}
 }
+
+func TestStudyPointerResults(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	pkg := studyPackage(t, dir)
+	fn := pkg.Func("PointerResults")
+	code := frameCode(t, fn, pkg.Func("crossDepth"))
+	checkFixedStudy(t, dir, "pointerdepthresults", code)
+	checkStudyGraph(t, dir, fn, code, 32, 38, 10, 10, 0)
+	checkFixedGraph(t, dir, fn, 32, 38, 10, 10)
+}

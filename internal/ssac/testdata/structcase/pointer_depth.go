@@ -28,3 +28,28 @@ func PointerDepth(s *st.Scenario) {
 	})
 	s.Go("writer", func(*st.Actor) { right[1] *= 2 })
 }
+
+// The leaf returns (p, q), one call returns (p, p), and deeper calls
+// return (q, p). The first result gains q through the child's second.
+func crossDepth(a *st.Actor, n int, p, q *int) (*int, *int) {
+	if n == 0 {
+		a.Step("leaf")
+		return p, q
+	}
+	x, y := crossDepth(a, n-1, q, p)
+	a.Step("back")
+	*x += n
+	return y, p
+}
+
+func PointerResults(s *st.Scenario) {
+	var left, right [2]int
+	s.Go("caller", func(a *st.Actor) {
+		x, y := crossDepth(a, 5, &left[0], &right[1])
+		a.Step("first")
+		*x += 10
+		a.Step("second")
+		*y += 20
+	})
+	s.Go("writer", func(*st.Actor) { right[1] *= 2 })
+}
