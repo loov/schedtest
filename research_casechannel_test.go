@@ -2,7 +2,6 @@ package schedtest
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 )
 
@@ -13,9 +12,8 @@ func TestFixedCaseChannelSSA(t *testing.T) {
 	})
 	pkg := studyPackage(t, dir)
 	t.Run("Alias", func(t *testing.T) {
-		if _, err := studyFixed(pkg.Func("ChannelAlias")); err == nil || !strings.Contains(err.Error(), "channel.go:") {
-			t.Fatal(err)
-		}
+		guardBoundary(t, map[string]string{})
+		studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestChannelAlias$", ".")
 	})
 	for _, name := range []string{"Pipe", "Drain"} {
 		t.Run(name, func(t *testing.T) {

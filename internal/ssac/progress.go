@@ -2,6 +2,7 @@ package ssac
 
 import (
 	"fmt"
+	"go/types"
 	"strconv"
 
 	"golang.org/x/tools/go/ssa"
@@ -57,6 +58,12 @@ func (s *setup) registration(x *ssa.Call, v ssa.Value) *body {
 				continue
 			}
 			id, ok := e.fields[v]
+			if cell, alloc := v.(*ssa.Alloc); alloc && !ok {
+				if _, channel := cell.Type().(*types.Pointer).Elem().(*types.Chan); channel {
+					b.staticCell(fn, x, b.fn.FreeVars[i], v)
+					continue
+				}
+			}
 			if !ok {
 				fail(fn, x, "capture is not a setup allocation")
 			}

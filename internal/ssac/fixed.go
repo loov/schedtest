@@ -49,7 +49,6 @@ type emitter struct {
 	tables         map[int]*table
 	privateTables  []*table
 	channels       map[int]*channel
-	channelInit    map[*ssa.MakeChan]bool
 	ops            []*communication
 	allowStruct    func(*types.Named) bool
 	intrinsic      func(*ssa.Function) bool
@@ -478,10 +477,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 		s.populateTable(x)
 	case *ssa.MakeClosure:
 	case *ssa.MakeChan:
-		if _, ok := x.Type().(*types.Chan); !ok {
-			fail(fn, x, "named channel")
-		}
-		e.channelInit[x] = false
+		s.makeChannel(x)
 	case *ssa.FieldAddr:
 		if id, ok := e.fields[x.X]; ok && e.conditions[id] != nil && condLocker(x) {
 			e.fields[x] = id
@@ -530,8 +526,8 @@ func (s *setup) emit(ins ssa.Instruction) {
 		}
 		switch t := t.(type) {
 		case *types.Chan:
-			e.fields[x] = len(e.types)
-			e.types = append(e.types, t)
+			// Bind this variable to its channel at the sole setup store.
+			s.channelCells = append(s.channelCells, x)
 			return
 		case *types.Pointer:
 			if a, ok := t.Elem().(*types.Array); ok && scalar(a.Elem()) {
@@ -595,7 +591,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 				e.initialize(setupView{field: r.slot + i}, c)
 			}
 		} else if _, ok := x.Val.Type().(*types.Chan); ok {
-			e.initChannel(x)
+			s.initChannel(x)
 		} else {
 			e.viewInstruction(&s.views, ins)
 		}

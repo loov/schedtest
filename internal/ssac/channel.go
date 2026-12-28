@@ -97,23 +97,32 @@ func channelElement(elem types.Type) bool {
 	return signal(elem) || basic && b.Info()&(types.IsBoolean|types.IsInteger) != 0
 }
 
-func (e *emitter) initChannel(x *ssa.Store) {
-	id, ok := e.fields[x.Addr]
-	makeChan, fresh := x.Val.(*ssa.MakeChan)
-	if !ok || !fresh || e.channels[id] != nil {
-		fail(e.root, x, "need one fresh channel per setup cell")
+// Reserve the queue at make. Several variables may name it, including
+// send-only and receive-only parameters in separate setup helpers.
+func (s *setup) makeChannel(x *ssa.MakeChan) {
+	t, ok := x.Type().(*types.Chan)
+	if !ok {
+		fail(s.root, x, "named channel")
 	}
-	bound, ok := channelBound(makeChan)
-	elem := makeChan.Type().(*types.Chan).Elem()
-	if !ok || !channelElement(elem) {
-		fail(e.root, makeChan, "need bounded integer, boolean or empty struct channel")
+	bound, ok := channelBound(x)
+	if !ok || !channelElement(t.Elem()) {
+		fail(s.root, x, "need bounded integer, boolean or empty struct channel")
 	}
-	if e.channelInit[makeChan] {
-		fail(e.root, x, "aliased channel initializer")
+	size, _ := x.Size.(*caseValue)
+	ch := &channel{id: len(s.types), bound: bound, size: size, elem: t.Elem()}
+	s.types = append(s.types, t)
+	s.channels[ch.id] = ch
+	s.made[x] = ch
+}
+
+func (s *setup) initChannel(x *ssa.Store) {
+	cell, ok := x.Addr.(*ssa.Alloc)
+	_, bound := s.fields[x.Addr]
+	ch := s.setupChannel(x.Val)
+	if !ok || bound || ch == nil {
+		fail(s.root, x, "need a single assignment of a known channel per setup cell")
 	}
-	e.channelInit[makeChan] = true
-	size, _ := makeChan.Size.(*caseValue)
-	e.channels[id] = &channel{id: id, bound: bound, size: size, elem: elem}
+	s.fields[cell] = ch.id
 }
 
 func (b *body) channelAt(ins ssa.Instruction, v ssa.Value) *channel {
@@ -124,9 +133,14 @@ func (b *body) channelAt(ins ssa.Instruction, v ssa.Value) *channel {
 	return ch
 }
 
-// initChannel proves that this cell holds one fresh channel throughout
-// setup. Actor stores to the cell are rejected in planChannels.
+// planChannels rejects actor stores to the cell.
 func (s *setup) setupChannel(v ssa.Value) *channel {
+	switch x := v.(type) {
+	case *ssa.MakeChan:
+		return s.made[x]
+	case *ssa.ChangeType:
+		return s.setupChannel(x.X)
+	}
 	if load, ok := v.(*ssa.UnOp); ok && load.Op == token.MUL {
 		if id, ok := s.fields[load.X]; ok {
 			return s.channels[id]

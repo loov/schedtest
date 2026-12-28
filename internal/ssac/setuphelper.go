@@ -92,6 +92,9 @@ func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
 		if scenario && i == 0 || scalar(p.Type()) {
 			continue
 		}
+		if _, ok := p.Type().(*types.Chan); ok && s.setupChannel(arg) != nil {
+			continue
+		}
 		if _, ok := arg.(*setupLocker); ok && syncType(p.Type(), "Locker") {
 			s.bindValue(p, arg)
 			continue

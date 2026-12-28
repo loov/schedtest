@@ -54,7 +54,7 @@ func TestFixedChannelSSA(t *testing.T) {
 func TestFixedChannelLimitsSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := studyPackage(t, dir)
-	for _, name := range []string{"MixedClose", "LoopClose", "Records", "Both", "CloseFirst", "Twice", "Later", "Rebind", "Alias", "Missing", "Pointers"} {
+	for _, name := range []string{"MixedClose", "LoopClose", "Records", "Both", "CloseFirst", "Twice", "Later", "Rebind", "ReboundAlias", "AliasClose", "Missing", "Pointers"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
@@ -102,4 +102,21 @@ func TestFixedPanicSSA(t *testing.T) {
 			compareFixedStudy(t, dir, "panic", code)
 		})
 	}
+}
+
+func TestFixedChannelAliasesSSA(t *testing.T) {
+	const dir = "internal/ssac/testdata/selectcase"
+	pkg := studyPackage(t, dir)
+	t.Run("Alias", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("Alias"), 6, 8, 3, 4)
+		checkSharedLoop(t, dir, pkg.Func("Alias"), 11, 16, 6, 12)
+	})
+	t.Run("Directional", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("Directional"), 63, 160, 98, 1750)
+		checkSharedLoop(t, dir, pkg.Func("Directional"), 195, 560, 366, 0)
+	})
+	t.Run("LateChannel", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("LateChannel"), 2, 2, 1, 1)
+		checkSharedLoop(t, dir, pkg.Func("LateChannel"), 3, 3, 1, 1)
+	})
 }

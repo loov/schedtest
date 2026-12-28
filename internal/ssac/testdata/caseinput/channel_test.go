@@ -66,3 +66,21 @@ func TestPrefillSize(t *testing.T) {
 		}
 	})
 }
+
+func TestChannelAlias(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		for _, shared := range []bool{false, true} {
+			for _, n := range []int{0, 1, 64} {
+				m, err := st.CompileCaseWithConfig(st.ModelConfig{SharedMemory: shared}, n, ChannelAlias)
+				if err != nil {
+					t.Fatal(shared, n, err)
+				}
+				for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+					if stats, err := m.Explore(opts); err != nil || !stats.Complete {
+						t.Fatal(shared, n, opts, stats, err)
+					}
+				}
+			}
+		}
+	})
+}

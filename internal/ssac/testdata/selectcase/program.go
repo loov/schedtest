@@ -193,3 +193,45 @@ func Records(s *st.Scenario) {
 	c := make(chan struct{ n int })
 	s.Go("receive", func(*st.Actor) { <-c })
 }
+
+func directional(s *st.Scenario, send chan<- int, recv <-chan int) {
+	s.Go("send", func(*st.Actor) { send <- 9 })
+	s.Go("receive", func(*st.Actor) {
+		if <-recv != 9 {
+			panic("wrong value")
+		}
+	})
+}
+
+func Directional(s *st.Scenario) {
+	for range 2 {
+		ch := make(chan int, 1)
+		directional(s, ch, ch)
+	}
+}
+
+func LateChannel(s *st.Scenario) {
+	var recv <-chan int
+	s.Go("receive", func(*st.Actor) {
+		if <-recv != 3 {
+			panic("wrong value")
+		}
+	})
+	ch := make(chan int, 1)
+	recv = ch
+	ch <- 3
+}
+
+func ReboundAlias(s *st.Scenario) {
+	ch := make(chan int)
+	alias := ch
+	s.Go("receive", func(*st.Actor) { <-alias })
+	alias = make(chan int)
+}
+
+func AliasClose(s *st.Scenario) {
+	ch := make(chan int)
+	alias := ch
+	s.Go("one", func(*st.Actor) { close(alias) })
+	s.Go("two", func(*st.Actor) { close(ch) })
+}

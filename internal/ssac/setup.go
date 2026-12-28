@@ -22,7 +22,8 @@ type setup struct {
 	views            setupViews
 	copies           map[ssa.Value][]ssa.Value
 	arrays           map[int]*laneArray
-	channelSites     []ssa.Instruction
+	channelCells     []*ssa.Alloc
+	made             map[*ssa.MakeChan]*channel
 	condInit         map[*ssa.Call]bool
 	named            []*ssa.Alloc
 	lastRegistration token.Pos
@@ -38,7 +39,6 @@ func (e *emitter) setup(invariant *ssa.Function, globals []Global) {
 	e.conditions = map[int]*condition{}
 	e.channels = map[int]*channel{}
 	e.mutexes = map[int]bool{}
-	e.channelInit = map[*ssa.MakeChan]bool{}
 	e.initialIndex = map[scalarCell]int{}
 	s := setup{
 		emitter:  e,
@@ -46,6 +46,7 @@ func (e *emitter) setup(invariant *ssa.Function, globals []Global) {
 		views:    setupViews{values: map[ssa.Value]setupView{}, cells: map[ssa.Value]*viewCell{}},
 		copies:   map[ssa.Value][]ssa.Value{},
 		condInit: map[*ssa.Call]bool{},
+		made:     map[*ssa.MakeChan]*channel{},
 		budget:   1 << 16,
 	}
 	s.initGlobals(globals)
@@ -73,15 +74,17 @@ func (e *emitter) setup(invariant *ssa.Function, globals []Global) {
 	if e.groupSize != nil && e.lanes != nil {
 		fail(fn, e.lanes.at, "need fixed group size for lanes")
 	}
-	for _, ins := range s.channelSites {
-		switch x := ins.(type) {
-		case *ssa.MakeChan:
-			if !e.channelInit[x] {
-				fail(fn, x, "channel outside a setup cell")
-			}
-		case *ssa.Alloc:
-			if e.channels[e.fields[x]] == nil {
-				fail(fn, x, "uninitialized channel")
+	for _, cell := range s.channelCells {
+		if _, ok := s.fields[cell]; !ok {
+			fail(fn, cell, "uninitialized channel")
+		}
+	}
+	// A closure can capture a channel variable before setup assigns
+	// it. Resolve those reads only after every cell has its binding.
+	for _, b := range slices.Concat(s.groups, s.checks) {
+		for free, cell := range b.staticCells {
+			if _, ok := cell.Type().(*types.Pointer).Elem().(*types.Chan); ok {
+				b.captures[free] = s.fields[cell]
 			}
 		}
 	}
@@ -253,9 +256,6 @@ func (s *setup) specialize(at ssa.Instruction) {
 		}
 		c := *x
 		ins = &c
-		if _, ok := x.Type().(*types.Pointer).Elem().(*types.Chan); ok {
-			s.channelSites = append(s.channelSites, ins)
-		}
 	case *ssa.MakeMap:
 		c := *x
 		ins = &c
@@ -268,7 +268,9 @@ func (s *setup) specialize(at ssa.Instruction) {
 	case *ssa.MakeChan:
 		c := *x
 		ins = &c
-		s.channelSites = append(s.channelSites, ins)
+	case *ssa.ChangeType:
+		c := *x
+		ins = &c
 	case *ssa.MakeInterface:
 		c := *x
 		ins = &c
@@ -384,6 +386,12 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 			s.channelSize(ch, size)
 		}
 		return nil
+	}
+	if convert, ok := ins.(*ssa.ChangeType); ok {
+		if _, channel := convert.Type().(*types.Chan); !channel || s.setupChannel(convert.X) == nil {
+			fail(s.root, convert, "need a known channel for setup direction change")
+		}
+		return convert
 	}
 	if box, ok := ins.(*ssa.MakeInterface); ok {
 		return s.boxLocker(box, box.X, false)
