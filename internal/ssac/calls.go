@@ -224,6 +224,13 @@ func (p *expansion) branch(call *ssa.Call, g *invocation, emit func(ssa.Instruct
 	if g.recovery != nil {
 		g.recovery.landing = landing
 		if payload := g.recovery.payload; payload != nil {
+			// Each read adds an input for every ordinary return. Fault
+			// edges charge the unwind budget when they are discovered.
+			reads, exits := len(payload.reads), len(landing.Preds)
+			if exits > 0 && reads > (maxHelperWork-p.work)/exits {
+				fail(p.fn, call, "helper expansion exceeds budget")
+			}
+			p.work += reads * exits
 			for _, r := range payload.reads {
 				slots = append(slots, r.slot)
 			}

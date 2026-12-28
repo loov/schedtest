@@ -71,3 +71,36 @@ func TestStudyPayloadTypes(t *testing.T) {
 	fn := studyPackage(t, dir).Func("PayloadTypes")
 	checkFixedGraph(t, dir, fn, 8, 13, 6, 6)
 }
+
+// Neither the helper nor the caller is large on its own. Each return
+// adds an incoming value for each later observation of the payload.
+func TestStudyPayloadBudget(t *testing.T) {
+	src := []byte(`package structcase
+import st "github.com/loov/schedtest"
+`)
+	for _, n := range []int{4, 257} {
+		src = fmt.Appendf(src, `
+func Budget%d(s *st.Scenario) {
+ s.Go("actor",func(a *st.Actor){
+  var got any
+  func(){
+   defer func(){got=recover()}()
+   switch a.Choose("exit",%d){
+`, n, n+1)
+		for i := range n {
+			src = fmt.Appendf(src, "case %d: return\n", i)
+		}
+		src = append(src, "}\npanic(1)\n}()\n"...)
+		for range n {
+			src = append(src, "if got==nil {return}\n"...)
+		}
+		src = append(src, "})\n}\n"...)
+	}
+	pkg := depthPackage(t, src)
+	if _, err := studyFixed(pkg.Func("Budget4")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := studyFixed(pkg.Func("Budget257")); err == nil || !strings.Contains(err.Error(), "helper expansion exceeds budget") {
+		t.Fatalf("expected budget diagnostic, got %v", err)
+	}
+}
