@@ -140,6 +140,8 @@ func TestStackRootsSharedMemory(t *testing.T) {
 		{"ForwardTreeRoot", ForwardTreeRoot, ""},
 		{"PointerDepth", PointerDepth, ""},
 		{"PointerResults", PointerResults, ""},
+		{"DeferredPair", DeferredPair, ""},
+		{"DeferredElement", DeferredElement, "returned"},
 		{"ViewCallbacks", ViewCallbacks, "append"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
