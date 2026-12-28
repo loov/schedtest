@@ -318,6 +318,14 @@ a bare `_386` suffix as an architecture constraint and silently omit
 that setup on amd64. The [selection test](../../boundary_build_test.go)
 checks the filenames on amd64 and 386.
 
+With the compiler at `98da3338` and selections at `de8be9cf`, the
+guarded run passed 113 invocations. There were 60 successes, 39
+expected violations, 13 expected rejections and one instruction
+limit. The seven reference selections retained their results.
+The binary took 173,778,615 bytes for 1,335 registrations. The new
+checks cover paired worker writes, a mutex loop, the fast loop limit,
+Once dependencies and zero or in-use synchronization fields.
+
 The [predicate checks](../../internal/ssac/testdata/progress/readonly_test.go)
 report a captured scalar write or a condition operation when evaluation
 reaches it. A script can leave the predicate unused or follow a read-only

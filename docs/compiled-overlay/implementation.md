@@ -1,8 +1,8 @@
 # Implementation plan for one compiled SSA backend
 
-**The compiled backend builds [194 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
-and 18 case setups.** The [guarded package](boundary.md#progress-coverage-and-scripts)
-passes 106 selections with both legacy runners disabled. The
+**The compiled backend builds [200 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
+and 20 case setups.** The [guarded package](boundary.md#progress-coverage-and-scripts)
+passes 113 selections with both legacy runners disabled. The
 [selectcase example](../../examples/selectcase/selectcase_test.go)
 runs through `RunTest` without a generated plan. Its three channel
 scenarios follow the interpreter's choice order.
@@ -134,7 +134,7 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, 106 guarded invocations and seven reference runs, including lost updates | Check shared memory with dynamic indices and mutable slice headers |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, 113 guarded invocations and seven reference runs, including lost updates | Check shared memory with dynamic indices and mutable slice headers |
 | [Calls](calls.md#explicit-caller-frames) | Recovered scalars, nil interfaces, checked recovery and conditional actor cleanup | Support repeated registrations and reading runtime error values |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Dynamic choice tables, replay and checks on executed predicate operations | Compile TestNamedScript with input-dependent actor registration, spawn and timers |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, terminal outcomes and replay differences for channels and the row buffer | Time equivalent searches on an idle machine and report different workloads separately |
@@ -326,9 +326,10 @@ external effects and unsafe operations with explicit diagnostics.
   conditional allocations and registrations, multiple variable groups
   and helpers returning pointers. Preserve evaluation order, late writes
   to captured cells, group indices and failed setup diagnostics. Expand
-  [case binding](../../internal/ssac/case.go) to named and nested inputs,
-  aliases and supported zero synchronization values. Test a reused input,
-  a nil pointer, `TestCaseSyncFields` and `TestCaseSyncFieldsInUse`.
+  [case binding](../../internal/ssac/case.go) to more named and nested
+  inputs and aliases. The [synchronization checks](../../research_syncinput_test.go)
+  cover zero fields and reject in-use values at binding. Keep
+  `TestCaseSyncFields` and `TestCaseSyncFieldsInUse` in the guarded run.
   Route `History` signatures to E before interpreting them as case data.
 
 **Decision before changing the public API.** A replacement supplied

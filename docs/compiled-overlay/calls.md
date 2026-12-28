@@ -35,6 +35,19 @@ frames keep the field order used for worker comparisons.
   on the incoming edge. Arguments are evaluated once before dispatch.
   A captured actor needs an immutable binding. The compiler rejects
   an escaping closure, a nil alternative or a mutable actor cell.
+* [Interface calls](../../internal/ssac/invoke.go) use the same selector
+  for one or two local value receivers. The method must be a direct
+  method of a known concrete record. Only the call may use the interface.
+  The compiler keeps the original field values across pauses and
+  requires them to dominate the join. The [dispatch tests](../../research_invoke_test.go)
+  cover a generic record, an empty record, a choice in the argument
+  and a pause in each method. Pointer receivers, nil alternatives and
+  branch-local fields still need a more general representation.
+* A [Once initializer](../../internal/ssac/once.go) can pause at a
+  step or atomic operation. Other callers wait until the initializer
+  returns, then skip the body. The [tests](../../research_once_test.go)
+  check both graphs and reject unknown or nested calls, defers and
+  possible panics. Unwinding would also have to complete the Once.
 * [Deferred updates](../../internal/ssac/result.go) to named scalar
   results run in reverse order. Each invocation has its own cells.
   Straight-line closures registered in the entry block can

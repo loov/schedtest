@@ -22,14 +22,17 @@ workloads remains a separate [retirement criterion](../compiled-overlay.md#5-ret
   span at most the tail and the next header. The pending defers must
   be identical on the first and subsequent trips.
 * The compiler multiplies visit bounds for nested loops and sums
-  instruction costs across blocks, including helper bodies. It rejects
-  a bound above the default model budget of 1,048,576 instructions.
-  Counting an entire actor even if it suspends can reject safe loops.
-  This proof does not implement configurable instruction limits.
+  instruction costs across blocks, including helper bodies. When it
+  cannot prove the default limit of 1,048,576 instructions, a direct
+  scalar actor can [count instructions](../../internal/ssac/testdata/loops/budget_test.go)
+  between pauses. This requires a one-to-one mapping to model operations.
+  Expanded calls still need a static bound. The limit is fixed.
 * Repeated operations must preserve the storage layout. A register
   carried through a loop join must be scalar. The current subset leaves
   out repeated allocations, string growth, channel transfers inside
   loops and most combinations of mutex operations with loops. A
+  [balanced Lock and Unlock](../../research_lockloop_test.go) in
+  one tail force a pause and leave the mutex free for the next trip. A
   [condition wait](mutexes.md#condition-variables) can end a single
   loop body because Wait suspends on every trip and returns with
   the same mutex held.

@@ -146,12 +146,13 @@ only index the given column with the worker's index. The
 copies used on either side of a choice between two columns.
 
 With exactly two workers, swapping them preserves the relationship
-between a worker and its peer. For explicit Lanes the compiler can
-read the other row using `1-i`, `i^1` or `(i+1)%2`. The read mask
-includes the peer's row. Only the owner can write it. The
-[peer tests](../../research_lanepeer_test.go) cover a pause between
-the read and a choice, an earlier actor outside the group, two
-columns and a pointer to the worker index.
+between a worker and its peer. Explicit Lanes can read or write the
+other row using `1-i`, `i^1` or `(i+1)%2`. Access masks name the
+affected row. A saved peer index or pointer keeps the two rows
+distinct until its last use. Undo must restore the changed row even
+when a different worker took the step. The [peer tests](../../research_lanepeer_test.go)
+cover pauses, loops, an earlier actor outside the group, two columns
+and a pointer to the worker index.
 
 The compiler rejects a comparison that singles out a worker, an
 escaping element address or a slice with worker-dependent capacity.

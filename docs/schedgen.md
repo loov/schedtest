@@ -167,7 +167,9 @@ comparisons between the two engines.
 ### Channels and select
 
 The [job result example](../examples/selectcase/selectcase_sched_test.go)
-races a send against cancellation. Each ready case is a separate choice. A default
+now runs through compiled SSA. Its [old generated plan](../internal/ssac/testdata/baseline/selectcase_plan.txt)
+remains available for comparisons. It races a send against cancellation.
+Each ready case is a separate choice. A default
 case runs only when no communication is ready. Use scalar elements,
 literal or local send values and single-value receives. The compiler
 supports `close`, including a timer callback that closes a cancellation
