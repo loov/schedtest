@@ -27,8 +27,9 @@ const (
 
 type condOp struct {
 	*condition
-	kind condKind
-	gap  bool
+	kind      condKind
+	gap       bool
+	selectGap bool
 }
 
 // A predicate cannot operate on its condition. Preserve the position
@@ -197,12 +198,13 @@ type activity uint8
 const (
 	quietStep activity = 1 << iota
 	actedStep
+	selectedStep
 	unknownStep = quietStep | actedStep
 )
 
 // Merge the possible scheduling states at joins and loop headers.
 // A lock acquisition can reset a mixed state before the next wait.
-// Each block can gain each of the two bits at most once.
+// Each block can gain each possible incoming state at most once.
 func (b *body) planNotifications() {
 	in := map[*ssa.BasicBlock]activity{b.blocks[0]: quietStep}
 	for changed := true; changed; {
@@ -238,7 +240,7 @@ func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
 	}
 	if tm := b.timer[ins]; tm != nil {
 		if op := b.timerChanges[ins]; op != nil {
-			if state == unknownStep {
+			if state != quietStep && state != actedStep {
 				fail(b.fn, ins, "ambiguous scheduling gap before timer control")
 			}
 			op.gap = state == actedStep
@@ -270,7 +272,11 @@ func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
 	if op := b.cond[ins]; op != nil {
 		switch op.kind {
 		case condEntry:
-			if state == unknownStep {
+			if state == selectedStep && len(b.loops) == 0 {
+				b.selectGaps, op.selectGap, op.gap = true, true, true
+				return quietStep
+			}
+			if state != quietStep && state != actedStep {
 				fail(b.fn, ins, "ambiguous scheduling gap before wait")
 			}
 			op.gap = state == actedStep
@@ -281,7 +287,7 @@ func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
 			}
 			return quietStep
 		case condBroadcast:
-			if state == unknownStep {
+			if state != quietStep && state != actedStep {
 				fail(b.fn, ins, "ambiguous scheduling gap before broadcast")
 			}
 			op.gap = state == actedStep
@@ -297,7 +303,19 @@ func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
 		}
 		return quietStep
 	}
+	// A nonblocking select cannot be the waiting partner of a
+	// handoff. Its result tells us if this step observed anything.
+	if comm := b.comm[ins]; comm != nil && comm.receiveOrDefault() {
+		return selectedStep
+	}
+	if v, ok := ins.(ssa.Value); ok && b.results[v] != nil {
+		return state
+	}
 	switch x := ins.(type) {
+	case *ssa.Extract:
+		if channelTuple(x.Tuple) {
+			return state
+		}
 	case *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.BinOp, *ssa.Convert, *ssa.Store, *ssa.FieldAddr, *ssa.IndexAddr:
 		return state
 	case *ssa.UnOp:

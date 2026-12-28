@@ -34,6 +34,18 @@ type communication struct {
 	fallback bool
 }
 
+func (op *communication) receiveOrDefault() bool {
+	if !op.fallback {
+		return false
+	}
+	for _, c := range op.cases {
+		if c.send != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func signal(t types.Type) bool {
 	s, ok := types.Unalias(t).(*types.Struct)
 	return ok && s.NumFields() == 0

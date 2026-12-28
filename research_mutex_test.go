@@ -101,6 +101,7 @@ func TestFixedConditionSSA(t *testing.T) {
 		name                     string
 		states, steps, runs, all int
 	}{
+		{"SelectWait", 16, 22, 7, 8},
 		{"MethodWait", 12, 17, 6, 7},
 		{"CondGap", 20, 28, 9, 10},
 		{"SignalGap", 16, 23, 8, 9},
@@ -177,6 +178,7 @@ func TestStudySharedConditions(t *testing.T) {
 		name                     string
 		states, steps, runs, all int
 	}{
+		{"SelectWait", 56, 82, 27, 128},
 		{"MethodWait", 30, 42, 13, 14},
 		{"CondGap", 25, 35, 11, 12},
 		{"SignalGap", 29, 41, 13, 14},

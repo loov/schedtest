@@ -479,3 +479,39 @@ func swapSignal(s *st.Scenario, notify func(*condition)) {
 	s.Go("swap", func(*st.Actor) { notify = (*condition).Broadcast })
 	s.Go("wake", func(*st.Actor) { notify(c) })
 }
+
+func checkClosed(ch <-chan int) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+// A default arm acts. A closed receive does not. Keep both paths to
+// Wait possible by closing the channel before acquiring the lock.
+func SelectWait(s *st.Scenario) {
+	var mu sync.Mutex
+	c := sync.NewCond(&mu)
+	done := make(chan int)
+	var ready bool
+	s.Go("wait", func(*st.Actor) {
+		mu.Lock()
+		closed := checkClosed(done)
+		if !ready {
+			c.Wait()
+		}
+		if !closed && !ready {
+			panic("lost wakeup")
+		}
+		mu.Unlock()
+	})
+	s.Go("wake", func(*st.Actor) {
+		close(done)
+		mu.Lock()
+		ready = true
+		c.Broadcast()
+		mu.Unlock()
+	})
+}
