@@ -304,6 +304,23 @@ func (e *emitter) layout(b *body) *layout {
 	return l
 }
 
+func scalarRow(t types.Type) bool {
+	a, ok := t.(*types.Array)
+	return ok && scalar(a.Elem())
+}
+
+// A whole shared row is a value at load time. Keep that value even
+// when the source changes before the store. A dynamic address names
+// one row, while its reduction mask covers all reachable rows.
+func (l *layout) sharedRow(e *emitter, b *body, v ssa.Value) bool {
+	if l.rows[v] != nil {
+		return true
+	}
+	id, ok := b.captures[v]
+	a := indexedArray(v.Type())
+	return ok && a != nil && scalarRow(a) && types.Identical(a, e.types[id])
+}
+
 // Copy scalar arrays by value. The load must keep the original value
 // even if a later assignment changes the source. Both addresses name
 // whole private backings, so neither operation touches shared storage.
@@ -570,7 +587,7 @@ func (l *layout) slice(e *emitter, x *ssa.Slice, arg func(ssa.Value) string) {
 
 func (l *layout) index(e *emitter, x *ssa.IndexAddr, arg func(ssa.Value) string) {
 	if rows := l.rows[x]; rows != nil {
-		l.decode(e, x, arg(x), fmt.Sprintf("addrSSA{base:wordSSA(%d+%s)}", rows.slot, runtimeOperand(x.Index, arg)))
+		l.decode(e, x, arg(x), fmt.Sprintf("addrSSA{base:wordSSA(%d+int(%s))}", rows.slot, runtimeOperand(x.Index, arg)))
 		return
 	}
 	e.line("%s=&%s[%s]", arg(x), l.source(x.X, arg), runtimeOperand(x.Index, arg))

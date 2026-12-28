@@ -97,10 +97,14 @@ func TestCaseNestedArray(t *testing.T) {
 			t.Fatal(first, index, second, either)
 		}
 
-		_, err = st.CompileCase(grid{}, func(s *st.Scenario, g grid) {
+		bad, err := st.CompileCase(grid{}, func(s *st.Scenario, g grid) {
 			s.Group("row", 3, func(a *st.Actor) { g[a.Index()][0]++ })
 		})
-		if err == nil || !strings.Contains(err.Error(), "array_test.go:") {
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = bad.Explore(st.Options{Compact: true, Audit: true})
+		if err == nil || !strings.Contains(err.Error(), "array_test.go:") || !strings.Contains(err.Error(), "index out of range [2]") {
 			t.Fatal(err)
 		}
 	})

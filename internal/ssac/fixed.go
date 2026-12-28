@@ -828,6 +828,9 @@ func (e *emitter) planBody(b *body) {
 					continue
 				}
 				_, copyArray := l.copies[ins]
+				if load, ok := ins.(*ssa.UnOp); ok && load.Op == token.MUL && scalarRow(load.Type()) && l.sharedRow(e, b, load.X) {
+					copyArray = true
+				}
 				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) && !e.caseLoad(b, v) && !channelTuple(v) && !bitPair(v) && b.tables[ins] == nil && !copyArray {
 					fail(fn, ins, "non-scalar register")
 				}
@@ -1000,6 +1003,23 @@ func (e *emitter) lower(b *body) {
 		}
 		if _, cell := b.views[v]; cell {
 			fail(fn, ins, "cannot reassign captured view")
+		}
+		if l.sharedRow(e, b, v) {
+			if l.rows[v] != nil {
+				l.access(&seg.effects, v, store)
+				if store {
+					l.touch(e, "a"+arg(v), "0", fmt.Sprint(indexedArray(v.Type()).Len()))
+				}
+				return "*" + arg(v)
+			}
+			id := b.captures[v]
+			if store {
+				seg.effects.write |= 1 << id
+				e.line("for i:=range s.W%d{j.Touch(%d,i)}", id, id)
+			} else {
+				seg.effects.read |= 1 << id
+			}
+			return fmt.Sprintf("s.W%d", id)
 		}
 		if _, ok := l.refs[v]; ok {
 			if ptr, ok := v.Type().(*types.Pointer); !ok || !e.element(ptr.Elem()) {
@@ -1358,6 +1378,11 @@ func (e *emitter) lower(b *body) {
 				}
 				if b.guards[x] {
 					e.guardFault(b, x, arg)
+				}
+				if scalarRow(x.Val.Type()) {
+					if load, ok := x.Val.(*ssa.UnOp); !ok || load.Op != token.MUL {
+						fail(fn, x, "need a whole array load for row assignment")
+					}
 				}
 				dst := field(x, x.Addr, true)
 				if _, ok := x.Val.Type().(*types.Pointer); ok {

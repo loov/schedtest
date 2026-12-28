@@ -139,7 +139,9 @@ func (l *layout) bindRows(b *body, x *ssa.IndexAddr, rows *record) {
 		end = b.choiceBound(c)
 	}
 	if end <= first || end > len(rows.fields) {
-		fail(b.fn, x, "need a bounded actor index or choice within the array rows")
+		// The actor's bounds check precedes address formation. For an
+		// index computed at run time, account for every possible row.
+		first, end = 0, len(rows.fields)
 	}
 	r := origins{bound: int(row.Len()), length: int(row.Len())}
 	for _, field := range rows.fields[first:end] {

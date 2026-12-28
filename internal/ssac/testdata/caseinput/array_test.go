@@ -2,6 +2,7 @@ package caseinput
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -32,4 +33,29 @@ func testGridShared(t *testing.T, setup func(*st.Scenario, *grid), maxGot int) {
 			}
 		}
 	}
+}
+
+func TestRowBounds(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		for _, tc := range []struct {
+			setup func(*st.Scenario, [2][3]int)
+			index int
+			bad   bool
+		}{{OffsetGroup, 0, true}, {TooManyChoices, 0, true}, {UnknownRow, -1, true}, {UnknownRow, 1, false}, {UnknownRow, 2, true}} {
+			m, err := st.CompileCase([2][3]int{{tc.index}}, tc.setup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
+				got, err := m.Explore(opts)
+				if tc.bad {
+					if err == nil || !strings.Contains(err.Error(), "array.go:") || !strings.Contains(err.Error(), "index out of range") {
+						t.Fatal(tc, got, err)
+					}
+				} else if err != nil || !got.Complete {
+					t.Fatal(tc, got, err)
+				}
+			}
+		}
+	})
 }

@@ -619,7 +619,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 				return
 			}
 			id, captured := p.captures[args[x.X]]
-			if !(captured && (p.e.conditions[id] != nil || p.e.channels[id] != nil || p.e.tables[id] != nil)) && !scalar(x.Type()) && !channelTuple(x) && !signalReceive(x) && p.locals[args[x.X]] == nil {
+			if !(captured && (p.e.conditions[id] != nil || p.e.channels[id] != nil || p.e.tables[id] != nil)) && !scalar(x.Type()) && !(x.Op == token.MUL && scalarRow(x.Type())) && !channelTuple(x) && !signalReceive(x) && p.locals[args[x.X]] == nil {
 				fail(fn, x, "unsupported helper load")
 			}
 			c := *x
@@ -662,7 +662,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 				p.elided[p.block]++
 				return
 			}
-			if !scalar(x.Val.Type()) && p.locals[args[x.Addr]] == nil {
+			if !scalar(x.Val.Type()) && !scalarRow(x.Val.Type()) && p.locals[args[x.Addr]] == nil {
 				fail(fn, x, "non-scalar helper store")
 			}
 			c := *x
