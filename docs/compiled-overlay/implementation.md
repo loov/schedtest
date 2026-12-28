@@ -1,11 +1,14 @@
 # Implementation plan for one compiled SSA backend
 
-**Next, bound the compiler's work for recursive trees.**
-The [caller frame study](calls.md#explicit-caller-frames) shares one
-helper across multiple actor calls and recursive return sites. DeepTree
-uses six stack entries for a tree with 64 leaves. Generated source
-shrinks from 76,742 to 4,331 bytes, but analysis still expands all
-127 invocations of the deeper call. The [package test](../../research_frame_boundary_test.go)
+**The compiler now bounds analysis of shared scalar recursion.**
+The [caller frame study](calls.md#bounded-tree-analysis) visits three
+helper bodies for a depth-ten binary tree. The expansion budget still
+charges all 2,047 invocations. The [fixed compiler](calls.md#compiler-cost-by-depth)
+took 345 µs at depth ten, down from 42.7 ms. Only three of nine
+[full searches](calls.md#full-search-costs) were faster with frames.
+A depth-six tree uses six stack entries
+for 64 leaves. Packing the return addresses reduced its amd64 snapshot
+from 144 to 96 bytes. The [package test](../../research_frame_boundary_test.go)
 checks both layouts together. Ordinary `go test` keeps inlining.
 It can run actor-local closures over slice views, compile helper
 assertions and [replay explicit schedules](boundary.md#native-replay)
@@ -103,7 +106,7 @@ its first one is fixed. Never waive a safety check to increase a count.
 | Work | Landed | Next check |
 | --- | --- | --- |
 | [Inventory](../../research_inventory_test.go) | Per-site JSON, guarded subtests, case inputs, reductions and seeded checkpoint replay | Add nondefault model configurations |
-| [Calls](calls.md#explicit-caller-frames) | Several actor and recursive return PCs, movable tuples, matched transition timings and a mixed package test | Avoid expanding the whole call tree during analysis |
+| [Calls](calls.md#explicit-caller-frames) | Bounded analysis for scalar trees, packed return PCs, guarded package and full-search comparisons | Keep track of which pause can reach the caller through a silent child |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Literal named choices, numeric replay and ambiguity checks | Enable the remaining configuration modes and dynamic tables |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, shortest differences for three channel programs and the row buffer | Resolve unmatched schedules in D and collect paired timings on an idle machine |
 
@@ -177,14 +180,18 @@ describe the intended scope of each change.
    array across the second call. The [measurements](calls.md#frame-transition-costs)
    compare identical graphs before timing.
 
-   Next separate the depth and instruction budget proof from code
-   expansion. Start with a literal countdown and scalar results. Count
-   the work on both edges even when they share one body. Check either
-   side of each limit against the current expansion. Vary the first
-   depth, the order of the calls and a pause before the depth guard.
-   Check the compiler's time and allocations as depth grows. Preserve
-   the expanded path for cases without a proof of equivalent charges,
-   liveness and effects.
+   The [bounded analysis](calls.md#bounded-tree-analysis) keeps one
+   body and one leaf per call site for two straight return arms.
+   The [limit checks](../../research_depth_limits_test.go) cover call
+   depth, expansion work and the loop budget in both layouts.
+
+   Next extend the proof to helpers with additional exits. Use
+   [SilentTree](../../internal/ssac/testdata/structcase/depth_access.go)
+   to check which pause can reach a conflicting write when a child
+   returns without suspending. Compare the access masks at each
+   prefix against the expanded analysis. For pointer results, retain
+   every possible backing array and every live offset at each return
+   destination. Keep the full expansion until the proofs agree.
 3. **Add snapshot-owned storage.** Start with a captured scalar that
    escapes a helper. Give references allocation identity and offset.
    Keep the visited key immutable and comparable. Start with a full-copy

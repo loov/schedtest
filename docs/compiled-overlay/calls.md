@@ -9,9 +9,9 @@ a different actor.
 
 ## How a call resumes
 
-The [compiler](../../internal/ssac/calls.go) gives each invocation a
-private graph. It splits the caller at the call and reconnects each
-return to a common continuation. Just like a phi at a branch, a
+The [inline compiler](../../internal/ssac/calls.go) gives each
+invocation a private graph. It splits the caller at the call and
+reconnects each return to a common continuation. Just like a phi at a branch, a
 return slot takes one input from each incoming edge. Parallel moves
 preserve swaps. The original SSA and its dominator tree remain available
 to check back edges. Expanded bodies count toward the loop budget.
@@ -26,7 +26,7 @@ frames keep the field order used for worker comparisons.
 * [Direct recursion](../../internal/ssac/recursive.go) needs a guard
   against zero, a nonnegative literal or bounded Choose result for
   the first depth, and a decrement of one on every recursive edge.
-  Only the final expansion specializes the branch to the base case.
+  The inline compiler specializes the final branch to the base case.
   The compiler limits expansion to 32 levels and 65,536 instructions
   per actor or check. There is no runtime stack for unbounded calls.
 * [Local closures](../../internal/ssac/closure.go) capture scalar cells.
@@ -139,8 +139,9 @@ a defer needs to run still requires unwind support.
 ## Explicit caller frames
 
 The [frame study](../../research_frame_test.go) selects a direct helper
-by its SSA function. It uses the same expanded graph for liveness and
-effects. The [generated caller frame](../../internal/ssac/continuation.go)
+by its SSA function. Liveness and effects use the same graph, which
+can [summarize recursive calls](#bounded-tree-analysis). The
+[generated caller frame](../../internal/ssac/continuation.go)
 keeps the return block and live caller operands separately from the
 helper's temporaries. Movable references stay in the shared roots so
 collection can update them. Each return supplies its result to a common
@@ -263,8 +264,18 @@ Sharing that block would run the pause twice.
 At `2de8da34` on linux/amd64, shared recursion reduced the generated
 Go source for Recursion from 7,219 to 5,116 bytes. DeepSum, with 16
 recursive calls, fell from 20,039 to 3,509 bytes. Both measurements
-include the same model adapter. Analysis still expands each depth and
-the existing call and instruction budgets apply.
+include the same model adapter. At that revision the compiler still
+expanded every call during analysis.
+
+[Stack layout](../../internal/ssac/stack.go) now groups recursive
+return PCs in one array. The largest destination determines the
+element width, even when two sites are far apart. An individual byte
+beside an int would still cost a word after alignment. In DeepTree
+the actor PC and all six pending return PCs together occupy eight
+bytes including padding. This cut the amd64 snapshot from 144 to
+96 bytes and the 386 snapshot from 72 to 52. Popping a level clears
+the PC along with the saved operands. [Collection](../../internal/ssac/collect.go)
+consults the same PC when deciding which addresses may have moved.
 
 The [allocation check](../../research_transition_test.go) uses the
 same discovery and 25 measured passes as the [transition study](results.md#do-transitions-allocate).
@@ -280,10 +291,10 @@ snapshot from 192 to 56 bytes. Sizes include padding.
 | FramedCalls | 36 | 64 | 72 | 32 | 36 |
 | Recursion | 75 | 72 | 88 | 36 | 44 |
 | DeepSum | 18 | 168 | 56 | 84 | 28 |
-| Trees | 5 | 40 | 64 | 20 | 32 |
-| DeepTree | 66 | 80 | 144 | 40 | 72 |
-| StackTreeChoice | 68 | 56 | 104 | 28 | 52 |
-| StackTreeRoots | 144 | 240 | 264 | 124 | 144 |
+| Trees | 5 | 40 | 56 | 20 | 28 |
+| DeepTree | 66 | 80 | 96 | 40 | 52 |
+| StackTreeChoice | 68 | 56 | 96 | 28 | 48 |
+| StackTreeRoots | 144 | 240 | 248 | 124 | 136 |
 | StackTreePrivate | 3 | 88 | 112 | 44 | 56 |
 | StackRoots | 64 | 176 | 176 | 92 | 96 |
 | StackSwapRoots | 64 | 176 | 184 | 96 | 104 |
@@ -308,15 +319,105 @@ snapshot from 192 to 56 bytes. Sizes include padding.
 | FreshCells | 9 | 72 | 88 | 40 | 44 |
 | PublishCell | 28 | 112 | 128 | 60 | 68 |
 
+## Bounded tree analysis
+
+The [frame compiler](../../internal/ssac/tree.go) keeps one complete
+body and one leaf per self call for a direct, shared helper with
+integer or boolean parameters and results after the actor argument.
+It needs a proven countdown, a depth test at entry, two straight
+return arms and an actor whose other operations preserve sharing.
+A literal or a bounded choice can supply the initial depth.
+[Counting visits](../../research_depth_analysis_test.go) shows three
+expansions for the depth-six tree, down from 127. A separate call
+with depth zero still contributes one.
+
+A leaf preserves the argument and result uses on its edge. With
+no intervening memory access, only the last pause before the return
+can own the caller's next write. [SilentTree](../../research_depth_access_test.go)
+has another return that skips the leaf pause. Replacing that path
+with a leaf would hide the conflict with the other writer. Channel
+operations can also require distinct continuations. These cases,
+pointers, loops inside the helper and pauses before the guard keep
+the full expansion. A [comparison returned as a value](../../internal/ssac/testdata/structcase/depth_limits.go)
+survives specialization even when its branch disappears.
+
+The [limit tests](../../research_depth_limits_test.go) check three
+different quantities. The depth limit of 32 includes the leaf.
+Expansion charges all original SSA instructions including debug
+references at each invocation. A subtree with fanout k costs one
+body plus k times the cost at the previous depth. Before multiplying,
+the compiler checks what fits in the remaining 65,536 instructions.
+If the subtree would exceed either limit, the compiler follows the
+failing path to report the call site. The loop budget counts emitted
+instructions and elided operations, including the guard and each
+jump into a framed helper. The tests vary charges from 1,048,575 to
+1,048,577 in both layouts.
+
+[Depth ten](../../research_depth_bench_test.go) visits 1,024 leaves
+and completes 1,025 transitions without a transition allocation.
+Its framed snapshot takes 128 bytes on amd64 and 68 bytes on 386.
+Depth eleven exceeds the expansion budget in both layouts.
+
+### Compiler cost by depth
+
+The [compiler samples](depth-samples.csv) compare `29fd3bfb` with
+`5f0c03b1`. Each timed operation starts with a previously analyzed
+scenario and runs the fixed compiler through Go source formatting.
+Loading the package, the initial model analysis, the Go toolchain
+build and search are outside the timer.
+
+The ratios use the time for the new compiler divided by the time
+for the old one in the same round. Each ratio column gives the
+median and [one-sided 95% upper bound](mutexes.md#reproduction).
+Times and allocation counts are medians of 20 runs.
+
+| Depth | Before µs | After µs | Ratio / upper | Before B | After B | Before allocs | After allocs |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 358 | 351 | 0.981 / 0.983 | 194,442 | 189,474 | 3,435 | 3,343 |
+| 3 | 584 | 350 | 0.601 / 0.603 | 392,459 | 189,496 | 5,579 | 3,343 |
+| 6 | 2,865 | 350 | 0.122 / 0.123 | 2,592,766 | 189,600 | 26,884 | 3,345 |
+| 8 | 10,675 | 347 | 0.032 / 0.033 | 10,568,948 | 189,608 | 100,286 | 3,346 |
+| 9 | 21,090 | 339 | 0.016 / 0.016 | 21,198,539 | 189,609 | 198,145 | 3,346 |
+| 10 | 42,737 | 345 | 0.008 / 0.008 | 42,719,434 | 189,966 | 393,864 | 3,354 |
+
+These rows use explicit frames. Median compiler time stayed between
+339 and 351 µs as the tree grew from three to 2,047 calls. At depth
+ten the new compiler wrote 3,855 bytes of Go, up from 3,795. The
+inline control still expands the tree. Removing dead guard tests
+cut its generated Go from 1,474,877 to 1,410,053 bytes. Its compiler
+time went from 349.8 to 328.1 ms.
+
+Use Go 1.27.5 on linux/amd64. The measurements used one idle CPU on
+an AMD Ryzen 9 9950X3D2. Build both test binaries and run them from
+the newer source directory so they load the same fixtures.
+
+```sh
+out=$(mktemp -d)
+mkdir "$out/base"
+git archive 29fd3bfb | tar -xf - -C "$out/base"
+(cd "$out/base" && go test -c -o "$out/before.test" .)
+go test -c -o "$out/after.test" .
+for round in $(seq 1 20); do
+  modes="before after"
+  if [ $((round % 2)) -eq 0 ]; then modes="after before"; fi
+  for mode in $modes; do
+    GOMAXPROCS=1 taskset -c 12 "$out/$mode.test" -test.run '^$' \
+      -test.bench '^BenchmarkFrameDepth$' -test.benchmem \
+      -test.benchtime=100ms -test.count=1 >> "$out/$mode.txt"
+  done
+done
+benchstat "$out/before.txt" "$out/after.txt"
+```
+
 ## Frame transition costs
 
-Only the study requests explicit frames. Keep inlining in ordinary
-`RunTest`. Of the nine workloads below, only DeepSum was faster with
+Only the study requests explicit frames. Ordinary `RunTest` keeps
+inlining. In the first comparison, only DeepSum was faster with
 frames. Its literal countdown takes one word for all 16 levels.
 StackTupleCallers saved 48 bytes per key at almost the same speed.
 DeepTree had the largest source reduction and the largest slowdown.
-Check full search time and build cost before selecting a layout
-from source or snapshot size.
+The [full search comparison](#full-search-costs) adds the visited table
+and invariant checks after the changes to analysis and stack layout.
 
 At `3a745000`, the [harness](../../research_frame_bench_test.go)
 compared every offer, label and target ID in discovery order before
@@ -343,12 +444,82 @@ with Go 1.27.5 on linux/amd64, AMD Ryzen 9 9950X3D2. Each sample
 starts a fresh process for 200 ms. Even rounds reverse the workload
 and layout order. All comparisons had p < 0.001 on this machine.
 The generated source sizes exclude the benchmark and model adapter.
-To repeat this comparison and retain both binaries and graphs, run
+To repeat the original comparison at `3a745000`, run the following
+commands. At `5f0c03b1` they also time the full search.
 
 ```sh
 export SCHEDTEST_STUDY_BENCH="$(mktemp -d)"
 GOMAXPROCS=1 taskset -c 12 go test -timeout 10m -count=1 -v -run '^TestStudyFrameBenchmarks$' .
 (cd "$SCHEDTEST_STUDY_BENCH"/frames-* && benchstat inline=inline.txt explicit=explicit.txt)
+```
+
+## Full search costs
+
+At `5f0c03b1`, the [20 paired rounds](frame-search-samples.csv)
+include both a pass over known transitions and a default search from
+entry. The search builds its visited table and checks invariants.
+All nine graph pairs matched. Each search reproduced its warmup
+statistics on every iteration. Transition passes allocated nothing.
+
+Each row gives median times. The ratios compare explicit with inline
+in the same round and report the [paired median and 95% upper bound](mutexes.md#reproduction).
+Both benchmarks ran in one fresh process per layout per round, for
+200 ms each on the same idle CPU as the compiler study. These
+measurements compare two compiled layouts on small scenarios. The
+[retirement comparisons](implementation.md#performance-and-build-cost)
+still need the plan and model workloads.
+
+| Scenario | Inline ns/step | Framed ns/step | Step ratio / upper | Inline ns/search | Framed ns/search | Search ratio / upper |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| FramedCalls | 13.44 | 17.38 | 1.293 / 1.294 | 5,668 | 5,976 | 1.056 / 1.058 |
+| Trees | 13.99 | 26.51 | 1.894 / 1.895 | 1,560 | 1,722 | 1.103 / 1.105 |
+| DeepTree | 14.49 | 23.92 | 1.650 / 1.651 | 10,798 | 12,282 | 1.139 / 1.142 |
+| StackTreeChoice | 17.36 | 16.47 | 0.949 / 0.949 | 6,902 | 8,220 | 1.193 / 1.195 |
+| StackTreeRoots | 29.14 | 37.44 | 1.284 / 1.288 | 35,878 | 35,084 | 0.978 / 0.979 |
+| DeepSum | 23.14 | 14.95 | 0.646 / 0.646 | 4,838 | 3,778 | 0.781 / 0.783 |
+| StackChoice | 16.58 | 23.19 | 1.399 / 1.399 | 3,756 | 4,060 | 1.080 / 1.085 |
+| StackTupleCallers | 35.03 | 35.25 | 1.006 / 1.007 | 55,973 | 45,647 | 0.816 / 0.819 |
+| Recursion | 18.34 | 23.06 | 1.257 / 1.258 | 10,312 | 11,209 | 1.086 / 1.091 |
+
+Full searches improved on three of nine workloads. DeepSum used
+25 allocations per search with frames and 43 inline. StackTupleCallers
+allocated 37,724 bytes per search with frames and 45,148 inline.
+The full search was faster even though its transitions took almost
+the same time. StackTreeRoots ran 2% faster with frames despite
+slower transitions. Keep automatic frame selection off while the
+other six searches take longer.
+
+### Search profiles
+
+Fixed-iteration CPU and allocation profiles compared the six slower
+searches and StackTupleCallers. In each slowdown the largest increase
+in allocation space was in [traversal.claim](../../machine.go), which
+inserts the snapshot into the visited table. For StackTreeChoice the
+key grew from 56 to 96 bytes and search allocated 4,096 more bytes.
+Its transitions were 5% faster, yet search took 19% longer. The
+largest increase in CPU samples was in the Go map hash function.
+StackTupleCallers showed the reverse change in both profiles.
+The generated transition code also cost more CPU in Trees, DeepTree,
+StackChoice and Recursion.
+
+Use the same iteration count for both layouts. The StackTreeChoice
+comparison used the binaries from the [transition run](#frame-transition-costs)
+and 950,000 searches per layout.
+
+```sh
+set -- "$SCHEDTEST_STUDY_BENCH"/frames-*
+dir=$1
+for mode in inline explicit; do
+  f=$dir/StackTreeChoice.$mode
+  GOMAXPROCS=1 taskset -c 8 "$f.test" -test.run '^$' \
+    -test.bench '^BenchmarkFrameSearch$/^StackTreeChoice$' \
+    -test.benchtime=950000x -test.benchmem \
+    -test.cpuprofile="$f.cpu" -test.memprofile="$f.mem"
+done
+f=$dir/StackTreeChoice
+go tool pprof -top -diff_base="$f.inline.cpu" "$f.explicit.test" "$f.explicit.cpu"
+go tool pprof -top -sample_index=alloc_space -diff_base="$f.inline.mem" \
+  "$f.explicit.test" "$f.explicit.mem"
 ```
 
 ## Returning a record
@@ -477,7 +648,7 @@ builds separate executables for the variants from the same fixtures.
 ```sh
 tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementBoundary|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?SSA$'
 go test -count=1 -run "$tests" .
-go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
+go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary|DepthAnalysis|DepthAccess|DepthLimits|FrameDepth|GuardedTree|ReturnGuard)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
 go test -count=1 -run '^Test(StackRootsSharedMemory|LocalClosuresShared)$' ./internal/ssac/testdata/structcase
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyFrameAllocs$' .
 GOFLAGS=-race go test -count=1 -run "$tests" .
