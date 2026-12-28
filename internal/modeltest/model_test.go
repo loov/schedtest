@@ -243,19 +243,7 @@ func TestStoredInterface(t *testing.T) {
 // BenchmarkTransfer measures repeated exploration of the compiled queue
 // handoff.
 func BenchmarkTransfer(b *testing.B) {
-	m, err := schedtest.Compile(transfer)
-	if err != nil {
-		b.Fatal(err)
-	}
-	if _, err := m.Explore(schedtest.Options{}); err != nil {
-		b.Fatal(err)
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		if _, err := m.Explore(schedtest.Options{}); err != nil {
-			b.Fatal(err)
-		}
-	}
+	benchmarkWarmSearch(b, transfer)
 }
 
 // TestZeroValue compares a slice element with the zero struct before and
@@ -704,16 +692,37 @@ func BenchmarkSparseHeap(b *testing.B) {
 // BenchmarkSparseHeapWarm isolates exploration with previously interned
 // pages and snapshots.
 func BenchmarkSparseHeapWarm(b *testing.B) {
-	m, err := schedtest.Compile(sparseHeap)
+	benchmarkWarmSearch(b, sparseHeap)
+}
+
+// Warm the machine before timing. Report the work performed so a
+// smaller graph cannot look like a faster implementation.
+func benchmarkWarmSearch(b *testing.B, setup func(*schedtest.Scenario)) {
+	b.Helper()
+	m, err := schedtest.Compile(setup)
 	if err != nil {
 		b.Fatal(err)
 	}
-	first := m.Search(b, schedtest.Options{})
+	first, err := m.Explore(schedtest.Options{})
+	if err != nil || !first.Complete {
+		b.Fatal(first, err)
+	}
+	var retained int64
+	if m.StorageBytes != nil {
+		retained = m.StorageBytes()
+	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if got := m.Search(b, schedtest.Options{}); got.States != first.States || got.Steps != first.Steps {
-			b.Fatal("exploration changed", first, got)
+		got, err := m.Explore(schedtest.Options{})
+		if err != nil || got != first {
+			b.Fatal("exploration changed", first, got, err)
 		}
+	}
+	b.ReportMetric(float64(first.States), "states/op")
+	b.ReportMetric(float64(first.Steps), "steps/op")
+	b.ReportMetric(float64(first.Runs), "runs/op")
+	if m.StorageBytes != nil {
+		b.ReportMetric(float64(retained), "retained-B")
 	}
 }
 
