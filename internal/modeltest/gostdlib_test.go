@@ -261,11 +261,11 @@ func TestModel_%[1]s(t *testing.T) {
 			code.extract(t, dir, tests, write)
 		}
 	}
-	runGoCorpus(t, dir, "^Test", total, false)
+	native := runGoCorpus(t, dir, "^Test", total, false, "")
 	for pkg, b := range drivers {
 		write(filepath.Join(pkg, "schedtest_driver_test.go"), b.Bytes())
 	}
-	runGoCorpus(t, dir, "^TestModel_", total, scan)
+	compareGoCorpus(t, dir, "^TestModel_", native, scan)
 }
 
 // The scanner pool is the only mutable package variable in these tests.
@@ -566,5 +566,5 @@ func TestValues(t *check.T) {
 	dir, write := goCorpusModule(t)
 	code := loadStdlib(t, importer.Default(), root, "fixture")
 	code.extract(t, "fixture", []string{"TestValues"}, write)
-	runGoCorpus(t, dir, "^TestValues$", 1, false)
+	runGoCorpus(t, dir, "^TestValues$", 1, false, "")
 }

@@ -94,7 +94,7 @@ func TestNative(t *testing.T) { main() }
 
 	// Run Go in a separate process. A native call to main in the modeled
 	// test package could mutate globals before the scenario starts.
-	runGoCorpus(t, dir, "^TestNative$", len(drivers), false)
+	native := runGoCorpus(t, dir, "^TestNative$", len(drivers), false, "")
 	driver := fmt.Appendf(bytes.Clone(goCorpusDriver), `
 func TestProgram(t *testing.T) {
 	compareProgram(t, %t, func(s *schedtest.Scenario) {
@@ -105,7 +105,7 @@ func TestProgram(t *testing.T) {
 	for _, path := range drivers {
 		write(path, driver)
 	}
-	runGoCorpus(t, dir, "^TestProgram$", len(drivers), scan)
+	compareGoCorpus(t, dir, "^TestProgram$", native, scan)
 }
 
 func goCorpusModule(t *testing.T) (dir string, write func(string, []byte)) {
@@ -137,13 +137,82 @@ func goCorpusModule(t *testing.T) (dir string, write func(string, []byte)) {
 	return dir, write
 }
 
-// Count top-level tests in both phases. A skipped or missing native
-// test cannot serve as the reference for an interpreted run.
-func runGoCorpus(t *testing.T, dir, pattern string, total int, allowSkip bool) {
+type corpusTest struct{ pkg, name string }
+
+// Native Go runs before the driver is installed. Keep the identity of
+// each native test through both model builds, even when two packages
+// use the same test name.
+func compareGoCorpus(t *testing.T, dir, pattern string, native map[corpusTest]string, scan bool) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-run", pattern, "-mod=mod", "-vet=off", "-count=1", "-timeout=90s", "./...")
+	reference := runGoCorpus(t, dir, pattern, len(native), scan, "")
+	for test := range reference {
+		name := strings.TrimPrefix(test.name, "TestModel_")
+		if test.name == "TestProgram" {
+			name = "TestNative"
+		}
+		if native[corpusTest{test.pkg, name}] != "pass" {
+			t.Fatalf("missing native pass for %s/%s", test.pkg, name)
+		}
+	}
+	guard := os.Getenv("SCHEDTEST_CORPUS_GUARD")
+	if guard == "" {
+		return
+	}
+	compiled := runGoCorpus(t, dir, pattern, len(native), scan, guard)
+	type row struct{ Package, Declaration, Outcome, Diagnostic string }
+	var rows []row
+	for test, want := range reference {
+		if got := compiled[test]; got != want {
+			t.Errorf("%s/%s: reference %s, compiled %q", test.pkg, test.name, want, got)
+			continue
+		}
+		var diagnostic string
+		if want == "skip" {
+			kind, _ := corpusSkip(t, dir, test, "0")
+			got, message := corpusSkip(t, dir, test, "1")
+			if kind != got {
+				t.Errorf("%s/%s: reference %s, compiled %s", test.pkg, test.name, kind, got)
+			}
+			want, diagnostic = got, message
+		}
+		rows = append(rows, row{test.pkg, test.name, want, diagnostic})
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("SCHEDTEST_CORPUS_REPORT"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func corpusSkip(t *testing.T, dir string, test corpusTest, phase string) (string, string) {
+	t.Helper()
+	name := filepath.Join(dir, strings.TrimPrefix(test.pkg, "gocorpus/"), ".skip-"+phase+"-"+test.name)
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome, diagnostic, ok := strings.Cut(string(data), "\n")
+	if !ok || (outcome != "model-limit" && outcome != "rejected") {
+		t.Fatalf("invalid skip record in %s", name)
+	}
+	return outcome, strings.ReplaceAll(diagnostic, dir, "gocorpus")
+}
+
+func runGoCorpus(t *testing.T, dir, pattern string, total int, allowSkip bool, guard string) map[corpusTest]string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-run", pattern, "-mod=mod", "-vet=off", "-count=1", "-timeout=5m", "./...")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off")
+	cmd.Env = append(os.Environ(), "GOWORK=off", "SCHEDTEST_CORPUS_COMPILED=0")
+	label := pattern
+	if guard != "" {
+		// Only the compiled run gets the traps. Generated modules live in a
+		// temporary directory and have no reusable persistent cache entries.
+		cmd.Env = append(cmd.Env, "SCHEDTEST_CORPUS_COMPILED=1", "SCHEDTEST_SSA_CACHE=off", "GOFLAGS=-vet=off \"-overlay="+guard+"\"")
+		label += " compiled"
+	}
+	results := map[corpusTest]string{}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, runErr := cmd.Output()
@@ -158,6 +227,13 @@ func runGoCorpus(t *testing.T, dir, pattern string, total int, allowSkip bool) {
 			t.Logf("%s: %s", event.Package, strings.TrimSpace(event.Output))
 		}
 		if event.Test != "" && !strings.Contains(event.Test, "/") {
+			key := corpusTest{event.Package, event.Test}
+			if event.Action == "pass" || event.Action == "skip" {
+				if _, dup := results[key]; dup {
+					t.Fatalf("duplicate corpus result for %s/%s", key.pkg, key.name)
+				}
+				results[key] = event.Action
+			}
 			switch event.Action {
 			case "pass":
 				passed++
@@ -166,13 +242,14 @@ func runGoCorpus(t *testing.T, dir, pattern string, total int, allowSkip bool) {
 			}
 		}
 	}
-	t.Logf("%s: %d programs, %d passed, %d skipped, %d failed or inconclusive", pattern, total, passed, skipped, total-passed-skipped)
+	t.Logf("%s: %d programs, %d passed, %d skipped, %d failed or inconclusive", label, total, passed, skipped, total-passed-skipped)
 	if runErr != nil {
 		t.Fatalf("%v\n%s", runErr, stderr.Bytes())
 	}
 	if passed == 0 || passed+skipped != total || !allowSkip && skipped != 0 {
 		t.Fatal("incomplete Go corpus comparison")
 	}
+	return results
 }
 
 // Some // run tests check only that the program returns without panicking.

@@ -401,48 +401,58 @@ func recordShape(f *function){
 	return edits
 }
 
-func runStudyCorpus(t *testing.T, edits map[string]string, label string) map[string]string {
-	t.Helper()
-	buf, err := json.Marshal(map[string]any{"Replace": edits})
-	if err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(t.TempDir(), "overlay.json")
-	studyWrite(t, file, buf)
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-timeout=15m", "-v", "-run", "^TestGo(Stdlib|Corpus)$", "./internal/modeltest")
-	cmd.Env = append(os.Environ(), "GOFLAGS=-overlay="+file)
-	log, err := cmd.CombinedOutput()
-	result := map[string]string{}
-	for _, line := range strings.Split(string(log), "\n") {
-		if strings.Contains(line, "programs,") {
-			t.Log(label, line)
-		}
-		for _, status := range []string{"PASS", "SKIP", "FAIL"} {
-			if before, after, ok := strings.Cut(line, "--- "+status+": Test"); ok && (strings.HasPrefix(after, "Model_") || strings.HasPrefix(after, "Program ")) {
-				fields := strings.Fields(before)
-				if len(fields) > 0 {
-					result[fields[len(fields)-1]+strings.Fields(after)[0]] = status
-				}
-			}
-		}
-	}
-	if err != nil {
-		for _, line := range strings.Split(string(log), "\n") {
-			if strings.Contains(line, "FAIL") || strings.Contains(line, "missing compiled") {
-				t.Log(line)
-				break
-			}
-		}
-		t.Fatalf("%v: %s", err, log[max(0, len(log)-1800):])
-	}
-	return result
-}
-
+// TestStudyCorpus compares native Go, the interpreter and the production
+// RunTestWithVariants compiler. Only the last build traps legacy dispatch.
 func TestStudyCorpus(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_CORPUS") == "" {
 		t.Skip("set SCHEDTEST_STUDY_CORPUS to compile the Go corpus")
 	}
-	compareStudy(t, runStudyCorpus)
+	guards := map[string]string{}
+	guardRunners(t, guards)
+	data, err := json.Marshal(map[string]any{"Replace": guards})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "guards.json")
+	studyWrite(t, file, data)
+	for _, name := range []string{"TestGoCorpus", "TestGoStdlib"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-timeout=30m", "-run", "^"+name+"$", ".")
+			report := filepath.Join(t.TempDir(), "results.json")
+			cmd.Env = append(os.Environ(), "SCHEDTEST_CORPUS_GUARD="+file, "SCHEDTEST_CORPUS_REPORT="+report)
+			outcome, log := studyTestResult(cmd, "internal/modeltest", name)
+			if outcome != "pass" {
+				t.Fatalf("%s: %s", outcome, log)
+			}
+			data, err := os.ReadFile(report)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var rows studyInventory
+			if err := json.Unmarshal(data, &rows); err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) == 0 {
+				t.Fatal("empty corpus report")
+			}
+			counts := map[string]int{}
+			for i := range rows {
+				r := &rows[i]
+				r.Config = "RunTestWithVariants"
+				r.Fixture = r.Declaration
+				counts[r.Outcome]++
+			}
+			slices.SortFunc(rows, func(a, b studyResult) int {
+				if a.Package != b.Package {
+					return strings.Compare(a.Package, b.Package)
+				}
+				return strings.Compare(a.Declaration, b.Declaration)
+			})
+			t.Logf("%d native passes, %d model matches, %d rejections, %d model limits", len(rows), counts["pass"], counts["rejected"], counts["model-limit"])
+			rows.report(t, name)
+		})
+	}
 }
 
 // TestStudyWorkflows runs selected package tests twice. The second test
