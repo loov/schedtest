@@ -83,20 +83,33 @@ func (results studyInventory) compare(previous studyInventory) error {
 		return err
 	}
 	for _, r := range previous {
+		got, ok := now[r.key()]
 		switch r.Outcome {
 		case "built", "pass", "expected-rejection", "expected-violation":
-			if got, ok := now[r.key()]; !ok || got != r.Outcome {
-				if !ok {
-					got = "missing"
-				}
-				name := r.Declaration
-				if r.Subtest != "" {
-					name += "/" + r.Subtest
-				}
-				return fmt.Errorf("%s %s:%d:%d %s (config=%q input=%q) changed from %s to %s",
-					r.Package, r.File, r.Line, r.Column, name, r.Config, r.Input, r.Outcome, got)
+		case "rejected", "model-limit":
+			// Named corpus tests must stay in the selection even when
+			// unsupported. Source surveys only pin successful sites.
+			if r.Fixture == "" || got == "pass" {
+				continue
 			}
+		default:
+			continue
 		}
+		if got == r.Outcome {
+			continue
+		}
+		if !ok {
+			got = "missing"
+		}
+		name := r.Declaration
+		if r.Subtest != "" {
+			name += "/" + r.Subtest
+		}
+		if name == "" {
+			name = r.Fixture
+		}
+		return fmt.Errorf("%s %s:%d:%d %s (config=%q input=%q) changed from %s to %s",
+			r.Package, r.File, r.Line, r.Column, name, r.Config, r.Input, r.Outcome, got)
 	}
 	return nil
 }
@@ -187,4 +200,25 @@ func TestStudyInventory(t *testing.T) {
 	t.Setenv("SCHEDTEST_STUDY_BASELINE", os.Getenv("SCHEDTEST_STUDY_INVENTORY"))
 	t.Setenv("SCHEDTEST_STUDY_INVENTORY", t.TempDir())
 	studyInventory{built, added}.report(t, "sample")
+}
+
+func TestStudyCorpusSelection(t *testing.T) {
+	for _, outcome := range []string{"rejected", "model-limit"} {
+		row := studyResult{Package: "pkg", Config: "compiled", Fixture: "TestProgram", Outcome: outcome}
+		previous := studyInventory{row}
+		passed, other, changed := row, row, row
+		passed.Outcome = "pass"
+		other.Package = "other"
+		changed.Outcome = "skip"
+		for _, now := range []studyInventory{nil, {other}, {changed}} {
+			if err := now.compare(previous); err == nil {
+				t.Errorf("lost %s fixture in %v", outcome, now)
+			}
+		}
+		for _, now := range []studyInventory{previous, {passed}} {
+			if err := now.compare(previous); err != nil {
+				t.Error(err)
+			}
+		}
+	}
 }
