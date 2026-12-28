@@ -105,7 +105,7 @@ func (e *emitter) setup(invariant *ssa.Function, globals []Global) {
 			e.waitBudget[id] = n
 		}
 	}
-	if len(e.groups) == 0 {
+	if len(e.groups) == 0 && len(fn.Params) != 2 {
 		fail(fn, nil, "no actor")
 	}
 }

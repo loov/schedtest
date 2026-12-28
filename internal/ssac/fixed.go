@@ -24,6 +24,7 @@ type emitter struct {
 	source         func(token.Position) string
 	panicType      func(types.Type) string
 	parameter      string
+	checkZeroCase  bool
 	groupSize      *caseValue
 	initVars       []types.Type
 	initCode       []string
@@ -244,7 +245,10 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	// can move it out of the way of a type in the scenario package.
 	e.line(`import st "github.com/loov/schedtest"`)
 	changeLabels := e.changeLabels()
-	if e.printf || e.assertions || e.groupSize != nil || len(changeLabels) > 0 {
+	if e.checkZeroCase {
+		e.line(`import reflect "reflect"`)
+	}
+	if e.checkZeroCase || len(e.groups) == 0 || e.printf || e.assertions || e.groupSize != nil || len(changeLabels) > 0 {
 		e.line(`import fmt "fmt"`)
 	}
 	if e.errno {
@@ -1313,15 +1317,21 @@ func (e *emitter) machine(changeLabels []string) {
 		e.line("func machineSSA() st.Machine[worldSSA] {")
 	}
 	e.line(`
- m:=st.Machine[worldSSA]{Actors:len(labelsSSA),Site:siteSSA}
- m.Offer=func(s worldSSA,id int)(string,int){return offerSSA(&s,id)}
- m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}`)
+ m:=st.Machine[worldSSA]{Actors:len(labelsSSA),Site:siteSSA}`)
 	for i, t := range e.initVars {
 		e.line("var v%d %s; _=v%d", i, t, i)
 	}
 	for _, line := range e.initCode {
 		e.line("%s", line)
 	}
+	if len(e.groups) == 0 {
+		// Input validation and setup errors precede the missing actor diagnostic.
+		e.line(`return m,fmt.Errorf("%%s: scenario registered no actors",%q)}`, site(e.root, e.root.Pos()))
+		return
+	}
+	e.line(`
+ m.Offer=func(s worldSSA,id int)(string,int){return offerSSA(&s,id)}
+ m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}`)
 	for id := range e.types {
 		if ch := e.channels[id]; ch != nil {
 			e.initialChannel(ch)

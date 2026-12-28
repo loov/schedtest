@@ -27,10 +27,37 @@ func (v *caseValue) element(i int) *caseValue {
 	return &caseValue{v.Value, v.typ.Underlying().(*types.Array).Elem(), fmt.Sprintf("%s[%d]", v.expr, i)}
 }
 
+// These library fields have a known all-zero representation in the
+// model. Importing their internal fields or copying a lock into the
+// snapshot would expose the host implementation.
+func zeroCaseField(t types.Type) bool {
+	return isMutex(t) || isRWMutex(t) || isWaitGroup(t) || atomicScalar(t) != nil || opaqueCaseField(t)
+}
+
+// The input may contain a field the scenario never touches. Require a
+// zero value even for these fields, and refuse any access during lowering.
+func opaqueCaseField(t types.Type) bool {
+	if syncType(t, "Once") {
+		return true
+	}
+	n, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return false
+	}
+	pkg := n.Obj().Pkg()
+	return pkg != nil && pkg.Path() == "time" && pkg.Scope().Lookup("Time") == n.Obj()
+}
+
 // Only name types that the generated package-level declaration can
 // refer to. Reject unsupported inputs even if the setup ignores them.
 func (s *setup) bindCase(param *ssa.Parameter) {
 	t := types.Unalias(param.Type())
+	ptr, indirect := t.(*types.Pointer)
+	if indirect {
+		t = types.Unalias(ptr.Elem())
+	}
+	// A package-level named input needs no imports for its fields.
+	_, named := t.(*types.Named)
 	var check func(types.Type)
 	check = func(t types.Type) {
 		s.charge(nil, 1)
@@ -48,6 +75,10 @@ func (s *setup) bindCase(param *ssa.Parameter) {
 				if field.Name() == "_" || field.Embedded() {
 					fail(s.root, nil, "need explicit case fields")
 				}
+				if indirect && named && zeroCaseField(field.Type()) {
+					s.charge(nil, 1)
+					continue
+				}
 				check(field.Type())
 			}
 			return
@@ -61,10 +92,6 @@ func (s *setup) bindCase(param *ssa.Parameter) {
 			}
 		}
 		fail(s.root, nil, "unsupported case input "+t.String())
-	}
-	ptr, indirect := t.(*types.Pointer)
-	if indirect {
-		t = types.Unalias(ptr.Elem())
 	}
 	check(t)
 	arg := t
@@ -134,6 +161,14 @@ func (s *setup) bindValue(value, target ssa.Value) {
 func (s *setup) storeCase(x ssa.Instruction, addr ssa.Value, v *caseValue) {
 	var store func(*caseValue, int, *record)
 	store = func(v *caseValue, id int, r *record) {
+		if zeroCaseField(v.typ) {
+			if x != nil {
+				fail(s.root, x, "cannot copy synchronization or time fields")
+			}
+			s.checkZeroCase = true
+			s.initCode = append(s.initCode, fmt.Sprintf(`if !reflect.ValueOf(&%s).Elem().IsZero(){return m,fmt.Errorf("%%s: case input %%s must be the zero value",%q,%q)}`, v.expr, site(s.root, s.root.Pos()), types.Unalias(v.typ).String()))
+			return
+		}
 		switch t := v.typ.Underlying().(type) {
 		case *types.Struct:
 			if r == nil || len(r.fields) != t.NumFields() {

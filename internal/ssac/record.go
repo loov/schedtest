@@ -17,6 +17,11 @@ func (e *emitter) record(at ssa.Instruction, t types.Type) *record {
 	if len(e.types) >= 1024 {
 		fail(e.root, at, "too many shared fields")
 	}
+	if at == nil && opaqueCaseField(t) {
+		// No world slot. The constructor checks this field for zero,
+		// and bind rejects an attempt to address it.
+		return &record{slot: len(e.types), end: len(e.types)}
+	}
 	word := isWaitGroup(t) || atomicScalar(t) != nil
 	if isMutex(t) || isRWMutex(t) {
 		e.mutexes[len(e.types)] = true
@@ -81,7 +86,11 @@ func (r records) bind(x *ssa.FieldAddr, slots map[ssa.Value]int) bool {
 	if parent == nil {
 		return false
 	}
-	r.bindChild(x, parent.fields[x.Field], slots)
+	field := parent.fields[x.Field]
+	if field.fields == nil && field.slot == field.end {
+		fail(x.Parent(), x, "cannot access an opaque case field")
+	}
+	r.bindChild(x, field, slots)
 	return true
 }
 
