@@ -158,7 +158,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 				return
 			}
 			p.results[x] = values[0]
-		} else if p.depth > 0 && !channelTuple(x.Tuple) {
+		} else if p.depth > 0 && !channelTuple(x.Tuple) && !tableTuple(x.Tuple) {
 			fail(p.fn, x, "unsupported helper tuple")
 		}
 	case *ssa.Defer:
@@ -197,7 +197,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			p.inline(x, fn)
 			return
 		}
-		if p.depth > 0 && p.assertions[x] == nil && p.e.atomicCall(x, p.captures) == nil && !p.e.leaf(x.Call.StaticCallee()) {
+		if p.depth > 0 && p.assertions[x] == nil && !mapBuiltin(x) && p.e.atomicCall(x, p.captures) == nil && !p.e.leaf(x.Call.StaticCallee()) {
 			v := p.receiver(x)
 			if v == nil || !(method(x, v, "Wait") || method(x, v, "Done") ||
 				method(x, v, "Lock") || method(x, v, "Unlock") || method(x, v, "TryLock") ||
@@ -307,6 +307,11 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 			bound = true
 			continue
 		}
+		if _, ok := arg.Type().Underlying().(*types.Map); ok {
+			// planTables resolves the substituted argument to one map.
+			bound = true
+			continue
+		}
 		id, ok := p.captures[arg]
 		if p.records[arg] == nil && !(ok && (scalar(p.e.types[id]) || atomicScalar(p.e.types[id]) != nil || isOnce(p.e.types[id]) || p.e.mutexes[id] || isWaitGroup(p.e.types[id]))) && !p.actors[arg] {
 			return false
@@ -376,7 +381,8 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 		case *ssa.Function, *ssa.Const:
 			return v
 		case *ssa.Builtin:
-			if x.Object() == types.Universe.Lookup("close") {
+			switch x.Object() {
+			case types.Universe.Lookup("close"), types.Universe.Lookup("len"), types.Universe.Lookup("delete"), types.Universe.Lookup("clear"):
 				return v
 			}
 		case *ssa.Global:
@@ -548,8 +554,19 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 		case *ssa.Send:
 			c := *x
 			copyIns = &c
+		case *ssa.MakeMap:
+			c := *x
+			copyIns = &c
+		case *ssa.MapUpdate:
+			c := *x
+			copyIns = &c
+		case *ssa.Lookup:
+			c := *x
+			copyIns = &c
 		case *ssa.ChangeType:
-			if _, ok := x.Type().(*types.Chan); !ok {
+			switch x.Type().Underlying().(type) {
+			case *types.Map, *types.Chan:
+			default:
 				fail(fn, x, "unsupported helper type change")
 			}
 			c := *x
@@ -583,7 +600,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 				return
 			}
 			id, captured := p.captures[args[x.X]]
-			if !(captured && (p.e.conditions[id] != nil || p.e.channels[id] != nil)) && !scalar(x.Type()) && !channelTuple(x) && !signalReceive(x) && p.locals[args[x.X]] == nil {
+			if !(captured && (p.e.conditions[id] != nil || p.e.channels[id] != nil || p.e.tables[id] != nil)) && !scalar(x.Type()) && !channelTuple(x) && !signalReceive(x) && p.locals[args[x.X]] == nil {
 				fail(fn, x, "unsupported helper load")
 			}
 			c := *x

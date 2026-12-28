@@ -128,6 +128,10 @@ func (e *emitter) planTables(b *body) {
 		case *ssa.Lookup:
 			m = refs[x.X]
 		case *ssa.Call:
+			if b.results[x] != nil {
+				// An expanded helper now reads only its return slot.
+				continue
+			}
 			switch builtin(x) {
 			case "delete", "clear":
 				write = true
@@ -139,7 +143,7 @@ func (e *emitter) planTables(b *body) {
 		if m == nil {
 			for _, arg := range ins.Operands(nil) {
 				if refs[*arg] != nil {
-					fail(b.fn, ins, "unsupported use of setup map")
+					fail(b.fn, ins, "unsupported use of map")
 				}
 			}
 			continue
@@ -310,4 +314,13 @@ func (e *emitter) journalAccess() string {
 	}
 	e.line("return a}")
 	return "journalSSA"
+}
+
+func mapBuiltin(c *ssa.Call) bool {
+	switch builtin(c) {
+	case "delete", "len", "clear":
+		_, ok := c.Call.Args[0].Type().Underlying().(*types.Map)
+		return ok
+	}
+	return false
 }

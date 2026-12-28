@@ -150,3 +150,43 @@ func LocalDead(s *st.Scenario) {
 		a.Step("drop")
 	})
 }
+
+func replace[K comparable](a *st.Actor, m map[K]int, key K) int {
+	v, ok := m[key]
+	a.Step("hold")
+	if !ok {
+		return 0
+	}
+	delete(m, key)
+	m[key] = v + 2
+	return v + len(m)
+}
+
+func Forward(s *st.Scenario) {
+	m := map[string]int{"x": 3}
+	s.Go("edit", func(a *st.Actor) {
+		f := func(k string) int { return replace(a, m, k) }
+		if f("x") != 4 || m["x"] != 5 {
+			panic("shared")
+		}
+		local := map[int]int{1: 8}
+		if replace(a, local, 1) != 9 || local[1] != 10 {
+			panic("local")
+		}
+	})
+}
+
+func resetMap(m map[int]int) {
+	m = map[int]int{}
+	m[1] = 9
+}
+
+func Parameter(s *st.Scenario) {
+	m := map[int]int{1: 7}
+	s.Go("edit", func(a *st.Actor) {
+		resetMap(m)
+		if m[1] != 7 {
+			panic("rebound parameter")
+		}
+	})
+}

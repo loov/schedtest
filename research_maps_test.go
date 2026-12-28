@@ -12,6 +12,8 @@ func TestFixedMaps(t *testing.T) {
 		name                     string
 		states, steps, runs, all int
 	}{
+		{"Forward", 3, 3, 1, 1},
+		{"Parameter", 1, 1, 1, 1},
 		{"LocalRange", 8, 12, 5, 6},
 		{"LocalDead", 3, 4, 2, 2},
 		{"Range", 5, 5, 3, 3},
