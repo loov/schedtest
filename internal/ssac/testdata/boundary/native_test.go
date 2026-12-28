@@ -266,3 +266,36 @@ func TestCaseNativeHelperAssertion(t *testing.T) {
 		}
 	})
 }
+
+type replayMutex = sync.Mutex
+
+func lockedCase[T ~int](mu *replayMutex, n *T) {
+	mu.Lock()
+	defer mu.Unlock()
+	for range *n {
+		mu.Lock()
+	}
+}
+
+// Both the compact journal and the ID view must explain the failure
+// using the argument at CompileCase, even when replay first binds later.
+func TestCaseLockHistory(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		n := 1
+		m, err := st.CompileCase(&n, func(s *st.Scenario, n *int) {
+			var mu sync.Mutex
+			s.Go("double", func(*st.Actor) { lockedCase(&mu, n) })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n = 0
+		for _, opts := range []st.Options{{}, {Storage: func(st.StorageStats) {}}, {Compact: true, Audit: true}} {
+			_, err := m.Explore(opts)
+			var f *st.Failure
+			if !errors.As(err, &f) || len(f.WaitFor) != 1 || f.WaitFor[0].AcquiredBy != 0 || f.WaitFor[0].Operation != "Mutex.Lock" {
+				t.Fatal(err)
+			}
+		}
+	})
+}

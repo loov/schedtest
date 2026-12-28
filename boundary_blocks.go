@@ -4,7 +4,9 @@ package schedtest
 
 import (
 	"fmt"
+	"testing"
 
+	"github.com/loov/schedtest/internal/command"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -76,5 +78,59 @@ func (site compiledSite) frames(cfg ModelConfig, setup any, input *compiledCase)
 		native = input.native(invariant)
 	}
 	m.native = nativeRunner(m.model, cfg.replacementNames(), native, nil)
+	return m, nil
+}
+
+type frameBinding struct {
+	compiledSite
+	cfg   ModelConfig
+	setup any
+	input *compiledCase
+}
+
+func (b frameBinding) machine() (Machine[ModelState], error) {
+	return b.frames(b.cfg, b.setup, b.input)
+}
+
+// Keep the typed transition and compact journal on the hot path.
+// Bind private replay state only for the final failure. Do not retain
+// its snapshots or share a history between concurrent searches.
+func bindFrameHistory[S comparable](b frameBinding, src *Machine[S]) {
+	if src.History == nil && b.features&implicitSteps != 0 {
+		src.History = func(events []Event) []WaitEdge {
+			m, err := b.machine()
+			if err != nil {
+				panic(limitation(err.Error()))
+			}
+			return m.History(events)
+		}
+	}
+}
+
+func fixedView[S comparable](b frameBinding, src Machine[S], plan SSANativeProjection) (Machine[ModelState], error) {
+	steps := command.Model
+	if b.cfg.SharedMemory {
+		steps = command.SharedMemory
+	}
+	bindFrameHistory(b, &src)
+	m, err := compiledView(src, b.cfg.Mode, steps)
+	if err != nil {
+		return m, err
+	}
+	if b.features&implicitSteps != 0 && !b.cfg.SharedMemory {
+		// Only the full-copy replay can tell whether dropping implicit
+		// steps would change the route or let an actor run past a failure.
+		m.native = func(t *testing.T, f *Failure) (NativeReplay, error) {
+			ref, err := b.machine()
+			if err != nil {
+				return NativeReplay{}, err
+			}
+			return ref.native(t, f)
+		}
+	} else if b.input != nil {
+		m.native = compiledNative(m, b.input.native(plan.Invariant), plan)
+	} else {
+		m.native = compiledNative(m, b.setup.(func(*Scenario)), plan)
+	}
 	return m, nil
 }

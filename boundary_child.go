@@ -5,6 +5,7 @@ package schedtest
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -24,8 +25,9 @@ type compiledSite struct {
 	unchanged    bool
 	inputs       int
 	linear       bool
-	compile      func(ModelConfig, any, *compiledCase) (Machine[ModelState], error)
-	search       func(testing.TB, Options) Stats
+	features     frameFeatures
+	compile      func(frameBinding) (Machine[ModelState], error)
+	search       func(testing.TB, frameBinding, Options) Stats
 	reason       error
 }
 
@@ -63,69 +65,66 @@ func init() {
 		if site.compile == nil || cfg.Goroutines != 0 || cfg.MaxCallDepth != 0 || cfg.MaxHeapWords != 0 || cfg.MaxInstructions != 0 || cfg.ReusePools {
 			return site.frames(cfg, setup, input)
 		}
-		return site.compile(cfg, setup, input)
+		// A caller may edit the input or variant after Compile returns.
+		// Keep only the selected source for later failure replays.
+		replay := v.config
+		replay.Mode, replay.SharedMemory = cfg.Mode, cfg.SharedMemory
+		replay.Replace = maps.Clone(replay.Replace)
+		for file, data := range replay.Overlay {
+			replay.Overlay[file] = slices.Clone(data)
+		}
+		return site.compile(frameBinding{site, replay, setup, input})
 	}
 }
 
-func RegisterSSA[S comparable](variant, file string, line, offset int, build func() Machine[S], plan SSANativeProjection) {
-	compiledSites.add(variant, file, line, compiledSite{offset: offset,
-		compile: func(cfg ModelConfig, setup any, _ *compiledCase) (Machine[ModelState], error) {
-			m, err := compiledView(build(), cfg.Mode, command.Model)
-			if err != nil {
-				return m, err
-			}
-			m.native = compiledNative(m, setup.(func(*Scenario)), plan)
-			return m, nil
+func RegisterSSA[S comparable](variant, file string, line, offset int, features frameFeatures, build func() Machine[S], plan SSANativeProjection) {
+	compiledSites.add(variant, file, line, compiledSite{offset: offset, features: features,
+		compile: func(b frameBinding) (Machine[ModelState], error) {
+			return fixedView(b, build(), plan)
 		},
-		search: func(t testing.TB, opts Options) Stats {
+		search: func(t testing.TB, b frameBinding, opts Options) Stats {
 			t.Helper()
+			src := build()
 			if opts.accountSnapshots() {
-				m, err := compiledView(build(), ModelOptimized, command.Model)
+				m, err := fixedView(b, src, plan)
 				if err != nil {
 					t.Fatal(err)
 				}
 				return m.Search(t, opts)
 			}
-			m := build()
-			m.execution.steps = command.Model
-			return m.Search(t, opts)
+			bindFrameHistory(b, &src)
+			src.execution.steps = command.Model
+			return src.Search(t, opts)
 		},
 	})
 }
 
-func RegisterSharedSSA[S comparable](variant, file string, line, offset int, build func() Machine[S]) {
-	sharedSites.add(variant, file, line, compiledSite{offset: offset,
-		compile: func(cfg ModelConfig, setup any, _ *compiledCase) (Machine[ModelState], error) {
-			m, err := compiledView(build(), cfg.Mode, command.SharedMemory)
-			if err != nil {
-				return m, err
-			}
-			// Native Go cannot park on implicit scalar accesses.
-			plan := sharedProjection(file, line)
-			m.native = compiledNative(m, setup.(func(*Scenario)), plan)
-			return m, nil
+func RegisterSharedSSA[S comparable](variant, file string, line, offset int, features frameFeatures, build func() Machine[S]) {
+	sharedSites.add(variant, file, line, compiledSite{offset: offset, features: features,
+		compile: func(b frameBinding) (Machine[ModelState], error) {
+			return fixedView(b, build(), sharedProjection(file, line))
 		},
 	})
 }
 
 // RegisterCaseSSA binds each input to a fresh initial state. Only the
 // factory is shared across calls, even for concurrent table subtests.
-func RegisterCaseSSA[C any, S comparable](variant, file string, line, offset int, build func(C) (Machine[S], error), plan SSANativeProjection) {
-	compiledSites.add(variant, file, line, caseSite(file, line, offset, build, plan, command.Model))
+func RegisterCaseSSA[C any, S comparable](variant, file string, line, offset int, features frameFeatures, build func(C) (Machine[S], error), plan SSANativeProjection) {
+	compiledSites.add(variant, file, line, caseSite(file, line, offset, features, build, plan))
 }
 
-func RegisterSharedCaseSSA[C any, S comparable](variant, file string, line, offset int, build func(C) (Machine[S], error)) {
-	sharedSites.add(variant, file, line, caseSite(file, line, offset, build, sharedProjection(file, line), command.SharedMemory))
+func RegisterSharedCaseSSA[C any, S comparable](variant, file string, line, offset int, features frameFeatures, build func(C) (Machine[S], error)) {
+	sharedSites.add(variant, file, line, caseSite(file, line, offset, features, build, sharedProjection(file, line)))
 }
 
 func sharedProjection(file string, line int) SSANativeProjection {
 	return SSANativeProjection{Reject: fmt.Sprintf("%s:%d: native projection does not support SharedMemory", file, line)}
 }
 
-func caseSite[C any, S comparable](file string, line, offset int, build func(C) (Machine[S], error), plan SSANativeProjection, steps command.Scheduling) compiledSite {
-	return compiledSite{inputs: 1, offset: offset,
-		compile: func(cfg ModelConfig, _ any, input *compiledCase) (Machine[ModelState], error) {
-			x, ok := caseArgument[C](input)
+func caseSite[C any, S comparable](file string, line, offset int, features frameFeatures, build func(C) (Machine[S], error), plan SSANativeProjection) compiledSite {
+	return compiledSite{inputs: 1, offset: offset, features: features,
+		compile: func(b frameBinding) (Machine[ModelState], error) {
+			x, ok := caseArgument[C](b.input)
 			if !ok {
 				return Machine[ModelState]{}, fmt.Errorf("schedtest: %s:%d: incompatible case input", file, line)
 			}
@@ -136,12 +135,7 @@ func caseSite[C any, S comparable](file string, line, offset int, build func(C) 
 			if err != nil {
 				return Machine[ModelState]{}, err
 			}
-			view, err := compiledView(m, cfg.Mode, steps)
-			if err != nil {
-				return view, err
-			}
-			view.native = compiledNative(view, input.native(plan.Invariant), plan)
-			return view, nil
+			return fixedView(b, m, plan)
 		},
 	}
 }
@@ -222,7 +216,7 @@ func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {
 		return ModelConfig{}.Check(t, setup, opts)
 	}
 	t.Log("schedtest: compiled SSA runner")
-	return site.search(t, opts)
+	return site.search(t, frameBinding{compiledSite: site, setup: setup}, opts)
 }
 
 func lookupCompiled(setup any, shared bool, variant string) (compiledSite, error) {

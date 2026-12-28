@@ -276,13 +276,13 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		// Generate the managed version even for specialized sites so
 		// budget checks apply inside calls, loops and setup.
 		memory := variant != nil && variant.config.SharedMemory
-		offset, bindErr := shapes.add(fn, variant, memory)
+		offset, features, bindErr := shapes.add(fn, variant, memory)
 		general := func(shared bool) []byte {
 			return []byte(fmt.Sprintf("\nfunc init(){st.RegisterSSAFrames(%q,%q,%d,%d,%d,%t,%t)}\n", id, file, pos.Line, offset, len(fn.Params)-1, linear, shared))
 		}
 		var sharedErr error
 		if bindErr == nil && variant == nil && frames[fn] == nil {
-			_, sharedErr = shapes.add(fn, nil, true)
+			_, _, sharedErr = shapes.add(fn, nil, true)
 		}
 		if frames[fn] != nil && err != nil {
 			// Explicit specialization experiments report their own errors.
@@ -303,7 +303,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 				}
 			}
 		} else if memory {
-			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, offset)
+			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, offset, features)
 		} else {
 			ordinary := src
 			panicField := ""
@@ -316,7 +316,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 				src = fmt.Appendf(src, "\ntype panicTypeSSA = %s\n", typ)
 				panicField = ",Panic:panicTypeSSA(" + v.Value.ExactString() + ")"
 			}
-			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%d,machineSSA,st.SSANativeProjection{Reject:%q,Invariant:%q,Assertion:%q%s})}\n", register, id, file, pos.Line, offset, native.Reject, native.Invariant, native.Assertion, panicField)
+			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%d,%d,machineSSA,st.SSANativeProjection{Reject:%q,Invariant:%q,Assertion:%q%s})}\n", register, id, file, pos.Line, offset, features, native.Reject, native.Invariant, native.Assertion, panicField)
 			// Always analyze and emit both modes independently. When
 			// the entire generated file is byte-identical, register
 			// its factory twice instead of compiling another copy.
@@ -327,9 +327,9 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 				} else if err != nil {
 					src = append(src, general(true)...)
 				} else if bytes.Equal(ordinary, memory) {
-					src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, offset)
+					src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, offset, features)
 				} else {
-					memory = fmt.Appendf(memory, "\nfunc init(){st.%s(%q,%q,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, offset)
+					memory = fmt.Appendf(memory, "\nfunc init(){st.%s(%q,%q,%d,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, offset, features)
 					if err := write(memory); err != nil {
 						return err
 					}

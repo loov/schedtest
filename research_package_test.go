@@ -109,6 +109,12 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	}
 	run := studySelections(t, dir, bin, pkg, &results)
 	studyComparisons(run)
+	run("lock-history", "TestWaitGraph", "default", "", "expected-violation")
+	run("cond-history", "TestConditionWaitGraph", "default", "", "expected-violation")
+	run("wake-history", "TestWakeHistory", "Graph", "", "expected-violation")
+	run("wake-channel", "TestChannelAfterCondHistory", "Schedule", "", "expected-violation")
+	run("atomic-projection", "TestNativeProjection", "ReplayNative", "", "expected-violation")
+	run("select-projection", "TestNativeImplicitChoice", "ReplayNative", "", "expected-rejection")
 	run("setup-forms", "TestSetupForms", "default", "", "expected-rejection")
 	run("generic-helpers", "TestGenericHelpers", "default", "", "pass")
 	run("generic-enclosing", "TestGenericEnclosing", "default", "", "expected-rejection")

@@ -181,7 +181,7 @@ func TestStudyFrameCoverage(t *testing.T) {
 			// The reference compiler can still refuse ambiguous evaluation
 			// order after analysis. Require the same typed limitation.
 			if err := studyOperandOrder(fn, a); err != nil {
-				_, got := shapes.add(fn, nil, false)
+				_, _, got := shapes.add(fn, nil, false)
 				if !errors.As(got, new(Limitation)) {
 					t.Errorf("%s: want operand order limitation, got %v", fn, got)
 				}
@@ -190,7 +190,7 @@ func TestStudyFrameCoverage(t *testing.T) {
 			}
 			analyzed[i]++
 			for _, shared := range []bool{false, true} {
-				offset, err := shapes.add(fn, nil, shared)
+				offset, _, err := shapes.add(fn, nil, shared)
 				if err != nil {
 					t.Errorf("%s shared=%t: %v", fn, shared, err)
 					continue
