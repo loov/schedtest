@@ -13,25 +13,32 @@ type laneObserver struct {
 	columns   map[ssa.Value]int
 	addresses map[ssa.Value]lanePosition
 	peer      map[ssa.Value]int
+	peerWrite bool
 	rows      uint64
 }
 
 type lanePosition struct{ slot, row int }
 
 // With two workers a swap preserves both the own and the opposite
-// subscript. A peer can read but cannot write the slot, so a change
-// still belongs to exactly one row in the rollback journal.
-func (l *laneGroup) peerRead(x *ssa.IndexAddr, index map[ssa.Value]bool, omit func(*ssa.BinOp)) bool {
+// subscript. The caller validates every use of the resulting address
+// just as it does for a worker's own element.
+func (l *laneGroup) peerIndex(x *ssa.IndexAddr, index map[ssa.Value]bool, omit func(*ssa.BinOp)) bool {
 	if l.inferred || l.n != 2 {
 		return false
 	}
-	load, ok := onlyUser(x).(*ssa.UnOp)
-	if !ok || load.Op != token.MUL {
+	sub, ok := x.Index.(*ssa.BinOp)
+	if !ok {
 		return false
 	}
-	sub, ok := x.Index.(*ssa.BinOp)
-	if !ok || onlyUser(sub) != x {
-		return false
+	// A compound assignment can calculate the address twice, once
+	// to read and once to write. Both must consume it as an index.
+	for _, use := range *sub.Referrers() {
+		if _, debug := use.(*ssa.DebugRef); debug {
+			continue
+		}
+		if addr, ok := use.(*ssa.IndexAddr); !ok || addr.Index != sub {
+			return false
+		}
 	}
 	switch {
 	case sub.Op == token.SUB && laneConstant(sub.X, 1) && index[sub.Y]:
@@ -105,8 +112,35 @@ func (p *expansion) observeLane(x *ssa.IndexAddr, slot int) {
 	p.elided[p.block]++
 }
 
-// Reduction needs to see conflicts with the owning worker. The journal
-// already tracks the actor frame, so these bits belong only to Access.
+// The model pins a pair while a suspended worker keeps the opposite
+// address or index. Packed rows need neither register at run time, so
+// recover that information from the operands live at each pause.
+func (b *body) pinnedPeers() []int {
+	if len(b.observer.peer) == 0 {
+		return nil
+	}
+	var pcs []int
+	for _, g := range b.gates[1:] {
+		at := g.at
+		for b.scope[at] != nil {
+			at = b.scope[at]
+		}
+		for v := range b.live[g.at] {
+			if _, ok := b.observer.peer[v]; !ok {
+				continue
+			}
+			x := v.(*ssa.IndexAddr)
+			if x.Parent() == b.fn && at.Parent() == b.fn && before(x.Index.(*ssa.BinOp), at) {
+				pcs = append(pcs, g.pc)
+				break
+			}
+		}
+	}
+	return pcs
+}
+
+// Reduction needs to see conflicts with the owning worker. With peer
+// stores the journal also uses the two bits after the world fields.
 func (e *emitter) laneAccess() {
 	l := e.lanes
 	if l == nil || !l.observed {

@@ -192,8 +192,8 @@ func SSAChoiceCount(n int, site string) int {
 
 // BindSSALanes records the original declaration independently of
 // which rows the generated search can actually merge.
-func BindSSALanes[S comparable](m *Machine[S], first, count int, transfers func(S, int, func(int, int, int))) {
-	m.compiledLanes = &laneVerification[S]{actorRange{first, count}, transfers}
+func BindSSALanes[S comparable](m *Machine[S], first, count int, transfers func(S, int, func(int, int, int)), pinned func(*S) bool) {
+	m.bindSSALanes(first, count, transfers, pinned)
 }
 
 func BindSSAEntry[S comparable](m *Machine[S], independent func(int) bool) {
@@ -375,6 +375,10 @@ func compiledView[S comparable](src Machine[S], labels []string, mode ModelMode,
 			check.transfers = func(id ModelState, actor int, add func(int, int, int)) {
 				lanes.transfers(load(id), actor, add)
 			}
+		}
+		if lanes.orbit != nil {
+			check.orbit = func(id ModelState) ModelState { return save(lanes.orbit(load(id))) }
+			check.pinned = m.Canonical
 		}
 		m.compiledLanes = check
 	}

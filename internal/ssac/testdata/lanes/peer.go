@@ -59,3 +59,36 @@ func PeerFour(s *st.Scenario) {
 		return slots[(i+1)%2]
 	})
 }
+
+// Both workers write both rows. A pointer to the other slot remains
+// valid through the pause, even if its owner changes the value.
+func PeerMixed(s *st.Scenario) {
+	s.Go("before", func(*st.Actor) {})
+	slots := []int{1, 1}
+	for i := range worker(2) {
+		s.Go("worker", func(a *st.Actor) {
+			p := &slots[i^1]
+			slots[i] = 0
+			a.Step("pause")
+			*p++
+			a.Choose("seen", slots[i]+1)
+		})
+	}
+	st.Lanes(s, 1, slots)
+}
+
+func PeerIncrement(s *st.Scenario) { type alias = worker; register(s, peerIncrement[alias]) }
+
+func peerIncrement[I ~int](i I, slots []int) int {
+	p := &slots[(i+1)%2]
+	*p++
+	return *p
+}
+
+func PeerLeakWrite(s *st.Scenario) {
+	register(s, func(i worker, slots []int) int {
+		j := i ^ 1
+		slots[j] = int(j)
+		return slots[i]
+	})
+}

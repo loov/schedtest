@@ -41,7 +41,7 @@ func TestCompiled(t *testing.T) {
 			t.Fatal("sum", a, b)
 		}
 		for i := range p.Actors {
-			if a.A0[i].V0_value != b.Actors[i].Slot0 || p.Representative(a, i) != f.Representative(b, i) {
+			if a.A0[i].V0_value != b.Actors[i].slots.Slot0 || p.Representative(a, i) != f.Representative(b, i) {
 				t.Fatal(i, a, b)
 			}
 			l, n := p.Offer(a, i)

@@ -356,6 +356,7 @@ func (m Machine[Snapshot]) sampleSymmetry(done Stats, deadline time.Time, storag
 		}
 	}()
 	defer catchPanic(&err)
+	m = m.symmetryProof()
 	x := symmetrySample[Snapshot]{Machine: &m, random: rand.New(rand.NewPCG(1, 2)), steps: sampleSteps(done.Steps)}
 	// The search looks at its limits before each step too.
 	x.stop = func() error {

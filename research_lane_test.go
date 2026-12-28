@@ -26,7 +26,7 @@ func TestFixedLaneSSA(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"Other", "Check", "Mutable", "Rebind", "Escaping", "Pointer", "Alias", "Conditional", "Reversed", "Outside", "Generic", "Captured", "Partial"} {
+	for _, name := range []string{"Check", "Mutable", "Rebind", "Escaping", "Pointer", "Alias", "Conditional", "Reversed", "Outside", "Generic", "Captured", "Partial"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
@@ -148,6 +148,7 @@ func TestFixedLaneSSA(t *testing.T) {
 			runFixedStudy(t, dir, path, code, true)
 		})
 	}
+	failure("PeerWrite", lanes, pkg.Func("PeerWrite"), "0,0,0", "1,1.1,1")
 	failure("TestEntryDependency", model, modelPkg.Func("TestEntryDependency").AnonFuncs[0], "0,0,1,1", "1,1,0,0")
 	failure("TestLaneReadConflict", model, modelPkg.Func("TestLaneReadConflict").AnonFuncs[0], "0,0,3,3,0", "2,2,3,3,2")
 	// Receive directly, collect a delivery, then have the sender

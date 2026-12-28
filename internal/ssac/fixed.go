@@ -874,13 +874,14 @@ func (e *emitter) lower(b *body) {
 			return slot.name() + "[0]"
 		}
 		if id, ok := b.own[v]; ok {
-			return fmt.Sprintf("row.Slot%d", id)
+			return fmt.Sprintf("row.slots.Slot%d", id)
 		}
-		if id, ok := b.observer.peer[v]; ok && !store {
-			return fmt.Sprintf("s.Actors%s[%d-c.Actor].Slot%d", b.suffix, b.first+1, id)
+		if id, ok := b.observer.peer[v]; ok {
+			b.observer.peerWrite = b.observer.peerWrite || store
+			return fmt.Sprintf("s.Actors%s[%d-c.Actor].slots.Slot%d", b.suffix, b.first+1, id)
 		}
 		if pos, ok := b.observer.addresses[v]; ok && !store {
-			return fmt.Sprintf("s.Actors%s[%d].Slot%d", e.lanes.workers.suffix, pos.row, pos.slot)
+			return fmt.Sprintf("s.Actors%s[%d].slots.Slot%d", e.lanes.workers.suffix, pos.row, pos.slot)
 		}
 		if _, cell := b.views[v]; cell {
 			fail(fn, ins, "cannot reassign captured view")
@@ -1102,7 +1103,7 @@ func (e *emitter) lower(b *body) {
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.Phi:
 			case *laneRead:
-				e.line("%s=s.Actors%s[%s].Slot%d", arg(x), e.lanes.workers.suffix, arg(x.index), x.slot)
+				e.line("%s=s.Actors%s[%s].slots.Slot%d", arg(x), e.lanes.workers.suffix, arg(x.index), x.slot)
 			case *laneFold:
 				x.lower(e, arg(x))
 			case *ssa.Alloc:
@@ -1316,6 +1317,14 @@ func (e *emitter) lower(b *body) {
 			gates[prev].write |= g.write
 		}
 	}
+	if b.observer.peerWrite {
+		// Each gate serves both workers. Either row can change on a
+		// resume, including when a pointer survives a pause. The two
+		// slot groups follow the world fields in the journal.
+		for i := range gates {
+			gates[i].write |= 3 << len(e.types)
+		}
+	}
 	if !actor {
 		e.checkRead |= gates[0].read
 	}
@@ -1369,7 +1378,7 @@ func (e *emitter) machine(changeLabels []string) {
 	}
 	if l := e.lanes; l != nil {
 		for _, init := range l.initial {
-			e.line("m.Initial.Actors%s[%d].Slot%d=%s", l.workers.suffix, init.dst.low, init.dst.field, init.expression())
+			e.line("m.Initial.Actors%s[%d].slots.Slot%d=%s", l.workers.suffix, init.dst.low, init.dst.field, init.expression())
 		}
 	}
 	for _, init := range e.initialValues {
@@ -1411,9 +1420,13 @@ func (e *emitter) machine(changeLabels []string) {
 		if e.hasChannels() {
 			transfers = "transferIDsSSA"
 		}
-		e.line("st.BindSSALanes(&m,%d,%d,%s)", l.first, l.n, transfers)
+		pinned := "nil"
+		if l.pins {
+			pinned = "pinnedSSA"
+		}
 		observers = append(observers, "Representative:representativeSSA")
 		e.line("m.Canonical=canonicalSSA;m.Representative=func(s worldSSA,id int)bool{return representativeSSA(&s,id)}")
+		e.line("st.BindSSALanes(&m,%d,%d,%s,%s)", l.first, l.n, transfers, pinned)
 	}
 	if e.canBlock() {
 		e.line("m.Terminal=func(s worldSSA)error{return terminalSSA(&s)}")
@@ -1437,6 +1450,10 @@ func (e *emitter) machine(changeLabels []string) {
 			e.line("st.TrackPart(j,&s.W%d)", i)
 		}
 	}
+	if e.lanes != nil && e.lanes.workers.observer.peerWrite {
+		name := e.lanes.workers.suffix
+		e.line("for i:=range s.Actors%s{st.TrackPart(j,&s.Actors%s[i].slots)}", name, name)
+	}
 	if len(e.sites) > 0 {
 		e.line("st.TrackPart(j,&s.Roots)")
 	}
@@ -1456,7 +1473,9 @@ func (e *emitter) machine(changeLabels []string) {
 		e.line("st.TrackPart(j,&s.Panic)")
 	}
 	for _, b := range e.groups {
-		if e.groupSize != nil && b == e.groups[len(e.groups)-1] {
+		if b.observer.peerWrite {
+			e.line("for i:=range s.Actors%s{st.TrackPart(j,&s.Actors%s[i].frame)}", b.suffix, b.suffix)
+		} else if e.groupSize != nil && b == e.groups[len(e.groups)-1] {
 			e.line("for i:=range activeSSA{st.TrackPart(j,&s.Actors%s[i])}", b.suffix)
 		} else {
 			e.line("for i:=range s.Actors%s{st.TrackPart(j,&s.Actors%s[i])}", b.suffix, b.suffix)

@@ -53,6 +53,7 @@ type laneGroup struct {
 	first, n int
 	inferred bool
 	observed bool
+	pins     bool
 	columns  []int
 	slots    []types.Type
 	initial  []initialValue
@@ -275,7 +276,7 @@ func (s *setup) bindLanes(index *ssa.FreeVar) {
 			switch x := ins.(type) {
 			case *ssa.IndexAddr:
 				id, col := columns[x.X]
-				if col && s.arrays[id] == nil && l.peerRead(x, indices, func(op *ssa.BinOp) { b.omit[op] = true }) {
+				if col && s.arrays[id] == nil && l.peerIndex(x, indices, func(op *ssa.BinOp) { b.omit[op] = true }) {
 					l.bindPeer(x, id)
 					used[id] = true
 					b.omit[x] = true
@@ -326,8 +327,10 @@ func (s *setup) bindLanes(index *ssa.FreeVar) {
 						fail(b.fn, ins, "escaping lane actor")
 					}
 				}
-				if id, addr := b.own[v]; addr {
-					if s.mutexes[id] {
+				id, own := b.own[v]
+				_, peer := b.observer.peer[v]
+				if own || peer {
+					if own && s.mutexes[id] {
 						b.bindPrivateMutex(held, ins, v, id)
 						continue
 					}
@@ -382,9 +385,9 @@ func (b *body) bindPrivateMutex(held map[int]*ssa.Call, ins ssa.Instruction, v s
 	b.laneMutex[ins] = true
 }
 
-// Each slot is private to one worker. Keep it alongside the frame
-// so compact rollback saves the two as one part. The index cells are
-// constants and the old array fields have no remaining users.
+// Keep each worker's slots alongside its frame. Compact rollback can
+// save the two as one part unless another worker writes the slots.
+// Index cells are constants and the array fields have no remaining users.
 func (s *setup) packLanes(removed map[int]bool) {
 	l := s.lanes
 	cols := map[int]lanePosition{}
@@ -486,11 +489,11 @@ func (e *emitter) laneCode() {
 	}
 	// Reset only the continuation on a pause or return. The slot
 	// survives until the actor explicitly overwrites it.
-	e.line("type laneSSA struct{frame frame%sSSA", b.suffix)
+	e.line("type laneSSA struct{frame frame%sSSA; slots struct{", b.suffix)
 	for i, t := range l.slots {
 		e.line("Slot%d %s", i, t)
 	}
-	e.line("}")
+	e.line("}}")
 	if l.observed && slices.ContainsFunc(e.groups, func(actor *body) bool { return !actor.sumsLanes(l.n) }) {
 		e.line("func canonicalSSA(s worldSSA)worldSSA{return s}")
 		e.line("func representativeSSA(*worldSSA,int)bool{return true}")
@@ -516,7 +519,7 @@ func (e *emitter) laneCode() {
 		compare("a.frame."+b.names[v], "b.frame."+b.names[v], v.Type())
 	}
 	for i, t := range l.slots {
-		compare(fmt.Sprintf("a.Slot%d", i), fmt.Sprintf("b.Slot%d", i), t)
+		compare(fmt.Sprintf("a.slots.Slot%d", i), fmt.Sprintf("b.slots.Slot%d", i), t)
 	}
 	// A peer can finish a transfer while the worker is asleep. The
 	// pending operation belongs to the worker even though a handoff
@@ -530,6 +533,15 @@ func (e *emitter) laneCode() {
 		e.line("for k,v:=range x.values{if w:=y.values[k];v!=w{return v<w}}")
 	}
 	e.line("return false}")
+	pins := b.pinnedPeers()
+	if len(pins) > 0 {
+		l.pins = true
+		e.line("func pinnedSSA(s *worldSSA)bool{for i:=range s.Actors%s {switch s.Actors%s[i].frame.PC{", b.suffix, b.suffix)
+		for _, pc := range pins {
+			e.line("case %d:return true", pc)
+		}
+		e.line("}};return false}")
+	}
 	e.line("func canonicalSSA(s worldSSA)worldSSA{")
 	if e.panics {
 		e.line(`if s.Panic.Fault!=""{return s}`)
@@ -541,6 +553,9 @@ func (e *emitter) laneCode() {
 	}
 	e.line("}};return s}")
 	e.line("func representativeSSA(s *worldSSA,id int)bool{i:=id-%d;if i<0||i>=%d{return true}", l.first, l.n)
+	if len(pins) > 0 {
+		e.line("if pinnedSSA(s){return true}")
+	}
 	e.line("for j:=0;j<i;j++{")
 	if len(b.comm) > 0 {
 		e.line("if s.Wait[id]!=s.Wait[%d+j]{continue}", l.first)

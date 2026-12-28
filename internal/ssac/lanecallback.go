@@ -8,8 +8,8 @@ import (
 )
 
 // A setup callback can use a worker's index and columns if the only
-// observable effect is access to its own slots or a peer read in a
-// pair. Prove this before packing the rows. Specialize each call
+// observable effect is access to its own slots or the opposite
+// slots in a pair. Prove this before packing the rows. Specialize each call
 // separately since another call can pass a different column.
 func (s *setup) laneCallback(call *ssa.Call, indices map[ssa.Value]bool, columns map[ssa.Value]int, used map[int]bool) bool {
 	// InferLanes examines the original actor, where the subscript
@@ -100,7 +100,7 @@ func (s *setup) laneCallback(call *ssa.Call, indices map[ssa.Value]bool, columns
 					if i, known := staticIndex(x.Index); !ok || !known || i != 0 {
 						continue
 					}
-				} else if s.lanes.peerRead(x, index, func(op *ssa.BinOp) { fold[op] = nil }) {
+				} else if s.lanes.peerIndex(x, index, func(op *ssa.BinOp) { fold[op] = nil }) {
 					addr := *x
 					s.lanes.bindPeer(&addr, id)
 					fold[x] = &addr

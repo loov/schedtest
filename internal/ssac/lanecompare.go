@@ -101,7 +101,7 @@ func (b *body) compareLane(row *ssa.UnOp, r *record) {
 func (c *laneComparison) expression(arg func(ssa.Value) string) string {
 	parts := make([]string, len(c.fields))
 	for i, v := range c.fields {
-		parts[i] = fmt.Sprintf("row.Slot%d==%s", c.base+i, arg(v))
+		parts[i] = fmt.Sprintf("row.slots.Slot%d==%s", c.base+i, arg(v))
 	}
 	expr := strings.Join(parts, "&&")
 	if c.negate {

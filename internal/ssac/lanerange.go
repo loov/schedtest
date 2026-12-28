@@ -36,7 +36,7 @@ func (f *laneFold) Operands(dst []*ssa.Value) []*ssa.Value { return dst }
 
 func (f *laneFold) lower(e *emitter, result string) {
 	workers := e.lanes.workers.suffix
-	e.line("%s=0;for i:=range s.Actors%s {v:=s.Actors%s[i].Slot%d", result, workers, workers, f.slot)
+	e.line("%s=0;for i:=range s.Actors%s {v:=s.Actors%s[i].slots.Slot%d", result, workers, workers, f.slot)
 	switch f.kind {
 	case laneSum:
 		e.line("%s+=v", result)

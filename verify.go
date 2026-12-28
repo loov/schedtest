@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"reflect"
 	"slices"
 	"time"
 )
@@ -14,7 +15,35 @@ import (
 // preserves every position. Interchangeable would also prune entries.
 type laneVerification[S comparable] struct {
 	actorRange
-	transfers func(S, int, func(index, peer, other int))
+	transfers     func(S, int, func(index, peer, other int))
+	pinned, orbit func(S) S
+}
+
+func (m *Machine[S]) bindSSALanes(first, count int, transfers func(S, int, func(int, int, int)), pinned func(*S) bool) {
+	l := &laneVerification[S]{actorRange: actorRange{first, count}, transfers: transfers}
+	m.compiledLanes = l
+	if pinned != nil {
+		orbit := m.Canonical
+		l.orbit = orbit
+		m.Canonical = func(s S) S {
+			if pinned(&s) {
+				return s
+			}
+			return orbit(s)
+		}
+		l.pinned = m.Canonical
+	}
+}
+
+// A suspended peer pointer can pin two otherwise equivalent states.
+// Both are still valid successors of the same representative step.
+// Check that step against the full permutation, before the search
+// conservatively splits classes. Check a caller's replacement key as is.
+func (m Machine[S]) symmetryProof() Machine[S] {
+	if l := m.compiledLanes; l != nil && l.orbit != nil && reflect.ValueOf(m.Canonical) == reflect.ValueOf(l.pinned) {
+		m.Canonical = l.orbit
+	}
+	return m
 }
 
 func (l *laneVerification[S]) variants(s S, id int) []variantID {
@@ -146,8 +175,9 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 		// Check every key we will use to compare the two searches,
 		// including keys supplied after compilation.
 		useKey := opts.Symmetry && (m.model == nil || m.model.indexed == nil)
+		proof := m.symmetryProof()
 		if useKey {
-			if err := m.verifyKeys(full.reached); err != nil {
+			if err := proof.verifyKeys(full.reached); err != nil {
 				return err
 			}
 		}
@@ -176,7 +206,7 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 					s = v
 				}
 				if useKey {
-					s = m.Canonical(s)
+					s = proof.Canonical(s)
 				}
 				keys[s] = true
 			}
