@@ -761,6 +761,9 @@ func (m *Machine[Snapshot]) validateSearch(opts Options, route *[]Choice) error 
 	if opts.Audit && !opts.Compact {
 		return fmt.Errorf("schedtest: value audit requires compact mode")
 	}
+	if opts.Rescan && !opts.Compact {
+		return fmt.Errorf("schedtest: array rescan requires compact mode")
+	}
 	if err := m.validateFairness(opts); err != nil {
 		return err
 	}

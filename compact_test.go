@@ -91,6 +91,9 @@ func TestAuditUndeclaredWrite(t *testing.T) {
 // the whole state.
 func TestIndexedJournal(t *testing.T) {
 	m := tableMachine()
+	if _, err := m.Explore(Options{Rescan: true}); err == nil {
+		t.Fatal("rescan accepted without a journal")
+	}
 	m.Actors = 5
 	m.Mutation.Bind = func(j *Journal, s *tableState) {
 		TrackArray(j, s.Data[:])
@@ -158,7 +161,13 @@ func TestAuditMissedTouch(t *testing.T) {
 				*s = m.Resume(*s, c)
 			},
 		}
-		_, err := m.Explore(Options{Compact: true, Audit: true})
+		// Full scans must distinguish both variants, even with partial
+		// hints and no untracked Apply. The next search must use Touch.
+		rescanned, err := m.Explore(Options{Compact: true, Rescan: true, Audit: true, Verify: true})
+		if err != nil || rescanned.States != 2 || !rescanned.Complete {
+			t.Fatalf("%s: rescan %+v, %v", tt.name, rescanned, err)
+		}
+		_, err = m.Explore(Options{Compact: true, Audit: true})
 		if !tt.missed {
 			st, plain := m.Explore(Options{Compact: true})
 			if err != nil || plain != nil || st.States != 2 {

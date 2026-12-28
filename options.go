@@ -44,6 +44,7 @@ var optionTable = [...]struct {
 	{"FairActions", onValue | withProgress | onReplay, 0},
 	{"WeakFair", onValue | withProgress | onReplay, 0},
 	{"Compact", onValue, 0},
+	{"Rescan", onValue, 0},
 	{"ExpectedStates", onNative | onValue | withProgress, 0},
 	{"Verify", onValue, 0},
 	{"Workers", onValue | withProgress, 0},

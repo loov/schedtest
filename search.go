@@ -86,6 +86,7 @@ type Options struct {
 	FairActions     []Action            // each continuously enabled action must run
 	WeakFair        bool                // require continuously ready actors to run
 	Compact         bool                // use the mutation journal
+	Rescan          bool                // in Compact mode, ignore Touch and rescan each written array
 	ExpectedStates  int                 // initial size of the visited table
 	Verify          bool                // compare reductions with exhaustive search
 	Workers         int                 // parallel traversals up to GOMAXPROCS, requires concurrency-safe callbacks; serial when MaxRuns is set

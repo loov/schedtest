@@ -214,6 +214,9 @@ hashes and rollback against copied states. For a handwritten journal,
 call `Touch` on every changed index or leave the field for a full scan.
 One `Touch` turns off the scan of that field for the step. A changed index
 without its own call can then hide states, which only `Audit` reports.
+To compare against a full scan, use `Compact: true, Rescan: true`.
+This ignores index hints for this search only. The journal still uses
+the declared write set to decide which arrays to scan.
 
 ### Equivalent actors and independent steps
 
@@ -311,10 +314,9 @@ go test ./examples/race -run '^$' -bench . -benchmem
 
 The race and indexed examples use
 [`RunBenchmark`](compiled-overlay/boundary.md#running-benchmarks).
-The child measures each search after setup. The histogram's `copy`
-and `indexed` cases use compiled SSA. The `rescan` control uses the
-saved plan so it can turn off index tracking. All three check that
-the search visits 1,014 states.
+The child measures each search after setup. The histogram's `copy`,
+`rescan` and `indexed` cases use the same compiled SSA machine.
+All three check that the search visits 1,014 states.
 
 ## Check a reduction
 

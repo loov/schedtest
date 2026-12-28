@@ -220,6 +220,13 @@ func (x *traversal[S]) compact() (err error) {
 	x.views = x.machine.observers()
 	state := x.machine.Initial
 	x.machine.Mutation.Bind(&j, &state)
+	if x.opts.Rescan {
+		// An array without touched indices scans its full contents.
+		// Keep the change local to this search, even for shared plans.
+		for i := range j.parts {
+			j.parts[i].touch = nil
+		}
+	}
 	if len(j.ids) < x.machine.Actors {
 		return x.planBug("Bind registered %d parts for %d actor frames", len(j.ids), x.machine.Actors)
 	}

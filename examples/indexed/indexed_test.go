@@ -26,24 +26,19 @@ func BenchmarkLatency(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		measure := func(name string, search func(testing.TB, schedtest.Options) schedtest.Stats, compact bool) {
+		measure := func(name string, opts schedtest.Options) {
 			b.Run(name, func(b *testing.B) {
 				b.ReportAllocs()
-				opts := schedtest.Options{Compact: compact}
 				for b.Loop() {
-					if stats := search(b, opts); !stats.Complete || stats.States != 1014 {
+					if stats := m.Search(b, opts); !stats.Complete || stats.States != 1014 {
 						b.Fatal(stats)
 					}
 				}
 			})
 		}
-		// Only the saved plan exposes the mutation hook. Disable index
-		// tracking there to keep a full rescan as the control.
-		plan := newLatency()
-		plan.Mutation.ApplyTracked = nil
-		measure("copy", m.Search, false)
-		measure("rescan", plan.Search, true)
-		measure("indexed", m.Search, true)
+		measure("copy", schedtest.Options{})
+		measure("rescan", schedtest.Options{Compact: true, Rescan: true})
+		measure("indexed", schedtest.Options{Compact: true})
 	})
 }
 

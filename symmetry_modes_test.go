@@ -109,6 +109,7 @@ var symmetryModes = map[string][]any{
 	"FairActions":     {[]Action{func(Choice) bool { return true }}},
 	"WeakFair":        {true},
 	"Compact":         {true},
+	"Rescan":          {true},
 	"ExpectedStates":  {10},
 	"Verify":          {true},
 	"Workers":         {3},
