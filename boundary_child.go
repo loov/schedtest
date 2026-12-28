@@ -17,6 +17,7 @@ import (
 // The private build tag makes the registration API visible only to
 // generated test files. All registrations finish before tests start.
 type compiledSite struct {
+	unchanged bool
 	caseInput bool
 	compile   func(ModelMode, any, *compiledCase) (Machine[ModelState], error)
 	search    func(testing.TB, Options) Stats
@@ -153,6 +154,12 @@ func caseArgument[C any](input *compiledCase) (C, bool) {
 	return v.Convert(reflect.TypeFor[C]()).Interface().(C), true
 }
 
+// Defer the lookup until all generated files have registered. A later
+// registration on the same line can still make the ordinary site ambiguous.
+func RegisterUnchangedSSA(variant, file string, line int) {
+	compiledSites.add(variant, file, line, compiledSite{unchanged: true})
+}
+
 func RejectSSA(variant, file string, line int, reason string) {
 	compiledSites.add(variant, file, line, compiledSite{reason: reason})
 }
@@ -195,6 +202,10 @@ func lookupCompiled(setup any, shared bool, variant string) (compiledSite, error
 		registry = sharedSites
 	}
 	site, ok := registry[key]
+	if site.unchanged {
+		key.variant = ""
+		site, ok = registry[key]
+	}
 	if !ok {
 		if variant != "" {
 			return compiledSite{}, fmt.Errorf("schedtest: %s:%d: undeclared source variant, include the config in RunTestWithVariants", file, line)

@@ -38,9 +38,22 @@ func useMethod(s *st.Scenario) {
 
 func TestSentinels(t *testing.T) {
 	cfg := st.ModelConfig{Sentinels: []string{"os.ErrNotExist", "io/fs.ErrNotExist", "variants.emptyError", "variants.aliasError", "variants.firstError", "variants.secondError"}}
-	st.RunTestWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
+	edited := cfg
+	edited.Replace = replace(three).Replace
+	st.RunTestWithVariants(t, []st.ModelConfig{cfg, edited}, func(t *testing.T) {
 		cfg.Mode = st.ModelCompare
 		cfg.Check(t, identities, st.Options{})
+		if got := cfg.Check(t, setup, st.Options{}); got.Runs != 2 {
+			t.Fatal(got)
+		}
+		if got := edited.Check(t, setup, st.Options{}); got.Runs != 3 {
+			t.Fatal(got)
+		}
+		if m, err := st.CompileCaseWithConfig(cfg, 2, withInput); err != nil {
+			t.Fatal(err)
+		} else if got := m.Search(t, st.Options{}); got.Runs != 4 {
+			t.Fatal(got)
+		}
 		if _, err := cfg.Compile(useMethod); err == nil {
 			t.Fatal("unmodeled method")
 		}

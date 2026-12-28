@@ -239,7 +239,15 @@ func writeMachines(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 			register = "RegisterCaseSSA"
 		}
 		if variant != nil {
-			src, err = variant.machine(fn)
+			var unchanged bool
+			src, unchanged, err = variant.machine(fn)
+			if unchanged {
+				src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.RegisterUnchangedSSA(%q,%q,%d)}\n", pkg.Pkg.Name(), "github.com/loov/schedtest", id, file, pos.Line))
+				if err := write(src); err != nil {
+					return err
+				}
+				continue
+			}
 			native.Reject = fmt.Sprintf("%s:%d: native projection does not support source variants", file, pos.Line)
 			if variant.config.SharedMemory {
 				register, reject = "RegisterSharedSSA", "RejectSharedSSA"

@@ -85,8 +85,8 @@ func TestWidths(t *testing.T) {
 The parent and child both construct the configurations. A changed set
 fails before the callback starts. Order and duplicate entries do not
 matter. Each combination of `Overlay`, `Replace`, `Reject`, `Yield`,
-`Sentinels` and `SharedMemory` selects a layout. All three model modes can use it. A request for an undeclared
-combination fails at compilation. The callback runs once.
+`Sentinels` and `SharedMemory` selects a layout. All three model modes
+can use it. A request for an undeclared combination fails at compilation. The callback runs once.
 
 * `Overlay` maps existing source paths to file contents. Relative paths
   start at the scenario package. Edits affect only modeled code. A Go
@@ -113,7 +113,9 @@ combination fails at compilation. The callback runs once.
   equality and `errors.Is` for known nil interfaces, fresh string
   errors and aliases, including `os` and `io/fs` aliases. Two calls
   to `errors.New` with the same text still give different identities.
-  Unknown values and user methods need more information.
+  Unknown values and user methods need more information. A
+  sentinel-only configuration [reuses the ordinary machine](../../research_variants_test.go)
+  when analysis proves the setup never consults those declarations.
 * Native replay cannot use the original host code to validate a
   changed implementation. Use compiled replay for these variants.
 
@@ -424,6 +426,9 @@ Adding TestFSSentinelAliases brought the totals to 121 guarded
 selections and ten reference checks. Its configuration names both
 exports of each filesystem error. The test checks five pairs of
 aliases and distinguishes a missing file from an existing file.
+Emitting another copy of each unaffected machine increased the test
+binary to 308,458,354 bytes. Reusing the ordinary registrations
+reduced it to 183,375,272 bytes with the same selections and results.
 
 The [predicate checks](../../internal/ssac/testdata/progress/readonly_test.go)
 report a captured scalar write or a condition operation when evaluation

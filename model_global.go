@@ -52,6 +52,7 @@ func preset(g *ssa.Global) string {
 func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 	g.Pkg.Build()
 	if slices.Contains(cfg.Sentinels, configName(a.root, g.Pkg.Pkg, g.Name())) && types.Identical(g.Type().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type()) {
+		a.usesSentinel = true
 		a.sentinelValue(g)
 		return true
 	}

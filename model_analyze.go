@@ -33,6 +33,7 @@ type analysis struct {
 	errorValues  map[*ssa.Global]sentinelValue // what the declaration of each error variable tells
 	scopes       *scopes
 	functions    []*ssa.Function
+	usesSentinel bool // analysis consulted a configured error identity
 	probes       bool
 	waiters      bool
 	sharedMemory bool

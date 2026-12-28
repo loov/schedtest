@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // Compare a model-only source variant with a whole-package Go overlay.
@@ -31,4 +33,37 @@ func TestStudySourceVariants(t *testing.T) {
 			t.Fatalf("%s\n%s", result, log)
 		}
 	})
+}
+
+// An unused sentinel declaration can otherwise duplicate all the code
+// in a package. Exercise the builder as well as running the child, where
+// two independently emitted machines could have the same behavior.
+func TestUnusedSentinelVariant(t *testing.T) {
+	const dir = "internal/ssac/testdata/variants"
+	pkg := studyPackage(t, dir)
+	cfg := ModelConfig{Sentinels: []string{"io/fs.ErrNotExist", "os.ErrNotExist", "variants.firstError", "variants.aliasError", "variants.emptyError", "variants.secondError"}}
+	source, err := sourceConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, err := gosource.List(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, err := meta.TestFiles(meta.TestGoFiles[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := loadVariant(meta, paths, source)
+	for _, tc := range []struct {
+		name  string
+		reuse bool
+	}{
+		{"setup", true}, {"withInput", true}, {"identities", false},
+	} {
+		src, reuse, err := v.machine(pkg.Func(tc.name))
+		if err != nil || reuse != tc.reuse || (len(src) == 0) != tc.reuse {
+			t.Fatal(tc.name, len(src), reuse, err)
+		}
+	}
 }
