@@ -7,44 +7,30 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/loov/schedtest/internal/gosource"
 )
 
-// TestExamplesCurrent compares checked-in plans with fresh output and keeps
-// generator dependencies out of production files.
+// The examples run from source. Keep generator output out of their
+// test builds and scheduler dependencies out of production files.
 func TestExamplesCurrent(t *testing.T) {
-	outputs, err := filepath.Glob(filepath.Join("..", "..", "examples", "*", DefaultOutput))
-	if err != nil || len(outputs) == 0 {
-		t.Fatal(err, outputs)
+	files, err := filepath.Glob(filepath.Join("..", "..", "examples", "*", "*.go"))
+	if err != nil || len(files) == 0 {
+		t.Fatal(err, files)
 	}
-	for _, out := range outputs {
-		dir := filepath.Dir(out)
-		name := filepath.Base(dir)
-		src, dir, err := load(gosource.Build{}, dir, out, true)
+	for _, name := range files {
+		if filepath.Base(name) == DefaultOutput {
+			t.Errorf("unexpected generated plan %s", name)
+		}
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, f := range src {
-			if strings.HasSuffix(f.name, "_test.go") {
-				continue
+		for _, text := range []string{"schedtest:actor", "schedtest:scenario", "github.com/loov/schedtest", "schedgen"} {
+			if bytes.Contains(src, []byte(text)) {
+				t.Errorf("%s contains %q", name, text)
 			}
-			for _, text := range []string{"schedtest:", "github.com/loov/schedtest", "schedgen"} {
-				if bytes.Contains(f.data, []byte(text)) {
-					t.Errorf("%s contains %q", f.name, text)
-				}
-			}
-		}
-		generated, err := (Options{Tests: true}).build(src, dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want, err := os.ReadFile(filepath.Join(dir, DefaultOutput))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(generated, want) {
-			t.Fatalf("regenerate %s", name)
 		}
 	}
 }
