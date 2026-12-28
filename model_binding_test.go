@@ -2,11 +2,44 @@ package schedtest
 
 import (
 	"go/constant"
+	"go/token"
 	"go/types"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
 )
+
+func TestFrameMemoryBinding(t *testing.T) {
+	addr := new(ssa.Parameter)
+	load := &ssa.UnOp{Op: token.MUL, X: addr}
+	store := &ssa.Store{Addr: addr, Val: addr}
+	for _, tc := range []struct {
+		ins    ssa.Instruction
+		size   int64
+		resume bool
+		want   opcode
+	}{
+		{load, 1, false, loadWord},
+		{store, 1, false, storeWord},
+		{load, 1, true, slow},
+		{load, 2, false, slow},
+		{store, 2, false, slow},
+	} {
+		f := function{slots: map[ssa.Value]int{addr: 0}, ops: []operands{{size: tc.size, rangeResume: tc.resume}}}
+		if !f.bindInputs(0, tc.ins) || f.ops[0].bound != tc.want {
+			t.Errorf("%T size %d resume %t: got %d, want %d", tc.ins, tc.size, tc.resume, f.ops[0].bound, tc.want)
+		}
+	}
+
+	array := ssa.NewConst(nil, types.NewPointer(types.NewArray(types.Typ[types.Int], 3)))
+	n := ssa.NewConst(constant.MakeInt64(2), types.Typ[types.Int])
+	f := function{ops: make([]operands, 3)}
+	if !f.bindInputs(0, &ssa.Slice{X: array, High: n}) || f.ops[0].total != 3 ||
+		f.bindInputs(1, &ssa.Slice{X: array, Low: n}) ||
+		f.bindInputs(2, &ssa.Slice{X: array, High: n, Max: n}) {
+		t.Fatal("expected only the array prefix to bind")
+	}
+}
 
 // Check which calls get a binding independently of the fallback, which
 // produces the same results. Failed bindings must leave no literals behind.

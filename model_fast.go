@@ -236,8 +236,14 @@ func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
 	case *ssa.Jump:
 		branch = i.Block()
 	case *ssa.Store:
+		if op.size == 1 {
+			bound = storeWord
+		}
 		x, y = i.Addr, i.Val
 	case *ssa.UnOp:
+		if op.wordLoad(i) {
+			bound = loadWord
+		}
 		x = i.X
 	case *ssa.BinOp:
 		var kind types.BasicKind
@@ -250,6 +256,18 @@ func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
 		x = i.X
 	case *ssa.Extract:
 		x = i.Tuple
+	case *ssa.Slice:
+		// An array prefix needs only the base and optional length.
+		// This includes make([]T, n, constantCap).
+		if i.Low != nil || i.Max != nil {
+			return false
+		}
+		n, _, ok := indexLayout(i.X.Type())
+		if !ok || n < 0 {
+			return false
+		}
+		op.total = n
+		x, y = i.X, i.High
 	case *ssa.IndexAddr:
 		n, stride, ok := indexLayout(i.X.Type())
 		if !ok {
@@ -288,6 +306,10 @@ func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
 	op.direct = true
 	op.bound = bound
 	return true
+}
+
+func (op *operands) wordLoad(i *ssa.UnOp) bool {
+	return i.Op == token.MUL && op.size == 1 && !op.rangeResume
 }
 
 func sliceLen(c *ssa.CallCommon) bool {
@@ -397,7 +419,7 @@ func (p *program) lower(f *function) {
 		case *ssa.FieldAddr:
 			op.kind, op.x, op.y = address, arg(i.X), int32(f.ops[pc].offset)
 			if pc+1 < len(f.code) {
-				if next, yes := f.code[pc+1].(*ssa.UnOp); yes && next.Op == token.MUL && next.X == i && f.ops[pc+1].size == 1 {
+				if next, yes := f.code[pc+1].(*ssa.UnOp); yes && next.X == i && f.ops[pc+1].wordLoad(next) {
 					op.kind = fieldLoad
 				}
 			}
@@ -422,7 +444,7 @@ func (p *program) lower(f *function) {
 			if i.Op == token.NOT {
 				op.kind, op.x = negate, arg(i.X)
 			}
-			if i.Op == token.MUL && f.ops[pc].size == 1 && !f.ops[pc].rangeResume {
+			if f.ops[pc].wordLoad(i) {
 				op.kind, op.x = loadWord, arg(i.X)
 			}
 		case *ssa.Store:

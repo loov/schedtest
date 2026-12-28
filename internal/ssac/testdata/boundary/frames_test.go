@@ -46,6 +46,7 @@ func framePaths(t *testing.T) {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			cfg := st.ModelConfig{Mode: mode, SharedMemory: shared}
 			cfg.Check(t, frameOperands, st.Options{})
+			cfg.Check(t, frameSlices, st.Options{})
 			cfg.Check(t, frameCalls, st.Options{})
 			cfg.Check(t, frameEdges, st.Options{})
 			m, err := cfg.Compile(frameSetup)
@@ -188,6 +189,37 @@ func nilIndex[T any](p *[1]T, i int) (caught bool) {
 	defer func() { caught = recover() != nil }()
 	_ = &p[i]
 	return false
+}
+
+type prefixPair [2]int
+
+func badPrefix[T ~int | ~uint64](p *prefixPair, n T) (caught bool) {
+	defer func() { caught = recover() != nil }()
+	_ = p[:n]
+	return false
+}
+
+func frameSlices(s *st.Scenario) {
+	s.Go("slice", func(a *st.Actor) {
+		var data prefixPair
+		p := &data
+		for n := 0; n <= 2; n++ {
+			x := p[:n]
+			y := make([]int, n, 2)
+			if x == nil || len(x) != n || cap(x) != 2 || len(y) != n || cap(y) != 2 {
+				panic("wrong prefix")
+			}
+			x[:2][1] = n
+			a.Step("updated")
+			if data[1] != n || len(x[n:n:2]) != 0 {
+				panic("lost prefix alias")
+			}
+		}
+		var empty [0]int
+		if empty[:] == nil || !badPrefix(nil, 0) || !badPrefix(p, -1) || !badPrefix(p, ^uint64(0)) {
+			panic("missing array or bound check")
+		}
+	})
 }
 
 type frameCounter struct{ n int }

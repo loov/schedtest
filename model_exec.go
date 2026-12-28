@@ -926,8 +926,12 @@ func (frameOps) MapUpdate(v *Executor, f *frame, i *ssa.MapUpdate) bool {
 
 func (frameOps) Store(v *Executor, f *frame, i *ssa.Store) bool {
 	op := &f.ops[f.pc]
-	addr, x := op.pair(v, i.Addr, i.Val)
-	v.write(addr, op.size, x)
+	if op.bound == storeWord {
+		v.Store(f.operand(op.x), f.operand(op.y))
+	} else {
+		addr, x := op.pair(v, i.Addr, i.Val)
+		v.write(addr, op.size, x)
+	}
 	f.pc++
 	return false
 }
@@ -1633,6 +1637,9 @@ func (frameOps) Convert(v *Executor, i *ssa.Convert, op *operands) int64 {
 }
 
 func (frameOps) UnOp(v *Executor, i *ssa.UnOp, op *operands) int64 {
+	if op.bound == loadWord {
+		return v.Load(v.t.top().operand(op.x))
+	}
 	if g, ok := i.X.(*ssa.Global); ok && i.Op == token.MUL {
 		if x, ok := v.globalValues[g]; ok {
 			return x
@@ -1760,6 +1767,25 @@ func (frameOps) MakeSlice(v *Executor, i *ssa.MakeSlice, op *operands) int64 {
 }
 
 func (frameOps) Slice(v *Executor, i *ssa.Slice, op *operands) int64 {
+	if op.direct {
+		f := v.t.top()
+		base := f.operand(op.x)
+		if base == 0 {
+			panic(nilDereference)
+		}
+		n := op.total
+		if i.High != nil {
+			n = f.operand(op.y)
+		}
+		// Let the general path report invalid signed and unsigned
+		// bounds and distinguish a make failure from a slice panic.
+		if uint64(n) <= uint64(op.total) {
+			if op.total == 0 {
+				base = -1
+			}
+			return v.pack(base, n, op.total)
+		}
+	}
 	if isText(i.X.Type()) {
 		text := v.text[v.eval(i.X)]
 		low, high := v.bound(i.Low, 0), v.bound(i.High, int64(len(text)))
