@@ -443,3 +443,39 @@ func ReaderReady(s *st.Scenario) {
 		rw.Unlock()
 	})
 }
+
+// Both callbacks go through immutable setup parameters. Keep the two
+// function reads separate from the reads of the condition itself.
+func condCallbacks[F ~func(*condition)](s *st.Scenario, wait, signal F) {
+	var mu sync.Mutex
+	c := sync.NewCond(&mu)
+	var ready bool
+	s.Go("wait", func(*st.Actor) {
+		mu.Lock()
+		if !ready {
+			wait(c)
+		}
+		mu.Unlock()
+	})
+	s.Go("wake", func(*st.Actor) {
+		mu.Lock()
+		ready = true
+		signal(c)
+		mu.Unlock()
+	})
+}
+
+func MethodWait(s *st.Scenario) {
+	condCallbacks(s, (*condition).Wait, (*condition).Signal)
+}
+
+func ReplaceSignal(s *st.Scenario) {
+	swapSignal(s, (*condition).Signal)
+}
+
+func swapSignal(s *st.Scenario, notify func(*condition)) {
+	var mu sync.Mutex
+	c := sync.NewCond(&mu)
+	s.Go("swap", func(*st.Actor) { notify = (*condition).Broadcast })
+	s.Go("wake", func(*st.Actor) { notify(c) })
+}

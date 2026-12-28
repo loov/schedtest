@@ -100,6 +100,10 @@ func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
 			continue
 		}
 		if f, ok := arg.(*ssa.Function); ok {
+			if condThunk(f) {
+				s.bindValue(p, f)
+				continue
+			}
 			decl := f
 			if origin := f.Origin(); origin != nil {
 				decl = origin

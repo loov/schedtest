@@ -101,6 +101,7 @@ func TestFixedConditionSSA(t *testing.T) {
 		name                     string
 		states, steps, runs, all int
 	}{
+		{"MethodWait", 12, 17, 6, 7},
 		{"CondGap", 20, 28, 9, 10},
 		{"SignalGap", 16, 23, 8, 9},
 		{"Signals", 52, 98, 47, 280},
@@ -122,7 +123,7 @@ func TestFixedConditionSSA(t *testing.T) {
 			checkFixedGraph(t, mutexDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
-	for _, name := range []string{"LostLock", "MixedGap", "LoopCondAlias", "DoubleUnlock", "UnlockedWait", "ConditionalWait", "RebindCond", "CondAlias", "DifferentLock", "WaitWriterWithReadLock", "WaitReaderWithWriteLock", "ChangeLocker", "UnboundField", "ReboundField", "AssignFieldInActor", "FieldWrongMutex"} {
+	for _, name := range []string{"LostLock", "MixedGap", "LoopCondAlias", "DoubleUnlock", "UnlockedWait", "ConditionalWait", "RebindCond", "CondAlias", "DifferentLock", "WaitWriterWithReadLock", "WaitReaderWithWriteLock", "ReplaceSignal", "ChangeLocker", "UnboundField", "ReboundField", "AssignFieldInActor", "FieldWrongMutex"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
@@ -176,6 +177,7 @@ func TestStudySharedConditions(t *testing.T) {
 		name                     string
 		states, steps, runs, all int
 	}{
+		{"MethodWait", 30, 42, 13, 14},
 		{"CondGap", 25, 35, 11, 12},
 		{"SignalGap", 29, 41, 13, 14},
 		{"Signals", 132, 230, 99, 0},
@@ -194,7 +196,7 @@ func TestStudySharedConditions(t *testing.T) {
 			checkSharedLoop(t, mutexDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
-	for _, name := range []string{"ChangeLocker", "AssignFieldInActor", "RebindCond", "WaitWriterWithReadLock", "WaitReaderWithWriteLock"} {
+	for _, name := range []string{"ReplaceSignal", "ChangeLocker", "AssignFieldInActor", "RebindCond", "WaitWriterWithReadLock", "WaitReaderWithWriteLock"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := sharedBoundaryMachine(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

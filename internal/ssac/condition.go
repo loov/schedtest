@@ -87,6 +87,27 @@ func (p *expansion) condHandle(v ssa.Value, c *condition) {
 	p.handles[v] = c
 }
 
+// A method expression takes the condition as its only argument. Check
+// the thunk calls the original declaration directly before using its
+// method identity for a captured callback.
+func condThunk(fn *ssa.Function) bool {
+	if fn.Synthetic == "" || len(fn.Params) != 1 || len(fn.FreeVars) != 0 ||
+		len(fn.Blocks) != 1 || len(fn.Blocks[0].Instrs) != 2 {
+		return false
+	}
+	recv := fn.Params[0]
+	ptr, ok := types.Unalias(recv.Type()).(*types.Pointer)
+	if !ok || !syncType(ptr.Elem(), "Cond") {
+		return false
+	}
+	ins := fn.Blocks[0].Instrs
+	call, calls := ins[0].(*ssa.Call)
+	ret, returns := ins[1].(*ssa.Return)
+	return calls && returns && len(ret.Results) == 0 && len(call.Call.Args) == 1 &&
+		(method(call, recv, "Signal") || method(call, recv, "Broadcast") || method(call, recv, "Wait")) &&
+		fn.Object() == call.Call.StaticCallee().Object()
+}
+
 // Bind loads of the immutable receiver during call expansion. A helper
 // can pass it on, but only a direct operation may consume it.
 func (p *expansion) condCall(x *ssa.Call) bool {
@@ -97,6 +118,11 @@ func (p *expansion) condCall(x *ssa.Call) bool {
 	c := p.handles[v]
 	if c == nil {
 		return false
+	}
+	if f, ok := p.bound[x.Call.Value].(*ssa.Function); ok && condThunk(f) {
+		bound := *x
+		bound.Call.Value = f
+		x = &bound
 	}
 	op := &condOp{condition: c}
 	switch {

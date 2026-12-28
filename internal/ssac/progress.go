@@ -44,7 +44,8 @@ func (s *setup) registration(x *ssa.Call, v ssa.Value) *body {
 				_, param := target.(*ssa.Parameter)
 				_, locker := target.(*setupLocker)
 				_, callback := target.(*ssa.MakeClosure)
-				if e.sharedMemory && (param || locker || callback || s.records[target] != nil) {
+				_, function := target.(*ssa.Function)
+				if e.sharedMemory && (param || locker || callback || function || s.records[target] != nil) {
 					b.staticCell(fn, x, b.fn.FreeVars[i], v)
 				}
 				continue
