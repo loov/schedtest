@@ -77,7 +77,7 @@ func TestReplaceEOF(t *testing.T) { io.EOF = errors.New("changed") }
 func TestReplaceDiscard(t *testing.T) { changeError(&io.Discard, nil) }
 func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 `...)
-	source, err := sourceConfig(ModelConfig{Overlay: map[string][]byte{path: data}})
+	source, err := sourceConfig(ModelConfig{Overlay: map[string][]byte{filepath.Base(path): data}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +106,9 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 		if err := os.Link(bin, saved); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "all" {
+		t.Run("remainder", func(t *testing.T) { studyRemainder(t, dir, bin) })
 	}
 	run := studySelections(t, dir, bin, pkg, &results)
 	studyComparisons(run)

@@ -18,12 +18,11 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// TestStudyDeclaredPackage runs the same tests twice. The reference
-// binary supplies the declarations that RunTestWithVariants normally
-// gets from the caller. The second binary has only the observed sites
-// and variants and traps every call to the old runners.
-func TestStudyDeclaredPackage(t *testing.T) {
-	names := strings.Fields(`
+// Only tests needing source variants or an explicit backend choice
+// belong here. The full audit runs everything else in the ordinary
+// guarded package, including new tests and fuzz seeds.
+var declaredStudies = []struct{ name, tests string }{
+	{"package", `
  TestReplacement TestReplacementReceiver TestNativeReplacementMismatch
  TestReplayNativePanicOrigin TestReplayNativeRunsOnce TestReplayNativeRefusesInterpretedConditions
  TestNativeCaseConfig TestNativeCasePanic TestNativeNamedPanic TestNativeErrorPanic
@@ -33,16 +32,9 @@ func TestStudyDeclaredPackage(t *testing.T) {
  TestReplaceInvoke TestReplaceInvokeOnce TestReplaceErrno TestReplaceErrnoIs TestReplaceGlobalFunction
  TestFormatReplacedErrno TestFormatJoinedErrno TestGlobalReplaced TestGenericPoolFactory
  TestSentinelTypes TestSentinelNames TestReplacedOperation
- `)
-	studyDeclared(t, names)
-}
-
-func TestStudyDeclaredMoves(t *testing.T) {
-	studyDeclared(t, []string{"TestShiftedSetup", "TestShiftedPromotedSetup"})
-}
-
-func TestStudyDeclaredOverlays(t *testing.T) {
-	studyDeclared(t, strings.Fields(`
+ `},
+	{"moves", `TestShiftedSetup TestShiftedPromotedSetup`},
+	{"overlays", `
  TestModelMisuseMutation TestCaseOverlayLayout TestHistoryOverlayLayout
  TestEnsuresGuardedElsewhere TestEnsuresPlainRead TestContractWithoutEffect TestSnapshotStates
  TestContractLoadErrors TestAssertLoadErrors TestOldLoadErrors TestEnsuresGuardedField
@@ -51,43 +43,91 @@ func TestStudyDeclaredOverlays(t *testing.T) {
  TestSentinelPanicText TestGlobalSentinel TestImportedMethod TestTypeInvariantLoadErrors
  TestAliasReceiver TestOverlayNotLoaded TestOverlaySourceLine TestLockerLoads
  TestLockOrderLoadErrors TestLockOrderClasses TestConflictingMethodDirectives
- `))
-}
-
-// The ordinary test binary forces the interpreter for these cases.
-// The compiled build changes only the test's choice of backend.
-func TestStudyDeclaredReference(t *testing.T) {
-	studyDeclared(t, strings.Fields(`
+ `},
+	{"reference", `
  TestArrayRanges TestConstantText TestConstantReal TestIntegralConstants
  TestIntegralLaneCounter TestNarrowConstant TestRoundedConstant TestTruncatedConstant
  TestReusedSlotHistory TestReusedSlotAcquirer TestIODiscard TestNativeBoundsPanic
  TestNativeFaultIdentity TestNativeCancellationPanic TestNativeCheckPanic
  TestNativeSpecPanicValue TestNativeSpecPanicGraph TestNativeLinearCompletion
  TestNativeLinearProgress TestNativeShorterPanic FuzzInterpreterValues
- `))
-}
-
-func TestStudyDeclaredImports(t *testing.T) {
-	for _, group := range []struct{ name, tests string }{
-		{"setup", `
+ `},
+	{"setup", `
  TestFreshGlobals TestCopiedActor TestNamedSetupSignature TestSnapshot
  TestDirectiveLocal TestDirectiveInside TestDirectiveReplaced TestSourceImportIdentity
  `},
-		{"snapshots", `
+	{"snapshots", `
  TestSnapshotFailures TestSnapshotSteps TestSnapshotRandom TestSnapshotActs
  TestDirectiveStays TestSnapshotDeferred TestDirectiveLocks
  `},
-		{"locks", "TestDirectiveLocksRandom TestDirectiveLocksTable TestDirectiveWaits TestDirectiveCan"},
-		{"starts", "TestDirectiveStarts"},
-	} {
-		t.Run(group.name, func(t *testing.T) { studyDeclared(t, strings.Fields(group.tests)) })
-	}
+	{"locks", `TestDirectiveLocksRandom TestDirectiveLocksTable TestDirectiveWaits TestDirectiveCan`},
+	{"starts", `TestDirectiveStarts`},
 }
 
-func studyDeclared(t *testing.T, names []string) {
+// TestStudyDeclared runs each group in two binaries. The reference
+// binary supplies the declarations that RunTestWithVariants normally
+// gets from the caller. The second binary traps the legacy runners.
+func TestStudyDeclared(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
 		t.Skip("set SCHEDTEST_STUDY_PACKAGE to build the modeltest variants")
 	}
+	for _, group := range declaredStudies {
+		t.Run(group.name, func(t *testing.T) {
+			t.Parallel()
+			studyDeclared(t, strings.Fields(group.tests))
+		})
+	}
+}
+
+// Discover the remainder in the executable that will run it. Require
+// every selection to start and pass, including each declared group in
+// the inventory. The two corpus drivers build their own binaries.
+func studyRemainder(t *testing.T, dir, bin string) {
+	list := exec.CommandContext(t.Context(), bin, "-test.list=^(Test|Fuzz)")
+	list.Dir = dir
+	out, err := list.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := map[string]string{}
+	for _, group := range declaredStudies {
+		for _, name := range strings.Fields(group.tests) {
+			if prev, dup := groups[name]; dup {
+				t.Fatalf("%s in both %s and %s", name, prev, group.name)
+			}
+			groups[name] = group.name
+		}
+	}
+	var selected []string
+	var tests, fuzz int
+	for _, name := range strings.Fields(string(out)) {
+		switch name {
+		case "TestGoStdlib", "TestGoCorpus":
+			continue
+		}
+		if strings.HasPrefix(name, "Fuzz") {
+			fuzz++
+		} else {
+			tests++
+		}
+		if _, declared := groups[name]; declared {
+			delete(groups, name)
+			continue
+		}
+		selected = append(selected, name)
+	}
+	if len(groups) > 0 || len(selected) == 0 {
+		t.Fatalf("unmatched variant tests %v, %d other selections", groups, len(selected))
+	}
+	pattern := "^(" + strings.Join(selected, "|") + ")$"
+	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin, "-test.v=test2json", "-test.run="+pattern, "-test.timeout=20m")
+	if result, log := studyTestResult(cmd, dir, selected...); result != "pass" {
+		t.Fatalf("%s: %s", result, log)
+	}
+	t.Logf("%d tests and %d fuzz targets, %d passed here and %d assigned to TestStudyDeclared", tests, fuzz, len(selected), tests+fuzz-len(selected))
+}
+
+func studyDeclared(t *testing.T, names []string) {
 	const dir = "internal/modeltest"
 	pattern := "^(" + strings.Join(names, "|") + ")$"
 	tmp := t.TempDir()
