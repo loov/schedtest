@@ -509,7 +509,7 @@ keeps the original address even if a peer changes the index,
 reslices the variable or replaces its backing array. Replay uses
 the saved backing and offset to identify conflicting writes.
 A [captured map](maps.md#capacity-and-dependencies)
-also pauses on the variable load. An actor can use direct mutex and
+also pauses on the variable load. An actor can use direct mutex, reader-writer lock and
 wait group operations. Movable backings and native
 replay of implicit memory steps remain open.
 

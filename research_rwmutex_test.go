@@ -39,3 +39,15 @@ func TestFixedRWMutexModelSSA(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("TestDependencies").AnonFuncs[3], 8, 12, 5, 6)
 	})
 }
+
+func TestStudySharedRWMutex(t *testing.T) {
+	const dir = "internal/ssac/testdata/rwmutex"
+	pkg := studyPackage(t, dir)
+	checkSharedLoop(t, dir, pkg.Func("Mixed"), 52, 81, 30, 380)
+	checkSharedLoop(t, dir, pkg.Func("SharedField"), 157, 331, 175, 16100)
+	src, err := sharedBoundaryMachine(pkg.Func("SharedField"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFixedStudy(t, dir, "rwshared", src)
+}

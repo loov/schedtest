@@ -122,8 +122,8 @@ func (e *emitter) planMemory() {
 		t := e.types[id]
 		array, backing := t.(*types.Array)
 		param := len(e.root.Params) == 2 && v == e.root.Params[1]
-		if !(param || ok && a.Heap) || !(scalar(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t)) {
-			fail(e.root, nil, "SharedMemory needs captured scalars, scalar arrays, scalar maps, Mutex or WaitGroup")
+		if !(param || ok && a.Heap) || !(scalar(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t) || isRWMutex(t)) {
+			fail(e.root, nil, "SharedMemory needs captured scalars, scalar arrays, scalar maps, Mutex, RWMutex or WaitGroup")
 		}
 	}
 	words := map[memoryWord]int64{}
@@ -282,7 +282,18 @@ func (e *emitter) memorySyncs() {
 				e.line(`case %d:note(%d,"wait")`, g.pc, op.field)
 			}
 			if op := b.mutex[g.at]; op != nil && !op.release {
-				e.line(`case %d:note(%d,"lock");if !next.W%d{note(%d,"unlock")}`, g.pc, op.field, op.field, op.field)
+				e.line("case %d:", g.pc)
+				switch op.mode {
+				case plainLock:
+					e.line(`note(%[1]d,"lock");if !next.W%[1]d{note(%[1]d,"unlock")}`, op.field)
+				case readLock:
+					e.line(`note(%[1]d,"rlock");if next.W%[1]d.readers==s.W%[1]d.readers{note(%[1]d,"runlock")}`, op.field)
+				case writeLock:
+					// A positive writer is still waiting for readers.
+					e.line(`if next.W%[1]d.writer<=0{note(%[1]d,"lock");if next.W%[1]d.writer==0{note(%[1]d,"unlock")}}`, op.field)
+				default:
+					fail(b.fn, g.at, "unsupported shared lock mode")
+				}
 			}
 		}
 		e.line("}")
@@ -291,6 +302,9 @@ func (e *emitter) memorySyncs() {
 		switch {
 		case isMutex(t):
 			e.line(`if s.W%d&&!next.W%d{note(%d,"unlock")}`, id, id, id)
+		case isRWMutex(t):
+			e.line(`if s.W%[1]d.writer<0&&next.W%[1]d.writer==0{note(%[1]d,"unlock")}`, id)
+			e.line(`if s.W%[1]d.readers>next.W%[1]d.readers{note(%[1]d,"runlock")}`, id)
 		case isWaitGroup(t):
 			e.line(`if s.W%d!=next.W%d{note(%d,"done")}`, id, id, id)
 		}

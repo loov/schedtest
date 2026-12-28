@@ -114,7 +114,7 @@ func (m *Machine[S]) bindSSAMemoryHistory(access func(*S, int) (int64, string), 
 			if action != "wait" {
 				last[field] = h.event.Step
 			}
-			if action == "lock" || action == "unlock" {
+			if action == "lock" || action == "unlock" || action == "rlock" || action == "runlock" {
 				h.event.Sync = append(h.event.Sync, fmt.Sprintf("%s W%d", action, field))
 			}
 		}

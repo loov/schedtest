@@ -179,3 +179,26 @@ func DeferredWrite(s *st.Scenario) {
 	var mu lock
 	s.Go("write", func(*st.Actor) { defer mu.Lock() })
 }
+
+// A writer can announce itself between two readers. Recording the
+// announcement as a successful lock would hide the outstanding reads.
+func SharedField(s *st.Scenario) {
+	var state struct {
+		mu sync.RWMutex
+		n  int
+	}
+	s.Group("reader", 2, func(a *st.Actor) {
+		state.mu.RLock()
+		defer state.mu.RUnlock()
+		before := state.n
+		a.Step("hold")
+		if state.n != before {
+			panic("writer ran during read")
+		}
+	})
+	s.Go("writer", func(*st.Actor) {
+		state.mu.Lock()
+		defer state.mu.Unlock()
+		state.n++
+	})
+}
