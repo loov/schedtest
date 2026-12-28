@@ -1,6 +1,7 @@
 package variants
 
 import (
+	"os"
 	"strconv"
 	"testing"
 
@@ -9,4 +10,14 @@ import (
 
 func TestChangedPackage(t *testing.T) {
 	st.RunTest(t, func(t *testing.T) { checkHost(t, strconv.IntSize/32+3) })
+}
+
+func TestChangedConfig(t *testing.T) {
+	cfg := replace(three)
+	if os.Getenv("SCHEDTEST_SSA_RESULT") != "" {
+		cfg = replace(four)
+	}
+	st.RunTestWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
+		t.Fatal("callback ran with changed declarations")
+	})
 }

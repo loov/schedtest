@@ -256,20 +256,25 @@ func studyInvocation(t *testing.T, dir, bin, name string) (outcome, diagnostic s
 
 // A successful go test can also mean that the overlay failed to add
 // the requested test. Require matching run and pass events.
-func studyGoTest(t *testing.T, dir, name string) {
+func studyGoTest(t *testing.T, dir string, names ...string) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-run", "^"+regexp.QuoteMeta(name)+"$", ".")
-	if result, log := studyTestResult(cmd, dir, name); result != "pass" {
-		t.Fatalf("%s: %s\n%s", name, result, log)
+	var patterns []string
+	for _, name := range names {
+		patterns = append(patterns, regexp.QuoteMeta(name))
+	}
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-run", "^("+strings.Join(patterns, "|")+")$", ".")
+	if result, log := studyTestResult(cmd, dir, names...); result != "pass" {
+		t.Fatalf("%v: %s\n%s", names, result, log)
 	}
 }
 
-func studyTestResult(cmd *exec.Cmd, dir, name string) (outcome, diagnostic string) {
+func studyTestResult(cmd *exec.Cmd, dir string, names ...string) (outcome, diagnostic string) {
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, runErr := cmd.Output()
-	var ran, passed, skipped bool
+	var skipped bool
+	ran, passed := map[string]bool{}, map[string]bool{}
 	var log strings.Builder
 	dec := json.NewDecoder(bytes.NewReader(out))
 	for {
@@ -280,13 +285,11 @@ func studyTestResult(cmd *exec.Cmd, dir, name string) (outcome, diagnostic strin
 			return "mismatch", fmt.Sprintf("%v\n%s", err, out)
 		}
 		log.WriteString(event.Output)
-		if event.Test == name {
-			switch event.Action {
-			case "run":
-				ran = true
-			case "pass":
-				passed = true
-			}
+		switch event.Action {
+		case "run":
+			ran[event.Test] = true
+		case "pass":
+			passed[event.Test] = true
 		}
 		if event.Action == "skip" && event.Test != "" {
 			skipped = true
@@ -297,10 +300,14 @@ func studyTestResult(cmd *exec.Cmd, dir, name string) (outcome, diagnostic strin
 		return "mismatch", fmt.Sprintf("%v\n%s%s", runErr, stderr.String(), log.String())
 	case skipped:
 		return "skip", log.String()
-	case !ran:
-		return "missing", fmt.Sprintf("%s did not run\n%s", name, log.String())
-	case !passed:
-		return "mismatch", log.String()
+	}
+	for _, name := range names {
+		if !ran[name] {
+			return "missing", fmt.Sprintf("%s did not run\n%s", name, log.String())
+		}
+		if !passed[name] {
+			return "mismatch", log.String()
+		}
 	}
 	return "pass", ""
 }

@@ -119,3 +119,36 @@ func TestOrdinary(t *testing.T) {
 		}
 	})
 }
+
+// An edited declaration can move. A literal at the old location can
+// change meaning without changing its signature.
+func TestMoved(t *testing.T) {
+	source := []byte(`package variants
+
+import st "github.com/loov/schedtest"
+
+func literal() func(*st.Scenario){
+    return func(s *st.Scenario){s.Go("wrong",func(a *st.Actor){a.Choose("pick",7)})}
+}
+
+func moved(s *st.Scenario){
+    s.Go("actor",func(a *st.Actor){a.Choose("pick",5)})
+}
+`)
+	cfg := st.ModelConfig{Overlay: map[string][]byte{"./moved.go": source}}
+	st.RunTestWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
+		if got := cfg.Check(t, moved, st.Options{}); got.Runs != 5 {
+			t.Fatal(got)
+		}
+		if got := st.Check(t, moved, st.Options{}); got.Runs != 2 {
+			t.Fatal(got)
+		}
+		if _, err := cfg.Compile(literal()); err == nil || !strings.Contains(err.Error(), "named setup") {
+			t.Fatal(err)
+		}
+		source[0] = 'X'
+		if _, err := cfg.Compile(moved); err == nil || !strings.Contains(err.Error(), "undeclared source variant") {
+			t.Fatal(err)
+		}
+	})
+}
