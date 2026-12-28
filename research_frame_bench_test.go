@@ -27,6 +27,7 @@ func TestStudyFrameBenchmarks(t *testing.T) {
 	}
 	t.Log("results in", out)
 	const dir = "internal/ssac/testdata/structcase"
+	const bench = "-test.bench=^BenchmarkFrame(Search)?$"
 	pkg := studyPackage(t, dir)
 	fixture, err := filepath.Abs("internal/ssac/testdata/fixed/framebench.txt")
 	if err != nil {
@@ -89,7 +90,7 @@ func TestStudyFrameBenchmarks(t *testing.T) {
 					}
 				}
 				path := label + ".json"
-				t.Log(mode, studyRun(t, dir, bin, "-test.run=^$", "-test.bench=^BenchmarkFrame$", "-test.benchtime=1x", "-frame-graph="+path))
+				t.Log(mode, studyRun(t, dir, bin, "-test.run=^$", bench, "-test.benchtime=1x", "-frame-graph="+path))
 				got, err := os.ReadFile(path)
 				if err != nil {
 					t.Fatal(err)
@@ -108,7 +109,7 @@ func TestStudyFrameBenchmarks(t *testing.T) {
 	logs := map[string]*strings.Builder{"inline": {}, "explicit": {}}
 	for range 20 {
 		for _, run := range binaries {
-			data := studyRun(t, dir, run.bin, "-test.run=^$", "-test.bench=^BenchmarkFrame$", "-test.benchtime=200ms", "-test.benchmem")
+			data := studyRun(t, dir, run.bin, "-test.run=^$", bench, "-test.benchtime=200ms", "-test.benchmem")
 			logs[run.mode].WriteString(data)
 		}
 		slices.Reverse(binaries)

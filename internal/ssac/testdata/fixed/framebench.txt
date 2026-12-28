@@ -87,3 +87,27 @@ func BenchmarkFrame(b *testing.B) {
 		b.ReportMetric(sourceBytesSSA, "B/source")
 	})
 }
+
+// A smaller key can make exploration cheaper even when a single
+// transition takes longer. Include the default visited table and
+// invariant checks, starting each exploration from the initial state.
+func BenchmarkFrameSearch(b *testing.B) {
+	b.Run(nameSSA, func(b *testing.B) {
+		m := machineSSA()
+		opts := st.Options{}
+		first, err := m.Explore(opts)
+		if err != nil || !first.Complete || first.Steps != stepsSSA {
+			b.Fatal(first, err)
+		}
+		b.ReportAllocs()
+		for b.Loop() {
+			got, err := m.Explore(opts)
+			if err != nil || got != first {
+				b.Fatal(got, err)
+			}
+		}
+		b.ReportMetric(float64(first.States), "states/op")
+		b.ReportMetric(float64(first.Runs), "runs/op")
+		b.ReportMetric(stepsSSA, "steps/op")
+	})
+}
