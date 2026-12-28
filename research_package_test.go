@@ -152,7 +152,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	for _, row := range []string{"missing_signal", "early_publication", "early_reuse", "missing_CAS_retry", "stale_read_cursor"} {
 		run("mutation", "TestMutations/"+row, "default", row+" mutated=false,true", "expected-violation")
 	}
-	for _, row := range []string{"channel", "select", "writer", "wait", "once"} {
+	for _, row := range []string{"channel", "select", "map", "writer", "wait", "once"} {
 		run("dependencies", "TestDependencies/"+row, "default,Verify,Reduction=DPOR|PartialOrder", row, "pass")
 	}
 	for _, row := range []string{

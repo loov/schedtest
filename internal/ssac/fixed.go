@@ -267,6 +267,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 			m.code(e)
 		}
 	}
+	e.tableKeys()
 	e.nodeTypes()
 	e.channelCode()
 	e.readerCode()
@@ -1397,6 +1398,7 @@ func (e *emitter) lower(b *body) {
 }
 
 func (e *emitter) machine(changeLabels []string) {
+	journal := e.journalAccess()
 	if len(e.root.Params) == 2 {
 		e.line("type inputTypeSSA = %s", e.parameter)
 		e.line("func machineSSA(inputSSA inputTypeSSA) (st.Machine[worldSSA],error) {")
@@ -1505,8 +1507,8 @@ func (e *emitter) machine(changeLabels []string) {
  m.Mutation=&st.Mutation[worldSSA]{
  Offer:offerSSA, ApplyTracked:applySSA,
  Apply:func(s *worldSSA,c st.Choice){applySSA(s,c,nil)},
- Access:accessSSA,
- Bind:func(j *st.Journal,s *worldSSA){`)
+ Access:%s,
+ Bind:func(j *st.Journal,s *worldSSA){`, journal)
 	// Collection can rewrite a whole backing, including elements
 	// outside the recorded scalar writes. Journal it as one value.
 	for i, t := range e.types {

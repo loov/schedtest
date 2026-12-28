@@ -2,6 +2,7 @@ package ssac
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
 	"go/types"
 
@@ -15,6 +16,9 @@ type table struct {
 	id       int
 	typ      *types.Map
 	capacity int
+	base     int
+	keys     []constant.Value
+	mask     uint64
 }
 
 func (s *setup) makeTable(x *ssa.MakeMap) {
@@ -117,6 +121,9 @@ func (e *emitter) planTables(b *body) {
 			fail(b.fn, ins, "map mutation in check")
 		}
 		b.tables[ins] = m
+		if key := tableKey(ins); key != nil && len(m.keys) < 64 && m.keyIndex(key) < 0 {
+			m.keys = append(m.keys, key)
+		}
 	}
 }
 
@@ -146,7 +153,14 @@ func lookupTuple(v ssa.Value) bool {
 }
 
 func (m *table) lower(e *emitter, g *gate, ins ssa.Instruction, arg func(ssa.Value) string) {
-	g.read |= 1 << m.id
+	mask := m.mask
+	if key := tableKey(ins); key != nil {
+		mask = 1 << m.id
+		if i := m.keyIndex(key); i >= 0 {
+			mask = 1 << (m.base + i)
+		}
+	}
+	g.read |= mask
 	switch x := ins.(type) {
 	case *ssa.Lookup:
 		dst := arg(x) + ",_"
@@ -155,18 +169,84 @@ func (m *table) lower(e *emitter, g *gate, ins ssa.Instruction, arg func(ssa.Val
 		}
 		e.line("%s=s.W%d.get(%s)", dst, m.id, arg(x.Index))
 	case *ssa.MapUpdate:
-		g.write |= 1 << m.id
+		g.write |= mask
 		e.line("s.W%d.put(%s,%s)", m.id, arg(x.Key), arg(x.Value))
 	case *ssa.Call:
 		switch builtin(x) {
 		case "len":
 			e.line("%s=s.W%d.n", arg(x), m.id)
 		case "delete":
-			g.write |= 1 << m.id
+			g.write |= mask
 			e.line("s.W%d.remove(%s)", m.id, arg(x.Call.Args[1]))
 		case "clear":
-			g.write |= 1 << m.id
+			g.write |= mask
 			e.line("s.W%d=table%dSSA{}", m.id, m.id)
 		}
 	}
+}
+
+func tableKey(ins ssa.Instruction) constant.Value {
+	var key ssa.Value
+	switch x := ins.(type) {
+	case *ssa.Lookup:
+		key = x.Index
+	case *ssa.MapUpdate:
+		key = x.Key
+	case *ssa.Call:
+		if builtin(x) == "delete" {
+			key = x.Call.Args[1]
+		}
+	}
+	if c, ok := key.(*ssa.Const); ok {
+		return c.Value
+	}
+	return nil
+}
+
+func (m *table) keyIndex(key constant.Value) int {
+	for i, k := range m.keys {
+		if constant.Compare(k, token.EQL, key) {
+			return i
+		}
+	}
+	return -1
+}
+
+// Reads and writes of different keys commute. Assign spare resource
+// bits to known keys. Other constants share the table's own bit and
+// operations on unknown keys, length or iteration use the entire mask.
+func (e *emitter) tableKeys() {
+	if len(e.tables) == 0 {
+		return
+	}
+	// The collector and peer slots may follow the setup fields.
+	next := len(e.types) + 2
+	for id := range e.types {
+		if m := e.tables[id]; m != nil {
+			m.mask = 1 << id
+			m.base = next
+			m.keys = m.keys[:min(len(m.keys), max(0, 64-next))]
+			for range m.keys {
+				m.mask |= 1 << next
+				next++
+			}
+		}
+	}
+}
+
+// A sorted insertion can move every entry. The journal saves the map
+// as one part even when the dependency analysis separates its keys.
+func (e *emitter) journalAccess() string {
+	if len(e.tables) == 0 {
+		return "accessSSA"
+	}
+	e.line("func journalSSA(s *worldSSA,id int)st.Access{a:=accessSSA(s,id)")
+	for id := range e.types {
+		if m := e.tables[id]; m != nil && len(m.keys) > 0 {
+			e.line("if a.Read & %d!=0{a.Read=a.Read &^ %d | %d}", m.mask, m.mask, uint64(1)<<id)
+			e.line("if a.Write & %d!=0{a.Write=a.Write &^ %d | %d}", m.mask, m.mask, uint64(1)<<id)
+		}
+	}
+	e.line("return a}")
+	return "journalSSA"
 }
