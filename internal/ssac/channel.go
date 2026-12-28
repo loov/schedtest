@@ -34,6 +34,13 @@ type communication struct {
 	fallback bool
 }
 
+func (b *body) gapAfterSelect(ins ssa.Instruction) {
+	if b.selectGaps == nil {
+		b.selectGaps = map[ssa.Instruction]bool{}
+	}
+	b.selectGaps[ins] = true
+}
+
 func (op *communication) receiveOrDefault() bool {
 	if !op.fallback {
 		return false
@@ -206,6 +213,21 @@ func (ch *channel) encoder() string {
 		return "boolBitsSSA"
 	}
 	return fmt.Sprintf("bitsSSA[%s]", ch.elem)
+}
+
+func channelBuiltin(call *ssa.CallCommon) bool {
+	fn, ok := call.Value.(*ssa.Builtin)
+	if !ok || len(call.Args) != 1 {
+		return false
+	}
+	if _, ok := call.Args[0].Type().(*types.Chan); !ok {
+		return false
+	}
+	switch fn.Object() {
+	case types.Universe.Lookup("close"), types.Universe.Lookup("cap"), types.Universe.Lookup("len"):
+		return true
+	}
+	return false
 }
 
 func (e *emitter) planChannels(b *body) {
@@ -474,14 +496,37 @@ func (b *body) closeAfterAccess(call ssa.Instruction, ch *channel, tryLocks bool
 				if x.Op == token.ARROW {
 					return false
 				}
+			case *ssa.Select:
+				if comm := b.comm[x]; comm == nil || !comm.receiveOrDefault() {
+					return false
+				}
+				active = selectedStep
+			case *ssa.Extract:
+				if !channelTuple(x.Tuple) {
+					return false
+				}
 			case *ssa.Call, *ssa.Defer:
 				if x == call {
 					// Blocks are in reverse postorder and there are no
 					// back edges. Later instructions cannot affect this gap.
+					if active == selectedStep {
+						b.closeGate = call
+						b.gapAfterSelect(call)
+						return true
+					}
 					if active == actedStep {
 						b.closeGate = call
 					}
 					return active == quietStep || active == actedStep
+				}
+				if c, ok := ins.(*ssa.Call); ok && b.builtins[ins] != nil {
+					switch builtin(c) {
+					case "len":
+						active = actedStep
+						continue
+					case "cap":
+						continue
+					}
 				}
 				lock, cond := b.mutex[ins], b.cond[ins]
 				switch {

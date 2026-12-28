@@ -27,9 +27,8 @@ const (
 
 type condOp struct {
 	*condition
-	kind      condKind
-	gap       bool
-	selectGap bool
+	kind condKind
+	gap  bool
 }
 
 // A predicate cannot operate on its condition. Preserve the position
@@ -273,7 +272,8 @@ func (b *body) activityAfter(ins ssa.Instruction, state activity, tryLocks bool)
 		switch op.kind {
 		case condEntry:
 			if state == selectedStep && len(b.loops) == 0 {
-				b.selectGaps, op.selectGap, op.gap = true, true, true
+				b.gapAfterSelect(ins)
+				op.gap = true
 				return quietStep
 			}
 			if state != quietStep && state != actedStep {

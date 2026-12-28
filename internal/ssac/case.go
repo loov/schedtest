@@ -281,8 +281,16 @@ func (s *setup) captureBinding(b *body, free *ssa.FreeVar, target ssa.Value) {
 			}
 			b.bound[load] = target
 			if c, ok := target.(*ssa.MakeClosure); ok {
-				for _, v := range c.Bindings {
-					b.captures[v] = s.fields[v]
+				for i, v := range c.Bindings {
+					id := s.fields[v]
+					b.captures[v] = id
+					if s.sharedMemory && s.channels[id] != nil {
+						// Check the callback's original free variable and
+						// schedule the load at its expanded address.
+						cell := c.Fn.(*ssa.Function).FreeVars[i]
+						b.staticCell(b.fn, load, cell, v)
+						b.staticCells[v] = b.staticCells[cell]
+					}
 				}
 			}
 		default:

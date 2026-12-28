@@ -116,13 +116,8 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 				}
 			case *ssa.Call, *ssa.Defer:
 				call := x.(ssa.CallInstruction).Common()
-				if fn, ok := call.Value.(*ssa.Builtin); ok && len(call.Args) == 1 {
-					if _, channel := call.Args[0].Type().(*types.Chan); channel {
-						switch fn.Object() {
-						case types.Universe.Lookup("close"), types.Universe.Lookup("cap"), types.Universe.Lookup("len"):
-							continue
-						}
-					}
+				if channelBuiltin(call) {
+					continue
 				}
 				if c, ok := ins.(*ssa.Call); ok {
 					if f, ok := b.bound[c.Call.Value].(*ssa.Function); ok && condThunk(f) {

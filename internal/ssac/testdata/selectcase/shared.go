@@ -61,3 +61,30 @@ func SharedCallbackClose(s *st.Scenario) {
 	var stopped bool
 	observe(s, func() bool { return !stopped }, func() { stopped = true })
 }
+
+func SharedCASClose(s *st.Scenario) {
+	var stopped atomic.Bool
+	observe(s, func() bool { return !stopped.CompareAndSwap(true, true) }, func() { stopped.Store(true) })
+}
+
+func SharedLengthClose(s *st.Scenario) {
+	stopped := make(chan int, 1)
+	observe(s, func() bool { return len(stopped) == 0 }, func() { stopped <- 1 })
+}
+
+func SharedDefaultClose(s *st.Scenario) {
+	stopped := make(chan int)
+	observe(s, func() bool { return !alreadyClosed(stopped) }, func() { close(stopped) })
+}
+
+// Capture the output before polling. A closed input permits an
+// immediate close, while taking the default arm requires a new step.
+func SharedSelectClose(s *st.Scenario) {
+	in, out := make(chan int), make(chan int)
+	s.Go("poll", func(*st.Actor) {
+		dst := out
+		alreadyClosed(in)
+		close(dst)
+	})
+	s.Go("stop", func(*st.Actor) { close(in) })
+}

@@ -113,7 +113,7 @@ type body struct {
 	comm         map[ssa.Instruction]*communication
 	builtins     map[ssa.Instruction]*channel
 	closeGate    ssa.Instruction
-	selectGaps   bool
+	selectGaps   map[ssa.Instruction]bool
 	memory       map[ssa.Instruction]memoryAccess
 	argWrites    map[ssa.Instruction]bool
 	atomic       map[ssa.Instruction]*atomicOp
@@ -1013,10 +1013,10 @@ func (e *emitter) lower(b *body) {
 		if b.unlockGaps {
 			e.line("var acted bool")
 		}
-		if b.selectGaps {
+		if len(b.selectGaps) > 0 {
 			e.line("var selected bool")
 		}
-		if b.closeGate != nil {
+		if b.closeGate != nil && !b.selectGaps[b.closeGate] {
 			// Resuming a handoff starts a fresh step. A send that
 			// commits here has acted, so the model parks before close.
 			e.line("handed:=s.Wait[c.Actor].done")
@@ -1213,13 +1213,13 @@ func (e *emitter) lower(b *body) {
 				if op := b.mutex[ins]; op != nil && op.release {
 					gates[pc].bypass = seg.active
 				}
-				if op := b.cond[ins]; op != nil && op.selectGap {
+				if b.selectGaps[ins] {
 					gates[pc].bypass = seg.active
 					e.line("if !selected{goto G%d}", pc)
 				}
 				seg.active = map[int]bool{pc: true}
 				g := gates[pc]
-				if ins == b.closeGate {
+				if ins == b.closeGate && !b.selectGaps[b.closeGate] {
 					e.line("if handed{goto G%d}", pc)
 				}
 				if ctrl, ok := ins.(*callControl); ok && ctrl.sleep != nil {
@@ -1334,7 +1334,7 @@ func (e *emitter) lower(b *body) {
 					e.line("s.W%d.Closed=true", b.builtins[b.closeGate].id)
 				} else if g.comm != nil {
 					e.resumeChannel(ins, arg)
-					if b.selectGaps && g.comm.receiveOrDefault() {
+					if len(b.selectGaps) > 0 && g.comm.receiveOrDefault() {
 						// A default arm acts, as does a successful receive.
 						// An empty closed channel stays closed.
 						result := arg(ins.(*ssa.Select))
@@ -1650,7 +1650,7 @@ func (e *emitter) lower(b *body) {
 	}
 	e.returnDispatch(b)
 	e.line("}")
-	// A skipped release or wait gate runs the rest of its segment under the
+	// A skipped release, close or wait gate runs the rest of its segment under the
 	// preceding PC. These conditional gaps only occur in acyclic
 	// bodies, so a reverse walk also covers consecutive releases.
 	for _, g := range slices.Backward(gates) {
