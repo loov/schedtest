@@ -1279,6 +1279,9 @@ func (e *emitter) lower(b *body) {
 					e.line("return;G%d:", pc)
 				}
 				if access, memory := b.memory[ins]; memory {
+					if b.unlockGaps {
+						e.line("acted=true")
+					}
 					if access.static {
 						continue
 					}

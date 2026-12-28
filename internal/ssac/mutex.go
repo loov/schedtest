@@ -425,6 +425,14 @@ func (e *emitter) checkLocks(b *body) {
 				op.hold(held)
 			}
 		}
+		// Actor.Fatal and Fatalf terminate the actor. SSA retains an
+		// edge past the call, but that path cannot reach a later unlock.
+		for _, ins := range block.Instrs {
+			if b.assertions[ins] != nil {
+				held = nil
+				break
+			}
+		}
 		exit[block] = held
 	}
 	for _, edge := range b.loops {

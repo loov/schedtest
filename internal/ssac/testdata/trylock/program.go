@@ -271,3 +271,16 @@ func Observe(s *st.Scenario) {
 	})
 	s.Invariant(func() bool { return n <= 1 })
 }
+
+func MustHold(s *st.Scenario) {
+	var mu sync.Mutex
+	var n int
+	s.Go("hold", func(a *st.Actor) {
+		if !mu.TryLock() {
+			a.Fatal("busy")
+		}
+		n++
+		mu.Unlock()
+	})
+	s.Invariant(func() bool { return n <= 1 })
+}
