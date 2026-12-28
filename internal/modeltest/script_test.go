@@ -177,30 +177,40 @@ func TestScriptRejectsInvalidPredicates(t *testing.T) {
 }
 
 func TestScriptEntryLabel(t *testing.T) {
-	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
-		m, err := (schedtest.ModelConfig{Mode: mode}).Compile(func(s *schedtest.Scenario) {
-			s.Go("write", func(a *schedtest.Actor) {
-				a.Step("write")
-				a.ChooseNamed("write", []string{"slow", "fast"})
-			})
-			s.Go("empty", func(*schedtest.Actor) {})
+	setup := func(s *schedtest.Scenario) {
+		s.Go("write", func(a *schedtest.Actor) {
+			a.Step("write")
+			a.ChooseNamed("write", []string{"slow", "fast"})
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var through, choose, empty schedtest.Script
-		through.Through("write", "write")
-		choose.Choose("write", "write", "fast")
-		empty.Through("empty", "empty")
-		if path, err := through.Resolve(m); err != nil || len(path) != 2 {
-			t.Fatal(mode, path, err)
-		}
-		if path, err := choose.Resolve(m); err != nil || schedtest.Schedule(path) != "0,0,0.1" {
-			t.Fatal(mode, path, err)
-		}
-		if _, err := empty.Resolve(m); err == nil {
-			t.Fatalf("mode %d matched entry", mode)
-		}
+		s.Go("empty", func(*schedtest.Actor) {})
+	}
+	for _, tc := range []struct {
+		name string
+		mode schedtest.ModelMode
+	}{
+		{"default", schedtest.ModelOptimized},
+		{"reference", schedtest.ModelReference},
+		{"compare", schedtest.ModelCompare},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, err := (schedtest.ModelConfig{Mode: tc.mode}).Compile(setup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var through, choose, empty schedtest.Script
+			through.Through("write", "write")
+			choose.Choose("write", "write", "fast")
+			empty.Through("empty", "empty")
+			if path, err := through.Resolve(m); err != nil || len(path) != 2 {
+				t.Fatal(path, err)
+			}
+			if path, err := choose.Resolve(m); err != nil || schedtest.Schedule(path) != "0,0,0.1" {
+				t.Fatal(path, err)
+			}
+			if _, err := empty.Resolve(m); err == nil {
+				t.Fatal("matched entry")
+			}
+		})
 	}
 }
 

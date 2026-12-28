@@ -34,22 +34,32 @@ func lostUpdate(s *schedtest.Scenario) {
 // TestSharedMemory exposes the lost increment in both runners and checks the
 // diagnostic for the overwritten word.
 func TestSharedMemory(t *testing.T) {
-	schedtest.Check(t, lostUpdate, schedtest.Options{})
-	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference} {
-		cfg := schedtest.ModelConfig{SharedMemory: true, Mode: mode}
-		m, err := cfg.Compile(lostUpdate)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = m.Explore(schedtest.Options{})
-		if err == nil || !strings.Contains(err.Error(), "lost update") {
-			t.Fatal(err)
-		}
-		f := err.(*schedtest.Failure)
-		chain := f.CausalChain(len(f.Events))
-		if len(chain) == 0 || !strings.Contains(f.Details, "overwritten at step") {
-			t.Fatal(f.Details, chain)
-		}
+	t.Run("default", func(t *testing.T) {
+		schedtest.Check(t, lostUpdate, schedtest.Options{})
+	})
+	for _, tc := range []struct {
+		name string
+		mode schedtest.ModelMode
+	}{
+		{"shared", schedtest.ModelOptimized},
+		{"shared-reference", schedtest.ModelReference},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := schedtest.ModelConfig{SharedMemory: true, Mode: tc.mode}
+			m, err := cfg.Compile(lostUpdate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = m.Explore(schedtest.Options{})
+			if err == nil || !strings.Contains(err.Error(), "lost update") {
+				t.Fatal(err)
+			}
+			f := err.(*schedtest.Failure)
+			chain := f.CausalChain(len(f.Events))
+			if len(chain) == 0 || !strings.Contains(f.Details, "overwritten at step") {
+				t.Fatal(f.Details, chain)
+			}
+		})
 	}
 }
 

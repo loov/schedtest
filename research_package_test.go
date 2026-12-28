@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"golang.org/x/tools/go/ssa"
 )
 
 // TestStudyFixedPackage builds every discovered setup together, then
@@ -47,31 +48,9 @@ func TestStudyFixedPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%d bytes", info.Size())
-	// Each original test checks its own result, including expected
-	// failures. A failing test process is always a mismatch.
-	run := func(id, name, config, input, outcome string) {
-		decl, subtest, _ := strings.Cut(name, "/")
-		r := studyResult{Package: meta.ImportPath, Declaration: decl}
-		fn := pkg.Func(decl)
-		if fn != nil {
-			r = studySite(fn)
-		}
-		r.Config, r.Subtest = config, subtest
-		r.Fixture, r.Input, r.Outcome = id, input, "skip"
-		t.Run(name, func(t *testing.T) {
-			if fn == nil {
-				r.Outcome, r.Diagnostic = "missing", "missing model test"
-				t.Fatal("missing model test")
-			}
-			r.Outcome, r.Diagnostic = studyInvocation(t, dir, bin, name)
-			if r.Outcome != "pass" {
-				t.Fatalf("%s: %s", r.Outcome, r.Diagnostic)
-			}
-			r.Outcome = outcome
-		})
-		results = append(results, r)
-	}
-
+	run := studySelections(t, dir, bin, pkg, &results)
+	run("script-entry", "TestScriptEntryLabel/default", "default", "fast", "pass")
+	run("lost-update", "TestSharedMemory/default", "default", "workers=2", "pass")
 	run("select-variants", "TestSelectVariants", "default", "variants=0,1", "expected-violation")
 	run("deferred-close", "TestDeferredClose", "default", "", "pass")
 	run("nonblocking-select", "TestNonblockingSelect", "default", "", "pass")
@@ -158,6 +137,61 @@ func TestStudyFixedPackage(t *testing.T) {
 		"queued_writers", "try_behind_writer",
 	} {
 		run("semantics", "TestSemantics/"+row, "default,Exhaustive", row, "pass")
+	}
+}
+
+// Keep reference results separate from guarded overlay passes. A
+// configuration can change the set of possible failures for the same
+// setup, even when both configurations compile.
+func TestStudyModelConfigurations(t *testing.T) {
+	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
+		t.Skip("set SCHEDTEST_STUDY_PACKAGE to build the modeltest reference binary")
+	}
+	const dir = "internal/modeltest"
+	pkg := studyPackage(t, dir)
+	var results studyInventory
+	t.Cleanup(func() { results.report(t, "configurations") })
+	tmp := t.TempDir()
+	b := gosource.Build{Context: t.Context()}
+	bin := filepath.Join(tmp, "reference.test")
+	if err := b.TestBinary(dir, bin, filepath.Join(tmp, "overlay.json"), "", nil); err != nil {
+		results = append(results, studyResult{Package: pkg.Pkg.Path(), Config: "default", Fixture: "reference-build", Outcome: "build-failure", Diagnostic: err.Error()})
+		t.Fatal(err)
+	}
+	run := studySelections(t, dir, bin, pkg, &results)
+	run("script-entry", "TestScriptEntryLabel/default", "default", "fast", "pass")
+	run("script-entry", "TestScriptEntryLabel/reference", "Mode=ModelReference", "fast", "pass")
+	run("script-entry", "TestScriptEntryLabel/compare", "Mode=ModelCompare", "fast", "pass")
+	run("lost-update", "TestSharedMemory/default", "default", "workers=2", "pass")
+	run("lost-update", "TestSharedMemory/shared", "SharedMemory", "workers=2", "expected-violation")
+	run("lost-update", "TestSharedMemory/shared-reference", "SharedMemory,Mode=ModelReference", "workers=2", "expected-violation")
+	run("protected-memory", "TestProtectedMemory", "SharedMemory,Mode=ModelCompare", "workers=2", "pass")
+}
+
+func studySelections(t *testing.T, dir, bin string, pkg *ssa.Package, results *studyInventory) func(id, name, config, input, outcome string) {
+	// Each original test checks its own result, including expected
+	// failures. A failing test process is always a mismatch.
+	return func(id, name, config, input, outcome string) {
+		decl, subtest, _ := strings.Cut(name, "/")
+		r := studyResult{Package: pkg.Pkg.Path(), Declaration: decl}
+		fn := pkg.Func(decl)
+		if fn != nil {
+			r = studySite(fn)
+		}
+		r.Config, r.Subtest = config, subtest
+		r.Fixture, r.Input, r.Outcome = id, input, "skip"
+		t.Run(name, func(t *testing.T) {
+			if fn == nil {
+				r.Outcome, r.Diagnostic = "missing", "missing model test"
+				t.Fatal("missing model test")
+			}
+			r.Outcome, r.Diagnostic = studyInvocation(t, dir, bin, name)
+			if r.Outcome != "pass" {
+				t.Fatalf("%s: %s", r.Outcome, r.Diagnostic)
+			}
+			r.Outcome = outcome
+		})
+		*results = append(*results, r)
 	}
 }
 
