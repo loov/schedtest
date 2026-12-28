@@ -154,7 +154,8 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 		if err != nil {
 			return err
 		}
-		name := fmt.Sprintf("zz_schedtest_%d_test.go", n)
+		// A bare decimal suffix can act as a GOARCH constraint at 386.
+		name := fmt.Sprintf("zz_schedtest_machine%d_test.go", n)
 		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, src, 0600); err != nil {
 			return err
