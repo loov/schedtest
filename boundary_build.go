@@ -254,9 +254,11 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		if len(fn.Params) == 2 {
 			register, shared = "RegisterCaseSSA", "RegisterSharedCaseSSA"
 		}
-		// History types and the sequential specification arrive at run time.
+		// Managed frames bind history types and the sequential specification
+		// at run time. They also run initializers and pool factories.
 		linear := historyArgs(fn) != nil
-		if !linear && variant != nil {
+		managed := linear || variant != nil && (variant.config.FreshGlobals || len(variant.config.Pools) > 0)
+		if !managed && variant != nil {
 			var unchanged bool
 			src, unchanged, err = variant.machine(fn)
 			if unchanged {
@@ -267,7 +269,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 				continue
 			}
 			native.Reject = fmt.Sprintf("%s:%d: native projection does not support source variants", file, pos.Line)
-		} else if !linear {
+		} else if !managed {
 			src, err = boundaryMachine(fn, frames[fn], &native)
 		}
 		// A caller can set limits after the binary has been built.
@@ -286,7 +288,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 			// Explicit specialization experiments report their own errors.
 			bindErr = err
 		}
-		if bindErr != nil || linear || err != nil {
+		if bindErr != nil || managed || err != nil {
 			src = []byte(fmt.Sprintf("package %s\nimport st %q\n", pkg.Pkg.Name(), "github.com/loov/schedtest"))
 			if bindErr != nil {
 				src = append(src, reject(memory, bindErr)...)

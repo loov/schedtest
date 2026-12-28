@@ -29,6 +29,7 @@ const (
 type ModelConfig struct {
 	// Pools maps package-level sync.Pool names to scenario functions with
 	// signature func() any, or "" for a nil New. Pools start empty.
+	// Declare the factories before compilation with RunTestWithVariants.
 	Pools map[string]string
 	// ReusePools retains the last non-nil Put for one Get. Otherwise all
 	// puts are discarded. Test both policies when reuse matters.
@@ -59,6 +60,7 @@ type ModelConfig struct {
 	// FreshGlobals runs the scenario package's variable initializers and
 	// init functions in new model storage before setup. It ignores changes
 	// made by the caller. Imported packages keep their usual global rules.
+	// Declare this setting before compilation with RunTestWithVariants.
 	FreshGlobals bool
 	// Interpret bypasses compiled blocks and cached actor transitions.
 	Interpret bool

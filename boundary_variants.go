@@ -19,7 +19,8 @@ type sourceVariant struct {
 // The default machine and its SharedMemory layout already ship together.
 // Mode selects a view of either layout after compilation.
 func sourceConfig(cfg ModelConfig) (sourceVariant, error) {
-	source := ModelConfig{Replace: cfg.Replace, SharedMemory: cfg.SharedMemory}
+	source := ModelConfig{Replace: cfg.Replace, SharedMemory: cfg.SharedMemory, FreshGlobals: cfg.FreshGlobals, Pools: cfg.Pools}
+	cfg.FreshGlobals, cfg.Pools = false, nil
 	source.Reject = sortedNames(cfg.Reject)
 	source.Yield = sortedNames(cfg.Yield)
 	source.Sentinels = sortedNames(cfg.Sentinels)
@@ -30,9 +31,9 @@ func sourceConfig(cfg ModelConfig) (sourceVariant, error) {
 	overlay := cfg.Overlay
 	cfg.Mode, cfg.SharedMemory, cfg.Overlay, cfg.Replace = 0, false, nil, nil
 	if mode > ModelCompare || !reflect.ValueOf(cfg).IsZero() {
-		return sourceVariant{}, fmt.Errorf("schedtest: RunTest supports only runtime limits, ReusePools, SharedMemory and Mode with ModelOptimized, ModelReference or ModelCompare, plus declared Overlay, Replace, Reject, Yield and Sentinels variants")
+		return sourceVariant{}, fmt.Errorf("schedtest: RunTest supports only runtime limits, ReusePools, SharedMemory and Mode with ModelOptimized, ModelReference or ModelCompare, plus declared Overlay, Replace, Reject, Yield, Sentinels, FreshGlobals and Pools variants")
 	}
-	if len(overlay) == 0 && len(source.Replace) == 0 && len(source.Reject) == 0 && len(source.Yield) == 0 && len(source.Sentinels) == 0 {
+	if !source.FreshGlobals && len(source.Pools) == 0 && len(overlay) == 0 && len(source.Replace) == 0 && len(source.Reject) == 0 && len(source.Yield) == 0 && len(source.Sentinels) == 0 {
 		return sourceVariant{}, nil
 	}
 	if len(overlay) > 0 {
@@ -54,14 +55,16 @@ func sourceConfig(cfg ModelConfig) (sourceVariant, error) {
 		h.Write(size[:])
 		h.Write(data)
 	}
-	fmt.Fprintf(h, "%t/%d/%d/%d/%d/%d/", source.SharedMemory, len(source.Overlay), len(source.Replace), len(source.Reject), len(source.Yield), len(source.Sentinels))
+	fmt.Fprintf(h, "%t/%t/%d/%d/%d/%d/%d/%d/", source.SharedMemory, source.FreshGlobals, len(source.Pools), len(source.Overlay), len(source.Replace), len(source.Reject), len(source.Yield), len(source.Sentinels))
 	for _, path := range slices.Sorted(maps.Keys(source.Overlay)) {
 		put([]byte(path))
 		put(source.Overlay[path])
 	}
-	for _, key := range slices.Sorted(maps.Keys(source.Replace)) {
-		put([]byte(key))
-		put([]byte(source.Replace[key]))
+	for _, names := range []map[string]string{source.Replace, source.Pools} {
+		for _, key := range slices.Sorted(maps.Keys(names)) {
+			put([]byte(key))
+			put([]byte(names[key]))
+		}
 	}
 	for _, names := range [][]string{source.Reject, source.Yield, source.Sentinels} {
 		for _, name := range names {
@@ -90,6 +93,7 @@ func declaredSources(configs []ModelConfig) (sourceVariants, error) {
 			continue
 		}
 		v.config.Replace = maps.Clone(v.config.Replace)
+		v.config.Pools = maps.Clone(v.config.Pools)
 		for path, data := range v.config.Overlay {
 			v.config.Overlay[path] = bytes.Clone(data)
 		}

@@ -252,3 +252,8 @@ func TestRunTestFrames(t *testing.T) {
 		t.Fatalf("compiled schedules differ (%d bytes, want %d)", len(got), len(want))
 	}
 }
+
+func TestRunTestInitializers(t *testing.T) {
+	guardBoundary(t, map[string]string{})
+	studyGoTest(t, "internal/ssac/testdata/initializers", "TestInitializers")
+}

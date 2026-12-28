@@ -23,29 +23,28 @@ import (
 // setup, subtests and cleanup inside body. Package initialization and
 // code outside body run again in the child.
 //
-// This experimental boundary supports Check, Compile and their case
-// variants on local scenarios with fixed layouts. ModelConfig may
-// select ModelReference to retain a separate snapshot per prefix.
-// ModelCompare checks those snapshots against tracked mutations and
-// journal rollback. Both paths use the same generated actor code, so
-// a mistake in that code can affect both paths equally. SharedMemory
-// is available for some ordinary setups and cases with value or pointer inputs.
-// Other configuration fields must have their zero values. Unsupported
-// scenarios fail the test without using the interpreter.
+// Use Check, Compile, CompileLinear and their case variants on local
+// scenarios. The compiler specializes fixed layouts where possible and
+// emits resumable Go blocks for managed frames. Unsupported scenarios
+// fail without using the interpreter. ModelReference and ModelCompare
+// check storage using the same generated actor code.
+//
+// Select SharedMemory, Mode, ReusePools and resource limits inside body.
+// Declare changes to the reachable source with RunTestWithVariants.
 func RunTest(t *testing.T, body func(*testing.T)) {
 	t.Helper()
 	RunTestWithVariants(t, nil, body)
 }
 
 // RunTestWithVariants runs body once in a child built with the declared
-// Overlay, Replace, Reject, Yield and Sentinels settings. Inside body use
-// the matching config with Compile, Check or CompileCaseWithConfig.
+// Overlay, Replace, Reject, Yield, Sentinels, FreshGlobals and Pools
+// settings. Use the matching config when compiling inside body.
 // Mode can change at runtime. Declare SharedMemory with a source variant
 // to request that layout. Ordinary RunTest configurations remain available.
 //
 // The parent and child both construct configs before entering body.
 // Keep them deterministic. Source changes affect only modeled code.
-// Native replay of a changed source variant is unavailable.
+// Native replay cannot apply source overlays.
 func RunTestWithVariants(t *testing.T, configs []ModelConfig, body func(*testing.T)) {
 	t.Helper()
 	sources, err := declaredSources(configs)
