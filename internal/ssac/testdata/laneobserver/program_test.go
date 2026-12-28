@@ -36,12 +36,14 @@ func TestCaseObserver(t *testing.T) {
 		if m.Representative == nil || !m.Representative(m.Initial, 1) || !m.Representative(m.Initial, 2) {
 			t.Fatal("the reader can distinguish the workers")
 		}
-		// Compile goes straight to the typed machine. Replacing a
-		// callback forces the view over public state IDs instead.
+		// A replacement Check can tell the workers apart. Verify
+		// still tests the swap, but ordinary search must visit every
+		// state and report that it dropped symmetry.
 		for _, edited := range []bool{false, true} {
 			probe := m
+			checks := 0
 			if edited {
-				probe.Check = func(st.ModelState) error { return nil }
+				probe.Check = func(st.ModelState) error { checks++; return nil }
 			}
 			for _, opts := range []st.Options{
 				{Symmetry: true, Verify: true},
@@ -51,9 +53,13 @@ func TestCaseObserver(t *testing.T) {
 					t.Fatal("missing invalid swap", edited, opts, got, err)
 				}
 			}
+			checks = 0
 			got, err := probe.Explore(st.Options{Symmetry: true})
-			if err != nil || !got.Complete || got.States != 13 || got.Steps != 25 || got.SymmetryDropped != "" {
+			if err != nil || !got.Complete || got.States != 13 || got.Steps != 25 || (got.SymmetryDropped != "") != edited {
 				t.Fatal("ordinary search changed", edited, got, err)
+			}
+			if edited && checks != got.Steps {
+				t.Fatal("replacement Check called", checks, "times in", got.Steps, "steps")
 			}
 		}
 		// Only actor one can enable variant one. A write after the
