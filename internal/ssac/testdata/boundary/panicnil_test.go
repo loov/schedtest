@@ -21,14 +21,15 @@ func TestPanicNilSetting(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkPanic := func() {
+		checkPanic := func() error {
 			t.Helper()
 			_, err := m.Explore(st.Options{})
 			if f, ok := errors.AsType[*st.Failure](err); !ok || !strings.Contains(f.Cause.Error(), "panic called with nil argument") {
 				t.Fatal(err)
 			}
+			return err
 		}
-		checkPanic()
+		failure := checkPanic()
 		t.Setenv("GODEBUG", "panicnil=1")
 		check := func(err error) {
 			t.Helper()
@@ -42,7 +43,12 @@ func TestPanicNilSetting(t *testing.T) {
 		check(err)
 		_, err = m.Explore(st.Options{})
 		check(err)
+		_, err = m.ReplayNative(t, failure)
+		check(err)
 		t.Setenv("GODEBUG", "panicnil=1,panicnil=0")
 		checkPanic()
+		if r, err := m.ReplayNative(t, failure); err != nil || !r.Reproduced {
+			t.Fatal(r, err)
+		}
 	})
 }

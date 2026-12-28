@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"runtime"
 
 	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
@@ -15,6 +16,7 @@ import (
 type projection[P any] struct {
 	Reject, Invariant, Assertion string
 	Panic                        P
+	NilPanic                     bool
 }
 
 type nativeProjection = projection[*ssa.Const]
@@ -83,7 +85,18 @@ func explicitProjection(a *analysis) nativeProjection {
 					if !projectionScalar(a.root, x.X.Type()) {
 						return reject(x.Pos(), "needs package-visible scalar panic or assertion operands")
 					}
+				case *ssa.ChangeInterface:
+					if !ssac.NilPanicOperand(x) {
+						return reject(x.Pos(), "needs a direct panic operand")
+					}
 				case *ssa.Panic:
+					if plan.Panic != nil || plan.NilPanic {
+						return reject(x.Pos(), "cannot distinguish multiple panic sites")
+					}
+					if ssac.IsNilPanic(x) {
+						plan.NilPanic = true
+						break
+					}
 					box, ok := x.X.(*ssa.MakeInterface)
 					if !ok {
 						return reject(x.Pos(), "needs a direct panic operand")
@@ -91,9 +104,6 @@ func explicitProjection(a *analysis) nativeProjection {
 					value, ok := box.X.(*ssa.Const)
 					if !ok || value.Value == nil || !projectionScalar(a.root, value.Type()) {
 						return reject(x.Pos(), "needs a constant scalar panic")
-					}
-					if plan.Panic != nil {
-						return reject(x.Pos(), "cannot distinguish multiple panic sites")
 					}
 					plan.Panic = value
 				case *ssa.Call:
@@ -150,7 +160,7 @@ func explicitProjection(a *analysis) nativeProjection {
 	}
 	// Bounds and arithmetic faults share the modelPanic classification.
 	// Require a unique source so no diagnostic text needs decoding.
-	if plan.Panic != nil && fault != nil {
+	if (plan.Panic != nil || plan.NilPanic) && fault != nil {
 		p := fault.Parent().Prog.Fset.Position(fault.Pos())
 		return nativeProjection{Reject: fmt.Sprintf("%s:%d: native projection cannot distinguish a runtime fault from an explicit panic", filepath.Base(p.Filename), p.Line)}
 	}
@@ -180,9 +190,17 @@ func projectionScalar(pkg *types.Package, typ types.Type) bool {
 	return false
 }
 
-func matchesScalarPanic(want any, actual error) bool {
+func matchesNativePanic(plan projection[any], actual error) bool {
 	failure, ok := find[*panicFailure](actual)
-	return ok && failure.origin == actorPanic && want != nil && failure.raw == want
+	if !ok || failure.origin != actorPanic {
+		return false
+	}
+	if plan.NilPanic {
+		// A typed nil pointer has the same message but is a different value.
+		value, ok := failure.raw.(*runtime.PanicNilError)
+		return ok && value != nil
+	}
+	return plan.Panic != nil && failure.raw == plan.Panic
 }
 
 func (p projection[P]) matchesAssertion(want Violation, actual error) bool {

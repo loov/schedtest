@@ -1,6 +1,9 @@
 package schedtest
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+)
 
 func TestNativeScalarPanicPayload(t *testing.T) {
 	type code int
@@ -24,7 +27,7 @@ func TestNativeScalarPanicPayload(t *testing.T) {
 		for _, origin := range []panicOrigin{actorPanic, callbackPanic, cleanupPanic} {
 			// A normalized payload or matching diagnostic is insufficient.
 			actual := &panicFailure{origin: origin, raw: tt.got, payload: tt.want, message: text}
-			if matchesScalarPanic(tt.want, actual) != (tt.match && origin == actorPanic) {
+			if matchesNativePanic(projection[any]{Panic: tt.want}, actual) != (tt.match && origin == actorPanic) {
 				t.Errorf("origin %d, want %T(%v), got %T(%v)", origin, tt.want, tt.want, tt.got, tt.got)
 			}
 		}
@@ -53,5 +56,18 @@ func TestNativeAssertionPayload(t *testing.T) {
 	}
 	if plan.matchesAssertion(want, want) || plan.matchesAssertion(want, nil) {
 		t.Fatal("matched without an actor assertion")
+	}
+}
+
+func TestNativeNilPanicPayload(t *testing.T) {
+	plan := projection[any]{NilPanic: true}
+	for _, origin := range []panicOrigin{actorPanic, callbackPanic, cleanupPanic} {
+		for _, raw := range []any{nil, (*runtime.PanicNilError)(nil), new(runtime.PanicNilError), new(runtime.PanicNilError).Error()} {
+			actual := &panicFailure{origin: origin, raw: raw}
+			p, _ := raw.(*runtime.PanicNilError)
+			if matchesNativePanic(plan, actual) != (origin == actorPanic && p != nil) {
+				t.Errorf("origin %d, payload %#v", origin, raw)
+			}
+		}
 	}
 }

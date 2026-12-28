@@ -232,7 +232,7 @@ func (e *emitter) planPanics(b *body) {
 		if b.faults[p] != nil {
 			continue
 		}
-		if b.end != 0 && nilPanic(p) {
+		if b.end != 0 && IsNilPanic(p) {
 			b.recordNilPanic(p)
 			if change, ok := p.X.(*ssa.ChangeInterface); ok {
 				b.omit[change] = true

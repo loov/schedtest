@@ -9,9 +9,10 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// A nil interface is distinct from an interface holding a typed nil.
+// IsNilPanic reports whether the operand is a constant nil interface.
+// An interface holding a typed nil has a different panic payload.
 // Only consume a change of interface used by this panic alone.
-func nilPanic(x *ssa.Panic) bool {
+func IsNilPanic(x *ssa.Panic) bool {
 	if !x.Pos().IsValid() {
 		return false
 	}
@@ -25,6 +26,12 @@ func nilPanic(x *ssa.Panic) bool {
 	}
 	_, ok = c.Type().Underlying().(*types.Interface)
 	return ok
+}
+
+// NilPanicOperand checks that this conversion feeds only a nil panic.
+func NilPanicOperand(x *ssa.ChangeInterface) bool {
+	dst, ok := onlyUser(x).(*ssa.Panic)
+	return ok && IsNilPanic(dst)
 }
 
 func (b *body) recordNilPanic(x *ssa.Panic) {

@@ -179,7 +179,9 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 				register = "RegisterCaseSSA"
 			}
 			panicField := ""
-			if v := native.Panic; v != nil {
+			if native.NilPanic {
+				panicField = ",NilPanic:true"
+			} else if v := native.Panic; v != nil {
 				// namespaceMachine keeps the source type in an alias even
 				// if the generated declarations use the same identifier.
 				typ := types.TypeString(types.Unalias(v.Type()), func(*types.Package) string { return "" })

@@ -15,6 +15,12 @@ type panicNumber[T any] int
 
 func panicWithCode() { panic(panicAlias(-3)) }
 
+func panicNilError() {
+	type alias = error
+	var err alias
+	panic(err)
+}
+
 func TestCaseNativePanic(t *testing.T) {
 	st.RunTest(t, func(t *testing.T) {
 		for _, setup := range []func(*st.Scenario){
@@ -23,6 +29,9 @@ func TestCaseNativePanic(t *testing.T) {
 					a.Step("ready")
 					panicWithCode()
 				})
+			},
+			func(s *st.Scenario) {
+				s.Go("nil", func(*st.Actor) { panicNilError() })
 			},
 			func(s *st.Scenario) {
 				s.Go("flag", func(*st.Actor) { panic(false) })
@@ -60,6 +69,16 @@ func TestCaseNativePanicLimits(t *testing.T) {
 		for _, setup := range []func(*st.Scenario){
 			func(s *st.Scenario) {
 				s.Go("pick", func(a *st.Actor) { panic(a.Choose("pick", 2)) })
+			},
+			func(s *st.Scenario) {
+				s.Go("nil", func(*st.Actor) { panic(nil) })
+				s.Go("text", func(*st.Actor) { panic("panic called with nil argument") })
+			},
+			func(s *st.Scenario) {
+				s.Go("divide", func(a *st.Actor) {
+					_ = 1 / a.Choose("pick", 2)
+					panic(nil)
+				})
 			},
 			func(s *st.Scenario) {
 				s.Go("first", func(*st.Actor) { panic(1) })

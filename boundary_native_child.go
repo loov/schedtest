@@ -30,7 +30,7 @@ func compiledNative(m Machine[ModelState], setup func(*Scenario), plan SSANative
 		switch cause := want.(type) {
 		case Violation:
 		case modelPanic:
-			if plan.Panic == nil {
+			if plan.Panic == nil && !plan.NilPanic {
 				return result, fmt.Errorf("schedtest: native projection needs a verified constant panic")
 			}
 		case ProgressError:
@@ -52,7 +52,7 @@ func compiledNative(m Machine[ModelState], setup func(*Scenario), plan SSANative
 			return result, err
 		}
 		if _, ok := want.(modelPanic); ok {
-			result.Reproduced = matchesScalarPanic(plan.Panic, result.Native)
+			result.Reproduced = matchesNativePanic(plan, result.Native)
 			return result, nil
 		}
 		if violation, ok := want.(Violation); ok && plan.Assertion != "" {
