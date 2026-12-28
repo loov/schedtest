@@ -209,8 +209,10 @@ before its setup assignment. [Recursive helpers](calls.md) can receive
 through a directional parameter bound to that channel.
 One straight-line producer can perform all sends and then close the
 channel. On a channel with no sends, a single actor can also close
-after a plain mutex unlock or a scalar atomic operation. These rules
-apply to direct and deferred closes. Other senders, dynamic identity, pointer payloads,
+while holding a plain mutex, after releasing it, or after a scalar
+atomic operation or notification. A competing try-lock can make both
+acquisition and release visible. These rules apply to direct and
+deferred closes. Other senders, dynamic identity, pointer payloads,
 empty selects and repeated transfers in loops remain unsupported.
 The dispatch check proves
 the blocking select's final panic unreachable by following every
@@ -227,6 +229,14 @@ a read. The [deferred close tests](../../research_deferredclose_test.go)
 match the model over ten schedules with a single close, 53 with a
 generic producer and 47 with an atomic store before close. A read
 following a completed handoff can require a new pause before close.
+
+The [callback fixtures](../../internal/ssac/testdata/selectcase/shared.go)
+read a channel length, poll a channel or attempt an atomic compare
+and swap before closing a different channel. The compiler preserves
+each captured channel read. A nonblocking receive can take the
+default arm and pause before close, or receive from an empty closed
+channel and continue immediately. The [graph tests](../../research_litmus_test.go)
+compare all 60 schedules where both arms lead to close.
 The [case input tests](../../internal/ssac/testdata/caseinput/channel_test.go)
 exercise a rendezvous and buffered sends in the compiled child.
 General channel histories and panic handling remain open. Measuring parity for channels

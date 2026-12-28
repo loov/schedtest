@@ -503,6 +503,22 @@ find the expected late start. All 134 guarded selections matched at
 The binary had 1,383 registrations and occupied 236,813,448 bytes.
 The reference run checked 13 selections.
 
+At `2c5ea87f` the [package study](../../research_package_test.go)
+passed **146 guarded selections**. The total includes 79 passes,
+52 expected violations, 13 expected rejections and two model limits.
+All 25 selections repeated in the reference package agreed. The
+ordinary overlay used 1,414 registration files before adding source
+variants. The final test binary occupied 262,443,011 bytes.
+
+Those comparisons include all 14 compiled setups out of 46 in
+[`TestLitmus`](../../internal/modeltest/litmus_test.go). Two test
+waiting readers and writers. The other twelve require a specific
+failure, including lost notifications and operations before a channel
+close. Each test selects its memory settings and exercises the
+default search, partial order, dynamic order, DPOR and automatic
+selection. Of the 32 remaining setups, nine first fail on helper
+arguments and seven on a captured timer or ticker.
+
 The [predicate checks](../../internal/ssac/testdata/progress/readonly_test.go)
 report a captured scalar write or a condition operation when evaluation
 reaches it. A script can leave the predicate unused or follow a read-only
@@ -516,10 +532,12 @@ Inside `RunTest`, pass `st.ModelConfig{SharedMemory: true}` to
 inputs](../../internal/ssac/testdata/indexmem/case.go) can initialize
 shared cells. Capturing a pointer to a copied case adds a read of
 the pointer variable before the target access. All three model modes
-can use this option. The [builder](../../boundary_build.go) emits a
-separate layout for supported setups with a captured memory access.
-The ordinary layout retains its original pauses and register slots.
-A missing variant returns a source diagnostic.
+can use this option. The [builder](../../boundary_build.go) checks the
+shared setup even if it needs no additional pauses. It registers
+the same factory for both modes when the two complete generated files
+are identical. A distinct layout can keep additional registers across
+memory operations or record synchronization history. A missing variant
+returns a source diagnostic.
 
 The [compiler](../../internal/ssac/memory.go) parks before reading
 or writing a captured scalar, including one passed to a helper by
@@ -539,11 +557,12 @@ implicit memory steps remain open.
 A [captured Locker](../../internal/ssac/testdata/rwmutex/program.go)
 can refer to a mutex, the writer side of an RWMutex or its RLocker.
 A helper or deferred unlock uses the same slot. A shared read of
-the interface still takes a step. Under ordinary scheduling, a
+the interface still takes a step. With either scheduling mode, a
 [condition](../../internal/ssac/testdata/mutex/condition.go) using an
 RWMutex locker wakes before it reacquires the lock. A writer can
-announce itself during that interval. Changing the locker or using
-an observable try-lock alongside the condition remains unsupported.
+announce itself during that interval. A competing try-lock can
+observe a wait on a plain mutex. Changing the locker or combining a
+try-lock with an RWMutex condition remains unsupported.
 
 [Channel variables](../../internal/ssac/testdata/selectcase/shared.go)
 and captured setup callbacks have their own read steps. A plain read
@@ -564,7 +583,7 @@ The mutex-protected increments match over 50 states, 68 steps and
 20 exhaustive schedules.
 
 ```sh
-go test -count=1 -run '^TestStudy(SharedMemory.*|ProtectedMemory|Lockers|SharedChannels|AssertionWrites)$' .
+go test -count=1 -run '^TestStudy(SharedMemory.*|ProtectedMemory|Lockers|SharedConditions|SharedTryLock|TryLockHistory|SharedChannels|AssertionWrites)$' .
 ```
 
 ### Reference mode

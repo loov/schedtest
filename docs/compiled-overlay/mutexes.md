@@ -94,15 +94,27 @@ condition. A notification never carries over to the next Wait.
 
 The compiler accepts a single loop with a back edge immediately after
 Wait. It rejects changes to mutex ownership inside the loop, reassignment
-of the condition and other Locker implementations. It also rejects
-paths that might need a scheduling point before Wait or Broadcast
-after an earlier visible operation, such as Signal.
+of the condition and other Locker implementations. An immutable setup
+callback can pass a method expression for Wait, Signal or Broadcast.
+With `SharedMemory`, loading the condition pointer, its locker and the
+callback are separate steps. Each can let another actor run before
+the waiter joins the wait list.
+
+An atomic access, shared read or Signal can require a pause before
+Wait or Broadcast. For a nonblocking receive before Wait, the default
+arm needs a pause. An empty closed receive can proceed immediately.
+The [SelectWait fixture](../../internal/ssac/testdata/mutex/condition.go)
+checks both paths over eight ordinary schedules and 128 with
+`SharedMemory`. The compiler rejects other joins where it cannot
+decide whether the actor needs to pause.
 
 The [litmus tests](../../internal/modeltest/litmus_test.go) contain
 two examples. One stores an atomic flag before Wait. A competing actor
 can observe the flag while the waiter still holds the lock. The other
 unlocks before Broadcast. Another actor can start waiting in that gap.
-Fusing either pair would lose a failing schedule.
+Fusing either pair would lose a failing schedule. The guarded package
+reproduces both failures with default and shared memory scheduling,
+including partial order, dynamic order, DPOR and automatic selection.
 
 The [tests](../../research_mutex_test.go) compare every prefix of
 679 schedules with the default model and Interpret. Signals passes
@@ -274,7 +286,20 @@ checks that moving an unlock past a try changes the outcome. The
 [test boundary](../../internal/ssac/testdata/boundary/trylock_test.go)
 also explores 44 schedules per input with a reader and a writer.
 
-The compiler rejects try-locks combined with condition variables or
+A competing try-lock can observe a plain mutex acquired by Lock or
+reacquired by Wait. [WaitReady](../../internal/ssac/testdata/trylock/program.go)
+checks all 504 ordinary schedules and 1,441 shared memory schedules.
+The interpreter remembers the first use of a condition to detect
+illegal copies. The compiled setup cannot copy the condition and
+merges two pairs of states, four with shared memory. Every prefix
+still offers the same choices.
+
+[Shared memory history](../../internal/ssac/testdata/fixed/tryhistory.txt)
+records successful acquisition. A failed try or an internal writer
+reservation leaves the acquisition history unchanged. A reader can
+still take the lock while a writer holds its reservation.
+
+The compiler rejects try-locks combined with RWMutex conditions or
 symmetric lanes. An actor with an observable release cannot also
 transfer a value through a channel. A resumed handoff can start a
 fresh step without an action, which changes when an unlock can pause.
@@ -437,7 +462,7 @@ variants over 12 rounds at 100 ms. Compare within each series.
 
 ```sh
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
-tests='^TestFixed(Assertion|Condition|Delivery|Mutex|RWMutex|ReaderOwner|SetupLock|SetupHelper|TryLock).*SSA$'
+tests='^Test(Fixed(Assertion|Condition|Delivery|Mutex|RWMutex|ReaderOwner|SetupLock|SetupHelper|TryLock).*SSA|Study(SharedConditions|Lockers|SharedTryLock|TryLockHistory))$'
 go test -count=1 -run "$tests" .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 GOARCH=386 go test -count=1 -run "$tests" .

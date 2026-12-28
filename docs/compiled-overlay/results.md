@@ -385,6 +385,16 @@ third-party concurrent packages was measured.
 
 ### How many setups can use typed snapshots?
 
+At `2c5ea87f` the compiler emitted **248 of 1,011** analyzed setups.
+The full survey at `866bde08` built 246 individually. Repeating
+analysis and emission at the same 1,138 source locations retained
+all 246 and added two [litmus tests](../../internal/modeltest/litmus_test.go)
+that check a channel before close. The follow-up built all 24 accepted
+examples and all 14 accepted litmus setups individually. The other
+210 accepted modeltest setups built together with those 14 in the
+[guarded package](boundary.md#progress-coverage-and-scripts).
+The remaining 763 analyzed setups still fail during emission.
+
 At `5c1bfb11` the same survey built **239 of 1,011** analyzed setups.
 Two more tests load a condition's locker. Two more run waiters with
 an RWMutex or its reader locker. The [counter migration](../../examples/basic/counter_test.go)
@@ -648,9 +658,9 @@ SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
 
 ### How many setups with inputs can compile?
 
-The run at `5c1bfb11` built **23 of 169** analyzed setups. The extra
-case is [TestParkedReader](../../internal/modeltest/sync_test.go).
-It uses the input to select both an actor name and a lock operation.
+The run at `2c5ea87f` built **23 of 169** analyzed setups, the same
+sites as at `5c1bfb11`. [TestParkedReader](../../internal/modeltest/sync_test.go)
+uses the input to select both an actor name and a lock operation.
 
 The [case input survey](../../research_coverage_test.go)
 found 174 closed, nonvariadic two-parameter setups at `11a74648`

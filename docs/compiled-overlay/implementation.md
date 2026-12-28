@@ -1,8 +1,9 @@
 # Implementation plan for one compiled SSA backend
 
-**The compiled backend builds [239 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
-and 23 case setups at `5c1bfb11`.** The [guarded package](boundary.md#progress-coverage-and-scripts)
-passes 134 selections with both legacy runners disabled. The
+**The compiler emits [248 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
+and builds [23 case setups](results.md#how-many-setups-with-inputs-can-compile).**
+The [guarded package](boundary.md#progress-coverage-and-scripts)
+passes 146 selections with both legacy runners disabled. The
 [selectcase example](../../examples/selectcase/selectcase_test.go)
 runs through `RunTest` without a generated plan. Its three channel
 scenarios follow the interpreter's choice order.
@@ -136,7 +137,7 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, 134 guarded invocations and thirteen reference runs, including lost updates | Exercise shared memory with synchronization in case inputs |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, 146 guarded invocations and 25 reference runs, including lost updates | Exercise shared memory with synchronization in case inputs |
 | [Calls](calls.md#explicit-caller-frames) | Recovered scalars, nil interfaces, checked recovery and conditional actor cleanup | Support repeated registrations and reading runtime error values |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Dynamic choice tables, replay and checks on executed predicate operations | Compile TestNamedScript with input-dependent actor registration, spawn and timers |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, terminal outcomes and replay differences for channels and the row buffer | Time equivalent searches on an idle machine and report different workloads separately |
@@ -370,12 +371,15 @@ when fine-grained scheduling is disabled.
    accesses local. [Locker calls](../../research_rwmutex_test.go) include
    direct and captured `sync.Locker` and `RWMutex.RLocker` receivers.
    [Condition tests](../../research_mutex_test.go) cover read and write
-   reacquisition after notification. The guarded package now runs the
-   atomic and plain reads before close in [`TestLitmus`](../../internal/modeltest/litmus_test.go).
+   reacquisition after notification with both memory settings.
+   [Try-lock tests](../../research_trylock_test.go) cover successful
+   and failed attempts, including writer reservations. The guarded
+   package runs 14 [`TestLitmus`](../../internal/modeltest/litmus_test.go)
+   scenarios with the same reductions as the original tests.
    Cover arrays of locks, `Once` variants, wait-group reuse and atomic
    pointers and values. Compare [`randomLocks`](../../internal/modeltest/random_test.go),
-   including failed try-locks. Test changing the condition locker
-   and shared-memory waits.
+   including failed try-locks. Support changes to the condition locker
+   and try-locks alongside RWMutex conditions.
 2. **Channels.** Fixed [aliases](channels.md#limits) and directional
    helper arguments share the original queue, including when a setup
    loop creates multiple queues. Support changing channel identity,
