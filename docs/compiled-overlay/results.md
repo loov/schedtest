@@ -1,10 +1,10 @@
 # Measurements for one compiled SSA backend
 
 **Keep both existing runners for now.** SSA produced code as fast as a
-saved plan on several bounded scenarios. On the seven scenarios with general
-storage, compiling the operation sequence increased median search time
-by 26% to 91%. Giving all of Go the second execution strategy would
-regress existing users.
+saved plan on several bounded scenarios. On the seven scenarios in the
+original general storage experiment, compiling the operation sequence increased
+median search time by 26% to 91%. The [managed frame compiler](#managed-frame-coverage)
+uses different code generation and still needs paired timing runs.
 
 The [plan](../compiled-overlay.md) sets separate gates for a useful
 experiment and for deletion. The evidence supports deriving typed
@@ -360,6 +360,92 @@ the patch. The paired test builds were 440 and 441 ms respectively.
 These batches use already built binaries and are medians of three.
 The setup estimate does not include a production wrapper or a cold
 fixed build. The general prototype has no break-even on these inputs.
+
+## Managed frame coverage
+
+The [frame survey](../../research_coverage_test.go) uses the same
+source filters as the two fixed-layout surveys. It collects the
+reachable operations for both memory modes, then builds all 3,485
+distinct block shapes in one binary with the legacy dispatchers
+disabled. Each compiled block takes its operands from the current
+machine. The reference compiler refuses one additional ordinary
+setup after analysis because of [ambiguous operand order](../../internal/modeltest/operand_order_test.go).
+
+| Setup parameters | Selected | Passed analysis | Passed frame lowering |
+| --- | ---: | ---: | ---: |
+| Scenario | 1,138 | 1,011 | 1,010 |
+| Scenario and one argument | 174 | 169 | 169 |
+
+Each row counts source declarations and literals. A successful build
+says nothing about whether a particular input is valid, whether the
+caller can identify the setup unambiguously or whether a search gives
+the same answer. The second row includes two-argument history setups.
+
+The [differential fixture](../../internal/ssac/testdata/boundary/frames_test.go)
+compares all trace choices from the reference and compiled binaries.
+It also checks an incorrect sequential specification result between
+two correct runs. [Package checks](../../research_package_test.go)
+run the original tests with the compiler choosing the layout.
+
+On Go 1.27.5, linux/amd64, the guarded package passed all 166
+selections. Of those, 87 completed normally, 54 checked an expected
+violation, 19 checked a rejection and six exercised a model limit.
+All 25 selections repeated in the reference binary agreed. A separate
+binary passed 28 tests with fixed factories absent, including all 46
+[litmus cases](../../internal/modeltest/litmus_test.go). These suites
+overlap. Their counts cannot be added.
+
+Run both surveys from the repository root.
+
+```sh
+SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 25m -count=1 -v \
+  -run '^TestStudy(FrameCoverage|FixedPackage|ModelConfigurations)$' .
+go test -count=1 -run '^TestRunTest(Frames|Reference|Initializers)$' .
+```
+
+For a wider audit, keep the exact generated binary under a new name on
+the same filesystem as the Go test temp directory. Run it from the
+package directory. This deliberately runs tests that expect unsupported
+configurations or assume the interpreter is available.
+
+```sh
+out=$(mktemp -d)
+SCHEDTEST_STUDY_PACKAGE=1 SCHEDTEST_STUDY_PACKAGE_BINARY="$out/model.test" \
+  go test -timeout 25m -count=1 -run '^TestStudyFixedPackage$' .
+(cd internal/modeltest && "$out/model.test" -test.v -test.timeout=15m \
+  -test.skip='^TestGo(Stdlib|Corpus)$') >"$out/audit.log" 2>&1
+```
+
+### What still differs
+
+In a broader run on `f6fa70da`, 647 of 769 top-level tests passed.
+Six of seven fuzz targets passed their seeds. `FuzzInterpreterValues`
+explicitly requests the interpreter. The audit excludes the two Go
+corpus drivers, which build their own binaries. Count each failing
+top-level test once, using the first applicable row.
+
+| Failure in the mixed binary | Tests |
+| --- | ---: |
+| Reports at least one undeclared source variant | 87 |
+| Explicitly requests `Interpret` | 19 |
+| Wait graph or event history | 4 |
+| Reduction, symmetry or storage behavior | 9 |
+| Native projection | 2 |
+| Formatting that the model expects to report as a limitation | 1 |
+
+A test in the first two rows may expose another failure after its
+configuration changes. All 16 tests in the last four rows passed in
+the managed-only binary. For example, `TestNativeImplicitChoice`
+requires a reference trace when replay refuses a nondeterministic
+select. The fixed path refuses before producing that trace.
+`TestGoBehavior` checks that the model reports a limitation for two
+formatting cases where specialized Go can produce the correct text.
+These differences do not all indicate wrong search results.
+
+Forcing managed frames for every call would break existing compact
+searches. Keep the tests for both layouts. The next step is to make
+specialization preserve the observations a caller needs and rerun
+the same audit after each change.
 
 ## Coverage and integration
 

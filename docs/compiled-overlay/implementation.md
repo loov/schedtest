@@ -1,10 +1,18 @@
 # Implementation plan for one compiled SSA backend
 
-**The compiler emits [248 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
-and builds [23 case setups](results.md#how-many-setups-with-inputs-can-compile).**
-The [guarded package](boundary.md#progress-coverage-and-scripts)
-passes 146 selections with both legacy runners disabled. The
-[selectcase example](../../examples/selectcase/selectcase_test.go)
+**The compiler now has a general path and a fixed-layout specialization.**
+[Managed frames](boundary.md#which-compiled-code-runs) cover 1,010 ordinary
+and 169 two-parameter setups in the source survey. The survey builds
+the union of their operations in one binary. The earlier surveys built
+[248 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
+and [23 case setups](results.md#how-many-setups-with-inputs-can-compile)
+with fixed layouts alone. See the [separate compilation and execution
+counts](results.md#managed-frame-coverage) before comparing these numbers.
+The guarded package passes 166 selections with both legacy runners
+disabled. A separate binary runs 28 tests with managed frames alone,
+including all 46 litmus cases.
+
+The [selectcase example](../../examples/selectcase/selectcase_test.go)
 runs through `RunTest` without a generated plan. Its three channel
 scenarios follow the interpreter's choice order.
 
@@ -49,17 +57,19 @@ and [release checklist](#release-checklist) govern removal of the old code.
 
 ## Starting point
 
-Today [`RunTest`](boundary.md) supports `Check`, `Compile` and their case
-variants for capture-free setups in the test package. The configuration
-may select `ModelOptimized`, `ModelReference` or `ModelCompare`.
-Some ordinary and case setups also support
-[`SharedMemory`](boundary.md#shared-memory). Declare source edits, sentinel
+[`RunTest`](boundary.md) supports `Check`, `Compile`, `CompileLinear`
+and their case variants on local setups. `ModelOptimized`,
+`ModelReference`, `ModelCompare`, [shared memory](boundary.md#shared-memory),
+pool reuse and runtime budgets can be selected in the callback.
+Declare source edits, package initialization, pool factories, sentinel
 errors and call controls with [RunTestWithVariants](boundary.md#declaring-source-variants).
-The compiler handles fixed
-groups, bounded loops, some closures and deferred calls, selected
-channel, mutex and atomic operations, progress checks and scripts. The child
-reports unsupported code. Other configurations, linearizability
-checks and native projection of implicit operations still need integration.
+
+The next parity work is to check the same public behavior with and
+without specialization. In particular, keep the full model's wait
+graphs, reduction proofs and native replay where a fixed machine can
+currently lose them. Keep compact searches on the specialized path
+until managed frames support that storage contract. Measure cold
+binding, repeated searches and retained memory before retiring a runner.
 
 The baseline below is `bc282780` on `research/compiled-ssa`. The
 [first parallel changes](#first-four-changes) raised ordinary builds

@@ -43,6 +43,37 @@ the boundary. An unsupported setup fails at Check or returns an error
 from Compile. Calls outside the boundary in the original executable
 keep their existing behavior.
 
+## Which compiled code runs?
+
+The builder emits [resumable Go blocks](../../internal/ssac/general.go)
+for the reachable functions, including callbacks and setup. Where it
+can prove a fixed layout, it also emits a specialized machine. A normal
+search uses the specialization when available. Recursion, input-dependent
+setup, escaping closures and dynamic goroutines can use [managed
+frames](../../model_compiled.go). Both paths run generated Go.
+
+The child loads the scenario package on first use of managed frames.
+It binds typed instructions and register destinations for the entire
+call graph before running setup. Missing code fails compilation. Each
+machine owns its heap, stacks and bindings. The child shares generated
+code for identical sequences of up to four operations. Returning from a
+call, unwinding a panic or resuming a parked actor can enter a block in
+the middle.
+
+Set `Goroutines`, `MaxCallDepth`, `MaxInstructions`, `MaxHeapWords` and
+`ReusePools` inside the callback. A nonzero setting selects managed
+frames even when a specialization exists. This keeps limits active in
+setup and inside helper calls. [CompileLinear and CompileLinearCase](../../history.go)
+also use managed frames and retain the test's sequential specification.
+Both memory modes support all three storage modes.
+
+The [differential test](../../internal/ssac/testdata/boundary/frames_test.go)
+compares complete schedules from separate binaries for recursive calls,
+a closure that parks and a spawned child sharing a slice. The compiled
+binary traps plan lookup and the interpreter's instruction and value
+dispatchers. Agreement on this test does not establish parity for
+all scenarios or for diagnostics and native replay.
+
 ## Running benchmarks
 
 Wrap a top-level benchmark in [RunBenchmark](../../boundary_benchmark.go).
@@ -119,7 +150,7 @@ func TestWidths(t *testing.T) {
 The parent and child both construct the configurations. A changed set
 fails before the callback starts. Order and duplicate entries do not
 matter. Each combination of `Overlay`, `Replace`, `Reject`, `Yield`,
-`Sentinels` and `SharedMemory` selects a layout. All three model modes
+`Sentinels`, `FreshGlobals`, `Pools` and `SharedMemory` selects a layout. All three model modes
 can use it. A request for an undeclared combination fails at compilation.
 The callback runs once.
 
@@ -141,10 +172,10 @@ The callback runs once.
 * `Replace` can redirect direct calls and known local value methods
   to local functions with matching signatures. A replacement for a
   method takes the receiver first. Each call resolves its original
-  target once. Function values and deferred calls still need support.
+  target once. Managed frames also support calls through function values.
 * `Reject` stops a path when an actor reaches a named direct call.
-  The failure includes its source location. Discard the result of the
-  call. `Yield` replaces a direct call with no results with one
+  The failure includes its source location even if the caller uses
+  the result. `Yield` replaces a direct call with no results with one
   scheduling point labeled `yield`, like `runtime.Gosched`. Both
   evaluate their arguments first. These [tests](../../internal/ssac/testdata/variants/control_test.go)
   check the choices and failure in a loop and a generic helper.
@@ -156,12 +187,16 @@ The callback runs once.
   Unknown values and user methods need more information. A
   sentinel-only configuration [reuses the ordinary machine](../../research_variants_test.go)
   when analysis proves the setup never consults those declarations.
-* Native replay cannot use the original host code to validate a
-  changed implementation. Use compiled replay for these variants.
+* `FreshGlobals` runs package initializers in fresh storage before setup.
+  `Pools` names the factory for each modeled pool. Declare each factory
+  selection once. The [initializer tests](../../internal/ssac/testdata/initializers/initial_test.go)
+  switch reuse policies within one child and check isolation from host globals.
+* Native replay cannot apply source overlays. Use compiled replay for
+  edited sources.
 
 The [fixture](../../internal/ssac/testdata/variants/setup_test.go)
 runs parallel table rows, combines a replacement and a file edit,
-and uses a replacement to make a previously unsupported setup runnable.
+and compares direct and indirect calls before and after replacement.
 
 ## Passing case inputs
 
@@ -246,9 +281,9 @@ can have 1 through 63 workers. `CompileCase` returns an error at the
 group's source line for an invalid count. The snapshot reserves all
 64 slots even for small inputs. Lane declarations require fixed groups.
 
-Inputs containing slices or maps, reassignment of a captured case
-pointer and loops whose trip count depends on the input remain
-unsupported.
+Managed frames support [input-dependent loops and actor counts](../../internal/ssac/testdata/boundary/setup_test.go)
+and [reassignment of a captured case pointer](../../internal/ssac/testdata/boundary/cases_test.go).
+The input itself still cannot contain slices or maps.
 
 ## Which code runs twice?
 
@@ -510,14 +545,14 @@ All 25 selections repeated in the reference package agreed. The
 ordinary overlay used 1,414 registration files before adding source
 variants. The final test binary occupied 262,443,011 bytes.
 
-Those comparisons include all 14 compiled setups out of 46 in
+Those fixed-layout comparisons include 14 of the 46 setups in
 [`TestLitmus`](../../internal/modeltest/litmus_test.go). Two test
 waiting readers and writers. The other twelve require a specific
 failure, including lost notifications and operations before a channel
 close. Each test selects its memory settings and exercises the
 default search, partial order, dynamic order, DPOR and automatic
-selection. Of the 32 remaining setups, nine first fail on helper
-arguments and seven on a captured timer or ticker.
+selection. The [managed frame survey](results.md#managed-frame-coverage) now runs
+all 46 setups in one guarded test.
 
 The [predicate checks](../../internal/ssac/testdata/progress/readonly_test.go)
 report a captured scalar write or a condition operation when evaluation
@@ -589,8 +624,7 @@ go test -count=1 -run '^TestStudy(SharedMemory.*|ProtectedMemory|Lockers|SharedC
 ### Reference mode
 
 Inside `RunTest`, use `st.ModelConfig{Mode: st.ModelReference}` with
-`Compile`, `Check` or `CompileCaseWithConfig`. Leave the other fields
-at zero except for [shared memory](#shared-memory) where supported.
+`Compile`, `Check` or `CompileCaseWithConfig`. This also works with [shared memory](#shared-memory) and runtime limits.
 The [compiled view](../../boundary_child.go) saves a new
 snapshot and returns a fresh ID on every resume. A search keeps
 both suffixes even if two choices lead to the same typed value.
@@ -748,14 +782,15 @@ generated file once all users in the package have moved.
 
 ## Scope of the prototype
 
-* Check, Compile and their case variants support capture-free setups
-  in the test package accepted by the [typed emitter](results.md#how-many-setups-can-use-typed-snapshots).
-  The default ModelConfig, [reference mode](#reference-mode) and
-  [comparison mode](#comparison-mode) work. [Shared memory](#shared-memory)
-  supports a subset of ordinary and case setups. Declare [source
-  variants](#declaring-source-variants) for Overlay, Replace, Reject, Yield and Sentinels.
-  Other configurations, linear checks and native projection beyond
-  [explicit steps](#native-replay) still need integration.
+* `Check`, `Compile`, `CompileLinear` and their case variants support
+  local setups that pass model analysis and binding. Use
+  [declared source variants](#declaring-source-variants) for changes
+  to the call graph. Imported setups, undeclared runtime edits and
+  explicit `Interpret` requests remain outside the boundary.
+* The [fixed specialization](results.md#how-many-setups-can-use-typed-snapshots)
+  has separate limits on native projection, diagnostic history and
+  reductions. Check these capabilities before migrating a test that
+  inspects a failure or a particular search optimization.
 * The parent narrows each matching `-run` alternative, forwards
   `-skip`, package flags and positional arguments, and controls
   repetition and CPU selection. Output from the child appears under
