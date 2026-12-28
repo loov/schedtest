@@ -1,6 +1,7 @@
 package ssac
 
 import (
+	"fmt"
 	"go/token"
 	"go/types"
 	"slices"
@@ -189,14 +190,85 @@ func (edge backEdge) retry(b *body, loop map[*ssa.BasicBlock]bool) bool {
 	return loaded && swapped
 }
 
-// Bound the work between suspensions by the default model budget.
-// Multiply visit counts only for blocks inside each natural loop. This
-// accounts for nested loops without multiplying unrelated loops.
+const instructionBudget = 1 << 20
+
+// Keep small, proven loops free of runtime checks. When the bound
+// depends on actor input or spans many pauses, charge the exact
+// instructions on the path from this resume to the next gate.
 func (b *body) checkLoops() {
 	if len(b.loops) == 0 && b.observer.rows == 0 {
 		return
 	}
-	const budget = 1 << 20
+	at, reason := b.staticBudget()
+	if at == nil {
+		return
+	}
+	if !b.directLoop() {
+		fail(b.fn, at, reason)
+	}
+	b.metered = true
+}
+
+// Every instruction needs a one-to-one counterpart in the model.
+// Inspect the original actor so an expanded call, a removed defer or
+// a local closure cannot silently disappear from the count.
+func (b *body) directLoop() bool {
+	if b.end == 0 || b.own != nil {
+		return false
+	}
+	for _, block := range b.fn.Blocks {
+		for _, ins := range block.Instrs {
+			switch x := ins.(type) {
+			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Return:
+			case *ssa.Phi, *ssa.BinOp, *ssa.Convert:
+				if !wordType(ins.(ssa.Value).Type()) {
+					return false
+				}
+			case *ssa.UnOp:
+				if !wordType(x.Type()) {
+					return false
+				}
+				switch x.Op {
+				case token.MUL:
+					if _, ok := b.captures[x.X]; !ok {
+						return false
+					}
+				case token.NOT, token.SUB, token.XOR:
+				default:
+					return false
+				}
+			case *ssa.Store:
+				if _, ok := b.captures[x.Addr]; !ok || !wordType(x.Val.Type()) {
+					return false
+				}
+			case *ssa.Call:
+				if !b.index[x] && !b.actorMethod(x, "Step") && !b.actorMethod(x, "Choose") {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// A branch moves its phi operands as part of the jump. A gate costs
+// one instruction both when it parks and when execution resumes there.
+func (e *emitter) charge(b *body, ins ssa.Instruction) {
+	switch ins.(type) {
+	case *ssa.DebugRef, *ssa.Phi:
+		return
+	}
+	message := fmt.Sprintf("model: %s %s: no scheduling point within %d instructions", site(b.fn, ins.Pos()), b.fn.Name(), instructionBudget)
+	e.line("if budget==0{s.InstructionLimit=%q;*f=frame%sSSA{PC:-1};return};budget--", message, b.suffix)
+}
+
+// Bound the work between suspensions by the default model budget.
+// Multiply visit counts only for blocks inside each natural loop. This
+// accounts for nested loops without multiplying unrelated loops.
+func (b *body) staticBudget() (ssa.Instruction, string) {
+	const budget = instructionBudget
 	visits := map[*ssa.BasicBlock]int{}
 	for _, edge := range b.loops {
 		at := edge.tail.Instrs[len(edge.tail.Instrs)-1]
@@ -233,19 +305,19 @@ func (b *body) checkLoops() {
 		}
 		if !ok {
 			if !b.waitLoop(edge) && !edge.retry(b, seen) {
-				fail(b.fn, at, "need a bounded counting loop, condition wait or atomic retry")
+				return at, "need a bounded counting loop, condition wait or atomic retry"
 			}
 			// One resume can span the tail and the next header at most.
 			n = 0
 		}
 		if n > budget-2 {
-			fail(b.fn, at, "loop exceeds instruction budget")
+			return at, "loop exceeds instruction budget"
 		}
 		for block := range seen {
 			// Include the final test and a possible initial -1.
 			count := max(1, visits[block])
 			if count > budget/(n+2) {
-				fail(b.fn, at, "loop exceeds instruction budget")
+				return at, "loop exceeds instruction budget"
 			}
 			visits[block] = count * (n + 2)
 		}
@@ -254,7 +326,7 @@ func (b *body) checkLoops() {
 	for _, block := range b.blocks {
 		count := max(1, visits[block])
 		if b.elided[block] > left/count {
-			fail(b.fn, block.Instrs[0], "loop exceeds instruction budget")
+			return block.Instrs[0], "loop exceeds instruction budget"
 		}
 		left -= b.elided[block] * count
 		for _, ins := range block.Instrs {
@@ -263,9 +335,10 @@ func (b *body) checkLoops() {
 				cost += len(call.Call.StaticCallee().Blocks[0].Instrs)
 			}
 			if cost > left/count {
-				fail(b.fn, ins, "loop exceeds instruction budget")
+				return ins, "loop exceeds instruction budget"
 			}
 			left -= cost * count
 		}
 	}
+	return nil, ""
 }

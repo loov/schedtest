@@ -18,7 +18,7 @@ func TestFixedLoopSSA(t *testing.T) {
 	t.Run("capturedHelper", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("capturedHelper"), 2, 3, 2, 2) })
 	t.Run("updates", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("updates"), 71, 118, 52, 140) })
 	checkFaultArms(t, dir, pkg.Func("division"), 0, "false")
-	for _, name := range []string{"unlimited", "descending", "overBudget", "skipIncrement", "skipTest", "changing", "allocating", "wrapping", "growingText", "helperBudget"} {
+	for _, name := range []string{"changing", "allocating", "growingText", "helperBudget"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "control_test.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
@@ -55,4 +55,31 @@ func TestFixedInlineSSA(t *testing.T) {
 		const dir = "examples/race"
 		checkFixedGraph(t, dir, studyPackage(t, dir).Func("TestInlineCheck").AnonFuncs[0], 6, 8, 3, 4)
 	})
+}
+
+func TestFixedLoopBudget(t *testing.T) {
+	const dir = "internal/ssac/testdata/loops"
+	pkg := studyPackage(t, dir)
+	for _, name := range []string{"spin", "limitEdge"} {
+		t.Run(name, func(t *testing.T) { compareFixedStudy(t, dir, "loopbudget", fixedWithModel(t, pkg.Func(name))) })
+	}
+	t.Run("reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("reset"), 6, 7, 2, 2) })
+	t.Run("captured", func(t *testing.T) {
+		fn := pkg.Func("capturedBound")
+		checkFixedGraph(t, dir, fn, 4, 4, 3, 3)
+		src, err := sharedBoundaryMachine(fn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src = append(src, []byte(`func modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return cfg.Compile(capturedBound)}
+`)...)
+		checkStudyGraph(t, dir, fn, src, 16, 16, 3, 3, 0)
+	})
+	for _, name := range []string{"unlimited", "descending", "overBudget", "skipIncrement", "skipTest", "wrapping"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := studyFixed(pkg.Func(name)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }

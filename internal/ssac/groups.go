@@ -150,7 +150,7 @@ func (e *emitter) needsCheck() bool {
 			return true
 		}
 	}
-	return e.panics || e.assertions || e.concat
+	return e.panics || e.assertions || e.concat || e.metered
 }
 
 func (e *emitter) canBlock() bool {
@@ -205,7 +205,7 @@ func (e *emitter) dispatch(collection uint64) {
 	e.line("func accessSSA(s *worldSSA,id int)st.Access{")
 	// Enabling a peer can change its entire offer, even when the
 	// buffer stays empty. Keep channel dependencies conservative.
-	if !e.panics && !e.assertions && !e.concat && !e.hasChannels() && (len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0) {
+	if !e.panics && !e.assertions && !e.concat && !e.metered && !e.hasChannels() && (len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0) {
 		e.byGroup("id", func(b *body) {
 			e.line("switch s.%s.PC{", b.actorFrame())
 			for _, g := range b.gates {
@@ -228,6 +228,9 @@ func (e *emitter) dispatch(collection uint64) {
 		return
 	}
 	e.line("func checkSSA(s *worldSSA)error{")
+	if e.metered {
+		e.line(`if s.InstructionLimit!=""{return s.InstructionLimit}`)
+	}
 	if e.concat {
 		e.line("if s.TextLimit{return %s}", concatLimit)
 	}

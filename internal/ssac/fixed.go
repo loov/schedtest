@@ -17,6 +17,7 @@ import (
 )
 
 type emitter struct {
+	metered bool
 	strings.Builder
 	root           *ssa.Function
 	frame          *ssa.Function
@@ -69,6 +70,7 @@ type emitter struct {
 }
 
 type body struct {
+	metered     bool
 	predicate   bool
 	calls       []*continuation
 	callerSlots map[ssa.Value]bool
@@ -311,6 +313,9 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	}
 	if e.concat {
 		e.line("TextLimit bool")
+	}
+	if e.metered {
+		e.line("InstructionLimit st.Limitation")
 	}
 	if e.assertions {
 		e.line("Failure st.Violation")
@@ -591,6 +596,7 @@ type gate struct {
 
 func (e *emitter) planBody(b *body) {
 	b.checkLoops()
+	e.metered = e.metered || b.metered
 	fn := b.fn
 	l := e.layout(b)
 	b.shareCalls(l)
@@ -795,6 +801,9 @@ func (e *emitter) lower(b *body) {
 		}
 	}
 	e.returnLocals(b)
+	if b.metered {
+		e.line("budget:=%d;if f.PC!=0{budget--}", instructionBudget)
+	}
 	if actor {
 		if b.unlockGaps {
 			e.line("var acted bool")
@@ -951,6 +960,9 @@ func (e *emitter) lower(b *body) {
 			continue
 		}
 		for _, ins := range block.Instrs {
+			if b.metered {
+				e.charge(b, ins)
+			}
 			if b.omit[ins] {
 				continue
 			}
@@ -1433,6 +1445,9 @@ func (e *emitter) machine(changeLabels []string) {
 	}
 	if e.concat {
 		e.line("st.TrackPart(j,&s.TextLimit)")
+	}
+	if e.metered {
+		e.line("st.TrackPart(j,&s.InstructionLimit)")
 	}
 	if e.assertions {
 		e.line("st.TrackPart(j,&s.Failure)")
