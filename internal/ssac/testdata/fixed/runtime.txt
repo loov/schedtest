@@ -25,8 +25,8 @@ func NewStudyPanic(text, typ string) StudyPanic {
 	return modelPanic{Fault(text), typ}
 }
 
-func SSAReadOnlyWrite(site string) {
-	panic(misuse(site + ": invariant changed shared state"))
+func SSAPredicateMisuse(site, reason string) {
+	panic(misuse(site + ": " + reason))
 }
 
 const SSAMaxText = maxText

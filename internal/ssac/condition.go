@@ -26,6 +26,12 @@ type condOp struct {
 	kind condKind
 }
 
+// A predicate cannot operate on its condition. Preserve the position
+// of the call for diagnostics without adding a wait or signal gate.
+type readOnlyCondition struct{ ssa.Instruction }
+
+func (*readOnlyCondition) Operands(dst []*ssa.Value) []*ssa.Value { return dst }
+
 func newCond(call *ssa.Call) bool {
 	fn, ok := call.Call.Value.(*ssa.Function)
 	return ok && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "sync" && fn.Object() != nil && fn.Pkg.Pkg.Scope().Lookup("NewCond") == fn.Object()
@@ -71,6 +77,10 @@ func (p *expansion) condCall(x *ssa.Call) bool {
 		op.kind = condBroadcast
 	default:
 		return false
+	}
+	if p.predicate {
+		p.code = append(p.code, &readOnlyCondition{x})
+		return true
 	}
 	if p.end == 0 {
 		fail(p.fn, x, "condition operation in invariant")

@@ -3,6 +3,7 @@ package progress
 import (
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -38,6 +39,39 @@ func writeEventually(s *st.Scenario) {
 	s.Go("change", func(*st.Actor) { n++ })
 }
 
+// A read-only check rejects a condition operation before it could
+// release the mutex, block, or notify an actor.
+func invalidConditions(s *st.Scenario) {
+	ready := sync.NewCond(new(sync.Mutex))
+	var active bool
+	s.Go("change", func(*st.Actor) { active = true })
+	s.Predicate("wait", func() bool {
+		if active {
+			ready.Wait()
+		}
+		return true
+	})
+	s.Predicate("signal", func() bool {
+		if active {
+			notify(ready, true)
+		}
+		return true
+	})
+	s.Predicate("broadcast", func() bool {
+		if active {
+			ready.Broadcast()
+		}
+		return true
+	})
+}
+
+func notify[T ~bool](c *sync.Cond, enabled T) {
+	alias := c
+	if enabled {
+		alias.Signal()
+	}
+}
+
 func TestModelReadOnly(t *testing.T) { checkReadOnly(t) }
 
 func TestReadOnly(t *testing.T) { st.RunTest(t, checkReadOnly) }
@@ -65,6 +99,20 @@ func checkReadOnly(t *testing.T) {
 		after.Expect("unchanged")
 		if _, err := after.Resolve(m); err != nil {
 			t.Fatal(mode, err)
+		}
+		cond, err := cfg.Compile(invalidConditions)
+		if err != nil {
+			t.Fatal(mode, err)
+		}
+		for _, name := range []string{"wait", "signal", "broadcast"} {
+			var check st.Script
+			check.Expect(name)
+			check.Run("change")
+			check.Expect(name)
+			path, err := check.Resolve(cond)
+			if f, ok := errors.AsType[*st.Failure](err); !ok || f.Matches(f) || len(path) != 1 || !strings.Contains(err.Error(), "condition operation in read-only check") {
+				t.Fatal(mode, name, path, err)
+			}
 		}
 		for _, tc := range []struct {
 			setup func(*st.Scenario)

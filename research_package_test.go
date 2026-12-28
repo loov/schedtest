@@ -51,6 +51,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	run := studySelections(t, dir, bin, pkg, &results)
 	run("script-invalid-predicate", "TestScriptRejectsInvalidPredicates", "default", "", "expected-rejection")
 	run("eventually-read-only", "TestEventuallyReadOnly", "default", "", "expected-rejection")
+	run("eventually-notify", "TestEventuallyRejectsNotification", "default", "", "expected-rejection")
 	run("script-entry", "TestScriptEntryLabel/default", "default", "fast", "pass")
 	run("script-entry", "TestScriptEntryLabel/reference", "Mode=ModelReference", "fast", "pass")
 	run("script-entry", "TestScriptEntryLabel/compare", "Mode=ModelCompare", "fast", "pass")

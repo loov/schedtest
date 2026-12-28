@@ -9,7 +9,7 @@ import (
 
 func TestCompiled(t *testing.T) {
 	m := machineSSA()
-	if _, err := m.Explore(st.Options{}); err == nil || !strings.Contains(err.Error(), "changed shared state") {
+	if _, err := m.Explore(st.Options{}); err == nil || !strings.Contains(err.Error(), misuseSSA) {
 		t.Fatal(err)
 	}
 }

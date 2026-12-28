@@ -171,8 +171,8 @@ func lookupCompiled(setup any, shared bool) (compiledSite, error) {
 	return site, nil
 }
 
-func SSAReadOnlyWrite(site string) {
-	panic(misuse(site + ": invariant changed shared state"))
+func SSAPredicateMisuse(site, reason string) {
+	panic(misuse(site + ": " + reason))
 }
 
 const SSAMaxText = maxText

@@ -21,18 +21,19 @@ func TestFixedProgressSSA(t *testing.T) {
 	}
 	const model = "internal/modeltest"
 	tests := studyPackage(t, model)
-	t.Run("TestEventuallyRejectsNotification", func(t *testing.T) {
-		if _, err := studyFixed(tests.Func("TestEventuallyRejectsNotification").AnonFuncs[0]); err == nil || !strings.Contains(err.Error(), "progress_test.go:") {
-			t.Fatal(err)
-		}
-	})
-	t.Run("TestEventuallyReadOnly", func(t *testing.T) {
-		code, err := studyFixed(tests.Func("TestEventuallyReadOnly").AnonFuncs[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		checkFixedStudy(t, model, "readonly", code)
-	})
+	for _, tc := range []struct{ name, misuse string }{
+		{"TestEventuallyReadOnly", "changed shared state"},
+		{"TestEventuallyRejectsNotification", "condition operation in read-only check"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, err := studyFixed(tests.Func(tc.name).AnonFuncs[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			code = fmt.Appendf(code, "\nconst misuseSSA = %q\n", tc.misuse)
+			checkFixedStudy(t, model, "readonly", code)
+		})
+	}
 	for _, tc := range []struct {
 		name    string
 		stutter bool

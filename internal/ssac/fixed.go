@@ -1168,12 +1168,14 @@ func (e *emitter) lower(b *body) {
 				} else {
 					e.line("%s=%s", arg(ins.(ssa.Value)), arithmetic(ins, arg))
 				}
+			case *readOnlyCondition:
+				e.line(`st.SSAPredicateMisuse(%q,"condition operation in read-only check")`, site(fn, x.Pos()))
 			case *ssa.Store:
 				if !actor {
 					// A script may never evaluate this predicate or
 					// take the branch that writes to the captured cell.
 					if id, ok := b.captures[x.Addr]; b.predicate && ok && scalar(e.types[id]) {
-						e.line("st.SSAReadOnlyWrite(%q)", site(fn, x.Pos()))
+						e.line(`st.SSAPredicateMisuse(%q,"invariant changed shared state")`, site(fn, x.Pos()))
 						continue
 					}
 					fail(fn, x, "write in invariant")
