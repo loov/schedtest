@@ -107,7 +107,7 @@ type operandOrderer struct {
 	seq    map[ssa.Instruction]int
 	code   []ssa.Instruction // without debug references, each block after its predecessors
 
-	refs    map[ssa.Value][]*ssa.DebugRef
+	refs    map[ssa.Value]operandRefs
 	kept    map[token.Pos]bool            // operations whose result the compiler keeps in a temporary
 	phis    map[ast.Node]ssa.Instruction  // the results of && and ||
 	asserts map[token.Pos]*ssa.TypeAssert // whose result the compiler does not keep
@@ -115,6 +115,13 @@ type operandOrderer struct {
 	changes []operandChange // calls and receives, in order
 
 	to map[ssa.Instruction]ssa.Instruction // the call or receive that an instruction waits for
+}
+
+// The first debug reference identifies the source expression. A later
+// use of the value can still prevent moving an address computation.
+type operandRefs struct {
+	first *ssa.DebugRef
+	value bool
 }
 
 // operandChange is an instruction that can change memory or let another
@@ -257,16 +264,33 @@ func (o *operandOrderer) syntax() {
 }
 
 func (o *operandOrderer) instructions() {
-	o.seq = map[ssa.Instruction]int{}
-	o.refs = map[ssa.Value][]*ssa.DebugRef{}
+	blocks := afterPredecessors(o.fn)
+	var code, refs int
+	for _, block := range blocks {
+		for _, ins := range block.Instrs {
+			if _, ok := ins.(*ssa.DebugRef); ok {
+				refs++
+			} else {
+				code++
+			}
+		}
+	}
+	o.code = make([]ssa.Instruction, 0, code)
+	o.seq = make(map[ssa.Instruction]int, code)
+	o.refs = make(map[ssa.Value]operandRefs, refs)
 	o.kept = map[token.Pos]bool{}
 	o.phis = map[ast.Node]ssa.Instruction{}
 	o.asserts = map[token.Pos]*ssa.TypeAssert{}
 	o.stores = map[token.Pos]*ssa.MapUpdate{}
-	for _, block := range afterPredecessors(o.fn) {
+	for _, block := range blocks {
 		for _, ins := range o.orderIndexes(block) {
 			if d, ok := ins.(*ssa.DebugRef); ok {
-				o.refs[d.X] = append(o.refs[d.X], d)
+				r := o.refs[d.X]
+				if r.first == nil {
+					r.first = d
+				}
+				r.value = r.value || !d.IsAddr
+				o.refs[d.X] = r
 				continue
 			}
 			o.seq[ins] = len(o.code)
@@ -304,7 +328,7 @@ func (o *operandOrderer) instructions() {
 // each one comes after the blocks that lead to it.
 func afterPredecessors(fn *ssa.Function) []*ssa.BasicBlock {
 	seen := make([]bool, len(fn.Blocks))
-	var order []*ssa.BasicBlock
+	order := make([]*ssa.BasicBlock, 0, len(fn.Blocks))
 	var visit func(*ssa.BasicBlock)
 	visit = func(b *ssa.BasicBlock) {
 		if seen[b.Index] {
@@ -476,10 +500,10 @@ func (o *operandOrderer) operand(ins ssa.Instruction) ast.Node {
 	if !ok {
 		return nil
 	}
-	if refs := o.refs[x]; len(refs) > 0 {
-		id, ok := refs[0].Expr.(*ast.Ident)
+	if first := o.refs[x].first; first != nil {
+		id, ok := first.Expr.(*ast.Ident)
 		if !ok {
-			return refs[0].Expr
+			return first.Expr
 		}
 		if sel, ok := o.parent[id].(*ast.SelectorExpr); ok && sel.Sel == id {
 			return sel
@@ -772,7 +796,7 @@ func (o *operandOrderer) moveAddresses() {
 			continue
 		}
 		x := ins.(ssa.Value)
-		if slices.ContainsFunc(o.refs[x], func(d *ssa.DebugRef) bool { return !d.IsAddr }) {
+		if o.refs[x].value {
 			continue
 		}
 		var last ssa.Instruction
