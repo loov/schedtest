@@ -37,11 +37,11 @@ frames keep the field order used for worker comparisons.
   an escaping closure, a nil alternative or a mutable actor cell.
 * [Deferred updates](../../internal/ssac/result.go) to named scalar
   results run in reverse order. Each invocation has its own cells.
-  These defers must be registered in the entry block and may only
-  perform straight-line work on the results. Deferred mutex unlocks,
+  Straight-line closures registered in the entry block can
+  [suspend during return or panic](#suspending-result-defers). Deferred mutex unlocks,
   [channel closes](channels.md#agreement-and-replay), [atomic stores](atomics.md)
   and [WaitGroup completions](waitgroups.md)
-  share a separate stack. A deferred store can pause during unwinding.
+  share the unwind stack. A deferred store can pause during unwinding.
   A scalar panic keeps the original function, source line and payload
   type. General recovery and dynamic receivers remain open.
 * Channel arguments must resolve to known setup channels. The
@@ -50,6 +50,41 @@ frames keep the field order used for worker comparisons.
   They also call the recursive helper from the general storage study.
   The full scenario there still needs maps, interface dispatch and
   recovery from a bounds panic.
+
+## Suspending result defers
+
+On return, each deferred closure sees the evaluated result cells
+and changes them before the caller resumes. The [recursive tests](../../research_deferred_frame_test.go)
+check swaps and arithmetic across two ordered pauses, a second call
+with the first pair still live, and a writer holding a slice element
+while another writer replaces the published array. The compiler
+can share the return PC when the actor binding stays immutable.
+The [stack check](../../internal/ssac/testdata/fixed/deferstack.txt)
+verifies the depth at each pause and that the popped roots disappear.
+These helpers still use full expansion during analysis to count the
+closure instructions at each return.
+
+An explicit panic skips the normal return instructions. The compiler
+keeps the active registrations until [unwinding](../../internal/ssac/defer.go).
+It preserves the original panic payload through each pause or receive.
+Private result arithmetic can disappear on this path only when
+it cannot affect the operations or introduce a fault. The [panic
+tests](../../research_defer_panic_test.go) cover 14 schedules, including
+an inner call that panics between registrations. Only the earlier
+defer runs on that exit.
+
+A [blocking receive](../../research_defer_receive_test.go) can park
+with either a pending return or a pending panic. Both layouts match
+the model across 18 schedules per exit, including either order of
+arrival and the handoff back to the parked actor. The ordinary
+return consumes the value before the final adjustment. On panic
+the receive still takes place before the original panic is reported.
+
+The [limits](../../research_defer_limits_test.go) require immutable
+actor and channel bindings, constant Step and Choose arguments and
+a straight-line body. Conditional registration, a choice count
+read from a result, and an index that can fault with cleanup pending
+still get source diagnostics. General recovery remains open.
 
 ## Callback and element arguments
 
@@ -249,14 +284,14 @@ schedules. Both [locate the offending call](../../research_stack_tree_test.go)
 when the second edge keeps the same depth or skips zero.
 
 The [package test](../../research_frame_boundary_test.go) forces
-frames for seven setups and keeps an inline caller of the same
+frames for ten setups and keeps an inline caller of the same
 recursive helper. It exercises `RunTest` with both earlier runners
 disabled, compares typed and state ID searches and repeats each
 manual resume from the same saved state.
 
-Other recursive helpers still use separate expansions with a known
-parent return PC. Examples include deferred changes to named results,
-a handoff and a closed channel.
+Recursive calls that communicate still use separate expansions
+with a known parent return PC. Examples include a handoff and a
+closed channel.
 GuardPrefix pauses before the depth comparison. The compiler moves
 that prefix into the caller of the final specialized expansion.
 Sharing that block would run the pause twice.
@@ -289,6 +324,9 @@ snapshot from 192 to 56 bytes. Sizes include padding.
 | Scenario | Steps | Inline amd64 bytes | Explicit amd64 bytes | Inline 386 bytes | Explicit 386 bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | FramedCalls | 36 | 64 | 72 | 32 | 36 |
+| DeferredPair | 61 | 64 | 88 | 32 | 44 |
+| DeferredElement | 100 | 160 | 176 | 84 | 96 |
+| DeferredReceive | 23 | 104 | 112 | 72 | 76 |
 | Recursion | 75 | 72 | 88 | 36 | 44 |
 | DeepSum | 18 | 168 | 56 | 84 | 28 |
 | Trees | 5 | 40 | 56 | 20 | 28 |
@@ -714,7 +752,7 @@ builds separate executables for the variants from the same fixtures.
 ```sh
 tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementBoundary|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?SSA$'
 go test -count=1 -run "$tests" .
-go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary|DepthAnalysis|DepthAccess|ExitCases|DeepTreeRoots|SilentRoot|PointerDepth|PointerResults|DepthLimits|FrameDepth|GuardedTree|ReturnGuard)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
+go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|DeferredFrames|DeferredReceive|DeferLimits|DeferPanic|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary|DepthAnalysis|DepthAccess|ExitCases|DeepTreeRoots|SilentRoot|PointerDepth|PointerResults|DepthLimits|FrameDepth|GuardedTree|ReturnGuard)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
 go test -count=1 -run '^Test(StackRootsSharedMemory|LocalClosuresShared)$' ./internal/ssac/testdata/structcase
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyFrameAllocs$' .
 GOFLAGS=-race go test -count=1 -run "$tests" .

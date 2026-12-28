@@ -1,12 +1,12 @@
 # Implementation plan for one compiled SSA backend
 
-**The frame compiler now handles silent returns and element pointers
-without expanding every call.** The [pointer tests](../../research_pointer_depth_test.go)
-check returned offsets, aliases and which writes can conflict. A
-[branch that returns through a silent child](../../research_silent_root_test.go)
-needs three complete levels to preserve its effects. The compiler visits
-15 of the 63 calls in this example. Its [compile time](calls.md#compiler-cost-with-silent-returns-and-pointers)
-fell from 2.36 ms to 935 µs.
+**Compiled helpers can now block in a deferred result adjustment.**
+The [handoff tests](calls.md#suspending-result-defers) cover a
+pending return and an explicit panic. On either exit the receive
+must finish before the earlier defer runs. The [compiled reference
+mode](boundary.md#reference-mode) retains a distinct snapshot for
+every prefix. The same package binary handles optimized and
+reference searches.
 
 The [caller frame study](calls.md#bounded-tree-analysis) visits three
 helper bodies for a depth-ten binary tree. The expansion budget still
@@ -38,16 +38,16 @@ and [release checklist](#release-checklist) govern removal of the old code.
 
 Today [`RunTest`](boundary.md) supports `Check`, `Compile` and their case
 variants for capture-free setups in the test package with the default
-configuration. Inside those setups the compiler handles fixed groups,
-bounded loops, some closures and deferred calls, selected channel,
-mutex and atomic operations, progress checks and scripts. The child
-reports unsupported code. Nondefault configurations, linearizability
+configuration or `Mode: ModelReference`. The compiler handles fixed
+groups, bounded loops, some closures and deferred calls, selected
+channel, mutex and atomic operations, progress checks and scripts. The child
+reports unsupported code. Other configurations, linearizability
 checks and native projection of implicit operations still need integration.
 
 The baseline below is `bc282780` on `research/compiled-ssa`. The
 [first parallel changes](#first-four-changes) raised ordinary builds
 from 178 to [180](results.md#how-many-setups-can-use-typed-snapshots)
-and guarded test executions from 11 to [88](boundary.md#progress-coverage-and-scripts).
+and guarded test executions from 11 to [89](boundary.md#progress-coverage-and-scripts).
 All 18 case-input builds still pass.
 The surveys used Go 1.27.5 on linux/amd64. Keep the two populations
 separate and compare individual cases when the corpus changes.
@@ -112,9 +112,9 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, 88 guarded invocations and seven separate reference runs | Match the nondefault reference rows under the compiled boundary |
-| [Calls](calls.md#explicit-caller-frames) | Bounded analysis for silent returns and pointer results, packed return PCs and guarded package comparisons | Preserve caller state while a deferred operation blocks |
-| [Scripts](boundary.md#progress-coverage-and-scripts) | Literal named choices, numeric replay, ambiguity checks and the original default entry-label test | Enable the remaining configuration modes and dynamic tables |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, 89 guarded invocations and seven separate reference runs | Match both lost-update rows under shared memory scheduling |
+| [Calls](calls.md#explicit-caller-frames) | Shared recursive frames, suspended result defers and explicit panic unwinding | Run cleanup on an implicit fault and preserve its payload |
+| [Scripts](boundary.md#progress-coverage-and-scripts) | Named choices, replay and the original entry-label test in optimized and reference modes | Check comparison mode and dynamic tables |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, shortest differences for three channel programs and the row buffer | Resolve unmatched schedules in D and collect paired timings on an idle machine |
 
 The inventory and continuation work meet in A. The following checks
@@ -143,8 +143,8 @@ describe the intended scope of each change.
    suspended call to [scripts](../../script.go) and replay. Preserve
    numeric variants. Test duplicate and missing options, a label shared
    with actor entry and a helper that suspends. Run `TestAmbiguousNames`
-   and the default-mode scenario from `TestScriptEntryLabel`. The full
-   mode matrix depends on configuration support below.
+   and the optimized and reference rows of `TestScriptEntryLabel`.
+   The comparison row still needs an independent peer.
 4. **Freeze the migration benchmarks.** Record the plan and model
    revisions, inputs, flags, callbacks, traces, failure witnesses and
    machine sizes for all four [performance groups](#performance-and-build-cost).
@@ -192,12 +192,20 @@ describe the intended scope of each change.
    each element pointer through recursive calls. The [limit checks](../../research_depth_limits_test.go)
    cover both a branching leaf and multiple recursive edges. The
    [package test](../../research_frame_boundary_test.go) registers
-   seven explicit setups and one inline control together.
+   ten explicit setups and one inline control together.
 
-   Next let a pending defer suspend with a return value already
-   evaluated. Check resumption at both the ordinary return and the
-   panic path, including a named result changed by the defer. Keep
-   the caller's saved roots alive until the last defer finishes.
+   The [defer tests](calls.md#suspending-result-defers) cover
+   recursive tuple adjustments, a movable address kept across a
+   child's pause, and a receive on the return and explicit panic
+   paths. The two writers explore 252 ordinary schedules. Under
+   shared memory scheduling, explore the full graph with state
+   merging and verify the suffix after both writers have returned
+   from the helper.
+
+   Next preserve the source and value of an implicit index or
+   division fault while the same cleanup runs. Keep rejecting
+   these paths until the fault enters the unwind stack. Then test
+   recovery, a second panic in a defer and conditional registration.
 3. **Add snapshot-owned storage.** Start with a captured scalar that
    escapes a helper. Give references allocation identity and offset.
    Keep the visited key immutable and comparable. Start with a full-copy
@@ -275,8 +283,9 @@ external effects and unsafe operations with explicit diagnostics.
   where the layout allows. Implement `FreshGlobals` with modeled package
   initialization and isolate searches from host writes. Compile distinct
   `SharedMemory` instrumentation. Test both pool policies, source mutations
-  and concurrent searches with different limits. Mode compatibility
-  belongs to F.
+  and concurrent searches with different limits. The [reference
+  mode](boundary.md#reference-mode) runs through the compiled state
+  table. Comparison mode still needs a second implementation.
 * **Compile the full constructor.** Handle input-driven branches, loops,
   conditional allocations and registrations, multiple variable groups
   and helpers returning pointers. Preserve evaluation order, late writes
