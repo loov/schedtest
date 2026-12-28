@@ -112,7 +112,7 @@ func (cells results) deferred(fn *ssa.Function) []*ssa.MakeClosure {
 // parameters. Only the result cells may change. Record the operations
 // that still matter when a panic discards those results.
 type resultDefer struct {
-	recovery *boolRecovery
+	recovery *helperRecovery
 	closure  *ssa.MakeClosure
 	cells    results
 	loads    map[ssa.Value]ssa.Value

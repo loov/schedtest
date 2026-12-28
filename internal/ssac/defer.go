@@ -128,7 +128,7 @@ func (e *emitter) expandDefers(b *body) {
 			switch x := ins.(type) {
 			case *ssa.Defer:
 				if b.unwind[x] == nil && b.mutex[x] == nil && b.atomic[x] == nil && b.wait[x] == nil && b.builtins[x] == nil && !b.actorRecovery(x) {
-					if b.end != 0 && b.scope[x] == nil {
+					if b.end != 0 && (b.scope[x] == nil || b.replacesPayload(x, stack)) {
 						exits.replacements[x] = e.replacementPanic(b, x)
 					}
 					if exits.replacements[x] == nil {
@@ -186,7 +186,7 @@ func (u *deferExits) unwind(block *ssa.BasicBlock, ins ssa.Instruction, code []s
 	b := u.b
 	_, panicking := ins.(*ssa.Panic)
 	scope := b.scope[ins]
-	var landing *ssa.BasicBlock
+	var recovery *helperRecovery
 	recovered := false
 	for len(stack) > 0 {
 		d := stack[len(stack)-1]
@@ -210,7 +210,7 @@ func (u *deferExits) unwind(block *ssa.BasicBlock, ins ssa.Instruction, code []s
 			// RunDefers already emitted the return adjustments.
 			if panicking {
 				if r := result.recovery; r != nil {
-					recovered, scope, landing = true, b.scope[d], r.landing
+					recovered, scope, recovery = true, b.scope[d], r
 				} else {
 					code = u.e.unwindResult(b, result, code, &u.budget)
 				}
@@ -232,10 +232,18 @@ func (u *deferExits) unwind(block *ssa.BasicBlock, ins ssa.Instruction, code []s
 	switch {
 	case !panicking:
 		return code, stack
-	case landing != nil:
-		connect(block, landing)
-		slot := b.merges[landing][0]
-		slot.inputs = append(slot.inputs, recoveryValue(true))
+	case recovery != nil:
+		connect(block, recovery.landing)
+		if payload := recovery.payload; payload != nil {
+			if len(payload.reads) > u.budget {
+				fail(b.fn, recovery.closure, "defer expansion exceeds budget")
+			}
+			u.budget -= len(payload.reads)
+			code = payload.edge(code, b.panics[ins], true)
+		} else {
+			slot := b.merges[recovery.landing][0]
+			slot.inputs = append(slot.inputs, recoveryValue(true))
+		}
 		ins = &ssa.Jump{}
 	case recovered:
 		ins = &ssa.Return{}

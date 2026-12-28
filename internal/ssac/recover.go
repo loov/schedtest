@@ -11,7 +11,8 @@ import (
 
 // Each expansion gets its own destination. The recovered path supplies
 // the result to the same return slot as the ordinary return paths.
-type boolRecovery struct {
+type helperRecovery struct {
+	payload *panicPayload
 	closure *ssa.MakeClosure
 	landing *ssa.BasicBlock
 	assign  bool // failed = recover() != nil also writes false on return
@@ -25,7 +26,7 @@ func recoveryValue(v bool) *ssa.Const {
 // panicked. The conditional form leaves an ordinary result unchanged.
 // A second use of the payload, a different store or a callback here
 // must go through the ordinary defer checks instead.
-func (cells results) recovery(c *ssa.MakeClosure) *boolRecovery {
+func (cells results) recovery(c *ssa.MakeClosure) *helperRecovery {
 	if len(cells) != 1 || len(c.Bindings) != 1 || cells[c.Bindings[0]] == nil ||
 		!types.Identical(c.Parent().Signature.Results().At(0).Type(), types.Typ[types.Bool]) {
 		return nil
@@ -34,23 +35,13 @@ func (cells results) recovery(c *ssa.MakeClosure) *boolRecovery {
 	if len(fn.Blocks) != 1 && len(fn.Blocks) != 3 {
 		return nil
 	}
-	body := func(block *ssa.BasicBlock) []ssa.Instruction {
-		return slices.DeleteFunc(slices.Clone(block.Instrs), func(ins ssa.Instruction) bool {
-			_, debug := ins.(*ssa.DebugRef)
-			return debug
-		})
-	}
 	start := fn.Blocks[0]
-	code := body(start)
+	code := recoveryBody(start)
 	if len(code) < 3 {
 		return nil
 	}
 	call, ok := code[0].(*ssa.Call)
-	if !ok {
-		return nil
-	}
-	f, ok := call.Call.Value.(*ssa.Builtin)
-	if !ok || f.Object() != types.Universe.Lookup("recover") {
+	if !ok || !callsRecover(call) {
 		return nil
 	}
 	cmp, ok := code[1].(*ssa.BinOp)
@@ -65,7 +56,7 @@ func (cells results) recovery(c *ssa.MakeClosure) *boolRecovery {
 		store, ok := code[2].(*ssa.Store)
 		ret, returns := code[3].(*ssa.Return)
 		if ok && store.Addr == fn.FreeVars[0] && store.Val == cmp && returns && len(ret.Results) == 0 {
-			return &boolRecovery{closure: c, assign: true}
+			return &helperRecovery{closure: c, assign: true}
 		}
 		return nil
 	}
@@ -77,7 +68,7 @@ func (cells results) recovery(c *ssa.MakeClosure) *boolRecovery {
 	if len(then.Succs) != 1 || then.Succs[0] != done {
 		return nil
 	}
-	write, end := body(then), body(done)
+	write, end := recoveryBody(then), recoveryBody(done)
 	if len(write) != 2 || len(end) != 1 {
 		return nil
 	}
@@ -91,5 +82,17 @@ func (cells results) recovery(c *ssa.MakeClosure) *boolRecovery {
 	if !ok || v.Value.Kind() != constant.Bool || !constant.BoolVal(v.Value) {
 		return nil
 	}
-	return &boolRecovery{closure: c}
+	return &helperRecovery{closure: c}
+}
+
+func callsRecover(call *ssa.Call) bool {
+	f, ok := call.Call.Value.(*ssa.Builtin)
+	return ok && f.Object() == types.Universe.Lookup("recover")
+}
+
+func recoveryBody(block *ssa.BasicBlock) []ssa.Instruction {
+	return slices.DeleteFunc(slices.Clone(block.Instrs), func(ins ssa.Instruction) bool {
+		_, debug := ins.(*ssa.DebugRef)
+		return debug
+	})
 }

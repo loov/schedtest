@@ -139,7 +139,7 @@ func (p *expansion) closure(x *ssa.MakeClosure) {
 			continue
 		}
 		_, shared := p.captures[v]
-		if !scalarLocal(v) && p.actorCells[v] == nil && !shared && p.records[v] == nil {
+		if !scalarLocal(v) && p.payloads[v] == nil && p.actorCells[v] == nil && !shared && p.records[v] == nil {
 			fail(p.fn, x, "unsupported closure cell")
 		}
 	}

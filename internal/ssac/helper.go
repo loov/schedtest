@@ -17,6 +17,7 @@ const (
 // gets distinct registers, even when two closures use the same method
 // with different receivers. Leave the program and its use lists intact.
 type expansion struct {
+	payloads map[ssa.Value]*helperRecovery
 	*body
 	e              *emitter
 	depth, work    int
@@ -77,7 +78,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 	case *ssa.DebugRef:
 		return
 	case *ssa.Alloc:
-		if p.actorCells[x] != nil || p.unusedReceiver(x) || p.bindLocalView(x) {
+		if p.actorCells[x] != nil || p.unusedReceiver(x) || p.bindLocalView(x) || p.bindPayload(x) {
 			p.elided[p.block]++
 			return
 		}
@@ -361,6 +362,11 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		return nil
 	}
 	deferred := cells.deferred(fn)
+	if r := p.payloads[call]; r != nil {
+		g.recovery = r
+		r.payload.panics = g.panics()
+		deferred = append(deferred, r.closure)
+	}
 	for _, c := range deferred {
 		if r := cells.recovery(c); r != nil {
 			if g.recovery != nil || p.end == 0 {
@@ -579,6 +585,9 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		case *ssa.Defer:
 			c := *x
 			if closure, ok := x.Call.Value.(*ssa.MakeClosure); ok && len(deferred) > 0 {
+				if r := g.recovery; r != nil && r.payload != nil && r.closure != closure {
+					fail(fn, x, "extra closure in a payload helper")
+				}
 				var d *resultDefer
 				if r := g.recovery; r != nil && r.closure == closure {
 					for _, earlier := range pending {

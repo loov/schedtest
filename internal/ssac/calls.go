@@ -12,7 +12,7 @@ import (
 // continuation inside a callee therefore identifies its callers too.
 // Leave the SSA graph intact. Loop proofs use its dominator tree.
 type invocation struct {
-	recovery    *boolRecovery
+	recovery    *helperRecovery
 	countdown   *ssa.Parameter // proven depth at the initial call
 	blocks      []*ssa.BasicBlock
 	ordered     map[*ssa.BasicBlock][]ssa.Instruction
@@ -223,7 +223,14 @@ func (p *expansion) branch(call *ssa.Call, g *invocation, emit func(ssa.Instruct
 	})
 	if g.recovery != nil {
 		g.recovery.landing = landing
-		if len(landing.Preds) == 0 {
+		if payload := g.recovery.payload; payload != nil {
+			for _, r := range payload.reads {
+				slots = append(slots, r.slot)
+			}
+			for range landing.Preds {
+				payload.edge(nil, nil, false)
+			}
+		} else if len(landing.Preds) == 0 {
 			// A panic may be the only return. expandDefers connects
 			// its edge after finding the active recovery.
 			slots = []*returnSlot{{Value: recoveryValue(true)}}
