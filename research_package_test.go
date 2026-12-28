@@ -260,6 +260,9 @@ func studyComparisons(run func(id, name, config, input, outcome string)) {
 	const reductions = "Reduction=PartialOrder|DynamicOrder|DPOR,Auto"
 	const litmus = "default,SharedMemory," + reductions
 	run("litmus-atomic-close", "TestLitmus/load_then_close", litmus, "atomic", "expected-violation")
+	run("litmus-cas-close", "TestLitmus/failed_CAS_then_close", litmus, "atomic", "expected-violation")
+	run("litmus-length-close", "TestLitmus/len_then_close", litmus, "buffered", "expected-violation")
+	run("litmus-default-close", "TestLitmus/default_then_close", litmus, "nonblocking", "expected-violation")
 	run("litmus-plain-close", "TestLitmus/plain_load_then_close", "SharedMemory,"+reductions, "plain", "expected-violation")
 	run("litmus-writer-waiters", "TestLitmus/two_waiters_on_an_RWMutex", litmus, "two waiters", "pass")
 	run("litmus-reader-waiters", "TestLitmus/two_waiters_on_an_RLocker", litmus, "two waiters", "pass")
