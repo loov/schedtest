@@ -17,6 +17,8 @@ type batchInput[T any] struct {
 	Limit T
 }
 
+type count[T any] int16
+
 func (x *batchInput[T]) Invariant() bool { return x.First >= 0 }
 
 func localRequest[T any](t *testing.T, cfg st.ModelConfig, x T, setup func(*st.Scenario, T), bad bool) {
@@ -75,6 +77,30 @@ func testLocal(t *testing.T) {
 	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 		cfg := st.ModelConfig{Mode: mode}
 		for _, v := range []int{2, 3} {
+			t.Run("scalar", func(t *testing.T) {
+				type mark = count[input]
+				localRequest(t, cfg, mark(v), func(s *st.Scenario, n mark) {
+					s.Go("one", func(a *st.Actor) {
+						k := n
+						a.Step("pause")
+						if k != 2 {
+							a.Fatal("unexpected mark")
+						}
+					})
+				}, v == 3)
+			})
+			t.Run("indirect", func(t *testing.T) {
+				type flag bool
+				x := flag(v == 2)
+				localRequest(t, cfg, &x, func(s *st.Scenario, n *flag) {
+					s.Go("one", func(a *st.Actor) {
+						a.Step("pause")
+						if *n == false {
+							a.Fatal("unset")
+						}
+					})
+				}, v == 3)
+			})
 			t.Run("value", func(t *testing.T) {
 				localRequest(t, cfg, alias{v, 3}, func(s *st.Scenario, x alias) {
 					s.Go("one", func(a *st.Actor) {

@@ -113,9 +113,9 @@ func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string
 	})
 }
 
-// A local struct has no name at package scope. Require its underlying
-// struct to match the generated parameter exactly, including tags and
-// unexported fields. Conversion alone would silently ignore tags.
+// A local type has no name at package scope. Require its underlying
+// layout to match the generated parameter exactly. Conversion alone
+// could truncate a number or ignore struct tags.
 func caseArgument[C any](input *compiledCase) (C, bool) {
 	var zero C
 	if input == nil || input.value == nil {
@@ -129,8 +129,20 @@ func caseArgument[C any](input *compiledCase) (C, bool) {
 	if from.Kind() == reflect.Pointer && to.Kind() == reflect.Pointer {
 		from, to = from.Elem(), to.Elem()
 	}
-	if from.Kind() != reflect.Struct || to.Kind() != reflect.Struct || to.Name() != "" ||
-		!from.AssignableTo(to) || !v.CanConvert(reflect.TypeFor[C]()) {
+	if !v.CanConvert(reflect.TypeFor[C]()) || from.Kind() != to.Kind() {
+		return zero, false
+	}
+	switch to.Kind() {
+	case reflect.Struct:
+		if to.Name() != "" || !from.AssignableTo(to) {
+			return zero, false
+		}
+	case reflect.Bool, reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		if to.PkgPath() != "" {
+			return zero, false
+		}
+	default:
 		return zero, false
 	}
 	return v.Convert(reflect.TypeFor[C]()).Interface().(C), true

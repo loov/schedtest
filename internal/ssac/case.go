@@ -45,6 +45,29 @@ func opaqueCaseField(t types.Type) bool {
 	return pkg != nil && pkg.Path() == "time" && pkg.Scope().Lookup("Time") == n.Obj()
 }
 
+// A scalar case can have a local or instantiated name. Keep its SSA
+// type for dispatch and diagnostics, but use the underlying Go value
+// for the input, world field and any register that reads it.
+func (e *emitter) caseScalar(t types.Type) bool {
+	if len(e.root.Params) != 2 || scalar(t) || !scalar(t.Underlying()) {
+		return false
+	}
+	arg := types.Unalias(e.root.Params[1].Type())
+	if ptr, ok := arg.(*types.Pointer); ok {
+		arg = ptr.Elem()
+	}
+	return types.Identical(t, arg)
+}
+
+func (e *emitter) caseLoad(b *body, v ssa.Value) bool {
+	load, ok := v.(*ssa.UnOp)
+	if !ok || load.Op != token.MUL || !e.caseScalar(v.Type()) {
+		return false
+	}
+	id, ok := b.captures[load.X]
+	return ok && types.Identical(e.types[id], v.Type().Underlying())
+}
+
 // The generated parameter can use a package-level type directly. For
 // a local or instantiated struct spell its underlying type instead.
 // Validate every field even if the setup never observes its value.
@@ -63,9 +86,14 @@ func (s *setup) bindCase(param *ssa.Parameter) {
 		s.charge(nil, 1)
 		switch x := types.Unalias(t).(type) {
 		case *types.Named:
-			if _, ok := x.Underlying().(*types.Struct); !ok || x.Obj().Pkg() != s.root.Pkg.Pkg ||
-				s.allowStruct == nil || !s.allowStruct(x) {
-				fail(s.root, nil, "need a package-local case struct without contracts")
+			if x.Obj().Pkg() != s.root.Pkg.Pkg || s.allowStruct == nil || !s.allowStruct(x) {
+				fail(s.root, nil, "need a package-local case type without contracts")
+			}
+			if x == root && s.caseScalar(x) {
+				return x.Underlying()
+			}
+			if _, ok := x.Underlying().(*types.Struct); !ok {
+				fail(s.root, nil, "need a scalar or struct case")
 			}
 			if spell && !visible(x) {
 				if x != root {
@@ -109,7 +137,8 @@ func (s *setup) bindCase(param *ssa.Parameter) {
 		fail(s.root, nil, "unsupported case input "+t.String())
 		return nil
 	}
-	arg := check(t, true)
+	layout := check(t, true)
+	arg := layout
 	if indirect {
 		arg = types.NewPointer(arg)
 	}
@@ -121,7 +150,7 @@ func (s *setup) bindCase(param *ssa.Parameter) {
 	// Copy the pointee into one set of world slots. Captured copies
 	// of the pointer refer to these slots, never to the caller's data.
 	s.values[param] = param
-	r := s.record(nil, t)
+	r := s.record(nil, layout)
 	if r.fields != nil {
 		s.records[param] = r
 	} else {

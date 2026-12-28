@@ -407,6 +407,9 @@ func (l *layout) frameType(v ssa.Value) string {
 		}
 		return "addrSSA"
 	}
+	if t := v.Type().Underlying(); scalar(t) {
+		return t.String()
+	}
 	return v.Type().String()
 }
 

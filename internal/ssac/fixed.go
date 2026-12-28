@@ -394,6 +394,11 @@ func (s *setup) emit(ins ssa.Instruction) {
 		}
 	case *ssa.Alloc:
 		t := x.Type().(*types.Pointer).Elem()
+		if s.caseScalar(t) {
+			e.fields[x] = len(e.types)
+			e.types = append(e.types, t.Underlying())
+			return
+		}
 		if _, ok := t.Underlying().(*types.Map); ok {
 			return
 		}
@@ -758,7 +763,7 @@ func (e *emitter) planBody(b *body) {
 					continue
 				}
 				_, copyArray := l.copies[ins]
-				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) && !channelTuple(v) && !lookupTuple(v) && !copyArray {
+				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) && !e.caseLoad(b, v) && !channelTuple(v) && !lookupTuple(v) && !copyArray {
 					fail(fn, ins, "non-scalar register")
 				}
 				names[v] = fmt.Sprintf("r%d", len(vals))
