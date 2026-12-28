@@ -43,14 +43,20 @@ func (p *expansion) directFrameActor() bool {
 	return true
 }
 
-// Keep one complete body and one leaf per self call. Binding the
-// parameters and merging the results at the leaf preserves the uses on
-// each call edge. With straight return arms the last suspension before
-// returning to the actor is either in the leaf or in the recursive arm.
-// A third, silent exit could give a different pause the caller's effects.
+// Keep a leaf on each final edge to bind the parameters and merge
+// the results. Only the last pauses before returning to the actor
+// can acquire the caller's effects in a scalar helper.
 func (p *expansion) summarizeTree(fn *ssa.Function, g *invocation, leaf *ssa.BasicBlock, depth, fanout int) bool {
 	if !p.directFrames || fn != p.e.frame || p.frameParent == nil || p.frameParent.blocks == nil ||
-		len(g.blocks) != 3 || g.ordered != nil || len(g.loops) != 0 || depth >= maxHelperDepth-p.depth {
+		g.ordered != nil || len(g.loops) != 0 || depth >= maxHelperDepth-p.depth {
+		return false
+	}
+	// With straight return arms, replacing a child by its leaf keeps
+	// every possible last pause. A third arm may return silently even
+	// when the leaf pauses. Keep one full child so a preceding pause
+	// can flow through that exit. Every deeper silent path must bottom
+	// out in a silent exit already present in this child.
+	if len(g.blocks) > 3 && p.depth < 2 {
 		return false
 	}
 	for _, param := range fn.Params[1:] {
@@ -71,12 +77,13 @@ func (p *expansion) summarizeTree(fn *ssa.Function, g *invocation, leaf *ssa.Bas
 	var work, full, base int
 	for _, block := range g.blocks {
 		work += len(block.Instrs)
+		inBase := block == g.blocks[0] || leaf.Dominates(block)
 		for _, ins := range block.Instrs {
 			if _, debug := ins.(*ssa.DebugRef); debug {
 				continue
 			}
 			full++
-			if block == g.blocks[0] || block == leaf {
+			if inBase {
 				base++
 			}
 		}

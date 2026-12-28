@@ -23,6 +23,10 @@ func TestStudyDepthAnalysis(t *testing.T) {
 		{"StackTreeChoice", "foldTree", 7, 3},
 		{"Recursion", "descend", 4, 2},
 		{"StackTreeRoots", "treeEnds", 7, 7},
+		{"SilentTree", "silentChild", 15, 7},
+		{"MixedExitDepths", "mixedExit", 2 + 5, 2 + 3},
+		{"ChosenExit", "chooseExit", 4, 3},
+		{"ChannelTree", "twiceRec", 15, 15},
 		{"GuardPrefix", "beforeGuard", 2, 2},
 	} {
 		t.Run(tc.setup, func(t *testing.T) {
