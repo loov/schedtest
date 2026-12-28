@@ -5,6 +5,12 @@ through one SSA backend that supports most of Go and matches the search
 speed of today's [generated plans](schedgen.md). Users should be able to
 run tests without generating or checking in files.
 
+The interpreter defines ordinary and shared-memory scheduling during
+migration. The [saved plan comparisons](compiled-overlay/baseline.md#unmatched-searches)
+remain useful for performance and for understanding changed results.
+New scenarios use the model's choices even when schedgen ordered
+operations differently.
+
 Start with the [implementation plan](compiled-overlay/implementation.md)
 for the remaining features, work that can proceed in parallel and tests
 for each milestone. This document describes the original experiments.

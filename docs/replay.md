@@ -39,14 +39,37 @@ advance the clock by 10 ms.
 go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,0,1,1,1,0
 ```
 
-For schedules too long for a command line, use
-`-schedtest.replay-file=path/to/failure.json` with the same test filter.
-The flag reads only the schedule. The `schedtest replay` and
-`schedtest minimize` commands select the test and pass long schedules
-through a temporary file automatically.
-
 Use `-schedtest.replay='[]'` to replay the initial state alone. An empty
 schedule string requests a fresh search.
+
+### Saved schedule compatibility
+
+Use `-schedtest.replay-file=path/to/failure.json` with the same test
+filter to replay a saved failure. The flag checks the scheduling rules
+and supplies the steps. The `schedtest replay` and `schedtest minimize`
+commands also select the recorded test and check the failure. Both
+pass the complete record through a temporary file, including for
+short schedules and tests using `RunTest`.
+
+Version 2 files identify the scheduling rules in `Scheduling`.
+
+| Scheduling | Where the choices apply |
+| --- | --- |
+| `model` | Ordinary interpreted and compiled SSA scenarios |
+| `shared-memory` | Scenarios compiled with `SharedMemory` enabled |
+| `machine` | Handwritten value machines and generated plan searches |
+| `native` | Native goroutine searches and native plan replay |
+
+When migrating from schedgen, run `schedtest explore` again to record
+a model failure. A saved plan can finish early or take a different
+branch under model scheduling. Versions 0 and 1 lack this information,
+so model searches reject them. Handwritten machines and native searches
+still accept old files. The scheduling tag does not identify a source
+revision. Changing the scenario itself can still change its choices.
+
+Explicit numeric schedules in `Options.Schedule` and
+`-schedtest.replay` use the current runner's numbering and can stop
+at a prefix. They carry no provenance.
 
 A replay stops at the end of the supplied path, even if more steps are
 possible. A path that uses up `MaxSteps` with another step possible

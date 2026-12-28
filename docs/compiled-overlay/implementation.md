@@ -2,10 +2,10 @@
 
 **The compiled backend builds [194 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
 and 18 case setups.** The [guarded package](boundary.md#progress-coverage-and-scripts)
-passes 106 selections with both legacy runners disabled. The new
-[replay checks](baseline.md#unmatched-searches) show why changing
-the schedule format needs a migration decision. Removing steps can
-turn cancellation into delivery or leave a successful replay unfinished.
+passes 106 selections with both legacy runners disabled. The
+[selectcase example](../../examples/selectcase/selectcase_test.go)
+runs through `RunTest` without a generated plan. Its three channel
+scenarios follow the interpreter's choice order.
 
 A compiled helper can recover and return a named boolean or expose a
 [recovered scalar](calls.md#reading-a-recovered-value) to its caller.
@@ -123,10 +123,12 @@ its first one is fixed. Never waive a safety check to increase a count.
   case value or search option should not compile another executable.
   A child cannot return a live machine or Go closure to its parent.
   Migrate callers that need those objects together, inside the boundary.
-* **Preserve observable scheduling first.** Use the interpreter's
-  ordinary and `SharedMemory` schedules as separate references. Keep
-  saved-plan differences visible until each has a compatibility decision
-  and a matched benchmark. Never remove an interleaving to win a timing.
+* **Use model scheduling.** Preserve the interpreter's ordinary and
+  `SharedMemory` choices independently. Retire schedgen scheduling
+  with its plans. There is no legacy mode or automatic step translation.
+  [Saved failures](../replay.md#saved-schedule-compatibility) record
+  which scheduling rules produced their choices. Re-record plan failures
+  against the model. Never remove an interleaving to win a timing.
 
 ## First four changes
 
@@ -135,7 +137,7 @@ its first one is fixed. Never waive a safety check to increase a count.
 | [Inventory](../../research_inventory_test.go) | Per-site JSON, 106 guarded invocations and seven reference runs, including lost updates | Check shared memory with dynamic indices and mutable slice headers |
 | [Calls](calls.md#explicit-caller-frames) | Recovered scalars, nil interfaces, checked recovery and conditional actor cleanup | Support repeated registrations and reading runtime error values |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Dynamic choice tables, replay and checks on executed predicate operations | Compile TestNamedScript with input-dependent actor registration, spawn and timers |
-| [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, terminal outcomes and replay differences for channels and the row buffer | Decide how to handle saved schedules before matching paths and timing on an idle machine |
+| [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, terminal outcomes and replay differences for channels and the row buffer | Time equivalent searches on an idle machine and report different workloads separately |
 
 The inventory and continuation work meet in A. The following checks
 describe the intended scope of each change.
@@ -409,9 +411,11 @@ when fine-grained scheduling is disabled.
    `counter` and `ledger` for standalone actors and atomic methods.
    Use `barrier`, `signal` and `mailbox` for method groups, custom
    initialization, observers, native wrappers and timed starts.
-   Finish `selectcase` and `rowbuffer` against the scheduling decisions
-   below. For each directory, run the tests without its generated file
-   and replay its saved failures. Supply equivalents for [state encoders
+   The `selectcase` tests now check model schedules for handoff,
+   buffering and cancellation. Its [old plan](../../internal/ssac/testdata/baseline/selectcase_plan.txt)
+   loads only in historical comparisons. Finish `rowbuffer` with the
+   model's entry and unlock operations. For each directory, run the
+   tests without its generated file and record new model witnesses. Supply equivalents for [state encoders
    and native wrappers](../schedgen.md#state-encoders) used outside the
    examples.
 3. **Publish a migration table before switching defaults.** Cover
@@ -434,7 +438,7 @@ supported settings separately from matched settings.
 | --- | --- |
 | PageHits | Keep 1,120 states and 2,804 steps. Repeat after introducing general frames and storage |
 | Latency | Keep 2,994 steps. Compare full copies and compact rollback, including sparse writes |
-| JobResult, QueuedResult and Stream | Resolve [close, queue registration and handoff differences](groups.md#channel-scheduling-differences) before comparing speed. Preserve the existing plan traces and explicitly account for each different choice |
+| JobResult, QueuedResult and Stream | Require 39, 39 and 122 exhaustive schedules respectively. Keep the [different schedgen workloads](groups.md#channel-scheduling-differences) separate from matched comparisons |
 | Row buffer | Compile [`transferSSA`](../../examples/rowbuffer/ssa_test.go) through `NewBuffer`, loops, nested arrays, conditions and deferred unlock. Reproduce [1,388 states including entry and 4,332 steps](results.md#row-buffer-scheduling) with the adjusted plan. The saved plan has 776 and 2,350. Add cancellation and timeout for `Interruptible` |
 
 The [outcome checks](baseline.md#can-saved-channel-schedules-be-shortened)
@@ -442,10 +446,8 @@ preserve both traces. The channel examples agree on terminal values,
 but removing steps cannot translate 38 QueuedResult and 104 Stream
 schedules while preserving the result. Transfer also has 31,125,216
 complete saved schedules that replay as incomplete model prefixes.
-A compatible replay requires a checked mapping that preserves choices
-or explicit support for the required scheduling policy in the same
-compiler. A faster search
-over fewer paths cannot close a performance gate.
+Use these differences to test migration diagnostics. A faster
+search over fewer paths cannot close a performance gate.
 
 * Follow the [paired timing procedure](../compiled-overlay.md#5-retire-both-backends).
   Use at least 20 alternating pairs on an idle machine, report the paired
