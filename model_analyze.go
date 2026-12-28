@@ -59,6 +59,7 @@ type analysis struct {
 	timed          bool
 	dispatchTimers bool // Stop or Reset can observe a pending AfterFunc callback
 	children       int
+	controls       []*ssa.Call // direct calls that reject or yield, before replacement
 	yields         map[*ssa.Function]bool
 	reject         map[*ssa.Function]string
 	replacements   map[*ssa.Function]*ssa.Function
@@ -394,10 +395,12 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 								report("reject requires a direct call without a replacement: " + key)
 							case reject:
 								a.reject[target] = key
+								a.controls = append(a.controls, call)
 							case !direct || sig.Results().Len() != 0:
 								report("yield requires a direct call with no results: " + key)
 							default:
 								a.yields[target] = true
+								a.controls = append(a.controls, call)
 							}
 							if issue := used.bind(key, target.Pkg.Pkg); issue != "" {
 								report(issue)
@@ -432,6 +435,9 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					if call, ok := ins.(ssa.CallInstruction); !ok || call.Common().StaticCallee() != target {
 						report("unsupported function value " + op.name)
 						continue
+					}
+					if call, ok := ins.(*ssa.Call); ok && op.is("runtime.Gosched") {
+						a.controls = append(a.controls, call)
 					}
 					if _, ok := ins.(*ssa.Go); ok && !op.has(spawnable) {
 						report("unsupported go call " + op.name + " (use a closure)")

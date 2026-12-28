@@ -70,7 +70,8 @@ type ModelConfig struct {
 	// supports direct calls and known local value receivers.
 	Replace map[string]string
 	// Reject names direct calls that must be unreachable in this scenario.
-	// The interpreter fails the search if it encounters one.
+	// Reaching one fails the search. RunTestWithVariants supports actor
+	// calls whose results are discarded.
 	Reject []string
 	// Sentinels names error variables whose identity is the only modeled
 	// behavior.

@@ -225,6 +225,9 @@ func (s *setup) run(fn *ssa.Function) {
 // operand slices before substituting so other users of the SSA still see
 // the original code.
 func (s *setup) specialize(at ssa.Instruction) {
+	if c, ok := at.(*ssa.Call); ok && s.controlled(c) {
+		fail(s.root, c, "configured call in setup")
+	}
 	if s.lanes != nil {
 		switch at.(type) {
 		case *ssa.UnOp, *ssa.Call, *ssa.MakeClosure:

@@ -20,13 +20,16 @@ type sourceVariant struct {
 // Mode selects a view of either layout after compilation.
 func sourceConfig(cfg ModelConfig) (sourceVariant, error) {
 	source := ModelConfig{Replace: cfg.Replace, SharedMemory: cfg.SharedMemory}
+	source.Reject = sortedNames(cfg.Reject)
+	source.Yield = sortedNames(cfg.Yield)
+	cfg.Reject, cfg.Yield = nil, nil
 	mode := cfg.Mode
 	overlay := cfg.Overlay
 	cfg.Mode, cfg.SharedMemory, cfg.Overlay, cfg.Replace = 0, false, nil, nil
 	if mode > ModelCompare || !reflect.ValueOf(cfg).IsZero() {
-		return sourceVariant{}, fmt.Errorf("schedtest: RunTest supports only SharedMemory and Mode with ModelOptimized, ModelReference or ModelCompare, plus declared Overlay and Replace variants")
+		return sourceVariant{}, fmt.Errorf("schedtest: RunTest supports only SharedMemory and Mode with ModelOptimized, ModelReference or ModelCompare, plus declared Overlay, Replace, Reject and Yield variants")
 	}
-	if len(overlay) == 0 && len(source.Replace) == 0 {
+	if len(overlay) == 0 && len(source.Replace) == 0 && len(source.Reject) == 0 && len(source.Yield) == 0 {
 		return sourceVariant{}, nil
 	}
 	if len(overlay) > 0 {
@@ -48,7 +51,7 @@ func sourceConfig(cfg ModelConfig) (sourceVariant, error) {
 		h.Write(size[:])
 		h.Write(data)
 	}
-	fmt.Fprintf(h, "%t/%d/", source.SharedMemory, len(source.Overlay))
+	fmt.Fprintf(h, "%t/%d/%d/%d/%d/", source.SharedMemory, len(source.Overlay), len(source.Replace), len(source.Reject), len(source.Yield))
 	for _, path := range slices.Sorted(maps.Keys(source.Overlay)) {
 		put([]byte(path))
 		put(source.Overlay[path])
@@ -57,7 +60,18 @@ func sourceConfig(cfg ModelConfig) (sourceVariant, error) {
 		put([]byte(key))
 		put([]byte(source.Replace[key]))
 	}
+	for _, names := range [][]string{source.Reject, source.Yield} {
+		for _, name := range names {
+			put([]byte(name))
+		}
+	}
 	return sourceVariant{fmt.Sprintf("%x", h.Sum(nil)), source}, nil
+}
+
+func sortedNames(names []string) []string {
+	names = slices.Clone(names)
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 type sourceVariants []sourceVariant

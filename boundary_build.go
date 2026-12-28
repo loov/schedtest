@@ -68,7 +68,14 @@ func emitFixedCalls(fn *ssa.Function, a *analysis, frame *ssa.Function) (src []b
 		}
 		return true
 	}
+	// Analysis records original call sites. Redirecting f to g must
+	// not pick up a separate Reject or Yield for calls to g.
+	var controls []ssac.CallControl
+	for _, call := range a.controls {
+		controls = append(controls, ssac.CallControl{Call: call, Reject: a.reject[call.Call.StaticCallee()]})
+	}
 	bindings := ssac.Bindings{
+		Controls:     controls,
 		Intrinsic:    func(f *ssa.Function) bool { return intrinsicOf(f) != nil },
 		AllowStruct:  allow,
 		Replacements: a.replacements,

@@ -343,7 +343,10 @@ can select different edits of one helper. The host and the default
 machine keep the original implementation. The [cache regression](../../boundary_cache_test.go)
 covers changes to imports visible only in the overlay. Direct calls
 and known local value receivers use the replacement chosen by
-analysis. Named setups can move within an edited file. Edited
+analysis. The [actor call tests](../../internal/ssac/testdata/variants/control_test.go)
+cover discarded `Reject` results and one scheduling point per `Yield`.
+The analysis records the original direct calls before redirection.
+Named setups can move within an edited file. Edited
 literals, changed case types, deferred calls and function values
 still need a binding proof. Keep these diagnostics until a test
 demonstrates the matching host and variant identities.

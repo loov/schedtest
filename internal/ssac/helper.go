@@ -72,6 +72,9 @@ func (e *emitter) expand(b *body) {
 }
 
 func (p *expansion) emit(ins ssa.Instruction) {
+	if call, ok := ins.(*ssa.Call); ok && p.control(call) {
+		return
+	}
 	if p.localRecord(ins) {
 		return
 	}
@@ -661,6 +664,9 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			c := *x
 			copyIns = &c
 		case *ssa.Call:
+			if p.control(x) {
+				return
+			}
 			if builtin(x) == "len" {
 				if _, column := p.observer.columns[args[x.Call.Args[0]]]; column {
 					fail(fn, x, "need a bounded scan of the observed column")

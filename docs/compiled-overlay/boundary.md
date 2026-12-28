@@ -84,8 +84,8 @@ func TestWidths(t *testing.T) {
 
 The parent and child both construct the configurations. A changed set
 fails before the callback starts. Order and duplicate entries do not
-matter. Each combination of `Overlay`, `Replace` and `SharedMemory` selects
-a layout. All three model modes can use it. A request for an undeclared
+matter. Each combination of `Overlay`, `Replace`, `Reject`, `Yield` and
+`SharedMemory` selects a layout. All three model modes can use it. A request for an undeclared
 combination fails at compilation. The callback runs once.
 
 * `Overlay` maps existing source paths to file contents. Relative paths
@@ -102,6 +102,12 @@ combination fails at compilation. The callback runs once.
   to local functions with matching signatures. A replacement for a
   method takes the receiver first. Each call resolves its original
   target once. Function values and deferred calls still need support.
+* `Reject` stops a path when an actor reaches a named direct call.
+  The failure includes its source location. Discard the result of the
+  call. `Yield` replaces a direct call with no results with one
+  scheduling point labeled `yield`, like `runtime.Gosched`. Both
+  evaluate their arguments first. These [tests](../../internal/ssac/testdata/variants/control_test.go)
+  check the choices and failure in a loop and a generic helper.
 * Native replay cannot use the original host code to validate a
   changed implementation. Use compiled replay for these variants.
 
@@ -608,7 +614,7 @@ generated file once all users in the package have moved.
   The default ModelConfig, [reference mode](#reference-mode) and
   [comparison mode](#comparison-mode) work. [Shared memory](#shared-memory)
   supports a subset of one-parameter setups. Declare [source
-  variants](#declaring-source-variants) for Overlay and Replace.
+  variants](#declaring-source-variants) for Overlay, Replace, Reject and Yield.
   Other configurations, linear checks and native projection beyond
   [explicit steps](#native-replay) still need integration.
 * The parent narrows each matching `-run` alternative, forwards

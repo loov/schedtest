@@ -61,7 +61,7 @@ func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
 					continue
 				}
 			case *ssa.Call, *ssa.Defer:
-				if c, ok := ins.(*ssa.Call); ok && mapBuiltin(c) {
+				if c, ok := ins.(*ssa.Call); ok && (mapBuiltin(c) || e.controlled(c)) {
 					continue
 				}
 				call := x.(ssa.CallInstruction).Common()

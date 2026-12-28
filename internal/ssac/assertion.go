@@ -63,6 +63,7 @@ func (e *emitter) bindAssertion(b *body, call *ssa.Call, a *assertion) {
 	}
 	b.assertions[call] = a
 	e.assertions = true
+	e.printf = true
 }
 
 // Inspect the original use lists before the helper's instructions are
@@ -215,6 +216,10 @@ func (e *emitter) emitAssertion(b *body, call *ssa.Call, a *assertion, arg func(
 	} else {
 		e.line("s.Failure=st.Violation(%q+fmt.Sprintln(%s));s.Failure=s.Failure[:len(s.Failure)-1]", prefix, strings.Join(args, ","))
 	}
+	e.stopOnFailure(b)
+}
+
+func (e *emitter) stopOnFailure(b *body) {
 	// SSA still has a successor after the call. Keep its label
 	// reachable to the Go compiler, even on an unconditional failure.
 	e.line("if s.Failure!=\"\"{*f=frame%sSSA{PC:-1};return}", b.suffix)

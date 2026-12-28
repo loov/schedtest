@@ -157,7 +157,7 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 		return scalar(x.Type())
 	}
 	switch x := ins.(type) {
-	case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.IndexAddr, *laneFold, *laneRead:
+	case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.IndexAddr, *laneFold, *laneRead, *callControl:
 		return true
 	case *ssa.FieldAddr, *ssa.Alloc, *ssa.MakeInterface:
 		return b.omit[x]

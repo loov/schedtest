@@ -38,7 +38,7 @@ func RunTest(t *testing.T, body func(*testing.T)) {
 }
 
 // RunTestWithVariants runs body once in a child built with the declared
-// ModelConfig.Overlay and ModelConfig.Replace settings. Inside body use
+// Overlay, Replace, Reject and Yield settings. Inside body use
 // the matching config with Compile, Check or CompileCaseWithConfig.
 // Mode can change at runtime. Declare SharedMemory with a source variant
 // to request that layout. Ordinary RunTest configurations remain available.

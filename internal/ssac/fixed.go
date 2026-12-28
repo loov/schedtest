@@ -17,9 +17,11 @@ import (
 )
 
 type emitter struct {
-	metered      bool
-	sharedMemory bool
-	methods      map[*ssa.Function]*ssa.Function
+	controls        map[*ssa.Call]CallControl
+	loweredControls map[*ssa.Call]bool
+	metered         bool
+	sharedMemory    bool
+	methods         map[*ssa.Function]*ssa.Function
 	strings.Builder
 	root           *ssa.Function
 	frame          *ssa.Function
@@ -188,6 +190,7 @@ type LockObservations struct {
 
 // Bindings supplies the model decisions for source declarations.
 type Bindings struct {
+	Controls     []CallControl
 	Intrinsic    func(*ssa.Function) bool        // the Go body omits modeled behavior
 	AllowStruct  func(*types.Named) bool         // no implicit contract checks
 	Replacements map[*ssa.Function]*ssa.Function // concrete method to local implementation
@@ -218,6 +221,13 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		methods: bindings.Replacements,
 		records: records{}, fields: make(map[ssa.Value]int),
 	}
+	if len(bindings.Controls) > 0 {
+		e.controls = make(map[*ssa.Call]CallControl)
+		e.loweredControls = make(map[*ssa.Call]bool)
+		for _, op := range bindings.Controls {
+			e.controls[op.Call] = op
+		}
+	}
 	e.setup(invariant, globals)
 	if len(e.initialLocks) > 0 && e.lanes != nil {
 		fail(root, e.lanes.at, "locks acquired in setup need fixed actor and lock identities")
@@ -228,6 +238,11 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	}
 	for _, b := range e.checks {
 		e.flow(b)
+	}
+	for _, op := range bindings.Controls {
+		if !e.loweredControls[op.Call] {
+			fail(op.Call.Parent(), op.Call, "configured call outside an expanded actor")
+		}
 	}
 	// Bounds proofs must include writes from every actor before we
 	// decide which indexing operations can enter the unwind stack.
@@ -269,7 +284,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	if e.checkZeroCase {
 		e.line(`import reflect "reflect"`)
 	}
-	if e.checkZeroCase || len(e.groups) == 0 || e.printf || e.assertions || e.groupSize != nil || len(changeLabels) > 0 {
+	if e.checkZeroCase || len(e.groups) == 0 || e.printf || e.groupSize != nil || len(changeLabels) > 0 {
 		e.line(`import fmt "fmt"`)
 	}
 	if e.errno {
@@ -678,6 +693,8 @@ func (e *emitter) planBody(b *body) {
 					if _, write := ins.(*ssa.Store); write {
 						g.label = "write"
 					}
+				} else if _, ok := ins.(*callControl); ok {
+					g.label, g.variants = "yield", 1
 				} else if _, ok := ins.(*onceEnter); ok {
 					g.label, g.variants = "Once.Do", 1
 				} else if op := b.atomic[ins]; op != nil {
@@ -1042,6 +1059,12 @@ func (e *emitter) lower(b *body) {
 			if v, ok := ins.(ssa.Value); ok && (b.index[v] || b.channels[v] != nil) {
 				continue
 			}
+			if ctrl, ok := ins.(*callControl); ok && ctrl.Reject != "" {
+				msg := AssertionPrefix(ins.Parent(), ins.Pos()) + "unexpected call to " + ctrl.Reject
+				e.line("s.Failure=st.Violation(%q)", msg)
+				e.stopOnFailure(b)
+				continue
+			}
 			if _, pause := b.live[ins]; pause {
 				if op := b.cond[ins]; op != nil && op.kind == condWait {
 					e.parkWait(&seg.effects, op)
@@ -1118,6 +1141,9 @@ func (e *emitter) lower(b *body) {
 					continue
 				}
 				if b.laneMutex[ins] {
+					continue
+				}
+				if _, ok := ins.(*callControl); ok {
 					continue
 				}
 				if op, ok := ins.(*onceEnter); ok {

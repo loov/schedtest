@@ -64,7 +64,8 @@ keeps setup, observers and repeated searches in one process.
 On the research branch, [RunTest](compiled-overlay/boundary.md) uses
 the [typed compiler](../internal/ssac/) in a child test executable.
 [RunTestWithVariants](compiled-overlay/boundary.md#declaring-source-variants)
-compiles declared source edits and replacements into the same child.
+compiles declared source edits, replacements, rejections and yields
+into the same child.
 Outside that boundary, [Check](../check.go) still looks for a registered
 plan before falling back to the model. The [CLI](../cmd/schedtest/run.go)
 also supports the earlier hybrid overlay described below.
