@@ -31,6 +31,12 @@ func TestStudyBarrier(t *testing.T) {
 	studySavedTests(t, dir, "pool_sched_test.go", "barrier_checks.txt")
 }
 
+func TestStudySignal(t *testing.T) {
+	const dir = "examples/signal"
+	checkFixedGraph(t, dir, studyPackage(t, dir).Func("Ready"), 12, 17, 6, 7)
+	studySavedTests(t, dir, "signal_sched_test.go", "signal_checks.txt")
+}
+
 func studySavedTests(t *testing.T, dir, test, fixture string) {
 	t.Helper()
 	files := map[string]string{}

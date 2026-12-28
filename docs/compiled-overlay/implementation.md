@@ -429,8 +429,11 @@ when fine-grained scheduling is disabled.
    load their saved plans only in test overlays. The [warehouse](../../examples/counter/counter_test.go)
    compares the stock after every native and compiled step on all
    70 recount schedules, including actor entry. Port `ledger` for atomic methods.
-   Use `barrier`, `signal` and `mailbox` for method groups, custom
-   initialization, observers, native wrappers and timed starts.
+   The [barrier](../../examples/barrier/pool_sched_test.go) and
+   [signal](../../examples/signal/signal_sched_test.go) examples call
+   their original constructors and methods. Their graph tests compare
+   630 and seven schedules respectively. The mailbox still needs timed
+   starts and waiter symmetry.
    The `selectcase` tests now check model schedules for handoff,
    buffering and cancellation. Its [old plan](../../internal/ssac/testdata/baseline/selectcase_plan.txt)
    loads only in historical comparisons. Finish `rowbuffer` with the
