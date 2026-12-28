@@ -270,6 +270,13 @@ invocations cover replay of an invariant, a script, an implicit case
 invariant, an actor assertion with a copied input and refusal to
 project a stuttering path.
 
+At `3a745000`, the same 1,315 registrations took 142,754,573 bytes.
+All 86 selected invocations passed with both earlier runners disabled.
+There were 44 ordinary successes, 33 expected violations and nine
+expected rejections. [TestNativeAliasPanic](../../internal/modeltest/native_shadow_test.go)
+and [TestReplayNativePanicText](../../internal/modeltest/progress_test.go)
+exercise the new panic comparison.
+
 The original TestWaitReason checks [outstanding WaitGroup counts](waitgroups.md).
 TestChannelHistory checks the expression at a receive. The overlay
 reads source text at build time using the physical position, keeping
@@ -320,12 +327,22 @@ test log format. An unrecognized log causes a test failure.
 ## Native replay
 
 [`ReplayNative`](../../boundary_native_child.go) can replay a compiled
-invariant failure, a single actor assertion or an unmet `Eventually`
-condition at termination. It first runs the schedule on the original
-compiled machine. The cause and every actual step must agree with the
-failure before any Go actor starts. The native run then checks actor,
-label and variant at every step. Each run gets a fresh copy of the
-original case input. Editing the machine disables this projection.
+invariant failure, a single actor assertion, a constant actor panic
+or an unmet `Eventually` condition at termination. It first runs the
+schedule on the original compiled machine. The cause and every step
+must agree with the failure before any Go actor starts. The native
+run then checks actor, label and variant at every step. Each run
+gets a fresh copy of the original case input. Editing the machine
+disables this projection.
+
+For [constant panics](../../internal/ssac/testdata/boundary/native_panic_test.go),
+the generated registration records the typed operand. Native replay
+checks the origin and compares the recovered value including its Go
+type. Two distinct types can print the same message. The operand
+must be a boolean, string or integer. Aliases and method-free,
+nongeneric types declared at package scope in the test package work.
+Native replay rejects dynamic values, competing panic sites and
+potential runtime faults that could obscure which panic ran.
 
 The [source check](../../boundary_native.go) permits actor entry,
 `Step`, `Choose`, `ChooseNamed`, group indices and direct calls to

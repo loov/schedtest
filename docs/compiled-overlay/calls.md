@@ -229,9 +229,33 @@ For the two-writer publication tests we explore the entire graph with
 state merging under each reduction and run Verify from the parked
 writers. The compiled graphs run Verify from entry.
 
+With several [self calls](../../research_stack_tree_test.go), each
+occupied level saves the PC of the return block. The compiler identifies
+each call by its original SSA instruction. The level reuses typed fields
+across destinations. Only the selected PC's addresses participate in
+relocation and liveness. An unused zero address can otherwise keep the
+first private array alive. Sharing the fields cut StackTreeChoice from
+120 to 104 bytes on amd64 and from 60 to 52 on 386.
+
+[DeepTree](../../internal/ssac/testdata/fixed/deeptree.txt) visits
+all 64 leaves of a depth-six tree after an initial depth-zero call.
+The shared stack holds at most six pending calls. StackTreeChoice
+pauses between the calls and after the second return. StackTreeRoots
+retains a pointer from the first return through the second call,
+including relocation by the other writer. Both compiled layouts
+match the model over 84 states, 144 transitions and 924 exhaustive
+schedules. Both [locate the offending call](../../research_stack_tree_test.go)
+when the second edge keeps the same depth or skips zero.
+
+The [package test](../../research_frame_boundary_test.go) forces
+frames for three setups and keeps an inline caller of the same
+recursive helper. It exercises `RunTest` with both earlier runners
+disabled, compares typed and state ID searches and repeats each
+manual resume from the same saved state.
+
 Other recursive helpers still use separate expansions with a known
-parent return PC. The tests cover two recursive calls in one expression,
-deferred changes to named results, a handoff and a closed channel.
+parent return PC. Examples include deferred changes to named results,
+a handoff and a closed channel.
 GuardPrefix pauses before the depth comparison. The compiler moves
 that prefix into the caller of the final specialized expansion.
 Sharing that block would run the pause twice.
@@ -256,6 +280,11 @@ snapshot from 192 to 56 bytes. Sizes include padding.
 | FramedCalls | 36 | 64 | 72 | 32 | 36 |
 | Recursion | 75 | 72 | 88 | 36 | 44 |
 | DeepSum | 18 | 168 | 56 | 84 | 28 |
+| Trees | 5 | 40 | 64 | 20 | 32 |
+| DeepTree | 66 | 80 | 144 | 40 | 72 |
+| StackTreeChoice | 68 | 56 | 104 | 28 | 52 |
+| StackTreeRoots | 144 | 240 | 264 | 124 | 144 |
+| StackTreePrivate | 3 | 88 | 112 | 44 | 56 |
 | StackRoots | 64 | 176 | 176 | 92 | 96 |
 | StackSwapRoots | 64 | 176 | 184 | 96 | 104 |
 | StackPrivate | 10 | 88 | 96 | 44 | 48 |
@@ -279,11 +308,48 @@ snapshot from 192 to 56 bytes. Sizes include padding.
 | FreshCells | 9 | 72 | 88 | 40 | 44 |
 | PublishCell | 28 | 112 | 128 | 60 | 68 |
 
-Only the study requests explicit frames. Ordinary `RunTest` keeps
-inlining. The stack saves space on DeepSum and StackTupleCallers but
-costs extra space on most shallow calls. Before enabling automatic
-selection, measure transition time as well as key size and generated
-source size. Two self calls in one helper still need separate bodies.
+## Frame transition costs
+
+Only the study requests explicit frames. Keep inlining in ordinary
+`RunTest`. Of the nine workloads below, only DeepSum was faster with
+frames. Its literal countdown takes one word for all 16 levels.
+StackTupleCallers saved 48 bytes per key at almost the same speed.
+DeepTree had the largest source reduction and the largest slowdown.
+Check full search time and build cost before selecting a layout
+from source or snapshot size.
+
+At `3a745000`, the [harness](../../research_frame_bench_test.go)
+compared every offer, label and target ID in discovery order before
+timing. Both layouts produced identical graphs with the earlier
+runners disabled. Each [timed pass](../../internal/ssac/testdata/fixed/framebench.txt)
+offers every actor in each reachable state and resumes every variant.
+Discovery, invariant checks and state interning are outside the timer.
+Both layouts took zero allocations per pass in every sample.
+
+| Scenario | Inline ns/step | Explicit ns/step | Change | Inline Go bytes | Explicit Go bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FramedCalls | 13.50 | 17.45 | +29.22% | 4,841 | 4,674 |
+| Trees | 14.00 | 18.54 | +32.39% | 5,204 | 3,775 |
+| DeepTree | 14.57 | 26.14 | +79.38% | 76,742 | 4,331 |
+| StackTreeChoice | 17.39 | 22.45 | +29.09% | 10,828 | 7,296 |
+| StackTreeRoots | 28.75 | 39.51 | +37.40% | 13,786 | 10,578 |
+| DeepSum | 23.25 | 14.94 | −35.73% | 19,942 | 3,412 |
+| StackChoice | 16.64 | 23.30 | +39.95% | 7,912 | 5,133 |
+| StackTupleCallers | 35.10 | 35.30 | +0.57% | 17,023 | 12,421 |
+| Recursion | 18.48 | 23.07 | +24.84% | 7,120 | 5,023 |
+
+These are benchstat medians from [20 rounds](frame-samples.csv)
+with Go 1.27.5 on linux/amd64, AMD Ryzen 9 9950X3D2. Each sample
+starts a fresh process for 200 ms. Even rounds reverse the workload
+and layout order. All comparisons had p < 0.001 on this machine.
+The generated source sizes exclude the benchmark and model adapter.
+To repeat this comparison and retain both binaries and graphs, run
+
+```sh
+export SCHEDTEST_STUDY_BENCH="$(mktemp -d)"
+GOMAXPROCS=1 taskset -c 12 go test -timeout 10m -count=1 -v -run '^TestStudyFrameBenchmarks$' .
+(cd "$SCHEDTEST_STUDY_BENCH"/frames-* && benchstat inline=inline.txt explicit=explicit.txt)
+```
 
 ## Returning a record
 
@@ -411,7 +477,7 @@ builds separate executables for the variants from the same fixtures.
 ```sh
 tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementBoundary|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?SSA$'
 go test -count=1 -run "$tests" .
-go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
+go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
 go test -count=1 -run '^Test(StackRootsSharedMemory|LocalClosuresShared)$' ./internal/ssac/testdata/structcase
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyFrameAllocs$' .
 GOFLAGS=-race go test -count=1 -run "$tests" .
