@@ -8,17 +8,101 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func isAfter(call *ssa.Call) bool {
+func timeFunction(call *ssa.Call, name string) bool {
 	fn, ok := call.Call.Value.(*ssa.Function)
-	return ok && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "time" && fn.Object() != nil && fn.Pkg.Pkg.Scope().Lookup("After") == fn.Object()
+	return ok && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "time" && fn.Object() != nil && fn.Pkg.Pkg.Scope().Lookup(name) == fn.Object()
 }
 
-func afterCall(x *ssa.UnOp) *ssa.Call {
+func timerField(x *ssa.FieldAddr) *ssa.Call {
 	call, ok := x.X.(*ssa.Call)
-	if !ok || x.Op != token.ARROW || x.CommaOk || !isAfter(call) {
+	if !ok || !timeFunction(call, "NewTimer") {
+		return nil
+	}
+	_, index, _ := types.LookupFieldOrMethod(call.Type(), false, nil, "C")
+	if len(index) != 1 || index[0] != x.Field {
 		return nil
 	}
 	return call
+}
+
+func timerLoad(x *ssa.UnOp) *ssa.Call {
+	addr, ok := x.X.(*ssa.FieldAddr)
+	if !ok || x.Op != token.MUL {
+		return nil
+	}
+	return timerField(addr)
+}
+
+func timerSource(v ssa.Value) *ssa.Call {
+	switch x := v.(type) {
+	case *ssa.Call:
+		if timeFunction(x, "After") {
+			return x
+		}
+	case *ssa.UnOp:
+		return timerLoad(x)
+	}
+	return nil
+}
+
+func afterCall(x *ssa.UnOp) *ssa.Call {
+	if x.Op != token.ARROW || x.CommaOk {
+		return nil
+	}
+	return timerSource(x.X)
+}
+
+type timerChange struct {
+	reset ssa.Value
+	gap   bool
+}
+
+func checkTimerChannel(v ssa.Value) {
+	for _, use := range *v.Referrers() {
+		switch x := use.(type) {
+		case *ssa.DebugRef:
+			continue
+		case *ssa.UnOp:
+			if afterCall(x) != nil {
+				continue
+			}
+		case *ssa.Call:
+			if timerBuiltin(x) {
+				continue
+			}
+		}
+		fail(use.Parent(), use, "timer channel needs local receives, len or cap")
+	}
+}
+
+// A Timer handle and C must keep the original binding. Check the
+// complete use lists before eliding the handle and field address.
+func checkTimerHandle(v *ssa.Call) {
+	for _, use := range *v.Referrers() {
+		switch x := use.(type) {
+		case *ssa.DebugRef:
+			continue
+		case *ssa.Call:
+			if timerReceiver(x) != nil {
+				continue
+			}
+		case *ssa.FieldAddr:
+			if timerField(x) != nil {
+				for _, read := range *x.Referrers() {
+					if _, debug := read.(*ssa.DebugRef); debug {
+						continue
+					}
+					load, ok := read.(*ssa.UnOp)
+					if !ok || timerLoad(load) == nil {
+						fail(read.Parent(), read, "timer channel reassigned or aliased")
+					}
+					checkTimerChannel(load)
+				}
+				continue
+			}
+		}
+		fail(use.Parent(), use, "need a local timer with direct Stop, Reset or C")
+	}
 }
 
 // Each actor in a group owns one slot per expanded timer creation.
@@ -38,29 +122,30 @@ func timerBuiltin(x *ssa.Call) bool {
 	if builtin(x) != "len" && builtin(x) != "cap" {
 		return false
 	}
-	ch, ok := x.Call.Args[0].(*ssa.Call)
-	return ok && isAfter(ch)
+	return timerSource(x.Call.Args[0]) != nil
+}
+
+func timerReceiver(x *ssa.Call) *ssa.Call {
+	if len(x.Call.Args) == 0 {
+		return nil
+	}
+	recv, ok := x.Call.Args[0].(*ssa.Call)
+	if ok && timeFunction(recv, "NewTimer") && (method(x, recv, "Stop") || method(x, recv, "Reset")) {
+		return recv
+	}
+	return nil
 }
 
 func (p *expansion) timerCall(x *ssa.Call) bool {
-	if isAfter(x) {
+	handle := timeFunction(x, "NewTimer")
+	if handle || timeFunction(x, "After") {
 		if p.end == 0 || p.e.lanes != nil || p.shared != nil {
-			fail(p.fn, x, "time.After needs a fixed actor with local registers")
+			fail(p.fn, x, "timer needs a fixed actor with local registers")
 		}
-		for _, use := range *x.Referrers() {
-			switch u := use.(type) {
-			case *ssa.DebugRef:
-				continue
-			case *ssa.UnOp:
-				if afterCall(u) != nil {
-					continue
-				}
-			case *ssa.Call:
-				if builtin(u) == "len" || builtin(u) == "cap" {
-					continue
-				}
-			}
-			fail(p.fn, use, "time.After needs local receives, len or cap")
+		if handle {
+			checkTimerHandle(x)
+		} else {
+			checkTimerChannel(x)
 		}
 		if p.timer == nil {
 			p.timer = map[ssa.Instruction]*channelTimer{}
@@ -72,12 +157,26 @@ func (p *expansion) timerCall(x *ssa.Call) bool {
 		p.code = append(p.code, x)
 		return true
 	}
-	if builtin(x) == "len" || builtin(x) == "cap" {
-		if ch, ok := x.Call.Args[0].(*ssa.Call); ok && p.timer[ch] != nil && p.timer[ch].start == ch {
-			p.timer[x] = p.timer[ch]
+	if timerBuiltin(x) {
+		if tm := p.timer[timerSource(x.Call.Args[0])]; tm != nil {
+			p.timer[x] = tm
 			p.code = append(p.code, x)
 			return true
 		}
+	}
+	if recv := timerReceiver(x); recv != nil && p.timer[recv] != nil {
+		if p.timerChanges == nil {
+			p.timerChanges = map[ssa.Instruction]*timerChange{}
+		}
+		op := new(timerChange)
+		if method(x, recv, "Reset") {
+			op.reset = x.Call.Args[1]
+		}
+		p.timerChanges[x] = op
+		p.timer[x] = p.timer[recv]
+		p.code = append(p.code, x)
+		p.e.timerControls = true
+		return true
 	}
 	return false
 }
@@ -120,8 +219,7 @@ func (e *emitter) expireTimers() {
 // Sleep parks at the call. A deadline makes the wake gate runnable,
 // leaving the scheduler free to advance to a later deadline first.
 func (p *expansion) sleep(call *ssa.Call, subst func(ssa.Value) ssa.Value) bool {
-	fn, ok := call.Call.Value.(*ssa.Function)
-	if !ok || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "time" || fn.Object() == nil || fn.Pkg.Pkg.Scope().Lookup("Sleep") != fn.Object() {
+	if !timeFunction(call, "Sleep") {
 		return false
 	}
 	if p.end == 0 || p.e.lanes != nil {
@@ -151,8 +249,11 @@ func (e *emitter) deadline(slot, d string) {
 }
 
 func (e *emitter) clockCode() {
-	e.line(`func delaySSA(s *worldSSA)time.Duration{
- var d int64
+	e.line("func delaySSA(s *worldSSA)time.Duration{")
+	if e.timerControls {
+		e.line("if s.Clock.Stopping!=0{return 0}")
+	}
+	e.line(` var d int64
  for _,wake:=range s.Clock.Wake{
  if next:=wake-s.Clock.Now;next>0&&(d==0||next<d){d=next}
  }

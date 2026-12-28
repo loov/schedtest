@@ -57,3 +57,20 @@ func TestStudyPendingTimers(t *testing.T) {
 	guardBoundary(t, map[string]string{})
 	studyGoTest(t, dir, "TestOneShot")
 }
+
+func TestStudyTimerControl(t *testing.T) {
+	const dir = "internal/ssac/testdata/clock"
+	pkg := studyPackage(t, dir)
+	fn := pkg.Func("Controlled")
+	checkFixedGraph(t, dir, fn, 48, 70, 24, 39)
+	checkSharedLoop(t, dir, fn, 125, 209, 88, 1992)
+	checkFixedGraph(t, dir, pkg.Func("QuietReset"), 15, 18, 6, 6)
+	checkSharedLoop(t, dir, pkg.Func("QuietReset"), 17, 21, 7, 9)
+	checkFixedGraph(t, dir, pkg.Func("ReadThenReset"), 21, 28, 10, 11)
+	checkSharedLoop(t, dir, pkg.Func("ReadThenReset"), 59, 101, 45, 252)
+	for _, name := range []string{"Rebound", "Overlap"} {
+		if _, err := studyFixed(pkg.Func(name)); err == nil {
+			t.Fatal(name, "accepted an untracked timer")
+		}
+	}
+}

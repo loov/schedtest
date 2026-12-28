@@ -191,6 +191,39 @@ func (b *body) planNotifications() {
 // chance to run first. At a join, insert the gap only if all incoming
 // paths require it. Wait still needs a quiet path to release the lock.
 func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
+	// SharedMemory pauses at the access. The resumed read or write
+	// can therefore require a gap before a following Stop or Reset.
+	if _, memory := b.memory[ins]; memory {
+		return actedStep
+	}
+	if tm := b.timer[ins]; tm != nil {
+		if op := b.timerChanges[ins]; op != nil {
+			if state == unknownStep {
+				fail(b.fn, ins, "ambiguous scheduling gap before timer control")
+			}
+			op.gap = state == actedStep
+			return actedStep
+		}
+		if ins == tm.start {
+			return actedStep
+		}
+		if u, ok := ins.(*ssa.UnOp); ok && u.Op == token.ARROW {
+			return actedStep
+		}
+		return state
+	}
+	if x, ok := ins.(*ssa.Call); ok {
+		switch b.clockOps[x] {
+		case noClockOp:
+			if b.actorMethod(x, "Step") || b.actorMethod(x, "Choose") || b.actorMethod(x, "ChooseNamed") {
+				return quietStep
+			}
+		case nowOp, sinceOp, untilOp:
+			return actedStep
+		default:
+			return state
+		}
+	}
 	if op := b.cond[ins]; op != nil {
 		switch op.kind {
 		case condWait:

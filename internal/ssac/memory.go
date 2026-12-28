@@ -69,7 +69,7 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 				if t, ok := x.Type().(*types.Slice); ok && x.Op == token.MUL && scalar(t.Elem()) {
 					continue
 				}
-				if isTime(x.Type()) && (x.Op == token.MUL || afterCall(x) != nil) {
+				if timerLoad(x) != nil || isTime(x.Type()) && (x.Op == token.MUL || afterCall(x) != nil) {
 					continue
 				}
 				if scalar(x.Type()) && (x.Op == token.MUL || x.Op == token.NOT || x.Op == token.XOR || x.Op == token.SUB) {
@@ -130,7 +130,7 @@ func (e *emitter) planMemory() {
 		}
 	}
 	words := map[memoryWord]int64{}
-	var next int64
+	next := int64(e.timerSlots)
 	e.memoryBases = make([]int64, len(e.types))
 	for id, t := range e.types {
 		if a, ok := t.(*types.Array); ok {
@@ -147,6 +147,11 @@ func (e *emitter) planMemory() {
 			switch x := ins.(type) {
 			case *ssa.UnOp:
 				if x.Op != token.MUL {
+					continue
+				}
+				if tm := b.timer[x]; tm != nil {
+					accessed = true
+					b.memory[ins] = memoryAccess{base: int64(tm.base + b.first), static: true}
 					continue
 				}
 				addr = x.X

@@ -174,7 +174,7 @@ func (e *emitter) dispatch(collection uint64) {
 	e.byGroup("id", func(b *body) {
 		e.line("switch s.%s.PC{case 0:return labelsSSA[id],1", b.actorFrame())
 		for _, g := range b.gates[1:] {
-			if tm := b.timer[g.at]; tm != nil {
+			if tm := b.timer[g.at]; tm != nil && b.timerChanges[g.at] == nil && !b.memory[g.at].static {
 				e.line(`case %d:if due:=%s;due==0||due>s.Clock.Now{return "channel",0};return "channel",1`, g.pc, tm.slot("id"))
 			} else if ctrl, ok := g.at.(*callControl); ok && ctrl.sleep != nil {
 				e.line(`case %d:if s.Clock.Wake[id]>s.Clock.Now{return "sleep",0};return "wake",1`, g.pc)

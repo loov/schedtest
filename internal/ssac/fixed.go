@@ -75,6 +75,7 @@ type emitter struct {
 	predicates     []namedPredicate
 	clock          bool
 	timerSlots     int
+	timerControls  bool
 	bits           bool
 	leaves         []*ssa.Function
 	labels         []string
@@ -82,72 +83,73 @@ type emitter struct {
 }
 
 type body struct {
-	metered     bool
-	predicate   bool
-	calls       []*continuation
-	callerSlots map[ssa.Value]bool
-	stack       *frameStack
-	summarized  bool
-	shared      map[*ssa.BasicBlock]*ssa.BasicBlock
-	blocks      []*ssa.BasicBlock
-	elided      map[*ssa.BasicBlock]int
-	entry       map[*ssa.BasicBlock]*ssa.BasicBlock
-	merges      map[*ssa.BasicBlock][]*returnSlot
-	results     map[ssa.Value]ssa.Value
-	actors      map[ssa.Value]bool
-	scope       map[ssa.Instruction]*ssa.Call
-	unwind      map[*ssa.Defer]*resultDefer
-	loops       []backEdge
-	leaves      map[*ssa.Call]string
-	code        []ssa.Instruction
-	live        map[ssa.Instruction]map[ssa.Value]bool
-	tables      map[ssa.Instruction]*table
-	mapChecks   []*ssa.Lookup
-	clockOps    map[*ssa.Call]clockOp
-	timer       map[ssa.Instruction]*channelTimer
-	staticCells map[ssa.Value]*ssa.Alloc
-	channels    map[ssa.Value]*channel
-	comm        map[ssa.Instruction]*communication
-	builtins    map[ssa.Instruction]*channel
-	closeGate   ssa.Instruction
-	memory      map[ssa.Instruction]memoryAccess
-	atomic      map[ssa.Instruction]*atomicOp
-	mutex       map[ssa.Instruction]*mutexOp
-	unlockGaps  bool
-	foreignRead bool
-	elementArgs bool
-	readerIDs   []int
-	wait        map[ssa.Instruction]*waitOp
-	cond        map[ssa.Instruction]*condOp
-	laneMutex   map[ssa.Instruction]bool
-	laneCalls   map[*ssa.Call]*laneBindings
-	comparisons map[ssa.Instruction]*laneComparison
-	assertions  map[ssa.Instruction]*assertion
-	formats     map[ssa.Value]*formatOp
-	panics      map[ssa.Instruction]ssa.Value
-	guards      map[ssa.Instruction]bool
-	faults      map[ssa.Instruction]ssa.Instruction
-	index       map[ssa.Value]bool
-	named       map[ssa.Value][]string
-	omit        map[ssa.Instruction]bool
-	impossible  map[*ssa.BasicBlock]bool
-	fn          *ssa.Function
-	records     records
-	own         map[ssa.Value]int
-	observer    laneObserver
-	captures    map[ssa.Value]int
-	bound       map[ssa.Value]ssa.Value // load of a setup function or bound method
-	views       map[ssa.Value]*viewCell
-	site        string
-	entryPos    token.Pos
-	first, end  int // global actor IDs in [first,end), or both zero for a check
-	suffix      string
-	stores      []*ssa.Store
-	layout      *layout
-	gates       []gate
-	varCount    bool
-	vals, saved []ssa.Value
-	names       map[ssa.Value]string
+	metered      bool
+	predicate    bool
+	calls        []*continuation
+	callerSlots  map[ssa.Value]bool
+	stack        *frameStack
+	summarized   bool
+	shared       map[*ssa.BasicBlock]*ssa.BasicBlock
+	blocks       []*ssa.BasicBlock
+	elided       map[*ssa.BasicBlock]int
+	entry        map[*ssa.BasicBlock]*ssa.BasicBlock
+	merges       map[*ssa.BasicBlock][]*returnSlot
+	results      map[ssa.Value]ssa.Value
+	actors       map[ssa.Value]bool
+	scope        map[ssa.Instruction]*ssa.Call
+	unwind       map[*ssa.Defer]*resultDefer
+	loops        []backEdge
+	leaves       map[*ssa.Call]string
+	code         []ssa.Instruction
+	live         map[ssa.Instruction]map[ssa.Value]bool
+	tables       map[ssa.Instruction]*table
+	mapChecks    []*ssa.Lookup
+	clockOps     map[*ssa.Call]clockOp
+	timer        map[ssa.Instruction]*channelTimer
+	timerChanges map[ssa.Instruction]*timerChange
+	staticCells  map[ssa.Value]*ssa.Alloc
+	channels     map[ssa.Value]*channel
+	comm         map[ssa.Instruction]*communication
+	builtins     map[ssa.Instruction]*channel
+	closeGate    ssa.Instruction
+	memory       map[ssa.Instruction]memoryAccess
+	atomic       map[ssa.Instruction]*atomicOp
+	mutex        map[ssa.Instruction]*mutexOp
+	unlockGaps   bool
+	foreignRead  bool
+	elementArgs  bool
+	readerIDs    []int
+	wait         map[ssa.Instruction]*waitOp
+	cond         map[ssa.Instruction]*condOp
+	laneMutex    map[ssa.Instruction]bool
+	laneCalls    map[*ssa.Call]*laneBindings
+	comparisons  map[ssa.Instruction]*laneComparison
+	assertions   map[ssa.Instruction]*assertion
+	formats      map[ssa.Value]*formatOp
+	panics       map[ssa.Instruction]ssa.Value
+	guards       map[ssa.Instruction]bool
+	faults       map[ssa.Instruction]ssa.Instruction
+	index        map[ssa.Value]bool
+	named        map[ssa.Value][]string
+	omit         map[ssa.Instruction]bool
+	impossible   map[*ssa.BasicBlock]bool
+	fn           *ssa.Function
+	records      records
+	own          map[ssa.Value]int
+	observer     laneObserver
+	captures     map[ssa.Value]int
+	bound        map[ssa.Value]ssa.Value // load of a setup function or bound method
+	views        map[ssa.Value]*viewCell
+	site         string
+	entryPos     token.Pos
+	first, end   int // global actor IDs in [first,end), or both zero for a check
+	suffix       string
+	stores       []*ssa.Store
+	layout       *layout
+	gates        []gate
+	varCount     bool
+	vals, saved  []ssa.Value
+	names        map[ssa.Value]string
 }
 
 func newBody() *body {
@@ -270,6 +272,9 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	e.planReaders()
 	for _, b := range e.groups {
 		e.planUnlocks(b)
+		if len(b.timerChanges) > 0 {
+			b.planNotifications()
+		}
 		b.liveness()
 	}
 	for _, b := range e.checks {
@@ -323,6 +328,9 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	e.line("type worldSSA struct {")
 	if e.clock {
 		e.line("Clock struct{Now int64; Wake [%d]int64", len(e.labels))
+		if e.timerControls {
+			e.line("Stopping int")
+		}
 		if e.timerSlots > 0 {
 			e.line("Timers [%d]int64", e.timerSlots)
 		}
@@ -746,6 +754,11 @@ func (e *emitter) planBody(b *body) {
 					g.label, g.variants = "read", 1
 					if _, write := ins.(*ssa.Store); write {
 						g.label = "write"
+					}
+				} else if op := b.timerChanges[ins]; op != nil {
+					g.label, g.variants = "Timer.Stop", 1
+					if op.reset != nil {
+						g.label = "Timer.Reset"
 					}
 				} else if b.timer[ins] != nil {
 					g.label, g.variants = "channel", 1
@@ -1217,6 +1230,9 @@ func (e *emitter) lower(b *body) {
 				if ctrl, ok := ins.(*callControl); ok && ctrl.sleep != nil {
 					e.deadline("s.Clock.Wake[c.Actor]", arg(ctrl.sleep))
 				}
+				if b.timerChanges[ins] != nil {
+					e.line("s.Clock.Stopping++")
+				}
 				if op := b.mutex[ins]; op != nil && op.release {
 					if !e.locks.TryLocks && op.mode == readLock && e.tracksReaders(op.field) {
 						e.line("if acted && s.W%d.owners[c.Actor]==0{return};G%d:", op.field, pc)
@@ -1236,6 +1252,10 @@ func (e *emitter) lower(b *body) {
 				}
 				if b.laneMutex[ins] {
 					continue
+				}
+				if b.timerChanges[ins] != nil {
+					e.line("s.Clock.Stopping--")
+					goto operation
 				}
 				if tm := b.timer[ins]; tm != nil {
 					slot := tm.slot("c.Actor")
@@ -1496,7 +1516,15 @@ func (e *emitter) lower(b *body) {
 				}
 			case *ssa.Call:
 				if tm := b.timer[x]; tm != nil {
-					if x == tm.start {
+					if op := b.timerChanges[ins]; op != nil {
+						slot := tm.slot("c.Actor")
+						e.line("%s=%s!=0", arg(x), slot)
+						if op.reset == nil {
+							e.line("%s=0", slot)
+						} else {
+							e.deadline(slot, arg(op.reset))
+						}
+					} else if x == tm.start {
 						e.deadline(tm.slot("c.Actor"), arg(x.Call.Args[0]))
 					} else {
 						e.line("%s=0", arg(x))

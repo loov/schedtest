@@ -145,7 +145,14 @@ func (b *body) computeLive(iterate bool) {
 						live[tm.start.Call.Args[0]] = true
 					} else {
 						live[tm.start] = true
-						if _, recv := ins.(*ssa.UnOp); recv {
+						if op := b.timerChanges[ins]; op != nil {
+							if op.reset != nil {
+								live[op.reset] = true
+							}
+							if op.gap {
+								b.live[ins] = maps.Clone(live)
+							}
+						} else if _, recv := ins.(*ssa.UnOp); recv {
 							b.live[ins] = maps.Clone(live)
 						}
 					}

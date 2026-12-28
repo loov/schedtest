@@ -100,6 +100,15 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			return
 		}
 	case *ssa.UnOp:
+		if tm := p.timer[timerLoad(x)]; tm != nil {
+			if p.e.sharedMemory {
+				p.timer[x] = tm
+				p.code = append(p.code, x)
+			} else {
+				p.elided[p.block]++
+			}
+			return
+		}
 		if p.timerReceive(x) {
 			return
 		}
@@ -147,6 +156,10 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			return
 		}
 	case *ssa.FieldAddr:
+		if p.timer[timerField(x)] != nil {
+			p.elided[p.block]++
+			return
+		}
 		if p.records.bind(x, p.captures) {
 			if id, ok := p.captures[x]; ok && p.e.conditions[id] != nil {
 				delete(p.captures, x)
@@ -657,7 +670,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 				return
 			}
 			id, captured := p.captures[args[x.X]]
-			if !(captured && (p.e.conditions[id] != nil || p.e.channels[id] != nil || p.e.tables[id] != nil)) && !registerScalar(x.Type()) && !(x.Op == token.MUL && scalarRow(x.Type())) && afterCall(x) == nil && !channelTuple(x) && !signalReceive(x) && p.locals[args[x.X]] == nil {
+			if !(captured && (p.e.conditions[id] != nil || p.e.channels[id] != nil || p.e.tables[id] != nil)) && !registerScalar(x.Type()) && !(x.Op == token.MUL && scalarRow(x.Type())) && timerLoad(x) == nil && afterCall(x) == nil && !channelTuple(x) && !signalReceive(x) && p.locals[args[x.X]] == nil {
 				fail(fn, x, "unsupported helper load")
 			}
 			c := *x

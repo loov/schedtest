@@ -207,3 +207,78 @@ func DroppedLoop(s *st.Scenario) {
 		}
 	})
 }
+func Controlled(s *st.Scenario) {
+	var n int
+	s.Go("watch", func(a *st.Actor) {
+		tm := time.NewTimer(1)
+		if !tm.Stop() || tm.Stop() {
+			panic("stop")
+		}
+		if tm.Reset(1) {
+			panic("stopped timer")
+		}
+		start := time.Now()
+		if !tm.Reset(2) {
+			panic("reset")
+		}
+		got := <-tm.C
+		if got.Sub(start) != 2 || tm.Stop() {
+			panic("stale timer")
+		}
+		n++
+	})
+	s.Go("peer", func(*st.Actor) { time.Sleep(3); n++ })
+	s.Invariant(func() bool { return n <= 2 })
+}
+
+func QuietReset(s *st.Scenario) {
+	s.Go("watch", func(a *st.Actor) {
+		tm := time.NewTimer(1)
+		ch := tm.C
+		a.Step("armed")
+		if !tm.Stop() {
+			panic("stale")
+		}
+		d := time.Duration(a.Choose("d", 3) - 1)
+		if tm.Reset(d) {
+			panic("stopped")
+		}
+		start := time.Now()
+		got := <-ch
+		if d < 0 {
+			d = 0
+		}
+		if got.Sub(start) != d {
+			panic("delivery")
+		}
+	})
+}
+
+func Rebound(s *st.Scenario) {
+	s.Go("watch", func(*st.Actor) {
+		tm := time.NewTimer(1)
+		tm.C = time.After(2)
+		<-tm.C
+	})
+}
+
+func Overlap(s *st.Scenario) {
+	s.Go("watch", func(*st.Actor) {
+		for range 2 {
+			time.NewTimer(1)
+		}
+	})
+}
+
+func ReadThenReset(s *st.Scenario) {
+	d := 1
+	s.Go("watch", func(a *st.Actor) {
+		tm := time.NewTimer(1)
+		a.Step("armed")
+		if !tm.Reset(time.Duration(d)) {
+			panic("stale")
+		}
+		<-tm.C
+	})
+	s.Go("peer", func(*st.Actor) { d = 2 })
+}
