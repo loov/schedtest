@@ -292,8 +292,8 @@ comparison mode.
 
 At `dc3d6adf` the guarded binary passed 89 invocations, including
 the reference row of TestScriptEntryLabel. The two rows of that
-test use one registration. The guarded binary still has no comparison
-peer or instrumentation for shared memory scheduling.
+test use one registration. At `4f22db10` the comparison row brought the
+total to 90. Compiled shared memory scheduling remains open.
 
 ### Reference mode
 
@@ -311,6 +311,25 @@ replay, case input isolation and switching modes between calls.
 Reference searches reject verification of merged states and
 reductions that need access masks. They still use the original
 history and replay callbacks until the caller edits the machine.
+
+### Comparison mode
+
+`st.ModelConfig{Mode: st.ModelCompare}` checks each full-copy prefix
+against an [independent store](../../boundary_compare.go). The peer
+interns exact typed values. It resumes a copy using `ApplyTracked`,
+audits the declared writes and array touches, and rolls the journal
+back to the preceding value. The search compares the saved successor
+with the ordinary `Resume` result, including available choices and
+check outcomes. Each new prefix gets a fresh ID even on a revisit.
+Storage accounting includes both stores and the prefix-to-peer IDs.
+
+The [tests](../../boundary_compare_test.go) inject nine disagreements,
+including a missing array touch and a rollback that restores the wrong
+field. They also resume from the same prefix concurrently. This mode
+has the same search restrictions as reference mode. Both paths use
+the generated actor code, so a wrong result common to both can still
+pass. Keep comparing the compiled traces with independent Go and model
+runs during migration.
 
 ### Diagnostics and history
 
@@ -398,7 +417,8 @@ a lock.
 
 * Check, Compile and their case variants support capture-free setups
   in the test package accepted by the [typed emitter](results.md#how-many-setups-can-use-typed-snapshots).
-  The default ModelConfig and [reference mode](#reference-mode) work.
+  The default ModelConfig, [reference mode](#reference-mode) and
+  [comparison mode](#comparison-mode) work.
   Other configurations, linear checks and native projection beyond
   [explicit steps](#native-replay) still need integration.
 * The parent narrows each matching `-run` alternative, forwards

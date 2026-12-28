@@ -126,9 +126,10 @@ TestNativeGenericIdentifier. The compiler follows acyclic void helpers
 whose paths all panic, including a terminal deferred call to a
 single-block panic helper. A named scalar constant without methods
 keeps its concrete type. Integer division and remainder by zero
-produce the model's runtime fault in supported actors without defers.
-General unwinding, recovery, panic(nil) and other implicit runtime
-faults remain open.
+preserve their source locations across [deferred cleanup](calls.md#runtime-faults-and-recovery).
+A direct deferred function can discard the panic at actor exit.
+Reading the recovered value, resuming a recovered helper, panic(nil)
+and other implicit runtime faults remain open.
 
 ## Search cost
 

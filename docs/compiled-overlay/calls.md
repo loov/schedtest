@@ -83,8 +83,41 @@ the receive still takes place before the original panic is reported.
 The [limits](../../research_defer_limits_test.go) require immutable
 actor and channel bindings, constant Step and Choose arguments and
 a straight-line body. Conditional registration, a choice count
-read from a result, and an index that can fault with cleanup pending
-still get source diagnostics. General recovery remains open.
+read from a result and division inside the adjustment still get
+source diagnostics.
+
+## Runtime faults and recovery
+
+The [compiler](../../internal/ssac/fault.go) splits a block at a
+potentially failing index, quotient or remainder when cleanup is
+pending. Only the successful path executes the operation. The other
+edge unwinds the registrations in force at that instruction. Lock
+ownership, access masks and live registers follow both edges. Each
+invocation keeps its own cleanup path when the fault can unwind a
+different stack. An empty stack still uses an immediate check.
+
+The [bounds tests](../../research_defer_bounds_test.go) take an address
+through a generic helper and a shortened slice. The failing path keeps
+the index and original slice descriptor across two deferred pauses.
+Restoring each saved state after trying the other indices reproduces
+the original location, index and length. Six of eight schedules fault.
+The [division tests](../../research_defer_divide_test.go) park in a
+receive and then pause again. Nine schedules report division by zero,
+nine report remainder by zero at a different source line and 18
+return an adjusted result. Both tests compare inline and explicit
+frames with the model.
+
+A result-free actor can defer a function whose only action is to
+call `recover()` directly and discard its value. This turns the panic
+exit into an actor return. Earlier defers still run. The [recovery
+test](../../research_recovery_test.go) checks the final atomic store
+after an explicit panic, an index fault, a zero divisor and an ordinary
+return. Only the ordinary return publishes the helper result.
+[RecoveryLoop](../../internal/ssac/testdata/fixed/recoveryloop.txt)
+indexes the same slice before registration and inside a loop. The
+first fault escapes. The second stops the actor after one loop pause.
+The compiler rejects a nested call to recover, a deferred builtin
+and recovery that would need to resume a helper's caller.
 
 ## Callback and element arguments
 
@@ -168,8 +201,8 @@ through a saved pointer.
 source and value for a negative index, a large unsigned index, a
 shortened slice and a scaled choice. Inlining preserves the runtime
 type of a constant index even on an untaken branch. The compiler
-omits checks for proven ranges. An actor index that could fault while
-a defer needs to run still requires unwind support.
+omits checks for proven ranges. DeferredIndex verifies that both
+paths release the mutex, including the [fault path](#runtime-faults-and-recovery).
 
 ## Explicit caller frames
 
@@ -284,7 +317,7 @@ schedules. Both [locate the offending call](../../research_stack_tree_test.go)
 when the second edge keeps the same depth or skips zero.
 
 The [package test](../../research_frame_boundary_test.go) forces
-frames for ten setups and keeps an inline caller of the same
+frames for thirteen setups and keeps an inline caller of the same
 recursive helper. It exercises `RunTest` with both earlier runners
 disabled, compares typed and state ID searches and repeats each
 manual resume from the same saved state.
@@ -752,8 +785,8 @@ builds separate executables for the variants from the same fixtures.
 ```sh
 tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementBoundary|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?SSA$'
 go test -count=1 -run "$tests" .
-go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|DeferredFrames|DeferredReceive|DeferLimits|DeferPanic|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary|DepthAnalysis|DepthAccess|ExitCases|DeepTreeRoots|SilentRoot|PointerDepth|PointerResults|DepthLimits|FrameDepth|GuardedTree|ReturnGuard)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
-go test -count=1 -run '^Test(StackRootsSharedMemory|LocalClosuresShared)$' ./internal/ssac/testdata/structcase
+go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|DeferredFrames|DeferredReceive|DeferredBounds|DeferredDivide|ActorRecovery|RecoveryLoop|DeferLimits|DeferPanic|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary|DepthAnalysis|DepthAccess|ExitCases|DeepTreeRoots|SilentRoot|PointerDepth|PointerResults|DepthLimits|FrameDepth|GuardedTree|ReturnGuard)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
+go test -count=1 -run '^Test(StackRootsSharedMemory|FaultSharedMemory|LocalClosuresShared)$' ./internal/ssac/testdata/structcase
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyFrameAllocs$' .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .
