@@ -15,6 +15,9 @@ func TestFrameBoundary(t *testing.T) {
 			states, steps, runs int
 			words               uintptr
 		}{
+			{"pair", DeferredPair, 61, 61, 16, 0},
+			{"element", DeferredElement, 60, 100, 42, 0},
+			{"receive", DeferredReceive, 15, 23, 9, 0},
 			{"sum", DeepSum, 18, 18, 1, 7},
 			{"tree", DeepTree, 66, 66, 1, 11 + 8/unsafe.Sizeof(int(0))},
 			{"roots", StackTreeRoots, 84, 144, 62, 0},

@@ -20,6 +20,9 @@ func TestStudyFrameBoundary(t *testing.T) {
 	}
 	pkg := studyPackage(t, dir)
 	frames := map[*ssa.Function]*ssa.Function{
+		pkg.Func("DeferredPair"):    pkg.Func("deferredPair"),
+		pkg.Func("DeferredElement"): pkg.Func("deferredElement"),
+		pkg.Func("DeferredReceive"): pkg.Func("receiveResult"),
 		pkg.Func("DeepSum"):         pkg.Func("sumDepth"),
 		pkg.Func("DeepTree"):        pkg.Func("twiceRec"),
 		pkg.Func("StackTreeRoots"):  pkg.Func("treeEnds"),

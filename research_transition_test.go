@@ -52,6 +52,9 @@ func TestStudyFrameAllocs(t *testing.T) {
 		steps        int
 	}{
 		{"FramedCalls", "pick", 36},
+		{"DeferredPair", "deferredPair", 61},
+		{"DeferredElement", "deferredElement", 100},
+		{"DeferredReceive", "receiveResult", 23},
 		{"Recursion", "descend", 75},
 		{"DeepSum", "sumDepth", 18},
 		{"Trees", "twiceRec", 5},

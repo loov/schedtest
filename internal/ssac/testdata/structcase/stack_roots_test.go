@@ -141,6 +141,7 @@ func TestStackRootsSharedMemory(t *testing.T) {
 		{"PointerDepth", PointerDepth, ""},
 		{"PointerResults", PointerResults, ""},
 		{"DeferredPair", DeferredPair, ""},
+		{"DeferredReceive", DeferredReceive, ""},
 		{"DeferredElement", DeferredElement, "returned"},
 		{"ViewCallbacks", ViewCallbacks, "append"},
 	} {
