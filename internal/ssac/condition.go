@@ -2,6 +2,7 @@ package ssac
 
 import (
 	"go/token"
+	"go/types"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -10,7 +11,7 @@ import (
 // actors awaiting notification changes in the condition slot.
 type condition struct {
 	field, mutex int
-	site         *ssa.Alloc
+	site         ssa.Instruction
 }
 
 type condKind uint8
@@ -37,23 +38,53 @@ func newCond(call *ssa.Call) bool {
 	return ok && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "sync" && fn.Object() != nil && fn.Pkg.Pkg.Scope().Lookup("NewCond") == fn.Object()
 }
 
-func (s *setup) initCond(x *ssa.Store, c *condition) {
-	call, ok := x.Val.(*ssa.Call)
-	// One store site can run more than once in a setup loop. Track
-	// the specialized constructor as well as the destination cell.
-	if !ok || !newCond(call) || c.mutex >= 0 || s.condInit[call] {
-		fail(s.root, x, "need one fresh sync.NewCond per setup cell")
-	}
-	box, ok := call.Call.Args[0].(*ssa.MakeInterface)
+// A condition stored by value in a record has no constructor call.
+// Only the setup assignment to sync.Cond.L may select its locker.
+func condLocker(v ssa.Value) bool {
+	addr, ok := v.(*ssa.FieldAddr)
 	if !ok {
-		fail(s.root, call, "need an explicit condition locker")
+		return false
+	}
+	ptr, ok := types.Unalias(addr.X.Type()).(*types.Pointer)
+	if !ok || !syncType(ptr.Elem(), "Cond") {
+		return false
+	}
+	_, path, _ := types.LookupFieldOrMethod(ptr, false, nil, "L")
+	return len(path) == 1 && path[0] == addr.Field
+}
+
+func (s *setup) initCond(x *ssa.Store, c *condition) {
+	locker := x.Val
+	if syncType(s.types[c.field], "Cond") {
+		if !condLocker(x.Addr) || c.mutex >= 0 {
+			fail(s.root, x, "need one locker assignment per condition field")
+		}
+	} else {
+		call, ok := x.Val.(*ssa.Call)
+		// One store site can run more than once in a setup loop. Track
+		// the specialized constructor as well as the destination cell.
+		if !ok || !newCond(call) || c.mutex >= 0 || s.condInit[call] {
+			fail(s.root, x, "need one fresh sync.NewCond per setup cell")
+		}
+		s.condInit[call] = true
+		locker = call.Call.Args[0]
+	}
+	box, ok := locker.(*ssa.MakeInterface)
+	if !ok {
+		fail(s.root, x, "need an explicit condition locker")
 	}
 	id, ok := s.fields[box.X]
 	if !ok || !isMutex(s.types[id]) {
-		fail(s.root, call, "need a setup mutex for sync.NewCond")
+		fail(s.root, x, "need a setup mutex for the condition")
 	}
-	s.condInit[call] = true
 	c.mutex = id
+}
+
+func (p *expansion) condHandle(v ssa.Value, c *condition) {
+	if p.handles == nil {
+		p.handles = map[ssa.Value]*condition{}
+	}
+	p.handles[v] = c
 }
 
 // Bind loads of the immutable receiver during call expansion. A helper

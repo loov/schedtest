@@ -71,8 +71,9 @@ memory scheduling points.
 
 ## Condition variables
 
-Each [condition](../../internal/ssac/condition.go) needs one fresh
-sync.NewCond in setup and a known sync.Mutex. Two conditions can share
+Each [condition](../../internal/ssac/condition.go) needs a known
+`sync.Mutex`. Setup can call `sync.NewCond` or assign the address
+of a mutex to a record field's `Cond.L` once. Two conditions can share
 a mutex. Each has its own set of waiting actor IDs. Wait adds the actor
 and releases the mutex in one step. The actor can resume only after
 notification and once the mutex is free. It reacquires the lock before

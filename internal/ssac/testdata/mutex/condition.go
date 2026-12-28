@@ -167,3 +167,74 @@ func FreshLoop(s *st.Scenario) {
 		s.Go("notify", func(*st.Actor) { c.Signal() })
 	}
 }
+
+type gate struct {
+	mu           sync.Mutex
+	ready, other condition
+	open         bool
+}
+
+func newGate() *gate {
+	g := new(gate)
+	g.ready.L = &g.mu
+	g.other.L = &g.mu
+	return g
+}
+
+func (g *gate) wait() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for !g.open {
+		g.ready.Wait()
+	}
+}
+
+func FieldWait(s *st.Scenario) {
+	g := newGate()
+	s.Group("wait", 2, func(*st.Actor) { g.wait() })
+	s.Go("open", func(*st.Actor) {
+		g.mu.Lock()
+		g.open = true
+		g.ready.Broadcast()
+		g.mu.Unlock()
+	})
+}
+
+func FieldNoise(s *st.Scenario) {
+	g := newGate()
+	s.Go("wait", func(*st.Actor) {
+		g.mu.Lock()
+		if !g.open {
+			g.ready.Wait()
+		}
+		if !g.open {
+			panic("wrong condition")
+		}
+		g.mu.Unlock()
+	})
+	s.Go("noise", func(*st.Actor) { notify(&g.other) })
+	s.Go("open", func(*st.Actor) { g.mu.Lock(); g.open = true; g.ready.Signal(); g.mu.Unlock() })
+}
+
+func UnboundField(s *st.Scenario) {
+	var g gate
+	s.Go("use", func(*st.Actor) { g.ready.Signal() })
+}
+
+func ReboundField(s *st.Scenario) {
+	g := newGate()
+	var mu sync.Mutex
+	g.ready.L = &mu
+	s.Go("use", func(*st.Actor) { g.ready.Signal() })
+}
+
+func AssignFieldInActor(s *st.Scenario) {
+	g := newGate()
+	s.Go("use", func(*st.Actor) { g.ready.L = &g.mu })
+}
+
+func FieldWrongMutex(s *st.Scenario) {
+	g := newGate()
+	var mu sync.Mutex
+	s.Go("wait", func(*st.Actor) { mu.Lock(); g.ready.Wait(); mu.Unlock() })
+}

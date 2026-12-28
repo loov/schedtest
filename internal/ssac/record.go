@@ -34,6 +34,9 @@ func (e *emitter) record(at ssa.Instruction, t types.Type) *record {
 	word := isWaitGroup(t) || isOnce(t) || atomicScalar(t) != nil
 	if isMutex(t) || isRWMutex(t) {
 		e.mutexes[len(e.types)] = true
+	} else if at != nil && syncType(t, "Cond") {
+		id := len(e.types)
+		e.conditions[id] = &condition{field: id, mutex: -1, site: at}
 	} else if st, ok := t.Underlying().(*types.Struct); ok && !word {
 		if n, ok := types.Unalias(t).(*types.Named); ok {
 			if n.Obj().Pkg() != e.root.Pkg.Pkg || e.allowStruct == nil || !e.allowStruct(n) {

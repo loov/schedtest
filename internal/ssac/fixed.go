@@ -431,6 +431,10 @@ func (s *setup) emit(ins ssa.Instruction) {
 		}
 		e.channelInit[x] = false
 	case *ssa.FieldAddr:
+		if id, ok := e.fields[x.X]; ok && e.conditions[id] != nil && condLocker(x) {
+			e.fields[x] = id
+			return
+		}
 		if !e.records.bind(x, e.fields) {
 			fail(fn, x, "unknown setup field owner")
 		}

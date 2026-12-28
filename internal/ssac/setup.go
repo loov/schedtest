@@ -270,8 +270,10 @@ func (s *setup) specialize(at ssa.Instruction) {
 		ins = &c
 		s.channelSites = append(s.channelSites, ins)
 	case *ssa.MakeInterface:
-		call, ok := onlyUser(x).(*ssa.Call)
-		if !ok || !newCond(call) {
+		use := onlyUser(x)
+		call, _ := use.(*ssa.Call)
+		store, _ := use.(*ssa.Store)
+		if !(call != nil && newCond(call) || store != nil && store.Val == x && condLocker(store.Addr)) {
 			fail(s.root, x, "unsupported setup interface")
 		}
 		c := *x
@@ -310,6 +312,12 @@ func (s *setup) specialize(at ssa.Instruction) {
 		}
 		fail(s.root, x, "unknown setup index")
 	case *ssa.FieldAddr:
+		if condLocker(x) {
+			store, ok := onlyUser(x).(*ssa.Store)
+			if !ok || store.Addr != x {
+				fail(s.root, x, "condition locker address must be initialized directly")
+			}
+		}
 		c := *x
 		ins = &c
 	case *ssa.Slice:
@@ -396,6 +404,9 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 			return load
 		}
 		if id, ok := s.fields[load.X]; ok && s.conditions[id] != nil {
+			if syncType(s.types[id], "Cond") {
+				fail(s.root, load, "cannot copy a condition field")
+			}
 			if s.conditions[id].mutex < 0 {
 				fail(s.root, load, "uninitialized condition")
 			}

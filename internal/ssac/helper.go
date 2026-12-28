@@ -106,10 +106,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			return
 		}
 		if id, ok := p.captures[x.X]; ok && x.Op == token.MUL && p.e.conditions[id] != nil {
-			if p.handles == nil {
-				p.handles = map[ssa.Value]*condition{}
-			}
-			p.handles[x] = p.e.conditions[id]
+			p.condHandle(x, p.e.conditions[id])
 			p.elided[p.block]++
 			return
 		}
@@ -141,6 +138,10 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		}
 	case *ssa.FieldAddr:
 		if p.records.bind(x, p.captures) {
+			if id, ok := p.captures[x]; ok && p.e.conditions[id] != nil {
+				delete(p.captures, x)
+				p.condHandle(x, p.e.conditions[id])
+			}
 			p.elided[p.block]++
 			return
 		}
