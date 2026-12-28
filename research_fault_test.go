@@ -14,7 +14,11 @@ import (
 // ownership after the deferred unlock on both paths.
 func checkFaultArms(t *testing.T, dir string, fn *ssa.Function, bad int, locked string) {
 	t.Helper()
-	code := fixedWithModel(t, fn)
+	checkFaultCode(t, dir, fn, fixedWithModel(t, fn), bad, locked)
+}
+
+func checkFaultCode(t *testing.T, dir string, fn *ssa.Function, code []byte, bad int, locked string) {
+	t.Helper()
 	code = fmt.Appendf(code, "const badSSA = %d\nfunc heldSSA(s worldSSA) bool { return %s }\n", bad, locked)
 	body, err := os.ReadFile("internal/ssac/testdata/fixed/faultarms.txt")
 	if err != nil {

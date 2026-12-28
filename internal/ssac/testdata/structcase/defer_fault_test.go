@@ -18,6 +18,7 @@ func TestFaultSharedMemory(t *testing.T) {
 	}{
 		{"Bounds", DeferredBounds, "finish"},
 		{"Divide", DeferredDivide, "last"},
+		{"Callback", CallbackPanic, "held"},
 		{"Recovered", RecoveredResult, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
