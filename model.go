@@ -226,10 +226,12 @@ func InferLanes(s *Scenario, first, count int) {}
 // through aliases. The interpreter discards the contents between steps.
 func Scratch[Elem any](s *Scenario, data []Elem) {}
 
-// Both runs the same setup in two separately selectable subtests.
+// Both runs the same setup in separately selectable native and model
+// subtests. The model subtest runs compiled SSA inside RunTest and
+// uses the interpreter outside it.
 // Use scenarios with the same clock assumptions in both runners.
 func Both(t *testing.T, setup func(*Scenario)) {
 	t.Helper()
 	t.Run("native", func(t *testing.T) { Test(t, setup, Options{}) })
-	t.Run("interpreted", func(t *testing.T) { ModelConfig{}.Check(t, setup, Options{}) })
+	t.Run("model", func(t *testing.T) { ModelConfig{}.Check(t, setup, Options{}) })
 }

@@ -30,11 +30,11 @@ Scenario that setup receives. The interpreted runner treats its
 embedded `*Run` as an opaque handle.
 
 `Check` logs which runner it selects. A [generated plan](schedgen.md)
-registered for a named setup takes precedence. To force interpretation,
-use `schedtest.ModelConfig{}.Check(t, setup, schedtest.Options{})`.
-Use `schedtest.Both(t, setup)` to run the same setup in native and
-interpreted subtests. Compare outcomes across the two runners. Their
-schedules have different steps.
+registered for a named setup takes precedence outside `RunTest`.
+There, `schedtest.ModelConfig{}.Check(t, setup, schedtest.Options{})`
+selects the interpreter. Inside `RunTest`, both calls use compiled SSA.
+Use `schedtest.Both(t, setup)` to compare outcomes in the `native` and
+`model` subtests. Their schedules have different steps.
 
 Setup may capture a `*testing.T` for `Helper`, `Error`, `Errorf`,
 `Fatal` and `Fatalf`. The model preserves nil handles and aliases of the

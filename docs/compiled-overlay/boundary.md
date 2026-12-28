@@ -693,7 +693,7 @@ generated file once all users in the package have moved.
 | --- | --- |
 | `Check` and `CheckCase` | Keep the call inside `RunTest`. [Compiled dispatch](../../check.go) takes precedence over registered plans. |
 | `Compile` and `CompileCase` | Move the call and every use of its returned machine into the callback. A live machine cannot cross the process boundary. |
-| `Both` | Inside the callback the `native` subtest still runs Go. The subtest named `interpreted` calls `ModelConfig.Check`, so it now runs compiled SSA. Run an independent interpreter comparison outside the callback. |
+| `Both` | Change subtest filters and saved test paths from `/interpreted` to `/model`. For example, use `go test -run '^TestCases$/^model$'`. The `native` subtest runs Go. The `model` subtest uses compiled SSA inside the callback and the interpreter outside it. |
 | Generated constructors and `RegisterPlan` | Use `Compile` and register observable conditions with `Scenario.Predicate`. [The race example](../../examples/race/race_test.go) uses `LookupPredicate` to read saved states during search. [The histogram](../../examples/indexed/indexed_test.go) uses a setup helper for a different initial state. |
 | `Replay` and `Plan.Replay` | These still require generated actors. Use `Test` for native exploration or [`ReplayNative`](#native-replay) for supported failures. Neither preserves a plan's step numbers. |
 | `Interpret` | Set this outside the callback for differential tests. The compiled child rejects it. |

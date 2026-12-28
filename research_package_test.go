@@ -149,9 +149,7 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	run("script-initial", "TestScriptInitialPredicate", "default", "", "expected-violation")
 	run("ambiguous-names", "TestAmbiguousNames", "default", "", "expected-rejection")
 	run("unsupported-instruction", "TestUnsupported", "default", "", "expected-rejection")
-	// Both calls its model subtest "interpreted". In this binary
-	// ModelConfig.Check uses the compiled registration there too.
-	run("case-limits", "TestCases/interpreted", "default", "Limit=2,3,1 n=2", "expected-violation")
+	run("case-limits", "TestCases/model", "default", "Limit=2,3,1 n=2", "expected-violation")
 	run("setup-aliases", "TestSetupAliases", "default", "Value=1", "expected-violation")
 	run("atomic", "TestAtomic", "default,Verify,Reduction=DPOR", "", "pass")
 	run("wrapped-resume", "TestWrappedResume", "default,Reduction=PartialOrder", "", "pass")
@@ -189,7 +187,7 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	run("plain-actors", "TestPlainActors", "default,Verify", "", "pass")
 	run("announced-writer", "TestAnnouncedWriter", "default", "", "pass")
 	run("uncontended-write-lock", "TestUncontendedWriteLock", "default", "", "pass")
-	run("signal-in-setup", "TestSignalInSetup/interpreted", "default", "", "pass")
+	run("signal-in-setup", "TestSignalInSetup/model", "default", "", "pass")
 	run("signal-and-broadcast", "TestSignalAndBroadcast", "default", "", "pass")
 	run("waiter-sets", "TestWaiterSets", "default,Verify,Reduction=DPOR|PartialOrder", "", "pass")
 	run("wait-reason", "TestWaitReason", "default", "counter=2", "expected-violation")

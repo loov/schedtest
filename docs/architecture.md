@@ -22,7 +22,8 @@ own bounds and reductions. State IDs belong to one machine.
 
 Use `Test` for native execution with explicit scheduling points. Its
 error-returning counterpart is the package function `Explore`. Use
-`Both` to run a scenario in separate native and interpreted subtests.
+`Both` to run a scenario in separate `native` and `model` subtests.
+The model uses compiled SSA inside `RunTest` and the interpreter outside it.
 
 ## Execution
 
