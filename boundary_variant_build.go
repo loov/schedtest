@@ -22,6 +22,7 @@ type variantBuild struct {
 	err    error
 	sites  map[token.Position]*ssa.Function
 	inputs map[*token.File][]byte
+	lines  map[string][]string
 }
 
 func loadVariant(meta gosource.Package, paths []string, source sourceVariant, inputs map[*token.File][]byte) *variantBuild {
@@ -35,6 +36,7 @@ func loadVariant(meta gosource.Package, paths []string, source sourceVariant, in
 	if v.err != nil {
 		return v
 	}
+	v.lines = overlayLines(meta.Dir, source.config.Overlay)
 	v.sites = make(map[token.Position]*ssa.Function)
 	visitScenarios(v.pkg, func(fn *ssa.Function) {
 		pos := fn.Prog.Fset.PositionFor(fn.Pos(), false)
@@ -216,6 +218,9 @@ func (v *variantBuild) machine(host *ssa.Function) (src []byte, unchanged bool, 
 			call.Call.Value = a.replacements[target]
 		}
 	}
+	// Replay sites embed source text at emission time. Share the
+	// selected lines across all the setups in this variant.
+	a.overlay = v.lines
 	src, err = emitFixed(fn, &a)
 	return src, false, err
 }

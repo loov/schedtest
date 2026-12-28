@@ -143,12 +143,7 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 	}
 	a.historyTypes = history
 	a.input = reflect.ValueOf(input)
-	if len(cfg.Overlay) > 0 {
-		a.overlay = make(map[string][]string, len(cfg.Overlay))
-		for name, src := range cfg.Overlay {
-			a.overlay[overlayPath(overlayDir, name)] = strings.Split(string(src), "\n")
-		}
-	}
+	a.overlay = overlayLines(overlayDir, cfg.Overlay)
 	machine = build(root, cfg.Mode, a, terminal)
 	if check != nil {
 		err = check(cfg, scenario, input, len(history) != 0, func(shared bool) Machine[ModelState] {
@@ -161,6 +156,17 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 		})
 	}
 	return machine, err
+}
+
+func overlayLines(dir string, overlay map[string][]byte) map[string][]string {
+	if len(overlay) == 0 {
+		return nil
+	}
+	lines := make(map[string][]string, len(overlay))
+	for name, src := range overlay {
+		lines[overlayPath(dir, name)] = strings.Split(string(src), "\n")
+	}
+	return lines
 }
 
 func checkSetupForm(fn *runtime.Func) error {

@@ -23,9 +23,6 @@ import (
 // gets from the caller. The second binary has only the observed sites
 // and variants and traps every call to the old runners.
 func TestStudyDeclaredPackage(t *testing.T) {
-	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
-		t.Skip("set SCHEDTEST_STUDY_PACKAGE to build the modeltest variants")
-	}
 	names := strings.Fields(`
  TestReplacement TestReplacementReceiver TestNativeReplacementMismatch
  TestReplayNativePanicOrigin TestReplayNativeRunsOnce TestReplayNativeRefusesInterpretedConditions
@@ -37,6 +34,29 @@ func TestStudyDeclaredPackage(t *testing.T) {
  TestFormatReplacedErrno TestFormatJoinedErrno TestGlobalReplaced TestGenericPoolFactory
  TestSentinelTypes TestSentinelNames TestReplacedOperation
  `)
+	studyDeclared(t, names)
+}
+
+// The reference tests for shifted declarations require rejection even
+// when a named setup moves intact. TestMoved exercises the compiled
+// binding contract for that case separately.
+func TestStudyDeclaredOverlays(t *testing.T) {
+	studyDeclared(t, strings.Fields(`
+ TestModelMisuseMutation TestCaseOverlayLayout TestHistoryOverlayLayout
+ TestEnsuresGuardedElsewhere TestEnsuresPlainRead TestContractWithoutEffect TestSnapshotStates
+ TestContractLoadErrors TestAssertLoadErrors TestOldLoadErrors TestEnsuresGuardedField
+ TestDirectiveNames TestDirectiveText TestInvariantReceiver TestContractLineDirective
+ TestEnsuresGuardedForms TestAssertUnreachable TestSentinelFailureText TestErrnoIs
+ TestSentinelPanicText TestGlobalSentinel TestImportedMethod TestTypeInvariantLoadErrors
+ TestAliasReceiver TestOverlayNotLoaded TestOverlaySourceLine TestLockerLoads
+ TestLockOrderLoadErrors TestLockOrderClasses TestConflictingMethodDirectives
+ `))
+}
+
+func studyDeclared(t *testing.T, names []string) {
+	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
+		t.Skip("set SCHEDTEST_STUDY_PACKAGE to build the modeltest variants")
+	}
 	const dir = "internal/modeltest"
 	pattern := "^(" + strings.Join(names, "|") + ")$"
 	tmp := t.TempDir()

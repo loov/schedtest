@@ -235,7 +235,14 @@ func TestEditedLiteral(t *testing.T) {
 	}
 	st.RunTestWithVariants(t, configs, func(t *testing.T) {
 		for _, cfg := range configs[:2] {
-			if got := cfg.Check(t, checkedLiteral(), st.Options{}); got.Runs != 4 {
+			m, err := cfg.Compile(checkedLiteral())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if site := m.Site(m.Initial, 0); !strings.Contains(site, "positive(3 + 1)") {
+				t.Fatal(site)
+			}
+			if got := m.Search(t, st.Options{}); got.Runs != 4 {
 				t.Fatal(got)
 			}
 		}
