@@ -7,145 +7,173 @@ import (
 	"github.com/loov/schedtest"
 )
 
-// TestGeneratedCaller checks that the generated recount reaches both shelf
-// counts.
-func TestGeneratedCaller(t *testing.T) {
-	var outcomes [2]bool
-	stats := schedtest.Search(t, func(r *schedtest.Run) {
-		var w Stock
-		r.Go(func(a *schedtest.Actor) {
-			var f recountFrame
-			f.Run(a, &w)
-			if f.PC < 0 {
-				outcomes[w.OnHand] = true
-			}
-		})
-		r.State = func(s *schedtest.State) { s.Add("stock", w) }
-	}, schedtest.Options{})
-	if stats.Steps != 4 || !outcomes[0] || !outcomes[1] {
-		t.Fatal(stats, outcomes)
+type machine = schedtest.Machine[schedtest.ModelState]
+
+func compile(t testing.TB, setup func(*schedtest.Scenario)) machine {
+	t.Helper()
+	m, err := schedtest.Compile(setup)
+	if err != nil {
+		t.Fatal(err)
 	}
+	return m
 }
 
-// TestResume checks that a copied frame preserves the chosen count and pauses
-// at inspection before updating stock.
-func TestResume(t *testing.T) {
-	var f recountFrame
+func predicate(t *testing.T, m machine, name string) func(schedtest.ModelState) bool {
+	t.Helper()
+	holds, ok := schedtest.LookupPredicate(m, name)
+	if !ok {
+		t.Fatal("missing predicate", name)
+	}
+	return holds
+}
+
+func recount(s *schedtest.Scenario) {
 	var w Stock
-	if label, n := f.Offer(); label != "count" || n != 2 {
-		t.Fatal(label, n)
-	}
-	f.Resume(&w, 1)
-	if label, n := f.Offer(); label != "inspect" || n != 1 {
-		t.Fatal(label, n)
-	}
-	if w.OnHand != 0 {
-		t.Fatal("ran past inspect")
-	}
-	clone := f
-	clone.Resume(&w, 0)
-	if w.OnHand != 1 || f.PC == clone.PC {
-		t.Fatal(w, f, clone)
-	}
+	s.Go("recount", func(a *schedtest.Actor) { Recount(a, &w) })
+	s.Predicate("one", func() bool { return w.OnHand == 1 })
 }
 
-// state holds the shared stock and the two return handlers' suspended frames.
-type state struct {
-	world  Stock
-	actors [2]returnItemFrame
-}
-
-// stockMachine pairs two independent return handlers with one stock record.
-func stockMachine() schedtest.Machine[state] {
-	return schedtest.Machine[state]{
-		Actors: 2,
-		Offer:  func(s state, i int) (string, int) { return s.actors[i].Offer() },
-		Resume: func(s state, c schedtest.Choice) state {
-			s.actors[c.Actor].Resume(&s.world, c.Variant)
-			return s
-		},
-	}
-}
-
-// TestBothSearches compares replay and copied paths, including the schedule
-// that loses a return.
-func TestBothSearches(t *testing.T) {
-	var paths, resumed [][]schedtest.Choice
-	var outcomes [3]bool
-	replay := schedtest.Search(t, func(r *schedtest.Run) {
-		var s state
-		for i := range s.actors {
-			r.Go(func(a *schedtest.Actor) { s.actors[i].Run(a, &s.world) })
-		}
-		r.State = func(h *schedtest.State) { h.Add("stock", s.world) }
-	}, schedtest.Options{Trace: func(p []schedtest.Choice) { paths = append(paths, p) }})
-	machine := stockMachine()
-	machine.Check = func(s state) error {
-		if s.world.Returns == 2 {
-			outcomes[s.world.OnHand] = true
-		}
-		return nil
-	}
-	copied := machine.Search(t, schedtest.Options{Trace: func(p []schedtest.Choice) { resumed = append(resumed, p) }})
-	t.Logf("replay %+v, resume %+v", replay, copied)
-	if !reflect.DeepEqual(paths, resumed) || replay.States != copied.States || copied.Steps >= replay.Steps || !outcomes[1] || !outcomes[2] {
-		t.Fatal(paths, resumed, outcomes)
-	}
-}
-
-// BenchmarkResume measures the cost of exploring two returns with resumable
-// frames.
-func BenchmarkResume(b *testing.B) {
-	m := stockMachine()
-	b.ReportAllocs()
-	for b.Loop() {
-		m.Search(b, schedtest.Options{})
-	}
-}
-
-// TestNativeEquivalence compares generated and original handlers on every
-// schedule, with pruning disabled.
-func TestNativeEquivalence(t *testing.T) {
-	// observation pairs a schedule with the stock after each step.
-	type observation struct {
-		Path   []schedtest.Choice
-		Values []Stock
-	}
-	explore := func(generated bool) []observation {
-		var observations []observation
-		var values []Stock
-		schedtest.Search(t, func(r *schedtest.Run) {
-			values = nil
-			w := new(Stock)
-			if generated {
-				r.Go(func(a *schedtest.Actor) { new(recountFrame).Run(a, w) })
-				r.Go(func(a *schedtest.Actor) { new(returnItemFrame).Run(a, w) })
-			} else {
-				r.Go(func(a *schedtest.Actor) { Recount(a, w) })
-				r.Go(func(a *schedtest.Actor) { ReturnItem(a, w) })
+// TestResume checks that the chosen count survives inspection and a
+// write through one continuation leaves the other snapshots unchanged.
+func TestResume(t *testing.T) {
+	schedtest.RunTest(t, func(t *testing.T) {
+		m := compile(t, recount)
+		one := predicate(t, m, "one")
+		step := func(id schedtest.ModelState, label string, n, choice int) schedtest.ModelState {
+			t.Helper()
+			if got, count := m.Offer(id, 0); got != label || count != n {
+				t.Fatalf("got %q/%d, want %q/%d", got, count, label, n)
 			}
-			r.Check = func() error { values = append(values, *w); return nil }
-		}, schedtest.Options{Trace: func(path []schedtest.Choice) {
-			observations = append(observations, observation{path, values})
-		}})
-		return observations
-	}
-	want, got := explore(false), explore(true)
-	if len(want) != 20 || !reflect.DeepEqual(got, want) {
-		t.Fatalf("native %v, generated %v", want, got)
-	}
+			return m.Resume(id, schedtest.Choice{Label: label, Variant: choice})
+		}
+		start := step(m.Initial, "recount", 1, 0)
+		zero := step(start, "count", 2, 0)
+		next := step(start, "count", 2, 1)
+		saved := step(next, "inspect", 1, 0)
+		if !one(saved) || one(next) || one(step(zero, "inspect", 1, 0)) || step(next, "inspect", 1, 0) != saved {
+			t.Fatal("recount wrote before inspection or lost its saved value")
+		}
+		if _, n := m.Offer(saved, 0); n != 0 {
+			t.Fatal("completed recount can still run")
+		}
+	})
 }
 
-// TestCanceledRecount ends the schedule after choosing one item but
-// before inspection authorizes the write.
-func TestCanceledRecount(t *testing.T) {
-	for _, run := range []func(*schedtest.Actor, *Stock){Recount, new(recountFrame).Run} {
-		var w Stock
-		schedtest.Search(t, func(r *schedtest.Run) {
-			r.Go(func(a *schedtest.Actor) { run(a, &w) })
-		}, schedtest.Options{Schedule: "0.1"})
-		if w.OnHand != 0 {
-			t.Errorf("recount wrote %d during cancellation", w.OnHand)
+// TestBothSearches compares the complete schedules of the Go actors
+// with the compiled search. Two sets of four steps interleave 70 ways.
+func TestBothSearches(t *testing.T) {
+	schedtest.RunTest(t, func(t *testing.T) {
+		var native, compiled [][]schedtest.Choice
+		replay := schedtest.Test(t, Returns, schedtest.Options{Exhaustive: true, Trace: func(p []schedtest.Choice) { native = append(native, p) }})
+		m := compile(t, Returns)
+		lost := predicate(t, m, "lost return")
+		both := predicate(t, m, "both recorded")
+		var outcomes [2]bool
+		m.Terminal = func(id schedtest.ModelState) error {
+			outcomes[0] = outcomes[0] || lost(id)
+			outcomes[1] = outcomes[1] || both(id)
+			return nil
 		}
-	}
+		copied := m.Search(t, schedtest.Options{Exhaustive: true, Trace: func(p []schedtest.Choice) { compiled = append(compiled, p) }})
+		if len(native) != 70 || !reflect.DeepEqual(native, compiled) || copied.Steps >= replay.Steps || outcomes != [2]bool{true, true} {
+			t.Fatal(replay, copied, outcomes, len(native), len(compiled))
+		}
+		want := m.Search(t, schedtest.Options{})
+		if got := m.Search(t, schedtest.Options{Compact: true, Audit: true}); got != want {
+			t.Fatal(got, want)
+		}
+	})
+}
+
+func BenchmarkResume(b *testing.B) {
+	schedtest.RunBenchmark(b, func(b *testing.B) {
+		m := compile(b, Returns)
+		b.ReportAllocs()
+		for b.Loop() {
+			m.Search(b, schedtest.Options{})
+		}
+	})
+}
+
+// TestNativeEquivalence compares the stock after every step on every
+// interleaving of a recount with a return, for both shelf counts.
+func TestNativeEquivalence(t *testing.T) {
+	schedtest.RunTest(t, func(t *testing.T) {
+		type observation struct {
+			path   []schedtest.Choice
+			values []Stock
+		}
+		var native, compiled []observation
+		var values []Stock
+		schedtest.Test(t, func(s *schedtest.Scenario) {
+			var w Stock
+			values = nil
+			s.Go("recount", func(a *schedtest.Actor) { Recount(a, &w) })
+			s.Go("return", func(a *schedtest.Actor) { ReturnItem(a, &w) })
+			s.Check = func() error { values = append(values, w); return nil }
+		}, schedtest.Options{Exhaustive: true, Trace: func(path []schedtest.Choice) {
+			native = append(native, observation{path, values})
+		}})
+		m := compile(t, func(s *schedtest.Scenario) {
+			var w Stock
+			s.Go("recount", func(a *schedtest.Actor) { Recount(a, &w) })
+			s.Go("return", func(a *schedtest.Actor) { ReturnItem(a, &w) })
+			s.Invariant(func() bool { return w.OnHand >= 0 && w.OnHand <= 2 && w.Returns >= 0 && w.Returns <= 1 })
+			s.Predicate("one", func() bool { return w.OnHand == 1 })
+			s.Predicate("two", func() bool { return w.OnHand == 2 })
+			s.Predicate("returned", func() bool { return w.Returns == 1 })
+		})
+		one, two, returned := predicate(t, m, "one"), predicate(t, m, "two"), predicate(t, m, "returned")
+		m.Search(t, schedtest.Options{Exhaustive: true, Trace: func(path []schedtest.Choice) {
+			id := m.Initial
+			var values []Stock
+			for _, c := range path {
+				id = m.Resume(id, c)
+				var w Stock
+				if one(id) {
+					w.OnHand = 1
+				} else if two(id) {
+					w.OnHand = 2
+				}
+				if returned(id) {
+					w.Returns = 1
+				}
+				values = append(values, w)
+			}
+			compiled = append(compiled, observation{path, values})
+		}})
+		if len(native) != 70 || len(native) != len(compiled) {
+			t.Fatal(len(native), len(compiled))
+		}
+		for i, want := range native {
+			if !reflect.DeepEqual(want, compiled[i]) {
+				t.Fatalf("native %v, compiled %v", want, compiled[i])
+			}
+		}
+	})
+}
+
+// TestCanceledRecount stops after choosing one item but before inspection.
+func TestCanceledRecount(t *testing.T) {
+	schedtest.RunTest(t, func(t *testing.T) {
+		var w Stock
+		opts := schedtest.Options{Schedule: "0,0.1"}
+		schedtest.Test(t, func(s *schedtest.Scenario) {
+			s.Go("recount", func(a *schedtest.Actor) { Recount(a, &w) })
+		}, opts)
+		if w.OnHand != 0 {
+			t.Fatal(w)
+		}
+		m := compile(t, recount)
+		one := predicate(t, m, "one")
+		m.Check = func(id schedtest.ModelState) error {
+			if one(id) {
+				return schedtest.Violation("early write")
+			}
+			return nil
+		}
+		if stats := m.Search(t, opts); stats.Complete || stats.Steps != 2 {
+			t.Fatal(stats)
+		}
+	})
 }

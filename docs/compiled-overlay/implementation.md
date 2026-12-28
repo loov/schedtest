@@ -426,8 +426,9 @@ when fine-grained scheduling is disabled.
    [race](../../examples/race/race_test.go) and [indexed](../../examples/indexed/indexed_test.go)
    tests and benchmarks now run compiled searches without generated
    files. [Historical comparisons](../../research_baseline_test.go)
-   load their saved plans only in test overlays. Port
-   `counter` and `ledger` for standalone actors and atomic methods.
+   load their saved plans only in test overlays. The [warehouse](../../examples/counter/counter_test.go)
+   compares the stock after every native and compiled step on all
+   70 recount schedules, including actor entry. Port `ledger` for atomic methods.
    Use `barrier`, `signal` and `mailbox` for method groups, custom
    initialization, observers, native wrappers and timed starts.
    The `selectcase` tests now check model schedules for handoff,

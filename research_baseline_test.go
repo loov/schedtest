@@ -19,6 +19,25 @@ func TestStudyChannelOutcomes(t *testing.T) {
 	}
 }
 
+// Keep the old standalone frame API under test while the warehouse
+// example compares the original handlers with compiled scenarios.
+func TestStudyCounterFrames(t *testing.T) {
+	const dir = "examples/counter"
+	files := map[string]string{}
+	addExamplePlan(t, dir, files)
+	dest, err := filepath.Abs(filepath.Join(dir, "counter_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames, err := filepath.Abs("internal/ssac/testdata/baseline/counter_frames.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files[dest] = frames
+	bin := studyBuild(t, dir, []byte("package counter\n"), files)
+	t.Log(studyRun(t, dir, bin, "-test.v"))
+}
+
 func studyBaseline(t *testing.T, dir, name string) {
 	t.Run(name, func(t *testing.T) {
 		code, err := studyFixed(studyPackage(t, dir).Func(name))

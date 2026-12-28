@@ -292,7 +292,7 @@ Both engines use `plan.Initial`, `plan.Check`, `plan.CheckTransition`,
 mutexes, empty waiter sets and pending timers. Include the history used
 by checks in the state.
 
-The [warehouse test](../examples/counter/counter_test.go) also shows how to
+The [saved warehouse test](../internal/ssac/testdata/baseline/counter_frames.txt) shows how to
 build a `Machine` by hand. `Offer` reports a label and variant count.
 `Resume` applies a choice and stops at the next scheduling point. The
 zero frame starts at the first step. A completed frame has PC `-1`.
