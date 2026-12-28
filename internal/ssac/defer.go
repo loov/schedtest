@@ -1,6 +1,7 @@
 package ssac
 
 import (
+	"go/types"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -31,6 +32,36 @@ func terminalPanic(d *ssa.Defer) bool {
 	_, run := tail[0].(*ssa.RunDefers)
 	_, ret := tail[1].(*ssa.Return)
 	return run && ret
+}
+
+// A deferred function that does nothing except directly call recover
+// can turn an escaping panic into an ordinary actor return. A helper
+// would instead have to resume its caller with the recovered results.
+func (b *body) actorRecovery(d *ssa.Defer) bool {
+	if b.end == 0 || b.scope[d] != nil || d.Parent() != b.fn || !emptyRecovery(b.fn) {
+		return false
+	}
+	fn, ok := d.Call.Value.(*ssa.Function)
+	if !ok || len(d.Call.Args) != 0 || len(fn.FreeVars) != 0 || len(fn.Blocks) != 1 {
+		return false
+	}
+	called := false
+	for _, ins := range fn.Blocks[0].Instrs {
+		switch x := ins.(type) {
+		case *ssa.DebugRef:
+		case *ssa.Call:
+			f, ok := x.Call.Value.(*ssa.Builtin)
+			if called || !ok || f.Object() != types.Universe.Lookup("recover") {
+				return false
+			}
+			called = true
+		case *ssa.Return:
+			return called && len(x.Results) == 0
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // Expand direct defers before liveness. A deferred store can park, so
@@ -91,8 +122,8 @@ func (e *emitter) expandDefers(b *body) {
 			}
 			switch x := ins.(type) {
 			case *ssa.Defer:
-				if b.unwind[x] == nil && b.mutex[x] == nil && b.atomic[x] == nil && b.wait[x] == nil && b.builtins[x] == nil {
-					fail(b.fn, x, "need a deferred unlock, Done, close or atomic store")
+				if b.unwind[x] == nil && b.mutex[x] == nil && b.atomic[x] == nil && b.wait[x] == nil && b.builtins[x] == nil && !b.actorRecovery(x) {
+					fail(b.fn, x, "unsupported deferred call")
 				}
 				stack = append(stack, x)
 				continue
@@ -100,6 +131,7 @@ func (e *emitter) expandDefers(b *body) {
 				// A helper return pops just its own registrations.
 				// A panic unwinds all pending calls.
 				_, panicking := ins.(*ssa.Panic)
+				recovered := false
 				for len(stack) > 0 {
 					d := stack[len(stack)-1]
 					if !panicking && b.scope[d] != b.scope[ins] {
@@ -110,6 +142,10 @@ func (e *emitter) expandDefers(b *body) {
 						fail(b.fn, d, "defer expansion exceeds budget")
 					}
 					budget--
+					if b.actorRecovery(d) {
+						recovered = true
+						continue
+					}
 					if result := b.unwind[d]; result != nil {
 						// RunDefers already emitted the return adjustments.
 						// A panic must still run their scheduling operations.
@@ -132,6 +168,9 @@ func (e *emitter) expandDefers(b *body) {
 				}
 				if !panicking {
 					continue
+				}
+				if recovered {
+					ins = &ssa.Return{}
 				}
 			case *ssa.Return:
 				if len(stack) != 0 {

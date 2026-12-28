@@ -168,3 +168,28 @@ func DivideDefer(s *st.Scenario) {
 		_ = 1 % a.Choose("divisor", 2)
 	})
 }
+
+func consume() { recover() }
+
+func NestedRecover(s *st.Scenario) {
+	s.Go("run", func(*st.Actor) {
+		defer func() { consume() }()
+		panic(1)
+	})
+}
+func RecoverBuiltin(s *st.Scenario) {
+	s.Go("run", func(*st.Actor) {
+		defer recover()
+		panic(1)
+	})
+}
+func catchInHelper() {
+	defer consume()
+	panic(1)
+}
+func HelperRecover(s *st.Scenario) {
+	s.Go("run", func(a *st.Actor) {
+		catchInHelper()
+		a.Step("continue")
+	})
+}

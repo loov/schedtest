@@ -15,7 +15,6 @@ func (e *emitter) planFaults(b *body) {
 			if b.end == 0 || b.within(x.Index, e.minLength(b, x.X, &budget)) {
 				continue
 			}
-			e.printf = true
 		case *ssa.BinOp:
 			if !mayDivideByZero(x) {
 				continue
@@ -30,7 +29,6 @@ func (e *emitter) planFaults(b *body) {
 			b.guards = make(map[ssa.Instruction]bool)
 		}
 		b.guards[ins] = true
-		e.panics = true
 	}
 }
 

@@ -225,7 +225,6 @@ func (e *emitter) planPanics(b *body) {
 			b.recordPanic(p, box.X)
 			b.omit[box] = true
 		}
-		e.panics, e.printf = true, true
 	}
 }
 
