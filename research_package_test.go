@@ -56,6 +56,8 @@ func TestStudyFixedPackage(t *testing.T) {
 	run("select-variants", "TestSelectVariants", "default", "variants=0,1", "expected-violation")
 	run("deferred-close", "TestDeferredClose", "default", "", "pass")
 	run("recover", "TestRecover", "default", "", "pass")
+	run("recover-value", "TestRecoverValue", "default", "", "pass")
+	run("recover-repanic", "TestRecoverRepanic", "default", "", "pass")
 	run("recover-after-park", "TestRecoverAfterPark", "default", "", "pass")
 	run("unrecovered-runtime-error", "TestUnrecoveredRuntimeError", "default", "", "expected-violation")
 	run("nonblocking-select", "TestNonblockingSelect", "default", "", "pass")
