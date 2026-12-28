@@ -46,3 +46,9 @@ func WriteResponse(s *st.Scenario) {
 	s.LeadsTo("write", always, func() bool { x++; return true })
 	s.Go("change", func(a *st.Actor) { x++ })
 }
+
+func WriteArray(s *st.Scenario) {
+	var values [2]int
+	s.Predicate("array", func() bool { values[0]++; return true })
+	s.Go("change", func(a *st.Actor) { values[1]++ })
+}

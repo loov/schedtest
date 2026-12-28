@@ -1170,6 +1170,12 @@ func (e *emitter) lower(b *body) {
 				}
 			case *ssa.Store:
 				if !actor {
+					// A script may never evaluate this predicate or
+					// take the branch that writes to the captured cell.
+					if id, ok := b.captures[x.Addr]; b.predicate && ok && scalar(e.types[id]) {
+						e.line("st.SSAReadOnlyWrite(%q)", site(fn, x.Pos()))
+						continue
+					}
 					fail(fn, x, "write in invariant")
 				}
 				if r := b.views[x.Addr]; r != nil {

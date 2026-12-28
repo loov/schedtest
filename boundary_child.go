@@ -171,6 +171,10 @@ func lookupCompiled(setup any, shared bool) (compiledSite, error) {
 	return site, nil
 }
 
+func SSAReadOnlyWrite(site string) {
+	panic(misuse(site + ": invariant changed shared state"))
+}
+
 const SSAMaxText = maxText
 
 // SSAChoiceCount checks the argument before the actor parks. An

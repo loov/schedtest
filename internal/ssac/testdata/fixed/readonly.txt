@@ -1,0 +1,15 @@
+package modeltest
+
+import (
+	"strings"
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+func TestCompiled(t *testing.T) {
+	m := machineSSA()
+	if _, err := m.Explore(st.Options{}); err == nil || !strings.Contains(err.Error(), "changed shared state") {
+		t.Fatal(err)
+	}
+}
