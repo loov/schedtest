@@ -8,8 +8,10 @@ import (
 // A function that a library returns may call something that the check does
 // not see, unless the table says otherwise. Each one needs a decision.
 func TestLibraryResults(t *testing.T) {
-	// Locked unlocks its first argument, so it has to count as unknown.
-	unknown := map[string]bool{"github.com/loov/schedtest.Locked": true}
+	unknown := map[string]bool{
+		"github.com/loov/schedtest.Locked":          true, // unlocks its first argument
+		"github.com/loov/schedtest.LookupPredicate": true, // calls a user-supplied predicate
+	}
 	for path, lib := range libraries {
 		if path == "" {
 			continue
