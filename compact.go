@@ -118,6 +118,26 @@ func (j *Journal) update(i int) {
 	}
 }
 
+// updateStep refreshes the declared shared writes and the actor's frame.
+func (j *Journal) updateStep(a Access, c Choice, fields int) {
+	if a.Unknown || a.Probe {
+		for i := range fields {
+			j.update(i)
+		}
+	} else {
+		for mask := a.Write; mask != 0; mask &= mask - 1 {
+			j.update(bits.TrailingZeros64(mask))
+		}
+		// A mask cannot name these parts.
+		for i := 64; i < fields; i++ {
+			j.update(i)
+		}
+	}
+	if c.Actor >= 0 {
+		j.update(fields + c.Actor)
+	}
+}
+
 // rollback restores component values and the running hash to the given undo
 // position.
 func (j *Journal) rollback(mark int, hash uint64) {
@@ -296,22 +316,7 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 					return false, err
 				}
 			}
-			if a.Unknown || a.Probe {
-				for i := range fields {
-					j.update(i)
-				}
-			} else {
-				for mask := a.Write; mask != 0; mask &= mask - 1 {
-					j.update(bits.TrailingZeros64(mask))
-				}
-				// A mask cannot name these parts.
-				for i := 64; i < fields; i++ {
-					j.update(i)
-				}
-			}
-			if c.Actor >= 0 {
-				j.update(fields + id)
-			}
+			j.updateStep(a, c, fields)
 			if before != nil {
 				if err := j.audit(); err != nil {
 					return false, x.planBug("%v", err)
