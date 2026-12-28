@@ -70,9 +70,9 @@ func thousands(n int) string {
 	return s
 }
 
-// TestConfiguredReplay checks that replay follows the configured choices in
+// TestPlanConfiguredReplay checks that replay follows the configured choices in
 // order.
-func TestConfiguredReplay(t *testing.T) {
+func TestPlanConfiguredReplay(t *testing.T) {
 	p := newPageHits()
 	p.Initial.World.hits = 8
 	var got []pageHitsState

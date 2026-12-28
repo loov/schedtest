@@ -354,7 +354,12 @@ func TestStudyGeneral(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := studyBuild(t, dir, src, over)
-	t.Log(studyRun(t, dir, bin, "-test.run=^Test(Generated|ConfiguredReplay|RegisteredCheck|RegisteredReplay)$", "-test.v"))
+	names := []string{"TestGenerated", "TestPlanConfiguredReplay", "TestRegisteredCheck", "TestRegisteredReplay"}
+	pattern := "^(" + strings.Join(names, "|") + ")$"
+	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin, "-test.v=test2json", "-test.run="+pattern)
+	if result, log := studyTestResult(cmd, dir, names...); result != "pass" {
+		t.Fatalf("%s: %s", result, log)
+	}
 }
 
 // A first build enumerates the layouts the corpus driver requests,
