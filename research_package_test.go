@@ -99,6 +99,14 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 		t.Fatal(err)
 	}
 	t.Logf("%d bytes", info.Size())
+	// Keep an opt-in copy for running unselected tests against the exact
+	// same registrations. Link only to a new name and leave existing
+	// results alone. A path under the Go test temp directory works.
+	if saved := os.Getenv("SCHEDTEST_STUDY_PACKAGE_BINARY"); saved != "" {
+		if err := os.Link(bin, saved); err != nil {
+			t.Fatal(err)
+		}
+	}
 	run := studySelections(t, dir, bin, pkg, &results)
 	studyComparisons(run)
 	run("setup-forms", "TestSetupForms", "default", "", "expected-rejection")

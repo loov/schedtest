@@ -223,7 +223,7 @@ func TestStudyFrameCoverage(t *testing.T) {
 	names := []string{
 		"TestWaitGraph", "TestConditionWaitGraph", "TestWakeHistory", "TestChannelAfterCondHistory",
 		"TestGoBehavior", "TestLitmus", "TestLaneKept", "TestInferLanes", "TestIndependentEntry", "TestEntryDependency",
-		"TestLaneReadConflict", "TestNativeProjection", "TestInferredReductions", "TestPartialAllocationOrder",
+		"TestLaneReadConflict", "TestNativeProjection", "TestNativeImplicitChoice", "TestInferredReductions", "TestPartialAllocationOrder",
 		"TestIndependentSlots", "TestSymmetryStorage", "TestRecordedCalls", "TestMPSCrsMC", "TestModelBudgets",
 		"TestCompositeMapKeys", "TestClosureRelocation", "TestAddressMapOrder", "TestDynamicMapKeys",
 		"TestSyncMapRangeUpdates", "TestTimerReachability", "TestRecursiveOnceWait", "TestRecoverInInterfaceMethod",
