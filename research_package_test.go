@@ -158,6 +158,7 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	run("entry", "TestEntry", "default,Reduction=Entry,Verify=true|false", "", "pass")
 	run("entry-conflict", "TestEntryConflict", "default,Reduction=Entry,Storage", "", "expected-violation")
 	run("entry-clock", "TestEntryClock", "default,Reduction=Entry,Verify=true", "", "expected-violation")
+	run("time-zero", "TestGoBehavior/zero_Time_is_long_ago", "default", "", "pass")
 	run("time-near-zero", "TestGoBehavior/time_near_the_zero_Time", "default", "", "pass")
 	run("time-around-now", "TestGoBehavior/time_arithmetic_around_now", "default", "", "pass")
 	run("time-limit", "TestGoBehavior/time_too_far_from_the_zero_Time", "default", "", "model-limit")

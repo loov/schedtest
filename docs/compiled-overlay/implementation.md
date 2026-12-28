@@ -2,7 +2,7 @@
 
 **The compiled backend builds [225 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
 and 22 case setups at `5692bef7`.** The [guarded package](boundary.md#progress-coverage-and-scripts)
-passes 126 selections with both legacy runners disabled. The
+passes 127 selections with both legacy runners disabled. The
 [selectcase example](../../examples/selectcase/selectcase_test.go)
 runs through `RunTest` without a generated plan. Its three channel
 scenarios follow the interpreter's choice order.
@@ -136,7 +136,7 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, 126 guarded invocations and eleven reference runs, including lost updates | Exercise shared memory with synchronization in case inputs |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, 127 guarded invocations and eleven reference runs, including lost updates | Exercise shared memory with synchronization in case inputs |
 | [Calls](calls.md#explicit-caller-frames) | Recovered scalars, nil interfaces, checked recovery and conditional actor cleanup | Support repeated registrations and reading runtime error values |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Dynamic choice tables, replay and checks on executed predicate operations | Compile TestNamedScript with input-dependent actor registration, spawn and timers |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, terminal outcomes and replay differences for channels and the row buffer | Time equivalent searches on an idle machine and report different workloads separately |
