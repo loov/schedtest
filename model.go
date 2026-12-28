@@ -132,8 +132,10 @@ func CompileCase[Case any](input Case, setup func(*Scenario, Case)) (Machine[Mod
 // input, but only the caller knows its type and method set. Retain the
 // original setup for native replay and copy its input after validation.
 type compiledCase struct {
-	value  any
-	native func(string) func(*Scenario)
+	history  []reflect.Type
+	terminal terminalCheck
+	value    any
+	native   func(string) func(*Scenario)
 }
 
 // CompileCaseWithConfig applies cfg when compiling a fixed input. Each

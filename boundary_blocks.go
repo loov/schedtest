@@ -43,19 +43,23 @@ func (frameOps) Communication(v *Executor, _ *frame, _ ssa.Instruction) bool { r
 
 // RegisterSSAFrames retains the source identity and shared code only.
 // Each compilation binds fresh descriptors and initializes its own heap.
-func RegisterSSAFrames(variant, file string, line, offset int, caseInput, shared bool) {
+func RegisterSSAFrames(variant, file string, line, offset, inputs int, linear, shared bool) {
 	sites := compiledSites
 	if shared {
 		sites = sharedSites
 	}
 	sites.add(variant, file, line, compiledSite{
-		caseInput: caseInput,
+		inputs: inputs, linear: linear,
 		compile: func(cfg ModelConfig, setup any, input *compiledCase) (Machine[ModelState], error) {
 			var saved any
 			if input != nil {
 				saved = copyCase(input.value)
 			}
 			root := compiledRoot{generatedBlocks, offset}
+			if linear {
+				// compileLinear owns the native replay and the reference step.
+				return cfg.prepareMachine(setup, saved, &root, nil, input.terminal, input.history...)
+			}
 			m, err := cfg.prepareMachine(setup, saved, &root, nil, nil)
 			if err != nil {
 				return m, fmt.Errorf("schedtest: %s:%d: %w", file, line, err)

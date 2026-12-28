@@ -20,7 +20,8 @@ import (
 // generated test files. All registrations finish before tests start.
 type compiledSite struct {
 	unchanged bool
-	caseInput bool
+	inputs    int
+	linear    bool
 	compile   func(ModelConfig, any, *compiledCase) (Machine[ModelState], error)
 	search    func(testing.TB, Options) Stats
 	reason    error
@@ -45,6 +46,9 @@ func init() {
 		site, err := lookupCompiled(setup, cfg.SharedMemory, v.id)
 		if err != nil {
 			return Machine[ModelState]{}, err
+		}
+		if site.linear != (input != nil && len(input.history) > 0) {
+			return Machine[ModelState]{}, fmt.Errorf("schedtest: incompatible history setup")
 		}
 		return site.compile(cfg, setup, input)
 	}
@@ -106,7 +110,7 @@ func sharedProjection(file string, line int) SSANativeProjection {
 }
 
 func caseSite[C any, S comparable](file string, line int, build func(C) (Machine[S], error), plan SSANativeProjection, steps command.Scheduling) compiledSite {
-	return compiledSite{caseInput: true,
+	return compiledSite{inputs: 1,
 		compile: func(cfg ModelConfig, _ any, input *compiledCase) (Machine[ModelState], error) {
 			x, ok := caseArgument[C](input)
 			if !ok {
@@ -236,7 +240,7 @@ func lookupCompiled(setup any, shared bool, variant string) (compiledSite, error
 	if site.compile == nil {
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: %w", file, line, site.reason)
 	}
-	if site.caseInput != (v.Type().NumIn() == 2) {
+	if site.inputs != v.Type().NumIn()-1 {
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: incompatible compiled scenario", file, line)
 	}
 	if shared && variant == "" {

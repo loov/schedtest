@@ -610,17 +610,21 @@ func (v *Executor) part(x, total, start, n int64) int64 {
 	return v.aggregate(v.values[x][start : start+n])
 }
 
-// historyLayout checks the source types against the test binary before
-// decoding calls by field offset. An overlay can change either argument.
-func (p *program) historyLayout(root *ssa.Function) bool {
+func historyArgs(root *ssa.Function) *types.TypeList {
 	if len(root.Params) < 2 {
-		return false
+		return nil
 	}
 	ptr, ok := types.Unalias(root.Params[1].Type()).(*types.Pointer)
 	if !ok || !isSpecial(ptr.Elem(), "github.com/loov/schedtest", "History") {
-		return false
+		return nil
 	}
-	args := types.Unalias(ptr.Elem()).(*types.Named).TypeArgs()
+	return types.Unalias(ptr.Elem()).(*types.Named).TypeArgs()
+}
+
+// historyLayout checks the source types against the test binary before
+// decoding calls by field offset. An overlay can change either argument.
+func (p *program) historyLayout(root *ssa.Function) bool {
+	args := historyArgs(root)
 	if args.Len() != len(p.historyTypes) {
 		return false
 	}

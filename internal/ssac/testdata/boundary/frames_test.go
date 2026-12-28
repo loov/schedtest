@@ -37,6 +37,7 @@ func framePaths(t *testing.T) {
 	if os.Getenv("FRAME_PATHS") == "" {
 		t.Skip("run through TestRunTestFrames")
 	}
+	testFrameHistory(t)
 	var paths [][]st.Choice
 	for _, shared := range []bool{false, true} {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
@@ -69,3 +70,29 @@ func framePaths(t *testing.T) {
 
 func TestFrameReference(t *testing.T) { framePaths(t) }
 func TestFrameCompiled(t *testing.T)  { st.RunTest(t, framePaths) }
+
+// Both binaries run the same terminal specification. A second check
+// with an incorrect result must fail even after the first one passed.
+func testFrameHistory(t *testing.T) {
+	step := func(state, x int) (int, int) { return state + x, state + x }
+	setup := func(s *st.Scenario, h *st.History[int, int], delta *int) {
+		s.Go("add", func(a *st.Actor) {
+			id := h.Begin(2)
+			a.Step("apply")
+			h.End(id, 2+*delta)
+		})
+	}
+	for _, shared := range []bool{false, true} {
+		cfg := st.ModelConfig{Mode: st.ModelCompare, SharedMemory: shared}
+		for _, delta := range []int{0, 1, 0} {
+			m, err := st.CompileLinearCase(cfg, 0, step, delta, setup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := m.Explore(st.Options{})
+			if (err == nil) != (delta == 0) || got.Complete != (delta == 0) {
+				t.Fatal(shared, delta, got, err)
+			}
+		}
+	}
+}

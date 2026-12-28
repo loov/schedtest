@@ -203,7 +203,7 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 func writeMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, variant *variantBuild) error {
 	var roots []*ssa.Function
 	visitScenarios(pkg, func(fn *ssa.Function) {
-		if len(fn.Params) <= 2 && fn.Signature.Results().Len() == 0 && !fn.Signature.Variadic() {
+		if (len(fn.Params) <= 2 || len(fn.Params) == 3 && historyArgs(fn) != nil) && fn.Signature.Results().Len() == 0 && !fn.Signature.Variadic() {
 			roots = append(roots, fn)
 		}
 	})
@@ -254,7 +254,9 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		if len(fn.Params) == 2 {
 			register, shared = "RegisterCaseSSA", "RegisterSharedCaseSSA"
 		}
-		if variant != nil {
+		// History types and the sequential specification arrive at run time.
+		linear := historyArgs(fn) != nil
+		if !linear && variant != nil {
 			var unchanged bool
 			src, unchanged, err = variant.machine(fn)
 			if unchanged {
@@ -265,7 +267,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 				continue
 			}
 			native.Reject = fmt.Sprintf("%s:%d: native projection does not support source variants", file, pos.Line)
-		} else {
+		} else if !linear {
 			src, err = boundaryMachine(fn, frames[fn], &native)
 		}
 		// A failed layout proof can still use managed storage and calls.
@@ -275,9 +277,9 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 			if err != nil {
 				return nil, err
 			}
-			return []byte(fmt.Sprintf("\nfunc init(){st.RegisterSSAFrames(%q,%q,%d,%d,%t,%t)}\n", id, file, pos.Line, offset, len(fn.Params) == 2, shared)), nil
+			return []byte(fmt.Sprintf("\nfunc init(){st.RegisterSSAFrames(%q,%q,%d,%d,%d,%t,%t)}\n", id, file, pos.Line, offset, len(fn.Params)-1, linear, shared)), nil
 		}
-		if err != nil && frames[fn] == nil {
+		if linear || err != nil && frames[fn] == nil {
 			memory := variant != nil && variant.config.SharedMemory
 			registration, why := general(memory)
 			if why == nil {
