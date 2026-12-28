@@ -55,6 +55,7 @@ func TestStudyFrameAllocs(t *testing.T) {
 		{"Recursion", "descend", 75},
 		{"DeepSum", "sumDepth", 18},
 		{"Trees", "twiceRec", 5},
+		{"DeepTree", "twiceRec", 66},
 		{"StackTreeChoice", "foldTree", 68},
 		{"StackTreeRoots", "treeEnds", 144},
 		{"StackTreePrivate", "consumeTree", 3},

@@ -44,6 +44,9 @@ func TestStudyFrameBenchmarks(t *testing.T) {
 	}{
 		{"FramedCalls", "pick", 36},
 		{"Trees", "twiceRec", 5},
+		{"DeepTree", "twiceRec", 66},
+		{"StackTreeChoice", "foldTree", 68},
+		{"StackTreeRoots", "treeEnds", 144},
 		{"DeepSum", "sumDepth", 18},
 		{"StackChoice", "sumDepth", 18},
 		{"StackTupleCallers", "tupleDepth", 196},

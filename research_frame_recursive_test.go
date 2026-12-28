@@ -46,6 +46,7 @@ func TestStudyRecursiveFrames(t *testing.T) {
 	for _, tc := range []struct{ name, helper string }{
 		{"BadDepth", "descend"}, {"TooDeep", "descend"},
 		{"Mutual", "indirect"}, {"Increasing", "wrong"},
+		{"NondecreasingSibling", "stuckRight"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)

@@ -72,3 +72,27 @@ func wrong(a *st.Actor, n int) int {
 func Increasing(s *st.Scenario) {
 	s.Go("increasing", func(a *st.Actor) { wrong(a, 1) })
 }
+
+// The first actor call has no recursive children. The second visits
+// 64 leaves while retaining at most six pending self calls.
+func DeepTree(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		first := twiceRec(a, 0)
+		second := twiceRec(a, 6)
+		if first != 1 || second != 64 {
+			a.Fatal("wrong tree returns")
+		}
+	})
+}
+
+func stuckRight(a *st.Actor, n int) int {
+	if n == 0 {
+		a.Step("leaf")
+		return 1
+	}
+	return stuckRight(a, n-1) + stuckRight(a, n)
+}
+
+func NondecreasingSibling(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) { stuckRight(a, 1) })
+}
