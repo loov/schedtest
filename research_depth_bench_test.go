@@ -105,6 +105,8 @@ func BenchmarkFrameAnalysis(b *testing.B) {
 		{"MixedExitDepths", "mixedExit"},
 		{"DeepTreeRoots", "treeEnds"},
 		{"PointerDepth", "rotateDepth"},
+		{"PointerResults", "crossDepth"},
+		{"SilentRoot", "silentRoot"},
 	} {
 		fn, target := pkg.Func(tc.setup), pkg.Func(tc.helper)
 		if fn == nil || target == nil {
