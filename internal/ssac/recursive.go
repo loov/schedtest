@@ -89,7 +89,7 @@ func (p *expansion) countdown(fn *ssa.Function, call *ssa.Call, g *invocation) (
 		}
 		g.countdown = n
 	}
-	if remaining > 0 {
+	if remaining > 0 && !(known && p.summarizeTree(fn, g, leaf, remaining, len(calls))) {
 		return remaining, nil
 	}
 	// The zero arm may branch again. Keep its entire subgraph, but

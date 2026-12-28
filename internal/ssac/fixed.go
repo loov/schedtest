@@ -72,6 +72,7 @@ type body struct {
 	calls       []*continuation
 	callerSlots map[ssa.Value]bool
 	stack       *frameStack
+	summarized  bool
 	shared      map[*ssa.BasicBlock]*ssa.BasicBlock
 	blocks      []*ssa.BasicBlock
 	elided      map[*ssa.BasicBlock]int
@@ -573,6 +574,9 @@ func (e *emitter) planBody(b *body) {
 	fn := b.fn
 	l := e.layout(b)
 	b.shareCalls(l)
+	if b.summarized && b.stack == nil {
+		fail(b.fn, nil, "summarized recursion requires shared caller frames")
+	}
 	gates := []gate{{variants: 1}}
 	var vals []ssa.Value
 	names := map[ssa.Value]string{}

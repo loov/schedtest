@@ -123,7 +123,7 @@ func (p *expansion) runResultDefer(at *ssa.RunDefers, c *ssa.MakeClosure, cells 
 	}
 	body := fn.Blocks[0].Instrs
 	p.work += len(body)
-	if p.work > 1<<16 {
+	if p.work > maxHelperWork {
 		fail(at.Parent(), c, "helper expansion exceeds budget")
 	}
 	for _, ins := range body {

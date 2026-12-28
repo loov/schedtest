@@ -1,0 +1,60 @@
+package schedtest
+
+import (
+	"go/types"
+	"testing"
+
+	"github.com/loov/schedtest/internal/ssac"
+	"golang.org/x/tools/go/ssa"
+)
+
+// Every expanded invocation asks for operand order exactly once. Count
+// those visits before source generation, which already shared bodies
+// when analysis still followed every path through the tree.
+func TestStudyDepthAnalysis(t *testing.T) {
+	pkg := studyPackage(t, "internal/ssac/testdata/structcase")
+	for _, tc := range []struct {
+		setup, helper  string
+		inline, framed int
+	}{
+		{"Trees", "twiceRec", 7, 3},
+		{"DeepTree", "twiceRec", 1 + 127, 1 + 3},
+		{"DeepSum", "sumDepth", 17, 2},
+		{"StackTreeChoice", "foldTree", 7, 3},
+		{"Recursion", "descend", 4, 2},
+		{"StackTreeRoots", "treeEnds", 7, 7},
+		{"GuardPrefix", "beforeGuard", 2, 2},
+	} {
+		t.Run(tc.setup, func(t *testing.T) {
+			fn, target := pkg.Func(tc.setup), pkg.Func(tc.helper)
+			if fn == nil || target == nil {
+				t.Fatal("missing recursive setup or frame target")
+			}
+			a, err := analyze(fn, ModelConfig{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := &program{analysis: a}
+			for _, mode := range []struct {
+				frame *ssa.Function
+				want  int
+			}{{nil, tc.inline}, {target, tc.framed}} {
+				visits := 0
+				order := func(f *ssa.Function) (map[*ssa.BasicBlock][]ssa.Instruction, []ssa.Instruction) {
+					if f == target {
+						visits++
+					}
+					return fixedOperands(f)
+				}
+				_, err := ssac.Fixed(fn, a.invariant, mode.frame, nil, ssac.LockObservations{}, order, p.sourceAt, func(t types.Type) string { return p.writeType(t, true) },
+					func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if visits != mode.want {
+					t.Errorf("explicit=%t: expanded %d calls, want %d", mode.frame != nil, visits, mode.want)
+				}
+			}
+		})
+	}
+}

@@ -8,6 +8,11 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+const (
+	maxHelperDepth = 32
+	maxHelperWork  = 1 << 16
+)
+
 // Expand local calls before choosing program counters. Each call
 // gets distinct registers, even when two closures use the same method
 // with different receivers. Leave the program and its use lists intact.
@@ -15,6 +20,7 @@ type expansion struct {
 	*body
 	e              *emitter
 	depth, work    int
+	directFrames   bool
 	frameParent    *continuation
 	block          *ssa.BasicBlock
 	startAt        int
@@ -51,6 +57,7 @@ func (e *emitter) expand(b *body) {
 	}
 	g := p.order(b.fn, emptyRecovery(b.fn))
 	p.bindActor()
+	p.directFrames = p.directFrameActor()
 	b.entry = g.first
 	omit := b.choiceLiterals(g.blocks)
 	p.walk(g, func(ins ssa.Instruction) {
@@ -311,7 +318,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	for _, block := range g.blocks {
 		p.work += len(block.Instrs)
 	}
-	if p.depth >= 32 || p.work > 1<<16 {
+	if p.depth >= maxHelperDepth || p.work > maxHelperWork {
 		fail(p.fn, call, "helper expansion exceeds budget")
 	}
 	remaining, prefix := p.countdown(fn, call, g)
