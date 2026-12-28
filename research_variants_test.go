@@ -14,7 +14,7 @@ func TestStudySourceVariants(t *testing.T) {
 	t.Run("interpreter", func(t *testing.T) { studyGoTest(t, dir, "TestControlModel") })
 	t.Run("model", func(t *testing.T) {
 		guardBoundary(t, map[string]string{})
-		studyGoTest(t, dir, "TestVariants", "TestReplacements", "TestOrdinary", "TestMoved", "TestMethods", "TestControls")
+		studyGoTest(t, dir, "TestVariants", "TestReplacements", "TestOrdinary", "TestMoved", "TestMethods", "TestControls", "TestWords")
 	})
 	t.Run("package", func(t *testing.T) {
 		pkg, err := filepath.Abs(dir)

@@ -407,6 +407,13 @@ binary took 178,188,441 bytes for 1,337 registrations. The five added
 checks cover generic case binding, synchronization and three map
 iteration tests.
 
+The [word operation tests](../../internal/ssac/testdata/variants/bits_test.go)
+add a platform integer check and TestYield to both runs. TestYield
+checks four steps by default and three with the retry helper replaced
+by one yield. The guarded binary passed 120 selections, including
+67 successes, 39 expected violations, 13 expected rejections and one
+instruction limit. All nine reference selections passed.
+
 The [predicate checks](../../internal/ssac/testdata/progress/readonly_test.go)
 report a captured scalar write or a condition operation when evaluation
 reaches it. A script can leave the predicate unused or follow a read-only

@@ -35,7 +35,7 @@ func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
 					continue
 				}
 			case *ssa.Extract:
-				if tableTuple(x.Tuple) {
+				if tableTuple(x.Tuple) || bitPair(x.Tuple) {
 					continue
 				}
 			case *ssa.Alloc:

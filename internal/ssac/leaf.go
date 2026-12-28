@@ -68,13 +68,23 @@ func (e *emitter) planLeaves(b *body) {
 			continue
 		}
 		fn, ok := call.Call.Value.(*ssa.Function)
-		if !ok || !e.leaf(fn) {
+		if !ok {
+			continue
+		}
+		var name string
+		switch {
+		case bitCall(call):
+			e.bits = true
+			name = "bits." + fn.Name()
+		case e.leaf(fn):
+			name = e.leafName(fn)
+		default:
 			continue
 		}
 		if b.leaves == nil {
 			b.leaves = map[*ssa.Call]string{}
 		}
-		b.leaves[call] = e.leafName(fn)
+		b.leaves[call] = name
 	}
 }
 

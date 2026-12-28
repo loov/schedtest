@@ -17,7 +17,7 @@ import (
 )
 
 // TestStudyFixedPackage builds every discovered setup together, then
-// runs unmodified tests that use the default configuration. A build per
+// runs unmodified tests against their declared configurations. A build per
 // setup cannot catch a name collision or a misdirected registration.
 func TestStudyFixedPackage(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
@@ -38,6 +38,17 @@ func TestStudyFixedPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%d setup registrations", len(files))
+	paths, err := meta.TestFiles(meta.TestGoFiles[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := sourceConfig(ModelConfig{Yield: []string{"modeltest.retryDelay"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeMachines(pkg, meta, tmp, files, nil, loadVariant(meta, paths, source)); err != nil {
+		t.Fatal(err)
+	}
 	bin, err := guardedPackageBinary(t, b, meta, tmp, files)
 	if err != nil {
 		results = append(results, studyResult{Package: meta.ImportPath, Config: "default", Fixture: "package-build", Outcome: "build-failure", Diagnostic: err.Error()})
@@ -49,6 +60,8 @@ func TestStudyFixedPackage(t *testing.T) {
 	}
 	t.Logf("%d bytes", info.Size())
 	run := studySelections(t, dir, bin, pkg, &results)
+	run("yield", "TestYield", "default,Yield=retryDelay", "4,3 steps", "pass")
+	run("word-width", "TestGoBehavior/platform_integers_wrap", "default", "", "pass")
 	run("case-sync", "TestCaseSyncFields", "default", "N=5", "pass")
 	run("case-in-use", "TestCaseSyncFieldsInUse", "default", "Count=1", "expected-rejection")
 	run("case-generic", "TestCaseGenericIdentifier", "default", "1", "pass")
@@ -187,6 +200,8 @@ func TestStudyModelConfigurations(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := studySelections(t, dir, bin, pkg, &results)
+	run("yield", "TestYield", "default,Yield=retryDelay", "4,3 steps", "pass")
+	run("word-width", "TestGoBehavior/platform_integers_wrap", "default", "", "pass")
 	run("script-entry", "TestScriptEntryLabel/default", "default", "fast", "pass")
 	run("script-entry", "TestScriptEntryLabel/reference", "Mode=ModelReference", "fast", "pass")
 	run("script-entry", "TestScriptEntryLabel/compare", "Mode=ModelCompare", "fast", "pass")

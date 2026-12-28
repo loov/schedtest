@@ -161,7 +161,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 				return
 			}
 			p.results[x] = values[0]
-		} else if p.depth > 0 && !channelTuple(x.Tuple) && !tableTuple(x.Tuple) {
+		} else if p.depth > 0 && !channelTuple(x.Tuple) && !tableTuple(x.Tuple) && !bitPair(x.Tuple) {
 			fail(p.fn, x, "unsupported helper tuple")
 		}
 	case *ssa.Defer:
@@ -200,7 +200,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			p.inline(x, fn)
 			return
 		}
-		if p.depth > 0 && p.assertions[x] == nil && !mapBuiltin(x) && p.e.atomicCall(x, p.captures) == nil && !p.e.leaf(x.Call.StaticCallee()) {
+		if p.depth > 0 && p.assertions[x] == nil && !mapBuiltin(x) && !bitCall(x) && p.e.atomicCall(x, p.captures) == nil && !p.e.leaf(x.Call.StaticCallee()) {
 			v := p.receiver(x)
 			if v == nil || !(method(x, v, "Wait") || method(x, v, "Done") ||
 				method(x, v, "Lock") || method(x, v, "Unlock") || method(x, v, "TryLock") ||

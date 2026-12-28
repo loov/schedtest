@@ -153,7 +153,7 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 			return true
 		}
 	}
-	if x, ok := ins.(*ssa.Extract); ok && tableTuple(x.Tuple) {
+	if x, ok := ins.(*ssa.Extract); ok && (tableTuple(x.Tuple) || bitPair(x.Tuple)) {
 		return scalar(x.Type())
 	}
 	switch x := ins.(type) {
@@ -398,7 +398,7 @@ func (b *body) staticBudget() (ssa.Instruction, string) {
 		left -= b.elided[block] * count
 		for _, ins := range block.Instrs {
 			cost := 1
-			if call, ok := ins.(*ssa.Call); ok && b.leaves[call] != "" {
+			if call, ok := ins.(*ssa.Call); ok && b.leaves[call] != "" && !bitCall(call) {
 				cost += len(call.Call.StaticCallee().Blocks[0].Instrs)
 			}
 			if cost > left/count {

@@ -1,8 +1,8 @@
 # Implementation plan for one compiled SSA backend
 
-**The compiled backend builds [204 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
+**The compiled backend builds [206 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
 and 21 case setups.** The [guarded package](boundary.md#progress-coverage-and-scripts)
-passes 118 selections with both legacy runners disabled. The
+passes 120 selections with both legacy runners disabled. The
 [selectcase example](../../examples/selectcase/selectcase_test.go)
 runs through `RunTest` without a generated plan. Its three channel
 scenarios follow the interpreter's choice order.
@@ -52,7 +52,9 @@ Today [`RunTest`](boundary.md) supports `Check`, `Compile` and their case
 variants for capture-free setups in the test package. The configuration
 may select `ModelOptimized`, `ModelReference` or `ModelCompare`.
 Some single-parameter setups also support
-[`SharedMemory`](boundary.md#shared-memory). Leave other fields at zero. The compiler handles fixed
+[`SharedMemory`](boundary.md#shared-memory). Declare source edits and
+call controls with [RunTestWithVariants](boundary.md#declaring-source-variants).
+The compiler handles fixed
 groups, bounded loops, some closures and deferred calls, selected
 channel, mutex and atomic operations, progress checks and scripts. The child
 reports unsupported code. Other configurations, linearizability
@@ -134,7 +136,7 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, 118 guarded invocations and seven reference runs, including lost updates | Check shared memory with dynamic indices and mutable slice headers |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, 120 guarded invocations and nine reference runs, including lost updates | Check shared memory with dynamic indices and mutable slice headers |
 | [Calls](calls.md#explicit-caller-frames) | Recovered scalars, nil interfaces, checked recovery and conditional actor cleanup | Support repeated registrations and reading runtime error values |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Dynamic choice tables, replay and checks on executed predicate operations | Compile TestNamedScript with input-dependent actor registration, spawn and timers |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, terminal outcomes and replay differences for channels and the row buffer | Time equivalent searches on an idle machine and report different workloads separately |

@@ -70,6 +70,7 @@ type emitter struct {
 	eventually     *body
 	responses      []response
 	predicates     []namedPredicate
+	bits           bool
 	leaves         []*ssa.Function
 	labels         []string
 	checkRead      uint64
@@ -286,6 +287,9 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	}
 	if e.checkZeroCase || len(e.groups) == 0 || e.printf || e.groupSize != nil || len(changeLabels) > 0 {
 		e.line(`import fmt "fmt"`)
+	}
+	if e.bits {
+		e.line(`import bits "math/bits"`)
 	}
 	if e.errno {
 		e.line(`import syscall "syscall"`)
@@ -738,6 +742,9 @@ func (e *emitter) planBody(b *body) {
 				}
 				for _, v := range vals {
 					if b.live[ins][v] {
+						if bitPair(v) {
+							fail(fn, ins, "math/bits pair live across step")
+						}
 						if tableTuple(v) {
 							fail(fn, ins, "map tuple live across step")
 						}
@@ -804,7 +811,7 @@ func (e *emitter) planBody(b *body) {
 					continue
 				}
 				_, copyArray := l.copies[ins]
-				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) && !e.caseLoad(b, v) && !channelTuple(v) && b.tables[ins] == nil && !copyArray {
+				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) && !e.caseLoad(b, v) && !channelTuple(v) && !bitPair(v) && b.tables[ins] == nil && !copyArray {
 					fail(fn, ins, "non-scalar register")
 				}
 				names[v] = fmt.Sprintf("r%d", len(vals))
@@ -881,6 +888,8 @@ func (e *emitter) lower(b *body) {
 		} else if next, ok := v.(*ssa.Next); ok {
 			t := b.tables[next].typ
 			e.line("var %s struct{ok bool;key %s;value %s};_=%s", names[v], t.Key(), t.Elem(), names[v])
+		} else if bitPair(v) {
+			e.line("var %s [2]%s;_=%s", names[v], v.Type().(*types.Tuple).At(0).Type(), names[v])
 		} else if tableTuple(v) {
 			e.line("var %s struct{value %s;ok bool};_=%s", names[v], v.Type().(*types.Tuple).At(0).Type(), names[v])
 		} else if channelTuple(v) {
@@ -1366,6 +1375,8 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Extract:
 				if n, ok := x.Tuple.(*ssa.Next); ok && b.tables[n] != nil {
 					e.line("%s=%s.%s", arg(x), arg(n), []string{"ok", "key", "value"}[x.Index])
+				} else if bitPair(x.Tuple) {
+					e.line("%s=%s[%d]", arg(x), arg(x.Tuple), x.Index)
 				} else if tableTuple(x.Tuple) {
 					e.line("%s=%s.%s", arg(x), arg(x.Tuple), []string{"value", "ok"}[x.Index])
 				} else {
@@ -1377,7 +1388,11 @@ func (e *emitter) lower(b *body) {
 					for _, v := range x.Call.Args {
 						args = append(args, arg(v))
 					}
-					e.line("%s=%s(%s)", arg(x), leaf, strings.Join(args, ","))
+					dst := arg(x)
+					if bitPair(x) {
+						dst = dst + "[0]," + dst + "[1]"
+					}
+					e.line("%s=%s(%s)", dst, leaf, strings.Join(args, ","))
 					continue
 				}
 				if op := b.atomic[x]; op != nil {
