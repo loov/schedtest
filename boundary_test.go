@@ -41,7 +41,7 @@ func TestRunTest(t *testing.T) {
 func TestRunTestUnsupported(t *testing.T) {
 	t.Setenv("BOUNDARY_NEGATIVE", "1")
 	out, err := testBoundary(t, "-run", "^TestUnsupported$", ".")
-	if err == nil || !strings.Contains(out, "boundary_test.go:") || !strings.Contains(out, "unsupported shared type") {
+	if err == nil || !strings.Contains(out, "boundary_test.go:") || !strings.Contains(out, "map with scalar keys and values") {
 		t.Fatal(err, out)
 	}
 }

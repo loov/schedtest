@@ -59,9 +59,15 @@ func once(t *testing.T) {
 	}
 }
 
-func unsupported(s *st.Scenario) {
+func scalarMap(s *st.Scenario) {
 	m := make(map[int]int)
 	s.Go("map", func(*st.Actor) { m[1]++ })
+	s.Invariant(func() bool { return m[1] == len(m) })
+}
+
+func unsupported(s *st.Scenario) {
+	m := make(map[int][]int)
+	s.Go("map", func(*st.Actor) { m[1] = []int{1} })
 }
 
 func TestUnsupported(t *testing.T) {
@@ -209,6 +215,13 @@ func TestCompile(t *testing.T) {
 					t.Fatal(got, err)
 				}
 			})
+		}
+		mapped, err := st.Compile(scalarMap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := mapped.Explore(st.Options{Compact: true, Audit: true}); err != nil || got.Steps != 1 {
+			t.Fatal(got, err)
 		}
 		if _, err := st.Compile(unsupported); err == nil {
 			t.Fatal("unsupported setup compiled")
