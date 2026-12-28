@@ -32,3 +32,21 @@ func RecoveredResult(s *st.Scenario) {
 	})
 	s.Invariant(func() bool { return result == 0 || result == 7 })
 }
+
+// An index into the same view can fail before or after registration.
+// On the second trip the fault also has to bypass the loop back edge.
+func RecoveryLoop(s *st.Scenario) {
+	data := []int{9, 6}
+	s.Go("caller", func(a *st.Actor) {
+		offset := a.Choose("offset", 3)
+		sum := data[offset]
+		defer discardPanic()
+		for i := range 2 {
+			sum += data[offset+i]
+			a.Step("loop")
+		}
+		if sum == 24 {
+			a.Step("complete")
+		}
+	})
+}

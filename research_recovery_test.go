@@ -16,3 +16,9 @@ func TestStudyActorRecovery(t *testing.T) {
 		compareFixedStudy(t, dir, "actorrecover", frameCode(t, fn, pkg.Func("recoverResult")))
 	})
 }
+
+func TestStudyRecoveryLoop(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	fn := studyPackage(t, dir).Func("RecoveryLoop")
+	compareFixedStudy(t, dir, "recoveryloop", fixedWithModel(t, fn))
+}
