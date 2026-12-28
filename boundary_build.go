@@ -269,7 +269,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		if err != nil {
 			src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.%s(%q,%q,%d,%q)}\n", pkg.Pkg.Name(), "github.com/loov/schedtest", reject, id, file, pos.Line, err.Error()))
 		} else if variant != nil && variant.config.SharedMemory {
-			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,labelsSSA[:],machineSSA)}\n", shared, id, file, pos.Line)
+			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,machineSSA)}\n", shared, id, file, pos.Line)
 		} else {
 			panicField := ""
 			if native.NilPanic {
@@ -281,7 +281,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 				src = fmt.Appendf(src, "\ntype panicTypeSSA = %s\n", typ)
 				panicField = ",Panic:panicTypeSSA(" + v.Value.ExactString() + ")"
 			}
-			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,labelsSSA[:],machineSSA,st.SSANativeProjection{Reject:%q,Invariant:%q,Assertion:%q%s})}\n", register, id, file, pos.Line, native.Reject, native.Invariant, native.Assertion, panicField)
+			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,machineSSA,st.SSANativeProjection{Reject:%q,Invariant:%q,Assertion:%q%s})}\n", register, id, file, pos.Line, native.Reject, native.Invariant, native.Assertion, panicField)
 			// A shared-memory actor has different PCs and may need
 			// additional live registers. Emit a second layout only
 			// for supported setups with a captured scalar access.
@@ -290,7 +290,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 				if err != nil {
 					src = fmt.Appendf(src, "\nfunc init(){st.RejectSharedSSA(%q,%q,%d,%q)}\n", id, file, pos.Line, err.Error())
 				} else {
-					memory = fmt.Appendf(memory, "\nfunc init(){st.%s(%q,%q,%d,labelsSSA[:],machineSSA)}\n", shared, id, file, pos.Line)
+					memory = fmt.Appendf(memory, "\nfunc init(){st.%s(%q,%q,%d,machineSSA)}\n", shared, id, file, pos.Line)
 					if err := write(memory); err != nil {
 						return err
 					}

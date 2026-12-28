@@ -76,6 +76,12 @@ func BindSSAPredicate[S comparable](m *Machine[S], name string, holds func(S) bo
 	m.bindSSAPredicate(name, holds, cover)
 }
 
+func BindSSALabels[S comparable](m *Machine[S], labels []string) {
+	if b := m.execution.script(); b != nil {
+		b.labels = labels
+	}
+}
+
 // Standalone typed searches use numeric variants. Only the compiled
 // child has a ModelState view that can resolve a named script.
 func BindSSAChoices[S comparable](m *Machine[S], options func(S, int) []string) {

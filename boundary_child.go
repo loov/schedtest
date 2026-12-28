@@ -49,10 +49,10 @@ func init() {
 	}
 }
 
-func RegisterSSA[S comparable](variant, file string, line int, labels []string, build func() Machine[S], plan SSANativeProjection) {
+func RegisterSSA[S comparable](variant, file string, line int, build func() Machine[S], plan SSANativeProjection) {
 	compiledSites.add(variant, file, line, compiledSite{
 		compile: func(mode ModelMode, setup any, _ *compiledCase) (Machine[ModelState], error) {
-			m, err := compiledView(build(), labels, mode, command.Model)
+			m, err := compiledView(build(), mode, command.Model)
 			if err != nil {
 				return m, err
 			}
@@ -62,7 +62,7 @@ func RegisterSSA[S comparable](variant, file string, line int, labels []string, 
 		search: func(t testing.TB, opts Options) Stats {
 			t.Helper()
 			if opts.accountSnapshots() {
-				m, err := compiledView(build(), labels, ModelOptimized, command.Model)
+				m, err := compiledView(build(), ModelOptimized, command.Model)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -75,10 +75,10 @@ func RegisterSSA[S comparable](variant, file string, line int, labels []string, 
 	})
 }
 
-func RegisterSharedSSA[S comparable](variant, file string, line int, labels []string, build func() Machine[S]) {
+func RegisterSharedSSA[S comparable](variant, file string, line int, build func() Machine[S]) {
 	sharedSites.add(variant, file, line, compiledSite{
 		compile: func(mode ModelMode, setup any, _ *compiledCase) (Machine[ModelState], error) {
-			m, err := compiledView(build(), labels, mode, command.SharedMemory)
+			m, err := compiledView(build(), mode, command.SharedMemory)
 			if err != nil {
 				return m, err
 			}
@@ -96,19 +96,19 @@ func RejectSharedSSA(variant, file string, line int, reason string) {
 
 // RegisterCaseSSA binds each input to a fresh initial state. Only the
 // factory is shared across calls, even for concurrent table subtests.
-func RegisterCaseSSA[C any, S comparable](variant, file string, line int, labels []string, build func(C) (Machine[S], error), plan SSANativeProjection) {
-	compiledSites.add(variant, file, line, caseSite(file, line, labels, build, plan, command.Model))
+func RegisterCaseSSA[C any, S comparable](variant, file string, line int, build func(C) (Machine[S], error), plan SSANativeProjection) {
+	compiledSites.add(variant, file, line, caseSite(file, line, build, plan, command.Model))
 }
 
-func RegisterSharedCaseSSA[C any, S comparable](variant, file string, line int, labels []string, build func(C) (Machine[S], error)) {
-	sharedSites.add(variant, file, line, caseSite(file, line, labels, build, sharedProjection(file, line), command.SharedMemory))
+func RegisterSharedCaseSSA[C any, S comparable](variant, file string, line int, build func(C) (Machine[S], error)) {
+	sharedSites.add(variant, file, line, caseSite(file, line, build, sharedProjection(file, line), command.SharedMemory))
 }
 
 func sharedProjection(file string, line int) SSANativeProjection {
 	return SSANativeProjection{Reject: fmt.Sprintf("%s:%d: native projection does not support SharedMemory", file, line)}
 }
 
-func caseSite[C any, S comparable](file string, line int, labels []string, build func(C) (Machine[S], error), plan SSANativeProjection, steps command.Scheduling) compiledSite {
+func caseSite[C any, S comparable](file string, line int, build func(C) (Machine[S], error), plan SSANativeProjection, steps command.Scheduling) compiledSite {
 	return compiledSite{caseInput: true,
 		compile: func(mode ModelMode, _ any, input *compiledCase) (Machine[ModelState], error) {
 			x, ok := caseArgument[C](input)
@@ -122,7 +122,7 @@ func caseSite[C any, S comparable](file string, line int, labels []string, build
 			if err != nil {
 				return Machine[ModelState]{}, err
 			}
-			view, err := compiledView(m, labels, mode, steps)
+			view, err := compiledView(m, mode, steps)
 			if err != nil {
 				return view, err
 			}
@@ -301,6 +301,11 @@ func (e *compiledExecution[S]) reference() bool {
 
 func (e *compiledExecution[S]) script() *compiledScript[S] { return &e.bindings }
 
+// BindSSALabels records the active actor names for scripts and replay.
+func BindSSALabels[S comparable](m *Machine[S], labels []string) {
+	m.execution.bindings.labels = labels
+}
+
 // BindSSAChoices associates each suspended ChooseNamed with its options.
 // Entry, numeric choices and ordinary steps have no option names.
 func BindSSAChoices[S comparable](m *Machine[S], options func(S, int) []string) {
@@ -362,7 +367,7 @@ func (m *Machine[S]) bindExchange(source searchMethods, first, count int) {
 // stable IDs for manual stepping, edits, checkpoints and accounting.
 // ModelReference and ModelCompare keep a fresh copy at every prefix,
 // even when two choices produce equal snapshots.
-func compiledView[S comparable](src Machine[S], labels []string, mode ModelMode, steps command.Scheduling) (Machine[ModelState], error) {
+func compiledView[S comparable](src Machine[S], mode ModelMode, steps command.Scheduling) (Machine[ModelState], error) {
 	m := newModelMachine(src.Actors)
 	m.execution.mode = mode
 	src.execution.steps = steps
@@ -408,7 +413,7 @@ func compiledView[S comparable](src Machine[S], labels []string, mode ModelMode,
 	m.Unstarted = func(id ModelState, a int) bool { return src.Unstarted(load(id), a) }
 	// Keep the registered names even when a caller replaces Offer
 	// or starts the search from another snapshot.
-	m.execution.bindings.labels = labels[:src.Actors]
+	m.execution.bindings.labels = src.execution.bindings.labels
 	if options := src.execution.bindings.options; options != nil {
 		BindSSAChoices(&m, func(id ModelState, actor int) []string { return options(load(id), actor) })
 	}

@@ -80,6 +80,7 @@ type emitter struct {
 	bits           bool
 	leaves         []*ssa.Function
 	labels         []string
+	dynamicLabels  bool
 	checkRead      uint64
 }
 
@@ -634,11 +635,15 @@ func (s *setup) emit(ins ssa.Instruction) {
 			if len(e.groups) != 0 {
 				b.suffix = strconv.Itoa(len(e.groups))
 			}
-			name, ok := args[1].(*ssa.Const)
-			if !ok {
-				fail(fn, x, "dynamic label")
+			var label string
+			switch name := args[1].(type) {
+			case *ssa.Const:
+				label = constant.StringVal(name.Value)
+			case *caseValue:
+				e.dynamicLabels = true
+			default:
+				fail(fn, x, "need constant or case actor name")
 			}
-			label := constant.StringVal(name.Value)
 			if len(args) == 4 {
 				var n int
 				if size, dynamic := args[2].(*caseValue); dynamic {
@@ -662,6 +667,17 @@ func (s *setup) emit(ins ssa.Instruction) {
 				e.labels = append(e.labels, label)
 			}
 			b.end = len(e.labels)
+			if name, ok := args[1].(*caseValue); ok {
+				// Freeze each name at registration, before later setup
+				// writes to the input. Only Go defaults an empty name.
+				if len(args) == 4 {
+					// The static suffix is already "[index]". Bound the
+					// loop even when group size validation will fail.
+					s.initCode = append(s.initCode, fmt.Sprintf(`for i:=range min(%s,%d){j:=%d+i; labelsSSA[j]=%s+labelsSSA[j]}`, s.expr(x, args[2]), b.end-b.first, b.first, name.expr))
+				} else {
+					s.initCode = append(s.initCode, fmt.Sprintf(`if name:=%s; name!=""{labelsSSA[%d]=name}`, name.expr, b.first))
+				}
+			}
 			s.register(x.Pos(), b)
 		case method(x, fn.Params[0], "Invariant"):
 			e.addCheck(b, false)
@@ -1637,8 +1653,12 @@ func (e *emitter) machine(changeLabels []string, lanes *laneGroup) {
 	} else {
 		e.line("func machineSSA() st.Machine[worldSSA] {")
 	}
-	e.line(`
- m:=st.Machine[worldSSA]{Actors:len(labelsSSA),Site:siteSSA}`)
+	if e.dynamicLabels {
+		e.actorLabels()
+		e.line("m:=st.Machine[worldSSA]{Actors:len(labelsSSA)}")
+	} else {
+		e.line("m:=st.Machine[worldSSA]{Actors:len(labelsSSA),Site:siteSSA}")
+	}
 	for i, t := range e.initVars {
 		e.line("var v%d %s; _=v%d", i, t, i)
 	}
@@ -1649,6 +1669,9 @@ func (e *emitter) machine(changeLabels []string, lanes *laneGroup) {
 		// Input validation and setup errors precede the missing actor diagnostic.
 		e.line(`return m,fmt.Errorf("%%s: scenario registered no actors",%q)}`, site(e.root, e.root.Pos()))
 		return
+	}
+	if e.dynamicLabels {
+		e.offers()
 	}
 	e.line(`
  m.Offer=func(s worldSSA,id int)(string,int){return offerSSA(&s,id)}
@@ -1676,6 +1699,7 @@ func (e *emitter) machine(changeLabels []string, lanes *laneGroup) {
 		// Inactive slots must look finished to terminal checks.
 		e.line("for i:=activeSSA;i<len(m.Initial.Actors%s);i++{m.Initial.%s.PC=-1}", b.suffix, b.frame("i"))
 	}
+	e.line("st.BindSSALabels(&m,labelsSSA[:m.Actors])")
 	if l := e.lanes; l != nil {
 		for _, init := range l.initial {
 			e.line("m.Initial.Actors%s[%d].slots.Slot%d=%s", l.workers.suffix, init.dst.low, init.dst.field, init.expression())

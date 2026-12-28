@@ -157,20 +157,22 @@ func (e *emitter) canBlock() bool {
 	return e.timerSlots > 0 || e.hasChannels() || len(e.mutexes) > 0 || len(e.waitBudget) > 0
 }
 
-func (e *emitter) dispatch(collection uint64) {
-	if e.canBlock() {
-		e.line("func terminalSSA(s *worldSSA)error{")
-		for _, b := range e.groups {
-			e.line("for i:=range s.Actors%s {if s.%s.PC>=0{return st.Deadlock(i+%d)}}", b.suffix, b.frame("i"), b.first)
-		}
-		e.line("return nil}")
-	}
+// Constant labels and their callbacks can be shared by all searches.
+// Case-dependent labels live in the constructor, outside the snapshot.
+func (e *emitter) actorLabels() {
 	e.line("var labelsSSA=[...]string{")
 	for _, label := range e.labels {
 		e.line("%q,", label)
 	}
 	e.line("}")
-	e.line("func offerSSA(s *worldSSA,id int)(string,int){")
+}
+
+func (e *emitter) offers() {
+	if e.dynamicLabels {
+		e.line("offerSSA:=func(s *worldSSA,id int)(string,int){")
+	} else {
+		e.line("func offerSSA(s *worldSSA,id int)(string,int){")
+	}
 	e.byGroup("id", func(b *body) {
 		e.line("switch s.%s.PC{case 0:return labelsSSA[id],1", b.actorFrame())
 		for _, g := range b.gates[1:] {
@@ -199,7 +201,11 @@ func (e *emitter) dispatch(collection uint64) {
 		e.line("}")
 	})
 	e.line("return \"\",0}")
-	e.line("func siteSSA(s worldSSA,id int)string{")
+	if e.dynamicLabels {
+		e.line("m.Site=func(s worldSSA,id int)string{")
+	} else {
+		e.line("func siteSSA(s worldSSA,id int)string{")
+	}
 	e.byGroup("id", func(b *body) {
 		e.line("switch s.%s.PC{case 0:return labelsSSA[id]+%q", b.actorFrame(), e.replaySite(b.fn, b.entryPos))
 		for _, g := range b.gates[1:] {
@@ -208,6 +214,20 @@ func (e *emitter) dispatch(collection uint64) {
 		e.line("}")
 	})
 	e.line("return labelsSSA[id]}")
+}
+
+func (e *emitter) dispatch(collection uint64) {
+	if e.canBlock() {
+		e.line("func terminalSSA(s *worldSSA)error{")
+		for _, b := range e.groups {
+			e.line("for i:=range s.Actors%s {if s.%s.PC>=0{return st.Deadlock(i+%d)}}", b.suffix, b.frame("i"), b.first)
+		}
+		e.line("return nil}")
+	}
+	if !e.dynamicLabels {
+		e.actorLabels()
+		e.offers()
+	}
 	e.line("func accessSSA(s *worldSSA,id int)st.Access{")
 	// Enabling a peer can change its entire offer, even when the
 	// buffer stays empty. Keep channel dependencies conservative.

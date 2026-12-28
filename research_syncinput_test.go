@@ -15,3 +15,8 @@ func TestStudySyncInput(t *testing.T) {
 	guardBoundary(t, map[string]string{})
 	studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestSyncInput$", ".")
 }
+
+func TestStudyCaseLabels(t *testing.T) {
+	guardBoundary(t, map[string]string{})
+	studyRun(t, "internal/ssac/testdata/caseinput", "go", "test", "-count=1", "-run", "^TestCaseLabels$", ".")
+}

@@ -417,7 +417,7 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 		if clockOperation(call) == nowOp {
 			return call
 		}
-		if method(call, s.root.Params[0], "Group") {
+		if method(call, s.root.Params[0], "Group") || method(call, s.root.Params[0], "Go") {
 			return nil
 		}
 		if newCond(call) {

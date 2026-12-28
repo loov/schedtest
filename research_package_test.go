@@ -188,6 +188,7 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	run("announced-writer", "TestAnnouncedWriter", "default", "", "pass")
 	run("uncontended-write-lock", "TestUncontendedWriteLock", "default", "", "pass")
 	run("signal-in-setup", "TestSignalInSetup/model", "default", "", "pass")
+	run("parked-reader", "TestParkedReader", "default,Verify,Reduction=PartialOrder|DynamicOrder|DPOR", "RLock,RLocker,TryRLock,Lock", "pass")
 	run("signal-and-broadcast", "TestSignalAndBroadcast", "default", "", "pass")
 	run("waiter-sets", "TestWaiterSets", "default,Verify,Reduction=DPOR|PartialOrder", "", "pass")
 	run("wait-reason", "TestWaitReason", "default", "counter=2", "expected-violation")
