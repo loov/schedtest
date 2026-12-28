@@ -80,6 +80,28 @@ func follow(m schedtest.Machine[schedtest.ModelState], actors ...int) schedtest.
 	return s
 }
 
+// TestConfiguredReplay checks each state of a scheduled replay after
+// one handler has already recorded a hit.
+func TestConfiguredReplay(t *testing.T) {
+	schedtest.RunTest(t, func(t *testing.T) {
+		m := compile(t, PageHits)
+		m.Initial = follow(m, 2, 2, 2)
+		actors := []int{0, 1, 1, 1, 0, 0}
+		var want, got []schedtest.ModelState
+		for i := range actors {
+			want = append(want, follow(m, actors[:i+1]...))
+		}
+		m.Check = func(s schedtest.ModelState) error {
+			got = append(got, s)
+			return nil
+		}
+		stats := m.Search(t, schedtest.Options{Schedule: "0,1,1,1,0,0"})
+		if stats.Complete || stats.Steps != len(actors) || !slices.Equal(got, want) {
+			t.Fatal(stats, got, want)
+		}
+	})
+}
+
 // TestSymmetry checks that grouping equivalent handlers preserves all four
 // possible final counts.
 func TestSymmetry(t *testing.T) {
