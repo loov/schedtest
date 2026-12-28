@@ -86,3 +86,18 @@ func StackPrivateCallers(s *st.Scenario) {
 		a.Step("done")
 	})
 }
+
+// A dynamic depth needs its actual countdown, even when the longest
+// expansion belongs to a different call with a constant depth.
+func StackChoice(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		first := sumDepth(a, 3)
+		n := a.Choose("depth", 3)
+		second := sumDepth(a, n)
+		last := sumDepth(a, 0)
+		if first != 6 || last != 0 || second != n*(n+1)/2 {
+			panic("wrong depth")
+		}
+		a.Step("done")
+	})
+}

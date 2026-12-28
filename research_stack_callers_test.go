@@ -37,3 +37,13 @@ func TestStudyStackCallers(t *testing.T) {
 		})
 	}
 }
+
+func TestStudyStackChoice(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	pkg := studyPackage(t, dir)
+	fn := pkg.Func("StackChoice")
+	checkFixedGraph(t, dir, fn, 16, 18, 3, 3)
+	code := frameCode(t, fn, pkg.Func("sumDepth"))
+	checkStudyGraph(t, dir, fn, code, 16, 18, 3, 3, 0)
+	checkFixedStudy(t, dir, "stackchoice", code)
+}
