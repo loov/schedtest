@@ -21,7 +21,7 @@ func studyFixed(fn *ssa.Function) ([]byte, error) {
 	return boundaryCode(fn)
 }
 
-func studyPackage(t *testing.T, dir string) *ssa.Package {
+func studyPackage(t testing.TB, dir string) *ssa.Package {
 	t.Helper()
 	meta, err := gosource.List(dir)
 	if err != nil {

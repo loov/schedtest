@@ -89,17 +89,46 @@ func BenchmarkFrameDepth(b *testing.B) {
 			frame *ssa.Function
 		}{{"inline", nil}, {"explicit", pkg.Func("twiceRec")}} {
 			b.Run(fmt.Sprintf("depth=%d/%s", depth, mode.name), func(b *testing.B) {
-				b.ReportAllocs()
-				var size int
-				for b.Loop() {
-					src, err := emitFixedCalls(fn, &a, mode.frame)
-					if err != nil {
-						b.Fatal(err)
-					}
-					size = len(src)
-				}
-				b.ReportMetric(float64(size), "B/source")
+				benchmarkFrameCompiler(b, fn, &a, mode.frame)
 			})
 		}
 	}
+}
+
+// Include the straight scalar tree as a control for the cost of
+// proving that additional exits and pointer returns can share a body.
+func BenchmarkFrameAnalysis(b *testing.B) {
+	pkg := studyPackage(b, "internal/ssac/testdata/structcase")
+	for _, tc := range []struct{ setup, helper string }{
+		{"DeepTree", "twiceRec"},
+		{"SilentTree", "silentChild"},
+		{"MixedExitDepths", "mixedExit"},
+		{"DeepTreeRoots", "treeEnds"},
+		{"PointerDepth", "rotateDepth"},
+	} {
+		fn, target := pkg.Func(tc.setup), pkg.Func(tc.helper)
+		if fn == nil || target == nil {
+			b.Fatal("missing recursive fixture", tc.setup)
+		}
+		a, err := analyze(fn, ModelConfig{})
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Run(tc.setup, func(b *testing.B) {
+			benchmarkFrameCompiler(b, fn, &a, target)
+		})
+	}
+}
+
+func benchmarkFrameCompiler(b *testing.B, fn *ssa.Function, a *analysis, frame *ssa.Function) {
+	b.ReportAllocs()
+	var size int
+	for b.Loop() {
+		src, err := emitFixedCalls(fn, a, frame)
+		if err != nil {
+			b.Fatal(err)
+		}
+		size = len(src)
+	}
+	b.ReportMetric(float64(size), "B/source")
 }
