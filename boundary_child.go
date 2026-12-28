@@ -350,7 +350,9 @@ func (opts Options) accountSnapshots() bool {
 // Typed searches merge equal snapshots. Keep reference searches and
 // checkpoints on the ID view throughout the campaign.
 func (m *Machine[S]) directSearch(opts Options) searchMethods {
-	if m.model != nil && opts.frameReductions() {
+	// Interchangeable installs the same explicit group on the typed
+	// machine. Use that declaration in both copied and compact searches.
+	if m.model != nil && opts.frameReductions() && len(m.exchange) == 0 {
 		return nil
 	}
 	if m.execution.reference() || opts.Checkpoint != nil || opts.accountSnapshots() {

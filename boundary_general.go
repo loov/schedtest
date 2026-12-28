@@ -22,6 +22,7 @@ const (
 	implicitSteps frameFeatures = 1 << iota
 	actorGroups
 	actorLanes
+	actorInvariant
 )
 
 func (flags *frameFeatures) observe(ins ssa.Instruction) {
@@ -35,6 +36,8 @@ func (flags *frameFeatures) observe(ins ssa.Instruction) {
 	case ssa.CallInstruction:
 		op := intrinsicOf(x.Common().StaticCallee())
 		switch {
+		case op.is("schedtest.Scenario.Invariant"):
+			*flags |= actorInvariant
 		case op.is("schedtest.Scenario.Group"):
 			*flags |= actorGroups
 		case op.is("schedtest.Lanes"), op.is("schedtest.InferLanes"):

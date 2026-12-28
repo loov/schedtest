@@ -155,7 +155,16 @@ func fixedView[S comparable](b frameBinding, src Machine[S], plan SSANativeProje
 // need the model's per-word access records and allocation probes. Even
 // with a fixed key, lanes need the entry proof and the indexed walk.
 func needsFrameReductions[S comparable](b frameBinding, src *Machine[S]) bool {
-	return b.features&actorLanes != 0 || b.features&actorGroups != 0 && src.Canonical == nil
+	if b.features&actorLanes != 0 {
+		return true
+	}
+	// A compact search can translate edits to Check and Terminal only
+	// through the typed state table. Invariants and saved predicates
+	// expose those IDs to wrappers around the generated observers.
+	if src.Mutation != nil && (b.features&actorInvariant != 0 || len(src.execution.bindings.predicates) != 0) {
+		return false
+	}
+	return b.features&actorGroups != 0 && src.Canonical == nil
 }
 
 func (opts Options) frameReductions() bool {
