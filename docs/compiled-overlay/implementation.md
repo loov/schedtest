@@ -71,8 +71,12 @@ The [mixed-layout audit](results.md#what-still-differs) now covers the
 16 tests that previously passed only with managed frames. Keep checking
 the unmodified model tests against both layouts, including case inputs,
 replay and edited compact observers. The [guarded corpus
-runs](results.md#coverage-and-integration) now cover the Go drivers and two x/sync packages. Next, measure cold
-binding, repeated searches and retained memory before retiring a runner.
+runs](results.md#coverage-and-integration) now cover the Go drivers
+and two x/sync packages. The first
+[paired warm searches](results.md#warm-searches-with-managed-frames)
+match allocation counts but spend more time and allocate 320 extra
+bytes per search. Measure cold binding and reduce these costs before
+retiring a runner.
 
 The baseline below is `bc282780` on `research/compiled-ssa`. The
 [first parallel changes](#first-four-changes) raised ordinary builds

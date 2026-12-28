@@ -4,7 +4,9 @@
 saved plan on several bounded scenarios. On the seven scenarios in the
 original general storage experiment, compiling the operation sequence increased
 median search time by 26% to 91%. The [managed frame compiler](#managed-frame-coverage)
-uses different code generation and still needs paired timing runs.
+uses different code generation. Its first
+[paired warm searches](#warm-searches-with-managed-frames)
+remain slower than the default model.
 
 The [plan](../compiled-overlay.md) sets separate gates for a useful
 experiment and for deletion. The evidence supports deriving typed
@@ -183,6 +185,69 @@ locates the first differences in close, queue registration and
 handoff. These three timings cannot count toward parity. Neither
 cancellation in Interruptible nor a port of its custom terminal
 checks is covered by this comparison.
+
+### Warm searches with managed frames
+
+The [modeltest benchmarks](../../internal/modeltest/model_test.go) use
+a queue handoff and a sparse heap with live interior pointers. At
+`a6dfd268`, both guarded searches still take longer than the default
+model. Each search must repeat the complete warmup result. The table
+gives medians in µs per search. The last column gives the paired median
+of compiled time divided by model time and its one-sided 95% upper bound.
+
+| Workload | States / steps / paths | Default | Compiled before | Compiled after | After / default |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Transfer | 25 / 37 / 14 | 18.99 | 23.48 | 23.35 | 1.212 / 1.234 |
+| SparseHeapWarm | 6 / 6 / 1 | 6.941 | 10.680 | 9.853 | 1.421 / 1.432 |
+
+In the sparse heap, managed indexing asked Go for struct field
+offsets just to find out whether elements occupied any space.
+The allocation profile attributed 4.23 million allocations over
+300,000 searches to `go/types` computing offsets through
+`frameOps.IndexAddr`. Checking for zero size directly removed those
+allocations. The [stride test](../../model_fast_test.go) compares
+against Go sizes and requires zero allocations. Benchstat measured
+a 7.74% time reduction for SparseHeapWarm (p < 0.001). The Transfer
+difference was inconclusive (p = 0.159).
+
+| Workload | Allocations before / after / default | Bytes before / after / default | Retained bytes after warmup, all three |
+| --- | ---: | ---: | ---: |
+| Transfer | 93 / 93 / 93 | 6,388 / 6,388 / 6,068 | 9,592 |
+| SparseHeapWarm | 45 / 31 / 31 | 4,628 / 4,404 / 4,084 | 9,317 |
+
+Retained bytes are the machine's `StorageBytes` estimate. The remaining
+320 extra bytes per search come from two escaping machine copies.
+Compiler diagnostics with `-gcflags='github.com/loov/schedtest=-m=2'`
+show both the receiver and `original` escaping in
+[Explore](../../machine.go). The default machine occupies 416 bytes.
+The compiled build includes [execution metadata](../../boundary_child.go),
+bringing it to 536 bytes. The allocator charges 576 bytes instead of
+416 per copy on this platform. The next steps are to measure storing
+that metadata separately and to reduce operand lookup in
+`Executor.eval`, the largest self-time entry under `Explore` in the
+post-change sparse heap CPU profile.
+
+The [120 samples](dynamic-search.csv) use Go 1.27.5 on linux/amd64,
+AMD Ryzen 9 9950X3D2. Build the default model and the guarded binary
+at `a6dfd268`. Build the earlier guarded binary at `8bb262a7`. Keep
+each binary outside its checkout.
+
+```sh
+out=$(mktemp -d)
+go test -c -o "$out/model.test" ./internal/modeltest
+SCHEDTEST_STUDY_PACKAGE=1 SCHEDTEST_STUDY_PACKAGE_BINARY="$out/compiled.test" \
+  go test -timeout 20m -count=1 -run '^TestStudyFixedPackage$' .
+```
+
+From internal/modeltest, set GOMAXPROCS=8 and GOMEMLIMIT=4GiB.
+Run each binary on CPUs 0–7 with `-test.run='^$'`,
+`-test.bench='^Benchmark(Transfer|SparseHeapWarm)$'`,
+`-test.benchmem` and `-test.benchtime=100ms`. Warm up once, then
+run 20 rounds in model, before, after order. Reverse the order on
+even rounds. Use the [paired bootstrap](mutexes.md#reproduction).
+These measurements exclude package loading, binding and the first
+search. Collect CPU and allocation profiles separately with a single
+benchmark and `-test.benchtime=300000x`.
 
 ### Row buffer scheduling
 
