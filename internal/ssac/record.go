@@ -31,6 +31,12 @@ func (e *emitter) record(at ssa.Instruction, t types.Type) *record {
 		// and bind rejects an attempt to address it.
 		return &record{slot: len(e.types), end: len(e.types)}
 	}
+	if named, ok := types.Unalias(t).(*types.Named); ok && registerScalar(t) {
+		if named.Obj().Pkg() != e.root.Pkg.Pkg || e.allowStruct == nil || !e.allowStruct(named) {
+			fail(e.root, at, "external or contract-bearing integer "+t.String())
+		}
+		t = t.Underlying()
+	}
 	word := isWaitGroup(t) || isOnce(t) || atomicScalar(t) != nil
 	if isMutex(t) || isRWMutex(t) {
 		e.mutexes[len(e.types)] = true

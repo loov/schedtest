@@ -156,7 +156,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 				p.elided[p.block]++
 				return
 			}
-			if !scalar(x.Type()) && !elementPointer(x.Type()) {
+			if !registerScalar(x.Type()) && !elementPointer(x.Type()) {
 				p.copies[x] = values
 				p.elided[p.block]++
 				return
@@ -287,7 +287,7 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 			bound = true
 			continue
 		}
-		if scalar(arg.Type()) {
+		if registerScalar(arg.Type()) {
 			continue
 		}
 		// Inlining leaves each load and store on the original address.
@@ -317,7 +317,7 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 			continue
 		}
 		id, ok := p.captures[arg]
-		if p.records[arg] == nil && !(ok && (scalar(p.e.types[id]) || atomicScalar(p.e.types[id]) != nil || isOnce(p.e.types[id]) || p.e.mutexes[id] || isWaitGroup(p.e.types[id]))) && !p.actors[arg] {
+		if p.records[arg] == nil && !(ok && (registerScalar(p.e.types[id]) || atomicScalar(p.e.types[id]) != nil || isOnce(p.e.types[id]) || p.e.mutexes[id] || isWaitGroup(p.e.types[id]))) && !p.actors[arg] {
 			return false
 		}
 		bound = true
@@ -345,7 +345,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			widths[i] = st.NumFields()
 		} else if elementPointer(t) && p.end != 0 && p.e.lanes == nil {
 			p.elementArgs = true
-		} else if !scalar(t) {
+		} else if !registerScalar(t) {
 			fail(p.fn, call, "unsupported helper result")
 		}
 	}
@@ -474,7 +474,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 		case *ssa.DebugRef:
 			return
 		case *ssa.Phi:
-			if !scalar(x.Type()) {
+			if !registerScalar(x.Type()) {
 				fail(fn, x, "non-scalar helper phi")
 			}
 			c := *x
@@ -585,7 +585,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 		case *ssa.ChangeType:
 			_, channel := x.Type().(*types.Chan)
 			_, table := x.Type().Underlying().(*types.Map)
-			if !channel && !table {
+			if !channel && !table && !registerScalar(x.Type()) {
 				fail(fn, x, "unsupported helper type change")
 			}
 			c := *x
@@ -619,13 +619,13 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 				return
 			}
 			id, captured := p.captures[args[x.X]]
-			if !(captured && (p.e.conditions[id] != nil || p.e.channels[id] != nil || p.e.tables[id] != nil)) && !scalar(x.Type()) && !(x.Op == token.MUL && scalarRow(x.Type())) && !channelTuple(x) && !signalReceive(x) && p.locals[args[x.X]] == nil {
+			if !(captured && (p.e.conditions[id] != nil || p.e.channels[id] != nil || p.e.tables[id] != nil)) && !registerScalar(x.Type()) && !(x.Op == token.MUL && scalarRow(x.Type())) && !channelTuple(x) && !signalReceive(x) && p.locals[args[x.X]] == nil {
 				fail(fn, x, "unsupported helper load")
 			}
 			c := *x
 			copyIns = &c
 		case *ssa.BinOp:
-			if !scalar(x.X.Type()) || !scalar(x.Y.Type()) {
+			if !registerScalar(x.X.Type()) || !registerScalar(x.Y.Type()) {
 				fail(fn, x, "non-scalar helper arithmetic")
 			}
 			switch x.Op {
@@ -647,7 +647,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			c := *x
 			copyIns = &c
 		case *ssa.Convert:
-			if !wordType(x.X.Type()) || !wordType(x.Type()) {
+			if !wordType(x.X.Type().Underlying()) || !wordType(x.Type().Underlying()) {
 				fail(fn, x, "unsupported helper conversion")
 			}
 			c := *x
@@ -662,7 +662,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 				p.elided[p.block]++
 				return
 			}
-			if !scalar(x.Val.Type()) && !scalarRow(x.Val.Type()) && p.locals[args[x.Addr]] == nil {
+			if !registerScalar(x.Val.Type()) && !scalarRow(x.Val.Type()) && p.locals[args[x.Addr]] == nil {
 				fail(fn, x, "non-scalar helper store")
 			}
 			c := *x
@@ -769,7 +769,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			if closure && p.closures[value] == nil {
 				fail(fn, ret, "need a known closure result")
 			}
-			if scalar(v.Type()) || closure || elementPointer(v.Type()) {
+			if registerScalar(v.Type()) || closure || elementPointer(v.Type()) {
 				out = append(out, value)
 				continue
 			}
@@ -797,7 +797,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 		}
 		results = p.frameCall(call, g, remaining, args, cells, emit, returns)
 		for _, slot := range results {
-			if !scalar(slot.Type()) && !elementPointer(slot.Type()) {
+			if !registerScalar(slot.Type()) && !elementPointer(slot.Type()) {
 				fail(p.fn, call, "explicit frame needs scalar or element address result slots")
 			}
 		}
@@ -831,7 +831,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 		results = returns(ret)
 		// Keep charging returns and removed calls against the loop budget.
 		p.elided[p.block] += 2
-		if len(widths) == 1 && (factory || scalar(call.Type()) || elementPointer(call.Type())) {
+		if len(widths) == 1 && (factory || registerScalar(call.Type()) || elementPointer(call.Type())) {
 			p.elided[p.block]--
 		}
 	} else {
@@ -852,7 +852,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			p.elided[p.block]++
 			return
 		}
-		if !scalar(call.Type()) && !elementPointer(call.Type()) {
+		if !registerScalar(call.Type()) && !elementPointer(call.Type()) {
 			p.copies[result] = results
 			return
 		}

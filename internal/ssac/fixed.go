@@ -419,6 +419,17 @@ func method(call ssa.CallInstruction, param ssa.Value, name string) bool {
 	return fn != nil && obj != nil && len(idx) == 1 && fn.Object() == obj
 }
 
+// Keep the declared integer type for SSA dispatch. Registers and
+// arithmetic use its underlying width, including after a suspension.
+// Containers, formatting and interfaces have their own type checks.
+func registerScalar(t types.Type) bool {
+	if scalar(t) {
+		return true
+	}
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsInteger != 0
+}
+
 func scalar(t types.Type) bool {
 	b, ok := t.(*types.Basic)
 	return ok && b.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0
@@ -833,7 +844,7 @@ func (e *emitter) planBody(b *body) {
 				if load, ok := ins.(*ssa.UnOp); ok && load.Op == token.MUL && scalarRow(load.Type()) && l.sharedRow(e, b, load.X) {
 					copyArray = true
 				}
-				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) && !e.caseLoad(b, v) && !channelTuple(v) && !bitPair(v) && b.tables[ins] == nil && !copyArray {
+				if _, ref := l.refs[v]; !ref && !registerScalar(v.Type()) && !e.caseLoad(b, v) && !channelTuple(v) && !bitPair(v) && b.tables[ins] == nil && !copyArray {
 					fail(fn, ins, "non-scalar register")
 				}
 				names[v] = fmt.Sprintf("r%d", len(vals))
@@ -1343,6 +1354,11 @@ func (e *emitter) lower(b *body) {
 				} else {
 					e.line("%s=%s", arg(x), arithmetic(x, arg))
 				}
+			case *ssa.ChangeType:
+				if !registerScalar(x.Type()) || !types.Identical(x.X.Type().Underlying(), x.Type().Underlying()) {
+					fail(fn, x, "unsupported register type change")
+				}
+				e.line("%s=%s", arg(x), arg(x.X))
 			case *ssa.BinOp, *ssa.Convert:
 				if b.guards[ins] {
 					e.guardFault(b, ins, arg)

@@ -156,8 +156,8 @@ func textOverflow(x *ssa.BinOp, arg func(ssa.Value) string) string {
 // 257 gives 1. Restore the operand's type and nonconstant semantics before
 // arithmetic, conversion or indexing, including after inlining a call.
 func runtimeOperand(v ssa.Value, arg func(ssa.Value) string) string {
-	if c, ok := v.(*ssa.Const); ok && wordType(c.Type()) {
-		return fmt.Sprintf("valueSSA[%s](%s)", c.Type(), arg(c))
+	if c, ok := v.(*ssa.Const); ok && wordType(c.Type().Underlying()) {
+		return fmt.Sprintf("valueSSA[%s](%s)", c.Type().Underlying(), arg(c))
 	}
 	return arg(v)
 }
@@ -170,7 +170,7 @@ func arithmetic(ins ssa.Instruction, arg func(ssa.Value) string) string {
 	case *ssa.UnOp:
 		return fmt.Sprintf("%s(%s)", x.Op, operand(x.X))
 	case *ssa.Convert:
-		return fmt.Sprintf("%s(%s)", x.Type(), operand(x.X))
+		return fmt.Sprintf("%s(%s)", x.Type().Underlying(), operand(x.X))
 	}
 	panic("not an arithmetic operation")
 }

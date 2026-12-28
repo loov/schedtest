@@ -44,7 +44,7 @@ func resultCells(fn *ssa.Function) results {
 	cells := results{}
 	for i, v := range ret.Results {
 		load, ok := r.Instrs[i].(*ssa.UnOp)
-		if !ok || load.Op != token.MUL || load != v || !scalar(v.Type()) {
+		if !ok || load.Op != token.MUL || load != v || !registerScalar(v.Type()) {
 			fail(fn, r.Instrs[i], "need a scalar recovery result")
 		}
 		cell, ok := load.X.(*ssa.Alloc)
