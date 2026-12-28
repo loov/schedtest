@@ -202,3 +202,70 @@ func SharedField(s *st.Scenario) {
 		state.n++
 	})
 }
+
+func under[T ~int](l sync.Locker, a *st.Actor, v *T) T {
+	l.Lock()
+	defer l.Unlock()
+	before := *v
+	a.Step("held")
+	return *v - before
+}
+
+// The reader and writer use the same underlying mutex through
+// different interface values. Only two readers may overlap.
+func LockerCalls(s *st.Scenario) {
+	var rw lock
+	var n, delta int
+	s.Go("reader", func(a *st.Actor) {
+		r := rw.RLocker()
+		delta = under(r, a, &n)
+	})
+	s.Go("writer", func(*st.Actor) {
+		var w sync.Locker = &rw
+		w.Lock()
+		n++
+		w.Unlock()
+	})
+	s.Invariant(func() bool { return delta == 0 })
+}
+
+func SharedReaders(s *st.Scenario) {
+	var rw lock
+	s.Group("reader", 2, func(a *st.Actor) {
+		l := rw.RLocker()
+		l.Lock()
+		defer l.Unlock()
+		a.Step("hold")
+	})
+	s.Go("writer", func(a *st.Actor) {
+		rw.Lock()
+		defer rw.Unlock()
+		a.Step("write")
+	})
+}
+
+func lockPair(mu *sync.Mutex, a *st.Actor) {
+	var l sync.Locker = mu
+	l.Lock()
+	a.Step("pair")
+	l.Unlock()
+}
+
+func BoxedMutex(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Group("locker", 2, func(a *st.Actor) { lockPair(&mu, a) })
+}
+
+func WrongLocker(s *st.Scenario) {
+	var rw lock
+	s.Go("wrong", func(*st.Actor) { rw.RLocker().Lock(); rw.Unlock() })
+}
+
+func EscapeLocker(s *st.Scenario) {
+	var rw lock
+	s.Go("escape", func(*st.Actor) {
+		if rw.RLocker() == nil {
+			panic("nil")
+		}
+	})
+}

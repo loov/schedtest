@@ -51,3 +51,19 @@ func TestStudySharedRWMutex(t *testing.T) {
 	}
 	checkFixedStudy(t, dir, "rwshared", src)
 }
+
+func TestStudyLockers(t *testing.T) {
+	const dir = "internal/ssac/testdata/rwmutex"
+	pkg := studyPackage(t, dir)
+	t.Run("reader", func(t *testing.T) {
+		checkFixedGraph(t, dir, pkg.Func("LockerCalls"), 13, 19, 7, 10)
+		checkSharedLoop(t, dir, pkg.Func("LockerCalls"), 33, 50, 18, 78)
+	})
+	t.Run("overlap", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("SharedReaders"), 68, 136, 69, 576) })
+	t.Run("mutex", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("BoxedMutex"), 14, 20, 7, 8) })
+	for _, name := range []string{"WrongLocker", "EscapeLocker"} {
+		if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+}

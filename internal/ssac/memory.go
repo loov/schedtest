@@ -83,10 +83,15 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 					continue
 				}
 			case *ssa.Call, *ssa.Defer:
-				if c, ok := ins.(*ssa.Call); ok && (mapBuiltin(c) || e.controlled(c) || timerBuiltin(c)) {
+				if c, ok := ins.(*ssa.Call); ok && (mapBuiltin(c) || e.controlled(c) || timerBuiltin(c) || readLocker(c)) {
 					continue
 				}
 				call := x.(ssa.CallInstruction).Common()
+				// Expansion and planMutexes require a fixed receiver and
+				// attach the same operation as a direct lock call.
+				if lockerMethod(call, "Lock") || lockerMethod(call, "Unlock") {
+					continue
+				}
 				target := call.StaticCallee()
 				if target != nil && e.intrinsic != nil {
 					if e.intrinsic(target) {

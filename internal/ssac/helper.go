@@ -28,6 +28,7 @@ type expansion struct {
 	tuples         map[*ssa.Call][][]ssa.Value
 	locals, copies map[ssa.Value][]ssa.Value
 	handles        map[ssa.Value]*condition
+	lockers        map[ssa.Value]*locker
 	recursive      map[*ssa.Call]recursiveEdge
 	actorCells     map[ssa.Value]*ssa.Store
 	localViews     map[ssa.Value]*captureCell
@@ -39,6 +40,9 @@ type expansion struct {
 
 func (e *emitter) expand(b *body) {
 	b.elided = make(map[*ssa.BasicBlock]int)
+	if len(e.mutexes) > 0 {
+		b.mutex = map[ssa.Instruction]*mutexOp{}
+	}
 	b.merges = make(map[*ssa.BasicBlock][]*returnSlot)
 	b.results = make(map[ssa.Value]ssa.Value)
 	b.scope = make(map[ssa.Instruction]*ssa.Call)
@@ -134,7 +138,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			return
 		}
 	case *ssa.MakeInterface:
-		if p.receiverBox(x, x) {
+		if p.bindLocker(x, x.X, false) || p.receiverBox(x, x) {
 			p.elided[p.block]++
 			return
 		}
@@ -189,6 +193,9 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			fail(p.fn, x, "unsupported helper tuple")
 		}
 	case *ssa.Defer:
+		if p.lockerCall(x) {
+			return
+		}
 		if p.end != 0 && p.e.indirectRecovery(x) {
 			p.elided[p.block]++
 			return
@@ -202,6 +209,13 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			}
 		}
 	case *ssa.Call:
+		if readLocker(x) && p.bindLocker(x, x.Call.Args[0], true) {
+			p.elided[p.block]++
+			return
+		}
+		if p.lockerCall(x) {
+			return
+		}
 		if p.timerCall(x) {
 			return
 		}
@@ -266,6 +280,9 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		if p.actorCells[*operand] != nil {
 			fail(p.fn, ins, "escaping actor cell")
 		}
+		if p.lockers[*operand] != nil {
+			fail(p.fn, ins, "unsupported use of bound Locker")
+		}
 		if p.boxes[*operand] != nil {
 			fail(p.fn, ins, "escaping interface receiver")
 		}
@@ -323,7 +340,7 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 	}
 	bound := false
 	for i, arg := range call.Call.Args {
-		if p.boxes[arg] != nil || i == 0 && p.receivers[arg] == fn {
+		if p.lockers[arg] != nil || p.boxes[arg] != nil || i == 0 && p.receivers[arg] == fn {
 			bound = true
 			continue
 		}
@@ -566,7 +583,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			if _, ok := onlyUser(x).(*ssa.Panic); !ok {
 				c := *x
 				c.X = subst(x.X)
-				if !p.receiverBox(&c, x) {
+				if !p.bindLocker(&c, c.X, false) && !p.receiverBox(&c, x) {
 					fail(fn, x, "unsupported boxed helper value")
 				}
 				args[x] = &c

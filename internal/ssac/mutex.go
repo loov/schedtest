@@ -80,12 +80,77 @@ func (s *setup) acquireInitial(call *ssa.Call) bool {
 	return true
 }
 
+// A Locker is bound to the captured mutex slot, with a different
+// method set for RLocker. Each invoke gets its own operation so
+// ownership and scheduling decisions cannot leak between uses.
+type locker struct {
+	field int
+	mode  lockMode
+}
+
+func readLocker(c *ssa.Call) bool {
+	return len(c.Call.Args) == 1 && syncType(c.Type(), "Locker") && method(c, c.Call.Args[0], "RLocker") && rwPointer(c.Call.Args[0].Type())
+}
+
+func rwPointer(t types.Type) bool {
+	ptr, ok := types.Unalias(t).(*types.Pointer)
+	return ok && isRWMutex(ptr.Elem())
+}
+
+func (p *expansion) bindLocker(dst, addr ssa.Value, read bool) bool {
+	id, ok := p.captures[addr]
+	if !ok || !p.e.mutexes[id] || !syncType(dst.Type(), "Locker") || p.end == 0 || p.e.lanes != nil {
+		return false
+	}
+	mode := plainLock
+	if isRWMutex(p.e.types[id]) {
+		mode = writeLock
+		if read {
+			mode = readLock
+		}
+	}
+	if p.lockers == nil {
+		p.lockers = map[ssa.Value]*locker{}
+	}
+	p.lockers[dst] = &locker{field: id, mode: mode}
+	return true
+}
+
+func lockerMethod(c *ssa.CallCommon, name string) bool {
+	if !c.IsInvoke() || !syncType(c.Value.Type(), "Locker") {
+		return false
+	}
+	obj, _, _ := types.LookupFieldOrMethod(c.Value.Type(), false, nil, name)
+	return c.Method == obj
+}
+
+func (p *expansion) lockerCall(x ssa.CallInstruction) bool {
+	c := x.Common()
+	l := p.lockers[c.Value]
+	if l == nil {
+		return false
+	}
+	op := &mutexOp{field: l.field, mode: l.mode}
+	switch {
+	case lockerMethod(c, "Lock"):
+		if _, deferred := x.(*ssa.Defer); deferred && l.mode != plainLock {
+			fail(p.fn, x, "unsupported deferred read or write lock")
+		}
+	case lockerMethod(c, "Unlock"):
+		op.release = true
+	default:
+		fail(p.fn, x, "need direct Locker.Lock or Locker.Unlock")
+	}
+	p.mutex[x] = op
+	p.code = append(p.code, x)
+	return true
+}
+
 // Only direct locking operations may use a captured mutex address.
 func (e *emitter) planMutexes(b *body) {
 	if len(e.mutexes) == 0 {
 		return
 	}
-	b.mutex = map[ssa.Instruction]*mutexOp{}
 	for _, use := range b.code {
 		if call, ok := use.(*ssa.Call); ok && b.results[call] != nil {
 			continue
