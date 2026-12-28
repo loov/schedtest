@@ -153,3 +153,12 @@ func (e *emitter) emitClockCall(b *body, call *ssa.Call, op clockOp, arg func(ss
 }
 
 const timeLimit = `st.Limitation("time.Time.Add leaves the years the model can represent")`
+
+func isTime(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return false
+	}
+	pkg := n.Obj().Pkg()
+	return pkg != nil && pkg.Path() == "time" && pkg.Scope().Lookup("Time") == n.Obj()
+}

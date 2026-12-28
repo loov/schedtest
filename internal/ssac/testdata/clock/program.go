@@ -98,3 +98,18 @@ func Extremes(s *st.Scenario) {
 func OutOfRange(s *st.Scenario) {
 	s.Go("past", func(*st.Actor) { time.Now().Add(-1 << 63) })
 }
+
+// A saved time must retain the value read before the peer publishes
+// a later instant, even if the reader resumes after that publication.
+func Stamp(s *st.Scenario) {
+	start := time.Now()
+	stamp := time.Now()
+	s.Go("watch", func(a *st.Actor) {
+		old := stamp
+		a.Step("hold")
+		if old.Before(start) || old.After(stamp) || time.Since(old) < 0 {
+			panic("bad stamp")
+		}
+	})
+	s.Go("clock", func(*st.Actor) { time.Sleep(2); stamp = time.Now() })
+}

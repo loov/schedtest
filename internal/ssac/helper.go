@@ -163,7 +163,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 				p.elided[p.block]++
 				return
 			}
-			if !registerScalar(x.Type()) && !opaqueCaseField(x.Type()) && !viewResult(x.Type()) {
+			if !registerValue(x.Type()) && !viewResult(x.Type()) {
 				p.copies[x] = values
 				p.elided[p.block]++
 				return
@@ -308,7 +308,7 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 			bound = true
 			continue
 		}
-		if registerScalar(arg.Type()) || opaqueCaseField(arg.Type()) {
+		if registerValue(arg.Type()) {
 			continue
 		}
 		// Inlining leaves each load and store on the original address.
@@ -366,7 +366,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			widths[i] = st.NumFields()
 		} else if viewResult(t) && p.end != 0 && p.e.lanes == nil {
 			p.elementArgs = true
-		} else if !registerScalar(t) && !opaqueCaseField(t) {
+		} else if !registerValue(t) {
 			fail(p.fn, call, "unsupported helper result")
 		}
 	}
@@ -808,7 +808,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			if closure && p.closures[value] == nil {
 				fail(fn, ret, "need a known closure result")
 			}
-			if registerScalar(v.Type()) || opaqueCaseField(v.Type()) || closure || viewResult(v.Type()) {
+			if registerValue(v.Type()) || closure || viewResult(v.Type()) {
 				out = append(out, value)
 				continue
 			}
@@ -870,7 +870,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 		results = returns(ret)
 		// Keep charging returns and removed calls against the loop budget.
 		p.elided[p.block] += 2
-		if len(widths) == 1 && (factory || registerScalar(call.Type()) || opaqueCaseField(call.Type()) || viewResult(call.Type())) {
+		if len(widths) == 1 && (factory || registerValue(call.Type()) || viewResult(call.Type())) {
 			p.elided[p.block]--
 		}
 	} else {
@@ -891,7 +891,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			p.elided[p.block]++
 			return
 		}
-		if !registerScalar(call.Type()) && !opaqueCaseField(call.Type()) && !viewResult(call.Type()) {
+		if !registerValue(call.Type()) && !viewResult(call.Type()) {
 			p.copies[result] = results
 			return
 		}

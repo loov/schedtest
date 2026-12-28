@@ -335,6 +335,10 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 			e.line("W%d [%d]bool", i, len(e.labels))
 			continue
 		}
+		if isTime(t) {
+			e.line("W%d st.SSATime", i)
+			continue
+		}
 		if isOnce(t) {
 			e.line("W%d uint8", i)
 			continue
@@ -425,6 +429,8 @@ func method(call ssa.CallInstruction, param ssa.Value, name string) bool {
 	return fn != nil && obj != nil && len(idx) == 1 && fn.Object() == obj
 }
 
+func registerValue(t types.Type) bool { return registerScalar(t) || isTime(t) }
+
 // Keep the declared integer type for SSA dispatch. Registers and
 // arithmetic use its underlying width, including after a suspension.
 // Containers, formatting and interfaces have their own type checks.
@@ -485,7 +491,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 			e.conditions[id] = &condition{field: id, mutex: -1, site: x}
 			return
 		}
-		if atomicScalar(t) != nil || isWaitGroup(t) || isOnce(t) {
+		if isTime(t) || atomicScalar(t) != nil || isWaitGroup(t) || isOnce(t) {
 			e.fields[x] = len(e.types)
 			e.types = append(e.types, t)
 			return
@@ -543,6 +549,13 @@ func (s *setup) emit(ins ssa.Instruction) {
 			s.bindTable(x)
 		} else if id, ok := e.fields[x.Addr]; ok && e.conditions[id] != nil {
 			s.initCond(x, e.conditions[id])
+		} else if id, ok := e.fields[x.Addr]; ok && isTime(e.types[id]) {
+			// Setup precedes every clock move, including a delay
+			// chosen before another actor's first step.
+			if call, ok := x.Val.(*ssa.Call); !ok || clockOperation(call) != nowOp {
+				fail(fn, x, "need a setup time.Now value")
+			}
+			s.initCode = append(s.initCode, fmt.Sprintf("m.Initial.W%d=st.SSANow(1)", id))
 		} else if v, ok := x.Val.(*caseValue); ok {
 			s.storeCase(x, x.Addr, v)
 		} else if c, ok := x.Val.(*ssa.Const); ok && namedIndex(c.Type()) {
@@ -850,7 +863,7 @@ func (e *emitter) planBody(b *body) {
 				if load, ok := ins.(*ssa.UnOp); ok && load.Op == token.MUL && scalarRow(load.Type()) && l.sharedRow(e, b, load.X) {
 					copyArray = true
 				}
-				if _, ref := l.refs[v]; !ref && l.recordRows[v] == nil && !registerScalar(v.Type()) && !opaqueCaseField(v.Type()) && !e.caseLoad(b, v) && !channelTuple(v) && !bitPair(v) && b.tables[ins] == nil && !copyArray {
+				if _, ref := l.refs[v]; !ref && l.recordRows[v] == nil && !registerValue(v.Type()) && !e.caseLoad(b, v) && !channelTuple(v) && !bitPair(v) && b.tables[ins] == nil && !copyArray {
 					fail(fn, ins, "non-scalar register")
 				}
 				names[v] = fmt.Sprintf("r%d", len(vals))
@@ -990,7 +1003,7 @@ func (e *emitter) lower(b *body) {
 			return "c.Actor"
 		}
 		if c, ok := v.(*ssa.Const); ok {
-			if c.Value == nil && opaqueCaseField(c.Type()) {
+			if c.Value == nil && isTime(c.Type()) {
 				return "(st.SSATime{})"
 			}
 			if c.IsNil() {

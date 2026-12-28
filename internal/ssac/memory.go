@@ -69,6 +69,9 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 				if t, ok := x.Type().(*types.Slice); ok && x.Op == token.MUL && scalar(t.Elem()) {
 					continue
 				}
+				if isTime(x.Type()) && x.Op == token.MUL {
+					continue
+				}
 				if scalar(x.Type()) && (x.Op == token.MUL || x.Op == token.NOT || x.Op == token.XOR || x.Op == token.SUB) {
 					continue
 				}
@@ -76,7 +79,7 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 				if t, ok := x.Val.Type().(*types.Slice); ok && scalar(t.Elem()) {
 					continue
 				}
-				if scalar(x.Val.Type()) {
+				if scalar(x.Val.Type()) || isTime(x.Val.Type()) {
 					continue
 				}
 			case *ssa.Call, *ssa.Defer:
@@ -122,7 +125,7 @@ func (e *emitter) planMemory() {
 		t := e.types[id]
 		array, backing := t.(*types.Array)
 		param := len(e.root.Params) == 2 && v == e.root.Params[1]
-		if !(param || ok && a.Heap) || !(scalar(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t) || isRWMutex(t)) {
+		if !(param || ok && a.Heap) || !(scalar(t) || isTime(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t) || isRWMutex(t)) {
 			fail(e.root, nil, "SharedMemory needs captured scalars, scalar arrays, scalar maps, Mutex, RWMutex or WaitGroup")
 		}
 	}
@@ -209,7 +212,7 @@ func (e *emitter) memoryAddress(b *body, addr ssa.Value) (memoryWord, bool) {
 	if cell := b.staticCells[addr]; cell != nil {
 		return memoryWord{cell: cell}, true
 	}
-	if id, ok := b.captures[addr]; ok && scalar(e.types[id]) {
+	if id, ok := b.captures[addr]; ok && (scalar(e.types[id]) || isTime(e.types[id])) {
 		return memoryWord{field: id}, true
 	}
 	if r := b.views[addr]; r != nil && r.heap && !r.array && !r.element {

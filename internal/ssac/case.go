@@ -31,18 +31,7 @@ func (v *caseValue) element(i int) *caseValue {
 // model. Importing their internal fields or copying a lock into the
 // snapshot would expose the host implementation.
 func zeroCaseField(t types.Type) bool {
-	return isMutex(t) || isRWMutex(t) || isWaitGroup(t) || atomicScalar(t) != nil || isOnce(t) || opaqueCaseField(t)
-}
-
-// The input may contain a field the scenario never touches. Require a
-// zero value even for these fields, and refuse any access during lowering.
-func opaqueCaseField(t types.Type) bool {
-	n, ok := types.Unalias(t).(*types.Named)
-	if !ok {
-		return false
-	}
-	pkg := n.Obj().Pkg()
-	return pkg != nil && pkg.Path() == "time" && pkg.Scope().Lookup("Time") == n.Obj()
+	return isMutex(t) || isRWMutex(t) || isWaitGroup(t) || atomicScalar(t) != nil || isOnce(t) || isTime(t)
 }
 
 // A scalar case can have a local or instantiated name. Keep its SSA

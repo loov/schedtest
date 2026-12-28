@@ -389,8 +389,13 @@ when fine-grained scheduling is disabled.
    duration](../../research_clock_test.go). A nonpositive duration
    continues in the same step. A paused actor keeps its wake deadline,
    so sleeps that started at different times can share a state.
-   Scripts can advance to the next deadline
-   while earlier wakes remain runnable. Clock moves and timed actors
+   Scripts can advance to the next deadline while earlier wakes remain
+   runnable. A [captured timestamp](../../internal/ssac/testdata/clock/program.go)
+   keeps the instant read during setup or at an earlier actor step.
+   Fixed actors support `Now`, `Since`, `Until`, duration conversions and
+   the time methods `Add`, `Sub`, `Before`, `After`, `Compare`, `Equal` and
+   `IsZero`. The [arithmetic tests](../../ssa_time_test.go) compare
+   saturation and large instants with the interpreter. Clock moves and timed actors
    conservatively conflict with all other actions. Add pending events,
    simultaneous expirations, timer channels, stop/reset races, callback
    slots and timed starts. Then add context trees, deadlines, values,

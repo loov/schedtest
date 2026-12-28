@@ -23,3 +23,10 @@ func TestStudyClockValues(t *testing.T) {
 	guardBoundary(t, map[string]string{})
 	studyGoTest(t, dir, "TestArithmetic")
 }
+
+func TestStudyCapturedClock(t *testing.T) {
+	const dir = "internal/ssac/testdata/clock"
+	fn := studyPackage(t, dir).Func("Stamp")
+	checkFixedGraph(t, dir, fn, 12, 18, 7, 10)
+	checkSharedLoop(t, dir, fn, 32, 52, 21, 126)
+}

@@ -50,7 +50,7 @@ func (e *emitter) storedType(t types.Type) string {
 }
 
 func (e *emitter) nativeType(t types.Type) string {
-	if opaqueCaseField(t) {
+	if isTime(t) {
 		return "st.SSATime"
 	}
 	if scalar(t.Underlying()) {
