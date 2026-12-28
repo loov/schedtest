@@ -347,8 +347,14 @@ func TestStudyGeneral(t *testing.T) {
 	if err := w.add(pkg.Func("PageHits"), ModelConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	bin := studyBuild(t, dir, []byte("package race\n"), w.overlay(t))
-	t.Log(studyRun(t, dir, bin, "-test.run=^TestGenerated$", "-test.v"))
+	over := w.overlay(t)
+	addExamplePlan(t, dir, over)
+	src, err := os.ReadFile("internal/ssac/testdata/baseline/race_replay.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := studyBuild(t, dir, src, over)
+	t.Log(studyRun(t, dir, bin, "-test.run=^Test(Generated|ConfiguredReplay|RegisteredCheck|RegisteredReplay)$", "-test.v"))
 }
 
 // A first build enumerates the layouts the corpus driver requests,

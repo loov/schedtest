@@ -146,8 +146,8 @@ Run `go generate`. Choose one of these calls in the test.
 | `newLastSeat().Replay(t, schedtest.Options{})` | Generated actors as goroutines |
 
 All three find the double booking. To fix it, check and book in one
-step. See [the page hit tests](../examples/race/race_test.go) for
-comparisons between the two engines.
+step. See the [saved page hit comparison](../internal/ssac/testdata/baseline/race_replay.txt)
+for an example that runs both engines.
 
 ### What the compiler can capture
 

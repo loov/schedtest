@@ -225,7 +225,7 @@ func TestStudyBenchmarks(t *testing.T) {
 					edits[x.path] = x.src
 				}
 			case "plan":
-				if dir == "examples/selectcase" || dir == "examples/indexed" {
+				if dir == "examples/selectcase" || dir == "examples/indexed" || dir == "examples/race" {
 					addExamplePlan(t, dir, edits)
 				}
 				init = "m:=" + target.plan + "().Machine"

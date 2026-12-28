@@ -34,9 +34,7 @@ func studyBaseline(t *testing.T, dir, name string) {
 			t.Fatal(err)
 		}
 		over := map[string]string{path: file}
-		if dir == "examples/selectcase" || dir == "examples/indexed" {
-			addExamplePlan(t, dir, over)
-		}
+		addExamplePlan(t, dir, over)
 		guardRunners(t, over)
 		bin := studyBuild(t, dir, code, over)
 		t.Log(studyRun(t, dir, bin, "-test.v", "-test.run=^TestBaseline$"))

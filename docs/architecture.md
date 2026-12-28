@@ -69,8 +69,9 @@ dispatch and retaining snapshots.
 
 ## Cost of a four-actor counter
 
-Run `go test ./examples/race -run '^TestGenerated$' -v -count=5`.
-These are medians of five runs in one process, measured in December
+Run `go test ./examples/race -run '^TestCheck$' -bench '^BenchmarkPageHits$'`
+to check the graph and time the current compiled search.
+The historical results below are medians of five runs in one process, measured in December
 2026 on an Apple M4 Max with Go 1.27.4. The times exclude generation
 and loading the package source, which took 79 ms on the first run.
 
@@ -82,8 +83,8 @@ and loading the package source, which took 79 ms on the first run.
 
 The interpreter visits the same states and steps as the generated
 plan. Replay repeats the steps leading to each branch, so it takes more
-steps for the same states. `TestGenerated` checks the counts in this
-table.
+steps for the same states. `go test -run '^TestStudyGeneral$' -v .`
+loads the saved plan and checks the counts in this table.
 
 The [research plan for one compiled SSA backend](compiled-overlay.md)
 aims to retire both `schedgen` and the interpreter while matching the

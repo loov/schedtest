@@ -1,0 +1,107 @@
+package race
+
+import (
+	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/loov/schedtest"
+)
+
+// TestGenerated compares generated search with replay and checks that the
+// interpreter, with and without compiled blocks, visits the same states and
+// steps as the generated plan. docs/architecture.md quotes these counts.
+func TestGenerated(t *testing.T) {
+	p := newPageHits()
+	measure := func(name string, run func() schedtest.Stats) schedtest.Stats {
+		start := time.Now()
+		st := run()
+		t.Logf("%s: %d states, %d steps in %s", name, st.States, st.Steps, time.Since(start))
+		if !st.Complete {
+			t.Fatalf("%s: incomplete search", name)
+		}
+		return st
+	}
+	a := measure("generated", func() schedtest.Stats { return p.Test(t, schedtest.Options{}) })
+	b := measure("replay", func() schedtest.Stats { return p.Replay(t, schedtest.Options{}) })
+	start := time.Now()
+	m, err := schedtest.Compile(PageHits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("compile: %s, %d compiled blocks", time.Since(start), m.CompiledBlocks)
+	got := measure("model", func() schedtest.Stats { return m.Search(t, schedtest.Options{}) })
+	interp, err := (schedtest.ModelConfig{Interpret: true}).Compile(PageHits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := measure("interpreter", func() schedtest.Stats { return interp.Search(t, schedtest.Options{}) })
+	if got != want || interp.CompiledBlocks != 0 {
+		t.Fatal(got, want)
+	}
+	if a.States != got.States || a.Steps != got.Steps {
+		t.Fatal("generated", a, "interpreted", got)
+	}
+	if a.Runs != 1688 || a.States != b.States || a.Runs != b.Runs {
+		t.Fatal(a, b)
+	}
+	doc, err := os.ReadFile("../../docs/architecture.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, st := range map[string]schedtest.Stats{"Generated": a, "Interpreted": got, "Native replay of the generated plan": b} {
+		row := fmt.Sprintf("| %s | %s | %s |", name, thousands(st.States), thousands(st.Steps))
+		if !strings.Contains(string(doc), row) {
+			t.Errorf("docs/architecture.md lacks %q", row)
+		}
+	}
+}
+
+// thousands formats n with comma separators as in the documentation tables.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+// TestConfiguredReplay checks that replay follows the configured choices in
+// order.
+func TestConfiguredReplay(t *testing.T) {
+	p := newPageHits()
+	p.Initial.World.hits = 8
+	var got []pageHitsState
+	p.Check = func(s pageHitsState) error { got = append(got, s); return nil }
+	opts := schedtest.Options{Schedule: "0,1,1,1,0,0"}
+	p.Test(t, opts)
+	want := got
+	got = nil
+	p.Replay(t, opts)
+	if len(want) != 6 || !slices.Equal(got, want) {
+		t.Fatal(got, want)
+	}
+}
+
+// TestRegisteredCheck compares the registered scenario with a direct call to its
+// generated plan.
+func TestRegisteredCheck(t *testing.T) {
+	got := schedtest.Check(t, PageHits, schedtest.Options{})
+	if want := newPageHits().Test(t, schedtest.Options{}); got != want {
+		t.Fatal(got, want)
+	}
+}
+
+// TestRegisteredReplay checks that registered replay honors the same schedule
+// prefix as the generated plan.
+func TestRegisteredReplay(t *testing.T) {
+	opts := schedtest.Options{Schedule: "0,1,0,1"}
+	got := schedtest.Replay(t, PageHits, opts)
+	if want := newPageHits().Replay(t, opts); got != want || got.Steps != 4 {
+		t.Fatal(got, want)
+	}
+}

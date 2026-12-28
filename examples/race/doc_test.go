@@ -9,7 +9,12 @@ import (
 // TestReplayPrefix checks that following a four-step prefix leaves the search
 // incomplete.
 func TestReplayPrefix(t *testing.T) {
-	if stats := newPageHits().Test(t, schedtest.Options{Schedule: "0,1,0,1"}); stats.Complete || stats.Steps != 4 {
-		t.Fatal(stats)
-	}
+	schedtest.RunTest(t, func(t *testing.T) {
+		opts := schedtest.Options{Schedule: "0,1,0,1"}
+		got := schedtest.Check(t, PageHits, opts)
+		native := schedtest.Test(t, PageHits, opts)
+		if got.Complete || got.Steps != 4 || native.Steps != got.Steps {
+			t.Fatal(got, native)
+		}
+	})
 }

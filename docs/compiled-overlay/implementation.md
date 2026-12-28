@@ -422,8 +422,11 @@ when fine-grained scheduling is disabled.
    profiles. Preserve callback cleanup and parallelism. Document that
    package initialization, `TestMain` and code outside the callback can
    run in both processes.
-2. **Port all nine directories with generated test files.** Start with
-   `race` and `indexed` for direct scenarios and compact storage. Port
+2. **Port all nine directories with generated test files.** The
+   [race](../../examples/race/race_test.go) and [indexed](../../examples/indexed/indexed_test.go)
+   tests and benchmarks now run compiled searches without generated
+   files. [Historical comparisons](../../research_baseline_test.go)
+   load their saved plans only in test overlays. Port
    `counter` and `ledger` for standalone actors and atomic methods.
    Use `barrier`, `signal` and `mailbox` for method groups, custom
    initialization, observers, native wrappers and timed starts.

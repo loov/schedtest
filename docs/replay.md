@@ -288,8 +288,9 @@ of calls can differ. See
   it. A condition has no owner. Inspect `failure.WaitFor` for the step
   where the actor waited and the last signal or broadcast.
 - `failure.WriteRegression(w, "race", "TestRestoreSavedPlan", "newRestore")`
-  writes a test for a new `_test.go` file. This example uses a failure
-  from `newRestore().Explore(schedtest.Options{})`. For a native failure the test
+  writes a test for a new `_test.go` file. This example uses the
+  [historical race plan](../internal/ssac/testdata/baseline/race_plan.txt)
+  and a failure from `newRestore().Explore(schedtest.Options{})`. For a native failure the test
   calls `Plan.Replay`, so supply a plan with the same goroutine setup.
   The zero-argument constructor must recreate the inputs and checks. In particular,
   `newPageHits` alone would omit the extra check in `TestLostHit`.
