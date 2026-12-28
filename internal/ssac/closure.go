@@ -4,6 +4,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"math/bits"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -180,17 +181,17 @@ func (l *layout) checkLocals(b *body) {
 	}
 }
 
-// A function phi can keep a single bit instead of storing a Go
-// function value in the snapshot. Its inputs still own distinct
-// capture cells even when both refer to the same function body.
+// A function phi keeps the incoming edge number as a set of flags.
+// Two targets still use one bit. Each input keeps its own capture
+// cells or receiver fields even if the functions share a body.
 type targets struct {
-	flag  *returnSlot
+	flags []returnSlot
 	funcs []ssa.Value
 }
 
 func (p *expansion) functionPhi(x *ssa.Phi) {
-	if len(x.Edges) != 2 || p.depth != 0 || p.end == 0 {
-		fail(p.fn, x, "need two direct function targets")
+	if len(x.Edges) < 2 || p.depth != 0 || p.end == 0 {
+		fail(p.fn, x, "need direct function targets in an actor")
 	}
 	for i, v := range x.Edges {
 		if recv := p.boxes[v]; recv != nil {
@@ -207,9 +208,19 @@ func (p *expansion) functionPhi(x *ssa.Phi) {
 	}
 	yes := ssa.NewConst(constant.MakeBool(true), types.Typ[types.Bool])
 	no := ssa.NewConst(constant.MakeBool(false), types.Typ[types.Bool])
-	flag := &returnSlot{Value: yes, inputs: []ssa.Value{yes, no}}
-	p.merges[p.block] = append(p.merges[p.block], flag)
-	p.targets[x] = &targets{flag, x.Edges}
+	flags := make([]returnSlot, bits.Len(uint(len(x.Edges)-1)))
+	for bit := range flags {
+		inputs := make([]ssa.Value, len(x.Edges))
+		for i := range inputs {
+			inputs[i] = yes
+			if i&(1<<bit) != 0 {
+				inputs[i] = no
+			}
+		}
+		flags[bit] = returnSlot{Value: yes, inputs: inputs}
+		p.merges[p.block] = append(p.merges[p.block], &flags[bit])
+	}
+	p.targets[x] = &targets{flags, x.Edges}
 }
 
 // Fork at the call, after evaluating the arguments once. Each arm
@@ -219,23 +230,34 @@ func (p *expansion) indirect(call *ssa.Call, t *targets) {
 	if results.Len() > 1 || results.Len() == 1 && !scalar(call.Type()) {
 		fail(p.fn, call, "need void or scalar indirect return")
 	}
-	head := p.block
-	p.code = append(p.code, &ssa.If{Cond: t.flag})
-	p.finish()
 	landing := &ssa.BasicBlock{}
 	slot := &returnSlot{Value: call}
-	for _, v := range t.funcs {
-		arm := &ssa.BasicBlock{}
-		connect(head, arm)
-		p.start(arm)
+	// Split at the highest differing bit. The last subtree may be
+	// smaller than the others, so skip any bits common to all its leaves.
+	var split func([]ssa.Value)
+	split = func(funcs []ssa.Value) {
+		if len(funcs) > 1 {
+			bit := bits.Len(uint(len(funcs)-1)) - 1
+			head := p.block
+			p.code = append(p.code, &ssa.If{Cond: &t.flags[bit]})
+			p.finish()
+			for _, group := range [][]ssa.Value{funcs[:1<<bit], funcs[1<<bit:]} {
+				arm := &ssa.BasicBlock{}
+				connect(head, arm)
+				p.start(arm)
+				split(group)
+			}
+			return
+		}
 		c := *call
-		c.Call.Value = v
+		c.Call.Value = funcs[0]
 		p.emit(&c)
 		slot.inputs = append(slot.inputs, &c)
 		connect(p.block, landing)
 		p.code = append(p.code, &ssa.Jump{})
 		p.finish()
 	}
+	split(t.funcs)
 	p.start(landing)
 	if results.Len() != 0 {
 		p.merges[landing] = []*returnSlot{slot}

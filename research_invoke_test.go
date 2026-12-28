@@ -16,10 +16,13 @@ func TestFixedInterfaceCall(t *testing.T) {
 		{"DirectInterface", 4, 5, 2, 2},
 		{"BranchReceiver", 9, 11, 3, 3},
 		{"BranchCopies", 12, 15, 4, 4},
+		{"ThreeReceivers", 8, 10, 3, 3},
+		{"FiveReceivers", 17, 26, 10, 10},
+		{"ThreeCallbacks", 8, 10, 3, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all) })
 	}
-	for _, name := range []string{"NilInterface", "PointerInterface", "ReadInterface", "ThreeReceivers", "CapturedReceiver", "LoopReceiver"} {
+	for _, name := range []string{"NilInterface", "PointerInterface", "ReadInterface", "PartialSwitch", "PointerSwitch", "CapturedReceiver", "LoopReceiver"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "interface.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

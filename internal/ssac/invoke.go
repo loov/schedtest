@@ -13,9 +13,9 @@ type valueReceiver struct {
 	method *ssa.Function
 }
 
-// An actor can call a method on a value selected from two local
+// An actor can call a method on a value selected from local
 // records. The interface itself never enters the snapshot. Its only
-// consumer must be the call, possibly through a two-way phi.
+// consumer must be the call, possibly through a phi.
 func (p *expansion) receiverBox(box *ssa.MakeInterface) bool {
 	if p.depth != 0 || p.end == 0 || p.e.lanes != nil {
 		return false
@@ -61,8 +61,8 @@ func (p *expansion) receiverBox(box *ssa.MakeInterface) bool {
 	return true
 }
 
-// A field computed on one arm has no definition on the other. Give
-// it a zero input there, so liveness never saves a stale register
+// A field computed on one arm has no definition on the others. Give
+// it zero inputs there, so liveness never saves a stale register
 // while the caller is paused between selection and dispatch.
 func (p *expansion) mergeReceiver(recv *valueReceiver, phi *ssa.Phi, edge int) {
 	for i, field := range p.copies[recv] {
@@ -72,9 +72,18 @@ func (p *expansion) mergeReceiver(recv *valueReceiver, phi *ssa.Phi, edge int) {
 		if ins, ok := field.(ssa.Instruction); ok && ins.Parent() == p.fn && before(ins, phi) {
 			continue
 		}
-		inputs := make([]ssa.Value, 2)
+		// Each branch-local field consumes an operand on every edge.
+		// Charge the expansion before allocating a large switch table.
+		p.work += len(phi.Edges)
+		if p.work > maxHelperWork {
+			fail(p.fn, phi, "receiver expansion exceeds budget")
+		}
+		inputs := make([]ssa.Value, len(phi.Edges))
+		zero := ssa.NewConst(nil, field.Type())
+		for j := range inputs {
+			inputs[j] = zero
+		}
 		inputs[edge] = field
-		inputs[1-edge] = ssa.NewConst(nil, field.Type())
 		slot := &returnSlot{Value: field, inputs: inputs}
 		p.merges[p.block] = append(p.merges[p.block], slot)
 		p.copies[recv][i] = slot
