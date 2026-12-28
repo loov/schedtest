@@ -249,7 +249,7 @@ schedules. Both [locate the offending call](../../research_stack_tree_test.go)
 when the second edge keeps the same depth or skips zero.
 
 The [package test](../../research_frame_boundary_test.go) forces
-frames for three setups and keeps an inline caller of the same
+frames for seven setups and keeps an inline caller of the same
 recursive helper. It exercises `RunTest` with both earlier runners
 disabled, compares typed and state ID searches and repeats each
 manual resume from the same saved state.
@@ -295,6 +295,13 @@ snapshot from 192 to 56 bytes. Sizes include padding.
 | DeepTree | 66 | 80 | 96 | 40 | 52 |
 | StackTreeChoice | 68 | 56 | 96 | 28 | 48 |
 | StackTreeRoots | 144 | 240 | 248 | 124 | 136 |
+| SilentTree | 13 | 48 | 64 | 24 | 32 |
+| MixedExitDepths | 63 | 64 | 56 | 32 | 28 |
+| ChosenExit | 34 | 40 | 32 | 20 | 16 |
+| DeepTreeRoots | 34 | 280 | 208 | 176 | 120 |
+| PointerDepth | 116 | 184 | 112 | 108 | 60 |
+| PointerResults | 38 | 112 | 88 | 68 | 52 |
+| SilentRoot | 7 | 48 | 56 | 24 | 32 |
 | StackTreePrivate | 3 | 88 | 112 | 44 | 56 |
 | StackRoots | 64 | 176 | 176 | 92 | 96 |
 | StackSwapRoots | 64 | 176 | 184 | 96 | 104 |
@@ -321,24 +328,48 @@ snapshot from 192 to 56 bytes. Sizes include padding.
 
 ## Bounded tree analysis
 
-The [frame compiler](../../internal/ssac/tree.go) keeps one complete
-body and one leaf per self call for a direct, shared helper with
-integer or boolean parameters and results after the actor argument.
-It needs a proven countdown, a depth test at entry, two straight
-return arms and an actor whose other operations preserve sharing.
-A literal or a bounded choice can supply the initial depth.
-[Counting visits](../../research_depth_analysis_test.go) shows three
-expansions for the depth-six tree, down from 127. A separate call
-with depth zero still contributes one.
+The [frame compiler](../../internal/ssac/tree.go) bounds analysis
+when all calls can share a body, the entry tests a proven countdown
+and every self call decreases it by one. A literal or a bounded
+choice can supply the initial depth. Each final edge keeps a leaf
+to bind arguments and merge results. The generated stack still
+executes the original depth.
 
-A leaf preserves the argument and result uses on its edge. With
-no intervening memory access, only the last pause before the return
-can own the caller's next write. [SilentTree](../../research_depth_access_test.go)
-has another return that skips the leaf pause. Replacing that path
-with a leaf would hide the conflict with the other writer. Channel
-operations can also require distinct continuations. These cases,
-pointers, loops inside the helper and pauses before the guard keep
-the full expansion. A [comparison returned as a value](../../internal/ssac/testdata/structcase/depth_limits.go)
+For integer and boolean values with two straight return arms, one
+complete level exposes every possible last pause. [Counting visits](../../research_depth_analysis_test.go)
+shows three expansions for the depth-six binary tree, down from
+127. A separate call with depth zero still contributes one.
+
+Extra exits require a complete child. In [MixedExitDepths](../../internal/ssac/testdata/structcase/exit_cases.go),
+the branch in the first call always reaches a leaf pause. In the
+second call a child returns silently, so the preceding branch can
+own the actor's store. A one-level cutoff loses that conflict.
+[ChosenExit](../../research_exit_cases_test.go) also exercises two
+different leaf pauses after a choice.
+
+Element pointers introduce writes inside the helper. For straight
+arms the analysis keeps at least two levels. With extra exits, one
+level exposes silent returns and two expose both the possible last
+pauses and accesses before the first pause. A third connects these
+across calls. Cutting [SilentRoot](../../research_silent_root_test.go)
+at two levels loses the branch's read and write conflicts.
+
+The analysis may need more levels for pointer origins. With p pointer
+parameters, a backing can reach any reachable parameter in at most
+p − 1 hops. Keep the next edge to observe its results. Each of r
+pointer results starts with at least one leaf parameter. Each level
+adds at least one parameter to some result until the sets stop
+changing. This needs at most r × (p − 1) more levels. The compiler
+uses the larger of the pause bound and p + r × (p − 1), separately
+at each actor call. The [rotation and tuple tests](../../research_pointer_depth_test.go)
+check a result that reaches another array only after two calls.
+[DeepTreeRoots](../../research_stack_tree_test.go) keeps a published
+element live across a sibling subtree. It needs 15 visits for 63
+calls. Passing a returned pointer into a later call prevents sharing,
+so ForwardTreeRoot still expands all 32 calls.
+
+Channel operations, loops in the helper and pauses before the guard
+still require full expansion. A [comparison returned as a value](../../internal/ssac/testdata/structcase/depth_limits.go)
 survives specialization even when its branch disappears.
 
 The [limit tests](../../research_depth_limits_test.go) check three
@@ -407,6 +438,41 @@ for round in $(seq 1 20); do
   done
 done
 benchstat "$out/before.txt" "$out/after.txt"
+```
+
+### Compiler cost with silent returns and pointers
+
+The [seven comparisons](frame-analysis-samples.csv) use the same
+timer and paired procedure as the depth series. They compare the
+compiler at `4fee0223` with `527394d5`. Both versions emit shared
+frames. DeepTree already had bounded analysis in the
+earlier compiler. The timings cover analysis and Go source generation
+only. See [full searches](#full-search-costs) for runtime comparisons.
+
+| Setup | Before µs | After µs | Ratio / upper | Before B | After B | Before allocs | After allocs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DeepTree | 431.9 | 432.3 | 1.001 / 1.003 | 235,948 | 235,948 | 3,879 | 3,879 |
+| SilentTree | 846.2 | 648.8 | 0.767 / 0.770 | 511,968 | 337,568 | 7,821 | 5,959 |
+| MixedExitDepths | 807.6 | 745.6 | 0.924 / 0.927 | 410,936 | 365,153 | 7,318 | 6,763 |
+| DeepTreeRoots | 3226.9 | 1465.7 | 0.455 / 0.457 | 2,774,722 | 920,410 | 24,512 | 12,381 |
+| PointerDepth | 1197.6 | 1080.5 | 0.902 / 0.905 | 703,679 | 597,547 | 10,394 | 9,489 |
+| PointerResults | 933.8 | 897.9 | 0.962 / 0.965 | 500,518 | 468,908 | 8,254 | 7,961 |
+| SilentRoot | 2356.0 | 934.5 | 0.396 / 0.401 | 1,901,802 | 612,208 | 20,546 | 8,341 |
+
+SilentRoot took 935 µs, down from 2.36 ms. DeepTreeRoots took
+1.47 ms, down from 3.23 ms. Each now visits 15 calls instead of
+63, and the compiler allocates about a third as many bytes. The
+straight scalar control showed no significant difference
+(p = 0.64).
+
+To reproduce, use the commands above at `527394d5` with three changes.
+Archive `4fee0223`, copy the measurement harness into that archive
+before building the older binary, and select
+`-test.bench '^BenchmarkFrameAnalysis$'`. Both binaries read the
+same new fixtures from the working directory.
+
+```sh
+cp research_depth_bench_test.go research_ssa_test.go "$out/base/"
 ```
 
 ## Frame transition costs
@@ -648,7 +714,7 @@ builds separate executables for the variants from the same fixtures.
 ```sh
 tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementBoundary|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?SSA$'
 go test -count=1 -run "$tests" .
-go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary|DepthAnalysis|DepthAccess|DepthLimits|FrameDepth|GuardedTree|ReturnGuard)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
+go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary|DepthAnalysis|DepthAccess|ExitCases|DeepTreeRoots|SilentRoot|PointerDepth|PointerResults|DepthLimits|FrameDepth|GuardedTree|ReturnGuard)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
 go test -count=1 -run '^Test(StackRootsSharedMemory|LocalClosuresShared)$' ./internal/ssac/testdata/structcase
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyFrameAllocs$' .
 GOFLAGS=-race go test -count=1 -run "$tests" .

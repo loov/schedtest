@@ -1,6 +1,13 @@
 # Implementation plan for one compiled SSA backend
 
-**The compiler now bounds analysis of shared scalar recursion.**
+**The frame compiler now handles silent returns and element pointers
+without expanding every call.** The [pointer tests](../../research_pointer_depth_test.go)
+check returned offsets, aliases and which writes can conflict. A
+[branch that returns through a silent child](../../research_silent_root_test.go)
+needs three complete levels to preserve its effects. The compiler visits
+15 of the 63 calls in this example. Its [compile time](calls.md#compiler-cost-with-silent-returns-and-pointers)
+fell from 2.36 ms to 935 µs.
+
 The [caller frame study](calls.md#bounded-tree-analysis) visits three
 helper bodies for a depth-ten binary tree. The expansion budget still
 charges all 2,047 invocations. The [fixed compiler](calls.md#compiler-cost-by-depth)
@@ -40,7 +47,7 @@ checks and native projection of implicit operations still need integration.
 The baseline below is `bc282780` on `research/compiled-ssa`. The
 [first parallel changes](#first-four-changes) raised ordinary builds
 from 178 to [180](results.md#how-many-setups-can-use-typed-snapshots)
-and guarded test executions from 11 to [86](boundary.md#progress-coverage-and-scripts).
+and guarded test executions from 11 to [88](boundary.md#progress-coverage-and-scripts).
 All 18 case-input builds still pass.
 The surveys used Go 1.27.5 on linux/amd64. Keep the two populations
 separate and compare individual cases when the corpus changes.
@@ -105,9 +112,9 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, guarded subtests, case inputs, reductions and seeded checkpoint replay | Add nondefault model configurations |
-| [Calls](calls.md#explicit-caller-frames) | Bounded analysis for scalar trees, packed return PCs, guarded package and full-search comparisons | Keep track of which pause can reach the caller through a silent child |
-| [Scripts](boundary.md#progress-coverage-and-scripts) | Literal named choices, numeric replay and ambiguity checks | Enable the remaining configuration modes and dynamic tables |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, 88 guarded invocations and seven separate reference runs | Match the nondefault reference rows under the compiled boundary |
+| [Calls](calls.md#explicit-caller-frames) | Bounded analysis for silent returns and pointer results, packed return PCs and guarded package comparisons | Preserve caller state while a deferred operation blocks |
+| [Scripts](boundary.md#progress-coverage-and-scripts) | Literal named choices, numeric replay, ambiguity checks and the original default entry-label test | Enable the remaining configuration modes and dynamic tables |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, shortest differences for three channel programs and the row buffer | Resolve unmatched schedules in D and collect paired timings on an idle machine |
 
 The inventory and continuation work meet in A. The following checks
@@ -180,18 +187,17 @@ describe the intended scope of each change.
    array across the second call. The [measurements](calls.md#frame-transition-costs)
    compare identical graphs before timing.
 
-   The [bounded analysis](calls.md#bounded-tree-analysis) keeps one
-   body and one leaf per call site for two straight return arms.
-   The [limit checks](../../research_depth_limits_test.go) cover call
-   depth, expansion work and the loop budget in both layouts.
+   The [bounded analysis](calls.md#bounded-tree-analysis) retains
+   enough levels to track each pause through silent returns and
+   each element pointer through recursive calls. The [limit checks](../../research_depth_limits_test.go)
+   cover both a branching leaf and multiple recursive edges. The
+   [package test](../../research_frame_boundary_test.go) registers
+   seven explicit setups and one inline control together.
 
-   Next extend the proof to helpers with additional exits. Use
-   [SilentTree](../../internal/ssac/testdata/structcase/depth_access.go)
-   to check which pause can reach a conflicting write when a child
-   returns without suspending. Compare the access masks at each
-   prefix against the expanded analysis. For pointer results, retain
-   every possible backing array and every live offset at each return
-   destination. Keep the full expansion until the proofs agree.
+   Next let a pending defer suspend with a return value already
+   evaluated. Check resumption at both the ordinary return and the
+   panic path, including a named result changed by the defer. Keep
+   the caller's saved roots alive until the last defer finishes.
 3. **Add snapshot-owned storage.** Start with a captured scalar that
    escapes a helper. Give references allocation identity and offset.
    Keep the visited key immutable and comparable. Start with a full-copy
@@ -448,10 +454,10 @@ over fewer paths cannot close a performance gate.
 These are existing checks. The first four measure different things.
 Retain verbose survey logs and compare the identities of accepted sites.
 Set `SCHEDTEST_STUDY_INVENTORY` to a new directory to save `single.json`,
-`cases.json` and `package.json` from the first three commands. In a later
-run set `SCHEDTEST_STUDY_BASELINE` to the earlier directory and use a
-fresh output directory. Previously successful sites must keep their
-outcomes. A moved anonymous setup requires review. Guarded tests have
+`cases.json`, `package.json` and `configurations.json` from the first three
+commands. In a later run set `SCHEDTEST_STUDY_BASELINE` to the earlier
+directory and use a fresh output directory. Previously successful
+sites must keep their outcomes. A moved anonymous setup requires review. Guarded tests have
 stable fixture IDs. A filter that skips a previous success also fails
 the comparison.
 
@@ -459,7 +465,7 @@ the comparison.
 export SCHEDTEST_STUDY_INVENTORY="$(mktemp -d)"
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 25m -count=1 -v -run '^TestStudyFixedCoverage$' .
 SCHEDTEST_STUDY_COVERAGE=cases go test -timeout 25m -count=1 -v -run '^TestStudyFixedCoverage$' .
-SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 20m -count=1 -v -run '^TestStudyFixedPackage$' .
+SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 20m -count=1 -v -run '^TestStudy(FixedPackage|ModelConfigurations)$' .
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudy(Transition|Frame)Allocs$' .
 go test -count=1 -run '^Test(StudyDynamic|StudyExplicitFrames|StudySharedReturns|StudyFrameResults|StudyRecursiveFrames|FixedCellResultsSSA|StudyMatchedSchedules|StudyRowBufferSchedules|StudyChannelSchedules)$' .
 go test -count=1 -run '^FuzzRunnerAgreement$' ./internal/modeltest

@@ -277,6 +277,21 @@ expected rejections. [TestNativeAliasPanic](../../internal/modeltest/native_shad
 and [TestReplayNativePanicText](../../internal/modeltest/progress_test.go)
 exercise the new panic comparison.
 
+At `86bf35ee`, the guarded package passed 88 invocations. The two
+new selections run the default rows of [TestScriptEntryLabel](../../internal/modeltest/script_test.go)
+and [TestSharedMemory](../../internal/modeltest/memory_test.go). The
+first resolves a named choice when the actor and both pauses share
+a label. The second completes both increments.
+
+The separate `configurations.json` inventory runs seven selections
+in a reference binary. The same script resolves to `0,0,0.1` under
+the default, reference and comparison modes. Scheduling individual
+memory accesses exposes a lost increment in both optimized and
+reference modes. Protecting the increments with a mutex passes in
+comparison mode. These results give the compiled backend a target
+for nondefault configurations. Its guarded package still runs only
+the default model configuration.
+
 The original TestWaitReason checks [outstanding WaitGroup counts](waitgroups.md).
 TestChannelHistory checks the expression at a receive. The overlay
 reads source text at build time using the physical position, keeping
@@ -289,8 +304,10 @@ record visited states. Changing the initial state, Offer or Resume
 invalidates the generated history. A caller-supplied History still runs.
 
 ```sh
-SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 20m -count=1 -v \
-  -run '^TestStudyFixedPackage$' .
+out=$(mktemp -d)
+SCHEDTEST_STUDY_INVENTORY="$out" SCHEDTEST_STUDY_PACKAGE=1 \
+  go test -timeout 20m -count=1 -v \
+  -run '^TestStudy(FixedPackage|ModelConfigurations)$' .
 ```
 
 ## When does go test rebuild?
