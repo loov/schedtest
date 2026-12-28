@@ -57,6 +57,40 @@ func cellInit(x *ssa.Alloc) *ssa.Store {
 	return init
 }
 
+// A captured pointer to a row can be set after allocation. Keep
+// its evaluated address, including the index chosen at that store.
+// Refuse a read or a closure that could see the cell before the store.
+func (p *expansion) capturedRow(x *ssa.Alloc) *captureCell {
+	if p.end == 0 || p.e.lanes != nil {
+		return nil
+	}
+	init := cellInit(x)
+	if init == nil {
+		return nil
+	}
+	row, ok := init.Val.(*ssa.IndexAddr)
+	if !ok {
+		return nil
+	}
+	if _, ok := row.Type().(*types.Pointer).Elem().Underlying().(*types.Struct); !ok {
+		return nil
+	}
+	for _, ins := range x.Block().Instrs {
+		if ins == init {
+			return &captureCell{Value: x, init: init}
+		}
+		if _, debug := ins.(*ssa.DebugRef); debug {
+			continue
+		}
+		for _, arg := range ins.Operands(nil) {
+			if *arg == x {
+				return nil
+			}
+		}
+	}
+	return nil
+}
+
 func (p *expansion) capturedParam(x *ssa.Alloc, args map[ssa.Value]ssa.Value) *captureCell {
 	init := cellInit(x)
 	if init == nil {

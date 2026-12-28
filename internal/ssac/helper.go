@@ -494,6 +494,11 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 				p.elided[p.block]++
 				return
 			}
+			if cell := p.capturedRow(x); cell != nil {
+				args[x] = cell
+				p.elided[p.block]++
+				return
+			}
 			if cell := p.capturedParam(x, args); cell != nil {
 				args[x] = cell
 				p.elided[p.block]++
@@ -654,6 +659,13 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			copyIns = &c
 		case *ssa.Store:
 			if cell, ok := args[x.Addr].(*captureCell); ok && cell.init == x {
+				if cell.target == nil {
+					target := subst(x.Val)
+					if p.recordRow(target) == nil && p.records[target] == nil {
+						fail(fn, x, "need an address in a fixed record array")
+					}
+					cell.target = target
+				}
 				p.elided[p.block]++
 				return
 			}

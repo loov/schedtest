@@ -57,3 +57,60 @@ func CompareRows(s *st.Scenario) {
 		}
 	})
 }
+
+type order struct {
+	cost     amount
+	attempts int
+}
+type book struct{ orders [2]order }
+
+func (b *book) charge(i int, x amount) (amount, bool) {
+	row := &b.orders[i]
+	defer func() { row.attempts++ }()
+	if x <= 0 {
+		return row.cost, false
+	}
+	row.cost += x
+	return row.cost, true
+}
+
+func Charges(s *st.Scenario) {
+	var b book
+	s.Go("pay", func(a *st.Actor) {
+		i := a.Choose("which", 2)
+		old, ok := b.charge(i, -1)
+		if ok || old != 0 || b.orders[i].attempts != 1 {
+			a.Fatal("missing failed attempt")
+		}
+		n, ok := b.charge(i, 2)
+		if !ok || n != 2 || b.orders[i].attempts != 2 || b.orders[1-i].attempts != 0 {
+			a.Fatal("wrong audit")
+		}
+	})
+}
+
+func (b *book) move(i int) int {
+	row := &b.orders[i]
+	defer func() { row.attempts++ }()
+	row = &b.orders[1-i]
+	return row.attempts
+}
+
+func Moving(s *st.Scenario) {
+	var b book
+	s.Go("move", func(a *st.Actor) { b.move(a.Choose("which", 2)) })
+}
+
+func (b *book) abort(i int) int {
+	row := &b.orders[i]
+	defer func() { row.attempts++ }()
+	if i == 0 {
+		panic("failed")
+	}
+	return row.attempts
+}
+
+func Aborted(s *st.Scenario) {
+	var b book
+	s.Go("abort", func(a *st.Actor) { b.abort(a.Choose("which", 2)) })
+}

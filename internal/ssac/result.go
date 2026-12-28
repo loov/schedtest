@@ -108,15 +108,16 @@ func (cells results) deferred(fn *ssa.Function) []*ssa.MakeClosure {
 	return list
 }
 
-// A defer can read its helper's results and immutable actor or channel
-// parameters. Only the result cells may change. Record the operations
-// that still matter when a panic discards those results.
+// A defer can adjust results and scalar fields of a captured record.
+// Keep the evaluated row address, just as for immutable actor and
+// channel parameters. A panic discards only private result cells.
 type resultDefer struct {
 	recovery *helperRecovery
 	closure  *ssa.MakeClosure
 	cells    results
 	loads    map[ssa.Value]ssa.Value
 	pauses   []ssa.Instruction
+	fields   map[ssa.Value]bool
 }
 
 func (p *expansion) bindResultDefer(c *ssa.MakeClosure, cells results, args map[ssa.Value]ssa.Value) *resultDefer {
@@ -135,7 +136,7 @@ func (p *expansion) bindResultDefer(c *ssa.MakeClosure, cells results, args map[
 		if !ok {
 			fail(c.Parent(), c, "need a result or an immutable actor or channel parameter")
 		}
-		if _, channel := cell.target.Type().(*types.Chan); !channel && !p.actors[cell.target] {
+		if _, channel := cell.target.Type().(*types.Chan); !channel && !p.actors[cell.target] && p.recordRow(cell.target) == nil && p.records[cell.target] == nil {
 			fail(c.Parent(), c, "unsupported result defer capture")
 		}
 		d.loads[v] = cell.target
@@ -146,12 +147,24 @@ func (p *expansion) bindResultDefer(c *ssa.MakeClosure, cells results, args map[
 		switch x := ins.(type) {
 		case *ssa.DebugRef, *ssa.Return, *ssa.BinOp, *ssa.Convert:
 			continue
+		case *ssa.FieldAddr:
+			target := d.loads[x.X]
+			if target != nil && (p.recordRow(target) != nil || p.records[target] != nil) && registerScalar(x.Type().(*types.Pointer).Elem()) {
+				if d.fields == nil {
+					d.fields = map[ssa.Value]bool{}
+				}
+				d.fields[x] = true
+				continue
+			}
 		case *ssa.UnOp:
 			if x.Op == token.MUL {
-				if d.cells[x.X] != nil {
+				if d.cells[x.X] != nil || d.fields[x.X] {
 					continue
 				}
 				if target := d.loads[x.X]; target != nil {
+					if _, ok := x.X.(*ssa.FreeVar); !ok {
+						fail(fn, x, "indirect result defer load")
+					}
 					d.loads[x] = target
 					continue
 				}
@@ -181,7 +194,7 @@ func (p *expansion) bindResultDefer(c *ssa.MakeClosure, cells results, args map[
 			d.pauses = append(d.pauses, &call)
 			continue
 		case *ssa.Store:
-			if d.cells[x.Addr] != nil {
+			if d.cells[x.Addr] != nil || d.fields[x.Addr] {
 				continue
 			}
 		}
@@ -207,7 +220,7 @@ func (p *expansion) runResultDefer(at *ssa.RunDefers, d *resultDefer, args map[s
 			p.elided[p.block]++
 			return
 		case *ssa.UnOp:
-			if x.Op == token.MUL {
+			if x.Op == token.MUL && !d.fields[x.X] {
 				if cell := d.cells[x.X]; cell != nil {
 					args[x] = cell.load(at)
 				} else {
@@ -217,6 +230,9 @@ func (p *expansion) runResultDefer(at *ssa.RunDefers, d *resultDefer, args map[s
 				continue
 			}
 		case *ssa.Store:
+			if d.fields[x.Addr] {
+				break
+			}
 			cell := d.cells[x.Addr]
 			cell.block, cell.value = at.Block(), subst(x.Val)
 			p.elided[p.block]++
@@ -231,6 +247,9 @@ func (p *expansion) runResultDefer(at *ssa.RunDefers, d *resultDefer, args map[s
 func (e *emitter) unwindResult(b *body, d *resultDefer, code []ssa.Instruction, budget *int) []ssa.Instruction {
 	fn := d.closure.Fn.(*ssa.Function)
 	body := fn.Blocks[0].Instrs
+	if len(d.fields) > 0 {
+		fail(fn, d.closure, "deferred shared field access during panic")
+	}
 	*budget -= len(body)
 	if *budget < 0 {
 		fail(d.closure.Parent(), d.closure, "defer expansion exceeds budget")
