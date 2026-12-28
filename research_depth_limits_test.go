@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,6 +35,19 @@ func chargedTree(a *st.Actor, n int) int {
 	}
 	return chargedTree(a, n-1) + chargedTree(a, n-1)
 }
+
+func splitExit(a *st.Actor, n int) int {
+	if n == 0 {
+		if a.Choose("base", 2) == 0 {
+			a.Step("low")
+			return 2
+		}
+		a.Step("high")
+		return 3
+	}
+	a.Step("branch")
+	return n + splitExit(a, n-1) + splitExit(a, n-1)
+}
 `, strings.Repeat("_ = n\n", 1024-25))
 
 	const expansion = "helper expansion exceeds budget"
@@ -56,31 +70,45 @@ func chargedTree(a *st.Actor, n int) int {
 		{"Depth33", "sumDepth", "sumDepth(a, 32)", expansion, expansion},
 	}
 	// The loop proof charges two outside instructions and N+2 visits
-	// to five loop instructions, three branches and four leaves. Each
-	// branch costs ten. An explicit leaf needs an extra jump.
-	// Fill the remaining budget with one-step calls outside the loop
-	// to catch an error of even one instruction in either layout.
+	// to five loop instructions and the expanded helper. Fill the
+	// remaining budget with one-step calls outside the loop to catch
+	// an error of even one instruction in either layout.
 	const budget = 1 << 20
-	const inlineCost = 5 + 3*10 + 4*5
-	const explicitCost = 5 + 3*10 + 4*6
-	for _, cost := range []int{inlineCost, explicitCost} {
-		n := (budget-2)/cost - 2
-		left := budget - 2 - (n+2)*cost
-		for steps := left - 1; steps <= left+1; steps++ {
-			tc := test{
-				name:   fmt.Sprintf("TreeLoop%dSteps%d", n, steps),
-				helper: "twiceRec",
-				body:   fmt.Sprintf("for i := 0; i < %d; i++ { twiceRec(a, 2) }\n", n) + strings.Repeat("a.Step(\"after\")\n", steps),
+	addLoop := func(name, helper string, depth, inlineCost, explicitCost int) {
+		for _, cost := range slices.Compact([]int{inlineCost, explicitCost}) {
+			n := (budget-2)/cost - 2
+			left := budget - 2 - (n+2)*cost
+			body := fmt.Sprintf("for i := 0; i < %d; i++ { %s(a, %d) }\n", n, helper, depth)
+			for steps := left - 1; steps <= left+1; steps++ {
+				tc := test{
+					name:   fmt.Sprintf("%sLoop%dSteps%d", name, n, steps),
+					helper: helper,
+					body:   body + strings.Repeat("a.Step(\"after\")\n", steps),
+				}
+				if 2+(n+2)*inlineCost+steps > budget {
+					tc.inline = loop
+				}
+				if 2+(n+2)*explicitCost+steps > budget {
+					tc.explicit = loop
+				}
+				cases = append(cases, tc)
 			}
-			if 2+(n+2)*inlineCost+steps > budget {
-				tc.inline = loop
-			}
-			if 2+(n+2)*explicitCost+steps > budget {
-				tc.explicit = loop
-			}
-			cases = append(cases, tc)
 		}
 	}
+	// Three branches and four leaves. An explicit leaf needs an extra jump.
+	addLoop("Tree", "twiceRec", 2, 5+3*10+4*5, 5+3*10+4*6)
+
+	// Both layouts keep the branch at depth zero. Each leaf costs
+	// nine instructions including the removed guard and both base
+	// returns. Each call becomes a jump and a result marker. Count
+	// both for the outer call and one extra per recursive edge.
+	const exitCost = 5 + 2 + 3*(18+1) + 9
+	addLoop("Exit", "chooseExit", 3, exitCost, exitCost)
+
+	// With one child the retained leaf pays for the only leaf.
+	// With two, the summary must charge every omitted leaf too.
+	const splitCost = 5 + 2 + 7*(17+2) + 8*9
+	addLoop("Split", "splitExit", 3, splitCost, splitCost)
 	for _, tc := range cases {
 		src = fmt.Appendf(src, `
 func %s(s *st.Scenario) {
