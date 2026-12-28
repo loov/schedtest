@@ -20,9 +20,13 @@ func TestStudyFrameBoundary(t *testing.T) {
 	}
 	pkg := studyPackage(t, dir)
 	frames := map[*ssa.Function]*ssa.Function{
-		pkg.Func("DeepSum"):        pkg.Func("sumDepth"),
-		pkg.Func("DeepTree"):       pkg.Func("twiceRec"),
-		pkg.Func("StackTreeRoots"): pkg.Func("treeEnds"),
+		pkg.Func("DeepSum"):         pkg.Func("sumDepth"),
+		pkg.Func("DeepTree"):        pkg.Func("twiceRec"),
+		pkg.Func("StackTreeRoots"):  pkg.Func("treeEnds"),
+		pkg.Func("DeepTreeRoots"):   pkg.Func("treeEnds"),
+		pkg.Func("SilentRoot"):      pkg.Func("silentRoot"),
+		pkg.Func("MixedExitDepths"): pkg.Func("mixedExit"),
+		pkg.Func("PointerResults"):  pkg.Func("crossDepth"),
 	}
 	for fn, helper := range frames {
 		if fn == nil || helper == nil {

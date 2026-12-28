@@ -18,6 +18,10 @@ func TestFrameBoundary(t *testing.T) {
 			{"sum", DeepSum, 18, 18, 1, 7},
 			{"tree", DeepTree, 66, 66, 1, 11 + 8/unsafe.Sizeof(int(0))},
 			{"roots", StackTreeRoots, 84, 144, 62, 0},
+			{"deep-roots", DeepTreeRoots, 34, 34, 1, 0},
+			{"silent-root", SilentRoot, 6, 7, 3, 6 + 8/unsafe.Sizeof(int(0))},
+			{"exits", MixedExitDepths, 38, 63, 29, 7},
+			{"tuple", PointerResults, 32, 38, 10, 0},
 			{"inline", Trees, 5, 5, 1, 5},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
