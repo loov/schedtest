@@ -70,3 +70,58 @@ func ExpectOuter(s *st.Scenario) {
 		}
 	})
 }
+
+// An unexpected panic is replaced only while it is active. The
+// runtime error for panic(nil) is also visible to the deferred test.
+func UnexpectedPanic(s *st.Scenario) {
+	s.Go("run", func(a *st.Actor) {
+		defer func() {
+			if recover() != nil {
+				panic("unexpected non-nil panic")
+			}
+		}()
+		if a.Choose("raise", 2) != 0 {
+			panic(nil)
+		}
+	})
+}
+
+func unexpected[T ~int]() {
+	if nil != recover() {
+		panic(T(13))
+	}
+}
+
+func replaceDivide(a *st.Actor, i int) {
+	defer unexpected[int]()
+	a.Step("divide")
+	_ = 1 / i
+}
+
+// On an ordinary return there is no replacement. After the fault the
+// caller must receive the new value instead of the original error.
+func UnexpectedHelper(s *st.Scenario) {
+	s.Go("run", func(a *st.Actor) {
+		i := a.Choose("divisor", 2)
+		var got any
+		func() {
+			defer func() { got = recover() }()
+			replaceDivide(a, i)
+			a.Step("resumed")
+		}()
+		if i == 1 && got != nil || i == 0 && got != 13 {
+			panic("wrong recovery")
+		}
+	})
+}
+
+func UnexpectedAfterRecovery(s *st.Scenario) {
+	s.Go("run", func(a *st.Actor) {
+		defer unexpected[int]()
+		if a.Choose("recover", 2) != 0 {
+			defer consume()
+			panic(1)
+		}
+		panic(1)
+	})
+}

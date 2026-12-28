@@ -1,6 +1,7 @@
 package ssac
 
 import (
+	"go/token"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -101,12 +102,11 @@ func (e *emitter) expandDefers(b *body) {
 			switch x := ins.(type) {
 			case *ssa.Defer:
 				if b.unwind[x] == nil && b.mutex[x] == nil && b.atomic[x] == nil && b.wait[x] == nil && b.builtins[x] == nil && !e.actorRecovery(b, x) {
-					if b.end != 0 && (b.scope[x] == nil || b.replacesPayload(x, stack)) {
-						exits.replacements[x] = e.replacementPanic(x)
-					}
-					if r := exits.replacements[x]; r.site == nil || r.onNil && b.scope[x] != nil {
+					r := e.replacementPanic(x)
+					if !r.allowed(b, x, stack) {
 						fail(b.fn, x, "unsupported deferred call")
 					}
+					exits.replacements[x] = r
 				}
 				stack = append(stack, x)
 				continue
@@ -173,7 +173,10 @@ func (u *deferExits) unwind(block *ssa.BasicBlock, ins ssa.Instruction, code []s
 		}
 		u.budget--
 		if p := u.replacements[d]; p.site != nil {
-			if p.onNil && panicking && !recovered {
+			if p.test == token.NEQ && (!panicking || recovered) {
+				continue
+			}
+			if p.test == token.EQL && panicking && !recovered {
 				recovered, scope = true, nil
 				continue
 			}

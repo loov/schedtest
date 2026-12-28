@@ -10,6 +10,7 @@ func TestStudyExpectPanic(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := studyPackage(t, dir)
 	t.Run("ExpectOuter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("ExpectOuter"), 5, 6, 2, 2) })
+	t.Run("UnexpectedHelper", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("UnexpectedHelper"), 5, 6, 2, 2) })
 	for _, tc := range []struct {
 		name string
 		bad  int
@@ -17,6 +18,8 @@ func TestStudyExpectPanic(t *testing.T) {
 		{"ExpectActor", 0},
 		{"ExpectHelper", 1},
 		{"ExpectAfterRecovery", 1},
+		{"UnexpectedPanic", 1},
+		{"UnexpectedAfterRecovery", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkFaultArms(t, dir, pkg.Func(tc.name), tc.bad, "false") })
 	}
@@ -34,7 +37,8 @@ func TestStudyExpectPanicLimits(t *testing.T) {
 		{"Closure", "func(){defer func(){if recover()==nil{panic(1)}}();panic(2)}()", true},
 		{"Earlier", "func(){defer consume();defer check[int]()}()", false},
 		{"Repeated", "for range 2 {defer check[int]()};panic(2)", false},
-		{"Inverse", "defer func(){if recover()!=nil{panic(1)}}();panic(1)", false},
+		{"Inverse", "defer func(){if recover()!=nil{panic(1)}}();panic(1)", true},
+		{"InverseCall", "defer func(){if recover()!=nil{panic(value())}}();panic(1)", false},
 		{"Indirect", "defer func(){if checkIndirect()==nil{panic(1)}}();panic(1)", false},
 		{"Pointer", "p:=new(int);defer func(){if recover()==nil{panic(*p)}}();panic(1)", false},
 		{"TypedNil", "defer func(){if recover()==nil{panic((*int)(nil))}}();panic(1)", false},

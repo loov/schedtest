@@ -388,7 +388,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			// A missing-panic check registered first runs last. On an
 			// ordinary return it can then panic directly into the caller.
 			if first {
-				if checked := p.e.replacementPanic(d); checked.onNil {
+				if checked := p.e.replacementPanic(d); checked.test == token.EQL {
 					g.recovery = &helperRecovery{discard: d, missing: checked.site}
 				}
 			}

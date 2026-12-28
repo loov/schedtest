@@ -7,13 +7,13 @@ import (
 )
 
 type deferredPanic struct {
-	site  *ssa.Panic
-	onNil bool
+	site *ssa.Panic
+	test token.Token // comparison of recover() with nil, zero for unconditional
 }
 
-// A checked recovery has only two exits. It either consumes the active
-// panic or raises a constant when there was no panic left to recover.
-func missingPanic(fn *ssa.Function) *ssa.BasicBlock {
+// A checked recovery tests the builtin directly and returns without
+// effects on its false branch. Check the panic branch separately.
+func panicComparison(fn *ssa.Function) *ssa.BinOp {
 	start := fn.Blocks[0]
 	code := recoveryBody(start)
 	if len(code) != 3 || len(start.Succs) != 2 {
@@ -24,7 +24,7 @@ func missingPanic(fn *ssa.Function) *ssa.BasicBlock {
 		return nil
 	}
 	cmp, ok := code[1].(*ssa.BinOp)
-	if !ok || cmp.Op != token.EQL {
+	if !ok || cmp.Op != token.EQL && cmp.Op != token.NEQ {
 		return nil
 	}
 	x, y := cmp.X, cmp.Y
@@ -46,7 +46,7 @@ func missingPanic(fn *ssa.Function) *ssa.BasicBlock {
 	if _, ok := done[0].(*ssa.Return); !ok {
 		return nil
 	}
-	return start.Succs[0]
+	return cmp
 }
 
 // A deferred constant panic can replace the pending exit without
@@ -66,14 +66,16 @@ func (e *emitter) replacementPanic(d *ssa.Defer) deferredPanic {
 		return deferredPanic{}
 	}
 	var block *ssa.BasicBlock
+	var test token.Token
 	switch len(fn.Blocks) {
 	case 1:
 		block = fn.Blocks[0]
 	case 3:
-		block = missingPanic(fn)
-		if block == nil {
+		cmp := panicComparison(fn)
+		if cmp == nil {
 			return deferredPanic{}
 		}
+		test, block = cmp.Op, fn.Blocks[0].Succs[0]
 	default:
 		return deferredPanic{}
 	}
@@ -92,11 +94,24 @@ func (e *emitter) replacementPanic(d *ssa.Defer) deferredPanic {
 	if !ok || site.X != box {
 		return deferredPanic{}
 	}
-	return deferredPanic{site: site, onNil: len(fn.Blocks) == 3}
+	return deferredPanic{site: site, test: test}
 }
 
 func (b *body) copyPanic(site *ssa.Panic) *ssa.Panic {
 	p := *site
 	b.recordPanic(&p, b.panicBox(site).X)
 	return &p
+}
+
+// A replacement guarded by recover() != nil only changes an active
+// panic. Other helper replacements need a continuation for the panic
+// they raise on an ordinary return. inline handles a first nil check.
+func (p deferredPanic) allowed(b *body, d *ssa.Defer, stack []*ssa.Defer) bool {
+	if b.end == 0 || p.site == nil {
+		return false
+	}
+	if b.scope[d] == nil || p.test == token.NEQ {
+		return true
+	}
+	return p.test == 0 && b.replacesPayload(d, stack)
 }
