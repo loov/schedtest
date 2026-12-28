@@ -1,0 +1,42 @@
+//go:build schedtest_ssa
+
+package schedtest
+
+import (
+	"testing"
+	"unsafe"
+)
+
+func TestCompiledExecutionSize(t *testing.T) {
+	var m Machine[ModelState]
+	if n := unsafe.Sizeof(m.execution); n > unsafe.Sizeof(&m) {
+		t.Fatalf("compiled metadata occupies %d bytes in every machine copy", n)
+	}
+}
+
+func TestCompiledBindingCopies(t *testing.T) {
+	var m Machine[ModelState]
+	if m.compiledSource() != nil || m.execution.reference() || m.execution.specialized() {
+		t.Fatal("empty machine has compiled configuration")
+	}
+	BindSSAPredicate(&m, "ready", func(id ModelState) bool { return id == 1 }, false)
+	BindSSALabels(&m, []string{"old"})
+	BindSSAChoices(&m, func(ModelState, int) []string { return []string{"a"} })
+	other := m
+	BindSSALabels(&other, []string{"new"})
+	BindSSAChoices(&other, func(ModelState, int) []string { return []string{"b"} })
+	BindSSAPredicate(&other, "new", func(ModelState) bool { return true }, false)
+	if _, ok := LookupPredicate(m, "new"); ok {
+		t.Fatal("added predicate to the original machine")
+	}
+	for i, machine := range []Machine[ModelState]{m, other} {
+		test, ok := LookupPredicate(machine, "ready")
+		if !ok || !test(1) || test(0) {
+			t.Fatal("lost predicate", i)
+		}
+		b := machine.execution.script()
+		if b.labels[0] != []string{"old", "new"}[i] || b.options(0, 0)[0] != []string{"a", "b"}[i] {
+			t.Fatal("wrong script bindings", i, b.labels, b.options(0, 0))
+		}
+	}
+}

@@ -122,9 +122,8 @@ func fixedView[S comparable](b frameBinding, src Machine[S], plan SSANativeProje
 		// Expose one consistent ID space for manual steps, callbacks,
 		// accounting and reductions. An intact search without these
 		// observations can still run entirely on typed snapshots.
-		src.execution.steps = steps
-		m.execution.typed = src
-		m.execution.responses = slices.Clone(m.Responses)
+		src.editExecution().steps = steps
+		m.execution = &executionData[ModelState]{typed: src, responses: slices.Clone(m.Responses)}
 		original := m
 		m.built = &original
 		return m, nil
@@ -153,7 +152,7 @@ func needsFrameReductions[S comparable](b frameBinding, src *Machine[S]) bool {
 	// A compact search can translate edits to Check and Terminal only
 	// through the typed state table. Invariants and saved predicates
 	// expose those IDs to wrappers around the generated observers.
-	if src.Mutation != nil && (b.features&actorInvariant != 0 || len(src.execution.bindings.predicates) != 0) {
+	if src.Mutation != nil && (b.features&actorInvariant != 0 || src.execution != nil && len(src.execution.bindings.predicates) != 0) {
 		return false
 	}
 	return b.features&actorGroups != 0 && src.Canonical == nil

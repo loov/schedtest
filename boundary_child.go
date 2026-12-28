@@ -93,7 +93,7 @@ func RegisterSSA[S comparable](variant, file string, line, offset int, features 
 				return m.Search(t, opts)
 			}
 			bindFrameHistory(b, &src)
-			src.execution.steps = command.Model
+			src.editExecution().steps = command.Model
 			return src.Search(t, opts)
 		},
 	})
@@ -323,7 +323,11 @@ type StudyPanic = modelPanic
 
 func NewStudyPanic(text, typ string) StudyPanic { return modelPanic{Fault(text), typ} }
 
-type compiledExecution[S comparable] struct {
+// Managed frames and ordinary machines leave this nil. Keep the typed
+// search and script bindings out of the copies made by every Explore.
+type compiledExecution[S comparable] = *executionData[S]
+
+type executionData[S comparable] struct {
 	steps            command.Scheduling
 	mode             ModelMode
 	typed            searchMethods
@@ -333,33 +337,51 @@ type compiledExecution[S comparable] struct {
 	bindings         compiledScript[S]
 }
 
-func (e *compiledExecution[S]) scheduling() command.Scheduling {
-	if e.steps == "" {
+func (e *executionData[S]) scheduling() command.Scheduling {
+	if e == nil || e.steps == "" {
 		return command.Machine
 	}
 	return e.steps
 }
 
-func (e *compiledExecution[S]) specialized() bool { return e.typed != nil }
+func (e *executionData[S]) specialized() bool { return e != nil && e.typed != nil }
 
-func (e *compiledExecution[S]) reference() bool {
-	return e.mode == ModelReference || e.mode == ModelCompare
+func (e *executionData[S]) reference() bool {
+	return e != nil && (e.mode == ModelReference || e.mode == ModelCompare)
 }
 
-func (e *compiledExecution[S]) script() *compiledScript[S] { return &e.bindings }
+func (e *executionData[S]) script() *compiledScript[S] {
+	if e == nil {
+		return nil
+	}
+	return &e.bindings
+}
+
+// Machines are values. Rebinding one copy must leave existing searches
+// and the original machine used for replay unchanged.
+func (m *Machine[S]) editExecution() *executionData[S] {
+	var next executionData[S]
+	if m.execution != nil {
+		next = *m.execution
+	}
+	m.execution = &next
+	return &next
+}
 
 // BindSSALabels records the active actor names for scripts and replay.
 func BindSSALabels[S comparable](m *Machine[S], labels []string) {
-	m.execution.bindings.labels = labels
+	m.editExecution().bindings.labels = labels
 }
 
 // BindSSAChoices associates each suspended ChooseNamed with its options.
 // Entry, numeric choices and ordinary steps have no option names.
 func BindSSAChoices[S comparable](m *Machine[S], options func(S, int) []string) {
-	m.execution.bindings.options = options
+	m.editExecution().bindings.options = options
 }
 
 func BindSSAPredicate[S comparable](m *Machine[S], name string, holds func(S) bool, cover bool) {
+	e := m.editExecution()
+	e.bindings.predicates = maps.Clone(e.bindings.predicates)
 	m.bindSSAPredicate(name, holds, cover)
 }
 
@@ -372,6 +394,9 @@ func (opts Options) accountSnapshots() bool {
 // Typed searches merge equal snapshots. Keep reference searches and
 // checkpoints on the ID view throughout the campaign.
 func (m *Machine[S]) directSearch(opts Options) searchMethods {
+	if m.execution == nil {
+		return nil
+	}
 	// Interchangeable installs the same explicit group on the typed
 	// machine. Use that declaration in both copied and compact searches.
 	if m.model != nil && opts.frameReductions() && !m.execution.explicitExchange {
@@ -391,7 +416,7 @@ func (m *Machine[S]) directSearch(opts Options) searchMethods {
 // different state. Only reuse the original search or replay while the
 // machine is intact.
 func (m *Machine[S]) compiledSource() searchMethods {
-	if m.execution.typed != nil && m.bound == m.built.bound && m.unchanged(m.built, inWalk|searchOnly) {
+	if m.execution.specialized() && m.bound == m.built.bound && m.unchanged(m.built, inWalk|searchOnly) {
 		// unchanged compares slice headers. An in-place edit to a
 		// response must also disable the original typed search.
 		if slices.EqualFunc(m.Responses, m.execution.responses, func(a, b Response[S]) bool {
@@ -409,7 +434,7 @@ func (m *Machine[S]) bindExchange(source searchMethods, first, count int) {
 	if m.execution.reference() {
 		return
 	}
-	m.execution.typed = source.withExchange(first, count)
+	m.editExecution().typed = source.withExchange(first, count)
 	m.execution.explicitExchange = true
 	built := *m
 	built.built = nil
@@ -422,9 +447,8 @@ func (m *Machine[S]) bindExchange(source searchMethods, first, count int) {
 // even when two choices produce equal snapshots.
 func compiledView[S comparable](src Machine[S], mode ModelMode, steps command.Scheduling) (Machine[ModelState], error) {
 	m := newModelMachine(src.Actors)
-	m.execution.mode = mode
-	src.execution.steps = steps
-	m.execution.steps = steps
+	m.execution = &executionData[ModelState]{mode: mode, steps: steps}
+	src.editExecution().steps = steps
 	var mu sync.Mutex
 	states := []S{src.Initial}
 	var ids map[S]ModelState
@@ -468,7 +492,7 @@ func compiledView[S comparable](src Machine[S], mode ModelMode, steps command.Sc
 	// or starts the search from another snapshot.
 	m.execution.bindings.labels = src.execution.bindings.labels
 	if options := src.execution.bindings.options; options != nil {
-		BindSSAChoices(&m, func(id ModelState, actor int) []string { return options(load(id), actor) })
+		m.execution.bindings.options = func(id ModelState, actor int) []string { return options(load(id), actor) }
 	}
 	for name, test := range src.execution.bindings.predicates {
 		m.bindSSAPredicate(name, func(id ModelState) bool { return test(load(id)) }, false)

@@ -54,6 +54,11 @@ func (b *storageBudget) check() error {
 // arrays. Offer and Resume must depend only on their arguments.
 type Machine[Snapshot comparable] struct {
 	Initial Snapshot
+	// untested searches skip the symmetry test because the caller
+	// compares them with the full search.
+	untested bool
+	// isolate keeps callbacks off the goroutine of the caller, see isolated.
+	isolate bool
 	Actors  int
 	// Offer returns a label and the number of choices. Zero means the
 	// actor cannot run in this state.
@@ -124,11 +129,6 @@ type Machine[Snapshot comparable] struct {
 	// states of one search. It returns nil if the machine runs the test in
 	// Resume or merges nothing.
 	testSymmetry func(deadline time.Time) func(Snapshot) error
-	// untested searches merge states without that test, because the caller
-	// compares them with the full search.
-	untested bool
-	// isolate keeps callbacks off the goroutine of the caller, see isolated.
-	isolate      bool
 	bound        *boundObservers[Snapshot]
 	seenOnResume func(Snapshot) bool
 	stateID      func(Snapshot) uint32

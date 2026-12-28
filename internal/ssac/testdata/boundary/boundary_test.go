@@ -173,9 +173,13 @@ func TestCompile(t *testing.T) {
 		if _, err := changed.Explore(st.Options{}); err == nil {
 			t.Fatal("missed observer")
 		}
-		group := m.Interchangeable(0, 2)
 		symmetric := st.Options{Symmetry: true, Verify: true}
+		original := m.Search(t, symmetric)
+		group := m.Interchangeable(0, 2)
 		reduced := group.Search(t, symmetric)
+		if got := m.Search(t, symmetric); got != original {
+			t.Fatal("group changed the original machine", got, original)
+		}
 		symmetric.Compact, symmetric.Audit = true, true
 		if got := group.Search(t, symmetric); got != reduced || got.States >= first.States {
 			t.Fatal(got, reduced, first)
