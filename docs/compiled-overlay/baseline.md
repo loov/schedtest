@@ -9,7 +9,7 @@ ID in the key and keeps its snapshots separately.
 
 ```sh
 go test -count=1 -v -run '^TestStudy(Matched|Channel|RowBuffer)Schedules$' .
-go test -count=1 -run '^TestFixedChannelSSA$' .
+go test -count=1 -run '^Test(FixedChannelSSA|StudyChannelOutcomes)$' .
 ```
 
 ## Matched searches
@@ -62,6 +62,32 @@ In the model it can still attempt the lock. The writer schedules
 but merge before either lock in the model. The [adjusted plan](results.md#row-buffer-scheduling)
 accounts for all 4,332 steps. It remains a test adapter. Do not compare
 the speed of the 2,350-step saved plan with that search.
+
+### Can saved channel schedules be shortened?
+
+The [terminal walk](../../internal/ssac/testdata/baseline/outcomes.go)
+enumerates every complete sequence of actor numbers and variants with
+both fallback runners disabled. The two machines reach the same sets
+of terminal values. No complete sequence is common to both. The walk
+also tries every compiled sequence that is a subsequence of a saved
+one. Unmapped counts saved schedules where no deletion preserves the
+result. Ambiguous counts those where one deletion preserves the result
+and another changes it.
+
+| Scenario | Saved | Compiled | Unmapped | Ambiguous |
+| --- | ---: | ---: | ---: | ---: |
+| [JobResult](../../internal/ssac/testdata/baseline/JobResult.txt) | 90 | 39 | 0 | 0 |
+| [QueuedResult](../../internal/ssac/testdata/baseline/QueuedResult.txt) | 156 | 39 | 38 | 10 |
+| [Stream](../../internal/ssac/testdata/baseline/Stream.txt) | 270 | 122 | 104 | 0 |
+
+For QueuedResult, replaying the saved schedule `0,2,0,2,1,1,0`
+records cancellation and leaves one buffered value. Removing two
+steps to get `0,2,0,1,1` preserves that result. Removing a different
+pair gives `0,2,1,1,0`, which delivers 7 instead. All 33 saved direct
+handoffs have no result-preserving projection. The compiled handoff
+uses a new variant, as in `0,1,1.1,0,2`. The test replays these
+witnesses through `Options.Schedule` and checks completion and values.
+Matching only the final outcome set cannot establish replay compatibility.
 
 ## Repeating measurements
 

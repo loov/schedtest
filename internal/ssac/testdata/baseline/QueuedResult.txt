@@ -1,0 +1,29 @@
+package selectcase
+
+import (
+	"testing"
+
+	"github.com/loov/schedtest/internal/ssac/testdata/baseline"
+)
+
+func TestBaseline(t *testing.T) {
+	type result struct{ got, unread, buffered int }
+	p, f := newQueuedResult().Machine, machineSSA()
+	plan := func(s queuedResultState) result { return result{s.World.got, s.World.unread, s.World.results.N} }
+	compiled := func(s worldSSA) result { return result{s.W2, s.W3, int(s.W0.N)} }
+	baseline.Outcomes(t, p, f, plan, compiled,
+		map[result]baseline.Paths{
+			{-1, 1, 1}: {Plan: 78, Compiled: 20, Unmapped: 5, Ambiguous: 10},
+			{7, 0, 0}:  {Plan: 33, Compiled: 4, Unmapped: 33},
+			{7, 1, 0}:  {Plan: 45, Compiled: 15},
+		})
+
+	// Dropping two steps can keep cancellation or turn it into delivery.
+	baseline.Replay(t, p, plan, "0,2,0,2,1,1,0", result{-1, 1, 1})
+	baseline.Replay(t, f, compiled, "0,2,0,1,1", result{-1, 1, 1})
+	baseline.Replay(t, f, compiled, "0,2,1,1,0", result{7, 1, 0})
+
+	// Direct handoff needs a new variant in the compiled machine.
+	baseline.Replay(t, p, plan, "0,2,1,0,1,2,0", result{7, 0, 0})
+	baseline.Replay(t, f, compiled, "0,1,1.1,0,2", result{7, 0, 0})
+}
