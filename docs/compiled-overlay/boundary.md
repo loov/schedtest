@@ -298,14 +298,45 @@ tests](../../internal/modeltest/recover_test.go) cover a callback
 that panics while holding a lock, a deferred acquisition that can
 park before recovery, and a bounds error that escapes after the
 recovering helper has returned. All three use the original tests
-with both old runners disabled. Compiled shared memory scheduling
-remains open.
+with both old runners disabled.
+
+### Shared memory
+
+Inside `RunTest`, pass `st.ModelConfig{SharedMemory: true}` to
+`Compile` or `Check` on a one-parameter setup. All three model modes
+can use this option. The [builder](../../boundary_build.go) emits a
+separate layout for supported setups with a captured memory access.
+The ordinary layout retains its original pauses and register slots.
+A missing variant returns a source diagnostic.
+
+The [compiler](../../internal/ssac/memory.go) parks before reading
+or writing a captured scalar, including one passed to a helper by
+address. A paused store keeps its evaluated operand. Local stack
+accesses stay in the current step. Reading an immutable captured
+slice header and accessing an element at a constant index introduce
+separate pauses. An actor can also use direct mutex and wait group
+operations. Dynamic indices, mutable headers, case inputs and native
+replay of implicit memory steps remain open.
+
+The [graph tests](../../research_memory_test.go) compare every prefix
+of [lostUpdate and TestProtectedMemory](../../internal/modeltest/memory_test.go).
+Two writers lose an increment on 84 of 140 schedules. Both store the
+same value, so replay uses the access at the saved program counter
+to identify the overwritten read. Two [overlapping slices](../../internal/ssac/testdata/boundary/memory_test.go)
+identify the same element by backing array and absolute offset.
+The mutex-protected increments match over 50 states, 68 steps and
+20 exhaustive schedules.
+
+```sh
+go test -count=1 -run '^TestStudy(SharedMemory.*|ProtectedMemory)$' .
+```
 
 ### Reference mode
 
 Inside `RunTest`, use `st.ModelConfig{Mode: st.ModelReference}` with
 `Compile`, `Check` or `CompileCaseWithConfig`. Leave the other fields
-at zero. The [compiled view](../../boundary_child.go) saves a new
+at zero except for [shared memory](#shared-memory) where supported.
+The [compiled view](../../boundary_child.go) saves a new
 snapshot and returns a fresh ID on every resume. A search keeps
 both suffixes even if two choices lead to the same typed value.
 Storage counts one snapshot per ID. The optimized mode also counts
@@ -424,7 +455,8 @@ a lock.
 * Check, Compile and their case variants support capture-free setups
   in the test package accepted by the [typed emitter](results.md#how-many-setups-can-use-typed-snapshots).
   The default ModelConfig, [reference mode](#reference-mode) and
-  [comparison mode](#comparison-mode) work.
+  [comparison mode](#comparison-mode) work. [Shared memory](#shared-memory)
+  supports a subset of one-parameter setups.
   Other configurations, linear checks and native projection beyond
   [explicit steps](#native-replay) still need integration.
 * The parent narrows each matching `-run` alternative, forwards
