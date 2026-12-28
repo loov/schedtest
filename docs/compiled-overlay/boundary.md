@@ -43,6 +43,72 @@ the boundary. An unsupported setup fails at Check or returns an error
 from Compile. Calls outside the boundary in the original executable
 keep their existing behavior.
 
+## Declaring source variants
+
+Use [RunTestWithVariants](../../boundary.go) to run several versions of
+a setup in one test. Declare the configurations before the callback.
+Choose one inside the callback with `cfg.Check`, `cfg.Compile` or
+`CompileCaseWithConfig`. The unmodified setup is always available.
+
+```go
+package example
+
+import (
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+func width() int { return 2 }
+func wide() int  { return 4 }
+
+func choose(s *st.Scenario) {
+	s.Go("worker", func(a *st.Actor) { a.Choose("slot", width()) })
+}
+
+func TestWidths(t *testing.T) {
+	cfg := st.ModelConfig{
+		Replace: map[string]string{"example.width": st.Replacement(wide)},
+	}
+	st.RunTestWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
+		if got := st.Check(t, choose, st.Options{}); got.Runs != 2 {
+			t.Fatal(got)
+		}
+		cfg.Mode = st.ModelCompare
+		if got := cfg.Check(t, choose, st.Options{}); got.Runs != 4 {
+			t.Fatal(got)
+		}
+	})
+}
+```
+
+The parent and child both construct the configurations. A changed set
+fails before the callback starts. Order and duplicate entries do not
+matter. Each combination of `Overlay`, `Replace` and `SharedMemory` selects
+a layout. All three model modes can use it. A request for an undeclared
+combination fails at compilation. The callback runs once.
+
+* `Overlay` maps existing source paths to file contents. Relative paths
+  start at the scenario package. Edits affect only modeled code. A Go
+  call in the callback still uses the original package. A package-wide
+  Go overlay changes that host call too. See the [comparison
+  test](../../research_variants_test.go).
+* [Source binding](../../boundary_variant_build.go) follows a named
+  setup that moves within an edited file. Keep literals in unedited
+  files. An edited literal might have a different setup at its old
+  line. Case inputs must have identical types in the original and
+  edited programs. This rules out separately loaded named input types.
+* `Replace` can redirect direct calls and known local value methods
+  to local functions with matching signatures. A replacement for a
+  method takes the receiver first. Each call resolves its original
+  target once. Function values and deferred calls still need support.
+* Native replay cannot use the original host code to validate a
+  changed implementation. Use compiled replay for these variants.
+
+The [fixture](../../internal/ssac/testdata/variants/setup_test.go)
+runs parallel table rows, combines a replacement and a file edit,
+and uses a replacement to make a previously unsupported setup runnable.
+
 ## Passing case inputs
 
 Use `CheckCases` inside the boundary to run a table of inputs with
@@ -172,10 +238,9 @@ from each input when names such as `fmt` and `wordSSA` overlap.
 The first selected boundary looks for a compiled test binary. On a
 miss it runs `go test -c` with that overlay and the private
 `schedtest_ssa` build tag. Concurrent callers in one process wait for
-the same binary. The parent keeps the executable bytes until the
-package process exits and gives each test its own temporary copy.
-This costs one executable in memory and one child launch per selected
-test. On Unix a concurrent fork can briefly hold the copy open for
+the same binary when their declared sets agree. The parent keeps
+one executable per distinct set until the package process exits
+and gives each selected test a temporary copy and a child process. On Unix a concurrent fork can briefly hold the copy open for
 writing. The [launcher](../../internal/proctree/binary_unix.go) retries
 a busy executable only if the child has yet to start. Cancellation
 ends the wait. Once started, a failing child reports its own result.
@@ -436,7 +501,8 @@ SCHEDTEST_STUDY_INVENTORY="$out" SCHEDTEST_STUDY_PACKAGE=1 \
 ## When does go test rebuild?
 
 The [binary cache](../../boundary_cache.go) keeps one successful build
-per package directory. A different test filter can reuse that binary.
+per package directory and set of source variants. A different test
+filter can reuse that binary.
 Each invocation still runs the selected callback unless Go reuses the
 whole test result. Use `go test -count=1 -v .` to run the test again
 and see whether schedtest builds or reuses the binary.
@@ -454,6 +520,12 @@ For these overlays the key uses the logical names and build IDs in
 both graphs. A replay can reuse the binary when only the staging
 directory or plans outside this package's dependencies changed.
 The build and Go test log still use the real overlay paths.
+
+A model overlay can introduce imports outside both host graphs.
+For each such variant, the builder also checks the edited graph's
+build IDs. It discards the temporary overlay after listing and skips
+binary reuse if the graph is incomplete. The [cache test](../../boundary_cache_test.go)
+edits a dependency used only by the modeled code.
 
 By default, the cache lives under `schedtest/ssa-v1` in the user cache
 directory. Set `SCHEDTEST_SSA_CACHE` to an absolute directory to put
@@ -535,7 +607,8 @@ generated file once all users in the package have moved.
   in the test package accepted by the [typed emitter](results.md#how-many-setups-can-use-typed-snapshots).
   The default ModelConfig, [reference mode](#reference-mode) and
   [comparison mode](#comparison-mode) work. [Shared memory](#shared-memory)
-  supports a subset of one-parameter setups.
+  supports a subset of one-parameter setups. Declare [source
+  variants](#declaring-source-variants) for Overlay and Replace.
   Other configurations, linear checks and native projection beyond
   [explicit steps](#native-replay) still need integration.
 * The parent narrows each matching `-run` alternative, forwards

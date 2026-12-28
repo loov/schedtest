@@ -337,21 +337,16 @@ external effects and unsafe operations with explicit diagnostics.
   `TestCaseSyncFields` and `TestCaseSyncFieldsInUse` in the guarded run.
   Route `History` signatures to E before interpreting them as case data.
 
-**Decision before changing the public API.** The
-[source variant experiment](../../research_variants_test.go) builds
-two versions of one named setup with different imports. Parallel
-rows in a single `RunTest` callback select the compiled versions.
-Both the default machine and a Go call in the callback still see
-the original helper. In the control build, passing the edit through
-Go's package overlay changes both the model and the host call.
-
-This experiment uses a test-only registry and a fixed setup signature.
-Decide how tests declare the set of build inputs before launching
-the child. Keep the ordinary source separate from model-only edits.
-Check cache invalidation for each declared variant, reject unmatched
-registrations and handle edited setup files and changed types before
-exposing this through `ModelConfig`. Never restart a partially executed
-user callback to discover a variant.
+[RunTestWithVariants](boundary.md#declaring-source-variants) now
+declares the build inputs before launching the child. Parallel rows
+can select different edits of one helper. The host and the default
+machine keep the original implementation. The [cache regression](../../boundary_cache_test.go)
+covers changes to imports visible only in the overlay. Direct calls
+and known local value receivers use the replacement chosen by
+analysis. Named setups can move within an edited file. Edited
+literals, changed case types, deferred calls and function values
+still need a binding proof. Keep these diagnostics until a test
+demonstrates the matching host and variant identities.
 
 ### D. Scheduling and reductions
 
