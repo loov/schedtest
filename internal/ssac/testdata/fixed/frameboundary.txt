@@ -13,18 +13,28 @@ func TestFrameBoundary(t *testing.T) {
 	st.RunTest(t, func(t *testing.T) {
 		t.Run("bounds", func(t *testing.T) { compareFault(t, DeferredBounds, "finish") })
 		t.Run("divide", func(t *testing.T) { compareFault(t, DeferredDivide, "last") })
-		t.Run("recover", func(t *testing.T) {
-			for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
-				m, err := (st.ModelConfig{Mode: mode}).Compile(RecoveredResult)
-				if err != nil {
-					t.Fatal(mode, err)
+		for _, tc := range []struct {
+			name  string
+			setup func(*st.Scenario)
+			runs  int
+		}{
+			{"recover", RecoveredResult, 4},
+			{"recover-bool", RecoverBool, 16},
+			{"recover-writes", RecoveryWrites, 4},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+					m, err := (st.ModelConfig{Mode: mode}).Compile(tc.setup)
+					if err != nil {
+						t.Fatal(mode, err)
+					}
+					got, err := m.Explore(st.Options{Exhaustive: true})
+					if err != nil || !got.Complete || got.Runs != tc.runs {
+						t.Fatal(mode, got, err)
+					}
 				}
-				got, err := m.Explore(st.Options{Exhaustive: true})
-				if err != nil || !got.Complete || got.Runs != 4 {
-					t.Fatal(mode, got, err)
-				}
-			}
-		})
+			})
+		}
 		for _, tc := range []struct {
 			name                string
 			setup               func(*st.Scenario)

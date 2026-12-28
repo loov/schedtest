@@ -23,6 +23,8 @@ func TestStudyFrameBoundary(t *testing.T) {
 		pkg.Func("DeferredBounds"):  pkg.Func("deferredBounds"),
 		pkg.Func("DeferredDivide"):  pkg.Func("divideResult"),
 		pkg.Func("RecoveredResult"): pkg.Func("recoverResult"),
+		pkg.Func("RecoverBool"):     pkg.Func("reportFault"),
+		pkg.Func("RecoveryWrites"):  pkg.Func("assignFault"),
 		pkg.Func("DeferredPair"):    pkg.Func("deferredPair"),
 		pkg.Func("DeferredElement"): pkg.Func("deferredElement"),
 		pkg.Func("DeferredReceive"): pkg.Func("receiveResult"),
