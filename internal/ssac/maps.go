@@ -83,17 +83,53 @@ func (s *setup) populateTable(x *ssa.MapUpdate) {
 	s.initCode = append(s.initCode, fmt.Sprintf("m.Initial.W%d.put(%s,%s)", m.id, s.expr(x, x.Key), value))
 }
 
+const tableBudget = 1024
+
 func (m *table) reserve(fn *ssa.Function, at ssa.Instruction, n int) {
-	if n > 1024-m.capacity {
+	if n > tableBudget-m.capacity {
 		fail(fn, at, "map exceeds fixed layout budget")
 	}
 	m.capacity += n
+}
+
+// Size tables before computing iterator bounds. Only use constant
+// counting loops here. A bound based on a map's capacity could depend
+// on the very insertion we are sizing. A pause only bounds the work
+// per resume, not the number of keys inserted across all resumes.
+func (b *body) mapVisits() map[*ssa.MapUpdate]int {
+	visits := make(map[*ssa.MapUpdate]int)
+	for _, edge := range b.loops {
+		n, ok := edge.countBound(staticIndex)
+		edge.walk(func(block *ssa.BasicBlock) {
+			for _, ins := range block.Instrs {
+				x, update := ins.(*ssa.MapUpdate)
+				if !update {
+					continue
+				}
+				if _, fixed := x.Key.(*ssa.Const); fixed {
+					continue
+				}
+				if !ok {
+					fail(b.fn, x, "map insertion needs a fixed loop bound")
+				}
+				// As in staticBudget, include the final test and an
+				// initial counter of -1. Check before multiplying.
+				count := max(1, visits[x])
+				if n > tableBudget/count-2 {
+					fail(b.fn, x, "map exceeds fixed layout budget")
+				}
+				visits[x] = count * (n + 2)
+			}
+		})
+	}
+	return visits
 }
 
 func (e *emitter) planTables(b *body) {
 	if len(e.tables) == 0 && !slices.ContainsFunc(b.code, func(ins ssa.Instruction) bool { _, ok := ins.(*ssa.MakeMap); return ok }) {
 		return
 	}
+	visits := b.mapVisits()
 	refs := make(map[ssa.Value]*table)
 	for v, id := range b.captures {
 		if m := e.tables[id]; m != nil {
@@ -134,10 +170,16 @@ func (e *emitter) planTables(b *body) {
 			}
 		case *ssa.MapUpdate:
 			m, write = refs[x.Map], true
-			if m != nil && m.local != nil {
-				m.reserve(b.fn, x, 1)
-			} else if m != nil {
-				m.reserve(b.fn, x, b.end-b.first)
+			if m != nil {
+				count := max(1, visits[x])
+				if m.local == nil {
+					workers := b.end - b.first
+					if workers > tableBudget/count {
+						fail(b.fn, x, "map exceeds fixed layout budget")
+					}
+					count *= workers
+				}
+				m.reserve(b.fn, x, count)
 			}
 		case *ssa.Range:
 			m = refs[x.X]

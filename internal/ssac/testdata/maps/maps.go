@@ -247,3 +247,59 @@ func PausedOperand(s *st.Scenario) {
 	s.Go("write", func(a *st.Actor) { *m[1] = a.Choose("value", 2) })
 	s.Go("remove", func(a *st.Actor) { delete(m, 1) })
 }
+
+func putValue[K comparable](m map[K]int, k K, v int) {
+	m[k] = v
+}
+
+// A store in a helper runs once per inner trip, for each worker.
+// The private map only needs one worker's share of the keys.
+func Nested(s *st.Scenario) {
+	m := map[int]int{}
+	alias := m
+	s.Group("fill", 2, func(a *st.Actor) {
+		local := map[int]int{}
+		start := a.Index() * 6
+		for i := range 2 {
+			for j := 0; j < 3; j++ {
+				k := start + i*3 + j
+				putValue(alias, k, k+1)
+				local[k] = k + 1
+			}
+		}
+		a.Step("filled")
+		if len(local) != 6 || local[start+5] != start+6 || m[start+5] != start+6 {
+			panic("missing key")
+		}
+	})
+}
+
+func Growing(s *st.Scenario) {
+	m := map[int]int{1: 2}
+	s.Go("grow", func(a *st.Actor) {
+		for k := range m {
+			m[k+1] = k
+		}
+	})
+}
+
+func TooLarge(s *st.Scenario) {
+	m := map[int]int{}
+	s.Go("grow", func(a *st.Actor) {
+		for i := range 64 {
+			for j := range 64 {
+				m[i*64+j] = i
+			}
+		}
+	})
+}
+
+func UnknownSize(s *st.Scenario) {
+	m := map[int]int{}
+	s.Go("grow", func(a *st.Actor) {
+		n := a.Choose("count", 3)
+		for i := range n {
+			m[i] = i
+		}
+	})
+}

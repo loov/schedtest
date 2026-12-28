@@ -35,6 +35,11 @@ func (edge backEdge) bound(b *body) (int, bool) {
 			}
 		}
 	}
+	return edge.countBound(b.loopLimit)
+}
+
+func (edge backEdge) countBound(limit func(ssa.Value) (int, bool)) (int, bool) {
+	head, tail := edge.head, edge.tail
 	if len(head.Preds) != 2 || !head.Dominates(tail) {
 		return 0, false
 	}
@@ -86,7 +91,7 @@ func (edge backEdge) bound(b *body) (int, bool) {
 			} else if len(next.Preds) != 1 || !next.Dominates(tail) {
 				continue
 			}
-			return b.loopLimit(cmp.Y)
+			return limit(cmp.Y)
 		}
 	}
 	return 0, false
@@ -116,13 +121,10 @@ func (b *body) loopLimit(v ssa.Value) (int, bool) {
 // operations that do not allocate backing storage or change its identity.
 func (b *body) repeatable(ins ssa.Instruction) bool {
 	if b.tables[ins] != nil {
-		switch x := ins.(type) {
-		case *ssa.Lookup, *ssa.Next, *ssa.Call:
+		switch ins.(type) {
+		case *ssa.Lookup, *ssa.Next, *ssa.Call, *ssa.MapUpdate:
+			// planTables has reserved space for all distinct keys.
 			return true
-		case *ssa.MapUpdate:
-			// A site inserting the same key never needs a second slot.
-			_, ok := x.Key.(*ssa.Const)
-			return ok
 		}
 	}
 	if x, ok := ins.(*ssa.Extract); ok && tableTuple(x.Tuple) {
@@ -288,6 +290,37 @@ func (e *emitter) charge(b *body, ins ssa.Instruction) {
 	e.line("if budget==0{s.InstructionLimit=%q;*f=frame%sSSA{PC:-1};return};budget--", message, b.suffix)
 }
 
+// Use expanded blocks so a loop also counts updates in its callees.
+func (edge backEdge) walk(f func(*ssa.BasicBlock)) map[*ssa.BasicBlock]bool {
+	seen := map[*ssa.BasicBlock]bool{}
+	var visit func(*ssa.BasicBlock)
+	visit = func(block *ssa.BasicBlock) {
+		if seen[block] {
+			return
+		}
+		seen[block] = true
+		f(block)
+		if block != edge.to {
+			for _, pred := range block.Preds {
+				visit(pred)
+			}
+		}
+	}
+	if edge.scan != 0 {
+		// A scan may continue along several back edges. Their
+		// trips share one counter, so charge their union once.
+		if edge.from != edge.to.Preds[1] {
+			return nil
+		}
+		for _, tail := range edge.to.Preds[1:] {
+			visit(tail)
+		}
+	} else {
+		visit(edge.from)
+	}
+	return seen
+}
+
 // Bound the work between suspensions by the default model budget.
 // Multiply visit counts only for blocks inside each natural loop. This
 // accounts for nested loops without multiplying unrelated loops.
@@ -298,13 +331,7 @@ func (b *body) staticBudget() (ssa.Instruction, string) {
 		at := edge.tail.Instrs[len(edge.tail.Instrs)-1]
 		n, ok := edge.bound(b)
 		paired := b.lockLoop(edge)
-		seen := map[*ssa.BasicBlock]bool{}
-		var visit func(*ssa.BasicBlock)
-		visit = func(block *ssa.BasicBlock) {
-			if seen[block] {
-				return
-			}
-			seen[block] = true
+		seen := edge.walk(func(block *ssa.BasicBlock) {
 			for _, ins := range block.Instrs {
 				if paired && b.mutex[ins] != nil {
 					continue
@@ -313,23 +340,9 @@ func (b *body) staticBudget() (ssa.Instruction, string) {
 					fail(b.fn, ins, "unsupported operation in loop")
 				}
 			}
-			if block != edge.to {
-				for _, pred := range block.Preds {
-					visit(pred)
-				}
-			}
-		}
-		if edge.scan != 0 {
-			// A scan may continue along several back edges. Their
-			// trips share one counter, so charge their union once.
-			if edge.from != edge.to.Preds[1] {
-				continue
-			}
-			for _, tail := range edge.to.Preds[1:] {
-				visit(tail)
-			}
-		} else {
-			visit(edge.from)
+		})
+		if seen == nil {
+			continue
 		}
 		if paired || !ok {
 			if !paired && !b.waitLoop(edge) && !edge.retry(b, seen) {
