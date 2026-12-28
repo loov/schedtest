@@ -51,6 +51,11 @@ func DynamicIndex(s *st.Scenario) {
 	data:=[]int{1}
 	s.Go("increment",func(a *st.Actor){ n+=data[a.Choose("index",1)] })
 }
+func noView() []int {return nil}
+func NilResult(s *st.Scenario) {
+	var n int
+	s.Go("increment",func(*st.Actor){n+=noView()[0]})
+}
 func LocalCapture(s *st.Scenario) {
 	var n int
 	s.Go("increment",func(*st.Actor){
@@ -61,7 +66,7 @@ func LocalCapture(s *st.Scenario) {
 	})
 }
 `))
-	for _, name := range []string{"ScalarAlias", "CapturedPointer", "DynamicIndex", "LocalCapture"} {
+	for _, name := range []string{"ScalarAlias", "CapturedPointer", "DynamicIndex", "LocalCapture", "NilResult"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
 			a, err := analyze(fn, ModelConfig{SharedMemory: true})
@@ -148,4 +153,11 @@ func modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){
 	}
 	guardBoundary(t, map[string]string{})
 	studyGoTest(t, dir, "TestSharedCases")
+}
+
+func TestStudySharedMemoryReturns(t *testing.T) {
+	const dir = "internal/ssac/testdata/indexmem"
+	fn := studyPackage(t, dir).Func("Returned")
+	checkFixedGraph(t, dir, fn, 13, 19, 8, 9)
+	checkSharedLoop(t, dir, fn, 78, 132, 58, 825)
 }

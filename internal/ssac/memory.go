@@ -36,6 +36,11 @@ func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
 					continue
 				}
 			case *ssa.Extract:
+				// Extracting the result of an expanded call does not
+				// read its backing. The call itself is checked below.
+				if _, ok := x.Tuple.(*ssa.Call); ok && (scalar(x.Type()) || viewResult(x.Type())) {
+					continue
+				}
 				if tableTuple(x.Tuple) || bitPair(x.Tuple) {
 					continue
 				}

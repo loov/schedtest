@@ -35,6 +35,30 @@ func Shift(s *st.Scenario) {
 	data := []int{0, 0}
 	current := data
 	s.Go("left", func(*st.Actor) { current[0]++ })
-	s.Go("right", func(*st.Actor) { current = current[1:]; data[1]++ })
+	s.Go("right", func(*st.Actor) { current = tail(current); data[1]++ })
 	s.Invariant(func() bool { return data[0]+data[1] <= 2 })
+}
+
+func tail[T any](items []T) []T { return items[1:] }
+func selectPart(a *st.Actor, first, second []int, which int) ([]int, int) {
+	if which == 0 {
+		return tail(first), 1
+	}
+	view := tail(second)
+	a.Step("hold")
+	return view, 2
+}
+
+// The descriptor and scalar tuple result must both survive the pause.
+func Returned(s *st.Scenario) {
+	first := []int{1, 2}
+	second := []int{3, 4}
+	s.Go("left", func(a *st.Actor) {
+		i := a.Choose("index", 2)
+		view, add := selectPart(a, first, second, i)
+		a.Step("use")
+		view[0] += add
+	})
+	s.Go("right", func(*st.Actor) { second[1]++ })
+	s.Invariant(func() bool { return first[0] == 1 && second[0] == 3 && first[1] <= 3 && second[1] <= 7 })
 }

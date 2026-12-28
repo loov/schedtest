@@ -161,6 +161,15 @@ func elementPointer(t types.Type) bool {
 	return ok && scalar(ptr.Elem())
 }
 
+// A returned view occupies one register. Layout tracks its backing
+// and offset through calls, tuple extractions and branch joins.
+func viewResult(t types.Type) bool {
+	if v, ok := t.(*types.Slice); ok {
+		return scalar(v.Elem())
+	}
+	return elementPointer(t)
+}
+
 // A frame parameter can only forward another such parameter or
 // an indexed address. Layout proves the backing at the original index.
 func indexedAddress(v ssa.Value) bool {

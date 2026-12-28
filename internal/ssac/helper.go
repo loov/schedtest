@@ -156,7 +156,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 				p.elided[p.block]++
 				return
 			}
-			if !registerScalar(x.Type()) && !elementPointer(x.Type()) {
+			if !registerScalar(x.Type()) && !viewResult(x.Type()) {
 				p.copies[x] = values
 				p.elided[p.block]++
 				return
@@ -343,7 +343,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			factory = len(widths) == 1
 		} else if st := p.flatRecord(t); st != nil {
 			widths[i] = st.NumFields()
-		} else if elementPointer(t) && p.end != 0 && p.e.lanes == nil {
+		} else if viewResult(t) && p.end != 0 && p.e.lanes == nil {
 			p.elementArgs = true
 		} else if !registerScalar(t) {
 			fail(p.fn, call, "unsupported helper result")
@@ -601,6 +601,12 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 		case *ssa.Field:
 			c := *x
 			copyIns = &c
+		case *ssa.Slice:
+			if !viewResult(x.Type()) {
+				fail(fn, x, "unsupported helper slice")
+			}
+			c := *x
+			copyIns = &c
 		case *ssa.IndexAddr:
 			c := *x
 			copyIns = &c
@@ -781,7 +787,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			if closure && p.closures[value] == nil {
 				fail(fn, ret, "need a known closure result")
 			}
-			if registerScalar(v.Type()) || closure || elementPointer(v.Type()) {
+			if registerScalar(v.Type()) || closure || viewResult(v.Type()) {
 				out = append(out, value)
 				continue
 			}
@@ -843,7 +849,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 		results = returns(ret)
 		// Keep charging returns and removed calls against the loop budget.
 		p.elided[p.block] += 2
-		if len(widths) == 1 && (factory || registerScalar(call.Type()) || elementPointer(call.Type())) {
+		if len(widths) == 1 && (factory || registerScalar(call.Type()) || viewResult(call.Type())) {
 			p.elided[p.block]--
 		}
 	} else {
@@ -864,7 +870,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			p.elided[p.block]++
 			return
 		}
-		if !registerScalar(call.Type()) && !elementPointer(call.Type()) {
+		if !registerScalar(call.Type()) && !viewResult(call.Type()) {
 			p.copies[result] = results
 			return
 		}
