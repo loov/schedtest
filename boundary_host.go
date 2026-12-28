@@ -16,3 +16,5 @@ func (m *Machine[S]) directSearch(Options) searchMethods { return nil }
 func (m *Machine[S]) compiledSource() searchMethods { return nil }
 
 func (*compiledExecution[S]) script() *compiledScript[S] { return nil }
+
+func (*Machine[S]) bindExchange(searchMethods, int, int) {}

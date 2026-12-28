@@ -330,6 +330,18 @@ func (m *Machine[S]) compiledSource() searchMethods {
 	return nil
 }
 
+// Both machines must capture the same Offer and Unstarted at the
+// declaration. Only mirror a group when the ID view was still intact.
+func (m *Machine[S]) bindExchange(source searchMethods, first, count int) {
+	if m.execution.reference() {
+		return
+	}
+	m.execution.typed = source.withExchange(first, count)
+	built := *m
+	built.built = nil
+	m.built = &built
+}
+
 // Compile returns a Machine[ModelState]. Keep typed states behind
 // stable IDs for manual stepping, edits, checkpoints and accounting.
 // ModelReference and ModelCompare keep a fresh copy at every prefix,
@@ -467,10 +479,10 @@ func compiledView[S comparable](src Machine[S], labels []string, mode ModelMode,
 		m.execution.compact = func(current Machine[ModelState]) searchMethods {
 			initial, check, terminal := current.Initial, current.Check, current.Terminal
 			current.Initial, current.Check, current.Terminal = original.Initial, original.Check, original.Terminal
-			if current.compiledSource() == nil {
+			edited, ok := current.compiledSource().(Machine[S])
+			if !ok {
 				return nil
 			}
-			edited := src
 			edited.Initial = load(initial)
 			if reflect.ValueOf(check) != reflect.ValueOf(original.Check) {
 				edited.Check = compiledObserver(check, save)

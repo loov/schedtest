@@ -308,8 +308,10 @@ with replaced callbacks. The ID table belongs to that machine and
 can grow as those operations discover states. A compact search can
 start from another saved ID and run replaced or cleared `Check` and
 `Terminal` callbacks. The journal still holds the typed snapshot.
-A replacement callback receives a stable ID before rollback. Other
-edits disable the generated compact mutation path.
+A replacement callback receives a stable ID before rollback. Declare
+groups with `Interchangeable` before editing the machine so both views
+capture the same offers and entry checks. Other edits disable the
+generated compact mutation path.
 
 [Storage accounting](../../internal/ssac/testdata/boundary/storage_test.go)
 and `MaxBytes` use the same ID table as manual stepping. Each entry

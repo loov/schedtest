@@ -161,9 +161,14 @@ func runBoundary(t testing.TB, kind string, sources sourceVariants, flags []stri
 const boundaryResult = "SCHEDTEST_SSA_RESULT"
 
 type searchMethods interface {
+	withExchange(first, count int) searchMethods
 	Explore(Options) (Stats, error)
 	Explain(Options) string
 	replayHistory() func([]Event) []WaitEdge
+}
+
+func (m Machine[S]) withExchange(first, count int) searchMethods {
+	return m.Interchangeable(first, count)
 }
 
 // Storage accounting and checkpoints run on state IDs. Reuse typed

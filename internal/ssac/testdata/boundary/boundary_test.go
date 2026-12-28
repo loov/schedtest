@@ -174,6 +174,25 @@ func TestCompile(t *testing.T) {
 		if _, err := changed.Explore(st.Options{}); err == nil {
 			t.Fatal("missed observer")
 		}
+		group := m.Interchangeable(0, 2)
+		symmetric := st.Options{Symmetry: true, Verify: true}
+		reduced := group.Search(t, symmetric)
+		symmetric.Compact, symmetric.Audit = true, true
+		if got := group.Search(t, symmetric); got != reduced || got.States >= first.States {
+			t.Fatal(got, reduced, first)
+		}
+		group.Check = changed.Check
+		if _, err := group.Explore(symmetric); !errors.Is(err, st.Violation("observer")) {
+			t.Fatal(err)
+		}
+		// Interchangeable captured the edited offer even after it was restored.
+		custom := m
+		custom.Offer = func(st.ModelState, int) (string, int) { return "", 0 }
+		custom = custom.Interchangeable(0, 2)
+		custom.Offer = m.Offer
+		if _, err := custom.Explore(symmetric); err == nil {
+			t.Fatal("ignored captured offer")
+		}
 		compact := st.Options{Compact: true, Audit: true}
 		if _, err := changed.Explore(compact); !errors.Is(err, st.Violation("observer")) {
 			t.Fatal("compact check", err)
