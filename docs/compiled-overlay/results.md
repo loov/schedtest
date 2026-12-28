@@ -4,9 +4,9 @@
 saved plan on several bounded scenarios. On the seven scenarios in the
 original general storage experiment, compiling the operation sequence increased
 median search time by 26% to 91%. The [managed frame compiler](#managed-frame-coverage)
-uses different code generation. Its first
-[paired warm searches](#warm-searches-with-managed-frames)
-remain slower than the default model.
+uses different code generation. Its [latest warm searches](#managed-searches-after-binding-operands)
+match the default model's allocation counts and bytes. Both workloads
+still take longer than the default model.
 
 The [plan](../compiled-overlay.md) sets separate gates for a useful
 experiment and for deletion. The evidence supports deriving typed
@@ -215,17 +215,16 @@ difference was inconclusive (p = 0.159).
 | Transfer | 93 / 93 / 93 | 6,388 / 6,388 / 6,068 | 9,592 |
 | SparseHeapWarm | 45 / 31 / 31 | 4,628 / 4,404 / 4,084 | 9,317 |
 
-Retained bytes are the machine's `StorageBytes` estimate. The remaining
-320 extra bytes per search come from two escaping machine copies.
+Retained bytes are the machine's `StorageBytes` estimate. At `a6dfd268`
+the extra 320 bytes per search came from two escaping machine copies.
 Compiler diagnostics with `-gcflags='github.com/loov/schedtest=-m=2'`
 show both the receiver and `original` escaping in
 [Explore](../../machine.go). The default machine occupies 416 bytes.
 The compiled build includes [execution metadata](../../boundary_child.go),
 bringing it to 536 bytes. The allocator charges 576 bytes instead of
-416 per copy on this platform. The next steps are to measure storing
-that metadata separately and to reduce operand lookup in
-`Executor.eval`, the largest self-time entry under `Explore` in the
-post-change sparse heap CPU profile.
+416 per copy on this platform. After the stride change,
+`Executor.eval` had the most self time under `Explore` in the sparse
+heap CPU profile.
 
 The [120 samples](dynamic-search.csv) use Go 1.27.5 on linux/amd64,
 AMD Ryzen 9 9950X3D2. Build the default model and the guarded binary
@@ -248,6 +247,98 @@ even rounds. Use the [paired bootstrap](mutexes.md#reproduction).
 These measurements exclude package loading, binding and the first
 search. Collect CPU and allocation profiles separately with a single
 benchmark and `-test.benchtime=300000x`.
+
+### Managed searches after binding operands
+
+The [280 samples](managed-warm.csv) repeat the two modeltest searches.
+Transfer here is the queue handoff with 25 states, 37 steps and 14
+paths. SparseHeapWarm has six states, six steps and one path. All seven
+builds gave the same counts. Times are medians in µs per complete
+search. The last column compares the guarded build with the default
+model at the same revision, using the paired median and one-sided
+95% upper bound.
+
+| Workload | Previous guarded | Current default | Current guarded | Guarded / default |
+| --- | ---: | ---: | ---: | ---: |
+| Transfer | 23.53 | 17.71 | 21.03 | 1.187 / 1.203 |
+| SparseHeapWarm | 9.888 | 6.763 | 8.192 | 1.207 / 1.218 |
+
+Benchstat measured reductions of 10.61% and 17.15% respectively in
+guarded median time. The default model also improved by 7.32% and
+3.00%. All four changes have p < 0.001. Both guarded searches still
+miss the [retirement targets](implementation.md#performance-and-build-cost).
+
+The [machine](../../machine.go) now holds a pointer to the optional
+typed search metadata in the compiled child. Rebinding a copy leaves
+the original intact. Both builds allocate each escaping machine copy
+in the 416-byte size class. That removes 320 bytes per guarded search.
+
+The [timer iterator](../../model_schedule.go) used to capture the
+choice and clock locals on every actor step. Keeping it on the clock
+path saves two allocations and 64 bytes per ordinary step in both
+builds. [TestResumeAllocations](../../model_snapshot_test.go) checks
+that repeating a warmed actor step allocates nothing.
+
+Packing two flags beside the initial state also shrank the default
+traversal to 1,016 bytes.
+The compiled traversal still occupied 1,024 bytes before the heap
+header. That put the two traversals in different allocation classes.
+Keeping [compact observers](../../compact.go) local to the journal
+walk brings them to 984 and 992 bytes respectively, both in the
+1,024-byte class. The [size check](../../boundary_execution_test.go)
+reserves space for the heap header.
+
+| Workload | Allocations before / now | Bytes before / now | Retained bytes after warmup |
+| --- | ---: | ---: | ---: |
+| Transfer | 93 / 19 | 6,388 / 3,572 | 9,592 |
+| SparseHeapWarm | 31 / 19 | 4,404 / 3,572 | 9,317 |
+
+The table starts with the earlier guarded binary. Both current builds
+give the same allocation counts and bytes. Retained bytes use the
+machine's estimate in all seven builds. The [allocation study](#do-transitions-allocate)
+measures a different cost. All 21 fixed machines and the inline and
+explicit variants of 40 frame fixtures still allocated zero objects
+per pass on amd64 at `5fe83d0e`.
+
+The [frame binder](../../model_fast.go) resolves common register
+operands and literals once. It also computes the stride and fixed array
+length for indexing. Slice lengths and live register values still come
+from the current frame. Oversized elements stay on the general path.
+An unreachable access must not fail compilation, and a nil array
+pointer must panic before the runtime tries to compute the stride.
+
+Binding operands reduced the SparseHeapWarm median by 6.69%.
+Transfer was inconclusive (p = 0.857). The next build, which binds
+index layouts and tracks reader exits, cut a further 10.88% from
+SparseHeapWarm and 4.41% from Transfer. Moving compact observers
+saved 128 bytes per guarded search, with a 1.66% increase in the
+SparseHeapWarm median and an inconclusive change for Transfer
+(p = 0.620). The other differences have p < 0.001.
+
+Separate CPU profiles of 300,000 searches at `4766182f` put more of
+the difference in executing frames than in saving states. Under
+`Explore`, cumulative time in `Executor.run` was 2.40 s guarded and
+1.59 s default for Transfer, 0.98 s and 0.58 s for SparseHeapWarm.
+The corresponding times in `image.freeze` were 2.02 s and 1.77 s,
+then 0.88 s and 0.81 s. For Transfer, `Executor.call` accounted for
+0.80 s guarded and 0.14 s default. The default model bypasses this
+function for some calls. Compare all call paths together when
+testing direct bindings.
+
+Use the [same build commands and benchmark settings](#warm-searches-with-managed-frames)
+as above. Run each binary from the internal/modeltest directory of its
+original build. Run the seven binaries in the listed order and reverse the
+order on even rounds. The CSV names identify the builds.
+
+| CSV name | Revision | Build |
+| --- | --- | --- |
+| model | `1a0c0cb5` | Default |
+| before | `1a0c0cb5` | Guarded |
+| control | `1967b50f` | Guarded with smaller copies and timer change |
+| after | `fff44435` | Guarded with bound operands |
+| layout | `5fe83d0e` | Guarded with bound index layouts and reader exit tracking |
+| default | `4766182f` | Default |
+| guard | `4766182f` | Guarded with local compact observers |
 
 ### Row buffer scheduling
 

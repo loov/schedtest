@@ -72,11 +72,11 @@ The [mixed-layout audit](results.md#what-still-differs) now covers the
 the unmodified model tests against both layouts, including case inputs,
 replay and edited compact observers. The [guarded corpus
 runs](results.md#coverage-and-integration) now cover the Go drivers
-and two x/sync packages. The first
-[paired warm searches](results.md#warm-searches-with-managed-frames)
-match allocation counts but spend more time and allocate 320 extra
-bytes per search. Measure cold binding and reduce these costs before
-retiring a runner.
+and two x/sync packages. The
+[paired warm searches](results.md#managed-searches-after-binding-operands)
+match the default model at 19 allocations and 3,572 bytes per search.
+Both workloads still miss the timing targets. Measure cold binding
+and reduce execution time before retiring a runner.
 
 The baseline below is `bc282780` on `research/compiled-ssa`. The
 [first parallel changes](#first-four-changes) raised ordinary builds
@@ -391,7 +391,12 @@ when fine-grained scheduling is disabled.
    [Condition tests](../../research_mutex_test.go) cover read and write
    reacquisition after notification with both memory settings.
    [Try-lock tests](../../research_trylock_test.go) cover successful
-   and failed attempts, including writer reservations. The guarded
+   and failed attempts, including writer reservations. A [reader
+   exit](../../reduction_test.go) can change a parked release's
+   choices without changing the count. Both public access sets and
+   recorded steps now mark the affected mutexes as written. Check
+   the [guarded release choices](../../internal/ssac/testdata/readerowner/program_test.go)
+   when changing how the model records ownership. The guarded
    package runs 14 [`TestLitmus`](../../internal/modeltest/litmus_test.go)
    scenarios with the same reductions as the original tests.
    Cover arrays of locks, `Once` variants, wait-group reuse and atomic
@@ -530,6 +535,11 @@ search over fewer paths cannot close a performance gate.
   An unmatched graph remains open. Compare dynamic workloads without
   plans against the default model, including Transfer and SparseHeapWarm.
   Investigate any significant slowdown above 5% or new per-step allocation.
+  The [managed profiles](results.md#managed-searches-after-binding-operands)
+  point to frame execution. Measure direct bindings for known callees
+  and model operations on Transfer. Use SparseHeapWarm to check the
+  remaining dispatch overhead on arithmetic, branches and indexing.
+  Preserve suspension points, panic locations and instruction budgets.
 * Retain the [21 allocation checks](results.md#do-transitions-allocate).
   Separately measure CPU, allocation sites, escapes, bytes retained per
   state, peak memory, generated source and executable size. Include
@@ -600,7 +610,13 @@ go test -tags crosscheck -timeout 20m . ./internal/modeltest ./examples/...
 go vet ./...
 ```
 
-Use [the corpus and benchmark commands](results.md#reproduction) for
-the longer comparisons. The existing dynamic and corpus experiments
-still exercise research code. Add the same inputs to the guarded package
-run as each family becomes available.
+The root package builds many temporary binaries. When a single run
+exceeds its timeout, list the selections with the same build flags and
+run disjoint groups with anchored names. At `5fe83d0e` on linux/amd64,
+`go test -race -tags crosscheck -list . .` listed 799 tests, examples
+and fuzz targets. Splitting the list round-robin across nine processes
+with GOMAXPROCS=3 and a 20 minute timeout per process ran all 799
+names. Check each group against its verbose run events. There were
+788 passes and 11 opt-in studies skipped. Run the package audit,
+allocation checks and [corpus and workflow comparisons](results.md#coverage-and-integration)
+separately with their study flags.
