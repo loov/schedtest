@@ -62,30 +62,40 @@ func localRequest[T any](t *testing.T, cfg st.ModelConfig, x T, setup func(*st.S
 func TestModelLocal(t *testing.T) { testLocal(t) }
 func TestLocal(t *testing.T)      { st.RunTest(t, testLocal) }
 
+// Neither the nested local name nor the large row table fits the
+// fixed layout. The managed frame must still copy the whole input.
+func frameCases(t *testing.T, cfg st.ModelConfig) {
+	type inputTypeSSA struct{ N int }
+	type outer struct{ Child inputTypeSSA }
+	localRequest(t, cfg, outer{Child: inputTypeSSA{N: 41}}, func(s *st.Scenario, x outer) {
+		s.Go("one", func(a *st.Actor) {
+			x.Child.N++
+			a.Step("updated")
+			if x.Child.N != 42 {
+				panic("lost nested field")
+			}
+		})
+	}, false)
+	type many struct{ Rows [1025]pair[int] }
+	localRequest(t, cfg, many{Rows: [1025]pair[int]{0: {A: 7}, 1024: {B: 19}}}, func(s *st.Scenario, x many) {
+		s.Go("one", func(a *st.Actor) {
+			x.Rows[0].A++
+			a.Step("updated")
+			if x.Rows[0].A != 8 || x.Rows[1024].B != 19 {
+				panic("lost row")
+			}
+		})
+	}, false)
+}
+
 func TestLocalRejections(t *testing.T) {
 	st.RunTest(t, func(t *testing.T) {
-		// A nested named field can't be spelled by replacing its
-		// type with another struct, even when the fields match.
 		type inputTypeSSA struct{ N int }
-		type outer struct{ Child inputTypeSSA }
-		_, err := st.CompileCase(outer{}, func(s *st.Scenario, x outer) {
-			s.Go("one", func(*st.Actor) { x.Child.N++ })
-		})
-		if err == nil || !strings.Contains(err.Error(), "local_test.go:") {
-			t.Fatalf("missing source diagnostic: %v", err)
-		}
-		_, err = st.CompileCase(nil, func(s *st.Scenario, x *inputTypeSSA) {
+		_, err := st.CompileCase(nil, func(s *st.Scenario, x *inputTypeSSA) {
 			s.Go("one", func(*st.Actor) { x.N++ })
 		})
 		if err == nil || !strings.Contains(err.Error(), "nil case input") {
 			t.Fatalf("missing nil diagnostic: %v", err)
-		}
-		type many struct{ Rows [1025]pair[int] }
-		_, err = st.CompileCase(many{}, func(s *st.Scenario, x many) {
-			s.Go("one", func(*st.Actor) { x.Rows[0].A++ })
-		})
-		if err == nil || !strings.Contains(err.Error(), "local_test.go:") {
-			t.Fatalf("missing row limit diagnostic: %v", err)
 		}
 		m, err := st.CompileCase(1, func(s *st.Scenario, n int) {
 			s.Go("one", func(*st.Actor) { repeatCell(&n) })
@@ -113,6 +123,8 @@ func testLocal(t *testing.T) {
 	type key = struct{ Value int }
 	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 		cfg := st.ModelConfig{Mode: mode}
+		frameCases(t, cfg)
+		frameCases(t, st.ModelConfig{Mode: mode, SharedMemory: true})
 		t.Run("selected", func(t *testing.T) {
 			m, err := st.CompileCaseWithConfig(cfg, table{Rows: pairs{{1, 2}, {3, 4}}}, func(s *st.Scenario, x table) {
 				s.Go("select", func(a *st.Actor) {
