@@ -109,6 +109,9 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	}
 	run := studySelections(t, dir, bin, pkg, &results)
 	studyComparisons(run)
+	run("format-names", "TestFormatNames", "default,Mode=ModelReference|ModelCompare", "", "pass")
+	run("format-verb", "TestGoBehavior/fmt_names_a_named_type_in_a_verb_error", "default", "", "pass")
+	run("format-extra", "TestGoBehavior/fmt_names_a_named_type_without_a_verb", "default", "", "pass")
 	run("group-entry", "TestGroupEntryLabels", "default,SharedMemory,Mode=ModelReference|ModelCompare", "", "pass")
 	run("group-reductions", "TestInferredReductions", "Symmetry,Verify", "", "pass")
 	run("group-allocation", "TestPartialAllocationOrder", "Reduction=PartialOrder,Verify", "", "pass")

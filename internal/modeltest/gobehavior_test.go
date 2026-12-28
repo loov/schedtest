@@ -1116,14 +1116,14 @@ func TestGoBehavior(t *testing.T) {
 				}
 			})
 		}},
-		{name: "fmt names a named type in a verb error", limited: true, setup: func(s *schedtest.Scenario) {
+		{name: "fmt names a named type in a verb error", setup: func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {
 				if got := fmt.Sprintf([]string{"%s"}[0], grade(3)); got != "%!s(modeltest.grade=3)" {
 					a.Fatal(got)
 				}
 			})
 		}},
-		{name: "fmt names a named type without a verb", limited: true, setup: func(s *schedtest.Scenario) {
+		{name: "fmt names a named type without a verb", setup: func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {
 				if got := fmt.Sprintf([]string{"%d"}[0], 1, grade(3)); got != "1%!(EXTRA modeltest.grade=3)" {
 					a.Fatal(got)

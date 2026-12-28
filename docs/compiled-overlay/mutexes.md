@@ -334,9 +334,9 @@ the resulting string.
 The [format tests](../../research_format_test.go) compare failure
 messages and schedules and check quoted Unicode and NUL bytes.
 Two cases in TestGoBehavior need the name of a concrete type in Go's
-diagnostic for a mismatched verb or extra argument. The compiled
-actor matches native Go in both. The existing model modes report a
-limitation for those cases.
+diagnostic for a mismatched verb or extra argument. Both layouts
+match native Go in these cases. The managed model uses the dynamic
+type name for a plain mismatched verb and for extra arguments.
 
 Repeated string additions can turn even a small result into a large
 allocation. Setup, actors and invariants check the combined length

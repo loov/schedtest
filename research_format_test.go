@@ -1,8 +1,6 @@
 package schedtest
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -21,16 +19,7 @@ func TestFixedFormatSSA(t *testing.T) {
 	const model = "internal/modeltest"
 	cases := studyPackage(t, model).Func("TestGoBehavior").AnonFuncs
 	t.Run("Errno", func(t *testing.T) { checkFixedGraph(t, model, cases[63], 1, 1, 1, 1) })
-	// Go keeps the name of a concrete format operand for both a
-	// mismatched verb and an extra argument. The interpreter reports
-	// a limitation rather than exposing the underlying type.
-	body, err := os.ReadFile(dir + "/namedformat.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "format.go")
-	studyWrite(t, path, body)
 	for i, name := range []string{"WrongVerb", "Extra"} {
-		t.Run(name, func(t *testing.T) { runFixedStudy(t, model, path, fixedWithModel(t, cases[57+i]), true) })
+		t.Run(name, func(t *testing.T) { checkFixedGraph(t, model, cases[57+i], 1, 1, 1, 1) })
 	}
 }

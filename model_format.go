@@ -142,6 +142,7 @@ type formatPlan struct {
 type formatOperand struct {
 	verb  byte
 	field bool
+	plain bool // no flags, width or precision
 }
 
 // verbs passes the byte for each operand to the library copy. Neither
@@ -156,7 +157,7 @@ func (p formatPlan) verbs() string {
 
 func (v *Executor) sprintf(plan formatPlan, slice ssa.Value) string {
 	values := v.formatArgs(slice)
-	v.checkTypeNames(slice, plan.operands)
+	extra := v.formatNames(slice, plan.operands, values)
 	format := plan.format
 	if wrap := plan.wrap; wrap >= 0 && wrap < len(values) {
 		format = format[:plan.at] + "v" + format[plan.at+1:]
@@ -166,16 +167,47 @@ func (v *Executor) sprintf(plan formatPlan, slice ssa.Value) string {
 			panic(limitation(fmt.Sprintf("%%w with an operand of type %T, which is not an error", values[wrap])))
 		}
 	}
-	return checkedSprintf(format, values)
+	if extra == "" {
+		return checkedSprintf(format, values)
+	}
+	text := checkedSprintf(format, values[:len(plan.operands)])
+	checkText("a string", int64(len(text))+int64(len(extra)))
+	return text + extra
 }
 
-// checkTypeNames rejects operands whose host value has another type name
-// than in Go. fmt prints the name when a verb does not fit its operand
-// or an operand has no verb.
-func (v *Executor) checkTypeNames(slice ssa.Value, operands []formatOperand) {
+// A plain mismatched verb prints the type and the default value.
+// fmt would otherwise see only the host value's underlying type.
+type badFormatVerb struct {
+	name  string
+	value any
+}
+
+func (x badFormatVerb) Format(f fmt.State, verb rune) {
+	fmt.Fprintf(f, "%%!%c(%s=%v)", verb, x.name, x.value)
+}
+
+// formatNames substitutes only operands whose type is visible in a
+// diagnostic. In particular a width must remain an integer. Extra
+// arguments bypass fmt.Formatter, so emit their suffix separately.
+func (v *Executor) formatNames(slice ssa.Value, operands []formatOperand, values []any) string {
+	var extra strings.Builder
 	base, n, _, _ := v.slice(slice)
 	for i := range n {
 		x := v.Load(base + i)
+		if i >= int64(len(operands)) {
+			if extra.Len() == 0 {
+				extra.WriteString("%!(EXTRA ")
+			} else {
+				extra.WriteString(", ")
+			}
+			if x == 0 {
+				extra.WriteString("<nil>")
+			} else {
+				fmt.Fprintf(&extra, "%s=%v", v.dynamicTypeName(x), values[i])
+			}
+			checkText("a string", int64(extra.Len()))
+			continue
+		}
 		if x == 0 || v.isErrno(x) {
 			continue
 		}
@@ -194,10 +226,19 @@ func (v *Executor) checkTypeNames(slice ssa.Value, operands []formatOperand) {
 		case hasInfo(t, types.IsString):
 			fits = "vsxXq"
 		}
-		if i >= int64(len(operands)) || !operands[i].field && strings.IndexByte(fits, operands[i].verb) < 0 {
-			panic(limitation("fmt names the type of an operand of type " + t.String() + ", which the model does not keep"))
+		op := operands[i]
+		if op.field || strings.IndexByte(fits, op.verb) >= 0 {
+			continue
 		}
+		if !op.plain || op.verb >= 0x80 || !hasInfo(t, types.IsBoolean|types.IsNumeric|types.IsString) {
+			panic(limitation("unsupported fmt diagnostic for an operand of type " + t.String()))
+		}
+		values[i] = badFormatVerb{v.dynamicTypeName(x), values[i]}
 	}
+	if extra.Len() > 0 {
+		extra.WriteByte(')')
+	}
+	return extra.String()
 }
 
 // errorf models fmt.Errorf with at most one %w. It formats the operands in
@@ -251,7 +292,7 @@ func parseFormat(format string, errorf bool) formatPlan {
 			}
 			plan.wrap, plan.at = len(plan.operands), i
 		}
-		plan.operands = append(plan.operands, formatOperand{verb: verb})
+		plan.operands = append(plan.operands, formatOperand{verb: verb, plain: flags == ""})
 	}
 	return plan
 }

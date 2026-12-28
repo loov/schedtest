@@ -89,8 +89,8 @@ func TestSprintfLimits(t *testing.T) {
 				a.Step(fmt.Errorf(format, index(1), index(2)).Error())
 			})
 		},
-		"named type with a wrong verb": func(s *schedtest.Scenario) {
-			format := "%s"
+		"named type with a padded wrong verb": func(s *schedtest.Scenario) {
+			format := "%5s"
 			s.Go("", func(a *schedtest.Actor) { a.Step(fmt.Sprintf(format, index(1))) })
 		},
 	} {
@@ -171,4 +171,42 @@ func TestFormatOperandOrder(t *testing.T) {
 			}
 		})
 	})
+}
+
+type formatNumber[T any] int
+type formatAlias = formatNumber[int]
+
+func diagnostic[T ~int](n T, format string) string {
+	args := []any{n, n, n, true, nil}
+	return fmt.Sprintf(format, args...)
+}
+
+func TestFormatNames(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("format", func(*schedtest.Actor) {
+			for _, n := range []formatAlias{1, 2} {
+				got := diagnostic(n, "%s %d")
+				num := fmt.Sprint(int(n))
+				if got != "%!s(modeltest.formatNumber[int]="+num+") "+num+"%!(EXTRA modeltest.formatNumber[int]="+num+", bool=true, <nil>)" {
+					panic(got)
+				}
+			}
+			format := "%d %% %w"
+			base := errors.New("base")
+			err := fmt.Errorf(format, levelName("test"), base, onOff(false))
+			if !errors.Is(err, base) || err.Error() != "%!d(modeltest.levelName=test) % base%!(EXTRA modeltest.onOff=false)" {
+				panic(err.Error())
+			}
+		})
+	}
+	if _, err := schedtest.Explore(t, setup, schedtest.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare, schedtest.ModelReference} {
+		m, err := (schedtest.ModelConfig{Mode: mode}).Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Search(t, schedtest.Options{})
+	}
 }
