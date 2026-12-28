@@ -25,7 +25,16 @@ func explicitProjection(a *analysis) nativeProjection {
 	for _, fn := range a.functions {
 		bodies[fn] = len(fn.Blocks) > 0
 	}
-	for _, fn := range a.functions {
+	// A repeated call to a checked helper is safe. A call back to a
+	// function still on the current path needs a termination proof.
+	active := make(map[*ssa.Function]bool)
+	checked := make(map[*ssa.Function]bool)
+	var check func(*ssa.Function) nativeProjection
+	check = func(fn *ssa.Function) nativeProjection {
+		if checked[fn] {
+			return nativeProjection{}
+		}
+		active[fn] = true
 		reject := func(pos token.Pos, reason string) nativeProjection {
 			if !pos.IsValid() {
 				pos = fn.Pos()
@@ -72,6 +81,13 @@ func explicitProjection(a *analysis) nativeProjection {
 							return reject(x.Pos(), "cannot distinguish multiple assertions")
 						}
 						plan.Assertion = ssac.AssertionPrefix(fn, x.Pos())
+					case op == nil && bodies[callee] && x.Call.Value == callee && callee.Pkg != nil && callee.Pkg.Pkg == a.root:
+						if active[callee] {
+							return reject(x.Pos(), "cannot project recursive calls")
+						}
+						if failure := check(callee); failure.Reject != "" {
+							return failure
+						}
 					default:
 						return reject(x.Pos(), "does not support this call")
 					}
@@ -92,6 +108,14 @@ func explicitProjection(a *analysis) nativeProjection {
 					}
 				}
 			}
+		}
+		delete(active, fn)
+		checked[fn] = true
+		return nativeProjection{}
+	}
+	for _, fn := range a.functions {
+		if failure := check(fn); failure.Reject != "" {
+			return failure
 		}
 	}
 	if inv := a.invariant; inv != nil {

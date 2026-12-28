@@ -180,3 +180,66 @@ func TestCaseNativeProgress(t *testing.T) {
 		}
 	})
 }
+
+func nativePick(a *st.Actor) int {
+	a.Step("ready")
+	return a.Choose("pick", 2)
+}
+
+func nativeSum(a *st.Actor) int {
+	return nativePick(a) + nativePick(a)
+}
+
+func nativeRecur(a *st.Actor, n int) int {
+	if n == 0 {
+		a.Step("leaf")
+		return 1
+	}
+	return nativeRecur(a, n-1)
+}
+
+func nativeLock(mu *sync.Mutex) {
+	mu.Lock()
+	mu.Unlock()
+}
+
+func TestCaseNativeHelpers(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		m, err := st.Compile(func(s *st.Scenario) {
+			var sum int
+			s.Go("worker", func(a *st.Actor) { sum = nativeSum(a) })
+			s.Invariant(func() bool { return sum < 2 })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(st.Options{})
+		if r, err := m.ReplayNative(t, f); err != nil || !r.Reproduced || r.Schedule != "0,0,0.1,0,0.1" {
+			t.Fatal(r, err)
+		}
+
+		// The outer calls alone look like ordinary direct calls.
+		// Check the bodies before starting any native actor.
+		for _, setup := range []func(*st.Scenario){
+			func(s *st.Scenario) {
+				var x int
+				s.Go("call", func(a *st.Actor) { x = nativeRecur(a, 2) })
+				s.Invariant(func() bool { return x == 0 })
+			},
+			func(s *st.Scenario) {
+				var mu sync.Mutex
+				s.Go("call", func(a *st.Actor) { nativeLock(&mu) })
+				s.Invariant(func() bool { return false })
+			},
+		} {
+			m, err := st.Compile(setup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, f := m.Explore(st.Options{})
+			if r, err := m.ReplayNative(t, f); err == nil || !strings.Contains(err.Error(), "native_test.go:") || r.Native != nil || r.Schedule != "" {
+				t.Fatal(r, err)
+			}
+		}
+	})
+}
