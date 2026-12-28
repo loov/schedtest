@@ -188,6 +188,10 @@ func (e *emitter) layout(b *body) *layout {
 				r.include(source(edge))
 			}
 			l.refs[x] = r
+		case *ssa.Lookup:
+			if m := b.tables[x]; m != nil && m.targets != nil {
+				l.refs[x] = *m.targets
+			}
 		case *ssa.UnOp:
 			if r, ok := b.views[x.X]; ok {
 				if r.id < 0 {

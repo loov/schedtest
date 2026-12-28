@@ -2,6 +2,7 @@ package ssac
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 	"runtime"
 	"slices"
@@ -44,6 +45,14 @@ func (b *body) recordNilPanic(x *ssa.Panic) {
 func (e *emitter) planFaults(b *body) {
 	for _, ins := range b.code {
 		switch x := ins.(type) {
+		case *ssa.UnOp:
+			if x.Op != token.MUL || !b.mapAddress(x.X) {
+				continue
+			}
+		case *ssa.Store:
+			if !b.mapAddress(x.Addr) {
+				continue
+			}
 		case *ssa.IndexAddr:
 			budget := 32
 			if b.end == 0 || b.within(x.Index, e.minLength(b, x.X, &budget)) {
@@ -93,6 +102,10 @@ func (b *body) splitFault(block *ssa.BasicBlock, op ssa.Instruction) (*ssa.If, *
 
 func faultCondition(op ssa.Instruction, arg func(ssa.Value) string) string {
 	switch x := op.(type) {
+	case *ssa.UnOp:
+		return arg(x.X) + "==nil"
+	case *ssa.Store:
+		return arg(x.Addr) + "==nil"
 	case *ssa.IndexAddr:
 		i, n := indexOperands(x, arg)
 		return fmt.Sprintf("uint64(%s)>=uint64(%s)", i, n)
@@ -120,6 +133,8 @@ func (e *emitter) emitFault(b *body, op ssa.Instruction, arg func(ssa.Value) str
 		e.line("{text:=%q+fmt.Sprint(%s)+\"]\"", prefix+"index out of range [", i)
 		e.line("if %s>=0{text+=\" with length \"+fmt.Sprint(%s)}", i, n)
 		e.line("s.Panic=st.NewStudyPanic(text,\"runtime.boundsError\")}")
+	case *ssa.Store, *ssa.UnOp:
+		e.line("s.Panic=st.NewStudyPanic(%q,%q)", prefix+"invalid memory address or nil pointer dereference", "runtime.errorString")
 	case *ssa.BinOp:
 		e.line("s.Panic=st.NewStudyPanic(%q,\"runtime.errorString\")", prefix+"integer divide by zero")
 	}

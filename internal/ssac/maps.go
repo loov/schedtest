@@ -17,6 +17,7 @@ type table struct {
 	id       int
 	local    *ssa.MakeMap
 	typ      *types.Map
+	targets  *origins
 	capacity int
 	iter     bool
 	base     int
@@ -26,6 +27,9 @@ type table struct {
 
 func newTable(fn *ssa.Function, x *ssa.MakeMap, id int) *table {
 	t := x.Type().Underlying().(*types.Map)
+	if p, ok := t.Elem().(*types.Pointer); ok && scalar(t.Key()) && scalar(p.Elem()) {
+		return &table{id: id, typ: t, targets: new(origins)}
+	}
 	if !scalar(t.Key()) || !scalar(t.Elem()) {
 		fail(fn, x, "need a map with scalar keys and values")
 	}
@@ -41,6 +45,7 @@ func (s *setup) makeTable(x *ssa.MakeMap) {
 	m := newTable(s.root, x, id)
 	s.types = append(s.types, m.typ)
 	s.tables[id] = m
+	s.edges = s.edges || m.targets != nil
 }
 
 func (s *setup) setupTable(ins ssa.Instruction, v ssa.Value) *table {
@@ -64,7 +69,18 @@ func (s *setup) bindTable(x *ssa.Store) {
 func (s *setup) populateTable(x *ssa.MapUpdate) {
 	m := s.setupTable(x, x.Map)
 	m.reserve(s.root, x, 1)
-	s.initCode = append(s.initCode, fmt.Sprintf("m.Initial.W%d.put(%s,%s)", m.id, s.expr(x, x.Key), s.expr(x, x.Value)))
+	var value string
+	if m.targets != nil {
+		r, ok := s.views.values[x.Value]
+		if !ok || !r.element {
+			fail(s.root, x, "need an address into a setup array")
+		}
+		m.targets.include(r.initial())
+		value = fmt.Sprintf("packSSA(addrSSA{base:%d,off:%d})", r.field, r.low)
+	} else {
+		value = s.expr(x, x.Value)
+	}
+	s.initCode = append(s.initCode, fmt.Sprintf("m.Initial.W%d.put(%s,%s)", m.id, s.expr(x, x.Key), value))
 }
 
 func (m *table) reserve(fn *ssa.Function, at ssa.Instruction, n int) {
@@ -94,6 +110,9 @@ func (e *emitter) planTables(b *body) {
 				fail(b.fn, x, "need an actor-local map outside lanes")
 			}
 			m = newTable(b.fn, x, len(e.privateTables))
+			if m.targets != nil {
+				fail(b.fn, x, "need scalar entries in a private map")
+			}
 			m.local = x
 			e.privateTables = append(e.privateTables, m)
 			refs[x] = m
@@ -148,6 +167,9 @@ func (e *emitter) planTables(b *body) {
 			}
 			continue
 		}
+		if m.targets != nil {
+			m.checkPointers(b, ins)
+		}
 		if write && b.end == 0 {
 			fail(b.fn, ins, "map mutation in check")
 		}
@@ -165,7 +187,7 @@ func (m *table) code(e *emitter) {
 	if m.iter {
 		m.iterator(e)
 	}
-	k, v := m.typ.Key(), m.typ.Elem()
+	k, v := m.typ.Key(), e.storedType(m.typ.Elem())
 	t := m.name()
 	e.line("type %s struct{n int; keys [%d]%s; values [%d]%s}", t, m.capacity, k, m.capacity, v)
 	e.line("func(m *%s)find(k %s)(int,bool){", t, k)
@@ -208,7 +230,7 @@ func (m *table) name() string {
 
 func (m *table) cursor() string { return "iter" + m.name() }
 
-func (m *table) lower(e *emitter, g *gate, ins ssa.Instruction, arg func(ssa.Value) string) {
+func (m *table) lower(e *emitter, l *layout, g *gate, ins ssa.Instruction, arg func(ssa.Value) string) {
 	mask := m.mask
 	target := fmt.Sprintf("s.W%d", m.id)
 	if m.local != nil {
@@ -228,6 +250,12 @@ func (m *table) lower(e *emitter, g *gate, ins ssa.Instruction, arg func(ssa.Val
 	case *ssa.Next:
 		e.line("%[1]s.ok,%[1]s.key,%[1]s.value= %[2]s.next(&%[3]s)", arg(x), target, arg(x.Iter))
 	case *ssa.Lookup:
+		if m.targets != nil {
+			name := arg(x)
+			e.line("a%s,_=%s.get(%s)", name, target, arg(x.Index))
+			l.decode(e, x, name, "unpackSSA(a"+name+")")
+			return
+		}
 		dst := arg(x) + ",_"
 		if x.CommaOk {
 			dst = arg(x) + ".value," + arg(x) + ".ok"
@@ -323,4 +351,45 @@ func mapBuiltin(c *ssa.Call) bool {
 		return ok
 	}
 	return false
+}
+
+// A missing key yields a nil pointer. Only accept uses where we can
+// preserve that value or check the dereference before touching storage.
+// Entries point into setup arrays, which never move during collection.
+func (m *table) checkPointers(b *body, ins ssa.Instruction) {
+	switch x := ins.(type) {
+	case *ssa.Call:
+		// planTables already proved len, clear or delete.
+		return
+	case *ssa.Lookup:
+		if b.end == 0 || x.CommaOk || x.Parent() != b.fn {
+			fail(b.fn, x, "need a direct actor pointer lookup")
+		}
+		for _, use := range *x.Referrers() {
+			switch u := use.(type) {
+			case *ssa.DebugRef:
+				continue
+			case *ssa.Store:
+				if u.Addr == x {
+					continue
+				}
+			case *ssa.UnOp:
+				if u.Op == token.MUL {
+					continue
+				}
+			case *ssa.BinOp:
+				if u.Op == token.EQL || u.Op == token.NEQ {
+					continue
+				}
+			}
+			fail(b.fn, use, "escaping map pointer")
+		}
+	default:
+		fail(b.fn, ins, "need pointer entries initialized during setup")
+	}
+}
+
+func (b *body) mapAddress(v ssa.Value) bool {
+	x, ok := v.(*ssa.Lookup)
+	return ok && b.tables[x] != nil && b.tables[x].targets != nil
 }

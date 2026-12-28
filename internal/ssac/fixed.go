@@ -1162,7 +1162,7 @@ func (e *emitter) lower(b *body) {
 				if b.unlockGaps {
 					fail(fn, ins, "map operation with observable unlock")
 				}
-				m.lower(e, &seg.effects, ins, arg)
+				m.lower(e, l, &seg.effects, ins, arg)
 				continue
 			}
 			if op := b.wait[ins]; op != nil {
@@ -1222,6 +1222,9 @@ func (e *emitter) lower(b *body) {
 				}
 				e.line("_=&%s", field(x, x, false))
 			case *ssa.UnOp:
+				if b.guards[x] {
+					e.guardFault(b, x, arg)
+				}
 				if r, ok := b.views[x.X]; ok && x.Op == token.MUL {
 					if r.id < 0 {
 						r.load(e, arg(x))
@@ -1275,6 +1278,9 @@ func (e *emitter) lower(b *body) {
 					seg.effects.write |= 1 << r.id
 					e.line("s.W%d=%s", r.id, l.encode(x.Val, arg(x.Val)))
 					continue
+				}
+				if b.guards[x] {
+					e.guardFault(b, x, arg)
 				}
 				dst := field(x, x.Addr, true)
 				if _, ok := x.Val.Type().(*types.Pointer); ok {

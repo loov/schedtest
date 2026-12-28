@@ -190,3 +190,60 @@ func Parameter(s *st.Scenario) {
 		}
 	})
 }
+
+func Borrow(s *st.Scenario) {
+	data := []int{1, 2}
+	tail := data[1:]
+	m := map[int]*int{1: &data[0], 2: &data[1]}
+	s.Go("edit", func(a *st.Actor) {
+		k := 1 + a.Choose("which", 2)
+		p := m[k]
+		delete(m, k)
+		a.Step("hold")
+		*p = 9
+		if data[k-1] != 9 || tail[0] != data[1] || m[k] != nil {
+			panic("stale pointer")
+		}
+	})
+}
+
+func Missing(s *st.Scenario) {
+	data := []int{7}
+	m := map[int]*int{1: &data[0]}
+	s.Go("edit", func(a *st.Actor) {
+		delete(m, 1)
+		defer func() {
+			if recover() == nil {
+				panic("missing panic")
+			}
+		}()
+		*m[1] = 99
+	})
+	s.Invariant(func() bool { return data[0] == 7 })
+}
+
+func MapEscape(s *st.Scenario) {
+	data := []int{7}
+	m := map[int]*int{1: &data[0]}
+	s.Go("edit", func(a *st.Actor) { m[1] = new(int) })
+}
+
+func remove(m map[int]*int) int {
+	delete(m, 1)
+	return 9
+}
+
+func ChangedOperand(s *st.Scenario) {
+	data := []int{1}
+	m := map[int]*int{1: &data[0]}
+	s.Go("write", func(a *st.Actor) {
+		*m[1] = remove(m)
+	})
+}
+
+func PausedOperand(s *st.Scenario) {
+	data := []int{1}
+	m := map[int]*int{1: &data[0]}
+	s.Go("write", func(a *st.Actor) { *m[1] = a.Choose("value", 2) })
+	s.Go("remove", func(a *st.Actor) { delete(m, 1) })
+}
