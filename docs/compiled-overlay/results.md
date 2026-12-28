@@ -4,7 +4,7 @@
 saved plan on several bounded scenarios. On the seven scenarios in the
 original general storage experiment, compiling the operation sequence increased
 median search time by 26% to 91%. The [managed frame compiler](#managed-frame-coverage)
-uses different code generation. Its [latest warm searches](#managed-searches-after-binding-operands)
+uses different code generation. Its [latest warm searches](#managed-calls-and-branches)
 match the default model's allocation counts and bytes. Both workloads
 still take longer than the default model.
 
@@ -339,6 +339,113 @@ order on even rounds. The CSV names identify the builds.
 | layout | `5fe83d0e` | Guarded with bound index layouts and reader exit tracking |
 | default | `4766182f` | Default |
 | guard | `4766182f` | Guarded with local compact observers |
+
+### Managed calls and branches
+
+The [frame binder](../../model_fast.go) now recognizes calls with up
+to two arguments, including direct calls and model operations. Calls
+that need a dynamic callee or a string to be interned still evaluate
+their arguments at the call site. A bound call reads live registers
+each time it resumes. Loop branches stage the incoming register values
+before assigning any of them, so a back edge can swap two values.
+The default model and managed frames use the same rules for direct
+integer operations.
+
+The [entry check](../../boundary_blocks.go) charges each instruction
+before running it. Shared-memory builds still check whether each access
+can suspend. The [boundary test](../../internal/ssac/testdata/boundary/frames_test.go)
+compares the two binaries at every instruction limit from one through
+the first successful search, including recovery from a nil access.
+
+Times are medians in µs per operation. The last column gives the
+paired median time ratio and its one-sided 95% upper bound. The
+previous and new guarded builds trap both legacy runners. The default
+column uses the same revision as the new guarded build.
+
+| Workload | Previous guarded | Default | New guarded | Guarded / default |
+| --- | ---: | ---: | ---: | ---: |
+| Transfer | 20.58 | 17.69 | 18.59 | 1.053 / 1.055 |
+| SparseHeapWarm | 7.960 | 6.839 | 7.242 | 1.057 / 1.069 |
+| SparseHeap | 307.1 | 81.76 | 84.59 | 1.035 / 1.041 |
+| CompileSentinel | 339.8 | 119.0 | 123.3 | 1.021 / 1.070 |
+
+All six binaries explored the same warm graphs. Transfer visited 25
+states in 37 steps over 14 paths. SparseHeapWarm visited six states
+in six steps over one path. Each search took 19 allocations and
+3,572 bytes. The machines still reported 9,592 and 9,317 retained
+bytes respectively. This estimate excludes the package index.
+
+Benchstat measured median time reductions of 9.68% for Transfer and
+9.03% for SparseHeapWarm from the previous guarded build. Both still
+miss the [retirement targets](implementation.md#performance-and-build-cost).
+The intermediate builds help locate the changes.
+
+| Change from previous row's build | Transfer | SparseHeapWarm |
+| --- | ---: | ---: |
+| Bind calls and returns | −3.92% | Inconclusive (p = 0.836) |
+| Bind branches and integer operations | −3.23% | −8.09% |
+| Inline instruction check | −2.69% | −3.53% |
+| Index setups | Inconclusive (p = 0.251) | +2.64% |
+
+The other timing differences in this breakdown have p < 0.001.
+The inline check added 1.99 MB to the guarded package binary,
+bringing it to 281.42 MB. The index lookup happens outside the
+warm search loop. The samples show a slowdown on SparseHeapWarm
+in that build, but do not establish its cause.
+
+Separate CPU profiles under `Explore` give the following cumulative
+seconds for 300,000 warm searches. The execution gap shrank in both
+workloads. Check state capture next, particularly `image.seal`, which
+accounted for 1.25 s of Transfer and 0.83 s of SparseHeapWarm in the
+new guarded build. Within that time, saving suspended frames took
+0.98 s guarded and 0.73 s default for Transfer. Committing heap pages
+took 0.23 s and 0.22 s. In SparseHeapWarm collection took 0.42 s and
+0.35 s. Repeat the profiles before attributing the difference to
+either operation. The allocation profiles still put the sampled
+objects in search bookkeeping.
+
+| Workload and function | Previous guarded | Default | New guarded |
+| --- | ---: | ---: | ---: |
+| Transfer, `Executor.run` | 2.45 | 1.89 | 1.94 |
+| Transfer, `image.freeze` | 1.87 | 1.67 | 1.83 |
+| SparseHeapWarm, `Executor.run` | 1.00 | 0.73 | 0.66 |
+| SparseHeapWarm, `image.freeze` | 0.79 | 0.87 | 0.97 |
+
+Fresh machines also pay for locating a setup. In a separate profile of
+10,000 SparseHeap iterations, the previous guarded binary spent
+2.18 s of CPU time in `visitScenarios`. Each call to Compile looked
+through all the package's named scenarios and nested literals.
+[Package loading](../../model_compile.go) now records each setup by
+physical file and byte offset once, before publishing the package.
+An edited package resolves its own functions. The new guarded profile
+had no samples in `visitScenarios` for the same iteration count.
+
+SparseHeap creates a fresh machine and runs its first search on every
+iteration. CompileSentinel compiles a setup that reads package globals.
+Both reuse a loaded package. Neither measures a cold Go build or child
+startup. Relative to the build immediately before indexing, their
+medians fell by 72.06% and 62.88% (both p < 0.001). The new guarded
+build still takes 3.45% longer than the default on SparseHeap.
+CompileSentinel was inconclusive against the default (p = 0.091).
+
+| Fresh operation | Default allocations / bytes | Guarded allocations / bytes |
+| --- | ---: | ---: |
+| SparseHeap | 477 / 138,905 | 489 / 138,857 |
+| CompileSentinel | 220 / 54,955 | 224 / 54,964 |
+
+The [480 samples](calls-bound.csv) use the [same build commands and
+benchmark settings](#warm-searches-with-managed-frames) with
+`-test.bench='^Benchmark(Transfer|SparseHeapWarm|SparseHeap|CompileSentinel)$'`.
+Run the binaries in table order and reverse the order on even rounds.
+
+| CSV name | Revision | Build |
+| --- | --- | --- |
+| before | `3a9523dd` | Previous guarded |
+| calls | `e1654052` | Guarded with bound calls and returns |
+| ops | `fbabea1a` | Guarded with bound branches and integer operations |
+| guard | `f019286e` | Guarded with an inline instruction check |
+| indexmodel | `4958e5ad` | Default |
+| index | `4958e5ad` | Guarded with indexed setups |
 
 ### Row buffer scheduling
 

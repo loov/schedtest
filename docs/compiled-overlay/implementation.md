@@ -73,10 +73,12 @@ the unmodified model tests against both layouts, including case inputs,
 replay and edited compact observers. The [guarded corpus
 runs](results.md#coverage-and-integration) now cover the Go drivers
 and two x/sync packages. The
-[paired warm searches](results.md#managed-searches-after-binding-operands)
+[paired warm searches](results.md#managed-calls-and-branches)
 match the default model at 19 allocations and 3,572 bytes per search.
-Both workloads still miss the timing targets. Measure cold binding
-and reduce execution time before retiring a runner.
+The paired median time ratios are down to 1.053 for Transfer and 1.057
+for SparseHeapWarm. Both still miss the timing targets. Indexing setup
+positions cut 72% from fresh SparseHeap searches with the package
+already loaded. Measure first use with a cold package separately.
 
 The baseline below is `bc282780` on `research/compiled-ssa`. The
 [first parallel changes](#first-four-changes) raised ordinary builds
@@ -535,11 +537,13 @@ search over fewer paths cannot close a performance gate.
   An unmatched graph remains open. Compare dynamic workloads without
   plans against the default model, including Transfer and SparseHeapWarm.
   Investigate any significant slowdown above 5% or new per-step allocation.
-  The [managed profiles](results.md#managed-searches-after-binding-operands)
-  point to frame execution. Measure direct bindings for known callees
-  and model operations on Transfer. Use SparseHeapWarm to check the
-  remaining dispatch overhead on arithmetic, branches and indexing.
-  Preserve suspension points, panic locations and instruction budgets.
+  The [managed profiles](results.md#managed-calls-and-branches)
+  show less time in frame execution after binding small calls, branches
+  and integer operations. Compare saved frames for Transfer and heap
+  collection for SparseHeapWarm next. Check the same live frames,
+  dirty words and retained bytes in both binaries. Investigate the 12
+  extra allocations when creating a fresh SparseHeap machine and
+  running its first search.
 * Retain the [21 allocation checks](results.md#do-transitions-allocate).
   Separately measure CPU, allocation sites, escapes, bytes retained per
   state, peak memory, generated source and executable size. Include
