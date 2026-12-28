@@ -148,13 +148,26 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 		}
 	})
 	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
+	write := func(src []byte) error {
+		n := len(files)
+		src, err := namespaceMachine(src, n, pkg.Pkg.Scope())
+		if err != nil {
+			return err
+		}
+		name := fmt.Sprintf("zz_schedtest_%d_test.go", n)
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, src, 0600); err != nil {
+			return err
+		}
+		files[filepath.Join(meta.Dir, name)] = path
+		return nil
+	}
 	for _, fn := range roots {
 		pos := pkg.Prog.Fset.Position(fn.Pos())
 		if !pos.IsValid() {
 			continue
 		}
 		file := filepath.Join(meta.ImportPath, filepath.Base(pos.Filename))
-		n := len(files)
 		var native nativeProjection
 		src, err := boundaryMachine(fn, frames[fn], &native)
 		if err != nil {
@@ -173,17 +186,24 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 				panicField = ",Panic:panicTypeSSA(" + v.Value.ExactString() + ")"
 			}
 			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%d,labelsSSA[:],machineSSA,st.SSANativeProjection{Reject:%q,Invariant:%q,Assertion:%q%s})}\n", register, file, pos.Line, native.Reject, native.Invariant, native.Assertion, panicField)
+			// A shared-memory actor has different PCs and may need
+			// additional live registers. Emit a second layout only
+			// for supported setups with a captured scalar access.
+			if len(fn.Params) == 1 && frames[fn] == nil {
+				memory, err := sharedBoundaryMachine(fn)
+				if err != nil {
+					src = fmt.Appendf(src, "\nfunc init(){st.RejectSharedSSA(%q,%d,%q)}\n", file, pos.Line, err.Error())
+				} else {
+					memory = fmt.Appendf(memory, "\nfunc init(){st.RegisterSharedSSA(%q,%d,labelsSSA[:],machineSSA)}\n", file, pos.Line)
+					if err := write(memory); err != nil {
+						return err
+					}
+				}
+			}
 		}
-		src, err = namespaceMachine(src, n, pkg.Pkg.Scope())
-		if err != nil {
+		if err := write(src); err != nil {
 			return err
 		}
-		name := fmt.Sprintf("zz_schedtest_%d_test.go", n)
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, src, 0600); err != nil {
-			return err
-		}
-		files[filepath.Join(meta.Dir, name)] = path
 	}
 	return nil
 }
@@ -218,6 +238,18 @@ func boundaryMachine(fn, frame *ssa.Function, native *nativeProjection) (src []b
 		*native = explicitProjection(&a)
 	}
 	return src, err
+}
+
+// The ordinary setup has already passed the closure and signature
+// checks. Analyze the configuration separately so that the generated
+// variant cannot silently inherit assumptions from the default model.
+func sharedBoundaryMachine(fn *ssa.Function) (src []byte, err error) {
+	defer recoverFixed(fn, &err)
+	a, err := analyze(fn, ModelConfig{SharedMemory: true})
+	if err != nil {
+		return nil, err
+	}
+	return emitFixed(fn, &a)
 }
 
 // Move each machine's declarations and imports out of the way of

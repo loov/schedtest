@@ -20,17 +20,19 @@ type compiledSite struct {
 	reason  string
 }
 
-var compiledSites = map[literalSite]compiledSite{}
+type compiledRegistry map[literalSite]compiledSite
+
+var compiledSites, sharedSites = compiledRegistry{}, compiledRegistry{}
 
 func init() {
 	compiledCheck = checkCompiled
 	compiledSetup = func(cfg ModelConfig, setup, input any) (Machine[ModelState], error) {
-		mode := cfg.Mode
-		cfg.Mode = ModelOptimized
+		mode, shared := cfg.Mode, cfg.SharedMemory
+		cfg.Mode, cfg.SharedMemory = ModelOptimized, false
 		if mode != ModelOptimized && mode != ModelReference && mode != ModelCompare || !reflect.ValueOf(cfg).IsZero() {
-			return Machine[ModelState]{}, fmt.Errorf("schedtest: RunTest supports only Mode with ModelOptimized, ModelReference or ModelCompare")
+			return Machine[ModelState]{}, fmt.Errorf("schedtest: RunTest supports only SharedMemory and Mode with ModelOptimized, ModelReference or ModelCompare")
 		}
-		site, err := lookupCompiled(setup)
+		site, err := lookupCompiled(setup, shared)
 		if err != nil {
 			return Machine[ModelState]{}, err
 		}
@@ -39,7 +41,7 @@ func init() {
 }
 
 func RegisterSSA[S comparable](file string, line int, labels []string, build func() Machine[S], plan SSANativeProjection) {
-	addSite(file, line, compiledSite{
+	compiledSites.add(file, line, compiledSite{
 		compile: func(mode ModelMode, setup, _ any) (Machine[ModelState], error) {
 			m, err := compiledView(build(), labels, mode)
 			if err != nil {
@@ -62,10 +64,29 @@ func RegisterSSA[S comparable](file string, line int, labels []string, build fun
 	})
 }
 
+func RegisterSharedSSA[S comparable](file string, line int, labels []string, build func() Machine[S]) {
+	sharedSites.add(file, line, compiledSite{
+		compile: func(mode ModelMode, setup, _ any) (Machine[ModelState], error) {
+			m, err := compiledView(build(), labels, mode)
+			if err != nil {
+				return m, err
+			}
+			// Native Go cannot park on implicit scalar accesses.
+			plan := SSANativeProjection{Reject: fmt.Sprintf("%s:%d: native projection does not support SharedMemory", file, line)}
+			m.native = compiledNative(m, setup.(func(*Scenario)), plan)
+			return m, nil
+		},
+	})
+}
+
+func RejectSharedSSA(file string, line int, reason string) {
+	sharedSites.add(file, line, compiledSite{reason: reason})
+}
+
 // RegisterCaseSSA binds each input to a fresh initial state. Only the
 // factory is shared across calls, even for concurrent table subtests.
 func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string, build func(C) (Machine[S], error), plan SSANativeProjection) {
-	addSite(file, line, compiledSite{
+	compiledSites.add(file, line, compiledSite{
 		compile: func(mode ModelMode, setup, input any) (Machine[ModelState], error) {
 			x, ok := input.(C)
 			fn, matches := setup.(func(*Scenario, C))
@@ -90,24 +111,24 @@ func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string
 }
 
 func RejectSSA(file string, line int, reason string) {
-	addSite(file, line, compiledSite{reason: reason})
+	compiledSites.add(file, line, compiledSite{reason: reason})
 }
 
-func addSite(file string, line int, s compiledSite) {
+func (r compiledRegistry) add(file string, line int, s compiledSite) {
 	// With -trimpath, FileLine reports an import path instead of
 	// the package directory. Preserve the package in either key.
 	for _, source := range []string{file, filepath.Join(startDir, filepath.Base(file))} {
 		key := literalSite{source, line, 1}
-		if _, duplicate := compiledSites[key]; duplicate {
+		if _, duplicate := r[key]; duplicate {
 			s = compiledSite{reason: "put each scenario on its own line"}
 		}
-		compiledSites[key] = s
+		r[key] = s
 	}
 }
 
 func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
-	site, err := lookupCompiled(setup)
+	site, err := lookupCompiled(setup, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,14 +136,15 @@ func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	return site.search(t, opts)
 }
 
-func lookupCompiled(setup any) (compiledSite, error) {
+func lookupCompiled(setup any, shared bool) (compiledSite, error) {
 	v := reflect.ValueOf(setup)
 	if v.IsNil() {
 		return compiledSite{}, fmt.Errorf("schedtest: missing scenario")
 	}
 	fn := runtime.FuncForPC(v.Pointer())
 	file, line := fn.FileLine(fn.Entry())
-	site, ok := compiledSites[literalSite{filepath.Clean(file), line, 1}]
+	key := literalSite{filepath.Clean(file), line, 1}
+	site, ok := compiledSites[key]
 	if !ok {
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: no compiled scenario", file, line)
 	}
@@ -131,6 +153,17 @@ func lookupCompiled(setup any) (compiledSite, error) {
 	}
 	if (site.search == nil) != (v.Type().NumIn() == 2) {
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: incompatible compiled scenario", file, line)
+	}
+	if shared {
+		// Check the ordinary registration first. Its ambiguity and
+		// signature checks apply even if only one variant compiled.
+		site, ok = sharedSites[key]
+		if !ok {
+			return compiledSite{}, fmt.Errorf("schedtest: %s:%d: no SharedMemory variant", file, line)
+		}
+		if site.compile == nil {
+			return compiledSite{}, fmt.Errorf("schedtest: %s:%d: SharedMemory: %s", file, line, site.reason)
+		}
 	}
 	return site, nil
 }

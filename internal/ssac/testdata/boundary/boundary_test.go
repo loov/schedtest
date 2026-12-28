@@ -169,8 +169,30 @@ func TestCompile(t *testing.T) {
 		if got, err := m.Explore(st.Options{}); err != nil || got != first {
 			t.Fatal(got, err)
 		}
-		if _, err := (st.ModelConfig{SharedMemory: true}).Compile(count); err == nil {
-			t.Fatal("lost model configuration")
+		// The scalar value read before pause has to survive until
+		// the write. No implicit gate belongs in the ordinary view.
+		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+			shared, err := (st.ModelConfig{SharedMemory: true, Mode: mode}).Compile(count)
+			if err != nil {
+				t.Fatal(mode, err)
+			}
+			before := shared.Initial
+			for _, label := range []string{label, "read", "pause", "write"} {
+				got, n := shared.Offer(before, 0)
+				if got != label || n != 1 {
+					t.Fatal(mode, got, n, label)
+				}
+				before = shared.Resume(before, st.Choice{Actor: 0, Label: label})
+			}
+			if _, n := shared.Offer(before, 0); n != 0 {
+				t.Fatal(mode, n)
+			}
+			if got, err := shared.Explore(st.Options{Exhaustive: true}); err != nil || !got.Complete || got.Runs != 70 {
+				t.Fatal(mode, got, err)
+			}
+		}
+		if _, err := (st.ModelConfig{SharedMemory: true, Interpret: true}).Compile(count); err == nil {
+			t.Fatal("ignored Interpret")
 		}
 		for range 4 {
 			t.Run("parallel", func(t *testing.T) {
