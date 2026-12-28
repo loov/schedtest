@@ -13,6 +13,18 @@ import (
 	"unicode/utf8"
 )
 
+// Scheduling identifies which operations create choices. The interpreter
+// and compiled SSA use the same model schedules. A generated plan is a
+// value machine with its own choice boundaries.
+type Scheduling string
+
+const (
+	Machine      Scheduling = "machine"
+	Native       Scheduling = "native"
+	Model        Scheduling = "model"
+	SharedMemory Scheduling = "shared-memory"
+)
+
 // Record identifies the failing test, the schedule that reached it and the
 // failure to expect on replay.
 //
@@ -26,10 +38,11 @@ import (
 type Record struct {
 	Version                        int `json:",omitempty"` // zero for unversioned files that may use OldCause
 	Package, Test, Schedule, Cause string
-	PanicType                      string `json:",omitempty"` // absent in earlier records
-	Benchmark                      bool   `json:",omitempty"`
-	OldCause                       string `json:",omitempty"`
-	Requested                      string `json:",omitempty"` // schedule before minimization, only in reports
+	Scheduling                     Scheduling `json:",omitempty"`
+	PanicType                      string     `json:",omitempty"` // absent in earlier records
+	Benchmark                      bool       `json:",omitempty"`
+	OldCause                       string     `json:",omitempty"`
+	Requested                      string     `json:",omitempty"` // schedule before minimization, only in reports
 }
 
 // JSON strings replace invalid UTF-8. Store those causes as byte slices
@@ -40,7 +53,22 @@ type wireRecord struct {
 	OldCauseBytes []byte `json:",omitempty"`
 }
 
-const version = 1
+const version = 2
+
+// CheckScheduling rejects incompatible traces before any steps run.
+// Old files give no way to tell a generated plan from a model.
+func (r Record) CheckScheduling(current Scheduling) error {
+	if r.Version < 2 {
+		if current == Model || current == SharedMemory {
+			return fmt.Errorf("unmarked schedule from failure file version %d might use schedgen steps; run explore again to record a %s schedule", r.Version, current)
+		}
+		return nil
+	}
+	if r.Scheduling != current {
+		return fmt.Errorf("saved %s schedule cannot run with %s scheduling; run explore again", r.Scheduling, current)
+	}
+	return nil
+}
 
 func (r Record) wire() wireRecord {
 	w := wireRecord{Record: r}
@@ -137,10 +165,19 @@ func Load(path string) (Record, error) {
 	if err := json.Unmarshal(data, &w); err != nil {
 		return r, fmt.Errorf("%s: %w", path, err)
 	}
-	if w.Version != 0 && w.Version != version {
+	if w.Version < 0 || w.Version > version {
 		return r, fmt.Errorf("%s: unsupported failure file version %d", path, w.Version)
 	}
 	r = w.Record
+	if r.Version == version {
+		switch r.Scheduling {
+		case Machine, Native, Model, SharedMemory:
+		default:
+			return Record{}, fmt.Errorf("%s: unsupported scheduling %q", path, r.Scheduling)
+		}
+	} else {
+		r.Scheduling = ""
+	}
 	if w.CauseBytes != nil {
 		r.Cause = string(w.CauseBytes)
 	}

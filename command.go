@@ -10,9 +10,19 @@ import (
 	"github.com/loov/schedtest/internal/command"
 )
 
+func (m *Machine[S]) scheduling() command.Scheduling {
+	if m.model == nil {
+		return m.execution.scheduling()
+	}
+	if m.model.sharedMemory {
+		return command.SharedMemory
+	}
+	return command.Model
+}
+
 // reportRun writes a separate failure file for each failing test so packages
 // can run concurrently under the CLI.
-func reportRun(t testing.TB, o Options, st Stats, err error) {
+func reportRun(t testing.TB, scheduling command.Scheduling, o Options, st Stats, err error) {
 	if st.SymmetryDropped != "" {
 		t.Helper()
 		t.Logf("schedtest: symmetry dropped: %s", st.SymmetryDropped)
@@ -48,7 +58,7 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 	if f.script != nil {
 		prefix = f.script.context + ": "
 	}
-	r := command.Record{Package: startDir, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: prefix + failureSignature(f.Cause)}
+	r := command.Record{Scheduling: scheduling, Package: startDir, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: prefix + failureSignature(f.Cause)}
 	if p, ok := find[*panicFailure](f.Cause); ok {
 		typ, err := recordedType(reflect.TypeOf(p.raw))
 		if err != nil {
@@ -202,16 +212,9 @@ func oldSignature(err error) string {
 	return name + " " + text
 }
 
-// commandOptions applies the command's replay schedule unless the test
-// chose one and enables native profiling for command reports.
-func (o *Options) commandOptions(native bool) {
-	if command.Current.Reports == "" {
-		return
-	}
-	if o.Schedule == "" {
-		o.Schedule = flagSchedule()
-	}
-	if native && o.Profile == nil {
+// profileNative enables native profiling for command reports.
+func (o *Options) profileNative() {
+	if command.Current.Reports != "" && o.Profile == nil {
 		o.Profile = new(Profile)
 	}
 }

@@ -91,7 +91,7 @@ func (s *Script) Until(actor, name string) {
 func (s Script) Check(t testing.TB, m Machine[ModelState]) []Choice {
 	t.Helper()
 	path, err := s.execute(m, true)
-	reportRun(t, Options{}, Stats{Runs: 1, Steps: len(path), Replayed: flagSchedule() != ""}, err)
+	reportRun(t, m.scheduling(), Options{}, Stats{Runs: 1, Steps: len(path), Replayed: flagSchedule() != ""}, err)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,13 @@ func (s Script) execute(m Machine[ModelState], check bool) (path []Choice, err e
 		return nil, fmt.Errorf("schedtest: a script needs a compiled scenario and at least one command")
 	}
 	opts := Options{MaxSteps: s.MaxSteps, WeakFair: s.WeakFair, FairActions: s.FairActions}
-	opts.defaults()
+	if check {
+		if err := opts.defaults(m.scheduling()); err != nil {
+			return nil, err
+		}
+	} else if opts.MaxSteps == 0 {
+		opts.MaxSteps = defaultMaxSteps
+	}
 	if err := opts.validate(); err != nil {
 		return nil, err
 	}

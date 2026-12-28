@@ -29,6 +29,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/loov/schedtest/internal/command"
 )
 
 // StorageStats estimates retained payload in bytes. It excludes map
@@ -100,13 +102,19 @@ const defaultMaxSteps = 1000
 
 // defaults applies the step limit and replay flag when the caller leaves them
 // unset.
-func (o *Options) defaults() {
+func (o *Options) defaults(scheduling command.Scheduling) error {
 	if o.MaxSteps == 0 {
 		o.MaxSteps = defaultMaxSteps
 	}
 	if o.Schedule == "" {
 		o.Schedule = flagSchedule()
+		if o.Schedule != "" && replayFile != nil {
+			if err := replayFile.CheckScheduling(scheduling); err != nil {
+				return fmt.Errorf("schedtest: %w", err)
+			}
+		}
 	}
+	return nil
 }
 
 // Stats counts work across all paths, including steps repeated during replay.
@@ -140,9 +148,9 @@ type Stats struct {
 // updates for the rest of the process.
 func Search(t *testing.T, setup func(*Run), opts Options) Stats {
 	t.Helper()
-	opts.commandOptions(true)
+	opts.profileNative()
 	stats, err := runScenario(t, setup, opts)
-	reportRun(t, opts, stats, err)
+	reportRun(t, command.Native, opts, stats, err)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +203,9 @@ type explorer struct {
 // search starts a fresh synctest bubble for each path and returns the first
 // failure.
 func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
-	opts.defaults()
+	if err := opts.defaults(command.Native); err != nil {
+		return Stats{}, err
+	}
 	if err := opts.validate(); err != nil {
 		return Stats{}, err
 	}

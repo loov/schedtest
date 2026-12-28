@@ -131,18 +131,13 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	// argument for the tests ends the flags.
 	argv = append(argv, target)
 	if replay != nil {
-		// Leave room for the rest of the command on Windows and avoid
-		// per-argument limits on Unix. Keep short replays compatible
-		// with test binaries that only know the original flag.
-		if len(replay.Schedule) <= 16<<10 {
-			argv = append(argv, "-schedtest.replay="+replay.Schedule)
-		} else {
-			path := filepath.Join(dir, "replay.json")
-			if err := replay.Save(path); err != nil {
-				return err
-			}
-			argv = append(argv, "-schedtest.replay-file="+path)
+		// Keep the scheduling metadata with the choices even for
+		// schedules short enough to fit on the command line.
+		path := filepath.Join(dir, "replay.json")
+		if err := replay.Save(path); err != nil {
+			return err
 		}
+		argv = append(argv, "-schedtest.replay-file="+path)
 	}
 	argv = append(argv, c.goTest...)
 	cmd := exec.CommandContext(ctx, "go", argv...)
@@ -379,6 +374,7 @@ func summarize(ctx context.Context, kill <-chan struct{}, messages io.Writer, bi
 // record without a panic type uses the text-only match of older releases.
 func reproduces(f, want command.Record) bool {
 	return f.Test == want.Test && f.Package == want.Package &&
+		want.CheckScheduling(f.Scheduling) == nil &&
 		cmp.Or(f.Requested, f.Schedule) == want.Schedule &&
 		(want.PanicType == "" || f.PanicType == want.PanicType) &&
 		(f.Cause == want.Cause || want.Version == 0 && f.OldCause == want.Cause)

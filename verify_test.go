@@ -841,7 +841,7 @@ func TestVerificationDisagreement(t *testing.T) {
 	command.Current = command.Request{Reports: dir}
 	change := SourceMutation{"source_mutation_test.go", "want !=" + " 41", "want != 42"}
 	for i, trial := range []error{suspect, genuine} {
-		reportRun(t, opts, Stats{}, trial)
+		reportRun(t, command.Machine, opts, Stats{}, trial)
 		if records, err := command.Reported(dir); err != nil || len(records) != i {
 			t.Errorf("CLI recorded %v, %v", records, err)
 		}

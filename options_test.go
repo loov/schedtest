@@ -168,7 +168,9 @@ func TestCommandKeepsSchedule(t *testing.T) {
 	t.Cleanup(func() { *replayFlag, command.Current = previous, request })
 	*replayFlag, command.Current = "1,1", command.Request{Reports: t.TempDir()}
 	o := Options{Schedule: "0,0"}
-	o.commandOptions(false)
+	if err := o.defaults(command.Machine); err != nil {
+		t.Fatal(err)
+	}
 	if o.Schedule != "0,0" {
 		t.Fatal(o.Schedule)
 	}

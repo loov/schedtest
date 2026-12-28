@@ -10,6 +10,8 @@ import (
 	"slices"
 	"sync"
 	"testing"
+
+	"github.com/loov/schedtest/internal/command"
 )
 
 // The private build tag makes the registration API visible only to
@@ -43,7 +45,7 @@ func init() {
 func RegisterSSA[S comparable](file string, line int, labels []string, build func() Machine[S], plan SSANativeProjection) {
 	compiledSites.add(file, line, compiledSite{
 		compile: func(mode ModelMode, setup, _ any) (Machine[ModelState], error) {
-			m, err := compiledView(build(), labels, mode)
+			m, err := compiledView(build(), labels, mode, command.Model)
 			if err != nil {
 				return m, err
 			}
@@ -53,13 +55,15 @@ func RegisterSSA[S comparable](file string, line int, labels []string, build fun
 		search: func(t testing.TB, opts Options) Stats {
 			t.Helper()
 			if opts.accountSnapshots() {
-				m, err := compiledView(build(), labels, ModelOptimized)
+				m, err := compiledView(build(), labels, ModelOptimized, command.Model)
 				if err != nil {
 					t.Fatal(err)
 				}
 				return m.Search(t, opts)
 			}
-			return build().Search(t, opts)
+			m := build()
+			m.execution.steps = command.Model
+			return m.Search(t, opts)
 		},
 	})
 }
@@ -67,7 +71,7 @@ func RegisterSSA[S comparable](file string, line int, labels []string, build fun
 func RegisterSharedSSA[S comparable](file string, line int, labels []string, build func() Machine[S]) {
 	sharedSites.add(file, line, compiledSite{
 		compile: func(mode ModelMode, setup, _ any) (Machine[ModelState], error) {
-			m, err := compiledView(build(), labels, mode)
+			m, err := compiledView(build(), labels, mode, command.SharedMemory)
 			if err != nil {
 				return m, err
 			}
@@ -100,7 +104,7 @@ func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string
 			if err != nil {
 				return Machine[ModelState]{}, err
 			}
-			view, err := compiledView(m, labels, mode)
+			view, err := compiledView(m, labels, mode, command.Model)
 			if err != nil {
 				return view, err
 			}
@@ -201,10 +205,18 @@ type StudyPanic = modelPanic
 func NewStudyPanic(text, typ string) StudyPanic { return modelPanic{Fault(text), typ} }
 
 type compiledExecution[S comparable] struct {
+	steps     command.Scheduling
 	mode      ModelMode
 	typed     searchMethods
 	responses []Response[S]
 	bindings  compiledScript[S]
+}
+
+func (e *compiledExecution[S]) scheduling() command.Scheduling {
+	if e.steps == "" {
+		return command.Machine
+	}
+	return e.steps
 }
 
 func (e *compiledExecution[S]) reference() bool {
@@ -258,9 +270,11 @@ func (m *Machine[S]) compiledSource() searchMethods {
 // stable IDs for manual stepping, edits, checkpoints and accounting.
 // ModelReference and ModelCompare keep a fresh copy at every prefix,
 // even when two choices produce equal snapshots.
-func compiledView[S comparable](src Machine[S], labels []string, mode ModelMode) (Machine[ModelState], error) {
+func compiledView[S comparable](src Machine[S], labels []string, mode ModelMode, steps command.Scheduling) (Machine[ModelState], error) {
 	m := newModelMachine(src.Actors)
 	m.execution.mode = mode
+	src.execution.steps = steps
+	m.execution.steps = steps
 	var mu sync.Mutex
 	states := []S{src.Initial}
 	var ids map[S]ModelState

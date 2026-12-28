@@ -18,6 +18,8 @@ import (
 
 var replayFlag = flag.String("schedtest.replay", "", "run one schedule, e.g. 0,1.2,@1s")
 
+var replayFile *command.Record
+
 func init() {
 	flag.Func("schedtest.replay-file", "read a schedule from a saved failure", func(path string) error {
 		record, err := command.Load(path)
@@ -27,6 +29,7 @@ func init() {
 		if record.Schedule == "" {
 			return fmt.Errorf("no schedule in %s", path)
 		}
+		replayFile = &record
 		*replayFlag = record.Schedule
 		return nil
 	})

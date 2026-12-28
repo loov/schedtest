@@ -1,29 +1,62 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/loov/schedtest/internal/command"
 )
 
 // The CLI must receive the failure from the compiled child, even
 // though the parent consumed the request when it started.
 func TestCompiledBoundaryReplay(t *testing.T) {
 	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
+	t.Setenv("ENGINE", "")
+	t.Setenv("FORBID_STEPS", "")
 	module(t, "boundary", map[string]string{
 		"scenario_test.go": `package example
+
 import (
-	"testing"
 	st "github.com/loov/schedtest"
+	"os"
+	"testing"
 )
+
 func fail(s *st.Scenario) {
 	s.Go("worker", func(a *st.Actor) {
-		if a.Choose("pick",2)==1 { a.Fatal("chosen") }
+		if a.Choose("pick", 2) == 1 {
+			a.Fatal("chosen")
+		}
 	})
 }
 func TestRun(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
-		t.Run("case",func(t *testing.T){ st.Check(t,fail,st.Options{}) })
-	})
+	test := func(t *testing.T) {
+		t.Run("case", func(t *testing.T) {
+			o := st.Options{Trace: func([]st.Choice) {
+				if os.Getenv("FORBID_STEPS") != "" {
+					if err := os.WriteFile("stepped", nil, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}}
+			switch os.Getenv("ENGINE") {
+			case "interpreter":
+				st.ModelConfig{Interpret: true}.Check(t, fail, o)
+			case "reference":
+				st.ModelConfig{Mode: st.ModelReference}.Check(t, fail, o)
+			case "compare":
+				st.ModelConfig{Mode: st.ModelCompare}.Check(t, fail, o)
+			default:
+				st.Check(t, fail, o)
+			}
+		})
+	}
+	if os.Getenv("ENGINE") == "interpreter" {
+		test(t)
+		return
+	}
+	st.RunTest(t, test)
 }
 `,
 	})
@@ -31,7 +64,7 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := load(t, "failure.json")
-	if want.Test != "TestRun/case" || want.Package != "example.test/boundary" || want.Schedule != "0,0.1" {
+	if want.Scheduling != command.Model || want.Test != "TestRun/case" || want.Package != "example.test/boundary" || want.Schedule != "0,0.1" {
 		t.Fatal(want)
 	}
 	for _, mode := range []string{"replay", "minimize"} {
@@ -41,6 +74,39 @@ func TestRun(t *testing.T) {
 		}
 		if got := load(t, path); got != want {
 			t.Fatal(mode, got, want)
+		}
+	}
+
+	for _, engine := range []string{"reference", "compare", "interpreter"} {
+		t.Setenv("ENGINE", engine)
+		path := filepath.Join(t.TempDir(), "replayed.json")
+		if err := run([]string{"replay", "-overlay=false", "-out", path, "failure.json"}); exitCode(err) != 1 {
+			t.Fatal(engine, err)
+		}
+		if got := load(t, path); got != want {
+			t.Fatal(engine, got, want)
+		}
+	}
+	t.Setenv("ENGINE", "")
+	t.Setenv("FORBID_STEPS", "1")
+	for _, kind := range []command.Scheduling{"", command.Machine, command.SharedMemory, command.Native} {
+		dir := t.TempDir()
+		path, out := filepath.Join(dir, "input.json"), filepath.Join(dir, "out.json")
+		other := want
+		other.Scheduling = kind
+		if kind == "" {
+			other.Version = 1
+		}
+		if err := other.Save(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := run([]string{"replay", "-overlay=false", "-out", out, path}); exitCode(err) != 1 {
+			t.Fatal(kind, err)
+		}
+		for _, p := range []string{out, "stepped"} {
+			if _, err := os.Stat(p); !os.IsNotExist(err) {
+				t.Fatalf("incompatible %q replay produced %s: %v", kind, p, err)
+			}
 		}
 	}
 }

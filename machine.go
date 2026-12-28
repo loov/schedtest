@@ -152,12 +152,11 @@ type Machine[Snapshot comparable] struct {
 // counts transitions, so a shared prefix counts only once.
 func (m Machine[Snapshot]) Search(t testing.TB, opts Options) Stats {
 	t.Helper()
-	opts.commandOptions(false)
 	if opts.Auto {
 		t.Log("schedtest:", m.Explain(opts))
 	}
 	stats, err := m.Explore(opts)
-	reportRun(t, opts, stats, err)
+	reportRun(t, m.scheduling(), opts, stats, err)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +214,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	if direct := m.directSearch(opts); direct != nil {
 		return direct.Explore(opts)
 	}
-	opts.defaults()
+	if err := opts.defaults(m.scheduling()); err != nil {
+		return Stats{}, err
+	}
 	if opts.Auto {
 		m.selectMode(&opts)
 	}

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/loov/schedtest/internal/command"
 )
 
 // Scenario groups actors and invariants for one run. When the search ends a
@@ -101,9 +103,9 @@ func (p Plan[Snapshot]) Test(t *testing.T, opts Options) Stats {
 // with Responses.
 func (p Plan[Snapshot]) Replay(t *testing.T, o Options) Stats {
 	t.Helper()
-	o.commandOptions(true)
+	o.profileNative()
 	stats, err := p.replay(t, o)
-	reportRun(t, o, stats, err)
+	reportRun(t, command.Native, o, stats, err)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,9 +170,9 @@ func (p Plan[Snapshot]) replay(t *testing.T, o Options) (Stats, error) {
 // Test runs the scenario with goroutines in a fresh synctest bubble per path.
 func Test(t *testing.T, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
-	opts.commandOptions(true)
+	opts.profileNative()
 	stats, err := Explore(t, setup, opts)
-	reportRun(t, opts, stats, err)
+	reportRun(t, command.Native, opts, stats, err)
 	if err != nil {
 		t.Fatal(err)
 	}

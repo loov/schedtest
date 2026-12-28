@@ -636,6 +636,7 @@ func TestLostRecord(t *testing.T) {
 	reports := t.TempDir()
 	gone := filepath.Join(dir, "gone")
 	for _, r := range []command.Record{{Package: gone, Test: "TestGone", Schedule: "1", Cause: "x"}, {Package: dir, Test: "TestKept", Schedule: "2", Cause: "x"}} {
+		r.Scheduling = command.Machine
 		if err := r.Report(reports); err != nil {
 			t.Fatal(err)
 		}

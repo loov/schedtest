@@ -33,6 +33,7 @@ func TestSameFailureDifferentSchedule(t *testing.T) {
 func TestCauseCollision(t *testing.T) {
 	f := command.Record{Package: "p", Test: "TestA", Schedule: "0", Cause: "schedtest.Violation boom", OldCause: "schedtest.Violation invariant failed at boom"}
 	other := f
+	other.Scheduling = command.Machine
 	other.Cause, other.OldCause = f.OldCause, ""
 	t.Chdir(t.TempDir())
 	if err := other.Report("."); err != nil {

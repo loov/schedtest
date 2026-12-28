@@ -11,7 +11,9 @@ func (m Machine[Snapshot]) Explain(o Options) string {
 	if direct := m.directSearch(o); direct != nil {
 		return direct.Explain(o)
 	}
-	o.defaults()
+	if err := o.defaults(m.scheduling()); err != nil {
+		return "invalid options: " + err.Error()
+	}
 	mode := m.selectMode(&o)
 	if err := m.validate(o); err != nil {
 		return "invalid options: " + err.Error()
