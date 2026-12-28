@@ -288,9 +288,31 @@ in a reference binary. The same script resolves to `0,0,0.1` under
 the default, reference and comparison modes. Scheduling individual
 memory accesses exposes a lost increment in both optimized and
 reference modes. Protecting the increments with a mutex passes in
-comparison mode. These results give the compiled backend a target
-for nondefault configurations. Its guarded package still runs only
-the default model configuration.
+comparison mode.
+
+At `dc3d6adf` the guarded binary passed 89 invocations, including
+the reference row of TestScriptEntryLabel. The two rows of that
+test use one registration. The guarded binary still has no comparison
+peer or instrumentation for shared memory scheduling.
+
+### Reference mode
+
+Inside `RunTest`, use `st.ModelConfig{Mode: st.ModelReference}` with
+`Compile`, `Check` or `CompileCaseWithConfig`. Leave the other fields
+at zero. The [compiled view](../../boundary_child.go) saves a new
+snapshot and returns a fresh ID on every resume. A search keeps
+both suffixes even if two choices lead to the same typed value.
+Storage counts one snapshot per ID. The optimized mode also counts
+the map key and ID it uses to merge equal snapshots.
+
+The [reference tests](../../internal/ssac/testdata/boundary/reference_test.go)
+exercise duplicate prefixes, state accounting, named choices, native
+replay, case input isolation and switching modes between calls.
+Reference searches reject verification of merged states and
+reductions that need access masks. They still use the original
+history and replay callbacks until the caller edits the machine.
+
+### Diagnostics and history
 
 The original TestWaitReason checks [outstanding WaitGroup counts](waitgroups.md).
 TestChannelHistory checks the expression at a receive. The overlay
@@ -376,9 +398,9 @@ a lock.
 
 * Check, Compile and their case variants support capture-free setups
   in the test package accepted by the [typed emitter](results.md#how-many-setups-can-use-typed-snapshots).
-  The default ModelConfig works. Nondefault configurations, linear
-  checks and native projection beyond [explicit steps](#native-replay)
-  still need integration.
+  The default ModelConfig and [reference mode](#reference-mode) work.
+  Other configurations, linear checks and native projection beyond
+  [explicit steps](#native-replay) still need integration.
 * The parent narrows each matching `-run` alternative, forwards
   `-skip`, package flags and positional arguments, and controls
   repetition and CPU selection. Output from the child appears under

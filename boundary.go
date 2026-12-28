@@ -23,8 +23,10 @@ import (
 // code outside body run again in the child.
 //
 // This experimental boundary supports Check, Compile and their case
-// variants on local scenarios with fixed layouts. Unsupported scenarios
-// fail the test without using the interpreter.
+// variants on local scenarios with fixed layouts. ModelConfig may
+// select ModelReference to retain a separate snapshot per prefix.
+// Other configuration fields must have their zero values. Unsupported
+// scenarios fail the test without using the interpreter.
 func RunTest(t *testing.T, body func(*testing.T)) {
 	t.Helper()
 	if strings.Contains(t.Name(), "/") {

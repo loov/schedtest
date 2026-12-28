@@ -62,8 +62,8 @@ func Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	return ModelConfig{}.Check(t, setup, opts)
 }
 
-// Check runs setup on the interpreted runner using cfg, even if a generated
-// plan exists.
+// Check runs setup using cfg, even if a generated plan exists.
+// Inside RunTest it uses the compiled scenario.
 func (cfg ModelConfig) Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
 	m, err := cfg.Compile(setup)
