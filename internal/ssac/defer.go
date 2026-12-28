@@ -100,7 +100,7 @@ func (e *emitter) expandDefers(b *body) {
 				first = false
 				stack = slices.Clone(stacks[pred])
 			} else if !slices.Equal(stack, stacks[pred]) {
-				if !b.splitUnlockExit(block, stack, stacks[pred]) {
+				if !exits.splitReturn(block, stacks) {
 					fail(b.fn, block.Instrs[0], "conditional defer at join")
 				}
 				break
@@ -243,29 +243,66 @@ func (u *deferExits) unwind(block *ssa.BasicBlock, ins ssa.Instruction, code []s
 	return append(code, ins), stack
 }
 
-// An actor that defers an unlock only on a successful try can have
-// a common implicit return. Give each arm its own exit so checkLocks
-// sees the ownership on that arm. Keep joins with work left to do
-// subject to the ordinary equal-stack rule.
-func (b *body) splitUnlockExit(block *ssa.BasicBlock, left, right []*ssa.Defer) bool {
-	if len(block.Preds) != 2 || len(block.Succs) != 0 || len(b.merges[block]) != 0 || len(block.Instrs) != 2 {
+// A terminal actor block can run the incoming stacks separately.
+// Only duplicate pauses with no result uses. A phi or a continuation
+// after the return would require remapping values and successor edges.
+func (u *deferExits) splitReturn(block *ssa.BasicBlock, stacks map[*ssa.BasicBlock][]*ssa.Defer) bool {
+	b := u.b
+	n := len(block.Instrs)
+	if b.end == 0 || len(block.Succs) != 0 || len(b.merges[block]) != 0 || n < 2 {
 		return false
 	}
-	_, run := block.Instrs[0].(*ssa.RunDefers)
-	ret, ok := block.Instrs[1].(*ssa.Return)
-	if !run || !ok || len(ret.Results) != 0 || len(left)+len(right) != 1 {
+	run, ok := block.Instrs[n-2].(*ssa.RunDefers)
+	if !ok || run.Parent() != b.fn || b.scope[run] != nil {
 		return false
 	}
-	if len(left) == 0 {
-		left = right
-	}
-	if op := b.mutex[left[0]]; op == nil || !op.release {
+	ret, ok := block.Instrs[n-1].(*ssa.Return)
+	if !ok || len(ret.Results) != 0 {
 		return false
 	}
-	pred := block.Preds[1]
-	other := &ssa.BasicBlock{Index: len(b.blocks), Instrs: block.Instrs, Preds: []*ssa.BasicBlock{pred}}
-	pred.Succs[slices.Index(pred.Succs, block)] = other
-	block.Preds = block.Preds[:1]
-	b.blocks = append(b.blocks, other)
+	for _, ins := range block.Instrs[:n-2] {
+		c, ok := ins.(*ssa.Call)
+		if !ok || !b.actorMethod(c, "Step") || c.Parent() != b.fn {
+			return false
+		}
+	}
+
+	// Equal stacks must still share a program counter at a pause.
+	// Each registration has one stack underneath it because earlier
+	// joins with different stacks must already have ended the actor.
+	arms := map[*ssa.Defer]*ssa.BasicBlock{}
+	preds := block.Preds
+	block.Preds = nil
+	for _, pred := range preds {
+		stack, seen := stacks[pred]
+		if !seen {
+			return false
+		}
+		var top *ssa.Defer
+		if len(stack) > 0 {
+			top = stack[len(stack)-1]
+		}
+		arm := arms[top]
+		if arm == nil {
+			arm = block
+			if len(arms) != 0 {
+				if n > u.budget {
+					fail(b.fn, run, "defer expansion exceeds budget")
+				}
+				u.budget -= n
+				arm = &ssa.BasicBlock{Index: len(b.blocks), Instrs: slices.Clone(block.Instrs)}
+				for i, ins := range arm.Instrs[:n-2] {
+					step := *ins.(*ssa.Call)
+					arm.Instrs[i] = &step
+				}
+				b.blocks = append(b.blocks, arm)
+			}
+			arms[top] = arm
+		} else if !slices.Equal(stack, stacks[arm.Preds[0]]) {
+			return false
+		}
+		pred.Succs[slices.Index(pred.Succs, block)] = arm
+		arm.Preds = append(arm.Preds, pred)
+	}
 	return true
 }

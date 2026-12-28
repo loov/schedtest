@@ -21,6 +21,7 @@ func TestFixedMutexSSA(t *testing.T) {
 	t.Run("MethodCounter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("MethodCounter"), 53, 99, 47, 168) })
 	t.Run("LoopCounter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("LoopCounter"), 53, 99, 47, 168) })
 	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Reset"), 59, 139, 83, 630) })
+	t.Run("Split", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Split"), 6, 6, 2, 2) })
 	t.Run("Deferred", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Deferred"), 30, 44, 17, 40) })
 	t.Run("Slots", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Slots"), 17, 33, 17, 30) })
 	t.Run("Cycle", func(t *testing.T) {
@@ -31,7 +32,7 @@ func TestFixedMutexSSA(t *testing.T) {
 		}
 		compareFixedStudy(t, dir, "cycle", code)
 	})
-	for _, name := range []string{"Conditional", "Foreign", "Double", "Lookalike", "Split", "TwiceDeferred", "OtherDefer"} {
+	for _, name := range []string{"Conditional", "Foreign", "Double", "Lookalike", "TwiceDeferred", "OtherDefer"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

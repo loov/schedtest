@@ -15,6 +15,8 @@ func TestFixedAtomicSSA(t *testing.T) {
 		name                     string
 		states, steps, runs, all int
 	}{
+		{"ConditionalDefer", 6, 6, 2, 2},
+		{"ConditionalStores", 71, 132, 62, 344},
 		{"Deferred", 28, 42, 15, 44},
 		{"Compete", 31, 48, 19, 58},
 		{"Words", 14, 14, 1, 1},
@@ -23,6 +25,11 @@ func TestFixedAtomicSSA(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all) })
 	}
+	t.Run("ConditionalPhi", func(t *testing.T) {
+		if _, err := studyFixed(pkg.Func("ConditionalPhi")); err == nil || !strings.Contains(err.Error(), "conditional.go:") {
+			t.Fatalf("missing source diagnostic: %v", err)
+		}
+	})
 	t.Run("Panic", func(t *testing.T) {
 		code, err := boundaryCode(pkg.Func("Panic"))
 		if err != nil {
@@ -30,7 +37,7 @@ func TestFixedAtomicSSA(t *testing.T) {
 		}
 		compareFixedStudy(t, dir, "atomicpanic", code)
 	})
-	for _, name := range []string{"ConditionalDefer", "LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown"} {
+	for _, name := range []string{"LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

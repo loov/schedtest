@@ -15,6 +15,7 @@ func TestMutexShared(t *testing.T) {
 		setup    func(*st.Scenario)
 		deadlock bool
 	}{
+		{"Split", Split, false},
 		{"DeferredAcquire", DeferredAcquire, false},
 		{"Counter", Counter, false},
 		{"MethodCounter", MethodCounter, false},
