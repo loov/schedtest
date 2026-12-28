@@ -67,6 +67,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	run("recover-nested", "TestRecoverNested", "default", "", "expected-violation")
 	run("recover-zero", "TestGoBehavior/recover_panic_of_a_zero_value", "default", "", "pass")
 	run("recover-nil", "TestGoBehavior/recover_panic_of_a_nil_error", "default", "", "pass")
+	run("legacy-panic-nil", "TestLegacyPanicNil", "default,ReplayNative", "panicnil=0,1,0", "expected-violation")
 	run("unrecovered-nil", "TestGoBehavior/unrecovered_nil_panic", "default", "", "expected-violation")
 	run("recover-after-park", "TestRecoverAfterPark", "default", "", "pass")
 	run("unrecovered-runtime-error", "TestUnrecoveredRuntimeError", "default", "", "expected-violation")
