@@ -483,10 +483,10 @@ supported settings separately from matched settings.
 
 | Workload | Comparison still required |
 | --- | --- |
-| PageHits | Keep 1,120 states and 2,804 steps. Repeat after introducing general frames and storage |
-| Latency | Keep 2,994 steps. Compare full copies and compact rollback, including sparse writes |
+| PageHits | [Full copies beat the plan](results.md#matched-searches-after-the-example-migrations) at 1,120 states and 2,804 steps. Repeat after introducing general frames and storage |
+| Latency | [Compact rollback](results.md#matched-searches-after-the-example-migrations) has a paired median above 1.00 at 2,994 steps. Investigate sparse writes |
 | JobResult, QueuedResult and Stream | Require 39, 39 and 122 exhaustive schedules respectively. Keep the [different schedgen workloads](groups.md#channel-scheduling-differences) separate from matched comparisons |
-| Row buffer | [Both graphs match](results.md#row-buffer-scheduling) with nested wait loops, array row copies and consecutive broadcasts. Measure the compiled transfer against the model on the same graph |
+| Row buffer | [Both graphs match](results.md#row-buffer-scheduling) with nested wait loops, array row copies and consecutive broadcasts. [Transfer takes about a quarter of the model time](results.md#matched-searches-after-the-example-migrations). Investigate the 70% increase in allocated bytes |
 
 The [outcome checks](baseline.md#can-saved-channel-schedules-be-shortened)
 preserve both traces. The channel examples agree on terminal values,

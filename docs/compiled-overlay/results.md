@@ -224,6 +224,52 @@ of plan steps with different actors still at entry. Dropping the
 extra fields leaves all 776 plan states. Run the comparison with
 `go test -count=1 -run '^TestStudy(CompiledRowBuffer|RowBufferSchedules)$' .`.
 
+### Matched searches after the example migrations
+
+At `889600cd` the fastest PageHits search used full copies and beat
+its saved plan in both series. Latency was fastest with compact
+rollback. Its paired median ratio exceeded the retirement target of
+1.00 in both series, even though its upper bounds stayed below 1.05.
+
+The table reports the median of compiled time divided by baseline
+time for each pair, followed by its one-sided 95% upper bound.
+PageHits and Latency use their saved plans. Transfer uses the default
+model because the saved plan runs a different graph. State counts
+exclude the initial state, as reported by `Stats.States`.
+
+| Workload | States | Steps | First series | Confirmation |
+| --- | ---: | ---: | ---: | ---: |
+| PageHits copy | 1,120 | 2,804 | 0.963 / 0.967 | 0.972 / 0.983 |
+| PageHits compact | 1,120 | 2,804 | 0.987 / 0.993 | 0.991 / 1.001 |
+| Latency copy | 1,014 | 2,994 | 1.006 / 1.029 | 0.987 / 1.009 |
+| Latency compact | 1,014 | 2,994 | 1.007 / 1.014 | 1.013 / 1.016 |
+| Transfer copy | 1,387 | 4,332 | 0.256 / 0.258 | 0.258 / 0.258 |
+
+Benchstat found PageHits copy faster by 4.42% and 2.62% in the
+two series. The first run put Latency compact 0.85% behind its plan
+(p = 0.026). The confirmation was inconclusive (p = 0.211), as
+were the two Latency copy runs. The first PageHits compact result
+also failed to repeat at the 5% significance level.
+
+Transfer took 634 µs versus 2,480 µs per complete search in the first
+series, and 636 µs versus 2,477 µs in the second. It used 1,427
+allocations versus 8,685 but allocated about 469 KiB versus 276 KiB.
+These totals include the visited table. The [transition
+measurements](#do-transitions-allocate) exclude that table.
+
+The [400 samples](matched-search.csv) come from linux/amd64, Go 1.27.5,
+AMD Ryzen 9 9950X3D2. Build the [benchmark binaries](../../research_bench_test.go)
+with `SCHEDTEST_STUDY_BUILD=1` and `SCHEDTEST_STUDY_BENCH` set to an
+output directory. Set `SCHEDTEST_STUDY_FIXED=1` for PageHits and
+Latency to enable both layouts. Leave it unset for transferSSA.
+Run from each example directory on CPUs 0–7 with `GOMAXPROCS=8`
+and `GOMEMLIMIT=4GiB`. Each series ran 20 rounds in table order,
+invoking both binaries for each workload with
+`-test.run=^$ -test.bench=^BenchmarkStudy -test.benchmem -test.benchtime=100ms`.
+The baseline ran first on odd rounds and second on even rounds.
+The [bootstrap procedure](mutexes.md#reproduction) resamples whole
+pairs. These times exclude building the binaries and loading the model.
+
 ### Profiles and exits
 
 Separate two-second PageHits CPU profiles placed 11.2% of default
