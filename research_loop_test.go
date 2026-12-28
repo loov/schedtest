@@ -1,8 +1,11 @@
 package schedtest
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 func TestFixedLoopSSA(t *testing.T) {
@@ -67,13 +70,7 @@ func TestFixedLoopBudget(t *testing.T) {
 	t.Run("captured", func(t *testing.T) {
 		fn := pkg.Func("capturedBound")
 		checkFixedGraph(t, dir, fn, 4, 4, 3, 3)
-		src, err := sharedBoundaryMachine(fn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		src = append(src, []byte(`func modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return cfg.Compile(capturedBound)}
-`)...)
-		checkStudyGraph(t, dir, fn, src, 16, 16, 3, 3, 0)
+		checkSharedLoop(t, dir, fn, 16, 16, 3, 3)
 	})
 	for _, name := range []string{"unlimited", "descending", "overBudget", "skipIncrement", "skipTest", "wrapping"} {
 		t.Run(name, func(t *testing.T) {
@@ -82,4 +79,19 @@ func TestFixedLoopBudget(t *testing.T) {
 			}
 		})
 	}
+}
+
+func checkSharedLoop(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all int) {
+	t.Helper()
+	src, err := sharedBoundaryMachine(fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src = fmt.Appendf(src, `
+func modelSSA(cfg st.ModelConfig) (st.Machine[st.ModelState],error) {
+	cfg.SharedMemory=true
+	return cfg.Compile(%s)
+}
+`, fn.Name())
+	checkStudyGraph(t, dir, fn, src, states, steps, runs, all, 0)
 }

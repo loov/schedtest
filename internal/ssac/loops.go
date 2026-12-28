@@ -273,6 +273,7 @@ func (b *body) staticBudget() (ssa.Instruction, string) {
 	for _, edge := range b.loops {
 		at := edge.tail.Instrs[len(edge.tail.Instrs)-1]
 		n, ok := edge.bound(b)
+		paired := b.lockLoop(edge)
 		seen := map[*ssa.BasicBlock]bool{}
 		var visit func(*ssa.BasicBlock)
 		visit = func(block *ssa.BasicBlock) {
@@ -281,6 +282,9 @@ func (b *body) staticBudget() (ssa.Instruction, string) {
 			}
 			seen[block] = true
 			for _, ins := range block.Instrs {
+				if paired && b.mutex[ins] != nil {
+					continue
+				}
 				if !b.repeatable(ins) {
 					fail(b.fn, ins, "unsupported operation in loop")
 				}
@@ -303,11 +307,11 @@ func (b *body) staticBudget() (ssa.Instruction, string) {
 		} else {
 			visit(edge.from)
 		}
-		if !ok {
-			if !b.waitLoop(edge) && !edge.retry(b, seen) {
+		if paired || !ok {
+			if !paired && !b.waitLoop(edge) && !edge.retry(b, seen) {
 				return at, "need a bounded counting loop, condition wait or atomic retry"
 			}
-			// One resume can span the tail and the next header at most.
+			// Each trip parks so a resume visits each block at most twice.
 			n = 0
 		}
 		if n > budget-2 {

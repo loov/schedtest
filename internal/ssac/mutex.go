@@ -177,12 +177,45 @@ func (op *mutexOp) hold(held map[int]int) {
 	}
 }
 
+// Every trip through the tail parks at Lock and leaves the mutex
+// released. Require all acquisitions and releases in the actor to be
+// direct pairs in that block. Then no path carries ownership around
+// the back edge or consumes a setup lock on a second iteration.
+func (b *body) lockLoop(edge backEdge) bool {
+	if len(b.loops) != 1 || len(b.mutex) == 0 || len(b.cond) != 0 || !edge.head.Dominates(edge.tail) {
+		return false
+	}
+	held, seen := -1, 0
+	for _, ins := range edge.from.Instrs {
+		op := b.mutex[ins]
+		if op == nil {
+			continue
+		}
+		if _, direct := ins.(*ssa.Call); !direct || op.mode != plainLock || op.try {
+			return false
+		}
+		if op.release {
+			if held != op.field {
+				return false
+			}
+			held = -1
+		} else {
+			if held != -1 {
+				return false
+			}
+			held = op.field
+		}
+		seen++
+	}
+	return held == -1 && seen == len(b.mutex)
+}
+
 func (e *emitter) checkLocks(b *body) {
 	if len(b.mutex) == 0 && len(b.cond) == 0 {
 		return
 	}
 	for _, edge := range b.loops {
-		if edge.scan != 0 || b.waitLoop(edge) {
+		if edge.scan != 0 || b.waitLoop(edge) || b.lockLoop(edge) {
 			continue
 		}
 		for _, ins := range b.code {
@@ -207,8 +240,8 @@ func (e *emitter) checkLocks(b *body) {
 		}
 		clean, first := true, true
 		for _, pred := range block.Preds {
-			// A permitted back edge ends with Wait or belongs to a
-			// bounded column scan. Both preserve lock ownership.
+			// A permitted back edge preserves lock ownership through
+			// a wait, a column scan or a balanced lock pair.
 			if exit[pred] == nil {
 				continue
 			}
