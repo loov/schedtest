@@ -1,9 +1,64 @@
 package ssac
 
 import (
+	"go/token"
 	"go/types"
+	"slices"
+
 	"golang.org/x/tools/go/ssa"
 )
+
+// Only fuse the timer with a single, adjacent receive. Other uses
+// need an independent channel whose lifetime can span several gates.
+func isAfter(call *ssa.Call) bool {
+	fn, ok := call.Call.Value.(*ssa.Function)
+	return ok && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "time" && fn.Object() != nil && fn.Pkg.Pkg.Scope().Lookup("After") == fn.Object()
+}
+
+func (p *expansion) after(call *ssa.Call) {
+	recv, ok := onlyUser(call).(*ssa.UnOp)
+	if p.end == 0 || p.e.lanes != nil || !ok || recv.Op != token.ARROW || recv.CommaOk || recv.Block() != call.Block() {
+		fail(p.fn, call, "time.After needs an immediate receive in a fixed actor")
+	}
+	code := call.Block().Instrs
+	for _, ins := range code[slices.Index(code, ssa.Instruction(call))+1:] {
+		if ins == recv {
+			break
+		}
+		if _, debug := ins.(*ssa.DebugRef); !debug {
+			fail(p.fn, call, "time.After needs an immediate receive")
+		}
+	}
+	p.elided[p.block]++
+	p.e.clock = true
+}
+
+func afterCall(x *ssa.UnOp) *ssa.Call {
+	call, ok := x.X.(*ssa.Call)
+	if !ok || x.Op != token.ARROW || x.CommaOk || !isAfter(call) {
+		return nil
+	}
+	return call
+}
+
+func (p *expansion) delivery(x *ssa.UnOp, subst func(ssa.Value) ssa.Value) *ssa.UnOp {
+	call := afterCall(x)
+	if call == nil || p.e.controlled(call) {
+		return nil
+	}
+	d := call.Call.Args[0]
+	if subst != nil {
+		copy := *x
+		x = &copy
+		d = subst(d)
+	}
+	if p.afterWait == nil {
+		p.afterWait = map[ssa.Instruction]ssa.Value{}
+	}
+	p.afterWait[x] = d
+	p.code = append(p.code, x)
+	return x
+}
 
 // Sleep parks at the call. A deadline makes the wake gate runnable,
 // leaving the scheduler free to advance to a later deadline first.

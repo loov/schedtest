@@ -140,6 +140,11 @@ func (b *body) computeLive(iterate bool) {
 				case *ssa.DebugRef, *ssa.Phi:
 					continue
 				}
+				if d := b.afterWait[ins]; d != nil {
+					b.live[ins] = maps.Clone(live)
+					live[d] = true
+					continue
+				}
 				if ctrl, ok := ins.(*callControl); ok {
 					if ctrl.Reject == "" {
 						b.live[ins] = maps.Clone(live)

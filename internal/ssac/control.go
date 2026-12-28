@@ -33,6 +33,10 @@ func (e *emitter) controlled(call *ssa.Call) bool {
 func (p *expansion) control(call *ssa.Call, subst func(ssa.Value) ssa.Value) bool {
 	op, ok := p.e.controls[call]
 	if !ok {
+		if isAfter(call) {
+			p.after(call)
+			return true
+		}
 		return p.sleep(call, subst)
 	}
 	if p.end == 0 {

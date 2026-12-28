@@ -42,7 +42,7 @@ func (e *emitter) collect() uint64 {
 	if e.clock || len(e.sites) > 0 {
 		e.line("func applySSA(s *worldSSA,c st.Choice,j *st.Journal){")
 		if e.clock {
-			e.line("if c.Actor<0 {s.Clock.Now+=int64(c.Delay);return};s.Clock.Wake[c.Actor]=0")
+			e.line("if c.Actor<0 {s.Clock.Now+=int64(c.Delay);return}")
 		}
 		e.line("resumeSSA(s,c,j)")
 		if len(e.sites) > 0 {

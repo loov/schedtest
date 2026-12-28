@@ -30,3 +30,17 @@ func TestStudyCapturedClock(t *testing.T) {
 	checkFixedGraph(t, dir, fn, 12, 18, 7, 10)
 	checkSharedLoop(t, dir, fn, 32, 52, 21, 126)
 }
+
+func TestStudyAfter(t *testing.T) {
+	const dir = "internal/ssac/testdata/clock"
+	pkg := studyPackage(t, dir)
+	for _, name := range []string{"DelayedReceive", "ReusedChannel"} {
+		if _, err := studyFixed(pkg.Func(name)); err == nil {
+			t.Fatal(name, "accepted a timer with independent lifetime")
+		}
+	}
+	fn := pkg.Func("After")
+	checkFixedGraph(t, dir, fn, 61, 101, 43, 92)
+	checkSharedLoop(t, dir, fn, 148, 257, 115, 1218)
+	checkFixedGraph(t, dir, pkg.Func("RepeatedAfter"), 6, 6, 1, 1)
+}

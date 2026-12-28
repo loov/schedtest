@@ -103,6 +103,7 @@ type body struct {
 	tables      map[ssa.Instruction]*table
 	mapChecks   []*ssa.Lookup
 	clockOps    map[*ssa.Call]clockOp
+	afterWait   map[ssa.Instruction]ssa.Value
 	staticCells map[ssa.Value]*ssa.Alloc
 	channels    map[ssa.Value]*channel
 	comm        map[ssa.Instruction]*communication
@@ -741,6 +742,8 @@ func (e *emitter) planBody(b *body) {
 					if _, write := ins.(*ssa.Store); write {
 						g.label = "write"
 					}
+				} else if b.afterWait[ins] != nil {
+					g.label, g.variants = "channel", 1
 				} else if ctrl, ok := ins.(*callControl); ok {
 					g.label, g.variants = "yield", 1
 					if ctrl.sleep != nil {
@@ -1205,6 +1208,8 @@ func (e *emitter) lower(b *body) {
 				}
 				if ctrl, ok := ins.(*callControl); ok && ctrl.sleep != nil {
 					e.parkSleep(arg(ctrl.sleep))
+				} else if d := b.afterWait[ins]; d != nil {
+					e.parkSleep("max(int64(0)," + arg(d) + ")")
 				}
 				if op := b.mutex[ins]; op != nil && op.release {
 					if !e.locks.TryLocks && op.mode == readLock && e.tracksReaders(op.field) {
@@ -1226,7 +1231,14 @@ func (e *emitter) lower(b *body) {
 				if b.laneMutex[ins] {
 					continue
 				}
-				if _, ok := ins.(*callControl); ok {
+				if b.afterWait[ins] != nil {
+					e.line("%s=st.SSANow(s.Clock.Wake[c.Actor]);s.Clock.Wake[c.Actor]=0", arg(ins.(ssa.Value)))
+					continue
+				}
+				if ctrl, ok := ins.(*callControl); ok {
+					if ctrl.sleep != nil {
+						e.line("s.Clock.Wake[c.Actor]=0")
+					}
 					continue
 				}
 				if op, ok := ins.(*onceEnter); ok {

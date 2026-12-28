@@ -163,9 +163,9 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 		return b.omit[x]
 	case *ssa.BinOp, *ssa.Convert:
 		// Even a short loop can double a string on each trip.
-		return wordType(ins.(ssa.Value).Type())
+		return wordType(ins.(ssa.Value).Type().Underlying())
 	case *ssa.UnOp:
-		return x.Op == token.MUL || x.Op == token.NOT || x.Op == token.SUB || x.Op == token.XOR
+		return b.afterWait[x] != nil || x.Op == token.MUL || x.Op == token.NOT || x.Op == token.SUB || x.Op == token.XOR
 	case *ssa.Store:
 		return scalar(x.Val.Type()) || scalarRow(x.Val.Type())
 	case *ssa.Phi:
@@ -174,8 +174,11 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 		v := x.(ssa.Value)
 		return b.results[v] != nil && (wordType(v.Type()) || elementPointer(v.Type()))
 	case *ssa.Call:
+		if b.clockOps[x] != noClockOp {
+			return true
+		}
 		if b.results[x] != nil {
-			return wordType(x.Type()) || elementPointer(x.Type())
+			return isTime(x.Type()) || wordType(x.Type()) || elementPointer(x.Type())
 		}
 		if op := b.cond[x]; op != nil {
 			return op.kind == condWait || op.kind == condBroadcast

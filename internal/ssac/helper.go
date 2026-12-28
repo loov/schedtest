@@ -100,6 +100,9 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			return
 		}
 	case *ssa.UnOp:
+		if p.delivery(x, nil) != nil {
+			return
+		}
 		if cell := p.localViews[x.X]; cell != nil {
 			p.results[x] = cell.target
 			p.code = append(p.code, x)
@@ -635,6 +638,10 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			c := *x
 			copyIns = &c
 		case *ssa.UnOp:
+			if recv := p.delivery(x, subst); recv != nil {
+				args[x] = recv
+				return
+			}
 			if cell, ok := args[x.X].(*captureCell); ok && x.Op == token.MUL {
 				args[x] = cell.target
 				p.elided[p.block]++

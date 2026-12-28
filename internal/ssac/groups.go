@@ -171,13 +171,14 @@ func (e *emitter) dispatch(collection uint64) {
 	}
 	e.line("}")
 	e.line("func offerSSA(s *worldSSA,id int)(string,int){")
-	if e.clock {
-		e.line(`if s.Clock.Wake[id]>s.Clock.Now{return "sleep",0}`)
-	}
 	e.byGroup("id", func(b *body) {
 		e.line("switch s.%s.PC{case 0:return labelsSSA[id],1", b.actorFrame())
 		for _, g := range b.gates[1:] {
-			if op, ok := g.at.(*onceEnter); ok {
+			if b.afterWait[g.at] != nil {
+				e.line(`case %d:if s.Clock.Wake[id]>s.Clock.Now{return "channel",0};return "channel",1`, g.pc)
+			} else if ctrl, ok := g.at.(*callControl); ok && ctrl.sleep != nil {
+				e.line(`case %d:if s.Clock.Wake[id]>s.Clock.Now{return "sleep",0};return "wake",1`, g.pc)
+			} else if op, ok := g.at.(*onceEnter); ok {
 				e.line("case %d:if s.W%d!=1{return %q,1};return %q,0", g.pc, op.field, g.label, g.label)
 			} else if op := b.cond[g.at]; op != nil {
 				e.offerCond(g, op)

@@ -113,3 +113,56 @@ func Stamp(s *st.Scenario) {
 	})
 	s.Go("clock", func(*st.Actor) { time.Sleep(2); stamp = time.Now() })
 }
+
+func waitFor(d time.Duration) time.Time { return <-time.After(d) }
+
+func After(s *st.Scenario) {
+	var n int
+	s.Go("wait", func(a *st.Actor) {
+		d := time.Duration(a.Choose("d", 4) - 1)
+		start := time.Now()
+		at := waitFor(d)
+		if d < 0 {
+			d = 0
+		}
+		if at.Sub(start) != d || at.After(time.Now()) {
+			panic("wrong delivery")
+		}
+		n++
+	})
+	s.Go("later", func(*st.Actor) { <-time.After(3); n++ })
+	s.Invariant(func() bool { return n <= 2 })
+}
+
+func delayedReceive(d time.Duration) {
+	c := time.After(d)
+	time.Sleep(1)
+	<-c
+}
+
+func DelayedReceive(s *st.Scenario) {
+	s.Go("wait", func(*st.Actor) { delayedReceive(2) })
+}
+
+func ReusedChannel(s *st.Scenario) {
+	s.Go("wait", func(*st.Actor) {
+		c := time.After(0)
+		<-c
+		<-c
+	})
+}
+
+func RepeatedAfter(s *st.Scenario) {
+	s.Go("wait", func(*st.Actor) {
+		before := time.Now()
+		for i := 0; i < 2; i++ {
+			if waitFor(1).Sub(before) != time.Duration(i+1) {
+				panic("stale delivery")
+			}
+		}
+		c := time.After(-1)
+		if !(<-c).Equal(time.Now()) {
+			panic("early")
+		}
+	})
+}
