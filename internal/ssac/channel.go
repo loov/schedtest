@@ -250,28 +250,32 @@ func (e *emitter) planChannels(b *body) {
 			}
 		}
 		if cases != nil {
-			if len(e.ops) >= 65535 || len(cases) > 65535 {
-				fail(b.fn, ins, "too many channel operations or cases")
-			}
-			if b.end == 0 {
-				fail(b.fn, ins, "communication in invariant")
-			}
-			sends := 0
-			for i, c := range cases {
-				if c.send != nil {
-					if c.ch.closes {
-						fail(b.fn, ins, "send on channel with closer")
-					}
-					c.ch.sends++
-					cases[i].slot = sends
-					sends++
-				}
-			}
-			op := &communication{id: len(e.ops) + 1, cases: cases, fallback: fallback}
-			b.comm[ins] = op
-			e.ops = append(e.ops, op)
+			e.channelOp(b, ins, cases, fallback)
 		}
 	}
+}
+
+func (e *emitter) channelOp(b *body, ins ssa.Instruction, cases []endpoint, fallback bool) {
+	if len(e.ops) >= 65535 || len(cases) > 65535 {
+		fail(b.fn, ins, "too many channel operations or cases")
+	}
+	if b.end == 0 {
+		fail(b.fn, ins, "communication in invariant")
+	}
+	sends := 0
+	for i, c := range cases {
+		if c.send != nil {
+			if c.ch.closes {
+				fail(b.fn, ins, "send on channel with closer")
+			}
+			c.ch.sends++
+			cases[i].slot = sends
+			sends++
+		}
+	}
+	op := &communication{id: len(e.ops) + 1, cases: cases, fallback: fallback}
+	b.comm[ins] = op
+	e.ops = append(e.ops, op)
 }
 
 // A select may have only nil cases and no allocated channels.

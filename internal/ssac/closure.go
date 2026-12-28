@@ -67,7 +67,8 @@ func (p *expansion) capturedParam(x *ssa.Alloc, args map[ssa.Value]ssa.Value) *c
 	}
 	target := args[param]
 	element := p.end != 0 && p.e.lanes == nil && p.elementOperand(target)
-	if !element && !p.callback(target) {
+	_, channel := param.Type().(*types.Chan)
+	if !element && !p.callback(target) && !p.actors[target] && !(channel && p.end != 0) {
 		return nil
 	}
 	return &captureCell{Value: x, init: init, target: target}

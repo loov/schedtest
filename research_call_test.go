@@ -80,7 +80,8 @@ func TestFixedResultDeferSSA(t *testing.T) {
 	t.Run("returnOrder", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("returnOrder"), 4, 5, 2, 2) })
 	t.Run("handoffFrames", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("handoffFrames"), 14, 23, 10, 18) })
 	t.Run("closedFrames", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("closedFrames"), 4, 5, 2, 2) })
-	for _, name := range []string{"externalDefer", "pausingDefer", "conditionalDefer", "dynamicChannel"} {
+	t.Run("pausingDefer", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("pausingDefer"), 2, 2, 1, 1) })
+	for _, name := range []string{"externalDefer", "conditionalDefer", "dynamicChannel"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "frames_test.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

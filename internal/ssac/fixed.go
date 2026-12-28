@@ -81,6 +81,7 @@ type body struct {
 	results     map[ssa.Value]ssa.Value
 	actors      map[ssa.Value]bool
 	scope       map[ssa.Instruction]*ssa.Call
+	unwind      map[*ssa.Defer]*resultDefer
 	loops       []backEdge
 	leaves      map[*ssa.Call]string
 	code        []ssa.Instruction

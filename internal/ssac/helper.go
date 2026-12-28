@@ -361,6 +361,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		return nil
 	}
 	deferred := cells.deferred(fn)
+	var pending []*resultDefer
 	assertions, omit := p.helperLiterals(g, args)
 	var phis []*ssa.Phi
 	lane := p.laneCalls[call]
@@ -565,21 +566,28 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c.Call.Args = slices.Clone(x.Call.Args)
 			copyIns = &c
 		case *ssa.Defer:
+			c := *x
 			if len(deferred) > 0 {
+				d := p.bindResultDefer(x.Call.Value.(*ssa.MakeClosure), cells, args)
+				pending = append(pending, d)
+				if p.unwind == nil {
+					p.unwind = make(map[*ssa.Defer]*resultDefer)
+				}
+				p.unwind[&c] = d
+				p.scope[&c] = call
+				p.code = append(p.code, &c)
 				p.elided[p.block]++
 				return
 			}
-			c := *x
 			c.Call.Args = slices.Clone(x.Call.Args)
 			copyIns = &c
 			p.scope[copyIns] = call
 		case *ssa.RunDefers:
 			if len(deferred) > 0 {
-				for _, d := range slices.Backward(deferred) {
-					p.runResultDefer(x, d, cells, args, subst, emit)
+				for _, d := range slices.Backward(pending) {
+					p.runResultDefer(x, d, args, subst, emit)
 				}
 				p.elided[p.block]++
-				return
 			}
 			c := *x
 			copyIns = &c

@@ -36,7 +36,7 @@ func terminalPanic(d *ssa.Defer) bool {
 // Expand direct defers before liveness. A deferred store can park, so
 // each exit needs a fresh instruction with the operands evaluated at
 // registration. An unlock on either side must keep its place in order.
-func (b *body) expandDefers() {
+func (e *emitter) expandDefers(b *body) {
 	if !slices.ContainsFunc(b.code, func(ins ssa.Instruction) bool {
 		switch ins.(type) {
 		case *ssa.Defer, *ssa.RunDefers:
@@ -81,7 +81,7 @@ func (b *body) expandDefers() {
 		for _, ins := range block.Instrs {
 			switch x := ins.(type) {
 			case *ssa.Defer:
-				if b.mutex[x] == nil && b.atomic[x] == nil && b.wait[x] == nil && b.builtins[x] == nil {
+				if b.unwind[x] == nil && b.mutex[x] == nil && b.atomic[x] == nil && b.wait[x] == nil && b.builtins[x] == nil {
 					fail(b.fn, x, "need a deferred unlock, Done, close or atomic store")
 				}
 				stack = append(stack, x)
@@ -100,6 +100,14 @@ func (b *body) expandDefers() {
 						fail(b.fn, d, "defer expansion exceeds budget")
 					}
 					budget--
+					if result := b.unwind[d]; result != nil {
+						// RunDefers already emitted the return adjustments.
+						// A panic must still run their scheduling operations.
+						if panicking {
+							code = e.unwindResult(b, result, code, &budget)
+						}
+						continue
+					}
 					c := *d
 					if ch := b.builtins[d]; ch != nil {
 						b.builtins[&c] = ch
