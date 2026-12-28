@@ -70,10 +70,9 @@ errors and call controls with [RunTestWithVariants](boundary.md#declaring-source
 The [mixed-layout audit](results.md#what-still-differs) now covers the
 16 tests that previously passed only with managed frames. Keep checking
 the unmodified model tests against both layouts, including case inputs,
-replay and edited compact observers. The next steps are to extend the
-[declared variant audit](../../research_source_variants_test.go) to
-the Go corpus drivers and measure cold binding, repeated searches and
-retained memory before retiring a runner.
+replay and edited compact observers. The [guarded corpus
+runs](results.md#coverage-and-integration) now cover the Go drivers and two x/sync packages. Next, measure cold
+binding, repeated searches and retained memory before retiring a runner.
 
 The baseline below is `bc282780` on `research/compiled-ssa`. The
 [first parallel changes](#first-four-changes) raised ordinary builds
@@ -552,13 +551,13 @@ search over fewer paths cannot close a performance gate.
   race and crosscheck suites including `SharedMemory`, and check 386
   widths. Preserve the seeds and a reference independent of optimized
   storage after removal.
-- [ ] **Language coverage.** Pin the Go revision and selections.
-  Reproduce the [general experiment](results.md#coverage-and-integration)
-  through the production compiler. Account individually for the 320
-  standalone matches, 302 standard-library matches, 44 skips and 210
-  top-level workflow results. Add a pinned set of third-party concurrent
-  packages with named feature coverage and exclusions before claiming
-  broad Go support. Record unsupported external behavior separately.
+- [x] **Language coverage for the pinned selections.** The
+  [production runs](results.md#coverage-and-integration) match all 320
+  standalone programs and 302 standard-library tests. Both backends
+  agree on why each of the other 44 tests was skipped. The study also
+  covers 210 top-level workflows and nine upstream tests
+  from errgroup and semaphore at x/sync v0.25.0. Keep the exclusions
+  visible when reporting support for external packages.
 - [ ] **Performance and usability.** Close all four timing comparisons,
   publish dynamic and build-cost results, and exercise both entry points
   without generated files. Review the migration table and remaining

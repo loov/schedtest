@@ -414,13 +414,13 @@ out=$(mktemp -d)
 SCHEDTEST_STUDY_PACKAGE=1 SCHEDTEST_STUDY_PACKAGE_BINARY="$out/model.test" \
   go test -timeout 25m -count=1 -run '^TestStudyFixedPackage$' .
 (cd internal/modeltest && "$out/model.test" -test.v -test.timeout=15m \
-  -test.skip='^TestGo(Stdlib|Corpus)$') >"$out/audit.log" 2>&1
+  -test.skip='^Test(GoStdlib|GoCorpus|XSyncCorpus)$') >"$out/audit.log" 2>&1
 ```
 
 ### What still differs
 
-The audit excludes the two Go corpus drivers, which build their own
-binaries. A fuzz target counts as passing when all its seeds pass.
+The audit excludes the [corpus drivers](#coverage-and-integration),
+which build their own binaries. A fuzz target counts as passing when all its seeds pass.
 
 | Mixed package build | Top-level tests passed | Fuzz targets passed |
 | --- | ---: | ---: |
@@ -491,25 +491,54 @@ SCHEDTEST_STUDY_PACKAGE=all go test -parallel 4 -timeout 45m -count=1 -v \
 
 ## Coverage and integration
 
-Go 1.27.5 on linux/amd64. The Go regression source came from the
-matching go1.27.5.src.tar.gz in Oak's Nix store. Selection follows
-[standaloneGoTest](../../internal/modeltest/gocorpus_test.go) and
-[stdlibTests](../../internal/modeltest/gostdlib_test.go). The former
-selects standalone run tests without imports, expected output or
-goroutines. The latter explicitly picks test functions. Neither
-denominator represents the full Go tree.
+The [production compiler study](../../research_whole_test.go) uses
+Go 1.27.5 on linux/amd64. The corpus drivers run the original tests
+with native Go before adding model tests. They then run the interpreter
+and a guarded `RunTestWithVariants` child separately. The child traps
+legacy dispatch. Every model pass requires a complete search with
+at least one run. The [pinned inventories](go1.27.5-linux-amd64/)
+identify individual tests by package and fixture.
 
-| Selection | Native passes | Reference model | Compiled | Skipped | Failures or inconclusive |
+| Selection | Native passes | Interpreter passes | Compiled passes | Rejected by both | Model limits in both |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Go regression programs | 320 | 320 | 320 | 0 | 0 |
-| Standard library | 346 | 302 | 302 | 44 | 0 |
-| Model callers and examples, top-level tests | — | 210 | 210 | 0 | 0 |
+| [Go regression programs](go1.27.5-linux-amd64/TestGoCorpus.json) | 320 | 320 | 320 | 0 | 0 |
+| [Standard library](go1.27.5-linux-amd64/TestGoStdlib.json) | 346 | 302 | 302 | 43 | 1 |
+| [x/sync v0.25.0](go1.27.5-linux-amd64/TestXSyncCorpus.json) | 9 | 9 | 9 | 0 | 0 |
 
-Compare identities and outcomes per test, including 260 workflow
-results with subtests. The 44 skips give no evidence of support. The
-workflow count includes checks of rejection and native-only behavior.
-It is not a count of compiled Go programs. No independent corpus of
-third-party concurrent packages was measured.
+The Go regression source came from the matching go1.27.5.src.tar.gz
+in Oak's Nix store. [standaloneGoTest](../../internal/modeltest/gocorpus_test.go)
+selects standalone run tests without imports, expected output or
+goroutines. [TestGoStdlib](../../internal/modeltest/gostdlib_test.go)
+selects test functions and the compiler testdata. The 44 skips
+include 43 rejections and a model allocation limit in
+`slices.TestRepeat`. The two model runs must agree on each skip
+category. The full inventory records the compiled diagnostic.
+Neither selection represents the full Go tree.
+
+[TestXSyncCorpus](../../internal/modeltest/xsynccorpus_test.go) extracts
+nine upstream tests from two external packages in the module selected
+by the test build. Three errgroup tests cover the zero value, goroutine
+results, first error and cancellation cause. Six semaphore tests check
+invalid sizes, weights and releases, zero capacity, admission and a
+blocked acquisition racing cancellation. For the five tests that call
+`t.Parallel`, only the model runs replace that call with a no-op.
+The test's own goroutines still run. The selection excludes stress,
+starvation and wall-clock tests, including the 42-worker admission
+test. It gives no evidence for other external packages.
+
+The [workflow inventory](go1.27.5-linux-amd64/workflows.json) covers
+**210 top-level tests and 62 subtests**. The declared variant study
+compares all 268 passing names in the reference and guarded model
+executables, including 206 top-level tests. The other four tests use
+the examples' own assertions in guarded `RunTest` children. These
+checks include expected rejections and native-only behavior.
+
+The earlier prototype counted 260 results including subtests. The
+current selection includes the seeded checkpoint. The race example's
+`TestReplayPrefix` covers the prefix formerly checked through plan
+registration. [TestConfiguredReplay](../../examples/race/race_test.go)
+checks each of six scheduled steps from a saved state against direct
+calls to `Resume`.
 
 ### How many setups can use typed snapshots?
 
@@ -953,8 +982,9 @@ body fails before search. Ordinary go test can launch a separately
 built child with the test selection and cancellation context. A
 returned Machine, process-local callback, globals and checkpoint
 identity belong to that executable. A child cannot install generated
-functions in an already running parent. The corpus prepass runs tests
-twice and would duplicate external effects in a user workflow.
+functions in an already running parent. The variant study runs the
+reference tests to discover source settings and would duplicate
+external effects in a user workflow.
 
 **Build experiment.** The [explicit test boundary](boundary.md)
 uses ordinary go test. It discovers local setups from source, builds
@@ -1015,6 +1045,8 @@ Go source tree if it is outside GOROOT.
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
 go test -count=1 -run '^Test(Fixed(Indexed)?SSA|Study(General|Binding|Counters|Dynamic))$' .
 SCHEDTEST_GO_TEST="$GO_TEST_TREE" SCHEDTEST_GO_SRC="${GO_SRC:-$(go env GOROOT)/src}" \
+  SCHEDTEST_STUDY_INVENTORY="$(mktemp -d)" \
+  SCHEDTEST_STUDY_BASELINE="$PWD/docs/compiled-overlay/go1.27.5-linux-amd64" \
   SCHEDTEST_STUDY_CORPUS=1 SCHEDTEST_STUDY_WORKFLOWS=1 \
   go test -timeout 35m -v -count=1 -run '^TestStudy(Corpus|Workflows)$' .
 export SCHEDTEST_STUDY_BENCH="$(mktemp -d)"
