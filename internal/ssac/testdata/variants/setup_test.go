@@ -216,3 +216,34 @@ func TestMethods(t *testing.T) {
 		}
 	})
 }
+
+// A contract in checked.go makes the loader parse it twice.
+// A change inside the selected literal is safe. A change to the owner
+// after the literal invalidates the match even at the same offset.
+func TestEditedLiteral(t *testing.T) {
+	src, err := os.ReadFile("checked.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := bytes.Replace(src, []byte("positive(2)"), []byte("positive(3 + 1)"), 1)
+	moved := bytes.Replace(edited, []byte("func checkedLiteral()"), []byte("func extra() {}\n\nfunc checkedLiteral()"), 1)
+	suffix := bytes.TrimSuffix(edited, []byte("}\n"))
+	changed := append(bytes.Clone(suffix), []byte("// different owner body\n}\n")...)
+	configs := []st.ModelConfig{}
+	for _, data := range [][]byte{edited, moved, changed} {
+		configs = append(configs, st.ModelConfig{Overlay: map[string][]byte{"checked.go": data}})
+	}
+	st.RunTestWithVariants(t, configs, func(t *testing.T) {
+		for _, cfg := range configs[:2] {
+			if got := cfg.Check(t, checkedLiteral(), st.Options{}); got.Runs != 4 {
+				t.Fatal(got)
+			}
+		}
+		if _, err := configs[2].Compile(checkedLiteral()); err == nil || !strings.Contains(err.Error(), "named setup") {
+			t.Fatal(err)
+		}
+		if got := st.Check(t, checkedLiteral(), st.Options{}); got.Runs != 2 {
+			t.Fatal(got)
+		}
+	})
+}

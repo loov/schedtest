@@ -48,9 +48,10 @@ func loadVariant(meta gosource.Package, paths []string, source sourceVariant, in
 
 // A literal can move with its enclosing declaration. Match the package
 // function first and preserve the physical offset within its exact source
-// span. A rewritten file has a new token.File and no original span.
+// span. Only the body of this setup can differ within the declaration.
 func (v *variantBuild) literal(host *ssa.Function) *ssa.Function {
-	if _, ok := host.Syntax().(*ast.FuncLit); !ok {
+	original, ok := host.Syntax().(*ast.FuncLit)
+	if !ok {
 		return nil
 	}
 	outer := func(fn *ssa.Function) *ssa.Function {
@@ -83,15 +84,26 @@ func (v *variantBuild) literal(host *ssa.Function) *ssa.Function {
 	}
 	old, start, a := span(before)
 	file, base, b := span(after)
-	if old == nil || file == nil || old.Name() != file.Name() || !bytes.Equal(a, b) {
+	if old == nil || file == nil || old.Name() != file.Name() {
 		return nil
 	}
 	delta := old.Offset(host.Pos()) - start
-	if delta < 0 || delta >= len(a) {
+	if delta < 0 || delta >= len(a) || delta >= len(b) {
 		return nil
 	}
 	fn := v.sites[file.PositionFor(file.Pos(base+delta), false)]
 	if fn == nil || outer(fn) != after {
+		return nil
+	}
+	// A mutation can change the actor code within this literal.
+	// Require the entire surrounding declaration to match on both
+	// sides, including the binding expression and the signature.
+	body, ok := fn.Syntax().(*ast.FuncLit)
+	if !ok {
+		return nil
+	}
+	if !bytes.Equal(a[:old.Offset(original.Body.Lbrace)-start], b[:file.Offset(body.Body.Lbrace)-base]) ||
+		!bytes.Equal(a[old.Offset(original.Body.Rbrace)-start:], b[file.Offset(body.Body.Rbrace)-base:]) {
 		return nil
 	}
 	return fn

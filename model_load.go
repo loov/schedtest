@@ -502,6 +502,12 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 			if files[i], err = parser.ParseFile(fs, paths[i], source, parser.SkipObjectResolution); err != nil {
 				return nil, err
 			}
+			// SSA positions now refer to the reparsed file. Preserve the
+			// bytes its offsets address for source variant matching.
+			if root && l.inputs != nil {
+				delete(l.inputs, fs.File(file.Pos()))
+				l.inputs[fs.File(files[i].Pos())] = source
+			}
 			// Rewrite inserts statements in the original declarations
 			// and appends every generated function after them.
 			for _, decl := range files[i].Decls[len(file.Decls):] {
