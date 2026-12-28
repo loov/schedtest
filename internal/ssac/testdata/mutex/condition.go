@@ -238,3 +238,65 @@ func FieldWrongMutex(s *st.Scenario) {
 	var mu sync.Mutex
 	s.Go("wait", func(*st.Actor) { mu.Lock(); g.ready.Wait(); mu.Unlock() })
 }
+
+// The reader can wait or unlock and retry on separate back edges.
+// Both broadcasts run with the same lock held, but the second one
+// still permits a scheduling choice before it clears the waiters.
+func Drain(s *st.Scenario) {
+	var mu sync.Mutex
+	ready, space := sync.NewCond(&mu), sync.NewCond(&mu)
+	var written, read int
+	s.Go("writer", func(*st.Actor) {
+		for range 2 {
+			mu.Lock()
+			for written != read {
+				space.Wait()
+			}
+			written++
+			ready.Broadcast()
+			mu.Unlock()
+		}
+	})
+	s.Go("reader", func(*st.Actor) {
+		mu.Lock()
+		defer mu.Unlock()
+		for read < 2 {
+			if read == written {
+				ready.Wait()
+			} else {
+				read++
+				space.Broadcast()
+				if read == 2 {
+					ready.Broadcast()
+					return
+				}
+				mu.Unlock()
+				mu.Lock()
+			}
+		}
+	})
+	s.Invariant(func() bool { return read <= written && written-read <= 1 })
+}
+
+func LostLock(s *st.Scenario) {
+	var mu sync.Mutex
+	c := sync.NewCond(&mu)
+	s.Go("wait", func(*st.Actor) {
+		mu.Lock()
+		for range 2 {
+			c.Wait()
+			mu.Unlock()
+		}
+	})
+}
+
+func MixedGap(s *st.Scenario) {
+	var mu sync.Mutex
+	c := sync.NewCond(&mu)
+	s.Go("notify", func(a *st.Actor) {
+		if a.Choose("send", 2) > 0 {
+			c.Broadcast()
+		}
+		c.Broadcast()
+	})
+}

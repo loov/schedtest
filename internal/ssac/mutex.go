@@ -177,45 +177,57 @@ func (op *mutexOp) hold(held map[int]int) {
 	}
 }
 
-// Every trip through the tail parks at Lock and leaves the mutex
-// released. Require all acquisitions and releases in the actor to be
-// direct pairs in that block. Then no path carries ownership around
-// the back edge or consumes a setup lock on a second iteration.
+// A trip around the expanded back edge must park at Lock or Wait.
+// Walk backwards until a gate cuts each path. The lock proof below
+// checks that the next iteration starts with the same ownership.
 func (b *body) lockLoop(edge backEdge) bool {
-	if len(b.loops) != 1 || len(b.mutex) == 0 || len(b.cond) != 0 || !edge.head.Dominates(edge.tail) {
+	if edge.scan != 0 || len(b.mutex) == 0 || !edge.head.Dominates(edge.tail) {
 		return false
 	}
-	held, seen := -1, 0
-	for _, ins := range edge.from.Instrs {
-		op := b.mutex[ins]
-		if op == nil {
-			continue
-		}
-		if _, direct := ins.(*ssa.Call); !direct || op.mode != plainLock || op.try {
+	for _, op := range b.mutex {
+		if op.mode != plainLock || op.try {
 			return false
 		}
-		if op.release {
-			if held != op.field {
-				return false
-			}
-			held = -1
-		} else {
-			if held != -1 {
-				return false
-			}
-			held = op.field
-		}
-		seen++
 	}
-	return held == -1 && seen == len(b.mutex)
+	seen := map[*ssa.BasicBlock]bool{}
+	var gated func(*ssa.BasicBlock) bool
+	gated = func(block *ssa.BasicBlock) bool {
+		if seen[block] {
+			return true
+		}
+		seen[block] = true
+		for _, ins := range block.Instrs {
+			if op := b.mutex[ins]; op != nil && !op.release {
+				return true
+			}
+			if op := b.cond[ins]; op != nil && op.kind == condWait {
+				return true
+			}
+		}
+		if block == edge.to || len(block.Preds) == 0 {
+			return false
+		}
+		for _, pred := range block.Preds {
+			if !gated(pred) {
+				return false
+			}
+		}
+		return true
+	}
+	return gated(edge.from)
 }
 
 func (e *emitter) checkLocks(b *body) {
 	if len(b.mutex) == 0 && len(b.cond) == 0 {
 		return
 	}
+	headers := map[*ssa.BasicBlock]bool{}
 	for _, edge := range b.loops {
-		if edge.scan != 0 || b.waitLoop(edge) || b.lockLoop(edge) {
+		if edge.scan != 0 || b.waitLoop(edge) {
+			continue
+		}
+		if b.lockLoop(edge) {
+			headers[edge.to] = true
 			continue
 		}
 		for _, ins := range b.code {
@@ -232,20 +244,23 @@ func (e *emitter) checkLocks(b *body) {
 	// A lock from setup can be released only if no incoming path
 	// has spent it. Local ownership instead needs every path.
 	released := map[*ssa.BasicBlock]map[int]bool{}
-	quiet := map[*ssa.BasicBlock]bool{}
+	entry := map[*ssa.BasicBlock]map[int]int{}
+	spent := map[*ssa.BasicBlock]map[int]bool{}
+	if len(b.cond) > 0 {
+		b.planNotifications()
+	}
 	for _, block := range b.blocks {
 		held := map[int]int{}
 		if len(e.initialLocks) != 0 {
 			released[block] = map[int]bool{}
 		}
-		clean, first := true, true
+		first := true
 		for _, pred := range block.Preds {
-			// A permitted back edge preserves lock ownership through
-			// a wait, a column scan or a balanced lock pair.
+			// Check the omitted back edges against the initial header
+			// state once all their exits are known.
 			if exit[pred] == nil {
 				continue
 			}
-			clean = clean && quiet[pred]
 			maps.Copy(released[block], released[pred])
 			in := exit[pred]
 			if op := b.trySuccess(pred, block); op != nil {
@@ -266,12 +281,15 @@ func (e *emitter) checkLocks(b *body) {
 				}
 			}
 		}
+		if headers[block] {
+			entry[block] = maps.Clone(held)
+			spent[block] = maps.Clone(released[block])
+		}
 		for _, ins := range block.Instrs {
 			if b.omit[ins] {
 				continue
 			}
 			if len(b.cond) > 0 {
-				clean = b.quietAfter(ins, clean)
 				if op := b.cond[ins]; op != nil && op.kind == condWait && held[op.mutex] != -1 {
 					fail(b.fn, ins, "condition wait without the associated mutex")
 				}
@@ -311,7 +329,15 @@ func (e *emitter) checkLocks(b *body) {
 			}
 		}
 		exit[block] = held
-		quiet[block] = clean
+	}
+	for _, edge := range b.loops {
+		if !headers[edge.to] {
+			continue
+		}
+		at := edge.tail.Instrs[len(edge.tail.Instrs)-1]
+		if !maps.Equal(entry[edge.to], exit[edge.from]) || !maps.Equal(spent[edge.to], released[edge.from]) {
+			fail(b.fn, at, "loop changes mutex ownership")
+		}
 	}
 }
 

@@ -167,7 +167,7 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 	case *ssa.UnOp:
 		return x.Op == token.MUL || x.Op == token.NOT || x.Op == token.SUB || x.Op == token.XOR
 	case *ssa.Store:
-		return scalar(x.Val.Type())
+		return scalar(x.Val.Type()) || scalarRow(x.Val.Type())
 	case *ssa.Phi:
 		return scalar(x.Type())
 	case *ssa.Extract, *ssa.Field:
@@ -178,7 +178,7 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 			return wordType(x.Type()) || elementPointer(x.Type())
 		}
 		if op := b.cond[x]; op != nil {
-			return op.kind == condWait
+			return op.kind == condWait || op.kind == condBroadcast
 		}
 		if b.atomic[x] != nil || b.laneMutex[x] || b.leaves[x] != "" || builtin(x) == "len" || builtin(x) == "cap" {
 			return true

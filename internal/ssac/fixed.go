@@ -724,6 +724,8 @@ func (e *emitter) planBody(b *body) {
 					g.label, g.variants = "reacquire", 1
 					if op.kind == condSignal {
 						g.label = "signal"
+					} else if op.kind == condBroadcast {
+						g.label = "Cond.Broadcast"
 					}
 				} else if b.wait[ins] != nil {
 					g.label, g.variants = "WaitGroup.Wait", 1

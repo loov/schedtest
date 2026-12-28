@@ -108,12 +108,13 @@ func TestFixedConditionSSA(t *testing.T) {
 		{"FreshLoop", 8, 12, 5, 6},
 		{"FieldWait", 33, 66, 34, 156},
 		{"FieldNoise", 38, 77, 40, 168},
+		{"Drain", 19, 28, 10, 26},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			checkFixedGraph(t, mutexDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
-	for _, name := range []string{"LoopCondAlias", "DoubleUnlock", "UnlockedWait", "ConditionalWait", "RebindCond", "CondAlias", "DifferentLock", "RWCond", "CondGap", "ChangeLocker", "UnboundField", "ReboundField", "AssignFieldInActor", "FieldWrongMutex"} {
+	for _, name := range []string{"LostLock", "MixedGap", "LoopCondAlias", "DoubleUnlock", "UnlockedWait", "ConditionalWait", "RebindCond", "CondAlias", "DifferentLock", "RWCond", "CondGap", "ChangeLocker", "UnboundField", "ReboundField", "AssignFieldInActor", "FieldWrongMutex"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

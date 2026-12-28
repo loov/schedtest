@@ -25,6 +25,7 @@ const (
 type condOp struct {
 	*condition
 	kind condKind
+	gap  bool
 }
 
 // A predicate cannot operate on its condition. Preserve the position
@@ -126,7 +127,7 @@ func (p *expansion) condCall(x *ssa.Call) bool {
 
 // A successful Wait always returns holding the mutex. The last call
 // before this back edge must yield and clear the model's acted bit.
-// checkLoops also excludes changes to lock ownership within the loop.
+// A loop with other lock operations needs the full ownership proof.
 func (b *body) waitLoop(edge backEdge) bool {
 	if len(b.loops) != 1 || !edge.head.Dominates(edge.tail) {
 		return false
@@ -137,32 +138,92 @@ func (b *body) waitLoop(edge backEdge) bool {
 	}
 	_, jump := ins[len(ins)-1].(*ssa.Jump)
 	op := b.cond[ins[len(ins)-2]]
-	return jump && op != nil && op.kind == condWait
+	if !jump || op == nil || op.kind != condWait {
+		return false
+	}
+	stable := true
+	edge.walk(func(block *ssa.BasicBlock) {
+		for _, ins := range block.Instrs {
+			if b.mutex[ins] != nil {
+				stable = false
+			}
+		}
+	})
+	return stable
 }
 
-// Wait and Broadcast need an extra scheduling point after a visible
-// operation. Accept only paths known to reach them without that gap.
-func (b *body) quietAfter(ins ssa.Instruction, quiet bool) bool {
-	if op := b.cond[ins]; op != nil {
-		if op.kind != condSignal && !quiet {
-			fail(b.fn, ins, "condition operation may need a preceding scheduling gap")
+type activity uint8
+
+const (
+	quietStep activity = 1 << iota
+	actedStep
+	unknownStep = quietStep | actedStep
+)
+
+// Merge the possible scheduling states at joins and loop headers.
+// A lock acquisition can reset a mixed state before the next wait.
+// Each block can gain each of the two bits at most once.
+func (b *body) planNotifications() {
+	in := map[*ssa.BasicBlock]activity{b.blocks[0]: quietStep}
+	for changed := true; changed; {
+		changed = false
+		for _, block := range b.blocks {
+			state := in[block]
+			if state == 0 {
+				continue
+			}
+			for _, ins := range block.Instrs {
+				if !b.omit[ins] {
+					state = b.activityAfter(ins, state)
+				}
+			}
+			for _, succ := range block.Succs {
+				if state&^in[succ] != 0 {
+					in[succ] |= state
+					changed = true
+				}
+			}
 		}
-		return op.kind == condWait
+	}
+}
+
+// A broadcast following another notification gives other actors a
+// chance to run first. At a join, insert the gap only if all incoming
+// paths require it. Wait still needs a quiet path to release the lock.
+func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
+	if op := b.cond[ins]; op != nil {
+		switch op.kind {
+		case condWait:
+			if state != quietStep {
+				fail(b.fn, ins, "condition wait may need a preceding scheduling gap")
+			}
+			return quietStep
+		case condBroadcast:
+			if state == unknownStep {
+				fail(b.fn, ins, "ambiguous scheduling gap before broadcast")
+			}
+			op.gap = state == actedStep
+		}
+		return actedStep
 	}
 	if op := b.mutex[ins]; op != nil && !op.release {
-		return true
+		return quietStep
 	}
 	switch x := ins.(type) {
 	case *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.BinOp, *ssa.Convert, *ssa.Store, *ssa.FieldAddr, *ssa.IndexAddr:
-		return quiet
+		return state
 	case *ssa.UnOp:
-		return quiet && x.Op != token.ARROW
+		if x.Op != token.ARROW {
+			return state
+		}
 	}
-	return false
+	return unknownStep
 }
 
 func (e *emitter) offerCond(g gate, op *condOp) {
-	if op.kind == condSignal {
+	if op.kind == condBroadcast {
+		e.line("case %d:return %q,1", g.pc, g.label)
+	} else if op.kind == condSignal {
 		e.line("case %d:n:=0;for _,waiting:=range s.W%d {if waiting{n++}};return %q,max(1,n)", g.pc, op.field, g.label)
 	} else {
 		e.line("case %d:if s.W%d[id] || s.W%d{return %q,0};return %q,1", g.pc, op.field, op.mutex, g.label, g.label)

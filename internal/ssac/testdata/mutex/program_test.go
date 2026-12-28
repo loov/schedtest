@@ -31,6 +31,7 @@ func TestMutexShared(t *testing.T) {
 		{"Distinct", Distinct, false},
 		{"FieldWait", FieldWait, false},
 		{"FieldNoise", FieldNoise, false},
+		{"Drain", Drain, false},
 		{"FreshLoop", FreshLoop, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

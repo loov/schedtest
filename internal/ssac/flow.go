@@ -162,7 +162,7 @@ func (b *body) computeLive(iterate bool) {
 					continue
 				}
 				if op := b.cond[ins]; op != nil {
-					if op.kind != condBroadcast {
+					if op.kind != condBroadcast || op.gap {
 						b.live[ins] = maps.Clone(live)
 					}
 					continue
