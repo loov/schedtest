@@ -123,9 +123,6 @@ func (v *variantBuild) resolve(host *ssa.Function) (*ssa.Function, error) {
 		return nil, fmt.Errorf("%s: missing or incompatible setup in source variant", pos)
 	}
 	if len(fn.Params) == 2 {
-		if v.config.SharedMemory {
-			return nil, fmt.Errorf("%s: SharedMemory needs a one-parameter setup", pos)
-		}
 		if len(v.config.Overlay) > 0 && !sameCaseInput(host, fn) {
 			return nil, fmt.Errorf("%s: incompatible overlay case input", pos)
 		}

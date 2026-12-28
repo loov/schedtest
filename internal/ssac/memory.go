@@ -97,8 +97,8 @@ func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
 // several helper parameters. A stack allocation needs no pause. Refuse
 // other addresses until we can track their identity across resumes.
 func (e *emitter) planMemory() {
-	if len(e.root.Params) != 1 || e.lanes != nil || e.frame != nil || e.locks.TryLocks || len(e.initialLocks) != 0 {
-		fail(e.root, nil, "SharedMemory needs an ordinary scalar setup")
+	if e.lanes != nil || e.frame != nil || e.locks.TryLocks || len(e.initialLocks) != 0 {
+		fail(e.root, nil, "SharedMemory needs fixed actors and scalar accesses")
 	}
 	for v, id := range e.fields {
 		if m := e.tables[id]; m != nil && m.targets == nil {

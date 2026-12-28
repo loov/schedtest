@@ -1,7 +1,7 @@
 # Implementation plan for one compiled SSA backend
 
-**The compiled backend builds [209 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
-and 21 case setups.** The [guarded package](boundary.md#progress-coverage-and-scripts)
+**The compiled backend builds [225 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
+and 22 case setups at `5692bef7`.** The [guarded package](boundary.md#progress-coverage-and-scripts)
 passes 122 selections with both legacy runners disabled. The
 [selectcase example](../../examples/selectcase/selectcase_test.go)
 runs through `RunTest` without a generated plan. Its three channel
@@ -51,7 +51,7 @@ and [release checklist](#release-checklist) govern removal of the old code.
 Today [`RunTest`](boundary.md) supports `Check`, `Compile` and their case
 variants for capture-free setups in the test package. The configuration
 may select `ModelOptimized`, `ModelReference` or `ModelCompare`.
-Some single-parameter setups also support
+Some ordinary and case setups also support
 [`SharedMemory`](boundary.md#shared-memory). Declare source edits, sentinel
 errors and call controls with [RunTestWithVariants](boundary.md#declaring-source-variants).
 The compiler handles fixed
@@ -136,7 +136,7 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, 122 guarded invocations and eleven reference runs, including lost updates | Check shared memory with case inputs |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, 122 guarded invocations and eleven reference runs, including lost updates | Extend shared memory to pointer cases |
 | [Calls](calls.md#explicit-caller-frames) | Recovered scalars, nil interfaces, checked recovery and conditional actor cleanup | Support repeated registrations and reading runtime error values |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Dynamic choice tables, replay and checks on executed predicate operations | Compile TestNamedScript with input-dependent actor registration, spawn and timers |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, terminal outcomes and replay differences for channels and the row buffer | Time equivalent searches on an idle machine and report different workloads separately |
@@ -366,7 +366,8 @@ when fine-grained scheduling is disabled.
    cover captured scalars, helper aliases and runtime indices into
    arrays and overlapping slices, including synchronization history.
    Rebinding a slice leaves pending accesses on their original
-   backing. Extend scheduling to case inputs. Keep stack
+   backing. Scalar and array case inputs passed by value also work.
+   Extend scheduling to pointer cases. Keep stack
    accesses local. Cover arrays of locks,
    `RWMutex.RLocker`, `sync.Locker` dispatch, condition release and
    reacquisition, `Once` variants, wait-group reuse and atomic pointers

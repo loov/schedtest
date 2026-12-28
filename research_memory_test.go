@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 	"testing"
@@ -118,4 +119,33 @@ func TestStudySharedMemoryHeaders(t *testing.T) {
 			checkSharedLoop(t, dir, pkg.Func(name), 49, 77, 31, 210)
 		})
 	}
+}
+
+func TestStudySharedMemoryCases(t *testing.T) {
+	const dir = "internal/ssac/testdata/indexmem"
+	pkg := studyPackage(t, dir)
+	for _, tc := range []struct{ name, input string }{{"Scalar", "2"}, {"Pair", "[2]int{4,2}"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := pkg.Func(tc.name)
+			src, err := sharedBoundaryMachine(fn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src = bytes.Replace(src, []byte("func machineSSA("), []byte("func caseSSA("), 1)
+			src = fmt.Appendf(src, `
+func machineSSA()st.Machine[worldSSA]{
+ m,err:=caseSSA(%s)
+ if err!=nil{panic(err)}
+ return m
+}
+func modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){
+ cfg.SharedMemory=true
+ return st.CompileCaseWithConfig(cfg,%s,%s)
+}
+`, tc.input, tc.input, tc.name)
+			checkStudyGraph(t, dir, fn, src, 18, 26, 10, 20, 0)
+		})
+	}
+	guardBoundary(t, map[string]string{})
+	studyGoTest(t, dir, "TestSharedCases")
 }

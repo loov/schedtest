@@ -104,6 +104,13 @@ func TestReplacements(t *testing.T) {
 		if got := shared.Check(t, counter, st.Options{}); got.Runs != 4 {
 			t.Fatal(got)
 		}
+		m, err := st.CompileCaseWithConfig(shared, 1, withInput)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := m.Search(t, st.Options{}); got.Runs != 5 {
+			t.Fatal(got)
+		}
 		if _, err := st.Compile(rescued); err == nil {
 			t.Fatal("default unexpectedly compiled")
 		}

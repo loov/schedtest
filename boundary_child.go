@@ -83,7 +83,7 @@ func RegisterSharedSSA[S comparable](variant, file string, line int, labels []st
 				return m, err
 			}
 			// Native Go cannot park on implicit scalar accesses.
-			plan := SSANativeProjection{Reject: fmt.Sprintf("%s:%d: native projection does not support SharedMemory", file, line)}
+			plan := sharedProjection(file, line)
 			m.native = compiledNative(m, setup.(func(*Scenario)), plan)
 			return m, nil
 		},
@@ -97,7 +97,19 @@ func RejectSharedSSA(variant, file string, line int, reason string) {
 // RegisterCaseSSA binds each input to a fresh initial state. Only the
 // factory is shared across calls, even for concurrent table subtests.
 func RegisterCaseSSA[C any, S comparable](variant, file string, line int, labels []string, build func(C) (Machine[S], error), plan SSANativeProjection) {
-	compiledSites.add(variant, file, line, compiledSite{caseInput: true,
+	compiledSites.add(variant, file, line, caseSite(file, line, labels, build, plan, command.Model))
+}
+
+func RegisterSharedCaseSSA[C any, S comparable](variant, file string, line int, labels []string, build func(C) (Machine[S], error)) {
+	sharedSites.add(variant, file, line, caseSite(file, line, labels, build, sharedProjection(file, line), command.SharedMemory))
+}
+
+func sharedProjection(file string, line int) SSANativeProjection {
+	return SSANativeProjection{Reject: fmt.Sprintf("%s:%d: native projection does not support SharedMemory", file, line)}
+}
+
+func caseSite[C any, S comparable](file string, line int, labels []string, build func(C) (Machine[S], error), plan SSANativeProjection, steps command.Scheduling) compiledSite {
+	return compiledSite{caseInput: true,
 		compile: func(mode ModelMode, _ any, input *compiledCase) (Machine[ModelState], error) {
 			x, ok := caseArgument[C](input)
 			if !ok {
@@ -110,14 +122,14 @@ func RegisterCaseSSA[C any, S comparable](variant, file string, line int, labels
 			if err != nil {
 				return Machine[ModelState]{}, err
 			}
-			view, err := compiledView(m, labels, mode, command.Model)
+			view, err := compiledView(m, labels, mode, steps)
 			if err != nil {
 				return view, err
 			}
 			view.native = compiledNative(view, input.native(plan.Invariant), plan)
 			return view, nil
 		},
-	})
+	}
 }
 
 // A local type has no name at package scope. Require its underlying

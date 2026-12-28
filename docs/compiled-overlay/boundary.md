@@ -489,7 +489,9 @@ during compilation.
 ### Shared memory
 
 Inside `RunTest`, pass `st.ModelConfig{SharedMemory: true}` to
-`Compile` or `Check` on a one-parameter setup. All three model modes
+`Compile`, `Check` or `CompileCaseWithConfig`. [Scalar and array
+inputs](../../internal/ssac/testdata/indexmem/case.go) passed by value
+can initialize shared cells. All three model modes
 can use this option. The [builder](../../boundary_build.go) emits a
 separate layout for supported setups with a captured memory access.
 The ordinary layout retains its original pauses and register slots.
@@ -507,7 +509,7 @@ reslices the variable or replaces its backing array. Replay uses
 the saved backing and offset to identify conflicting writes.
 A [captured map](maps.md#capacity-and-dependencies)
 also pauses on the variable load. An actor can use direct mutex and
-wait group operations. Movable backings, case inputs and native
+wait group operations. Movable backings, pointer case inputs and native
 replay of implicit memory steps remain open.
 
 The [graph tests](../../research_memory_test.go) compare every prefix
@@ -691,7 +693,7 @@ generated file once all users in the package have moved.
   in the test package accepted by the [typed emitter](results.md#how-many-setups-can-use-typed-snapshots).
   The default ModelConfig, [reference mode](#reference-mode) and
   [comparison mode](#comparison-mode) work. [Shared memory](#shared-memory)
-  supports a subset of one-parameter setups. Declare [source
+  supports a subset of ordinary and case setups. Declare [source
   variants](#declaring-source-variants) for Overlay, Replace, Reject, Yield and Sentinels.
   Other configurations, linear checks and native projection beyond
   [explicit steps](#native-replay) still need integration.

@@ -29,7 +29,7 @@ import (
 // ModelCompare checks those snapshots against tracked mutations and
 // journal rollback. Both paths use the same generated actor code, so
 // a mistake in that code can affect both paths equally. SharedMemory
-// is available for a subset of setups without case inputs.
+// is available for some ordinary setups and cases passed by value.
 // Other configuration fields must have their zero values. Unsupported
 // scenarios fail the test without using the interpreter.
 func RunTest(t *testing.T, body func(*testing.T)) {
