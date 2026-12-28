@@ -17,7 +17,7 @@ import (
 // The private build tag makes the registration API visible only to
 // generated test files. All registrations finish before tests start.
 type compiledSite struct {
-	compile func(ModelMode, any, any) (Machine[ModelState], error)
+	compile func(ModelMode, any, *compiledCase) (Machine[ModelState], error)
 	search  func(testing.TB, Options) Stats
 	reason  string
 }
@@ -28,7 +28,7 @@ var compiledSites, sharedSites = compiledRegistry{}, compiledRegistry{}
 
 func init() {
 	compiledCheck = checkCompiled
-	compiledSetup = func(cfg ModelConfig, setup, input any) (Machine[ModelState], error) {
+	compiledSetup = func(cfg ModelConfig, setup any, input *compiledCase) (Machine[ModelState], error) {
 		mode, shared := cfg.Mode, cfg.SharedMemory
 		cfg.Mode, cfg.SharedMemory = ModelOptimized, false
 		if mode != ModelOptimized && mode != ModelReference && mode != ModelCompare || !reflect.ValueOf(cfg).IsZero() {
@@ -44,7 +44,7 @@ func init() {
 
 func RegisterSSA[S comparable](file string, line int, labels []string, build func() Machine[S], plan SSANativeProjection) {
 	compiledSites.add(file, line, compiledSite{
-		compile: func(mode ModelMode, setup, _ any) (Machine[ModelState], error) {
+		compile: func(mode ModelMode, setup any, _ *compiledCase) (Machine[ModelState], error) {
 			m, err := compiledView(build(), labels, mode, command.Model)
 			if err != nil {
 				return m, err
@@ -70,7 +70,7 @@ func RegisterSSA[S comparable](file string, line int, labels []string, build fun
 
 func RegisterSharedSSA[S comparable](file string, line int, labels []string, build func() Machine[S]) {
 	sharedSites.add(file, line, compiledSite{
-		compile: func(mode ModelMode, setup, _ any) (Machine[ModelState], error) {
+		compile: func(mode ModelMode, setup any, _ *compiledCase) (Machine[ModelState], error) {
 			m, err := compiledView(build(), labels, mode, command.SharedMemory)
 			if err != nil {
 				return m, err
@@ -91,10 +91,9 @@ func RejectSharedSSA(file string, line int, reason string) {
 // factory is shared across calls, even for concurrent table subtests.
 func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string, build func(C) (Machine[S], error), plan SSANativeProjection) {
 	compiledSites.add(file, line, compiledSite{
-		compile: func(mode ModelMode, setup, input any) (Machine[ModelState], error) {
-			x, ok := input.(C)
-			fn, matches := setup.(func(*Scenario, C))
-			if !ok || !matches {
+		compile: func(mode ModelMode, _ any, input *compiledCase) (Machine[ModelState], error) {
+			x, ok := caseArgument[C](input)
+			if !ok {
 				return Machine[ModelState]{}, fmt.Errorf("schedtest: %s:%d: incompatible case input", file, line)
 			}
 			if v := reflect.ValueOf(x); v.Kind() == reflect.Pointer && v.IsNil() {
@@ -108,10 +107,33 @@ func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string
 			if err != nil {
 				return view, err
 			}
-			view.native = compiledNative(view, nativeCaseSetup(fn, copyCase(x), plan.Invariant), plan)
+			view.native = compiledNative(view, input.native(plan.Invariant), plan)
 			return view, nil
 		},
 	})
+}
+
+// A local struct has no name at package scope. Require its underlying
+// struct to match the generated parameter exactly, including tags and
+// unexported fields. Conversion alone would silently ignore tags.
+func caseArgument[C any](input *compiledCase) (C, bool) {
+	var zero C
+	if input == nil || input.value == nil {
+		return zero, false
+	}
+	if x, ok := input.value.(C); ok {
+		return x, true
+	}
+	v := reflect.ValueOf(input.value)
+	from, to := v.Type(), reflect.TypeFor[C]()
+	if from.Kind() == reflect.Pointer && to.Kind() == reflect.Pointer {
+		from, to = from.Elem(), to.Elem()
+	}
+	if from.Kind() != reflect.Struct || to.Kind() != reflect.Struct || to.Name() != "" ||
+		!from.AssignableTo(to) || !v.CanConvert(reflect.TypeFor[C]()) {
+		return zero, false
+	}
+	return v.Convert(reflect.TypeFor[C]()).Interface().(C), true
 }
 
 func RejectSSA(file string, line int, reason string) {

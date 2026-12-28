@@ -1,0 +1,127 @@
+package caseinput
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+type baseInput struct {
+	First int
+}
+
+type batchInput[T any] struct {
+	baseInput
+	Limit T
+}
+
+func (x *batchInput[T]) Invariant() bool { return x.First >= 0 }
+
+func localRequest[T any](t *testing.T, cfg st.ModelConfig, x T, setup func(*st.Scenario, T), bad bool) {
+	t.Helper()
+	m, err := st.CompileCaseWithConfig(cfg, x, setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats, failure := m.Explore(st.Options{})
+	if !bad {
+		if failure != nil || !stats.Complete {
+			t.Fatal(stats, failure)
+		}
+		return
+	}
+	if _, ok := errors.AsType[st.Violation](failure); !ok {
+		t.Fatal(stats, failure)
+	}
+	r, err := m.ReplayNative(t, failure)
+	if err != nil || !r.Reproduced {
+		t.Fatal(r, err)
+	}
+}
+
+func TestModelLocal(t *testing.T) { testLocal(t) }
+func TestLocal(t *testing.T)      { st.RunTest(t, testLocal) }
+
+func TestLocalRejections(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		// A nested named field can't be spelled by replacing its
+		// type with another struct, even when the fields match.
+		type inputTypeSSA struct{ N int }
+		type outer struct{ Child inputTypeSSA }
+		_, err := st.CompileCase(outer{}, func(s *st.Scenario, x outer) {
+			s.Go("one", func(*st.Actor) { x.Child.N++ })
+		})
+		if err == nil || !strings.Contains(err.Error(), "local_test.go:") {
+			t.Fatalf("missing source diagnostic: %v", err)
+		}
+		_, err = st.CompileCase(nil, func(s *st.Scenario, x *inputTypeSSA) {
+			s.Go("one", func(*st.Actor) { x.N++ })
+		})
+		if err == nil || !strings.Contains(err.Error(), "nil case input") {
+			t.Fatalf("missing nil diagnostic: %v", err)
+		}
+	})
+}
+
+func testLocal(t *testing.T) {
+	type input struct {
+		value int `tag:"v"`
+		limit int
+	}
+	type alias = input
+	type key = struct{ Value int }
+	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+		cfg := st.ModelConfig{Mode: mode}
+		for _, v := range []int{2, 3} {
+			t.Run("value", func(t *testing.T) {
+				localRequest(t, cfg, alias{v, 3}, func(s *st.Scenario, x alias) {
+					s.Go("one", func(a *st.Actor) {
+						a.Step("pause")
+						x.value++
+					})
+					s.Invariant(func() bool { return x.value <= x.limit })
+				}, v == 3)
+			})
+			t.Run("pointer", func(t *testing.T) {
+				x := &input{v, 3}
+				localRequest(t, cfg, x, func(s *st.Scenario, x *input) {
+					alias := x
+					s.Go("one", func(a *st.Actor) {
+						a.Step("pause")
+						alias.value++
+					})
+					s.Invariant(func() bool { return x.value <= x.limit })
+				}, v == 3)
+				if x.value != v {
+					t.Fatal(x)
+				}
+			})
+			t.Run("nested", func(t *testing.T) {
+				type packet struct {
+					Data  struct{ X key }
+					Limit int
+				}
+				p := packet{Limit: 3}
+				p.Data.X.Value = v
+				localRequest(t, cfg, p, func(s *st.Scenario, x packet) {
+					s.Go("one", func(a *st.Actor) {
+						a.Step("pause")
+						x.Data.X.Value++
+					})
+					s.Invariant(func() bool { return x.Data.X.Value <= x.Limit })
+				}, v == 3)
+			})
+			t.Run("generic", func(t *testing.T) {
+				x := &batchInput[int]{baseInput{2}, v}
+				localRequest(t, cfg, x, func(s *st.Scenario, p *batchInput[int]) {
+					s.Go("one", func(a *st.Actor) {
+						a.Step("pause")
+						p.First -= p.Limit
+					})
+				}, v == 3)
+			})
+		}
+	}
+}

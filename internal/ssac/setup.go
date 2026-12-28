@@ -55,7 +55,11 @@ func (e *emitter) setup(invariant *ssa.Function, globals []Global) {
 		if invariant != nil {
 			// The model registers the input method before the setup's
 			// explicit checks. Its receiver aliases the actors' slots.
-			if invariant.Pkg != fn.Pkg || invariant.Synthetic != "" || len(invariant.Params) != 1 ||
+			decl := invariant
+			if origin := invariant.Origin(); origin != nil {
+				decl = origin
+			}
+			if decl.Pkg != fn.Pkg || decl.Synthetic != "" || len(invariant.Params) != 1 ||
 				!types.Identical(invariant.Params[0].Type(), param.Type()) || s.records[param] == nil {
 				fail(fn, nil, "need a direct case invariant on a local pointer receiver")
 			}

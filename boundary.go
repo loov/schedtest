@@ -141,7 +141,7 @@ func (m Machine[S]) replayHistory() func([]Event) []WaitEdge {
 }
 
 var (
-	compiledSetup   func(ModelConfig, any, any) (Machine[ModelState], error)
+	compiledSetup   func(ModelConfig, any, *compiledCase) (Machine[ModelState], error)
 	boundaries      sync.Map
 	compiledCheck   func(testing.TB, func(*Scenario), Options) Stats
 	compiledPackage struct {

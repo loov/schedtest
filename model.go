@@ -124,12 +124,25 @@ func CompileCase[Case any](input Case, setup func(*Scenario, Case)) (Machine[Mod
 	return CompileCaseWithConfig(ModelConfig{}, input, setup)
 }
 
+// A generated constructor can name the layout of a function-local
+// input, but only the caller knows its type and method set. Retain the
+// original setup for native replay and copy its input after validation.
+type compiledCase struct {
+	value  any
+	native func(string) func(*Scenario)
+}
+
 // CompileCaseWithConfig applies cfg when compiling a fixed input. Each
 // native run gets a shallow copy of a pointer input. Data it references
 // is shared between runs.
 func CompileCaseWithConfig[Case any](cfg ModelConfig, input Case, setup func(*Scenario, Case)) (Machine[ModelState], error) {
 	if compiledSetup != nil {
-		return compiledSetup(cfg, setup, input)
+		return compiledSetup(cfg, setup, &compiledCase{
+			value: input,
+			native: func(invariant string) func(*Scenario) {
+				return nativeCaseSetup(setup, copyCase(input), invariant)
+			},
+		})
 	}
 	saved := copyCase(input)
 	m, err := cfg.compile(setup, saved)

@@ -45,55 +45,73 @@ func opaqueCaseField(t types.Type) bool {
 	return pkg != nil && pkg.Path() == "time" && pkg.Scope().Lookup("Time") == n.Obj()
 }
 
-// Only name types that the generated package-level declaration can
-// refer to. Reject unsupported inputs even if the setup ignores them.
+// The generated parameter can use a package-level type directly. For
+// a local or instantiated struct spell its underlying type instead.
+// Validate every field even if the setup never observes its value.
 func (s *setup) bindCase(param *ssa.Parameter) {
 	t := types.Unalias(param.Type())
 	ptr, indirect := t.(*types.Pointer)
 	if indirect {
 		t = types.Unalias(ptr.Elem())
 	}
-	// A package-level named input needs no imports for its fields.
-	_, named := t.(*types.Named)
-	var check func(types.Type)
-	check = func(t types.Type) {
+	visible := func(x *types.Named) bool {
+		return x.Obj().Parent() == s.root.Pkg.Pkg.Scope() && x.TypeArgs().Len() == 0
+	}
+	root, named := t.(*types.Named)
+	var check func(types.Type, bool) types.Type
+	check = func(t types.Type, spell bool) types.Type {
 		s.charge(nil, 1)
-		switch x := t.(type) {
+		switch x := types.Unalias(t).(type) {
 		case *types.Named:
-			obj := x.Obj()
-			if _, ok := x.Underlying().(*types.Struct); !ok || obj.Parent() != s.root.Pkg.Pkg.Scope() ||
-				x.TypeArgs().Len() != 0 || s.allowStruct == nil || !s.allowStruct(x) {
+			if _, ok := x.Underlying().(*types.Struct); !ok || x.Obj().Pkg() != s.root.Pkg.Pkg ||
+				s.allowStruct == nil || !s.allowStruct(x) {
 				fail(s.root, nil, "need a package-local case struct without contracts")
 			}
-			check(x.Underlying())
-			return
+			if spell && !visible(x) {
+				if x != root {
+					fail(s.root, nil, "cannot name nested case field type")
+				}
+				return check(x.Underlying(), true)
+			}
+			check(x.Underlying(), false)
+			return x
 		case *types.Struct:
+			var fields []*types.Var
+			var tags []string
 			for field := range x.Fields() {
-				if field.Name() == "_" || field.Embedded() {
+				_, alias := field.Type().(*types.Alias)
+				if field.Name() == "_" || spell && field.Embedded() && alias {
 					fail(s.root, nil, "need explicit case fields")
 				}
-				if indirect && named && zeroCaseField(field.Type()) {
+				if indirect && named && visible(root) && zeroCaseField(field.Type()) {
 					s.charge(nil, 1)
 					continue
 				}
-				check(field.Type())
+				ft := check(field.Type(), spell)
+				if spell {
+					tags = append(tags, x.Tag(len(fields)))
+					fields = append(fields, types.NewField(field.Pos(), field.Pkg(), field.Name(), ft, field.Embedded()))
+				}
 			}
-			return
+			if spell {
+				return types.NewStruct(fields, tags)
+			}
+			return x
 		case *types.Array:
 			if scalarArray(x) {
-				return
+				return x
 			}
 		case *types.Basic:
 			if scalar(x) {
-				return
+				return x
 			}
 		}
 		fail(s.root, nil, "unsupported case input "+t.String())
+		return nil
 	}
-	check(t)
-	arg := t
+	arg := check(t, true)
 	if indirect {
-		arg = types.NewPointer(t)
+		arg = types.NewPointer(arg)
 	}
 	s.parameter = types.TypeString(arg, func(*types.Package) string { return "" })
 	if !indirect {
