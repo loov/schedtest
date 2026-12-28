@@ -55,6 +55,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	run("lost-update", "TestSharedMemory/default", "default", "workers=2", "pass")
 	run("select-variants", "TestSelectVariants", "default", "variants=0,1", "expected-violation")
 	run("deferred-close", "TestDeferredClose", "default", "", "pass")
+	run("recover", "TestRecover", "default", "", "pass")
 	run("nonblocking-select", "TestNonblockingSelect", "default", "", "pass")
 	run("select-park", "TestSelectCannotPark", "default", "", "pass")
 	run("buffered-handoff", "TestBufferedHandoff", "default", "empty,full", "pass")

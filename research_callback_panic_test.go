@@ -14,3 +14,19 @@ func TestStudyCallbackPanic(t *testing.T) {
 		checkFaultCode(t, dir, fn, code, 1, "s.W0")
 	})
 }
+
+// TestRecover calls the same helper twice. The first callback panics
+// while holding a mutex, and the second returns without taking a lock.
+// A later lock by the actor requires the first callback's unlock.
+func TestStudyRecoverCallback(t *testing.T) {
+	const dir = "internal/modeltest"
+	pkg := studyPackage(t, dir)
+	fn := pkg.Func("TestRecover").AnonFuncs[0]
+	t.Run("inline", func(t *testing.T) {
+		checkFixedGraph(t, dir, fn, 4, 4, 1, 1)
+	})
+	t.Run("frame", func(t *testing.T) {
+		code := frameCode(t, fn, pkg.Func("safely"))
+		checkStudyGraph(t, dir, fn, code, 4, 4, 1, 1, 0)
+	})
+}
