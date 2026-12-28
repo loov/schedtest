@@ -126,6 +126,8 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	run("protected-memory", "TestProtectedMemory", "SharedMemory,Mode=ModelCompare", "workers=2", "pass")
 	run("litmus-atomic-close", "TestLitmus/load_then_close", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "atomic", "expected-violation")
 	run("litmus-plain-close", "TestLitmus/plain_load_then_close", "SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "plain", "expected-violation")
+	run("litmus-writer-waiters", "TestLitmus/two_waiters_on_an_RWMutex", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "two waiters", "pass")
+	run("litmus-reader-waiters", "TestLitmus/two_waiters_on_an_RLocker", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "two waiters", "pass")
 	run("select-variants", "TestSelectVariants", "default", "variants=0,1", "expected-violation")
 	run("deferred-close", "TestDeferredClose", "default", "", "pass")
 	run("recover", "TestRecover", "default", "", "pass")
@@ -265,6 +267,8 @@ func TestStudyModelConfigurations(t *testing.T) {
 	run("protected-memory", "TestProtectedMemory", "SharedMemory,Mode=ModelCompare", "workers=2", "pass")
 	run("litmus-atomic-close", "TestLitmus/load_then_close", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "atomic", "expected-violation")
 	run("litmus-plain-close", "TestLitmus/plain_load_then_close", "SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "plain", "expected-violation")
+	run("litmus-writer-waiters", "TestLitmus/two_waiters_on_an_RWMutex", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "two waiters", "pass")
+	run("litmus-reader-waiters", "TestLitmus/two_waiters_on_an_RLocker", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "two waiters", "pass")
 }
 
 func studySelections(t *testing.T, dir, bin string, pkg *ssa.Package, results *studyInventory) func(id, name, config, input, outcome string) {
