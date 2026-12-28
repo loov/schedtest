@@ -12,11 +12,16 @@ type CallControl struct {
 
 type callControl struct {
 	ssa.Instruction
-	sleep  int64
+	sleep  ssa.Value
 	Reject string
 }
 
-func (*callControl) Operands(dst []*ssa.Value) []*ssa.Value { return dst }
+func (c *callControl) Operands(dst []*ssa.Value) []*ssa.Value {
+	if c.sleep != nil {
+		return append(dst, &c.sleep)
+	}
+	return dst
+}
 
 func (e *emitter) controlled(call *ssa.Call) bool {
 	_, ok := e.controls[call]
@@ -25,10 +30,10 @@ func (e *emitter) controlled(call *ssa.Call) bool {
 
 // Inspect the original call before cloning a helper's instruction stream.
 // A replacement in another invocation cannot change the call identity.
-func (p *expansion) control(call *ssa.Call) bool {
+func (p *expansion) control(call *ssa.Call, subst func(ssa.Value) ssa.Value) bool {
 	op, ok := p.e.controls[call]
 	if !ok {
-		return p.sleep(call)
+		return p.sleep(call, subst)
 	}
 	if p.end == 0 {
 		fail(p.fn, call, "configured call in a check")

@@ -724,7 +724,7 @@ func (e *emitter) planBody(b *body) {
 					}
 				} else if ctrl, ok := ins.(*callControl); ok {
 					g.label, g.variants = "yield", 1
-					if ctrl.sleep > 0 {
+					if ctrl.sleep != nil {
 						g.label = "wake"
 					}
 				} else if _, ok := ins.(*onceEnter); ok {
@@ -1140,6 +1140,11 @@ func (e *emitter) lower(b *body) {
 				if ins == b.closeGate {
 					e.line("if handed{goto G%d}", pc)
 				}
+				if ctrl, ok := ins.(*callControl); ok && ctrl.sleep != nil {
+					if _, constant := ctrl.sleep.(*ssa.Const); !constant {
+						e.line("if %s<=0{goto G%d}", arg(ctrl.sleep), pc)
+					}
+				}
 				e.line("*f=frame%sSSA{PC:%d,", b.suffix, pc)
 				e.saveCaller(b, &g)
 				if g.choices != nil {
@@ -1176,8 +1181,8 @@ func (e *emitter) lower(b *body) {
 				if g.comm != nil {
 					e.parkChannel(g.comm, arg)
 				}
-				if ctrl, ok := ins.(*callControl); ok && ctrl.sleep > 0 {
-					e.parkSleep(ctrl.sleep)
+				if ctrl, ok := ins.(*callControl); ok && ctrl.sleep != nil {
+					e.parkSleep(arg(ctrl.sleep))
 				}
 				if op := b.mutex[ins]; op != nil && op.release {
 					if !e.locks.TryLocks && op.mode == readLock && e.tracksReaders(op.field) {

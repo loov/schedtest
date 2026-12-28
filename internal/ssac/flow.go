@@ -144,6 +144,11 @@ func (b *body) computeLive(iterate bool) {
 					if ctrl.Reject == "" {
 						b.live[ins] = maps.Clone(live)
 					}
+					// The duration is consumed when parking. Earlier pauses
+					// must save it, but the wake itself only needs the deadline.
+					if ctrl.sleep != nil {
+						live[ctrl.sleep] = true
+					}
 					continue
 				}
 				if _, ok := ins.(*onceEnter); ok {

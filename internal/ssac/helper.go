@@ -72,7 +72,7 @@ func (e *emitter) expand(b *body) {
 }
 
 func (p *expansion) emit(ins ssa.Instruction) {
-	if call, ok := ins.(*ssa.Call); ok && p.control(call) {
+	if call, ok := ins.(*ssa.Call); ok && p.control(call, nil) {
 		return
 	}
 	if p.sentinel(ins, nil) || p.localRecord(ins) {
@@ -680,7 +680,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			c := *x
 			copyIns = &c
 		case *ssa.Call:
-			if p.control(x) {
+			if p.control(x, subst) {
 				return
 			}
 			if builtin(x) == "len" {

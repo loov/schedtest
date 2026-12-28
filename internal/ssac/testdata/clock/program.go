@@ -42,3 +42,20 @@ func DelayedWrite(s *st.Scenario) {
 		panic("after wake")
 	})
 }
+
+func later(d time.Duration) { time.Sleep(d) }
+
+func Variable(s *st.Scenario) {
+	var n int
+	s.Go("variable", func(a *st.Actor) {
+		d := time.Duration(a.Choose("d", 4) - 1)
+		a.Step("saved")
+		later(d)
+		n++
+	})
+	s.Go("peer", func(a *st.Actor) {
+		time.Sleep(time.Duration(n + 1))
+		n++
+	})
+	s.Invariant(func() bool { return n <= 2 })
+}

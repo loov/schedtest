@@ -84,6 +84,11 @@ func TestFixedLoopBudget(t *testing.T) {
 
 func checkSharedLoop(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all int) {
 	t.Helper()
+	checkSharedGraphMerges(t, dir, fn, states, steps, runs, all, 0)
+}
+
+func checkSharedGraphMerges(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all, extra int) {
+	t.Helper()
 	src, err := sharedBoundaryMachine(fn)
 	if err != nil {
 		t.Fatal(err)
@@ -94,5 +99,5 @@ func modelSSA(cfg st.ModelConfig) (st.Machine[st.ModelState],error) {
 	return cfg.Compile(%s)
 }
 `, fn.Name())
-	checkStudyGraph(t, dir, fn, src, states, steps, runs, all, 0)
+	checkStudyGraph(t, dir, fn, src, states, steps, runs, all, extra)
 }

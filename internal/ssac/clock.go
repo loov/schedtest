@@ -1,14 +1,10 @@
 package ssac
 
-import (
-	"go/constant"
-
-	"golang.org/x/tools/go/ssa"
-)
+import "golang.org/x/tools/go/ssa"
 
 // Sleep parks at the call. A deadline makes the wake gate runnable,
 // leaving the scheduler free to advance to a later deadline first.
-func (p *expansion) sleep(call *ssa.Call) bool {
+func (p *expansion) sleep(call *ssa.Call, subst func(ssa.Value) ssa.Value) bool {
 	fn, ok := call.Call.Value.(*ssa.Function)
 	if !ok || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "time" || fn.Object() == nil || fn.Pkg.Pkg.Scope().Lookup("Sleep") != fn.Object() {
 		return false
@@ -16,25 +12,27 @@ func (p *expansion) sleep(call *ssa.Call) bool {
 	if p.end == 0 || p.e.lanes != nil {
 		fail(p.fn, call, "time.Sleep needs a fixed actor")
 	}
-	arg, ok := call.Call.Args[0].(*ssa.Const)
-	if !ok {
-		fail(p.fn, call, "time.Sleep needs a constant duration")
-	}
-	d, ok := constant.Int64Val(arg.Value)
-	if !ok {
-		fail(p.fn, call, "invalid sleep duration")
+	d := call.Call.Args[0]
+	if subst != nil {
+		d = subst(d)
 	}
 	p.e.clock = true
-	if d <= 0 {
-		p.elided[p.block]++
-		return true
+	if c, ok := d.(*ssa.Const); ok {
+		n, valid := integerValue(c)
+		if !valid {
+			fail(p.fn, call, "invalid sleep duration")
+		}
+		if n <= 0 {
+			p.elided[p.block]++
+			return true
+		}
 	}
 	p.code = append(p.code, &callControl{Instruction: call, sleep: d})
 	return true
 }
 
-func (e *emitter) parkSleep(d int64) {
-	e.line("if s.Clock.Now>st.SSALastClock-%d{s.Clock.Wake[c.Actor]=st.SSALastClock}else{s.Clock.Wake[c.Actor]=s.Clock.Now+%d}", d, d)
+func (e *emitter) parkSleep(d string) {
+	e.line("if %s>st.SSALastClock-s.Clock.Now{s.Clock.Wake[c.Actor]=st.SSALastClock}else{s.Clock.Wake[c.Actor]=s.Clock.Now+%s}", d, d)
 }
 
 func (e *emitter) clockCode() {

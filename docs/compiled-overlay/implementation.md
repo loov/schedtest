@@ -384,9 +384,11 @@ when fine-grained scheduling is disabled.
    ownership, `Gosched`, completion and deadlock. A stale handle must
    never control a later occupant. Check [actor handles](../../internal/modeltest/actor_handles_test.go),
    dynamic scripts, blocked instances and the configured slot limit.
-4. **Time and cancellation.** Fixed actors can [sleep for a constant
-   duration](../../research_clock_test.go). The snapshot tracks the clock
-   and each wake deadline. Scripts can advance to the next deadline
+4. **Time and cancellation.** Fixed actors can [sleep for a computed
+   duration](../../research_clock_test.go). A nonpositive duration
+   continues in the same step. A paused actor keeps its wake deadline,
+   so sleeps that started at different times can share a state.
+   Scripts can advance to the next deadline
    while earlier wakes remain runnable. Clock moves and timed actors
    conservatively conflict with all other actions. Add pending events,
    simultaneous expirations, timer channels, stop/reset races, callback
@@ -426,7 +428,7 @@ when fine-grained scheduling is disabled.
    profiles. Preserve callback cleanup and parallelism. Document that
    package initialization, `TestMain` and code outside the callback can
    run in both processes.
-2. **All nine example directories now run without generated test files.** The
+2. **All nine examples that used generated plans now run from source.** The
    [race](../../examples/race/race_test.go) and [indexed](../../examples/indexed/indexed_test.go)
    tests and benchmarks now run compiled searches without generated
    files. [Historical comparisons](../../research_baseline_test.go)
