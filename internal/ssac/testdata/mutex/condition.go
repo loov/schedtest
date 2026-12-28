@@ -300,3 +300,69 @@ func MixedGap(s *st.Scenario) {
 		c.Broadcast()
 	})
 }
+
+func LockerWait(s *st.Scenario) {
+	var mu sync.Mutex
+	c := sync.NewCond(&mu)
+	var ready bool
+	s.Go("wait", func(*st.Actor) {
+		l := c.L
+		l.Lock()
+		defer l.Unlock()
+		for !ready {
+			c.Wait()
+		}
+	})
+	s.Go("open", func(*st.Actor) {
+		c.L.Lock()
+		ready = true
+		c.Broadcast()
+		c.L.Unlock()
+	})
+}
+
+func (g *gate) throughLocker() {
+	g.ready.L.Lock()
+	defer g.ready.L.Unlock()
+	for !g.open {
+		g.ready.Wait()
+	}
+}
+
+func FieldLockerWait(s *st.Scenario) {
+	g := newGate()
+	s.Group("wait", 2, func(*st.Actor) { g.throughLocker() })
+	s.Go("open", func(*st.Actor) {
+		g.mu.Lock()
+		g.open = true
+		g.ready.Broadcast()
+		g.mu.Unlock()
+	})
+}
+
+func MixedCondLocks(s *st.Scenario) {
+	var rw sync.RWMutex
+	r, w := sync.NewCond(rw.RLocker()), sync.NewCond(&rw)
+	s.Go("reader", func(a *st.Actor) {
+		r.L.Lock()
+		a.Step("held")
+		r.L.Unlock()
+	})
+	s.Go("writer", func(*st.Actor) {
+		w.L.Lock()
+		defer w.L.Unlock()
+		r.Signal()
+	})
+}
+
+func RWWait(s *st.Scenario) {
+	var rw sync.RWMutex
+	c := sync.NewCond(&rw)
+	s.Go("wait", func(*st.Actor) { c.L.Lock(); c.Wait(); c.L.Unlock() })
+}
+
+func ReadWait(s *st.Scenario) {
+	var rw sync.RWMutex
+	c := sync.NewCond(rw.RLocker())
+	s.Go("wait", func(*st.Actor) { c.L.Lock(); c.Wait(); c.L.Unlock() })
+}

@@ -127,6 +127,14 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			p.code = append(p.code, x)
 			return
 		}
+		if c := p.handles[x.X]; c != nil && x.Op == token.MUL && condLocker(x.X) {
+			if p.end == 0 || p.e.lanes != nil {
+				fail(p.fn, x, "condition locker needs an actor without lanes")
+			}
+			p.setLocker(x, &locker{field: c.mutex, mode: c.mode})
+			p.elided[p.block]++
+			return
+		}
 		if id, ok := p.captures[x.X]; ok && x.Op == token.MUL && p.e.conditions[id] != nil {
 			p.condHandle(x, p.e.conditions[id])
 			p.elided[p.block]++
@@ -166,6 +174,13 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			return
 		}
 	case *ssa.FieldAddr:
+		// Keep the condition attached to the address of L. Only
+		// loading the immutable interface can consume this address.
+		if c := p.handles[x.X]; c != nil && condLocker(x) {
+			p.condHandle(x, c)
+			p.elided[p.block]++
+			return
+		}
 		if p.timer[timerField(x)] != nil {
 			p.elided[p.block]++
 			return
@@ -693,7 +708,8 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 				return
 			}
 			id, captured := p.captures[args[x.X]]
-			if !(captured && (p.e.conditions[id] != nil || p.e.channels[id] != nil || p.e.tables[id] != nil)) && !registerScalar(x.Type()) && !(x.Op == token.MUL && scalarRow(x.Type())) && timerLoad(x) == nil && afterCall(x) == nil && !channelTuple(x) && !signalReceive(x) && p.locals[args[x.X]] == nil {
+			lockerLoad := x.Op == token.MUL && p.handles[args[x.X]] != nil && condLocker(args[x.X])
+			if !lockerLoad && !(captured && (p.e.conditions[id] != nil || p.e.channels[id] != nil || p.e.tables[id] != nil)) && !registerScalar(x.Type()) && !(x.Op == token.MUL && scalarRow(x.Type())) && timerLoad(x) == nil && afterCall(x) == nil && !channelTuple(x) && !signalReceive(x) && p.locals[args[x.X]] == nil {
 				fail(fn, x, "unsupported helper load")
 			}
 			c := *x

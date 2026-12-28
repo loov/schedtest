@@ -11,6 +11,7 @@ import (
 // actors awaiting notification changes in the condition slot.
 type condition struct {
 	field, mutex int
+	mode         lockMode
 	site         ssa.Instruction
 }
 
@@ -71,10 +72,10 @@ func (s *setup) initCond(x *ssa.Store, c *condition) {
 		locker = call.Call.Args[0]
 	}
 	box, ok := locker.(*setupLocker)
-	if !ok || box.mode != plainLock {
+	if !ok {
 		fail(s.root, x, "need a setup mutex for the condition")
 	}
-	c.mutex = box.field
+	c.mutex, c.mode = box.field, box.mode
 }
 
 func (p *expansion) condHandle(v ssa.Value, c *condition) {
@@ -98,6 +99,9 @@ func (p *expansion) condCall(x *ssa.Call) bool {
 	op := &condOp{condition: c}
 	switch {
 	case method(x, v, "Wait"):
+		if c.mode != plainLock {
+			fail(p.fn, x, "condition wait needs a plain mutex")
+		}
 		op.kind = condWait
 	case method(x, v, "Signal"):
 		op.kind = condSignal
