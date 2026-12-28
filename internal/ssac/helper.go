@@ -156,6 +156,10 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			fail(p.fn, x, "unsupported helper tuple")
 		}
 	case *ssa.Defer:
+		if p.end != 0 && p.e.indirectRecovery(x) {
+			p.elided[p.block]++
+			return
+		}
 		if p.depth == 0 && p.end != 0 && terminalPanic(x) {
 			call := &ssa.Call{Call: x.Call}
 			fn := x.Call.StaticCallee()
@@ -374,6 +378,17 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			g.recovery = r
 		}
 	}
+	if p.end != 0 && g.recovery == nil && emptyRecovery(fn) {
+		for _, ins := range fn.Blocks[0].Instrs {
+			d, ok := ins.(*ssa.Defer)
+			if ok && p.e.discardRecovery(d) {
+				if g.recovery != nil {
+					fail(fn, d, "need one discarded recovery per helper")
+				}
+				g.recovery = &helperRecovery{discard: d}
+			}
+		}
+	}
 	var pending []*resultDefer
 	assertions, omit := p.helperLiterals(g, args)
 	var phis []*ssa.Phi
@@ -583,6 +598,12 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			copyIns = &c
 		case *ssa.Defer:
 			c := *x
+			if r := g.recovery; r != nil && r.discard == x {
+				if p.unwind == nil {
+					p.unwind = make(map[*ssa.Defer]*resultDefer)
+				}
+				p.unwind[&c] = &resultDefer{recovery: r}
+			}
 			if closure, ok := x.Call.Value.(*ssa.MakeClosure); ok && len(deferred) > 0 {
 				if r := g.recovery; r != nil && r.payload != nil && r.closure != closure {
 					fail(fn, x, "extra closure in a payload helper")

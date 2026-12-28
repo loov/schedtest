@@ -237,7 +237,7 @@ func (p *expansion) branch(call *ssa.Call, g *invocation, emit func(ssa.Instruct
 			for range landing.Preds {
 				payload.edge(nil, nil, false, -1)
 			}
-		} else if len(landing.Preds) == 0 {
+		} else if g.recovery.discard == nil && len(landing.Preds) == 0 {
 			// A panic may be the only return. expandDefers connects
 			// its edge after finding the active recovery.
 			slots = []*returnSlot{{Value: recoveryValue(true)}}

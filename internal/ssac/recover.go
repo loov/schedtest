@@ -12,6 +12,7 @@ import (
 // Each expansion gets its own destination. The recovered path supplies
 // the result to the same return slot as the ordinary return paths.
 type helperRecovery struct {
+	discard *ssa.Defer
 	payload *panicPayload
 	closure *ssa.MakeClosure
 	landing *ssa.BasicBlock
@@ -95,4 +96,37 @@ func recoveryBody(block *ssa.BasicBlock) []ssa.Instruction {
 		_, debug := ins.(*ssa.DebugRef)
 		return debug
 	})
+}
+
+// A call one level below the deferred function cannot stop its
+// caller's panic. Only elide the wrapper when neither function does
+// anything else, including observing the result of recover.
+func (e *emitter) soleCall(c *ssa.CallCommon) *ssa.Call {
+	fn, ok := c.Value.(*ssa.Function)
+	if !ok || len(c.Args) != 0 || fn.Pkg != e.root.Pkg || len(fn.FreeVars) != 0 || len(fn.Blocks) != 1 || fn.Signature.Results().Len() != 0 || e.intrinsic == nil || e.intrinsic(fn) {
+		return nil
+	}
+	body := recoveryBody(fn.Blocks[0])
+	if len(body) != 2 {
+		return nil
+	}
+	if _, ok := body[1].(*ssa.Return); !ok {
+		return nil
+	}
+	call, _ := body[0].(*ssa.Call)
+	return call
+}
+
+func (e *emitter) indirectRecovery(d *ssa.Defer) bool {
+	call := e.soleCall(&d.Call)
+	if call == nil {
+		return false
+	}
+	nested := e.soleCall(&call.Call)
+	return nested != nil && callsRecover(nested)
+}
+
+func (e *emitter) discardRecovery(d *ssa.Defer) bool {
+	call := e.soleCall(&d.Call)
+	return call != nil && callsRecover(call)
 }

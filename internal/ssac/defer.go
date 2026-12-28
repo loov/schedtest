@@ -1,7 +1,6 @@
 package ssac
 
 import (
-	"go/types"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -34,34 +33,8 @@ func terminalPanic(d *ssa.Defer) bool {
 	return run && ret
 }
 
-// A deferred function that does nothing except directly call recover
-// can turn an escaping panic into an ordinary actor return. A helper
-// would instead have to resume its caller with the recovered results.
-func (b *body) actorRecovery(d *ssa.Defer) bool {
-	if b.end == 0 || b.scope[d] != nil || d.Parent() != b.fn || !emptyRecovery(b.fn) {
-		return false
-	}
-	fn, ok := d.Call.Value.(*ssa.Function)
-	if !ok || len(d.Call.Args) != 0 || len(fn.FreeVars) != 0 || len(fn.Blocks) != 1 {
-		return false
-	}
-	called := false
-	for _, ins := range fn.Blocks[0].Instrs {
-		switch x := ins.(type) {
-		case *ssa.DebugRef:
-		case *ssa.Call:
-			f, ok := x.Call.Value.(*ssa.Builtin)
-			if called || !ok || f.Object() != types.Universe.Lookup("recover") {
-				return false
-			}
-			called = true
-		case *ssa.Return:
-			return called && len(x.Results) == 0
-		default:
-			return false
-		}
-	}
-	return false
+func (e *emitter) actorRecovery(b *body, d *ssa.Defer) bool {
+	return b.end != 0 && b.scope[d] == nil && d.Parent() == b.fn && emptyRecovery(b.fn) && e.discardRecovery(d)
 }
 
 // Expand direct defers before liveness. A deferred store can park, so
@@ -127,7 +100,7 @@ func (e *emitter) expandDefers(b *body) {
 			}
 			switch x := ins.(type) {
 			case *ssa.Defer:
-				if b.unwind[x] == nil && b.mutex[x] == nil && b.atomic[x] == nil && b.wait[x] == nil && b.builtins[x] == nil && !b.actorRecovery(x) {
+				if b.unwind[x] == nil && b.mutex[x] == nil && b.atomic[x] == nil && b.wait[x] == nil && b.builtins[x] == nil && !e.actorRecovery(b, x) {
 					if b.end != 0 && (b.scope[x] == nil || b.replacesPayload(x, stack)) {
 						exits.replacements[x] = e.replacementPanic(b, x)
 					}
@@ -203,7 +176,7 @@ func (u *deferExits) unwind(block *ssa.BasicBlock, ins ssa.Instruction, code []s
 			ins, panicking, recovered = p, true, false
 			continue
 		}
-		if b.actorRecovery(d) {
+		if u.e.actorRecovery(b, d) {
 			recovered, scope = true, nil
 			continue
 		}
@@ -254,7 +227,7 @@ func (u *deferExits) unwind(block *ssa.BasicBlock, ins ssa.Instruction, code []s
 			if returning {
 				return code, stack
 			}
-		} else {
+		} else if recovery.discard == nil {
 			slot := b.merges[recovery.landing][0]
 			slot.inputs = append(slot.inputs, recoveryValue(true))
 		}

@@ -35,6 +35,7 @@ func TestStudyPanicReplacement(t *testing.T) {
 	}{
 		{"NonterminalPanic", []string{"run", "must run first"}, 1, "0"},
 		{"ReplaceRecovery", []string{"run"}, 1, "0"},
+		{"NestedRecover", []string{"run"}, 1, "0"},
 		{"Replacement", []string{"run", "exit", "atomic.StoreInt32", "atomic.StoreInt32"}, 4, "s.W0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
