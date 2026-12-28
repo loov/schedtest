@@ -105,6 +105,9 @@ func (f *frame) registerLayout() *registerLayout {
 // this gate.
 func (p *program) saveRegisters(f *frame) int64 {
 	l := f.registerLayout()
+	if len(l.slots) == 0 {
+		return 0
+	}
 	for j, r := range l.slots {
 		f.regs[j] = f.regs[r]
 	}
@@ -131,6 +134,8 @@ func (p *program) saveRegisters(f *frame) int64 {
 		if len(p.delta) < len(data) {
 			return p.pack(p.delta...)
 		}
+	} else if slices.Equal(data, l.base) {
+		return l.baseID
 	}
 	return p.pack(data...)
 }

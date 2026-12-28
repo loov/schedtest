@@ -290,7 +290,12 @@ func (s *image) mustBeSealed() {
 // save retains only registers live across this gate. Different continuations
 // can share values, deferred calls and local storage.
 func (p *program) save(t *thread) {
-	stack := p.pack(t.stack...)
+	// Empty components of a continuation use ID zero. Unlike a Go
+	// slice, a stack or defer list has no distinct non-nil empty state.
+	var stack int64
+	if len(t.stack) != 0 {
+		stack = p.pack(t.stack...)
+	}
 	t.stack = p.values[stack]
 	// Only the actor itself can change its gate, wake time and
 	// variant count. Include them once in the saved continuation.
@@ -298,7 +303,10 @@ func (p *program) save(t *thread) {
 	for i := range t.frames {
 		f := &t.frames[i]
 		regs := p.saveRegisters(f)
-		defers := p.pack(f.defers...)
+		var defers int64
+		if len(f.defers) != 0 {
+			defers = p.pack(f.defers...)
+		}
 		f.regs = p.values[regs]
 		f.defers = p.values[defers]
 		var pending int64

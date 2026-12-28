@@ -105,6 +105,9 @@ func TestFrameKey(t *testing.T) {
 		seen[a.frameID] = name
 	}
 	check("the original", continuation())
+	if _, ok := p.tuples[""]; ok {
+		t.Fatal("interned an empty stack or defer list")
+	}
 	for f := range reflect.TypeFor[frame]().Fields() {
 		change := frames[f.Name]
 		if change == nil {

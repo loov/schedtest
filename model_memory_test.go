@@ -66,6 +66,41 @@ func TestSiblingPages(t *testing.T) {
 	}
 }
 
+func TestSmallRegisterSnapshots(t *testing.T) {
+	for n := 0; n <= 6; n++ {
+		p := &program{values: [][]int64{nil}, tuples: map[string]int64{}}
+		var live uint64
+		regs := make([]int64, n*2)
+		for i := range n {
+			live |= 1 << (2*i + 1)
+			regs[2*i+1] = int64(i + 1)
+		}
+		fn := &function{keep: make([]*registerLayout, 1), live: [][]uint64{{live}}}
+		save := func() int64 {
+			id := p.saveRegisters(&frame{function: fn, regs: slices.Clone(regs)})
+			if got := fn.keep[0].restore(p.values[id], len(regs)); !slices.Equal(got, regs) {
+				t.Fatal(n, got, regs)
+			}
+			return id
+		}
+		base := save()
+		if n == 0 && len(p.tuples) != 0 {
+			t.Fatal("interned an empty register file")
+		}
+		for i := range n {
+			regs[2*i+1] *= -1
+			if save() == base {
+				t.Fatal(n, i, "merged different registers")
+			}
+			regs[2*i+1] *= -1
+		}
+		p.scratch = nil
+		if save() != base || len(p.scratch) != 0 {
+			t.Fatal(n, "repacked unchanged registers")
+		}
+	}
+}
+
 // TestRegisterSnapshots round-trips sparse and dense changes to a gate's live
 // registers.
 func TestRegisterSnapshots(t *testing.T) {
