@@ -18,6 +18,7 @@ import (
 // analysis records the functions, globals and call targets reachable from a
 // scenario.
 type analysis struct {
+	blockBinders          blockBinders
 	depthLimit, stepLimit int
 	heapLimit             int64
 

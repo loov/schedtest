@@ -37,6 +37,18 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal te
 	if compiledCheck != nil {
 		return machine, fmt.Errorf("schedtest: RunTest supports only Check, Compile and their case variants")
 	}
+	return cfg.prepareMachine(scenario, input, nil, check, terminal, history...)
+}
+
+// A source variant can move the declaration or its containing function.
+// The builder has already matched it against the host. Use its physical
+// position in the selected file, even when a line directive is present.
+type compiledRoot struct {
+	code   blockBinders
+	offset int
+}
+
+func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoot, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine Machine[ModelState], err error) {
 	if err := checkPanicNil(); err != nil {
 		return machine, err
 	}
@@ -90,7 +102,15 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal te
 		}
 	}
 	arity := reflect.TypeOf(scenario).NumIn()
-	if strings.Contains(name, ".") {
+	if compiled != nil {
+		root = nil
+		visitScenarios(pkg, func(fn *ssa.Function) {
+			pos := pkg.Prog.Fset.PositionFor(fn.Pos(), false)
+			if pos.Filename == source && pos.Offset == compiled.offset {
+				root = fn
+			}
+		})
+	} else if strings.Contains(name, ".") {
 		root = inline(pkg, source, line, arity)
 		for file := range cfg.Overlay {
 			if root == nil || overlayPath(overlayDir, file) != source {
@@ -133,6 +153,9 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal te
 	}
 	for _, t := range history {
 		historyWidth(t)
+	}
+	if compiled != nil {
+		a.blockBinders = compiled.code
 	}
 	a.historyTypes = history
 	a.input = reflect.ValueOf(input)
@@ -357,6 +380,7 @@ type operands struct {
 // function holds the instruction stream, register assignments and suspension
 // points shared by calls to one SSA function.
 type function struct {
+	bodies   []compiledBlock
 	native   []registerBlock
 	region   registerRegion // runs every register instruction of the function
 	keep     []*registerLayout
@@ -570,11 +594,16 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 	if !p.reference {
 		// Saved continuations cache their live register layout per pc.
 		f.keep = make([]*registerLayout, len(f.code))
-		p.lower(f)
+		if p.blockBinders == nil {
+			p.lower(f)
+		}
 		p.cacheInputs(f)
-		if !p.interpret && haveBlocks.Load() {
+		if p.blockBinders == nil && !p.interpret && haveBlocks.Load() {
 			p.bindBlocks(f)
 		}
+	}
+	if p.blockBinders != nil {
+		p.blockBinders.bind(f)
 	}
 	p.funcs[fn] = f
 	p.list = append(p.list, f)

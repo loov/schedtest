@@ -54,8 +54,13 @@ func TestSentinels(t *testing.T) {
 		} else if got := m.Search(t, st.Options{}); got.Runs != 4 {
 			t.Fatal(got)
 		}
-		if _, err := cfg.Compile(useMethod); err == nil {
-			t.Fatal("unmodeled method")
+		m, err := cfg.Compile(useMethod)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := m.Resume(m.Initial, st.Choice{Label: "method"})
+		if label, _ := m.Offer(next, 0); label != "same" {
+			t.Fatal(label, m.Check(next))
 		}
 		cfg.Sentinels = cfg.Sentinels[1:]
 		if _, err := cfg.Compile(identities); err == nil {

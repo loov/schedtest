@@ -225,7 +225,7 @@ func guardRunners(t *testing.T, over map[string]string) {
 	temp := filepath.Join(t.TempDir(), "guards.go")
 	studyWrite(t, temp, []byte(`package schedtest
  type studyTrap int
- const (traprunFrames studyTrap=iota; trapstepSSA; traplookupPlan)
+ const (traprunFrames studyTrap=iota; trapstepSSA; trapvalue; traplookupPlan)
  func verifyTrap(want studyTrap,call func()){
   defer func(){if got:=recover();got!=want{panic("inactive runner guard")}}()
   call()
@@ -234,11 +234,12 @@ func guardRunners(t *testing.T, over map[string]string) {
   v:=new(Executor)
   verifyTrap(traprunFrames,func(){v.runFrames(0)})
   verifyTrap(trapstepSSA,func(){v.stepSSA(nil)})
+  verifyTrap(trapvalue,func(){v.value(nil,nil)})
   verifyTrap(traplookupPlan,func(){lookupPlan(nil)})
  }
  `))
 	over[guards] = temp
-	for name, want := range map[string][]string{"model_exec.go": {"runFrames", "stepSSA"}, "check.go": {"lookupPlan"}} {
+	for name, want := range map[string][]string{"model_exec.go": {"runFrames", "stepSSA", "value"}, "check.go": {"lookupPlan"}} {
 		path, err := filepath.Abs(name)
 		if err != nil {
 			t.Fatal(err)

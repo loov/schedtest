@@ -43,17 +43,19 @@ func TestCompiledReference(t *testing.T) {
 		if optimized.Resume(optimized.Initial, st.Choice{}) != optimized.Resume(optimized.Initial, st.Choice{}) {
 			t.Fatal("reference mode leaked into the default view")
 		}
+		shared, err := (st.ModelConfig{Mode: st.ModelReference, SharedMemory: true}).Compile(referenceChoice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := shared.Explore(st.Options{}); err != nil || !got.Complete || got.Runs != 2 {
+			t.Fatal(got, err)
+		}
 		for _, cfg := range []st.ModelConfig{
 			{Mode: 255}, {Mode: st.ModelCompare, Interpret: true},
-			{Mode: st.ModelReference, SharedMemory: true},
 			{Mode: st.ModelReference, MaxInstructions: 1},
 		} {
 			if _, err := cfg.Compile(referenceChoice); err == nil {
 				t.Fatal("ignored configuration", cfg)
-			}
-			if cfg.SharedMemory {
-				// Only referenceChoice lacks a shared variant.
-				continue
 			}
 			if _, err := st.CompileCaseWithConfig(cfg, new(int), referenceWrite); err == nil {
 				t.Fatal("ignored case configuration", cfg)

@@ -2,6 +2,7 @@ package variants
 
 import (
 	"math/bits"
+	"strings"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -56,8 +57,14 @@ func TestWords(t *testing.T) {
 				t.Fatal(shared, got)
 			}
 		}
-		if _, err := st.Compile(divide); err == nil {
-			t.Fatal("division needs fault edges")
+		m, err := st.Compile(divide)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for schedule, want := range map[string]string{"0,0": "integer divide by zero", "0,0.1": "integer overflow"} {
+			if _, err := m.Explore(st.Options{Schedule: schedule}); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatal(schedule, err)
+			}
 		}
 	})
 }

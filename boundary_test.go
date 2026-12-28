@@ -41,7 +41,7 @@ func TestRunTest(t *testing.T) {
 func TestRunTestUnsupported(t *testing.T) {
 	t.Setenv("BOUNDARY_NEGATIVE", "1")
 	out, err := testBoundary(t, "-run", "^TestUnsupported$", ".")
-	if err == nil || !strings.Contains(out, "boundary_test.go:") || !strings.Contains(out, "map with scalar keys and values") {
+	if err == nil || !strings.Contains(out, "boundary_test.go:") || !strings.Contains(out, "unsupported instruction") {
 		t.Fatal(err, out)
 	}
 }
@@ -227,5 +227,28 @@ func TestRunTestPanicNilSetting(t *testing.T) {
 	guardBoundary(t, map[string]string{})
 	if out, err := testBoundary(t, "-run", "^TestPanicNilSetting$", "."); err != nil {
 		t.Fatal(err, out)
+	}
+}
+
+// Compare every label, choice and actor across the same searches in
+// separate binaries. Trap both old dispatchers and the value evaluator.
+func TestRunTestFrames(t *testing.T) {
+	run := func(name string) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "paths")
+		t.Setenv("FRAME_PATHS", path)
+		if out, err := testBoundary(t, "-run", "^TestFrame"+name+"$", "."); err != nil {
+			t.Fatal(err, out)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	want := run("Reference")
+	guardBoundary(t, map[string]string{})
+	if got := run("Compiled"); got != want {
+		t.Fatalf("compiled schedules differ (%d bytes, want %d)", len(got), len(want))
 	}
 }

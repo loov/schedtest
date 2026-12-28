@@ -86,8 +86,8 @@ func TestVariants(t *testing.T) {
 		if _, err := cfg.Compile(setup); err == nil || !strings.Contains(err.Error(), "undeclared source variant") {
 			t.Fatal(err)
 		}
-		if _, err := replace(three).Compile(indirect); err == nil || !strings.Contains(err.Error(), "direct call") {
-			t.Fatal(err)
+		if got := replace(three).Check(t, indirect, st.Options{}); !got.Complete || got.Runs != 3 {
+			t.Fatal(got)
 		}
 	})
 }
@@ -111,8 +111,8 @@ func TestReplacements(t *testing.T) {
 		if got := m.Search(t, st.Options{}); got.Runs != 5 {
 			t.Fatal(got)
 		}
-		if _, err := st.Compile(rescued); err == nil {
-			t.Fatal("default unexpectedly compiled")
+		if got := st.Check(t, rescued, st.Options{}); !got.Complete || got.Runs != 1 {
+			t.Fatal(got)
 		}
 		if got := rescue.Check(t, rescued, st.Options{}); got.Runs != 3 {
 			t.Fatal(got)

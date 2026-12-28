@@ -51,7 +51,11 @@ func TestControls(t *testing.T) {
 	redirect := st.ModelConfig{Replace: map[string]string{"variants.delay": st.Replacement(resume)}, Reject: []string{"variants.resume"}}
 	bad := st.ModelConfig{Reject: []string{"os.Getenv"}}
 	st.RunTestWithVariants(t, []st.ModelConfig{cfg, redirect, bad}, func(t *testing.T) {
-		if _, err := bad.Compile(useResult); err == nil || !strings.Contains(err.Error(), "result of rejected call") || !strings.Contains(err.Error(), "control_test.go:") {
+		denied, err := bad.Compile(useResult)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := denied.Explore(st.Options{}); err == nil || !strings.Contains(err.Error(), "unexpected call to os.Getenv") || !strings.Contains(err.Error(), "control_test.go:") {
 			t.Fatal(err)
 		}
 		m, err := redirect.Compile(mixed)

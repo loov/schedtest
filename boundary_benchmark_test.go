@@ -54,7 +54,7 @@ func TestRunBenchmarkResult(t *testing.T) {
 		{"cleanup", "benchmark cleanup failed"},
 		{"incomplete", "compiled benchmark BenchmarkResult failed"},
 		{"skip", "intentional benchmark skip"},
-		{"scenario", "map with scalar keys and values"},
+		{"scenario", "unsupported instruction"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			t.Setenv("BOUNDARY_MASK", tc.mode)

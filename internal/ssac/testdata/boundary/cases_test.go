@@ -79,12 +79,15 @@ func TestCaseRejections(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "cases_test.go:") {
 			t.Fatal(err)
 		}
-		_, err = st.CompileCase(1, func(s *st.Scenario, n int) {
+		m, err := st.CompileCase(1, func(s *st.Scenario, n int) {
 			s.Group("size", n, func(*st.Actor) {})
 			s.Go("after", func(*st.Actor) {})
 		})
-		if err == nil || !strings.Contains(err.Error(), "cases_test.go:") {
-			t.Fatal(err)
+		if err != nil || m.Actors != 2 {
+			t.Fatal(m.Actors, err)
+		}
+		if got, err := m.Explore(st.Options{}); err != nil || !got.Complete {
+			t.Fatal(got, err)
 		}
 		if _, err := st.CompileCaseWithConfig(st.ModelConfig{Interpret: true}, 2, variable); err == nil {
 			t.Fatal("ignored config")
@@ -201,16 +204,23 @@ func TestCasePointerErrors(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "nil case input") {
 			t.Fatal(err)
 		}
-		_, err = st.CompileCase(new(valueCase), func(s *st.Scenario, x *valueCase) {
+		m, err := st.CompileCase(new(valueCase), func(s *st.Scenario, x *valueCase) {
 			s.Go("reassign", func(*st.Actor) { x = nil })
+			s.Invariant(func() bool { return x == nil || x.delta == 0 })
 		})
-		if err == nil || !strings.Contains(err.Error(), "cases_test.go:") {
+		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = st.CompileCase(new(guardedCase), func(s *st.Scenario, x *guardedCase) {
+		if got, err := m.Explore(st.Options{}); err != nil || !got.Complete {
+			t.Fatal(got, err)
+		}
+		m, err = st.CompileCase(new(guardedCase), func(s *st.Scenario, x *guardedCase) {
 			s.Go("guard", func(*st.Actor) { x.n++ })
 		})
-		if err == nil || !strings.Contains(err.Error(), "cases_test.go:") {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Explore(st.Options{}); err == nil || !strings.Contains(err.Error(), "invariant changed shared state") {
 			t.Fatal(err)
 		}
 	})

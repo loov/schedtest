@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/format"
@@ -236,6 +237,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		files[filepath.Join(meta.Dir, name)] = path
 		return nil
 	}
+	shapes := frameShapes{}
 	for _, fn := range roots {
 		pos := pkg.Prog.Fset.Position(fn.Pos())
 		if !pos.IsValid() {
@@ -245,7 +247,10 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		var native nativeProjection
 		var src []byte
 		var err error
-		register, shared, reject := "RegisterSSA", "RegisterSharedSSA", "RejectSSA"
+		reject := func(shared bool, err error) []byte {
+			return []byte(fmt.Sprintf("\nfunc init(){st.RejectSSA(%q,%q,%d,%q,%t,%t)}\n", id, file, pos.Line, err.Error(), shared, errors.As(err, new(Limitation))))
+		}
+		register, shared := "RegisterSSA", "RegisterSharedSSA"
 		if len(fn.Params) == 2 {
 			register, shared = "RegisterCaseSSA", "RegisterSharedCaseSSA"
 		}
@@ -260,14 +265,42 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 				continue
 			}
 			native.Reject = fmt.Sprintf("%s:%d: native projection does not support source variants", file, pos.Line)
-			if variant.config.SharedMemory {
-				reject = "RejectSharedSSA"
-			}
 		} else {
 			src, err = boundaryMachine(fn, frames[fn], &native)
 		}
+		// A failed layout proof can still use managed storage and calls.
+		// Explicit frame experiments must report their own lowering errors.
+		general := func(shared bool) ([]byte, error) {
+			offset, err := shapes.add(fn, variant, shared)
+			if err != nil {
+				return nil, err
+			}
+			return []byte(fmt.Sprintf("\nfunc init(){st.RegisterSSAFrames(%q,%q,%d,%d,%t,%t)}\n", id, file, pos.Line, offset, len(fn.Params) == 2, shared)), nil
+		}
+		if err != nil && frames[fn] == nil {
+			memory := variant != nil && variant.config.SharedMemory
+			registration, why := general(memory)
+			if why == nil {
+				src = []byte(fmt.Sprintf("package %s\nimport st %q\n", pkg.Pkg.Name(), "github.com/loov/schedtest"))
+				src = append(src, registration...)
+				if variant == nil {
+					registration, why = general(true)
+					if why != nil {
+						src = append(src, reject(true, why)...)
+					} else {
+						src = append(src, registration...)
+					}
+				}
+				if err := write(src); err != nil {
+					return err
+				}
+				continue
+			}
+			err = why
+		}
 		if err != nil {
-			src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.%s(%q,%q,%d,%q)}\n", pkg.Pkg.Name(), "github.com/loov/schedtest", reject, id, file, pos.Line, err.Error()))
+			src = []byte(fmt.Sprintf("package %s\nimport st %q\n", pkg.Pkg.Name(), "github.com/loov/schedtest"))
+			src = append(src, reject(variant != nil && variant.config.SharedMemory, err)...)
 		} else if variant != nil && variant.config.SharedMemory {
 			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,machineSSA)}\n", shared, id, file, pos.Line)
 		} else {
@@ -289,7 +322,11 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 			if variant == nil && frames[fn] == nil {
 				memory, err := sharedBoundaryMachine(fn)
 				if err != nil {
-					src = fmt.Appendf(src, "\nfunc init(){st.RejectSharedSSA(%q,%q,%d,%q)}\n", id, file, pos.Line, err.Error())
+					if registration, why := general(true); why == nil {
+						src = append(src, registration...)
+					} else {
+						src = append(src, reject(true, why)...)
+					}
 				} else if bytes.Equal(ordinary, memory) {
 					src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,machineSSA)}\n", shared, id, file, pos.Line)
 				} else {
@@ -304,6 +341,9 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 			return err
 		}
 	}
+	if len(shapes) > 0 {
+		return write(shapes.source(pkg.Pkg.Name()))
+	}
 	return nil
 }
 
@@ -312,7 +352,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 func recoverFixed(fn *ssa.Function, err *error) {
 	if v := recover(); v != nil {
 		if l, ok := v.(limitation); ok {
-			*err = fmt.Errorf("%s: %s", fn, l)
+			*err = fmt.Errorf("%s: %w", fn, Limitation(l))
 			return
 		}
 		panic(v)

@@ -36,11 +36,14 @@ func TestCaseSetupValues(t *testing.T) {
 				t.Fatal(n, want, got)
 			}
 		}
-		_, err := st.CompileCase(1, func(s *st.Scenario, n int) {
+		divide := func(s *st.Scenario, n int) {
 			width := 9 / n
 			s.Go("dynamic divisor", func(a *st.Actor) { a.Choose("n", width) })
-		})
-		if err == nil || !strings.Contains(err.Error(), "setup_test.go:") {
+		}
+		if got := st.CheckCase(t, 1, divide, st.Options{}); got.Runs != 9 || !got.Complete {
+			t.Fatal(got)
+		}
+		if _, err := st.CompileCase(0, divide); err == nil || !strings.Contains(err.Error(), "divide by zero") {
 			t.Fatal(err)
 		}
 	})
@@ -98,9 +101,9 @@ func TestCaseSetupBranches(t *testing.T) {
 	})
 }
 
-func TestCaseSetupRefusals(t *testing.T) {
+func TestCaseDynamicSetup(t *testing.T) {
 	st.RunTest(t, func(t *testing.T) {
-		for _, setup := range []func(*st.Scenario, int){
+		for i, setup := range []func(*st.Scenario, int){
 			func(s *st.Scenario, n int) {
 				if n > 0 {
 					s.Go("extra", func(*st.Actor) {})
@@ -122,8 +125,22 @@ func TestCaseSetupRefusals(t *testing.T) {
 				s.Go("write", func(*st.Actor) { *p++ })
 			},
 		} {
-			if _, err := st.CompileCase(0, setup); err == nil || !strings.Contains(err.Error(), "setup_test.go:") {
-				t.Fatal(err)
+			for _, n := range []int{0, 2} {
+				m, err := st.CompileCase(n, setup)
+				if err != nil {
+					t.Fatal(err)
+				}
+				actors, runs := 1, 1
+				if i == 0 && n > 0 {
+					actors, runs = 2, 2
+				}
+				if i == 1 {
+					runs += n
+				}
+				got, err := m.Explore(st.Options{Exhaustive: true})
+				if m.Actors != actors || err != nil || !got.Complete || got.Runs != runs {
+					t.Fatal(i, n, m.Actors, got, err)
+				}
 			}
 		}
 	})

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -137,4 +138,79 @@ func studyAnalysis(fn *ssa.Function) (result analysis, err error) {
 		}
 	}()
 	return analyze(fn, ModelConfig{})
+}
+
+// TestStudyFrameCoverage uses the same source population as the two
+// fixed surveys. Compile the union of all blocks in one guarded binary.
+// This measures lowering and Go compilation, not execution agreement.
+func TestStudyFrameCoverage(t *testing.T) {
+	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
+		t.Skip("set SCHEDTEST_STUDY_PACKAGE to compile all frame shapes")
+	}
+	dirs, err := filepath.Glob("examples/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shapes := frameShapes{}
+	var total, analyzed [2]int
+	for _, dir := range append(dirs, "internal/modeltest") {
+		info, err := os.Stat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.IsDir() {
+			continue
+		}
+		pkg := studyPackage(t, dir)
+		programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
+		visitScenarios(pkg, func(fn *ssa.Function) {
+			if len(fn.Params) > 2 || fn.Signature.Variadic() || fn.Signature.Results().Len() != 0 || fn.TypeParams().Len() != 0 || len(fn.FreeVars) != 0 {
+				return
+			}
+			i := len(fn.Params) - 1
+			total[i]++
+			a, err := studyAnalysis(fn)
+			if err != nil {
+				return
+			}
+			// The reference compiler can still refuse ambiguous evaluation
+			// order after analysis. Require the same typed limitation.
+			if err := studyOperandOrder(fn, a); err != nil {
+				_, got := shapes.add(fn, nil, false)
+				if !errors.As(got, new(Limitation)) {
+					t.Errorf("%s: want operand order limitation, got %v", fn, got)
+				}
+				t.Log(err)
+				return
+			}
+			analyzed[i]++
+			for _, shared := range []bool{false, true} {
+				if _, err := shapes.add(fn, nil, shared); err != nil {
+					t.Errorf("%s shared=%t: %v", fn, shared, err)
+				}
+			}
+		})
+		programScopes.Delete(pkg.Prog)
+	}
+	t.Logf("eligible %d/%d ordinary and %d/%d two-parameter setups, %d distinct blocks", analyzed[0], total[0], analyzed[1], total[1], len(shapes))
+	const dir = "internal/modeltest"
+	b := gosource.Build{Context: t.Context()}
+	meta, err := b.List(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	file := filepath.Join(tmp, "frames.go")
+	studyWrite(t, file, shapes.source(meta.Name))
+	if _, err := guardedPackageBinary(t, b, meta, tmp, map[string]string{filepath.Join(meta.Dir, "zz_schedtest_frames_test.go"): file}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func studyOperandOrder(root *ssa.Function, a analysis) (err error) {
+	defer recoverFixed(root, &err)
+	for _, fn := range a.functions {
+		orderOperands(fn)
+	}
+	return nil
 }

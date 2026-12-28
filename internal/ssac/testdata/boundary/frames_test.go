@@ -1,0 +1,71 @@
+package boundary
+
+import (
+	"encoding/json"
+	"os"
+	"slices"
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+func sum[T ~int](xs []T, visit func(T) T) T {
+	if len(xs) == 0 {
+		return 0
+	}
+	return visit(xs[0]) + sum(xs[1:], visit)
+}
+
+// Each recursive call suspends with a live closure. The spawned child
+// keeps an alias to the same map entry after its parent has parked.
+func frameSetup(s *st.Scenario) {
+	m := make(map[int][]int)
+	s.Go("parent", func(a *st.Actor) {
+		n := a.Choose("delta", 2)
+		m[1] = []int{1, n}
+		ch := make(chan int)
+		add := func(x int) int { a.Step("visit"); return x + n }
+		total := sum(m[1], add)
+		go func(xs []int) { xs[0]++; ch <- xs[0] }(m[1])
+		if <-ch != 2 || m[1][0] != 2 || total != 1+3*n {
+			panic("lost frame")
+		}
+	})
+}
+
+func framePaths(t *testing.T) {
+	if os.Getenv("FRAME_PATHS") == "" {
+		t.Skip("run through TestRunTestFrames")
+	}
+	var paths [][]st.Choice
+	for _, shared := range []bool{false, true} {
+		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+			cfg := st.ModelConfig{Mode: mode, SharedMemory: shared}
+			m, err := cfg.Compile(frameSetup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := m.Explore(st.Options{Exhaustive: true, Trace: func(path []st.Choice) { paths = append(paths, slices.Clone(path)) }})
+			if err != nil || !got.Complete || got.Runs < 2 {
+				t.Fatal(got, err)
+			}
+			if mode == st.ModelOptimized {
+				for _, r := range []st.Reduction{st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR, st.ReductionEntry} {
+					if _, err := m.Explore(st.Options{Reduction: r, Verify: true}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		}
+	}
+	data, err := json.Marshal(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("FRAME_PATHS"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFrameReference(t *testing.T) { framePaths(t) }
+func TestFrameCompiled(t *testing.T)  { st.RunTest(t, framePaths) }

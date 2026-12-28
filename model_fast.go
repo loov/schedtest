@@ -112,7 +112,7 @@ func (p *program) cacheInputs(f *function) {
 	var buf [8]*ssa.Value
 	var inputs [len(buf)]registerInput
 	for pc, ins := range f.code {
-		if f.fast[pc].kind != slow {
+		if f.fast != nil && f.fast[pc].kind != slow {
 			continue
 		}
 		if _, phi := ins.(*ssa.Phi); phi {

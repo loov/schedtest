@@ -3,6 +3,7 @@
 package schedtest
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -20,9 +21,9 @@ import (
 type compiledSite struct {
 	unchanged bool
 	caseInput bool
-	compile   func(ModelMode, any, *compiledCase) (Machine[ModelState], error)
+	compile   func(ModelConfig, any, *compiledCase) (Machine[ModelState], error)
 	search    func(testing.TB, Options) Stats
-	reason    string
+	reason    error
 }
 
 type compiledAddress struct {
@@ -45,14 +46,14 @@ func init() {
 		if err != nil {
 			return Machine[ModelState]{}, err
 		}
-		return site.compile(cfg.Mode, setup, input)
+		return site.compile(cfg, setup, input)
 	}
 }
 
 func RegisterSSA[S comparable](variant, file string, line int, build func() Machine[S], plan SSANativeProjection) {
 	compiledSites.add(variant, file, line, compiledSite{
-		compile: func(mode ModelMode, setup any, _ *compiledCase) (Machine[ModelState], error) {
-			m, err := compiledView(build(), mode, command.Model)
+		compile: func(cfg ModelConfig, setup any, _ *compiledCase) (Machine[ModelState], error) {
+			m, err := compiledView(build(), cfg.Mode, command.Model)
 			if err != nil {
 				return m, err
 			}
@@ -77,8 +78,8 @@ func RegisterSSA[S comparable](variant, file string, line int, build func() Mach
 
 func RegisterSharedSSA[S comparable](variant, file string, line int, build func() Machine[S]) {
 	sharedSites.add(variant, file, line, compiledSite{
-		compile: func(mode ModelMode, setup any, _ *compiledCase) (Machine[ModelState], error) {
-			m, err := compiledView(build(), mode, command.SharedMemory)
+		compile: func(cfg ModelConfig, setup any, _ *compiledCase) (Machine[ModelState], error) {
+			m, err := compiledView(build(), cfg.Mode, command.SharedMemory)
 			if err != nil {
 				return m, err
 			}
@@ -88,10 +89,6 @@ func RegisterSharedSSA[S comparable](variant, file string, line int, build func(
 			return m, nil
 		},
 	})
-}
-
-func RejectSharedSSA(variant, file string, line int, reason string) {
-	sharedSites.add(variant, file, line, compiledSite{reason: reason})
 }
 
 // RegisterCaseSSA binds each input to a fresh initial state. Only the
@@ -110,7 +107,7 @@ func sharedProjection(file string, line int) SSANativeProjection {
 
 func caseSite[C any, S comparable](file string, line int, build func(C) (Machine[S], error), plan SSANativeProjection, steps command.Scheduling) compiledSite {
 	return compiledSite{caseInput: true,
-		compile: func(mode ModelMode, _ any, input *compiledCase) (Machine[ModelState], error) {
+		compile: func(cfg ModelConfig, _ any, input *compiledCase) (Machine[ModelState], error) {
 			x, ok := caseArgument[C](input)
 			if !ok {
 				return Machine[ModelState]{}, fmt.Errorf("schedtest: %s:%d: incompatible case input", file, line)
@@ -122,7 +119,7 @@ func caseSite[C any, S comparable](file string, line int, build func(C) (Machine
 			if err != nil {
 				return Machine[ModelState]{}, err
 			}
-			view, err := compiledView(m, mode, steps)
+			view, err := compiledView(m, cfg.Mode, steps)
 			if err != nil {
 				return view, err
 			}
@@ -173,8 +170,16 @@ func RegisterUnchangedSSA(variant, file string, line int) {
 	compiledSites.add(variant, file, line, compiledSite{unchanged: true})
 }
 
-func RejectSSA(variant, file string, line int, reason string) {
-	compiledSites.add(variant, file, line, compiledSite{reason: reason})
+func RejectSSA(variant, file string, line int, reason string, shared, limited bool) {
+	sites := compiledSites
+	if shared {
+		sites = sharedSites
+	}
+	err := errors.New(reason)
+	if limited {
+		err = Limitation(reason)
+	}
+	sites.add(variant, file, line, compiledSite{reason: err})
 }
 
 func (r compiledRegistry) add(variant, file string, line int, s compiledSite) {
@@ -183,7 +188,7 @@ func (r compiledRegistry) add(variant, file string, line int, s compiledSite) {
 	for _, source := range []string{file, filepath.Join(startDir, filepath.Base(file))} {
 		key := compiledAddress{variant, literalSite{source, line, 1}}
 		if _, duplicate := r[key]; duplicate {
-			s = compiledSite{reason: "put each scenario on its own line"}
+			s = compiledSite{reason: errors.New("put each scenario on its own line")}
 		}
 		r[key] = s
 	}
@@ -194,6 +199,9 @@ func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	site, err := lookupCompiled(setup, false, "")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if site.search == nil {
+		return ModelConfig{}.Check(t, setup, opts)
 	}
 	t.Log("schedtest: compiled SSA runner")
 	return site.search(t, opts)
@@ -226,7 +234,7 @@ func lookupCompiled(setup any, shared bool, variant string) (compiledSite, error
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: no compiled scenario", file, line)
 	}
 	if site.compile == nil {
-		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: %s", file, line, site.reason)
+		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: %w", file, line, site.reason)
 	}
 	if site.caseInput != (v.Type().NumIn() == 2) {
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: incompatible compiled scenario", file, line)
@@ -239,7 +247,7 @@ func lookupCompiled(setup any, shared bool, variant string) (compiledSite, error
 			return compiledSite{}, fmt.Errorf("schedtest: %s:%d: no SharedMemory variant", file, line)
 		}
 		if site.compile == nil {
-			return compiledSite{}, fmt.Errorf("schedtest: %s:%d: SharedMemory: %s", file, line, site.reason)
+			return compiledSite{}, fmt.Errorf("schedtest: %s:%d: SharedMemory: %w", file, line, site.reason)
 		}
 	}
 	return site, nil

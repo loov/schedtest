@@ -68,8 +68,7 @@ func scalarMap(s *st.Scenario) {
 }
 
 func unsupported(s *st.Scenario) {
-	m := make(map[int][]int)
-	s.Go("map", func(*st.Actor) { m[1] = []int{1} })
+	s.Go("builtin", func(*st.Actor) { go println("unsupported") })
 }
 
 func TestUnsupported(t *testing.T) {
