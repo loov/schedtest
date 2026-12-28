@@ -1,7 +1,7 @@
 # Implementation plan for one compiled SSA backend
 
-**The compiled backend builds [225 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
-and 22 case setups at `5692bef7`.** The [guarded package](boundary.md#progress-coverage-and-scripts)
+**The compiled backend builds [235 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
+and 22 case setups at `11a74648`.** The [guarded package](boundary.md#progress-coverage-and-scripts)
 passes 128 selections with both legacy runners disabled. The
 [selectcase example](../../examples/selectcase/selectcase_test.go)
 runs through `RunTest` without a generated plan. Its three channel

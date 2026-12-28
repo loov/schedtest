@@ -340,21 +340,24 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**225 of 1,011** setups at `5692bef7` that passed default model analysis on linux/amd64.
+**235 of 1,011** setups at `11a74648` that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 28 | 28 | 24 |
-| internal/modeltest | 1,110 | 983 | 201 |
+| internal/modeltest | 1,110 | 983 | 211 |
 
 Before the example migrations the survey built 209 of 997 analyzed
 setups. The example population grew by 14 and its build count rose
-from 9 to 24. The 1,110 ordinary setups in `internal/modeltest`
-yielded one additional build. The [guarded package run](boundary.md#progress-coverage-and-scripts)
-matched all 122 expected results, including 39 violations, 13
-rejections and one model limit.
+from 9 to 24. At `5692bef7` the total was 225. The latest run kept
+every previous success and added ten setups in `internal/modeltest`.
+These include a [clock at actor entry](../../internal/modeltest/entry_test.go),
+[duration arithmetic](../../internal/modeltest/time_test.go) and a
+[timer channel held across a step](../../internal/modeltest/timer_gc_test.go).
+The [guarded package run](boundary.md#progress-coverage-and-scripts)
+checks actual outcomes separately.
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -594,7 +597,7 @@ SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
 ### How many setups with inputs can compile?
 
 The [case input survey](../../research_coverage_test.go)
-found 174 closed, nonvariadic two-parameter setups at `5692bef7`
+found 174 closed, nonvariadic two-parameter setups at `11a74648`
 on linux/amd64. Of the 169 that passed default analysis, **22 built with
 fixed storage**. The earlier survey found 173 setups with 21 builds
 in `internal/modeltest`. The [indexed example](../../examples/indexed/indexed_sched_test.go)
