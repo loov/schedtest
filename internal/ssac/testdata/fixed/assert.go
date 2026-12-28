@@ -1,6 +1,9 @@
 package fixed
 
-import st "github.com/loov/schedtest"
+import (
+	st "github.com/loov/schedtest"
+	"time"
+)
 
 // Assert has a successful branch and failures both before and after a
 // pause. An assertion wins over an invariant that fails in the same step.
@@ -103,4 +106,29 @@ func HelperPointerArg(s *st.Scenario) {
 func assertPointer(a *st.Actor) {
 	var n int
 	a.Fatal(&n)
+}
+
+type code int8
+
+func (code) String() string { panic("assertion invoked String") }
+func failNumber[T ~int8](a *st.Actor, n T) {
+	a.Fatalf("%T %v %d %t", n, n, n, a.Step("saved"))
+}
+func NamedAssertion(s *st.Scenario) {
+	s.Go("number", func(a *st.Actor) { failNumber(a, code(a.Choose("pick", 2)-1)) })
+}
+func DurationAssertion(s *st.Scenario) {
+	s.Go("elapsed", func(a *st.Actor) {
+		before := time.Now()
+		time.Sleep(3)
+		d := time.Since(before)
+		a.Fatalf("%T %v %d", d, d, d)
+	})
+}
+
+type assertError int
+
+func (assertError) Error() string { return "bad" }
+func NamedError(s *st.Scenario) {
+	s.Go("error", func(a *st.Actor) { a.Fatal(assertError(2)) })
 }

@@ -107,9 +107,15 @@ func (e *emitter) formatArgs(b *body, call *ssa.Call, sprintf bool) ([]ssa.Value
 		}
 		x := box.X
 		c, literal := x.(*ssa.Const)
-		if !scalar(x.Type()) {
+		if !sprintf {
+			// The model unboxes assertion arguments at their basic
+			// width. Error values have separate formatting rules.
+			if !registerScalar(x.Type()) || types.Implements(x.Type(), types.Universe.Lookup("error").Type().Underlying().(*types.Interface)) {
+				reject()
+			}
+		} else if !scalar(x.Type()) {
 			t, ok := x.Type().(*types.Named)
-			if !sprintf || !literal || !ok {
+			if !literal || !ok {
 				reject()
 			}
 			switch {

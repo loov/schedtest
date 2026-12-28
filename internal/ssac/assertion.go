@@ -208,8 +208,8 @@ func (e *emitter) emitAssertion(b *body, call *ssa.Call, a *assertion, arg func(
 	prefix := AssertionPrefix(call.Parent(), call.Pos())
 	var args []string
 	for _, v := range a.args {
-		// Preserve the concrete type when a constant becomes an interface.
-		args = append(args, fmt.Sprintf("%s(%s)", v.Type(), arg(v)))
+		// Recreate the basic value boxed by the model.
+		args = append(args, fmt.Sprintf("%s(%s)", v.Type().Underlying(), arg(v)))
 	}
 	if a.format != nil {
 		e.line("s.Failure=st.Violation(%q+fmt.Sprintf(%s,[]any{%s}...))", prefix, arg(a.format), strings.Join(args, ","))
