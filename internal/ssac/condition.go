@@ -19,6 +19,7 @@ type condKind uint8
 
 const (
 	condWait condKind = iota
+	condEntry
 	condPark
 	condSignal
 	condBroadcast
@@ -117,6 +118,13 @@ func (p *expansion) condCall(x *ssa.Call) bool {
 	}
 	if p.cond == nil {
 		p.cond = map[ssa.Instruction]*condOp{}
+	}
+	if op.kind == condWait && p.e.sharedMemory {
+		// Reading a shared receiver may require a gap before joining
+		// the wait list. A signal in this interval must still be lost.
+		entry := *x
+		p.cond[&entry] = &condOp{condition: c, kind: condEntry}
+		p.code = append(p.code, &entry)
 	}
 	if op.kind == condWait && c.mode != plainLock {
 		// A boxed Locker wakes from Cond.Wait before calling Lock.
@@ -232,6 +240,12 @@ func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
 	}
 	if op := b.cond[ins]; op != nil {
 		switch op.kind {
+		case condEntry:
+			if state == unknownStep {
+				fail(b.fn, ins, "ambiguous scheduling gap before wait")
+			}
+			op.gap = state == actedStep
+			return quietStep
 		case condWait, condPark:
 			if state != quietStep {
 				fail(b.fn, ins, "condition wait may need a preceding scheduling gap")
@@ -268,7 +282,7 @@ func (op *condOp) parks() bool {
 }
 
 func (e *emitter) offerCond(b *body, g gate, op *condOp) {
-	if op.kind == condBroadcast {
+	if op.kind == condEntry || op.kind == condBroadcast {
 		e.line("case %d:return %q,1", g.pc, g.label)
 	} else if op.kind == condSignal {
 		e.line("case %d:n:=0;for _,waiting:=range s.W%d {if waiting{n++}};return %q,max(1,n)", g.pc, op.field, g.label)

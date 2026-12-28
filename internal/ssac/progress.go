@@ -44,7 +44,7 @@ func (s *setup) registration(x *ssa.Call, v ssa.Value) *body {
 				_, param := target.(*ssa.Parameter)
 				_, locker := target.(*setupLocker)
 				_, callback := target.(*ssa.MakeClosure)
-				if e.sharedMemory && (param || locker || callback) {
+				if e.sharedMemory && (param || locker || callback || s.records[target] != nil) {
 					b.staticCell(fn, x, b.fn.FreeVars[i], v)
 				}
 				continue
@@ -68,7 +68,7 @@ func (s *setup) registration(x *ssa.Call, v ssa.Value) *body {
 				fail(fn, x, "capture is not a setup allocation")
 			}
 			b.captures[b.fn.FreeVars[i]] = id
-			if e.sharedMemory && (e.tables[id] != nil || e.channels[id] != nil) {
+			if e.sharedMemory && (e.tables[id] != nil || e.channels[id] != nil || e.conditions[id] != nil) {
 				b.staticCell(fn, x, b.fn.FreeVars[i], v)
 			}
 		}

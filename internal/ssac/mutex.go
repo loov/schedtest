@@ -340,9 +340,6 @@ func (e *emitter) checkLocks(b *body) {
 	released := map[*ssa.BasicBlock]map[int]bool{}
 	entry := map[*ssa.BasicBlock]map[int]int{}
 	spent := map[*ssa.BasicBlock]map[int]bool{}
-	if len(b.cond) > 0 {
-		b.planNotifications()
-	}
 	for _, block := range b.blocks {
 		held := map[int]int{}
 		if len(e.initialLocks) != 0 {

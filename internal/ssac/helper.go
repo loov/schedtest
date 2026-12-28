@@ -132,12 +132,24 @@ func (p *expansion) emit(ins ssa.Instruction) {
 				fail(p.fn, x, "condition locker needs an actor without lanes")
 			}
 			p.setLocker(x, &locker{field: c.mutex, mode: c.mode})
-			p.elided[p.block]++
+			if p.e.sharedMemory {
+				if p.lockerReads == nil {
+					p.lockerReads = map[ssa.Value]*condition{}
+				}
+				p.lockerReads[x.X] = c
+				p.code = append(p.code, x)
+			} else {
+				p.elided[p.block]++
+			}
 			return
 		}
 		if id, ok := p.captures[x.X]; ok && x.Op == token.MUL && p.e.conditions[id] != nil {
 			p.condHandle(x, p.e.conditions[id])
-			p.elided[p.block]++
+			if p.e.sharedMemory && p.end != 0 {
+				p.code = append(p.code, x)
+			} else {
+				p.elided[p.block]++
+			}
 			return
 		}
 		// The captured binding is constant. Keep the read of

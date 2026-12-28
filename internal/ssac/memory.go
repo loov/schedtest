@@ -92,7 +92,7 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 				if x.Op == token.ARROW {
 					continue
 				}
-				if b.staticCells[x.X] != nil && x.Op == token.MUL {
+				if (b.staticCells[x.X] != nil || condLocker(x.X)) && x.Op == token.MUL {
 					continue
 				}
 				if _, ok := x.Type().Underlying().(*types.Map); ok && x.Op == token.MUL {
@@ -199,8 +199,11 @@ func (e *emitter) planMemory() {
 		}
 		t := e.types[id]
 		array, backing := t.(*types.Array)
-		if !e.sharedStorage(v) || !(scalar(t) || atomicScalar(t) != nil || e.channels[id] != nil || isTime(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t) || isRWMutex(t)) {
-			fail(e.root, nil, "SharedMemory needs captured scalar storage, a fixed channel, atomic, Mutex, RWMutex or WaitGroup")
+		if e.conditions[id] != nil && condLocker(v) {
+			continue
+		}
+		if !e.sharedStorage(v) || !(scalar(t) || e.conditions[id] != nil || atomicScalar(t) != nil || e.channels[id] != nil || isTime(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t) || isRWMutex(t)) {
+			fail(e.root, nil, "SharedMemory needs captured scalar storage, a fixed channel, atomic, Mutex, RWMutex, Cond or WaitGroup")
 		}
 	}
 	words := map[memoryWord]int64{}
@@ -238,7 +241,7 @@ func (e *emitter) planMemory() {
 				}
 				addr = x.Addr
 			case *ssa.Call, *ssa.Defer:
-				if b.atomic[ins] != nil || b.builtins[ins] != nil || b.assertions[ins] != nil || b.timer[ins] != nil || b.tables[ins] != nil || b.mutex[ins] != nil || b.wait[ins] != nil {
+				if b.cond[ins] != nil || b.atomic[ins] != nil || b.builtins[ins] != nil || b.assertions[ins] != nil || b.timer[ins] != nil || b.tables[ins] != nil || b.mutex[ins] != nil || b.wait[ins] != nil {
 					continue
 				}
 				if c, ok := ins.(*ssa.Call); ok && (b.results[c] != nil || b.clockOps[c] != noClockOp || b.leaves[c] != "" || b.index[c] || b.actorMethod(c, "Step") || b.actorMethod(c, "Choose")) {
@@ -266,7 +269,7 @@ func (e *emitter) planMemory() {
 				words[word] = next
 				next++
 			}
-			b.memory[ins] = memoryAccess{base: words[word], static: word.cell != nil}
+			b.memory[ins] = memoryAccess{base: words[word], static: word.cell != nil || word.locker != nil}
 		}
 	}
 	if !accessed {
@@ -278,6 +281,7 @@ func (e *emitter) planMemory() {
 // identity, but use the absolute array offset for an element even when
 // the actor loaded a different descriptor or passed it to a helper.
 type memoryWord struct {
+	locker *condition
 	header *viewCell
 	cell   *ssa.Alloc
 	field  int
@@ -294,6 +298,10 @@ type memoryAccess struct {
 }
 
 func (e *emitter) memoryAddress(b *body, addr ssa.Value) (memoryWord, bool) {
+	// The captured pointer and its immutable L field are distinct reads.
+	if c := b.lockerReads[addr]; c != nil {
+		return memoryWord{locker: c}, true
+	}
 	// Report the captured variable even for a fixed map or pointer.
 	if cell := b.staticCells[addr]; cell != nil {
 		return memoryWord{cell: cell}, true
@@ -372,7 +380,11 @@ func (e *emitter) memorySyncs() {
 			if op := b.wait[g.at]; op != nil && !op.done {
 				e.line(`case %d:note(%d,"wait")`, g.pc, op.field)
 			}
-			if op := b.mutex[g.at]; op != nil && !op.release {
+			op := b.mutex[g.at]
+			if c := b.cond[g.at]; c != nil && c.kind == condWait {
+				op = c.lock()
+			}
+			if op != nil && !op.release {
 				e.line("case %d:", g.pc)
 				switch op.mode {
 				case plainLock:

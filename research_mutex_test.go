@@ -167,3 +167,34 @@ func TestFixedConditionReplaySSA(t *testing.T) {
 		})
 	}
 }
+
+func TestStudySharedConditions(t *testing.T) {
+	pkg := studyPackage(t, mutexDir)
+	for _, tc := range []struct {
+		name                     string
+		states, steps, runs, all int
+	}{
+		{"Signals", 132, 230, 99, 0},
+		{"Broadcast", 104, 187, 84, 0},
+		{"FieldWait", 210, 438, 229, 0},
+		{"Distinct", 107, 225, 119, 0},
+		{"Drain", 106, 130, 25, 0},
+		{"LockerWait", 63, 103, 41, 340},
+		{"RWReady", 157, 305, 149, 0},
+		{"ReaderReady", 458, 1050, 593, 0},
+		{"Recheck", 41, 62, 22, 85},
+		{"MixedCondLocks", 63, 103, 41, 460},
+		{"FieldLockerWait", 349, 770, 422, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkSharedLoop(t, mutexDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+		})
+	}
+	for _, name := range []string{"ChangeLocker", "AssignFieldInActor", "RebindCond", "WaitWriterWithReadLock", "WaitReaderWithWriteLock"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := sharedBoundaryMachine(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+}

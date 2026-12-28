@@ -184,7 +184,7 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 			return isTime(x.Type()) || wordType(x.Type()) || elementPointer(x.Type())
 		}
 		if op := b.cond[x]; op != nil {
-			return op.kind == condWait || op.kind == condPark || op.kind == condBroadcast
+			return op.kind == condWait || op.kind == condEntry || op.kind == condPark || op.kind == condBroadcast
 		}
 		if b.atomic[x] != nil || b.laneMutex[x] || b.leaves[x] != "" || builtin(x) == "len" || builtin(x) == "cap" {
 			return true

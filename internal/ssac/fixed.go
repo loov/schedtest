@@ -123,6 +123,7 @@ type body struct {
 	readerIDs    []int
 	wait         map[ssa.Instruction]*waitOp
 	cond         map[ssa.Instruction]*condOp
+	lockerReads  map[ssa.Value]*condition
 	laneMutex    map[ssa.Instruction]bool
 	laneCalls    map[*ssa.Call]*laneBindings
 	comparisons  map[ssa.Instruction]*laneComparison
@@ -275,7 +276,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	for _, b := range e.groups {
 		b.planCloses()
 		e.planUnlocks(b)
-		if len(b.timerChanges) > 0 {
+		if len(b.timerChanges) > 0 || len(b.cond) > 0 {
 			b.planNotifications()
 		}
 		b.liveness()
@@ -796,7 +797,7 @@ func (e *emitter) planBody(b *body) {
 					g.label, g.variants = op.label, 1
 				} else if op := b.cond[ins]; op != nil {
 					g.label, g.variants = "reacquire", 1
-					if op.kind == condPark {
+					if op.kind == condEntry || op.kind == condPark {
 						g.label = "Cond.Wait"
 					} else if op.kind == condWait && op.mode != plainLock {
 						g.label = op.lock().label()
