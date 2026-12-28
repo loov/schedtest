@@ -128,7 +128,15 @@ single-block panic helper. A named scalar constant without methods
 keeps its concrete type. Integer division and remainder by zero
 preserve their source locations across [deferred cleanup](calls.md#runtime-faults-and-recovery).
 A direct deferred function can discard the panic at actor exit.
-Reading the recovered value, resuming a recovered helper, panic(nil)
+A helper can resume its caller with a [boolean result](calls.md#runtime-faults-and-recovery).
+
+An actor can also defer a [direct panic](../../internal/ssac/repanic.go)
+in a local zero-argument function whose only action is to panic with
+a scalar constant. It replaces a return, an explicit panic or a
+runtime fault. Earlier registrations still run. The [replay checks](../../research_repanic_test.go)
+compare the final type, location and path across two deferred atomic
+stores. They also check recovery on either side of the replacement.
+Reading the recovered payload, dynamic replacements, `panic(nil)`
 and other implicit runtime faults remain open.
 
 ## Search cost

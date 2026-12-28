@@ -293,7 +293,13 @@ comparison mode.
 At `dc3d6adf` the guarded binary passed 89 invocations, including
 the reference row of TestScriptEntryLabel. The two rows of that
 test use one registration. At `4f22db10` the comparison row brought the
-total to 90. Compiled shared memory scheduling remains open.
+total to 90. At `d5020848` the total reached 93. The [three recovery
+tests](../../internal/modeltest/recover_test.go) cover a callback
+that panics while holding a lock, a deferred acquisition that can
+park before recovery, and a bounds error that escapes after the
+recovering helper has returned. All three use the original tests
+with both old runners disabled. Compiled shared memory scheduling
+remains open.
 
 ### Reference mode
 

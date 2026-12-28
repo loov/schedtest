@@ -1,11 +1,14 @@
 # Implementation plan for one compiled SSA backend
 
-**Compiled actors can now unwind index and division faults.**
-[Runtime fault tests](calls.md#runtime-faults-and-recovery) preserve
-the source and value through a suspended defer, including a blocking
-receive. An actor can recover when its deferred function calls
-`recover()` directly and discards the value. The same package binary
-handles optimized, full-copy and [comparison searches](boundary.md#comparison-mode).
+**A compiled helper can recover and return a named boolean.**
+The [original recovery tests](../../internal/modeltest/recover_test.go)
+now run with the interpreter and generated plans disabled. A callback
+can release its mutex while panicking, a deferred lock can block
+before recovery and a later bounds error in the caller still escapes.
+[Runtime fault tests](calls.md#runtime-faults-and-recovery) also
+exercise suspended cleanup and a second panic in an actor defer.
+The same package binary handles optimized, full-copy and
+[comparison searches](boundary.md#comparison-mode).
 Comparison checks tracked mutations and rollback against the full
 copy. Both paths use the same generated actor code.
 
@@ -52,8 +55,11 @@ from 178 to [180](results.md#how-many-setups-can-use-typed-snapshots)
 and guarded test executions from 11 to [90](boundary.md#progress-coverage-and-scripts).
 All 18 case-input builds still pass. Repeating the emission phase
 from `2a28fdf1` through `1a3253c7` gave the same result at each of
-the 1,124 ordinary sites and 173 case sites. The new fault and
-recovery scenarios live in the separate frame fixtures.
+the 1,124 ordinary sites and 173 case sites. Helper recovery then
+added three ordinary setups, bringing the totals to 183 ordinary
+builds, 18 case builds and 93 guarded test invocations. The
+[frame fixtures](calls.md#runtime-faults-and-recovery) exercise
+additional scenarios outside those surveys.
 The surveys used Go 1.27.5 on linux/amd64. Keep the two populations
 separate and compare individual cases when the corpus changes.
 
@@ -117,8 +123,8 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, 90 guarded invocations and seven separate reference runs | Match both lost-update rows under shared memory scheduling |
-| [Calls](calls.md#explicit-caller-frames) | Shared recursive frames, suspended defers, runtime faults and direct actor recovery | Resume a helper after recovery with its named result |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, 93 guarded invocations and seven separate reference runs | Match both lost-update rows under shared memory scheduling |
+| [Calls](calls.md#explicit-caller-frames) | Shared recursive frames, suspended defers, boolean recovery and scalar panic replacement | Read a recovered scalar payload and keep its dynamic type |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Named choices, replay and the original entry-label test in all three modes | Check dynamic option tables |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, shortest differences for three channel programs and the row buffer | Resolve unmatched schedules in D and collect paired timings on an idle machine |
 
@@ -197,7 +203,7 @@ describe the intended scope of each change.
    each element pointer through recursive calls. The [limit checks](../../research_depth_limits_test.go)
    cover both a branching leaf and multiple recursive edges. The
    [package test](../../research_frame_boundary_test.go) registers
-   thirteen explicit setups and one inline control together.
+   fifteen explicit setups and one inline control together.
 
    The [defer tests](calls.md#suspending-result-defers) cover
    recursive tuple adjustments, a movable address kept across a
@@ -211,10 +217,20 @@ describe the intended scope of each change.
    the same cleanup path as an explicit panic. Replay checks the
    failing schedules in all three modes. The recovery test checks
    that a deferred atomic store runs even after the actor recovers.
-   Next handle a helper returning a named result after recovery.
-   Start with the boolean result of `safely` in [TestRecover](../../internal/modeltest/recover_test.go).
-   Keep the recovered value live through later defers. Then test a
-   second panic in a defer and conditional registration.
+   The helper `safely` in [TestRecover](../../internal/modeltest/recover_test.go)
+   now reports a panicking callback to its caller. Both compiled
+   layouts handle nested recovery and a deferred mutex acquisition
+   on either side of recovery. [Panic replacement](control.md#panic-replay) currently
+   covers a deferred scalar constant panic in an actor.
+
+   Next handle the actor-local `any` cell captured by the deferred
+   closure in `TestRecoverValue`. Preserve the scalar and its dynamic
+   type through unwinding. Check equality and the type assertion
+   after resuming the caller, including a named type with the same
+   underlying value. Combine that with a deferred lock and replacement
+   in `TestRecoverRepanic`.
+   Conditional and repeated registrations still need a representation
+   for the pending calls on each path.
 3. **Add snapshot-owned storage.** Start with a captured scalar that
    escapes a helper. Give references allocation identity and offset.
    Keep the visited key immutable and comparable. Start with a full-copy

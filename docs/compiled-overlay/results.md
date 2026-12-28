@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**180 of 997** setups that passed default model analysis on linux/amd64.
+**183 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 171 |
+| internal/modeltest | 1,110 | 983 | 174 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -517,10 +517,16 @@ The [inventory](../../research_inventory_test.go) retained those 178
 sites and recorded two new builds after [named choices](boundary.md#progress-coverage-and-scripts)
 landed. TestAmbiguousNames and TestScriptEntryLabel both build in the
 default configuration. TestAmbiguousNames also runs in the guarded
-package study. The full TestScriptEntryLabel test still needs the two
-additional model modes. The new survey has 817 emission rejections,
-including 57 closure cells and 46 unsupported calls. The case survey
-retained all 18 builds. See [the reproduction steps](implementation.md#verification-during-implementation)
+package study. That survey had 817 emission rejections, including 57
+closure cells and 46 unsupported calls. All three model modes now
+run TestScriptEntryLabel in the [guarded package](boundary.md#progress-coverage-and-scripts).
+
+[Helper recovery](calls.md#runtime-faults-and-recovery) brought the
+total to 183 builds. TestRecover, TestRecoverAfterPark and
+TestUnrecoveredRuntimeError all built individually and ran in the
+guarded package. The survey retained every previous build, including
+all 18 case setups. Of the 997 ordinary setups that passed analysis,
+814 still failed emission. See [the reproduction steps](implementation.md#verification-during-implementation)
 to compare individual sites and test outcomes.
 
 ```sh

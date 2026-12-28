@@ -26,8 +26,15 @@ that the actor holds the mutex on every incoming path. An actor can
 register a deferred unlock and still call Wait while holding the
 mutex. Releasing it twice without relocking fails compilation. A [deferred atomic store](atomics.md)
 can pause before or after a release without a runtime defer stack.
-The subset excludes releases of another actor's lock, indirect calls,
-deferred closures and general panic unwinding.
+A direct `defer mu.Lock()` on a `sync.Mutex` can also pause during
+unwinding. [TestRecoverAfterPark](../../research_recover_lock_test.go)
+takes the mutex before recovering and returns it held to the caller.
+It matches the model over 11 states, 16 transitions and seven
+exhaustive schedules. DeferredAcquire reverses the order and checks
+both the ordinary and recovered results. Deferred acquisitions on
+`sync.RWMutex` and deferred try-locks remain unsupported, as in the
+reference model. Releases of another actor's lock, indirect calls
+and general panic unwinding remain open.
 The [scalar panic tests](control.md#panic-replay) cover the direct
 deferred unlock case on a failing path.
 

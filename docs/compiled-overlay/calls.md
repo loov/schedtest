@@ -116,8 +116,32 @@ return. Only the ordinary return publishes the helper result.
 [RecoveryLoop](../../internal/ssac/testdata/fixed/recoveryloop.txt)
 indexes the same slice before registration and inside a loop. The
 first fault escapes. The second stops the actor after one loop pause.
-The compiler rejects a nested call to recover, a deferred builtin
-and recovery that would need to resume a helper's caller.
+
+A helper with one private named boolean result can defer a closure
+whose only action is `failed = recover() != nil` or
+`if recover() != nil { failed = true }`. Both return true on a panic.
+Only the assignment writes false on an ordinary return. The
+[recognizer](../../internal/ssac/recover.go) checks the builtin and
+the store destination in SSA. A shadowed builtin, an indirect call,
+a second use of the payload or an extra side effect fails the
+[shape checks](../../research_recover_limits_test.go).
+
+Each invocation joins its recovered and ordinary returns at the same
+result slot. Unwinding finishes that invocation's earlier defers and
+leaves the caller's registrations pending. The [result tests](../../research_recover_result_test.go)
+check two calls over all 16 combinations of explicit panic, bounds
+fault, zero divisor and ordinary return. In the nested case, the
+compiled machine merges five states that the model keeps separate.
+Both layouts match every offered step along all eight schedules,
+including a second panic in the outer helper. The [callback tests](../../research_callback_panic_test.go)
+also check the mutex release on the way out of a panicking callback.
+
+A [deferred mutex acquisition](mutexes.md) can suspend before or
+after recovery. The [replacement tests](../../research_repanic_test.go)
+cover an actor defer that replaces a pending panic, including the
+order of recovery and replacement. Reading a recovered payload,
+calling recover indirectly and general conditional registrations
+remain open.
 
 ## Callback and element arguments
 
@@ -317,7 +341,7 @@ schedules. Both [locate the offending call](../../research_stack_tree_test.go)
 when the second edge keeps the same depth or skips zero.
 
 The [package test](../../research_frame_boundary_test.go) forces
-frames for thirteen setups and keeps an inline caller of the same
+frames for fifteen setups and keeps an inline caller of the same
 recursive helper. It exercises `RunTest` with both earlier runners
 disabled, compares typed and state ID searches and repeats each
 manual resume from the same saved state.
@@ -785,7 +809,7 @@ builds separate executables for the variants from the same fixtures.
 ```sh
 tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementBoundary|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?SSA$'
 go test -count=1 -run "$tests" .
-go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|DeferredFrames|DeferredReceive|DeferredBounds|DeferredDivide|ActorRecovery|RecoveryLoop|DeferLimits|DeferPanic|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary|DepthAnalysis|DepthAccess|ExitCases|DeepTreeRoots|SilentRoot|PointerDepth|PointerResults|DepthLimits|FrameDepth|GuardedTree|ReturnGuard)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
+go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|DeferredFrames|DeferredReceive|DeferredBounds|DeferredDivide|ActorRecovery|Recover.*|PanicReplacement|CallbackPanic|DeferredAcquire|DeferLimits|DeferPanic|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary|DepthAnalysis|DepthAccess|ExitCases|DeepTreeRoots|SilentRoot|PointerDepth|PointerResults|DepthLimits|FrameDepth|GuardedTree|ReturnGuard)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
 go test -count=1 -run '^Test(StackRootsSharedMemory|FaultSharedMemory|LocalClosuresShared)$' ./internal/ssac/testdata/structcase
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyFrameAllocs$' .
 GOFLAGS=-race go test -count=1 -run "$tests" .
