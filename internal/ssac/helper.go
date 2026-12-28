@@ -578,8 +578,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			copyIns = &c
 		case *ssa.Defer:
 			c := *x
-			if len(deferred) > 0 {
-				closure := x.Call.Value.(*ssa.MakeClosure)
+			if closure, ok := x.Call.Value.(*ssa.MakeClosure); ok && len(deferred) > 0 {
 				var d *resultDefer
 				if r := g.recovery; r != nil && r.closure == closure {
 					for _, earlier := range pending {

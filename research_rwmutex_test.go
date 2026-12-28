@@ -18,7 +18,7 @@ func TestFixedRWMutexSSA(t *testing.T) {
 	t.Run("Recursive", func(t *testing.T) {
 		compareFixedStudy(t, dir, "rwreplay", fixedWithModel(t, pkg.Func("Recursive")))
 	})
-	for _, name := range []string{"WrongRead", "WrongWrite", "Twice", "Foreign", "Conditional", "Different", "Loop", "Symmetric"} {
+	for _, name := range []string{"WrongRead", "WrongWrite", "Twice", "Foreign", "Conditional", "Different", "Loop", "Symmetric", "DeferredTry", "DeferredRead", "DeferredWrite"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

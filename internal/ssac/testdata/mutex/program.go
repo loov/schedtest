@@ -145,3 +145,25 @@ func Slots(s *st.Scenario) {
 	})
 	s.Invariant(func() bool { return !visited[0] })
 }
+
+// Recovery runs before the deferred lock. The helper has to preserve
+// the result until the actor acquires the lock and returns.
+func acquireAfterRecover(mu *sync.Mutex, fault bool) (failed bool) {
+	defer mu.Lock()
+	defer func() { failed = recover() != nil }()
+	if fault {
+		panic("fault")
+	}
+	return true
+}
+
+func DeferredAcquire(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("caller", func(a *st.Actor) {
+		fault := a.Choose("fault", 2) != 0
+		if acquireAfterRecover(&mu, fault) != fault {
+			panic("lost result")
+		}
+		mu.Unlock()
+	})
+}

@@ -164,3 +164,18 @@ func Symmetric(s *st.Scenario) {
 	})
 	st.Lanes(s, 0, slots)
 }
+
+func DeferredTry(s *st.Scenario) {
+	var mu lock
+	s.Go("try", func(*st.Actor) { defer mu.TryRLock() })
+}
+
+func DeferredRead(s *st.Scenario) {
+	var mu lock
+	s.Go("read", func(*st.Actor) { defer mu.RLock() })
+}
+
+func DeferredWrite(s *st.Scenario) {
+	var mu lock
+	s.Go("write", func(*st.Actor) { defer mu.Lock() })
+}

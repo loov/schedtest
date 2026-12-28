@@ -77,7 +77,8 @@ func resultCells(fn *ssa.Function) results {
 }
 
 // A list in the entry block has the same order on every return path.
-// Keep mutex defers on their own path until both kinds can share a stack.
+// A boolean recovery only writes a private result. Other deferred
+// operations can park on either side of it without observing the write.
 func (cells results) deferred(fn *ssa.Function) []*ssa.MakeClosure {
 	if len(cells) == 0 {
 		return nil
@@ -101,7 +102,7 @@ func (cells results) deferred(fn *ssa.Function) []*ssa.MakeClosure {
 			list = append(list, c)
 		}
 	}
-	if other != nil && len(list) > 0 {
+	if other != nil && len(list) > 0 && (len(list) != 1 || cells.recovery(list[0]) == nil) {
 		fail(fn, other, "mixed helper defers")
 	}
 	return list

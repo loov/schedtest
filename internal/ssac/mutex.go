@@ -107,7 +107,7 @@ func (e *emitter) planMutexes(b *body) {
 				op.mode = writeLock
 			}
 			switch {
-			case direct && method(call, v, "Lock"):
+			case (direct || deferred && op.mode == plainLock) && method(call, v, "Lock"):
 			case (direct || deferred) && method(call, v, "Unlock"):
 				op.release = true
 			case op.mode == writeLock && direct && method(call, v, "RLock"):
