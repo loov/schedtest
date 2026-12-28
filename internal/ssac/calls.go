@@ -82,6 +82,9 @@ func (p *expansion) order(fn *ssa.Function, allowRecovery bool) *invocation {
 	var checks []ssa.Instruction
 	g.ordered, checks = p.e.operands(fn)
 	for _, read := range checks {
+		if fn == p.fn && p.fixedMapOperand(read) {
+			continue
+		}
 		// A worker's index and column bindings are immutable. compareLane
 		// also proves a private record unchanged through its comparison.
 		load, ok := read.(*ssa.UnOp)

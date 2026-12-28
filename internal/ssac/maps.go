@@ -178,6 +178,73 @@ func (e *emitter) planTables(b *body) {
 			m.keys = append(m.keys, key)
 		}
 	}
+	for _, read := range b.mapChecks {
+		if !b.initialLookup(read) {
+			fail(b.fn, read, "map operand needs a runtime order check")
+		}
+	}
+}
+
+// planTables rejects any assignment to the captured map variable.
+// For an entry, prove separately that both reads see the setup value.
+func (p *expansion) fixedMapOperand(read ssa.Instruction) bool {
+	if len(p.e.tables) == 0 || p.end == 0 {
+		return false
+	}
+	switch x := read.(type) {
+	case *ssa.UnOp:
+		id, ok := p.captures[x.X]
+		return ok && x.Op == token.MUL && p.e.tables[id] != nil
+	case *ssa.Lookup:
+		if _, ok := x.Index.(*ssa.Const); !ok || len(p.e.labels) != 1 {
+			return false
+		}
+		p.mapChecks = append(p.mapChecks, x)
+		return true
+	}
+	return false
+}
+
+// Inspect the expanded predecessors, including helper bodies and
+// loop back edges. A delete after the read on a one-way path is safe.
+func (b *body) initialLookup(read *ssa.Lookup) bool {
+	m := b.tables[read]
+	if m == nil || m.local != nil {
+		return false
+	}
+	seen := map[*ssa.BasicBlock]bool{}
+	var clean func(*ssa.BasicBlock, int) bool
+	clean = func(block *ssa.BasicBlock, end int) bool {
+		for _, ins := range block.Instrs[:end] {
+			if b.tables[ins] != m {
+				continue
+			}
+			switch x := ins.(type) {
+			case *ssa.Lookup, *ssa.Range, *ssa.Next:
+				continue
+			case *ssa.Call:
+				if builtin(x) == "len" {
+					continue
+				}
+			}
+			return false
+		}
+		for _, pred := range block.Preds {
+			if !seen[pred] {
+				seen[pred] = true
+				if !clean(pred, len(pred.Instrs)) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	for _, block := range b.blocks {
+		if i := slices.Index(block.Instrs, ssa.Instruction(read)); i >= 0 {
+			return clean(block, i)
+		}
+	}
+	return false
 }
 
 // A map occupies one comparable journal part. Keep keys ordered and

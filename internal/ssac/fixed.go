@@ -92,6 +92,7 @@ type body struct {
 	code        []ssa.Instruction
 	live        map[ssa.Instruction]map[ssa.Value]bool
 	tables      map[ssa.Instruction]*table
+	mapChecks   []*ssa.Lookup
 	channels    map[ssa.Value]*channel
 	comm        map[ssa.Instruction]*communication
 	builtins    map[ssa.Instruction]*channel
