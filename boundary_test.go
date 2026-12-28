@@ -222,3 +222,10 @@ func TestRunTestReference(t *testing.T) {
 		t.Fatal(err, out)
 	}
 }
+
+func TestRunTestPanicNilSetting(t *testing.T) {
+	guardBoundary(t, map[string]string{})
+	if out, err := testBoundary(t, "-run", "^TestPanicNilSetting$", "."); err != nil {
+		t.Fatal(err, out)
+	}
+}

@@ -137,6 +137,9 @@ func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {
 }
 
 func lookupCompiled(setup any, shared bool) (compiledSite, error) {
+	if err := checkPanicNil(); err != nil {
+		return compiledSite{}, err
+	}
 	v := reflect.ValueOf(setup)
 	if v.IsNil() {
 		return compiledSite{}, fmt.Errorf("schedtest: missing scenario")
