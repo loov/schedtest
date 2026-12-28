@@ -68,15 +68,8 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 		return machine, fmt.Errorf("model: unknown mode %d", cfg.Mode)
 	}
 	fn := runtime.FuncForPC(reflect.ValueOf(scenario).Pointer())
-	if fn == nil {
-		return machine, fmt.Errorf("model: missing scenario")
-	}
-	// The runtime names a method value T.m-fm and an instance f[...], at
-	// positions that do not lead to the source.
-	for suffix, form := range map[string]string{"-fm": "method value", "[...]": "generic function"} {
-		if strings.HasSuffix(fn.Name(), suffix) {
-			return machine, fmt.Errorf("model: scenario setup is a %s, %s (call it from a function literal)", form, fn.Name())
-		}
+	if err := checkSetupForm(fn); err != nil {
+		return machine, err
 	}
 	source, line := fn.FileLine(fn.Entry())
 	source = filepath.Clean(source)
@@ -135,20 +128,8 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 		root.Signature.Variadic() || root.Signature.Results().Len() != 0 || root.Signature.TypeParams().Len() != 0 {
 		return machine, fmt.Errorf("model: cannot locate scenario at %s:%d (check that the test binary matches the source)", source, line)
 	}
-	// The binary does not record which instance built a literal, so its
-	// source still has the type parameters of the functions around it.
-	if uninstantiated(root) {
-		outer := root
-		for outer.Parent() != nil {
-			outer = outer.Parent()
-		}
-		return machine, fmt.Errorf("model: %s:%d: scenario literal inside %s, whose type arguments the model cannot see (move the literal to a function without type parameters and call generic code from it)", filepath.Base(source), line, outer.RelString(pkg.Pkg))
-	}
-	for _, free := range root.FreeVars {
-		if testHandle(free.Type()) {
-			continue
-		}
-		return machine, fmt.Errorf("model: move captured variable %s into scenario setup", free.Name())
+	if err := checkSetupBindings(root); err != nil {
+		return machine, err
 	}
 	a, err := analyze(root, cfg)
 	if err != nil {
@@ -180,6 +161,40 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 		})
 	}
 	return machine, err
+}
+
+func checkSetupForm(fn *runtime.Func) error {
+	if fn == nil {
+		return fmt.Errorf("model: missing scenario")
+	}
+	// The runtime names a method value T.m-fm and an instance f[...], at
+	// positions that do not lead to the source.
+	for suffix, form := range map[string]string{"-fm": "method value", "[...]": "generic function"} {
+		if strings.HasSuffix(fn.Name(), suffix) {
+			return fmt.Errorf("model: scenario setup is a %s, %s (call it from a function literal)", form, fn.Name())
+		}
+	}
+	return nil
+}
+
+func checkSetupBindings(root *ssa.Function) error {
+	// The binary does not record which instance built a literal, so its
+	// source still has the type parameters of the functions around it.
+	if uninstantiated(root) {
+		pos := root.Prog.Fset.Position(root.Pos())
+		outer := root
+		for outer.Parent() != nil {
+			outer = outer.Parent()
+		}
+		return fmt.Errorf("model: %s:%d: scenario literal inside %s, whose type arguments the model cannot see (move the literal to a function without type parameters and call generic code from it)", filepath.Base(pos.Filename), pos.Line, outer.RelString(root.Pkg.Pkg))
+	}
+	for _, free := range root.FreeVars {
+		if testHandle(free.Type()) {
+			continue
+		}
+		return fmt.Errorf("model: move captured variable %s into scenario setup", free.Name())
+	}
+	return nil
 }
 
 // uninstantiated reports whether fn, or a function around it, has type

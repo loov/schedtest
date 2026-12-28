@@ -41,13 +41,21 @@ var compiledSites, sharedSites = compiledRegistry{}, compiledRegistry{}
 func init() {
 	compiledCheck = checkCompiled
 	compiledSetup = func(cfg ModelConfig, setup any, input *compiledCase) (Machine[ModelState], error) {
-		v, err := sourceConfig(cfg)
+		// Interpret requests a runner, not a source variant. Resolve the
+		// setup first so an invalid declaration gets the same diagnostic
+		// in either binary. A valid setup still requires compiled code.
+		source := cfg
+		source.Interpret = false
+		v, err := sourceConfig(source)
 		if err != nil {
 			return Machine[ModelState]{}, err
 		}
 		site, err := lookupCompiled(setup, cfg.SharedMemory, v.id)
 		if err != nil {
 			return Machine[ModelState]{}, err
+		}
+		if cfg.Interpret {
+			return Machine[ModelState]{}, fmt.Errorf("schedtest: Interpret is unavailable in compiled tests")
 		}
 		if site.linear != (input != nil && len(input.history) > 0) {
 			return Machine[ModelState]{}, fmt.Errorf("schedtest: incompatible history setup")
@@ -226,6 +234,9 @@ func lookupCompiled(setup any, shared bool, variant string) (compiledSite, error
 		return compiledSite{}, fmt.Errorf("schedtest: missing scenario")
 	}
 	fn := runtime.FuncForPC(v.Pointer())
+	if err := checkSetupForm(fn); err != nil {
+		return compiledSite{}, err
+	}
 	file, line := fn.FileLine(fn.Entry())
 	key := compiledAddress{variant, literalSite{filepath.Clean(file), line, 1}}
 	registry := compiledSites

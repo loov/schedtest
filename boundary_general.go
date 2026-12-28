@@ -24,13 +24,8 @@ func (shapes frameShapes) add(host *ssa.Function, variant *variantBuild, shared 
 		}
 		cfg = variant.config
 	}
-	if uninstantiated(fn) {
-		return 0, fmt.Errorf("%s: need a non-generic scenario", fn)
-	}
-	for _, free := range fn.FreeVars {
-		if !testHandle(free.Type()) {
-			return 0, fmt.Errorf("%s: move captured variable %s into scenario setup", fn, free.Name())
-		}
+	if err := checkSetupBindings(fn); err != nil {
+		return 0, err
 	}
 	a, err := analyze(fn, cfg)
 	if err != nil {
