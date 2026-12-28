@@ -74,3 +74,32 @@ func RepeatedPanic(s *st.Scenario) {
 		panic(2)
 	})
 }
+
+func LatePointer(s *st.Scenario) {
+	s.Go("run", func(*st.Actor) {
+		defer func() { panic((*int)(nil)) }()
+		panic(1)
+	})
+}
+
+func raiseOnReturn(a *st.Actor) {
+	defer latePanic()
+	a.Step("later")
+}
+
+func HelperReplacement(s *st.Scenario) {
+	s.Go("run", func(a *st.Actor) {
+		raiseOnReturn(a)
+		a.Step("after")
+	})
+}
+
+func ConditionalReplacement(s *st.Scenario) {
+	s.Go("run", func(a *st.Actor) {
+		if a.Choose("attach", 2) == 1 {
+			defer latePanic()
+		}
+		a.Step("after")
+		panic(1)
+	})
+}

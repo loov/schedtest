@@ -9,7 +9,7 @@ import (
 func TestStudyPanicReplacement(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := studyPackage(t, dir)
-	for _, name := range []string{"LateEffect", "LateCall", "RepeatedPanic"} {
+	for _, name := range []string{"LateEffect", "LateCall", "RepeatedPanic", "LatePointer", "HelperReplacement", "ConditionalReplacement"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "repanic.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
