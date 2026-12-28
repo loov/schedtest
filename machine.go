@@ -685,7 +685,7 @@ func (m *Machine[Snapshot]) validateSearch(opts Options, route *[]Choice) error 
 	if opts.Verify && (opts.MaxRuns > 0 || opts.Exhaustive || opts.Workers > 1) {
 		return fmt.Errorf("schedtest: verification requires an unlimited serial value search")
 	}
-	if opts.Verify && m.model != nil && m.model.reference {
+	if opts.Verify && (m.model != nil && m.model.reference || m.execution.reference()) {
 		return fmt.Errorf("schedtest: verification compares merged states, which ModelReference and ModelCompare never have")
 	}
 	for i, r := range m.Responses {

@@ -116,7 +116,7 @@ type searchMethods interface {
 // history only while the original callbacks and initial state match.
 func (m Machine[S]) replayHistory() func([]Event) []WaitEdge {
 	if m.History == nil {
-		if direct := m.directSearch(Options{}); direct != nil {
+		if direct := m.compiledSource(); direct != nil {
 			return direct.replayHistory()
 		}
 	}
@@ -124,7 +124,7 @@ func (m Machine[S]) replayHistory() func([]Event) []WaitEdge {
 }
 
 var (
-	compiledSetup   func(setup, input any) (Machine[ModelState], error)
+	compiledSetup   func(ModelConfig, any, any) (Machine[ModelState], error)
 	boundaries      sync.Map
 	compiledCheck   func(testing.TB, func(*Scenario), Options) Stats
 	compiledPackage struct {

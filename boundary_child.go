@@ -15,7 +15,7 @@ import (
 // The private build tag makes the registration API visible only to
 // generated test files. All registrations finish before tests start.
 type compiledSite struct {
-	compile func(setup, input any) (Machine[ModelState], error)
+	compile func(ModelMode, any, any) (Machine[ModelState], error)
 	search  func(testing.TB, Options) Stats
 	reason  string
 }
@@ -24,26 +24,31 @@ var compiledSites = map[literalSite]compiledSite{}
 
 func init() {
 	compiledCheck = checkCompiled
-	compiledSetup = func(setup, input any) (Machine[ModelState], error) {
+	compiledSetup = func(cfg ModelConfig, setup, input any) (Machine[ModelState], error) {
+		mode := cfg.Mode
+		cfg.Mode = ModelOptimized
+		if mode != ModelOptimized && mode != ModelReference || !reflect.ValueOf(cfg).IsZero() {
+			return Machine[ModelState]{}, fmt.Errorf("schedtest: RunTest supports only the default configuration or ModelReference")
+		}
 		site, err := lookupCompiled(setup)
 		if err != nil {
 			return Machine[ModelState]{}, err
 		}
-		return site.compile(setup, input)
+		return site.compile(mode, setup, input)
 	}
 }
 
 func RegisterSSA[S comparable](file string, line int, labels []string, build func() Machine[S], plan SSANativeProjection) {
 	addSite(file, line, compiledSite{
-		compile: func(setup, _ any) (Machine[ModelState], error) {
-			m := compiledView(build(), labels)
+		compile: func(mode ModelMode, setup, _ any) (Machine[ModelState], error) {
+			m := compiledView(build(), labels, mode)
 			m.native = compiledNative(m, setup.(func(*Scenario)), plan)
 			return m, nil
 		},
 		search: func(t testing.TB, opts Options) Stats {
 			t.Helper()
 			if opts.accountSnapshots() {
-				return compiledView(build(), labels).Search(t, opts)
+				return compiledView(build(), labels, ModelOptimized).Search(t, opts)
 			}
 			return build().Search(t, opts)
 		},
@@ -54,7 +59,7 @@ func RegisterSSA[S comparable](file string, line int, labels []string, build fun
 // factory is shared across calls, even for concurrent table subtests.
 func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string, build func(C) (Machine[S], error), plan SSANativeProjection) {
 	addSite(file, line, compiledSite{
-		compile: func(setup, input any) (Machine[ModelState], error) {
+		compile: func(mode ModelMode, setup, input any) (Machine[ModelState], error) {
 			x, ok := input.(C)
 			fn, matches := setup.(func(*Scenario, C))
 			if !ok || !matches {
@@ -67,7 +72,7 @@ func RegisterCaseSSA[C any, S comparable](file string, line int, labels []string
 			if err != nil {
 				return Machine[ModelState]{}, err
 			}
-			view := compiledView(m, labels)
+			view := compiledView(m, labels, mode)
 			view.native = compiledNative(view, nativeCaseSetup(fn, copyCase(x), plan.Invariant), plan)
 			return view, nil
 		},
@@ -146,10 +151,13 @@ type StudyPanic = modelPanic
 func NewStudyPanic(text, typ string) StudyPanic { return modelPanic{Fault(text), typ} }
 
 type compiledExecution[S comparable] struct {
+	mode      ModelMode
 	typed     searchMethods
 	responses []Response[S]
 	bindings  compiledScript[S]
 }
+
+func (e *compiledExecution[S]) reference() bool { return e.mode == ModelReference }
 
 func (e *compiledExecution[S]) script() *compiledScript[S] { return &e.bindings }
 
@@ -169,11 +177,20 @@ func (opts Options) accountSnapshots() bool {
 	return opts.Storage != nil || opts.MaxBytes != 0
 }
 
-// A user can replace any public Machine callback or start from a
-// different state. Only bypass the ID view if the machine is intact.
-// Keep checkpoints on the ID view throughout a resumed campaign.
+// Typed searches merge equal snapshots. Keep reference searches and
+// checkpoints on the ID view throughout the campaign.
 func (m *Machine[S]) directSearch(opts Options) searchMethods {
-	if m.execution.typed != nil && opts.Checkpoint == nil && !opts.accountSnapshots() && m.bound == m.built.bound && m.unchanged(m.built, inWalk|searchOnly) {
+	if m.execution.reference() || opts.Checkpoint != nil || opts.accountSnapshots() {
+		return nil
+	}
+	return m.compiledSource()
+}
+
+// A user can replace any public Machine callback or start from a
+// different state. Only reuse the original search or replay while the
+// machine is intact.
+func (m *Machine[S]) compiledSource() searchMethods {
+	if m.execution.typed != nil && m.bound == m.built.bound && m.unchanged(m.built, inWalk|searchOnly) {
 		// unchanged compares slice headers. An in-place edit to a
 		// response must also disable the original typed search.
 		if slices.EqualFunc(m.Responses, m.execution.responses, func(a, b Response[S]) bool {
@@ -187,15 +204,20 @@ func (m *Machine[S]) directSearch(opts Options) searchMethods {
 
 // Compile returns a Machine[ModelState]. Keep typed states behind
 // stable IDs for manual stepping, edits, checkpoints and accounting.
-// Ordinary searches still work entirely on the generated value type.
-func compiledView[S comparable](src Machine[S], labels []string) Machine[ModelState] {
+// ModelReference keeps a fresh copy at every prefix, even when two
+// choices produce equal snapshots.
+func compiledView[S comparable](src Machine[S], labels []string, mode ModelMode) Machine[ModelState] {
 	m := newModelMachine(src.Actors)
+	m.execution.mode = mode
 	var mu sync.Mutex
 	states := []S{src.Initial}
-	ids := map[S]ModelState{src.Initial: 0}
-	// Each state appears once in the slice and once as a map key.
-	// Count the ID value too, excluding map overhead and spare capacity.
-	perState := int64(2*reflect.TypeFor[S]().Size() + reflect.TypeFor[ModelState]().Size())
+	var ids map[S]ModelState
+	perState := int64(reflect.TypeFor[S]().Size())
+	if mode == ModelOptimized {
+		ids = map[S]ModelState{src.Initial: 0}
+		// Also count the map key and ID, excluding map overhead and spare capacity.
+		perState = 2*perState + int64(reflect.TypeFor[ModelState]().Size())
+	}
 	m.StorageBytes = func() int64 {
 		mu.Lock()
 		defer mu.Unlock()
@@ -216,13 +238,14 @@ func compiledView[S comparable](src Machine[S], labels []string) Machine[ModelSt
 		if int(id) != len(states) {
 			panic(limitation("compiled state ID limit exceeded"))
 		}
-		ids[s] = id
+		if ids != nil {
+			ids[s] = id
+		}
 		states = append(states, s)
 		return id
 	}
 	m.Offer = func(id ModelState, a int) (string, int) { return src.Offer(load(id), a) }
 	m.Resume = func(id ModelState, c Choice) ModelState { return save(src.Resume(load(id), c)) }
-	m.Access = func(id ModelState, a int) Access { return src.Access(load(id), a) }
 	m.Site = func(id ModelState, a int) string { return src.Site(load(id), a) }
 	m.Unstarted = func(id ModelState, a int) bool { return src.Unstarted(load(id), a) }
 	// Keep the registered names even when a caller replaces Offer
@@ -269,13 +292,18 @@ func compiledView[S comparable](src Machine[S], labels []string) Machine[ModelSt
 	if src.Terminal != nil {
 		m.Terminal = func(id ModelState) error { return src.Terminal(load(id)) }
 	}
-	if src.Canonical != nil {
+	// As in the full-copy model, leave state reductions unbound in
+	// reference mode.
+	if mode == ModelOptimized {
+		m.Access = func(id ModelState, a int) Access { return src.Access(load(id), a) }
+	}
+	if mode == ModelOptimized && src.Canonical != nil {
 		m.Canonical = func(id ModelState) ModelState { return save(src.Canonical(load(id))) }
 	}
-	if src.Representative != nil {
+	if mode == ModelOptimized && src.Representative != nil {
 		m.Representative = func(id ModelState, a int) bool { return src.Representative(load(id), a) }
 	}
-	if lanes := src.compiledLanes; lanes != nil {
+	if lanes := src.compiledLanes; mode == ModelOptimized && lanes != nil {
 		check := &laneVerification[ModelState]{actorRange: lanes.actorRange}
 		if lanes.transfers != nil {
 			check.transfers = func(id ModelState, actor int, add func(int, int, int)) {
@@ -287,7 +315,7 @@ func compiledView[S comparable](src Machine[S], labels []string) Machine[ModelSt
 	m.execution.typed = src
 	original := m
 	m.built = &original
-	if src.entry != nil {
+	if mode == ModelOptimized && src.entry != nil {
 		m.entry = func(current Machine[ModelState]) ([]Choice, func(ModelState) bool) {
 			if !current.unchanged(&original, inEntry) {
 				return nil, nil

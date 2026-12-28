@@ -211,3 +211,14 @@ func TestRunTestMutations(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestRunTestReference(t *testing.T) {
+	if out, err := testBoundary(t, "-run", "^TestModelReference$", "."); err != nil || !strings.Contains(out, "--- PASS: TestModelReference") {
+		t.Fatal(err, out)
+	}
+	guardBoundary(t, map[string]string{})
+	out, err := testBoundary(t, "-run", "^TestCompiledReference$", ".")
+	if err != nil || !strings.Contains(out, "schedtest: compiled SSA runner") {
+		t.Fatal(err, out)
+	}
+}

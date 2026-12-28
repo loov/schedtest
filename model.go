@@ -11,7 +11,7 @@ import (
 // ModelState identifies an immutable snapshot of a compiled scenario.
 type ModelState uint32
 
-// ModelMode controls how the interpreted runner stores and checks states.
+// ModelMode controls how a scenario stores and checks states.
 type ModelMode uint8
 
 const (
@@ -109,8 +109,8 @@ func Compile(setup func(*Scenario)) (Machine[ModelState], error) {
 
 // Compile loads the source of a named or inline scenario.
 func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], error) {
-	if compiledSetup != nil && reflect.ValueOf(cfg).IsZero() {
-		return compiledSetup(setup, nil)
+	if compiledSetup != nil {
+		return compiledSetup(cfg, setup, nil)
 	}
 	m, err := cfg.compile(setup, nil)
 	if err == nil {
@@ -128,8 +128,8 @@ func CompileCase[Case any](input Case, setup func(*Scenario, Case)) (Machine[Mod
 // native run gets a shallow copy of a pointer input. Data it references
 // is shared between runs.
 func CompileCaseWithConfig[Case any](cfg ModelConfig, input Case, setup func(*Scenario, Case)) (Machine[ModelState], error) {
-	if compiledSetup != nil && reflect.ValueOf(cfg).IsZero() {
-		return compiledSetup(setup, input)
+	if compiledSetup != nil {
+		return compiledSetup(cfg, setup, input)
 	}
 	saved := copyCase(input)
 	m, err := cfg.compile(setup, saved)

@@ -1,0 +1,111 @@
+package boundary
+
+import (
+	"errors"
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+func referenceChoice(s *st.Scenario) {
+	s.Go("write", func(a *st.Actor) {
+		a.Step("write")
+		a.ChooseNamed("write", []string{"slow", "fast"})
+		a.Step("after")
+	})
+}
+
+func referenceWrite(s *st.Scenario, n *int) {
+	s.Go("writer", func(a *st.Actor) { *n += a.Choose("delta", 2) })
+	s.Invariant(func() bool { return *n <= 1 })
+}
+
+func TestModelReference(t *testing.T) { checkReference(t) }
+
+func TestCompiledReference(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		checkReference(t)
+		// Switching modes at the same registration must keep the
+		// optimized view's stable IDs.
+		optimized, err := st.Compile(referenceChoice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if optimized.Resume(optimized.Initial, st.Choice{}) != optimized.Resume(optimized.Initial, st.Choice{}) {
+			t.Fatal("reference mode leaked into the default view")
+		}
+		for _, cfg := range []st.ModelConfig{
+			{Mode: st.ModelCompare}, {Mode: 255},
+			{Mode: st.ModelReference, SharedMemory: true},
+			{Mode: st.ModelReference, MaxInstructions: 1},
+		} {
+			if _, err := cfg.Compile(referenceChoice); err == nil {
+				t.Fatal("ignored configuration", cfg)
+			}
+			if _, err := st.CompileCaseWithConfig(cfg, new(int), referenceWrite); err == nil {
+				t.Fatal("ignored case configuration", cfg)
+			}
+		}
+
+		// History uses the original typed replay only for an intact machine.
+		m, err := (st.ModelConfig{Mode: st.ModelReference}).Compile(pendingSend)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, waits := range []int{1, 0} {
+			if waits == 0 {
+				resume := m.Resume
+				m.Resume = func(s st.ModelState, c st.Choice) st.ModelState { return resume(s, c) }
+			}
+			_, err := m.Explore(st.Options{Schedule: "0,0,1,2,2"})
+			if f, ok := errors.AsType[*st.Failure](err); !ok || len(f.WaitFor) != waits {
+				t.Fatal("wrong wait history", waits, err)
+			}
+		}
+	})
+}
+
+func checkReference(t *testing.T) {
+	cfg := st.ModelConfig{Mode: st.ModelReference}
+	m, err := cfg.Compile(referenceChoice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := m.Resume(m.Initial, st.Choice{})
+	size := m.StorageBytes()
+	if second := m.Resume(m.Initial, st.Choice{}); first == second || m.StorageBytes() <= size {
+		t.Fatal("merged duplicate prefix", first, second, size, m.StorageBytes())
+	}
+	var script st.Script
+	script.Choose("write", "write", "fast")
+	if path, err := script.Resolve(m); err != nil || st.Schedule(path) != "0,0,0.1" {
+		t.Fatal(path, err)
+	}
+	// Both choices suspend at "after" in the same typed state. A
+	// search through the generated value type would skip one suffix.
+	if got := cfg.Check(t, referenceChoice, st.Options{}); !got.Complete || got.Runs != 2 || got.States != 6 || got.Steps != 6 {
+		t.Fatal(got)
+	}
+	for _, opts := range []st.Options{{Verify: true}, {Reduction: st.ReductionEntry}, {Reduction: st.ReductionDPOR}} {
+		if _, err := m.Explore(opts); err == nil {
+			t.Fatal("accepted reduction on full copies", opts)
+		}
+	}
+
+	input := 1
+	writer, err := st.CompileCaseWithConfig(cfg, &input, referenceWrite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input = 0
+	if writer.Resume(writer.Initial, st.Choice{}) == writer.Resume(writer.Initial, st.Choice{}) {
+		t.Fatal("merged case prefixes")
+	}
+	_, failure := writer.Explore(st.Options{})
+	if _, ok := errors.AsType[st.Violation](failure); !ok {
+		t.Fatal(failure)
+	}
+	if got, err := writer.ReplayNative(t, failure); err != nil || !got.Reproduced || got.Schedule != "0,0.1" || input != 0 {
+		t.Fatal(got, err, input)
+	}
+}
