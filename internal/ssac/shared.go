@@ -164,7 +164,7 @@ func (p *expansion) frameCall(call *ssa.Call, g *invocation, remaining int, args
 	fn := p.e.frame
 	c := &continuation{parent: p.frameParent, self: p.recursive[call].site, limit: remaining}
 	var params []*returnSlot
-	if len(call.Call.Args) > 0 && p.actors[call.Call.Args[0]] && shareableFrame(fn, args, cells) {
+	if g.recovery == nil && len(call.Call.Args) > 0 && p.actors[call.Call.Args[0]] && shareableFrame(fn, args, cells) {
 		// Treat parameter binding like a phi on the edge into the
 		// helper. Even a literal must not specialize the shared body.
 		for _, param := range fn.Params[1:] {

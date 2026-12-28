@@ -77,7 +77,7 @@ func (e *emitter) expandDefers(b *body) {
 	}) {
 		return
 	}
-	replacements := map[*ssa.Defer]*ssa.Panic{}
+	exits := deferExits{e: e, b: b, replacements: map[*ssa.Defer]*ssa.Panic{}, budget: 1 << 16}
 	stacks := map[*ssa.BasicBlock][]*ssa.Defer{}
 	// A back edge must carry exactly the registrations seen on the
 	// first trip. Save each header's input until we have the tail.
@@ -87,7 +87,6 @@ func (e *emitter) expandDefers(b *body) {
 	}
 	var code []ssa.Instruction
 	var ordered []*ssa.BasicBlock
-	budget := 1 << 16
 	// Splitting an exit appends its other arm to b.blocks.
 	for i := 0; i < len(b.blocks); i++ {
 		block := b.blocks[i]
@@ -114,74 +113,33 @@ func (e *emitter) expandDefers(b *body) {
 		begin := len(code)
 		for _, ins := range block.Instrs {
 			if len(stack) != 0 && b.guards[ins] {
-				branch, next := b.splitFault(block, ins)
+				branch, failed, next := b.splitFault(block, ins)
 				code = append(code, branch)
 				block.Instrs = code[begin:len(code):len(code)]
-				stacks[block] = slices.Clone(stack)
-				ordered = append(ordered, next)
+				// Process the fault before the helper's landing block.
+				// Recovery adds an incoming result and can leave the
+				// caller's registrations pending on that edge.
+				begin = len(code)
+				code, stacks[failed] = exits.unwind(failed, failed.Instrs[0], code, slices.Clone(stack))
+				failed.Instrs = code[begin:len(code):len(code)]
+				ordered = append(ordered, failed, next)
 				block, begin = next, len(code)
 			}
 			switch x := ins.(type) {
 			case *ssa.Defer:
 				if b.unwind[x] == nil && b.mutex[x] == nil && b.atomic[x] == nil && b.wait[x] == nil && b.builtins[x] == nil && !b.actorRecovery(x) {
 					if b.end != 0 && b.scope[x] == nil {
-						replacements[x] = e.replacementPanic(b, x)
+						exits.replacements[x] = e.replacementPanic(b, x)
 					}
-					if replacements[x] == nil {
+					if exits.replacements[x] == nil {
 						fail(b.fn, x, "unsupported deferred call")
 					}
 				}
 				stack = append(stack, x)
 				continue
 			case *ssa.RunDefers, *ssa.Panic:
-				// A helper return pops just its own registrations.
-				// A panic unwinds all pending calls.
-				_, panicking := ins.(*ssa.Panic)
-				recovered := false
-				for len(stack) > 0 {
-					d := stack[len(stack)-1]
-					if !panicking && b.scope[d] != b.scope[ins] {
-						break
-					}
-					stack = stack[:len(stack)-1]
-					if budget == 0 {
-						fail(b.fn, d, "defer expansion exceeds budget")
-					}
-					budget--
-					if p := replacements[d]; p != nil {
-						ins, panicking, recovered = p, true, false
-						continue
-					}
-					if b.actorRecovery(d) {
-						recovered = true
-						continue
-					}
-					if result := b.unwind[d]; result != nil {
-						// RunDefers already emitted the return adjustments.
-						// A panic must still run their scheduling operations.
-						if panicking {
-							code = e.unwindResult(b, result, code, &budget)
-						}
-						continue
-					}
-					c := *d
-					if ch := b.builtins[d]; ch != nil {
-						b.builtins[&c] = ch
-					} else if op := b.wait[d]; op != nil {
-						b.wait[&c] = op
-					} else if op := b.mutex[d]; op != nil {
-						b.mutex[&c] = op
-					} else {
-						b.atomic[&c] = b.atomic[d]
-					}
-					code = append(code, &c)
-				}
-				if !panicking {
-					continue
-				}
-				if recovered {
-					ins = &ssa.Return{}
-				}
+				code, stack = exits.unwind(block, ins, code, stack)
+				continue
 			case *ssa.Return:
 				if len(stack) != 0 {
 					fail(b.fn, x, "unexecuted defer")
@@ -202,6 +160,78 @@ func (e *emitter) expandDefers(b *body) {
 		}
 	}
 	b.code = slices.DeleteFunc(slices.Clone(code), func(ins ssa.Instruction) bool { return b.omit[ins] })
+}
+
+type deferExits struct {
+	e            *emitter
+	b            *body
+	replacements map[*ssa.Defer]*ssa.Panic
+	budget       int
+}
+
+// An ordinary return stops at the caller's defer stack. A panic
+// crosses call boundaries until a deferred function recovers it.
+// Finish the recovering function's own defers before resuming its
+// caller, even if an earlier registration needs to park.
+func (u *deferExits) unwind(block *ssa.BasicBlock, ins ssa.Instruction, code []ssa.Instruction, stack []*ssa.Defer) ([]ssa.Instruction, []*ssa.Defer) {
+	b := u.b
+	_, panicking := ins.(*ssa.Panic)
+	scope := b.scope[ins]
+	var landing *ssa.BasicBlock
+	recovered := false
+	for len(stack) > 0 {
+		d := stack[len(stack)-1]
+		if (!panicking || recovered) && b.scope[d] != scope {
+			break
+		}
+		stack = stack[:len(stack)-1]
+		if u.budget == 0 {
+			fail(b.fn, d, "defer expansion exceeds budget")
+		}
+		u.budget--
+		if p := u.replacements[d]; p != nil {
+			ins, panicking, recovered = p, true, false
+			continue
+		}
+		if b.actorRecovery(d) {
+			recovered, scope = true, nil
+			continue
+		}
+		if result := b.unwind[d]; result != nil {
+			// RunDefers already emitted the return adjustments.
+			if panicking {
+				if r := result.recovery; r != nil {
+					recovered, scope, landing = true, b.scope[d], r.landing
+				} else {
+					code = u.e.unwindResult(b, result, code, &u.budget)
+				}
+			}
+			continue
+		}
+		c := *d
+		if ch := b.builtins[d]; ch != nil {
+			b.builtins[&c] = ch
+		} else if op := b.wait[d]; op != nil {
+			b.wait[&c] = op
+		} else if op := b.mutex[d]; op != nil {
+			b.mutex[&c] = op
+		} else {
+			b.atomic[&c] = b.atomic[d]
+		}
+		code = append(code, &c)
+	}
+	switch {
+	case !panicking:
+		return code, stack
+	case landing != nil:
+		connect(block, landing)
+		slot := b.merges[landing][0]
+		slot.inputs = append(slot.inputs, recoveryValue(true))
+		ins = &ssa.Jump{}
+	case recovered:
+		ins = &ssa.Return{}
+	}
+	return append(code, ins), stack
 }
 
 // An actor that defers an unlock only on a successful try can have

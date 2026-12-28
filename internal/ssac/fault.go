@@ -34,9 +34,9 @@ func (e *emitter) planFaults(b *body) {
 
 // A fault with pending defers needs a real edge for liveness, lock
 // ownership and the effects of each scheduling point. The failure arm
-// joins the work list for expandDefers just like an explicit panic.
+// unwinds the same registrations as an explicit panic.
 // Keep the original SSA instruction for the location and operands.
-func (b *body) splitFault(block *ssa.BasicBlock, op ssa.Instruction) (*ssa.If, *ssa.BasicBlock) {
+func (b *body) splitFault(block *ssa.BasicBlock, op ssa.Instruction) (*ssa.If, *ssa.BasicBlock, *ssa.BasicBlock) {
 	branch, exit := &ssa.If{}, &ssa.Panic{}
 	if b.faults == nil {
 		b.faults = make(map[ssa.Instruction]ssa.Instruction)
@@ -54,8 +54,7 @@ func (b *body) splitFault(block *ssa.BasicBlock, op ssa.Instruction) (*ssa.If, *
 		}
 	}
 	block.Succs = []*ssa.BasicBlock{failed, next}
-	b.blocks = append(b.blocks, failed)
-	return branch, next
+	return branch, failed, next
 }
 
 func faultCondition(op ssa.Instruction, arg func(ssa.Value) string) string {

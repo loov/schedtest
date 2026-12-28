@@ -361,6 +361,14 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		return nil
 	}
 	deferred := cells.deferred(fn)
+	for _, c := range deferred {
+		if r := cells.recovery(c); r != nil {
+			if g.recovery != nil || p.end == 0 {
+				fail(fn, c, "need a single recovery in an actor helper")
+			}
+			g.recovery = r
+		}
+	}
 	var pending []*resultDefer
 	assertions, omit := p.helperLiterals(g, args)
 	var phis []*ssa.Phi
@@ -571,7 +579,18 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		case *ssa.Defer:
 			c := *x
 			if len(deferred) > 0 {
-				d := p.bindResultDefer(x.Call.Value.(*ssa.MakeClosure), cells, args)
+				closure := x.Call.Value.(*ssa.MakeClosure)
+				var d *resultDefer
+				if r := g.recovery; r != nil && r.closure == closure {
+					for _, earlier := range pending {
+						if len(earlier.cells) != 0 {
+							fail(fn, x, "result adjustment after recovery")
+						}
+					}
+					d = &resultDefer{closure: closure, recovery: r}
+				} else {
+					d = p.bindResultDefer(closure, cells, args)
+				}
 				pending = append(pending, d)
 				if p.unwind == nil {
 					p.unwind = make(map[*ssa.Defer]*resultDefer)
@@ -588,6 +607,13 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 		case *ssa.RunDefers:
 			if len(deferred) > 0 {
 				for _, d := range slices.Backward(pending) {
+					if r := d.recovery; r != nil {
+						if r.assign {
+							cell := cells[r.closure.Bindings[0]]
+							cell.block, cell.value = x.Block(), recoveryValue(false)
+						}
+						continue
+					}
 					p.runResultDefer(x, d, args, subst, emit)
 				}
 				p.elided[p.block]++
@@ -655,6 +681,10 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 				fail(p.fn, call, "explicit frame needs scalar or element address result slots")
 			}
 		}
+	} else if g.recovery != nil {
+		// Even a straight-line helper can return at its caller's
+		// landing block via an inner call's panic.
+		results = p.branch(call, g, emit, returns)
 	} else if len(widths) == 0 && p.end != 0 && g.panics() {
 		p.panicCall(g, emit)
 	} else if body, removed := g.straight(args); body != nil {

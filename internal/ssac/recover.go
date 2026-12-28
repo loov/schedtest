@@ -1,0 +1,95 @@
+package ssac
+
+import (
+	"go/constant"
+	"go/token"
+	"go/types"
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// Each expansion gets its own destination. The recovered path supplies
+// the result to the same return slot as the ordinary return paths.
+type boolRecovery struct {
+	closure *ssa.MakeClosure
+	landing *ssa.BasicBlock
+	assign  bool // failed = recover() != nil also writes false on return
+}
+
+func recoveryValue(v bool) *ssa.Const {
+	return ssa.NewConst(constant.MakeBool(v), types.Typ[types.Bool])
+}
+
+// Recognize a direct recover that only reports whether the helper
+// panicked. The conditional form leaves an ordinary result unchanged.
+// A second use of the payload, a different store or a callback here
+// must go through the ordinary defer checks instead.
+func (cells results) recovery(c *ssa.MakeClosure) *boolRecovery {
+	if len(cells) != 1 || len(c.Bindings) != 1 || cells[c.Bindings[0]] == nil ||
+		!types.Identical(c.Parent().Signature.Results().At(0).Type(), types.Typ[types.Bool]) {
+		return nil
+	}
+	fn := c.Fn.(*ssa.Function)
+	if len(fn.Blocks) != 1 && len(fn.Blocks) != 3 {
+		return nil
+	}
+	body := func(block *ssa.BasicBlock) []ssa.Instruction {
+		return slices.DeleteFunc(slices.Clone(block.Instrs), func(ins ssa.Instruction) bool {
+			_, debug := ins.(*ssa.DebugRef)
+			return debug
+		})
+	}
+	start := fn.Blocks[0]
+	code := body(start)
+	if len(code) < 3 {
+		return nil
+	}
+	call, ok := code[0].(*ssa.Call)
+	if !ok {
+		return nil
+	}
+	f, ok := call.Call.Value.(*ssa.Builtin)
+	if !ok || f.Object() != types.Universe.Lookup("recover") {
+		return nil
+	}
+	cmp, ok := code[1].(*ssa.BinOp)
+	if !ok || cmp.Op != token.NEQ || cmp.X != call {
+		return nil
+	}
+	nilValue, ok := cmp.Y.(*ssa.Const)
+	if !ok || !nilValue.IsNil() {
+		return nil
+	}
+	if len(code) == 4 && len(fn.Blocks) == 1 {
+		store, ok := code[2].(*ssa.Store)
+		ret, returns := code[3].(*ssa.Return)
+		if ok && store.Addr == fn.FreeVars[0] && store.Val == cmp && returns && len(ret.Results) == 0 {
+			return &boolRecovery{closure: c, assign: true}
+		}
+		return nil
+	}
+	branch, ok := code[2].(*ssa.If)
+	if !ok || len(code) != 3 || branch.Cond != cmp || len(start.Succs) != 2 {
+		return nil
+	}
+	then, done := start.Succs[0], start.Succs[1]
+	if len(then.Succs) != 1 || then.Succs[0] != done {
+		return nil
+	}
+	write, end := body(then), body(done)
+	if len(write) != 2 || len(end) != 1 {
+		return nil
+	}
+	store, ok := write[0].(*ssa.Store)
+	_, jumps := write[1].(*ssa.Jump)
+	ret, returns := end[0].(*ssa.Return)
+	if !ok || store.Addr != fn.FreeVars[0] || !jumps || !returns || len(ret.Results) != 0 {
+		return nil
+	}
+	v, ok := store.Val.(*ssa.Const)
+	if !ok || v.Value.Kind() != constant.Bool || !constant.BoolVal(v.Value) {
+		return nil
+	}
+	return &boolRecovery{closure: c}
+}
