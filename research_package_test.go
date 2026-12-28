@@ -251,6 +251,20 @@ func studyInvocation(t *testing.T, dir, bin, name string) (outcome, diagnostic s
 	}
 	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin,
 		"-test.v=test2json", "-test.run="+strings.Join(parts, "/"))
+	return studyTestResult(cmd, dir, name)
+}
+
+// A successful go test can also mean that the overlay failed to add
+// the requested test. Require matching run and pass events.
+func studyGoTest(t *testing.T, dir, name string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-run", "^"+regexp.QuoteMeta(name)+"$", ".")
+	if result, log := studyTestResult(cmd, dir, name); result != "pass" {
+		t.Fatalf("%s: %s\n%s", name, result, log)
+	}
+}
+
+func studyTestResult(cmd *exec.Cmd, dir, name string) (outcome, diagnostic string) {
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

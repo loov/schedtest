@@ -46,7 +46,7 @@ func TestFixedExercise(t *testing.T) {
 	pkg := studyPackage(t, dir)
 	checkFixedGraph(t, dir, pkg.Func("exercise"), 7, 7, 2, 2)
 	guardBoundary(t, map[string]string{})
-	studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestCompiledExercise$", ".")
+	studyGoTest(t, dir, "TestCompiledExercise")
 }
 
 func TestFixedSharedMaps(t *testing.T) {
@@ -87,5 +87,5 @@ func TestFixedSharedMaps(t *testing.T) {
 		})
 	}
 	guardBoundary(t, map[string]string{})
-	studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestSharedMaps$", ".")
+	studyGoTest(t, dir, "TestSharedMaps")
 }
