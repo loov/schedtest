@@ -24,21 +24,25 @@ func (p *expansion) callback(v ssa.Value) bool {
 	return ok && fn.Pkg == p.e.root.Pkg && len(fn.FreeVars) == 0
 }
 
-// SSA spills captured parameters into cells. Keep the original callback,
+// SSA spills captured variables into cells. Keep the original callback,
 // slice or element pointer when even nested closures only read the cell.
 // A write through the pointer still updates the backing array.
-type parameterCell struct {
+type captureCell struct {
 	ssa.Value
 	init   *ssa.Store
 	target ssa.Value
 }
 
-func (p *expansion) capturedParam(x *ssa.Alloc, args map[ssa.Value]ssa.Value) *parameterCell {
+func cellInit(x *ssa.Alloc) *ssa.Store {
 	if x.Block() != x.Parent().Blocks[0] {
 		return nil
 	}
 	var init *ssa.Store
+	captured := false
 	for _, use := range *x.Referrers() {
+		if _, ok := use.(*ssa.MakeClosure); ok {
+			captured = true
+		}
 		if store, ok := use.(*ssa.Store); ok && store.Addr == x {
 			if init != nil || store.Block() != x.Block() {
 				return nil
@@ -46,6 +50,14 @@ func (p *expansion) capturedParam(x *ssa.Alloc, args map[ssa.Value]ssa.Value) *p
 			init = store
 		}
 	}
+	if !captured || init == nil || !onlyReadsCell(x, init) {
+		return nil
+	}
+	return init
+}
+
+func (p *expansion) capturedParam(x *ssa.Alloc, args map[ssa.Value]ssa.Value) *captureCell {
+	init := cellInit(x)
 	if init == nil {
 		return nil
 	}
@@ -58,10 +70,31 @@ func (p *expansion) capturedParam(x *ssa.Alloc, args map[ssa.Value]ssa.Value) *p
 	if !element && !p.callback(target) {
 		return nil
 	}
-	if !onlyReadsCell(x, init) {
-		return nil
+	return &captureCell{Value: x, init: init, target: target}
+}
+
+// The actor itself can read the captured variable as well. Keep the
+// initializer as a register so those reads and every callback see the
+// same backing, even if a different slice later grows by append.
+func (p *expansion) bindLocalView(x *ssa.Alloc) bool {
+	if p.depth != 0 || p.end == 0 || p.e.lanes != nil {
+		return false
 	}
-	return &parameterCell{Value: x, init: init, target: target}
+	t := x.Type().(*types.Pointer).Elem()
+	view, slice := t.(*types.Slice)
+	if !elementPointer(t) && !(slice && scalar(view.Elem())) {
+		return false
+	}
+	init := cellInit(x)
+	if init == nil {
+		return false
+	}
+	if p.localViews == nil {
+		p.localViews = make(map[ssa.Value]*captureCell)
+	}
+	p.localViews[x] = &captureCell{Value: x, init: init, target: init.Val}
+	p.elementArgs = true
+	return true
 }
 
 func onlyReadsCell(v ssa.Value, init *ssa.Store) bool {
@@ -101,7 +134,7 @@ func (p *expansion) closure(x *ssa.MakeClosure) {
 		fail(p.fn, x, "need a local actor closure")
 	}
 	for _, v := range x.Bindings {
-		if _, ok := v.(*parameterCell); ok {
+		if _, ok := v.(*captureCell); ok || p.localViews[v] != nil {
 			continue
 		}
 		_, shared := p.captures[v]

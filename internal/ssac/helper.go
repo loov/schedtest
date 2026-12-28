@@ -23,6 +23,7 @@ type expansion struct {
 	handles        map[ssa.Value]*condition
 	remaining      map[*ssa.Call]int
 	actorCells     map[ssa.Value]*ssa.Store
+	localViews     map[ssa.Value]*captureCell
 	receivers      map[ssa.Value]*ssa.Function
 	closures       map[ssa.Value]*ssa.MakeClosure
 	targets        map[ssa.Value]*targets
@@ -69,16 +70,29 @@ func (p *expansion) emit(ins ssa.Instruction) {
 	case *ssa.DebugRef:
 		return
 	case *ssa.Alloc:
-		if p.actorCells[x] != nil || p.unusedReceiver(x) {
+		if p.actorCells[x] != nil || p.unusedReceiver(x) || p.bindLocalView(x) {
 			p.elided[p.block]++
 			return
 		}
 	case *ssa.Store:
+		if cell := p.localViews[x.Addr]; cell != nil {
+			// A helper result is known only after expanding its call.
+			if cell.init != x || !p.elementOperand(x.Val) {
+				fail(p.fn, x, "need a slice or element address for captured view")
+			}
+			p.elided[p.block]++
+			return
+		}
 		if p.actorCells[x.Addr] == x {
 			p.elided[p.block]++
 			return
 		}
 	case *ssa.UnOp:
+		if cell := p.localViews[x.X]; cell != nil {
+			p.results[x] = cell.target
+			p.code = append(p.code, x)
+			return
+		}
 		if id, ok := p.captures[x.X]; ok && x.Op == token.MUL && p.e.conditions[id] != nil {
 			if p.handles == nil {
 				p.handles = map[ssa.Value]*condition{}
@@ -309,6 +323,9 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 	if c := p.closures[call.Call.Value]; c != nil {
 		for i, v := range fn.FreeVars {
 			args[v] = c.Bindings[i]
+			if cell := p.localViews[c.Bindings[i]]; cell != nil {
+				args[v] = cell
+			}
 		}
 	}
 	for i, param := range fn.Params {
@@ -461,7 +478,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.UnOp:
-			if cell, ok := args[x.X].(*parameterCell); ok && x.Op == token.MUL {
+			if cell, ok := args[x.X].(*captureCell); ok && x.Op == token.MUL {
 				args[x] = cell.target
 				p.elided[p.block]++
 				return
@@ -508,7 +525,7 @@ func (p *expansion) inline(call *ssa.Call, fn *ssa.Function) {
 			c := *x
 			copyIns = &c
 		case *ssa.Store:
-			if cell, ok := args[x.Addr].(*parameterCell); ok && cell.init == x {
+			if cell, ok := args[x.Addr].(*captureCell); ok && cell.init == x {
 				p.elided[p.block]++
 				return
 			}

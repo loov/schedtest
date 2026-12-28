@@ -149,7 +149,8 @@ func (e *emitter) layout(b *body) *layout {
 			return r
 		}
 		if v, ok := ins.(ssa.Value); ok {
-			if result := b.results[v]; result != nil && elementPointer(v.Type()) {
+			_, slice := v.Type().(*types.Slice)
+			if result := b.results[v]; result != nil && (elementPointer(v.Type()) || slice) {
 				if slot, ok := result.(*returnSlot); ok {
 					var targets origins
 					for _, input := range slot.inputs {
