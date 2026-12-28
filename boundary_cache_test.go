@@ -148,3 +148,67 @@ func TestVariant(t *testing.T){
 	run("1", "6", false)
 	run("1", "6", true)
 }
+
+// A dependency and the host can both have a setup at setup.go:3.
+// The dependency's tests must stay out of the scenario and a dependency
+// introduced only by an overlay must invalidate the child binary.
+func TestImportedSetup(t *testing.T) {
+	dir := docModule(t)
+	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
+	for _, sub := range []string{"dep", "lib"} {
+		if err := os.Mkdir(filepath.Join(dir, sub), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, src string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const setup = `import st "github.com/loov/schedtest"
+func Setup(s *st.Scenario) {
+ s.Go("actor", func(a *st.Actor){a.Choose("pick",count())})
+}
+`
+	write("setup.go", "package example\n"+setup+"func count() int {return 2}\n")
+	write("lib/setup.go", "package lib\n"+setup)
+	write("lib/libcount.go", "package lib\nfunc count() int {return 3}\n")
+	write("lib/ignore_test.go", "package lib\nvar _ = missing\n")
+	write("dep/dep.go", "package dep\nconst N=4\n")
+	write("example_test.go", `package example
+import (
+ "os"
+ "strconv"
+ "testing"
+ "doccheck/lib"
+ st "github.com/loov/schedtest"
+)
+func TestImport(t *testing.T){
+ cfg:=st.ModelConfig{Overlay:map[string][]byte{"./libcount.go":[]byte("package lib\nimport \"doccheck/dep\"\nfunc count() int {return dep.N}\n")}}
+ shared:=cfg
+ shared.SharedMemory=true
+ st.RunTestWithVariants(t,[]st.ModelConfig{cfg,shared},func(t *testing.T){
+    if got:=st.Check(t,Setup,st.Options{});got.Runs!=2 {t.Fatal(got)}
+    if got:=st.Check(t,lib.Setup,st.Options{});got.Runs!=3 {t.Fatal(got)}
+    for _,c:=range []st.ModelConfig{cfg,shared}{
+      if got:=c.Check(t,lib.Setup,st.Options{});strconv.Itoa(got.Runs)!=os.Getenv("WANT"){t.Fatal(got)}
+    }
+    if _,err:=cfg.Compile(Setup);err==nil{t.Fatal("applied dependency edit to a local setup")}
+ })
+}
+`)
+	run := func(want string, hit bool, flags ...string) {
+		t.Helper()
+		t.Setenv("WANT", want)
+		out, err := goTest(dir, append(flags, "-v", ".")...)
+		if err != nil || strings.Contains(out, "schedtest: reusing compiled tests") != hit {
+			t.Fatalf("want %s, hit %v: %v\n%s", want, hit, err, out)
+		}
+	}
+	run("4", false)
+	run("4", true)
+	write("dep/dep.go", "package dep\nconst N=5\n")
+	run("5", false)
+	run("5", false, "-trimpath")
+}

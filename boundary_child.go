@@ -194,16 +194,37 @@ func RejectSSA(variant, file string, line int, reason string, shared, limited bo
 }
 
 func (r compiledRegistry) add(variant, file string, line int, s compiledSite) {
+	r.addSource(variant, file, filepath.Join(startDir, filepath.Base(file)), line, s)
+}
+
+func (r compiledRegistry) addSource(variant, file, source string, line int, s compiledSite) {
 	// With -trimpath, FileLine reports an import path instead of
 	// the package directory. Preserve the package in either key.
 	s.file, s.line = file, line
-	for _, source := range []string{file, filepath.Join(startDir, filepath.Base(file))} {
+	for _, source := range []string{file, source} {
 		key := compiledAddress{variant, literalSite{source, line, 1}}
 		if _, duplicate := r[key]; duplicate {
 			s = compiledSite{reason: errors.New("put each scenario on its own line")}
 		}
 		r[key] = s
 	}
+}
+
+// RegisterSSAImport binds a declaration in a dependency under both
+// runtime spellings. Its basename can also occur in the test package.
+func RegisterSSAImport(variant, file, source string, line, offset, inputs int, linear, shared bool, reason string, limited bool) {
+	sites := compiledSites
+	if shared {
+		sites = sharedSites
+	}
+	site := compiledSite{inputs: inputs, linear: linear, offset: offset}
+	if reason != "" {
+		site.reason = errors.New(reason)
+		if limited {
+			site.reason = Limitation(reason)
+		}
+	}
+	sites.addSource(variant, file, source, line, site)
 }
 
 func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {

@@ -152,6 +152,7 @@ func buildBoundary(ctx context.Context, dir string, sources sourceVariants) ([]b
 	files := map[string]string{}
 	// A package with external tests alone can still declare a setup
 	// in its ordinary files.
+	imports := map[string]bool{}
 	local := meta.TestGoFiles
 	if len(local) == 0 {
 		local = meta.GoFiles
@@ -173,6 +174,9 @@ func buildBoundary(ctx context.Context, dir string, sources sourceVariants) ([]b
 		}
 		pkg, err := loadOverlayFiles(meta, paths, nil, inputs)
 		if err != nil {
+			return nil, err
+		}
+		if err := writeImports(pkg, meta, dir, files, sources, imports); err != nil {
 			return nil, err
 		}
 		if err := boundaryFiles(pkg, meta, dir, files, nil); err != nil {
@@ -200,14 +204,35 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 	return writeMachines(pkg, meta, dir, files, frames, nil)
 }
 
+func setupSignature(fn *ssa.Function) bool {
+	return (len(fn.Params) <= 2 || len(fn.Params) == 3 && historyArgs(fn) != nil) &&
+		fn.Signature.Results().Len() == 0 && !fn.Signature.Variadic()
+}
+
 func writeMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, variant *variantBuild) error {
 	var roots []*ssa.Function
 	visitScenarios(pkg, func(fn *ssa.Function) {
-		if (len(fn.Params) <= 2 || len(fn.Params) == 3 && historyArgs(fn) != nil) && fn.Signature.Results().Len() == 0 && !fn.Signature.Variadic() {
+		if setupSignature(fn) {
 			roots = append(roots, fn)
 		}
 	})
 	return writeMachineRoots(pkg, meta, dir, files, frames, variant, roots)
+}
+
+func writeMachineFile(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, src []byte) error {
+	n := len(files)
+	src, err := namespaceMachine(src, n, pkg.Pkg.Scope())
+	if err != nil {
+		return err
+	}
+	// A bare decimal suffix can act as a GOARCH constraint at 386.
+	name := fmt.Sprintf("zz_schedtest_machine%d_test.go", n)
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, src, 0600); err != nil {
+		return err
+	}
+	files[filepath.Join(meta.Dir, name)] = path
+	return nil
 }
 
 func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, variant *variantBuild, roots []*ssa.Function) error {
@@ -223,19 +248,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 	defer programScopes.Delete(prog)
 	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
 	write := func(src []byte) error {
-		n := len(files)
-		src, err := namespaceMachine(src, n, pkg.Pkg.Scope())
-		if err != nil {
-			return err
-		}
-		// A bare decimal suffix can act as a GOARCH constraint at 386.
-		name := fmt.Sprintf("zz_schedtest_machine%d_test.go", n)
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, src, 0600); err != nil {
-			return err
-		}
-		files[filepath.Join(meta.Dir, name)] = path
-		return nil
+		return writeMachineFile(pkg, meta, dir, files, src)
 	}
 	shapes := frameShapes{}
 	for _, fn := range roots {

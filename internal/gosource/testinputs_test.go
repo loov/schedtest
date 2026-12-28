@@ -54,3 +54,34 @@ func TestStagedTestInputs(t *testing.T) {
 		t.Error("missed an edit to the source used for compilation")
 	}
 }
+
+func TestVariantPaths(t *testing.T) {
+	dir := t.TempDir()
+	lib := filepath.Join(dir, "lib")
+	graph := func(path string) []byte {
+		data, err := json.Marshal(Package{Dir: path, GoFiles: []string{"setup.go"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	relative := map[string][]byte{"setup.go": []byte("changed")}
+	abs := filepath.Join(lib, "setup.go")
+	got, err := variantPaths(graph(lib), relative)
+	if err != nil || string(got[abs]) != "changed" {
+		t.Fatal(got, err)
+	}
+	for _, test := range []struct {
+		graph []byte
+		edits map[string][]byte
+	}{
+		{append(graph(dir), graph(lib)...), relative},
+		{graph(lib), map[string][]byte{"setup.go": nil, abs: nil}},
+		{graph(lib), map[string][]byte{"missing.go": nil}},
+		{graph(lib), map[string][]byte{filepath.Join("lib", "setup.go"): nil}},
+	} {
+		if _, err := variantPaths(test.graph, test.edits); err == nil {
+			t.Errorf("cached ambiguous or unresolved edit %v", test.edits)
+		}
+	}
+}

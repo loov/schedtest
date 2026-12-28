@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -39,7 +40,9 @@ func sourceConfig(cfg ModelConfig) (sourceVariant, error) {
 	if len(overlay) > 0 {
 		source.Overlay = make(map[string][]byte, len(overlay))
 		for name, data := range overlay {
-			path := overlayPath(startDir, name)
+			// The setup may be imported. Resolve relative names only
+			// after its package is known.
+			path := filepath.Clean(name)
 			if _, dup := source.Overlay[path]; dup {
 				return sourceVariant{}, fmt.Errorf("schedtest: duplicate overlay for %s", path)
 			}

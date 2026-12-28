@@ -130,7 +130,7 @@ func (v *variantBuild) resolve(host *ssa.Function) (*ssa.Function, error) {
 		return nil, fmt.Errorf("%s: %w", pos, v.err)
 	}
 	fn := v.sites[pos]
-	if _, edited := v.config.Overlay[filepath.Clean(pos.Filename)]; edited {
+	if _, edited := v.lines[filepath.Clean(pos.Filename)]; edited {
 		obj := host.Object()
 		if obj == nil || obj.Parent() != host.Pkg.Pkg.Scope() {
 			fn = v.literal(host)
@@ -145,7 +145,7 @@ func (v *variantBuild) resolve(host *ssa.Function) (*ssa.Function, error) {
 		}
 	}
 	if fn == nil || len(fn.Params) != len(host.Params) || !scenarioPointer(fn.Params[0].Type()) || fn.Signature.Results().Len() != 0 || fn.Signature.Variadic() || uninstantiated(fn) || len(fn.FreeVars) != 0 {
-		return nil, fmt.Errorf("%s: missing or incompatible setup in source variant", pos)
+		return nil, fmt.Errorf("%s: cannot locate scenario with the original signature in source variant", pos)
 	}
 	if len(fn.Params) == 2 && historyArgs(host) == nil {
 		if len(v.config.Overlay) > 0 && !sameCaseInput(host, fn) {

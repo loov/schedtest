@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 
 	"github.com/loov/schedtest/internal/command"
@@ -71,6 +72,14 @@ func (b Build) TestInputs(dir, tag string, variants ...map[string][]byte) ([32]b
 		if err != nil {
 			return zero, err
 		}
+	}
+	variants = slices.Clone(variants)
+	for i, edits := range variants {
+		resolved, err := variantPaths(lists[0], edits)
+		if err != nil {
+			return zero, err
+		}
+		variants[i] = resolved
 	}
 	// Keep staging paths out of the key. Go reports the logical file
 	// names and build IDs used by the edited dependency graph.
@@ -142,6 +151,67 @@ func (b Build) TestInputs(dir, tag string, variants ...map[string][]byte) ([32]b
 		h.Write([]byte{0})
 	}
 	return [32]byte(h.Sum(nil)), nil
+}
+
+// A relative overlay is rooted at the setup, which can live in an
+// imported package. Only cache a binary when the analysis graph gives
+// a unique package directory for the edit. The builder can still
+// compile ambiguous edits separately in each package.
+func variantPaths(graph []byte, edits map[string][]byte) (map[string][]byte, error) {
+	var anchor string
+	relative := false
+	for name := range edits {
+		if !filepath.IsAbs(name) {
+			relative = true
+			if filepath.Base(name) == name && (anchor == "" || name < anchor) {
+				anchor = name
+			}
+		}
+	}
+	if !relative {
+		return edits, nil
+	}
+	if anchor == "" {
+		return nil, fmt.Errorf("overlay has no file in the setup directory")
+	}
+	d := json.NewDecoder(bytes.NewReader(graph))
+	var dir string
+	for d.More() {
+		var p struct {
+			Dir      string
+			GoFiles  []string
+			Standard bool
+		}
+		if err := d.Decode(&p); err != nil {
+			return nil, err
+		}
+		if p.Standard || p.Dir == "" {
+			continue
+		}
+		for _, file := range p.GoFiles {
+			if file != anchor && file != filepath.Join(p.Dir, anchor) {
+				continue
+			}
+			if dir != "" && dir != p.Dir {
+				return nil, fmt.Errorf("ambiguous overlay file %s", anchor)
+			}
+			dir = p.Dir
+		}
+	}
+	if dir == "" {
+		return nil, fmt.Errorf("overlay file %s absent from analysis", anchor)
+	}
+	out := make(map[string][]byte, len(edits))
+	for name, data := range edits {
+		if !filepath.IsAbs(name) {
+			name = filepath.Join(dir, name)
+		}
+		if _, dup := out[name]; dup {
+			return nil, fmt.Errorf("duplicate overlay file %s", name)
+		}
+		out[name] = data
+	}
+	return out, nil
 }
 
 // Stage a model overlay over the caller's flags without changing the

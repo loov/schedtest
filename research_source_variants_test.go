@@ -67,6 +67,23 @@ func TestStudyDeclaredReference(t *testing.T) {
  `))
 }
 
+func TestStudyDeclaredImports(t *testing.T) {
+	for _, group := range []struct{ name, tests string }{
+		{"setup", `
+ TestFreshGlobals TestCopiedActor TestNamedSetupSignature TestSnapshot
+ TestDirectiveLocal TestDirectiveInside TestDirectiveReplaced TestSourceImportIdentity
+ `},
+		{"snapshots", `
+ TestSnapshotFailures TestSnapshotSteps TestSnapshotRandom TestSnapshotActs
+ TestDirectiveStays TestSnapshotDeferred TestDirectiveLocks
+ `},
+		{"locks", "TestDirectiveLocksRandom TestDirectiveLocksTable TestDirectiveWaits TestDirectiveCan"},
+		{"starts", "TestDirectiveStarts"},
+	} {
+		t.Run(group.name, func(t *testing.T) { studyDeclared(t, strings.Fields(group.tests)) })
+	}
+}
+
 func studyDeclared(t *testing.T, names []string) {
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
 		t.Skip("set SCHEDTEST_STUDY_PACKAGE to build the modeltest variants")
@@ -96,9 +113,10 @@ func studyDeclared(t *testing.T, names []string) {
 	sites := map[location][]*ssa.Function{}
 	visitScenarios(pkg, func(fn *ssa.Function) {
 		pos := pkg.Prog.Fset.Position(fn.Pos())
-		key := location{filepath.Base(pos.Filename), pos.Line}
+		key := location{filepath.Clean(pos.Filename), pos.Line}
 		sites[key] = append(sites[key], fn)
 	})
+	imports := map[string]sourceVariant{}
 	variants := map[string]sourceVariant{}
 	roots := map[string]map[*ssa.Function]bool{}
 	for _, call := range observed {
@@ -108,7 +126,11 @@ func studyDeclared(t *testing.T, names []string) {
 		if err != nil {
 			t.Fatal(call.File, call.Line, err)
 		}
-		matches := sites[location{call.File, call.Line}]
+		if filepath.Dir(call.File) != meta.Dir && filepath.Dir(call.File) != meta.ImportPath {
+			imports[src.id] = src
+			continue
+		}
+		matches := sites[location{filepath.Join(meta.Dir, filepath.Base(call.File)), call.Line}]
 		if len(matches) == 0 {
 			t.Fatalf("missing setup at %s:%d", call.File, call.Line)
 		}
@@ -123,8 +145,19 @@ func studyDeclared(t *testing.T, names []string) {
 			}
 		}
 	}
-	t.Logf("%d calls, %d setups, %d source variants", len(observed), len(roots[""]), len(variants)-1)
+	t.Logf("%d calls, %d local setups, %d local source variants", len(observed), len(roots[""]), max(0, len(variants)-1))
 	files := map[string]string{}
+	if len(imports) > 0 {
+		delete(imports, "")
+		var sources sourceVariants
+		for _, id := range slices.Sorted(maps.Keys(imports)) {
+			sources = append(sources, imports[id])
+		}
+		t.Logf("%d imported source variants", len(sources))
+		if err := writeImports(pkg, meta, tmp, files, sources, map[string]bool{}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, id := range slices.Sorted(maps.Keys(variants)) {
 		var variant *variantBuild
 		if id != "" {
@@ -196,7 +229,7 @@ func recordSource(cfg ModelConfig, setup any) {
     f,err:=os.CreateTemp(%q,"site")
     if err!=nil{panic(err)}
     defer f.Close()
-    if err:=json.NewEncoder(f).Encode(struct{ Config ModelConfig; File string; Line int }{cfg,filepath.Base(file),line});err!=nil{panic(err)}
+    if err:=json.NewEncoder(f).Encode(struct{ Config ModelConfig; File string; Line int }{cfg,filepath.Clean(file),line});err!=nil{panic(err)}
 }
 `, records)))
 	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{path: patched, filepath.Join(filepath.Dir(path), "zz_study_record.go"): helper}})

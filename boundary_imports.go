@@ -1,0 +1,101 @@
+package schedtest
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/loov/schedtest/internal/gosource"
+	"golang.org/x/tools/go/ssa"
+)
+
+// Collect named setups from same-module sources already loaded for
+// analysis. The internal and external test packages can share imports.
+func writeImports(host *ssa.Package, meta gosource.Package, dir string, files map[string]string, sources sourceVariants, seen map[string]bool) error {
+	if meta.Module == nil {
+		return nil
+	}
+	paths := map[string]bool{}
+	for _, dep := range host.Prog.AllPackages() {
+		path := dep.Pkg.Path()
+		local := path == meta.Module.Path || strings.HasPrefix(path, meta.Module.Path+"/")
+		if dep == host || path == meta.ImportPath || seen[path] || !local {
+			continue
+		}
+		for _, member := range dep.Members {
+			fn, ok := member.(*ssa.Function)
+			if ok && fn.Pos().IsValid() && fn.Signature.Params().Len() > 0 && scenarioPointer(fn.Signature.Params().At(0).Type()) {
+				paths[path] = true
+				break
+			}
+		}
+	}
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
+		dep, err := meta.Build.Resolve(meta.Dir, path)
+		if err != nil {
+			return err
+		}
+		if dep.Module == nil || dep.Module.Path != meta.Module.Path || len(dep.GoFiles) == 0 {
+			continue
+		}
+		seen[path] = true
+		if err := writeImport(host, meta, dep, dir, files, sources); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Analyze a dependency as its own root, excluding its tests. The
+// registration and block code live in the host test package. Managed
+// frames need no references to private declarations in the dependency.
+func writeImport(host *ssa.Package, meta, dep gosource.Package, dir string, files map[string]string, sources sourceVariants) error {
+	paths, err := dep.Files(dep.GoFiles[0], false)
+	if err != nil {
+		return err
+	}
+	pkg, err := loadOverlayFiles(dep, paths, nil, nil)
+	if err != nil {
+		return err
+	}
+	var roots []*ssa.Function
+	visitScenarios(pkg, func(fn *ssa.Function) {
+		if obj := fn.Object(); obj != nil && obj.Parent() == pkg.Pkg.Scope() && setupSignature(fn) {
+			roots = append(roots, fn)
+		}
+	})
+	if len(roots) == 0 {
+		return nil
+	}
+	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
+	shapes := frameShapes{}
+	var registrations []byte
+	for _, source := range append(sourceVariants{{}}, sources...) {
+		var variant *variantBuild
+		if source.id != "" {
+			variant = loadVariant(dep, paths, source, nil)
+		}
+		for _, fn := range roots {
+			pos := pkg.Prog.Fset.Position(fn.Pos())
+			file := filepath.Join(dep.ImportPath, filepath.Base(pos.Filename))
+			register := func(shared bool) {
+				offset, _, err := shapes.add(fn, variant, shared)
+				reason := ""
+				if err != nil {
+					reason = err.Error()
+				}
+				registrations = fmt.Appendf(registrations, "\nfunc init(){st.RegisterSSAImport(%q,%q,%q,%d,%d,%d,%t,%t,%q,%t)}\n", source.id, file, pos.Filename, pos.Line, offset, len(fn.Params)-1, historyArgs(fn) != nil, shared, reason, errors.As(err, new(Limitation)))
+			}
+			register(source.config.SharedMemory)
+			if variant == nil {
+				register(true)
+			}
+		}
+	}
+	src := append(shapes.source(host.Pkg.Name()), registrations...)
+	return writeMachineFile(host, meta, dir, files, src)
+}
