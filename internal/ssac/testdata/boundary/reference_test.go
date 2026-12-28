@@ -51,6 +51,10 @@ func TestCompiledReference(t *testing.T) {
 			if _, err := cfg.Compile(referenceChoice); err == nil {
 				t.Fatal("ignored configuration", cfg)
 			}
+			if cfg.SharedMemory {
+				// Only referenceChoice lacks a shared variant.
+				continue
+			}
 			if _, err := st.CompileCaseWithConfig(cfg, new(int), referenceWrite); err == nil {
 				t.Fatal("ignored case configuration", cfg)
 			}
@@ -107,6 +111,18 @@ func checkReference(t *testing.T, mode st.ModelMode) {
 		if _, err := m.Explore(opts); err == nil {
 			t.Fatal("accepted reduction on full copies", opts)
 		}
+	}
+
+	// The choice runs first. Both alternatives read the captured
+	// pointer and its target, then write the result.
+	shared := cfg
+	shared.SharedMemory = true
+	w, err := st.CompileCaseWithConfig(shared, new(int), referenceWrite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := w.Search(t, st.Options{Exhaustive: true}); got.Runs != 2 || got.Steps != 9 {
+		t.Fatal("shared reference steps", got)
 	}
 
 	input := 1
