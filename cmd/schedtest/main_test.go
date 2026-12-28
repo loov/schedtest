@@ -625,6 +625,31 @@ func TestB(t *testing.T){t.Chdir(t.TempDir());schedtest.Check(t,setup,schedtest.
 	}
 }
 
+// The same initial failure has the same schedule with or without
+// memory steps. The saved scheduling mode must not depend on which
+// temporary report happens to come first.
+func TestSchedulingOrder(t *testing.T) {
+	module(t, "order", map[string]string{"order.go": "package order\n"})
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reports := t.TempDir()
+	r := command.Record{Version: 2, Package: dir, Test: "TestOrder", Schedule: "[]", Cause: "initial"}
+	r.Scheduling = command.SharedMemory
+	if err := r.Save(filepath.Join(reports, "a.json")); err != nil {
+		t.Fatal(err)
+	}
+	r.Scheduling = command.Model
+	if err := r.Save(filepath.Join(reports, "b.json")); err != nil {
+		t.Fatal(err)
+	}
+	records, err := collect(gosource.Build{}, reports)
+	if err != nil || len(records) != 2 || records[0].Scheduling != command.Model {
+		t.Fatalf("got %+v, %v", records, err)
+	}
+}
+
 // TestLostRecord checks that a record that cannot be read, or whose
 // directory has no package, does not hide the others.
 func TestLostRecord(t *testing.T) {

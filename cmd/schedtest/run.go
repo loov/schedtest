@@ -489,7 +489,14 @@ func collect(build gosource.Build, dir string) ([]command.Record, error) {
 		records = append(records, f)
 	}
 	slices.SortFunc(records, func(a, b command.Record) int {
-		return cmp.Or(cmp.Compare(a.Package, b.Package), cmp.Compare(a.Test, b.Test), cmp.Compare(a.Cause, b.Cause), cmp.Compare(a.PanicType, b.PanicType), cmp.Compare(a.Schedule, b.Schedule))
+		return cmp.Or(
+			cmp.Compare(a.Package, b.Package),
+			cmp.Compare(a.Test, b.Test),
+			cmp.Compare(a.Cause, b.Cause),
+			cmp.Compare(a.PanicType, b.PanicType),
+			cmp.Compare(a.Schedule, b.Schedule),
+			cmp.Compare(a.Scheduling, b.Scheduling),
+		)
 	})
 	return records, errors.Join(errs...)
 }
