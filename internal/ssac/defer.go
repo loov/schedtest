@@ -77,6 +77,7 @@ func (e *emitter) expandDefers(b *body) {
 	}) {
 		return
 	}
+	replacements := map[*ssa.Defer]*ssa.Panic{}
 	stacks := map[*ssa.BasicBlock][]*ssa.Defer{}
 	// A back edge must carry exactly the registrations seen on the
 	// first trip. Save each header's input until we have the tail.
@@ -123,7 +124,12 @@ func (e *emitter) expandDefers(b *body) {
 			switch x := ins.(type) {
 			case *ssa.Defer:
 				if b.unwind[x] == nil && b.mutex[x] == nil && b.atomic[x] == nil && b.wait[x] == nil && b.builtins[x] == nil && !b.actorRecovery(x) {
-					fail(b.fn, x, "unsupported deferred call")
+					if b.end != 0 && b.scope[x] == nil {
+						replacements[x] = e.replacementPanic(b, x)
+					}
+					if replacements[x] == nil {
+						fail(b.fn, x, "unsupported deferred call")
+					}
 				}
 				stack = append(stack, x)
 				continue
@@ -142,6 +148,10 @@ func (e *emitter) expandDefers(b *body) {
 						fail(b.fn, d, "defer expansion exceeds budget")
 					}
 					budget--
+					if p := replacements[d]; p != nil {
+						ins, panicking, recovered = p, true, false
+						continue
+					}
 					if b.actorRecovery(d) {
 						recovered = true
 						continue

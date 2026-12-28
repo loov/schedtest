@@ -1,0 +1,76 @@
+package selectcase
+
+import (
+	"sync/atomic"
+
+	st "github.com/loov/schedtest"
+)
+
+// The named constant and the inner panic have the same printed value.
+// Each deferred store suspends, including the one after the final panic.
+func Replacement(s *st.Scenario) {
+	var count atomic.Int32
+	data := []int{9}
+	s.Go("run", func(a *st.Actor) {
+		defer count.Store(1)
+		defer func() { panic(panicAlias(3)) }()
+		defer count.Store(2)
+		defer latePanic()
+		exit := a.Choose("exit", 4)
+		switch exit {
+		case 1:
+			panic("body")
+		case 2:
+			_ = data[exit]
+		case 3:
+			_ = 1 / (exit - 3)
+		}
+	})
+}
+
+func RecoverReplacement(s *st.Scenario) {
+	s.Go("run", func(*st.Actor) {
+		defer consume()
+		defer latePanic()
+		panic("body")
+	})
+}
+
+func ReplaceRecovery(s *st.Scenario) {
+	s.Go("run", func(*st.Actor) {
+		defer latePanic()
+		defer consume()
+		panic("body")
+	})
+}
+
+func LateEffect(s *st.Scenario) {
+	s.Go("run", func(a *st.Actor) {
+		defer func() {
+			a.Step("later")
+			panic(1)
+		}()
+		panic(2)
+	})
+}
+
+func ignoredEffect() {
+	consume()
+	panic("changed")
+}
+
+func LateCall(s *st.Scenario) {
+	s.Go("run", func(*st.Actor) {
+		defer ignoredEffect()
+		panic("body")
+	})
+}
+
+func RepeatedPanic(s *st.Scenario) {
+	s.Go("run", func(*st.Actor) {
+		for range 2 {
+			defer latePanic()
+		}
+		panic(2)
+	})
+}
