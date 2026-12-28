@@ -132,8 +132,21 @@ func TestScriptPredicates(t *testing.T) {
 	steps := 0
 	resume := m.Resume
 	m.Resume = func(s schedtest.ModelState, c schedtest.Choice) schedtest.ModelState { steps++; return resume(s, c) }
-	if path := script.Check(t, m); steps != 2 || len(path) != 2 {
+	path := script.Check(t, m)
+	if steps != 2 || len(path) != 2 {
 		t.Fatal(steps, path)
+	}
+	published, ok := schedtest.LookupPredicate(m, "published")
+	if !ok || published(m.Initial) {
+		t.Fatal("expected an initially false predicate")
+	}
+	paused := resume(m.Initial, path[0])
+	done := resume(paused, path[1])
+	if published(done) || !published(paused) || published(m.Initial) || steps != 2 {
+		t.Fatal("predicate did not read the requested state")
+	}
+	if missing, ok := schedtest.LookupPredicate(m, "missing"); ok || missing != nil {
+		t.Fatal("found missing predicate")
 	}
 	for _, tc := range []struct {
 		why string

@@ -57,7 +57,8 @@ func (s *Script) Advance(delay time.Duration) {
 	s.commands = append(s.commands, scriptCommand{kind: advanceClock, delay: delay})
 }
 
-// Predicate names a read-only condition for Script.Expect and Script.Until.
+// Predicate names a read-only condition for Script.Expect, Script.Until
+// and LookupPredicate.
 // Register it during setup with a unique name. Ordinary searches and
 // native runs do not evaluate it.
 func (s *Scenario) Predicate(name string, ok func() bool) {
@@ -72,6 +73,22 @@ func (s *Scenario) Predicate(name string, ok func() bool) {
 		s.predicates = make(map[string]bool)
 	}
 	s.predicates[name] = true
+}
+
+// LookupPredicate returns the condition registered by Scenario.Predicate
+// or Scenario.Cover and whether it exists. Call the condition only with
+// states from m. It reads the saved state without advancing the schedule.
+func LookupPredicate(m Machine[ModelState], name string) (func(ModelState) bool, bool) {
+	if p := m.model; p != nil {
+		if fn, ok := p.predicates[name]; ok {
+			return func(state ModelState) bool { return p.holds(state, fn) }, true
+		}
+	} else if b := m.execution.script(); b != nil {
+		if test, ok := b.predicates[name]; ok {
+			return test, true
+		}
+	}
+	return nil, false
 }
 
 // Expect checks a named predicate without advancing the schedule.
@@ -222,14 +239,9 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 		}
 		return r.step(c)
 	case expectState, untilState:
-		if p := r.m.model; p != nil {
-			if fn, ok := p.predicates[cmd.label]; ok {
-				test = func(state ModelState) bool { return p.holds(state, fn) }
-			}
-		} else {
-			test = r.m.execution.script().predicates[cmd.label]
-		}
-		if test == nil {
+		var ok bool
+		test, ok = LookupPredicate(r.m, cmd.label)
+		if !ok {
 			return fmt.Errorf("unknown predicate %q", cmd.label)
 		}
 		holds := r.holds(test)
