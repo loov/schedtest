@@ -340,14 +340,21 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**209 of 997** setups that passed default model analysis on linux/amd64.
+**225 of 1,011** setups at `5692bef7` that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
-| Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 200 |
+| Examples | 28 | 28 | 24 |
+| internal/modeltest | 1,110 | 983 | 201 |
+
+Before the example migrations the survey built 209 of 997 analyzed
+setups. The example population grew by 14 and its build count rose
+from 9 to 24. The 1,110 ordinary setups in `internal/modeltest`
+yielded one additional build. The [guarded package run](boundary.md#progress-coverage-and-scripts)
+matched all 122 expected results, including 39 violations, 13
+rejections and one model limit.
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -587,9 +594,11 @@ SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
 ### How many setups with inputs can compile?
 
 The [case input survey](../../research_coverage_test.go)
-found 173 closed, nonvariadic two-parameter setups in the same packages
-on linux/amd64. Of the 168 that passed default analysis, **21 built with
-fixed storage**. All 21 came from internal/modeltest. The seven from
+found 174 closed, nonvariadic two-parameter setups at `5692bef7`
+on linux/amd64. Of the 169 that passed default analysis, **22 built with
+fixed storage**. The earlier survey found 173 setups with 21 builds
+in `internal/modeltest`. The [indexed example](../../examples/indexed/indexed_sched_test.go)
+added one setup and one build. The seven from
 9f81656a still build, including addTwo, a pointer case with an array
 and an invariant. The inline setup in TestCases added an input-dependent
 worker count at e5218a6f. Scalar atomics added publish, which uses
