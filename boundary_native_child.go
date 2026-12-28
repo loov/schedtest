@@ -13,10 +13,15 @@ type SSANativeProjection = projection[any]
 // Recompute the route against the original machine before starting
 // any Go actor. Use the actual path, since a requested replay can have
 // extra choices beyond the first violation.
-func compiledNative(m Machine[ModelState], setup func(*Scenario), plan SSANativeProjection) replayFunc {
+func compiledNative(m Machine[ModelState], setup func(*Scenario), plan SSANativeProjection, b frameBinding) replayFunc {
 	return func(t *testing.T, f *Failure) (NativeReplay, error) {
 		var result NativeReplay
-		if plan.Reject != "" {
+		// A full-copy replay can identify the actual panic payload
+		// even when a static check sees several possible panic sites.
+		// It also checks implicit operations before starting an actor.
+		_, panicked := f.reportCause().(modelPanic)
+		project := !b.cfg.SharedMemory && (b.variant || b.features&implicitSteps != 0 || panicked && plan.Reject != "")
+		if !project && plan.Reject != "" {
 			return result, fmt.Errorf("schedtest: %s", plan.Reject)
 		}
 		for _, c := range f.Reproducer() {
@@ -27,6 +32,23 @@ func compiledNative(m Machine[ModelState], setup func(*Scenario), plan SSANative
 		r := m.newReplay(Options{Stutter: f.stutter, MaxSteps: f.requestLimit})
 		result.Reference = r.run(f.Reproducer())
 		want := f.reportCause()
+		if project {
+			if len(r.path) == 0 || !slices.Equal(r.path, f.ran()) {
+				return result, fmt.Errorf("schedtest: compiled route disagrees with failure")
+			}
+			same, err := sameOutcome(want, result.Reference)
+			if err != nil {
+				return result, err
+			}
+			if !same {
+				return result, fmt.Errorf("schedtest: compiled replay disagrees with failure: %v", result.Reference)
+			}
+			ref, err := b.machine()
+			if err != nil {
+				return result, err
+			}
+			return ref.native(t, f)
+		}
 		switch cause := want.(type) {
 		case Violation:
 		case modelPanic:

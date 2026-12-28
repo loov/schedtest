@@ -73,7 +73,7 @@ func init() {
 		for file, data := range replay.Overlay {
 			replay.Overlay[file] = slices.Clone(data)
 		}
-		return site.compile(frameBinding{site, replay, setup, input})
+		return site.compile(frameBinding{site, replay, setup, input, v.id != ""})
 	}
 }
 

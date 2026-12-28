@@ -5,7 +5,6 @@ package schedtest
 import (
 	"fmt"
 	"slices"
-	"testing"
 
 	"github.com/loov/schedtest/internal/command"
 	"golang.org/x/tools/go/ssa"
@@ -84,9 +83,10 @@ func (site compiledSite) frames(cfg ModelConfig, setup any, input *compiledCase)
 
 type frameBinding struct {
 	compiledSite
-	cfg   ModelConfig
-	setup any
-	input *compiledCase
+	cfg     ModelConfig
+	setup   any
+	input   *compiledCase
+	variant bool
 }
 
 func (b frameBinding) machine() (Machine[ModelState], error) {
@@ -133,21 +133,13 @@ func fixedView[S comparable](b frameBinding, src Machine[S], plan SSANativeProje
 	if err != nil {
 		return m, err
 	}
-	if b.features&implicitSteps != 0 && !b.cfg.SharedMemory {
-		// Only the full-copy replay can tell whether dropping implicit
-		// steps would change the route or let an actor run past a failure.
-		m.native = func(t *testing.T, f *Failure) (NativeReplay, error) {
-			ref, err := b.machine()
-			if err != nil {
-				return NativeReplay{}, err
-			}
-			return ref.native(t, f)
-		}
-	} else if b.input != nil {
-		m.native = compiledNative(m, b.input.native(plan.Invariant), plan)
+	var setup func(*Scenario)
+	if b.input != nil {
+		setup = b.input.native(plan.Invariant)
 	} else {
-		m.native = compiledNative(m, b.setup.(func(*Scenario)), plan)
+		setup = b.setup.(func(*Scenario))
 	}
+	m.native = compiledNative(m, setup, plan, b)
 	return m, nil
 }
 
