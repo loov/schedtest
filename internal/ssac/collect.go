@@ -39,11 +39,22 @@ func (b backing) stride() int {
 // arrays of *T before arrays of T so that only reachable slots in the
 // former can keep the latter alive.
 func (e *emitter) collect() uint64 {
+	if e.clock || len(e.sites) > 0 {
+		e.line("func applySSA(s *worldSSA,c st.Choice,j *st.Journal){")
+		if e.clock {
+			e.line("if c.Actor<0 {s.Clock.Now+=int64(c.Delay);return};s.Clock.Wake[c.Actor]=0")
+		}
+		e.line("resumeSSA(s,c,j)")
+		if len(e.sites) > 0 {
+			e.line("collectSSA(s)")
+		}
+		e.line("}")
+	}
 	if len(e.sites) == 0 {
 		return 0
 	}
 	mask := uint64(1) << len(e.types) // Roots
-	e.line("func applySSA(s *worldSSA,c st.Choice,j *st.Journal){resumeSSA(s,c,j);collectSSA(s)}")
+
 	e.line("func collectSSA(s *worldSSA){")
 	order := slices.Clone(e.sites)
 	slices.SortStableFunc(order, func(a, b *backing) int {

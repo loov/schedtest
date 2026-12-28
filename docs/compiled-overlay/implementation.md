@@ -384,7 +384,11 @@ when fine-grained scheduling is disabled.
    ownership, `Gosched`, completion and deadlock. A stale handle must
    never control a later occupant. Check [actor handles](../../internal/modeltest/actor_handles_test.go),
    dynamic scripts, blocked instances and the configured slot limit.
-4. **Time and cancellation.** Add a snapshot clock, pending events,
+4. **Time and cancellation.** Fixed actors can [sleep for a constant
+   duration](../../research_clock_test.go). The snapshot tracks the clock
+   and each wake deadline. Scripts can advance to the next deadline
+   while earlier wakes remain runnable. Clock moves and timed actors
+   conservatively conflict with all other actions. Add pending events,
    simultaneous expirations, timer channels, stop/reset races, callback
    slots and timed starts. Then add context trees, deadlines, values,
    causes, cancellation propagation and `AfterFunc`. Compare

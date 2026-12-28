@@ -56,10 +56,13 @@ func (e *emitter) changeLabels() []string {
 // Formatting belongs to diagnostic replay. The search stores neither
 // names nor formatted values in the snapshot.
 func (e *emitter) bindChanges(labels []string) {
-	if len(labels) == 0 {
+	if len(labels) == 0 && !e.clock {
 		return
 	}
 	e.line("m.Changes=func(a,b worldSSA)[]st.Change{var diff []st.Change")
+	if e.clock {
+		e.line(`if a.Clock.Now!=b.Clock.Now{diff=append(diff,st.Change{Field:"clock",Before:fmt.Sprint(a.Clock.Now),After:fmt.Sprint(b.Clock.Now)})}`)
+	}
 	for id, label := range labels {
 		t := e.types[id]
 		field := fmt.Sprintf("W%d", id)

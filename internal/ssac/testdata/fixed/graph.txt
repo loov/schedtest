@@ -28,7 +28,13 @@ func TestCompare(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if m.Actors != f.Actors {
+		// Sleep-only machines have no callback actors. Check the
+		// interpreter's reserved slots stay idle at every prefix.
+		wantActors := f.Actors
+		if f.Delay != nil {
+			wantActors += st.StudyCallbackSlots
+		}
+		if m.Actors != wantActors {
 			t.Fatal(m.Actors, f.Actors)
 		}
 		forward := map[st.ModelState]worldSSA{}
@@ -49,6 +55,12 @@ func TestCompare(t *testing.T) {
 			leaf := true
 			for i := range m.Actors {
 				l, n := m.Offer(a, i)
+				if i >= f.Actors {
+					if n != 0 {
+						t.Fatal(path, "unexpected callback", i, l, n)
+					}
+					continue
+				}
 				label, count := f.Offer(b, i)
 				want := l
 				if m.Unstarted(a, i) {
@@ -63,6 +75,19 @@ func TestCompare(t *testing.T) {
 					after := m.Resume(a, c)
 					c.Label = label
 					walk(after, f.Resume(b, c), append(path, c))
+				}
+			}
+			if m.Delay != nil || f.Delay != nil {
+				if m.Delay == nil || f.Delay == nil {
+					t.Fatal(path, "missing clock", b)
+				}
+				if m.Delay(a) != f.Delay(b) {
+					t.Fatal(path, "clock delay", m.Delay(a), f.Delay(b), b)
+				}
+				if d := m.Delay(a); d > 0 {
+					leaf = false
+					c := st.Choice{Actor: -1, Delay: d}
+					walk(m.Resume(a, c), f.Resume(b, c), append(path, c))
 				}
 			}
 			if leaf {

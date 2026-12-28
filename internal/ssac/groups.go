@@ -121,7 +121,7 @@ func (e *emitter) resumeName(b *body) string {
 	if len(e.groups) > 1 {
 		return fmt.Sprintf("run%dSSA", b.first)
 	}
-	if len(e.sites) > 0 {
+	if e.clock || len(e.sites) > 0 {
 		return "resumeSSA"
 	}
 	return "applySSA"
@@ -171,6 +171,9 @@ func (e *emitter) dispatch(collection uint64) {
 	}
 	e.line("}")
 	e.line("func offerSSA(s *worldSSA,id int)(string,int){")
+	if e.clock {
+		e.line(`if s.Clock.Wake[id]>s.Clock.Now{return "sleep",0}`)
+	}
 	e.byGroup("id", func(b *body) {
 		e.line("switch s.%s.PC{case 0:return labelsSSA[id],1", b.actorFrame())
 		for _, g := range b.gates[1:] {
@@ -207,7 +210,7 @@ func (e *emitter) dispatch(collection uint64) {
 	e.line("func accessSSA(s *worldSSA,id int)st.Access{")
 	// Enabling a peer can change its entire offer, even when the
 	// buffer stays empty. Keep channel dependencies conservative.
-	if !e.panics && !e.assertions && !e.concat && !e.metered && !e.hasChannels() && (len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0) {
+	if !e.clock && !e.panics && !e.assertions && !e.concat && !e.metered && !e.hasChannels() && (len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0) {
 		e.byGroup("id", func(b *body) {
 			e.line("switch s.%s.PC{", b.actorFrame())
 			for _, g := range b.gates {
@@ -219,7 +222,7 @@ func (e *emitter) dispatch(collection uint64) {
 	e.line("return st.Access{Unknown:true}}")
 	if len(e.groups) > 1 {
 		name := "applySSA"
-		if len(e.sites) > 0 {
+		if e.clock || len(e.sites) > 0 {
 			name = "resumeSSA"
 		}
 		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){", name)

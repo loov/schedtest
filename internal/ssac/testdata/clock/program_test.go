@@ -1,0 +1,60 @@
+package clock
+
+import (
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+func TestClock(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+			m, err := (st.ModelConfig{Mode: mode}).Compile(Sleepers)
+			if err != nil {
+				t.Fatal(mode, err)
+			}
+			var script st.Script
+			script.Run("long")
+			script.Run("short")
+			script.Advance(1)
+			script.Run("short")
+			script.Advance(1)
+			script.Run("long")
+			script.Run("short")
+			path := script.Check(t, m)
+			if len(path) != 7 {
+				t.Fatal(mode, path)
+			}
+			before := m.Resume(m.Initial, path[0])
+			after := m.Resume(before, st.Choice{Actor: -1, Delay: 2})
+			if m.Delay(before) != 2 || m.Delay(after) != 0 || m.Check(after) != nil {
+				t.Fatal(mode, before, after)
+			}
+			if label, n := m.Offer(before, 0); label != "sleep" || n != 0 {
+				t.Fatal(mode, label, n)
+			}
+			if label, n := m.Offer(after, 0); label != "wake" || n != 1 {
+				t.Fatal(mode, label, n)
+			}
+			if diff := m.Changes(before, after); len(diff) != 1 || diff[0] != (st.Change{Field: "clock", Before: "1", After: "3"}) {
+				t.Fatal(mode, diff)
+			}
+			if got := m.Search(t, st.Options{Exhaustive: true}); !got.Complete || got.Runs != 32 {
+				t.Fatal(mode, got)
+			}
+		}
+		m, err := (st.ModelConfig{SharedMemory: true}).Compile(Sleepers)
+		if err != nil {
+			t.Fatal(err)
+		}
+		full := m.Search(t, st.Options{})
+		if got := m.Search(t, st.Options{Compact: true, Audit: true}); got != full {
+			t.Fatal(got, full)
+		}
+		for _, r := range []st.Reduction{st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
+			if got := m.Search(t, st.Options{Reduction: r, Verify: true}); !got.Complete {
+				t.Fatal(r, got)
+			}
+		}
+	})
+}

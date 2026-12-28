@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/loov/schedtest/internal/command"
 )
@@ -236,6 +237,7 @@ func SSAPredicateMisuse(site, reason string) {
 	panic(misuse(site + ": " + reason))
 }
 
+const SSALastClock = lastClock
 const SSAMaxText = maxText
 
 // SSAChoiceCount checks the argument before the actor parks. An
@@ -417,12 +419,18 @@ func compiledView[S comparable](src Machine[S], labels []string, mode ModelMode,
 		})
 	}
 	m.execution.responses = slices.Clone(m.Responses)
+	if src.Delay != nil {
+		m.Delay = func(id ModelState) time.Duration { return src.Delay(load(id)) }
+	}
 	if src.Terminal != nil {
 		m.Terminal = func(id ModelState) error { return src.Terminal(load(id)) }
 	}
 	// As in the full-copy model, leave state reductions unbound in
 	// reference mode.
 	if mode == ModelOptimized {
+		if src.ClockAccess != nil {
+			m.ClockAccess = func(id ModelState) Access { return src.ClockAccess(load(id)) }
+		}
 		m.Access = func(id ModelState, a int) Access { return src.Access(load(id), a) }
 	}
 	if mode == ModelOptimized && src.Canonical != nil {

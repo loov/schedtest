@@ -29,6 +29,7 @@ func SSAPredicateMisuse(site, reason string) {
 	panic(misuse(site + ": " + reason))
 }
 
+const SSALastClock = lastClock
 const SSAMaxText = maxText
 
 func SSAChoiceCount(n int, site string) int {
@@ -92,3 +93,5 @@ func BindSSAWaitGroupHistory[S comparable](m *Machine[S], wait func(*S, int) (st
 func BindSSAMemoryHistory[S comparable](m *Machine[S], access func(*S, int) (int64, string), syncs ...func(*S, *S, int, func(int, string))) {
 	m.bindSSAMemoryHistory(access, syncs...)
 }
+
+const StudyCallbackSlots = callbackSlots

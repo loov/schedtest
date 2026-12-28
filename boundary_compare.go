@@ -104,6 +104,9 @@ func compareResume(resume func(ModelState, Choice) ModelState, id ModelState, c 
 }
 
 func compareOffers[S comparable](src Machine[S], want, got S) string {
+	if src.Delay != nil && src.Delay(want) != src.observers().Delay(&got) {
+		return "clock delay"
+	}
 	for actor := range src.Actors {
 		x, n := src.Offer(want, actor)
 		y, m := src.Mutation.Offer(&got, actor)
@@ -126,7 +129,10 @@ func trackedStep[S comparable](src Machine[S], before S, c Choice) (next S, msg 
 	if fields < 0 {
 		return before, "missing actor frames", nil
 	}
-	a := ops.Access(&s, c.Actor)
+	a := Access{Unknown: true}
+	if c.Actor >= 0 {
+		a = ops.Access(&s, c.Actor)
+	}
 	if !a.Unknown && !a.Probe && a.Write>>fields != 0 {
 		return before, "write mask exceeds world parts", nil
 	}

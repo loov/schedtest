@@ -12,6 +12,7 @@ type CallControl struct {
 
 type callControl struct {
 	ssa.Instruction
+	sleep  int64
 	Reject string
 }
 
@@ -27,7 +28,7 @@ func (e *emitter) controlled(call *ssa.Call) bool {
 func (p *expansion) control(call *ssa.Call) bool {
 	op, ok := p.e.controls[call]
 	if !ok {
-		return false
+		return p.sleep(call)
 	}
 	if p.end == 0 {
 		fail(p.fn, call, "configured call in a check")
@@ -41,6 +42,6 @@ func (p *expansion) control(call *ssa.Call) bool {
 		p.e.assertions = true
 	}
 	p.e.loweredControls[call] = true
-	p.code = append(p.code, &callControl{call, op.Reject})
+	p.code = append(p.code, &callControl{Instruction: call, Reject: op.Reject})
 	return true
 }

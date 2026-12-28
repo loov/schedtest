@@ -71,6 +71,7 @@ type emitter struct {
 	eventually     *body
 	responses      []response
 	predicates     []namedPredicate
+	clock          bool
 	bits           bool
 	leaves         []*ssa.Function
 	labels         []string
@@ -287,8 +288,11 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	if e.checkZeroCase {
 		e.line(`import reflect "reflect"`)
 	}
-	if e.checkZeroCase || len(e.groups) == 0 || e.printf || e.groupSize != nil || len(changeLabels) > 0 {
+	if e.checkZeroCase || len(e.groups) == 0 || e.printf || e.groupSize != nil || e.clock || len(changeLabels) > 0 {
 		e.line(`import fmt "fmt"`)
+	}
+	if e.clock {
+		e.line(`import time "time"`)
 	}
 	if e.bits {
 		e.line(`import bits "math/bits"`)
@@ -312,6 +316,9 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	e.channelCode()
 	e.readerCode()
 	e.line("type worldSSA struct {")
+	if e.clock {
+		e.line("Clock struct{Now int64; Wake [%d]int64}", len(e.labels))
+	}
 	for i, t := range e.types {
 		if e.tables[i] != nil {
 			e.line("W%d table%dSSA", i, i)
@@ -704,8 +711,11 @@ func (e *emitter) planBody(b *body) {
 					if _, write := ins.(*ssa.Store); write {
 						g.label = "write"
 					}
-				} else if _, ok := ins.(*callControl); ok {
+				} else if ctrl, ok := ins.(*callControl); ok {
 					g.label, g.variants = "yield", 1
+					if ctrl.sleep > 0 {
+						g.label = "wake"
+					}
 				} else if _, ok := ins.(*onceEnter); ok {
 					g.label, g.variants = "Once.Do", 1
 				} else if op := b.atomic[ins]; op != nil {
@@ -1131,6 +1141,9 @@ func (e *emitter) lower(b *body) {
 				if g.comm != nil {
 					e.parkChannel(g.comm, arg)
 				}
+				if ctrl, ok := ins.(*callControl); ok && ctrl.sleep > 0 {
+					e.parkSleep(ctrl.sleep)
+				}
 				if op := b.mutex[ins]; op != nil && op.release {
 					if !e.locks.TryLocks && op.mode == readLock && e.tracksReaders(op.field) {
 						e.line("if acted && s.W%d.owners[c.Actor]==0{return};G%d:", op.field, pc)
@@ -1487,6 +1500,9 @@ func (e *emitter) lower(b *body) {
 }
 
 func (e *emitter) machine(changeLabels []string, lanes *laneGroup) {
+	if e.clock {
+		e.clockCode()
+	}
 	journal := e.journalAccess()
 	if len(e.root.Params) == 2 {
 		e.line("type inputTypeSSA = %s", e.parameter)
@@ -1568,6 +1584,11 @@ func (e *emitter) machine(changeLabels []string, lanes *laneGroup) {
 	}
 	e.bindChanges(changeLabels)
 	var observers []string
+	if e.clock {
+		e.line("m.Initial.Clock.Now=1")
+		e.line("m.Delay=func(s worldSSA)time.Duration{return delaySSA(&s)};m.ClockAccess=func(worldSSA)st.Access{return st.Access{Unknown:true}}")
+		observers = append(observers, "Delay:delaySSA")
+	}
 	if e.needsCheck() {
 		e.line("m.Check=func(s worldSSA)error{return checkSSA(&s)}")
 		observers = append(observers, "Check:checkSSA")
@@ -1628,6 +1649,9 @@ func (e *emitter) machine(changeLabels []string, lanes *laneGroup) {
 	}
 	if e.panics {
 		e.line("st.TrackPart(j,&s.Panic)")
+	}
+	if e.clock {
+		e.line("st.TrackPart(j,&s.Clock)")
 	}
 	for _, b := range e.groups {
 		if b.observer.peerWrite {
