@@ -90,6 +90,7 @@ type body struct {
 	comm        map[ssa.Instruction]*communication
 	builtins    map[ssa.Instruction]*channel
 	closeGate   ssa.Instruction
+	memory      map[ssa.Instruction]int
 	atomic      map[ssa.Instruction]*atomicOp
 	mutex       map[ssa.Instruction]*mutexOp
 	unlockGaps  bool
@@ -184,7 +185,7 @@ type LockObservations struct {
 // panicType supplies the model's replay identity for a panic payload.
 // A non-nil frame forces a direct helper through the explicit caller
 // frame for comparisons with inline execution.
-func Fixed(root, invariant, frame *ssa.Function, globals []Global, locks LockObservations, operands OperandOrder, source func(token.Position) string, panicType func(types.Type) string, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
+func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Global, locks LockObservations, operands OperandOrder, source func(token.Position) string, panicType func(types.Type) string, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if msg, ok := r.(unsupported); ok {
@@ -217,6 +218,9 @@ func Fixed(root, invariant, frame *ssa.Function, globals []Global, locks LockObs
 	}
 	// A release in a later group can add pauses to earlier groups.
 	// Decide which releases suspend before computing live registers.
+	if sharedMemory {
+		e.planMemory()
+	}
 	e.planReaders()
 	for _, b := range e.groups {
 		e.planUnlocks(b)
@@ -608,7 +612,12 @@ func (e *emitter) planBody(b *body) {
 			}
 			if _, pause := b.live[ins]; pause {
 				g := gate{caller: b.caller(block), block: block, pc: len(gates), at: ins, comm: b.comm[ins]}
-				if op := b.atomic[ins]; op != nil {
+				if _, memory := b.memory[ins]; memory {
+					g.label, g.variants = "read", 1
+					if _, write := ins.(*ssa.Store); write {
+						g.label = "write"
+					}
+				} else if op := b.atomic[ins]; op != nil {
 					g.label, g.variants = op.label, 1
 				} else if op := b.cond[ins]; op != nil {
 					g.label, g.variants = "reacquire", 1
@@ -1002,6 +1011,15 @@ func (e *emitter) lower(b *body) {
 				} else {
 					e.line("return;G%d:", pc)
 				}
+				if _, memory := b.memory[ins]; memory {
+					switch x := ins.(type) {
+					case *ssa.UnOp:
+						e.line("%s=%s", arg(x), field(x, x.X, false))
+					case *ssa.Store:
+						e.line("%s=%s", field(x, x.Addr, true), arg(x.Val))
+					}
+					continue
+				}
 				if b.laneMutex[ins] {
 					continue
 				}
@@ -1344,6 +1362,9 @@ func (e *emitter) machine(changeLabels []string) {
 	}
 	e.line("}")
 	e.bindConditions()
+	if len(e.groups) > 0 && e.groups[0].memory != nil {
+		e.bindMemoryHistory()
+	}
 	e.bindChanges(changeLabels)
 	var observers []string
 	if e.needsCheck() {

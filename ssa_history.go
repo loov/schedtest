@@ -89,3 +89,35 @@ func (m *Machine[S]) bindSSAChannelHistory(step func(*S, Choice) ssaChannelStep)
 		return edges
 	}
 }
+
+// Each memory gate performs exactly one scalar access on resume.
+// Replay into private tables so restoring a snapshot or retrying a
+// shorter schedule never reuses a previous writer. Keep the existing
+// wait graph for a path that ends blocked on a WaitGroup.
+func (m *Machine[S]) bindSSAMemoryHistory(access func(*S, int) (int64, string)) {
+	initial, resume, waits := m.Initial, m.Resume, m.History
+	m.History = func(events []Event) []WaitEdge {
+		h := history{
+			eventHistory: newEventHistory(),
+			reads:        map[int]map[int64]int{}, writes: map[int64]int{},
+		}
+		s := initial
+		for i := range events {
+			c := events[i].Choice
+			h.begin(&events[i])
+			if addr, kind := access(&s, c.Actor); kind != "" {
+				h.memory(kind, addr, fmt.Sprintf("W%d", addr))
+				if kind == "read" {
+					h.after(h.writes[addr])
+				} else {
+					h.writes[addr] = events[i].Step
+				}
+			}
+			s = resume(s, c)
+		}
+		if waits != nil {
+			return waits(events)
+		}
+		return nil
+	}
+}

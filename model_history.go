@@ -138,25 +138,7 @@ func (s *image) note(action string, addr int64) {
 	id := e.Choice.Actor
 	switch action {
 	case "read", "write":
-		last := h.writes[addr]
-		desc := action + " " + s.resource(addr)
-		if action == "read" {
-			if h.reads[id] == nil {
-				h.reads[id] = make(map[int64]int)
-			}
-			h.reads[id][addr] = e.Step
-			if last > 0 {
-				desc += fmt.Sprintf(" from step %d", last)
-			}
-		} else {
-			if read := h.reads[id][addr]; read > 0 && last > read {
-				desc += fmt.Sprintf(" (read at step %d, overwritten at step %d)", read, last)
-				h.after(read)
-				h.after(last)
-			}
-			delete(h.reads[id], addr)
-		}
-		e.Sync = append(e.Sync, desc)
+		h.memory(action, addr, s.resource(addr))
 		return
 	case "lock":
 		h.after(h.releases[addr])
@@ -170,6 +152,33 @@ func (s *image) note(action string, addr int64) {
 		h.signals[addr] = e.Step
 	}
 	e.Sync = append(e.Sync, action+" "+s.resource(addr))
+}
+
+// memory describes an access before the replay engine updates its
+// last-writer table. Both the model and the compiled machine identify
+// overwrites by the accessed address even if the value did not change.
+func (h *history) memory(action string, addr int64, resource string) {
+	e := h.event
+	id := e.Choice.Actor
+	last := h.writes[addr]
+	desc := action + " " + resource
+	if action == "read" {
+		if h.reads[id] == nil {
+			h.reads[id] = make(map[int64]int)
+		}
+		h.reads[id][addr] = e.Step
+		if last > 0 {
+			desc += fmt.Sprintf(" from step %d", last)
+		}
+	} else {
+		if read := h.reads[id][addr]; read > 0 && last > read {
+			desc += fmt.Sprintf(" (read at step %d, overwritten at step %d)", read, last)
+			h.after(read)
+			h.after(last)
+		}
+		delete(h.reads[id], addr)
+	}
+	e.Sync = append(e.Sync, desc)
 }
 
 // after adds an earlier step to this event's causes once.

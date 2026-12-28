@@ -55,7 +55,7 @@ func TestStudyDepthAnalysis(t *testing.T) {
 					}
 					return fixedOperands(f)
 				}
-				_, err := ssac.Fixed(fn, a.invariant, mode.frame, nil, ssac.LockObservations{}, order, p.sourceAt, func(t types.Type) string { return p.writeType(t, true) },
+				_, err := ssac.Fixed(fn, a.invariant, mode.frame, false, nil, ssac.LockObservations{}, order, p.sourceAt, func(t types.Type) string { return p.writeType(t, true) },
 					func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, nil)
 				if err != nil {
 					t.Fatal(err)

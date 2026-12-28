@@ -166,6 +166,11 @@ func (b *body) liveness() {
 						live[*v] = true
 					}
 				}
+				// Pause before the access. The store operand was already
+				// evaluated and must survive an intervening writer.
+				if _, memory := b.memory[ins]; memory {
+					b.live[ins] = maps.Clone(live)
+				}
 			}
 			for _, slot := range b.merges[block] {
 				delete(live, slot)
