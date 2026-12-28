@@ -26,8 +26,16 @@ func (p *expansion) directFrameActor() bool {
 				}
 			case *ssa.Call:
 				if x.Call.Value == p.e.frame {
-					if len(x.Call.Args) == 0 || !p.actors[x.Call.Args[0]] {
+					args := x.Call.Args
+					if len(args) == 0 || len(args) != len(p.e.frame.Params) || !p.actors[args[0]] {
 						return false
+					}
+					// Even a later call with a returned pointer would
+					// make shareableFrame keep separate bodies.
+					for _, arg := range args[1:] {
+						if elementPointer(arg.Type()) && !indexedAddress(arg) {
+							return false
+						}
 					}
 					continue
 				}
@@ -43,31 +51,56 @@ func (p *expansion) directFrameActor() bool {
 	return true
 }
 
-// Keep a leaf on each final edge to bind the parameters and merge
-// the results. Only the last pauses before returning to the actor
-// can acquire the caller's effects in a scalar helper.
+// A shared body needs all possible incoming pauses, parameter
+// backings and return backings at each call site.
+func treeCovered(fn *ssa.Function, blocks, levels int) bool {
+	var params, results int
+	for _, param := range fn.Params[1:] {
+		if elementPointer(param.Type()) {
+			params++
+		} else if !wordType(param.Type()) {
+			return false
+		}
+	}
+	for result := range fn.Signature.Results().Variables() {
+		if elementPointer(result.Type()) {
+			results++
+		} else if !wordType(result.Type()) {
+			return false
+		}
+	}
+	if params == 0 {
+		// With straight return arms the first body includes all last
+		// pauses. A third arm may return silently even when the leaf
+		// pauses. Keep a full child so a preceding pause can flow
+		// through that exit to the actor's store.
+		return results == 0 && (blocks == 3 || levels >= 2)
+	}
+
+	// For two straight arms, one complete child exposes all pauses
+	// that can reach a sibling or a parent's accesses on return.
+	if blocks != 3 || levels < 2 || levels < params {
+		return false
+	}
+	// shareableFrame proves every pointer argument of a self call
+	// is a parameter. A backing can reach any reachable parameter
+	// in at most params-1 hops. Keep the next edge for its return.
+	//
+	// Each pointer result starts with one leaf parameter. Every
+	// deeper expansion unions the leaf with the recursive returns
+	// through the same argument mappings. Until this stops changing,
+	// at least one result gains a parameter per level. Allow another
+	// results*(params-1) levels below the edge for these gains.
+	return params == 1 || results <= (levels-params)/(params-1)
+}
+
 func (p *expansion) summarizeTree(fn *ssa.Function, g *invocation, leaf *ssa.BasicBlock, depth, fanout int) bool {
 	if !p.directFrames || fn != p.e.frame || p.frameParent == nil || p.frameParent.blocks == nil ||
 		g.ordered != nil || len(g.loops) != 0 || depth >= maxHelperDepth-p.depth {
 		return false
 	}
-	// With straight return arms, replacing a child by its leaf keeps
-	// every possible last pause. A third arm may return silently even
-	// when the leaf pauses. Keep one full child so a preceding pause
-	// can flow through that exit. Every deeper silent path must bottom
-	// out in a silent exit already present in this child.
-	if len(g.blocks) > 3 && p.depth < 2 {
+	if !treeCovered(fn, len(g.blocks), p.depth) {
 		return false
-	}
-	for _, param := range fn.Params[1:] {
-		if !wordType(param.Type()) {
-			return false
-		}
-	}
-	for result := range fn.Signature.Results().Variables() {
-		if !wordType(result.Type()) {
-			return false
-		}
 	}
 
 	// Expansion charges the original body including debug references,

@@ -27,6 +27,9 @@ func TestStudyDepthAnalysis(t *testing.T) {
 		{"MixedExitDepths", "mixedExit", 2 + 5, 2 + 3},
 		{"ChosenExit", "chooseExit", 4, 3},
 		{"ChannelTree", "twiceRec", 15, 15},
+		{"PointerDepth", "rotateDepth", 9 + 2, 6 + 2},
+		{"DeepTreeRoots", "treeEnds", 63, 15},
+		{"ForwardTreeRoot", "treeEnds", 31 + 1, 31 + 1},
 		{"GuardPrefix", "beforeGuard", 2, 2},
 	} {
 		t.Run(tc.setup, func(t *testing.T) {
