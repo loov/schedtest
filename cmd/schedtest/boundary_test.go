@@ -13,6 +13,7 @@ import (
 func TestCompiledBoundaryReplay(t *testing.T) {
 	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
 	t.Setenv("ENGINE", "")
+	t.Setenv("SHARED", "")
 	t.Setenv("FORBID_STEPS", "")
 	module(t, "boundary", map[string]string{
 		"scenario_test.go": `package example
@@ -30,6 +31,11 @@ func fail(s *st.Scenario) {
 		}
 	})
 }
+func shared(s *st.Scenario) {
+	var x int
+	s.Go("worker", func(a *st.Actor) { x++ })
+	s.Invariant(func() bool { return x == 0 })
+}
 func TestRun(t *testing.T) {
 	test := func(t *testing.T) {
 		t.Run("case", func(t *testing.T) {
@@ -40,6 +46,10 @@ func TestRun(t *testing.T) {
 					}
 				}
 			}}
+			if os.Getenv("SHARED") != "" {
+				st.ModelConfig{Interpret: os.Getenv("ENGINE") == "interpreter", SharedMemory: true}.Check(t, shared, o)
+				return
+			}
 			switch os.Getenv("ENGINE") {
 			case "interpreter":
 				st.ModelConfig{Interpret: true}.Check(t, fail, o)
@@ -108,5 +118,27 @@ func TestRun(t *testing.T) {
 				t.Fatalf("incompatible %q replay produced %s: %v", kind, p, err)
 			}
 		}
+	}
+
+	// Record a read and write in the interpreter and replay both
+	// implicit steps in the compiled child.
+	t.Setenv("FORBID_STEPS", "")
+	t.Setenv("ENGINE", "interpreter")
+	t.Setenv("SHARED", "1")
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "shared.json"), filepath.Join(dir, "replayed.json")
+	if err := run([]string{"explore", "-overlay=false", "-out", src, "."}); exitCode(err) != 1 {
+		t.Fatal(err)
+	}
+	want = load(t, src)
+	if want.Scheduling != command.SharedMemory || want.Schedule != "0,0,0" {
+		t.Fatal(want)
+	}
+	t.Setenv("ENGINE", "")
+	if err := run([]string{"replay", "-overlay=false", "-out", dst, src}); exitCode(err) != 1 {
+		t.Fatal(err)
+	}
+	if got := load(t, dst); got != want {
+		t.Fatal(got, want)
 	}
 }
