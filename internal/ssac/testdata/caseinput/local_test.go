@@ -80,12 +80,6 @@ func TestLocalRejections(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "nil case input") {
 			t.Fatalf("missing nil diagnostic: %v", err)
 		}
-		_, err = st.CompileCase(table{}, func(s *st.Scenario, x table) {
-			s.Go("one", func(a *st.Actor) { x.Rows[a.Choose("row", 2)].A++ })
-		})
-		if err == nil || !strings.Contains(err.Error(), "local_test.go:") {
-			t.Fatalf("missing dynamic row diagnostic: %v", err)
-		}
 		type many struct{ Rows [1025]pair[int] }
 		_, err = st.CompileCase(many{}, func(s *st.Scenario, x many) {
 			s.Go("one", func(*st.Actor) { x.Rows[0].A++ })
@@ -119,6 +113,28 @@ func testLocal(t *testing.T) {
 	type key = struct{ Value int }
 	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 		cfg := st.ModelConfig{Mode: mode}
+		t.Run("selected", func(t *testing.T) {
+			m, err := st.CompileCaseWithConfig(cfg, table{Rows: pairs{{1, 2}, {3, 4}}}, func(s *st.Scenario, x table) {
+				s.Go("select", func(a *st.Actor) {
+					i := a.Choose("row", 2)
+					row := &x.Rows[i]
+					cell := &row.A
+					a.Step("pause")
+					row.B++
+					*cell += 2
+					if row.A != 2*i+3 || x.Rows[0].B+x.Rows[1].B != 7 {
+						a.Fatal("wrong field")
+					}
+				})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts := st.Options{}
+			if got := m.Search(t, opts); got.Runs != 2 {
+				t.Fatal(mode, got)
+			}
+		})
 		for _, v := range []int{2, 3} {
 			t.Run("rows", func(t *testing.T) {
 				x := &table{Rows: pairs{{4, 5}, {6, 7}}, Limit: v + 10}

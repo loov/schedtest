@@ -781,7 +781,7 @@ func (e *emitter) planBody(b *body) {
 						if channelTuple(v) {
 							fail(fn, ins, "channel tuple live across step")
 						}
-						if f, ok := v.(*ssa.FieldAddr); ok {
+						if f, ok := v.(*ssa.FieldAddr); ok && l.recordRows[f.X] == nil {
 							fail(fn, f, "field address live across a step")
 						}
 						if b.stack != nil && v == b.stack.countdown {
@@ -837,14 +837,14 @@ func (e *emitter) planBody(b *body) {
 					}
 					continue
 				}
-				if _, addr := v.(*ssa.IndexAddr); addr && len(l.refs) == 0 {
+				if _, addr := v.(*ssa.IndexAddr); addr && len(l.refs) == 0 && l.recordRows[v] == nil {
 					continue
 				}
 				_, copyArray := l.copies[ins]
 				if load, ok := ins.(*ssa.UnOp); ok && load.Op == token.MUL && scalarRow(load.Type()) && l.sharedRow(e, b, load.X) {
 					copyArray = true
 				}
-				if _, ref := l.refs[v]; !ref && !registerScalar(v.Type()) && !e.caseLoad(b, v) && !channelTuple(v) && !bitPair(v) && b.tables[ins] == nil && !copyArray {
+				if _, ref := l.refs[v]; !ref && l.recordRows[v] == nil && !registerScalar(v.Type()) && !e.caseLoad(b, v) && !channelTuple(v) && !bitPair(v) && b.tables[ins] == nil && !copyArray {
 					fail(fn, ins, "non-scalar register")
 				}
 				names[v] = fmt.Sprintf("r%d", len(vals))
@@ -914,7 +914,9 @@ func (e *emitter) lower(b *body) {
 		if _, ok := l.refs[v]; ok {
 			e.line("var a%s addrSSA;_=a%s", names[v], names[v])
 		}
-		if a, ok := v.(*ssa.MakeMap); ok {
+		if l.recordRows[v] != nil {
+			e.line("var %s int;_=%s", names[v], names[v])
+		} else if a, ok := v.(*ssa.MakeMap); ok {
 			e.line("var %s %s;_=%s", names[v], b.tables[a].name(), names[v])
 		} else if it, ok := v.(*ssa.Range); ok {
 			e.line("var %s %s;_=%s", names[v], b.tables[it].cursor(), names[v])
@@ -1035,7 +1037,7 @@ func (e *emitter) lower(b *body) {
 			return fmt.Sprintf("s.W%d", id)
 		}
 		if _, ok := l.refs[v]; ok {
-			if ptr, ok := v.Type().(*types.Pointer); !ok || !e.element(ptr.Elem()) {
+			if ptr, ok := v.Type().(*types.Pointer); !ok || !e.element(ptr.Elem()) && !registerScalar(ptr.Elem()) {
 				fail(fn, ins, "expected array element address")
 			}
 			l.access(&seg.effects, v, store)
@@ -1305,11 +1307,19 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Slice:
 				l.slice(e, x, arg)
 			case *ssa.FieldAddr:
+				if l.recordRows[x.X] != nil {
+					l.decode(e, x, arg(x), fmt.Sprintf("addrSSA{base:wordSSA(%s+%d)}", arg(x.X), x.Field))
+					continue
+				}
 				e.line("%s=&%s.F%d", arg(x), arg(x.X), x.Field)
 				e.line("a%s=a%s", arg(x), arg(x.X))
 			case *ssa.IndexAddr:
 				if b.guards[x] {
 					e.guardFault(b, x, arg)
+				}
+				if rows := l.recordRows[x]; rows != nil {
+					e.line("%s=%d+int(%s)*%d", arg(x), rows.slot, runtimeOperand(x.Index, arg), len(rows.fields[0].fields))
+					continue
 				}
 				if _, ok := l.refs[x]; ok {
 					l.index(e, x, arg)

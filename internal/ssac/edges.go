@@ -37,6 +37,9 @@ func (e *emitter) element(t types.Type) bool {
 // an address into the current snapshot, including in slices used by
 // copy and append. Taking the address of such a cell yields *addrSSA.
 func (e *emitter) storedType(t types.Type) string {
+	if registerScalar(t) {
+		return t.Underlying().String()
+	}
 	if _, ok := t.(*types.Pointer); ok {
 		return "addrSSA"
 	}

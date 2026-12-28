@@ -145,7 +145,7 @@ func (p *expansion) emit(ins ssa.Instruction) {
 			p.elided[p.block]++
 			return
 		}
-		if p.depth > 0 {
+		if p.depth > 0 && p.recordRow(x.X) == nil {
 			fail(p.fn, x, "dynamic field in helper")
 		}
 	case *ssa.Extract:

@@ -33,16 +33,17 @@ type origins struct {
 }
 
 type layout struct {
-	tables  map[ssa.Instruction]*table
-	shared  int
-	largest int
-	refs    map[ssa.Value]origins
-	alloc   map[ssa.Value]backing
-	private []backing
-	locals  map[ssa.Value]backing
-	copies  map[ssa.Instruction]backing // source and destination of private array copies
-	scalars map[ssa.Value]int           // addresses of setup fields, materialized on return
-	rows    records                     // dynamically selected rows keyed by their SSA address
+	tables     map[ssa.Instruction]*table
+	shared     int
+	largest    int
+	refs       map[ssa.Value]origins
+	alloc      map[ssa.Value]backing
+	private    []backing
+	locals     map[ssa.Value]backing
+	copies     map[ssa.Instruction]backing // source and destination of private array copies
+	scalars    map[ssa.Value]int           // addresses of setup fields, materialized on return
+	recordRows records
+	rows       records // dynamically selected rows keyed by their SSA address
 }
 
 func (e *emitter) scalarCapture(b *body, v ssa.Value) (int, bool) {
@@ -253,6 +254,14 @@ func (e *emitter) layout(b *body) *layout {
 			}
 			l.refs[x] = r
 		case *ssa.FieldAddr:
+			if rows := l.recordRows[x.X]; rows != nil {
+				r := origins{bound: 1, length: 1}
+				for _, row := range rows.fields {
+					r.slots = append(r.slots, row.fields[x.Field].slot)
+				}
+				l.refs[x] = r
+				continue
+			}
 			e.fieldOwner(b, x)
 			l.refs[x] = source(x.X)
 		case *ssa.IndexAddr:
@@ -300,6 +309,7 @@ func (e *emitter) layout(b *body) *layout {
 			}
 		}
 	}
+	l.checkRecordRows(b)
 	l.checkLocals(b)
 	return l
 }
@@ -423,6 +433,9 @@ func (l *layout) array(id int) string {
 }
 
 func (l *layout) frameType(v ssa.Value) string {
+	if l.recordRows[v] != nil {
+		return "int"
+	}
 	if a, ok := v.(*ssa.MakeMap); ok {
 		return l.tables[a].name()
 	}

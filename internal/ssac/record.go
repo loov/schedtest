@@ -130,10 +130,68 @@ func (r records) bindRow(x *ssa.IndexAddr, slots map[ssa.Value]int) bool {
 	return true
 }
 
+// A record address is the slot of its first field. Only a field
+// selection can consume that address. The selected scalar has its own
+// ordinary address which can survive a gate or alias a fixed field.
+func (b *body) recordRow(v ssa.Value) *record {
+	x, ok := v.(*ssa.IndexAddr)
+	if !ok {
+		return nil
+	}
+	if _, ok := x.Type().(*types.Pointer).Elem().Underlying().(*types.Struct); !ok {
+		return nil
+	}
+	return b.records[x.X]
+}
+
+func (l *layout) bindRecordRow(b *body, x *ssa.IndexAddr, rows *record) {
+	if b.end == 0 {
+		fail(b.fn, x, "need an actor to select a record row")
+	}
+	st := x.Type().(*types.Pointer).Elem().Underlying().(*types.Struct)
+	for f := range st.Fields() {
+		if !registerScalar(f.Type()) {
+			fail(b.fn, x, "need scalar fields in a selected record")
+		}
+	}
+	for i, row := range rows.fields {
+		if len(row.fields) != st.NumFields() || row.end-row.slot != st.NumFields() || row.slot != rows.slot+i*st.NumFields() {
+			fail(b.fn, x, "need one fixed slot per record field")
+		}
+	}
+	if l.recordRows == nil {
+		l.recordRows = records{}
+	}
+	l.recordRows[x] = rows
+}
+
+func (l *layout) checkRecordRows(b *body) {
+	if len(l.recordRows) == 0 {
+		return
+	}
+	for _, ins := range b.code {
+		if b.omit[ins] {
+			continue
+		}
+		for _, operand := range ins.Operands(nil) {
+			if l.recordRows[*operand] == nil {
+				continue
+			}
+			if sel, ok := ins.(*ssa.FieldAddr); !ok || sel.X != *operand {
+				fail(b.fn, ins, "selected record can only be used to address a field")
+			}
+		}
+	}
+}
+
 // Each innermost row occupies one consecutive world slot. Restrict
 // the address and dependency masks to the rows reachable by this actor
 // group. Actor.Index gives a global ID, including any earlier groups.
 func (l *layout) bindRows(b *body, x *ssa.IndexAddr, rows *record) {
+	if b.recordRow(x) != nil {
+		l.bindRecordRow(b, x, rows)
+		return
+	}
 	row, ok := x.Type().(*types.Pointer).Elem().(*types.Array)
 	if !ok || !scalar(row.Elem()) || b.end == 0 {
 		fail(b.fn, x, "need an innermost array row in an actor")
