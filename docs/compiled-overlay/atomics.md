@@ -23,8 +23,10 @@ can load and store directly. Invariants can load without suspending.
 
 [Deferred stores](../../internal/ssac/defer.go) share a stack with
 mutex releases and [WaitGroup completions](waitgroups.md) at compile
-time. Every path to a join must have the same pending calls. The
-compiler expands them in reverse order before
+time. At an actor's final return the compiler can [split the exit](mutexes.md)
+for each distinct stack. [ConditionalStores](../../internal/ssac/testdata/atomics/conditional.go)
+has three stacks and two common pauses. Earlier joins still require
+the same pending calls. The compiler expands them in reverse order before
 computing which registers to save across each pause. A helper return
 pops its own calls. A scalar panic unwinds all pending calls.
 
@@ -47,6 +49,8 @@ with Audit, and partial order, dynamic order and DPOR with Verify.
 | Argument | 7 | 8 | 3 | 3 |
 | Repeated | 7 | 7 | 1 | 1 |
 | Deferred | 28 | 42 | 15 | 44 |
+| ConditionalDefer | 6 | 6 | 2 | 2 |
+| ConditionalStores | 71 | 132 | 62 | 344 |
 | TestAtomic | 28 | 44 | 17 | 45 |
 | TestOperandOrderActors, atomic | 12 | 18 | 7 | 10 |
 | fusedSend | 17 | 25 | 9 | 18 |

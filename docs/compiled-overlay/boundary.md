@@ -224,8 +224,16 @@ options. The compiler checks that the array and its slice have no
 other uses. A script resolves a name at the actor's suspended call.
 Two calls can use the same label with different option orders. A
 missing or ambiguous name fails resolution. Numeric schedules retain
-their variant numbers. Tables built at runtime, subslices and writes
-through aliases still prevent compilation.
+their variant numbers.
+
+[Dynamic tables](../../internal/ssac/testdata/progress/options_test.go)
+use the saved slice at the pause. The length must stay between one
+and 256 and the backing must have a fixed location. Tests cover
+writes through aliases, subslices, multiple lengths, generic helpers
+and both frame layouts. A [private array copy](../../internal/ssac/testdata/progress/array_options_test.go)
+preserves the source value through a pause before assignment.
+The original TestNamedScript also needs setup branches, dynamic
+actors and timers.
 
 Failure replay [compares source values](../../internal/ssac/changes.go)
 when all shared fields map to scalar variables and scalar arrays.

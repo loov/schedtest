@@ -139,9 +139,33 @@ also check the mutex release on the way out of a panicking callback.
 A [deferred mutex acquisition](mutexes.md) can suspend before or
 after recovery. The [replacement tests](../../research_repanic_test.go)
 cover an actor defer that replaces a pending panic, including the
-order of recovery and replacement. Reading a recovered payload,
-calling recover indirectly and general conditional registrations
-remain open.
+order of recovery and replacement. A void helper that recovers
+directly can resume its caller. A wrapper whose sole action is to
+call a second function that discards `recover()` leaves the panic
+active. Deferring the builtin itself still fails model analysis.
+
+### Reading a recovered value
+
+[Payload recovery](../../internal/ssac/payload.go) supports a private
+`any` captured by one immediately called closure. The closure must
+register a direct deferred assignment of `recover()` in its entry
+block. The call must dominate all reads of the cell. The compiler
+checks every use and passes the observed scalar results through
+return slots. No interface address becomes part of the snapshot.
+
+The [tests](../../research_payload_test.go) compare with nil and
+scalar constants and use comma-ok assertions to basic scalar types.
+They distinguish a named integer from an ordinary integer with the
+same value, check the zero value on failed assertions and pause
+before reading the results. A runtime fault compares unequal to nil
+and fails the scalar assertions. A normal return stores nil. A
+deferred constant panic can replace either exit, even with a
+deferred unlock before the recovery registration. The compiler
+charges each result input to the expansion budget.
+
+Mutating the cell elsewhere, reading it before the call, inspecting
+a runtime error's text and general conditional registrations still
+need support.
 
 ## Callback and element arguments
 
@@ -809,7 +833,7 @@ builds separate executables for the variants from the same fixtures.
 ```sh
 tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementBoundary|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?SSA$'
 go test -count=1 -run "$tests" .
-go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|DeferredFrames|DeferredReceive|DeferredBounds|DeferredDivide|ActorRecovery|Recover.*|PanicReplacement|CallbackPanic|DeferredAcquire|DeferLimits|DeferPanic|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary|DepthAnalysis|DepthAccess|ExitCases|DeepTreeRoots|SilentRoot|PointerDepth|PointerResults|DepthLimits|FrameDepth|GuardedTree|ReturnGuard)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
+go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|DeferredFrames|DeferredReceive|DeferredBounds|DeferredDivide|ActorRecovery|Recover.*|Payload.*|PanicReplacement|CallbackPanic|DeferredAcquire|DeferLimits|DeferPanic|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary|DepthAnalysis|DepthAccess|ExitCases|DeepTreeRoots|SilentRoot|PointerDepth|PointerResults|DepthLimits|FrameDepth|GuardedTree|ReturnGuard)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
 go test -count=1 -run '^Test(StackRootsSharedMemory|FaultSharedMemory|LocalClosuresShared)$' ./internal/ssac/testdata/structcase
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyFrameAllocs$' .
 GOFLAGS=-race go test -count=1 -run "$tests" .

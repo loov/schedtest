@@ -136,8 +136,10 @@ a scalar constant. It replaces a return, an explicit panic or a
 runtime fault. Earlier registrations still run. The [replay checks](../../research_repanic_test.go)
 compare the final type, location and path across two deferred atomic
 stores. They also check recovery on either side of the replacement.
-Reading the recovered payload, dynamic replacements, `panic(nil)`
-and other implicit runtime faults remain open.
+[Scalar payloads](calls.md#reading-a-recovered-value) can also reach
+a caller through a captured cell after replacement in a helper.
+Dynamic replacements, `panic(nil)` and other implicit runtime faults
+remain open.
 
 ## Search cost
 

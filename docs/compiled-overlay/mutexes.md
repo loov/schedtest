@@ -16,10 +16,12 @@ until the mutex is free. In scenarios without try-locks, Unlock clears
 the bit and continues in the same step. An actor can suspend while
 holding several locks.
 
-Paths to a join must have the same ordered list of pending calls.
-The compiler can split a two-way join that only runs defers and
-returns when exactly one path has a single deferred unlock and the
-other has no defers.
+At an actor's final return, paths with different pending calls can
+share a suffix of direct `Actor.Step` calls whose results go unused.
+The compiler splits that suffix once per distinct defer stack. The
+[Split test](../../research_mutex_test.go) checks the conditional
+unlock over six states and both schedules. A join with phi values
+or further work still requires the same ordered list of pending calls.
 The compiler [expands those calls](../../internal/ssac/defer.go) in
 reverse order on return and panic. At each actual release it checks
 that the actor holds the mutex on every incoming path. An actor can
