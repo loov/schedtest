@@ -26,7 +26,7 @@ func (edge backEdge) bound(b *body) (int, bool) {
 	if it := edge.iterator(); it != nil && b.tables[it] != nil {
 		return b.tables[it].capacity, true
 	}
-	return edge.countBound(b.loopLimit)
+	return b.loopLimit(edge.counter().limit)
 }
 
 // A successful Next must guard every trip through the body. It consumes
@@ -58,14 +58,20 @@ func (edge backEdge) iterator() *ssa.Next {
 	return next
 }
 
-func (edge backEdge) countBound(limit func(ssa.Value) (int, bool)) (int, bool) {
+type loopCounter struct {
+	limit    ssa.Value // nil unless the induction proof succeeded
+	start    int
+	headTest bool
+}
+
+func (edge backEdge) counter() loopCounter {
 	head, tail := edge.head, edge.tail
 	if len(head.Preds) != 2 || !head.Dominates(tail) {
-		return 0, false
+		return loopCounter{}
 	}
 	back := slices.Index(head.Preds, tail)
 	if back < 0 || head.Dominates(head.Preds[1-back]) {
-		return 0, false
+		return loopCounter{}
 	}
 	for _, ins := range head.Instrs {
 		p, ok := ins.(*ssa.Phi)
@@ -111,10 +117,10 @@ func (edge backEdge) countBound(limit func(ssa.Value) (int, bool)) (int, bool) {
 			} else if len(next.Preds) != 1 || !next.Dominates(tail) {
 				continue
 			}
-			return limit(cmp.Y)
+			return loopCounter{limit: cmp.Y, start: int(start), headTest: test != tail}
 		}
 	}
-	return 0, false
+	return loopCounter{}
 }
 
 func (b *body) loopLimit(v ssa.Value) (int, bool) {

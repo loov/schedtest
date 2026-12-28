@@ -26,8 +26,9 @@ Each update reserves room for one new key per worker sharing the
 table. A constant key needs just one slot per site per worker across
 loop trips. For other keys the compiler walks the expanded blocks of
 [fixed counting loops](../../internal/ssac/loops.go). It multiplies
-the bounds of enclosing loops, including space for the final test and
-a possible starting index of -1. The proof covers updates in callees.
+the bounds of enclosing loops using the initial counter and the
+position of the test. A final failed test needs an extra slot when
+the header can also write. The proof covers updates in callees.
 The compiler rejects a bound above 1,024 slots and dynamic insertions
 whose bound would depend on the very table being sized.
 

@@ -13,6 +13,8 @@ func TestFixedMaps(t *testing.T) {
 		name                     string
 		states, steps, runs, all int
 	}{
+		{"FullTable", 1, 1, 1, 1},
+		{"FinalWrite", 1, 1, 1, 1},
 		{"Nested", 8, 12, 5, 6},
 		{"Repeated", 1, 1, 1, 1},
 		{"Totals", 7, 7, 1, 1},

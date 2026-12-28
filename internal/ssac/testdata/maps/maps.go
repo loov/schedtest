@@ -369,3 +369,36 @@ func Erase(s *st.Scenario) {
 		}
 	})
 }
+
+// Both loops fill their exact extent. Charging the final test as an
+// insertion in each loop would exceed the 1,024-slot limit.
+func FullTable(s *st.Scenario) {
+	m := map[int]int{}
+	s.Go("fill", func(a *st.Actor) {
+		for i := range 32 {
+			for j := 0; j < 32; j++ {
+				m[32*i+j] = i
+			}
+		}
+		if len(m) != 1024 || m[1023] != 31 {
+			panic("short table")
+		}
+	})
+}
+
+// The last failed test at the loop head still executes a store.
+func FinalWrite(s *st.Scenario) {
+	m := map[int]int{}
+	s.Go("fill", func(a *st.Actor) {
+		for i := -1; ; i++ {
+			m[i] = i
+			if i < 3 {
+				continue
+			}
+			break
+		}
+		if len(m) != 5 || m[3] != 3 {
+			panic("last trip")
+		}
+	})
+}

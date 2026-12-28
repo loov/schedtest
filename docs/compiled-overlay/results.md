@@ -680,7 +680,7 @@ for 64 messages even though the input selects capacity one.
 | PollTwice | 56 | 44 | 7 |
 | Responses | 16 | 8 | 2 |
 | Alias | 176 | 88 | 7 |
-| Nested | 1,368 | 684 | 12 |
+| Nested | 472 | 236 | 12 |
 | LocalRange | 224 | 112 | 12 |
 | Borrow | 104 | 52 | 5 |
 | Totals | 304 | 152 | 7 |

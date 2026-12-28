@@ -92,6 +92,28 @@ func (m *table) reserve(fn *ssa.Function, at ssa.Instruction, n int) {
 	m.capacity += n
 }
 
+// A head test runs once more than the body. Omit that extra slot only
+// when the header cannot insert a key, even through an expanded call.
+// A tail test already ran the body on the last trip.
+func (edge backEdge) mapTrips() (int, bool) {
+	c := edge.counter()
+	n, ok := staticIndex(c.limit)
+	if !ok || n > tableBudget {
+		return n, ok
+	}
+	n -= c.start
+	if c.headTest {
+		for _, ins := range edge.head.Instrs {
+			switch ins.(type) {
+			case *ssa.Phi, *ssa.DebugRef, *ssa.BinOp, *ssa.If:
+			default:
+				return n + 1, true
+			}
+		}
+	}
+	return max(1, n), true
+}
+
 // Size tables before computing iterator bounds. Only use constant
 // counting loops here. A bound based on a map's capacity could depend
 // on the very insertion we are sizing. A pause only bounds the work
@@ -99,7 +121,7 @@ func (m *table) reserve(fn *ssa.Function, at ssa.Instruction, n int) {
 func (b *body) mapVisits() map[*ssa.MapUpdate]int {
 	visits := make(map[*ssa.MapUpdate]int)
 	for _, edge := range b.loops {
-		n, ok := edge.countBound(staticIndex)
+		n, ok := edge.mapTrips()
 		edge.walk(func(block *ssa.BasicBlock) {
 			for _, ins := range block.Instrs {
 				x, update := ins.(*ssa.MapUpdate)
@@ -112,13 +134,11 @@ func (b *body) mapVisits() map[*ssa.MapUpdate]int {
 				if !ok {
 					fail(b.fn, x, "map insertion needs a fixed loop bound")
 				}
-				// As in staticBudget, include the final test and an
-				// initial counter of -1. Check before multiplying.
 				count := max(1, visits[x])
-				if n > tableBudget/count-2 {
+				if n > tableBudget/count {
 					fail(b.fn, x, "map exceeds fixed layout budget")
 				}
-				visits[x] = count * (n + 2)
+				visits[x] = count * n
 			}
 		})
 	}
