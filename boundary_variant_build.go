@@ -101,8 +101,9 @@ func (v *variantBuild) machine(host *ssa.Function) (src []byte, err error) {
 }
 
 // Analysis has already checked each replacement's identity and signature.
-// Limit substitutions to direct calls. An alias, a dispatch table or a
-// deferred call needs its own lowering before it can share this path.
+// Rewrite direct calls here. The emitter applies interface replacements
+// when it resolves a concrete receiver. A function value or a deferred
+// call needs its own lowering before it can share this path.
 func variantCalls(root *ssa.Function, a *analysis, replace map[string]string) (map[*ssa.Call]*ssa.Function, error) {
 	targets := map[*ssa.Function]bool{}
 	for target, impl := range a.replacements {
@@ -113,10 +114,19 @@ func variantCalls(root *ssa.Function, a *analysis, replace map[string]string) (m
 		if _, ok := replace[key]; !ok {
 			continue
 		}
-		if impl != root.Pkg.Func(replace[key]) || target.Signature.Recv() != nil || target.Object() == nil || target.Object().Parent() != target.Pkg.Pkg.Scope() {
-			return nil, fmt.Errorf("%s: replacement needs a direct package function", root.Prog.Fset.Position(root.Pos()))
+		obj, recv := target.Object(), target.Signature.Recv()
+		if impl != root.Pkg.Func(replace[key]) || obj == nil || target.Synthetic != "" || recv == nil && obj.Parent() != target.Pkg.Pkg.Scope() {
+			return nil, fmt.Errorf("%s: replacement needs a declared function or method", root.Prog.Fset.Position(root.Pos()))
 		}
 		targets[target] = false
+		if recv != nil {
+			for _, table := range a.tables {
+				if types.Identical(table.typ, recv.Type()) && table.methods[obj.Id()] == impl {
+					targets[target] = true
+					break
+				}
+			}
+		}
 	}
 	calls := map[*ssa.Call]*ssa.Function{}
 	for _, fn := range a.functions {

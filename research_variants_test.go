@@ -13,7 +13,7 @@ func TestStudySourceVariants(t *testing.T) {
 	const dir = "internal/ssac/testdata/variants"
 	t.Run("model", func(t *testing.T) {
 		guardBoundary(t, map[string]string{})
-		studyGoTest(t, dir, "TestVariants", "TestReplacements", "TestOrdinary", "TestMoved")
+		studyGoTest(t, dir, "TestVariants", "TestReplacements", "TestOrdinary", "TestMoved", "TestMethods")
 	})
 	t.Run("package", func(t *testing.T) {
 		pkg, err := filepath.Abs(dir)

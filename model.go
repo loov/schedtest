@@ -67,7 +67,7 @@ type ModelConfig struct {
 	// Replace maps a function or method name to a function in the
 	// scenario package. Its signature must match, with
 	// the receiver as the first argument for a method. RunTestWithVariants
-	// currently supports direct calls to package functions.
+	// supports direct calls and known local value receivers.
 	Replace map[string]string
 	// Reject names direct calls that must be unreachable in this scenario.
 	// The interpreter fails the search if it encounters one.

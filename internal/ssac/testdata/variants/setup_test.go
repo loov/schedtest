@@ -152,3 +152,49 @@ func moved(s *st.Scenario){
 		}
 	})
 }
+
+type reader struct{ n int }
+type source interface{ Read() int }
+
+func (r reader) Read() int      { return r.n }
+func shifted(r reader) int      { return r.n + 1 }
+func shiftedAgain(r reader) int { return r.n + 2 }
+func forward(r source) int      { return r.Read() }
+
+func methods(s *st.Scenario) {
+	s.Go("actor", func(a *st.Actor) {
+		n := 1 + a.Choose("pick", 2)
+		r := reader{n}
+		if r.Read() != n+1 || shifted(r) != n+2 {
+			panic("direct replacement")
+		}
+		var src source = r
+		a.Step("pause")
+		if forward(src) != n+1 {
+			panic("interface replacement")
+		}
+	})
+}
+
+func interfaceOnly(s *st.Scenario) {
+	s.Go("actor", func(a *st.Actor) {
+		var r source = reader{2}
+		a.Choose("count", r.Read())
+	})
+}
+
+func TestMethods(t *testing.T) {
+	one := st.ModelConfig{Replace: map[string]string{"variants.reader.Read": st.Replacement(shifted)}}
+	two := st.ModelConfig{Replace: map[string]string{"variants.reader.Read": st.Replacement(shifted), "variants.shifted": st.Replacement(shiftedAgain)}}
+	st.RunTestWithVariants(t, []st.ModelConfig{one, two}, func(t *testing.T) {
+		if got := two.Check(t, methods, st.Options{}); got.Runs != 2 {
+			t.Fatal(got)
+		}
+		if got := one.Check(t, interfaceOnly, st.Options{}); got.Runs != 3 {
+			t.Fatal(got)
+		}
+		if got := st.Check(t, interfaceOnly, st.Options{}); got.Runs != 2 {
+			t.Fatal(got)
+		}
+	})
+}

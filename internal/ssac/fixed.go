@@ -19,6 +19,7 @@ import (
 type emitter struct {
 	metered      bool
 	sharedMemory bool
+	methods      map[*ssa.Function]*ssa.Function
 	strings.Builder
 	root           *ssa.Function
 	frame          *ssa.Function
@@ -185,17 +186,22 @@ type LockObservations struct {
 	SyncState bool
 }
 
+// Bindings supplies the model decisions for source declarations.
+type Bindings struct {
+	Intrinsic    func(*ssa.Function) bool        // the Go body omits modeled behavior
+	AllowStruct  func(*types.Named) bool         // no implicit contract checks
+	Replacements map[*ssa.Function]*ssa.Function // concrete method to local implementation
+}
+
 // Fixed accepts bounded actor groups with scalar values,
 // bounded arrays and slices, and individually allocated nodes. The
 // caller has checked the scenario signature and model reachability.
 // invariant is the optional check on a pointer case.
-// allowStruct must exclude types requiring implicit contract checks.
-// intrinsic identifies operations whose Go bodies omit model behavior.
 // source supplies the text at a replay site.
 // panicType supplies the model's replay identity for a panic payload.
 // A non-nil frame forces a direct helper through the explicit caller
 // frame for comparisons with inline execution.
-func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Global, locks LockObservations, operands OperandOrder, source func(token.Position) string, panicType func(types.Type) string, intrinsic func(*ssa.Function) bool, allowStruct func(*types.Named) bool) (src []byte, err error) {
+func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Global, locks LockObservations, operands OperandOrder, source func(token.Position) string, panicType func(types.Type) string, bindings Bindings) (src []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if msg, ok := r.(unsupported); ok {
@@ -205,8 +211,13 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 			panic(r)
 		}
 	}()
-	e := &emitter{root: root, frame: frame, operands: operands, source: source, panicType: panicType, locks: locks, intrinsic: intrinsic, allowStruct: allowStruct, records: records{}, fields: make(map[ssa.Value]int)}
-	e.sharedMemory = sharedMemory
+	e := &emitter{
+		root: root, frame: frame, sharedMemory: sharedMemory, locks: locks,
+		operands: operands, source: source, panicType: panicType,
+		intrinsic: bindings.Intrinsic, allowStruct: bindings.AllowStruct,
+		methods: bindings.Replacements,
+		records: records{}, fields: make(map[ssa.Value]int),
+	}
 	e.setup(invariant, globals)
 	if len(e.initialLocks) > 0 && e.lanes != nil {
 		fail(root, e.lanes.at, "locks acquired in setup need fixed actor and lock identities")

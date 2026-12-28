@@ -46,7 +46,7 @@ func emitFixedCalls(fn *ssa.Function, a *analysis, frame *ssa.Function) (src []b
 		}
 	}
 	panicType := func(t types.Type) string { return p.writeType(t, true) }
-	return ssac.Fixed(fn, a.invariant, frame, a.sharedMemory, globals, locks, fixedOperands, p.sourceAt, panicType, func(f *ssa.Function) bool { return intrinsicOf(f) != nil }, func(n *types.Named) bool {
+	allow := func(n *types.Named) bool {
 		sc := a.programScopes(fn.Prog)
 		if sc.invariants()[n] != nil {
 			return false
@@ -67,7 +67,13 @@ func emitFixedCalls(fn *ssa.Function, a *analysis, frame *ssa.Function) (src []b
 			}
 		}
 		return true
-	})
+	}
+	bindings := ssac.Bindings{
+		Intrinsic:    func(f *ssa.Function) bool { return intrinsicOf(f) != nil },
+		AllowStruct:  allow,
+		Replacements: a.replacements,
+	}
+	return ssac.Fixed(fn, a.invariant, frame, a.sharedMemory, globals, locks, fixedOperands, p.sourceAt, panicType, bindings)
 }
 
 // The fixed emitter can omit an early copy only when it proves the

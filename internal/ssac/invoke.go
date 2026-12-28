@@ -73,6 +73,11 @@ func (p *expansion) receiverBox(box, original *ssa.MakeInterface) bool {
 		fail(p.fn, call, "need a direct value method")
 	}
 	fn := p.fn.Prog.MethodValue(sel)
+	// Resolve exactly once at the original call site. A direct call
+	// to the replacement itself may have a different implementation.
+	if impl := p.e.methods[fn]; impl != nil {
+		fn = impl
+	}
 	if fn == nil || len(fn.Blocks) == 0 || len(fn.Params) == 0 || !types.Identical(fn.Params[0].Type(), box.X.Type()) {
 		fail(p.fn, call, "need a local value method body")
 	}
