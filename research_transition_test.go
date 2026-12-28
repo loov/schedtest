@@ -59,6 +59,7 @@ func TestStudyFrameAllocs(t *testing.T) {
 		{"StackTreeChoice", "foldTree", 68},
 		{"StackTreeRoots", "treeEnds", 144},
 		{"SilentTree", "silentChild", 13},
+		{"SilentRoot", "silentRoot", 7},
 		{"MixedExitDepths", "mixedExit", 63},
 		{"ChosenExit", "chooseExit", 34},
 		{"DeepTreeRoots", "treeEnds", 34},

@@ -77,9 +77,13 @@ func treeCovered(fn *ssa.Function, blocks, levels int) bool {
 		return results == 0 && (blocks == 3 || levels >= 2)
 	}
 
-	// For two straight arms, one complete child exposes all pauses
+	// With two straight arms, one complete child exposes all pauses
 	// that can reach a sibling or a parent's accesses on return.
-	if blocks != 3 || levels < 2 || levels < params {
+	// With more exits, the first level exposes silent returns and
+	// the second exposes every possible last pause and every access
+	// before a pause. Keep one more level to connect these across
+	// calls, including any intervening silent siblings.
+	if levels < 2 || blocks != 3 && levels < 3 || levels < params {
 		return false
 	}
 	// shareableFrame proves every pointer argument of a self call

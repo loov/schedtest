@@ -24,6 +24,7 @@ func TestStudyDepthAnalysis(t *testing.T) {
 		{"Recursion", "descend", 4, 2},
 		{"StackTreeRoots", "treeEnds", 7, 7},
 		{"SilentTree", "silentChild", 15, 7},
+		{"SilentRoot", "silentRoot", 63, 15},
 		{"MixedExitDepths", "mixedExit", 2 + 5, 2 + 3},
 		{"ChosenExit", "chooseExit", 4, 3},
 		{"ChannelTree", "twiceRec", 15, 15},

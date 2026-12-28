@@ -133,6 +133,7 @@ func TestStackRootsSharedMemory(t *testing.T) {
 		{"StackTupleCallers", StackTupleCallers, "returned"},
 		{"StackDiscardTuple", StackDiscardTuple, ""},
 		{"SilentTree", SilentTree, ""},
+		{"SilentRoot", SilentRoot, ""},
 		{"MixedExitDepths", MixedExitDepths, ""},
 		{"ChosenExit", ChosenExit, ""},
 		{"DeepTreeRoots", DeepTreeRoots, ""},
