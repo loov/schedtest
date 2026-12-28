@@ -129,7 +129,10 @@ func testLocal(t *testing.T) {
 						incrementCell(&alias.Rows[0].A)
 					})
 					s.Go("right", func(*st.Actor) { p.Rows[1].B++ })
-					s.Invariant(func() bool { return p.Rows[0].A+alias.Rows[1].B <= p.Limit })
+					s.Invariant(func() bool {
+						return alias.Rows[0].B == 5 && p.Rows[1].A == 6 &&
+							p.Rows[0].A+p.Rows[1].B <= p.Limit
+					})
 				}, v == 2)
 				if x.Rows != (pairs{{4, 5}, {6, 7}}) {
 					t.Fatal(x)

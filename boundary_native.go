@@ -63,9 +63,18 @@ func explicitProjection(a *analysis) nativeProjection {
 		if !bodies[fn] {
 			return reject(fn.Pos(), "needs a function body")
 		}
-		for _, block := range fn.Blocks {
+		// Short-circuit expressions can allocate a join before its
+		// predecessors. In reverse postorder only cycles jump back
+		// to a block we have already checked.
+		blocks := afterPredecessors(fn)
+		if len(blocks) != len(fn.Blocks) {
+			return reject(fn.Pos(), "needs reachable blocks")
+		}
+		seen := make([]bool, len(blocks))
+		for _, block := range blocks {
+			seen[block.Index] = true
 			for _, next := range block.Succs {
-				if next.Index <= block.Index {
+				if seen[next.Index] {
 					return reject(block.Instrs[len(block.Instrs)-1].Pos(), "needs forward branches")
 				}
 			}
