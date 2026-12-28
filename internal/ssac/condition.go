@@ -119,8 +119,8 @@ func (p *expansion) condCall(x *ssa.Call) bool {
 	if p.cond == nil {
 		p.cond = map[ssa.Instruction]*condOp{}
 	}
-	if op.kind == condWait && p.e.sharedMemory {
-		// Reading a shared receiver may require a gap before joining
+	if op.kind == condWait {
+		// A prior operation may require a scheduling gap before joining
 		// the wait list. A signal in this interval must still be lost.
 		entry := *x
 		p.cond[&entry] = &condOp{condition: c, kind: condEntry}
@@ -205,9 +205,9 @@ func (b *body) planNotifications() {
 // chance to run first. At a join, insert the gap only if all incoming
 // paths require it. Wait still needs a quiet path to release the lock.
 func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
-	// SharedMemory pauses at the access. The resumed read or write
-	// can therefore require a gap before a following Stop or Reset.
-	if _, memory := b.memory[ins]; memory {
+	// An atomic operation or a resumed SharedMemory access can require
+	// a gap before a condition operation or timer control.
+	if _, memory := b.memory[ins]; memory || b.atomic[ins] != nil {
 		return actedStep
 	}
 	if tm := b.timer[ins]; tm != nil {
@@ -259,7 +259,13 @@ func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
 		}
 		return actedStep
 	}
-	if op := b.mutex[ins]; op != nil && !op.release {
+	if op := b.mutex[ins]; op != nil {
+		if op.release {
+			return actedStep
+		}
+		if op.try {
+			return unknownStep
+		}
 		return quietStep
 	}
 	switch x := ins.(type) {

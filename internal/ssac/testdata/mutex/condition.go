@@ -2,6 +2,7 @@ package mutex
 
 import (
 	"sync"
+	"sync/atomic"
 
 	st "github.com/loov/schedtest"
 )
@@ -113,8 +114,42 @@ func RWCond(s *st.Scenario) {
 func CondGap(s *st.Scenario) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
-	s.Go("wait", func(*st.Actor) { mu.Lock(); c.Signal(); c.Wait() })
+	var ready atomic.Bool
+	s.Go("wait", func(*st.Actor) {
+		mu.Lock()
+		if !ready.Load() {
+			c.Wait()
+		}
+		mu.Unlock()
+	})
+	s.Go("wake", func(*st.Actor) {
+		mu.Lock()
+		ready.Store(true)
+		c.Broadcast()
+		mu.Unlock()
+	})
 }
+
+func SignalGap(s *st.Scenario) {
+	var mu sync.Mutex
+	c := sync.NewCond(&mu)
+	var ready bool
+	s.Go("wait", func(*st.Actor) {
+		mu.Lock()
+		if !ready {
+			notify(c)
+			c.Wait()
+		}
+		mu.Unlock()
+	})
+	s.Go("wake", func(*st.Actor) {
+		mu.Lock()
+		ready = true
+		c.Signal()
+		mu.Unlock()
+	})
+}
+
 func ChangeLocker(s *st.Scenario) {
 	var mu, other sync.Mutex
 	c := sync.NewCond(&mu)
