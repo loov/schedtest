@@ -1,0 +1,55 @@
+package schedtest
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/loov/schedtest/internal/gosource"
+	"golang.org/x/tools/go/ssa"
+)
+
+// Build the selected machines together. A direct machine test alone
+// cannot catch lost frame selection or a collision during registration.
+func TestStudyFrameBoundary(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	b := gosource.Build{Context: t.Context()}
+	meta, err := b.List(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := studyPackage(t, dir)
+	frames := map[*ssa.Function]*ssa.Function{
+		pkg.Func("DeepSum"):        pkg.Func("sumDepth"),
+		pkg.Func("DeepTree"):       pkg.Func("twiceRec"),
+		pkg.Func("StackTreeRoots"): pkg.Func("treeEnds"),
+	}
+	for fn, helper := range frames {
+		if fn == nil || helper == nil {
+			t.Fatal("missing recursive setup or frame target")
+		}
+	}
+	tmp := t.TempDir()
+	files := map[string]string{}
+	if err := boundaryFiles(pkg, meta, tmp, files, frames); err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := filepath.Abs("internal/ssac/testdata/fixed/frameboundary.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files[filepath.Join(meta.Dir, "frame_boundary_test.go")] = fixture
+	bin, err := guardedPackageBinary(t, b, meta, tmp, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := filepath.Join(tmp, "result")
+	t.Setenv(boundaryResult, result)
+	if outcome, diagnostic := studyInvocation(t, dir, bin, "TestFrameBoundary"); outcome != "pass" {
+		t.Fatal(outcome, diagnostic)
+	}
+	state, err := os.ReadFile(result)
+	if err != nil || string(state) != "pass" {
+		t.Fatal("compiled test result", string(state), err)
+	}
+}

@@ -33,23 +33,12 @@ func TestStudyFixedPackage(t *testing.T) {
 	t.Cleanup(func() { results.report(t, "package") })
 	tmp := t.TempDir()
 	files := map[string]string{}
-	if err := boundaryFiles(pkg, meta, tmp, files); err != nil {
+	if err := boundaryFiles(pkg, meta, tmp, files, nil); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("%d setup registrations", len(files))
-	// The production builder adds files without replacing any. Supply
-	// the runner traps as the input overlay it would get from go test.
-	guards := map[string]string{}
-	guardRunners(t, guards)
-	data, err := json.Marshal(map[string]any{"Replace": guards})
+	bin, err := guardedPackageBinary(t, b, meta, tmp, files)
 	if err != nil {
-		t.Fatal(err)
-	}
-	base := filepath.Join(tmp, "guards.json")
-	studyWrite(t, base, data)
-	b.Flags = []string{"-overlay=" + base}
-	bin := filepath.Join(tmp, "modeltest.test")
-	if err := b.TestBinary(meta.Dir, bin, filepath.Join(tmp, "overlay.json"), boundaryTag, files); err != nil {
 		results = append(results, studyResult{Package: meta.ImportPath, Config: "default", Fixture: "package-build", Outcome: "build-failure", Diagnostic: err.Error()})
 		t.Fatal(err)
 	}
@@ -170,6 +159,23 @@ func TestStudyFixedPackage(t *testing.T) {
 	} {
 		run("semantics", "TestSemantics/"+row, "default,Exhaustive", row, "pass")
 	}
+}
+
+func guardedPackageBinary(t *testing.T, b gosource.Build, meta gosource.Package, tmp string, files map[string]string) (string, error) {
+	t.Helper()
+	// The production builder adds files without replacing any. Supply
+	// the runner traps as the input overlay it would get from go test.
+	guards := map[string]string{}
+	guardRunners(t, guards)
+	data, err := json.Marshal(map[string]any{"Replace": guards})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(tmp, "guards.json")
+	studyWrite(t, base, data)
+	b.Flags = []string{"-overlay=" + base}
+	bin := filepath.Join(tmp, "package.test")
+	return bin, b.TestBinary(meta.Dir, bin, filepath.Join(tmp, "overlay.json"), boundaryTag, files)
 }
 
 // An empty selection and an explicit Skip both exit successfully.

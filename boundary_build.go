@@ -123,7 +123,7 @@ func buildBoundary(ctx context.Context, dir string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := boundaryFiles(pkg, meta, dir, files); err != nil {
+		if err := boundaryFiles(pkg, meta, dir, files, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -136,7 +136,9 @@ func buildBoundary(ctx context.Context, dir string) ([]byte, error) {
 
 // Discover the package without executing tests. Keep rejections with
 // their sites so an unrelated unsupported setup cannot fail this test.
-func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string) error {
+// A frame target applies to one setup in this SSA program. Ordinary
+// package builds keep the inline policy while the study compares both.
+func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function) error {
 	programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
 	defer programScopes.Delete(pkg.Prog)
 	var roots []*ssa.Function
@@ -154,7 +156,7 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 		file := filepath.Join(meta.ImportPath, filepath.Base(pos.Filename))
 		n := len(files)
 		var native nativeProjection
-		src, err := boundaryMachine(fn, &native)
+		src, err := boundaryMachine(fn, frames[fn], &native)
 		if err != nil {
 			src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.RejectSSA(%q,%d,%q)}\n", pkg.Pkg.Name(), "github.com/loov/schedtest", file, pos.Line, err.Error()))
 		} else {
@@ -199,10 +201,10 @@ func recoverFixed(fn *ssa.Function, err *error) {
 }
 
 func boundaryCode(fn *ssa.Function) ([]byte, error) {
-	return boundaryMachine(fn, nil)
+	return boundaryMachine(fn, nil, nil)
 }
 
-func boundaryMachine(fn *ssa.Function, native *nativeProjection) (src []byte, err error) {
+func boundaryMachine(fn, frame *ssa.Function, native *nativeProjection) (src []byte, err error) {
 	defer recoverFixed(fn, &err)
 	if uninstantiated(fn) || len(fn.FreeVars) != 0 {
 		return nil, fmt.Errorf("%s: need a closed non-generic scenario", fn)
@@ -211,7 +213,7 @@ func boundaryMachine(fn *ssa.Function, native *nativeProjection) (src []byte, er
 	if err != nil {
 		return nil, err
 	}
-	src, err = emitFixed(fn, &a)
+	src, err = emitFixedCalls(fn, &a, frame)
 	if err == nil && native != nil {
 		*native = explicitProjection(&a)
 	}

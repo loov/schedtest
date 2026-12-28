@@ -1,0 +1,61 @@
+package structcase
+
+import (
+	"testing"
+	"unsafe"
+
+	st "github.com/loov/schedtest"
+)
+
+func TestFrameBoundary(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		for _, tc := range []struct {
+			name                string
+			setup               func(*st.Scenario)
+			states, steps, runs int
+			words               uintptr
+		}{
+			{"sum", DeepSum, 18, 18, 1, 7},
+			{"tree", DeepTree, 66, 66, 1, 18},
+			{"roots", StackTreeRoots, 84, 144, 62, 0},
+			{"inline", Trees, 5, 5, 1, 5},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				st.Check(t, tc.setup, st.Options{Compact: true, Audit: true})
+				m, err := st.Compile(tc.setup)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// The ID view holds one copy in its table and one map
+				// key per snapshot. Check the selected layout where
+				// its word count is the same on both architectures.
+				if tc.words != 0 && m.StorageBytes() != int64(2*tc.words*unsafe.Sizeof(int(0))+unsafe.Sizeof(m.Initial)) {
+					t.Fatal("unexpected snapshot storage at registration", m.StorageBytes())
+				}
+				for _, opts := range []st.Options{{}, {Storage: func(st.StorageStats) {}}} {
+					got, err := m.Explore(opts)
+					if err != nil || !got.Complete || got.States != tc.states || got.Steps != tc.steps || got.Runs != tc.runs {
+						t.Fatal(got, err)
+					}
+				}
+				// Resume twice from each suspension. Both traversals
+				// must retrieve the same state ID after interning.
+				s := m.Initial
+				for id := range m.Actors {
+					for {
+						label, n := m.Offer(s, id)
+						if n == 0 {
+							break
+						}
+						c := st.Choice{Actor: id, Label: label}
+						next := m.Resume(s, c)
+						if again := m.Resume(s, c); again != next || m.Check(next) != nil {
+							t.Fatal("unstable return", s, c, next, again)
+						}
+						s = next
+					}
+				}
+			})
+		}
+	})
+}
