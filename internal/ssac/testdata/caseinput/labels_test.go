@@ -38,7 +38,10 @@ func TestCaseLabels(t *testing.T) {
 			var script st.Script
 			for i, name := range names {
 				got, n := m.Offer(m.Initial, i)
-				if got != name || n != 1 || !strings.HasPrefix(m.Site(m.Initial, i), name) {
+				// Managed frames start with the filename. A typed
+				// snapshot prefixes the location with the actor name.
+				site := strings.TrimPrefix(m.Site(m.Initial, i), name+" ./")
+				if got != name || n != 1 || !strings.HasPrefix(site, "labels_test.go:") {
 					t.Fatal(i, got, n, m.Site(m.Initial, i))
 				}
 				script.Run(name)
