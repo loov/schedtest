@@ -26,7 +26,14 @@ func (e *emitter) memoryBody(fn *ssa.Function, seen map[*ssa.Function]bool) {
 				if !x.Heap && scalar(x.Type().(*types.Pointer).Elem()) {
 					continue
 				}
+			case *ssa.IndexAddr:
+				if _, ok := staticIndex(x.Index); ok {
+					continue
+				}
 			case *ssa.UnOp:
+				if t, ok := x.Type().(*types.Slice); ok && x.Op == token.MUL && scalar(t.Elem()) {
+					continue
+				}
 				if scalar(x.Type()) && (x.Op == token.MUL || x.Op == token.NOT || x.Op == token.XOR || x.Op == token.SUB) {
 					continue
 				}
@@ -66,11 +73,12 @@ func (e *emitter) planMemory() {
 	for v, id := range e.fields {
 		a, ok := v.(*ssa.Alloc)
 		t := e.types[id]
-		if !ok || !a.Heap || !(scalar(t) || isWaitGroup(t) || isMutex(t)) {
-			fail(e.root, nil, "SharedMemory needs captured scalars, Mutex or WaitGroup")
+		array, backing := t.(*types.Array)
+		if !ok || !a.Heap || !(scalar(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t)) {
+			fail(e.root, nil, "SharedMemory needs captured scalars, scalar arrays, Mutex or WaitGroup")
 		}
 	}
-	found := false
+	words := map[memoryWord]int{}
 	seen := map[*ssa.Function]bool{}
 	for _, b := range e.groups {
 		e.memoryBody(b.fn, seen)
@@ -99,17 +107,52 @@ func (e *emitter) planMemory() {
 			if a, ok := addr.(*ssa.Alloc); ok && !a.Heap {
 				continue
 			}
-			id, ok := b.captures[addr]
-			if !ok || !scalar(e.types[id]) {
-				fail(b.fn, ins, "SharedMemory needs a captured scalar address")
+			word, ok := e.memoryAddress(b, addr)
+			if !ok {
+				fail(b.fn, ins, "SharedMemory needs a captured scalar or fixed element address")
 			}
-			b.memory[ins] = id
-			found = true
+			if _, ok := words[word]; !ok {
+				words[word] = len(words)
+			}
+			b.memory[ins] = words[word]
 		}
 	}
-	if !found {
+	if len(words) == 0 {
 		fail(e.root, nil, "no captured scalar access for SharedMemory")
 	}
+}
+
+// Two descriptors can span the same word. Give header reads their own
+// identity, but use the absolute array offset for an element even when
+// the actor loaded a different descriptor or passed it to a helper.
+type memoryWord struct {
+	header *viewCell
+	cell   scalarCell
+}
+
+func (e *emitter) memoryAddress(b *body, addr ssa.Value) (memoryWord, bool) {
+	if id, ok := b.captures[addr]; ok && scalar(e.types[id]) {
+		return memoryWord{cell: scalarCell{field: id}}, true
+	}
+	view := func(v ssa.Value) *viewCell {
+		r := b.views[v]
+		if r != nil && r.heap && r.id < 0 && !r.array && !r.element {
+			return r
+		}
+		return nil
+	}
+	if r := view(addr); r != nil {
+		return memoryWord{header: r}, true
+	}
+	if x, ok := addr.(*ssa.IndexAddr); ok {
+		if load, ok := x.X.(*ssa.UnOp); ok && load.Op == token.MUL {
+			r := view(load.X)
+			if i, ok := staticIndex(x.Index); ok && r != nil && i < r.high-r.low {
+				return memoryWord{cell: scalarCell{field: r.field, offset: r.low + i}}, true
+			}
+		}
+	}
+	return memoryWord{}, false
 }
 
 // Save only the PC during search. The replay callback identifies the

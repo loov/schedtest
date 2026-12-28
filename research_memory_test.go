@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -44,10 +45,10 @@ func CapturedPointer(s *st.Scenario) {
 	p := &n
 	s.Go("increment",func(*st.Actor){ *p++ })
 }
-func SharedSlice(s *st.Scenario) {
+func DynamicIndex(s *st.Scenario) {
 	var n int
 	data:=[]int{1}
-	s.Go("increment",func(*st.Actor){ n+=data[0] })
+	s.Go("increment",func(a *st.Actor){ n+=data[a.Choose("index",1)] })
 }
 func LocalCapture(s *st.Scenario) {
 	var n int
@@ -59,7 +60,7 @@ func LocalCapture(s *st.Scenario) {
 	})
 }
 `))
-	for _, name := range []string{"ScalarAlias", "CapturedPointer", "SharedSlice", "LocalCapture"} {
+	for _, name := range []string{"ScalarAlias", "CapturedPointer", "DynamicIndex", "LocalCapture"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
 			a, err := analyze(fn, ModelConfig{SharedMemory: true})
@@ -75,5 +76,29 @@ func LocalCapture(s *st.Scenario) {
 				t.Fatalf("want source diagnostic, got %v", err)
 			}
 		})
+	}
+}
+
+// A captured slice requires a read for the header and a second read
+// for the element. The helper receives the element address, so it
+// must not load the header a second time.
+func TestStudyProtectedMemory(t *testing.T) {
+	const dir = "internal/modeltest"
+	pkg := studyPackage(t, dir)
+	fn := pkg.Func("TestProtectedMemory").AnonFuncs[0]
+	src, err := sharedBoundaryMachine(fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pos := fn.Prog.Fset.Position(fn.Pos())
+	src = fmt.Appendf(src, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return st.StudyInline(cfg,%q,%d)}\n", pos.Filename, pos.Line)
+	checkStudyGraph(t, dir, fn, src, 50, 68, 19, 20, 0)
+}
+
+func TestStudySharedMemoryAliases(t *testing.T) {
+	guardBoundary(t, map[string]string{})
+	out, err := testBoundary(t, "-run", "^TestSharedAliases$", ".")
+	if err != nil {
+		t.Fatal(err, out)
 	}
 }

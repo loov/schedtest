@@ -1015,7 +1015,11 @@ func (e *emitter) lower(b *body) {
 				if _, memory := b.memory[ins]; memory {
 					switch x := ins.(type) {
 					case *ssa.UnOp:
-						e.line("%s=%s", arg(x), field(x, x.X, false))
+						if header := b.views[x.X]; header != nil {
+							header.load(e, arg(x))
+						} else {
+							e.line("%s=%s", arg(x), field(x, x.X, false))
+						}
 					case *ssa.Store:
 						e.line("%s=%s", field(x, x.Addr, true), arg(x.Val))
 					}

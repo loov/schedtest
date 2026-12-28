@@ -117,12 +117,12 @@ func (e *emitter) viewInstruction(v *setupViews, ins ssa.Instruction) {
 				r.array, known = true, true
 			}
 		}
-		_, cell := x.Addr.(*ssa.Alloc)
+		a, cell := x.Addr.(*ssa.Alloc)
 		_, set := v.cells[x.Addr]
 		if !cell || !known || set {
 			fail(e.root, x, "expected one setup view initializer")
 		}
-		v.cells[x.Addr] = &viewCell{setupView: r, id: -1}
+		v.cells[x.Addr] = &viewCell{setupView: r, id: -1, heap: a.Heap}
 	case *ssa.UnOp:
 		r, ok := v.cells[x.X]
 		if !ok || x.Op != token.MUL {
@@ -150,7 +150,8 @@ func (r setupView) load(e *emitter, name string) {
 // gives the new variable a distinct cell.
 type viewCell struct {
 	setupView
-	id      int // world field, or -1 for an immutable descriptor
+	heap    bool // the captured descriptor itself has a memory gate
+	id      int  // world field, or -1 for an immutable descriptor
 	targets origins
 }
 
