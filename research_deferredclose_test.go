@@ -8,13 +8,15 @@ import (
 func TestFixedDeferredCloseSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := studyPackage(t, dir)
-	for _, name := range []string{"DeferredEarly", "DeferredOther", "DeferredLater", "DeferredTwice", "DeferredMix", "DeferredLoop", "DeferredNil", "DeferredRebind", "DeferredPointer", "DeferredClosure", "DeferredOrder"} {
+	for _, name := range []string{"DeferredEarly", "DeferredOther", "DeferredLater", "DeferredTwice", "DeferredMix", "DeferredLoop", "DeferredNil", "DeferredRebind", "DeferredPointer", "DeferredClosure"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "deferred.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
+	t.Run("DeferredProbe", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("DeferredProbe"), 17, 26, 10, 16) })
+	t.Run("DeferredOrder", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("DeferredOrder"), 2, 2, 1, 1) })
 	t.Run("DeferredOnly", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("DeferredOnly"), 4, 5, 2, 2) })
 	t.Run("DeferredHelper", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("DeferredHelper"), 12, 18, 7, 11) })
 	t.Run("DeferredPanic", func(t *testing.T) {
@@ -44,6 +46,7 @@ func TestFixedAtomicCloseSSA(t *testing.T) {
 func TestStudySharedClose(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := studyPackage(t, dir)
+	t.Run("DeferredOrder", func(t *testing.T) { checkSharedLoop(t, dir, pkg.Func("DeferredOrder"), 4, 4, 1, 1) })
 	t.Run("DeferredOnly", func(t *testing.T) { checkSharedLoop(t, dir, pkg.Func("DeferredOnly"), 12, 18, 7, 10) })
 	t.Run("DeferredHelper", func(t *testing.T) { checkSharedLoop(t, dir, pkg.Func("DeferredHelper"), 21, 33, 13, 53) })
 	t.Run("AtomicClose", func(t *testing.T) { checkSharedLoop(t, dir, pkg.Func("AtomicClose"), 28, 43, 16, 47) })

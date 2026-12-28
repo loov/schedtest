@@ -253,6 +253,9 @@ func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
 		return state
 	}
 	if x, ok := ins.(*ssa.Call); ok {
+		if b.builtins[x] != nil && builtin(x) == "close" {
+			return actedStep
+		}
 		switch b.clockOps[x] {
 		case noClockOp:
 			if b.actorMethod(x, "Step") || b.actorMethod(x, "Choose") || b.actorMethod(x, "ChooseNamed") {

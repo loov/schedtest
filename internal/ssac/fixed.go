@@ -274,7 +274,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	}
 	e.planReaders()
 	for _, b := range e.groups {
-		b.planCloses()
+		b.planCloses(e.locks.TryLocks)
 		e.planUnlocks(b)
 		if len(b.timerChanges) > 0 || len(b.cond) > 0 {
 			b.planNotifications()
@@ -282,7 +282,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		b.liveness()
 	}
 	for _, b := range e.checks {
-		b.planCloses()
+		b.planCloses(e.locks.TryLocks)
 		b.liveness()
 	}
 	e.planViews()
@@ -1518,6 +1518,9 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Defer:
 				if ch := b.builtins[x]; ch != nil {
 					e.line("s.W%d.Closed=true", ch.id)
+					if b.unlockGaps {
+						e.line("acted=true")
+					}
 					continue
 				}
 				// expandDefers placed this release at the exit.
@@ -1592,6 +1595,9 @@ func (e *emitter) lower(b *body) {
 						e.line("%s=%s", arg(x), ch.capacity())
 					case "close":
 						e.line("s.W%d.Closed=true", ch.id)
+						if b.unlockGaps {
+							e.line("acted=true")
+						}
 					}
 					continue
 				}

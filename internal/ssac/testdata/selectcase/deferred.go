@@ -105,3 +105,16 @@ func DeferredOrder(s *st.Scenario) {
 	ch := make(chan int)
 	s.Go("close", func(*st.Actor) { mu.Lock(); defer mu.Unlock(); defer close(ch) })
 }
+
+// TryLock makes the acquisition itself observable. Another actor can
+// run between each pair of Lock, close, and Unlock.
+func DeferredProbe(s *st.Scenario) {
+	var mu sync.Mutex
+	ch := make(chan int)
+	s.Go("close", func(*st.Actor) { mu.Lock(); defer mu.Unlock(); defer close(ch) })
+	s.Go("try", func(*st.Actor) {
+		if mu.TryLock() {
+			mu.Unlock()
+		}
+	})
+}

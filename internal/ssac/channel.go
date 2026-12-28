@@ -354,7 +354,7 @@ func (e *emitter) resumeChannel(ins ssa.Instruction, arg func(ssa.Value) string)
 // A deferred close captures the channel at registration but must
 // follow the last send at execution. Check the expanded call order,
 // including helper exits and deferred unlocks.
-func (b *body) planCloses() {
+func (b *body) planCloses(tryLocks bool) {
 	if len(b.builtins) == 0 {
 		return
 	}
@@ -366,7 +366,7 @@ func (b *body) planCloses() {
 		if call, direct := ins.(*ssa.Call); direct && builtin(call) != "close" {
 			continue
 		}
-		if ch.closes || b.closeGate != nil || !(b.singleClose(ins, ch) || b.closeAfterAccess(ins, ch)) {
+		if ch.closes || b.closeGate != nil || !(b.singleClose(ins, ch) || b.closeAfterAccess(ins, ch, tryLocks)) {
 			fail(b.fn, ins, "need one closer after all sends in the same actor")
 		}
 		ch.closes = true
@@ -433,7 +433,7 @@ func (b *body) singleClose(call ssa.Instruction, ch *channel) bool {
 // load can stay in the current step, while a resumed SharedMemory
 // access or atomic operation always acts. A handoff or a second
 // closer would require different scheduling or panic handling.
-func (b *body) closeAfterAccess(call ssa.Instruction, ch *channel) bool {
+func (b *body) closeAfterAccess(call ssa.Instruction, ch *channel, tryLocks bool) bool {
 	if ch.sends != 0 || b.end-b.first != 1 || len(b.loops) != 0 {
 		return false
 	}
@@ -470,9 +470,19 @@ func (b *body) closeAfterAccess(call ssa.Instruction, ch *channel) bool {
 						b.closeGate = call
 					}
 					return active == quietStep || active == actedStep
-				} else if b.atomic[ins] != nil {
+				}
+				lock, cond := b.mutex[ins], b.cond[ins]
+				switch {
+				case b.atomic[ins] != nil:
 					active = actedStep
-				} else {
+				case lock != nil && !lock.try && lock.mode == plainLock:
+					active = quietStep
+					if lock.release || tryLocks {
+						active = actedStep
+					}
+				case cond != nil && (cond.kind == condSignal || cond.kind == condBroadcast):
+					active = actedStep
+				default:
 					return false
 				}
 			default:
