@@ -797,7 +797,11 @@ func (e *emitter) planBody(b *body) {
 					g.label, g.variants = op.label, 1
 				} else if op := b.cond[ins]; op != nil {
 					g.label, g.variants = "reacquire", 1
-					if op.kind == condSignal {
+					if op.kind == condPark {
+						g.label = "Cond.Wait"
+					} else if op.kind == condWait && op.mode != plainLock {
+						g.label = op.lock().label()
+					} else if op.kind == condSignal {
 						g.label = "signal"
 					} else if op.kind == condBroadcast {
 						g.label = "Cond.Broadcast"
@@ -1197,7 +1201,7 @@ func (e *emitter) lower(b *body) {
 				continue
 			}
 			if _, pause := b.live[ins]; pause {
-				if op := b.cond[ins]; op != nil && op.kind == condWait {
+				if op := b.cond[ins]; op != nil && op.parks() {
 					e.parkWait(&seg.effects, op)
 				}
 				seg.flush(gates)

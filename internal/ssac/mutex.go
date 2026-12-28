@@ -388,8 +388,9 @@ func (e *emitter) checkLocks(b *body) {
 			if b.omit[ins] {
 				continue
 			}
-			if len(b.cond) > 0 {
-				if op := b.cond[ins]; op != nil && op.kind == condWait && held[op.mutex] != -1 {
+			if op := b.cond[ins]; op != nil && op.kind == condWait {
+				n := held[op.mutex]
+				if op.mode == readLock && n <= 0 || op.mode != readLock && n != -1 {
 					fail(b.fn, ins, "condition wait without the associated mutex")
 				}
 			}

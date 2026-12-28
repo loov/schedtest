@@ -108,6 +108,8 @@ func TestFixedConditionSSA(t *testing.T) {
 		{"FieldLockerWait", 33, 66, 34, 156},
 		{"RWCond", 2, 2, 1, 1},
 		{"MixedCondLocks", 16, 23, 8, 11},
+		{"RWReady", 66, 122, 57, 326},
+		{"ReaderReady", 42, 82, 41, 318},
 		{"Distinct", 38, 77, 40, 168},
 		{"FreshLoop", 8, 12, 5, 6},
 		{"FieldWait", 33, 66, 34, 156},
@@ -118,7 +120,7 @@ func TestFixedConditionSSA(t *testing.T) {
 			checkFixedGraph(t, mutexDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
-	for _, name := range []string{"LostLock", "MixedGap", "LoopCondAlias", "DoubleUnlock", "UnlockedWait", "ConditionalWait", "RebindCond", "CondAlias", "DifferentLock", "RWWait", "ReadWait", "CondGap", "ChangeLocker", "UnboundField", "ReboundField", "AssignFieldInActor", "FieldWrongMutex"} {
+	for _, name := range []string{"LostLock", "MixedGap", "LoopCondAlias", "DoubleUnlock", "UnlockedWait", "ConditionalWait", "RebindCond", "CondAlias", "DifferentLock", "WaitWriterWithReadLock", "WaitReaderWithWriteLock", "CondGap", "ChangeLocker", "UnboundField", "ReboundField", "AssignFieldInActor", "FieldWrongMutex"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)

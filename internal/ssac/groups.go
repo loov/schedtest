@@ -183,7 +183,7 @@ func (e *emitter) offers() {
 			} else if op, ok := g.at.(*onceEnter); ok {
 				e.line("case %d:if s.W%d!=1{return %q,1};return %q,0", g.pc, op.field, g.label, g.label)
 			} else if op := b.cond[g.at]; op != nil {
-				e.offerCond(g, op)
+				e.offerCond(b, g, op)
 			} else if op := b.wait[g.at]; op != nil {
 				e.line("case %d:if s.W%d!=0{return %q,0};return %q,1", g.pc, op.field, g.label, g.label)
 			} else if op := b.mutex[g.at]; op != nil {

@@ -355,14 +355,56 @@ func MixedCondLocks(s *st.Scenario) {
 	})
 }
 
-func RWWait(s *st.Scenario) {
+func WaitWriterWithReadLock(s *st.Scenario) {
 	var rw sync.RWMutex
 	c := sync.NewCond(&rw)
-	s.Go("wait", func(*st.Actor) { c.L.Lock(); c.Wait(); c.L.Unlock() })
+	s.Go("wait", func(*st.Actor) { rw.RLock(); c.Wait(); rw.RUnlock() })
 }
 
-func ReadWait(s *st.Scenario) {
+func WaitReaderWithWriteLock(s *st.Scenario) {
 	var rw sync.RWMutex
 	c := sync.NewCond(rw.RLocker())
-	s.Go("wait", func(*st.Actor) { c.L.Lock(); c.Wait(); c.L.Unlock() })
+	s.Go("wait", func(*st.Actor) { rw.Lock(); c.Wait(); rw.Unlock() })
+}
+
+func RWReady(s *st.Scenario) {
+	var rw sync.RWMutex
+	c := sync.NewCond(&rw)
+	var ready bool
+	s.Go("wait", func(*st.Actor) {
+		c.L.Lock()
+		for !ready {
+			c.Wait()
+		}
+		c.L.Unlock()
+	})
+	s.Go("open", func(*st.Actor) {
+		rw.Lock()
+		ready = true
+		c.Signal()
+		rw.Unlock()
+	})
+	s.Go("read", func(a *st.Actor) {
+		rw.RLock()
+		a.Step("held")
+		rw.RUnlock()
+	})
+}
+func ReaderReady(s *st.Scenario) {
+	var rw sync.RWMutex
+	c := sync.NewCond(rw.RLocker())
+	var ready bool
+	s.Group("wait", 2, func(*st.Actor) {
+		c.L.Lock()
+		defer c.L.Unlock()
+		for !ready {
+			c.Wait()
+		}
+	})
+	s.Go("open", func(*st.Actor) {
+		rw.Lock()
+		ready = true
+		c.Broadcast()
+		rw.Unlock()
+	})
 }

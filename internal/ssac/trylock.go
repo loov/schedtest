@@ -10,7 +10,7 @@ func (e *emitter) planUnlocks(b *body) {
 		fail(e.root, e.lanes.at, "try-locks with symmetric lanes")
 	}
 	for _, ins := range b.code {
-		if op := b.cond[ins]; op != nil && e.locks.TryLocks {
+		if op := b.cond[ins]; op != nil && (e.locks.TryLocks || op.kind == condPark && e.tracksReaders(op.mutex)) {
 			fail(b.fn, ins, "condition operation with observable lock state")
 		}
 		if op := b.mutex[ins]; op != nil {

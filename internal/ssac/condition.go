@@ -19,6 +19,7 @@ type condKind uint8
 
 const (
 	condWait condKind = iota
+	condPark
 	condSignal
 	condBroadcast
 )
@@ -99,9 +100,6 @@ func (p *expansion) condCall(x *ssa.Call) bool {
 	op := &condOp{condition: c}
 	switch {
 	case method(x, v, "Wait"):
-		if c.mode != plainLock {
-			fail(p.fn, x, "condition wait needs a plain mutex")
-		}
 		op.kind = condWait
 	case method(x, v, "Signal"):
 		op.kind = condSignal
@@ -119,6 +117,14 @@ func (p *expansion) condCall(x *ssa.Call) bool {
 	}
 	if p.cond == nil {
 		p.cond = map[ssa.Instruction]*condOp{}
+	}
+	if op.kind == condWait && c.mode != plainLock {
+		// A boxed Locker wakes from Cond.Wait before calling Lock.
+		// Give each phase a PC at the original call site. A plain
+		// Mutex waits for notification and ownership in one step.
+		park := *x
+		p.cond[&park] = &condOp{condition: c, kind: condPark}
+		p.code = append(p.code, &park)
 	}
 	p.cond[x] = op
 	p.code = append(p.code, x)
@@ -226,7 +232,7 @@ func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
 	}
 	if op := b.cond[ins]; op != nil {
 		switch op.kind {
-		case condWait:
+		case condWait, condPark:
 			if state != quietStep {
 				fail(b.fn, ins, "condition wait may need a preceding scheduling gap")
 			}
@@ -253,27 +259,43 @@ func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
 	return unknownStep
 }
 
-func (e *emitter) offerCond(g gate, op *condOp) {
+func (op *condOp) lock() *mutexOp {
+	return &mutexOp{field: op.mutex, mode: op.mode}
+}
+
+func (op *condOp) parks() bool {
+	return op.kind == condPark || op.kind == condWait && op.mode == plainLock
+}
+
+func (e *emitter) offerCond(b *body, g gate, op *condOp) {
 	if op.kind == condBroadcast {
 		e.line("case %d:return %q,1", g.pc, g.label)
 	} else if op.kind == condSignal {
 		e.line("case %d:n:=0;for _,waiting:=range s.W%d {if waiting{n++}};return %q,max(1,n)", g.pc, op.field, g.label)
+	} else if op.kind == condPark {
+		e.line("case %d:if s.W%d[id]{return %q,0};return %q,1", g.pc, op.field, g.label, g.label)
+	} else if op.mode != plainLock {
+		e.offerMutex(b, g, op.lock())
 	} else {
 		e.line("case %d:if s.W%d[id] || s.W%d{return %q,0};return %q,1", g.pc, op.field, op.mutex, g.label, g.label)
 	}
 }
 
 func (e *emitter) parkWait(g *gate, op *condOp) {
-	g.write |= 1<<op.mutex | 1<<op.field
-	e.line("s.W%d=false;s.W%d[c.Actor]=true", op.mutex, op.field)
+	g.write |= 1 << op.field
+	e.line("s.W%d[c.Actor]=true", op.field)
+	e.releaseMutex(g, op.lock())
 }
 
 func (e *emitter) emitCond(g *gate, op *condOp) {
 	switch op.kind {
+	case condPark:
+		g.read |= 1 << op.field
 	case condWait:
-		g.read |= 1<<op.mutex | 1<<op.field
-		g.write |= 1 << op.mutex
-		e.line("s.W%d=true", op.mutex)
+		if op.mode == plainLock {
+			g.read |= 1 << op.field
+		}
+		e.acquireMutex(g, op.lock())
 	case condSignal:
 		// Count by actor index at resume, including waiters that arrived
 		// after Signal parked. With no waiter the only variant does nothing.
