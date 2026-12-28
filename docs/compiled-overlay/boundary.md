@@ -79,8 +79,11 @@ func TestChoices(t *testing.T) {
 
 The [case binder](../../internal/ssac/case.go) accepts booleans,
 integers, strings, fixed arrays of those scalars and local structs
-with supported fields. Use ordinary fields and package-level type
-declarations. One pointer to a supported value also works. The
+with supported fields. Test-local structs and instantiated structs
+can use their underlying representation. A named scalar input keeps
+its Go type for replay and uses the scalar kind in the machine.
+Arrays of records require constant row indices. One pointer to a
+supported value also works. The
 machine copies the pointee at compilation. Actors sharing that
 pointer see each other's writes, and the caller keeps the original
 value. A direct `Invariant() bool` method on a pointer receiver runs
@@ -326,6 +329,13 @@ The binary took 173,778,615 bytes for 1,335 registrations. The new
 checks cover paired worker writes, a mutex loop, the fast loop limit,
 Once dependencies and zero or in-use synchronization fields.
 
+At `7426c186` the run passed 118 invocations. It recorded 65 successes,
+39 expected violations, 13 expected rejections and one instruction
+limit. All seven reference selections retained their results. The
+binary took 178,188,441 bytes for 1,337 registrations. The five added
+checks cover generic case binding, synchronization and three map
+iteration tests.
+
 The [predicate checks](../../internal/ssac/testdata/progress/readonly_test.go)
 report a captured scalar write or a condition operation when evaluation
 reaches it. A script can leave the predicate unused or follow a read-only
@@ -346,8 +356,9 @@ or writing a captured scalar, including one passed to a helper by
 address. A paused store keeps its evaluated operand. Local stack
 accesses stay in the current step. Reading an immutable captured
 slice header and accessing an element at a constant index introduce
-separate pauses. An actor can also use direct mutex and wait group
-operations. Dynamic indices, mutable headers, case inputs and native
+separate pauses. A [captured map](maps.md#capacity-and-dependencies)
+also pauses on the variable load. An actor can use direct mutex and
+wait group operations. Dynamic indices, mutable headers, case inputs and native
 replay of implicit memory steps remain open.
 
 The [graph tests](../../research_memory_test.go) compare every prefix
@@ -438,6 +449,12 @@ a file selected only by the child can force a rebuild. A new build
 replaces the previous entry only if a second check sees the same
 inputs. Concurrent processes can both build on a miss.
 
+The CLI stages generated plans in a fresh directory for each command.
+For these overlays the key uses the logical names and build IDs in
+both graphs. A replay can reuse the binary when only the staging
+directory or plans outside this package's dependencies changed.
+The build and Go test log still use the real overlay paths.
+
 By default, the cache lives under `schedtest/ssa-v1` in the user cache
 directory. Set `SCHEDTEST_SSA_CACHE` to an absolute directory to put
 `ssa-v1` there, or to `off` to disable reuse across processes. Use a
@@ -481,9 +498,11 @@ potential runtime faults that could obscure which panic ran.
 
 The [source check](../../boundary_native.go) permits actor entry,
 `Step`, `Choose`, `ChooseNamed`, group indices and direct calls to
-checked helpers in the same package. It rejects implicit blocking
-operations, deferred cleanup, globals, backward branches, recursive
-calls and indirect calls. Stuttering and progress cycles have no
+checked helpers in the same package, including direct calls to
+local generic instantiations. It checks branches in reverse postorder
+so an acyclic join can target a block with a smaller SSA index. It
+rejects implicit blocking operations, deferred cleanup, globals,
+loops, recursion and indirect calls. Stuttering and progress cycles have no
 finite native witness. Multiple assertion sites and assertions mixed
 with invariants still need unambiguous failure identity. The
 [boundary tests](../../internal/ssac/testdata/boundary/native_test.go)
@@ -507,7 +526,7 @@ generated file once all users in the package have moved.
 | `Replay` and `Plan.Replay` | These still require generated actors. Use `Test` for native exploration or [`ReplayNative`](#native-replay) for supported failures. Neither preserves a plan's step numbers. |
 | `Interpret` | Set this outside the callback for differential tests. The compiled child rejects it. |
 | `ModelReference` and `ModelCompare` | Select either with `ModelConfig.Mode`. They check state storage and rollback using the same actor code, so both can miss an error in the emitted operations. |
-| CLI `-compiled` and `-overlay` | The flags control the older register blocks and generated plans. `RunTest` builds its own child. Use `-overlay=false` for [CLI exploration and replay](../../cmd/schedtest/boundary_test.go) without plan generation. |
+| CLI `-compiled` and `-overlay` | The flags control the older register blocks and generated plans. `RunTest` builds its own child. [CLI exploration and replay](../../cmd/schedtest/boundary_test.go) cover mixed packages with the default overlay. Use `-overlay=false` to skip plan generation. |
 | Saved failure files | [Re-record old or unmarked schedules](../replay.md#saved-schedule-compatibility). A model record can move between interpreted and compiled tests with the same scheduling mode. Ordinary and shared-memory choices differ. |
 
 ## Scope of the prototype
@@ -533,7 +552,8 @@ generated file once all users in the package have moved.
 * Parent coverage and profiling do not automatically include child
   code. A debugger attached to the parent needs to follow the child.
   The [CLI test](../../cmd/schedtest/boundary_test.go) checks failure
-  reports, replay and minimization with the plan overlay disabled.
+  reports, replay and minimization with plan generation disabled and
+  with both generated and compiled tests in the same package.
 
 The [integration tests](../../boundary_test.go) include an external
 package built with traps at plan lookup and both interpreter entry

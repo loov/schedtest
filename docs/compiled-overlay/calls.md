@@ -31,13 +31,16 @@ frames keep the field order used for worker comparisons.
   per actor or check. There is no runtime stack for unbounded calls.
 * [Local closures](../../internal/ssac/closure.go) capture scalar cells.
   Aliases see subsequent writes. Two calls to a factory allocate
-  distinct cells. A choice between two known targets saves one bit
-  on the incoming edge. Arguments are evaluated once before dispatch.
+  distinct cells. A switch between known targets records the incoming
+  edge in binary flags. Two alternatives still need just one bit.
+  Arguments are evaluated once before dispatch.
   A captured actor needs an immutable binding. The compiler rejects
   an escaping closure, a nil alternative or a mutable actor cell.
 * [Interface calls](../../internal/ssac/invoke.go) use the same selector
-  for one or two local value receivers. The method must be a direct
-  method of a known concrete record. Only the call may use the interface.
+  for known local value receivers. The method must be a direct
+  method of a known concrete record. A chain of local helpers can
+  forward the receiver if each parameter has one use ending at the
+  method call.
   At a join, fields computed on one branch receive zero on the
   other. Each conversion keeps its own copy across pauses. The
   [dispatch tests](../../research_invoke_test.go) cover two copies of
@@ -62,8 +65,8 @@ frames keep the field order used for worker comparisons.
   [transfer tests](../../internal/ssac/testdata/dynamic/frames_test.go)
   check the receive value and success flag after handoff and close.
   They also call the recursive helper from the general storage study.
-  The full scenario there still needs maps, interface dispatch and
-  recovery from a bounds panic.
+  The [combined scenario](maps.md#pointer-values-and-limits) also
+  exercises interface dispatch and recovery from a bounds panic.
 
 ## Suspending result defers
 

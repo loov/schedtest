@@ -1,8 +1,8 @@
 # Implementation plan for one compiled SSA backend
 
-**The compiled backend builds [200 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
-and 20 case setups.** The [guarded package](boundary.md#progress-coverage-and-scripts)
-passes 113 selections with both legacy runners disabled. The
+**The compiled backend builds [204 ordinary setups](results.md#how-many-setups-can-use-typed-snapshots)
+and 21 case setups.** The [guarded package](boundary.md#progress-coverage-and-scripts)
+passes 118 selections with both legacy runners disabled. The
 [selectcase example](../../examples/selectcase/selectcase_test.go)
 runs through `RunTest` without a generated plan. Its three channel
 scenarios follow the interpreter's choice order.
@@ -134,7 +134,7 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, 113 guarded invocations and seven reference runs, including lost updates | Check shared memory with dynamic indices and mutable slice headers |
+| [Inventory](../../research_inventory_test.go) | Per-site JSON, 118 guarded invocations and seven reference runs, including lost updates | Check shared memory with dynamic indices and mutable slice headers |
 | [Calls](calls.md#explicit-caller-frames) | Recovered scalars, nil interfaces, checked recovery and conditional actor cleanup | Support repeated registrations and reading runtime error values |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Dynamic choice tables, replay and checks on executed predicate operations | Compile TestNamedScript with input-dependent actor registration, spawn and timers |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, terminal outcomes and replay differences for channels and the row buffer | Time equivalent searches on an idle machine and report different workloads separately |
@@ -290,11 +290,16 @@ the operation set. Do not fork the semantics of calls or scheduling.
 | B3 | Dynamic arrays, pointers, slice growth and copy, maps and iteration, equality and identity through interfaces and collection | [Map tests](../../internal/modeltest/map_test.go), overlapping backings, nil writes, composite keys, repeated append after restoring a branch |
 | B4 | Conditional and repeated defers, named returns, panic replacement, direct `recover`, runtime faults, `Goexit` and error trees | [Recovery tests](../../internal/modeltest/recover_test.go), deferred blocking, divide by zero with an active defer, same-text panics with different concrete types, `errors.Is` and `As` through custom unwraps |
 
-Run `exercise` in [the dynamic fixture](../../internal/ssac/testdata/dynamic/program_test.go)
-through `RunTest` with all legacy dispatch trapped. It combines a
-recursive call, a generic receiver, an interface, a map of pointers,
-overlapping slices and recovery from a bounds fault. Its timer and
-shared-memory cases close with D. Track the remaining math, bytes,
+[The combined fixture](../../internal/ssac/testdata/dynamic/compiled_test.go)
+now runs `exercise` through `RunTest` with both legacy runners trapped.
+The [graph check](../../research_maps_test.go) matches the interpreter.
+All three compiled modes complete two runs with seven states and seven
+steps. The fixture combines a recursive call, a generic receiver,
+interface dispatch, a [map of pointers](maps.md), overlapping slices
+and recovery from a bounds fault. Its timer and shared-memory cases
+remain open under D.
+
+Track the remaining math, bytes,
 strings, formatting and standard-library operations against the
 [modeled operation registry](../../model_intrinsic.go) and the
 [documented scope](../model.md#scope). Carry over the restrictions on

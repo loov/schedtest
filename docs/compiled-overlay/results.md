@@ -329,14 +329,14 @@ third-party concurrent packages was measured.
 ### How many setups can use typed snapshots?
 
 The [fixed emitter survey](../../research_coverage_test.go) built
-**200 of 997** setups that passed default model analysis on linux/amd64.
+**204 of 997** setups that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
 
 | Source | Selected setups | Passed analysis | Built with fixed storage |
 | --- | ---: | ---: | ---: |
 | Examples | 14 | 14 | 9 |
-| internal/modeltest | 1,110 | 983 | 191 |
+| internal/modeltest | 1,110 | 983 | 195 |
 
 The survey walks the same SSA declarations and literals as block
 generation in each package and its internal tests. It selects a single
@@ -546,6 +546,13 @@ TestLaneOther added two peer writes. TestFastLoopLimit, TestLoopLocal,
 TestDependencies and TestSynchronization added one each. Of the 997
 ordinary setups that passed analysis, 797 still failed emission.
 
+At `bd23f106` seven shards built 203 ordinary setups. The three
+additions are TestDependencies, TestMap and TestRangeKeys.
+[Generic helper iteration](maps.md) at `7426c186` added a separate
+guarded build of TestRangeBlankKey. Repeating emission across all
+1,124 sites retained the earlier builds. Of 997 analyzed setups, 793
+still failed emission.
+
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
   -run '^TestStudyFixedCoverage$' .
@@ -555,8 +562,8 @@ SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
 
 The [case input survey](../../research_coverage_test.go)
 found 173 closed, nonvariadic two-parameter setups in the same packages
-on linux/amd64. Of the 168 that passed default analysis, **20 built with
-fixed storage**. All 20 came from internal/modeltest. The seven from
+on linux/amd64. Of the 168 that passed default analysis, **21 built with
+fixed storage**. All 21 came from internal/modeltest. The seven from
 9f81656a still build, including addTwo, a pointer case with an array
 and an invariant. The inline setup in TestCases added an input-dependent
 worker count at e5218a6f. Scalar atomics added publish, which uses
@@ -587,6 +594,10 @@ At `98da3338` all 18 still built. TestCaseSyncFields and
 TestCaseSyncFieldsInUse raised the count to 20. Both factories
 compile. The second test expects binding to reject the supplied
 input before any actor can run.
+
+The next survey retained all 20 builds and added TestCaseGenericIdentifier
+with a [generic case input](boundary.md#passing-case-inputs). The
+remaining 147 analyzed sites failed emission.
 
 The [random programs](../../internal/modeltest/random_test.go) now pass
 the input check for their `[2][3]int` operations. The first rejection
