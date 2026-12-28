@@ -55,3 +55,22 @@ func TestStudySiblingDiagnostic(t *testing.T) {
 		}
 	}
 }
+
+func TestStudyDeepTreeRoots(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	pkg := studyPackage(t, dir)
+	for _, tc := range []struct {
+		setup string
+		steps int
+	}{
+		{"DeepTreeRoots", 34},
+		{"ForwardTreeRoot", 18},
+	} {
+		t.Run(tc.setup, func(t *testing.T) {
+			fn := pkg.Func(tc.setup)
+			checkFixedGraph(t, dir, fn, tc.steps, tc.steps, 1, 1)
+			code := frameCode(t, fn, pkg.Func("treeEnds"))
+			checkStudyGraph(t, dir, fn, code, tc.steps, tc.steps, 1, 1, 0)
+		})
+	}
+}

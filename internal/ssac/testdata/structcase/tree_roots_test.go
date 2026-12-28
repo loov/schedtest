@@ -54,3 +54,34 @@ func StackTreePrivate(s *st.Scenario) {
 		}
 	})
 }
+
+// A caller holds the result of the left subtree across a second
+// subtree. The saved address alternates between a published slice
+// and a fixed array at a different offset.
+func DeepTreeRoots(s *st.Scenario) {
+	var fixed [2]int
+	data := []int{1, 7}
+	s.Go("caller", func(a *st.Actor) {
+		fixed[0] = 3
+		saved := []int{1, 7}
+		data = saved
+		last, value := treeEnds(a, 5, &saved[1], &fixed[0])
+		a.Step("returned")
+		*last += 10
+		if saved[1] != 43 || fixed[0] != 34 || value != 999523 {
+			panic("lost tree root")
+		}
+	})
+	s.Invariant(func() bool { return data[0] == 1 })
+}
+
+// Passing a returned pointer into the same helper prevents sharing
+// both calls, even when the earlier one only takes indexed addresses.
+func ForwardTreeRoot(s *st.Scenario) {
+	var fixed [2]int
+	s.Go("caller", func(a *st.Actor) {
+		p, _ := treeEnds(a, 4, &fixed[1], &fixed[0])
+		q, _ := treeEnds(a, 0, p, &fixed[0])
+		*q++
+	})
+}
