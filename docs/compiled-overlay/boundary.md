@@ -99,8 +99,11 @@ The callback runs once.
   with its enclosing package function if the declaration is byte for
   byte unchanged. The compiler matches the original source offset in
   that declaration. Use a named setup when editing the function itself.
-  Case inputs must have identical types in the original and
-  edited programs. This rules out separately loaded named input types.
+  A [named case input](../../internal/ssac/testdata/variants/input_test.go)
+  can cross an overlay when both package scopes identify the same
+  declaration and the type arguments and underlying types match.
+  The check includes pointer shape, field order, array lengths and
+  struct tags. The constructor still checks which fields it can copy.
 * `Replace` can redirect direct calls and known local value methods
   to local functions with matching signatures. A replacement for a
   method takes the receiver first. Each call resolves its original

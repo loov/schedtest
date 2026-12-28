@@ -126,13 +126,47 @@ func (v *variantBuild) resolve(host *ssa.Function) (*ssa.Function, error) {
 		if v.config.SharedMemory {
 			return nil, fmt.Errorf("%s: SharedMemory needs a one-parameter setup", pos)
 		}
-		// A named input may have different fields or methods in the
-		// edited program. Only share types identical across both loads.
-		if len(v.config.Overlay) > 0 && !types.Identical(fn.Params[1].Type(), host.Params[1].Type()) {
+		if len(v.config.Overlay) > 0 && !sameCaseInput(host, fn) {
 			return nil, fmt.Errorf("%s: incompatible overlay case input", pos)
 		}
 	}
 	return fn, nil
+}
+
+// Two loads have separate type objects even when the overlay only
+// changes a helper. Match package declarations through their scopes.
+// The constructor reads the host fields, so require Go type identity
+// for the full underlying layout, including field order and tags.
+func sameCaseInput(host, edited *ssa.Function) bool {
+	a, b := types.Unalias(host.Params[1].Type()), types.Unalias(edited.Params[1].Type())
+	if types.Identical(a, b) {
+		return true
+	}
+	if ptr, ok := a.(*types.Pointer); ok {
+		other, ok := b.(*types.Pointer)
+		if !ok {
+			return false
+		}
+		a, b = types.Unalias(ptr.Elem()), types.Unalias(other.Elem())
+	}
+	x, ok := a.(*types.Named)
+	y, match := b.(*types.Named)
+	if !ok || !match {
+		return false
+	}
+	obj := x.Origin().Obj()
+	if obj.Parent() != host.Pkg.Pkg.Scope() || edited.Pkg.Pkg.Scope().Lookup(obj.Name()) != y.Origin().Obj() {
+		return false
+	}
+	if x.TypeArgs().Len() != y.TypeArgs().Len() {
+		return false
+	}
+	for i := range x.TypeArgs().Len() {
+		if !types.Identical(x.TypeArgs().At(i), y.TypeArgs().At(i)) {
+			return false
+		}
+	}
+	return types.Identical(x.Underlying(), y.Underlying())
 }
 
 func (v *variantBuild) machine(host *ssa.Function) (src []byte, unchanged bool, err error) {

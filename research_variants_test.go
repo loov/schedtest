@@ -18,6 +18,10 @@ func TestStudySourceVariants(t *testing.T) {
 		guardBoundary(t, map[string]string{})
 		studyGoTest(t, dir, "TestVariants", "TestReplacements", "TestOrdinary", "TestMoved", "TestMethods", "TestControls", "TestWords", "TestSentinels")
 	})
+	t.Run("layout", func(t *testing.T) {
+		guardBoundary(t, map[string]string{})
+		studyGoTest(t, dir, "TestLayout")
+	})
 	t.Run("package", func(t *testing.T) {
 		pkg, err := filepath.Abs(dir)
 		if err != nil {

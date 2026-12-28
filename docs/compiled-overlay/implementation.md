@@ -349,8 +349,10 @@ analysis. The [actor call tests](../../internal/ssac/testdata/variants/control_t
 cover discarded `Reject` results and one scheduling point per `Yield`.
 The analysis records the original direct calls before redirection.
 A named setup or an unchanged function containing anonymous setups
-can move within an edited file. Changed enclosing declarations,
-changed case types, deferred calls and function values
+can move within an edited file. The [case binding tests](../../internal/ssac/testdata/variants/input_test.go)
+cover unchanged package types, pointers and generic arguments across
+overlays. Changed enclosing declarations, nested named fields loaded
+in different packages, deferred calls and function values
 still need a binding proof. Keep these diagnostics until a test
 demonstrates the matching host and variant identities.
 
