@@ -10,7 +10,7 @@ func (e *emitter) planUnlocks(b *body) {
 		fail(e.root, e.lanes.at, "try-locks with symmetric lanes")
 	}
 	for _, ins := range b.code {
-		if op := b.cond[ins]; op != nil && (e.locks.TryLocks || op.kind == condPark && e.tracksReaders(op.mutex)) {
+		if op := b.cond[ins]; op != nil && op.mode != plainLock && (e.locks.TryLocks || op.kind == condPark && e.tracksReaders(op.mutex)) {
 			fail(b.fn, ins, "condition operation with observable lock state")
 		}
 		if op := b.mutex[ins]; op != nil {
@@ -31,7 +31,7 @@ func (e *emitter) planUnlocks(b *body) {
 	// A channel handoff can resume in a fresh step without acting.
 	// Restrict this path until it can distinguish both delivery orders.
 	for _, ins := range b.code {
-		if b.cond[ins] != nil {
+		if op := b.cond[ins]; op != nil && (!e.locks.TryLocks || op.mode != plainLock) {
 			fail(b.fn, ins, "condition operation with observable lock state")
 		}
 		if b.comm[ins] != nil {

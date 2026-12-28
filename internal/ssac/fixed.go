@@ -278,7 +278,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		b.planCloses(e.locks.TryLocks)
 		e.planUnlocks(b)
 		if len(b.timerChanges) > 0 || len(b.cond) > 0 {
-			b.planNotifications()
+			b.planNotifications(e.locks.TryLocks)
 		}
 		b.liveness()
 	}
@@ -1365,6 +1365,9 @@ func (e *emitter) lower(b *body) {
 			}
 			if op := b.cond[ins]; op != nil {
 				e.emitCond(&seg.effects, op)
+				if b.unlockGaps && op.kind == condBroadcast {
+					e.line("acted=true")
+				}
 				continue
 			}
 			if v, ok := ins.(ssa.Value); ok && b.results[v] != nil {

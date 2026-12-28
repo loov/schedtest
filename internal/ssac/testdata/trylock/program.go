@@ -284,3 +284,42 @@ func MustHold(s *st.Scenario) {
 	})
 	s.Invariant(func() bool { return n <= 1 })
 }
+
+// The third actor guarantees a wakeup even if TryLock fails.
+func WaitReady(s *st.Scenario) {
+	var mu sync.Mutex
+	c := sync.NewCond(&mu)
+	var ready bool
+	s.Go("wait", func(*st.Actor) {
+		mu.Lock()
+		defer mu.Unlock()
+		for !ready {
+			c.Wait()
+		}
+	})
+	s.Go("try", func(*st.Actor) {
+		if mu.TryLock() {
+			ready = true
+			c.Signal()
+			mu.Unlock()
+		}
+	})
+	s.Go("open", func(*st.Actor) {
+		mu.Lock()
+		ready = true
+		c.Broadcast()
+		mu.Unlock()
+	})
+}
+
+func ReaderCondition(s *st.Scenario) {
+	var rw sync.RWMutex
+	c := sync.NewCond(rw.RLocker())
+	s.Go("wait", func(*st.Actor) { rw.RLock(); c.Wait(); rw.RUnlock() })
+	s.Go("try", func(*st.Actor) {
+		if rw.TryLock() {
+			c.Signal()
+			rw.Unlock()
+		}
+	})
+}

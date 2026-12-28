@@ -167,7 +167,7 @@ func (p *expansion) condCall(x *ssa.Call) bool {
 }
 
 // A successful Wait always returns holding the mutex. The last call
-// before this back edge must yield and clear the model's acted bit.
+// before this back edge must yield at Wait.
 // A loop with other lock operations needs the full ownership proof.
 func (b *body) waitLoop(edge backEdge) bool {
 	if len(b.loops) != 1 || !edge.head.Dominates(edge.tail) {
@@ -205,7 +205,7 @@ const (
 // Merge the possible scheduling states at joins and loop headers.
 // A lock acquisition can reset a mixed state before the next wait.
 // Each block can gain each possible incoming state at most once.
-func (b *body) planNotifications() {
+func (b *body) planNotifications(tryLocks bool) {
 	in := map[*ssa.BasicBlock]activity{b.blocks[0]: quietStep}
 	for changed := true; changed; {
 		changed = false
@@ -216,7 +216,7 @@ func (b *body) planNotifications() {
 			}
 			for _, ins := range block.Instrs {
 				if !b.omit[ins] {
-					state = b.activityAfter(ins, state)
+					state = b.activityAfter(ins, state, tryLocks)
 				}
 			}
 			for _, succ := range block.Succs {
@@ -232,7 +232,7 @@ func (b *body) planNotifications() {
 // A broadcast following another notification gives other actors a
 // chance to run first. At a join, insert the gap only if all incoming
 // paths require it. Wait still needs a quiet path to release the lock.
-func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
+func (b *body) activityAfter(ins ssa.Instruction, state activity, tryLocks bool) activity {
 	// An atomic operation or a resumed SharedMemory access can require
 	// a gap before a condition operation or timer control.
 	if _, memory := b.memory[ins]; memory || b.atomic[ins] != nil {
@@ -285,6 +285,9 @@ func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
 			if state != quietStep {
 				fail(b.fn, ins, "condition wait may need a preceding scheduling gap")
 			}
+			if tryLocks && op.kind == condWait {
+				return actedStep
+			}
 			return quietStep
 		case condBroadcast:
 			if state != quietStep && state != actedStep {
@@ -295,11 +298,10 @@ func (b *body) activityAfter(ins ssa.Instruction, state activity) activity {
 		return actedStep
 	}
 	if op := b.mutex[ins]; op != nil {
-		if op.release {
+		// TryLock also exposes successful acquisitions, including
+		// the reacquisition performed by a condition wait above.
+		if op.release || tryLocks {
 			return actedStep
-		}
-		if op.try {
-			return unknownStep
 		}
 		return quietStep
 	}
