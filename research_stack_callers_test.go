@@ -47,3 +47,13 @@ func TestStudyStackChoice(t *testing.T) {
 	checkStudyGraph(t, dir, fn, code, 16, 18, 3, 3, 0)
 	checkFixedStudy(t, dir, "stackchoice", code)
 }
+
+func TestStudyConsumedChoice(t *testing.T) {
+	const dir = "internal/ssac/testdata/structcase"
+	pkg := studyPackage(t, dir)
+	fn := pkg.Func("StackConsumedChoice")
+	checkFixedGraph(t, dir, fn, 17, 17, 3, 3)
+	code := frameCode(t, fn, pkg.Func("sumDepth"))
+	checkStudyGraph(t, dir, fn, code, 17, 17, 3, 3, 0)
+	checkFixedStudy(t, dir, "stackconsumed", code)
+}

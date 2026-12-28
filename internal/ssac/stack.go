@@ -25,7 +25,7 @@ func (b *body) shareRecursion(l *layout) {
 	// the emitted body since a zero-depth call has only the leaf.
 	stack := new(frameStack)
 	start := 0
-	literals := true
+	recoverable := true
 	for i, c := range b.calls {
 		if c.parent != nil {
 			if i+1 == len(b.calls) || c.parent != b.calls[i+1] {
@@ -34,14 +34,19 @@ func (b *body) shareRecursion(l *layout) {
 			continue
 		}
 		stack.sites = append(stack.sites, c)
-		literals = literals && c.countdown != nil
+		// A choice still needed after the call already has a saved
+		// field. Reuse it without keeping a dead choice in the key.
+		initial := c.countdown.inputs[0]
+		if _, literal := staticIndex(initial); !literal && !c.live[initial] {
+			recoverable = false
+		}
 		if depth := i - start; depth > stack.capacity {
 			stack.capacity = depth
 			stack.outer, stack.inner = c, b.calls[i-1]
 		}
 		start = i + 1
 	}
-	if literals {
+	if recoverable {
 		stack.countdown = stack.outer.countdown
 	}
 	// A shared parameter can refer to a different array at each
@@ -122,22 +127,29 @@ func (s *frameStack) plan(e *emitter, b *body) {
 	}
 }
 
-// Each literal starting depth belongs to its own call site. A Choose
-// supplies only an upper bound and needs its actual value saved.
+// Each suspended level decremented the argument once. The initial
+// value belongs to the active call site, even when it came from Choose.
 func (s *frameStack) restoreCountdown(e *emitter, b *body, live map[ssa.Value]bool) {
 	if s.countdown == nil || !live[s.countdown] {
 		return
 	}
-	if len(s.sites) == 1 {
-		e.line("%s=%d-caller.Depth", b.names[s.countdown], s.capacity)
-		return
+	if len(s.sites) > 1 {
+		e.line("switch caller.PC{")
 	}
-	e.line("switch caller.PC{")
 	for _, c := range s.sites {
-		n, _ := staticIndex(c.countdown.inputs[0])
-		e.line("case %d: %s=%d-caller.Depth", c.landing.Index, b.names[s.countdown], n)
+		if len(s.sites) > 1 {
+			e.line("case %d:", c.landing.Index)
+		}
+		initial := c.countdown.inputs[0]
+		if n, ok := staticIndex(initial); ok {
+			e.line("%s=%d-caller.Depth", b.names[s.countdown], n)
+		} else {
+			e.line("%s=caller.%s-caller.Depth", b.names[s.countdown], b.names[initial])
+		}
 	}
-	e.line("}")
+	if len(s.sites) > 1 {
+		e.line("}")
+	}
 }
 
 // A suspended caller can be the last owner of a private array. A

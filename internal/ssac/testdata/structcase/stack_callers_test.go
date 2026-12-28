@@ -101,3 +101,14 @@ func StackChoice(s *st.Scenario) {
 		a.Step("done")
 	})
 }
+
+// No actor register keeps the choice alive. The suspended levels
+// must carry the countdown through each add, including the first call.
+func StackConsumedChoice(s *st.Scenario) {
+	var x int
+	s.Go("caller", func(a *st.Actor) {
+		x = sumDepth(a, 3) + sumDepth(a, a.Choose("depth", 3))
+		a.Step("done")
+	})
+	s.Invariant(func() bool { return x == 0 || x == 6 || x == 7 || x == 9 })
+}
