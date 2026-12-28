@@ -21,6 +21,7 @@ type analysis struct {
 	blockBinders          blockBinders
 	depthLimit, stepLimit int
 	heapLimit             int64
+	preinitialized        map[ssa.Instruction]bool
 
 	root         *types.Package
 	overlay      map[string][]string
@@ -535,6 +536,16 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		a.boxStorage = make(map[*ssa.MakeInterface]boxStorage)
 		for box := range a.box {
 			a.boxStorage[box] = storageFor(box.X)
+		}
+	}
+	// Eager block binding and lazy execution must omit exactly the
+	// same folded stores before either compiles the package initializer.
+	if a.pkgInit != nil {
+		for i := range a.globals {
+			init := &a.globals[i]
+			if init.mutable && sparseGlobal(init.global.Type().(*types.Pointer).Elem()) != nil {
+				a.planArray(init)
+			}
 		}
 	}
 	return a, nil

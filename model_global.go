@@ -14,6 +14,7 @@ import (
 // initializer records the package initialization steps the model can reproduce
 // for one global.
 type initializer struct {
+	array    []arrayElement
 	global   *ssa.Global
 	value    *ssa.Const
 	box      *ssa.MakeInterface
