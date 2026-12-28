@@ -28,6 +28,7 @@ func TestStudyDepthAnalysis(t *testing.T) {
 		{"ChosenExit", "chooseExit", 4, 3},
 		{"ChannelTree", "twiceRec", 15, 15},
 		{"PointerDepth", "rotateDepth", 9 + 2, 6 + 2},
+		{"PointerResults", "crossDepth", 6, 5},
 		{"DeepTreeRoots", "treeEnds", 63, 15},
 		{"ForwardTreeRoot", "treeEnds", 31 + 1, 31 + 1},
 		{"GuardPrefix", "beforeGuard", 2, 2},
