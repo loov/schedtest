@@ -21,7 +21,7 @@ func nativeDeferred(*schedtest.Actor) { defer func() { panic("boom") }() }
 
 func TestNativeCancellationPanic(t *testing.T) {
 	for _, cancelled := range []bool{false, true} {
-		cfg := schedtest.ModelConfig{Interpret: true}
+		cfg := schedtest.ModelConfig{Interpret: useInterpreter}
 		if cancelled {
 			cfg.Replace = map[string]string{"modeltest.nativeCancelled": "nativeDeferred"}
 		}
@@ -52,7 +52,7 @@ func panicAtOrigin()     { panic("boom") }
 func TestNativeCheckPanic(t *testing.T) {
 	for _, actor := range []bool{false, true} {
 		for _, replace := range []bool{false, true} {
-			cfg := schedtest.ModelConfig{Interpret: true}
+			cfg := schedtest.ModelConfig{Interpret: useInterpreter}
 			if replace {
 				if actor {
 					cfg.Replace = map[string]string{"modeltest.panicInActor": "panicInCheck"}

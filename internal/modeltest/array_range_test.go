@@ -68,7 +68,7 @@ func arrayRanges() {
 
 func TestArrayRanges(t *testing.T) {
 	arrayRanges()
-	schedtest.ModelConfig{Interpret: true}.Check(t, func(s *schedtest.Scenario) {
+	schedtest.ModelConfig{Interpret: useInterpreter}.Check(t, func(s *schedtest.Scenario) {
 		s.Go("range", func(*schedtest.Actor) {
 			arrayRanges()
 			// Before Go 1.28 the compiler mishandles a trailing blank (issue 81697).

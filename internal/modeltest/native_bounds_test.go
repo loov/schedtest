@@ -42,7 +42,7 @@ func TestNativeBoundsPanic(t *testing.T) {
 	for which, index := range []int{-1, 3, -1, 3} {
 		for _, rethrow := range []bool{false, true} {
 			for _, replace := range []bool{false, true} {
-				cfg := schedtest.ModelConfig{Interpret: true}
+				cfg := schedtest.ModelConfig{Interpret: useInterpreter}
 				if replace {
 					cfg.Replace = map[string]string{"modeltest.nativeBound": "otherBound"}
 				}
@@ -130,7 +130,7 @@ func TestNativeFaultIdentity(t *testing.T) {
 	for i := range 4 {
 		for _, rethrow := range []bool{false, true} {
 			for _, replace := range []bool{false, true} {
-				cfg := schedtest.ModelConfig{Interpret: true}
+				cfg := schedtest.ModelConfig{Interpret: useInterpreter}
 				if replace {
 					cfg.Replace = map[string]string{"modeltest.firstNativeFault": "otherNativeFault"}
 				}

@@ -28,7 +28,7 @@ func checkConstantText() {
 func TestConstantText(t *testing.T) {
 	checkConstantText()
 	for _, shared := range []bool{false, true} {
-		schedtest.ModelConfig{Interpret: true, SharedMemory: shared}.Check(t, func(s *schedtest.Scenario) {
+		schedtest.ModelConfig{Interpret: useInterpreter, SharedMemory: shared}.Check(t, func(s *schedtest.Scenario) {
 			s.Go("convert", func(*schedtest.Actor) { checkConstantText() })
 		}, schedtest.Options{})
 	}
@@ -39,7 +39,7 @@ func constantReal[T ~float32 | ~float64]() T { return T(3.5 + 0i) }
 func TestConstantReal(t *testing.T) {
 	type ratio float32
 	for _, shared := range []bool{false, true} {
-		schedtest.ModelConfig{Interpret: true, SharedMemory: shared}.Check(t, func(s *schedtest.Scenario) {
+		schedtest.ModelConfig{Interpret: useInterpreter, SharedMemory: shared}.Check(t, func(s *schedtest.Scenario) {
 			s.Go("convert", func(*schedtest.Actor) {
 				if constantReal[ratio]() != 3.5 || constantReal[float64]() != 3.5 {
 					panic("wrong real value")
@@ -59,7 +59,7 @@ func constantInt[T ~int | ~uint64]() T {
 
 func TestIntegralConstants(t *testing.T) {
 	for _, shared := range []bool{false, true} {
-		schedtest.ModelConfig{Interpret: true, SharedMemory: shared}.Check(t, func(s *schedtest.Scenario) {
+		schedtest.ModelConfig{Interpret: useInterpreter, SharedMemory: shared}.Check(t, func(s *schedtest.Scenario) {
 			s.Go("convert", func(*schedtest.Actor) {
 				x := constantInt[int]()
 				if x != 9 || constantInt[uint64]() != 9 || x<<3.0 != 72 || x>>(3+0i) != 1 {
@@ -78,7 +78,7 @@ func sumConstantLane[T ~int](slots []int) (n int) {
 }
 
 func TestIntegralLaneCounter(t *testing.T) {
-	schedtest.ModelConfig{Interpret: true}.Check(t, func(s *schedtest.Scenario) {
+	schedtest.ModelConfig{Interpret: useInterpreter}.Check(t, func(s *schedtest.Scenario) {
 		laneIndexUse(s, func(_ worker, slots []int) bool { return sumConstantLane[int](slots) != 0 })
 	}, schedtest.Options{Verify: true, Symmetry: true})
 }
@@ -102,7 +102,7 @@ func freshConstantSlice[T ~[]byte]() {
 
 func TestNarrowConstant(t *testing.T) {
 	for _, shared := range []bool{false, true} {
-		schedtest.ModelConfig{Interpret: true, SharedMemory: shared}.Check(t, func(s *schedtest.Scenario) {
+		schedtest.ModelConfig{Interpret: useInterpreter, SharedMemory: shared}.Check(t, func(s *schedtest.Scenario) {
 			s.Go("convert", func(*schedtest.Actor) {
 				var out uint8
 				narrowConstant[int](&out)
@@ -130,7 +130,7 @@ func roundComplex[T ~complex64]() complex128 {
 
 func TestRoundedConstant(t *testing.T) {
 	for _, shared := range []bool{false, true} {
-		schedtest.ModelConfig{Interpret: true, SharedMemory: shared}.Check(t, func(s *schedtest.Scenario) {
+		schedtest.ModelConfig{Interpret: useInterpreter, SharedMemory: shared}.Check(t, func(s *schedtest.Scenario) {
 			s.Go("convert", func(*schedtest.Actor) {
 				type ratio float32
 				if (constantBox[ratio]{}).round() != 16777216 || (constantBox[float64]{}).round() != 16777217 {
@@ -155,7 +155,7 @@ func truncateConstant[T ~float32 | ~float64]() int {
 
 func TestTruncatedConstant(t *testing.T) {
 	for _, shared := range []bool{false, true} {
-		schedtest.ModelConfig{Interpret: true, SharedMemory: shared}.Check(t, func(s *schedtest.Scenario) {
+		schedtest.ModelConfig{Interpret: useInterpreter, SharedMemory: shared}.Check(t, func(s *schedtest.Scenario) {
 			s.Go("convert", func(*schedtest.Actor) {
 				if truncateConstant[float32]() != 16777216 || truncateConstant[float64]() != 16777217 {
 					panic("wrong float to int rounding")

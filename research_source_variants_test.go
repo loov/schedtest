@@ -53,6 +53,19 @@ func TestStudyDeclaredOverlays(t *testing.T) {
  `))
 }
 
+// The ordinary test binary forces the interpreter for these cases.
+// The compiled build changes only the test's choice of backend.
+func TestStudyDeclaredReference(t *testing.T) {
+	studyDeclared(t, strings.Fields(`
+ TestArrayRanges TestConstantText TestConstantReal TestIntegralConstants
+ TestIntegralLaneCounter TestNarrowConstant TestRoundedConstant TestTruncatedConstant
+ TestReusedSlotHistory TestReusedSlotAcquirer TestIODiscard TestNativeBoundsPanic
+ TestNativeFaultIdentity TestNativeCancellationPanic TestNativeCheckPanic
+ TestNativeSpecPanicValue TestNativeSpecPanicGraph TestNativeLinearCompletion
+ TestNativeLinearProgress TestNativeShorterPanic FuzzInterpreterValues
+ `))
+}
+
 func studyDeclared(t *testing.T, names []string) {
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
 		t.Skip("set SCHEDTEST_STUDY_PACKAGE to build the modeltest variants")
@@ -88,6 +101,8 @@ func studyDeclared(t *testing.T, names []string) {
 	variants := map[string]sourceVariant{}
 	roots := map[string]map[*ssa.Function]bool{}
 	for _, call := range observed {
+		// Backend selection is not part of the source registration.
+		call.Config.Interpret = false
 		src, err := sourceConfig(call.Config)
 		if err != nil {
 			t.Fatal(call.File, call.Line, err)

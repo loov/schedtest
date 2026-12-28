@@ -15,7 +15,7 @@ func replacedSpecInput() int { return 2 }
 
 func TestNativeSpecPanicValue(t *testing.T) {
 	for _, replace := range []bool{false, true} {
-		cfg := schedtest.ModelConfig{Interpret: true}
+		cfg := schedtest.ModelConfig{Interpret: useInterpreter}
 		if replace {
 			cfg.Replace = map[string]string{"modeltest.nativeSpecInput": "replacedSpecInput"}
 		}
@@ -44,7 +44,7 @@ func skipSpecStep(*schedtest.Actor)    {}
 
 func TestNativeLinearCompletion(t *testing.T) {
 	for _, partial := range []bool{false, true} {
-		cfg := schedtest.ModelConfig{Interpret: true}
+		cfg := schedtest.ModelConfig{Interpret: useInterpreter}
 		if partial {
 			cfg.Replace = map[string]string{"modeltest.extraSpecStep": "skipSpecStep"}
 		}
@@ -71,7 +71,7 @@ func TestNativeLinearProgress(t *testing.T) {
 			}
 			return state, input
 		}
-		m, err := schedtest.CompileLinear(schedtest.ModelConfig{Interpret: true}, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+		m, err := schedtest.CompileLinear(schedtest.ModelConfig{Interpret: useInterpreter}, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
 			s.Eventually(func() bool { return false })
 			s.Go("actor", func(*schedtest.Actor) { h.End(h.Begin(1), 0) })
 		})
@@ -112,7 +112,7 @@ func TestNativeSpecPanicGraph(t *testing.T) {
 		func(int) { panic(math.NaN()) },
 		func(int) { panic([]func(){f}) },
 	} {
-		cfg := schedtest.ModelConfig{Interpret: true, Replace: map[string]string{"modeltest.nativeSpecInput": "replacedSpecInput"}}
+		cfg := schedtest.ModelConfig{Interpret: useInterpreter, Replace: map[string]string{"modeltest.nativeSpecInput": "replacedSpecInput"}}
 		step := func(state, x int) (int, int) { fail(x); return state, 0 }
 		m, err := schedtest.CompileLinear(cfg, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
 			s.Go("actor", func(*schedtest.Actor) { h.End(h.Begin(nativeSpecInput()), 0) })
@@ -139,7 +139,7 @@ func TestNativeShorterPanic(t *testing.T) {
 	step := func(state, input int) (int, int) {
 		panic(sameText(input))
 	}
-	m, err := schedtest.CompileLinear(schedtest.ModelConfig{Interpret: true}, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+	m, err := schedtest.CompileLinear(schedtest.ModelConfig{Interpret: useInterpreter}, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
 		x := 0
 		s.Go("writer", func(a *schedtest.Actor) { a.Step("set"); x = 1 })
 		s.Go("reader", func(*schedtest.Actor) { h.End(h.Begin(x), 0) })
