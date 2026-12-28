@@ -70,7 +70,11 @@ func (v *Executor) runCompiled() (unwound bool) {
 			}
 			continue
 		}
-		if f.bodies[f.pc/frameSpan](v, f, f.pc%frameSpan) {
+		// The PC indexes f.code. Unsigned division lets the compiler
+		// split it into a block and offset with a shift and a mask.
+		const span = uint(frameSpan)
+		pc := uint(f.pc)
+		if f.bodies[pc/span](v, f, int(pc%span)) {
 			return false
 		}
 	}
