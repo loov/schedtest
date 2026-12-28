@@ -100,10 +100,7 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	}
 	t.Logf("%d bytes", info.Size())
 	run := studySelections(t, dir, bin, pkg, &results)
-	run("yield", "TestYield", "default,Yield=retryDelay", "4,3 steps", "pass")
-	run("imported-sentinel", "TestImportedSentinel", "Overlay", "three mutable, one fixed", "pass")
-	run("sentinel", "TestFSSentinelAliases", "Sentinels", "os and io/fs", "pass")
-	run("word-width", "TestGoBehavior/platform_integers_wrap", "default", "", "pass")
+	studyComparisons(run)
 	run("case-sync", "TestCaseSyncFields", "default", "N=5", "pass")
 	run("case-in-use", "TestCaseSyncFieldsInUse", "default", "Count=1", "expected-rejection")
 	run("case-generic", "TestCaseGenericIdentifier", "default", "1", "pass")
@@ -117,24 +114,6 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	run("script-invalid-predicate", "TestScriptRejectsInvalidPredicates", "default", "", "expected-rejection")
 	run("eventually-read-only", "TestEventuallyReadOnly", "default", "", "expected-rejection")
 	run("eventually-notify", "TestEventuallyRejectsNotification", "default", "", "expected-rejection")
-	run("script-entry", "TestScriptEntryLabel/default", "default", "fast", "pass")
-	run("script-entry", "TestScriptEntryLabel/reference", "Mode=ModelReference", "fast", "pass")
-	run("script-entry", "TestScriptEntryLabel/compare", "Mode=ModelCompare", "fast", "pass")
-	run("lost-update", "TestSharedMemory/default", "default", "workers=2", "pass")
-	run("lost-update", "TestSharedMemory/shared", "SharedMemory", "workers=2", "expected-violation")
-	run("lost-update", "TestSharedMemory/shared-reference", "SharedMemory,Mode=ModelReference", "workers=2", "expected-violation")
-	run("protected-memory", "TestProtectedMemory", "SharedMemory,Mode=ModelCompare", "workers=2", "pass")
-	run("litmus-atomic-close", "TestLitmus/load_then_close", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "atomic", "expected-violation")
-	run("litmus-plain-close", "TestLitmus/plain_load_then_close", "SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "plain", "expected-violation")
-	run("litmus-writer-waiters", "TestLitmus/two_waiters_on_an_RWMutex", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "two waiters", "pass")
-	run("litmus-reader-waiters", "TestLitmus/two_waiters_on_an_RLocker", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "two waiters", "pass")
-	run("litmus-lost-broadcast", "TestLitmus/lost_broadcast", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
-	run("litmus-lost-signal", "TestLitmus/lost_signal", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
-	run("litmus-lost-writer", "TestLitmus/lost_wakeup_on_an_RWMutex", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "RWMutex", "expected-violation")
-	run("litmus-broadcast-close", "TestLitmus/broadcast_before_close", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
-	run("litmus-load-unlock", "TestLitmus/load_then_Unlock", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "TryLock", "expected-violation")
-	run("litmus-store-wait", "TestLitmus/store_before_Wait", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "TryLock", "expected-violation")
-	run("litmus-unlock-broadcast", "TestLitmus/Unlock_before_Broadcast", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
 	run("select-variants", "TestSelectVariants", "default", "variants=0,1", "expected-violation")
 	run("deferred-close", "TestDeferredClose", "default", "", "pass")
 	run("recover", "TestRecover", "default", "", "pass")
@@ -261,6 +240,12 @@ func TestStudyModelConfigurations(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := studySelections(t, dir, bin, pkg, &results)
+	studyComparisons(run)
+}
+
+// Run each comparison with identical filters and inventory keys in
+// the guarded package and in the unmodified modeltest binary.
+func studyComparisons(run func(id, name, config, input, outcome string)) {
 	run("yield", "TestYield", "default,Yield=retryDelay", "4,3 steps", "pass")
 	run("imported-sentinel", "TestImportedSentinel", "Overlay", "three mutable, one fixed", "pass")
 	run("sentinel", "TestFSSentinelAliases", "Sentinels", "os and io/fs", "pass")
@@ -272,17 +257,19 @@ func TestStudyModelConfigurations(t *testing.T) {
 	run("lost-update", "TestSharedMemory/shared", "SharedMemory", "workers=2", "expected-violation")
 	run("lost-update", "TestSharedMemory/shared-reference", "SharedMemory,Mode=ModelReference", "workers=2", "expected-violation")
 	run("protected-memory", "TestProtectedMemory", "SharedMemory,Mode=ModelCompare", "workers=2", "pass")
-	run("litmus-atomic-close", "TestLitmus/load_then_close", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "atomic", "expected-violation")
-	run("litmus-plain-close", "TestLitmus/plain_load_then_close", "SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "plain", "expected-violation")
-	run("litmus-writer-waiters", "TestLitmus/two_waiters_on_an_RWMutex", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "two waiters", "pass")
-	run("litmus-reader-waiters", "TestLitmus/two_waiters_on_an_RLocker", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "two waiters", "pass")
-	run("litmus-lost-broadcast", "TestLitmus/lost_broadcast", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
-	run("litmus-lost-signal", "TestLitmus/lost_signal", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
-	run("litmus-lost-writer", "TestLitmus/lost_wakeup_on_an_RWMutex", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "RWMutex", "expected-violation")
-	run("litmus-broadcast-close", "TestLitmus/broadcast_before_close", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
-	run("litmus-load-unlock", "TestLitmus/load_then_Unlock", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "TryLock", "expected-violation")
-	run("litmus-store-wait", "TestLitmus/store_before_Wait", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "TryLock", "expected-violation")
-	run("litmus-unlock-broadcast", "TestLitmus/Unlock_before_Broadcast", "default,SharedMemory,Reduction=PartialOrder|DynamicOrder|DPOR,Auto", "Mutex", "expected-violation")
+	const reductions = "Reduction=PartialOrder|DynamicOrder|DPOR,Auto"
+	const litmus = "default,SharedMemory," + reductions
+	run("litmus-atomic-close", "TestLitmus/load_then_close", litmus, "atomic", "expected-violation")
+	run("litmus-plain-close", "TestLitmus/plain_load_then_close", "SharedMemory,"+reductions, "plain", "expected-violation")
+	run("litmus-writer-waiters", "TestLitmus/two_waiters_on_an_RWMutex", litmus, "two waiters", "pass")
+	run("litmus-reader-waiters", "TestLitmus/two_waiters_on_an_RLocker", litmus, "two waiters", "pass")
+	run("litmus-lost-broadcast", "TestLitmus/lost_broadcast", litmus, "Mutex", "expected-violation")
+	run("litmus-lost-signal", "TestLitmus/lost_signal", litmus, "Mutex", "expected-violation")
+	run("litmus-lost-writer", "TestLitmus/lost_wakeup_on_an_RWMutex", litmus, "RWMutex", "expected-violation")
+	run("litmus-broadcast-close", "TestLitmus/broadcast_before_close", litmus, "Mutex", "expected-violation")
+	run("litmus-load-unlock", "TestLitmus/load_then_Unlock", litmus, "TryLock", "expected-violation")
+	run("litmus-store-wait", "TestLitmus/store_before_Wait", litmus, "TryLock", "expected-violation")
+	run("litmus-unlock-broadcast", "TestLitmus/Unlock_before_Broadcast", litmus, "Mutex", "expected-violation")
 }
 
 func studySelections(t *testing.T, dir, bin string, pkg *ssa.Package, results *studyInventory) func(id, name, config, input, outcome string) {
