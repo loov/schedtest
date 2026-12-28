@@ -29,7 +29,7 @@ func TestCompiled(t *testing.T) {
 		pc := s.Actors[id].PC
 		for i := range 4 {
 			f := s.Actors[id]
-			if f.PC != pc || f.Caller.Depth != 2 || len(f.Caller.Stack) != 2 {
+			if f.PC != pc || f.Caller.Depth != 2 || len(f.Caller.Returns) != 2 {
 				t.Fatal("wrong tree depth", i, f)
 			}
 			for depth, side := range [2]int{i / 2, i % 2} {

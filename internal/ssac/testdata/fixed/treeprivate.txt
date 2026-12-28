@@ -15,7 +15,7 @@ func TestCompiled(t *testing.T) {
 	}
 	s = m.Resume(s, st.Choice{Label: "leaf"})
 	right := s.Actors[0]
-	if left.PC != right.PC || left.Caller.Stack[0].PC == right.Caller.Stack[0].PC {
+	if left.PC != right.PC || left.Caller.Returns[0] == right.Caller.Returns[0] {
 		t.Fatal("wrong return destination", left, right)
 	}
 	if right.data0 != [2]int{} || right.data1 != [2]int{0, 13} {

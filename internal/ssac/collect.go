@@ -125,7 +125,7 @@ func (e *emitter) collect() uint64 {
 							stack = true
 						}
 						if len(b.stack.edges) > 1 && !guard {
-							e.line("if s.%s.Caller.Stack[j].PC==%d{", b.frame("i"), c.landing.Index)
+							e.line("if s.%s.Caller.Returns[j]==%d{", b.frame("i"), c.landing.Index)
 							guard = true
 						}
 						move(fmt.Sprintf("%s[i].Stack[j].R%d", e.roots(b), k), false)

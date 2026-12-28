@@ -98,3 +98,18 @@ func TestGuardOnly(t *testing.T) {
 		t.Fatal("discarded a returned comparison")
 	}
 }
+
+func TestReturnPCType(t *testing.T) {
+	first := &continuation{landing: &ssa.BasicBlock{Index: 1}}
+	for _, tc := range []struct {
+		index int
+		want  string
+	}{{255, "uint8"}, {256, "uint16"}, {65535, "uint16"}, {65536, "int"}} {
+		last := &continuation{landing: &ssa.BasicBlock{Index: tc.index}}
+		for _, calls := range [][]*continuation{{last, first}, {first, last}} {
+			if got := returnPCType(calls); got != tc.want {
+				t.Fatalf("landing %d needs %s, got %s", tc.index, tc.want, got)
+			}
+		}
+	}
+}

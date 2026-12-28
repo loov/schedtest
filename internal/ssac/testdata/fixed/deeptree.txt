@@ -2,6 +2,7 @@ package structcase
 
 import (
 	"testing"
+	"unsafe"
 
 	st "github.com/loov/schedtest"
 )
@@ -10,7 +11,7 @@ func TestCompiled(t *testing.T) {
 	m := machineSSA()
 	s := m.Resume(m.Initial, st.Choice{Label: "caller"})
 	first := s.Actors[0]
-	if first.Caller.Depth != 0 || len(first.Caller.Stack) != 6 {
+	if first.Caller.Depth != 0 || unsafe.Sizeof(first.Caller.Returns) != 6 {
 		t.Fatal("wrong stack capacity or first depth", first)
 	}
 	s = m.Resume(s, st.Choice{Label: "leaf"})
@@ -22,12 +23,12 @@ func TestCompiled(t *testing.T) {
 		}
 		// In a depth-first traversal each bit selects the suspended
 		// call at that level, from the root to the leaf.
-		for j, frame := range f.Caller.Stack {
+		for j, saved := range f.Caller.Returns {
 			bit := i >> (5 - j) & 1
 			if pc[bit] == 0 {
-				pc[bit] = frame.PC
+				pc[bit] = int(saved)
 			}
-			if frame.PC != pc[bit] || frame.PC == pc[1-bit] {
+			if int(saved) != pc[bit] || int(saved) == pc[1-bit] {
 				t.Fatal("wrong pending return", i, j, f)
 			}
 		}

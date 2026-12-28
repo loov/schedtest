@@ -206,7 +206,7 @@ func (s *frameStack) holds(e *emitter, b *body, id int) string {
 		}
 		test := strings.Join(live, "||")
 		if len(s.edges) > 1 {
-			test = fmt.Sprintf("caller.Stack[i].PC==%d&&(%s)", c.landing.Index, test)
+			test = fmt.Sprintf("caller.Returns[i]==%d&&(%s)", c.landing.Index, test)
 		}
 		tests = append(tests, test)
 	}
@@ -238,7 +238,15 @@ func (s *frameStack) holds(e *emitter, b *body, id int) string {
 	return strings.Join(held, "||")
 }
 
-func (s *frameStack) hasStack() bool { return len(s.edges) > 1 || len(s.saved) > 0 }
+// Use the largest landing index, not the number of callers. A pair
+// of return sites can be far apart in the actor's control-flow graph.
+func returnPCType(calls []*continuation) string {
+	largest := 0
+	for _, c := range calls {
+		largest = max(largest, c.landing.Index)
+	}
+	return word(largest)
+}
 
 func (s *frameStack) declare(e *emitter, b *body) {
 	if s.rootCount > 0 {
@@ -248,11 +256,8 @@ func (s *frameStack) declare(e *emitter, b *body) {
 		}
 		e.line("}")
 	}
-	if s.hasStack() {
+	if len(s.saved) != 0 {
 		e.line("type stack%sSSA struct{", b.suffix)
-		if len(s.edges) > 1 {
-			e.line("PC int")
-		}
 		for i, v := range s.saved {
 			e.line("V%d %s", i, b.layout.frameType(v))
 		}
@@ -260,9 +265,14 @@ func (s *frameStack) declare(e *emitter, b *body) {
 	}
 	e.line("type caller%sSSA struct{Depth int", b.suffix)
 	if len(s.sites) > 1 {
-		e.line("PC int")
+		e.line("PC %s", returnPCType(s.sites))
 	}
-	if s.hasStack() {
+	// Store return PCs together. A byte next to a saved int would
+	// still cost a word of padding at each occupied level.
+	if len(s.edges) > 1 {
+		e.line("Returns [%d]%s", s.capacity, returnPCType(s.edges))
+	}
+	if len(s.saved) != 0 {
 		e.line("Stack [%d]stack%sSSA", s.capacity, b.suffix)
 	}
 }
@@ -290,11 +300,11 @@ func (s *frameStack) push(e *emitter, b *body, c *continuation) {
 		}
 		return
 	}
-	if s.hasStack() {
+	if len(s.edges) > 1 {
+		e.line("caller.Returns[caller.Depth]=%d", c.landing.Index)
+	}
+	if len(s.saved) != 0 {
 		e.line("caller.Stack[caller.Depth]=stack%sSSA{", b.suffix)
-		if len(s.edges) > 1 {
-			e.line("PC:%d,", c.landing.Index)
-		}
 		for _, slot := range c.stack {
 			e.line("V%d:%s,", slot.field, b.layout.encode(slot.value, b.names[slot.value]))
 		}
@@ -313,7 +323,9 @@ func (s *frameStack) push(e *emitter, b *body, c *continuation) {
 func (s *frameStack) pop(e *emitter, b *body) {
 	e.line("deliver: if caller.Depth>0 {caller.Depth--")
 	if len(s.edges) > 1 {
-		e.line("switch caller.Stack[caller.Depth].PC{")
+		e.line("pc:=caller.Returns[caller.Depth]")
+		e.line("caller.Returns[caller.Depth]=0")
+		e.line("switch pc{")
 	}
 	for _, c := range s.edges {
 		if len(s.edges) > 1 {
@@ -331,7 +343,7 @@ func (s *frameStack) pop(e *emitter, b *body) {
 			e.line("%s=stackRoots%sSSA{}", top, b.suffix)
 		}
 		// A popped value must not distinguish otherwise identical states.
-		if s.hasStack() {
+		if len(s.saved) != 0 {
 			e.line("caller.Stack[caller.Depth]=stack%sSSA{}", b.suffix)
 		}
 		e.land(b, c)

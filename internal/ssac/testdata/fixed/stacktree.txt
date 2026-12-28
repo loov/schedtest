@@ -20,7 +20,7 @@ func TestCompiled(t *testing.T) {
 			t.Fatal("expected one leaf PC and two stack entries", leaf, f)
 		}
 		for i, site := range [2]int{leaf / 2, leaf % 2} {
-			saved := f.Caller.Stack[i].PC
+			saved := int(f.Caller.Returns[i])
 			if pc[site] == 0 {
 				pc[site] = saved
 			}

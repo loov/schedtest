@@ -10,8 +10,8 @@ import (
 func TestCompiled(t *testing.T) {
 	m := machineSSA()
 	// The second return can reuse the first return's saved arguments.
-	if size := unsafe.Sizeof(stackSSA{}); size > 3*unsafe.Sizeof(int(0)) {
-		t.Fatal("expected a PC and two operands per level", size)
+	if size := unsafe.Sizeof(stackSSA{}); size > 2*unsafe.Sizeof(int(0)) {
+		t.Fatal("expected at most two operands per level", size)
 	}
 	choose := m.Resume(m.Initial, st.Choice{Label: "caller"})
 	if label, count := m.Offer(choose, 0); label != "depth" || count != 3 {
@@ -31,17 +31,18 @@ func TestCompiled(t *testing.T) {
 				t.Fatal("wrong suspension", n, path, label, f)
 			}
 			for i, frame := range f.Caller.Stack {
+				saved := int(f.Caller.Returns[i])
 				if i >= len(path) {
-					if frame != (stackSSA{}) {
+					if saved != 0 || frame != (stackSSA{}) {
 						t.Fatal("retained popped caller", path, i, frame)
 					}
 					continue
 				}
 				site := path[i]
 				if returns[site] == 0 {
-					returns[site] = frame.PC
+					returns[site] = saved
 				}
-				if frame.PC == 0 || returns[site] != frame.PC || returns[1-site] == frame.PC {
+				if saved == 0 || returns[site] != saved || returns[1-site] == saved {
 					t.Fatal("wrong return destination", path, i, frame)
 				}
 			}

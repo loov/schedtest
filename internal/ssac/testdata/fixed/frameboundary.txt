@@ -16,7 +16,7 @@ func TestFrameBoundary(t *testing.T) {
 			words               uintptr
 		}{
 			{"sum", DeepSum, 18, 18, 1, 7},
-			{"tree", DeepTree, 66, 66, 1, 18},
+			{"tree", DeepTree, 66, 66, 1, 11 + 8/unsafe.Sizeof(int(0))},
 			{"roots", StackTreeRoots, 84, 144, 62, 0},
 			{"inline", Trees, 5, 5, 1, 5},
 		} {
@@ -27,8 +27,8 @@ func TestFrameBoundary(t *testing.T) {
 					t.Fatal(err)
 				}
 				// The ID view holds one copy in its table and one map
-				// key per snapshot. Check the selected layout where
-				// its word count is the same on both architectures.
+				// key per snapshot. DeepTree packs the actor PC and
+				// six return PCs into eight bytes including padding.
 				if tc.words != 0 && m.StorageBytes() != int64(2*tc.words*unsafe.Sizeof(int(0))+unsafe.Sizeof(m.Initial)) {
 					t.Fatal("unexpected snapshot storage at registration", m.StorageBytes())
 				}
