@@ -141,6 +141,7 @@ func buildChild(ctx context.Context, dir string, sources sourceVariants) ([]byte
 	}
 	link := newTestLinker(meta, dir, make(map[string]string))
 	var host *ssa.Package
+	var internal setupIndex
 	// A package with external tests alone can still declare a setup
 	// in its ordinary files.
 	imports := map[string]bool{}
@@ -164,11 +165,22 @@ func buildChild(ctx context.Context, dir string, sources sourceVariants) ([]byte
 		}
 		host = pkg
 		c := link.compiler(pkg)
+		if internal != nil {
+			c.index = internal
+		}
 		if err := literals.writeImports(c, sources, imports); err != nil {
 			return nil, err
 		}
 		if err := c.compilePackage(pkg, meta, paths, sources, inputs); err != nil {
 			return nil, err
+		}
+		// Our own internal tests cannot import schedtest. Their managed
+		// setups belong in the external lookup, whose package determines
+		// which names are free. Without external sources the generated
+		// file has a package to itself.
+		if testingSchedtest(pkg) && len(meta.XTestGoFiles) > 0 {
+			internal = c.index
+			continue
 		}
 		if err := c.finish(); err != nil {
 			return nil, err
