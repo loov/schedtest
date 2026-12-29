@@ -127,7 +127,10 @@ func TestVariantOwners(t *testing.T) {
 }
 
 func writePackageMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, roots []*ssa.Function) error {
-	link := newTestLinker(meta, dir, files)
+	link, err := newTestLinker(meta, dir, files)
+	if err != nil {
+		return err
+	}
 	c := link.compiler(pkg)
 	if err := c.compile(link.meta, pkg, frames, nil, roots); err != nil {
 		return err
@@ -178,6 +181,7 @@ func BenchmarkSetupIndex(b *testing.B) {
 }
 
 func TestLookupScope(t *testing.T) {
-	runGoTests(t, "internal/ssac/testdata/lookupnames", "TestNames")
+	runGoTests(t, "internal/ssac/testdata/lookupnames", "TestNames", "TestLocal")
 	runGoTests(t, "internal/ssac/testdata/truth", "TestShared")
+	runGoTests(t, "internal/ssac/testdata/childnames", "TestChild")
 }

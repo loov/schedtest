@@ -331,7 +331,11 @@ func (b Build) Resolve(dir, path string) (Package, error) {
 	if cached, ok := listed.Load(key); ok {
 		pkg = cached.(Package)
 	} else {
-		data, err := b.goList(dir, "-e", "-json="+packageFields, path)
+		fields := packageFields
+		if path == "." {
+			fields += ",IgnoredGoFiles" // List needs these for AddedTestFiles.
+		}
+		data, err := b.goList(dir, "-e", "-json="+fields, path)
 		if err != nil {
 			return pkg, fmt.Errorf("loading %s from %s: %w", path, dir, err)
 		}
@@ -347,6 +351,43 @@ func (b Build) Resolve(dir, path string) (Package, error) {
 		return pkg, fmt.Errorf("loading %s from %s: %s", path, dir, pkg.DepsErrors[0].Err)
 	}
 	return pkg, nil
+}
+
+// AddedTestFiles parses files added by TestBinary's private build tag
+// to a package returned by List. Most packages have no excluded files.
+func (pkg Package) AddedTestFiles(tag string) ([]*ast.File, error) {
+	if len(pkg.IgnoredGoFiles) == 0 {
+		return nil, nil
+	}
+	b := pkg.Build
+	env, err := b.GOFLAGS()
+	if err != nil {
+		return nil, err
+	}
+	tags, _ := flagValue(b.testFlags(env, tag), "tags")
+	b.Flags = append(slices.Clone(b.Flags), "-tags="+tags)
+	child, err := b.List(pkg.Dir)
+	if err != nil {
+		return nil, err
+	}
+	fs := token.NewFileSet()
+	var files []*ast.File
+	for _, base := range slices.Concat(child.GoFiles, child.CgoFiles, child.TestGoFiles, child.XTestGoFiles) {
+		if !slices.Contains(pkg.IgnoredGoFiles, base) {
+			continue
+		}
+		path := filepath.Join(pkg.Dir, base)
+		src, err := b.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		file, err := parser.ParseFile(fs, path, src, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, file)
+	}
+	return files, nil
 }
 
 // TestFiles selects the package containing source, including external

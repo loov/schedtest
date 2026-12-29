@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"go/ast"
 	"go/types"
 	"os"
 	"path/filepath"
@@ -148,7 +149,10 @@ func buildChild(ctx context.Context, dir string, sources sourceVariants) ([]byte
 	if err != nil {
 		return nil, err
 	}
-	link := newTestLinker(meta, dir, make(map[string]string))
+	link, err := newTestLinker(meta, dir, make(map[string]string))
+	if err != nil {
+		return nil, err
+	}
 	var last *packageCompiler
 	var internal setupIndex
 	// A package with external tests alone can still declare a setup
@@ -214,10 +218,15 @@ type testLinker struct {
 	dir    string
 	files  map[string]string
 	blocks frameShapes
+	added  []*ast.File
 }
 
-func newTestLinker(meta gosource.Package, dir string, files map[string]string) *testLinker {
-	return &testLinker{meta: meta, dir: dir, files: files, blocks: make(frameShapes)}
+func newTestLinker(meta gosource.Package, dir string, files map[string]string) (*testLinker, error) {
+	added, err := meta.AddedTestFiles(boundaryTag)
+	if err != nil {
+		return nil, err
+	}
+	return &testLinker{meta: meta, dir: dir, files: files, blocks: make(frameShapes), added: added}, nil
 }
 
 func (sources sourceVariants) overlayInputs() overlayInputs {
@@ -321,19 +330,60 @@ func recoverFixed(fn *ssa.Function, err *error) {
 // Go forbids a package declaration from colliding with an import in
 // any file. Reserve a prefix against the package and all file scopes
 // once, then give each distinct machine its own number under it.
-func machinePrefix(pkg *ssa.Package) string {
-	prefix := "schedtest"
-	avoid := func(scope *types.Scope) {
-		for _, name := range scope.Names() {
-			for strings.HasPrefix(name, prefix) {
-				prefix += "_"
-			}
-		}
+type machineNames struct {
+	prefix string
+	shadow bool // a package declaration hides a predeclared identifier
+}
+
+func (n *machineNames) avoid(name string) {
+	for strings.HasPrefix(name, n.prefix) {
+		n.prefix += "_"
+	}
+}
+
+func (l *testLinker) names(pkg *ssa.Package) machineNames {
+	n := machineNames{prefix: "schedtest"}
+	declare := func(name string) {
+		n.shadow = n.shadow || types.Universe.Lookup(name) != nil
 	}
 	scope := pkg.Pkg.Scope()
-	avoid(scope)
-	for i := range scope.NumChildren() {
-		avoid(scope.Child(i))
+	for _, name := range scope.Names() {
+		n.avoid(name)
+		declare(name)
 	}
-	return prefix
+	for i := range scope.NumChildren() {
+		for _, name := range scope.Child(i).Names() {
+			n.avoid(name)
+		}
+	}
+	for _, file := range l.added {
+		if file.Name.Name != overlayPackage(pkg) {
+			continue
+		}
+		// Include uses so that implicit import names are covered without
+		// loading the child's dependencies. Only top-level declarations
+		// can shadow builtins in another file.
+		ast.PreorderStack(file, nil, func(node ast.Node, stack []ast.Node) bool {
+			switch x := node.(type) {
+			case *ast.Ident:
+				n.avoid(x.Name)
+			case *ast.FuncDecl:
+				if x.Recv == nil {
+					declare(x.Name.Name)
+				}
+			case *ast.TypeSpec:
+				if len(stack) == 2 {
+					declare(x.Name.Name)
+				}
+			case *ast.ValueSpec:
+				if len(stack) == 2 {
+					for _, id := range x.Names {
+						declare(id.Name)
+					}
+				}
+			}
+			return true
+		})
+	}
+	return n
 }

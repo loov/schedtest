@@ -43,7 +43,10 @@ func TestCompiledFixedPackage(t *testing.T) {
 	t.Cleanup(func() { results.report(t, "package") })
 	tmp := t.TempDir()
 	files := map[string]string{}
-	link := newTestLinker(meta, tmp, files)
+	link, err := newTestLinker(meta, tmp, files)
+	if err != nil {
+		t.Fatal(err)
+	}
 	c := link.compiler(pkg)
 	if err := c.compile(link.meta, pkg, nil, nil, setupRoots(pkg)); err != nil {
 		t.Fatal(err)

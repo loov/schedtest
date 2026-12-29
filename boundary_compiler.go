@@ -14,15 +14,15 @@ import (
 // Imported setups use the same compiler, with specialization disabled.
 type packageCompiler struct {
 	*testLinker
+	machineNames
 	host      *ssa.Package
 	index     setupIndex
 	factories map[string]string
-	prefix    string
 	aliases   ssac.Source
 }
 
 func (l *testLinker) compiler(host *ssa.Package) *packageCompiler {
-	return &packageCompiler{testLinker: l, host: host, prefix: machinePrefix(host), index: make(setupIndex), factories: make(map[string]string)}
+	return &packageCompiler{testLinker: l, host: host, machineNames: l.names(host), index: make(setupIndex), factories: make(map[string]string)}
 }
 
 func (c *packageCompiler) finish() error {
@@ -71,7 +71,8 @@ func (c *packageCompiler) compile(meta gosource.Package, pkg *ssa.Package, frame
 	}
 	programScopes.Store(prog, newScopes(prog))
 	defer programScopes.Delete(prog)
-	specialize := pkg == c.host && !testingSchedtest(pkg)
+	// Fixed factories use predeclared identifiers in the host scope.
+	specialize := pkg == c.host && !testingSchedtest(pkg) && !c.shadow
 	for _, host := range roots {
 		r := setupRequest{host: host, frame: frames[host], variant: v, specialize: specialize}
 		if err := c.add(meta.ImportPath, r); err != nil {

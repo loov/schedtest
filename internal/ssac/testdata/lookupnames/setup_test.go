@@ -17,3 +17,14 @@ func TestNames(t *testing.T) {
 		}
 	})
 }
+
+func TestLocal(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
+		got := st.Check(t, func(s *st.Scenario) {
+			s.Go("one", func(*st.Actor) {})
+		}, st.Options{})
+		if !got.Complete || got.Runs != 1 {
+			t.Fatal(got)
+		}
+	})
+}
