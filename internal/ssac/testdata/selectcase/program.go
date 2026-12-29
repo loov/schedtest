@@ -13,19 +13,20 @@ func Pair(s *st.Scenario) {
 	large := make(chan uint64)
 	var negative int8
 	var high uint64
+	// Set read last so a check between shared writes sees a complete result.
 	var read, valid bool
 	s.Go("left", func(a *st.Actor) {
 		select {
 		case small <- -127:
 		case v, ok := <-large:
-			high, read, valid = v, true, ok
+			high, valid, read = v, ok, true
 		}
 	})
 	s.Go("right", func(a *st.Actor) {
 		select {
 		case large <- 1<<63 + 1:
 		case v, ok := <-small:
-			negative, read, valid = v, true, ok
+			negative, valid, read = v, ok, true
 		}
 	})
 	s.Invariant(func() bool {
