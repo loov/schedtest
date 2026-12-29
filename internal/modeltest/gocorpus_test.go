@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -24,6 +23,23 @@ import (
 //go:embed testdata/gocorpus/compare_test.go
 var goCorpusDriver []byte
 
+// Use the toolchain that runs the temporary modules. A relocated or
+// trimmed test binary may not know where its sources are installed.
+func corpusRoot(t *testing.T) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "go", "env", "GOROOT")
+	cmd.Env = moduleEnv(cmd)
+	root, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := strings.TrimSpace(string(root))
+	if !filepath.IsAbs(path) {
+		t.Fatalf("invalid go env GOROOT: %q", path)
+	}
+	return path
+}
+
 // TestGoCorpus runs a few Go regression programs on every build. Set
 // SCHEDTEST_GO_TEST to scan a trusted Go checkout's test tree or a subtree.
 func TestGoCorpus(t *testing.T) {
@@ -31,7 +47,7 @@ func TestGoCorpus(t *testing.T) {
 	root := os.Getenv("SCHEDTEST_GO_TEST")
 	scan := root != ""
 	if !scan {
-		root = filepath.Join(runtime.GOROOT(), "test")
+		root = filepath.Join(corpusRoot(t), "test")
 		if _, err := os.Stat(root); os.IsNotExist(err) {
 			t.Skip("Go installation omits the test tree")
 		}

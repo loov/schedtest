@@ -4,18 +4,17 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
-	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
 	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ast/astutil"
 )
 
@@ -127,7 +126,7 @@ func TestGoStdlib(t *testing.T) {
 	root := os.Getenv("SCHEDTEST_GO_SRC")
 	scan := root != ""
 	if !scan {
-		root = filepath.Join(runtime.GOROOT(), "src")
+		root = filepath.Join(corpusRoot(t), "src")
 	}
 	dir, write := goCorpusModule(t)
 	// The encoding packages use Go's internal endian helpers. Import
@@ -167,7 +166,7 @@ func TestGoStdlib(t *testing.T) {
 		total++
 	}
 
-	imp := importer.Default()
+	imp := corpusImporter()
 	// The compiler tests share declarations across files. Resolve them
 	// together, but don't run unrelated initializers in every scenario.
 	const compiler = "cmd/compile/internal/test/testdata"
@@ -301,6 +300,12 @@ func equalTestErrors(a, b any) bool {
 	return a == b
 }
 `
+
+// Resolve dot imports through the Go command too. The default importer
+// can lose the standard library when built with -trimpath.
+func corpusImporter() types.Importer {
+	return gosource.Importer(".", token.NewFileSet(), nil)
+}
 
 type stdlibSource struct {
 	fs    *token.FileSet
@@ -568,7 +573,7 @@ func TestValues(t *check.T) {
 		t.Fatal(err)
 	}
 	dir, write := goCorpusModule(t)
-	code := loadStdlib(t, importer.Default(), root, "fixture")
+	code := loadStdlib(t, corpusImporter(), root, "fixture")
 	code.extract(t, "fixture", []string{"TestValues"}, write)
 	runGoCorpus(t, dir, "^TestValues$", 1, false, "")
 }

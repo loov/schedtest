@@ -3,7 +3,6 @@ package modeltest
 import (
 	"bytes"
 	"encoding/json"
-	"go/importer"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,7 +28,7 @@ func TestXSyncCorpus(t *testing.T) {
 	if mod.Version != "v0.25.0" || mod.Dir == "" {
 		t.Fatalf("review x/sync selections for %+v", mod)
 	}
-	imp := importer.Default()
+	imp := corpusImporter()
 	drivers := map[string][]byte{}
 	total := 0
 	for _, group := range []struct {
