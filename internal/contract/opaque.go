@@ -179,20 +179,30 @@ type reach struct {
 	seen map[reached]bool
 	// value reports whether the code can go on to the parts of a value.
 	// The binding has no expression if only the type is known.
-	value func(b binding, keys selections, t types.Type) bool
+	value func(b binding, keys selections, t types.Type, addressable bool) bool
+	// A decoder can take the address of a temporary map entry.
+	mapTemps bool
 	// hidden is called for an interface or a function that the package
 	// does not supply, so it could be anything.
 	hidden func(t types.Type)
 }
 
 type reached struct {
-	b    binding
-	keys selections
-	t    types.Type
+	b           binding
+	keys        selections
+	t           types.Type
+	addressable bool
 }
 
 func (r *reach) visit(b binding, keys selections, t types.Type) {
-	key := reached{b, keys, t}
+	r.part(b, keys, t, false)
+}
+
+// A call receives a copy of its arguments. It may still take the address
+// of their pointees and slice elements, or of fields and array elements
+// of an addressable value. An interface always supplies a copy again.
+func (r *reach) part(b binding, keys selections, t types.Type, addressable bool) {
+	key := reached{b, keys, t, addressable}
 	if t == nil || r.seen[key] || r.spent(keys) {
 		return
 	}
@@ -216,7 +226,7 @@ func (r *reach) visit(b binding, keys selections, t types.Type) {
 		}
 		return
 	}
-	if !r.value(b, keys, t) {
+	if !r.value(b, keys, t, addressable) {
 		return
 	}
 	switch u := t.Underlying().(type) {
@@ -225,10 +235,14 @@ func (r *reach) visit(b binding, keys selections, t types.Type) {
 			r.hidden(t)
 		}
 	case *types.Pointer:
-		r.visit(b, keys+dereference, u.Elem())
+		r.part(b, keys+dereference, u.Elem(), true)
 	case *types.Map:
-		r.visit(b, keys+selectKey, u.Key())
-		r.visit(b, keys+selectValue, u.Elem())
+		r.part(b, keys+selectKey, u.Key(), r.mapTemps)
+		r.part(b, keys+selectValue, u.Elem(), r.mapTemps)
+	case *types.Array:
+		r.part(b, keys+selectValue, u.Elem(), addressable)
+	case *types.Slice:
+		r.part(b, keys+selectValue, u.Elem(), true)
 	case elementType:
 		r.visit(b, keys+selectValue, u.Elem())
 	case *types.Struct:
@@ -236,21 +250,22 @@ func (r *reach) visit(b binding, keys selections, t types.Type) {
 			if f.Pkg() == r.pkg && !f.Exported() {
 				continue // only code of this package can name it
 			}
+			fieldAddr := addressable && !types.IsInterface(f.Type())
 			bound := false
 			for _, f := range r.views.shared.group(f.Origin()) {
 				for _, v := range r.values[f.Pos()] {
 					bound = true
-					r.visit(v, "", r.bindingType(v))
+					r.part(v, "", r.bindingType(v), fieldAddr)
 				}
 				for _, e := range r.elements[f.Pos()] {
 					bound = true
-					r.visit(e.value, "", r.bindingType(e.value))
+					r.part(e.value, "", r.bindingType(e.value), fieldAddr)
 				}
 			}
 			// Assume that a library which hides a function in a struct
 			// got it from another library.
 			if !bound && (f.Pkg() == r.pkg || libraryOf(f.Pkg()) == nil) {
-				r.visit(binding{}, "", f.Type())
+				r.part(binding{}, "", f.Type(), fieldAddr)
 			}
 		}
 	}
@@ -308,7 +323,7 @@ func (c *Rewriter) ownMethods(lib *library, t types.Type) bool {
 func (c *Rewriter) operandWrites(o *opaqueCall, operands []binding, store func(binding, selections), whole func(types.Type)) {
 	fills := o.lib == nil || o.lib.fills
 	r := reach{Rewriter: c, hidden: func(types.Type) {}}
-	r.value = func(b binding, keys selections, t types.Type) bool {
+	r.value = func(b binding, keys selections, t types.Type, _ bool) bool {
 		if b.x == nil {
 			return false
 		}
@@ -446,7 +461,7 @@ func (f *funcs) opaqueUnlocks(o *opaqueCall, call *ast.CallExpr, yield func(*ast
 		unknown()
 	}
 	calls := strings.Fields(o.lib.calls)
-	r := reach{Rewriter: f.Rewriter}
+	r := reach{Rewriter: f.Rewriter, mapTemps: o.lib.fills && !listed(o.fn, o.lib.reads) && !listed(o.fn, o.lib.writes)}
 	// follow checks the method m that a value of type t supplies.
 	follow := func(b binding, t types.Type, m *types.Func) {
 		if types.IsInterface(m.Signature().Recv().Type()) {
@@ -475,15 +490,22 @@ func (f *funcs) opaqueUnlocks(o *opaqueCall, call *ast.CallExpr, yield func(*ast
 			}
 		}
 	}
-	r.value = func(b binding, keys selections, t types.Type) bool {
-		if b.x == nil {
-			return false
-		}
-		set := types.NewMethodSet(t)
+	r.value = func(b binding, keys selections, t types.Type, addressable bool) bool {
 		for _, name := range calls {
-			if m := set.Lookup(f.pkg, name); m != nil {
-				follow(b, t, m.Obj().(*types.Func))
+			obj, _, _ := types.LookupFieldOrMethod(t, addressable, f.pkg, name)
+			if m, ok := obj.(*types.Func); ok && (b.x != nil || m.Pkg() == f.pkg) {
+				follow(b, t, m)
 			}
+		}
+		if b.x == nil {
+			// A zero-valued field can still have local methods, as can
+			// its own fields or array elements. There is no expression
+			// to trace back to a constructor.
+			switch t.Underlying().(type) {
+			case *types.Struct, *types.Array:
+				return len(calls) > 0
+			}
+			return false
 		}
 		if n := namedType(t); n != nil && n.Obj().Pkg() != f.pkg && libraryOf(n.Obj().Pkg()) != nil {
 			// A value of a library can hold what its constructor got, and
@@ -606,7 +628,7 @@ func namedType(t types.Type) *types.Named {
 // on the operands. It calls unknown if the code can get at a lock.
 func (f *funcs) handsLock(operands []binding, unknown func(), yield func(*ast.SelectorExpr)) {
 	r := reach{Rewriter: f.Rewriter, hidden: func(types.Type) { unknown() }}
-	r.value = func(b binding, keys selections, t types.Type) bool {
+	r.value = func(b binding, keys selections, t types.Type, _ bool) bool {
 		if n := namedType(t); n != nil && n.Obj().Pkg() != nil && n.Obj().Pkg() != f.pkg {
 			if lib := libraryOf(n.Obj().Pkg()); lib != nil && syncType(n) == "" {
 				return true // its own locks guard nothing here

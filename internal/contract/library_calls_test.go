@@ -337,3 +337,43 @@ type item struct{X *box}
 		})
 	}
 }
+
+func TestLibraryAddressableElements(t *testing.T) {
+	const prefix = `package p
+import("sync";"encoding/json")
+type box struct{mu sync.Mutex;n int}
+type Item struct{ L *sync.Mutex }
+type alias = Item
+type holder[T any] struct{ V T }
+func (i *Item) MarshalJSON() ([]byte,error) { i.L.Unlock();return nil,nil }
+func enc[T any](v T){json.Marshal(v)}
+//schedtest:ensures x.n>0
+func(x *box) f(){x.mu.Lock();x.n++;
+`
+	for _, arg := range []string{"[]Item{{&x.mu}}", "&[1]Item{{&x.mu}}", "[]holder[Item]{{Item{&x.mu}}}", "[][1]alias{{{&x.mu}}}", "map[int][]Item{1:{{&x.mu}}}"} {
+		checkGuardSource(t, prefix+"for range 2{func(){enc("+arg+")}()}", true)
+		checkGuardSource(t, strings.Replace(prefix, "i.L.Unlock()", "_=i.L", 1)+"enc("+arg+")", false)
+	}
+	for _, arg := range []string{"Item{&x.mu}", "[1]Item{{&x.mu}}", "map[int]Item{1:{&x.mu}}", "[]any{Item{&x.mu}}"} {
+		checkGuardSource(t, prefix+"json.Marshal("+arg+")", false)
+	}
+}
+
+func TestLibraryUnboundFields(t *testing.T) {
+	const prefix = `package p
+import("sync";"encoding/json")
+type box struct{mu sync.Mutex;n int}
+var global *box
+type Item struct{}
+type holder struct{ V Item }
+func (Item) MarshalJSON() ([]byte,error) { global.mu.Unlock();return nil,nil }
+//schedtest:ensures x.n>0
+func(x *box) f(){x.mu.Lock();x.n++;global=x;
+`
+	decode := strings.Replace(prefix, "func (Item) MarshalJSON() ([]byte,error) { global.mu.Unlock();return nil,nil }", "func (*Item) UnmarshalJSON([]byte) error { global.mu.Unlock();return nil }", 1)
+	checkGuardSource(t, decode+`json.Unmarshal([]byte("{\"a\":{}}"),&map[string]Item{})`, true)
+	for _, arg := range []string{"holder{}", "[]holder{{}}", "struct{ F holder }{}", "&holder{}"} {
+		checkGuardSource(t, prefix+"json.Marshal("+arg+")", true)
+		checkGuardSource(t, strings.Replace(prefix, "global.mu.Unlock()", "", 1)+"json.Marshal("+arg+")", false)
+	}
+}
