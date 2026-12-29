@@ -545,11 +545,14 @@ search over fewer paths cannot close a performance gate.
   match on live registers, heap stores and collection decisions.
   [Sharing generated blocks](results.md#sharing-managed-block-bodies)
   brought fresh SparseHeap below the default allocation count.
-  Investigate the 1.72% regression in warm SparseHeap against the
-  previous guarded build. Try longer blocks across straight-line
-  operations. Compare their size and timing with both four and eight
-  instructions. Keep checking exact budgets and resumption after
-  suspension, callback entry, panic and deferred calls.
+  The [latest managed comparison](results.md#managed-searches-after-visited-storage-changes)
+  puts warm SparseHeap inside both targets. Transfer still takes
+  about 1% longer, and CompileSentinel misses the upper bound.
+  Profile managed Transfer and the fresh operations separately.
+  Compare longer straight-line blocks with both four and eight
+  instructions, including the cost in binary size. Keep checking
+  exact budgets and resumption after suspension, callback entry,
+  panic and deferred calls.
 * Retain the [24 allocation checks](results.md#do-transitions-allocate).
   Separately measure CPU, allocation sites, escapes, bytes retained per
   state, peak memory, generated source and executable size. Include

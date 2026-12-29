@@ -4,12 +4,12 @@
 saved plan on several bounded scenarios. On the seven scenarios in the
 original general storage experiment, compiling the operation sequence increased
 median search time by 26% to 91%. The [managed frame compiler](#managed-frame-coverage)
-uses different code generation. Its [latest warm searches](#sharing-managed-block-bodies)
+uses different code generation. Its [latest warm searches](#managed-searches-after-visited-storage-changes)
 match the default model's allocation counts and bytes. Managed Transfer
-still takes longer. The difference on SparseHeapWarm was inconclusive.
+still takes about 1% longer. SparseHeapWarm met the timing targets.
 The [fixed row buffer](#reusing-visited-storage) takes about a fifth
-of the default model time on repeated searches. It keeps a larger
-visited table between calls.
+of the default model time on repeated searches. The copy layout
+keeps 374,360 bytes of visited storage between calls.
 
 The [plan](../compiled-overlay.md) sets separate gates for a useful
 experiment and for deletion. The evidence supports deriving typed
@@ -690,6 +690,41 @@ The root suite ran in nine groups with race and crosscheck,
 and modeltest ran in three with race. Modeltest and the examples
 also passed with crosscheck. The focused 386 checks included call
 outcomes, instruction budgets and operand ordering.
+
+### Managed searches after visited storage changes
+
+The [reusable tables](#reusing-visited-storage) belong to fixed
+machines. The managed benchmarks in `internal/modeltest` still use
+interned state IDs. Both layouts share traversal code, so these
+benchmarks check how the larger traversal and new branch affect
+the comparison with the default model. Transfer here has 25 states
+and 37 steps. The row buffer has 1,387 states and 4,332 steps.
+
+The [320 samples](managed-visited.csv) use the [four managed
+benchmarks](#managed-calls-and-branches) at `e67d0431`. Both series
+use one warmup and 20 pairs, with the default first on odd rounds.
+Times in µs are medians from the first series. The last two columns
+show paired median and upper 95% ratios against the default model.
+
+| Workload | Default | Guarded | Guarded / default | Confirmation |
+| --- | ---: | ---: | ---: | ---: |
+| Transfer | 17.41 | 17.60 | 1.009 / 1.014 | 1.011 / 1.015 |
+| SparseHeapWarm | 6.762 | 6.653 | 0.985 / 1.002 | 0.981 / 0.984 |
+| SparseHeap | 79.11 | 79.89 | 1.003 / 1.013 | 1.012 / 1.016 |
+| CompileSentinel | 118.2 | 122.1 | 1.022 / 1.058 | 1.033 / 1.075 |
+
+Warm SparseHeap met both timing targets in both series. Benchstat
+measured a 1.61% and 1.78% improvement against the default. Transfer
+remained 1.08% and 1.06% slower (both p < 0.001). Both warm searches
+still used 19 allocations and 3,572 bytes, and agreed on graph size
+and retained bytes. The two CompileSentinel comparisons were
+inconclusive (p = 0.301 and 0.134) and missed the upper bound.
+These comparisons cannot attribute a change to block generation.
+
+The guarded package binary grew from 276.69 MB at `bf52e995` to
+281.18 MB, about 1.6%. The same 1,420 setup registration files built
+in each run. All 671 ordinary and 107 declared-variant selections
+passed, along with the 185 targeted checks.
 
 ### Row buffer scheduling
 
