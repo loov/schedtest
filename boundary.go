@@ -250,10 +250,14 @@ func (c *childCache) load(key string, build func() ([]byte, error)) ([]byte, err
 
 func testBinaryForSources(t testing.TB, dir string, sources sourceVariants) (string, error) {
 	t.Helper()
-	return loadOrBuildChild(gosource.Build{Context: t.Context()}, dir, sources, t.Log)
+	var observe func(string)
+	if log := flag.Lookup("test.testlogfile"); log != nil && log.Value.String() != "" {
+		observe = observeFile
+	}
+	return loadOrBuildChild(gosource.Build{Context: t.Context()}, dir, sources, t.Log, observe)
 }
 
-func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log func(...any)) (string, error) {
+func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log func(...any), observe func(string)) (string, error) {
 	bin := filepath.Join(dir, "compiled.test")
 	built := false
 	key := sources.key()
@@ -261,7 +265,7 @@ func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log 
 		key = "fuzz:" + key
 	}
 	code, err := compiledPackages.load(key, func() ([]byte, error) {
-		cache := lookupBuildCache(b, sources)
+		cache := lookupBuildCache(b, sources, observe)
 		if code := cache.read(); code != nil {
 			log("schedtest: reusing compiled tests")
 			return code, nil
@@ -270,7 +274,7 @@ func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log 
 		built = true
 		code, err := buildChild(b, dir, sources)
 		// Avoid caching a build if its inputs changed during compilation.
-		if err == nil && cache.path != "" && lookupBuildCache(b, sources) == cache {
+		if err == nil && cache.path != "" && lookupBuildCache(b, sources, nil) == cache {
 			cache.write(code)
 		}
 		return code, err

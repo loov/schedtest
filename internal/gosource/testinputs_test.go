@@ -37,7 +37,7 @@ func TestStagedTestInputs(t *testing.T) {
 			t.Fatal(err)
 		}
 		command.Current = command.Request{Overlay: path}
-		got, err := (Build{Context: t.Context()}).TestInputs(dir, "child")
+		got, err := (Build{Context: t.Context()}).TestInputs(dir, "child", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,6 +114,25 @@ func TestChildTags(t *testing.T) {
 		data, err := b.goList(dir, append(f, "-f={{len .GoFiles}}", ".")...)
 		if err != nil || string(data) != "2\n" {
 			t.Errorf("tags %q: %v, %s", tags, err, data)
+		}
+	}
+}
+
+func TestChildFileKinds(t *testing.T) {
+	dir := writeModule(t, map[string]string{
+		"go.mod": "module m\n\ngo 1.26\n",
+		"x.go":   "package m\n",
+		"x.s":    "// assembly dependency\n",
+		"x.h":    "// header dependency\n",
+	})
+	seen := map[string]bool{}
+	_, err := (Build{}).TestInputs(dir, "child", func(path string) { seen[path] = true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"x.go", "x.s", "x.h"} {
+		if !seen[filepath.Join(dir, name)] {
+			t.Errorf("missing %s", name)
 		}
 	}
 }

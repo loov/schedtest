@@ -66,7 +66,7 @@ esac
 	t.Setenv("PATH", dir)
 	key := func(root string) [32]byte {
 		t.Setenv("CHILDROOT", root)
-		key, err := (Build{}).TestInputs(dir, "test")
+		key, err := (Build{}).TestInputs(dir, "test", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

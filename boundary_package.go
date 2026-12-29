@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/loov/schedtest/internal/command"
@@ -53,11 +54,25 @@ func runCompiledTests(variants []TestVariant) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	bin, err := packageTestBinary(ctx, dir, variants)
+	// This host never calls testing.M.Run, so only the child has an
+	// active test log. Add the build inputs after it closes the log.
+	log := packageFlag(os.Args[1:], "test.testlogfile")
+	// The testing driver returns before opening the log in list mode.
+	if packageFlag(os.Args[1:], "test.list") != "" {
+		log = ""
+	}
+	var inputs strings.Builder
+	var observe func(string)
+	if log != "" {
+		observe = func(path string) {
+			fmt.Fprintln(&inputs, "open", path)
+		}
+	}
+	bin, err := packageTestBinary(ctx, dir, variants, observe)
 	if err != nil {
 		return fmt.Errorf("schedtest: building compiled tests: %v", err)
 	}
-	return proctree.RunBinary(ctx, func() *exec.Cmd {
+	err = proctree.RunBinary(ctx, func() *exec.Cmd {
 		cmd := exec.CommandContext(ctx, bin, os.Args[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		// The package host consumes the CLI environment at startup.
@@ -68,9 +83,18 @@ func runCompiledTests(variants []TestVariant) error {
 		cmd.WaitDelay = time.Second
 		return cmd
 	})
+	if err != nil || log == "" {
+		return err
+	}
+	f, err := os.OpenFile(log, os.O_APPEND|os.O_WRONLY, 0) //nolint:forbidigo // Closed testing log, not source.
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(inputs.String())
+	return errors.Join(err, f.Close())
 }
 
-func packageTestBinary(ctx context.Context, dir string, variants []TestVariant) (string, error) {
+func packageTestBinary(ctx context.Context, dir string, variants []TestVariant, observe func(string)) (string, error) {
 	configs := make([]ModelConfig, len(variants))
 	owners := map[string][]variantOwner{}
 	for i, v := range variants {
@@ -100,5 +124,5 @@ func packageTestBinary(ctx context.Context, dir string, variants []TestVariant) 
 		sources[i].owners = slices.Compact(sites)
 	}
 	b := gosource.Build{Context: ctx, Fuzz: packageFlag(os.Args[1:], "test.fuzz") != ""}
-	return loadOrBuildChild(b, dir, sources, func(...any) {})
+	return loadOrBuildChild(b, dir, sources, func(...any) {}, observe)
 }

@@ -1,0 +1,108 @@
+package schedtest_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Run real go test commands to exercise the outer result cache. The
+// compiled binary cache has its own key and cannot catch a stale pass.
+func TestChildBuildDependencies(t *testing.T) {
+	for _, mode := range []string{"off", "invalid", "package", "embed", "assembly"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := docModule(t)
+			cache := t.TempDir()
+			if mode == "off" || mode == "invalid" {
+				cache = mode
+			}
+			write := func(name, code string) {
+				t.Helper()
+				path := filepath.Join(dir, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(code), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("example_test.go", `package example
+import ("testing"; st "github.com/loov/schedtest")
+var n=1
+func TestValue(t *testing.T){ st.Run(t,func(t *testing.T){
+ if n!=1 { t.Fatalf("got %d",n) }
+})}
+`)
+			const tagged = "//go:build schedtest_ssa\n\npackage example\n"
+			write("child_test.go", tagged+"func init(){n=1}\n")
+			file, change := "child_test.go", tagged+"func init(){n=2}\n"
+			switch mode {
+			case "package":
+				write("host_test.go", packageHost)
+			case "embed", "assembly", "off", "invalid":
+				write("child_test.go", tagged+`import "doccheck/lib"
+func init(){n=lib.N()}
+`)
+				if mode == "off" || mode == "invalid" {
+					write("lib/lib.go", "package lib\nfunc N()int{return 1}\n")
+					file, change = "lib/lib.go", "package lib\nfunc N()int{return 2}\n"
+				} else if mode == "embed" {
+					write("lib/lib.go", `package lib
+import "embed"
+//go:embed assets/*
+var f embed.FS
+func N()int { e,_:=f.ReadDir("assets/sub");return len(e) }
+`)
+					write("lib/assets/sub/old", "one")
+					file, change = "lib/assets/sub/new", "two"
+				} else {
+					if runtime.GOARCH != "amd64" {
+						t.Skip("amd64 fixture")
+					}
+					write("lib/lib.go", "package lib\nfunc N()int\n")
+					const asm = `#include "textflag.h"
+TEXT ·N(SB),NOSPLIT,$0-8
+ MOVQ $1, ret+0(FP)
+ RET
+`
+					file, change = "lib/lib.s", strings.Replace(asm, "$1", "$2", 1)
+					write(file, asm)
+				}
+			}
+			// Go ignores result caching for newly written files.
+			then := time.Now().Add(-time.Minute)
+			if err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				return os.Chtimes(path, then, then)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			run := func(flags ...string) (string, error) {
+				args := append([]string{"test"}, flags...)
+				cmd := exec.CommandContext(t.Context(), "go", append(args, ".")...)
+				cmd.Dir = dir
+				cmd.Env = append(cmd.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "GOWORK=off", "SCHEDTEST_SSA_CACHE="+cache)
+				out, err := cmd.CombinedOutput()
+				return string(out), err
+			}
+			if mode == "package" {
+				if out, err := run("-list", "^TestValue$"); err != nil || !strings.Contains(out, "TestValue") {
+					t.Fatal("listing compiled tests", err, out)
+				}
+			}
+			if out, err := run(); err != nil {
+				t.Fatal(err, out)
+			}
+			write(file, change)
+			if out, err := run(); err == nil || !strings.Contains(out, "got 2") {
+				t.Fatal("stale test result", err, out)
+			}
+		})
+	}
+}

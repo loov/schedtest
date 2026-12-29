@@ -20,7 +20,8 @@ import (
 // without changing the export data used to compile an importer.
 // Include the untagged analysis graph of each model-only overlay.
 // The caller keys the declarations and file contents separately.
-func (b Build) TestInputs(dir, tag string, variants ...map[string][]byte) ([32]byte, error) {
+// If observe is non-nil it receives the paths needed by Go's result cache.
+func (b Build) TestInputs(dir, tag string, observe func(string), variants ...map[string][]byte) ([32]byte, error) {
 	var zero [32]byte
 	env, err := b.GOFLAGS()
 	if err != nil {
@@ -68,7 +69,7 @@ func (b Build) TestInputs(dir, tag string, variants ...map[string][]byte) ([32]b
 	// go list -test can otherwise require a working VCS.
 	list := func(f []string) ([]byte, error) {
 		args := append([]string{"list", "-test", "-deps", "-export", "-buildvcs=false"}, f...)
-		args = append(args, "-json=ImportPath,BuildID,Dir,Module,DefaultGODEBUG,GoFiles,CgoFiles,EmbedFiles,Standard", ".")
+		args = append(args, "-json=ImportPath,BuildID,Dir,Module,DefaultGODEBUG,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,EmbedFiles,Standard", ".")
 		return b.goCommand(dir, args...)
 	}
 	lists := make([][]byte, len(flags), len(flags)+len(variants))
@@ -105,18 +106,16 @@ func (b Build) TestInputs(dir, tag string, variants ...map[string][]byte) ([32]b
 	seen := map[string]bool{}
 	// Let Go's separate result cache observe files and directory
 	// entries that may be visible only in the tagged build.
-	observe := func(path string) {
+	record := func(path string) {
+		if observe == nil {
+			return
+		}
 		if repl, ok := overlay[path]; ok {
 			path = repl
 		}
-		if seen[path] {
-			return
-		}
-		seen[path] = true
-		if info, err := os.Stat(path); err == nil && (info.IsDir() || info.Mode().IsRegular()) {
-			if f, err := os.Open(path); err == nil {
-				f.Close()
-			}
+		if path != "" && !seen[path] {
+			seen[path] = true
+			observe(path)
 		}
 	}
 	for index, data := range lists {
@@ -135,17 +134,26 @@ func (b Build) TestInputs(dir, tag string, variants ...map[string][]byte) ([32]b
 			if p.Standard {
 				continue
 			}
-			observe(p.Dir)
-			for i, group := range [][]string{p.GoFiles, p.CgoFiles, p.EmbedFiles} {
-				isEmbed := i == 2
+			record(p.Dir)
+			// The -test graph includes internal and external test sources
+			// in the GoFiles and EmbedFiles of their respective packages.
+			for i, group := range [][]string{p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles, p.SwigFiles, p.SwigCXXFiles, p.SysoFiles, p.EmbedFiles} {
 				for _, path := range group {
 					if !filepath.IsAbs(path) {
 						path = filepath.Join(p.Dir, path)
 					}
-					if !isEmbed {
+					if i < 2 {
 						delete(pending, path)
 					}
-					observe(path)
+					// Go hashes the immediate children of an opened
+					// directory. Record each ancestor of nested assets
+					// so adding a sibling invalidates the result too.
+					if rel, err := filepath.Rel(p.Dir, path); err == nil && filepath.IsLocal(rel) {
+						for d := filepath.Dir(rel); d != "."; d = filepath.Dir(d) {
+							record(filepath.Join(p.Dir, d))
+						}
+					}
+					record(path)
 				}
 			}
 		}
@@ -159,9 +167,11 @@ func (b Build) TestInputs(dir, tag string, variants ...map[string][]byte) ([32]b
 }
 
 type inputPackage struct {
-	ImportPath, BuildID, Dir      string
-	Standard                      bool
-	GoFiles, CgoFiles, EmbedFiles []string
+	ImportPath, BuildID, Dir                         string
+	Standard                                         bool
+	GoFiles, CgoFiles                                []string
+	CFiles, CXXFiles, MFiles, HFiles, FFiles, SFiles []string
+	SwigFiles, SwigCXXFiles, SysoFiles, EmbedFiles   []string
 }
 
 func inputGraph(data []byte) ([]inputPackage, error) {

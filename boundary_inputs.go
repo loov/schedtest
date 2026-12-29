@@ -38,17 +38,24 @@ func trackInputs(file, dir string) error {
 			if !filepath.IsAbs(name) {
 				name = filepath.Join(dir, name)
 			}
-			info, err := os.Stat(name)
-			if op == "open" && err == nil && (info.IsDir() || info.Mode().IsRegular()) {
-				// An open also records directory entries and tells Go
-				// to distrust very recent writes. Avoid special files.
-				if f, err := os.Open(name); err == nil {
-					f.Close()
-				}
+			if op == "open" {
+				observeFile(name)
+			} else {
+				os.Stat(name)
 			}
 		default:
 			return fmt.Errorf("unknown Go test log operation %q", op)
 		}
 	}
 	return nil
+}
+
+// An open records directory entries and tells Go to distrust very
+// recent writes. Avoid special files.
+func observeFile(path string) {
+	if info, err := os.Stat(path); err == nil && (info.IsDir() || info.Mode().IsRegular()) {
+		if f, err := os.Open(path); err == nil { //nolint:forbidigo // The caller resolved any overlay.
+			f.Close()
+		}
+	}
 }
