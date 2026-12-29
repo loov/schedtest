@@ -1,7 +1,6 @@
 package variants
 
 import (
-	"os"
 	"strconv"
 	"testing"
 
@@ -14,7 +13,7 @@ func TestChangedPackage(t *testing.T) {
 
 func TestChangedConfig(t *testing.T) {
 	cfg := replace(three)
-	if os.Getenv("SCHEDTEST_SSA_RESULT") != "" {
+	if inChild {
 		cfg = replace(four)
 	}
 	st.RunWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {

@@ -341,3 +341,37 @@ func TestImport(t *testing.T) {
 		}
 	}
 }
+
+func TestChildBoundaryScope(t *testing.T) {
+	dir := docModule(t)
+	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
+	write := func(name, code string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(code), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("scope_test.go", `package example
+import("os";"testing";st "github.com/loov/schedtest")
+func check(t testing.TB){
+ for _,key:=range []string{"SCHEDTEST_SSA_RESULT","SCHEDTEST_SSA_SOURCES"}{
+   if _,ok:=os.LookupEnv(key);ok{t.Errorf("%s would leak into nested tests",key)}
+ }
+}
+func TestScope(t *testing.T){ st.Run(t,func(t *testing.T){check(t)}) }
+func BenchmarkScope(b *testing.B){st.RunBenchmark(b,func(b *testing.B){check(b)})}
+func TestDuplicate(t *testing.T){for range 2 {st.Run(t,func(t *testing.T){})}}
+`)
+	if out, err := goTest(dir, "-run=TestScope", "-bench=BenchmarkScope", "-benchtime=1x", "."); err != nil {
+		t.Error(err, out)
+	}
+	write("host_test.go", `//go:build !schedtest_ssa
+
+package example
+import("testing";st "github.com/loov/schedtest")
+func TestMain(*testing.M){st.CompiledTestMain(nil)}
+`)
+	if out, err := goTest(dir, "-run=TestDuplicate", "."); err == nil || !strings.Contains(out, "one Run per test") {
+		t.Error(err, out)
+	}
+}

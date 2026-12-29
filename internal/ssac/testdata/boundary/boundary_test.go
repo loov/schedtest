@@ -92,11 +92,11 @@ func TestGroup(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
-	if os.Getenv("BOUNDARY_MASK") == "missing" && os.Getenv("SCHEDTEST_SSA_RESULT") != "" {
+	if os.Getenv("BOUNDARY_MASK") == "missing" && inChild {
 		os.Exit(0)
 	}
 	code := m.Run()
-	if os.Getenv("BOUNDARY_MASK") == "cleanup" && os.Getenv("SCHEDTEST_SSA_RESULT") != "" {
+	if os.Getenv("BOUNDARY_MASK") == "cleanup" && inChild {
 		os.Exit(0)
 	}
 	os.Exit(code)

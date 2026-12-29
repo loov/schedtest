@@ -23,7 +23,7 @@ func RunBenchmark(b *testing.B, body func(*testing.B)) {
 	if compiledChild {
 		// In a package-wide child the Go testing driver owns the
 		// result. Only a per-test parent waits for a result file.
-		if os.Getenv(boundaryResult) == "" {
+		if childResult == "" {
 			body(b)
 			return
 		}
@@ -63,7 +63,7 @@ func RunBenchmark(b *testing.B, body func(*testing.B)) {
 func benchmarkBody(b *testing.B, body func(*testing.B)) {
 	b.Helper()
 	b.StopTimer()
-	f, err := os.OpenFile(os.Getenv(boundaryResult), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	f, err := os.OpenFile(childResult, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		b.Fatal("schedtest: cannot start compiled benchmark:", err)
 	}

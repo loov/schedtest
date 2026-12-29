@@ -57,23 +57,23 @@ func RunWithVariants(t *testing.T, configs []ModelConfig, body func(*testing.T))
 	if strings.Contains(t.Name(), "/") {
 		t.Fatal("schedtest: call Run at the top level and put subtests inside it")
 	}
+	if _, loaded := boundaries.LoadOrStore(t, true); loaded {
+		t.Fatal("schedtest: use one Run per test")
+	}
+	t.Cleanup(func() { boundaries.Delete(t) })
 	if compiledChild {
 		// In a package-wide child the Go testing driver owns the
 		// result. Only a per-test parent waits for a result file.
-		if os.Getenv(boundaryResult) == "" {
+		if childResult == "" {
 			body(t)
 			return
 		}
-		if sources.key() != os.Getenv(boundarySources) {
+		if sources.key() != childSources {
 			t.Fatal("schedtest: declared source variants changed between parent and child")
 		}
 		runBody(t, body)
 		return
 	}
-	if _, loaded := boundaries.LoadOrStore(t, true); loaded {
-		t.Fatal("schedtest: use one Run per test")
-	}
-	t.Cleanup(func() { boundaries.Delete(t) })
 	filter, err := childFilter(t.Name(), flag.Lookup("test.run").Value.String())
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func RunWithVariants(t *testing.T, configs []ModelConfig, body func(*testing.T))
 
 func runBoundary(t testing.TB, kind string, sources sourceVariants, flags []string) (string, string) {
 	t.Helper()
-	if os.Getenv(boundaryResult) != "" {
+	if childResult != "" {
 		t.Fatal("schedtest: child has no compiled runner")
 	}
 	dir := t.TempDir()
@@ -178,6 +178,17 @@ func runBoundary(t testing.TB, kind string, sources sourceVariants, flags []stri
 	return out.String(), string(state)
 }
 
+// Keep the protocol private to this process. A go test launched by a
+// callback or a package initializer must start with its own boundary.
+var childResult, childSources = takeBoundary()
+
+func takeBoundary() (string, string) {
+	result, sources := os.Getenv(boundaryResult), os.Getenv(boundarySources)
+	os.Unsetenv(boundaryResult)
+	os.Unsetenv(boundarySources)
+	return result, sources
+}
+
 const boundaryResult = "SCHEDTEST_SSA_RESULT"
 
 type searchMethods interface {
@@ -255,7 +266,7 @@ func loadOrBuildChild(ctx context.Context, dir string, sources sourceVariants, l
 // failures, and testing also succeeds when the filter selects no test.
 func runBody(t *testing.T, body func(*testing.T)) {
 	t.Helper()
-	path := os.Getenv(boundaryResult)
+	path := childResult
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		t.Fatal("schedtest: cannot start compiled test:", err)
