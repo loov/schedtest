@@ -270,6 +270,9 @@ func TestCheckpointCallbackLimit(t *testing.T) {
 }
 
 func TestUnusedCheckpointID(t *testing.T) {
+	if _, err := new(Checkpoint).MarshalBinary(); err == nil {
+		t.Error("saved checkpoint without an ID")
+	}
 	data, err := (&Checkpoint{ID: "a"}).MarshalBinary()
 	if err != nil {
 		t.Fatal(err)
@@ -366,6 +369,38 @@ func TestCheckpointPrefixLimits(t *testing.T) {
 		o.MaxBytes = 100
 		if st, err := m.Explore(o); err != nil || st.Steps != 1 || !st.Complete || !cp.Done() {
 			t.Fatal(st, err)
+		}
+	})
+}
+
+func TestPolicyFailedStep(t *testing.T) {
+	m := twoWriters()
+	m.Resume = func([2]int, Choice) [2]int { panic("first transition") }
+	for _, opts := range []Options{{}, {Seed: 1}, {Coverage: true}, {PreemptionBound: new(0)}, {Checkpoint: &Checkpoint{ID: "first"}}} {
+		st, err := m.Explore(opts)
+		if !has[*panicFailure](err) || st.Steps != 1 {
+			t.Errorf("%+v: %d steps, error %v", opts, st.Steps, err != nil)
+		}
+	}
+}
+
+func TestDeadlineAtPathLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, opts := range []Options{{}, {Seed: 1}, {Coverage: true}, {Checkpoint: &Checkpoint{ID: "timed"}}} {
+			opts.MaxSteps = 1
+			opts.TimeLimit = time.Second
+			m := twoWriters()
+			resume := m.Resume
+			m.Resume = func(s [2]int, c Choice) [2]int { time.Sleep(time.Second); return resume(s, c) }
+			st, err := m.Explore(opts)
+			if err != nil || st.Complete || st.Steps != 1 {
+				t.Errorf("steps %d complete %t: %v", st.Steps, st.Complete, err)
+			}
+			if cp := opts.Checkpoint; cp != nil {
+				if _, err := cp.MarshalBinary(); err != nil {
+					t.Error(err)
+				}
+			}
 		}
 	})
 }

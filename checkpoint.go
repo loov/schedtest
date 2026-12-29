@@ -149,8 +149,18 @@ func (f *cursor) valid() bool {
 	return 0 <= f.Pick && f.Pick < len(f.Choices) && 0 <= f.Variant && f.Variant < f.Choices[f.Pick].Count
 }
 
+func (c *Checkpoint) validateID() error {
+	if c != nil && c.ID == "" {
+		return fmt.Errorf("schedtest: checkpoint requires a model ID")
+	}
+	return nil
+}
+
 // claim takes the checkpoint for one search or serialization.
 func (c *Checkpoint) claim() error {
+	if err := c.validateID(); err != nil {
+		return err
+	}
 	if !c.busy.CompareAndSwap(false, true) {
 		return fmt.Errorf("schedtest: checkpoint %q is in use by another search", c.ID)
 	}
@@ -189,8 +199,6 @@ func (x *traversal[S]) openCheckpoint() (_ *Checkpoint, err error) {
 	cp := x.opts.Checkpoint
 	if cp == nil {
 		cp = &Checkpoint{ID: "temporary"}
-	} else if cp.ID == "" {
-		return nil, fmt.Errorf("schedtest: checkpoint requires a model ID")
 	}
 	if err := cp.claim(); err != nil {
 		return nil, err
@@ -270,9 +278,6 @@ func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, er
 		c.finish()
 		return true, nil
 	}
-	if depth >= c.opts.MaxSteps {
-		return false, pathLimit(c.opts.MaxSteps)
-	}
 	canSwitch := preemptible(offered, last)
 	if depth == len(c.Frames) {
 		offered = c.opts.variants(offered)
@@ -315,10 +320,16 @@ func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, er
 			f.Variant = 0
 			continue
 		}
-		if c.exhausted() {
-			return false, nil
+		// Save the cursor before checking budgets. A restored prefix
+		// was already charged under the same depth limit.
+		if resume {
+			if c.exhausted() {
+				return false, nil
+			}
+			c.path = append(c.path, choice)
+		} else if ok, err := c.beginStep(choice); !ok {
+			return false, err
 		}
-		c.path = append(c.path, choice)
 		next := c.machine.Resume(state, choice)
 		known := false
 		if resume {
@@ -328,7 +339,6 @@ func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, er
 				return false, err
 			}
 		} else {
-			c.stats.Steps++
 			if err := c.machine.checkStep(state, choice, next); err != nil {
 				return false, err
 			}

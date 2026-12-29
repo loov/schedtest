@@ -242,6 +242,7 @@ func TestExplainMatchesExplore(t *testing.T) {
 	for _, o := range []Options{
 		{},
 		{Auto: true},
+		{Checkpoint: new(Checkpoint)},
 		{Verify: true},
 		{Workers: 2},
 		{Workers: 2, MaxRuns: 1},

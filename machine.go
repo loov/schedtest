@@ -259,8 +259,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	}
 	if together {
 		opts.Reduction = ReductionNone
-		if m.startTogether == nil || !m.startTogether() {
-			return Stats{}, fmt.Errorf("schedtest: partial order with symmetry requires cacheable lane steps")
+		if err := m.prepareTogether(); err != nil {
+			return Stats{}, err
 		}
 	}
 	if opts.Symmetry && !original.untested && m.testSymmetry != nil {
@@ -667,12 +667,31 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 // every check that needs only the machine and the options belongs here.
 func (m *Machine[Snapshot]) validate(opts Options) error {
 	var route []Choice
-	return m.validateSearch(opts, &route)
+	if err := m.validateSearch(opts, &route); err != nil {
+		return err
+	}
+	opts = opts.forSchedule()
+	if opts.Symmetry && opts.Reduction == ReductionPartialOrder && m.untestable() == "" {
+		// The combined search prepares a fresh lane walk. A caller
+		// can replace a callback and make the walk unavailable.
+		return m.walkFactory(*m).prepareTogether()
+	}
+	return nil
+}
+
+func (m Machine[Snapshot]) prepareTogether() error {
+	if m.startTogether == nil || !m.startTogether() {
+		return fmt.Errorf("schedtest: partial order with symmetry requires cacheable lane steps")
+	}
+	return nil
 }
 
 // validateSearch also gives Explore the parsed schedule for replay.
 func (m *Machine[Snapshot]) validateSearch(opts Options, route *[]Choice) error {
 	if err := opts.validate(); err != nil {
+		return err
+	}
+	if err := opts.Checkpoint.validateID(); err != nil {
 		return err
 	}
 	if name := opts.without(onValue); name != "" {

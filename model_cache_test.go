@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,10 @@ func TestLaneCacheContexts(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	opts := Options{Reduction: ReductionPartialOrder, Symmetry: true}
+	if _, err := m.Explore(opts); err == nil || !strings.HasPrefix(m.Explain(opts), "invalid options") {
+		t.Errorf("Explain %q Explore %v", m.Explain(opts), err)
 	}
 	walk := m.model.laneWalk()
 	if walk.startTogether() {
