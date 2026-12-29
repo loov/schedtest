@@ -55,8 +55,14 @@ func TestCompiledDepthAnalysis(t *testing.T) {
 					}
 					return fixedOperands(f)
 				}
-				_, err := ssac.Fixed(fn, a.invariant, mode.frame, false, nil, ssac.LockObservations{}, order, p.sourceAt, func(t types.Type) string { return p.writeType(t, true) },
-					ssac.Bindings{Intrinsic: func(f *ssa.Function) bool { return intrinsicOf(f) != nil }})
+				_, err := ssac.Fixed(fn, ssac.FixedConfig{
+					Invariant: a.invariant,
+					Frame:     mode.frame,
+					Operands:  order,
+					Source:    p.sourceAt,
+					PanicType: func(t types.Type) string { return p.writeType(t, true) },
+					Intrinsic: func(f *ssa.Function) bool { return intrinsicOf(f) != nil },
+				})
 				if err != nil {
 					t.Fatal(err)
 				}

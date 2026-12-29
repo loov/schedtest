@@ -202,8 +202,16 @@ type LockObservations struct {
 	SyncState bool
 }
 
-// Bindings supplies the model decisions for source declarations.
-type Bindings struct {
+// FixedConfig supplies the model decisions for one specialization.
+type FixedConfig struct {
+	Invariant    *ssa.Function // optional check on a pointer case
+	Frame        *ssa.Function // force an explicit frame for comparison with inlining
+	SharedMemory bool
+	Globals      []Global
+	Locks        LockObservations
+	Operands     OperandOrder
+	Source       func(token.Position) string                 // text at a replay site
+	PanicType    func(types.Type) string                     // identity of a panic payload
 	SameError    func(*ssa.Global, *ssa.Global) (bool, bool) // identity and whether it is proven
 	Controls     []CallControl
 	Intrinsic    func(*ssa.Function) bool        // the Go body omits modeled behavior
@@ -214,12 +222,7 @@ type Bindings struct {
 // Fixed accepts bounded actor groups with scalar values,
 // bounded arrays and slices, and individually allocated nodes. The
 // caller has checked the scenario signature and model reachability.
-// invariant is the optional check on a pointer case.
-// source supplies the text at a replay site.
-// panicType supplies the model's replay identity for a panic payload.
-// A non-nil frame forces a direct helper through the explicit caller
-// frame for comparisons with inline execution.
-func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Global, locks LockObservations, operands OperandOrder, source func(token.Position) string, panicType func(types.Type) string, bindings Bindings) (src Source, err error) {
+func Fixed(root *ssa.Function, cfg FixedConfig) (src Source, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if msg, ok := r.(unsupported); ok {
@@ -230,20 +233,20 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		}
 	}()
 	e := &emitter{
-		root: root, frame: frame, sharedMemory: sharedMemory, locks: locks,
-		operands: operands, source: source, panicType: panicType,
-		intrinsic: bindings.Intrinsic, allowStruct: bindings.AllowStruct,
-		replacements: bindings.Replacements, sameError: bindings.SameError,
+		root: root, frame: cfg.Frame, sharedMemory: cfg.SharedMemory, locks: cfg.Locks,
+		operands: cfg.Operands, source: cfg.Source, panicType: cfg.PanicType,
+		intrinsic: cfg.Intrinsic, allowStruct: cfg.AllowStruct,
+		replacements: cfg.Replacements, sameError: cfg.SameError,
 		records: records{}, fields: make(map[ssa.Value]int),
 	}
-	if len(bindings.Controls) > 0 {
+	if len(cfg.Controls) > 0 {
 		e.controls = make(map[*ssa.Call]CallControl)
 		e.loweredControls = make(map[*ssa.Call]bool)
-		for _, op := range bindings.Controls {
+		for _, op := range cfg.Controls {
 			e.controls[op.Call] = op
 		}
 	}
-	e.setup(invariant, globals)
+	e.setup(cfg.Invariant, cfg.Globals)
 	if len(e.initialLocks) > 0 && e.lanes != nil {
 		fail(root, e.lanes.at, "locks acquired in setup need fixed actor and lock identities")
 	}
@@ -254,7 +257,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	for _, b := range e.checks {
 		e.flow(b)
 	}
-	for _, op := range bindings.Controls {
+	for _, op := range cfg.Controls {
 		if !e.loweredControls[op.Call] {
 			fail(op.Call.Parent(), op.Call, "configured call outside an expanded actor")
 		}
@@ -270,7 +273,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	}
 	// A release in a later group can add pauses to earlier groups.
 	// Decide which releases suspend before computing live registers.
-	if sharedMemory {
+	if e.sharedMemory {
 		e.planMemory()
 	}
 	e.planReaders()
@@ -294,8 +297,8 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		e.planBody(b)
 	}
 	e.planStrides()
-	if frame != nil && !slices.ContainsFunc(e.groups, func(b *body) bool { return len(b.calls) > 0 }) {
-		fail(frame, nil, "no direct invocation for explicit frame")
+	if e.frame != nil && !slices.ContainsFunc(e.groups, func(b *body) bool { return len(b.calls) > 0 }) {
+		fail(e.frame, nil, "no direct invocation for explicit frame")
 	}
 	e.line("package %s", root.Pkg.Pkg.Name())
 	// The prefix also keeps imports distinct from source type names.

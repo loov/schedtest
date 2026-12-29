@@ -93,16 +93,24 @@ func emitFixedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src 
 	for _, call := range a.controls {
 		controls = append(controls, ssac.CallControl{Call: call, Reject: a.reject[call.Call.StaticCallee()]})
 	}
-	bindings := ssac.Bindings{
+	cfg := ssac.FixedConfig{
+		Invariant:    a.invariant,
+		Frame:        frame,
+		SharedMemory: a.sharedMemory,
+		Globals:      globals,
+		Locks:        locks,
+		Operands:     fixedOperands,
+		Source:       p.sourceAt,
+		PanicType:    panicType,
 		Controls:     controls,
 		Intrinsic:    func(f *ssa.Function) bool { return intrinsicOf(f) != nil },
 		AllowStruct:  allow,
 		Replacements: a.replacements,
 	}
 	if len(a.errorValues) != 0 {
-		bindings.SameError = a.sameFixedError
+		cfg.SameError = a.sameFixedError
 	}
-	return ssac.Fixed(fn, a.invariant, frame, a.sharedMemory, globals, locks, fixedOperands, p.sourceAt, panicType, bindings)
+	return ssac.Fixed(fn, cfg)
 }
 
 // The fixed emitter can omit an early copy only when it proves the
