@@ -12,9 +12,8 @@ import (
 // run gives each runner the same exploration and reporting signature.
 type run func(schedtest.Options) (schedtest.Stats, error)
 
-// check compares visible steps and failure categories across runners using
-// native Go as a reference.
-func check(t *testing.T, setup func(*schedtest.Scenario), generated run, want string) {
+// Compare visible steps and failure categories against native Go.
+func nativeReference(t *testing.T, setup func(*schedtest.Scenario), want string) func(string, run) {
 	t.Helper()
 	native := setup
 	if want == "deadlock" {
@@ -70,30 +69,26 @@ func check(t *testing.T, setup func(*schedtest.Scenario), generated run, want st
 		}
 	}
 	compare("native", func(o schedtest.Options) (schedtest.Stats, error) { return schedtest.Explore(t, native, o) })
-	compare("generated", generated)
-	for _, tc := range []struct {
-		name string
-		cfg  schedtest.ModelConfig
-	}{
-		{"reference", schedtest.ModelConfig{Mode: schedtest.ModelReference}},
-		{"interpreter", schedtest.ModelConfig{Interpret: true}},
-		{"compiled", schedtest.ModelConfig{}},
-	} {
-		m, err := tc.cfg.Compile(setup)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want == "" && tc.name == "compiled" && m.CompiledBlocks == 0 {
-			t.Fatal("missing compiled blocks")
-		}
-		compare(tc.name, m.Explore)
-	}
+	return compare
 }
 
-// TestAgreement covers a successful computation, an invariant failure and a
-// blocked receive.
-func TestAgreement(t *testing.T) {
-	check(t, Compute, newCompute().Explore, "")
-	check(t, Lost, newLost().Explore, "invariant")
-	check(t, Stuck, newStuck().Explore, "deadlock")
+// TestCompiledAgreement compares native Go with SSA in a package that
+// contains no generated plan, register blocks or interpreter entry point.
+func TestCompiledAgreement(t *testing.T) {
+	schedtest.RunTest(t, func(t *testing.T) {
+		for _, tc := range []struct {
+			setup func(*schedtest.Scenario)
+			want  string
+		}{{Compute, ""}, {Lost, "invariant"}, {Stuck, "deadlock"}} {
+			compare := nativeReference(t, tc.setup, tc.want)
+			for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+				cfg := schedtest.ModelConfig{Mode: mode}
+				m, err := cfg.Compile(tc.setup)
+				if err != nil {
+					t.Fatal(err)
+				}
+				compare(fmt.Sprintf("compiled SSA mode %d", mode), m.Explore)
+			}
+		}
+	})
 }
