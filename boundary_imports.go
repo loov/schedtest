@@ -124,6 +124,6 @@ func writeImport(host *ssa.Package, meta, dep gosource.Package, dir string, file
 			}
 		}
 	}
-	src := append(shapes.source(host.Pkg.Name()), registrations...)
+	src := append(shapes.source(registrationPackage(host)), registrations...)
 	return writeMachineFile(host, meta, dir, files, src)
 }

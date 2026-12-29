@@ -283,6 +283,20 @@ func writeMachineFile(pkg *ssa.Package, meta gosource.Package, dir string, files
 	return nil
 }
 
+// A registration imports schedtest. For internal tests of schedtest
+// itself, emit it in the external test package and bind the host's
+// private types and functions through managed frames.
+func registrationPackage(pkg *ssa.Package) string {
+	if internalRegistrations(pkg) {
+		return pkg.Pkg.Name() + "_test"
+	}
+	return pkg.Pkg.Name()
+}
+
+func internalRegistrations(pkg *ssa.Package) bool {
+	return pkg.Pkg.Path() == "github.com/loov/schedtest"
+}
+
 func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, variant *variantBuild, roots []*ssa.Function) error {
 	prog := pkg.Prog
 	id := ""
@@ -318,12 +332,12 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		// Managed frames bind history types and the sequential specification
 		// at run time. They also run initializers and pool factories.
 		linear := historyArgs(fn) != nil
-		managed := linear || variant != nil && (variant.config.FreshGlobals || len(variant.config.Pools) > 0)
+		managed := internalRegistrations(pkg) || linear || variant != nil && (variant.config.FreshGlobals || len(variant.config.Pools) > 0)
 		if !managed && variant != nil {
 			var unchanged bool
 			src, unchanged, err = variant.machine(fn)
 			if unchanged {
-				src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.RegisterUnchangedSSA(%q,%q,%d)}\n", pkg.Pkg.Name(), "github.com/loov/schedtest", id, file, pos.Line))
+				src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.RegisterUnchangedSSA(%q,%q,%d)}\n", registrationPackage(pkg), "github.com/loov/schedtest", id, file, pos.Line))
 				if err := write(src); err != nil {
 					return err
 				}
@@ -350,7 +364,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 			bindErr = err
 		}
 		if bindErr != nil || managed || err != nil {
-			src = []byte(fmt.Sprintf("package %s\nimport st %q\n", pkg.Pkg.Name(), "github.com/loov/schedtest"))
+			src = []byte(fmt.Sprintf("package %s\nimport st %q\n", registrationPackage(pkg), "github.com/loov/schedtest"))
 			if bindErr != nil {
 				src = append(src, reject(memory, bindErr)...)
 			} else {
@@ -402,7 +416,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		}
 	}
 	if len(shapes) > 0 {
-		return write(shapes.source(pkg.Pkg.Name()))
+		return write(shapes.source(registrationPackage(pkg)))
 	}
 	return nil
 }

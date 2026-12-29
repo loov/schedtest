@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 // wide has enough fields for one straight-line read to span several
@@ -94,6 +96,17 @@ func TestBlockAfterFieldLoad(t *testing.T) {
 		if _, err := m.Explore(Options{}); err != nil {
 			t.Fatal(err)
 		}
+		if compiledOnly {
+			if m.model.compiledBlocks == nil {
+				t.Fatal("missing compiled graph")
+			}
+			for _, f := range m.model.funcs {
+				if len(f.bodies) != len(f.code) {
+					t.Fatal("unbound instructions", f.fn)
+				}
+			}
+			continue
+		}
 		var keys []string
 		for _, f := range m.model.funcs {
 			f.blocks(func(pc int, key string, ops []instruction) {
@@ -140,32 +153,41 @@ func TestInstructionBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"fast", "reference", "region", "block"} {
+	modes := []string{"fast", "reference", "region", "block"}
+	if compiledOnly {
+		modes = []string{"compiled"}
+	}
+	for _, mode := range modes {
 		for left := 0; left <= 4; left++ {
 			s := m.model.view(m.Initial).fork(0)
 			v := Executor{image: s, t: &s.actors[0]}
 			f := v.t.top()
-			fn := *f.function
-			f.function = &fn
-			if f.fast[1].kind != fieldLoad || f.fast[3].kind != fieldLoad {
-				t.Fatalf("expected two field loads, got %v", f.fast)
-			}
-			block := interpretBlock(f.fast[:6])
-			f.fast = slices.Clone(f.fast)
-			switch mode {
-			case "region":
-				f.region = func(e *Executor, pc *int, r, k []int64, budget int) int {
-					block(e, pc, r, k)
-					return 6
+			if compiledOnly {
+				v.compiledPrefix = instructionLimit - left
+				v.runCompiled()
+			} else {
+				fn := *f.function
+				f.function = &fn
+				if f.fast[1].kind != fieldLoad || f.fast[3].kind != fieldLoad {
+					t.Fatalf("expected two field loads, got %v", f.fast)
 				}
-				f.fast[0] = instruction{kind: nativeRegion}
-			case "block":
-				f.native = []registerBlock{block}
-				f.fast[0] = instruction{kind: nativeBlock, x: 6}
+				block := interpretBlock(f.fast[:6])
+				f.fast = slices.Clone(f.fast)
+				switch mode {
+				case "region":
+					f.region = func(e *Executor, pc *int, r, k []int64, budget int) int {
+						block(e, pc, r, k)
+						return 6
+					}
+					f.fast[0] = instruction{kind: nativeRegion}
+				case "block":
+					f.native = []registerBlock{block}
+					f.fast[0] = instruction{kind: nativeBlock, x: 6}
+				}
+				v.reference = mode == "reference"
+				v.runFrames(instructionLimit - left)
+				v.reference = false
 			}
-			v.reference = mode == "reference"
-			v.runFrames(instructionLimit - left)
-			v.reference = false
 			if left < 4 {
 				if !v.limited || f.pc != left {
 					t.Errorf("%s left %d: pc %d, want instruction limit: %s", mode, left, f.pc, v.failure)
@@ -192,13 +214,25 @@ func TestBranchBudget(t *testing.T) {
 	s := m.model.view(m.Initial).fork(0)
 	v := Executor{image: s, t: &s.actors[0]}
 	f := v.t.top()
-	branch := slices.IndexFunc(f.fast, func(op instruction) bool { return op.branch })
-	if branch < 0 {
-		t.Fatal("missing fused branch")
+	var branch int
+	if compiledOnly {
+		branch = slices.IndexFunc(f.code, func(ins ssa.Instruction) bool { _, ok := ins.(*ssa.If); return ok })
+		if branch < 0 {
+			t.Fatal("missing branch")
+		}
+		v.compiledPrefix = instructionLimit - branch
+		v.runCompiled()
+	} else {
+		branch = slices.IndexFunc(f.fast, func(op instruction) bool { return op.branch })
+		if branch < 0 {
+			t.Fatal("missing fused branch")
+		}
+		// The fused operation starts one instruction before the branch.
+		branch++
+		v.runFrames(instructionLimit - branch)
 	}
-	v.runFrames(instructionLimit - branch - 1)
-	if !v.limited || f.pc != branch+1 {
-		t.Errorf("branch at %d crossed the limit, pc %d: %s", branch+1, f.pc, v.failure)
+	if !v.limited || f.pc != branch {
+		t.Errorf("branch at %d crossed the limit, pc %d: %s", branch, f.pc, v.failure)
 	}
 }
 

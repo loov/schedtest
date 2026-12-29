@@ -605,13 +605,21 @@ func TestLaneStackPins(t *testing.T) {
 
 // A bounded search can encounter a choice too wide to enumerate or double.
 func TestLaneWideChoice(t *testing.T) {
-	m, err := (ModelConfig{}).prepare(func(s *Scenario) {
+	setup := func(s *Scenario) {
 		slots := make([]int, 2)
 		for id := range checkedWorker(2) {
 			s.Go("worker", func(a *Actor) { slots[id] = a.Choose("pick", int(^uint(0)>>2)+1) })
 		}
 		Lanes(s, 0, slots)
-	}, nil, nil, nil)
+	}
+	// A cross-check must not enumerate this intentionally enormous choice.
+	var m Machine[ModelState]
+	var err error
+	if compiledSetup != nil {
+		m, err = Compile(setup)
+	} else {
+		m, err = (ModelConfig{}).prepare(setup, nil, nil, nil)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

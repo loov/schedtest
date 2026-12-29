@@ -5,11 +5,18 @@ package schedtest
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
+	"time"
+
+	"github.com/loov/schedtest/internal/proctree"
 )
 
 // TestVariant limits a source configuration to a setup or to the
@@ -20,10 +27,41 @@ type TestVariant struct {
 	Config ModelConfig
 }
 
-// CompiledTestBinary builds the model test suite in one package. The
-// caller owns the temporary directory and runs the binary with the
-// original testing flags. Only the compiled-only audit host has this API.
-func CompiledTestBinary(ctx context.Context, dir string, variants []TestVariant) (string, error) {
+// CompiledTestMain runs the selected tests in one compiled binary.
+// Only the compiled-only audit host has this API. The child omits
+// TestMain and runs the ordinary Go testing driver.
+func CompiledTestMain(variants []TestVariant) {
+	if err := runCompiledTests(variants); err != nil {
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() > 0 {
+			os.Exit(exit.ExitCode())
+		}
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+func runCompiledTests(variants []TestVariant) error {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer cancel()
+	dir, err := os.MkdirTemp("", "schedtest-model-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	bin, err := compiledTestBinary(ctx, dir, variants)
+	if err != nil {
+		return err
+	}
+	return proctree.RunBinary(ctx, func() *exec.Cmd {
+		cmd := exec.CommandContext(ctx, bin, os.Args[1:]...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		cmd.WaitDelay = time.Second
+		return cmd
+	})
+}
+
+func compiledTestBinary(ctx context.Context, dir string, variants []TestVariant) (string, error) {
 	configs := make([]ModelConfig, len(variants))
 	owners := map[string][]variantOwner{}
 	for i, v := range variants {
