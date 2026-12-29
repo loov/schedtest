@@ -57,6 +57,7 @@ func TestFrameCallBinding(t *testing.T) {
 	}{
 		{"empty", fn, nil, nil, callFunc},
 		{"direct", fn, []ssa.Value{arg, one}, nil, callFunc},
+		{"empty string", fn, []ssa.Value{arg, ssa.NewConst(constant.MakeString(""), text.Type())}, nil, callFunc},
 		{"dynamic", arg, []ssa.Value{one}, nil, slow},
 		{"capture", &ssa.Function{FreeVars: []*ssa.FreeVar{{}}}, nil, nil, slow},
 		{"wide", fn, []ssa.Value{arg, one, arg}, nil, slow},
@@ -104,6 +105,18 @@ func TestFrameLiterals(t *testing.T) {
 	c := ssa.NewConst(constant.MakeBool(true), types.Typ[types.Bool])
 	if slot, ok := f.frameInput(c); !ok || slot != one {
 		t.Fatal("did not share the encoded word")
+	}
+	named := types.NewNamed(types.NewTypeName(token.NoPos, nil, "Reason", nil), types.Typ[types.String], nil)
+	for _, typ := range []types.Type{types.Typ[types.String], named} {
+		empty := ssa.NewConst(constant.MakeString(""), typ)
+		if slot, ok := f.frameInput(empty); !ok || slot != zero {
+			t.Errorf("%v empty string: slot %d, bound %t", typ, slot, ok)
+		}
+		for _, val := range []constant.Value{constant.MakeString("\x00"), constant.MakeInt64(0)} {
+			if _, ok := f.frameInput(ssa.NewConst(val, typ)); ok {
+				t.Errorf("bound nonempty %v(%v)", typ, val)
+			}
+		}
 	}
 	text := ssa.NewConst(constant.MakeString("late"), types.Typ[types.String])
 	call := &ssa.Call{Call: ssa.CallCommon{Value: new(ssa.Function), Args: []ssa.Value{c, text}}}

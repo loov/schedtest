@@ -342,6 +342,9 @@ func (f *function) frameInput(x ssa.Value) (int32, bool) {
 	var word int64
 	switch {
 	case c.IsNil():
+	case c.Value != nil && c.Value.Kind() == constant.String && constant.StringVal(c.Value) == "":
+		// Every program reserves word zero for the empty string.
+		// Other strings get their IDs when the instruction runs.
 	case c.Value != nil && c.Value.Kind() == constant.Bool:
 		word = boolWord(constant.BoolVal(c.Value))
 	case c.Value != nil && c.Value.Kind() == constant.Int && hasInfo(c.Type(), types.IsInteger):
