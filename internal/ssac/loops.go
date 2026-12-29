@@ -319,7 +319,7 @@ func (e *emitter) charge(b *body, ins ssa.Instruction) {
 		return
 	}
 	message := fmt.Sprintf("model: %s %s: no scheduling point within %d instructions", site(b.fn, ins.Pos()), b.fn.Name(), instructionBudget)
-	e.line("if budget==0{s.InstructionLimit=%q;*f=frame%sSSA{PC:-1};return};budget--", message, b.suffix)
+	e.line("if budget==0{s.InstructionLimit=%q;*f=@frame%sSSA{PC:-1};return};budget--", message, b.suffix)
 }
 
 // Use expanded blocks so a loop also counts updates in its callees.

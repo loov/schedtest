@@ -5,7 +5,6 @@ package ssac
 import (
 	"fmt"
 	"go/constant"
-	"go/format"
 	"go/token"
 	"go/types"
 	"path/filepath"
@@ -23,65 +22,65 @@ type emitter struct {
 	metered         bool
 	sharedMemory    bool
 	replacements    map[*ssa.Function]*ssa.Function
-	strings.Builder
-	root           *ssa.Function
-	frame          *ssa.Function
-	operands       OperandOrder
-	source         func(token.Position) string
-	panicType      func(types.Type) string
-	parameter      string
-	checkZeroCase  bool
-	groupSize      *caseValue
-	initVars       []types.Type
-	initCode       []string
-	timeAdd        bool
-	assertions     bool
-	concat         bool
-	printf         bool
-	errno          bool
-	formatTypes    []*types.Named
-	panics         bool
-	mutexes        map[int]bool
-	initialLocks   map[int]*initialLock
-	locks          LockObservations
-	waitBudget     map[int]int
-	conditions     map[int]*condition
-	tables         map[int]*table
-	privateTables  []*table
-	channels       map[int]*channel
-	ops            []*communication
-	allowStruct    func(*types.Named) bool
-	intrinsic      func(*ssa.Function) bool
-	records        records
-	setupFields    int
-	fields         map[ssa.Value]int
-	types          []types.Type
-	headers        []*viewCell
-	arrayShift     map[int]int
-	memoryBases    []int64 // first replay word of each setup array
-	published      map[ssa.Value]*backing
-	publishedJoins map[ssa.Value]bool
-	sites          []*backing
-	sizing         bool
-	edges          bool
-	nodes          []*types.Named
-	initialEdges   []initialEdge
-	initialValues  []initialValue
-	initialIndex   map[scalarCell]int
-	lanes          *laneGroup
-	groups, checks []*body
-	eventually     *body
-	responses      []response
-	predicates     []namedPredicate
-	clock          bool
-	timerSlots     int
-	timerControls  bool
-	tickers        bool
-	bits           bool
-	leaves         []*ssa.Function
-	labels         []string
-	dynamicLabels  bool
-	checkRead      uint64
+	code            Source
+	root            *ssa.Function
+	frame           *ssa.Function
+	operands        OperandOrder
+	source          func(token.Position) string
+	panicType       func(types.Type) string
+	parameter       string
+	checkZeroCase   bool
+	groupSize       *caseValue
+	initVars        []types.Type
+	initCode        []string
+	timeAdd         bool
+	assertions      bool
+	concat          bool
+	printf          bool
+	errno           bool
+	formatTypes     []*types.Named
+	panics          bool
+	mutexes         map[int]bool
+	initialLocks    map[int]*initialLock
+	locks           LockObservations
+	waitBudget      map[int]int
+	conditions      map[int]*condition
+	tables          map[int]*table
+	privateTables   []*table
+	channels        map[int]*channel
+	ops             []*communication
+	allowStruct     func(*types.Named) bool
+	intrinsic       func(*ssa.Function) bool
+	records         records
+	setupFields     int
+	fields          map[ssa.Value]int
+	types           []types.Type
+	headers         []*viewCell
+	arrayShift      map[int]int
+	memoryBases     []int64 // first replay word of each setup array
+	published       map[ssa.Value]*backing
+	publishedJoins  map[ssa.Value]bool
+	sites           []*backing
+	sizing          bool
+	edges           bool
+	nodes           []*types.Named
+	initialEdges    []initialEdge
+	initialValues   []initialValue
+	initialIndex    map[scalarCell]int
+	lanes           *laneGroup
+	groups, checks  []*body
+	eventually      *body
+	responses       []response
+	predicates      []namedPredicate
+	clock           bool
+	timerSlots      int
+	timerControls   bool
+	tickers         bool
+	bits            bool
+	leaves          []*ssa.Function
+	labels          []string
+	dynamicLabels   bool
+	checkRead       uint64
 }
 
 type body struct {
@@ -161,7 +160,7 @@ func newBody() *body {
 	return &body{omit: map[ssa.Instruction]bool{}, records: records{}, captures: map[ssa.Value]int{}, views: map[ssa.Value]*viewCell{}}
 }
 
-func (e *emitter) line(s string, args ...any) { fmt.Fprintf(&e.Builder, s+"\n", args...) }
+func (e *emitter) line(s string, args ...any) { e.code.Line(s, args...) }
 
 func site(fn *ssa.Function, p token.Pos) string {
 	if !p.IsValid() {
@@ -220,7 +219,7 @@ type Bindings struct {
 // panicType supplies the model's replay identity for a panic payload.
 // A non-nil frame forces a direct helper through the explicit caller
 // frame for comparisons with inline execution.
-func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Global, locks LockObservations, operands OperandOrder, source func(token.Position) string, panicType func(types.Type) string, bindings Bindings) (src []byte, err error) {
+func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Global, locks LockObservations, operands OperandOrder, source func(token.Position) string, panicType func(types.Type) string, bindings Bindings) (src Source, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if msg, ok := r.(unsupported); ok {
@@ -299,27 +298,26 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		fail(frame, nil, "no direct invocation for explicit frame")
 	}
 	e.line("package %s", root.Pkg.Pkg.Name())
-	// Give every import an explicit local name so renameMachineSymbols
-	// can move it out of the way of a type in the scenario package.
-	e.line(`import st "github.com/loov/schedtest"`)
+	// The prefix also keeps imports distinct from source type names.
+	e.line(`import @st "github.com/loov/schedtest"`)
 	changeLabels := e.changeLabels()
 	if e.checkZeroCase {
-		e.line(`import reflect "reflect"`)
+		e.line(`import @reflect "reflect"`)
 	}
 	if e.checkZeroCase || len(e.groups) == 0 || e.printf || e.groupSize != nil || e.clock || len(changeLabels) > 0 {
-		e.line(`import fmt "fmt"`)
+		e.line(`import @fmt "fmt"`)
 	}
 	if e.clock {
-		e.line(`import time "time"`)
+		e.line(`import @time "time"`)
 	}
 	if e.bits {
-		e.line(`import bits "math/bits"`)
+		e.line(`import @bits "math/bits"`)
 	}
 	if e.errno {
-		e.line(`import syscall "syscall"`)
+		e.line(`import @syscall "syscall"`)
 	}
 	for i, t := range e.formatTypes {
-		e.line("type formatType%dSSA = %s", i, t.Obj().Name())
+		e.line("type @formatType%dSSA = %s", i, t.Obj().Name())
 	}
 	for id := range e.types {
 		if m := e.tables[id]; m != nil {
@@ -333,7 +331,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	e.nodeTypes()
 	e.channelCode()
 	e.readerCode()
-	e.line("type worldSSA struct {")
+	e.line("type @worldSSA struct {")
 	if e.clock {
 		e.line("Clock struct{Now int64; Wake [%d]int64", len(e.labels))
 		if e.timerControls {
@@ -349,7 +347,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	}
 	for i, t := range e.types {
 		if e.tables[i] != nil {
-			e.line("W%d table%dSSA", i, i)
+			e.line("W%d @table%dSSA", i, i)
 			continue
 		}
 		if scalar := atomicScalar(t); scalar != nil {
@@ -361,7 +359,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 			continue
 		}
 		if isTime(t) {
-			e.line("W%d st.ModelTime", i)
+			e.line("W%d @st.ModelTime", i)
 			continue
 		}
 		if isOnce(t) {
@@ -374,7 +372,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		}
 		if isRWMutex(t) {
 			if e.tracksReaders(i) {
-				e.line("W%d readersSSA", i)
+				e.line("W%d @readersSSA", i)
 			} else if e.locks.TryWriter {
 				e.line("W%d struct{readers,writer,pending int}", i)
 			} else {
@@ -397,15 +395,15 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		case *types.Array:
 			e.line("W%d [%d]%s", i, e.arrayLen(i, t), e.storedType(t.Elem()))
 		case *types.Pointer:
-			e.line("W%d addrSSA", i)
+			e.line("W%d @addrSSA", i)
 		case *types.Slice:
-			e.line("W%d sliceSSA", i)
+			e.line("W%d @sliceSSA", i)
 		default:
 			e.line("W%d %s", i, t)
 		}
 	}
 	if e.hasChannels() {
-		e.line("Wait [%d]pendingSSA", len(e.labels))
+		e.line("Wait [%d]@pendingSSA", len(e.labels))
 	}
 	if e.timeAdd {
 		e.line("TimeLimit bool")
@@ -414,20 +412,20 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		e.line("TextLimit bool")
 	}
 	if e.metered {
-		e.line("InstructionLimit st.Limitation")
+		e.line("InstructionLimit @st.Limitation")
 	}
 	if e.assertions {
-		e.line("Failure st.Violation")
+		e.line("Failure @st.Violation")
 	}
 	if e.panics {
-		e.line("Panic st.ModelPanic")
+		e.line("Panic @st.ModelPanic")
 	}
 	e.frames()
 	lanes := e.symmetryGroups()
 	if lanes != nil {
 		e.laneCode(lanes)
 	}
-	e.line("func valueSSA[T any](x T) T{return x}")
+	e.line("func @valueSSA[T any](x T) T{return x}")
 	for i, fn := range e.leaves {
 		e.emitLeaf(i, fn)
 	}
@@ -439,7 +437,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	}
 	e.dispatch(e.collect())
 	e.machine(changeLabels, lanes)
-	return format.Source([]byte(e.String()))
+	return e.code, nil
 }
 
 // method identifies a call by its resolved declaration on the receiver's
@@ -577,7 +575,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 			if call, ok := x.Val.(*ssa.Call); !ok || clockOperation(call) != nowOp {
 				fail(fn, x, "need a setup time.Now value")
 			}
-			s.initCode = append(s.initCode, fmt.Sprintf("m.Initial.W%d=st.ModelNow(1)", id))
+			s.initCode = append(s.initCode, Fragment("m.Initial.W%d=@st.ModelNow(1)", id))
 		} else if v, ok := x.Val.(*caseValue); ok {
 			s.storeCase(x, x.Addr, v)
 		} else if c, ok := x.Val.(*ssa.Const); ok && namedIndex(c.Type()) {
@@ -676,9 +674,9 @@ func (s *setup) emit(ins ssa.Instruction) {
 				if len(args) == 4 {
 					// The static suffix is already "[index]". Bound the
 					// loop even when group size validation will fail.
-					s.initCode = append(s.initCode, fmt.Sprintf(`for i:=range min(%s,%d){j:=%d+i; labelsSSA[j]=%s+labelsSSA[j]}`, s.expr(x, args[2]), b.end-b.first, b.first, name.expr))
+					s.initCode = append(s.initCode, Fragment(`for i:=range min(%s,%d){j:=%d+i; @labelsSSA[j]=%s+@labelsSSA[j]}`, s.expr(x, args[2]), b.end-b.first, b.first, name.expr))
 				} else {
-					s.initCode = append(s.initCode, fmt.Sprintf(`if name:=%s; name!=""{labelsSSA[%d]=name}`, name.expr, b.first))
+					s.initCode = append(s.initCode, Fragment(`if name:=%s; name!=""{@labelsSSA[%d]=name}`, name.expr, b.first))
 				}
 			}
 			s.register(x.Pos(), b)
@@ -973,20 +971,20 @@ func (e *emitter) lower(b *body) {
 	fn, actor := b.fn, b.end != 0
 	l, gates, vals, names := b.layout, b.gates, b.vals, b.names
 	if b.own != nil {
-		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){ row:=&s.Actors%s[c.Actor-%d];f:=&row.frame", e.resumeName(b), b.suffix, b.first)
+		e.line("func %s(s *@worldSSA,c @st.Choice,j *@st.Journal){ row:=&s.Actors%s[c.Actor-%d];f:=&row.frame", e.resumeName(b), b.suffix, b.first)
 	} else if actor {
-		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){ f:=&s.Actors%s[c.Actor-%d]", e.resumeName(b), b.suffix, b.first)
+		e.line("func %s(s *@worldSSA,c @st.Choice,j *@st.Journal){ f:=&s.Actors%s[c.Actor-%d]", e.resumeName(b), b.suffix, b.first)
 	} else if b.predicate {
-		e.line("func check%sSSA(s *worldSSA)bool{", b.suffix)
+		e.line("func @check%sSSA(s *@worldSSA)bool{", b.suffix)
 	} else {
-		e.line("func check%sSSA(s *worldSSA)error{", b.suffix)
+		e.line("func @check%sSSA(s *@worldSSA)error{", b.suffix)
 	}
 	for _, slot := range l.private {
 		e.line("var %s [%d]%s; _=%s", slot.name(), slot.size, slot.elem, slot.name())
 	}
 	for _, v := range vals {
 		if _, ok := l.refs[v]; ok {
-			e.line("var a%s addrSSA;_=a%s", names[v], names[v])
+			e.line("var a%s @addrSSA;_=a%s", names[v], names[v])
 		}
 		if l.recordRows[v] != nil {
 			e.line("var %s int;_=%s", names[v], names[v])
@@ -1002,7 +1000,7 @@ func (e *emitter) lower(b *body) {
 		} else if tableTuple(v) {
 			e.line("var %s struct{value %s;ok bool};_=%s", names[v], v.Type().(*types.Tuple).At(0).Type(), names[v])
 		} else if channelTuple(v) {
-			e.line("var %s resultSSA;_=%s", names[v], names[v])
+			e.line("var %s @resultSSA;_=%s", names[v], names[v])
 		} else {
 			e.line("var %s %s;_=%s", names[v], e.nativeType(v.Type()), names[v])
 		}
@@ -1062,7 +1060,7 @@ func (e *emitter) lower(b *body) {
 		}
 		if c, ok := v.(*ssa.Const); ok {
 			if c.Value == nil && isTime(c.Type()) {
-				return "(st.ModelTime{})"
+				return pattern("(@st.ModelTime{})")
 			}
 			if c.IsNil() {
 				return "nil"
@@ -1206,7 +1204,7 @@ func (e *emitter) lower(b *body) {
 			}
 			if ctrl, ok := ins.(*callControl); ok && ctrl.Reject != "" {
 				msg := AssertionPrefix(ins.Parent(), ins.Pos()) + "unexpected call to " + ctrl.Reject
-				e.line("s.Failure=st.Violation(%q)", msg)
+				e.line("s.Failure=@st.Violation(%q)", msg)
 				e.stopOnFailure(b)
 				continue
 			}
@@ -1233,10 +1231,10 @@ func (e *emitter) lower(b *body) {
 						e.line("if %s<=0{goto G%d}", arg(ctrl.sleep), pc)
 					}
 				}
-				e.line("*f=frame%sSSA{PC:%d,", b.suffix, pc)
+				e.line("*f=@frame%sSSA{PC:%d,", b.suffix, pc)
 				e.saveCaller(b, &g)
 				if g.choices != nil {
-					e.line("Choices:st.CheckChoiceCount(%s,%q),", arg(g.choices), site(fn, ins.Pos()))
+					e.line("Choices:@st.CheckChoiceCount(%s,%q),", arg(g.choices), site(fn, ins.Pos()))
 				}
 				for i, v := range g.live {
 					if g.slots[i] != nil && !e.movable(l.refs[v]) {
@@ -1245,7 +1243,7 @@ func (e *emitter) lower(b *body) {
 				}
 				e.line("}")
 				if len(e.sites) > 0 {
-					e.line("%s=roots%sSSA{", e.rootSlot(b), b.suffix)
+					e.line("%s=@roots%sSSA{", e.rootSlot(b), b.suffix)
 					if g.caller != nil && b.stack != nil {
 						if b.stack.rootCount > 0 {
 							e.line("Stack:%s.Stack,", e.rootSlot(b))
@@ -1420,7 +1418,7 @@ func (e *emitter) lower(b *body) {
 				l.slice(e, x, arg)
 			case *ssa.FieldAddr:
 				if l.recordRows[x.X] != nil {
-					l.decode(e, x, arg(x), fmt.Sprintf("addrSSA{base:wordSSA(%s+%d)}", arg(x.X), x.Field))
+					l.decode(e, x, arg(x), Fragment("@addrSSA{base:@wordSSA(%s+%d)}", arg(x.X), x.Field))
 					continue
 				}
 				e.line("%s=&%s.F%d", arg(x), arg(x.X), x.Field)
@@ -1469,7 +1467,7 @@ func (e *emitter) lower(b *body) {
 				if x.Op == token.MUL {
 					src := field(x, x.X, false)
 					if _, ok := x.Type().(*types.Pointer); ok {
-						l.decode(e, x, arg(x), "unpackSSA("+src+")")
+						l.decode(e, x, arg(x), pattern("@unpackSSA(")+src+")")
 					} else {
 						e.line("%s=%s", arg(x), src)
 					}
@@ -1487,7 +1485,7 @@ func (e *emitter) lower(b *body) {
 				}
 				if add, ok := ins.(*ssa.BinOp); ok && concatenates(add) {
 					if actor {
-						e.line("if %s{s.TextLimit=true;*f=frame%sSSA{PC:-1};return}", textOverflow(add, arg), b.suffix)
+						e.line("if %s{s.TextLimit=true;*f=@frame%sSSA{PC:-1};return}", textOverflow(add, arg), b.suffix)
 					} else if b.predicate {
 						e.line("if %s{panic(%s)}", textOverflow(add, arg), concatLimit)
 					} else {
@@ -1500,13 +1498,13 @@ func (e *emitter) lower(b *body) {
 					e.line("%s=%s", arg(ins.(ssa.Value)), arithmetic(ins, arg))
 				}
 			case *readOnlyCondition:
-				e.line(`st.PredicateMisuse(%q,"condition operation in read-only check")`, site(fn, x.Pos()))
+				e.line(`@st.PredicateMisuse(%q,"condition operation in read-only check")`, site(fn, x.Pos()))
 			case *ssa.Store:
 				if !actor {
 					// A script may never evaluate this predicate or
 					// take the branch that writes to the captured cell.
 					if id, ok := b.captures[x.Addr]; b.predicate && ok && scalar(e.types[id]) {
-						e.line(`st.PredicateMisuse(%q,"invariant changed shared state")`, site(fn, x.Pos()))
+						e.line(`@st.PredicateMisuse(%q,"invariant changed shared state")`, site(fn, x.Pos()))
 						continue
 					}
 					fail(fn, x, "write in invariant")
@@ -1640,13 +1638,13 @@ func (e *emitter) lower(b *body) {
 						e.line("s.W%d.owners[c.Actor]=0", id)
 					}
 					if len(e.sites) > 0 {
-						e.line("%s=roots%sSSA{}", e.rootSlot(b), b.suffix)
+						e.line("%s=@roots%sSSA{}", e.rootSlot(b), b.suffix)
 					}
-					e.line("*f=frame%sSSA{PC:-1};return", b.suffix)
+					e.line("*f=@frame%sSSA{PC:-1};return", b.suffix)
 				} else if b.predicate {
 					e.line("return %s", arg(x.Results[0]))
 				} else {
-					e.line("if !%s{return st.Violation(%s)};return nil", arg(x.Results[0]), strconv.Quote(b.site))
+					e.line("if !%s{return @st.Violation(%s)};return nil", arg(x.Results[0]), strconv.Quote(b.site))
 				}
 			default:
 				fail(fn, ins, fmt.Sprintf("unsupported operation %T", ins))
@@ -1684,16 +1682,16 @@ func (e *emitter) machine(changeLabels []string, lanes []*laneGroup) {
 	}
 	journal := e.journalAccess()
 	if len(e.root.Params) == 2 {
-		e.line("type inputTypeSSA = %s", e.parameter)
-		e.line("func machineSSA(inputSSA inputTypeSSA) (st.Machine[worldSSA],error) {")
+		e.line("type @inputTypeSSA = %s", e.parameter)
+		e.line("func @machineSSA(inputSSA @inputTypeSSA) (@st.Machine[@worldSSA],error) {")
 	} else {
-		e.line("func machineSSA() st.Machine[worldSSA] {")
+		e.line("func @machineSSA() @st.Machine[@worldSSA] {")
 	}
 	if e.dynamicLabels {
 		e.actorLabels()
-		e.line("m:=st.Machine[worldSSA]{Actors:len(labelsSSA)}")
+		e.line("m:=@st.Machine[@worldSSA]{Actors:len(@labelsSSA)}")
 	} else {
-		e.line("m:=st.Machine[worldSSA]{Actors:len(labelsSSA),Site:siteSSA}")
+		e.line("m:=@st.Machine[@worldSSA]{Actors:len(@labelsSSA),Site:@siteSSA}")
 	}
 	for i, t := range e.initVars {
 		e.line("var v%d %s; _=v%d", i, t, i)
@@ -1703,15 +1701,15 @@ func (e *emitter) machine(changeLabels []string, lanes []*laneGroup) {
 	}
 	if len(e.groups) == 0 {
 		// Input validation and setup errors precede the missing actor diagnostic.
-		e.line(`return m,fmt.Errorf("%%s: scenario registered no actors",%q)}`, site(e.root, e.root.Pos()))
+		e.line(`return m,@fmt.Errorf("%%s: scenario registered no actors",%q)}`, site(e.root, e.root.Pos()))
 		return
 	}
 	if e.dynamicLabels {
 		e.offers()
 	}
 	e.line(`
- m.Offer=func(s worldSSA,id int)(string,int){return offerSSA(&s,id)}
- m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}`)
+ m.Offer=func(s @worldSSA,id int)(string,int){return @offerSSA(&s,id)}
+ m.Resume=func(s @worldSSA,c @st.Choice)@worldSSA{@applySSA(&s,c,nil);return s}`)
 	for id := range e.types {
 		if ch := e.channels[id]; ch != nil {
 			e.initialChannel(ch)
@@ -1730,12 +1728,12 @@ func (e *emitter) machine(changeLabels []string, lanes []*laneGroup) {
 	if e.groupSize != nil {
 		b := e.groups[len(e.groups)-1]
 		e.line("activeSSA:=%s", e.groupSize.expr)
-		e.line(`if activeSSA<1 || activeSSA>%d {return st.Machine[worldSSA]{},fmt.Errorf("%%s: group size %%d outside 1..%d",%q,activeSSA)}`, b.end-b.first, b.end-b.first, b.site)
+		e.line(`if activeSSA<1 || activeSSA>%d {return @st.Machine[@worldSSA]{},@fmt.Errorf("%%s: group size %%d outside 1..%d",%q,activeSSA)}`, b.end-b.first, b.end-b.first, b.site)
 		e.line("m.Actors=%d+activeSSA", b.first)
 		// Inactive slots must look finished to terminal checks.
 		e.line("for i:=activeSSA;i<len(m.Initial.Actors%s);i++{m.Initial.%s.PC=-1}", b.suffix, b.frame("i"))
 	}
-	e.line("st.BindLabels(&m,labelsSSA[:m.Actors])")
+	e.line("@st.BindLabels(&m,@labelsSSA[:m.Actors])")
 	if l := e.lanes; l != nil {
 		for _, init := range l.initial {
 			e.line("m.Initial.Actors%s[%d].slots.Slot%d=%s", l.workers.suffix, init.dst.low, init.dst.field, init.expression())
@@ -1749,17 +1747,17 @@ func (e *emitter) machine(changeLabels []string, lanes []*laneGroup) {
 		}
 	}
 	for _, edge := range e.initialEdges {
-		e.line("m.Initial.W%d[%d]=packSSA(addrSSA{base:%d,off:%d})", edge.dst.field, edge.dst.low, edge.src.field, edge.src.low)
+		e.line("m.Initial.W%d[%d]=@packSSA(@addrSSA{base:%d,off:%d})", edge.dst.field, edge.dst.low, edge.src.field, edge.src.low)
 	}
 	for _, h := range e.headers {
 		h.init(e)
 	}
 	// Reduction includes the invariant's reads even on a gate that
 	// only changes the local frame. The journal only needs actor writes.
-	e.line("m.Access=func(s worldSSA,id int)st.Access{a:=accessSSA(&s,id);a.Read|=%d", e.checkRead)
+	e.line("m.Access=func(s @worldSSA,id int)@st.Access{a:=@accessSSA(&s,id);a.Read|=%d", e.checkRead)
 	e.laneAccess()
 	e.line("return a}")
-	e.line("m.Unstarted=func(s worldSSA,id int)bool{")
+	e.line("m.Unstarted=func(s @worldSSA,id int)bool{")
 	e.byGroup("id", func(b *body) { e.line("return s.%s.PC==0", b.actorFrame()) })
 	if len(e.groups) > 1 {
 		e.line("return false")
@@ -1773,41 +1771,41 @@ func (e *emitter) machine(changeLabels []string, lanes []*laneGroup) {
 	var observers []string
 	if e.clock {
 		e.line("m.Initial.Clock.Now=1")
-		e.line("m.Delay=func(s worldSSA)time.Duration{return delaySSA(&s)};m.ClockAccess=func(worldSSA)st.Access{return st.Access{Unknown:true}}")
-		observers = append(observers, "Delay:delaySSA")
+		e.line("m.Delay=func(s @worldSSA)@time.Duration{return @delaySSA(&s)};m.ClockAccess=func(@worldSSA)@st.Access{return @st.Access{Unknown:true}}")
+		observers = append(observers, pattern("Delay:@delaySSA"))
 	}
 	if e.needsCheck() {
-		e.line("m.Check=func(s worldSSA)error{return checkSSA(&s)}")
-		observers = append(observers, "Check:checkSSA")
+		e.line("m.Check=func(s @worldSSA)error{return @checkSSA(&s)}")
+		observers = append(observers, pattern("Check:@checkSSA"))
 	}
 	if len(lanes) > 0 {
-		observers = append(observers, "Representative:representativeSSA")
-		e.line("m.Canonical=canonicalSSA;m.Representative=func(s worldSSA,id int)bool{return representativeSSA(&s,id)}")
+		observers = append(observers, pattern("Representative:@representativeSSA"))
+		e.line("m.Canonical=@canonicalSSA;m.Representative=func(s @worldSSA,id int)bool{return @representativeSSA(&s,id)}")
 		for _, l := range lanes {
 			transfers := "nil"
 			if e.hasChannels() {
-				transfers = "transferIDsSSA"
+				transfers = pattern("@transferIDsSSA")
 			}
 			pinned := "nil"
 			if l.pins {
-				pinned = "pinnedSSA"
+				pinned = pattern("@pinnedSSA")
 			}
-			e.line("st.BindLanes(&m,%d,%d,%s,%s)", l.first, l.n, transfers, pinned)
+			e.line("@st.BindLanes(&m,%d,%d,%s,%s)", l.first, l.n, transfers, pinned)
 		}
 	}
 	if e.canBlock() {
-		e.line("m.Terminal=func(s worldSSA)error{return terminalSSA(&s)}")
-		observers = append(observers, "Terminal:terminalSSA")
+		e.line("m.Terminal=func(s @worldSSA)error{return @terminalSSA(&s)}")
+		observers = append(observers, pattern("Terminal:@terminalSSA"))
 	}
 	if len(observers) > 0 {
-		e.line("m.BindObservers(st.Observers[worldSSA]{%s})", strings.Join(observers, ","))
+		e.line("m.BindObservers(@st.Observers[@worldSSA]{%s})", strings.Join(observers, ","))
 	}
 	e.line(`
- m.Mutation=&st.Mutation[worldSSA]{
- Offer:offerSSA, ApplyTracked:applySSA,
- Apply:func(s *worldSSA,c st.Choice){applySSA(s,c,nil)},
+ m.Mutation=&@st.Mutation[@worldSSA]{
+ Offer:@offerSSA, ApplyTracked:@applySSA,
+ Apply:func(s *@worldSSA,c @st.Choice){@applySSA(s,c,nil)},
  Access:%s,
- Bind:func(j *st.Journal,s *worldSSA){`, journal)
+ Bind:func(j *@st.Journal,s *@worldSSA){`, journal)
 	// Collection can rewrite a whole backing, including elements
 	// outside the recorded scalar writes. Journal it as one value.
 	// A scalar pair also needs only one lookup as a value, while
@@ -1816,46 +1814,46 @@ func (e *emitter) machine(changeLabels []string, lanes []*laneGroup) {
 		a, array := t.(*types.Array)
 		small := array && scalar(a.Elem()) && e.arrayLen(i, a) <= 2
 		if array && !small && !e.collected(i) && !e.traced(i) {
-			e.line("st.TrackArray(j,s.W%d[:])", i)
+			e.line("@st.TrackArray(j,s.W%d[:])", i)
 		} else {
-			e.line("st.TrackPart(j,&s.W%d)", i)
+			e.line("@st.TrackPart(j,&s.W%d)", i)
 		}
 	}
 	if e.lanes != nil && e.lanes.workers.observer.peerWrite {
 		name := e.lanes.workers.suffix
-		e.line("for i:=range s.Actors%s{st.TrackPart(j,&s.Actors%s[i].slots)}", name, name)
+		e.line("for i:=range s.Actors%s{@st.TrackPart(j,&s.Actors%s[i].slots)}", name, name)
 	}
 	if len(e.sites) > 0 {
-		e.line("st.TrackPart(j,&s.Roots)")
+		e.line("@st.TrackPart(j,&s.Roots)")
 	}
 	if e.hasChannels() {
-		e.line("st.TrackPart(j,&s.Wait)")
+		e.line("@st.TrackPart(j,&s.Wait)")
 	}
 	if e.timeAdd {
-		e.line("st.TrackPart(j,&s.TimeLimit)")
+		e.line("@st.TrackPart(j,&s.TimeLimit)")
 	}
 	if e.concat {
-		e.line("st.TrackPart(j,&s.TextLimit)")
+		e.line("@st.TrackPart(j,&s.TextLimit)")
 	}
 	if e.metered {
-		e.line("st.TrackPart(j,&s.InstructionLimit)")
+		e.line("@st.TrackPart(j,&s.InstructionLimit)")
 	}
 	if e.assertions {
-		e.line("st.TrackPart(j,&s.Failure)")
+		e.line("@st.TrackPart(j,&s.Failure)")
 	}
 	if e.panics {
-		e.line("st.TrackPart(j,&s.Panic)")
+		e.line("@st.TrackPart(j,&s.Panic)")
 	}
 	if e.clock {
-		e.line("st.TrackPart(j,&s.Clock)")
+		e.line("@st.TrackPart(j,&s.Clock)")
 	}
 	for _, b := range e.groups {
 		if b.observer.peerWrite {
-			e.line("for i:=range s.Actors%s{st.TrackPart(j,&s.Actors%s[i].frame)}", b.suffix, b.suffix)
+			e.line("for i:=range s.Actors%s{@st.TrackPart(j,&s.Actors%s[i].frame)}", b.suffix, b.suffix)
 		} else if e.groupSize != nil && b == e.groups[len(e.groups)-1] {
-			e.line("for i:=range activeSSA{st.TrackPart(j,&s.Actors%s[i])}", b.suffix)
+			e.line("for i:=range activeSSA{@st.TrackPart(j,&s.Actors%s[i])}", b.suffix)
 		} else {
-			e.line("for i:=range s.Actors%s{st.TrackPart(j,&s.Actors%s[i])}", b.suffix, b.suffix)
+			e.line("for i:=range s.Actors%s{@st.TrackPart(j,&s.Actors%s[i])}", b.suffix, b.suffix)
 		}
 	}
 	if len(e.root.Params) == 2 {

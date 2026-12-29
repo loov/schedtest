@@ -40,16 +40,16 @@ func (b backing) stride() int {
 // former can keep the latter alive.
 func (e *emitter) collect() uint64 {
 	if e.clock || len(e.sites) > 0 {
-		e.line("func applySSA(s *worldSSA,c st.Choice,j *st.Journal){")
+		e.line("func @applySSA(s *@worldSSA,c @st.Choice,j *@st.Journal){")
 		if e.timerSlots > 0 {
-			e.line("defer expireSSA(s)")
+			e.line("defer @expireSSA(s)")
 		}
 		if e.clock {
 			e.line("if c.Actor<0 {s.Clock.Now+=int64(c.Delay);return}")
 		}
-		e.line("resumeSSA(s,c,j)")
+		e.line("@resumeSSA(s,c,j)")
 		if len(e.sites) > 0 {
-			e.line("collectSSA(s)")
+			e.line("@collectSSA(s)")
 		}
 		e.line("}")
 	}
@@ -58,7 +58,7 @@ func (e *emitter) collect() uint64 {
 	}
 	mask := uint64(1) << len(e.types) // Roots
 
-	e.line("func collectSSA(s *worldSSA){")
+	e.line("func @collectSSA(s *@worldSSA){")
 	order := slices.Clone(e.sites)
 	slices.SortStableFunc(order, func(a, b *backing) int {
 		return pointerDepth(b.elem) - pointerDepth(a.elem)
@@ -167,7 +167,7 @@ func (e *emitter) collect() uint64 {
 		}
 		e.line("{ const stride=%d; old:=s.W%d; clear(s.W%d[:]); s.W%d=0", slot.stride(), id, id, id+1)
 		e.line("var end [%d]int", len(e.labels))
-		e.line(`move:=func(a *addrSSA){
+		e.line(`move:=func(a *@addrSSA){
 			if a.base!=%d{return}
 			index:=int(a.off)/stride
 			if end[index]==0{
@@ -175,14 +175,14 @@ func (e *emitter) collect() uint64 {
 				s.W%d+=stride
 				end[index]=s.W%d
 			}
-			a.off=wordSSA(end[index]-stride+int(a.off)%%stride)
+			a.off=@wordSSA(end[index]-stride+int(a.off)%%stride)
 		}`, id, id, id+1, id+1, id+1)
 		// Dead slots in a published pointer array have already been
 		// cleared. Setup arrays remain roots for the entire search.
 		for i, t := range e.types {
 			if pointsInto(t, slot.elem) {
 				mask |= uint64(1) << i
-				e.line("for i,p:=range s.W%d {if p.base==%d {a:=unpackSSA(p);move(&a);s.W%d[i]=packSSA(a)}}", i, id+1, i)
+				e.line("for i,p:=range s.W%d {if p.base==%d {a:=@unpackSSA(p);move(&a);s.W%d[i]=@packSSA(a)}}", i, id+1, i)
 			}
 		}
 		roots(func(r origins) bool { return slices.Contains(r.slots, id) })

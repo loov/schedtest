@@ -247,10 +247,10 @@ func (l *layout) moveTo(to string, ref bool, edge ssa.Value, arg func(ssa.Value)
 	// its address. Published cells already have a relocatable register.
 	if slot, ok := l.locals[edge]; ok {
 		from = "&" + slot.name() + "[0]"
-		addr = fmt.Sprintf("addrSSA{base:%d}", slot.id)
+		addr = Fragment("@addrSSA{base:%d}", slot.id)
 	} else if id, ok := l.scalars[edge]; ok {
 		from = fmt.Sprintf("&s.W%d", id)
-		addr = fmt.Sprintf("addrSSA{base:%d}", id)
+		addr = Fragment("@addrSSA{base:%d}", id)
 	} else {
 		from = arg(edge)
 		addr = "a" + from
@@ -259,7 +259,7 @@ func (l *layout) moveTo(to string, ref bool, edge ssa.Value, arg func(ssa.Value)
 		return to, from
 	}
 	if c, ok := edge.(*ssa.Const); ok && c.IsNil() {
-		addr = "addrSSA{base:nilSSA}"
+		addr = pattern("@addrSSA{base:@nilSSA}")
 	}
 	return to + ",a" + to, from + "," + addr
 }

@@ -324,7 +324,7 @@ func (e *emitter) memoryAddress(b *body, addr ssa.Value) (memoryWord, bool) {
 // Read the PC and, for array accesses, the address kept for resume.
 // The replay callback identifies the word even on equal writes.
 func (e *emitter) bindMemoryHistory() {
-	e.line("st.BindMemoryHistory(&m,func(s *worldSSA,id int)(int64,string){")
+	e.line("@st.BindMemoryHistory(&m,func(s *@worldSSA,id int)(int64,string){")
 	e.byGroup("id", func(b *body) {
 		e.line("switch s.%s.PC{", b.actorFrame())
 		for _, g := range b.gates[1:] {
@@ -379,7 +379,7 @@ func (e *emitter) bindMemoryHistory() {
 // a monotonic counter decreasing identifies a release, including a
 // deferred one. An acquire and release can share a single step.
 func (e *emitter) memorySyncs() {
-	e.line("func(s,next *worldSSA,id int,note func(int,string)){")
+	e.line("func(s,next *@worldSSA,id int,note func(int,string)){")
 	e.byGroup("id", func(b *body) {
 		e.line("switch s.%s.PC{", b.actorFrame())
 		for _, g := range b.gates[1:] {

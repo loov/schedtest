@@ -1,7 +1,6 @@
 package ssac
 
 import (
-	"fmt"
 	"go/types"
 	"strconv"
 
@@ -94,7 +93,7 @@ func (e *emitter) addCheck(b *body, predicate bool) *body {
 }
 
 func (b *body) condition() string {
-	return fmt.Sprintf("func(s worldSSA)bool{return check%sSSA(&s)}", b.suffix)
+	return Fragment("func(s @worldSSA)bool{return @check%sSSA(&s)}", b.suffix)
 }
 
 func (e *emitter) bindConditions() {
@@ -103,12 +102,12 @@ func (e *emitter) bindConditions() {
 	e.bindWaitGroupHistory()
 	e.bindChoices()
 	for _, p := range e.predicates {
-		e.line("st.BindPredicate(&m,%q,%s,%t)", p.name, p.check.condition(), p.cover)
+		e.line("@st.BindPredicate(&m,%q,%s,%t)", p.name, p.check.condition(), p.cover)
 	}
 	if e.eventually != nil {
 		e.line("m.Eventually=%s", e.eventually.condition())
 	}
 	for _, r := range e.responses {
-		e.line("m.Responses=append(m.Responses,st.Response[worldSSA]{Name:%q,When:%s,Then:%s})", r.name, r.when.condition(), r.then.condition())
+		e.line("m.Responses=append(m.Responses,@st.Response[@worldSSA]{Name:%q,When:%s,Then:%s})", r.name, r.when.condition(), r.then.condition())
 	}
 }

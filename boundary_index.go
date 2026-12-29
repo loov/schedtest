@@ -1,13 +1,12 @@
 package schedtest
 
 import (
-	"bytes"
 	"cmp"
-	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
 
+	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -56,7 +55,7 @@ type setupIndex map[sourceFile]map[int][]setupEntry
 func (index setupIndex) add(addr setupAddress, key selection, expr string) {
 	file, line := addr.reported, addr.line
 	if file != addr.physical {
-		expr = fmt.Sprintf("%s.From(file,%q,%q)", expr, addr.physical.path, addr.physical.absolute)
+		expr = ssac.Fragment("%s.From(file,%q,%q)", expr, addr.physical.path, addr.physical.absolute)
 	}
 	lines := index[file]
 	if lines == nil {
@@ -65,7 +64,7 @@ func (index setupIndex) add(addr setupAddress, key selection, expr string) {
 	}
 	for i, entry := range lines[line] {
 		if entry.selection == key {
-			lines[line][i].expr = `st.Rejected("put each scenario on its own line",false)`
+			lines[line][i].expr = ssac.Fragment(`@st.Rejected("put each scenario on its own line",false)`)
 			return
 		}
 	}
@@ -73,31 +72,31 @@ func (index setupIndex) add(addr setupAddress, key selection, expr string) {
 }
 
 func (l setupLayout) managedExpr() string {
-	return fmt.Sprintf("st.Managed(%d,%d,%t)", l.offset, l.inputs, l.linear)
+	return ssac.Fragment("@st.Managed(%d,%d,%t)", l.offset, l.inputs, l.linear)
 }
 
 // Resolve a source address directly in generated Go. The lookup is cold
 // and runs once per Compile, never when taking a step or resuming a frame.
-func (index setupIndex) source() []byte {
-	var src bytes.Buffer
-	fmt.Fprintln(&src, "func init(){st.LinkSetups(func(file string,line int,variant string,literal,shared bool)(st.Binding,string){switch file{")
+func (index setupIndex) source() ssac.Source {
+	var src ssac.Source
+	src.Line("func init(){@st.LinkSetups(func(file string,line int,variant string,literal,shared bool)(@st.Binding,string){switch file{")
 	for _, f := range slices.SortedFunc(maps.Keys(index), func(a, b sourceFile) int {
 		return cmp.Or(cmp.Compare(a.path, b.path), cmp.Compare(a.absolute, b.absolute))
 	}) {
-		fmt.Fprintf(&src, "case %q", f.path)
-		if f.path != f.absolute {
-			fmt.Fprintf(&src, ",%q", f.absolute)
+		if f.path == f.absolute {
+			src.Line("case %q: switch line {", f.path)
+		} else {
+			src.Line("case %q,%q: switch line {", f.path, f.absolute)
 		}
-		fmt.Fprintln(&src, ": switch line {")
 		lines := index[f]
 		for _, line := range slices.Sorted(maps.Keys(lines)) {
-			fmt.Fprintf(&src, "case %d:\n", line)
+			src.Line("case %d:", line)
 			for _, entry := range lines[line] {
-				fmt.Fprintf(&src, "if literal==%t && shared==%t && variant==%q {return %s,%q}\n", entry.literal, entry.shared, entry.variant, entry.expr, f.path)
+				src.Line("if literal==%t && shared==%t && variant==%q {return %s,%q}", entry.literal, entry.shared, entry.variant, entry.expr, f.path)
 			}
 		}
-		fmt.Fprintln(&src, "}")
+		src.Line("}")
 	}
-	fmt.Fprintln(&src, "};return st.Binding{},\"\"})}")
-	return src.Bytes()
+	src.Line("};return @st.Binding{},\"\"})}")
+	return src
 }

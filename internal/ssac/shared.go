@@ -233,7 +233,7 @@ func (e *emitter) enterCall(b *body, c *continuation, arg func(ssa.Value) string
 		b.stack.push(e, b, c)
 		target = b.stack.outer
 	} else {
-		e.line("caller=caller%sSSA{PC:%d,", b.suffix, c.landing.Index)
+		e.line("caller=@caller%sSSA{PC:%d,", b.suffix, c.landing.Index)
 		for _, v := range c.saved {
 			e.line("%s:%s,", b.names[v], arg(v))
 		}

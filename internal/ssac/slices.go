@@ -419,7 +419,7 @@ func (l *layout) publishedArray(v ssa.Value) bool {
 func (l *layout) address(v ssa.Value, arg func(ssa.Value) string) string {
 	if ptr, ok := v.Type().Underlying().(*types.Pointer); ok {
 		if _, ok := ptr.Elem().Underlying().(*types.Array); ok && !l.publishedArray(v) && l.rows[v] == nil {
-			return fmt.Sprintf("(addrSSA{base:%d})", l.refs[v].slots[0])
+			return Fragment("(@addrSSA{base:%d})", l.refs[v].slots[0])
 		}
 	}
 	return "a" + arg(v)
@@ -434,7 +434,7 @@ func (l *layout) array(id int) string {
 
 func (l *layout) frameType(v ssa.Value) string {
 	if isTime(v.Type()) {
-		return "st.ModelTime"
+		return pattern("@st.ModelTime")
 	}
 	if l.recordRows[v] != nil {
 		return "int"
@@ -447,9 +447,9 @@ func (l *layout) frameType(v ssa.Value) string {
 	}
 	if _, ok := l.refs[v]; ok {
 		if _, slice := v.Type().Underlying().(*types.Slice); slice {
-			return "sliceSSA"
+			return pattern("@sliceSSA")
 		}
-		return "addrSSA"
+		return pattern("@addrSSA")
 	}
 	if t := v.Type().Underlying(); scalar(t) {
 		return t.String()
@@ -493,7 +493,7 @@ func (l *layout) decode(e *emitter, v ssa.Value, name, saved string) {
 	}
 	e.line("switch a%s.base{", name)
 	if e.edges && !slice {
-		e.line("case nilSSA:%s=nil", name)
+		e.line("case @nilSSA:%s=nil", name)
 	}
 	for _, id := range r.slots {
 		if slice {
@@ -520,7 +520,7 @@ func (l *layout) encode(v ssa.Value, name string) string {
 		return name
 	}
 	if _, slice := v.Type().Underlying().(*types.Slice); slice {
-		return fmt.Sprintf("sliceSSA{a%s,wordSSA(len(%s)),wordSSA(cap(%s))}", name, name, name)
+		return Fragment("@sliceSSA{a%s,@wordSSA(len(%s)),@wordSSA(cap(%s))}", name, name, name)
 	}
 	return "a" + name
 }
@@ -598,14 +598,14 @@ func (l *layout) slice(e *emitter, x *ssa.Slice, arg func(ssa.Value) string) {
 		limit = ":" + runtimeOperand(x.Max, arg)
 	}
 	e.line("%s=%s[%s:%s%s]", arg(x), l.source(x.X, arg), low, high, limit)
-	e.line("a%s=%s;a%s.off+=wordSSA(%s)", arg(x), l.address(x.X, arg), arg(x), low)
+	e.line("a%s=%s;a%s.off+=@wordSSA(%s)", arg(x), l.address(x.X, arg), arg(x), low)
 }
 
 func (l *layout) index(e *emitter, x *ssa.IndexAddr, arg func(ssa.Value) string) {
 	if rows := l.rows[x]; rows != nil {
-		l.decode(e, x, arg(x), fmt.Sprintf("addrSSA{base:wordSSA(%d+int(%s))}", rows.slot, runtimeOperand(x.Index, arg)))
+		l.decode(e, x, arg(x), Fragment("@addrSSA{base:@wordSSA(%d+int(%s))}", rows.slot, runtimeOperand(x.Index, arg)))
 		return
 	}
 	e.line("%s=&%s[%s]", arg(x), l.source(x.X, arg), runtimeOperand(x.Index, arg))
-	e.line("a%s=%s;a%s.off+=wordSSA(%s)", arg(x), l.address(x.X, arg), arg(x), runtimeOperand(x.Index, arg))
+	e.line("a%s=%s;a%s.off+=@wordSSA(%s)", arg(x), l.address(x.X, arg), arg(x), runtimeOperand(x.Index, arg))
 }

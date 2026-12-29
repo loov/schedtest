@@ -75,7 +75,7 @@ func (e *emitter) planLeaves(b *body) {
 		switch {
 		case bitCall(call):
 			e.bits = true
-			name = "bits." + fn.Name()
+			name = pattern("@bits.") + fn.Name()
 		case e.leaf(fn):
 			name = e.leafName(fn)
 		default:
@@ -94,7 +94,7 @@ func (e *emitter) leafName(fn *ssa.Function) string {
 		i = len(e.leaves)
 		e.leaves = append(e.leaves, fn)
 	}
-	return fmt.Sprintf("leaf%dSSA", i)
+	return Fragment("@leaf%dSSA", i)
 }
 
 // Use one typed local per result. Reusing an expression at every use
@@ -106,7 +106,7 @@ func (e *emitter) emitLeaf(i int, fn *ssa.Function) {
 		names[p] = fmt.Sprintf("x%d", j)
 		params = append(params, names[p]+" "+p.Type().String())
 	}
-	e.line("func leaf%dSSA(%s)%s{", i, strings.Join(params, ","), fn.Signature.Results().At(0).Type())
+	e.line("func @leaf%dSSA(%s)%s{", i, strings.Join(params, ","), fn.Signature.Results().At(0).Type())
 	arg := func(v ssa.Value) string {
 		if c, ok := v.(*ssa.Const); ok {
 			return c.Value.ExactString()
@@ -141,14 +141,14 @@ func (e *emitter) emitLeaf(i int, fn *ssa.Function) {
 // Even a straight-line chain of additions can double a string on
 // every instruction. Check the combined length before allocating,
 // including in case setup, after a helper call or inside a check.
-const concatLimit = `st.Limitation("model: string concatenation exceeds model allocation limit")`
+var concatLimit = pattern(`@st.Limitation("model: string concatenation exceeds model allocation limit")`)
 
 func concatenates(x *ssa.BinOp) bool {
 	return x.Op == token.ADD && types.Identical(x.Type(), types.Typ[types.String])
 }
 
 func textOverflow(x *ssa.BinOp, arg func(ssa.Value) string) string {
-	return fmt.Sprintf("int64(len(%s))+int64(len(%s))>st.MaxText", arg(x.X), arg(x.Y))
+	return Fragment("int64(len(%s))+int64(len(%s))>@st.MaxText", arg(x.X), arg(x.Y))
 }
 
 // SSA propagates constants through variables. In Go source, converting
@@ -157,7 +157,7 @@ func textOverflow(x *ssa.BinOp, arg func(ssa.Value) string) string {
 // arithmetic, conversion or indexing, including after inlining a call.
 func runtimeOperand(v ssa.Value, arg func(ssa.Value) string) string {
 	if c, ok := v.(*ssa.Const); ok && wordType(c.Type().Underlying()) {
-		return fmt.Sprintf("valueSSA[%s](%s)", c.Type().Underlying(), arg(c))
+		return Fragment("@valueSSA[%s](%s)", c.Type().Underlying(), arg(c))
 	}
 	return arg(v)
 }

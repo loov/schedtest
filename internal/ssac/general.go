@@ -3,7 +3,6 @@ package ssac
 import (
 	"fmt"
 	"go/token"
-	"io"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -190,34 +189,34 @@ func (s FrameShape) Key() uint64 {
 // Emit writes a resumable body shared by every occurrence of the shape.
 // The frame supplies the current instruction and operands. A method
 // expression gives the compiler the concrete instruction type.
-func (s FrameShape) Emit(w io.Writer) {
-	fmt.Fprintf(w, "case %#x: return func(v *st.Executor,f *st.Frame,pc int)bool{switch pc{\n", s.Key())
+func (s FrameShape) Emit(w *Source) {
+	w.Line("case %#x: return func(v *@st.Executor,f *@st.Frame,pc int)bool{switch pc{", s.Key())
 	for j, op := range s {
 		if op == emptyOp || op == phiOp {
 			continue
 		}
-		fmt.Fprintf(w, "case %d:if v.EnterInstruction(f){return true}\n", j)
+		w.Line("case %d:if v.EnterInstruction(f){return true}", j)
 		next := j+1 < len(s) && s[j+1] != emptyOp && s[j+1] != phiOp
 		method := frameMethods[op]
 		if op.EndsBlock() || op == opCall && !next {
-			fmt.Fprintf(w, "return st.FrameOps{}.%s(v,f,st.CurrentAction(f,st.FrameOps{}.%s))\n", method, method)
+			w.Line("return @st.FrameOps{}.%s(v,f,@st.CurrentAction(f,@st.FrameOps{}.%s))", method, method)
 			continue
 		}
 		switch op {
 		case opUnOp, opStore, opFieldAddr, opIndexAddr:
-			fmt.Fprintf(w, "f.%s(v)\n", method)
+			w.Line("f.%s(v)", method)
 		case opCall:
-			fmt.Fprintln(w, "if stop,next:=(st.FrameOps{}).CallNext(v,f,st.CurrentAction(f,st.FrameOps{}.Call));!next{return stop}")
+			w.Line("if stop,next:=(@st.FrameOps{}).CallNext(v,f,@st.CurrentAction(f,@st.FrameOps{}.Call));!next{return stop}")
 		case opMapUpdate, opDefer, OperandCheckOp:
-			fmt.Fprintf(w, "st.FrameOps{}.%s(v,f,st.CurrentAction(f,st.FrameOps{}.%s))\n", method, method)
+			w.Line("@st.FrameOps{}.%s(v,f,@st.CurrentAction(f,@st.FrameOps{}.%s))", method, method)
 		default:
-			fmt.Fprintf(w, "i,o:=st.CurrentValue(f,st.FrameOps{}.%s);f.Assign(o,st.FrameOps{}.%s(v,i,o))\n", method, method)
+			w.Line("i,o:=@st.CurrentValue(f,@st.FrameOps{}.%s);f.Assign(o,@st.FrameOps{}.%s(v,i,o))", method, method)
 		}
 		if next {
-			fmt.Fprintln(w, "fallthrough")
+			w.Line("fallthrough")
 		} else {
-			fmt.Fprintln(w, "return false")
+			w.Line("return false")
 		}
 	}
-	fmt.Fprintln(w, "};panic(\"invalid compiled continuation\")}")
+	w.Line("};panic(\"invalid compiled continuation\")}")
 }

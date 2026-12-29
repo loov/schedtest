@@ -250,20 +250,20 @@ func returnPCType(calls []*continuation) string {
 
 func (s *frameStack) declare(e *emitter, b *body) {
 	if s.rootCount > 0 {
-		e.line("type stackRoots%sSSA struct{", b.suffix)
+		e.line("type @stackRoots%sSSA struct{", b.suffix)
 		for i := range s.rootCount {
-			e.line("R%d addrSSA", i)
+			e.line("R%d @addrSSA", i)
 		}
 		e.line("}")
 	}
 	if len(s.saved) != 0 {
-		e.line("type stack%sSSA struct{", b.suffix)
+		e.line("type @stack%sSSA struct{", b.suffix)
 		for i, v := range s.saved {
 			e.line("V%d %s", i, b.layout.frameType(v))
 		}
 		e.line("}")
 	}
-	e.line("type caller%sSSA struct{Depth int", b.suffix)
+	e.line("type @caller%sSSA struct{Depth int", b.suffix)
 	if len(s.sites) > 1 {
 		e.line("PC %s", returnPCType(s.sites))
 	}
@@ -273,13 +273,13 @@ func (s *frameStack) declare(e *emitter, b *body) {
 		e.line("Returns [%d]%s", s.capacity, returnPCType(s.edges))
 	}
 	if len(s.saved) != 0 {
-		e.line("Stack [%d]stack%sSSA", s.capacity, b.suffix)
+		e.line("Stack [%d]@stack%sSSA", s.capacity, b.suffix)
 	}
 }
 
 func (s *frameStack) push(e *emitter, b *body, c *continuation) {
 	if c.parent == nil {
-		e.line("caller=caller%sSSA{", b.suffix)
+		e.line("caller=@caller%sSSA{", b.suffix)
 		if len(s.sites) > 1 {
 			e.line("PC:%d,", c.landing.Index)
 		}
@@ -290,7 +290,7 @@ func (s *frameStack) push(e *emitter, b *body, c *continuation) {
 		}
 		e.line("}")
 		if len(s.callerRoots) > 0 {
-			e.line("%s.Caller=callerRoots%sSSA{", e.rootSlot(b), b.suffix)
+			e.line("%s.Caller=@callerRoots%sSSA{", e.rootSlot(b), b.suffix)
 			for _, v := range c.saved {
 				if !b.callerSlots[v] {
 					b.layout.save(e, v, b.names[v])
@@ -304,14 +304,14 @@ func (s *frameStack) push(e *emitter, b *body, c *continuation) {
 		e.line("caller.Returns[caller.Depth]=%d", c.landing.Index)
 	}
 	if len(s.saved) != 0 {
-		e.line("caller.Stack[caller.Depth]=stack%sSSA{", b.suffix)
+		e.line("caller.Stack[caller.Depth]=@stack%sSSA{", b.suffix)
 		for _, slot := range c.stack {
 			e.line("V%d:%s,", slot.field, b.layout.encode(slot.value, b.names[slot.value]))
 		}
 		e.line("}")
 	}
 	if s.rootCount > 0 {
-		e.line("%s.Stack[caller.Depth]=stackRoots%sSSA{", e.rootSlot(b), b.suffix)
+		e.line("%s.Stack[caller.Depth]=@stackRoots%sSSA{", e.rootSlot(b), b.suffix)
 		for i, v := range c.roots {
 			e.line("R%d:%s,", i, b.layout.encode(v, b.names[v]))
 		}
@@ -340,11 +340,11 @@ func (s *frameStack) pop(e *emitter, b *body) {
 			for i, v := range c.roots {
 				b.layout.decode(e, v, b.names[v], fmt.Sprintf("%s.R%d", top, i))
 			}
-			e.line("%s=stackRoots%sSSA{}", top, b.suffix)
+			e.line("%s=@stackRoots%sSSA{}", top, b.suffix)
 		}
 		// A popped value must not distinguish otherwise identical states.
 		if len(s.saved) != 0 {
-			e.line("caller.Stack[caller.Depth]=stack%sSSA{}", b.suffix)
+			e.line("caller.Stack[caller.Depth]=@stack%sSSA{}", b.suffix)
 		}
 		e.land(b, c)
 	}

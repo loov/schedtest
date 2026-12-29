@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -18,20 +19,22 @@ type packageCompiler struct {
 	host      *ssa.Package
 	index     setupIndex
 	factories map[string]string
-	aliases   []byte
+	prefix    string
+	aliases   ssac.Source
 }
 
 func (l *testLinker) compiler(host *ssa.Package) *packageCompiler {
-	return &packageCompiler{testLinker: l, host: host, index: make(setupIndex), factories: make(map[string]string)}
+	return &packageCompiler{testLinker: l, host: host, prefix: machinePrefix(host), index: make(setupIndex), factories: make(map[string]string)}
 }
 
 func (c *packageCompiler) finish() error {
 	if len(c.index) == 0 {
 		return nil
 	}
-	src := fmt.Appendf(nil, "package %s\nimport st %q\n", overlayPackage(c.host), "github.com/loov/schedtest")
+	var src ssac.Source
+	src.Line("package %s\nimport @st %q", overlayPackage(c.host), "github.com/loov/schedtest")
 	src = append(src, c.aliases...)
-	return c.write(c.host, append(src, c.index.source()...))
+	return c.write(c.prefix+"_", append(src, c.index.source()...))
 }
 
 func (c *packageCompiler) compilePackage(pkg *ssa.Package, meta gosource.Package, paths []string, sources sourceVariants, inputs overlayInputs) error {
@@ -91,7 +94,7 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 	layout, err := r.layout(c.blocks)
 	if err != nil {
 		// Defer a source diagnostic until the test selects this setup.
-		c.index.add(addr, key, fmt.Sprintf("st.Rejected(%q,%t)", err.Error(), errors.As(err, new(Limitation))))
+		c.index.add(addr, key, ssac.Fragment("@st.Rejected(%q,%t)", err.Error(), errors.As(err, new(Limitation))))
 		return nil
 	}
 	expr, err := c.binding(layout, addr.reported.path, addr.line, key)
@@ -112,7 +115,7 @@ type setupLayout struct {
 	offset, inputs    int
 	linear, unchanged bool
 	features          frameFeatures
-	fixed             []byte
+	fixed             ssac.Source
 	native            nativeProjection
 }
 
@@ -150,7 +153,7 @@ func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 	if v != nil {
 		out.fixed, err = v.emitFixed(fn, &a)
 	} else {
-		out.fixed, err = emitFixedCalls(fn, &a, r.frame)
+		out.fixed, err = emitFixedTemplate(fn, &a, r.frame)
 	}
 	if err != nil && r.frame == nil {
 		out.fixed = nil
@@ -164,7 +167,7 @@ func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 
 func (c *packageCompiler) binding(layout setupLayout, file string, line int, key selection) (string, error) {
 	if layout.unchanged {
-		return "st.Unchanged()", nil
+		return ssac.Fragment("@st.Unchanged()"), nil
 	}
 	if layout.fixed == nil {
 		return layout.managedExpr(), nil
@@ -185,15 +188,15 @@ func (c *packageCompiler) binding(layout setupLayout, file string, line int, key
 		// collides with an import or a local in the generated lookup.
 		typ := types.TypeString(types.Unalias(v.Type()), func(*types.Package) string { return "" })
 		name := fmt.Sprintf("panicType%d", len(c.aliases))
-		c.aliases = fmt.Appendf(c.aliases, "type %s = %s\n", name, typ)
-		panicField = ",Panic:" + name + "(" + v.Value.ExactString() + ")"
+		c.aliases.Line("type @%s = %s", name, typ)
+		panicField = ssac.Fragment(",Panic:@%s(%s)", name, v.Value.ExactString())
 	}
-	return fmt.Sprintf("%s.At(%d,%d,st.NativeProjection{Reject:%q,Invariant:%q,Assertion:%q,NilPanic:%t%s})", factory, layout.offset, layout.features, plan.Reject, plan.Invariant, plan.Assertion, plan.NilPanic, panicField), nil
+	return ssac.Fragment("%s.At(%d,%d,@st.NativeProjection{Reject:%q,Invariant:%q,Assertion:%q,NilPanic:%t%s})", factory, layout.offset, layout.features, plan.Reject, plan.Invariant, plan.Assertion, plan.NilPanic, panicField), nil
 }
 
 // Intern only complete, byte-identical Go artifacts. Each distinct
 // factory keeps its own import scope and its own private declarations.
-func (c *packageCompiler) factory(src []byte, inputs int) (string, error) {
+func (c *packageCompiler) factory(src ssac.Source, inputs int) (string, error) {
 	if name, ok := c.factories[string(src)]; ok {
 		return name, nil
 	}
@@ -201,9 +204,11 @@ func (c *packageCompiler) factory(src []byte, inputs int) (string, error) {
 	if inputs == 1 {
 		ctor = "CaseFactory"
 	}
-	name := machineName(len(c.files), c.host.Pkg.Scope(), "factorySSA")
-	code := fmt.Appendf(src, "\nvar factorySSA = st.%s(machineSSA)\n", ctor)
-	if err := c.write(c.host, code); err != nil {
+	prefix := fmt.Sprintf("%s%d_", c.prefix, len(c.files))
+	name := prefix + "factorySSA"
+	code := src
+	code.Line("var @factorySSA = @st.%s(@machineSSA)", ctor)
+	if err := c.write(prefix, code); err != nil {
 		return "", err
 	}
 	c.factories[string(src)] = name

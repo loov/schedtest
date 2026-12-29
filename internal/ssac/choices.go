@@ -127,7 +127,7 @@ func (e *emitter) bindChoices() {
 				dynamic = true
 			} else if len(g.options) != 0 {
 				if n == 0 {
-					e.line("optionsSSA:=[...][]string{")
+					e.line("@optionsSSA:=[...][]string{")
 				}
 				e.line("%#v,", g.options)
 				n++
@@ -139,7 +139,7 @@ func (e *emitter) bindChoices() {
 	} else if !dynamic {
 		return
 	}
-	e.line("st.BindChoices(&m,func(s worldSSA,id int)[]string{")
+	e.line("@st.BindChoices(&m,func(s @worldSSA,id int)[]string{")
 	n = 0
 	e.byGroup("id", func(b *body) {
 		if len(b.named) == 0 && !dynamic {
@@ -150,7 +150,7 @@ func (e *emitter) bindChoices() {
 			if g.table != nil {
 				e.emitChoiceTable(b, g)
 			} else if len(g.options) != 0 {
-				e.line("case %d:return optionsSSA[%d]", g.pc, n)
+				e.line("case %d:return @optionsSSA[%d]", g.pc, n)
 				n++
 			}
 		}

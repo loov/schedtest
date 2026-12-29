@@ -41,17 +41,17 @@ func (e *emitter) storedType(t types.Type) string {
 		return t.Underlying().String()
 	}
 	if _, ok := t.(*types.Pointer); ok {
-		return "addrSSA"
+		return pattern("@addrSSA")
 	}
 	if id := e.nodeIndex(t); id >= 0 {
-		return fmt.Sprintf("node%dSSA", id)
+		return Fragment("@node%dSSA", id)
 	}
 	return t.String()
 }
 
 func (e *emitter) nativeType(t types.Type) string {
 	if isTime(t) {
-		return "st.ModelTime"
+		return pattern("@st.ModelTime")
 	}
 	if scalar(t.Underlying()) {
 		return t.Underlying().String()
@@ -72,14 +72,14 @@ func (e *emitter) nativeType(t types.Type) string {
 // zero is a valid target. Store one-based field numbers in elements.
 // Registers use the usual field number or a reserved ID for nil.
 func (e *emitter) edgeCode(nilID int) {
-	e.line("const nilSSA wordSSA=%d", nilID)
-	e.line(`func packSSA(a addrSSA)addrSSA{
-  if a.base==nilSSA{return addrSSA{}}
+	e.line("const @nilSSA @wordSSA=%d", nilID)
+	e.line(`func @packSSA(a @addrSSA)@addrSSA{
+  if a.base==@nilSSA{return @addrSSA{}}
   a.base++
   return a
  }
- func unpackSSA(a addrSSA)addrSSA{
-  if a.base==0{return addrSSA{base:nilSSA}}
+ func @unpackSSA(a @addrSSA)@addrSSA{
+  if a.base==0{return @addrSSA{base:@nilSSA}}
   a.base--
   return a
  }`)
@@ -145,11 +145,11 @@ func (e *emitter) setupScalar(id int) bool {
 
 func (l *layout) storeEdge(b *body, x *ssa.Store, arg func(ssa.Value) string) string {
 	if c, ok := x.Val.(*ssa.Const); ok && c.IsNil() {
-		return "addrSSA{}"
+		return pattern("@addrSSA{}")
 	}
 	if id, ok := b.captures[x.Val]; ok {
 		if ptr, ok := x.Val.Type().(*types.Pointer); ok && scalar(ptr.Elem()) {
-			return fmt.Sprintf("packSSA(addrSSA{base:%d})", id)
+			return Fragment("@packSSA(@addrSSA{base:%d})", id)
 		}
 	}
 	r, ok := l.refs[x.Val]
@@ -161,7 +161,7 @@ func (l *layout) storeEdge(b *body, x *ssa.Store, arg func(ssa.Value) string) st
 			fail(b.fn, x, "private backing escapes through pointer element")
 		}
 	}
-	return "packSSA(a" + arg(x.Val) + ")"
+	return pattern("@packSSA(a") + arg(x.Val) + ")"
 }
 
 // An array of *T can contain an address into any published array of T.

@@ -1,8 +1,9 @@
 package formatnames
 
 import (
-	sprintf "fmt"
-	system "syscall"
+	// Both import names compete with generated package declarations.
+	schedtest_0_machineSSA "fmt"
+	schedtest0_factorySSA "syscall"
 	"testing"
 
 	sched "github.com/loov/schedtest"
@@ -23,7 +24,7 @@ func TestNames(t *testing.T) {
 	sched.Run(t, func(t *testing.T) {
 		m, err := sched.Compile(func(s *sched.Scenario) {
 			s.Go("worker", func(a *sched.Actor) {
-				names := sprintf.Sprintf("%T %T %T %T", formatType0SSA(1), wordSSA(2), machineSSA(3), schedtest0_machineSSA(4))
+				names := schedtest_0_machineSSA.Sprintf("%T %T %T %T", formatType0SSA(1), wordSSA(2), machineSSA(3), schedtest0_machineSSA(4))
 				a.Step("later")
 				if names != "formatnames.formatType0SSA formatnames.wordSSA formatnames.machineSSA formatnames.schedtest0_machineSSA" {
 					panic("wrong operand type")
@@ -39,8 +40,11 @@ func TestNames(t *testing.T) {
 
 		m, err = sched.Compile(func(s *sched.Scenario) {
 			s.Go("worker", func(a *sched.Actor) {
-				names := sprintf.Sprintf("%T %T %T %T", fmt(1), st(2), syscall(3), system.Errno(4))
-				if names != "formatnames.fmt formatnames.st formatnames.syscall syscall.Errno" {
+				names := schedtest_0_machineSSA.Sprintf("@st.@worldSSA\x00 %T %T %T %T", fmt(1), st(2), syscall(3), schedtest0_factorySSA.Errno(4))
+				// Assemble the expected text independently so mangling
+				// a literal @ or NUL in both operands still fails.
+				want := schedtest_0_machineSSA.Sprintf("%cst.%cworldSSA%c formatnames.fmt formatnames.st formatnames.syscall syscall.Errno", 64, 64, 0)
+				if names != want {
 					panic("wrong import type")
 				}
 			})

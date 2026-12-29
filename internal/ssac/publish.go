@@ -83,13 +83,13 @@ func (e *emitter) publish(b *body, v ssa.Value) {
 func (l *layout) fresh(e *emitter, g *gate, v ssa.Value, name string) string {
 	slot := l.alloc[v]
 	if slot.id >= l.shared {
-		e.line("a%s=addrSSA{base:%d}", name, slot.id)
+		e.line("a%s=@addrSSA{base:%d}", name, slot.id)
 		return slot.name()
 	}
 	cursor := slot.id + 1
 	g.read |= 1 << cursor
 	g.write |= 1 << cursor
-	e.line("a%s=addrSSA{base:%d,off:wordSSA(s.W%d)}", name, slot.id, cursor)
+	e.line("a%s=@addrSSA{base:%d,off:@wordSSA(s.W%d)}", name, slot.id, cursor)
 	e.line("s.W%d+=%d", cursor, slot.stride())
 	if e.nodeIndex(slot.elem) >= 0 {
 		return fmt.Sprintf("s.W%d[a%s.off:s.W%d]", slot.id, name, cursor)

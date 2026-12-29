@@ -611,7 +611,7 @@ func (e *emitter) laneOrder(l *laneGroup) {
 	if len(b.layout.private) != 0 || len(e.sites) != 0 {
 		fail(e.root, l.at, "private allocations in lanes")
 	}
-	e.line("func less%dSSA(s *worldSSA,i,j int)bool{", l.first)
+	e.line("func @less%dSSA(s *@worldSSA,i,j int)bool{", l.first)
 	compare := func(left, right string, t types.Type) {
 		if !scalar(t) {
 			fail(e.root, l.at, "non-scalar saved lane register")
@@ -651,7 +651,7 @@ func (e *emitter) laneOrder(l *laneGroup) {
 	pins := b.pinnedPeers()
 	if len(pins) > 0 {
 		l.pins = true
-		e.line("func pinnedSSA(s *worldSSA)bool{for i:=range s.Actors%s {switch s.Actors%s[i].frame.PC{", b.suffix, b.suffix)
+		e.line("func @pinnedSSA(s *@worldSSA)bool{for i:=range s.Actors%s {switch s.Actors%s[i].frame.PC{", b.suffix, b.suffix)
 		for _, pc := range pins {
 			e.line("case %d:return true", pc)
 		}
@@ -665,27 +665,27 @@ func (e *emitter) laneCode(groups []*laneGroup) {
 		// Reset only the continuation on a pause or return. The slot
 		// survives until the actor explicitly overwrites it.
 		if b.own != nil {
-			e.line("type laneSSA struct{frame frame%sSSA; slots struct{", b.suffix)
+			e.line("type @laneSSA struct{frame @frame%sSSA; slots struct{", b.suffix)
 			for i, t := range l.slots {
 				e.line("Slot%d %s", i, t)
 			}
 			e.line("}}")
 		}
 		if l.observed && slices.ContainsFunc(e.groups, func(actor *body) bool { return !actor.sumsLanes(l.n) }) {
-			e.line("func canonicalSSA(s worldSSA)worldSSA{return s}")
-			e.line("func representativeSSA(*worldSSA,int)bool{return true}")
+			e.line("func @canonicalSSA(s @worldSSA)@worldSSA{return s}")
+			e.line("func @representativeSSA(*@worldSSA,int)bool{return true}")
 			return
 		}
 
 		e.laneOrder(l)
 	}
-	e.line("func canonicalSSA(s worldSSA)worldSSA{")
+	e.line("func @canonicalSSA(s @worldSSA)@worldSSA{")
 	if e.panics {
 		e.line(`if s.Panic.Fault!=""{return s}`)
 	}
 	for _, l := range groups {
 		b := l.workers
-		e.line("for k:=1;k<%d;k++{for i:=k;i>0;i--{j:=i-1;if !less%dSSA(&s,i,j){break}", l.n, l.first)
+		e.line("for k:=1;k<%d;k++{for i:=k;i>0;i--{j:=i-1;if !@less%dSSA(&s,i,j){break}", l.n, l.first)
 		e.line("a:=&s.Actors%s;a[i],a[j]=a[j],a[i]", b.suffix)
 		if len(b.comm) > 0 {
 			e.line("q:=s.Wait[%d:];q[i],q[j]=q[j],q[i]", l.first)
@@ -696,12 +696,12 @@ func (e *emitter) laneCode(groups []*laneGroup) {
 		e.line("}}")
 	}
 	e.line("return s}")
-	e.line("func representativeSSA(s *worldSSA,id int)bool{")
+	e.line("func @representativeSSA(s *@worldSSA,id int)bool{")
 	for _, l := range groups {
 		b := l.workers
 		e.line("if i:=id-%d;i>=0&&i<%d{", l.first, l.n)
 		if l.pins {
-			e.line("if pinnedSSA(s){return true}")
+			e.line("if @pinnedSSA(s){return true}")
 		}
 		e.line("for j:=0;j<i;j++{")
 		if len(b.comm) > 0 {

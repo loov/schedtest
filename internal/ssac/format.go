@@ -151,16 +151,18 @@ func (e *emitter) formatArgs(b *body, call *ssa.Call, sprintf bool) ([]ssa.Value
 
 func (e *emitter) emitFormat(op *formatOp, call *ssa.Call, arg func(ssa.Value) string) {
 	if op.format == nil {
-		e.line("%s=syscall.Errno(%s).Error()", arg(call), arg(op.args[0]))
+		e.line("%s=@syscall.Errno(%s).Error()", arg(call), arg(op.args[0]))
 		return
 	}
 	var args []string
 	for _, v := range op.args {
 		t := v.Type().String()
-		if n, ok := v.Type().(*types.Named); ok && !errno(n) {
-			t = fmt.Sprintf("formatType%dSSA", slices.Index(e.formatTypes, n))
+		if errno(v.Type()) {
+			t = pattern("@syscall.Errno")
+		} else if n, ok := v.Type().(*types.Named); ok {
+			t = Fragment("@formatType%dSSA", slices.Index(e.formatTypes, n))
 		}
 		args = append(args, fmt.Sprintf("%s(%s)", t, arg(v)))
 	}
-	e.line("%s=fmt.Sprintf(%s,[]any{%s}...)", arg(call), arg(op.format), strings.Join(args, ","))
+	e.line("%s=@fmt.Sprintf(%s,[]any{%s}...)", arg(call), arg(op.format), strings.Join(args, ","))
 }

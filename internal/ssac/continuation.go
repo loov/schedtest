@@ -76,7 +76,7 @@ func (e *emitter) callerType(b *body) {
 	if b.stack != nil {
 		b.stack.declare(e, b)
 	} else {
-		e.line("type caller%sSSA struct{PC int", b.suffix)
+		e.line("type @caller%sSSA struct{PC int", b.suffix)
 	}
 	for _, v := range b.vals {
 		if b.callerSlots[v] {
@@ -92,9 +92,9 @@ func (e *emitter) saveCaller(b *body, g *gate) {
 		e.line("Caller:caller,")
 		return
 	case g.caller != nil:
-		e.line("Caller:caller%sSSA{PC:caller.PC,", b.suffix)
+		e.line("Caller:@caller%sSSA{PC:caller.PC,", b.suffix)
 	case len(b.callerSlots) > 0:
-		e.line("Caller:caller%sSSA{", b.suffix)
+		e.line("Caller:@caller%sSSA{", b.suffix)
 	default:
 		return
 	}
@@ -112,11 +112,11 @@ func (e *emitter) returnLocals(b *body) {
 	if len(b.calls) == 0 {
 		return
 	}
-	e.line("var caller caller%sSSA", b.suffix)
+	e.line("var caller @caller%sSSA", b.suffix)
 	for i, slot := range b.merges[b.calls[0].landing] {
 		e.line("var returned%d %s", i, e.nativeType(slot.Type()))
 		if elementPointer(slot.Type()) {
-			e.line("var areturned%d addrSSA; _=areturned%d", i, i)
+			e.line("var areturned%d @addrSSA; _=areturned%d", i, i)
 		}
 	}
 }

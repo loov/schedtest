@@ -76,7 +76,7 @@ func (s *setup) populateTable(x *ssa.MapUpdate) {
 			fail(s.root, x, "need an address into a setup array")
 		}
 		m.targets.include(r.initial())
-		value = fmt.Sprintf("packSSA(addrSSA{base:%d,off:%d})", r.field, r.low)
+		value = Fragment("@packSSA(@addrSSA{base:%d,off:%d})", r.field, r.low)
 	} else {
 		value = s.expr(x, x.Value)
 	}
@@ -368,14 +368,15 @@ func (m *table) iterator(e *emitter) {
 	e.line("for it.i<it.n{key:=it.keys[it.i];it.i++;if val,found:=m.get(key);found{return true,key,val}};return}")
 }
 
-func (m *table) name() string {
+func (m *table) ident(prefix string) string {
 	if m.local != nil {
-		return fmt.Sprintf("privateMap%dSSA", m.id)
+		return Fragment("@%sprivateMap%dSSA", prefix, m.id)
 	}
-	return fmt.Sprintf("table%dSSA", m.id)
+	return Fragment("@%stable%dSSA", prefix, m.id)
 }
 
-func (m *table) cursor() string { return "iter" + m.name() }
+func (m *table) name() string   { return m.ident("") }
+func (m *table) cursor() string { return m.ident("iter") }
 
 func (m *table) lower(e *emitter, l *layout, g *gate, ins ssa.Instruction, arg func(ssa.Value) string) {
 	mask := m.mask
@@ -400,7 +401,7 @@ func (m *table) lower(e *emitter, l *layout, g *gate, ins ssa.Instruction, arg f
 		if m.targets != nil {
 			name := arg(x)
 			e.line("a%s,_=%s.get(%s)", name, target, arg(x.Index))
-			l.decode(e, x, name, "unpackSSA(a"+name+")")
+			l.decode(e, x, name, pattern("@unpackSSA(a")+name+")")
 			return
 		}
 		dst := arg(x) + ",_"
@@ -478,9 +479,9 @@ func (e *emitter) tableKeys() {
 // as one part even when the dependency analysis separates its keys.
 func (e *emitter) journalAccess() string {
 	if len(e.tables) == 0 {
-		return "accessSSA"
+		return pattern("@accessSSA")
 	}
-	e.line("func journalSSA(s *worldSSA,id int)st.Access{a:=accessSSA(s,id)")
+	e.line("func @journalSSA(s *@worldSSA,id int)@st.Access{a:=@accessSSA(s,id)")
 	for id := range e.types {
 		if m := e.tables[id]; m != nil && len(m.keys) > 0 {
 			e.line("if a.Read & %d!=0{a.Read=a.Read &^ %d | %d}", m.mask, m.mask, uint64(1)<<id)
@@ -488,7 +489,7 @@ func (e *emitter) journalAccess() string {
 		}
 	}
 	e.line("return a}")
-	return "journalSSA"
+	return pattern("@journalSSA")
 }
 
 func mapBuiltin(c *ssa.Call) bool {

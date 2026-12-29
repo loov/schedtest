@@ -116,9 +116,9 @@ func (e *emitter) bindChanges(labels []string) {
 	if len(labels) == 0 && !e.clock {
 		return
 	}
-	e.line("m.Changes=func(a,b worldSSA)[]st.Change{var diff []st.Change")
+	e.line("m.Changes=func(a,b @worldSSA)[]@st.Change{var diff []@st.Change")
 	if e.clock {
-		e.line(`if a.Clock.Now!=b.Clock.Now{diff=append(diff,st.Change{Field:"clock",Before:fmt.Sprint(a.Clock.Now),After:fmt.Sprint(b.Clock.Now)})}`)
+		e.line(`if a.Clock.Now!=b.Clock.Now{diff=append(diff,@st.Change{Field:"clock",Before:@fmt.Sprint(a.Clock.Now),After:@fmt.Sprint(b.Clock.Now)})}`)
 	}
 	for id, label := range labels {
 		t := e.types[id]
@@ -133,13 +133,13 @@ func (e *emitter) bindChanges(labels []string) {
 			if shift := e.arrayShift[id]; shift != 0 {
 				index += "<<" + strconv.Itoa(shift)
 			}
-			name = fmt.Sprintf(`fmt.Sprint(%s,"[",%s,"]")`, name, index)
+			name = Fragment(`@fmt.Sprint(%s,"[",%s,"]")`, name, index)
 		}
-		show := "fmt.Sprint(%s)"
+		show := pattern("@fmt.Sprint(%s)")
 		if basic, ok := t.(*types.Basic); ok && basic.Info()&types.IsString != 0 {
-			show = `fmt.Sprintf("%%q",%s)`
+			show = pattern(`@fmt.Sprintf("%%q",%s)`)
 		}
-		e.line("if a.%s!=b.%s{diff=append(diff,st.Change{Field:%s,Before:%s,After:%s})}", field, field, name, fmt.Sprintf(show, "a."+field), fmt.Sprintf(show, "b."+field))
+		e.line("if a.%s!=b.%s{diff=append(diff,@st.Change{Field:%s,Before:%s,After:%s})}", field, field, name, fmt.Sprintf(show, "a."+field), fmt.Sprintf(show, "b."+field))
 		if ok {
 			e.line("}")
 		}

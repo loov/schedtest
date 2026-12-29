@@ -221,7 +221,7 @@ func (p *expansion) timerReceive(x *ssa.UnOp) bool {
 }
 
 func (e *emitter) expireTimers() {
-	e.line("func expireSSA(s *worldSSA){")
+	e.line("func @expireSSA(s *@worldSSA){")
 	for _, b := range e.groups {
 		for _, ins := range b.code {
 			tm := b.timer[ins]
@@ -308,23 +308,23 @@ func (e *emitter) emitTimer(tm *channelTimer, op *timerChange, x *ssa.Call, arg 
 // later missed periods and resume at the next point on its phase.
 func (e *emitter) receiveTimer(tm *channelTimer, dst string) {
 	slot := tm.slot("c.Actor")
-	e.line("%s=st.ModelNow(%s)", dst, slot)
+	e.line("%s=@st.ModelNow(%s)", dst, slot)
 	if !tm.ticker {
 		e.line("%s=0", slot)
 		return
 	}
-	e.line("if s.Clock.Now==st.LastClock{%s=0}else{", slot)
+	e.line("if s.Clock.Now==@st.LastClock{%s=0}else{", slot)
 	e.line("period:=%s", tm.period("c.Actor"))
 	e.deadline(slot, fmt.Sprintf("period-(s.Clock.Now-%s)%%period", slot))
 	e.line("}")
 }
 
 func (e *emitter) deadline(slot, d string) {
-	e.line("%s=s.Clock.Now+min(max(int64(0),%s),st.LastClock-s.Clock.Now)", slot, d)
+	e.line("%s=s.Clock.Now+min(max(int64(0),%s),@st.LastClock-s.Clock.Now)", slot, d)
 }
 
 func (e *emitter) clockCode() {
-	e.line("func delaySSA(s *worldSSA)time.Duration{")
+	e.line("func @delaySSA(s *@worldSSA)@time.Duration{")
 	if e.timerControls {
 		e.line("if s.Clock.Stopping!=0{return 0}")
 	}
@@ -357,7 +357,7 @@ func (e *emitter) clockCode() {
 	} else if e.timerSlots > 0 {
 		e.line("for _,due:=range s.Clock.Timers{if next:=due-s.Clock.Now;next>0&&(d==0||next<d){d=next}}")
 	}
-	e.line("return time.Duration(d)}")
+	e.line("return @time.Duration(d)}")
 	if e.timerSlots > 0 {
 		e.expireTimers()
 	}
@@ -430,9 +430,9 @@ func clockOperation(call *ssa.Call) clockOp {
 
 func (e *emitter) emitClockCall(b *body, call *ssa.Call, op clockOp, arg func(ssa.Value) string) {
 	dst := arg(call)
-	now := "st.ModelNow(1)"
+	now := pattern("@st.ModelNow(1)")
 	if e.clock {
-		now = "st.ModelNow(s.Clock.Now)"
+		now = pattern("@st.ModelNow(s.Clock.Now)")
 	}
 	args := call.Call.Args
 	if op == nowOp {
@@ -455,7 +455,7 @@ func (e *emitter) emitClockCall(b *body, call *ssa.Call, op clockOp, arg func(ss
 	case addOp:
 		e.line("if sum,ok:=%s.Add(%s);ok{%s=sum}else{", v, arg(args[1]), dst)
 		if b.end != 0 {
-			e.line("s.TimeLimit=true;*f=frame%sSSA{PC:-1};return", b.suffix)
+			e.line("s.TimeLimit=true;*f=@frame%sSSA{PC:-1};return", b.suffix)
 		} else if b.predicate {
 			e.line("panic(%s)", timeLimit)
 		} else {
@@ -467,7 +467,7 @@ func (e *emitter) emitClockCall(b *body, call *ssa.Call, op clockOp, arg func(ss
 	}
 }
 
-const timeLimit = `st.Limitation("time.Time.Add leaves the years the model can represent")`
+var timeLimit = pattern(`@st.Limitation("time.Time.Add leaves the years the model can represent")`)
 
 func isTime(t types.Type) bool {
 	n, ok := types.Unalias(t).(*types.Named)

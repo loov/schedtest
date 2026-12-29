@@ -215,9 +215,9 @@ func (e *emitter) emitAssertion(b *body, call *ssa.Call, a *assertion, arg func(
 		args = append(args, fmt.Sprintf("%s(%s)", v.Type().Underlying(), arg(v)))
 	}
 	if a.format != nil {
-		e.line("s.Failure=st.Violation(%q+fmt.Sprintf(%s,[]any{%s}...))", prefix, arg(a.format), strings.Join(args, ","))
+		e.line("s.Failure=@st.Violation(%q+@fmt.Sprintf(%s,[]any{%s}...))", prefix, arg(a.format), strings.Join(args, ","))
 	} else {
-		e.line("s.Failure=st.Violation(%q+fmt.Sprintln(%s));s.Failure=s.Failure[:len(s.Failure)-1]", prefix, strings.Join(args, ","))
+		e.line("s.Failure=@st.Violation(%q+@fmt.Sprintln(%s));s.Failure=s.Failure[:len(s.Failure)-1]", prefix, strings.Join(args, ","))
 	}
 	e.stopOnFailure(b)
 }
@@ -225,7 +225,7 @@ func (e *emitter) emitAssertion(b *body, call *ssa.Call, a *assertion, arg func(
 func (e *emitter) stopOnFailure(b *body) {
 	// SSA still has a successor after the call. Keep its label
 	// reachable to the Go compiler, even on an unconditional failure.
-	e.line("if s.Failure!=\"\"{*f=frame%sSSA{PC:-1};return}", b.suffix)
+	e.line("if s.Failure!=\"\"{*f=@frame%sSSA{PC:-1};return}", b.suffix)
 }
 
 // A concrete operand with a single boxing use needs no saved interface.
@@ -296,6 +296,6 @@ func (e *emitter) emitPanic(b *body, p *ssa.Panic, arg func(ssa.Value) string) {
 	// Canonicalize byte and rune just as the model does for replay.
 	typ := types.Typ[v.Type().Underlying().(*types.Basic).Kind()]
 	prefix := fmt.Sprintf("%s %s: panic: ", site(p.Parent(), p.Pos()), p.Parent().Name())
-	e.line("s.Panic=st.NewModelPanic(%q+fmt.Sprint(%s(%s)),%q)", prefix, typ, arg(v), e.panicType(v.Type()))
-	e.line("*f=frame%sSSA{PC:-1};return", b.suffix)
+	e.line("s.Panic=@st.NewModelPanic(%q+@fmt.Sprint(%s(%s)),%q)", prefix, typ, arg(v), e.panicType(v.Type()))
+	e.line("*f=@frame%sSSA{PC:-1};return", b.suffix)
 }

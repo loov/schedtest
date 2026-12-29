@@ -3,6 +3,7 @@ package schedtest
 import (
 	"encoding/json"
 	"fmt"
+	"go/format"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -290,7 +291,7 @@ func addManagedReference(t *testing.T, dir string, files map[string]string, root
 	if err != nil {
 		t.Fatal(err)
 	}
-	code := append(shapes.source(pkg.Pkg.Name()), index.source()...)
+	code := referenceSource(pkg.Pkg.Name(), shapes, index)
 	path := filepath.Join(t.TempDir(), "reference.go")
 	writeTestFile(t, path, code)
 	files[dest] = path
@@ -319,4 +320,22 @@ func compileSharedMachine(fn *ssa.Function) (src []byte, err error) {
 		return nil, err
 	}
 	return emitFixed(fn, &a)
+}
+
+// Standalone fixtures refer to unprefixed private declarations. Format
+// only these test inputs, where assertions compare Go source snippets.
+func emitFixed(fn *ssa.Function, a *analysis) ([]byte, error) {
+	return emitFixedCalls(fn, a, nil)
+}
+
+func emitFixedCalls(fn *ssa.Function, a *analysis, frame *ssa.Function) ([]byte, error) {
+	src, err := emitFixedTemplate(fn, a, frame)
+	if err != nil {
+		return nil, err
+	}
+	return format.Source(src.Bind(""))
+}
+
+func referenceSource(pkg string, shapes frameShapes, index setupIndex) []byte {
+	return append(shapes.source(pkg), index.source()...).Bind("")
 }

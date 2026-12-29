@@ -1,8 +1,6 @@
 package schedtest
 
 import (
-	"bytes"
-	"fmt"
 	"go/token"
 	"maps"
 	"slices"
@@ -70,13 +68,13 @@ func (shapes frameShapes) collect(a analysis) (flags frameFeatures, err error) {
 	return flags, nil
 }
 
-func (shapes frameShapes) source(pkg string) []byte {
-	var src bytes.Buffer
-	fmt.Fprintf(&src, "package %s\nimport st %q\n", pkg, "github.com/loov/schedtest")
-	fmt.Fprintln(&src, "func init(){st.LinkBlocks(func(key uint64) st.Block {switch key{")
+func (shapes frameShapes) source(pkg string) ssac.Source {
+	var src ssac.Source
+	src.Line("package %s\nimport @st %q", pkg, "github.com/loov/schedtest")
+	src.Line("func init(){@st.LinkBlocks(func(key uint64) @st.Block {switch key{")
 	for _, key := range slices.Sorted(maps.Keys(shapes)) {
 		shapes[key].Emit(&src)
 	}
-	fmt.Fprintln(&src, "};return nil})}")
-	return src.Bytes()
+	src.Line("};return nil})}")
+	return src
 }

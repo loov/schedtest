@@ -1,17 +1,13 @@
 package schedtest
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"go/ast"
-	"go/format"
-	"go/parser"
-	"go/token"
 	"go/types"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/loov/schedtest/internal/contract"
 	"github.com/loov/schedtest/internal/gosource"
@@ -49,11 +45,7 @@ func (a *analysis) sameFixedError(left, right *ssa.Global) (bool, bool) {
 
 // Fixed layouts cannot yet run implicit checks on a setup object.
 // Use the model's own index, including directives on nested fields.
-func emitFixed(fn *ssa.Function, a *analysis) (src []byte, err error) {
-	return emitFixedCalls(fn, a, nil)
-}
-
-func emitFixedCalls(fn *ssa.Function, a *analysis, frame *ssa.Function) (src []byte, err error) {
+func emitFixedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src ssac.Source, err error) {
 	defer recoverFixed(fn, &err)
 	// Match initialize, including a directive that acquires a lock.
 	p := &program{analysis: *a}
@@ -209,7 +201,7 @@ func (l *testLinker) finish(host *ssa.Package) error {
 	if len(l.blocks) == 0 {
 		return nil
 	}
-	return l.write(host, l.blocks.source(overlayPackage(host)))
+	return l.write(machinePrefix(host)+"_", l.blocks.source(overlayPackage(host)))
 }
 
 func (sources sourceVariants) overlayInputs() overlayInputs {
@@ -271,16 +263,12 @@ func (v sourceVariant) selectRoots(meta gosource.Package, roots []*ssa.Function)
 	return out
 }
 
-func (l *testLinker) write(pkg *ssa.Package, src []byte) error {
+func (l *testLinker) write(prefix string, src ssac.Source) error {
 	n := len(l.files)
-	src, err := renameMachineSymbols(src, n, pkg.Pkg.Scope())
-	if err != nil {
-		return err
-	}
 	// A bare decimal suffix can act as a GOARCH constraint at 386.
 	name := fmt.Sprintf("zz_schedtest_machine%d_test.go", n)
 	path := filepath.Join(l.dir, name)
-	if err := os.WriteFile(path, src, 0600); err != nil {
+	if err := os.WriteFile(path, src.Bind(prefix), 0600); err != nil {
 		return err
 	}
 	l.files[filepath.Join(l.meta.Dir, name)] = path
@@ -313,63 +301,22 @@ func recoverFixed(fn *ssa.Function, err *error) {
 	}
 }
 
-func machineName(n int, scope *types.Scope, name string) string {
-	name = fmt.Sprintf("schedtest%d_%s", n, name)
-	for scope.Lookup(name) != nil {
-		name += "_"
-	}
-	return name
-}
-
-// Move each machine's declarations and imports out of the way of
-// the source package and of other machines in the same build.
-func renameMachineSymbols(src []byte, n int, scope *types.Scope) ([]byte, error) {
-	fs := token.NewFileSet()
-	f, err := parser.ParseFile(fs, "", src, 0)
-	if err != nil {
-		return nil, err
-	}
-	names := make(map[*ast.Object]string)
-	for name, obj := range f.Scope.Objects {
-		if name != "init" {
-			names[obj] = machineName(n, scope, name)
-		}
-	}
-	// The parser binds declarations but leaves imports unresolved.
-	// All imports in a generated file have explicit names.
-	imports := make(map[string]string)
-	for _, imp := range f.Imports {
-		if imp.Name == nil {
-			return nil, fmt.Errorf("schedtest: missing generated import name for %s", imp.Path.Value)
-		}
-		local := imp.Name.Name
-		imp.Name.Name = machineName(n, scope, local)
-		imports[local] = imp.Name.Name
-	}
-	ast.Inspect(f, func(node ast.Node) bool {
-		switch x := node.(type) {
-		case *ast.TypeSpec:
-			// Top-level aliases in the emitter refer to source or
-			// predeclared types. Parsing this file alone can bind
-			// their operands to unrelated generated declarations.
-			if name, ok := names[x.Name.Obj]; ok && x.Assign.IsValid() {
-				x.Name.Name = name
-				return false
-			}
-		case *ast.SelectorExpr:
-			if id, ok := x.X.(*ast.Ident); ok && id.Obj == nil {
-				if name, ok := imports[id.Name]; ok {
-					id.Name = name
-				}
-			}
-		case *ast.Ident:
-			if name, ok := names[x.Obj]; ok {
-				x.Name = name
+// Go forbids a package declaration from colliding with an import in
+// any file. Reserve a prefix against the package and all file scopes
+// once, then give each distinct machine its own number under it.
+func machinePrefix(pkg *ssa.Package) string {
+	prefix := "schedtest"
+	avoid := func(scope *types.Scope) {
+		for _, name := range scope.Names() {
+			for strings.HasPrefix(name, prefix) {
+				prefix += "_"
 			}
 		}
-		return true
-	})
-	var out bytes.Buffer
-	err = format.Node(&out, fs, f)
-	return out.Bytes(), err
+	}
+	scope := pkg.Pkg.Scope()
+	avoid(scope)
+	for i := range scope.NumChildren() {
+		avoid(scope.Child(i))
+	}
+	return prefix
 }

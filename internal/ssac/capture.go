@@ -142,7 +142,7 @@ func (r setupView) load(e *emitter, name string) {
 	} else {
 		e.line("%s=s.W%d[%d:%d:%d]", name, r.field, r.low, r.high, r.limit)
 	}
-	e.line("a%s=addrSSA{base:%d,off:%d}", name, r.field, r.low)
+	e.line("a%s=@addrSSA{base:%d,off:%d}", name, r.field, r.low)
 }
 
 // A captured variable has one cell even if several closures reference
@@ -161,9 +161,9 @@ func (r setupView) initial() origins {
 
 func (h *viewCell) init(e *emitter) {
 	if h.element {
-		e.line("m.Initial.W%d=addrSSA{%d,%d}", h.id, h.field, h.low)
+		e.line("m.Initial.W%d=@addrSSA{%d,%d}", h.id, h.field, h.low)
 	} else {
-		e.line("m.Initial.W%d=sliceSSA{addrSSA{%d,%d},%d,%d}", h.id, h.field, h.low, h.high-h.low, h.limit-h.low)
+		e.line("m.Initial.W%d=@sliceSSA{@addrSSA{%d,%d},%d,%d}", h.id, h.field, h.low, h.high-h.low, h.limit-h.low)
 	}
 }
 

@@ -1,55 +1,55 @@
 // Buffers and deliveries contain scalar bits. The generated sends
 // convert to the declared element type before widening to a word.
-func bitsSSA[T ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr](x T) uint64 {
+func @bitsSSA[T ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr](x T) uint64 {
 	return uint64(x)
 }
-func boolBitsSSA(x bool) uint64 {
+func @boolBitsSSA(x bool) uint64 {
 	if x {
 		return 1
 	}
 	return 0
 }
 
-type bufferSSA struct {
+type @bufferSSA struct {
 	data     []uint64
 	capacity int
 	n        *uint32
 	closed   bool
 }
 
-type endpointSSA struct {
+type @endpointSSA struct {
 	field int
 	send  bool
 	slot  int
 }
 
-type operationSSA struct {
-	cases    []endpointSSA
+type @operationSSA struct {
+	cases    []@endpointSSA
 	fallback bool
 }
 
-type resultSSA struct {
+type @resultSSA struct {
 	index int
 	value uint64
 	ok    bool
 }
 
-type transferSSA struct {
+type @transferSSA struct {
 	index, peer, other int
 }
 
-func (b bufferSSA) ready(send bool) bool {
+func (b @bufferSSA) ready(send bool) bool {
 	return b.closed || send && int(*b.n) < b.capacity || !send && *b.n != 0
 }
 
 // A select with a default or an immediately ready case can initiate
 // a transfer but cannot be a waiting partner.
-func waitingSSA(s *worldSSA, op operationSSA) bool {
+func @waitingSSA(s *@worldSSA, op @operationSSA) bool {
 	if op.fallback {
 		return false
 	}
 	for _, c := range op.cases {
-		if c.field >= 0 && bufferAtSSA(s, c.field).ready(c.send) {
+		if c.field >= 0 && @bufferAtSSA(s, c.field).ready(c.send) {
 			return false
 		}
 	}
@@ -58,18 +58,18 @@ func waitingSSA(s *worldSSA, op operationSSA) bool {
 
 // A negative variant counts all options without constructing a slice
 // of transfers. Resume enumerates the same options up to its variant.
-func transfersSSA(s *worldSSA, id, variant int) (transferSSA, int) {
-	op := operationsSSA[s.Wait[id].op]
+func @transfersSSA(s *@worldSSA, id, variant int) (@transferSSA, int) {
+	op := @operationsSSA[s.Wait[id].op]
 	n := 0
 	immediate := false
 	for i, c := range op.cases {
 		if c.field < 0 {
 			continue
 		}
-		b := bufferAtSSA(s, c.field)
+		b := @bufferAtSSA(s, c.field)
 		if b.ready(c.send) {
 			if n == variant {
-				return transferSSA{i, -1, 0}, 0
+				return @transferSSA{i, -1, 0}, 0
 			}
 			n++
 			immediate = true
@@ -82,14 +82,14 @@ func transfersSSA(s *worldSSA, id, variant int) (transferSSA, int) {
 			if j == id || peer.op == 0 || peer.done {
 				continue
 			}
-			other := operationsSSA[peer.op]
-			if !waitingSSA(s, other) {
+			other := @operationsSSA[peer.op]
+			if !@waitingSSA(s, other) {
 				continue
 			}
 			for k, d := range other.cases {
 				if d.field == c.field && d.send != c.send {
 					if n == variant {
-						return transferSSA{i, j, k}, 0
+						return @transferSSA{i, j, k}, 0
 					}
 					n++
 				}
@@ -98,25 +98,25 @@ func transfersSSA(s *worldSSA, id, variant int) (transferSSA, int) {
 	}
 	if !immediate && op.fallback {
 		if n == variant {
-			return transferSSA{-1, -1, 0}, 0
+			return @transferSSA{-1, -1, 0}, 0
 		}
 		n++
 	}
 	if variant >= 0 {
 		panic("invalid channel variant")
 	}
-	return transferSSA{}, n
+	return @transferSSA{}, n
 }
 
-func channelOfferSSA(s *worldSSA, id int) (string, int) {
+func @channelOfferSSA(s *@worldSSA, id int) (string, int) {
 	if s.Wait[id].done {
 		return "handoff", 1
 	}
-	_, n := transfersSSA(s, id, -1)
+	_, n := @transfersSSA(s, id, -1)
 	return "channel", n
 }
 
-func (b bufferSSA) pop(tail uint64) uint64 {
+func (b @bufferSSA) pop(tail uint64) uint64 {
 	if len(b.data) == 0 {
 		return 0
 	}
@@ -128,29 +128,29 @@ func (b bufferSSA) pop(tail uint64) uint64 {
 
 // The peer's private frame belongs to its next scheduled step. Keep
 // its completed result in shared storage until it consumes the handoff.
-func transferStepSSA(s *worldSSA, id, variant int) resultSSA {
+func @transferStepSSA(s *@worldSSA, id, variant int) @resultSSA {
 	p := &s.Wait[id]
 	if p.done {
-		r := resultSSA{int(p.index), p.values[0], p.ok}
-		*p = pendingSSA{}
+		r := @resultSSA{int(p.index), p.values[0], p.ok}
+		*p = @pendingSSA{}
 		return r
 	}
-	t, _ := transfersSSA(s, id, variant)
-	r := resultSSA{index: t.index}
+	t, _ := @transfersSSA(s, id, variant)
+	r := @resultSSA{index: t.index}
 	if t.index >= 0 {
-		c := operationsSSA[p.op].cases[t.index]
-		b := bufferAtSSA(s, c.field)
+		c := @operationsSSA[p.op].cases[t.index]
+		b := @bufferAtSSA(s, c.field)
 		if t.peer >= 0 {
 			peer := &s.Wait[t.peer]
 			if c.send {
-				*peer = pendingSSA{done: true, index: uint16(t.other), ok: true}
+				*peer = @pendingSSA{done: true, index: uint16(t.other), ok: true}
 				peer.values[0] = p.values[c.slot]
 			} else {
-				r.value, r.ok = peer.values[operationsSSA[peer.op].cases[t.other].slot], true
+				r.value, r.ok = peer.values[@operationsSSA[peer.op].cases[t.other].slot], true
 				if *b.n != 0 {
 					r.value = b.pop(r.value)
 				}
-				*peer = pendingSSA{done: true, index: uint16(t.other)}
+				*peer = @pendingSSA{done: true, index: uint16(t.other)}
 			}
 		} else if c.send {
 			if len(b.data) != 0 {
@@ -162,19 +162,19 @@ func transferStepSSA(s *worldSSA, id, variant int) resultSSA {
 			*b.n--
 		}
 	}
-	*p = pendingSSA{}
+	*p = @pendingSSA{}
 	return r
 }
 
 // Verification follows the same transfer after two worker IDs trade
 // places. Its ordinal can change even for an actor outside the group.
-func transferIDsSSA(s worldSSA, id int, add func(int, int, int)) {
+func @transferIDsSSA(s @worldSSA, id int, add func(int, int, int)) {
 	if s.Wait[id].op == 0 || s.Wait[id].done {
 		return
 	}
-	_, n := transfersSSA(&s, id, -1)
+	_, n := @transfersSSA(&s, id, -1)
 	for v := range n {
-		t, _ := transfersSSA(&s, id, v)
+		t, _ := @transfersSSA(&s, id, v)
 		add(t.index, t.peer, t.other)
 	}
 }

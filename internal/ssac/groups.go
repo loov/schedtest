@@ -8,22 +8,22 @@ import "fmt"
 func (e *emitter) frames() {
 	if len(e.sites) > 0 {
 		if len(e.groups) == 1 {
-			e.line("Roots [%d]rootsSSA", len(e.labels))
+			e.line("Roots [%d]@rootsSSA", len(e.labels))
 		} else {
 			// Relocation can update registers in any group. Bind all
 			// of them as one shared part before the private frames.
 			e.line("Roots struct{")
 			for _, b := range e.groups {
-				e.line("G%d [%d]roots%sSSA", b.first, b.end-b.first, b.suffix)
+				e.line("G%d [%d]@roots%sSSA", b.first, b.end-b.first, b.suffix)
 			}
 			e.line("}")
 		}
 	}
 	for _, b := range e.groups {
 		if b.own != nil {
-			e.line("Actors%s [%d]laneSSA", b.suffix, b.end-b.first)
+			e.line("Actors%s [%d]@laneSSA", b.suffix, b.end-b.first)
 		} else {
-			e.line("Actors%s [%d]frame%sSSA", b.suffix, b.end-b.first, b.suffix)
+			e.line("Actors%s [%d]@frame%sSSA", b.suffix, b.end-b.first, b.suffix)
 		}
 	}
 	e.line("}")
@@ -37,9 +37,9 @@ func (e *emitter) frames() {
 		limit = max(limit, l.limit())
 		nilID = max(nilID, l.shared+len(l.private))
 		e.callerType(b)
-		e.line("type frame%sSSA struct{PC int", b.suffix)
+		e.line("type @frame%sSSA struct{PC int", b.suffix)
 		if len(b.calls) > 0 {
-			e.line("Caller caller%sSSA", b.suffix)
+			e.line("Caller @caller%sSSA", b.suffix)
 		}
 		if b.foreignRead {
 			e.line("Foreign bool")
@@ -63,18 +63,18 @@ func (e *emitter) frames() {
 		e.line("}")
 		if len(e.sites) > 0 {
 			if b.stack != nil && len(b.stack.callerRoots) > 0 {
-				e.line("type callerRoots%sSSA struct{", b.suffix)
+				e.line("type @callerRoots%sSSA struct{", b.suffix)
 				for _, v := range b.stack.callerRoots {
 					e.line("%s %s", b.names[v], l.frameType(v))
 				}
 				e.line("}")
 			}
-			e.line("type roots%sSSA struct{", b.suffix)
+			e.line("type @roots%sSSA struct{", b.suffix)
 			if b.stack != nil && b.stack.rootCount > 0 {
-				e.line("Stack [%d]stackRoots%sSSA", b.stack.capacity, b.suffix)
+				e.line("Stack [%d]@stackRoots%sSSA", b.stack.capacity, b.suffix)
 			}
 			if b.stack != nil && len(b.stack.callerRoots) > 0 {
-				e.line("Caller callerRoots%sSSA", b.suffix)
+				e.line("Caller @callerRoots%sSSA", b.suffix)
 			}
 			for _, v := range b.saved {
 				if e.movable(l.refs[v]) {
@@ -84,15 +84,15 @@ func (e *emitter) frames() {
 			e.line("}")
 		}
 	}
-	e.line("type wordSSA = %s", word(limit))
-	e.line("type addrSSA struct{base,off wordSSA}; type sliceSSA struct{addr addrSSA;n,limit wordSSA}")
+	e.line("type @wordSSA = %s", word(limit))
+	e.line("type @addrSSA struct{base,off @wordSSA}; type @sliceSSA struct{addr @addrSSA;n,limit @wordSSA}")
 	if e.edges {
 		e.edgeCode(nilID)
 	}
 }
 
 // Use explicit field names for the frame and slice address. When a
-// package contains several machines the overlay renames their types,
+// package contains several machines each gets its own type names,
 // which would also change the names of embedded fields.
 func (b *body) frame(index string) string {
 	name := fmt.Sprintf("Actors%s[%s]", b.suffix, index)
@@ -119,12 +119,12 @@ func (e *emitter) rootSlot(b *body) string {
 
 func (e *emitter) resumeName(b *body) string {
 	if len(e.groups) > 1 {
-		return fmt.Sprintf("run%dSSA", b.first)
+		return Fragment("@run%dSSA", b.first)
 	}
 	if e.clock || len(e.sites) > 0 {
-		return "resumeSSA"
+		return pattern("@resumeSSA")
 	}
-	return "applySSA"
+	return pattern("@applySSA")
 }
 
 // Select by actor ID, never by label or function. Two registrations
@@ -160,7 +160,7 @@ func (e *emitter) canBlock() bool {
 // Constant labels and their callbacks can be shared by all searches.
 // Case-dependent labels live in the constructor, outside the snapshot.
 func (e *emitter) actorLabels() {
-	e.line("var labelsSSA=[...]string{")
+	e.line("var @labelsSSA=[...]string{")
 	for _, label := range e.labels {
 		e.line("%q,", label)
 	}
@@ -169,12 +169,12 @@ func (e *emitter) actorLabels() {
 
 func (e *emitter) offers() {
 	if e.dynamicLabels {
-		e.line("offerSSA:=func(s *worldSSA,id int)(string,int){")
+		e.line("@offerSSA:=func(s *@worldSSA,id int)(string,int){")
 	} else {
-		e.line("func offerSSA(s *worldSSA,id int)(string,int){")
+		e.line("func @offerSSA(s *@worldSSA,id int)(string,int){")
 	}
 	e.byGroup("id", func(b *body) {
-		e.line("switch s.%s.PC{case 0:return labelsSSA[id],1", b.actorFrame())
+		e.line("switch s.%s.PC{case 0:return @labelsSSA[id],1", b.actorFrame())
 		for _, g := range b.gates[1:] {
 			if tm := b.timer[g.at]; tm != nil && b.timerChanges[g.at] == nil && !b.memory[g.at].static {
 				e.line(`case %d:if due:=%s;due==0||due>s.Clock.Now{return "channel",0};return "channel",1`, g.pc, tm.slot("id"))
@@ -189,7 +189,7 @@ func (e *emitter) offers() {
 			} else if op := b.mutex[g.at]; op != nil {
 				e.offerMutex(b, g, op)
 			} else if g.comm != nil {
-				e.line("case %d:return channelOfferSSA(s,id)", g.pc)
+				e.line("case %d:return @channelOfferSSA(s,id)", g.pc)
 			} else if g.table != nil {
 				e.line("case %d:return %q,int(%s.n)", g.pc, g.label, b.optionRegister(g))
 			} else if g.choices != nil {
@@ -202,25 +202,25 @@ func (e *emitter) offers() {
 	})
 	e.line("return \"\",0}")
 	if e.dynamicLabels {
-		e.line("m.Site=func(s worldSSA,id int)string{")
+		e.line("m.Site=func(s @worldSSA,id int)string{")
 	} else {
-		e.line("func siteSSA(s worldSSA,id int)string{")
+		e.line("func @siteSSA(s @worldSSA,id int)string{")
 	}
 	e.byGroup("id", func(b *body) {
-		e.line("switch s.%s.PC{case 0:return labelsSSA[id]+%q", b.actorFrame(), e.replaySite(b.fn, b.entryPos))
+		e.line("switch s.%s.PC{case 0:return @labelsSSA[id]+%q", b.actorFrame(), e.replaySite(b.fn, b.entryPos))
 		for _, g := range b.gates[1:] {
-			e.line("case %d:return labelsSSA[id]+%q", g.pc, e.replaySite(b.fn, g.at.Pos()))
+			e.line("case %d:return @labelsSSA[id]+%q", g.pc, e.replaySite(b.fn, g.at.Pos()))
 		}
 		e.line("}")
 	})
-	e.line("return labelsSSA[id]}")
+	e.line("return @labelsSSA[id]}")
 }
 
 func (e *emitter) dispatch(collection uint64) {
 	if e.canBlock() {
-		e.line("func terminalSSA(s *worldSSA)error{")
+		e.line("func @terminalSSA(s *@worldSSA)error{")
 		for _, b := range e.groups {
-			e.line("for i:=range s.Actors%s {if s.%s.PC>=0{return st.Deadlock(i+%d)}}", b.suffix, b.frame("i"), b.first)
+			e.line("for i:=range s.Actors%s {if s.%s.PC>=0{return @st.Deadlock(i+%d)}}", b.suffix, b.frame("i"), b.first)
 		}
 		e.line("return nil}")
 	}
@@ -228,32 +228,32 @@ func (e *emitter) dispatch(collection uint64) {
 		e.actorLabels()
 		e.offers()
 	}
-	e.line("func accessSSA(s *worldSSA,id int)st.Access{")
+	e.line("func @accessSSA(s *@worldSSA,id int)@st.Access{")
 	// Enabling a peer can change its entire offer, even when the
 	// buffer stays empty. Keep channel dependencies conservative.
 	if !e.clock && !e.timeAdd && !e.panics && !e.assertions && !e.concat && !e.metered && !e.hasChannels() && (len(e.types) < 64 || len(e.types) == 64 && len(e.sites) == 0) {
 		e.byGroup("id", func(b *body) {
 			e.line("switch s.%s.PC{", b.actorFrame())
 			for _, g := range b.gates {
-				e.line("case %d:return st.Access{Read:%d,Write:%d}", g.pc, g.read|collection, g.write|collection)
+				e.line("case %d:return @st.Access{Read:%d,Write:%d}", g.pc, g.read|collection, g.write|collection)
 			}
 			e.line("}")
 		})
 	}
-	e.line("return st.Access{Unknown:true}}")
+	e.line("return @st.Access{Unknown:true}}")
 	if len(e.groups) > 1 {
-		name := "applySSA"
+		name := pattern("@applySSA")
 		if e.clock || len(e.sites) > 0 {
-			name = "resumeSSA"
+			name = pattern("@resumeSSA")
 		}
-		e.line("func %s(s *worldSSA,c st.Choice,j *st.Journal){", name)
+		e.line("func %s(s *@worldSSA,c @st.Choice,j *@st.Journal){", name)
 		e.byGroup("c.Actor", func(b *body) { e.line("%s(s,c,j);return", e.resumeName(b)) })
 		e.line("panic(\"invalid actor\")}")
 	}
 	if !e.needsCheck() {
 		return
 	}
-	e.line("func checkSSA(s *worldSSA)error{")
+	e.line("func @checkSSA(s *@worldSSA)error{")
 	if e.metered {
 		e.line(`if s.InstructionLimit!=""{return s.InstructionLimit}`)
 	}
@@ -273,7 +273,7 @@ func (e *emitter) dispatch(collection uint64) {
 		if b.predicate {
 			continue
 		}
-		e.line("if err:=check%sSSA(s);err!=nil{return err}", b.suffix)
+		e.line("if err:=@check%sSSA(s);err!=nil{return err}", b.suffix)
 	}
 	e.line("return nil}")
 }

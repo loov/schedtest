@@ -307,7 +307,7 @@ func (v *variantBuild) emitFixed(fn *ssa.Function, a *analysis) ([]byte, error) 
 	// Replay sites embed source text at emission time. Share the
 	// selected lines across all the setups in this variant.
 	a.overlay = v.lines
-	return emitFixed(fn, a)
+	return emitFixedTemplate(fn, a, nil)
 }
 
 // Analysis has already checked each replacement's identity and signature.

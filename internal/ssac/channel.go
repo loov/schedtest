@@ -12,6 +12,8 @@ import (
 //go:embed channel.tmpl
 var channelRuntime string
 
+var channelTemplate = pattern(channelRuntime)
+
 type channel struct {
 	id, bound       int
 	size            *caseValue
@@ -99,7 +101,7 @@ func (s *setup) channelSize(x *ssa.MakeChan, size *caseValue) {
 	s.printf = true
 	v := s.local(x, types.Typ[types.Uint8])
 	s.initCode = append(s.initCode,
-		fmt.Sprintf(`if uint64(%s)>%d {return m,fmt.Errorf("%%s: channel capacity %%d outside 0..%d",%q,%s)}`, size.expr, caseCapacity, caseCapacity, site(s.root, x.Pos()), size.expr),
+		Fragment(`if uint64(%s)>%d {return m,@fmt.Errorf("%%s: channel capacity %%d outside 0..%d",%q,%s)}`, size.expr, caseCapacity, caseCapacity, site(s.root, x.Pos()), size.expr),
 		fmt.Sprintf("%s=uint8(%s)", v.expr, size.expr))
 	x.Size = v
 }
@@ -176,7 +178,7 @@ func (s *setup) prefill(at *ssa.Send, dst, v ssa.Value) {
 		fail(s.root, at, "setup send needs an open channel with buffer space")
 	}
 	if ch.size != nil {
-		s.initCode = append(s.initCode, fmt.Sprintf(`if %s<=%d {return m,fmt.Errorf("%%s: setup send would block",%q)}`, ch.size.expr, len(ch.initial), site(s.root, at.Pos())))
+		s.initCode = append(s.initCode, Fragment(`if %s<=%d {return m,@fmt.Errorf("%%s: setup send would block",%q)}`, ch.size.expr, len(ch.initial), site(s.root, at.Pos())))
 	}
 	var value string
 	if !signal(ch.elem) {
@@ -210,9 +212,9 @@ func (e *emitter) initialChannel(ch *channel) {
 
 func (ch *channel) encoder() string {
 	if ch.elem.(*types.Basic).Info()&types.IsBoolean != 0 {
-		return "boolBitsSSA"
+		return pattern("@boolBitsSSA")
 	}
-	return fmt.Sprintf("bitsSSA[%s]", ch.elem)
+	return Fragment("@bitsSSA[%s]", ch.elem)
 }
 
 func channelBuiltin(call *ssa.CallCommon) bool {
@@ -335,12 +337,12 @@ func (e *emitter) channelCode() {
 	if !e.hasChannels() {
 		return
 	}
-	e.line("%s", channelRuntime)
+	e.code = append(e.code, channelTemplate...)
 	// Only sends need saved operands. A completed receive reuses slot zero.
 	maxSends := 1
-	e.line("var operationsSSA=[...]operationSSA{{},")
+	e.line("var @operationsSSA=[...]@operationSSA{{},")
 	for _, op := range e.ops {
-		e.line("{fallback:%t,cases:[]endpointSSA{", op.fallback)
+		e.line("{fallback:%t,cases:[]@endpointSSA{", op.fallback)
 		for _, c := range op.cases {
 			maxSends = max(maxSends, c.slot+1)
 			e.line("{%d,%t,%d},", c.ch.id, c.send != nil, c.slot)
@@ -348,18 +350,18 @@ func (e *emitter) channelCode() {
 		e.line("}},")
 	}
 	e.line("}")
-	e.line("type pendingSSA struct{op,index uint16;done,ok bool;values [%d]uint64}", maxSends)
-	e.line("func bufferAtSSA(s *worldSSA,id int)bufferSSA{switch id{")
+	e.line("type @pendingSSA struct{op,index uint16;done,ok bool;values [%d]uint64}", maxSends)
+	e.line("func @bufferAtSSA(s *@worldSSA,id int)@bufferSSA{switch id{")
 	for id := range e.types {
 		if ch := e.channels[id]; ch != nil {
-			e.line("case %d:return bufferSSA{s.W%d.Data[:],%s,&s.W%d.N,s.W%d.Closed}", id, id, ch.capacity(), id, id)
+			e.line("case %d:return @bufferSSA{s.W%d.Data[:],%s,&s.W%d.N,s.W%d.Closed}", id, id, ch.capacity(), id, id)
 		}
 	}
 	e.line("};panic(\"invalid channel\")}")
 }
 
 func (e *emitter) parkChannel(op *communication, arg func(ssa.Value) string) {
-	e.line("s.Wait[c.Actor]=pendingSSA{op:%d}", op.id)
+	e.line("s.Wait[c.Actor]=@pendingSSA{op:%d}", op.id)
 	for _, c := range op.cases {
 		if c.send != nil && !signal(c.ch.elem) {
 			e.line("s.Wait[c.Actor].values[%d]=%s(%s)", c.slot, c.ch.encoder(), arg(c.send))
@@ -375,13 +377,13 @@ func channelValue(t types.Type, word string) string {
 }
 
 func (e *emitter) resumeChannel(ins ssa.Instruction, arg func(ssa.Value) string) {
-	const call = "transferStepSSA(s,c.Actor,c.Variant)"
+	call := pattern("@transferStepSSA(s,c.Actor,c.Variant)")
 	if b, ok := ins.(ssa.Value); ok && channelTuple(b) {
 		e.line("%s=%s", arg(b), call)
 	} else if x, ok := ins.(*ssa.UnOp); ok && !signalReceive(x) {
 		e.line("%s=%s", arg(x), channelValue(x.Type(), call+".value"))
 	} else {
-		e.line(call)
+		e.line("%s", call)
 	}
 }
 
@@ -657,16 +659,16 @@ func (e *emitter) bindChannelHistory() {
 			}
 		}
 	}
-	e.line(`st.BindChannelHistory(&m,func(s *worldSSA,c st.Choice)st.ChannelStep{
+	e.line(`@st.BindChannelHistory(&m,func(s *@worldSSA,c @st.Choice)@st.ChannelStep{
 		p:=s.Wait[c.Actor]
-		if p.op==0 || p.done {return st.ChannelStep{}}
-		op:=operationsSSA[p.op].cases[0]
-		b:=bufferAtSSA(s,op.field)
+		if p.op==0 || p.done {return @st.ChannelStep{}}
+		op:=@operationsSSA[p.op].cases[0]
+		b:=@bufferAtSSA(s,op.field)
 		peer:=-1
 		if c.Variant>=0 {
-			t,_:=transfersSSA(s,c.Actor,c.Variant)
+			t,_:=@transfersSSA(s,c.Actor,c.Variant)
 			peer=t.peer
 		}
-		return st.ChannelStep{Active:true,Send:op.send,Peer:peer,Len:int(*b.n),Cap:b.capacity}
+		return @st.ChannelStep{Active:true,Send:op.send,Peer:peer,Len:int(*b.n),Cap:b.capacity}
 	})`)
 }

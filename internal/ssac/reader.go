@@ -41,13 +41,13 @@ func (e *emitter) readerCode() {
 	if limit == 0 {
 		return
 	}
-	e.line("type readersSSA struct{readers,writer int;owners [%d]%s", len(e.labels), word(limit))
+	e.line("type @readersSSA struct{readers,writer int;owners [%d]%s", len(e.labels), word(limit))
 	if e.locks.TryWriter {
 		e.line("pending int")
 	}
 	e.line("}")
 	e.line(`
-func (m *readersSSA) choices() int {
+func (m *@readersSSA) choices() int {
 	n, anonymous := 0, m.readers
 	for id := range m.owners {
 		if depth := m.owners[id]; depth != 0 {
@@ -62,7 +62,7 @@ func (m *readersSSA) choices() int {
 // A local release always drops the caller's own lock first. Once
 // parked for an owner choice, use the selected actor even if only
 // one choice remains. The anonymous choice follows all named ones.
-func (m *readersSSA) release(actor, variant int, choosing bool) bool {
+func (m *@readersSSA) release(actor, variant int, choosing bool) bool {
 	if !choosing && m.owners[actor] != 0 {
 		m.owners[actor]--
 	} else {

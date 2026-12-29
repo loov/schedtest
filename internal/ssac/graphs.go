@@ -52,7 +52,7 @@ func (e *emitter) nodeIndex(t types.Type) int {
 
 func (e *emitter) nodeTypes() {
 	for i, n := range e.nodes {
-		e.line("type node%dSSA struct{", i)
+		e.line("type @node%dSSA struct{", i)
 		st := n.Underlying().(*types.Struct)
 		for j := range st.NumFields() {
 			e.line("F%d %s", j, e.storedType(st.Field(j).Type()))
@@ -89,22 +89,22 @@ func (e *emitter) fieldOwner(b *body, x *ssa.FieldAddr) {
 // most one node per site, bounding both the work queue and each
 // forwarding table. Entries hold the destination offset plus one.
 func (e *emitter) graphCollector(nodes []*backing) {
-	e.line("{var work [%d]addrSSA;var head,tail int", len(nodes)*len(e.labels))
+	e.line("{var work [%d]@addrSSA;var head,tail int", len(nodes)*len(e.labels))
 	for _, n := range nodes {
 		id := n.id
-		e.line("old%d:=s.W%d; clear(s.W%d[:]); s.W%d=0;var end%d [%d]wordSSA", id, id, id, id+1, id, len(e.labels))
+		e.line("old%d:=s.W%d; clear(s.W%d[:]); s.W%d=0;var end%d [%d]@wordSSA", id, id, id, id+1, id, len(e.labels))
 	}
-	e.line("move:=func(a *addrSSA){switch a.base{")
+	e.line("move:=func(a *@addrSSA){switch a.base{")
 	for _, n := range nodes {
 		id := n.id
 		e.line("case %d:", id)
 		e.line("end:=&end%d[a.off]", id)
 		e.line("if *end==0{")
 		e.line("dst:=s.W%d;s.W%d[dst]=old%d[a.off];s.W%d++", id+1, id, id, id+1)
-		e.line("*end=wordSSA(dst+1);work[tail]=addrSSA{base:%d,off:wordSSA(dst)};tail++}", id)
+		e.line("*end=@wordSSA(dst+1);work[tail]=@addrSSA{base:%d,off:@wordSSA(dst)};tail++}", id)
 		e.line("a.off=*end-1")
 	}
-	e.line("}};edge:=func(p *addrSSA){a:=unpackSSA(*p);move(&a);*p=packSSA(a)};_=edge")
+	e.line("}};edge:=func(p *@addrSSA){a:=@unpackSSA(*p);move(&a);*p=@packSSA(a)};_=edge")
 }
 
 func (e *emitter) scanNodes(nodes []*backing) {

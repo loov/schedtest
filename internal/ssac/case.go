@@ -208,7 +208,7 @@ func (s *setup) storeCase(x ssa.Instruction, addr ssa.Value, v *caseValue) {
 				fail(s.root, x, "cannot copy synchronization or time fields")
 			}
 			s.checkZeroCase = true
-			s.initCode = append(s.initCode, fmt.Sprintf(`if !reflect.ValueOf(&%s).Elem().IsZero(){return m,fmt.Errorf("%%s: case input %%s must be the zero value",%q,%q)}`, v.expr, site(s.root, s.root.Pos()), types.Unalias(v.typ).String()))
+			s.initCode = append(s.initCode, Fragment(`if !@reflect.ValueOf(&%s).Elem().IsZero(){return m,@fmt.Errorf("%%s: case input %%s must be the zero value",%q,%q)}`, v.expr, site(s.root, s.root.Pos()), types.Unalias(v.typ).String()))
 			return
 		}
 		switch t := v.typ.Underlying().(type) {
