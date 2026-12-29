@@ -50,7 +50,7 @@ func TestCrosscheckReplay(t *testing.T) {
 	prev := *replayFlag
 	defer func() { *replayFlag = prev }()
 	*replayFlag = "0"
-	if fail, complete, wrong := compareModes(crossMachine()); fail != nil || !complete || len(wrong) != 0 {
+	if fail, complete, wrong := (crossOptions{}).compareModes(crossMachine()); fail != nil || !complete || len(wrong) != 0 {
 		t.Fatal(fail, complete, wrong)
 	}
 }
@@ -73,7 +73,7 @@ func TestCrosscheckReductions(t *testing.T) {
 		return s
 	}
 	m.Access = func(ModelState, int) Access { return Access{Unknown: true} }
-	if fail, complete, wrong := compareModes(m); fail != nil || !complete || len(wrong) != 0 || !entry || !dpor {
+	if fail, complete, wrong := (crossOptions{}).compareModes(m); fail != nil || !complete || len(wrong) != 0 || !entry || !dpor {
 		t.Error(fail, complete, wrong, entry, dpor)
 	}
 }
@@ -82,7 +82,7 @@ func TestCrosscheckFailures(t *testing.T) {
 	m := crossMachine()
 	m.Terminal = func(ModelState) error { return Violation("bug") }
 	m.Access = func(ModelState, int) Access { panic("broken reduction") }
-	if _, _, wrong := compareModes(m); len(wrong) == 0 {
+	if _, _, wrong := (crossOptions{}).compareModes(m); len(wrong) == 0 {
 		t.Error("accepted a reduction panic instead of a terminal violation")
 	}
 }
@@ -96,7 +96,7 @@ func TestCrosscheckLarge(t *testing.T) {
 		return "", 0
 	}
 	m.Access = func(ModelState, int) Access { panic("broken reduction") }
-	if _, complete, wrong := compareModes(m); complete || len(wrong) == 0 {
+	if _, complete, wrong := (crossOptions{}).compareModes(m); complete || len(wrong) == 0 {
 		t.Error(complete, wrong)
 	}
 }
@@ -141,7 +141,7 @@ func TestCrosscheckRetry(t *testing.T) {
 		return m
 	}
 	for range 2 {
-		if err := checkModes(ModelConfig{}, prepare, nil, false, prepare); err == nil {
+		if err := crossCheck()(ModelConfig{}, prepare, nil, false, prepare); err == nil {
 			t.Error("accepted a broken reduction")
 		}
 	}
@@ -156,7 +156,7 @@ func TestCrosscheckSigns(t *testing.T) {
 	calls := 0
 	check := func(z complex128) {
 		x.Z[0] = z
-		if err := checkModes(ModelConfig{}, setup, x, false, func(bool) Machine[ModelState] { calls++; return crossMachine() }); err != nil {
+		if err := crossCheck()(ModelConfig{}, setup, x, false, func(bool) Machine[ModelState] { calls++; return crossMachine() }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -171,6 +171,21 @@ func TestCrosscheckSigns(t *testing.T) {
 }
 
 func TestCrosscheckExemptions(t *testing.T) {
+	left := 1
+	fixture := crossOptions{rejectedSwap: &left}
+	rejected := swapError(left, "state identity")
+	for _, opts := range []Options{{Verify: true, Symmetry: true}, {Verify: true, Auto: true}} {
+		if !fixture.expectedSwap(opts, rejected) ||
+			(crossOptions{}).expectedSwap(opts, rejected) ||
+			fixture.expectedSwap(opts, swapError(0, "state identity")) ||
+			fixture.expectedSwap(opts, errors.Join(rejected, errors.New("other error"))) {
+			t.Fatalf("wrong swap expectation for %+v", opts)
+		}
+	}
+	if fixture.expectedSwap(Options{Symmetry: true}, rejected) || fixture.expectedSwap(Options{Verify: true}, rejected) {
+		t.Fatal("accepted rejection outside symmetry verification")
+	}
+
 	const (
 		timer    = "github.com/loov/schedtest/internal/modeltest.TestDiscardStoppedTimer.func1"
 		scratch  = "github.com/loov/schedtest/internal/modeltest.indexed"
@@ -263,17 +278,17 @@ func TestCrosscheckExhaustiveFailure(t *testing.T) {
 		}
 		return nil
 	}
-	fail, complete, wrong := compareModes(m)
+	fail, complete, wrong := (crossOptions{}).compareModes(m)
 	if fail != nil || !complete || !slices.ContainsFunc(wrong, func(err error) bool { return errors.Is(err, Violation("hidden")) }) {
 		t.Error(fail, complete, wrong)
 	}
 	m.stateID = nil
-	if fail, complete, wrong := compareModes(m); !errors.Is(fail, Violation("hidden")) || !complete || len(wrong) != 0 {
+	if fail, complete, wrong := (crossOptions{}).compareModes(m); !errors.Is(fail, Violation("hidden")) || !complete || len(wrong) != 0 {
 		t.Error(fail, complete, wrong)
 	}
 	// A reference path that merely hit crossSteps proves nothing.
 	m.Resume = func(ModelState, Choice) ModelState { return 0 }
-	if fail, complete, wrong := compareModes(m); fail != nil || !complete || len(wrong) != 0 {
+	if fail, complete, wrong := (crossOptions{}).compareModes(m); fail != nil || !complete || len(wrong) != 0 {
 		t.Error(fail, complete, wrong)
 	}
 }

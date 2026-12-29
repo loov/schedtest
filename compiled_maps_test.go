@@ -8,11 +8,15 @@ import (
 
 func TestFixedMaps(t *testing.T) {
 	pkg := fixturePackage(mapsDir)
+	t.Run("FullTable", func(t *testing.T) {
+		// Shared memory adds a separate step for each of the 1,024 stores.
+		fn := pkg(t).Func("FullTable")
+		checkCompiledGraph(t, mapsDir, fn, fixedWithCrosscheck(t, fn, 4096, -1), 1, 1, 1, 1, 0)
+	})
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
 	}{
-		{"FullTable", 1, 1, 1, 1},
 		{"FinalWrite", 1, 1, 1, 1},
 		{"Nested", 8, 12, 5, 6},
 		{"Repeated", 1, 1, 1, 1},

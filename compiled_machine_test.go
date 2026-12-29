@@ -58,15 +58,17 @@ func buildMachineIn(t *testing.T, tmp, dir string, src []byte, extra map[string]
 		extra = map[string]string{}
 	}
 	extra[dest] = path
-	runtime, err := filepath.Abs("study_runtime.go")
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"runtime", "crosscheck"} {
+		dest, err := filepath.Abs("study_" + name + ".go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		support, err := filepath.Abs(filepath.Join("internal/fixturetest/_overlay", name+".go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		extra[dest] = support
 	}
-	support, err := filepath.Abs("internal/fixturetest/_overlay/runtime.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	extra[runtime] = support
 	overlay := filepath.Join(tmp, "overlay.json")
 	b, err := json.Marshal(map[string]any{"Replace": extra})
 	if err != nil {
@@ -139,6 +141,20 @@ func fixedWithModel(t *testing.T, fn *ssa.Function) []byte {
 		t.Fatal(err)
 	}
 	return appendModelFactory(fn, code)
+}
+
+// Keep the usual comparison for every mode, including negative
+// symmetry tests and shared-memory paths with many individual stores.
+func fixedWithCrosscheck(t *testing.T, fn *ssa.Function, steps, swap int) []byte {
+	t.Helper()
+	if crossCheck() == nil || steps == 0 && swap < 0 {
+		return fixedWithModel(t, fn)
+	}
+	code, err := compileFixedSetup(fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return st.CompileFixture(cfg,%s,%d,%d)}\n", fn.Name(), steps, swap)
 }
 
 func appendModelFactory(fn *ssa.Function, code []byte) []byte {

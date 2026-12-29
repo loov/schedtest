@@ -217,7 +217,7 @@ func checkFixedLanePartitions(t *testing.T, dir string, fn *ssa.Function, states
 func checkLaneGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, reduced, edges, swap int, drop, compare bool) {
 	t.Helper()
 	params := fmt.Sprintf("States:%d,Steps:%d,Reduced:%d,Edges:%d,RejectedSwap:%d,DropLiteral:%t,SwapIndex:st.RejectedSwap,EntryLabel:st.EntryLabel", states, steps, reduced, edges, swap, drop)
-	runMachineChecks(t, dir, fn, fixedWithModel(t, fn), "Lanes", "machineSSA", params, compare)
+	runMachineChecks(t, dir, fn, fixedWithCrosscheck(t, fn, 0, swap), "Lanes", "machineSSA", params, compare)
 }
 
 func checkLaneReplay(t *testing.T, dir string, fn *ssa.Function, passing []string, schedules ...string) {
@@ -261,7 +261,7 @@ func TestFixedLaneObserver(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg(t).Func(tc.name)
-			checkFixedGraph(t, observerDir, fn, tc.states, tc.steps, tc.runs, tc.paths)
+			checkCompiledGraph(t, observerDir, fn, fixedWithCrosscheck(t, fn, 0, tc.swap), tc.states, tc.steps, tc.runs, tc.paths, 0)
 			checkLaneGraph(t, observerDir, fn, tc.states, tc.steps, tc.reduced, tc.edges, tc.swap, false, true)
 		})
 	}
@@ -291,7 +291,7 @@ func TestFixedLaneOrdered(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg(t).Func(tc.name)
-			checkFixedGraph(t, observerDir, fn, tc.states, tc.steps, tc.runs, tc.paths)
+			checkCompiledGraph(t, observerDir, fn, fixedWithCrosscheck(t, fn, 0, tc.swap), tc.states, tc.steps, tc.runs, tc.paths, 0)
 			checkLaneGraph(t, observerDir, fn, tc.states, tc.steps, tc.reduced, tc.edges, tc.swap, false, true)
 		})
 	}

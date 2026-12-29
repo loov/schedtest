@@ -26,7 +26,14 @@ import (
 //
 // It takes too long for every run. Use it after a change to locks, waits,
 // timers, shared memory or a reduction.
-func crossCheck() modeCheck { return checkModes }
+func crossCheck() modeCheck { return crossOptions{}.checkModes }
+
+// Private compiler tests can exercise a path longer than the default
+// search budget, or deliberately declare an invalid actor swap.
+type crossOptions struct {
+	maxSteps     int
+	rejectedSwap *int
+}
 
 const (
 	// crossRuns bounds the paths of the plain search. Larger graphs
@@ -118,7 +125,7 @@ func expectedCrossFailure(symbol string, overlay bool, model *program, plain, sh
 
 var crossSeen sync.Map
 
-func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) Machine[ModelState]) error {
+func (o crossOptions) checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) Machine[ModelState]) error {
 	if symcheck.Fault != 0 {
 		return nil // the reduction is wrong on purpose
 	}
@@ -127,7 +134,7 @@ func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(
 	var cacheKey any
 	var config bytes.Buffer
 	value := reflect.Indirect(reflect.ValueOf(input))
-	if !linear && len(cfg.Overlay) == 0 && (!value.IsValid() || value.Comparable()) && gob.NewEncoder(&config).Encode(cfg) == nil {
+	if o == (crossOptions{}) && !linear && len(cfg.Overlay) == 0 && (!value.IsValid() || value.Comparable()) && gob.NewEncoder(&config).Encode(cfg) == nil {
 		key := struct {
 			scenario uintptr
 			config   string
@@ -161,7 +168,7 @@ func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(
 		r.model = m.model
 		// A reference step that ends the goroutine leaves this error.
 		r.wrong = []error{errors.New("a callback exited its goroutine")}
-		wg.Go(func() { r.fail, r.complete, r.wrong = compareModes(m) })
+		wg.Go(func() { r.fail, r.complete, r.wrong = o.compareModes(m) })
 	}
 	wg.Wait()
 	plain, shared := results[0], results[1]
@@ -186,7 +193,7 @@ func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(
 // compareModes returns the failure that the plain search of m finds, if any,
 // and the disagreements of the other modes with it. complete is false when m
 // has too many paths to compare.
-func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []error) {
+func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []error) {
 	// Without sites a failure is not minimized, which takes longer than
 	// finding it.
 	m.Site = nil
@@ -194,7 +201,7 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 	if m.walkFactory != nil && m.walkFactory(m).seenOnResume == nil {
 		wrong = append(wrong, errors.New("symmetry does not use the lane walk"))
 	}
-	limit := Options{MaxRuns: crossRuns}
+	limit := Options{MaxRuns: crossRuns, MaxSteps: o.maxSteps}
 	if m.validate(limit) != nil {
 		// A progress condition needs the whole graph.
 		limit = Options{}
@@ -240,6 +247,7 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 		{"partial order with symmetry", Options{Reduction: ReductionPartialOrder, Symmetry: true}, false},
 		{"two workers", Options{Workers: 2}, true},
 	} {
+		mode.opts.MaxSteps = o.maxSteps
 		if !complete {
 			// A different traversal can find a real failure beyond the baseline budget.
 			mode.opts.MaxRuns = crossVerify
@@ -263,7 +271,7 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 		}
 		if err != nil {
 			// Several bugs can coexist. Each failure must still replay on the plain machine.
-			same, issue := m.fails(err, fail, defaultMaxSteps)
+			same, issue := m.fails(err, fail, max(o.maxSteps, defaultMaxSteps))
 			if issue != nil {
 				continue // an incomparable value proves no disagreement
 			}
@@ -277,9 +285,20 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 		mode.opts.Verify = true
 		if verify && m.validate(mode.opts) == nil {
 			if _, err := explore(m, mode.opts); err != nil {
+				if o.expectedSwap(mode.opts, err) {
+					continue
+				}
 				wrong = append(wrong, fmt.Errorf("%s with Verify: %w", mode.name, err))
 			}
 		}
 	}
 	return fail, complete, wrong
+}
+
+// The lane driver checks the rejection separately on both machines.
+// Auto can also select symmetry. Only a direct rejection of the
+// declared pair is expected, never a failure with a nested cause.
+func (o crossOptions) expectedSwap(opts Options, err error) bool {
+	v, ok := err.(swapViolation) //nolint:errorlint // Only a direct swap rejection counts.
+	return ok && opts.Verify && (opts.Symmetry || opts.Auto) && o.rejectedSwap != nil && v.left == *o.rejectedSwap
 }

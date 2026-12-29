@@ -14,7 +14,11 @@ func TestFixedLoop(t *testing.T) {
 		runGoTests(t, loopDir, "TestUpdatesShared")
 	})
 	for _, name := range []string{"word", "narrow", "wraps", "helper", "slice", "nested", "pointer"} {
-		t.Run(name, func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func(name), 2, 2, 1, 1) })
+		t.Run(name, func(t *testing.T) {
+			// A slice read can add two shared accesses per iteration.
+			fn := pkg.Func(name)
+			checkCompiledGraph(t, loopDir, fn, fixedWithCrosscheck(t, fn, 8192, -1), 2, 2, 1, 1, 0)
+		})
 	}
 	t.Run("arithmetic", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func("arithmetic"), 3, 3, 1, 1) })
 	t.Run("branch", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func("branch"), 11, 13, 3, 3) })
