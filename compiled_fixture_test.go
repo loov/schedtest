@@ -31,11 +31,8 @@ const (
 	mutexDir    = "internal/compilertest/mutex"
 	observerDir = "internal/compilertest/laneobserver"
 	progressDir = "internal/compilertest/progress"
-	rwmutexDir  = "internal/compilertest/rwmutex"
-	selectDir   = "internal/compilertest/selectcase"
 	sliceDir    = "internal/compilertest/slices"
 	structDir   = "internal/compilertest/structcase"
-	trylockDir  = "internal/compilertest/trylock"
 	variantsDir = "internal/ssac/testdata/variants"
 )
 
