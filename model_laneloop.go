@@ -4,150 +4,27 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"maps"
 	"slices"
 
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"golang.org/x/tools/go/ssa"
 )
 
-// laneCode is what the scan knows about the branches of a function.
-type laneCode struct {
-	loops []*laneNest
-	// dies holds the blocks that always end the run, unless the program
-	// recovers a panic.
-	dies    map[*ssa.BasicBlock]bool
-	always  map[*ssa.BasicBlock]map[*ssa.BasicBlock]bool // see after
-	regions map[*ssa.BasicBlock]map[*ssa.BasicBlock]bool
-}
-
-// laneNest is the blocks of a loop.
-type laneNest struct {
-	header *ssa.BasicBlock
-	body   map[*ssa.BasicBlock]bool
-}
-
-func (c *laneScan) code(fn *ssa.Function) *laneCode {
+func (c *laneScan) code(fn *ssa.Function) *flow.Control {
 	if s := c.codes[fn]; s != nil {
 		return s
 	}
-	s := &laneCode{dies: map[*ssa.BasicBlock]bool{}, always: map[*ssa.BasicBlock]map[*ssa.BasicBlock]bool{}, regions: map[*ssa.BasicBlock]map[*ssa.BasicBlock]bool{}}
+	s := flow.AnalyzeControl(fn, func(callee *ssa.Function) bool {
+		return intrinsicOf(callee).has(asserts)
+	})
 	c.codes[fn] = s
-	for _, at := range fn.Blocks {
-		s.dies[at] = slices.ContainsFunc(at.Instrs, func(ins ssa.Instruction) bool {
-			call, ok := ins.(*ssa.Call)
-			_, panics := ins.(*ssa.Panic)
-			return panics || ok && intrinsicOf(call.Call.StaticCallee()).has(asserts)
-		})
-	}
-	for changed := true; changed; {
-		changed = false
-		for _, at := range fn.Blocks {
-			if !s.dies[at] && len(at.Succs) > 0 && !slices.ContainsFunc(at.Succs, func(to *ssa.BasicBlock) bool { return !s.dies[to] }) {
-				s.dies[at], changed = true, true
-			}
-		}
-	}
-	for _, header := range fn.Blocks {
-		var work []*ssa.BasicBlock
-		for _, from := range header.Preds {
-			if header.Dominates(from) {
-				work = append(work, from)
-			}
-		}
-		if len(work) == 0 {
-			continue
-		}
-		body := map[*ssa.BasicBlock]bool{header: true}
-		for len(work) > 0 {
-			at := work[len(work)-1]
-			if work = work[:len(work)-1]; !body[at] {
-				body[at] = true
-				work = append(work, at.Preds...)
-			}
-		}
-		s.loops = append(s.loops, &laneNest{header, body})
-	}
 	return s
-}
-
-// after returns the blocks that always run once a block does. The run ends in a
-// block that dies, so what follows one does not count. A loop can go on forever.
-func (s *laneCode) after(at *ssa.BasicBlock) map[*ssa.BasicBlock]bool {
-	if known, ok := s.always[at]; ok {
-		return known
-	}
-	s.always[at] = nil
-	var all map[*ssa.BasicBlock]bool
-	first := true
-	for _, to := range at.Succs {
-		if s.dies[to] {
-			continue
-		}
-		var next map[*ssa.BasicBlock]bool
-		if !to.Dominates(at) {
-			next = s.after(to)
-		}
-		if first {
-			all = maps.Clone(next)
-			first = false // a back edge counts, even when next is nil
-			continue
-		}
-		maps.DeleteFunc(all, func(b *ssa.BasicBlock, _ bool) bool { return !next[b] })
-	}
-	if all == nil {
-		all = map[*ssa.BasicBlock]bool{}
-	}
-	all[at] = true
-	s.always[at] = all
-	return all
-}
-
-// region returns the blocks that run or not depending on the branch at the end
-// of a block.
-func (s *laneCode) region(from *ssa.BasicBlock) map[*ssa.BasicBlock]bool {
-	if r := s.regions[from]; r != nil {
-		return r
-	}
-	r, always := map[*ssa.BasicBlock]bool{}, s.after(from)
-	s.regions[from] = r
-	var walk func(at *ssa.BasicBlock)
-	walk = func(at *ssa.BasicBlock) {
-		for _, to := range at.Succs {
-			if !r[to] && (to == from || !always[to]) {
-				r[to] = true
-				if !s.dies[to] && to != from {
-					walk(to)
-				}
-			}
-		}
-	}
-	walk(from)
-	return r
-}
-
-// deciders calls yield for each branch that decides if a block runs or, given
-// the block after it, if control goes there from it.
-func (s *laneCode) deciders(at, to *ssa.BasicBlock, yield func(*ssa.If)) {
-	for _, from := range at.Parent().Blocks {
-		if x := endingIf(from); x != nil && (s.region(from)[at] || to != nil && from == at && !s.dies[from.Succs[0]] && !s.dies[from.Succs[1]]) {
-			yield(x)
-		}
-	}
-}
-
-// endingIf returns the branch at the end of a block, if it has one.
-func endingIf(at *ssa.BasicBlock) *ssa.If {
-	x, _ := at.Instrs[len(at.Instrs)-1].(*ssa.If)
-	return x
 }
 
 // laneLoop is a loop that goes through the numbers of all lanes.
 type laneLoop struct {
 	*laneBody
-	*laneNest
-	test    *ssa.BasicBlock // that ends the loop after the last lane
-	phi     *ssa.Phi        // that counts
-	counter ssa.Value       // phi, or the sum of it and one
+	flow.CountedLoop
 	// varies holds what an iteration computes from an earlier one or from its
 	// number. Everything else depends only on the lane it selects.
 	varies map[ssa.Value]bool
@@ -156,77 +33,18 @@ type laneLoop struct {
 	lanes  bool             // the loop changes the lanes it selects
 }
 
-// counts returns how a loop goes through the numbers of all lanes one by one, or
-// nil. The builder tests the counter of a range over a number at the end.
-func (b *laneBody) counts(l *laneNest) *laneLoop {
-	for _, ins := range l.header.Instrs {
-		phi, ok := ins.(*ssa.Phi)
-		if !ok {
-			break
-		}
-		var first *ssa.Const
-		var next *ssa.BinOp
-		valid := hasInfo(phi.Type(), types.IsInteger)
-		for i, p := range l.header.Preds {
-			switch v := phi.Edges[i].(type) {
-			case *ssa.Const:
-				valid = valid && !l.body[p] && (first == nil || equalValue(first, v))
-				first = v
-			case *ssa.BinOp:
-				valid = valid && l.body[p] && increments(v, phi) && (next == nil || next == v)
-				next = v
-			default:
-				valid = false
-			}
-		}
-		if !valid || first == nil || next == nil {
-			continue
-		}
-		start, exact := constant.Int64Val(constant.ToInt(first.Value))
-		if !exact {
-			continue
-		}
-		loop := &laneLoop{laneBody: b, laneNest: l, test: l.header, phi: phi, counter: phi, varies: map[ssa.Value]bool{}, folds: map[*ssa.If]bool{}}
-		tested := ssa.Value(phi)
-		x := endingIf(l.header)
-		switch {
-		case start == -1 && next.Block() == l.header:
-			loop.counter, tested = next, next
-		case start != 0:
-			continue
-		case x == nil || l.body[x.Block().Succs[1]] || !tests(x, phi):
-			loop.test, tested = next.Block(), next
-			if x = endingIf(loop.test); slices.ContainsFunc(l.header.Preds, func(p *ssa.BasicBlock) bool { return l.body[p] && p != loop.test }) {
-				continue
-			}
-		}
-		if x != nil && tests(x, tested) && l.body[x.Block().Succs[0]] && !l.body[x.Block().Succs[1]] && b.fixedNumber(x.Cond.(*ssa.BinOp).Y) == int64(b.indexed.n) {
-			return loop
-		}
+// counts recognizes the loop that visits each lane in turn.
+func (b *laneBody) counts(l *flow.Loop) *laneLoop {
+	loop, ok := l.Count(b.indexed.n, b.fixedNumber)
+	if !ok {
+		return nil
 	}
-	return nil
-}
-
-// tests reports whether a branch compares v with a bound.
-func tests(x *ssa.If, v ssa.Value) bool {
-	cond, ok := x.Cond.(*ssa.BinOp)
-	return ok && cond.Op == token.LSS && cond.X == v
-}
-
-// increments reports whether x is phi+1.
-func increments(x *ssa.BinOp, phi *ssa.Phi) bool {
-	c, ok := x.Y.(*ssa.Const)
-	return ok && x.Op == token.ADD && x.X == phi && c.Int64() == 1
-}
-
-// equalValue reports whether two operands are the same register or constant.
-func equalValue(x, y ssa.Value) bool {
-	a, ok := x.(*ssa.Const)
-	b, both := y.(*ssa.Const)
-	if !ok || !both || a.Value == nil || b.Value == nil {
-		return x == y || ok && both && a.Value == b.Value
+	return &laneLoop{
+		laneBody:    b,
+		CountedLoop: loop,
+		varies:      map[ssa.Value]bool{},
+		folds:       map[*ssa.If]bool{},
 	}
-	return constant.Compare(a.Value, token.EQL, b.Value)
 }
 
 // fixedNumber returns a number that setup fixed, or -1.
@@ -268,9 +86,9 @@ func plain(x ssa.Value) ssa.Value {
 // inside of it.
 func (b *laneBody) counting(x ssa.Value, from *ssa.BasicBlock) *laneLoop {
 	x = plain(x)
-	for _, nest := range b.code(b.fn).loops {
-		if nest.body[from] {
-			if l := b.counts(nest); l != nil && l.counter == x {
+	for _, nest := range b.code(b.fn).Loops {
+		if nest.Body[from] {
+			if l := b.counts(nest); l != nil && l.Counter == x {
 				return l
 			}
 		}
@@ -366,7 +184,7 @@ func (l *laneLoop) selects(x *ssa.IndexAddr) bool {
 // inLoop reports whether the loop selects the lane that x points into.
 func (l *laneLoop) inLoop(x ssa.Value) bool {
 	p := l.path(x)
-	return p != nil && p.loop != nil && p.loop.laneNest == l.laneNest
+	return p != nil && p.loop != nil && p.loop.Loop == l.Loop
 }
 
 // lane reports whether this or another loop selects the lane that x points into.
@@ -386,7 +204,7 @@ func (l *laneLoop) local(x ssa.Value) ssa.Value {
 	case *ssa.Slice:
 		return l.local(x.X)
 	case *ssa.Alloc:
-		if l.body[x.Block()] {
+		if l.Body[x.Block()] {
 			return x
 		}
 	}
@@ -438,7 +256,7 @@ func (l *laneLoop) check() ssa.Instruction {
 	code := l.code(l.fn)
 	var live []*ssa.BasicBlock
 	for _, at := range l.fn.Blocks {
-		if !l.body[at] || code.dies[at] {
+		if !l.Body[at] || code.Dies[at] {
 			continue
 		}
 		live = append(live, at)
@@ -454,13 +272,13 @@ func (l *laneLoop) check() ssa.Instruction {
 	}
 	l.spread()
 	for _, pc := range l.laneBody.stops {
-		if ins := l.f.code[pc]; l.body[ins.Block()] {
+		if ins := l.f.code[pc]; l.Body[ins.Block()] {
 			return ins
 		}
 	}
 	changes := l.lanes || len(l.stores) > 0
-	for _, ins := range l.header.Instrs {
-		if x, ok := ins.(*ssa.Phi); ok && x != l.phi {
+	for _, ins := range l.Header.Instrs {
+		if x, ok := ins.(*ssa.Phi); ok && x != l.Phi {
 			if changes = true; !l.foldsPhi(x) {
 				return ins
 			}
@@ -475,13 +293,13 @@ func (l *laneLoop) check() ssa.Instruction {
 	for _, at := range live {
 		for _, to := range at.Succs {
 			switch {
-			case at == l.test || l.body[to] && !code.dies[to]:
-			case code.dies[to]:
-				if changes = true; l.varies[endingIf(at).Cond] || l.decided(at, nil) {
-					return endingIf(at)
+			case at == l.Test || l.Body[to] && !code.Dies[to]:
+			case code.Dies[to]:
+				if changes = true; l.varies[flow.EndingIf(at).Cond] || l.decided(at, nil) {
+					return flow.EndingIf(at)
 				}
 			case early != nil && (early != to || chooses(to)) || at.Succs[0] == at.Succs[1]:
-				return endingIf(at)
+				return flow.EndingIf(at)
 			default:
 				early = to
 			}
@@ -496,11 +314,11 @@ func (l *laneLoop) check() ssa.Instruction {
 				return ins
 			}
 			v, ok := ins.(ssa.Value)
-			if !ok || l.result(v) {
+			if !ok || l.Result(v) {
 				continue
 			}
 			for _, use := range uses(v) {
-				if to := use.Block(); !l.body[to] && !code.dies[to] {
+				if to := use.Block(); !l.Body[to] && !code.Dies[to] {
 					return use
 				}
 			}
@@ -516,15 +334,6 @@ func chooses(at *ssa.BasicBlock) bool {
 	return ok
 }
 
-// result reports whether v is what a fold leaves after the last iteration, given
-// a value that the loop computes.
-func (l *laneLoop) result(v ssa.Value) bool {
-	return slices.ContainsFunc(l.header.Instrs, func(ins ssa.Instruction) bool {
-		x, ok := ins.(*ssa.Phi)
-		return ok && x != l.phi && (l.test == l.header && v == x || l.test != l.header && slices.Contains(x.Edges, v))
-	})
-}
-
 // allows reports whether the loop may contain an instruction.
 func (l *laneLoop) allows(ins ssa.Instruction, early bool) bool {
 	varies := slices.ContainsFunc(operandsOf(ins), func(v ssa.Value) bool { return l.varies[v] })
@@ -538,7 +347,7 @@ func (l *laneLoop) allows(ins ssa.Instruction, early bool) bool {
 	case *ssa.Store:
 		return steady || !l.failing[ins] && (l.local(x.Addr) != nil || slices.Contains(l.stores, x))
 	case *ssa.If:
-		return !varies || x.Block() == l.test || l.folds[x]
+		return !varies || x.Block() == l.Test || l.folds[x]
 	case *ssa.IndexAddr:
 		_, constant := x.Index.(*ssa.Const)
 		_, array := x.X.Type().Underlying().(*types.Pointer)
@@ -568,8 +377,8 @@ func (l *laneLoop) allows(ins ssa.Instruction, early bool) bool {
 // runs or, given the block after it, if control goes there from it.
 func (l *laneLoop) decided(at, to *ssa.BasicBlock) bool {
 	found := false
-	l.code(l.fn).deciders(at, to, func(x *ssa.If) {
-		found = found || l.body[x.Block()] && x.Block() != l.test && l.varies[x.Cond]
+	l.code(l.fn).Deciders(at, to, func(x *ssa.If) {
+		found = found || l.Body[x.Block()] && x.Block() != l.Test && l.varies[x.Cond]
 	})
 	return found
 }
@@ -594,7 +403,7 @@ func (l *laneLoop) spread() {
 			changed = changed || !l.varies[v]
 			l.varies[v] = true
 		}
-		for at := range l.body {
+		for at := range l.Body {
 			for _, ins := range at.Instrs {
 				reads, _ := l.memoryReads(ins)
 				varies := slices.ContainsFunc(operandsOf(ins), func(v ssa.Value) bool { return l.varies[v] }) || slices.ContainsFunc(reads, l.memory)
@@ -605,9 +414,9 @@ func (l *laneLoop) spread() {
 					}
 					continue
 				case *ssa.Phi:
-					varies = at == l.header
+					varies = at == l.Header
 					for i, p := range at.Preds {
-						varies = varies || !l.code(l.fn).dies[p] && (l.varies[x.Edges[i]] || l.decided(p, at))
+						varies = varies || !l.code(l.fn).Dies[p] && (l.varies[x.Edges[i]] || l.decided(p, at))
 					}
 				case *ssa.IndexAddr:
 					// The number of an iteration selects its lane, and only in a
@@ -616,10 +425,10 @@ func (l *laneLoop) spread() {
 						varies = l.varies[x.X]
 					}
 				case *ssa.BinOp:
-					if in := l.others(x); in != nil && in.laneNest == l.laneNest {
+					if in := l.others(x); in != nil && in.Loop == l.Loop {
 						varies = false
 					}
-					if slices.ContainsFunc(l.pair(x), func(in *laneLoop) bool { return in.laneNest == l.laneNest }) {
+					if slices.ContainsFunc(l.pair(x), func(in *laneLoop) bool { return in.Loop == l.Loop }) {
 						varies = false
 					}
 				}
@@ -663,7 +472,7 @@ type laneSetting struct {
 func (l *laneLoop) foldsPhi(x *ssa.Phi) bool {
 	w := &laneFold{laneLoop: l, self: func(v ssa.Value) bool { return v == x }, known: map[ssa.Value]bool{}}
 	for i, p := range x.Block().Preds {
-		if l.body[p] && !w.walk(x.Edges[i], p, x.Block()) {
+		if l.Body[p] && !w.walk(x.Edges[i], p, x.Block()) {
 			return false
 		}
 	}
@@ -678,7 +487,7 @@ func (l *laneLoop) foldsMemory(store *ssa.Store) bool {
 		return false
 	}
 	var loads []ssa.Value
-	for at := range l.body {
+	for at := range l.Body {
 		for _, ins := range at.Instrs {
 			uses, ok := l.memoryReads(ins)
 			if !ok {
@@ -709,8 +518,8 @@ func (l *laneLoop) foldsMemory(store *ssa.Store) bool {
 
 // decide adds the branches that decide whether control goes somewhere.
 func (w *laneFold) decide(from, to *ssa.BasicBlock) {
-	w.code(w.fn).deciders(from, to, func(x *ssa.If) {
-		if w.body[x.Block()] && x.Block() != w.test && !slices.Contains(w.conds, x) {
+	w.code(w.fn).Deciders(from, to, func(x *ssa.If) {
+		if w.Body[x.Block()] && x.Block() != w.Test && !slices.Contains(w.conds, x) {
 			w.conds = append(w.conds, x)
 		}
 	})
@@ -718,7 +527,7 @@ func (w *laneFold) decide(from, to *ssa.BasicBlock) {
 
 // walk follows how an iteration computes the next running value v.
 func (w *laneFold) walk(v ssa.Value, from, to *ssa.BasicBlock) bool {
-	if w.code(w.fn).dies[from] {
+	if w.code(w.fn).Dies[from] {
 		return true
 	}
 	w.decide(from, to)
@@ -741,7 +550,7 @@ func (w *laneFold) walk(v ssa.Value, from, to *ssa.BasicBlock) bool {
 	}
 	switch v := v.(type) {
 	case *ssa.Phi:
-		if slices.ContainsFunc(w.code(w.fn).loops, func(l *laneNest) bool { return l.header == v.Block() }) {
+		if slices.ContainsFunc(w.code(w.fn).Loops, func(l *flow.Loop) bool { return l.Header == v.Block() }) {
 			return false
 		}
 		for i, p := range v.Block().Preds {
@@ -789,7 +598,7 @@ func (w *laneFold) valid() bool {
 	case len(flags)+len(orders) == 0:
 		valid = all(func(s laneSetting) bool {
 			ins, ok := s.v.(ssa.Instruction)
-			return equalValue(s.v, w.sets[0].v) && (!ok || !w.body[ins.Block()])
+			return flow.EqualValue(s.v, w.sets[0].v) && (!ok || !w.Body[ins.Block()])
 		})
 	case len(flags) == 0 && len(orders) == 1 && hasInfo(w.sets[0].v.Type(), types.IsInteger):
 		cond := orders[0].Cond.(*ssa.BinOp)
@@ -827,7 +636,7 @@ func (s laneSetting) follows(x *ssa.If, way int) bool {
 // reads reports whether x and y are the same value, or the same word of the lane
 // that the loop selects.
 func (l *laneLoop) reads(x, y ssa.Value) bool {
-	if f, g := l.value(x), l.value(y); equalValue(x, y) || f.vals != nil && slices.Equal(f.vals, g.vals) {
+	if f, g := l.value(x), l.value(y); flow.EqualValue(x, y) || f.vals != nil && slices.Equal(f.vals, g.vals) {
 		return true
 	}
 	switch x := x.(type) {

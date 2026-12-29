@@ -7,6 +7,7 @@ import (
 	"go/types"
 	"slices"
 
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -48,12 +49,12 @@ type laneVisits struct {
 	hiddenTypes  map[types.Type]bool
 	opaque       bool
 	hiddenErrors bool // an error node of setup leads to a lane
-	codes        map[*ssa.Function]*laneCode
+	codes        map[*ssa.Function]*flow.Control
 }
 
 func (c *laneScan) startVisits() {
 	c.choices, c.choiceIDs = []bool{false}, map[*ssa.Call]int{}
-	c.leading, c.listing, c.codes = map[types.Type]bool{}, map[types.Type]bool{}, map[*ssa.Function]*laneCode{}
+	c.leading, c.listing, c.codes = map[types.Type]bool{}, map[types.Type]bool{}, map[*ssa.Function]*flow.Control{}
 	c.initial, c.hiddenTypes, c.matching = map[int64]laneCell{}, map[types.Type]bool{}, map[[2]int64]bool{}
 	c.laneParts = map[types.Type]bool{}
 	for addr, set := range c.indexed.names {
@@ -523,7 +524,7 @@ func (c *laneScan) corresponds(addrs []int64, n int64, seen map[string]bool) boo
 type bodyVisits struct {
 	acting   map[ssa.Instruction]bool // that change something outside the call
 	failing  map[ssa.Instruction]bool // that can end the run
-	loops    map[*laneNest]bool       // over all lanes that select them
+	loops    map[*flow.Loop]bool      // over all lanes that select them
 	deferred bool                     // a deferred call can suspend the actor
 }
 
@@ -814,7 +815,7 @@ func (b *laneBody) visitIndex(x *ssa.IndexAddr, f *laneFact) bool {
 	b.reads = b.reads || !b.quiet
 	if base != nil && b.table(base, n, size) {
 		if l := b.counting(x.Index, x.Block()); l != nil {
-			b.loops[l.laneNest] = true
+			b.loops[l.Loop] = true
 			return fixed
 		}
 		if index.choice != 0 {
@@ -1255,7 +1256,7 @@ func (b *laneBody) finish() {
 			}
 		}
 	}
-	for _, nest := range b.code(b.fn).loops {
+	for _, nest := range b.code(b.fn).Loops {
 		if b.loops[nest] {
 			if bad := b.counts(nest).check(); bad != nil {
 				b.visits(position(bad))

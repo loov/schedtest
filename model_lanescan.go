@@ -705,7 +705,7 @@ func (c *laneScan) body(key string, fn *ssa.Function, free, args []*laneFact, es
 // pass evaluates every instruction and reports whether a fact changed.
 func (b *laneBody) pass() bool {
 	b.laneCall.result, b.stops, b.deferred = nil, b.stops[:0], false
-	b.loops = map[*laneNest]bool{}
+	b.loops = map[*flow.Loop]bool{}
 	changed := false
 	for pc, ins := range b.f.code {
 		f := b.eval(pc, ins)
@@ -1562,10 +1562,10 @@ func (b *laneBody) binOp(x *ssa.BinOp) *laneFact {
 	index := l.holdsIndex() || r.holdsIndex()
 	if comparison(x.Op) {
 		if others := b.others(x); others != nil {
-			b.loops[others.laneNest], b.reads = true, b.reads || !b.quiet
+			b.loops[others.Loop], b.reads = true, b.reads || !b.quiet
 		} else if pair := b.pair(x); pair != nil {
 			for _, l := range pair {
-				b.loops[l.laneNest], b.reads = true, b.reads || !b.quiet
+				b.loops[l.Loop], b.reads = true, b.reads || !b.quiet
 			}
 		} else if index && !b.agree(x, l, r) {
 			b.refuse(x, "the actor index is compared with a value, which can tell the workers apart")
