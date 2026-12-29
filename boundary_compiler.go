@@ -103,16 +103,27 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 		key.variant, key.shared = v.id, v.config.SharedMemory
 	}
 	layout, err := r.layout(c.blocks)
+	var prefix string
+	if layout.fixed != nil && err == nil {
+		var writeErr error
+		prefix, writeErr = c.factory(layout.fixed, layout.inputs)
+		if writeErr != nil {
+			return writeErr
+		}
+	}
+	if ssac.Inspect != nil && r.specialize && r.variant == nil {
+		if src := ssac.Inspect(r.host, r.shared, prefix, errors.Join(err, layout.rejection)); len(src) > 0 {
+			if err := c.write(c.prefix+"_", src); err != nil {
+				return err
+			}
+		}
+	}
 	if err != nil {
 		// Defer a source diagnostic until the test selects this setup.
 		c.index.add(addr, key, ssac.Fragment("@st.Rejected(%q,%s)", err.Error(), gosource.Bool(errors.As(err, new(Limitation)))))
 		return nil
 	}
-	expr, err := c.binding(layout, addr, key.shared)
-	if err != nil {
-		return err
-	}
-	c.index.add(addr, key, expr)
+	c.index.add(addr, key, layout.binding(c, addr, key.shared, prefix))
 	return nil
 }
 
@@ -127,6 +138,7 @@ type setupLayout struct {
 	linear, unchanged bool
 	features          frameFeatures
 	fixed             ssac.Source
+	rejection         error
 	native            nativeProjection
 }
 
@@ -167,6 +179,7 @@ func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 		out.fixed, err = emitFixedTemplate(fn, &a, r.frame)
 	}
 	if err != nil && r.frame == nil {
+		out.rejection = err
 		out.fixed = nil
 		return out, nil
 	}
@@ -176,16 +189,12 @@ func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 	return out, err
 }
 
-func (c *packageCompiler) binding(layout setupLayout, addr setupAddress, shared bool) (string, error) {
+func (layout setupLayout) binding(c *packageCompiler, addr setupAddress, shared bool, prefix string) string {
 	if layout.unchanged {
-		return ssac.Fragment("@st.Unchanged()"), nil
+		return ssac.Fragment("@st.Unchanged()")
 	}
 	if layout.fixed == nil {
-		return layout.managedExpr(), nil
-	}
-	factory, err := c.factory(layout.fixed, layout.inputs)
-	if err != nil {
-		return "", err
+		return layout.managedExpr()
 	}
 	plan := layout.native
 	if shared {
@@ -200,26 +209,26 @@ func (c *packageCompiler) binding(layout setupLayout, addr setupAddress, shared 
 		c.aliases.Line("type @%s = %s", name, typ)
 		panicField = ssac.Fragment(",Panic:@%s(%s)", name, v.Value.ExactString())
 	}
-	return ssac.Fragment("%s.At(%d,%d,@st.NativeProjection{Reject:%q,Invariant:%q,Assertion:%q,NilPanic:%s%s})", factory, layout.offset, layout.features, plan.Reject, plan.Invariant, plan.Assertion, gosource.Bool(plan.NilPanic), panicField), nil
+	return ssac.Fragment("%s.At(%d,%d,@st.NativeProjection{Reject:%q,Invariant:%q,Assertion:%q,NilPanic:%s%s})", prefix+"factorySSA", layout.offset, layout.features, plan.Reject, plan.Invariant, plan.Assertion, gosource.Bool(plan.NilPanic), panicField)
 }
 
 // Intern only complete, byte-identical Go artifacts. Each distinct
 // factory keeps its own import scope and its own private declarations.
 func (c *packageCompiler) factory(src ssac.Source, inputs int) (string, error) {
-	if name, ok := c.factories[string(src)]; ok {
-		return name, nil
+	if prefix, ok := c.factories[string(src)]; ok {
+		return prefix, nil
 	}
 	ctor := "FixedFactory"
 	if inputs == 1 {
 		ctor = "CaseFactory"
 	}
 	prefix := fmt.Sprintf("%s%d_", c.prefix, len(c.files))
-	name := prefix + "factorySSA"
+
 	code := src
 	code.Line("var @factorySSA = @st.%s(@machineSSA)", ctor)
 	if err := c.write(prefix, code); err != nil {
 		return "", err
 	}
-	c.factories[string(src)] = name
-	return name, nil
+	c.factories[string(src)] = prefix
+	return prefix, nil
 }

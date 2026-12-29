@@ -185,8 +185,8 @@ func checkCompiledGraph(t *testing.T, dir string, fn *ssa.Function, code []byte,
 }
 
 func graphCheck(factory string, states, steps, runs, all, extra int) machineCheck {
-	params := fmt.Sprintf("States:%d,Steps:%d,Runs:%d,All:%d,Extra:%d, CallbackSlots:st.CallbackSlots, EntryLabel:st.EntryLabel", states, steps, runs, all, extra)
-	return machineCheck{"Graph", factory, params, true}
+	params := fmt.Sprintf("Expected:fixturetestSSA.Expected{States:%d,Steps:%d,Runs:%d,Paths:%d,Extra:%d}, CallbackSlots:st.CallbackSlots, EntryLabel:st.EntryLabel", states, steps, runs, all, extra)
+	return machineCheck{"GraphCheck", factory, params, true}
 }
 
 func compareFixedFixture(t *testing.T, dir, fixture string, code []byte, fn *ssa.Function) {

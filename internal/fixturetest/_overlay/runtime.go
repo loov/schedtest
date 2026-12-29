@@ -27,14 +27,6 @@ func RejectedSwap(err error) int {
 	return -1
 }
 
-func EntryLabel(m Machine[ModelState], s ModelState, id int) string {
-	label, ok := m.model.nativeStep(s, id)
-	if !ok {
-		panic("missing native entry")
-	}
-	return label
-}
-
 // An anonymous setup inside a test has no package-level Go name.
 // Use the physical setup address from the compiler, even for a line directive.
 func CompileLiteral(cfg ModelConfig, source string, offset int, input ...any) (Machine[ModelState], error) {
@@ -45,5 +37,3 @@ func CompileLiteral(cfg ModelConfig, source string, offset int, input ...any) (M
 	}
 	return cfg.prepareMachine(nil, value, &root, nil, nil)
 }
-
-const CallbackSlots = callbackSlots

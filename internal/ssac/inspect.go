@@ -1,0 +1,8 @@
+package ssac
+
+import "golang.org/x/tools/go/ssa"
+
+// Inspect is installed by the compiler test host before building a package.
+// It can bind checks to a concrete snapshot before the factory erases its
+// type. A rejected specialization has no prefix.
+var Inspect func(fn *ssa.Function, shared bool, prefix string, rejected error) Source

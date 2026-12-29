@@ -1,0 +1,80 @@
+package fixturetest
+
+import (
+	"reflect"
+	"runtime"
+	"testing"
+
+	st "github.com/loov/schedtest"
+)
+
+// Expected counts distinct states, transitions, merged runs and exhaustive
+// paths. Zero Paths restricts comparisons to the reachable graph. Extra
+// counts managed states merged by the specialized layout.
+type Expected struct{ States, Steps, Runs, Paths, Extra int }
+
+type Setup = func(*st.Scenario)
+
+type key struct {
+	pc     uintptr
+	shared bool
+}
+
+type fixture struct {
+	check     func(*testing.T, Expected)
+	rejection string
+}
+
+// Generated init functions populate the table before any test runs.
+var fixtures = map[key]fixture{}
+
+func identify(setup Setup, shared bool) key {
+	return key{reflect.ValueOf(setup).Pointer(), shared}
+}
+
+func register(setup Setup, shared bool, f fixture) {
+	k := identify(setup, shared)
+	if _, ok := fixtures[k]; ok {
+		panic("duplicate fixture for " + runtime.FuncForPC(k.pc).Name())
+	}
+	fixtures[k] = f
+}
+
+func lookup(t *testing.T, setup Setup, shared bool) fixture {
+	t.Helper()
+	k := identify(setup, shared)
+	f, ok := fixtures[k]
+	if !ok {
+		t.Fatalf("no compiled fixture for %s (shared=%t)", runtime.FuncForPC(k.pc).Name(), shared)
+	}
+	return f
+}
+
+func Graph(t *testing.T, setup Setup, want Expected) {
+	t.Helper()
+	graph(t, setup, false, want)
+}
+
+func SharedGraph(t *testing.T, setup Setup, want Expected) {
+	t.Helper()
+	graph(t, setup, true, want)
+}
+
+func graph(t *testing.T, setup Setup, shared bool, want Expected) {
+	t.Helper()
+	f := lookup(t, setup, shared)
+	if f.check == nil {
+		t.Fatal(f.rejection)
+	}
+	f.check(t, want)
+}
+
+// Reject requires the compiler to have attempted specialization.
+func Reject(t *testing.T, setup Setup) string {
+	t.Helper()
+	f := lookup(t, setup, false)
+	if f.rejection == "" {
+		t.Fatalf("unexpected fixed layout for %s", runtime.FuncForPC(identify(setup, false).pc).Name())
+	}
+	return f.rejection
+}

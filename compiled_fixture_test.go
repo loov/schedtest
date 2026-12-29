@@ -20,7 +20,6 @@ import (
 
 const (
 	caseDir     = "internal/ssac/testdata/caseinput"
-	clockDir    = "internal/ssac/testdata/clock"
 	dynamicDir  = "internal/ssac/testdata/dynamic"
 	fixedDir    = "internal/ssac/testdata/fixed"
 	indexDir    = "internal/ssac/testdata/indexmem"
@@ -293,7 +292,7 @@ func runMachineChecks(t *testing.T, dir string, fn *ssa.Function, code []byte, c
 	var compare, probes bool
 	for _, c := range checks {
 		compare = compare || c.compare
-		probes = probes || c.kind == "Graph" || c.kind == "Lanes"
+		probes = probes || c.kind == "GraphCheck" || c.kind == "Lanes"
 		fmt.Fprintf(&binding, "var check%sSSA=fixturetestSSA.%s[worldSSA]{Fixed:%s, Model:modelSSA, %s}\n", c.kind, c.kind, c.factory, c.params)
 		add := func(method string) {
 			id := c.kind + "." + method

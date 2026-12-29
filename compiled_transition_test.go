@@ -52,7 +52,11 @@ func TestCompiledTransitionAllocs(t *testing.T) {
 		{"clock", "Controlled", 70},
 		{"clock", "Ticking", 210},
 	} {
-		check("internal/ssac/testdata/"+tc.pkg, tc.setup, tc.steps)
+		if tc.pkg == "clock" {
+			check("internal/compilertest/clock", tc.setup, tc.steps)
+		} else {
+			check("internal/ssac/testdata/"+tc.pkg, tc.setup, tc.steps)
+		}
 	}
 }
 

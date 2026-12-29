@@ -7,27 +7,27 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-type Graph[S comparable] struct {
-	Fixed                           func() st.Machine[S]
-	Model                           func(st.ModelConfig) (st.Machine[st.ModelState], error)
-	States, Steps, Runs, All, Extra int
-	CallbackSlots                   int
-	EntryLabel                      func(st.Machine[st.ModelState], st.ModelState, int) string
+type GraphCheck[S comparable] struct {
+	Fixed func() st.Machine[S]
+	Model func(st.ModelConfig) (st.Machine[st.ModelState], error)
+	Expected
+	CallbackSlots int
+	EntryLabel    func(st.Machine[st.ModelState], st.ModelState, int) string
 }
 
-func (c Graph[S]) Check(t *testing.T) {
+func (c GraphCheck[S]) Check(t *testing.T) {
 	m := c.Fixed()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		// With billions of schedules, compare the state graph once
 		// per vertex and check copied and journaled searches.
-		if c.All == 0 && (opts.Exhaustive || opts.Verify) {
+		if c.Paths == 0 && (opts.Exhaustive || opts.Verify) {
 			continue
 		}
 		got, err := m.Explore(opts)
 		if err != nil || !got.Complete {
 			t.Fatal(opts, got, err)
 		}
-		if opts.Exhaustive && got.Runs != c.All {
+		if opts.Exhaustive && got.Runs != c.Paths {
 			t.Fatal(got)
 		}
 		if !opts.Exhaustive && !opts.Verify && (got.States != c.States || got.Steps != c.Steps || got.Runs != c.Runs) {
@@ -38,7 +38,7 @@ func (c Graph[S]) Check(t *testing.T) {
 
 // Walk every prefix in lockstep. Check both directions of the state
 // mapping so a lost merge cannot mask an extra merge elsewhere.
-func (c Graph[S]) Compare(t *testing.T) {
+func (c GraphCheck[S]) Compare(t *testing.T) {
 	f := c.Fixed()
 	m, err := c.Model(st.ModelConfig{})
 	if err != nil {
@@ -64,7 +64,7 @@ func (c Graph[S]) Compare(t *testing.T) {
 		if old, ok := reverse[b]; ok && old != a && c.Extra == 0 {
 			t.Fatal(path, "extra merge", old, a, b)
 		}
-		if _, visited := forward[a]; visited && c.All == 0 {
+		if _, visited := forward[a]; visited && c.Paths == 0 {
 			return
 		}
 		forward[a], reverse[b] = b, a
@@ -120,7 +120,7 @@ func (c Graph[S]) Compare(t *testing.T) {
 	if len(forward)-len(reverse) != c.Extra {
 		t.Fatal("model and compiled state counts", len(forward), len(reverse))
 	}
-	if c.All != 0 && leaves != c.All {
+	if c.Paths != 0 && leaves != c.Paths {
 		t.Fatal(leaves)
 	}
 }
