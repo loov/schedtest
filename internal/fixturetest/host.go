@@ -23,7 +23,17 @@ func Main(opts ...Option) {
 	st.CompiledTestMain(nil)
 }
 
+// WithLanes adds partition and replay checks only to packages that need
+// them. Other fixtures avoid instantiating the extra code for every layout.
+func WithLanes() Option { return func(h *host) { h.lanes = true } }
+
+// CompileSwap uses the normal factory for a declared invalid worker swap.
+func CompileSwap(setup Setup, left int) (st.Machine[st.ModelState], error) {
+	return st.Compile(setup)
+}
+
 type host struct {
+	lanes         bool
 	frames        []frameSpec
 	files         []ssac.Source
 	registrations ssac.Source
@@ -85,6 +95,8 @@ func (h *host) Bind(fn *ssa.Function, shared bool, rejected error) string {
 	}
 	if rejected != nil {
 		h.registrations.Line("@fixture.Rejected(%s,%t,%q)", fn.Name(), shared, rejected.Error())
+	} else if h.lanes && !shared {
+		h.registrations.Line("@fixture.RegisterLanes(%s,%smachineSSA)", fn.Name(), prefix)
 	} else {
 		h.registrations.Line("@fixture.Register(%s,%t,%smachineSSA)", fn.Name(), shared, prefix)
 	}

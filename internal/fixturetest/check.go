@@ -24,6 +24,8 @@ type key struct {
 
 type fixture struct {
 	check     func(*testing.T, Expected)
+	lanes     func(*testing.T, Partition)
+	replay    func(*testing.T, fixtureargs.Replay)
 	rejection string
 }
 
@@ -64,6 +66,41 @@ func SharedGraph(t *testing.T, setup Setup, want Expected) {
 
 func graph(t *testing.T, setup Setup, shared bool, want Expected) {
 	t.Helper()
+	run(t, setup, shared, func(t *testing.T, f fixture) { f.check(t, want) })
+}
+
+// Partition checks the graph before and after symmetry reduction.
+// Set RejectedSwap to -1 for a valid symmetry. A nonzero Runs count
+// requests the ordinary graph check as well.
+type Partition struct {
+	States, Steps, Reduced, Edges int
+	Runs, Paths                   int
+	RejectedSwap                  int
+	DropLiteral                   bool
+}
+
+func LaneGraph(t *testing.T, setup Setup, want Partition) {
+	t.Helper()
+	run(t, setup, false, func(t *testing.T, f fixture) {
+		if f.lanes == nil {
+			t.Fatal("LaneGraph requires fixturetest.WithLanes()")
+		}
+		f.lanes(t, want)
+	})
+}
+
+func LaneReplay(t *testing.T, setup Setup, schedules ...string) {
+	t.Helper()
+	run(t, setup, false, func(t *testing.T, f fixture) {
+		if f.replay == nil {
+			t.Fatal("LaneReplay requires fixturetest.WithLanes()")
+		}
+		f.replay(t, fixtureargs.Replay{Schedules: schedules})
+	})
+}
+
+func run(t *testing.T, setup Setup, shared bool, check func(*testing.T, fixture)) {
+	t.Helper()
 	k := identify(setup, shared)
 	name := runtime.FuncForPC(k.pc).Name()
 	name = name[strings.LastIndexByte(name, '.')+1:]
@@ -75,7 +112,7 @@ func graph(t *testing.T, setup Setup, shared bool, want Expected) {
 		if f.check == nil {
 			t.Fatal(f.rejection)
 		}
-		f.check(t, want)
+		check(t, f)
 	})
 }
 

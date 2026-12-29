@@ -10,7 +10,7 @@ func TestFixedMaps(t *testing.T) {
 	t.Run("FullTable", func(t *testing.T) {
 		// Shared memory adds a separate step for each of the 1,024 stores.
 		fn := pkg(t).Func("FullTable")
-		checkCompiledGraph(t, mapsDir, fn, fixedWithCrosscheck(t, fn, 4096, -1), 1, 1, 1, 1, 0)
+		checkCompiledGraph(t, mapsDir, fn, fixedWithBudget(t, fn, 4096), 1, 1, 1, 1, 0)
 	})
 	for _, name := range []string{"MissingRead", "MissingWrite"} {
 		t.Run(name, func(t *testing.T) { checkFaultArms(t, mapsDir, pkg(t).Func(name), 1, noLock) })

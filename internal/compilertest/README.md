@@ -26,6 +26,13 @@ Use `SharedGraph` for shared memory. Both helpers require a fixed layout
 and compare it with independent managed frames. `RejectAtSource` checks
 that a rejected specialization reports a location in the setup file.
 
+For worker symmetry tests, add `fixturetest.WithLanes()` to the host.
+[LaneGraph](lanes/partitions_test.go) checks the state and transition
+counts before and after reduction. Set `RejectedSwap` to -1 for a
+valid symmetry. If a reader can distinguish the workers, give the
+index of the first worker in the rejected pair. Both machines must
+reject that swap. Use `LaneReplay` to check failing schedules.
+
 ## Inspecting a generated layout
 
 Put tests that use private generated fields in `_layout/*_test.go`.

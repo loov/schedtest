@@ -30,7 +30,7 @@ func TestFixedLoop(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// A slice read can add two shared accesses per iteration.
 			fn := pkg.Func(name)
-			checkCompiledGraph(t, loopDir, fn, fixedWithCrosscheck(t, fn, 8192, -1), 2, 2, 1, 1, 0)
+			checkCompiledGraph(t, loopDir, fn, fixedWithBudget(t, fn, 8192), 2, 2, 1, 1, 0)
 		})
 	}
 	checkFaultArms(t, loopDir, pkg.Func("division"), 0, noLock)

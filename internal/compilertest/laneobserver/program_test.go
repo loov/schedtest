@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/fixturetest"
 )
 
 func TestShared(t *testing.T) {
@@ -25,7 +26,7 @@ func TestShared(t *testing.T) {
 
 func TestCaseObserver(t *testing.T) {
 	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(Callback)
+		m, err := fixturetest.CompileSwap(Callback, 1)
 		if err != nil {
 			t.Fatal(err)
 		}

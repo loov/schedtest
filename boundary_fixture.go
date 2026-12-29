@@ -5,20 +5,32 @@ package schedtest
 // ManagedFixture bypasses the selected factory so compiler tests can
 // compare its states against independent managed frames.
 func ManagedFixture(cfg ModelConfig, setup func(*Scenario)) (Machine[ModelState], error) {
-	return managedFixture(cfg, setup, nil)
+	return CompileFixture(cfg, setup, 0, -1)
 }
 
 // ManagedCaseFixture uses the same input snapshot as CompileCaseWithConfig.
 func ManagedCaseFixture[C any](cfg ModelConfig, input C, setup func(*Scenario, C)) (Machine[ModelState], error) {
-	return managedFixture(cfg, setup, bindCase(input, setup))
+	return managedFixture(cfg, setup, bindCase(input, setup), crossCheck())
 }
 
-func managedFixture(cfg ModelConfig, setup any, input *compiledCase) (Machine[ModelState], error) {
+// CompileFixture compares the managed reference with the requested
+// search budget and the expected first actor in a rejected swap.
+func CompileFixture(cfg ModelConfig, setup func(*Scenario), steps, swap int) (Machine[ModelState], error) {
+	return managedFixture(cfg, setup, nil, fixtureCheck(steps, swap))
+}
+
+// CompileSwapFixture tests the ordinary factory for a deliberately
+// invalid actor swap. Verify must identify the requested actor.
+func CompileSwapFixture(setup func(*Scenario), left int) (Machine[ModelState], error) {
+	return (ModelConfig{}).compileScenario(setup, nil, fixtureCheck(0, left))
+}
+
+func managedFixture(cfg ModelConfig, setup any, input *compiledCase, check modeCheck) (Machine[ModelState], error) {
 	b, err := cfg.bindScenario(setup, input)
 	if err != nil {
 		return Machine[ModelState]{}, err
 	}
-	return b.managed(crossCheck())
+	return b.managed(check)
 }
 
 const CallbackSlots = callbackSlots

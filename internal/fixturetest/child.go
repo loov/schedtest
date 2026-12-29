@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
 
 func Rejected(setup Setup, shared bool, reason string) {
@@ -13,18 +14,49 @@ func Rejected(setup Setup, shared bool, reason string) {
 }
 
 func Register[S comparable](setup Setup, shared bool, fixed func() st.Machine[S]) {
-	register(setup, shared, fixture{check: func(t *testing.T, want Expected) {
-		machine := Machine[S]{
-			Fixed: fixed,
-			Model: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
-				cfg.SharedMemory = shared
-				return st.ManagedFixture(cfg, setup)
-			},
-		}
+	register(setup, shared, graphFixture(setup, shared, fixed))
+}
+
+func graphFixture[S comparable](setup Setup, shared bool, fixed func() st.Machine[S]) fixture {
+	return fixture{check: func(t *testing.T, want Expected) {
+		machine := Machine[S]{Fixed: fixed, Model: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
+			cfg.SharedMemory = shared
+			return st.ManagedFixture(cfg, setup)
+		}}
 		c := machine.Graph(want)
 		t.Run("compiled", c.Check)
 		t.Run("compare", c.Compare)
-	}})
+	}}
+}
+
+func CompileSwap(setup Setup, left int) (st.Machine[st.ModelState], error) {
+	return st.CompileSwapFixture(setup, left)
+}
+
+func RegisterLanes[S comparable](setup Setup, fixed func() st.Machine[S]) {
+	f := graphFixture(setup, false, fixed)
+	machine := func(swap int) Machine[S] {
+		return Machine[S]{Fixed: fixed, Model: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
+			return st.CompileFixture(cfg, setup, 0, swap)
+		}}
+	}
+	f.lanes = func(t *testing.T, w Partition) {
+		m := machine(w.RejectedSwap)
+		lanes := m.Lanes(fixtureargs.Lanes{States: w.States, Steps: w.Steps, Reduced: w.Reduced, Edges: w.Edges, RejectedSwap: w.RejectedSwap, DropLiteral: w.DropLiteral}, st.RejectedSwap)
+		t.Run("compiled", lanes.Check)
+		t.Run("compare", lanes.Compare)
+		if w.Runs != 0 {
+			graph := m.Graph(Expected{States: w.States, Steps: w.Steps, Runs: w.Runs, Paths: w.Paths})
+			t.Run("graph/compiled", graph.Check)
+			t.Run("graph/compare", graph.Compare)
+		}
+	}
+	f.replay = func(t *testing.T, w fixtureargs.Replay) {
+		c := machine(-1).Replay(w)
+		t.Run("compiled", c.Check)
+		t.Run("compare", c.Compare)
+	}
+	register(setup, false, f)
 }
 
 // SharedCaseGraph compares a specialized case with managed frames.
