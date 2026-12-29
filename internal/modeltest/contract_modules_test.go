@@ -102,7 +102,7 @@ func TestContractModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write("overlay.json", string(overlay))
+	write("module overlay.json", string(overlay))
 	write("plain/contract.txt", "package plain\n\n//schedtest:invariant p.N >= 0\ntype P struct{ N int }\n\nfunc Double(v int) int { return 2 * v }\n")
 	if err := os.Mkdir(filepath.Join(dir, "app", "overlaid"), 0o700); err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func check(t *testing.T) {
 	}
 }
 `)
-	run([]string{"GOWORK=off", "GOFLAGS=-mod=mod -overlay=" + filepath.Join(dir, "overlay.json")}, "", "./overlaid")
+	run([]string{"GOWORK=off", `GOFLAGS=-mod=mod "-overlay=` + filepath.Join(dir, "module overlay.json") + `"`}, "", "./overlaid")
 
 	// The workspace has these modules and schedtest, so nothing requires
 	// them. The other requirements are the ones of schedtest.
