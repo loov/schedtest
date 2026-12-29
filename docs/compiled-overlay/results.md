@@ -1032,6 +1032,50 @@ binary order within each workload on even rounds. The separate
 `B/workspace` metric at `ed646014` reports idle capacity after each
 [benchmark](../../research_bench_test.go).
 
+### First row-buffer search and peak memory
+
+[The storage test](../../examples/rowbuffer/ssa_test.go) checks the
+same 1,387 states, 4,332 steps and 2,946 runs through the public ID
+view and across five serialized checkpoint round trips. It uses
+`transferSSA`, the same actors as Transfer without the invariant
+or terminal predicate. Asking for storage or a checkpoint keeps
+the campaign on the ID view. The direct and compact searches can
+use typed snapshots.
+
+The [77 memory samples](row-memory.csv) measure a fresh machine and
+one search in each process after loading the package. Columns give
+the median additional Go heap bytes with automatic collection disabled,
+the change from the same starting point after a forced collection
+with the machine and options still live, and the process high-water
+RSS in KiB. RSS includes loading the package and the executable
+pages touched by the test. It excludes the parent and the Go build.
+The checkpoint benchmark completes one campaign without serialization.
+
+| Runner | Search | Additional B | Live B | Peak KiB |
+| --- | --- | ---: | ---: | ---: |
+| Compiled | Direct | 608,280 | 90,200 | 43,132 |
+| Compiled | Compact | 479,144 | 254,008 | 42,352 |
+| Compiled | Storage report | 239,912 | 162,560 | 42,584 |
+| Compiled | Checkpoint | 391,840 | 255,832 | 43,116 |
+| Default | Direct | 297,864 | 155,840 | 37,176 |
+| Default | Storage report | 297,880 | 155,776 | 37,924 |
+| Default | Checkpoint | 449,792 | 249,032 | 36,840 |
+
+The first direct search still allocates a map of full snapshots.
+The compact search keeps its workspace, accounting for about 164 kB
+more live heap. Both processes pay for loading a package. The compiled
+test also binds managed frames for the groups. The RSS difference
+between runners exceeds the difference in search heap usage.
+
+To reproduce on linux/amd64, apply [the memory instrumentation](row-memory.patch)
+with `git apply --unidiff-zero` at `27c873c0`. Use `GOMAXPROCS=1`
+and build `go test -c` in `examples/rowbuffer`. Run each selection
+in its own process 11 times with `-test.run='^$' -test.benchtime=1x`
+and e.g. `-test.bench='^BenchmarkTransferFirst$/^direct$'`. Substitute
+`Model` for `First` for the default runner. Use the lowercase search
+names `direct`, `compact`, `storage` and `checkpoint`. Keep the GC
+instrumentation out of timing runs.
+
 ### Profiles and exits
 
 Separate two-second PageHits CPU profiles placed 11.2% of default
