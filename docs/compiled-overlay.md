@@ -1,19 +1,16 @@
 # Research plan for one compiled SSA backend
 
-Retire both `schedgen` and the interpreter. Compile ordinary Go scenarios
-through one SSA backend that supports most of Go and matches the search
-speed of today's [generated plans](schedgen.md). Users should be able to
-run tests without generating or checking in files.
+The compiled SSA backend now runs model searches. See the
+[migration guide](schedgen.md) for user-facing changes and the
+[retirement measurements](compiled-overlay/retirement.md) for the
+checks and costs. The rest of this document records the research plan.
 
-The interpreter defines ordinary and shared-memory scheduling during
-migration. The [saved plan comparisons](compiled-overlay/baseline.md#unmatched-searches)
-remain useful for performance and for understanding changed results.
-New scenarios use the model's choices even when schedgen ordered
-operations differently.
+Ordinary and shared-memory searches keep the model's scheduling
+rules. The [saved plan comparisons](compiled-overlay/baseline.md#unmatched-searches)
+explain why some historical choices and checkpoints cannot be reused.
 
-Start with the [implementation plan](compiled-overlay/implementation.md)
-for the remaining features, work that can proceed in parallel and tests
-for each milestone. This document describes the original experiments.
+See the [implementation plan](compiled-overlay/implementation.md)
+for the experiments and the release checklist.
 
 The compiler emits resumable Go for setup, actors, reachable helpers,
 callbacks and checks. Generated code calls runtime functions for operations

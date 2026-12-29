@@ -1,10 +1,14 @@
 # Measurements for one compiled SSA backend
 
-**Keep both existing runners for now.** SSA produced code as fast as a
-saved plan on several bounded scenarios. On the seven scenarios in the
+The [retirement measurements](retirement.md) cover the compiled-only
+tree. Earlier experiments below compare prototypes against the
+interpreter and saved plans available at those revisions.
+
+SSA produced code as fast as a saved plan on several bounded
+scenarios. On the seven scenarios in the
 original general storage experiment, compiling the operation sequence increased
 median search time by 26% to 91%. The [managed frame compiler](#managed-frame-coverage)
-uses different code generation. Its [latest warm searches](#managed-searches-after-visited-storage-changes)
+uses different code generation. Its [early warm searches](#managed-searches-after-visited-storage-changes)
 match the default model's allocation counts and bytes. Managed Transfer
 still takes about 1% longer. SparseHeapWarm met the timing targets.
 The [fixed row buffer](#reusing-visited-storage) takes about a fifth
@@ -14,8 +18,7 @@ keeps 374,360 bytes of visited storage between calls.
 The [plan](../compiled-overlay.md) sets separate gates for a useful
 experiment and for deletion. The evidence supports deriving typed
 snapshots from SSA where possible and retaining a general heap for the
-rest. It does not establish a single production implementation or
-coverage of most Go programs.
+rest. These experiments alone cannot establish coverage of arbitrary Go programs.
 
 The [slice follow-up](slices.md) extends typed snapshots to bounded
 appends, aliases and views captured in setup. It adds two search

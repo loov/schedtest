@@ -1,5 +1,10 @@
 # Implementation plan for one compiled SSA backend
 
+The [retirement report](retirement.md) records the current build, tests
+and remaining limitations. See the [migration guide](../schedgen.md)
+to update callers. The work streams below record the implementation
+plan and intermediate results.
+
 **The compiler now has a general path and a fixed-layout specialization.**
 [Managed frames](boundary.md#which-compiled-code-runs) cover 1,012 ordinary
 and 169 two-parameter setups in the source survey. The survey builds
@@ -587,17 +592,15 @@ search over fewer paths cannot close a performance gate.
 
 ## Release checklist
 
-- [ ] **Behavior.** Every supported scenario and configuration has a
-  guarded compiled result. Negative tests still fail for the intended
-  reason. No unexplained mismatches, lost cases or silent skips. Compare
-  every small prefix, terminal state, live alias and failure in both
-  replay directions. Keep minimized seeds for larger searches.
-- [ ] **Independent checks.** Run native comparisons, saved fixtures and
-  [runner agreement](../../internal/modeltest/agreement_test.go). Use
-  `ModelCompare` separately from `Verify` during migration. Run regular,
-  race and crosscheck suites including `SharedMemory`, and check 386
-  widths. Preserve the seeds and a reference independent of optimized
-  storage after removal.
+- [x] **Behavior for the migration suite.** The [retirement checks](retirement.md#behavioral-checks)
+  cover the model callers and source variants. Keep the saved dynamic
+  observations and frame traces, prefix comparisons, negative tests,
+  replay cases and minimized fuzz seeds when changing the compiler.
+- [x] **Independent checks.** The native comparisons, saved fixtures
+  and [runner agreement](../../internal/modeltest/agreement_test.go)
+  passed. The ordinary, race, shared-memory crosschecks and focused
+  linux/386 checks include the reruns described in the report.
+  `ModelCompare` and `Verify` exercise different properties.
 - [x] **Language coverage for the pinned selections.** The
   [production runs](results.md#coverage-and-integration) match all 320
   standalone programs and 302 standard-library tests. Both backends
@@ -605,10 +608,12 @@ search over fewer paths cannot close a performance gate.
   covers 211 top-level workflows and nine upstream tests
   from errgroup and semaphore at x/sync v0.25.0. Keep the exclusions
   visible when reporting support for external packages.
-- [ ] **Performance and usability.** Close all four timing comparisons,
-  publish dynamic and build-cost results, and exercise both entry points
-  without generated files. Review the migration table and remaining
-  limitations before making the compiler the default.
+- [x] **Performance and usability on the matched workloads.** The
+  [paired runs](retirement.md#repeated-searches) cover six fixed and
+  four managed workloads. Unmatched historical graphs remain outside
+  the comparison. CLI and plain Go tests run without saved generated
+  files. Account for the [build costs](retirement.md#build-cost)
+  when choosing a package or per-test boundary.
 - [x] **Compiled-only audit.** Run the suite with legacy registration
   and interpreter dispatch disabled. The [package results](results.md#compiled-only-package-audit)
   account for all root tests and the complete model suite.
@@ -616,14 +621,11 @@ search over fewer paths cannot close a performance gate.
   [pinned comparison](#pinned-comparison) keeps the old CLI and generator
   tests. [Handwritten machines and native Go](results.md#checking-the-cli-and-independent-references)
   provide independent answers for the current graph and agreement tests.
-- [ ] **Remove legacy code.** Keep the standalone compiler tests until
-  the plan compiler itself comes out. Preserve the independent native
-  checks in the [agreement fuzzer](../../internal/modeltest/agreement_test.go).
-  Remove `schedgen` and checked-in output
-  after the plan users migrate. Remove interpreter dispatch, block
-  generation and obsolete options after their users and tests migrate.
-  Keep analysis and runtime primitives used by emitted code. Repeat the
-  suites, corpus, replay and benchmarks from a clean checkout.
+- [x] **Remove legacy code.** The compiler emits Go for both managed
+  frames and fixed snapshots. The register interpreter, generator,
+  plan registry and generated Go files have been removed. The agreement
+  fuzzer keeps native Go as an independent reference. The remaining
+  `Plan` API runs handwritten machines and supplies native setups.
 
 ## Pinned comparison
 
@@ -635,6 +637,10 @@ lane and mutex graph comparisons there. It leaves the working tree
 alone. The historical benchmark builder uses the same script with
 `--plan`, a fixture name (`atomics`, `lanes` or `mutex`) and a temporary
 output path ending in `_test.go`.
+
+Use `sh docs/compiled-overlay/reference.sh --interpreter` to run the
+dispatch, binding and dynamic checks from `b884ccc1`. The archived
+source supplies its own interpreter and original comparison tests.
 
 The pinned run checks the historical behavior on the current toolchain.
 Run the current tests separately to check changes in SSA. Use the same
@@ -656,13 +662,13 @@ the comparison.
 export SCHEDTEST_STUDY_INVENTORY="$(mktemp -d)"
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 25m -count=1 -v -run '^TestStudyFixedCoverage$' .
 SCHEDTEST_STUDY_COVERAGE=cases go test -timeout 25m -count=1 -v -run '^TestStudyFixedCoverage$' .
-SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 20m -count=1 -v -run '^TestStudy(FixedPackage|ModelConfigurations)$' .
+SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 60m -count=1 -v -run '^TestStudy(FixedPackage|ModelConfigurations|Declared)$' .
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudy(Transition|Frame)Allocs$' .
 go test -count=1 -run '^Test(StudyDynamic|StudyExplicitFrames|StudySharedReturns|StudyFrameResults|StudyRecursiveFrames|FixedCellResultsSSA|StudyMatchedSchedules|StudyRowBufferSchedules|StudyChannelSchedules)$' .
-go test -count=1 -run '^FuzzRunnerAgreement$' ./internal/modeltest
-go test ./...
-go test -race . ./internal/modeltest
-go test -tags crosscheck -timeout 20m . ./internal/modeltest ./examples/...
+go test -count=1 -tags=schedtest_ssa -run '^Fuzz(RunnerAgreement|CopiedProgram)$' ./internal/modeltest
+go test -timeout 60m ./...
+go test -race -timeout 60m . ./internal/modeltest
+go test -tags crosscheck -timeout 60m . ./internal/modeltest ./examples/...
 go vet ./...
 ```
 
