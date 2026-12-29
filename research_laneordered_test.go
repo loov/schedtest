@@ -67,7 +67,7 @@ func TestFixedLaneOrderedSSA(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			code := append(fixedWithModel(t, kept[i]), "var schedulesSSA=[]string{\"0,0.1,1,1,1,2,2,0,2\"}\n"...)
 			code = append(code, "func init(){passingSSA = []string{\"0,0.1,1,1,1,0,2,2,2\"}}\n"...)
-			runFixedStudy(t, model, target, code, true)
+			runFixedStudy(t, model, target, code, true, kept[i])
 		})
 	}
 }

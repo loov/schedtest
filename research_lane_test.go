@@ -64,7 +64,7 @@ func TestFixedLaneSSA(t *testing.T) {
 		if fn == pkg.Func("LateReader") {
 			code = append(code, "func init(){rejectedSwapSSA=0}\n"...)
 		}
-		runFixedStudy(t, dir, path, code, true)
+		runFixedStudy(t, dir, path, code, true, fn)
 	}
 	modelPkg := studyPackage(t, model)
 	t.Run("KeptAddress", func(t *testing.T) {
@@ -144,7 +144,7 @@ func TestFixedLaneSSA(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "replay.go")
 			studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), replay...))
 			code := fmt.Appendf(fixedWithModel(t, fn), "var schedulesSSA=%#v\n", schedules)
-			runFixedStudy(t, dir, path, code, true)
+			runFixedStudy(t, dir, path, code, true, fn)
 		})
 	}
 	failure("PeerWrite", lanes, pkg.Func("PeerWrite"), "0,0,0", "1,1.1,1")

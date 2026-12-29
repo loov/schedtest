@@ -28,7 +28,7 @@ func TestFixedLaneRangeSSA(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fmt.Appendf(fixedWithModel(t, kept[tc.i]), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", tc.states, tc.steps, tc.reduced, tc.edges)
-			runFixedStudy(t, model, path, code, true)
+			runFixedStudy(t, model, path, code, true, kept[tc.i])
 		})
 	}
 

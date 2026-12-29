@@ -20,7 +20,7 @@ func TestStudySharedMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compareFixedStudy(t, dir, "memory", studyWithModel(fn, src))
+	compareFixedStudy(t, dir, "memory", studyWithModel(fn, src), fn)
 }
 
 // An address can reach a helper through a parameter or an alias.

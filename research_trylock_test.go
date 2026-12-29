@@ -49,7 +49,7 @@ func TestFixedTryLockReplaySSA(t *testing.T) {
 	// In "load then Unlock", TryLock can fail after the holder
 	// reads stopped but before the holder releases the lock.
 	fn := pkg.Func("TestLitmus").AnonFuncs[13]
-	compareFixedStudy(t, dir, "tryreplay", fixedWithModel(t, fn))
+	compareFixedStudy(t, dir, "tryreplay", fixedWithModel(t, fn), fn)
 }
 
 func TestStudySharedTryLock(t *testing.T) {

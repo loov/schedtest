@@ -140,7 +140,7 @@ func TestFixedConditionReplaySSA(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, pkg.Func(tc.name).AnonFuncs[0])
 			code = fmt.Appendf(code, "\nconst blockedSSA = %q\nvar awakeSSA = %#v\n", tc.blocked, tc.awake)
-			compareFixedStudy(t, dir, "condreplay", code)
+			compareFixedStudy(t, dir, "condreplay", code, pkg.Func(tc.name).AnonFuncs[0])
 		})
 	}
 }

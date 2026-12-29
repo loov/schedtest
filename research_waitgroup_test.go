@@ -53,7 +53,7 @@ func TestFixedWaitGroupModelSSA(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, pkg.Func(tc.test).AnonFuncs[tc.index])
 			code = fmt.Appendf(code, "\nconst remainingSSA = %d\n", tc.remaining)
-			compareFixedStudy(t, dir, "waitcounts", code)
+			compareFixedStudy(t, dir, "waitcounts", code, pkg.Func(tc.test).AnonFuncs[tc.index])
 		})
 	}
 }

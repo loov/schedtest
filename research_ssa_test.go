@@ -173,12 +173,12 @@ func checkBoundStudyGraph(t *testing.T, dir string, fn *ssa.Function, code []byt
 	studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
 	// A group offers one name in the model. Its native replay
 	// label includes the member index, as does the fixed machine.
-	runFixedStudy(t, dir, path, code, true)
+	runFixedStudy(t, dir, path, code, true, fn)
 }
 
-func compareFixedStudy(t *testing.T, dir, fixture string, code []byte) {
+func compareFixedStudy(t *testing.T, dir, fixture string, code []byte, roots ...*ssa.Function) {
 	t.Helper()
-	runFixedStudy(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, true)
+	runFixedStudy(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, true, roots...)
 }
 
 func checkFixedStudy(t *testing.T, dir, fixture string, code []byte) {
@@ -187,7 +187,7 @@ func checkFixedStudy(t *testing.T, dir, fixture string, code []byte) {
 }
 
 // Compare fixed searches against independently stored managed frames.
-func runFixedStudy(t *testing.T, dir, path string, code []byte, compare bool) {
+func runFixedStudy(t *testing.T, dir, path string, code []byte, compare bool, roots ...*ssa.Function) {
 	t.Helper()
 	tests, err := filepath.Abs(path)
 	if err != nil {
@@ -199,7 +199,7 @@ func runFixedStudy(t *testing.T, dir, path string, code []byte, compare bool) {
 	}
 	over := map[string]string{dest: tests}
 	if compare {
-		studyFrames(t, dir, over)
+		studyFrames(t, dir, over, roots...)
 	}
 
 	bin := studyBuild(t, dir, code, over)
@@ -269,12 +269,18 @@ func TestFixedInitialSSA(t *testing.T) {
 
 // studyFrames emits only managed code so a fixed machine cannot end up
 // comparing its own state graph with another instance of itself.
-func studyFrames(t *testing.T, dir string, files map[string]string) {
+func studyFrames(t *testing.T, dir string, files map[string]string, roots ...*ssa.Function) {
 	t.Helper()
-	pkg := studyPackage(t, dir)
+	var pkg *ssa.Package
+	if len(roots) > 0 {
+		pkg = roots[0].Pkg
+	} else {
+		pkg = studyPackage(t, dir)
+		roots = setupRoots(pkg)
+	}
 	shapes := frameShapes{}
 	var registrations strings.Builder
-	for _, fn := range setupRoots(pkg) {
+	for _, fn := range roots {
 		pos := pkg.Prog.Fset.Position(fn.Pos())
 		file := filepath.Join(pkg.Pkg.Path(), filepath.Base(pos.Filename))
 		for _, shared := range []bool{false, true} {

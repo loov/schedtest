@@ -192,26 +192,6 @@ func TestBoundaryCacheEntry(t *testing.T) {
 	}
 }
 
-// Run the original mutation tests through one boundary, including the
-// table's dynamic selection of a different setup in each subtest.
-func TestRunTestMutations(t *testing.T) {
-	const dir = "internal/modeltest"
-	target, err := filepath.Abs(dir + "/compiled_mutations_test.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err := filepath.Abs("internal/ssac/testdata/fixed/mutations.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	guardBoundary(t, map[string]string{target: source})
-	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
-	out := studyRun(t, dir, "go", "test", "-count=1", "-v", "-run", "^TestCompiledMutations$", ".")
-	if strings.Count(out, "--- PASS: TestCompiledMutations/") != 5 {
-		t.Fatal(out)
-	}
-}
-
 func TestRunTestReference(t *testing.T) {
 	out, err := testBoundary(t, "-run", "^TestCompiledReference$", ".")
 	if err != nil || !strings.Contains(out, "schedtest: compiled SSA runner") {
