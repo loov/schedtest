@@ -42,6 +42,7 @@ func (v *Executor) mapRead(addr int64, mask uint64) []int64 {
 // mapWrite replaces the entry list and records which keys the operation
 // changes.
 func (v *Executor) mapWrite(addr, x int64, mask uint64) {
+	v.nan = nanCursor{} // a deletion can shift entries in place
 	if v.tracking == nil {
 		v.Store(addr, x)
 		return
@@ -432,20 +433,39 @@ func (v *Executor) next(i *ssa.Next) int64 {
 				continue
 			}
 			n := v.Load(it + 4)
-			for k := 0; k < len(data); k += 2 {
-				if !v.sameKey(typ, data[k], data[k]) {
-					if n == 0 {
-						v.Store(it+4, v.Load(it+4)+1)
-						return v.pack(1, key, data[k+1])
-					}
-					n--
-				}
-			}
-			panic(limitation("internal error: missing NaN map entry"))
+			value := v.nextNaN(it, n, typ, data)
+			v.Store(it+4, n+1)
+			return v.pack(1, key, value)
 		}
 		if k, ok := v.find(data, key, typ); ok {
 			return v.pack(1, data[k], data[k+1])
 		}
 	}
 	return v.pack(0, 0, 0)
+}
+
+// The iterator stores a NaN ordinal because deletion can change array
+// positions. Within a step, keep the position too, until a write or a
+// different iterator invalidates it. The cursor is never part of a state.
+type nanCursor struct {
+	iter, ordinal int64
+	next          int
+}
+
+func (v *Executor) nextNaN(it, ordinal int64, typ types.Type, data []int64) int64 {
+	c := &v.nan
+	if c.iter != it || c.ordinal != ordinal {
+		*c = nanCursor{iter: it}
+	}
+	for c.next < len(data) {
+		k := c.next
+		c.next += 2
+		if !v.sameKey(typ, data[k], data[k]) {
+			c.ordinal++
+			if c.ordinal > ordinal {
+				return data[k+1]
+			}
+		}
+	}
+	panic(limitation("internal error: missing NaN map entry"))
 }

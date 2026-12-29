@@ -30,6 +30,7 @@ type Executor struct {
 
 	// mapEdits holds private entry lists until the end of the step.
 	mapEdits map[int64][]int64
+	nan      nanCursor
 
 	*image
 	t        *thread
@@ -650,6 +651,7 @@ func (v *Executor) recoverFailure(unwound *bool) {
 // run executes the current actor until it parks or exits.
 func (v *Executor) run() {
 	v.compiledPrefix = 0
+	v.nan = nanCursor{}
 	for v.runCompiled() {
 	}
 	if len(v.mapEdits) != 0 {
