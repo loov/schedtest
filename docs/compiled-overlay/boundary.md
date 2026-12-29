@@ -898,6 +898,7 @@ generated file once all users in the package have moved.
 | `Compile` and `CompileCase` | Move the call and every use of its returned machine into the callback. A live machine cannot cross the process boundary. |
 | `Both` | Change subtest filters and saved test paths from `/interpreted` to `/model`. For example, use `go test -run '^TestCases$/^model$'`. The `native` subtest runs Go. The `model` subtest uses compiled SSA inside the callback and the interpreter outside it. |
 | Generated constructors and `RegisterPlan` | Use `Compile` and register observable conditions with `Scenario.Predicate`. [The race example](../../examples/race/race_test.go) uses `LookupPredicate` to read saved states during search. [The histogram](../../examples/indexed/indexed_test.go) uses a setup helper for a different initial state. |
+| Generated state encoders and native wrappers | [Use State.Add and Actor.Enter](../goroutines.md#moving-native-helpers-off-schedgen) in ordinary Go tests. Include arguments, receiver identity and live locals when pruning. |
 | `Replay` and `Plan.Replay` | These still require generated actors. Use `Test` for native exploration or [`ReplayNative`](#native-replay) for supported failures. Neither preserves a plan's step numbers. |
 | `Interpret` | Set this outside the callback for differential tests. The compiled child rejects it. |
 | `ModelReference` and `ModelCompare` | Select either with `ModelConfig.Mode`. They check state storage and rollback using the same actor code, so both can miss an error in the emitted operations. |

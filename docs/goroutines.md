@@ -160,11 +160,80 @@ On a small terminating example, use `Options{Audit: true}` to disable
 pruning and compare choices and successors whenever two encodings match.
 Audit also recomputes cached fragments to catch missed invalidations.
 
-For large snapshots, [generate an encoder](schedgen.md#state-encoders).
 To cache a rarely changed part, declare `var part schedtest.Fragment` in
 setup. In the state callback, call
-`part.Append(s, func(s *schedtest.State) { encodeQueue(q, s) })` for
+`part.Append(s, func(s *schedtest.State) { s.Add("queue", q, "mu") })` for
 `q *Queue`. Call `part.Invalidate()` on every write.
+
+## Moving native helpers off schedgen
+
+Replace a generated state encoder with `State.Add` and a generated
+method wrapper with a helper that calls `Actor.Enter`. In this example
+the queue is empty at both calls to `Enter`. The two pending arguments
+must give different snapshots or the search can miss one result.
+
+```go
+package queue
+
+import (
+	"sync"
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
+type Queue struct {
+	mu    sync.Mutex
+	items []int
+}
+
+func (q *Queue) Add(n int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.items = append(q.items, n)
+}
+
+func add(a *schedtest.Actor, q *Queue, n int) {
+	defer a.Enter("Queue.Add", func(s *schedtest.State) { s.Int(n) })()
+	q.Add(n)
+}
+
+func TestAdd(t *testing.T) {
+	var seen [2]bool
+	schedtest.Search(t, func(r *schedtest.Run) {
+		var q Queue
+		r.State = schedtest.Locked(&q.mu, func(s *schedtest.State) {
+			s.Add("queue", &q, "mu")
+		})
+		r.Go(func(a *schedtest.Actor) {
+			if n := a.Choose("value", 2); n >= 0 {
+				add(a, &q, n)
+				seen[q.items[0]] = true
+			}
+		})
+	}, schedtest.Options{Exact: true})
+	if !seen[0] || !seen[1] {
+		t.Fatal(seen)
+	}
+}
+```
+
+The helper evaluates each argument once. The deferred cleanup keeps
+the arguments in the snapshot until the method returns, even if it
+blocks. Use `defer a.Enter("Queue.Pop", nil)()` for a call without
+arguments. Encode a stable receiver ID if the caller can pick different
+queues. Include any other live locals that affect the future.
+
+`State.Add` visits unexported fields, nested structs, arrays and slices.
+It distinguishes nil and empty slices and records length and capacity.
+Use paths such as `"items[].wake"` for omitted fields. Encode unsupported
+values separately. For instance, a stable numeric `uintptr` ID can use
+`s.Uint64(uint64(id))`. Process addresses cannot identify the same object
+across replays.
+
+The helper also works in plain `go test`. For tests run through the
+CLI, the [native overlay](#schedule-native-calls-with-an-overlay) can
+insert gates at supported direct calls instead.
 
 ## Choose who wakes up
 

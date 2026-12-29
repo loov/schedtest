@@ -328,9 +328,9 @@ Qualify omitted fields by type when generating several encoders together.
 
 Give the encoders their own file with `-out` if the package also has
 `//schedtest:scenario` directives, since plans and encoders come from
-separate runs of `schedgen`. `schedtest` keeps encoders and native wrappers
-that the tests use from `schedtest_gen_test.go` and adds the plans beside
-them.
+separate runs of `schedgen`. The CLI can use a saved file containing
+only encoders and native wrappers. It no longer adds plans. To remove
+the generated helpers, [use State.Add and Actor.Enter](goroutines.md#moving-native-helpers-off-schedgen).
 
 ### Wrap a native method
 
