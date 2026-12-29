@@ -1,7 +1,9 @@
 package schedtest
 
 import (
+	"bytes"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"os/exec"
@@ -122,20 +124,48 @@ func addExamplePlan(t *testing.T, dir string, files map[string]string) {
 		}
 		t.Fatal(err)
 	}
-	// The frozen plans only use init to register constructors. Tests
-	// call them directly, so omit the retired registration calls.
+	src := filepath.Join(t.TempDir(), name)
+	writeTestFile(t, src, adaptHistoricalPlan(t, name, data))
+	files[dest] = src
+}
+
+// The pinned generators use the old scheduler parameter type. Adapt
+// only that type in the temporary copy. Actor methods named Run still
+// execute the original generated code.
+func adaptHistoricalPlan(t *testing.T, name string, data []byte) []byte {
+	t.Helper()
 	fs := token.NewFileSet()
 	file, err := parser.ParseFile(fs, name, data, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := len(file.Decls) - 1; i >= 0; i-- {
-		fn, ok := file.Decls[i].(*ast.FuncDecl)
-		if ok && fn.Name.Name == "init" && fn.Recv == nil {
-			data = slices.Delete(data, fs.Position(fn.Pos()).Offset, fs.Position(fn.End()).Offset)
+	// The frozen plans only use init to register constructors. Tests
+	// call them directly, so omit the retired registration calls.
+	file.Decls = slices.DeleteFunc(file.Decls, func(d ast.Decl) bool {
+		fn, ok := d.(*ast.FuncDecl)
+		return ok && fn.Name.Name == "init" && fn.Recv == nil
+	})
+	ast.Inspect(file, func(n ast.Node) bool {
+		field, ok := n.(*ast.Field)
+		if !ok {
+			return true
 		}
+		ptr, ok := field.Type.(*ast.StarExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := ptr.X.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Obj == nil && pkg.Name == "schedtest" && sel.Sel.Name == "Run" {
+			sel.Sel.Name = "Scheduler"
+		}
+		return true
+	})
+	var out bytes.Buffer
+	if err := format.Node(&out, fs, file); err != nil {
+		t.Fatal(err)
 	}
-	src := filepath.Join(t.TempDir(), name)
-	writeTestFile(t, src, data)
-	files[dest] = src
+	return out.Bytes()
 }
