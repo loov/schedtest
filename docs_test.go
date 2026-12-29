@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -214,71 +215,102 @@ func goSnippets(t *testing.T) []snippet {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var (
-			flags   map[string]bool
-			prev    string
-			cur     *snippet
-			base    *snippet // the last complete example, for replaces
-			n       int
-			waiting = -1 // index of a failing example that may be followed by its log
-			log     *strings.Builder
-		)
-		scan := bufio.NewScanner(f)
-		for scan.Scan() {
-			n++
-			line := scan.Text()
-			switch {
-			case log != nil && line == "```":
-				all[waiting].log = log.String()
-				log, waiting = nil, -1
-			case log != nil:
-				log.WriteString(line + "\n")
-			case cur == nil && line == "```go":
-				flags = docFlags(prev)
-				cur = &snippet{file: file, line: n + 1, fails: flags["fails"]}
-				waiting = -1
-			case cur != nil && line == "```":
-				pkg := snippetPackage(cur.code)
-				switch {
-				case flags["skip"]:
-					cur = nil
-				case pkg != "":
-					cur.pkg = pkg
-					base = cur
-				case flags["replaces"]:
-					if base == nil {
-						t.Fatalf("%s:%d: nothing earlier to replace", file, cur.line)
-					}
-					code, err := replaceFuncs(base.code, cur.code)
-					if err != nil {
-						t.Fatalf("%s:%d: %v", file, cur.line, err)
-					}
-					cur.code, cur.pkg = code, base.pkg
-				default:
-					cur = nil
-				}
-				if cur != nil {
-					all = append(all, *cur)
-					if cur.fails {
-						waiting = len(all) - 1
-					}
-				}
-				cur = nil
-			case cur != nil:
-				cur.code += line + "\n"
-			case line == "```text" && waiting >= 0:
-				log = new(strings.Builder)
-			case strings.HasPrefix(line, "```"):
-				waiting = -1
-			}
-			prev = line
-		}
+		snippets, err := parseSnippets(file, f)
 		f.Close()
-		if err := scan.Err(); err != nil {
+		if err != nil {
 			t.Fatal(err)
 		}
+		all = append(all, snippets...)
 	}
 	return all
+}
+
+func parseSnippets(file string, f io.Reader) ([]snippet, error) {
+	var all []snippet
+	var (
+		flags   map[string]bool
+		prev    string
+		cur     *snippet
+		base    *snippet // the last complete example, for replaces
+		n       int
+		waiting = -1 // index of a failing example that may be followed by its log
+		log     *strings.Builder
+	)
+	scan := bufio.NewScanner(f)
+	for scan.Scan() {
+		n++
+		line := scan.Text()
+		switch {
+		case log != nil && line == "```":
+			all[waiting].log = log.String()
+			log, waiting = nil, -1
+		case log != nil:
+			log.WriteString(line + "\n")
+		case cur == nil && line == "```go":
+			flags = docFlags(prev)
+			cur = &snippet{file: file, line: n + 1, fails: flags["fails"]}
+			waiting = -1
+		case cur != nil && line == "```":
+			pkg := snippetPackage(cur.code)
+			switch {
+			case flags["skip"]:
+				cur = nil
+			case pkg != "":
+				cur.pkg = pkg
+				base = cur
+			case flags["replaces"]:
+				if base == nil {
+					return nil, fmt.Errorf("%s:%d: nothing earlier to replace", file, cur.line)
+				}
+				code, err := replaceFuncs(base.code, cur.code)
+				if err != nil {
+					return nil, fmt.Errorf("%s:%d: %v", file, cur.line, err)
+				}
+				cur.code, cur.pkg = code, base.pkg
+			case len(flags) != 0:
+				return nil, fmt.Errorf("%s:%d: annotated example needs a valid package clause", file, cur.line)
+			default:
+				cur = nil
+			}
+			if cur != nil {
+				all = append(all, *cur)
+				if cur.fails {
+					waiting = len(all) - 1
+				}
+			}
+			cur = nil
+		case cur != nil:
+			cur.code += line + "\n"
+		case line == "```text" && waiting >= 0:
+			log = new(strings.Builder)
+		case strings.HasPrefix(line, "```"):
+			waiting = -1
+		}
+		prev = line
+	}
+	if err := scan.Err(); err != nil {
+		return nil, err
+	}
+	if cur != nil && len(flags) != 0 {
+		return nil, fmt.Errorf("%s:%d: unclosed Go example", file, cur.line)
+	}
+	if log != nil {
+		return nil, fmt.Errorf("%s:%d: unclosed example output", file, all[waiting].line)
+	}
+	return all, nil
+}
+
+func TestAnnotatedExamples(t *testing.T) {
+	for _, block := range []string{"package 123\n```", "package q", "package q\n```\n```text\nmissing"} {
+		doc := "<!-- doccheck: fails -->\n```go\n" + block
+		if _, err := parseSnippets("lesson.md", strings.NewReader(doc)); err == nil || !strings.Contains(err.Error(), "lesson.md:3:") {
+			t.Errorf("%q: expected source error, got %v", block, err)
+		}
+	}
+	const valid = "```go\nx := 1\n```\n<!-- doccheck: skip -->\n```go\npackage !\n```\n```go\npackage p\n```"
+	if got, err := parseSnippets("ok.md", strings.NewReader(valid)); err != nil || len(got) != 1 {
+		t.Errorf("valid examples: %v, %v", got, err)
+	}
 }
 
 // docFlags parses a <!-- doccheck: a, b --> comment.
