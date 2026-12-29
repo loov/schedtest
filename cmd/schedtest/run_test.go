@@ -70,7 +70,8 @@ func TestReplayBenchmark(t *testing.T) {
 		"bench_test.go": `package bench
 import ("testing";"github.com/loov/schedtest")
 func TestOther(t *testing.T){ t.Fatal("unexpected test") }
-func BenchmarkX(b *testing.B){
+func BenchmarkX(b *testing.B){schedtest.RunBenchmark(b, bench)}
+func bench(b *testing.B){
  b.Run("case.1",func(b *testing.B){
   schedtest.Check(struct{testing.TB}{b},func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){a.Fatal("broken")})},schedtest.Options{})
  })
@@ -99,6 +100,11 @@ func BenchmarkX(b *testing.B){
 
 func TestFuzzFailure(t *testing.T) {
 	module(t, "fuzz", map[string]string{
+		"host_test.go": `//go:build !schedtest_ssa
+
+package fuzz
+import ("testing";"github.com/loov/schedtest")
+func TestMain(*testing.M){schedtest.CompiledTestMain(nil)}`,
 		"fuzz_test.go": `package fuzz
 import ("testing";"github.com/loov/schedtest")
 func FuzzModel(f *testing.F){
@@ -132,7 +138,8 @@ func TestJSONOutput(t *testing.T) {
 	module(t, "events", map[string]string{
 		"events_test.go": `package events
 import ("testing";"github.com/loov/schedtest")
-func TestA(t *testing.T){
+func TestA(t *testing.T){schedtest.RunTest(t, check)}
+func check(t *testing.T){
  schedtest.Check(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){a.Fatal("broken")})},schedtest.Options{})
 }
 func TestB(t *testing.T){TestA(t)}`,
@@ -192,7 +199,8 @@ func TestRelativeTemp(t *testing.T) {
 	module(t, "temp", map[string]string{
 		"sub/fail_test.go": `package sub
 import ("testing";"github.com/loov/schedtest")
-func TestA(t *testing.T){
+func TestA(t *testing.T){schedtest.RunTest(t, check)}
+func check(t *testing.T){
  schedtest.Check(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){a.Fatal("broken")})},schedtest.Options{})
 }`,
 	})
@@ -274,16 +282,22 @@ func TestFinishSaveError(t *testing.T) {
 	}
 }
 
-// TestLinkerFlags compares the interpreter's selection with the value
+// TestLinkerFlags compares the compiler's selection with the value
 // linked into the test. Build info keeps only the last raw -ldflags.
 func TestLinkerFlags(t *testing.T) {
+	t.Setenv("LINKED_VERSION", "")
 	const source = `package sub
-import ("strings"; "testing"; "github.com/loov/schedtest")
+import ("os"; "strings"; "testing"; "github.com/loov/schedtest")
 var Version = "source"
 func TestVersion(t *testing.T) {
+ if os.Getenv("LINKED_VERSION")=="" { t.Setenv("LINKED_VERSION", Version) }
+ schedtest.RunTest(t, check)
+}
+func check(t *testing.T) {
+ linked := os.Getenv("LINKED_VERSION")
  _, err := schedtest.Compile(func(s *schedtest.Scenario){s.Go("read",func(*schedtest.Actor){ _ = len(Version) })})
- if Version == "source" && err != nil || Version != "source" && (err == nil || !strings.Contains(err.Error(), "-ldflags=-X")) {
-  t.Fatalf("linked %s, compile returned %v", Version, err)
+ if linked == "source" && err != nil || linked != "source" && (err == nil || !strings.Contains(err.Error(), "-ldflags=-X")) {
+  t.Fatalf("linked %s, compile returned %v", linked, err)
  }
 }`
 	module(t, "link", map[string]string{"sub/link_test.go": source, "testdata/sub/link_test.go": source})
@@ -306,6 +320,7 @@ func TestVersion(t *testing.T) {
 		{"-ldflags=tool=" + set},
 		{"-ldflags=./sub=" + set, "-ldflags=./...=-s"},
 		{"-trimpath", "-ldflags", "./sub=" + set},
+		{"-trimpath", "-ldflags", "./other=" + set},
 	} {
 		if err := run(append([]string{"explore", "-overlay=false", "./sub", "--"}, args...)); err != nil {
 			t.Errorf("%q: %v", args, err)

@@ -51,7 +51,14 @@ func (b Build) TestInputs(dir, tag string, variants ...map[string][]byte) ([32]b
 			keyOverlay = nil
 		}
 	}
-	if err := json.NewEncoder(h).Encode([]any{runtime.Version(), runtime.GOROOT(), settings(), env, keyFlags, keyOverlay}); err != nil {
+	// With -trimpath, build info omits -ldflags. A cached rejection
+	// for a global set by -X must follow the effective linker pattern.
+	// Hash only the affected names, never the assigned values.
+	var linked []string
+	if !Installed {
+		linked = linkerVars()
+	}
+	if err := json.NewEncoder(h).Encode([]any{runtime.Version(), runtime.GOROOT(), settings(), linked, env, keyFlags, keyOverlay}); err != nil {
 		return zero, err
 	}
 	// Ordinary test binaries omit VCS stamping. A standalone
