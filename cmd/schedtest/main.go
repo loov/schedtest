@@ -2,7 +2,8 @@
 //
 // The exit status is 0 when the tests pass, 1 when they fail or the
 // command cannot run, 2 for a usage error and 3 when replay or minimize
-// ran the test but the recorded failure did not occur.
+// did not reproduce the recorded failure. The selected test may have
+// been skipped or removed.
 package main
 
 import (

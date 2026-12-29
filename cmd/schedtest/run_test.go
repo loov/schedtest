@@ -546,3 +546,22 @@ func TestPass(t *testing.T) {}`,
 		t.Fatal(err)
 	}
 }
+
+func TestReplayAbsent(t *testing.T) {
+	module(t, "absent", map[string]string{"skip_test.go": `package absent
+import("testing";_ "github.com/loov/schedtest")
+func TestSkipped(t *testing.T){ t.Skip() }
+`})
+	for _, test := range []string{"TestRemoved", "TestSkipped"} {
+		record := command.Record{Package: "example.test/absent", Test: test, Schedule: "0", Cause: "failure"}
+		file := test + ".json"
+		if err := record.Save(file); err != nil {
+			t.Fatal(err)
+		}
+		for _, mode := range []string{"replay", "minimize"} {
+			if err := run([]string{mode, "-out=", file}); exitCode(err) != statusNotReproduced {
+				t.Errorf("%s %s: %v", mode, test, err)
+			}
+		}
+	}
+}

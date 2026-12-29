@@ -217,8 +217,9 @@ gates and the check for saved plans.
 The exit status is 0 when the tests pass and 1 when they fail or the
 runner cannot start them. `replay` and `minimize` exit with 1 when the
 recorded failure reproduces or go test fails before recording any
-failure, as when the package does not build, and with 3 when the test
-ran without the recorded failure. For panics the runner checks the
+failure, as when the package does not build, and with 3 when the recorded
+failure does not recur. This includes skipped tests and tests that
+have been renamed or removed. For panics the runner checks the
 recorded payload type as well as the cause text. Older reports without
 a type still match by text alone.
 
