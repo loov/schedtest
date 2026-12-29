@@ -51,23 +51,7 @@ func (flags *frameFeatures) observe(ins ssa.Instruction) {
 
 // Compile the whole reachable graph, including helpers that first run
 // after a park. Use the same operand ordering and phi positions as binding.
-func (shapes frameShapes) add(host *ssa.Function, variant *variantBuild, shared bool) (offset int, flags frameFeatures, err error) {
-	defer recoverFixed(host, &err)
-	fn, cfg := host, ModelConfig{SharedMemory: shared}
-	if variant != nil {
-		fn, err = variant.resolve(host)
-		if err != nil {
-			return 0, 0, err
-		}
-		cfg = variant.config
-	}
-	if err := checkSetupBindings(fn); err != nil {
-		return 0, 0, err
-	}
-	a, err := analyze(fn, cfg)
-	if err != nil {
-		return 0, 0, err
-	}
+func (shapes frameShapes) collect(a analysis) (flags frameFeatures, err error) {
 	p := program{analysis: a, reference: true, funcs: map[*ssa.Function]*function{}}
 	for _, target := range a.functions {
 		f := p.compiledFunction(target)
@@ -77,13 +61,13 @@ func (shapes frameShapes) add(host *ssa.Function, variant *variantBuild, shared 
 		for code := f.code; len(code) > 0; {
 			shape, n, err := frameShape(code)
 			if err != nil {
-				return 0, 0, err
+				return 0, err
 			}
 			shapes[shape.Key()] = shape
 			code = code[n:]
 		}
 	}
-	return fn.Prog.Fset.PositionFor(fn.Pos(), false).Offset, flags, nil
+	return flags, nil
 }
 
 func (shapes frameShapes) source(pkg string) []byte {

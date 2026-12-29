@@ -284,36 +284,26 @@ func sameCaseInput(host, edited types.Type, prog *ssa.Program) bool {
 	return same(host, edited)
 }
 
-func (v *variantBuild) compileFixed(host *ssa.Function) (src []byte, unchanged bool, err error) {
-	defer recoverFixed(host, &err)
-	fn, err := v.resolve(host)
-	if err != nil {
-		return nil, false, err
-	}
-	// A managed setup can reconstruct a captured testing handle.
-	// The fixed constructor has no capture arguments.
-	if len(fn.FreeVars) != 0 {
-		return nil, false, fmt.Errorf("%s: need a closed scenario", fn)
-	}
-	a, err := analyze(fn, v.config)
-	if err != nil {
-		return nil, false, err
-	}
+func (v *variantBuild) reusesDefault(a *analysis) bool {
 	// Sentinels may list package errors that only some setups use.
-	// Reuse the ordinary registration only after proving the whole
+	// Reuse the ordinary setup only after proving the whole
 	// remaining configuration is empty. Other variants can change
 	// code or instrumentation even without a new error identity.
 	if !a.usesSentinel && len(v.config.Sentinels) != 0 {
 		rest := v.config
 		rest.Sentinels = nil
 		if reflect.ValueOf(rest).IsZero() {
-			return nil, true, nil
+			return true
 		}
 	}
+	return false
+}
+
+func (v *variantBuild) emitFixed(fn *ssa.Function, a *analysis) ([]byte, error) {
 	if len(v.config.Replace) > 0 {
-		calls, err := variantCalls(fn, &a, v.config.Replace)
+		calls, err := variantCalls(fn, a, v.config.Replace)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
 		// The next setup is analyzed independently. Restore even when
 		// emission rejects an operation or panics. All rewritten operands
@@ -330,8 +320,7 @@ func (v *variantBuild) compileFixed(host *ssa.Function) (src []byte, unchanged b
 	// Replay sites embed source text at emission time. Share the
 	// selected lines across all the setups in this variant.
 	a.overlay = v.lines
-	src, err = emitFixed(fn, &a)
-	return src, false, err
+	return emitFixed(fn, a)
 }
 
 // Analysis has already checked each replacement's identity and signature.

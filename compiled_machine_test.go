@@ -275,24 +275,62 @@ func addManagedReference(t *testing.T, dir string, files map[string]string, root
 		roots = setupRoots(pkg)
 	}
 	shapes := frameShapes{}
-	var registrations strings.Builder
+	index := setupIndex{}
 	for _, fn := range roots {
 		pos := pkg.Prog.Fset.Position(fn.Pos())
 		file := filepath.Join(pkg.Pkg.Path(), filepath.Base(pos.Filename))
 		for _, shared := range []bool{false, true} {
-			offset, _, err := shapes.add(fn, nil, shared)
+			offset, _, err := shapes.add(fn, shared)
 			if err != nil {
 				continue
 			}
-			fmt.Fprintf(&registrations, "func init(){st.RegisterFrames(\"\",%q,%d,%t,%d,%d,false,%t)}\n", file, pos.Line, fn.Parent() != nil, offset, len(fn.Params)-1, shared)
+			index.add(sourceFile{file, pos.Filename}, pos.Line, selection{literal: fn.Parent() != nil, shared: shared}, managedExpr(offset, len(fn.Params)-1, historyArgs(fn) != nil))
 		}
 	}
 	dest, err := filepath.Abs(filepath.Join(dir, "reference_ssa_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	code := append(shapes.source(pkg.Pkg.Name()), registrations.String()...)
+	code := append(shapes.source(pkg.Pkg.Name()), index.source()...)
 	path := filepath.Join(t.TempDir(), "reference.go")
 	writeTestFile(t, path, code)
 	files[dest] = path
+}
+
+func compileFixedSetup(fn *ssa.Function) ([]byte, error) {
+	return compileFixedMachine(fn, nil)
+}
+
+func compileFixedMachine(fn, frame *ssa.Function) (src []byte, err error) {
+	defer recoverFixed(fn, &err)
+	if uninstantiated(fn) || len(fn.FreeVars) != 0 {
+		return nil, fmt.Errorf("%s: need a closed non-generic scenario", fn)
+	}
+	a, err := analyze(fn, ModelConfig{})
+	if err != nil {
+		return nil, err
+	}
+	return emitFixedCalls(fn, &a, frame)
+}
+
+func compileSharedMachine(fn *ssa.Function) (src []byte, err error) {
+	defer recoverFixed(fn, &err)
+	a, err := analyze(fn, ModelConfig{SharedMemory: true})
+	if err != nil {
+		return nil, err
+	}
+	return emitFixed(fn, &a)
+}
+
+func (shapes frameShapes) add(fn *ssa.Function, shared bool) (offset int, flags frameFeatures, err error) {
+	defer recoverFixed(fn, &err)
+	if err := checkSetupBindings(fn); err != nil {
+		return 0, 0, err
+	}
+	a, err := analyze(fn, ModelConfig{SharedMemory: shared})
+	if err != nil {
+		return 0, 0, err
+	}
+	flags, err = shapes.collect(a)
+	return fn.Prog.Fset.PositionFor(fn.Pos(), false).Offset, flags, err
 }

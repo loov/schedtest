@@ -3,7 +3,6 @@ package schedtest
 import (
 	"cmp"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -155,7 +154,7 @@ func TestCompiledFrameCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	const modelDir = "internal/modeltest"
-	var registrations strings.Builder
+	index := setupIndex{}
 	shapes := frameShapes{}
 	var total, analyzed [2]int
 	for _, dir := range append(dirs, "internal/modeltest") {
@@ -181,7 +180,7 @@ func TestCompiledFrameCoverage(t *testing.T) {
 			// The reference compiler can still refuse ambiguous evaluation
 			// order after analysis. Require the same typed limitation.
 			if err := checkOperandOrder(fn, a); err != nil {
-				_, _, got := shapes.add(fn, nil, false)
+				_, _, got := shapes.add(fn, false)
 				if !errors.As(got, new(Limitation)) {
 					t.Errorf("%s: want operand order limitation, got %v", fn, got)
 				}
@@ -190,7 +189,7 @@ func TestCompiledFrameCoverage(t *testing.T) {
 			}
 			analyzed[i]++
 			for _, shared := range []bool{false, true} {
-				offset, _, err := shapes.add(fn, nil, shared)
+				offset, _, err := shapes.add(fn, shared)
 				if err != nil {
 					t.Errorf("%s shared=%t: %v", fn, shared, err)
 					continue
@@ -198,7 +197,7 @@ func TestCompiledFrameCoverage(t *testing.T) {
 				if dir == modelDir {
 					pos := pkg.Prog.Fset.Position(fn.Pos())
 					file := filepath.Join(pkg.Pkg.Path(), filepath.Base(pos.Filename))
-					fmt.Fprintf(&registrations, "func init(){st.RegisterFrames(\"\",%q,%d,%t,%d,%d,%t,%t)}\n", file, pos.Line, fn.Parent() != nil, offset, i, historyArgs(fn) != nil, shared)
+					index.add(sourceFile{file, pos.Filename}, pos.Line, selection{literal: fn.Parent() != nil, shared: shared}, managedExpr(offset, len(fn.Params)-1, historyArgs(fn) != nil))
 				}
 			}
 		})
@@ -212,7 +211,7 @@ func TestCompiledFrameCoverage(t *testing.T) {
 	}
 	tmp := t.TempDir()
 	file := filepath.Join(tmp, "frames.go")
-	writeTestFile(t, file, append(shapes.source(meta.Name), registrations.String()...))
+	writeTestFile(t, file, append(shapes.source(meta.Name), index.source()...))
 	bin, err := buildOverlayTest(t, b, meta, tmp, map[string]string{filepath.Join(meta.Dir, "zz_schedtest_frames_test.go"): file})
 	if err != nil {
 		t.Fatal(err)

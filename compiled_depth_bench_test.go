@@ -59,7 +59,7 @@ func TestCompiledFrameDepth(t *testing.T) {
 	pkg := depthFixtures(t, 10, 11)
 	target := pkg.Func("twiceRec")
 	fn := pkg.Func("Depth10")
-	code, err := compileFixedMachine(fn, target, nil)
+	code, err := compileFixedMachine(fn, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestCompiledFrameDepth(t *testing.T) {
 	checkTransitionAllocs(t, "internal/ssac/testdata/structcase", code, len(fn.Params), 1+(1<<10))
 
 	for _, frame := range []*ssa.Function{nil, target} {
-		if _, err := compileFixedMachine(pkg.Func("Depth11"), frame, nil); err == nil || !strings.Contains(err.Error(), "helper expansion exceeds budget") {
+		if _, err := compileFixedMachine(pkg.Func("Depth11"), frame); err == nil || !strings.Contains(err.Error(), "helper expansion exceeds budget") {
 			t.Fatalf("explicit=%t: want expansion budget error, got %v", frame != nil, err)
 		}
 	}

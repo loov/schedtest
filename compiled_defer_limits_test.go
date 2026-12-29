@@ -52,7 +52,7 @@ func Use%[1]s(s *st.Scenario) {
 		}
 		t.Run(tc.name, func(t *testing.T) {
 			for _, frame := range []*ssa.Function{nil, target} {
-				_, err := compileFixedMachine(fn, frame, nil)
+				_, err := compileFixedMachine(fn, frame)
 				if tc.accepted {
 					if err != nil {
 						t.Errorf("explicit=%t: %v", frame != nil, err)

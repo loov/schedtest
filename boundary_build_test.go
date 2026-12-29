@@ -65,15 +65,19 @@ func TestBoundarySharedFactories(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			files := map[string]string{}
 			link := newTestLinker(meta, t.TempDir(), files)
-			if err := link.compile(pkg, nil, nil, []*ssa.Function{pkg.Func(test.name)}); err != nil {
+			c := link.compiler(pkg)
+			if err := c.compile(link.meta, pkg, nil, nil, []*ssa.Function{pkg.Func(test.name)}); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.finish(); err != nil {
 				t.Fatal(err)
 			}
 			if err := link.finish(pkg); err != nil {
 				t.Fatal(err)
 			}
-			// Managed blocks share one additional file across factories.
-			if len(files) != test.files+1 {
-				t.Fatalf("got %d files, want %d", len(files), test.files+1)
+			// Allow one source lookup and one block library.
+			if len(files) != test.files+2 {
+				t.Fatalf("got %d files, want %d", len(files), test.files+2)
 			}
 		})
 	}
@@ -130,7 +134,11 @@ func TestVariantOwners(t *testing.T) {
 
 func writePackageMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function) error {
 	link := newTestLinker(meta, dir, files)
-	if err := link.compile(pkg, frames, nil, setupRoots(pkg)); err != nil {
+	c := link.compiler(pkg)
+	if err := c.compile(link.meta, pkg, frames, nil, setupRoots(pkg)); err != nil {
+		return err
+	}
+	if err := c.finish(); err != nil {
 		return err
 	}
 	return link.finish(pkg)

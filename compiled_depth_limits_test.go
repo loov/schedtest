@@ -130,7 +130,7 @@ func %s(s *st.Scenario) {
 			want  string
 		}{{"inline", nil, tc.inline}, {"explicit", helper, tc.explicit}} {
 			t.Run(tc.name+"/"+mode.name, func(t *testing.T) {
-				_, err := compileFixedMachine(fn, mode.frame, nil)
+				_, err := compileFixedMachine(fn, mode.frame)
 				if mode.want == "" {
 					if err != nil {
 						t.Fatal(err)

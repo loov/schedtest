@@ -95,16 +95,6 @@ func (f *frame) IndexAddr(v *Executor) {
 
 func (frameOps) Communication(v *Executor, _ *frame, _ ssa.Instruction) bool { return v.communicate() }
 
-// RegisterFrames retains the source identity and shared code only.
-// Each compilation binds fresh descriptors and initializes its own heap.
-func RegisterFrames(variant, file string, line int, literal bool, offset, inputs int, linear, shared bool) {
-	sites := compiledSites
-	if shared {
-		sites = sharedSites
-	}
-	sites.add(variant, file, line, literal, compiledSite{inputs: inputs, linear: linear, offset: offset})
-}
-
 func (site compiledSite) bindManagedMachine(cfg ModelConfig, setup any, input *compiledCase, check modeCheck) (Machine[ModelState], error) {
 	var saved any
 	if input != nil {
@@ -161,7 +151,7 @@ func bindManagedHistory[S comparable](b frameBinding, src *Machine[S]) {
 	}
 }
 
-func bindFixedMachine[S comparable](b frameBinding, src Machine[S], plan NativeProjection) (Machine[ModelState], error) {
+func bindFixedMachine[S comparable](b frameBinding, src Machine[S]) (Machine[ModelState], error) {
 	steps := command.Model
 	if b.cfg.SharedMemory {
 		steps = command.SharedMemory
@@ -187,11 +177,11 @@ func bindFixedMachine[S comparable](b frameBinding, src Machine[S], plan NativeP
 	}
 	var setup func(*Scenario)
 	if b.input != nil {
-		setup = b.input.native(plan.Invariant)
+		setup = b.input.native(b.plan.Invariant)
 	} else {
 		setup = b.setup.(func(*Scenario))
 	}
-	m.native = compiledNative(m, setup, plan, b)
+	m.native = compiledNative(m, setup, b.plan, b)
 	return m, nil
 }
 

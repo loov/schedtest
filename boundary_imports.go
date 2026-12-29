@@ -1,13 +1,9 @@
 package schedtest
 
 import (
-	"cmp"
-	"errors"
-	"fmt"
 	"go/ast"
 	"go/types"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -39,8 +35,8 @@ func (imports literalImports) record(pkg *types.Package, info *types.Info) {
 
 // Collect setups from same-module sources already loaded for
 // analysis. The internal and external test packages can share imports.
-func (literals literalImports) writeImports(link *testLinker, host *ssa.Package, sources sourceVariants, seen map[string]bool) error {
-	meta := link.meta
+func (literals literalImports) writeImports(c *packageCompiler, sources sourceVariants, seen map[string]bool) error {
+	meta, host := c.meta, c.host
 	if meta.Module == nil {
 		return nil
 	}
@@ -72,7 +68,7 @@ func (literals literalImports) writeImports(link *testLinker, host *ssa.Package,
 			continue
 		}
 		seen[path] = true
-		if err := link.writeImport(host, dep, sources); err != nil {
+		if err := c.writeImport(dep, sources); err != nil {
 			return err
 		}
 	}
@@ -80,9 +76,9 @@ func (literals literalImports) writeImports(link *testLinker, host *ssa.Package,
 }
 
 // Analyze a dependency as its own root, excluding its tests. The
-// registration and block code live in the host test package. Managed
+// lookup and block code live in the host test package. Managed
 // frames need no references to private declarations in the dependency.
-func (l *testLinker) writeImport(host *ssa.Package, dep gosource.Package, sources sourceVariants) error {
+func (c *packageCompiler) writeImport(dep gosource.Package, sources sourceVariants) error {
 	paths, err := dep.Files(dep.GoFiles[0], false)
 	if err != nil {
 		return err
@@ -92,40 +88,5 @@ func (l *testLinker) writeImport(host *ssa.Package, dep gosource.Package, source
 	if err != nil {
 		return err
 	}
-	roots := setupRoots(pkg)
-	if len(roots) == 0 {
-		return nil
-	}
-	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
-	shapes := l.blocks
-	var registrations []byte
-	for _, source := range append(sourceVariants{{}}, sources...) {
-		selected := source.selectRoots(dep, roots)
-		if len(selected) == 0 {
-			continue
-		}
-		var variant *variantBuild
-		if source.id != "" {
-			variant = loadVariant(pkg, dep, paths, source, inputs)
-		}
-		for _, fn := range selected {
-			pos := pkg.Prog.Fset.Position(fn.Pos())
-			file := filepath.Join(dep.ImportPath, filepath.Base(pos.Filename))
-			register := func(shared bool) {
-				offset, _, err := shapes.add(fn, variant, shared)
-				reason := ""
-				if err != nil {
-					reason = err.Error()
-				}
-				registrations = fmt.Appendf(registrations, "\nfunc init(){st.RegisterImport(%q,%q,%q,%d,%t,%d,%d,%t,%t,%q,%t)}\n", source.id, file, pos.Filename, pos.Line, fn.Parent() != nil, offset, len(fn.Params)-1, historyArgs(fn) != nil, shared, reason, errors.As(err, new(Limitation)))
-			}
-			register(source.config.SharedMemory)
-			if variant == nil {
-				register(true)
-			}
-		}
-	}
-	src := fmt.Appendf(nil, "package %s\nimport st %q\n", registrationPackage(host), "github.com/loov/schedtest")
-	src = append(src, registrations...)
-	return l.write(host, src)
+	return c.compilePackage(pkg, dep, paths, sources, inputs)
 }

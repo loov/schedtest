@@ -52,7 +52,7 @@ func Use%[1]s(s *st.Scenario) {
 				t.Fatal("missing recovery fixture")
 			}
 			for _, frame := range []*ssa.Function{nil, helper} {
-				_, err := compileFixedMachine(fn, frame, nil)
+				_, err := compileFixedMachine(fn, frame)
 				if tc.accepted {
 					if err != nil {
 						t.Errorf("explicit=%t: %v", frame != nil, err)

@@ -2,9 +2,7 @@ package schedtest
 
 import (
 	"bytes"
-	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"go/ast"
 	"go/format"
@@ -173,22 +171,15 @@ func buildChild(ctx context.Context, dir string, sources sourceVariants) ([]byte
 			return nil, err
 		}
 		host = pkg
-		if err := literals.writeImports(link, pkg, sources, imports); err != nil {
+		c := link.compiler(pkg)
+		if err := literals.writeImports(c, sources, imports); err != nil {
 			return nil, err
 		}
-		roots := setupRoots(pkg)
-		if err := link.compile(pkg, nil, nil, roots); err != nil {
+		if err := c.compilePackage(pkg, meta, paths, sources, inputs); err != nil {
 			return nil, err
 		}
-		for _, source := range sources {
-			selected := source.selectRoots(meta, roots)
-			if len(selected) == 0 {
-				continue
-			}
-			variant := loadVariant(pkg, meta, paths, source, inputs)
-			if err := link.compile(pkg, nil, variant, selected); err != nil {
-				return nil, err
-			}
+		if err := c.finish(); err != nil {
+			return nil, err
 		}
 	}
 	if err := link.finish(host); err != nil {
@@ -218,7 +209,7 @@ func (l *testLinker) finish(host *ssa.Package) error {
 	if len(l.blocks) == 0 {
 		return nil
 	}
-	return l.write(host, l.blocks.source(registrationPackage(host)))
+	return l.write(host, l.blocks.source(overlayPackage(host)))
 }
 
 func (sources sourceVariants) overlayInputs() overlayInputs {
@@ -296,139 +287,18 @@ func (l *testLinker) write(pkg *ssa.Package, src []byte) error {
 	return nil
 }
 
-// A registration imports schedtest. For internal tests of schedtest
+// The overlay imports schedtest. For internal tests of schedtest
 // itself, emit it in the external test package and bind the host's
 // private types and functions through managed frames.
-func registrationPackage(pkg *ssa.Package) string {
-	if internalRegistrations(pkg) {
+func overlayPackage(pkg *ssa.Package) string {
+	if testingSchedtest(pkg) {
 		return pkg.Pkg.Name() + "_test"
 	}
 	return pkg.Pkg.Name()
 }
 
-func internalRegistrations(pkg *ssa.Package) bool {
+func testingSchedtest(pkg *ssa.Package) bool {
 	return pkg.Pkg.Path() == "github.com/loov/schedtest"
-}
-
-func (l *testLinker) compile(pkg *ssa.Package, frames map[*ssa.Function]*ssa.Function, variant *variantBuild, roots []*ssa.Function) error {
-	prog := pkg.Prog
-	id := ""
-	if variant != nil {
-		id = variant.id
-		if variant.pkg != nil {
-			prog = variant.pkg.Prog
-		}
-	}
-	programScopes.Store(prog, newScopes(prog))
-	defer programScopes.Delete(prog)
-	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
-	write := func(src []byte) error {
-		return l.write(pkg, src)
-	}
-	shapes := l.blocks
-	for _, fn := range roots {
-		pos := pkg.Prog.Fset.Position(fn.Pos())
-		if !pos.IsValid() {
-			continue
-		}
-		file := filepath.Join(l.meta.ImportPath, filepath.Base(pos.Filename))
-		var native nativeProjection
-		var src []byte
-		var err error
-		reject := func(shared bool, err error) []byte {
-			return []byte(fmt.Sprintf("\nfunc init(){st.RegisterRejection(%q,%q,%d,%t,%q,%t,%t)}\n", id, file, pos.Line, fn.Parent() != nil, err.Error(), shared, errors.As(err, new(Limitation))))
-		}
-		register, shared := "RegisterMachine", "RegisterSharedMachine"
-		if len(fn.Params) == 2 {
-			register, shared = "RegisterCase", "RegisterSharedCase"
-		}
-		// Managed frames bind history types and the sequential specification
-		// at run time. They also run initializers and pool factories.
-		linear := historyArgs(fn) != nil
-		managed := internalRegistrations(pkg) || linear || variant != nil && (variant.config.FreshGlobals || len(variant.config.Pools) > 0)
-		if !managed && variant != nil {
-			var unchanged bool
-			src, unchanged, err = variant.compileFixed(fn)
-			if unchanged {
-				src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.RegisterAlias(%q,%q,%d,%t)}\n", registrationPackage(pkg), "github.com/loov/schedtest", id, file, pos.Line, fn.Parent() != nil))
-				if err := write(src); err != nil {
-					return err
-				}
-				continue
-			}
-			native.Reject = fmt.Sprintf("%s:%d: native projection does not support source variants", file, pos.Line)
-		} else if !managed {
-			src, err = compileFixedMachine(fn, frames[fn], &native)
-		}
-		// A caller can set limits after the binary has been built.
-		// Generate the managed version even for specialized sites so
-		// budget checks apply inside calls, loops and setup.
-		memory := variant != nil && variant.config.SharedMemory
-		offset, features, bindErr := shapes.add(fn, variant, memory)
-		general := func(shared bool) []byte {
-			return []byte(fmt.Sprintf("\nfunc init(){st.RegisterFrames(%q,%q,%d,%t,%d,%d,%t,%t)}\n", id, file, pos.Line, fn.Parent() != nil, offset, len(fn.Params)-1, linear, shared))
-		}
-		var sharedErr error
-		if bindErr == nil && variant == nil && frames[fn] == nil {
-			_, _, sharedErr = shapes.add(fn, nil, true)
-		}
-		if frames[fn] != nil && err != nil {
-			// Explicit specialization experiments report their own errors.
-			bindErr = err
-		}
-		if bindErr != nil || managed || err != nil {
-			src = []byte(fmt.Sprintf("package %s\nimport st %q\n", registrationPackage(pkg), "github.com/loov/schedtest"))
-			if bindErr != nil {
-				src = append(src, reject(memory, bindErr)...)
-			} else {
-				src = append(src, general(memory)...)
-				if variant == nil {
-					if sharedErr != nil {
-						src = append(src, reject(true, sharedErr)...)
-					} else {
-						src = append(src, general(true)...)
-					}
-				}
-			}
-		} else if memory {
-			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%t,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, fn.Parent() != nil, offset, features)
-		} else {
-			ordinary := src
-			panicField := ""
-			if native.NilPanic {
-				panicField = ",NilPanic:true"
-			} else if v := native.Panic; v != nil {
-				// renameMachineSymbols keeps the source type in an alias even
-				// if the generated declarations use the same identifier.
-				typ := types.TypeString(types.Unalias(v.Type()), func(*types.Package) string { return "" })
-				src = fmt.Appendf(src, "\ntype panicTypeSSA = %s\n", typ)
-				panicField = ",Panic:panicTypeSSA(" + v.Value.ExactString() + ")"
-			}
-			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%t,%d,%d,machineSSA,st.NativeProjection{Reject:%q,Invariant:%q,Assertion:%q%s})}\n", register, id, file, pos.Line, fn.Parent() != nil, offset, features, native.Reject, native.Invariant, native.Assertion, panicField)
-			// Always analyze and emit both modes independently. When
-			// the entire generated file is byte-identical, register
-			// its factory twice instead of compiling another copy.
-			if variant == nil && frames[fn] == nil {
-				memory, err := compileSharedMachine(fn)
-				if sharedErr != nil {
-					src = append(src, reject(true, sharedErr)...)
-				} else if err != nil {
-					src = append(src, general(true)...)
-				} else if bytes.Equal(ordinary, memory) {
-					src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%t,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, fn.Parent() != nil, offset, features)
-				} else {
-					memory = fmt.Appendf(memory, "\nfunc init(){st.%s(%q,%q,%d,%t,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, fn.Parent() != nil, offset, features)
-					if err := write(memory); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		if err := write(src); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // The coverage survey calls emitFixed directly after analysis. Report
@@ -443,36 +313,12 @@ func recoverFixed(fn *ssa.Function, err *error) {
 	}
 }
 
-func compileFixedSetup(fn *ssa.Function) ([]byte, error) {
-	return compileFixedMachine(fn, nil, nil)
-}
-
-func compileFixedMachine(fn, frame *ssa.Function, native *nativeProjection) (src []byte, err error) {
-	defer recoverFixed(fn, &err)
-	if uninstantiated(fn) || len(fn.FreeVars) != 0 {
-		return nil, fmt.Errorf("%s: need a closed non-generic scenario", fn)
+func machineName(n int, scope *types.Scope, name string) string {
+	name = fmt.Sprintf("schedtest%d_%s", n, name)
+	for scope.Lookup(name) != nil {
+		name += "_"
 	}
-	a, err := analyze(fn, ModelConfig{})
-	if err != nil {
-		return nil, err
-	}
-	src, err = emitFixedCalls(fn, &a, frame)
-	if err == nil && native != nil {
-		*native = explicitProjection(&a)
-	}
-	return src, err
-}
-
-// The ordinary setup has already passed the closure and signature
-// checks. Analyze the configuration separately so that the generated
-// variant cannot silently inherit assumptions from the default model.
-func compileSharedMachine(fn *ssa.Function) (src []byte, err error) {
-	defer recoverFixed(fn, &err)
-	a, err := analyze(fn, ModelConfig{SharedMemory: true})
-	if err != nil {
-		return nil, err
-	}
-	return emitFixed(fn, &a)
+	return name
 }
 
 // Move each machine's declarations and imports out of the way of
@@ -483,19 +329,10 @@ func renameMachineSymbols(src []byte, n int, scope *types.Scope) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	prefix := fmt.Sprintf("schedtest%d_", n)
-	// The package can already declare a name with our prefix.
-	fresh := func(name string) string {
-		name = prefix + name
-		for scope.Lookup(name) != nil {
-			name += "_"
-		}
-		return name
-	}
 	names := make(map[*ast.Object]string)
 	for name, obj := range f.Scope.Objects {
 		if name != "init" {
-			names[obj] = fresh(name)
+			names[obj] = machineName(n, scope, name)
 		}
 	}
 	// The parser binds declarations but leaves imports unresolved.
@@ -506,7 +343,7 @@ func renameMachineSymbols(src []byte, n int, scope *types.Scope) ([]byte, error)
 			return nil, fmt.Errorf("schedtest: missing generated import name for %s", imp.Path.Value)
 		}
 		local := imp.Name.Name
-		imp.Name.Name = fresh(local)
+		imp.Name.Name = machineName(n, scope, local)
 		imports[local] = imp.Name.Name
 	}
 	ast.Inspect(f, func(node ast.Node) bool {

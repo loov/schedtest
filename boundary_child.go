@@ -17,8 +17,9 @@ import (
 	"github.com/loov/schedtest/internal/command"
 )
 
-// The private build tag makes the registration API visible only to
-// generated test files. All registrations finish before tests start.
+// The private build tag exposes bindings only to generated test files.
+type Binding = compiledSite
+
 type compiledSite struct {
 	file         string
 	line, offset int
@@ -26,21 +27,49 @@ type compiledSite struct {
 	inputs       int
 	linear       bool
 	features     frameFeatures
+	plan         NativeProjection
 	compile      func(frameBinding) (Machine[ModelState], error)
 	search       func(testing.TB, frameBinding, Options) Stats
 	reason       error
 }
 
-type compiledAddress struct {
-	variant string
-	file    string
-	line    int
-	literal bool
+// The internal and external test packages each supply at most one lookup.
+type setupLookup func(file string, line int, variant string, literal, shared bool) (Binding, string)
+
+var setupLookups []setupLookup
+
+func LinkSetups(find setupLookup) {
+	setupLookups = append(setupLookups, find)
 }
 
-type compiledRegistry map[compiledAddress]compiledSite
+func findSetup(file string, line int, key selection) (compiledSite, bool) {
+	var site compiledSite
+	for _, find := range setupLookups {
+		s, path := find(file, line, key.variant, key.literal, key.shared)
+		if path == "" {
+			continue
+		}
+		if site.file != "" {
+			return Rejected("put each scenario on its own line", false), true
+		}
+		s.file, s.line = path, line
+		site = s
+	}
+	return site, site.file != ""
+}
 
-var compiledSites, sharedSites = compiledRegistry{}, compiledRegistry{}
+func Managed(offset, inputs int, linear bool) Binding {
+	return compiledSite{offset: offset, inputs: inputs, linear: linear}
+}
+
+func Unchanged() Binding { return compiledSite{unchanged: true} }
+
+func Rejected(reason string, limited bool) Binding {
+	if limited {
+		return compiledSite{reason: Limitation(reason)}
+	}
+	return compiledSite{reason: errors.New(reason)}
+}
 
 func init() {
 	compiledCheck = checkCompiledSetup
@@ -78,16 +107,23 @@ func init() {
 	}
 }
 
-func RegisterMachine[S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func() Machine[S], plan NativeProjection) {
-	compiledSites.add(variant, file, line, literal, compiledSite{offset: offset, features: features,
+// A factory owns only its typed constructor. Each use supplies the
+// source offset, observer requirements and replay plan for that setup.
+func (s compiledSite) At(offset int, features frameFeatures, plan NativeProjection) Binding {
+	s.offset, s.features, s.plan = offset, features, plan
+	return s
+}
+
+func FixedFactory[S comparable](build func() Machine[S]) Binding {
+	return compiledSite{
 		compile: func(b frameBinding) (Machine[ModelState], error) {
-			return bindFixedMachine(b, build(), plan)
+			return bindFixedMachine(b, build())
 		},
 		search: func(t testing.TB, b frameBinding, opts Options) Stats {
 			t.Helper()
 			src := build()
 			if opts.accountSnapshots() || opts.requestsReductions() && needsManagedReductions(b, &src) {
-				m, err := bindFixedMachine(b, src, plan)
+				m, err := bindFixedMachine(b, src)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -97,46 +133,26 @@ func RegisterMachine[S comparable](variant, file string, line int, literal bool,
 			src.editExecution().steps = command.Model
 			return src.Search(t, opts)
 		},
-	})
+	}
 }
 
-func RegisterSharedMachine[S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func() Machine[S]) {
-	sharedSites.add(variant, file, line, literal, compiledSite{offset: offset, features: features,
-		compile: func(b frameBinding) (Machine[ModelState], error) {
-			return bindFixedMachine(b, build(), sharedProjection(file, line))
-		},
-	})
-}
+// Bind each input to a fresh initial state, even in concurrent subtests.
+func CaseFactory[C any, S comparable](build func(C) (Machine[S], error)) Binding {
+	return compiledSite{inputs: 1,
 
-// RegisterCase binds each input to a fresh initial state. Only the
-// factory is shared across calls, even for concurrent table subtests.
-func RegisterCase[C any, S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func(C) (Machine[S], error), plan NativeProjection) {
-	compiledSites.add(variant, file, line, literal, caseSite(file, line, offset, features, build, plan))
-}
-
-func RegisterSharedCase[C any, S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func(C) (Machine[S], error)) {
-	sharedSites.add(variant, file, line, literal, caseSite(file, line, offset, features, build, sharedProjection(file, line)))
-}
-
-func sharedProjection(file string, line int) NativeProjection {
-	return NativeProjection{Reject: fmt.Sprintf("%s:%d: native projection does not support SharedMemory", file, line)}
-}
-
-func caseSite[C any, S comparable](file string, line, offset int, features frameFeatures, build func(C) (Machine[S], error), plan NativeProjection) compiledSite {
-	return compiledSite{inputs: 1, offset: offset, features: features,
 		compile: func(b frameBinding) (Machine[ModelState], error) {
 			x, ok := caseArgument[C](b.input)
 			if !ok {
-				return Machine[ModelState]{}, fmt.Errorf("schedtest: %s:%d: incompatible case input", file, line)
+				return Machine[ModelState]{}, fmt.Errorf("schedtest: %s:%d: incompatible case input", b.file, b.line)
 			}
 			if v := reflect.ValueOf(x); v.Kind() == reflect.Pointer && v.IsNil() {
-				return Machine[ModelState]{}, fmt.Errorf("schedtest: %s:%d: nil case input", file, line)
+				return Machine[ModelState]{}, fmt.Errorf("schedtest: %s:%d: nil case input", b.file, b.line)
 			}
 			m, err := build(x)
 			if err != nil {
 				return Machine[ModelState]{}, err
 			}
-			return bindFixedMachine(b, m, plan)
+			return bindFixedMachine(b, m)
 		},
 	}
 }
@@ -176,58 +192,6 @@ func caseArgument[C any](input *compiledCase) (C, bool) {
 	return v.Convert(reflect.TypeFor[C]()).Interface().(C), true
 }
 
-// Defer the lookup until all generated files have registered. A later
-// registration on the same line can still make the ordinary site ambiguous.
-func RegisterAlias(variant, file string, line int, literal bool) {
-	compiledSites.add(variant, file, line, literal, compiledSite{unchanged: true})
-}
-
-func RegisterRejection(variant, file string, line int, literal bool, reason string, shared, limited bool) {
-	sites := compiledSites
-	if shared {
-		sites = sharedSites
-	}
-	err := errors.New(reason)
-	if limited {
-		err = Limitation(reason)
-	}
-	sites.add(variant, file, line, literal, compiledSite{reason: err})
-}
-
-func (r compiledRegistry) add(variant, file string, line int, literal bool, s compiledSite) {
-	r.addSource(variant, file, filepath.Join(startDir, filepath.Base(file)), line, literal, s)
-}
-
-func (r compiledRegistry) addSource(variant, file, source string, line int, literal bool, s compiledSite) {
-	// With -trimpath, FileLine reports an import path instead of
-	// the package directory. Preserve the package in either key.
-	s.file, s.line = file, line
-	for _, source := range []string{file, source} {
-		key := compiledAddress{variant, source, line, literal}
-		if _, duplicate := r[key]; duplicate {
-			s = compiledSite{reason: errors.New("put each scenario on its own line")}
-		}
-		r[key] = s
-	}
-}
-
-// RegisterImport binds a declaration in a dependency under both
-// runtime spellings. Its basename can also occur in the test package.
-func RegisterImport(variant, file, source string, line int, literal bool, offset, inputs int, linear, shared bool, reason string, limited bool) {
-	sites := compiledSites
-	if shared {
-		sites = sharedSites
-	}
-	site := compiledSite{inputs: inputs, linear: linear, offset: offset}
-	if reason != "" {
-		site.reason = errors.New(reason)
-		if limited {
-			site.reason = Limitation(reason)
-		}
-	}
-	sites.addSource(variant, file, source, line, literal, site)
-}
-
 func checkCompiledSetup(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
 	site, err := lookupCompiledSite(setup, false, "")
@@ -258,15 +222,12 @@ func lookupCompiledSite(setup any, shared bool, variant string) (compiledSite, e
 	// the same position. Literals carry their enclosing function in
 	// the runtime symbol, including literals in a package initializer.
 	literal := strings.Contains(functionName(fn.Name()), ".")
-	key := compiledAddress{variant, filepath.Clean(file), line, literal}
-	registry := compiledSites
-	if shared && variant != "" {
-		registry = sharedSites
-	}
-	site, ok := registry[key]
+	file = filepath.Clean(file)
+	key := selection{variant, literal, shared && variant != ""}
+	site, ok := findSetup(file, line, key)
 	if site.unchanged {
 		key.variant = ""
-		site, ok = registry[key]
+		site, ok = findSetup(file, line, key)
 	}
 	if !ok {
 		if variant != "" {
@@ -281,9 +242,10 @@ func lookupCompiledSite(setup any, shared bool, variant string) (compiledSite, e
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: incompatible compiled scenario", file, line)
 	}
 	if shared && variant == "" {
-		// Check the ordinary registration first. Its ambiguity and
+		// Check the ordinary setup first. Its ambiguity and
 		// signature checks apply even if only one variant compiled.
-		site, ok = sharedSites[key]
+		key.shared = true
+		site, ok = findSetup(file, line, key)
 		if !ok {
 			return compiledSite{}, fmt.Errorf("schedtest: %s:%d: no SharedMemory variant", file, line)
 		}
