@@ -36,7 +36,7 @@ type program struct {
 	scratchDirty  []int64 // scratch words written since the last reset
 
 	directLimit   int   // instruction budget when no shared access can park a block
-	runAddr       int64 // opaque NativeRun embedded in Scenario
+	runAddr       int64 // opaque Scheduler embedded in Scenario
 	historyAddr   int64
 	contextRoot   int64
 	contextTail   int64 // heap word pointing to the last live context
@@ -538,7 +538,7 @@ var specialKinds = map[string]traceKind{
 	"time.Time":           traceScalar,
 
 	"github.com/loov/schedtest.History":   traceScalar,
-	"github.com/loov/schedtest.NativeRun": traceScalar,
+	"github.com/loov/schedtest.Scheduler": traceScalar,
 	"github.com/loov/schedtest.Actor":     traceHandle,
 	"github.com/loov/schedtest.Scenario":  traceHandle,
 }

@@ -928,7 +928,7 @@ type box struct{mu sync.Mutex; n int}
 func (b *box) put(){b.mu.Lock();b.n++;b.mu.Unlock()}
 func TestNative(t *testing.T){
  gates:=0
- schedtest.Search(t,func(r *schedtest.NativeRun){
+ schedtest.Search(t,func(r *schedtest.Scheduler){
   var b box
   r.Before=func(c schedtest.Choice){if c.Label=="box.put"{gates++}}
   r.Go(func(a *schedtest.Actor){b.put()})

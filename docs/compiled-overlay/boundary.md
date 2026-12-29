@@ -870,7 +870,7 @@ and delegates model compilation to the same test boundary.
 
 For code using the earlier API, replace `RunTest` with `Run` and
 `RunTestWithVariants` with `RunWithVariants`. Native callbacks passed
-to `Search` now take `*schedtest.NativeRun`. Use `s.NativeRun` for direct
+to `Search` now take `*schedtest.Scheduler`. Use `s.Scheduler` for direct
 access to the embedded field on a scenario. Promoted methods on the
 scenario still work as before.
 

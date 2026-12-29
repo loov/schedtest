@@ -5,7 +5,7 @@ package schedtest
 // A blocked acquisition uses the actor's gate, so synctest can settle
 // even when another actor parks while holding this lock.
 type Mutex struct {
-	run    *NativeRun
+	run    *Scheduler
 	id     int
 	label  string
 	locked bool
@@ -16,7 +16,7 @@ type Mutex struct {
 }
 
 // NewMutex registers an unlocked mutex during setup. The name is for traces.
-func (r *NativeRun) NewMutex(name string) *Mutex {
+func (r *Scheduler) NewMutex(name string) *Mutex {
 	r.requireSetup("NewMutex")
 	m := &Mutex{run: r, id: len(r.locks), label: "lock " + name}
 	r.locks = append(r.locks, m)

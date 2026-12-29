@@ -124,7 +124,7 @@ type Stats struct {
 	// States counts distinct states reached, including under Exhaustive.
 	// Value replay keeps no visited table and reports zero. A preemption
 	// bound adds the last actor to the value search key. Native searches
-	// count snapshots alone, including during replay with NativeRun.State.
+	// count snapshots alone, including during replay with Scheduler.State.
 	// Iterative reports the largest count in a single pass. If a later
 	// pass stops early, it may have visited a different set of states.
 	States   int
@@ -147,7 +147,7 @@ type Stats struct {
 // to 1, so run these tests serially. Restoring the old value counts as an
 // explicit setting, which turns off the runtime's automatic GOMAXPROCS
 // updates for the rest of the process.
-func Search(t *testing.T, setup func(*NativeRun), opts Options) Stats {
+func Search(t *testing.T, setup func(*Scheduler), opts Options) Stats {
 	t.Helper()
 	opts.profileNative()
 	stats, err := runScenario(t, setup, opts)
@@ -203,7 +203,7 @@ type explorer struct {
 
 // search starts a fresh synctest bubble for each path and returns the first
 // failure.
-func search(t *testing.T, setup func(*NativeRun), opts Options) (Stats, error) {
+func search(t *testing.T, setup func(*Scheduler), opts Options) (Stats, error) {
 	if err := opts.defaults(command.Native); err != nil {
 		return Stats{}, err
 	}
@@ -252,12 +252,12 @@ func search(t *testing.T, setup func(*NativeRun), opts Options) (Stats, error) {
 			// path's own failure, or report the leak with the schedule.
 			defer func() {
 				if v := recover(); v != nil && err == nil {
-					err = fmt.Errorf("goroutines still blocked after the path ended; unblock them in NativeRun.Stop: %v", v)
+					err = fmt.Errorf("goroutines still blocked after the path ended; unblock them in Scheduler.Stop: %v", v)
 				}
 			}()
 			synctest.Test(t, func(t *testing.T) {
 				defer catchPanic(&err)
-				r := &NativeRun{scratch: &scratch}
+				r := &Scheduler{scratch: &scratch}
 				// A callback panic still leaves shorter schedules at risk
 				// of stranding an actor in a native operation.
 				defer func() {
@@ -351,7 +351,7 @@ func (x *explorer) next() bool {
 
 // run replays the saved decisions and extends one path until it finishes,
 // repeats a state or reaches a bound.
-func (x *explorer) run(r *NativeRun, limit int, setup func(*NativeRun)) (err error) {
+func (x *explorer) run(r *Scheduler, limit int, setup func(*Scheduler)) (err error) {
 	defer func() {
 		r.stop()
 		if err == nil {
@@ -366,7 +366,7 @@ func (x *explorer) run(r *NativeRun, limit int, setup func(*NativeRun)) (err err
 	setup(r)
 	r.started = true
 	if r.Nudge != nil && r.State == nil {
-		return fmt.Errorf("schedtest: NativeRun.Nudge requires NativeRun.State to detect progress")
+		return fmt.Errorf("schedtest: Scheduler.Nudge requires Scheduler.State to detect progress")
 	}
 	r.start()
 	if r.failure != nil {
@@ -384,7 +384,7 @@ func (x *explorer) run(r *NativeRun, limit int, setup func(*NativeRun)) (err err
 	var prior uint64
 	if x.audit != nil {
 		if r.State == nil {
-			return fmt.Errorf("schedtest: native audit requires NativeRun.State")
+			return fmt.Errorf("schedtest: native audit requires Scheduler.State")
 		}
 		prior = r.hash()
 	}

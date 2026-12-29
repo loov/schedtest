@@ -27,7 +27,7 @@ Calling generic code from the scenario is fine, as in
 Use the `*Actor` passed to each actor function for its scheduling
 points. Do not copy the Actor. Register actors and checks on the
 Scenario that setup receives. The compiled model treats its
-embedded `*NativeRun` as an opaque handle.
+embedded `*Scheduler` as an opaque handle.
 
 Call `Check` or `ModelConfig.Check` inside `Run`. Both run
 compiled SSA. Declare [source variants](compiled-overlay/boundary.md#declaring-source-variants)

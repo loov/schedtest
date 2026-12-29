@@ -15,7 +15,7 @@ import (
 // Scenario groups actors and invariants for one run. When the search ends a
 // path, actors exit at Step or Choose and run their defers. They may ignore
 // the return values of both calls.
-type Scenario struct{ *NativeRun }
+type Scenario struct{ *Scheduler }
 
 // Go registers an actor. Every actor waits at a step with its name before
 // fn runs, so the scheduler decides when it starts. An empty name becomes
@@ -38,7 +38,7 @@ func (s *Scenario) register(name string, fn func(*Actor)) {
 	}
 	var site [1]uintptr
 	runtime.Callers(3, site[:])
-	a := s.NativeRun.Go(func(a *Actor) {
+	a := s.Scheduler.Go(func(a *Actor) {
 		if a.park(offer{label: name, variants: 1, site: site[0]}) >= 0 {
 			a.stepped = false
 			fn(a)
@@ -87,7 +87,7 @@ func (s *Scenario) Invariant(ok func() bool) {
 // Setup must recreate the initial state, checks and actors for each path.
 type Plan[Snapshot comparable] struct {
 	Machine[Snapshot]
-	Setup func(*NativeRun, Snapshot, func(Snapshot) error)
+	Setup func(*Scheduler, Snapshot, func(Snapshot) error)
 }
 
 // Test explores copies of the generated plan's state.
@@ -125,7 +125,7 @@ func (p Plan[Snapshot]) replay(t *testing.T, o Options) (Stats, error) {
 	if len(p.goals) > 0 {
 		return Stats{}, fmt.Errorf("schedtest: replay with goroutines cannot check Cover")
 	}
-	stats, err := runScenario(t, func(r *NativeRun) {
+	stats, err := runScenario(t, func(r *Scheduler) {
 		if p.CheckTransition == nil && p.Eventually == nil && p.Terminal == nil {
 			p.Setup(r, p.Initial, p.Check)
 			return
@@ -183,14 +183,14 @@ func Test(t *testing.T, setup func(*Scenario), opts Options) Stats {
 // Use it to compare outcomes with Machine.Explore.
 func Explore(t *testing.T, setup func(*Scenario), opts Options) (Stats, error) {
 	t.Helper()
-	return runScenario(t, func(r *NativeRun) {
+	return runScenario(t, func(r *Scheduler) {
 		r.scenario = true
 		setup(&Scenario{r})
 	}, opts)
 }
 
 // Eventually requires the condition to hold initially or after some step
-// on every path. A native cycle requires a complete NativeRun.State fingerprint.
+// on every path. A native cycle requires a complete Scheduler.State fingerprint.
 func (s *Scenario) Eventually(ok func() bool) {
 	s.requireSetup("Eventually")
 	if s.progress != nil || ok == nil {

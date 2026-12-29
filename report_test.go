@@ -17,7 +17,7 @@ import (
 // TestSchedule round-trips a schedule containing a clock advance and a nonzero
 // choice variant.
 func TestSchedule(t *testing.T) {
-	setup := func(r *NativeRun) {
+	setup := func(r *Scheduler) {
 		r.AfterFunc("alarm", time.Second, func(a *Actor) { a.Choose("pick", 2) })
 	}
 	var path []Choice
@@ -62,7 +62,7 @@ func TestFailure(t *testing.T) {
 // TestReplayDiagnostic checks that replay describes a failure at a clock step
 // without blaming an actor.
 func TestReplayDiagnostic(t *testing.T) {
-	setup := func(r *NativeRun) {
+	setup := func(r *Scheduler) {
 		s := Scenario{r}
 		var ran bool
 		s.Go("named", func(*Actor) { ran = true })
@@ -192,7 +192,7 @@ func TestReplayIsDistinctFromSampling(t *testing.T) {
 }
 
 func TestInitialReplay(t *testing.T) {
-	setup := func(r *NativeRun) {
+	setup := func(r *Scheduler) {
 		value := 0
 		r.Go(func(a *Actor) { a.Await("wait", func() int { return 0 }) })
 		r.State = func(s *State) { s.Int(value) }

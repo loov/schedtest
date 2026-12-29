@@ -230,13 +230,13 @@ var partial = map[string]bool{
 // declaration would be a cycle.
 func init() {
 	// Registration through a copied Scenario still uses the original
-	// embedded NativeRun. A nil or unrelated NativeRun cannot register on this one.
+	// embedded Scheduler. A nil or unrelated Scheduler cannot register on this one.
 	register := func(run handler) *intrinsic {
 		return &intrinsic{
 			use: comparesNone, gap: noGap, in: modes(fails, runs, refuses, fails, refuses), refusal: "registration in %s",
 			run: func(v *Executor, how behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 				if v.mode == inSetup && notNil(v.Load(a[0])) != v.runAddr {
-					panic(limitation("registration on another NativeRun"))
+					panic(limitation("registration on another Scheduler"))
 				}
 				return run(v, how, c, a)
 			},

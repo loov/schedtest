@@ -783,12 +783,12 @@ func TestRepeatedFields(t *testing.T) {
 func TestScheduledCallbacks(t *testing.T) {
 	const src = `package schedtest
 	type Scenario struct{}
-	type NativeRun struct{}
+	type Scheduler struct{}
 	type Direct struct{}
 	func (*Scenario) Go(){}
 	func (*Scenario) Group(){}
-	func (*NativeRun) Go(){}
-	func (*NativeRun) AfterFunc(){}
+	func (*Scheduler) Go(){}
+	func (*Scheduler) AfterFunc(){}
 	func (*Direct) Go(){}
 	`
 	fs := token.NewFileSet()
@@ -800,7 +800,7 @@ func TestScheduledCallbacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"Scenario", "NativeRun", "Direct"} {
+	for _, name := range []string{"Scenario", "Scheduler", "Direct"} {
 		for fn := range pkg.Scope().Lookup(name).Type().(*types.Named).Methods() {
 			if spawns(fn) != (name != "Direct") {
 				t.Error(fn)

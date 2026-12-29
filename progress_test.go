@@ -45,7 +45,7 @@ func TestProgress(t *testing.T) {
 // failing scenarios.
 func TestEventualScenario(t *testing.T) {
 	for _, satisfy := range []bool{false, true} {
-		_, err := runScenario(t, func(r *NativeRun) {
+		_, err := runScenario(t, func(r *Scheduler) {
 			s := Scenario{r}
 			var ran bool
 			s.Go("actor", func(a *Actor) { a.Step("run"); ran = satisfy })
@@ -438,7 +438,7 @@ func TestNativeBoundedProgress(t *testing.T) {
 		s.Eventually(func() bool { return done })
 		s.State = func(st *State) { st.Int(turn); st.Bool(done) }
 		for range 2 {
-			s.NativeRun.Go(func(a *Actor) {
+			s.Scheduler.Go(func(a *Actor) {
 				for a.Step("tick") {
 					if done || a.Index() != turn {
 						done = true
@@ -462,7 +462,7 @@ func TestNativeBoundedProgress(t *testing.T) {
 	_, err := Explore(t, func(s *Scenario) {
 		s.State = func(*State) {}
 		s.Eventually(func() bool { return false })
-		s.NativeRun.Go(func(a *Actor) {
+		s.Scheduler.Go(func(a *Actor) {
 			for a.Step("tick") {
 			}
 		})

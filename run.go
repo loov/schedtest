@@ -13,10 +13,10 @@ import (
 	"time"
 )
 
-// NativeRun holds the actors and callbacks for one path. Register them during
+// Scheduler holds the actors and callbacks for one path. Register them during
 // setup. Callbacks run on the scheduler goroutine while each actor is
 // blocked or has returned.
-type NativeRun struct {
+type Scheduler struct {
 	nativeWait bool
 	// Before runs just before the chosen operation. Check runs after the
 	// operation and any goroutines it woke have blocked or returned.
@@ -74,7 +74,7 @@ type Actor struct {
 	name       string
 	exitOnStop bool
 	id         int
-	runOwner   *NativeRun
+	runOwner   *Scheduler
 	frame      *trackedFrame
 	call       atomic.Pointer[nativeCall]
 	run        func(*Actor)
@@ -107,7 +107,7 @@ type offer struct {
 
 // Go registers an actor. Actors start together after setup returns. Call
 // Step or Choose before the first operation.
-func (r *NativeRun) Go(fn func(*Actor)) *Actor {
+func (r *Scheduler) Go(fn func(*Actor)) *Actor {
 	r.requireSetup("Go")
 	a := &Actor{exitOnStop: r.scenario, id: len(r.actors), runOwner: r, run: fn, gate: make(chan int)}
 	r.actors = append(r.actors, a)
@@ -117,7 +117,7 @@ func (r *NativeRun) Go(fn func(*Actor)) *Actor {
 // Index returns the zero-based registration index for this path.
 func (a *Actor) Index() int { return a.id }
 
-// Ready reports whether the actor is offering a step. Call from a NativeRun callback.
+// Ready reports whether the actor is offering a step. Call from a Scheduler callback.
 func (a *Actor) Ready() bool {
 	if a.needsPoll {
 		a.refresh()
@@ -197,14 +197,14 @@ func (a *Actor) exit() {
 // requireSetup panics after setup returns. The scheduler reads the actor,
 // lock and condition lists without synchronization and sizes waiter sets
 // from the actor count.
-func (r *NativeRun) requireSetup(op string) {
+func (r *Scheduler) requireSetup(op string) {
 	if r.started {
 		panic(misuse("schedtest: call " + op + " during setup, before the actors start"))
 	}
 }
 
 // start launches the registered actors inside the current synctest bubble.
-func (r *NativeRun) start() {
+func (r *Scheduler) start() {
 	for _, a := range r.actors {
 		go func() {
 			returned := false
@@ -267,7 +267,7 @@ func (a *Actor) recordPanic(v any) {
 
 // settle waits for actors to block or return before reading their offers. A
 // timer can wake a sleeper without a send on its gate.
-func (r *NativeRun) settle() {
+func (r *Scheduler) settle() {
 	synctest.Wait()
 	for i, a := range r.actors {
 		// Fatal records the failure before Goexit runs defers, which
@@ -304,7 +304,7 @@ func (r *NativeRun) settle() {
 }
 
 // choices appends the ready actors and the earliest available clock advance.
-func (r *NativeRun) choices(choices []alternative) []alternative {
+func (r *Scheduler) choices(choices []alternative) []alternative {
 	var delay time.Duration
 	if r.Delay != nil {
 		delay = r.Delay()
@@ -327,7 +327,7 @@ func (r *NativeRun) choices(choices []alternative) []alternative {
 
 // advance runs the selected actor or advances the clock, then checks the
 // settled state.
-func (r *NativeRun) advance(c Choice) error {
+func (r *Scheduler) advance(c Choice) error {
 	if r.Before != nil {
 		r.Before(c)
 	}
@@ -371,7 +371,7 @@ var errLostWakeup = errors.New("lost wakeup: a nudge changed the state")
 
 // nudge wakes waiters and reports a missed wakeup if the observable state
 // changes. Without WakeState the comparison also gives the search its key.
-func (r *NativeRun) nudge() (uint64, error) {
+func (r *Scheduler) nudge() (uint64, error) {
 	encode := r.State
 	if r.WakeState != nil {
 		encode = r.WakeState
@@ -391,7 +391,7 @@ func (r *NativeRun) nudge() (uint64, error) {
 // terminal checks for blocked actors and unmet progress conditions when no
 // choices remain. The Terminal of a plan decides whether actors may stay
 // blocked. A deadlock it reports gets the label of the blocked actor.
-func (r *NativeRun) terminal(initial bool) error {
+func (r *Scheduler) terminal(initial bool) error {
 	var final error
 	var blocked Deadlock
 	if r.final != nil {
@@ -440,7 +440,7 @@ func (r *NativeRun) terminal(initial bool) error {
 
 // stop runs the cleanup hook and releases parked actors before leaving the
 // bubble.
-func (r *NativeRun) stop() {
+func (r *Scheduler) stop() {
 	r.stopping = true
 	if r.Stop != nil {
 		func() { defer catchPanic(&r.failure); r.Stop() }()
@@ -482,7 +482,7 @@ func (r *NativeRun) stop() {
 			if a.label == "" {
 				where = "before its first step"
 			}
-			r.failure = fmt.Errorf("actor %d is still blocked in a native wait %s when the path ended; release the wait in NativeRun.Stop", i, where)
+			r.failure = fmt.Errorf("actor %d is still blocked in a native wait %s when the path ended; release the wait in Scheduler.Stop", i, where)
 		}
 	}
 }

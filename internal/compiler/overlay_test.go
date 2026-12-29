@@ -58,7 +58,7 @@ import ("testing"; "github.com/loov/schedtest")
 //schedtest:native
 func TestNative(t *testing.T) {
 	gates := 0
-	schedtest.Search(t, func(r *schedtest.NativeRun) {
+	schedtest.Search(t, func(r *schedtest.Scheduler) {
 		var b Box
 		r.Before = func(c schedtest.Choice){if c.Label=="Box.Add"{gates++}}
 		r.Go(func(a *schedtest.Actor){ b.Add(1) })

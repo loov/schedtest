@@ -13,7 +13,7 @@ import (
 type Profile struct {
 	Setups    int // runs started, each restarting the test from the beginning
 	Replayed  int // steps re-executed to reach the start of a new branch
-	Checks    int // calls to the NativeRun.Check invariant
+	Checks    int // calls to the Scheduler.Check invariant
 	Snapshots int // states encoded for the visited table or audit
 	Bytes     int // total encoded snapshot bytes
 }
@@ -94,7 +94,7 @@ func (o *observations) observe(run int, id uint64, a []alternative) error {
 func (o *observations) transition(run int, from uint64, c Choice, to uint64) error {
 	k := edgeKey{from, c}
 	if old, ok := o.edges[k]; ok && old.value != to {
-		return old.mismatch(run, fmt.Errorf("schedtest: inconsistent successor from state %d via %v: %d and %d, check NativeRun.State", from, c, old.value, to))
+		return old.mismatch(run, fmt.Errorf("schedtest: inconsistent successor from state %d via %v: %d and %d, check Scheduler.State", from, c, old.value, to))
 	}
 	o.edges[k] = observation[uint64]{run, to}
 	return nil

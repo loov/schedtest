@@ -50,7 +50,7 @@ func TestNativeWaitPrefix(t *testing.T) {
 func testNativeResult(t *testing.T, opts schedtest.Options) {
 	t.Helper()
 	completed := 0
-	stats := schedtest.Search(t, func(r *schedtest.NativeRun) {
+	stats := schedtest.Search(t, func(r *schedtest.Scheduler) {
 		result := NewResult()
 		r.Stop = func() {
 			// A replay prefix can end with Wait blocked. Record the

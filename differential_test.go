@@ -756,9 +756,9 @@ func TestRareReductions(t *testing.T) {
 }
 
 // native runs p as goroutines and passes each reached state to check.
-func (p *randomProgram) native(check func(randomState) error) func(*NativeRun) {
+func (p *randomProgram) native(check func(randomState) error) func(*Scheduler) {
 	m := p.machine()
-	return func(r *NativeRun) {
+	return func(r *Scheduler) {
 		var s randomState
 		for i := range p.ops {
 			r.Go(func(a *Actor) {

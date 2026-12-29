@@ -132,7 +132,7 @@ func TestReplayBound(t *testing.T) {
 	setup := func(s *Scenario) {
 		s.State = func(*State) {}
 		s.Eventually(func() bool { return false })
-		s.NativeRun.Go(func(a *Actor) {
+		s.Scheduler.Go(func(a *Actor) {
 			for a.Step("tick") {
 			}
 		})

@@ -119,7 +119,7 @@ func (x *explorer) bounded(choices []alternative, used int, key uint64) []altern
 	return choices
 }
 
-// sameOffers compares NativeRun.choices with a permutation of its expanded
+// sameOffers compares Scheduler.choices with a permutation of its expanded
 // variants. Each actor occurs once in raw, in increasing order with
 // the clock (-1) last. Each expanded choice in prior is unique.
 func sameOffers(raw, prior []alternative) bool {

@@ -398,7 +398,7 @@ Fairness requires a finite value graph without reductions, path limits
 or ordering policies. Serial searches check cycles during the safety
 walk. Parallel searches check progress after the workers finish.
 Native tests detect repeats along one path using a complete
-`NativeRun.State` encoding and do not support fairness.
+`Scheduler.State` encoding and do not support fairness.
 
 The [dining philosophers example](../examples/philosophers/README.md#starvation-leaves-one-person-waiting)
 uses `Eventually` and `WeakFair` to find a cycle in which four actors

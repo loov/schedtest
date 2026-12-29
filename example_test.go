@@ -36,7 +36,7 @@ func ExampleCheck() {
 // Removing Signal leaves a receiver asleep when the send happens second.
 func TestMailbox(t *testing.T) {
 	delivered := 0
-	stats := schedtest.Search(t, func(r *schedtest.NativeRun) {
+	stats := schedtest.Search(t, func(r *schedtest.Scheduler) {
 		cond := sync.NewCond(new(sync.Mutex))
 		var sent, received, stopped bool
 

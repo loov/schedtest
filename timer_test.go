@@ -15,7 +15,7 @@ import (
 // when the operation it would cancel finishes.
 func TestPendingCallback(t *testing.T) {
 	var outcomes [3]bool
-	schedtest.Search(t, func(r *schedtest.NativeRun) {
+	schedtest.Search(t, func(r *schedtest.Scheduler) {
 		mu := r.NewMutex("job")
 		retired := false
 		timer := r.AfterFunc("timeout", time.Hour, func(a *schedtest.Actor) {
@@ -47,7 +47,7 @@ func TestPendingCallback(t *testing.T) {
 func TestSimultaneousCallbacks(t *testing.T) {
 	orders := map[string]bool{}
 	var order string
-	schedtest.Search(t, func(r *schedtest.NativeRun) {
+	schedtest.Search(t, func(r *schedtest.Scheduler) {
 		order = ""
 		for _, label := range []string{"a", "b"} {
 			r.AfterFunc(label, time.Second, func(*schedtest.Actor) { order += label })

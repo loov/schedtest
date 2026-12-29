@@ -20,7 +20,7 @@ func TestStateFields(t *testing.T) {
 		values  []string
 	}
 	q := queue{readers: []reader{{wake: make(chan int)}}, values: []string{"a\x00b", "c"}}
-	r := NativeRun{State: func(s *State) { s.Add("q", &q, "readers[].wake") }}
+	r := Scheduler{State: func(s *State) { s.Add("q", &q, "readers[].wake") }}
 	initial := r.hash()
 	q.readers[0].wake = nil
 	if r.hash() != initial {
@@ -51,7 +51,7 @@ func TestStateUnsupportedField(t *testing.T) {
 			t.Fatalf("want path to unsupported field, got %q", got)
 		}
 	}()
-	r := NativeRun{State: func(s *State) { s.Add("q", []struct{ wake chan int }{{}}) }}
+	r := Scheduler{State: func(s *State) { s.Add("q", []struct{ wake chan int }{{}}) }}
 	r.hash()
 }
 
@@ -59,7 +59,7 @@ func TestStateUnsupportedField(t *testing.T) {
 // capacities affect the next step.
 func TestCapacityAffectsNextStep(t *testing.T) {
 	var consumed []int
-	Search(t, func(r *NativeRun) {
+	Search(t, func(r *Scheduler) {
 		var q []int
 		r.Go(func(a *Actor) {
 			n := a.Choose("reserve", 2)
@@ -93,7 +93,7 @@ func BenchmarkSnapshot(b *testing.B) {
 	}{readers: make([]reader, 8)}
 	q.readers[0].flags[0] = true
 	q.readers[0].pending = []int{1, 2}
-	r := NativeRun{State: func(s *State) { s.Add("queue", &q, "mu") }}
+	r := Scheduler{State: func(s *State) { s.Add("queue", &q, "mu") }}
 	b.ReportAllocs()
 	for b.Loop() {
 		q.readers[0].next++
@@ -111,7 +111,7 @@ func TestSnapshotPlanReuse(t *testing.T) {
 	}
 	v := node{children: []node{{x: 1, y: 2}}}
 	omit := "children[].x"
-	r := NativeRun{State: func(s *State) { s.Add("n", &v, omit) }}
+	r := Scheduler{State: func(s *State) { s.Add("n", &v, omit) }}
 	initial := r.hash()
 	v.children[0].x++
 	if initial != r.hash() {
@@ -132,7 +132,7 @@ func TestSnapshotPlanReuse(t *testing.T) {
 // TestGateKey checks that labels, variant counts and argument digests
 // distinguish actor gates.
 func TestGateKey(t *testing.T) {
-	r := NativeRun{State: func(*State) {}}
+	r := Scheduler{State: func(*State) {}}
 	a := r.Go(nil)
 	a.offer = offer{variants: 1, label: "read"}
 	start := r.hash()
@@ -154,7 +154,7 @@ func BenchmarkHashActors(b *testing.B) {
 	for _, n := range []int{8, 128} {
 		label := strings.Repeat("x", n)
 		b.Run(fmt.Sprintf("label=%d", n), func(b *testing.B) {
-			r := NativeRun{State: func(*State) {}}
+			r := Scheduler{State: func(*State) {}}
 			for range 64 {
 				r.Go(nil).offer = offer{label: label, variants: 1}
 			}
@@ -184,7 +184,7 @@ func TestStateRejectsBadAdd(t *testing.T) {
 		{"uintptr", func(s *State) { s.Add("p", struct{ addr uintptr }{}) }, "p.addr (uintptr)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := search(t, func(r *NativeRun) {
+			_, err := search(t, func(r *Scheduler) {
 				r.State = tc.add
 				r.Go(func(a *Actor) { a.Step("step") })
 			}, Options{})
@@ -195,7 +195,7 @@ func TestStateRejectsBadAdd(t *testing.T) {
 		})
 	}
 	// Valid paths into nested slices and the value itself still work.
-	r := NativeRun{State: func(s *State) {
+	r := Scheduler{State: func(s *State) {
 		s.Add("q", queue{readers: []reader{{wake: nil}}}, "readers[].wake")
 		s.Add("r", []reader{}, "[].wake")
 		s.Add("nested", [1][]reader{{{}}}, "[][].wake")
@@ -204,7 +204,7 @@ func TestStateRejectsBadAdd(t *testing.T) {
 }
 
 func TestMutexOwnerKey(t *testing.T) {
-	r := NativeRun{State: func(*State) {}}
+	r := Scheduler{State: func(*State) {}}
 	mu := r.NewMutex("lock")
 	a, b := r.Go(nil), r.Go(nil)
 	mu.locked, mu.owner = true, a

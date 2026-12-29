@@ -19,7 +19,7 @@ func (f *local) EncodeState(s *schedtest.State) { s.Int(f.value) }
 // gate without merging.
 func TestLocalSurvivesPruning(t *testing.T) {
 	var got []int
-	schedtest.Search(t, func(r *schedtest.NativeRun) {
+	schedtest.Search(t, func(r *schedtest.Scheduler) {
 		r.Go(func(a *schedtest.Actor) {
 			var f local
 			a.Track(&f)
@@ -39,7 +39,7 @@ func TestLocalSurvivesPruning(t *testing.T) {
 // wait.
 func TestTrackedNativeWait(t *testing.T) {
 	var releasedValues []int
-	schedtest.Search(t, func(r *schedtest.NativeRun) {
+	schedtest.Search(t, func(r *schedtest.Scheduler) {
 		ready, done := make(chan struct{}), make(chan struct{})
 		released := false
 		r.Go(func(a *schedtest.Actor) {
@@ -94,7 +94,7 @@ func TestFragment(t *testing.T) {
 // native method waits.
 func TestNativeArguments(t *testing.T) {
 	var seen [2]bool
-	schedtest.Search(t, func(r *schedtest.NativeRun) {
+	schedtest.Search(t, func(r *schedtest.Scheduler) {
 		ready, wake := make(chan struct{}), make(chan struct{})
 		released := false
 		r.Go(func(a *schedtest.Actor) {
@@ -148,7 +148,7 @@ func TestEnterSite(t *testing.T) {
 func TestEnterExactIDs(t *testing.T) {
 	for _, opts := range []schedtest.Options{{Exact: true}, {Audit: true}} {
 		opts.MaxRuns = 20
-		schedtest.Search(t, func(r *schedtest.NativeRun) {
+		schedtest.Search(t, func(r *schedtest.Scheduler) {
 			var parts [4]schedtest.Fragment
 			for i := range parts {
 				r.Go(func(a *schedtest.Actor) {
