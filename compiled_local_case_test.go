@@ -18,7 +18,7 @@ func TestCompiledLocalCase(t *testing.T) {
 			t.Errorf("%s: missing fixed layout diagnostic: %v", setup, err)
 		}
 	}
-	runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestModelLocal$", ".")
+	runGoTests(t, dir, "TestModelLocal")
 	setTestOverlay(t, map[string]string{})
-	runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestLocal(Rejections)?$", ".")
+	runGoTests(t, dir, "TestLocalRejections", "TestLocal")
 }

@@ -15,5 +15,5 @@ func TestFixedFormatNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(Case)?Names$", ".")
+	runGoTests(t, dir, "TestCaseNames", "TestNames")
 }

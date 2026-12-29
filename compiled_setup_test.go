@@ -9,7 +9,7 @@ import (
 func TestFixedSetup(t *testing.T) {
 	const dir = "internal/ssac/testdata/setupcase"
 	pkg := loadTestPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestSetupShared$", ".") })
+	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestSetupShared") })
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int

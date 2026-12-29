@@ -200,9 +200,9 @@ func runFixedFixture(t *testing.T, dir, path string, code []byte, compare bool, 
 	}
 
 	bin := buildMachineTest(t, dir, code, over)
-	runTestCommand(t, dir, bin, "-test.run=^TestCompiled$")
+	requireTest(t, dir, bin, "TestCompiled")
 	if compare {
-		runTestCommand(t, dir, bin, "-test.run=^TestCompare$")
+		requireTest(t, dir, bin, "TestCompare")
 	}
 }
 
@@ -211,7 +211,7 @@ func TestFixedSlice(t *testing.T) {
 	// go test ./... skips testdata. Run the reference searches before
 	// installing the guards that disable the existing runners.
 	t.Run("Model", func(t *testing.T) {
-		runTestCommand(t, dir, "go", "test", "-count=1", ".")
+		runGoTests(t, dir, "TestEdges", "TestGraphs", "TestGroups", "TestGroupsShared", "TestGrow", "TestCapture", "TestShared", "TestIdentity", "TestRebind", "TestPublish")
 	})
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct{ name, fixture string }{

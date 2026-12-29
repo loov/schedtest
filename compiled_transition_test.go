@@ -147,5 +147,5 @@ func checkTransitionAllocs(t *testing.T, dir string, code []byte, params, steps 
 	over := map[string]string{dest: tmp}
 
 	bin := buildMachineTest(t, dir, code, over)
-	t.Log(runTestCommand(t, dir, bin, "-test.run=^TestTransitions$", "-test.v"))
+	t.Log(requireTest(t, dir, bin, "TestTransitions"))
 }

@@ -14,7 +14,7 @@ func TestFixedNilChannel(t *testing.T) {
 		}
 	})
 	t.Run("Boundary", func(t *testing.T) {
-		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestDisabled(Shared)?$", ".")
+		runGoTests(t, dir, "TestDisabledShared", "TestDisabled")
 	})
 	t.Run("Disabled", func(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("Disabled"), 4, 5, 2, 2)

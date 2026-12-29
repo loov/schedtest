@@ -8,7 +8,7 @@ import (
 func TestFixedSetupLock(t *testing.T) {
 	const dir = "internal/ssac/testdata/setuplock"
 	pkg := loadTestPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	t.Run("Publish", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Publish"), 12, 20, 9, 16) })
 	t.Run("Branch", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Branch"), 11, 18, 8, 16) })
 	t.Run("Fresh", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Fresh"), 24, 50, 27, 80) })
@@ -69,9 +69,9 @@ func TestFixedSetupLockModel(t *testing.T) {
 func TestFixedReaderOwner(t *testing.T) {
 	const dir = "internal/ssac/testdata/readerowner"
 	pkg := loadTestPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	t.Run("Run", func(t *testing.T) {
-		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCaseReaderOwner$", ".")
+		runGoTests(t, dir, "TestCaseReaderOwner")
 	})
 	for _, tc := range []struct {
 		name                     string

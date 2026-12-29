@@ -29,19 +29,19 @@ func TestCompiledChannelOutcomes(t *testing.T) {
 // Keep the old standalone frame API under test while the warehouse
 // example compares the original handlers with compiled scenarios.
 func TestCompiledCounterFrames(t *testing.T) {
-	runSavedTests(t, "examples/counter", "counter_test.go", "counter_frames.txt")
+	runSavedTests(t, "examples/counter", "counter_test.go", "counter_frames.txt", "TestGeneratedCaller", "TestResume", "TestBothSearches", "TestNativeEquivalence", "TestCanceledRecount")
 }
 
 func TestCompiledBarrier(t *testing.T) {
 	const dir = "examples/barrier"
 	checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("Batch"), 52, 108, 57, 630)
-	runSavedTests(t, dir, "pool_sched_test.go", "barrier_checks.txt")
+	runSavedTests(t, dir, "pool_sched_test.go", "barrier_checks.txt", "TestBatch", "TestPool")
 }
 
 func TestCompiledSignal(t *testing.T) {
 	const dir = "examples/signal"
 	checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("Ready"), 12, 17, 6, 7)
-	runSavedTests(t, dir, "signal_sched_test.go", "signal_checks.txt")
+	runSavedTests(t, dir, "signal_sched_test.go", "signal_checks.txt", "TestReady", "TestNativeSignal")
 }
 
 func TestCompiledLedger(t *testing.T) {
@@ -49,7 +49,7 @@ func TestCompiledLedger(t *testing.T) {
 	pkg := loadTestPackage(t, dir)
 	checkFixedGraph(t, dir, pkg.Func("Payments"), 40, 68, 31, 80)
 	checkFixedGraph(t, dir, pkg.Func("Declined"), 3, 3, 2, 2)
-	runSavedTests(t, dir, "ledger_sched_test.go", "ledger_checks.txt")
+	runSavedTests(t, dir, "ledger_sched_test.go", "ledger_checks.txt", "TestLedger")
 }
 
 func TestCompiledMailbox(t *testing.T) {
@@ -58,15 +58,15 @@ func TestCompiledMailbox(t *testing.T) {
 	checkFixedGraph(t, dir, pkg.Func("Ready"), 9, 13, 5, 6)
 	checkFixedGraph(t, dir, pkg.Func("Contended"), 115, 304, 190, 7092)
 	checkFixedGraph(t, dir, pkg.Func("Timed"), 142, 308, 168, 3972)
-	runSavedTests(t, dir, "mailbox_sched_test.go", "mailbox_checks.txt")
+	runSavedTests(t, dir, "mailbox_sched_test.go", "mailbox_checks.txt", "TestBothOrders", "TestNativeResult", "TestNativeWaitPrefix", "TestCopies", "TestWaiterSymmetry", "TestReversibleWaits")
 }
 
-func runSavedTests(t *testing.T, dir, test, fixture string) {
+func runSavedTests(t *testing.T, dir, test, fixture string, names ...string) {
 	t.Helper()
 	files := map[string]string{}
 	addSavedTests(t, dir, test, fixture, files)
 	bin := buildMachineTest(t, dir, []byte("package "+filepath.Base(dir)+"\n"), files)
-	t.Log(runTestCommand(t, dir, bin, "-test.v"))
+	runSuite(t, dir, bin, names...)
 }
 
 func addSavedTests(t *testing.T, dir, test, fixture string, files map[string]string) {
@@ -102,7 +102,7 @@ func runBaseline(t *testing.T, dir, name string) {
 		addExamplePlan(t, dir, over)
 
 		bin := buildMachineTest(t, dir, code, over)
-		t.Log(runTestCommand(t, dir, bin, "-test.v", "-test.run=^TestBaseline$"))
+		t.Log(requireTest(t, dir, bin, "TestBaseline"))
 	})
 }
 

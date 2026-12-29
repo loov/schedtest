@@ -19,7 +19,7 @@ func TestCompiledChannelSchedules(t *testing.T) {
 	addExamplePlan(t, dir, files)
 	addManagedReference(t, dir, files)
 	bin := buildMachineTest(t, dir, src, files)
-	t.Log(runTestCommand(t, dir, bin, "-test.v", "-test.run=^TestChannelSchedules$"))
+	t.Log(requireTest(t, dir, bin, "TestChannelSchedules"))
 }
 
 func TestFixedChannel(t *testing.T) {

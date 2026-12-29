@@ -9,7 +9,7 @@ import (
 func TestFixedProgress(t *testing.T) {
 	const dir = "internal/ssac/testdata/progress"
 	t.Run("Boundary", func(t *testing.T) {
-		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(Progress|ReadOnly|ModelReadOnly)$", ".")
+		runGoTests(t, dir, "TestProgress", "TestReadOnly", "TestModelReadOnly")
 	})
 	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"Duplicate", "WriteArray"} {

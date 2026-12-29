@@ -15,7 +15,7 @@ func TestFixedSetupCallback(t *testing.T) {
 	t.Run("CapturedLoop", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("CapturedLoop"), 8, 21, 14, 36) })
 	t.Run("PollTwice", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("PollTwice"), 4, 7, 4, 4) })
 	t.Run("Run", func(t *testing.T) {
-		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(CaseCallbacks|Shared)$", ".")
+		runGoTests(t, dir, "TestCaseCallbacks", "TestShared")
 	})
 	for _, name := range []string{"Mutable", "ActorStore", "Escaped", "UnknownCapture", "Blocking", "Dynamic", "Nil", "Foreign"} {
 		t.Run(name, func(t *testing.T) {

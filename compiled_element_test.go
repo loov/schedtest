@@ -31,9 +31,9 @@ func TestFixedElementBoundary(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	// Run the SharedMemory reference before trapping legacy dispatch
 	// in both go test builds that exercise Run.
-	runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(StructShared|PublishedShared)$", ".")
+	runGoTests(t, dir, "TestStructShared", "TestPublishedShared")
 	setTestOverlay(t, map[string]string{})
-	out := runTestCommand(t, dir, "go", "test", "-count=1", "-v", "-run", "^Test(CaseArguments|PublishedElements|ViewCallbacks)$", ".")
+	out := runGoTests(t, dir, "TestCaseArguments", "TestPublishedElements", "TestViewCallbacks")
 	if strings.Count(out, "schedtest: compiled scenarios") != 3 {
 		t.Fatal(out)
 	}

@@ -12,10 +12,10 @@ func TestFixedLaneObserver(t *testing.T) {
 	const dir = "internal/ssac/testdata/laneobserver"
 	pkg := loadTestPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) {
-		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared(Graph)?$", ".")
+		runGoTests(t, dir, "TestSharedGraph", "TestShared")
 	})
 	t.Run("Run", func(t *testing.T) {
-		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCaseObserver$", ".")
+		runGoTests(t, dir, "TestCaseObserver")
 	})
 	for _, name := range []string{"Write", "CallbackWrite", "Escape", "Dynamic", "Rebind", "Alias", "Inferred", "Outside", "MutatingRange", "ShiftedRange"} {
 		t.Run(name, func(t *testing.T) {

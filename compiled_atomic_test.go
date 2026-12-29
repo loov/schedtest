@@ -8,7 +8,7 @@ import (
 
 func TestFixedAtomic(t *testing.T) {
 	const dir = atomicDir
-	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name                     string

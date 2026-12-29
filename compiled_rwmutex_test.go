@@ -8,7 +8,7 @@ import (
 func TestFixedRWMutex(t *testing.T) {
 	const dir = "internal/ssac/testdata/rwmutex"
 	pkg := loadTestPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	t.Run("TryRead", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("TryRead"), 3, 3, 1, 1) })
 	t.Run("TryWrite", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("TryWrite"), 5, 5, 1, 1) })
 	t.Run("Setup", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Setup"), 1, 1, 1, 1) })

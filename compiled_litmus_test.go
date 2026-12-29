@@ -4,9 +4,9 @@ import "testing"
 
 func TestCompiledAssertionWrites(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
-	runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestModelAssertionWrites$", ".")
+	runGoTests(t, dir, "TestModelAssertionWrites")
 	setTestOverlay(t, map[string]string{})
-	runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestAssertionWrites$", ".")
+	runGoTests(t, dir, "TestAssertionWrites")
 }
 
 func TestCompiledSharedChannels(t *testing.T) {

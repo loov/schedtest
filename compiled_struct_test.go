@@ -8,7 +8,7 @@ import (
 func TestFixedStruct(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	t.Run("SharedMemory", func(t *testing.T) {
-		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestStructShared$", ".")
+		runGoTests(t, dir, "TestStructShared")
 	})
 	pkg := loadTestPackage(t, dir)
 	t.Run("Fields", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Fields"), 14, 20, 7, 8) })

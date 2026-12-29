@@ -226,7 +226,7 @@ func TestCompiledBenchmarks(t *testing.T) {
 				}
 			}
 			start = time.Now()
-			stats := runTestCommand(t, dir, bin, "-test.run=^TestCompiledCheck$", "-test.v")
+			stats := requireTest(t, dir, bin, "TestCompiledCheck")
 			t.Log(label, "build", took, "bytes", file.Size(), "first process", time.Since(start), stats)
 			binaries = append(binaries, executable{dir, bin, mode, label})
 		}

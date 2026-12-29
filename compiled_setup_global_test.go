@@ -31,7 +31,9 @@ func TestFixedSetupGlobal(t *testing.T) {
 	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Reset"), 3, 3, 2, 2) })
 	t.Run("Relay", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Relay"), 11, 20, 10, 10) })
 	t.Run("Lanes", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Lanes"), 3, 4, 2, 2) })
-	t.Run("Run", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", ".") })
+	t.Run("Run", func(t *testing.T) {
+		runGoTests(t, dir, "TestOperandOrderModels", "TestOperandOrder", "TestShared", "TestCaseIsolation", "TestCaseDeclared", "TestCasePush")
+	})
 	t.Run("FreshGlobals", func(t *testing.T) {
 		fn := pkg.Func("FromInit")
 		a, err := analyze(fn, ModelConfig{FreshGlobals: true})

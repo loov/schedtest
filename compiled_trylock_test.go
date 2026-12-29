@@ -14,7 +14,7 @@ func TestFixedTryLock(t *testing.T) {
 	t.Run("WaitReady", func(t *testing.T) {
 		checkFixedGraphMerges(t, dir, pkg.Func("WaitReady"), 85, 157, 73, 504, 2)
 	})
-	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int

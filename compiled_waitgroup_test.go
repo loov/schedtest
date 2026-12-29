@@ -9,7 +9,7 @@ import (
 func TestFixedWaitGroup(t *testing.T) {
 	const dir = "internal/ssac/testdata/waitgroup"
 	pkg := loadTestPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int

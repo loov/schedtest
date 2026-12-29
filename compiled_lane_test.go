@@ -15,10 +15,10 @@ func TestFixedLane(t *testing.T) {
 	const model = "internal/modeltest"
 	pkg := loadTestPackage(t, lanes)
 	t.Run("SharedMemory", func(t *testing.T) {
-		runTestCommand(t, lanes, "go", "test", "-count=1", "-run", "^TestLaneShared$", ".")
+		runGoTests(t, lanes, "TestLaneShared")
 	})
 	t.Run("Run", func(t *testing.T) {
-		runTestCommand(t, lanes, "go", "test", "-count=1", "-run", "^TestCaseLane(Callback|Transfer)$", ".")
+		runGoTests(t, lanes, "TestCaseLaneCallback", "TestCaseLaneTransfer")
 	})
 	for _, name := range []string{"WrongColumn", "Expose", "ViaPointer", "IndexBranch", "SliceCapacity", "SliceEnd", "SliceLeak", "SliceOpen", "InferredCallback"} {
 		t.Run(name, func(t *testing.T) {

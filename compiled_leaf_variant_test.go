@@ -20,5 +20,5 @@ func TestFixedLeafReplacement(t *testing.T) {
 			}
 		}
 	}
-	runTestCommand(t, dir, "go", "test", "-count=1", ".")
+	runGoTests(t, dir, "TestDepth")
 }

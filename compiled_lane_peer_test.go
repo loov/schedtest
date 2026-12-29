@@ -7,7 +7,9 @@ import (
 
 func TestFixedLanePeer(t *testing.T) {
 	pkg := loadTestPackage(t, laneDir)
-	t.Run("Boundary", func(t *testing.T) { runTestCommand(t, laneDir, "go", "test", "-count=1", "-run", "Peers$", ".") })
+	t.Run("Boundary", func(t *testing.T) {
+		runGoTests(t, laneDir, "TestSharedPeers", "TestCasePeers", "TestSharedWritePeers", "TestCaseWritePeers")
+	})
 	for _, name := range []string{"PeerLeakWrite", "PeerAddress", "PeerLeak", "PeerFour"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "peer.go:") {

@@ -46,7 +46,7 @@ func TestFixedLaneOrdered(t *testing.T) {
 		})
 	}
 	t.Run("Run", func(t *testing.T) {
-		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCaseOrderedRead$", ".")
+		runGoTests(t, dir, "TestCaseOrderedRead")
 	})
 
 	const model = "internal/modeltest"

@@ -8,12 +8,12 @@ import (
 func TestFixedCaseChannel(t *testing.T) {
 	const dir = "internal/ssac/testdata/caseinput"
 	t.Run("Boundary", func(t *testing.T) {
-		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(ChannelSize|ModelPipeShared)$", ".")
+		runGoTests(t, dir, "TestChannelSize", "TestModelPipeShared")
 	})
 	pkg := loadTestPackage(t, dir)
 	t.Run("Alias", func(t *testing.T) {
 		setTestOverlay(t, map[string]string{})
-		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(ChannelAlias|PipeShared)$", ".")
+		runGoTests(t, dir, "TestChannelAlias", "TestPipeShared")
 	})
 	for _, name := range []string{"Pipe", "Drain"} {
 		t.Run(name, func(t *testing.T) {

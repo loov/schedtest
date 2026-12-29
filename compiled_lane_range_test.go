@@ -54,7 +54,7 @@ func TestFixedLaneRange(t *testing.T) {
 		code := append(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=15,37,11,24\nconst dropLiteralSSA=false\n"...)
 		runFixedFixture(t, dir, path, code, true)
 	})
-	t.Run("Run", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCaseRange$", ".") })
+	t.Run("Run", func(t *testing.T) { runGoTests(t, dir, "TestCaseRange") })
 	for _, name := range []string{"VariableShift", "VariableDivisor", "CrossColumn", "LockInScan", "OtherGlobal"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") {

@@ -13,10 +13,10 @@ import (
 func TestFixedLaneAlias(t *testing.T) {
 	pkg := loadTestPackage(t, laneDir)
 	t.Run("SharedMemory", func(t *testing.T) {
-		runTestCommand(t, laneDir, "go", "test", "-count=1", "-run", "^TestSharedAliases$", ".")
+		runGoTests(t, laneDir, "TestSharedAliases")
 	})
 	t.Run("Run", func(t *testing.T) {
-		runTestCommand(t, laneDir, "go", "test", "-count=1", "-run", "^TestCaseAliases$", ".")
+		runGoTests(t, laneDir, "TestCaseAliases")
 	})
 	for _, name := range []string{"ChangedIndex", "ChangedField", "ExposedField", "EscapingField", "WrongElement", "SideEffect", "LoopIndex", "ClosedIndex", "BeforeIndex", "AfterCopy"} {
 		t.Run(name, func(t *testing.T) {

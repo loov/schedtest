@@ -31,5 +31,5 @@ func TestFixedPanicCases(t *testing.T) {
 }
 
 func TestFixedPanicBoundary(t *testing.T) {
-	runTestCommand(t, "internal/ssac/testdata/selectcase", "go", "test", "-count=1", "-run", "^TestPanicHelpers$", ".")
+	runGoTests(t, "internal/ssac/testdata/selectcase", "TestPanicHelpers")
 }

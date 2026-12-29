@@ -365,6 +365,9 @@ func checkSelections(t *testing.T, dir, bin string, pkg *ssa.Package, results *t
 				t.Fatal("missing model test")
 			}
 			r.Outcome, r.Diagnostic = runSelection(t, dir, bin, name)
+			if r.Outcome == "pass" {
+				r.Diagnostic = ""
+			}
 			if r.Outcome != "pass" {
 				t.Fatalf("%s: %s", r.Outcome, r.Diagnostic)
 			}
@@ -396,16 +399,18 @@ func runSelection(t *testing.T, dir, bin, name string) (outcome, diagnostic stri
 
 // A successful go test can also mean that the overlay failed to add
 // the requested test. Require matching run and pass events.
-func runGoTests(t *testing.T, dir string, names ...string) {
+func runGoTests(t *testing.T, dir string, names ...string) string {
 	t.Helper()
 	var patterns []string
 	for _, name := range names {
 		patterns = append(patterns, regexp.QuoteMeta(name))
 	}
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-run", "^("+strings.Join(patterns, "|")+")$", ".")
-	if result, log := collectTestResult(cmd, dir, names...); result != "pass" {
-		t.Fatalf("%v: %s\n%s", names, result, log)
+	result, log := collectTestResult(cmd, dir, names...)
+	if result != "pass" {
+		t.Fatalf("%s %v: %s\n%s", dir, names, result, log)
 	}
+	return log
 }
 
 func collectTestResult(cmd *exec.Cmd, dir string, names ...string) (outcome, diagnostic string) {
@@ -455,7 +460,7 @@ func collectTestPasses(cmd *exec.Cmd, dir string, passed map[string]bool, names 
 			return "mismatch", log.String()
 		}
 	}
-	return "pass", ""
+	return "pass", log.String()
 }
 
 func TestCompiledSelection(t *testing.T) {
@@ -470,6 +475,10 @@ func TestCompiledSelection(t *testing.T) {
 	case "partial":
 		t.Run("case", func(t *testing.T) { t.Skip() })
 		return
+	case "comparison":
+		t.Run("compiled", func(t *testing.T) {})
+		t.Run("compare", func(t *testing.T) { t.Skip("probe") })
+		return
 	case "row":
 		t.Run("item.1", func(t *testing.T) {
 			t.Run("ok", func(t *testing.T) {})
@@ -479,6 +488,9 @@ func TestCompiledSelection(t *testing.T) {
 		t.Run("itemX1", func(t *testing.T) { t.Fatal("unquoted pattern") })
 		t.Run("other-item.1", func(t *testing.T) { t.Fatal("wrong prefix") })
 		return
+	}
+	if os.Getenv(key) != "" {
+		t.Fatal("unknown selection probe")
 	}
 	bin, err := os.Executable()
 	if err != nil {
@@ -494,6 +506,9 @@ func TestCompiledSelection(t *testing.T) {
 		{"row", "/item.1/wrong", "mismatch", "planted wrong answer"},
 		{"row", "/item.1/absent", "missing", "/item.1/absent"},
 		{"skip", "/child", "skip", ""},
+		{"comparison", "/compare", "skip", "probe"},
+		{"comparison", "/removed", "missing", "/removed"},
+		{"comparison", "/compiled", "pass", ""},
 	} {
 		t.Setenv(key, tc.probe)
 		name := t.Name() + tc.suffix
@@ -501,5 +516,22 @@ func TestCompiledSelection(t *testing.T) {
 		if got != tc.want || !strings.Contains(diagnostic, tc.detail) {
 			t.Errorf("%s %s: got %s, want %s with %q\n%s", tc.probe, name, got, tc.want, tc.detail, diagnostic)
 		}
+	}
+}
+
+func requireTest(t *testing.T, dir, bin, name string) string {
+	t.Helper()
+	result, log := runSelection(t, dir, bin, name)
+	if result != "pass" {
+		t.Fatalf("%s %s: %s\n%s", dir, name, result, log)
+	}
+	return log
+}
+
+func runSuite(t *testing.T, dir, bin string, names ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin, "-test.v=test2json")
+	if result, log := collectTestResult(cmd, dir, names...); result != "pass" {
+		t.Fatalf("%s %v: %s\n%s", dir, names, result, log)
 	}
 }

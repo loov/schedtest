@@ -8,11 +8,11 @@ import (
 func TestFixedScript(t *testing.T) {
 	const dir = "internal/ssac/testdata/progress"
 	t.Run("Boundary", func(t *testing.T) {
-		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(Script|Labels|ModelWitnesses|Changes|RecordChanges|RecordInputChanges|ModelChoices|ModelDynamicChoices)$", ".")
+		runGoTests(t, dir, "TestScript", "TestLabels", "TestModelWitnesses", "TestChanges", "TestRecordChanges", "TestRecordInputChanges", "TestModelChoices", "TestModelDynamicChoices")
 	})
 	t.Run("NamedChoices", func(t *testing.T) {
 		setTestOverlay(t, map[string]string{})
-		out := runTestCommand(t, dir, "go", "test", "-count=1", "-v", "-run", "^Test(NamedChoices|DynamicChoices)$", ".")
+		out := runGoTests(t, dir, "TestNamedChoices", "TestDynamicChoices")
 		if strings.Count(out, "schedtest: compiled scenarios") != 2 {
 			t.Fatal(out)
 		}

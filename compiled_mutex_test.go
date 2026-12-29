@@ -8,10 +8,10 @@ import (
 
 func TestFixedMutex(t *testing.T) {
 	const dir = "internal/ssac/testdata/mutex"
-	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestMutexShared$", ".") })
+	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestMutexShared") })
 	t.Run("Entry", func(t *testing.T) {
 		setTestOverlay(t, map[string]string{})
-		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCompiledEntry$", ".")
+		runGoTests(t, dir, "TestCompiledEntry")
 	})
 	pkg := loadTestPackage(t, dir)
 	t.Run("Try", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Try"), 3, 3, 1, 1) })

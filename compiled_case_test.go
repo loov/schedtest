@@ -8,7 +8,7 @@ import (
 
 func TestFixedCase(t *testing.T) {
 	const dir = "internal/ssac/testdata/caseinput"
-	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestGridShared$", ".") })
+	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestGridShared") })
 	t.Run("RowBounds", func(t *testing.T) { setTestOverlay(t, map[string]string{}); runGoTests(t, dir, "TestRowBounds") })
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct{ name, inputs string }{

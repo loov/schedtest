@@ -20,8 +20,8 @@ func TestFixedInitialChannel(t *testing.T) {
 		})
 	}
 	t.Run("Boundary", func(t *testing.T) {
-		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^(TestInitialShared|TestCaseInitial)$", ".")
-		runTestCommand(t, "internal/ssac/testdata/caseinput", "go", "test", "-count=1", "-run", "^TestPrefillSize$", ".")
+		runGoTests(t, dir, "TestInitialShared", "TestCaseInitial")
+		runGoTests(t, "internal/ssac/testdata/caseinput", "TestPrefillSize")
 	})
 	const model = "internal/modeltest"
 	m := loadTestPackage(t, model)

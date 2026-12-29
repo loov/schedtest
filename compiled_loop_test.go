@@ -12,7 +12,7 @@ func TestFixedLoop(t *testing.T) {
 	const dir = "internal/ssac/testdata/loops"
 	pkg := loadTestPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) {
-		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestUpdatesShared$", ".")
+		runGoTests(t, dir, "TestUpdatesShared")
 	})
 	for _, name := range []string{"word", "narrow", "wraps", "helper", "slice", "nested", "pointer"} {
 		t.Run(name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(name), 2, 2, 1, 1) })

@@ -18,9 +18,9 @@ func TestFixedLocalClosures(t *testing.T) {
 			t.Fatalf("%s: expected source diagnostic for reassigned capture, got %v", name, err)
 		}
 	}
-	runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestLocalClosuresShared$", ".")
+	runGoTests(t, dir, "TestLocalClosuresShared")
 	setTestOverlay(t, map[string]string{})
-	out := runTestCommand(t, dir, "go", "test", "-count=1", "-v", "-run", "^TestLocalClosures$", ".")
+	out := runGoTests(t, dir, "TestLocalClosures")
 	if !strings.Contains(out, "schedtest: compiled scenarios") {
 		t.Fatal(out)
 	}
