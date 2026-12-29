@@ -1242,6 +1242,41 @@ and e.g. `-test.bench='^BenchmarkTransferFirst$/^direct$'`. Substitute
 names `direct`, `compact`, `storage` and `checkpoint`. Keep the GC
 instrumentation out of timing runs.
 
+### Row-buffer searches with shared bindings
+
+The [before and after comparison](row-bindings.csv) ran the generated
+children at `40710714` and `92cea65c` directly, alternating their order
+for 20 pairs after a warmup. The [first-search procedure](#first-row-buffer-search-and-peak-memory)
+and graph checks are unchanged. Each storage search fell from 2,813
+to 2,676 µs and each checkpoint search from 3,063 to 2,981 µs
+(both p < 0.001). Both saved 255 allocations and about 43 kB per
+search. See [retained memory](#memory-retained-by-function-layouts-and-frame-bindings)
+for the cost of the cache.
+
+The [second series](row-layouts.csv) compares both runners at
+`92cea65c` through the original benchmark entry points. The compiled
+runner uses 41 fewer allocations on both public ID searches. Each
+still spends more time than the default model. Ratios give the paired
+median and upper 95% bound. The compact search uses the direct
+default as its baseline.
+
+| Search | Default µs | Compiled µs | Compiled / default | Default / compiled allocations |
+| --- | ---: | ---: | ---: | ---: |
+| Direct | 2,393 | 695 | 0.290 / 0.291 | 791 / 2,031 |
+| Compact | 2,393 | 786 | 0.327 / 0.330 | 791 / 787 |
+| Storage report | 2,378 | 2,676 | 1.124 / 1.130 | 790 / 749 |
+| Checkpoint | 2,666 | 2,985 | 1.116 / 1.122 | 2,289 / 2,248 |
+
+CPU profiles of 2,500 storage searches per binary placed 2.81 s
+in `Executor.run` for the compiled child and 2.26 s for the default.
+Freezing snapshots took 2.38 s and 2.02 s respectively. The compiled
+`frameOps.CallNext` accumulated 1.03 s including 0.82 s in
+`Executor.operate`. The latter took 0.81 s in the default. The
+underlying operations account for most of the call time in both
+runners. Separate shortcuts for one-argument calls and binary
+instructions each saved less than 2% in short trials. Neither is
+in the measured revision.
+
 ### Profiles and exits
 
 Separate two-second PageHits CPU profiles placed 11.2% of default

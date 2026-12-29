@@ -526,7 +526,7 @@ supported settings separately from matched settings.
 | PageHits | [Full copies beat the plan](results.md#reusing-visited-storage) at 1,120 states and 2,804 steps. Repeat after introducing general frames and storage |
 | Latency | [Copies of packed buckets](results.md#reusing-visited-storage) beat compact schedgen at 2,994 steps. Repeat with general storage and measure sparse writes without a provable stride |
 | JobResult, QueuedResult and Stream | [Copies and compact searches](results.md#matched-channel-searches) beat the model on the graphs with 39, 39 and 122 exhaustive schedules. The [different schedgen workloads](groups.md#channel-scheduling-differences) remain unmatched |
-| Row buffer | [Both graphs match](results.md#row-buffer-scheduling) with nested wait loops, array row copies and consecutive broadcasts. [Repeated fixed searches](results.md#reusing-visited-storage) take 21% of the model time with 18 allocations. [First searches](results.md#first-row-buffer-search-and-peak-memory) take 31% of model time directly. Profile the 13–16% slowdown with public state IDs for checkpoint and storage reporting |
+| Row buffer | [Both graphs match](results.md#row-buffer-scheduling) with nested wait loops, array row copies and consecutive broadcasts. [Repeated fixed searches](results.md#reusing-visited-storage) take 21% of the model time with 18 allocations. [First searches](results.md#row-buffer-searches-with-shared-bindings) take 29% directly. Close the remaining 12% gap in execution and snapshot freezing for checkpoint and storage reporting |
 
 The [outcome checks](baseline.md#can-saved-channel-schedules-be-shortened)
 preserve both traces. The channel examples agree on terminal values,
