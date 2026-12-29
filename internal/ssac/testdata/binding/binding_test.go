@@ -1,9 +1,6 @@
-//go:build studybinding
-
 package binding_test
 
 import (
-	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -16,48 +13,51 @@ func TestBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A replacement that moves the declaration cannot reuse the
-	// binary's setup position. Reject it before running any actor.
-	moved := st.ModelConfig{Overlay: map[string][]byte{"setup_test.go": append([]byte("\n"), src...)}}
-	if _, err := st.CompileCaseWithConfig(moved, 11, table); err == nil {
-		t.Fatal("accepted a relocated setup")
+	overlay := func(code string) st.ModelConfig {
+		return st.ModelConfig{Overlay: map[string][]byte{"setup_test.go": []byte(code)}}
 	}
-	// Reuse the same source position and vary a literal, then an import.
-	for _, n := range []int{11, 12, 13, 11} {
-		value := fmt.Sprint(n)
-		code := string(src)
-		if n == 13 {
-			code = strings.Replace(code, "\n\nimport st", "\nimport \"time\"\nimport st", 1)
-			value = "int(time.Second / time.Second) + 12"
+	// Change the position, the literal at the same position, the set of
+	// imports, and finally the operations in the actor.
+	original := string(src)
+	code := strings.Replace(original, "\n\nimport st", "\nimport \"time\"\nimport st", 1)
+	cases := []struct {
+		cfg st.ModelConfig
+		n   int
+	}{
+		{overlay(original), 11},
+		{overlay("\n" + original), 11},
+		{overlay(strings.Replace(original, "!= 11", "!= 12", 1)), 12},
+		{overlay(strings.Replace(code, "!= 11", "!= int(time.Second/time.Second)+12", 1)), 13},
+		{overlay(strings.Replace(original, "n != 11", "map[int]int{n: 1}[14] != 1", 1)), 14},
+	}
+	var configs []st.ModelConfig
+	for _, tc := range cases {
+		configs = append(configs, tc.cfg)
+	}
+	st.RunTestWithVariants(t, configs, func(t *testing.T) {
+		for _, tc := range append(cases, cases[0]) {
+			m, err := st.CompileCaseWithConfig(tc.cfg, tc.n, table)
+			if err != nil {
+				t.Fatal(tc.n, err)
+			}
+			for range 2 {
+				visited := 0
+				opts := st.Options{Trace: func([]st.Choice) { visited++ }}
+				if stats, err := m.Explore(opts); err != nil || !stats.Complete || visited == 0 {
+					t.Fatal(tc.n, stats, err, visited)
+				}
+			}
 		}
-		code = strings.Replace(code, "!= 11", "!= "+value, 1)
-		cfg := st.ModelConfig{Overlay: map[string][]byte{"setup_test.go": []byte(code)}}
-		m, err := st.CompileCaseWithConfig(cfg, n, table)
+		missing := overlay(strings.Replace(original, "!= 11", "!= 15", 1))
+		if _, err := st.CompileCaseWithConfig(missing, 15, table); err == nil || !strings.Contains(err.Error(), "undeclared source variant") {
+			t.Fatal("unregistered edit", err)
+		}
+		m, err := st.Compile(func(s *st.Scenario) { s.Go("inline", func(a *st.Actor) { a.Step("yield") }) })
 		if err != nil {
 			t.Fatal(err)
 		}
-		var visited int
-		opts := st.Options{Trace: func([]st.Choice) { visited++ }}
-		for range 2 {
-			visited = 0
-			if stats, err := m.Explore(opts); err != nil || !stats.Complete || visited == 0 {
-				t.Fatal(n, stats, err, visited)
-			}
+		if stats, err := m.Explore(st.Options{}); err != nil || !stats.Complete || stats.Steps != 2 {
+			t.Fatal(stats, err)
 		}
-	}
-	if os.Getenv("SCHEDTEST_STUDY_STALE") != "" {
-		code := strings.Replace(string(src), "n != 11", "map[int]int{n: 1}[11] != 1", 1)
-		cfg := st.ModelConfig{Overlay: map[string][]byte{"setup_test.go": []byte(code)}}
-		_, err := st.CompileCaseWithConfig(cfg, 11, table)
-		if err == nil || !strings.Contains(err.Error(), "setup_test.go:") || !strings.Contains(err.Error(), "missing compiled body") {
-			t.Fatal("missing preflight diagnostic", err)
-		}
-	}
-	m, err := st.Compile(func(s *st.Scenario) { s.Go("inline", func(a *st.Actor) { a.Step("yield") }) })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stats, err := m.Explore(st.Options{}); err != nil || !stats.Complete || stats.Steps != 2 {
-		t.Fatal(stats, err)
-	}
+	})
 }

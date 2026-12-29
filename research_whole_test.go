@@ -179,3 +179,7 @@ func TestStudyDynamic(t *testing.T) {
 		t.Fatalf("dynamic observations changed\n%s", got.String())
 	}
 }
+
+func TestStudyBinding(t *testing.T) {
+	studyGoTest(t, "internal/ssac/testdata/binding", "TestBinding")
+}
