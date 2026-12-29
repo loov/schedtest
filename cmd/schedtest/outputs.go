@@ -134,8 +134,15 @@ func goOutputs(build gosource.Build, mode, target string, env map[string]string,
 			}
 		}
 	}
-	for _, name := range append(profileFlags, "coverprofile", "test.testlogfile") {
+	for _, name := range append(profileFlags, "coverprofile", "test.testlogfile", "artifacts") {
 		path := driver[name]
+		if name == "artifacts" {
+			if !enabled(mode, config{}, path) {
+				continue
+			}
+			// testing creates the directory before running any test.
+			path = "_artifacts"
+		}
 		if path == "" {
 			continue
 		}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 func outputModule(t *testing.T) {
@@ -110,5 +111,23 @@ func TestTraceLinks(t *testing.T) {
 	}
 	if _, err := os.Stat("sub/other.trace"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestArtifactDirectory(t *testing.T) {
+	outputModule(t)
+	for _, tc := range []struct {
+		out   string
+		flags []string
+	}{
+		{"_artifacts", []string{"-artifacts"}},
+		{"sub/_artifacts", []string{"-outputdir=sub", "-test.artifacts"}},
+		{"sub/_artifacts", []string{"-args", "-test.artifacts"}},
+		{"_artifacts", []string{"-args", "-test.outputdir=..", "-test.artifacts"}},
+	} {
+		c := config{out: tc.out, goTest: tc.flags}
+		if err := checkGoOutputs(gosource.Build{}, "explore", "./sub", c, nil); exitCode(err) != 2 {
+			t.Errorf("%s %q: %v", tc.out, tc.flags, err)
+		}
 	}
 }

@@ -147,3 +147,16 @@ func TestWithOverlay(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivateFlagValue(t *testing.T) {
+	for _, arg := range []string{"-coverprofile=saved.json", "-n", "-args", "--"} {
+		if err := checkFlags("explore", config{goTest: []string{"-test.testlogfile", arg}}, nil); err == nil {
+			t.Errorf("accepted ambiguous value %q", arg)
+		}
+	}
+	for _, args := range [][]string{{"-test.testlogfile=-n"}, {"-args", "-test.testlogfile", "-n"}, {"-test.testlogfile", "inputs.log"}} {
+		if err := checkFlags("explore", config{goTest: args}, nil); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+}

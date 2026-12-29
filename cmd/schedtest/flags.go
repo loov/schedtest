@@ -92,6 +92,11 @@ func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 			// Private testing flags. Only the prefixed spelling
 			// belongs to the test binary.
 			short, takesValue, known = name, name == "test.testlogfile", true
+			// The driver treats this as an unknown flag. It can act on
+			// a following flag that the binary would consume as a path.
+			if !binary && takesValue && !joined && len(args) > 0 && (isFlag(args[0]) || args[0] == "--") {
+				return flags, arg
+			}
 		} else if short != name {
 			takesValue, known = command.TestFlags[short]
 		} else if name == "h" || name == "help" {
@@ -104,7 +109,7 @@ func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 		// boolean leaves it in place. A later profile then sees a different
 		// directory, or a later directory applies to a different profile.
 		// Checking just the prefixes cannot distinguish these parses.
-		if custom && known && (short == "outputdir" || short == "test.testlogfile" || short == "coverprofile" || slices.Contains(profileFlags, short)) {
+		if custom && known && (short == "outputdir" || short == "artifacts" || short == "test.testlogfile" || short == "coverprofile" || slices.Contains(profileFlags, short)) {
 			return flags, arg
 		}
 		if binary && custom && known && takesValue && !joined && len(args) > 0 && isFlag(args[0]) {
