@@ -81,10 +81,11 @@ func (f *functionLayout) liveness() {
 // snapshot as an immutable base so restoration never follows a chain of
 // deltas.
 type registerLayout struct {
-	slots  []int
-	roots  []rootCell
-	base   []int64
-	baseID int64
+	slots     []int
+	roots     []rootCell
+	base      []int64
+	baseID    int64
+	lastActor uint32 // index in program.savedActors plus one, for the next save at this PC
 }
 
 func (f *frame) registerLayout() *registerLayout {

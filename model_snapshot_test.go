@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"unsafe"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 func TestActorIdentity(t *testing.T) {
@@ -59,7 +61,7 @@ func TestActorKey(t *testing.T) {
 // TestFrameKey checks that the ID of a saved continuation covers every part of
 // a frame and the parts of a thread that the actor key leaves to it.
 func TestFrameKey(t *testing.T) {
-	layout := functionLayout{live: [][]uint64{{1}, {1}}}
+	layout := functionLayout{slots: map[ssa.Value]int{new(ssa.Parameter): 0}, live: [][]uint64{{1}, {1}}}
 	first := &function{id: 1, functionLayout: layout, keep: make([]*registerLayout, 2)}
 	second := &function{id: 2, functionLayout: layout, keep: make([]*registerLayout, 2)}
 	continuation := func() thread {
@@ -95,6 +97,7 @@ func TestFrameKey(t *testing.T) {
 		layouts:       make(map[types.Type]int64),
 		localLayouts:  make(map[int64][]object),
 		continuations: make(map[int64][]frame),
+		actorIDs:      make(map[actorKey]uint32),
 	}
 	p.str("")
 	seen := make(map[int64]string)
@@ -104,6 +107,13 @@ func TestFrameKey(t *testing.T) {
 			t.Errorf("%s has the ID of %s", name, other)
 		}
 		seen[a.frameID] = name
+		id := p.actorID(&a)
+		again := a.clone()
+		again.savedID = 0
+		p.save(&again)
+		if again.savedID != id+1 || again.frameID != a.frameID || &again.frames[0] != &a.frames[0] {
+			t.Errorf("%s did not reuse the saved continuation", name)
+		}
 	}
 	check("the original", continuation())
 	if _, ok := p.tuples[""]; ok {
@@ -123,6 +133,34 @@ func TestFrameKey(t *testing.T) {
 		a := continuation()
 		threads[name](&a)
 		check("thread."+name, a)
+	}
+
+	// Two callers can suspend in the same helper. A wait can also
+	// change without changing either frame.
+	caller := func(x int64) thread {
+		a := continuation()
+		a.frames = append([]frame{{function: second, regs: []int64{x}}}, a.frames...)
+		p.save(&a)
+		return a
+	}
+	a := caller(1)
+	id := p.actorID(&a)
+	b := caller(2)
+	if b.frameID == a.frameID || p.actorID(&b) == id {
+		t.Fatal("merged callers with different live registers")
+	}
+	c := caller(1)
+	if p.actorID(&c) != id {
+		t.Fatal("lost the original caller after a cache miss")
+	}
+	d := caller(1)
+	d.cond = 17
+	if d.frameID != a.frameID || p.actorID(&d) == id {
+		t.Fatal("lost the wait on a continuation hit")
+	}
+	e := caller(1)
+	if p.actorID(&e) != id || p.savedActors[d.savedID-1].cond != 17 {
+		t.Fatal("the waiter and the notified actor must remain distinct")
 	}
 }
 

@@ -315,8 +315,22 @@ func (p *program) save(t *thread) {
 		}
 		key = append(key, f.id, int64(f.pc), int64(f.base), p.saveLocals(f), regs, defers, pending)
 	}
-	t.frameID = p.pack(key...)
 	p.frameKey = key
+	// Other schedules often reach the same call with the same stack.
+	// Compare the entire continuation before borrowing its saved frames.
+	// Waits can change independently, so actorID still checks savedKey.
+	if len(t.frames) != 0 {
+		f := t.top()
+		if id := f.keep[f.pc].lastActor; id != 0 {
+			prev := &p.savedActors[id-1]
+			if slices.Equal(p.values[prev.frameID], key) {
+				t.frameID, t.frames = prev.frameID, prev.frames
+				t.savedKey, t.savedID = prev.savedKey, id
+				return
+			}
+		}
+	}
+	t.frameID = p.pack(key...)
 	if shared := p.continuations[t.frameID]; shared != nil {
 		t.frames = shared
 	} else {

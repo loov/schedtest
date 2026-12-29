@@ -36,18 +36,23 @@ func (p *program) actorID(t *thread) uint32 {
 	if t.savedID != 0 && key == t.savedKey {
 		return t.savedID - 1
 	}
-	if id, ok := p.actorIDs[key]; ok {
-		t.savedKey, t.savedID = key, id+1
-		return id
+	id, ok := p.actorIDs[key]
+	if !ok {
+		id = uint32(len(p.savedActors))
+		if int(id) != len(p.savedActors) {
+			panic(limitation("too many actor states"))
+		}
+		p.actorIDs[key] = id
 	}
-	id := uint32(len(p.savedActors))
-	if int(id) != len(p.savedActors) {
-		panic(limitation("too many actor states"))
-	}
-	p.actorIDs[key] = id
 	t.savedKey, t.savedID = key, id+1
-	p.savedActors = append(p.savedActors, *t)
-	p.retained += int64(reflect.TypeFor[thread]().Size() + reflect.TypeFor[actorKey]().Size() + 4)
+	if len(t.frames) != 0 {
+		f := t.top()
+		f.keep[f.pc].lastActor = t.savedID
+	}
+	if !ok {
+		p.savedActors = append(p.savedActors, *t)
+		p.retained += int64(reflect.TypeFor[thread]().Size() + reflect.TypeFor[actorKey]().Size() + 4)
+	}
 	return id
 }
 
