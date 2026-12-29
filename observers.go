@@ -15,7 +15,7 @@ type Observers[Snapshot comparable] struct {
 }
 
 // BindObservers associates pointer equivalents with the current value
-// callbacks. Generated plans use these during compact searches. Each
+// callbacks. Compiled machines use these during compact searches. Each
 // observer must give the same result as its corresponding callback.
 // Replacing or clearing a callback disables its observer.
 func (m *Machine[Snapshot]) BindObservers(o Observers[Snapshot]) {

@@ -59,6 +59,7 @@ func (h *History[Input, Output]) Operations() []Operation[Input, Output] {
 // CompileLinear checks each completed execution against a deterministic
 // sequential specification. Inputs and outputs may be booleans, integers,
 // strings, arrays or structs of those values with exported fields.
+// Like [Compile], it requires a compiled test binary.
 func CompileLinear[Reference comparable, Input any, Output comparable](cfg ModelConfig, initial Reference, step func(Reference, Input) (Reference, Output), setup func(*Scenario, *History[Input, Output])) (Machine[ModelState], error) {
 	return compileLinear(cfg, initial, step, setup, setup, nil)
 }

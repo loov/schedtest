@@ -2,14 +2,16 @@
 // in which goroutines can run. When a test fails, it prints a schedule
 // you can replay with go test.
 //
-// Start with [Check] and an empty [Options] value. Create the shared
-// state inside the [Scenario] setup function. Register one caller with
-// [Scenario.Go] or several with [Scenario.Group]. Each caller is an
-// actor. Use [Scenario.Invariant] to say what must hold after each step.
+// Call [Run] once in a top-level test. Inside its callback, use [Check]
+// with an empty [Options] value. Create shared state in the [Scenario]
+// setup function. Register one caller with [Scenario.Go] or several with
+// [Scenario.Group]. Each caller is an actor. Use [Scenario.Invariant]
+// to say what must hold after each step.
 //
-// By default, Check interprets your Go source. Actors can switch at
-// operations such as locking a mutex or receiving from a channel.
-// A named scenario with a registered plan uses generated code instead.
+// Run builds a test binary with compiled scenarios. Actors can switch at
+// operations such as locking a mutex or receiving from a channel. Use
+// [Compile] inside the callback to explore one machine several times.
+// For benchmarks, put setup and the measured loop inside [RunBenchmark].
 //
 // Use [CheckCase] to vary inputs. Use [Test] to run real goroutines
 // and mark scheduling points with [Actor.Step] and [Actor.Choose].

@@ -1,6 +1,6 @@
 package schedtest
 
-// RWLockState is a copyable, writer-preferring lock for generated plans.
+// RWLockState is a copyable, writer-preferring lock for value machines.
 // Each writer announces its intent before competing for exclusive access.
 // A pending writer also blocks readers that began waiting while an earlier
 // writer held the lock, which sync.RWMutex would admit first. A waiting

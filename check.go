@@ -12,23 +12,23 @@ func Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	return ModelConfig{}.Check(t, setup, opts)
 }
 
-// Check runs setup using cfg.
-// Inside Run or RunBenchmark it uses the compiled scenario.
+// Check searches a compiled scenario using cfg. Use [RunWithVariants]
+// when cfg changes the source seen by the model.
 func (cfg ModelConfig) Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
 	m, err := cfg.Compile(setup)
 	return checkMachine(t, m, err, opts)
 }
 
-// CheckCase copies input into a scenario and searches it.
+// CheckCase copies input into a compiled scenario and searches it.
+// Call it inside [Run] or [RunBenchmark].
 func CheckCase[Case any](t testing.TB, input Case, setup func(*Scenario, Case), opts Options) Stats {
 	t.Helper()
 	m, err := CompileCase(input, setup)
 	return checkMachine(t, m, err, opts)
 }
 
-// checkMachine reports compilation errors and the number of linked blocks
-// before starting the search.
+// checkMachine reports compilation errors before starting the search.
 func checkMachine(t testing.TB, m Machine[ModelState], err error, opts Options) Stats {
 	t.Helper()
 	if err != nil {

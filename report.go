@@ -619,7 +619,7 @@ func (site sourceSite) String() string {
 }
 
 // Location renders the selected frame before a step, including unchanged
-// locals. Generated plans call it only when explaining a failure.
+// locals. Compiled machines call it only when explaining a failure.
 func Location(site string, frame any) string {
 	// Older plans join the label and base name with a space. The
 	// generator supplies an explicit boundary for names with spaces.

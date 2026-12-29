@@ -6,8 +6,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
-// transferFixed exercises the same readers and writers as Transfer through
-// their original methods, without relying on the generated API.
+// transferFixed exercises the same readers and writers as Transfer without
+// the invariant or terminal check.
 func transferFixed(s *schedtest.Scenario) {
 	b := NewBuffer()
 	s.Group("writer", 2, func(*schedtest.Actor) { b.Write() })

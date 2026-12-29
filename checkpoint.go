@@ -27,8 +27,8 @@ var checkpointProcess = rand.Text()
 // a second concurrent search, MarshalBinary or UnmarshalBinary returns an
 // error. Pass it by pointer; go vet reports copies.
 //
-// A checkpoint of a generated or hand-written Machine can be saved with
-// MarshalBinary and resumed in another process. A checkpoint of an
+// A checkpoint of a handwritten Machine can be saved with MarshalBinary
+// and resumed in another process. A checkpoint of a
 // compiled scenario resumes only with the same machine in the process
 // that saved it, because its visited states use that machine's IDs.
 //

@@ -21,6 +21,8 @@ const (
 )
 
 // ModelConfig controls compilation. Its zero value uses optimized state storage.
+// Declare Overlay, Replace, Reject, Yield, Sentinels, FreshGlobals and Pools
+// with [RunWithVariants] before selecting a config inside the callback.
 //
 // Pools, Replace, Reject, Sentinels and Yield name package-level
 // declarations as package.Name in the scenario's own package, using the
@@ -105,11 +107,13 @@ func functionName(full string) string {
 }
 
 // Compile prepares a scenario for repeated searches with different options.
+// Call it inside [Run], [RunWithVariants] or [RunBenchmark], or in a package
+// using CompiledTestMain.
 func Compile(setup func(*Scenario)) (Machine[ModelState], error) {
 	return ModelConfig{}.Compile(setup)
 }
 
-// Compile loads the source of a named or inline scenario.
+// Compile binds a named or inline scenario in a compiled test binary.
 func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], error) {
 	if compiledSetup != nil {
 		return compiledSetup(cfg, setup, nil, crossCheck)
@@ -117,7 +121,8 @@ func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], erro
 	return Machine[ModelState]{}, errMissingBoundary
 }
 
-// CompileCase builds a scenario with a fixed input value.
+// CompileCase builds a scenario with a fixed input value. Like [Compile],
+// it requires a compiled test binary.
 func CompileCase[Case any](input Case, setup func(*Scenario, Case)) (Machine[ModelState], error) {
 	return CompileCaseWithConfig(ModelConfig{}, input, setup)
 }

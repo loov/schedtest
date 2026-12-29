@@ -1,4 +1,6 @@
-// Package linear checks concurrent calls for linearizability against a sequential specification.
+// Package linear checks concurrent calls for linearizability against a
+// sequential specification. Call [Spec.Check] or [Spec.Compile] inside
+// schedtest.Run. Only the implementation in [Spec.Setup] runs in the model.
 package linear
 
 import (

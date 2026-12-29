@@ -50,8 +50,8 @@ func (s *Scenario) register(name string, fn func(*Actor)) {
 
 // Group registers n actors that run the same function, named name[0]
 // to name[n-1]. n must be positive, so skip the call for an empty group,
-// for example when a matrix axis reaches zero. The model accepts at
-// most 1024 members and generated machines at most 1048576.
+// for example when a matrix axis reaches zero. The compiled model
+// accepts at most 1024 members per group.
 func (s *Scenario) Group(name string, n int, fn func(*Actor)) {
 	if n < 1 {
 		panic(misuse("schedtest: empty group"))
@@ -83,21 +83,21 @@ func (s *Scenario) Invariant(ok func() bool) {
 	}
 }
 
-// Plan pairs a generated value machine with its goroutine implementation.
+// Plan pairs a value machine with its goroutine implementation.
 // Setup must recreate the initial state, checks and actors for each path.
 type Plan[Snapshot comparable] struct {
 	Machine[Snapshot]
 	Setup func(*Scheduler, Snapshot, func(Snapshot) error)
 }
 
-// Test explores copies of the generated plan's state.
+// Test searches the plan's value machine.
 func (p Plan[Snapshot]) Test(t *testing.T, opts Options) Stats {
 	t.Helper()
 	return p.Search(t, opts)
 }
 
-// Replay runs the generated actors as goroutines in a fresh synctest
-// bubble for each path. Set Options.Schedule to run just one path. It
+// Replay runs the actors registered by Setup as goroutines in a fresh
+// synctest bubble for each path. Set Options.Schedule to run just one path. It
 // checks the plan's Check, CheckTransition, Terminal and Eventually on the
 // snapshots that Setup passes to its check callback, and refuses a plan
 // with Responses.
