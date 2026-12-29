@@ -17,8 +17,9 @@ func blocked[S comparable](t *testing.T, m st.Machine[S], opts st.Options) []st.
 	}
 	return f.Path
 }
-func checkCompiled(t *testing.T) {
-	m := machineSSA()
+
+func TestCycleDeadlock(t *testing.T) {
+	m := fixed_Cycle_machineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		path := blocked(t, m, opts)
 		s := m.Initial
@@ -38,10 +39,11 @@ func checkCompiled(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-func checkCompare(t *testing.T) {
-	f := machineSSA()
+
+func TestCycleReplay(t *testing.T) {
+	f := fixed_Cycle_machineSSA()
 	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-		m, err := cfg.Compile(Cycle)
+		m, err := st.ManagedFixture(cfg, Cycle)
 		if err != nil {
 			t.Fatal(err)
 		}

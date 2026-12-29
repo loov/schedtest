@@ -10,86 +10,14 @@ import (
 //go:embed internal/modeltest/_checks/cond_replay.go
 var probeCondReplay []byte
 
-//go:embed internal/compilertest/mutex/_checks/cycle.go
-var probeCycle []byte
-
 //go:embed internal/compilertest/mutex/_checks/lock_groups.go
 var probeLockGroups []byte
 
 //go:embed internal/modeltest/_checks/lock_loop.go
 var probeLockLoop []byte
 
-//go:embed internal/compilertest/mutex/_checks/mutex_plan.go
-var probeMutexPlan []byte
-
-//go:embed internal/compilertest/rwmutex/_checks/rw_replay.go
-var probeRwReplay []byte
-
-//go:embed internal/compilertest/rwmutex/_checks/rw_shared.go
-var probeRwShared []byte
-
-//go:embed internal/compilertest/trylock/_checks/try_history.go
-var probeTryHistory []byte
-
 //go:embed internal/modeltest/_checks/try_replay.go
 var probeTryReplay []byte
-
-func TestFixedMutex(t *testing.T) {
-	pkg := fixturePackage(mutexDir)
-	t.Run("Cycle", func(t *testing.T) {
-		fn := pkg(t).Func("Cycle")
-		code, err := compileFixedSetup(fn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		compareFixedFixture(t, mutexDir, probeCycle, code, fn)
-	})
-	for _, name := range []string{"Conditional", "Foreign", "Double", "Lookalike", "TwiceDeferred", "OtherDefer"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
-}
-
-func TestFixedMutexPlan(t *testing.T) {
-	pkg := fixturePackage(mutexDir)
-	for _, tc := range []struct {
-		name          string
-		reset         bool
-		states, steps int
-	}{
-		{"Counter", false, 53, 99},
-		{"MethodCounter", false, 53, 99},
-		{"LoopCounter", false, 53, 99},
-		{"Reset", true, 59, 139},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			code, err := compileFixedSetup(pkg(t).Func(tc.name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tc.name == "LoopCounter" {
-				// A loop over identical registrations needs one shared body.
-				code = append(code, "\nvar _ [3]frameSSA=worldSSA{}.Actors\n"...)
-			}
-			code = fmt.Appendf(code, "\nconst resetSSA,statesSSA,stepsSSA=%t,%d,%d\n", tc.reset, tc.states, tc.steps)
-			checkFixedFixture(t, mutexDir, probeMutexPlan, code)
-		})
-	}
-}
-
-func TestFixedCondition(t *testing.T) {
-	pkg := fixturePackage(mutexDir)
-	for _, name := range []string{"LostLock", "MixedGap", "LoopCondAlias", "DoubleUnlock", "UnlockedWait", "ConditionalWait", "RebindCond", "CondAlias", "DifferentLock", "WaitWriterWithReadLock", "WaitReaderWithWriteLock", "ReplaceSignal", "ChangeLocker", "UnboundField", "ReboundField", "AssignFieldInActor", "FieldWrongMutex"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
-}
 
 func TestFixedConditionModel(t *testing.T) {
 	pkg := fixturePackage(modelDir)
@@ -178,20 +106,6 @@ func TestFixedLockLoopLimits(t *testing.T) {
 	}
 }
 
-func TestFixedRWMutex(t *testing.T) {
-	pkg := fixturePackage(rwmutexDir)
-	t.Run("Recursive", func(t *testing.T) {
-		compareFixedFixture(t, rwmutexDir, probeRwReplay, fixedWithModel(t, pkg(t).Func("Recursive")), pkg(t).Func("Recursive"))
-	})
-	for _, name := range []string{"WrongRead", "WrongWrite", "Twice", "Foreign", "Conditional", "Different", "Loop", "Symmetric", "DeferredTry", "DeferredRead", "DeferredWrite"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
-}
-
 func TestFixedRWMutexModel(t *testing.T) {
 	pkg := fixturePackage(modelDir)
 	t.Run("fusedWriter", func(t *testing.T) { checkFixedGraph(t, modelDir, pkg(t).Func("fusedWriter"), 17, 25, 9, 16) })
@@ -202,36 +116,6 @@ func TestFixedRWMutexModel(t *testing.T) {
 	t.Run("TestDependencies", func(t *testing.T) {
 		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func("TestDependencies"), "writer"), 8, 12, 5, 6)
 	})
-}
-
-func TestCompiledSharedRWMutex(t *testing.T) {
-	pkg := loadTestPackage(t, rwmutexDir)
-
-	src, err := compileSharedMachine(pkg.Func("SharedField"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkFixedFixture(t, rwmutexDir, probeRwShared, src)
-}
-
-func TestCompiledLockers(t *testing.T) {
-	pkg := loadTestPackage(t, rwmutexDir)
-	for _, name := range []string{"WrongLocker", "EscapeLocker", "MutableLocker", "ReboundLocker"} {
-		if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
-			t.Fatalf("%s: %v", name, err)
-		}
-	}
-}
-
-func TestFixedTryLock(t *testing.T) {
-	pkg := fixturePackage(trylockDir)
-	for _, name := range []string{"Unchecked", "FailureBranch", "DeferredFailure", "WrongMode", "WrongReceiver", "AfterJoin", "Duplicate", "Loop", "Stale", "Consumed", "Transfer", "ReaderCondition", "Symmetric"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
 }
 
 func TestFixedTryLockReplay(t *testing.T) {
@@ -251,13 +135,4 @@ func TestCompiledSharedTryLock(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestCompiledTryLockHistory(t *testing.T) {
-	pkg := loadTestPackage(t, trylockDir)
-	code, err := compileSharedMachine(pkg.Func("TryShared"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkFixedFixture(t, trylockDir, probeTryHistory, code)
 }

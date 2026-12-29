@@ -31,3 +31,8 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.SharedGraph(t, TryWhileRead, fixturetest.Expected{States: 46, Steps: 71, Runs: 27, Paths: 141})
 	fixturetest.SharedGraph(t, MustHold, fixturetest.Expected{States: 5, Steps: 5, Runs: 1, Paths: 1})
 }
+
+func TestFixedDiagnostics(t *testing.T) {
+	fixturetest.RejectAtSource(t, Unchecked, FailureBranch, DeferredFailure, WrongMode, WrongReceiver,
+		AfterJoin, Duplicate, Loop, Stale, Consumed, Transfer, ReaderCondition, Symmetric)
+}

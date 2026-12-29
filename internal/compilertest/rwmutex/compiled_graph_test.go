@@ -24,3 +24,9 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.Graph(t, DistinctLockers, fixturetest.Expected{States: 15, Steps: 24, Runs: 10, Paths: 20})
 	fixturetest.SharedGraph(t, DistinctLockers, fixturetest.Expected{States: 35, Steps: 60, Runs: 26, Paths: 252})
 }
+
+func TestFixedDiagnostics(t *testing.T) {
+	fixturetest.RejectAtSource(t, WrongRead, WrongWrite, Twice, Foreign, Conditional,
+		Different, Loop, Symmetric, DeferredTry, DeferredRead, DeferredWrite)
+	fixturetest.RejectAtSource(t, WrongLocker, EscapeLocker, MutableLocker, ReboundLocker)
+}

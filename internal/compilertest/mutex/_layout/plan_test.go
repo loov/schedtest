@@ -14,7 +14,7 @@ type referenceState struct {
 	pc      [3]int
 }
 
-func referenceMachine() st.Machine[referenceState] {
+func referenceMachine(reset bool) st.Machine[referenceState] {
 	const (
 		start = iota
 		choose
@@ -44,14 +44,14 @@ func referenceMachine() st.Machine[referenceState] {
 			switch s.pc[i] {
 			case start:
 				s.pc[i] = lock
-				if resetSSA && i == 2 {
+				if reset && i == 2 {
 					s.pc[i] = choose
 				}
 			case choose:
 				s.want = c.Variant
 				s.pc[i] = lock
 			case lock:
-				if !resetSSA {
+				if !reset {
 					s.locked = true
 					s.pc[i] = update
 					break
@@ -89,8 +89,34 @@ func referenceMachine() st.Machine[referenceState] {
 	}
 }
 
-func checkCompiled(t *testing.T) {
-	p, f := referenceMachine(), machineSSA()
+// Registrations in a loop must share a single compiled actor body.
+var _ [3]fixed_LoopCounter_frameSSA = fixed_LoopCounter_worldSSA{}.Actors
+
+type counterPlan struct {
+	reset         bool
+	states, steps int
+}
+
+func TestCounterPlan(t *testing.T) {
+	count := counterPlan{states: 53, steps: 99}
+	reset := counterPlan{reset: true, states: 59, steps: 139}
+	t.Run("Counter", func(t *testing.T) {
+		checkPlan(t, fixed_Counter_machineSSA(), count, func(s fixed_Counter_worldSSA) (bool, int) { return s.W0, s.W1 })
+	})
+	t.Run("MethodCounter", func(t *testing.T) {
+		checkPlan(t, fixed_MethodCounter_machineSSA(), count, func(s fixed_MethodCounter_worldSSA) (bool, int) { return s.W0, s.W1 })
+	})
+	t.Run("LoopCounter", func(t *testing.T) {
+		checkPlan(t, fixed_LoopCounter_machineSSA(), count, func(s fixed_LoopCounter_worldSSA) (bool, int) { return s.W0, s.W1 })
+	})
+	t.Run("Reset", func(t *testing.T) {
+		checkPlan(t, fixed_Reset_machineSSA(), reset, func(s fixed_Reset_worldSSA) (bool, int) { return s.W0, s.W1 })
+	})
+}
+
+func checkPlan[S comparable](t *testing.T, f st.Machine[S], want counterPlan, fields func(S) (bool, int)) {
+	t.Helper()
+	p := referenceMachine(want.reset)
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
 		a, err := p.Explore(st.Options{Symmetry: opts.Symmetry})
 		if err != nil || !a.Complete {
@@ -105,13 +131,13 @@ func checkCompiled(t *testing.T) {
 		t.Fatal(p.Actors, f.Actors)
 	}
 	q := []referenceState{p.Initial}
-	fixed := map[referenceState]worldSSA{p.Initial: f.Initial}
-	plan := map[worldSSA]referenceState{f.Initial: p.Initial}
+	fixed := map[referenceState]S{p.Initial: f.Initial}
+	plan := map[S]referenceState{f.Initial: p.Initial}
 	steps := 0
 	for i := 0; i < len(q); i++ {
 		a := q[i]
 		b := fixed[a]
-		if a.locked != b.W0 || a.n != b.W1 {
+		if locked, n := fields(b); a.locked != locked || a.n != n {
 			t.Fatal(a, b)
 		}
 		if p.Check != nil && p.Check(a) != nil || f.Check != nil && f.Check(b) != nil {
@@ -145,7 +171,7 @@ func checkCompiled(t *testing.T) {
 			t.Fatal("deadlock", a, b)
 		}
 	}
-	if len(q) != statesSSA+1 || steps != stepsSSA {
+	if len(q) != want.states+1 || steps != want.steps {
 		t.Fatal(len(q), steps)
 	}
 }

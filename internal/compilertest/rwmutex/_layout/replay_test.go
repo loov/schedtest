@@ -18,8 +18,8 @@ func blocked[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.F
 	return f
 }
 
-func checkCompiled(t *testing.T) {
-	m := machineSSA()
+func TestRecursiveReadDeadlock(t *testing.T) {
+	m := fixed_Recursive_machineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		f := blocked(t, m, opts)
 		s := m.Initial
@@ -43,10 +43,10 @@ func checkCompiled(t *testing.T) {
 	blocked(t, m, st.Options{Schedule: "0,0,1,1,0"})
 }
 
-func checkCompare(t *testing.T) {
-	m := machineSSA()
+func TestRecursiveReadReplay(t *testing.T) {
+	m := fixed_Recursive_machineSSA()
 	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
-		ref, err := modelSSA(cfg)
+		ref, err := st.ManagedFixture(cfg, Recursive)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,5 +60,31 @@ func checkCompare(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestSharedFieldHistory(t *testing.T) {
+	m := shared_SharedField_machineSSA()
+	s := m.Initial
+	var events []st.Event
+	for _, id := range []int{0, 0, 2, 2, 0, 0, 0, 2, 2, 2} {
+		label, n := m.Offer(s, id)
+		if n != 1 {
+			t.Fatal(id, label, n, events)
+		}
+		c := st.Choice{Actor: id, Label: label}
+		events = append(events, st.Event{Step: len(events) + 1, Choice: c})
+		s = m.Resume(s, c)
+	}
+	m.History(events)
+	// The first attempt merely announces the writer. Only the
+	// second one acquires the lock after the reader exits.
+	for i, want := range map[int]string{2: "rlock W0", 7: "runlock W0", 8: "lock W0", 10: "unlock W0"} {
+		if !slices.Contains(events[i-1].Sync, want) {
+			t.Fatal(i, want, events)
+		}
+	}
+	if len(events[3].Sync) != 0 || !slices.Contains(events[7].Causes, 7) {
+		t.Fatal(events)
 	}
 }

@@ -7,8 +7,8 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-func checkCompiled(t *testing.T) {
-	m := machineSSA()
+func TestTryLockHistory(t *testing.T) {
+	m := shared_TryShared_machineSSA()
 	check := func(actors []int, want ...string) {
 		t.Helper()
 		s := m.Initial
