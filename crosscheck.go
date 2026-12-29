@@ -99,8 +99,9 @@ func expectedCrossFailure(symbol string, overlay bool, model *program, plain, sh
 		// Only the registered invariant can fail between these updates.
 		// Actor.Fatal and contract violations have other sites.
 		return violation && model != nil && len(model.checkSites) == 1 && site == Violation(model.checkSites[0])
-	case examples + "ledger.Payments":
-		// A shared write credits the account before the deferred audit.
+	case examples + "ledger.Payments", "github.com/loov/schedtest/internal/ssac/testdata/slices.Initial":
+		// Shared memory can stop between a credit and its audit, or
+		// between updating the aliased array and recording its new name.
 		return op == "write" && violation && model != nil && len(model.checkSites) == 1 && site == Violation(model.checkSites[0])
 	case examples + "selectcase.QueuedResult":
 		// Sending can fill the buffer before the worker records its length.

@@ -1,6 +1,8 @@
 package slices
 
 import (
+	"errors"
+	"slices"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -123,6 +125,26 @@ func TestPublish(t *testing.T) {
 			} else if got.States != tc.states || got.Steps != tc.steps || got.Runs != tc.runs {
 				t.Fatal(got)
 			}
+		}
+	}
+}
+
+// Initial updates the shared array and its name in one ordinary step.
+// With shared accesses enabled the invariant sees the intermediate value.
+func TestInitialShared(t *testing.T) {
+	m, err := (st.ModelConfig{SharedMemory: true}).Compile(Initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []st.Choice{{Label: "write"}, {Label: "read"}, {Label: "update"}, {Label: "write"}}
+	for _, opts := range []st.Options{{}, {Schedule: st.Schedule(want)}} {
+		_, err := m.Explore(opts)
+		f, ok := errors.AsType[*st.Failure](err)
+		if !ok || !slices.Equal(f.Path, want) {
+			t.Fatalf("want failure at array update, got %v", err)
+		}
+		if _, ok := f.Cause.(st.Violation); !ok {
+			t.Fatal(f)
 		}
 	}
 }
