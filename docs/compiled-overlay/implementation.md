@@ -79,7 +79,10 @@ The paired median time ratios are 1.013 for Transfer and 1.004 for
 SparseHeapWarm. Both meet the upper bound target. Keep the median
 target open. [Indexing setup positions](results.md#managed-calls-and-branches)
 cut 72% from fresh SparseHeap searches with the package already loaded.
-Measure first use with a cold package separately.
+The [row-buffer build study](results.md#building-the-row-buffer-tests)
+measures first use separately. Filtering imported helpers reduced
+the median command time from 1,041 to 557 ms on a child cache miss
+with the Go build cache populated.
 
 The baseline below is `bc282780` on `research/compiled-ssa`. The
 [first parallel changes](#first-four-changes) raised ordinary builds
@@ -551,13 +554,13 @@ search over fewer paths cannot close a performance gate.
   Separately measure CPU, allocation sites, escapes, bytes retained per
   state, peak memory, generated source and executable size. Include
   checkpoints and the public ID view in long runs.
-* Measure cold and warm `go test` with one selected test, repeated tests
-  and a full package. Separate discovery, generation, Go compilation,
-  cache validation, child launch, setup and search. Compare package-wide
-  generation against emitting only proven reachable sites. Keep whole
-  package discovery when selection is ambiguous. Require identical test
-  selection and outcomes, then publish the build cost and break-even
-  search count before adopting a narrower build strategy.
+* Repeat the [build study](results.md#building-the-row-buffer-tests)
+  on a package with many unrelated setups. Keep package-wide
+  discovery when reachability is uncertain. In rowbuffer, generating
+  only the selected setup saved 16 ms on a miss. Reusing the whole
+  package binary saved 349 ms. Include selection analysis, checks
+  for source variants, cache invalidation and changes of test filter
+  in the next comparison. Require the same tests and outcomes.
 
 ## Release checklist
 

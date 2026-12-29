@@ -865,6 +865,119 @@ These batches use already built binaries and are medians of three.
 The setup estimate does not include a production wrapper or a cold
 fixed build. The general prototype has no break-even on these inputs.
 
+### Building the row-buffer tests
+
+Use [the timing patch](build-cost.patch) in a disposable archive of
+`f9a48f8b` with `git apply --unidiff-zero`. It instruments
+`RunTest` and the [row-buffer tests](../../examples/rowbuffer/buffer_sched_test.go).
+It also enables a fixture-specific experiment that selects roots by
+their source positions. Only use this patch with the commands below.
+Production builds still consider every setup in the package.
+
+The old import scan considered every same-module package containing
+a function with a first parameter of type `*Scenario`. This included
+schedtest itself because of helpers such as `InferLanes` and `Scratch`.
+The [new scan](../../boundary_imports.go) checks the declared
+signature even when the dependency has only export data. It keeps
+ordinary setups, case inputs and both linear forms. The runtime
+already rejects a named generic setup before lookup.
+
+The experiment compares three builds. The previous scan loads
+schedtest again as a root. The current package build generates all
+three local setups, including the unused `transferSSA`. The selection
+experiment generates just `Transfer` for one test or its repetitions
+and both `Transfer` and `Interruptible` for the whole package.
+
+Median command times in ms for five trials with the Go build cache
+populated. Miss and hit refer to schedtest's child binary cache.
+All commands disabled test result caching.
+
+| Selection | Previous miss | Package miss | Selected miss | Package hit | Selected hit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| TestTransfer | 1,041 | 557 | 540 | 207 | 206 |
+| TestTransfer five times | | 598 | 577 | 246 | 245 |
+| Whole package | | 893 | 882 | 536 | 535 |
+
+On the single test, the median time spent checking and loading
+imported setups went from 465 ms to 0.018 ms. The package now
+produces 102,783 bytes of generated source in four files. The
+selected build produces 58,290 bytes in two. Restricting generation
+saved 16 ms on a miss and 1 ms on a hit in this fixture. Those
+differences are small compared with the improvement from filtering
+imports. Keep package-wide generation until a larger package shows
+a benefit worth the selection analysis and extra cache entries.
+
+| TestTransfer phase, ms | Package miss | Selected miss | Package hit |
+| --- | ---: | ---: | ---: |
+| Validate inputs and read cache | 32.7 | 31.4 | 45.4 |
+| List and load local source | 55.3 | 55.0 | |
+| Generate local registrations | 15.5 | 7.4 | |
+| Build child with Go | 246.6 | 239.6 | |
+| Recheck and publish | 42.2 | 42.3 | |
+| Launch and exit | 1.62 | 1.60 | 1.27 |
+| Set up machine | 0.030 | 0.031 | 0.011 |
+| Search with copies and audited rollback | 5.05 | 5.09 | 5.01 |
+
+The outer Go command and parent startup contribute to wall
+time. Phase medians exclude that work. One additional run per
+layout with both caches empty took 8.60 s for the previous scan,
+7.94 s for the package and 7.65 s for the selected setup. These
+single cold observations include building dependencies. They
+are too noisy to predict a cold build speedup.
+
+The default model cannot run the compact search in TestTransfer.
+For the break-even estimate, the copy comparison ends after the
+first full search in both binaries. All runs completed with 1,387
+states, 4,332 steps and 2,946 runs. The median wall times were
+214.9 ms for the model, 558.4 ms for a compiled miss and 202.6 ms
+for a hit. Search alone took 6.129 ms for the model and 1.090 ms
+for the compiled miss. Adding one to the wall-time difference
+divided by the per-search saving predicts about 70 searches to
+recover the miss cost in one process.
+
+In [measured batches](rowbuffer-batch.csv), the two command times
+were within 1 ms around **80 searches**. Both backends spent less
+time per search in a batch than on the first search. Each command
+compiled the machine once and reused it, with a fresh child cache
+for each compiled command. For each batch size, warm up once per
+layout, then alternate the order for five trials with
+`GOMEMLIMIT=4GiB`. Inside the patch's `STUDY_COPY` branch, repeat
+`m.Search(t, st.Options{})` for the remaining searches and require
+the same stats as the first. These times apply to this fixture
+and build environment.
+
+| Searches | Model wall time | Compiled wall time on miss |
+| ---: | ---: | ---: |
+| 70 | 565.6 ms | 600.4 ms |
+| 80 | 606.9 ms | 606.1 ms |
+| 100 | 711.6 ms | 624.1 ms |
+
+The import change passed the 107 declared selections and all 210
+workflows. The workflow inventory matched the previous revision
+byte for byte. Focused race, crosscheck and 386 runs included
+imported scenarios and aliases.
+
+Run `go test -v -count=1 -run '^TestTransfer$' ./examples/rowbuffer`
+for one selection. Change to `-count=5` for five or omit `-run` for
+the full package at count one. The [raw observations](rowbuffer-build.csv)
+use `GOMAXPROCS=8` on CPUs 0 through 7. Use a separate empty absolute
+`SCHEDTEST_SSA_CACHE` directory per selection, layout and trial.
+Repeat the same command with the same directory for the cache hit.
+The parent validates the disk cache once per invocation and reuses
+the binary in memory for subsequent children.
+
+Set `STUDY_LAYOUT` to `previous`, `package` or `selected`. Use the
+previous layout only for the single TestTransfer selection. For the
+three extra cold observations use a fresh `GOCACHE` as well. Set
+`STUDY_ALL=1` only for full-package runs. For the separate copy
+comparison, set `STUDY_COPY=1` and run one selection with `model`,
+`package` and `selected`. Reverse layout order on even trials.
+Check the top-level passes and every search's states, steps, runs and
+completion flag. The child time includes callback execution. Launch
+is the remainder after subtracting the callback, including process
+shutdown. Binary time includes validation, generation, compilation
+and staging. Publication includes a second input check.
+
 ## Managed frame coverage
 
 The [frame survey](../../research_coverage_test.go) uses the same

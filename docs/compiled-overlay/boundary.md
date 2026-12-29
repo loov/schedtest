@@ -888,6 +888,9 @@ by 58.19% for one search and 51.98% for 256. A miss adds 15.64% and
 61.32%. All six comparisons have p < 0.001 in benchstat with 20
 samples per case. These times include the cost of checking both build
 graphs on a hit. They do not measure a cold Go build cache.
+The [row-buffer study](results.md#building-the-row-buffer-tests)
+also measures empty Go caches, repeated tests, a full package and
+the cost of loading dependencies that have no usable setups.
 
 The [160 samples](cache-samples.csv) use 33314c16 on linux/amd64,
 Go 1.27.5, AMD Ryzen 9 9950X3D2, GOMAXPROCS=8 and GOMEMLIMIT=4GiB.
