@@ -135,9 +135,8 @@ func (s *setup) planLanes() {
 	l.workers = b
 	var index *ssa.FreeVar
 	ids := map[int]bool{}
-	end := start + 1
 	if b.end == l.first+1 {
-		end = start + l.n
+		end := start + l.n
 		if end > len(s.groups) {
 			bad("missing worker registrations")
 		}
