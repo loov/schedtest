@@ -36,10 +36,10 @@ func (m Machine[Snapshot]) Interchangeable(first, count int) Machine[Snapshot] {
 	}
 	source := m.unmodifiedTypedMachine()
 	// Without a canonical key the reason lists every group declared here.
-	describe := m.Canonical == nil || m.symmetryReason != "" && m.symmetryReason == exchangeReason(m.exchange)
+	m.describesExchange = m.Canonical == nil || m.describesExchange
 	offer, unstarted, previous := m.Offer, m.Unstarted, m.Representative
 	// Scans earlier peers, so a group of n costs O(n) per call.
-	m.Representative = func(s Snapshot, id int) bool {
+	allowed := func(s Snapshot, id int) bool {
 		if first <= id && id < first+count && unstarted(s, id) {
 			for j := first; j < id; j++ {
 				if !unstarted(s, j) {
@@ -50,19 +50,36 @@ func (m Machine[Snapshot]) Interchangeable(first, count int) Machine[Snapshot] {
 				}
 			}
 		}
-		return previous == nil || previous(s, id)
+		return true
+	}
+	// Test only the omissions justified by declared groups against the
+	// swap proof. A caller can set Representative before or after this
+	// declaration and still has to cover all other successors.
+	earlier := m.firstEntry
+	m.firstEntry = func(s Snapshot, id int) bool {
+		return allowed(s, id) && (earlier == nil || earlier(s, id))
+	}
+	m.Representative = func(s Snapshot, id int) bool {
+		return allowed(s, id) && (previous == nil || previous(s, id))
 	}
 	if m.Canonical == nil {
 		m.Canonical = func(s Snapshot) Snapshot { return s }
 	}
 	m.exchange = append(m.exchange[:len(m.exchange):len(m.exchange)], actorRange{first, count})
-	if describe {
+	if m.describesExchange {
 		m.symmetryReason = exchangeReason(m.exchange)
 	}
 	if source != nil {
 		m.bindExchange(source, first, count)
 	}
 	return m
+}
+
+// representative reports whether the search follows the step and whether
+// a missing step needs a peer with the same canonical successor.
+func (m *Machine[S]) representative(s S, actor int) (follow, required bool) {
+	follow = actor < 0 || m.Representative == nil || m.Representative(s, actor)
+	return follow, follow || m.firstEntry == nil || m.firstEntry(s, actor)
 }
 
 // exchangeReason describes groups that only use registration order.
@@ -464,13 +481,14 @@ func (x *symmetrySample[S]) keys(visits int) error {
 	open := reservoir[S]{random: x.random, limit: visits}
 	open.add(x.Initial)
 	var offers []alternative
-	var all, followed []uint64
+	var all, followed, required []uint64
 	for len(open.open) > 0 && x.steps > 0 {
 		s := open.take()
 		offers, all, followed = x.appendOffers(offers[:0], &s), all[:0], followed[:0]
+		required = required[:0]
 		for _, a := range offers {
 			c := a.choice
-			follow := c.Actor < 0 || x.Representative == nil || x.Representative(s, c.Actor)
+			follow, need := x.representative(s, c.Actor)
 			for c.Variant = range a.count {
 				if x.steps == 0 {
 					return nil
@@ -483,6 +501,8 @@ func (x *symmetrySample[S]) keys(visits int) error {
 				all = append(all, key)
 				if follow {
 					followed = append(followed, key)
+				} else if need {
+					required = append(required, key)
 				}
 				h := maphash.Comparable(seed, next)
 				if !seen[h] || h == start { // as in swap
@@ -497,12 +517,14 @@ func (x *symmetrySample[S]) keys(visits int) error {
 			}
 		}
 		slices.Sort(all)
-		slices.Sort(followed)
-		all, followed = slices.Compact(all), slices.Compact(followed)
-		// Interchangeable holds actors back whose steps come later, which
-		// swap covers.
-		if len(x.exchange) == 0 && !slices.Equal(followed, all) {
-			return errors.New("schedtest: Representative leaves out a step that no other actor stands for")
+		all = slices.Compact(all)
+		if len(required) > 0 {
+			slices.Sort(followed)
+			for _, key := range required {
+				if _, ok := slices.BinarySearch(followed, key); !ok {
+					return errors.New("schedtest: Representative leaves out a step that no other actor stands for")
+				}
+			}
 		}
 		var is sorted
 		for _, key := range all {

@@ -193,3 +193,59 @@ func TestRepresentativeSkipsEnabled(t *testing.T) {
 		}
 	}
 }
+
+// A declaration may suppress an unstarted peer, but cannot justify
+// suppressing every actor, or an actor outside the group.
+func TestInterchangeableRepresentative(t *testing.T) {
+	for _, where := range []string{"before", "after", "valid"} {
+		m := twoWriters()
+		m.Unstarted = func(s [2]int, i int) bool { return s[i] == 0 }
+		omit := func([2]int, int) bool { return false }
+		if where == "before" {
+			m.Representative = omit
+		}
+		m = m.Interchangeable(0, 2)
+		if where == "after" {
+			m.Representative = omit
+		}
+		st, err := m.Explore(Options{Symmetry: true})
+		if err != nil || !st.Complete || st.Runs == 0 || (st.SymmetryDropped == "") != (where == "valid") {
+			t.Errorf("%s: %+v %v", where, st, err)
+		}
+		_, err = m.Explore(Options{Symmetry: true, Verify: true})
+		if (err == nil) != (where == "valid") {
+			t.Errorf("verify %s: %v", where, err)
+		}
+	}
+}
+
+func TestInterchangeableUnrelatedActor(t *testing.T) {
+	m := Machine[int]{
+		Actors: 3,
+		Offer: func(s, i int) (string, int) {
+			if s&(1<<i) == 0 {
+				return "step", 1
+			}
+			return "", 0
+		},
+		Resume:         func(s int, c Choice) int { return s | (1 << c.Actor) },
+		Unstarted:      func(s, i int) bool { return s&(1<<i) == 0 },
+		Representative: func(s, i int) bool { return i != 2 },
+	}.Interchangeable(0, 2)
+	if st, err := m.Explore(Options{Symmetry: true}); err != nil || !st.Complete || st.SymmetryDropped == "" {
+		t.Fatal(st, err)
+	}
+}
+
+func TestInterchangeableCustomReason(t *testing.T) {
+	m := twoWriters()
+	m.Unstarted = func(s [2]int, i int) bool { return s[i] == 0 }
+	m.Canonical = func(s [2]int) [2]int { return s }
+	m.exchange = []actorRange{{0, 2}}
+	custom := exchangeReason(m.exchange)
+	m.symmetryReason = custom
+	m = m.Interchangeable(0, 2)
+	if m.symmetryReason != custom {
+		t.Errorf("replaced existing explanation: %q", m.symmetryReason)
+	}
+}

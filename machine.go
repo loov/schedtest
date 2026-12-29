@@ -117,9 +117,11 @@ type Machine[Snapshot comparable] struct {
 	native  replayFunc
 	// symmetryReason describes the symmetry found when Canonical is set,
 	// or why symmetry is unavailable when Canonical is nil.
-	symmetryReason string
-	exchange       []actorRange
-	compiledLanes  *laneVerification[Snapshot]
+	symmetryReason    string
+	describesExchange bool // Interchangeable supplied the reason
+	exchange          []actorRange
+	firstEntry        func(Snapshot, int) bool // only the declared registration order
+	compiledLanes     *laneVerification[Snapshot]
 	// built is the compiled machine before the caller could change it.
 	built *Machine[Snapshot]
 	// testSymmetry returns a test of the assumption behind Symmetry for the

@@ -264,22 +264,27 @@ func (m Machine[S]) verifyKeys(states map[S]bool) error {
 		var b behavior
 		b.next = map[S]bool{}
 		followed := map[S]bool{}
+		var required []S
 		for _, a := range m.offers(s) {
 			c := a.choice
 			if c.Actor < 0 {
 				b.delay = c.Delay
 			}
-			keep := c.Actor < 0 || m.Representative == nil || m.Representative(s, c.Actor)
+			keep, need := m.representative(s, c.Actor)
 			for c.Variant = range a.count {
 				key := m.Canonical(m.Resume(s, c))
 				b.next[key] = true
 				if keep {
 					followed[key] = true
+				} else if need {
+					required = append(required, key)
 				}
 			}
 		}
-		if len(m.exchange) == 0 && !maps.Equal(b.next, followed) {
-			return fmt.Errorf("schedtest: Representative omits a successor")
+		for _, key := range required {
+			if !followed[key] {
+				return fmt.Errorf("schedtest: Representative omits a successor")
+			}
 		}
 		key := m.Canonical(s)
 		if prev, ok := first[key]; ok && (prev.delay != b.delay || !maps.Equal(prev.next, b.next)) {
