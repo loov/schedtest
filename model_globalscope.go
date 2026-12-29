@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"cmp"
 	"go/types"
 	"iter"
 	"slices"
@@ -312,6 +313,15 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		seen[fn] = true
 		list = append(list, fn)
 	}
+	// Both initializer and test roots come from maps. Visit them in
+	// source order within each package so the first reported writer
+	// of a global does not depend on map iteration.
+	slices.SortFunc(roots, func(a, b *ssa.Function) int {
+		if order := cmp.Compare(a.Pkg.Pkg.Path(), b.Pkg.Pkg.Path()); order != 0 {
+			return order
+		}
+		return cmp.Compare(a.Pos(), b.Pos())
+	})
 	for _, fn := range roots {
 		add(fn)
 	}
