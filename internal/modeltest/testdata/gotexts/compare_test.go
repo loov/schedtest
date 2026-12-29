@@ -180,15 +180,29 @@ func TestPrograms(t *testing.T) {
 		}
 		accepted[p.pattern] = true
 		if err != nil {
-			got := err.Error()
-			if _, value, ok := strings.Cut(got, "got<"); ok {
-				got = value[:strings.LastIndex(value, ">")]
-			}
+			got := resultDiagnostic(err.Error())
 			t.Errorf("%s\n\tGo:    %s\n\tmodel: %s", p.text, want, got)
 		}
 	}
 	checkPatternCoverage(t, programs, accepted, last)
 	t.Logf("%d programs, %d refused", len(programs), refusals)
+}
+
+func resultDiagnostic(msg string) string {
+	if _, value, ok := strings.Cut(msg, "got<"); ok {
+		if end := strings.LastIndex(value, ">"); end >= 0 {
+			return value[:end]
+		}
+	}
+	return msg
+}
+
+func TestResultDiagnostic(t *testing.T) {
+	for msg, want := range map[string]string{"got<short": "got<short", "got<a>b>": "a>b", "failed": "failed"} {
+		if got := resultDiagnostic(msg); got != want {
+			t.Errorf("%q: got %q, want %q", msg, got, want)
+		}
+	}
 }
 
 const childEnv = "GOTEXTS_CRASH"
