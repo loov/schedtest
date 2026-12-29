@@ -21,7 +21,7 @@ func TestFixedCase(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nvar setupSSA = %s\nvar expectedSSA = expected%s\nvar casesSSA = %s\n", name, name, tc.inputs)
-			runFixedFixture(t, dir, dir+"/check.txt", code, true)
+			runFixedFixture(t, dir, dir+"/check.txt", code, pkg.Func(name))
 		})
 	}
 	for _, name := range []string{"UnknownPlane", "EmptyRow", "Oversize", "PointerRow"} {

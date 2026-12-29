@@ -27,7 +27,7 @@ func TestFixedAssertion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compareFixedFixture(t, dir, "assert", code)
+	compareFixedFixture(t, dir, "assert", code, fn)
 }
 
 func TestFixedHelperAssertions(t *testing.T) {
@@ -42,7 +42,7 @@ func TestFixedHelperAssertions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, pkg.Func(tc.name))
 			code = fmt.Appendf(code, "const messageSSA = %q\n", tc.message)
-			compareFixedFixture(t, dir, "asserthelper", code)
+			compareFixedFixture(t, dir, "asserthelper", code, pkg.Func(tc.name))
 		})
 	}
 }

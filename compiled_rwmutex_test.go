@@ -16,7 +16,7 @@ func TestFixedRWMutex(t *testing.T) {
 	t.Run("Mixed", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Mixed"), 20, 30, 11, 21) })
 	t.Run("Nested", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Nested"), 19, 29, 11, 21) })
 	t.Run("Recursive", func(t *testing.T) {
-		compareFixedFixture(t, dir, "rwreplay", fixedWithModel(t, pkg.Func("Recursive")))
+		compareFixedFixture(t, dir, "rwreplay", fixedWithModel(t, pkg.Func("Recursive")), pkg.Func("Recursive"))
 	})
 	for _, name := range []string{"WrongRead", "WrongWrite", "Twice", "Foreign", "Conditional", "Different", "Loop", "Symmetric", "DeferredTry", "DeferredRead", "DeferredWrite"} {
 		t.Run(name, func(t *testing.T) {

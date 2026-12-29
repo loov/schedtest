@@ -34,7 +34,7 @@ func TestFixedAtomic(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		compareFixedFixture(t, dir, "atomicpanic", code)
+		compareFixedFixture(t, dir, "atomicpanic", code, pkg.Func("Panic"))
 	})
 	for _, name := range []string{"LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown"} {
 		t.Run(name, func(t *testing.T) {

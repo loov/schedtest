@@ -66,7 +66,7 @@ func TestFixedLane(t *testing.T) {
 		if fn == pkg.Func("LateReader") {
 			code = append(code, "func init(){rejectedSwapSSA=0}\n"...)
 		}
-		runFixedFixture(t, dir, path, code, true, fn)
+		runFixedFixture(t, dir, path, code, fn)
 	}
 	modelPkg := loadTestPackage(t, model)
 	t.Run("KeptAddress", func(t *testing.T) {
@@ -77,7 +77,7 @@ func TestFixedLane(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "lanes.go")
 		writeTestFile(t, path, append([]byte("package modeltest\n"), body...))
 		code := append(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=11,20,11,20\nconst dropLiteralSSA=false\n"...)
-		runFixedFixture(t, model, path, code, false)
+		runFixedFixture(t, model, path, code, nil)
 	})
 	indices := modelPkg.Func("TestLanesIndexUses").AnonFuncs
 	for name, i := range map[string]int{"Slot": 7, "Converted": 30, "Sliced": 32, "Checked": 39} {
@@ -146,7 +146,7 @@ func TestFixedLane(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "replay.go")
 			writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), replay...))
 			code := fmt.Appendf(fixedWithModel(t, fn), "var schedulesSSA=%#v\n", schedules)
-			runFixedFixture(t, dir, path, code, true, fn)
+			runFixedFixture(t, dir, path, code, fn)
 		})
 	}
 	failure("PeerWrite", lanes, pkg.Func("PeerWrite"), "0,0,0", "1,1.1,1")

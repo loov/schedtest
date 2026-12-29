@@ -44,5 +44,5 @@ func checkFixedLanePartitions(t *testing.T, dir string, fn *ssa.Function, states
 	path := filepath.Join(t.TempDir(), "lanes.go")
 	writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
 	code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", states, steps, reduced, edges)
-	runFixedFixture(t, dir, path, code, true)
+	runFixedFixture(t, dir, path, code, fn)
 }

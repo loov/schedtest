@@ -70,8 +70,8 @@ func TestCompiledExplicitFrames(t *testing.T) {
 	})
 	t.Run("Fault", func(t *testing.T) {
 		fn := pkg.Func("FramedFault")
-		compareFixedFixture(t, dir, "framefault", frameCode(t, fn, pkg.Func("maybeFault")))
-		compareFixedFixture(t, dir, "framefault", fixedWithModel(t, fn))
+		compareFixedFixture(t, dir, "framefault", frameCode(t, fn, pkg.Func("maybeFault")), fn)
+		compareFixedFixture(t, dir, "framefault", fixedWithModel(t, fn), fn)
 	})
 }
 

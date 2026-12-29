@@ -12,7 +12,7 @@ func TestCompiledDeferredReceive(t *testing.T) {
 				if name == "DeferredReceive" {
 					checkCompiledGraph(t, dir, fn, code, 15, 23, 9, 18, 0)
 				} else {
-					compareFixedFixture(t, dir, "deferreceive", code)
+					compareFixedFixture(t, dir, "deferreceive", code, fn)
 				}
 			}
 		})

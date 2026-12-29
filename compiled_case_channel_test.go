@@ -22,7 +22,7 @@ func TestFixedCaseChannel(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nvar setupSSA = %s\nvar expectedSSA = expected%s\nvar casesSSA = pipes\n", name, name)
-			runFixedFixture(t, dir, dir+"/check.txt", code, true)
+			runFixedFixture(t, dir, dir+"/check.txt", code, pkg.Func(name))
 		})
 	}
 	t.Run("QueueHistory", func(t *testing.T) {
@@ -30,7 +30,7 @@ func TestFixedCaseChannel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		compareFixedFixture(t, dir, "queuehistory", code)
+		compareFixedFixture(t, dir, "queuehistory", code, pkg.Func("QueueHistory"))
 	})
 	t.Run("History", func(t *testing.T) {
 		const model = "internal/modeltest"

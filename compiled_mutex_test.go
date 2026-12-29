@@ -28,7 +28,7 @@ func TestFixedMutex(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		compareFixedFixture(t, dir, "cycle", code)
+		compareFixedFixture(t, dir, "cycle", code, fn)
 	})
 	for _, name := range []string{"Conditional", "Foreign", "Double", "Lookalike", "TwiceDeferred", "OtherDefer"} {
 		t.Run(name, func(t *testing.T) {

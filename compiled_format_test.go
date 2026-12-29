@@ -15,7 +15,9 @@ func TestFixedFormat(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Pause", func(t *testing.T) { compareFixedFixture(t, dir, "format", fixedWithModel(t, pkg.Func("FormatPause"))) })
+	t.Run("Pause", func(t *testing.T) {
+		compareFixedFixture(t, dir, "format", fixedWithModel(t, pkg.Func("FormatPause")), pkg.Func("FormatPause"))
+	})
 	const model = "internal/modeltest"
 	cases := loadTestPackage(t, model).Func("TestGoBehavior").AnonFuncs
 	t.Run("Errno", func(t *testing.T) { checkFixedGraph(t, model, cases[63], 1, 1, 1, 1) })

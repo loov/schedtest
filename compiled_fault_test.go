@@ -26,5 +26,5 @@ func checkFaultCode(t *testing.T, dir string, fn *ssa.Function, code []byte, bad
 	}
 	path := filepath.Join(t.TempDir(), "faultarms.go")
 	writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
-	runFixedFixture(t, dir, path, code, true)
+	runFixedFixture(t, dir, path, code, fn)
 }

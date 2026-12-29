@@ -42,7 +42,7 @@ func TestFixedLaneOrdered(t *testing.T) {
 			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.paths)
 			code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", tc.states, tc.steps, tc.reduced, tc.edges)
 			code = fmt.Appendf(code, "func init(){rejectedSwapSSA=%d}\n", tc.swap)
-			runFixedFixture(t, dir, path, code, true)
+			runFixedFixture(t, dir, path, code, fn)
 		})
 	}
 	t.Run("Run", func(t *testing.T) {
@@ -69,7 +69,7 @@ func TestFixedLaneOrdered(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			code := append(fixedWithModel(t, kept[i]), "var schedulesSSA=[]string{\"0,0.1,1,1,1,2,2,0,2\"}\n"...)
 			code = append(code, "func init(){passingSSA = []string{\"0,0.1,1,1,1,0,2,2,2\"}}\n"...)
-			runFixedFixture(t, model, target, code, true, kept[i])
+			runFixedFixture(t, model, target, code, kept[i])
 		})
 	}
 }

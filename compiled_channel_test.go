@@ -17,7 +17,8 @@ func TestCompiledChannelSchedules(t *testing.T) {
 	}
 	files := map[string]string{}
 	addExamplePlan(t, dir, files)
-	addManagedReference(t, dir, files)
+	pkg := loadTestPackage(t, dir)
+	addManagedReference(t, dir, files, pkg.Func("JobResult"), pkg.Func("QueuedResult"), pkg.Func("Stream"))
 	bin := buildMachineTest(t, dir, src, files)
 	t.Log(requireTest(t, dir, bin, "TestChannelSchedules"))
 }
@@ -76,7 +77,7 @@ func TestFixedChannelReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compareFixedFixture(t, dir, "channelreplay", code)
+	compareFixedFixture(t, dir, "channelreplay", code, fn)
 }
 
 func TestFixedPanic(t *testing.T) {
@@ -100,7 +101,7 @@ func TestFixedPanic(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = append(code, "\nvar setupSSA = "+name+"\n"...)
-			compareFixedFixture(t, dir, "panic", code)
+			compareFixedFixture(t, dir, "panic", code, fn)
 		})
 	}
 }

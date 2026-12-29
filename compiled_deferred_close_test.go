@@ -20,7 +20,7 @@ func TestFixedDeferredClose(t *testing.T) {
 	t.Run("DeferredOnly", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("DeferredOnly"), 4, 5, 2, 2) })
 	t.Run("DeferredHelper", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("DeferredHelper"), 12, 18, 7, 11) })
 	t.Run("DeferredPanic", func(t *testing.T) {
-		compareFixedFixture(t, dir, "closepanic", fixedWithModel(t, pkg.Func("DeferredPanic")))
+		compareFixedFixture(t, dir, "closepanic", fixedWithModel(t, pkg.Func("DeferredPanic")), pkg.Func("DeferredPanic"))
 	})
 	t.Run("Run", func(t *testing.T) {
 		runGoTests(t, dir, "TestCaseDeferredClose", "TestDeferredCloseShared")

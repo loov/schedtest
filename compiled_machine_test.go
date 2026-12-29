@@ -170,21 +170,21 @@ func checkBoundGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, st
 	writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
 	// A group offers one name in the model. Its native replay
 	// label includes the member index, as does the fixed machine.
-	runFixedFixture(t, dir, path, code, true, fn)
+	runFixedFixture(t, dir, path, code, fn)
 }
 
-func compareFixedFixture(t *testing.T, dir, fixture string, code []byte, roots ...*ssa.Function) {
+func compareFixedFixture(t *testing.T, dir, fixture string, code []byte, fn *ssa.Function) {
 	t.Helper()
-	runFixedFixture(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, true, roots...)
+	runFixedFixture(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, fn)
 }
 
 func checkFixedFixture(t *testing.T, dir, fixture string, code []byte) {
 	t.Helper()
-	runFixedFixture(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, false)
+	runFixedFixture(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, nil)
 }
 
 // Compare fixed searches against independently stored managed frames.
-func runFixedFixture(t *testing.T, dir, path string, code []byte, compare bool, roots ...*ssa.Function) {
+func runFixedFixture(t *testing.T, dir, path string, code []byte, ref *ssa.Function) {
 	t.Helper()
 	tests, err := filepath.Abs(path)
 	if err != nil {
@@ -195,13 +195,13 @@ func runFixedFixture(t *testing.T, dir, path string, code []byte, compare bool, 
 		t.Fatal(err)
 	}
 	over := map[string]string{dest: tests}
-	if compare {
-		addManagedReference(t, dir, over, roots...)
+	if ref != nil {
+		addManagedReference(t, dir, over, ref)
 	}
 
 	bin := buildMachineTest(t, dir, code, over)
 	requireTest(t, dir, bin, "TestCompiled")
-	if compare {
+	if ref != nil {
 		requireTest(t, dir, bin, "TestCompare")
 	}
 }
@@ -268,13 +268,10 @@ func TestFixedInitial(t *testing.T) {
 // comparing its own state graph with another instance of itself.
 func addManagedReference(t *testing.T, dir string, files map[string]string, roots ...*ssa.Function) {
 	t.Helper()
-	var pkg *ssa.Package
-	if len(roots) > 0 {
-		pkg = roots[0].Pkg
-	} else {
-		pkg = loadTestPackage(t, dir)
-		roots = setupRoots(pkg)
+	if len(roots) == 0 {
+		t.Fatal("missing managed setup")
 	}
+	pkg := roots[0].Pkg
 	link := testLinker{blocks: make(frameShapes)}
 	c := link.compiler(pkg)
 	for _, fn := range roots {

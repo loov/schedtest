@@ -7,9 +7,9 @@ func TestCompiledDeferPanic(t *testing.T) {
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("DeferPanic")
 	t.Run("inline", func(t *testing.T) {
-		compareFixedFixture(t, dir, "deferpanic", fixedWithModel(t, fn))
+		compareFixedFixture(t, dir, "deferpanic", fixedWithModel(t, fn), fn)
 	})
 	t.Run("frame", func(t *testing.T) {
-		compareFixedFixture(t, dir, "deferpanic", frameCode(t, fn, pkg.Func("deferredExit")))
+		compareFixedFixture(t, dir, "deferpanic", frameCode(t, fn, pkg.Func("deferredExit")), fn)
 	})
 }

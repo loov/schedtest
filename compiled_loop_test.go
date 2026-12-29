@@ -69,7 +69,9 @@ func TestFixedLoopBudget(t *testing.T) {
 	const dir = "internal/ssac/testdata/loops"
 	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"spin", "limitEdge"} {
-		t.Run(name, func(t *testing.T) { compareFixedFixture(t, dir, "loopbudget", fixedWithModel(t, pkg.Func(name))) })
+		t.Run(name, func(t *testing.T) {
+			compareFixedFixture(t, dir, "loopbudget", fixedWithModel(t, pkg.Func(name)), pkg.Func(name))
+		})
 	}
 	t.Run("reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("reset"), 6, 7, 2, 2) })
 	t.Run("captured", func(t *testing.T) {

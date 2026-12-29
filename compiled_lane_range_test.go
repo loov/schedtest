@@ -28,7 +28,7 @@ func TestFixedLaneRange(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fmt.Appendf(fixedWithModel(t, kept[tc.i]), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", tc.states, tc.steps, tc.reduced, tc.edges)
-			runFixedFixture(t, model, path, code, true, kept[tc.i])
+			runFixedFixture(t, model, path, code, kept[tc.i])
 		})
 	}
 
@@ -52,7 +52,7 @@ func TestFixedLaneRange(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "lanes.go")
 		writeTestFile(t, path, append([]byte("package laneobserver\n"), body...))
 		code := append(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=15,37,11,24\nconst dropLiteralSSA=false\n"...)
-		runFixedFixture(t, dir, path, code, true)
+		runFixedFixture(t, dir, path, code, fn)
 	})
 	t.Run("Run", func(t *testing.T) { runGoTests(t, dir, "TestCaseRange") })
 	for _, name := range []string{"VariableShift", "VariableDivisor", "CrossColumn", "LockInScan", "OtherGlobal"} {

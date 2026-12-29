@@ -7,10 +7,10 @@ func TestCompiledRecoverResult(t *testing.T) {
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("RecoverBool")
 	t.Run("inline", func(t *testing.T) {
-		compareFixedFixture(t, dir, "recoverresult", fixedWithModel(t, fn))
+		compareFixedFixture(t, dir, "recoverresult", fixedWithModel(t, fn), fn)
 	})
 	t.Run("frame", func(t *testing.T) {
-		compareFixedFixture(t, dir, "recoverresult", frameCode(t, fn, pkg.Func("reportFault")))
+		compareFixedFixture(t, dir, "recoverresult", frameCode(t, fn, pkg.Func("reportFault")), fn)
 	})
 }
 
