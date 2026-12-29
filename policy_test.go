@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -42,12 +43,18 @@ func TestBound(t *testing.T) {
 // TestTimeBound checks that reaching the time budget marks the search
 // incomplete.
 func TestTimeBound(t *testing.T) {
-	o := Options{TimeLimit: time.Nanosecond}
-	m := twoWriters()
-	m.Check = func(s [2]int) error { time.Sleep(time.Millisecond); return nil }
-	if m.Search(t, o).Complete {
-		t.Fatal("ignored time limit")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		m := twoWriters()
+		m.Check = func(s [2]int) error {
+			if s != [2]int{} {
+				time.Sleep(time.Second)
+			}
+			return nil
+		}
+		if st, err := m.Explore(Options{TimeLimit: time.Second}); err != nil || st.Complete || st.Steps != 1 {
+			t.Fatal(st, err)
+		}
+	})
 }
 
 // TestResumeCheckpoint resumes one run at a time and compares the accumulated
@@ -155,10 +162,14 @@ func TestAuto(t *testing.T) {
 	if !strings.Contains(m.Explain(o), "compact") {
 		t.Fatal(m.Explain(o))
 	}
-	o.TimeLimit = time.Nanosecond
-	if st, err := m.Explore(o); err != nil || st.Complete {
-		t.Fatal(st, err)
-	}
+	o.TimeLimit = time.Second
+	synctest.Test(t, func(t *testing.T) {
+		apply := m.Mutation.Apply
+		m.Mutation.Apply = func(s *tableState, c Choice) { apply(s, c); time.Sleep(time.Second) }
+		if st, err := m.Explore(o); err != nil || st.Complete || st.Steps != 1 {
+			t.Fatal(st, err)
+		}
+	})
 	o.Checkpoint = &Checkpoint{ID: "test"}
 	if strings.Contains(m.Explain(o), "compact") {
 		t.Fatal("checkpoint with compact")
