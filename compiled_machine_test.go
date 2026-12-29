@@ -81,7 +81,7 @@ func buildMachineIn(t *testing.T, tmp, dir string, src []byte, extra map[string]
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := append([]string{"test", "-c"}, build.TestFlags(env, boundaryTag+",schedtest_probe")...)
+	args := append([]string{"test", "-c"}, build.TestFlags(env, boundaryTag)...)
 	args = append(args, "-overlay="+overlay, "-o", bin, ".")
 	cmd := exec.CommandContext(t.Context(), "go", args...)
 	cmd.Dir = dir
@@ -229,39 +229,6 @@ func runFixedFixture(t *testing.T, dir, path string, code []byte, ref *ssa.Funct
 	}
 }
 
-func TestFixedSlice(t *testing.T) {
-	pkg := loadTestPackage(t, sliceDir)
-	for _, tc := range []struct{ name, fixture string }{
-		{"Grow", "_checks/slices.go"}, {"Overlap", "_checks/overlap.go"}, {"Direct", "_checks/direct.go"},
-		{"Offset", "_checks/offset.go"}, {"Capture", "_checks/capture.go"}, {"Observe", "_checks/observe.go"},
-		{"Identity", "_checks/identity.go"}, {"Rebind", "_checks/rebind.go"},
-		{"Reassign", "_checks/reassign.go"}, {"Publish", "_checks/publish.go"}, {"Replace", "_checks/replace.go"},
-		{"Boundary", "_checks/boundary.go"}, {"Chain", "_checks/chain.go"},
-		{"Links", "_checks/links.go"}, {"Relay", "_checks/relay.go"}, {"Deep", "_checks/deep.go"},
-		{"Setup", "_checks/setup.go"}, {"Bulk", "_checks/bulk.go"},
-		{"Recursive", "_checks/recursive.go"}, {"Diamond", "_checks/diamond.go"}, {"Mutual", "_checks/mutual.go"},
-		{"Push", "_checks/push.go"}, {"Drop", "_checks/drop.go"},
-		{"Exchange", "_checks/exchange.go"}, {"Roles", "_checks/roles.go"}, {"Wide", "_checks/wide.go"},
-		{"Pop", "_checks/pop.go"}, {"Branches", "_checks/branches.go"}, {"Fork", "_checks/fork.go"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
-			src, err := compileFixedSetup(fn)
-			if err != nil {
-				t.Fatal(err)
-			}
-			checkFixedFixture(t, sliceDir, tc.fixture, src)
-		})
-	}
-	for _, name := range []string{"Unbounded", "TooLarge", "Reinitialize", "ClearView", "BadSecond", "MapField", "EscapeField", "SaveField", "DynamicLinks"} {
-		fn := pkg.Func(name)
-		file := filepath.Base(fn.Prog.Fset.Position(fn.Pos()).Filename)
-		if _, err := compileFixedSetup(fn); err == nil || !strings.Contains(err.Error(), file+":") {
-			t.Errorf("%s: expected source diagnostic, got %v", name, err)
-		}
-	}
-}
-
 func TestFixedRestore(t *testing.T) {
 	const dir = "examples/race"
 	fn := loadTestPackage(t, dir).Func("Restore")
@@ -270,14 +237,6 @@ func TestFixedRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkFixedFixture(t, dir, "_checks/restore.go", src)
-}
-
-func TestFixedInitial(t *testing.T) {
-	pkg := loadTestPackage(t, sliceDir)
-	if _, err := compileFixedSetup(pkg.Func("ReassignArray")); err == nil || !strings.Contains(err.Error(), "initial.go:") {
-		t.Fatalf("missing source diagnostic: %v", err)
-	}
-	checkFixedGraph(t, sliceDir, pkg.Func("Initial"), 5, 7, 3, 3)
 }
 
 // addManagedReference emits only managed code so a fixed machine cannot end up

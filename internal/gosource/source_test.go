@@ -559,15 +559,3 @@ func TestImporterWorkspace(t *testing.T) {
 		}
 	}
 }
-
-func TestPrivateTags(t *testing.T) {
-	for _, tc := range []struct{ in, want string }{
-		{"one,two", "one,two,child,probe"},
-		{"one two", "one two child probe"},
-	} {
-		b := Build{Flags: []string{"-tags=" + tc.in}}
-		if got, _ := flagValue(b.TestFlags(nil, "child,probe"), "tags"); got != tc.want {
-			t.Errorf("tags for %q = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}

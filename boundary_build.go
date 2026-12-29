@@ -190,6 +190,11 @@ func buildChild(b gosource.Build, dir string, sources sourceVariants) ([]byte, e
 			return nil, err
 		}
 	}
+	for _, src := range ssac.LayoutTests {
+		if err := link.write("", src); err != nil {
+			return nil, err
+		}
+	}
 	out := filepath.Join(dir, "compiled.test")
 	if err := b.TestBinary(meta.Dir, out, filepath.Join(dir, "overlay.json"), boundaryTag, link.files); err != nil {
 		return nil, err

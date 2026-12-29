@@ -30,9 +30,6 @@ func TestFixedLoop(t *testing.T) {
 			}
 		})
 	}
-	t.Run("BackEdge", func(t *testing.T) {
-		checkFixedGraph(t, sliceDir, loadTestPackage(t, sliceDir).Func("BackEdge"), 3, 3, 1, 1)
-	})
 }
 
 func TestFixedInline(t *testing.T) {

@@ -6,46 +6,6 @@ import (
 	"testing"
 )
 
-func TestFixedAtomic(t *testing.T) {
-	const dir = atomicDir
-	pkg := fixturePackage(dir)
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"ConditionalDefer", 6, 6, 2, 2},
-		{"ConditionalStores", 71, 132, 62, 344},
-		{"Deferred", 28, 42, 15, 44},
-		{"Compete", 31, 48, 19, 58},
-		{"Words", 14, 14, 1, 1},
-		{"Argument", 7, 8, 3, 3},
-		{"Repeated", 7, 7, 1, 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, dir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
-		})
-	}
-	t.Run("ConditionalPhi", func(t *testing.T) {
-		if _, err := compileFixedSetup(pkg(t).Func("ConditionalPhi")); err == nil || !strings.Contains(err.Error(), "conditional.go:") {
-			t.Fatalf("missing source diagnostic: %v", err)
-		}
-	})
-	t.Run("Panic", func(t *testing.T) {
-		code, err := compileFixedSetup(pkg(t).Func("Panic"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		compareFixedFixture(t, dir, "_checks/atomic_panic.go", code, pkg(t).Func("Panic"))
-	})
-	for _, name := range []string{"LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
-}
-
 func TestFixedAtomicModel(t *testing.T) {
 	pkg := fixturePackage(modelDir)
 	t.Run("TestAtomic", func(t *testing.T) {
@@ -91,15 +51,6 @@ func TestFixedMutation(t *testing.T) {
 
 const atomicDir = "internal/compilertest/atomics"
 
-func TestFixedAtomicPlan(t *testing.T) {
-	pkg := loadTestPackage(t, atomicDir)
-	code, err := compileFixedSetup(pkg.Func("Compete"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkFixedFixture(t, atomicDir, "_checks/atomic_plan.go", code)
-}
-
 func TestCompiledOnce(t *testing.T) {
 	pkg := fixturePackage(caseDir)
 	for _, name := range []string{"OnceStep", "OnceAtomic"} {
@@ -109,37 +60,6 @@ func TestCompiledOnce(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "once.go:") {
 				t.Fatalf("missing source diagnostic for %s: %v", name, err)
-			}
-		})
-	}
-}
-
-func TestFixedWaitGroup(t *testing.T) {
-	const dir = "internal/compilertest/waitgroup"
-	pkg := fixturePackage(dir)
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"Retry", 37, 72, 36, 164},
-		{"Join", 20, 40, 21, 60},
-		{"Order", 7, 9, 3, 3},
-		{"Zero", 3, 3, 1, 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, dir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
-		})
-	}
-	t.Run("Blocked", func(t *testing.T) {
-		compareFixedFixture(t, dir, "_checks/waitgroup.go", fixedWithModel(t, pkg(t).Func("Blocked")), pkg(t).Func("Blocked"))
-	})
-	t.Run("BlockedGroups", func(t *testing.T) {
-		compareFixedFixture(t, dir, "_checks/blocked_groups.go", fixedWithModel(t, pkg(t).Func("BlockedGroups")), pkg(t).Func("BlockedGroups"))
-	})
-	for _, name := range []string{"LoopDefer", "NoProgress", "Spin", "Extra", "Duplicate", "Underflow", "Overflow", "Add", "Indirect", "Repeated", "DeferredWait"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}

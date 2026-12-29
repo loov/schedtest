@@ -9,3 +9,6 @@ var Inspect func(fn *ssa.Function, shared bool, prefix string, rejected error) S
 
 // FixturePrefix reserves stable names for layouts inspected by Go tests.
 var FixturePrefix func(fn *ssa.Function, shared bool) string
+
+// LayoutTests are test files that depend on the linked declarations.
+var LayoutTests []Source

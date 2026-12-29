@@ -6,6 +6,58 @@ import (
 	st "github.com/loov/schedtest"
 )
 
+func TestLayoutPanic(t *testing.T) {
+	f := fixed_Panic_machineSSA()
+	for v := range 3 {
+		b := f.Initial
+		for i, label := range []string{"actor", "n", "atomic.StoreInt64", "atomic.StoreInt64"} {
+			got, k := f.Offer(b, 0)
+			c := st.Choice{Label: label}
+			if i == 1 {
+				c.Variant = v
+			}
+			if got != label || k <= c.Variant || f.Check(b) != nil {
+				t.Fatal(v, i, got, k, b)
+			}
+			if i == 3 && b.W0 != 4 {
+				t.Fatal("inner defer", b)
+			}
+			b = f.Resume(b, c)
+		}
+		if f.Check(b) == nil || b.W0 != int64(v) {
+			t.Fatal("outer defer", v, b)
+		}
+	}
+}
+
+func TestComparePanic(t *testing.T) {
+	f := fixed_Panic_machineSSA()
+	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
+		m, err := st.ManagedFixture(cfg, Panic)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for v := range 3 {
+			a, b := m.Initial, f.Initial
+			for i := range 4 {
+				label, n := m.Offer(a, 0)
+				got, k := f.Offer(b, 0)
+				if label != got || n != k || n == 0 {
+					t.Fatal(v, i, label, n, got, k)
+				}
+				c := st.Choice{Label: label}
+				if i == 1 {
+					c.Variant = v
+				}
+				a, b = m.Resume(a, c), f.Resume(b, c)
+				if m.Check(a) != f.Check(b) {
+					t.Fatal(v, i, m.Check(a), f.Check(b))
+				}
+			}
+		}
+	}
+}
+
 // Both actors read the old count before attempting a compare-and-swap.
 // Only a successful writer gets a final store to the flag.
 type referenceState struct {
@@ -69,8 +121,8 @@ func referenceMachine() st.Machine[referenceState] {
 	}
 }
 
-func checkCompiled(t *testing.T) {
-	p, f := referenceMachine(), machineSSA()
+func TestLayoutCompete(t *testing.T) {
+	p, f := referenceMachine(), fixed_Compete_machineSSA()
 	if p.Actors != f.Actors {
 		t.Fatal(p.Actors, f.Actors)
 	}
@@ -84,11 +136,11 @@ func checkCompiled(t *testing.T) {
 			t.Fatal(opts, a, b, err)
 		}
 	}
-	forward := map[referenceState]worldSSA{}
-	reverse := map[worldSSA]referenceState{}
+	forward := map[referenceState]fixed_Compete_worldSSA{}
+	reverse := map[fixed_Compete_worldSSA]referenceState{}
 	steps := 0
-	var walk func(referenceState, worldSSA)
-	walk = func(a referenceState, b worldSSA) {
+	var walk func(referenceState, fixed_Compete_worldSSA)
+	walk = func(a referenceState, b fixed_Compete_worldSSA) {
 		if prev, ok := forward[a]; ok {
 			if prev != b {
 				t.Fatal("lost merge", a, prev, b)

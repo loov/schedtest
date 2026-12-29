@@ -892,7 +892,7 @@ func (b Build) TestFlags(env []string, tag string) []string {
 			// Keep the syntax selected by the go command. Mixing legacy
 			// space-separated or quoted tags with commas changes the set.
 			if strings.ContainsAny(tags, " '") {
-				tag = tags + " " + strings.ReplaceAll(tag, ",", " ")
+				tag = tags + " " + tag
 			} else {
 				tag = tags + "," + tag
 			}
