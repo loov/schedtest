@@ -6,6 +6,8 @@ import (
 	"math/bits"
 	"reflect"
 	"slices"
+
+	"github.com/loov/schedtest/internal/search/visited"
 )
 
 // Mutation describes a generated reversible transition for Options.Compact.
@@ -62,7 +64,7 @@ type Journal struct {
 	ids       []uint32
 	hash      uint64
 	undo      []change
-	seen      visited
+	seen      visited.Rows
 	comparing bool // running the reference after a successful compact operation
 }
 
@@ -180,7 +182,7 @@ func (x *traversal[S]) canonicalKey(s *S, j *Journal) bool {
 	for i := range j.parts {
 		j.update(i)
 	}
-	known := j.seen.known(j.hash, j.ids)
+	known := j.seen.Known(j.hash, j.ids)
 	j.rollback(mark, hash)
 	return known
 }
@@ -232,14 +234,14 @@ func (x *traversal[S]) compact() (err error) {
 	}
 	scratch := x.machine.execution.scratch()
 	if scratch != nil {
-		j.seen = scratch.takeCompact()
+		j.seen = scratch.TakeCompact()
 	}
-	j.seen.reserve(x.opts.ExpectedStates, len(j.ids))
+	j.seen.Reserve(x.opts.ExpectedStates, len(j.ids))
 	defer func() {
-		x.stats.States = j.seen.count
+		x.stats.States = j.seen.Count()
 		if scratch != nil {
-			scratch.putCompact(j.seen)
-			j.seen = visited{}
+			scratch.PutCompact(j.seen)
+			j.seen = visited.Rows{}
 		}
 	}()
 	x.stats.Complete, err = x.mutate(&state, &j, &views)
@@ -343,7 +345,7 @@ func (x *traversal[S]) mutate(s *S, j *Journal, views *Observers[S]) (bool, erro
 			if x.opts.Symmetry {
 				known = x.canonicalKey(s, j)
 			} else {
-				known = j.seen.known(j.hash, j.ids)
+				known = j.seen.Known(j.hash, j.ids)
 			}
 			if known {
 				x.finish()

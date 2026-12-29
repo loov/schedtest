@@ -18,6 +18,14 @@ type pool struct {
 	callback callbackKind
 }
 
+// Serial traversals can use ordinary loads and stores for visited IDs.
+func (p *pool) visitLock() *sync.Mutex {
+	if p == nil {
+		return nil
+	}
+	return &p.visited
+}
+
 // parallel runs the root worker and waits for every delegated branch to
 // finish.
 func (x *traversal[S]) parallel() error {

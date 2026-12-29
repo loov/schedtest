@@ -500,3 +500,16 @@ func TestCompactReferencePanic(t *testing.T) {
 		})
 	}
 }
+
+// TestDictionaryIDs checks that interning a value again returns its original
+// ID.
+func TestDictionaryIDs(t *testing.T) {
+	var d dictionary[int]
+	for i := range 100 {
+		for j := range i + 1 {
+			if id := d.intern(j); int(id) != j || d.values[id] != j {
+				t.Fatal(i, j, id)
+			}
+		}
+	}
+}

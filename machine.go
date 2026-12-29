@@ -4,13 +4,14 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"hash/maphash"
 	"math/bits"
 	"reflect"
 	"runtime"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/loov/schedtest/internal/search/visited"
 )
 
 // ErrStorageLimit means the machine exceeded Options.MaxBytes.
@@ -172,10 +173,9 @@ type traversal[S comparable] struct {
 	machine      Machine[S]
 	opts         Options
 	stats        Stats
-	seen         map[S]struct{}
-	copies       *snapshotTable[S]
-	progressSeen map[S]int // Tarjan positions in place of seen for a serial progress walk
-	ids          stateIDs
+	copies       visited.Copies[S]
+	progressSeen map[S]int // Tarjan positions in place of copies for a serial progress walk
+	ids          visited.IDs
 	sleeps       map[S]uint64
 	// sleepIDs replaces sleeps, indexed by state ID, with ids marking
 	// the states seen.
@@ -325,22 +325,21 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	// and compact search keep their own records.
 	switch {
 	case (opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder) && m.stateID != nil && opts.Workers <= 1:
-		x.ids.pages = make(map[uint32]*idPage)
+		x.ids = visited.NewIDs()
 		x.sleepIDs = []uint64{}
 	case opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder:
 		x.sleeps = make(map[Snapshot]uint64, opts.ExpectedStates)
 	case opts.Schedule != "" || opts.Reduction == ReductionDPOR || opts.policy() || opts.Compact || m.seenOnResume != nil:
 	case m.stateID != nil && !opts.Exhaustive:
-		x.ids.pages = make(map[uint32]*idPage)
+		x.ids = visited.NewIDs()
 	case m.Eventually != nil && opts.Workers <= 1:
 		x.progressSeen = make(map[Snapshot]int, opts.ExpectedStates)
 	default:
 		if scratch := m.execution.scratch(); scratch != nil && opts.Workers <= 1 {
-			x.copies = scratch.takeCopies(opts.ExpectedStates)
-			defer scratch.putCopies(&x)
-		}
-		if x.copies == nil {
-			x.seen = make(map[Snapshot]struct{}, opts.ExpectedStates)
+			x.copies = scratch.TakeCopies(opts.ExpectedStates)
+			defer scratch.PutCopies(&x.copies)
+		} else {
+			x.copies = visited.NewCopies[Snapshot](opts.ExpectedStates)
 		}
 	}
 	if opts.Graph != nil {
@@ -451,10 +450,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	}); exit != nil {
 		err = exit
 	}
-	x.stats.States += len(x.seen) + len(x.sleeps)
-	if x.copies != nil {
-		x.stats.States += x.copies.count()
-	}
+	x.stats.States += x.copies.Count() + len(x.sleeps)
 	if err == nil && len(m.Responses) > 0 && x.stats.Complete {
 		x.counted = true
 		if exit := original.isolated(func() { err = x.responses() }); exit != nil {
@@ -1092,15 +1088,15 @@ func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
 		if int(id) >= len(x.sleepIDs) {
 			x.sleepIDs = append(x.sleepIDs, make([]uint64, int(id)+1-len(x.sleepIDs))...)
 		}
-		if x.ids.mark(id, nil) {
+		if x.ids.Mark(id, nil) {
 			return x.revisit(&x.sleepIDs[id], child)
 		}
 		x.stats.States++
 		x.sleepIDs[id] = child
 		return child, false
 	}
-	if x.ids.pages != nil {
-		known := x.ids.mark(x.machine.stateID(key), x.pool)
+	if x.ids.Enabled() {
+		known := x.ids.Mark(x.machine.stateID(key), x.pool.visitLock())
 		if !known {
 			x.stats.States++
 		}
@@ -1134,19 +1130,7 @@ func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
 		x.stats.States++
 		return 0, false
 	}
-	if x.copies != nil {
-		if known, fits := x.copies.claim(maphash.Comparable(seed, key), key); fits {
-			return 0, known && !x.opts.Exhaustive
-		}
-		if x.seen == nil {
-			x.seen = make(map[S]struct{})
-		}
-	}
-	_, known := x.seen[key]
-	if !known {
-		x.seen[key] = struct{}{}
-	}
-	return 0, known && !x.opts.Exhaustive
+	return 0, x.copies.Known(&key) && !x.opts.Exhaustive
 }
 
 // revisit handles a state seen before with sleep set *prior. An earlier

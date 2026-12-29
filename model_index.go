@@ -1,6 +1,10 @@
 package schedtest
 
-import "bytes"
+import (
+	"bytes"
+
+	"github.com/loov/schedtest/internal/search/visited"
+)
 
 // snapshotIndex assigns consecutive IDs to distinct snapshot keys.
 // Slots hold only a fingerprint and an ID. A match always checks the
@@ -11,10 +15,7 @@ type snapshotIndex struct {
 	count  int
 }
 
-type snapshotSlot struct {
-	hash uint32 // zero marks an empty slot
-	id   ModelState
-}
+type snapshotSlot = visited.Slot[ModelState]
 
 // Bound the amount of key data copied when an append needs more space.
 const snapshotChunk = 256
@@ -46,11 +47,11 @@ func (t *snapshotIndex) intern(key []byte, hash uint32) (ModelState, bool) {
 		t.slots = make([]snapshotSlot, 16)
 	}
 	slot := t.find(key, hash)
-	if slot.hash != 0 {
-		return slot.id, false
+	if slot.Hash != 0 {
+		return slot.ID, false
 	}
 	if t.count >= len(t.slots)/4*3 {
-		t.slots = growSnapshotSlots(t.slots)
+		t.slots = visited.GrowSlots(t.slots)
 		slot = t.find(key, hash)
 	}
 	id := stateID(t.count)
@@ -64,7 +65,7 @@ func (t *snapshotIndex) intern(key []byte, hash uint32) (ModelState, bool) {
 	c := t.chunks[id/snapshotChunk]
 	c.data = append(c.data, key...)
 	c.ends[i+1] = len(c.data)
-	*slot = snapshotSlot{hash, id}
+	*slot = snapshotSlot{Hash: hash, ID: id}
 	t.count++
 	return id, true
 }
@@ -74,26 +75,8 @@ func (t *snapshotIndex) find(key []byte, hash uint32) *snapshotSlot {
 	mask := len(slots) - 1
 	for i := int(hash) & mask; ; i = (i + 1) & mask {
 		slot := &slots[i]
-		if slot.hash == 0 || slot.hash == hash && bytes.Equal(t.key(slot.id), key) {
+		if slot.Hash == 0 || slot.Hash == hash && bytes.Equal(t.key(slot.ID), key) {
 			return slot
 		}
 	}
-}
-
-// Grow the probe table without copying the keys. Both encoded model
-// states and typed snapshots keep their keys in separate pages.
-func growSnapshotSlots(old []snapshotSlot) []snapshotSlot {
-	slots := make([]snapshotSlot, 2*len(old))
-	mask := len(slots) - 1
-	for _, slot := range old {
-		if slot.hash == 0 {
-			continue
-		}
-		i := int(slot.hash) & mask
-		for slots[i].hash != 0 {
-			i = (i + 1) & mask
-		}
-		slots[i] = slot
-	}
-	return slots
 }

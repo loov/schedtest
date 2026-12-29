@@ -5,29 +5,31 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/loov/schedtest/internal/search/visited"
 )
 
 // TestWorkerClaims checks that workers with separate page caches publish
 // shared pages under the lock and claim each ID exactly once.
 func TestWorkerClaims(t *testing.T) {
 	Check(t, func(s *Scenario) {
-		workers := new(pool)
-		pages := make(map[uint32]*idPage)
+		var mu sync.Mutex
+		shared := visited.NewIDs()
 		var claims atomic.Int32
 		var done sync.WaitGroup
 		done.Add(2)
 		s.Group("worker", 2, func(*Actor) {
 			defer done.Done()
-			ids := stateIDs{pages: pages}
+			ids := shared
 			for _, id := range []uint32{1, 4097, 1} {
-				if !ids.mark(id, workers) {
+				if !ids.Mark(id, &mu) {
 					claims.Add(1)
 				}
 			}
 		})
 		s.Go("join", func(*Actor) {
 			done.Wait()
-			if claims.Load() != 2 || len(pages) != 2 {
+			if claims.Load() != 2 || !shared.Mark(1, &mu) || !shared.Mark(4097, &mu) {
 				panic("inconsistent page claims")
 			}
 		})

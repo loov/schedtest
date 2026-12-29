@@ -6,14 +6,16 @@ import (
 	"hash/maphash"
 	"reflect"
 	"sync"
+
+	"github.com/loov/schedtest/internal/search/visited"
 )
 
 // Go stores map keys larger than 128 bytes indirectly. A second copy
 // of every such snapshot costs one allocation per visited state.
 func snapshotIDs[S comparable](initial S, mode ModelMode) (func(ModelState) S, func(S) ModelState, func() int64) {
 	size := int64(reflect.TypeFor[S]().Size())
-	if mode == ModelOptimized && size > maxInlineKey {
-		table := &wideSnapshots[S]{pages: newSnapshotPages[S]()}
+	if mode == ModelOptimized && size > visited.MaxInlineKey {
+		table := &wideSnapshots[S]{pages: visited.NewPages[S]()}
 		table.save(initial)
 		return table.load, table.save, table.storage
 	}
@@ -57,29 +59,29 @@ func snapshotIDs[S comparable](initial S, mode ModelMode) (func(ModelState) S, f
 
 type wideSnapshots[S comparable] struct {
 	mu    sync.Mutex
-	pages *snapshotPages[S]
+	pages *visited.Pages[S]
 }
 
 func (t *wideSnapshots[S]) storage() int64 {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	// Count one copy of each key and its occupied index slot.
-	return int64(t.pages.count) * (int64(reflect.TypeFor[S]().Size()) + int64(reflect.TypeFor[snapshotSlot]().Size()))
+	return int64(t.pages.Count()) * (int64(reflect.TypeFor[S]().Size()) + int64(reflect.TypeFor[snapshotSlot]().Size()))
 }
 
 func (t *wideSnapshots[S]) load(id ModelState) S {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return *t.pages.at(id)
+	return *t.pages.At(uint32(id))
 }
 
 func (t *wideSnapshots[S]) save(s S) ModelState {
 	h := maphash.Comparable(seed, s)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	id, _, ok := t.pages.claim(uint32(h), s)
+	id, _, ok := t.pages.Claim(uint32(h), s)
 	if !ok {
 		panic(limitation("compiled state ID limit exceeded"))
 	}
-	return id
+	return ModelState(id)
 }

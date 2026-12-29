@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/search/visited"
 )
 
 // TestProgress distinguishes a cycle that starves a runnable actor from one
@@ -318,7 +320,7 @@ func TestProgressBudget(t *testing.T) {
 		Resume:     func(s int, c Choice) int { return min(s+1, 3) },
 		Eventually: func(s int) bool { return false },
 	}
-	x := traversal[int]{machine: m, opts: Options{MaxRuns: 1, MaxSteps: 10}, stats: Stats{Runs: 1}, seen: map[int]struct{}{}}
+	x := traversal[int]{machine: m, opts: Options{MaxRuns: 1, MaxSteps: 10}, stats: Stats{Runs: 1}, copies: visited.NewCopies[int](0)}
 	err := x.progress(false)
 	if _, isPanic := errors.AsType[*panicFailure](err); err == nil || isPanic || x.stats.Complete {
 		t.Fatal(err)

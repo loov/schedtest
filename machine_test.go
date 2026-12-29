@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/search/visited"
 )
 
 // TestMachineLimits checks run limits, failure paths and termination on a
@@ -134,13 +136,13 @@ func TestClaimSeenOnResume(t *testing.T) {
 		stateID:      func(d int) uint32 { return uint32(d) },
 		seenOnResume: func(int) bool { return false },
 	}
-	x := traversal[int]{machine: m, seen: make(map[int]struct{})}
+	x := traversal[int]{machine: m, copies: visited.NewCopies[int](0)}
 	for range 2 {
 		if _, known := x.claim(1, 0); known {
 			t.Fatal("pruned a new state by its depth")
 		}
 	}
-	x = traversal[int]{machine: m, ids: stateIDs{pages: make(map[uint32]*idPage)}}
+	x = traversal[int]{machine: m, ids: visited.NewIDs()}
 	for range 2 {
 		if _, known := x.claim(1, 0); known {
 			t.Fatal("pruned a new state by its depth ID")

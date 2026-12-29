@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/search/visited"
 )
 
 const compiledChild = false
@@ -22,10 +23,10 @@ func (ModelConfig) checkScenario(t testing.TB, _ any, _ *compiledCase, _ Options
 
 // Only a compiled child needs to adapt a typed machine to ModelState.
 type compiledExecution[S comparable] struct {
-	workspace *searchScratch[S]
+	workspace *visited.Scratch[S]
 }
 
-func (e *compiledExecution[S]) scratch() *searchScratch[S] { return e.workspace }
+func (e *compiledExecution[S]) scratch() *visited.Scratch[S] { return e.workspace }
 
 func (*compiledExecution[S]) scheduling() command.Scheduling { return command.Machine }
 

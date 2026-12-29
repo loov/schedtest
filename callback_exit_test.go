@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/loov/schedtest/internal/search/visited"
 )
 
 // chainMachine takes six steps with one actor, so a second worker runs
@@ -397,7 +399,7 @@ func TestCallbackPanicReport(t *testing.T) {
 // TestCallbackExitSlot checks that a worker returns its slot and counts when
 // a callback ends its goroutine.
 func TestCallbackExitSlot(t *testing.T) {
-	x := traversal[int]{machine: chainMachine(), opts: Options{Workers: 3, MaxSteps: 10}, seen: map[int]struct{}{}}
+	x := traversal[int]{machine: chainMachine(), opts: Options{Workers: 3, MaxSteps: 10}, copies: visited.NewCopies[int](0)}
 	var slots chan *traversal[int]
 	x.machine.Check = func(s int) error {
 		if s == 1 {

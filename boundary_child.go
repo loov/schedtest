@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/search/visited"
 )
 
 // The private build tag exposes bindings only to generated test files.
@@ -366,7 +367,7 @@ func NewModelPanic(text, typ string) ModelPanic { return modelPanic{Fault(text),
 type compiledExecution[S comparable] = *executionData[S]
 
 type executionData[S comparable] struct {
-	workspace        *searchScratch[S]
+	workspace        *visited.Scratch[S]
 	steps            command.Scheduling
 	mode             ModelMode
 	typed            searchMethods
@@ -376,7 +377,7 @@ type executionData[S comparable] struct {
 	bindings         compiledScript[S]
 }
 
-func (e *executionData[S]) scratch() *searchScratch[S] {
+func (e *executionData[S]) scratch() *visited.Scratch[S] {
 	if e == nil {
 		return nil
 	}
@@ -419,7 +420,7 @@ func (m *Machine[S]) editExecution() *executionData[S] {
 func BindLabels[S comparable](m *Machine[S], labels []string) {
 	e := m.editExecution()
 	e.bindings.labels = labels
-	e.workspace = new(searchScratch[S])
+	e.workspace = new(visited.Scratch[S])
 }
 
 // BindChoices associates each suspended ChooseNamed with its options.

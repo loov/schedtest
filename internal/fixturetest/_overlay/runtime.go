@@ -1,23 +1,13 @@
 package schedtest
 
-import "unsafe"
-
 // WorkspaceCapacity reports idle backing capacity for one search layout.
 // This is separate from allocated bytes per search and live model data.
 func WorkspaceCapacity[S comparable](m Machine[S], compact bool) int {
-	c := m.execution.scratch()
-	if c == nil {
-		return 0
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	held := m.execution.scratch().Retained()
 	if compact {
-		return cap(c.compact.slots)*int(unsafe.Sizeof(int(0))) + cap(c.compact.rows)*4
+		return held.CompactBytes
 	}
-	if c.copies == nil {
-		return 0
-	}
-	return cap(c.copies.slots)*4 + cap(c.copies.keys)*int(unsafe.Sizeof(m.Initial))
+	return held.CopyBytes
 }
 
 func RejectedSwap(err error) int {

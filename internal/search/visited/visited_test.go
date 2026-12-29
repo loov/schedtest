@@ -1,4 +1,4 @@
-package schedtest
+package visited
 
 import "testing"
 
@@ -6,25 +6,25 @@ import "testing"
 // boundary and checks full state equality.
 func TestVisitedCollisions(t *testing.T) {
 	for _, hint := range []int{0, 5, 500} {
-		var v visited
-		v.reserve(hint, 3)
+		var v Rows
+		v.Reserve(hint, 3)
 		ids := []uint32{0, 42, 0}
 		for i := range 500 {
 			ids[0] = uint32(i)
 			// Start at the end of the table and wrap around. All
 			// rows deliberately share the same hash.
-			if v.known(^uint64(0), ids) || !v.known(^uint64(0), ids) {
+			if v.Known(^uint64(0), ids) || !v.Known(^uint64(0), ids) {
 				t.Fatal(hint, i)
 			}
 		}
 		for i := range 500 {
 			ids[0] = uint32(i)
-			if !v.known(^uint64(0), ids) {
+			if !v.Known(^uint64(0), ids) {
 				t.Fatal("lost row after resize", hint, i)
 			}
 		}
-		if v.count != 500 {
-			t.Fatal(v.count)
+		if v.Count() != 500 {
+			t.Fatal(v.Count())
 		}
 	}
 }
@@ -32,23 +32,10 @@ func TestVisitedCollisions(t *testing.T) {
 // TestVisitedEmptyState checks that an empty key occupies one entry across
 // repeated visits.
 func TestVisitedEmptyState(t *testing.T) {
-	var v visited
-	v.reserve(0, 0)
-	if v.known(0, nil) || !v.known(0, nil) || v.count != 1 {
+	var v Rows
+	v.Reserve(0, 0)
+	if v.Known(0, nil) || !v.Known(0, nil) || v.Count() != 1 {
 		t.Fatal(v)
-	}
-}
-
-// TestDictionaryIDs checks that interning a value again returns its original
-// ID.
-func TestDictionaryIDs(t *testing.T) {
-	var d dictionary[int]
-	for i := range 100 {
-		for j := range i + 1 {
-			if id := d.intern(j); int(id) != j || d.values[id] != j {
-				t.Fatal(i, j, id)
-			}
-		}
 	}
 }
 
@@ -65,17 +52,17 @@ func TestVisitedWidth(t *testing.T) {
 		{"unreserved", false, []uint32{1, 2}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var v visited
+			var v Rows
 			if tc.reserve {
-				v.reserve(0, 2)
-				v.known(0, []uint32{1, 2})
+				v.Reserve(0, 2)
+				v.Known(0, []uint32{1, 2})
 			}
 			defer func() {
 				if recover() == nil {
 					t.Fatal("accepted a row of the wrong width")
 				}
 			}()
-			v.known(0, tc.ids)
+			v.Known(0, tc.ids)
 		})
 	}
 }
@@ -83,41 +70,41 @@ func TestVisitedWidth(t *testing.T) {
 // Returning a table must preserve its capacity but none of its keys.
 // Rebinding a machine can change both the width and the initial hint.
 func TestVisitedReuse(t *testing.T) {
-	var scratch searchScratch[int]
+	var scratch Scratch[int]
 	for _, width := range []int{2, 0, 3, 1} {
-		v := scratch.takeCompact()
-		v.reserve(0, width)
+		v := scratch.TakeCompact()
+		v.Reserve(0, width)
 		ids := make([]uint32, width)
 		for i := range 50 {
 			if width > 0 {
 				ids[width-1] = uint32(i)
 			}
-			if v.known(15, ids) != (width == 0 && i > 0) || !v.known(15, ids) {
+			if v.Known(15, ids) != (width == 0 && i > 0) || !v.Known(15, ids) {
 				t.Fatalf("width %d, row %d", width, i)
 			}
 		}
-		scratch.putCompact(v)
-		next := scratch.takeCompact()
-		next.reserve(0, width)
+		scratch.PutCompact(v)
+		next := scratch.TakeCompact()
+		next.Reserve(0, width)
 		if &next.slots[0] != &v.slots[0] || &next.rows[:1][0] != &v.rows[0] {
 			t.Fatal("lost table capacity")
 		}
-		if next.count != 0 || next.known(15, ids) {
+		if next.Count() != 0 || next.Known(15, ids) {
 			t.Fatal("reused a previous key")
 		}
-		scratch.putCompact(next)
+		scratch.PutCompact(next)
 	}
-	v := scratch.takeCompact()
-	v.reserve(1<<15, 8)
-	scratch.putCompact(v)
-	if got := scratch.takeCompact(); got.rows != nil || got.slots != nil {
+	v := scratch.TakeCompact()
+	v.Reserve(1<<15, 8)
+	scratch.PutCompact(v)
+	if got := scratch.TakeCompact(); got.rows != nil || got.slots != nil {
 		t.Fatal("kept oversized table")
 	}
 }
 
 func TestSnapshotTableCollisions(t *testing.T) {
-	var scratch searchScratch[string]
-	table := scratch.takeCopies(3)
+	var scratch Scratch[string]
+	table := scratch.takeTable(3)
 	check := func(key string, known, fits bool) {
 		t.Helper()
 		// All rows start at the last slot and wrap to the first.
@@ -132,8 +119,8 @@ func TestSnapshotTableCollisions(t *testing.T) {
 	for _, key := range []string{"a", "b", "c"} {
 		check(key, true, true)
 	}
-	scratch.putCopies(&traversal[string]{copies: table})
-	if got := scratch.takeCopies(0); got != table {
+	scratch.PutCopies(&Copies[string]{table: table})
+	if got := scratch.takeTable(0); got != table {
 		t.Fatal("lost table")
 	}
 	for _, key := range table.keys[:cap(table.keys)] {
@@ -142,7 +129,7 @@ func TestSnapshotTableCollisions(t *testing.T) {
 		}
 	}
 	check("a", false, true)
-	if scratch.takeCopies(maxScratchBytes) != nil {
+	if scratch.takeTable(maxScratchBytes) != nil {
 		t.Fatal("allocated oversized table")
 	}
 }
@@ -152,37 +139,37 @@ func TestSnapshotTableCollisions(t *testing.T) {
 // and verify both directions of the mapping after growth.
 func TestWideSnapshotCollisions(t *testing.T) {
 	type state [24]uint64
-	table := newSnapshotPages[state]()
+	table := NewPages[state]()
 	table.pageSize = 3
 	hashes := [...]uint32{^uint32(0), 0, 1}
 	for i := range 500 {
 		key := state{23: uint64(i)}
-		id, known, fits := table.claim(hashes[i%3], key)
-		if id != ModelState(i) || known || !fits {
+		id, known, fits := table.Claim(hashes[i%3], key)
+		if id != uint32(i) || known || !fits {
 			t.Fatal(i, id, known, fits)
 		}
 	}
 	for i := 499; i >= 0; i-- {
 		key := state{23: uint64(i)}
-		id, known, fits := table.claim(hashes[i%3], key)
-		if id != ModelState(i) || !known || !fits || *table.at(id) != key {
+		id, known, fits := table.Claim(hashes[i%3], key)
+		if id != uint32(i) || !known || !fits || *table.At(id) != key {
 			t.Fatal(i, id, known, fits)
 		}
 	}
-	if table.count != 500 {
-		t.Fatal(table.count)
+	if table.Count() != 500 {
+		t.Fatal(table.Count())
 	}
 }
 
 func TestWideSnapshotPages(t *testing.T) {
-	var small searchScratch[[128]byte]
-	if small.takeCopies(0) != nil {
+	var small Scratch[[128]byte]
+	if small.takeTable(0) != nil {
 		t.Fatal("inline key allocated a table")
 	}
 	type state [129]byte
-	var wide searchScratch[state]
+	var wide Scratch[state]
 	for _, hint := range []int{0, maxScratchBytes} {
-		table := wide.takeCopies(hint)
+		table := wide.takeTable(hint)
 		if table == nil || table.pages == nil {
 			t.Fatal("missing pages", hint)
 		}
@@ -199,21 +186,47 @@ func TestWideSnapshotPages(t *testing.T) {
 		if table.count() != 250 {
 			t.Fatal(table.count())
 		}
-		wide.putCopies(&traversal[state]{copies: table})
+		wide.PutCopies(&Copies[state]{table: table})
 		if wide.copies != nil || wide.previous != 250 {
 			t.Fatal("retained pages", hint)
 		}
 	}
 	// A key larger than the page budget still gets its own slot.
-	var large searchScratch[[16385]byte]
-	table := large.takeCopies(0)
+	var large Scratch[[16385]byte]
+	table := large.takeTable(0)
 	for i := range 3 {
 		key := [16385]byte{16384: byte(i)}
 		if known, fits := table.claim(0, key); known || !fits {
 			t.Fatal(i)
 		}
-		if *table.pages.at(ModelState(i)) != key {
+		if *table.pages.At(uint32(i)) != key {
 			t.Fatal("changed key", i)
+		}
+	}
+}
+
+// A small reservation can split one search between the table and a map.
+// Neither store may retain a caller's mutable key or leak into the next run.
+func TestCopiesOverflow(t *testing.T) {
+	type key [256]byte
+	var scratch Scratch[key]
+	for run, hint := range []int{2, 0} {
+		copies := scratch.TakeCopies(hint)
+		var k key
+		for pass := range 2 {
+			for i := range 5 {
+				k[255] = byte(i)
+				if copies.Known(&k) != (pass > 0) {
+					t.Fatalf("hint %d, pass %d, key %d", hint, pass, i)
+				}
+			}
+			if copies.Count() != 5 {
+				t.Fatalf("hint %d, pass %d, count %d", hint, pass, copies.Count())
+			}
+		}
+		scratch.PutCopies(&copies)
+		if held := scratch.Retained(); held.Previous != 5 || held.Keys != []int{2, 5}[run] {
+			t.Fatalf("hint %d retained %+v", hint, held)
 		}
 	}
 }

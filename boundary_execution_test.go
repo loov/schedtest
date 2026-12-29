@@ -67,7 +67,7 @@ func TestCompiledJournalReuse(t *testing.T) {
 	opts := Options{Compact: true, Audit: true}
 	search(t, m, opts)
 	cache := m.execution.scratch()
-	if len(cache.compact.slots) == 0 {
+	if cache.Retained().CompactBytes == 0 {
 		t.Fatal("missing compact workspace")
 	}
 	partial, err := m.Explore(Options{Compact: true, MaxRuns: 1})
@@ -137,21 +137,21 @@ func TestCompiledCopyReuse(t *testing.T) {
 		}
 		check(t, fresh, Options{Exhaustive: exhaustive}, expected)
 		scratch := fresh.execution.scratch()
-		if scratch.previous != want.States || scratch.copies != nil {
-			t.Fatal("unexpected first-search workspace", scratch.previous)
+		if held := scratch.Retained(); held.Previous != want.States || held.CopyBytes != 0 {
+			t.Fatal("unexpected first-search workspace", held)
 		}
 		check(t, fresh, Options{}, want)
-		if scratch.copies == nil || cap(scratch.copies.keys) != want.States {
+		if scratch.Retained().Keys != want.States {
 			t.Fatal("did not reuse the previous state count")
 		}
 	}
 	check(t, m, Options{ExpectedStates: 3}, want)
 	cache := m.execution.scratch()
-	if cache.copies == nil || cap(cache.copies.keys) != 3 || cache.previous != 6 {
+	if held := cache.Retained(); held.Keys != 3 || held.Previous != 6 {
 		t.Fatal("did not use both the table and overflow map")
 	}
 	check(t, m, Options{}, want)
-	if cap(cache.copies.keys) != 6 {
+	if cache.Retained().Keys != 6 {
 		t.Fatal("did not resize the table")
 	}
 	check(t, m, Options{Exhaustive: true}, all)
