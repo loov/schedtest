@@ -482,14 +482,16 @@ when fine-grained scheduling is disabled.
 | Observers | Add `Transition`, `Can` and `Waiters`, including read-only probes and rollback after a failed probe. Use [progress tests](../../internal/modeltest/progress_test.go) and compare edited callbacks against direct search, including known states and zero-step replay |
 | Contracts | Compile type invariants, preconditions, postconditions, old values, assertions, lock ownership and declared lock order through helpers, defers and panic exits. Run [contract failures](../../internal/modeltest/contract_test.go) and all four [bank setups](../../examples/lockorder/bank_test.go). Keep the current rejection until every implicit check runs |
 | Linearizability | Bind [`CompileLinear` and `CompileLinearCase`](../../history.go) separately from ordinary case input. Preserve operation identity, values, order and unfinished calls across snapshots. Compare `TestRecordedCalls`, unfinished histories, failing reference steps and symmetry |
-| Failure reports | Extend [source changes](../../internal/ssac/changes.go) to records, slices, maps, references and lanes. Recover stack sites, synchronization history and wait graphs. Compare the cause, type, values and locations from the same minimized replay in text, HTML and generated regression tests |
+| Failure reports | [Source changes](../../internal/ssac/changes.go) cover scalar fields in nested records and arrays, including pointer case inputs. Extend them to slices, maps, dynamic references and packed lanes. Recover stack sites, synchronization history and wait graphs. Compare the cause, type, values and locations from the same minimized replay in text, HTML and generated regression tests |
 | Replay and persistence | [Explicit native replay](boundary.md#native-replay) covers group labels, named choices, copied inputs, terminal progress failures, one assertion site and a single constant scalar actor panic. Extend to implicit operations, child identity and dynamic panic payloads. Test saved schedules, edited machines, parallel search and checkpoint resume. Reject incompatible source or state identity before resuming |
 
 ### F. Tools and migration
 
-1. **Use one package builder.** Route [the CLI](../../cmd/schedtest/run.go)
-   and [`RunTest`](../../boundary.go) through the same analysis, emission,
-   registration and diagnostics. Verify explore, minimize, replay,
+1. **Use one package builder.** With
+   [the compiled-only tag](boundary.md#compiled-only-builds),
+   [the CLI](../../cmd/schedtest/run.go) delegates compilation to
+   [`RunTest`](../../boundary.go) and `RunBenchmark`. The ordinary CLI
+   still generates plans for mixed packages. Verify explore, minimize, replay,
    saved reports, overlays, filtering, cancellation, exit codes, JSON
    subtests, cache invalidation, race instrumentation, coverage and
    profiles. Preserve callback cleanup and parallelism. Document that

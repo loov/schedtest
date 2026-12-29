@@ -711,6 +711,13 @@ runs during migration.
 
 ### Diagnostics and history
 
+For fixed layouts, [change reporting](../../internal/ssac/changes.go)
+follows named allocations and pointer inputs through nested structures,
+arrays of records and scalar arrays. A mutex in a record can share the
+report with the protected values. For example, the [counter](../../README.md)
+shows `c.n` and `done` in the same step. Layouts with unsupported slots
+or packed lanes still lack these source names.
+
 The original TestWaitReason checks [outstanding WaitGroup counts](waitgroups.md).
 TestChannelHistory checks the expression at a receive. The overlay
 reads source text at build time using the physical position, keeping
@@ -840,7 +847,7 @@ plans, register blocks and regions. The host can opt into these same
 restrictions to locate calls that still depend on a legacy runner.
 
 ```sh
-go test -tags schedtest_compiledonly -count=1 -timeout 45m ./...
+go test -tags schedtest_compiledonly -count=1 -timeout 2h ./...
 ```
 
 This is a migration check. A direct model call in the host fails with
@@ -850,13 +857,32 @@ a test can still build a reference binary with its own flags. Keep the
 [split audit](results.md#declaring-the-variants-used-by-a-test) for
 comparisons with independent reference runs.
 
-In this audit, `internal/modeltest` uses a single package build in
-`TestMain`. The child receives the original test arguments, including
-filters, and runs the ordinary Go tests. Each declared edit is limited
-to its setup or the setup literals inside a given function. This keeps
+The [root tests](../../boundary_root_test.go) and
+[model tests](../../internal/modeltest/boundary_test.go) each use one
+package build in `TestMain` during the audit. For the root tests the
+compiler emits registrations in `schedtest_test` so they can import
+`schedtest` without creating a cycle. Managed frames bind the private
+types and functions in the host. The children receive the original
+testing arguments, including filters, and run the ordinary Go tests.
+Each edit applies to a setup or to the setup literals inside a given
+function. This keeps
 unrelated tests out of the build for that edit. Missing declarations
 fail at the call site. The audit never runs a reference test to decide
 which edits to compile.
+
+For a new source edit, share the input table or generator with the
+audit host. Keep outcome checks in the child. For a single
+`SourceMutation`, use [Config](../../source_mutation.go) to get the same
+absolute overlay key as `Run`. The [mutation test](../../internal/ssac/testdata/variants/setup_test.go)
+checks that the unchanged test and the edited model see different
+values. Changing a replacement alone reuses the loaded Go package.
+Editing source still loads a separate SSA program.
+
+The [CLI](../../cmd/schedtest/run.go) follows the same selection when
+`-tags=schedtest_compiledonly` is in `GOFLAGS` or follows `--` on the
+command line. It skips schedgen and rejects explicit requests for
+register blocks or generated plans. For example, try
+`schedtest explore ./examples/basic -- -tags=schedtest_compiledonly`.
 
 ## Moving tests to RunTest
 
