@@ -253,6 +253,41 @@ func TestCrosscheckExemptions(t *testing.T) {
 	}
 }
 
+func TestCrosscheckDynamicBudget(t *testing.T) {
+	const symbol = "github.com/loov/schedtest/internal/compilertest/dynamic.exercise"
+	var model program
+	model.stepLimit = 40
+	path := []Choice{{Label: "actor"}, {Label: "receiver"}, {Label: "leaf"}}
+	limit := Limitation("instruction budget")
+	fail := &Failure{Path: path, Cause: limit}
+	if !expectedCrossFailure(symbol, false, &model, fail, nil) {
+		t.Fatal("shared accesses can split the step after leaf")
+	}
+	other := slices.Clone(path)
+	other[1].Variant = 1
+	for _, test := range []struct {
+		name          string
+		plain, shared error
+	}{
+		{"shared", nil, fail},
+		{"earlier", &Failure{Path: path[:2], Cause: limit}, nil},
+		{"other choice", &Failure{Path: other, Cause: limit}, nil},
+		{"fault", &Failure{Path: path, Cause: Fault("instruction budget")}, nil},
+		{"wrapped", &Failure{Path: path, Cause: errors.Join(limit)}, nil},
+	} {
+		if expectedCrossFailure(symbol, false, &model, test.plain, test.shared) {
+			t.Errorf("accepted %s failure", test.name)
+		}
+	}
+	if expectedCrossFailure(symbol, true, &model, fail, nil) {
+		t.Fatal("accepted a failure from different source")
+	}
+	model.stepLimit = instructionLimit
+	if expectedCrossFailure(symbol, false, &model, fail, nil) {
+		t.Fatal("accepted a failure with the default instruction budget")
+	}
+}
+
 func crossConfig() ModelConfig {
 	src, err := os.ReadFile("crosscheck_test.go")
 	if err != nil {

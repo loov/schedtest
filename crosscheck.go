@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
+	"slices"
 	"sync"
 
 	"github.com/loov/schedtest/internal/command"
@@ -52,18 +53,30 @@ const (
 func expectedCrossFailure(symbol string, overlay bool, model *program, plain, shared error) bool {
 	const (
 		examples = "github.com/loov/schedtest/examples/"
+		fixtures = "github.com/loov/schedtest/internal/compilertest/"
 		tests    = "github.com/loov/schedtest/internal/modeltest"
 		batch    = "github.com/loov/schedtest/internal/ssac/testdata/boundary/batch"
 	)
 	if plain != nil {
-		// In the plain run the loop has no scheduling point. Shared
-		// loads add one.
 		f, ok := plain.(*Failure) //nolint:errorlint // Only a failure reported by this search counts.
-		if shared != nil || overlay || symbol != tests+".TestRecoveredRuntimeErrorLoop.func1" || !ok || f == nil {
+		if shared != nil || overlay || !ok || f == nil {
 			return false
 		}
-		_, limited := f.Cause.(Limitation) //nolint:errorlint // Only the direct cause counts.
-		return limited && len(f.Path) == 1 && f.Path[0] == (Choice{Label: "actor0"})
+		if _, limited := f.Cause.(Limitation); !limited { //nolint:errorlint // Only the direct cause counts.
+			return false
+		}
+		switch symbol {
+		case tests + ".TestRecoveredRuntimeErrorLoop.func1":
+			// In the plain run the loop has no scheduling point. Shared
+			// loads add one.
+			return len(f.Path) == 1 && f.Path[0] == (Choice{Label: "actor0"})
+		case fixtures + "dynamic.exercise":
+			// TestDynamic lowers the instruction budget. Shared accesses
+			// split the step that unwinds the recursive calls after leaf.
+			return model != nil && model.stepLimit > 0 && model.stepLimit < instructionLimit &&
+				slices.Equal(f.Path, []Choice{{Label: "actor"}, {Label: "receiver"}, {Label: "leaf"}})
+		}
+		return false
 	}
 	f, ok := shared.(*Failure) //nolint:errorlint // Only a failure reported by this search counts.
 	if !ok || f == nil {
@@ -99,7 +112,7 @@ func expectedCrossFailure(symbol string, overlay bool, model *program, plain, sh
 		// Only the registered invariant can fail between these updates.
 		// Actor.Fatal and contract violations have other sites.
 		return violation && model != nil && len(model.checkSites) == 1 && site == Violation(model.checkSites[0])
-	case examples + "ledger.Payments", "github.com/loov/schedtest/internal/compilertest/slices.Initial":
+	case examples + "ledger.Payments", fixtures + "slices.Initial":
 		// Shared memory can stop between a credit and its audit, or
 		// between updating the aliased array and recording its new name.
 		return op == "write" && violation && model != nil && len(model.checkSites) == 1 && site == Violation(model.checkSites[0])
