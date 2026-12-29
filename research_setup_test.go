@@ -57,5 +57,5 @@ func TestFixedSetupSSA(t *testing.T) {
 func TestFixedSetupReplaySSA(t *testing.T) {
 	const dir = "internal/modeltest"
 	fn := studyPackage(t, dir).Func("TestLoopFieldChanges").AnonFuncs[0]
-	compareFixedStudy(t, dir, "setupreplay", fixedWithModel(t, fn))
+	compareFixedStudy(t, dir, "setupreplay", fixedWithModel(t, fn), fn)
 }

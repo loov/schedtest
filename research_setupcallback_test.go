@@ -32,7 +32,8 @@ func TestFixedSetupCaptureModelSSA(t *testing.T) {
 	t.Run("FusedClose", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("fusedClose"), 16, 24, 9, 16) })
 	for name, i := range map[string]int{"Load": 0, "CAS": 3} {
 		t.Run(name, func(t *testing.T) {
-			compareFixedStudy(t, dir, "litmusreplay", fixedWithModel(t, pkg.Func("TestLitmus").AnonFuncs[i]))
+			fn := pkg.Func("TestLitmus").AnonFuncs[i]
+			compareFixedStudy(t, dir, "litmusreplay", fixedWithModel(t, fn), fn)
 		})
 	}
 }

@@ -58,8 +58,9 @@ func TestFixedAtomicModelSSA(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("fusedSend"), 17, 25, 9, 18)
 	})
 	t.Run("Projection", func(t *testing.T) {
-		code := fixedWithModel(t, pkg.Func("TestNativeProjection").AnonFuncs[0])
-		compareFixedStudy(t, dir, "atomicprojection", code)
+		fn := pkg.Func("TestNativeProjection").AnonFuncs[0]
+		code := fixedWithModel(t, fn)
+		compareFixedStudy(t, dir, "atomicprojection", code, fn)
 	})
 }
 
@@ -78,12 +79,13 @@ func TestFixedMutationSSA(t *testing.T) {
 	} {
 		name := tc.name
 		t.Run(name, func(t *testing.T) {
-			code, err := boundaryCode(pkg.Func(name))
+			fn := pkg.Func(name)
+			code, err := boundaryCode(fn)
 			if err != nil {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nvar mutationSSA = %s\nconst deadlockSSA = %t\n", name, tc.deadlock)
-			compareFixedStudy(t, dir, "publication", code)
+			compareFixedStudy(t, dir, "publication", code, fn)
 		})
 	}
 }

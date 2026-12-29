@@ -43,9 +43,10 @@ func TestFixedProgressSSA(t *testing.T) {
 		{"TestReplayNativeStutter", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code := fixedWithModel(t, tests.Func(tc.name).AnonFuncs[0])
+			fn := tests.Func(tc.name).AnonFuncs[0]
+			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst stutterSSA = %t\n", tc.stutter)
-			compareFixedStudy(t, model, "progress", code)
+			compareFixedStudy(t, model, "progress", code, fn)
 		})
 	}
 	t.Run("Case", func(t *testing.T) {

@@ -78,7 +78,7 @@ func TestFixedGlobalSSA(t *testing.T) {
 	}
 	t.Run("TestNativeGlobal", func(t *testing.T) {
 		fn := pkg.Func("TestNativeGlobal").AnonFuncs[0]
-		compareFixedStudy(t, dir, "globalreplay", fixedWithModel(t, fn))
+		compareFixedStudy(t, dir, "globalreplay", fixedWithModel(t, fn), fn)
 	})
 	// A test can change the initial value through a helper or an
 	// importing package's initializer. Neither is reproducible.

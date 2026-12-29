@@ -21,7 +21,7 @@ func TestFixedUnusedReceiverSSA(t *testing.T) {
 	printed := studyPackage(t, model).Func("TestGlobalPrinted")
 	for _, fn := range printed.AnonFuncs[:6] {
 		t.Run(fn.Name(), func(t *testing.T) {
-			compareFixedStudy(t, model, "receiverpush", fixedWithModel(t, fn))
+			compareFixedStudy(t, model, "receiverpush", fixedWithModel(t, fn), fn)
 		})
 	}
 }

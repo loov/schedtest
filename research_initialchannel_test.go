@@ -30,9 +30,10 @@ func TestFixedInitialChannelSSA(t *testing.T) {
 	})
 	for _, name := range []string{"TestSelectVariants", "TestNativeImplicitChoice"} {
 		t.Run(name, func(t *testing.T) {
-			code := fixedWithModel(t, m.Func(name).AnonFuncs[0])
+			fn := m.Func(name).AnonFuncs[0]
+			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst firstFailsSSA=%t\n", name == "TestNativeImplicitChoice")
-			compareFixedStudy(t, model, "initialpanic", code)
+			compareFixedStudy(t, model, "initialpanic", code, fn)
 		})
 	}
 }
