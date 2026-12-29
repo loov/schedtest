@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -117,5 +118,27 @@ func TestConcurrentTimerStop(t *testing.T) {
 	}, schedtest.Options{Schedule: "1,2"})
 	if err != nil || wins.Load() != 1 {
 		t.Fatalf("successful stops %d, err %v", wins.Load(), err)
+	}
+}
+
+func TestTimerEntrySite(t *testing.T) {
+	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+		s.AfterFunc("alarm", time.Second, func(a *schedtest.Actor) { a.Fatal("failed timer") })
+	}, schedtest.Options{})
+	f, ok := errors.AsType[*schedtest.Failure](err)
+	if !ok || len(f.Events) == 0 || !strings.Contains(f.Events[len(f.Events)-1].Site, "timer_test.go:") {
+		t.Fatal(err)
+	}
+}
+
+func TestNilRegistration(t *testing.T) {
+	for _, register := range []func(*schedtest.Scheduler){
+		func(r *schedtest.Scheduler) { r.Go(nil) },
+		func(r *schedtest.Scheduler) { r.AfterFunc("timer", time.Hour, nil).Stop() },
+	} {
+		_, err := schedtest.Explore(t, func(s *schedtest.Scenario) { register(s.Scheduler) }, schedtest.Options{})
+		if err == nil || !strings.Contains(err.Error(), "nil actor") {
+			t.Error(err)
+		}
 	}
 }

@@ -109,6 +109,9 @@ type offer struct {
 // Step or Choose before the first operation.
 func (r *Scheduler) Go(fn func(*Actor)) *Actor {
 	r.requireSetup("Go")
+	if fn == nil {
+		panic(misuse("schedtest: nil actor"))
+	}
 	a := &Actor{exitOnStop: r.scenario, id: len(r.actors), runOwner: r, run: fn, gate: make(chan int)}
 	r.actors = append(r.actors, a)
 	return a

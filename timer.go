@@ -17,9 +17,13 @@ type Timer struct {
 // due, the callback is a ready actor and can use controlled locks.
 func (r *Scheduler) AfterFunc(name string, d time.Duration, fn func(*Actor)) *Timer {
 	r.requireSetup("AfterFunc")
+	if fn == nil {
+		panic(misuse("schedtest: nil actor"))
+	}
+	site := callerSite(1)
 	t := &Timer{deadline: time.Now().Add(d)}
 	actor := r.Go(func(a *Actor) {
-		if a.park(offer{label: "fire " + name, variants: 1, timer: t}) >= 0 {
+		if a.park(offer{label: "fire " + name, variants: 1, timer: t, site: site}) >= 0 {
 			a.stepped = false
 			fn(a)
 		}

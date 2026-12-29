@@ -133,7 +133,7 @@ func TestSnapshotPlanReuse(t *testing.T) {
 // distinguish actor gates.
 func TestGateKey(t *testing.T) {
 	r := Scheduler{State: func(*State) {}}
-	a := r.Go(nil)
+	a := r.Go(func(*Actor) {})
 	a.offer = offer{variants: 1, label: "read"}
 	start := r.hash()
 	for _, o := range []offer{{variants: 1, label: "write"}, {variants: 2, label: "read"}, {variants: 1, label: "read", digest: 3}} {
@@ -156,7 +156,7 @@ func BenchmarkHashActors(b *testing.B) {
 		b.Run(fmt.Sprintf("label=%d", n), func(b *testing.B) {
 			r := Scheduler{State: func(*State) {}}
 			for range 64 {
-				r.Go(nil).offer = offer{label: label, variants: 1}
+				r.Go(func(*Actor) {}).offer = offer{label: label, variants: 1}
 			}
 			b.ReportAllocs()
 			for b.Loop() {
@@ -206,7 +206,7 @@ func TestStateRejectsBadAdd(t *testing.T) {
 func TestMutexOwnerKey(t *testing.T) {
 	r := Scheduler{State: func(*State) {}}
 	mu := r.NewMutex("lock")
-	a, b := r.Go(nil), r.Go(nil)
+	a, b := r.Go(func(*Actor) {}), r.Go(func(*Actor) {})
 	mu.locked, mu.owner = true, a
 	first := r.hash()
 	mu.owner = b
