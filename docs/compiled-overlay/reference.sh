@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run the last pre-audit generator and CLI tests outside the working tree.
 set -eu
+caller=$PWD
 cd "$(dirname "$0")/../.."
 ref=6e6945b575d4fa67fa7b8cb73eba8eca0bf1b98c
 tmp=$(mktemp -d)
@@ -20,7 +21,11 @@ if [ "$#" -ne 0 ]; then
         atomics|lanes|mutex) ;;
         *) echo "unknown plan fixture $fixture" >&2; exit 2 ;;
     esac
-    go run ./cmd/schedgen -in "internal/ssac/testdata/$fixture/plans.go" -out "$3"
+    case "$3" in
+        /*) output=$3 ;;
+        *) output=$caller/$3 ;;
+    esac
+    go run ./cmd/schedgen -in "internal/ssac/testdata/$fixture/plans.go" -out "$output"
     exit
 fi
 go test -count=1 -timeout 30m ./cmd/schedgen ./internal/compiler ./cmd/schedtest
