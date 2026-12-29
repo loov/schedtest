@@ -85,3 +85,19 @@ func TestVariantPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestIncompleteInputGraph(t *testing.T) {
+	if _, err := inputGraph(nil); err == nil {
+		t.Error("accepted an empty graph")
+	}
+	dir := t.TempDir()
+	data, err := json.Marshal(Package{Dir: dir, GoFiles: []string{"file.go"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tail := range []string{"]", "}", "{"} {
+		if _, err := variantPaths(append(data, tail...), map[string][]byte{"file.go": nil}); err == nil {
+			t.Errorf("accepted trailing %q", tail)
+		}
+	}
+}

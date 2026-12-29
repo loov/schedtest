@@ -288,33 +288,27 @@ func (b Build) Match(pattern string) ([]Package, error) {
 	if err != nil {
 		return nil, fmt.Errorf("listing %s: %w", pattern, err)
 	}
-	var pkgs []Package
-	err = b.readList(data, func(pkg Package, _ string) {
-		pkgs = append(pkgs, pkg)
-	})
-	if err != nil {
-		return nil, err
+	pkgs, err := readList[Package](data)
+	for i := range pkgs {
+		pkgs[i].Build = b
 	}
-	return pkgs, nil
+	return pkgs, err
 }
 
-// readList consumes a stream of package objects. Only a clean EOF
-// establishes that the last record really was the last package.
-func (b Build) readList(data []byte, visit func(Package, string)) error {
+// readList stages the package stream until a clean EOF. A malformed
+// suffix must not leave the prefix in either export or package caches.
+func readList[T any](data []byte) ([]T, error) {
+	var records []T
 	dec := json.NewDecoder(bytes.NewReader(data))
 	for {
-		var pkg struct {
-			Package
-			Export string
-		}
-		if err := dec.Decode(&pkg); err != nil {
+		var record T
+		if err := dec.Decode(&record); err != nil {
 			if errors.Is(err, io.EOF) {
-				return nil
+				return records, nil
 			}
-			return fmt.Errorf("decoding go list output: %w", err)
+			return nil, fmt.Errorf("decoding go list output: %w", err)
 		}
-		pkg.Build = b
-		visit(pkg.Package, pkg.Export)
+		records = append(records, record)
 	}
 }
 
@@ -473,19 +467,34 @@ func (b Build) Exports(dir string, files []*ast.File) *Exports {
 // returns the import path of the last one that args name.
 func (e *Exports) list(args ...string) (last string, err error) {
 	data, err := e.build.goList(e.dir, append([]string{"-deps", "-export", "-json=Export," + packageFields}, args...)...)
+	if err != nil {
+		return "", err
+	}
+	rows, err := readList[struct {
+		Package
+		Export string
+	}](data)
+	if err != nil {
+		return "", err
+	}
+	if len(rows) == 0 {
+		return "", errors.New("empty go list output")
+	}
 	key, keyErr := e.build.listKey(e.dir, "")
-	decodeErr := e.build.readList(data, func(pkg Package, export string) {
+	for _, row := range rows {
+		pkg := row.Package
+		pkg.Build = e.build
 		last = pkg.ImportPath
 		if _, ok := e.files[last]; !ok {
 			e.deps = append(e.deps, pkg)
 		}
-		e.files[last] = export
+		e.files[last] = row.Export
 		if keyErr == nil {
 			key.path = last
 			listed.Store(key, pkg)
 		}
-	})
-	return last, errors.Join(err, decodeErr)
+	}
+	return last, nil
 }
 
 // Find lists path unless an earlier listing has its export data.

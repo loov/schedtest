@@ -1,7 +1,6 @@
 package gosource
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -121,16 +120,11 @@ func (b Build) TestInputs(dir, tag string, variants ...map[string][]byte) ([32]b
 		if index >= len(flags) {
 			pending = maps.Clone(variants[index-len(flags)])
 		}
-		d := json.NewDecoder(bytes.NewReader(data))
-		for d.More() {
-			var p struct {
-				ImportPath, BuildID, Dir      string
-				Standard                      bool
-				GoFiles, CgoFiles, EmbedFiles []string
-			}
-			if err := d.Decode(&p); err != nil {
-				return zero, err
-			}
+		packages, err := inputGraph(data)
+		if err != nil {
+			return zero, err
+		}
+		for _, p := range packages {
 			if p.BuildID == "" && p.ImportPath != "unsafe" && len(p.GoFiles)+len(p.CgoFiles) > 0 {
 				return zero, fmt.Errorf("missing build ID for %s", p.ImportPath)
 			}
@@ -160,6 +154,20 @@ func (b Build) TestInputs(dir, tag string, variants ...map[string][]byte) ([32]b
 	return [32]byte(h.Sum(nil)), nil
 }
 
+type inputPackage struct {
+	ImportPath, BuildID, Dir      string
+	Standard                      bool
+	GoFiles, CgoFiles, EmbedFiles []string
+}
+
+func inputGraph(data []byte) ([]inputPackage, error) {
+	packages, err := readList[inputPackage](data)
+	if err == nil && len(packages) == 0 {
+		return nil, fmt.Errorf("empty test dependency graph")
+	}
+	return packages, err
+}
+
 // A relative overlay is rooted at the setup, which can live in an
 // imported package. Only cache a binary when the analysis graph gives
 // a unique package directory for the edit. The builder can still
@@ -181,17 +189,12 @@ func variantPaths(graph []byte, edits map[string][]byte) (map[string][]byte, err
 	if anchor == "" {
 		return nil, fmt.Errorf("overlay has no file in the setup directory")
 	}
-	d := json.NewDecoder(bytes.NewReader(graph))
+	packages, err := inputGraph(graph)
+	if err != nil {
+		return nil, err
+	}
 	var dir string
-	for d.More() {
-		var p struct {
-			Dir      string
-			GoFiles  []string
-			Standard bool
-		}
-		if err := d.Decode(&p); err != nil {
-			return nil, err
-		}
+	for _, p := range packages {
 		if p.Standard || p.Dir == "" {
 			continue
 		}
