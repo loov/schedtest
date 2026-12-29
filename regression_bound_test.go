@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/linear"
 )
 
 func TestRegressionShadowedBuiltins(t *testing.T) {
@@ -99,5 +100,51 @@ func plan() schedtest.Plan[int] {
 		if out, err := goTest(dir, "-run", "^"+test+"$", "."); err == nil || !strings.Contains(out, "stale fragment") {
 			t.Errorf("%s lost native audit: %v\n%s", test, err, out)
 		}
+	}
+}
+
+// Both regressions must declare the edit before entering the child.
+// With the original helper the actor fails on its first turn.
+func TestCompiledRegressions(t *testing.T) {
+	dir := docModule(t)
+	const setups = `package demo
+import (
+ st "github.com/loov/schedtest"
+ "github.com/loov/schedtest/linear"
+)
+func setup(s *st.Scenario) {
+ s.Go("actor",func(a *st.Actor){if !fixed(){a.Fatal("old helper")}})
+}
+var spec = linear.Spec[int,int,int,int]{
+ Model:st.ModelConfig{Overlay:map[string][]byte{"helper.go":[]byte("package demo\nfunc fixed()bool{return true}\n")}},
+ Initial:func(v int)int{return v},
+ Step:func(n,v int)(int,int){return n,v},
+ Setup:func(s *st.Scenario,h *st.History[int,int],p *linear.Plan[int,int]){
+  s.Go("actor",func(a *st.Actor){if !fixed(){a.Fatal("old helper")}; h.End(h.Begin(1),1)})
+ },
+}
+`
+	f := schedtest.Failure{Path: []schedtest.Choice{{Actor: 0}}}
+	var scenario, history bytes.Buffer
+	cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"helper.go": []byte("package demo\nfunc fixed()bool{return true}\n")}}
+	if err := f.WriteScenario(&scenario, "demo", "TestScenario", "setup", cfg); err != nil {
+		t.Fatal(err)
+	}
+	c := linear.Case[int, int]{Actors: linear.Repeat(1, 1, 1)}
+	if err := c.WriteRegression(&history, "demo", "TestHistory", "spec", &f); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"setup_test.go":    setups,
+		"helper.go":        "package demo\nfunc fixed()bool{return false}\n",
+		"scenario_test.go": scenario.String(),
+		"history_test.go":  history.String(),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := goTest(dir, "-tags=schedtest_compiledonly", "-v", "."); err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }

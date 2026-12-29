@@ -155,7 +155,8 @@ func configSource(cfg ModelConfig, setup string) (string, error) {
 
 // WriteScenario writes a replay test for a named setup in the same
 // package. It includes the shortest known schedule. Native failures
-// use Test and ignore cfg, which applies only to the interpreter.
+// use Test and ignore cfg. Model failures declare cfg before running
+// the compiled test unless cfg explicitly requests the interpreter.
 // Script failures replay the commands, including predicate checks.
 func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig) error {
 	if f.native {
@@ -166,13 +167,20 @@ func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelC
 		return err
 	}
 	if f.script != nil {
-		return f.script.writeScenario(w, pkg, test, setup, config, f.Cause)
+		return f.script.writeScenario(w, pkg, test, setup, config, cfg.Interpret, f.Cause)
 	}
-	call := fmt.Sprintf("cfg := %s\ncfg.Check(t,%s,opts)", config, setup)
+	call := scenarioBody(config, cfg.Interpret, "cfg.Check(t,"+setup+",opts)")
 	return f.writeTest(w, pkg, test, setup, call)
 }
 
-func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup, config string, cause error) error {
+func scenarioBody(config string, interpret bool, body string) string {
+	if !interpret {
+		body = "schedtest.RunTestWithVariants(t, []schedtest.ModelConfig{cfg}, func(t *testing.T){\n" + body + "\n})"
+	}
+	return "cfg := " + config + "\n" + body
+}
+
+func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup, config string, interpret bool, cause error) error {
 	if setup == "nil" {
 		return fmt.Errorf("schedtest: setup nil hides nil in the script checks")
 	}
@@ -182,7 +190,7 @@ func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup, config stri
 	}
 	var body strings.Builder
 	var imports string
-	fmt.Fprintf(&body, "cfg := %s\nm,err:=cfg.Compile(%s)\nif err!=nil {t.Fatal(err)}\n", config, setup)
+	fmt.Fprintf(&body, "m,err:=cfg.Compile(%s)\nif err!=nil {t.Fatal(err)}\n", setup)
 	fmt.Fprintf(&body, "script:=schedtest.Script{MaxSteps:%d,WeakFair:%s}\n", s.maxSteps, gosource.Bool(s.weakFair))
 	for _, c := range s.commands {
 		if c.kind == advanceClock {
@@ -197,7 +205,7 @@ func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup, config stri
 	} else {
 		body.WriteString("if _,err:=script.Resolve(m);err!=nil {t.Fatal(err)}")
 	}
-	source := gosource.Regression{Package: pkg, Test: test, Target: setup, Import: imports, Body: body.String()}
+	source := gosource.Regression{Package: pkg, Test: test, Target: setup, Import: imports, Body: scenarioBody(config, interpret, body.String())}
 	if err := source.WriteBody(w); err != nil {
 		return fmt.Errorf("schedtest: %w", err)
 	}

@@ -303,7 +303,9 @@ of calls can differ. See
   writes a test for a package-level scenario such as
   [Restore](../examples/race/race_sched_test.go). It embeds the reduced schedule.
   For a native failure it calls `schedtest.Test` and ignores `cfg`.
-  Otherwise it includes the model settings. For a script failure it writes the
+  Otherwise it declares the model settings with `RunTestWithVariants`
+  unless the config explicitly requests the interpreter. For a script
+  failure it writes the
   named commands, including `Expect` and `Until`. Use this method for
   scripts since a plan alone cannot replay their predicates. A progress
   failure found with `FairActions` returns an error here too. Keep the

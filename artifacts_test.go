@@ -183,7 +183,7 @@ func TestScriptRegression(t *testing.T) {
 	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", ModelConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"MaxSteps: 12", "WeakFair: 0 == 0", "script.Advance(1 * time.Second)", `"time"`, `script.Until("reader", "held")`, `script.Expect("done")`, "script.Check(t, m)"} {
+	for _, part := range []string{"schedtest.RunTestWithVariants(t, []schedtest.ModelConfig{cfg}", "MaxSteps: 12", "WeakFair: 0 == 0", "script.Advance(1 * time.Second)", `"time"`, `script.Until("reader", "held")`, `script.Expect("done")`, "script.Check(t, m)"} {
 		if !strings.Contains(buf.String(), part) {
 			t.Fatalf("missing %s in %s", part, buf.String())
 		}

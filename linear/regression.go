@@ -64,7 +64,14 @@ func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string
 		}
 		buf.WriteString("},\n")
 	}
-	fmt.Fprintf(&buf, "}}\n%s.Check(t,c,opts)", spec)
+	fmt.Fprintf(&buf, `}}
+ if %[1]s.Model.Interpret {
+  %[1]s.Check(t,c,opts)
+  return
+ }
+ schedtest.RunTestWithVariants(t, []schedtest.ModelConfig{%[1]s.Model}, func(t *testing.T){
+  %[1]s.Check(t,c,opts)
+ })`, spec)
 	testFile := gosource.Regression{
 		Package: pkg, Test: test, Target: spec,
 		Import: "github.com/loov/schedtest/linear", Body: buf.String(), Names: g.names,
