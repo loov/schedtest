@@ -521,10 +521,10 @@ supported settings separately from matched settings.
 
 | Workload | Comparison still required |
 | --- | --- |
-| PageHits | [Full copies beat the plan](results.md#matched-searches-after-the-example-migrations) at 1,120 states and 2,804 steps. Repeat after introducing general frames and storage |
-| Latency | [Compact rollback](results.md#matched-searches-after-the-example-migrations) has a paired median above 1.00 at 2,994 steps. Investigate sparse writes |
+| PageHits | [Full copies beat the plan](results.md#strided-array-snapshots) at 1,120 states and 2,804 steps. Repeat after introducing general frames and storage |
+| Latency | [Packed buckets](results.md#strided-array-snapshots) beat the plan at 2,994 steps. Repeat with general storage and measure sparse writes without a provable stride |
 | JobResult, QueuedResult and Stream | Require 39, 39 and 122 exhaustive schedules respectively. Keep the [different schedgen workloads](groups.md#channel-scheduling-differences) separate from matched comparisons |
-| Row buffer | [Both graphs match](results.md#row-buffer-scheduling) with nested wait loops, array row copies and consecutive broadcasts. [Transfer takes about a quarter of the model time](results.md#matched-searches-after-the-example-migrations). Investigate the 70% increase in allocated bytes |
+| Row buffer | [Both graphs match](results.md#row-buffer-scheduling) with nested wait loops, array row copies and consecutive broadcasts. [Fixed copies take 28% of the model time](results.md#row-buffer-search-allocations). Reduce visited table allocations across repeated searches |
 
 The [outcome checks](baseline.md#can-saved-channel-schedules-be-shortened)
 preserve both traces. The channel examples agree on terminal values,
@@ -550,7 +550,7 @@ search over fewer paths cannot close a performance gate.
   operations. Compare their size and timing with both four and eight
   instructions. Keep checking exact budgets and resumption after
   suspension, callback entry, panic and deferred calls.
-* Retain the [21 allocation checks](results.md#do-transitions-allocate).
+* Retain the [24 allocation checks](results.md#do-transitions-allocate).
   Separately measure CPU, allocation sites, escapes, bytes retained per
   state, peak memory, generated source and executable size. Include
   checkpoints and the public ID view in long runs.

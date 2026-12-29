@@ -5,8 +5,10 @@ saved plan on several bounded scenarios. On the seven scenarios in the
 original general storage experiment, compiling the operation sequence increased
 median search time by 26% to 91%. The [managed frame compiler](#managed-frame-coverage)
 uses different code generation. Its [latest warm searches](#sharing-managed-block-bodies)
-match the default model's allocation counts and bytes. Transfer still
-takes longer. The difference on SparseHeapWarm was inconclusive.
+match the default model's allocation counts and bytes. Managed Transfer
+still takes longer. The [fixed row buffer](#row-buffer-search-allocations)
+runs faster but allocates more per search. The difference on
+SparseHeapWarm was inconclusive.
 
 The [plan](../compiled-overlay.md) sets separate gates for a useful
 experiment and for deletion. The evidence supports deriving typed
@@ -774,6 +776,97 @@ The baseline ran first on odd rounds and second on even rounds.
 The [bootstrap procedure](mutexes.md#reproduction) resamples whole
 pairs. These times exclude building the binaries and loading the model.
 
+### Strided array snapshots
+
+At `044e17de`, the [fixed compiler](../../internal/ssac/stride.go)
+stores three integers for Latency. Actors and invariants only access
+multiples of 2,048 in the 4,097-element histogram. The compiler
+requires an in-bounds proof for each access and keeps the full array
+for indirect references, initialization writes and SharedMemory.
+The journal uses physical slots. Diagnostic replay maps them back to
+the original indices.
+
+`TestStudyMatchedSchedules` reconstructed all 4,097 buckets at each
+comparison with the saved schedgen plan. The walk matched 1,014 states
+excluding entry, 2,994 steps and 1,990 runs. The copied key shrank
+from 32,840 to 88 bytes. In separate three-second CPU profiles of
+compact search, array updates fell from 39.5% to 12.2% of samples.
+
+| Compiled time / schedgen time | Median / upper 95% | Confirmation |
+| --- | ---: | ---: |
+| Latency copy | 0.018 / 0.019 | 0.018 / 0.019 |
+| Latency compact | 0.526 / 0.533 | 0.530 / 0.536 |
+| PageHits copy | 0.975 / 0.976 | 0.979 / 0.987 |
+| PageHits compact | 0.885 / 0.896 | 0.887 / 0.896 |
+
+All four comparisons meet the timing targets. Compact Latency took
+234 µs against 445 µs for the plan in the first series. It allocated
+136,896 bytes in 101 allocations against 299,906 bytes in 104.
+Full copies took 268 µs against 14.58 ms. PageHits still ran fastest
+with copies, at 186 µs against 192 µs. Its layout did not change.
+These results cover two matched graphs. Arrays with arbitrary indices
+still pay the full cost of sparse updates.
+
+The [400 samples](stride-search.csv) follow the preceding procedure.
+Each round ran PageHits then Latency, both with
+`SCHEDTEST_STUDY_FIXED=1`. Latency included the prior compiled binary
+at `0aa99d0c` after the plan and fixed binaries, reversing all three on
+even rounds. Compact search took 443 µs in that prior build, giving
+a paired ratio of 0.529 and an upper bound of 0.531 for the new build.
+
+### Row buffer search allocations
+
+The row buffer example uses `transferSSA`, a fixed-layout search over
+the original methods. Its baseline is the default model. The saved
+schedgen plan has a [different graph](#row-buffer-scheduling). The
+managed Transfer benchmark in `internal/modeltest` is a separate
+experiment.
+
+All searches below ran 4,332 steps, reaching 1,387 states after
+entry and 2,946 runs. These are warm medians per search from the
+first series. The final column gives the paired median time ratio
+against the default model and its one-sided upper 95% bound.
+
+| Layout | Time | Bytes | Allocations | Median / upper 95% |
+| --- | ---: | ---: | ---: | ---: |
+| Default model | 2,225 µs | 5,684 | 21 | 1.000 |
+| Fixed copy | 633 µs | 479,755 | 1,427 | 0.284 / 0.284 |
+| Fixed compact | 751 µs | 350,632 | 183 | 0.336 / 0.339 |
+| Fixed copy with expected states | 553 µs | 442,287 | 1,411 | 0.248 / 0.249 |
+| Fixed compact with expected states | 702 µs | 149,800 | 169 | 0.314 / 0.316 |
+
+At `80b0db69` the compiler journals one or two scalar elements as a
+single value. Transfer previously interned individual elements and
+their parent on row copies. Compact time fell from 1,015 to 751 µs
+and allocations from 231 to 183. The paired median and upper bound
+against the previous build were 0.738 / 0.745 and 0.743 / 0.753 on
+confirmation. Copy time was unchanged across builds (benchstat
+p = 0.925 and p = 1.000). The second series measured 638 µs for
+copies and 758 µs for compact search against 2,235 µs for the model.
+
+The [transition checks](#do-transitions-allocate) isolate the cost of
+the actor code. It allocates nothing over this graph. The 264-byte
+copied snapshot is a map key. In the initial copy profile, claiming
+visited states accounted for 98.5% of allocated bytes. In compact
+search, growing the [visited table](../../visited.go) accounted for
+93.8%. Reserving the known number of states reduced that cost, but
+the initial reservation still used 86.9% of allocated bytes.
+
+The default model retains interned states between searches. Its
+storage estimate after warmup was 63,201 bytes. Its per-search
+allocation count has fallen from 8,685 in the earlier series to 21.
+The fixed machine still builds a fresh visited table on each search.
+The remaining gap is in repeated search storage. The table above
+excludes setup and retained memory.
+
+The [280 samples](row-search.csv) use the same machine and bootstrap
+procedure as the strided arrays. Build with `SCHEDTEST_STUDY_ROWS=1`
+and leave `SCHEDTEST_STUDY_FIXED` unset. Run the model, previous
+fixed build at `cd6c67d9`, current fixed build and reserved build in
+order on odd rounds and reverse the order on even rounds. The
+reserved run sets `ExpectedStates` to 1,387. It assumes prior knowledge
+of this graph.
+
 ### Profiles and exits
 
 Separate two-second PageHits CPU profiles placed 11.2% of default
@@ -1540,13 +1633,17 @@ those that lead to an already known state. The
 the step count and measures 25 passes with testing.AllocsPerRun.
 The build disables both older runners.
 
-On linux/amd64 and linux/386 with Go 1.27.5, all 21 machines measured
-zero heap allocations per pass. The table gives the size of one copied
-snapshot and the number of transitions in a pass. Drain reserves room
-for 64 messages even though the input selects capacity one.
+At `bc261290` with Go 1.27.5 on linux/amd64 and linux/386, all 24
+machines measured zero heap allocations per pass. The table gives
+the size of one copied snapshot and the number of transitions in
+a pass. Drain reserves room for 64 messages even though the input
+selects capacity one.
 
 | Setup | Bytes on amd64 | Bytes on 386 | Transitions |
 | --- | ---: | ---: | ---: |
+| PageHits | 80 | 40 | 2,804 |
+| Latency | 88 | 44 | 2,994 |
+| transferSSA | 264 | 136 | 4,332 |
 | WrappedCallback | 56 | 28 | 9 |
 | RebindElement | 136 | 68 | 8 |
 | PeerOffset | 72 | 36 | 112 |
