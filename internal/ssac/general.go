@@ -189,27 +189,27 @@ func (s FrameShape) Key() string {
 // The frame supplies the current instruction and operands. A method
 // expression gives the compiler the concrete instruction type.
 func (s FrameShape) Emit(w io.Writer) {
-	fmt.Fprintf(w, "func init(){st.RegisterSSABlock(%q,func(v *st.Executor,f *st.SSAFrame,pc int)bool{switch pc{\n", s.Key())
+	fmt.Fprintf(w, "func init(){st.RegisterBlock(%q,func(v *st.Executor,f *st.Frame,pc int)bool{switch pc{\n", s.Key())
 	for j, op := range s {
 		if op == emptyOp || op == phiOp {
 			continue
 		}
-		fmt.Fprintf(w, "case %d:if v.SSAEnter(f){return true}\n", j)
+		fmt.Fprintf(w, "case %d:if v.EnterInstruction(f){return true}\n", j)
 		next := j+1 < len(s) && s[j+1] != emptyOp && s[j+1] != phiOp
 		method := frameMethods[op]
 		if op.EndsBlock() || op == opCall && !next {
-			fmt.Fprintf(w, "return st.SSAOps{}.%s(v,f,st.SSAAction(f,st.SSAOps{}.%s))\n", method, method)
+			fmt.Fprintf(w, "return st.FrameOps{}.%s(v,f,st.CurrentAction(f,st.FrameOps{}.%s))\n", method, method)
 			continue
 		}
 		switch op {
 		case opUnOp, opStore, opFieldAddr, opIndexAddr:
-			fmt.Fprintf(w, "f.SSA%s(v)\n", method)
+			fmt.Fprintf(w, "f.%s(v)\n", method)
 		case opCall:
-			fmt.Fprintln(w, "if stop,next:=(st.SSAOps{}).CallNext(v,f,st.SSAAction(f,st.SSAOps{}.Call));!next{return stop}")
+			fmt.Fprintln(w, "if stop,next:=(st.FrameOps{}).CallNext(v,f,st.CurrentAction(f,st.FrameOps{}.Call));!next{return stop}")
 		case opMapUpdate, opDefer, OperandCheckOp:
-			fmt.Fprintf(w, "st.SSAOps{}.%s(v,f,st.SSAAction(f,st.SSAOps{}.%s))\n", method, method)
+			fmt.Fprintf(w, "st.FrameOps{}.%s(v,f,st.CurrentAction(f,st.FrameOps{}.%s))\n", method, method)
 		default:
-			fmt.Fprintf(w, "i,o:=st.SSAValue(f,st.SSAOps{}.%s);f.SSAAssign(o,st.SSAOps{}.%s(v,i,o))\n", method, method)
+			fmt.Fprintf(w, "i,o:=st.CurrentValue(f,st.FrameOps{}.%s);f.Assign(o,st.FrameOps{}.%s(v,i,o))\n", method, method)
 		}
 		if next {
 			fmt.Fprintln(w, "fallthrough")

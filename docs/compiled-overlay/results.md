@@ -738,7 +738,7 @@ locally when it finishes immediately. Each PC selects the shared
 function and an offset, including on resumption after a shared
 access. The [binding tests](../../model_binding_test.go) enter
 every slot after an unaligned boundary, across a full block and
-into a short tail. The compiler still inlines `SSAEnter` and the
+into a short tail. The compiler still inlines `EnterInstruction` and the
 block key used in the map lookup does not escape.
 
 The [240 samples](managed-length.csv) isolate block length. Apply the
@@ -917,7 +917,7 @@ still checks the wait fields. A notification can change a parked
 actor without running it. The cache adds one 32-bit index to each
 live register layout. Both runners use it.
 
-In the generated child, [SSAEnter](../../boundary_blocks.go) now
+In the generated child, [EnterInstruction](../../boundary_blocks.go) now
 looks up the instruction only when a shared access could park.
 Go 1.27.5 reported an inlining cost of 75, down from 81 against
 a budget of 80. The [boundary test](../../internal/ssac/testdata/boundary/frames_test.go)
@@ -1227,7 +1227,7 @@ The [400 samples](matched-search.csv) come from linux/amd64, Go 1.27.5,
 AMD Ryzen 9 9950X3D2. Build the [benchmark binaries](../../research_bench_test.go)
 with `SCHEDTEST_STUDY_BUILD=1` and `SCHEDTEST_STUDY_BENCH` set to an
 output directory. Set `SCHEDTEST_STUDY_FIXED=1` for PageHits and
-Latency to enable both layouts. Leave it unset for transferSSA.
+Latency to enable both layouts. Leave it unset for transferFixed.
 Run from each example directory on CPUs 0–7 with `GOMAXPROCS=8`
 and `GOMEMLIMIT=4GiB`. Each series ran 20 rounds in table order,
 invoking both binaries for each workload with
@@ -1276,7 +1276,7 @@ a paired ratio of 0.529 and an upper bound of 0.531 for the new build.
 
 ### Row buffer search allocations
 
-The row buffer example uses `transferSSA`, a fixed-layout search over
+The row buffer example uses `transferFixed`, a fixed-layout search over
 the original methods. Its baseline is the default model. The saved
 schedgen plan has a [different graph](#row-buffer-scheduling). The
 managed Transfer benchmark in `internal/modeltest` is a separate
@@ -1421,7 +1421,7 @@ binary order within each workload on even rounds. The separate
 [The storage test](../../examples/rowbuffer/ssa_test.go) checks the
 same 1,387 states, 4,332 steps and 2,946 runs through the public ID
 view and across five serialized checkpoint round trips. It uses
-`transferSSA`, the same actors as Transfer without the invariant
+`transferFixed`, the same actors as Transfer without the invariant
 or terminal predicate. Asking for storage or a checkpoint keeps
 the campaign on the ID view. The direct and compact searches can
 use typed snapshots.
@@ -1842,7 +1842,7 @@ already rejects a named generic setup before lookup.
 
 The experiment compares three builds. The previous scan loads
 schedtest again as a root. The current package build generates all
-three local setups, including the unused `transferSSA`. The selection
+three local setups, including the unused `transferFixed`. The selection
 experiment generates just `Transfer` for one test or its repetitions
 and both `Transfer` and `Interruptible` for the whole package.
 
@@ -2595,7 +2595,7 @@ selects capacity one.
 | --- | ---: | ---: | ---: |
 | PageHits | 80 | 40 | 2,804 |
 | Latency | 88 | 44 | 2,994 |
-| transferSSA | 264 | 136 | 4,332 |
+| transferFixed | 264 | 136 | 4,332 |
 | WrappedCallback | 56 | 28 | 9 |
 | RebindElement | 136 | 68 | 8 |
 | PeerOffset | 72 | 36 | 112 |

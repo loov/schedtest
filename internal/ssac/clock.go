@@ -308,19 +308,19 @@ func (e *emitter) emitTimer(tm *channelTimer, op *timerChange, x *ssa.Call, arg 
 // later missed periods and resume at the next point on its phase.
 func (e *emitter) receiveTimer(tm *channelTimer, dst string) {
 	slot := tm.slot("c.Actor")
-	e.line("%s=st.SSANow(%s)", dst, slot)
+	e.line("%s=st.ModelNow(%s)", dst, slot)
 	if !tm.ticker {
 		e.line("%s=0", slot)
 		return
 	}
-	e.line("if s.Clock.Now==st.SSALastClock{%s=0}else{", slot)
+	e.line("if s.Clock.Now==st.LastClock{%s=0}else{", slot)
 	e.line("period:=%s", tm.period("c.Actor"))
 	e.deadline(slot, fmt.Sprintf("period-(s.Clock.Now-%s)%%period", slot))
 	e.line("}")
 }
 
 func (e *emitter) deadline(slot, d string) {
-	e.line("%s=s.Clock.Now+min(max(int64(0),%s),st.SSALastClock-s.Clock.Now)", slot, d)
+	e.line("%s=s.Clock.Now+min(max(int64(0),%s),st.LastClock-s.Clock.Now)", slot, d)
 }
 
 func (e *emitter) clockCode() {
@@ -430,9 +430,9 @@ func clockOperation(call *ssa.Call) clockOp {
 
 func (e *emitter) emitClockCall(b *body, call *ssa.Call, op clockOp, arg func(ssa.Value) string) {
 	dst := arg(call)
-	now := "st.SSANow(1)"
+	now := "st.ModelNow(1)"
 	if e.clock {
-		now = "st.SSANow(s.Clock.Now)"
+		now = "st.ModelNow(s.Clock.Now)"
 	}
 	args := call.Call.Args
 	if op == nowOp {

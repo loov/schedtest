@@ -434,7 +434,7 @@ func (l *layout) array(id int) string {
 
 func (l *layout) frameType(v ssa.Value) string {
 	if isTime(v.Type()) {
-		return "st.SSATime"
+		return "st.ModelTime"
 	}
 	if l.recordRows[v] != nil {
 		return "int"

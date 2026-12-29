@@ -25,7 +25,7 @@ func TestStudyTransitionAllocs(t *testing.T) {
 	}
 	check("examples/race", "PageHits", 2804)
 	check("examples/indexed", "Latency", 2994)
-	check("examples/rowbuffer", "transferSSA", 4332)
+	check("examples/rowbuffer", "transferFixed", 4332)
 	for _, tc := range []struct {
 		pkg, setup string
 		steps      int

@@ -8,12 +8,12 @@ import (
 	"testing"
 )
 
-type SSANativeProjection = projection[any]
+type NativeProjection = projection[any]
 
 // Recompute the route against the original machine before starting
 // any Go actor. Use the actual path, since a requested replay can have
 // extra choices beyond the first violation.
-func compiledNative(m Machine[ModelState], setup func(*Scenario), plan SSANativeProjection, b frameBinding) replayFunc {
+func compiledNative(m Machine[ModelState], setup func(*Scenario), plan NativeProjection, b frameBinding) replayFunc {
 	return func(t *testing.T, f *Failure) (NativeReplay, error) {
 		var result NativeReplay
 		// A full-copy replay can identify the actual panic payload

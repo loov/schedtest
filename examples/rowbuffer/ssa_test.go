@@ -6,9 +6,9 @@ import (
 	"github.com/loov/schedtest"
 )
 
-// transferSSA exercises the same readers and writers as Transfer through
+// transferFixed exercises the same readers and writers as Transfer through
 // their original methods, without relying on the generated API.
-func transferSSA(s *schedtest.Scenario) {
+func transferFixed(s *schedtest.Scenario) {
 	b := NewBuffer()
 	s.Group("writer", 2, func(*schedtest.Actor) { b.Write() })
 	s.Group("reader", 2, func(*schedtest.Actor) { b.Read() })
@@ -18,7 +18,7 @@ func transferSSA(s *schedtest.Scenario) {
 // IDs. It must visit the same graph as the direct typed search.
 func TestTransferCheckpoint(t *testing.T) {
 	schedtest.Run(t, func(t *testing.T) {
-		m, err := schedtest.Compile(transferSSA)
+		m, err := schedtest.Compile(transferFixed)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,7 +74,7 @@ func firstTransfer(b *testing.B, fixed bool) {
 	if !fixed {
 		cfg.MaxInstructions = 10000
 	}
-	if _, err := cfg.Compile(transferSSA); err != nil {
+	if _, err := cfg.Compile(transferFixed); err != nil {
 		b.Fatal(err)
 	}
 	for _, mode := range []string{"direct", "compact", "storage", "checkpoint"} {
@@ -85,7 +85,7 @@ func firstTransfer(b *testing.B, fixed bool) {
 			b.ReportAllocs()
 			var stats schedtest.Stats
 			for b.Loop() {
-				m, err := cfg.Compile(transferSSA)
+				m, err := cfg.Compile(transferFixed)
 				if err != nil {
 					b.Fatal(err)
 				}
@@ -112,11 +112,11 @@ func firstTransfer(b *testing.B, fixed bool) {
 // The two sorts may choose different representatives of the same orbit.
 func TestTransferSymmetry(t *testing.T) {
 	schedtest.Run(t, func(t *testing.T) {
-		fixed, err := schedtest.Compile(transferSSA)
+		fixed, err := schedtest.Compile(transferFixed)
 		if err != nil {
 			t.Fatal(err)
 		}
-		managed, err := (schedtest.ModelConfig{MaxInstructions: 10000}).Compile(transferSSA)
+		managed, err := (schedtest.ModelConfig{MaxInstructions: 10000}).Compile(transferFixed)
 		if err != nil {
 			t.Fatal(err)
 		}

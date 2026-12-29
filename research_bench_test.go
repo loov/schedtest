@@ -23,7 +23,7 @@ var studyTargets = []studyTarget{
 	{"examples/indexed", "Latency", "newLatency", true},
 	{"examples/selectcase", "JobResult", "newJobResult", false},
 	{"examples/selectcase", "Stream", "newStream", false},
-	{"examples/rowbuffer", "transferSSA", "newTransfer", true},
+	{"examples/rowbuffer", "transferFixed", "newTransfer", true},
 	{"internal/modeltest", "transfer", "", false},
 	{"internal/modeltest", "sparseHeap", "", false},
 }
@@ -126,7 +126,7 @@ func TestStudyBenchmarks(t *testing.T) {
 	if rows {
 		// The saved plan has a different graph. Use the model as
 		// the reference and measure both fixed search layouts.
-		targets = []studyTarget{{dir: "examples/rowbuffer", name: "transferSSA", fixed: true}}
+		targets = []studyTarget{{dir: "examples/rowbuffer", name: "transferFixed", fixed: true}}
 	}
 	targets = slices.DeleteFunc(slices.Clone(targets), func(x studyTarget) bool { return !x.fixed })
 	pkgs := map[string]*ssa.Package{}

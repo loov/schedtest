@@ -109,7 +109,7 @@ func compareFault(t *testing.T, setup func(*st.Scenario), last string) {
 		if !ok || len(got.Path) == 0 || got.Path[len(got.Path)-1].Label != last {
 			t.Fatal(mode, err)
 		}
-		if _, ok := errors.AsType[st.SSAPanic](got.Cause); !ok {
+		if _, ok := errors.AsType[st.ModelPanic](got.Cause); !ok {
 			t.Fatal(mode, got.Cause)
 		}
 		if want == nil {

@@ -14,7 +14,7 @@ func outcomes[S comparable](t *testing.T, m st.Machine[S]) error {
 		t.Fatal(err)
 	}
 	_, err = m.Explore(st.Options{Schedule: "0,0.1,0"})
-	p, ok := errors.AsType[st.SSAPanic](err)
+	p, ok := errors.AsType[st.ModelPanic](err)
 	if !ok {
 		t.Fatal(err)
 	}

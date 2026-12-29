@@ -657,9 +657,9 @@ func (e *emitter) bindChannelHistory() {
 			}
 		}
 	}
-	e.line(`st.BindSSAChannelHistory(&m,func(s *worldSSA,c st.Choice)st.SSAChannelStep{
+	e.line(`st.BindChannelHistory(&m,func(s *worldSSA,c st.Choice)st.ChannelStep{
 		p:=s.Wait[c.Actor]
-		if p.op==0 || p.done {return st.SSAChannelStep{}}
+		if p.op==0 || p.done {return st.ChannelStep{}}
 		op:=operationsSSA[p.op].cases[0]
 		b:=bufferAtSSA(s,op.field)
 		peer:=-1
@@ -667,6 +667,6 @@ func (e *emitter) bindChannelHistory() {
 			t,_:=transfersSSA(s,c.Actor,c.Variant)
 			peer=t.peer
 		}
-		return st.SSAChannelStep{Active:true,Send:op.send,Peer:peer,Len:int(*b.n),Cap:b.capacity}
+		return st.ChannelStep{Active:true,Send:op.send,Peer:peer,Len:int(*b.n),Cap:b.capacity}
 	})`)
 }

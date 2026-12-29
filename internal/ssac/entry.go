@@ -20,10 +20,10 @@ func (e *emitter) bindEntry() {
 		}
 	}
 	if len(ranges) == 0 {
-		e.line("st.BindSSAEntry(&m,nil)")
+		e.line("st.BindEntry(&m,nil)")
 		return
 	}
-	e.line("st.BindSSAEntry(&m,func(id int)bool{return %s})", strings.Join(ranges, " || "))
+	e.line("st.BindEntry(&m,func(id int)bool{return %s})", strings.Join(ranges, " || "))
 }
 
 // Require the first instruction to be the gate itself. In particular,

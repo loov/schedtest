@@ -33,7 +33,7 @@ func faultArms[S comparable](t *testing.T, m st.Machine[S]) *st.Failure {
 			if !ok || f.Cause != m.Check(s) {
 				t.Fatal(path, err)
 			}
-			if _, ok := errors.AsType[st.SSAPanic](f.Cause); !ok {
+			if _, ok := errors.AsType[st.ModelPanic](f.Cause); !ok {
 				t.Fatal(f)
 			}
 			failure = f

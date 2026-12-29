@@ -81,7 +81,7 @@ func (e *emitter) bindWaitGroupHistory() {
 	if len(e.waitBudget) == 0 {
 		return
 	}
-	e.line("st.BindSSAWaitGroupHistory(&m,func(s *worldSSA,id int)(string,int32){")
+	e.line("st.BindWaitGroupHistory(&m,func(s *worldSSA,id int)(string,int32){")
 	e.byGroup("id", func(b *body) {
 		e.line("switch s.%s.PC{", b.actorFrame())
 		for _, g := range b.gates[1:] {

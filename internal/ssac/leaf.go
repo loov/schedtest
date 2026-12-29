@@ -148,7 +148,7 @@ func concatenates(x *ssa.BinOp) bool {
 }
 
 func textOverflow(x *ssa.BinOp, arg func(ssa.Value) string) string {
-	return fmt.Sprintf("int64(len(%s))+int64(len(%s))>st.SSAMaxText", arg(x.X), arg(x.Y))
+	return fmt.Sprintf("int64(len(%s))+int64(len(%s))>st.MaxText", arg(x.X), arg(x.Y))
 }
 
 // SSA propagates constants through variables. In Go source, converting

@@ -78,7 +78,7 @@ func init() {
 	}
 }
 
-func RegisterSSAMachine[S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func() Machine[S], plan SSANativeProjection) {
+func RegisterMachine[S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func() Machine[S], plan NativeProjection) {
 	compiledSites.add(variant, file, line, literal, compiledSite{offset: offset, features: features,
 		compile: func(b frameBinding) (Machine[ModelState], error) {
 			return bindFixedMachine(b, build(), plan)
@@ -100,7 +100,7 @@ func RegisterSSAMachine[S comparable](variant, file string, line int, literal bo
 	})
 }
 
-func RegisterSSASharedMachine[S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func() Machine[S]) {
+func RegisterSharedMachine[S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func() Machine[S]) {
 	sharedSites.add(variant, file, line, literal, compiledSite{offset: offset, features: features,
 		compile: func(b frameBinding) (Machine[ModelState], error) {
 			return bindFixedMachine(b, build(), sharedProjection(file, line))
@@ -108,21 +108,21 @@ func RegisterSSASharedMachine[S comparable](variant, file string, line int, lite
 	})
 }
 
-// RegisterSSACase binds each input to a fresh initial state. Only the
+// RegisterCase binds each input to a fresh initial state. Only the
 // factory is shared across calls, even for concurrent table subtests.
-func RegisterSSACase[C any, S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func(C) (Machine[S], error), plan SSANativeProjection) {
+func RegisterCase[C any, S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func(C) (Machine[S], error), plan NativeProjection) {
 	compiledSites.add(variant, file, line, literal, caseSite(file, line, offset, features, build, plan))
 }
 
-func RegisterSSASharedCase[C any, S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func(C) (Machine[S], error)) {
+func RegisterSharedCase[C any, S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func(C) (Machine[S], error)) {
 	sharedSites.add(variant, file, line, literal, caseSite(file, line, offset, features, build, sharedProjection(file, line)))
 }
 
-func sharedProjection(file string, line int) SSANativeProjection {
-	return SSANativeProjection{Reject: fmt.Sprintf("%s:%d: native projection does not support SharedMemory", file, line)}
+func sharedProjection(file string, line int) NativeProjection {
+	return NativeProjection{Reject: fmt.Sprintf("%s:%d: native projection does not support SharedMemory", file, line)}
 }
 
-func caseSite[C any, S comparable](file string, line, offset int, features frameFeatures, build func(C) (Machine[S], error), plan SSANativeProjection) compiledSite {
+func caseSite[C any, S comparable](file string, line, offset int, features frameFeatures, build func(C) (Machine[S], error), plan NativeProjection) compiledSite {
 	return compiledSite{inputs: 1, offset: offset, features: features,
 		compile: func(b frameBinding) (Machine[ModelState], error) {
 			x, ok := caseArgument[C](b.input)
@@ -178,11 +178,11 @@ func caseArgument[C any](input *compiledCase) (C, bool) {
 
 // Defer the lookup until all generated files have registered. A later
 // registration on the same line can still make the ordinary site ambiguous.
-func RegisterSSAAlias(variant, file string, line int, literal bool) {
+func RegisterAlias(variant, file string, line int, literal bool) {
 	compiledSites.add(variant, file, line, literal, compiledSite{unchanged: true})
 }
 
-func RegisterSSARejection(variant, file string, line int, literal bool, reason string, shared, limited bool) {
+func RegisterRejection(variant, file string, line int, literal bool, reason string, shared, limited bool) {
 	sites := compiledSites
 	if shared {
 		sites = sharedSites
@@ -211,9 +211,9 @@ func (r compiledRegistry) addSource(variant, file, source string, line int, lite
 	}
 }
 
-// RegisterSSAImport binds a declaration in a dependency under both
+// RegisterImport binds a declaration in a dependency under both
 // runtime spellings. Its basename can also occur in the test package.
-func RegisterSSAImport(variant, file, source string, line int, literal bool, offset, inputs int, linear, shared bool, reason string, limited bool) {
+func RegisterImport(variant, file, source string, line int, literal bool, offset, inputs int, linear, shared bool, reason string, limited bool) {
 	sites := compiledSites
 	if shared {
 		sites = sharedSites
@@ -294,39 +294,39 @@ func lookupCompiledSite(setup any, shared bool, variant string) (compiledSite, e
 	return site, nil
 }
 
-func SSAPredicateMisuse(site, reason string) {
+func PredicateMisuse(site, reason string) {
 	panic(misuse(site + ": " + reason))
 }
 
-type SSATime = ssaTime
+type ModelTime = modelTime
 
-func SSANow(now int64) SSATime { return ssaNow(now) }
+func ModelNow(now int64) ModelTime { return modelNow(now) }
 
-const SSALastClock = lastClock
-const SSAMaxText = maxText
+const LastClock = lastClock
+const MaxText = maxText
 
-// SSAChoiceCount checks the argument before the actor parks. An
+// CheckChoiceCount checks the argument before the actor parks. An
 // invalid count is API misuse, not a blocked offer or a user panic.
-func SSAChoiceCount(n int, site string) int {
+func CheckChoiceCount(n int, site string) int {
 	if n < 1 {
 		panic(misuse(site + ": invalid choice count"))
 	}
 	return n
 }
 
-// BindSSALanes records the original declaration independently of
+// BindLanes records the original declaration independently of
 // which rows the generated search can actually merge.
-func BindSSALanes[S comparable](m *Machine[S], first, count int, transfers func(S, int, func(int, int, int)), pinned func(*S) bool) {
-	m.bindSSALanes(first, count, transfers, pinned)
+func BindLanes[S comparable](m *Machine[S], first, count int, transfers func(S, int, func(int, int, int)), pinned func(*S) bool) {
+	m.bindLanes(first, count, transfers, pinned)
 }
 
-func BindSSAEntry[S comparable](m *Machine[S], independent func(int) bool) {
-	m.bindSSAEntry(independent)
+func BindEntry[S comparable](m *Machine[S], independent func(int) bool) {
+	m.bindEntry(independent)
 }
 
-type SSAPanic = modelPanic
+type ModelPanic = modelPanic
 
-func NewSSAPanic(text, typ string) SSAPanic { return modelPanic{Fault(text), typ} }
+func NewModelPanic(text, typ string) ModelPanic { return modelPanic{Fault(text), typ} }
 
 // Managed frames and ordinary machines leave this nil. Keep the typed
 // search and script bindings out of the copies made by every Explore.
@@ -381,24 +381,24 @@ func (m *Machine[S]) editExecution() *executionData[S] {
 	return &next
 }
 
-// BindSSALabels initializes a fixed machine with the active actor names
+// BindLabels initializes a fixed machine with the active actor names
 // for scripts and replay and an empty workspace for repeated searches.
-func BindSSALabels[S comparable](m *Machine[S], labels []string) {
+func BindLabels[S comparable](m *Machine[S], labels []string) {
 	e := m.editExecution()
 	e.bindings.labels = labels
 	e.workspace = new(searchScratch[S])
 }
 
-// BindSSAChoices associates each suspended ChooseNamed with its options.
+// BindChoices associates each suspended ChooseNamed with its options.
 // Entry, numeric choices and ordinary steps have no option names.
-func BindSSAChoices[S comparable](m *Machine[S], options func(S, int) []string) {
+func BindChoices[S comparable](m *Machine[S], options func(S, int) []string) {
 	m.editExecution().bindings.options = options
 }
 
-func BindSSAPredicate[S comparable](m *Machine[S], name string, holds func(S) bool, cover bool) {
+func BindPredicate[S comparable](m *Machine[S], name string, holds func(S) bool, cover bool) {
 	e := m.editExecution()
 	e.bindings.predicates = maps.Clone(e.bindings.predicates)
-	m.bindSSAPredicate(name, holds, cover)
+	m.bindPredicate(name, holds, cover)
 }
 
 // Only the ID view interns snapshots across calls. Keep the report
@@ -478,7 +478,7 @@ func indexTypedSnapshots[S comparable](src Machine[S], mode ModelMode, steps com
 		m.execution.bindings.options = func(id ModelState, actor int) []string { return options(load(id), actor) }
 	}
 	for name, test := range src.execution.bindings.predicates {
-		m.bindSSAPredicate(name, func(id ModelState) bool { return test(load(id)) }, false)
+		m.bindPredicate(name, func(id ModelState) bool { return test(load(id)) }, false)
 	}
 	for _, g := range src.goals {
 		m.goals = append(m.goals, goal[ModelState]{g.name, m.execution.bindings.predicates[g.name]})

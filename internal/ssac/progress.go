@@ -103,7 +103,7 @@ func (e *emitter) bindConditions() {
 	e.bindWaitGroupHistory()
 	e.bindChoices()
 	for _, p := range e.predicates {
-		e.line("st.BindSSAPredicate(&m,%q,%s,%t)", p.name, p.check.condition(), p.cover)
+		e.line("st.BindPredicate(&m,%q,%s,%t)", p.name, p.check.condition(), p.cover)
 	}
 	if e.eventually != nil {
 		e.line("m.Eventually=%s", e.eventually.condition())

@@ -4,7 +4,7 @@ import "fmt"
 
 // The channel history requires a single channel and no other fields,
 // so it cannot also be present on a machine with a WaitGroup.
-func (m *Machine[S]) bindSSAWaitGroupHistory(wait func(*S, int) (string, int32)) {
+func (m *Machine[S]) bindWaitGroupHistory(wait func(*S, int) (string, int32)) {
 	initial, actors, resume := m.Initial, m.Actors, m.Resume
 	m.History = func(events []Event) []WaitEdge {
 		s := initial
@@ -24,16 +24,16 @@ func (m *Machine[S]) bindSSAWaitGroupHistory(wait func(*S, int) (string, int32))
 	}
 }
 
-// ssaChannelStep describes a direct send or receive before a transition.
+// channelStep describes a direct send or receive before a transition.
 // A completed handoff resumes the actor without accessing the channel.
-type ssaChannelStep struct {
+type channelStep struct {
 	Active, Send   bool
 	Peer, Len, Cap int
 }
 
 // Replay only failed paths. Writers belong to this replay, never to the
 // comparable snapshot or to a machine shared by concurrent searches.
-func (m *Machine[S]) bindSSAChannelHistory(step func(*S, Choice) ssaChannelStep) {
+func (m *Machine[S]) bindChannelHistory(step func(*S, Choice) channelStep) {
 	initial, actors, offer, resume := m.Initial, m.Actors, m.Offer, m.Resume
 	m.History = func(events []Event) []WaitEdge {
 		s := initial
@@ -99,7 +99,7 @@ func (m *Machine[S]) bindSSAChannelHistory(step func(*S, Choice) ssaChannelStep)
 // Replay into private tables so restoring a snapshot or retrying a
 // shorter schedule never reuses a previous writer. Keep the existing
 // wait graph for a path that ends blocked on a WaitGroup.
-func (m *Machine[S]) bindSSAMemoryHistory(access func(*S, int) (int64, string), syncs ...func(*S, *S, int, func(int, string))) {
+func (m *Machine[S]) bindMemoryHistory(access func(*S, int) (int64, string), syncs ...func(*S, *S, int, func(int, string))) {
 	initial, resume, waits := m.Initial, m.Resume, m.History
 	m.History = func(events []Event) []WaitEdge {
 		h := history{

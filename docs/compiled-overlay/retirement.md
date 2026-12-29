@@ -130,7 +130,7 @@ PageHits and Latency also show like-for-like layouts.
 | SparseHeapWarm | interpreter / managed | 8,964 | 8,802 | 0.971 | 0.987 | 3,572 / 3,572 | 19 / 19 |
 | Stream | interpreter / copy | 28,480 | 4,140 | 0.145 | 0.147 | 23,284 / 3,892 | 170 / 17 |
 | Transfer | interpreter / managed | 20,113 | 19,955 | 0.992 | 0.995 | 3,572 / 3,572 | 19 / 19 |
-| transferSSA | interpreter / copy | 2,100,451 | 456,044 | 0.217 | 0.218 | 5,684 / 6,771 | 21 / 18 |
+| transferFixed | interpreter / copy | 2,100,451 | 456,044 | 0.217 | 0.218 | 5,684 / 6,771 | 21 / 18 |
 
 All ten matched workloads met both timing targets on this machine.
 `benchstat` found lower times on every row (20 samples per side,
@@ -140,7 +140,7 @@ fewer allocations. The byte counts include amortized workspace
 growth and depend on the duration of a batch.
 
 PageHits and Latency compare against saved plans at 2,804 and 2,994
-steps. JobResult, QueuedResult, Stream and transferSSA compare against
+steps. JobResult, QueuedResult, Stream and transferFixed compare against
 the interpreter at 32, 33, 34 and 4,332 steps. Their [old generated
 plans](baseline.md#unmatched-searches) have different choice boundaries.
 The ratios for those four workloads establish parity with the model
@@ -153,7 +153,7 @@ with `SCHEDTEST_STUDY_BUILD=1` and each of `SCHEDTEST_STUDY_FIXED`,
 `SCHEDTEST_STUDY_CHANNELS` and `SCHEDTEST_STUDY_ROWS` set to 1 in
 separate invocations. Run `-test.run=^$ -test.bench=^BenchmarkStudy
 -test.benchmem -test.benchtime=150ms` in the corresponding example
-package. Use the row study for transferSSA. Select `.plan.test` for
+package. Use the row study for transferFixed. Select `.plan.test` for
 the two plan controls and `.model.test` for the other four controls.
 Use `.fixed.test` for the candidate. Verify step counts in each pair.
 

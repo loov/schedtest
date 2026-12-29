@@ -32,7 +32,7 @@ func checkMutation[S comparable](t *testing.T, m st.Machine[S], broken, model bo
 			continue
 		}
 		var f *st.Failure
-		var p st.SSAPanic
+		var p st.ModelPanic
 		if !errors.As(err, &f) || deadlockSSA && f.Cause != st.Deadlock(0) || !deadlockSSA && !errors.As(f.Cause, &p) {
 			t.Fatal(opts, err)
 		}

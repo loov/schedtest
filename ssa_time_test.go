@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-func TestSSAInstant(t *testing.T) {
-	times := []ssaTime{{}, ssaNow(1), ssaNow(lastClock)}
+func TestModelInstant(t *testing.T) {
+	times := []modelTime{{}, modelNow(1), modelNow(lastClock)}
 	p := program{tuples: map[string]int64{}, values: [][]int64{nil}}
 	words := []int64{0, timeAt(1), timeAt(lastClock)}
 	for i, base := range times {
@@ -35,13 +35,13 @@ func TestSSAInstant(t *testing.T) {
 			}
 		}
 	}
-	if v, ok := ssaNow(lastClock).Add(math.MaxInt64); !ok || v.Sub(ssaNow(1)) != math.MaxInt64 || ssaNow(1).Sub(v) != math.MinInt64 {
+	if v, ok := modelNow(lastClock).Add(math.MaxInt64); !ok || v.Sub(modelNow(1)) != math.MaxInt64 || modelNow(1).Sub(v) != math.MinInt64 {
 		t.Fatal(v, ok)
 	}
-	if _, ok := (ssaTime{}).Add(timeSplit); ok {
+	if _, ok := (modelTime{}).Add(timeSplit); ok {
 		t.Fatal("crossed zero range")
 	}
-	if _, ok := ssaNow(1).Add(math.MinInt64); ok {
+	if _, ok := modelNow(1).Add(math.MinInt64); ok {
 		t.Fatal("crossed clock range")
 	}
 }

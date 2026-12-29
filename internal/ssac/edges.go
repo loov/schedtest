@@ -51,7 +51,7 @@ func (e *emitter) storedType(t types.Type) string {
 
 func (e *emitter) nativeType(t types.Type) string {
 	if isTime(t) {
-		return "st.SSATime"
+		return "st.ModelTime"
 	}
 	if scalar(t.Underlying()) {
 		return t.Underlying().String()

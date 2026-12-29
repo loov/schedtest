@@ -139,7 +139,7 @@ func (e *emitter) bindChoices() {
 	} else if !dynamic {
 		return
 	}
-	e.line("st.BindSSAChoices(&m,func(s worldSSA,id int)[]string{")
+	e.line("st.BindChoices(&m,func(s worldSSA,id int)[]string{")
 	n = 0
 	e.byGroup("id", func(b *body) {
 		if len(b.named) == 0 && !dynamic {

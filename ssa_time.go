@@ -5,16 +5,16 @@ import "math"
 // A typed snapshot stores the instant itself. Managed frames use
 // interned IDs for the largest clock values. Comparing those IDs would
 // depend on which actor happened to evaluate Add first.
-type ssaTime struct {
+type modelTime struct {
 	ticks uint64
 	clock bool // distinguish the logical clock from times near Go's zero
 }
 
-func ssaNow(now int64) ssaTime { return ssaTime{uint64(timeAt(now)), true} }
+func modelNow(now int64) modelTime { return modelTime{uint64(timeAt(now)), true} }
 
-func (t ssaTime) IsZero() bool         { return t == ssaTime{} }
-func (t ssaTime) Equal(u ssaTime) bool { return t == u }
-func (t ssaTime) Before(u ssaTime) bool {
+func (t modelTime) IsZero() bool           { return t == modelTime{} }
+func (t modelTime) Equal(u modelTime) bool { return t == u }
+func (t modelTime) Before(u modelTime) bool {
 	if t.clock != u.clock {
 		return u.clock
 	}
@@ -23,8 +23,8 @@ func (t ssaTime) Before(u ssaTime) bool {
 	}
 	return int64(t.ticks) < int64(u.ticks)
 }
-func (t ssaTime) After(u ssaTime) bool { return u.Before(t) }
-func (t ssaTime) Compare(u ssaTime) int {
+func (t modelTime) After(u modelTime) bool { return u.Before(t) }
+func (t modelTime) Compare(u modelTime) int {
 	if t == u {
 		return 0
 	}
@@ -34,7 +34,7 @@ func (t ssaTime) Compare(u ssaTime) int {
 	return 1
 }
 
-func (t ssaTime) Sub(u ssaTime) int64 {
+func (t modelTime) Sub(u modelTime) int64 {
 	if t == u {
 		return 0
 	}
@@ -54,10 +54,10 @@ func (t ssaTime) Sub(u ssaTime) int64 {
 
 // Match the two disjoint ranges accepted by program.addTime. An
 // addition outside these ranges is a model limit, not a Go panic.
-func (t ssaTime) Add(d int64) (ssaTime, bool) {
+func (t modelTime) Add(d int64) (modelTime, bool) {
 	sum := t.ticks + uint64(d)
 	if t.clock {
-		return ssaTime{sum, true}, sum >= timeSplit && (sum < t.ticks) == (d < 0)
+		return modelTime{sum, true}, sum >= timeSplit && (sum < t.ticks) == (d < 0)
 	}
-	return ssaTime{sum, false}, int64(sum) < timeSplit && (int64(sum) < int64(t.ticks)) == (d < 0)
+	return modelTime{sum, false}, int64(sum) < timeSplit && (int64(sum) < int64(t.ticks)) == (d < 0)
 }

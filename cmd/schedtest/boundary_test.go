@@ -35,7 +35,7 @@ func Set(s *st.Scenario) {
 	s.Invariant(func() bool { return x == 0 })
 }
 func TestNative(t *testing.T) { st.Test(t, Set, st.Options{}) }
-func TestSSA(t *testing.T) {
+func TestCompiledSetup(t *testing.T) {
 	st.Run(t, func(t *testing.T) { st.Check(t, Set, st.Options{}) })
 }
 `,
@@ -45,7 +45,7 @@ import ("testing"; st "github.com/loov/schedtest")
 func Other(s *st.Scenario) {
 	s.Go("other", func(a *st.Actor) { a.Step("start") })
 }
-func TestSSA(t *testing.T) { st.Run(t, func(t *testing.T){ st.Check(t, Other, st.Options{}) }) }
+func TestCompiledSetup(t *testing.T) { st.Run(t, func(t *testing.T){ st.Check(t, Other, st.Options{}) }) }
 `,
 	})
 	fail := func(args ...string) string {
@@ -61,9 +61,9 @@ func TestSSA(t *testing.T) { st.Run(t, func(t *testing.T){ st.Check(t, Other, st
 	if got := load(t, "native.json"); got.Scheduling != command.Native || got.Test != "TestNative" {
 		t.Fatal(got)
 	}
-	fail("explore", "-run", "TestSSA", "./...")
+	fail("explore", "-run", "TestCompiledSetup", "./...")
 	want := load(t, "failure.json")
-	if want.Scheduling != command.Model || want.Test != "TestSSA" {
+	if want.Scheduling != command.Model || want.Test != "TestCompiledSetup" {
 		t.Fatal(want)
 	}
 	for _, mode := range []string{"replay", "minimize"} {

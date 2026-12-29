@@ -13,7 +13,7 @@ func escaped[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.F
 	t.Helper()
 	_, err := m.Explore(opts)
 	var f *st.Failure
-	var p st.SSAPanic
+	var p st.ModelPanic
 	if !errors.As(err, &f) || !errors.As(f.Cause, &p) {
 		t.Fatal(opts, err)
 	}

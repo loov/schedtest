@@ -14,22 +14,22 @@ import (
 // tests start. Identical shapes may occur in multiple source variants.
 var generatedBlocks = compiledBlocks{}
 
-type SSAOps = frameOps
-type SSAFrame = frame
+type FrameOps = frameOps
+type Frame = frame
 
-func RegisterSSABlock(key string, block compiledBlock) {
+func RegisterBlock(key string, block compiledBlock) {
 	generatedBlocks[key] = block
 }
 
-func SSAAction[T ssa.Instruction](f *frame, _ func(*Executor, *frame, T) bool) T {
+func CurrentAction[T ssa.Instruction](f *frame, _ func(*Executor, *frame, T) bool) T {
 	return f.code[f.pc].(T)
 }
 
-func SSAValue[T ssa.Instruction](f *frame, _ func(*Executor, T, *operands) int64) (T, *operands) {
+func CurrentValue[T ssa.Instruction](f *frame, _ func(*Executor, T, *operands) int64) (T, *operands) {
 	return f.code[f.pc].(T), &f.ops[f.pc]
 }
 
-func (v *Executor) SSAEnter(f *frame) bool {
+func (v *Executor) EnterInstruction(f *frame) bool {
 	if v.compiledPrefix < v.directLimit {
 		v.compiledPrefix++
 		return false
@@ -42,22 +42,22 @@ func (v *Executor) enterChecked(f *frame) bool {
 	return v.sharedMemory && (v.mode == inActor || v.mode == inContract && v.outer == inActor && v.keeps) && v.memoryGate(f.code[f.pc])
 }
 
-func (f *frame) SSAAssign(op *operands, x int64) {
+func (f *frame) Assign(op *operands, x int64) {
 	f.regs[op.dst] = x
 	f.pc++
 }
 
 // A bound memory operation only needs the instruction on the slow path.
-func (f *frame) SSAUnOp(v *Executor) {
+func (f *frame) UnOp(v *Executor) {
 	op := &f.ops[f.pc]
 	if op.bound == loadWord {
-		f.SSAAssign(op, v.Load(f.operand(op.x)))
+		f.Assign(op, v.Load(f.operand(op.x)))
 		return
 	}
-	f.SSAAssign(op, frameOps{}.UnOp(v, f.code[f.pc].(*ssa.UnOp), op))
+	f.Assign(op, frameOps{}.UnOp(v, f.code[f.pc].(*ssa.UnOp), op))
 }
 
-func (f *frame) SSAStore(v *Executor) {
+func (f *frame) Store(v *Executor) {
 	op := &f.ops[f.pc]
 	if op.bound == storeWord {
 		v.Store(f.operand(op.x), f.operand(op.y))
@@ -67,34 +67,34 @@ func (f *frame) SSAStore(v *Executor) {
 	frameOps{}.Store(v, f, f.code[f.pc].(*ssa.Store))
 }
 
-func (f *frame) SSAFieldAddr(v *Executor) {
+func (f *frame) FieldAddr(v *Executor) {
 	op := &f.ops[f.pc]
 	if op.direct {
-		f.SSAAssign(op, op.fieldAddress(f.operand(op.x)))
+		f.Assign(op, op.fieldAddress(f.operand(op.x)))
 		return
 	}
-	f.SSAAssign(op, frameOps{}.FieldAddr(v, f.code[f.pc].(*ssa.FieldAddr), op))
+	f.Assign(op, frameOps{}.FieldAddr(v, f.code[f.pc].(*ssa.FieldAddr), op))
 }
 
-func (f *frame) SSAIndexAddr(v *Executor) {
+func (f *frame) IndexAddr(v *Executor) {
 	op := &f.ops[f.pc]
 	if op.direct {
 		base, j := f.operand(op.x), f.operand(op.y)
 		if op.total < 0 {
-			f.SSAAssign(op, v.Index(base, j, op.size))
+			f.Assign(op, v.Index(base, j, op.size))
 		} else {
-			f.SSAAssign(op, v.ArrayIndex(base, j, op.total, op.size))
+			f.Assign(op, v.ArrayIndex(base, j, op.total, op.size))
 		}
 		return
 	}
-	f.SSAAssign(op, frameOps{}.IndexAddr(v, f.code[f.pc].(*ssa.IndexAddr), op))
+	f.Assign(op, frameOps{}.IndexAddr(v, f.code[f.pc].(*ssa.IndexAddr), op))
 }
 
 func (frameOps) Communication(v *Executor, _ *frame, _ ssa.Instruction) bool { return v.communicate() }
 
-// RegisterSSAFrames retains the source identity and shared code only.
+// RegisterFrames retains the source identity and shared code only.
 // Each compilation binds fresh descriptors and initializes its own heap.
-func RegisterSSAFrames(variant, file string, line int, literal bool, offset, inputs int, linear, shared bool) {
+func RegisterFrames(variant, file string, line int, literal bool, offset, inputs int, linear, shared bool) {
 	sites := compiledSites
 	if shared {
 		sites = sharedSites
@@ -158,7 +158,7 @@ func bindManagedHistory[S comparable](b frameBinding, src *Machine[S]) {
 	}
 }
 
-func bindFixedMachine[S comparable](b frameBinding, src Machine[S], plan SSANativeProjection) (Machine[ModelState], error) {
+func bindFixedMachine[S comparable](b frameBinding, src Machine[S], plan NativeProjection) (Machine[ModelState], error) {
 	steps := command.Model
 	if b.cfg.SharedMemory {
 		steps = command.SharedMemory

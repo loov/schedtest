@@ -16,7 +16,7 @@ func variants[S comparable](t *testing.T, m st.Machine[S]) [2]error {
 	var failures [2]error
 	for i := range failures {
 		err := m.Check(m.Resume(s, st.Choice{Variant: i}))
-		if _, ok := errors.AsType[st.SSAPanic](err); ok != (firstFailsSSA || i == 1) || !ok && err != nil {
+		if _, ok := errors.AsType[st.ModelPanic](err); ok != (firstFailsSSA || i == 1) || !ok && err != nil {
 			t.Fatal(i, err)
 		}
 		failures[i] = err

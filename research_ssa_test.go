@@ -135,7 +135,7 @@ func appendModelFactory(fn *ssa.Function, code []byte) []byte {
 		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return cfg.Compile(%s)}\n", fn.Name())
 	} else {
 		pos := fn.Prog.Fset.Position(fn.Pos())
-		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return st.CompileSSALiteral(cfg,%q,%d)}\n", pos.Filename, pos.Line)
+		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return st.CompileLiteral(cfg,%q,%d)}\n", pos.Filename, pos.Line)
 	}
 	return code
 }
@@ -284,7 +284,7 @@ func addManagedReference(t *testing.T, dir string, files map[string]string, root
 			if err != nil {
 				continue
 			}
-			fmt.Fprintf(&registrations, "func init(){st.RegisterSSAFrames(\"\",%q,%d,%t,%d,%d,false,%t)}\n", file, pos.Line, fn.Parent() != nil, offset, len(fn.Params)-1, shared)
+			fmt.Fprintf(&registrations, "func init(){st.RegisterFrames(\"\",%q,%d,%t,%d,%d,false,%t)}\n", file, pos.Line, fn.Parent() != nil, offset, len(fn.Params)-1, shared)
 		}
 	}
 	dest, err := filepath.Abs(filepath.Join(dir, "reference_ssa_test.go"))

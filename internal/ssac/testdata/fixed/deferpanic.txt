@@ -50,7 +50,7 @@ func outcome[S comparable](t *testing.T, m st.Machine[S], path []st.Choice) erro
 	if !ok || !slices.Equal(f.Path, path) {
 		t.Fatal(path, err)
 	}
-	if _, ok := errors.AsType[st.SSAPanic](f.Cause); !ok {
+	if _, ok := errors.AsType[st.ModelPanic](f.Cause); !ok {
 		t.Fatal(path, f.Cause)
 	}
 	return f.Cause
@@ -59,7 +59,7 @@ func outcome[S comparable](t *testing.T, m st.Machine[S], path []st.Choice) erro
 func TestCompiled(t *testing.T) {
 	m := machineSSA()
 	_, err := m.Explore(st.Options{})
-	if _, ok := errors.AsType[st.SSAPanic](err); !ok {
+	if _, ok := errors.AsType[st.ModelPanic](err); !ok {
 		t.Fatal("search missed panic", err)
 	}
 	variants := map[string]int{"caller": 1, "exit": 4, "value": 2, "delta": 2, "finish": 1}

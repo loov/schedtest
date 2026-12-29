@@ -26,13 +26,13 @@ func TestCompiledBindingCopies(t *testing.T) {
 	if m.unmodifiedTypedMachine() != nil || m.execution.reference() || m.execution.specialized() {
 		t.Fatal("empty machine has compiled configuration")
 	}
-	BindSSAPredicate(&m, "ready", func(id ModelState) bool { return id == 1 }, false)
-	BindSSALabels(&m, []string{"old"})
-	BindSSAChoices(&m, func(ModelState, int) []string { return []string{"a"} })
+	BindPredicate(&m, "ready", func(id ModelState) bool { return id == 1 }, false)
+	BindLabels(&m, []string{"old"})
+	BindChoices(&m, func(ModelState, int) []string { return []string{"a"} })
 	other := m
-	BindSSALabels(&other, []string{"new"})
-	BindSSAChoices(&other, func(ModelState, int) []string { return []string{"b"} })
-	BindSSAPredicate(&other, "new", func(ModelState) bool { return true }, false)
+	BindLabels(&other, []string{"new"})
+	BindChoices(&other, func(ModelState, int) []string { return []string{"b"} })
+	BindPredicate(&other, "new", func(ModelState) bool { return true }, false)
 	if _, ok := LookupPredicate(m, "new"); ok {
 		t.Fatal("added predicate to the original machine")
 	}
@@ -52,7 +52,7 @@ func TestCompiledBindingCopies(t *testing.T) {
 // a nested search before the outer one has finished using the table.
 func TestCompiledJournalReuse(t *testing.T) {
 	m := comparisonMachine()
-	BindSSALabels(&m, []string{"write"})
+	BindLabels(&m, []string{"write"})
 	want, err := m.Explore(Options{})
 	if err != nil || !want.Complete || want.States != 2 {
 		t.Fatal(want, err)
@@ -119,7 +119,7 @@ func TestCompiledCopyReuse(t *testing.T) {
 	if err != nil || all.Runs != 64 {
 		t.Fatal(all, err)
 	}
-	BindSSALabels(&m, []string{"pick"})
+	BindLabels(&m, []string{"pick"})
 	check := func(t *testing.T, run Machine[state], opts Options, expected Stats) {
 		t.Helper()
 		if got, err := run.Explore(opts); err != nil || got != expected {
@@ -130,7 +130,7 @@ func TestCompiledCopyReuse(t *testing.T) {
 	// visits. A size hint would select a flat table from the start.
 	for _, exhaustive := range []bool{false, true} {
 		fresh := m
-		BindSSALabels(&fresh, []string{"pick"})
+		BindLabels(&fresh, []string{"pick"})
 		expected := want
 		if exhaustive {
 			expected = all

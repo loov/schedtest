@@ -19,7 +19,7 @@ type laneVerification[S comparable] struct {
 	pinned, orbit func(S) S
 }
 
-func (m *Machine[S]) bindSSALanes(first, count int, transfers func(S, int, func(int, int, int)), pinned func(*S) bool) {
+func (m *Machine[S]) bindLanes(first, count int, transfers func(S, int, func(int, int, int)), pinned func(*S) bool) {
 	g := actorRange{first, count}
 	if l := m.compiledLanes; l != nil {
 		// Only ordinary groups can have more than one declaration.

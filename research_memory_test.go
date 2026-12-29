@@ -98,7 +98,7 @@ func TestStudyProtectedMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	pos := fn.Prog.Fset.Position(fn.Pos())
-	src = fmt.Appendf(src, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return st.CompileSSALiteral(cfg,%q,%d)}\n", pos.Filename, pos.Line)
+	src = fmt.Appendf(src, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return st.CompileLiteral(cfg,%q,%d)}\n", pos.Filename, pos.Line)
 	checkStudyGraph(t, dir, fn, src, 50, 68, 19, 20, 0)
 }
 

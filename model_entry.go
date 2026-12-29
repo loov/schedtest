@@ -1,9 +1,9 @@
 package schedtest
 
-// bindSSAEntry takes the compiler's proof that the actor's first step
+// bindEntry takes the compiler's proof that the actor's first step
 // only moves its private PC. The proof covers the generated callbacks
 // and initial state. Without it, explore the full graph.
-func (m *Machine[S]) bindSSAEntry(independent func(int) bool) {
+func (m *Machine[S]) bindEntry(independent func(int) bool) {
 	if independent == nil {
 		m.entry = func(Machine[S]) ([]Choice, func(S) bool) { return nil, nil }
 		return

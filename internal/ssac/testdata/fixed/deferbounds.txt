@@ -42,7 +42,7 @@ func replayBounds[S comparable](t *testing.T, m st.Machine[S], path []st.Choice,
 	if !ok || !slices.Equal(f.Path, path) {
 		t.Fatal(path, err)
 	}
-	p, ok := errors.AsType[st.SSAPanic](f.Cause)
+	p, ok := errors.AsType[st.ModelPanic](f.Cause)
 	if !ok {
 		t.Fatal(path, f.Cause)
 	}
@@ -52,7 +52,7 @@ func replayBounds[S comparable](t *testing.T, m st.Machine[S], path []st.Choice,
 func TestCompiled(t *testing.T) {
 	m := machineSSA()
 	_, err := m.Explore(st.Options{Compact: true, Audit: true})
-	if _, ok := errors.AsType[st.SSAPanic](err); !ok {
+	if _, ok := errors.AsType[st.ModelPanic](err); !ok {
 		t.Fatal("missed bounds panic", err)
 	}
 	counts := [...]int{1, 4, 1, 2, 1}

@@ -361,7 +361,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 			continue
 		}
 		if isTime(t) {
-			e.line("W%d st.SSATime", i)
+			e.line("W%d st.ModelTime", i)
 			continue
 		}
 		if isOnce(t) {
@@ -420,7 +420,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		e.line("Failure st.Violation")
 	}
 	if e.panics {
-		e.line("Panic st.SSAPanic")
+		e.line("Panic st.ModelPanic")
 	}
 	e.frames()
 	lanes := e.symmetryGroups()
@@ -577,7 +577,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 			if call, ok := x.Val.(*ssa.Call); !ok || clockOperation(call) != nowOp {
 				fail(fn, x, "need a setup time.Now value")
 			}
-			s.initCode = append(s.initCode, fmt.Sprintf("m.Initial.W%d=st.SSANow(1)", id))
+			s.initCode = append(s.initCode, fmt.Sprintf("m.Initial.W%d=st.ModelNow(1)", id))
 		} else if v, ok := x.Val.(*caseValue); ok {
 			s.storeCase(x, x.Addr, v)
 		} else if c, ok := x.Val.(*ssa.Const); ok && namedIndex(c.Type()) {
@@ -1062,7 +1062,7 @@ func (e *emitter) lower(b *body) {
 		}
 		if c, ok := v.(*ssa.Const); ok {
 			if c.Value == nil && isTime(c.Type()) {
-				return "(st.SSATime{})"
+				return "(st.ModelTime{})"
 			}
 			if c.IsNil() {
 				return "nil"
@@ -1236,7 +1236,7 @@ func (e *emitter) lower(b *body) {
 				e.line("*f=frame%sSSA{PC:%d,", b.suffix, pc)
 				e.saveCaller(b, &g)
 				if g.choices != nil {
-					e.line("Choices:st.SSAChoiceCount(%s,%q),", arg(g.choices), site(fn, ins.Pos()))
+					e.line("Choices:st.CheckChoiceCount(%s,%q),", arg(g.choices), site(fn, ins.Pos()))
 				}
 				for i, v := range g.live {
 					if g.slots[i] != nil && !e.movable(l.refs[v]) {
@@ -1500,13 +1500,13 @@ func (e *emitter) lower(b *body) {
 					e.line("%s=%s", arg(ins.(ssa.Value)), arithmetic(ins, arg))
 				}
 			case *readOnlyCondition:
-				e.line(`st.SSAPredicateMisuse(%q,"condition operation in read-only check")`, site(fn, x.Pos()))
+				e.line(`st.PredicateMisuse(%q,"condition operation in read-only check")`, site(fn, x.Pos()))
 			case *ssa.Store:
 				if !actor {
 					// A script may never evaluate this predicate or
 					// take the branch that writes to the captured cell.
 					if id, ok := b.captures[x.Addr]; b.predicate && ok && scalar(e.types[id]) {
-						e.line(`st.SSAPredicateMisuse(%q,"invariant changed shared state")`, site(fn, x.Pos()))
+						e.line(`st.PredicateMisuse(%q,"invariant changed shared state")`, site(fn, x.Pos()))
 						continue
 					}
 					fail(fn, x, "write in invariant")
@@ -1735,7 +1735,7 @@ func (e *emitter) machine(changeLabels []string, lanes []*laneGroup) {
 		// Inactive slots must look finished to terminal checks.
 		e.line("for i:=activeSSA;i<len(m.Initial.Actors%s);i++{m.Initial.%s.PC=-1}", b.suffix, b.frame("i"))
 	}
-	e.line("st.BindSSALabels(&m,labelsSSA[:m.Actors])")
+	e.line("st.BindLabels(&m,labelsSSA[:m.Actors])")
 	if l := e.lanes; l != nil {
 		for _, init := range l.initial {
 			e.line("m.Initial.Actors%s[%d].slots.Slot%d=%s", l.workers.suffix, init.dst.low, init.dst.field, init.expression())
@@ -1792,7 +1792,7 @@ func (e *emitter) machine(changeLabels []string, lanes []*laneGroup) {
 			if l.pins {
 				pinned = "pinnedSSA"
 			}
-			e.line("st.BindSSALanes(&m,%d,%d,%s,%s)", l.first, l.n, transfers, pinned)
+			e.line("st.BindLanes(&m,%d,%d,%s,%s)", l.first, l.n, transfers, pinned)
 		}
 	}
 	if e.canBlock() {
