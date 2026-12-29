@@ -74,6 +74,29 @@ func (b *body) needsNilCheck(v ssa.Value) bool {
 	return true
 }
 
+// IsMakeSlice recognizes the allocation and slice that go/ssa emits for
+// make([]T, n, constant). A bad length raises a make fault in both forms.
+func IsMakeSlice(x *ssa.Slice) bool {
+	a, ok := x.X.(*ssa.Alloc)
+	return ok && x.Pos().IsValid() && a.Pos() == x.Pos() && x.High != nil
+}
+
+func makeBounds(ins ssa.Instruction) (n ssa.Value, capacity int) {
+	switch x := ins.(type) {
+	case *ssa.MakeSlice:
+		c, ok := staticIndex(x.Cap)
+		if !ok {
+			fail(x.Parent(), x, "need fixed allocation capacity")
+		}
+		return x.Len, c
+	case *ssa.Slice:
+		if IsMakeSlice(x) {
+			return x.High, int(indexedArray(x.X.Type()).Len())
+		}
+	}
+	return nil, 0
+}
+
 func (e *emitter) planFaults(b *body) {
 	for _, ins := range b.code {
 		switch x := ins.(type) {
@@ -88,6 +111,14 @@ func (e *emitter) planFaults(b *body) {
 		case *ssa.FieldAddr:
 			if !b.needsNilCheck(x.X) {
 				continue
+			}
+		case *ssa.MakeSlice, *ssa.Slice:
+			n, capacity := makeBounds(ins)
+			if n == nil || b.within(n, capacity+1) {
+				continue
+			}
+			if b.end == 0 {
+				fail(b.fn, ins, "dynamic slice allocation in a check")
 			}
 		case *ssa.IndexAddr:
 			budget := 32
@@ -144,6 +175,9 @@ func faultCondition(op ssa.Instruction, arg func(ssa.Value) string) string {
 		return arg(x.X) + "==nil"
 	case *ssa.Store:
 		return arg(x.Addr) + "==nil"
+	case *ssa.MakeSlice, *ssa.Slice:
+		n, capacity := makeBounds(op)
+		return fmt.Sprintf("uint64(%s)>%d", runtimeOperand(n, arg), capacity)
 	case *ssa.IndexAddr:
 		i, n := indexOperands(x, arg)
 		return fmt.Sprintf("uint64(%s)>=uint64(%s)", i, n)
@@ -164,11 +198,17 @@ func (e *emitter) guardFault(b *body, op ssa.Instruction, arg func(ssa.Value) st
 }
 
 func (e *emitter) emitFault(b *body, op ssa.Instruction, arg func(ssa.Value) string) {
-	prefix := fmt.Sprintf("%s %s: runtime error: ", site(op.Parent(), op.Pos()), op.Parent().Name())
+	where := fmt.Sprintf("%s %s: ", site(op.Parent(), op.Pos()), op.Parent().Name())
+	prefix := where + "runtime error: "
 	switch x := op.(type) {
 	case *ssa.Panic:
 		text := fmt.Sprintf("%s %s: %s", site(x.Parent(), x.Pos()), x.Parent().Name(), new(runtime.PanicNilError).Error())
 		e.line("s.Panic=@st.NewModelPanic(%q,%q)", text, "*runtime.PanicNilError")
+	case *ssa.MakeSlice, *ssa.Slice:
+		n, capacity := makeBounds(op)
+		elem := op.(ssa.Value).Type().Underlying().(*types.Slice).Elem()
+		size := types.SizesFor("gc", runtime.GOARCH).Sizeof(elem)
+		e.line("s.Panic=@st.MakeSlicePanic(%q,int64(%s),%d,%d)", where, runtimeOperand(n, arg), capacity, size)
 	case *ssa.IndexAddr:
 		i, n := indexOperands(x, arg)
 		e.line("{text:=%q+@fmt.Sprint(%s)+\"]\"", prefix+"index out of range [", i)

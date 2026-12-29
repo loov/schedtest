@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/ssac"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -1559,7 +1560,7 @@ func (frameOps) Slice(v *Executor, i *ssa.Slice, op *operands) int64 {
 	if err := sliceError(lowBound, high, most, c, !array, i.Max != nil); err != nil {
 		// go/ssa lowers make([]T, n, constCap) to an allocation
 		// and a slice at the same source position.
-		if a, ok := i.X.(*ssa.Alloc); ok && i.Pos().IsValid() && a.Pos() == i.Pos() && i.High != nil {
+		if ssac.IsMakeSlice(i) {
 			checkMakeSlice(high.x, c, i.Type().Underlying().(*types.Slice).Elem())
 		}
 		panic(err)
@@ -1635,13 +1636,19 @@ func appendOfMake(m *ssa.MakeSlice) ssa.Value {
 }
 
 func checkMakeSlice(n, c int64, elem types.Type) {
-	size := gcSizes.Sizeof(elem)
+	if fault := makeSliceFault(n, c, gcSizes.Sizeof(elem)); fault != "" {
+		panic(fault)
+	}
+}
+
+func makeSliceFault(n, c, size int64) runtimeError {
 	if makeOverflow(n, size, 0) {
-		panic(runtimeError("runtime error: makeslice: len out of range"))
+		return "runtime error: makeslice: len out of range"
 	}
 	if n > c || makeOverflow(c, size, 0) {
-		panic(runtimeError("runtime error: makeslice: cap out of range"))
+		return "runtime error: makeslice: cap out of range"
 	}
+	return ""
 }
 
 // methodValueCheck reports whether i is not an assertion in the source but

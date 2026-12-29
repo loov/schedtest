@@ -14,6 +14,13 @@ func runtimeShift(s *st.Scenario) {
 	})
 }
 
+func runtimeMakeSlice(s *st.Scenario) {
+	s.Go("make", func(a *st.Actor) {
+		defer func() { recover() }()
+		_ = make([]int, a.Choose("n", 3), 1)
+	})
+}
+
 func runtimePointer(s *st.Scenario) {
 	s.Go("nil", func(a *st.Actor) {
 		defer func() { recover() }()
@@ -66,6 +73,14 @@ func runtimePointerEntry(s *st.Scenario) {
 	})
 }
 
+func runtimeMakeNegative(s *st.Scenario) {
+	s.Go("negative", func(a *st.Actor) {
+		defer func() { recover() }()
+		n := a.Choose("n", 2) - 1
+		_ = make([]int, n, 3)
+	})
+}
+
 func TestCompiledRecoverRuntimeFaults(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -76,6 +91,8 @@ func TestCompiledRecoverRuntimeFaults(t *testing.T) {
 		{"shift-helper", runtimeShiftHelper, 2},
 		{"pointer-read", runtimePointerRead, 2},
 		{"pointer-entry", runtimePointerEntry, 2},
+		{"negative", runtimeMakeNegative, 2},
+		{"make", runtimeMakeSlice, 3},
 		{"pointer", runtimePointer, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) { compareNativeTraces(t, tc.setup, tc.runs) })

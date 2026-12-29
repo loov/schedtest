@@ -95,6 +95,9 @@ func (b *body) computeLive(iterate bool) {
 				if p, ok := ins.(*ssa.Panic); ok && b.faults[p] != nil {
 					// The message needs the original index and slice length,
 					// even after a deferred operation suspends the actor.
+					if n, _ := makeBounds(b.faults[p]); n != nil {
+						live[n] = true
+					}
 					if x, ok := b.faults[p].(*ssa.IndexAddr); ok {
 						live[x.Index] = true
 						if indexedArray(x.X.Type()) == nil {
