@@ -881,7 +881,13 @@ func (b Build) testFlags(env []string, tag string) []string {
 	}
 	if tag != "" {
 		if tags, ok := flagValue(flags, "tags"); ok && tags != "" {
-			tag = tags + "," + tag
+			// Keep the syntax selected by the go command. Mixing legacy
+			// space-separated or quoted tags with commas changes the set.
+			if strings.ContainsAny(tags, " '") {
+				tag = tags + " " + tag
+			} else {
+				tag = tags + "," + tag
+			}
 		}
 		flags = append(flags, "-tags="+tag)
 	}

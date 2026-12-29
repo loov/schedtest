@@ -101,3 +101,19 @@ func TestIncompleteInputGraph(t *testing.T) {
 		}
 	}
 }
+
+func TestChildTags(t *testing.T) {
+	dir := writeModule(t, map[string]string{
+		"go.mod": "module m\n\ngo 1.26\n",
+		"x.go":   "package m\n",
+		"y.go":   "//go:build child && a && b\n\npackage m\n",
+	})
+	for _, tags := range []string{"a,b", "a b", "'a' 'b'"} {
+		b := Build{Flags: []string{"-tags=" + tags}}
+		f := b.testFlags(nil, "child")
+		data, err := b.goList(dir, append(f, "-f={{len .GoFiles}}", ".")...)
+		if err != nil || string(data) != "2\n" {
+			t.Errorf("tags %q: %v, %s", tags, err, data)
+		}
+	}
+}
