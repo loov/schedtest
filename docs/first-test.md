@@ -8,12 +8,12 @@ each make one call. After both return, the count should be two.
 
 ## Run a passing test
 
-Use Go 1.26 or later. In your module, run
-`go get github.com/loov/schedtest`. Save this file as `counter_test.go`
-in a new `counter` package. The repository also has a
-[compiled version](../examples/basic/counter_test.go) of this scenario.
-Run it with `go test -v ./examples/basic`. It wraps the check in
-[`RunTest`](compiled-overlay/boundary.md) and logs `compiled SSA runner`.
+With Go 1.26 or later, follow the [checkout instructions](../README.md)
+and save this file as `counter_test.go` in a new `counter` package.
+Or run `go test -v ./examples/basic` in the repository to try
+[the same check](../examples/basic/counter_test.go).
+[`RunTest`](compiled-overlay/boundary.md) builds a compiled test binary
+and runs the callback there. Put setup and checks in the callback.
 
 ```go
 package counter
@@ -40,27 +40,29 @@ func (c *Counter) Add() {
 
 // TestCounter checks that every completed call contributes one increment.
 func TestCounter(t *testing.T) {
-	schedtest.Check(t, func(s *schedtest.Scenario) {
-		var c Counter
-		done := 0
-		s.Group("add", 2, func(*schedtest.Actor) {
-			c.Add()
-			done++
-		})
-		s.Invariant(func() bool { return c.n == done })
-	}, schedtest.Options{})
+	schedtest.RunTest(t, func(t *testing.T) {
+		schedtest.Check(t, func(s *schedtest.Scenario) {
+			var c Counter
+			done := 0
+			s.Group("add", 2, func(*schedtest.Actor) {
+				c.Add()
+				done++
+			})
+			s.Invariant(func() bool { return c.n == done })
+		}, schedtest.Options{})
+	})
 }
 ```
 
 Run `go test -v -run '^TestCounter$'` in the package directory. The log
-should say `interpreted runner` and the test should pass.
+should say `compiled SSA runner` and the test should pass.
 
 ## Decide what belongs in the scenario
 
 **Create shared state in setup.** The function passed to `Check` describes
 one scenario. Both callers use the same `c` and `done`. Putting `c` inside
 the actor would give each caller its own counter. Putting it outside setup
-would capture state that the interpreter cannot copy into the scenario.
+would capture state that the model cannot copy into the scenario.
 
 **Give each caller an actor.** `s.Group("add", 2, fn)` registers two
 actors that run the same function. The scheduler chooses which one goes
@@ -74,15 +76,16 @@ and rises by one each time a caller returns. Keep the invariant read-only.
 
 ## Find a place where callers can switch
 
-The interpreter can pause an actor at entry and before it acquires a
+The scheduler can pause an actor at entry and before it acquires a
 mutex. In this example, after the actor gets the lock it increments
 `c.n`, releases the lock, returns from `Add` and increments `done` in
 the same step. The other caller can go next.
 
-Try replacing just `Add` with this version.
+Replace `Add` and its comment with this version.
 
 <!-- doccheck: replaces, fails -->
 ```go
+// Add releases the lock between the read and the write.
 func (c *Counter) Add() {
 	c.mu.Lock()
 	n := c.n
@@ -98,11 +101,11 @@ Run the test again. Both callers can now read zero before either
 acquires the lock a second time. The invariant catches the lost update.
 
 ```text
-invariant failed at counter_test.go:35
+invariant failed at counter_test.go:37
 ```
 
-Follow the [numbered steps](replay.md) to see
-which value each caller saved. Restore the original `Add` and run the
+Follow the [numbered steps](replay.md) to see which call changed
+the count and which call only changed `done`. Restore the original `Add` and run the
 whole test again without the replay flag.
 
 The position of `done++` matters. Inserting a scheduling point between
@@ -119,18 +122,20 @@ so the scenario receives the caller count as an argument.
 <!-- doccheck: replaces -->
 ```go
 func TestCounter(t *testing.T) {
-	for _, callers := range []int{2, 3} {
-		stats := schedtest.CheckCase(t, callers, func(s *schedtest.Scenario, n int) {
-			var c Counter
-			done := 0
-			s.Group("add", n, func(*schedtest.Actor) {
-				c.Add()
-				done++
-			})
-			s.Invariant(func() bool { return c.n == done })
-		}, schedtest.Options{})
-		t.Logf("%d callers, %d states, complete=%t", callers, stats.States, stats.Complete)
-	}
+	schedtest.RunTest(t, func(t *testing.T) {
+		for _, callers := range []int{2, 3} {
+			stats := schedtest.CheckCase(t, callers, func(s *schedtest.Scenario, n int) {
+				var c Counter
+				done := 0
+				s.Group("add", n, func(*schedtest.Actor) {
+					c.Add()
+					done++
+				})
+				s.Invariant(func() bool { return c.n == done })
+			}, schedtest.Options{})
+			t.Logf("%d callers, %d states, complete=%t", callers, stats.States, stats.Complete)
+		}
+	})
 }
 ```
 

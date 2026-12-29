@@ -6,16 +6,16 @@ the steps and a replay flag.
 
 ```text
 --- FAIL: TestCounter (0.00s)
-    counter_test.go:26: schedtest: interpreted runner
-    counter_test.go:26: schedtest: path 3: invariant failed at counter_test.go:33
+    counter_test.go:27: schedtest: compiled SSA runner
+    counter_test.go:27: schedtest: path 3: invariant failed at counter_test.go:34
         steps: 0:add[0]/0, 0:lock/0, 1:add[1]/0, 1:lock/0, 1:lock/0, 0:lock/0
         reduced from 3 to 2 actor switches
-          1. 0:add[0]/0 counter_test.go:30 TestCounter$1$1  c.Add()
-          2. 0:lock/0 counter_test.go:16 Add  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@3] [unlock c.mu@3]
-          3. 1:add[1]/0 counter_test.go:30 TestCounter$1$1  c.Add()
-          4. 1:lock/0 counter_test.go:16 Add  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@3] [unlock c.mu@3]
-          5. 1:lock/0 counter_test.go:20 Add n=0  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@3] [unlock c.mu@3] c.n=0→1 done=0→1
-          6. 0:lock/0 counter_test.go:20 Add n=0  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@3] [unlock c.mu@3] done=1→2
+          1. 0:add[0]/0 add[0] ./counter_test.go:30  s.Group("add", 2, func(*schedtest.Actor) {
+          2. 0:lock/0 add[0] ./counter_test.go:16  c.mu.Lock() [lock c.mu@3] [unlock c.mu@3]
+          3. 1:add[1]/0 add[1] ./counter_test.go:30  s.Group("add", 2, func(*schedtest.Actor) {
+          4. 1:lock/0 add[1] ./counter_test.go:16  c.mu.Lock() [lock c.mu@3] [unlock c.mu@3]
+          5. 1:lock/0 add[1] ./counter_test.go:20  c.mu.Lock() [lock c.mu@3] [unlock c.mu@3] c.n=0→1 done=0→1
+          6. 0:lock/0 add[0] ./counter_test.go:20  c.mu.Lock() [lock c.mu@3] [unlock c.mu@3] done=1→2
         replay: -schedtest.replay=0,0,1,1,1,0
 ```
 
@@ -24,9 +24,8 @@ one with fewer actor switches. Here it reduced the number of switches
 from three to two. The `steps` line, numbered list and `replay` flag
 all show the reduced schedule.
 
-Read `1:lock/0` as actor 1 taking the lock step with choice 0. The
-arrow `←` leads back to the caller. In steps 5 and 6, both actors
-saved `n=0`. Step 5 changes `c.n` from 0 to 1. Step 6 writes 1 again,
+Read `1:lock/0` as actor 1 taking the lock step with choice 0. Both
+actors read zero before either wrote a new value. Step 5 changes `c.n` from 0 to 1. Step 6 writes 1 again,
 so only `done` changes. That leaves two completed calls and one increment.
 
 Run one scenario in one test. Each number is the actor's zero-based

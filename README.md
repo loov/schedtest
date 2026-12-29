@@ -5,8 +5,10 @@ which goroutines can run. When a check fails or the goroutines deadlock,
 it prints the sequence of steps that led there. You can replay that
 sequence with `go test`.
 
-Use Go 1.26 or later. Run `go get github.com/loov/schedtest` in your
-module.
+Use Go 1.26 or later. The examples below use the compiled backend on
+this research branch. To try the checkout in another module, run
+`go mod edit -replace=github.com/loov/schedtest=/path/to/schedtest`
+with the actual checkout path, then `go get github.com/loov/schedtest`.
 
 [Write your first test](docs/first-test.md) · [Examples](examples/README.md) · [Troubleshooting](docs/troubleshooting.md) · [All guides](docs/README.md)
 
@@ -45,19 +47,23 @@ func (c *Counter) Add() {
 }
 
 func TestCounter(t *testing.T) {
-	schedtest.Check(t, func(s *schedtest.Scenario) {
-		var c Counter
-		done := 0
-		s.Group("add", 2, func(*schedtest.Actor) {
-			c.Add()
-			done++
-		})
-		s.Invariant(func() bool { return c.n == done })
-	}, schedtest.Options{})
+	schedtest.RunTest(t, func(t *testing.T) {
+		schedtest.Check(t, func(s *schedtest.Scenario) {
+			var c Counter
+			done := 0
+			s.Group("add", 2, func(*schedtest.Actor) {
+				c.Add()
+				done++
+			})
+			s.Invariant(func() bool { return c.n == done })
+		}, schedtest.Options{})
+	})
 }
 ```
 
-The function passed to `Check` describes a **scenario**. Each caller is
+[`RunTest`](docs/compiled-overlay/boundary.md) builds a test binary with
+the compiled scenarios and runs the callback there. The function
+passed to `Check` describes a **scenario**. Each caller is
 an **actor**. Here `Group` gives two actors the same job. The
 **invariant** says the counter must match the number of calls that
 have returned.
@@ -85,27 +91,27 @@ Both actors saved zero. The last write stores one again, so the
 counter misses an increment.
 
 <details>
-<summary>See the full test output</summary>
+<summary>See the compiled failure report</summary>
 
 ```text
 --- FAIL: TestCounter (0.00s)
-    counter_test.go:26: schedtest: interpreted runner
-    counter_test.go:26: schedtest: path 3: invariant failed at counter_test.go:33
+    counter_test.go:27: schedtest: compiled SSA runner
+    counter_test.go:27: schedtest: path 3: invariant failed at counter_test.go:34
         steps: 0:add[0]/0, 0:lock/0, 1:add[1]/0, 1:lock/0, 1:lock/0, 0:lock/0
         reduced from 3 to 2 actor switches
-          1. 0:add[0]/0 counter_test.go:30 TestCounter$1$1  c.Add()
-          2. 0:lock/0 counter_test.go:16 Add  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@3] [unlock c.mu@3]
-          3. 1:add[1]/0 counter_test.go:30 TestCounter$1$1  c.Add()
-          4. 1:lock/0 counter_test.go:16 Add  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@3] [unlock c.mu@3]
-          5. 1:lock/0 counter_test.go:20 Add n=0  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@3] [unlock c.mu@3] c.n=0→1 done=0→1
-          6. 0:lock/0 counter_test.go:20 Add n=0  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@3] [unlock c.mu@3] done=1→2
+          1. 0:add[0]/0 add[0] ./counter_test.go:30  s.Group("add", 2, func(*schedtest.Actor) {
+          2. 0:lock/0 add[0] ./counter_test.go:16  c.mu.Lock() [lock c.mu@3] [unlock c.mu@3]
+          3. 1:add[1]/0 add[1] ./counter_test.go:30  s.Group("add", 2, func(*schedtest.Actor) {
+          4. 1:lock/0 add[1] ./counter_test.go:16  c.mu.Lock() [lock c.mu@3] [unlock c.mu@3]
+          5. 1:lock/0 add[1] ./counter_test.go:20  c.mu.Lock() [lock c.mu@3] [unlock c.mu@3] c.n=0→1 done=0→1
+          6. 0:lock/0 add[0] ./counter_test.go:20  c.mu.Lock() [lock c.mu@3] [unlock c.mu@3] done=1→2
         replay: -schedtest.replay=0,0,1,1,1,0
 ```
 
 The first failing schedule switched actors three times. The schedule
-in `steps` needs only two switches. In steps 5 and 6, `n=0`
-is the value each caller saved. See [reading a failure](docs/replay.md)
-for the other fields.
+in `steps` needs only two switches. Step 5 changes both `c.n` and `done`.
+Step 6 increments only `done`, since the last caller writes one again.
+See [reading a failure](docs/replay.md) for the other fields.
 
 </details>
 
@@ -146,7 +152,7 @@ both ready ┤                     ├─ both at the first lock
            └─ start 1 ─ start 0 ─┘
 ```
 
-From there either actor can take the lock first. The interpreter only
+From there either actor can take the lock first. The scheduler only
 needs to explore those choices once. It compares the shared data and
 where each actor stopped, including the local values it still needs.
 Two states with the same count can differ if a caller saved a different
@@ -160,23 +166,25 @@ a path limit or a replay can leave other schedules unexplored. Even a
 complete search covers only the actors, inputs and scheduling points
 in your scenario.
 
-By default, `Check` interprets your Go source. It can switch actors at
+The model can switch actors at
 locks, channel operations and other [scheduling points](docs/model.md#what-runs).
 Ordinary loads and stores between them run together. Also run
 `go test -race` on tests that use real goroutines to check for data races.
 
 ## Where to start
 
-Start with `schedtest.Check` and `schedtest.Options{}`. You can test
-existing methods without changing them or generating code.
+Start with `schedtest.Check` and `schedtest.Options{}` inside
+`schedtest.RunTest`. The ordinary build still uses the interpreter for
+direct model calls outside the callback. Test with
+`go test -tags schedtest_compiledonly` to find those calls.
 
 | When you want to… | Try |
 | --- | --- |
 | Write a test for your own code | [A first test with Check](docs/first-test.md) |
 | Vary the inputs | [CheckCase](docs/first-test.md#vary-the-input) |
-| Run code the interpreter cannot handle | [Test with real goroutines and explicit steps](docs/goroutines.md) |
+| Run code the model cannot handle | [Test with real goroutines and explicit steps](docs/goroutines.md) |
 | Check whether overlapping calls returned the right results | [A sequential model with linear.Spec](docs/linear.md) |
-| Reduce search time | [Search options](docs/search.md), then [schedgen](docs/schedgen.md) for a fixed scenario |
+| Reduce search time | [Search options](docs/search.md) and [compiled benchmarks](docs/compiled-overlay/boundary.md) |
 
 See the [guide index](docs/README.md) for replay, troubleshooting and
 how the three runners work.
