@@ -42,6 +42,17 @@ func (b *body) recordNilPanic(x *ssa.Panic) {
 	b.faults[x] = x
 }
 
+func mayShiftNegative(x *ssa.BinOp) bool {
+	if x.Op != token.SHL && x.Op != token.SHR {
+		return false
+	}
+	if t, ok := x.Y.Type().Underlying().(*types.Basic); ok && t.Info()&types.IsUnsigned != 0 {
+		return false
+	}
+	_, nonnegative := staticIndex(x.Y)
+	return !nonnegative
+}
+
 func (e *emitter) planFaults(b *body) {
 	for _, ins := range b.code {
 		switch x := ins.(type) {
@@ -59,11 +70,11 @@ func (e *emitter) planFaults(b *body) {
 				continue
 			}
 		case *ssa.BinOp:
-			if !mayDivideByZero(x) {
+			if !mayDivideByZero(x) && !mayShiftNegative(x) {
 				continue
 			}
-			if b.end == 0 || !wordType(x.Type()) {
-				fail(b.fn, x, "need a nonzero divisor or an integer actor operation")
+			if b.end == 0 || !wordType(x.Type().Underlying()) {
+				fail(b.fn, x, "need a safe operand or an integer actor operation")
 			}
 		default:
 			continue
@@ -110,6 +121,9 @@ func faultCondition(op ssa.Instruction, arg func(ssa.Value) string) string {
 		i, n := indexOperands(x, arg)
 		return fmt.Sprintf("uint64(%s)>=uint64(%s)", i, n)
 	case *ssa.BinOp:
+		if mayShiftNegative(x) {
+			return runtimeOperand(x.Y, arg) + "<0"
+		}
 		return runtimeOperand(x.Y, arg) + "==0"
 	}
 	panic("unknown fault")
@@ -136,7 +150,11 @@ func (e *emitter) emitFault(b *body, op ssa.Instruction, arg func(ssa.Value) str
 	case *ssa.Store, *ssa.UnOp:
 		e.line("s.Panic=@st.NewModelPanic(%q,%q)", prefix+"invalid memory address or nil pointer dereference", "runtime.errorString")
 	case *ssa.BinOp:
-		e.line("s.Panic=@st.NewModelPanic(%q,\"runtime.errorString\")", prefix+"integer divide by zero")
+		why := "integer divide by zero"
+		if mayShiftNegative(x) {
+			why = "negative shift amount"
+		}
+		e.line("s.Panic=@st.NewModelPanic(%q,\"runtime.errorString\")", prefix+why)
 	}
 	e.line("*f=@frame%sSSA{PC:-1};return", b.suffix)
 }

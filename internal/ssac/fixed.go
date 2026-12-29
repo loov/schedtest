@@ -1402,6 +1402,11 @@ func (e *emitter) lower(b *body) {
 				continue
 			}
 		operation:
+			// Guard every operation selected by planFaults, regardless of
+			// whether control reaches it directly or through a memory gate.
+			if b.guards[ins] {
+				e.guardFault(b, ins, arg)
+			}
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.Phi:
 			case *laneRead:
@@ -1430,9 +1435,6 @@ func (e *emitter) lower(b *body) {
 				e.line("%s=&%s.F%d", arg(x), arg(x.X), x.Field)
 				e.line("a%s=a%s", arg(x), arg(x.X))
 			case *ssa.IndexAddr:
-				if b.guards[x] {
-					e.guardFault(b, x, arg)
-				}
 				if rows := l.recordRows[x]; rows != nil {
 					e.line("%s=%d+int(%s)*%d", arg(x), rows.slot, runtimeOperand(x.Index, arg), len(rows.fields[0].fields))
 					continue
@@ -1458,9 +1460,6 @@ func (e *emitter) lower(b *body) {
 				}
 				e.line("_=&%s", field(x, x, false))
 			case *ssa.UnOp:
-				if b.guards[x] {
-					e.guardFault(b, x, arg)
-				}
 				if r, ok := b.views[x.X]; ok && x.Op == token.MUL {
 					if r.id < 0 {
 						r.load(e, arg(x))
@@ -1496,9 +1495,6 @@ func (e *emitter) lower(b *body) {
 				}
 				e.line("%s=%s", arg(x), arithmetic(x, arg))
 			case *ssa.BinOp:
-				if b.guards[ins] {
-					e.guardFault(b, ins, arg)
-				}
 				if concatenates(x) {
 					if actor {
 						e.line("if %s{s.TextLimit=true;*f=@frame%sSSA{PC:-1};return}", textOverflow(x, arg), b.suffix)
@@ -1529,9 +1525,6 @@ func (e *emitter) lower(b *body) {
 					seg.effects.write |= 1 << r.id
 					e.line("s.W%d=%s", r.id, l.encode(x.Val, arg(x.Val)))
 					continue
-				}
-				if b.guards[x] {
-					e.guardFault(b, x, arg)
 				}
 				if scalarRow(x.Val.Type()) {
 					if load, ok := x.Val.(*ssa.UnOp); !ok || load.Op != token.MUL {

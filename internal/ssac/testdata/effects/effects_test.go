@@ -9,9 +9,19 @@ import (
 	st "github.com/loov/schedtest"
 )
 
+func compareNativeTraces(t *testing.T, setup func(*st.Scenario), runs int) {
+	t.Helper()
+	want := compareSpecializedTraces(t, setup, runs)
+	var got [][]st.Choice
+	stats, err := st.Explore(t, setup, st.Options{Exhaustive: true, Trace: func(p []st.Choice) { got = append(got, slices.Clone(p)) }})
+	if err != nil || !stats.Complete || !slices.EqualFunc(want, got, slices.Equal[[]st.Choice]) {
+		t.Fatalf("native traces %v, model %v, %+v, %v", got, want, stats, err)
+	}
+}
+
 // Compare traces including entry and implicit synchronization points.
 // Forcing an instruction limit selects the managed layout.
-func compareSpecializedTraces(t *testing.T, setup func(*st.Scenario), runs int) {
+func compareSpecializedTraces(t *testing.T, setup func(*st.Scenario), runs int) [][]st.Choice {
 	t.Helper()
 	var want [][]st.Choice
 	for _, limit := range []int{10000, 0} {
@@ -30,6 +40,7 @@ func compareSpecializedTraces(t *testing.T, setup func(*st.Scenario), runs int) 
 			t.Fatalf("specialized traces %v, managed %v", traces, want)
 		}
 	}
+	return want
 }
 
 func clockBeforeRelease(s *st.Scenario) {
@@ -52,7 +63,11 @@ func TestCompiledClockBeforeRelease(t *testing.T) {
 		setup func(*st.Scenario)
 		runs  int
 	}{
-		"now": {clockBeforeRelease, 16}, "new": {timerBeforeRelease, 16}, "stop": {stopBeforeRelease, 16}, "receive": {receiveBeforeRelease, 16}, "arithmetic": {arithmeticBeforeRelease, 11},
+		"now":        {clockBeforeRelease, 16},
+		"new":        {timerBeforeRelease, 16},
+		"stop":       {stopBeforeRelease, 16},
+		"receive":    {receiveBeforeRelease, 16},
+		"arithmetic": {arithmeticBeforeRelease, 11},
 	} {
 		t.Run(name, func(t *testing.T) { compareSpecializedTraces(t, tc.setup, tc.runs) })
 	}
