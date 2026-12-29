@@ -169,9 +169,9 @@ func configElem(v reflect.Value) reflect.Value {
 		v = reflect.NewAt(v.Type(), v.Addr().UnsafePointer()).Elem()
 	}
 	elem := v.Elem()
-	copy := reflect.New(elem.Type()).Elem()
-	copy.Set(elem)
-	return copy
+	dst := reflect.New(elem.Type()).Elem()
+	dst.Set(elem)
+	return dst
 }
 
 // equal compares values directly. Printed values are no substitute, since a
