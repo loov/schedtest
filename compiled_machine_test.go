@@ -277,13 +277,13 @@ func addManagedReference(t *testing.T, dir string, files map[string]string, root
 	shapes := frameShapes{}
 	index := setupIndex{}
 	for _, fn := range roots {
-		file, line := setupPosition(pkg.Pkg.Path(), fn)
+		addr := setupPosition(pkg.Pkg.Path(), fn)
 		for _, shared := range []bool{false, true} {
 			layout, err := (setupRequest{host: fn, shared: shared}).layout(shapes)
 			if err != nil {
 				continue
 			}
-			index.add(file, line, selection{literal: fn.Parent() != nil, shared: shared}, layout.managedExpr())
+			index.add(addr, selection{literal: fn.Parent() != nil, shared: shared}, layout.managedExpr())
 		}
 	}
 	dest, err := filepath.Abs(filepath.Join(dir, "reference_ssa_test.go"))

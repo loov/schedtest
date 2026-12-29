@@ -22,6 +22,7 @@ type Binding = compiledSite
 
 type compiledSite struct {
 	file         string
+	physical     sourceFile
 	line, offset int
 	unchanged    bool
 	inputs       int
@@ -56,6 +57,13 @@ func findSetup(file string, line int, key selection) (compiledSite, bool) {
 		site = s
 	}
 	return site, site.file != ""
+}
+
+// From preserves both spellings of the original file when a directive
+// gave the setup a different runtime address.
+func (s compiledSite) From(path, absolute string) Binding {
+	s.physical = sourceFile{path, absolute}
+	return s
 }
 
 func Managed(offset, inputs int, linear bool) Binding {

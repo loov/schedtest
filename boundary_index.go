@@ -17,17 +17,28 @@ type sourceFile struct {
 	path, absolute string
 }
 
-// Line directives can point at two different files with the same base
-// name. Preserve the directory in the trimmed spelling as Go does.
-func setupPosition(importPath string, fn *ssa.Function) (sourceFile, int) {
+// A line directive changes the address reported by runtime.Func, but
+// the offset used to bind a managed frame belongs to the physical file.
+// Distinct declarations on one logical line still share an index key.
+type setupAddress struct {
+	reported, physical sourceFile
+	line               int
+}
+
+func setupPosition(importPath string, fn *ssa.Function) setupAddress {
 	pos := fn.Prog.Fset.Position(fn.Pos())
 	physical := fn.Prog.Fset.PositionFor(fn.Pos(), false)
+	source := sourceFile{filepath.Join(importPath, filepath.Base(physical.Filename)), physical.Filename}
 	abs := filepath.Clean(pos.Filename)
-	rel, err := filepath.Rel(filepath.Dir(physical.Filename), abs)
-	if err != nil || !filepath.IsLocal(rel) {
-		return sourceFile{abs, abs}, pos.Line
+	if pos.Filename == "" {
+		// A line directive without a filename reports ?? in runtime.Func.
+		abs = "??"
 	}
-	return sourceFile{filepath.Join(importPath, rel), abs}, pos.Line
+	trim := abs
+	if rel, err := filepath.Rel(filepath.Dir(physical.Filename), abs); err == nil && filepath.IsLocal(rel) {
+		trim = filepath.Join(importPath, rel)
+	}
+	return setupAddress{sourceFile{trim, abs}, source, pos.Line}
 }
 
 type selection struct {
@@ -42,7 +53,11 @@ type setupEntry struct {
 
 type setupIndex map[sourceFile]map[int][]setupEntry
 
-func (index setupIndex) add(file sourceFile, line int, key selection, expr string) {
+func (index setupIndex) add(addr setupAddress, key selection, expr string) {
+	file, line := addr.reported, addr.line
+	if file != addr.physical {
+		expr = fmt.Sprintf("%s.From(%q,%q)", expr, addr.physical.path, addr.physical.absolute)
+	}
 	lines := index[file]
 	if lines == nil {
 		lines = make(map[int][]setupEntry)

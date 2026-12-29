@@ -254,8 +254,8 @@ func (v sourceVariant) selectRoots(meta gosource.Package, roots []*ssa.Function)
 	selected := map[variantOwner]bool{}
 	for _, root := range roots {
 		for f := root; f != nil; f = f.Parent() {
-			file, line := setupPosition(meta.ImportPath, f)
-			pos, trimmed := variantOwner{file.absolute, line}, variantOwner{file.path, line}
+			addr := setupPosition(meta.ImportPath, f)
+			pos, trimmed := variantOwner{addr.reported.absolute, addr.line}, variantOwner{addr.reported.path, addr.line}
 			if slices.Contains(v.owners, pos) || slices.Contains(v.owners, trimmed) {
 				selected[site(root)] = true
 				break

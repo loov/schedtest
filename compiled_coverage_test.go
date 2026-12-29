@@ -195,8 +195,8 @@ func TestCompiledFrameCoverage(t *testing.T) {
 					continue
 				}
 				if dir == modelDir {
-					file, line := setupPosition(pkg.Pkg.Path(), fn)
-					index.add(file, line, selection{literal: fn.Parent() != nil, shared: shared}, layout.managedExpr())
+					addr := setupPosition(pkg.Pkg.Path(), fn)
+					index.add(addr, selection{literal: fn.Parent() != nil, shared: shared}, layout.managedExpr())
 				}
 			}
 		})

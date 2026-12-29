@@ -32,8 +32,9 @@ type terminalCheck func(Machine[ModelState], bool) func(ModelState) error
 // The builder has already matched it against the host. Use its physical
 // position in the selected file, even when a line directive is present.
 type compiledRoot struct {
-	code   *compiledBlocks
-	offset int
+	code     *compiledBlocks
+	offset   int
+	physical sourceFile
 }
 
 func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoot, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine Machine[ModelState], err error) {
@@ -61,6 +62,13 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 	}
 	source, line := fn.FileLine(fn.Entry())
 	source = filepath.Clean(source)
+	if physical := compiled.physical; physical.absolute != "" {
+		if filepath.IsAbs(source) {
+			source = physical.absolute
+		} else {
+			source = physical.path
+		}
+	}
 	if !filepath.IsAbs(source) {
 		// With -trimpath the runtime reports import/path/file.go.
 		meta, err := gosource.Resolve(startDir, trimmedPackage(source))

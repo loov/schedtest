@@ -100,7 +100,7 @@ func (site compiledSite) bindManagedMachine(cfg ModelConfig, setup any, input *c
 	if input != nil {
 		saved = copyCase(input.value)
 	}
-	root := compiledRoot{&generatedBlocks, site.offset}
+	root := compiledRoot{code: &generatedBlocks, offset: site.offset, physical: site.physical}
 	if site.linear {
 		// compileLinear owns the native replay and the reference step.
 		return cfg.prepareMachine(setup, saved, &root, check, input.terminal, input.history...)

@@ -80,8 +80,8 @@ func (c *packageCompiler) compile(meta gosource.Package, pkg *ssa.Package, frame
 }
 
 func (c *packageCompiler) add(importPath string, r setupRequest) error {
-	file, line := setupPosition(importPath, r.host)
-	if line == 0 {
+	addr := setupPosition(importPath, r.host)
+	if addr.line == 0 {
 		return nil
 	}
 	key := selection{literal: r.host.Parent() != nil, shared: r.shared}
@@ -91,14 +91,14 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 	layout, err := r.layout(c.blocks)
 	if err != nil {
 		// Defer a source diagnostic until the test selects this setup.
-		c.index.add(file, line, key, fmt.Sprintf("st.Rejected(%q,%t)", err.Error(), errors.As(err, new(Limitation))))
+		c.index.add(addr, key, fmt.Sprintf("st.Rejected(%q,%t)", err.Error(), errors.As(err, new(Limitation))))
 		return nil
 	}
-	expr, err := c.binding(layout, file.path, line, key)
+	expr, err := c.binding(layout, addr.reported.path, addr.line, key)
 	if err != nil {
 		return err
 	}
-	c.index.add(file, line, key, expr)
+	c.index.add(addr, key, expr)
 	return nil
 }
 
