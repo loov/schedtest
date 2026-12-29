@@ -13,7 +13,9 @@ import (
 // On Unix it replaces cmd.SysProcAttr and a cmd.Stdout or cmd.Stderr that
 // is a terminal. On Windows it copies cmd.SysProcAttr to start suspended.
 //
-// Unix has a process group for them, which gets an interrupt. Run then returns
+// On Unix a test launched by schedtest keeps its children in the group
+// that the command supervises. Otherwise Run creates its own group
+// and interrupts that group when the context ends. Run then returns
 // once the whole group has ended, and kills what is left of it cmd.WaitDelay
 // after the interrupt, or as soon as cmd has ended if that is zero. Time for
 // which this process is suspended does not count toward that. On Linux the

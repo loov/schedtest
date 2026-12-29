@@ -9,7 +9,14 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/loov/schedtest/internal/command"
 )
+
+// A test launched by schedtest already belongs to the CLI's process
+// group. Its builds, compiled test children and fuzz workers must stay
+// in that group. The host can die before canceling their contexts.
+var inTestGroup = command.Current.Reports != ""
 
 // run runs cmd in its own process group and interrupts the whole group
 // when the context of cmd ends. It then waits for the group, and kills what
@@ -19,6 +26,9 @@ import (
 // opens /dev/tty stops when it reads, and with "stty tostop" when it writes.
 // For that reason output to a terminal goes through a pipe to this process.
 func run(cmd *exec.Cmd, kill <-chan struct{}) error {
+	if inTestGroup {
+		return cmd.Run()
+	}
 	delay := cmd.WaitDelay
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdout, stderr := terminal(cmd.Stdout), terminal(cmd.Stderr)

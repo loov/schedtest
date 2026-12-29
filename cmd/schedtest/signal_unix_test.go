@@ -31,6 +31,9 @@ func TestSignal(t *testing.T) {
 import ("os";"strconv";"testing";"time";"github.com/loov/schedtest")
 func TestFails(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){panic("broken")})},schedtest.Options{})}
 func TestHangs(t *testing.T){
+ if os.Getenv("COMPILED")=="yes"{schedtest.Run(t,hang)}else{hang(t)}
+}
+func hang(t *testing.T){
  if err:=os.WriteFile("pid.tmp",[]byte(strconv.Itoa(os.Getpid())),0600);err!=nil{t.Fatal(err)}
  if err:=os.Rename("pid.tmp","pid");err!=nil{t.Fatal(err)}
  time.Sleep(time.Minute)
@@ -46,6 +49,7 @@ func TestHangs(t *testing.T){
 	}{
 		{name: "early-return"},
 		{name: "terminated", sig: syscall.SIGTERM},
+		{name: "compiled", sig: syscall.SIGINT},
 		{name: "interrupt", mode: "profile", sig: syscall.SIGINT},
 		{name: "hangup", sig: syscall.SIGHUP},
 		{name: "nohup", sig: syscall.SIGTERM, script: `trap "" HUP; exec "$0" "$@"`, before: func(t *testing.T, command, test int) {
@@ -100,6 +104,9 @@ func TestHangs(t *testing.T){
 			}
 			cmd.WaitDelay = 15 * time.Second
 			cmd.Env = append(os.Environ(), "TMPDIR="+tmp)
+			if tt.name == "compiled" {
+				cmd.Env = append(cmd.Env, "COMPILED=yes", "SCHEDTEST_SSA_CACHE=off")
+			}
 			var out strings.Builder
 			cmd.Stdout, cmd.Stderr = &out, &out
 			if err := cmd.Start(); err != nil {
