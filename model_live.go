@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"fmt"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -10,6 +11,13 @@ import (
 // or condition wait still needs the operands when it retries the call.
 func (f *functionLayout) liveness() {
 	n := (len(f.slots) + 63) / 64
+	// The dense table grows quadratically with straight-line code.
+	// Bound its storage, including three words per row header, before
+	// multiplying dimensions or allocating any rows.
+	const maxLiveWords = (64 << 20) / 8
+	if len(f.code) > maxLiveWords/(n+3) {
+		panic(limitation(fmt.Sprintf("%s: liveness table for %s exceeds 64 MiB", f.fn.Prog.Fset.Position(f.fn.Pos()), f.fn)))
+	}
 	f.live = make([][]uint64, len(f.code))
 	storage := make([]uint64, n*len(f.code))
 	for pc := range f.code {
