@@ -372,7 +372,7 @@ func TestBlocks(t *testing.T){
  schedtest.RunTest(t, func(t *testing.T){schedtest.Check(t,scenario,schedtest.Options{})})
 }`,
 	})
-	if err := run([]string{"explore", ".", "--", "-tags=schedtest_compiledonly"}); err != nil {
+	if err := run([]string{"explore", "."}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat("schedtest_blocks0_test.go"); !os.IsNotExist(err) {
@@ -469,7 +469,7 @@ func checkRegions(t *testing.T){
  m.Search(t,schedtest.Options{})
 }`,
 	})
-	if err := run([]string{"explore", ".", "--", "-tags=schedtest_compiledonly"}); err != nil {
+	if err := run([]string{"explore", "."}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -955,10 +955,8 @@ func TestExternal(t *testing.T){
 }`,
 		"mixed.go": "package mixed\nconst Exported = 1\n",
 	})
-	for _, args := range [][]string{{"explore", "."}, {"explore", ".", "--", "-tags=schedtest_compiledonly"}} {
-		if err := run(args); err != nil {
-			t.Fatal(args, err)
-		}
+	if err := run([]string{"explore", "."}); err != nil {
+		t.Fatal(err)
 	}
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-run", "^Test(Model|External)$", ".")
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -1000,7 +998,7 @@ func TestExternal(t *testing.T){
 		flags []string
 	}{
 		{"-mod=mod -overlay=source.json", nil},
-		{"-mod=mod", []string{"-overlay=source.json", "-tags=schedtest_compiledonly"}},
+		{"-mod=mod", []string{"-overlay=source.json"}},
 		{"-mod=mod -overlay=ignored.json", []string{"--overlay", "source.json"}},
 	} {
 		t.Setenv("GOFLAGS", tc.env)

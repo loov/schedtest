@@ -43,8 +43,9 @@ func FuzzRunnerAgreement(f *testing.F) {
 		write("program_test.go", program)
 		write("compare_test.go", agreementCheck)
 		const test = "TestCompiledAgreement"
-		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-json", "-tags=schedtest_compiledonly", "-run=^"+test+"$", ".")
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-json", "-run=^"+test+"$", ".")
 		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "SCHEDTEST_SSA_CACHE=off")
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v\n%s\n%s", err, output, program)

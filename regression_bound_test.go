@@ -144,7 +144,7 @@ var spec = linear.Spec[int,int,int,int]{
 			t.Fatal(err)
 		}
 	}
-	if out, err := goTest(dir, "-tags=schedtest_compiledonly", "-v", "."); err != nil {
+	if out, err := goTest(dir, "-v", "."); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
