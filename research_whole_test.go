@@ -94,16 +94,18 @@ func studyStatements(t *testing.T, body string) []ast.Stmt {
 // operation semantics without maintaining a second copy of the runtime.
 // The generated functions contain no instruction type switch.
 func primitives(t *testing.T, file *ast.File, out *strings.Builder) map[string]bool {
+	interpreter, err := parser.ParseFile(token.NewFileSet(), "model_interpreter.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
 	values := map[string]bool{}
-	for _, decl := range file.Decls {
+	for _, decl := range slices.Concat(file.Decls, interpreter.Decls) {
 		f, ok := decl.(*ast.FuncDecl)
 		if !ok {
 			continue
 		}
 		name := f.Name.Name
 		switch name {
-		case "runFrames":
-			f.Body.List = studyStatements(t, `panic("old register dispatcher")`)
 		case "run":
 			f.Body.List = studyStatements(t, `
  v.compiledPrefix=0
@@ -147,7 +149,6 @@ func primitives(t *testing.T, file *ast.File, out *strings.Builder) map[string]b
 					}
 				}
 			}
-			f.Body.List = studyStatements(t, `panic("old SSA evaluator")`)
 		}
 	}
 	return values

@@ -52,6 +52,9 @@ type compiledRoot struct {
 }
 
 func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoot, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine Machine[ModelState], err error) {
+	if compiledOnly && compiled == nil {
+		return machine, fmt.Errorf("schedtest: compiled-only build requires RunTest or RunBenchmark around the model call")
+	}
 	if err := checkPanicNil(); err != nil {
 		return machine, err
 	}

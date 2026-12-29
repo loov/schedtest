@@ -3,13 +3,11 @@ package schedtest
 import (
 	"encoding/json"
 	"fmt"
-	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -214,65 +212,31 @@ func runFixedStudy(t *testing.T, dir, path string, code []byte, compare bool) {
 	}
 }
 
-// guardRunners replaces the actual entry points in the test build. Merely
-// checking the symbol table is insufficient because Machine links model
-// callbacks even when the experiment never invokes them.
+// Use the compiled-only build in studies that supply generated code
+// directly, even when the experiment has no schedtest_ssa child.
 func guardRunners(t *testing.T, over map[string]string) {
-	guards, err := filepath.Abs("runner_guards.go")
+	t.Helper()
+	legacy, err := filepath.Abs("model_interpreter.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	temp := filepath.Join(t.TempDir(), "guards.go")
-	studyWrite(t, temp, []byte(`package schedtest
- type studyTrap int
- const (traprunFrames studyTrap=iota; trapstepSSA; trapvalue; traplookupPlan)
- func verifyTrap(want studyTrap,call func()){
-  defer func(){if got:=recover();got!=want{panic("inactive runner guard")}}()
-  call()
- }
- func init(){
-  v:=new(Executor)
-  verifyTrap(traprunFrames,func(){v.runFrames(0)})
-  verifyTrap(trapstepSSA,func(){v.stepSSA(nil)})
-  verifyTrap(trapvalue,func(){v.value(nil,nil)})
-  verifyTrap(traplookupPlan,func(){lookupPlan(nil)})
- }
- `))
-	over[guards] = temp
-	for name, want := range map[string][]string{"model_exec.go": {"runFrames", "stepSSA", "value"}, "check.go": {"lookupPlan"}} {
-		path, err := filepath.Abs(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fs := token.NewFileSet()
-		file, err := parser.ParseFile(fs, path, data, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, decl := range slices.Backward(file.Decls) {
-			f, ok := decl.(*ast.FuncDecl)
-			if !ok {
-				continue
-			}
-			idx := slices.Index(want, f.Name.Name)
-			if idx < 0 {
-				continue
-			}
-			want = slices.Delete(want, idx, idx+1)
-			start, end := fs.Position(f.Body.Lbrace).Offset+1, fs.Position(f.Body.Rbrace).Offset
-			data = slices.Replace(data, start, end, []byte(fmt.Sprintf("panic(trap%s)", f.Name.Name))...)
-		}
-		if len(want) != 0 {
-			t.Fatal("missing guards", want)
-		}
-		tmp := filepath.Join(t.TempDir(), name)
-		studyWrite(t, tmp, data)
-		over[path] = tmp
+	only, err := filepath.Abs("model_compiledonly.go")
+	if err != nil {
+		t.Fatal(err)
 	}
+	data, err := os.ReadFile(only)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, only, data, parser.PackageClauseOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(t.TempDir(), "compiledonly.go")
+	studyWrite(t, tmp, data[fs.Position(file.Package).Offset:])
+	over[legacy] = ""
+	over[only] = tmp
 }
 
 func TestFixedSliceSSA(t *testing.T) {

@@ -54,7 +54,8 @@ func studyDiagnostics(t *testing.T) map[string]string {
 			}, nil)
 		},
 	})
-	edit("model_exec.go", studyCounters, map[string]func(*ast.BlockStmt){
+	edit("model_exec.go", studyCounters, nil)
+	edit("model_interpreter.go", "", map[string]func(*ast.BlockStmt){
 		"stepSSA": prefix("StudyCounts.Slow++;if f.fast[f.pc].kind==nativeRegion||f.fast[f.pc].kind==nativeBlock{StudyCounts.Budget++}"),
 		"runFrames": func(b *ast.BlockStmt) {
 			fused, compiled := 0, 0

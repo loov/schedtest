@@ -832,6 +832,24 @@ with invariants still need unambiguous failure identity. The
 also exercise stale inputs, invalid routes and a helper that hides
 a lock.
 
+## Compiled-only builds
+
+The `schedtest_ssa` child now excludes the register dispatcher and SSA
+instruction evaluator at build time. It ignores registrations for old
+plans, register blocks and regions. The host can opt into these same
+restrictions to locate calls that still depend on a legacy runner.
+
+```sh
+go test -tags schedtest_compiledonly -count=1 -timeout 45m ./...
+```
+
+This is a migration check. A direct model call in the host fails with
+a request to put it inside `RunTest` or `RunBenchmark`. The tag does
+not supply compiled sites by itself. A separate `go test` started by
+a test can still build a reference binary with its own flags. Keep the
+[split audit](results.md#declaring-the-variants-used-by-a-test) for
+comparisons with independent reference runs.
+
 ## Moving tests to RunTest
 
 The default outside the boundary is unchanged. Start with one

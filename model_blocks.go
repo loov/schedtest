@@ -87,6 +87,9 @@ var haveBlocks atomic.Bool
 
 // RegisterBlock installs a block emitted by schedtest -compiled.
 func RegisterBlock(key string, fn func(*Executor, *int, []int64, []int64)) {
+	if compiledOnly {
+		return
+	}
 	compiled.Store(key, registerBlock(fn))
 	haveBlocks.Store(true)
 }
@@ -125,6 +128,9 @@ var compiledRegions sync.Map
 
 // RegisterRegion installs a function region emitted by schedtest -compiled.
 func RegisterRegion(key string, fn func(e *Executor, pc *int, r, k []int64, budget int) int) {
+	if compiledOnly {
+		return
+	}
 	compiledRegions.Store(key, registerRegion(fn))
 	haveBlocks.Store(true)
 }

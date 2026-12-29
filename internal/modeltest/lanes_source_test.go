@@ -734,7 +734,7 @@ func TestLaneInstructions(t *testing.T) {
 func instructionKinds(t *testing.T) map[string]bool {
 	t.Helper()
 	kinds := map[string]bool{}
-	for _, name := range []string{"../../model_exec.go", "../../model_channel.go"} {
+	for _, name := range []string{"../../model_exec.go", "../../model_interpreter.go", "../../model_channel.go"} {
 		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
 		if err != nil {
 			t.Fatal(err)
