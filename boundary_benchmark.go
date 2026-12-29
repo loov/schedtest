@@ -12,8 +12,9 @@ import (
 // compiled scenarios. Put setup, sub-benchmarks and the measured loop
 // inside body. The child handles calibration, -count and -cpu and prints
 // its own benchmark results. The parent skips its own measurement, which
-// is visible in verbose and JSON output. Profiling flags apply to the
-// parent. As with RunTest, code outside body runs in both processes.
+// is visible in verbose and JSON output. Profiling flags on go test
+// apply to the parent. Use schedtest profile to include the child.
+// As with RunTest, code outside body runs in both processes.
 func RunBenchmark(b *testing.B, body func(*testing.B)) {
 	b.Helper()
 	if strings.Contains(b.Name(), "/") {

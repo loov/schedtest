@@ -104,6 +104,18 @@ func runBoundary(t testing.TB, kind string, sources sourceVariants, flags []stri
 	if req.Reports != "" {
 		args = append(args, req.Marker())
 	}
+	// Reserve a unique file even if the child dies before testing starts
+	// the profiler. The CLI must detect an incomplete set of samples.
+	if req.Profiles != "" {
+		f, err := os.CreateTemp(req.Profiles, "child-*.cpu")
+		if err != nil {
+			t.Fatal("schedtest: creating CPU profile:", err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal("schedtest: closing CPU profile:", err)
+		}
+		args = append(args, "-test.cpuprofile="+f.Name())
+	}
 	args = append(args, flags...)
 	if test, ok := t.(*testing.T); ok {
 		if deadline, ok := test.Deadline(); ok {

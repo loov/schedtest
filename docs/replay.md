@@ -368,8 +368,18 @@ schedtest profile -cpu rowbuffer.cpu -run '^TestInterruptible$' ./examples/rowbu
 go tool pprof rowbuffer.cpu
 ```
 
-The row buffer search runs long enough to collect about half a second
-of samples. A two-actor counter finishes before the profiler takes any.
+The CLI combines CPU samples from the host and the children started
+by `RunTest` and `RunBenchmark`. For a benchmark use
+`schedtest profile -cpu bench.cpu -run '^$' ./examples/rowbuffer -- -bench '^BenchmarkInterruptible$'`.
+The combined profile includes setup and the work of the host.
+Time spent waiting for a build has little CPU cost in the test
+processes. Measure build latency separately.
+
+An abrupt exit can leave a profile incomplete. In that case the
+command reports an error and leaves the destination free. A short
+run can produce a valid profile with no samples. Plain
+`go test -cpuprofile` only profiles the host.
+
 Profile one package at a time. The runner prints search counts and a CPU
 summary. For a native test, pass `Options{Profile: &profile}` with a
 fresh `schedtest.Profile` to count setups, replayed steps, checks,

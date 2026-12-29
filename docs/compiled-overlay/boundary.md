@@ -135,8 +135,9 @@ The parent forwards the child's result lines, then skips its own
 measurement. Verbose and JSON output show that skip even when the
 child succeeds. A missing child, incomplete run or failed benchmark
 fails the parent. Profile flags on `go test` measure the launcher.
-For CPU or memory profiles of the search, run the compiled binary
-directly using the [research harness](baseline.md#repeating-measurements).
+Use [schedtest profile](../replay.md#profile-a-search) for CPU profiles
+that include the child. For memory profiles of the search, run the
+compiled binary directly using the [research harness](baseline.md#repeating-measurements).
 
 ## Declaring source variants
 
@@ -932,11 +933,11 @@ generated file once all users in the package have moved.
   particular, direct source overlays and linker overrides can change
   the code seen by the child. Use the same on-disk source for both
   builds. The Go toolchain and source tree must be available.
-* Parent coverage and profiling do not automatically include child
-  code. A debugger attached to the parent needs to follow the child.
-  The [CLI test](../../cmd/schedtest/boundary_test.go) checks failure
-  reports, replay and minimization with plan generation disabled and
-  with both generated and compiled tests in the same package.
+* Coverage and profiling flags on plain `go test` apply to the parent.
+  A debugger attached to the parent needs to follow the child.
+  The CLI [combines CPU profiles](../../cmd/schedtest/profile_test.go)
+  and [checks failure reports, replay and minimization](../../cmd/schedtest/boundary_test.go)
+  with native and compiled tests in the same package.
 
 The [integration tests](../../boundary_test.go) include an external
 package built with traps at plan lookup and both interpreter entry

@@ -13,6 +13,7 @@ import (
 // binaries it runs.
 const (
 	reportEnv   = "SCHEDTEST_REPORT_DIR"
+	profilesEnv = "SCHEDTEST_CPU_DIR"
 	legacyEnv   = "SCHEDTEST_LEGACY_CAUSE"
 	minimizeEnv = "SCHEDTEST_MINIMIZE"
 	overlayEnv  = "SCHEDTEST_OVERLAY"
@@ -25,6 +26,8 @@ type Request struct {
 	// Reports is the directory for the failure records, see Record.Report.
 	// It is empty when the binary runs on its own.
 	Reports string
+	// Profiles is a private directory for CPU profiles from compiled children.
+	Profiles string
 	// Minimize asks for a shorter reproducer.
 	Minimize bool
 	// Legacy asks for the original failure signature of an unversioned file.
@@ -86,15 +89,23 @@ func (r Request) Environ(env []string) []string {
 	if len(r.Linker) != 0 {
 		linker, _ = json.Marshal(r.Linker) // strings always encode
 	}
-	return append(slices.Clone(env), legacyEnv+"="+legacy, reportEnv+"="+r.Reports, minimizeEnv+"="+minimize,
-		overlayEnv+"="+r.Overlay, flagsEnv+"="+strings.Join(flags, "\n"), linkerEnv+"="+string(linker))
+	return append(slices.Clone(env),
+		legacyEnv+"="+legacy, reportEnv+"="+r.Reports, profilesEnv+"="+r.Profiles,
+		minimizeEnv+"="+minimize, overlayEnv+"="+r.Overlay,
+		flagsEnv+"="+strings.Join(flags, "\n"), linkerEnv+"="+string(linker))
 }
 
 // take reads the request and removes it from the environment. A fuzzing
 // binary keeps it, since it runs its inputs in copies of itself that need the
 // same request.
 func take() Request {
-	r := Request{Legacy: os.Getenv(legacyEnv) == "1", Reports: os.Getenv(reportEnv), Minimize: os.Getenv(minimizeEnv) == "1", Overlay: os.Getenv(overlayEnv)}
+	r := Request{
+		Legacy:   os.Getenv(legacyEnv) == "1",
+		Reports:  os.Getenv(reportEnv),
+		Profiles: os.Getenv(profilesEnv),
+		Minimize: os.Getenv(minimizeEnv) == "1",
+		Overlay:  os.Getenv(overlayEnv),
+	}
 	if flags := os.Getenv(flagsEnv); flags != "" {
 		r.Flags = strings.Split(flags, "\n")
 		for i, arg := range r.Flags {
@@ -115,7 +126,7 @@ func take() Request {
 	} else if fuzzing(os.Args[1:]) {
 		return r
 	}
-	for _, name := range []string{reportEnv, legacyEnv, minimizeEnv, overlayEnv, flagsEnv, linkerEnv} {
+	for _, name := range []string{reportEnv, profilesEnv, legacyEnv, minimizeEnv, overlayEnv, flagsEnv, linkerEnv} {
 		os.Unsetenv(name)
 	}
 	return r

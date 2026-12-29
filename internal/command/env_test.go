@@ -11,15 +11,18 @@ import (
 func TestBuildFlagEnviron(t *testing.T) {
 	previous := os.Args
 	t.Cleanup(func() { os.Args = previous })
-	r := Request{Reports: "work/reports", Flags: []string{"-modfile=one\ntwo.mod", "-tags=debug", "-overlay=raw\xff", `-pkgdir=dir\n`}}
+	r := Request{Reports: "work/reports", Profiles: "work/cpu", Flags: []string{"-modfile=one\ntwo.mod", "-tags=debug", "-overlay=raw\xff", `-pkgdir=dir\n`}}
 	r.Linker = []LinkFlag{{Pattern: "example.com/...", Names: []string{"example.com/v.Version"}}, {Pattern: "other"}}
 	os.Args = []string{"example.test", r.Marker()}
 	for _, s := range r.Environ(nil) {
 		key, value, _ := strings.Cut(s, "=")
 		t.Setenv(key, value)
 	}
-	if got := take(); !slices.Equal(got.Flags, r.Flags) || !reflect.DeepEqual(got.Linker, r.Linker) {
+	if got := take(); got.Profiles != r.Profiles || !slices.Equal(got.Flags, r.Flags) || !reflect.DeepEqual(got.Linker, r.Linker) {
 		t.Fatalf("got %+v, want %+v", got, r)
+	}
+	if os.Getenv(profilesEnv) != "" {
+		t.Fatal("child profile path leaked into the test environment")
 	}
 	if os.Getenv(linkerEnv) != "" {
 		t.Fatal("linker flags leaked into the test environment")

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -107,6 +108,10 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	binary := filepath.Join(dir, "profile.test")
 	profile := filepath.Join(dir, "cpu.out")
 	if mode == "profile" {
+		req.Profiles = filepath.Join(dir, "profiles")
+		if err := os.Mkdir(req.Profiles, 0700); err != nil {
+			return err
+		}
 		// go test truncates an existing file. Give it a private path.
 		argv = append(argv, "-cpuprofile", profile, "-o", binary)
 	}
@@ -136,7 +141,14 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if mode == "profile" && ctx.Err() == nil {
 		// An abrupt exit can leave an empty or truncated file. Let
 		// pprof read it before reserving the destination.
-		profileErr = summarize(ctx, kill, messages, binary, profile)
+		merged, err := mergeProfiles(ctx, kill, req.Profiles, profile)
+		profileErr = err
+		if merged != profile {
+			binary, profile = "", merged
+		}
+		if profileErr == nil {
+			profileErr = summarize(ctx, kill, messages, binary, profile)
+		}
 		if ctx.Err() != nil {
 			profileErr = nil // report the interruption below
 		} else if profileErr == nil {
@@ -344,9 +356,48 @@ func saveProfile(profile, path string) error {
 	return err
 }
 
+// mergeProfiles combines the host with all RunTest and RunBenchmark
+// children. Go profiles carry symbols for their own executables. Using
+// the host binary to resolve addresses from a child can mislabel samples.
+func mergeProfiles(ctx context.Context, kill <-chan struct{}, dir, host string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) == 0 {
+		return host, err
+	}
+	args := []string{"tool", "pprof", "-proto", "-symbolize=none", host}
+	for _, e := range entries {
+		args = append(args, filepath.Join(dir, e.Name()))
+	}
+	out, err := os.CreateTemp(dir, "merged-*.cpu")
+	if err != nil {
+		return "", err
+	}
+	var warnings bytes.Buffer
+	cmd := exec.CommandContext(ctx, "go", args...)
+	cmd.Stdout, cmd.Stderr = out, &warnings
+	cmd.WaitDelay = 10 * time.Second
+	err = errors.Join(proctree.RunKill(cmd, kill), out.Close())
+	// pprof can exit successfully after discarding a truncated input.
+	// In binary output mode diagnostics are the only sign of a partial
+	// merge. Never publish that result as a complete profile.
+	if warnings.Len() != 0 {
+		err = errors.Join(err, errors.New(strings.TrimSpace(warnings.String())))
+	}
+	if err != nil {
+		return "", fmt.Errorf("merging CPU profiles: %w", err)
+	}
+	return out.Name(), nil
+}
+
 // summarize prints the top of a CPU profile.
 func summarize(ctx context.Context, kill <-chan struct{}, messages io.Writer, binary, profile string) error {
-	cmd := exec.CommandContext(ctx, "go", "tool", "pprof", "-top", "-nodecount=12", binary, profile)
+	args := []string{"tool", "pprof", "-top", "-nodecount=12"}
+	if binary != "" {
+		args = append(args, binary)
+	} else {
+		args = append(args, "-symbolize=none")
+	}
+	cmd := exec.CommandContext(ctx, "go", append(args, profile)...)
 	cmd.WaitDelay = 10 * time.Second
 	cmd.Stdout = messages
 	cmd.Stderr = os.Stderr
