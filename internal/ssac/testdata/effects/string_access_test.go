@@ -36,6 +36,5 @@ func TestCompiledStringAccess(t *testing.T) {
 				}
 			}
 		}
-
 	}
 }

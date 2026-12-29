@@ -747,7 +747,10 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			switch x.Op {
 			case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 			case token.SHL, token.SHR:
-				if scan == nil || x.Y != scan.index || !wordType(x.X.Type()) {
+				if !wordType(x.X.Type()) || x.Parent() != fn {
+					fail(fn, x, "need integer shift outside deferred adjustments")
+				}
+				if scan != nil && x.Y != scan.index {
 					fail(fn, x, "need a nonnegative scan index for shift")
 				}
 			case token.QUO, token.REM:
