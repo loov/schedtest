@@ -487,19 +487,14 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		again.Reduction, again.Auto = ReductionNone, false
 		if again.spend(deadline, x.stats) {
 			changed = true
-			retry := original
-			retry.reached = covered.hits
-			st, err := retry.Explore(again)
-			offsetFailure(err, x.stats.Runs)
-			st.Runs += x.stats.Runs
-			st.Steps += x.stats.Steps
-			return st, err
+			original.reached = covered.hits
+			return original.retry(again, x.stats)
 		}
 		skipped, x.stats.Complete = true, false
 	}
 	if changed {
 		opts.Reduction, opts.Auto = ReductionNone, false
-		return original.Explore(opts)
+		return original.retry(opts, x.stats)
 	}
 	// Even after sound, inspecting an error can call a user method
 	// that exits its goroutine. Keep classification with the callbacks.
@@ -551,7 +546,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	if together && m.startConflict() {
 		// Discard the speculative walk and its visited keys. The ordinary
 		// symmetry search explores every ordering of actor registration.
-		return original.Explore(opts)
+		return original.retry(opts, x.stats)
 	}
 	// Save the witnesses before any return. A resumed search does not
 	// revisit the states that reached them.
@@ -802,6 +797,16 @@ func (m *Machine[Snapshot]) validateSearch(opts Options, route *[]Choice) error 
 		return fmt.Errorf("schedtest: graph recording requires a serial safety search without speculative steps")
 	}
 	return nil
+}
+
+// retry discards the speculative state graph but counts all the work
+// already done. The caller has deducted it from any remaining budget.
+func (m Machine[Snapshot]) retry(o Options, done Stats) (Stats, error) {
+	st, err := m.Explore(o)
+	offsetFailure(err, done.Runs)
+	st.Runs += done.Runs
+	st.Steps += done.Steps
+	return st, err
 }
 
 // walk starts depth-first exploration at the initial state and preserves the

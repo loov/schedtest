@@ -185,7 +185,12 @@ func TestCaseLaneSearch(t *testing.T) {
 			t.Fatal(got, full)
 		}
 		reduced := m.Search(t, st.Options{Symmetry: true, Reduction: st.ReductionPartialOrder})
-		if verified.Steps >= full.Steps || reduced.Steps > verified.Steps {
+		// The first worker writes its slot before it stops. That one
+		// speculative step rules out read-only entry, so the retry
+		// visits the same states as the ordinary symmetry search.
+		want := verified
+		want.Steps++
+		if verified.Steps >= full.Steps || reduced != want {
 			t.Fatal(full, verified, reduced)
 		}
 	})

@@ -203,3 +203,51 @@ func TestStorageReport(t *testing.T) {
 		t.Errorf("changed checkpoint configuration: %d reports, err %v", calls, err)
 	}
 }
+
+// A speculative walk that invalidates its own reduction still spent the
+// steps and completed paths that preceded the conflict.
+func TestReductionRetryStats(t *testing.T) {
+	for _, reduction := range []Reduction{ReductionEntry, ReductionPartialOrder} {
+		for _, fail := range []bool{false, true} {
+			m := Machine[int]{
+				Actors: 1,
+				Offer: func(n, _ int) (string, int) {
+					if n == 0 {
+						return "pick", 2
+					}
+					return "", 0
+				},
+				Resume: func(_ int, c Choice) int { return c.Variant + 1 },
+				Check: func(n int) error {
+					if fail && n == 2 {
+						return fmt.Errorf("second variant")
+					}
+					return nil
+				},
+				Canonical:     func(n int) int { return n },
+				entry:         func(Machine[int]) ([]Choice, func(int) bool) { return nil, func(n int) bool { return n != 2 } },
+				walkFactory:   func(m Machine[int]) Machine[int] { return m },
+				startTogether: func() bool { return true },
+				startConflict: func() bool { return true },
+				untested:      true,
+			}
+			st, err := m.Explore(Options{Reduction: reduction, Symmetry: reduction == ReductionPartialOrder})
+			if st.Steps != 4 || st.Complete == fail || (err != nil) != fail {
+				t.Errorf("reduction %v, fail %t: %+v %v", reduction, fail, st, err)
+			}
+			wantRuns := 4
+			if reduction == ReductionEntry || fail {
+				// Only the first variant completed before the conflict.
+				wantRuns = 3
+			}
+			if st.Runs != wantRuns {
+				t.Errorf("reduction %v: %+v", reduction, st)
+			}
+			if fail {
+				if f, ok := find[*Failure](err); !ok || f.Run != 3 {
+					t.Errorf("reduction %v: want failure on third run, got %+v %v", reduction, st, err)
+				}
+			}
+		}
+	}
+}
