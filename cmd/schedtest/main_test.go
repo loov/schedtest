@@ -229,7 +229,11 @@ func TestGoFlagsRefused(t *testing.T) {
 // go command, which names the value of each flag that needs one. The table
 // can hold flags of newer releases.
 func TestGoTestFlags(t *testing.T) {
-	out, _ := exec.Command("go", "test", "-h").CombinedOutput()
+	out, err := exec.CommandContext(t.Context(), "go", "test", "-h").CombinedOutput()
+	// Some releases return the usual usage status for -h.
+	if exit, ok := err.(*exec.ExitError); err != nil && (!ok || exit.ExitCode() != 2) {
+		t.Fatalf("go test -h: %v\n%s", err, out)
+	}
 	found := 0
 	for line := range strings.Lines(string(out)) {
 		line, ok := strings.CutPrefix(line, "  -")
@@ -244,7 +248,10 @@ func TestGoTestFlags(t *testing.T) {
 		found++
 	}
 	if found == 0 {
-		t.Skip("go test -h lists no flags before Go 1.28")
+		if strings.HasPrefix(string(out), "usage: go test ") && strings.Contains(string(out), "go help testflag") {
+			t.Skip("go test -h lists no flags before Go 1.28")
+		}
+		t.Fatalf("unrecognized go test -h output:\n%s", out)
 	}
 }
 
