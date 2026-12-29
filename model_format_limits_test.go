@@ -52,10 +52,10 @@ func TestStringConstantLimit(t *testing.T) {
 
 func TestFormatOperands(t *testing.T) {
 	for format, want := range map[string]string{
-		"%**v %w":       "**w",
+		"%**v %w":       "\x00*w",
 		"%1*d %w":       "*w",
-		"%*.*s %% %w":   "**sw",
-		"%*% %w":        "*w",
+		"%*.*s %% %w":   "\x00\x00sw",
+		"%*% %w":        "\x00w",
 		"%99999999v %w": "",
 	} {
 		plan := parseFormat(format, true)

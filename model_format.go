@@ -16,7 +16,7 @@ import (
 // that fmt prints the same way: strings, booleans, numbers, nil, errno
 // values and the text of modeled errors. Values whose type has methods
 // fmt would call, such as String, are model limitations.
-func (v *Executor) formatArgs(slice ssa.Value) []any {
+func (v *Executor) formatArgs(slice ssa.Value, operands []formatOperand) []any {
 	base, n, _, _ := v.slice(slice)
 	values := make([]any, n)
 	var size int64
@@ -24,6 +24,12 @@ func (v *Executor) formatArgs(slice ssa.Value) []any {
 		x := v.Load(base + int64(i))
 		switch {
 		case x == 0:
+		case i < len(operands) && operands[i].field:
+			// A star consumes a width or precision. fmt only inspects its
+			// integer kind, even when the operand implements error.
+			if kindOf(x) == wordBox && hasInfo(v.dynamicType(x), types.IsInteger) {
+				values[i] = v.formatArg(v.dynamicType(x), v.values[-stackBase-x][1])
+			}
 		case v.isErrno(x):
 			values[i] = syscall.Errno(v.values[-stackBase-x][1])
 		case v.builtinError(x):
@@ -61,6 +67,9 @@ func checkOperand(size int64, x any) int64 {
 func (v *Executor) customOperands(slice ssa.Value, operands []formatOperand) bool {
 	base, n, _, _ := v.slice(slice)
 	for i := range n {
+		if i < int64(len(operands)) && operands[i].field {
+			continue
+		}
 		x := v.Load(base + i)
 		if v.customJoin(x) {
 			return true
@@ -146,18 +155,24 @@ type formatOperand struct {
 }
 
 // verbs passes the byte for each operand to the library copy. Neither
-// kind of asterisk calls Error.
+// kind of asterisk calls Error. A zero marks an integer field.
 func (p formatPlan) verbs() string {
 	verbs := make([]byte, len(p.operands))
 	for i, op := range p.operands {
-		verbs[i] = op.verb
+		if op.field {
+			verbs[i] = 0
+		} else {
+			verbs[i] = op.verb
+		}
 	}
 	return string(verbs)
 }
 
-func (v *Executor) sprintf(plan formatPlan, slice ssa.Value) string {
-	values := v.formatArgs(slice)
-	extra := v.formatNames(slice, plan.operands, values)
+func (v *Executor) sprintf(plan formatPlan, textArgs, original ssa.Value) string {
+	values := v.formatArgs(textArgs, plan.operands)
+	// A frozen Error result represents the text, not the dynamic type
+	// that fmt prints for extra arguments.
+	extra := v.formatNames(textArgs, original, plan.operands, values)
 	format := plan.format
 	if wrap := plan.wrap; wrap >= 0 && wrap < len(values) {
 		format = format[:plan.at] + "v" + format[plan.at+1:]
@@ -189,12 +204,13 @@ func (x badFormatVerb) Format(f fmt.State, verb rune) {
 // formatNames substitutes only operands whose type is visible in a
 // diagnostic. In particular a width must remain an integer. Extra
 // arguments bypass fmt.Formatter, so emit their suffix separately.
-func (v *Executor) formatNames(slice ssa.Value, operands []formatOperand, values []any) string {
+func (v *Executor) formatNames(textArgs, original ssa.Value, operands []formatOperand, values []any) string {
 	var extra strings.Builder
-	base, n, _, _ := v.slice(slice)
+	base, n, _, _ := v.slice(textArgs)
+	extras, _, _, _ := v.slice(original)
 	for i := range n {
-		x := v.Load(base + i)
 		if i >= int64(len(operands)) {
+			x := v.Load(extras + i)
 			if extra.Len() == 0 {
 				extra.WriteString("%!(EXTRA ")
 			} else {
@@ -208,6 +224,9 @@ func (v *Executor) formatNames(slice ssa.Value, operands []formatOperand, values
 			checkText("a string", int64(extra.Len()))
 			continue
 		}
+		// Match verbs against the frozen operand. An integer with an
+		// Error method may now be a string or a wrapped error.
+		x := v.Load(base + i)
 		if x == 0 || v.isErrno(x) {
 			continue
 		}
@@ -245,7 +264,7 @@ func (v *Executor) formatNames(slice ssa.Value, operands []formatOperand, values
 // text and wraps the one from operands. A %w without an operand wraps
 // nothing.
 func (v *Executor) errorf(plan formatPlan, text, operands ssa.Value) int64 {
-	msg := v.str(v.sprintf(plan, text))
+	msg := v.str(v.sprintf(plan, text, operands))
 	wrap := plan.wrap
 	base, n, _, _ := v.slice(operands)
 	if wrap < 0 || int64(wrap) >= n {

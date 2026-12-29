@@ -33,6 +33,9 @@ func errorOperands(a []any, verbs string, mode printMode) []any {
 				verb = 'v'
 			} else if i < len(verbs) {
 				verb = verbs[i]
+				if verb == 0 {
+					continue
+				} // width or precision
 			}
 			if customOperand(err, verb, mode == sprint) {
 				if mode == sprint || verb == 'w' {
@@ -60,9 +63,12 @@ func Errorf(format string, a []any, verbs string) error {
 	return errorf(format, errorOperands(a, verbs, formatted), a)
 }
 
+// sprintf formats frozen text using the original argument types.
+func sprintf(format string, text, a []any) string { return "" }
+
 // Sprintf runs in place of fmt.Sprintf.
 func Sprintf(format string, a []any, verbs string) string {
-	return fmt.Sprintf(format, errorOperands(a, verbs, formatted)...)
+	return sprintf(format, errorOperands(a, verbs, formatted), a)
 }
 
 // Sprint runs in place of fmt.Sprint for a replaced syscall.Errno.Error.

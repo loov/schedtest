@@ -362,6 +362,9 @@ func init() {
 		}), use: writesSecond | invisible | quiet, gap: noGap, in: anywhere},
 		"libmodel.sameError": {run: compute(func(v *Executor, a words) int64 { return boolWord(v.sameError(a[0], a[1])) }), use: writesNone | invisible | quiet, gap: noGap, in: anywhere},
 		"libmodel.hash":      {run: effect(func(v *Executor, a words) { v.hash(a[0]) }), use: writesNone | invisible | quiet, gap: noGap, in: anywhere},
+		"libmodel.sprintf": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
+			return v.str(v.sprintf(parseFormat(v.text[a[0]], false), c.Args[1], c.Args[2])), finished
+		}, use: invisible | computesPlain | total | comparesNone | describes | quiet, gap: noGap, in: anywhere},
 		"libmodel.errorf": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 			return v.errorf(parseFormat(v.text[a[0]], true), c.Args[1], c.Args[2]), finished
 		}, use: writesNone | needsBacking | invisible | quiet, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
@@ -378,7 +381,7 @@ func init() {
 			if v.formatsOwn("fmt.Sprintf", c, a, plan) {
 				return 0, entered
 			}
-			text := v.sprintf(plan, c.Args[1])
+			text := v.sprintf(plan, c.Args[1], c.Args[1])
 			return v.str(text), finished
 		}, use: invisible | computesPlain | total | comparesNone | describes, gap: noGap, code: methodCode, in: anywhere},
 		"fmt.Sprint": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
@@ -386,14 +389,14 @@ func init() {
 				v.runCopy("fmt.Sprint", a[0])
 				return 0, entered
 			}
-			return v.str(fmt.Sprint(v.formatArgs(c.Args[0])...)), finished
+			return v.str(fmt.Sprint(v.formatArgs(c.Args[0], nil)...)), finished
 		}, use: invisible | computesPlain | total | comparesNone | describes, gap: noGap, code: methodCode, in: anywhere},
 		"fmt.Sprintln": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 			if v.customOperands(c.Args[0], nil) {
 				v.runCopy("fmt.Sprintln", a[0])
 				return 0, entered
 			}
-			return v.str(fmt.Sprintln(v.formatArgs(c.Args[0])...)), finished
+			return v.str(fmt.Sprintln(v.formatArgs(c.Args[0], nil)...)), finished
 		}, use: invisible | computesPlain | total | comparesNone | describes, gap: noGap, code: methodCode, in: anywhere},
 
 		"context.Background":      {run: compute(func(*Executor, words) int64 { return backgroundContext }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
@@ -712,7 +715,7 @@ func intrinsicName(fn *ssa.Function) string {
 	pkg := fn.Pkg.Pkg.Path()
 	if pkg == libModelPath {
 		switch fn.Name() {
-		case "assertionText", "panicNilText", "newTask", "yield", "condJoin", "condPark", "errorChildren", "asBuiltin", "assignError", "sameError", "errorf", "hash", "customOperand":
+		case "assertionText", "panicNilText", "newTask", "yield", "condJoin", "condPark", "errorChildren", "asBuiltin", "assignError", "sameError", "errorf", "sprintf", "hash", "customOperand":
 			return "libmodel." + fn.Name()
 		}
 	}
