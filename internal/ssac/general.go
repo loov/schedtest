@@ -190,12 +190,12 @@ func (s FrameShape) Key() uint64 {
 // The frame supplies the current instruction and operands. A method
 // expression gives the compiler the concrete instruction type.
 func (s FrameShape) Emit(w *Source) {
-	w.Line("case %#x: return func(v *@st.Executor,f *@st.Frame,pc int)bool{switch pc{", s.Key())
+	w.Line("case %#x: return func(v *@st.Executor,f *@st.Frame,pc @st.FrameIndex)@st.FrameResult{switch pc{", s.Key())
 	for j, op := range s {
 		if op == emptyOp || op == phiOp {
 			continue
 		}
-		w.Line("case %d:if v.EnterInstruction(f){return true}", j)
+		w.Line("case %d:if v.EnterInstruction(f){return 0==0}", j)
 		next := j+1 < len(s) && s[j+1] != emptyOp && s[j+1] != phiOp
 		method := frameMethods[op]
 		if op.EndsBlock() || op == opCall && !next {
@@ -215,8 +215,8 @@ func (s FrameShape) Emit(w *Source) {
 		if next {
 			w.Line("fallthrough")
 		} else {
-			w.Line("return false")
+			w.Line("return 0!=0")
 		}
 	}
-	w.Line("};panic(\"invalid compiled continuation\")}")
+	w.Line("};return @st.InvalidContinuation()}")
 }
