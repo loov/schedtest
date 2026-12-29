@@ -279,11 +279,11 @@ func addManagedReference(t *testing.T, dir string, files map[string]string, root
 	for _, fn := range roots {
 		file, line := setupPosition(pkg.Pkg.Path(), fn)
 		for _, shared := range []bool{false, true} {
-			offset, _, err := shapes.add(fn, shared)
+			layout, err := (setupRequest{host: fn, shared: shared}).layout(shapes)
 			if err != nil {
 				continue
 			}
-			index.add(file, line, selection{literal: fn.Parent() != nil, shared: shared}, managedExpr(offset, len(fn.Params)-1, historyArgs(fn) != nil))
+			index.add(file, line, selection{literal: fn.Parent() != nil, shared: shared}, layout.managedExpr())
 		}
 	}
 	dest, err := filepath.Abs(filepath.Join(dir, "reference_ssa_test.go"))
@@ -319,17 +319,4 @@ func compileSharedMachine(fn *ssa.Function) (src []byte, err error) {
 		return nil, err
 	}
 	return emitFixed(fn, &a)
-}
-
-func (shapes frameShapes) add(fn *ssa.Function, shared bool) (offset int, flags frameFeatures, err error) {
-	defer recoverFixed(fn, &err)
-	if err := checkSetupBindings(fn); err != nil {
-		return 0, 0, err
-	}
-	a, err := analyze(fn, ModelConfig{SharedMemory: shared})
-	if err != nil {
-		return 0, 0, err
-	}
-	flags, err = shapes.collect(a)
-	return fn.Prog.Fset.PositionFor(fn.Pos(), false).Offset, flags, err
 }

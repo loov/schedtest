@@ -57,49 +57,55 @@ func (c *packageCompiler) compile(meta gosource.Package, pkg *ssa.Package, frame
 		return nil
 	}
 	prog := pkg.Prog
-	var key selection
-	if v != nil {
-		key.variant, key.shared = v.id, v.config.SharedMemory
-		if v.pkg != nil {
-			prog = v.pkg.Prog
-		}
+	if v != nil && v.pkg != nil {
+		prog = v.pkg.Prog
 	}
 	programScopes.Store(prog, newScopes(prog))
 	defer programScopes.Delete(prog)
 	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
+	specialize := pkg == c.host && !testingSchedtest(pkg)
 	for _, host := range roots {
-		file, line := setupPosition(meta.ImportPath, host)
-		if line == 0 {
-			continue
-		}
-		key.literal = host.Parent() != nil
-		specialize := pkg == c.host && !testingSchedtest(pkg) && historyArgs(host) == nil
-		add := func(k selection) error {
-			layout, err := c.layout(host, frames[host], v, k.shared, specialize)
-			var expr string
-			if err != nil {
-				expr = fmt.Sprintf("st.Rejected(%q,%t)", err.Error(), errors.As(err, new(Limitation)))
-			} else {
-				expr, err = c.binding(layout, file.path, line, k)
-				if err != nil {
-					return err
-				}
-			}
-			c.index.add(file, line, k, expr)
-			return nil
-		}
-		if err := add(key); err != nil {
+		r := setupRequest{host: host, frame: frames[host], variant: v, specialize: specialize}
+		if err := c.add(meta.ImportPath, r); err != nil {
 			return err
 		}
-		if v == nil && frames[host] == nil {
-			memory := key
-			memory.shared = true
-			if err := add(memory); err != nil {
+		if v == nil && r.frame == nil {
+			r.shared = true
+			if err := c.add(meta.ImportPath, r); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+func (c *packageCompiler) add(importPath string, r setupRequest) error {
+	file, line := setupPosition(importPath, r.host)
+	if line == 0 {
+		return nil
+	}
+	key := selection{literal: r.host.Parent() != nil, shared: r.shared}
+	if v := r.variant; v != nil {
+		key.variant, key.shared = v.id, v.config.SharedMemory
+	}
+	layout, err := r.layout(c.blocks)
+	if err != nil {
+		// Defer a source diagnostic until the test selects this setup.
+		c.index.add(file, line, key, fmt.Sprintf("st.Rejected(%q,%t)", err.Error(), errors.As(err, new(Limitation))))
+		return nil
+	}
+	expr, err := c.binding(layout, file.path, line, key)
+	if err != nil {
+		return err
+	}
+	c.index.add(file, line, key, expr)
+	return nil
+}
+
+type setupRequest struct {
+	host, frame        *ssa.Function
+	variant            *variantBuild
+	shared, specialize bool
 }
 
 type setupLayout struct {
@@ -113,9 +119,10 @@ type setupLayout struct {
 // Analyze exactly once per setup and configuration. The managed layout
 // is always required for budgets, diagnostics and replays. Specializing
 // the same graph is optional unless a test asks for a particular frame.
-func (c *packageCompiler) layout(host, frame *ssa.Function, v *variantBuild, shared, specialize bool) (out setupLayout, err error) {
+func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
+	host, v := r.host, r.variant
 	defer recoverFixed(host, &err)
-	fn, cfg := host, ModelConfig{SharedMemory: shared}
+	fn, cfg := host, ModelConfig{SharedMemory: r.shared}
 	if v != nil {
 		fn, err = v.resolve(host)
 		if err != nil {
@@ -136,20 +143,20 @@ func (c *packageCompiler) layout(host, frame *ssa.Function, v *variantBuild, sha
 	out.offset = fn.Prog.Fset.PositionFor(fn.Pos(), false).Offset
 	out.inputs = len(host.Params) - 1
 	out.linear = historyArgs(host) != nil
-	out.features, err = c.blocks.collect(a)
-	if err != nil || !specialize || len(fn.FreeVars) != 0 || cfg.FreshGlobals || len(cfg.Pools) != 0 {
+	out.features, err = blocks.collect(a)
+	if err != nil || !r.specialize || out.linear || len(fn.FreeVars) != 0 || cfg.FreshGlobals || len(cfg.Pools) != 0 {
 		return out, err
 	}
 	if v != nil {
 		out.fixed, err = v.emitFixed(fn, &a)
 	} else {
-		out.fixed, err = emitFixedCalls(fn, &a, frame)
+		out.fixed, err = emitFixedCalls(fn, &a, r.frame)
 	}
-	if err != nil && frame == nil {
+	if err != nil && r.frame == nil {
 		out.fixed = nil
 		return out, nil
 	}
-	if err == nil && !shared && v == nil {
+	if err == nil && !cfg.SharedMemory && v == nil {
 		out.native = explicitProjection(&a)
 	}
 	return out, err
@@ -160,7 +167,7 @@ func (c *packageCompiler) binding(layout setupLayout, file string, line int, key
 		return "st.Unchanged()", nil
 	}
 	if layout.fixed == nil {
-		return managedExpr(layout.offset, layout.inputs, layout.linear), nil
+		return layout.managedExpr(), nil
 	}
 	factory, err := c.factory(layout.fixed, layout.inputs)
 	if err != nil {

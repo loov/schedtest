@@ -66,7 +66,8 @@ func TestUnusedSentinelVariant(t *testing.T) {
 	}{
 		{"setup", true}, {"withInput", true}, {"identities", false},
 	} {
-		layout, err := (&packageCompiler{testLinker: &testLinker{blocks: frameShapes{}}}).layout(pkg.Func(tc.name), nil, v, false, true)
+		r := setupRequest{host: pkg.Func(tc.name), variant: v, specialize: true}
+		layout, err := r.layout(frameShapes{})
 		src, reuse := layout.fixed, layout.unchanged
 		if err != nil || reuse != tc.reuse || (len(src) == 0) != tc.reuse {
 			t.Fatal(tc.name, len(src), reuse, err)
@@ -93,8 +94,9 @@ func TestVariantPackageReuse(t *testing.T) {
 		if v.pkg != pkg {
 			t.Fatal("reloaded unedited package")
 		}
-		if layout, err := (&packageCompiler{testLinker: &testLinker{blocks: frameShapes{}}}).layout(fn, nil, v, false, true); err != nil || len(layout.fixed) == 0 {
-			t.Fatal(err)
+		r := setupRequest{host: fn, variant: v, specialize: true}
+		if layout, err := r.layout(frameShapes{}); err != nil || len(layout.fixed) == 0 {
+			t.Fatalf("specializing %s returned %d bytes, %v", replacement, len(layout.fixed), err)
 		}
 		after, err := compileFixedSetup(fn)
 		if err != nil {

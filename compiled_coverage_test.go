@@ -180,7 +180,7 @@ func TestCompiledFrameCoverage(t *testing.T) {
 			// The reference compiler can still refuse ambiguous evaluation
 			// order after analysis. Require the same typed limitation.
 			if err := checkOperandOrder(fn, a); err != nil {
-				_, _, got := shapes.add(fn, false)
+				_, got := (setupRequest{host: fn}).layout(shapes)
 				if !errors.As(got, new(Limitation)) {
 					t.Errorf("%s: want operand order limitation, got %v", fn, got)
 				}
@@ -189,14 +189,14 @@ func TestCompiledFrameCoverage(t *testing.T) {
 			}
 			analyzed[i]++
 			for _, shared := range []bool{false, true} {
-				offset, _, err := shapes.add(fn, shared)
+				layout, err := (setupRequest{host: fn, shared: shared}).layout(shapes)
 				if err != nil {
 					t.Errorf("%s shared=%t: %v", fn, shared, err)
 					continue
 				}
 				if dir == modelDir {
 					file, line := setupPosition(pkg.Pkg.Path(), fn)
-					index.add(file, line, selection{literal: fn.Parent() != nil, shared: shared}, managedExpr(offset, len(fn.Params)-1, historyArgs(fn) != nil))
+					index.add(file, line, selection{literal: fn.Parent() != nil, shared: shared}, layout.managedExpr())
 				}
 			}
 		})

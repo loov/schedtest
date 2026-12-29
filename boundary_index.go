@@ -57,8 +57,8 @@ func (index setupIndex) add(file sourceFile, line int, key selection, expr strin
 	lines[line] = append(lines[line], setupEntry{key, expr})
 }
 
-func managedExpr(offset, inputs int, linear bool) string {
-	return fmt.Sprintf("st.Managed(%d,%d,%t)", offset, inputs, linear)
+func (l setupLayout) managedExpr() string {
+	return fmt.Sprintf("st.Managed(%d,%d,%t)", l.offset, l.inputs, l.linear)
 }
 
 // Resolve a source address directly in generated Go. The lookup is cold
