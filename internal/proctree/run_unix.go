@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -72,23 +73,10 @@ func run(cmd *exec.Cmd, kill <-chan struct{}) error {
 		}
 		return nil
 	}
-	// Keys in the terminal do not reach the group either. Pass on Ctrl-\,
-	// which makes a Go program print its goroutines, and Ctrl-Z with the
-	// SIGCONT that ends it.
-	keys := make(chan os.Signal, 4)
-	for _, sig := range []os.Signal{syscall.SIGQUIT, syscall.SIGTSTP, syscall.SIGCONT} {
-		if !signal.Ignored(sig) {
-			signal.Notify(keys, sig)
-		}
-	}
-	defer signal.Stop(keys)
-	if err := cmd.Start(); err != nil {
+	if err := terminalJobs.start(cmd); err != nil {
 		return err
 	}
-	// Wait can reap the leader long before it finishes copying output.
-	// Check the Process before forwarding a key so we do not keep using
-	// its group number through that interval. Unix provides no atomic
-	// check and group signal, so reuse between the calls is still possible.
+	defer terminalJobs.remove(cmd.Process)
 	done := make(chan error)
 	go func() { done <- cmd.Wait() }()
 	killed := kill
@@ -102,17 +90,76 @@ func run(cmd *exec.Cmd, kill <-chan struct{}) error {
 			// pipe also when nothing interrupted them.
 			killGroup(cmd.Process)
 			killed = nil
-		case sig := <-keys:
-			if cmd.Process.Signal(syscall.Signal(0)) == nil {
-				syscall.Kill(-cmd.Process.Pid, sig.(syscall.Signal))
-			}
-			if sig == syscall.SIGTSTP {
-				// Notify replaced the default action. Stop also when only
-				// processes that outlived the leader are left. They keep
-				// running, so they need no SIGCONT later.
-				syscall.Kill(os.Getpid(), syscall.SIGSTOP)
+		}
+	}
+}
+
+// Terminal signals belong to the whole process. Forward each one to
+// every active group before stopping the parent exactly once.
+var terminalJobs jobs
+
+type jobs struct {
+	mu      sync.Mutex
+	keys    chan os.Signal
+	leaders map[*os.Process]bool
+}
+
+func (j *jobs) start(cmd *exec.Cmd) error {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.keys == nil {
+		j.leaders = make(map[*os.Process]bool)
+		j.keys = make(chan os.Signal, 4)
+		for _, sig := range []os.Signal{syscall.SIGQUIT, syscall.SIGTSTP, syscall.SIGCONT} {
+			if !signal.Ignored(sig) {
+				signal.Notify(j.keys, sig)
 			}
 		}
+		go j.forward(j.keys)
+	}
+	if err := cmd.Start(); err != nil {
+		j.stopIfIdle()
+		return err
+	}
+	j.leaders[cmd.Process] = true
+	return nil
+}
+
+func (j *jobs) remove(p *os.Process) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	delete(j.leaders, p)
+	j.stopIfIdle()
+}
+
+func (j *jobs) stopIfIdle() {
+	if len(j.leaders) == 0 {
+		signal.Stop(j.keys)
+		close(j.keys)
+		j.keys = nil
+	}
+}
+
+func (j *jobs) forward(keys chan os.Signal) {
+	for sig := range keys {
+		j.mu.Lock()
+		if keys != j.keys {
+			j.mu.Unlock()
+			return // This notification predates all current commands.
+		}
+		for p := range j.leaders {
+			// Wait can reap a leader long before it finishes copying
+			// output. Avoid signaling a reused group number then.
+			if p.Signal(syscall.Signal(0)) == nil {
+				syscall.Kill(-p.Pid, sig.(syscall.Signal))
+			}
+		}
+		if sig == syscall.SIGTSTP {
+			// Notify replaced the default action. Stop even if only
+			// orphaned processes holding our output pipes remain.
+			syscall.Kill(os.Getpid(), syscall.SIGSTOP)
+		}
+		j.mu.Unlock()
 	}
 }
 

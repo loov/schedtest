@@ -316,3 +316,85 @@ leader=$$
 		t.Fatalf("ended with status %d after it continued", status.ExitStatus())
 	}
 }
+
+// One Ctrl-Z must suspend both groups before their shared parent
+// stops. A second stop after the parent resumes would strand a group.
+func TestParallelSuspend(t *testing.T) {
+	if signal.Ignored(syscall.SIGTSTP) || signal.Ignored(syscall.SIGCONT) {
+		t.Skip("job control ignored")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	if dir := os.Getenv("PROCTREE_PARALLEL"); dir != "" {
+		done := make(chan error, 2)
+		for _, name := range []string{"a", "b"} {
+			go func() {
+				cmd := exec.CommandContext(ctx, "sh", "-c", `trap 'exit 0' CONT; echo $$ > "$1"; while :; do sleep 0.05; done`, "sh", filepath.Join(dir, name))
+				cmd.WaitDelay = time.Second
+				done <- Run(cmd)
+			}()
+		}
+		for range 2 {
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		}
+		return
+	}
+	dir := t.TempDir()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestParallelSuspend$")
+	cmd.Env = append(os.Environ(), "PROCTREE_PARALLEL="+dir)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	var groups []int
+	defer func() {
+		if t.Failed() {
+			cmd.Process.Kill()
+			for _, pid := range groups {
+				syscall.Kill(-pid, syscall.SIGKILL)
+			}
+		}
+	}()
+	wait := func(ready func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !ready(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("did not suspend both commands")
+			}
+		}
+	}
+	for _, name := range []string{"a", "b"} {
+		wait(func() bool {
+			data, _ := os.ReadFile(filepath.Join(dir, name))
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && pid > 0 {
+				groups = append(groups, pid)
+				return true
+			}
+			return false
+		})
+	}
+	if err := cmd.Process.Signal(syscall.SIGTSTP); err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range append(groups, cmd.Process.Pid) {
+		wait(func() bool {
+			out, err := exec.CommandContext(ctx, "ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+			return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), "T")
+		})
+	}
+	if err := cmd.Process.Signal(syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("one resume did not release both commands")
+	}
+}
