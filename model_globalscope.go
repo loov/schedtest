@@ -95,6 +95,7 @@ type initScope struct {
 // scopes holds the initScopes of one program. They depend only on its
 // source, so every analysis of the program can share them.
 type scopes struct {
+	frames     sync.Map // frameKey → frameTemplate
 	layouts    sync.Map // *ssa.Function → functionLayout
 	operands   sync.Map // *ssa.Function → *operandOrder, including nil
 	offsets    map[scenarioOffset]*ssa.Function

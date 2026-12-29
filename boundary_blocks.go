@@ -107,7 +107,7 @@ func (site compiledSite) frames(cfg ModelConfig, setup any, input *compiledCase)
 	if input != nil {
 		saved = copyCase(input.value)
 	}
-	root := compiledRoot{generatedBlocks, site.offset}
+	root := compiledRoot{&generatedBlocks, site.offset}
 	if site.linear {
 		// compileLinear owns the native replay and the reference step.
 		return cfg.prepareMachine(setup, saved, &root, nil, input.terminal, input.history...)

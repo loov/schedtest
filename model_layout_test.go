@@ -12,22 +12,7 @@ import (
 // Machines can share the registers live at a call, but the operation
 // and the first snapshot at that call belong to the machine.
 func TestSharedFunctionLayout(t *testing.T) {
-	meta, err := gosource.List("internal/modeltest")
-	if err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(meta.Dir, "layout.go")
-	load := func(expr string) *ssa.Package {
-		src := "package modeltest\nvar global = 1\nfunc pause() {}\nfunc run(p *int) int { pause(); return " + expr + " }"
-		pkg, err := loadOverlay(meta, []string{file}, map[string][]byte{file: []byte(src)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
-		t.Cleanup(func() { programScopes.Delete(pkg.Prog) })
-		return pkg
-	}
-	pkg := load("*p")
+	pkg := layoutPackage(t, "*p")
 	fn, pause := pkg.Func("run"), pkg.Func("pause")
 	var runs [8]*function
 	var wg sync.WaitGroup
@@ -56,7 +41,7 @@ func TestSharedFunctionLayout(t *testing.T) {
 	if &ref.code[0] == &first.code[0] {
 		t.Fatal("reference reused the optimized layout")
 	}
-	edited := (&program{}).layout(load("0").Func("run"))
+	edited := (&program{}).layout(layoutPackage(t, "0").Func("run"))
 	if len(edited.code) >= len(first.code) {
 		t.Fatal("overlay retained the original load")
 	}
@@ -72,5 +57,88 @@ func TestSharedFunctionLayout(t *testing.T) {
 	}
 	if len(p.layout(init).code) != len(full.code)-1 {
 		t.Fatal("reused the unfiltered initializer")
+	}
+}
+
+func layoutPackage(t *testing.T, expr string) *ssa.Package {
+	t.Helper()
+	meta, err := gosource.List("internal/modeltest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(meta.Dir, "layout.go")
+	src := "package modeltest\nvar global = 1\nfunc pause() {}\nfunc run(p *int) int { pause(); return " + expr + " }\nfunc cleanup(ch chan int) { defer close(ch) }"
+	pkg, err := loadOverlay(meta, []string{file}, map[string][]byte{file: []byte(src)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
+	t.Cleanup(func() { programScopes.Delete(pkg.Prog) })
+	return pkg
+}
+
+// A cached binding belongs to a particular generated block table.
+// A second table must still check that every block was emitted.
+func TestFrameTemplate(t *testing.T) {
+	pkg := layoutPackage(t, "*p + 3")
+	fn, pause, cleanup := pkg.Func("run"), pkg.Func("pause"), pkg.Func("cleanup")
+	blocks := compiledBlocks{}
+	for _, body := range []*ssa.Function{fn, cleanup} {
+		for code := (&program{}).layout(body).code; len(code) > 0; {
+			shape, n, err := frameShape(code)
+			if err != nil {
+				t.Fatal(err)
+			}
+			blocks[shape.Key()] = func(*Executor, *frame, int) bool { return false }
+			code = code[n:]
+		}
+	}
+	machine := func() *program {
+		return &program{analysis: analysis{compiledBlocks: &blocks}, funcs: map[*ssa.Function]*function{}}
+	}
+	var runs [8]*function
+	var wg sync.WaitGroup
+	for i := range runs {
+		wg.Go(func() {
+			p := machine()
+			p.sharedMemory = i%2 == 0
+			runs[i] = p.compiledFunction(fn)
+		})
+	}
+	wg.Wait()
+	first := runs[0]
+	for _, other := range runs[1:] {
+		if &first.ops[0] != &other.ops[0] || &first.keep[0] == &other.keep[0] {
+			t.Fatal("expected shared operations and private saved registers")
+		}
+	}
+	missing := machine()
+	missing.compiledBlocks = &compiledBlocks{}
+	if withinLimits(func() { missing.compiledFunction(fn) }) || missing.funcs[fn] != nil {
+		t.Fatal("accepted a missing block")
+	}
+	yield := machine()
+	yield.yields = map[*ssa.Function]bool{pause: true}
+	if yield.compiledFunction(fn).ops[0].op != intrinsics["runtime.Gosched"] || first.ops[0].op != nil {
+		t.Fatal("reused the wrong call binding")
+	}
+	reject := machine()
+	reject.reject = map[*ssa.Function]string{pause: "unsupported"}
+	if reject.compiledFunction(fn).ops[0].op != rejected {
+		t.Fatal("lost a rejection")
+	}
+	ref := machine()
+	ref.reference = true
+	if ref.compiledFunction(fn).ops[0].direct {
+		t.Fatal("reference used the optimized call")
+	}
+	// The same deferred operation can occupy a different index.
+	for n := range 2 {
+		p := machine()
+		p.deferred = make([]deferredOperation, n)
+		f := p.compiledFunction(cleanup)
+		if len(p.deferred) != n+1 || f.ops[0].deferred != int64(n+1) {
+			t.Fatal("reused a deferred operation index")
+		}
 	}
 }

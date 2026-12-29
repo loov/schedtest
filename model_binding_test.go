@@ -25,7 +25,8 @@ func TestFrameMemoryBinding(t *testing.T) {
 		{load, 2, false, slow},
 		{store, 2, false, slow},
 	} {
-		f := function{ops: []operands{{size: tc.size, rangeResume: tc.resume}}}
+		f := new(function)
+		f.ops = []operands{{size: tc.size, rangeResume: tc.resume}}
 		f.slots = map[ssa.Value]int{addr: 0}
 		if !f.bindInputs(0, tc.ins) || f.ops[0].bound != tc.want {
 			t.Errorf("%T size %d resume %t: got %d, want %d", tc.ins, tc.size, tc.resume, f.ops[0].bound, tc.want)
@@ -34,7 +35,8 @@ func TestFrameMemoryBinding(t *testing.T) {
 
 	array := ssa.NewConst(nil, types.NewPointer(types.NewArray(types.Typ[types.Int], 3)))
 	n := ssa.NewConst(constant.MakeInt64(2), types.Typ[types.Int])
-	f := function{ops: make([]operands, 3)}
+	f := new(function)
+	f.ops = make([]operands, 3)
 	if !f.bindInputs(0, &ssa.Slice{X: array, High: n}) || f.ops[0].total != 3 ||
 		f.bindInputs(1, &ssa.Slice{X: array, Low: n}) ||
 		f.bindInputs(2, &ssa.Slice{X: array, High: n, Max: n}) {
@@ -71,7 +73,8 @@ func TestFrameCallBinding(t *testing.T) {
 		{"callee", arg, nil, intrinsics["context.cancel"], slow},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := function{ops: []operands{{op: tc.intrinsic}}}
+			f := new(function)
+			f.ops = []operands{{op: tc.intrinsic}}
 			f.slots = map[ssa.Value]int{arg: 1}
 			call := &ssa.Call{Call: ssa.CallCommon{Value: tc.target, Args: tc.args}}
 			ok := f.bindInputs(0, call)
@@ -89,7 +92,8 @@ func TestFrameCallBinding(t *testing.T) {
 // A literal index is the complement of its table slot. Reusing an
 // earlier word must survive later appends and a failed second operand.
 func TestFrameLiterals(t *testing.T) {
-	f := &function{ops: make([]operands, 1)}
+	f := new(function)
+	f.ops = make([]operands, 1)
 	input := func(n int64) int32 {
 		slot, ok := f.frameInput(ssa.NewConst(constant.MakeInt64(n), types.Typ[types.Int64]))
 		if !ok || slot >= 0 {
@@ -150,7 +154,9 @@ func TestFrameCallNext(t *testing.T) {
 			return 37, tc.out
 		}}
 		v := &Executor{mode: tc.mode, t: new(thread)}
-		f := &frame{function: &function{ops: []operands{{bound: modeled, op: op}}}, regs: []int64{0}}
+		fn := new(function)
+		fn.ops = []operands{{bound: modeled, op: op}}
+		f := &frame{function: fn, regs: []int64{0}}
 		stop, next := (frameOps{}).CallNext(v, f, new(ssa.Call))
 		if stop != tc.stop || next != tc.next || f.pc != tc.pc || f.regs[0] != int64(37*tc.pc) {
 			t.Errorf("%+v: got stop %v next %v pc %d result %d", tc, stop, next, f.pc, f.regs[0])

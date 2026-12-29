@@ -47,7 +47,7 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal te
 // The builder has already matched it against the host. Use its physical
 // position in the selected file, even when a line directive is present.
 type compiledRoot struct {
-	code   compiledBlocks
+	code   *compiledBlocks
 	offset int
 }
 
@@ -455,20 +455,18 @@ type functionLayout struct {
 	unshared bool // loads and stores do not park, see libraryStep
 }
 
-// Each machine binds its own operations, literals and saved register bases.
+// A function owns the machine's saved register bases and any native
+// or interpreted instructions. Managed frames may share a template.
 type function struct {
 	functionLayout
-	ops      []operands
-	bodies   []compiledBlock
-	native   []registerBlock
-	region   registerRegion // runs every register instruction of the function
-	keep     []*registerLayout
-	fast     []instruction
-	calls    []directCall
-	arrays   []arrayShape
-	edges    []phiEdge
-	literals []int64
-	id       int64
+	frameTemplate
+	native []registerBlock
+	region registerRegion // runs every register instruction of the function
+	keep   []*registerLayout
+	fast   []instruction
+	calls  []directCall
+	arrays []arrayShape
+	id     int64
 }
 
 // deferredOperation is an operation that a defer statement calls, with the
@@ -558,6 +556,24 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 	// Publish f only once it is complete. A panic below leaves no
 	// half-built function for a later call to find.
 	f := &function{id: int64(len(p.list)), functionLayout: p.layout(fn)}
+	if !p.reference {
+		f.keep = make([]*registerLayout, len(f.code))
+	}
+	p.bindFunction(f)
+	p.funcs[fn] = f
+	p.list = append(p.list, f)
+	return f
+}
+
+func (p *program) bindFunction(f *function) {
+	templates := p.frameTemplates(f.fn)
+	key := frameKey{f.fn, p.compiledBlocks}
+	if templates != nil {
+		if code, ok := templates.Load(key); ok {
+			f.frameTemplate = code.(frameTemplate)
+			return
+		}
+	}
 	f.ops = make([]operands, len(f.code))
 	var frameWords int64
 	for pc, ins := range f.code {
@@ -583,9 +599,11 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 				op.gap = op.op.gap
 			}
 			if _, ok := i.(*ssa.Defer); ok && op.op != nil {
+				templates = nil // index in this program's deferred operations
 				op.deferred = p.deferOperation(op.op, c)
 			}
 			if op.op.startsDirective() {
+				templates = nil // depends on the reachable call graph
 				parks, locks := p.directiveParks(i)
 				if parks {
 					op.gap = gapBefore
@@ -623,8 +641,6 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 		}
 	}
 	if !p.reference {
-		// Saved continuations cache their live register layout per pc.
-		f.keep = make([]*registerLayout, len(f.code))
 		if p.compiledBlocks == nil {
 			p.lower(f)
 		}
@@ -635,10 +651,11 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 	}
 	if p.compiledBlocks != nil {
 		p.compiledBlocks.bind(f)
+		if templates != nil {
+			code, _ := templates.LoadOrStore(key, f.frameTemplate)
+			f.frameTemplate = code.(frameTemplate)
+		}
 	}
-	p.funcs[fn] = f
-	p.list = append(p.list, f)
-	return f
 }
 
 // layout shares source analysis between machines built from the same

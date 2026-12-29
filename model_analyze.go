@@ -18,7 +18,7 @@ import (
 // analysis records the functions, globals and call targets reachable from a
 // scenario.
 type analysis struct {
-	compiledBlocks        compiledBlocks
+	compiledBlocks        *compiledBlocks
 	depthLimit, stepLimit int
 	heapLimit             int64
 	preinitialized        map[ssa.Instruction]bool

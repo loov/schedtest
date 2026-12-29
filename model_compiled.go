@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
@@ -12,6 +13,36 @@ import (
 // The active frame supplies its own instructions and operands.
 type compiledBlock func(*Executor, *frame, int) bool
 type compiledBlocks map[string]compiledBlock
+
+// Registrations finish before tests start. Different tables can
+// implement the same shape with different generated functions.
+type frameKey struct {
+	fn     *ssa.Function
+	blocks *compiledBlocks
+}
+
+// A managed template contains only immutable data. Its inputs
+// refer to SSA values and register numbers, never saved words.
+type frameTemplate struct {
+	ops      []operands
+	bodies   []compiledBlock
+	edges    []phiEdge
+	literals []int64
+}
+
+// Managed operands use only local register numbers and literal words.
+// Bind the unmodified call graph once for each generated block table.
+// The reference runner still builds its own unoptimized operations.
+func (p *program) frameTemplates(fn *ssa.Function) *sync.Map {
+	if p.compiledBlocks == nil || p.reference || fn == p.pkgInit ||
+		len(p.yields) != 0 || len(p.reject) != 0 || len(p.replacements) != 0 || len(p.unusedClosures) != 0 {
+		return nil
+	}
+	if shared, ok := programScopes.Load(fn.Prog); ok {
+		return &shared.(*scopes).frames
+	}
+	return nil
+}
 
 // frameShape takes one straight-line prefix. Stop at a change of
 // continuation so unrelated successors can share their generated code.
