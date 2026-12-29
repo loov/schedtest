@@ -166,11 +166,16 @@ func (s *setup) charge(at ssa.Instruction, n int) {
 // The root and each helper have their own control flow and values.
 // All of them consume the same expansion and storage budgets.
 func (s *setup) run(fn *ssa.Function) ssa.Value {
+	ordered, checks := s.operands(fn)
+	if len(checks) != 0 {
+		fail(fn, checks[0], "setup operand needs a runtime order check")
+	}
+	g := invocation{ordered: ordered}
 	var pred *ssa.BasicBlock
 	block := fn.Blocks[0]
 	var incoming []ssa.Value
 	for {
-		ins := block.Instrs
+		ins := g.code(block)
 		s.charge(ins[len(ins)-1], len(ins))
 		// Read every operand from the previous iteration before replacing
 		// any phi. This also preserves allocation identity around a back edge.
@@ -213,7 +218,7 @@ func (s *setup) run(fn *ssa.Function) ssa.Value {
 		case *ssa.If:
 			cond := s.value(x, x.Cond)
 			if _, ok := cond.(*caseValue); ok {
-				block = s.branch(block)
+				block = s.branch(block, &g)
 				pred = nil
 				continue
 			}

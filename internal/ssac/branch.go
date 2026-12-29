@@ -21,7 +21,7 @@ type branch struct {
 	before  []string
 }
 
-func (s *setup) branch(start *ssa.BasicBlock) *ssa.BasicBlock {
+func (s *setup) branch(start *ssa.BasicBlock, g *invocation) *ssa.BasicBlock {
 	at := start.Instrs[len(start.Instrs)-1]
 	if s.lanes != nil {
 		fail(s.root, at, "lane declarations must finish setup")
@@ -40,8 +40,9 @@ func (s *setup) branch(start *ssa.BasicBlock) *ssa.BasicBlock {
 		b.ready = b.ready[1:]
 		delete(b.pending, block)
 		b.label(block)
-		s.charge(at, len(block.Instrs))
-		for _, ins := range block.Instrs[:len(block.Instrs)-1] {
+		code := g.code(block)
+		s.charge(at, len(code))
+		for _, ins := range code[:len(code)-1] {
 			b.instruction(ins)
 		}
 		b.exit(block)
