@@ -98,7 +98,6 @@ type scopes struct {
 	frames     sync.Map // frameKey → frameTemplate
 	layouts    sync.Map // *ssa.Function → functionLayout
 	operands   sync.Map // *ssa.Function → *operandOrder, including nil
-	offsets    map[scenarioOffset]*ssa.Function
 	mu         sync.Mutex
 	packages   map[*ssa.Package]*initScope
 	order      func() (lockOrder, error)

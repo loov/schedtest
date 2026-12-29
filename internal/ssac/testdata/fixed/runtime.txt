@@ -38,7 +38,7 @@ func EntryLabel(m Machine[ModelState], s ModelState, id int) string {
 // An anonymous setup inside a test has no package-level Go name.
 // Use the physical setup address from the compiler, even for a line directive.
 func CompileLiteral(cfg ModelConfig, source string, offset int, input ...any) (Machine[ModelState], error) {
-	root := compiledRoot{code: &generatedBlocks, source: source, offset: offset, inputs: len(input), shared: cfg.SharedMemory}
+	root := compiledRoot{code: &generatedBlocks, source: source, offset: offset, inputs: len(input)}
 	var value any
 	if len(input) == 1 {
 		value = input[0]

@@ -18,7 +18,7 @@ func TestCompiledSourceVariants(t *testing.T) {
 
 	t.Run("model", func(t *testing.T) {
 		setTestOverlay(t, map[string]string{})
-		runGoTests(t, dir, "TestVariants", "TestMutation", "TestVariantHandles", "TestVariantHandleHelper", "TestUnusedVariantCallback", "TestReplacements", "TestReadOnlyReplacements", "TestOrdinary", "TestMoved", "TestEditedLiteral", "TestMethods", "TestControls", "TestWords", "TestSentinels")
+		runGoTests(t, dir, "TestVariants", "TestEditedMachineLifetime", "TestMutation", "TestVariantHandles", "TestVariantHandleHelper", "TestUnusedVariantCallback", "TestReplacements", "TestReadOnlyReplacements", "TestOrdinary", "TestMoved", "TestEditedLiteral", "TestMethods", "TestControls", "TestWords", "TestSentinels")
 	})
 	t.Run("layout", func(t *testing.T) {
 		setTestOverlay(t, map[string]string{})

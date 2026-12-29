@@ -55,30 +55,17 @@ func (receiverA) run() {
 		return pkg
 	}
 	pkg := load("")
-	cache := newScopes(pkg.Prog)
-	cache.offsets = scenarioOffsets(pkg)
-	programScopes.Store(pkg.Prog, cache)
-	defer programScopes.Delete(pkg.Prog)
-	if len(cache.offsets) != 6 {
-		t.Fatal(len(cache.offsets))
+	sites := scenarioOffsets(pkg)
+	if len(sites) != 6 {
+		t.Fatal(len(sites))
 	}
-	var wg sync.WaitGroup
-	for range 8 {
-		wg.Go(func() {
-			for key, fn := range cache.offsets {
-				if scenarioAt(pkg, key.file, key.offset) != fn {
-					t.Error(key)
-				}
-			}
-		})
-	}
-	wg.Wait()
 	edited := load("\n")
+	changed := scenarioOffsets(edited)
 	start := strings.Index(source, "setupA")
-	if scenarioAt(pkg, first, start) != pkg.Func("setupA") ||
-		scenarioAt(pkg, second, start) != pkg.Func("setupB") ||
-		scenarioAt(edited, first, start) != nil ||
-		scenarioAt(edited, first, start+1) != edited.Func("setupA") {
+	if sites[scenarioOffset{first, start}] != pkg.Func("setupA") ||
+		sites[scenarioOffset{second, start}] != pkg.Func("setupB") ||
+		changed[scenarioOffset{first, start}] != nil ||
+		changed[scenarioOffset{first, start + 1}] != edited.Func("setupA") {
 		t.Fatal("wrong package or physical position")
 	}
 }
@@ -154,7 +141,9 @@ func TestEditedGraphLifetime(t *testing.T) {
 		t.Error("reanalyzed an unchanged edit")
 	}
 	if other := load("second", ""); other.root == first.root || other.root.Prog != first.root.Prog {
-		t.Error("setups of one edit should share the package only")
+		t.Error("setups of one edit should share the same package")
+	} else if &other.analysis.overlay[source][0] != &first.analysis.overlay[source][0] {
+		t.Error("setups of one edit copied the source lines")
 	}
 	next := load("first", "\n")
 	if next.root.Prog == first.root.Prog || load("first", "").root.Prog == first.root.Prog {
@@ -162,5 +151,42 @@ func TestEditedGraphLifetime(t *testing.T) {
 	}
 	if _, cached := programScopes.Load(first.root.Prog); cached {
 		t.Error("global cache retained an edited program")
+	}
+}
+
+func TestGraphCache(t *testing.T) {
+	var cache onceCache[string, *int]
+	results := make([]*int, 8)
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Go(func() {
+			results[i], _ = cache.get("root", func() (*int, error) { return new(int), nil })
+		})
+	}
+	wg.Wait()
+	for _, p := range results {
+		if p == nil || p != results[0] {
+			t.Fatal("concurrent loads did not share the result")
+		}
+	}
+	// A warm lookup should not retain a closure or the config it captures.
+	cfg := ModelConfig{MaxInstructions: 1}
+	if n := testing.AllocsPerRun(100, func() {
+		cache.get("root", func() (*int, error) { return new(cfg.MaxInstructions), nil })
+	}); n != 0 {
+		t.Errorf("warm lookup allocated %g times", n)
+	}
+
+	// Analysis can panic with a model limitation. Waiting callers must
+	// see the same failure, never a successful zero result.
+	for range 2 {
+		func() {
+			defer func() {
+				if _, ok := recover().(limitation); !ok {
+					t.Error("lost limitation")
+				}
+			}()
+			cache.get("bad", func() (*int, error) { panic(limitation("bad instruction")) })
+		}()
 	}
 }

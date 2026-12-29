@@ -187,24 +187,6 @@ func scenarioOffsets(pkg *ssa.Package) map[scenarioOffset]*ssa.Function {
 	return index
 }
 
-// Only the unedited package lives in the process cache. A fresh overlay
-// has its own SSA identities and can move a setup within the file.
-func scenarioAt(pkg *ssa.Package, source string, offset int) *ssa.Function {
-	key := scenarioOffset{source, offset}
-	if shared, ok := programScopes.Load(pkg.Prog); ok {
-		if index := shared.(*scopes).offsets; index != nil {
-			return index[key]
-		}
-	}
-	var root *ssa.Function
-	visitScenarios(pkg, func(fn *ssa.Function) {
-		if offsetOf(fn) == key {
-			root = fn
-		}
-	})
-	return root
-}
-
 func scenarioPointer(t types.Type) bool {
 	ptr, ok := types.Unalias(t).(*types.Pointer)
 	return ok && isSpecial(ptr.Elem(), "github.com/loov/schedtest", "Scenario")
