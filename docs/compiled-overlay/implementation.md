@@ -73,11 +73,12 @@ the unmodified model tests against both layouts, including case inputs,
 replay and edited compact observers. The [guarded corpus
 runs](results.md#coverage-and-integration) now cover the Go drivers
 and two x/sync packages. The
-[paired warm searches](results.md#reusing-saved-continuations)
+[paired warm searches](results.md#managed-searches-after-the-mutex-group-change)
 match the default model at 19 allocations and 3,572 bytes per search.
 Both SparseHeap searches and CompileSentinel met both timing targets
-in two series. Warm Transfer was 2.0% faster in the first series and
-0.8% slower in the second.
+in two series. Warm Transfer was 0.6% and 0.8% slower. All four
+[first row-buffer searches](results.md#first-searches-with-typed-mutex-groups)
+now beat the default model, including storage reports and checkpoints.
 [Indexing setup positions](results.md#managed-calls-and-branches)
 cut 72% from fresh SparseHeap searches with the package already loaded.
 The [row-buffer build study](results.md#building-the-row-buffer-tests)
@@ -529,12 +530,15 @@ Freeze workload inputs before measuring. Compare the same checks,
 choices, reductions and completion conditions. Publish the fastest
 supported settings separately from matched settings.
 
-| Workload | Comparison still required |
+The [latest repeated searches](results.md#repeated-searches-with-typed-mutex-groups)
+meet the timing targets on six matched graphs.
+
+| Workload | Results and remaining comparisons |
 | --- | --- |
-| PageHits | [Full copies beat the plan](results.md#reusing-visited-storage) at 1,120 states and 2,804 steps. Repeat after introducing general frames and storage |
-| Latency | [Copies of packed buckets](results.md#reusing-visited-storage) beat compact schedgen at 2,994 steps. Repeat with general storage and measure sparse writes without a provable stride |
-| JobResult, QueuedResult and Stream | [Copies and compact searches](results.md#matched-channel-searches) beat the model on the graphs with 39, 39 and 122 exhaustive schedules. The [different schedgen workloads](groups.md#channel-scheduling-differences) remain unmatched |
-| Row buffer | [Both graphs match](results.md#row-buffer-scheduling) with nested wait loops, array row copies and consecutive broadcasts. [Repeated fixed searches](results.md#reusing-visited-storage) take 21% of the model time with 18 allocations. [First searches](results.md#row-buffer-searches-with-saved-continuations) take 30% directly. Focus on actor execution for storage reports and checkpoints, still 10.5% and 8.7% slower |
+| PageHits | Full copies took 67% of the saved plan time at 1,120 states and 2,804 steps. Repeat after changing general storage |
+| Latency | Copies of packed buckets took 42% of the compact plan time at 2,994 steps. Measure sparse writes without a provable stride |
+| JobResult, QueuedResult and Stream | Full copies took 28%, 17% and 19% of the model time on the [matched graphs](results.md#matched-channel-searches). The [different schedgen workloads](groups.md#channel-scheduling-differences) remain unmatched |
+| Row buffer | Repeated copies took 22% of the model time with 18 allocations. [First searches](results.md#first-searches-with-typed-mutex-groups) took 28% directly, 41% with storage reports and 48% with checkpoints. Reduce the [extra live bytes](results.md#memory-for-typed-mutex-groups) for public IDs and map key allocations on first direct searches. The [saved plan](results.md#row-buffer-scheduling) explores a different graph |
 
 The [outcome checks](baseline.md#can-saved-channel-schedules-be-shortened)
 preserve both traces. The channel examples agree on terminal values,
@@ -555,9 +559,9 @@ search over fewer paths cannot close a performance gate.
   match on live registers, heap stores and collection decisions.
   [Sharing generated blocks](results.md#sharing-managed-block-bodies)
   brought fresh SparseHeap below the default allocation count.
-  The [latest managed comparison](results.md#reusing-saved-continuations)
+  The [latest managed comparison](results.md#managed-searches-after-the-mutex-group-change)
   puts both SparseHeap searches and CompileSentinel inside both targets.
-  Transfer met the median target in one of two series. The
+  Transfer missed the median target twice. Both upper bounds were 1.012. The
   [block length study](results.md#ending-managed-blocks-at-changes-of-control)
   found a benefit in isolation that did not persist across builds.
   Compare call dispatch and binding costs across package sizes. Keep checking

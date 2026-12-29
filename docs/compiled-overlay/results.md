@@ -956,6 +956,76 @@ selections with 11 and 31 skips. The separate non-race crosscheck
 covered the skipped model tests except the opt-in Go corpus, which
 ran in the pinned comparison.
 
+### Managed searches after the mutex group change
+
+The [320 samples](managed-groups.csv) at `8c152789` use the
+[continuation study procedure](#reusing-saved-continuations).
+Times are medians in µs from the first series. The last two columns
+show the paired median ratio and one-sided upper 95% bound in each
+series of 20 alternating pairs. The bounds here and in the two
+row-buffer timing tables use 10,000 resamples of the paired ratios
+with Python's `random.Random(42)`, taking the 9,500th sorted median.
+
+| Workload | Default | Guarded | Guarded / default | Confirmation |
+| --- | ---: | ---: | ---: | ---: |
+| Transfer | 16.55 | 16.60 | 1.006 / 1.012 | 1.008 / 1.012 |
+| SparseHeapWarm | 6.845 | 6.342 | 0.932 / 0.951 | 0.943 / 0.949 |
+| SparseHeap | 38.21 | 33.31 | 0.872 / 0.881 | 0.872 / 0.874 |
+| CompileSentinel | 18.19 | 16.82 | 0.912 / 0.927 | 0.923 / 0.950 |
+
+Warm Transfer missed the median target twice. Benchstat found
+p = 0.110 in the first series and p = 0.002 in the second.
+Both runners took 19 allocations and 3,572 bytes per search
+for both warm workloads. Transfer kept 9,592 bytes over 25 states,
+37 steps and 14 runs. This is a separate workload from the
+[fixed row buffer](#first-searches-with-typed-mutex-groups).
+
+CPU profiles of 250,000 warm Transfer searches put 4.09 s under
+`Explore` in the default model and 4.12 s in the guarded binary.
+Actor execution took 1.46 s and 1.48 s respectively. Freezing took
+1.15 s and 1.11 s. These differences are too small to identify a
+single cause from the profiles.
+
+The guarded package with 1,420 setup registrations grew from
+283,555,130 to 289,226,249 bytes. It passed 671 ordinary selections
+and 185 targeted checks. The separate builds passed all 107 declared
+selections and 28 managed-only tests. The [pinned comparisons](#coverage-and-integration)
+kept their previous results. All 24 fixed transition and 80 caller
+frame checks reported zero allocations per pass.
+
+The combined race and crosscheck run covered 816 root and 781
+modeltest selections, with 11 opt-in studies and 31 model tests
+skipped. A separate race run covered 805 and 781 selections with
+the same skip counts. The non-race modeltest crosscheck passed 780
+and skipped only the Go corpus, which ran in the pinned comparison.
+
+### Repeated searches with typed mutex groups
+
+The [400 samples](group-controls.csv) at `3e1e5638` repeat full
+searches on an existing machine. Use the same warmup, pair order,
+duration and CPU settings as for the managed searches. Run the
+reference first on odd rounds. Both layouts use the corresponding
+saved plan layout for PageHits and Latency. The other four use
+the default model. Each pair checked the step count from the
+corresponding graph test. Times are medians in µs. Ratios give
+the paired median and upper 95% bound.
+
+| Workload | Steps | Reference copy / compact | Copy | Compact | Copy / reference | Compact / reference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| PageHits | 2,804 | 191 / 266 | 128 | 183 | 0.670 / 0.672 | 0.689 / 0.694 |
+| Latency | 2,994 | 14,798 / 447 | 187 | 197 | 0.013 / 0.013 | 0.441 / 0.443 |
+| Row buffer | 4,332 | 2,093 | 456 | 649 | 0.218 / 0.218 | 0.309 / 0.310 |
+| JobResult | 32 | 19.78 | 5.488 | 7.739 | 0.278 / 0.280 | 0.391 / 0.394 |
+| QueuedResult | 33 | 24.57 | 4.207 | 6.257 | 0.171 / 0.172 | 0.254 / 0.257 |
+| Stream | 34 | 20.43 | 3.962 | 7.688 | 0.194 / 0.195 | 0.375 / 0.379 |
+
+The fastest compiled layout was full copies for all six workloads.
+The fastest saved Latency plan was compact. Comparing those two
+layouts gives 0.418 / 0.421. The channel plans use [different
+choices](groups.md#channel-scheduling-differences). The saved
+row-buffer plan took 2,350 steps on 775 states and 1,576 runs.
+Neither comparison can establish parity with those plans.
+
 ### Matched channel searches
 
 The [graph tests](../../research_channel_test.go) check all 39
@@ -1449,7 +1519,9 @@ runs. The saved plan explores a [different graph](#row-buffer-scheduling).
 The first direct search still allocates a large map key per visited
 snapshot. [Visited storage](../../visited.go) uses an ordinary map
 until the caller supplies a size hint or the machine has a previous
-state count. This is separate from the public ID table.
+state count. In an allocation profile of 1,000 first direct searches,
+`traversal.claim` accounted for 92.5% of sampled objects. This is
+separate from the public ID table.
 
 CPU profiles of 2,500 storage searches per child put 6.07 s
 under `Explore` before the change, including 2.45 s executing
@@ -1490,7 +1562,7 @@ Each row gives medians from 11 processes. The default model uses
 | Model | Storage report | 293,472 | 152,264 | 39,912 |
 | Model | Checkpoint | 445,464 | 245,648 | 39,144 |
 
-Direct and compact searches retained 51,520 fewer bytes apiece.
+Direct and compact searches retained 51,504 and 51,520 fewer bytes.
 The [ID table](../../boundary_ids.go) keeps one full snapshot per
 state in pages, plus a hash and ID. It checks full equality even
 on a hash collision. Storage reporting and checkpointing now retain
