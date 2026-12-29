@@ -24,7 +24,7 @@ func TestArguments(t *testing.T) {
 	if os.Getenv("BOUNDARY_ARGS") == "" {
 		t.Skip()
 	}
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		if !*enabled || !slices.Equal(values, []string{"first", "-test.run=other"}) || !slices.Equal(flag.Args(), []string{"plain", "-test.run=last"}) || runtime.GOMAXPROCS(0) != 2 {
 			t.Fatal(*enabled, values, flag.Args(), runtime.GOMAXPROCS(0))
 		}

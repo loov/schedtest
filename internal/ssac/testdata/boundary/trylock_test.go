@@ -8,7 +8,7 @@ import (
 )
 
 func TestCaseTryLock(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, x := range []int{1, 7} {
 			m, err := st.CompileCase(x, func(s *st.Scenario, n int) {
 				var mu sync.RWMutex
@@ -48,7 +48,7 @@ func TestCaseTryLock(t *testing.T) {
 // Resuming Step runs through the unlock and the increment. A reduction
 // must see both writes even though there is a separate unlock PC.
 func TestCaseTryLockAccess(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(func(s *st.Scenario) {
 			var mu sync.Mutex
 			var n int

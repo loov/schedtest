@@ -7,7 +7,7 @@ import (
 )
 
 func TestCompiledExercise(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			m, err := (st.ModelConfig{Mode: mode}).Compile(exercise)
 			if err != nil {

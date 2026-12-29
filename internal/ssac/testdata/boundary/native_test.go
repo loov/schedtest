@@ -10,7 +10,7 @@ import (
 )
 
 func TestCaseNativeReplay(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		setup := func(s *st.Scenario, n *int) {
 			s.Go("writer", func(a *st.Actor) {
 				delta := a.ChooseNamed("add", []string{"zero", "one"})
@@ -66,7 +66,7 @@ func TestCaseNativeReplay(t *testing.T) {
 // Even if a violation occurs at entry, a native actor can run ahead
 // into an implicit operation before reaching another explicit step.
 func TestCaseNativeRefuses(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, setup := range []func(*st.Scenario){
 			func(s *st.Scenario) {
 				ch := make(chan int, 1)
@@ -96,7 +96,7 @@ func TestCaseNativeRefuses(t *testing.T) {
 }
 
 func TestCaseNativeAssertions(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(func(s *st.Scenario) {
 			s.Group("reader", 2, func(a *st.Actor) {
 				if a.Index() == 1 {
@@ -142,7 +142,7 @@ func TestCaseNativeAssertions(t *testing.T) {
 // A terminal failure has a finite witness. A paused actor may still
 // satisfy the condition later, even after the same choices.
 func TestCaseNativeProgress(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(func(s *st.Scenario) {
 			var done bool
 			s.Go("worker", func(a *st.Actor) {
@@ -204,7 +204,7 @@ func nativeLock(mu *sync.Mutex) {
 }
 
 func TestCaseNativeHelpers(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(func(s *st.Scenario) {
 			var sum int
 			s.Go("worker", func(a *st.Actor) { sum = nativeSum(a) })
@@ -253,7 +253,7 @@ func nativeAssert(a *st.Actor, n int) int {
 }
 
 func TestCaseNativeHelperAssertion(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(func(s *st.Scenario) {
 			s.Go("worker", func(a *st.Actor) { nativeAssert(a, a.Choose("pick", 2)) })
 		})
@@ -280,7 +280,7 @@ func lockedCase[T ~int](mu *replayMutex, n *T) {
 // Both the compact journal and the ID view must explain the failure
 // using the argument at CompileCase, even when replay first binds later.
 func TestCaseLockHistory(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		n := 1
 		m, err := st.CompileCase(&n, func(s *st.Scenario, n *int) {
 			var mu sync.Mutex

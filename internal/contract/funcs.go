@@ -21,8 +21,8 @@ var spawners = []struct{ path, recv, name string }{
 	{"golang.org/x/sync/errgroup", "Group", "TryGo"},
 	{"github.com/loov/schedtest", "Scenario", "Go"},
 	{"github.com/loov/schedtest", "Scenario", "Group"},
-	{"github.com/loov/schedtest", "Run", "Go"},
-	{"github.com/loov/schedtest", "Run", "AfterFunc"},
+	{"github.com/loov/schedtest", "NativeRun", "Go"},
+	{"github.com/loov/schedtest", "NativeRun", "AfterFunc"},
 }
 
 // spawns reports whether fn runs its argument on another goroutine.

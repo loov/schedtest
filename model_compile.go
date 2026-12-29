@@ -24,7 +24,7 @@ var crossCheck modeCheck
 
 type modeCheck func(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) Machine[ModelState]) error
 
-var errMissingBoundary = fmt.Errorf("schedtest: use RunTest or RunBenchmark around the model call")
+var errMissingBoundary = fmt.Errorf("schedtest: use Run or RunBenchmark around the model call")
 
 type terminalCheck func(Machine[ModelState], bool) func(ModelState) error
 

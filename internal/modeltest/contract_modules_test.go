@@ -118,7 +118,7 @@ import (
 	"github.com/loov/schedtest"
 )
 
-func Test(t *testing.T) { schedtest.RunTest(t,check) }
+func Test(t *testing.T) { schedtest.Run(t,check) }
 func check(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var x plain.P

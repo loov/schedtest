@@ -28,7 +28,7 @@ func calculated(s *st.Scenario, n int) {
 }
 
 func TestCaseSetupValues(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, n := range []int{0, 1, 2, 3, 255, 257} {
 			want := (offset(uint8(n))*8+7)%7 + 1
 			got := st.CheckCase(t, n, calculated, st.Options{Compact: true, Audit: true})
@@ -77,7 +77,7 @@ func configure(s *st.Scenario, in *config) {
 }
 
 func TestCaseSetupBranches(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, on := range []bool{false, true} {
 			for n := 1; n <= 5; n++ {
 				in := config{N: n, Switch: on, Slots: [2]int{3, 5}}
@@ -102,7 +102,7 @@ func TestCaseSetupBranches(t *testing.T) {
 }
 
 func TestCaseDynamicSetup(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for i, setup := range []func(*st.Scenario, int){
 			func(s *st.Scenario, n int) {
 				if n > 0 {
@@ -147,7 +147,7 @@ func TestCaseDynamicSetup(t *testing.T) {
 }
 
 func TestCaseSetupLoop(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, n := range []int{0, 1, 2, 3} {
 			stats := st.CheckCase(t, n, func(s *st.Scenario, n int) {
 				width := 1
@@ -170,7 +170,7 @@ func workers(s *st.Scenario, n int) {
 }
 
 func TestCaseSetupSize(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		var counts []int
 		for n := 1; n <= 64; n++ {
 			counts = append(counts, n)
@@ -203,7 +203,7 @@ func TestCaseSetupSize(t *testing.T) {
 }
 
 func TestCaseSetupGroupAfterActor(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, n := range []int{1, 2, 3} {
 			m, err := st.CompileCase(n, func(s *st.Scenario, n int) {
 				var mu sync.Mutex

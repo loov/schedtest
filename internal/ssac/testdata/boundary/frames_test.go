@@ -37,7 +37,7 @@ func frameSetup(s *st.Scenario) {
 
 func framePaths(t *testing.T) {
 	if os.Getenv("FRAME_PATHS") == "" {
-		t.Skip("run through TestRunTestFrames")
+		t.Skip("run through TestRunFrames")
 	}
 	testFrameHistory(t)
 	var paths [][]st.Choice
@@ -86,7 +86,7 @@ func framePaths(t *testing.T) {
 	}
 }
 
-func TestFrameCompiled(t *testing.T) { st.RunTest(t, framePaths) }
+func TestFrameCompiled(t *testing.T) { st.Run(t, framePaths) }
 
 type frameBudget struct {
 	Setup bool

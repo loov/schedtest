@@ -2,14 +2,14 @@
 
 The compiled model executes your package's Go code and copies the
 program state at each scheduling point instead of starting goroutines.
-Use `schedtest.Check` inside `schedtest.RunTest` for small, bounded tests of
+Use `schedtest.Check` inside `schedtest.Run` for small, bounded tests of
 synchronized Go code. Put the test in the package that defines the
 methods. Run it with `go test`. No annotations or generated files are
 needed.
 
 [Write your first test](first-test.md) walks through a counter with
 two callers. The [compiled example](../examples/basic/counter_test.go)
-runs the same scenario inside [RunTest](compiled-overlay/boundary.md).
+runs the same scenario inside [Run](compiled-overlay/boundary.md).
 
 ## Setup and inputs
 
@@ -27,9 +27,9 @@ Calling generic code from the scenario is fine, as in
 Use the `*Actor` passed to each actor function for its scheduling
 points. Do not copy the Actor. Register actors and checks on the
 Scenario that setup receives. The compiled model treats its
-embedded `*Run` as an opaque handle.
+embedded `*NativeRun` as an opaque handle.
 
-Call `Check` or `ModelConfig.Check` inside `RunTest`. Both run
+Call `Check` or `ModelConfig.Check` inside `Run`. Both run
 compiled SSA. Declare [source variants](compiled-overlay/boundary.md#declaring-source-variants)
 before the child builds. For a package boundary see the
 [migration guide](schedgen.md#compile-a-scenario).
@@ -515,7 +515,7 @@ func TestSessions(t *testing.T) {
 	cfg := schedtest.ModelConfig{
 		Replace: map[string]string{"strconv.FormatInt": schedtest.Replacement(itoa)},
 	}
-	schedtest.RunTestWithVariants(t, []schedtest.ModelConfig{cfg}, func(t *testing.T) {
+	schedtest.RunWithVariants(t, []schedtest.ModelConfig{cfg}, func(t *testing.T) {
 		cfg.Check(t, func(s *schedtest.Scenario) {
 			sessions := &Sessions{ids: map[string]bool{}}
 			s.Group("login", 2, func(*schedtest.Actor) { sessions.New() })

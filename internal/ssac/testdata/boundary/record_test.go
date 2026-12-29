@@ -19,7 +19,7 @@ func produce(a *st.Actor, v int) (int, result) {
 }
 
 func TestCaseRecord(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, input := range []int{-5, 0, 9} {
 			m, err := st.CompileCase(input, func(s *st.Scenario, n int) {
 				s.Go("read", func(a *st.Actor) {

@@ -36,7 +36,7 @@ import (
 var version string
 
 func TestCount(t *testing.T) {
-	st.RunTest(t,func(t *testing.T) {
+	st.Run(t,func(t *testing.T) {
 		stats:=st.Check(t,func(s *st.Scenario) {
 			s.Go("count",func(a *st.Actor){a.Choose("n",dep.N+1)})
 		},st.Options{})
@@ -124,7 +124,7 @@ func TestVariant(t *testing.T){
     alt:=st.ModelConfig{Replace:map[string]string{"example.count":"three"}}
     configs:=[]st.ModelConfig{cfg,alt}
     if os.Getenv("REVERSE")=="1"{configs=[]st.ModelConfig{alt,cfg,alt}}
-    st.RunTestWithVariants(t,configs,func(t *testing.T){
+    st.RunWithVariants(t,configs,func(t *testing.T){
         if got:=cfg.Check(t,setup,st.Options{});strconv.Itoa(got.Runs)!=os.Getenv("WANT"){t.Fatal(got)}
         if got:=alt.Check(t,setup,st.Options{});got.Runs!=3{t.Fatal(got)}
     })
@@ -188,7 +188,7 @@ func TestImport(t *testing.T){
  cfg:=st.ModelConfig{Overlay:map[string][]byte{"./libcount.go":[]byte("package lib\nimport \"doccheck/dep\"\nfunc count() int {return dep.N}\n")}}
  shared:=cfg
  shared.SharedMemory=true
- st.RunTestWithVariants(t,[]st.ModelConfig{cfg,shared},func(t *testing.T){
+ st.RunWithVariants(t,[]st.ModelConfig{cfg,shared},func(t *testing.T){
     if got:=st.Check(t,Setup,st.Options{});got.Runs!=2 {t.Fatal(got)}
     if got:=st.Check(t,lib.Setup,st.Options{});got.Runs!=3 {t.Fatal(got)}
     for _,c:=range []st.ModelConfig{cfg,shared}{
@@ -272,7 +272,7 @@ func TestLiterals(t *testing.T) {
  invalid:=st.ModelConfig{Overlay:map[string][]byte{"lib.go":[]byte(wrong)}}
  shared:=cfg
  shared.SharedMemory=true
- st.RunTestWithVariants(t,[]st.ModelConfig{cfg,shared,invalid},func(t *testing.T){
+ st.RunWithVariants(t,[]st.ModelConfig{cfg,shared,invalid},func(t *testing.T){
   n:=5
   f:=new(lib.Factory)
   for _,c:=range []st.ModelConfig{{},{SharedMemory:true},cfg,shared}{

@@ -101,7 +101,7 @@ func RedirectLocalPointer(s *st.Scenario) {
 }
 
 func TestLocalClosures(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		st.Check(t, LocalClosures, st.Options{Compact: true, Audit: true})
 		st.Check(t, RepeatedLocalClosures, st.Options{Compact: true, Audit: true})
 	})

@@ -9,7 +9,7 @@ import (
 )
 
 func TestRuntimeChoices(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(func(s *st.Scenario) {
 			n := 2
 			s.Go("choose", func(a *st.Actor) { a.Choose("pick", n) })

@@ -7,7 +7,7 @@ import (
 )
 
 func TestExternal(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		stats := st.Check(t, func(s *st.Scenario) {
 			s.Go("external", func(a *st.Actor) {
 				if a.Choose("delta", 2) > 1 {

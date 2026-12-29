@@ -40,7 +40,7 @@ func TestSentinels(t *testing.T) {
 	cfg := st.ModelConfig{Sentinels: []string{"os.ErrNotExist", "io/fs.ErrNotExist", "variants.emptyError", "variants.aliasError", "variants.firstError", "variants.secondError"}}
 	edited := cfg
 	edited.Replace = replace(three).Replace
-	st.RunTestWithVariants(t, []st.ModelConfig{cfg, edited}, func(t *testing.T) {
+	st.RunWithVariants(t, []st.ModelConfig{cfg, edited}, func(t *testing.T) {
 		cfg.Mode = st.ModelCompare
 		cfg.Check(t, identities, st.Options{})
 		if got := cfg.Check(t, setup, st.Options{}); got.Runs != 2 {

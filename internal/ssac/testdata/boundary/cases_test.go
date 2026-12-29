@@ -29,7 +29,7 @@ func variable(s *st.Scenario, n int) {
 }
 
 func TestCases(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		makeMachine := func(n int) st.Machine[st.ModelState] {
 			m, err := st.CompileCase(n, variable)
 			if err != nil {
@@ -72,7 +72,7 @@ func TestCases(t *testing.T) {
 }
 
 func TestCaseRejections(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		_, err := st.CompileCase([]int{1}, func(s *st.Scenario, xs []int) {
 			s.Go("unsupported", func(*st.Actor) { xs[0]++ })
 		})
@@ -101,7 +101,7 @@ func TestCaseRejections(t *testing.T) {
 type alias = valueCase
 
 func TestCaseCopies(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		compile := func(n int) {
 			m, err := st.CompileCaseWithConfig(st.ModelConfig{}, alias{delta: n}, func(s *st.Scenario, x alias) {
 				y := x
@@ -158,7 +158,7 @@ func pointer(s *st.Scenario, tc *valueCase) {
 }
 
 func TestCasePointer(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		input := &valueCase{delta: 3}
 		m, err := st.CompileCase(input, pointer)
 		if err != nil {
@@ -199,7 +199,7 @@ type guardedCase struct{ n int }
 func (x *guardedCase) Invariant() bool { x.n++; return true }
 
 func TestCasePointerErrors(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		_, err := st.CompileCase(nil, pointer)
 		if err == nil || !strings.Contains(err.Error(), "nil case input") {
 			t.Fatal(err)
@@ -241,7 +241,7 @@ func addTwo(s *st.Scenario, c *counterCase) {
 }
 
 func TestCaseInvariant(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		fn := runtime.FuncForPC(reflect.ValueOf((*counterCase).Invariant).Pointer())
 		_, line := fn.FileLine(fn.Entry())
 		want := st.Violation("cases_test.go:" + strconv.Itoa(line))
@@ -269,7 +269,7 @@ func TestCaseInvariant(t *testing.T) {
 }
 
 func TestCaseInitialCheck(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		// The input method and the explicit invariant both start false.
 		m, err := st.CompileCase(&counterCase{Limit: -1}, addTwo)
 		if err != nil {

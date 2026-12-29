@@ -93,7 +93,7 @@ failure on replay.
 The [reader tests](../../research_laneobserver_test.go) compare each
 prefix and both state partitions. Repeated indices, mixed columns,
 an intervening Step and reuse of a single load each prevent swaps.
-The [RunTest case](../../internal/ssac/testdata/laneobserver/program_test.go)
+The [Run case](../../internal/ssac/testdata/laneobserver/program_test.go)
 checks that a late write cannot change a choice already on offer.
 
 With Symmetry and Verify, the compiled machine replays adjacent
@@ -162,7 +162,7 @@ the callback cannot satisfy that requirement.
 The [two-column test](../../internal/ssac/testdata/lanes/callback.go)
 passes a different column to the same generic function on each arm
 of a choice. The returned value must still match the selected column
-after a pause. The [RunTest check](../../internal/ssac/testdata/lanes/program_test.go)
+after a pause. The [Run check](../../internal/ssac/testdata/lanes/program_test.go)
 steps each worker through entry, compares the canonical keys and
 checks all 80 schedules as well as compact search with symmetry.
 
@@ -179,7 +179,7 @@ in actor order so a variant still identifies the same peer on replay.
 Swapping two waiting receivers can change a sender's variant number
 even when the sender is outside the worker group. Verify matches each
 transfer by its case, the peer after the swap and the peer's case.
-The [RunTest checks](../../internal/ssac/testdata/lanes/program_test.go)
+The [Run checks](../../internal/ssac/testdata/lanes/program_test.go)
 exercise that mapping with typed snapshots and public state IDs.
 
 The [channel cases](../../internal/ssac/testdata/lanes/channels.go)

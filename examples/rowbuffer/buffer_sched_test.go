@@ -79,7 +79,7 @@ func predicate(t *testing.T, m machine, name string) func(st.ModelState) bool {
 }
 
 func TestTransfer(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(Transfer)
 		if err != nil {
 			t.Fatal(err)
@@ -111,7 +111,7 @@ type outcome struct {
 // A successful transfer and either stop after zero, one or two rows
 // must remain reachable under first-entry symmetry and rollback.
 func TestInterruptible(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(Interruptible)
 		if err != nil {
 			t.Fatal(err)
@@ -169,7 +169,7 @@ func TestInterruptible(t *testing.T) {
 // Leave the first writer and both readers waiting. The deadline
 // expires before either contender acquires the lock.
 func TestDeadlineRace(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(Interruptible)
 		if err != nil {
 			t.Fatal(err)

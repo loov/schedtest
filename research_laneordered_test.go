@@ -45,7 +45,7 @@ func TestFixedLaneOrderedSSA(t *testing.T) {
 			runFixedStudy(t, dir, path, code, true)
 		})
 	}
-	t.Run("RunTest", func(t *testing.T) {
+	t.Run("Run", func(t *testing.T) {
 		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCaseOrderedRead$", ".")
 	})
 

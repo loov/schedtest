@@ -8,7 +8,7 @@ import (
 func TestStudyLocalCase(t *testing.T) {
 	const dir = "internal/ssac/testdata/caseinput"
 	// Require the source diagnostics from fixed generation separately.
-	// RunTest can use managed frames for both of these cases.
+	// Run can use managed frames for both of these cases.
 	setups := loadTestPackage(t, dir).Func("frameCases").AnonFuncs
 	if len(setups) != 2 {
 		t.Fatal("expected two frame cases")

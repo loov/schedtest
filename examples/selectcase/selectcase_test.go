@@ -42,7 +42,7 @@ func compile(t *testing.T, setup func(*schedtest.Scenario)) schedtest.Machine[sc
 // TestJobResult explores the competing cases. Each complete schedule
 // must produce one outcome, even when both cases are ready.
 func TestJobResult(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		expectAtEnd(t, compile(t, JobResult), "one result", schedtest.Options{Exhaustive: true})
 	})
 }
@@ -50,7 +50,7 @@ func TestJobResult(t *testing.T) {
 // TestJobResultAgainstGo compares each single-ready case with a native
 // select. The script runs the matching actor before the waiter.
 func TestJobResultAgainstGo(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m := compile(t, JobResult)
 		for _, deliver := range []bool{true, false} {
 			data := make(chan int, 1)
@@ -81,7 +81,7 @@ func TestJobResultAgainstGo(t *testing.T) {
 // With the waiter parked, variant 1 hands off the value immediately.
 // Variant 0 buffers it until the waiter resumes.
 func TestQueuedResult(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m := compile(t, QueuedResult)
 		for _, tc := range []struct{ schedule, want string }{
 			{"0,1,1.1,0,2", "handoff"},
@@ -100,7 +100,7 @@ func TestQueuedResult(t *testing.T) {
 }
 
 func TestStream(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		expectAtEnd(t, compile(t, Stream), "in order", schedtest.Options{Verify: true})
 	})
 }

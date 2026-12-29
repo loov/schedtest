@@ -61,7 +61,7 @@ func TestBufferedRefill(t *testing.T) {
 }
 
 func TestRendezvous(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		schedtest.Check(t, func(s *schedtest.Scenario) {
 			a, b := Pipe(0)
 			s.Go("writer", func(*schedtest.Actor) {
@@ -81,7 +81,7 @@ func TestRendezvous(t *testing.T) {
 	})
 }
 func TestDeadline(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		schedtest.Check(t, func(s *schedtest.Scenario) {
 			a, _ := Pipe(1)
 			s.Go("write", func(*schedtest.Actor) {
@@ -117,7 +117,7 @@ func TestDuplex(t *testing.T) {
 }
 
 func TestInterruptRendezvous(t *testing.T) {
-	schedtest.RunTest(t, testInterruptRendezvous)
+	schedtest.Run(t, testInterruptRendezvous)
 }
 
 func testInterruptRendezvous(t *testing.T) {
@@ -147,7 +147,7 @@ func testInterruptRendezvous(t *testing.T) {
 }
 
 func TestReadDeadline(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		schedtest.Check(t, func(s *schedtest.Scenario) {
 			_, b := Pipe(1)
 			s.Go("read", func(*schedtest.Actor) {
@@ -294,7 +294,7 @@ func TestHalfClosed(t *testing.T) {
 // TestCloseBothDirections requires the peer to see both directions close
 // at once, and allows both endpoints to close at the same time.
 func TestCloseBothDirections(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		schedtest.Check(t, func(s *schedtest.Scenario) {
 			a, b := Pipe(1)
 			b.SetReadDeadline(time.Now())
@@ -314,7 +314,7 @@ func TestCloseBothDirections(t *testing.T) {
 // TestWaitStopsTimer requires a read that finished before its deadline to
 // leave no timer behind. The model could otherwise move the clock to it.
 func TestWaitStopsTimer(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		schedtest.Check(t, func(s *schedtest.Scenario) {
 			a, b := Pipe(1)
 			b.SetReadDeadline(time.Now().Add(time.Hour))
@@ -334,7 +334,7 @@ func TestWaitStopsTimer(t *testing.T) {
 }
 
 func TestExpiredRendezvous(t *testing.T) {
-	schedtest.RunTest(t, testExpiredRendezvous)
+	schedtest.Run(t, testExpiredRendezvous)
 }
 
 func testExpiredRendezvous(t *testing.T) {
@@ -465,7 +465,7 @@ func TestQueuedWrites(t *testing.T) {
 }
 
 func TestQueuedWriteModel(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		schedtest.Check(t, func(s *schedtest.Scenario) {
 			a, _ := Pipe(0)
 			a.SetWriteDeadline(time.Now().Add(time.Second))
@@ -556,7 +556,7 @@ func checkClockDeadline(tc deadlineCase) {
 }
 
 func TestClockDeadline(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		// Read, rendezvous write and buffered write all wait on deadlines.
 		for _, tc := range []deadlineCase{{}, {write: true}, {write: true, buffer: 1}} {
 			m, err := schedtest.CompileCase(tc, func(s *schedtest.Scenario, tc deadlineCase) {

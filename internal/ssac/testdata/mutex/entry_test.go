@@ -24,7 +24,7 @@ func ReadBeforeLock(s *st.Scenario) {
 }
 
 func TestCompiledEntry(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		opts := st.Options{Reduction: st.ReductionEntry, Verify: true}
 		for _, tc := range []struct {
 			setup  func(*st.Scenario)

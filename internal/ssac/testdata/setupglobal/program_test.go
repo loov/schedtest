@@ -24,7 +24,7 @@ func TestShared(t *testing.T) {
 }
 
 func TestCaseIsolation(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, n := range []int{0, 3, 2} {
 			m, err := st.CompileCase(n, Width)
 			if err != nil {
@@ -54,7 +54,7 @@ func TestCaseIsolation(t *testing.T) {
 }
 
 func TestCaseDeclared(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, n := range []int{0, 3, 0} {
 			m, err := st.CompileCase(n, Conditional)
 			if err != nil {

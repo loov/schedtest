@@ -8,7 +8,7 @@ import (
 )
 
 func TestTagged(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		st.Check(t, func(s *st.Scenario) { s.Go("tagged", func(a *st.Actor) { a.Step("yield") }) }, st.Options{})
 	})
 }

@@ -52,7 +52,7 @@ on merging machines.
 The ordinary model run passed 780 of 781 top-level selections in
 the frozen checkout. The copied-program fuzzer compiled its own
 temporary modules without a boundary. All eight seeds passed with
-their own `RunTest` boundaries on rerun. The other packages passed
+their own `Run` boundaries on rerun. The other packages passed
 418 tests, with one Go 1.28 flag check skipped on Go 1.27.5.
 Focused linux/386 checks passed in five packages. `go vet ./...`
 passed. These totals combine full batches and focused reruns.

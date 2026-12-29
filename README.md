@@ -47,7 +47,7 @@ func (c *Counter) Add() {
 }
 
 func TestCounter(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		schedtest.Check(t, func(s *schedtest.Scenario) {
 			var c Counter
 			done := 0
@@ -61,7 +61,7 @@ func TestCounter(t *testing.T) {
 }
 ```
 
-[`RunTest`](docs/compiled-overlay/boundary.md) builds a test binary with
+[`Run`](docs/compiled-overlay/boundary.md) builds a test binary with
 the compiled scenarios and runs the callback there. The function
 passed to `Check` describes a **scenario**. Each caller is
 an **actor**. Here `Group` gives two actors the same job. The
@@ -174,7 +174,7 @@ Ordinary loads and stores between them run together. Also run
 ## Where to start
 
 Start with `schedtest.Check` and `schedtest.Options{}` inside
-`schedtest.RunTest`. Use `RunBenchmark` for benchmarks. Both compile the package
+`schedtest.Run`. Use `RunBenchmark` for benchmarks. Both compile the package
 automatically. Direct model calls in an uncompiled host return a
 boundary error. See the [migration guide](docs/schedgen.md) for
 package builds and source edits.

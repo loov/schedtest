@@ -23,7 +23,7 @@ func checkProgress(t *testing.T, m st.Machine[st.ModelState], opts st.Options, w
 }
 
 func TestProgress(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for target := 0; target <= 3; target++ {
 			m, err := st.CompileCase(target, Change)
 			if err != nil {

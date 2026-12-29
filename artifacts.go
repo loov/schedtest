@@ -174,7 +174,7 @@ func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelC
 }
 
 func scenarioBody(config string, body string) string {
-	body = "schedtest.RunTestWithVariants(t, []schedtest.ModelConfig{cfg}, func(t *testing.T){\n" + body + "\n})"
+	body = "schedtest.RunWithVariants(t, []schedtest.ModelConfig{cfg}, func(t *testing.T){\n" + body + "\n})"
 	return "cfg := " + config + "\n" + body
 }
 

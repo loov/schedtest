@@ -21,7 +21,7 @@ func count(s *st.Scenario) {
 
 func TestCounter(t *testing.T) {
 	t.Parallel()
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		once(t)
 		for range 2 {
 			traces := 0
@@ -35,7 +35,7 @@ func TestCounter(t *testing.T) {
 
 func TestInline(t *testing.T) {
 	t.Parallel()
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		once(t)
 		stats := st.Check(t, func(s *st.Scenario) {
 			s.Go("inline", func(a *st.Actor) { a.Step("pause") })
@@ -75,11 +75,11 @@ func TestUnsupported(t *testing.T) {
 	if os.Getenv("BOUNDARY_NEGATIVE") == "" {
 		t.Skip()
 	}
-	st.RunTest(t, func(t *testing.T) { st.Check(t, unsupported, st.Options{}) })
+	st.Run(t, func(t *testing.T) { st.Check(t, unsupported, st.Options{}) })
 }
 
 func TestGroup(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, name := range []string{"left", "right", "skipped"} {
 			t.Run(name, func(t *testing.T) {
 				if os.Getenv("BOUNDARY_SELECT") != "" && (name != "left" || !testing.Short()) {
@@ -103,7 +103,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestResult(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		switch os.Getenv("BOUNDARY_MASK") {
 		case "cleanup":
 			t.Cleanup(func() { t.Error("cleanup failure") })
@@ -128,7 +128,7 @@ func first() func(*st.Scenario) {
 }
 
 func TestInput(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		if os.Getenv("BOUNDARY_INPUT") == "second" {
 			t.Fatal("changed input")
 		}
@@ -136,7 +136,7 @@ func TestInput(t *testing.T) {
 }
 
 func TestCompile(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(count)
 		if err != nil {
 			t.Fatal(err)

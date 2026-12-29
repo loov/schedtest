@@ -9,7 +9,7 @@ func TestFixedHelperFlowSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/helperflow"
 	pkg := loadTestPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
-	t.Run("RunTest", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCaseWidth$", ".") })
+	t.Run("Run", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCaseWidth$", ".") })
 	for _, name := range []string{"Loop", "Repeated"} {
 		t.Run(name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(name), 8, 12, 5, 6) })
 	}

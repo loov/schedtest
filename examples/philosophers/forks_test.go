@@ -52,7 +52,7 @@ func dine(s *schedtest.Scenario, r rules) {
 // TestDeadlock checks that each philosopher is waiting for the next one,
 // including the last philosopher waiting for the first.
 func TestDeadlock(t *testing.T) {
-	schedtest.RunTest(t, testDeadlock)
+	schedtest.Run(t, testDeadlock)
 }
 
 func testDeadlock(t *testing.T) {
@@ -79,7 +79,7 @@ func testDeadlock(t *testing.T) {
 
 // TestFourSeats leaves one fork available even if everyone seated holds one.
 func TestFourSeats(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		schedtest.CheckCase(t, rules{seats: diners - 1}, dine, schedtest.Options{})
 	})
 }
@@ -87,7 +87,7 @@ func TestFourSeats(t *testing.T) {
 // TestReverseOrder makes philosophers 0 and 1 compete for the same first
 // fork. At least one philosopher must have both hands free.
 func TestReverseOrder(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		schedtest.CheckCase(t, rules{reverseFirst: true}, dine, schedtest.Options{})
 	})
 }

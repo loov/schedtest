@@ -84,7 +84,7 @@ func expectedCrossFailure(symbol string, overlay bool, model *program, plain, sh
 	switch symbol {
 	case examples + "basic.TestCounter.func1", // increments done after unlocking
 		examples + "race.PageHits",                        // updates hits and served separately
-		batch + ".hits",                                   // same handler in the RunTest benchmark
+		batch + ".hits",                                   // same handler in the Run benchmark
 		tests + ".TestSemaphore.func1",                    // counts actors inside without a lock
 		tests + ".TestSyncMapRace.func1",                  // increments winners after the map changed
 		tests + ".probeCounter", tests + ".TestCan.func1", // sets two elements separately

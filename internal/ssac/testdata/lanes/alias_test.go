@@ -26,7 +26,7 @@ func TestSharedAliases(t *testing.T) {
 }
 
 func TestCaseAliases(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, setup := range []func(*st.Scenario){IndirectIndex, CopiedSlot} {
 			m, err := st.Compile(setup)
 			if err != nil {

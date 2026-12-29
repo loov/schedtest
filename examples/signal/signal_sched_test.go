@@ -21,7 +21,7 @@ func Ready(s *schedtest.Scenario) {
 
 // TestReady covers Set signalling before and after the waiter parks.
 func TestReady(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m, err := schedtest.Compile(Ready)
 		if err != nil {
 			t.Fatal(err)

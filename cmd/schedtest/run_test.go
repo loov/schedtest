@@ -138,7 +138,7 @@ func TestJSONOutput(t *testing.T) {
 	module(t, "events", map[string]string{
 		"events_test.go": `package events
 import ("testing";"github.com/loov/schedtest")
-func TestA(t *testing.T){schedtest.RunTest(t, check)}
+func TestA(t *testing.T){schedtest.Run(t, check)}
 func check(t *testing.T){
  schedtest.Check(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){a.Fatal("broken")})},schedtest.Options{})
 }
@@ -199,7 +199,7 @@ func TestRelativeTemp(t *testing.T) {
 	module(t, "temp", map[string]string{
 		"sub/fail_test.go": `package sub
 import ("testing";"github.com/loov/schedtest")
-func TestA(t *testing.T){schedtest.RunTest(t, check)}
+func TestA(t *testing.T){schedtest.Run(t, check)}
 func check(t *testing.T){
  schedtest.Check(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){a.Fatal("broken")})},schedtest.Options{})
 }`,
@@ -291,7 +291,7 @@ import ("os"; "strings"; "testing"; "github.com/loov/schedtest")
 var Version = "source"
 func TestVersion(t *testing.T) {
  if os.Getenv("LINKED_VERSION")=="" { t.Setenv("LINKED_VERSION", Version) }
- schedtest.RunTest(t, check)
+ schedtest.Run(t, check)
 }
 func check(t *testing.T) {
  linked := os.Getenv("LINKED_VERSION")

@@ -13,11 +13,11 @@ import (
 
 func TestScenarioHandle(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
-		if s == nil || s.Run == nil {
+		if s == nil || s.NativeRun == nil {
 			panic("nil scenario")
 		}
 		s.Go("", func(*schedtest.Actor) {
-			if s == nil || s.Run == nil {
+			if s == nil || s.NativeRun == nil {
 				panic("lost scenario")
 			}
 		})
@@ -119,9 +119,9 @@ func TestSetupChildReturnsSlot(t *testing.T) {
 }
 
 // TestScenarioRun rejects attempts to install native callbacks into
-// the model's opaque Run.
+// the model's opaque NativeRun.
 func TestScenarioRun(t *testing.T) {
-	type view schedtest.Run
+	type view schedtest.NativeRun
 	for _, setup := range []func(*schedtest.Scenario){
 		func(s *schedtest.Scenario) {
 			s.Check = func() error { return nil }
@@ -129,7 +129,7 @@ func TestScenarioRun(t *testing.T) {
 		},
 		func(s *schedtest.Scenario) {
 			n := 99
-			(*view)(s.Run).Before = nil
+			(*view)(s.NativeRun).Before = nil
 			s.Go("", func(*schedtest.Actor) {
 				if n != 99 {
 					panic("overwrote captured variable")
@@ -137,16 +137,16 @@ func TestScenarioRun(t *testing.T) {
 			})
 		},
 	} {
-		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "actor_handles_test.go:") || !strings.Contains(err.Error(), "Run") {
-			t.Errorf("want a Run access error, got %v", err)
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "actor_handles_test.go:") || !strings.Contains(err.Error(), "NativeRun") {
+			t.Errorf("want a NativeRun access error, got %v", err)
 		}
 	}
-	type alias = schedtest.Run
+	type alias = schedtest.NativeRun
 	schedtest.Check(t, func(s *schedtest.Scenario) {
-		var r *alias = s.Run
+		var r *alias = s.NativeRun
 		s.Go("", func(*schedtest.Actor) {
-			if r != s.Run {
-				panic("lost Run identity")
+			if r != s.NativeRun {
+				panic("lost NativeRun identity")
 			}
 		})
 	}, schedtest.Options{})
@@ -164,7 +164,7 @@ func TestRegistrationHandle(t *testing.T) {
 		},
 		func(s *schedtest.Scenario) {
 			s.Go("actor", func(*schedtest.Actor) {})
-			other := &schedtest.Scenario{Run: new(schedtest.Run)}
+			other := &schedtest.Scenario{NativeRun: new(schedtest.NativeRun)}
 			other.Invariant(func() bool { return true })
 		},
 		func(s *schedtest.Scenario) {

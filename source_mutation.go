@@ -29,7 +29,7 @@ func (m SourceMutation) Apply() ([]byte, error) {
 }
 
 // Config returns the overlay used by [SourceMutation.Run]. Pass the
-// configuration to [RunTestWithVariants] to compile the edit before
+// configuration to [RunWithVariants] to compile the edit before
 // running the search in the test callback.
 func (m SourceMutation) Config() (ModelConfig, error) {
 	src, err := m.Apply()

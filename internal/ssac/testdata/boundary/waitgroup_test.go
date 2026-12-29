@@ -8,7 +8,7 @@ import (
 )
 
 func TestCaseWaitGroup(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(func(s *st.Scenario) {
 			var wg sync.WaitGroup
 			wg.Add(2)

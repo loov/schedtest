@@ -517,7 +517,7 @@ func switches(path []Choice) int {
 
 // runScenario runs native paths and retries shorter schedules when a failure
 // can be reproduced safely.
-func runScenario(t *testing.T, setup func(*Run), o Options) (Stats, error) {
+func runScenario(t *testing.T, setup func(*NativeRun), o Options) (Stats, error) {
 	stats, err := search(t, setup, o)
 	if f, ok := find[*Failure](err); ok {
 		f.minimize(func(path []Choice) *Failure {

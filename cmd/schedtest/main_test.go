@@ -61,7 +61,7 @@ func TestWorkflow(t *testing.T) {
  s.Go("two",func(a *schedtest.Actor){x++; x++; done=true})
  s.Invariant(func()bool{return !(done && x==1)})
  }
- func TestLost(t *testing.T){schedtest.RunTest(t, func(t *testing.T){schedtest.Check(t, Lost, schedtest.Options{})})}
+ func TestLost(t *testing.T){schedtest.Run(t, func(t *testing.T){schedtest.Check(t, Lost, schedtest.Options{})})}
  func TestPanics(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){panic("broken")})},schedtest.Options{})}
  func TestOther(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("ok",func(a *schedtest.Actor){})},schedtest.Options{})}
  func TestShort(t *testing.T){if testing.Short(){t.Fatal("short")}}`,
@@ -290,7 +290,7 @@ func Set(s *st.Scenario) {
 }
 func newSet() {}
 func TestSet(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) { st.Check(t, Set, st.Options{}) })
+	st.Run(t, func(t *testing.T) { st.Check(t, Set, st.Options{}) })
 }
 `,
 	})
@@ -369,7 +369,7 @@ func scenario(s *schedtest.Scenario){
  })
 }
 func TestBlocks(t *testing.T){
- schedtest.RunTest(t, func(t *testing.T){schedtest.Check(t,scenario,schedtest.Options{})})
+ schedtest.Run(t, func(t *testing.T){schedtest.Check(t,scenario,schedtest.Options{})})
 }`,
 	})
 	if err := run([]string{"explore", "."}); err != nil {
@@ -460,7 +460,7 @@ func scenario(s *schedtest.Scenario){
   if got != [4]int{124, -14, 103, 4920} { panic("wrong result") }
  })
 }
-func TestRegions(t *testing.T){schedtest.RunTest(t, checkRegions)}
+func TestRegions(t *testing.T){schedtest.Run(t, checkRegions)}
 func checkRegions(t *testing.T){
  xs := []int{3, 1, 4, 1, 5}
  if got := [4]int{fib(xs, 9), past(xs), field([]*box{{1}, {2}, nil}), bump(make([]int, 40))}; got != [4]int{124, -14, 103, 4920} { t.Fatal(got) }
@@ -479,7 +479,7 @@ func checkRegions(t *testing.T){
 func TestScriptReports(t *testing.T) {
 	const source = `package example
 import ("testing";"github.com/loov/schedtest")
-func TestPredicate(t *testing.T) {schedtest.RunTest(t, checkPredicate)}
+func TestPredicate(t *testing.T) {schedtest.Run(t, checkPredicate)}
 func checkPredicate(t *testing.T){
  m,err:=schedtest.Compile(func(s *schedtest.Scenario){
    s.Predicate("done",func()bool{return false})
@@ -535,7 +535,7 @@ func TestRecordDirectory(t *testing.T) {
 import("testing";"github.com/loov/schedtest")
 func setup(s *schedtest.Scenario){s.Go("a",func(*schedtest.Actor){panic("bad")})}
 func TestA(t *testing.T){t.Chdir("other");schedtest.Test(t,setup,schedtest.Options{})}
-func TestB(t *testing.T){schedtest.RunTest(t, func(t *testing.T){t.Chdir(t.TempDir());schedtest.Check(t,setup,schedtest.Options{})})}`,
+func TestB(t *testing.T){schedtest.Run(t, func(t *testing.T){t.Chdir(t.TempDir());schedtest.Check(t,setup,schedtest.Options{})})}`,
 		"other/other.go": "package other\n",
 	})
 	for _, test := range []string{"TestA", "TestB"} {
@@ -709,7 +709,7 @@ func Lost(s *schedtest.Scenario){
  s.Go("one",func(a *schedtest.Actor){x++})
  s.Invariant(func()bool{return x==0})
 }
-func TestLost(t *testing.T){schedtest.RunTest(t, func(t *testing.T){schedtest.Check(t, Lost, schedtest.Options{})})}
+func TestLost(t *testing.T){schedtest.Run(t, func(t *testing.T){schedtest.Check(t, Lost, schedtest.Options{})})}
 `,
 	})
 	for _, flags := range [][]string{{"-tags=integration"}, {"-v", "--tags", "integration"}} {
@@ -735,7 +735,7 @@ func TestModfile(t *testing.T) {
 		"want2":       "package sub\nconst want = 2\n",
 		"sub/sub_test.go": `package sub
 import ("testing";"github.com/loov/schedtest";"example.test/dep")
-func TestVersion(t *testing.T){schedtest.RunTest(t, checkVersion)}
+func TestVersion(t *testing.T){schedtest.Run(t, checkVersion)}
 func checkVersion(t *testing.T){
  m,err:=schedtest.CompileCase([2]int{dep.Version,want},func(s *schedtest.Scenario,built [2]int){
   s.Go("one",func(a *schedtest.Actor){if built[0]!=dep.Version||built[1]!=want{a.Fatal("interpreted",dep.Version,want)}})
@@ -885,7 +885,7 @@ import ("flag";"os/exec";"strings";"testing";"github.com/loov/schedtest")
 var _ = flag.String("custom","","")
 const want = 2
 func Lost(s *schedtest.Scenario){var n int;s.Go("a",func(a *schedtest.Actor){n++})}
-func TestLost(t *testing.T){schedtest.RunTest(t, func(t *testing.T){schedtest.Check(t, Lost, schedtest.Options{})})}
+func TestLost(t *testing.T){schedtest.Run(t, func(t *testing.T){schedtest.Check(t, Lost, schedtest.Options{})})}
 func TestNested(t *testing.T){
  out,err:=exec.Command("go","test","../inner").CombinedOutput()
  if err==nil||!strings.Contains(string(out),"expected failure")||strings.Contains(string(out),": wrong file") {t.Fatalf("%v\n%s",err,out)}
@@ -899,7 +899,7 @@ func FuzzModel(f *testing.F){
 		"inner/inner_test.go": `package inner
 import ("testing";"github.com/loov/schedtest")
 const want = 1
-func TestInner(t *testing.T){schedtest.RunTest(t, func(t *testing.T){schedtest.Check(t,model,schedtest.Options{})})}` + strings.Replace(scenario, "FAIL", `a.Fatal("expected failure")`, 1),
+func TestInner(t *testing.T){schedtest.Run(t, func(t *testing.T){schedtest.Check(t,model,schedtest.Options{})})}` + strings.Replace(scenario, "FAIL", `a.Fatal("expected failure")`, 1),
 		"inner/on.go":  "//go:build extra\n\npackage inner\nconst value = 2\n",
 		"inner/off.go": "//go:build !extra\n\npackage inner\nconst value = 1\n",
 	})
@@ -928,7 +928,7 @@ type box struct{mu sync.Mutex; n int}
 func (b *box) put(){b.mu.Lock();b.n++;b.mu.Unlock()}
 func TestNative(t *testing.T){
  gates:=0
- schedtest.Search(t,func(r *schedtest.Run){
+ schedtest.Search(t,func(r *schedtest.NativeRun){
   var b box
   r.Before=func(c schedtest.Choice){if c.Label=="box.put"{gates++}}
   r.Go(func(a *schedtest.Actor){b.put()})
@@ -940,13 +940,13 @@ func model(s *schedtest.Scenario){
  s.Go("one",func(a *schedtest.Actor){n+=3;a.Step("pause");n--;if n!=2{panic("wrong result")}})
 }
 func TestModel(t *testing.T){
- schedtest.RunTest(t, func(t *testing.T){schedtest.Check(t, model, schedtest.Options{})})
+ schedtest.Run(t, func(t *testing.T){schedtest.Check(t, model, schedtest.Options{})})
 }`,
 		"mixed_x_test.go": `package mixed_test
 import ("testing";"github.com/loov/schedtest";"example.test/mixed")
 var _ = mixed.Exported
 func TestExternal(t *testing.T){
- schedtest.RunTest(t, func(t *testing.T){
+ schedtest.Run(t, func(t *testing.T){
   schedtest.Check(t,func(s *schedtest.Scenario){
    var n int
    s.Go("one",func(a *schedtest.Actor){n++;a.Step("pause");n--})

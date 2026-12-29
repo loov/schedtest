@@ -10,7 +10,7 @@ import (
 // TestBank runs two transfers in opposite directions next to an audit.
 // Every acquisition follows the declared order.
 func TestBank(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		schedtest.Check(t, func(s *schedtest.Scenario) {
 			var bank Bank
 			a, b := bank.Open(1, 100), bank.Open(2, 100)
@@ -60,7 +60,7 @@ func (b *Bank) transferAndRecord(from, to *Account, amount int) {
 // can deadlock alone, but each breaks the declared order on its first
 // run, so the search fails without finding the schedule that deadlocks.
 func TestOneActorIsEnough(t *testing.T) {
-	schedtest.RunTest(t, testOneActorIsEnough)
+	schedtest.Run(t, testOneActorIsEnough)
 }
 
 func testOneActorIsEnough(t *testing.T) {
@@ -100,7 +100,7 @@ func testOneActorIsEnough(t *testing.T) {
 }
 
 func TestSelfTransfer(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		schedtest.Check(t, func(s *schedtest.Scenario) {
 			var bank Bank
 			a := bank.Open(1, 100)

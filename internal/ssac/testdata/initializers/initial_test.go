@@ -33,7 +33,7 @@ func TestInitializers(t *testing.T) {
 	fresh := st.ModelConfig{FreshGlobals: true}
 	first := st.ModelConfig{Pools: map[string]string{"initializers.pool": st.Replacement(one)}}
 	second := st.ModelConfig{Pools: map[string]string{"initializers.pool": st.Replacement(two)}}
-	st.RunTestWithVariants(t, []st.ModelConfig{fresh, first, second}, func(t *testing.T) {
+	st.RunWithVariants(t, []st.ModelConfig{fresh, first, second}, func(t *testing.T) {
 		initial = 17
 		defer func() { initial = 3 }()
 		for range 2 {

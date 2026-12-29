@@ -259,7 +259,7 @@ func (result *NativeReplay) runRoute(t *testing.T, route []Choice, setup func(*S
 	// repeat the scenario's external calls on every retry. Actors may
 	// have more steps after the route, so leave room in the limit.
 	var nativeTerminal bool
-	scenario := func(r *Run) {
+	scenario := func(r *NativeRun) {
 		r.scenario, r.orderedStop = true, true
 		setup(&Scenario{r})
 		if finish != nil {
@@ -296,7 +296,7 @@ func (result *NativeReplay) runRoute(t *testing.T, route []Choice, setup func(*S
 // or leave a peer parked at Step, with a fatal unlock still pending.
 func (p *program) checkNativeDefers(last ModelState) error {
 	// An actor that failed inside its step unwinds before the scheduler
-	// cancels peers parked at explicit gates. Run.stop releases those in
+	// cancels peers parked at explicit gates. NativeRun.stop releases those in
 	// registration order during native replay.
 	state := p.view(last)
 	var order []int

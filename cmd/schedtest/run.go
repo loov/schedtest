@@ -356,7 +356,7 @@ func saveProfile(profile, path string) error {
 	return err
 }
 
-// mergeProfiles combines the host with all RunTest and RunBenchmark
+// mergeProfiles combines the host with all Run and RunBenchmark
 // children. Go profiles carry symbols for their own executables. Using
 // the host binary to resolve addresses from a child can mislabel samples.
 func mergeProfiles(ctx context.Context, kill <-chan struct{}, dir, host string) (string, error) {

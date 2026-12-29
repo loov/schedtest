@@ -20,7 +20,7 @@ type st int
 type syscall int
 
 func TestNames(t *testing.T) {
-	sched.RunTest(t, func(t *testing.T) {
+	sched.Run(t, func(t *testing.T) {
 		m, err := sched.Compile(func(s *sched.Scenario) {
 			s.Go("worker", func(a *sched.Actor) {
 				names := sprintf.Sprintf("%T %T %T %T", formatType0SSA(1), wordSSA(2), machineSSA(3), schedtest0_machineSSA(4))
@@ -58,7 +58,7 @@ type worldSSA struct{ N int }
 type inputTypeSSA struct{ N int }
 
 func TestCaseNames(t *testing.T) {
-	sched.RunTest(t, func(t *testing.T) {
+	sched.Run(t, func(t *testing.T) {
 		m, err := sched.CompileCase(&worldSSA{N: 3}, func(s *sched.Scenario, x *worldSSA) {
 			s.Go("worker", func(a *sched.Actor) { a.Choose("pick", x.N) })
 		})

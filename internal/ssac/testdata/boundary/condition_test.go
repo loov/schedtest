@@ -9,7 +9,7 @@ import (
 )
 
 func TestCaseCondition(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, skip := range []bool{false, true} {
 			m, err := st.CompileCase(skip, func(s *st.Scenario, skip bool) {
 				var mu sync.Mutex

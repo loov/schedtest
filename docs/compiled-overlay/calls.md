@@ -390,7 +390,7 @@ when the second edge keeps the same depth or skips zero.
 
 The [package test](../../research_frame_boundary_test.go) forces
 frames for fifteen setups and keeps an inline caller of the same
-recursive helper. It exercises `RunTest` with both earlier runners
+recursive helper. It exercises `Run` with both earlier runners
 disabled, compares typed and state ID searches and repeats each
 manual resume from the same saved state.
 
@@ -620,7 +620,7 @@ cp research_depth_bench_test.go research_ssa_test.go "$out/base/"
 
 ## Frame transition costs
 
-Only the study requests explicit frames. Ordinary `RunTest` keeps
+Only the study requests explicit frames. Ordinary `Run` keeps
 inlining. In the first comparison, only DeepSum was faster with
 frames. Its literal countdown takes one word for all 16 levels.
 StackTupleCallers saved 48 bytes per key at almost the same speed.

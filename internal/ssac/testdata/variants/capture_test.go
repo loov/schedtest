@@ -46,7 +46,7 @@ func TestVariantHandles(t *testing.T) {
 	}
 	edit := overlay("package variants\nfunc count() int { return 3 }\n")
 	configs := []st.ModelConfig{{FreshGlobals: true}, edit, {SharedMemory: true, Overlay: edit.Overlay}}
-	st.RunTestWithVariants(t, configs, func(t *testing.T) {
+	st.RunWithVariants(t, configs, func(t *testing.T) {
 		for i, cfg := range configs {
 			want := 3
 			if i == 0 {
@@ -67,7 +67,7 @@ func TestVariantHandles(t *testing.T) {
 func TestVariantHandleHelper(t *testing.T) {
 	setup := handleSetup(t)
 	cfg := replace(three)
-	st.RunTestWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
+	st.RunWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
 		if got := cfg.Check(t, setup, st.Options{}); !got.Complete || got.Runs != 3 {
 			t.Fatal(got)
 		}

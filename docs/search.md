@@ -54,7 +54,7 @@ expected property and record `result.Stats.Runs` and
 Inside [a compiled test](compiled-overlay/boundary.md), call
 `change.Config()` before the build. Check the error and pass the
 returned configuration in the slice given to
-`schedtest.RunTestWithVariants`. Call `change.Run(search)` inside the
+`schedtest.RunWithVariants`. Call `change.Run(search)` inside the
 callback. Both calls read the source, so changing the file between
 them can select an undeclared variant.
 
@@ -398,7 +398,7 @@ Fairness requires a finite value graph without reductions, path limits
 or ordering policies. Serial searches check cycles during the safety
 walk. Parallel searches check progress after the workers finish.
 Native tests detect repeats along one path using a complete
-`Run.State` encoding and do not support fairness.
+`NativeRun.State` encoding and do not support fairness.
 
 The [dining philosophers example](../examples/philosophers/README.md#starvation-leaves-one-person-waiting)
 uses `Eventually` and `WeakFair` to find a cycle in which four actors

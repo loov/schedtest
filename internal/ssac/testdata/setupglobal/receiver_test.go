@@ -7,7 +7,7 @@ import (
 )
 
 func TestCasePush(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(Push)
 		if err != nil {
 			t.Fatal(err)

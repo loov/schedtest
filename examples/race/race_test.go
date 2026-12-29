@@ -43,7 +43,7 @@ func benchmarkPageHits(b *testing.B, opts schedtest.Options) {
 // TestLostHit checks that a lost update yields a short replayable schedule
 // with source and field details.
 func TestLostHit(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		p := compile(t, PageHits)
 		exact, ok := schedtest.LookupPredicate(p, "all recorded")
 		if !ok {
@@ -83,7 +83,7 @@ func follow(m schedtest.Machine[schedtest.ModelState], actors ...int) schedtest.
 // TestConfiguredReplay checks each state of a scheduled replay after
 // one handler has already recorded a hit.
 func TestConfiguredReplay(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m := compile(t, PageHits)
 		m.Initial = follow(m, 2, 2, 2)
 		actors := []int{0, 1, 1, 1, 0, 0}
@@ -105,7 +105,7 @@ func TestConfiguredReplay(t *testing.T) {
 // TestSymmetry checks that grouping equivalent handlers preserves all four
 // possible final counts.
 func TestSymmetry(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		p := compile(t, PageHits)
 		var counts [4]func(schedtest.ModelState) bool
 		for i := range counts {
@@ -136,7 +136,7 @@ func TestSymmetry(t *testing.T) {
 // TestWrongSymmetry merges states that differ only in what one
 // handler read before another stored its result.
 func TestWrongSymmetry(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		p := compile(t, PageHits)
 		want := p.Search(t, schedtest.Options{})
 		key := p.Canonical
@@ -167,7 +167,7 @@ func BenchmarkSymmetry(b *testing.B) {
 // TestPartialOrder checks that skipping independent orderings preserves the
 // reachable states.
 func TestPartialOrder(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		p := compile(t, PageHits)
 		var seen map[schedtest.ModelState]bool
 		p.Check = func(s schedtest.ModelState) error { seen[s] = true; return nil }
@@ -199,7 +199,7 @@ func BenchmarkWorkers(b *testing.B) {
 // TestRestoreConflicts checks that restoring a count conflicts with recording
 // hits and exposes the overwrite.
 func TestRestoreConflicts(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		p := compile(t, Restore)
 		for i := range 2 {
 			if p.Access(p.Initial, i).Write&1 == 0 {
@@ -219,7 +219,7 @@ func TestRestoreConflicts(t *testing.T) {
 // TestCompact compares the states visited by copying and rollback in traversal
 // order.
 func TestCompact(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		p := compile(t, PageHits)
 		var seen []schedtest.ModelState
 		p.Check = func(s schedtest.ModelState) error { seen = append(seen, s); return nil }
@@ -236,7 +236,7 @@ func TestCompact(t *testing.T) {
 // TestCheck checks the public scenario entry against the compiled machine
 // and the counts in the historical graph comparison.
 func TestCheck(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		got := schedtest.Check(t, PageHits, schedtest.Options{})
 		want := compile(t, PageHits).Search(t, schedtest.Options{})
 		if got != want || !got.Complete || got.States != 1120 || got.Steps != 2804 || got.Runs != 1688 {
@@ -247,7 +247,7 @@ func TestCheck(t *testing.T) {
 
 // TestInlineCheck runs a channel scenario declared directly inside the test.
 func TestInlineCheck(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		got := schedtest.Check(t, func(s *schedtest.Scenario) {
 			ch := make(chan int)
 			s.Go("", func(*schedtest.Actor) { ch <- 3 })

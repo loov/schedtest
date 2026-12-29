@@ -37,7 +37,7 @@ func inSetup(s *st.Scenario, text string) {
 }
 
 func TestCaseTextLimit(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		// One byte beyond half the model's 64 MiB limit. No
 		// scenario should allocate the doubled value.
 		large := strings.Repeat("x", 1<<25+1)

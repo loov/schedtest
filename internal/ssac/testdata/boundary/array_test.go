@@ -10,7 +10,7 @@ import (
 type grid = [2][3]int
 
 func TestCaseNestedArray(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, n := range []int{2, 4, 3} {
 			value := grid{{2, 4, 6}, {1, 3, n}}
 			m, err := st.CompileCase(value, func(s *st.Scenario, g grid) {
@@ -111,7 +111,7 @@ func TestCaseNestedArray(t *testing.T) {
 }
 
 func TestCaseGroupSearch(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		setup := func(s *st.Scenario) {
 			slots := make([]int, 3)
 			s.Group("write", 3, func(a *st.Actor) {
@@ -156,7 +156,7 @@ func TestCaseGroupSearch(t *testing.T) {
 // A lane proof records a range too. Only an explicit Interchangeable
 // call should replace the model's indexed search with the typed one.
 func TestCaseLaneSearch(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(func(s *st.Scenario) {
 			type worker int
 			slots := make([]int, 3)

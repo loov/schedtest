@@ -15,7 +15,7 @@ func nilArgument(s *st.Scenario) {
 // The parent and child can have different runtime settings. Search
 // can also follow a later change without recompiling the scenario.
 func TestPanicNilSetting(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		t.Setenv("GODEBUG", "panicnil=0")
 		m, err := st.Compile(nilArgument)
 		if err != nil {

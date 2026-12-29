@@ -22,7 +22,7 @@ import (
 
 // TestVariant limits a source configuration to a setup or to the
 // literals in its enclosing function. Only the package host needs this
-// selection. RunTestWithVariants keeps the whole package available.
+// selection. RunWithVariants keeps the whole package available.
 type TestVariant struct {
 	Owner  any
 	Config ModelConfig

@@ -29,14 +29,14 @@ const (
 type ModelConfig struct {
 	// Pools maps package-level sync.Pool names to scenario functions with
 	// signature func() any, or "" for a nil New. Pools start empty.
-	// Declare the factories before compilation with RunTestWithVariants.
+	// Declare the factories before compilation with RunWithVariants.
 	Pools map[string]string
 	// ReusePools retains the last non-nil Put for one Get. Otherwise all
 	// puts are discarded. Test both policies when reuse matters.
 	ReusePools bool
 	// Overlay replaces existing Go files in modeled code. Relative
 	// paths start at the scenario package. Every file must be loaded.
-	// Declare overlays before compilation with RunTestWithVariants.
+	// Declare overlays before compilation with RunWithVariants.
 	// Failures report lines of the overlay, which may differ from the
 	// file on disk.
 	Overlay map[string][]byte
@@ -58,17 +58,17 @@ type ModelConfig struct {
 	// FreshGlobals runs the scenario package's variable initializers and
 	// init functions in new model storage before setup. It ignores changes
 	// made by the caller. Imported packages keep their usual global rules.
-	// Declare this setting before compilation with RunTestWithVariants.
+	// Declare this setting before compilation with RunWithVariants.
 	FreshGlobals bool
 	// Use ModelReference and ModelCompare only for small, bounded scenarios.
 	Mode ModelMode
 	// Replace maps a function or method name to a function in the
 	// scenario package. Its signature must match, with
-	// the receiver as the first argument for a method. RunTestWithVariants
+	// the receiver as the first argument for a method. RunWithVariants
 	// supports direct calls and known local value receivers.
 	Replace map[string]string
 	// Reject names direct calls that must be unreachable in this scenario.
-	// Reaching one fails the search. RunTestWithVariants supports actor
+	// Reaching one fails the search. RunWithVariants supports actor
 	// calls whose results are discarded.
 	Reject []string
 	// Sentinels names error variables whose identity is the only modeled
@@ -215,7 +215,7 @@ func InferLanes(s *Scenario, first, count int) {}
 func Scratch[Elem any](s *Scenario, data []Elem) {}
 
 // Both runs the same setup in separately selectable native and model
-// subtests. Call Both inside RunTest.
+// subtests. Call Both inside Run.
 // Use scenarios with the same clock assumptions in both runners.
 func Both(t *testing.T, setup func(*Scenario)) {
 	t.Helper()

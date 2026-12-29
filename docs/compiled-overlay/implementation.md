@@ -20,7 +20,7 @@ variant builds. A separate binary runs 28 tests with managed frames
 alone, including all 46 litmus cases.
 
 The [selectcase example](../../examples/selectcase/selectcase_test.go)
-runs through `RunTest` without a generated plan. Its three channel
+runs through `Run` without a generated plan. Its three channel
 scenarios follow the interpreter's choice order.
 
 A compiled helper can recover and return a named boolean or expose a
@@ -64,13 +64,13 @@ and [release checklist](#release-checklist) govern removal of the old code.
 
 ## Starting point
 
-[`RunTest`](boundary.md) supports `Check`, `Compile`, `CompileLinear`
+[`Run`](boundary.md) supports `Check`, `Compile`, `CompileLinear`
 and their case variants on named setups and literals in the test
 package and [same-module source dependencies](../../boundary_cache_test.go). `ModelOptimized`,
 `ModelReference`, `ModelCompare`, [shared memory](boundary.md#shared-memory),
 pool reuse and runtime budgets can be selected in the callback.
 Declare source edits, package initialization, pool factories, sentinel
-errors and call controls with [RunTestWithVariants](boundary.md#declaring-source-variants).
+errors and call controls with [RunWithVariants](boundary.md#declaring-source-variants).
 
 The [mixed-layout audit](results.md#what-still-differs) now covers the
 16 tests that previously passed only with managed frames. Keep checking
@@ -151,7 +151,7 @@ its first one is fixed. Never waive a safety check to increase a count.
   Use [the general experiment](../../research_whole_test.go) for test
   cases and semantics only. It extracts interpreter bodies and its
   [seven general searches](results.md#general-storage) regressed by 26–91%.
-* **Keep the explicit test boundary.** `st.RunTest` encloses the
+* **Keep the explicit test boundary.** `st.Run` encloses the
   selected test, its setup, callbacks and searches. Reuse one compiled
   package per compatible build. A table row supplies data. Changing a
   case value or search option should not compile another executable.
@@ -300,7 +300,7 @@ describe the intended scope of each change.
 
    Explore in both orders, force collection while suspended and replay
    each branch from the same saved state. Compare typed and general
-   storage in the new compiler with the model. Run this under `RunTest`
+   storage in the new compiler with the model. Run this under `Run`
    with [runner traps](../../research_ssa_test.go). Prove a completely
    fixed scenario still avoids the heap path. Extend the same test to
    aliases in closures in B2 and queued messages in D2. Derive roots,
@@ -333,7 +333,7 @@ the operation set. Do not fork the semantics of calls or scheduling.
 | B4 | Conditional and repeated defers, named returns, panic replacement, direct `recover`, runtime faults, `Goexit` and error trees | [Recovery tests](../../internal/modeltest/recover_test.go), deferred blocking, divide by zero with an active defer, same-text panics with different concrete types, `errors.Is` and `As` through custom unwraps |
 
 [The combined fixture](../../internal/ssac/testdata/dynamic/compiled_test.go)
-now runs `exercise` through `RunTest` with both legacy runners trapped.
+now runs `exercise` through `Run` with both legacy runners trapped.
 The [graph check](../../research_maps_test.go) matches the interpreter.
 All three compiled modes complete two runs with seven states and seven
 steps. The fixture combines a recursive call, a generic receiver,
@@ -379,7 +379,7 @@ external effects and unsafe operations with explicit diagnostics.
   `TestCaseSyncFields` and `TestCaseSyncFieldsInUse` in the guarded run.
   Route `History` signatures to E before interpreting them as case data.
 
-[RunTestWithVariants](boundary.md#declaring-source-variants) now
+[RunWithVariants](boundary.md#declaring-source-variants) now
 declares the build inputs before launching the child. Parallel rows
 can select different edits of one helper. The host and the default
 machine keep the original implementation. The [cache regression](../../boundary_cache_test.go)
@@ -493,7 +493,7 @@ when fine-grained scheduling is disabled.
 ### F. Tools and migration
 
 1. **Use one package builder.** [The CLI](../../cmd/schedtest/run.go)
-   now delegates compilation to [`RunTest`](../../boundary.go) and
+   now delegates compilation to [`Run`](../../boundary.go) and
    `RunBenchmark` in ordinary and [compiled-only builds](boundary.md#compiled-only-builds).
    [Mixed packages](../../cmd/schedtest/main_test.go) can combine Go
    source overlays with native gates. [CPU profiling](../../cmd/schedtest/profile_test.go)
@@ -525,7 +525,7 @@ when fine-grained scheduling is disabled.
    now runs both transfer setups and the interruptible benchmark in a
    compiled child. [The native helper example](../goroutines.md#moving-native-helpers-off-schedgen)
    uses `State.Add` and `Actor.Enter` without a generated wrapper.
-3. **Review the [migration table](boundary.md#moving-tests-to-runtest)
+3. **Review the [migration table](boundary.md#moving-tests-to-run)
    before switching defaults.** Check the remaining plan callers and
    CLI flags against the available replacements.
    Prefer full-copy and differential checks over compiled machines for

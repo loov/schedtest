@@ -32,7 +32,7 @@ func checkShared(t *testing.T, setup func(*st.Scenario)) {
 }
 
 func TestCaseLaneCallback(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(Callback)
 		if err != nil {
 			t.Fatal(err)
@@ -81,7 +81,7 @@ func TestLaneCallbackRestrictions(t *testing.T) {
 }
 
 func TestCaseLaneTransfer(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		// Swapping parked receivers permutes the sender's variants.
 		// The first worker is actor 1 for Rendezvous. In Select each
 		// worker offers two cases on the same channel.

@@ -8,7 +8,7 @@ import (
 
 // writersPlan runs twoWriters as goroutines too.
 func writersPlan() Plan[[2]int] {
-	return Plan[[2]int]{Machine: twoWriters(), Setup: func(r *Run, s [2]int, check func([2]int) error) {
+	return Plan[[2]int]{Machine: twoWriters(), Setup: func(r *NativeRun, s [2]int, check func([2]int) error) {
 		for i := range s {
 			r.Go(func(a *Actor) {
 				for s[i] < 2 && a.Step("write") {
@@ -92,7 +92,7 @@ func when(bad bool, err error) error {
 // is a failure, like in the search.
 func TestPlanReplayBlocked(t *testing.T) {
 	p := Plan[int]{Machine: Machine[int]{Actors: 1, Offer: func(int, int) (string, int) { return "wait", 0 }},
-		Setup: func(r *Run, _ int, check func(int) error) {
+		Setup: func(r *NativeRun, _ int, check func(int) error) {
 			r.Go(func(a *Actor) { a.Await("wait", func() int { return 0 }) })
 		}}
 	if _, err := p.replay(t, Options{}); !errors.Is(err, Deadlock(0)) {
@@ -135,7 +135,7 @@ func TestPlanReplayNamedDeadlock(t *testing.T) {
 	cause := errors.Join(Deadlock(1), Violation("blocked"))
 	p := Plan[int]{
 		Machine: Machine[int]{Actors: 2, Offer: func(int, int) (string, int) { return "wait", 0 }, Terminal: func(int) error { return cause }},
-		Setup: func(r *Run, _ int, check func(int) error) {
+		Setup: func(r *NativeRun, _ int, check func(int) error) {
 			for _, name := range []string{"first", "second"} {
 				r.Go(func(a *Actor) { a.Await(name, func() int { return 0 }) })
 			}
@@ -151,7 +151,7 @@ func TestPlanKeepsBefore(t *testing.T) {
 		p := writersPlan()
 		var before, checked int
 		setup := p.Setup
-		p.Setup = func(r *Run, s [2]int, check func([2]int) error) {
+		p.Setup = func(r *NativeRun, s [2]int, check func([2]int) error) {
 			setup(r, s, check)
 			r.Before = func(Choice) { before++ }
 		}

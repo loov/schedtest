@@ -49,9 +49,9 @@ func TestActorTestExit(t *testing.T) {
 				exit(a)
 			}
 		}
-		for api, setup := range map[string]func(*Run){
-			"Run":      func(r *Run) { first = 0; r.Go(body); r.Go(body) },
-			"Scenario": func(r *Run) { first = 0; r.scenario = true; (&Scenario{r}).Group("g", 2, body) },
+		for api, setup := range map[string]func(*NativeRun){
+			"NativeRun": func(r *NativeRun) { first = 0; r.Go(body); r.Go(body) },
+			"Scenario":  func(r *NativeRun) { first = 0; r.scenario = true; (&Scenario{r}).Group("g", 2, body) },
 		} {
 			st, err := search(t, setup, Options{})
 			f, ok := find[*Failure](err)
@@ -68,7 +68,7 @@ func TestActorTestExit(t *testing.T) {
 
 // TestActorTestExitTimer checks a function that a timer runs.
 func TestActorTestExitTimer(t *testing.T) {
-	_, err := search(t, func(r *Run) {
+	_, err := search(t, func(r *NativeRun) {
 		r.AfterFunc("timer", time.Second, func(*Actor) { new(testing.T).FailNow() })
 	}, Options{})
 	if err == nil || !strings.Contains(err.Error(), "use Actor.Fatal") {
@@ -90,7 +90,7 @@ func TestActorGoexit(t *testing.T) {
 		"stopped Step":     func(a *Actor) { a.Step("again") },
 	} {
 		var ran []int
-		st, err := search(t, func(r *Run) {
+		st, err := search(t, func(r *NativeRun) {
 			r.scenario = true
 			ran = nil
 			(&Scenario{r}).Group("g", 2, func(a *Actor) {

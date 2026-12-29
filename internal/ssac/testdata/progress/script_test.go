@@ -9,7 +9,7 @@ import (
 )
 
 func TestScript(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(Publish)
 		if err != nil {
 			t.Fatal(err)
@@ -78,7 +78,7 @@ func checkWitnesses(t *testing.T, m st.Machine[st.ModelState], merged bool) {
 }
 
 func TestLabels(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for n := 1; n <= 2; n++ {
 			m, err := st.CompileCase(n, Workers)
 			if err != nil {
@@ -107,7 +107,7 @@ func TestLabels(t *testing.T) {
 }
 
 func TestChanges(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(Details)
 		if err != nil {
 			t.Fatal(err)
@@ -127,7 +127,7 @@ func TestChanges(t *testing.T) {
 }
 
 func TestRecordChanges(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, shared := range []bool{false, true} {
 			cfg := st.ModelConfig{SharedMemory: shared}
 			m, err := cfg.Compile(recordChanges)
@@ -168,7 +168,7 @@ func TestRecordChanges(t *testing.T) {
 type changeInput = struct{ Rows [2]changeRow }
 
 func TestRecordInputChanges(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.CompileCase(&changeInput{}, func(s *st.Scenario, input *changeInput) {
 			s.Go("writer", func(*st.Actor) {
 				input.Rows[0].count++

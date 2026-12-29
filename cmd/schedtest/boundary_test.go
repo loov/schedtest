@@ -36,7 +36,7 @@ func Set(s *st.Scenario) {
 }
 func TestNative(t *testing.T) { st.Test(t, Set, st.Options{}) }
 func TestSSA(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) { st.Check(t, Set, st.Options{}) })
+	st.Run(t, func(t *testing.T) { st.Check(t, Set, st.Options{}) })
 }
 `,
 		"other/other_test.go": `package other
@@ -45,7 +45,7 @@ import ("testing"; st "github.com/loov/schedtest")
 func Other(s *st.Scenario) {
 	s.Go("other", func(a *st.Actor) { a.Step("start") })
 }
-func TestSSA(t *testing.T) { st.RunTest(t, func(t *testing.T){ st.Check(t, Other, st.Options{}) }) }
+func TestSSA(t *testing.T) { st.Run(t, func(t *testing.T){ st.Check(t, Other, st.Options{}) }) }
 `,
 	})
 	fail := func(args ...string) string {
@@ -132,7 +132,7 @@ func TestRun(t *testing.T) {
 			}
 		})
 	}
-	st.RunTest(t, test)
+	st.Run(t, test)
 }
 `,
 	})

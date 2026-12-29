@@ -247,13 +247,13 @@ func timed(s *schedtest.Scenario){
   if data[0]!=calc(1){panic("changed")}
  })
 }
-func TestTimed(t *testing.T){ schedtest.RunTest(t,checkTimed) }
+func TestTimed(t *testing.T){ schedtest.Run(t,checkTimed) }
 func checkTimed(t *testing.T){
  m,err:=(schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(timed)
  if err!=nil{t.Fatal(err)}
  if _,err:=m.Explore(schedtest.Options{});err!=nil{t.Fatal(err)}
 }
-func TestProbe(t *testing.T){ schedtest.RunTest(t,checkProbe) }
+func TestProbe(t *testing.T){ schedtest.Run(t,checkProbe) }
 func checkProbe(t *testing.T){
  m,err:=schedtest.Compile(setup);if err!=nil{t.Fatal(err)}
  traces:=map[string]bool{}

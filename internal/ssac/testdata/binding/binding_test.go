@@ -34,7 +34,7 @@ func TestBinding(t *testing.T) {
 	for _, tc := range cases {
 		configs = append(configs, tc.cfg)
 	}
-	st.RunTestWithVariants(t, configs, func(t *testing.T) {
+	st.RunWithVariants(t, configs, func(t *testing.T) {
 		for _, tc := range append(cases, cases[0]) {
 			m, err := st.CompileCaseWithConfig(tc.cfg, tc.n, table)
 			if err != nil {

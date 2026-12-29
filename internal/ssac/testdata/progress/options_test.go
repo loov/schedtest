@@ -75,7 +75,7 @@ func manyNames(s *st.Scenario) {
 }
 
 func TestDynamicChoices(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		checkDynamicChoices(t)
 		st.Check(t, dynamicOptions, st.Options{Schedule: "0,0.1,0.1"})
 	})

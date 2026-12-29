@@ -21,7 +21,7 @@ func registerProbe(s *st.Scenario, try func() bool, mu *sync.Mutex) {
 }
 
 func TestCaseSetupMethod(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(func(s *st.Scenario) {
 			var state struct{ mu sync.Mutex }
 			registerProbe(s, state.mu.TryLock, &state.mu)
@@ -48,7 +48,7 @@ func registerChoice(s *st.Scenario, p *helperInput, initial int) {
 }
 
 func TestCaseSetupHelper(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, width := range []int{1, 4} {
 			p := &helperInput{Width: width}
 			m, err := st.CompileCase(p, func(s *st.Scenario, input *helperInput) {

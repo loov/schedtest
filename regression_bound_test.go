@@ -61,13 +61,13 @@ func TestNativeRegressionAudit(t *testing.T) {
 	dir := docModule(t)
 	const pkg = `package demo
 import "github.com/loov/schedtest"
-func audit(r *schedtest.Run, n *int) {
+func audit(r *schedtest.NativeRun, n *int) {
 	var f schedtest.Fragment
 	r.State = func(st *schedtest.State) { f.Append(st, func(st *schedtest.State) { st.Int(*n) }) }
 }
 func setup(s *schedtest.Scenario) {
 	n := 0
-	audit(s.Run, &n)
+	audit(s.NativeRun, &n)
 	s.Go("write", func(*schedtest.Actor) { n++ })
 }
 func plan() schedtest.Plan[int] {
@@ -77,7 +77,7 @@ func plan() schedtest.Plan[int] {
 			Offer: func(n, id int) (string, int) { return "write", 1-n },
 			Resume: func(n int, c schedtest.Choice) int { return n+1 },
 		},
-		Setup: func(r *schedtest.Run, n int, check func(int) error) {
+		Setup: func(r *schedtest.NativeRun, n int, check func(int) error) {
 			audit(r, &n)
 			r.Go(func(a *schedtest.Actor) { if a.Step("write") { n++ } })
 		},

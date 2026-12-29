@@ -8,7 +8,7 @@ import (
 )
 
 func TestNamed(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		stats := st.Check(t, external.Named, st.Options{})
 		if !stats.Complete || stats.Steps != 2 {
 			t.Fatal(stats)

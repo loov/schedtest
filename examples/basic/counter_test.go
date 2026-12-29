@@ -32,7 +32,7 @@ func TestCounter(t *testing.T) {
 		})
 		s.Invariant(func() bool { return c.n == done })
 	}
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		schedtest.Check(t, setup, schedtest.Options{})
 	})
 }

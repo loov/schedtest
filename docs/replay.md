@@ -48,7 +48,7 @@ filter to replay a saved failure. The flag checks the scheduling rules
 and supplies the steps. The `schedtest replay` and `schedtest minimize`
 commands also select the recorded test and check the failure. Both
 pass the complete record through a temporary file, including for
-short schedules and tests using `RunTest`.
+short schedules and tests using `Run`.
 
 Version 2 files identify the scheduling rules in `Scheduling`.
 
@@ -204,7 +204,7 @@ command selects packages from that argument.
 
 The CLI and plain `go test` both require test sources that build
 without generated constructors. Move checks inside
-[RunTest](compiled-overlay/boundary.md#moving-tests-to-runtest) and
+[Run](compiled-overlay/boundary.md#moving-tests-to-run) and
 [migrate saved plans](schedgen.md). No extra build tag is needed.
 
 The CLI still inserts [native gates](goroutines.md#schedule-native-calls-with-an-overlay)
@@ -301,7 +301,7 @@ of calls can differ. See
   writes a test for a package-level scenario such as
   [Restore](../examples/race/race_sched_test.go). It embeds the reduced schedule.
   For a native failure it calls `schedtest.Test` and ignores `cfg`.
-  Otherwise it declares the model settings with `RunTestWithVariants`. For a script
+  Otherwise it declares the model settings with `RunWithVariants`. For a script
   failure it writes the
   named commands, including `Expect` and `Until`. Use this method for
   scripts since a plan alone cannot replay their predicates. A progress
@@ -357,7 +357,7 @@ go tool pprof rowbuffer.cpu
 ```
 
 The CLI combines CPU samples from the host and the children started
-by `RunTest` and `RunBenchmark`. For a benchmark use
+by `Run` and `RunBenchmark`. For a benchmark use
 `schedtest profile -cpu bench.cpu -run '^$' ./examples/rowbuffer -- -bench '^BenchmarkInterruptible$'`.
 The combined profile includes setup and the work of the host.
 Time spent waiting for a build has little CPU cost in the test

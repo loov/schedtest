@@ -21,7 +21,7 @@ func Batch(s *schedtest.Scenario) {
 }
 
 func TestBatch(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m, err := schedtest.Compile(Batch)
 		if err != nil {
 			t.Fatal(err)

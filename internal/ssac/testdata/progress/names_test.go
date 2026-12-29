@@ -30,7 +30,7 @@ func names(s *st.Scenario) {
 }
 
 func TestNamedChoices(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		checkChoices(t)
 		st.Check(t, names, st.Options{Schedule: "0,0,0.1,0,0,1,1.1,1.2,2,2,2,3,3.1"})
 	})

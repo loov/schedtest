@@ -8,7 +8,7 @@ import (
 )
 
 func TestCaseRWMutex(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, input := range []int{1, 2} {
 			m, err := st.CompileCase(input, func(s *st.Scenario, n int) {
 				var mu sync.RWMutex

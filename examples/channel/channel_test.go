@@ -25,7 +25,7 @@ func TestDelivery(t *testing.T) {
 			}
 		})
 	}
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		schedtest.Check(t, setup, schedtest.Options{})
 	})
 }

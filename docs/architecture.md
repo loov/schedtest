@@ -2,7 +2,7 @@
 
 ## Choosing an entry point
 
-Use [RunTest](compiled-overlay/boundary.md) or `RunBenchmark` for a
+Use [Run](compiled-overlay/boundary.md) or `RunBenchmark` for a
 model. Put [Check](../check.go), `Compile`, `CompileCase` and
 `CompileLinear` inside the callback. Use [Test](goroutines.md) for
 real goroutines with explicit steps. Inside a compiled test, `Both`

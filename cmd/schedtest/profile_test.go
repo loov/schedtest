@@ -48,11 +48,11 @@ func busy() {
  for time.Since(start)<200*time.Millisecond {}
 }
 func TestHost(t *testing.T) {busy()}
-func TestChild(t *testing.T) {st.RunTest(t, measuredTest)}
+func TestChild(t *testing.T) {st.Run(t, measuredTest)}
 func measuredTest(t *testing.T) {busy()}
 func BenchmarkChild(b *testing.B) {st.RunBenchmark(b, measuredBenchmark)}
 func measuredBenchmark(b *testing.B) {busy()}
-func TestAbrupt(t *testing.T) {st.RunTest(t,func(t *testing.T){os.Exit(1)})}
+func TestAbrupt(t *testing.T) {st.Run(t,func(t *testing.T){os.Exit(1)})}
 `,
 	})
 	if err := run([]string{"profile", "-run=^Test(Host|Child)$", ".", "--", "-bench=^BenchmarkChild$", "-benchtime=1x", "-outputdir=" + t.TempDir()}); err != nil {

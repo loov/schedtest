@@ -7,7 +7,7 @@ import (
 )
 
 func TestSharedMaps(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			m, err := (st.ModelConfig{Mode: mode, SharedMemory: true}).Compile(Merge)
 			if err != nil {

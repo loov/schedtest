@@ -47,7 +47,7 @@ func replacedCallback(s *st.Scenario) {
 func TestUnusedVariantCallback(t *testing.T) {
 	fresh := st.ModelConfig{FreshGlobals: true}
 	used := st.ModelConfig{FreshGlobals: true, Replace: map[string]string{"variants.dropCallback": "callCallback"}}
-	st.RunTestWithVariants(t, []st.ModelConfig{fresh, used}, func(t *testing.T) {
+	st.RunWithVariants(t, []st.ModelConfig{fresh, used}, func(t *testing.T) {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			fresh.Mode, used.Mode = mode, mode
 			fresh.Check(t, ignoredSetup, st.Options{})

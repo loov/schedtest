@@ -103,7 +103,7 @@ allocates 2.76 times the bytes of the default model.
   width-correct arithmetic and checked pointer-to-array indexing.
   The R4 key includes instruction count, array length and stride.
   Old registrations cannot match. Saved plans and the default runner
-  remain available. RunTest opts into fixed storage for a selected test.
+  remain available. Run opts into fixed storage for a selected test.
   The general emitter still requires the research harness.
 
 A monolithic general emitter expanded to about 68 MB of source and
@@ -1827,7 +1827,7 @@ fixed build. The general prototype has no break-even on these inputs.
 
 Use [the timing patch](build-cost.patch) in a disposable archive of
 `f9a48f8b` with `git apply --unidiff-zero`. It instruments
-`RunTest` and the [row-buffer tests](../../examples/rowbuffer/buffer_sched_test.go).
+`Run` and the [row-buffer tests](../../examples/rowbuffer/buffer_sched_test.go).
 It also enables a fixture-specific experiment that selects roots by
 their source positions. Only use this patch with the commands below.
 Production builds still consider every setup in the package.
@@ -1975,7 +1975,7 @@ Run both surveys from the repository root.
 ```sh
 SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 25m -count=1 -v \
   -run '^TestStudy(FrameCoverage|FixedPackage|ModelConfigurations)$' .
-go test -count=1 -run '^TestRunTest(Frames|Reference|Initializers)$' .
+go test -count=1 -run '^TestRun(Frames|Reference|Initializers)$' .
 ```
 
 For a wider audit, keep the exact generated binary under a new name on
@@ -2155,7 +2155,7 @@ fit on that target.
 The [production compiler study](../../research_whole_test.go) uses
 Go 1.27.5 on linux/amd64. The corpus drivers run the original tests
 with native Go before adding model tests. They then run the interpreter
-and a guarded `RunTestWithVariants` child separately. The child traps
+and a guarded `RunWithVariants` child separately. The child traps
 legacy dispatch. Every model pass requires a complete search with
 at least one run. The [pinned inventories](go1.27.5-linux-amd64/)
 identify individual tests by package and fixture.
@@ -2191,7 +2191,7 @@ The [workflow inventory](go1.27.5-linux-amd64/workflows.json) covers
 **211 top-level tests and 62 subtests**. The declared variant study
 compares all 268 passing names in the reference and guarded model
 executables, including 206 top-level tests. The other five tests use
-the examples' own assertions in guarded `RunTest` children. These
+the examples' own assertions in guarded `Run` children. These
 checks include expected rejections and native-only behavior.
 
 The earlier prototype counted 260 results including subtests. The
@@ -2569,7 +2569,7 @@ with Audit, exhaustive and all three reduction modes with Verify.
 SCHEDTEST_STUDY_COVERAGE=cases go test -timeout 15m -count=1 -v \
   -run '^TestStudyFixedCoverage$' .
 go test -count=1 -run '^TestFixedCaseSSA$' .
-go test -count=1 -run '^Test(RunTestMutations|Fixed(Condition|RecordResults|Mutation))' .
+go test -count=1 -run '^Test(RunMutations|Fixed(Condition|RecordResults|Mutation))' .
 ```
 
 ### Do transitions allocate?

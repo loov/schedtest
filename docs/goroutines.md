@@ -78,7 +78,7 @@ Every actor waits at a step named after it before `fn` runs, so the
 scheduler decides which actor starts first. Inside `fn`, call `a.Step`
 or `a.Choose` to add more steps. An actor runs until it blocks, returns
 or offers another choice. For schedules inside unmodified methods, pass
-the same setup to [`schedtest.Check`](model.md) inside `RunTest`.
+the same setup to [`schedtest.Check`](model.md) inside `Run`.
 
 - `a.Step("read")` waits for permission to perform the read.
 - `a.Choose("write", 2)` lets the scheduler try both variants, 0 and 1.
@@ -104,7 +104,7 @@ disables automatic `GOMAXPROCS` updates for the rest of the process.
 ## Blocking calls
 
 Use [`schedtest.Search(t, setup, opts)`](../example_test.go) for direct control over each run.
-Register actors and set callbacks in `func(r *schedtest.Run)`. A Scenario
+Register actors and set callbacks in `func(r *schedtest.NativeRun)`. A Scenario
 exits cancelled actors at their scheduling points and runs their defers.
 With `r.Go`, return when `Step` returns false or `Choose` returns `-1`.
 
@@ -117,7 +117,7 @@ when actors can pause while holding a lock.
 For operations that block durably, set `r.Stop` to release them on every exit,
 including a failure or a pruned path. The scheduler releases actors
 waiting at Step or Choose. An actor or goroutine still blocked after
-that fails the path with an error that asks for Run.Stop.
+that fails the path with an error that asks for NativeRun.Stop.
 
 If no actor can run and some remain unfinished, the search reports a
 deadlock. Set `r.Blocked` to check an expected wait. To detect missed
@@ -198,7 +198,7 @@ func add(a *schedtest.Actor, q *Queue, n int) {
 
 func TestAdd(t *testing.T) {
 	var seen [2]bool
-	schedtest.Search(t, func(r *schedtest.Run) {
+	schedtest.Search(t, func(r *schedtest.NativeRun) {
 		var q Queue
 		r.State = schedtest.Locked(&q.mu, func(s *schedtest.State) {
 			s.Add("queue", &q, "mu")
@@ -308,7 +308,7 @@ when an actor uses it through an interface of this package.
 Setup and checks outside the actors can call the methods in any way. The
 command also rejects directives in external `package x_test` files.
 
-With `Run.State`, a call records its location, scalar arguments and visible
+With `NativeRun.State`, a call records its location, scalar arguments and visible
 scalar locals declared inside the actor. Scalars here are integers,
 booleans and strings. Include any other values that affect the future in
 your snapshot, including captures, receiver identity and mutable callback

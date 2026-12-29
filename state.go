@@ -23,7 +23,7 @@ func Locked(mu sync.Locker, encode func(*State)) func(*State) {
 }
 
 // State collects the values that identify a goroutine snapshot. Use it only
-// in Run.State. Omitting a value that affects later steps can hide
+// in NativeRun.State. Omitting a value that affects later steps can hide
 // failures. By default the search compares 64-bit fingerprints. Exact
 // compares the encoded bytes.
 type State struct {
@@ -64,11 +64,11 @@ func (s *State) gateID(o offer) uint64 {
 }
 
 // hash identifies the current native state using the run's encoder.
-func (r *Run) hash() uint64 { return r.hashWith(r.State) }
+func (r *NativeRun) hash() uint64 { return r.hashWith(r.State) }
 
 // hashWith combines the supplied encoding with actor readiness, tracked frames
 // and synchronization state.
-func (r *Run) hashWith(encode func(*State)) uint64 {
+func (r *NativeRun) hashWith(encode func(*State)) uint64 {
 	if r.scratch == nil {
 		r.scratch = new(State)
 	}

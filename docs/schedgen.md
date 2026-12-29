@@ -7,7 +7,7 @@ still supports `//schedtest:native`.
 
 ## Test existing methods
 
-Use [RunTest](compiled-overlay/boundary.md) once in a top-level test.
+Use [Run](compiled-overlay/boundary.md) once in a top-level test.
 Run the test with `go test`. For benchmarks use `RunBenchmark` and keep
 the timed loop inside the callback. A direct model call in an ordinary
 executable or an uncompiled test cannot discover its compiled graph.
@@ -22,7 +22,7 @@ saved states. See the [histogram](../examples/indexed/indexed_test.go)
 and [counter](../examples/race/race_test.go).
 
 Declare source edits, replacements, initializers, pool factories and
-other source choices with [RunTestWithVariants](compiled-overlay/boundary.md#declaring-source-variants).
+other source choices with [RunWithVariants](compiled-overlay/boundary.md#declaring-source-variants).
 Select a declared config inside the callback. For a package of model
 tests, use a [separate test file](../internal/modeltest/boundary_test.go)
 with the build constraint `//go:build !schedtest_ssa` and import

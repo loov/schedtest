@@ -52,7 +52,7 @@ func stageNative(pkg gosource.Package, dir string, replace map[string]string) (e
 		// Old commands replaced plans in the default file. Running that
 		// file unchanged can test a different version of the scenario.
 		if generatedFile(src) && !helpersOnly(src) {
-			return fmt.Errorf("%s:1: saved schedgen plan may be stale; migrate to RunTest or remove the generated file", name)
+			return fmt.Errorf("%s:1: saved schedgen plan may be stale; migrate to Run or remove the generated file", name)
 		}
 		if i >= len(pkg.GoFiles)+len(pkg.TestGoFiles) {
 			if err := checkExternalDirectives(name, src); err != nil {

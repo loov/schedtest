@@ -7,7 +7,7 @@ import (
 )
 
 func TestCaseArguments(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, tc := range []struct {
 			setup func(*st.Scenario)
 			runs  int

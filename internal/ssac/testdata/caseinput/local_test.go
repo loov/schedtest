@@ -60,7 +60,7 @@ func localRequest[T any](t *testing.T, cfg st.ModelConfig, x T, setup func(*st.S
 }
 
 func TestModelLocal(t *testing.T) { testLocal(t) }
-func TestLocal(t *testing.T)      { st.RunTest(t, testLocal) }
+func TestLocal(t *testing.T)      { st.Run(t, testLocal) }
 
 // Neither the nested local name nor the large row table fits the
 // fixed layout. The managed frame must still copy the whole input.
@@ -89,7 +89,7 @@ func frameCases(t *testing.T, cfg st.ModelConfig) {
 }
 
 func TestLocalRejections(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		type inputTypeSSA struct{ N int }
 		_, err := st.CompileCase(nil, func(s *st.Scenario, x *inputTypeSSA) {
 			s.Go("one", func(*st.Actor) { x.N++ })

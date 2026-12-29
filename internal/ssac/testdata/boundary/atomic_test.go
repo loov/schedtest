@@ -8,7 +8,7 @@ import (
 )
 
 func TestCaseAtomic(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, start := range []int32{0, -1, 2147483647} {
 			m, err := st.CompileCase(start, func(s *st.Scenario, n int32) {
 				var x atomic.Int32

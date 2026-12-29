@@ -54,7 +54,7 @@ func TestReplayCompiledPanicType(t *testing.T) {
 	const source = `package typed
 import ("testing"; st "github.com/loov/schedtest")
 func TestBoom(t *testing.T) {
- st.RunTest(t, check)
+ st.Run(t, check)
 }
 func check(t *testing.T) {
  st.Check(t, func(s *st.Scenario) {

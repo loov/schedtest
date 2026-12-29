@@ -74,7 +74,7 @@ func notify[T ~bool](c *sync.Cond, enabled T) {
 
 func TestModelReadOnly(t *testing.T) { checkReadOnly(t) }
 
-func TestReadOnly(t *testing.T) { st.RunTest(t, checkReadOnly) }
+func TestReadOnly(t *testing.T) { st.Run(t, checkReadOnly) }
 
 func checkReadOnly(t *testing.T) {
 	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {

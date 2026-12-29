@@ -74,7 +74,7 @@ func nativeReference(t *testing.T, setup func(*schedtest.Scenario), want string)
 // TestCompiledAgreement compares native Go with SSA in a package that
 // contains no generated plan, register blocks or interpreter entry point.
 func TestCompiledAgreement(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, tc := range []struct {
 			setup func(*schedtest.Scenario)
 			want  string

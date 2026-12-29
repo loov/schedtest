@@ -22,7 +22,7 @@ If all three are true, check [whether the search finished](#the-search-stops-ear
 A bug that needs a third caller also needs a test with three actors.
 
 If compilation reports a missing boundary, move the model call into
-`RunTest` or `RunBenchmark`. [Migrate any old plan files](schedgen.md).
+`Run` or `RunBenchmark`. [Migrate any old plan files](schedgen.md).
 
 ## The actors never switch where I expect
 

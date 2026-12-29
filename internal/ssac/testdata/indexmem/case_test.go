@@ -9,7 +9,7 @@ import (
 )
 
 func TestSharedCases(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			cfg := st.ModelConfig{SharedMemory: true, Mode: mode}
 			for _, n := range []int{2, 3, 1} {
@@ -49,7 +49,7 @@ func TestSharedCases(t *testing.T) {
 }
 
 func TestSharedPointers(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		cfg := st.ModelConfig{SharedMemory: true, Mode: st.ModelCompare}
 		for _, n := range []int{2, 3, 1} {
 			input := Input{N: n, Limit: 4}

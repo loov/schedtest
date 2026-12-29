@@ -67,7 +67,7 @@ func writers[S comparable](t *testing.T, m st.Machine[S], first int) S {
 
 func TestTransferGraph(t *testing.T) {
 	configs := []st.ModelConfig{{}, {MaxInstructions: 10000}, observeTransfer(t)}
-	st.RunTestWithVariants(t, configs, func(t *testing.T) { checkTransferGraph(t, configs) })
+	st.RunWithVariants(t, configs, func(t *testing.T) { checkTransferGraph(t, configs) })
 }
 func checkTransferGraph(t *testing.T, configs []st.ModelConfig) {
 	p := newTransfer().Machine

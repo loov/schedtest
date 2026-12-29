@@ -15,7 +15,7 @@ type Timer struct {
 // AfterFunc registers a timer during setup. The scheduler offers the
 // nearest deadline as a clock advance, alongside other choices. Once
 // due, the callback is a ready actor and can use controlled locks.
-func (r *Run) AfterFunc(name string, d time.Duration, fn func(*Actor)) *Timer {
+func (r *NativeRun) AfterFunc(name string, d time.Duration, fn func(*Actor)) *Timer {
 	r.requireSetup("AfterFunc")
 	t := &Timer{deadline: time.Now().Add(d)}
 	actor := r.Go(func(a *Actor) {

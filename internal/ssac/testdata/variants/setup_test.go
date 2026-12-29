@@ -59,7 +59,7 @@ func TestVariants(t *testing.T) {
 	combined := first
 	combined.Replace = replace(three).Replace
 	configs := []st.ModelConfig{first, second, replace(three), replace(four), combined}
-	st.RunTestWithVariants(t, configs, func(t *testing.T) {
+	st.RunWithVariants(t, configs, func(t *testing.T) {
 		checkHost(t, 2)
 		for i, want := range []int{strconv.IntSize/32 + 3, strconv.IntSize/32 + 7, 3, 4, 3} {
 			t.Run(strconv.Itoa(i), func(t *testing.T) {
@@ -96,7 +96,7 @@ func TestReplacements(t *testing.T) {
 	shared := replace(four)
 	shared.SharedMemory = true
 	rescue := st.ModelConfig{Replace: map[string]string{"variants.unsupported": st.Replacement(three)}}
-	st.RunTestWithVariants(t, []st.ModelConfig{shared, rescue}, func(t *testing.T) {
+	st.RunWithVariants(t, []st.ModelConfig{shared, rescue}, func(t *testing.T) {
 		checkHost(t, 2)
 		if _, err := replace(four).Compile(setup); err == nil {
 			t.Fatal("undeclared ordinary variant")
@@ -121,7 +121,7 @@ func TestReplacements(t *testing.T) {
 }
 
 func TestOrdinary(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		checkHost(t, 2)
 		if _, err := replace(three).Compile(setup); err == nil {
 			t.Fatal("leaked variant")
@@ -151,7 +151,7 @@ func moved(s *st.Scenario){
 	}
 	shift := bytes.Replace(original, []byte("func literal()"), []byte("func other(){}\n\nfunc literal()"), 1)
 	shifted := st.ModelConfig{Overlay: map[string][]byte{"moved.go": shift}, Replace: replace(four).Replace}
-	st.RunTestWithVariants(t, []st.ModelConfig{cfg, shifted}, func(t *testing.T) {
+	st.RunWithVariants(t, []st.ModelConfig{cfg, shifted}, func(t *testing.T) {
 		if got := shifted.Check(t, literal(), st.Options{}); got.Runs != 4 {
 			t.Fatal(got)
 		}
@@ -204,7 +204,7 @@ func interfaceOnly(s *st.Scenario) {
 func TestMethods(t *testing.T) {
 	one := st.ModelConfig{Replace: map[string]string{"variants.reader.Read": st.Replacement(shifted)}}
 	two := st.ModelConfig{Replace: map[string]string{"variants.reader.Read": st.Replacement(shifted), "variants.shifted": st.Replacement(shiftedAgain)}}
-	st.RunTestWithVariants(t, []st.ModelConfig{one, two}, func(t *testing.T) {
+	st.RunWithVariants(t, []st.ModelConfig{one, two}, func(t *testing.T) {
 		if got := two.Check(t, methods, st.Options{}); got.Runs != 2 {
 			t.Fatal(got)
 		}
@@ -233,7 +233,7 @@ func TestEditedLiteral(t *testing.T) {
 	for _, data := range [][]byte{edited, moved, changed} {
 		configs = append(configs, st.ModelConfig{Overlay: map[string][]byte{"checked.go": data}})
 	}
-	st.RunTestWithVariants(t, configs, func(t *testing.T) {
+	st.RunWithVariants(t, configs, func(t *testing.T) {
 		for _, cfg := range configs[:2] {
 			m, err := cfg.Compile(checkedLiteral())
 			if err != nil {
@@ -261,7 +261,7 @@ func TestMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.RunTestWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
+	st.RunWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
 		checkHost(t, 2)
 		result, err := edit.Run(func(changed st.ModelConfig) (st.Stats, error) {
 			m, err := changed.Compile(setup)

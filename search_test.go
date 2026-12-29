@@ -15,7 +15,7 @@ import (
 func TestInterleavings(t *testing.T) {
 	var paths []string
 	var stops int
-	stats := Search(t, func(r *Run) {
+	stats := Search(t, func(r *NativeRun) {
 		path := ""
 		r.Go(func(a *Actor) {
 			switch a.Choose("write", 2) {
@@ -53,7 +53,7 @@ func TestPruning(t *testing.T) {
 	// Replaying it must still reach the second alternative of step two.
 	var paths [][]Choice
 	var exited int
-	stats := Search(t, func(r *Run) {
+	stats := Search(t, func(r *NativeRun) {
 		var n int
 		r.Go(func(a *Actor) {
 			defer func() { exited++ }()
@@ -75,7 +75,7 @@ func TestPruning(t *testing.T) {
 // TestLimits distinguishes a truncated search from one that finishes exactly
 // at the run limit.
 func TestLimits(t *testing.T) {
-	setup := func(r *Run) {
+	setup := func(r *NativeRun) {
 		r.Go(func(a *Actor) { a.Choose("flip", 2) })
 	}
 	for _, limit := range []int{1, 2} {
@@ -90,7 +90,7 @@ func TestLimits(t *testing.T) {
 // it first.
 func TestFakeTime(t *testing.T) {
 	var paths [][]Choice
-	Search(t, func(r *Run) {
+	Search(t, func(r *NativeRun) {
 		var fired atomic.Bool
 		timer := time.AfterFunc(time.Hour, func() { fired.Store(true) })
 		r.Delay = func() time.Duration {
@@ -115,7 +115,7 @@ func TestFakeTime(t *testing.T) {
 // cleanup.
 func TestAllowedWait(t *testing.T) {
 	var blocked, exited bool
-	Search(t, func(r *Run) {
+	Search(t, func(r *NativeRun) {
 		done := make(chan struct{})
 		r.Go(func(a *Actor) {
 			if a.Step("wait") {
@@ -136,9 +136,9 @@ func TestAllowedWait(t *testing.T) {
 func TestFailures(t *testing.T) {
 	for _, tc := range []struct {
 		want  string
-		setup func(*Run)
+		setup func(*NativeRun)
 	}{
-		{"path 2: bad write\nsteps: 0:write/1", func(r *Run) {
+		{"path 2: bad write\nsteps: 0:write/1", func(r *NativeRun) {
 			var value int
 			r.Go(func(a *Actor) { value = a.Choose("write", 2) })
 			r.Check = func() error {
@@ -148,13 +148,13 @@ func TestFailures(t *testing.T) {
 				return nil
 			}
 		}},
-		{"longer than 3 steps", func(r *Run) {
+		{"longer than 3 steps", func(r *NativeRun) {
 			r.Go(func(a *Actor) {
 				for a.Step("again") {
 				}
 			})
 		}},
-		{`deadlock: actor 0 is blocked in a native wait after "wait"`, func(r *Run) {
+		{`deadlock: actor 0 is blocked in a native wait after "wait"`, func(r *NativeRun) {
 			stop := make(chan struct{})
 			r.Go(func(a *Actor) {
 				if a.Step("wait") {
@@ -163,7 +163,7 @@ func TestFailures(t *testing.T) {
 			})
 			r.Stop = func() { close(stop) }
 		}},
-		{`deadlock: actor 0 is blocked at "reacquire c"`, func(r *Run) {
+		{`deadlock: actor 0 is blocked at "reacquire c"`, func(r *NativeRun) {
 			m := r.NewMutex("m")
 			c := m.NewCond("c")
 			r.Go(func(a *Actor) {
@@ -171,7 +171,7 @@ func TestFailures(t *testing.T) {
 				c.Wait(a)
 			})
 		}},
-		{"lost wakeup", func(r *Run) {
+		{"lost wakeup", func(r *NativeRun) {
 			wake := make(chan struct{}, 1)
 			r.Go(func(a *Actor) {
 				if a.Step("wait") {
@@ -182,7 +182,7 @@ func TestFailures(t *testing.T) {
 			r.State = func(*State) {}
 			r.Stop = func() { close(wake) }
 		}},
-		{"livelock", func(r *Run) {
+		{"livelock", func(r *NativeRun) {
 			r.Delay = func() time.Duration { return time.Second }
 			r.State = func(*State) {}
 		}},
@@ -200,7 +200,7 @@ func TestFailures(t *testing.T) {
 // sleeping.
 func TestSleepingActor(t *testing.T) {
 	awake := 0
-	stats := Search(t, func(r *Run) {
+	stats := Search(t, func(r *NativeRun) {
 		var sleeping atomic.Bool
 		r.Go(func(a *Actor) {
 			if a.Step("start") {
@@ -228,7 +228,7 @@ func TestSleepingActor(t *testing.T) {
 // TestTimerCycleAfterActor detects a repeating timer after the actor that
 // armed it has exited.
 func TestTimerCycleAfterActor(t *testing.T) {
-	_, err := search(t, func(r *Run) {
+	_, err := search(t, func(r *NativeRun) {
 		armed := false
 		r.Go(func(a *Actor) {
 			if a.Step("start") {
@@ -252,7 +252,7 @@ func TestTimerCycleAfterActor(t *testing.T) {
 // state even when the choices still match.
 func TestDivergentStateWithIdenticalOffers(t *testing.T) {
 	n := 0
-	_, err := search(t, func(r *Run) {
+	_, err := search(t, func(r *NativeRun) {
 		n++
 		r.Go(func(a *Actor) {
 			if a.Step("start") {
@@ -270,7 +270,7 @@ func TestDivergentStateWithIdenticalOffers(t *testing.T) {
 // TestProbeOnce checks that a blocked run invokes the wakeup probe once.
 func TestProbeOnce(t *testing.T) {
 	probes := 0
-	Search(t, func(r *Run) {
+	Search(t, func(r *NativeRun) {
 		stop := make(chan struct{})
 		r.Go(func(a *Actor) {
 			if a.Step("wait") {
@@ -291,7 +291,7 @@ func TestProbeOnce(t *testing.T) {
 // choice.
 func TestWideChoice(t *testing.T) {
 	var got []int
-	Search(t, func(r *Run) {
+	Search(t, func(r *NativeRun) {
 		r.Go(func(a *Actor) { got = append(got, a.Choose("wide", 1<<30)) })
 	}, Options{MaxRuns: 2})
 	if fmt.Sprint(got) != "[0 1]" {
@@ -302,7 +302,7 @@ func TestWideChoice(t *testing.T) {
 // TestPanicIncludesSchedule checks that a panic report identifies the variant
 // that triggered it.
 func TestPanicIncludesSchedule(t *testing.T) {
-	_, err := search(t, func(r *Run) {
+	_, err := search(t, func(r *NativeRun) {
 		r.Go(func(a *Actor) {
 			if a.Choose("pick", 2) == 1 {
 				panic("boom")
@@ -317,7 +317,7 @@ func TestPanicIncludesSchedule(t *testing.T) {
 // TestSetupPanic checks that setup panics are reported and cleanup runs once.
 func TestSetupPanic(t *testing.T) {
 	stopped := 0
-	_, err := search(t, func(r *Run) {
+	_, err := search(t, func(r *NativeRun) {
 		r.Stop = func() { stopped++ }
 		panic("setup failed")
 	}, Options{})
@@ -331,7 +331,7 @@ func TestSetupPanic(t *testing.T) {
 func TestWakeState(t *testing.T) {
 	for _, progress := range []bool{false, true} {
 		var profile Profile
-		st, err := search(t, func(r *Run) {
+		st, err := search(t, func(r *NativeRun) {
 			var scratch, value int
 			r.Go(func(a *Actor) { a.Step("probe") })
 			r.State = func(s *State) { s.Int(scratch); s.Int(value) }
@@ -375,7 +375,7 @@ func TestEqualLabelsAtDifferentSites(t *testing.T) {
 				s.State = func(st *State) { st.Add("done", done) }
 			}, Options{})
 		} else {
-			_, err = search(t, func(r *Run) {
+			_, err = search(t, func(r *NativeRun) {
 				done := false
 				r.Go(func(a *Actor) {
 					a.Step("tick")
@@ -400,11 +400,11 @@ func TestEqualLabelsAtDifferentSites(t *testing.T) {
 }
 
 // TestBlockedWithoutStop checks that a goroutine left blocked at the end of
-// a passing path produces a schedtest error naming Run.Stop instead of a
+// a passing path produces a schedtest error naming NativeRun.Stop instead of a
 // synctest panic.
 func TestBlockedWithoutStop(t *testing.T) {
 	for _, helper := range []bool{false, true} {
-		_, err := search(t, func(r *Run) {
+		_, err := search(t, func(r *NativeRun) {
 			never := make(chan struct{})
 			r.Go(func(a *Actor) {
 				if !a.Step("wait") {
@@ -418,7 +418,7 @@ func TestBlockedWithoutStop(t *testing.T) {
 			})
 			r.Blocked = func() error { return nil }
 		}, Options{})
-		if err == nil || !strings.Contains(err.Error(), "Run.Stop") || !strings.Contains(err.Error(), "0:wait") ||
+		if err == nil || !strings.Contains(err.Error(), "NativeRun.Stop") || !strings.Contains(err.Error(), "0:wait") ||
 			!helper && !strings.Contains(err.Error(), `native wait after "wait"`) {
 			t.Fatalf("helper=%t: %v", helper, err)
 		}
@@ -429,7 +429,7 @@ func TestBlockedWithoutStop(t *testing.T) {
 // at its next step instead of spinning during teardown.
 func TestStepAfterStop(t *testing.T) {
 	exited := false
-	_, err := search(t, func(r *Run) {
+	_, err := search(t, func(r *NativeRun) {
 		r.Go(func(a *Actor) {
 			defer func() { exited = true }()
 			for {
@@ -452,7 +452,7 @@ func TestNativeRejectsMachineOptions(t *testing.T) {
 		"auto":     {Auto: true},
 		"expected": {ExpectedStates: -1},
 	} {
-		_, err := search(t, func(r *Run) {
+		_, err := search(t, func(r *NativeRun) {
 			r.Go(func(a *Actor) { a.Step("step") })
 		}, opts)
 		if err == nil {
@@ -465,7 +465,7 @@ func TestNativeRejectsMachineOptions(t *testing.T) {
 // its choices again. Otherwise the third path would try x/1 twice.
 func TestCoverageCountsNewSteps(t *testing.T) {
 	var paths []string
-	Search(t, func(r *Run) {
+	Search(t, func(r *NativeRun) {
 		r.Go(func(a *Actor) {
 			a.Choose("x", 2)
 			a.Choose("x", 2)
@@ -481,7 +481,7 @@ func TestCoverageCountsNewSteps(t *testing.T) {
 func TestBoundedStates(t *testing.T) {
 	bound := 5
 	for _, opts := range []Options{{}, {PreemptionBound: &bound}} {
-		stats := Search(t, func(r *Run) {
+		stats := Search(t, func(r *NativeRun) {
 			for range 2 {
 				r.Go(func(a *Actor) { a.Step("step") })
 			}
@@ -494,7 +494,7 @@ func TestBoundedStates(t *testing.T) {
 }
 
 func TestAwaitNil(t *testing.T) {
-	_, err := search(t, func(r *Run) {
+	_, err := search(t, func(r *NativeRun) {
 		r.Go(func(a *Actor) { a.Await("wait", nil) })
 	}, Options{})
 	if p, ok := find[*panicFailure](err); !ok || !p.misuse {
@@ -546,7 +546,7 @@ func TestNativeProgressStates(t *testing.T) {
 // to the initial state, before pruning has ever seen that state.
 func TestLongTimerCycle(t *testing.T) {
 	const period = 257
-	st, err := search(t, func(r *Run) {
+	st, err := search(t, func(r *NativeRun) {
 		var n int
 		r.Delay = func() time.Duration { return time.Second }
 		r.Before = func(Choice) { n = (n + 1) % period }
@@ -559,7 +559,7 @@ func TestLongTimerCycle(t *testing.T) {
 
 func TestIdleProgress(t *testing.T) {
 	for _, held := range []bool{false, true} {
-		_, err := search(t, func(r *Run) {
+		_, err := search(t, func(r *NativeRun) {
 			r.Delay = func() time.Duration { return time.Second }
 			r.State = func(s *State) { s.Int(1) }
 			r.progress = func() bool { return held }
@@ -572,7 +572,7 @@ func TestIdleProgress(t *testing.T) {
 }
 func TestIterativeNativeValidation(t *testing.T) {
 	for _, limit := range []time.Duration{time.Nanosecond, time.Second} {
-		_, err := search(t, func(*Run) {}, Options{Auto: true, Iterative: true, PreemptionBound: new(int), TimeLimit: limit})
+		_, err := search(t, func(*NativeRun) {}, Options{Auto: true, Iterative: true, PreemptionBound: new(int), TimeLimit: limit})
 		if err == nil || !strings.Contains(err.Error(), "Auto") {
 			t.Errorf("%s: %v", limit, err)
 		}
@@ -595,9 +595,9 @@ func TestAwaitReady(t *testing.T) {
 					a.Fatal("selected")
 				}
 				if !reverse {
-					s.Run.Go(wait)
+					s.NativeRun.Go(wait)
 				}
-				other = s.Run.Go(func(a *Actor) {
+				other = s.NativeRun.Go(func(a *Actor) {
 					if polled {
 						a.Await("once", func() int { return 1 })
 					} else {
@@ -605,7 +605,7 @@ func TestAwaitReady(t *testing.T) {
 					}
 				})
 				if reverse {
-					s.Run.Go(wait)
+					s.NativeRun.Go(wait)
 				}
 			}, Options{})
 			if !has[Violation](err) {
@@ -616,7 +616,7 @@ func TestAwaitReady(t *testing.T) {
 }
 
 func TestAwaitReadyCycle(t *testing.T) {
-	_, err := search(t, func(r *Run) {
+	_, err := search(t, func(r *NativeRun) {
 		var actors [2]*Actor
 		for i := range actors {
 			actors[i] = r.Go(func(a *Actor) {
@@ -639,7 +639,7 @@ func TestInitialReadiness(t *testing.T) {
 		for _, ready := range []bool{false, true} {
 			_, err := Explore(t, func(s *Scenario) {
 				done := false
-				a := s.Run.Go(func(a *Actor) { done = a.Step("once") })
+				a := s.NativeRun.Go(func(a *Actor) { done = a.Step("once") })
 				if state {
 					s.State = func(st *State) { st.Bool(done) }
 				}
@@ -660,7 +660,7 @@ func TestFatalBeforeBlockedDefer(t *testing.T) {
 		func(a *Actor) { a.Fatalf("%s", "original") },
 		nil,
 	} {
-		_, err := search(t, func(r *Run) {
+		_, err := search(t, func(r *NativeRun) {
 			cleanup := make(chan struct{})
 			r.Stop = func() { close(cleanup) }
 			r.Go(func(a *Actor) {
@@ -694,7 +694,7 @@ func requireMultipleRuns(t *testing.T, err error) {
 
 func TestDivergentChoices(t *testing.T) {
 	run := 0
-	_, err := search(t, func(r *Run) {
+	_, err := search(t, func(r *NativeRun) {
 		run++
 		r.Go(func(a *Actor) { a.Choose(fmt.Sprint(run), 2) })
 	}, Options{})

@@ -8,7 +8,7 @@ import (
 )
 
 func TestModelPipeShared(t *testing.T) { checkPipeShared(t) }
-func TestPipeShared(t *testing.T)      { st.RunTest(t, checkPipeShared) }
+func TestPipeShared(t *testing.T)      { st.Run(t, checkPipeShared) }
 
 func checkPipeShared(t *testing.T) {
 	for _, setup := range []func(*st.Scenario, *input){Pipe, Drain} {
@@ -27,7 +27,7 @@ func checkPipeShared(t *testing.T) {
 }
 
 func TestChannelSize(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, n := range []int{-1, 65} {
 			if _, err := st.CompileCase(&input{Count: n}, Pipe); err == nil || !strings.Contains(err.Error(), "channel.go:") {
 				t.Fatal(n, err)
@@ -51,7 +51,7 @@ func TestChannelSize(t *testing.T) {
 }
 
 func TestPrefillSize(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, n := range []int{0, 2, 1, 64, 3} {
 			m, err := st.CompileCase(&input{Count: n}, Prefilled)
 			if n < 2 {
@@ -71,7 +71,7 @@ func TestPrefillSize(t *testing.T) {
 }
 
 func TestChannelAlias(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, shared := range []bool{false, true} {
 			for _, n := range []int{0, 1, 64} {
 				m, err := st.CompileCaseWithConfig(st.ModelConfig{SharedMemory: shared}, n, ChannelAlias)

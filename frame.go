@@ -19,7 +19,7 @@ func (s *State) String(x string) { s.str(x) }
 
 // Track adds private locals to the state key. Call it once before the first
 // step. Only the actor may change these values, and only between steps.
-// Include any data that can change while the actor waits in Run.State.
+// Include any data that can change while the actor waits in NativeRun.State.
 // The entry step of a scenario actor or timer callback does not count.
 func (a *Actor) Track(f Encoder) {
 	if f == nil || a.frame != nil {

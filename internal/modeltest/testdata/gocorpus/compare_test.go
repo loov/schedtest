@@ -27,7 +27,7 @@ func compareProgram(t *testing.T, optional bool, setup func(*schedtest.Scenario)
 			runProgram(t, optional, setup, reuse)
 		}
 	}
-	schedtest.RunTestWithVariants(t, []schedtest.ModelConfig{cfg}, run)
+	schedtest.RunWithVariants(t, []schedtest.ModelConfig{cfg}, run)
 }
 
 func runProgram(t *testing.T, optional bool, setup func(*schedtest.Scenario), cfg schedtest.ModelConfig) {

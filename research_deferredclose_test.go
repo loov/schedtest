@@ -22,7 +22,7 @@ func TestFixedDeferredCloseSSA(t *testing.T) {
 	t.Run("DeferredPanic", func(t *testing.T) {
 		compareFixedStudy(t, dir, "closepanic", fixedWithModel(t, pkg.Func("DeferredPanic")))
 	})
-	t.Run("RunTest", func(t *testing.T) {
+	t.Run("Run", func(t *testing.T) {
 		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^(TestCaseDeferredClose|TestDeferredCloseShared)$", ".")
 	})
 	const model = "internal/modeltest"

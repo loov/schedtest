@@ -458,7 +458,7 @@ func checkReadmeFailure(t *testing.T, dir, pkg, out string) {
 	if m == nil {
 		t.Fatalf("no replay flag in the output:\n%s", out)
 	}
-	// Quote the failure containing the replay. RunTest prints the
+	// Quote the failure containing the replay. Run prints the
 	// child's report inside the host failure, after the build or cache log.
 	var log []string
 	var indent string

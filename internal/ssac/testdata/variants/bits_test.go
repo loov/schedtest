@@ -49,7 +49,7 @@ func divide(s *st.Scenario) {
 }
 
 func TestWords(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, shared := range []bool{false, true} {
 			cfg := st.ModelConfig{Mode: st.ModelCompare, SharedMemory: shared}
 			got := cfg.Check(t, wordOps, st.Options{})

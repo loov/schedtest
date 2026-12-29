@@ -30,7 +30,7 @@ func checkReferenceModes(t *testing.T) {
 }
 
 func TestCompiledReference(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		checkReferenceModes(t)
 		// Switching modes at the same registration must keep the
 		// optimized view's stable IDs.

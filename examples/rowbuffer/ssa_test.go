@@ -17,7 +17,7 @@ func transferSSA(s *schedtest.Scenario) {
 // Asking for storage or a checkpoint keeps the search on public state
 // IDs. It must visit the same graph as the direct typed search.
 func TestTransferCheckpoint(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m, err := schedtest.Compile(transferSSA)
 		if err != nil {
 			t.Fatal(err)
@@ -111,7 +111,7 @@ func firstTransfer(b *testing.B, fixed bool) {
 // Compare both groups with the managed model at every reachable state.
 // The two sorts may choose different representatives of the same orbit.
 func TestTransferSymmetry(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		fixed, err := schedtest.Compile(transferSSA)
 		if err != nil {
 			t.Fatal(err)

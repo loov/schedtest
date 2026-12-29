@@ -2,7 +2,7 @@ package schedtest
 
 import "testing"
 
-// Check explores a named or inline scenario inside RunTest or RunBenchmark.
+// Check explores a named or inline scenario inside Run or RunBenchmark.
 // Unsupported operations fail the test during compilation.
 func Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
@@ -13,7 +13,7 @@ func Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 }
 
 // Check runs setup using cfg.
-// Inside RunTest or RunBenchmark it uses the compiled scenario.
+// Inside Run or RunBenchmark it uses the compiled scenario.
 func (cfg ModelConfig) Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
 	m, err := cfg.Compile(setup)

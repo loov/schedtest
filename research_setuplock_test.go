@@ -70,7 +70,7 @@ func TestFixedReaderOwnerSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/readerowner"
 	pkg := loadTestPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
-	t.Run("RunTest", func(t *testing.T) {
+	t.Run("Run", func(t *testing.T) {
 		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCaseReaderOwner$", ".")
 	})
 	for _, tc := range []struct {

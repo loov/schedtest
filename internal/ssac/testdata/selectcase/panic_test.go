@@ -9,7 +9,7 @@ import (
 )
 
 func TestPanicHelpers(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, n := range []int{0, 2} {
 			m, err := st.CompileCase(n, func(s *st.Scenario, n int) {
 				s.Go("run", func(a *st.Actor) {

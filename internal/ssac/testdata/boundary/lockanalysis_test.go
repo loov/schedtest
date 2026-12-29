@@ -8,7 +8,7 @@ import (
 )
 
 func TestCaseTryLockAnalysis(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(func(s *st.Scenario) {
 			var mu sync.RWMutex
 			for i := range 1 {

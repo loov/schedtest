@@ -24,7 +24,7 @@ func TestLayout(t *testing.T) {
 		}
 		configs = append(configs, st.ModelConfig{Overlay: map[string][]byte{"input.go": data}})
 	}
-	st.RunTestWithVariants(t, configs, func(t *testing.T) {
+	st.RunWithVariants(t, configs, func(t *testing.T) {
 		var x pair
 		x.A[0], x.B[0] = 2, 4
 		for i, cfg := range configs {
@@ -77,7 +77,7 @@ func TestNestedLayout(t *testing.T) {
 		data = strings.ReplaceAll(data, "x.Choice.Count", "x.Choice.Count+1")
 		configs = append(configs, st.ModelConfig{Overlay: map[string][]byte{"nested.go": []byte(data)}})
 	}
-	st.RunTestWithVariants(t, configs, func(t *testing.T) {
+	st.RunWithVariants(t, configs, func(t *testing.T) {
 		var x nested
 		x.Coords[0].X, x.Local.Y, x.Choice.Count = 1, 2, 3
 		step := func(n, x int) (int, int) { return n, x }

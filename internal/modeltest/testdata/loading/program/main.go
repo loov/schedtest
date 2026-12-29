@@ -16,7 +16,7 @@ func main() {
 		log.Fatal("unexpected build or initializer")
 	}
 	_, err := schedtest.Compile(func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) {}) })
-	if err == nil || !strings.Contains(err.Error(), "RunTest") {
+	if err == nil || !strings.Contains(err.Error(), "Run") {
 		log.Fatal("missing boundary error: ", err)
 	}
 }

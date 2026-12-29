@@ -50,7 +50,7 @@ func TestNativeWaitPrefix(t *testing.T) {
 func testNativeResult(t *testing.T, opts schedtest.Options) {
 	t.Helper()
 	completed := 0
-	stats := schedtest.Search(t, func(r *schedtest.Run) {
+	stats := schedtest.Search(t, func(r *schedtest.NativeRun) {
 		result := NewResult()
 		r.Stop = func() {
 			// A replay prefix can end with Wait blocked. Record the
@@ -78,7 +78,7 @@ func testNativeResult(t *testing.T, opts schedtest.Options) {
 
 // TestBothOrders runs the original methods with Set before and after Wait parks.
 func TestBothOrders(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m, err := schedtest.Compile(Ready)
 		if err != nil {
 			t.Fatal(err)
@@ -90,7 +90,7 @@ func TestBothOrders(t *testing.T) {
 }
 
 func TestLoneWaiter(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m, err := schedtest.Compile(Stuck)
 		if err != nil {
 			t.Fatal(err)
@@ -107,7 +107,7 @@ func TestLoneWaiter(t *testing.T) {
 // The result depends only on whether any setter has run. Neither
 // waiters nor setters use the identity of their peers.
 func TestWaiterSymmetry(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m, err := schedtest.Compile(Contended)
 		if err != nil {
 			t.Fatal(err)
@@ -134,7 +134,7 @@ func TestWaiterSymmetry(t *testing.T) {
 // The setter deadlines start when each actor enters. The clock may
 // advance again before a runnable setter gets the lock.
 func TestReversibleWaits(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m, err := schedtest.Compile(Timed)
 		if err != nil {
 			t.Fatal(err)

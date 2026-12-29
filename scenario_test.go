@@ -51,7 +51,7 @@ func TestTimerCancellation(t *testing.T) {
 // TestShortNativeFailure checks that a shortened failure points to the
 // offending native actor and source line.
 func TestShortNativeFailure(t *testing.T) {
-	_, err := runScenario(t, func(r *Run) {
+	_, err := runScenario(t, func(r *NativeRun) {
 		s := Scenario{r}
 		var wrong bool
 		s.Go("unrelated", func(*Actor) {})
@@ -67,7 +67,7 @@ func TestShortNativeFailure(t *testing.T) {
 // TestNativeWaitDiagnostic checks the invariant diagnostic after a blocked
 // native receiver wakes.
 func TestNativeWaitDiagnostic(t *testing.T) {
-	_, err := runScenario(t, func(r *Run) {
+	_, err := runScenario(t, func(r *NativeRun) {
 		s := Scenario{r}
 		done := make(chan struct{})
 		received := false
@@ -98,7 +98,7 @@ func TestScenarioRejectsNilCallbacks(t *testing.T) {
 					t.Errorf("%s: registration did not panic", name)
 				}
 			}()
-			register(&Scenario{&Run{}})
+			register(&Scenario{&NativeRun{}})
 		}()
 	}
 }
@@ -125,7 +125,7 @@ func TestDefaultActorNames(t *testing.T) {
 		s.Go("", func(a *Actor) { a.Step("break"); broken = true })
 		s.Invariant(func() bool { return !broken })
 	}
-	_, err := runScenario(t, func(r *Run) { r.scenario = true; setup(&Scenario{r}) }, Options{})
+	_, err := runScenario(t, func(r *NativeRun) { r.scenario = true; setup(&Scenario{r}) }, Options{})
 	if f, ok := err.(*Failure); !ok || !strings.Contains(f.Details, "actor0 ") {
 		t.Fatalf("native: %v", err)
 	}
@@ -148,7 +148,7 @@ func (n *trackedInt) EncodeState(s *State) { s.Int(int(*n)) }
 // TestTrackAfterStep checks that Track panics once the actor has taken a
 // step, while scenario actors and timer callbacks may call it first thing.
 func TestTrackAfterStep(t *testing.T) {
-	_, err := runScenario(t, func(r *Run) {
+	_, err := runScenario(t, func(r *NativeRun) {
 		r.Go(func(a *Actor) {
 			var n trackedInt
 			if a.Step("first") {
@@ -170,7 +170,7 @@ func TestTrackAfterStep(t *testing.T) {
 // TestEnterArgumentsAudit checks that Enter encodes its arguments with the
 // search's encoding, so an audit sees a stale Fragment in them.
 func TestEnterArgumentsAudit(t *testing.T) {
-	_, err := runScenario(t, func(r *Run) {
+	_, err := runScenario(t, func(r *NativeRun) {
 		var args Fragment
 		r.Go(func(a *Actor) {
 			for i := range 2 {
@@ -265,7 +265,7 @@ func TestPlanReplayEventually(t *testing.T) {
 			Resume:     func(int, Choice) int { return 1 },
 			Eventually: func(s int) bool { return s == 1 },
 		},
-		Setup: func(r *Run, initial int, check func(int) error) {
+		Setup: func(r *NativeRun, initial int, check func(int) error) {
 			state := initial
 			r.Go(func(a *Actor) {
 				if a.Step("finish") {

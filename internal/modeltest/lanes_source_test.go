@@ -622,7 +622,7 @@ func find(slots []int, id worker) bool {
 	return false
 }
 
-func TestSources(t *testing.T) { schedtest.RunTestWithVariants(t,[]schedtest.ModelConfig{config},checkSources) }
+func TestSources(t *testing.T) { schedtest.RunWithVariants(t,[]schedtest.ModelConfig{config},checkSources) }
 func checkSources(t *testing.T) {
 	correct, accepted, failing, ordered, dropped := 0, 0, 0, 0, 0
 	for i, setup := range all() {

@@ -64,6 +64,6 @@ step. SharedMemory can interrupt the increment between its read and
 write and expose a lost update. The fixed compiler does not yet
 instrument those accesses.
 
-The [RunTest fixture](../../internal/ssac/testdata/boundary/waitgroup_test.go)
+The [Run fixture](../../internal/ssac/testdata/boundary/waitgroup_test.go)
 checks all 30 schedules for two workers sending signals before their
 deferred Done calls. The waiter must see both buffered signals.

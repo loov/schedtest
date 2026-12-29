@@ -11,7 +11,7 @@ import (
 // counts.
 func TestGeneratedCaller(t *testing.T) {
 	var outcomes [2]bool
-	stats := schedtest.Search(t, func(r *schedtest.Run) {
+	stats := schedtest.Search(t, func(r *schedtest.NativeRun) {
 		var w Stock
 		r.Go(func(a *schedtest.Actor) {
 			var f recountFrame
@@ -72,7 +72,7 @@ func stockMachine() schedtest.Machine[state] {
 func TestBothSearches(t *testing.T) {
 	var paths, resumed [][]schedtest.Choice
 	var outcomes [3]bool
-	replay := schedtest.Search(t, func(r *schedtest.Run) {
+	replay := schedtest.Search(t, func(r *schedtest.NativeRun) {
 		var s state
 		for i := range s.actors {
 			r.Go(func(a *schedtest.Actor) { s.actors[i].Run(a, &s.world) })
@@ -114,7 +114,7 @@ func TestNativeEquivalence(t *testing.T) {
 	explore := func(generated bool) []observation {
 		var observations []observation
 		var values []Stock
-		schedtest.Search(t, func(r *schedtest.Run) {
+		schedtest.Search(t, func(r *schedtest.NativeRun) {
 			values = nil
 			w := new(Stock)
 			if generated {
@@ -141,7 +141,7 @@ func TestNativeEquivalence(t *testing.T) {
 func TestCanceledRecount(t *testing.T) {
 	for _, run := range []func(*schedtest.Actor, *Stock){Recount, new(recountFrame).Run} {
 		var w Stock
-		schedtest.Search(t, func(r *schedtest.Run) {
+		schedtest.Search(t, func(r *schedtest.NativeRun) {
 			r.Go(func(a *schedtest.Actor) { run(a, &w) })
 		}, schedtest.Options{Schedule: "0.1"})
 		if w.OnHand != 0 {

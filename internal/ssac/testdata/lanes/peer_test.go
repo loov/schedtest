@@ -11,7 +11,7 @@ func TestSharedPeers(t *testing.T) {
 }
 
 func TestCasePeers(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(PeerOffset)
 		if err != nil {
 			t.Fatal(err)
@@ -36,7 +36,7 @@ func TestSharedWritePeers(t *testing.T) {
 }
 
 func TestCaseWritePeers(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelCompare, st.ModelReference} {
 			m, err := (st.ModelConfig{Mode: mode}).Compile(PeerMixed)
 			if err != nil {

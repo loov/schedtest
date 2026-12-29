@@ -7,7 +7,7 @@ import (
 )
 
 func TestCaseOrderedRead(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(OrderedRead)
 		if err != nil {
 			t.Fatal(err)

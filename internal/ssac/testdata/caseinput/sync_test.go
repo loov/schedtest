@@ -45,7 +45,7 @@ func syncSetup(s *st.Scenario, x *syncInput) { syncWorkers(s, x) }
 func emptySync(s *st.Scenario, x *syncInput) {}
 
 func TestModelSyncInput(t *testing.T) { testSyncInput(t) }
-func TestSyncInput(t *testing.T)      { st.RunTest(t, testSyncInput) }
+func TestSyncInput(t *testing.T)      { st.Run(t, testSyncInput) }
 
 func testSyncInput(t *testing.T) {
 	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {

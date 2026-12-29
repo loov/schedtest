@@ -38,7 +38,7 @@ func sourceConfig(cfg ModelConfig) (sourceVariant, error) {
 	overlay := cfg.Overlay
 	cfg.Mode, cfg.SharedMemory, cfg.Overlay, cfg.Replace = 0, false, nil, nil
 	if mode > ModelCompare || !reflect.ValueOf(cfg).IsZero() {
-		return sourceVariant{}, fmt.Errorf("schedtest: RunTest supports only runtime limits, ReusePools, SharedMemory and Mode with ModelOptimized, ModelReference or ModelCompare, plus declared Overlay, Replace, Reject, Yield, Sentinels, FreshGlobals and Pools variants")
+		return sourceVariant{}, fmt.Errorf("schedtest: Run supports only runtime limits, ReusePools, SharedMemory and Mode with ModelOptimized, ModelReference or ModelCompare, plus declared Overlay, Replace, Reject, Yield, Sentinels, FreshGlobals and Pools variants")
 	}
 	if !source.FreshGlobals && len(source.Pools) == 0 && len(overlay) == 0 && len(source.Replace) == 0 && len(source.Reject) == 0 && len(source.Yield) == 0 && len(source.Sentinels) == 0 {
 		return sourceVariant{}, nil

@@ -50,7 +50,7 @@ func TestControls(t *testing.T) {
 	cfg := st.ModelConfig{Yield: []string{"variants.wait"}, Reject: []string{"os.Getenv"}}
 	redirect := st.ModelConfig{Replace: map[string]string{"variants.delay": st.Replacement(resume)}, Reject: []string{"variants.resume"}}
 	bad := st.ModelConfig{Reject: []string{"os.Getenv"}}
-	st.RunTestWithVariants(t, []st.ModelConfig{cfg, redirect, bad}, func(t *testing.T) {
+	st.RunWithVariants(t, []st.ModelConfig{cfg, redirect, bad}, func(t *testing.T) {
 		denied, err := bad.Compile(useResult)
 		if err != nil {
 			t.Fatal(err)

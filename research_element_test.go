@@ -30,7 +30,7 @@ func TestFixedRebindElementSSA(t *testing.T) {
 func TestFixedElementBoundarySSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	// Run the SharedMemory reference before trapping legacy dispatch
-	// in both go test builds that exercise RunTest.
+	// in both go test builds that exercise Run.
 	runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(StructShared|PublishedShared)$", ".")
 	setTestOverlay(t, map[string]string{})
 	out := runTestCommand(t, dir, "go", "test", "-count=1", "-v", "-run", "^Test(CaseArguments|PublishedElements|ViewCallbacks)$", ".")

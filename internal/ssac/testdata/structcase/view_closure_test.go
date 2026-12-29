@@ -79,7 +79,7 @@ func RedirectPointer(s *st.Scenario) {
 }
 
 func TestViewCallbacks(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		st.Check(t, ViewCallbacks, st.Options{Compact: true, Audit: true})
 		fixed, err := st.Compile(ViewCallbacks)
 		if err != nil {

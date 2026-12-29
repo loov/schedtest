@@ -56,7 +56,7 @@ func PublishScalar(s *st.Scenario) {
 }
 
 func TestPublishedElements(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, setup := range []func(*st.Scenario){PublishReturned, PublishTuple} {
 			st.Check(t, setup, st.Options{Compact: true, Audit: true})
 		}

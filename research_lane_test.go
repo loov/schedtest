@@ -17,7 +17,7 @@ func TestFixedLaneSSA(t *testing.T) {
 	t.Run("SharedMemory", func(t *testing.T) {
 		runTestCommand(t, lanes, "go", "test", "-count=1", "-run", "^TestLaneShared$", ".")
 	})
-	t.Run("RunTest", func(t *testing.T) {
+	t.Run("Run", func(t *testing.T) {
 		runTestCommand(t, lanes, "go", "test", "-count=1", "-run", "^TestCaseLane(Callback|Transfer)$", ".")
 	})
 	for _, name := range []string{"WrongColumn", "Expose", "ViaPointer", "IndexBranch", "SliceCapacity", "SliceEnd", "SliceLeak", "SliceOpen", "InferredCallback"} {

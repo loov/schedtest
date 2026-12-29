@@ -15,7 +15,7 @@ func TestFixedLaneAliasSSA(t *testing.T) {
 	t.Run("SharedMemory", func(t *testing.T) {
 		runTestCommand(t, laneDir, "go", "test", "-count=1", "-run", "^TestSharedAliases$", ".")
 	})
-	t.Run("RunTest", func(t *testing.T) {
+	t.Run("Run", func(t *testing.T) {
 		runTestCommand(t, laneDir, "go", "test", "-count=1", "-run", "^TestCaseAliases$", ".")
 	})
 	for _, name := range []string{"ChangedIndex", "ChangedField", "ExposedField", "EscapingField", "WrongElement", "SideEffect", "LoopIndex", "ClosedIndex", "BeforeIndex", "AfterCopy"} {

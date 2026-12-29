@@ -18,7 +18,7 @@ func fatalArgs(s *st.Scenario) {
 
 func TestModelAssertionWrites(t *testing.T) { checkAssertionWrites(t, false) }
 func TestAssertionWrites(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) { checkAssertionWrites(t, true) })
+	st.Run(t, func(t *testing.T) { checkAssertionWrites(t, true) })
 }
 
 func checkAssertionWrites(t *testing.T, compiled bool) {

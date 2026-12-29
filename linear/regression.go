@@ -65,7 +65,7 @@ func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string
 		buf.WriteString("},\n")
 	}
 	fmt.Fprintf(&buf, `}}
- schedtest.RunTestWithVariants(t, []schedtest.ModelConfig{%[1]s.Model}, func(t *testing.T){
+ schedtest.RunWithVariants(t, []schedtest.ModelConfig{%[1]s.Model}, func(t *testing.T){
   %[1]s.Check(t,c,opts)
  })`, spec)
 	testFile := gosource.Regression{

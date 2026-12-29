@@ -29,7 +29,7 @@ func checkCloseShared(t *testing.T, setup func(*st.Scenario)) {
 }
 
 func TestCaseDeferredClose(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(DeferredHelper)
 		if err != nil {
 			t.Fatal(err)

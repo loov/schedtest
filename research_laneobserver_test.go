@@ -14,7 +14,7 @@ func TestFixedLaneObserverSSA(t *testing.T) {
 	t.Run("SharedMemory", func(t *testing.T) {
 		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared(Graph)?$", ".")
 	})
-	t.Run("RunTest", func(t *testing.T) {
+	t.Run("Run", func(t *testing.T) {
 		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCaseObserver$", ".")
 	})
 	for _, name := range []string{"Write", "CallbackWrite", "Escape", "Dynamic", "Rebind", "Alias", "Inferred", "Outside", "MutatingRange", "ShiftedRange"} {

@@ -10,7 +10,7 @@ import (
 // A writer can announce itself against a reader acquired during
 // setup. The reader's deferred release must then enable that writer.
 func TestCaseSetupLock(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, input := range []int{3, 7} {
 			m, err := st.CompileCase(input, func(s *st.Scenario, n int) {
 				var mu sync.RWMutex

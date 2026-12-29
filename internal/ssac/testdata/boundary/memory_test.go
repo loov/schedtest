@@ -44,7 +44,7 @@ func sharedDynamic(s *st.Scenario) {
 // Both writes store 1. Only the second schedule writes the same word,
 // and the last replay must not retain its overwritten-read diagnostic.
 func TestSharedAliases(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, setup := range []func(*st.Scenario){sharedAlias, sharedDynamic} {
 			for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 				m, err := (st.ModelConfig{SharedMemory: true, Mode: mode}).Compile(setup)
@@ -90,7 +90,7 @@ func sharedLock(s *st.Scenario) {
 }
 
 func TestSharedLockHistory(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := (st.ModelConfig{SharedMemory: true}).Compile(sharedLock)
 		if err != nil {
 			t.Fatal(err)
@@ -104,7 +104,7 @@ func TestSharedLockHistory(t *testing.T) {
 }
 
 func TestSharedIndexBounds(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := (st.ModelConfig{SharedMemory: true, Mode: st.ModelCompare}).Compile(func(s *st.Scenario) {
 			data := []int{0, 0}
 			s.Go("writer", func(a *st.Actor) {
@@ -129,7 +129,7 @@ func TestSharedIndexBounds(t *testing.T) {
 // Both arrays use offset zero. The access after the header changes
 // conflicts with the right writer only if left loaded the old header.
 func TestSharedReplacement(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := (st.ModelConfig{SharedMemory: true, Mode: st.ModelCompare}).Compile(func(s *st.Scenario) {
 			old := []int{0}
 			next := []int{0}
@@ -171,7 +171,7 @@ func stepsOnlyCase(s *st.Scenario, _ int) {
 }
 
 func TestSharedNoAccess(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			for _, shared := range []bool{false, true} {
 				cfg := st.ModelConfig{Mode: mode, SharedMemory: shared}

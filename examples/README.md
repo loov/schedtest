@@ -4,7 +4,7 @@
 
 From the repository root, run any of these with Go 1.26 or later.
 Each example fits in one file. Counter and Channel build a compiled
-child automatically with [RunTest](../docs/compiled-overlay/boundary.md).
+child automatically with [Run](../docs/compiled-overlay/boundary.md).
 The [first test guide](../docs/first-test.md) walks through the same
 counter using the interpreter.
 
@@ -33,7 +33,7 @@ test, without the second actor and the schedule that would deadlock.
 ## Run a compiled scenario
 
 [Selectcase](selectcase/selectcase_test.go) uses the experimental
-[`RunTest` boundary](../docs/compiled-overlay/boundary.md). Run
+[`Run` boundary](../docs/compiled-overlay/boundary.md). Run
 `go test ./examples/selectcase` to explore a waiter taking a job result
 or cancellation. The test compiles the package in a temporary directory.
 The [scenarios](selectcase/selectcase_sched_test.go) need no generation
@@ -43,7 +43,7 @@ directives or checked-in plan.
 
 Run these examples with `go test`. The first selected test or benchmark
 builds the compiled child. The package keeps its scenarios in ordinary
-Go files. See [how to use RunTest and RunBenchmark](../docs/compiled-overlay/boundary.md).
+Go files. See [how to use Run and RunBenchmark](../docs/compiled-overlay/boundary.md).
 
 | Example | What it shows |
 | --- | --- |

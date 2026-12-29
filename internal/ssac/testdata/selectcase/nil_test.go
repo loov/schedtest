@@ -11,7 +11,7 @@ func TestDisabledShared(t *testing.T) {
 }
 
 func TestDisabled(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(Disabled)
 		if err != nil {
 			t.Fatal(err)

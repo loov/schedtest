@@ -10,7 +10,7 @@ import (
 )
 
 func TestFrameBoundary(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		t.Run("bounds", func(t *testing.T) { compareFault(t, DeferredBounds, "finish") })
 		t.Run("divide", func(t *testing.T) { compareFault(t, DeferredDivide, "last") })
 		for _, tc := range []struct {

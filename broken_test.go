@@ -156,7 +156,7 @@ func TestBrokenErrors(t *testing.T) {
 	} {
 		returns := func([2]int) error { return bad }
 		panics := func([2]int) error { panic(bad) }
-		explore := func(setup func(*Run)) func(Options) (Stats, error) {
+		explore := func(setup func(*NativeRun)) func(Options) (Stats, error) {
 			return func(o Options) (Stats, error) { return runScenario(t, setup, o) }
 		}
 		machine := func(edit func(*Machine[[2]int])) func(Options) (Stats, error) {
@@ -172,16 +172,16 @@ func TestBrokenErrors(t *testing.T) {
 			explore func(Options) (Stats, error)
 			o       Options
 		}{
-			{"actor panic", true, explore(func(r *Run) { r.Go(func(a *Actor) { a.Step("x"); panic(bad) }) }), Options{}},
-			{"native check", false, explore(func(r *Run) {
+			{"actor panic", true, explore(func(r *NativeRun) { r.Go(func(a *Actor) { a.Step("x"); panic(bad) }) }), Options{}},
+			{"native check", false, explore(func(r *NativeRun) {
 				r.Go(func(a *Actor) { a.Step("x") })
 				r.Check = func() error { return bad }
 			}), Options{}},
-			{"blocked", false, explore(func(r *Run) {
+			{"blocked", false, explore(func(r *NativeRun) {
 				r.Go(func(a *Actor) { a.Await("x", func() int { return 0 }) })
 				r.Blocked = func() error { return bad }
 			}), Options{}},
-			{"stop panic", true, explore(func(r *Run) { r.Stop = func() { panic(bad) } }), Options{}},
+			{"stop panic", true, explore(func(r *NativeRun) { r.Stop = func() { panic(bad) } }), Options{}},
 			{"resume panic", true, machine(func(m *Machine[[2]int]) {
 				m.Resume = func([2]int, Choice) [2]int { panic(bad) }
 			}), Options{}},

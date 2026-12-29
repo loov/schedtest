@@ -36,7 +36,7 @@ type program struct {
 	scratchDirty  []int64 // scratch words written since the last reset
 
 	directLimit   int   // instruction budget when no shared access can park a block
-	runAddr       int64 // opaque native Run embedded in Scenario
+	runAddr       int64 // opaque NativeRun embedded in Scenario
 	historyAddr   int64
 	contextRoot   int64
 	contextTail   int64 // heap word pointing to the last live context
@@ -537,10 +537,10 @@ var specialKinds = map[string]traceKind{
 	"sync.RWMutex":        traceScalar,
 	"time.Time":           traceScalar,
 
-	"github.com/loov/schedtest.History":  traceScalar,
-	"github.com/loov/schedtest.Run":      traceScalar,
-	"github.com/loov/schedtest.Actor":    traceHandle,
-	"github.com/loov/schedtest.Scenario": traceHandle,
+	"github.com/loov/schedtest.History":   traceScalar,
+	"github.com/loov/schedtest.NativeRun": traceScalar,
+	"github.com/loov/schedtest.Actor":     traceHandle,
+	"github.com/loov/schedtest.Scenario":  traceHandle,
 }
 
 // width counts the words occupied by a value of t in memory.

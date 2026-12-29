@@ -10,7 +10,7 @@ import (
 )
 
 func TestClock(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			m, err := (st.ModelConfig{Mode: mode}).Compile(Sleepers)
 			if err != nil {
@@ -63,7 +63,7 @@ func TestClock(t *testing.T) {
 }
 
 func TestClockHistory(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := (st.ModelConfig{SharedMemory: true}).Compile(DelayedWrite)
 		if err != nil {
 			t.Fatal(err)
@@ -82,7 +82,7 @@ func TestClockHistory(t *testing.T) {
 }
 
 func TestArithmetic(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			cfg := st.ModelConfig{Mode: mode}
 			for _, f := range []func(*st.Scenario){Elapsed, Extremes} {
@@ -106,7 +106,7 @@ func TestArithmetic(t *testing.T) {
 }
 
 func TestOneShot(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			m, err := (st.ModelConfig{Mode: mode}).Compile(ReusedChannel)
 			if err != nil {

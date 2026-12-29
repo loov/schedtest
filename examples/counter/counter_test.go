@@ -36,7 +36,7 @@ func recount(s *schedtest.Scenario) {
 // TestResume checks that the chosen count survives inspection and a
 // write through one continuation leaves the other snapshots unchanged.
 func TestResume(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m := compile(t, recount)
 		one := predicate(t, m, "one")
 		step := func(id schedtest.ModelState, label string, n, choice int) schedtest.ModelState {
@@ -62,7 +62,7 @@ func TestResume(t *testing.T) {
 // TestBothSearches compares the complete schedules of the Go actors
 // with the compiled search. Two sets of four steps interleave 70 ways.
 func TestBothSearches(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		var native, compiled [][]schedtest.Choice
 		replay := schedtest.Test(t, Returns, schedtest.Options{Exhaustive: true, Trace: func(p []schedtest.Choice) { native = append(native, p) }})
 		m := compile(t, Returns)
@@ -98,7 +98,7 @@ func BenchmarkResume(b *testing.B) {
 // TestNativeEquivalence compares the stock after every step on every
 // interleaving of a recount with a return, for both shelf counts.
 func TestNativeEquivalence(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		type observation struct {
 			path   []schedtest.Choice
 			values []Stock
@@ -155,7 +155,7 @@ func TestNativeEquivalence(t *testing.T) {
 
 // TestCanceledRecount stops after choosing one item but before inspection.
 func TestCanceledRecount(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		var w Stock
 		opts := schedtest.Options{Schedule: "0,0.1"}
 		schedtest.Test(t, func(s *schedtest.Scenario) {

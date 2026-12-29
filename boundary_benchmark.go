@@ -14,7 +14,7 @@ import (
 // its own benchmark results. The parent skips its own measurement, which
 // is visible in verbose and JSON output. Profiling flags on go test
 // apply to the parent. Use schedtest profile to include the child.
-// As with RunTest, code outside body runs in both processes.
+// As with Run, code outside body runs in both processes.
 func RunBenchmark(b *testing.B, body func(*testing.B)) {
 	b.Helper()
 	if strings.Contains(b.Name(), "/") {

@@ -10,7 +10,7 @@ import (
 // A writer can resume twice at one Lock. Its choice and the address
 // selected before the first resume must survive the announcement.
 func TestCaseRWFrame(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(func(s *st.Scenario) {
 			var state struct {
 				mu     sync.RWMutex

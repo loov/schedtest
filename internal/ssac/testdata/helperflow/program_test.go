@@ -24,7 +24,7 @@ func TestShared(t *testing.T) {
 }
 
 func TestCaseWidth(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, n := range []int{0, 3} {
 			m, err := st.CompileCase(n, Width)
 			if err != nil {

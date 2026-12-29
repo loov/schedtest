@@ -131,7 +131,7 @@ var queueSpec = linear.Spec[int, queueModel, Call, Result]{
 
 // TestQueue checks every pair of calls against the one-slot model.
 func TestQueue(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		c := linear.Case[int, Call]{
 			Config: 1,
 			Actors: linear.Repeat(2, 1, push1, push2, pop),
@@ -299,7 +299,7 @@ func addSequential(total, delta int64) (next, result int64) {
 
 // TestCounterLinearizable checks that the two adds return distinct totals.
 func TestCounterLinearizable(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, int64(0), addSequential,
 			func(s *schedtest.Scenario, h *schedtest.History[int64, int64]) {
 				var c Counter

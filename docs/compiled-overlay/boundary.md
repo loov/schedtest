@@ -1,9 +1,8 @@
 # Running compiled scenarios with go test
 
-On the research branch, wrap the whole test in `schedtest.RunTest`.
+Wrap the whole test in `schedtest.Run`.
 Put setup, assertions, subtests and cleanup inside the function. Run
-the package with ordinary `go test`. The branch uses the name RunTest
-because [Run](../../run.go) already names the native run type.
+the package with ordinary `go test`.
 
 ```go
 package counter_test
@@ -15,7 +14,7 @@ import (
 )
 
 func TestCounter(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(func(s *st.Scenario) {
 			var n int
 			s.Group("add", 2, func(a *st.Actor) {
@@ -141,7 +140,7 @@ compiled binary directly using the [research harness](baseline.md#repeating-meas
 
 ## Declaring source variants
 
-Use [RunTestWithVariants](../../boundary.go) to run several versions of
+Use [RunWithVariants](../../boundary.go) to run several versions of
 a setup in one test. Declare the configurations before the callback.
 Choose one inside the callback with `cfg.Check`, `cfg.Compile` or
 `CompileCaseWithConfig`. The unmodified setup is always available.
@@ -166,7 +165,7 @@ func TestWidths(t *testing.T) {
 	cfg := st.ModelConfig{
 		Replace: map[string]string{"example.width": st.Replacement(wide)},
 	}
-	st.RunTestWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
+	st.RunWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
 		if got := st.Check(t, choose, st.Options{}); got.Runs != 2 {
 			t.Fatal(got)
 		}
@@ -268,7 +267,7 @@ import (
 )
 
 func TestChoices(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		st.CheckCases(t, []int{1, 2, 4}, strconv.Itoa, func(s *st.Scenario, n int) {
 			workers := 1
 			if n > 2 {
@@ -333,10 +332,10 @@ The input itself still cannot contain slices or maps.
 
 ## Which code runs twice?
 
-[RunTest](../../boundary.go) delegates one top-level test. The original
+[Run](../../boundary.go) delegates one top-level test. The original
 process runs that test up to the boundary and waits for the child.
 The child enters the same test and runs the callback. Ordinary tests
-run only in the original process. A package with no selected RunTest
+run only in the original process. A package with no selected Run
 pays no extra build cost.
 
 | Code | Where it runs |
@@ -612,7 +611,7 @@ during compilation.
 
 ### Shared memory
 
-Inside `RunTest`, pass `st.ModelConfig{SharedMemory: true}` to
+Inside `Run`, pass `st.ModelConfig{SharedMemory: true}` to
 `Compile`, `Check` or `CompileCaseWithConfig`. [Scalar, array and record
 inputs](../../internal/ssac/testdata/indexmem/case.go) can initialize
 shared cells. Capturing a pointer to a copied case adds a read of
@@ -673,7 +672,7 @@ go test -count=1 -run '^TestStudy(SharedMemory.*|ProtectedMemory|Lockers|SharedC
 
 ### Reference mode
 
-Inside `RunTest`, use `st.ModelConfig{Mode: st.ModelReference}` with
+Inside `Run`, use `st.ModelConfig{Mode: st.ModelReference}` with
 `Compile`, `Check` or `CompileCaseWithConfig`. This also works with [shared memory](#shared-memory) and runtime limits.
 The [compiled view](../../boundary_child.go) saves a new
 snapshot and returns a fresh ID on every resume. A search keeps
@@ -867,14 +866,20 @@ Editing source still loads a separate SSA program.
 The [CLI](../../cmd/schedtest/run.go) honors `//schedtest:native`
 and delegates model compilation to the same test boundary.
 
-## Moving tests to RunTest
+## Moving tests to Run
+
+For code using the earlier API, replace `RunTest` with `Run` and
+`RunTestWithVariants` with `RunWithVariants`. Native callbacks passed
+to `Search` now take `*schedtest.NativeRun`. Use `s.NativeRun` for direct
+access to the embedded field on a scenario. Promoted methods on the
+scenario still work as before.
 
 Start with one [top-level test](../../examples/selectcase/selectcase_test.go)
 and run it with `go test -run`. See the [migration guide](../schedgen.md).
 
 | Existing use | What to do on this branch |
 | --- | --- |
-| `Check` and `CheckCase` | Keep the call inside `RunTest`. |
+| `Check` and `CheckCase` | Keep the call inside `Run`. |
 | `Compile` and `CompileCase` | Move the call and every use of its returned machine into the callback. A live machine cannot cross the process boundary. |
 | `Both` | Change subtest filters and saved test paths from `/interpreted` to `/model`. For example, use `go test -run '^TestCases$/^model$'`. The `native` subtest runs Go. The `model` subtest uses compiled SSA inside the callback. |
 | Generated constructors and `RegisterPlan` | Use `Compile` and register observable conditions with `Scenario.Predicate`. [The race example](../../examples/race/race_test.go) uses `LookupPredicate` to read saved states during search. [The histogram](../../examples/indexed/indexed_test.go) uses a setup helper for a different initial state. |
@@ -882,7 +887,7 @@ and run it with `go test -run`. See the [migration guide](../schedgen.md).
 | `Replay` and `Plan.Replay` | Package-level `Replay` is gone. Handwritten plans keep their own replay. Use `Test` for native exploration or [`ReplayNative`](#native-replay) for supported failures. Neither preserves a plan's step numbers. |
 | `Interpret` | Remove this field. Use native comparisons or the storage checks below. |
 | `ModelReference` and `ModelCompare` | Select either with `ModelConfig.Mode`. They check state storage and rollback using the same actor code, so both can miss an error in the emitted operations. |
-| CLI `-compiled` and `-overlay` | Remove `-compiled`. `RunTest` builds its own child. The CLI no longer generates plans. `-overlay=false` disables [native gates](../goroutines.md#schedule-native-calls-with-an-overlay). |
+| CLI `-compiled` and `-overlay` | Remove `-compiled`. `Run` builds its own child. The CLI no longer generates plans. `-overlay=false` disables [native gates](../goroutines.md#schedule-native-calls-with-an-overlay). |
 | Saved failure files | [Re-record old or unmarked schedules](../replay.md#saved-schedule-compatibility). A model record can move between interpreted and compiled tests with the same scheduling mode. Ordinary and shared-memory choices differ. |
 
 ## Scope of the prototype
@@ -926,8 +931,8 @@ points. They exercise nested selection, parallel tests, repeated
 searches, modified observers, panic propagation and cache invalidation.
 
 ```sh
-go test -count=1 -run '^Test(BoundaryCache|RunTest|ChildFilter|FixedCaseSSA)' .
-GOFLAGS=-race go test -timeout 15m -count=1 -run '^Test(BoundaryCache|RunTest|ChildFilter|FixedCaseSSA)' .
+go test -count=1 -run '^Test(BoundaryCache|Run|ChildFilter|FixedCaseSSA)' .
+GOFLAGS=-race go test -timeout 15m -count=1 -run '^Test(BoundaryCache|Run|ChildFilter|FixedCaseSSA)' .
 go test -trimpath -tags=boundarytag ./internal/ssac/testdata/boundary/...
 ```
 
@@ -935,7 +940,7 @@ go test -trimpath -tags=boundarytag ./internal/ssac/testdata/boundary/...
 
 The [PageHits fixture](../../internal/ssac/testdata/boundary/batch/batch_test.go)
 uses the same Compile and Explore calls under both tests. TestBoundary
-puts the search inside RunTest. Each invocation compiles one machine
+puts the search inside Run. Each invocation compiles one machine
 and searches it the requested number of times. Every search must
 visit 1,120 states and execute 2,804 steps in 1,688 paths.
 
@@ -950,7 +955,7 @@ costs. For one search, checking and storing the build adds 64.9 ms
 to the first invocation. Reuse saves 241.5 ms on the next one.
 The entry takes 21.5 MiB on disk.
 
-| Searches per command | TestModel | RunTest off | RunTest miss | RunTest hit |
+| Searches per command | TestModel | Run off | Run miss | Run hit |
 | ---: | ---: | ---: | ---: | ---: |
 | 1 | 181.2 ms | 415.0 ms | 479.9 ms | 173.5 ms |
 | 256 | 576.1 ms | 464.1 ms | 530.3 ms | 222.8 ms |

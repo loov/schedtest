@@ -21,7 +21,7 @@ func hits(s *st.Scenario) {
 }
 
 func TestModel(t *testing.T)    { search(t) }
-func TestBoundary(t *testing.T) { st.RunTest(t, search) }
+func TestBoundary(t *testing.T) { st.Run(t, search) }
 
 // Include source loading, compilation and setup in the command timing.
 // Both runners have to do the same work in every search.

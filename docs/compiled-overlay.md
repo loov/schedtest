@@ -58,9 +58,9 @@ keeps setup, observers and repeated searches in one process.
 
 ## What runs today
 
-On the research branch, [RunTest](compiled-overlay/boundary.md) uses
+On the research branch, [Run](compiled-overlay/boundary.md) uses
 the [typed compiler](../internal/ssac/) in a child test executable.
-[RunTestWithVariants](compiled-overlay/boundary.md#declaring-source-variants)
+[RunWithVariants](compiled-overlay/boundary.md#declaring-source-variants)
 compiles declared source edits, replacements, rejections and yields
 into the same child.
 Outside that boundary, [Check](../check.go) still looks for a registered
@@ -89,7 +89,7 @@ and emits Go from [lowered SSA instructions](../model_fast.go).
   a trip through the general SSA evaluator.
 
 Reproduce the starting point from the repository root at `a7bcd584`.
-The current CLI delegates compilation to `RunTest` and has no `-compiled` flag.
+The current CLI delegates compilation to `Run` and has no `-compiled` flag.
 
 ```sh
 go run ./cmd/schedtest explore -compiled -run '^TestGenerated$' ./examples/race

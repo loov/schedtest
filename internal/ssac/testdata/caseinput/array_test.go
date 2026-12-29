@@ -36,7 +36,7 @@ func testGridShared(t *testing.T, setup func(*st.Scenario, *grid), maxGot int) {
 }
 
 func TestRowBounds(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, tc := range []struct {
 			setup func(*st.Scenario, [2][3]int)
 			index int

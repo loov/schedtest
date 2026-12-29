@@ -12,7 +12,7 @@ With Go 1.26 or later, follow the [checkout instructions](../README.md)
 and save this file as `counter_test.go` in a new `counter` package.
 Or run `go test -v ./examples/basic` in the repository to try
 [the same check](../examples/basic/counter_test.go).
-[`RunTest`](compiled-overlay/boundary.md) builds a compiled test binary
+[`Run`](compiled-overlay/boundary.md) builds a compiled test binary
 and runs the callback there. Put setup and checks in the callback.
 
 ```go
@@ -40,7 +40,7 @@ func (c *Counter) Add() {
 
 // TestCounter checks that every completed call contributes one increment.
 func TestCounter(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		schedtest.Check(t, func(s *schedtest.Scenario) {
 			var c Counter
 			done := 0
@@ -122,7 +122,7 @@ so the scenario receives the caller count as an argument.
 <!-- doccheck: replaces -->
 ```go
 func TestCounter(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		for _, callers := range []int{2, 3} {
 			stats := schedtest.CheckCase(t, callers, func(s *schedtest.Scenario, n int) {
 				var c Counter

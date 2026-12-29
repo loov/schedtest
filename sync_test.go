@@ -16,7 +16,7 @@ func TestWakeOrders(t *testing.T) {
 	for _, signal := range []bool{false, true} {
 		var arrival, wake string
 		orders := make(map[string]bool)
-		stats := schedtest.Search(t, func(r *schedtest.Run) {
+		stats := schedtest.Search(t, func(r *schedtest.NativeRun) {
 			arrival, wake = "", ""
 			mu := r.NewMutex("queue")
 			ready := mu.NewCond("ready")
@@ -60,7 +60,7 @@ func TestWakeOrders(t *testing.T) {
 // row slot, even when a writer arrives early for the next row.
 func TestGather(t *testing.T) {
 	var completed int
-	stats := schedtest.Search(t, func(r *schedtest.Run) {
+	stats := schedtest.Search(t, func(r *schedtest.NativeRun) {
 		mu := r.NewMutex("row")
 		freed, ready := mu.NewCond("freed"), mu.NewCond("ready")
 		var g struct {
@@ -143,9 +143,9 @@ func TestSignalSite(t *testing.T) {
 func TestSyncMisuse(t *testing.T) {
 	for _, tc := range []struct {
 		want  string
-		setup func(r *schedtest.Run)
+		setup func(r *schedtest.NativeRun)
 	}{
-		{"Signal requires its mutex", func(r *schedtest.Run) {
+		{"Signal requires its mutex", func(r *schedtest.NativeRun) {
 			// The waiter holds the lock. The other actor signals without it.
 			mu := r.NewMutex("m")
 			c := mu.NewCond("c")
@@ -163,7 +163,7 @@ func TestSyncMisuse(t *testing.T) {
 				}
 			})
 		}},
-		{"sync: unlock of unlocked mutex", func(r *schedtest.Run) {
+		{"sync: unlock of unlocked mutex", func(r *schedtest.NativeRun) {
 			// A pruned path ends with the first actor holding the lock.
 			// Its teardown unlocks twice.
 			mu := r.NewMutex("m")
@@ -183,14 +183,14 @@ func TestSyncMisuse(t *testing.T) {
 			r.Go(func(a *schedtest.Actor) { a.Step("other") })
 			r.State = func(*schedtest.State) {}
 		}},
-		{"during setup", func(r *schedtest.Run) {
+		{"during setup", func(r *schedtest.NativeRun) {
 			r.Go(func(a *schedtest.Actor) {
 				if a.Step("spawn") {
 					r.Go(func(a *schedtest.Actor) {})
 				}
 			})
 		}},
-		{"during setup", func(r *schedtest.Run) {
+		{"during setup", func(r *schedtest.NativeRun) {
 			r.Go(func(a *schedtest.Actor) {
 				if a.Step("mutex") {
 					r.NewMutex("late")
@@ -199,7 +199,7 @@ func TestSyncMisuse(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
-			_, err := schedtest.Explore(t, func(s *schedtest.Scenario) { tc.setup(s.Run) }, schedtest.Options{})
+			_, err := schedtest.Explore(t, func(s *schedtest.Scenario) { tc.setup(s.NativeRun) }, schedtest.Options{})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, want %q", err, tc.want)
 			}
@@ -234,7 +234,7 @@ func TestStateMisuse(t *testing.T) {
 // TestTeardownCorpus ends passing paths with actors parked in Cond.Wait,
 // in the reacquire after a signal and in Lock behind a holder. Their
 // deferred Unlock calls must not report misuse, for scenario actors, which
-// exit inside the parked call, and for Run actors, which see -1 first.
+// exit inside the parked call, and for NativeRun actors, which see -1 first.
 func TestTeardownCorpus(t *testing.T) {
 	type world struct {
 		mu    *schedtest.Mutex
@@ -291,7 +291,7 @@ func TestTeardownCorpus(t *testing.T) {
 			return []func(*schedtest.Actor){waiter(w), waiter(w), holder(w, true), locker(w)}
 		}},
 	} {
-		setup := func(r *schedtest.Run, spawn func(func(*schedtest.Actor))) {
+		setup := func(r *schedtest.NativeRun, spawn func(func(*schedtest.Actor))) {
 			w := &world{mu: r.NewMutex("m")}
 			w.ready = w.mu.NewCond("ready")
 			for _, fn := range tc.actors(w) {
@@ -302,14 +302,14 @@ func TestTeardownCorpus(t *testing.T) {
 		}
 		t.Run(tc.name+"/scenario", func(t *testing.T) {
 			_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
-				setup(s.Run, func(fn func(*schedtest.Actor)) { s.Go("", fn) })
+				setup(s.NativeRun, func(fn func(*schedtest.Actor)) { s.Go("", fn) })
 			}, schedtest.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
 		})
 		t.Run(tc.name+"/run", func(t *testing.T) {
-			schedtest.Search(t, func(r *schedtest.Run) {
+			schedtest.Search(t, func(r *schedtest.NativeRun) {
 				setup(r, func(fn func(*schedtest.Actor)) { r.Go(fn) })
 			}, schedtest.Options{})
 		})
@@ -441,7 +441,7 @@ func TestCancelledWaitNotifies(t *testing.T) {
 					c := mu.NewCond("ready")
 					spawn := func(fn func(*schedtest.Actor)) {
 						if raw {
-							s.Run.Go(func(a *schedtest.Actor) {
+							s.NativeRun.Go(func(a *schedtest.Actor) {
 								if a.Step("start") {
 									fn(a)
 								}

@@ -7,7 +7,7 @@ import (
 )
 
 func TestCaseStorage(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(count)
 		if err != nil {
 			t.Fatal(err)

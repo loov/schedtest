@@ -15,7 +15,7 @@ func TestOperandOrderModels(t *testing.T) {
 }
 
 func TestOperandOrder(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) { checkOperandOrder(t, st.ModelConfig{}) })
+	st.Run(t, func(t *testing.T) { checkOperandOrder(t, st.ModelConfig{}) })
 }
 
 func checkOperandOrder(t *testing.T, cfg st.ModelConfig) {

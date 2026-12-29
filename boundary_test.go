@@ -21,7 +21,7 @@ func testBoundary(t *testing.T, args ...string) (string, error) {
 	return string(out), err
 }
 
-func TestRunTest(t *testing.T) {
+func TestRun(t *testing.T) {
 	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
 	dir := t.TempDir()
 	t.Setenv("BOUNDARY_RECORD", dir)
@@ -40,7 +40,7 @@ func TestRunTest(t *testing.T) {
 	}
 }
 
-func TestRunTestUnsupported(t *testing.T) {
+func TestRunUnsupported(t *testing.T) {
 	t.Setenv("BOUNDARY_NEGATIVE", "1")
 	out, err := testBoundary(t, "-run", "^TestUnsupported$", ".")
 	if err == nil || !strings.Contains(out, "boundary_test.go:") || !strings.Contains(out, "unsupported instruction") {
@@ -48,7 +48,7 @@ func TestRunTestUnsupported(t *testing.T) {
 	}
 }
 
-func TestRunTestSelection(t *testing.T) {
+func TestRunSelection(t *testing.T) {
 	t.Setenv("BOUNDARY_SELECT", "1")
 	out, err := testBoundary(t, "-short", "-run", "^TestGroup$/(left|skipped)$|^TestOrdinary$/right", "-skip", "TestGroup/skipped", ".")
 	if err != nil || !strings.Contains(out, "TestGroup/left") || strings.Contains(out, "TestGroup/right") || strings.Contains(out, "TestGroup/skipped") {
@@ -86,7 +86,7 @@ func setTestOverlay(t *testing.T, edits map[string]string) {
 	t.Setenv("GOFLAGS", os.Getenv("GOFLAGS")+" \"-overlay="+path+"\"")
 }
 
-func TestRunTestExternal(t *testing.T) {
+func TestRunExternal(t *testing.T) {
 	setTestOverlay(t, map[string]string{})
 	out, err := testBoundary(t, "-tags=boundarytag", "-run", "^Test(External|Tagged|Compile|RuntimeChoices)$", ".")
 	if err != nil || strings.Count(out, "schedtest: compiled SSA runner") != 4 {
@@ -98,7 +98,7 @@ func TestRunTestExternal(t *testing.T) {
 	}
 }
 
-func TestRunTestResult(t *testing.T) {
+func TestRunResult(t *testing.T) {
 	for _, tc := range []struct{ mode, want string }{
 		{"missing", "compiled test TestResult failed"},
 		{"cleanup", "cleanup failure"},
@@ -116,13 +116,13 @@ func TestRunTestResult(t *testing.T) {
 	}
 }
 
-func TestRunTestTextLimit(t *testing.T) {
+func TestRunTextLimit(t *testing.T) {
 	if out, err := testBoundary(t, "-run", "^TestCaseTextLimit$", "."); err != nil {
 		t.Fatal(err, out)
 	}
 }
 
-func TestRunTestInputs(t *testing.T) {
+func TestRunInputs(t *testing.T) {
 	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
 	// Leave result caching on. The child alone observes this variable.
 	run := func(value string) (string, error) {
@@ -141,14 +141,14 @@ func TestRunTestInputs(t *testing.T) {
 	}
 }
 
-func TestRunTestExternalOnly(t *testing.T) {
+func TestRunExternalOnly(t *testing.T) {
 	out, err := testBoundary(t, "-trimpath", "./external")
 	if err != nil || !strings.Contains(out, "schedtest: compiled SSA runner") {
 		t.Fatal(err, out)
 	}
 }
 
-func TestRunTestArguments(t *testing.T) {
+func TestRunArguments(t *testing.T) {
 	t.Setenv("BOUNDARY_ARGS", "1")
 	out, err := testBoundary(t, "-run", "^TestArguments$", "-cpu=2", ".", "-args", "-enabled", "--value=first", "-value", "-test.run=other", "--", "plain", "-test.run=last")
 	if err != nil {
@@ -192,14 +192,14 @@ func TestBoundaryCacheEntry(t *testing.T) {
 	}
 }
 
-func TestRunTestReference(t *testing.T) {
+func TestRunReference(t *testing.T) {
 	out, err := testBoundary(t, "-run", "^TestCompiledReference$", ".")
 	if err != nil || !strings.Contains(out, "schedtest: compiled SSA runner") {
 		t.Fatal(err, out)
 	}
 }
 
-func TestRunTestPanicNilSetting(t *testing.T) {
+func TestRunPanicNilSetting(t *testing.T) {
 	setTestOverlay(t, map[string]string{})
 	if out, err := testBoundary(t, "-run", "^TestPanicNilSetting$", "."); err != nil {
 		t.Fatal(err, out)
@@ -208,7 +208,7 @@ func TestRunTestPanicNilSetting(t *testing.T) {
 
 // This digest covers the actor, label and variant of every choice and
 // the instruction budgets of the original TestFrameReference at b884ccc1.
-func TestRunTestFrames(t *testing.T) {
+func TestRunFrames(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "paths")
 	t.Setenv("FRAME_PATHS", path)
 	if out, err := testBoundary(t, "-run", "^TestFrameCompiled$", "."); err != nil {
@@ -223,7 +223,7 @@ func TestRunTestFrames(t *testing.T) {
 	}
 }
 
-func TestRunTestInitializers(t *testing.T) {
+func TestRunInitializers(t *testing.T) {
 	setTestOverlay(t, map[string]string{})
 	studyGoTest(t, "internal/ssac/testdata/initializers", "TestInitializers")
 }

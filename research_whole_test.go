@@ -39,7 +39,7 @@ func TestStudyCorpus(t *testing.T) {
 			counts := map[string]int{}
 			for i := range rows {
 				r := &rows[i]
-				r.Config = "RunTestWithVariants"
+				r.Config = "RunWithVariants"
 				r.Fixture = r.Declaration
 				counts[r.Outcome]++
 			}
@@ -58,7 +58,7 @@ func TestStudyCorpus(t *testing.T) {
 const workflowPattern = "^Test.*(Binding|Case|Linear|History|Script|Overlay|Replac|Shared|Timer|Alias|Suspend|Contract|Replay|Panic|Cancel|Select|Recover|Channel|Mutex|Checkpoint|Reduce|Budget|Inline)"
 
 // Run the model workflows through the same variant builder as the
-// full package audit. The examples already call RunTest directly.
+// full package audit. The examples already call Run directly.
 func TestStudyWorkflows(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_WORKFLOWS") == "" {
 		t.Skip("set SCHEDTEST_STUDY_WORKFLOWS to compare model callers")

@@ -10,7 +10,7 @@ import (
 )
 
 func TestCaseStorageHistory(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(pendingSend)
 		if err != nil {
 			t.Fatal(err)

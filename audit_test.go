@@ -10,7 +10,7 @@ import (
 // different results.
 func TestAuditEncoder(t *testing.T) {
 	// Two paths reach the same gates, but the omitted local changes the next result.
-	_, err := search(t, func(r *Run) {
+	_, err := search(t, func(r *NativeRun) {
 		var value int
 		r.Go(func(a *Actor) {
 			n := a.Choose("pick", 2)
@@ -27,7 +27,7 @@ func TestAuditEncoder(t *testing.T) {
 }
 
 func TestAuditChoices(t *testing.T) {
-	_, err := search(t, func(r *Run) {
+	_, err := search(t, func(r *NativeRun) {
 		var armed bool
 		r.Go(func(a *Actor) {
 			armed = a.Choose("pick", 2) == 1
@@ -50,7 +50,7 @@ func TestAuditChoices(t *testing.T) {
 // An audit can observe the conflicting successors of a loop in a
 // single run, even when it first reaches that loop on a later path.
 func TestReplayAuditLoop(t *testing.T) {
-	setup := func(r *Run) {
+	setup := func(r *NativeRun) {
 		r.Go(func(a *Actor) {
 			if a.Choose("loop", 2) == 1 {
 				for range 2 {
@@ -76,7 +76,7 @@ func TestReplayAuditLoop(t *testing.T) {
 // increments.
 func TestExact(t *testing.T) {
 	var p Profile
-	st := Search(t, func(r *Run) {
+	st := Search(t, func(r *NativeRun) {
 		var f Fragment
 		var count int
 		for range 2 {
@@ -99,7 +99,7 @@ func TestExact(t *testing.T) {
 func BenchmarkNativeActors(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
-		var r Run
+		var r NativeRun
 		for range 5 {
 			r.Go(func(*Actor) {})
 		}

@@ -8,7 +8,7 @@ import (
 
 // TestLatency checks both journal modes against full copies.
 func TestLatency(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m, err := schedtest.Compile(Latency)
 		if err != nil {
 			t.Fatal(err)
@@ -53,7 +53,7 @@ func BenchmarkLatency(b *testing.B) {
 // TestInvariantOverride checks that both search modes honor a replaced or
 // disabled histogram invariant.
 func TestInvariantOverride(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m, err := schedtest.Compile(func(s *schedtest.Scenario) { recordRequests(s, "served") })
 		if err != nil {
 			t.Fatal(err)

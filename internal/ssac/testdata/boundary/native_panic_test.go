@@ -21,7 +21,7 @@ func panicNilError() {
 }
 
 func TestCaseNativePanic(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, setup := range []func(*st.Scenario){
 			func(s *st.Scenario) {
 				s.Go("code", func(a *st.Actor) {
@@ -64,7 +64,7 @@ func TestCaseNativePanic(t *testing.T) {
 }
 
 func TestCaseNativePanicProjection(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		for _, setup := range []func(*st.Scenario){
 			func(s *st.Scenario) {
 				s.Go("pick", func(a *st.Actor) { panic(a.Choose("pick", 2)) })
@@ -126,7 +126,7 @@ func TestCaseNativePanicProjection(t *testing.T) {
 // A local type can shadow a package type with the same spelling. Its
 // identity is unavailable to the full-copy projection.
 func TestCaseNativeLocalPanic(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(func(s *st.Scenario) {
 			s.Go("local", func(*st.Actor) {
 				type panicTypeSSA int8

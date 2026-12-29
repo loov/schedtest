@@ -270,7 +270,7 @@ func lookupCompiledSite(setup any, shared bool, variant string) (compiledSite, e
 	}
 	if !ok {
 		if variant != "" {
-			return compiledSite{}, fmt.Errorf("schedtest: %s:%d: undeclared source variant, include the config in RunTestWithVariants", file, line)
+			return compiledSite{}, fmt.Errorf("schedtest: %s:%d: undeclared source variant, include the config in RunWithVariants", file, line)
 		}
 		return compiledSite{}, fmt.Errorf("schedtest: %s:%d: no compiled scenario", file, line)
 	}

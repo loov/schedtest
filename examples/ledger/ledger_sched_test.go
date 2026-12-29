@@ -41,7 +41,7 @@ func Payments(s *schedtest.Scenario) {
 // TestLedger checks that copied and reversible searches both find
 // all three account splits with matching audits and receipts.
 func TestLedger(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		m, err := schedtest.Compile(Payments)
 		if err != nil {
 			t.Fatal(err)
@@ -91,7 +91,7 @@ func Declined(s *schedtest.Scenario) {
 }
 
 func TestDeclined(t *testing.T) {
-	schedtest.RunTest(t, func(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
 		got := schedtest.Check(t, Declined, schedtest.Options{Compact: true, Audit: true})
 		if !got.Complete || got.Runs != 2 {
 			t.Fatal(got)

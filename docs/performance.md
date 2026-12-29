@@ -250,7 +250,7 @@ choice of the other.
 
 ## Speed and memory
 
-[RunTest](compiled-overlay/boundary.md) builds a child test binary
+[Run](compiled-overlay/boundary.md) builds a child test binary
 on first use. Measure both the build and the cost of running an
 unchanged test again. In the package from [your first test](first-test.md),
 give both runs a fresh directory for the compiled binary cache.

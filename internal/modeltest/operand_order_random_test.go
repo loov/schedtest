@@ -124,7 +124,7 @@ func apply(x any, y int) int {
 
 const programs = %d
 
-func TestSources(t *testing.T) { schedtest.RunTest(t,checkSources) }
+func TestSources(t *testing.T) { schedtest.Run(t,checkSources) }
 func checkSources(t *testing.T) {
 	bad, open := 0, 0
 	for i, setup := range setups {

@@ -19,7 +19,7 @@ import (
 	"github.com/loov/schedtest/internal/proctree"
 )
 
-// RunTest runs body in a copy of the package test binary built with
+// Run runs body in a copy of the package test binary built with
 // compiled scenarios. Call it once from a top-level test and put all
 // setup, subtests and cleanup inside body. Package initialization and
 // code outside body run again in the child.
@@ -31,29 +31,29 @@ import (
 // check storage using the same generated actor code.
 //
 // Select SharedMemory, Mode, ReusePools and resource limits inside body.
-// Declare changes to the reachable source with RunTestWithVariants.
-func RunTest(t *testing.T, body func(*testing.T)) {
+// Declare changes to the reachable source with RunWithVariants.
+func Run(t *testing.T, body func(*testing.T)) {
 	t.Helper()
-	RunTestWithVariants(t, nil, body)
+	RunWithVariants(t, nil, body)
 }
 
-// RunTestWithVariants runs body once in a child built with the declared
+// RunWithVariants runs body once in a child built with the declared
 // Overlay, Replace, Reject, Yield, Sentinels, FreshGlobals and Pools
 // settings. Use the matching config when compiling inside body.
 // Mode can change at runtime. Declare SharedMemory with a source variant
-// to request that layout. Ordinary RunTest configurations remain available.
+// to request that layout. Ordinary Run configurations remain available.
 //
 // The parent and child both construct configs before entering body.
 // Keep them deterministic. Source changes affect only modeled code.
 // Native replay cannot apply source overlays.
-func RunTestWithVariants(t *testing.T, configs []ModelConfig, body func(*testing.T)) {
+func RunWithVariants(t *testing.T, configs []ModelConfig, body func(*testing.T)) {
 	t.Helper()
 	sources, err := declaredSources(configs)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(t.Name(), "/") {
-		t.Fatal("schedtest: call RunTest at the top level and put subtests inside it")
+		t.Fatal("schedtest: call Run at the top level and put subtests inside it")
 	}
 	if compiledCheck != nil {
 		// In a package-wide child the Go testing driver owns the
@@ -69,7 +69,7 @@ func RunTestWithVariants(t *testing.T, configs []ModelConfig, body func(*testing
 		return
 	}
 	if _, loaded := boundaries.LoadOrStore(t, true); loaded {
-		t.Fatal("schedtest: use one RunTest per test")
+		t.Fatal("schedtest: use one Run per test")
 	}
 	t.Cleanup(func() { boundaries.Delete(t) })
 	filter, err := childFilter(t.Name(), flag.Lookup("test.run").Value.String())

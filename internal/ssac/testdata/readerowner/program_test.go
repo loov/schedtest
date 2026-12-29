@@ -33,7 +33,7 @@ func TestShared(t *testing.T) {
 }
 
 func TestCaseReaderOwner(t *testing.T) {
-	st.RunTest(t, func(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		m, err := st.Compile(Grouped)
 		if err != nil {
 			t.Fatal(err)
