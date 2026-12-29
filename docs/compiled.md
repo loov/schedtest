@@ -86,10 +86,12 @@ as they do in a normal Go test run. The file that defines this
 ## Which compiled code runs?
 
 The [builder](../boundary_build.go) finds setups in Go source without
-running the tests. Keep each setup on its own line. The child uses the
-source position to [bind](../boundary_child.go) the setup and reports
-a diagnostic if it cannot identify it. An unsupported operation in
-one setup leaves the other scenarios available.
+running the tests. Keep each setup on its own line. The child uses a
+[generated lookup](../boundary_index.go) to identify the setup by
+source position, then [binds it](../boundary_child.go). The lookup
+accepts absolute and trimmed paths and reports missing or ambiguous
+positions. An unsupported operation in one setup leaves the other
+scenarios available.
 
 The compiler emits [resumable Go](../internal/ssac/general.go) for the
 reachable functions. It can also specialize a setup into a machine

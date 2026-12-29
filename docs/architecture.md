@@ -10,14 +10,18 @@ runs separate `native` and `model` subtests.
 
 ## Execution
 
-The [builder](../boundary_build.go) loads the selected source, finds
-setups and compiles resumable Go in a temporary overlay. The child
-binds each setup at its source position. The original test controls
-the search. A package can compile all its tests at once with
-[CompiledTestMain](compiled.md#compile-a-test-package). A source
-variant changes the modeled code while the test itself runs as written.
-Declare edits with [RunWithVariants](compiled.md#declaring-source-variants)
-or pass them to the package's `TestMain`.
+The [builder](../boundary_build.go) loads the selected source into SSA.
+The [compiler](../boundary_compiler.go) analyzes each setup once per
+configuration. It collects the resumable blocks needed for managed
+execution and, where possible, specializes the same graph into a
+typed machine. The original Go test controls the search. A package
+can compile all its tests at once with
+[CompiledTestMain](compiled.md#compile-a-test-package).
+
+A source variant changes the modeled code while the test itself runs
+as written. Declare edits with
+[RunWithVariants](compiled.md#declaring-source-variants) or pass them
+to the package's `TestMain`.
 
 | Execution | State between choices |
 | --- | --- |
@@ -45,6 +49,19 @@ When a selected test needs a build, the [builder](../boundary_build.go)
 runs `go test -c` with an overlay and the private `schedtest_ssa` tag.
 Tests with the same declared source variants can reuse the
 [compiled binary](compiled.md#when-does-go-test-rebuild).
+
+The generated overlay has three parts.
+
+* Each test package gets a [lookup function](../boundary_index.go)
+  for its setups, including imported declarations. It matches the
+  source position, literal or named form, declared variant and memory
+  mode. An ambiguous position produces a diagnostic on selection.
+* Each distinct typed factory has a separate Go file so its imports
+  stay local. Several setups can use one factory while retaining their
+  own input, source offset and native replay plan.
+* The entire binary shares one [block lookup](../boundary_general.go).
+  When binding a frame, the runtime packs up to eight operation codes
+  into a key and looks up the corresponding Go function.
 
 For managed frames, the child loads the scenario package on first use
 and binds the generated blocks for the reachable call graph. Each
