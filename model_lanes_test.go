@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"context"
 	"fmt"
 	"go/token"
 	"go/types"
@@ -13,9 +14,8 @@ import (
 	"time"
 	"weak"
 
-	"golang.org/x/tools/go/ssa"
-
 	"github.com/loov/schedtest/internal/symcheck"
+	"golang.org/x/tools/go/ssa"
 )
 
 // TestLaneWaitAddress checks that the lane key maps a mutex in the actor's
@@ -869,5 +869,37 @@ func TestLaneSetupExtent(t *testing.T) {
 	scan.initial = map[int64]laneCell{1: {lanes: 1}, 8: {lanes: 2}}
 	if set := scan.leads(1, 1<<40); set != 1 {
 		t.Errorf("scanned past setup: %v", set)
+	}
+}
+
+// TestLaneCacheContexts checks that the lane walk does not cache steps when
+// the scenario uses contexts. Cancellation writes context words outside
+// the stepping actor's recorded reads and writes, so a cached step would
+// replay without them.
+func TestLaneCacheContexts(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		slots := make([]int, 2)
+		ctx, cancel := context.WithCancel(context.Background())
+		for id := range 2 {
+			s.Go("worker", func(*Actor) {
+				if ctx.Err() == nil {
+					slots[id]++
+				}
+				cancel()
+			})
+		}
+		s.Go("stop", func(*Actor) { cancel() })
+		Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{Reduction: ReductionPartialOrder, Symmetry: true}
+	if _, err := m.Explore(opts); err == nil || !strings.HasPrefix(m.Explain(opts), "invalid options") {
+		t.Errorf("Explain %q Explore %v", m.Explain(opts), err)
+	}
+	walk := m.model.laneWalk()
+	if walk.startTogether() {
+		t.Fatal("lane walk caches steps of a scenario with contexts")
 	}
 }
