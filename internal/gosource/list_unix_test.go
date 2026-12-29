@@ -49,3 +49,30 @@ fi
 		t.Fatalf("complete listing returned %v, target %q", err, e.files["target"])
 	}
 }
+
+// A relocated go command can select another root even if the build
+// settings and package records happen to be identical.
+func TestInputToolchain(t *testing.T) {
+	dir := t.TempDir()
+	const script = `#!/bin/sh
+case "$1" in
+env) if [ "$3" = GOROOT ]; then echo "$CHILDROOT"; fi ;;
+list) echo '{"Dir":"/module","ImportPath":"p","BuildID":"id","GoFiles":["p.go"]}' ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	key := func(root string) [32]byte {
+		t.Setenv("CHILDROOT", root)
+		key, err := (Build{}).TestInputs(dir, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	if key("/go/a") == key("/go/b") {
+		t.Error("reused key after moving toolchain")
+	}
+}
