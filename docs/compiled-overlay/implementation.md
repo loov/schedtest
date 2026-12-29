@@ -73,9 +73,9 @@ the unmodified model tests against both layouts, including case inputs,
 replay and edited compact observers. The [guarded corpus
 runs](results.md#coverage-and-integration) now cover the Go drivers
 and two x/sync packages. The
-[paired warm searches](results.md#managed-block-dispatch)
+[paired warm searches](results.md#sharing-managed-block-bodies)
 match the default model at 19 allocations and 3,572 bytes per search.
-The paired median time ratios are 1.015 for Transfer and 1.004 for
+The paired median time ratios are 1.013 for Transfer and 1.004 for
 SparseHeapWarm. Both meet the upper bound target. Keep the median
 target open. [Indexing setup positions](results.md#managed-calls-and-branches)
 cut 72% from fresh SparseHeap searches with the package already loaded.
@@ -540,12 +540,13 @@ search over fewer paths cannot close a performance gate.
   Investigate any significant slowdown above 5% or new per-step allocation.
   The [snapshot traces](results.md#saving-suspended-frames-and-binding-literals)
   match on live registers, heap stores and collection decisions.
-  The fresh SparseHeap machine and search still allocate 12 extra
-  objects. Profile generated block closures separately from search.
-  Test continuing within a block after a completed model call. Check
-  that a suspension, panic, deferred call or frame change still reloads
-  the correct continuation. Measure the effect on binary size and
-  Transfer before changing the block length.
+  [Sharing generated blocks](results.md#sharing-managed-block-bodies)
+  brought fresh SparseHeap below the default allocation count.
+  Investigate the 1.72% regression in warm SparseHeap against the
+  previous guarded build. Try longer blocks across straight-line
+  operations. Compare their size and timing with both four and eight
+  instructions. Keep checking exact budgets and resumption after
+  suspension, callback entry, panic and deferred calls.
 * Retain the [21 allocation checks](results.md#do-transitions-allocate).
   Separately measure CPU, allocation sites, escapes, bytes retained per
   state, peak memory, generated source and executable size. Include

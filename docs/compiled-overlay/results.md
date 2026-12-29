@@ -4,7 +4,7 @@
 saved plan on several bounded scenarios. On the seven scenarios in the
 original general storage experiment, compiling the operation sequence increased
 median search time by 26% to 91%. The [managed frame compiler](#managed-frame-coverage)
-uses different code generation. Its [latest warm searches](#managed-block-dispatch)
+uses different code generation. Its [latest warm searches](#sharing-managed-block-bodies)
 match the default model's allocation counts and bytes. Transfer still
 takes longer. The difference on SparseHeapWarm was inconclusive.
 
@@ -593,6 +593,100 @@ The allocation checks for 21 fixed machines and both layouts of 40
 frame fixtures passed at `88cbd744`. At that revision the root race
 suite with crosscheck ran in nine groups and the modeltest race suite
 in three. The two later changes passed focused race and 386 checks.
+
+### Sharing managed block bodies
+
+The [generator](../../internal/ssac/general.go) now registers one
+function per block shape. Each machine selects those functions into
+a dispatch table. The executing frame supplies the instructions and
+operands, so two machines can use different values at the same program
+counter. A [regression test](../../model_binding_test.go) checks that
+binding 33 blocks, including a partial tail, allocates just the table.
+
+A finished model call or slice length can continue in the current
+block. A dynamic call, a frame change or a suspension still leaves
+the block. The following instruction has its own budget and memory
+check. Bound loads, stores and addresses can skip the instruction
+lookup when the memory check is disabled.
+
+The [operand orderer](../../model_operandorder.go) uses the first
+debug reference to identify the expression. Any later value reference
+can prevent moving an address. Keeping both facts in one map entry
+saves the list of references per value. Counting instructions and
+debug references separately sizes the table and instruction buffer.
+
+Allocation profiles of 5,000 fresh SparseHeap iterations with
+`-test.memprofilerate=16384` attributed about 80,400 objects to
+block binding before and 7,800 after. The instruction pass in the
+operand orderer fell from about 440,100 objects to 127,800. These
+are sampled estimates. The benchmarks give the totals per operation.
+
+| Fresh operation | Previous guarded | Default | Guarded |
+| --- | ---: | ---: | ---: |
+| SparseHeap | 489 / 138,729 B | 410 / 134,809 B | 407 / 133,673 B |
+| CompileSentinel | 223 / 54,932 B | 216 / 54,851 B | 215 / 54,628 B |
+
+The [640 samples](frame-blocks.csv) use the [four benchmarks and
+paired procedure](#managed-calls-and-branches). Use the order below
+and reverse it on even rounds. Apply each experimental patch separately
+to `0ba3accb` with `git apply --unidiff-zero`.
+
+| CSV name | Build | Package binary in MB |
+| --- | --- | ---: |
+| model | Default at `4d3339c7` | 30.15 |
+| before | Guarded at `4d3339c7` | 281.47 |
+| direct | Guarded at `0ba3accb` with call continuation | 281.78 |
+| trial | [Shared functions](frame-trial.patch) with instruction lookups | 277.93 |
+| blocks | [Shared functions with direct memory operations](frame-blocks.patch) | 276.70 |
+| eight | Same as blocks, changing FrameShape from four to eight entries | 288.22 |
+| default | Default at `03fb637e` | 30.15 |
+| guard | Guarded at `03fb637e`, including operand ordering changes | 276.67 |
+
+The table shows median times in µs. The last column compares the
+guarded and default builds at `03fb637e` by paired median and
+one-sided 95% upper bound.
+
+| Workload | Previous guarded | Default | Guarded | Guarded / default |
+| --- | ---: | ---: | ---: | ---: |
+| Transfer | 17.44 | 17.20 | 17.42 | 1.013 / 1.019 |
+| SparseHeapWarm | 6.673 | 6.755 | 6.788 | 1.004 / 1.011 |
+| SparseHeap | 83.24 | 78.96 | 79.71 | 1.015 / 1.021 |
+| CompileSentinel | 123.5 | 119.5 | 119.9 | 0.978 / 1.070 |
+
+The 20 pairs agree on states, steps, runs and retained bytes for
+both warm searches. Each used 19 allocations and 3,572 bytes.
+Benchstat found that fresh SparseHeap improved 4.24% against the
+previous guarded binary (p < 0.001). The default improved 3.40%
+(p < 0.001). Warm SparseHeap slowed 1.72% in the guarded binary
+(p = 0.004). The difference from the current default on that
+workload was inconclusive (p = 0.082). Transfer was 1.24% slower
+than the current default (p < 0.001). Both warm searches still
+miss the [median target](implementation.md#performance-and-build-cost).
+
+Continuing within the block after a call reduced SparseHeapWarm
+time by 1.17% (p = 0.021). Moving instruction lookups into shared
+functions then added 3.13% (p < 0.001). Skipping the lookups on
+bound memory operations reduced binary size by 1.23 MB with no
+clear timing effect (p ≥ 0.081). The eight-instruction experiment
+reduced Transfer time by 3.12% relative to `blocks` (p < 0.001)
+but grew the binary by 11.52 MB. SparseHeapWarm took 0.39% longer
+(p = 0.050). Keep four for now and test longer sequences where
+control can actually reach the later instructions.
+
+CPU profiles for 300,000 Transfer searches under `Explore` showed
+1.91 s in `Executor.run` before, 1.82 s after and 1.66 s in the
+current default. For SparseHeapWarm the corresponding times were
+0.70 s, 0.63 s and 0.62 s. These samples do not explain the small
+warm regression. Repeat the timings after changing the dispatch
+layout. Keep instruction charging, shared accesses, recovery and
+replay in the comparison.
+
+At `03fb637e` the guarded tests passed 671 ordinary and 107 declared
+variant selections, all 210 workflows and the [pinned corpus](#coverage-and-integration).
+The root suite ran in nine groups with race and crosscheck,
+and modeltest ran in three with race. Modeltest and the examples
+also passed with crosscheck. The focused 386 checks included call
+outcomes, instruction budgets and operand ordering.
 
 ### Row buffer scheduling
 

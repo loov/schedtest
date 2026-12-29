@@ -53,12 +53,12 @@ setup, escaping closures and dynamic goroutines can use [managed
 frames](../../model_compiled.go). Both paths run generated Go.
 
 The child loads the scenario package on first use of managed frames.
-It binds typed instructions and register destinations for the entire
-call graph before running setup. Missing code fails compilation. Each
-machine owns its heap, stacks and bindings. The child shares generated
-code for identical sequences of up to four operations. Returning from a
-call, unwinding a panic or resuming a parked actor can enter a block in
-the middle.
+Before running setup, it selects [generated blocks](results.md#sharing-managed-block-bodies)
+and binds operands for the entire call graph. Missing code fails
+compilation. Each machine owns its heap, stacks and bindings. Identical
+sequences of up to four operations share code. Each block reads the
+active frame's operands. Returning from a call, unwinding a panic or
+resuming a parked actor can enter a block in the middle.
 
 Set `Goroutines`, `MaxCallDepth`, `MaxInstructions`, `MaxHeapWords` and
 `ReusePools` inside the callback. A nonzero setting selects managed
