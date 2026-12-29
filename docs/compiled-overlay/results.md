@@ -95,7 +95,7 @@ allocates 2.76 times the bytes of the default model.
   still binds SSA descriptors and uses runtime operand, call and branch
   helpers. It proves an alternative execution path, but still depends
   on interpreter source and metadata. It cannot ship independently.
-* [Regions](../../model_generate.go) are the existing hybrid overlay.
+* Regions (revision `b884ccc1`) are the existing hybrid overlay.
   They still return to dispatch. The branch extends them with
   width-correct arithmetic and checked pointer-to-array indexing.
   The R4 key includes instruction count, array length and stride.
@@ -121,7 +121,7 @@ visited 1,120 states and 2,804 steps on 1,688 paths.
 | Direct typed Go | — | 207 µs |
 | Saved plan | — | 207 µs |
 
-The [dispatch adapter](../../research_storage_test.go) copies live
+The dispatch adapter (revision `b884ccc1`) copies live
 values between a typed world and the original actor frame and runs the
 typed check. It compares every reachable successor against direct Go.
 The walk includes the initial world as a 1,121st value. Conversion and
@@ -1743,7 +1743,7 @@ register and literal arguments in all four generated register
 functions. Deferred panic accounting inhibited inlining. The Go bounds
 check diagnostic reported 21 checks in the generated blocks file.
 
-The [diagnostic overlay](../../research_diagnostic_test.go) records
+The diagnostic overlay (revision `b884ccc1`) records
 the original opcode before binding. These are counts after the two
 region changes, outside timed builds. Each search observed zero budget
 fallbacks and zero transition lookup hits. The calibration varies loop

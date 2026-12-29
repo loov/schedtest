@@ -21,12 +21,12 @@ before either writes. Check three things.
 If all three are true, check [whether the search finished](#the-search-stops-early).
 A bug that needs a third caller also needs a test with three actors.
 
-If the log says `generated runner`, the plan can also be older than the
-code. [Check that it is current](schedgen.md#test-existing-methods).
+If compilation reports a missing boundary, move the model call into
+`RunTest` or `RunBenchmark`. [Migrate any old plan files](schedgen.md).
 
 ## The actors never switch where I expect
 
-On the interpreted runner, a call to `c.Add()` can pause at a mutex lock
+On the compiled model, a call to `c.Add()` can pause at a mutex lock
 inside the method. Ordinary reads and writes between locks usually run
 in one step. To explore a switch between the load and store in `n++`,
 use `schedtest.ModelConfig{SharedMemory: true}.Check(t, setup, schedtest.Options{})`.
@@ -52,7 +52,7 @@ itself cannot capture a counter from the surrounding test. Move
 
 For an input such as a caller count from a table, pass the value to
 [CheckCase](first-test.md#vary-the-input). Setup receives it as its
-second argument. The interpreter also allows a captured `*testing.T`
+second argument. The model also allows a captured `*testing.T`
 for [supported test methods](model.md#setup-and-inputs).
 
 ## The search stops early
@@ -96,13 +96,12 @@ a retry counter can create a new state on every pass.
 
 For a short trial, set `MaxRuns`. For a full search, try
 [search options](search.md#speed-up-a-value-search) on a small case
-first. If you repeatedly explore the same fixed layout, consider
-[a generated plan](schedgen.md).
+first. For repeated searches, compile once and reuse the machine.
 
 ## When should I run the race detector?
 
 Run `go test -race ./...` on tests that exercise the implementation
-with real goroutines. The interpreter works on copies of the program's
+with real goroutines. The model works on copies of the program's
 memory. Keep ordinary Go tests or [native scenarios](goroutines.md)
 that exercise the original code.
 

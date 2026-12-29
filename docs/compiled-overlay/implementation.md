@@ -515,7 +515,7 @@ when fine-grained scheduling is disabled.
    bits reduces the untimed four-actor search from 115 states to 47.
    Managed frames, inferred symmetry and explicit declarations agree.
    The `selectcase` tests now check model schedules for handoff,
-   buffering and cancellation. Its [old plan](../../internal/ssac/testdata/baseline/selectcase_plan.txt)
+   buffering and cancellation. Its old plan (revision `b884ccc1`)
    loads only in historical comparisons. The [row buffer](results.md#row-buffer-scheduling)
    now runs both transfer setups and the interruptible benchmark in a
    compiled child. [The native helper example](../goroutines.md#moving-native-helpers-off-schedgen)

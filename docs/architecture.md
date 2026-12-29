@@ -1,103 +1,45 @@
 # How the runners fit together
 
-This page follows a scenario from setup through execution and state
-storage. If you are writing a test, start with the [first test guide](first-test.md).
-
-To follow a search in the source, start at [Check](../check.go).
-The [interpreter](../model_compile.go) and [generator](../internal/compiler/scenario.go)
-both feed the [value search](../machine.go). The [native search](../search.go)
-runs goroutines and repeats earlier steps to reach a branch.
-
 ## Choosing an entry point
 
-Start with `schedtest.Check(t, setup, schedtest.Options{})`. It uses a generated plan when
-one is registered for setup. Otherwise it compiles the source. Use
-`ModelConfig.Check` to force the interpreted runner or supply replacements.
-For table tests, `CheckCase` copies a value into each scenario.
-
-Use `Compile`, `CompileCase` or `CompileLinear` when you need the machine
-itself. Call its `Explore` method to inspect an error or `Search` to fail
-a test. Compilation fixes the scenario, while each search chooses its
-own bounds and reductions. State IDs belong to one machine.
-
-Use `Test` for native execution with explicit scheduling points. Its
-error-returning counterpart is the package function `Explore`. Use
-`Both` to run a scenario in separate `native` and `model` subtests.
-The model uses compiled SSA inside `RunTest` and the interpreter outside it.
+Use [RunTest](compiled-overlay/boundary.md) or `RunBenchmark` for a
+model. Put [Check](../check.go), `Compile`, `CompileCase` and
+`CompileLinear` inside the callback. Use [Test](goroutines.md) for
+real goroutines with explicit steps. Inside a compiled test, `Both`
+runs separate `native` and `model` subtests.
 
 ## Execution
 
-A scenario describes actors and checks. The native runner starts real
-goroutines. The other two runners expose a `Machine` to the same search
-in `machine.go`.
+The [builder](../boundary_build.go) loads the selected source, finds
+setups and compiles resumable Go in a temporary overlay. The child
+binds each setup at its source position. The original test controls
+the search. A package can compile all its tests at once with
+[CompiledTestMain](../boundary_package.go).
 
-| Runner | Who advances an actor | How a branch is restored |
-| --- | --- | --- |
-| Native | Go inside a synctest bubble | Start a new bubble and replay the prefix |
-| Generated | Code emitted by schedgen | Copy a Go value or undo journaled writes |
-| Interpreted | The SSA interpreter in schedtest | Select a saved state ID |
+| Execution | State between choices |
+| --- | --- |
+| Fixed SSA specialization | A typed snapshot, copied or updated with a rollback journal |
+| Managed SSA frames | Interned snapshots of the heap, stacks and scheduler |
+| Handwritten machine | The value returned by the transition function |
+| Native Go | A fresh run that replays the prefix |
 
-A serial value search runs the applicable checks after a step in this
-order, starting with `Check`, then pending coverage goals, `CheckTransition`,
-`Eventually` and, in a state without choices, `Terminal`. Once `Eventually`
-holds, that path needs no further progress checks for it. Parallel workers
-check safety first and a separate pass checks progress. A failing path
-goes through `replay.go` to recover the first failure in serial order. `TestRandomReplay` compares the
-two on machines whose callbacks fail in random states.
+Both compiled layouts feed the [value search](../machine.go).
+Dynamic calls, allocation and explicit execution limits use managed
+frames. The [emitter](../internal/ssac/general.go) builds blocks for
+the reachable operations. The [runtime](../model_compiled.go) invokes
+those blocks and accounts for suspension, instruction limits and
+panic recovery. Fixed layouts can use managed frames for detailed
+replay and reduction checks.
 
-Keep choice numbering, replay, failure formatting and search options
-shared. A machine supplies its own step locations and can supply field
-changes for opaque snapshots. Both source tools use `internal/gosource`
-for build selection and package imports. The native runner executes
-Go code directly.
+The [native search](../search.go) explores schedules over real Go
+code. Native and compiled steps can differ. The [historical
+measurements](compiled-overlay/results.md) distinguish comparisons
+of matching graphs from comparisons of terminal outcomes.
 
-Before type checking, `internal/contract` turns the
-[contract](contracts.md) comments of a package into Go code that calls
-interpreter intrinsics.
-
-## What the three runners do today
-
-Native tests check the actual runtime and external dependencies. A
-failure in the interpreter can be compared with the same setup on Go.
-Native wakeups can run several goroutines between choices, so replay
-uses a different traversal from a value machine.
-
-Generated plans support bounded channels, select and compact rollback.
-They remain useful for small fixed layouts and tight search loops.
-The interpreter supports dynamic allocation and existing methods
-without a generated actor API. It pays for compilation, instruction
-dispatch and retaining snapshots.
-
-## Cost of a four-actor counter
-
-Run `go test ./examples/race -run '^TestCheck$' -bench '^BenchmarkPageHits$'`
-to check the graph and time the current compiled search.
-The historical results below are medians of five runs in one process, measured in December
-2026 on an Apple M4 Max with Go 1.27.4. The times exclude generation
-and loading the package source, which took 79 ms on the first run.
-
-| Runner | States | Steps | Search |
-| --- | ---: | ---: | ---: |
-| Generated | 1,120 | 2,804 | 0.22 ms |
-| Interpreted | 1,120 | 2,804 | 1.7 ms |
-| Native replay of the generated plan | 1,120 | 14,156 | 14 ms |
-
-The interpreter visits the same states and steps as the generated
-plan. Replay repeats the steps leading to each branch, so it takes more
-steps for the same states. `go test -run '^TestStudyGeneral$' -v .`
-loads the saved plan and checks the counts in this table.
-
-The [research plan for one compiled SSA backend](compiled-overlay.md)
-aims to retire both `schedgen` and the interpreter while matching the
-speed of generated plans and supporting most of Go. Today's plans give
-us a baseline for direct field access, typed copies and compact rollback.
-The interpreter provides a reference for dynamic state, scheduling
-and replay during migration.
-
-## Interpreted reductions
+## Managed reductions
 
 The optimized serial partial-order search records heap and clock accesses
-as it runs each variant. When a reduction asks the interpreter's `Access`
+as it runs each variant. When a reduction asks the model's `Access`
 callback instead, it probes up to 16 variants per operation and treats
 wider choices as conflicting with everything. Operations on the same
 condition share a waiter set. If a step can move heap addresses, the
@@ -109,16 +51,16 @@ read-only critical section can also run first if it returns to the same
 lock, depends only on stable inputs and moves the lane key forward. A
 conflicting write restarts the search with symmetry alone.
 
-## Interpreted state storage
+## Managed state storage
 
-The interpreter loads the active Go files with the Go toolchain and
+The model loads the active Go files with the Go toolchain and
 type-checks imports from the same module. It converts reachable
 functions to static single assignment (SSA) form. After setup, each
 branch starts from a snapshot of the heap, actor stacks, timers and
 wait queues. Pointers and slices keep their aliases across a step.
 
 The setup heap stays at fixed addresses. After an actor allocates,
-the interpreter follows typed references from setup objects, stacks,
+the model follows typed references from setup objects, stacks,
 deferred calls and timers. It copies reachable dynamic objects in
 reference order. An interior pointer keeps its offset. This makes
 equivalent heaps compare equal across allocation orders. Collection
@@ -182,7 +124,7 @@ calls the checker from `Resume`, and `visitTest` wraps `Check` for the
 searches that keep persistent states, which are DPOR, a recorded graph and
 all searches of a `Group`. `untestable` refuses a compiled machine whose
 callbacks changed. `sampleSymmetry` runs after the search of a machine that
-the interpreter did not build. `Verify` and the `crosscheck` build tag set
+the model did not build. `Verify` and the `crosscheck` build tag set
 `untested`, because they compare the merged states themselves and a second
 search would hide what they look for. `TestSymmetryModes` fails for a new
 option, reduction or callback until it knows about it.
@@ -197,26 +139,26 @@ keys. For small fixed heaps, it can reuse an actor
 transition after matching the actor's state, including the locks it
 holds, the choice, time and every heap word touched by that transition.
 
-The optimized interpreter uses the same exact key for state comparison
+The optimized model uses the same exact key for state comparison
 and restoration. It records the heap layout and page roots, actor IDs,
 clock, timers and failure status. Each actor ID identifies a suspended
 stack and its wait and join addresses. Actors share immutable frames.
 Each suspension point stores one base register set. Sparse changes
 refer directly to that base.
 
-The interpreter appends keys to byte buffers in groups of 256 states.
+The model appends keys to byte buffers in groups of 256 states.
 A hash table maps 32-bit fingerprints to candidate state IDs. A lookup
 compares the full key before reusing an ID. Growing the table moves
 only fingerprints and IDs.
 
-The interpreter keeps two decoded states for stepping and comparing
+The model keeps two decoded states for stepping and comparing
 neighbors. Backtracking or replay can reload any earlier state by ID.
 Keys, actor records, pages and other interned values stay in the machine
 for its lifetime. Changed pages update the path to the root. The tree
 grows with the highest written page and shrinks when high pages return
 to zero.
 
-When checking linearizability, the interpreter can reuse the sequential
+When checking linearizability, the model can reuse the sequential
 prefix of the previous history up to the first changed or overlapping
 call. The full-copy runner checks from the beginning.
 
@@ -243,25 +185,25 @@ at once, keep an index in a closure or a choice, or compare what setup left
 behind. `TestLaneOriginsCarried` combines them. `TestLaneValues` has programs
 in which a number, a length or an address is not what it seems.
 `TestLaneInstructions` needs a program in `laneThrough` for every kind of SSA
-instruction that the interpreter supports. Add an operation that ends a step
+instruction that the model supports. Add an operation that ends a step
 to `laneSteps`. An instruction or a modeled call counts as one that can panic
 unless `laneBody.panics` or `total` says otherwise. `TestLanePanics` needs a
-program in `panicking` for every panic text of the interpreter.
+program in `panicking` for every panic text of the model.
 Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary
 generated expressions. The oracle runs the compiled Go program and
-compares its observable traces with the interpreter.
+compares its observable traces with the model.
 For faster input fuzzing, run
 `go test ./internal/modeltest -run '^$' -fuzz '^FuzzInterpreterValues$'`.
-The same function runs natively and in the interpreter on each input.
+The same function runs natively and in the model on each input.
 It compares arithmetic, the contents of overlapping slices and their
 backing array, interface comparisons and recovered panics.
 `TestGoTexts` compares values, panic texts and crashes of generated
 programs without a schedule. Add a pattern to `goTexts` when the
-interpreter learns an operation, and run the test after a Go upgrade.
+model learns an operation, and run the test after a Go upgrade.
 
 `TestGoCorpus` runs a small set of Go's regression programs from
 `GOROOT/test` when installed. Each program must pass its own assertions
-in compiled Go and then in a single interpreted actor. To scan a trusted
+in compiled Go and then in a single compiled actor. To scan a trusted
 Go source checkout, run
 
 ```
@@ -270,7 +212,7 @@ SCHEDTEST_GO_TEST=/path/to/go/test go test -count=1 -v -run '^TestGoCorpus$' ./i
 
 The scan looks for standalone `// run` programs with a nonempty main and
 no imports, goroutines, init functions or output. The two runs use
-separate binaries built with the active toolchain. The interpreter uses
+separate binaries built with the active toolchain. The model uses
 `FreshGlobals` and larger heap, call and instruction limits for Go's
 stack and garbage collector tests. The scan reports rejected programs
 and model limits as skips. The regular set requires every program to run.
@@ -289,7 +231,7 @@ build. The CSV writer and the 128-bit arithmetic in `net/netip` run
 with their in-package tests. Reader tests that reach `io.Discard.ReadFrom`
 run with both pool reuse policies.
 
-For selected table tests the interpreter runs each
+For selected table tests the model runs each
 `t.Run` callback synchronously with a fresh test handle. Any failed
 assertion fails the comparison. Parallel subtests are unsupported.
 The JSON wire tests run from the source of the experimental package
@@ -313,7 +255,7 @@ SCHEDTEST_GO_SRC=/path/to/go/src go test -count=1 -v -run '^TestGoStdlib$' ./int
 This selects test sources. Imports come from the active toolchain.
 The regular tests remain mandatory during a scan. Additional library
 tests run in separate packages so their initializers cannot block the
-regular tests. They can report interpreter compilation errors and
+regular tests. They can report model compilation errors and
 model limits as skips. A
 native skip, a failed assertion or an incomplete search fails the run.
 The selection avoids assertions about allocation counts, random map
@@ -326,7 +268,7 @@ a compiled machine.
 for a fresh machine with a large, sparsely written slice. It includes
 machine metadata. Use the same toolchain and machine for comparisons.
 
-### Cross-check the interpreted runner
+### Cross-check the compiled model
 
 `(schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(setup)` checks each prefix
 against a second run with a full heap and stack copy. It compares
@@ -338,9 +280,7 @@ allocation limit first, which the search reports as a limitation.
 `Mode: schedtest.ModelReference` runs the full-copy version alone. It keeps dead
 registers and unreachable objects. Neither mode merges prefixes, so
 `Options.Verify`, which compares states, refuses both. Use small
-inputs or a path budget. The reference runner bypasses the optimized
-register instructions. Both runners share the SSA front end and
-synchronization rules.
+inputs or a path budget. Both modes share the compiled operations and synchronization rules.
 
 ### Cross-check the search modes
 
@@ -355,10 +295,6 @@ A mode that disagrees with the plain search fails the test that owns
 the scenario. `crosscheck.go` lists the scenarios that `SharedMemory`
 is right to treat differently, with the reason. The run takes over three
 minutes, so it is not part of an ordinary `go test`.
-
-Use `go test ./internal/compiler -fuzz FuzzSyncPlans` after changing how
-the generator binds locks and OnceFuncs. It builds random programs that
-alias, rebind and copy them, and compares each plan with the interpreter.
 
 Run `go test ./internal/modeltest -fuzz=FuzzRunnerAgreement -fuzztime=1m` to
 compare native Go and compiled SSA on small programs. Each input

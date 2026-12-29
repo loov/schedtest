@@ -29,7 +29,7 @@ actors read zero before either wrote a new value. Step 5 changes `c.n` from 0 to
 so only `done` changes. That leaves two completed calls and one increment.
 
 Run one scenario in one test. Each number is the actor's zero-based
-scheduler slot. In an interpreted scenario, goroutines started during
+scheduler slot. In a compiled scenario, goroutines started during
 setup also take slots. Use `m.ActorID(name)` to look up a named actor.
 `a.Index()` counts only registered actors. Use `2.1` for actor 2, variant 1, and `@10ms` to
 advance the clock by 10 ms.
@@ -54,9 +54,9 @@ Version 2 files identify the scheduling rules in `Scheduling`.
 
 | Scheduling | Where the choices apply |
 | --- | --- |
-| `model` | Ordinary interpreted and compiled SSA scenarios |
+| `model` | Ordinary compiled SSA scenarios |
 | `shared-memory` | Scenarios compiled with `SharedMemory` enabled |
-| `machine` | Handwritten value machines and generated plan searches |
+| `machine` | Handwritten value machines and historical plan searches |
 | `native` | Native goroutine searches and native plan replay |
 
 When migrating from schedgen, run `schedtest explore` again to record
@@ -144,8 +144,8 @@ the same steps checks only the machine's assertions.
 | What you use | What it does |
 | --- | --- |
 | `-schedtest.replay` or `Options.Schedule` | Follows one recorded schedule on the same runner |
-| `plan.Replay(t, opts)` | Runs a generated plan on the native runner, replaying earlier steps to reach each branch |
-| `m.ReplayNative(t, failure)` | Reruns a failure from the interpreted runner as real Go to see whether it reproduces |
+| `plan.Replay(t, opts)` | Runs a handwritten plan on the native runner, replaying earlier steps to reach each branch |
+| `m.ReplayNative(t, failure)` | Reruns a failure from the compiled model as real Go to see whether it reproduces |
 
 For a named scenario with a registered plan, use
 `schedtest.Replay(t, setup, opts)` to run the generated actors.
@@ -182,7 +182,7 @@ Each command accepts only its own flags. Run `schedtest explore -h` to
 list them. Arguments after `--` go to `go test`, for example
 `schedtest explore ./... -- -timeout=1h`. Build flags there, such as
 `-tags`, `-race` and `-modfile`, also select the files that the compiled
-child and the [interpreted runner](model.md) read. Pass a Go source overlay
+child and the [compiled model](model.md) read. Pass a Go source overlay
 after `--` or in `GOFLAGS`. The overlay file may have a relative name.
 Use absolute paths inside it. The CLI inserts native gates into the
 selected sources and keeps other replacements and deletions.
@@ -202,25 +202,13 @@ A flag that `go test` does not know goes to the test binary, as in
 tests after `-args`. The package belongs before the `--`, since the
 command selects packages from that argument.
 
-For a compiled-only run, use the same build tag as `go test`. The
-command leaves compilation to `RunTest` and `RunBenchmark` in every
-build. The tag disables the interpreter in the host too. Pass it
-again for replay and minimization.
-
-```sh
-schedtest explore ./queue -- -tags=schedtest_compiledonly
-schedtest replay failure.json -- -tags=schedtest_compiledonly
-schedtest minimize failure.json -- -tags=schedtest_compiledonly
-```
-
 The CLI and plain `go test` both require test sources that build
-without generated constructors supplied by the command. Move checks
-inside [RunTest](compiled-overlay/boundary.md#moving-tests-to-runtest)
-and remove old generated plans. For legacy tests, [check the saved
-plan](schedgen.md#test-existing-methods) before using `-overlay=false`.
+without generated constructors. Move checks inside
+[RunTest](compiled-overlay/boundary.md#moving-tests-to-runtest) and
+[migrate saved plans](schedgen.md). No extra build tag is needed.
 
 The CLI still inserts [native gates](goroutines.md#schedule-native-calls-with-an-overlay)
-for files marked `//schedtest:native`, even with the compiled-only tag.
+for files marked `//schedtest:native`.
 Use `-overlay=false` to run the files as written. This skips those
 gates and the check for saved plans.
 
@@ -233,7 +221,7 @@ recorded payload type as well as the cause text. Older reports without
 a type still match by text alone.
 
 Two functions can each declare a type with the same name. The
-interpreter includes the declaration number in the type it records.
+model includes the declaration number in the type it records.
 For a native panic, reflection hides that number. If a local type is
 possible or its source is unavailable, the report also identifies the
 type inside the exact test executable. Rebuilding a different executable
@@ -264,7 +252,7 @@ A shorter prefix can strand a native waiter. In that case, provide a
 
 ## Inspect the state
 
-A [generated plan](schedgen.md) can show the source line, local variables
+A compiled machine can show the source line, local variables
 and changed fields for each step. Call `plan.Explore(opts)` to inspect a
 failure without failing the test immediately.
 
@@ -290,7 +278,7 @@ of calls can differ. See
   their last observed changes and can include private test data.
   Select a step to follow earlier steps of that actor, shared writes
   it observed and notifications that woke it. The checkbox hides
-  unrelated steps. The interpreted runner shows source lines and live scalar
+  unrelated steps. The compiled model shows source lines and live scalar
   values. The reports also record synchronization events and draw blocked
   actors and resources using [layout](https://github.com/loov/layout).
 - `failure.WriteWaitGraph(w)` writes just the SVG. A mutex points to its
@@ -299,7 +287,7 @@ of calls can differ. See
   where the actor waited and the last signal or broadcast.
 - `failure.WriteRegression(w, "race", "TestRestoreSavedPlan", "newRestore")`
   writes a test for a new `_test.go` file. This example uses the
-  [historical race plan](../internal/ssac/testdata/baseline/race_plan.txt)
+  historical race plan (revision `b884ccc1`)
   and a failure from `newRestore().Explore(schedtest.Options{})`. For a native failure the test
   calls `Plan.Replay`, so supply a plan with the same goroutine setup.
   The zero-argument constructor must recreate the inputs and checks. In particular,
@@ -313,8 +301,7 @@ of calls can differ. See
   writes a test for a package-level scenario such as
   [Restore](../examples/race/race_sched_test.go). It embeds the reduced schedule.
   For a native failure it calls `schedtest.Test` and ignores `cfg`.
-  Otherwise it declares the model settings with `RunTestWithVariants`
-  unless the config explicitly requests the interpreter. For a script
+  Otherwise it declares the model settings with `RunTestWithVariants`. For a script
   failure it writes the
   named commands, including `Expect` and `Until`. Use this method for
   scripts since a plan alone cannot replay their predicates. A progress
@@ -388,7 +375,7 @@ snapshots and bytes in the outer snapshot.
 
 ## Native comparison
 
-For a failure from the interpreted runner, call
+For a failure from the compiled model, call
 `result, err := m.ReplayNative(t, failure)`. This reruns the path with
 full state copies, then runs the real Go scenario with actor entry,
 Step and Choose in the recorded order. For a linearizability test it

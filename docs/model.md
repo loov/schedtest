@@ -1,8 +1,8 @@
-# Test existing methods on the interpreted runner
+# Test existing methods on the compiled model
 
-The interpreted runner executes your package's Go code and copies the
+The compiled model executes your package's Go code and copies the
 program state at each scheduling point instead of starting goroutines.
-Use it through `schedtest.Check` for small, bounded tests of
+Use `schedtest.Check` inside `schedtest.RunTest` for small, bounded tests of
 synchronized Go code. Put the test in the package that defines the
 methods. Run it with `go test`. No annotations or generated files are
 needed.
@@ -19,20 +19,20 @@ its own line. Keep invariants read-only. They run after each step, but
 not between setup and the first step. Every runner does the same.
 
 Declare the scenario in a function without type parameters. The test
-binary does not tell the interpreter which type arguments an enclosing
+binary does not tell the model which type arguments an enclosing
 generic function or method got, so it refuses a literal inside one.
 Calling generic code from the scenario is fine, as in
 `queueScenario[uint8](s)`.
 
 Use the `*Actor` passed to each actor function for its scheduling
 points. Do not copy the Actor. Register actors and checks on the
-Scenario that setup receives. The interpreted runner treats its
+Scenario that setup receives. The compiled model treats its
 embedded `*Run` as an opaque handle.
 
-`Check` logs which runner it selects. A [generated plan](schedgen.md)
-registered for a named setup takes precedence outside `RunTest`.
-There, `schedtest.ModelConfig{}.Check(t, setup, schedtest.Options{})`
-selects the interpreter. Inside `RunTest`, both calls use compiled SSA.
+Call `Check` or `ModelConfig.Check` inside `RunTest`. Both run
+compiled SSA. Declare [source variants](compiled-overlay/boundary.md#declaring-source-variants)
+before the child builds. For a package boundary see the
+[migration guide](schedgen.md#compile-a-scenario).
 Use `schedtest.Both(t, setup)` to compare outcomes in the `native` and
 `model` subtests. Their schedules have different steps.
 
@@ -44,7 +44,7 @@ whether the argument is nil. If the scenario compares an unknown
 handle or captures a reassigned one, compilation fails. Move
 the comparison into the test or pass its result as a case input.
 
-The interpreted runner stops at the first failure,
+The compiled model stops at the first failure,
 so `Error` and `Errorf` end the actor like `Fatal`. Messages show the
 values of numbers, strings and booleans. For composite values, pointers
 and channels they show the type name. The model does not call String
@@ -74,12 +74,12 @@ for direct control over the search.
 
 ## What runs
 
-Keep the Go source available when running a test binary. The interpreter
+Keep the Go source available when running a test binary. The model
 loads the package, runs setup and saves the state at each scheduling
-point. See [how it copies state](architecture.md#interpreted-state-storage)
+point. See [how it copies state](architecture.md#managed-state-storage)
 for details.
 
-The interpreter reads the files the test binary was built from. It takes
+The model reads the files the test binary was built from. It takes
 the build tags, the race detector and the platform from the binary. The
 binary does not record `-modfile` or `-mod=mod`, so set them for plain
 `go test` with `GOFLAGS` and an absolute path, for example
@@ -88,8 +88,8 @@ binary does not record `-modfile` or `-mod=mod`, so set them for plain
 put `-overlay` in `GOFLAGS` with an absolute path to the overlay file
 and use absolute paths in its replacement map. The go command also takes
 relative ones and resolves them in the directory it was started in, but a
-test binary does not know that directory, so the interpreter refuses
-them. The interpreter cannot see an `-overlay` passed only on the command line.
+test binary does not know that directory, so the model refuses
+them. The model cannot see an `-overlay` passed only on the command line.
 
 Each actor waits for the scheduler to start it. The scheduler can
 switch actors at a lock attempt, a try-lock, a condition wait, a choice
@@ -124,7 +124,7 @@ actor holds gets one. `Done`, any other `Add`, the end of a function
 that `WaitGroup.Go` runs and the end of `Once.Do` get one if a contract
 calls `Count`, `Done` or `Waiters`.
 
-When `RWMutex.TryLock` is reachable, the interpreter can switch actors
+When `RWMutex.TryLock` is reachable, the model can switch actors
 while `Lock` or `TryLock` holds the internal writer mutex before it
 checks for readers. It can also switch after `Unlock` admits readers
 but before it releases the writer mutex. In both windows `TryLock`
@@ -148,7 +148,7 @@ holds, where it waits.
 
 Use `ModelConfig{SharedMemory: true}` to also stop before ordinary loads
 and stores on the modeled heap. For example, two increments can both
-read the old count before either writes. The interpreter resolves
+read the old count before either writes. The model resolves
 aliases at each access and skips stack locals. Escaped private data may
 add extra steps. Bulk operations, maps and library intrinsics still run
 as units, in the same step as the operation before them. The loads and
@@ -164,7 +164,7 @@ A condition wait releases the mutex and must reacquire it after a wake.
 Signal can select any current waiter. Broadcast wakes them all.
 Use `s.Waiters(cond)` to count actors still waiting for a notification.
 A notified actor leaves that count before it reacquires the lock.
-This observation requires the interpreted runner without reductions
+This observation requires the compiled model without reductions
 or native projection.
 
 The clock can jump to the earliest pending deadline even while an actor can
@@ -183,7 +183,7 @@ Its state IDs are local to that machine.
 ## Try an operation without changing the state
 
 Use `s.Can` to check that an operation could succeed even when no
-actor happens to call it. The interpreted runner calls the function
+actor happens to call it. The compiled model calls the function
 on a private copy and discards all writes, including notifications.
 For instance, an eligible reader should be able to rejoin immediately.
 
@@ -205,7 +205,7 @@ lock is held. Guard expensive probes with the relevant precondition.
 
 Keep the probe deterministic. It cannot run other actors, wait for
 time, communicate on channels or choose between outcomes. Use the
-interpreted runner without native projection. Probes can read scratch
+compiled model without native projection. Probes can read scratch
 words written earlier in the current step. A probe's writes never make
 an unreadable scratch word readable by its caller.
 [Transition and progress checks](search.md#check-transitions) also
@@ -215,7 +215,7 @@ arrays of those. A reference into one state can point elsewhere in the next.
 
 ## Scope
 
-The interpreted runner supports the subset of Go below. Compilation
+The compiled model supports the subset of Go below. Compilation
 lists anything else with its source location and call path, so an
 unsupported test fails before the search starts. [External
 calls](#external-calls) shows how to replace a call the runner cannot
@@ -343,10 +343,10 @@ execute.
   Wait for `child.Done()` before relying on the child's cancellation.
   A previously registered AfterFunc can still be stopped after
   Done closes. Once dispatched, its callback can run before the walk
-  reaches the children. The interpreter dispatches the parent's
+  reaches the children. The model dispatches the parent's
   callbacks together and visits the remaining descendants in one
   step. Walks in unrelated trees can finish in either order.
-  The interpreter can miss interleavings between siblings or between
+  The model can miss interleavings between siblings or between
   successive generations of children. A cancel call waits for the
   walk to finish before returning, as does `context.Cause(parent)`
   when the parent is already canceled. A call to Cause that would
@@ -416,7 +416,7 @@ execute.
   Raising the heap limit can be expensive in modes that copy the entire
   heap. Exceeding a limit fails the search with a `model:` error.
 
-A path that reaches an operation the interpreter cannot execute, exceeds
+A path that reaches an operation the model cannot execute, exceeds
 one of these limits or hits an internal model error returns a
 `schedtest.Limitation` wrapped in the `*Failure`. Use
 `errors.As(err, new(schedtest.Limitation))` to tell "the model cannot run
@@ -515,11 +515,13 @@ func TestSessions(t *testing.T) {
 	cfg := schedtest.ModelConfig{
 		Replace: map[string]string{"strconv.FormatInt": schedtest.Replacement(itoa)},
 	}
-	cfg.Check(t, func(s *schedtest.Scenario) {
-		sessions := &Sessions{ids: map[string]bool{}}
-		s.Group("login", 2, func(*schedtest.Actor) { sessions.New() })
-		s.Invariant(func() bool { return len(sessions.ids) == sessions.next })
-	}, schedtest.Options{})
+	schedtest.RunTestWithVariants(t, []schedtest.ModelConfig{cfg}, func(t *testing.T) {
+		cfg.Check(t, func(s *schedtest.Scenario) {
+			sessions := &Sessions{ids: map[string]bool{}}
+			s.Group("login", 2, func(*schedtest.Actor) { sessions.New() })
+			s.Invariant(func() bool { return len(sessions.ids) == sessions.next })
+		}, schedtest.Options{})
+	})
 }
 ```
 
@@ -534,10 +536,10 @@ other modules require a replacement or a built-in model, unless the
 package has [contracts](contracts.md#contracts-in-other-modules).
 
 For a standalone program, set `ModelConfig.FreshGlobals` to run the
-scenario package's initializers and `init` functions in the interpreter
+scenario package's initializers and `init` functions in the model
 before setup. Each schedule starts from that initialized state, including
 aliases between globals. Changes made by the host test are invisible.
-The interpreter must support the whole package initialization. Imported
+The model must support the whole package initialization. Imported
 packages still follow the rules below. Native replay cannot isolate
 these globals.
 

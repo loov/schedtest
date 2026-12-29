@@ -363,12 +363,9 @@ scenario gets its own declarations in a temporary Go overlay. Rejected
 setups keep their diagnostics, so an unsupported map in one scenario
 does not prevent running a different scenario in the same package.
 
-The [mutation test](../../internal/ssac/testdata/fixed/mutations.txt)
-wraps the existing table with `st.RunTest(t, TestMutations)`. Each of
-its five subtests selects a different setup at runtime. The
-[integration test](../../boundary_test.go) disables both older runners
-in both builds. This also checks that unrelated machines in the same
-overlay still compile after the builder prefixes their declarations.
+The [mutation test](../../internal/modeltest/mutation_test.go) runs
+under the model package's test boundary. Each of its five subtests
+selects a different setup at runtime.
 
 The builder gives generated imports and declarations fresh names
 while preserving the package's own type names in case inputs and
@@ -842,25 +839,13 @@ a lock.
 
 ## Compiled-only builds
 
-The `schedtest_ssa` child now excludes the register dispatcher and SSA
-instruction evaluator at build time. It ignores registrations for old
-plans, register blocks and regions. The host can opt into these same
-restrictions to locate calls that still depend on a legacy runner.
-
-```sh
-go test -tags schedtest_compiledonly -count=1 -timeout 2h ./...
-```
-
-This is a migration check. A direct model call in the host fails with
-a request to put it inside `RunTest` or `RunBenchmark`. The tag does
-not supply compiled sites by itself. A separate `go test` started by
-a test can still build a reference binary with its own flags. Keep the
-[split audit](results.md#declaring-the-variants-used-by-a-test) for
-comparisons with independent reference runs.
+All model searches use compiled code. An uncompiled host returns a
+boundary error. No build tag is needed for normal use. Reserve
+`schedtest_ssa` for the generated child.
 
 The [root tests](../../boundary_root_test.go) and
 [model tests](../../internal/modeltest/boundary_test.go) each use one
-package build in `TestMain` during the audit. For the root tests the
+package build in `TestMain` by default. For the root tests the
 compiler emits registrations in `schedtest_test` so they can import
 `schedtest` without creating a cycle. Managed frames bind the private
 types and functions in the host. The children receive the original
@@ -879,30 +864,25 @@ checks that the unchanged test and the edited model see different
 values. Changing a replacement alone reuses the loaded Go package.
 Editing source still loads a separate SSA program.
 
-The [CLI](../../cmd/schedtest/run.go) follows the same selection when
-`-tags=schedtest_compiledonly` is in `GOFLAGS` or follows `--` on the
-command line. It still honors `//schedtest:native`. For example, try
-`schedtest explore ./examples/basic -- -tags=schedtest_compiledonly`.
+The [CLI](../../cmd/schedtest/run.go) honors `//schedtest:native`
+and delegates model compilation to the same test boundary.
 
 ## Moving tests to RunTest
 
-The default outside the boundary is unchanged. Start with one
-[top-level test](../../examples/selectcase/selectcase_test.go) and run it
-with `go test -run`. Compare its choices and failure against the same
-setup with the interpreter. Remove generation directives and the
-generated file once all users in the package have moved.
+Start with one [top-level test](../../examples/selectcase/selectcase_test.go)
+and run it with `go test -run`. See the [migration guide](../schedgen.md).
 
 | Existing use | What to do on this branch |
 | --- | --- |
-| `Check` and `CheckCase` | Keep the call inside `RunTest`. [Compiled dispatch](../../check.go) takes precedence over registered plans. |
+| `Check` and `CheckCase` | Keep the call inside `RunTest`. |
 | `Compile` and `CompileCase` | Move the call and every use of its returned machine into the callback. A live machine cannot cross the process boundary. |
-| `Both` | Change subtest filters and saved test paths from `/interpreted` to `/model`. For example, use `go test -run '^TestCases$/^model$'`. The `native` subtest runs Go. The `model` subtest uses compiled SSA inside the callback and the interpreter outside it. |
+| `Both` | Change subtest filters and saved test paths from `/interpreted` to `/model`. For example, use `go test -run '^TestCases$/^model$'`. The `native` subtest runs Go. The `model` subtest uses compiled SSA inside the callback. |
 | Generated constructors and `RegisterPlan` | Use `Compile` and register observable conditions with `Scenario.Predicate`. [The race example](../../examples/race/race_test.go) uses `LookupPredicate` to read saved states during search. [The histogram](../../examples/indexed/indexed_test.go) uses a setup helper for a different initial state. |
 | Generated state encoders and native wrappers | [Use State.Add and Actor.Enter](../goroutines.md#moving-native-helpers-off-schedgen) in ordinary Go tests. Include arguments, receiver identity and live locals when pruning. |
-| `Replay` and `Plan.Replay` | These still require generated actors. Use `Test` for native exploration or [`ReplayNative`](#native-replay) for supported failures. Neither preserves a plan's step numbers. |
-| `Interpret` | Set this outside the callback for differential tests. The compiled child rejects it. |
+| `Replay` and `Plan.Replay` | Package-level `Replay` is gone. Handwritten plans keep their own replay. Use `Test` for native exploration or [`ReplayNative`](#native-replay) for supported failures. Neither preserves a plan's step numbers. |
+| `Interpret` | Remove this field. Use native comparisons or the storage checks below. |
 | `ModelReference` and `ModelCompare` | Select either with `ModelConfig.Mode`. They check state storage and rollback using the same actor code, so both can miss an error in the emitted operations. |
-| CLI `-compiled` and `-overlay` | Remove `-compiled`. `RunTest` builds its own child. The CLI no longer generates plans. `-overlay=false` disables [native gates](../goroutines.md#schedule-native-calls-with-an-overlay) and permits saved plans. For old generation diagnostics use `schedgen -explain`. |
+| CLI `-compiled` and `-overlay` | Remove `-compiled`. `RunTest` builds its own child. The CLI no longer generates plans. `-overlay=false` disables [native gates](../goroutines.md#schedule-native-calls-with-an-overlay). |
 | Saved failure files | [Re-record old or unmarked schedules](../replay.md#saved-schedule-compatibility). A model record can move between interpreted and compiled tests with the same scheduling mode. Ordinary and shared-memory choices differ. |
 
 ## Scope of the prototype
@@ -916,7 +896,7 @@ generated file once all users in the package have moved.
   must be able to reconstruct any captures from those files. For
   example, a factory can return a closed setup, but a testing handle
   supplied only by the importing package has no visible initializer.
-  Undeclared runtime edits and explicit `Interpret` requests remain
+  Undeclared runtime edits remain
   outside the boundary. Use [declared variants](#declaring-source-variants)
   for changes to the call graph.
 * The [fixed specialization](results.md#how-many-setups-can-use-typed-snapshots)

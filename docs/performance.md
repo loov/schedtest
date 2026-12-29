@@ -1,4 +1,4 @@
-# Tuning an interpreted search
+# Tuning a compiled search
 
 Start with `schedtest.Options{}` and a small case. Record the elapsed
 time, `Stats.States` and `Stats.Steps`. Change one option at a time
@@ -9,7 +9,7 @@ and check that the search still finishes.
 - If each step does a lot of computation or the search retains too
   much memory, see [speed and memory](#speed-and-memory).
 
-For limits, checkpoints and options shared with generated plans, see
+For limits, checkpoints and options shared with fixed machines, see
 [search options](search.md).
 
 ## Reductions
@@ -28,8 +28,8 @@ with exhaustive execution.
 - `schedtest.ReductionPartialOrder` infers which heap words and clock reads and
   writes each step makes. Probing can cost more than it saves. With
   `Symmetry` and [indexed slices](#indexed-slices) it needs cacheable
-  steps, no tracing and an unlimited path count. [How the interpreted
-  runner reorders steps](architecture.md#interpreted-reductions)
+  steps, no tracing and an unlimited path count. [How the compiled
+  runner reorders steps](architecture.md#managed-reductions)
   describes the details.
 - `schedtest.ReductionDPOR` uses [dynamic backtracking](search.md#equivalent-actors-and-independent-steps)
   including on timed models. A clock advance wakes all sleeping choices.
@@ -47,7 +47,7 @@ with exhaustive execution.
 Declare `schedtest.Scratch(s, buf)` in setup if the actors rebuild the
 buffer before using it in each step. For example, a writer can call
 `clear(buf)`, mark ready readers and test for a quorum while holding
-a lock. The interpreter discards the marks at the next scheduling point.
+a lock. The model discards the marks at the next scheduling point.
 A read before a write in the same step fails, even through an alias.
 
 The declaration covers the current slice elements. It does not follow
@@ -219,7 +219,7 @@ differ.
 - After you replace a callback of a compiled machine, such as `Check`, the
   search does not merge states. The new callback can tell the workers apart,
   and the test does not see that.
-- A hand-written machine or a generated plan has no workers that the search
+- A hand-written machine or a fixed machine has no workers that the search
   could swap. After a search with `Interchangeable` or `Canonical` passes, it
   walks part of the full graph and compares the states that have one key. The
   walk may take 8 times as many steps as the search did, or 1000 if that is

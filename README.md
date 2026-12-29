@@ -174,9 +174,10 @@ Ordinary loads and stores between them run together. Also run
 ## Where to start
 
 Start with `schedtest.Check` and `schedtest.Options{}` inside
-`schedtest.RunTest`. The ordinary build still uses the interpreter for
-direct model calls outside the callback. Test with
-`go test -tags schedtest_compiledonly` to find those calls.
+`schedtest.RunTest`. Use `RunBenchmark` for benchmarks. Both compile the package
+automatically. Direct model calls in an uncompiled host return a
+boundary error. See the [migration guide](docs/schedgen.md) for
+package builds and source edits.
 
 | When you want to… | Try |
 | --- | --- |
@@ -187,4 +188,4 @@ direct model calls outside the callback. Test with
 | Reduce search time | [Search options](docs/search.md) and [compiled benchmarks](docs/compiled-overlay/boundary.md) |
 
 See the [guide index](docs/README.md) for replay, troubleshooting and
-how the three runners work.
+how compiled searches and native tests work.

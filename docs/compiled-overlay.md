@@ -74,10 +74,10 @@ the source files selected by the Go build.
 
 ### Earlier hybrid overlay
 
-The [old overlay builder](../internal/compiler/legacy_overlay_test.go)
+The old overlay builder (revision `b884ccc1`)
 now runs only in compiler tests. It prepares the test sources and
 gives the interpreter a view without the generated blocks.
-[GenerateBlocksContext](../model_generate.go) visits reachable scenarios
+GenerateBlocksContext (revision `b884ccc1`) visits reachable scenarios
 and emits Go from [lowered SSA instructions](../model_fast.go).
 [Binding](../model_blocks.go) matches the resulting code to each machine.
 
@@ -201,7 +201,7 @@ instruction would still miss the goal.
 
 ### Separate execution cost from state cost
 
-Start with `PageHits`. Its [saved frame](../internal/ssac/testdata/baseline/race_plan.txt)
+Start with `PageHits`. Its saved frame (revision `b884ccc1`)
 holds the program counter and the saved value of `seen`. Derive the
 equivalent live values and shared fields from SSA. Try all four
 combinations below with the same search and checks.
@@ -312,7 +312,7 @@ incompatible registrations.
   runs. Replay a saved failing path in both directions.
 * Extend [runner agreement](../internal/modeltest/agreement_test.go) with
   reproducible seeds. Use native Go and fixed plans where applicable.
-  During migration run [ModelCompare](architecture.md#cross-check-the-interpreted-runner)
+  During migration run [ModelCompare](architecture.md#cross-check-the-compiled-model)
   separately from `Verify`. Capture observable results for live values
   and references that the full-copy comparison omits. Keep the seeds
   and expectations runnable after deleting both old backends.

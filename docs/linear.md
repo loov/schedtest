@@ -131,11 +131,13 @@ var queueSpec = linear.Spec[int, queueModel, Call, Result]{
 
 // TestQueue checks every pair of calls against the one-slot model.
 func TestQueue(t *testing.T) {
-	c := linear.Case[int, Call]{
-		Config: 1,
-		Actors: linear.Repeat(2, 1, push1, push2, pop),
-	}
-	queueSpec.Check(t, c, schedtest.Options{})
+	schedtest.RunTest(t, func(t *testing.T) {
+		c := linear.Case[int, Call]{
+			Config: 1,
+			Actors: linear.Repeat(2, 1, push1, push2, pop),
+		}
+		queueSpec.Check(t, c, schedtest.Options{})
+	})
 }
 ```
 
@@ -151,7 +153,7 @@ elements for a fixed-size buffer. A slice or map cannot be a field of
 the state itself. A pointer can refer to either, but every state must
 keep its data immutable. Copy the data before changing it and return a
 pointer to the new copy.
-Only the implementation in `Setup` runs on the interpreted runner. A
+Only the implementation in `Setup` runs on the compiled model. A
 struct with an operation tag, like `Call`, covers several methods.
 
 Call `linear.Run` once. It schedules an input choice before each call
@@ -175,7 +177,7 @@ c.Actors = []linear.Script[Call]{
 A case supports up to 64 calls and 64 distinct inputs. The configuration
 must be comparable and follow the [non-pointer case input rules](model.md#table-tests).
 It can include floating-point numbers and unexported fields. Call inputs
-and outputs must use the [types the interpreted runner can record](#checking-operation-order).
+and outputs must use the [types the compiled model can record](#checking-operation-order).
 A blocked execution can
 deadlock before producing a complete history, so choose scripts that
 make progress under the object's contract.
@@ -297,18 +299,20 @@ func addSequential(total, delta int64) (next, result int64) {
 
 // TestCounterLinearizable checks that the two adds return distinct totals.
 func TestCounterLinearizable(t *testing.T) {
-	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, int64(0), addSequential,
-		func(s *schedtest.Scenario, h *schedtest.History[int64, int64]) {
-			var c Counter
-			s.Group("add", 2, func(*schedtest.Actor) {
-				call := h.Begin(1) // about to call Add(1)
-				h.End(call, c.Add(1))
+	schedtest.RunTest(t, func(t *testing.T) {
+		m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, int64(0), addSequential,
+			func(s *schedtest.Scenario, h *schedtest.History[int64, int64]) {
+				var c Counter
+				s.Group("add", 2, func(*schedtest.Actor) {
+					call := h.Begin(1) // about to call Add(1)
+					h.End(call, c.Add(1))
+				})
 			})
-		})
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.Search(t, schedtest.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Search(t, schedtest.Options{})
+	})
 }
 ```
 

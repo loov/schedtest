@@ -1,11 +1,11 @@
 # Contracts in the implementation
 
-Status: the interpreter checks `requires`, `ensures`, `assert`,
+Status: the model checks `requires`, `ensures`, `assert`,
 `invariant` and declared lock order, with `snapshot`, `old` and the lock
 state methods. The [plan](#plan) notes what each step leaves out.
 
 Production code can state what it expects and what it guarantees in
-comment directives next to the code. The interpreter checks them in
+comment directives next to the code. The model checks them in
 every schedule it explores, without extra test code. Outside schedtest
 the directives are plain comments. They add no cost and change no
 behavior.
@@ -82,11 +82,11 @@ inside a literal.
 Contracts hold for the types and functions of any package that the
 scenario package imports, directly or through others, whatever its module.
 This includes modules from a `replace` directive or a `go.work` file and
-those in the module cache. The interpreter loads such a package from source,
+those in the module cache. The model loads such a package from source,
 so a scenario can also call its functions. The functions of packages
 without contracts in other modules still need a
 [replacement](model.md). A package that has contracts and uses cgo is a
-load error. The interpreter does not read contracts in the standard
+load error. The model does not read contracts in the standard
 library.
 
 A directive with an unknown name or in the wrong form is an error in those
@@ -137,7 +137,7 @@ as for `old`. A value of a type parameter does when each type that its
 constraint allows does. A panic in the expression fails the run at the line
 of the snapshot.
 
-The interpreter keeps the value in the state as long as it would keep a
+The model keeps the value in the state as long as it would keep a
 variable, until control passes the last directive that uses it. A function
 literal that uses the name keeps the value for as long as the program can
 reach the literal.
@@ -267,7 +267,7 @@ map, a channel or an interface, which holds a copy rather than the
 object. Store a pointer there to have the object checked. A struct that
 embeds a type with an invariant gets no check of its own. The embedded
 value is checked when its own mutexes are free. An invariant the
-interpreter cannot run, such as one that calls an unmodeled library,
+model cannot run, such as one that calls an unmodeled library,
 rejects only scenarios that can hold a value of its type.
 
 An object is at rest when no actor holds one of its own `sync.Mutex` or
@@ -433,7 +433,7 @@ the scope rules of Go and finds an unused one:
 schedtest_snapshotBegin(1); before := c.n; schedtest_snapshotEnd(1)
 ```
 
-When another contract calls the function, the interpreter continues at the
+When another contract calls the function, the model continues at the
 call with the same number.
 
 The rewrite types each expression on its own first, in the package checked
@@ -443,7 +443,7 @@ call to an intrinsic, such as `schedtest_Held(&q.mu)`. An error found there
 is reported at its place in the comment. All of the generated code goes on
 existing lines, so line numbers do not move. The SSA build and the analysis
 then treat contracts like any other code. Between `schedtest_contractBegin`
-and `schedtest_contract` the interpreter is read-only. The values of `old`
+and `schedtest_contract` the model is read-only. The values of `old`
 are arguments of the deferred call, which Go computes at entry.
 
 ## Lock order
@@ -470,7 +470,7 @@ the name of an ordered type. All instances of a generic type share one
 class, so name the type without type parameters. An alias stands for the
 type it names, which can be in another package.
 
-The interpreter records, for each actor, the locks it holds. When an
+The model records, for each actor, the locks it holds. When an
 actor acquires a lock against a declared order, the run fails at once
 with the position of the acquisition, even if no explored schedule
 deadlocks. A pair of locks without a declared order is not checked.
@@ -489,7 +489,7 @@ counts as an acquisition.
 1. `requires` and `ensures` without `old`. Done. A receiver needs a
    name for `ensures` so the deferred check can save its entry value.
 2. The lock state methods. Done. Tracking holders keeps lock owners
-   in the saved state, so the interpreter does it only when a contract
+   in the saved state, so the model does it only when a contract
    calls `Held` or `RHeld` or a package declares a lock order.
 3. `assert` statements. Done. The Go compiler sees an assert as a
    comment, so a variable that only an assert reads is still "declared
@@ -513,8 +513,7 @@ counts as an acquisition.
    `requires`, `ensures` and `assert`. Letting an `invariant` allocate and
    call helpers that take locks is not done.
 
-The generated runner can emit the same contract functions later.
-`Held` needs an owner in its lock state. The native runner cannot read
+The native runner cannot read
 comments at run time and stays out. A per-function `maintains`, which
 holds at entry, at each lock release and at return, waits for a case
 that `invariant` does not cover.

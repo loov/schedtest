@@ -78,9 +78,7 @@ Every actor waits at a step named after it before `fn` runs, so the
 scheduler decides which actor starts first. Inside `fn`, call `a.Step`
 or `a.Choose` to add more steps. An actor runs until it blocks, returns
 or offers another choice. For schedules inside unmodified methods, pass
-the same setup to [`schedtest.Check`](model.md). It uses a registered
-plan when available and otherwise interprets the scenario. Call
-`schedtest.ModelConfig{}.Check` to always use the interpreter.
+the same setup to [`schedtest.Check`](model.md) inside `RunTest`.
 
 - `a.Step("read")` waits for permission to perform the read.
 - `a.Choose("write", 2)` lets the scheduler try both variants, 0 and 1.

@@ -6,7 +6,7 @@ options [limit the work](#limit-the-work) or [replay one schedule](replay.md).
 The [native runner](goroutines.md) rejects the options that need a saved
 state, such as workers, reductions, checkpoints and graphs.
 
-The [interpreted](model.md) and [generated](schedgen.md) runners can
+[Compiled scenarios](model.md) and handwritten machines can
 save a state and return to it later. This guide calls that a **value
 search**. The [native runner](goroutines.md) starts each path from
 scratch. It repeats earlier steps to reach the next choice, so its
@@ -21,7 +21,7 @@ Pass the valid cases or the subset to `CheckCases`, giving each a stable
 subtest name. A pairwise run can miss a failure that takes three inputs
 together. Keep that case as a separate regression.
 
-Inside an interpreted scenario, call
+Inside a compiled scenario, call
 `s.Cover("last credit held", func() bool { return free == 0 && waiting })`
 to require a state. The search checks setup and each scheduled step.
 The predicate must only read state. A limited search also fails if it
@@ -167,7 +167,7 @@ allocation hint and the `Trace`, `Storage` and `OnCover` callbacks.
 Failed searches and iterative passes cannot resume. Omit the checkpoint
 when replaying a schedule with `Options.Schedule` or `-schedtest.replay`.
 
-A scenario on the [interpreted runner](model.md) numbers its states
+A scenario on the [compiled model](model.md) numbers its states
 inside the machine that visited them. Resume it with the same `Machine` value in the same process.
 A checkpoint passed to a recompiled machine fails with an error.
 
@@ -182,7 +182,7 @@ running the search. Explicit options take precedence.
 | `Compact` | Each step changes only a small part of a large state. |
 | `Symmetry` | Swapping actors preserves every check and outcome. |
 | `Reduction: schedtest.ReductionPartialOrder` | The model declares which fields each step reads and writes. |
-| `Reduction: schedtest.ReductionEntry` | Interpreted actors start by taking a mutex or making a choice. |
+| `Reduction: schedtest.ReductionEntry` | Managed actors start by taking a mutex or making a choice. |
 | `Reduction: schedtest.ReductionDPOR` | The machine can track guard reads and most actors touch separate data. |
 | `Reduction: schedtest.ReductionDynamicOrder` | The model lacks access information and steps are cheap to repeat. |
 | `Workers: 4` | Individual transitions are expensive and independent branches can run concurrently. |
@@ -208,7 +208,7 @@ Timers, locks and channels can require a scan of all shared fields.
 [Compact storage](architecture.md#compact-storage) describes the
 visited table.
 
-Generated plans inspect the current state by pointer for invariants,
+Fixed machines can inspect the current state by pointer for invariants,
 deadlock checks, deadlines and actor selection. Assigning a new callback
 to the machine overrides the generated one in both engines. For a
 handwritten machine, `BindObservers` pairs existing callbacks with
@@ -242,7 +242,7 @@ reduction off unless `Auto` selects it.
 Order reductions require state merging and cannot run with Compact.
 Except for `ReductionEntry`, they support at most 64 actors.
 Symmetry also combines with Compact and
-with partial order on the [interpreted runner with indexed
+with partial order on the [compiled model with indexed
 lanes](performance.md#indexed-slices), as long as the search is serial and has
 no path limit, time limit, trace, graph or verification. Dynamic order runs
 without Symmetry.
@@ -250,7 +250,7 @@ without Symmetry.
 - Entry reduction puts read-only starts before the other actors, up to
   the first mutex acquisition, Step or Choose. It checks the words these
   starts read after every step. A change restarts the search in full.
-  Use an interpreted serial search without path or time limits, tracing,
+  Use a managed serial search without path or time limits, tracing,
   graph recording or symmetry.
 - Partial order uses access sets. A clock advance wakes every sleeping
   actor, so timed machines need no `ClockAccess`. Include every variant
@@ -270,7 +270,7 @@ without Symmetry.
   provide `ClockAccess` and count the clock toward the 64-actor limit.
   `Access` must include the reads of disabled actors' guards and any
   reads by the checks. Disjoint steps must preserve those dependencies.
-  The interpreted runner supplies this information for its own checks.
+  The compiled model supplies this information for its own checks.
   It tracks buffered channel readiness, queued writers and map keys.
   Different keys can share a dependency bit. A whole-map operation
   conflicts with every key. An unbuffered handoff can advance two
@@ -280,7 +280,7 @@ without Symmetry.
 
 ### Indexed workers
 
-On the interpreted runner, [declare parallel slices](performance.md#indexed-slices)
+On the compiled model, [declare parallel slices](performance.md#indexed-slices)
 to merge equivalent workers throughout the run.
 
 Use `m = m.Interchangeable(first, count)` before enabling `Symmetry` if
@@ -431,7 +431,7 @@ state if a check depends on it.
 ### Recurring responses
 
 Use `s.LeadsTo("close returns", closing, closed)` for a recurring
-obligation on the interpreted runner. Each state where `closing()`
+obligation on the compiled model. Each state where `closing()`
 holds must satisfy `closed()` immediately or on every fair continuation.
 For a value machine, append a named `Response` to `Machine.Responses`.
 Each obligation checks all reachable triggers, including those after
@@ -498,5 +498,5 @@ available in `Result.Covered`, including witnesses saved in a checkpoint.
 bounded byte streams. A capacity of zero waits for the receiver. Use
 CloseWrite to deliver EOF after buffered bytes, FailWrite to interrupt
 a write after a byte count and SetDeadline to exercise timeouts.
-A deadline reports os.ErrDeadlineExceeded. In interpreted scenarios
+A deadline reports os.ErrDeadlineExceeded. In compiled scenarios
 deadlines use logical time.
