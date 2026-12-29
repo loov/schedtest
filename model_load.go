@@ -37,6 +37,7 @@ type loader struct {
 	preload           []string
 	sizes             types.Sizes // of the platform that build selects
 	local             map[string]*ssa.Package
+	checking          map[string]bool // source packages still resolving their imports
 
 	// contracts holds the position of a contract in each package that
 	// exports listed and that has one, and checked those packages with each
@@ -265,6 +266,9 @@ var sourceLibrary = map[string]bool{
 
 // Import resolves an import in the same type universe as the scenario.
 func (l *loader) Import(path string) (*types.Package, error) {
+	if l.checking[path] {
+		return nil, fmt.Errorf("model: import cycle through %s", path)
+	}
 	if pkg := l.local[path]; pkg != nil {
 		return pkg.Pkg, nil
 	}
@@ -412,6 +416,22 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 	fs := l.prog.Fset
 	var files []*ast.File
 	root := path == ""
+	if root {
+		// The root keeps its import path so that a package named like a
+		// standard one, such as strings, does not match its intrinsics.
+		path = l.root
+		if l.xtest {
+			path += "_test"
+		}
+	}
+	// Reading a file consumes its overlay. A recursive import must
+	// fail before a second check can read the original from disk.
+	if l.checking == nil {
+		l.checking = make(map[string]bool)
+	}
+	l.checking[path] = true
+	defer delete(l.checking, path)
+
 	sources := make([][]byte, len(paths))
 	directives := false
 	var preset []string
@@ -456,13 +476,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		Implicits:    map[ast.Node]types.Object{},
 	}
 
-	if path == "" {
-		// The root keeps its import path so that a package named like a
-		// standard one, such as strings, does not match its intrinsics.
-		path = l.root
-		if l.xtest {
-			path += "_test"
-		}
+	if root {
 		if l.exports == nil {
 			l.exports = l.build.Exports(l.dir, files)
 			if _, err := l.findContracts(); err != nil {
