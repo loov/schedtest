@@ -57,6 +57,7 @@ type emitter struct {
 	fields         map[ssa.Value]int
 	types          []types.Type
 	headers        []*viewCell
+	arrayShift     map[int]int
 	memoryBases    []int64 // first replay word of each setup array
 	published      map[ssa.Value]*backing
 	publishedJoins map[ssa.Value]bool
@@ -293,6 +294,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 	for _, b := range e.checks {
 		e.planBody(b)
 	}
+	e.planStrides()
 	if frame != nil && !slices.ContainsFunc(e.groups, func(b *body) bool { return len(b.calls) > 0 }) {
 		fail(frame, nil, "no direct invocation for explicit frame")
 	}
@@ -393,7 +395,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 			}
 			e.line("}")
 		case *types.Array:
-			e.line("W%d [%d]%s", i, t.Len(), e.storedType(t.Elem()))
+			e.line("W%d [%d]%s", i, 1+((t.Len()-1)>>e.arrayShift[i]), e.storedType(t.Elem()))
 		case *types.Pointer:
 			e.line("W%d addrSSA", i)
 		case *types.Slice:
@@ -1139,10 +1141,14 @@ func (e *emitter) lower(b *body) {
 			seg.effects.read |= 1 << id
 		}
 		if indexed {
-			if store {
-				e.line("j.Touch(%d,int(%s))", id, runtimeOperand(a.Index, arg))
+			index := runtimeOperand(a.Index, arg)
+			if shift := e.arrayShift[id]; shift != 0 {
+				index = fmt.Sprintf("(%s)>>%d", index, shift)
 			}
-			return fmt.Sprintf("s.W%d[%s]", id, runtimeOperand(a.Index, arg))
+			if store {
+				e.line("j.Touch(%d,int(%s))", id, index)
+			}
+			return fmt.Sprintf("s.W%d[%s]", id, index)
 		}
 		return fmt.Sprintf("s.W%d", id)
 	}

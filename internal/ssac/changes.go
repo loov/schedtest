@@ -72,7 +72,11 @@ func (e *emitter) bindChanges(labels []string) {
 			t = array.Elem()
 			e.line("for i:=range a.%s{", field)
 			field += "[i]"
-			name = "fmt.Sprint(" + name + ",\"[\",i,\"]\")"
+			index := "i"
+			if shift := e.arrayShift[id]; shift != 0 {
+				index += "<<" + strconv.Itoa(shift)
+			}
+			name = fmt.Sprintf(`fmt.Sprint(%s,"[",%s,"]")`, name, index)
 		}
 		show := "fmt.Sprint(%s)"
 		if t.(*types.Basic).Info()&types.IsString != 0 {
