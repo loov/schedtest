@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode"
@@ -215,15 +216,36 @@ func (m Machine[S]) replayHistory() func([]Event) []WaitEdge {
 
 var (
 	boundaries       sync.Map
-	compiledPackages sync.Map // source set key to *compiledPackage
+	compiledPackages childCache
 )
 
 const boundarySources = "SCHEDTEST_SSA_SOURCES"
 
+// Coalesce simultaneous requests for each source set, then keep just
+// the last successful executable. Each variant can be many megabytes.
+type childCache struct {
+	builds sync.Map // key to shared build function, removed on completion
+	last   atomic.Pointer[compiledPackage]
+}
+
 type compiledPackage struct {
-	sync.Once
+	key  string
 	code []byte
-	err  error
+}
+
+func (c *childCache) load(key string, build func() ([]byte, error)) ([]byte, error) {
+	value, _ := c.builds.LoadOrStore(key, sync.OnceValues(func() ([]byte, error) {
+		defer c.builds.Delete(key)
+		if last := c.last.Load(); last != nil && last.key == key {
+			return last.code, nil
+		}
+		code, err := build()
+		if err == nil {
+			c.last.Store(&compiledPackage{key, code})
+		}
+		return code, err
+	}))
+	return value.(func() ([]byte, error))()
 }
 
 func testBinaryForSources(t testing.TB, dir string, sources sourceVariants) (string, error) {
@@ -234,28 +256,26 @@ func testBinaryForSources(t testing.TB, dir string, sources sourceVariants) (str
 func loadOrBuildChild(ctx context.Context, dir string, sources sourceVariants, log func(...any)) (string, error) {
 	bin := filepath.Join(dir, "compiled.test")
 	built := false
-	entry, _ := compiledPackages.LoadOrStore(sources.key(), new(compiledPackage))
-	pkg := entry.(*compiledPackage)
-	pkg.Do(func() {
+	code, err := compiledPackages.load(sources.key(), func() ([]byte, error) {
 		cache := lookupBuildCache(ctx, sources)
 		if code := cache.read(); code != nil {
 			log("schedtest: reusing compiled tests")
-			pkg.code = code
-			return
+			return code, nil
 		}
 		log("schedtest: building compiled tests")
 		built = true
-		pkg.code, pkg.err = buildChild(ctx, dir, sources)
+		code, err := buildChild(ctx, dir, sources)
 		// Avoid caching a build if its inputs changed during compilation.
-		if pkg.err == nil && cache.path != "" && lookupBuildCache(ctx, sources) == cache {
-			cache.write(pkg.code)
+		if err == nil && cache.path != "" && lookupBuildCache(ctx, sources) == cache {
+			cache.write(code)
 		}
+		return code, err
 	})
-	if pkg.err != nil {
-		return "", pkg.err
+	if err != nil {
+		return "", err
 	}
 	if !built {
-		if err := os.WriteFile(bin, pkg.code, 0700); err != nil {
+		if err := os.WriteFile(bin, code, 0700); err != nil {
 			return "", err
 		}
 	}
