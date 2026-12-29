@@ -1,6 +1,9 @@
 package progress
 
-import st "github.com/loov/schedtest"
+import (
+	st "github.com/loov/schedtest"
+	"sync"
+)
 
 func Publish(s *st.Scenario) {
 	n := 0
@@ -44,5 +47,27 @@ func Details(s *st.Scenario) {
 		words[1] = "ok\n"
 		count += 1 << 63
 		a.Step("pause")
+	})
+}
+
+type changeRow struct {
+	words [2]string
+	count int
+}
+type changeBox struct {
+	mu   sync.Mutex
+	rows [2]changeRow
+}
+
+func recordChanges(s *st.Scenario) {
+	var box changeBox
+	var done bool
+	s.Go("writer", func(*st.Actor) {
+		box.mu.Lock()
+		p := &box.rows[1]
+		assign(&p.words[1], "ok\n")
+		p.count = 2
+		box.mu.Unlock()
+		assign(&done, true)
 	})
 }

@@ -8,32 +8,89 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Name slots only when all shared storage consists of source scalars
-// and scalar arrays. Lane packing changes indices and a view can give
-// the same cell several paths. Leave those layouts to the default
-// snapshot reporter until their source paths are known.
+// A setup allocation or case parameter owns the whole record, including
+// fields never addressed by setup. Derived addresses are aliases and
+// cannot supply another name for the same slot.
+func changeRoot(v ssa.Value) string {
+	switch v := v.(type) {
+	case *ssa.Alloc:
+		return v.Comment
+	case *ssa.Global:
+		return v.Name()
+	case *ssa.Parameter:
+		return "input"
+	}
+	return ""
+}
+
+// Use the record bindings rather than computing offsets again. An
+// opaque, zero-sized case field contributes no state to the report.
+func (r *record) labelChanges(labels []string, name string, t types.Type) bool {
+	if r.slot == r.end {
+		return true
+	}
+	if r.fields == nil {
+		if labels[r.slot] != "" {
+			return false
+		}
+		labels[r.slot] = name
+		return true
+	}
+	switch t := t.Underlying().(type) {
+	case *types.Struct:
+		if t.NumFields() != len(r.fields) {
+			return false
+		}
+		for i, child := range r.fields {
+			field := t.Field(i)
+			if !child.labelChanges(labels, name+"."+field.Name(), field.Type()) {
+				return false
+			}
+		}
+	case *types.Array:
+		if t.Len() != int64(len(r.fields)) {
+			return false
+		}
+		for i, child := range r.fields {
+			if !child.labelChanges(labels, name+"["+strconv.Itoa(i)+"]", t.Elem()) {
+				return false
+			}
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// Name slots only when all shared storage has a known source path.
+// Lane packing changes indices and a view can give a cell several paths.
 func (e *emitter) changeLabels() []string {
 	if e.lanes != nil || len(e.types) == 0 {
 		return nil
 	}
 	labels := make([]string, len(e.types))
-	counts := map[string]int{"clock": 1, "heap": 1}
 	for v, id := range e.fields {
-		var name string
-		switch v := v.(type) {
-		case *ssa.Alloc:
-			name = v.Comment
-		case *ssa.Global:
-			name = v.Name()
-		case *ssa.Parameter:
-			name = "input"
-		default:
+		name := changeRoot(v)
+		if name == "" {
 			continue
 		}
-		if name == "" || labels[id] != "" {
+		if labels[id] != "" {
 			return nil
 		}
 		labels[id] = name
+	}
+	for v, r := range e.records {
+		name := changeRoot(v)
+		if name == "" {
+			continue
+		}
+		ptr, ok := types.Unalias(v.Type()).(*types.Pointer)
+		if !ok || !r.labelChanges(labels, name, ptr.Elem()) {
+			return nil
+		}
+	}
+	counts := map[string]int{"clock": 1, "heap": 1}
+	for _, name := range labels {
 		counts[name]++
 	}
 	for id, t := range e.types {
@@ -41,7 +98,7 @@ func (e *emitter) changeLabels() []string {
 			t = a.Elem()
 		}
 		name := labels[id]
-		if name == "" || !scalar(t) {
+		if name == "" || !scalar(t) && !isMutex(t) {
 			return nil
 		}
 		// As in program.distinguishLabels, separate loop captures and
@@ -79,7 +136,7 @@ func (e *emitter) bindChanges(labels []string) {
 			name = fmt.Sprintf(`fmt.Sprint(%s,"[",%s,"]")`, name, index)
 		}
 		show := "fmt.Sprint(%s)"
-		if t.(*types.Basic).Info()&types.IsString != 0 {
+		if basic, ok := t.(*types.Basic); ok && basic.Info()&types.IsString != 0 {
 			show = `fmt.Sprintf("%%q",%s)`
 		}
 		e.line("if a.%s!=b.%s{diff=append(diff,st.Change{Field:%s,Before:%s,After:%s})}", field, field, name, fmt.Sprintf(show, "a."+field), fmt.Sprintf(show, "b."+field))

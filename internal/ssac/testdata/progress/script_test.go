@@ -117,3 +117,65 @@ func TestChanges(t *testing.T) {
 		}
 	})
 }
+
+func TestRecordChanges(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		for _, shared := range []bool{false, true} {
+			cfg := st.ModelConfig{SharedMemory: shared}
+			m, err := cfg.Compile(recordChanges)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.Changes == nil {
+				t.Fatalf("shared %t: missing source changes", shared)
+			}
+			s := m.Initial
+			var got []st.Change
+			for steps := 0; steps < 20; steps++ {
+				if _, n := m.Offer(s, 0); n == 0 {
+					break
+				}
+				next := m.Resume(s, st.Choice{})
+				got = append(got, m.Changes(s, next)...)
+				s = next
+			}
+			var values []st.Change
+			for _, c := range got {
+				if c.Field != "box.mu" {
+					values = append(values, c)
+				}
+			}
+			want := []st.Change{
+				{Field: "box.rows[1].words[1]", Before: `""`, After: `"ok\n"`},
+				{Field: "box.rows[1].count", Before: "0", After: "2"},
+				{Field: "done", Before: "false", After: "true"},
+			}
+			if !slices.Equal(values, want) {
+				t.Fatalf("shared %t: got %+v, want %+v", shared, got, want)
+			}
+		}
+	})
+}
+
+type changeInput = struct{ Rows [2]changeRow }
+
+func TestRecordInputChanges(t *testing.T) {
+	st.RunTest(t, func(t *testing.T) {
+		m, err := st.CompileCase(&changeInput{}, func(s *st.Scenario, input *changeInput) {
+			s.Go("writer", func(*st.Actor) {
+				input.Rows[0].count++
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.Changes == nil {
+			t.Fatal("missing source changes")
+		}
+		s := m.Resume(m.Initial, st.Choice{})
+		want := []st.Change{{Field: "input.Rows[0].count", Before: "0", After: "1"}}
+		if got := m.Changes(m.Initial, s); !slices.Equal(got, want) {
+			t.Fatalf("got %+v, want %+v", got, want)
+		}
+	})
+}

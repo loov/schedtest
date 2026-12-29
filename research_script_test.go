@@ -8,7 +8,7 @@ import (
 func TestFixedScriptSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/progress"
 	t.Run("Boundary", func(t *testing.T) {
-		studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(Script|Labels|ModelWitnesses|Changes|ModelChoices|ModelDynamicChoices)$", ".")
+		studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(Script|Labels|ModelWitnesses|Changes|RecordChanges|RecordInputChanges|ModelChoices|ModelDynamicChoices)$", ".")
 	})
 	t.Run("NamedChoices", func(t *testing.T) {
 		guardBoundary(t, map[string]string{})
