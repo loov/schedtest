@@ -133,3 +133,114 @@ func indexOperands(x *ssa.IndexAddr, arg func(ssa.Value) string) (i, n string) {
 	}
 	return i, "len(" + arg(x.X) + ")"
 }
+
+// An explicit high bound may reach capacity. An omitted high bound
+// still limits the low bound to the current length.
+func (e *emitter) safeSlice(b *body, x *ssa.Slice) bool {
+	budget := 32
+	n := e.minLength(b, x.X, &budget)
+	if load, ok := x.X.(*ssa.UnOp); ok && x.High != nil {
+		if view := b.views[load.X]; view != nil && view.id < 0 && !view.element && !view.array {
+			n = view.limit - view.low
+		}
+	}
+	// All bounds in x[i+a:i+b:i+c] stay in order if their common
+	// base is nonnegative and even the largest cannot overflow.
+	if lo, ok := x.Low.(*ssa.BinOp); ok && lo.Op == token.ADD && lo.Type() == types.Typ[types.Int] {
+		offset := func(v ssa.Value) (int, bool) {
+			add, ok := v.(*ssa.BinOp)
+			if !ok || add.Op != token.ADD || add.X != lo.X {
+				return 0, false
+			}
+			return staticIndex(add.Y)
+		}
+		a, aok := offset(lo)
+		c, cok := offset(x.High)
+		if aok && cok && a <= c {
+			if x.Max == nil {
+				return b.within(x.High, n+1)
+			}
+			d, dok := offset(x.Max)
+			return dok && c <= d && b.within(x.Max, n+1)
+		}
+	}
+	low, ok := staticIndex(x.Low)
+	if x.Low != nil && !ok {
+		return false
+	}
+	if x.Max != nil {
+		most, ok := staticIndex(x.Max)
+		// For x[lo:hi:k+i], k is a lower bound for k+i when the
+		// variable part is nonnegative and cannot overflow.
+		if add, sum := x.Max.(*ssa.BinOp); sum && add.Op == token.ADD && add.Type() == types.Typ[types.Int] {
+			variable := add.Y
+			most, ok = staticIndex(add.X)
+			if !ok {
+				most, ok = staticIndex(add.Y)
+				variable = add.X
+			}
+			if !ok || most > n || !b.within(variable, n-most+1) {
+				return false
+			}
+		}
+		if !ok || most > n {
+			return false
+		}
+		n = most
+	}
+	if x.High == nil {
+		return low <= n
+	}
+	if low == 0 {
+		return b.within(x.High, n+1)
+	}
+	high, ok := staticIndex(x.High)
+	return ok && low <= high && high <= n
+}
+
+type sliceBounds struct {
+	low, high, most, limit string
+	capacity, three        bool
+}
+
+func sliceOperands(x *ssa.Slice, arg func(ssa.Value) string) sliceBounds {
+	var r sliceBounds
+	if a := indexedArray(x.X.Type()); a != nil {
+		r.high = fmt.Sprint(a.Len())
+		r.limit = r.high
+	} else {
+		r.high = "len(" + arg(x.X) + ")"
+		r.limit = "cap(" + arg(x.X) + ")"
+		r.capacity = true
+	}
+	r.low, r.most = "0", r.limit
+	if x.Low != nil {
+		r.low = runtimeOperand(x.Low, arg)
+	}
+	if x.High != nil {
+		r.high = runtimeOperand(x.High, arg)
+	}
+	if x.Max != nil {
+		r.three = true
+		r.most = runtimeOperand(x.Max, arg)
+	}
+	return r
+}
+
+func (r sliceBounds) invalid() string {
+	// Negative signed bounds become larger than any legal capacity.
+	test := fmt.Sprintf("uint64(%s)>uint64(%s)||uint64(%s)>uint64(%s)", r.high, r.most, r.low, r.high)
+	if r.three {
+		test = fmt.Sprintf("uint64(%s)>uint64(%s)||", r.most, r.limit) + test
+	}
+	return test
+}
+
+func (r sliceBounds) emitPanic(e *emitter, x *ssa.Slice, where string) {
+	bound := func(v ssa.Value, value string) string {
+		unsigned := v != nil && v.Type().Underlying().(*types.Basic).Info()&types.IsUnsigned != 0
+		return Fragment("@st.SliceBound(int64(%s),%t)", value, unsigned)
+	}
+	e.line("s.Panic=@st.SlicePanic(%q,%s,%s,%s,int64(%s),%t,%t)", where,
+		bound(x.Low, r.low), bound(x.High, r.high), bound(x.Max, r.most), r.limit, r.capacity, r.three)
+}

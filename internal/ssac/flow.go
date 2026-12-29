@@ -95,10 +95,19 @@ func (b *body) computeLive(iterate bool) {
 				if p, ok := ins.(*ssa.Panic); ok && b.faults[p] != nil {
 					// The message needs the original index and slice length,
 					// even after a deferred operation suspends the actor.
-					if n, _ := makeBounds(b.faults[p]); n != nil {
-						live[n] = true
-					}
-					if x, ok := b.faults[p].(*ssa.IndexAddr); ok {
+					switch x := b.faults[p].(type) {
+					case *ssa.MakeSlice:
+						live[x.Len] = true
+					case *ssa.Slice:
+						for _, bound := range []ssa.Value{x.Low, x.High, x.Max} {
+							if bound != nil {
+								live[bound] = true
+							}
+						}
+						if indexedArray(x.X.Type()) == nil {
+							live[x.X] = true
+						}
+					case *ssa.IndexAddr:
 						live[x.Index] = true
 						if indexedArray(x.X.Type()) == nil {
 							live[x.X] = true

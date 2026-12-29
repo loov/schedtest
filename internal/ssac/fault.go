@@ -56,9 +56,16 @@ func mayShiftNegative(x *ssa.BinOp) bool {
 // Only addresses of known storage are non-nil. A register may hold
 // nil after a branch, a helper return or a load from a map or array.
 // The backing set used for memory effects excludes nil by design.
-func (b *body) needsNilCheck(v ssa.Value) bool {
+func (e *emitter) needsNilCheck(b *body, v ssa.Value, budget *int) bool {
 	if b.end == 0 {
 		return false // checks do not unwind actor frames
+	}
+	if *budget == 0 {
+		return true
+	}
+	*budget--
+	if result := b.results[v]; result != nil {
+		return e.needsNilCheck(b, result, budget)
 	}
 	if _, ok := b.captures[v]; ok || b.views[v] != nil {
 		return false
@@ -66,8 +73,29 @@ func (b *body) needsNilCheck(v ssa.Value) bool {
 	switch x := v.(type) {
 	case *ssa.Alloc, *ssa.FreeVar, *ssa.Global, *ssa.IndexAddr, *ssa.FieldAddr:
 		return false
+	case *returnSlot:
+		if len(x.inputs) == 0 {
+			return true
+		}
+		for _, input := range x.inputs {
+			if e.needsNilCheck(b, input, budget) {
+				return true
+			}
+		}
+		return false
 	case *ssa.UnOp:
-		if view := b.views[x.X]; view != nil && view.id < 0 {
+		if view := b.views[x.X]; view != nil {
+			// The initial view names setup storage. Every write to a
+			// mutable view must preserve that non-nil guarantee.
+			if view.id >= 0 {
+				for _, other := range e.groups {
+					for _, store := range other.stores {
+						if other.views[store.Addr] == view && e.needsNilCheck(other, store.Val, budget) {
+							return true
+						}
+					}
+				}
+			}
 			return false
 		}
 	}
@@ -98,27 +126,35 @@ func makeBounds(ins ssa.Instruction) (n ssa.Value, capacity int) {
 }
 
 func (e *emitter) planFaults(b *body) {
+	needsNilCheck := func(v ssa.Value) bool {
+		budget := 128
+		return e.needsNilCheck(b, v, &budget)
+	}
 	for _, ins := range b.code {
 		switch x := ins.(type) {
 		case *ssa.UnOp:
-			if x.Op != token.MUL || !b.needsNilCheck(x.X) {
+			if x.Op != token.MUL || !needsNilCheck(x.X) {
 				continue
 			}
 		case *ssa.Store:
-			if !b.needsNilCheck(x.Addr) {
+			if !needsNilCheck(x.Addr) {
 				continue
 			}
 		case *ssa.FieldAddr:
-			if !b.needsNilCheck(x.X) {
+			if !needsNilCheck(x.X) {
 				continue
 			}
 		case *ssa.MakeSlice, *ssa.Slice:
 			n, capacity := makeBounds(ins)
-			if n == nil || b.within(n, capacity+1) {
+			if n == nil {
+				if e.safeSlice(b, ins.(*ssa.Slice)) {
+					continue
+				}
+			} else if b.within(n, capacity+1) {
 				continue
 			}
 			if b.end == 0 {
-				fail(b.fn, ins, "dynamic slice allocation in a check")
+				fail(b.fn, ins, "dynamic slice bounds in a check")
 			}
 		case *ssa.IndexAddr:
 			budget := 32
@@ -177,6 +213,9 @@ func faultCondition(op ssa.Instruction, arg func(ssa.Value) string) string {
 		return arg(x.Addr) + "==nil"
 	case *ssa.MakeSlice, *ssa.Slice:
 		n, capacity := makeBounds(op)
+		if n == nil {
+			return sliceOperands(op.(*ssa.Slice), arg).invalid()
+		}
 		return fmt.Sprintf("uint64(%s)>%d", runtimeOperand(n, arg), capacity)
 	case *ssa.IndexAddr:
 		i, n := indexOperands(x, arg)
@@ -206,6 +245,11 @@ func (e *emitter) emitFault(b *body, op ssa.Instruction, arg func(ssa.Value) str
 		e.line("s.Panic=@st.NewModelPanic(%q,%q)", text, "*runtime.PanicNilError")
 	case *ssa.MakeSlice, *ssa.Slice:
 		n, capacity := makeBounds(op)
+		if n == nil {
+			x := op.(*ssa.Slice)
+			sliceOperands(x, arg).emitPanic(e, x, where)
+			break
+		}
 		elem := op.(ssa.Value).Type().Underlying().(*types.Slice).Elem()
 		size := types.SizesFor("gc", runtime.GOARCH).Sizeof(elem)
 		e.line("s.Panic=@st.MakeSlicePanic(%q,int64(%s),%d,%d)", where, runtimeOperand(n, arg), capacity, size)

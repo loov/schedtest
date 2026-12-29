@@ -18,9 +18,33 @@ func invalidMake(s *st.Scenario) {
 	})
 }
 
+func invalidLow(s *st.Scenario) {
+	s.Go("low", func(a *st.Actor) {
+		q := []int{1, 2}
+		_ = q[a.Choose("n", 3):1]
+	})
+}
+
+func invalidMax(s *st.Scenario) {
+	s.Go("max", func(a *st.Actor) {
+		var q [2]int
+		_ = q[0:0:uint64(a.Choose("n", 2)-1)]
+	})
+}
+
+func invalidHigh(s *st.Scenario) {
+	s.Go("high", func(a *st.Actor) {
+		q := []int{1}
+		_ = q[:a.Choose("n", 3)]
+	})
+}
+
 func TestCompiledRuntimeFaultReplay(t *testing.T) {
 	for name, setup := range map[string]func(*st.Scenario){
 		"divide": runtimeDivide,
+		"low":    invalidLow,
+		"max":    invalidMax,
+		"high":   invalidHigh,
 		"make":   invalidMake,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -36,7 +60,6 @@ func TestCompiledRuntimeFaultReplay(t *testing.T) {
 			if err != nil || !got.Reproduced {
 				t.Fatal(got, err)
 			}
-
 		})
 	}
 }

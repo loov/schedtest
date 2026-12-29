@@ -14,6 +14,14 @@ func runtimeShift(s *st.Scenario) {
 	})
 }
 
+func runtimeReslice(s *st.Scenario) {
+	s.Go("slice", func(a *st.Actor) {
+		defer func() { recover() }()
+		q := []int{1}
+		_ = q[:a.Choose("n", 3)]
+	})
+}
+
 func runtimeMakeSlice(s *st.Scenario) {
 	s.Go("make", func(a *st.Actor) {
 		defer func() { recover() }()
@@ -73,6 +81,15 @@ func runtimePointerEntry(s *st.Scenario) {
 	})
 }
 
+func runtimeResliceThree(s *st.Scenario) {
+	s.Go("full", func(a *st.Actor) {
+		defer func() { recover() }()
+		q := []int{1, 2}
+		n := a.Choose("n", 4) - 1
+		_ = q[0:n:1]
+	})
+}
+
 func runtimeMakeNegative(s *st.Scenario) {
 	s.Go("negative", func(a *st.Actor) {
 		defer func() { recover() }()
@@ -91,7 +108,9 @@ func TestCompiledRecoverRuntimeFaults(t *testing.T) {
 		{"shift-helper", runtimeShiftHelper, 2},
 		{"pointer-read", runtimePointerRead, 2},
 		{"pointer-entry", runtimePointerEntry, 2},
+		{"three", runtimeResliceThree, 4},
 		{"negative", runtimeMakeNegative, 2},
+		{"reslice", runtimeReslice, 3},
 		{"make", runtimeMakeSlice, 3},
 		{"pointer", runtimePointer, 2},
 	} {
