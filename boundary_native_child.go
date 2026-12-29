@@ -18,10 +18,12 @@ func (b *frameBinding) compiledNative(m Machine[ModelState], setup func(*Scenari
 		var result NativeReplay
 		plan := b.plan
 		// A full-copy replay can identify the actual panic payload
-		// even when a static check sees several possible panic sites.
+		// even when a runtime fault has no explicit panic site, or
+		// when a static check sees several possible panic sites.
 		// It also checks implicit operations before starting an actor.
 		_, panicked := f.reportCause().(modelPanic)
-		project := !b.cfg.SharedMemory && (b.variant != "" || b.features&implicitSteps != 0 || panicked && plan.Reject != "")
+		constantPanic := plan.Panic != nil || plan.NilPanic
+		project := !b.cfg.SharedMemory && (b.variant != "" || b.features&implicitSteps != 0 || panicked && (!constantPanic || plan.Reject != ""))
 		if !project && plan.Reject != "" {
 			return result, fmt.Errorf("schedtest: %s", plan.Reject)
 		}
@@ -53,7 +55,7 @@ func (b *frameBinding) compiledNative(m Machine[ModelState], setup func(*Scenari
 		switch cause := want.(type) {
 		case Violation:
 		case modelPanic:
-			if plan.Panic == nil && !plan.NilPanic {
+			if !constantPanic {
 				return result, fmt.Errorf("schedtest: native projection needs a verified constant panic")
 			}
 		case ProgressError:
