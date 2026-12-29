@@ -4,8 +4,10 @@ package schedtest
 
 import (
 	"bytes"
+	"errors"
 	"math"
 	"os"
+	"slices"
 	"sync/atomic"
 	"testing"
 )
@@ -238,4 +240,40 @@ func crossConfig() ModelConfig {
 		panic(err)
 	}
 	return ModelConfig{Overlay: map[string][]byte{"crosscheck_test.go": bytes.Replace(src, []byte("h.Begin(17), 17"), []byte("h.Begin(23), 23"), 1)}}
+}
+
+// An incorrect state ID makes every merged search skip the second
+// successor. The exhaustive probe alone sees the terminal violation.
+func TestCrosscheckExhaustiveFailure(t *testing.T) {
+	m := crossMachine()
+	m.Offer = func(s ModelState, _ int) (string, int) {
+		switch s {
+		case 0:
+			return "branch", 2
+		case 2:
+			return "finish", 1
+		}
+		return "", 0
+	}
+	m.Resume = func(s ModelState, c Choice) ModelState { return s + 1 + ModelState(c.Variant) }
+	m.stateID = func(ModelState) uint32 { return 1 }
+	m.Terminal = func(s ModelState) error {
+		if s == 3 {
+			return Violation("hidden")
+		}
+		return nil
+	}
+	fail, complete, wrong := compareModes(m)
+	if fail != nil || !complete || !slices.ContainsFunc(wrong, func(err error) bool { return errors.Is(err, Violation("hidden")) }) {
+		t.Error(fail, complete, wrong)
+	}
+	m.stateID = nil
+	if fail, complete, wrong := compareModes(m); !errors.Is(fail, Violation("hidden")) || !complete || len(wrong) != 0 {
+		t.Error(fail, complete, wrong)
+	}
+	// A reference path that merely hit crossSteps proves nothing.
+	m.Resume = func(ModelState, Choice) ModelState { return 0 }
+	if fail, complete, wrong := compareModes(m); fail != nil || !complete || len(wrong) != 0 {
+		t.Error(fail, complete, wrong)
+	}
 }

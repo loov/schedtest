@@ -213,6 +213,13 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 	full, fail := explore(m, limit)
 	complete = fail != nil || full.Complete
 	all, err := explore(m, Options{Exhaustive: true, MaxRuns: crossVerify, MaxSteps: crossSteps})
+	// A bounded exhaustive walk can find a failure even when every
+	// merged search lost its path. A path limit alone proves no bug.
+	if fail == nil && full.Complete && has[*Failure](err) && !has[pathLimit](err) {
+		if same, issue := m.fails(err, nil, crossSteps); issue == nil && same {
+			wrong = append(wrong, fmt.Errorf("plain search missed exhaustive failure: %w", err))
+		}
+	}
 	verify := err == nil && all.Complete
 	// Compare the searches without the test of the symmetry, which would hide
 	// a wrong merge by starting over.
