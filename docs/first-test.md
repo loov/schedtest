@@ -1,19 +1,15 @@
 # Write your first test
 
-Suppose you maintain a counter. A test that calls `Add` twice in a row
-passes. Can two callers lose an increment when their calls overlap?
-
-Start with the smallest case that could expose the bug. Two callers
-each make one call. After both return, the count should be two.
+Two callers each increment the same counter once. After both return,
+the count must be two. A sequential test misses the case where both
+callers read zero.
 
 ## Run a passing test
 
-With Go 1.26 or later, follow the [installation instructions](../README.md)
-and save this file as `counter_test.go` in a new `counter` package.
-Or run `go test -v ./examples/basic` in the repository to try
-[the same check](../examples/basic/counter_test.go).
-[`Run`](compiled.md) builds a compiled test binary
-and runs the callback there. Put setup and checks in the callback.
+From a schedtest checkout, run `go test -v ./examples/basic` to try
+[the counter test](../examples/basic/counter_test.go). To run it in
+your own module, [install schedtest](../README.md) and save the code
+below as `counter/counter_test.go`.
 
 ```go
 package counter
@@ -54,8 +50,8 @@ func TestCounter(t *testing.T) {
 }
 ```
 
-Run `go test -v -run '^TestCounter$'` in the package directory. The log
-should say `compiled scenarios` and the test should pass.
+Run `go test -v` in the `counter` directory. Look for
+`compiled scenarios` and `PASS` in the log.
 
 ## Decide what belongs in the scenario
 
@@ -104,9 +100,9 @@ acquires the lock a second time. The invariant catches the lost update.
 invariant failed at counter_test.go:37
 ```
 
-Follow the [numbered steps](replay.md) to see which call changed
-the count and which call only changed `done`. Restore the original `Add` and run the
-whole test again without the replay flag.
+The [numbered steps](replay.md) show which call changed the count
+and which changed only `done`. Restore the original `Add` and rerun
+the test.
 
 The position of `done++` matters. Inserting a scheduling point between
 `Add` and `done++` would let the invariant see a new count before the
@@ -149,13 +145,8 @@ Try `schedtest.Options{MaxRuns: 1}`. A passing run can now report
 the limit to search both cases fully. To replay a failure, run just
 the failing input so the schedule applies to one scenario.
 
-## Try your own code
+## Test your own method
 
-Put the test in the package that defines the method. Keep the method
-as written. Pick two calls that share something, such as a queue slot
-or the last available seat. Write down what would prove the calls went
-wrong. If you need to check which results are possible for overlapping
-calls, try a [sequential specification](linear.md).
-
-If the test behaves differently than you expected, see
-[troubleshooting](troubleshooting.md).
+Pick two calls that compete for a queue slot or the last available seat.
+What result would prove something went wrong? If several outcomes are
+valid, check them against a [sequential specification](linear.md).

@@ -153,9 +153,8 @@ test. For an independent search over real goroutines, use
 `schedtest.Test(t, setup, opts)`. Its explicit steps can differ from
 the model's scheduling points.
 
-The rest of this page uses "replay" for the first kind unless it names
-one of the others. See [native comparison](#native-comparison) for the
-third.
+See [native comparison](#native-comparison) for the limits of
+`ReplayNative`.
 
 ## Save a failing run
 
@@ -214,14 +213,16 @@ for files marked `//schedtest:native`.
 Use `-overlay=false` to run the files as written. This skips those
 gates and the check for saved plans.
 
-The exit status is 0 when the tests pass and 1 when they fail or the
-runner cannot start them. `replay` and `minimize` exit with 1 when the
-recorded failure reproduces or go test fails before recording any
-failure, as when the package does not build, and with 3 when the recorded
-failure does not recur. This includes skipped tests and tests that
-have been renamed or removed. For panics the runner checks the
-recorded payload type as well as the cause text. Older reports without
-a type still match by text alone.
+| Exit status | Meaning |
+| --- | --- |
+| 0 | The tests passed during exploration. |
+| 1 | A test failed, the runner could not start it, or the recorded failure reproduced. |
+| 2 | Invalid command arguments. |
+| 3 | Replay or minimization did not reproduce the failure. This includes skipped, renamed and missing tests. |
+
+If `go test` fails before recording a failure, for example during
+compilation, the runner exits with 1. For panics the runner checks the
+payload type and cause text. Older reports without a type match by text.
 
 Two functions can each declare a type with the same name. The
 model includes the declaration number in the type it records.
@@ -230,21 +231,21 @@ possible or its source is unavailable, the report also identifies the
 type inside the exact test executable. Rebuilding a different executable
 can require a new report for such a panic.
 
-An interrupt, SIGTERM or a closed terminal stops the tests. The runner
-then saves the failures recorded so far and exits with 1. On Unix it
-first gives the processes of the tests up to 10 seconds to clean up. A
-second interrupt or SIGTERM kills them at once, and the runner still
-saves the failures. It takes a signal within 250ms of the first for a
-repeat of that one. On Windows the first signal already kills them.
-Under `nohup` the tests keep running when the terminal closes. The tests run in the
-background of the terminal, so one that opens `/dev/tty` hangs when it
-reads, and with `stty tostop` when it writes. Their standard output and
-error reach the terminal through the runner. A process that the tests
-leave behind keeps that pipe open. The runner then waits 10 seconds after
-`go test` ends and drops later output.
-Usage errors exit with 2. For scripts, `minimize`
-replays and saves the original path. Removing steps could bypass
-the commands and predicates that define the regression.
+An interrupt, SIGTERM or terminal hangup stops the tests. The runner
+saves failures recorded so far and exits with 1. Under `nohup` it
+ignores terminal hangups.
+
+On Unix, tests get up to 10 seconds to clean up. A second interrupt or
+SIGTERM ends the wait. Signals within 250 ms of the first count as
+duplicates. Windows stops the tests on the first signal.
+
+Tests run in a background process group on Unix. Reading `/dev/tty`
+can stop a test, as can writing to it under `stty tostop`. The runner
+forwards standard output and error. If a descendant keeps the pipe
+open after `go test` exits, the runner drops output after 10 seconds.
+
+For scripts, `minimize` saves the original path. Removing steps could
+bypass the commands and predicates that define the regression.
 
 For ordinary searches, minimization tries deleting
 steps and grouping consecutive runs of the same actor. It replays each

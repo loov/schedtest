@@ -36,11 +36,10 @@ invariant or terminal predicate. It saves and restores a checkpoint
 every 500 paths and checks that the resumed search visits the same
 1,387 states and takes the same 4,332 steps as a single search.
 
-To include machine construction and the first search in each timed
-iteration, run the following benchmarks. Both warm up package loading.
-`BenchmarkTransferFirst` includes compact search. `BenchmarkTransferManaged`
-sets an instruction limit to force managed frames. Both use the public
-state IDs for storage and checkpoint cases.
+The transfer benchmarks time machine construction and the first search
+after package loading. `BenchmarkTransferFirst` includes compact search.
+`BenchmarkTransferManaged` sets an instruction limit to force managed
+frames.
 
 ```sh
 go test ./examples/rowbuffer -run '^$' -bench '^BenchmarkTransfer' -benchmem

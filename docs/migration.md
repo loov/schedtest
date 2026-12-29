@@ -37,27 +37,17 @@ Select a declared config inside the callback.
 For packages with many tests, [compile the package once](compiled.md#compile-a-test-package)
 and declare the configurations in `TestMain`.
 
-## Compile individual actors
+## Replace generated helpers
 
-Use `s.Go` and `s.Group` with ordinary Go functions. The compiler
-handles suspension, state and resumption. For handwritten state
-machines, the existing `Machine` and `Plan` APIs still work.
+Register actors with `s.Go` and `s.Group`. Create shared state in
+[setup](model.md#setup-and-inputs) and pass it to the actors. The
+compiler supplies the state keys. Handwritten `Machine` and `Plan`
+implementations still work.
 
-### Combine actors
-
-Keep shared state in the setup. Pass references to helpers or capture
-them in the actors. See [setup and inputs](model.md#setup-and-inputs).
-
-## State encoders
-
-Compiled models supply their own state keys. For native exploration,
-use [State.Add](goroutines.md#moving-native-helpers-off-schedgen) to
-record every value that affects future choices when pruning.
-
-### Wrap a native method
-
-Call [Actor.Enter](goroutines.md#moving-native-helpers-off-schedgen)
-in ordinary Go, or enable native gates in the CLI overlay.
+For real goroutines, replace generated state encoders and method
+wrappers with [State.Add and Actor.Enter](goroutines.md#moving-native-helpers-off-schedgen).
+When pruning, record every value that can affect a future choice.
+The CLI overlay can also insert native gates.
 
 ## Removed APIs and saved schedules
 

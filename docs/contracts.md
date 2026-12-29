@@ -1,15 +1,12 @@
 # Contracts in the implementation
 
-Run the scenario through [schedtest.Run](compiled.md)
-to check contracts in the compiled model. The [native runner](goroutines.md)
-executes ordinary Go and leaves contract comments alone. See
-[limitations](#limitations) for the scope of each check.
+Write preconditions, postconditions and invariants as comments beside
+the declarations they describe. [schedtest.Run](compiled.md) checks
+them in each schedule the model explores. The [native runner](goroutines.md)
+and production builds ignore them.
 
-Production code can state what it expects and what it guarantees in
-comment directives next to the code. The model checks them in
-every schedule it explores, without extra test code. Outside schedtest
-the directives are plain comments. They add no cost and change no
-behavior.
+This queue requires a nonnegative input. On return, `ok` must say
+whether the queue had room when the caller held its lock.
 
 ```go
 //schedtest:invariant q.valid()
@@ -287,46 +284,47 @@ deferred unlock releases a lock during a panic.
 
 ## Load errors
 
-The model rejects a program when:
+The compiler reports invalid directives at their source locations.
 
-- a `//schedtest:` comment has an unknown name or more than two slashes,
-  or a block comment starts with `/*schedtest:`. The model also checks for misplaced spaces after
-  `//` and directive lines inside block comments where the directive
-  would apply. Elsewhere it allows prose, including a detached
-  `// schedtest:ensures n > 0` and examples of line comments inside a
-  block comment;
-- an expression does not parse, does not type-check or is not a `bool`;
-- `old` or a `snapshot` is applied to a value that does not copy
-  completely;
-- a `snapshot` has a name that already means something at its line or that
-  the program declares later in the same block, no directive uses it, or
-  a directive uses the name out of its scope;
-- `old` saves a value whose type comes from a package that the file does
-  not import;
-- the package or an import gives `bool`, `int` or `string` another
-  meaning, since the generated declarations use them;
-- a `goto` jumps over a `snapshot` in its block;
-- an `assert` or a `snapshot` is not on its own line inside a function
-  body, or that body is a literal in the declaration of a package variable
-  and not in a declared function;
-- control never reaches an `assert` or a `snapshot`, because it follows a
-  statement such as a `return`, a `panic` or a `for` without condition and
-  `break`, and no `goto` leads past that statement;
-- `ensures` or `requires` appears inside a body, or `assert` on a
-  function;
-- `Held` or `RHeld` appears in an `invariant`;
-- a lock state method is called on a mutex without an address, such as
-  `get().mu.Locked()`;
-- an `invariant` is on a generic type, a pointer or interface type, a type
-  named `_`, a type declared inside a function, or an alias of a type that
-  cannot have methods in the package;
-- a type and an alias of it both have an `invariant`;
-- a `lockorder` names something other than a mutex field of a struct type,
-  or one instance of a generic type;
-- two `lockorder` directives order one lock class by different fields;
-- a function-level `ensures` of a function that unlocks reads fields
-  guarded by a lock. Use an `assert` inside the critical section or an
-  `invariant` instead.
+**Syntax and placement**
+
+- Use `//schedtest:` followed by a known directive. Extra slashes,
+  `/*schedtest:` and spaces after `//` at a directive site are errors.
+  Detached examples in prose can include `// schedtest:ensures n > 0`
+  or a line comment quoted inside a block comment.
+- Attach `requires` and `ensures` to a function declaration.
+  Put `assert` and `snapshot` on separate lines inside a declared
+  function. A function literal in a package variable declaration
+  cannot contain them.
+- Control must be able to reach each assertion and snapshot. An
+  unconditional return, panic or infinite loop can make the next
+  directive unreachable. A `goto` cannot jump over a snapshot in
+  the same block.
+
+**Names and values**
+
+- Conditions must parse, type-check and return a boolean.
+- Use `old` and `snapshot` only with values that copy completely.
+  The file must import the package that defines a type saved by `old`.
+- Give a snapshot a fresh name. A later declaration in the same block
+  cannot reuse it. At least one directive must read the snapshot and
+  every read must be in scope.
+- Package declarations and imports must leave the built-in names
+  `bool`, `int` and `string` available to the generated code.
+
+**Invariants and locks**
+
+- An invariant needs a named, package-level type. The compiler rejects
+  generic types, pointer and interface types, `_`, and aliases of types
+  that cannot have methods in this package. Declare the invariant once,
+  on the type or its alias.
+- Invariants cannot call `Held` or `RHeld`. Lock state methods require
+  an addressable mutex, which rules out `get().mu.Locked()`.
+- A `lockorder` must name a mutex field on a struct. It cannot single
+  out one instance of a generic type. Use the same ordering field for
+  every directive on a lock class.
+- If a function unlocks, its `ensures` clause cannot read guarded
+  fields. Use an `assert` inside the critical section or an `invariant`.
 
 A field counts as guarded when an assignment in the package writes it
 and a struct value around it holds a mutex or a pointer to one, so

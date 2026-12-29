@@ -1,24 +1,23 @@
 # schedtest
 
-schedtest finds concurrency bugs in Go by trying different orders in
-which goroutines can run. When a check fails or the goroutines deadlock,
-it prints the sequence of steps that led there. You can replay that
-sequence with `go test`.
+schedtest tries different orders of execution in Go concurrency tests.
+If a check fails or the goroutines deadlock, it prints the steps and a
+flag you can pass to `go test` to replay them.
 
-Use Go 1.26 or later. In your Go module, run
-`go get github.com/loov/schedtest@main`. To use a local checkout, first run
-`go mod edit -replace=github.com/loov/schedtest=/path/to/schedtest`
-with the actual checkout path, then `go get github.com/loov/schedtest`.
+Requires Go 1.26 or later.
+
+```sh
+go get github.com/loov/schedtest
+```
 
 [Write your first test](docs/first-test.md) · [Examples](examples/README.md) · [Troubleshooting](docs/troubleshooting.md) · [All guides](docs/README.md)
 
 ## Find a lost update
 
-This counter takes a lock to read the count and takes it again to write
-the new value. Can two calls to `Add` leave the count at one?
+Two calls to `Add` can leave the counter at one. Both calls take the
+lock to read the count, then release it before locking again to write.
 
-Save this as `counter_test.go` in a new package and run `go test`.
-The test is meant to fail.
+Save this as `counter_test.go` and run `go test`. Expect a failure.
 
 <!-- doccheck: fails -->
 ```go
@@ -61,22 +60,18 @@ func TestCounter(t *testing.T) {
 }
 ```
 
-[`Run`](docs/compiled.md) builds a test binary with
-the compiled scenarios and runs the callback there. The function
-passed to `Check` describes a **scenario**. Each caller is
-an **actor**. Here `Group` gives two actors the same job. The
-**invariant** says the counter must match the number of calls that
-have returned.
+[`Run`](docs/compiled.md) compiles the scenario and runs the test in
+a child process. Inside `Check`, the two **actors** in `Group` share
+a counter. The **invariant** compares its value with the number of
+calls that have returned.
 
 ## How the scheduler finds the bug
 
-A **step** lets one actor run until the next point where the scheduler
-can switch actors. In this example, each actor has three steps. It
-starts, takes the first lock to read, then takes the second lock to
-write and return. The invariant runs after each step.
+Each actor takes three **steps**. It starts, acquires the lock to read,
+then acquires it again to write and return. The scheduler picks one actor
+per step and checks the invariant after each step.
 
-A **schedule** picks the actor for each step. Here is the schedule
-schedtest prints for replay.
+In this **schedule**, both actors read zero before either writes.
 
 | Step | Actor 0 | Actor 1 | Counter | Calls returned |
 | ---: | --- | --- | ---: | ---: |
@@ -87,8 +82,8 @@ schedtest prints for replay.
 | 5 | | Write 1 and return | 1 | 1 |
 | 6 | Write 1 and return | | **1** | **2** |
 
-Both actors saved zero. The last write stores one again, so the
-counter misses an increment.
+The last write stores one again. Two calls have returned, so the
+invariant fails.
 
 <details>
 <summary>See the compiled failure report</summary>
@@ -171,26 +166,14 @@ locks, channel operations and other [scheduling points](docs/model.md#what-runs)
 Ordinary loads and stores between them run together. Also run
 `go test -race` on tests that use real goroutines to check for data races.
 
-## Where to start
+## Next steps
 
-Start with `schedtest.Check` and `schedtest.Options{}` inside
-`schedtest.Run`. For repeated searches, call `schedtest.Compile` once
-inside the callback and reuse the machine. Keep setup, subtests and
-cleanup inside the callback too. The original process builds a child
-test binary, so code outside the callback can run twice.
-
-Use [RunBenchmark](docs/compiled.md#running-benchmarks)
-for benchmarks and [RunWithVariants](docs/compiled.md#declaring-source-variants)
-for source edits. The [migration guide](docs/migration.md) covers
-package-wide compilation and the removal of schedgen.
-
-| When you want to… | Try |
+| Task | Guide |
 | --- | --- |
-| Write a test for your own code | [A first test with Check](docs/first-test.md) |
-| Vary the inputs | [CheckCase](docs/first-test.md#vary-the-input) |
-| Run code the model cannot handle | [Test with real goroutines and explicit steps](docs/goroutines.md) |
-| Check whether overlapping calls returned the right results | [A sequential model with linear.Spec](docs/linear.md) |
-| Reduce search time | [Search options](docs/search.md) and [compiled benchmarks](docs/compiled.md) |
-
-See the [guide index](docs/README.md) for replay, troubleshooting and
-how compiled searches and native tests work.
+| Test a method with several inputs | [CheckCase](docs/first-test.md#vary-the-input) |
+| Reuse a compiled scenario | [Compile and RunBenchmark](docs/compiled.md) |
+| Change the source for one scenario | [RunWithVariants](docs/compiled.md#declaring-source-variants) |
+| Schedule real goroutines | [Native tests](docs/goroutines.md) |
+| Check results of overlapping calls | [Linearizability](docs/linear.md) |
+| Reduce search time | [Search options](docs/search.md) |
+| Replace generated tests | [Migration guide](docs/migration.md) |

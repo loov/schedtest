@@ -1,17 +1,14 @@
 # Test real goroutines on the native runner
 
-The native runner starts each actor as a goroutine and lets it run
-until it reaches a step you marked. Use it through `schedtest.Test` to
-exercise the actual runtime, including operations outside the
-[compiled model](model.md#scope). Native tests run directly under
-`go test`. They need no `schedtest.Run` callback.
+Use `schedtest.Test` to run each actor in a real goroutine. You mark
+where control can pass to another actor. This also works for calls
+outside the [compiled model](model.md#scope).
 
 ## Mark the steps
 
-Here two customers try to buy the last seat on a flight. `Available` and
-`Book` are each safe to call concurrently, but the caller checks and
-books in two calls. Marking a step before each call lets the scheduler
-run the other customer in between.
+Two customers try to buy the last seat on a flight. `Available` and
+`Book` each take a lock. A step between the calls lets both customers
+see the seat before either books it.
 
 <!-- doccheck: fails -->
 ```go

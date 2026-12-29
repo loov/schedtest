@@ -1,8 +1,7 @@
 # Running compiled scenarios with go test
 
-Call `schedtest.Run` once in a top-level test. Put setup, assertions,
-subtests and cleanup inside the callback. Run the package with
-ordinary `go test`. No generation command or build tag is needed.
+Call `schedtest.Run` once per top-level test. Keep setup, subtests and
+cleanup inside its callback. Run the package with `go test`.
 
 | Task | Entry point |
 | --- | --- |
@@ -13,9 +12,8 @@ ordinary `go test`. No generation command or build tag is needed.
 | Time searches | [RunBenchmark](#running-benchmarks) |
 | Share one compiled process across a package | [CompiledTestMain](#compile-a-test-package) |
 
-The example below compiles the counter once and runs two search
-modes. See [process boundaries](#which-code-runs-twice) and the
-[binary cache](#when-does-go-test-rebuild) for when Go repeats work.
+This test compiles a counter once and searches it twice, first with
+the default options and then with compact storage and auditing.
 
 ```go
 package counter_test
@@ -57,11 +55,9 @@ Native tests using [Test](goroutines.md) run directly in Go.
 
 ## Which code runs twice?
 
-[Run](../boundary.go) delegates one top-level test. The original
-process runs that test up to the boundary and waits for the child.
-The child enters the same test and runs the callback. Ordinary tests
-run only in the original process. The builder does no extra work
-when you select only ordinary tests and benchmarks.
+At [Run](../boundary.go), the parent starts a child and waits. The
+child enters the same test and invokes the callback. Selecting only
+tests and benchmarks that never call the runner skips the child build.
 
 | Code | Where it runs |
 | --- | --- |

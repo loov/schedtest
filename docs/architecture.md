@@ -2,11 +2,10 @@
 
 ## Choosing an entry point
 
-Use [Run](compiled.md) or `RunBenchmark` for a
-model. Put [Check](../check.go), `Compile`, `CompileCase` and
-`CompileLinear` inside the callback. Use [Test](goroutines.md) for
-real goroutines with explicit steps. Inside a compiled test, `Both`
-runs separate `native` and `model` subtests.
+[Run](compiled.md) and `RunBenchmark` build a child binary for
+compiled scenarios. [Test](goroutines.md) schedules real goroutines at
+explicit steps. To compare the two, call `Both` inside `Run`. It runs
+separate `native` and `model` subtests.
 
 ## Execution
 
@@ -237,43 +236,44 @@ changes only the nodes from the element to the root.
 
 ## Checks for changes
 
-Use `go test ./internal/modeltest -fuzz FuzzLaneFull` after changing lane
-keys, actor keys or cached steps. It compares symmetry with the full
-search. `FuzzLaneShape` does the same for workers with setup data and
-`FuzzLaneSync` for contexts, timers and channels, while `FuzzLaneWalk`
-compares two walks that share one key.
-Use `go test . -fuzz FuzzReductions` to check value machines with changing
-resource dependencies. Run `go test ./...` for the differential seeds and small exhaustive
-comparisons. `TestLaneContainers` passes every kind of value that leads to a slot
-through every container, and `TestLaneCarry` combines them at random. Add new
-kinds to `carriedThrough`. `TestLaneOrigins` has programs that read all slots
-at once, keep an index in a closure or a choice, or compare what setup left
-behind. `TestLaneOriginsCarried` combines them. `TestLaneValues` has programs
-in which a number, a length or an address is not what it seems.
-`TestLaneInstructions` needs a program in `laneThrough` for every kind of SSA
-instruction that the model supports. Add an operation that ends a step
-to `laneSteps`. An instruction or a modeled call counts as one that can panic
-unless `laneBody.panics` or `total` says otherwise. `TestLanePanics` needs a
-program in `panicking` for every panic text of the model.
-Use `go test ./internal/modeltest -fuzz FuzzIntegerSchedules` to vary
-generated expressions. The oracle runs the compiled Go program and
-compares its observable traces with the model.
-For faster input fuzzing, run
-`go test ./internal/modeltest -run '^$' -fuzz '^FuzzModelValues$'`.
-The same function runs natively and in the model on each input.
-It compares arithmetic, the contents of overlapping slices and their
-backing array, interface comparisons and recovered panics.
-`TestGoTexts` compares values, panic texts and crashes of generated
-programs without a schedule. Add a pattern to `goTexts` when the
-model learns an operation, and run the test after a Go upgrade.
+Run `go test ./...` for the differential seeds and small exhaustive
+comparisons. For longer runs use `go test ./internal/modeltest -run '^$' -fuzz '^FuzzLaneFull$'`
+or choose another target from the table.
+
+| Target | Comparison |
+| --- | --- |
+| `FuzzLaneFull` | Symmetry against exhaustive search |
+| `FuzzLaneShape` | Workers with setup data |
+| `FuzzLaneSync` | Workers using contexts, timers and channels |
+| `FuzzLaneWalk` | Two walks sharing a key |
+| `FuzzIntegerSchedules` | Observable traces of generated expressions in Go and the model |
+| `FuzzModelValues` | Arithmetic, overlapping slices, interface comparisons and recovered panics |
+
+For value machines with changing resource dependencies, run
+`go test . -run '^$' -fuzz '^FuzzReductions$'`.
+
+When adding an operation, update the corresponding test cases.
+
+- Add new kinds of references to slots to `carriedThrough` for
+  `TestLaneContainers` and `TestLaneCarry`. `TestLaneOrigins` and
+  `TestLaneOriginsCarried` cover reads of all slots, captured indices
+  and comparisons with setup data. `TestLaneValues` checks how the
+  analysis distinguishes numbers, lengths and addresses.
+- Add an example of each supported SSA instruction to `laneThrough`
+  for `TestLaneInstructions`. Add operations that end a step to
+  `laneSteps`. The analysis assumes an instruction or modeled call
+  can panic unless `laneBody.panics` or `total` rules it out.
+  `TestLanePanics` needs a case in `panicking` for each panic text.
+- Add a pattern to `goTexts`. Run `TestGoTexts` after a Go upgrade to
+  compare values, panic messages and crashes without scheduling.
 
 `TestGoCorpus` runs a small set of Go's regression programs from
 `GOROOT/test` when installed. Each program must pass its own assertions
 in compiled Go and then in a single compiled actor. To scan a trusted
-Go source checkout, run
+Go source checkout, set `GOROOT_SRC` to its root and run
 
-```
-SCHEDTEST_GO_TEST=/path/to/go/test go test -count=1 -v -run '^TestGoCorpus$' ./internal/modeltest
+```sh
+SCHEDTEST_GO_TEST="$GOROOT_SRC/test" go test -count=1 -v -run '^TestGoCorpus$' ./internal/modeltest
 ```
 
 The scan looks for standalone `// run` programs with a nonempty main and
@@ -312,18 +312,17 @@ of its contents.
 
 To include more standard library tests and discover nonempty compiler
 tests under `cmd/compile/internal/test/testdata`, use a trusted checkout
-and a toolchain compatible with its tests.
+and a compatible toolchain. With `GOROOT_SRC` set to the checkout root, run
 
-```
-SCHEDTEST_GO_SRC=/path/to/go/src go test -count=1 -v -run '^TestGoStdlib$' ./internal/modeltest
+```sh
+SCHEDTEST_GO_SRC="$GOROOT_SRC/src" go test -count=1 -v -run '^TestGoStdlib$' ./internal/modeltest
 ```
 
 This selects test sources. Imports come from the active toolchain.
 The regular tests remain mandatory during a scan. Additional library
 tests run in separate packages so their initializers cannot block the
-regular tests. They can report model compilation errors and
-model limits as skips. A
-native skip, a failed assertion or an incomplete search fails the run.
+regular tests. Only the additional tests can skip model compilation errors and resource
+limits. A native skip, a failed assertion or an incomplete search fails the run.
 The selection avoids assertions about allocation counts, random map
 order and wall-clock progress. In particular, a long timeout in a Go
 test can expire between two steps of a runnable actor in the model.

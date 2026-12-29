@@ -1,9 +1,8 @@
 # Choose a search
 
-Start with `schedtest.Options{}`. For a first test, the most useful
-options [limit the work](#limit-the-work) or [replay one schedule](replay.md).
-Use `Check` or `CheckCase` inside [Run](compiled.md).
-For the examples below, prepare a machine once inside that callback.
+For one search, call `Check` or `CheckCase` with `schedtest.Options{}`.
+You can [limit the work](#limit-the-work) or [replay one schedule](replay.md).
+To compare searches, compile the machine once inside [Run](compiled.md).
 
 ```go
 m, err := schedtest.Compile(setup)
@@ -305,8 +304,8 @@ that cannot run yet. All later choices stay available.
 A priority reader, an index-dependent check or a callback that treats
 one worker differently can invalidate the declaration.
 
-For example, with a producer followed by two equivalent consumers,
-check a small instance with
+If actor 0 produces work and actors 1 and 2 are equivalent consumers,
+verify the swap on a small input.
 
 ```go
 m = m.Interchangeable(1, 2)

@@ -1,8 +1,13 @@
 # Troubleshooting
 
-Run just the test you are working on with `go test -v -count=1 -run '^TestCounter$'`.
-Replace `TestCounter` with your test name. After a successful compile,
-`Check` logs `schedtest: compiled scenarios`.
+Rerun the failing test without cached results. For the
+[counter](../README.md#find-a-lost-update), run
+
+```sh
+go test -v -count=1 -run '^TestCounter$'
+```
+
+A successful compile logs `schedtest: compiled scenarios`.
 
 ## The test needs a compiled scenario
 

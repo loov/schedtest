@@ -1,15 +1,9 @@
 # Test existing methods on the compiled model
 
-The compiled model executes your package's Go code and copies the
-program state at each scheduling point instead of starting goroutines.
-Use `schedtest.Check` inside `schedtest.Run` for small, bounded tests of
-synchronized Go code. Put the test in the package that defines the
-methods. Run it with `go test`. No annotations or generated files are
-needed.
-
-[Write your first test](first-test.md) walks through a counter with
-two callers. The [compiled example](../examples/basic/counter_test.go)
-runs the same scenario inside [Run](compiled.md).
+The compiler turns a scenario into a machine. Each actor runs to a
+[scheduling point](#what-runs), where the search can save its state
+and try another actor. The [counter test](../examples/basic/counter_test.go)
+shows how to call an existing method from two actors.
 
 ## Setup and inputs
 
@@ -138,8 +132,8 @@ can fail while `TryRLock` succeeds.
 Passing `Once.Do` and receiving from a closed channel are not acts,
 since the step could as well start later. Neither is taking a lock,
 unless a try-lock or a contract can see it, so `mu.Lock(); close(ch)`
-stays one step in most scenarios. Ordinary loads and stores count only
-with `SharedMemory`, which the race detector otherwise covers.
+stays one step in most scenarios. Enable `SharedMemory` to schedule ordinary
+loads and stores separately.
 
 Some combinations still run as one step. A `ctx.Err()`, `context.Cause`,
 `len(ch)` or `s.Waiters` reads its value in the same step as the
@@ -413,8 +407,10 @@ execute.
   satisfy `net.Error`, and their `Timeout` and `Temporary` return true.
   Keep invariants read-only. An unrecovered panic ends the path.
 - Four concurrent timer callbacks, a heap of 1,048,576 words and the
-  same limit per actor stack. A string can hold 64 MiB, and so can the
-  operands of one `fmt` call together. An actor can run 1,048,576
+  same limit per actor stack. The model allows up to 64 MiB per string,
+  64 MiB across the operands of one `fmt` call and 256 MiB of interned
+  program text. Each function has a 64 MiB limit on its register
+  liveness table. An actor can run 1,048,576
   instructions between scheduling points and nest 128 calls by default.
   `ModelConfig.MaxHeapWords`, `MaxInstructions` and `MaxCallDepth` change
   the heap, instruction and call limits. The stack limit stays fixed.

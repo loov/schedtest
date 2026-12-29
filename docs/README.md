@@ -2,22 +2,13 @@
 
 ## Getting started
 
-Use Go 1.26 or later. [Install schedtest](../README.md) in your module.
-Call `schedtest.Run` once in a top-level test and put `schedtest.Check`
-inside its callback. Run the package with `go test`.
-
-1. [Write your first test](first-test.md). Give two callers a counter,
-   check each update and try different numbers of callers.
-2. [Read a failure](replay.md). Follow the values each caller saw and
-   replay the order that lost an update.
-3. [Try another example](../examples/README.md). Pick a channel handoff
-   or a one-slot queue. Both run with `go test`.
-
-If a test surprises you, look up the symptom in [troubleshooting](troubleshooting.md).
+1. [Write a counter test](first-test.md) and vary the number of callers.
+2. [Replay a lost update](replay.md) to see what each caller read.
+3. [Run the examples](../examples/README.md) or [troubleshoot a test](troubleshooting.md).
 
 ## Using schedtest
 
-| I want to… | Read |
+| Task | Guide |
 | --- | --- |
 | Test existing methods and see where actors can switch | [Compiled model](model.md#what-runs) |
 | Reuse a machine or compile an entire test package | [Compiled tests](compiled.md) and [CompiledTestMain](compiled.md#compile-a-test-package) |

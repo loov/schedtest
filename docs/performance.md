@@ -206,11 +206,10 @@ tells why. `Search` logs the reason too, and `Explain` gives it from then on.
 The second search visits as many states as one without `Symmetry`. Both share
 `TimeLimit` and `MaxRuns`, so the result can be incomplete.
 
-This is a test and not a proof. It can miss a difference that only a few
-states of a large search show, or one that needs more than two workers to
-trade places at once when there are more than three. A dropped reduction does
-not mean that the program is wrong. The workers may differ in something that
-no check reads.
+Sampling can miss a difference that appears in only a few states.
+With more than three workers, it can also miss a difference that
+requires moving several workers at once. A failed sample means
+the workers differ, even if the difference never affects a check.
 
 The test runs for `Lanes` and for a `Group`, with `ReductionDPOR`,
 `ReductionPartialOrder`, `Workers` and a recorded graph as well. Two cases
@@ -228,19 +227,8 @@ differ.
   declaration can still pass when few states show it, more often with many
   actors, so run `Verify` on a small version of the machine.
 
-For a compiled program the test costs a small search the most, since it takes
-several steps for each one of the search. Searches of 70 to 1700 states took 3
-to 17 times as long, which was 6 to 170 milliseconds. For those with 50,000
-states or more the share depends on how fast the search itself is. Most took
-2 to 54 percent longer, or 0.05 to 0.5 seconds. Workers that only count in
-their own slots took 110 percent longer for 52,000 states and 74 percent for
-91,000, which was 0.02 seconds.
-
-For a hand-written machine count the steps, since `Resume` can be slow. With 8
-actors a search of 990 steps called `Resume` 8,916 times with the test, and one
-of 930,240 steps called it 1,860,486 times. With `Interchangeable` half of the
-steps of the walk go to swaps of two actors, or 1000 for each swap if that is
-more. The test also keeps states, which took the larger search from 34 to 136 MB.
+Sampling adds calls to `Resume` and retains states. Measure both costs
+on your own machine, especially if a step is expensive.
 
 Run `Symmetry` with `Verify` on small inputs first. Verification
 replays adjacent swaps on the full graph and uses those swaps to

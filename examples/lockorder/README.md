@@ -9,11 +9,10 @@ An audit sums every balance under the bank's lock. Two directives in
 //schedtest:lockorder Account.mu by id
 ```
 
-The first says the bank lock comes before any account lock. The second
-says two account locks are taken by increasing `id`. `Open` enforces this
-order under the bank lock, and
-`Transfer` rejects accounts from another bank. The directives are
-comments, so the package builds and runs without schedtest.
+Take the bank lock before any account lock. When locking two accounts,
+take the lower ID first. `Open` requires increasing IDs so an audit can
+lock accounts in creation order. `Transfer` rejects accounts from another
+bank.
 
 Run the tests from the repository root.
 
@@ -28,23 +27,16 @@ to an audit. `Transfer` locks the lower ID first, and `Total` takes the
 bank lock and then each account in ID order. Every schedule keeps the
 order, and the audit always sees the full 200.
 
-The first version of `Total` in this example locked one account at a
-time. The search found an audit that read 180: it read account 1, a
-transfer moved 20 from account 2 to account 1, and then it read
-account 2. The bank lock did not stop transfers, so the audit now
-locks every account before reading the first balance. The balances
-form a snapshot when it acquires the last lock. The audit then releases
-each account lock as soon as it has read that balance.
+Why lock every account before reading any balance? Suppose the audit
+reads account 1 and releases its lock. A transfer moves 20 from account
+2 to account 1 before the audit reads account 2. The audit reports 180.
+Holding the bank lock alone cannot prevent this because transfers move
+money under the account locks.
 
 ## One actor exposes a lock order violation
 
-A deadlock between two locks needs two actors that each hold one lock
-and wait for the other, at just the wrong moment. A search finds it
-only if it reaches that schedule.
-
-With a declared order, schedtest fails the first time any actor takes a
-lock against it. [TestOneActorIsEnough](bank_test.go) runs each mistake
-with a single actor. Neither transfer needs a competing actor to expose the bug.
+[TestOneActorIsEnough](bank_test.go) needs only one actor. The first
+out-of-order acquisition fails the test, even if nobody is waiting.
 
 - `transferInArgumentOrder` locks the source account first. Moving
   money from account 2 to account 1 breaks the order by `id`.

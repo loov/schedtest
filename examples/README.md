@@ -1,12 +1,8 @@
 # Examples
 
-## Start with one test file
-
-From the repository root, run any of these with Go 1.26 or later.
-Each example fits in one file. All three use
-[Run](../docs/compiled.md) to build a compiled child
-automatically. The [first test guide](../docs/first-test.md) walks
-through the counter and shows how to vary the number of callers.
+Run `go test ./examples/...` from the repository root, or pick a
+single test. The [first test guide](../docs/first-test.md) explains
+how to vary the number of callers in the counter test.
 
 | Read | What to look for | Run |
 | --- | --- | --- |
@@ -30,21 +26,11 @@ while everyone else eats.
 first. A single transfer that takes its locks the wrong way fails the
 test, without the second actor and the schedule that would deadlock.
 
-## Run a compiled scenario
-
-Run `go test ./examples/selectcase` to explore a waiter taking a job
-result or cancellation. The [test](selectcase/selectcase_test.go)
-and its [scenarios](selectcase/selectcase_sched_test.go) live in
-separate Go files. Both compile together with the rest of the package.
-
-## Explore compiled schedules
-
-Run these examples with `go test`. The first selected test or benchmark
-builds the compiled child. The package keeps its scenarios in ordinary
-Go files. See [how to use Run and RunBenchmark](../docs/compiled.md).
+## More scenarios
 
 | Example | What it shows |
 | --- | --- |
+| [selectcase](selectcase/selectcase_test.go) | A job result racing with cancellation |
 | [race](race/race_sched_test.go) | Request handlers losing page hits and replaying the failure |
 | [counter](counter/counter_sched_test.go) | Comparing native and compiled stock counts across an inspection |
 | [ledger](ledger/ledger_sched_test.go) | An account selected by index, a deferred audit and a receipt issued after a pause |
@@ -54,9 +40,5 @@ Go files. See [how to use Run and RunBenchmark](../docs/compiled.md).
 | [indexed](indexed/indexed_sched_test.go) | A latency histogram with 4,097 buckets, measuring the cost of small writes to a large state |
 | [rowbuffer](rowbuffer/) | A bounded buffer with cancellation and timeout races, checked against native Go |
 
-Race, counter and indexed are test-only models with no
-production code. Ledger, barrier, mailbox, signal and rowbuffer test an ordinary
-implementation that works without schedtest. The [row buffer
-README](rowbuffer/README.md) walks through its scenarios.
-
-Run `go test ./examples/...` from the repository root.
+The [row buffer guide](rowbuffer/README.md) shows how to replay the
+race between cancellation and a deadline.

@@ -215,10 +215,8 @@ invariant failed: history is not linearizable: after calls [0], no eligible call
 
 Both actors push into the empty queue. Each sees room before either
 appends, so both calls succeed and the queue ends up holding two values.
-The failure lists the longest prefix of calls that does have a
-sequential order, here `[0]`, and the call whose result prevents it from
-continuing: after call 0 fills the queue, call 1 should have returned
-`OK: false`. Call indices start at zero. The timeline below the message
+The longest valid prefix is `[0]`. Call 0 filled the queue, so call 1
+had to return `OK: false`. Call indices start at zero. The timeline
 shows where each actor took and released the lock.
 
 ## Reducing a failure
@@ -229,7 +227,8 @@ alternatives. Supply smaller valid configurations and inputs to reduce
 capacities, initial contents or payloads. Each trial starts a fresh
 search with the given options. If the initial search stops early without
 a failure, Minimize returns the original case and an error. Completing
-all paths within a requested preemption bound counts as success. The trials ignore `-schedtest.replay`, so a test that
+all paths within a requested preemption bound counts as success.
+The trials ignore `-schedtest.replay`, so a test that
 minimizes a case and then searches the reduced one replays only that
 last search.
 
@@ -266,9 +265,9 @@ To keep the reduced case as a regression test, extract the
 file with
 `small.WriteRegression(w, "queue", "TestQueueFailure", "queueSpec", f)`.
 The test refers to the package-level `queueSpec`. The writer accepts
-booleans, integers, strings, arrays and named structs. Generic instantiations are unsupported in
-generated tests. Named types must
-be declared at package level in a single import path. Like
+booleans, integers, strings, arrays and named structs. It rejects
+generic instantiations. Declare named types at package level in one
+package. Like
 `failure.WriteRegression`, it repeats `Stutter` and `WeakFair` and
 returns an error for a progress failure found with `FairActions`.
 

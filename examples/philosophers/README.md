@@ -1,8 +1,7 @@
 # Dining philosophers
 
-Five philosophers sit around a table with one fork between each pair
-of neighbors. Each needs both adjacent forks to eat. What can go wrong
-if everyone follows the same rule?
+Five philosophers share five forks. Each needs both neighboring forks
+to eat. If everyone takes the left fork first, the table can deadlock.
 
 Run the tests from the repository root.
 
@@ -29,17 +28,16 @@ is waiting for a fork held by the next person.
 0 waits for 1 → 2 → 3 → 4 → 0
 ```
 
-`TestDeadlock` calls `m.Explore` on a compiled machine to inspect the failure. It checks all
-five entries in `Failure.WaitFor`, including the link from 4 back to 0.
-The other two tests run the same meal with one rule changed.
+`TestDeadlock` checks all five entries in `Failure.WaitFor`, including
+the link from 4 back to 0. Two changes break the cycle.
 
 - **Four seats.** A buffered channel admits four philosophers at a
   time. Even if each takes one fork, a fork remains free.
 - **Reverse order.** Philosopher 0 reaches for fork 1 first. Now 0 and
   1 compete for the same first fork, so the circle cannot form.
 
-These tests cover one meal per person. To see whether a philosopher
-can wait forever while others keep eating, we need repeated meals.
+One meal per person is enough to expose deadlock. Starvation requires
+repeated meals.
 
 ## Starvation leaves one person waiting
 
