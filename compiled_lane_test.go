@@ -11,12 +11,6 @@ import (
 func TestFixedLane(t *testing.T) {
 	const lanes = laneDir
 	pkg := fixturePackage(lanes)
-	t.Run("SharedMemory", func(t *testing.T) {
-		runGoTests(t, lanes, "TestLaneShared")
-	})
-	t.Run("Run", func(t *testing.T) {
-		runGoTests(t, lanes, "TestCaseLaneCallback", "TestCaseLaneTransfer")
-	})
 	for _, name := range []string{"WrongColumn", "Expose", "ViaPointer", "IndexBranch", "SliceCapacity", "SliceEnd", "SliceLeak", "SliceOpen", "InferredCallback"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "callback.go:") {
@@ -79,7 +73,7 @@ func TestFixedLane(t *testing.T) {
 		{lanes, "LateReader", 9, 15, 9, 15},
 		{lanes, "Two", 8, 12, 5, 6},
 		{lanes, "Callback", 35, 60, 20, 30},
-		{"internal/ssac/testdata/helperflow", "Lanes", 3, 4, 2, 2},
+		{"internal/compilertest/helperflow", "Lanes", 3, 4, 2, 2},
 		{lanes, "Collect", 1124, 4000, 125, 280},
 		{lanes, "CallbackCollect", 1124, 4000, 125, 280},
 		{lanes, "LockedCollect", 1124, 4000, 125, 280},
@@ -102,7 +96,7 @@ func TestFixedLane(t *testing.T) {
 		{lanes, "Shapes", 63, 144, 35, 75},
 		{lanes, "Offset", 37, 53, 22, 28},
 		{lanes, "Group", 26, 54, 9, 12},
-		{"internal/ssac/testdata/setupcase", "Symmetric", 3, 4, 2, 2},
+		{"internal/compilertest/setupcase", "Symmetric", 3, 4, 2, 2},
 		{modelDir, "TestInferLanes", 8, 12, 5, 6},
 		{modelDir, "TestLaneWalkMatchesPersistentStates", 211, 350, 112, 175},
 		{modelDir, "TestIndependentEntry", 26, 54, 9, 12},
@@ -164,7 +158,7 @@ func TestFixedLane(t *testing.T) {
 	}
 }
 
-const laneDir = "internal/ssac/testdata/lanes"
+const laneDir = "internal/compilertest/lanes"
 
 func TestFixedLanePlan(t *testing.T) {
 	pkg := fixturePackage(laneDir)
@@ -186,12 +180,6 @@ func TestFixedLanePlan(t *testing.T) {
 
 func TestFixedLaneAlias(t *testing.T) {
 	pkg := fixturePackage(laneDir)
-	t.Run("SharedMemory", func(t *testing.T) {
-		runGoTests(t, laneDir, "TestSharedAliases")
-	})
-	t.Run("Run", func(t *testing.T) {
-		runGoTests(t, laneDir, "TestCaseAliases")
-	})
 	for _, name := range []string{"ChangedIndex", "ChangedField", "ExposedField", "EscapingField", "WrongElement", "SideEffect", "LoopIndex", "ClosedIndex", "BeforeIndex", "AfterCopy"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "alias.go:") {
@@ -228,12 +216,6 @@ func checkLaneReplay(t *testing.T, dir string, fn *ssa.Function, passing []strin
 
 func TestFixedLaneObserver(t *testing.T) {
 	pkg := fixturePackage(observerDir)
-	t.Run("SharedMemory", func(t *testing.T) {
-		runGoTests(t, observerDir, "TestSharedGraph", "TestShared")
-	})
-	t.Run("Run", func(t *testing.T) {
-		runGoTests(t, observerDir, "TestCaseObserver")
-	})
 	for _, name := range []string{"Write", "CallbackWrite", "Escape", "Dynamic", "Rebind", "Alias", "Inferred", "Outside", "MutatingRange", "ShiftedRange"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") && !strings.Contains(err.Error(), "sum.go:") {
@@ -297,9 +279,6 @@ func TestFixedLaneOrdered(t *testing.T) {
 				graphCheck("machineSSA", tc.states, tc.steps, tc.runs, tc.paths, 0))
 		})
 	}
-	t.Run("Run", func(t *testing.T) {
-		runGoTests(t, observerDir, "TestCaseOrderedRead")
-	})
 
 	modelPkg := fixturePackage(modelDir)
 	// The first worker chooses one, then the second finishes
@@ -316,9 +295,6 @@ func TestFixedLaneOrdered(t *testing.T) {
 
 func TestFixedLanePeer(t *testing.T) {
 	pkg := fixturePackage(laneDir)
-	t.Run("Boundary", func(t *testing.T) {
-		runGoTests(t, laneDir, "TestSharedPeers", "TestCasePeers", "TestSharedWritePeers", "TestCaseWritePeers")
-	})
 	for _, name := range []string{"PeerLeakWrite", "PeerAddress", "PeerLeak", "PeerFour"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "peer.go:") {
@@ -398,7 +374,6 @@ func TestFixedLaneRange(t *testing.T) {
 			laneCheck(15, 37, 11, 24, -1, false, true),
 			graphCheck("machineSSA", 15, 37, 23, 28, 0))
 	})
-	t.Run("Run", func(t *testing.T) { runGoTests(t, observerDir, "TestCaseRange") })
 	for _, name := range []string{"VariableShift", "VariableDivisor", "CrossColumn", "LockInScan", "OtherGlobal"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") {

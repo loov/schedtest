@@ -49,9 +49,6 @@ func TestFixedDeferredClose(t *testing.T) {
 	t.Run("DeferredPanic", func(t *testing.T) {
 		compareFixedFixture(t, selectDir, "_checks/close_panic.go", fixedWithModel(t, pkg(t).Func("DeferredPanic")), pkg(t).Func("DeferredPanic"))
 	})
-	t.Run("Run", func(t *testing.T) {
-		runGoTests(t, selectDir, "TestCaseDeferredClose", "TestDeferredCloseShared")
-	})
 	m := fixturePackage(modelDir)
 	t.Run("TestDeferredClose", func(t *testing.T) {
 		checkFixedGraph(t, modelDir, fixtureSetup(t, m(t).Func("TestDeferredClose"), ""), 9, 12, 4, 6)
@@ -218,9 +215,6 @@ func TestCompiledRecoverNested(t *testing.T) {
 }
 
 func TestCompiledActorRecovery(t *testing.T) {
-	t.Run("SharedMemory", func(t *testing.T) {
-		runGoTests(t, structDir, "TestFaultSharedMemory")
-	})
 	runStructCase(t, fixturePackage(structDir), "RecoveredResult", "recoverResult", recoveredFields)
 }
 

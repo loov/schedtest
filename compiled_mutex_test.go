@@ -7,11 +7,6 @@ import (
 )
 
 func TestFixedMutex(t *testing.T) {
-	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, mutexDir, "TestMutexShared") })
-	t.Run("Entry", func(t *testing.T) {
-		setTestOverlay(t, map[string]string{})
-		runGoTests(t, mutexDir, "TestCompiledEntry")
-	})
 	pkg := fixturePackage(mutexDir)
 	t.Run("Try", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("Try"), 3, 3, 1, 1) })
 	t.Run("Counter", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("Counter"), 53, 99, 47, 168) })
@@ -192,9 +187,8 @@ func TestFixedLockGroups(t *testing.T) {
 }
 
 func TestFixedTryLockAnalysis(t *testing.T) {
-	const dir = "internal/ssac/testdata/lockanalysis"
+	const dir = "internal/compilertest/lockanalysis"
 	pkg := fixturePackage(dir)
-	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	for _, tc := range []struct {
 		name  string
 		steps int
@@ -239,7 +233,6 @@ func TestFixedLockLoopLimits(t *testing.T) {
 
 func TestFixedRWMutex(t *testing.T) {
 	pkg := fixturePackage(rwmutexDir)
-	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, rwmutexDir, "TestShared") })
 	t.Run("TryRead", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("TryRead"), 3, 3, 1, 1) })
 	t.Run("TryWrite", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("TryWrite"), 5, 5, 1, 1) })
 	t.Run("Setup", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("Setup"), 1, 1, 1, 1) })
@@ -312,7 +305,6 @@ func TestFixedTryLock(t *testing.T) {
 	t.Run("WaitReady", func(t *testing.T) {
 		checkFixedGraphMerges(t, trylockDir, pkg(t).Func("WaitReady"), 85, 157, 73, 504, 2)
 	})
-	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, trylockDir, "TestShared") })
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int

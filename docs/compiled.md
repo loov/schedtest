@@ -144,7 +144,7 @@ one compiled setup. Each subtest gets fresh state. For a single input
 use `CheckCase`, or build a machine with `CompileCase` to explore that
 input repeatedly.
 
-An [actor or group name](../internal/ssac/testdata/caseinput/labels_test.go)
+An [actor or group name](../internal/compilertest/caseinput/labels_test.go)
 can come from the case input. Each registration keeps the name it saw.
 A later case cannot change the earlier machine's script or replay sites.
 An empty name for the second actor becomes `actor1`. An empty group
@@ -274,7 +274,7 @@ combination fails at compilation. The callback runs once.
   when analysis proves the setup never consults those declarations.
 * `FreshGlobals` runs package initializers in fresh storage before setup.
   `Pools` names the factory for each modeled pool. Declare each factory
-  selection once. The [initializer tests](../internal/ssac/testdata/initializers/initial_test.go)
+  selection once. The [initializer tests](../internal/compilertest/initializers/initial_test.go)
   switch reuse policies within one child and check isolation from host globals.
 * Native replay cannot apply source overlays. Use compiled replay for
   edited sources.

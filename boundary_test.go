@@ -225,11 +225,6 @@ func TestRunFrames(t *testing.T) {
 	}
 }
 
-func TestRunInitializers(t *testing.T) {
-	setTestOverlay(t, map[string]string{})
-	runGoTests(t, "internal/ssac/testdata/initializers", "TestInitializers")
-}
-
 // A line directive can move a setup into another directory without
 // changing its basename, line or signature.
 func TestRunLinePaths(t *testing.T) {

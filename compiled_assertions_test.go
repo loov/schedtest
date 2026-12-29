@@ -46,7 +46,7 @@ func TestFixedHelperAssertions(t *testing.T) {
 }
 
 func TestCompiledEffects(t *testing.T) {
-	const dir = "internal/ssac/testdata/effects"
+	const dir = "internal/compilertest/effects"
 	// A fallback would silently compare two managed executions. Keep
 	// the fixture eligible for fixed emission as it grows.
 	pkg := loadTestPackage(t, dir)
@@ -59,13 +59,6 @@ func TestCompiledEffects(t *testing.T) {
 			t.Errorf("%s: %v", fn, err)
 		}
 	}
-	runGoTests(t, dir,
-		"TestCompiledRuntimeFaultReplay",
-		"TestCompiledClockBeforeRelease",
-		"TestCompiledSetupOperandOrder",
-		"TestCompiledStringAccess",
-		"TestCompiledRecoverRuntimeFaults",
-	)
 }
 
 func TestFixedFormat(t *testing.T) {
@@ -105,16 +98,6 @@ func TestFixedFormatNames(t *testing.T) {
 }
 
 func TestFixedScript(t *testing.T) {
-	t.Run("Boundary", func(t *testing.T) {
-		runGoTests(t, progressDir, "TestScript", "TestLabels", "TestModelWitnesses", "TestChanges", "TestRecordChanges", "TestRecordInputChanges", "TestModelChoices", "TestModelDynamicChoices")
-	})
-	t.Run("NamedChoices", func(t *testing.T) {
-		setTestOverlay(t, map[string]string{})
-		out := runGoTests(t, progressDir, "TestNamedChoices", "TestDynamicChoices")
-		if strings.Count(out, "schedtest: compiled scenarios") != 2 {
-			t.Fatal(out)
-		}
-	})
 	pkg := fixturePackage(progressDir)
 	t.Run("NamedRows", func(t *testing.T) {
 		checkFixedGraph(t, progressDir, pkg(t).Func("namedRows"), 6, 7, 4, 4)

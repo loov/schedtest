@@ -141,8 +141,6 @@ func TestCompiledSharedMemoryCases(t *testing.T) {
 			}
 		})
 	}
-	setTestOverlay(t, map[string]string{})
-	runGoTests(t, indexDir, "TestSharedCases", "TestSharedPointers")
 }
 
 func TestCompiledSharedMemoryReturns(t *testing.T) {
@@ -178,12 +176,6 @@ func TestCompiledSharedGrid(t *testing.T) {
 	pkg := loadTestPackage(t, caseDir)
 	checkSharedCaseGraph(t, caseDir, pkg.Func("Grid"), input, 102, 177, 79, 990)
 	checkSharedCaseGraph(t, caseDir, pkg.Func("DynamicRow"), input, 243, 422, 188, 4290)
-}
-
-func TestCompiledAssertionWrites(t *testing.T) {
-	runGoTests(t, selectDir, "TestModelAssertionWrites")
-	setTestOverlay(t, map[string]string{})
-	runGoTests(t, selectDir, "TestAssertionWrites")
 }
 
 func TestCompiledSharedChannels(t *testing.T) {
@@ -243,6 +235,6 @@ func TestFixedElementPublication(t *testing.T) {
 }
 
 func TestFixedRowCopy(t *testing.T) {
-	const dir = "internal/ssac/testdata/rowcopy"
+	const dir = "internal/compilertest/rowcopy"
 	checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("Copy"), 4, 5, 2, 2)
 }

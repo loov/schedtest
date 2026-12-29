@@ -158,7 +158,7 @@ func TestCompiledRecursiveFrames(t *testing.T) {
 		{"dynamic", "closedFrames", "receiveAt", 4, 5, 2, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := "internal/ssac/testdata/" + tc.pkg
+			dir := "internal/compilertest/" + tc.pkg
 			pkg := loadTestPackage(t, dir)
 			fn := pkg.Func(tc.name)
 			code := frameCode(t, fn, pkg.Func(tc.helper))

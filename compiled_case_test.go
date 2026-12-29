@@ -8,8 +8,6 @@ import (
 )
 
 func TestFixedCase(t *testing.T) {
-	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, caseDir, "TestGridShared") })
-	t.Run("RowBounds", func(t *testing.T) { setTestOverlay(t, map[string]string{}); runGoTests(t, caseDir, "TestRowBounds") })
 	pkg := fixturePackage(caseDir)
 	for _, tc := range []struct{ name, inputs string }{
 		{"Pick", "inputs"}, {"Conditional", "inputs"}, {"Grid", "grids"}, {"DynamicRow", "grids"},
@@ -34,14 +32,7 @@ func TestFixedCase(t *testing.T) {
 }
 
 func TestFixedCaseChannel(t *testing.T) {
-	t.Run("Boundary", func(t *testing.T) {
-		runGoTests(t, caseDir, "TestChannelSize", "TestModelPipeShared")
-	})
 	pkg := fixturePackage(caseDir)
-	t.Run("Alias", func(t *testing.T) {
-		setTestOverlay(t, map[string]string{})
-		runGoTests(t, caseDir, "TestChannelAlias", "TestPipeShared")
-	})
 	for _, name := range []string{"Pipe", "Drain"} {
 		t.Run(name, func(t *testing.T) {
 			code, err := compileFixedSetup(pkg(t).Func(name))
@@ -81,9 +72,6 @@ func TestCompiledLocalCase(t *testing.T) {
 			t.Errorf("%s: missing fixed layout diagnostic: %v", setup, err)
 		}
 	}
-	runGoTests(t, caseDir, "TestModelLocal")
-	setTestOverlay(t, map[string]string{})
-	runGoTests(t, caseDir, "TestLocalRejections", "TestLocal")
 }
 
 func TestCompiledSyncInput(t *testing.T) {
@@ -91,12 +79,4 @@ func TestCompiledSyncInput(t *testing.T) {
 	if _, err := compileFixedSetup(pkg.Func("timeUse")); err == nil || !strings.Contains(err.Error(), "sync_test.go:") {
 		t.Fatalf("missing source diagnostic: %v", err)
 	}
-	runGoTests(t, caseDir, "TestModelSyncInput")
-	setTestOverlay(t, map[string]string{})
-	runGoTests(t, caseDir, "TestSyncInput")
-}
-
-func TestCompiledCaseLabels(t *testing.T) {
-	setTestOverlay(t, map[string]string{})
-	runGoTests(t, caseDir, "TestCaseLabels")
 }

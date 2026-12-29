@@ -132,10 +132,6 @@ func TestFixedInitialChannel(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Boundary", func(t *testing.T) {
-		runGoTests(t, selectDir, "TestInitialShared", "TestCaseInitial")
-		runGoTests(t, caseDir, "TestPrefillSize")
-	})
 	m := fixturePackage(modelDir)
 	t.Run("TestSelectCannotPark", func(t *testing.T) {
 		checkFixedGraph(t, modelDir, fixtureSetup(t, m(t).Func("TestSelectCannotPark"), ""), 8, 12, 5, 6)
@@ -156,9 +152,6 @@ func TestFixedNilChannel(t *testing.T) {
 		if _, err := compileFixedSetup(pkg(t).Func("DisabledPointer")); err == nil || !strings.Contains(err.Error(), "nil.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
-	})
-	t.Run("Boundary", func(t *testing.T) {
-		runGoTests(t, selectDir, "TestDisabledShared", "TestDisabled")
 	})
 	t.Run("Disabled", func(t *testing.T) {
 		checkFixedGraph(t, selectDir, pkg(t).Func("Disabled"), 4, 5, 2, 2)

@@ -158,27 +158,3 @@ func runTestWorkflows(t *testing.T, pkg string) map[testWorkflow]string {
 	t.Log(pkg, "top-level passes", passed, "skips", skipped)
 	return result
 }
-
-// Compare both scheduling modes and every instruction limit with the
-// observations from the interpreter at b884ccc1.
-func TestCompiledDynamic(t *testing.T) {
-	want, err := os.ReadFile(dynamicDir + "/observations.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := runGoTests(t, dynamicDir, "TestDynamic")
-	var got strings.Builder
-	for line := range strings.Lines(out) {
-		switch word, _, _ := strings.Cut(line, " "); word {
-		case "budget", "trace", "search", "failure":
-			got.WriteString(line)
-		}
-	}
-	if got.String() != string(want) {
-		t.Fatalf("dynamic observations changed\n%s", got.String())
-	}
-}
-
-func TestCompiledBinding(t *testing.T) {
-	runGoTests(t, "internal/ssac/testdata/binding", "TestBinding")
-}

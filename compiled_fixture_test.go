@@ -19,21 +19,21 @@ import (
 )
 
 const (
-	caseDir     = "internal/ssac/testdata/caseinput"
-	dynamicDir  = "internal/ssac/testdata/dynamic"
-	fixedDir    = "internal/ssac/testdata/fixed"
-	indexDir    = "internal/ssac/testdata/indexmem"
-	loopDir     = "internal/ssac/testdata/loops"
-	mapsDir     = "internal/ssac/testdata/maps"
+	caseDir     = "internal/compilertest/caseinput"
+	dynamicDir  = "internal/compilertest/dynamic"
+	fixedDir    = "internal/compilertest/fixed"
+	indexDir    = "internal/compilertest/indexmem"
+	loopDir     = "internal/compilertest/loops"
+	mapsDir     = "internal/compilertest/maps"
 	modelDir    = "internal/modeltest"
-	mutexDir    = "internal/ssac/testdata/mutex"
-	observerDir = "internal/ssac/testdata/laneobserver"
-	progressDir = "internal/ssac/testdata/progress"
-	rwmutexDir  = "internal/ssac/testdata/rwmutex"
-	selectDir   = "internal/ssac/testdata/selectcase"
-	sliceDir    = "internal/ssac/testdata/slices"
-	structDir   = "internal/ssac/testdata/structcase"
-	trylockDir  = "internal/ssac/testdata/trylock"
+	mutexDir    = "internal/compilertest/mutex"
+	observerDir = "internal/compilertest/laneobserver"
+	progressDir = "internal/compilertest/progress"
+	rwmutexDir  = "internal/compilertest/rwmutex"
+	selectDir   = "internal/compilertest/selectcase"
+	sliceDir    = "internal/compilertest/slices"
+	structDir   = "internal/compilertest/structcase"
+	trylockDir  = "internal/compilertest/trylock"
 	variantsDir = "internal/ssac/testdata/variants"
 )
 
@@ -436,7 +436,7 @@ func TestFixtureInventory(t *testing.T) {
 		})
 	}
 	found := map[string]string{}
-	for _, pattern := range []string{"examples/*", modelDir, "internal/ssac/testdata/*"} {
+	for _, pattern := range []string{"examples/*", modelDir, "internal/compilertest/*"} {
 		files, err := filepath.Glob(filepath.Join(pattern, "_checks", "*.go"))
 		if err != nil {
 			t.Fatal(err)

@@ -97,10 +97,6 @@ func TestFixedPanicCases(t *testing.T) {
 	}
 }
 
-func TestFixedPanicBoundary(t *testing.T) {
-	runGoTests(t, selectDir, "TestPanicHelpers")
-}
-
 func TestCompiledCallbackPanic(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
 	fn := pkg.Func("CallbackPanic")

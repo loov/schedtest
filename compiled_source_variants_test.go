@@ -294,7 +294,7 @@ func runDeclaredVariants(t *testing.T, names []string) map[string]bool {
 }
 
 func TestFixedLeafReplacement(t *testing.T) {
-	const dir = "internal/ssac/testdata/leafdepth"
+	const dir = "internal/compilertest/leafdepth"
 	pkg := loadTestPackage(t, dir)
 	cfg := ModelConfig{Replace: map[string]string{"leafdepth.original": "selected"}}
 	v := loadVariant(pkg, gosource.Package{}, nil, sourceVariant{config: cfg}, nil)
@@ -307,5 +307,4 @@ func TestFixedLeafReplacement(t *testing.T) {
 			}
 		}
 	}
-	runGoTests(t, dir, "TestDepth")
 }

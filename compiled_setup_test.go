@@ -9,9 +9,8 @@ import (
 )
 
 func TestFixedSetup(t *testing.T) {
-	const dir = "internal/ssac/testdata/setupcase"
+	const dir = "internal/compilertest/setupcase"
 	pkg := fixturePackage(dir)
-	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestSetupShared") })
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -61,7 +60,7 @@ func TestFixedSetupReplay(t *testing.T) {
 }
 
 func TestFixedSetupCallback(t *testing.T) {
-	const dir = "internal/ssac/testdata/setupcallback"
+	const dir = "internal/compilertest/setupcallback"
 	pkg := fixturePackage(dir)
 	t.Run("Distinct", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Distinct"), 8, 27, 20, 72) })
 	t.Run("Loop", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Loop"), 8, 24, 17, 54) })
@@ -69,9 +68,6 @@ func TestFixedSetupCallback(t *testing.T) {
 	t.Run("Captured", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Captured"), 2, 5, 4, 4) })
 	t.Run("CapturedLoop", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("CapturedLoop"), 8, 21, 14, 36) })
 	t.Run("PollTwice", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("PollTwice"), 4, 7, 4, 4) })
-	t.Run("Run", func(t *testing.T) {
-		runGoTests(t, dir, "TestCaseCallbacks", "TestShared")
-	})
 	for _, name := range []string{"Mutable", "ActorStore", "Escaped", "UnknownCapture", "Blocking", "Dynamic", "Nil", "Foreign"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
@@ -106,7 +102,7 @@ func TestFixedSetupGlobal(t *testing.T) {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
-	const dir = "internal/ssac/testdata/setupglobal"
+	const dir = "internal/compilertest/setupglobal"
 	pkg := fixturePackage(dir)
 	t.Run("Joined", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Joined"), 3, 3, 2, 2) })
 	t.Run("EarlyCopy", func(t *testing.T) {
@@ -117,9 +113,6 @@ func TestFixedSetupGlobal(t *testing.T) {
 	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Reset"), 3, 3, 2, 2) })
 	t.Run("Relay", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Relay"), 11, 20, 10, 10) })
 	t.Run("Lanes", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Lanes"), 3, 4, 2, 2) })
-	t.Run("Run", func(t *testing.T) {
-		runGoTests(t, dir, "TestOperandOrderModels", "TestOperandOrder", "TestShared", "TestCaseIsolation", "TestCaseDeclared", "TestCasePush")
-	})
 	t.Run("FreshGlobals", func(t *testing.T) {
 		fn := pkg(t).Func("FromInit")
 		a, err := analyze(fn, ModelConfig{FreshGlobals: true})
@@ -177,9 +170,8 @@ func TestFixedGlobal(t *testing.T) {
 }
 
 func TestFixedSetupHelper(t *testing.T) {
-	const dir = "internal/ssac/testdata/setuphelper"
+	const dir = "internal/compilertest/setuphelper"
 	pkg := fixturePackage(dir)
-	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	for _, name := range []string{"Distinct", "Shared", "Constructors", "ReturnedArgument"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg(t).Func(name)
@@ -222,9 +214,8 @@ func TestFixedSetupHelperModel(t *testing.T) {
 }
 
 func TestFixedSetupLock(t *testing.T) {
-	const dir = "internal/ssac/testdata/setuplock"
+	const dir = "internal/compilertest/setuplock"
 	pkg := fixturePackage(dir)
-	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	t.Run("Publish", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Publish"), 12, 20, 9, 16) })
 	t.Run("Branch", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Branch"), 11, 18, 8, 16) })
 	t.Run("Fresh", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Fresh"), 24, 50, 27, 80) })
@@ -282,12 +273,8 @@ func TestFixedSetupLockModel(t *testing.T) {
 }
 
 func TestFixedReaderOwner(t *testing.T) {
-	const dir = "internal/ssac/testdata/readerowner"
+	const dir = "internal/compilertest/readerowner"
 	pkg := fixturePackage(dir)
-	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
-	t.Run("Run", func(t *testing.T) {
-		runGoTests(t, dir, "TestCaseReaderOwner")
-	})
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int

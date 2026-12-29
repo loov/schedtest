@@ -6,10 +6,6 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func TestBlockKeyScope(t *testing.T) {
-	runGoTests(t, "internal/ssac/testdata/blockkey", "TestBlockKey")
-}
-
 // Discovering block shapes must still catch layouts that cannot run,
 // even though only the child allocates registers and binds operations.
 func TestFrameShapeValidation(t *testing.T) {

@@ -8,7 +8,6 @@ import (
 
 func TestFixedAtomic(t *testing.T) {
 	const dir = atomicDir
-	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	pkg := fixturePackage(dir)
 	for _, tc := range []struct {
 		name                     string
@@ -90,7 +89,7 @@ func TestFixedMutation(t *testing.T) {
 	}
 }
 
-const atomicDir = "internal/ssac/testdata/atomics"
+const atomicDir = "internal/compilertest/atomics"
 
 func TestFixedAtomicPlan(t *testing.T) {
 	pkg := loadTestPackage(t, atomicDir)
@@ -116,9 +115,8 @@ func TestCompiledOnce(t *testing.T) {
 }
 
 func TestFixedWaitGroup(t *testing.T) {
-	const dir = "internal/ssac/testdata/waitgroup"
+	const dir = "internal/compilertest/waitgroup"
 	pkg := fixturePackage(dir)
-	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int

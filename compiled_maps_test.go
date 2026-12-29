@@ -52,8 +52,6 @@ func TestFixedMaps(t *testing.T) {
 func TestFixedExercise(t *testing.T) {
 	pkg := loadTestPackage(t, dynamicDir)
 	checkFixedGraph(t, dynamicDir, pkg.Func("exercise"), 7, 7, 2, 2)
-	setTestOverlay(t, map[string]string{})
-	runGoTests(t, dynamicDir, "TestCompiledExercise")
 }
 
 func TestFixedSharedMaps(t *testing.T) {
@@ -92,6 +90,4 @@ func TestFixedSharedMaps(t *testing.T) {
 			}
 		})
 	}
-	setTestOverlay(t, map[string]string{})
-	runGoTests(t, mapsDir, "TestSharedMaps")
 }

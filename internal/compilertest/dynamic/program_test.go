@@ -87,14 +87,17 @@ func timer(s *st.Scenario) {
 	})
 }
 
+// Keep both scheduling modes and every instruction limit consistent
+// with the traces recorded at b884ccc1.
 func TestDynamic(t *testing.T) {
+	got := observations(t)
 	for _, shared := range []bool{false, true} {
 		for _, setup := range []func(*st.Scenario){exercise, race, timer} {
 			m, err := (st.ModelConfig{SharedMemory: shared}).Compile(setup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			stats, err := m.Explore(st.Options{Trace: func(p []st.Choice) { fmt.Println("trace", p) }})
+			stats, err := m.Explore(st.Options{Trace: func(p []st.Choice) { fmt.Fprintln(got, "trace", p) }})
 			var f *st.Failure
 			if errors.As(err, &f) {
 				var v st.Violation
@@ -105,11 +108,11 @@ func TestDynamic(t *testing.T) {
 				if !errors.As(err, &v) {
 					t.Fatal("failed replay", err)
 				}
-				fmt.Println("failure", v, f.Reproducer())
+				fmt.Fprintln(got, "failure", v, f.Reproducer())
 			} else if err != nil || !stats.Complete {
 				t.Fatal(err)
 			}
-			fmt.Println("search", stats.States, stats.Runs, stats.Steps)
+			fmt.Fprintln(got, "search", stats.States, stats.Runs, stats.Steps)
 		}
 	}
 	for limit := 1; limit <= 110; limit++ {
@@ -125,6 +128,6 @@ func TestDynamic(t *testing.T) {
 		if errors.As(err, &limitErr) {
 			err = limitErr
 		}
-		fmt.Printf("budget %d %T %v\n", limit, err, err)
+		fmt.Fprintf(got, "budget %d %T %v\n", limit, err, err)
 	}
 }

@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	st "github.com/loov/schedtest"
-	"github.com/loov/schedtest/internal/ssac/testdata/mutex"
-	"github.com/loov/schedtest/internal/ssac/testdata/rwmutex"
+	"github.com/loov/schedtest/internal/compilertest/mutex"
+	"github.com/loov/schedtest/internal/compilertest/rwmutex"
 )
 
 func TestShared(t *testing.T) {

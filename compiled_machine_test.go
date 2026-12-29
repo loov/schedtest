@@ -230,11 +230,6 @@ func runFixedFixture(t *testing.T, dir, path string, code []byte, ref *ssa.Funct
 }
 
 func TestFixedSlice(t *testing.T) {
-	// go test ./... skips testdata. Run the reference searches before
-	// installing the guards that disable the existing runners.
-	t.Run("Model", func(t *testing.T) {
-		runGoTests(t, sliceDir, "TestEdges", "TestGraphs", "TestGroups", "TestGroupsShared", "TestGrow", "TestCapture", "TestShared", "TestInitialShared", "TestIdentity", "TestRebind", "TestPublish")
-	})
 	pkg := loadTestPackage(t, sliceDir)
 	for _, tc := range []struct{ name, fixture string }{
 		{"Grow", "_checks/slices.go"}, {"Overlap", "_checks/overlap.go"}, {"Direct", "_checks/direct.go"},

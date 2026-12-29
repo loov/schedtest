@@ -156,10 +156,8 @@ func TestFixedCallback(t *testing.T) {
 }
 
 func TestFixedHelperFlow(t *testing.T) {
-	const dir = "internal/ssac/testdata/helperflow"
+	const dir = "internal/compilertest/helperflow"
 	pkg := fixturePackage(dir)
-	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
-	t.Run("Run", func(t *testing.T) { runGoTests(t, dir, "TestCaseWidth") })
 	for _, name := range []string{"Loop", "Repeated"} {
 		t.Run(name, func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func(name), 8, 12, 5, 6) })
 	}
@@ -219,19 +217,12 @@ func TestFixedLocalClosures(t *testing.T) {
 			t.Fatalf("%s: expected source diagnostic for reassigned capture, got %v", name, err)
 		}
 	}
-	runGoTests(t, structDir, "TestLocalClosuresShared")
-	setTestOverlay(t, map[string]string{})
-	out := runGoTests(t, structDir, "TestLocalClosures")
-	if !strings.Contains(out, "schedtest: compiled scenarios") {
-		t.Fatal(out)
-	}
 }
 
 func TestFixedUnusedReceiver(t *testing.T) {
-	const dir = "internal/ssac/testdata/setupglobal"
+	const dir = "internal/compilertest/setupglobal"
 	pkg := fixturePackage(dir)
 	t.Run("Push", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Push"), 3, 3, 1, 1) })
-	t.Run("Run", func(t *testing.T) { runGoTests(t, dir, "TestCasePush") })
 	for _, name := range []string{"ReadsReceiver", "CapturesReceiver", "ReusesReceiver", "StoredReceiver", "ReadsInHelper"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "receiver.go:") {

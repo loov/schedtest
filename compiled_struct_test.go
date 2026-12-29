@@ -6,9 +6,6 @@ import (
 )
 
 func TestFixedStruct(t *testing.T) {
-	t.Run("SharedMemory", func(t *testing.T) {
-		runGoTests(t, structDir, "TestStructShared")
-	})
 	pkg := fixturePackage(structDir)
 	t.Run("Fields", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Fields"), 14, 20, 7, 8) })
 	t.Run("Loop", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Loop"), 3, 3, 1, 1) })
@@ -79,17 +76,6 @@ func TestFixedRebindElement(t *testing.T) {
 	checkFixedGraph(t, structDir, loadTestPackage(t, structDir).Func("RebindElement"), 8, 8, 3, 3)
 }
 
-func TestFixedElementBoundary(t *testing.T) {
-	// Run the SharedMemory reference before trapping legacy dispatch
-	// in both go test builds that exercise Run.
-	runGoTests(t, structDir, "TestStructShared", "TestPublishedShared")
-	setTestOverlay(t, map[string]string{})
-	out := runGoTests(t, structDir, "TestCaseArguments", "TestPublishedElements", "TestViewCallbacks")
-	if strings.Count(out, "schedtest: compiled scenarios") != 3 {
-		t.Fatal(out)
-	}
-}
-
 func TestFixedElementResults(t *testing.T) {
 	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
@@ -125,7 +111,7 @@ func TestFixedDeferredIndex(t *testing.T) {
 }
 
 func TestFixedNamedInteger(t *testing.T) {
-	const dir = "internal/ssac/testdata/amount"
+	const dir = "internal/compilertest/amount"
 	pkg := loadTestPackage(t, dir)
 	checkFixedGraph(t, dir, pkg.Func("Credits"), 2, 2, 1, 1)
 	checkFixedGraph(t, dir, pkg.Func("Select"), 11, 16, 7, 8)

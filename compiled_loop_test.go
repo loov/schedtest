@@ -10,9 +10,6 @@ import (
 
 func TestFixedLoop(t *testing.T) {
 	pkg := loadTestPackage(t, loopDir)
-	t.Run("SharedMemory", func(t *testing.T) {
-		runGoTests(t, loopDir, "TestUpdatesShared")
-	})
 	for _, name := range []string{"word", "narrow", "wraps", "helper", "slice", "nested", "pointer"} {
 		t.Run(name, func(t *testing.T) {
 			// A slice read can add two shared accesses per iteration.
@@ -110,9 +107,6 @@ func modelSSA(cfg st.ModelConfig) (st.Machine[st.ModelState],error) {
 }
 
 func TestFixedProgress(t *testing.T) {
-	t.Run("Boundary", func(t *testing.T) {
-		runGoTests(t, progressDir, "TestProgress", "TestReadOnly", "TestModelReadOnly")
-	})
 	pkg := fixturePackage(progressDir)
 	for _, name := range []string{"Duplicate", "WriteArray"} {
 		t.Run(name, func(t *testing.T) {
