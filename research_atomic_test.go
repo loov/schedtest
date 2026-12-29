@@ -2,7 +2,6 @@ package schedtest
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -90,11 +89,6 @@ func TestFixedMutationSSA(t *testing.T) {
 }
 
 const atomicDir = "internal/ssac/testdata/atomics"
-const contestSetup = `m.Initial.World.total.Value=10
-m.Check=func(s contestPlanState) error {
-	if s.World.flag.Value && s.World.total.Value < 11 {return st.Violation("flag before count")}
-	return nil
-}`
 
 func TestFixedAtomicPlanSSA(t *testing.T) {
 	pkg := studyPackage(t, atomicDir)
@@ -102,17 +96,5 @@ func TestFixedAtomicPlanSSA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code = fmt.Appendf(code, "\nfunc planSSA()st.Machine[contestPlanState]{m:=newContestPlan().Machine;%s;return m}\n", contestSetup)
-	over := studyPlanOverlay(t, atomicDir)
-	dest, err := filepath.Abs(atomicDir + "/compare_ssa_test.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture, err := filepath.Abs("internal/ssac/testdata/fixed/atomicplan.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	over[dest] = fixture
-	bin := studyBuild(t, atomicDir, code, over)
-	studyRun(t, atomicDir, bin, "-test.run=^TestPlanGraph$")
+	checkFixedStudy(t, atomicDir, "atomicplan", code)
 }

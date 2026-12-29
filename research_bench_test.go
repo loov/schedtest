@@ -381,3 +381,24 @@ func TestStudyCheck(b *testing.T){
  b.Log("states",stats.States,"steps",stats.Steps,"paths",stats.Runs,"bytes",bytes,"blocks",m.CompiledBlocks)
 }
 `
+
+const contestSetup = `m.Initial.World.total.Value=10
+m.Check=func(s contestPlanState) error {
+	if s.World.flag.Value && s.World.total.Value < 11 {return st.Violation("flag before count")}
+	return nil
+}`
+
+// Only historical benchmarks use generated code. Keep the executable
+// separate from the machine that supplies expected test results.
+func studyPlanOverlay(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	dest, err := filepath.Abs(filepath.Join(dir, "plan_ssa_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	generated := filepath.Join(t.TempDir(), "generated_test.go")
+	studyRun(t, ".", "sh", "docs/compiled-overlay/reference.sh", "--plan", filepath.Base(dir), generated)
+	return map[string]string{dest: generated}
+}
+
+const countCheck = `m.Check=func(s countPlanState)error{if s.World.n>3{return st.Violation("count exceeded three")};return nil}`

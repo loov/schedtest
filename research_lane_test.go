@@ -2,7 +2,6 @@ package schedtest
 
 import (
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -169,30 +168,18 @@ const laneDir = "internal/ssac/testdata/lanes"
 
 func TestFixedLanePlanSSA(t *testing.T) {
 	pkg := studyPackage(t, laneDir)
-	over := studyPlanOverlay(t, laneDir)
-	dest, err := filepath.Abs(filepath.Join(laneDir, "compare_ssa_test.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture, err := filepath.Abs("internal/ssac/testdata/fixed/laneplan.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	over[dest] = fixture
-	guardRunners(t, over)
-	for _, tc := range []struct{ name, plan, state string }{
-		{"Collect", "newCollectPlan", "collectPlanState"},
-		{"CallbackCollect", "newCollectPlan", "collectPlanState"},
-		{"LockedCollect", "newLockedPlan", "lockedPlanState"},
+	for _, tc := range []struct{ name, label string }{
+		{"Collect", "add"},
+		{"CallbackCollect", "add"},
+		{"LockedCollect", "lock"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, err := studyFixed(pkg.Func(tc.name))
 			if err != nil {
 				t.Fatal(err)
 			}
-			code = fmt.Appendf(code, "type referenceSSA=%s\nfunc planSSA()st.Machine[referenceSSA]{return %s().Machine}\n", tc.state, tc.plan)
-			bin := studyBuild(t, laneDir, code, maps.Clone(over))
-			studyRun(t, laneDir, bin, "-test.run=^(TestCompiled|TestEmptyCheck)$")
+			code = fmt.Appendf(code, "\nconst addLabelSSA = %q\n", tc.label)
+			checkFixedStudy(t, laneDir, "laneplan", code)
 		})
 	}
 }

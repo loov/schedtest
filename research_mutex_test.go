@@ -2,8 +2,6 @@ package schedtest
 
 import (
 	"fmt"
-	"maps"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -43,41 +41,17 @@ func TestFixedMutexSSA(t *testing.T) {
 
 const mutexDir = "internal/ssac/testdata/mutex"
 
-// Generate the reference in a temporary directory. Only the comparison
-// and plan benchmarks link it into the test package.
-func studyPlanOverlay(t *testing.T, dir string) map[string]string {
-	t.Helper()
-	dest, err := filepath.Abs(filepath.Join(dir, "plan_ssa_test.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	generated := filepath.Join(t.TempDir(), "generated_test.go")
-	studyRun(t, ".", "go", "run", "./cmd/schedgen", "-in", filepath.Join(dir, "plans.go"), "-out", generated)
-	return map[string]string{dest: generated}
-}
-
-const countCheck = `m.Check=func(s countPlanState)error{if s.World.n>3{return st.Violation("count exceeded three")};return nil}`
-
 func TestFixedMutexPlanSSA(t *testing.T) {
 	pkg := studyPackage(t, mutexDir)
-	plans := studyPlanOverlay(t, mutexDir)
-	dest, err := filepath.Abs(filepath.Join(mutexDir, "compare_ssa_test.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	fixture, err := filepath.Abs("internal/ssac/testdata/fixed/mutexplan.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	plans[dest] = fixture
 	for _, tc := range []struct {
-		name, plan, state, check string
-		states, steps            int
+		name          string
+		reset         bool
+		states, steps int
 	}{
-		{"Counter", "newCountPlan", "countPlanState", countCheck, 53, 99},
-		{"MethodCounter", "newCountPlan", "countPlanState", countCheck, 53, 99},
-		{"LoopCounter", "newCountPlan", "countPlanState", countCheck, 53, 99},
-		{"Reset", "newResetPlan", "resetPlanState", "", 59, 139},
+		{"Counter", false, 53, 99},
+		{"MethodCounter", false, 53, 99},
+		{"LoopCounter", false, 53, 99},
+		{"Reset", true, 59, 139},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, err := studyFixed(pkg.Func(tc.name))
@@ -88,9 +62,8 @@ func TestFixedMutexPlanSSA(t *testing.T) {
 				// A loop over identical registrations needs one shared body.
 				code = append(code, "\nvar _ [3]frameSSA=worldSSA{}.Actors\n"...)
 			}
-			code = fmt.Appendf(code, "\ntype planStateSSA=%s\nfunc planSSA()st.Machine[planStateSSA]{m:=%s().Machine;%s;return m}\nconst statesSSA,stepsSSA=%d,%d\n", tc.state, tc.plan, tc.check, tc.states, tc.steps)
-			bin := studyBuild(t, mutexDir, code, maps.Clone(plans))
-			studyRun(t, mutexDir, bin, "-test.run=^TestPlanGraph$")
+			code = fmt.Appendf(code, "\nconst resetSSA,statesSSA,stepsSSA=%t,%d,%d\n", tc.reset, tc.states, tc.steps)
+			checkFixedStudy(t, mutexDir, "mutexplan", code)
 		})
 	}
 }

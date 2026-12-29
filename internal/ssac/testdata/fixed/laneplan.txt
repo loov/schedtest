@@ -1,14 +1,68 @@
 package lanes
 
 import (
-	st "github.com/loov/schedtest"
+	"slices"
 	"testing"
+
+	st "github.com/loov/schedtest"
 )
 
+// Store each actor as one of five possible states. Sorting those
+// states gives the symmetry classes independently of the emitted layout.
+type referenceState struct {
+	sum     int
+	workers [4]int
+}
+
+const (
+	startWorker = iota
+	chooseValue
+	addZero
+	addOne
+	finished
+)
+
+func referenceMachine() st.Machine[referenceState] {
+	return st.Machine[referenceState]{
+		Actors: 4,
+		Offer: func(s referenceState, i int) (string, int) {
+			switch s.workers[i] {
+			case startWorker:
+				return "worker", 1
+			case chooseValue:
+				return "value", 2
+			case addZero, addOne:
+				return addLabelSSA, 1
+			}
+			return "", 0
+		},
+		Resume: func(s referenceState, c st.Choice) referenceState {
+			i := c.Actor
+			switch s.workers[i] {
+			case startWorker:
+				s.workers[i] = chooseValue
+			case chooseValue:
+				s.workers[i] = addZero + c.Variant
+			case addZero, addOne:
+				s.sum += s.workers[i] - addZero
+				s.workers[i] = finished
+			}
+			return s
+		},
+		Representative: func(s referenceState, i int) bool {
+			return !slices.Contains(s.workers[:i], s.workers[i])
+		},
+		Canonical: func(s referenceState) referenceState {
+			slices.Sort(s.workers[:])
+			return s
+		},
+	}
+}
+
 func TestCompiled(t *testing.T) {
-	p, f := planSSA(), machineSSA()
+	p, f := referenceMachine(), machineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Symmetry: true}, {Symmetry: true, Compact: true, Audit: true}} {
-		want, err := p.Explore(opts)
+		want, err := p.Explore(st.Options{Symmetry: opts.Symmetry})
 		if err != nil || !want.Complete || want.SymmetryDropped != "" {
 			t.Fatal(opts, want, err)
 		}
@@ -17,13 +71,12 @@ func TestCompiled(t *testing.T) {
 			t.Fatal(opts, got, want, err)
 		}
 	}
-	// schedgen holds the slot in the frame. Check each local against
-	// the corresponding worker slot even on unreduced paths.
-	queue := []referenceSSA{p.Initial}
-	fixed := map[referenceSSA]worldSSA{p.Initial: f.Initial}
-	plan := map[worldSSA]referenceSSA{f.Initial: p.Initial}
-	classes := map[referenceSSA]worldSSA{}
-	reverse := map[worldSSA]referenceSSA{}
+	// Check the saved contribution for each worker before symmetry reduction.
+	queue := []referenceState{p.Initial}
+	fixed := map[referenceState]worldSSA{p.Initial: f.Initial}
+	plan := map[worldSSA]referenceState{f.Initial: p.Initial}
+	classes := map[referenceState]worldSSA{}
+	reverse := map[worldSSA]referenceState{}
 	edges := 0
 	for len(queue) > 0 {
 		a := queue[0]
@@ -37,11 +90,15 @@ func TestCompiled(t *testing.T) {
 			t.Fatal("extra symmetry", a, b)
 		}
 		classes[ca], reverse[cb] = cb, ca
-		if a.World.sum != b.W0 {
+		if a.sum != b.W0 {
 			t.Fatal("sum", a, b)
 		}
 		for i := range p.Actors {
-			if a.A0[i].V0_value != b.Actors[i].slots.Slot0 || p.Representative(a, i) != f.Representative(b, i) {
+			value := 0
+			if a.workers[i] == addOne {
+				value = 1
+			}
+			if value != b.Actors[i].slots.Slot0 || p.Representative(a, i) != f.Representative(b, i) {
 				t.Fatal(i, a, b)
 			}
 			l, n := p.Offer(a, i)
@@ -70,11 +127,7 @@ func TestCompiled(t *testing.T) {
 	if len(fixed) != 1125 || edges != 4000 || len(classes) != 126 {
 		t.Fatal(len(fixed), edges, len(classes))
 	}
-}
-
-// Both contribution scenarios have no invariants, assertions or panics.
-func TestEmptyCheck(t *testing.T) {
-	if machineSSA().Check != nil {
+	if f.Check != nil {
 		t.Fatal("empty check would copy the snapshot on every transition")
 	}
 }
