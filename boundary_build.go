@@ -149,7 +149,8 @@ func buildChild(ctx context.Context, dir string, sources sourceVariants) ([]byte
 	if err != nil {
 		return nil, err
 	}
-	files := map[string]string{}
+	link := newTestLinker(meta, dir, make(map[string]string))
+	var host *ssa.Package
 	// A package with external tests alone can still declare a setup
 	// in its ordinary files.
 	imports := map[string]bool{}
@@ -171,11 +172,12 @@ func buildChild(ctx context.Context, dir string, sources sourceVariants) ([]byte
 		if err != nil {
 			return nil, err
 		}
-		if err := literals.writeImports(pkg, meta, dir, files, sources, imports); err != nil {
+		host = pkg
+		if err := literals.writeImports(link, pkg, sources, imports); err != nil {
 			return nil, err
 		}
 		roots := setupRoots(pkg)
-		if err := writeMachineRoots(pkg, meta, dir, files, nil, nil, roots); err != nil {
+		if err := link.compile(pkg, nil, nil, roots); err != nil {
 			return nil, err
 		}
 		for _, source := range sources {
@@ -184,24 +186,39 @@ func buildChild(ctx context.Context, dir string, sources sourceVariants) ([]byte
 				continue
 			}
 			variant := loadVariant(pkg, meta, paths, source, inputs)
-			if err := writeMachineRoots(pkg, meta, dir, files, nil, variant, selected); err != nil {
+			if err := link.compile(pkg, nil, variant, selected); err != nil {
 				return nil, err
 			}
 		}
 	}
+	if err := link.finish(host); err != nil {
+		return nil, err
+	}
 	out := filepath.Join(dir, "compiled.test")
-	if err := b.TestBinary(meta.Dir, out, filepath.Join(dir, "overlay.json"), boundaryTag, files); err != nil {
+	if err := b.TestBinary(meta.Dir, out, filepath.Join(dir, "overlay.json"), boundaryTag, link.files); err != nil {
 		return nil, err
 	}
 	return os.ReadFile(out)
 }
 
-// Discover the package without executing tests. Keep rejections with
-// their sites so an unrelated unsupported setup cannot fail this test.
-// A frame target applies to one setup in this SSA program. Ordinary
-// package builds keep the inline policy while the study compares both.
-func writePackageMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function) error {
-	return writeMachines(pkg, meta, dir, files, frames, nil)
+// A test binary has one compiled block for each distinct sequence of operations.
+// The setup can live in either test package or one of its imports.
+type testLinker struct {
+	meta   gosource.Package
+	dir    string
+	files  map[string]string
+	blocks frameShapes
+}
+
+func newTestLinker(meta gosource.Package, dir string, files map[string]string) *testLinker {
+	return &testLinker{meta: meta, dir: dir, files: files, blocks: make(frameShapes)}
+}
+
+func (l *testLinker) finish(host *ssa.Package) error {
+	if len(l.blocks) == 0 {
+		return nil
+	}
+	return l.write(host, l.blocks.source(registrationPackage(host)))
 }
 
 func (sources sourceVariants) overlayInputs() overlayInputs {
@@ -263,23 +280,19 @@ func (v sourceVariant) selectRoots(meta gosource.Package, roots []*ssa.Function)
 	return out
 }
 
-func writeMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, variant *variantBuild) error {
-	return writeMachineRoots(pkg, meta, dir, files, frames, variant, setupRoots(pkg))
-}
-
-func writeMachineFile(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, src []byte) error {
-	n := len(files)
+func (l *testLinker) write(pkg *ssa.Package, src []byte) error {
+	n := len(l.files)
 	src, err := renameMachineSymbols(src, n, pkg.Pkg.Scope())
 	if err != nil {
 		return err
 	}
 	// A bare decimal suffix can act as a GOARCH constraint at 386.
 	name := fmt.Sprintf("zz_schedtest_machine%d_test.go", n)
-	path := filepath.Join(dir, name)
+	path := filepath.Join(l.dir, name)
 	if err := os.WriteFile(path, src, 0600); err != nil {
 		return err
 	}
-	files[filepath.Join(meta.Dir, name)] = path
+	l.files[filepath.Join(l.meta.Dir, name)] = path
 	return nil
 }
 
@@ -297,7 +310,7 @@ func internalRegistrations(pkg *ssa.Package) bool {
 	return pkg.Pkg.Path() == "github.com/loov/schedtest"
 }
 
-func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, variant *variantBuild, roots []*ssa.Function) error {
+func (l *testLinker) compile(pkg *ssa.Package, frames map[*ssa.Function]*ssa.Function, variant *variantBuild, roots []*ssa.Function) error {
 	prog := pkg.Prog
 	id := ""
 	if variant != nil {
@@ -310,15 +323,15 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 	defer programScopes.Delete(prog)
 	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
 	write := func(src []byte) error {
-		return writeMachineFile(pkg, meta, dir, files, src)
+		return l.write(pkg, src)
 	}
-	shapes := frameShapes{}
+	shapes := l.blocks
 	for _, fn := range roots {
 		pos := pkg.Prog.Fset.Position(fn.Pos())
 		if !pos.IsValid() {
 			continue
 		}
-		file := filepath.Join(meta.ImportPath, filepath.Base(pos.Filename))
+		file := filepath.Join(l.meta.ImportPath, filepath.Base(pos.Filename))
 		var native nativeProjection
 		var src []byte
 		var err error
@@ -414,9 +427,6 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		if err := write(src); err != nil {
 			return err
 		}
-	}
-	if len(shapes) > 0 {
-		return write(shapes.source(registrationPackage(pkg)))
 	}
 	return nil
 }

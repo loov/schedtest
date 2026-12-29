@@ -82,7 +82,7 @@ func layoutPackage(t *testing.T, expr string) *ssa.Package {
 func TestFrameTemplate(t *testing.T) {
 	pkg := layoutPackage(t, "*p + 3")
 	fn, pause, cleanup := pkg.Func("run"), pkg.Func("pause"), pkg.Func("cleanup")
-	blocks := compiledBlocks{}
+	blocks := make(map[uint64]compiledBlock)
 	for _, body := range []*ssa.Function{fn, cleanup} {
 		for code := (&program{}).layout(body).code; len(code) > 0; {
 			shape, n, err := frameShape(code)
@@ -93,8 +93,9 @@ func TestFrameTemplate(t *testing.T) {
 			code = code[n:]
 		}
 	}
+	lookup := blockLookup(blocks)
 	machine := func() *program {
-		return &program{analysis: analysis{compiledBlocks: &blocks}, funcs: map[*ssa.Function]*function{}}
+		return &program{analysis: analysis{compiledBlocks: &lookup}, funcs: map[*ssa.Function]*function{}}
 	}
 	var runs [8]*function
 	var wg sync.WaitGroup
@@ -113,7 +114,8 @@ func TestFrameTemplate(t *testing.T) {
 		}
 	}
 	missing := machine()
-	missing.compiledBlocks = &compiledBlocks{}
+	empty := compiledBlocks(func(uint64) compiledBlock { return nil })
+	missing.compiledBlocks = &empty
 	if withinLimits(func() { missing.compiledFunction(fn) }) || missing.funcs[fn] != nil {
 		t.Fatal("accepted a missing block")
 	}

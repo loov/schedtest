@@ -176,20 +176,22 @@ func (op FrameOp) EndsBlock() bool {
 	return false
 }
 
-// Key has a fixed width. Empty slots are distinct from phi nodes.
-func (s FrameShape) Key() string {
-	var key [len(s)]byte
-	for j, op := range s {
-		key[j] = byte(op)
+// Key packs all eight operation kinds into one word. Empty slots are
+// distinct from phi nodes. The generated code uses the same keys on
+// every architecture, including 32-bit and big-endian targets.
+func (s FrameShape) Key() uint64 {
+	var key uint64
+	for _, op := range s {
+		key = key<<8 | uint64(op)
 	}
-	return string(key[:])
+	return key
 }
 
 // Emit writes a resumable body shared by every occurrence of the shape.
 // The frame supplies the current instruction and operands. A method
 // expression gives the compiler the concrete instruction type.
 func (s FrameShape) Emit(w io.Writer) {
-	fmt.Fprintf(w, "func init(){st.RegisterBlock(%q,func(v *st.Executor,f *st.Frame,pc int)bool{switch pc{\n", s.Key())
+	fmt.Fprintf(w, "case %#x: return func(v *st.Executor,f *st.Frame,pc int)bool{switch pc{\n", s.Key())
 	for j, op := range s {
 		if op == emptyOp || op == phiOp {
 			continue
@@ -217,5 +219,5 @@ func (s FrameShape) Emit(w io.Writer) {
 			fmt.Fprintln(w, "return false")
 		}
 	}
-	fmt.Fprintln(w, "};panic(\"invalid compiled continuation\")})}")
+	fmt.Fprintln(w, "};panic(\"invalid compiled continuation\")}")
 }

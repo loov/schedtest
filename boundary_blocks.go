@@ -10,15 +10,18 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Only the generated child can bind code. Registration ends before the
-// tests start. Identical shapes may occur in multiple source variants.
-var generatedBlocks = compiledBlocks{}
-
+type Block = compiledBlock
 type FrameOps = frameOps
 type Frame = frame
 
-func RegisterBlock(key string, block compiledBlock) {
-	generatedBlocks[key] = block
+var generatedBlocks compiledBlocks
+
+// LinkBlocks connects generated Go to the frame binder before tests run.
+func LinkBlocks(find func(uint64) Block) {
+	if generatedBlocks != nil {
+		panic("schedtest: multiple compiled block libraries")
+	}
+	generatedBlocks = find
 }
 
 func CurrentAction[T ssa.Instruction](f *frame, _ func(*Executor, *frame, T) bool) T {

@@ -37,7 +37,7 @@ type compiledRoot struct {
 }
 
 func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoot, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine Machine[ModelState], err error) {
-	if compiled == nil || compiled.code == nil {
+	if compiled == nil || compiled.code == nil || *compiled.code == nil {
 		return machine, errMissingBoundary
 	}
 	if err := checkPanicNil(); err != nil {

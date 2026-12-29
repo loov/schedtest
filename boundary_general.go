@@ -11,7 +11,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-type frameShapes map[string]ssac.FrameShape
+type frameShapes map[uint64]ssac.FrameShape
 
 // A fixed snapshot can omit data needed to explain a failure. Record
 // the relevant operations across the entire reachable graph, including
@@ -89,8 +89,10 @@ func (shapes frameShapes) add(host *ssa.Function, variant *variantBuild, shared 
 func (shapes frameShapes) source(pkg string) []byte {
 	var src bytes.Buffer
 	fmt.Fprintf(&src, "package %s\nimport st %q\n", pkg, "github.com/loov/schedtest")
+	fmt.Fprintln(&src, "func init(){st.LinkBlocks(func(key uint64) st.Block {switch key{")
 	for _, key := range slices.Sorted(maps.Keys(shapes)) {
 		shapes[key].Emit(&src)
 	}
+	fmt.Fprintln(&src, "};return nil})}")
 	return src.Bytes()
 }

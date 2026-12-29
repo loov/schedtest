@@ -43,7 +43,8 @@ func TestCompiledFixedPackage(t *testing.T) {
 	t.Cleanup(func() { results.report(t, "package") })
 	tmp := t.TempDir()
 	files := map[string]string{}
-	if err := writePackageMachines(pkg, meta, tmp, files, nil); err != nil {
+	link := newTestLinker(meta, tmp, files)
+	if err := link.compile(pkg, nil, nil, setupRoots(pkg)); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("%d setup registration files", len(files))
@@ -59,7 +60,7 @@ func TestCompiledFixedPackage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := writeMachines(pkg, meta, tmp, files, nil, loadVariant(pkg, meta, paths, source, nil)); err != nil {
+		if err := link.compile(pkg, nil, loadVariant(pkg, meta, paths, source, nil), setupRoots(pkg)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -85,7 +86,10 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 		t.Fatal("expected four imported sentinel setups")
 	}
 	variant := loadVariant(pkg, meta, paths, source, inputs)
-	if err := writeMachineRoots(pkg, meta, tmp, files, nil, variant, slices.Clone(owner.AnonFuncs)); err != nil {
+	if err := link.compile(pkg, nil, variant, slices.Clone(owner.AnonFuncs)); err != nil {
+		t.Fatal(err)
+	}
+	if err := link.finish(pkg); err != nil {
 		t.Fatal(err)
 	}
 	bin, err := buildOverlayTest(t, b, meta, tmp, files)

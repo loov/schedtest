@@ -64,7 +64,11 @@ func TestBoundarySharedFactories(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			files := map[string]string{}
-			if err := writeMachineRoots(pkg, meta, t.TempDir(), files, nil, nil, []*ssa.Function{pkg.Func(test.name)}); err != nil {
+			link := newTestLinker(meta, t.TempDir(), files)
+			if err := link.compile(pkg, nil, nil, []*ssa.Function{pkg.Func(test.name)}); err != nil {
+				t.Fatal(err)
+			}
+			if err := link.finish(pkg); err != nil {
 				t.Fatal(err)
 			}
 			// Managed blocks share one additional file across factories.
@@ -122,4 +126,12 @@ func TestVariantOwners(t *testing.T) {
 	if got := v.selectRoots(meta, roots); len(got) != 0 {
 		t.Errorf("owner in another package selected %v", got)
 	}
+}
+
+func writePackageMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function) error {
+	link := newTestLinker(meta, dir, files)
+	if err := link.compile(pkg, frames, nil, setupRoots(pkg)); err != nil {
+		return err
+	}
+	return link.finish(pkg)
 }

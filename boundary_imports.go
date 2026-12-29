@@ -39,7 +39,8 @@ func (imports literalImports) record(pkg *types.Package, info *types.Info) {
 
 // Collect setups from same-module sources already loaded for
 // analysis. The internal and external test packages can share imports.
-func (literals literalImports) writeImports(host *ssa.Package, meta gosource.Package, dir string, files map[string]string, sources sourceVariants, seen map[string]bool) error {
+func (literals literalImports) writeImports(link *testLinker, host *ssa.Package, sources sourceVariants, seen map[string]bool) error {
+	meta := link.meta
 	if meta.Module == nil {
 		return nil
 	}
@@ -71,7 +72,7 @@ func (literals literalImports) writeImports(host *ssa.Package, meta gosource.Pac
 			continue
 		}
 		seen[path] = true
-		if err := writeImport(host, meta, dep, dir, files, sources); err != nil {
+		if err := link.writeImport(host, dep, sources); err != nil {
 			return err
 		}
 	}
@@ -81,7 +82,7 @@ func (literals literalImports) writeImports(host *ssa.Package, meta gosource.Pac
 // Analyze a dependency as its own root, excluding its tests. The
 // registration and block code live in the host test package. Managed
 // frames need no references to private declarations in the dependency.
-func writeImport(host *ssa.Package, meta, dep gosource.Package, dir string, files map[string]string, sources sourceVariants) error {
+func (l *testLinker) writeImport(host *ssa.Package, dep gosource.Package, sources sourceVariants) error {
 	paths, err := dep.Files(dep.GoFiles[0], false)
 	if err != nil {
 		return err
@@ -96,7 +97,7 @@ func writeImport(host *ssa.Package, meta, dep gosource.Package, dir string, file
 		return nil
 	}
 	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
-	shapes := frameShapes{}
+	shapes := l.blocks
 	var registrations []byte
 	for _, source := range append(sourceVariants{{}}, sources...) {
 		selected := source.selectRoots(dep, roots)
@@ -124,6 +125,7 @@ func writeImport(host *ssa.Package, meta, dep gosource.Package, dir string, file
 			}
 		}
 	}
-	src := append(shapes.source(registrationPackage(host)), registrations...)
-	return writeMachineFile(host, meta, dir, files, src)
+	src := fmt.Appendf(nil, "package %s\nimport st %q\n", registrationPackage(host), "github.com/loov/schedtest")
+	src = append(src, registrations...)
+	return l.write(host, src)
 }

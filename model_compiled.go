@@ -12,7 +12,10 @@ import (
 // returns false to reload the top frame. Only the code is shared.
 // The active frame supplies its own instructions and operands.
 type compiledBlock func(*Executor, *frame, int) bool
-type compiledBlocks map[string]compiledBlock
+
+// Block lookup happens once when binding a function. Running an actor
+// jumps directly to its compiled continuation, including after a park.
+type compiledBlocks func(uint64) compiledBlock
 
 // Registrations finish before tests start. Different tables can
 // implement the same shape with different generated functions.
@@ -75,7 +78,7 @@ func (code compiledBlocks) bind(f *function) {
 		if err != nil {
 			panic(limitation(err.Error()))
 		}
-		block := code[shape.Key()]
+		block := code(shape.Key())
 		if block == nil {
 			panic(limitation(fmt.Sprintf("%s: missing compiled block for %s at pc %d", f.fn.Prog.Fset.Position(f.fn.Pos()), f.fn, start)))
 		}

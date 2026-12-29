@@ -164,6 +164,10 @@ func TestFrameCallNext(t *testing.T) {
 	}
 }
 
+func blockLookup(blocks map[uint64]compiledBlock) compiledBlocks {
+	return func(k uint64) compiledBlock { return blocks[k] }
+}
+
 // Repeating a shape adds entries to the function's dispatch table.
 // None of the entries should need their own machine-specific closure.
 func TestFrameBlockBinding(t *testing.T) {
@@ -173,7 +177,7 @@ func TestFrameBlockBinding(t *testing.T) {
 	for j := range f.code {
 		f.code[j] = &ssa.UnOp{Op: token.NOT}
 	}
-	blocks := compiledBlocks{}
+	blocks := make(map[uint64]compiledBlock)
 	for _, part := range [][]ssa.Instruction{f.code[:frameSpan], f.code[:1]} {
 		shape, _, err := frameShape(part)
 		if err != nil {
@@ -181,7 +185,8 @@ func TestFrameBlockBinding(t *testing.T) {
 		}
 		blocks[shape.Key()] = func(*Executor, *frame, int) bool { return false }
 	}
-	allocs := testing.AllocsPerRun(100, func() { blocks.bind(f) })
+	lookup := blockLookup(blocks)
+	allocs := testing.AllocsPerRun(100, func() { lookup.bind(f) })
 	if len(f.bodies) != len(f.code) || allocs > 1 {
 		t.Fatalf("bound %d instructions in %g allocations, want one table", len(f.bodies), allocs)
 	}
@@ -202,7 +207,7 @@ func TestFrameBlockResume(t *testing.T) {
 			full[j] = new(ssa.BinOp)
 		}
 		tail := []ssa.Instruction{new(ssa.FieldAddr), new(ssa.Return)}
-		blocks := compiledBlocks{}
+		blocks := make(map[uint64]compiledBlock)
 		f := new(function)
 		for _, part := range [][]ssa.Instruction{head, full, tail} {
 			start := len(f.code)
@@ -220,7 +225,8 @@ func TestFrameBlockResume(t *testing.T) {
 			}
 		}
 		f.ops = make([]operands, len(f.code))
-		blocks.bind(f)
+		lookup := blockLookup(blocks)
+		lookup.bind(f)
 		v := &Executor{t: &thread{frames: []frame{{function: f}}}}
 		for pc := range f.code {
 			v.t.top().pc = pc
