@@ -88,3 +88,38 @@ func TestImportedSetupSignatures(t *testing.T) {
 		}
 	}
 }
+
+func TestVariantOwners(t *testing.T) {
+	const dir = "internal/ssac/testdata/variants"
+	pkg := studyPackage(t, dir)
+	meta := gosource.Package{ImportPath: pkg.Pkg.Path()}
+	owner := pkg.Func("literal")
+	root := owner.AnonFuncs[0]
+	sibling := pkg.Func("setup")
+	roots := []*ssa.Function{root, sibling}
+	v := sourceVariant{id: "edit"}
+	if got := v.selectRoots(meta, roots); len(got) != 2 {
+		t.Fatalf("unrestricted variant selected %d roots", len(got))
+	}
+	key := sourceVariants{v}.key()
+	for _, fn := range []*ssa.Function{owner, root, sibling} {
+		want := root
+		if fn == sibling {
+			want = sibling
+		}
+		pos := pkg.Prog.Fset.Position(fn.Pos())
+		for _, file := range []string{pos.Filename, filepath.Join(meta.ImportPath, filepath.Base(pos.Filename))} {
+			v.owners = []variantOwner{{file, pos.Line}}
+			if got := v.selectRoots(meta, roots); len(got) != 1 || got[0] != want {
+				t.Errorf("owner %s:%d selected %v, want %v", file, pos.Line, got, want)
+			}
+			if (sourceVariants{v}).key() == key {
+				t.Error("variant cache ignores owners")
+			}
+		}
+	}
+	v.owners = []variantOwner{{"other.go", 1}}
+	if got := v.selectRoots(meta, roots); len(got) != 0 {
+		t.Errorf("owner in another package selected %v", got)
+	}
+}

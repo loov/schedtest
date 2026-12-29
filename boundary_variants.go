@@ -12,7 +12,13 @@ import (
 	"strings"
 )
 
+type variantOwner struct {
+	file string
+	line int
+}
+
 type sourceVariant struct {
+	owners []variantOwner
 	id     string
 	config ModelConfig
 }
@@ -74,7 +80,7 @@ func sourceConfig(cfg ModelConfig) (sourceVariant, error) {
 			put([]byte(name))
 		}
 	}
-	return sourceVariant{fmt.Sprintf("%x", h.Sum(nil)), source}, nil
+	return sourceVariant{id: fmt.Sprintf("%x", h.Sum(nil)), config: source}, nil
 }
 
 func sortedNames(names []string) []string {
@@ -113,6 +119,9 @@ func (all sourceVariants) key() string {
 	h := sha256.New()
 	for _, v := range all {
 		h.Write([]byte(v.id))
+		for _, owner := range v.owners {
+			fmt.Fprintf(h, "/%q:%d/", owner.file, owner.line)
+		}
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))
 }

@@ -568,18 +568,10 @@ func TestGlobalBoxedLibraryCall(t *testing.T) {
 // Change the imported globals only in the model source so other tests
 // in this package still see their original values.
 func TestImportedSentinel(t *testing.T) {
-	const file = "global_content_test.go"
-	src, err := os.ReadFile(file)
+	cfg, err := importedSentinel()
 	if err != nil {
 		t.Fatal(err)
 	}
-	src = append(src, `
-func changeError[T any](p *T, x T) { *p = x }
-func TestReplaceEOF(t *testing.T) { io.EOF = errors.New("changed") }
-func TestReplaceDiscard(t *testing.T) { changeError(&io.Discard, nil) }
-func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
-`...)
-	cfg := schedtest.ModelConfig{Overlay: map[string][]byte{file: src}}
 	for _, setup := range []func(*schedtest.Scenario){
 		func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = io.Discard == nil }) },
 		func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = io.EOF == nil }) },
@@ -861,4 +853,19 @@ func TestGlobalReflectedEscape(t *testing.T) {
 			t.Errorf("want rejection of %s, got %v", name, err)
 		}
 	}
+}
+
+func importedSentinel() (schedtest.ModelConfig, error) {
+	const file = "global_content_test.go"
+	src, err := os.ReadFile(file)
+	if err != nil {
+		return schedtest.ModelConfig{}, err
+	}
+	src = append(src, `
+func changeError[T any](p *T, x T) { *p = x }
+func TestReplaceEOF(t *testing.T) { io.EOF = errors.New("changed") }
+func TestReplaceDiscard(t *testing.T) { changeError(&io.Discard, nil) }
+func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
+`...)
+	return schedtest.ModelConfig{Overlay: map[string][]byte{file: src}}, nil
 }

@@ -26,7 +26,7 @@ func TestYield(t *testing.T) {
 			}
 		})
 	}
-	for steps, cfg := range map[int]schedtest.ModelConfig{4: {}, 3: {Yield: []string{"modeltest.retryDelay"}}} {
+	for steps, cfg := range map[int]schedtest.ModelConfig{4: {}, 3: yieldConfig()} {
 		m, err := cfg.Compile(setup)
 		if err != nil {
 			t.Fatal(err)
@@ -36,4 +36,8 @@ func TestYield(t *testing.T) {
 			t.Fatal(cfg.Yield, st)
 		}
 	}
+}
+
+func yieldConfig() schedtest.ModelConfig {
+	return schedtest.ModelConfig{Yield: []string{"modeltest.retryDelay"}}
 }

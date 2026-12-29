@@ -174,12 +174,17 @@ func buildBoundary(ctx context.Context, dir string, sources sourceVariants) ([]b
 		if err := literals.writeImports(pkg, meta, dir, files, sources, imports); err != nil {
 			return nil, err
 		}
-		if err := boundaryFiles(pkg, meta, dir, files, nil); err != nil {
+		roots := setupRoots(pkg)
+		if err := writeMachineRoots(pkg, meta, dir, files, nil, nil, roots); err != nil {
 			return nil, err
 		}
 		for _, source := range sources {
+			selected := source.selectRoots(meta, roots)
+			if len(selected) == 0 {
+				continue
+			}
 			variant := loadVariant(meta, paths, source, inputs)
-			if err := writeMachines(pkg, meta, dir, files, nil, variant); err != nil {
+			if err := writeMachineRoots(pkg, meta, dir, files, nil, variant, selected); err != nil {
 				return nil, err
 			}
 		}
@@ -225,6 +230,37 @@ func setupRoots(pkg *ssa.Package) []*ssa.Function {
 		}
 	})
 	return roots
+}
+
+// A package audit can have hundreds of source edits for unrelated
+// tests. Compile each edit only for the declarations that requested it.
+// Include every setup on a selected line to preserve ambiguity errors.
+func (v sourceVariant) selectRoots(meta gosource.Package, roots []*ssa.Function) []*ssa.Function {
+	if len(v.owners) == 0 {
+		return roots
+	}
+	site := func(fn *ssa.Function) variantOwner {
+		pos := fn.Prog.Fset.Position(fn.Pos())
+		return variantOwner{pos.Filename, pos.Line}
+	}
+	selected := map[variantOwner]bool{}
+	for _, root := range roots {
+		for f := root; f != nil; f = f.Parent() {
+			pos := site(f)
+			trimmed := variantOwner{filepath.Join(meta.ImportPath, filepath.Base(pos.file)), pos.line}
+			if slices.Contains(v.owners, pos) || slices.Contains(v.owners, trimmed) {
+				selected[site(root)] = true
+				break
+			}
+		}
+	}
+	var out []*ssa.Function
+	for _, root := range roots {
+		if selected[site(root)] {
+			out = append(out, root)
+		}
+	}
+	return out
 }
 
 func writeMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, variant *variantBuild) error {

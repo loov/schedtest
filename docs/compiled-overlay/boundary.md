@@ -850,6 +850,14 @@ a test can still build a reference binary with its own flags. Keep the
 [split audit](results.md#declaring-the-variants-used-by-a-test) for
 comparisons with independent reference runs.
 
+In this audit, `internal/modeltest` uses a single package build in
+`TestMain`. The child receives the original test arguments, including
+filters, and runs the ordinary Go tests. Each declared edit is limited
+to its setup or the setup literals inside a given function. This keeps
+unrelated tests out of the build for that edit. Missing declarations
+fail at the call site. The audit never runs a reference test to decide
+which edits to compile.
+
 ## Moving tests to RunTest
 
 The default outside the boundary is unchanged. Start with one

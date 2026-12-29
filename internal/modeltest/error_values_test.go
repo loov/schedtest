@@ -10,11 +10,7 @@ import (
 )
 
 func TestFSSentinelAliases(t *testing.T) {
-	cfg := schedtest.ModelConfig{Sentinels: []string{"os.ErrNotExist", "io/fs.ErrNotExist",
-		"os.ErrExist", "io/fs.ErrExist",
-		"os.ErrClosed", "io/fs.ErrClosed",
-		"os.ErrPermission", "io/fs.ErrPermission",
-		"os.ErrInvalid", "io/fs.ErrInvalid"}}
+	cfg := fsSentinels()
 	m, err := cfg.Compile(func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) {
 			if !errors.Is(os.ErrNotExist, fs.ErrNotExist) ||
@@ -96,4 +92,12 @@ func TestJoinStopsAtMatch(t *testing.T) {
 			}
 		})
 	})
+}
+
+func fsSentinels() schedtest.ModelConfig {
+	return schedtest.ModelConfig{Sentinels: []string{"os.ErrNotExist", "io/fs.ErrNotExist",
+		"os.ErrExist", "io/fs.ErrExist",
+		"os.ErrClosed", "io/fs.ErrClosed",
+		"os.ErrPermission", "io/fs.ErrPermission",
+		"os.ErrInvalid", "io/fs.ErrInvalid"}}
 }

@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -198,19 +199,22 @@ type compiledPackage struct {
 
 func boundaryBinary(t testing.TB, dir string, sources sourceVariants) (string, error) {
 	t.Helper()
+	return packageBinary(t.Context(), dir, sources, t.Log)
+}
+
+func packageBinary(ctx context.Context, dir string, sources sourceVariants, log func(...any)) (string, error) {
 	bin := filepath.Join(dir, "compiled.test")
 	built := false
 	entry, _ := compiledPackages.LoadOrStore(sources.key(), new(compiledPackage))
 	pkg := entry.(*compiledPackage)
 	pkg.Do(func() {
-		ctx := t.Context()
 		cache := lookupBoundary(ctx, sources)
 		if code := cache.read(); code != nil {
-			t.Log("schedtest: reusing compiled tests")
+			log("schedtest: reusing compiled tests")
 			pkg.code = code
 			return
 		}
-		t.Log("schedtest: building compiled tests")
+		log("schedtest: building compiled tests")
 		built = true
 		pkg.code, pkg.err = buildBoundary(ctx, dir, sources)
 		// Avoid caching a build if its inputs changed during compilation.
