@@ -1,6 +1,7 @@
 // Package ledger deposits into accounts and issues a receipt once the
-// deposit is on the books. The deposit runs atomically, but the receipt
-// is written after a scheduling point.
+// deposit is on the books. The default scheduler treats the deposit as
+// one step. SharedMemory can interleave the balance and audit updates.
+// The receipt follows an explicit scheduling point.
 package ledger
 
 // Amount represents a deposit or balance in whole units.
