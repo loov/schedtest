@@ -238,6 +238,7 @@ func TestLinearizeUnfinished(t *testing.T) {
 		history []Operation[int, int]
 		want    string
 	}{
+		{"negative start", []Operation[int, int]{{Start: -1, Input: 7}}, "operation 0 (7) started but never ended"},
 		{"only call", []Operation[int, int]{{Start: 1, Input: 7}}, "operation 0 (7) started but never ended"},
 		{"second call", []Operation[int, int]{{1, 2, 1, 1}, {Start: 3, Input: 8}}, "operation 1 (8) started but never ended"},
 		{"overlap", []Operation[int, int]{{Start: 1, Input: 9}, {2, 3, 1, 1}}, "operation 0 (9) started but never ended"},

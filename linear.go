@@ -44,7 +44,7 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 		if checkOutput && !statekey.Comparable(a.Output) {
 			return nil, fmt.Errorf("schedtest: output of operation %d must be comparable", i)
 		}
-		if a.Start > 0 && a.End == 0 {
+		if a.Start != 0 && a.End == 0 {
 			// History leaves End zero until the call returns.
 			return nil, fmt.Errorf("schedtest: operation %d (%s) started but never ended", i, formatValue("%+v", a.Input))
 		}
