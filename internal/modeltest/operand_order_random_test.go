@@ -94,15 +94,43 @@ func (o *node) send(x int) chan int {
 	c <- x
 	return c
 }
-func (o *node) sum() int {
-	n := o.log*31 + o.n + 3*o.k + 5*o.st.x + 7*o.st.y
-	for i, x := range o.a {
-		n = n*3 + i + x
+// observation records every value the generator can change. Both maps
+// have two possible keys and the two possible functions are affine.
+type observation struct {
+	x, log, n, k, i int
+	a, arr, nextA, f [2]int
+	nextN int
+	st, nextSt, g pair
+	m, mp [2]int
+	hasM, hasMP [2]bool
+	s, b string
+}
+
+func (o *node) observe(x int) observation {
+	v := observation{
+		x: x, log: o.log, n: o.n, k: o.k, i: o.i.(int),
+		a: [2]int{o.a[0], o.a[1]}, arr: o.arr, st: o.st, g: o.g.(pair),
+		nextN: o.next.n, nextA: [2]int{o.next.a[0], o.next.a[1]}, nextSt: o.next.st,
+		f: [2]int{o.f(0), o.f(1)}, s: o.s, b: string(o.b),
 	}
-	for _, x := range o.arr {
-		n = n*3 + x
+	for i := range 2 {
+		v.m[i], v.hasM[i] = o.m[i]
+		v.mp[i], v.hasMP[i] = o.mp[pair{i, 0}]
 	}
-	return n*3 + o.next.n + 5*o.next.st.x + 11*o.m[0] + 13*o.m[1] + 17*len(o.mp)
+	return v
+}
+
+func TestObservation(t *testing.T) {
+	o := fresh()
+	want := o.observe(0)
+	o.mp[pair{}]++
+	if o.observe(0) == want { t.Error("missed map overwrite") }
+	o = fresh()
+	o.next.st.y++
+	if o.observe(0) == want { t.Error("missed nested field") }
+	o = fresh()
+	o.mp[pair{1, 0}] = 0
+	if o.observe(0) == want { t.Error("missed inserted zero") }
 }
 func first(x, y int) int { return x*3 + y }
 func last(xs ...int) int  { return xs[0]*5 + xs[len(xs)-1] }
@@ -295,11 +323,11 @@ func TestRandomOperandOrder(t *testing.T) {
 		for range 2 {
 			body = append(body, "{ "+r.statement()+" }")
 		}
-		fmt.Fprintf(&src, "\nfunc r%d() int {\n\to, x := fresh(), 1\n\t%s\n\treturn o.sum()*3 + x\n}\n", i, strings.Join(body, "\n\t"))
-		fmt.Fprintf(&setups, "\tfunc(s *schedtest.Scenario, want int) {\n\t\ts.Go(\"\", func(a *schedtest.Actor) {\n\t\t\tif got := r%d(); got != want { a.Fatal(got, want) }\n\t\t})\n\t},\n", i)
+		fmt.Fprintf(&src, "\nfunc r%d() observation {\n\to, x := fresh(), 1\n\t%s\n\treturn o.observe(x)\n}\n", i, strings.Join(body, "\n\t"))
+		fmt.Fprintf(&setups, "\tfunc(s *schedtest.Scenario, want observation) {\n\t\ts.Go(\"\", func(a *schedtest.Actor) {\n\t\t\tif got := r%d(); got != want { a.Fatal(got, want) }\n\t\t})\n\t},\n", i)
 		fmt.Fprintf(&native, "\tr%d,\n", i)
 	}
-	fmt.Fprintf(&src, "\nvar setups = []func(*schedtest.Scenario, int){\n%s}\n\nvar native = []func() int{\n%s}\n", &setups, &native)
+	fmt.Fprintf(&src, "\nvar setups = []func(*schedtest.Scenario, observation){\n%s}\n\nvar native = []func() observation{\n%s}\n", &setups, &native)
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
