@@ -3,6 +3,7 @@
   {"Package":"github.com/loov/schedtest/examples/race","Declaration":"TestConfiguredReplay","Config":"workflow","Fixture":"TestConfiguredReplay","Outcome":"pass"},
   {"Package":"github.com/loov/schedtest/examples/race","Declaration":"TestInlineCheck","Config":"workflow","Fixture":"TestInlineCheck","Outcome":"pass"},
   {"Package":"github.com/loov/schedtest/examples/race","Declaration":"TestReplayPrefix","Config":"workflow","Fixture":"TestReplayPrefix","Outcome":"pass"},
+  {"Package":"github.com/loov/schedtest/examples/rowbuffer","Declaration":"TestTransferCheckpoint","Config":"workflow","Fixture":"TestTransferCheckpoint","Outcome":"pass"},
   {"Package":"github.com/loov/schedtest/internal/modeltest","Declaration":"TestActorFatalRecover","Config":"workflow","Fixture":"TestActorFatalRecover","Outcome":"pass"},
   {"Package":"github.com/loov/schedtest/internal/modeltest","Declaration":"TestAliasMethod","Config":"workflow","Fixture":"TestAliasMethod","Outcome":"pass"},
   {"Package":"github.com/loov/schedtest/internal/modeltest","Declaration":"TestAliasReceiver","Config":"workflow","Fixture":"TestAliasReceiver","Outcome":"pass"},

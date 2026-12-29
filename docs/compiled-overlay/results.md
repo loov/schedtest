@@ -1446,14 +1446,15 @@ starvation and wall-clock tests, including the 42-worker admission
 test. It gives no evidence for other external packages.
 
 The [workflow inventory](go1.27.5-linux-amd64/workflows.json) covers
-**210 top-level tests and 62 subtests**. The declared variant study
+**211 top-level tests and 62 subtests**. The declared variant study
 compares all 268 passing names in the reference and guarded model
-executables, including 206 top-level tests. The other four tests use
+executables, including 206 top-level tests. The other five tests use
 the examples' own assertions in guarded `RunTest` children. These
 checks include expected rejections and native-only behavior.
 
 The earlier prototype counted 260 results including subtests. The
-current selection includes the seeded checkpoint. The race example's
+current selection includes the seeded checkpoint and the row buffer's
+[serialized checkpoint](../../examples/rowbuffer/ssa_test.go). The race example's
 `TestReplayPrefix` covers the prefix formerly checked through plan
 registration. [TestConfiguredReplay](../../examples/race/race_test.go)
 checks each of six scheduled steps from a saved state against direct

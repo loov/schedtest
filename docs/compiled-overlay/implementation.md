@@ -582,7 +582,7 @@ search over fewer paths cannot close a performance gate.
   [production runs](results.md#coverage-and-integration) match all 320
   standalone programs and 302 standard-library tests. Both backends
   agree on why each of the other 44 tests was skipped. The study also
-  covers 210 top-level workflows and nine upstream tests
+  covers 211 top-level workflows and nine upstream tests
   from errgroup and semaphore at x/sync v0.25.0. Keep the exclusions
   visible when reporting support for external packages.
 - [ ] **Performance and usability.** Close all four timing comparisons,
