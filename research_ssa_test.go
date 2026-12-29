@@ -282,7 +282,7 @@ func studyFrames(t *testing.T, dir string, files map[string]string) {
 			if err != nil {
 				continue
 			}
-			fmt.Fprintf(&registrations, "func init(){st.RegisterSSAFrames(\"\",%q,%d,%d,%d,false,%t)}\n", file, pos.Line, offset, len(fn.Params)-1, shared)
+			fmt.Fprintf(&registrations, "func init(){st.RegisterSSAFrames(\"\",%q,%d,%t,%d,%d,false,%t)}\n", file, pos.Line, fn.Parent() != nil, offset, len(fn.Params)-1, shared)
 		}
 	}
 	dest, err := filepath.Abs(filepath.Join(dir, "reference_ssa_test.go"))

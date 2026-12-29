@@ -198,7 +198,7 @@ func TestStudyFrameCoverage(t *testing.T) {
 				if dir == modelDir {
 					pos := pkg.Prog.Fset.Position(fn.Pos())
 					file := filepath.Join(pkg.Pkg.Path(), filepath.Base(pos.Filename))
-					fmt.Fprintf(&registrations, "func init(){st.RegisterSSAFrames(\"\",%q,%d,%d,%d,%t,%t)}\n", file, pos.Line, offset, i, historyArgs(fn) != nil, shared)
+					fmt.Fprintf(&registrations, "func init(){st.RegisterSSAFrames(\"\",%q,%d,%t,%d,%d,%t,%t)}\n", file, pos.Line, fn.Parent() != nil, offset, i, historyArgs(fn) != nil, shared)
 				}
 			}
 		})

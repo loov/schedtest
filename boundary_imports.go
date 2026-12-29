@@ -116,7 +116,7 @@ func writeImport(host *ssa.Package, meta, dep gosource.Package, dir string, file
 				if err != nil {
 					reason = err.Error()
 				}
-				registrations = fmt.Appendf(registrations, "\nfunc init(){st.RegisterSSAImport(%q,%q,%q,%d,%d,%d,%t,%t,%q,%t)}\n", source.id, file, pos.Filename, pos.Line, offset, len(fn.Params)-1, historyArgs(fn) != nil, shared, reason, errors.As(err, new(Limitation)))
+				registrations = fmt.Appendf(registrations, "\nfunc init(){st.RegisterSSAImport(%q,%q,%q,%d,%t,%d,%d,%t,%t,%q,%t)}\n", source.id, file, pos.Filename, pos.Line, fn.Parent() != nil, offset, len(fn.Params)-1, historyArgs(fn) != nil, shared, reason, errors.As(err, new(Limitation)))
 			}
 			register(source.config.SharedMemory)
 			if variant == nil {

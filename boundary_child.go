@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,7 +33,9 @@ type compiledSite struct {
 
 type compiledAddress struct {
 	variant string
-	site    literalSite
+	file    string
+	line    int
+	literal bool
 }
 
 type compiledRegistry map[compiledAddress]compiledSite
@@ -75,8 +78,8 @@ func init() {
 	}
 }
 
-func RegisterSSA[S comparable](variant, file string, line, offset int, features frameFeatures, build func() Machine[S], plan SSANativeProjection) {
-	compiledSites.add(variant, file, line, compiledSite{offset: offset, features: features,
+func RegisterSSA[S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func() Machine[S], plan SSANativeProjection) {
+	compiledSites.add(variant, file, line, literal, compiledSite{offset: offset, features: features,
 		compile: func(b frameBinding) (Machine[ModelState], error) {
 			return fixedView(b, build(), plan)
 		},
@@ -97,8 +100,8 @@ func RegisterSSA[S comparable](variant, file string, line, offset int, features 
 	})
 }
 
-func RegisterSharedSSA[S comparable](variant, file string, line, offset int, features frameFeatures, build func() Machine[S]) {
-	sharedSites.add(variant, file, line, compiledSite{offset: offset, features: features,
+func RegisterSharedSSA[S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func() Machine[S]) {
+	sharedSites.add(variant, file, line, literal, compiledSite{offset: offset, features: features,
 		compile: func(b frameBinding) (Machine[ModelState], error) {
 			return fixedView(b, build(), sharedProjection(file, line))
 		},
@@ -107,12 +110,12 @@ func RegisterSharedSSA[S comparable](variant, file string, line, offset int, fea
 
 // RegisterCaseSSA binds each input to a fresh initial state. Only the
 // factory is shared across calls, even for concurrent table subtests.
-func RegisterCaseSSA[C any, S comparable](variant, file string, line, offset int, features frameFeatures, build func(C) (Machine[S], error), plan SSANativeProjection) {
-	compiledSites.add(variant, file, line, caseSite(file, line, offset, features, build, plan))
+func RegisterCaseSSA[C any, S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func(C) (Machine[S], error), plan SSANativeProjection) {
+	compiledSites.add(variant, file, line, literal, caseSite(file, line, offset, features, build, plan))
 }
 
-func RegisterSharedCaseSSA[C any, S comparable](variant, file string, line, offset int, features frameFeatures, build func(C) (Machine[S], error)) {
-	sharedSites.add(variant, file, line, caseSite(file, line, offset, features, build, sharedProjection(file, line)))
+func RegisterSharedCaseSSA[C any, S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func(C) (Machine[S], error)) {
+	sharedSites.add(variant, file, line, literal, caseSite(file, line, offset, features, build, sharedProjection(file, line)))
 }
 
 func sharedProjection(file string, line int) SSANativeProjection {
@@ -175,11 +178,11 @@ func caseArgument[C any](input *compiledCase) (C, bool) {
 
 // Defer the lookup until all generated files have registered. A later
 // registration on the same line can still make the ordinary site ambiguous.
-func RegisterUnchangedSSA(variant, file string, line int) {
-	compiledSites.add(variant, file, line, compiledSite{unchanged: true})
+func RegisterUnchangedSSA(variant, file string, line int, literal bool) {
+	compiledSites.add(variant, file, line, literal, compiledSite{unchanged: true})
 }
 
-func RejectSSA(variant, file string, line int, reason string, shared, limited bool) {
+func RejectSSA(variant, file string, line int, literal bool, reason string, shared, limited bool) {
 	sites := compiledSites
 	if shared {
 		sites = sharedSites
@@ -188,19 +191,19 @@ func RejectSSA(variant, file string, line int, reason string, shared, limited bo
 	if limited {
 		err = Limitation(reason)
 	}
-	sites.add(variant, file, line, compiledSite{reason: err})
+	sites.add(variant, file, line, literal, compiledSite{reason: err})
 }
 
-func (r compiledRegistry) add(variant, file string, line int, s compiledSite) {
-	r.addSource(variant, file, filepath.Join(startDir, filepath.Base(file)), line, s)
+func (r compiledRegistry) add(variant, file string, line int, literal bool, s compiledSite) {
+	r.addSource(variant, file, filepath.Join(startDir, filepath.Base(file)), line, literal, s)
 }
 
-func (r compiledRegistry) addSource(variant, file, source string, line int, s compiledSite) {
+func (r compiledRegistry) addSource(variant, file, source string, line int, literal bool, s compiledSite) {
 	// With -trimpath, FileLine reports an import path instead of
 	// the package directory. Preserve the package in either key.
 	s.file, s.line = file, line
 	for _, source := range []string{file, source} {
-		key := compiledAddress{variant, literalSite{source, line, 1}}
+		key := compiledAddress{variant, source, line, literal}
 		if _, duplicate := r[key]; duplicate {
 			s = compiledSite{reason: errors.New("put each scenario on its own line")}
 		}
@@ -210,7 +213,7 @@ func (r compiledRegistry) addSource(variant, file, source string, line int, s co
 
 // RegisterSSAImport binds a declaration in a dependency under both
 // runtime spellings. Its basename can also occur in the test package.
-func RegisterSSAImport(variant, file, source string, line, offset, inputs int, linear, shared bool, reason string, limited bool) {
+func RegisterSSAImport(variant, file, source string, line int, literal bool, offset, inputs int, linear, shared bool, reason string, limited bool) {
 	sites := compiledSites
 	if shared {
 		sites = sharedSites
@@ -222,7 +225,7 @@ func RegisterSSAImport(variant, file, source string, line, offset, inputs int, l
 			site.reason = Limitation(reason)
 		}
 	}
-	sites.addSource(variant, file, source, line, site)
+	sites.addSource(variant, file, source, line, literal, site)
 }
 
 func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {
@@ -251,7 +254,11 @@ func lookupCompiled(setup any, shared bool, variant string) (compiledSite, error
 		return compiledSite{}, err
 	}
 	file, line := fn.FileLine(fn.Entry())
-	key := compiledAddress{variant, literalSite{filepath.Clean(file), line, 1}}
+	// A line directive can place a named declaration and a literal at
+	// the same position. Literals carry their enclosing function in
+	// the runtime symbol, including literals in a package initializer.
+	literal := strings.Contains(functionName(fn.Name()), ".")
+	key := compiledAddress{variant, filepath.Clean(file), line, literal}
 	registry := compiledSites
 	if shared && variant != "" {
 		registry = sharedSites

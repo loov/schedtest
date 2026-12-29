@@ -323,7 +323,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		var src []byte
 		var err error
 		reject := func(shared bool, err error) []byte {
-			return []byte(fmt.Sprintf("\nfunc init(){st.RejectSSA(%q,%q,%d,%q,%t,%t)}\n", id, file, pos.Line, err.Error(), shared, errors.As(err, new(Limitation))))
+			return []byte(fmt.Sprintf("\nfunc init(){st.RejectSSA(%q,%q,%d,%t,%q,%t,%t)}\n", id, file, pos.Line, fn.Parent() != nil, err.Error(), shared, errors.As(err, new(Limitation))))
 		}
 		register, shared := "RegisterSSA", "RegisterSharedSSA"
 		if len(fn.Params) == 2 {
@@ -337,7 +337,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 			var unchanged bool
 			src, unchanged, err = variant.machine(fn)
 			if unchanged {
-				src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.RegisterUnchangedSSA(%q,%q,%d)}\n", registrationPackage(pkg), "github.com/loov/schedtest", id, file, pos.Line))
+				src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.RegisterUnchangedSSA(%q,%q,%d,%t)}\n", registrationPackage(pkg), "github.com/loov/schedtest", id, file, pos.Line, fn.Parent() != nil))
 				if err := write(src); err != nil {
 					return err
 				}
@@ -353,7 +353,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		memory := variant != nil && variant.config.SharedMemory
 		offset, features, bindErr := shapes.add(fn, variant, memory)
 		general := func(shared bool) []byte {
-			return []byte(fmt.Sprintf("\nfunc init(){st.RegisterSSAFrames(%q,%q,%d,%d,%d,%t,%t)}\n", id, file, pos.Line, offset, len(fn.Params)-1, linear, shared))
+			return []byte(fmt.Sprintf("\nfunc init(){st.RegisterSSAFrames(%q,%q,%d,%t,%d,%d,%t,%t)}\n", id, file, pos.Line, fn.Parent() != nil, offset, len(fn.Params)-1, linear, shared))
 		}
 		var sharedErr error
 		if bindErr == nil && variant == nil && frames[fn] == nil {
@@ -378,7 +378,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 				}
 			}
 		} else if memory {
-			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, offset, features)
+			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%t,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, fn.Parent() != nil, offset, features)
 		} else {
 			ordinary := src
 			panicField := ""
@@ -391,7 +391,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 				src = fmt.Appendf(src, "\ntype panicTypeSSA = %s\n", typ)
 				panicField = ",Panic:panicTypeSSA(" + v.Value.ExactString() + ")"
 			}
-			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%d,%d,machineSSA,st.SSANativeProjection{Reject:%q,Invariant:%q,Assertion:%q%s})}\n", register, id, file, pos.Line, offset, features, native.Reject, native.Invariant, native.Assertion, panicField)
+			src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%t,%d,%d,machineSSA,st.SSANativeProjection{Reject:%q,Invariant:%q,Assertion:%q%s})}\n", register, id, file, pos.Line, fn.Parent() != nil, offset, features, native.Reject, native.Invariant, native.Assertion, panicField)
 			// Always analyze and emit both modes independently. When
 			// the entire generated file is byte-identical, register
 			// its factory twice instead of compiling another copy.
@@ -402,9 +402,9 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 				} else if err != nil {
 					src = append(src, general(true)...)
 				} else if bytes.Equal(ordinary, memory) {
-					src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, offset, features)
+					src = fmt.Appendf(src, "\nfunc init(){st.%s(%q,%q,%d,%t,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, fn.Parent() != nil, offset, features)
 				} else {
-					memory = fmt.Appendf(memory, "\nfunc init(){st.%s(%q,%q,%d,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, offset, features)
+					memory = fmt.Appendf(memory, "\nfunc init(){st.%s(%q,%q,%d,%t,%d,%d,machineSSA)}\n", shared, id, file, pos.Line, fn.Parent() != nil, offset, features)
 					if err := write(memory); err != nil {
 						return err
 					}
