@@ -35,3 +35,20 @@ func TestCaseAssertionLayout(t *testing.T) {
 	v := Executor{image: &image{program: &program{}, size: 2, flat: make([]int64, 2)}}
 	v.copyInput(1, typ, reflect.ValueOf(runtime.TypeAssertionError{}))
 }
+func TestReadOnlyStoreFault(t *testing.T) {
+	for _, m := range []mode{inContract, inInvariant} {
+		v := Executor{mode: m, contract: 2, image: &image{program: &program{}, size: 2}}
+		for addr := range int64(2) {
+			func() {
+				defer func() {
+					got := recover()
+					_, misused := got.(misuse)
+					if addr == 0 && got != nilDereference || addr == 1 && !misused {
+						t.Errorf("%v at %d: %v", m, addr, got)
+					}
+				}()
+				v.Store(addr, 1)
+			}()
+		}
+	}
+}

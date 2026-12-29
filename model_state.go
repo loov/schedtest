@@ -428,6 +428,9 @@ func (v *Executor) Store(addr, x int64) {
 		v.t.stack[addr-stackBase] = x
 		return
 	}
+	if addr == 0 {
+		panic(nilDereference)
+	}
 	if w := v.work; w != nil && addr >= 0 && addr < int64(len(w.starts)) && w.owner[addr] != w.actor {
 		group := w.group[addr]
 		w.changed[group] = true
@@ -437,9 +440,6 @@ func (v *Executor) Store(addr, x int64) {
 	}
 	if v.mode == inInvariant || v.mode == inContract && addr < v.contract {
 		panic(misuse(v.readOnly() + " changed shared state"))
-	}
-	if addr == 0 {
-		panic(nilDereference)
 	}
 	if addr < 0 || addr >= v.size {
 		panic(limitation("internal error: invalid memory write"))
