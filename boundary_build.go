@@ -52,6 +52,9 @@ func emitFixedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src 
 	if err != nil {
 		return nil, err
 	}
+	if ssac.TestHost != nil && frame == nil {
+		return ssac.TestHost.Fixed(fn, cfg)
+	}
 	return ssac.Fixed(fn, cfg)
 }
 
@@ -190,9 +193,15 @@ func buildChild(b gosource.Build, dir string, sources sourceVariants) ([]byte, e
 			return nil, err
 		}
 	}
-	for _, src := range ssac.LayoutTests {
-		if err := link.write("", src); err != nil {
+	if ssac.TestHost != nil {
+		tests, err := ssac.TestHost.Files()
+		if err != nil {
 			return nil, err
+		}
+		for _, src := range tests {
+			if err := link.write(last.prefix+"_", src); err != nil {
+				return nil, err
+			}
 		}
 	}
 	out := filepath.Join(dir, "compiled.test")

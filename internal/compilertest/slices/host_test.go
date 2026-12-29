@@ -13,6 +13,5 @@ import (
 var layouts embed.FS
 
 func TestMain(*testing.M) {
-	fixturetest.Layouts(layouts)
-	fixturetest.Main()
+	fixturetest.Main(fixturetest.Layouts(layouts))
 }

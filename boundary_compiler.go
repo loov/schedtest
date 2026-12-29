@@ -102,60 +102,37 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 	if v := r.variant; v != nil {
 		key.variant, key.shared = v.id, v.config.SharedMemory
 	}
-	if ssac.FrameHelper != nil && r.specialize && !r.shared && r.variant == nil && r.frame == nil {
-		helper, err := ssac.FrameHelper(r.host)
-		if err != nil {
-			return err
-		}
-		r.compare = helper
-	}
 	layout, err := r.layout(c.blocks)
-	if r.compare != nil {
-		if err != nil {
-			return err
-		}
-		if layout.framed == nil {
-			return fmt.Errorf("%s: no fixed frame layout for %s", r.host, r.compare)
-		}
-		if err := c.write("frame_"+r.host.Name()+"_", layout.framed); err != nil {
-			return err
-		}
-	}
 	var prefix string
-	if layout.fixed != nil && err == nil {
-		var writeErr error
-		prefix, writeErr = c.factory(layout.fixed, layout.inputs, r)
-		if writeErr != nil {
-			return writeErr
-		}
-	}
-	if ssac.Inspect != nil && r.specialize && r.variant == nil {
-		if src := ssac.Inspect(r.host, r.shared, prefix, errors.Join(err, layout.rejection)); len(src) > 0 {
-			if err := c.write(c.prefix+"_", src); err != nil {
-				return err
-			}
-		}
+	if ssac.TestHost != nil && r.specialize && r.variant == nil && (err != nil || layout.fixed != nil || layout.rejection != nil) {
+		prefix = ssac.TestHost.Bind(r.host, r.shared, errors.Join(err, layout.rejection))
 	}
 	if err != nil {
 		// Defer a source diagnostic until the test selects this setup.
 		c.index.add(addr, key, ssac.Fragment("@st.Rejected(%q,%s)", err.Error(), gosource.Bool(errors.As(err, new(Limitation)))))
 		return nil
 	}
+	if layout.fixed != nil {
+		prefix, err = c.factory(layout.fixed, layout.inputs, prefix)
+		if err != nil {
+			return err
+		}
+	}
 	c.index.add(addr, key, layout.binding(c, addr, key.shared, prefix))
 	return nil
 }
 
 type setupRequest struct {
-	host, frame, compare *ssa.Function
-	variant              *variantBuild
-	shared, specialize   bool
+	host, frame        *ssa.Function
+	variant            *variantBuild
+	shared, specialize bool
 }
 
 type setupLayout struct {
 	offset, inputs    int
 	linear, unchanged bool
 	features          frameFeatures
-	fixed, framed     ssac.Source
+	fixed             ssac.Source
 	rejection         error
 	native            nativeProjection
 }
@@ -193,19 +170,6 @@ func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 	}
 	if v != nil {
 		out.fixed, err = v.emitFixed(fn, a)
-	} else if r.compare != nil {
-		config, err := fixedConfig(fn, &a, nil)
-		if err != nil {
-			return out, err
-		}
-		out.fixed, err = ssac.FixedCall(fn, config, r.compare, false)
-		if err != nil {
-			return out, err
-		}
-		out.framed, err = ssac.FixedCall(fn, config, r.compare, true)
-		if err != nil {
-			return out, err
-		}
 	} else {
 		out.fixed, err = emitFixedTemplate(fn, &a, r.frame)
 	}
@@ -245,13 +209,9 @@ func (layout setupLayout) binding(c *packageCompiler, addr setupAddress, shared 
 
 // Intern only complete, byte-identical Go artifacts. Each distinct
 // factory keeps its own import scope and its own private declarations.
-func (c *packageCompiler) factory(src ssac.Source, inputs int, r setupRequest) (string, error) {
+func (c *packageCompiler) factory(src ssac.Source, inputs int, prefix string) (string, error) {
 	// Layout probes refer to private fields by setup. Name those factories
 	// independently even if two setups produce identical source.
-	var prefix string
-	if ssac.FixturePrefix != nil && r.variant == nil {
-		prefix = ssac.FixturePrefix(r.host, r.shared)
-	}
 	if prefix == "" {
 		if existing, ok := c.factories[string(src)]; ok {
 			return existing, nil

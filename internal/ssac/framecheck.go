@@ -6,10 +6,6 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// FrameHelper selects compiler fixtures that need both a normal layout
-// and a second layout with one call forced into its own frame.
-var FrameHelper func(setup *ssa.Function) (*ssa.Function, error)
-
 // FixedCall checks the expansion itself. Merely requesting a frame would
 // also succeed if the setup stopped calling the selected helper.
 func FixedCall(setup *ssa.Function, cfg FixedConfig, helper *ssa.Function, frame bool) (Source, error) {

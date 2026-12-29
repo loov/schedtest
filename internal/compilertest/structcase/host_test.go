@@ -13,8 +13,8 @@ import (
 var layouts embed.FS
 
 func TestMain(*testing.M) {
-	fixturetest.Layouts(layouts)
 	fixturetest.Main(
+		fixturetest.Layouts(layouts),
 		fixturetest.Frame(DeferredBounds, deferredBounds),
 		fixturetest.Frame(DeferredDivide, divideResult),
 		fixturetest.Frame(DeferPanic, deferredExit),

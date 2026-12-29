@@ -3,42 +3,108 @@
 package fixturetest
 
 import (
+	"fmt"
+
 	st "github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
+// Option adds a layout or a frame request to one package build.
+type Option func(*host)
+
 // Main builds all named fixtures along with the ordinary package tests.
-func Main(frames ...FrameSpec) {
-	if len(frames) != 0 {
-		ssac.FrameHelper = frameHelpers(frames)
+func Main(opts ...Option) {
+	h := new(host)
+	for _, opt := range opts {
+		opt(h)
 	}
-	ssac.FixturePrefix = fixturePrefix
-	ssac.Inspect = inspect
+	ssac.TestHost = h
 	st.CompiledTestMain(nil)
 }
 
-func inspect(fn *ssa.Function, shared bool, prefix string, rejected error) ssac.Source {
-	if fn.Parent() != nil || fn.Signature.Recv() != nil || len(fn.Params) != 1 || prefix == "" && rejected == nil {
-		return nil
-	}
-	var src ssac.Source
-	src.Line("package %s", fn.Pkg.Pkg.Name())
-	src.Line("import @fixture %q", "github.com/loov/schedtest/internal/fixturetest")
-	if rejected != nil {
-		src.Line("func init(){ @fixture.Rejected(%s,%t,%q) }", fn.Name(), shared, rejected.Error())
-	} else {
-		src.Line("func init(){ @fixture.Register(%s,%t,%smachineSSA) }", fn.Name(), shared, prefix)
-	}
-	return src
+type host struct {
+	frames        []frameSpec
+	files         []ssac.Source
+	registrations ssac.Source
 }
 
-func fixturePrefix(fn *ssa.Function, shared bool) string {
+// Fixed shares the analysis and the ordinary inline factory with the
+// package build. A frame request must actually change the selected call.
+func (h *host) Fixed(fn *ssa.Function, cfg ssac.FixedConfig) (ssac.Source, error) {
+	if cfg.SharedMemory || len(h.frames) == 0 || fn.Parent() != nil || fn.Signature.Recv() != nil {
+		return ssac.Fixed(fn, cfg)
+	}
+	for i := range h.frames {
+		spec := &h.frames[i]
+		if !spec.setup.matches(fn) {
+			continue
+		}
+		helper, err := spec.helper.resolve(fn)
+		if err != nil {
+			return nil, err
+		}
+		inline, err := ssac.FixedCall(fn, cfg, helper, false)
+		if err != nil {
+			return nil, err
+		}
+		frame, err := ssac.FixedCall(fn, cfg, helper, true)
+		if err != nil {
+			return nil, err
+		}
+		h.files = append(h.files, frame.Bind("frame_"+fn.Name()+"_"))
+		spec.built = true
+		return inline, nil
+	}
+	return ssac.Fixed(fn, cfg)
+}
+
+func (h *host) Bind(fn *ssa.Function, shared bool, rejected error) string {
 	if fn.Parent() != nil || fn.Signature.Recv() != nil {
 		return ""
 	}
-	if shared {
-		return "shared_" + fn.Name() + "_"
+	if !shared && rejected != nil {
+		for i := range h.frames {
+			spec := &h.frames[i]
+			if spec.setup.matches(fn) {
+				spec.err = fmt.Errorf("%s: frame comparison failed: %w", fn, rejected)
+			}
+		}
 	}
-	return "fixed_" + fn.Name() + "_"
+	prefix := "fixed_" + fn.Name() + "_"
+	if shared {
+		prefix = "shared_" + fn.Name() + "_"
+	}
+	if len(fn.Params) != 1 {
+		return prefix
+	}
+	if len(h.registrations) == 0 {
+		h.registrations.Line("package %s", fn.Pkg.Pkg.Name())
+		h.registrations.Line("import @fixture %q", "github.com/loov/schedtest/internal/fixturetest")
+		h.registrations.Line("func init(){")
+	}
+	if rejected != nil {
+		h.registrations.Line("@fixture.Rejected(%s,%t,%q)", fn.Name(), shared, rejected.Error())
+	} else {
+		h.registrations.Line("@fixture.Register(%s,%t,%smachineSSA)", fn.Name(), shared, prefix)
+	}
+	return prefix
+}
+
+func (h *host) Files() ([]ssac.Source, error) {
+	for _, spec := range h.frames {
+		if spec.err != nil {
+			return nil, spec.err
+		}
+		if spec.built {
+			continue
+		}
+		pos := spec.setup
+		return nil, fmt.Errorf("%s:%d: no compiled frame comparison", pos.file, pos.line)
+	}
+	if len(h.registrations) != 0 {
+		h.registrations.Line("}")
+		h.files = append(h.files, h.registrations)
+	}
+	return h.files, nil
 }
