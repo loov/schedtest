@@ -269,12 +269,25 @@ func (v sourceVariant) selectRoots(meta gosource.Package, roots []*ssa.Function)
 		pos := fn.Prog.Fset.Position(fn.Pos())
 		return variantOwner{pos.Filename, pos.Line}
 	}
+	// A trimmed host can reuse an imported object built in a different
+	// checkout. Its absolute //line path may be stale. Keep possible
+	// declarations on that line for the child to resolve with local paths.
+	var absoluteLines map[int]bool
+	if gosource.TrimmedPaths() {
+		absoluteLines = map[int]bool{}
+		for _, owner := range v.owners {
+			if filepath.IsAbs(owner.file) {
+				absoluteLines[owner.line] = true
+			}
+		}
+	}
 	selected := map[variantOwner]bool{}
 	for _, root := range roots {
 		for f := root; f != nil; f = f.Parent() {
 			addr := setupPosition(meta.ImportPath, f)
 			pos, trimmed := variantOwner{addr.reported.absolute, addr.line}, variantOwner{addr.reported.path, addr.line}
-			if slices.Contains(v.owners, pos) || slices.Contains(v.owners, trimmed) {
+			if slices.Contains(v.owners, pos) || slices.Contains(v.owners, trimmed) ||
+				absoluteLines[addr.line] && filepath.IsAbs(trimmed.file) {
 				selected[site(root)] = true
 				break
 			}

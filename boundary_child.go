@@ -50,7 +50,7 @@ func findSetup(file string, line int, key selection) (compiledSite, bool) {
 			continue
 		}
 		if site.file != "" {
-			return Rejected("put each scenario on its own line", false), true
+			return AmbiguousSetup(), true
 		}
 		s.file, s.line = path, line
 		if s.source == "" {
@@ -76,6 +76,10 @@ func Managed(offset, inputs int, linear bool) Binding {
 }
 
 func Unchanged() Binding { return compiledSite{unchanged: true} }
+
+var errAmbiguousSetup = errors.New("put each scenario on its own line")
+
+func AmbiguousSetup() Binding { return compiledSite{reason: errAmbiguousSetup} }
 
 func Rejected(reason string, limited bool) Binding {
 	if limited {
@@ -282,11 +286,19 @@ func lookupCompiledSite(setup any, shared bool, variant string) (compiledSite, e
 	// the runtime symbol, including literals in a package initializer.
 	literal := strings.Contains(functionName(fn.Name()), ".")
 	file = filepath.Clean(file)
-	key := selection{variant, literal, shared && variant != ""}
+	// Owner filtering can leave only one of two colliding declarations
+	// in the variant. Check the unfiltered address before dispatch.
+	// Other analysis errors may be resolved by the source edit itself.
+	key := selection{literal: literal}
 	site, ok := findSetup(file, line, key)
-	if site.unchanged {
-		key.variant = ""
-		site, ok = findSetup(file, line, key)
+	if variant != "" && ok && !errors.Is(site.reason, errAmbiguousSetup) {
+		edited := selection{variant, literal, shared}
+		if override, found := findSetup(file, line, edited); !override.unchanged {
+			site, ok = override, found
+		} else if shared {
+			key.shared = true
+			site, ok = findSetup(file, line, key)
+		}
 	}
 	if !ok {
 		if variant != "" {

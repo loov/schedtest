@@ -95,7 +95,7 @@ func (lines *setupLines) insert(line int, variant string, entry setupEntry) {
 	entries := variants[variant]
 	for i, old := range entries {
 		if old.literal == entry.literal && old.shared == entry.shared {
-			entries[i].expr = ssac.Fragment(`@st.Rejected("put each scenario on its own line",%s)`, gosource.Bool(false))
+			entries[i].expr = ssac.Fragment("@st.AmbiguousSetup()")
 			return
 		}
 	}
