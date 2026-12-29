@@ -94,7 +94,8 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 		return true
 	}
 	init := initializer{global: g}
-	for fn, uses := range scope.using(g, scope.init) {
+	for _, fn := range scope.initUsers[g] {
+		uses := scope.uses[g][fn]
 		if !init.scan(fn, uses) {
 			return false
 		}
@@ -123,7 +124,8 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 func (a *analysis) reassigned(g *ssa.Global) bool {
 	declared := g.Pkg.Func("init")
 	scope := a.scope(g.Pkg)
-	for fn, uses := range scope.using(g, scope.init) {
+	for _, fn := range scope.initUsers[g] {
+		uses := scope.uses[g][fn]
 		if fn != declared && !a.onlyReads(uses, g, ModelConfig{}) {
 			return true
 		}
@@ -169,7 +171,8 @@ func (a *analysis) mutable(g *ssa.Global) (ok bool, writer *ssa.Function) {
 	init := initializer{global: g, mutable: true}
 	known := true
 	var helpers []*ssa.Function
-	for fn, uses := range scope.using(g, scope.init) {
+	for _, fn := range scope.initUsers[g] {
+		uses := scope.uses[g][fn]
 		if !packageInit(fn) && !initFunction(fn) {
 			helpers = append(helpers, fn)
 		} else {
@@ -203,7 +206,8 @@ func (a *analysis) recordGlobal(init initializer) {
 // initialization calls through an interface, and it writes the variable, or
 // fills the map or channel that the variable starts with.
 func (a *analysis) changedBy(init initializer, s *initScope) *ssa.Function {
-	for fn, uses := range s.using(init.global, s.indirect, s.tests) {
+	for _, fn := range s.preRunUsers[init.global] {
+		uses := s.uses[init.global][fn]
 		if !a.onlyReads(uses, init.global, ModelConfig{}) || !init.keepsContent(uses) {
 			return fn
 		}

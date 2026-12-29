@@ -86,6 +86,8 @@ type initScope struct {
 	tests []*ssa.Function
 	// uses lists the instructions that name each global, in block order.
 	uses map[*ssa.Global]map[*ssa.Function][]ssa.Instruction
+	// Keep each list in scan order for initializer checks and diagnostics.
+	initUsers, preRunUsers, otherUsers map[*ssa.Global][]*ssa.Function
 	// ok is false when an initializer has no body to check.
 	ok bool
 }
@@ -143,7 +145,6 @@ func (a *analysis) scope(pkg *ssa.Package) *initScope {
 
 // newScope finds the code that can name the globals of pkg.
 func newScope(pkg *ssa.Package) *initScope {
-	var args []*ssa.Value
 	s := &initScope{ok: true, stored: map[*ssa.Global][]*ssa.Function{}}
 	imports := map[*types.Package]bool{pkg.Pkg: true}
 	var importer func(*types.Package) bool
@@ -213,14 +214,22 @@ func newScope(pkg *ssa.Package) *initScope {
 		}
 	}
 	s.tests = s.testCode()
+	s.indexUses()
+	return s
+}
 
+// indexUses scans each body once, including functions that occur in
+// several lists. Keep a separate index for each question. A test can
+// also be an initializer helper or a user outside initialization.
+func (s *initScope) indexUses() {
+	var args []*ssa.Value
 	s.uses = map[*ssa.Global]map[*ssa.Function][]ssa.Instruction{}
-	clear(seen)
+	globals := map[*ssa.Function][]*ssa.Global{}
 	for _, fn := range slices.Concat(s.init, s.indirect, s.other, s.tests) {
-		if seen[fn] {
+		if _, seen := globals[fn]; seen {
 			continue
 		}
-		seen[fn] = true
+		globals[fn] = nil
 		for _, block := range fn.Blocks {
 			for _, ins := range block.Instrs {
 				args = ins.Operands(args[:0])
@@ -232,27 +241,29 @@ func newScope(pkg *ssa.Package) *initScope {
 						if s.uses[g] == nil {
 							s.uses[g] = map[*ssa.Function][]ssa.Instruction{}
 						}
+						if len(s.uses[g][fn]) == 0 {
+							globals[fn] = append(globals[fn], g)
+						}
 						s.uses[g][fn] = append(s.uses[g][fn], ins)
 					}
 				}
 			}
 		}
 	}
-	return s
-}
-
-// using returns the functions in fns that name g.
-func (s *initScope) using(g *ssa.Global, lists ...[]*ssa.Function) iter.Seq2[*ssa.Function, []ssa.Instruction] {
-	return func(yield func(*ssa.Function, []ssa.Instruction) bool) {
-		users := s.uses[g]
-		for _, fns := range lists {
-			for _, fn := range fns {
-				if uses := users[fn]; len(uses) > 0 && !yield(fn, uses) {
-					return
+	index := func(lists ...[]*ssa.Function) map[*ssa.Global][]*ssa.Function {
+		users := map[*ssa.Global][]*ssa.Function{}
+		for _, list := range lists {
+			for _, fn := range list {
+				for _, g := range globals[fn] {
+					users[g] = append(users[g], fn)
 				}
 			}
 		}
+		return users
 	}
+	s.initUsers = index(s.init)
+	s.preRunUsers = index(s.indirect, s.tests)
+	s.otherUsers = index(s.other)
 }
 
 // boxedMethod is a method of a value that code converts to an interface.
@@ -671,13 +682,15 @@ func (a *analysis) writtenOutsideInit(s *initScope, g *ssa.Global, cfg ModelConf
 			}
 		}
 	}
-	for _, fn := range s.other {
-		if references(fn, writers) {
-			return true
+	// A caller can invoke a writer without ever naming g.
+	if len(writers) != 0 {
+		for _, fn := range s.other {
+			if references(fn, writers) {
+				return true
+			}
 		}
-		if len(s.uses[g][fn]) == 0 {
-			continue
-		}
+	}
+	for _, fn := range s.otherUsers[g] {
 		config := cfg
 		if slices.Contains(s.tests, fn) {
 			config = ModelConfig{}
