@@ -81,11 +81,11 @@ func explicitProjection(a *analysis) nativeProjection {
 			for _, ins := range block.Instrs {
 				var callee *ssa.Function
 				switch x := ins.(type) {
-				case *ssa.DebugRef, *ssa.Alloc, *ssa.Store, *ssa.FieldAddr,
-					*ssa.MakeClosure, *ssa.Phi, *ssa.If, *ssa.Jump, *ssa.Return,
-					*ssa.Slice:
+				case *ssa.DebugRef, *ssa.Alloc, *ssa.MakeClosure, *ssa.Phi, *ssa.If, *ssa.Jump, *ssa.Return:
+				case *ssa.Slice, *ssa.FieldAddr, *ssa.Store:
+					fault = ins
 				case *ssa.BinOp:
-					if x.Op == token.QUO || x.Op == token.REM {
+					if x.Op == token.QUO || x.Op == token.REM || x.Op == token.SHL || x.Op == token.SHR {
 						fault = x
 					}
 				case *ssa.IndexAddr:
@@ -96,6 +96,9 @@ func explicitProjection(a *analysis) nativeProjection {
 						fault = x
 					}
 				case *ssa.UnOp:
+					if x.Op == token.MUL {
+						fault = x
+					}
 					if x.Op != token.MUL && x.Op != token.NOT && x.Op != token.SUB && x.Op != token.XOR {
 						return reject(x.Pos(), "requires explicit steps")
 					}
@@ -224,7 +227,7 @@ func matchesNativePanic(plan projection[any], actual error) bool {
 
 func (p projection[P]) matchesAssertion(want Violation, actual error) bool {
 	failure, ok := find[*panicFailure](actual)
-	if !ok || failure.origin != actorPanic {
+	if !ok || failure.origin != actorAssertion {
 		return false
 	}
 	value, ok := failure.payload.(Violation)

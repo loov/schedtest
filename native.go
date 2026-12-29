@@ -177,6 +177,9 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		if check, ok := payload.(projectedCheckPanic); ok {
 			origin, payload = callbackPanic, check.value
 		}
+		if assertion, ok := payload.(projectedAssertion); ok {
+			origin, payload = actorAssertion, Violation(assertion)
+		}
 		if fault, ok := payload.(projectedTypes); ok && fault.unsupported != nil {
 			return result, fmt.Errorf("schedtest: native projection cannot compare runtime type %s", fault.unsupported)
 		}
@@ -356,16 +359,14 @@ func sameOutcome(want, got error) (bool, error) {
 	// recovered values before either is normalized for the model.
 	if p, ok := find[*panicFailure](want); ok {
 		q, both := find[*panicFailure](got)
-		if !both {
+		if !both || p.origin != q.origin {
 			return false, nil
 		}
 		return comparePanics(p.raw, q.raw)
 	}
-	if p, ok := find[*panicFailure](got); ok {
-		if reason, ok := p.value.(Violation); ok { //nolint:errorlint // Only a direct assertion panic counts.
-			v, ok := find[Violation](want)
-			return ok && v == reason, nil
-		}
+	if _, ok := find[*panicFailure](got); ok {
+		// Projected actor assertions carry their own origin. A plain
+		// Violation here is an invariant, even if an actor used its text.
 		return false, nil
 	}
 	return failureSignature(want) == failureSignature(got) && samePanicType(want, got), nil
@@ -680,6 +681,7 @@ func (v *Executor) panicPayload(t types.Type, x int64) any {
 
 // A check and an actor can panic with the same value at the same step.
 type projectedCheckPanic struct{ value any }
+type projectedAssertion string
 
 func (v *Executor) projectPayload(value any) {
 	if v.runsIn(inInvariant) {

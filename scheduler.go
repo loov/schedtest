@@ -214,9 +214,9 @@ func (r *Scheduler) start() {
 			defer a.published.Store(2)
 			defer func() {
 				if v := recover(); v != nil {
-					a.recordPanic(v)
+					a.recordPanic(v, actorPanic)
 				} else if !returned && endedTest() {
-					a.recordPanic(misuse("schedtest: the actor ended its goroutine with FailNow, Fatal, SkipNow or Skip of package testing, which only the test goroutine may call; use Actor.Fatal to fail the path"))
+					a.recordPanic(misuse("schedtest: the actor ended its goroutine with FailNow, Fatal, SkipNow or Skip of package testing, which only the test goroutine may call; use Actor.Fatal to fail the path"), actorPanic)
 				}
 			}()
 			a.run(a)
@@ -255,7 +255,7 @@ func endedTest() bool {
 }
 
 // recordPanic keeps the first failure even if unwinding panics too.
-func (a *Actor) recordPanic(v any) {
+func (a *Actor) recordPanic(v any, origin panicOrigin) {
 	if a.failure != nil {
 		return
 	}
@@ -268,7 +268,7 @@ func (a *Actor) recordPanic(v any) {
 	}()
 	a.failure = panicError(v)
 	if p, ok := find[*panicFailure](a.failure); ok {
-		p.origin = actorPanic
+		p.origin = origin
 		if a.runOwner.stopping {
 			p.origin = cleanupPanic
 		}

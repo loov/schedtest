@@ -432,7 +432,7 @@ func TestViolationText(t *testing.T) {
 		actual := &panicFailure{message: "panic: " + v.Error(), value: v}
 		same, err := sameOutcome(v, actual)
 		other, issue := sameOutcome(v, &panicFailure{message: actual.message})
-		if err != nil || issue != nil || !same || other {
+		if err != nil || issue != nil || same || other {
 			t.Errorf("native assertion confused with a panic containing %q", v)
 		}
 	}
@@ -748,6 +748,24 @@ func TestMinimizeInputsNaN(t *testing.T) {
 			_, err := MinimizeInputs(input, func(any) []any { return []any{bad, 2} }, func(any) error { calls++; return &Failure{Cause: Violation("failed")} })
 			if err == nil || !strings.Contains(err.Error(), "NaN") || calls > 1 {
 				t.Errorf("%d trials: %v", calls, err)
+			}
+		}
+	}
+}
+
+func TestDiagnosticPanicOrigins(t *testing.T) {
+	failure := func(origin panicOrigin) *panicFailure {
+		return &panicFailure{origin: origin, raw: Violation("boom"), message: "boom"}
+	}
+	for _, a := range []panicOrigin{actorPanic, callbackPanic, cleanupPanic, actorAssertion} {
+		for _, b := range []panicOrigin{actorPanic, callbackPanic, cleanupPanic, actorAssertion} {
+			p, q := failure(a), failure(b)
+			want := a == b || a == actorPanic && b == callbackPanic || a == callbackPanic && b == actorPanic
+			if samePanic(p, q) != want {
+				t.Errorf("diagnostic origins %d and %d, want match %v", a, b, want)
+			}
+			if (&Failure{Cause: p}).Matches(&Failure{Cause: q}) != (a == b) {
+				t.Errorf("failure origins %d and %d, want match %v", a, b, a == b)
 			}
 		}
 	}

@@ -625,7 +625,7 @@ func fatal(name string) handler {
 	return func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
 		msg := v.assertionMessage(name, c.Args)
 		if v.projectedPanic != nil {
-			*v.projectedPanic = Violation(msg)
+			*v.projectedPanic = projectedAssertion(msg)
 		}
 		v.failure = fmt.Sprintf("%s: %s", v.t.site(), msg)
 		v.violation = true

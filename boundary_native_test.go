@@ -42,8 +42,8 @@ func TestNativeAssertionPayload(t *testing.T) {
 		value  any
 		match  bool
 	}{
-		{actorPanic, Violation("value 7"), true},
-		{actorPanic, Violation("value 8"), false},
+		{actorAssertion, Violation("value 7"), true},
+		{actorAssertion, Violation("value 8"), false},
 		{actorPanic, "value 7", false},
 		{actorPanic, want, false},
 		{cleanupPanic, Violation("value 7"), false},
@@ -68,6 +68,33 @@ func TestNativeNilPanicPayload(t *testing.T) {
 			if matchesNativePanic(plan, actual) != (origin == actorPanic && p != nil) {
 				t.Errorf("origin %d, payload %#v", origin, raw)
 			}
+		}
+	}
+}
+
+func TestNativeAssertionOrigin(t *testing.T) {
+	const value = Violation("oops")
+	var failures [2]error
+	for i, body := range []func(*Actor){
+		func(a *Actor) { a.Fatal("oops") },
+		func(*Actor) { panic(value) },
+	} {
+		_, err := search(t, func(r *Scheduler) { r.Go(body) }, Options{})
+		failures[i] = err
+		if got := (nativeProjection{Assertion: "site: "}).matchesAssertion("site: oops", err); got != (i == 0) {
+			t.Errorf("actor %d assertion match %t", i, got)
+		}
+		if got := matchesNativePanic(projection[any]{Panic: value}, err); got != (i == 1) {
+			t.Errorf("actor %d panic match %t", i, got)
+		}
+		if got, _ := sameOutcome(value, err); got {
+			t.Errorf("actor %d matched invariant", i)
+		}
+	}
+	for i, err := range failures {
+		f, _ := find[*Failure](err)
+		if same, _ := sameOutcome(f.Cause, failures[1-i]); same || f.Matches(failures[1-i]) {
+			t.Errorf("failure %d matched the other origin", i)
 		}
 	}
 }

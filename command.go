@@ -241,6 +241,7 @@ type panicOrigin uint8
 const (
 	callbackPanic panicOrigin = iota
 	actorPanic
+	actorAssertion
 	cleanupPanic
 )
 
