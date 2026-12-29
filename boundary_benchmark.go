@@ -63,7 +63,7 @@ func RunBenchmark(b *testing.B, body func(*testing.B)) {
 func benchmarkBody(b *testing.B, body func(*testing.B)) {
 	b.Helper()
 	b.StopTimer()
-	f, err := os.OpenFile(childResult, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	f, err := os.OpenFile(childResult, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600) //nolint:forbidigo // Child build artifact outside the source overlay.
 	if err != nil {
 		b.Fatal("schedtest: cannot start compiled benchmark:", err)
 	}

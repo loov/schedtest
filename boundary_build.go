@@ -206,7 +206,7 @@ func buildChild(b gosource.Build, dir string, sources sourceVariants) ([]byte, e
 	if err := b.TestBinary(meta.Dir, out, filepath.Join(dir, "overlay.json"), boundaryTag, link.files); err != nil {
 		return nil, err
 	}
-	return os.ReadFile(out)
+	return os.ReadFile(out) //nolint:forbidigo // Child build artifact outside the source overlay.
 }
 
 // A test binary has one compiled block for each distinct sequence of operations.

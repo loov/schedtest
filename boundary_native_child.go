@@ -21,7 +21,7 @@ func (b *frameBinding) compiledNative(m Machine[ModelState], setup func(*Scenari
 		// even when a runtime fault has no explicit panic site, or
 		// when a static check sees several possible panic sites.
 		// It also checks implicit operations before starting an actor.
-		_, panicked := f.reportCause().(modelPanic)
+		_, panicked := f.reportCause().(modelPanic) //nolint:errorlint // Compare the exact result of the compiled step.
 		constantPanic := plan.Panic != nil || plan.NilPanic
 		project := !b.cfg.SharedMemory && (b.variant != "" || b.features&implicitSteps != 0 || panicked && (!constantPanic || plan.Reject != ""))
 		if !project && plan.Reject != "" {
@@ -52,7 +52,7 @@ func (b *frameBinding) compiledNative(m Machine[ModelState], setup func(*Scenari
 			}
 			return ref.native(t, f)
 		}
-		switch cause := want.(type) {
+		switch cause := want.(type) { //nolint:errorlint // Compare the exact result of the compiled step.
 		case Violation:
 		case modelPanic:
 			if !constantPanic {
@@ -70,17 +70,17 @@ func (b *frameBinding) compiledNative(m Machine[ModelState], setup func(*Scenari
 		default:
 			return result, fmt.Errorf("schedtest: compiled native projection requires a violation, constant panic or terminal progress failure")
 		}
-		if result.Reference != want || len(r.path) == 0 || !slices.Equal(r.path, f.ran()) {
+		if result.Reference != want || len(r.path) == 0 || !slices.Equal(r.path, f.ran()) { //nolint:errorlint // Compare the exact result of the compiled step.
 			return result, fmt.Errorf("schedtest: compiled replay disagrees with failure: %v", result.Reference)
 		}
 		if _, err := result.runRoute(t, r.path, setup, nil); err != nil {
 			return result, err
 		}
-		if _, ok := want.(modelPanic); ok {
+		if _, ok := want.(modelPanic); ok { //nolint:errorlint // Compare the exact result of the compiled step.
 			result.Reproduced = matchesNativePanic(plan, result.Native)
 			return result, nil
 		}
-		if violation, ok := want.(Violation); ok && plan.Assertion != "" {
+		if violation, ok := want.(Violation); ok && plan.Assertion != "" { //nolint:errorlint // Compare the exact result of the compiled step.
 			result.Reproduced = plan.matchesAssertion(violation, result.Native)
 			return result, nil
 		}

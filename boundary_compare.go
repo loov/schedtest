@@ -54,7 +54,7 @@ func bindComparison[S comparable](m *Machine[ModelState], src Machine[S], load f
 				// Stop at the same failing prefix as compact search.
 				// A failed actor no longer needs a valid offer.
 				err := check(next)
-				if views.Check != nil && views.Check(&got) != err {
+				if views.Check != nil && views.Check(&got) != err { //nolint:errorlint // Compare the exact result of the compiled step.
 					msg = "check result"
 				} else if err == nil {
 					msg = compareOffers(src, want, got)
@@ -80,7 +80,7 @@ func bindComparison[S comparable](m *Machine[ModelState], src Machine[S], load f
 			defer mu.Unlock()
 			peer := peers.values[prefix[id]]
 			err := terminal(id)
-			if views.Terminal(&peer) != err {
+			if views.Terminal(&peer) != err { //nolint:errorlint // Compare the exact result of the compiled step.
 				return Violation("reference mismatch: terminal result")
 			}
 			return err

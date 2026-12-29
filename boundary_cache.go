@@ -77,7 +77,7 @@ func (c boundaryCache) read() []byte {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil
 	}
-	data, err := os.ReadFile(c.path)
+	data, err := os.ReadFile(c.path) //nolint:forbidigo // Child build artifact outside the source overlay.
 	const header = 2 * sha256.Size
 	if err != nil || len(data) <= header || [32]byte(data) != c.key {
 		return nil

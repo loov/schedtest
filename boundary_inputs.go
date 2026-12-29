@@ -12,7 +12,7 @@ import (
 // paths in the child's directory. Never change the parent's working
 // directory or append to the testing package's buffered log.
 func trackInputs(file, dir string) error {
-	data, err := os.ReadFile(file)
+	data, err := os.ReadFile(file) //nolint:forbidigo // Child build artifact outside the source overlay.
 	if err != nil {
 		return err
 	}

@@ -164,7 +164,7 @@ func runBoundary(t testing.TB, kind string, sources sourceVariants, flags []stri
 		cmd.Stdout, cmd.Stderr = &out, &out
 		return cmd
 	})
-	state, readErr := os.ReadFile(result)
+	state, readErr := os.ReadFile(result) //nolint:forbidigo // Child build artifact outside the source overlay.
 	if err != nil || readErr != nil {
 		if err == nil {
 			err = readErr
@@ -295,7 +295,7 @@ func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log 
 func runBody(t *testing.T, body func(*testing.T)) {
 	t.Helper()
 	path := childResult
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600) //nolint:forbidigo // Child build artifact outside the source overlay.
 	if err != nil {
 		t.Fatal("schedtest: cannot start compiled test:", err)
 	}
