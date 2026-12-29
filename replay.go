@@ -39,7 +39,7 @@ func (r *replay[S]) run(route []Choice) (err error) {
 			}
 			if r.pending() {
 				trial := *r
-				if failure := trial.progressWitness(route[i:]); failure != nil {
+				if failure := trial.progressWitness(route[i:]); progressFailure(failure) {
 					*r = trial
 					return failure
 				}
@@ -53,17 +53,37 @@ func (r *replay[S]) run(route []Choice) (err error) {
 	return r.end()
 }
 
-// progressWitness accepts extra steps only when they prove a progress failure.
-func (r *replay[S]) progressWitness(rest []Choice) error {
-	for _, c := range rest {
-		if err := r.step(c); err != nil || !r.due && len(r.m.Responses) == 0 {
+// progressWitness extends the path only while an obligation remains open.
+func (r *replay[S]) progressWitness(rest []Choice) (err error) {
+	// Conditions may panic beyond MaxSteps. As with a failed step, that
+	// invalidates this speculative witness and leaves the original limit.
+	defer catchPanic(&err)
+	for r.due && len(rest) > 0 {
+		if err := r.step(rest[0]); err != nil {
+			return nil
+		}
+		rest = rest[1:]
+	}
+	if !r.due {
+		for _, q := range r.pendingResponses {
+			for len(rest) > 0 {
+				if err := r.step(rest[0]); err != nil {
+					return nil
+				}
+				rest = rest[1:]
+				if q.Then(r.state) {
+					break
+				}
+			}
+			if len(rest) == 0 {
+				break
+			}
+		}
+		if len(rest) > 0 {
 			return nil
 		}
 	}
-	if err := r.end(); progressFailure(err) {
-		return err
-	}
-	return nil
+	return r.end()
 }
 
 // start checks the conditions that a search evaluates in the initial state.
@@ -161,13 +181,13 @@ func (r *replay[S]) responses() (err error) {
 			}
 		}
 	}()
-	for i, name := range r.pendingResponses {
+	for i, q := range r.pendingResponses {
 		err := r.m.progressEnd(r.path[i:], r.states[i:], r.opts)
 		if e, ok := find[ProgressError](err); ok && e.CycleStart >= 0 {
 			err = ProgressError{e.CycleStart + i}
 		}
 		if err != nil {
-			return &responseFailure{name, err}
+			return &responseFailure{q.Name, err}
 		}
 	}
 	return nil
@@ -176,7 +196,7 @@ func (r *replay[S]) responses() (err error) {
 // pendingResponses yields responses still due at the end of replay.
 // Follow each obligation to its end before asking the next condition,
 // since a condition can panic in a state where the search does not ask it.
-func (r *replay[S]) pendingResponses(yield func(int, string) bool) {
+func (r *replay[S]) pendingResponses(yield func(int, Response[S]) bool) {
 	checked := make([]int, len(r.m.Responses)) // states before it need no search of their own
 	for i, s := range r.states {
 		// A long witness can only explain obligations due at the limit.
@@ -195,9 +215,11 @@ func (r *replay[S]) pendingResponses(yield func(int, string) bool) {
 			if end < len(r.states) {
 				continue
 			}
-			if !yield(i, q.Name) {
+			if !yield(i, q) {
 				return
 			}
+			// A witness can extend the path until this obligation resolves.
+			checked[j] = len(r.states)
 		}
 	}
 }

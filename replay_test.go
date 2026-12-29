@@ -586,3 +586,30 @@ func TestRegressionLimitPanic(t *testing.T) {
 		})
 	}
 }
+
+// A MaxSteps witness may finish obligations already open at the bound.
+// A later trigger cannot justify replaying any more of the suffix.
+func TestReplayResolvedWitness(t *testing.T) {
+	for _, eventually := range []bool{false, true} {
+		calls := 0
+		m := Machine[int]{
+			Actors: 1,
+			Offer:  func(int, int) (string, int) { return "advance", 1 },
+			Resume: func(s int, _ Choice) int { calls++; return s + 1 },
+			Responses: []Response[int]{
+				{Name: "first", When: func(s int) bool { return s == 0 }, Then: func(s int) bool { return s == 2 }},
+				{Name: "second", When: func(s int) bool { return s == 1 }, Then: func(s int) bool { return s == 3 }},
+				{Name: "late", When: func(s int) bool { return s > 1 }, Then: func(int) bool { return false }},
+			},
+		}
+		want := 3
+		if eventually {
+			m.Eventually = func(s int) bool { return s == 4 }
+			want = 4
+		}
+		r := m.newReplay(Options{MaxSteps: 1})
+		if err := r.run(make([]Choice, 1000)); !has[pathLimit](err) || calls != want || len(r.path) != 1 {
+			t.Errorf("eventually %v: calls %d, path %d, err %v", eventually, calls, len(r.path), err)
+		}
+	}
+}
