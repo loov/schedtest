@@ -2,7 +2,23 @@
 
 package schedtest
 
-import "github.com/loov/schedtest/internal/command"
+import (
+	"testing"
+
+	"github.com/loov/schedtest/internal/command"
+)
+
+const compiledChild = false
+
+func (ModelConfig) compileScenario(any, *compiledCase, modeCheck) (Machine[ModelState], error) {
+	return Machine[ModelState]{}, errMissingBoundary
+}
+
+func (ModelConfig) checkScenario(t testing.TB, _ any, _ *compiledCase, _ Options) Stats {
+	t.Helper()
+	t.Fatal(errMissingBoundary)
+	return Stats{}
+}
 
 // Only a compiled child needs to adapt a typed machine to ModelState.
 type compiledExecution[S comparable] struct {

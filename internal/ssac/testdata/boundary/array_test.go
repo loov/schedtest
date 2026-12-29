@@ -157,7 +157,7 @@ func TestCaseGroupSearch(t *testing.T) {
 // call should replace the model's indexed search with the typed one.
 func TestCaseLaneSearch(t *testing.T) {
 	st.Run(t, func(t *testing.T) {
-		m, err := st.Compile(func(s *st.Scenario) {
+		setup := func(s *st.Scenario) {
 			type worker int
 			slots := make([]int, 3)
 			for i := range worker(3) {
@@ -170,12 +170,20 @@ func TestCaseLaneSearch(t *testing.T) {
 				})
 			}
 			st.Lanes(s, 0, slots)
-		})
+		}
+		m, err := st.Compile(setup)
 		if err != nil {
 			t.Fatal(err)
 		}
 		full := m.Search(t, st.Options{})
-		verified := m.Search(t, st.Options{Symmetry: true, Verify: true})
+		opts := st.Options{Symmetry: true, Verify: true}
+		verified := m.Search(t, opts)
+		if got := st.Check(t, setup, opts); got != verified {
+			t.Fatal(got, verified)
+		}
+		if got := st.Check(t, setup, st.Options{}); got != full {
+			t.Fatal(got, full)
+		}
 		reduced := m.Search(t, st.Options{Symmetry: true, Reduction: st.ReductionPartialOrder})
 		if verified.Steps >= full.Steps || reduced.Steps > verified.Steps {
 			t.Fatal(full, verified, reduced)

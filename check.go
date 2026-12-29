@@ -6,9 +6,6 @@ import "testing"
 // Unsupported operations fail the test during compilation.
 func Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
-	if compiledCheck != nil {
-		return compiledCheck(t, setup, opts)
-	}
 	return ModelConfig{}.Check(t, setup, opts)
 }
 
@@ -16,20 +13,18 @@ func Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 // when cfg changes the source seen by the model.
 func (cfg ModelConfig) Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
-	m, err := cfg.Compile(setup)
-	return checkMachine(t, m, err, opts)
+	return cfg.checkScenario(t, setup, nil, opts)
 }
 
 // CheckCase copies input into a compiled scenario and searches it.
 // Call it inside [Run] or [RunBenchmark].
 func CheckCase[Case any](t testing.TB, input Case, setup func(*Scenario, Case), opts Options) Stats {
 	t.Helper()
-	m, err := CompileCase(input, setup)
-	return checkMachine(t, m, err, opts)
+	return ModelConfig{}.checkScenario(t, setup, bindCase(input, setup), opts)
 }
 
 // checkMachine reports compilation errors before starting the search.
-func checkMachine(t testing.TB, m Machine[ModelState], err error, opts Options) Stats {
+func checkMachine[S comparable](t testing.TB, m Machine[S], err error, opts Options) Stats {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)

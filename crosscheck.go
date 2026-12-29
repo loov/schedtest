@@ -26,7 +26,7 @@ import (
 //
 // It takes too long for every run. Use it after a change to locks, waits,
 // timers, shared memory or a reduction.
-func init() { crossCheck = checkModes }
+func crossCheck() modeCheck { return checkModes }
 
 const (
 	// crossRuns bounds the paths of the plain search. Larger graphs

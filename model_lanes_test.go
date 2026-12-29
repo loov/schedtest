@@ -613,7 +613,7 @@ func TestLaneWideChoice(t *testing.T) {
 		Lanes(s, 0, slots)
 	}
 	// Avoid enumerating an intentionally enormous choice in crosscheck.
-	m, err := compiledSetup(ModelConfig{}, setup, nil, nil)
+	m, err := (ModelConfig{}).compileScenario(setup, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

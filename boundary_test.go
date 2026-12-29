@@ -193,8 +193,22 @@ func TestBoundaryCacheEntry(t *testing.T) {
 }
 
 func TestRunReference(t *testing.T) {
-	out, err := testBoundary(t, "-run", "^TestCompiledReference$", ".")
+	names := []string{"TestCompiledReference", "TestBinding"}
+	out, err := testBoundary(t, "-run", "^("+strings.Join(names, "|")+")$", ".")
 	if err != nil || !strings.Contains(out, "schedtest: compiled scenarios") {
+		t.Fatal(err, out)
+	}
+	for _, name := range names {
+		if !strings.Contains(out, "--- PASS: "+name+" (") {
+			t.Fatalf("%s did not pass\n%s", name, out)
+		}
+	}
+}
+
+func TestRunInvalidBinding(t *testing.T) {
+	t.Setenv("BOUNDARY_NEGATIVE", "1")
+	out, err := testBoundary(t, "-run", "^TestInvalidBinding$", ".")
+	if err == nil || !strings.Contains(out, "nil case input") || strings.Contains(out, "schedtest: compiled scenarios") {
 		t.Fatal(err, out)
 	}
 }

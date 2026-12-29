@@ -83,10 +83,7 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 	terminal := func(m Machine[ModelState], reference bool) func(ModelState) error {
 		return linearTerminal(m, initial, step, reference)
 	}
-	if compiledSetup == nil {
-		return Machine[ModelState]{}, errMissingBoundary
-	}
-	m, err := compiledSetup(cfg, source, &compiledCase{value: input, history: []reflect.Type{reflect.TypeFor[I](), reflect.TypeFor[O]()}, terminal: terminal}, crossCheck)
+	m, err := cfg.compileScenario(source, &compiledCase{value: input, history: []reflect.Type{reflect.TypeFor[I](), reflect.TypeFor[O]()}, terminal: terminal}, crossCheck())
 	if err != nil {
 		return Machine[ModelState]{}, err
 	}

@@ -29,8 +29,7 @@ type compiledSite struct {
 	linear       bool
 	features     frameFeatures
 	plan         NativeProjection
-	compile      func(frameBinding) (Machine[ModelState], error)
-	search       func(testing.TB, frameBinding, Options) Stats
+	fixed        specialization
 	reason       error
 }
 
@@ -79,40 +78,68 @@ func Rejected(reason string, limited bool) Binding {
 	return compiledSite{reason: errors.New(reason)}
 }
 
-func init() {
-	compiledCheck = checkCompiledSetup
-	compiledSetup = func(cfg ModelConfig, setup any, input *compiledCase, check modeCheck) (Machine[ModelState], error) {
-		v, err := sourceConfig(cfg)
-		if err != nil {
-			return Machine[ModelState]{}, err
-		}
-		site, err := lookupCompiledSite(setup, cfg.SharedMemory, v.id)
-		if err != nil {
-			return Machine[ModelState]{}, err
-		}
-		if site.linear != (input != nil && len(input.history) > 0) {
-			return Machine[ModelState]{}, fmt.Errorf("schedtest: incompatible history setup")
-		}
-		if site.compile == nil || cfg.Goroutines != 0 || cfg.MaxCallDepth != 0 || cfg.MaxHeapWords != 0 || cfg.MaxInstructions != 0 || cfg.ReusePools {
-			return site.bindManagedMachine(cfg, setup, input, check)
-		}
-		// Run the same managed probes for a fixed layout. Preserve the
-		// specialization for the actual search after the probes succeed.
-		if check != nil {
-			if _, err := site.bindManagedMachine(cfg, setup, input, check); err != nil {
-				return Machine[ModelState]{}, err
-			}
-		}
-		// A caller may edit the input or variant after Compile returns.
-		// Keep only the selected source for later failure replays.
-		replay := v.config
-		replay.Mode, replay.SharedMemory = cfg.Mode, cfg.SharedMemory
-		replay.Replace = maps.Clone(replay.Replace)
-		for file, data := range replay.Overlay {
-			replay.Overlay[file] = slices.Clone(data)
-		}
-		return site.compile(frameBinding{site, replay, setup, input, v.id != ""})
+const compiledChild = true
+
+// Resolve source identity and choose a layout once for both Compile and
+// Check. Every setup has managed frames. A fixed layout is an optional
+// optimization that must preserve limits and all requested observations.
+func (cfg ModelConfig) bindScenario(setup any, input *compiledCase) (frameBinding, error) {
+	v, err := sourceConfig(cfg)
+	if err != nil {
+		return frameBinding{}, err
 	}
+	site, err := lookupCompiledSite(setup, cfg.SharedMemory, v.id)
+	if err != nil {
+		return frameBinding{}, err
+	}
+	if site.linear != (input != nil && len(input.history) > 0) {
+		return frameBinding{}, fmt.Errorf("schedtest: incompatible history setup")
+	}
+	if cfg.Goroutines != 0 || cfg.MaxCallDepth != 0 || cfg.MaxHeapWords != 0 || cfg.MaxInstructions != 0 || cfg.ReusePools {
+		site.fixed = nil
+	}
+	if site.fixed != nil {
+		// Native projection and history can bind managed frames after
+		// Compile returns. Even empty maps can change in the meantime.
+		v.freeze()
+		v.config.Mode, v.config.SharedMemory = cfg.Mode, cfg.SharedMemory
+		cfg = v.config
+	}
+	return frameBinding{compiledSite: site, cfg: cfg, setup: setup, input: input, variant: v.id}, nil
+}
+
+func (cfg ModelConfig) compileScenario(setup any, input *compiledCase, check modeCheck) (Machine[ModelState], error) {
+	b, err := cfg.bindScenario(setup, input)
+	if err != nil {
+		return Machine[ModelState]{}, err
+	}
+	return b.machine(check)
+}
+
+func (b frameBinding) machine(check modeCheck) (Machine[ModelState], error) {
+	if b.fixed == nil {
+		return b.managed(check)
+	}
+	if check != nil {
+		if _, err := b.managed(check); err != nil {
+			return Machine[ModelState]{}, err
+		}
+	}
+	return b.fixed.machine(b)
+}
+
+func (cfg ModelConfig) checkScenario(t testing.TB, setup any, input *compiledCase, opts Options) Stats {
+	t.Helper()
+	b, err := cfg.bindScenario(setup, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := crossCheck()
+	if b.fixed != nil && cfg.Mode == ModelOptimized && check == nil && !opts.needsSnapshotIDs() {
+		return b.fixed.search(t, b, opts)
+	}
+	m, err := b.machine(check)
+	return checkMachine(t, m, err, opts)
 }
 
 // A factory owns only its typed constructor. Each use supplies the
@@ -122,47 +149,78 @@ func (s compiledSite) At(offset int, features frameFeatures, plan NativeProjecti
 	return s
 }
 
-func FixedFactory[S comparable](build func() Machine[S]) Binding {
-	return compiledSite{
-		compile: func(b frameBinding) (Machine[ModelState], error) {
-			return bindFixedMachine(b, build())
-		},
-		search: func(t testing.TB, b frameBinding, opts Options) Stats {
-			t.Helper()
-			src := build()
-			if opts.accountSnapshots() || opts.requestsReductions() && needsManagedReductions(b, &src) {
-				m, err := bindFixedMachine(b, src)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return m.Search(t, opts)
-			}
-			bindManagedHistory(b, &src)
-			src.editExecution().steps = command.Model
-			return src.Search(t, opts)
-		},
-	}
+// A specialized factory keeps its concrete snapshot type until a caller
+// needs state IDs. Both entry points construct a fresh machine per use.
+type specialization interface {
+	machine(frameBinding) (Machine[ModelState], error)
+	search(testing.TB, frameBinding, Options) Stats
 }
 
-// Bind each input to a fresh initial state, even in concurrent subtests.
-func CaseFactory[C any, S comparable](build func(C) (Machine[S], error)) Binding {
-	return compiledSite{inputs: 1,
+type typedFactory[S comparable] func(*frameBinding) (Machine[S], error)
 
-		compile: func(b frameBinding) (Machine[ModelState], error) {
-			x, ok := caseArgument[C](b.input)
-			if !ok {
-				return Machine[ModelState]{}, fmt.Errorf("schedtest: %s:%d: incompatible case input", b.file, b.line)
-			}
-			if v := reflect.ValueOf(x); v.Kind() == reflect.Pointer && v.IsNil() {
-				return Machine[ModelState]{}, fmt.Errorf("schedtest: %s:%d: nil case input", b.file, b.line)
-			}
-			m, err := build(x)
-			if err != nil {
-				return Machine[ModelState]{}, err
-			}
-			return bindFixedMachine(b, m)
-		},
+// Prepare the typed machine once for either entry point. The second
+// result reports whether reductions need the managed access records.
+func (f typedFactory[S]) prepare(b *frameBinding) (Machine[S], bool, error) {
+	src, err := f(b)
+	if err != nil {
+		return src, false, err
 	}
+	src.editExecution().steps = b.scheduling()
+	if src.History == nil && b.features&implicitSteps != 0 {
+		src.History = b.managedHistory
+	}
+	return src, b.cfg.Mode == ModelOptimized && needsManagedReductions(b, &src), nil
+}
+
+func (f typedFactory[S]) machine(b frameBinding) (Machine[ModelState], error) {
+	src, managed, err := f.prepare(&b)
+	if err != nil {
+		return Machine[ModelState]{}, err
+	}
+	if managed {
+		return bindManagedReductions(&b, src)
+	}
+	m, err := indexTypedSnapshots(src, b.cfg.Mode)
+	if err != nil {
+		return m, err
+	}
+	var setup func(*Scenario)
+	if b.input != nil {
+		setup = b.input.native(b.plan.Invariant)
+	} else {
+		setup = b.setup.(func(*Scenario))
+	}
+	m.native = b.compiledNative(m, setup)
+	return m, nil
+}
+
+func (f typedFactory[S]) search(t testing.TB, b frameBinding, opts Options) Stats {
+	t.Helper()
+	src, managed, err := f.prepare(&b)
+	if managed && opts.requestsReductions() {
+		m, err := bindManagedReductions(&b, src)
+		return checkMachine(t, m, err, opts)
+	}
+	return checkMachine(t, src, err, opts)
+}
+
+func FixedFactory[S comparable](build func() Machine[S]) Binding {
+	return compiledSite{fixed: typedFactory[S](func(*frameBinding) (Machine[S], error) {
+		return build(), nil
+	})}
+}
+
+func CaseFactory[C any, S comparable](build func(C) (Machine[S], error)) Binding {
+	return compiledSite{inputs: 1, fixed: typedFactory[S](func(b *frameBinding) (Machine[S], error) {
+		x, ok := caseArgument[C](b.input)
+		if !ok {
+			return Machine[S]{}, fmt.Errorf("schedtest: %s:%d: incompatible case input", b.file, b.line)
+		}
+		if v := reflect.ValueOf(x); v.Kind() == reflect.Pointer && v.IsNil() {
+			return Machine[S]{}, fmt.Errorf("schedtest: %s:%d: nil case input", b.file, b.line)
+		}
+		return build(x)
+	})}
 }
 
 // A local type has no name at package scope. Require its underlying
@@ -198,19 +256,6 @@ func caseArgument[C any](input *compiledCase) (C, bool) {
 		return zero, false
 	}
 	return v.Convert(reflect.TypeFor[C]()).Interface().(C), true
-}
-
-func checkCompiledSetup(t testing.TB, setup func(*Scenario), opts Options) Stats {
-	t.Helper()
-	site, err := lookupCompiledSite(setup, false, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if site.search == nil || crossCheck != nil {
-		return ModelConfig{}.Check(t, setup, opts)
-	}
-	t.Log("schedtest: compiled scenarios")
-	return site.search(t, frameBinding{compiledSite: site, setup: setup}, opts)
 }
 
 func lookupCompiledSite(setup any, shared bool, variant string) (compiledSite, error) {
@@ -371,10 +416,10 @@ func BindPredicate[S comparable](m *Machine[S], name string, holds func(S) bool,
 	m.bindPredicate(name, holds, cover)
 }
 
-// Only the ID view interns snapshots across calls. Keep the report
-// and the limit on the same state table as manual Resume calls.
-func (opts Options) accountSnapshots() bool {
-	return opts.Storage != nil || opts.MaxBytes != 0
+// Both Check and a reusable machine need the same state table as manual
+// Resume calls for checkpoints, storage reports and memory limits.
+func (opts Options) needsSnapshotIDs() bool {
+	return opts.Checkpoint != nil || opts.Storage != nil || opts.MaxBytes != 0
 }
 
 // Typed searches merge equal snapshots. Keep reference searches and
@@ -388,7 +433,7 @@ func (m *Machine[S]) directSearch(opts Options) searchMethods {
 	if m.model != nil && opts.requestsReductions() && !m.execution.explicitExchange {
 		return nil
 	}
-	if m.execution.reference() || opts.Checkpoint != nil || opts.accountSnapshots() {
+	if m.execution.reference() || opts.needsSnapshotIDs() {
 		return nil
 	}
 	direct := m.unmodifiedTypedMachine()
@@ -431,10 +476,9 @@ func (m *Machine[S]) bindExchange(source searchMethods, first, count int) {
 // stable IDs for manual stepping, edits, checkpoints and accounting.
 // ModelReference and ModelCompare keep a fresh copy at every prefix,
 // even when two choices produce equal snapshots.
-func indexTypedSnapshots[S comparable](src Machine[S], mode ModelMode, steps command.Scheduling) (Machine[ModelState], error) {
+func indexTypedSnapshots[S comparable](src Machine[S], mode ModelMode) (Machine[ModelState], error) {
 	m := newModelMachine(src.Actors)
-	m.execution = &executionData[ModelState]{mode: mode, steps: steps}
-	src.editExecution().steps = steps
+	m.execution = &executionData[ModelState]{mode: mode, steps: src.scheduling()}
 	load, save, storage := snapshotIDs(src.Initial, mode)
 	m.StorageBytes = storage
 	m.Offer = func(id ModelState, a int) (string, int) { return src.Offer(load(id), a) }

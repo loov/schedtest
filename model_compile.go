@@ -18,10 +18,6 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// crossCheck compares the search modes on a scenario that compiled. Only a
-// build with the tag crosscheck sets it, see crosscheck.go.
-var crossCheck modeCheck
-
 type modeCheck func(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) Machine[ModelState]) error
 
 var errMissingBoundary = fmt.Errorf("schedtest: use Run or RunBenchmark around the model call")
@@ -205,7 +201,7 @@ func scenarioPackage(source string, overlay map[string][]byte) (*ssa.Package, st
 			pkg, err := loadPackage(meta, paths)
 			if err == nil {
 				cache := newScopes(pkg.Prog)
-				if compiledSetup != nil {
+				if compiledChild {
 					cache.offsets = scenarioOffsets(pkg)
 				}
 				programScopes.Store(pkg.Prog, cache)

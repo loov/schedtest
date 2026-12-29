@@ -55,7 +55,7 @@ func RunWithVariants(t *testing.T, configs []ModelConfig, body func(*testing.T))
 	if strings.Contains(t.Name(), "/") {
 		t.Fatal("schedtest: call Run at the top level and put subtests inside it")
 	}
-	if compiledCheck != nil {
+	if compiledChild {
 		// In a package-wide child the Go testing driver owns the
 		// result. Only a per-test parent waits for a result file.
 		if os.Getenv(boundaryResult) == "" {
@@ -201,9 +201,7 @@ func (m Machine[S]) replayHistory() func([]Event) []WaitEdge {
 }
 
 var (
-	compiledSetup    func(ModelConfig, any, *compiledCase, modeCheck) (Machine[ModelState], error)
 	boundaries       sync.Map
-	compiledCheck    func(testing.TB, func(*Scenario), Options) Stats
 	compiledPackages sync.Map // source set key to *compiledPackage
 )
 

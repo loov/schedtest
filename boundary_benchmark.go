@@ -20,7 +20,7 @@ func RunBenchmark(b *testing.B, body func(*testing.B)) {
 	if strings.Contains(b.Name(), "/") {
 		b.Fatal("schedtest: call RunBenchmark at the top level and put sub-benchmarks inside it")
 	}
-	if compiledCheck != nil {
+	if compiledChild {
 		// In a package-wide child the Go testing driver owns the
 		// result. Only a per-test parent waits for a result file.
 		if os.Getenv(boundaryResult) == "" {

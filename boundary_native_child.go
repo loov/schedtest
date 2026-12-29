@@ -13,14 +13,15 @@ type NativeProjection = projection[any]
 // Recompute the route against the original machine before starting
 // any Go actor. Use the actual path, since a requested replay can have
 // extra choices beyond the first violation.
-func compiledNative(m Machine[ModelState], setup func(*Scenario), plan NativeProjection, b frameBinding) replayFunc {
+func (b *frameBinding) compiledNative(m Machine[ModelState], setup func(*Scenario)) replayFunc {
 	return func(t *testing.T, f *Failure) (NativeReplay, error) {
 		var result NativeReplay
+		plan := b.plan
 		// A full-copy replay can identify the actual panic payload
 		// even when a static check sees several possible panic sites.
 		// It also checks implicit operations before starting an actor.
 		_, panicked := f.reportCause().(modelPanic)
-		project := !b.cfg.SharedMemory && (b.variant || b.features&implicitSteps != 0 || panicked && plan.Reject != "")
+		project := !b.cfg.SharedMemory && (b.variant != "" || b.features&implicitSteps != 0 || panicked && plan.Reject != "")
 		if !project && plan.Reject != "" {
 			return result, fmt.Errorf("schedtest: %s", plan.Reject)
 		}
@@ -43,7 +44,7 @@ func compiledNative(m Machine[ModelState], setup func(*Scenario), plan NativePro
 			if !same {
 				return result, fmt.Errorf("schedtest: compiled replay disagrees with failure: %v", result.Reference)
 			}
-			ref, err := b.managedMachine()
+			ref, err := b.managed(nil)
 			if err != nil {
 				return result, err
 			}

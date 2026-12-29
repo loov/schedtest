@@ -95,100 +95,77 @@ func (f *frame) IndexAddr(v *Executor) {
 
 func (frameOps) Communication(v *Executor, _ *frame, _ ssa.Instruction) bool { return v.communicate() }
 
-func (site compiledSite) bindManagedMachine(cfg ModelConfig, setup any, input *compiledCase, check modeCheck) (Machine[ModelState], error) {
-	var saved any
-	if input != nil {
-		saved = copyCase(input.value)
-	}
-	root := compiledRoot{code: &generatedBlocks, offset: site.offset, physical: site.physical}
-	if site.linear {
-		// compileLinear owns the native replay and the reference step.
-		return cfg.prepareMachine(setup, saved, &root, check, input.terminal, input.history...)
-	}
-	m, err := cfg.prepareMachine(setup, saved, &root, check, nil)
-	if err != nil {
-		return m, fmt.Errorf("schedtest: %s:%d: %w", site.file, site.line, err)
-	}
-	var native func(*Scenario)
-	if input == nil {
-		native = setup.(func(*Scenario))
-	} else {
-		var invariant string
-		if m.model.invariant != nil {
-			invariant = m.model.checkSites[0]
-		}
-		native = input.native(invariant)
-	}
-	m.native = nativeRunner(m.model, cfg.replacementNames(), native, nil)
-	return m, nil
-}
-
 type frameBinding struct {
 	compiledSite
 	cfg     ModelConfig
 	setup   any
 	input   *compiledCase
-	variant bool
+	variant string
 }
 
-func (b frameBinding) managedMachine() (Machine[ModelState], error) {
-	// Replay and observer probes must not recursively cross-check.
-	return b.bindManagedMachine(b.cfg, b.setup, b.input, nil)
+func (b frameBinding) managed(check modeCheck) (Machine[ModelState], error) {
+	var saved any
+	if b.input != nil {
+		saved = copyCase(b.input.value)
+	}
+	root := compiledRoot{code: &generatedBlocks, offset: b.offset, physical: b.physical}
+	if b.linear {
+		// compileLinear owns the native replay and the reference step.
+		return b.cfg.prepareMachine(b.setup, saved, &root, check, b.input.terminal, b.input.history...)
+	}
+	m, err := b.cfg.prepareMachine(b.setup, saved, &root, check, nil)
+	if err != nil {
+		return m, fmt.Errorf("schedtest: %s:%d: %w", b.file, b.line, err)
+	}
+	var native func(*Scenario)
+	if b.input == nil {
+		native = b.setup.(func(*Scenario))
+	} else {
+		var invariant string
+		if m.model.invariant != nil {
+			invariant = m.model.checkSites[0]
+		}
+		native = b.input.native(invariant)
+	}
+	m.native = nativeRunner(m.model, b.cfg.replacementNames(), native, nil)
+	return m, nil
 }
 
-// Keep the typed transition and compact journal on the hot path.
+func (b frameBinding) scheduling() command.Scheduling {
+	if b.cfg.SharedMemory {
+		return command.SharedMemory
+	}
+	return command.Model
+}
+
 // Bind private replay state only for the final failure. Do not retain
 // its snapshots or share a history between concurrent searches.
-func bindManagedHistory[S comparable](b frameBinding, src *Machine[S]) {
-	if src.History == nil && b.features&implicitSteps != 0 {
-		src.History = func(events []Event) []WaitEdge {
-			m, err := b.managedMachine()
-			if err != nil {
-				panic(limitation(err.Error()))
-			}
-			return m.History(events)
-		}
+func (b *frameBinding) managedHistory(events []Event) []WaitEdge {
+	m, err := b.managed(nil)
+	if err != nil {
+		panic(limitation(err.Error()))
 	}
+	return m.History(events)
 }
 
-func bindFixedMachine[S comparable](b frameBinding, src Machine[S]) (Machine[ModelState], error) {
-	steps := command.Model
-	if b.cfg.SharedMemory {
-		steps = command.SharedMemory
-	}
-	bindManagedHistory(b, &src)
-	if b.cfg.Mode == ModelOptimized && needsManagedReductions(b, &src) {
-		m, err := b.managedMachine()
-		if err != nil {
-			return m, err
-		}
-		// Expose one consistent ID space for manual steps, callbacks,
-		// accounting and reductions. An intact search without these
-		// observations can still run entirely on typed snapshots.
-		src.editExecution().steps = steps
-		m.execution = &executionData[ModelState]{typed: src, responses: slices.Clone(m.Responses)}
-		original := m
-		m.built = &original
-		return m, nil
-	}
-	m, err := indexTypedSnapshots(src, b.cfg.Mode, steps)
+// Use managed IDs for manual steps, callbacks, accounting and reductions.
+// An intact search without these observations can still run entirely on
+// typed snapshots.
+func bindManagedReductions[S comparable](b *frameBinding, src Machine[S]) (Machine[ModelState], error) {
+	m, err := b.managed(nil)
 	if err != nil {
 		return m, err
 	}
-	var setup func(*Scenario)
-	if b.input != nil {
-		setup = b.input.native(b.plan.Invariant)
-	} else {
-		setup = b.setup.(func(*Scenario))
-	}
-	m.native = compiledNative(m, setup, b.plan, b)
+	m.execution = &executionData[ModelState]{typed: src, responses: slices.Clone(m.Responses)}
+	original := m
+	m.built = &original
 	return m, nil
 }
 
 // The fixed layout can prove symmetry for a simple group. Other groups
 // need the model's per-word access records and allocation probes. Even
 // with a fixed key, lanes need the entry proof and the indexed walk.
-func needsManagedReductions[S comparable](b frameBinding, src *Machine[S]) bool {
+func needsManagedReductions[S comparable](b *frameBinding, src *Machine[S]) bool {
 	if b.features&actorLanes != 0 {
 		return true
 	}

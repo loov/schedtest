@@ -89,6 +89,18 @@ func sortedNames(names []string) []string {
 	return slices.Compact(names)
 }
 
+// freeze detaches the remaining caller-owned data before a declaration
+// or a replay binding outlives the call. sourceConfig already copied the
+// name lists and built the overlay map. ID-only lookups need no copies
+// of the file contents.
+func (v *sourceVariant) freeze() {
+	v.config.Replace = maps.Clone(v.config.Replace)
+	v.config.Pools = maps.Clone(v.config.Pools)
+	for path, data := range v.config.Overlay {
+		v.config.Overlay[path] = bytes.Clone(data)
+	}
+}
+
 type sourceVariants []sourceVariant
 
 func declaredSources(configs []ModelConfig) (sourceVariants, error) {
@@ -101,11 +113,7 @@ func declaredSources(configs []ModelConfig) (sourceVariants, error) {
 		if v.id == "" {
 			continue
 		}
-		v.config.Replace = maps.Clone(v.config.Replace)
-		v.config.Pools = maps.Clone(v.config.Pools)
-		for path, data := range v.config.Overlay {
-			v.config.Overlay[path] = bytes.Clone(data)
-		}
+		v.freeze()
 		all = append(all, v)
 	}
 	slices.SortFunc(all, func(a, b sourceVariant) int { return strings.Compare(a.id, b.id) })
