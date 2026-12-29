@@ -1026,6 +1026,46 @@ choices](groups.md#channel-scheduling-differences). The saved
 row-buffer plan took 2,350 steps on 775 states and 1,576 runs.
 Neither comparison can establish parity with those plans.
 
+### Repeated searches after paging wide snapshots
+
+The [400 fixed samples](paged-controls.csv) at `a8a9e023` repeat the
+[matched comparisons](#repeated-searches-with-typed-mutex-groups).
+Every pair checked its step count. The ratios give the paired median
+and one-sided upper 95% bound. Both layouts met both timing targets
+on all six graphs. Full copies were fastest. For Latency the fastest
+plan was compact, giving 0.416 / 0.418 for compiled copies against
+that plan.
+
+| Workload | Reference | Copy / reference | Compact / reference |
+| --- | --- | ---: | ---: |
+| PageHits | Saved plan, same mode | 0.664 / 0.674 | 0.838 / 0.847 |
+| Latency | Saved plan, same mode | 0.013 / 0.013 | 0.441 / 0.443 |
+| Row buffer | Default model | 0.219 / 0.219 | 0.312 / 0.313 |
+| JobResult | Default model | 0.275 / 0.277 | 0.379 / 0.384 |
+| QueuedResult | Default model | 0.171 / 0.173 | 0.250 / 0.253 |
+| Stream | Default model | 0.198 / 0.203 | 0.382 / 0.387 |
+
+The [320 managed samples](managed-pages.csv) use the
+[managed procedure](#managed-searches-after-the-mutex-group-change).
+The first two columns give median times from the first series.
+Warm Transfer still missed the median target in both series.
+
+| Workload | Default µs | Guarded µs | Guarded / default | Confirmation |
+| --- | ---: | ---: | ---: | ---: |
+| Transfer | 16.56 | 16.63 | 1.003 / 1.015 | 1.009 / 1.013 |
+| SparseHeapWarm | 6.769 | 6.433 | 0.949 / 0.959 | 0.937 / 0.958 |
+| SparseHeap | 38.03 | 33.34 | 0.873 / 0.879 | 0.876 / 0.879 |
+| CompileSentinel | 18.45 | 16.94 | 0.921 / 0.933 | 0.935 / 0.950 |
+
+The guarded package grew from 289,226,249 to 290,952,681 bytes.
+It passed all 671 ordinary selections and 185 targeted checks.
+The eight variant groups passed all 107 selections. All 104 fixed
+transition and caller frame checks reported zero allocations per
+pass. Race tests covered 807 root and 781 modeltest selections with
+11 and 31 skips. Crosscheck covered 818 and 781 selections with 11
+and one skip respectively. Focused 386 checks covered collisions,
+page growth, public IDs and row-buffer replay.
+
 ### Matched channel searches
 
 The [graph tests](../../research_channel_test.go) check all 39
