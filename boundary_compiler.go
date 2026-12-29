@@ -45,6 +45,11 @@ func (c *packageCompiler) finishBlocks() error {
 
 func (c *packageCompiler) compilePackage(pkg *ssa.Package, meta gosource.Package, paths []string, sources sourceVariants, inputs overlayInputs) error {
 	roots := setupRoots(pkg)
+	if pkg != c.host && gosource.TrimmedPaths() {
+		if err := c.includeImportDir(meta, roots); err != nil {
+			return err
+		}
+	}
 	if err := c.compile(meta, pkg, nil, nil, roots); err != nil {
 		return err
 	}

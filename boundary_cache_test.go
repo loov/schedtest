@@ -308,3 +308,36 @@ func TestLiterals(t *testing.T) {
 		}
 	}
 }
+
+// A trimmed Go build can reuse a dependency compiled in another checkout.
+// A line directive outside its directory still records an absolute path.
+func TestTrimmedImportAcrossCheckouts(t *testing.T) {
+	t.Setenv("SCHEDTEST_SSA_CACHE", "off")
+	const fixtures = "internal/ssac/testdata/linepaths"
+	for range 2 {
+		dir := docModule(t)
+		if err := os.CopyFS(filepath.Join(dir, "redirect"), os.DirFS(fixtures+"/redirect")); err != nil {
+			t.Fatal(err)
+		}
+		const body = `package example
+import (
+	"testing"
+	"doccheck/redirect"
+	st "github.com/loov/schedtest"
+)
+func TestImport(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
+		if got := st.Check(t, redirect.Imported, st.Options{}); got.Runs != 5 {
+			t.Fatal(got)
+		}
+	})
+}
+`
+		if err := os.WriteFile(filepath.Join(dir, "setup_test.go"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := goTest(dir, "-trimpath", "."); err != nil {
+			t.Fatal(err, out)
+		}
+	}
+}

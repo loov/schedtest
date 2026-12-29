@@ -293,11 +293,15 @@ func (l *testLinker) write(prefix string, src ssac.Source) error {
 	n := len(l.files)
 	// A bare decimal suffix can act as a GOARCH constraint at 386.
 	name := fmt.Sprintf("zz_schedtest_machine%d_test.go", n)
+	return l.addFile(l.meta.Dir, name, src.Bind(prefix))
+}
+
+func (l *testLinker) addFile(dir, name string, data []byte) error {
 	path := filepath.Join(l.dir, name)
-	if err := os.WriteFile(path, src.Bind(prefix), 0600); err != nil {
+	if err := os.WriteFile(path, data, 0600); err != nil {
 		return err
 	}
-	l.files[filepath.Join(l.meta.Dir, name)] = path
+	l.files[filepath.Join(dir, name)] = path
 	return nil
 }
 

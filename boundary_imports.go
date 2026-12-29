@@ -1,9 +1,11 @@
 package schedtest
 
 import (
+	"fmt"
 	"go/ast"
 	"go/types"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -89,4 +91,19 @@ func (c *packageCompiler) writeImport(dep gosource.Package, sources sourceVarian
 		return err
 	}
 	return c.compilePackage(pkg, dep, paths, sources, inputs)
+}
+
+// A trimmed build normally reuses a package across checkouts. A line
+// directive outside the package keeps an absolute filename in the
+// runtime's position table. Include the directory in Go's build key
+// for that import so the position agrees with the current lookup.
+func (l *testLinker) includeImportDir(meta gosource.Package, roots []*ssa.Function) error {
+	for _, root := range roots {
+		if filepath.IsAbs(setupPosition(meta.ImportPath, root).reported.path) {
+			name := fmt.Sprintf("zz_schedtest_path%d.go", len(l.files))
+			src := fmt.Sprintf("// Source directory %q\npackage %s\n", meta.Dir, meta.Name)
+			return l.addFile(meta.Dir, name, []byte(src))
+		}
+	}
+	return nil
 }
