@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 
@@ -36,6 +37,11 @@ func stageNative(pkg gosource.Package, dir string, replace map[string]string) (e
 		src, err := pkg.Build.ReadFile(name)
 		if err != nil {
 			return err
+		}
+		// Old commands replaced plans in the default file. Running that
+		// file unchanged can test a different version of the scenario.
+		if generatedFile(src) && !helpersOnly(src) {
+			return fmt.Errorf("%s:1: saved schedgen plan may be stale; migrate to RunTest or check the plan with schedgen -check and use -overlay=false", name)
 		}
 		data[base] = src
 		fs, file := parseDirectives(name, src)

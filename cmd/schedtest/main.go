@@ -10,15 +10,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/loov/schedtest/internal/command"
-	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/gosource"
 )
 
@@ -29,7 +26,6 @@ Commands:
   profile   explore one package and print a CPU profile summary
   replay    rerun the schedule saved in a failure file
   minimize  replay a failure file and save a shorter schedule
-  explain   list declarations that prevent generated test plans
 
 Run "schedtest command -h" for the flags of a command. Arguments after
 "--" go to go test after the package, for example -timeout=1h. They can
@@ -87,11 +83,10 @@ func exitCode(err error) int {
 // config holds the flags of one command. Each command registers only the
 // flags it uses, so the others fail to parse instead of being ignored.
 type config struct {
-	filter, bench, out, cpu, native string
-	input                           string // failure file to preserve on replay
-	compiled, overlay, tests        bool
-	overlayExplicit                 bool
-	goTest                          []string
+	filter, bench, out, cpu string
+	input                   string // failure file to preserve on replay
+	overlay                 bool
+	goTest                  []string
 }
 
 // run dispatches the selected command using a package pattern or saved failure
@@ -106,7 +101,7 @@ func run(args []string) error {
 	case "-h", "-help", "--help", "help":
 		fmt.Fprint(os.Stderr, usage)
 		return &exitError{code: 0}
-	case "explore", "profile", "replay", "minimize", "explain":
+	case "explore", "profile", "replay", "minimize":
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return usageError("unknown command %q", mode)
@@ -124,8 +119,6 @@ func run(args []string) error {
 	flags.Usage = func() {
 		w := flags.Output()
 		switch mode {
-		case "explain":
-			fmt.Fprintln(w, "usage: schedtest explain [flags] [package]")
 		case "replay", "minimize":
 			fmt.Fprintf(w, "usage: schedtest %s [flags] file [-- go test flags]\n", mode)
 		default:
@@ -133,62 +126,32 @@ func run(args []string) error {
 		}
 		flags.PrintDefaults()
 	}
-	if mode == "explain" {
-		flags.StringVar(&c.native, "native", "", "explain the exported methods of this receiver type as native wrappers")
-		flags.BoolVar(&c.tests, "tests", true, "include same-package test files")
-	} else {
-		if mode == "explore" || mode == "profile" {
-			flags.StringVar(&c.filter, "run", "", "Go test name pattern")
-		}
-		out, help := "failure.json", "new file for the failure record"
-		switch mode {
-		case "replay":
-			out, help = "", "new file for the reproduced failure record"
-		case "minimize":
-			out = "minimized.json"
-		}
-		flags.StringVar(&c.out, "out", out, help)
-		if mode == "profile" {
-			flags.StringVar(&c.cpu, "cpu", "cpu.out", "new file for the CPU profile")
-		}
-		flags.BoolVar(&c.compiled, "compiled", false, "compile register operations and loops of the model in the test overlay")
-		flags.BoolVar(&c.overlay, "overlay", true, "generate test plans in a temporary build overlay")
+	if mode == "explore" || mode == "profile" {
+		flags.StringVar(&c.filter, "run", "", "Go test name pattern")
 	}
+	out, help := "failure.json", "new file for the failure record"
+	switch mode {
+	case "replay":
+		out, help = "", "new file for the reproduced failure record"
+	case "minimize":
+		out = "minimized.json"
+	}
+	flags.StringVar(&c.out, "out", out, help)
+	if mode == "profile" {
+		flags.StringVar(&c.cpu, "cpu", "cpu.out", "new file for the CPU profile")
+	}
+	flags.BoolVar(&c.overlay, "overlay", true, "insert steps at //schedtest:native calls")
 	if err := flags.Parse(rest); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return &exitError{code: 0}
 		}
 		return &exitError{code: 2}
 	}
-	flags.Visit(func(f *flag.Flag) {
-		if f.Name == "overlay" {
-			c.overlayExplicit = true
-		}
-	})
 	if flags.NArg() > 1 {
 		return usageError("schedtest %s: expected one %s, got %q", mode, operand, flags.Args())
 	}
 	target := flags.Arg(0)
 	switch mode {
-	case "explain":
-		if c.goTest != nil {
-			return usageError("schedtest explain does not run go test")
-		}
-		dir := cmp.Or(target, ".")
-		if strings.Contains(dir, "...") {
-			return usageError("schedtest explain takes one package, not the pattern %q", dir)
-		}
-		// The compiler reads a directory or file, so resolve an import path.
-		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) && !strings.HasPrefix(dir, ".") && !filepath.IsAbs(dir) {
-			pkg, err := gosource.Resolve(".", dir)
-			if err != nil {
-				return err
-			}
-			dir = pkg.Dir
-		}
-		text, err := (compiler.Options{Native: c.native, Tests: c.tests}).Explain(dir, "")
-		_, writeErr := fmt.Print(text)
-		return errors.Join(err, writeErr)
 	case "replay", "minimize":
 		if target == "" {
 			return usageError("schedtest %s: expected a failure file", mode)

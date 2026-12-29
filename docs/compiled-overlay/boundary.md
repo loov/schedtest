@@ -758,10 +758,10 @@ a file selected only by the child can force a rebuild. A new build
 replaces the previous entry only if a second check sees the same
 inputs. Concurrent processes can both build on a miss.
 
-The CLI stages generated plans in a fresh directory for each command.
+The CLI stages native wrappers in a fresh directory for each command.
 For these overlays the key uses the logical names and build IDs in
 both graphs. A replay can reuse the binary when only the staging
-directory or plans outside this package's dependencies changed.
+directory or wrappers outside this package's dependencies changed.
 The build and Go test log still use the real overlay paths.
 
 A relative edit can target a file in a dependency that declares the
@@ -880,8 +880,7 @@ Editing source still loads a separate SSA program.
 
 The [CLI](../../cmd/schedtest/run.go) follows the same selection when
 `-tags=schedtest_compiledonly` is in `GOFLAGS` or follows `--` on the
-command line. It skips schedgen and rejects explicit requests for
-register blocks or generated plans. For example, try
+command line. It still honors `//schedtest:native`. For example, try
 `schedtest explore ./examples/basic -- -tags=schedtest_compiledonly`.
 
 ## Moving tests to RunTest
@@ -901,7 +900,7 @@ generated file once all users in the package have moved.
 | `Replay` and `Plan.Replay` | These still require generated actors. Use `Test` for native exploration or [`ReplayNative`](#native-replay) for supported failures. Neither preserves a plan's step numbers. |
 | `Interpret` | Set this outside the callback for differential tests. The compiled child rejects it. |
 | `ModelReference` and `ModelCompare` | Select either with `ModelConfig.Mode`. They check state storage and rollback using the same actor code, so both can miss an error in the emitted operations. |
-| CLI `-compiled` and `-overlay` | The flags control the older register blocks and generated plans. `RunTest` builds its own child. [CLI exploration and replay](../../cmd/schedtest/boundary_test.go) cover mixed packages with the default overlay. Use `-overlay=false` to skip plan generation. |
+| CLI `-compiled` and `-overlay` | Remove `-compiled`. `RunTest` builds its own child. The CLI no longer generates plans. `-overlay=false` disables [native gates](../goroutines.md#schedule-native-calls-with-an-overlay) and permits saved plans. For old generation diagnostics use `schedgen -explain`. |
 | Saved failure files | [Re-record old or unmarked schedules](../replay.md#saved-schedule-compatibility). A model record can move between interpreted and compiled tests with the same scheduling mode. Ordinary and shared-memory choices differ. |
 
 ## Scope of the prototype

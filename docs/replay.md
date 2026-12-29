@@ -181,8 +181,8 @@ selects which test to run and can contain private values.
 Each command accepts only its own flags. Run `schedtest explore -h` to
 list them. Arguments after `--` go to `go test`, for example
 `schedtest explore ./... -- -timeout=1h`. Build flags there, such as
-`-tags`, `-race` and `-modfile`, also select the files that the generator
-and the [interpreted runner](model.md) read. The file for `-overlay`,
+`-tags`, `-race` and `-modfile`, also select the files that the compiled
+child and the [interpreted runner](model.md) read. The file for `-overlay`,
 after the `--` or in `GOFLAGS`, needs `-overlay=false` before the `--`
 and must name absolute paths.
 Set the test pattern with `-run` before the `--`, where `replay` and
@@ -199,12 +199,12 @@ replace its own. It also refuses `-c`, `-n`, `-list`, `-count=0` and
 A flag that `go test` does not know goes to the test binary, as in
 `schedtest explore ./queue -- -queue.size=4`. Put other arguments for the
 tests after `-args`. The package belongs before the `--`, since the
-generated overlay covers only that one.
+command selects packages from that argument.
 
 For a compiled-only run, use the same build tag as `go test`. The
-command leaves generation to `RunTest` and `RunBenchmark`. Explicit
-`-compiled` or `-overlay=true` requests conflict with this tag. Pass the
-tag again for replay and minimization.
+command leaves compilation to `RunTest` and `RunBenchmark` in every
+build. The tag disables the interpreter in the host too. Pass it
+again for replay and minimization.
 
 ```sh
 schedtest explore ./queue -- -tags=schedtest_compiledonly
@@ -212,17 +212,16 @@ schedtest replay failure.json -- -tags=schedtest_compiledonly
 schedtest minimize failure.json -- -tags=schedtest_compiledonly
 ```
 
-For [test scenarios](schedgen.md), the runner generates a temporary
-`schedtest_gen_test.go` through a Go build overlay. Exploration, replay,
-minimization and profiling all use the current source. The runner leaves
-checked-in files alone. It skips a package that keeps its plans in
-schedgen output under another name, and says so, unless that output is
-for another build and `schedtest_gen_test.go` exists. A skipped package
-runs its saved plans, with a warning if they are [out of
-date](schedgen.md#test-existing-methods). The [native overlay](goroutines.md#schedule-native-calls-with-an-overlay)
-also runs on test files marked `//schedtest:native`. Use `-overlay=false`
-to run the files on disk. Tests on the [interpreted runner](model.md) read
-their source through the same overlay.
+The CLI and plain `go test` both require test sources that build
+without generated constructors supplied by the command. Move checks
+inside [RunTest](compiled-overlay/boundary.md#moving-tests-to-runtest)
+and remove old generated plans. For legacy tests, [check the saved
+plan](schedgen.md#test-existing-methods) before using `-overlay=false`.
+
+The CLI still inserts [native gates](goroutines.md#schedule-native-calls-with-an-overlay)
+for files marked `//schedtest:native`, even with the compiled-only tag.
+Use `-overlay=false` to run the files as written. This skips those
+gates and the check for saved plans.
 
 The exit status is 0 when the tests pass and 1 when they fail or the
 runner cannot start them. `replay` and `minimize` exit with 1 when the

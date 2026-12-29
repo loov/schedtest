@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -37,9 +36,6 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if err != nil {
 		return err
 	}
-	if err := c.selectOverlay(env); err != nil {
-		return err
-	}
 	if err := checkRun(mode, target, c, env); err != nil {
 		return err
 	}
@@ -47,7 +43,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if jsonOutput(env, c.goTest) {
 		messages = os.Stderr // leave stdout to go test's JSON event stream
 	}
-	// The interpreter runs in the package directory. Pass GOFLAGS
+	// The test binary runs in the package directory. Pass GOFLAGS
 	// paths through buildFlags before following explicit overrides.
 	for _, name := range []string{"overlay", "modfile", "pkgdir"} {
 		if path := env[name]; path != "" {
@@ -88,32 +84,19 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		}
 		replay.Package = pkg.ImportPath
 	}
-	var files compiler.Overlay
+	var native string
 	if c.overlay {
-		files, err = compiler.BuildOverlay(build, target, overlay, c.compiled)
+		native, err = compiler.NativeOverlay(build, target, overlay)
 		if ctx.Err() != nil {
 			return errInterrupted
 		}
 		if err != nil {
 			return err
 		}
-		for _, path := range slices.Sorted(maps.Keys(files.Skipped)) {
-			fmt.Fprintf(os.Stderr, "schedtest: no plans generated for %s, which has its schedgen output in %s\n", path, files.Skipped[path])
-		}
-		for _, path := range slices.Sorted(maps.Keys(files.Outdated)) {
-			if err := files.Outdated[path]; err != nil {
-				fmt.Fprintf(os.Stderr, "schedtest: cannot compare the plans in %s with their source: %v\n", path, err)
-			} else {
-				fmt.Fprintf(os.Stderr, "schedtest: the generated code in %s is out of date and this run uses it; regenerate the file with schedgen\n", path)
-			}
-		}
-		if c.compiled {
-			fmt.Fprintf(os.Stderr, "schedtest: compiled %d register blocks\n", files.Blocks)
-		}
 	}
 	req := command.Request{
 		Reports: reports, Minimize: mode == "minimize", Legacy: replay != nil && replay.Version == 0,
-		Overlay: files.Source, Flags: build.Flags, Linker: linker,
+		Overlay: native, Flags: build.Flags, Linker: linker,
 	}
 	// The marker is a -run flag too, so that go test ignores the pattern in
 	// GOFLAGS. Pass it on when this command has none.
@@ -127,8 +110,8 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		// go test truncates an existing file. Give it a private path.
 		argv = append(argv, "-cpuprofile", profile, "-o", binary)
 	}
-	if files.Tests != "" {
-		argv = append(argv, "-overlay="+files.Tests)
+	if native != "" {
+		argv = append(argv, "-overlay="+native)
 	}
 	// A flag that go test does not know ends the list of packages, and an
 	// argument for the tests ends the flags.
@@ -186,9 +169,6 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 func checkRun(mode, target string, c config, env map[string]string) error {
 	if strings.HasPrefix(target, "-") {
 		return usageError("invalid package %q", target)
-	}
-	if c.compiled && !c.overlay {
-		return usageError("-compiled requires -overlay")
 	}
 	if err := checkFlags(mode, c, env); err != nil {
 		return err

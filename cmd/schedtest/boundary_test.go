@@ -15,11 +15,13 @@ import (
 // selects a single package and can reuse its compiled binary.
 func TestCompiledBoundaryOverlay(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "schedtest.exe")
-	if out, err := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-o", bin, ".").CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-tags=tool", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
 	module(t, "mixed", map[string]string{
+		// The installed command's own tags must not select test sources.
+		"tool_test.go": "//go:build tool\n\npackage mixed\n//schedtest:native unexpected\n",
 		"mixed_test.go": `package mixed
 
 import (

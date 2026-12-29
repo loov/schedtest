@@ -250,35 +250,25 @@ choice of the other.
 
 ## Speed and memory
 
-Try `-compiled` when actors do a lot of arithmetic or slice indexing
-between scheduling points. Compare the total time for the same search
-with and without the flag, including the time to build the test overlay.
-In the package from [your first test](first-test.md), time the
-interpreted counter both ways. The compiled example in the repository
-uses `RunTest`, which builds its own child regardless of this flag.
+[RunTest](compiled-overlay/boundary.md) builds a child test binary
+on first use. Measure both the build and the cost of running an
+unchanged test again. In the package from [your first test](first-test.md),
+give both runs a fresh directory for the compiled binary cache.
+Use `-out=` so the expected failure leaves no report to overwrite.
 
 ```sh
 go install github.com/loov/schedtest/cmd/schedtest
-time schedtest explore -run '^TestCounter$' .
-time schedtest explore -compiled -run '^TestCounter$' .
+export SCHEDTEST_SSA_CACHE="$(mktemp -d)"
+time schedtest explore -out= -run '^TestCounter$' .
+time schedtest explore -out= -run '^TestCounter$' .
 ```
 
-The overlay compiles loads, stores, slice indexing, integer arithmetic
-and comparisons. In a function with branches it also compiles the
-branches and loops between them, so a loop over a slice runs as Go code
-until it reaches a call or a scheduling point. Inside a loop, reads
-from the same 16-word heap page skip the snapshot memory, unless a
-reduction probe, access tracking or history watches them. In one
-measurement, a search whose steps read and wrote a slice in nested
-loops ran 3.5 times faster than interpreted. The overlay leaves the package
-files alone. Calls and scheduling still use the interpreter. Short
-searches can spend more time building the overlay than they save
-during the search. Check `m.CompiledBlocks` to see how many blocks and
-regions a machine linked.
+The first command can still reuse the Go build cache. For search time
+alone, use [RunBenchmark](compiled-overlay/boundary.md) and build the
+machine before starting the timer. The CLI flag `-compiled` for the
+old register blocks has been removed.
 
-Use `schedtest.ModelConfig{Interpret: true}` to bypass both compiled
-blocks and cached actor transitions, either to compare speed or when you
-suspect either. In an indexed symmetry search, workers serialize access
+In an indexed symmetry search, workers serialize access
 to interned program data, so adding workers can slow it down. Pass a
 callback in `Options.Storage` to see the bytes retained by interned
 data, the visited index and cached transitions separately.

@@ -43,22 +43,16 @@ The compiler follows calls into supported helpers. It reports unsupported
 operations at their source locations. See the
 [saved plan test](../internal/ssac/testdata/baseline/rowbuffer_checks.txt) for checks on the contents of the ring.
 
-Run the test from the package directory without saving generated code.
+For new tests use [RunTest](compiled-overlay/boundary.md). To run a
+legacy test that calls a generated constructor, run `go generate`
+and keep `schedtest_gen_test.go` alongside the test. The helpers are
+private to the package. Regenerate after changing a method or scenario.
 
-```sh
-go run github.com/loov/schedtest/cmd/schedtest explore -run '^TestTransfer$' .
-```
-
-For plain `go test` and editor support, run `go generate` and keep
-`schedtest_gen_test.go` alongside the test. Regenerate after changing a
-method or scenario. The helpers are private to the test package.
-
-A saved plan does not notice that its source has changed. Until you
-regenerate it, `go test` searches the code as it was, and can pass while
-the current method has a bug. `schedtest explore` generates a new plan on
-each run, unless you keep the plans under another name with `-out`. Then it
-runs the saved plans and prints a warning if they are out of date. It
-prints the same warning for encoders and native wrappers.
+A saved plan can pass while the current method has a bug. The CLI
+no longer generates plans or compares them with the current source.
+By default it rejects saved plans. After checking the file, use
+`schedtest explore -overlay=false` to run it as written. That flag
+also disables [native gates](goroutines.md#schedule-native-calls-with-an-overlay).
 
 For `go test` in CI, first compare the file with the source. Run this in
 the package directory, with the `-out` of your `go:generate` line if it
@@ -102,8 +96,7 @@ does, the output builds only for architectures with that size.
 
 Use `-explain` to check support without writing files. It excludes the
 same output file, so a stale `schedtest_gen_test.go` does not affect the
-report. `schedtest explain .` prints the same report, and
-`schedtest explain -native Queue .` checks the methods a [native
+report. Use `schedgen -explain -native Queue` to check the methods a [native
 wrapper](#wrap-a-native-method) would cover.
 
 ## Compile a scenario

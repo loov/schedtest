@@ -155,7 +155,7 @@ type refusal struct {
 }
 
 var refusals = []refusal{
-	{"overlay", func(_ string, c config, _ string) bool { return c.overlay }, "would replace the generated overlay; add -overlay=false before --"},
+	{"overlay", func(_ string, c config, _ string) bool { return c.overlay }, "would replace the native overlay; add -overlay=false before --"},
 	{"run", func(_ string, c config, _ string) bool { return c.filter != "" }, "would replace the pattern of this command"},
 	{"bench", func(mode string, _ config, _ string) bool { return replays(mode) }, "would replace the benchmark pattern of this command"},
 	{"skip", func(mode string, _ config, value string) bool { return replays(mode) && value != "" }, "could skip the test of the failure file"},
@@ -314,28 +314,4 @@ func buildFlags(args []string) []string {
 		flags = append(flags, "-"+f.name+"="+f.value)
 	}
 	return flags
-}
-
-// A compiled-only host uses the same RunTest and RunBenchmark builds as
-// plain go test. Generating a schedgen overlay could supply constructors
-// that do not exist in the source package and hide unmigrated tests.
-func (c *config) selectOverlay(env map[string]string) error {
-	tags := env["tags"]
-	given, _ := parseTestFlags(c.goTest)
-	for _, f := range given {
-		if f.name == "tags" {
-			tags = f.value
-		}
-	}
-	for _, tag := range strings.FieldsFunc(tags, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
-		if tag != "schedtest_compiledonly" {
-			continue
-		}
-		if c.compiled || c.overlay && c.overlayExplicit {
-			return usageError("-tags=schedtest_compiledonly conflicts with -compiled and -overlay=true")
-		}
-		c.overlay = false
-		break
-	}
-	return nil
 }

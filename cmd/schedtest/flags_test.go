@@ -134,31 +134,3 @@ func TestFuzzWorker(t *testing.T) {
 		}
 	}
 }
-
-func TestCompiledOnlyOverlay(t *testing.T) {
-	const tag = "schedtest_compiledonly"
-	for _, tc := range []struct {
-		env  string
-		args []string
-		want bool
-	}{
-		{"", nil, true},
-		{tag, nil, false},
-		{"other", []string{"-tags", "more," + tag}, false},
-		{tag, []string{"-tags="}, true},
-		{tag, []string{"-tags=other", "-args", "-tags=" + tag}, true},
-		{"", []string{"-tags=" + tag, "--tags=other"}, true},
-		{"", []string{"-tags=" + tag + "extra"}, true},
-		{"", []string{"-run", "-tags=" + tag}, true},
-	} {
-		c := config{overlay: true, goTest: tc.args}
-		if err := c.selectOverlay(map[string]string{"tags": tc.env}); err != nil || c.overlay != tc.want {
-			t.Errorf("tags %q args %q: overlay %v error %v", tc.env, tc.args, c.overlay, err)
-		}
-	}
-	for _, c := range []config{{overlay: true, overlayExplicit: true}, {compiled: true, overlay: true}} {
-		if err := c.selectOverlay(map[string]string{"tags": tag}); exitCode(err) != 2 {
-			t.Errorf("%+v: %v", c, err)
-		}
-	}
-}

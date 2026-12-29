@@ -86,7 +86,8 @@ and emits Go from [lowered SSA instructions](../model_fast.go).
   Some have register instructions, so an exit can cost much less than
   a trip through the general SSA evaluator.
 
-Reproduce the starting point from the repository root.
+Reproduce the starting point from the repository root at `a7bcd584`.
+The current CLI delegates compilation to `RunTest` and has no `-compiled` flag.
 
 ```sh
 go run ./cmd/schedtest explore -compiled -run '^TestGenerated$' ./examples/race
