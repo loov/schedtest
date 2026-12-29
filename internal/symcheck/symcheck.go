@@ -1,7 +1,8 @@
 // Package symcheck holds the settings of the symmetry test that the tests and
-// benchmarks of this module change. A search reads them when it starts. They
-// are not options, because without the test a wrong reduction can hide a
-// failure.
+// benchmarks of this module change. Searches read them throughout
+// exploration and verification. Set them before starting any searches
+// and wait for every concurrent search to return before changing them.
+// Disabling the test can hide a failure, so these settings stay internal.
 package symcheck
 
 // States is the number of states up to which a search with Symmetry tests every
