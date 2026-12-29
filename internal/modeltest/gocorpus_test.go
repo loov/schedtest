@@ -10,11 +10,14 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -139,6 +142,8 @@ func goCorpusModule(t *testing.T) (dir string, write func(string, []byte)) {
 
 type corpusTest struct{ pkg, name string }
 
+type corpusRow struct{ Package, Declaration, Outcome, Diagnostic string }
+
 // Native Go runs before the driver is installed. Keep the identity of
 // each native test through the compiled build, even when two packages
 // use the same test name.
@@ -157,21 +162,61 @@ func compareGoCorpus(t *testing.T, dir, pattern string, native map[corpusTest]st
 	if os.Getenv("SCHEDTEST_CORPUS_REPORT") == "" {
 		return
 	}
-	type row struct{ Package, Declaration, Outcome, Diagnostic string }
-	var rows []row
+	var rows []corpusRow
 	for test, outcome := range compiled {
 		var diagnostic string
 		if outcome == "skip" {
 			outcome, diagnostic = corpusSkip(t, dir, test)
 		}
-		rows = append(rows, row{test.pkg, test.name, outcome, diagnostic})
+		rows = append(rows, corpusRow{test.pkg, test.name, outcome, diagnostic})
 	}
-	data, err := json.Marshal(rows)
+	if err := reports.save(os.Getenv("SCHEDTEST_CORPUS_REPORT"), t.Name(), rows); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The corpus suites run in parallel and share one report path. Replace
+// the rows of a repeated suite without losing rows from the other suites.
+type corpusReports struct {
+	mu     sync.Mutex
+	suites map[string][]corpusRow
+}
+
+var reports corpusReports
+
+func (r *corpusReports) save(path, suite string, rows []corpusRow) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.suites == nil {
+		r.suites = make(map[string][]corpusRow)
+	}
+	r.suites[suite] = rows
+	var all []corpusRow
+	for _, name := range slices.Sorted(maps.Keys(r.suites)) {
+		all = append(all, r.suites[name]...)
+	}
+	data, err := json.Marshal(all)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0600)
+}
+
+func TestCorpusReports(t *testing.T) {
+	var r corpusReports
+	path := filepath.Join(t.TempDir(), "results.json")
+	for _, suite := range []string{"stdlib", "go", "stdlib"} {
+		if err := r.save(path, suite, []corpusRow{{Package: suite}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(os.Getenv("SCHEDTEST_CORPUS_REPORT"), data, 0600); err != nil {
-		t.Fatal(err)
+	var rows []corpusRow
+	if err := json.Unmarshal(data, &rows); err != nil || len(rows) != 2 || rows[0].Package != "go" || rows[1].Package != "stdlib" {
+		t.Fatalf("combined report %s: %v", data, err)
 	}
 }
 
