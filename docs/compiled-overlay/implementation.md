@@ -303,6 +303,11 @@ describe the intended scope of each change.
    [ViewCallbacks](../../research_view_closure_test.go) and
    [LocalClosures](../../research_local_closure_test.go) combine growth,
    relocation, closure aliases and replay under the guarded boundary.
+   The [guarded comparison](../../internal/ssac/testdata/structcase/view_closure_test.go)
+   walks fixed and managed storage together over all 280 schedules.
+   It checks offers and merges in both directions for the initial
+   snapshot and 60 reached states. Each layout restores the choice
+   after the two helpers pause, with either writer going first.
    A [buffered message](../../internal/ssac/testdata/boundary/queue_test.go)
    keeps the pointer, closure and slice alive after the sender returns.
    Both memory settings and all three snapshot modes reproduce the
