@@ -15,8 +15,8 @@ func TestStudyTransitionAllocs(t *testing.T) {
 	}
 	check := func(dir, setup string, steps int) {
 		t.Run(setup, func(t *testing.T) {
-			fn := studyPackage(t, dir).Func(setup)
-			code, err := studyFixed(fn)
+			fn := loadTestPackage(t, dir).Func(setup)
+			code, err := compileFixedSetup(fn)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -62,7 +62,7 @@ func TestStudyFrameAllocs(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_ALLOCS") == "" {
 		t.Skip("set SCHEDTEST_STUDY_ALLOCS to compare caller frames")
 	}
-	pkg := studyPackage(t, "internal/ssac/testdata/structcase")
+	pkg := loadTestPackage(t, "internal/ssac/testdata/structcase")
 	for _, tc := range []struct {
 		name, helper string
 		steps        int
@@ -111,7 +111,7 @@ func TestStudyFrameAllocs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			t.Run("inline", func(t *testing.T) {
-				src, err := studyFixed(fn)
+				src, err := compileFixedSetup(fn)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -139,13 +139,13 @@ func checkStudyAllocs(t *testing.T, dir string, code []byte, params, steps int) 
 	}
 	code = fmt.Appendf(code, "const stepsSSA=%d\n", steps)
 	tmp := filepath.Join(t.TempDir(), "transitions.go")
-	studyWrite(t, tmp, append([]byte("package "+pkg+"\n"), body...))
+	writeTestFile(t, tmp, append([]byte("package "+pkg+"\n"), body...))
 	dest, err := filepath.Abs(filepath.Join(dir, "transitions_ssa_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	over := map[string]string{dest: tmp}
 
-	bin := studyBuild(t, dir, code, over)
-	t.Log(studyRun(t, dir, bin, "-test.run=^TestTransitions$", "-test.v"))
+	bin := buildMachineTest(t, dir, code, over)
+	t.Log(runTestCommand(t, dir, bin, "-test.run=^TestTransitions$", "-test.v"))
 }

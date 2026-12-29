@@ -45,7 +45,7 @@ func comparisonMachine() Machine[comparisonState] {
 	}
 }
 
-// Supply an independent full copy of each prefix, just as compiledView
+// Supply an independent full copy of each prefix, just as indexTypedSnapshots
 // does in the child. Resuming the same step twice must check it twice.
 func comparisonView(src Machine[comparisonState]) (Machine[ModelState], error) {
 	states := []comparisonState{src.Initial}

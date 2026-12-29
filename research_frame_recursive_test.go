@@ -22,7 +22,7 @@ func TestStudyRecursiveFrames(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := "internal/ssac/testdata/" + tc.pkg
-			pkg := studyPackage(t, dir)
+			pkg := loadTestPackage(t, dir)
 			fn := pkg.Func(tc.name)
 			code := frameCode(t, fn, pkg.Func(tc.helper))
 			if tc.name == "DeepSum" || tc.name == "Recursion" {
@@ -42,7 +42,7 @@ func TestStudyRecursiveFrames(t *testing.T) {
 			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 		})
 	}
-	pkg := studyPackage(t, "internal/ssac/testdata/structcase")
+	pkg := loadTestPackage(t, "internal/ssac/testdata/structcase")
 	for _, tc := range []struct{ name, helper string }{
 		{"BadDepth", "descend"}, {"TooDeep", "descend"},
 		{"Mutual", "indirect"}, {"Increasing", "wrong"},

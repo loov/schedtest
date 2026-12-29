@@ -52,7 +52,7 @@ func runCompiledTests(variants []TestVariant) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	bin, err := compiledTestBinary(ctx, dir, variants)
+	bin, err := packageTestBinary(ctx, dir, variants)
 	if err != nil {
 		return fmt.Errorf("schedtest: building compiled tests: %v", err)
 	}
@@ -69,7 +69,7 @@ func runCompiledTests(variants []TestVariant) error {
 	})
 }
 
-func compiledTestBinary(ctx context.Context, dir string, variants []TestVariant) (string, error) {
+func packageTestBinary(ctx context.Context, dir string, variants []TestVariant) (string, error) {
 	configs := make([]ModelConfig, len(variants))
 	owners := map[string][]variantOwner{}
 	for i, v := range variants {
@@ -98,5 +98,5 @@ func compiledTestBinary(ctx context.Context, dir string, variants []TestVariant)
 		slices.SortFunc(sites, func(x, y variantOwner) int { return cmp.Or(cmp.Compare(x.file, y.file), cmp.Compare(x.line, y.line)) })
 		sources[i].owners = slices.Compact(sites)
 	}
-	return packageBinary(ctx, dir, sources, func(...any) {})
+	return loadOrBuildChild(ctx, dir, sources, func(...any) {})
 }

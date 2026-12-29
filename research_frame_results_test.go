@@ -4,7 +4,7 @@ import "testing"
 
 func TestStudyFrameResults(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name, helper             string
 		states, steps, runs, all int

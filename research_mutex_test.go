@@ -8,12 +8,12 @@ import (
 
 func TestFixedMutexSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/mutex"
-	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestMutexShared$", ".") })
+	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestMutexShared$", ".") })
 	t.Run("Entry", func(t *testing.T) {
-		guardBoundary(t, map[string]string{})
-		studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestCompiledEntry$", ".")
+		setTestOverlay(t, map[string]string{})
+		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCompiledEntry$", ".")
 	})
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("Try", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Try"), 3, 3, 1, 1) })
 	t.Run("Counter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Counter"), 53, 99, 47, 168) })
 	t.Run("MethodCounter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("MethodCounter"), 53, 99, 47, 168) })
@@ -24,7 +24,7 @@ func TestFixedMutexSSA(t *testing.T) {
 	t.Run("Slots", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Slots"), 17, 33, 17, 30) })
 	t.Run("Cycle", func(t *testing.T) {
 		fn := pkg.Func("Cycle")
-		code, err := studyFixed(fn)
+		code, err := compileFixedSetup(fn)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -32,7 +32,7 @@ func TestFixedMutexSSA(t *testing.T) {
 	})
 	for _, name := range []string{"Conditional", "Foreign", "Double", "Lookalike", "TwiceDeferred", "OtherDefer"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -42,7 +42,7 @@ func TestFixedMutexSSA(t *testing.T) {
 const mutexDir = "internal/ssac/testdata/mutex"
 
 func TestFixedMutexPlanSSA(t *testing.T) {
-	pkg := studyPackage(t, mutexDir)
+	pkg := loadTestPackage(t, mutexDir)
 	for _, tc := range []struct {
 		name          string
 		reset         bool
@@ -54,7 +54,7 @@ func TestFixedMutexPlanSSA(t *testing.T) {
 		{"Reset", true, 59, 139},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, err := studyFixed(pkg.Func(tc.name))
+			code, err := compileFixedSetup(pkg.Func(tc.name))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -69,7 +69,7 @@ func TestFixedMutexPlanSSA(t *testing.T) {
 }
 
 func TestFixedConditionSSA(t *testing.T) {
-	pkg := studyPackage(t, mutexDir)
+	pkg := loadTestPackage(t, mutexDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -99,7 +99,7 @@ func TestFixedConditionSSA(t *testing.T) {
 	}
 	for _, name := range []string{"LostLock", "MixedGap", "LoopCondAlias", "DoubleUnlock", "UnlockedWait", "ConditionalWait", "RebindCond", "CondAlias", "DifferentLock", "WaitWriterWithReadLock", "WaitReaderWithWriteLock", "ReplaceSignal", "ChangeLocker", "UnboundField", "ReboundField", "AssignFieldInActor", "FieldWrongMutex"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -108,7 +108,7 @@ func TestFixedConditionSSA(t *testing.T) {
 
 func TestFixedConditionModelSSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -128,7 +128,7 @@ func TestFixedConditionModelSSA(t *testing.T) {
 // channel rendezvous initiated by either side after Broadcast.
 func TestFixedConditionReplaySSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name, blocked string
 		awake         []string
@@ -146,7 +146,7 @@ func TestFixedConditionReplaySSA(t *testing.T) {
 }
 
 func TestStudySharedConditions(t *testing.T) {
-	pkg := studyPackage(t, mutexDir)
+	pkg := loadTestPackage(t, mutexDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -173,7 +173,7 @@ func TestStudySharedConditions(t *testing.T) {
 	}
 	for _, name := range []string{"ReplaceSignal", "ChangeLocker", "AssignFieldInActor", "RebindCond", "WaitWriterWithReadLock", "WaitReaderWithWriteLock"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := sharedBoundaryMachine(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
+			if _, err := compileSharedMachine(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -181,7 +181,7 @@ func TestStudySharedConditions(t *testing.T) {
 }
 
 func TestFixedLockGroups(t *testing.T) {
-	pkg := studyPackage(t, mutexDir)
+	pkg := loadTestPackage(t, mutexDir)
 	for _, tc := range []struct {
 		name   string
 		groups int

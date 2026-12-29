@@ -4,7 +4,7 @@ import "testing"
 
 func TestStudyDeferredReceive(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"DeferredReceive", "DeferredReceivePanic"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)

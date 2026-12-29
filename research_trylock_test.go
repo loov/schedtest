@@ -7,14 +7,14 @@ import (
 
 func TestFixedTryLockSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/trylock"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	// A successful attempt can signal before the other actor locks.
 	// Only the interpreter retains Cond's copy checker after a signal
 	// with no waiters. The condition cannot be copied here.
 	t.Run("WaitReady", func(t *testing.T) {
 		checkFixedGraphMerges(t, dir, pkg.Func("WaitReady"), 85, 157, 73, 504, 2)
 	})
-	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -36,7 +36,7 @@ func TestFixedTryLockSSA(t *testing.T) {
 	}
 	for _, name := range []string{"Unchecked", "FailureBranch", "DeferredFailure", "WrongMode", "WrongReceiver", "AfterJoin", "Duplicate", "Loop", "Stale", "Consumed", "Transfer", "ReaderCondition", "Symmetric"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -45,7 +45,7 @@ func TestFixedTryLockSSA(t *testing.T) {
 
 func TestFixedTryLockReplaySSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	// In "load then Unlock", TryLock can fail after the holder
 	// reads stopped but before the holder releases the lock.
 	fn := pkg.Func("TestLitmus").AnonFuncs[13]
@@ -54,7 +54,7 @@ func TestFixedTryLockReplaySSA(t *testing.T) {
 
 func TestStudySharedTryLock(t *testing.T) {
 	const dir = "internal/ssac/testdata/trylock"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("WaitReady", func(t *testing.T) {
 		checkSharedGraphMerges(t, dir, pkg.Func("WaitReady"), 146, 266, 121, 1441, 4)
 	})
@@ -79,7 +79,7 @@ func TestStudySharedTryLock(t *testing.T) {
 	}
 	for _, name := range []string{"Unchecked", "Stale", "DeferredFailure", "WrongMode", "ReaderCondition"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := sharedBoundaryMachine(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileSharedMachine(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -88,8 +88,8 @@ func TestStudySharedTryLock(t *testing.T) {
 
 func TestStudyTryLockHistory(t *testing.T) {
 	const dir = "internal/ssac/testdata/trylock"
-	pkg := studyPackage(t, dir)
-	code, err := sharedBoundaryMachine(pkg.Func("TryShared"))
+	pkg := loadTestPackage(t, dir)
+	code, err := compileSharedMachine(pkg.Func("TryShared"))
 	if err != nil {
 		t.Fatal(err)
 	}

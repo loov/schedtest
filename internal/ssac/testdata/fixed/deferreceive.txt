@@ -12,7 +12,7 @@ func TestCompiled(t *testing.T) {
 	m := machineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		_, err := m.Explore(opts)
-		if _, ok := errors.AsType[st.StudyPanic](err); !ok {
+		if _, ok := errors.AsType[st.SSAPanic](err); !ok {
 			t.Fatal("missed panic after receive", opts, err)
 		}
 	}

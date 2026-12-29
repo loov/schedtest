@@ -6,11 +6,11 @@ import (
 )
 
 func TestFixedLanePeerSSA(t *testing.T) {
-	pkg := studyPackage(t, laneDir)
-	t.Run("Boundary", func(t *testing.T) { studyRun(t, laneDir, "go", "test", "-count=1", "-run", "Peers$", ".") })
+	pkg := loadTestPackage(t, laneDir)
+	t.Run("Boundary", func(t *testing.T) { runTestCommand(t, laneDir, "go", "test", "-count=1", "-run", "Peers$", ".") })
 	for _, name := range []string{"PeerLeakWrite", "PeerAddress", "PeerLeak", "PeerFour"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "peer.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "peer.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -37,7 +37,7 @@ func TestFixedLanePeerSSA(t *testing.T) {
 			checkFixedLanePartitions(t, laneDir, pkg.Func(tc.name), tc.states, tc.steps, tc.reduced, tc.edges)
 		})
 	}
-	modelPkg := studyPackage(t, model)
+	modelPkg := loadTestPackage(t, model)
 	for i, name := range []string{"Pointer", "Index"} {
 		t.Run(name, func(t *testing.T) {
 			checkFixedLanePartitions(t, model, modelPkg.Func("TestLaneOther").AnonFuncs[i], 8, 12, 6, 8)

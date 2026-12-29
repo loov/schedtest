@@ -7,7 +7,7 @@ import (
 
 func TestFixedPanicCasesSSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("TestNativeAliasPanic", func(t *testing.T) {
 		fn := pkg.Func("TestNativeAliasPanic").AnonFuncs[0]
 		compareFixedStudy(t, dir, "aliaspanic", fixedWithModel(t, fn), fn)
@@ -19,7 +19,7 @@ func TestFixedPanicCasesSSA(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name).AnonFuncs[0]
-			code, err := studyFixed(fn)
+			code, err := compileFixedSetup(fn)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -31,5 +31,5 @@ func TestFixedPanicCasesSSA(t *testing.T) {
 }
 
 func TestFixedPanicBoundarySSA(t *testing.T) {
-	studyRun(t, "internal/ssac/testdata/selectcase", "go", "test", "-count=1", "-run", "^TestPanicHelpers$", ".")
+	runTestCommand(t, "internal/ssac/testdata/selectcase", "go", "test", "-count=1", "-run", "^TestPanicHelpers$", ".")
 }

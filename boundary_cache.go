@@ -18,7 +18,7 @@ type boundaryCache struct {
 	key  [32]byte
 }
 
-func lookupBoundary(ctx context.Context, sources sourceVariants) boundaryCache {
+func lookupBuildCache(ctx context.Context, sources sourceVariants) boundaryCache {
 	dir := os.Getenv("SCHEDTEST_SSA_CACHE")
 	switch dir {
 	case "off":

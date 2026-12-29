@@ -4,7 +4,7 @@ import "testing"
 
 func TestStudySilentRoot(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("SilentRoot")
 	code := frameCode(t, fn, pkg.Func("silentRoot"))
 	checkFixedStudy(t, dir, "silentroot", code)

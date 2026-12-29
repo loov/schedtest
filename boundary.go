@@ -98,7 +98,7 @@ func runBoundary(t testing.TB, kind string, sources sourceVariants, flags []stri
 		t.Fatal("schedtest: child has no compiled runner")
 	}
 	dir := t.TempDir()
-	binary, err := boundaryBinary(t, dir, sources)
+	binary, err := testBinaryForSources(t, dir, sources)
 	if err != nil {
 		t.Fatal("schedtest: compiling test package:", err)
 	}
@@ -193,7 +193,7 @@ func (m Machine[S]) withExchange(first, count int) searchMethods {
 // history only while the original callbacks and initial state match.
 func (m Machine[S]) replayHistory() func([]Event) []WaitEdge {
 	if m.History == nil {
-		if direct := m.compiledSource(); direct != nil {
+		if direct := m.unmodifiedTypedMachine(); direct != nil {
 			return direct.replayHistory()
 		}
 	}
@@ -215,18 +215,18 @@ type compiledPackage struct {
 	err  error
 }
 
-func boundaryBinary(t testing.TB, dir string, sources sourceVariants) (string, error) {
+func testBinaryForSources(t testing.TB, dir string, sources sourceVariants) (string, error) {
 	t.Helper()
-	return packageBinary(t.Context(), dir, sources, t.Log)
+	return loadOrBuildChild(t.Context(), dir, sources, t.Log)
 }
 
-func packageBinary(ctx context.Context, dir string, sources sourceVariants, log func(...any)) (string, error) {
+func loadOrBuildChild(ctx context.Context, dir string, sources sourceVariants, log func(...any)) (string, error) {
 	bin := filepath.Join(dir, "compiled.test")
 	built := false
 	entry, _ := compiledPackages.LoadOrStore(sources.key(), new(compiledPackage))
 	pkg := entry.(*compiledPackage)
 	pkg.Do(func() {
-		cache := lookupBoundary(ctx, sources)
+		cache := lookupBuildCache(ctx, sources)
 		if code := cache.read(); code != nil {
 			log("schedtest: reusing compiled tests")
 			pkg.code = code
@@ -234,9 +234,9 @@ func packageBinary(ctx context.Context, dir string, sources sourceVariants, log 
 		}
 		log("schedtest: building compiled tests")
 		built = true
-		pkg.code, pkg.err = buildBoundary(ctx, dir, sources)
+		pkg.code, pkg.err = buildChild(ctx, dir, sources)
 		// Avoid caching a build if its inputs changed during compilation.
-		if pkg.err == nil && cache.path != "" && lookupBoundary(ctx, sources) == cache {
+		if pkg.err == nil && cache.path != "" && lookupBuildCache(ctx, sources) == cache {
 			cache.write(pkg.code)
 		}
 	})

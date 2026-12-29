@@ -11,7 +11,7 @@ import (
 
 func TestStudyGuardedTree(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("GuardedTree")
 	// Depths zero, one and two visit one, three and seven calls.
 	checkFixedGraph(t, dir, fn, 13, 15, 3, 3)
@@ -130,7 +130,7 @@ func %s(s *st.Scenario) {
 			want  string
 		}{{"inline", nil, tc.inline}, {"explicit", helper, tc.explicit}} {
 			t.Run(tc.name+"/"+mode.name, func(t *testing.T) {
-				_, err := boundaryMachine(fn, mode.frame, nil)
+				_, err := compileFixedMachine(fn, mode.frame, nil)
 				if mode.want == "" {
 					if err != nil {
 						t.Fatal(err)
@@ -145,7 +145,7 @@ func %s(s *st.Scenario) {
 
 func TestStudyReturnGuard(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("ReturnGuard")
 	checkFixedGraph(t, dir, fn, 3, 3, 1, 1)
 	code := frameCode(t, fn, pkg.Func("depthFlag"))

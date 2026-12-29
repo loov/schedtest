@@ -8,8 +8,8 @@ import (
 
 func TestFixedAtomicSSA(t *testing.T) {
 	const dir = atomicDir
-	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
-	pkg := studyPackage(t, dir)
+	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -25,12 +25,12 @@ func TestFixedAtomicSSA(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all) })
 	}
 	t.Run("ConditionalPhi", func(t *testing.T) {
-		if _, err := studyFixed(pkg.Func("ConditionalPhi")); err == nil || !strings.Contains(err.Error(), "conditional.go:") {
+		if _, err := compileFixedSetup(pkg.Func("ConditionalPhi")); err == nil || !strings.Contains(err.Error(), "conditional.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
 	t.Run("Panic", func(t *testing.T) {
-		code, err := boundaryCode(pkg.Func("Panic"))
+		code, err := compileFixedSetup(pkg.Func("Panic"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -38,7 +38,7 @@ func TestFixedAtomicSSA(t *testing.T) {
 	})
 	for _, name := range []string{"LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -47,7 +47,7 @@ func TestFixedAtomicSSA(t *testing.T) {
 
 func TestFixedAtomicModelSSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("TestAtomic", func(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("TestAtomic").AnonFuncs[0], 28, 44, 17, 45)
 	})
@@ -66,7 +66,7 @@ func TestFixedAtomicModelSSA(t *testing.T) {
 
 func TestFixedMutationSSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name     string
 		deadlock bool
@@ -80,7 +80,7 @@ func TestFixedMutationSSA(t *testing.T) {
 		name := tc.name
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
-			code, err := boundaryCode(fn)
+			code, err := compileFixedSetup(fn)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,8 +93,8 @@ func TestFixedMutationSSA(t *testing.T) {
 const atomicDir = "internal/ssac/testdata/atomics"
 
 func TestFixedAtomicPlanSSA(t *testing.T) {
-	pkg := studyPackage(t, atomicDir)
-	code, err := studyFixed(pkg.Func("Compete"))
+	pkg := loadTestPackage(t, atomicDir)
+	code, err := compileFixedSetup(pkg.Func("Compete"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,7 +4,7 @@ import "testing"
 
 func TestStudyCallbackPanic(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("CallbackPanic")
 	t.Run("inline", func(t *testing.T) {
 		checkFaultArms(t, dir, fn, 1, "s.W0")
@@ -20,7 +20,7 @@ func TestStudyCallbackPanic(t *testing.T) {
 // A later lock by the actor requires the first callback's unlock.
 func TestStudyRecoverCallback(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("TestRecover").AnonFuncs[0]
 	t.Run("inline", func(t *testing.T) {
 		checkFixedGraph(t, dir, fn, 4, 4, 1, 1)

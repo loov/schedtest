@@ -16,7 +16,7 @@ func TestCompiled(t *testing.T) {
 		}
 		_, err = m.Explore(st.Options{Schedule: "0,0,1,2,2"})
 		var f *st.Failure
-		var p st.StudyPanic
+		var p st.SSAPanic
 		if !errors.As(err, &f) || !errors.As(f.Cause, &p) || len(f.Path) != 5 {
 			t.Fatal(n, err)
 		}

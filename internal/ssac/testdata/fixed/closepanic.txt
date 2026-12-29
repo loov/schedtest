@@ -15,7 +15,7 @@ func unwound[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.F
 	if !ok || len(f.Path) != 3 {
 		t.Fatal(opts, err)
 	}
-	if _, ok := errors.AsType[st.StudyPanic](f.Cause); !ok {
+	if _, ok := errors.AsType[st.SSAPanic](f.Cause); !ok {
 		t.Fatal(opts, err)
 	}
 	return f

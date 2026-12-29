@@ -7,7 +7,7 @@ import (
 
 func TestFixedElementPublicationSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name, frame              string
 		states, steps, runs, all int
@@ -30,7 +30,7 @@ func TestFixedElementPublicationSSA(t *testing.T) {
 			}
 		})
 	}
-	if _, err := studyFixed(pkg.Func("NilBorrow")); err == nil || !strings.Contains(err.Error(), "element.go:") {
+	if _, err := compileFixedSetup(pkg.Func("NilBorrow")); err == nil || !strings.Contains(err.Error(), "element.go:") {
 		t.Fatalf("missing source diagnostic: %v", err)
 	}
 }

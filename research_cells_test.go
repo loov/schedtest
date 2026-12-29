@@ -7,7 +7,7 @@ import (
 
 func TestFixedCellResultsSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -25,7 +25,7 @@ func TestFixedCellResultsSSA(t *testing.T) {
 			}
 		})
 	}
-	if _, err := studyFixed(pkg.Func("RepeatedCell")); err == nil || !strings.Contains(err.Error(), "cells_test.go:") || !strings.Contains(err.Error(), "unsupported operation in loop") {
+	if _, err := compileFixedSetup(pkg.Func("RepeatedCell")); err == nil || !strings.Contains(err.Error(), "cells_test.go:") || !strings.Contains(err.Error(), "unsupported operation in loop") {
 		t.Fatalf("missing source diagnostic: %v", err)
 	}
 }

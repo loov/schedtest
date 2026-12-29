@@ -13,40 +13,42 @@ import (
 func TestFixedLaneSSA(t *testing.T) {
 	const lanes = laneDir
 	const model = "internal/modeltest"
-	pkg := studyPackage(t, lanes)
-	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, lanes, "go", "test", "-count=1", "-run", "^TestLaneShared$", ".") })
+	pkg := loadTestPackage(t, lanes)
+	t.Run("SharedMemory", func(t *testing.T) {
+		runTestCommand(t, lanes, "go", "test", "-count=1", "-run", "^TestLaneShared$", ".")
+	})
 	t.Run("RunTest", func(t *testing.T) {
-		studyRun(t, lanes, "go", "test", "-count=1", "-run", "^TestCaseLane(Callback|Transfer)$", ".")
+		runTestCommand(t, lanes, "go", "test", "-count=1", "-run", "^TestCaseLane(Callback|Transfer)$", ".")
 	})
 	for _, name := range []string{"WrongColumn", "Expose", "ViaPointer", "IndexBranch", "SliceCapacity", "SliceEnd", "SliceLeak", "SliceOpen", "InferredCallback"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "callback.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "callback.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
 	for _, name := range []string{"Check", "Mutable", "Rebind", "Escaping", "Pointer", "Alias", "Conditional", "Reversed", "Outside", "Generic", "Captured", "Partial"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
 	for _, name := range []string{"FieldPointer", "FieldHelper", "FieldObserver", "FieldClosure", "OtherField", "PointerRecord", "WholeRecord", "Undeclared", "CheckedRecord", "WrongUnlock", "Relock", "Unbalanced", "ConditionalLock", "LockEscape", "DeferredLock", "TryLock"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "records.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "records.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
 	t.Run("MultipleClosers", func(t *testing.T) {
-		if _, err := studyFixed(pkg.Func("MultipleClosers")); err == nil || !strings.Contains(err.Error(), "channels.go:") {
+		if _, err := compileFixedSetup(pkg.Func("MultipleClosers")); err == nil || !strings.Contains(err.Error(), "channels.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
 	for _, name := range []string{"Changed", "DifferentType", "ReusedLiteral"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "compare.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "compare.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -58,7 +60,7 @@ func TestFixedLaneSSA(t *testing.T) {
 	check := func(t *testing.T, dir string, fn *ssa.Function, states, steps, reduced, edges int, drop bool) {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), "lanes.go")
-		studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
+		writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
 		code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\n", states, steps, reduced, edges)
 		code = fmt.Appendf(code, "const dropLiteralSSA = %t\n", drop)
 		if fn == pkg.Func("LateReader") {
@@ -66,14 +68,14 @@ func TestFixedLaneSSA(t *testing.T) {
 		}
 		runFixedStudy(t, dir, path, code, true, fn)
 	}
-	modelPkg := studyPackage(t, model)
+	modelPkg := loadTestPackage(t, model)
 	t.Run("KeptAddress", func(t *testing.T) {
 		fn := modelPkg.Func("TestLaneReferences").AnonFuncs[10]
 		checkFixedGraph(t, model, fn, 11, 20, 10, 12)
 		// The model first tries swapping workers and restarts when
 		// the reader saves a pointer. The overlay pins them at entry.
 		path := filepath.Join(t.TempDir(), "lanes.go")
-		studyWrite(t, path, append([]byte("package modeltest\n"), body...))
+		writeTestFile(t, path, append([]byte("package modeltest\n"), body...))
 		code := append(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=11,20,11,20\nconst dropLiteralSSA=false\n"...)
 		runFixedStudy(t, model, path, code, false)
 	})
@@ -124,7 +126,7 @@ func TestFixedLaneSSA(t *testing.T) {
 				p = modelPkg
 			case lanes:
 			default:
-				p = studyPackage(t, tc.dir)
+				p = loadTestPackage(t, tc.dir)
 			}
 			fn := p.Func(tc.name)
 			if tc.dir == model {
@@ -142,7 +144,7 @@ func TestFixedLaneSSA(t *testing.T) {
 	failure := func(name, dir string, fn *ssa.Function, schedules ...string) {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "replay.go")
-			studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), replay...))
+			writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), replay...))
 			code := fmt.Appendf(fixedWithModel(t, fn), "var schedulesSSA=%#v\n", schedules)
 			runFixedStudy(t, dir, path, code, true, fn)
 		})
@@ -167,14 +169,14 @@ func TestFixedLaneSSA(t *testing.T) {
 const laneDir = "internal/ssac/testdata/lanes"
 
 func TestFixedLanePlanSSA(t *testing.T) {
-	pkg := studyPackage(t, laneDir)
+	pkg := loadTestPackage(t, laneDir)
 	for _, tc := range []struct{ name, label string }{
 		{"Collect", "add"},
 		{"CallbackCollect", "add"},
 		{"LockedCollect", "lock"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, err := studyFixed(pkg.Func(tc.name))
+			code, err := compileFixedSetup(pkg.Func(tc.name))
 			if err != nil {
 				t.Fatal(err)
 			}

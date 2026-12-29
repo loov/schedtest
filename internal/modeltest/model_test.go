@@ -854,7 +854,7 @@ func TestPartialLostUpdate(t *testing.T) {
 	}
 }
 
-func TestReplayNativeRefusesInterpretedConditions(t *testing.T) {
+func TestReplayNativeRejectsCoverAndLeadsTo(t *testing.T) {
 	cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.countSetup": schedtest.Replacement(skipCount)}}
 	for _, cover := range []bool{false, true} {
 		m, err := schedtest.CompileCaseWithConfig(cfg, cover, func(s *schedtest.Scenario, cover bool) {

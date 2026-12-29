@@ -8,7 +8,7 @@ import (
 
 func TestFixedMaps(t *testing.T) {
 	const dir = "internal/ssac/testdata/maps"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -37,7 +37,7 @@ func TestFixedMaps(t *testing.T) {
 	}
 	for _, name := range []string{"Rebound", "Unsupported", "NilWrite", "CheckWrite", "TooLarge", "Growing", "UnknownSize", "MapEscape", "ChangedOperand", "PausedOperand"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "maps.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "maps.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -46,15 +46,15 @@ func TestFixedMaps(t *testing.T) {
 
 func TestFixedExercise(t *testing.T) {
 	const dir = "internal/ssac/testdata/dynamic"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	checkFixedGraph(t, dir, pkg.Func("exercise"), 7, 7, 2, 2)
-	guardBoundary(t, map[string]string{})
+	setTestOverlay(t, map[string]string{})
 	studyGoTest(t, dir, "TestCompiledExercise")
 }
 
 func TestFixedSharedMaps(t *testing.T) {
 	const dir = "internal/ssac/testdata/maps"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -89,6 +89,6 @@ func TestFixedSharedMaps(t *testing.T) {
 			}
 		})
 	}
-	guardBoundary(t, map[string]string{})
+	setTestOverlay(t, map[string]string{})
 	studyGoTest(t, dir, "TestSharedMaps")
 }

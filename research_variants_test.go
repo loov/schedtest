@@ -16,11 +16,11 @@ func TestStudySourceVariants(t *testing.T) {
 	const dir = "internal/ssac/testdata/variants"
 
 	t.Run("model", func(t *testing.T) {
-		guardBoundary(t, map[string]string{})
+		setTestOverlay(t, map[string]string{})
 		studyGoTest(t, dir, "TestVariants", "TestMutation", "TestVariantHandles", "TestVariantHandleHelper", "TestUnusedVariantCallback", "TestReplacements", "TestOrdinary", "TestMoved", "TestEditedLiteral", "TestMethods", "TestControls", "TestWords", "TestSentinels")
 	})
 	t.Run("layout", func(t *testing.T) {
-		guardBoundary(t, map[string]string{})
+		setTestOverlay(t, map[string]string{})
 		studyGoTest(t, dir, "TestLayout", "TestNestedLayout")
 	})
 	t.Run("package", func(t *testing.T) {
@@ -29,8 +29,8 @@ func TestStudySourceVariants(t *testing.T) {
 			t.Fatal(err)
 		}
 		path := filepath.Join(t.TempDir(), "count.go")
-		studyWrite(t, path, []byte("package variants\nimport \"strconv\"\nfunc count() int {return strconv.IntSize/32+3}\n"))
-		guardBoundary(t, map[string]string{filepath.Join(pkg, "count.go"): path, filepath.Join(pkg, "suite_test.go"): filepath.Join(pkg, "suite.txt")})
+		writeTestFile(t, path, []byte("package variants\nimport \"strconv\"\nfunc count() int {return strconv.IntSize/32+3}\n"))
+		setTestOverlay(t, map[string]string{filepath.Join(pkg, "count.go"): path, filepath.Join(pkg, "suite_test.go"): filepath.Join(pkg, "suite.txt")})
 		studyGoTest(t, dir, "TestChangedPackage")
 		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-json", "-run", "^TestChangedConfig$", ".")
 		result, log := studyTestResult(cmd, dir, "TestChangedConfig")
@@ -45,7 +45,7 @@ func TestStudySourceVariants(t *testing.T) {
 // two independently emitted machines could have the same behavior.
 func TestUnusedSentinelVariant(t *testing.T) {
 	const dir = "internal/ssac/testdata/variants"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	cfg := ModelConfig{Sentinels: []string{"io/fs.ErrNotExist", "os.ErrNotExist", "variants.firstError", "variants.aliasError", "variants.emptyError", "variants.secondError"}}
 	source, err := sourceConfig(cfg)
 	if err != nil {
@@ -66,7 +66,7 @@ func TestUnusedSentinelVariant(t *testing.T) {
 	}{
 		{"setup", true}, {"withInput", true}, {"identities", false},
 	} {
-		src, reuse, err := v.machine(pkg.Func(tc.name))
+		src, reuse, err := v.compileFixed(pkg.Func(tc.name))
 		if err != nil || reuse != tc.reuse || (len(src) == 0) != tc.reuse {
 			t.Fatal(tc.name, len(src), reuse, err)
 		}
@@ -77,9 +77,9 @@ func TestUnusedSentinelVariant(t *testing.T) {
 // the ordinary machine must still see the host's original targets.
 func TestVariantPackageReuse(t *testing.T) {
 	const dir = "internal/ssac/testdata/variants"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("setup")
-	before, err := boundaryCode(fn)
+	before, err := compileFixedSetup(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,10 +92,10 @@ func TestVariantPackageReuse(t *testing.T) {
 		if v.pkg != pkg {
 			t.Fatal("reloaded unedited package")
 		}
-		if _, _, err := v.machine(fn); err != nil {
+		if _, _, err := v.compileFixed(fn); err != nil {
 			t.Fatal(err)
 		}
-		after, err := boundaryCode(fn)
+		after, err := compileFixedSetup(fn)
 		if err != nil {
 			t.Fatal(err)
 		}

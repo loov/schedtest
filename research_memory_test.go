@@ -10,7 +10,7 @@ import (
 
 func TestStudySharedMemory(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("lostUpdate")
 	a, err := analyze(fn, ModelConfig{SharedMemory: true})
 	if err != nil {
@@ -20,7 +20,7 @@ func TestStudySharedMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compareFixedStudy(t, dir, "memory", studyWithModel(fn, src), fn)
+	compareFixedStudy(t, dir, "memory", appendModelFactory(fn, src), fn)
 }
 
 // An address can reach a helper through a parameter or an alias.
@@ -91,19 +91,19 @@ func LocalCapture(s *st.Scenario) {
 // must not load the header a second time.
 func TestStudyProtectedMemory(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("TestProtectedMemory").AnonFuncs[0]
-	src, err := sharedBoundaryMachine(fn)
+	src, err := compileSharedMachine(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pos := fn.Prog.Fset.Position(fn.Pos())
-	src = fmt.Appendf(src, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return st.StudyInline(cfg,%q,%d)}\n", pos.Filename, pos.Line)
+	src = fmt.Appendf(src, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return st.CompileSSALiteral(cfg,%q,%d)}\n", pos.Filename, pos.Line)
 	checkStudyGraph(t, dir, fn, src, 50, 68, 19, 20, 0)
 }
 
 func TestStudySharedMemoryAliases(t *testing.T) {
-	guardBoundary(t, map[string]string{})
+	setTestOverlay(t, map[string]string{})
 	out, err := testBoundary(t, "-run", "^TestShared(Aliases|IndexBounds|LockHistory|Replacement|NoAccess)$", ".")
 	if err != nil {
 		t.Fatal(err, out)
@@ -112,14 +112,14 @@ func TestStudySharedMemoryAliases(t *testing.T) {
 
 func TestStudySharedMemoryIndex(t *testing.T) {
 	const dir = "internal/ssac/testdata/indexmem"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	checkSharedLoop(t, dir, pkg.Func("Chosen"), 52, 87, 38, 252)
 	checkSharedLoop(t, dir, pkg.Func("Changed"), 36, 54, 21, 70)
 }
 
 func TestStudySharedMemoryHeaders(t *testing.T) {
 	const dir = "internal/ssac/testdata/indexmem"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"Replace", "Shift"} {
 		t.Run(name, func(t *testing.T) {
 			checkSharedLoop(t, dir, pkg.Func(name), 49, 77, 31, 210)
@@ -129,7 +129,7 @@ func TestStudySharedMemoryHeaders(t *testing.T) {
 
 func TestStudySharedMemoryCases(t *testing.T) {
 	const dir = "internal/ssac/testdata/indexmem"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name, input string
 		pointer     bool
@@ -149,20 +149,20 @@ func TestStudySharedMemoryCases(t *testing.T) {
 			}
 		})
 	}
-	guardBoundary(t, map[string]string{})
+	setTestOverlay(t, map[string]string{})
 	studyGoTest(t, dir, "TestSharedCases", "TestSharedPointers")
 }
 
 func TestStudySharedMemoryReturns(t *testing.T) {
 	const dir = "internal/ssac/testdata/indexmem"
-	fn := studyPackage(t, dir).Func("Returned")
+	fn := loadTestPackage(t, dir).Func("Returned")
 	checkFixedGraph(t, dir, fn, 13, 19, 8, 9)
 	checkSharedLoop(t, dir, fn, 78, 132, 58, 825)
 }
 
 func checkSharedCaseGraph(t *testing.T, dir string, fn *ssa.Function, input string, states, steps, runs, all int) {
 	t.Helper()
-	src, err := sharedBoundaryMachine(fn)
+	src, err := compileSharedMachine(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){
 func TestStudySharedGrid(t *testing.T) {
 	const dir = "internal/ssac/testdata/caseinput"
 	const input = "&grid{Cells:[2][3]int{{1,2,2},{2,3,1}},Limit:7}"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	checkSharedCaseGraph(t, dir, pkg.Func("Grid"), input, 102, 177, 79, 990)
 	checkSharedCaseGraph(t, dir, pkg.Func("DynamicRow"), input, 243, 422, 188, 4290)
 }

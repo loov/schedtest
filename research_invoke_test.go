@@ -7,7 +7,7 @@ import (
 
 func TestFixedInterfaceCall(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -31,7 +31,7 @@ func TestFixedInterfaceCall(t *testing.T) {
 		"CapturedReceiver", "LoopReceiver", "ReadForward", "PointerForward", "LoopForward",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "interface.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "interface.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})

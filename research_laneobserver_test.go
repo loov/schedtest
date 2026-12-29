@@ -10,12 +10,16 @@ import (
 
 func TestFixedLaneObserverSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/laneobserver"
-	pkg := studyPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared(Graph)?$", ".") })
-	t.Run("RunTest", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestCaseObserver$", ".") })
+	pkg := loadTestPackage(t, dir)
+	t.Run("SharedMemory", func(t *testing.T) {
+		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared(Graph)?$", ".")
+	})
+	t.Run("RunTest", func(t *testing.T) {
+		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCaseObserver$", ".")
+	})
 	for _, name := range []string{"Write", "CallbackWrite", "Escape", "Dynamic", "Rebind", "Alias", "Inferred", "Outside", "MutatingRange", "ShiftedRange"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") && !strings.Contains(err.Error(), "sum.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") && !strings.Contains(err.Error(), "sum.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -26,7 +30,7 @@ func TestFixedLaneObserverSSA(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "lanes.go")
-	studyWrite(t, path, append([]byte("package "+pkg.Pkg.Name()+"\n"), body...))
+	writeTestFile(t, path, append([]byte("package "+pkg.Pkg.Name()+"\n"), body...))
 	for _, tc := range []struct {
 		name                                             string
 		states, steps, runs, paths, reduced, edges, swap int

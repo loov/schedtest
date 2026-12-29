@@ -189,11 +189,11 @@ instruction that the model supports. Add an operation that ends a step
 to `laneSteps`. An instruction or a modeled call counts as one that can panic
 unless `laneBody.panics` or `total` says otherwise. `TestLanePanics` needs a
 program in `panicking` for every panic text of the model.
-Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary
+Use `go test ./internal/modeltest -fuzz FuzzIntegerSchedules` to vary
 generated expressions. The oracle runs the compiled Go program and
 compares its observable traces with the model.
 For faster input fuzzing, run
-`go test ./internal/modeltest -run '^$' -fuzz '^FuzzInterpreterValues$'`.
+`go test ./internal/modeltest -run '^$' -fuzz '^FuzzModelValues$'`.
 The same function runs natively and in the model on each input.
 It compares arithmetic, the contents of overlapping slices and their
 backing array, interface comparisons and recovered panics.

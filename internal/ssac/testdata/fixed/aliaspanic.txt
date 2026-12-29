@@ -7,10 +7,10 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-func aliasFault[S comparable](t *testing.T, m st.Machine[S]) st.StudyPanic {
+func aliasFault[S comparable](t *testing.T, m st.Machine[S]) st.SSAPanic {
 	t.Helper()
 	_, err := m.Explore(st.Options{Schedule: "0"})
-	fault, ok := errors.AsType[st.StudyPanic](err)
+	fault, ok := errors.AsType[st.SSAPanic](err)
 	if !ok || m.Check(m.Resume(m.Initial, st.Choice{})) != fault {
 		t.Fatal(err)
 	}

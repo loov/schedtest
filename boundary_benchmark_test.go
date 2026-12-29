@@ -7,7 +7,7 @@ import (
 )
 
 func TestRunBenchmark(t *testing.T) {
-	guardBoundary(t, map[string]string{})
+	setTestOverlay(t, map[string]string{})
 	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
 	t.Setenv("BOUNDARY_SELECT", "1")
 	t.Setenv("BOUNDARY_MASK", "")

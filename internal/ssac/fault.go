@@ -127,16 +127,16 @@ func (e *emitter) emitFault(b *body, op ssa.Instruction, arg func(ssa.Value) str
 	switch x := op.(type) {
 	case *ssa.Panic:
 		text := fmt.Sprintf("%s %s: %s", site(x.Parent(), x.Pos()), x.Parent().Name(), new(runtime.PanicNilError).Error())
-		e.line("s.Panic=st.NewStudyPanic(%q,%q)", text, "*runtime.PanicNilError")
+		e.line("s.Panic=st.NewSSAPanic(%q,%q)", text, "*runtime.PanicNilError")
 	case *ssa.IndexAddr:
 		i, n := indexOperands(x, arg)
 		e.line("{text:=%q+fmt.Sprint(%s)+\"]\"", prefix+"index out of range [", i)
 		e.line("if %s>=0{text+=\" with length \"+fmt.Sprint(%s)}", i, n)
-		e.line("s.Panic=st.NewStudyPanic(text,\"runtime.boundsError\")}")
+		e.line("s.Panic=st.NewSSAPanic(text,\"runtime.boundsError\")}")
 	case *ssa.Store, *ssa.UnOp:
-		e.line("s.Panic=st.NewStudyPanic(%q,%q)", prefix+"invalid memory address or nil pointer dereference", "runtime.errorString")
+		e.line("s.Panic=st.NewSSAPanic(%q,%q)", prefix+"invalid memory address or nil pointer dereference", "runtime.errorString")
 	case *ssa.BinOp:
-		e.line("s.Panic=st.NewStudyPanic(%q,\"runtime.errorString\")", prefix+"integer divide by zero")
+		e.line("s.Panic=st.NewSSAPanic(%q,\"runtime.errorString\")", prefix+"integer divide by zero")
 	}
 	e.line("*f=frame%sSSA{PC:-1};return", b.suffix)
 }

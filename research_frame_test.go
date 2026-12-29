@@ -34,12 +34,12 @@ func frameCode(t *testing.T, fn, target *ssa.Function) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return studyWithModel(fn, src)
+	return appendModelFactory(fn, src)
 }
 
 func TestStudyExplicitFrames(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name, helper             string
 		states, steps, runs, all int
@@ -77,7 +77,7 @@ func TestStudyExplicitFrames(t *testing.T) {
 
 func TestStudySharedReturns(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("SharedReturns")
 	code := frameCode(t, fn, pkg.Func("pick"))
 	checkFixedStudy(t, dir, "shared", code)

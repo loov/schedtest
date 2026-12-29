@@ -167,7 +167,7 @@ func TestStudyDynamic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := studyRun(t, dir, "go", "test", "-count=1", "-run=^TestDynamic$", "-v", ".")
+	out := runTestCommand(t, dir, "go", "test", "-count=1", "-run=^TestDynamic$", "-v", ".")
 	var got strings.Builder
 	for line := range strings.Lines(out) {
 		switch word, _, _ := strings.Cut(line, " "); word {

@@ -38,7 +38,7 @@ func divideOutcomes[S comparable](t *testing.T, m st.Machine[S]) []divideOutcome
 				t.Fatal("deadlock", path)
 			}
 		} else {
-			if _, ok := errors.AsType[st.StudyPanic](fault); !ok || path[len(path)-1].Label != "last" {
+			if _, ok := errors.AsType[st.SSAPanic](fault); !ok || path[len(path)-1].Label != "last" {
 				t.Fatal("unexpected fault", path, fault)
 			}
 			_, err := m.Explore(st.Options{Schedule: st.Schedule(path)})

@@ -284,7 +284,7 @@ func sameCaseInput(host, edited types.Type, prog *ssa.Program) bool {
 	return same(host, edited)
 }
 
-func (v *variantBuild) machine(host *ssa.Function) (src []byte, unchanged bool, err error) {
+func (v *variantBuild) compileFixed(host *ssa.Function) (src []byte, unchanged bool, err error) {
 	defer recoverFixed(host, &err)
 	fn, err := v.resolve(host)
 	if err != nil {

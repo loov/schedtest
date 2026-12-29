@@ -48,7 +48,7 @@ func TestStudyFixedCoverage(t *testing.T) {
 }
 
 func studyFixedPackage(t *testing.T, dir string, params int, results *studyInventory) {
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
 	defer programScopes.Delete(pkg.Prog)
 	var roots []*ssa.Function
@@ -90,7 +90,7 @@ func studyFixedPackage(t *testing.T, dir string, params int, results *studyInven
 			r.Outcome = "build-failure"
 			over := map[string]string{}
 
-			studyBuild(t, dir, src, over)
+			buildMachineTest(t, dir, src, over)
 			r.Outcome = "built"
 			built++
 			if len(fn.Blocks) > 1 {
@@ -166,7 +166,7 @@ func TestStudyFrameCoverage(t *testing.T) {
 		if !info.IsDir() {
 			continue
 		}
-		pkg := studyPackage(t, dir)
+		pkg := loadTestPackage(t, dir)
 		programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
 		visitScenarios(pkg, func(fn *ssa.Function) {
 			if len(fn.Params) > 2 || fn.Signature.Variadic() || fn.Signature.Results().Len() != 0 || fn.TypeParams().Len() != 0 || len(fn.FreeVars) != 0 {
@@ -212,8 +212,8 @@ func TestStudyFrameCoverage(t *testing.T) {
 	}
 	tmp := t.TempDir()
 	file := filepath.Join(tmp, "frames.go")
-	studyWrite(t, file, append(shapes.source(meta.Name), registrations.String()...))
-	bin, err := guardedPackageBinary(t, b, meta, tmp, map[string]string{filepath.Join(meta.Dir, "zz_schedtest_frames_test.go"): file})
+	writeTestFile(t, file, append(shapes.source(meta.Name), registrations.String()...))
+	bin, err := buildOverlayTest(t, b, meta, tmp, map[string]string{filepath.Join(meta.Dir, "zz_schedtest_frames_test.go"): file})
 	if err != nil {
 		t.Fatal(err)
 	}

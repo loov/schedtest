@@ -7,8 +7,8 @@ import (
 
 func TestFixedSetupLockSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/setuplock"
-	pkg := studyPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	pkg := loadTestPackage(t, dir)
+	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
 	t.Run("Publish", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Publish"), 12, 20, 9, 16) })
 	t.Run("Branch", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Branch"), 11, 18, 8, 16) })
 	t.Run("Fresh", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Fresh"), 24, 50, 27, 80) })
@@ -32,7 +32,7 @@ func TestFixedSetupLockSSA(t *testing.T) {
 		"WrongRead", "WrongWrite", "Different", "Blocked", "TwoReaders", "SetupTry", "Loop", "Lanes",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -41,7 +41,7 @@ func TestFixedSetupLockSSA(t *testing.T) {
 
 func TestFixedSetupLockModelSSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("tryBehindWriter", func(t *testing.T) {
 		// This package declares a lock order, so the model tracks
 		// holders. Releasing an anonymous setup read lock while a
@@ -68,9 +68,11 @@ func TestFixedSetupLockModelSSA(t *testing.T) {
 
 func TestFixedReaderOwnerSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/readerowner"
-	pkg := studyPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
-	t.Run("RunTest", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestCaseReaderOwner$", ".") })
+	pkg := loadTestPackage(t, dir)
+	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	t.Run("RunTest", func(t *testing.T) {
+		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCaseReaderOwner$", ".")
+	})
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int

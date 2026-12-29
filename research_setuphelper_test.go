@@ -8,17 +8,17 @@ import (
 
 func TestFixedSetupHelperSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/setuphelper"
-	pkg := studyPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	pkg := loadTestPackage(t, dir)
+	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
 	for _, name := range []string{"Distinct", "Shared", "Constructors", "ReturnedArgument"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
-			before, err := studyFixed(fn)
+			before, err := compileFixedSetup(fn)
 			if err != nil {
 				t.Fatal(err)
 			}
 			checkFixedGraph(t, dir, fn, 8, 12, 5, 6)
-			after, err := studyFixed(fn)
+			after, err := compileFixedSetup(fn)
 			if err != nil || !bytes.Equal(before, after) {
 				t.Fatalf("unstable setup emission: %v", err)
 			}
@@ -33,7 +33,7 @@ func TestFixedSetupHelperSSA(t *testing.T) {
 		"Lookalike", "Closure", "Rebound", "ReboundInActor", "NilReceiver", "WrongReceiver",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -42,7 +42,7 @@ func TestFixedSetupHelperSSA(t *testing.T) {
 
 func TestFixedSetupHelperModelSSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	setups := pkg.Func("TestWriterMutexWindows").AnonFuncs
 	t.Run("Lock", func(t *testing.T) { checkFixedGraph(t, dir, setups[0], 49, 77, 29, 149) })
 	t.Run("TryLock", func(t *testing.T) { checkFixedGraph(t, dir, setups[1], 56, 88, 34, 152) })

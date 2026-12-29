@@ -12,7 +12,7 @@ import (
 // those visits before source generation, which already shared bodies
 // when analysis still followed every path through the tree.
 func TestStudyDepthAnalysis(t *testing.T) {
-	pkg := studyPackage(t, "internal/ssac/testdata/structcase")
+	pkg := loadTestPackage(t, "internal/ssac/testdata/structcase")
 	for _, tc := range []struct {
 		setup, helper  string
 		inline, framed int

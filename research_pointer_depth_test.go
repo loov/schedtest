@@ -7,7 +7,7 @@ import (
 
 func TestStudyPointerDepth(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("PointerDepth")
 	for _, tc := range []struct {
 		name   string
@@ -26,7 +26,7 @@ func TestStudyPointerDepth(t *testing.T) {
 
 func TestStudyPointerResults(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("PointerResults")
 	code := frameCode(t, fn, pkg.Func("crossDepth"))
 	checkFixedStudy(t, dir, "pointerdepthresults", code)

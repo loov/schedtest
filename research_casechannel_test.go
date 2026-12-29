@@ -8,16 +8,16 @@ import (
 func TestFixedCaseChannelSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/caseinput"
 	t.Run("Boundary", func(t *testing.T) {
-		studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(ChannelSize|ModelPipeShared)$", ".")
+		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(ChannelSize|ModelPipeShared)$", ".")
 	})
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("Alias", func(t *testing.T) {
-		guardBoundary(t, map[string]string{})
-		studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(ChannelAlias|PipeShared)$", ".")
+		setTestOverlay(t, map[string]string{})
+		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(ChannelAlias|PipeShared)$", ".")
 	})
 	for _, name := range []string{"Pipe", "Drain"} {
 		t.Run(name, func(t *testing.T) {
-			code, err := studyFixed(pkg.Func(name))
+			code, err := compileFixedSetup(pkg.Func(name))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -26,7 +26,7 @@ func TestFixedCaseChannelSSA(t *testing.T) {
 		})
 	}
 	t.Run("QueueHistory", func(t *testing.T) {
-		code, err := studyFixed(pkg.Func("QueueHistory"))
+		code, err := compileFixedSetup(pkg.Func("QueueHistory"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -34,8 +34,8 @@ func TestFixedCaseChannelSSA(t *testing.T) {
 	})
 	t.Run("History", func(t *testing.T) {
 		const model = "internal/modeltest"
-		fn := studyPackage(t, model).Func("TestChannelWaitHistory").AnonFuncs[0]
-		code, err := studyFixed(fn)
+		fn := loadTestPackage(t, model).Func("TestChannelWaitHistory").AnonFuncs[0]
+		code, err := compileFixedSetup(fn)
 		if err != nil {
 			t.Fatal(err)
 		}

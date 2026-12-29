@@ -59,7 +59,7 @@ func TestStudyFrameDepth(t *testing.T) {
 	pkg := depthFixtures(t, 10, 11)
 	target := pkg.Func("twiceRec")
 	fn := pkg.Func("Depth10")
-	code, err := boundaryMachine(fn, target, nil)
+	code, err := compileFixedMachine(fn, target, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestStudyFrameDepth(t *testing.T) {
 	checkStudyAllocs(t, "internal/ssac/testdata/structcase", code, len(fn.Params), 1+(1<<10))
 
 	for _, frame := range []*ssa.Function{nil, target} {
-		if _, err := boundaryMachine(pkg.Func("Depth11"), frame, nil); err == nil || !strings.Contains(err.Error(), "helper expansion exceeds budget") {
+		if _, err := compileFixedMachine(pkg.Func("Depth11"), frame, nil); err == nil || !strings.Contains(err.Error(), "helper expansion exceeds budget") {
 			t.Fatalf("explicit=%t: want expansion budget error, got %v", frame != nil, err)
 		}
 	}
@@ -98,7 +98,7 @@ func BenchmarkFrameDepth(b *testing.B) {
 // Include the straight scalar tree as a control for the cost of
 // proving that additional exits and pointer returns can share a body.
 func BenchmarkFrameAnalysis(b *testing.B) {
-	pkg := studyPackage(b, "internal/ssac/testdata/structcase")
+	pkg := loadTestPackage(b, "internal/ssac/testdata/structcase")
 	for _, tc := range []struct{ setup, helper string }{
 		{"DeepTree", "twiceRec"},
 		{"SilentTree", "silentChild"},

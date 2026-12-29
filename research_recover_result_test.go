@@ -4,7 +4,7 @@ import "testing"
 
 func TestStudyRecoverResult(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("RecoverBool")
 	t.Run("inline", func(t *testing.T) {
 		compareFixedStudy(t, dir, "recoverresult", fixedWithModel(t, fn))
@@ -16,7 +16,7 @@ func TestStudyRecoverResult(t *testing.T) {
 
 func TestStudyRecoveryWrites(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("RecoveryWrites")
 	t.Run("inline", func(t *testing.T) {
 		checkFixedGraph(t, dir, fn, 14, 17, 4, 4)
@@ -32,7 +32,7 @@ func TestStudyRecoveryWrites(t *testing.T) {
 // more states after the inner call. Check every suffix of each merge.
 func TestStudyRecoverNested(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("NestedRecovery")
 	t.Run("inline", func(t *testing.T) {
 		checkFixedGraphMerges(t, dir, fn, 11, 15, 5, 8, 5)

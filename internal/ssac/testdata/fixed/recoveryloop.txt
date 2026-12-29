@@ -39,7 +39,7 @@ func loopExits[S comparable](t *testing.T, m st.Machine[S]) error {
 			if !ok || !slices.Equal(f.Path, path) || f.Cause != m.Check(s) {
 				t.Fatal(path, err)
 			}
-			if _, ok := errors.AsType[st.StudyPanic](f.Cause); !ok {
+			if _, ok := errors.AsType[st.SSAPanic](f.Cause); !ok {
 				t.Fatal(f)
 			}
 			fault = f.Cause

@@ -9,7 +9,7 @@ func TestFixedSetupGlobalSSA(t *testing.T) {
 	// The receive must complete before reading the other operand.
 	t.Run("OperandOrder", func(t *testing.T) {
 		const dir = "internal/modeltest"
-		pkg := studyPackage(t, dir)
+		pkg := loadTestPackage(t, dir)
 		checkFixedGraph(t, dir, pkg.Func("TestOperandOrderActors").AnonFuncs[1], 7, 10, 4, 5)
 		fn := pkg.Func("TestOperandOrderCondition").AnonFuncs[0]
 		a, err := studyAnalysis(fn)
@@ -21,17 +21,17 @@ func TestFixedSetupGlobalSSA(t *testing.T) {
 		}
 	})
 	const dir = "internal/ssac/testdata/setupglobal"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("Joined", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Joined"), 3, 3, 2, 2) })
 	t.Run("EarlyCopy", func(t *testing.T) {
-		if _, err := studyFixed(pkg.Func("EarlyCopy")); err == nil || !strings.Contains(err.Error(), "order.go:") {
+		if _, err := compileFixedSetup(pkg.Func("EarlyCopy")); err == nil || !strings.Contains(err.Error(), "order.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
 	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Reset"), 3, 3, 2, 2) })
 	t.Run("Relay", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Relay"), 11, 20, 10, 10) })
 	t.Run("Lanes", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Lanes"), 3, 4, 2, 2) })
-	t.Run("RunTest", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", ".") })
+	t.Run("RunTest", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", ".") })
 	t.Run("FreshGlobals", func(t *testing.T) {
 		fn := pkg.Func("FromInit")
 		a, err := analyze(fn, ModelConfig{FreshGlobals: true})
@@ -48,7 +48,7 @@ func TestFixedSetupGlobalSSA(t *testing.T) {
 	t.Run("Declared", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Declared"), 10, 17, 8, 9) })
 	for _, name := range []string{"Composite", "Imported", "FromInit"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") && !strings.Contains(err.Error(), "declared.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") && !strings.Contains(err.Error(), "declared.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -57,7 +57,7 @@ func TestFixedSetupGlobalSSA(t *testing.T) {
 
 func TestFixedGlobalSSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name string
 		i    int
@@ -84,7 +84,7 @@ func TestFixedGlobalSSA(t *testing.T) {
 	// importing package's initializer. Neither is reproducible.
 	for _, name := range []string{"TestTestWritesGlobalThroughHelper", "TestImporterInitGlobal"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name).AnonFuncs[0]); err == nil {
+			if _, err := compileFixedSetup(pkg.Func(name).AnonFuncs[0]); err == nil {
 				t.Fatal("accepted a global with an outside writer")
 			}
 		})

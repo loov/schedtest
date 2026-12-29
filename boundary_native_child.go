@@ -43,7 +43,7 @@ func compiledNative(m Machine[ModelState], setup func(*Scenario), plan SSANative
 			if !same {
 				return result, fmt.Errorf("schedtest: compiled replay disagrees with failure: %v", result.Reference)
 			}
-			ref, err := b.machine()
+			ref, err := b.managedMachine()
 			if err != nil {
 				return result, err
 			}

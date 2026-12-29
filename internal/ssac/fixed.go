@@ -299,7 +299,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		fail(frame, nil, "no direct invocation for explicit frame")
 	}
 	e.line("package %s", root.Pkg.Pkg.Name())
-	// Give every import an explicit local name so namespaceMachine
+	// Give every import an explicit local name so renameMachineSymbols
 	// can move it out of the way of a type in the scenario package.
 	e.line(`import st "github.com/loov/schedtest"`)
 	changeLabels := e.changeLabels()
@@ -420,7 +420,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		e.line("Failure st.Violation")
 	}
 	if e.panics {
-		e.line("Panic st.StudyPanic")
+		e.line("Panic st.SSAPanic")
 	}
 	e.frames()
 	lanes := e.symmetryGroups()

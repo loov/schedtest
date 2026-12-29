@@ -4,8 +4,8 @@ import "testing"
 
 func TestFixedTryLockAnalysisSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/lockanalysis"
-	pkg := studyPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	pkg := loadTestPackage(t, dir)
+	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
 	for _, tc := range []struct {
 		name  string
 		steps int

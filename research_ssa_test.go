@@ -13,11 +13,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func studyFixed(fn *ssa.Function) ([]byte, error) {
-	return boundaryCode(fn)
-}
-
-func studyPackage(t testing.TB, dir string) *ssa.Package {
+func loadTestPackage(t testing.TB, dir string) *ssa.Package {
 	t.Helper()
 	meta, err := gosource.List(dir)
 	if err != nil {
@@ -34,14 +30,14 @@ func studyPackage(t testing.TB, dir string) *ssa.Package {
 	return pkg
 }
 
-func studyWrite(t *testing.T, name string, b []byte) {
+func writeTestFile(t *testing.T, name string, b []byte) {
 	t.Helper()
 	if err := os.WriteFile(name, b, 0600); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func studyBuild(t *testing.T, dir string, src []byte, extra map[string]string) string {
+func buildMachineTest(t *testing.T, dir string, src []byte, extra map[string]string) string {
 	t.Helper()
 	tmp := t.TempDir()
 	dest, err := filepath.Abs(filepath.Join(dir, "study_ssa_test.go"))
@@ -52,7 +48,7 @@ func studyBuild(t *testing.T, dir string, src []byte, extra map[string]string) s
 		t.Fatal("would shadow", dest)
 	}
 	path := filepath.Join(tmp, "study.go")
-	studyWrite(t, path, src)
+	writeTestFile(t, path, src)
 	if extra == nil {
 		extra = map[string]string{}
 	}
@@ -71,7 +67,7 @@ func studyBuild(t *testing.T, dir string, src []byte, extra map[string]string) s
 	if err != nil {
 		t.Fatal(err)
 	}
-	studyWrite(t, overlay, b)
+	writeTestFile(t, overlay, b)
 	bin := filepath.Join(tmp, "study.test")
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-c", "-tags=schedtest_ssa", "-overlay="+overlay, "-o", bin, ".")
 	cmd.Dir = dir
@@ -86,7 +82,7 @@ func studyBuild(t *testing.T, dir string, src []byte, extra map[string]string) s
 	return bin
 }
 
-func studyRun(t *testing.T, dir, bin string, args ...string) string {
+func runTestCommand(t *testing.T, dir, bin string, args ...string) string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), bin, args...)
 	cmd.Dir = dir
@@ -100,15 +96,15 @@ func studyRun(t *testing.T, dir, bin string, args ...string) string {
 // TestFixedSSA compiles a fresh source fixture.
 func TestFixedSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/fixed"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("PageHits")
 	checkFixedGraph(t, dir, pkg.Func("Conditional"), 3, 4, 2, 2)
 	checkFixedGraph(t, dir, pkg.Func("SelectCall"), 5, 7, 3, 3)
-	code, err := studyFixed(fn)
+	code, err := compileFixedSetup(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := studyFixed(pkg.Func("Unsupported")); err == nil || !strings.Contains(err.Error(), "program.go:") {
+	if _, err := compileFixedSetup(pkg.Func("Unsupported")); err == nil || !strings.Contains(err.Error(), "program.go:") {
 		t.Fatalf("missing diagnostic: %v", err)
 	}
 	checkFixedStudy(t, dir, "check", code)
@@ -117,8 +113,8 @@ func TestFixedSSA(t *testing.T) {
 
 func TestFixedIndexedSSA(t *testing.T) {
 	const dir = "examples/indexed"
-	fn := studyPackage(t, dir).Func("Latency")
-	code, err := studyFixed(fn)
+	fn := loadTestPackage(t, dir).Func("Latency")
+	code, err := compileFixedSetup(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,19 +123,19 @@ func TestFixedIndexedSSA(t *testing.T) {
 
 func fixedWithModel(t *testing.T, fn *ssa.Function) []byte {
 	t.Helper()
-	code, err := studyFixed(fn)
+	code, err := compileFixedSetup(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return studyWithModel(fn, code)
+	return appendModelFactory(fn, code)
 }
 
-func studyWithModel(fn *ssa.Function, code []byte) []byte {
+func appendModelFactory(fn *ssa.Function, code []byte) []byte {
 	if fn.Parent() == nil {
 		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return cfg.Compile(%s)}\n", fn.Name())
 	} else {
 		pos := fn.Prog.Fset.Position(fn.Pos())
-		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return st.StudyInline(cfg,%q,%d)}\n", pos.Filename, pos.Line)
+		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return st.CompileSSALiteral(cfg,%q,%d)}\n", pos.Filename, pos.Line)
 	}
 	return code
 }
@@ -170,7 +166,7 @@ func checkBoundStudyGraph(t *testing.T, dir string, fn *ssa.Function, code []byt
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "graph.go")
-	studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
+	writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
 	// A group offers one name in the model. Its native replay
 	// label includes the member index, as does the fixed machine.
 	runFixedStudy(t, dir, path, code, true, fn)
@@ -199,13 +195,13 @@ func runFixedStudy(t *testing.T, dir, path string, code []byte, compare bool, ro
 	}
 	over := map[string]string{dest: tests}
 	if compare {
-		studyFrames(t, dir, over, roots...)
+		addManagedReference(t, dir, over, roots...)
 	}
 
-	bin := studyBuild(t, dir, code, over)
-	studyRun(t, dir, bin, "-test.run=^TestCompiled$")
+	bin := buildMachineTest(t, dir, code, over)
+	runTestCommand(t, dir, bin, "-test.run=^TestCompiled$")
 	if compare {
-		studyRun(t, dir, bin, "-test.run=^TestCompare$")
+		runTestCommand(t, dir, bin, "-test.run=^TestCompare$")
 	}
 }
 
@@ -214,9 +210,9 @@ func TestFixedSliceSSA(t *testing.T) {
 	// go test ./... skips testdata. Run the reference searches before
 	// installing the guards that disable the existing runners.
 	t.Run("Model", func(t *testing.T) {
-		studyRun(t, dir, "go", "test", "-count=1", ".")
+		runTestCommand(t, dir, "go", "test", "-count=1", ".")
 	})
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct{ name, fixture string }{
 		{"Grow", "slices"}, {"Overlap", "overlap"}, {"Direct", "direct"},
 		{"Offset", "offset"}, {"Capture", "capture"}, {"Observe", "observe"},
@@ -232,7 +228,7 @@ func TestFixedSliceSSA(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
-			src, err := studyFixed(fn)
+			src, err := compileFixedSetup(fn)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -242,7 +238,7 @@ func TestFixedSliceSSA(t *testing.T) {
 	for _, name := range []string{"Unbounded", "TooLarge", "Reinitialize", "ClearView", "BadSecond", "MapField", "EscapeField", "SaveField", "DynamicLinks"} {
 		fn := pkg.Func(name)
 		file := filepath.Base(fn.Prog.Fset.Position(fn.Pos()).Filename)
-		if _, err := studyFixed(fn); err == nil || !strings.Contains(err.Error(), file+":") {
+		if _, err := compileFixedSetup(fn); err == nil || !strings.Contains(err.Error(), file+":") {
 			t.Errorf("%s: expected source diagnostic, got %v", name, err)
 		}
 	}
@@ -250,8 +246,8 @@ func TestFixedSliceSSA(t *testing.T) {
 
 func TestFixedRestoreSSA(t *testing.T) {
 	const dir = "examples/race"
-	fn := studyPackage(t, dir).Func("Restore")
-	src, err := studyFixed(fn)
+	fn := loadTestPackage(t, dir).Func("Restore")
+	src, err := compileFixedSetup(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,22 +256,22 @@ func TestFixedRestoreSSA(t *testing.T) {
 
 func TestFixedInitialSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/slices"
-	pkg := studyPackage(t, dir)
-	if _, err := studyFixed(pkg.Func("ReassignArray")); err == nil || !strings.Contains(err.Error(), "initial.go:") {
+	pkg := loadTestPackage(t, dir)
+	if _, err := compileFixedSetup(pkg.Func("ReassignArray")); err == nil || !strings.Contains(err.Error(), "initial.go:") {
 		t.Fatalf("missing source diagnostic: %v", err)
 	}
 	checkFixedGraph(t, dir, pkg.Func("Initial"), 5, 7, 3, 3)
 }
 
-// studyFrames emits only managed code so a fixed machine cannot end up
+// addManagedReference emits only managed code so a fixed machine cannot end up
 // comparing its own state graph with another instance of itself.
-func studyFrames(t *testing.T, dir string, files map[string]string, roots ...*ssa.Function) {
+func addManagedReference(t *testing.T, dir string, files map[string]string, roots ...*ssa.Function) {
 	t.Helper()
 	var pkg *ssa.Package
 	if len(roots) > 0 {
 		pkg = roots[0].Pkg
 	} else {
-		pkg = studyPackage(t, dir)
+		pkg = loadTestPackage(t, dir)
 		roots = setupRoots(pkg)
 	}
 	shapes := frameShapes{}
@@ -297,6 +293,6 @@ func studyFrames(t *testing.T, dir string, files map[string]string, roots ...*ss
 	}
 	code := append(shapes.source(pkg.Pkg.Name()), registrations.String()...)
 	path := filepath.Join(t.TempDir(), "reference.go")
-	studyWrite(t, path, code)
+	writeTestFile(t, path, code)
 	files[dest] = path
 }

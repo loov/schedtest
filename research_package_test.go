@@ -43,7 +43,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	t.Cleanup(func() { results.report(t, "package") })
 	tmp := t.TempDir()
 	files := map[string]string{}
-	if err := boundaryFiles(pkg, meta, tmp, files, nil); err != nil {
+	if err := writePackageMachines(pkg, meta, tmp, files, nil); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("%d setup registration files", len(files))
@@ -88,7 +88,7 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	if err := writeMachineRoots(pkg, meta, tmp, files, nil, variant, slices.Clone(owner.AnonFuncs)); err != nil {
 		t.Fatal(err)
 	}
-	bin, err := guardedPackageBinary(t, b, meta, tmp, files)
+	bin, err := buildOverlayTest(t, b, meta, tmp, files)
 	if err != nil {
 		results = append(results, studyResult{Package: meta.ImportPath, Config: "default", Fixture: "package-build", Outcome: "build-failure", Diagnostic: err.Error()})
 		t.Fatal(err)
@@ -276,7 +276,7 @@ func TestStudyModelConfigurations(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
 		t.Skip("set SCHEDTEST_STUDY_PACKAGE to check the modeltest configurations")
 	}
-	pkg := studyPackage(t, "internal/modeltest")
+	pkg := loadTestPackage(t, "internal/modeltest")
 	var results studyInventory
 	var names []string
 	studyComparisons(func(id, name, config, input, outcome string) {
@@ -363,7 +363,7 @@ func studySelections(t *testing.T, dir, bin string, pkg *ssa.Package, results *s
 	}
 }
 
-func guardedPackageBinary(t *testing.T, b gosource.Build, meta gosource.Package, tmp string, files map[string]string) (string, error) {
+func buildOverlayTest(t *testing.T, b gosource.Build, meta gosource.Package, tmp string, files map[string]string) (string, error) {
 	t.Helper()
 	bin := filepath.Join(tmp, "package.test")
 	return bin, b.TestBinary(meta.Dir, bin, filepath.Join(tmp, "overlay.json"), boundaryTag, files)

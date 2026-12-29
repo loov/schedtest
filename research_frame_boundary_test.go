@@ -18,7 +18,7 @@ func TestStudyFrameBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	frames := map[*ssa.Function]*ssa.Function{
 		pkg.Func("DeferredBounds"):  pkg.Func("deferredBounds"),
 		pkg.Func("DeferredDivide"):  pkg.Func("divideResult"),
@@ -43,7 +43,7 @@ func TestStudyFrameBoundary(t *testing.T) {
 	}
 	tmp := t.TempDir()
 	files := map[string]string{}
-	if err := boundaryFiles(pkg, meta, tmp, files, frames); err != nil {
+	if err := writePackageMachines(pkg, meta, tmp, files, frames); err != nil {
 		t.Fatal(err)
 	}
 	fixture, err := filepath.Abs("internal/ssac/testdata/fixed/frameboundary.txt")
@@ -51,7 +51,7 @@ func TestStudyFrameBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	files[filepath.Join(meta.Dir, "frame_boundary_test.go")] = fixture
-	bin, err := guardedPackageBinary(t, b, meta, tmp, files)
+	bin, err := buildOverlayTest(t, b, meta, tmp, files)
 	if err != nil {
 		t.Fatal(err)
 	}

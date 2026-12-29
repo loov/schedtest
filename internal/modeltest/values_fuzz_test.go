@@ -89,13 +89,13 @@ type valueCase struct {
 func compareValues(s *schedtest.Scenario, c valueCase) {
 	s.Go("values", func(a *schedtest.Actor) {
 		if got := evaluateValues(c.X, c.Y, c.Op); got != c.Want {
-			a.Fatalf("interpreter %+v, Go %+v", got, c.Want)
+			a.Fatalf("model %+v, Go %+v", got, c.Want)
 		}
 	})
 }
 
-// FuzzInterpreterValues changes the case input without rebuilding a Go binary.
-func FuzzInterpreterValues(f *testing.F) {
+// FuzzModelValues changes the case input without rebuilding a Go binary.
+func FuzzModelValues(f *testing.F) {
 	f.Add(int64(-1<<63), int64(-1), byte(0))
 	f.Add(int64(-1), int64(0), byte(0))
 	for op := range byte(32) {

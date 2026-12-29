@@ -141,11 +141,11 @@ func TestDifferential(t *testing.T) {
 	compare(t, broken, "invariant", 0)
 }
 
-// FuzzCopiedProgram uses the Go compiler as an independent reference and
+// FuzzIntegerSchedules uses the Go compiler as an independent reference and
 // compares each schedule's two user steps and eight result bits. op picks
 // the operator, the operand type and for shifts whether the count is
 // unsigned or int, k the second operand.
-func FuzzCopiedProgram(f *testing.F) {
+func FuzzIntegerSchedules(f *testing.F) {
 	f.Add(uint8(2), uint8(7))
 	f.Add(uint8(5), uint8(18))
 	f.Add(uint8(6), uint8(0))     // uint8 /

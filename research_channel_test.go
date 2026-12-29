@@ -17,16 +17,16 @@ func TestStudyChannelSchedules(t *testing.T) {
 	}
 	files := map[string]string{}
 	addExamplePlan(t, dir, files)
-	studyFrames(t, dir, files)
-	bin := studyBuild(t, dir, src, files)
-	t.Log(studyRun(t, dir, bin, "-test.v", "-test.run=^TestChannelSchedules$"))
+	addManagedReference(t, dir, files)
+	bin := buildMachineTest(t, dir, src, files)
+	t.Log(runTestCommand(t, dir, bin, "-test.v", "-test.run=^TestChannelSchedules$"))
 }
 
 func TestFixedChannelSSA(t *testing.T) {
 	const examples = "examples/selectcase"
 	const cases = "internal/ssac/testdata/selectcase"
 	for _, dir := range []string{examples, cases} {
-		pkg := studyPackage(t, dir)
+		pkg := loadTestPackage(t, dir)
 		for _, tc := range []struct {
 			path, name               string
 			states, steps, runs, all int
@@ -54,15 +54,15 @@ func TestFixedChannelSSA(t *testing.T) {
 
 func TestFixedChannelLimitsSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"MixedClose", "LoopClose", "Records", "Both", "CloseFirst", "Twice", "Later", "Rebind", "ReboundAlias", "AliasClose", "Missing", "Pointers"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
-	code, err := studyFixed(pkg.Func("Stuck"))
+	code, err := compileFixedSetup(pkg.Func("Stuck"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,8 +71,8 @@ func TestFixedChannelLimitsSSA(t *testing.T) {
 
 func TestFixedChannelReplaySSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
-	fn := studyPackage(t, dir).Func("Snapshot")
-	code, err := studyFixed(fn)
+	fn := loadTestPackage(t, dir).Func("Snapshot")
+	code, err := compileFixedSetup(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,13 +81,13 @@ func TestFixedChannelReplaySSA(t *testing.T) {
 
 func TestFixedPanicSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	checkFixedGraph(t, dir, pkg.Func("RecoverPanic"), 1, 1, 1, 1)
 	checkFixedGraph(t, dir, pkg.Func("HelperRecover"), 2, 2, 1, 1)
 	checkFaultArms(t, dir, pkg.Func("DivideDefer"), 0, "s.W0")
 	for _, name := range []string{"PointerPanic", "BoxedPanic", "RecoverBuiltin", "helperPointerPanic", "MethodPanic"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "panic.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "panic.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -95,7 +95,7 @@ func TestFixedPanicSSA(t *testing.T) {
 	for _, name := range []string{"ScalarPanic", "UserPanic", "HelperPanic", "ClosurePanic", "PanicOnly"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
-			code, err := studyFixed(fn)
+			code, err := compileFixedSetup(fn)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -107,7 +107,7 @@ func TestFixedPanicSSA(t *testing.T) {
 
 func TestFixedChannelAliasesSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("Alias", func(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("Alias"), 6, 8, 3, 4)
 		checkSharedLoop(t, dir, pkg.Func("Alias"), 11, 16, 6, 12)

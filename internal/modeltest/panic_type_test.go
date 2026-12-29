@@ -34,7 +34,7 @@ func selectedPanic(i int) any {
 }
 
 // The same panic site and message need not mean the same failure.
-func TestMatchInterpretedPanic(t *testing.T) {
+func TestMatchModelPanic(t *testing.T) {
 	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
 		var failures []*schedtest.Failure
 		for i := range 7 {

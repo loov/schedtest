@@ -8,16 +8,16 @@ import (
 func TestFixedScriptSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/progress"
 	t.Run("Boundary", func(t *testing.T) {
-		studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(Script|Labels|ModelWitnesses|Changes|RecordChanges|RecordInputChanges|ModelChoices|ModelDynamicChoices)$", ".")
+		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(Script|Labels|ModelWitnesses|Changes|RecordChanges|RecordInputChanges|ModelChoices|ModelDynamicChoices)$", ".")
 	})
 	t.Run("NamedChoices", func(t *testing.T) {
-		guardBoundary(t, map[string]string{})
-		out := studyRun(t, dir, "go", "test", "-count=1", "-v", "-run", "^Test(NamedChoices|DynamicChoices)$", ".")
+		setTestOverlay(t, map[string]string{})
+		out := runTestCommand(t, dir, "go", "test", "-count=1", "-v", "-run", "^Test(NamedChoices|DynamicChoices)$", ".")
 		if strings.Count(out, "schedtest: compiled SSA runner") != 2 {
 			t.Fatal(out)
 		}
 	})
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("NamedRows", func(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("namedRows"), 6, 7, 4, 4)
 	})
@@ -48,22 +48,22 @@ func TestFixedScriptSSA(t *testing.T) {
 		{"sharedArraySource", "array_options_test.go"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(tc.name)); err == nil || !strings.Contains(err.Error(), tc.file+":") {
+			if _, err := compileFixedSetup(pkg.Func(tc.name)); err == nil || !strings.Contains(err.Error(), tc.file+":") {
 				t.Fatal(err)
 			}
 		})
 	}
 	for _, name := range []string{"Invalid", "Empty", "Dynamic"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "script.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "script.go:") {
 				t.Fatal(err)
 			}
 		})
 	}
-	tests := studyPackage(t, "internal/modeltest")
+	tests := loadTestPackage(t, "internal/modeltest")
 	for _, name := range []string{"TestScriptPredicates", "TestScriptInitialPredicate", "TestScriptGeneratedPredicate", "TestScriptEntryLabel", "TestAmbiguousNames"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(tests.Func(name).AnonFuncs[0]); err != nil {
+			if _, err := compileFixedSetup(tests.Func(name).AnonFuncs[0]); err != nil {
 				t.Fatal(err)
 			}
 		})

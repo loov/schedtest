@@ -4,7 +4,7 @@ import "testing"
 
 func TestStudyDepthAccess(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("SilentTree", func(t *testing.T) {
 		fn := pkg.Func("SilentTree")
 		code := frameCode(t, fn, pkg.Func("silentChild"))

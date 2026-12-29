@@ -7,8 +7,8 @@ import (
 
 func TestFixedRWMutexSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/rwmutex"
-	pkg := studyPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	pkg := loadTestPackage(t, dir)
+	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
 	t.Run("TryRead", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("TryRead"), 3, 3, 1, 1) })
 	t.Run("TryWrite", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("TryWrite"), 5, 5, 1, 1) })
 	t.Run("Setup", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Setup"), 1, 1, 1, 1) })
@@ -20,7 +20,7 @@ func TestFixedRWMutexSSA(t *testing.T) {
 	})
 	for _, name := range []string{"WrongRead", "WrongWrite", "Twice", "Foreign", "Conditional", "Different", "Loop", "Symmetric", "DeferredTry", "DeferredRead", "DeferredWrite"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -29,7 +29,7 @@ func TestFixedRWMutexSSA(t *testing.T) {
 
 func TestFixedRWMutexModelSSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("fusedWriter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("fusedWriter"), 17, 25, 9, 16) })
 	t.Run("queuedWriters", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("queuedWriters"), 60, 109, 51, 224) })
 	t.Run("TestUncontendedWriteLock", func(t *testing.T) {
@@ -42,10 +42,10 @@ func TestFixedRWMutexModelSSA(t *testing.T) {
 
 func TestStudySharedRWMutex(t *testing.T) {
 	const dir = "internal/ssac/testdata/rwmutex"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	checkSharedLoop(t, dir, pkg.Func("Mixed"), 52, 81, 30, 380)
 	checkSharedLoop(t, dir, pkg.Func("SharedField"), 157, 331, 175, 16100)
-	src, err := sharedBoundaryMachine(pkg.Func("SharedField"))
+	src, err := compileSharedMachine(pkg.Func("SharedField"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestStudySharedRWMutex(t *testing.T) {
 
 func TestStudyLockers(t *testing.T) {
 	const dir = "internal/ssac/testdata/rwmutex"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("reader", func(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("LockerCalls"), 13, 19, 7, 10)
 		checkSharedLoop(t, dir, pkg.Func("LockerCalls"), 33, 50, 18, 78)
@@ -70,7 +70,7 @@ func TestStudyLockers(t *testing.T) {
 		checkSharedLoop(t, dir, pkg.Func("DistinctLockers"), 35, 60, 26, 252)
 	})
 	for _, name := range []string{"WrongLocker", "EscapeLocker", "MutableLocker", "ReboundLocker"} {
-		if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+		if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}

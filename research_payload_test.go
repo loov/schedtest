@@ -8,7 +8,7 @@ import (
 
 func TestStudyRecoverPayload(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -56,7 +56,7 @@ func indirectPayload() any {return recover()}
 	pkg := depthPackage(t, src)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := studyFixed(pkg.Func("Payload" + tc.name))
+			_, err := compileFixedSetup(pkg.Func("Payload" + tc.name))
 			if tc.ok {
 				if err != nil {
 					t.Fatal(err)
@@ -70,7 +70,7 @@ func indirectPayload() any {return recover()}
 
 func TestStudyPayloadTypes(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	fn := studyPackage(t, dir).Func("PayloadTypes")
+	fn := loadTestPackage(t, dir).Func("PayloadTypes")
 	checkFixedGraph(t, dir, fn, 8, 13, 6, 6)
 }
 
@@ -99,22 +99,22 @@ func Budget%d(s *st.Scenario) {
 		src = append(src, "})\n}\n"...)
 	}
 	pkg := depthPackage(t, src)
-	if _, err := studyFixed(pkg.Func("Budget4")); err != nil {
+	if _, err := compileFixedSetup(pkg.Func("Budget4")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := studyFixed(pkg.Func("Budget257")); err == nil || !strings.Contains(err.Error(), "helper expansion exceeds budget") {
+	if _, err := compileFixedSetup(pkg.Func("Budget257")); err == nil || !strings.Contains(err.Error(), "helper expansion exceeds budget") {
 		t.Fatalf("expected budget diagnostic, got %v", err)
 	}
 }
 
 func TestStudyPayloadReplacement(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	fn := studyPackage(t, dir).Func("PayloadReplacement")
+	fn := loadTestPackage(t, dir).Func("PayloadReplacement")
 	checkFixedGraph(t, dir, fn, 4, 6, 3, 3)
 }
 
 func TestStudyPayloadRuntime(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	fn := studyPackage(t, dir).Func("PayloadRuntime")
+	fn := loadTestPackage(t, dir).Func("PayloadRuntime")
 	checkFixedGraph(t, dir, fn, 7, 11, 5, 5)
 }

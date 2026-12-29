@@ -32,19 +32,19 @@ func TestStudyCounterFrames(t *testing.T) {
 
 func TestStudyBarrier(t *testing.T) {
 	const dir = "examples/barrier"
-	checkFixedGraph(t, dir, studyPackage(t, dir).Func("Batch"), 52, 108, 57, 630)
+	checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("Batch"), 52, 108, 57, 630)
 	studySavedTests(t, dir, "pool_sched_test.go", "barrier_checks.txt")
 }
 
 func TestStudySignal(t *testing.T) {
 	const dir = "examples/signal"
-	checkFixedGraph(t, dir, studyPackage(t, dir).Func("Ready"), 12, 17, 6, 7)
+	checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("Ready"), 12, 17, 6, 7)
 	studySavedTests(t, dir, "signal_sched_test.go", "signal_checks.txt")
 }
 
 func TestStudyLedger(t *testing.T) {
 	const dir = "examples/ledger"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	checkFixedGraph(t, dir, pkg.Func("Payments"), 40, 68, 31, 80)
 	checkFixedGraph(t, dir, pkg.Func("Declined"), 3, 3, 2, 2)
 	studySavedTests(t, dir, "ledger_sched_test.go", "ledger_checks.txt")
@@ -52,7 +52,7 @@ func TestStudyLedger(t *testing.T) {
 
 func TestStudyMailbox(t *testing.T) {
 	const dir = "examples/mailbox"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	checkFixedGraph(t, dir, pkg.Func("Ready"), 9, 13, 5, 6)
 	checkFixedGraph(t, dir, pkg.Func("Contended"), 115, 304, 190, 7092)
 	checkFixedGraph(t, dir, pkg.Func("Timed"), 142, 308, 168, 3972)
@@ -63,8 +63,8 @@ func studySavedTests(t *testing.T, dir, test, fixture string) {
 	t.Helper()
 	files := map[string]string{}
 	addSavedTests(t, dir, test, fixture, files)
-	bin := studyBuild(t, dir, []byte("package "+filepath.Base(dir)+"\n"), files)
-	t.Log(studyRun(t, dir, bin, "-test.v"))
+	bin := buildMachineTest(t, dir, []byte("package "+filepath.Base(dir)+"\n"), files)
+	t.Log(runTestCommand(t, dir, bin, "-test.v"))
 }
 
 func addSavedTests(t *testing.T, dir, test, fixture string, files map[string]string) {
@@ -84,7 +84,7 @@ func addSavedTests(t *testing.T, dir, test, fixture string, files map[string]str
 
 func studyBaseline(t *testing.T, dir, name string) {
 	t.Run(name, func(t *testing.T) {
-		code, err := studyFixed(studyPackage(t, dir).Func(name))
+		code, err := compileFixedSetup(loadTestPackage(t, dir).Func(name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,8 +99,8 @@ func studyBaseline(t *testing.T, dir, name string) {
 		over := map[string]string{path: file}
 		addExamplePlan(t, dir, over)
 
-		bin := studyBuild(t, dir, code, over)
-		t.Log(studyRun(t, dir, bin, "-test.v", "-test.run=^TestBaseline$"))
+		bin := buildMachineTest(t, dir, code, over)
+		t.Log(runTestCommand(t, dir, bin, "-test.v", "-test.run=^TestBaseline$"))
 	})
 }
 
@@ -136,6 +136,6 @@ func addExamplePlan(t *testing.T, dir string, files map[string]string) {
 		}
 	}
 	src := filepath.Join(t.TempDir(), name)
-	studyWrite(t, src, data)
+	writeTestFile(t, src, data)
 	files[dest] = src
 }

@@ -134,7 +134,7 @@ func TestStudyBenchmarks(t *testing.T) {
 	for _, target := range targets {
 		pkg := pkgs[target.dir]
 		if pkg == nil {
-			pkg = studyPackage(t, target.dir)
+			pkg = loadTestPackage(t, target.dir)
 			pkgs[target.dir] = pkg
 		}
 	}
@@ -182,13 +182,13 @@ func TestStudyBenchmarks(t *testing.T) {
 				}
 			case "fixed", "reserved":
 				start := time.Now()
-				src, err := studyFixed(pkg.Func(target.name))
+				src, err := compileFixedSetup(pkg.Func(target.name))
 				if err != nil {
 					t.Fatal(err)
 				}
 				t.Log(dir, "emit fixed", time.Since(start), "bytes", len(src))
 				tmp := filepath.Join(t.TempDir(), "fixed.go")
-				studyWrite(t, tmp, src)
+				writeTestFile(t, tmp, src)
 				edits[path("fixed_ssa_test.go")] = tmp
 				init = "m:=machineSSA()"
 				if mode == "reserved" && rows {
@@ -209,7 +209,7 @@ func TestStudyBenchmarks(t *testing.T) {
 			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact, "", "", expectedStates, lanes != "")
 			label := target.name + "." + mode
 			start := time.Now()
-			bin := studyBuild(t, dir, []byte(src), edits)
+			bin := buildMachineTest(t, dir, []byte(src), edits)
 			took := time.Since(start)
 			file, err := os.Stat(bin)
 			if err != nil {
@@ -226,7 +226,7 @@ func TestStudyBenchmarks(t *testing.T) {
 				}
 			}
 			start = time.Now()
-			stats := studyRun(t, dir, bin, "-test.run=^TestStudyCheck$", "-test.v")
+			stats := runTestCommand(t, dir, bin, "-test.run=^TestStudyCheck$", "-test.v")
 			t.Log(label, "build", took, "bytes", file.Size(), "first process", time.Since(start), stats)
 			binaries = append(binaries, executable{dir, bin, mode, label})
 		}
@@ -237,7 +237,7 @@ func TestStudyBenchmarks(t *testing.T) {
 	logs := map[string]*strings.Builder{}
 	for round := range 20 {
 		for _, run := range binaries {
-			data := studyRun(t, run.dir, run.bin, "-test.run=^$", "-test.bench=^BenchmarkStudy", "-test.benchmem", "-test.benchtime=100ms")
+			data := runTestCommand(t, run.dir, run.bin, "-test.run=^$", "-test.bench=^BenchmarkStudy", "-test.benchmem", "-test.benchtime=100ms")
 			if logs[run.mode] == nil {
 				logs[run.mode] = new(strings.Builder)
 			}
@@ -249,7 +249,7 @@ func TestStudyBenchmarks(t *testing.T) {
 		slices.Reverse(binaries)
 	}
 	for mode, b := range logs {
-		studyWrite(t, filepath.Join(out, mode+".txt"), []byte(b.String()))
+		writeTestFile(t, filepath.Join(out, mode+".txt"), []byte(b.String()))
 	}
 }
 
@@ -307,7 +307,7 @@ func studyPlanOverlay(t *testing.T, dir string) map[string]string {
 		t.Fatal(err)
 	}
 	generated := filepath.Join(t.TempDir(), "generated_test.go")
-	studyRun(t, ".", "sh", "docs/compiled-overlay/reference.sh", "--plan", filepath.Base(dir), generated)
+	runTestCommand(t, ".", "sh", "docs/compiled-overlay/reference.sh", "--plan", filepath.Base(dir), generated)
 	return map[string]string{dest: generated}
 }
 

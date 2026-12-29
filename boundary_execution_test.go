@@ -23,7 +23,7 @@ func TestCompiledExecutionSize(t *testing.T) {
 
 func TestCompiledBindingCopies(t *testing.T) {
 	var m Machine[ModelState]
-	if m.compiledSource() != nil || m.execution.reference() || m.execution.specialized() {
+	if m.unmodifiedTypedMachine() != nil || m.execution.reference() || m.execution.specialized() {
 		t.Fatal("empty machine has compiled configuration")
 	}
 	BindSSAPredicate(&m, "ready", func(id ModelState) bool { return id == 1 }, false)

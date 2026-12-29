@@ -4,7 +4,7 @@ import "testing"
 
 func TestStudyRecoverAfterPark(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("TestRecoverAfterPark").AnonFuncs[0]
 	t.Run("inline", func(t *testing.T) {
 		checkFixedGraph(t, dir, fn, 11, 16, 6, 7)
@@ -17,7 +17,7 @@ func TestStudyRecoverAfterPark(t *testing.T) {
 
 func TestStudyDeferredAcquire(t *testing.T) {
 	const dir = "internal/ssac/testdata/mutex"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("DeferredAcquire")
 	t.Run("inline", func(t *testing.T) {
 		checkFixedGraph(t, dir, fn, 4, 5, 2, 2)

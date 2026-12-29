@@ -102,7 +102,7 @@ func RegisterSSAFrames(variant, file string, line int, literal bool, offset, inp
 	sites.add(variant, file, line, literal, compiledSite{inputs: inputs, linear: linear, offset: offset})
 }
 
-func (site compiledSite) prepareFrames(cfg ModelConfig, setup any, input *compiledCase, check modeCheck) (Machine[ModelState], error) {
+func (site compiledSite) bindManagedMachine(cfg ModelConfig, setup any, input *compiledCase, check modeCheck) (Machine[ModelState], error) {
 	var saved any
 	if input != nil {
 		saved = copyCase(input.value)
@@ -138,18 +138,18 @@ type frameBinding struct {
 	variant bool
 }
 
-func (b frameBinding) machine() (Machine[ModelState], error) {
+func (b frameBinding) managedMachine() (Machine[ModelState], error) {
 	// Replay and observer probes must not recursively cross-check.
-	return b.prepareFrames(b.cfg, b.setup, b.input, nil)
+	return b.bindManagedMachine(b.cfg, b.setup, b.input, nil)
 }
 
 // Keep the typed transition and compact journal on the hot path.
 // Bind private replay state only for the final failure. Do not retain
 // its snapshots or share a history between concurrent searches.
-func bindFrameHistory[S comparable](b frameBinding, src *Machine[S]) {
+func bindManagedHistory[S comparable](b frameBinding, src *Machine[S]) {
 	if src.History == nil && b.features&implicitSteps != 0 {
 		src.History = func(events []Event) []WaitEdge {
-			m, err := b.machine()
+			m, err := b.managedMachine()
 			if err != nil {
 				panic(limitation(err.Error()))
 			}
@@ -158,14 +158,14 @@ func bindFrameHistory[S comparable](b frameBinding, src *Machine[S]) {
 	}
 }
 
-func fixedView[S comparable](b frameBinding, src Machine[S], plan SSANativeProjection) (Machine[ModelState], error) {
+func bindFixedMachine[S comparable](b frameBinding, src Machine[S], plan SSANativeProjection) (Machine[ModelState], error) {
 	steps := command.Model
 	if b.cfg.SharedMemory {
 		steps = command.SharedMemory
 	}
-	bindFrameHistory(b, &src)
-	if b.cfg.Mode == ModelOptimized && needsFrameReductions(b, &src) {
-		m, err := b.machine()
+	bindManagedHistory(b, &src)
+	if b.cfg.Mode == ModelOptimized && needsManagedReductions(b, &src) {
+		m, err := b.managedMachine()
 		if err != nil {
 			return m, err
 		}
@@ -178,7 +178,7 @@ func fixedView[S comparable](b frameBinding, src Machine[S], plan SSANativeProje
 		m.built = &original
 		return m, nil
 	}
-	m, err := compiledView(src, b.cfg.Mode, steps)
+	m, err := indexTypedSnapshots(src, b.cfg.Mode, steps)
 	if err != nil {
 		return m, err
 	}
@@ -195,7 +195,7 @@ func fixedView[S comparable](b frameBinding, src Machine[S], plan SSANativeProje
 // The fixed layout can prove symmetry for a simple group. Other groups
 // need the model's per-word access records and allocation probes. Even
 // with a fixed key, lanes need the entry proof and the indexed walk.
-func needsFrameReductions[S comparable](b frameBinding, src *Machine[S]) bool {
+func needsManagedReductions[S comparable](b frameBinding, src *Machine[S]) bool {
 	if b.features&actorLanes != 0 {
 		return true
 	}
@@ -208,6 +208,6 @@ func needsFrameReductions[S comparable](b frameBinding, src *Machine[S]) bool {
 	return b.features&actorGroups != 0 && src.Canonical == nil
 }
 
-func (opts Options) frameReductions() bool {
+func (opts Options) requestsReductions() bool {
 	return !opts.Compact && (opts.Symmetry || opts.Auto || opts.Reduction != ReductionNone)
 }

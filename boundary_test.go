@@ -74,7 +74,7 @@ func TestChildFilter(t *testing.T) {
 	}
 }
 
-func guardBoundary(t *testing.T, edits map[string]string) {
+func setTestOverlay(t *testing.T, edits map[string]string) {
 	t.Helper()
 	// Forward test fixture edits through both go commands.
 	data, err := json.Marshal(map[string]any{"Replace": edits})
@@ -82,12 +82,12 @@ func guardBoundary(t *testing.T, edits map[string]string) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "overlay.json")
-	studyWrite(t, path, data)
+	writeTestFile(t, path, data)
 	t.Setenv("GOFLAGS", os.Getenv("GOFLAGS")+" \"-overlay="+path+"\"")
 }
 
 func TestRunTestExternal(t *testing.T) {
-	guardBoundary(t, map[string]string{})
+	setTestOverlay(t, map[string]string{})
 	out, err := testBoundary(t, "-tags=boundarytag", "-run", "^Test(External|Tagged|Compile|RuntimeChoices)$", ".")
 	if err != nil || strings.Count(out, "schedtest: compiled SSA runner") != 4 {
 		t.Fatal(err, out)
@@ -200,7 +200,7 @@ func TestRunTestReference(t *testing.T) {
 }
 
 func TestRunTestPanicNilSetting(t *testing.T) {
-	guardBoundary(t, map[string]string{})
+	setTestOverlay(t, map[string]string{})
 	if out, err := testBoundary(t, "-run", "^TestPanicNilSetting$", "."); err != nil {
 		t.Fatal(err, out)
 	}
@@ -224,6 +224,6 @@ func TestRunTestFrames(t *testing.T) {
 }
 
 func TestRunTestInitializers(t *testing.T) {
-	guardBoundary(t, map[string]string{})
+	setTestOverlay(t, map[string]string{})
 	studyGoTest(t, "internal/ssac/testdata/initializers", "TestInitializers")
 }

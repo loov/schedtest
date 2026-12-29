@@ -143,7 +143,7 @@ const boundaryTag = "schedtest_ssa"
 
 // Build once per package process. Keep a copy independent of the
 // first test's TempDir so its cleanup cannot race another test.
-func buildBoundary(ctx context.Context, dir string, sources sourceVariants) ([]byte, error) {
+func buildChild(ctx context.Context, dir string, sources sourceVariants) ([]byte, error) {
 	b := gosource.Build{Context: ctx}
 	meta, err := b.List(startDir)
 	if err != nil {
@@ -200,7 +200,7 @@ func buildBoundary(ctx context.Context, dir string, sources sourceVariants) ([]b
 // their sites so an unrelated unsupported setup cannot fail this test.
 // A frame target applies to one setup in this SSA program. Ordinary
 // package builds keep the inline policy while the study compares both.
-func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function) error {
+func writePackageMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function) error {
 	return writeMachines(pkg, meta, dir, files, frames, nil)
 }
 
@@ -269,7 +269,7 @@ func writeMachines(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 
 func writeMachineFile(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, src []byte) error {
 	n := len(files)
-	src, err := namespaceMachine(src, n, pkg.Pkg.Scope())
+	src, err := renameMachineSymbols(src, n, pkg.Pkg.Scope())
 	if err != nil {
 		return err
 	}
@@ -323,11 +323,11 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		var src []byte
 		var err error
 		reject := func(shared bool, err error) []byte {
-			return []byte(fmt.Sprintf("\nfunc init(){st.RejectSSA(%q,%q,%d,%t,%q,%t,%t)}\n", id, file, pos.Line, fn.Parent() != nil, err.Error(), shared, errors.As(err, new(Limitation))))
+			return []byte(fmt.Sprintf("\nfunc init(){st.RegisterSSARejection(%q,%q,%d,%t,%q,%t,%t)}\n", id, file, pos.Line, fn.Parent() != nil, err.Error(), shared, errors.As(err, new(Limitation))))
 		}
-		register, shared := "RegisterSSA", "RegisterSharedSSA"
+		register, shared := "RegisterSSAMachine", "RegisterSSASharedMachine"
 		if len(fn.Params) == 2 {
-			register, shared = "RegisterCaseSSA", "RegisterSharedCaseSSA"
+			register, shared = "RegisterSSACase", "RegisterSSASharedCase"
 		}
 		// Managed frames bind history types and the sequential specification
 		// at run time. They also run initializers and pool factories.
@@ -335,9 +335,9 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 		managed := internalRegistrations(pkg) || linear || variant != nil && (variant.config.FreshGlobals || len(variant.config.Pools) > 0)
 		if !managed && variant != nil {
 			var unchanged bool
-			src, unchanged, err = variant.machine(fn)
+			src, unchanged, err = variant.compileFixed(fn)
 			if unchanged {
-				src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.RegisterUnchangedSSA(%q,%q,%d,%t)}\n", registrationPackage(pkg), "github.com/loov/schedtest", id, file, pos.Line, fn.Parent() != nil))
+				src = []byte(fmt.Sprintf("package %s\nimport st %q\nfunc init(){st.RegisterSSAAlias(%q,%q,%d,%t)}\n", registrationPackage(pkg), "github.com/loov/schedtest", id, file, pos.Line, fn.Parent() != nil))
 				if err := write(src); err != nil {
 					return err
 				}
@@ -345,7 +345,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 			}
 			native.Reject = fmt.Sprintf("%s:%d: native projection does not support source variants", file, pos.Line)
 		} else if !managed {
-			src, err = boundaryMachine(fn, frames[fn], &native)
+			src, err = compileFixedMachine(fn, frames[fn], &native)
 		}
 		// A caller can set limits after the binary has been built.
 		// Generate the managed version even for specialized sites so
@@ -385,7 +385,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 			if native.NilPanic {
 				panicField = ",NilPanic:true"
 			} else if v := native.Panic; v != nil {
-				// namespaceMachine keeps the source type in an alias even
+				// renameMachineSymbols keeps the source type in an alias even
 				// if the generated declarations use the same identifier.
 				typ := types.TypeString(types.Unalias(v.Type()), func(*types.Package) string { return "" })
 				src = fmt.Appendf(src, "\ntype panicTypeSSA = %s\n", typ)
@@ -396,7 +396,7 @@ func writeMachineRoots(pkg *ssa.Package, meta gosource.Package, dir string, file
 			// the entire generated file is byte-identical, register
 			// its factory twice instead of compiling another copy.
 			if variant == nil && frames[fn] == nil {
-				memory, err := sharedBoundaryMachine(fn)
+				memory, err := compileSharedMachine(fn)
 				if sharedErr != nil {
 					src = append(src, reject(true, sharedErr)...)
 				} else if err != nil {
@@ -433,11 +433,11 @@ func recoverFixed(fn *ssa.Function, err *error) {
 	}
 }
 
-func boundaryCode(fn *ssa.Function) ([]byte, error) {
-	return boundaryMachine(fn, nil, nil)
+func compileFixedSetup(fn *ssa.Function) ([]byte, error) {
+	return compileFixedMachine(fn, nil, nil)
 }
 
-func boundaryMachine(fn, frame *ssa.Function, native *nativeProjection) (src []byte, err error) {
+func compileFixedMachine(fn, frame *ssa.Function, native *nativeProjection) (src []byte, err error) {
 	defer recoverFixed(fn, &err)
 	if uninstantiated(fn) || len(fn.FreeVars) != 0 {
 		return nil, fmt.Errorf("%s: need a closed non-generic scenario", fn)
@@ -456,7 +456,7 @@ func boundaryMachine(fn, frame *ssa.Function, native *nativeProjection) (src []b
 // The ordinary setup has already passed the closure and signature
 // checks. Analyze the configuration separately so that the generated
 // variant cannot silently inherit assumptions from the default model.
-func sharedBoundaryMachine(fn *ssa.Function) (src []byte, err error) {
+func compileSharedMachine(fn *ssa.Function) (src []byte, err error) {
 	defer recoverFixed(fn, &err)
 	a, err := analyze(fn, ModelConfig{SharedMemory: true})
 	if err != nil {
@@ -467,7 +467,7 @@ func sharedBoundaryMachine(fn *ssa.Function) (src []byte, err error) {
 
 // Move each machine's declarations and imports out of the way of
 // the source package and of other machines in the same build.
-func namespaceMachine(src []byte, n int, scope *types.Scope) ([]byte, error) {
+func renameMachineSymbols(src []byte, n int, scope *types.Scope) ([]byte, error) {
 	fs := token.NewFileSet()
 	f, err := parser.ParseFile(fs, "", src, 0)
 	if err != nil {

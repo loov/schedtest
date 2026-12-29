@@ -34,7 +34,7 @@ func (m Machine[Snapshot]) Interchangeable(first, count int) Machine[Snapshot] {
 	case first < 0 || first > m.Actors-count:
 		panic(fmt.Sprintf("schedtest: interchangeable actors %d..%d outside 0..%d", first, first+count-1, m.Actors-1))
 	}
-	source := m.compiledSource()
+	source := m.unmodifiedTypedMachine()
 	// Without a canonical key the reason lists every group declared here.
 	describe := m.Canonical == nil || m.symmetryReason != "" && m.symmetryReason == exchangeReason(m.exchange)
 	offer, unstarted, previous := m.Offer, m.Unstarted, m.Representative

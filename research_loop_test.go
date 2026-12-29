@@ -10,8 +10,10 @@ import (
 
 func TestFixedLoopSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/loops"
-	pkg := studyPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestUpdatesShared$", ".") })
+	pkg := loadTestPackage(t, dir)
+	t.Run("SharedMemory", func(t *testing.T) {
+		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestUpdatesShared$", ".")
+	})
 	for _, name := range []string{"word", "narrow", "wraps", "helper", "slice", "nested", "pointer"} {
 		t.Run(name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(name), 2, 2, 1, 1) })
 	}
@@ -23,18 +25,20 @@ func TestFixedLoopSSA(t *testing.T) {
 	checkFaultArms(t, dir, pkg.Func("division"), 0, "false")
 	for _, name := range []string{"changing", "allocating", "growingText", "helperBudget"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "control_test.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "control_test.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
 	const slices = "internal/ssac/testdata/slices"
-	t.Run("BackEdge", func(t *testing.T) { checkFixedGraph(t, slices, studyPackage(t, slices).Func("BackEdge"), 3, 3, 1, 1) })
+	t.Run("BackEdge", func(t *testing.T) {
+		checkFixedGraph(t, slices, loadTestPackage(t, slices).Func("BackEdge"), 3, 3, 1, 1)
+	})
 }
 
 func TestFixedInlineSSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -56,14 +60,14 @@ func TestFixedInlineSSA(t *testing.T) {
 	}
 	t.Run("TestInlineCheck", func(t *testing.T) {
 		const dir = "examples/race"
-		body := studyPackage(t, dir).Func("TestInlineCheck").AnonFuncs[0]
+		body := loadTestPackage(t, dir).Func("TestInlineCheck").AnonFuncs[0]
 		checkFixedGraph(t, dir, body.AnonFuncs[0], 6, 8, 3, 4)
 	})
 }
 
 func TestFixedLoopBudget(t *testing.T) {
 	const dir = "internal/ssac/testdata/loops"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"spin", "limitEdge"} {
 		t.Run(name, func(t *testing.T) { compareFixedStudy(t, dir, "loopbudget", fixedWithModel(t, pkg.Func(name))) })
 	}
@@ -75,7 +79,7 @@ func TestFixedLoopBudget(t *testing.T) {
 	})
 	for _, name := range []string{"unlimited", "descending", "overBudget", "skipIncrement", "skipTest", "wrapping"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err != nil {
+			if _, err := compileFixedSetup(pkg.Func(name)); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -89,7 +93,7 @@ func checkSharedLoop(t *testing.T, dir string, fn *ssa.Function, states, steps, 
 
 func checkSharedGraphMerges(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all, extra int) {
 	t.Helper()
-	src, err := sharedBoundaryMachine(fn)
+	src, err := compileSharedMachine(fn)
 	if err != nil {
 		t.Fatal(err)
 	}

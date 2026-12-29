@@ -19,7 +19,7 @@ func (*compiledExecution[S]) reference() bool { return false }
 
 func (m *Machine[S]) directSearch(Options) searchMethods { return nil }
 
-func (m *Machine[S]) compiledSource() searchMethods { return nil }
+func (m *Machine[S]) unmodifiedTypedMachine() searchMethods { return nil }
 
 func (*compiledExecution[S]) script() *compiledScript[S] { return nil }
 

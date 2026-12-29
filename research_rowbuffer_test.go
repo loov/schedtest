@@ -21,15 +21,15 @@ func TestStudyRowBufferSchedules(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "check.go")
-	studyWrite(t, path, src)
+	writeTestFile(t, path, src)
 	files[dest] = path
-	guardBoundary(t, files)
+	setTestOverlay(t, files)
 	studyGoTest(t, dir, "TestTransferGraph", "TestTransfer", "TestInterruptible", "TestDeadlineRace")
 }
 
 func TestStudyCompiledRowBuffer(t *testing.T) {
 	const dir = "examples/rowbuffer"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	checkFixedGraph(t, dir, pkg.Func("Transfer"), 1387, 4332, 2946, 0)
 	checkFixedGraph(t, dir, pkg.Func("Interruptible"), 49584, 180748, 131209, 0)
 }

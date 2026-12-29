@@ -8,8 +8,8 @@ import (
 
 func TestFixedWaitGroupSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/waitgroup"
-	pkg := studyPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
+	pkg := loadTestPackage(t, dir)
+	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -27,7 +27,7 @@ func TestFixedWaitGroupSSA(t *testing.T) {
 	})
 	for _, name := range []string{"LoopDefer", "NoProgress", "Spin", "Extra", "Duplicate", "Underflow", "Overflow", "Add", "Indirect", "Repeated", "DeferredWait"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -36,7 +36,7 @@ func TestFixedWaitGroupSSA(t *testing.T) {
 
 func TestFixedWaitGroupModelSSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("Dependencies", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("TestDependencies").AnonFuncs[4], 4, 5, 2, 2) })
 	t.Run("LostUpdate", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("lostUpdate"), 8, 13, 6, 6) })
 

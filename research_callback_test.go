@@ -7,7 +7,7 @@ import (
 
 func TestFixedCallbackSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -21,14 +21,14 @@ func TestFixedCallbackSSA(t *testing.T) {
 	}
 	for _, name := range []string{"ReplaceCallback", "EscapeCallback", "NilCallback"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "callback.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "callback.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
 	t.Run("Unused", func(t *testing.T) {
 		const model = "internal/modeltest"
-		fn := studyPackage(t, model).Func("TestUnusedCallback").AnonFuncs[0]
+		fn := loadTestPackage(t, model).Func("TestUnusedCallback").AnonFuncs[0]
 		checkFixedGraph(t, model, fn, 1, 1, 1, 1)
 	})
 }

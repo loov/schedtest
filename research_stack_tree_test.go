@@ -9,7 +9,7 @@ import (
 
 func TestStudyStackTree(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name, helper, fixture    string
 		states, steps, runs, all int
@@ -33,7 +33,7 @@ func TestStudyStackTree(t *testing.T) {
 // The first self call decreases the depth by one. The second keeps
 // it or skips zero. Report that call in both layouts.
 func TestStudySiblingDiagnostic(t *testing.T) {
-	pkg := studyPackage(t, "internal/ssac/testdata/structcase")
+	pkg := loadTestPackage(t, "internal/ssac/testdata/structcase")
 	for _, tc := range []struct{ setup, helper, site string }{
 		{"NondecreasingSibling", "stuckRight", "sibling.go:42:"},
 		{"SkipZeroSibling", "skipZero", "skip.go:17:"},
@@ -58,7 +58,7 @@ func TestStudySiblingDiagnostic(t *testing.T) {
 
 func TestStudyDeepTreeRoots(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		setup string
 		steps int

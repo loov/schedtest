@@ -18,7 +18,7 @@ import (
 )
 
 // program is one generated snippet. run executes it in Go, and setup
-// compares its result with want in the interpreter.
+// compares its result with want in the model.
 type program struct {
 	pattern int
 	text    string
@@ -141,9 +141,9 @@ func check(s *schedtest.Scenario, want string, f func() string) {
 	})
 }
 
-// interpret returns the interpreter's error for p, and whether it refused
+// runModel returns the model's error for p, and whether it refused
 // the program with a limitation.
-func interpret(p program, want string) (refused bool, err error) {
+func runModel(p program, want string) (refused bool, err error) {
 	m, err := schedtest.CompileCase(want, p.setup)
 	if err != nil {
 		return true, err
@@ -152,13 +152,13 @@ func interpret(p program, want string) (refused bool, err error) {
 	return errors.As(err, new(schedtest.Limitation)), err
 }
 
-// ran reports a pattern of which the interpreter refused every program,
+// checkPatternCoverage fails if every program for a pattern was refused,
 // because the test then compares nothing.
-func ran(t *testing.T, programs []program, accepted map[int]bool, last map[int]error) {
+func checkPatternCoverage(t *testing.T, programs []program, accepted map[int]bool, last map[int]error) {
 	for _, p := range programs {
 		if !accepted[p.pattern] {
 			accepted[p.pattern] = true
-			t.Errorf("the interpreter refused every program like\n\t%s\n%v", p.text, last[p.pattern])
+			t.Errorf("the model refused every program like\n\t%s\n%v", p.text, last[p.pattern])
 		}
 	}
 }
@@ -168,7 +168,7 @@ func TestPrograms(t *testing.T) {
 	refusals := 0
 	for _, p := range programs {
 		want := p.run()
-		refused, err := interpret(p, want)
+		refused, err := runModel(p, want)
 		if refused {
 			refusals++
 			last[p.pattern] = err
@@ -184,10 +184,10 @@ func TestPrograms(t *testing.T) {
 			if _, value, ok := strings.Cut(got, "got<"); ok {
 				got = value[:strings.LastIndex(value, ">")]
 			}
-			t.Errorf("%s\n\tGo:          %s\n\tinterpreter: %s", p.text, want, got)
+			t.Errorf("%s\n\tGo:    %s\n\tmodel: %s", p.text, want, got)
 		}
 	}
-	ran(t, programs, accepted, last)
+	checkPatternCoverage(t, programs, accepted, last)
 	t.Logf("%d programs, %d refused", len(programs), refusals)
 }
 
@@ -221,17 +221,17 @@ func TestCrashes(t *testing.T) {
 			t.Errorf("%s\n\tdid not crash in Go", p.text)
 			continue
 		}
-		refused, err := interpret(p, "no value")
+		refused, err := runModel(p, "no value")
 		if refused {
 			last[p.pattern] = err
 			continue
 		}
 		accepted[p.pattern] = true
 		if err == nil || !strings.Contains(err.Error(), want[i]) {
-			t.Errorf("%s\n\tGo:          %s\n\tinterpreter: %v", p.text, want[i], err)
+			t.Errorf("%s\n\tGo:    %s\n\tmodel: %v", p.text, want[i], err)
 		}
 	}
-	ran(t, crashes, accepted, last)
+	checkPatternCoverage(t, crashes, accepted, last)
 }
 
 // TestDistinctResults keeps the comparison independent of any shortening

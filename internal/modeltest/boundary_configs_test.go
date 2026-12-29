@@ -73,7 +73,7 @@ func (v *testVariants) nativeReplay() error {
 	replace(TestReplayNativePanicOrigin, "modeltest.operationPanic", "operationOK")
 	replace(TestReplayNativePanicOrigin, "modeltest.operationOK", "operationStringPanic")
 	replace(TestNativeReplacementMismatch, "strconv.FormatInt", schedtest.Replacement(fixedCode))
-	for _, owner := range []any{countedLostUpdate, TestReplayNativeRefusesInterpretedConditions} {
+	for _, owner := range []any{countedLostUpdate, TestReplayNativeRejectsCoverAndLeadsTo} {
 		replace(owner, "modeltest.countSetup", schedtest.Replacement(skipCount))
 	}
 	return nil

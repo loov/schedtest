@@ -10,10 +10,10 @@ import (
 
 func TestFixedLaneOrderedSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/laneobserver"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"ChangedStride", "PastEnd", "PauseInsideScan", "SavedAddress", "WriteThroughAlias"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "ordered.go:") && !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "ordered.go:") && !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -23,7 +23,7 @@ func TestFixedLaneOrderedSSA(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "lanes.go")
-	studyWrite(t, path, append([]byte("package laneobserver\n"), body...))
+	writeTestFile(t, path, append([]byte("package laneobserver\n"), body...))
 	for _, tc := range []struct {
 		name                                             string
 		states, steps, runs, paths, reduced, edges, swap int
@@ -45,16 +45,18 @@ func TestFixedLaneOrderedSSA(t *testing.T) {
 			runFixedStudy(t, dir, path, code, true)
 		})
 	}
-	t.Run("RunTest", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestCaseOrderedRead$", ".") })
+	t.Run("RunTest", func(t *testing.T) {
+		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCaseOrderedRead$", ".")
+	})
 
 	const model = "internal/modeltest"
-	kept := studyPackage(t, model).Func("TestLaneKept").AnonFuncs
+	kept := loadTestPackage(t, model).Func("TestLaneKept").AnonFuncs
 	replay, err := os.ReadFile("internal/ssac/testdata/fixed/lanereplay.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	target := filepath.Join(t.TempDir(), "replay.go")
-	studyWrite(t, target, append([]byte("package modeltest\n"), replay...))
+	writeTestFile(t, target, append([]byte("package modeltest\n"), replay...))
 	// The first worker chooses one, then the second finishes
 	// with zero. The first writes after the scan but before the
 	// reader checks the result. Moving the write before the scan

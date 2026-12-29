@@ -296,6 +296,6 @@ func (e *emitter) emitPanic(b *body, p *ssa.Panic, arg func(ssa.Value) string) {
 	// Canonicalize byte and rune just as the model does for replay.
 	typ := types.Typ[v.Type().Underlying().(*types.Basic).Kind()]
 	prefix := fmt.Sprintf("%s %s: panic: ", site(p.Parent(), p.Pos()), p.Parent().Name())
-	e.line("s.Panic=st.NewStudyPanic(%q+fmt.Sprint(%s(%s)),%q)", prefix, typ, arg(v), e.panicType(v.Type()))
+	e.line("s.Panic=st.NewSSAPanic(%q+fmt.Sprint(%s(%s)),%q)", prefix, typ, arg(v), e.panicType(v.Type()))
 	e.line("*f=frame%sSSA{PC:-1};return", b.suffix)
 }

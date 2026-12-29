@@ -8,8 +8,8 @@ import (
 
 func TestFixedSetupSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/setupcase"
-	pkg := studyPackage(t, dir)
-	t.Run("SharedMemory", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestSetupShared$", ".") })
+	pkg := loadTestPackage(t, dir)
+	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestSetupShared$", ".") })
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -30,12 +30,12 @@ func TestFixedSetupSSA(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			// Each specialization shares the source program with subsequent
 			// model analysis and emission, even for repeated closure creation.
-			before, err := studyFixed(fn)
+			before, err := compileFixedSetup(fn)
 			if err != nil {
 				t.Fatal(err)
 			}
 			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.all)
-			after, err := studyFixed(fn)
+			after, err := compileFixedSetup(fn)
 			if err != nil || !bytes.Equal(before, after) {
 				t.Fatalf("unstable setup emission: %v", err)
 			}
@@ -43,19 +43,19 @@ func TestFixedSetupSSA(t *testing.T) {
 	}
 	for _, name := range []string{"Endless", "OverBudget", "Large", "BadGroup", "Divide", "Bounds", "Taken", "Unknown"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
 	t.Run("ConcurrentExplore", func(t *testing.T) {
 		const dir = "internal/modeltest"
-		checkFixedGraph(t, dir, studyPackage(t, dir).Func("TestConcurrentExplore").AnonFuncs[0], 255, 486, 237, 34650)
+		checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("TestConcurrentExplore").AnonFuncs[0], 255, 486, 237, 34650)
 	})
 }
 
 func TestFixedSetupReplaySSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	fn := studyPackage(t, dir).Func("TestLoopFieldChanges").AnonFuncs[0]
+	fn := loadTestPackage(t, dir).Func("TestLoopFieldChanges").AnonFuncs[0]
 	compareFixedStudy(t, dir, "setupreplay", fixedWithModel(t, fn), fn)
 }

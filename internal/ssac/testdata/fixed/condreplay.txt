@@ -18,7 +18,7 @@ func condFailure[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *
 	if opts.Schedule != "" && st.Schedule(f.Path) != opts.Schedule {
 		t.Fatal(opts, f.Path)
 	}
-	if _, ok := errors.AsType[st.StudyPanic](f.Cause); !ok && f.Cause != st.Deadlock(0) {
+	if _, ok := errors.AsType[st.SSAPanic](f.Cause); !ok && f.Cause != st.Deadlock(0) {
 		t.Fatal(opts, err)
 	}
 	return f
@@ -34,7 +34,7 @@ func TestCompiled(t *testing.T) {
 	}
 	for _, schedule := range awakeSSA {
 		f := condFailure(t, m, st.Options{Schedule: schedule})
-		if _, ok := errors.AsType[st.StudyPanic](f.Cause); !ok {
+		if _, ok := errors.AsType[st.SSAPanic](f.Cause); !ok {
 			t.Fatal(f)
 		}
 	}

@@ -7,20 +7,20 @@ import (
 
 func TestFixedNilChannelSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("Limits", func(t *testing.T) {
-		if _, err := studyFixed(pkg.Func("DisabledPointer")); err == nil || !strings.Contains(err.Error(), "nil.go:") {
+		if _, err := compileFixedSetup(pkg.Func("DisabledPointer")); err == nil || !strings.Contains(err.Error(), "nil.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
 	t.Run("Boundary", func(t *testing.T) {
-		studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestDisabled(Shared)?$", ".")
+		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestDisabled(Shared)?$", ".")
 	})
 	t.Run("Disabled", func(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("Disabled"), 4, 5, 2, 2)
 	})
 	const model = "internal/modeltest"
-	m := studyPackage(t, model)
+	m := loadTestPackage(t, model)
 	t.Run("TestChannels", func(t *testing.T) {
 		checkFixedGraph(t, model, m.Func("TestChannels").AnonFuncs[0], 14, 20, 7, 12)
 	})

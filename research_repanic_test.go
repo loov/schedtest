@@ -9,14 +9,14 @@ import (
 
 func TestStudyPanicReplacement(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	// A replacement on an ordinary return can leave the original
 	// return after the new panic or the recovering defer's return.
 	// Running the machine alone cannot observe that second exit.
 	t.Setenv("GOFLAGS", os.Getenv("GOFLAGS")+" -vet=unreachable")
 	for _, name := range []string{"LateEffect", "LateCall", "RepeatedPanic", "LatePointer", "HelperReplacement", "ConditionalReplacement"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "repanic.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "repanic.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})

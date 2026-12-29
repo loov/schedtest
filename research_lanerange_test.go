@@ -10,13 +10,13 @@ import (
 
 func TestFixedLaneRangeSSA(t *testing.T) {
 	const model = "internal/modeltest"
-	kept := studyPackage(t, model).Func("TestLaneKept").AnonFuncs
+	kept := loadTestPackage(t, model).Func("TestLaneKept").AnonFuncs
 	body, err := os.ReadFile("internal/ssac/testdata/fixed/lanes.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "lanes.go")
-	studyWrite(t, path, append([]byte("package modeltest\n"), body...))
+	writeTestFile(t, path, append([]byte("package modeltest\n"), body...))
 	for _, tc := range []struct {
 		name                             string
 		i, states, steps, reduced, edges int
@@ -33,16 +33,16 @@ func TestFixedLaneRangeSSA(t *testing.T) {
 	}
 
 	const dir = "internal/ssac/testdata/laneobserver"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"RangeBudget", "ScanBudget"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") || !strings.Contains(err.Error(), "instruction budget") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") || !strings.Contains(err.Error(), "instruction budget") {
 				t.Fatalf("missing budget diagnostic: %v", err)
 			}
 		})
 	}
 	t.Run("MultipleContinues", func(t *testing.T) {
-		if _, err := studyFixed(pkg.Func("MultipleContinues")); err != nil {
+		if _, err := compileFixedSetup(pkg.Func("MultipleContinues")); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -50,14 +50,14 @@ func TestFixedLaneRangeSSA(t *testing.T) {
 		fn := pkg.Func("CountZero")
 		checkFixedGraph(t, dir, fn, 15, 37, 23, 28)
 		path := filepath.Join(t.TempDir(), "lanes.go")
-		studyWrite(t, path, append([]byte("package laneobserver\n"), body...))
+		writeTestFile(t, path, append([]byte("package laneobserver\n"), body...))
 		code := append(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=15,37,11,24\nconst dropLiteralSSA=false\n"...)
 		runFixedStudy(t, dir, path, code, true)
 	})
-	t.Run("RunTest", func(t *testing.T) { studyRun(t, dir, "go", "test", "-count=1", "-run", "^TestCaseRange$", ".") })
+	t.Run("RunTest", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCaseRange$", ".") })
 	for _, name := range []string{"VariableShift", "VariableDivisor", "CrossColumn", "LockInScan", "OtherGlobal"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})

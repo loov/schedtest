@@ -8,22 +8,22 @@ import (
 
 func TestFixedDeliverySSA(t *testing.T) {
 	const dir = "examples/channel"
-	fn := studyPackage(t, dir).Func("TestDelivery").AnonFuncs[0]
+	fn := loadTestPackage(t, dir).Func("TestDelivery").AnonFuncs[0]
 	checkFixedGraph(t, dir, fn, 9, 12, 4, 6)
 }
 
 func TestFixedAssertionSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/fixed"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"SharedArgs", "LateStore", "AliasArgs", "PointerArg", "HelperAliasArgs", "HelperPointerArg", "DynamicWidth", "Repeated", "NamedError"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "assert.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "assert.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
 	fn := pkg.Func("Assert")
-	code, err := studyFixed(fn)
+	code, err := compileFixedSetup(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestFixedAssertionSSA(t *testing.T) {
 
 func TestFixedHelperAssertionsSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/fixed"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct{ name, message string }{
 		{"HelperArg", "inside helper"},
 		{"NamedAssertion", "int8 -1 -1 true"},

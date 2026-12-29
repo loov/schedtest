@@ -25,6 +25,6 @@ func checkFaultCode(t *testing.T, dir string, fn *ssa.Function, code []byte, bad
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "faultarms.go")
-	studyWrite(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
+	writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
 	runFixedStudy(t, dir, path, code, true)
 }

@@ -13,7 +13,7 @@ import (
 var declaredStudies = []struct{ name, tests string }{
 	{"package", `
  TestReplacement TestReplacementReceiver TestNativeReplacementMismatch
- TestReplayNativePanicOrigin TestReplayNativeRunsOnce TestReplayNativeRefusesInterpretedConditions
+ TestReplayNativePanicOrigin TestReplayNativeRunsOnce TestReplayNativeRejectsCoverAndLeadsTo
  TestNativeCaseConfig TestNativeCasePanic TestNativeNamedPanic TestNativeErrorPanic
  TestNativeAggregatePanic TestNativeLocalPanic TestNativeBuiltinErrorPanic TestNativeRuntimePanic
  TestNativeWrappedPanic TestNativeSentinelPanic TestNativePrivateSentinel TestNativePanicIdentity
@@ -39,7 +39,7 @@ var declaredStudies = []struct{ name, tests string }{
  TestReusedSlotHistory TestReusedSlotAcquirer TestIODiscard TestNativeBoundsPanic
  TestNativeFaultIdentity TestNativeCancellationPanic TestNativeCheckPanic
  TestNativeSpecPanicValue TestNativeSpecPanicGraph TestNativeLinearCompletion
- TestNativeLinearProgress TestNativeShorterPanic FuzzInterpreterValues
+ TestNativeLinearProgress TestNativeShorterPanic FuzzModelValues
  `},
 	{"setup", `
  TestFreshGlobals TestCopiedActor TestNamedSetupSignature TestSnapshot

@@ -40,7 +40,7 @@ func StudyEntry(m Machine[ModelState], s ModelState, id int) string {
 
 // An anonymous setup inside a test has no package-level Go name.
 // Resolve the original source site using the model's literal index.
-func StudyInline(cfg ModelConfig, source string, line int, input ...any) (Machine[ModelState], error) {
+func CompileSSALiteral(cfg ModelConfig, source string, line int, input ...any) (Machine[ModelState], error) {
 	pkg, _, err := scenarioPackage(source, nil)
 	if err != nil {
 		return Machine[ModelState]{}, err

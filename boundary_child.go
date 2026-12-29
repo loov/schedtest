@@ -43,13 +43,13 @@ type compiledRegistry map[compiledAddress]compiledSite
 var compiledSites, sharedSites = compiledRegistry{}, compiledRegistry{}
 
 func init() {
-	compiledCheck = checkCompiled
+	compiledCheck = checkCompiledSetup
 	compiledSetup = func(cfg ModelConfig, setup any, input *compiledCase, check modeCheck) (Machine[ModelState], error) {
 		v, err := sourceConfig(cfg)
 		if err != nil {
 			return Machine[ModelState]{}, err
 		}
-		site, err := lookupCompiled(setup, cfg.SharedMemory, v.id)
+		site, err := lookupCompiledSite(setup, cfg.SharedMemory, v.id)
 		if err != nil {
 			return Machine[ModelState]{}, err
 		}
@@ -57,12 +57,12 @@ func init() {
 			return Machine[ModelState]{}, fmt.Errorf("schedtest: incompatible history setup")
 		}
 		if site.compile == nil || cfg.Goroutines != 0 || cfg.MaxCallDepth != 0 || cfg.MaxHeapWords != 0 || cfg.MaxInstructions != 0 || cfg.ReusePools {
-			return site.prepareFrames(cfg, setup, input, check)
+			return site.bindManagedMachine(cfg, setup, input, check)
 		}
 		// Run the same managed probes for a fixed layout. Preserve the
 		// specialization for the actual search after the probes succeed.
 		if check != nil {
-			if _, err := site.prepareFrames(cfg, setup, input, check); err != nil {
+			if _, err := site.bindManagedMachine(cfg, setup, input, check); err != nil {
 				return Machine[ModelState]{}, err
 			}
 		}
@@ -78,43 +78,43 @@ func init() {
 	}
 }
 
-func RegisterSSA[S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func() Machine[S], plan SSANativeProjection) {
+func RegisterSSAMachine[S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func() Machine[S], plan SSANativeProjection) {
 	compiledSites.add(variant, file, line, literal, compiledSite{offset: offset, features: features,
 		compile: func(b frameBinding) (Machine[ModelState], error) {
-			return fixedView(b, build(), plan)
+			return bindFixedMachine(b, build(), plan)
 		},
 		search: func(t testing.TB, b frameBinding, opts Options) Stats {
 			t.Helper()
 			src := build()
-			if opts.accountSnapshots() || opts.frameReductions() && needsFrameReductions(b, &src) {
-				m, err := fixedView(b, src, plan)
+			if opts.accountSnapshots() || opts.requestsReductions() && needsManagedReductions(b, &src) {
+				m, err := bindFixedMachine(b, src, plan)
 				if err != nil {
 					t.Fatal(err)
 				}
 				return m.Search(t, opts)
 			}
-			bindFrameHistory(b, &src)
+			bindManagedHistory(b, &src)
 			src.editExecution().steps = command.Model
 			return src.Search(t, opts)
 		},
 	})
 }
 
-func RegisterSharedSSA[S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func() Machine[S]) {
+func RegisterSSASharedMachine[S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func() Machine[S]) {
 	sharedSites.add(variant, file, line, literal, compiledSite{offset: offset, features: features,
 		compile: func(b frameBinding) (Machine[ModelState], error) {
-			return fixedView(b, build(), sharedProjection(file, line))
+			return bindFixedMachine(b, build(), sharedProjection(file, line))
 		},
 	})
 }
 
-// RegisterCaseSSA binds each input to a fresh initial state. Only the
+// RegisterSSACase binds each input to a fresh initial state. Only the
 // factory is shared across calls, even for concurrent table subtests.
-func RegisterCaseSSA[C any, S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func(C) (Machine[S], error), plan SSANativeProjection) {
+func RegisterSSACase[C any, S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func(C) (Machine[S], error), plan SSANativeProjection) {
 	compiledSites.add(variant, file, line, literal, caseSite(file, line, offset, features, build, plan))
 }
 
-func RegisterSharedCaseSSA[C any, S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func(C) (Machine[S], error)) {
+func RegisterSSASharedCase[C any, S comparable](variant, file string, line int, literal bool, offset int, features frameFeatures, build func(C) (Machine[S], error)) {
 	sharedSites.add(variant, file, line, literal, caseSite(file, line, offset, features, build, sharedProjection(file, line)))
 }
 
@@ -136,7 +136,7 @@ func caseSite[C any, S comparable](file string, line, offset int, features frame
 			if err != nil {
 				return Machine[ModelState]{}, err
 			}
-			return fixedView(b, m, plan)
+			return bindFixedMachine(b, m, plan)
 		},
 	}
 }
@@ -178,11 +178,11 @@ func caseArgument[C any](input *compiledCase) (C, bool) {
 
 // Defer the lookup until all generated files have registered. A later
 // registration on the same line can still make the ordinary site ambiguous.
-func RegisterUnchangedSSA(variant, file string, line int, literal bool) {
+func RegisterSSAAlias(variant, file string, line int, literal bool) {
 	compiledSites.add(variant, file, line, literal, compiledSite{unchanged: true})
 }
 
-func RejectSSA(variant, file string, line int, literal bool, reason string, shared, limited bool) {
+func RegisterSSARejection(variant, file string, line int, literal bool, reason string, shared, limited bool) {
 	sites := compiledSites
 	if shared {
 		sites = sharedSites
@@ -228,9 +228,9 @@ func RegisterSSAImport(variant, file, source string, line int, literal bool, off
 	sites.addSource(variant, file, source, line, literal, site)
 }
 
-func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {
+func checkCompiledSetup(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
-	site, err := lookupCompiled(setup, false, "")
+	site, err := lookupCompiledSite(setup, false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	return site.search(t, frameBinding{compiledSite: site, setup: setup}, opts)
 }
 
-func lookupCompiled(setup any, shared bool, variant string) (compiledSite, error) {
+func lookupCompiledSite(setup any, shared bool, variant string) (compiledSite, error) {
 	if err := checkPanicNil(); err != nil {
 		return compiledSite{}, err
 	}
@@ -324,9 +324,9 @@ func BindSSAEntry[S comparable](m *Machine[S], independent func(int) bool) {
 	m.bindSSAEntry(independent)
 }
 
-type StudyPanic = modelPanic
+type SSAPanic = modelPanic
 
-func NewStudyPanic(text, typ string) StudyPanic { return modelPanic{Fault(text), typ} }
+func NewSSAPanic(text, typ string) SSAPanic { return modelPanic{Fault(text), typ} }
 
 // Managed frames and ordinary machines leave this nil. Keep the typed
 // search and script bindings out of the copies made by every Explore.
@@ -415,13 +415,13 @@ func (m *Machine[S]) directSearch(opts Options) searchMethods {
 	}
 	// Interchangeable installs the same explicit group on the typed
 	// machine. Use that declaration in both copied and compact searches.
-	if m.model != nil && opts.frameReductions() && !m.execution.explicitExchange {
+	if m.model != nil && opts.requestsReductions() && !m.execution.explicitExchange {
 		return nil
 	}
 	if m.execution.reference() || opts.Checkpoint != nil || opts.accountSnapshots() {
 		return nil
 	}
-	direct := m.compiledSource()
+	direct := m.unmodifiedTypedMachine()
 	if direct == nil && opts.Compact && m.execution.compact != nil {
 		return m.execution.compact(*m)
 	}
@@ -431,7 +431,7 @@ func (m *Machine[S]) directSearch(opts Options) searchMethods {
 // A user can replace any public Machine callback or start from a
 // different state. Only reuse the original search or replay while the
 // machine is intact.
-func (m *Machine[S]) compiledSource() searchMethods {
+func (m *Machine[S]) unmodifiedTypedMachine() searchMethods {
 	if m.execution.specialized() && m.bound == m.built.bound && m.unchanged(m.built, inWalk|searchOnly) {
 		// unchanged compares slice headers. An in-place edit to a
 		// response must also disable the original typed search.
@@ -461,7 +461,7 @@ func (m *Machine[S]) bindExchange(source searchMethods, first, count int) {
 // stable IDs for manual stepping, edits, checkpoints and accounting.
 // ModelReference and ModelCompare keep a fresh copy at every prefix,
 // even when two choices produce equal snapshots.
-func compiledView[S comparable](src Machine[S], mode ModelMode, steps command.Scheduling) (Machine[ModelState], error) {
+func indexTypedSnapshots[S comparable](src Machine[S], mode ModelMode, steps command.Scheduling) (Machine[ModelState], error) {
 	m := newModelMachine(src.Actors)
 	m.execution = &executionData[ModelState]{mode: mode, steps: steps}
 	src.editExecution().steps = steps
@@ -560,7 +560,7 @@ func compiledView[S comparable](src Machine[S], mode ModelMode, steps command.Sc
 		m.execution.compact = func(current Machine[ModelState]) searchMethods {
 			initial, check, terminal := current.Initial, current.Check, current.Terminal
 			current.Initial, current.Check, current.Terminal = original.Initial, original.Check, original.Terminal
-			edited, ok := current.compiledSource().(Machine[S])
+			edited, ok := current.unmodifiedTypedMachine().(Machine[S])
 			if !ok {
 				return nil
 			}

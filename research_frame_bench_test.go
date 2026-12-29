@@ -28,7 +28,7 @@ func TestStudyFrameBenchmarks(t *testing.T) {
 	t.Log("results in", out)
 	const dir = "internal/ssac/testdata/structcase"
 	const bench = "-test.bench=^BenchmarkFrame(Search)?$"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fixture, err := filepath.Abs("internal/ssac/testdata/fixed/framebench.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestStudyFrameBenchmarks(t *testing.T) {
 				src = fmt.Appendf(src, "\nconst nameSSA,stepsSSA,sourceBytesSSA=%q,%d,%d\n", tc.name, tc.steps, len(src))
 				over := map[string]string{dest: fixture}
 
-				bin := studyBuild(t, dir, src, over)
+				bin := buildMachineTest(t, dir, src, over)
 				label := filepath.Join(out, tc.name+"."+mode)
 				// The child binaries must outlive the subtest, including
 				// when the output directory is on another filesystem.
@@ -90,7 +90,7 @@ func TestStudyFrameBenchmarks(t *testing.T) {
 					}
 				}
 				path := label + ".json"
-				t.Log(mode, studyRun(t, dir, bin, "-test.run=^$", bench, "-test.benchtime=1x", "-frame-graph="+path))
+				t.Log(mode, runTestCommand(t, dir, bin, "-test.run=^$", bench, "-test.benchtime=1x", "-frame-graph="+path))
 				got, err := os.ReadFile(path)
 				if err != nil {
 					t.Fatal(err)
@@ -109,12 +109,12 @@ func TestStudyFrameBenchmarks(t *testing.T) {
 	logs := map[string]*strings.Builder{"inline": {}, "explicit": {}}
 	for range 20 {
 		for _, run := range binaries {
-			data := studyRun(t, dir, run.bin, "-test.run=^$", bench, "-test.benchtime=200ms", "-test.benchmem")
+			data := runTestCommand(t, dir, run.bin, "-test.run=^$", bench, "-test.benchtime=200ms", "-test.benchmem")
 			logs[run.mode].WriteString(data)
 		}
 		slices.Reverse(binaries)
 	}
 	for mode, log := range logs {
-		studyWrite(t, filepath.Join(out, mode+".txt"), []byte(log.String()))
+		writeTestFile(t, filepath.Join(out, mode+".txt"), []byte(log.String()))
 	}
 }

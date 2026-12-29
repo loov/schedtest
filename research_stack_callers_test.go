@@ -7,7 +7,7 @@ import (
 
 func TestStudyStackCallers(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name, helper             string
 		first, second            int
@@ -40,7 +40,7 @@ func TestStudyStackCallers(t *testing.T) {
 
 func TestStudyStackChoice(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("StackChoice")
 	checkFixedGraph(t, dir, fn, 16, 18, 3, 3)
 	code := frameCode(t, fn, pkg.Func("sumDepth"))
@@ -50,7 +50,7 @@ func TestStudyStackChoice(t *testing.T) {
 
 func TestStudyConsumedChoice(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("StackConsumedChoice")
 	checkFixedGraph(t, dir, fn, 17, 17, 3, 3)
 	code := frameCode(t, fn, pkg.Func("sumDepth"))

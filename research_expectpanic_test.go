@@ -8,7 +8,7 @@ import (
 
 func TestStudyExpectPanic(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("ExpectOuter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("ExpectOuter"), 5, 6, 2, 2) })
 	t.Run("UnexpectedHelper", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("UnexpectedHelper"), 5, 6, 2, 2) })
 	for _, tc := range []struct {
@@ -60,7 +60,7 @@ func consume(){recover()}
 	pkg := depthPackage(t, src)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := studyFixed(pkg.Func("Expect" + tc.name))
+			_, err := compileFixedSetup(pkg.Func("Expect" + tc.name))
 			if tc.ok {
 				if err != nil {
 					t.Fatal(err)

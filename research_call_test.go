@@ -7,7 +7,7 @@ import (
 
 func TestFixedCallsSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -26,7 +26,7 @@ func TestFixedCallsSSA(t *testing.T) {
 	})
 	for _, name := range []string{"UnboundedCall", "LargeCall", "ConditionalDefer"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "calls.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "calls.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -35,7 +35,7 @@ func TestFixedCallsSSA(t *testing.T) {
 
 func TestFixedModelCallsSSA(t *testing.T) {
 	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("ClosureRelocation", func(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("TestClosureRelocation").AnonFuncs[0], 3, 3, 1, 1)
 	})
@@ -52,7 +52,7 @@ func TestFixedModelCallsSSA(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name).AnonFuncs[tc.setup]
-			if _, err := studyFixed(fn); err == nil || !strings.Contains(err.Error(), "unsupported modeled helper") {
+			if _, err := compileFixedSetup(fn); err == nil || !strings.Contains(err.Error(), "unsupported modeled helper") {
 				t.Fatalf("missing modeled call diagnostic: %v", err)
 			}
 		})
@@ -61,12 +61,12 @@ func TestFixedModelCallsSSA(t *testing.T) {
 
 func TestFixedRecursiveSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("Recursion", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Recursion"), 61, 75, 15, 15) })
 	t.Run("Trees", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Trees"), 5, 5, 1, 1) })
 	for _, name := range []string{"BadDepth", "TooDeep", "Mutual", "Increasing"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "recursive.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "recursive.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -75,7 +75,7 @@ func TestFixedRecursiveSSA(t *testing.T) {
 
 func TestFixedResultDeferSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/dynamic"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("recursiveFrames", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("recursiveFrames"), 10, 13, 4, 4) })
 	t.Run("returnOrder", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("returnOrder"), 4, 5, 2, 2) })
 	t.Run("handoffFrames", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("handoffFrames"), 14, 23, 10, 18) })
@@ -83,7 +83,7 @@ func TestFixedResultDeferSSA(t *testing.T) {
 	t.Run("pausingDefer", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("pausingDefer"), 2, 2, 1, 1) })
 	for _, name := range []string{"externalDefer", "conditionalDefer", "dynamicChannel"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "frames_test.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "frames_test.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -92,7 +92,7 @@ func TestFixedResultDeferSSA(t *testing.T) {
 
 func TestFixedClosuresSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	t.Run("Closures", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Closures"), 8, 9, 2, 2) })
 	t.Run("CounterPair", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("CounterPair"), 10, 11, 2, 2) })
 	t.Run("CapturedCell", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("CapturedCell"), 4, 5, 2, 2) })
@@ -100,7 +100,7 @@ func TestFixedClosuresSSA(t *testing.T) {
 	t.Run("ActorCapture", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("ActorCapture"), 8, 9, 2, 2) })
 	for _, name := range []string{"SharedClosure", "nilClosureResult", "closureInLoop", "replaceActor", "writeActor", "leakActor"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "closures.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "closures.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -109,7 +109,7 @@ func TestFixedClosuresSSA(t *testing.T) {
 
 func TestFixedRecordResultsSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -122,7 +122,7 @@ func TestFixedRecordResultsSSA(t *testing.T) {
 	}
 	for _, name := range []string{"BranchWrite", "EscapeField", "RecordPointer", "RecordAlias"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "returns.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "returns.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})

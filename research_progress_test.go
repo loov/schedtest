@@ -9,24 +9,24 @@ import (
 func TestFixedProgressSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/progress"
 	t.Run("Boundary", func(t *testing.T) {
-		studyRun(t, dir, "go", "test", "-count=1", "-run", "^Test(Progress|ReadOnly|ModelReadOnly)$", ".")
+		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(Progress|ReadOnly|ModelReadOnly)$", ".")
 	})
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"Duplicate", "WriteArray"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := studyFixed(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatal(err)
 			}
 		})
 	}
 	const model = "internal/modeltest"
-	tests := studyPackage(t, model)
+	tests := loadTestPackage(t, model)
 	for _, tc := range []struct{ name, misuse string }{
 		{"TestEventuallyReadOnly", "changed shared state"},
 		{"TestEventuallyRejectsNotification", "condition operation in read-only check"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, err := studyFixed(tests.Func(tc.name).AnonFuncs[0])
+			code, err := compileFixedSetup(tests.Func(tc.name).AnonFuncs[0])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -50,7 +50,7 @@ func TestFixedProgressSSA(t *testing.T) {
 		})
 	}
 	t.Run("Case", func(t *testing.T) {
-		code, err := studyFixed(tests.Func("TestEventually").AnonFuncs[0])
+		code, err := compileFixedSetup(tests.Func("TestEventually").AnonFuncs[0])
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -24,7 +24,7 @@ func TestBoundaryFileSelection(t *testing.T) {
 		files[fmt.Sprintf("earlier%d.go", i)] = ""
 	}
 	tmp := t.TempDir()
-	if err := boundaryFiles(studyPackage(t, dir), meta, tmp, files, nil); err != nil {
+	if err := writePackageMachines(loadTestPackage(t, dir), meta, tmp, files, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(files) < 388 {
@@ -53,7 +53,7 @@ func TestBoundarySharedFactories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	for _, test := range []struct {
 		name  string
 		files int
@@ -76,7 +76,7 @@ func TestBoundarySharedFactories(t *testing.T) {
 }
 
 func TestImportedSetupSignatures(t *testing.T) {
-	pkg := studyPackage(t, "internal/ssac/testdata/importsigs")
+	pkg := loadTestPackage(t, "internal/ssac/testdata/importsigs")
 	for name, want := range map[string]bool{
 		"ordinary": true, "withCase": true, "linear": true, "linearCase": true,
 		"empty": false, "other": false, "helper": false, "extra": false,
@@ -91,7 +91,7 @@ func TestImportedSetupSignatures(t *testing.T) {
 
 func TestVariantOwners(t *testing.T) {
 	const dir = "internal/ssac/testdata/variants"
-	pkg := studyPackage(t, dir)
+	pkg := loadTestPackage(t, dir)
 	meta := gosource.Package{ImportPath: pkg.Pkg.Path()}
 	owner := pkg.Func("literal")
 	root := owner.AnonFuncs[0]
