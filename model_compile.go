@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -232,7 +233,7 @@ type operands struct {
 	direct              bool      // x and y address registers or literals in a managed frame
 	bound               opcode    // operation selected when binding a managed frame
 	rangeResume         bool      // reads the jump variable after a normal iterator return
-	early               token.Pos // set for an early copy of an operand, see operandOrder
+	early               token.Pos // set for an early copy of an operand, see flow.Order
 	inputs              []registerInput
 	op                  *intrinsic // what a call runs, or nil
 	entry               uint8      // resume offset in the generated block
@@ -255,7 +256,7 @@ type functionLayout struct {
 	types    []types.Type
 	slots    map[ssa.Value]int
 	start    map[*ssa.BasicBlock]int
-	copies   map[ssa.Instruction]ssa.Instruction // see operandOrder
+	copies   map[ssa.Instruction]ssa.Instruction // see flow.Order
 	opened   map[ssa.Instruction]token.Pos
 	unshared bool // loads and stores do not park, see libraryStep
 }
@@ -522,7 +523,7 @@ func (f *functionLayout) orderCode(init *analysis) {
 		}
 	}
 	if order != nil {
-		f.copies, f.opened = order.copies, order.opened
+		f.copies, f.opened = order.Copies, order.Opened
 	}
 	skip := func(ins ssa.Instruction) bool {
 		if init != nil && fn == init.pkgInit && (init.importInit(fn, ins) || init.preinitialized[ins]) {
@@ -537,6 +538,42 @@ func (f *functionLayout) orderCode(init *analysis) {
 		if f.start != nil {
 			f.start[block] = len(f.code)
 		}
-		order.emitBlock(block, skip, emit)
+		order.EmitBlock(block, skip, emit)
 	}
+}
+
+// orderOperands returns nil if every operand of fn can stay where it is.
+func orderOperands(fn *ssa.Function) *flow.Order {
+	// The order and its synthetic instructions depend only on this SSA
+	// body. Per-machine filtering and register binding happen later.
+	shared, ok := programScopes.Load(fn.Prog)
+	if !ok {
+		return computeOperandOrder(fn)
+	}
+	orders := &shared.(*scopes).operands
+	if order, ok := orders.Load(fn); ok {
+		return order.(*flow.Order)
+	}
+	// A refused order panics. Publish only completed results.
+	order, _ := orders.LoadOrStore(fn, computeOperandOrder(fn))
+	return order.(*flow.Order)
+}
+
+func computeOperandOrder(fn *ssa.Function) *flow.Order {
+	// The library models are written for the order of go/ssa.
+	outer := fn
+	for outer.Parent() != nil {
+		outer = outer.Parent()
+	}
+	if orig := outer.Origin(); orig != nil {
+		outer = orig
+	}
+	if outer.Pkg == nil || outer.Pkg.Pkg.Path() == libModelPath {
+		return nil
+	}
+	order, err := flow.OrderOperands(fn, needsGoEquality)
+	if err != nil {
+		panic(limitation(err.Error()))
+	}
+	return order
 }

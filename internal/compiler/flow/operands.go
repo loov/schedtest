@@ -1,4 +1,5 @@
-package schedtest
+// Package flow analyzes control flow and evaluation order in Go SSA.
+package flow
 
 import (
 	"cmp"
@@ -7,7 +8,9 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -29,12 +32,9 @@ import (
 // on inlining or on the size of their type. The model reads those twice and
 // refuses the program when the values differ.
 
-// openOrder is the limitation for an operand whose value depends on how the
-// compiler orders the statement.
-const openOrder = "a later call or receive in the statement changes this operand, and Go does not say which value it has (assign the operand to a variable first)"
-
-// operandOrder holds the changes to the instruction order of one function.
-type operandOrder struct {
+// Order holds the changes to the instruction order of one function.
+// An Order and its maps are read-only once returned.
+type Order struct {
 	// blocks holds the instructions of the blocks that evaluate an index
 	// before the string or array in go/ssa.
 	blocks map[*ssa.BasicBlock][]ssa.Instruction
@@ -42,15 +42,15 @@ type operandOrder struct {
 	// can itself be a moved instruction, whose old place it then names.
 	after map[ssa.Instruction][]ssa.Instruction
 	moved map[ssa.Instruction]bool
-	// copies maps an early copy of an instruction to the original, and
-	// opened gives the position of the operand that it reads.
-	copies map[ssa.Instruction]ssa.Instruction
-	opened map[ssa.Instruction]token.Pos
+	// Copies maps an early copy of an instruction to the original, and
+	// Opened gives the position of the operand that it reads.
+	Copies map[ssa.Instruction]ssa.Instruction
+	Opened map[ssa.Instruction]token.Pos
 }
 
-// emitBlock gives both compilers the same instruction stream. A read
+// EmitBlock gives both compilers the same instruction stream. A read
 // moved past a phi has to wait for all the phis on that edge.
-func (o *operandOrder) emitBlock(block *ssa.BasicBlock, skip func(ssa.Instruction) bool, emit func(ssa.Instruction)) {
+func (o *Order) EmitBlock(block *ssa.BasicBlock, skip func(ssa.Instruction) bool, emit func(ssa.Instruction)) {
 	code := block.Instrs
 	if o != nil && o.blocks[block] != nil {
 		code = o.blocks[block]
@@ -84,88 +84,99 @@ func (o *operandOrder) emitBlock(block *ssa.BasicBlock, skip func(ssa.Instructio
 	}
 }
 
-// operandCheck compares an early copy of an operand with its final value.
-type operandCheck struct {
+// FixedBlocks returns the original instructions in evaluation order and
+// the operands the fixed emitter must prove stable.
+//
+// The fixed emitter can omit an early copy only when it proves the
+// checked value cannot change. Keep the original SSA instruction as
+// the key for that proof, including inside an expanded helper.
+func (order *Order) FixedBlocks(fn *ssa.Function) (map[*ssa.BasicBlock][]ssa.Instruction, []ssa.Instruction) {
+	if order == nil {
+		return nil, nil
+	}
+	blocks := make(map[*ssa.BasicBlock][]ssa.Instruction, len(fn.Blocks))
+	var checks []ssa.Instruction
+	for _, block := range fn.Blocks {
+		var code []ssa.Instruction
+		order.EmitBlock(block, nil, func(ins ssa.Instruction) {
+			if check, ok := ins.(*OperandCheck); ok {
+				checks = append(checks, check.Instruction)
+			} else if order.Copies[ins] == nil {
+				code = append(code, ins)
+			}
+		})
+		blocks[block] = code
+	}
+	return blocks, checks
+}
+
+// OperandCheck compares an early copy of an operand with its final value.
+type OperandCheck struct {
 	ssa.Instruction // reads the final value
 	pos             token.Pos
-	late, early     ssa.Value
+	Late, Early     ssa.Value
 }
 
-func (c *operandCheck) Pos() token.Pos { return c.pos }
-func (c *operandCheck) String() string { return "check operand order" }
+func (c *OperandCheck) Pos() token.Pos { return c.pos }
+func (c *OperandCheck) String() string { return "check operand order" }
 
-func (c *operandCheck) Operands(rands []*ssa.Value) []*ssa.Value {
-	return append(rands, &c.late, &c.early)
+func (c *OperandCheck) Operands(rands []*ssa.Value) []*ssa.Value {
+	return append(rands, &c.Late, &c.Early)
 }
 
-// operandOrderer computes the operandOrder of a function.
-type operandOrderer struct {
-	fn     *ssa.Function
-	blocks map[*ssa.BasicBlock][]ssa.Instruction
-	parent map[ast.Node]ast.Node
-	node   map[token.Pos]ast.Node // by the operator, bracket or keyword that SSA uses
-	seq    map[ssa.Instruction]int
-	code   []ssa.Instruction // without debug references, each block after its predecessors
+// orderer computes the evaluation order of a function.
+type orderer struct {
+	needsGoEquality func(types.Type) bool
+	fn              *ssa.Function
+	blocks          map[*ssa.BasicBlock][]ssa.Instruction
+	parent          map[ast.Node]ast.Node
+	node            map[token.Pos]ast.Node // by the operator, bracket or keyword that SSA uses
+	seq             map[ssa.Instruction]int
+	code            []ssa.Instruction // without debug references, each block after its predecessors
 
-	refs    map[ssa.Value]operandRefs
+	refs    map[ssa.Value]references
 	kept    map[token.Pos]bool            // operations whose result the compiler keeps in a temporary
 	phis    map[ast.Node]ssa.Instruction  // the results of && and ||
 	asserts map[token.Pos]*ssa.TypeAssert // whose result the compiler does not keep
 	stores  map[token.Pos]*ssa.MapUpdate
-	changes []operandChange // calls and receives, in order
+	changes []change // calls and receives, in order
 
 	to map[ssa.Instruction]ssa.Instruction // the call or receive that an instruction waits for
 }
 
 // The first debug reference identifies the source expression. A later
 // use of the value can still prevent moving an address computation.
-type operandRefs struct {
+type references struct {
 	first *ssa.DebugRef
 	value bool
 }
 
-// operandChange is an instruction that can change memory or let another
+// change is an instruction that can change memory or let another
 // actor do so.
-type operandChange struct {
+type change struct {
 	ins  ssa.Instruction
 	node ast.Node
 }
 
-// orderOperands returns nil if every operand of fn can stay where it is.
-func orderOperands(fn *ssa.Function) *operandOrder {
-	// The order and its synthetic instructions depend only on this SSA
-	// body. Per-machine filtering and register binding happen later.
-	shared, ok := programScopes.Load(fn.Prog)
-	if !ok {
-		return computeOperandOrder(fn)
-	}
-	orders := &shared.(*scopes).operands
-	if order, ok := orders.Load(fn); ok {
-		return order.(*operandOrder)
-	}
-	// A refused order panics. Publish only completed results.
-	order, _ := orders.LoadOrStore(fn, computeOperandOrder(fn))
-	return order.(*operandOrder)
-}
-
-func computeOperandOrder(fn *ssa.Function) *operandOrder {
-	// The library models are written for the order of go/ssa.
-	outer := fn
-	for outer.Parent() != nil {
-		outer = outer.Parent()
-	}
-	if orig := outer.Origin(); orig != nil {
-		outer = orig
-	}
-	if outer.Pkg == nil || outer.Pkg.Pkg.Path() == libModelPath {
-		return nil
-	}
+// OrderOperands returns nil if every operand can stay where it is.
+// needsGoEquality identifies comparisons for which the model must apply
+// Go equality semantics instead of comparing register words.
+func OrderOperands(fn *ssa.Function, needsGoEquality func(types.Type) bool) (order *Order, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			fail, ok := v.(refusal)
+			if !ok {
+				panic(v)
+			}
+			err = fail.err
+		}
+	}()
 	if !slices.ContainsFunc(fn.Blocks, func(b *ssa.BasicBlock) bool {
 		return slices.ContainsFunc(b.Instrs, changesMemory)
 	}) {
-		return nil
+		return nil, nil
 	}
-	o := &operandOrderer{fn: fn, to: map[ssa.Instruction]ssa.Instruction{}}
+	o := &orderer{fn: fn, needsGoEquality: needsGoEquality, to: map[ssa.Instruction]ssa.Instruction{}}
 	o.syntax()
 	o.instructions()
 	for _, ins := range o.code {
@@ -178,10 +189,10 @@ func computeOperandOrder(fn *ssa.Function) *operandOrder {
 		}
 	}
 	if len(o.to) == 0 && len(o.blocks) == 0 {
-		return nil
+		return nil, nil
 	}
 	o.moveAddresses()
-	return o.result()
+	return o.result(), nil
 }
 
 // changesMemory reports whether ins is a call or receive that can change
@@ -222,7 +233,7 @@ func unsafeBuiltin(c *ssa.CallCommon) bool {
 	return false
 }
 
-func (o *operandOrderer) syntax() {
+func (o *orderer) syntax() {
 	o.parent, o.node = map[ast.Node]ast.Node{}, map[token.Pos]ast.Node{}
 	var stack []ast.Node
 	visit := func(n ast.Node) bool {
@@ -279,8 +290,8 @@ func (o *operandOrderer) syntax() {
 	}
 }
 
-func (o *operandOrderer) instructions() {
-	blocks := afterPredecessors(o.fn)
+func (o *orderer) instructions() {
+	blocks := AfterPredecessors(o.fn)
 	var code, refs int
 	for _, block := range blocks {
 		for _, ins := range block.Instrs {
@@ -293,7 +304,7 @@ func (o *operandOrderer) instructions() {
 	}
 	o.code = make([]ssa.Instruction, 0, code)
 	o.seq = make(map[ssa.Instruction]int, code)
-	o.refs = make(map[ssa.Value]operandRefs, refs)
+	o.refs = make(map[ssa.Value]references, refs)
 	o.kept = map[token.Pos]bool{}
 	o.phis = map[ast.Node]ssa.Instruction{}
 	o.asserts = map[token.Pos]*ssa.TypeAssert{}
@@ -333,16 +344,16 @@ func (o *operandOrderer) instructions() {
 			}
 			if changesMemory(ins) {
 				if node := o.node[ins.Pos()]; node != nil {
-					o.changes = append(o.changes, operandChange{ins, node})
+					o.changes = append(o.changes, change{ins, node})
 				}
 			}
 		}
 	}
 }
 
-// afterPredecessors lists the blocks of fn so that, apart from back edges,
+// AfterPredecessors lists the blocks of fn so that, apart from back edges,
 // each one comes after the blocks that lead to it.
-func afterPredecessors(fn *ssa.Function) []*ssa.BasicBlock {
+func AfterPredecessors(fn *ssa.Function) []*ssa.BasicBlock {
 	seen := make([]bool, len(fn.Blocks))
 	order := make([]*ssa.BasicBlock, 0, len(fn.Blocks))
 	var visit func(*ssa.BasicBlock)
@@ -367,7 +378,7 @@ func afterPredecessors(fn *ssa.Function) []*ssa.BasicBlock {
 // orderIndexes returns the instructions of block with the string or array
 // value of an index expression before the index, as in Go. go/ssa evaluates
 // the index first, which shows when the value contains a call.
-func (o *operandOrderer) orderIndexes(block *ssa.BasicBlock) []ssa.Instruction {
+func (o *orderer) orderIndexes(block *ssa.BasicBlock) []ssa.Instruction {
 	code := block.Instrs
 	for at := 0; at < len(code); at++ {
 		i, ok := code[at].(*ssa.Index)
@@ -434,14 +445,15 @@ func keepsResult(e ast.Expr) bool {
 
 // timed reports whether it matters when ins runs, because it reads memory or
 // can panic.
-func (o *operandOrderer) timed(ins ssa.Instruction) bool {
+func (o *orderer) timed(ins ssa.Instruction) bool {
 	switch i := ins.(type) {
 	case *ssa.UnOp:
 		return i.Op == token.MUL && !o.unreachable(i.X)
 	case *ssa.Lookup:
 		return !i.CommaOk
 	case *ssa.Convert:
-		return isText(i.Type()) && textSliceConversion(i)
+		_, fromSlice := i.X.Type().Underlying().(*types.Slice)
+		return fromSlice && isText(i.Type())
 	case *ssa.TypeAssert:
 		return o.asserts[i.Pos()] == i
 	case *ssa.BinOp:
@@ -449,7 +461,7 @@ func (o *operandOrderer) timed(ins ssa.Instruction) bool {
 		case token.QUO, token.REM, token.SHL, token.SHR:
 			return hasInfo(i.X.Type(), types.IsInteger)
 		case token.EQL, token.NEQ:
-			return needsGoEquality(i.X.Type())
+			return o.needsGoEquality(i.X.Type())
 		}
 	case *ssa.Index, *ssa.IndexAddr, *ssa.SliceToArrayPointer:
 		return true
@@ -477,14 +489,14 @@ func addressRoot(addr ssa.Value) ssa.Value {
 }
 
 // unreachable reports whether no call can reach the variable at addr.
-func (o *operandOrderer) unreachable(addr ssa.Value) bool {
+func (o *orderer) unreachable(addr ssa.Value) bool {
 	a, ok := addressRoot(addr).(*ssa.Alloc)
 	return ok && !a.Heap && o.literal(addr) == nil
 }
 
 // literal returns the storage of the composite literal or argument list that
 // contains addr, or nil.
-func (o *operandOrderer) literal(addr ssa.Value) *ssa.Alloc {
+func (o *orderer) literal(addr ssa.Value) *ssa.Alloc {
 	a, ok := addressRoot(addr).(*ssa.Alloc)
 	if !ok {
 		return nil
@@ -497,7 +509,7 @@ func (o *operandOrderer) literal(addr ssa.Value) *ssa.Alloc {
 }
 
 // uses returns the instructions that use x, without debug references.
-func (o *operandOrderer) uses(x ssa.Value) []ssa.Instruction {
+func (o *orderer) uses(x ssa.Value) []ssa.Instruction {
 	var list []ssa.Instruction
 	if refs := x.Referrers(); refs != nil {
 		for _, ref := range *refs {
@@ -511,7 +523,7 @@ func (o *operandOrderer) uses(x ssa.Value) []ssa.Instruction {
 
 // operand returns the expression that ins evaluates, or nil for one that
 // is not an operand in the source.
-func (o *operandOrderer) operand(ins ssa.Instruction) ast.Node {
+func (o *orderer) operand(ins ssa.Instruction) ast.Node {
 	x, ok := ins.(ssa.Value)
 	if !ok {
 		return nil
@@ -559,7 +571,7 @@ func (o *operandOrderer) operand(ins ssa.Instruction) ast.Node {
 
 // scope returns the closest node around an operand that determines when the
 // compiler reads it, or nil if the operand keeps its place.
-func (o *operandOrderer) scope(e ast.Node) ast.Node {
+func (o *orderer) scope(e ast.Node) ast.Node {
 	if call, _ := o.fusedKey(e); call != nil {
 		return call
 	}
@@ -640,7 +652,7 @@ func fusedAppend(call *ast.CallExpr) *ast.IndexExpr {
 // m[k] = append(m[k], ...). The compiler reads it once, after the other
 // arguments, if it passes the key on as it is. Otherwise it copies the
 // converted key first. open tells that it can do either.
-func (o *operandOrderer) fusedKey(e ast.Node) (_ *ast.CallExpr, open bool) {
+func (o *orderer) fusedKey(e ast.Node) (_ *ast.CallExpr, open bool) {
 	id, ok := e.(*ast.Ident)
 	if !ok {
 		return nil, false
@@ -680,7 +692,7 @@ func (o *operandOrderer) fusedKey(e ast.Node) (_ *ast.CallExpr, open bool) {
 }
 
 // outerParen returns the outermost parentheses around e, or e.
-func (o *operandOrderer) outerParen(e ast.Node) ast.Node {
+func (o *orderer) outerParen(e ast.Node) ast.Node {
 	for {
 		p, ok := o.parent[e].(*ast.ParenExpr)
 		if !ok {
@@ -691,7 +703,7 @@ func (o *operandOrderer) outerParen(e ast.Node) ast.Node {
 }
 
 // within reports whether n is node or inside it.
-func (o *operandOrderer) within(n, node ast.Node) bool {
+func (o *orderer) within(n, node ast.Node) bool {
 	for ; n != nil; n = o.parent[n] {
 		if n == node {
 			return true
@@ -702,7 +714,7 @@ func (o *operandOrderer) within(n, node ast.Node) bool {
 
 // last returns the last call or receive inside scope that runs after ins
 // and, unless end is nil, before end.
-func (o *operandOrderer) last(scope ast.Node, ins, end ssa.Instruction) ssa.Instruction {
+func (o *orderer) last(scope ast.Node, ins, end ssa.Instruction) ssa.Instruction {
 	if scope == nil {
 		return nil
 	}
@@ -731,7 +743,7 @@ func (o *operandOrderer) last(scope ast.Node, ins, end ssa.Instruction) ssa.Inst
 
 // move makes ins wait for last, and with it everything that uses its result
 // before then.
-func (o *operandOrderer) move(ins, last ssa.Instruction) {
+func (o *orderer) move(ins, last ssa.Instruction) {
 	if to := o.to[ins]; to != nil && o.seq[to] >= o.seq[last] {
 		return
 	}
@@ -758,17 +770,19 @@ func (o *operandOrderer) move(ins, last ssa.Instruction) {
 	}
 }
 
-func (o *operandOrderer) unordered(ins ssa.Instruction) {
-	o.refuse(ins.Pos(), "internal error: "+kindName(ins)+" runs before its operands")
+func (o *orderer) unordered(ins ssa.Instruction) {
+	o.refuse(ins.Pos(), "internal error: "+KindName(ins)+" runs before its operands")
 }
 
-func (o *operandOrderer) refuse(at token.Pos, reason string) {
+type refusal struct{ err error }
+
+func (o *orderer) refuse(at token.Pos, reason string) {
 	pos := o.fn.Prog.Fset.Position(at)
-	panic(limitation(fmt.Sprintf("%s:%d: %s", filepath.Base(pos.Filename), pos.Line, reason)))
+	panic(refusal{fmt.Errorf("%s:%d: %s", filepath.Base(pos.Filename), pos.Line, reason)})
 }
 
 // dependents returns the instructions that need the effect of ins.
-func (o *operandOrderer) dependents(ins ssa.Instruction) []ssa.Instruction {
+func (o *orderer) dependents(ins ssa.Instruction) []ssa.Instruction {
 	if store, ok := ins.(*ssa.Store); ok {
 		if lit := o.literal(store.Addr); lit != nil {
 			return o.literalUses(lit)
@@ -780,7 +794,7 @@ func (o *operandOrderer) dependents(ins ssa.Instruction) []ssa.Instruction {
 
 // literalUses returns the instructions that read or pass on the storage of a
 // literal, and the stores that fill it.
-func (o *operandOrderer) literalUses(x ssa.Value) []ssa.Instruction {
+func (o *orderer) literalUses(x ssa.Value) []ssa.Instruction {
 	var list []ssa.Instruction
 	for _, use := range o.uses(x) {
 		switch use := use.(type) {
@@ -797,7 +811,7 @@ func (o *operandOrderer) literalUses(x ssa.Value) []ssa.Instruction {
 
 // moveAddresses delays the address computations that only moved
 // instructions use, since they can panic too.
-func (o *operandOrderer) moveAddresses() {
+func (o *orderer) moveAddresses() {
 	for _, ins := range slices.Backward(o.code) {
 		if o.to[ins] != nil {
 			continue
@@ -833,13 +847,13 @@ func (o *operandOrderer) moveAddresses() {
 	}
 }
 
-func (o *operandOrderer) result() *operandOrder {
-	r := &operandOrder{
+func (o *orderer) result() *Order {
+	r := &Order{
 		blocks: o.blocks,
 		after:  map[ssa.Instruction][]ssa.Instruction{},
 		moved:  map[ssa.Instruction]bool{},
-		copies: map[ssa.Instruction]ssa.Instruction{},
-		opened: map[ssa.Instruction]token.Pos{},
+		Copies: map[ssa.Instruction]ssa.Instruction{},
+		Opened: map[ssa.Instruction]token.Pos{},
 	}
 	var moved []ssa.Instruction
 	for _, ins := range o.code {
@@ -849,7 +863,7 @@ func (o *operandOrderer) result() *operandOrder {
 			r.after[to] = append(r.after[to], ins)
 		}
 	}
-	copies := map[ssa.Instruction]*operandCopies{} // by the place of the copies
+	copies := map[ssa.Instruction]*earlyCopies{} // by the place of the copies
 	for _, ins := range moved {
 		x, ok := ins.(ssa.Value)
 		if !ok || !readsOperand(ins) {
@@ -858,7 +872,7 @@ func (o *operandOrderer) result() *operandOrder {
 		for _, place := range o.earlier(ins) {
 			c := copies[place]
 			if c == nil {
-				c = &operandCopies{o: o, of: map[ssa.Instruction]bool{}}
+				c = &earlyCopies{o: o, of: map[ssa.Instruction]bool{}}
 				copies[place] = c
 			}
 			c.add(ins)
@@ -888,7 +902,7 @@ func readsOperand(ins ssa.Instruction) bool {
 // earlier returns the other places where the compiler may evaluate a moved
 // instruction. Each one is an instruction to run it after, or ins itself
 // for the place that ins had.
-func (o *operandOrderer) earlier(ins ssa.Instruction) []ssa.Instruction {
+func (o *orderer) earlier(ins ssa.Instruction) []ssa.Instruction {
 	var places []ssa.Instruction
 	add := func(place ssa.Instruction) {
 		if place == nil {
@@ -988,6 +1002,8 @@ func copiedOperand(t types.Type) bool {
 	return hasInfo(t, types.IsComplex)
 }
 
+var gcSizes = types.SizesFor("gc", runtime.GOARCH)
+
 // copiedKey is like copiedOperand for the key of a map assignment. Maps with
 // large elements and with keys that are neither strings nor of four or
 // eight bytes take the address of the key.
@@ -1007,15 +1023,15 @@ func copiedKey(store *ssa.MapUpdate) bool {
 	return true
 }
 
-// operandCopies builds the instructions that evaluate operands early.
-type operandCopies struct {
-	o      *operandOrderer
+// earlyCopies builds the instructions that evaluate operands early.
+type earlyCopies struct {
+	o      *orderer
 	of     map[ssa.Instruction]bool
 	checks []ssa.Value
 }
 
 // add copies ins and the moved instructions that it depends on.
-func (c *operandCopies) add(ins ssa.Instruction) {
+func (c *earlyCopies) add(ins ssa.Instruction) {
 	if c.of[ins] {
 		return
 	}
@@ -1035,7 +1051,7 @@ func (c *operandCopies) add(ins ssa.Instruction) {
 }
 
 // addLiteral copies the storage of a literal and what fills it before end.
-func (c *operandCopies) addLiteral(lit *ssa.Alloc, end int) {
+func (c *earlyCopies) addLiteral(lit *ssa.Alloc, end int) {
 	if c.of[lit] {
 		return
 	}
@@ -1064,7 +1080,7 @@ func (c *operandCopies) addLiteral(lit *ssa.Alloc, end int) {
 }
 
 // emit puts the copies after place and the checks after the originals.
-func (c *operandCopies) emit(r *operandOrder, place ssa.Instruction) {
+func (c *earlyCopies) emit(r *Order, place ssa.Instruction) {
 	made := map[ssa.Value]ssa.Value{}
 	list := make([]ssa.Instruction, 0, len(c.of))
 	for ins := range c.of {
@@ -1089,13 +1105,13 @@ func (c *operandCopies) emit(r *operandOrder, place ssa.Instruction) {
 		if x, ok := ins.(ssa.Value); ok {
 			made[x] = dup.(ssa.Value)
 		}
-		r.copies[dup] = ins
-		r.opened[dup] = pos
+		r.Copies[dup] = ins
+		r.Opened[dup] = pos
 		r.after[place] = append(r.after[place], dup)
 	}
 	for _, x := range c.checks {
 		ins := x.(ssa.Instruction)
-		check := &operandCheck{Instruction: ins, pos: ins.Pos(), late: x, early: made[x]}
+		check := &OperandCheck{Instruction: ins, pos: ins.Pos(), Late: x, Early: made[x]}
 		if e := c.o.operand(ins); e != nil {
 			check.pos = e.Pos()
 		}
@@ -1155,4 +1171,16 @@ func copyInstruction(ins ssa.Instruction) ssa.Instruction {
 		return &dup
 	}
 	return nil
+}
+
+func hasInfo(t types.Type, info types.BasicInfo) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&info != 0
+}
+
+func isText(t types.Type) bool { return hasInfo(t, types.IsString) }
+
+// KindName names the SSA instruction kind for diagnostics.
+func KindName(ins ssa.Instruction) string {
+	return strings.TrimPrefix(fmt.Sprintf("%T", ins), "*ssa.")
 }

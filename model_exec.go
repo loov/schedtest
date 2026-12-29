@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/ssac"
 
@@ -535,6 +536,10 @@ const maxCallDepth = 128
 // It reports a gap in schedtest.
 type limitation string
 
+// openOrder is the limitation for an operand whose value depends on how the
+// compiler orders the statement.
+const openOrder = "a later call or receive in the statement changes this operand, and Go does not say which value it has (assign the operand to a variable first)"
+
 // implementsKey caches types.Implements for type assertions to interfaces.
 type implementsKey struct {
 	typ   types.Type
@@ -868,8 +873,8 @@ func (frameOps) Panic(v *Executor, f *frame, i *ssa.Panic) bool {
 	return false
 }
 
-func (frameOps) OperandCheck(v *Executor, f *frame, i *operandCheck) bool {
-	if v.eval(i.late) != v.eval(i.early) {
+func (frameOps) OperandCheck(v *Executor, f *frame, i *flow.OperandCheck) bool {
+	if v.eval(i.Late) != v.eval(i.Early) {
 		panic(limitation(openOrder))
 	}
 	f.pc++

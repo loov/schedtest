@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
@@ -53,7 +54,7 @@ func frameShape(code []ssa.Instruction) (ssac.FrameShape, int, error) {
 	var shape ssac.FrameShape
 	n := min(len(code), len(shape))
 	for j, ins := range code[:n] {
-		if _, ok := ins.(*operandCheck); ok {
+		if _, ok := ins.(*flow.OperandCheck); ok {
 			shape[j] = ssac.OperandCheckOp
 			continue
 		}

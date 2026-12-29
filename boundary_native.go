@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
@@ -66,7 +67,7 @@ func explicitProjection(a *analysis) nativeProjection {
 		// Short-circuit expressions can allocate a join before its
 		// predecessors. In reverse postorder only cycles jump back
 		// to a block we have already checked.
-		blocks := afterPredecessors(fn)
+		blocks := flow.AfterPredecessors(fn)
 		if len(blocks) != len(fn.Blocks) {
 			return reject(fn.Pos(), "needs reachable blocks")
 		}

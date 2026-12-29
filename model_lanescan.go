@@ -7,8 +7,8 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
-	"strings"
 
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -905,11 +905,11 @@ func (b *laneBody) eval(pc int, ins ssa.Instruction) *laneFact {
 		b.subscript(ins, x.X, x.Index)
 	case *ssa.Lookup:
 		b.subscript(ins, x.X, x.Index)
-	case *operandCheck:
+	case *flow.OperandCheck:
 		// Both values come from one expression, so every worker gets the
 		// same answer.
 	default:
-		b.leave(ins, "the actor index flows into "+kindName(ins)+", which the check does not follow", operandsOf(ins)...)
+		b.leave(ins, "the actor index flows into "+flow.KindName(ins)+", which the check does not follow", operandsOf(ins)...)
 	}
 	return b.visit(ins, f)
 }
@@ -971,15 +971,11 @@ func operandsOf(ins ssa.Instruction) []ssa.Value {
 	return out
 }
 
-func kindName(ins ssa.Instruction) string {
-	return strings.TrimPrefix(fmt.Sprintf("%T", ins), "*ssa.")
-}
-
 // reject refuses an instruction that uses an index in some other way.
 func (b *laneBody) reject(ins ssa.Instruction, xs ...ssa.Value) {
 	for _, x := range xs {
 		if x != nil && b.value(x).holdsIndex() {
-			b.refuse(ins, "the actor index flows into "+kindName(ins)+", which the check does not follow")
+			b.refuse(ins, "the actor index flows into "+flow.KindName(ins)+", which the check does not follow")
 		}
 	}
 }

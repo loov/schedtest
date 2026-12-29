@@ -122,28 +122,8 @@ func fixedConfig(fn *ssa.Function, a *analysis, frame *ssa.Function) (ssac.Fixed
 	return cfg, nil
 }
 
-// The fixed emitter can omit an early copy only when it proves the
-// checked value cannot change. Keep the original SSA instruction as
-// the key for that proof, including inside an expanded helper.
 func fixedOperands(fn *ssa.Function) (map[*ssa.BasicBlock][]ssa.Instruction, []ssa.Instruction) {
-	order := orderOperands(fn)
-	if order == nil {
-		return nil, nil
-	}
-	blocks := make(map[*ssa.BasicBlock][]ssa.Instruction, len(fn.Blocks))
-	var checks []ssa.Instruction
-	for _, block := range fn.Blocks {
-		var code []ssa.Instruction
-		order.emitBlock(block, nil, func(ins ssa.Instruction) {
-			if check, ok := ins.(*operandCheck); ok {
-				checks = append(checks, check.Instruction)
-			} else if order.copies[ins] == nil {
-				code = append(code, ins)
-			}
-		})
-		blocks[block] = code
-	}
-	return blocks, checks
+	return orderOperands(fn).FixedBlocks(fn)
 }
 
 const boundaryTag = "schedtest_ssa"
