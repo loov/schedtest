@@ -610,9 +610,13 @@ search over fewer paths cannot close a performance gate.
   publish dynamic and build-cost results, and exercise both entry points
   without generated files. Review the migration table and remaining
   limitations before making the compiler the default.
-- [ ] **Remove legacy code.** First run the complete suite in a build
-  excluding plan registration, hybrid dispatch and SSA evaluation. Keep
-  a pinned comparison checkout. Remove `schedgen` and checked-in output
+- [x] **Compiled-only audit.** Run the suite with legacy registration
+  and interpreter dispatch disabled. The [package results](results.md#compiled-only-package-audit)
+  account for all root tests and the complete model suite.
+- [ ] **Remove legacy code.** Move the remaining generator and mixed CLI
+  fixtures to a pinned comparison checkout. Preserve the independent
+  native checks in the [agreement fuzzer](../../internal/modeltest/agreement_test.go).
+  Remove `schedgen` and checked-in output
   after the plan users migrate. Remove interpreter dispatch, block
   generation and obsolete options after their users and tests migrate.
   Keep analysis and runtime primitives used by emitted code. Repeat the

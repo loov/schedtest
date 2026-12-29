@@ -2061,6 +2061,44 @@ SCHEDTEST_STUDY_PACKAGE=all go test -parallel 4 -timeout 45m -count=1 -v \
   -run '^TestStudy(FixedPackage|Declared)$' .
 ```
 
+### Compiled-only package audit
+
+On Go 1.27.5 for linux/amd64, the [compiled-only build](boundary.md#compiled-only-builds)
+passed 2,124 top-level tests, examples and fuzz seed groups across 27
+packages. Three more packages had no tests. The audit used the matching
+Go release's test tree because the installed toolchain omitted it.
+
+| Selection | Passed | Skipped |
+| --- | ---: | ---: |
+| Root, excluding names starting with TestStudy or TestFixed | 621 | 0 |
+| Root, TestStudy and TestFixed | 188 | 11 |
+| internal/modeltest | 781 | 0 |
+| Other packages | 534 | 1 |
+
+The root ran in separate groups. Six processes split the exact list of
+research tests from `go test -list`. Together with the other root tests,
+the results covered all 820 listed names once each. The model suite
+used one compiled binary for 774 tests and seven fuzz seed groups.
+Its first run with only the default setup registrations passed 684,
+rejected 96 undeclared source variants and skipped the missing Go tree.
+Declaring the fixtures let the same tests run with their original
+assertions, including negative tests.
+
+The 11 root skips require explicit study settings. The separate
+[corpus and workflow checks](#coverage-and-integration) matched their
+pinned inventories. The CLI flag survey skips when `go test -h` omits
+the list of flags. The two race runs covered 68 ordinary and 19
+compiled-only selections. These counts describe the migration runs,
+including reruns of affected groups as fixes landed. The agreement
+fuzzer subsequently passed both seeds with a separate native comparison
+for compiled SSA before any plan generation.
+
+The tag excludes interpreter dispatch and legacy registrations in the
+selected packages. Subprocesses can still deliberately build older
+runners. In particular, generator tests and mixed-package CLI tests
+still depend on that code. Keep the pre-audit revision `6e6945b5` for
+independent comparisons when removing those dependencies.
+
 ## Coverage and integration
 
 The [production compiler study](../../research_whole_test.go) uses
