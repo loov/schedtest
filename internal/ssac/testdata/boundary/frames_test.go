@@ -45,6 +45,7 @@ func framePaths(t *testing.T) {
 		budgets = append(budgets, frameBudgets(t, shared)...)
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			cfg := st.ModelConfig{Mode: mode, SharedMemory: shared}
+			paths = append(paths, queuePaths(t, cfg)...)
 			cfg.Check(t, frameOperands, st.Options{})
 			cfg.Check(t, frameSlices, st.Options{})
 			cfg.Check(t, frameCalls, st.Options{})

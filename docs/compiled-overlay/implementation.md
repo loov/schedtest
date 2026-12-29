@@ -303,7 +303,10 @@ describe the intended scope of each change.
    [ViewCallbacks](../../research_view_closure_test.go) and
    [LocalClosures](../../research_local_closure_test.go) combine growth,
    relocation, closure aliases and replay under the guarded boundary.
-   The general storage comparison and queued pointers are still open.
+   A [buffered message](../../internal/ssac/testdata/boundary/queue_test.go)
+   keeps the pointer, closure and slice alive after the sender returns.
+   Both memory settings and all three snapshot modes reproduce the
+   original schedules when the append choice is replayed in both orders.
 
 If the mixed design imposes a per-step allocation or a measurable copy
 cost on the fixed controls, isolate the dynamic fields before extending
