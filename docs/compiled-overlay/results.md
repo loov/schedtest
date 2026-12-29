@@ -821,6 +821,48 @@ bytes, 19 allocations and 3,572 bytes per search. Both fresh operations
 still missed the median target and CompileSentinel also missed the upper
 bound. The 1,420 setup registrations built into a 284.96 MB executable.
 
+### Memory retained by function layouts and frame bindings
+
+The [function layout](../../model_compile.go) at `636170f3` shares
+the instruction order, register numbers, names and liveness analysis
+of each SSA function across machines in the same loaded program.
+The reference runner builds its own layout. Package initializers also
+need private layouts because folding global arrays can remove stores.
+
+At `92cea65c` the [managed compiler](../../model_compiled.go) also
+shares operands, literals, branch edges and generated bodies for
+the same function and block registry. It binds call overrides and
+unused callbacks separately. Deferred operation indices and directive
+gaps depend on the machine, so functions using them keep private
+bindings. Each machine owns its saved registers, heap and state IDs.
+
+The [44 samples](row-cache.csv) measure the first row-buffer storage
+search after compiling an unrelated group in the same package.
+The group forces both runners to load the SSA program before the
+measurement. Warming up with a single fixed actor instead charged
+package loading to the compiled search. Each column gives median
+additional Go heap bytes from the same starting point.
+
+| Version | Runner | After compile | After search | Live machine | After dropping machine |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `40710714` | Default | 912,696 | 1,130,968 | 448,664 | 293,192 |
+| `92cea65c` | Default | 913,560 | 1,132,136 | 449,960 | 313,408 |
+| `40710714` | Compiled | 1,027,240 | 1,139,248 | 455,992 | 293,544 |
+| `92cea65c` | Compiled | 1,031,480 | 1,143,488 | 460,296 | 336,096 |
+
+After dropping the machine, the default process retained 20,216
+more bytes and the compiled process retained 42,552 more bytes.
+Both reuse that data when compiling the same functions again. The
+amount retained depends on the functions a package exercises.
+
+Apply [the instrumentation](row-cache.patch) at each revision with
+`git apply --unidiff-zero`. Build the row-buffer test binary and use
+the [memory procedure](#first-row-buffer-search-and-peak-memory) with
+`storage` alone. Run 11 fresh processes per combination of version
+and runner. The first two readings have automatic GC disabled. The
+last two follow forced collections, first with the machine and options
+kept alive, then after their last use.
+
 ### Matched channel searches
 
 The [graph tests](../../research_channel_test.go) check all 39
