@@ -18,7 +18,7 @@ func TestStudyCorpus(t *testing.T) {
 	for _, name := range []string{"TestGoCorpus", "TestGoStdlib", "TestXSyncCorpus"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-timeout=30m", "-run", "^"+name+"$", ".")
+			cmd := exec.CommandContext(t.Context(), "go", "test", "-tags="+boundaryTag, "-json", "-count=1", "-timeout=30m", "-run", "^"+name+"$", ".")
 			report := filepath.Join(t.TempDir(), "results.json")
 			cmd.Env = append(os.Environ(), "SCHEDTEST_CORPUS_REPORT="+report)
 			outcome, log := studyTestResult(cmd, "internal/modeltest", name)
@@ -72,7 +72,7 @@ func TestStudyWorkflows(t *testing.T) {
 		})
 	}
 	t.Run("model", func(t *testing.T) {
-		cmd := exec.CommandContext(t.Context(), "go", "test", "-list", workflowPattern, "./internal/modeltest")
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-tags="+boundaryTag, "-list", workflowPattern, "./internal/modeltest")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v: %s", err, out)
@@ -91,9 +91,7 @@ func TestStudyWorkflows(t *testing.T) {
 		}
 	})
 	t.Run("examples", func(t *testing.T) {
-		edits := map[string]string{}
-
-		results := runStudyWorkflows(t, edits, "compiled", "./examples/...")
+		results := runStudyWorkflows(t, "./examples/...")
 		if len(results) == 0 {
 			t.Fatal("no example workflows")
 		}
@@ -115,19 +113,10 @@ func TestStudyWorkflows(t *testing.T) {
 
 type studyWorkflow struct{ pkg, test string }
 
-func runStudyWorkflows(t *testing.T, edits map[string]string, label, pkg string) map[studyWorkflow]string {
+func runStudyWorkflows(t *testing.T, pkg string) map[studyWorkflow]string {
 	t.Helper()
-	buf, err := json.Marshal(map[string]any{"Replace": edits})
-	if err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(t.TempDir(), "overlay.json")
-	studyWrite(t, file, buf)
-
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-timeout=15m", "-overlay="+file, "-run", workflowPattern, pkg)
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-timeout=15m", "-run", workflowPattern, pkg)
 	var stderr bytes.Buffer
-	// Forward traps to children launched by RunTest as well.
-	cmd.Env = append(os.Environ(), "GOFLAGS="+os.Getenv("GOFLAGS")+" \"-overlay="+file+"\"")
 	cmd.Stderr = &stderr
 	data, runErr := cmd.Output()
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -164,9 +153,9 @@ func runStudyWorkflows(t *testing.T, edits map[string]string, label, pkg string)
 		}
 	}
 	if runErr != nil {
-		t.Fatal(label, runErr, stderr.String())
+		t.Fatal(pkg, runErr, stderr.String())
 	}
-	t.Log(label, "top-level passes", passed, "skips", skipped)
+	t.Log(pkg, "top-level passes", passed, "skips", skipped)
 	return result
 }
 

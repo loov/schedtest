@@ -270,30 +270,42 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	}
 }
 
-// Keep reference results separate from guarded overlay passes. A
-// configuration can change the set of possible failures for the same
-// setup, even when both configurations compile.
+// Check the public package boundary against the same inventory as the
+// direct build. Select top-level tests once and check each subtest by name.
 func TestStudyModelConfigurations(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
-		t.Skip("set SCHEDTEST_STUDY_PACKAGE to build the modeltest reference binary")
+		t.Skip("set SCHEDTEST_STUDY_PACKAGE to check the modeltest configurations")
 	}
-	const dir = "internal/modeltest"
-	pkg := studyPackage(t, dir)
+	pkg := studyPackage(t, "internal/modeltest")
 	var results studyInventory
+	var names []string
+	studyComparisons(func(id, name, config, input, outcome string) {
+		decl, sub, _ := strings.Cut(name, "/")
+		fn := pkg.Func(decl)
+		if fn == nil {
+			t.Fatalf("missing test %s", decl)
+		}
+		r := studySite(fn)
+		r.Config, r.Subtest, r.Fixture, r.Input, r.Outcome = config, sub, id, input, outcome
+		results = append(results, r)
+		names = append(names, decl)
+	})
+	slices.Sort(names)
+	passed := studyDeclared(t, slices.Compact(names))
 	t.Cleanup(func() { results.report(t, "configurations") })
-	tmp := t.TempDir()
-	b := gosource.Build{Context: t.Context()}
-	bin := filepath.Join(tmp, "reference.test")
-	if err := b.TestBinary(dir, bin, filepath.Join(tmp, "overlay.json"), "", nil); err != nil {
-		results = append(results, studyResult{Package: pkg.Pkg.Path(), Config: "default", Fixture: "reference-build", Outcome: "build-failure", Diagnostic: err.Error()})
-		t.Fatal(err)
+	for i, r := range results {
+		name := r.Declaration
+		if r.Subtest != "" {
+			name += "/" + r.Subtest
+		}
+		if !passed[name] {
+			results[i].Outcome = "missing"
+			t.Errorf("%s did not pass", name)
+		}
 	}
-	run := studySelections(t, dir, bin, pkg, &results)
-	studyComparisons(run)
 }
 
-// Run each comparison with identical filters and inventory keys in
-// the guarded package and in the unmodified modeltest binary.
+// Use identical inventory keys for the direct build and go test.
 func studyComparisons(run func(id, name, config, input, outcome string)) {
 	run("yield", "TestYield", "default,Yield=retryDelay", "4,3 steps", "pass")
 	run("imported-sentinel", "TestImportedSentinel", "Overlay", "three mutable, one fixed", "pass")
@@ -353,17 +365,6 @@ func studySelections(t *testing.T, dir, bin string, pkg *ssa.Package, results *s
 
 func guardedPackageBinary(t *testing.T, b gosource.Build, meta gosource.Package, tmp string, files map[string]string) (string, error) {
 	t.Helper()
-	// The production builder adds files without replacing any. Supply
-	// the runner traps as the input overlay it would get from go test.
-	guards := map[string]string{}
-
-	data, err := json.Marshal(map[string]any{"Replace": guards})
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := filepath.Join(tmp, "guards.json")
-	studyWrite(t, base, data)
-	b.Flags = []string{"-overlay=" + base}
 	bin := filepath.Join(tmp, "package.test")
 	return bin, b.TestBinary(meta.Dir, bin, filepath.Join(tmp, "overlay.json"), boundaryTag, files)
 }
