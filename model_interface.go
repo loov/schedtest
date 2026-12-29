@@ -353,12 +353,13 @@ func (v *Executor) equalParts(t types.Type, x, y []int64, mode comparisonMode) b
 		if kind, ok := specialKind(t); ok && kind == traceBox {
 			return v.compareInterface(x[0], y[0], mode)
 		}
-		for i := range u.NumFields() {
-			f := u.Field(i)
-			at, n := offset(u, i), width(f.Type())
+		var at int64
+		for f := range u.Fields() {
+			n := width(f.Type())
 			if f.Name() != "_" && !v.equalParts(f.Type(), x[at:at+n], y[at:at+n], mode) {
 				return false
 			}
+			at += n
 		}
 	case *types.Array:
 		n := width(u.Elem())

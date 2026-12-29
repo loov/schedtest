@@ -314,9 +314,10 @@ func (c *laneScan) split(f *laneFact, t types.Type) *laneFact {
 func leaves(t types.Type, at int64, visit func(at int64, t types.Type)) {
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
-		if special(t) == "" {
-			for i := range u.NumFields() {
-				leaves(u.Field(i).Type(), at+offset(u, i), visit)
+		if !opaqueType(t) {
+			for field := range u.Fields() {
+				leaves(field.Type(), at, visit)
+				at += width(field.Type())
 			}
 			return
 		}
