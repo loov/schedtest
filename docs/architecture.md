@@ -55,26 +55,37 @@ In the child, `Check` and `Compile` use the same
 [binding](../boundary_child.go) to resolve the setup and choose a
 layout. A fixed layout is an optimization for a subset of setups.
 Requesting an instruction budget, for example, selects managed frames.
+For a fixed layout the factory prepares scheduling and history once.
+A search can then use typed snapshots directly. Checkpoints, storage
+reports and memory limits require stable snapshot IDs.
 
 The generated overlay has three parts.
 
 * Each test package gets a [lookup function](../boundary_index.go)
   for its setups, including imported declarations. It matches the
   source position, literal or named form, declared variant and memory
-  mode. An ambiguous position produces a diagnostic on selection.
+  mode. The lookup handles absolute and trimmed paths separately when
+  a line directive makes only one spelling ambiguous. Selecting an
+  ambiguous position produces a diagnostic.
 * Each distinct typed factory has a separate Go file so its imports
   stay local. Several setups can use one factory while retaining their
   own input, source offset and native replay plan.
 * The entire binary shares one [block lookup](../boundary_general.go).
-  When binding a frame, the runtime packs up to eight operation codes
-  into a key and looks up the corresponding Go function.
+  The compiler and child order instructions and check operand widths
+  the same way. Only the child assigns registers, computes liveness
+  and binds deferred calls. It packs up to eight operation codes into
+  a key and looks up the corresponding Go function.
 
-For managed frames, the child loads the scenario package on first use.
+A fixed machine retains a copy of its source configuration for
+delayed replay. For managed frames it loads the scenario package on
+first use. All setups in that package share a physical position index
+and the lines of any edited files.
 The [graph cache](../model_graph.go) shares the analysis for a physical
 file and byte offset, variant and memory mode. A line directive changes
 the reported location but keeps that physical address. The cache keeps
 only the most recent edited source variant so a mutation run can
-release earlier programs.
+release earlier programs. Existing machines keep their own graphs
+alive and can still replay after eviction.
 
 Each machine binds the generated blocks and owns its inputs, limits,
 heap and stacks. A program counter selects
