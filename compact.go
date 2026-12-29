@@ -230,8 +230,18 @@ func (x *traversal[S]) compact() (err error) {
 	if len(j.ids) < x.machine.Actors {
 		return x.planBug("Bind registered %d parts for %d actor frames", len(j.ids), x.machine.Actors)
 	}
+	scratch := x.machine.execution.scratch()
+	if scratch != nil {
+		j.seen = scratch.take()
+	}
 	j.seen.reserve(x.opts.ExpectedStates, len(j.ids))
-	defer func() { x.stats.States = j.seen.count }()
+	defer func() {
+		x.stats.States = j.seen.count
+		if scratch != nil {
+			scratch.put(j.seen)
+			j.seen = visited{}
+		}
+	}()
 	x.stats.Complete, err = x.mutate(&state, &j, &views)
 	return err
 }

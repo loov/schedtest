@@ -47,3 +47,45 @@ func TestCompiledBindingCopies(t *testing.T) {
 		}
 	}
 }
+
+// Copies of a compiled machine share the workspace. A callback can start
+// a nested search before the outer one has finished using the table.
+func TestCompiledJournalReuse(t *testing.T) {
+	m := comparisonMachine()
+	BindSSALabels(&m, []string{"write"})
+	want, err := m.Explore(Options{})
+	if err != nil || !want.Complete || want.States != 2 {
+		t.Fatal(want, err)
+	}
+	search := func(t *testing.T, run Machine[comparisonState], opts Options) {
+		t.Helper()
+		got, err := run.Explore(opts)
+		if err != nil || got != want {
+			t.Fatal(got, err)
+		}
+	}
+	opts := Options{Compact: true, Audit: true}
+	search(t, m, opts)
+	cache := m.execution.scratch()
+	if len(cache.compact.slots) == 0 {
+		t.Fatal("missing compact workspace")
+	}
+	partial, err := m.Explore(Options{Compact: true, MaxRuns: 1})
+	if err != nil || partial.Complete {
+		t.Fatal(partial, err)
+	}
+	nested := m
+	nested.Check = func(comparisonState) error {
+		search(t, m, opts)
+		return nil
+	}
+	search(t, nested, opts)
+	for i := range 4 {
+		t.Run("concurrent", func(t *testing.T) {
+			t.Parallel()
+			for range 25 {
+				search(t, m, Options{Compact: true, Audit: true, Rescan: i%2 == 0, ExpectedStates: i * 50})
+			}
+		})
+	}
+}

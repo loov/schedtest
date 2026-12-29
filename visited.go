@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/bits"
 	"slices"
+	"sync"
 	"sync/atomic"
 )
 
@@ -23,8 +24,16 @@ func (v *visited) reserve(states, width int) {
 	// Keep at least a quarter of the slots free for probing.
 	states = max(12, states)
 	n := 1 << bits.Len(uint(states+(states-1)/3))
-	v.slots = make([]int, n)
-	v.rows = make([]uint32, 0, states*(width+1))
+	if n > len(v.slots) {
+		v.slots = make([]int, n)
+	} else {
+		clear(v.slots)
+	}
+	if need := states * (width + 1); need > cap(v.rows) {
+		v.rows = make([]uint32, 0, need)
+	}
+	v.rows = v.rows[:0]
+	v.count = 0
 	v.width = width
 }
 
@@ -116,4 +125,32 @@ func (ids *stateIDs) mark(id uint32, workers *pool) bool {
 	old := *slot
 	*slot |= mask
 	return old&mask != 0
+}
+
+// A fixed machine may be searched repeatedly, recursively or concurrently.
+// Only the backing arrays travel between searches. The caller takes them
+// out under the lock and owns them until it puts them back.
+type searchScratch struct {
+	mu      sync.Mutex
+	compact visited
+}
+
+// Bound idle storage even when the last search was unusually large.
+const maxScratchBytes = 1 << 20
+
+func (c *searchScratch) take() visited {
+	c.mu.Lock()
+	v := c.compact
+	c.compact = visited{}
+	c.mu.Unlock()
+	return v
+}
+
+func (c *searchScratch) put(v visited) {
+	if uint64(cap(v.slots))*(bits.UintSize/8)+uint64(cap(v.rows))*4 > maxScratchBytes {
+		return
+	}
+	c.mu.Lock()
+	c.compact = visited{slots: v.slots, rows: v.rows[:0]}
+	c.mu.Unlock()
 }

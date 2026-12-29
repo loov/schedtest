@@ -5,7 +5,11 @@ package schedtest
 import "github.com/loov/schedtest/internal/command"
 
 // Only a compiled child needs to adapt a typed machine to ModelState.
-type compiledExecution[S comparable] struct{}
+type compiledExecution[S comparable] struct {
+	workspace *searchScratch
+}
+
+func (e *compiledExecution[S]) scratch() *searchScratch { return e.workspace }
 
 func (*compiledExecution[S]) scheduling() command.Scheduling { return command.Machine }
 

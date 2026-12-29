@@ -328,6 +328,7 @@ func NewStudyPanic(text, typ string) StudyPanic { return modelPanic{Fault(text),
 type compiledExecution[S comparable] = *executionData[S]
 
 type executionData[S comparable] struct {
+	workspace        *searchScratch
 	steps            command.Scheduling
 	mode             ModelMode
 	typed            searchMethods
@@ -335,6 +336,13 @@ type executionData[S comparable] struct {
 	compact          func(Machine[S]) searchMethods
 	responses        []Response[S]
 	bindings         compiledScript[S]
+}
+
+func (e *executionData[S]) scratch() *searchScratch {
+	if e == nil {
+		return nil
+	}
+	return e.workspace
 }
 
 func (e *executionData[S]) scheduling() command.Scheduling {
@@ -368,9 +376,12 @@ func (m *Machine[S]) editExecution() *executionData[S] {
 	return &next
 }
 
-// BindSSALabels records the active actor names for scripts and replay.
+// BindSSALabels initializes a fixed machine with the active actor names
+// for scripts and replay and an empty workspace for repeated searches.
 func BindSSALabels[S comparable](m *Machine[S], labels []string) {
-	m.editExecution().bindings.labels = labels
+	e := m.editExecution()
+	e.bindings.labels = labels
+	e.workspace = new(searchScratch)
 }
 
 // BindSSAChoices associates each suspended ChooseNamed with its options.

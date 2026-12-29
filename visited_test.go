@@ -79,3 +79,38 @@ func TestVisitedWidth(t *testing.T) {
 		})
 	}
 }
+
+// Returning a table must preserve its capacity but none of its keys.
+// Rebinding a machine can change both the width and the initial hint.
+func TestVisitedReuse(t *testing.T) {
+	var scratch searchScratch
+	for _, width := range []int{2, 0, 3, 1} {
+		v := scratch.take()
+		v.reserve(0, width)
+		ids := make([]uint32, width)
+		for i := range 50 {
+			if width > 0 {
+				ids[width-1] = uint32(i)
+			}
+			if v.known(15, ids) != (width == 0 && i > 0) || !v.known(15, ids) {
+				t.Fatalf("width %d, row %d", width, i)
+			}
+		}
+		scratch.put(v)
+		next := scratch.take()
+		next.reserve(0, width)
+		if &next.slots[0] != &v.slots[0] || &next.rows[:1][0] != &v.rows[0] {
+			t.Fatal("lost table capacity")
+		}
+		if next.count != 0 || next.known(15, ids) {
+			t.Fatal("reused a previous key")
+		}
+		scratch.put(next)
+	}
+	v := scratch.take()
+	v.reserve(1<<15, 8)
+	scratch.put(v)
+	if got := scratch.take(); got.rows != nil || got.slots != nil {
+		t.Fatal("kept oversized table")
+	}
+}
