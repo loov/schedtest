@@ -254,6 +254,28 @@ func (r orderProgram) statement() string {
 	return fmt.Sprintf("func() { defer func(y, z int) { o.log += y*2 + z }(%s, %s) }()", n(), n())
 }
 
+func orderSeed(value string) (uint64, error) {
+	if value == "" {
+		return 1, nil
+	}
+	return strconv.ParseUint(value, 10, 64)
+}
+
+func TestOrderSeed(t *testing.T) {
+	for _, tc := range []struct {
+		text    string
+		want    uint64
+		invalid bool
+	}{
+		{"", 1, false}, {"0", 0, false}, {"42", 42, false}, {"oops", 0, true}, {"18446744073709551616", 0, true},
+	} {
+		seed, err := orderSeed(tc.text)
+		if (err != nil) != tc.invalid || err == nil && seed != tc.want {
+			t.Errorf("%q: got %d, %v", tc.text, seed, err)
+		}
+	}
+}
+
 // TestRandomOperandOrder runs random statements as compiled code and in the
 // model. The model must agree or refuse the order.
 func TestRandomOperandOrder(t *testing.T) {
@@ -261,9 +283,9 @@ func TestRandomOperandOrder(t *testing.T) {
 		t.Skip("the programs run in a process without the race detector")
 	}
 	const programs = 400
-	seed := uint64(1)
-	if s := os.Getenv("SCHEDTEST_ORDER_SEED"); s != "" {
-		seed, _ = strconv.ParseUint(s, 10, 64)
+	seed, err := orderSeed(os.Getenv("SCHEDTEST_ORDER_SEED"))
+	if err != nil {
+		t.Fatalf("SCHEDTEST_ORDER_SEED: %v", err)
 	}
 	r := orderProgram{rand.New(rand.NewPCG(seed, 1))}
 	var src, setups, native strings.Builder
