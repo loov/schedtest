@@ -1,82 +1,56 @@
-# Research plan for one compiled SSA backend
-
-The compiled SSA backend now runs model searches. See the
-[migration guide](schedgen.md) for user-facing changes and the
-[retirement measurements](compiled-overlay/retirement.md) for the
-checks and costs. The rest of this document records the research plan.
-
-Ordinary and shared-memory searches keep the model's scheduling
-rules. The [saved plan comparisons](compiled-overlay/baseline.md#unmatched-searches)
-explain why some historical choices and checkpoints cannot be reused.
-
-See the [implementation plan](compiled-overlay/implementation.md)
-for the experiments and the release checklist.
-
-The compiler emits resumable Go for setup, actors, reachable helpers,
-callbacks and checks. Generated code calls runtime functions for operations
-such as parking on a channel, taking a snapshot or unwinding a panic.
-The runtime owns scheduling and state. It never fetches the next SSA
-instruction or dispatches register opcodes. Calls to native Go in the
-comparison tests provide independent evidence of correctness.
-
-The first experiments tested whole scenarios with both old backends
-disabled and separated the speed of direct execution from the benefit
-of small, typed snapshots. Keep the old implementations available
-for comparisons during migration. The [retirement criteria](#5-retire-both-backends)
-apply to the entire supported language subset.
-
-Read the [experiment results](compiled-overlay/results.md) for the
-measured storage and execution costs, Go corpus coverage and outstanding
-retirement gates. The [publication study](compiled-overlay/publication.md)
-checks shared array identity across collection and rollback. The
-[pointer element study](compiled-overlay/edges.md) covers references
-inside those arrays. The [graph study](compiled-overlay/graphs.md)
-extends collection to recursive structs and cycles. The
-[actor group study](compiled-overlay/groups.md) adds conditional
-suspension and checks the channel scheduling differences. The
-[channel study](compiled-overlay/channels.md) checks typed transfers
-against the model at every prefix and replays failures in both
-directions. The [mutex study](compiled-overlay/mutexes.md) matches
-two search graphs to generated plans and measures the cost of copying
-and rolling back their states. The [loop study](compiled-overlay/control.md)
-checks back edges, arithmetic helpers and panic replay in typed snapshots.
-The [method study](compiled-overlay/methods.md) checks shared struct
-fields and lock lifetimes across nested calls that suspend.
-The [call study](compiled-overlay/calls.md) follows bounded recursion,
-closure captures and deferred results across pauses. It measures the
-cost of reserving a separate field for every saved register.
-The [setup study](compiled-overlay/setup.md) follows bounded branches
-and loops and measures the cost of repeated actor registrations.
-The [lane study](compiled-overlay/lanes.md) compares symmetry classes
-and worker choices with both model modes and a generated plan.
-The [row buffer comparison](compiled-overlay/results.md#row-buffer-scheduling)
-accounts for the extra model steps around locks and broadcasts.
-
-The [explicit test boundary](compiled-overlay/boundary.md) runs
-selected tests in compiled children under ordinary `go test`. It
-keeps setup, observers and repeated searches in one process.
+# Compiled SSA backend and research archive
 
 ## What runs today
 
-On the research branch, [Run](compiled-overlay/boundary.md) uses
-the [typed compiler](../internal/ssac/) in a child test executable.
+[Run](compiled-overlay/boundary.md) and
+[RunBenchmark](compiled-overlay/boundary.md#running-benchmarks)
+build a test executable with the [SSA compiler](../internal/ssac/).
+The compiler emits resumable Go blocks and can specialize a setup into
+a typed machine. Both layouts use the same scheduling rules. See
+[how the runners fit together](architecture.md) for state storage and
+the role of native Go tests.
+
+Call [Check](../check.go) or [Compile](../model.go) inside the callback
+or in a [package-wide build](schedgen.md#compile-a-test-package).
+A call in an uncompiled test reports a missing boundary. Use
 [RunWithVariants](compiled-overlay/boundary.md#declaring-source-variants)
-compiles declared source edits, replacements, rejections and yields
-into the same child.
-Outside that boundary, [Check](../check.go) still looks for a registered
-plan before falling back to the model in an ordinary build. The
-[CLI](../cmd/schedtest/run.go) delegates compilation to the same test
-and benchmark callbacks as plain Go. Its overlay adds native gates to
-the source files selected by the Go build.
+to declare changes to the modeled source before building the child.
+
+The [CLI](../cmd/schedtest/run.go) relies on the same compilation
+as plain `go test`. Its own overlay adds [native scheduling gates](goroutines.md#schedule-native-calls-with-an-overlay).
+The interpreter, plan registry and `schedgen` have been removed.
+See the [migration guide](schedgen.md) for API changes and
+[replay compatibility](replay.md#saved-schedule-compatibility)
+for saved failures.
+
+## Research archive
+
+Start with the [retirement report](compiled-overlay/retirement.md)
+for the final correctness checks, build costs and paired search timings.
+The [implementation record](compiled-overlay/implementation.md)
+tracks the work that led to that result. The studies describe the
+compiler at each stage. A limitation of an early specialization need
+not apply to the [current model](model.md#scope).
+
+| Question | Studies |
+| --- | --- |
+| Which searches did the same work? | [Matched and unmatched graphs](compiled-overlay/baseline.md), [row buffer](compiled-overlay/results.md#row-buffer-scheduling) |
+| What did a child build cost? | [Package and command measurements](compiled-overlay/boundary-history.md), [build cache](compiled-overlay/retirement.md#build-cost) |
+| How far did the compiler reach? | [Corpus and integration checks](compiled-overlay/results.md#coverage-and-integration), [managed frames](compiled-overlay/results.md#managed-frame-coverage) |
+| How did suspension affect control flow? | [Setup](compiled-overlay/setup.md), [groups](compiled-overlay/groups.md), [loops](compiled-overlay/control.md), [methods](compiled-overlay/methods.md), [calls and recovery](compiled-overlay/calls.md) |
+| How did the compiler preserve shared data? | [Slices](compiled-overlay/slices.md), [publication](compiled-overlay/publication.md), [pointers](compiled-overlay/edges.md), [cycles](compiled-overlay/graphs.md), [maps](compiled-overlay/maps.md) |
+| Which operations could use typed snapshots? | [Atomics](compiled-overlay/atomics.md), [channels](compiled-overlay/channels.md), [mutexes](compiled-overlay/mutexes.md), [wait groups](compiled-overlay/waitgroups.md), [worker symmetry](compiled-overlay/lanes.md) |
+
+The remainder of this page records the original plan. Its instructions,
+flags and experimental APIs refer to historical revisions. To run the
+old implementations in isolation, use the [pinned comparisons](compiled-overlay/implementation.md#pinned-comparison).
 
 ### Earlier hybrid overlay
 
-The old overlay builder (revision `b884ccc1`)
-now runs only in compiler tests. It prepares the test sources and
-gives the interpreter a view without the generated blocks.
-GenerateBlocksContext (revision `b884ccc1`) visits reachable scenarios
-and emits Go from [lowered SSA instructions](../model_fast.go).
-[Binding](../model_blocks.go) matches the resulting code to each machine.
+At `b884ccc1` the overlay builder supplied generated blocks alongside
+an interpreter. `GenerateBlocksContext` visited reachable scenarios,
+emitted Go for eligible SSA instructions and bound the blocks to
+each machine.
 
 * Straight-line blocks cover runs of 2 to 64 eligible instructions.
 * A function with a branch and at least four eligible instructions can

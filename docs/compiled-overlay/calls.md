@@ -1,5 +1,8 @@
 # Suspending calls in typed snapshots
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> See [managed frames](boundary.md#which-compiled-code-runs) for calls outside these fixed layouts.
+
 A pause inside a helper now preserves the caller's live arguments,
 locals and pending returns. The [call tests](../../compiled_call_test.go)
 cover branches, loops, multiple scalar results, bounded recursion,

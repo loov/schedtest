@@ -1,5 +1,8 @@
 # Channel transfers in typed snapshots
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> See [saved schedules](../replay.md#saved-schedule-compatibility) before replaying a channel failure.
+
 The [fixed emitter](../../internal/ssac/channel.go) now runs the
 [three select examples](../../examples/selectcase/selectcase_sched_test.go)
 with the model's scheduling choices. It agrees with both model modes

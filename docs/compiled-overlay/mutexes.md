@@ -1,5 +1,8 @@
 # Mutexes in typed snapshots
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> See [scheduling points](../model.md#what-runs) for the current lock behavior.
+
 The fixed SSA emitter agrees with the default model and Interpret on
 all 868 schedules in four [mutex scenarios](../../internal/ssac/testdata/mutex/program.go).
 Two of them also have equivalent generated plans. Both meet the

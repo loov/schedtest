@@ -1,10 +1,13 @@
 # Tracing pointer elements in compiled snapshots
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> See [managed state storage](../architecture.md#managed-state-storage) for how the model preserves references.
+
 An array element can now keep a scalar or another pointer alive across
 a scheduling point. The [typed SSA experiment](../../internal/ssac/edges.go)
 supports plain pointer chains ending in a scalar, including interior
-pointers, nil elements and aliases copied by append and copy. The
-ordinary Compile path and both existing runners are unchanged.
+pointers, nil elements and aliases copied by append and copy. This
+experiment ran separately from both production paths of that revision.
 
 ## Measurements
 

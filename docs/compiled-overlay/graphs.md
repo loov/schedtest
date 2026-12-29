@@ -1,9 +1,12 @@
 # Cycles in typed SSA snapshots
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> The current compiler also handles [managed state](../architecture.md#managed-state-storage).
+
 A compiled actor can now allocate linked structures, publish a head
 pointer and resume with a reference to an older version of the list.
-The [fixed emitter](../../internal/ssac/fixed.go) still runs only in
-the research overlay. The ordinary Compile path is unchanged.
+At this stage the [fixed emitter](../../internal/ssac/fixed.go) ran only
+in the research overlay.
 
 ## Measurements
 

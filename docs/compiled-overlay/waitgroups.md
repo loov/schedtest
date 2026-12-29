@@ -1,5 +1,8 @@
 # Wait groups in typed snapshots
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> See [scheduling points](../model.md#what-runs) for the current model.
+
 The [compiler](../../internal/ssac/waitgroup.go) represents a setup
 WaitGroup as one signed 32-bit counter. Each Wait parks even if the
 counter is already zero. The scheduler offers the continuation only

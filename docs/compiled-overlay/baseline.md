@@ -1,11 +1,16 @@
 # Search baselines for the compiled backend
 
 Run the [graph comparisons](../../internal/ssac/testdata/baseline/graph.go)
-before timing a change. The saved plans and model inputs come from
-`bc282780`. The graph checks at `084504a6` use their original example
-packages. The results below use Go 1.27.5 on linux/amd64. The key sizes
-include padding and exclude pointed-to data. The model stores a four-byte
-ID in the key and keeps its snapshots separately.
+before timing a change. The [current tests](../../compiled_schedule_baselines_test.go)
+read the frozen plans from Git revision `b884ccc1`. They omit obsolete
+registration calls and adapt the old scheduler parameter to
+`*schedtest.Scheduler` in a temporary copy. Check for skipped comparisons
+when the checkout lacks that revision.
+
+The original study used inputs from `bc282780` and compared the
+example packages at `084504a6` with Go 1.27.5 on linux/amd64. The key
+sizes include padding and exclude pointed-to data. The model stores a
+four-byte ID in the key and keeps its snapshots separately.
 
 ```sh
 go test -count=1 -v -run '^TestCompiled(Matched|Channel|RowBuffer)Schedules$' .
@@ -26,8 +31,7 @@ of buckets 0, 2048 and 4096 before the first response.
 | Latency | 1,014 | 2,994 | 1,990 | 32,840 | 32,840 |
 
 [The test](../../compiled_schedule_baselines_test.go) calls each saved plan
-constructor directly. It traps fallback through plan lookup or either
-interpreter entry. It checks actor labels, enabled variants, all shared
+constructor directly. It checks actor labels, enabled variants, all shared
 values including every histogram bucket, invariant results and state
 merges in both directions. Each machine must complete the same work with
 default options and with audited compact rollback. Neither run uses a
@@ -40,7 +44,8 @@ witnesses. Keep the stronger check outside the timed runs.
 
 The [channel](../../internal/ssac/testdata/fixed/channels.txt) and
 [row buffer](../../internal/ssac/testdata/fixed/rowbuffer.txt) tests
-compare the saved plan with both default and interpreted models.
+originally compared the saved plan with both default and interpreted
+models. Today the comparison uses compiled scenarios.
 The walk checks every shorter prefix first, then breaks ties by
 actor and variant. Each prefix below selects variant zero. The last
 two columns count enabled choices for the actor after the prefix.
@@ -79,7 +84,7 @@ Transfer.
 
 The [terminal walk](../../internal/ssac/testdata/baseline/outcomes.go)
 enumerates every complete sequence of actor numbers and variants with
-both fallback runners disabled. The two machines reach the same sets
+a compiled machine and a frozen plan. The two machines reach the same sets
 of terminal values. No complete sequence is common to both. The walk
 also tries every compiled sequence that is a subsequence of a saved
 one. Unmapped counts saved schedules where no deletion preserves the
@@ -124,7 +129,7 @@ The ratio is the median of the 20 within-round ratios. Dividing the
 two time columns gives a different statistic. Use the same
 [resampling procedure](results.md#execution-and-storage) for each row.
 Channel and row-buffer schedules remain unmatched. Repeat these
-measurements when adding general frames and storage.
+measurements after changing frame layout or state storage.
 
 ## Repeating measurements
 
@@ -138,10 +143,10 @@ git rev-parse HEAD
 go version
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
 export SCHEDTEST_STUDY_BENCH="$(mktemp -d)"
-SCHEDTEST_STUDY_FIXED=1 taskset -c 0-7 go test -count=1 -v -timeout 20m -run '^TestCompiledBenchmarks$' .
+taskset -c 0-7 go test -count=1 -v -timeout 20m -run '^TestCompiledBenchmarks$' .
 ```
 
-Compare `plan.txt` with `fixed.txt` in the logged directory. The harness
+Compare matching workloads in `plan.txt` and `fixed.txt` in the logged directory. The harness
 times both full copies and compact rollback for each workload. Use the [paired median procedure](results.md#execution-and-storage)
 on each series. Rerun the [package build](boundary.md#building-and-binding)
 and [whole command measurements](boundary.md#whole-command-timing)

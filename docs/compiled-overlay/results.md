@@ -1,16 +1,21 @@
 # Measurements for one compiled SSA backend
 
-The [retirement measurements](retirement.md) cover the compiled-only
-tree. Earlier experiments below compare prototypes against the
-interpreter and saved plans available at those revisions.
+> [Historical compiler measurements](../compiled-overlay.md#research-archive).
+> See the [retirement report](retirement.md) for the final timings and
+> [the benchmark guide](../performance.md#speed-and-memory) for current commands.
+
+These experiments compare prototypes against the interpreter and
+saved plans available at the measured revisions. In these tables,
+“default” means the default at that revision. Some harness settings,
+such as `SCHEDTEST_STUDY_FIXED`, apply only to the older code.
 
 SSA produced code as fast as a saved plan on several bounded
 scenarios. On the seven scenarios in the
 original general storage experiment, compiling the operation sequence increased
 median search time by 26% to 91%. The [managed frame compiler](#managed-frame-coverage)
 uses different code generation. Its [early warm searches](#managed-searches-after-visited-storage-changes)
-match the default model's allocation counts and bytes. Managed Transfer
-still takes about 1% longer. SparseHeapWarm met the timing targets.
+matched the default model's allocation counts and bytes. At that stage
+managed Transfer took about 1% longer. SparseHeapWarm met the timing targets.
 The [fixed row buffer](#reusing-visited-storage) takes about a fifth
 of the default model time on repeated searches. The copy layout
 keeps 374,360 bytes of visited storage between calls.

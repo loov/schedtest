@@ -1,9 +1,11 @@
 # Implementation plan for one compiled SSA backend
 
-The [retirement report](retirement.md) records the current build, tests
-and remaining limitations. See the [migration guide](../schedgen.md)
-to update callers. The work streams below record the implementation
-plan and intermediate results.
+This is the implementation record for the [original research plan](../compiled-overlay.md).
+The [release checklist](#release-checklist) records the outcome.
+Earlier sections include intermediate limits and work that was still
+pending at each revision. For current instructions, see
+[compiled tests](boundary.md), [migration](../schedgen.md) and
+[verification](#verification-during-implementation).
 
 **The compiler now has a general path and a fixed-layout specialization.**
 [Managed frames](boundary.md#which-compiled-code-runs) cover 1,012 ordinary
@@ -13,7 +15,7 @@ the union of their operations in one binary. The earlier surveys built
 and [23 case setups](results.md#how-many-setups-with-inputs-can-compile)
 with fixed layouts alone. See the [separate compilation and execution
 counts](results.md#managed-frame-coverage) before comparing these numbers.
-The guarded package passes 185 selections with both legacy runners
+The final package audit passed 185 selections with both legacy runners
 disabled. The [split audit](results.md#declaring-the-variants-used-by-a-test)
 covers 771 model tests and seven fuzz targets across the ordinary and
 variant builds. A separate binary runs 28 tests with managed frames
@@ -21,12 +23,12 @@ alone, including all 46 litmus cases.
 
 The [selectcase example](../../examples/selectcase/selectcase_test.go)
 runs through `Run` without a generated plan. Its three channel
-scenarios follow the interpreter's choice order.
+scenarios preserve the choice order of the former interpreter.
 
 A compiled helper can recover and return a named boolean or expose a
 [recovered scalar](calls.md#reading-a-recovered-value) to its caller.
 The [original recovery tests](../../internal/modeltest/recover_test.go)
-now run with the interpreter and generated plans disabled. A callback
+run on compiled scenarios. A callback
 can release its mutex while panicking, a deferred lock can block
 before recovery and a later bounds error in the caller still escapes.
 [Runtime fault tests](calls.md#runtime-faults-and-recovery) also
@@ -95,7 +97,7 @@ with the Go build cache populated.
 The baseline below is `bc282780` on `research/compiled-ssa`. The
 [first parallel changes](#first-four-changes) raised ordinary builds
 from 178 to [180](results.md#how-many-setups-can-use-typed-snapshots)
-and guarded test executions from 11 to [90](boundary.md#progress-coverage-and-scripts).
+and guarded test executions from 11 to [90](boundary-history.md#package-coverage).
 All 18 case-input builds still pass. Repeating the emission phase
 from `2a28fdf1` through `1a3253c7` gave the same result at each of
 the 1,124 ordinary sites and 173 case sites. Helper recovery then
@@ -648,7 +650,9 @@ inputs and compare the results before treating a timing as equivalent.
 
 ## Verification during implementation
 
-These are existing checks. The first four measure different things.
+Run these checks from the repository root. The model package uses
+`CompiledTestMain` to build its child. Leave the private `schedtest_ssa`
+tag to that build. The first four commands are opt-in surveys.
 Retain verbose survey logs and compare the identities of accepted sites.
 Set `SCHEDTEST_STUDY_INVENTORY` to a new directory to save `single.json`,
 `cases.json`, `package.json` and `configurations.json` from the first three
@@ -665,7 +669,7 @@ SCHEDTEST_STUDY_COVERAGE=cases go test -timeout 25m -count=1 -v -run '^TestCompi
 SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 60m -count=1 -v -run '^TestCompiled(FixedPackage|ModelConfigurations|Declared)$' .
 SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestCompiled(Transition|Frame)Allocs$' .
 go test -count=1 -run '^Test(CompiledDynamic|CompiledExplicitFrames|CompiledSharedReturns|CompiledFrameResults|CompiledRecursiveFrames|FixedCellResults|CompiledMatchedSchedules|CompiledRowBufferSchedules|CompiledChannelSchedules)$' .
-go test -count=1 -tags=schedtest_ssa -run '^Fuzz(RunnerAgreement|CopiedProgram)$' ./internal/modeltest
+go test -timeout 20m -count=1 -run '^Fuzz(RunnerAgreement|ModelValues)$' ./internal/modeltest
 go test -timeout 60m ./...
 go test -race -timeout 60m . ./internal/modeltest
 go test -tags crosscheck -timeout 60m . ./internal/modeltest ./examples/...

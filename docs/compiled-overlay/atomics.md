@@ -1,5 +1,8 @@
 # Scalar atomics in typed snapshots
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> For the modeled atomic operations available today, see the [Go subset](../model.md#scope).
+
 The [SSA emitter](../../internal/ssac/atomic.go) stores one scalar per
 captured atomic. For example, a store evaluates its argument, saves
 it in the actor frame if needed, then parks. The write happens when

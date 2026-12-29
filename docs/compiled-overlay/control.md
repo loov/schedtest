@@ -1,5 +1,8 @@
 # Counting loops and direct helpers in typed snapshots
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> See [compiled execution](../architecture.md#execution) for how loops run today.
+
 All six [loop workloads](../../internal/ssac/testdata/loops/loops_test.go)
 now run with both older runners disabled. The largest change was the
 helper loop. The region overlay took 67.29 µs per search. The fixed

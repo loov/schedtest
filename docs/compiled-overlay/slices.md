@@ -1,5 +1,8 @@
 # Typed snapshots for slices and element pointers
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> See [the supported Go subset](../model.md#scope) for current slice behavior.
+
 A runtime choice between sharing a backing array and allocating a new
 one can fit in a comparable value snapshot. The [SSA experiment](../../internal/ssac/slices.go)
 does this when it can bound the size and number of possible arrays.

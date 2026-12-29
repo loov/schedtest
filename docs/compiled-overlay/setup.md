@@ -1,5 +1,8 @@
 # Bounded setup branches and loops
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> See [case inputs](boundary.md#passing-case-inputs) for the current rules.
+
 The fixed emitter specializes setup branches and loops with known
 inputs. It can also [defer scalar branches](#using-case-inputs) until
 the caller supplies a case. The [coverage survey](results.md#how-many-setups-can-use-typed-snapshots)

@@ -653,5 +653,5 @@ so the search can recognize interchangeable actors.
 
 ## Speed and memory
 
-See [tuning an interpreted search](performance.md#speed-and-memory)
-for compiled blocks, memory estimates and storage limits.
+See [tuning a compiled search](performance.md#speed-and-memory)
+for build costs, benchmark setup, memory estimates and storage limits.

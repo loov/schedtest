@@ -1,5 +1,8 @@
 # Multiple actor groups and conditional suspension
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> See [scheduling points](../model.md#what-runs) for the current model.
+
 The [fixed SSA emitter](../../internal/ssac/fixed.go) now accepts
 several Go and Group registrations, ordered invariant checks and
 acyclic branches in actors and checks. The clearest gain on existing

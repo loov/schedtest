@@ -1,5 +1,8 @@
 # Symmetry for workers with private slice elements
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> For current guidance, see [indexed slices](../performance.md#indexed-slices).
+
 The [fixed emitter](../../internal/ssac/lanes.go) can compile nine of
 the 101 multi-block setups that declare lanes directly in
 internal/modeltest. The [survey](results.md#how-many-setups-can-use-typed-snapshots)

@@ -1,5 +1,8 @@
 # Maps in typed snapshots
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> See [the supported Go subset](../model.md#scope) for managed map behavior.
+
 The [map compiler](../../internal/ssac/maps.go) follows a map from
 `make` through captures, assignments, type changes and arguments to
 inlined helpers. Its layout depends on where the allocation runs.

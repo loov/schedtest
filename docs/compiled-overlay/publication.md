@@ -1,10 +1,13 @@
 # Publishing slices and pointers from compiled actors
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> See [managed state storage](../architecture.md#managed-state-storage) for the current heap.
+
 The [typed slice experiment](slices.md) now supports replacing a
 captured slice or pointer and publishing an array allocated by an actor.
 On three two-writer scenarios the typed machines agreed with the
 reference search and took 13.85–15.09 µs per search. This extends the
-bounded SSA prototype. The ordinary Compile path is unchanged.
+bounded SSA prototype. The experiment used a separate overlay.
 
 This report describes the scalar-array collector. The [pointer
 element study](edges.md) extends it to references stored inside arrays.

@@ -1,8 +1,9 @@
 # Compiled model searches after retirement
 
-`go test` builds a child that runs compiled SSA. A setup can use a
+[Run and RunBenchmark](boundary.md) build a child that runs compiled SSA
+under ordinary `go test`. A setup can use a
 fixed snapshot or managed frames. Both use the model's schedule.
-The interpreter has been removed. See the [migration
+The interpreter and `schedgen` have been removed. See the [migration
 guide](../schedgen.md) for entry points and replay compatibility.
 
 ## Behavioral checks
@@ -146,6 +147,8 @@ plans](baseline.md#unmatched-searches) have different choice boundaries.
 The ratios for those four workloads establish parity with the model
 graph only. Old checkpoints and scheduling choices require migration.
 
+These commands describe the harness at the measured revisions. For
+current timings, see [the benchmark guide](../performance.md#speed-and-memory).
 To reproduce the comparisons, check out `b884ccc1` and the two
 candidate revisions in separate Git worktrees. Keep the Git history
 available for the saved plan fixtures. Build the [study binaries](baseline.md#repeating-measurements)

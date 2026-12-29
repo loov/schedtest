@@ -1,5 +1,8 @@
 # Shared structs and suspending methods
 
+> [Historical compiler study](../compiled-overlay.md#research-archive).
+> See [the counter walkthrough](../first-test.md) for a current test.
+
 The [basic counter](../../examples/basic/counter_test.go) now runs
 with both old runners disabled. The two actors call the same method,
 which can park on a lock. Its deferred unlock runs before the caller
