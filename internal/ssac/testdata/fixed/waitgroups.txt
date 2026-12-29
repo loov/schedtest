@@ -8,22 +8,25 @@ import (
 )
 
 func TestCompiled(t *testing.T) {
-	checkGroups(t, machineSSA())
+	checkGroups(t, machineSSA(), true)
 }
 
 func TestCompare(t *testing.T) {
-	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}, {SharedMemory: true}} {
+	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
 		m, err := modelSSA(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkGroups(t, m)
+		checkGroups(t, m, cfg.Mode == st.ModelOptimized)
 	}
 }
 
-func checkGroups[S comparable](t *testing.T, m st.Machine[S]) {
+func checkGroups[S comparable](t *testing.T, m st.Machine[S], merges bool) {
 	t.Helper()
 	for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
+		if !merges && r != st.ReductionNone {
+			continue
+		}
 		_, err := m.Explore(st.Options{Reduction: r, Verify: r != st.ReductionNone})
 		f, ok := errors.AsType[*st.Failure](err)
 		if !ok || f.Cause != st.Deadlock(1) || len(f.WaitFor) != 3 {

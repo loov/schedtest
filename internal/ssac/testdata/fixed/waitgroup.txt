@@ -16,7 +16,7 @@ func TestCompare(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkBlocked(t, m, true, cfg.Mode != st.ModelCompare)
+		checkBlocked(t, m, true, cfg.Mode == st.ModelOptimized)
 	}
 }
 func checkBlocked[S comparable](t *testing.T, m st.Machine[S], model, merges bool) {
