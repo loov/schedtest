@@ -26,32 +26,11 @@ func TestCompiledChannelSchedules(t *testing.T) {
 }
 
 func TestFixedChannel(t *testing.T) {
-	const examples = "examples/selectcase"
-	for _, dir := range []string{examples, selectDir} {
-		pkg := fixturePackage(dir)
-		for _, tc := range []struct {
-			path, name               string
-			states, steps, runs, all int
-		}{
-			{examples, "Stream", 22, 34, 13, 122},
-			{examples, "JobResult", 18, 32, 16, 39},
-			{examples, "QueuedResult", 20, 33, 16, 39},
-			{selectDir, "Signals", 18, 28, 11, 32},
-			{selectDir, "Relay", 23, 44, 22, 152},
-			{selectDir, "Pair", 9, 12, 5, 8},
-			{selectDir, "Poll", 22, 35, 16, 28},
-			{selectDir, "Closed", 4, 5, 2, 2},
-			{selectDir, "Drain", 20, 32, 13, 39},
-			{selectDir, "Deliver", 9, 12, 4, 6},
-		} {
-			if tc.path != dir {
-				continue
-			}
-			t.Run(tc.name, func(t *testing.T) {
-				checkFixedGraph(t, dir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
-			})
-		}
-	}
+	const dir = "examples/selectcase"
+	pkg := loadTestPackage(t, dir)
+	checkFixedGraph(t, dir, pkg.Func("Stream"), 22, 34, 13, 122)
+	checkFixedGraph(t, dir, pkg.Func("JobResult"), 18, 32, 16, 39)
+	checkFixedGraph(t, dir, pkg.Func("QueuedResult"), 20, 33, 16, 39)
 }
 
 func TestFixedChannelLimits(t *testing.T) {

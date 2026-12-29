@@ -54,33 +54,6 @@ func TestFixedMutexPlan(t *testing.T) {
 
 func TestFixedCondition(t *testing.T) {
 	pkg := fixturePackage(mutexDir)
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"SelectWait", 16, 22, 7, 8},
-		{"MethodWait", 12, 17, 6, 7},
-		{"CondGap", 20, 28, 9, 10},
-		{"SignalGap", 16, 23, 8, 9},
-		{"Signals", 52, 98, 47, 280},
-		{"Broadcast", 33, 66, 34, 156},
-		{"Recheck", 17, 25, 9, 14},
-		{"LockerWait", 9, 13, 5, 6},
-		{"FieldLockerWait", 33, 66, 34, 156},
-		{"RWCond", 2, 2, 1, 1},
-		{"MixedCondLocks", 16, 23, 8, 11},
-		{"RWReady", 66, 122, 57, 326},
-		{"ReaderReady", 42, 82, 41, 318},
-		{"Distinct", 38, 77, 40, 168},
-		{"FreshLoop", 8, 12, 5, 6},
-		{"FieldWait", 33, 66, 34, 156},
-		{"FieldNoise", 38, 77, 40, 168},
-		{"Drain", 19, 28, 10, 26},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, mutexDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
-		})
-	}
 	for _, name := range []string{"LostLock", "MixedGap", "LoopCondAlias", "DoubleUnlock", "UnlockedWait", "ConditionalWait", "RebindCond", "CondAlias", "DifferentLock", "WaitWriterWithReadLock", "WaitReaderWithWriteLock", "ReplaceSignal", "ChangeLocker", "UnboundField", "ReboundField", "AssignFieldInActor", "FieldWrongMutex"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
@@ -129,30 +102,6 @@ func TestFixedConditionReplay(t *testing.T) {
 
 func TestCompiledSharedConditions(t *testing.T) {
 	pkg := fixturePackage(mutexDir)
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"SelectWait", 56, 82, 27, 128},
-		{"MethodWait", 30, 42, 13, 14},
-		{"CondGap", 25, 35, 11, 12},
-		{"SignalGap", 29, 41, 13, 14},
-		{"Signals", 132, 230, 99, 0},
-		{"Broadcast", 104, 187, 84, 0},
-		{"FieldWait", 210, 438, 229, 0},
-		{"Distinct", 107, 225, 119, 0},
-		{"Drain", 106, 130, 25, 0},
-		{"LockerWait", 63, 103, 41, 340},
-		{"RWReady", 157, 305, 149, 0},
-		{"ReaderReady", 458, 1050, 593, 0},
-		{"Recheck", 41, 62, 22, 85},
-		{"MixedCondLocks", 63, 103, 41, 460},
-		{"FieldLockerWait", 349, 770, 422, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkSharedLoop(t, mutexDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
-		})
-	}
 	for _, name := range []string{"ReplaceSignal", "ChangeLocker", "AssignFieldInActor", "RebindCond", "WaitWriterWithReadLock", "WaitReaderWithWriteLock"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileSharedMachine(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
@@ -174,25 +123,6 @@ func TestFixedLockGroups(t *testing.T) {
 			code := fixedWithModel(t, pkg(t).Func(tc.name))
 			code = fmt.Appendf(code, "\nconst groupsSSA=%d\n", tc.groups)
 			checkFixedFixture(t, mutexDir, "_checks/lock_groups.go", code)
-		})
-	}
-}
-
-func TestFixedTryLockAnalysis(t *testing.T) {
-	const dir = "internal/compilertest/lockanalysis"
-	pkg := fixturePackage(dir)
-	for _, tc := range []struct {
-		name  string
-		steps int
-	}{
-		{"Plain", 3},
-		{"Writer", 5},
-		{"Reader", 3},
-		{"NoProbe", 2},
-		{"Ignored", 5},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, dir, pkg(t).Func(tc.name), tc.steps, tc.steps, 1, 1)
 		})
 	}
 }
@@ -267,28 +197,6 @@ func TestCompiledLockers(t *testing.T) {
 
 func TestFixedTryLock(t *testing.T) {
 	pkg := fixturePackage(trylockDir)
-	// A successful attempt can signal before the other actor locks.
-	// Only the interpreter retains Cond's copy checker after a signal
-	// with no waiters. The condition cannot be copied here.
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"Condition", 11, 17, 7, 10},
-		{"TryShared", 31, 46, 17, 44},
-		{"TryWhileRead", 26, 39, 15, 38},
-		{"MustHold", 3, 3, 1, 1},
-		{"Plain", 16, 22, 8, 11},
-		{"Read", 68, 141, 74, 672},
-		{"Windows", 51, 80, 30, 167},
-		{"FailedWrite", 26, 41, 16, 44},
-		{"Join", 36, 57, 23, 66},
-		{"Observe", 21, 32, 13, 27},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, trylockDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
-		})
-	}
 	for _, name := range []string{"Unchecked", "FailureBranch", "DeferredFailure", "WrongMode", "WrongReceiver", "AfterJoin", "Duplicate", "Loop", "Stale", "Consumed", "Transfer", "ReaderCondition", "Symmetric"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
@@ -308,25 +216,6 @@ func TestFixedTryLockReplay(t *testing.T) {
 
 func TestCompiledSharedTryLock(t *testing.T) {
 	pkg := fixturePackage(trylockDir)
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"Read", 68, 141, 74, 672},
-		{"Windows", 51, 80, 30, 167},
-		{"FailedWrite", 26, 41, 16, 44},
-		{"Join", 36, 57, 23, 66},
-		{"Plain", 30, 42, 14, 24},
-		{"Observe", 36, 57, 23, 58},
-		{"Condition", 15, 24, 10, 20},
-		{"TryShared", 47, 72, 27, 118},
-		{"TryWhileRead", 46, 71, 27, 141},
-		{"MustHold", 5, 5, 1, 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkSharedLoop(t, trylockDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
-		})
-	}
 	for _, name := range []string{"Unchecked", "Stale", "DeferredFailure", "WrongMode", "ReaderCondition"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileSharedMachine(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {

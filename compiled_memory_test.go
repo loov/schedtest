@@ -105,15 +105,6 @@ func TestCompiledSharedMemoryAliases(t *testing.T) {
 	runGoTests(t, boundaryDir, "TestSharedAliases", "TestSharedIndexBounds", "TestSharedLockHistory", "TestSharedReplacement", "TestSharedNoAccess")
 }
 
-func TestCompiledSharedMemoryHeaders(t *testing.T) {
-	pkg := fixturePackage(indexDir)
-	for _, name := range []string{"Replace", "Shift"} {
-		t.Run(name, func(t *testing.T) {
-			checkSharedLoop(t, indexDir, pkg(t).Func(name), 49, 77, 31, 210)
-		})
-	}
-}
-
 func TestCompiledSharedMemoryCases(t *testing.T) {
 	pkg := fixturePackage(indexDir)
 	for _, tc := range []struct {

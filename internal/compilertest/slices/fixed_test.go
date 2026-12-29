@@ -7,12 +7,8 @@ import (
 )
 
 func TestFixedGraphs(t *testing.T) {
-	t.Run("Initial", func(t *testing.T) {
-		fixturetest.Graph(t, Initial, fixturetest.Expected{States: 5, Steps: 7, Runs: 3, Paths: 3})
-	})
-	t.Run("BackEdge", func(t *testing.T) {
-		fixturetest.Graph(t, BackEdge, fixturetest.Expected{States: 3, Steps: 3, Runs: 1, Paths: 1})
-	})
+	fixturetest.Graph(t, Initial, fixturetest.Expected{States: 5, Steps: 7, Runs: 3, Paths: 3})
+	fixturetest.Graph(t, BackEdge, fixturetest.Expected{States: 3, Steps: 3, Runs: 1, Paths: 1})
 }
 
 func TestFixedDiagnostics(t *testing.T) {

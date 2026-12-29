@@ -60,25 +60,6 @@ func TestFixedElementArg(t *testing.T) {
 	})
 }
 
-func TestFixedElementResults(t *testing.T) {
-	pkg := fixturePackage(structDir)
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"EscapeElementArg", 1, 1, 1, 1},
-		{"GuardedIndex", 2, 2, 1, 1},
-		{"ReturnElement", 3, 4, 2, 2},
-		{"ReturnPair", 12, 13, 4, 4},
-		{"ReturnMoved", 23, 36, 14, 20},
-		{"ReturnClosure", 2, 2, 1, 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, structDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
-		})
-	}
-}
-
 func TestFixedIndexFaults(t *testing.T) {
 	pkg := fixturePackage(structDir)
 	for _, name := range []string{"BadSliceIndex", "BadArrayIndex", "BadUnsignedIndex", "BadReboundIndex", "BadStride"} {

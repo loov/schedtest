@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 )
@@ -13,30 +12,6 @@ func TestFixedMaps(t *testing.T) {
 		fn := pkg(t).Func("FullTable")
 		checkCompiledGraph(t, mapsDir, fn, fixedWithCrosscheck(t, fn, 4096, -1), 1, 1, 1, 1, 0)
 	})
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"FinalWrite", 1, 1, 1, 1},
-		{"Nested", 8, 12, 5, 6},
-		{"Repeated", 1, 1, 1, 1},
-		{"Totals", 7, 7, 1, 1},
-		{"Forward", 3, 3, 1, 1},
-		{"Parameter", 1, 1, 1, 1},
-		{"Borrow", 5, 5, 2, 2},
-		{"Missing", 1, 1, 1, 1},
-		{"LocalRange", 8, 12, 5, 6},
-		{"LocalDead", 3, 4, 2, 2},
-		{"Range", 5, 5, 3, 3},
-		{"Erase", 3, 5, 3, 3},
-		{"Alias", 6, 7, 2, 2},
-		{"Merge", 8, 12, 6, 6},
-		{"Group", 26, 54, 29, 90},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, mapsDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
-		})
-	}
 	for _, name := range []string{"MissingRead", "MissingWrite"} {
 		t.Run(name, func(t *testing.T) { checkFaultArms(t, mapsDir, pkg(t).Func(name), 1, noLock) })
 	}
@@ -51,28 +26,6 @@ func TestFixedMaps(t *testing.T) {
 
 func TestFixedSharedMaps(t *testing.T) {
 	pkg := fixturePackage(mapsDir)
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"Alias", 21, 22, 2, 2},
-		{"Merge", 30, 57, 29, 90},
-		{"Range", 13, 13, 3, 3},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg(t).Func(tc.name)
-			a, err := analyze(fn, ModelConfig{SharedMemory: true})
-			if err != nil {
-				t.Fatal(err)
-			}
-			code, err := emitFixed(fn, &a)
-			if err != nil {
-				t.Fatal(err)
-			}
-			code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return cfg.Compile(%s)}\n", fn.Name())
-			checkCompiledGraph(t, mapsDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
-		})
-	}
 	for _, name := range []string{"Borrow", "LocalRange"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg(t).Func(name)

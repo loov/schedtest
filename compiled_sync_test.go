@@ -53,9 +53,6 @@ const atomicDir = "internal/compilertest/atomics"
 
 func TestCompiledOnce(t *testing.T) {
 	pkg := fixturePackage(caseDir)
-	for _, name := range []string{"OnceStep", "OnceAtomic"} {
-		t.Run(name, func(t *testing.T) { checkFixedGraph(t, caseDir, pkg(t).Func(name), 19, 30, 12, 26) })
-	}
 	for _, name := range []string{"oncePanic", "onceFault", "onceNil", "onceDefer", "onceNested", "onceRebind"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "once.go:") {

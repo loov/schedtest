@@ -251,25 +251,6 @@ func TestFixedSetupLockModel(t *testing.T) {
 	})
 }
 
-func TestFixedReaderOwner(t *testing.T) {
-	const dir = "internal/compilertest/readerowner"
-	pkg := fixturePackage(dir)
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"Grouped", 55, 122, 68, 492},
-		{"Nested", 15, 27, 13, 22},
-		{"Gap", 26, 43, 18, 86},
-		{"Stranded", 51, 114, 64, 448},
-		{"Store", 9, 12, 4, 4},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, dir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
-		})
-	}
-}
-
 func TestCompiledSilentRoot(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
 	fn := pkg.Func("SilentRoot")

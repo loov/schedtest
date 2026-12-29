@@ -3,6 +3,7 @@ package fixturetest
 import (
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -63,11 +64,19 @@ func SharedGraph(t *testing.T, setup Setup, want Expected) {
 
 func graph(t *testing.T, setup Setup, shared bool, want Expected) {
 	t.Helper()
-	f := lookup(t, setup, shared)
-	if f.check == nil {
-		t.Fatal(f.rejection)
+	k := identify(setup, shared)
+	name := runtime.FuncForPC(k.pc).Name()
+	name = name[strings.LastIndexByte(name, '.')+1:]
+	if shared {
+		name += "/shared"
 	}
-	f.check(t, want)
+	t.Run(name, func(t *testing.T) {
+		f := lookup(t, setup, shared)
+		if f.check == nil {
+			t.Fatal(f.rejection)
+		}
+		f.check(t, want)
+	})
 }
 
 // Reject requires the compiler to have attempted specialization.

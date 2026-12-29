@@ -7,19 +7,6 @@ import (
 
 func TestFixedCalls(t *testing.T) {
 	pkg := fixturePackage(structDir)
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"Multi", 20, 23, 4, 4},
-		{"Ignored", 19, 25, 7, 8},
-		{"BranchCalls", 101, 164, 67, 428},
-		{"BranchLoop", 10, 13, 4, 4},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, structDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
-		})
-	}
 
 	for _, name := range []string{"UnboundedCall", "LargeCall", "ConditionalDefer"} {
 		t.Run(name, func(t *testing.T) {
@@ -90,18 +77,6 @@ func TestFixedClosures(t *testing.T) {
 
 func TestFixedRecordResults(t *testing.T) {
 	pkg := fixturePackage(structDir)
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"Records", 11, 14, 4, 4},
-		{"RecordClosure", 4, 5, 2, 2},
-		{"RecordLoop", 3, 3, 1, 1},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, structDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
-		})
-	}
 	for _, name := range []string{"BranchWrite", "EscapeField", "RecordPointer", "RecordAlias"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "returns.go:") {
@@ -113,19 +88,6 @@ func TestFixedRecordResults(t *testing.T) {
 
 func TestFixedCallback(t *testing.T) {
 	pkg := fixturePackage(structDir)
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"Callback", 6, 7, 2, 2},
-		{"GuardedCallback", 3, 4, 2, 2},
-		{"SelectedCallback", 4, 5, 2, 2},
-		{"WrappedCallback", 8, 9, 2, 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, structDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
-		})
-	}
 	for _, name := range []string{"ReplaceCallback", "EscapeCallback", "NilCallback"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "callback.go:") {
@@ -142,9 +104,6 @@ func TestFixedCallback(t *testing.T) {
 func TestFixedHelperFlow(t *testing.T) {
 	const dir = "internal/compilertest/helperflow"
 	pkg := fixturePackage(dir)
-	for _, name := range []string{"Loop", "Repeated"} {
-		t.Run(name, func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func(name), 8, 12, 5, 6) })
-	}
 	for _, name := range []string{"Taken", "Dynamic", "Endless", "OverBudget"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
@@ -156,26 +115,6 @@ func TestFixedHelperFlow(t *testing.T) {
 
 func TestFixedInterfaceCall(t *testing.T) {
 	pkg := fixturePackage(structDir)
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"InterfaceCall", 10, 13, 4, 4},
-		{"DirectInterface", 4, 5, 2, 2},
-		{"BranchReceiver", 9, 11, 3, 3},
-		{"BranchCopies", 12, 15, 4, 4},
-		{"ThreeReceivers", 8, 10, 3, 3},
-		{"FiveReceivers", 17, 26, 10, 10},
-		{"ThreeCallbacks", 8, 10, 3, 3},
-		{"ForwardReceiver", 12, 15, 4, 4},
-		{"DirectForward", 6, 7, 2, 2},
-		{"ClosureForward", 4, 5, 2, 2},
-		{"HelperReceiver", 10, 11, 2, 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, structDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
-		})
-	}
 	for _, name := range []string{
 		"NilInterface", "PointerInterface", "ReadInterface", "PartialSwitch", "PointerSwitch",
 		"CapturedReceiver", "LoopReceiver", "ReadForward", "PointerForward", "LoopForward",
