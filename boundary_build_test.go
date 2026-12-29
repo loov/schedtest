@@ -24,7 +24,8 @@ func TestBoundaryFileSelection(t *testing.T) {
 		files[fmt.Sprintf("earlier%d.go", i)] = ""
 	}
 	tmp := t.TempDir()
-	if err := writePackageMachines(loadTestPackage(t, dir), meta, tmp, files, nil); err != nil {
+	pkg := loadTestPackage(t, dir)
+	if err := writePackageMachines(pkg, meta, tmp, files, nil, setupRoots(pkg)); err != nil {
 		t.Fatal(err)
 	}
 	if len(files) < 388 {
@@ -64,15 +65,8 @@ func TestBoundarySharedFactories(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			files := map[string]string{}
-			link := newTestLinker(meta, t.TempDir(), files)
-			c := link.compiler(pkg)
-			if err := c.compile(link.meta, pkg, nil, nil, []*ssa.Function{pkg.Func(test.name)}); err != nil {
-				t.Fatal(err)
-			}
-			if err := c.finish(); err != nil {
-				t.Fatal(err)
-			}
-			if err := link.finish(pkg); err != nil {
+			roots := []*ssa.Function{pkg.Func(test.name)}
+			if err := writePackageMachines(pkg, meta, t.TempDir(), files, nil, roots); err != nil {
 				t.Fatal(err)
 			}
 			// Allow one source lookup and one block library.
@@ -132,16 +126,16 @@ func TestVariantOwners(t *testing.T) {
 	}
 }
 
-func writePackageMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function) error {
+func writePackageMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, roots []*ssa.Function) error {
 	link := newTestLinker(meta, dir, files)
 	c := link.compiler(pkg)
-	if err := c.compile(link.meta, pkg, frames, nil, setupRoots(pkg)); err != nil {
+	if err := c.compile(link.meta, pkg, frames, nil, roots); err != nil {
 		return err
 	}
 	if err := c.finish(); err != nil {
 		return err
 	}
-	return link.finish(pkg)
+	return c.finishBlocks()
 }
 
 func TestVariantOwnerLinePaths(t *testing.T) {

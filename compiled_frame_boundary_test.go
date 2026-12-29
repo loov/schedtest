@@ -43,7 +43,7 @@ func TestCompiledFrameBoundary(t *testing.T) {
 	}
 	tmp := t.TempDir()
 	files := map[string]string{}
-	if err := writePackageMachines(pkg, meta, tmp, files, frames); err != nil {
+	if err := writePackageMachines(pkg, meta, tmp, files, frames, setupRoots(pkg)); err != nil {
 		t.Fatal(err)
 	}
 	fixture, err := filepath.Abs("internal/ssac/testdata/fixed/frameboundary.txt")

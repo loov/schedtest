@@ -93,7 +93,7 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	if err := c.finish(); err != nil {
 		t.Fatal(err)
 	}
-	if err := link.finish(pkg); err != nil {
+	if err := c.finishBlocks(); err != nil {
 		t.Fatal(err)
 	}
 	bin, err := buildOverlayTest(t, b, meta, tmp, files)

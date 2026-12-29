@@ -148,7 +148,7 @@ func buildChild(ctx context.Context, dir string, sources sourceVariants) ([]byte
 		return nil, err
 	}
 	link := newTestLinker(meta, dir, make(map[string]string))
-	var host *ssa.Package
+	var last *packageCompiler
 	var internal setupIndex
 	// A package with external tests alone can still declare a setup
 	// in its ordinary files.
@@ -171,8 +171,8 @@ func buildChild(ctx context.Context, dir string, sources sourceVariants) ([]byte
 		if err != nil {
 			return nil, err
 		}
-		host = pkg
 		c := link.compiler(pkg)
+		last = c
 		if internal != nil {
 			c.index = internal
 		}
@@ -194,8 +194,10 @@ func buildChild(ctx context.Context, dir string, sources sourceVariants) ([]byte
 			return nil, err
 		}
 	}
-	if err := link.finish(host); err != nil {
-		return nil, err
+	if last != nil {
+		if err := last.finishBlocks(); err != nil {
+			return nil, err
+		}
 	}
 	out := filepath.Join(dir, "compiled.test")
 	if err := b.TestBinary(meta.Dir, out, filepath.Join(dir, "overlay.json"), boundaryTag, link.files); err != nil {
@@ -215,13 +217,6 @@ type testLinker struct {
 
 func newTestLinker(meta gosource.Package, dir string, files map[string]string) *testLinker {
 	return &testLinker{meta: meta, dir: dir, files: files, blocks: make(frameShapes)}
-}
-
-func (l *testLinker) finish(host *ssa.Package) error {
-	if len(l.blocks) == 0 {
-		return nil
-	}
-	return l.write(machinePrefix(host)+"_", l.blocks.source(overlayPackage(host)))
 }
 
 func (sources sourceVariants) overlayInputs() overlayInputs {

@@ -37,6 +37,14 @@ func (c *packageCompiler) finish() error {
 	return c.write(c.prefix+"_", append(src, c.index.source()...))
 }
 
+// The single block library shares its destination package's namespace.
+func (c *packageCompiler) finishBlocks() error {
+	if len(c.blocks) == 0 {
+		return nil
+	}
+	return c.write(c.prefix+"_", c.blocks.source(overlayPackage(c.host)))
+}
+
 func (c *packageCompiler) compilePackage(pkg *ssa.Package, meta gosource.Package, paths []string, sources sourceVariants, inputs overlayInputs) error {
 	roots := setupRoots(pkg)
 	if err := c.compile(meta, pkg, nil, nil, roots); err != nil {
