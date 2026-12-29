@@ -10,6 +10,9 @@ separate `native` and `model` subtests.
 ## Execution
 
 The [builder](../boundary_build.go) loads the selected source into SSA.
+The [flow analysis](../internal/compiler/flow/) determines operand order
+and loop bounds. [Type queries](../internal/compiler/typeinfo/) track
+local declarations and generic arguments.
 The [compiler](../boundary_compiler.go) analyzes each setup once per
 configuration. It collects the resumable blocks needed for managed
 execution and, where possible, specializes the same graph into a
@@ -96,7 +99,7 @@ cover recursive calls, parked closures and shared slices.
 For a fixed layout, [manual stepping](../boundary_child.go) and
 edited callbacks use stable state IDs. The [ID table](../boundary_ids.go)
 belongs to the machine. A normal typed search uses a separate
-[visited set](../visited.go), so it can release that memory after a
+[visited set](../internal/search/visited/), so it can release that memory after a
 search. The ID table can grow as manual steps discover new states.
 Declare interchangeable groups before editing the machine so both
 views start with the same offers and entry checks.
@@ -208,7 +211,7 @@ The optimized model uses the same exact key for state comparison
 and restoration. It records the heap layout and page roots, actor IDs,
 clock, timers and failure status. Each actor ID identifies a suspended
 stack and its wait and join addresses. Actors share immutable frames.
-Each suspension point stores one base register set. Sparse changes
+Each suspension point stores one [base register set](../internal/runtime/registers.go). Sparse changes
 refer directly to that base.
 
 The model appends keys to byte buffers in groups of 256 states.
@@ -219,7 +222,7 @@ only fingerprints and IDs.
 The model keeps two decoded states for stepping and comparing
 neighbors. Backtracking or replay can reload any earlier state by ID.
 Keys, actor records, pages and other interned values stay in the machine
-for its lifetime. Changed pages update the path to the root. The tree
+for its lifetime. Changed [heap pages](../internal/runtime/memory/) update the path to the root. The tree
 grows with the highest written page and shrinks when high pages return
 to zero.
 
@@ -237,7 +240,8 @@ changes only the nodes from the element to the root.
 ## Checks for changes
 
 Run `go test ./...` for the differential seeds and small exhaustive
-comparisons. For longer runs use `go test ./internal/modeltest -run '^$' -fuzz '^FuzzLaneFull$'`
+comparisons. [Compiler tests](../internal/compilertest/) check fixed and
+managed layouts together. For longer runs use `go test ./internal/modeltest -run '^$' -fuzz '^FuzzLaneFull$'`
 or choose another target from the table.
 
 | Target | Comparison |

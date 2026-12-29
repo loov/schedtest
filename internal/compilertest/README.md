@@ -1,0 +1,53 @@
+# Testing the compiler
+
+Run a package with `go test ./internal/compilertest/clock`. Go discovers
+the same tests with `go test ./...`. Each [package host](clock/host_test.go)
+builds one child binary for all its scenarios.
+
+## Adding a scenario
+
+Write an ordinary Go test beside the setup to check the public API.
+For a graph comparison, give the named setup and expected counts to
+[fixturetest](../fixturetest). For example, [the clock tests](clock/graph_test.go)
+check every interleaving of two sleeping actors.
+
+```go
+fixturetest.Graph(t, Sleepers, fixturetest.Expected{
+    States: 67, Steps: 86, Runs: 27, Paths: 32,
+})
+```
+
+`Runs` counts runs with state merging. `Paths` counts exhaustive runs.
+Omit `Paths` when enumeration is too large. The comparison still visits
+each reachable state. If the fixed layout merges additional states,
+explain why and give the difference in `Extra`.
+
+Use `SharedGraph` for shared memory. Both helpers require a fixed layout
+and compare it with independent managed frames. `RejectAtSource` checks
+that a rejected specialization reports a location in the setup file.
+
+## Inspecting a generated layout
+
+Put tests that use private generated fields in `_layout/*_test.go`.
+Follow the [slice host](slices/host_test.go) to embed those files.
+The host includes them in the child build, where Go can check the field
+types. Adding another file needs no change to the host.
+
+To test a helper both inline and in a frame, declare the setup and
+helper together in [TestMain](structcase/host_test.go). The compiler
+checks that the helper was called in each layout. The
+[divide test](structcase/_layout/defer_divide_test.go) compares both
+with managed execution.
+
+```sh
+go test ./internal/compilertest/structcase -run '^TestDeferredDivide$/^frame$'
+```
+
+## Standalone probes
+
+Some root tests need a separate binary for an anonymous setup, a
+custom frame, a saved plan or a failure that changes package state.
+Those drivers embed the individual Go sources in `_checks`. The
+[dispatcher](../../compiled_fixture_test.go) requires the requested
+checks to run and pass. Use a package test whenever the ordinary
+package layout is sufficient.
