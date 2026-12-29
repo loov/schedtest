@@ -51,7 +51,7 @@ type variantBuild struct {
 	sourceVariant
 	pkg    *ssa.Package
 	err    error
-	sites  map[token.Position]*ssa.Function
+	sites  map[scenarioOffset]*ssa.Function
 	inputs overlayInputs
 	lines  map[string][]string
 }
@@ -60,22 +60,15 @@ func loadVariant(host *ssa.Package, meta gosource.Package, paths []string, sourc
 	// Only an overlay changes the Go files. Directives and replacements
 	// use the same immutable SSA program as the unedited setup.
 	v := &variantBuild{sourceVariant: source, pkg: host}
-	if len(source.config.Overlay) > 0 {
-		v.inputs = maps.Clone(inputs)
-		v.pkg, v.err = loadOverlayFiles(meta, paths, source.config.Overlay, v.inputs, nil)
-		if v.err != nil {
-			return v
-		}
-		v.lines = overlayLines(meta.Dir, source.config.Overlay)
+	if len(source.config.Overlay) == 0 {
+		return v
 	}
-	v.sites = make(map[token.Position]*ssa.Function)
-	visitScenarios(v.pkg, func(fn *ssa.Function) {
-		pos := fn.Prog.Fset.PositionFor(fn.Pos(), false)
-		if _, dup := v.sites[pos]; dup {
-			fn = nil
-		}
-		v.sites[pos] = fn
-	})
+	v.inputs = maps.Clone(inputs)
+	v.pkg, v.err = loadOverlayFiles(meta, paths, source.config.Overlay, v.inputs, nil)
+	if v.err == nil {
+		v.lines = overlayLines(meta.Dir, source.config.Overlay)
+		v.sites = scenarioOffsets(v.pkg)
+	}
 	return v
 }
 
@@ -126,8 +119,7 @@ func (v *variantBuild) literal(host *ssa.Function) *ssa.Function {
 	// The caller can supply an unchanged file, for example as a
 	// control before a mutation. A method literal needs no owner
 	// lookup when both parsed files are identical.
-	pos := host.Prog.Fset.PositionFor(host.Pos(), false)
-	if fn := v.sites[pos]; fn != nil {
+	if fn := v.sites[offsetOf(host)]; fn != nil {
 		before, one := v.inputs[host.Prog.Fset.File(host.Pos())]
 		after, two := v.inputs[fn.Prog.Fset.File(fn.Pos())]
 		if one && two && bytes.Equal(before.source, after.source) {
@@ -162,7 +154,7 @@ func (v *variantBuild) literal(host *ssa.Function) *ssa.Function {
 	if delta < 0 || delta >= len(a) || delta >= len(b) {
 		return nil
 	}
-	fn := v.sites[file.PositionFor(file.Pos(base+delta), false)]
+	fn := v.sites[scenarioOffset{file.Name(), base + delta}]
 	if fn == nil || outer(fn) != after {
 		return nil
 	}
@@ -183,11 +175,14 @@ func (v *variantBuild) literal(host *ssa.Function) *ssa.Function {
 // Resolve declarations against the host file. A line in a changed file
 // can hold a completely different literal, even with the same signature.
 func (v *variantBuild) resolve(host *ssa.Function) (*ssa.Function, error) {
+	if len(v.config.Overlay) == 0 {
+		return host, nil
+	}
 	pos := host.Prog.Fset.PositionFor(host.Pos(), false)
 	if v.err != nil {
 		return nil, fmt.Errorf("%s: %w", pos, v.err)
 	}
-	fn := v.sites[pos]
+	fn := v.sites[scenarioOffset{pos.Filename, pos.Offset}]
 	if _, edited := v.lines[filepath.Clean(pos.Filename)]; edited {
 		obj := host.Object()
 		if obj == nil || obj.Parent() != host.Pkg.Pkg.Scope() {
@@ -205,14 +200,12 @@ func (v *variantBuild) resolve(host *ssa.Function) (*ssa.Function, error) {
 	if fn == nil || len(fn.Params) != len(host.Params) || !scenarioPointer(fn.Params[0].Type()) || fn.Signature.Results().Len() != 0 || fn.Signature.Variadic() || uninstantiated(fn) {
 		return nil, fmt.Errorf("%s: cannot locate scenario with the original signature in source variant", pos)
 	}
-	if len(v.config.Overlay) > 0 {
-		input := 1
-		if historyArgs(host) != nil {
-			input++
-		}
-		if len(host.Params) > input && !sameCaseInput(host.Params[input].Type(), fn.Params[input].Type(), fn.Prog) {
-			return nil, fmt.Errorf("%s: incompatible overlay case input", pos)
-		}
+	input := 1
+	if historyArgs(host) != nil {
+		input++
+	}
+	if len(host.Params) > input && !sameCaseInput(host.Params[input].Type(), fn.Params[input].Type(), fn.Prog) {
+		return nil, fmt.Errorf("%s: incompatible overlay case input", pos)
 	}
 	return fn, nil
 }

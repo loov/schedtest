@@ -97,8 +97,8 @@ func TestVariantPackageReuse(t *testing.T) {
 			t.Fatal(err)
 		}
 		v := loadVariant(pkg, gosource.Package{}, nil, src, nil)
-		if v.pkg != pkg {
-			t.Fatal("reloaded unedited package")
+		if v.pkg != pkg || v.sites != nil {
+			t.Fatal("reloaded or reindexed unedited package")
 		}
 		r := setupRequest{host: fn, variant: v, specialize: true}
 		if layout, err := r.layout(frameShapes{}); err != nil || len(layout.fixed) == 0 {

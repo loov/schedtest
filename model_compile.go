@@ -182,7 +182,12 @@ func offsetOf(fn *ssa.Function) scenarioOffset {
 func scenarioOffsets(pkg *ssa.Package) map[scenarioOffset]*ssa.Function {
 	index := make(map[scenarioOffset]*ssa.Function)
 	visitScenarios(pkg, func(fn *ssa.Function) {
-		index[offsetOf(fn)] = fn
+		site := offsetOf(fn)
+		if _, exists := index[site]; exists {
+			// A physical position must identify a single declaration.
+			fn = nil
+		}
+		index[site] = fn
 	})
 	return index
 }
