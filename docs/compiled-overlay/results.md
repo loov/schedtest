@@ -1411,6 +1411,44 @@ The larger remaining difference is in actor execution. The compiled
 `frameOps.CallNext` accumulated 0.97 s including 0.75 s in
 `Executor.operate`.
 
+### Memory for typed mutex groups
+
+The [row-buffer test](../../examples/rowbuffer/ssa_test.go) checks the
+typed and managed machines in both directions. All 1,388 snapshots
+including the initial state agree on offers, successors, merges,
+equivalent states and representative actors. Moving the condition
+wait bits with each frame lets the compiler sort two groups without
+binding a second machine to supply the public state IDs.
+
+The [121 samples](row-group-memory.csv) repeat the [first-search
+memory procedure](#first-row-buffer-search-and-peak-memory) with the
+same instrumentation at `c9a75f70` (before) and `8c152789` (groups).
+Each row gives medians from 11 processes. The default model uses
+`8c152789`. The peak includes package loading. Each run checked
+1,387 reached states, 4,332 steps and 2,946 runs.
+
+| Runner | Search | Additional B | Live B | Peak KiB |
+| --- | --- | ---: | ---: | ---: |
+| Before | Direct | 565,144 | 56,064 | 43,140 |
+| Groups | Direct | 485,080 | 4,560 | 40,948 |
+| Before | Compact | 436,072 | 219,920 | 42,480 |
+| Groups | Compact | 355,992 | 168,400 | 40,948 |
+| Before | Storage report | 196,920 | 128,520 | 42,680 |
+| Groups | Storage report | 463,216 | 419,088 | 41,076 |
+| Before | Checkpoint | 348,864 | 221,840 | 42,936 |
+| Groups | Checkpoint | 615,544 | 512,752 | 41,140 |
+| Model | Direct | 293,312 | 152,200 | 38,440 |
+| Model | Storage report | 293,472 | 152,264 | 39,912 |
+| Model | Checkpoint | 445,464 | 245,648 | 39,144 |
+
+Direct and compact searches retained 51,520 fewer bytes apiece.
+The [ID table](../../boundary_ids.go) keeps one full snapshot per
+state in pages, plus a hash and ID. It checks full equality even
+on a hash collision. Storage reporting and checkpointing now retain
+about 291 kB more than the managed implementation on this graph.
+The process peak fell in all four comparisons. Use the live heap
+figures when estimating the cost of keeping several machines alive.
+
 ### Profiles and exits
 
 Separate two-second PageHits CPU profiles placed 11.2% of default

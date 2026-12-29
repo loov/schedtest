@@ -74,8 +74,9 @@ Both memory modes support all three storage modes.
 registrations independently. Their actor arguments must be unused,
 their saved registers scalar and their operations limited to plain
 mutexes, waits, broadcasts and local computation on supported fields.
-Waiters carry their condition bits when they exchange places. Signal
-assigns choices by waiter position and still needs managed frames.
+Waiters carry their condition bits when they exchange places.
+`Signal` assigns choices by waiter position, so groups that signal
+still use managed frames for symmetry reduction.
 [Verify](../../internal/ssac/testdata/fixed/lockgroups.txt) checks
 each group's swaps independently of the generated key.
 
@@ -389,8 +390,7 @@ snapshot, one in the slice and one as a map key, plus the ID.
 storage plus an eight-byte hash and four-byte ID in the index.
 Hash collisions always compare the full snapshot. The estimate
 excludes spare capacity, map overhead and string backing storage.
-A normal typed search does
-not populate this table.
+A normal typed search leaves only the initial entry in this table.
 
 [Entry reduction](../../internal/ssac/entry.go) can move an actor's
 first step to the front when that step just parks at a plain mutex
