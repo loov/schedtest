@@ -38,7 +38,7 @@ func TestFixedMaps(t *testing.T) {
 		})
 	}
 	for _, name := range []string{"MissingRead", "MissingWrite"} {
-		t.Run(name, func(t *testing.T) { checkFaultArms(t, mapsDir, pkg(t).Func(name), 1, "false") })
+		t.Run(name, func(t *testing.T) { checkFaultArms(t, mapsDir, pkg(t).Func(name), 1, noLock) })
 	}
 	for _, name := range []string{"Rebound", "Unsupported", "NilWrite", "CheckWrite", "TooLarge", "Growing", "UnknownSize", "MapEscape", "ChangedOperand", "PausedOperand"} {
 		t.Run(name, func(t *testing.T) {

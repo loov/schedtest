@@ -82,7 +82,7 @@ func TestFixedChannelReplay(t *testing.T) {
 func TestFixedPanic(t *testing.T) {
 	pkg := loadTestPackage(t, selectDir)
 
-	checkFaultArms(t, selectDir, pkg.Func("DivideDefer"), 0, "s.W0")
+	checkFaultArms(t, selectDir, pkg.Func("DivideDefer"), 0, lockW0)
 	for _, name := range []string{"PointerPanic", "BoxedPanic", "RecoverBuiltin", "helperPointerPanic", "MethodPanic"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "panic.go:") {

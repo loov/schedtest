@@ -1,19 +1,18 @@
+//go:build schedtest_ssa
+
 package fixturetest
 
 import (
 	"testing"
 
 	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
 
 type Lanes[S comparable] struct {
-	Fixed                         func() st.Machine[S]
-	Model                         func(st.ModelConfig) (st.Machine[st.ModelState], error)
-	States, Steps, Reduced, Edges int
-	DropLiteral                   bool
-	RejectedSwap                  int
-	SwapIndex                     func(error) int
-	EntryLabel                    func(st.Machine[st.ModelState], st.ModelState, int) string
+	Machine[S]
+	fixtureargs.Lanes
+	SwapIndex func(error) int
 }
 
 // A position-sensitive observer can invalidate the declared swap
@@ -112,7 +111,7 @@ func (c Lanes[S]) Compare(t *testing.T) {
 			label, count := f.Offer(b, i)
 			want := l
 			if m.Unstarted(a, i) {
-				want = c.EntryLabel(m, a, i)
+				want = st.EntryLabel(m, a, i)
 			}
 			if n != count || n != 0 && want != label {
 				t.Fatal(i, want, n, label, count, b)

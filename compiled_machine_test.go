@@ -180,12 +180,7 @@ func checkFixedGraphMerges(t *testing.T, dir string, fn *ssa.Function, states, s
 
 func checkCompiledGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, states, steps, runs, all, extra int) {
 	t.Helper()
-	runMachineChecks(t, dir, fn, code, graphCheck("machineSSA", states, steps, runs, all, extra))
-}
-
-func graphCheck(factory string, states, steps, runs, all, extra int) machineCheck {
-	params := fmt.Sprintf("Expected:fixturetestSSA.Expected{States:%d,Steps:%d,Runs:%d,Paths:%d,Extra:%d}, CallbackSlots:st.CallbackSlots, EntryLabel:st.EntryLabel", states, steps, runs, all, extra)
-	return machineCheck{"GraphCheck", factory, params, true}
+	runMachineChecks(t, dir, fn, code, machineChecks{graph: graphCheck(states, steps, runs, all, extra)})
 }
 
 func compareFixedFixture(t *testing.T, dir, fixture string, code []byte, fn *ssa.Function) {

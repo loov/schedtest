@@ -9,10 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
@@ -274,48 +276,116 @@ func TestFixtureDispatch(t *testing.T) {
 	}
 }
 
-type machineCheck struct {
-	kind, factory, params string
-	compare               bool
+type machineChecks struct {
+	graph  *fixtureargs.Graph
+	lanes  *fixtureargs.Lanes
+	replay *fixtureargs.Replay
+	fault  *faultCheck
+
+	caseInput       bool // graphMachineSSA supplies an input to machineSSA
+	skipLaneCompare bool // the reference uses a different lane partition
+}
+
+func graphCheck(states, steps, runs, all, extra int) *fixtureargs.Graph {
+	return &fixtureargs.Graph{States: states, Steps: steps, Runs: runs, Paths: all, Extra: extra}
+}
+
+type machineBinding struct {
+	source  []byte
+	entries string
+	ids     []string
+	compare bool
+}
+
+// Generate only the bindings that need names from the compiled package.
+// The typed arguments contain data only, so %#v emits their Go literals.
+func (checks machineChecks) bind(t *testing.T, pkg string) machineBinding {
+	t.Helper()
+	var src, entries strings.Builder
+	fmt.Fprintf(&src, "package %s\n", pkg)
+	fmt.Fprintln(&src, `import fixturetestSSA "github.com/loov/schedtest/internal/fixturetest"`)
+	if checks.graph != nil || checks.lanes != nil || checks.replay != nil {
+		fmt.Fprintln(&src, `import "github.com/loov/schedtest/internal/fixturetest/fixtureargs"`)
+	}
+	if checks.lanes != nil {
+		fmt.Fprintln(&src, `import st "github.com/loov/schedtest"`)
+	}
+	factory := "machineSSA"
+	if checks.caseInput {
+		factory = "graphMachineSSA"
+	}
+	fmt.Fprintf(&src, "var checksSSA = fixturetestSSA.Machine[worldSSA]{Fixed:%s, Model:modelSSA}\n", factory)
+
+	var out machineBinding
+	register := func(name string, withModel bool, expr string, args ...any) {
+		fmt.Fprintf(&src, "var check%sSSA = checksSSA.", name)
+		fmt.Fprintf(&src, expr, args...)
+		src.WriteByte('\n')
+		add := func(method string) {
+			id := name + "." + method
+			fmt.Fprintf(&entries, "%q:check%sSSA.%s,\n", id, name, method)
+			out.ids = append(out.ids, id)
+		}
+		add("Check")
+		if withModel {
+			out.compare = true
+			add("Compare")
+		}
+	}
+	if c := checks.lanes; c != nil {
+		register("Lanes", !checks.skipLaneCompare, "Lanes(%#v, st.RejectedSwap)", *c)
+	}
+	if c := checks.graph; c != nil {
+		register("GraphCheck", true, "Graph(%#v)", *c)
+	}
+	if c := checks.replay; c != nil {
+		register("Replay", true, "Replay(%#v)", *c)
+	}
+	if c := checks.fault; c != nil {
+		switch c.lock {
+		case noLock:
+			register("Fault", true, "Fault(%d,nil)", c.bad)
+		case lockW0, lockW1:
+			register("Fault", true, "Fault(%d,func(s worldSSA)bool{return s.W%d})", c.bad, c.lock-lockW0)
+		default:
+			t.Fatalf("unknown lock field %d", c.lock)
+		}
+	}
+	if len(out.ids) == 0 {
+		t.Fatal("missing machine checks")
+	}
+	out.source = []byte(src.String())
+	out.entries = entries.String()
+	return out
+}
+
+// A mismatch in lane partitioning can exclude the managed lane check
+// without excluding the managed graph comparison for the same machine.
+func TestMachineCheckSelection(t *testing.T) {
+	checks := machineChecks{lanes: &fixtureargs.Lanes{}, skipLaneCompare: true}
+	b := checks.bind(t, "sample")
+	if b.compare || !slices.Equal(b.ids, []string{"Lanes.Check"}) {
+		t.Fatalf("compiled only: %v, compare %v", b.ids, b.compare)
+	}
+	checks.graph = &fixtureargs.Graph{}
+	b = checks.bind(t, "sample")
+	if !b.compare || !slices.Equal(b.ids, []string{"Lanes.Check", "GraphCheck.Check", "GraphCheck.Compare"}) {
+		t.Fatalf("with graph: %v, compare %v", b.ids, b.compare)
+	}
 }
 
 // Checks for the same machine share its compilation. Give each check
 // its own process so package variables start at their original values.
-func runMachineChecks(t *testing.T, dir string, fn *ssa.Function, code []byte, checks ...machineCheck) {
+func runMachineChecks(t *testing.T, dir string, fn *ssa.Function, code []byte, checks machineChecks) {
 	t.Helper()
-	if len(checks) == 0 {
-		t.Fatal("missing machine checks")
-	}
+	b := checks.bind(t, fn.Pkg.Pkg.Name())
 	files := map[string]string{}
-	var binding, entries strings.Builder
-	var ids []string
-	var compare, probes bool
-	for _, c := range checks {
-		compare = compare || c.compare
-		probes = probes || c.kind == "GraphCheck" || c.kind == "Lanes"
-		fmt.Fprintf(&binding, "var check%sSSA=fixturetestSSA.%s[worldSSA]{Fixed:%s, Model:modelSSA, %s}\n", c.kind, c.kind, c.factory, c.params)
-		add := func(method string) {
-			id := c.kind + "." + method
-			fmt.Fprintf(&entries, "%q:check%sSSA.%s,\n", id, c.kind, method)
-			ids = append(ids, id)
-		}
-		add("Check")
-		if c.compare {
-			add("Compare")
-		}
-	}
-	if compare {
+	if b.compare {
 		addManagedReference(t, dir, files, fn)
 	}
-	imports := `import fixturetestSSA "github.com/loov/schedtest/internal/fixturetest"`
-	if probes {
-		imports += `
-import st "github.com/loov/schedtest"`
-	}
-	src := fmt.Sprintf("package %s\n%s\n%s", fn.Pkg.Pkg.Name(), imports, binding.String())
-	addFixtureSource(t, dir, files, "binding", []byte(src))
-	bin := buildFixture(t, t.TempDir(), dir, code, files, entries.String())
-	for _, id := range ids {
+	addFixtureSource(t, dir, files, "binding", b.source)
+	bin := buildFixture(t, t.TempDir(), dir, code, files, b.entries)
+	for _, id := range b.ids {
 		requireFixture(t, dir, bin, fn.String(), id)
 	}
 }

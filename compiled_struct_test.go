@@ -90,7 +90,7 @@ func TestFixedIndexFaults(t *testing.T) {
 
 func TestFixedDeferredIndex(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
-	checkFaultArms(t, structDir, pkg.Func("DeferredIndex"), 1, "s.W1")
+	checkFaultArms(t, structDir, pkg.Func("DeferredIndex"), 1, lockW1)
 }
 
 func TestFixedNamedInteger(t *testing.T) {

@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
 
 // Expected counts distinct states, transitions, merged runs and exhaustive
 // paths. Zero Paths restricts comparisons to the reachable graph. Extra
 // counts managed states merged by the specialized layout.
-type Expected struct{ States, Steps, Runs, Paths, Extra int }
+type Expected = fixtureargs.Graph
 
 type Setup = func(*st.Scenario)
 

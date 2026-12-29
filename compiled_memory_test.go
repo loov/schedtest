@@ -162,7 +162,7 @@ func modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){
 }
 `, input, input, fn.Name())
 
-	runMachineChecks(t, dir, fn, src, graphCheck("graphMachineSSA", states, steps, runs, all, 0))
+	runMachineChecks(t, dir, fn, src, machineChecks{graph: graphCheck(states, steps, runs, all, 0), caseInput: true})
 }
 
 func TestCompiledSharedGrid(t *testing.T) {

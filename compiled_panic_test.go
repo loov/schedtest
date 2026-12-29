@@ -20,7 +20,7 @@ func TestCompiledExpectPanic(t *testing.T) {
 		{"UnexpectedPanic", 1},
 		{"UnexpectedAfterRecovery", 0},
 	} {
-		t.Run(tc.name, func(t *testing.T) { checkFaultArms(t, selectDir, pkg(t).Func(tc.name), tc.bad, "false") })
+		t.Run(tc.name, func(t *testing.T) { checkFaultArms(t, selectDir, pkg(t).Func(tc.name), tc.bad, noLock) })
 	}
 }
 
@@ -99,11 +99,11 @@ func TestCompiledCallbackPanic(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
 	fn := pkg.Func("CallbackPanic")
 	t.Run("inline", func(t *testing.T) {
-		checkFaultArms(t, structDir, fn, 1, "s.W0")
+		checkFaultArms(t, structDir, fn, 1, lockW0)
 	})
 	t.Run("frame", func(t *testing.T) {
 		code := frameCode(t, fn, pkg.Func("invokeThen"))
-		checkFaultCode(t, structDir, fn, code, 1, "s.W0")
+		checkFaultCode(t, structDir, fn, code, 1, lockW0)
 	})
 }
 
@@ -231,16 +231,28 @@ func TestCompiledPayloadRuntime(t *testing.T) {
 	checkFixedGraph(t, structDir, fn, 7, 11, 5, 5)
 }
 
+type lockField uint8
+
+const (
+	noLock lockField = iota
+	lockW0
+	lockW1
+)
+
+type faultCheck struct {
+	bad  int
+	lock lockField
+}
+
 // Each actor has a single binary choice. Check the original runtime
 // fault on one arm and ordinary completion on the other, including
 // ownership after the deferred unlock on both paths.
-func checkFaultArms(t *testing.T, dir string, fn *ssa.Function, bad int, locked string) {
+func checkFaultArms(t *testing.T, dir string, fn *ssa.Function, bad int, locked lockField) {
 	t.Helper()
 	checkFaultCode(t, dir, fn, fixedWithModel(t, fn), bad, locked)
 }
 
-func checkFaultCode(t *testing.T, dir string, fn *ssa.Function, code []byte, bad int, locked string) {
+func checkFaultCode(t *testing.T, dir string, fn *ssa.Function, code []byte, bad int, locked lockField) {
 	t.Helper()
-	params := fmt.Sprintf("Bad:%d,Held:func(s worldSSA)bool{return %s}", bad, locked)
-	runMachineChecks(t, dir, fn, code, machineCheck{"Fault", "machineSSA", params, true})
+	runMachineChecks(t, dir, fn, code, machineChecks{fault: &faultCheck{bad: bad, lock: locked}})
 }

@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
 
 type Replay[S comparable] struct {
-	Fixed              func() st.Machine[S]
-	Model              func(st.ModelConfig) (st.Machine[st.ModelState], error)
-	Passing, Schedules []string
+	Machine[S]
+	fixtureargs.Replay
 }
 
 func escaped[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.Failure {

@@ -11,10 +11,9 @@ import (
 )
 
 type Fault[S comparable] struct {
-	Fixed func() st.Machine[S]
-	Model func(st.ModelConfig) (st.Machine[st.ModelState], error)
-	Bad   int
-	Held  func(S) bool
+	Machine[S]
+	Bad  int
+	Held func(S) bool
 }
 
 func faultArms[S comparable](t *testing.T, m st.Machine[S], bad int, held func(S) bool) *st.Failure {
