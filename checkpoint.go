@@ -18,7 +18,7 @@ const checkpointVersion = 5
 // before it ends them. Versions before 5 had neither.
 const checkpointHeader = "schedtest checkpoint\n"
 
-// Interpreted machine numbers start over in each process.
+// Compiled machine numbers start over in each process.
 var checkpointProcess = rand.Text()
 
 // Checkpoint saves an unfinished serial search. Use an ID that identifies
@@ -29,7 +29,7 @@ var checkpointProcess = rand.Text()
 //
 // A checkpoint of a generated or hand-written Machine can be saved with
 // MarshalBinary and resumed in another process. A checkpoint of an
-// interpreted scenario resumes only with the same machine in the process
+// compiled scenario resumes only with the same machine in the process
 // that saved it, because its visited states use that machine's IDs.
 //
 // Each search reports Runs and Steps for its own chunk, but Stats.States
@@ -214,7 +214,7 @@ func (x *traversal[S]) openCheckpoint() (_ *Checkpoint, err error) {
 	} else if c.Config != config || c.ID != cp.ID {
 		return nil, fmt.Errorf("schedtest: checkpoint configuration changed")
 	} else if c.Machine != x.machine.instance || c.Machine != 0 && c.Process != checkpointProcess {
-		// Interpreted scenarios key visited states by IDs that only the
+		// Compiled scenarios key visited states by IDs that only the
 		// saving machine can interpret.
 		return nil, fmt.Errorf("schedtest: checkpoint belongs to another compiled machine; resume with the machine that saved it")
 	}

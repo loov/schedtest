@@ -5,10 +5,10 @@ import (
 	"fmt"
 )
 
-// The interpreter formats fmt operands itself until one is an error of a
+// The model formats fmt operands itself until one is an error of a
 // custom type. It then runs these functions, which replace each such
 // operand with the text from its Error method. fmt prints an error and
-// its text the same way for the verbs the interpreter allows here.
+// its text the same way for the verbs the model allows here.
 
 // customOperand checks that fmt would call Error with this verb.
 func customOperand(err error, verb byte, sprint bool) bool { return false }

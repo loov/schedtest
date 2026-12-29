@@ -32,11 +32,11 @@ type Request struct {
 	Minimize bool
 	// Legacy asks for the original failure signature of an unversioned file.
 	Legacy bool
-	// Overlay names a go build overlay for the interpreter. It maps the
-	// generated files to their real path, so the interpreter can read files
+	// Overlay names a go build overlay for the model. It maps the
+	// generated files to their real path, so the model can read files
 	// that are not on disk.
 	Overlay string
-	// Flags holds go build flags for the interpreter. The build info of the
+	// Flags holds go build flags for the model. The build info of the
 	// binary leaves out -modfile and most uses of -mod.
 	Flags []string
 	// Linker preserves the order of -ldflags, including entries without

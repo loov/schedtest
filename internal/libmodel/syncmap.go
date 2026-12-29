@@ -1,7 +1,7 @@
 package libmodel
 
 // yield is a scheduling point in an actor and does nothing in setup or
-// checks. The interpreter labels the step with op.
+// checks. The model labels the step with op.
 func yield(op string) {}
 
 // SyncMap runs in place of sync.Map. The model keeps a sync.Map in one word,

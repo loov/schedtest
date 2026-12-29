@@ -48,7 +48,7 @@ func TestCover(t *testing.T) {
 	}
 }
 
-func TestInterpreterOnly(t *testing.T) {
+func TestModelOnly(t *testing.T) {
 	s := new(Scenario)
 	for name, call := range map[string]func(){
 		"Cover":   func() { s.Cover("goal", nil) },
@@ -58,7 +58,7 @@ func TestInterpreterOnly(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
-				if got := fmt.Sprint(recover()); got != "schedtest: "+name+" requires the interpreted runner" {
+				if got := fmt.Sprint(recover()); got != "schedtest: "+name+" requires a compiled model" {
 					t.Fatalf("unexpected panic: %v", got)
 				}
 			}()

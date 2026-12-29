@@ -427,8 +427,8 @@ type functionLayout struct {
 	unshared bool // loads and stores do not park, see libraryStep
 }
 
-// A function owns the machine's saved register bases and any native
-// or interpreted instructions. Managed frames may share a template.
+// A function owns the machine's saved register bases and operations.
+// Managed frames may share a template.
 type function struct {
 	functionLayout
 	frameTemplate

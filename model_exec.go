@@ -21,8 +21,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Executor runs interpreted instructions and compiled register blocks.
-// Its memory operations check addresses and track accesses for both.
+// Executor runs compiled register blocks on managed frames.
+// Memory operations check addresses and track accesses.
 type Executor struct {
 	work           *workspace
 	compiledPrefix int // completed instructions before a panic in generated code
@@ -122,7 +122,7 @@ func (v *Executor) invoke(fn int64, args ...int64) {
 }
 
 // A callback passed directly to a probe or check may be the stop
-// function from context.AfterFunc. It has no interpreted frame.
+// function from context.AfterFunc. It has no managed frame.
 func (v *Executor) runCallback(fn int64, args ...int64) {
 	if v.stopFunc(fn) {
 		defer v.recoverFailure(nil)
@@ -220,8 +220,7 @@ func (v *Executor) eval(x ssa.Value) int64 {
 			return f.regs[input.slot]
 		}
 	}
-	// The reference interpreter and phi inputs on slow edges still
-	// use the function-wide register map.
+	// Phi inputs on slow edges use the function-wide register map.
 	i, ok := f.slots[x]
 	if !ok {
 		panic(limitation("internal error: unknown operand " + x.String()))
@@ -530,8 +529,8 @@ const instructionLimit = 1 << 20
 // so exceeding it is a model limitation rather than a stack overflow.
 const maxCallDepth = 128
 
-// limitation is a panic value for Go behavior the interpreter does not
-// model. It reports a gap in schedtest, not a bug in the scenario.
+// limitation is a panic value for unsupported Go behavior.
+// It reports a gap in schedtest.
 type limitation string
 
 // implementsKey caches types.Implements for type assertions to interfaces.
@@ -548,7 +547,7 @@ func (s *image) limit(msg string) {
 
 // recoverFailure records a panic from the running actor as the image's
 // failure. Scenario panics keep their message. Model limitations and
-// host runtime errors from the interpreter are recorded with limit. Call
+// host runtime errors from the model are recorded with limit. Call
 // it directly with defer.
 //
 // With a non-nil unwound, a panic that Go lets a deferred function

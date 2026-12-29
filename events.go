@@ -8,7 +8,7 @@ import (
 )
 
 // Choice identifies one scheduled operation. Actor is the zero-based
-// scheduler slot, or -1 for a clock advance of Delay. In an interpreted
+// scheduler slot, or -1 for a clock advance of Delay. In a compiled
 // scenario, goroutines started in setup also occupy slots.
 type Choice struct {
 	Actor   int
@@ -39,8 +39,8 @@ type Fault string
 // Error returns the recorded runtime failure with its location.
 func (f Fault) Error() string { return string(f) }
 
-// Limitation reports that the model could not run a path: the scenario
-// reached Go behavior the interpreter does not model, exceeded one of its
+// Limitation reports that the model could not run a path. The scenario
+// reached unsupported Go behavior, exceeded one of its
 // limits, or hit an internal error. It says nothing about the code under
 // test, so it is never minimized or matched as a reproducible failure.
 // Its text starts with "model:".
@@ -56,7 +56,7 @@ func (l Limitation) Error() string { return string(l) }
 //
 // Actor.Fatal("boom") reads "invariant failed: boom" in the native
 // runner, after "actor 0: panic: ", and "invariant failed at x_test.go:12
-// fn: boom" in the interpreter, which knows the call site. Saved failure
+// fn: boom" in the model, which knows the call site. Saved failure
 // files record that text, so it stays.
 type Violation string
 

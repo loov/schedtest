@@ -240,7 +240,7 @@ func libModel(fn *ssa.Function) *ssa.Function {
 }
 
 // sourceLibrary lists standard and x/sync packages written in plain Go
-// that the interpreter runs from source. Their functions still fail
+// that the model runs from source. Their functions still fail
 // compilation when they reach something the model lacks, such as
 // reflection in sort.Slice.
 var sourceLibrary = map[string]bool{
@@ -288,7 +288,7 @@ func (l *loader) Import(path string) (*types.Package, error) {
 		l.imports[path] = pkg.Pkg
 		return pkg.Pkg, nil
 	}
-	// Scenario helpers run inside the interpreter even across module boundaries.
+	// Scenario helpers run inside the model even across module boundaries.
 	// Export data has no comments, so a package with contracts needs its
 	// source, whatever its module.
 	directive, checked := l.contracts[path]

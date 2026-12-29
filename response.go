@@ -13,10 +13,10 @@ func (r Response[S]) starts(s S, checked bool) bool {
 	return r.When(s) && !checked && !r.Then(s)
 }
 
-// LeadsTo registers a recurring response on the interpreted runner.
+// LeadsTo registers a recurring response on the compiled model.
 // Both conditions are read-only and are evaluated at scheduling points.
 func (s *Scenario) LeadsTo(name string, when, then func() bool) {
-	interpreterOnly("LeadsTo")
+	requireModel("LeadsTo")
 }
 
 type responseFailure struct {

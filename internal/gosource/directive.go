@@ -11,15 +11,15 @@ import (
 	"strings"
 )
 
-// directives names every //schedtest: directive. The generator reads some
-// and the interpreter the others, but both reject a name missing here.
+// directives names every //schedtest: directive. The model compiler and
+// native overlay both reject a name missing here.
 var directives = map[string]bool{
 	"actor": true, "atomic": true, "native": true, "queued": true, "scenario": true, "state": true,
 	"assert": true, "ensures": true, "invariant": true, "lockorder": true, "requires": true, "snapshot": true,
 }
 
 // IsContract reports whether the directive called name is a contract, which
-// only the interpreter checks.
+// only the model checks.
 func IsContract(name string) bool {
 	switch name {
 	case "assert", "ensures", "invariant", "lockorder", "requires", "snapshot":

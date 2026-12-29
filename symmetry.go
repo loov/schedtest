@@ -243,7 +243,7 @@ func (m *Machine[Snapshot]) stateError(s Snapshot) error {
 
 // untestable tells why a search may not merge states, although the machine has
 // a canonical key. The test of a compiled machine knows only the callbacks that
-// the interpreter made.
+// the model made.
 func (m *Machine[Snapshot]) untestable() string {
 	p := m.model
 	if m.untested || p == nil || m.built == nil || symcheck.States <= 0 {

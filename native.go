@@ -34,7 +34,7 @@ func (m Machine[Snapshot]) ReplayNative(t *testing.T, failure error) (NativeRepl
 	t.Helper()
 	f, ok := searchFailure(failure)
 	if !ok || m.native == nil {
-		return NativeReplay{}, fmt.Errorf("schedtest: expected a failure from the interpreted runner")
+		return NativeReplay{}, fmt.Errorf("schedtest: expected a failure from a compiled model")
 	}
 	if (m.model == nil || m.execution.specialized()) && m.compiledSource() == nil {
 		return NativeReplay{}, fmt.Errorf("schedtest: native projection requires an unmodified compiled machine")
@@ -353,7 +353,7 @@ func sameOutcome(want, got error) (bool, error) {
 		got = failure.reportCause()
 	}
 	// Both runs call the sequential specification in Go. Compare the
-	// recovered values before either is normalized for the interpreter.
+	// recovered values before either is normalized for the model.
 	if p, ok := find[*panicFailure](want); ok {
 		q, both := find[*panicFailure](got)
 		if !both {

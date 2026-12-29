@@ -1,5 +1,5 @@
 // Package contract turns contract directives in Go source, such as
-// //schedtest:requires, into Go code that the interpreter runs. It only
+// //schedtest:requires, into Go code that the model runs. It only
 // rewrites source. See docs/contracts.md for the directives.
 package contract
 
@@ -36,7 +36,7 @@ func kind(cm *ast.Comment) string {
 // InvariantPrefix marks generated functions that check type invariants.
 const InvariantPrefix = "schedtest_invariant_"
 
-// stubs declares the calls that contract code makes. The interpreter runs
+// stubs declares the calls that contract code makes. The model runs
 // them as intrinsics, except for schedtest_lockBefore and schedtest_lockBy,
 // which its analysis reads. schedtest_contract fails the run with the message
 // when the condition is false, naming the caller when the first flag is true.
@@ -73,7 +73,7 @@ func schedtest_lockBefore(string, string, string, string, string) {}
 func schedtest_lockBy(string, string, string, string) {}
 `
 
-// Operations maps each stub that the interpreter runs to the name of its
+// Operations maps each stub that the model runs to the name of its
 // operation.
 var Operations = map[string]string{
 	"schedtest_contract":          "check",
@@ -93,7 +93,7 @@ var Operations = map[string]string{
 }
 
 // lockStateStubs maps a sync type and a method that contracts may call on
-// it to the stub that the interpreter runs in its place.
+// it to the stub that the model runs in its place.
 var lockStateStubs = map[[2]string]string{
 	{"Mutex", "Held"}:      "schedtest_Held",
 	{"Mutex", "Locked"}:    "schedtest_MutexLocked",

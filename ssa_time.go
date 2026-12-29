@@ -2,7 +2,7 @@ package schedtest
 
 import "math"
 
-// A typed snapshot stores the instant itself. The interpreter uses
+// A typed snapshot stores the instant itself. Managed frames use
 // interned IDs for the largest clock values. Comparing those IDs would
 // depend on which actor happened to evaluate Add first.
 type ssaTime struct {

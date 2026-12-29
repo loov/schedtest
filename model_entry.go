@@ -24,7 +24,7 @@ func (m *Machine[S]) bindSSAEntry(independent func(int) bool) {
 	}
 }
 
-// bindEntry keeps the proof about interpreted steps local to the model that
+// bindEntry keeps the proof about entry steps local to the model that
 // provided them, see machineHooks.
 func (p *program) bindEntry(m *Machine[ModelState]) {
 	original := *m

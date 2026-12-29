@@ -109,7 +109,7 @@ func sameMapExpr(info *types.Info, x, y ast.Expr) bool {
 	return false
 }
 
-// mapAppends replaces instructions in the interpreter's private copy of
+// mapAppends replaces instructions in the model's private copy of
 // the function, before liveness accounts for calls that can park.
 type mapAppends map[ssa.Instruction][]ssa.Instruction
 

@@ -37,9 +37,9 @@ type Build struct {
 	Flags   []string        // go build flags, such as -tags=integration
 }
 
-// Installed marks a command that was built on its own, such as schedgen. It
+// Installed marks a command that was built on its own, such as schedtest. It
 // must not impose the settings it was built with on the user's package. Any
-// other binary contains the scenarios it compiles, so the interpreter has to
+// other binary contains the scenarios it compiles, so the model has to
 // select the files that were built into it. A command sets this in main.
 var Installed bool
 

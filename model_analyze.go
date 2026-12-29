@@ -438,7 +438,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						visit(target, path)
 						continue
 					}
-					// The interpreter dispatches intrinsics by the static
+					// The model dispatches intrinsics by the static
 					// callee, so a function value would reach no handler.
 					if call, ok := ins.(ssa.CallInstruction); !ok || call.Common().StaticCallee() != target {
 						report("unsupported function value " + op.name)
@@ -571,7 +571,7 @@ func findType(ins ssa.Instruction, operands []*ssa.Value, match func(types.Type)
 }
 
 // mentionsTypeParam reports whether t depends on a type parameter. The
-// interpreter would give such a value the size and arithmetic of the
+// model would give such a value the size and arithmetic of the
 // constraint.
 func mentionsTypeParam(t types.Type) bool {
 	return typeMentions(t, func(t types.Type) bool {
@@ -763,7 +763,7 @@ func pointerCast(i *ssa.Convert) types.Type {
 	return nil
 }
 
-// unsupported describes why the interpreter cannot execute ins, or returns an
+// unsupported describes why the model cannot execute ins, or returns an
 // empty string.
 func unsupported(ins ssa.Instruction) string {
 	// Registered actors and the embedded Run have identities but their

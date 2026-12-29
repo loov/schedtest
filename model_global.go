@@ -295,7 +295,7 @@ func (init *initializer) scan(fn *ssa.Function, uses []ssa.Instruction) bool {
 // onlyReads reports whether a function uses g only to load its value, or passes its
 // address to functions that only load through it. A method that cfg replaces
 // counts as well, so pass an empty cfg for code that runs outside the
-// interpreter, where the original method runs.
+// model, where the original method runs.
 func (a *analysis) onlyReads(uses []ssa.Instruction, g *ssa.Global, cfg ModelConfig) bool {
 	for _, ins := range uses {
 		if _, debug := ins.(*ssa.DebugRef); debug {

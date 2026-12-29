@@ -548,7 +548,7 @@ func (v *Executor) errnoIs(code, target int64) bool {
 }
 
 // hostSentinels keeps the identity and text of errors from packages
-// whose initializers the interpreter does not load.
+// whose initializers the model does not load.
 var hostSentinels = map[string]error{
 	"io.EOF":                io.EOF,
 	"io.ErrUnexpectedEOF":   io.ErrUnexpectedEOF,

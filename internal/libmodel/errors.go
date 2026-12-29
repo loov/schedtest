@@ -2,13 +2,13 @@ package libmodel
 
 import "strings"
 
-// The interpreter runs errors.Is, As and Unwrap itself until an error in
+// The model runs errors.Is, As and Unwrap itself until an error in
 // the tree has its own Is, As or Unwrap method. It then runs these copies
 // of the Go versions, which call those methods. errorChildren,
-// assignError and sameError stand in for the parts the interpreter keeps
+// assignError and sameError stand in for the parts the model keeps
 // for its own error values.
 
-// errorChildren reports whether err is an error value of the interpreter,
+// errorChildren reports whether err is an error value of the model,
 // such as one from errors.New, fmt.Errorf or errors.Join, and returns the
 // errors it wraps.
 func errorChildren(err error) ([]error, bool) { return nil, false }
@@ -79,7 +79,7 @@ func is(err, target error) bool {
 	}
 }
 
-// As runs in place of errors.As once the interpreter has checked target.
+// As runs in place of errors.As once the model has checked target.
 func As(err error, target any) bool {
 	direct, custom := as(err, target, target)
 	return direct || custom

@@ -6,11 +6,11 @@ import (
 	"strings"
 )
 
-// Cover requires a serial interpreted search to reach a state where ok
+// Cover requires a serial model search to reach a state where ok
 // holds. The predicate must be read-only. Replay reports the predicates
 // reached on that path without requiring the others.
 func (s *Scenario) Cover(name string, ok func() bool) {
-	interpreterOnly("Cover")
+	requireModel("Cover")
 }
 
 // Witness describes the first path to a coverage goal and a shorter replay.

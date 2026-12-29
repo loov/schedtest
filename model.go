@@ -82,7 +82,7 @@ type ModelConfig struct {
 // Replacement returns the source name of a package-level function for
 // ModelConfig.Replace. Pass a function declared in the scenario package.
 // It panics for a closure, method value or generic function, which the
-// interpreter cannot name.
+// model cannot name.
 func Replacement(fn any) string {
 	v := reflect.ValueOf(fn)
 	if v.Kind() != reflect.Func || v.IsNil() {
@@ -211,7 +211,7 @@ func InferLanes(s *Scenario, first, count int) {}
 
 // Scratch marks the current elements of data as temporary during setup.
 // Each step must overwrite an element before reading it, including
-// through aliases. The interpreter discards the contents between steps.
+// through aliases. The model discards the contents between steps.
 func Scratch[Elem any](s *Scenario, data []Elem) {}
 
 // Both runs the same setup in separately selectable native and model

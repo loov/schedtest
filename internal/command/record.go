@@ -13,9 +13,9 @@ import (
 	"unicode/utf8"
 )
 
-// Scheduling identifies which operations create choices. The interpreter
-// and compiled SSA use the same model schedules. A generated plan is a
-// value machine with its own choice boundaries.
+// Scheduling identifies which operations create choices. Compiled
+// scenarios retain the original model schedule format. Historical plans
+// used value machines with their own choice boundaries.
 type Scheduling string
 
 const (

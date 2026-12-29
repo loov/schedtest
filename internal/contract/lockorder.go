@@ -42,7 +42,7 @@ func (c *fileContracts) lockOrder(cm *ast.Comment) (string, error) {
 			return "", "", nil, fmt.Errorf("%s: schedtest:lockorder: %q is not Type.field of a type in this package", pos, name)
 		}
 		// Locks have the class of the defined type. An alias has no class
-		// of its own in the interpreter.
+		// of its own in the model.
 		named, ok := types.Unalias(obj.Type()).(*types.Named)
 		if !ok {
 			return "", "", nil, fmt.Errorf("%s: schedtest:lockorder: %s is an alias of a type without a name", pos, typ)

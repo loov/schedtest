@@ -1,5 +1,5 @@
 // Package libmodel holds Go versions of standard library code that the
-// interpreter runs in place of the originals. The interpreter loads the
+// model runs in place of the originals. The compiler loads the
 // whole package as source, so every file may only use what the model
 // supports. It builds as an ordinary package so that the compiler checks it.
 package libmodel

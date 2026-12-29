@@ -156,7 +156,7 @@ func configSource(cfg ModelConfig, setup string) (string, error) {
 // WriteScenario writes a replay test for a named setup in the same
 // package. It includes the shortest known schedule. Native failures
 // use Test and ignore cfg. Model failures declare cfg before running
-// the compiled test unless cfg explicitly requests the interpreter.
+// the compiled test.
 // Script failures replay the commands, including predicate checks.
 func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig) error {
 	if f.native {

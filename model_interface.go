@@ -90,7 +90,7 @@ func (a *analysis) resolve(root *ssa.Function, site ssa.CallInstruction, table i
 		target = impl
 	}
 	buildPackage(target)
-	// The interpreter runs the value methods of Errno as intrinsics.
+	// The model runs the value methods of Errno as intrinsics.
 	// Keep pointer wrappers for their nil check and any replacement.
 	if target == method && isSpecial(d.typ, "syscall", "Errno") && intrinsicOf(method) != nil {
 		d.methods[c.Method.Id()] = nil

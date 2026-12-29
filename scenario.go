@@ -50,7 +50,7 @@ func (s *Scenario) register(name string, fn func(*Actor)) {
 
 // Group registers n actors that run the same function, named name[0]
 // to name[n-1]. n must be positive, so skip the call for an empty group,
-// for example when a matrix axis reaches zero. The interpreter accepts at
+// for example when a matrix axis reaches zero. The model accepts at
 // most 1024 members and generated machines at most 1048576.
 func (s *Scenario) Group(name string, n int, fn func(*Actor)) {
 	if n < 1 {
@@ -247,26 +247,26 @@ func Transition[T comparable](s *Scenario, observe func() T, valid func(before, 
 	}
 }
 
-// These calls return when the interpreter executes them. Use a function
+// These calls return when the model executes them. Use a function
 // variable so static analysis can also see the code after each call.
-var interpreterOnly = func(method string) {
-	panic(misuse("schedtest: " + method + " requires the interpreted runner"))
+var requireModel = func(method string) {
+	panic(misuse("schedtest: " + method + " requires a compiled model"))
 }
 
 // Can reports whether an operation returns true on a private copy of
-// the interpreted state. Can returns false if the operation waits on
+// the model state. Can returns false if the operation waits on
 // a sync.Mutex, a sync.Cond or a context canceling its children.
 // Use a deterministic operation without actor choices, channel communication,
 // timer waits or goroutine creation.
 func (s *Scenario) Can(operation func() bool) bool {
-	interpreterOnly("Can")
+	requireModel("Can")
 	return false
 }
 
 // Waiters counts actors waiting for notification on cond. A notified
 // actor no longer counts, even while it waits to reacquire the lock.
-// Only the interpreted runner can observe the wait set.
+// Only the compiled model can observe the wait set.
 func (s *Scenario) Waiters(cond *sync.Cond) int {
-	interpreterOnly("Waiters")
+	requireModel("Waiters")
 	return 0
 }

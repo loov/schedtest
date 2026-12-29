@@ -8,7 +8,7 @@ import (
 )
 
 // atomicName maps functions and methods to the same operation. The suffix
-// tells the interpreter how wide the value is and whether to trace it.
+// tells the model how wide the value is and whether to trace it.
 func atomicName(fn *ssa.Function) string {
 	name := fn.Name()
 	if r := fn.Signature.Recv(); r != nil {

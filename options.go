@@ -156,7 +156,7 @@ func (o Options) validate() error {
 	return checkPanicNil()
 }
 
-// catchPanic and the interpreter both require panic(nil) to produce a
+// catchPanic and the model both require panic(nil) to produce a
 // non-nil value. Probe the runtime since the effective setting includes
 // module defaults and can change between compilation and replay.
 func checkPanicNil() (err error) {
