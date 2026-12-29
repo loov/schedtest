@@ -204,48 +204,83 @@ func (v *variantBuild) resolve(host *ssa.Function) (*ssa.Function, error) {
 	if fn == nil || len(fn.Params) != len(host.Params) || !scenarioPointer(fn.Params[0].Type()) || fn.Signature.Results().Len() != 0 || fn.Signature.Variadic() || uninstantiated(fn) {
 		return nil, fmt.Errorf("%s: cannot locate scenario with the original signature in source variant", pos)
 	}
-	if len(fn.Params) == 2 && historyArgs(host) == nil {
-		if len(v.config.Overlay) > 0 && !sameCaseInput(host, fn) {
+	if len(v.config.Overlay) > 0 {
+		input := 1
+		if historyArgs(host) != nil {
+			input++
+		}
+		if len(host.Params) > input && !sameCaseInput(host.Params[input].Type(), fn.Params[input].Type(), fn.Prog) {
 			return nil, fmt.Errorf("%s: incompatible overlay case input", pos)
 		}
 	}
 	return fn, nil
 }
 
-// Two loads have separate type objects even when the overlay only
-// changes a helper. Match package declarations through their scopes.
-// The constructor reads the host fields, so require Go type identity
-// for the full underlying layout, including field order and tags.
-func sameCaseInput(host, edited *ssa.Function) bool {
-	a, b := types.Unalias(host.Params[1].Type()), types.Unalias(edited.Params[1].Type())
-	if types.Identical(a, b) {
-		return true
-	}
-	if ptr, ok := a.(*types.Pointer); ok {
-		other, ok := b.(*types.Pointer)
-		if !ok {
-			return false
+// An overlay loads a fresh set of type objects. Resolve each named
+// declaration in the edited program and compare its layout, including
+// type arguments that do not occur in the fields.
+func sameCaseInput(host, edited types.Type, prog *ssa.Program) bool {
+	seen := map[[2]*types.Named]bool{}
+	var same func(types.Type, types.Type) bool
+	same = func(a, b types.Type) bool {
+		a, b = types.Unalias(a), types.Unalias(b)
+		if types.Identical(a, b) {
+			return true
 		}
-		a, b = types.Unalias(ptr.Elem()), types.Unalias(other.Elem())
-	}
-	x, ok := a.(*types.Named)
-	y, match := b.(*types.Named)
-	if !ok || !match {
-		return false
-	}
-	obj := x.Origin().Obj()
-	if obj.Parent() != host.Pkg.Pkg.Scope() || edited.Pkg.Pkg.Scope().Lookup(obj.Name()) != y.Origin().Obj() {
-		return false
-	}
-	if x.TypeArgs().Len() != y.TypeArgs().Len() {
-		return false
-	}
-	for i := range x.TypeArgs().Len() {
-		if !types.Identical(x.TypeArgs().At(i), y.TypeArgs().At(i)) {
-			return false
+		switch x := a.(type) {
+		case *types.Pointer:
+			y, ok := b.(*types.Pointer)
+			return ok && same(x.Elem(), y.Elem())
+		case *types.Array:
+			y, ok := b.(*types.Array)
+			return ok && x.Len() == y.Len() && same(x.Elem(), y.Elem())
+		case *types.Named:
+			y, ok := b.(*types.Named)
+			if !ok || x.TypeArgs().Len() != y.TypeArgs().Len() {
+				return false
+			}
+			obj := x.Origin().Obj()
+			if obj.Pkg() == nil || obj.Parent() != obj.Pkg().Scope() {
+				return false
+			}
+			pkg := prog.ImportedPackage(obj.Pkg().Path())
+			if pkg == nil || pkg.Pkg.Scope().Lookup(obj.Name()) != y.Origin().Obj() {
+				return false
+			}
+			pair := [2]*types.Named{x, y}
+			if seen[pair] {
+				return true
+			}
+			seen[pair] = true
+			for i := range x.TypeArgs().Len() {
+				if !same(x.TypeArgs().At(i), y.TypeArgs().At(i)) {
+					return false
+				}
+			}
+			return same(x.Underlying(), y.Underlying())
+		case *types.Struct:
+			y, ok := b.(*types.Struct)
+			if !ok || x.NumFields() != y.NumFields() {
+				return false
+			}
+			// Substitute only the field types we have proved equivalent.
+			// Let Go check the field identities, embedding and tags.
+			fields := make([]*types.Var, x.NumFields())
+			tags := make([]string, len(fields))
+			for i := range fields {
+				f := x.Field(i)
+				t := y.Field(i).Type()
+				if !same(f.Type(), t) {
+					return false
+				}
+				fields[i] = types.NewField(f.Pos(), f.Pkg(), f.Name(), t, f.Embedded())
+				tags[i] = x.Tag(i)
+			}
+			return types.Identical(types.NewStruct(fields, tags), y)
 		}
+		return false
 	}
-	return types.Identical(x.Underlying(), y.Underlying())
+	return same(host, edited)
 }
 
 func (v *variantBuild) machine(host *ssa.Function) (src []byte, unchanged bool, err error) {

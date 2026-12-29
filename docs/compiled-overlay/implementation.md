@@ -389,9 +389,9 @@ tests](../../internal/modeltest/shifted_setup_test.go) check the actor
 label even when another setup occupies the original line. Edits inside
 the setup body preserve the binding if its enclosing declaration
 otherwise matches. The [case binding tests](../../internal/ssac/testdata/variants/input_test.go)
-cover unchanged package types, pointers and generic arguments across
-overlays. Changed enclosing declarations, nested named fields loaded
-in different packages, deferred calls and function values
+cover pointers, nested named fields from different packages, aliases
+and generic arguments across overlays in ordinary and linear cases.
+Changed enclosing declarations, deferred calls and function values
 still need a binding proof. Keep these diagnostics until a test
 demonstrates the matching host and variant identities.
 

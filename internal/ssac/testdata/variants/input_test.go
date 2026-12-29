@@ -54,3 +54,52 @@ func TestLayout(t *testing.T) {
 		}
 	})
 }
+
+// A package-local Point and image.Point have identical layouts.
+// Changing the package matters even for an unused type argument.
+func TestNestedLayout(t *testing.T) {
+	src, err := os.ReadFile("nested.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var configs []st.ModelConfig
+	for _, edit := range [][2]string{
+		{"[1]foreign", "[1]image.Point"},
+		{"[1]foreign", "[1]Point"},
+		{"option[Point]", "option[foreign]"},
+		{"X, Y int", "Y, X int"},
+		{"X, Y int", "X, Y int `json:\"coord\"`"},
+	} {
+		data := strings.Replace(string(src), edit[0], edit[1], 1)
+		if data == string(src) {
+			t.Fatalf("no edit for %q", edit[0])
+		}
+		data = strings.ReplaceAll(data, "x.Choice.Count", "x.Choice.Count+1")
+		configs = append(configs, st.ModelConfig{Overlay: map[string][]byte{"nested.go": []byte(data)}})
+	}
+	st.RunTestWithVariants(t, configs, func(t *testing.T) {
+		var x nested
+		x.Coords[0].X, x.Local.Y, x.Choice.Count = 1, 2, 3
+		step := func(n, x int) (int, int) { return n, x }
+		for i, cfg := range configs {
+			a, errA := st.CompileCaseWithConfig(cfg, x, nestedValue)
+			b, errB := st.CompileLinearCase(cfg, 0, step, x, nestedLinear)
+			if i == 0 {
+				if errA != nil || errB != nil {
+					t.Fatal(errA, errB)
+				}
+				for _, m := range []st.Machine[st.ModelState]{a, b} {
+					if got := m.Search(t, st.Options{}); !got.Complete || got.Runs != 7 {
+						t.Fatal(got)
+					}
+				}
+				continue
+			}
+			for _, err := range []error{errA, errB} {
+				if err == nil || !strings.Contains(err.Error(), "case input") {
+					t.Errorf("edit %d: %v", i, err)
+				}
+			}
+		}
+	})
+}

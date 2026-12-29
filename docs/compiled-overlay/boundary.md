@@ -207,8 +207,13 @@ The callback runs once.
   A [named case input](../../internal/ssac/testdata/variants/input_test.go)
   can cross an overlay when both package scopes identify the same
   declaration and the type arguments and underlying types match.
-  The check includes pointer shape, field order, array lengths and
-  struct tags. The constructor still checks which fields it can copy.
+  Ordinary and linear cases check pointer shape, field order, array
+  lengths, embedding and struct tags. Nested fields can use package
+  types from other imports. An alias for `image.Point` matches
+  `image.Point`, while a local `Point` with the same fields changes
+  the declaration. This distinction also applies to a generic argument
+  unused by the fields. The constructor still checks which fields it
+  can copy.
 * `Replace` can redirect direct calls and known local value methods
   to local functions with matching signatures. A replacement for a
   method takes the receiver first. Each call resolves its original

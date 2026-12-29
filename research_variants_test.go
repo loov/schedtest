@@ -20,7 +20,7 @@ func TestStudySourceVariants(t *testing.T) {
 	})
 	t.Run("layout", func(t *testing.T) {
 		guardBoundary(t, map[string]string{})
-		studyGoTest(t, dir, "TestLayout")
+		studyGoTest(t, dir, "TestLayout", "TestNestedLayout")
 	})
 	t.Run("package", func(t *testing.T) {
 		pkg, err := filepath.Abs(dir)
