@@ -13,6 +13,19 @@ func TestStudyTransitionAllocs(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_ALLOCS") == "" {
 		t.Skip("set SCHEDTEST_STUDY_ALLOCS to measure compiled transitions")
 	}
+	check := func(dir, setup string, steps int) {
+		t.Run(setup, func(t *testing.T) {
+			fn := studyPackage(t, dir).Func(setup)
+			code, err := studyFixed(fn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkStudyAllocs(t, dir, code, len(fn.Params), steps)
+		})
+	}
+	check("examples/race", "PageHits", 2804)
+	check("examples/indexed", "Latency", 2994)
+	check("examples/rowbuffer", "transferSSA", 4332)
 	for _, tc := range []struct {
 		pkg, setup string
 		steps      int
@@ -39,14 +52,7 @@ func TestStudyTransitionAllocs(t *testing.T) {
 		{"clock", "Controlled", 70},
 		{"clock", "Ticking", 210},
 	} {
-		t.Run(tc.setup, func(t *testing.T) {
-			fn := studyPackage(t, "internal/ssac/testdata/"+tc.pkg).Func(tc.setup)
-			code, err := studyFixed(fn)
-			if err != nil {
-				t.Fatal(err)
-			}
-			checkStudyAllocs(t, tc.pkg, code, len(fn.Params), tc.steps)
-		})
+		check("internal/ssac/testdata/"+tc.pkg, tc.setup, tc.steps)
 	}
 }
 
@@ -109,19 +115,19 @@ func TestStudyFrameAllocs(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				checkStudyAllocs(t, "structcase", src, len(fn.Params), tc.steps)
+				checkStudyAllocs(t, "internal/ssac/testdata/structcase", src, len(fn.Params), tc.steps)
 			})
 			t.Run("explicit", func(t *testing.T) {
 				src := frameCode(t, fn, pkg.Func(tc.helper))
-				checkStudyAllocs(t, "structcase", src, len(fn.Params), tc.steps)
+				checkStudyAllocs(t, "internal/ssac/testdata/structcase", src, len(fn.Params), tc.steps)
 			})
 		})
 	}
 }
 
-func checkStudyAllocs(t *testing.T, pkg string, code []byte, params, steps int) {
+func checkStudyAllocs(t *testing.T, dir string, code []byte, params, steps int) {
 	t.Helper()
-	dir := "internal/ssac/testdata/" + pkg
+	pkg := filepath.Base(dir)
 	body, err := os.ReadFile("internal/ssac/testdata/fixed/transitions.txt")
 	if err != nil {
 		t.Fatal(err)

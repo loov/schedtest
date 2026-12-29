@@ -64,7 +64,7 @@ func TestStudyFrameDepth(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Visit the entry and every leaf with both earlier runners disabled.
-	checkStudyAllocs(t, "structcase", code, len(fn.Params), 1+(1<<10))
+	checkStudyAllocs(t, "internal/ssac/testdata/structcase", code, len(fn.Params), 1+(1<<10))
 
 	for _, frame := range []*ssa.Function{nil, target} {
 		if _, err := boundaryMachine(pkg.Func("Depth11"), frame, nil); err == nil || !strings.Contains(err.Error(), "helper expansion exceeds budget") {
