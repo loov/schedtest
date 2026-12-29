@@ -808,3 +808,24 @@ func BenchmarkLaneFact(b *testing.B) {
 		}
 	}
 }
+
+// A reserve hint is an optional SSA operand. None of these allocations
+// change the identity of the worker's slot.
+func TestLaneOptionalOperands(t *testing.T) {
+	_, err := (ModelConfig{MaxInstructions: 10000}).Compile(func(s *Scenario) {
+		slots := make([]int, 3)
+		for id := range checkedWorker(3) {
+			s.Go("worker", func(*Actor) {
+				m := make(map[int]int)
+				other := make(map[int]int, 2)
+				m[0] = 1
+				other[1] = m[0]
+				slots[id] = other[1]
+			})
+		}
+		Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

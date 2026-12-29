@@ -61,17 +61,21 @@ func (c *laneScan) findConversions() {
 					fn, ok := call.Common().Value.(*ssa.Builtin)
 					c.unsafeSlices = c.unsafeSlices || ok && fn.Name() == "Slice"
 				}
-				v, ok := ins.(ssa.Value)
-				if !ok || len(ins.Operands(nil)) != 1 {
+				var src, dst ssa.Value
+				switch x := ins.(type) {
+				case *ssa.ChangeType:
+					src, dst = x.X, x
+				case *ssa.Convert:
+					src, dst = x.X, x
+				case *ssa.MultiConvert:
+					src, dst = x.X, x
+				default:
 					continue
 				}
-				from, ok := (*ins.Operands(nil)[0]).Type().Underlying().(*types.Pointer)
-				to, both := v.Type().Underlying().(*types.Pointer)
-				switch ins.(type) {
-				case *ssa.ChangeType, *ssa.Convert, *ssa.MultiConvert:
-					if ok && both && !types.Identical(from.Elem(), to.Elem()) {
-						c.converted[c.canonical(from.Elem())], c.converted[c.canonical(to.Elem())] = true, true
-					}
+				from, ok := src.Type().Underlying().(*types.Pointer)
+				to, both := dst.Type().Underlying().(*types.Pointer)
+				if ok && both && !types.Identical(from.Elem(), to.Elem()) {
+					c.converted[c.canonical(from.Elem())], c.converted[c.canonical(to.Elem())] = true, true
 				}
 			}
 		}
