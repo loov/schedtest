@@ -81,7 +81,7 @@ func buildMachineIn(t *testing.T, tmp, dir string, src []byte, extra map[string]
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := append([]string{"test", "-c"}, build.TestFlags(env, boundaryTag)...)
+	args := append([]string{"test", "-c"}, build.TestFlags(env, boundaryTag+",schedtest_probe")...)
 	args = append(args, "-overlay="+overlay, "-o", bin, ".")
 	cmd := exec.CommandContext(t.Context(), "go", args...)
 	cmd.Dir = dir

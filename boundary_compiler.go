@@ -106,7 +106,7 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 	var prefix string
 	if layout.fixed != nil && err == nil {
 		var writeErr error
-		prefix, writeErr = c.factory(layout.fixed, layout.inputs)
+		prefix, writeErr = c.factory(layout.fixed, layout.inputs, r)
 		if writeErr != nil {
 			return writeErr
 		}
@@ -214,15 +214,23 @@ func (layout setupLayout) binding(c *packageCompiler, addr setupAddress, shared 
 
 // Intern only complete, byte-identical Go artifacts. Each distinct
 // factory keeps its own import scope and its own private declarations.
-func (c *packageCompiler) factory(src ssac.Source, inputs int) (string, error) {
-	if prefix, ok := c.factories[string(src)]; ok {
-		return prefix, nil
+func (c *packageCompiler) factory(src ssac.Source, inputs int, r setupRequest) (string, error) {
+	// Layout probes refer to private fields by setup. Name those factories
+	// independently even if two setups produce identical source.
+	var prefix string
+	if ssac.FixturePrefix != nil && r.variant == nil {
+		prefix = ssac.FixturePrefix(r.host, r.shared)
+	}
+	if prefix == "" {
+		if existing, ok := c.factories[string(src)]; ok {
+			return existing, nil
+		}
+		prefix = fmt.Sprintf("%s%d_", c.prefix, len(c.files))
 	}
 	ctor := "FixedFactory"
 	if inputs == 1 {
 		ctor = "CaseFactory"
 	}
-	prefix := fmt.Sprintf("%s%d_", c.prefix, len(c.files))
 
 	code := src
 	code.Line("var @factorySSA = @st.%s(@machineSSA)", ctor)

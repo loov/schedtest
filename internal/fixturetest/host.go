@@ -10,6 +10,7 @@ import (
 
 // Main builds all named fixtures along with the ordinary package tests.
 func Main() {
+	ssac.FixturePrefix = fixturePrefix
 	ssac.Inspect = inspect
 	st.CompiledTestMain(nil)
 }
@@ -27,4 +28,14 @@ func inspect(fn *ssa.Function, shared bool, prefix string, rejected error) ssac.
 		src.Line("func init(){ @fixture.Register(%s,%t,%smachineSSA) }", fn.Name(), shared, prefix)
 	}
 	return src
+}
+
+func fixturePrefix(fn *ssa.Function, shared bool) string {
+	if fn.Parent() != nil || fn.Signature.Recv() != nil {
+		return ""
+	}
+	if shared {
+		return "shared_" + fn.Name() + "_"
+	}
+	return "fixed_" + fn.Name() + "_"
 }
