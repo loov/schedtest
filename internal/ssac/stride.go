@@ -36,13 +36,11 @@ func (e *emitter) planStrides() {
 	if len(e.arrayShift) == 0 {
 		return
 	}
-	for _, bodies := range [][]*body{e.groups, e.checks} {
-		for _, b := range bodies {
-			for v, id := range b.captures {
-				if shift := e.arrayShift[id]; shift > 0 {
-					n := e.types[id].(*types.Array).Len()
-					e.arrayShift[id] = min(shift, b.indexShift(v, int(n)))
-				}
+	for b := range e.bodies {
+		for v, id := range b.captures {
+			if shift := e.arrayShift[id]; shift > 0 {
+				n := e.types[id].(*types.Array).Len()
+				e.arrayShift[id] = min(shift, b.indexShift(v, int(n)))
 			}
 		}
 	}

@@ -194,7 +194,7 @@ func (s *setup) planLanes() {
 			fail(s.root, alloc, "named int outside lane index")
 		}
 	}
-	for _, other := range slices.Concat(s.groups, s.checks) {
+	for other := range s.bodies {
 		if len(other.records) != 0 || other.end == 0 && len(other.views) != 0 {
 			bad("lane storage visible outside workers")
 		}
@@ -455,7 +455,7 @@ func (s *setup) packLanes(removed map[int]bool) {
 		channels[ch.id] = ch
 	}
 	s.channels = channels
-	for _, b := range slices.Concat(s.groups, s.checks) {
+	for b := range s.bodies {
 		for v, id := range b.captures {
 			if _, private := cols[id]; private || removed[id] {
 				fail(s.root, l.at, "lane field captured by address")

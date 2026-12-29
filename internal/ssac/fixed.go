@@ -83,6 +83,18 @@ type emitter struct {
 	checkRead       uint64
 }
 
+// Visit actors before checks. Read the current groups on each pass
+// because lane planning can merge registrations during setup.
+func (e *emitter) bodies(yield func(*body) bool) {
+	for _, list := range [][]*body{e.groups, e.checks} {
+		for _, b := range list {
+			if !yield(b) {
+				return
+			}
+		}
+	}
+}
+
 type body struct {
 	metered      bool
 	predicate    bool
@@ -251,10 +263,7 @@ func Fixed(root *ssa.Function, cfg FixedConfig) (src Source, err error) {
 		fail(root, e.lanes.at, "locks acquired in setup need fixed actor and lock identities")
 	}
 	e.setupFields = len(e.types)
-	for _, b := range e.groups {
-		e.flow(b)
-	}
-	for _, b := range e.checks {
+	for b := range e.bodies {
 		e.flow(b)
 	}
 	for _, op := range cfg.Controls {
@@ -265,10 +274,7 @@ func Fixed(root *ssa.Function, cfg FixedConfig) (src Source, err error) {
 	// Bounds proofs must include writes from every actor before we
 	// decide which indexing operations can enter the unwind stack.
 	e.collectViews()
-	for _, b := range e.groups {
-		e.exits(b)
-	}
-	for _, b := range e.checks {
+	for b := range e.bodies {
 		e.exits(b)
 	}
 	// A release in a later group can add pauses to earlier groups.
@@ -290,10 +296,7 @@ func Fixed(root *ssa.Function, cfg FixedConfig) (src Source, err error) {
 		b.liveness()
 	}
 	e.planViews()
-	for _, b := range e.groups {
-		e.planBody(b)
-	}
-	for _, b := range e.checks {
+	for b := range e.bodies {
 		e.planBody(b)
 	}
 	e.planStrides()
@@ -432,10 +435,7 @@ func Fixed(root *ssa.Function, cfg FixedConfig) (src Source, err error) {
 	for i, fn := range e.leaves {
 		e.emitLeaf(i, fn)
 	}
-	for _, b := range e.groups {
-		e.lower(b)
-	}
-	for _, b := range e.checks {
+	for b := range e.bodies {
 		e.lower(b)
 	}
 	e.dispatch(e.collect())

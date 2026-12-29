@@ -81,7 +81,7 @@ func (e *emitter) setup(invariant *ssa.Function, globals []Global) {
 	}
 	// A closure can capture a channel variable before setup assigns
 	// it. Resolve those reads only after every cell has its binding.
-	for _, b := range slices.Concat(s.groups, s.checks) {
+	for b := range s.bodies {
 		for free, cell := range b.staticCells {
 			if _, ok := cell.Type().(*types.Pointer).Elem().(*types.Chan); ok {
 				b.captures[free] = s.fields[cell]
