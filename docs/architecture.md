@@ -361,7 +361,8 @@ the generator binds locks and OnceFuncs. It builds random programs that
 alias, rebind and copy them, and compares each plan with the interpreter.
 
 Run `go test ./internal/modeltest -fuzz=FuzzRunnerAgreement -fuzztime=1m` to
-compare native Go, generated plans, full copies, interpreted registers
-and compiled blocks on small programs. Each input builds a test binary.
-The test compares observable traces and checks that all five runners
-detect a lost update and a blocked receive. Go minimizes failing inputs.
+compare native Go and compiled SSA on small programs. Each input
+checks all 20 observable interleavings in optimized, full-copy and
+comparison modes, plus a lost update and a blocked receive. Go
+minimizes failing inputs. Run the [pinned comparison](compiled-overlay/implementation.md#pinned-comparison)
+for the old generated plans and interpreted registers.
