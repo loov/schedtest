@@ -8,7 +8,7 @@ import (
 
 // liveness computes live inputs at each instruction. A caller parked on a lock
 // or condition wait still needs the operands when it retries the call.
-func (f *function) liveness() {
+func (f *functionLayout) liveness() {
 	n := (len(f.slots) + 63) / 64
 	f.live = make([][]uint64, len(f.code))
 	storage := make([]uint64, n*len(f.code))

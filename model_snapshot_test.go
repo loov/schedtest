@@ -59,8 +59,9 @@ func TestActorKey(t *testing.T) {
 // TestFrameKey checks that the ID of a saved continuation covers every part of
 // a frame and the parts of a thread that the actor key leaves to it.
 func TestFrameKey(t *testing.T) {
-	first := &function{id: 1, live: [][]uint64{{1}, {1}}, keep: make([]*registerLayout, 2)}
-	second := &function{id: 2, live: first.live, keep: make([]*registerLayout, 2)}
+	layout := functionLayout{live: [][]uint64{{1}, {1}}}
+	first := &function{id: 1, functionLayout: layout, keep: make([]*registerLayout, 2)}
+	second := &function{id: 2, functionLayout: layout, keep: make([]*registerLayout, 2)}
 	continuation := func() thread {
 		return thread{frames: []frame{{function: first, regs: []int64{0}, unwind: 1}}}
 	}

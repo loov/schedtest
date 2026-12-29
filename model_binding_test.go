@@ -25,7 +25,8 @@ func TestFrameMemoryBinding(t *testing.T) {
 		{load, 2, false, slow},
 		{store, 2, false, slow},
 	} {
-		f := function{slots: map[ssa.Value]int{addr: 0}, ops: []operands{{size: tc.size, rangeResume: tc.resume}}}
+		f := function{ops: []operands{{size: tc.size, rangeResume: tc.resume}}}
+		f.slots = map[ssa.Value]int{addr: 0}
 		if !f.bindInputs(0, tc.ins) || f.ops[0].bound != tc.want {
 			t.Errorf("%T size %d resume %t: got %d, want %d", tc.ins, tc.size, tc.resume, f.ops[0].bound, tc.want)
 		}
@@ -70,7 +71,8 @@ func TestFrameCallBinding(t *testing.T) {
 		{"callee", arg, nil, intrinsics["context.cancel"], slow},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := function{slots: map[ssa.Value]int{arg: 1}, ops: []operands{{op: tc.intrinsic}}}
+			f := function{ops: []operands{{op: tc.intrinsic}}}
+			f.slots = map[ssa.Value]int{arg: 1}
 			call := &ssa.Call{Call: ssa.CallCommon{Value: tc.target, Args: tc.args}}
 			ok := f.bindInputs(0, call)
 			op := f.ops[0]
@@ -159,7 +161,8 @@ func TestFrameCallNext(t *testing.T) {
 // Repeating a shape adds entries to the function's dispatch table.
 // None of the entries should need their own machine-specific closure.
 func TestFrameBlockBinding(t *testing.T) {
-	f := &function{code: make([]ssa.Instruction, 32*frameSpan+1)}
+	f := new(function)
+	f.code = make([]ssa.Instruction, 32*frameSpan+1)
 	f.ops = make([]operands, len(f.code))
 	for j := range f.code {
 		f.code[j] = &ssa.UnOp{Op: token.NOT}

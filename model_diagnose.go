@@ -17,7 +17,7 @@ import (
 
 // sourceNames associates debug references with registers without extending
 // their lifetimes. SSA folding can give one register several names.
-func (f *function) sourceNames() {
+func (f *functionLayout) sourceNames() {
 	f.names = make([]string, len(f.slots))
 	for value, slot := range f.slots {
 		switch value.(type) {

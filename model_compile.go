@@ -440,9 +440,25 @@ type operands struct {
 	offset, size, total int64
 }
 
-// function holds the instruction stream, register assignments and suspension
-// points shared by calls to one SSA function.
+// functionLayout holds the immutable part of a function. Its instruction
+// order determines the register numbers, source names and live sets.
+type functionLayout struct {
+	fn       *ssa.Function
+	code     []ssa.Instruction
+	live     [][]uint64
+	names    []string
+	types    []types.Type
+	slots    map[ssa.Value]int
+	start    map[*ssa.BasicBlock]int
+	copies   map[ssa.Instruction]ssa.Instruction // see operandOrder
+	opened   map[ssa.Instruction]token.Pos
+	unshared bool // loads and stores do not park, see libraryStep
+}
+
+// Each machine binds its own operations, literals and saved register bases.
 type function struct {
+	functionLayout
+	ops      []operands
 	bodies   []compiledBlock
 	native   []registerBlock
 	region   registerRegion // runs every register instruction of the function
@@ -453,16 +469,6 @@ type function struct {
 	edges    []phiEdge
 	literals []int64
 	id       int64
-	fn       *ssa.Function
-	code     []ssa.Instruction
-	ops      []operands
-	live     [][]uint64
-	names    []string
-	types    []types.Type
-	slots    map[ssa.Value]int
-	start    map[*ssa.BasicBlock]int
-	copies   map[ssa.Instruction]ssa.Instruction // see operandOrder
-	unshared bool                                // loads and stores do not park, see libraryStep
 }
 
 // deferredOperation is an operation that a defer statement calls, with the
@@ -551,45 +557,7 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 	}
 	// Publish f only once it is complete. A panic below leaves no
 	// half-built function for a later call to find.
-	f := &function{id: int64(len(p.list)), fn: fn, slots: map[ssa.Value]int{}, start: map[*ssa.BasicBlock]int{}, unshared: libraryStep(fn)}
-	for _, v := range fn.FreeVars {
-		f.slots[v] = len(f.slots)
-	}
-	for _, v := range fn.Params {
-		f.slots[v] = len(f.slots)
-	}
-	appends, order := orderMapAppends(fn), orderOperands(fn)
-	emit := func(ins ssa.Instruction) {
-		f.code = appends.emit(f.code, ins)
-		if v, ok := ins.(ssa.Value); ok {
-			f.slots[v] = len(f.slots)
-		}
-	}
-	if order != nil {
-		f.copies = order.copies
-	}
-	skip := func(ins ssa.Instruction) bool {
-		if p.importInit(fn, ins) || p.preinitialized[ins] {
-			return true
-		}
-		// Evaluate blank initializers for their side effects, but keep
-		// the words zero in comparisons, boxes and map keys.
-		store, ok := ins.(*ssa.Store)
-		return ok && blankField(store.Addr)
-	}
-	for _, block := range fn.Blocks {
-		f.start[block] = len(f.code)
-		order.emitBlock(block, skip, emit)
-	}
-	f.types = make([]types.Type, len(f.slots))
-	for value, i := range f.slots {
-		f.types[i] = value.Type()
-		if _, ok := value.(*ssa.Range); ok {
-			f.types[i] = opaque
-		}
-	}
-	f.sourceNames()
-	f.liveness()
+	f := &function{id: int64(len(p.list)), functionLayout: p.layout(fn)}
 	f.ops = make([]operands, len(f.code))
 	var frameWords int64
 	for pc, ins := range f.code {
@@ -597,9 +565,7 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 		if v, ok := ins.(ssa.Value); ok {
 			op.dst = f.slots[v]
 		}
-		if order != nil {
-			op.early = order.opened[ins]
-		}
+		op.early = f.opened[ins]
 		switch i := ins.(type) {
 		case ssa.CallInstruction:
 			c := i.Common()
@@ -672,5 +638,74 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 	}
 	p.funcs[fn] = f
 	p.list = append(p.list, f)
+	return f
+}
+
+// layout shares source analysis between machines built from the same
+// SSA program. Package initialization can omit different instructions
+// after planArray and importInit. Keep it and the reference run private.
+func (p *program) layout(fn *ssa.Function) functionLayout {
+	if fn == p.pkgInit {
+		return buildLayout(fn, &p.analysis)
+	}
+	shared, ok := programScopes.Load(fn.Prog)
+	if !ok || p.reference {
+		return buildLayout(fn, nil)
+	}
+	layouts := &shared.(*scopes).layouts
+	if cached, ok := layouts.Load(fn); ok {
+		return cached.(functionLayout)
+	}
+	// Publish only complete layouts, even if two machines race to
+	// compile the same function.
+	layout, _ := layouts.LoadOrStore(fn, buildLayout(fn, nil))
+	return layout.(functionLayout)
+}
+
+func buildLayout(fn *ssa.Function, init *analysis) functionLayout {
+	f := functionLayout{
+		fn:       fn,
+		slots:    map[ssa.Value]int{},
+		start:    map[*ssa.BasicBlock]int{},
+		unshared: libraryStep(fn),
+	}
+	for _, v := range fn.FreeVars {
+		f.slots[v] = len(f.slots)
+	}
+	for _, v := range fn.Params {
+		f.slots[v] = len(f.slots)
+	}
+	appends, order := orderMapAppends(fn), orderOperands(fn)
+	emit := func(ins ssa.Instruction) {
+		f.code = appends.emit(f.code, ins)
+		if v, ok := ins.(ssa.Value); ok {
+			f.slots[v] = len(f.slots)
+		}
+	}
+	if order != nil {
+		f.copies, f.opened = order.copies, order.opened
+	}
+	skip := func(ins ssa.Instruction) bool {
+		if init != nil && (init.importInit(fn, ins) || init.preinitialized[ins]) {
+			return true
+		}
+		// Evaluate blank initializers for their side effects, but keep
+		// the words zero in comparisons, boxes and map keys.
+		store, ok := ins.(*ssa.Store)
+		return ok && blankField(store.Addr)
+	}
+	for _, block := range fn.Blocks {
+		f.start[block] = len(f.code)
+		order.emitBlock(block, skip, emit)
+	}
+	f.types = make([]types.Type, len(f.slots))
+	for value, i := range f.slots {
+		f.types[i] = value.Type()
+		if _, ok := value.(*ssa.Range); ok {
+			f.types[i] = opaque
+		}
+	}
+	f.sourceNames()
+	f.liveness()
 	return f
 }
