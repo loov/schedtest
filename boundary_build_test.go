@@ -143,3 +143,20 @@ func writePackageMachines(pkg *ssa.Package, meta gosource.Package, dir string, f
 	}
 	return link.finish(pkg)
 }
+
+func TestVariantOwnerLinePaths(t *testing.T) {
+	const dir = "internal/ssac/testdata/linepaths"
+	meta, err := gosource.List(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := loadTestPackage(t, dir)
+	for _, prefix := range []string{meta.Dir, meta.ImportPath} {
+		file := filepath.Join(prefix, "b", "setup.go")
+		v := sourceVariant{owners: []variantOwner{{file, 10}}}
+		got := v.selectRoots(meta, setupRoots(pkg))
+		if len(got) != 1 || got[0] != pkg.Func("second") {
+			t.Errorf("%s selected %v", file, got)
+		}
+	}
+}

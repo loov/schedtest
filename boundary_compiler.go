@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"go/types"
-	"path/filepath"
 	"slices"
 
 	"github.com/loov/schedtest/internal/gosource"
@@ -69,11 +68,10 @@ func (c *packageCompiler) compile(meta gosource.Package, pkg *ssa.Package, frame
 	defer programScopes.Delete(prog)
 	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
 	for _, host := range roots {
-		pos := pkg.Prog.Fset.Position(host.Pos())
-		if !pos.IsValid() {
+		file, line := setupPosition(meta.ImportPath, host)
+		if line == 0 {
 			continue
 		}
-		file := sourceFile{filepath.Join(meta.ImportPath, filepath.Base(pos.Filename)), filepath.Clean(pos.Filename)}
 		key.literal = host.Parent() != nil
 		specialize := pkg == c.host && !testingSchedtest(pkg) && historyArgs(host) == nil
 		add := func(k selection) error {
@@ -82,12 +80,12 @@ func (c *packageCompiler) compile(meta gosource.Package, pkg *ssa.Package, frame
 			if err != nil {
 				expr = fmt.Sprintf("st.Rejected(%q,%t)", err.Error(), errors.As(err, new(Limitation)))
 			} else {
-				expr, err = c.binding(layout, file.path, pos.Line, k)
+				expr, err = c.binding(layout, file.path, line, k)
 				if err != nil {
 					return err
 				}
 			}
-			c.index.add(file, pos.Line, k, expr)
+			c.index.add(file, line, k, expr)
 			return nil
 		}
 		if err := add(key); err != nil {

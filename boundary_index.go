@@ -5,13 +5,29 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 // Each source file has two spellings in runtime.Func.FileLine. Keep
 // the import path for diagnostics, even in a build without -trimpath.
 type sourceFile struct {
 	path, absolute string
+}
+
+// Line directives can point at two different files with the same base
+// name. Preserve the directory in the trimmed spelling as Go does.
+func setupPosition(importPath string, fn *ssa.Function) (sourceFile, int) {
+	pos := fn.Prog.Fset.Position(fn.Pos())
+	physical := fn.Prog.Fset.PositionFor(fn.Pos(), false)
+	abs := filepath.Clean(pos.Filename)
+	rel, err := filepath.Rel(filepath.Dir(physical.Filename), abs)
+	if err != nil || !filepath.IsLocal(rel) {
+		return sourceFile{abs, abs}, pos.Line
+	}
+	return sourceFile{filepath.Join(importPath, rel), abs}, pos.Line
 }
 
 type selection struct {
@@ -53,7 +69,11 @@ func (index setupIndex) source() []byte {
 	for _, f := range slices.SortedFunc(maps.Keys(index), func(a, b sourceFile) int {
 		return cmp.Or(cmp.Compare(a.path, b.path), cmp.Compare(a.absolute, b.absolute))
 	}) {
-		fmt.Fprintf(&src, "case %q,%q: switch line {\n", f.path, f.absolute)
+		fmt.Fprintf(&src, "case %q", f.path)
+		if f.path != f.absolute {
+			fmt.Fprintf(&src, ",%q", f.absolute)
+		}
+		fmt.Fprintln(&src, ": switch line {")
 		lines := index[f]
 		for _, line := range slices.Sorted(maps.Keys(lines)) {
 			fmt.Fprintf(&src, "case %d:\n", line)
