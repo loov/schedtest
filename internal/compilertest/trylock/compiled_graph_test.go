@@ -36,3 +36,7 @@ func TestFixedDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, Unchecked, FailureBranch, DeferredFailure, WrongMode, WrongReceiver,
 		AfterJoin, Duplicate, Loop, Stale, Consumed, Transfer, ReaderCondition, Symmetric)
 }
+
+func TestSharedDiagnostics(t *testing.T) {
+	fixturetest.SharedRejectAtSource(t, Unchecked, Stale, DeferredFailure, WrongMode, ReaderCondition)
+}

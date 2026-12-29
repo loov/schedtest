@@ -10,9 +10,6 @@ import (
 //go:embed internal/modeltest/_checks/cond_replay.go
 var probeCondReplay []byte
 
-//go:embed internal/compilertest/mutex/_checks/lock_groups.go
-var probeLockGroups []byte
-
 //go:embed internal/modeltest/_checks/lock_loop.go
 var probeLockLoop []byte
 
@@ -52,33 +49,6 @@ func TestFixedConditionReplay(t *testing.T) {
 			code := fixedWithModel(t, fixtureSetup(t, pkg(t).Func(tc.name), ""))
 			code = fmt.Appendf(code, "\nconst blockedSSA = %q\nvar awakeSSA = %#v\n", tc.blocked, tc.awake)
 			compareFixedFixture(t, modelDir, probeCondReplay, code, fixtureSetup(t, pkg(t).Func(tc.name), ""))
-		})
-	}
-}
-
-func TestCompiledSharedConditions(t *testing.T) {
-	pkg := fixturePackage(mutexDir)
-	for _, name := range []string{"ReplaceSignal", "ChangeLocker", "AssignFieldInActor", "RebindCond", "WaitWriterWithReadLock", "WaitReaderWithWriteLock"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileSharedMachine(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
-}
-
-func TestFixedLockGroups(t *testing.T) {
-	pkg := fixturePackage(mutexDir)
-	for _, tc := range []struct {
-		name   string
-		groups int
-	}{
-		{"BroadcastGroups", 2}, {"Broadcast", 1}, {"Signals", 0}, {"Slots", 0}, {"Counter", 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			code := fixedWithModel(t, pkg(t).Func(tc.name))
-			code = fmt.Appendf(code, "\nconst groupsSSA=%d\n", tc.groups)
-			checkFixedFixture(t, mutexDir, probeLockGroups, code)
 		})
 	}
 }
@@ -124,15 +94,4 @@ func TestFixedTryLockReplay(t *testing.T) {
 	// reads stopped but before the holder releases the lock.
 	fn := fixtureSetup(t, pkg.Func("TestLitmus"), "load then Unlock")
 	compareFixedFixture(t, modelDir, probeTryReplay, fixedWithModel(t, fn), fn)
-}
-
-func TestCompiledSharedTryLock(t *testing.T) {
-	pkg := fixturePackage(trylockDir)
-	for _, name := range []string{"Unchecked", "Stale", "DeferredFailure", "WrongMode", "ReaderCondition"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileSharedMachine(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
 }

@@ -60,3 +60,8 @@ func TestConditionDiagnostics(t *testing.T) {
 		WaitReaderWithWriteLock, ReplaceSignal, ChangeLocker, UnboundField, ReboundField,
 		AssignFieldInActor, FieldWrongMutex)
 }
+
+func TestSharedConditionDiagnostics(t *testing.T) {
+	fixturetest.SharedRejectAtSource(t, ReplaceSignal, ChangeLocker, AssignFieldInActor, RebindCond,
+		WaitWriterWithReadLock, WaitReaderWithWriteLock)
+}

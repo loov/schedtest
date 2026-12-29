@@ -6,12 +6,20 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-func checkCompiled(t *testing.T) {
-	m := machineSSA()
-	if (m.Canonical != nil) != (groupsSSA > 0) || (m.Representative != nil) != (groupsSSA > 0) {
+func TestLockGroups(t *testing.T) {
+	t.Run("BroadcastGroups", func(t *testing.T) { checkGroups(t, fixed_BroadcastGroups_machineSSA(), 2) })
+	t.Run("Broadcast", func(t *testing.T) { checkGroups(t, fixed_Broadcast_machineSSA(), 1) })
+	t.Run("Signals", func(t *testing.T) { checkGroups(t, fixed_Signals_machineSSA(), 0) })
+	t.Run("Slots", func(t *testing.T) { checkGroups(t, fixed_Slots_machineSSA(), 0) })
+	t.Run("Counter", func(t *testing.T) { checkGroups(t, fixed_Counter_machineSSA(), 0) })
+}
+
+func checkGroups[S comparable](t *testing.T, m st.Machine[S], groups int) {
+	t.Helper()
+	if (m.Canonical != nil) != (groups > 0) || (m.Representative != nil) != (groups > 0) {
 		t.Fatal("unexpected symmetry proof")
 	}
-	if groupsSSA == 0 {
+	if groups == 0 {
 		return
 	}
 	for _, opts := range []st.Options{
@@ -27,11 +35,11 @@ func checkCompiled(t *testing.T) {
 	}
 	// Keep every successor and use the identity key. Only the independent
 	// swap proof can detect a duplicate initial choice for one member.
-	for i := range groupsSSA {
+	for i := range groups {
 		bad := m
-		bad.Canonical = func(s worldSSA) worldSSA { return s }
+		bad.Canonical = func(s S) S { return s }
 		bad.Representative = nil
-		bad.Offer = func(s worldSSA, a int) (string, int) {
+		bad.Offer = func(s S, a int) (string, int) {
 			label, n := m.Offer(s, a)
 			if a == 2*i+1 && m.Unstarted(s, a) {
 				n++

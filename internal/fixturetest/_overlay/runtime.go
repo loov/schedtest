@@ -10,13 +10,6 @@ func WorkspaceCapacity[S comparable](m Machine[S], compact bool) int {
 	return held.CopyBytes
 }
 
-func RejectedSwap(err error) int {
-	if v, ok := err.(swapViolation); ok {
-		return v.left
-	}
-	return -1
-}
-
 // An anonymous setup inside a test has no package-level Go name.
 // Use the physical setup address from the compiler, even for a line directive.
 func CompileLiteral(cfg ModelConfig, source string, offset int, input ...any) (Machine[ModelState], error) {

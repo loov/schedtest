@@ -30,3 +30,12 @@ func EntryLabel(m Machine[ModelState], s ModelState, id int) string {
 	}
 	return label
 }
+
+// RejectedSwap returns the left actor of a failed symmetry check, or -1
+// if the failure has another cause.
+func RejectedSwap(err error) int {
+	if v, ok := err.(swapViolation); ok {
+		return v.left
+	}
+	return -1
+}

@@ -82,9 +82,14 @@ func graph(t *testing.T, setup Setup, shared bool, want Expected) {
 // Reject requires the compiler to have attempted specialization.
 func Reject(t *testing.T, setup Setup) string {
 	t.Helper()
-	f := lookup(t, setup, false)
+	return reject(t, setup, false)
+}
+
+func reject(t *testing.T, setup Setup, shared bool) string {
+	t.Helper()
+	f := lookup(t, setup, shared)
 	if f.rejection == "" {
-		t.Fatalf("unexpected fixed layout for %s", runtime.FuncForPC(identify(setup, false).pc).Name())
+		t.Fatalf("unexpected fixed layout for %s (shared=%t)", runtime.FuncForPC(identify(setup, shared).pc).Name(), shared)
 	}
 	return f.rejection
 }
