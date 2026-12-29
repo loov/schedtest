@@ -187,7 +187,8 @@ func FuzzCopiedProgram(f *testing.F) {
 				t.Fatal(err)
 			}
 		}
-		cmd := exec.Command("go", "test", "-mod=mod", "-count=1", ".")
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-mod=mod", "-count=1", ".")
+		cmd.Env = append(os.Environ(), "SCHEDTEST_SSA_CACHE=off")
 		cmd.Dir = dir
 		if data, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s\n%s", err, data, src)
@@ -246,12 +247,14 @@ func timed(s *schedtest.Scenario){
   if data[0]!=calc(1){panic("changed")}
  })
 }
-func TestTimed(t *testing.T){
+func TestTimed(t *testing.T){ schedtest.RunTest(t,checkTimed) }
+func checkTimed(t *testing.T){
  m,err:=(schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(timed)
  if err!=nil{t.Fatal(err)}
  if _,err:=m.Explore(schedtest.Options{});err!=nil{t.Fatal(err)}
 }
-func TestProbe(t *testing.T){
+func TestProbe(t *testing.T){ schedtest.RunTest(t,checkProbe) }
+func checkProbe(t *testing.T){
  m,err:=schedtest.Compile(setup);if err!=nil{t.Fatal(err)}
  traces:=map[string]bool{}
  opts:=schedtest.Options{Exhaustive:true,Trace:func(path []schedtest.Choice){
