@@ -454,7 +454,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	}
 	x.stats.States += len(x.seen) + len(x.sleeps)
 	if x.copies != nil {
-		x.stats.States += len(x.copies.keys)
+		x.stats.States += x.copies.count()
 	}
 	if err == nil && len(m.Responses) > 0 && x.stats.Complete {
 		x.counted = true

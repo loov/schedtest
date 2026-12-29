@@ -164,11 +164,12 @@ func (c *searchScratch[S]) putCompact(v visited) {
 type snapshotTable[S comparable] struct {
 	slots []uint32 // index plus one, zero marks an empty slot
 	keys  []S
+	pages *snapshotPages[S]
 }
 
-// Use the ordinary map on a first search without a size hint. The
-// previous count affects capacity only and may come from a different
-// graph or an incomplete traversal.
+// Without a usable size hint, store wide snapshots in pages. An
+// ordinary Go map would allocate a key per state. The previous count
+// affects capacity only and may come from a different graph.
 func (c *searchScratch[S]) takeCopies(hint int) *snapshotTable[S] {
 	c.mu.Lock()
 	n := max(hint, c.previous)
@@ -178,6 +179,9 @@ func (c *searchScratch[S]) takeCopies(hint int) *snapshotTable[S] {
 	var s S
 	// Fewer than three four-byte slots per key at 75% load.
 	if n == 0 || uintptr(n) > maxScratchBytes/(unsafe.Sizeof(s)+12) {
+		if unsafe.Sizeof(s) > maxInlineKey {
+			return &snapshotTable[S]{pages: newSnapshotPages[S]()}
+		}
 		return nil
 	}
 	if t == nil || n > cap(t.keys) {
@@ -190,7 +194,12 @@ func (c *searchScratch[S]) takeCopies(hint int) *snapshotTable[S] {
 func (c *searchScratch[S]) putCopies(x *traversal[S]) {
 	t := x.copies
 	n := len(x.seen)
-	if t != nil {
+	if t != nil && t.pages != nil {
+		// Only keep the count. The next search can reserve a flat table
+		// if the keys fit the idle storage budget.
+		n += t.pages.count
+		t = nil
+	} else if t != nil {
 		n += len(t.keys)
 		clear(t.slots)
 		clear(t.keys) // release any strings referenced by the snapshots
@@ -205,6 +214,10 @@ func (c *searchScratch[S]) putCopies(x *traversal[S]) {
 // Always probe before falling back to the ordinary map. Once full, the
 // table never accepts another key, so a key cannot move between sets.
 func (t *snapshotTable[S]) claim(hash uint64, key S) (known, fits bool) {
+	if t.pages != nil {
+		_, known, fits = t.pages.claim(uint32(hash), key)
+		return known, fits
+	}
 	mask := len(t.slots) - 1
 	for i := int(hash) & mask; ; i = (i + 1) & mask {
 		slot := t.slots[i]
@@ -220,4 +233,85 @@ func (t *snapshotTable[S]) claim(hash uint64, key S) (known, fits bool) {
 			return true, true
 		}
 	}
+}
+
+func (t *snapshotTable[S]) count() int {
+	if t.pages != nil {
+		return t.pages.count
+	}
+	return len(t.keys)
+}
+
+// Go stores larger map keys indirectly.
+const maxInlineKey = 128
+
+// snapshotPages assigns consecutive IDs to full snapshots. Keep the
+// first key inline so creating an ID view without stepping the machine
+// does not allocate a page. Later IDs address pages of equal capacity.
+type snapshotPages[S comparable] struct {
+	first    S
+	pages    [][]S
+	pageSize int
+	slots    []snapshotSlot
+	count    int
+}
+
+func newSnapshotPages[S comparable]() *snapshotPages[S] {
+	var v S
+	size := max(1, int(unsafe.Sizeof(v)))
+	// Limit a page to 64 keys or 16 KiB, unless a single key is larger.
+	return &snapshotPages[S]{
+		pageSize: max(1, min(64, (16<<10)/size)),
+		slots:    make([]snapshotSlot, 16),
+	}
+}
+
+func (t *snapshotPages[S]) at(id ModelState) *S {
+	if id == 0 {
+		return &t.first
+	}
+	i := int(id - 1)
+	return &t.pages[i/t.pageSize][i%t.pageSize]
+}
+
+// claim reports the ID, whether the snapshot was already present and
+// whether it fits. Once IDs run out, a search can still use its map for
+// all new keys. A public ID view must report the limit instead.
+func (t *snapshotPages[S]) claim(hash uint32, key S) (id ModelState, known, fits bool) {
+	// A zero fingerprint marks an empty slot. Always compare full keys.
+	if hash == 0 {
+		hash = 1
+	}
+	mask := len(t.slots) - 1
+	i := int(hash) & mask
+	for ; t.slots[i].hash != 0; i = (i + 1) & mask {
+		slot := t.slots[i]
+		if slot.hash == hash && *t.at(slot.id) == key {
+			return slot.id, true, true
+		}
+	}
+	id = ModelState(t.count)
+	if int(id) != t.count {
+		return 0, false, false
+	}
+	if t.count >= len(t.slots)/4*3 {
+		t.slots = growSnapshotSlots(t.slots)
+		mask = len(t.slots) - 1
+		i = int(hash) & mask
+		for t.slots[i].hash != 0 {
+			i = (i + 1) & mask
+		}
+	}
+	if id == 0 {
+		t.first = key
+	} else {
+		if (t.count-1)%t.pageSize == 0 {
+			t.pages = append(t.pages, make([]S, 0, t.pageSize))
+		}
+		j := len(t.pages) - 1
+		t.pages[j] = append(t.pages[j], key)
+	}
+	t.slots[i] = snapshotSlot{hash, id}
+	t.count++
+	return id, false, true
 }

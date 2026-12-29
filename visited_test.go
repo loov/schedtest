@@ -146,3 +146,74 @@ func TestSnapshotTableCollisions(t *testing.T) {
 		t.Fatal("allocated oversized table")
 	}
 }
+
+// Start at the last slot and wrap through zero. A zero hash also
+// shares its fingerprint with one. Cross page and resize boundaries
+// and verify both directions of the mapping after growth.
+func TestWideSnapshotCollisions(t *testing.T) {
+	type state [24]uint64
+	table := newSnapshotPages[state]()
+	table.pageSize = 3
+	hashes := [...]uint32{^uint32(0), 0, 1}
+	for i := range 500 {
+		key := state{23: uint64(i)}
+		id, known, fits := table.claim(hashes[i%3], key)
+		if id != ModelState(i) || known || !fits {
+			t.Fatal(i, id, known, fits)
+		}
+	}
+	for i := 499; i >= 0; i-- {
+		key := state{23: uint64(i)}
+		id, known, fits := table.claim(hashes[i%3], key)
+		if id != ModelState(i) || !known || !fits || *table.at(id) != key {
+			t.Fatal(i, id, known, fits)
+		}
+	}
+	if table.count != 500 {
+		t.Fatal(table.count)
+	}
+}
+
+func TestWideSnapshotPages(t *testing.T) {
+	var small searchScratch[[128]byte]
+	if small.takeCopies(0) != nil {
+		t.Fatal("inline key allocated a table")
+	}
+	type state [129]byte
+	var wide searchScratch[state]
+	for _, hint := range []int{0, maxScratchBytes} {
+		table := wide.takeCopies(hint)
+		if table == nil || table.pages == nil {
+			t.Fatal("missing pages", hint)
+		}
+		// The upper bits differ but the fingerprints coincide.
+		for i := range 250 {
+			key := state{128: byte(i)}
+			if known, fits := table.claim(uint64(i)<<32, key); known || !fits {
+				t.Fatal(i)
+			}
+			if known, fits := table.claim(uint64(i)<<32, key); !known || !fits {
+				t.Fatal(i)
+			}
+		}
+		if table.count() != 250 {
+			t.Fatal(table.count())
+		}
+		wide.putCopies(&traversal[state]{copies: table})
+		if wide.copies != nil || wide.previous != 250 {
+			t.Fatal("retained pages", hint)
+		}
+	}
+	// A key larger than the page budget still gets its own slot.
+	var large searchScratch[[16385]byte]
+	table := large.takeCopies(0)
+	for i := range 3 {
+		key := [16385]byte{16384: byte(i)}
+		if known, fits := table.claim(0, key); known || !fits {
+			t.Fatal(i)
+		}
+		if *table.pages.at(ModelState(i)) != key {
+			t.Fatal("changed key", i)
+		}
+	}
+}

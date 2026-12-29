@@ -126,6 +126,25 @@ func TestCompiledCopyReuse(t *testing.T) {
 			t.Fatalf("%+v: got %v, %v, want %v", opts, got, err, expected)
 		}
 	}
+	// Exercise the paged path on a first search, including exhaustive
+	// visits. A size hint would select a flat table from the start.
+	for _, exhaustive := range []bool{false, true} {
+		fresh := m
+		BindSSALabels(&fresh, []string{"pick"})
+		expected := want
+		if exhaustive {
+			expected = all
+		}
+		check(t, fresh, Options{Exhaustive: exhaustive}, expected)
+		scratch := fresh.execution.scratch()
+		if scratch.previous != want.States || scratch.copies != nil {
+			t.Fatal("unexpected first-search workspace", scratch.previous)
+		}
+		check(t, fresh, Options{}, want)
+		if scratch.copies == nil || cap(scratch.copies.keys) != want.States {
+			t.Fatal("did not reuse the previous state count")
+		}
+	}
 	check(t, m, Options{ExpectedStates: 3}, want)
 	cache := m.execution.scratch()
 	if cache.copies == nil || cap(cache.copies.keys) != 3 || cache.previous != 6 {
@@ -152,29 +171,6 @@ func TestCompiledCopyReuse(t *testing.T) {
 	}
 }
 
-// Force a collision at the initial snapshot and wrap through zero.
-// Both the page boundaries and the map's own capacity change.
-func TestWideSnapshotCollisions(t *testing.T) {
-	type state [24]uint64
-	const hash = ^uint64(0)
-	table := wideSnapshots[state]{pageSize: 3, index: map[uint64]ModelState{hash: 0}}
-	for i := range 160 {
-		s := state{23: uint64(i)}
-		if got := table.intern(hash, s); got != ModelState(i) {
-			t.Fatal(i, got)
-		}
-	}
-	for i := 159; i >= 0; i-- {
-		s := state{23: uint64(i)}
-		if id := table.intern(hash, s); id != ModelState(i) || table.load(id) != s {
-			t.Fatal(i, id)
-		}
-	}
-	if len(table.index) != 160 {
-		t.Fatal(len(table.index))
-	}
-}
-
 func TestWideSnapshotIDs(t *testing.T) {
 	type state struct {
 		values [128]byte
@@ -185,7 +181,7 @@ func TestWideSnapshotIDs(t *testing.T) {
 		load, save, storage := snapshotIDs(initial, mode)
 		per := int64(unsafe.Sizeof(initial))
 		if mode == ModelOptimized {
-			per += 12
+			per += 8
 		}
 		if storage() != per || load(0) != initial {
 			t.Fatal(mode, storage(), per)
@@ -226,7 +222,7 @@ func TestWideSnapshotReaders(t *testing.T) {
 			for i := range 256 {
 				s := state{0: uint64((start + i) % 256)}
 				id := save(s)
-				if load(id) != s || save(s) != id || storage() < int64(id+1)*int64(unsafe.Sizeof(s)+12) {
+				if load(id) != s || save(s) != id || storage() < int64(id+1)*int64(unsafe.Sizeof(s)+8) {
 					t.Fatal(i, id)
 				}
 			}

@@ -387,10 +387,14 @@ and `MaxBytes` use the same ID table as manual stepping. Optimized
 machines with snapshots up to 128 bytes count two copies of each
 snapshot, one in the slice and one as a map key, plus the ID.
 [Larger snapshots](../../boundary_ids.go) occupy one slot in paged
-storage plus an eight-byte hash and four-byte ID in the index.
+storage plus a four-byte fingerprint and four-byte ID in the index.
 Hash collisions always compare the full snapshot. The estimate
 excludes spare capacity, map overhead and string backing storage.
 A normal typed search leaves only the initial entry in this table.
+Its [visited set](../../visited.go) uses separate pages for wide
+snapshots when the search has no usable size hint. The pages go
+away after the search. A later search can reserve a flat table
+from the previous state count within the workspace budget.
 
 [Entry reduction](../../internal/ssac/entry.go) can move an actor's
 first step to the front when that step just parks at a plain mutex

@@ -50,7 +50,7 @@ func (t *snapshotIndex) intern(key []byte, hash uint32) (ModelState, bool) {
 		return slot.id, false
 	}
 	if t.count >= len(t.slots)/4*3 {
-		t.grow()
+		t.slots = growSnapshotSlots(t.slots)
 		slot = t.find(key, hash)
 	}
 	id := stateID(t.count)
@@ -80,18 +80,20 @@ func (t *snapshotIndex) find(key []byte, hash uint32) *snapshotSlot {
 	}
 }
 
-func (t *snapshotIndex) grow() {
-	old := t.slots
-	t.slots = make([]snapshotSlot, 2*len(old))
-	mask := len(t.slots) - 1
+// Grow the probe table without copying the keys. Both encoded model
+// states and typed snapshots keep their keys in separate pages.
+func growSnapshotSlots(old []snapshotSlot) []snapshotSlot {
+	slots := make([]snapshotSlot, 2*len(old))
+	mask := len(slots) - 1
 	for _, slot := range old {
 		if slot.hash == 0 {
 			continue
 		}
 		i := int(slot.hash) & mask
-		for t.slots[i].hash != 0 {
+		for slots[i].hash != 0 {
 			i = (i + 1) & mask
 		}
-		t.slots[i] = slot
+		slots[i] = slot
 	}
+	return slots
 }
