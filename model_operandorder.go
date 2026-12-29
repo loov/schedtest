@@ -133,6 +133,22 @@ type operandChange struct {
 
 // orderOperands returns nil if every operand of fn can stay where it is.
 func orderOperands(fn *ssa.Function) *operandOrder {
+	// The order and its synthetic instructions depend only on this SSA
+	// body. Per-machine filtering and register binding happen later.
+	shared, ok := programScopes.Load(fn.Prog)
+	if !ok {
+		return computeOperandOrder(fn)
+	}
+	orders := &shared.(*scopes).operands
+	if order, ok := orders.Load(fn); ok {
+		return order.(*operandOrder)
+	}
+	// A refused order panics. Publish only completed results.
+	order, _ := orders.LoadOrStore(fn, computeOperandOrder(fn))
+	return order.(*operandOrder)
+}
+
+func computeOperandOrder(fn *ssa.Function) *operandOrder {
 	// The library models are written for the order of go/ssa.
 	outer := fn
 	for outer.Parent() != nil {
