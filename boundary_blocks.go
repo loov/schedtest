@@ -34,12 +34,12 @@ func (v *Executor) SSAEnter(f *frame) bool {
 		v.compiledPrefix++
 		return false
 	}
-	return v.enterChecked(f.code[f.pc])
+	return v.enterChecked(f)
 }
 
-func (v *Executor) enterChecked(ins ssa.Instruction) bool {
+func (v *Executor) enterChecked(f *frame) bool {
 	v.chargeBlock()
-	return v.sharedMemory && (v.mode == inActor || v.mode == inContract && v.outer == inActor && v.keeps) && v.memoryGate(ins)
+	return v.sharedMemory && (v.mode == inActor || v.mode == inContract && v.outer == inActor && v.keeps) && v.memoryGate(f.code[f.pc])
 }
 
 func (f *frame) SSAAssign(op *operands, x int64) {
