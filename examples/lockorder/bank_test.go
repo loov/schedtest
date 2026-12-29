@@ -42,7 +42,7 @@ func (b *Bank) transferInArgumentOrder(from, to *Account, amount int) {
 // can then wait forever.
 func (b *Bank) transferAndRecord(from, to *Account, amount int) {
 	first, second := from, to
-	if second.ID < first.ID {
+	if second.id < first.id {
 		first, second = second, first
 	}
 	first.mu.Lock()
@@ -74,7 +74,7 @@ func testOneActorIsEnough(t *testing.T) {
 				a, b := bank.Open(1, 100), bank.Open(2, 100)
 				s.Go("b to a", func(*schedtest.Actor) { bank.transferInArgumentOrder(b, a, 10) })
 			},
-			"took lockorder.Account.mu with ID 1 while holding one with ID 2",
+			"took lockorder.Account.mu with id 1 while holding one with id 2",
 		},
 		"record while holding": {
 			func(s *schedtest.Scenario) {
@@ -112,4 +112,28 @@ func TestSelfTransfer(t *testing.T) {
 			})
 		}, schedtest.Options{})
 	})
+}
+
+func TestAccountOrder(t *testing.T) {
+	for name, invalid := range map[string]func(*Bank, *Account){
+		"duplicate":    func(b *Bank, a *Account) { b.Open(2, 7) },
+		"decreasing":   func(b *Bank, a *Account) { b.Open(1, 7) },
+		"other bank":   func(b *Bank, a *Account) { b.Transfer(a, new(Bank).Open(2, 3), 2) },
+		"unregistered": func(b *Bank, a *Account) { b.Transfer(new(Account), a, 1) },
+		"copied key":   func(b *Bank, a *Account) { b.Transfer(&Account{bank: b, id: a.id}, a, 1) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var b Bank
+			a := b.Open(2, 10)
+			defer func() {
+				if recover() == nil {
+					t.Error("accepted invalid account order")
+				}
+				if b.Total() != 10 || b.transfers != 0 {
+					t.Error("changed bank after rejected operation")
+				}
+			}()
+			invalid(&b, a)
+		})
+	}
 }

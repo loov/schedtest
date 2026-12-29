@@ -10,7 +10,7 @@ import "sync"
 // cannot wait for each other.
 //
 //schedtest:lockorder Bank.mu < Account.mu
-//schedtest:lockorder Account.mu by ID
+//schedtest:lockorder Account.mu by id
 
 // Bank holds the accounts and counts completed transfers.
 type Bank struct {
@@ -19,9 +19,10 @@ type Bank struct {
 	transfers int
 }
 
-// Account holds a balance.
+// Account holds a balance. Do not copy an account after opening it.
 type Account struct {
-	ID      int
+	bank    *Bank
+	id      int
 	mu      sync.Mutex
 	balance int
 }
@@ -29,22 +30,31 @@ type Account struct {
 // Open adds an account with an opening balance. Accounts must be opened
 // in increasing ID order.
 func (b *Bank) Open(id, balance int) *Account {
-	a := &Account{ID: id, balance: balance}
+	a := &Account{bank: b, id: id, balance: balance}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if n := len(b.accounts); n > 0 && b.accounts[n-1].id >= id {
+		panic("account IDs must increase")
+	}
 	b.accounts = append(b.accounts, a)
 	return a
 }
 
-// Transfer moves amount between two accounts. It records the transfer
+// Transfer moves amount between two accounts opened by b. It records the transfer
 // after releasing the account locks. A transfer to the same account
 // does nothing and does not count as a transfer.
 func (b *Bank) Transfer(from, to *Account, amount int) {
+	if from.bank != b || to.bank != b {
+		panic("account belongs to another bank")
+	}
 	if from == to {
 		return
 	}
+	if from.id == to.id {
+		panic("account was copied")
+	}
 	first, second := from, to
-	if second.ID < first.ID {
+	if second.id < first.id {
 		first, second = second, first
 	}
 	first.mu.Lock()

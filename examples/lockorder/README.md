@@ -6,11 +6,13 @@ An audit sums every balance under the bank's lock. Two directives in
 
 ```go
 //schedtest:lockorder Bank.mu < Account.mu
-//schedtest:lockorder Account.mu by ID
+//schedtest:lockorder Account.mu by id
 ```
 
 The first says the bank lock comes before any account lock. The second
-says two account locks are taken by increasing `ID`. The directives are
+says two account locks are taken by increasing `id`. `Open` enforces this
+order under the bank lock, and
+`Transfer` rejects accounts from another bank. The directives are
 comments, so the package builds and runs without schedtest.
 
 Run the tests from the repository root.
@@ -45,13 +47,13 @@ lock against it. [TestOneActorIsEnough](bank_test.go) runs each mistake
 with a single actor. Neither transfer needs a competing actor to expose the bug.
 
 - `transferInArgumentOrder` locks the source account first. Moving
-  money from account 2 to account 1 breaks the order by `ID`.
+  money from account 2 to account 1 breaks the order by `id`.
 - `transferAndRecord` counts the transfer in the bank while it still
   holds both accounts. That breaks `Bank.mu < Account.mu`, and next to
   an audit it could wait forever.
 
 ```text
-took lockorder.Account.mu with ID 1 while holding one with ID 2, but the lock order at bank.go:13 takes them by increasing ID
+took lockorder.Account.mu with id 1 while holding one with id 2, but the lock order at bank.go:13 takes them by increasing id
 took lockorder.Bank.mu while holding lockorder.Account.mu, but the lock order at bank.go:12 takes lockorder.Bank.mu first
 ```
 
