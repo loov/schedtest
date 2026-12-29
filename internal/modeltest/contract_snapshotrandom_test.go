@@ -284,9 +284,6 @@ func TestSnapshotRandom(t *testing.T) {
 				if (steps || g.acts) && plainErr == nil && less.States > more.States {
 					t.Errorf("seed %d %+v: directives visit %d states, plain variables %d\n%s", seed, mode, less.States, more.States, g.marked.String())
 				}
-				if found, want := snapshotOutcome(fullErr), snapshotOutcome(plainErr); found != want {
-					t.Errorf("seed %d %+v: got %v, want %v\n%s", seed, mode, fullErr, plainErr, g.marked.String())
-				}
 				for _, opts := range []schedtest.Options{
 					{}, {Reduction: schedtest.ReductionPartialOrder}, {Reduction: schedtest.ReductionDynamicOrder}, {Reduction: schedtest.ReductionDPOR},
 					{Symmetry: true}, {Workers: 2},
@@ -294,15 +291,26 @@ func TestSnapshotRandom(t *testing.T) {
 					if opts.Symmetry && !group {
 						continue
 					}
-					got, gotErr := marked.Explore(opts)
+					got, gotErr := less, fullErr
+					want, wantErr := more, plainErr
+					if opts.Symmetry || opts.Workers > 1 || opts.Reduction != 0 {
+						got, gotErr = marked.Explore(opts)
+						want, wantErr = plain.Explore(opts)
+					}
 					name := fmt.Sprintf("seed %d %+v reduction %v symmetry %t workers %d", seed, mode, opts.Reduction, opts.Symmetry, opts.Workers)
-					for _, err := range []error{gotErr, plainErr} {
+					if e := checkSnapshotSearch(marked, got, gotErr, fullErr, opts.Workers); e != nil {
+						t.Fatalf("%s marked: %v\n%s", name, e, g.marked.String())
+					}
+					if e := checkSnapshotSearch(plain, want, wantErr, plainErr, opts.Workers); e != nil {
+						t.Fatalf("%s plain: %v\n%s", name, e, g.plain.String())
+					}
+					for _, err := range []error{gotErr, wantErr} {
 						if snapshotOutcome(err) == "" {
 							t.Fatalf("%s: %v\n%s", name, err, g.marked.String())
 						}
 					}
-					if snapshotOutcome(gotErr) != snapshotOutcome(fullErr) {
-						t.Errorf("%s: got %v, want %v\n%s", name, gotErr, fullErr, g.marked.String())
+					if snapshotOutcome(gotErr) != snapshotOutcome(wantErr) {
+						t.Errorf("%s: got %v, want %v\n%s", name, gotErr, wantErr, g.marked.String())
 						break
 					}
 					if opts.Symmetry && mode.lanes && got.States < less.States {
@@ -316,7 +324,6 @@ func TestSnapshotRandom(t *testing.T) {
 					if opts.Workers > 1 && gotErr != nil || steps || g.counter == "length" && g.acts {
 						continue // the workers race to a failure
 					}
-					want, _ := plain.Explore(opts)
 					if got.States != want.States || got.Steps != want.Steps && opts.Workers <= 1 {
 						t.Errorf("%s: directives visit %d states in %d steps, plain variables %d in %d, error %v\n%s", name, got.States, got.Steps, want.States, want.Steps, gotErr, g.marked.String())
 						break
@@ -326,6 +333,23 @@ func TestSnapshotRandom(t *testing.T) {
 			t.Log(failed, "searches fail and", passed, "pass,", merged, "merge lanes")
 		})
 	}
+}
+
+func checkSnapshotSearch(m schedtest.Machine[schedtest.ModelState], stats schedtest.Stats, err, want error, workers int) error {
+	// Two workers can stop at different assertion sites. Require both
+	// schedules to reproduce their own failure on the same machine.
+	if workers > 1 && snapshotOutcome(err) == "assert" && snapshotOutcome(want) == "assert" {
+		// Marked code uses violations and plain code panics. Never
+		// interchange the two within the same machine.
+		if errors.As(err, new(schedtest.Violation)) != errors.As(want, new(schedtest.Violation)) {
+			return fmt.Errorf("got %v, want %v", err, want)
+		}
+		if e := checkSearch(m, stats, want, want); e != nil {
+			return e
+		}
+		return checkSearch(m, stats, err, err)
+	}
+	return checkSearch(m, stats, err, want)
 }
 
 // snapshotOutcome names what a search returned. It is empty for an error that
@@ -368,4 +392,42 @@ func randomSnapshot(part, i int) (*snapshotProgram, bool, bool) {
 		g.both("}")
 	}
 	return g, group, steps
+}
+
+// TestSnapshotWorkers races two different assertion sites deterministically
+// by replaying the schedule on which each one wins.
+func TestSnapshotWorkers(t *testing.T) {
+	type state = schedtest.ModelState
+	m := schedtest.Machine[state]{
+		Actors: 2,
+		Offer:  func(state, int) (string, int) { return "step", 1 },
+		Resume: func(s state, c schedtest.Choice) state { return state(c.Actor + 1) },
+		Check: func(s state) error {
+			if s != 0 {
+				return schedtest.Violation(fmt.Sprintf("assert failed at program.go:%d", s))
+			}
+			return nil
+		},
+	}
+	_, first := m.Explore(schedtest.Options{Schedule: "0"})
+	stats, second := m.Explore(schedtest.Options{Schedule: "1"})
+	if first == nil || second == nil {
+		t.Fatalf("missing assertions: %v, %v", first, second)
+	}
+	if err := checkSnapshotSearch(m, stats, second, first, 1); err == nil {
+		t.Error("accepted a different serial result")
+	}
+	if err := checkSnapshotSearch(m, stats, second, first, 2); err != nil {
+		t.Error(err)
+	}
+	for _, cause := range []error{
+		schedtest.Violation("assert failed at program.go:3"),
+		schedtest.Deadlock(0),
+		schedtest.Limitation("assert failed at program.go:2"),
+	} {
+		bad := &schedtest.Failure{Cause: cause, Path: []schedtest.Choice{{Actor: 1}}}
+		if err := checkSnapshotSearch(m, stats, bad, first, 2); err == nil {
+			t.Errorf("accepted %v", bad)
+		}
+	}
 }

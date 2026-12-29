@@ -617,6 +617,9 @@ func sameFailures[P any](t *testing.T, p P, setup func(*schedtest.Scenario, P)) 
 	if full == nil && !want.Complete || full != nil && strings.Contains(full.Error(), "too many simultaneous timer callbacks") {
 		return false, 0
 	}
+	if e := checkSearch(m, want, full, full); e != nil {
+		t.Fatalf("%+v full search: %v", p, e)
+	}
 	if full != nil && !strings.Contains(full.Error(), "reached") {
 		t.Fatalf("%+v: %v", p, full)
 	}
@@ -625,19 +628,23 @@ func sameFailures[P any](t *testing.T, p P, setup func(*schedtest.Scenario, P)) 
 		// A refusal never hides a failure.
 		return full != nil, 0
 	}
-	if (err == nil) != (full == nil) {
-		t.Errorf("%+v: %v\nfull search: %v", p, err, full)
+	if e := checkSearch(m, got, err, full); e != nil {
+		t.Errorf("%+v: %v", p, e)
 	}
 	if got.SymmetryDropped != "" {
 		t.Errorf("%+v: %s", p, got.SymmetryDropped)
 	}
 	// A graph forces the general search with persistent IDs, which reuses
 	// neither keys nor steps.
-	if general, _ := m.Explore(schedtest.Options{Symmetry: true, Graph: new(schedtest.StateGraph)}); err == nil && general != got {
+	general, gerr := m.Explore(schedtest.Options{Symmetry: true, Graph: new(schedtest.StateGraph)})
+	if e := checkSearch(m, general, gerr, full); e != nil {
+		t.Errorf("%+v general search: %v", p, e)
+	} else if err == nil && general != got {
 		t.Errorf("%+v: %v, general search %v", p, got, general)
 	}
-	if _, perr := m.Explore(schedtest.Options{Symmetry: true, Workers: 2}); (perr == nil) != (full == nil) {
-		t.Errorf("%+v: %v with two workers\nfull search: %v", p, perr, full)
+	parallel, perr := m.Explore(schedtest.Options{Symmetry: true, Workers: 2})
+	if e := checkSearch(m, parallel, perr, full); e != nil {
+		t.Errorf("%+v with two workers: %v", p, e)
 	}
 	return full != nil, want.States - got.States
 }

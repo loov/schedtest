@@ -337,16 +337,18 @@ func (p laneProgram) check(t *testing.T) int {
 		t.Fatal(err)
 	}
 	want, full := m.Explore(schedtest.Options{})
+	if e := checkSearch(m, want, full, full); e != nil {
+		t.Fatalf("%+v full search: %v", p, e)
+	}
 	// Wrapping a callback forces the general search with persistent IDs.
 	snapshots, check := m, m.Check
 	snapshots.Check = func(s schedtest.ModelState) error { return check(s) }
 	saved := 0
 	for name, m := range map[string]schedtest.Machine[schedtest.ModelState]{"walk": m, "snapshots": snapshots} {
 		got, err := m.Explore(schedtest.Options{Symmetry: true})
-		switch {
-		case (err == nil) != (full == nil):
-			t.Errorf("%+v %s: %v\nfull search: %v", p, name, err, full)
-		case err == nil:
+		if e := checkSearch(m, got, err, full); e != nil {
+			t.Errorf("%+v %s: %v", p, name, e)
+		} else if err == nil {
 			saved = want.States - got.States
 		}
 	}

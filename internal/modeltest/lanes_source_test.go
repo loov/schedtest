@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	_ "embed"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -528,6 +529,9 @@ func s%d(s *schedtest.Scenario) {
 }
 `
 
+//go:embed search_result_test.go
+var searchResultSource string
+
 const laneSources = `package probe
 
 import (
@@ -633,10 +637,22 @@ func checkSources(t *testing.T) {
 			continue
 		}
 		want, full := m.Explore(schedtest.Options{})
+		if requireFormatRefusal {
+			if limitation, ok := errors.AsType[schedtest.Limitation](full); !ok || !strings.Contains(string(limitation), "unsupported fmt operand of type ") {
+				t.Errorf("program %d: expected an unsupported fmt operand, got %v", i, full)
+			}
+			continue
+		}
+		if e := checkSearch(m, want, full, full); e != nil {
+			t.Errorf("program %d: full search: %v", i, e)
+			continue
+		}
 		got, err := m.Explore(schedtest.Options{Symmetry: true})
-		refused := err != nil && strings.Contains(err.Error(), "symmetry unavailable")
-		if !refused && (err == nil) != (full == nil) {
-			t.Errorf("program %d: %v\nfull search: %v", i, err, full)
+		refused := err != nil && m.Canonical == nil && got == (schedtest.Stats{})
+		if !refused {
+			if e := checkSearch(m, got, err, full); e != nil {
+				t.Errorf("program %d: symmetry: %v", i, e)
+			}
 		}
 		if got.SymmetryDropped != "" {
 			dropped++
@@ -645,9 +661,13 @@ func checkSources(t *testing.T) {
 			t.Errorf("program %d: %s, full search %v", i, got.SymmetryDropped, full)
 		}
 		order, oerr := m.Explore(schedtest.Options{Symmetry: true, Reduction: schedtest.ReductionPartialOrder})
-		if oerr == nil || !strings.Contains(oerr.Error(), "schedtest: partial order") && !refused {
+		unavailable := oerr != nil && order == (schedtest.Stats{}) && (m.Canonical == nil || strings.HasPrefix(oerr.Error(), "schedtest: partial order with symmetry requires "))
+		if !unavailable {
 			ordered++
-			if (oerr == nil) != (full == nil) || order.SymmetryDropped != "" && full == nil {
+			if e := checkSearch(m, order, oerr, full); e != nil {
+				t.Errorf("program %d: partial order: %v", i, e)
+			}
+			if order.SymmetryDropped != "" && full == nil {
 				t.Errorf("program %d: partial order %v %s\nfull search: %v", i, oerr, order.SymmetryDropped, full)
 			}
 		}
@@ -818,7 +838,12 @@ func raced() bool {
 // testLaneSources compares symmetry with the full search. It returns how many
 // programs fail and pass, how many of the latter symmetry reduces, and how many
 // the scan accepts although laneChecker then finds two lanes that differ.
-func testLaneSources(t *testing.T, programs []string, config schedtest.ModelConfig) (n [4]int) {
+func testLaneSources(t *testing.T, programs []string, config schedtest.ModelConfig) [4]int {
+	t.Helper()
+	return testLanePrograms(t, programs, config, false)
+}
+
+func testLanePrograms(t *testing.T, programs []string, config schedtest.ModelConfig, requireFormatRefusal bool) (n [4]int) {
 	t.Helper()
 	if raced() {
 		t.Skip("the programs run in a process without the race detector")
@@ -827,7 +852,7 @@ func testLaneSources(t *testing.T, programs []string, config schedtest.ModelConf
 	for i := range programs {
 		list += fmt.Sprintf("s%d,\n", i)
 	}
-	src += list + fmt.Sprintf("}\n}\n\nvar config = %#v\n", config)
+	src += list + fmt.Sprintf("}\n}\n\nvar config = %#v\nvar requireFormatRefusal = %t\n", config, requireFormatRefusal)
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -838,7 +863,13 @@ func testLaneSources(t *testing.T, programs []string, config schedtest.ModelConf
 	}
 	dir := t.TempDir()
 	mod := fmt.Sprintf("module probe\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
-	for path, data := range map[string]string{"go.mod": mod, "go.sum": string(sums), "probe_test.go": src} {
+	// Pool configuration names the package as well as the variable.
+	// Keep every generated file in probe, including the shared checks.
+	checks, ok := strings.CutPrefix(searchResultSource, "package modeltest\n")
+	if !ok {
+		t.Fatal("expected a modeltest package clause in search_result_test.go")
+	}
+	for path, data := range map[string]string{"go.mod": mod, "go.sum": string(sums), "probe_test.go": src, "search_result_test.go": "package probe\n" + checks} {
 		if err := os.WriteFile(filepath.Join(dir, path), []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}

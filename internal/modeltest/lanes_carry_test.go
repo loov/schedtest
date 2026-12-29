@@ -35,17 +35,17 @@ var carried = [][3]string{
 // them that depends on the order of the slots.
 var carriedAll = [][3]string{
 	{"[]slot", "slots", "(V)[K].n"},
-	{"[]slot", "slots[:]", "flag(fmt.Sprint(marks(V)) == \"[0 0 1]\")"},
+	{"[]slot", "slots[:]", "flag(fmt.Sprint(marks(V)[K]) == \"1\")"},
 	{"[]byte", "bytes", "flag(string(V) == \"001\")"},
 	{"[]byte", "bytes", "flag(string(append([]byte(\"x\"), (V)...)) == \"x001\")"},
 	{"[]byte", "bytes", "flag(string(append((V)[:0:0], (V)...)) == \"001\")"},
 	{"[]byte", "bytes", "func() int { x := make([]byte, 3); copy(x, V); return flag(string(x) == \"001\") }()"},
 	{"[]byte", "bytes", "func() int { var b strings.Builder; b.Write(V); return flag(b.String() == \"001\") }()"},
-	{"[]byte", "bytes", "flag(fmt.Sprint(V) == \"[48 48 49]\")"},
-	{"[]byte", "bytes", "flag(fmt.Sprintf(\"%s\", V) == \"001\")"},
+	{"[]byte", "bytes", "flag(fmt.Sprint(string(V)) == \"001\")"},
+	{"[]byte", "bytes", "flag(fmt.Sprintf(\"%s\", string(V)) == \"001\")"},
 	{"[]string", "words", "flag(strings.Join(V, \",\") == \"0,0,1\")"},
 	{"[]string", "words", "flag(strings.Join((V)[1:], \"\") == \"01\")"},
-	{"[]string", "words", "flag(fmt.Sprint(V) == \"[0 0 1]\")"},
+	{"[]string", "words", "flag(fmt.Sprint(strings.Join(V, \" \")) == \"0 0 1\")"},
 }
 
 // carriedOrder lists numbers that depend on the order of the slots because a
@@ -266,14 +266,12 @@ var carriedForms = [][3]string{
 	{"", "newOne(id) == newOne(worker(2))", "false"},
 	{"", "newOne(newOne(id)).v.v == 2", "false"},
 	{"", "bytesAt[newTicket(id).id] == 1", "false"},
-	{"", "fmt.Sprint(newTicket(id)) == \"{2}\"", "false"},
 	{"", "func() [1]worker { return [1]worker{id} }()[0] == 2", "false"},
 	{"one := &sole[*slot]{&slots[2]}; var cur *sole[*slot]", "false", "func() bool { cur = one; x := *cur; return x.v.n == 1 }()"},
 	{"log := []int{7}", "false", "func() bool { log = append(log, slots[2].n); return log[1] == 1 }()"},
 	{"one := []*slot{&slots[2]}", "false", "slices.Clone(one)[0].n == 1"},
 	// It reads the slots in order, or some of them.
 	{"var j joiner = joined{}", "false", "j.join(words) == \"001\""},
-	{"rows := []struct{ all []string }{{words}}", "false", "fmt.Sprint(rows) == \"[{[0 0 1]}]\""},
 	{"", "false", "slices.Contains(words[2:], \"1\")"},
 	{"", "false", "strings.Join(slices.Clone(words), \"\") == \"001\""},
 	{"", "false", "strings.Join(append([]string{\"x\"}, words...), \"\") == \"x001\""},
@@ -282,8 +280,6 @@ var carriedForms = [][3]string{
 	{"view := map[int][]byte{1: bytes}", "false", "string(view[1]) == \"001\""},
 	{"views := make(chan []byte, 1); views <- bytes", "false", "string(<-views) == \"001\""},
 	{"var view any = bytes", "false", "string(view.([]byte)) == \"001\""},
-	{"var view any = words", "false", "fmt.Sprint(view) == \"[0 0 1]\""},
-	{"", "false", "(fmt.Sprint(struct{ all []string }{words}) == \"{[0 0 1]}\")"},
 	{"", "false", "string(keep(bytes)[:]) == \"001\""},
 	{"", "false", "func() bool { s := \"\"; for _, w := range words { s += w }; return s == \"001\" }()"},
 	{"rows := [][]byte{bytes[:1], bytes[1:2], bytes[2:]}", "false", "func() bool { s := \"\"; for i := range rows { s += string(rows[i]) }; return s == \"001\" }()"},
@@ -504,8 +500,10 @@ func (r *carrier) scenario(i int) string {
 		worker = carriedValue.ReplaceAllLiteralString(c[2], r.through(c[0], c[1], 1)) + " != 1"
 	}
 	if reader != "false" && r.IntN(6) == 0 {
-		r.setup += "; s.Invariant(func() bool { return !(" + reader + ") || done != 1 })"
-		reader = "false"
+		// Containers can allocate, send on a channel or update a map.
+		// Evaluate them in the reader so the invariant stays read-only.
+		r.setup += "; valid := true; s.Invariant(func() bool { return valid })"
+		reader = "func() bool { valid = !(" + reader + ") || done != 1; return false }()"
 	}
 	return fmt.Sprintf(carryScenario, i, setup(), worker, reader)
 }
@@ -528,37 +526,11 @@ func TestLaneCarried(t *testing.T) {
 // TestLaneContainers passes every kind of value through every container, and
 // checks that this uses each kind of instruction that computes a value.
 func TestLaneContainers(t *testing.T) {
-	var programs []string
-	index := [3]string{"worker", "id", "flag((V) == 2)"}
-	add := func(c [3]string, setup, v string) {
-		r := &carrier{}
-		code := func(s string) string {
-			return carriedValue.ReplaceAllLiteralString(r.typed(c[0], r.named(s)), strings.ReplaceAll(c[1], "K", "2"))
-		}
-		worker, reader := "false", carriedValue.ReplaceAllLiteralString(strings.ReplaceAll(c[2], "K", "2"), "("+code(v)+")")+" == 1"
-		if c == index {
-			worker, reader = reader, worker
-		}
-		programs = append(programs, fmt.Sprintf(carryScenario, len(programs), code(setup), worker, reader))
-	}
-	for _, c := range slices.Concat(carried, carriedAll, [][3]string{index}) {
-		for _, way := range carriedThrough {
-			setup := ""
-			if way[0] != "" {
-				setup = "var H " + way[0] + "; _ = &H"
-			}
-			add(c, setup, way[1])
-		}
-		for _, way := range carriedSetup {
-			if c[0] != "int" && c != index { // setup would copy the number
-				add(c, way[0]+"; _ = &H", way[1])
-			}
-		}
-	}
-	programs[0] = carryHelpers + programs[0]
+	programs := laneContainers(slices.Concat(carried, carriedAll, [][3]string{carriedIndex}))
 	if n := testLaneSources(t, programs, schedtest.ModelConfig{}); n[1] > 0 {
 		t.Errorf("%d programs pass the full search", n[1])
 	}
+
 	// The container that each kind of instruction belongs to.
 	missing := instructionKinds(t)
 	delete(missing, "ChangeType")
@@ -572,6 +544,59 @@ func TestLaneContainers(t *testing.T) {
 	if len(missing) > 0 {
 		t.Errorf("no container for %v", slices.Sorted(maps.Keys(missing)))
 	}
+}
+
+var carriedIndex = [3]string{"worker", "id", "flag((V) == 2)"}
+
+func laneContainers(values [][3]string) []string {
+	var programs []string
+	add := func(c [3]string, setup, v string) {
+		r := &carrier{}
+		code := func(s string) string {
+			return carriedValue.ReplaceAllLiteralString(r.typed(c[0], r.named(s)), strings.ReplaceAll(c[1], "K", "2"))
+		}
+		worker, reader := "false", carriedValue.ReplaceAllLiteralString(strings.ReplaceAll(c[2], "K", "2"), "("+code(v)+")")+" == 1"
+		if c == carriedIndex {
+			worker, reader = reader, worker
+		}
+		programs = append(programs, fmt.Sprintf(carryScenario, len(programs), code(setup), worker, reader))
+	}
+	for _, c := range values {
+		for _, way := range carriedThrough {
+			setup := ""
+			if way[0] != "" {
+				setup = "var H " + way[0] + "; _ = &H"
+			}
+			add(c, setup, way[1])
+		}
+		for _, way := range carriedSetup {
+			if c[0] != "int" && c != carriedIndex { // setup would copy the number
+				add(c, way[0]+"; _ = &H", way[1])
+			}
+		}
+	}
+	programs[0] = carryHelpers + programs[0]
+	return programs
+}
+
+// TestLaneFormatRefusals keeps direct coverage of composite fmt operands.
+// A refusal is not evidence that symmetry found the same scenario failure.
+func TestLaneFormatRefusals(t *testing.T) {
+	programs := laneContainers([][3]string{
+		{"[]slot", "slots[:]", "flag(fmt.Sprint(marks(V)) == \"[0 0 1]\")"},
+		{"[]byte", "bytes", "flag(fmt.Sprint(V) == \"[48 48 49]\")"},
+		{"[]byte", "bytes", "flag(fmt.Sprintf(\"%s\", V) == \"001\")"},
+		{"[]string", "words", "flag(fmt.Sprint(V) == \"[0 0 1]\")"},
+	})
+	for _, code := range [][3]string{
+		{"", "fmt.Sprint(newTicket(id)) == \"{2}\"", "false"},
+		{"rows := []struct{ all []string }{{words}}", "false", "fmt.Sprint(rows) == \"[{[0 0 1]}]\""},
+		{"var view any = words", "false", "fmt.Sprint(view) == \"[0 0 1]\""},
+		{"", "false", "(fmt.Sprint(struct{ all []string }{words}) == \"{[0 0 1]}\")"},
+	} {
+		programs = append(programs, fmt.Sprintf(carryScenario, len(programs), code[0], code[1], code[2]))
+	}
+	testLanePrograms(t, programs, schedtest.ModelConfig{}, true)
 }
 
 // TestLaneCarry passes values that lead to a slot, or to all of them, through

@@ -198,6 +198,9 @@ func TestRandomReductions(t *testing.T) {
 				}
 				full, fail := m.Explore(schedtest.Options{MaxRuns: 1000})
 				if fail != nil {
+					if e := checkSearch(m, full, fail, fail); e != nil {
+						t.Fatalf("%+v full search: %v", p, e)
+					}
 					failing++
 				} else if !full.Complete {
 					continue
@@ -206,8 +209,8 @@ func TestRandomReductions(t *testing.T) {
 				}
 				for _, reduction := range []schedtest.Reduction{schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
 					got, err := m.Explore(schedtest.Options{Reduction: reduction})
-					if (err == nil) != (fail == nil) {
-						t.Errorf("%+v, reduction %d: want %v, got %v", p, reduction, fail, err)
+					if e := checkSearch(m, got, err, fail); e != nil {
+						t.Errorf("%+v, reduction %d: %v", p, reduction, e)
 					} else if err == nil && reduction != schedtest.ReductionDPOR && got.States != full.States {
 						t.Errorf("%+v, reduction %d: want %d states, got %d", p, reduction, full.States, got.States)
 					}
@@ -218,5 +221,46 @@ func TestRandomReductions(t *testing.T) {
 			}
 			t.Log(failing, "fail,", passing, "pass")
 		})
+	}
+}
+
+func TestCheckSearch(t *testing.T) {
+	type state = schedtest.ModelState
+	m := schedtest.Machine[state]{
+		Actors: 1,
+		Offer:  func(s state, _ int) (string, int) { return "step", 1 },
+		Resume: func(s state, _ schedtest.Choice) state { return s + 1 },
+		Check: func(s state) error {
+			if s != 0 {
+				return schedtest.Violation("bad")
+			}
+			return nil
+		},
+	}
+	stats, err := m.Explore(schedtest.Options{})
+	if err == nil {
+		t.Fatal("missing failure")
+	}
+	complete := schedtest.Stats{Complete: true}
+	if e := checkSearch(m, complete, nil, nil); e != nil {
+		t.Error(e)
+	}
+	if e := checkSearch(m, stats, err, err); e != nil {
+		t.Error(e)
+	}
+	other := &schedtest.Failure{Cause: schedtest.Deadlock(0), Path: []schedtest.Choice{{Actor: 0}}}
+	for _, tc := range []struct {
+		name      string
+		err, want error
+	}{
+		{"incomplete", nil, nil},
+		{"limitation", schedtest.Limitation("bad"), err},
+		{"different failure", err, other},
+		{"wrong witness", other, other},
+		{"missing witness", &schedtest.Failure{Cause: other.Cause}, other},
+	} {
+		if checkSearch(m, schedtest.Stats{}, tc.err, tc.want) == nil {
+			t.Errorf("accepted %s", tc.name)
+		}
 	}
 }
