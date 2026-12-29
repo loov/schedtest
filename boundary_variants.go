@@ -26,7 +26,16 @@ type sourceVariant struct {
 // The default machine and its SharedMemory layout already ship together.
 // Mode selects a view of either layout after compilation.
 func sourceConfig(cfg ModelConfig) (sourceVariant, error) {
-	source := ModelConfig{Replace: cfg.Replace, SharedMemory: cfg.SharedMemory, FreshGlobals: cfg.FreshGlobals, Pools: cfg.Pools}
+	// The variant ID treats nil and empty collections identically.
+	// Keep that property when testing whether a setup can reuse the
+	// ordinary compilation after discarding unused declarations.
+	source := ModelConfig{SharedMemory: cfg.SharedMemory, FreshGlobals: cfg.FreshGlobals}
+	if len(cfg.Replace) > 0 {
+		source.Replace = cfg.Replace
+	}
+	if len(cfg.Pools) > 0 {
+		source.Pools = cfg.Pools
+	}
 	cfg.FreshGlobals, cfg.Pools = false, nil
 	source.Reject = sortedNames(cfg.Reject)
 	source.Yield = sortedNames(cfg.Yield)
@@ -84,6 +93,9 @@ func sourceConfig(cfg ModelConfig) (sourceVariant, error) {
 }
 
 func sortedNames(names []string) []string {
+	if len(names) == 0 {
+		return nil
+	}
 	names = slices.Clone(names)
 	slices.Sort(names)
 	return slices.Compact(names)

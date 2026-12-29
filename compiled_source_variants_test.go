@@ -48,6 +48,11 @@ func TestUnusedSentinelVariant(t *testing.T) {
 	const dir = "internal/ssac/testdata/variants"
 	pkg := loadTestPackage(t, dir)
 	cfg := ModelConfig{Sentinels: []string{"io/fs.ErrNotExist", "os.ErrNotExist", "variants.firstError", "variants.aliasError", "variants.emptyError", "variants.secondError"}}
+	// Empty lists and maps describe the same variant as nil. Their
+	// presence must not make us emit a second copy of the machine.
+	cfg.Replace = map[string]string{}
+	cfg.Pools = map[string]string{}
+	cfg.Yield = []string{}
 	source, err := sourceConfig(cfg)
 	if err != nil {
 		t.Fatal(err)
