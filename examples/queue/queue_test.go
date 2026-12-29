@@ -30,6 +30,10 @@ func step(slot, input int) (int, result) {
 
 // TestQueue checks that some sequential order explains every observed result.
 func TestQueue(t *testing.T) {
+	schedtest.RunTest(t, testQueue)
+}
+
+func testQueue(t *testing.T) {
 	spec := linear.Spec[int, int, int, result]{
 		Initial: func(first int) int { return first },
 		Step:    step,
