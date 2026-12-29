@@ -321,7 +321,7 @@ import ("testing"; st "github.com/loov/schedtest")
 //schedtest:native
 func TestBox(t *testing.T) {
 	var seen, gates int
-	st.Search(t, func(r *st.Run) {
+	st.Search(t, func(r *st.Scheduler) {
 		var b Box
 		r.State = func(s *st.State){s.Int(b.n)}
 		r.Before = func(c st.Choice){if c.Label=="Box.Add"{gates++}}

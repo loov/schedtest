@@ -133,7 +133,7 @@ func TestNativeRewriteRejects(t *testing.T) {
 				imp = `. "github.com/loov/schedtest"`
 			}
 			src := "package box\nimport (\"sync\"; \"testing\"; " + imp + ")\nvar _ sync.Mutex\n" + tc.head +
-				"//schedtest:native\nfunc TestX(t *testing.T) {\n\tst.Search(t, func(r *st.Run) {\n\t\tvar b Box\n\t\tr.Go(func(a *st.Actor) {\n\t\t\t" + tc.body + "\n\t\t})\n\t}, st.Options{})\n}\n"
+				"//schedtest:native\nfunc TestX(t *testing.T) {\n\tst.Search(t, func(r *st.Scheduler) {\n\t\tvar b Box\n\t\tr.Go(func(a *st.Actor) {\n\t\t\t" + tc.body + "\n\t\t})\n\t}, st.Options{})\n}\n"
 			if name == "dot" {
 				src = strings.ReplaceAll(src, "st.", "")
 			}
@@ -220,7 +220,7 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"closure in a field", "type hook struct{ run func() }\n", "h := hook{run: func() { b.Add(1) }}", "h.run()", add},
 		{"copied foreign field", "", "r.Stop = func() { b.Add(1) }; f := r.Stop", "f()", add},
 		{"foreign field through pointer", "", "r.Stop = func() { b.Add(1) }; p := &r.Stop; f := *p", "f()", add},
-		{"foreign field through helper", "func stop(r *st.Run) func(){ return r.Stop }\n", "r.Stop = func() { b.Add(1) }; f := stop(r)", "f()", add},
+		{"foreign field through helper", "func stop(r *st.Scheduler) func(){ return r.Stop }\n", "r.Stop = func() { b.Add(1) }; f := stop(r)", "f()", add},
 		{"field of another package", "", "r.Stop = func() { b.Add(1) }", "r.Stop()", add},
 		{"range over a method", "func (b *Box) Each(yield func(int) bool) { b.mu.Lock(); b.mu.Unlock(); yield(b.n) }\n", "", "for range b.Each {}", "may run Box.Each"},
 		{"declared actor alias", "type A = st.Actor\nfunc work(a *A) { shared.Add(1) }\nvar shared Box\n", "r.Go(work)", "b.Add(1)", add},
@@ -361,7 +361,7 @@ var _ = sort.Sort
 var _ context.Context; var _ atomic.Bool
 ` + tt.head + `//schedtest:native
 func TestX(t *testing.T) {
-	st.Search(t, func(r *st.Run) {
+	st.Search(t, func(r *st.Scheduler) {
 		b := new(Box)
 		` + tt.setup + `
 		r.Go(func(a *st.Actor) { b.Add(1) })
@@ -433,7 +433,7 @@ import ("testing"; sched "github.com/loov/schedtest")
 type alias = Box
 //schedtest:native
 func TestX(t *testing.T) {
-	sched.Search(t, func(r *sched.Run) {
+	sched.Search(t, func(r *sched.Scheduler) {
 		var b alias
 		r.Go(func(a *sched.Actor) {
 			r.Go(func(c *sched.Actor) { n := 1; b.Add(n) })
@@ -452,7 +452,7 @@ func TestNativeShadowedConversion(t *testing.T) {
 	out, err := rewriteNative(`package box
 import sched "github.com/loov/schedtest"
 //schedtest:native
-func start(r *sched.Run) {
+func start(r *sched.Scheduler) {
 	var b Box
 	r.Go(func(a *sched.Actor) {
 		type label string
@@ -584,7 +584,7 @@ var worker = func(a *st.Actor) { shared.Add(1) }
 import ("testing"; st "github.com/loov/schedtest")
 //schedtest:native
 func TestX(t *testing.T) {
- st.Search(t, func(r *st.Run) {
+ st.Search(t, func(r *st.Scheduler) {
    r.Go(worker)
    r.Go(func(a *st.Actor){shared.Add(2)})
  }, st.Options{})
@@ -647,7 +647,7 @@ func Load() func(int) int { return saved }
 import ("testing";"example.test/overlay/other";st "github.com/loov/schedtest")
 //schedtest:native
 func TestX(t *testing.T) {
-	st.Search(t, func(r *st.Run) {
+	st.Search(t, func(r *st.Scheduler) {
 		b := new(Box)
 		` + tt.setup + `
 		r.Go(func(a *st.Actor){ b.Add(1); ` + tt.expr + ` })
@@ -683,7 +683,7 @@ func TestActor(t *testing.T){
  } {
   t.Run(name,func(t *testing.T){
    var b *Box
-   st.Search(t,func(r *st.Run){
+   st.Search(t,func(r *st.Scheduler){
     b=new(Box)
     r.Go(run(b))
    },st.Options{})
@@ -715,7 +715,7 @@ func (b *Box) Wait() bool { b.waiting=true; _,ok:=<-b.ch; return ok }
 import ("testing"; st "github.com/loov/schedtest")
 //schedtest:native
 func TestWait(t *testing.T){
- st.Search(t,func(r *st.Run){
+ st.Search(t,func(r *st.Scheduler){
   b:=&Box{ch:make(chan int)}
   r.Stop=func(){close(b.ch)}
   r.State=func(s *st.State){s.Bool(b.waiting)}

@@ -41,7 +41,7 @@ func checkReach(t *testing.T, imports string, rows []reachRow) {
 		_, err := rewriteNative("package box\n" + fmt.Sprintf(header, "; \"testing\"; st \"github.com/loov/schedtest\"") + "func hit() {}\n" + row.decl + `
 //schedtest:native
 func TestX(t *testing.T) {
-	st.Search(t, func(r *st.Run) {
+	st.Search(t, func(r *st.Scheduler) {
 		b := new(Box)
 		r.Go(func(a *st.Actor) { b.Add(1) })
 		` + row.setup + `
@@ -166,7 +166,7 @@ func Ints(xs []int) {}
 import ("testing";"example.test/overlay/other";st "github.com/loov/schedtest")
 //schedtest:native
 func TestX(t *testing.T) {
-	st.Search(t, func(r *st.Run) {
+	st.Search(t, func(r *st.Scheduler) {
 		b := new(Box)
 		r.Go(func(a *st.Actor){ b.Add(1); ` + tt.expr + ` })
 	},st.Options{})
