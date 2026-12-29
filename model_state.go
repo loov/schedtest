@@ -66,6 +66,7 @@ type program struct {
 	deferred        []deferredOperation
 	strings         map[string]int64
 	text            []string
+	textBytes       int64
 	tuples          map[string]int64
 
 	// values holds interned word lists, such as slice headers, by ID.
@@ -114,12 +115,28 @@ type program struct {
 	assertions   []assertionPanic
 }
 
+// Even a single step can create many different short strings. Keep the
+// total retained contents bounded independently of the size of one value.
+const maxInternedText = 4 * maxText
+
 // str interns a Go string for use in registers and heap words.
 func (p *program) str(s string) int64 {
+	checkText("a string", int64(len(s)))
+	return p.internText(s, false)
+}
+
+// Diagnostics can include a maximum-size value and its location. They
+// must remain reportable even when the program ran out of string space.
+func (p *program) internText(s string, diagnostic bool) int64 {
 	if id, ok := p.strings[s]; ok {
 		return id
 	}
-	checkText("a string", int64(len(s)))
+	if !diagnostic {
+		if int64(len(s)) > maxInternedText-p.textBytes {
+			panic(limitation("interned strings exceed model allocation limit"))
+		}
+		p.textBytes += int64(len(s))
+	}
 	id := int64(len(p.text))
 	p.text = append(p.text, s)
 	p.retained += int64(len(s))

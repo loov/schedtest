@@ -4,6 +4,7 @@ import (
 	"go/types"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -51,4 +52,33 @@ func TestReadOnlyStoreFault(t *testing.T) {
 			}()
 		}
 	}
+}
+func TestSnapshotLargeFailure(t *testing.T) {
+	p := &program{strings: map[string]int64{}}
+	p.str("")
+	s := image{program: p, failure: strings.Repeat("x", maxText+1)}
+	var got image
+	got.decode(p, s.snapshotKey(0))
+	if got.failure != s.failure {
+		t.Fatal("lost panic diagnostic")
+	}
+	defer func() {
+		if _, ok := recover().(limitation); !ok {
+			t.Fatal("diagnostic bypassed program string limit")
+		}
+	}()
+	p.str(got.failure)
+}
+
+func TestInternLimit(t *testing.T) {
+	p := &program{strings: map[string]int64{}, textBytes: maxInternedText - 1}
+	if p.str("x") != p.str("x") || p.textBytes != maxInternedText {
+		t.Fatal("charged a duplicate string")
+	}
+	defer func() {
+		if _, ok := recover().(limitation); !ok || len(p.strings) != 1 {
+			t.Fatal("kept an over-budget string")
+		}
+	}()
+	p.str("y")
 }

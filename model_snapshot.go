@@ -88,9 +88,9 @@ func (s *image) snapshotKey(layout int64) []byte {
 	key = binary.AppendUvarint(key, uint64(s.first))
 	key = binary.AppendUvarint(key, uint64(s.root)<<5|uint64(s.shift))
 	key = binary.AppendUvarint(key, uint64(s.now))
-	key = binary.AppendUvarint(key, uint64(s.str(s.failure))<<3|uint64(boolWord(s.misused))<<2|uint64(boolWord(s.limited))<<1|uint64(boolWord(s.violation)))
+	key = binary.AppendUvarint(key, uint64(s.internText(s.failure, true))<<3|uint64(boolWord(s.misused))<<2|uint64(boolWord(s.limited))<<1|uint64(boolWord(s.violation)))
 	if s.failure != "" {
-		key = binary.AppendUvarint(key, uint64(s.str(s.panicType)))
+		key = binary.AppendUvarint(key, uint64(s.internText(s.panicType, true)))
 	}
 	for i := range s.actors {
 		key = binary.AppendUvarint(key, uint64(s.actorID(&s.actors[i])))
