@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	_ "embed"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,6 +10,24 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
+
+//go:embed internal/compilertest/structcase/_checks/frame_boundary.go
+var probeFrameBoundary []byte
+
+//go:embed internal/compilertest/structcase/_checks/frame_fault.go
+var probeFrameFault []byte
+
+//go:embed internal/compilertest/structcase/_checks/shared.go
+var probeShared []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack.go
+var probeStack []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_depth.go
+var probeStackDepth []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_write.go
+var probeStackWrite []byte
 
 // Select the concrete instantiation called by the actor. Forcing a
 // helper that isn't there must fail instead of testing inline code twice.
@@ -73,8 +92,8 @@ func TestCompiledExplicitFrames(t *testing.T) {
 	})
 	t.Run("Fault", func(t *testing.T) {
 		fn := pkg(t).Func("FramedFault")
-		compareFixedFixture(t, structDir, "_checks/frame_fault.go", frameCode(t, fn, pkg(t).Func("maybeFault")), fn)
-		compareFixedFixture(t, structDir, "_checks/frame_fault.go", fixedWithModel(t, fn), fn)
+		compareFixedFixture(t, structDir, probeFrameFault, frameCode(t, fn, pkg(t).Func("maybeFault")), fn)
+		compareFixedFixture(t, structDir, probeFrameFault, fixedWithModel(t, fn), fn)
 	})
 }
 
@@ -82,7 +101,7 @@ func TestCompiledSharedReturns(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
 	fn := pkg.Func("SharedReturns")
 	code := frameCode(t, fn, pkg.Func("pick"))
-	checkFixedFixture(t, structDir, "_checks/shared.go", code)
+	checkFixedFixture(t, structDir, probeShared, code)
 	checkCompiledGraph(t, structDir, fn, code, 35, 35, 8, 8, 0)
 }
 
@@ -122,10 +141,8 @@ func TestCompiledFrameBoundary(t *testing.T) {
 	if err := writePackageMachines(pkg, meta, tmp, files, frames, setupRoots(pkg)); err != nil {
 		t.Fatal(err)
 	}
-	fixture, err := filepath.Abs(filepath.Join(structDir, "_checks/frame_boundary.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	fixture := filepath.Join(t.TempDir(), "probe.go")
+	writeTestFile(t, fixture, probeFrameBoundary)
 	files[filepath.Join(meta.Dir, "frame_boundary_test.go")] = fixture
 	bin, err := buildOverlayTest(t, b, meta, tmp, files)
 	if err != nil {
@@ -170,11 +187,11 @@ func TestCompiledRecursiveFrames(t *testing.T) {
 				}
 			}
 			if tc.name == "Recursion" {
-				checkFixedFixture(t, dir, "_checks/stack.go", code)
+				checkFixedFixture(t, dir, probeStack, code)
 			} else if tc.name == "StackWrite" {
-				checkFixedFixture(t, dir, "_checks/stack_write.go", code)
+				checkFixedFixture(t, dir, probeStackWrite, code)
 			} else if tc.name == "DeepSum" {
-				checkFixedFixture(t, dir, "_checks/stack_depth.go", code)
+				checkFixedFixture(t, dir, probeStackDepth, code)
 			}
 			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 		})
@@ -221,8 +238,8 @@ func TestCompiledFrameResults(t *testing.T) {
 	}
 	t.Run("Fault", func(t *testing.T) {
 		fn := pkg(t).Func("FramePairFault")
-		compareFixedFixture(t, structDir, "_checks/frame_fault.go", frameCode(t, fn, pkg(t).Func("pairFault")), fn)
-		compareFixedFixture(t, structDir, "_checks/frame_fault.go", fixedWithModel(t, fn), fn)
+		compareFixedFixture(t, structDir, probeFrameFault, frameCode(t, fn, pkg(t).Func("pairFault")), fn)
+		compareFixedFixture(t, structDir, probeFrameFault, fixedWithModel(t, fn), fn)
 	})
 	t.Run("ClosureResult", func(t *testing.T) {
 		fn := pkg(t).Func("Closures")

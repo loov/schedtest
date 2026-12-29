@@ -1,11 +1,20 @@
 package schedtest
 
 import (
+	_ "embed"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 )
+
+//go:embed internal/modeltest/_checks/case_channel.go
+var probeCaseChannel []byte
+
+//go:embed internal/compilertest/caseinput/_checks/input.go
+var probeInput []byte
+
+//go:embed internal/compilertest/caseinput/_checks/queue_history.go
+var probeQueueHistory []byte
 
 func TestFixedCase(t *testing.T) {
 	pkg := fixturePackage(caseDir)
@@ -19,7 +28,7 @@ func TestFixedCase(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nvar setupSSA = %s\nvar expectedSSA = expected%s\nvar casesSSA = %s\n", name, name, tc.inputs)
-			runFixedFixture(t, caseDir, filepath.Join(caseDir, "_checks/input.go"), code, pkg(t).Func(name))
+			compareFixedFixture(t, caseDir, probeInput, code, pkg(t).Func(name))
 		})
 	}
 	for _, name := range []string{"UnknownPlane", "EmptyRow", "Oversize", "PointerRow"} {
@@ -40,7 +49,7 @@ func TestFixedCaseChannel(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nvar setupSSA = %s\nvar expectedSSA = expected%s\nvar casesSSA = pipes\n", name, name)
-			runFixedFixture(t, caseDir, filepath.Join(caseDir, "_checks/input.go"), code, pkg(t).Func(name))
+			compareFixedFixture(t, caseDir, probeInput, code, pkg(t).Func(name))
 		})
 	}
 	t.Run("QueueHistory", func(t *testing.T) {
@@ -48,7 +57,7 @@ func TestFixedCaseChannel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		compareFixedFixture(t, caseDir, "_checks/queue_history.go", code, pkg(t).Func("QueueHistory"))
+		compareFixedFixture(t, caseDir, probeQueueHistory, code, pkg(t).Func("QueueHistory"))
 	})
 	t.Run("History", func(t *testing.T) {
 		fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestChannelWaitHistory"), "")
@@ -56,7 +65,7 @@ func TestFixedCaseChannel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkFixedFixture(t, modelDir, "_checks/case_channel.go", code)
+		checkFixedFixture(t, modelDir, probeCaseChannel, code)
 	})
 }
 

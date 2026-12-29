@@ -1,10 +1,38 @@
 package schedtest
 
 import (
+	_ "embed"
 	"fmt"
 	"strings"
 	"testing"
 )
+
+//go:embed internal/modeltest/_checks/cond_replay.go
+var probeCondReplay []byte
+
+//go:embed internal/compilertest/mutex/_checks/cycle.go
+var probeCycle []byte
+
+//go:embed internal/compilertest/mutex/_checks/lock_groups.go
+var probeLockGroups []byte
+
+//go:embed internal/modeltest/_checks/lock_loop.go
+var probeLockLoop []byte
+
+//go:embed internal/compilertest/mutex/_checks/mutex_plan.go
+var probeMutexPlan []byte
+
+//go:embed internal/compilertest/rwmutex/_checks/rw_replay.go
+var probeRwReplay []byte
+
+//go:embed internal/compilertest/rwmutex/_checks/rw_shared.go
+var probeRwShared []byte
+
+//go:embed internal/compilertest/trylock/_checks/try_history.go
+var probeTryHistory []byte
+
+//go:embed internal/modeltest/_checks/try_replay.go
+var probeTryReplay []byte
 
 func TestFixedMutex(t *testing.T) {
 	pkg := fixturePackage(mutexDir)
@@ -14,7 +42,7 @@ func TestFixedMutex(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		compareFixedFixture(t, mutexDir, "_checks/cycle.go", code, fn)
+		compareFixedFixture(t, mutexDir, probeCycle, code, fn)
 	})
 	for _, name := range []string{"Conditional", "Foreign", "Double", "Lookalike", "TwiceDeferred", "OtherDefer"} {
 		t.Run(name, func(t *testing.T) {
@@ -47,7 +75,7 @@ func TestFixedMutexPlan(t *testing.T) {
 				code = append(code, "\nvar _ [3]frameSSA=worldSSA{}.Actors\n"...)
 			}
 			code = fmt.Appendf(code, "\nconst resetSSA,statesSSA,stepsSSA=%t,%d,%d\n", tc.reset, tc.states, tc.steps)
-			checkFixedFixture(t, mutexDir, "_checks/mutex_plan.go", code)
+			checkFixedFixture(t, mutexDir, probeMutexPlan, code)
 		})
 	}
 }
@@ -95,7 +123,7 @@ func TestFixedConditionReplay(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, fixtureSetup(t, pkg(t).Func(tc.name), ""))
 			code = fmt.Appendf(code, "\nconst blockedSSA = %q\nvar awakeSSA = %#v\n", tc.blocked, tc.awake)
-			compareFixedFixture(t, modelDir, "_checks/cond_replay.go", code, fixtureSetup(t, pkg(t).Func(tc.name), ""))
+			compareFixedFixture(t, modelDir, probeCondReplay, code, fixtureSetup(t, pkg(t).Func(tc.name), ""))
 		})
 	}
 }
@@ -122,7 +150,7 @@ func TestFixedLockGroups(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, pkg(t).Func(tc.name))
 			code = fmt.Appendf(code, "\nconst groupsSSA=%d\n", tc.groups)
-			checkFixedFixture(t, mutexDir, "_checks/lock_groups.go", code)
+			checkFixedFixture(t, mutexDir, probeLockGroups, code)
 		})
 	}
 }
@@ -135,7 +163,7 @@ func TestFixedLockLoop(t *testing.T) {
 	})
 	t.Run("local", func(t *testing.T) {
 		fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestLoopLocal"), "")
-		compareFixedFixture(t, modelDir, "_checks/lock_loop.go", fixedWithModel(t, fn), fn)
+		compareFixedFixture(t, modelDir, probeLockLoop, fixedWithModel(t, fn), fn)
 	})
 }
 
@@ -153,7 +181,7 @@ func TestFixedLockLoopLimits(t *testing.T) {
 func TestFixedRWMutex(t *testing.T) {
 	pkg := fixturePackage(rwmutexDir)
 	t.Run("Recursive", func(t *testing.T) {
-		compareFixedFixture(t, rwmutexDir, "_checks/rw_replay.go", fixedWithModel(t, pkg(t).Func("Recursive")), pkg(t).Func("Recursive"))
+		compareFixedFixture(t, rwmutexDir, probeRwReplay, fixedWithModel(t, pkg(t).Func("Recursive")), pkg(t).Func("Recursive"))
 	})
 	for _, name := range []string{"WrongRead", "WrongWrite", "Twice", "Foreign", "Conditional", "Different", "Loop", "Symmetric", "DeferredTry", "DeferredRead", "DeferredWrite"} {
 		t.Run(name, func(t *testing.T) {
@@ -183,7 +211,7 @@ func TestCompiledSharedRWMutex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedFixture(t, rwmutexDir, "_checks/rw_shared.go", src)
+	checkFixedFixture(t, rwmutexDir, probeRwShared, src)
 }
 
 func TestCompiledLockers(t *testing.T) {
@@ -211,7 +239,7 @@ func TestFixedTryLockReplay(t *testing.T) {
 	// In "load then Unlock", TryLock can fail after the holder
 	// reads stopped but before the holder releases the lock.
 	fn := fixtureSetup(t, pkg.Func("TestLitmus"), "load then Unlock")
-	compareFixedFixture(t, modelDir, "_checks/try_replay.go", fixedWithModel(t, fn), fn)
+	compareFixedFixture(t, modelDir, probeTryReplay, fixedWithModel(t, fn), fn)
 }
 
 func TestCompiledSharedTryLock(t *testing.T) {
@@ -231,5 +259,5 @@ func TestCompiledTryLockHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedFixture(t, trylockDir, "_checks/try_history.go", code)
+	checkFixedFixture(t, trylockDir, probeTryHistory, code)
 }

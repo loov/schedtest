@@ -1,22 +1,33 @@
 package schedtest
 
 import (
+	_ "embed"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
+
+//go:embed internal/compilertest/selectcase/_checks/channel_replay.go
+var probeChannelReplay []byte
+
+//go:embed examples/selectcase/_checks/channels.go
+var probeChannels []byte
+
+//go:embed internal/modeltest/_checks/initial_panic.go
+var probeInitialPanic []byte
+
+//go:embed internal/compilertest/selectcase/_checks/panic.go
+var probePanic []byte
+
+//go:embed internal/compilertest/selectcase/_checks/stuck.go
+var probeStuck []byte
 
 // TestCompiledChannelSchedules records the scheduling semantics a compiled
 // channel operation must match. The saved plan needs its own build
 // because its constructor and state are private to the example.
 func TestCompiledChannelSchedules(t *testing.T) {
 	const dir = "examples/selectcase"
-	src, err := os.ReadFile(filepath.Join(dir, "_checks/channels.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := probeChannels
 	files := map[string]string{}
 	addExamplePlan(t, dir, files)
 	pkg := loadTestPackage(t, dir)
@@ -46,7 +57,7 @@ func TestFixedChannelLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedFixture(t, selectDir, "_checks/stuck.go", code)
+	checkFixedFixture(t, selectDir, probeStuck, code)
 }
 
 func TestFixedChannelReplay(t *testing.T) {
@@ -55,7 +66,7 @@ func TestFixedChannelReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compareFixedFixture(t, selectDir, "_checks/channel_replay.go", code, fn)
+	compareFixedFixture(t, selectDir, probeChannelReplay, code, fn)
 }
 
 func TestFixedPanic(t *testing.T) {
@@ -77,7 +88,7 @@ func TestFixedPanic(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = append(code, "\nvar setupSSA = "+name+"\n"...)
-			compareFixedFixture(t, selectDir, "_checks/panic.go", code, fn)
+			compareFixedFixture(t, selectDir, probePanic, code, fn)
 		})
 	}
 }
@@ -100,7 +111,7 @@ func TestFixedInitialChannel(t *testing.T) {
 			fn := fixtureSetup(t, m(t).Func(name), "")
 			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst firstFailsSSA=%t\n", name == "TestNativeImplicitChoice")
-			compareFixedFixture(t, modelDir, "_checks/initial_panic.go", code, fn)
+			compareFixedFixture(t, modelDir, probeInitialPanic, code, fn)
 		})
 	}
 }

@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"strings"
@@ -8,6 +9,24 @@ import (
 
 	"golang.org/x/tools/go/ssa"
 )
+
+//go:embed internal/compilertest/selectcase/_checks/close_panic.go
+var probeClosePanic []byte
+
+//go:embed internal/compilertest/structcase/_checks/defer_stack.go
+var probeDeferStack []byte
+
+//go:embed internal/compilertest/structcase/_checks/deferred_element.go
+var probeDeferredElement []byte
+
+//go:embed internal/compilertest/structcase/_checks/deferred_pair.go
+var probeDeferredPair []byte
+
+//go:embed internal/compilertest/structcase/_checks/recovery_loop.go
+var probeRecoveryLoop []byte
+
+//go:embed internal/compilertest/selectcase/_checks/repanic.go
+var probeRepanic []byte
 
 func TestCompiledDeferredReceive(t *testing.T) {
 	pkg := fixturePackage(structDir)
@@ -30,7 +49,7 @@ func TestFixedDeferredClose(t *testing.T) {
 		})
 	}
 	t.Run("DeferredPanic", func(t *testing.T) {
-		compareFixedFixture(t, selectDir, "_checks/close_panic.go", fixedWithModel(t, pkg(t).Func("DeferredPanic")), pkg(t).Func("DeferredPanic"))
+		compareFixedFixture(t, selectDir, probeClosePanic, fixedWithModel(t, pkg(t).Func("DeferredPanic")), pkg(t).Func("DeferredPanic"))
 	})
 	m := fixturePackage(modelDir)
 	t.Run("TestDeferredClose", func(t *testing.T) {
@@ -51,11 +70,12 @@ func TestFixedAtomicClose(t *testing.T) {
 func TestCompiledDeferredFrames(t *testing.T) {
 	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
-		setup, helper, fixture   string
+		setup, helper            string
+		fixture                  []byte
 		states, steps, runs, all int
 	}{
-		{"DeferredPair", "deferredPair", "_checks/deferred_pair.go", 61, 61, 16, 16},
-		{"DeferredElement", "deferredElement", "_checks/deferred_element.go", 60, 100, 42, 252},
+		{"DeferredPair", "deferredPair", probeDeferredPair, 61, 61, 16, 16},
+		{"DeferredElement", "deferredElement", probeDeferredElement, 60, 100, 42, 252},
 	} {
 		t.Run(tc.setup, func(t *testing.T) {
 			fn := pkg(t).Func(tc.setup)
@@ -68,7 +88,7 @@ func TestCompiledDeferredFrames(t *testing.T) {
 			t.Run("framed", func(t *testing.T) {
 				code := frameCode(t, fn, pkg(t).Func(tc.helper))
 				if tc.setup == "DeferredElement" {
-					checkFixedFixture(t, structDir, "_checks/defer_stack.go", code)
+					checkFixedFixture(t, structDir, probeDeferStack, code)
 				}
 				check(t, code)
 			})
@@ -185,7 +205,7 @@ func TestCompiledRecoverNested(t *testing.T) {
 
 func TestCompiledRecoveryLoop(t *testing.T) {
 	fn := loadTestPackage(t, structDir).Func("RecoveryLoop")
-	compareFixedFixture(t, structDir, "_checks/recovery_loop.go", fixedWithModel(t, fn), fn)
+	compareFixedFixture(t, structDir, probeRecoveryLoop, fixedWithModel(t, fn), fn)
 }
 
 // The result can be synthesized only if the deferred closure directly
@@ -275,7 +295,7 @@ func TestCompiledPanicReplacement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, pkg(t).Func(tc.name))
 			code = fmt.Appendf(code, "var stepsSSA = %#v\nvar storesSSA = %#v\nconst variantsSSA = %d\nfunc observedSSA(s worldSSA) int32 {return %s}\n", tc.labels, tc.stores, tc.variants, tc.observed)
-			compareFixedFixture(t, selectDir, "_checks/repanic.go", code, pkg(t).Func(tc.name))
+			compareFixedFixture(t, selectDir, probeRepanic, code, pkg(t).Func(tc.name))
 		})
 	}
 }

@@ -1,12 +1,64 @@
 package schedtest
 
 import (
+	_ "embed"
 	"fmt"
 	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
 )
+
+//go:embed internal/compilertest/structcase/_checks/deep_tree.go
+var probeDeepTree []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_callers.go
+var probeStackCallers []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_choice.go
+var probeStackChoice []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_consumed.go
+var probeStackConsumed []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_fixed.go
+var probeStackFixed []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_mixed.go
+var probeStackMixed []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_pointer_callers.go
+var probeStackPointerCallers []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_private.go
+var probeStackPrivate []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_private_callers.go
+var probeStackPrivateCallers []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_publish.go
+var probeStackPublish []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_result.go
+var probeStackResult []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_roots.go
+var probeStackRoots []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_tree.go
+var probeStackTree []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_tree_choice.go
+var probeStackTreeChoice []byte
+
+//go:embed internal/compilertest/structcase/_checks/stack_tuple.go
+var probeStackTuple []byte
+
+//go:embed internal/compilertest/structcase/_checks/tree_private.go
+var probeTreePrivate []byte
+
+//go:embed internal/compilertest/structcase/_checks/tree_roots.go
+var probeTreeRoots []byte
 
 func TestCompiledStackRoots(t *testing.T) {
 	pkg := fixturePackage(structDir)
@@ -27,7 +79,7 @@ func TestCompiledStackRoots(t *testing.T) {
 			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			switch tc.name {
 			case "StackFixedRoots":
-				checkFixedFixture(t, structDir, "_checks/stack_fixed.go", code)
+				checkFixedFixture(t, structDir, probeStackFixed, code)
 				return
 			case "StackRoots":
 				code = append(code, `
@@ -46,7 +98,7 @@ func wantRootSSA(r *rootsSSA, i int, p, q addrSSA) {
 			default:
 				return
 			}
-			checkFixedFixture(t, structDir, "_checks/stack_roots.go", code)
+			checkFixedFixture(t, structDir, probeStackRoots, code)
 		})
 	}
 }
@@ -70,15 +122,15 @@ func TestCompiledStackCallers(t *testing.T) {
 			code := frameCode(t, fn, pkg(t).Func(tc.helper))
 			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			if tc.name == "StackPointerCallers" {
-				checkFixedFixture(t, structDir, "_checks/stack_pointer_callers.go", code)
+				checkFixedFixture(t, structDir, probeStackPointerCallers, code)
 				return
 			}
 			if tc.name == "StackPrivateCallers" {
-				checkFixedFixture(t, structDir, "_checks/stack_private_callers.go", code)
+				checkFixedFixture(t, structDir, probeStackPrivateCallers, code)
 				return
 			}
 			code = fmt.Appendf(code, "const firstSSA, secondSSA = %d, %d\n", tc.first, tc.second)
-			checkFixedFixture(t, structDir, "_checks/stack_callers.go", code)
+			checkFixedFixture(t, structDir, probeStackCallers, code)
 		})
 	}
 }
@@ -89,7 +141,7 @@ func TestCompiledStackChoice(t *testing.T) {
 	checkFixedGraph(t, structDir, fn, 16, 18, 3, 3)
 	code := frameCode(t, fn, pkg.Func("sumDepth"))
 	checkCompiledGraph(t, structDir, fn, code, 16, 18, 3, 3, 0)
-	checkFixedFixture(t, structDir, "_checks/stack_choice.go", code)
+	checkFixedFixture(t, structDir, probeStackChoice, code)
 }
 
 func TestCompiledConsumedChoice(t *testing.T) {
@@ -98,17 +150,18 @@ func TestCompiledConsumedChoice(t *testing.T) {
 	checkFixedGraph(t, structDir, fn, 17, 17, 3, 3)
 	code := frameCode(t, fn, pkg.Func("sumDepth"))
 	checkCompiledGraph(t, structDir, fn, code, 17, 17, 3, 3, 0)
-	checkFixedFixture(t, structDir, "_checks/stack_consumed.go", code)
+	checkFixedFixture(t, structDir, probeStackConsumed, code)
 }
 
 func TestCompiledPrivateStack(t *testing.T) {
 	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
-		name, fixture            string
+		name                     string
+		fixture                  []byte
 		states, steps, runs, all int
 	}{
-		{"StackPrivate", "_checks/stack_private.go", 8, 10, 3, 3},
-		{"StackMixed", "_checks/stack_mixed.go", 40, 64, 26, 70},
+		{"StackPrivate", probeStackPrivate, 8, 10, 3, 3},
+		{"StackMixed", probeStackMixed, 40, 64, 26, 70},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg(t).Func(tc.name)
@@ -126,20 +179,21 @@ func TestCompiledStackResult(t *testing.T) {
 	checkFixedGraph(t, structDir, fn, 60, 100, 42, 252)
 	code := frameCode(t, fn, pkg.Func("resultDepth"))
 	checkCompiledGraph(t, structDir, fn, code, 60, 100, 42, 252, 0)
-	checkFixedFixture(t, structDir, "_checks/stack_result.go", code)
+	checkFixedFixture(t, structDir, probeStackResult, code)
 }
 
 func TestCompiledStackTree(t *testing.T) {
 	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
-		name, helper, fixture    string
+		name, helper             string
+		fixture                  []byte
 		states, steps, runs, all int
 	}{
-		{"Trees", "twiceRec", "_checks/stack_tree.go", 5, 5, 1, 1},
-		{"DeepTree", "twiceRec", "_checks/deep_tree.go", 66, 66, 1, 1},
-		{"StackTreeChoice", "foldTree", "_checks/stack_tree_choice.go", 47, 68, 25, 27},
-		{"StackTreeRoots", "treeEnds", "_checks/tree_roots.go", 84, 144, 62, 924},
-		{"StackTreePrivate", "consumeTree", "_checks/tree_private.go", 3, 3, 1, 1},
+		{"Trees", "twiceRec", probeStackTree, 5, 5, 1, 1},
+		{"DeepTree", "twiceRec", probeDeepTree, 66, 66, 1, 1},
+		{"StackTreeChoice", "foldTree", probeStackTreeChoice, 47, 68, 25, 27},
+		{"StackTreeRoots", "treeEnds", probeTreeRoots, 84, 144, 62, 924},
+		{"StackTreePrivate", "consumeTree", probeTreePrivate, 3, 3, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg(t).Func(tc.name)
@@ -209,7 +263,7 @@ func TestCompiledStackTuple(t *testing.T) {
 			checkFixedGraph(t, structDir, fn, tc.states, tc.steps, tc.runs, tc.all)
 			code := frameCode(t, fn, pkg(t).Func("tupleDepth"))
 			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
-			checkFixedFixture(t, structDir, "_checks/stack_tuple.go", code)
+			checkFixedFixture(t, structDir, probeStackTuple, code)
 		})
 	}
 }
@@ -220,5 +274,5 @@ func TestCompiledPublishDepth(t *testing.T) {
 	checkFixedGraph(t, structDir, fn, 8, 10, 4, 4)
 	code := frameCode(t, fn, pkg.Func("pickDepth"))
 	checkCompiledGraph(t, structDir, fn, code, 8, 10, 4, 4, 0)
-	checkFixedFixture(t, structDir, "_checks/stack_publish.go", code)
+	checkFixedFixture(t, structDir, probeStackPublish, code)
 }

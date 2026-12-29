@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"go/format"
@@ -13,6 +14,18 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
+
+//go:embed internal/compilertest/fixed/_checks/distinguished.go
+var probeDistinguished []byte
+
+//go:embed examples/indexed/_checks/indexed.go
+var probeIndexed []byte
+
+//go:embed internal/compilertest/fixed/_checks/page_hits.go
+var probePageHits []byte
+
+//go:embed examples/race/_checks/restore.go
+var probeRestore []byte
 
 func loadTestPackage(t testing.TB, dir string) *ssa.Package {
 	t.Helper()
@@ -119,8 +132,8 @@ func TestFixed(t *testing.T) {
 	if _, err := compileFixedSetup(pkg.Func("Unsupported")); err == nil || !strings.Contains(err.Error(), "program.go:") {
 		t.Fatalf("missing diagnostic: %v", err)
 	}
-	checkFixedFixture(t, fixedDir, "_checks/page_hits.go", code)
-	checkFixedFixture(t, fixedDir, "_checks/distinguished.go", fixedWithModel(t, pkg.Func("Distinguished")))
+	checkFixedFixture(t, fixedDir, probePageHits, code)
+	checkFixedFixture(t, fixedDir, probeDistinguished, fixedWithModel(t, pkg.Func("Distinguished")))
 }
 
 func TestFixedIndexed(t *testing.T) {
@@ -130,7 +143,7 @@ func TestFixedIndexed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedFixture(t, dir, "_checks/indexed.go", code)
+	checkFixedFixture(t, dir, probeIndexed, code)
 }
 
 func fixedWithModel(t *testing.T, fn *ssa.Function) []byte {
@@ -183,31 +196,24 @@ func checkCompiledGraph(t *testing.T, dir string, fn *ssa.Function, code []byte,
 	runMachineChecks(t, dir, fn, code, machineChecks{graph: graphCheck(states, steps, runs, all, extra)})
 }
 
-func compareFixedFixture(t *testing.T, dir, fixture string, code []byte, fn *ssa.Function) {
+func compareFixedFixture(t *testing.T, dir string, fixture, code []byte, fn *ssa.Function) {
 	t.Helper()
 	if fn == nil {
-		t.Fatalf("%s %s: missing managed setup", dir, fixture)
+		t.Fatalf("%s: missing managed setup", dir)
 	}
-	runFixedFixture(t, dir, filepath.Join(dir, fixture), code, fn)
+	runFixedFixture(t, dir, fixture, code, fn)
 }
 
-func checkFixedFixture(t *testing.T, dir, fixture string, code []byte) {
+func checkFixedFixture(t *testing.T, dir string, fixture, code []byte) {
 	t.Helper()
-	runFixedFixture(t, dir, filepath.Join(dir, fixture), code, nil)
+	runFixedFixture(t, dir, fixture, code, nil)
 }
 
 // Compare fixed searches against independently stored managed frames.
-func runFixedFixture(t *testing.T, dir, path string, code []byte, ref *ssa.Function) {
+func runFixedFixture(t *testing.T, dir string, probe, code []byte, ref *ssa.Function) {
 	t.Helper()
-	tests, err := filepath.Abs(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dest, err := filepath.Abs(dir + "/check_ssa_test.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	over := map[string]string{dest: tests}
+	over := map[string]string{}
+	addFixtureSource(t, dir, over, "check", probe)
 	if ref != nil {
 		addManagedReference(t, dir, over, ref)
 	}
@@ -217,9 +223,9 @@ func runFixedFixture(t *testing.T, dir, path string, code []byte, ref *ssa.Funct
 		checks += `"compare":checkCompare,`
 	}
 	bin := buildFixture(t, t.TempDir(), dir, code, over, checks)
-	requireFixture(t, dir, bin, path, "compiled")
+	requireFixture(t, dir, bin, t.Name(), "compiled")
 	if ref != nil {
-		requireFixture(t, dir, bin, path, "compare")
+		requireFixture(t, dir, bin, t.Name(), "compare")
 	}
 }
 
@@ -230,7 +236,7 @@ func TestFixedRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedFixture(t, dir, "_checks/restore.go", src)
+	checkFixedFixture(t, dir, probeRestore, src)
 }
 
 // addManagedReference emits only managed code so a fixed machine cannot end up

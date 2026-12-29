@@ -2,11 +2,24 @@ package schedtest
 
 import (
 	"bytes"
+	_ "embed"
 	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
 )
+
+//go:embed internal/modeltest/_checks/global_replay.go
+var probeGlobalReplay []byte
+
+//go:embed internal/modeltest/_checks/litmus_replay.go
+var probeLitmusReplay []byte
+
+//go:embed internal/modeltest/_checks/setup_replay.go
+var probeSetupReplay []byte
+
+//go:embed internal/compilertest/structcase/_checks/silent_root.go
+var probeSilentRoot []byte
 
 func TestFixedSetup(t *testing.T) {
 	const dir = "internal/compilertest/setupcase"
@@ -56,7 +69,7 @@ func TestFixedSetup(t *testing.T) {
 
 func TestFixedSetupReplay(t *testing.T) {
 	fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestLoopFieldChanges"), "")
-	compareFixedFixture(t, modelDir, "_checks/setup_replay.go", fixedWithModel(t, fn), fn)
+	compareFixedFixture(t, modelDir, probeSetupReplay, fixedWithModel(t, fn), fn)
 }
 
 func TestFixedSetupCallback(t *testing.T) {
@@ -77,7 +90,7 @@ func TestFixedSetupCaptureModel(t *testing.T) {
 	for name, row := range map[string]string{"Load": "load then close", "CAS": "failed CAS then close"} {
 		t.Run(name, func(t *testing.T) {
 			fn := fixtureSetup(t, pkg(t).Func("TestLitmus"), row)
-			compareFixedFixture(t, modelDir, "_checks/litmus_replay.go", fixedWithModel(t, fn), fn)
+			compareFixedFixture(t, modelDir, probeLitmusReplay, fixedWithModel(t, fn), fn)
 		})
 	}
 }
@@ -142,7 +155,7 @@ func TestFixedGlobal(t *testing.T) {
 	}
 	t.Run("TestNativeGlobal", func(t *testing.T) {
 		fn := pkg.Func("countNativeAttempts")
-		compareFixedFixture(t, modelDir, "_checks/global_replay.go", fixedWithModel(t, fn), fn)
+		compareFixedFixture(t, modelDir, probeGlobalReplay, fixedWithModel(t, fn), fn)
 	})
 	// A test can change the initial value through a helper or an
 	// importing package's initializer. Neither is reproducible.
@@ -255,7 +268,7 @@ func TestCompiledSilentRoot(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
 	fn := pkg.Func("SilentRoot")
 	code := frameCode(t, fn, pkg.Func("silentRoot"))
-	checkFixedFixture(t, structDir, "_checks/silent_root.go", code)
+	checkFixedFixture(t, structDir, probeSilentRoot, code)
 	checkCompiledGraph(t, structDir, fn, code, 6, 7, 3, 3, 0)
 	checkFixedGraph(t, structDir, fn, 6, 7, 3, 3)
 }

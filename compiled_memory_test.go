@@ -1,12 +1,16 @@
 package schedtest
 
 import (
+	_ "embed"
 	"fmt"
 	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
 )
+
+//go:embed internal/modeltest/_checks/memory.go
+var probeMemory []byte
 
 func TestCompiledSharedMemory(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
@@ -19,7 +23,7 @@ func TestCompiledSharedMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compareFixedFixture(t, modelDir, "_checks/memory.go", appendModelFactory(fn, src), fn)
+	compareFixedFixture(t, modelDir, probeMemory, appendModelFactory(fn, src), fn)
 }
 
 // An address can reach a helper through a parameter or an alias.

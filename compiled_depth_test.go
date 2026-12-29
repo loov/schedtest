@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	_ "embed"
 	"fmt"
 	"go/types"
 	"slices"
@@ -11,12 +12,21 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+//go:embed internal/compilertest/structcase/_checks/depth_access.go
+var probeDepthAccess []byte
+
+//go:embed internal/compilertest/structcase/_checks/pointer_depth.go
+var probePointerDepth []byte
+
+//go:embed internal/compilertest/structcase/_checks/pointer_depth_results.go
+var probePointerDepthResults []byte
+
 func TestCompiledDepthAccess(t *testing.T) {
 	pkg := fixturePackage(structDir)
 	t.Run("SilentTree", func(t *testing.T) {
 		fn := pkg(t).Func("SilentTree")
 		code := frameCode(t, fn, pkg(t).Func("silentChild"))
-		checkFixedFixture(t, structDir, "_checks/depth_access.go", code)
+		checkFixedFixture(t, structDir, probeDepthAccess, code)
 		checkCompiledGraph(t, structDir, fn, code, 10, 13, 5, 5, 0)
 	})
 	t.Run("ChannelTree", func(t *testing.T) {
@@ -245,7 +255,7 @@ func TestCompiledPointerDepth(t *testing.T) {
 		{"framed", frameCode(t, fn, pkg.Func("rotateDepth")), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedFixture(t, structDir, "_checks/pointer_depth.go", fmt.Appendf(tc.code, "\nconst sharedSSA = %t\n", tc.shared))
+			checkFixedFixture(t, structDir, probePointerDepth, fmt.Appendf(tc.code, "\nconst sharedSSA = %t\n", tc.shared))
 			checkCompiledGraph(t, structDir, fn, tc.code, 112, 116, 15, 15, 0)
 		})
 	}
@@ -255,7 +265,7 @@ func TestCompiledPointerResults(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
 	fn := pkg.Func("PointerResults")
 	code := frameCode(t, fn, pkg.Func("crossDepth"))
-	checkFixedFixture(t, structDir, "_checks/pointer_depth_results.go", code)
+	checkFixedFixture(t, structDir, probePointerDepthResults, code)
 	checkCompiledGraph(t, structDir, fn, code, 32, 38, 10, 10, 0)
 	checkFixedGraph(t, structDir, fn, 32, 38, 10, 10)
 }

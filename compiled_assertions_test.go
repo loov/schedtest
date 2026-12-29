@@ -1,10 +1,20 @@
 package schedtest
 
 import (
+	_ "embed"
 	"fmt"
 	"strings"
 	"testing"
 )
+
+//go:embed internal/compilertest/fixed/_checks/assert.go
+var probeAssert []byte
+
+//go:embed internal/compilertest/fixed/_checks/assert_helper.go
+var probeAssertHelper []byte
+
+//go:embed internal/compilertest/fixed/_checks/format.go
+var probeFormat []byte
 
 func TestFixedDelivery(t *testing.T) {
 	const dir = "examples/channel"
@@ -26,7 +36,7 @@ func TestFixedAssertion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compareFixedFixture(t, fixedDir, "_checks/assert.go", code, fn)
+	compareFixedFixture(t, fixedDir, probeAssert, code, fn)
 }
 
 func TestFixedHelperAssertions(t *testing.T) {
@@ -40,7 +50,7 @@ func TestFixedHelperAssertions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, pkg(t).Func(tc.name))
 			code = fmt.Appendf(code, "const messageSSA = %q\n", tc.message)
-			compareFixedFixture(t, fixedDir, "_checks/assert_helper.go", code, pkg(t).Func(tc.name))
+			compareFixedFixture(t, fixedDir, probeAssertHelper, code, pkg(t).Func(tc.name))
 		})
 	}
 }
@@ -71,7 +81,7 @@ func TestFixedFormat(t *testing.T) {
 		})
 	}
 	t.Run("Pause", func(t *testing.T) {
-		compareFixedFixture(t, fixedDir, "_checks/format.go", fixedWithModel(t, pkg(t).Func("FormatPause")), pkg(t).Func("FormatPause"))
+		compareFixedFixture(t, fixedDir, probeFormat, fixedWithModel(t, pkg(t).Func("FormatPause")), pkg(t).Func("FormatPause"))
 	})
 	modelPkg := fixturePackage(modelDir)
 	for name, row := range map[string]string{"Errno": "fmt formats an errno with its verb", "WrongVerb": "fmt names a named type in a verb error", "Extra": "fmt names a named type without a verb"} {

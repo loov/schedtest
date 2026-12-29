@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"bytes"
+	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,9 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
+
+//go:embed internal/compilertest/structcase/_checks/frame_bench.go
+var probeFrameBench []byte
 
 // TestCompiledFrameBenchmarks retains matched binaries for benchstat and
 // profiling. Set SCHEDTEST_STUDY_BUILD to stop after the graph checks.
@@ -31,10 +35,8 @@ func TestCompiledFrameBenchmarks(t *testing.T) {
 	t.Log("results in", out)
 	const bench = "-test.bench=^BenchmarkFrame(Search)?$"
 	pkg := fixturePackage(structDir)
-	fixture, err := filepath.Abs(filepath.Join(structDir, "_checks/frame_bench.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	fixture := filepath.Join(t.TempDir(), "probe.go")
+	writeTestFile(t, fixture, probeFrameBench)
 	dest, err := filepath.Abs(structDir + "/frame_bench_ssa_test.go")
 	if err != nil {
 		t.Fatal(err)

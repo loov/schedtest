@@ -4,6 +4,7 @@ import (
 	"debug/buildinfo"
 	"fmt"
 	"go/ast"
+	gobuild "go/build"
 	"go/parser"
 	"go/token"
 	"os"
@@ -237,7 +238,8 @@ func requireFixture(t *testing.T, dir, bin, setup, id string, leaves ...string) 
 }
 
 func TestFixtureDispatch(t *testing.T) {
-	bin := buildFixture(t, t.TempDir(), fixedDir, []byte("package fixed\ntype flag int\ntype fixturetest int\ntype testing int\n"), map[string]string{}, `
+	const dir = "internal/ssac/testdata/dispatch"
+	bin := buildFixture(t, t.TempDir(), dir, []byte("package dispatch\n"), map[string]string{}, `
  "inline.1": func(t *testingSSA.T){},
  "removed":func(t *testingSSA.T){t.Run("compiled",func(t *testingSSA.T){})},
  "inlineX1": func(t *testingSSA.T){t.Fatal("wrong sibling")},
@@ -262,14 +264,14 @@ func TestFixtureDispatch(t *testing.T) {
 	if instrumented != gosource.Instrumented() || cross != (crossCheck() != nil) {
 		t.Fatalf("fixture build differs from parent: %v", info.Settings)
 	}
-	if got, log := fixtureResult(t, fixedDir, bin, "removed", "compiled", "compare"); got != "missing" {
+	if got, log := fixtureResult(t, dir, bin, "removed", "compiled", "compare"); got != "missing" {
 		t.Fatalf("removed comparison: %s %s", got, log)
 	}
 	for _, tc := range []struct{ id, want string }{
 		{"inline.1", "pass"}, {"inlineX1", "mismatch"}, {"frame", "skip"}, {"partial", "skip"}, {"compare", "mismatch"}, {"inline.*", "mismatch"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
-			if got, log := fixtureResult(t, fixedDir, bin, tc.id); got != tc.want {
+			if got, log := fixtureResult(t, dir, bin, tc.id); got != tc.want {
 				t.Fatalf("got %s, want %s\n%s", got, tc.want, log)
 			}
 		})
@@ -415,56 +417,22 @@ func TestFixtureAbsentHelper(t *testing.T) {
 	}
 }
 
-// Files in _checks require a generated machine, so go test ./... never
-// compiles them by itself. Each file has a unique ID, its relative path
-// in the fixture. The driver tables contain those IDs as Go literals.
-func TestFixtureInventory(t *testing.T) {
-	t.Helper()
-	referenced := map[string]bool{}
-	drivers, err := filepath.Glob("compiled_*_test.go")
+// A missing embed fails at build time. Check the reverse direction too
+// so a new standalone probe cannot be left out of the test binary.
+func TestStandaloneProbes(t *testing.T) {
+	pkg, err := gobuild.ImportDir(".", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fset := token.NewFileSet()
-	for _, path := range drivers {
-		file, err := parser.ParseFile(fset, path, nil, 0)
+	for _, root := range []string{"examples/*", modelDir, "internal/compilertest/*"} {
+		files, err := filepath.Glob(filepath.Join(root, "_checks", "*.go"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			lit, ok := n.(*ast.BasicLit)
-			if ok && lit.Kind == token.STRING {
-				id, err := strconv.Unquote(lit.Value)
-				if err == nil && strings.HasPrefix(id, "_checks/") && strings.HasSuffix(id, ".go") {
-					referenced[id] = true
-				}
+		for _, file := range files {
+			if !slices.Contains(pkg.TestEmbedPatterns, filepath.ToSlash(file)) {
+				t.Errorf("%s has no test driver", file)
 			}
-			return true
-		})
-	}
-	found := map[string]string{}
-	for _, pattern := range []string{"examples/*", modelDir, "internal/compilertest/*"} {
-		files, err := filepath.Glob(filepath.Join(pattern, "_checks", "*.go"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, path := range files {
-			id := "_checks/" + filepath.Base(path)
-			if prev := found[id]; prev != "" {
-				t.Errorf("%s and %s share a fixture ID", path, prev)
-			}
-			found[id] = path
-			if !referenced[id] {
-				t.Errorf("%s has no driver", path)
-			}
-			if _, err := parser.ParseFile(fset, path, nil, 0); err != nil {
-				t.Error(err)
-			}
-		}
-	}
-	for id := range referenced {
-		if found[id] == "" {
-			t.Errorf("missing fixture %s", id)
 		}
 	}
 }

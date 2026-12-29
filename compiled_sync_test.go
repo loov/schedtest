@@ -1,10 +1,20 @@
 package schedtest
 
 import (
+	_ "embed"
 	"fmt"
 	"strings"
 	"testing"
 )
+
+//go:embed internal/modeltest/_checks/atomic_projection.go
+var probeAtomicProjection []byte
+
+//go:embed internal/modeltest/_checks/publication.go
+var probePublication []byte
+
+//go:embed internal/modeltest/_checks/wait_counts.go
+var probeWaitCounts []byte
 
 func TestFixedAtomicModel(t *testing.T) {
 	pkg := fixturePackage(modelDir)
@@ -20,7 +30,7 @@ func TestFixedAtomicModel(t *testing.T) {
 	t.Run("Projection", func(t *testing.T) {
 		fn := fixtureSetup(t, pkg(t).Func("TestNativeProjection"), "")
 		code := fixedWithModel(t, fn)
-		compareFixedFixture(t, modelDir, "_checks/atomic_projection.go", code, fn)
+		compareFixedFixture(t, modelDir, probeAtomicProjection, code, fn)
 	})
 }
 
@@ -44,7 +54,7 @@ func TestFixedMutation(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nvar mutationSSA = %s\nconst deadlockSSA = %t\n", name, tc.deadlock)
-			compareFixedFixture(t, modelDir, "_checks/publication.go", code, fn)
+			compareFixedFixture(t, modelDir, probePublication, code, fn)
 		})
 	}
 }
@@ -84,7 +94,7 @@ func TestFixedWaitGroupModel(t *testing.T) {
 			fn := fixtureSetup(t, pkg(t).Func(tc.test), tc.row)
 			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst remainingSSA = %d\n", tc.remaining)
-			compareFixedFixture(t, modelDir, "_checks/wait_counts.go", code, fn)
+			compareFixedFixture(t, modelDir, probeWaitCounts, code, fn)
 		})
 	}
 }

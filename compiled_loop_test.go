@@ -1,12 +1,31 @@
 package schedtest
 
 import (
+	_ "embed"
 	"fmt"
 	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
 )
+
+//go:embed internal/compilertest/structcase/_checks/chosen_exit.go
+var probeChosenExit []byte
+
+//go:embed internal/modeltest/_checks/eventually.go
+var probeEventually []byte
+
+//go:embed internal/compilertest/loops/_checks/loop_budget.go
+var probeLoopBudget []byte
+
+//go:embed internal/compilertest/structcase/_checks/mixed_exit.go
+var probeMixedExit []byte
+
+//go:embed internal/modeltest/_checks/progress.go
+var probeProgress []byte
+
+//go:embed internal/modeltest/_checks/read_only.go
+var probeReadOnly []byte
 
 func TestFixedLoop(t *testing.T) {
 	pkg := loadTestPackage(t, loopDir)
@@ -60,7 +79,7 @@ func TestFixedLoopBudget(t *testing.T) {
 	pkg := fixturePackage(loopDir)
 	for _, name := range []string{"spin", "limitEdge"} {
 		t.Run(name, func(t *testing.T) {
-			compareFixedFixture(t, loopDir, "_checks/loop_budget.go", fixedWithModel(t, pkg(t).Func(name)), pkg(t).Func(name))
+			compareFixedFixture(t, loopDir, probeLoopBudget, fixedWithModel(t, pkg(t).Func(name)), pkg(t).Func(name))
 		})
 	}
 	t.Run("captured", func(t *testing.T) {
@@ -117,7 +136,7 @@ func TestFixedProgress(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nconst misuseSSA = %q\n", tc.misuse)
-			checkFixedFixture(t, modelDir, "_checks/read_only.go", code)
+			checkFixedFixture(t, modelDir, probeReadOnly, code)
 		})
 	}
 	for _, tc := range []struct {
@@ -132,7 +151,7 @@ func TestFixedProgress(t *testing.T) {
 			fn := fixtureSetup(t, tests(t).Func(tc.name), "")
 			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst stutterSSA = %t\n", tc.stutter)
-			compareFixedFixture(t, modelDir, "_checks/progress.go", code, fn)
+			compareFixedFixture(t, modelDir, probeProgress, code, fn)
 		})
 	}
 	t.Run("Case", func(t *testing.T) {
@@ -140,18 +159,19 @@ func TestFixedProgress(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkFixedFixture(t, modelDir, "_checks/eventually.go", code)
+		checkFixedFixture(t, modelDir, probeEventually, code)
 	})
 }
 
 func TestCompiledExitCases(t *testing.T) {
 	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
-		setup, helper, fixture   string
+		setup, helper            string
+		fixture                  []byte
 		states, steps, runs, all int
 	}{
-		{"MixedExitDepths", "mixedExit", "_checks/mixed_exit.go", 38, 63, 29, 56},
-		{"ChosenExit", "chooseExit", "_checks/chosen_exit.go", 24, 34, 16, 26},
+		{"MixedExitDepths", "mixedExit", probeMixedExit, 38, 63, 29, 56},
+		{"ChosenExit", "chooseExit", probeChosenExit, 24, 34, 16, 26},
 	} {
 		t.Run(tc.setup, func(t *testing.T) {
 			fn := pkg(t).Func(tc.setup)

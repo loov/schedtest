@@ -1,9 +1,13 @@
 package schedtest
 
 import (
+	_ "embed"
 	"strings"
 	"testing"
 )
+
+//go:embed internal/modeltest/_checks/receiver_push.go
+var probeReceiverPush []byte
 
 func TestFixedCalls(t *testing.T) {
 	pkg := fixturePackage(structDir)
@@ -155,7 +159,7 @@ func TestFixedUnusedReceiver(t *testing.T) {
 	for _, row := range []string{"printedCount", "loggedCount", "helpedCount", "readCount", "comparedCount", "assertedCount"} {
 		t.Run("TestGlobalPrinted/"+row, func(t *testing.T) {
 			fn := fixtureSetup(t, modelPkg(t).Func("TestGlobalPrinted"), row)
-			compareFixedFixture(t, modelDir, "_checks/receiver_push.go", fixedWithModel(t, fn), fn)
+			compareFixedFixture(t, modelDir, probeReceiverPush, fixedWithModel(t, fn), fn)
 		})
 	}
 }

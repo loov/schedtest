@@ -1,12 +1,19 @@
 package schedtest
 
 import (
+	_ "embed"
 	"fmt"
 	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
 )
+
+//go:embed internal/modeltest/_checks/alias_panic.go
+var probeAliasPanic []byte
+
+//go:embed internal/modeltest/_checks/panic_cases.go
+var probePanicCases []byte
 
 func TestCompiledExpectPanic(t *testing.T) {
 	pkg := fixturePackage(selectDir)
@@ -75,7 +82,7 @@ func TestFixedPanicCases(t *testing.T) {
 	pkg := fixturePackage(modelDir)
 	t.Run("TestNativeAliasPanic", func(t *testing.T) {
 		fn := fixtureSetup(t, pkg(t).Func("TestNativeAliasPanic"), "")
-		compareFixedFixture(t, modelDir, "_checks/alias_panic.go", fixedWithModel(t, fn), fn)
+		compareFixedFixture(t, modelDir, probeAliasPanic, fixedWithModel(t, fn), fn)
 	})
 	for _, tc := range []struct{ name, cases string }{
 		{"TestNativeCasePanic", "[]bool{false,true}"},
@@ -90,7 +97,7 @@ func TestFixedPanicCases(t *testing.T) {
 			}
 			pos := offsetOf(fn)
 			code = fmt.Appendf(code, "\nconst sourceSSA,offsetSSA=%q,%d\nvar casesSSA=%s\n", pos.file, pos.offset, tc.cases)
-			compareFixedFixture(t, modelDir, "_checks/panic_cases.go", code, fn)
+			compareFixedFixture(t, modelDir, probePanicCases, code, fn)
 		})
 	}
 }
