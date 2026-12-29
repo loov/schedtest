@@ -62,6 +62,7 @@ type analysis struct {
 	invariant      *ssa.Function
 	timed          bool
 	dispatchTimers bool // Stop or Reset can observe a pending AfterFunc callback
+	spawns         bool
 	children       int
 	controls       []*ssa.Call // direct calls that reject or yield, before replacement
 	yields         map[*ssa.Function]bool
@@ -99,12 +100,42 @@ func (used configUses) bind(key string, pkg *types.Package) string {
 	return ""
 }
 
-// analyze follows function operands as well as direct calls to find actors,
-// invariants, timer callbacks and bound methods.
-func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
+func (cfg ModelConfig) validateLimits() error {
 	if cfg.Goroutines < 0 || cfg.Goroutines > 1024 {
-		return analysis{}, fmt.Errorf("model: Goroutines must be between 0 and 1024, got %d", cfg.Goroutines)
+		return fmt.Errorf("model: Goroutines must be between 0 and 1024, got %d", cfg.Goroutines)
 	}
+	if cfg.MaxCallDepth < 0 || cfg.MaxInstructions < 0 || cfg.MaxHeapWords < 0 || cfg.MaxHeapWords > 1<<27 {
+		return fmt.Errorf("model: limits must be nonnegative and MaxHeapWords cannot exceed %d", 1<<27)
+	}
+	return nil
+}
+
+// Runtime policy belongs to one machine, including when its graph was
+// first bound by a different invocation with a different budget.
+func (a *analysis) configure(cfg ModelConfig) {
+	a.depthLimit = cmp.Or(cfg.MaxCallDepth, maxCallDepth)
+	a.stepLimit = cmp.Or(cfg.MaxInstructions, instructionLimit)
+	a.heapLimit = cmp.Or(cfg.MaxHeapWords, int64(maxWords))
+	a.reusePools = cfg.ReusePools
+	if a.spawns {
+		a.children = cmp.Or(cfg.Goroutines, 8)
+	}
+}
+
+func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
+	if err := cfg.validateLimits(); err != nil {
+		return analysis{}, err
+	}
+	a, err := analyzeSource(root, cfg)
+	if err == nil {
+		a.configure(cfg)
+	}
+	return a, err
+}
+
+// analyzeSource follows function operands as well as direct calls to
+// find actors, invariants, timer callbacks and bound methods.
+func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	// Direct and interface calls share the set of used keys. A replacement
 	// reached only by interface dispatch cannot satisfy another directive.
 	for key := range cfg.Replace {
@@ -113,12 +144,6 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		}
 	}
 	a := analysis{sharedMemory: cfg.SharedMemory, guarded: cfg.SharedMemory, uncached: len(cfg.Overlay) != 0 || cfg.SharedMemory, box: map[*ssa.MakeInterface]int64{}, replacements: map[*ssa.Function]*ssa.Function{}}
-	if cfg.MaxCallDepth < 0 || cfg.MaxInstructions < 0 || cfg.MaxHeapWords < 0 || cfg.MaxHeapWords > 1<<27 {
-		return analysis{}, fmt.Errorf("model: limits must be nonnegative and MaxHeapWords cannot exceed %d", 1<<27)
-	}
-	a.depthLimit = cmp.Or(cfg.MaxCallDepth, maxCallDepth)
-	a.stepLimit = cmp.Or(cfg.MaxInstructions, instructionLimit)
-	a.heapLimit = cmp.Or(cfg.MaxHeapWords, int64(maxWords))
 	a.root = root.Pkg.Pkg
 	var fresh map[*ssa.Global]bool
 	if cfg.FreshGlobals {
@@ -127,7 +152,6 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		fresh = make(map[*ssa.Global]bool)
 	}
 	a.pools = map[*ssa.Global]*ssa.Function{}
-	a.reusePools = cfg.ReusePools
 	a.reject = map[*ssa.Function]string{}
 	a.yields = map[*ssa.Function]bool{}
 	seen := map[*ssa.Function]bool{}
@@ -226,7 +250,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					}
 					if spawn || name == "sync.WaitGroup.Go" || name == "context.AfterFunc" {
 						a.guarded = true
-						a.children = cmp.Or(cfg.Goroutines, 8)
+						a.spawns = true
 					}
 				}
 				if _, ok := ins.(*ssa.Range); ok {

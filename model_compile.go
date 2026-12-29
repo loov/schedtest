@@ -12,9 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 
-	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -23,15 +21,6 @@ type modeCheck func(cfg ModelConfig, scenario, input any, linear bool, prepare f
 var errMissingBoundary = fmt.Errorf("schedtest: use Run or RunBenchmark around the model call")
 
 type terminalCheck func(Machine[ModelState], bool) func(ModelState) error
-
-// A source variant can move the declaration or its containing function.
-// The builder has already matched it against the host. Use its physical
-// position in the selected file, even when a line directive is present.
-type compiledRoot struct {
-	code     *compiledBlocks
-	offset   int
-	physical sourceFile
-}
 
 func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoot, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine Machine[ModelState], err error) {
 	if compiled == nil || compiled.code == nil || *compiled.code == nil {
@@ -52,54 +41,22 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 	if cfg.Mode > ModelCompare {
 		return machine, fmt.Errorf("model: unknown mode %d", cfg.Mode)
 	}
-	fn := runtime.FuncForPC(reflect.ValueOf(scenario).Pointer())
-	if err := checkSetupForm(fn); err != nil {
+	if err := cfg.validateLimits(); err != nil {
 		return machine, err
 	}
-	source, line := fn.FileLine(fn.Entry())
-	source = filepath.Clean(source)
-	if physical := compiled.physical; physical.absolute != "" {
-		if filepath.IsAbs(source) {
-			source = physical.absolute
-		} else {
-			source = physical.path
-		}
-	}
-	if !filepath.IsAbs(source) {
-		// With -trimpath the runtime reports import/path/file.go.
-		meta, err := gosource.Resolve(startDir, trimmedPackage(source))
-		if err != nil {
-			return machine, fmt.Errorf("model: locating %s: %w", source, err)
-		}
-		source = filepath.Join(meta.Dir, filepath.Base(source))
-	}
-	pkg, overlayDir, err := scenarioPackage(source, cfg.Overlay)
+	graph, err := compiled.graph(cfg)
 	if err != nil {
 		return machine, err
 	}
-	root := scenarioAt(pkg, source, compiled.offset)
-	arity := reflect.TypeOf(scenario).NumIn()
-	// A named declaration can stay on the same line while losing or
-	// duplicating the case input. The history and input layouts are checked
-	// separately when the machine is initialized.
-	if root == nil || len(root.Params) != arity || !scenarioPointer(root.Params[0].Type()) ||
-		root.Signature.Variadic() || root.Signature.Results().Len() != 0 || root.Signature.TypeParams().Len() != 0 {
-		return machine, fmt.Errorf("model: cannot locate scenario at %s:%d (check that the test binary matches the source)", source, line)
-	}
-	if err := checkSetupBindings(root); err != nil {
-		return machine, err
-	}
-	a, err := analyze(root, cfg)
-	if err != nil {
-		return machine, err
-	}
+	root := graph.root
+	a := graph.analysis
+	a.configure(cfg)
 	for _, t := range history {
 		historyWidth(t)
 	}
 	a.compiledBlocks = compiled.code
 	a.historyTypes = history
 	a.input = reflect.ValueOf(input)
-	a.overlay = overlayLines(overlayDir, cfg.Overlay)
 	machine = build(root, cfg.Mode, a, terminal)
 	if check != nil {
 		err = check(cfg, scenario, input, len(history) != 0, func(shared bool) Machine[ModelState] {
@@ -163,55 +120,6 @@ func checkSetupBindings(root *ssa.Function) error {
 // parameters without type arguments. Literals share those of their parent.
 func uninstantiated(fn *ssa.Function) bool {
 	return fn.TypeParams().Len() != len(fn.TypeArgs())
-}
-
-// A test binary's sources do not change while it runs. The directory
-// listing and each package load, including errors, live for the process.
-// sources maps each validated source path to its package loader.
-var directories, packages, sources sync.Map
-
-func scenarioPackage(source string, overlay map[string][]byte) (*ssa.Package, string, error) {
-	if len(overlay) == 0 {
-		if load, ok := sources.Load(source); ok {
-			pkg, err := load.(func() (*ssa.Package, error))()
-			return pkg, "", err
-		}
-	}
-	dir := filepath.Dir(source)
-	list, ok := directories.Load(dir)
-	if !ok {
-		list, _ = directories.LoadOrStore(dir, sync.OnceValues(func() (gosource.Package, error) { return gosource.List(dir) }))
-	}
-	meta, err := list.(func() (gosource.Package, error))()
-	if err != nil {
-		return nil, "", err
-	}
-	paths, err := meta.BinaryFiles(filepath.Base(source))
-	if err != nil {
-		return nil, "", fmt.Errorf("model: %w", err)
-	}
-	if len(overlay) > 0 {
-		pkg, err := loadOverlay(meta, paths, overlay)
-		return pkg, meta.Dir, err
-	}
-	key := strings.Join(paths, "\x00")
-	load, ok := packages.Load(key)
-	if !ok {
-		load, _ = packages.LoadOrStore(key, sync.OnceValues(func() (*ssa.Package, error) {
-			pkg, err := loadPackage(meta, paths)
-			if err == nil {
-				cache := newScopes(pkg.Prog)
-				if compiledChild {
-					cache.offsets = scenarioOffsets(pkg)
-				}
-				programScopes.Store(pkg.Prog, cache)
-			}
-			return pkg, err
-		}))
-	}
-	sources.Store(source, load)
-	pkg, err := load.(func() (*ssa.Package, error))()
-	return pkg, "", err
 }
 
 // startDir is the directory the test binary started in, before a test

@@ -108,7 +108,7 @@ func (b frameBinding) managed(check modeCheck) (Machine[ModelState], error) {
 	if b.input != nil {
 		saved = copyCase(b.input.value)
 	}
-	root := compiledRoot{code: &generatedBlocks, offset: b.offset, physical: b.physical}
+	root := compiledRoot{code: &generatedBlocks, source: b.source, offset: b.offset, variant: b.variant, shared: b.cfg.SharedMemory, inputs: b.inputs}
 	if b.linear {
 		// compileLinear owns the native replay and the reference step.
 		return b.cfg.prepareMachine(b.setup, saved, &root, check, b.input.terminal, b.input.history...)

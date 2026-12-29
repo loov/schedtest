@@ -23,8 +23,8 @@ func TestFixedPanicCases(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			pos := fn.Prog.Fset.Position(fn.Pos())
-			code = fmt.Appendf(code, "\nconst sourceSSA,lineSSA=%q,%d\nvar casesSSA=%s\n", pos.Filename, pos.Line, tc.cases)
+			pos := offsetOf(fn)
+			code = fmt.Appendf(code, "\nconst sourceSSA,offsetSSA=%q,%d\nvar casesSSA=%s\n", pos.file, pos.offset, tc.cases)
 			compareFixedFixture(t, dir, "paniccases", code, fn)
 		})
 	}

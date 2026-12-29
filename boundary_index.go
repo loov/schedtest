@@ -56,7 +56,7 @@ type setupIndex map[sourceFile]map[int][]setupEntry
 func (index setupIndex) add(addr setupAddress, key selection, expr string) {
 	file, line := addr.reported, addr.line
 	if file != addr.physical {
-		expr = fmt.Sprintf("%s.From(%q,%q)", expr, addr.physical.path, addr.physical.absolute)
+		expr = fmt.Sprintf("%s.From(file,%q,%q)", expr, addr.physical.path, addr.physical.absolute)
 	}
 	lines := index[file]
 	if lines == nil {

@@ -1,9 +1,6 @@
 package schedtest
 
-import (
-	"reflect"
-	"unsafe"
-)
+import "unsafe"
 
 // WorkspaceCapacity reports idle backing capacity for one search layout.
 // This is separate from allocated bytes per search and live model data.
@@ -39,25 +36,14 @@ func EntryLabel(m Machine[ModelState], s ModelState, id int) string {
 }
 
 // An anonymous setup inside a test has no package-level Go name.
-// Resolve the original source site using the model's literal index.
-func CompileLiteral(cfg ModelConfig, source string, line int, input ...any) (Machine[ModelState], error) {
-	pkg, _, err := scenarioPackage(source, nil)
-	if err != nil {
-		return Machine[ModelState]{}, err
-	}
-	root := inline(pkg, source, line, 1+len(input))
-	if root == nil || len(root.FreeVars) != 0 {
-		panic("expected a unique capture-free setup")
-	}
-	a, err := analyze(root, cfg)
-	if err != nil {
-		return Machine[ModelState]{}, err
-	}
+// Use the physical setup address from the compiler, even for a line directive.
+func CompileLiteral(cfg ModelConfig, source string, offset int, input ...any) (Machine[ModelState], error) {
+	root := compiledRoot{code: &generatedBlocks, source: source, offset: offset, inputs: len(input), shared: cfg.SharedMemory}
+	var value any
 	if len(input) == 1 {
-		a.input = reflect.ValueOf(input[0])
+		value = input[0]
 	}
-	a.compiledBlocks = &generatedBlocks
-	return build(root, cfg.Mode, a, nil), nil
+	return cfg.prepareMachine(nil, value, &root, nil, nil)
 }
 
 const CallbackSlots = callbackSlots

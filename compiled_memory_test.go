@@ -97,8 +97,8 @@ func TestCompiledProtectedMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pos := fn.Prog.Fset.Position(fn.Pos())
-	src = fmt.Appendf(src, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return st.CompileLiteral(cfg,%q,%d)}\n", pos.Filename, pos.Line)
+	pos := offsetOf(fn)
+	src = fmt.Appendf(src, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return st.CompileLiteral(cfg,%q,%d)}\n", pos.file, pos.offset)
 	checkCompiledGraph(t, dir, fn, src, 50, 68, 19, 20, 0)
 }
 

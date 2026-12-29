@@ -134,8 +134,8 @@ func appendModelFactory(fn *ssa.Function, code []byte) []byte {
 	if fn.Parent() == nil {
 		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return cfg.Compile(%s)}\n", fn.Name())
 	} else {
-		pos := fn.Prog.Fset.Position(fn.Pos())
-		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return st.CompileLiteral(cfg,%q,%d)}\n", pos.Filename, pos.Line)
+		pos := offsetOf(fn)
+		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return st.CompileLiteral(cfg,%q,%d)}\n", pos.file, pos.offset)
 	}
 	return code
 }

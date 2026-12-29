@@ -22,7 +22,7 @@ type Binding = compiledSite
 
 type compiledSite struct {
 	file         string
-	physical     sourceFile
+	source       string
 	line, offset int
 	unchanged    bool
 	inputs       int
@@ -53,6 +53,9 @@ func findSetup(file string, line int, key selection) (compiledSite, bool) {
 			return Rejected("put each scenario on its own line", false), true
 		}
 		s.file, s.line = path, line
+		if s.source == "" {
+			s.source = file
+		}
 		site = s
 	}
 	return site, site.file != ""
@@ -60,8 +63,11 @@ func findSetup(file string, line int, key selection) (compiledSite, bool) {
 
 // From preserves both spellings of the original file when a directive
 // gave the setup a different runtime address.
-func (s compiledSite) From(path, absolute string) Binding {
-	s.physical = sourceFile{path, absolute}
+func (s compiledSite) From(file, path, absolute string) Binding {
+	s.source = path
+	if filepath.IsAbs(file) {
+		s.source = absolute
+	}
 	return s
 }
 
