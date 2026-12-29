@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"go/token"
 	"io"
 	"os"
 	"os/exec"
@@ -35,7 +34,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs := make(map[*token.File][]byte)
+	inputs := make(overlayInputs)
 	pkg, err := loadOverlayFiles(meta, paths, nil, inputs, nil)
 	if err != nil {
 		t.Fatal(err)

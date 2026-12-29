@@ -27,8 +27,8 @@ import (
 type loader struct {
 	build             gosource.Build
 	overlay           map[string][]byte
-	inputs            map[*token.File][]byte // optional original root files for matching overlay positions
-	literals          literalImports         // optional setup discovery for a compiled test
+	inputs            overlayInputs  // optional original root files for matching overlay positions
+	literals          literalImports // optional setup discovery for a compiled test
 	dir, module, root string
 	xtest             bool
 	prog              *ssa.Program
@@ -62,7 +62,7 @@ func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byt
 	return loadOverlayFiles(meta, paths, overlay, nil, nil)
 }
 
-func loadOverlayFiles(meta gosource.Package, paths []string, overlay map[string][]byte, inputs map[*token.File][]byte, literals literalImports) (*ssa.Package, error) {
+func loadOverlayFiles(meta gosource.Package, paths []string, overlay map[string][]byte, inputs overlayInputs, literals literalImports) (*ssa.Package, error) {
 	l := &loader{inputs: inputs, literals: literals, build: meta.Build, dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}, contracts: map[string]token.Position{}}
 	if len(overlay) > 0 {
 		l.overlay = make(map[string][]byte, len(overlay))
@@ -439,7 +439,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 			return nil, err
 		}
 		if root && l.inputs != nil {
-			l.inputs[fs.File(file.Pos())] = source
+			l.inputs[fs.File(file.Pos())] = overlayInput{source, file}
 		}
 		directives = directives || contract.Present(file)
 		preset = append(preset, presetVars(file)...)
@@ -508,7 +508,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 			// bytes its offsets address for source variant matching.
 			if root && l.inputs != nil {
 				delete(l.inputs, fs.File(file.Pos()))
-				l.inputs[fs.File(files[i].Pos())] = source
+				l.inputs[fs.File(files[i].Pos())] = overlayInput{source, files[i]}
 			}
 			// Rewrite inserts statements in the original declarations
 			// and appends every generated function after them.

@@ -291,21 +291,11 @@ func sameLiteral(a, b *ssa.Function) bool {
 			}
 			// A different declaration can move onto the same lines.
 			// Resolve its owner in the original package's type universe.
-			r := a.Signature.Recv()
-			if r == nil {
+			if a.Signature.Recv() == nil {
 				return b.Pkg.Func(a.Name()) == b
 			}
-			t := types.Unalias(r.Type())
-			if ptr, ok := t.(*types.Pointer); ok {
-				t = types.Unalias(ptr.Elem())
-			}
-			owner, ok := b.Pkg.Pkg.Scope().Lookup(t.(*types.Named).Obj().Name()).(*types.TypeName)
-			if !ok || owner.IsAlias() {
-				return false
-			}
-			// A promoted method belongs to a different declaration.
-			method, index, _ := types.LookupFieldOrMethod(owner.Type(), true, b.Pkg.Pkg, a.Name())
-			return len(index) == 1 && method == b.Object()
+			method := matchingMethod(a, b.Pkg)
+			return method != nil && method == b.Object()
 		}
 		if slices.Index(p.AnonFuncs, a) != slices.Index(q.AnonFuncs, b) {
 			return false
@@ -313,6 +303,29 @@ func sameLiteral(a, b *ssa.Function) bool {
 		a, b = p, q
 	}
 	return false
+}
+
+// matchingMethod resolves the receiver declaration in a second load of
+// the package. A promoted method belongs to a different declaration.
+func matchingMethod(fn *ssa.Function, pkg *ssa.Package) *types.Func {
+	t := types.Unalias(fn.Signature.Recv().Type())
+	if ptr, ok := t.(*types.Pointer); ok {
+		t = types.Unalias(ptr.Elem())
+	}
+	named, ok := t.(*types.Named)
+	if !ok {
+		return nil
+	}
+	owner, ok := pkg.Pkg.Scope().Lookup(named.Obj().Name()).(*types.TypeName)
+	if !ok || owner.IsAlias() {
+		return nil
+	}
+	obj, index, _ := types.LookupFieldOrMethod(owner.Type(), true, pkg.Pkg, fn.Name())
+	if len(index) != 1 {
+		return nil
+	}
+	method, _ := obj.(*types.Func)
+	return method
 }
 
 type literalSite struct {

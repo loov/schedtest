@@ -142,7 +142,7 @@ func studyDeclared(t *testing.T, names []string) map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs := map[*token.File][]byte{}
+	inputs := overlayInputs{}
 	literals := literalImports{}
 	pkg, err := loadOverlayFiles(meta, paths, nil, inputs, literals)
 	if err != nil {

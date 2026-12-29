@@ -194,10 +194,14 @@ The callback runs once.
   test](../../research_variants_test.go).
 * [Source binding](../../boundary_variant_build.go) follows a named
   setup that moves within an edited file. An anonymous setup can move
-  with its enclosing package function. The compiler matches the
-  original offset inside that function and checks the surrounding
-  declaration byte for byte. An edit inside the [setup body](../../internal/ssac/testdata/variants/checked.go)
-  is allowed. Use a named setup for edits outside that body. When
+  with its package function, method or named package variable.
+  The compiler resolves the original declaration, matches the offset
+  within it and checks the surrounding declaration byte for byte.
+  An edit inside the [setup body](../../internal/ssac/testdata/variants/checked.go)
+  is allowed. Moving the setup to another variable or inheriting a
+  method from an embedded type changes the declaration and fails
+  [binding](../../boundary_cache_test.go). Use a named setup for
+  edits elsewhere in the enclosing declaration. When
   contract rewriting reparses a file, the check uses the rewritten
   bytes that the new offsets address.
   A [named case input](../../internal/ssac/testdata/variants/input_test.go)

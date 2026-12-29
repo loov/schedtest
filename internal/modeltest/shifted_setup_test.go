@@ -8,7 +8,7 @@ import (
 	"github.com/loov/schedtest"
 )
 
-var adjacentSetup = func(s *schedtest.Scenario) { s.Go("wrong", func(*schedtest.Actor) {}) }
+var adjacentSetup = func(s *schedtest.Scenario) { s.Go("adjacent", func(*schedtest.Actor) {}) }
 
 func namedSetup(s *schedtest.Scenario) { s.Go("named", func(*schedtest.Actor) {}) }
 
@@ -33,7 +33,7 @@ func (secondOwner) setup() func(*schedtest.Scenario) {
 func TestShiftedSetup(t *testing.T) {
 	other := func(s *schedtest.Scenario) { s.Go("wrong", func(*schedtest.Actor) {}) }
 	inline := func(s *schedtest.Scenario) { s.Go("inline", func(*schedtest.Actor) {}) }
-	_, _ = adjacentSetup, other
+	_ = other
 	const path = "shifted_setup_test.go"
 	src, err := os.ReadFile(path)
 	if err != nil {
@@ -46,9 +46,10 @@ func TestShiftedSetup(t *testing.T) {
 		moved  string // expected first actor if compiled binding can follow the edit
 	}{
 		{namedSetup, "var adjacentSetup", 2, "named"},
+		{adjacentSetup, "var adjacentSetup", 2, "adjacent"},
 		{inline, "other :=", 1, ""},
 		{secondSetup(), "func firstSetup", 3, "right"},
-		{secondOwner{}.setup(), "func (firstOwner)", 3, ""},
+		{secondOwner{}.setup(), "func (firstOwner)", 3, "right"},
 	} {
 		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{path: src}}
 		if _, err := cfg.Compile(tt.setup); err != nil {
@@ -57,7 +58,7 @@ func TestShiftedSetup(t *testing.T) {
 		cfg.Overlay[path] = []byte(strings.Replace(string(src), tt.before, strings.Repeat("\n", tt.lines)+tt.before, 1))
 		m, err := cfg.Compile(tt.setup)
 		if !useInterpreter && tt.moved != "" {
-			// A compiled setup can move with its package function.
+			// A compiled setup can move with its declaration.
 			// Check which actor ran, since the old line still holds a setup.
 			if err != nil {
 				t.Fatal(err)
@@ -82,8 +83,20 @@ func TestShiftedPromotedSetup(t *testing.T) {
 		inserted := "func (" + recv + ") setup() func(*schedtest.Scenario) {\n return func(s *schedtest.Scenario) {s.Go(\"other\", func(*schedtest.Actor){})}\n}\n"
 		code := strings.Replace(string(src), decl, inserted+decl, 1)
 		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{file: []byte(code)}}
-		if _, err := cfg.Compile((&embeddedOwner{}).setup()); err == nil || !strings.Contains(err.Error(), "cannot locate scenario") {
-			t.Errorf("%s: got %v", recv, err)
+		// The host already obtained the literal from secondOwner.setup.
+		// A new method at its old line must not take over that binding.
+		m, err := cfg.Compile((&embeddedOwner{}).setup())
+		if useInterpreter {
+			if err == nil || !strings.Contains(err.Error(), "cannot locate scenario") {
+				t.Errorf("%s: got %v", recv, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if label, n := m.Offer(m.Initial, 0); label != "right" || n != 1 {
+			t.Errorf("%s: got %q with %d choices, want right", recv, label, n)
 		}
 	}
 }

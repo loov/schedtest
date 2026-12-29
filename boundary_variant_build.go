@@ -14,6 +14,36 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// Keep each parsed file with the exact bytes its positions address.
+// The synthetic SSA initializer has no syntax of its own.
+type overlayInputs map[*token.File]overlayInput
+
+type overlayInput struct {
+	source []byte
+	file   *ast.File
+}
+
+// Only a package variable can identify an initializer across loads.
+// Require a name in its declaration that resolves to a package object.
+func (inputs overlayInputs) variable(pkg *ssa.Package, pos token.Pos) *ast.ValueSpec {
+	file := inputs[pkg.Prog.Fset.File(pos)].file
+	if file == nil {
+		return nil
+	}
+	for _, decl := range file.Decls {
+		d, ok := decl.(*ast.GenDecl)
+		if !ok || d.Tok != token.VAR || pos < d.Pos() || pos >= d.End() {
+			continue
+		}
+		for _, spec := range d.Specs {
+			if spec.Pos() <= pos && pos < spec.End() {
+				return spec.(*ast.ValueSpec)
+			}
+		}
+	}
+	return nil
+}
+
 // Each source configuration owns its SSA program. Keep the host program
 // for runtime registration positions and the generated file namespace.
 type variantBuild struct {
@@ -21,11 +51,11 @@ type variantBuild struct {
 	pkg    *ssa.Package
 	err    error
 	sites  map[token.Position]*ssa.Function
-	inputs map[*token.File][]byte
+	inputs overlayInputs
 	lines  map[string][]string
 }
 
-func loadVariant(meta gosource.Package, paths []string, source sourceVariant, inputs map[*token.File][]byte) *variantBuild {
+func loadVariant(meta gosource.Package, paths []string, source sourceVariant, inputs overlayInputs) *variantBuild {
 	if len(source.config.Overlay) == 0 {
 		inputs = nil
 	} else {
@@ -48,9 +78,45 @@ func loadVariant(meta gosource.Package, paths []string, source sourceVariant, in
 	return v
 }
 
-// A literal can move with its enclosing declaration. Match the package
-// function first and preserve the physical offset within its exact source
-// span. Only the body of this setup can differ within the declaration.
+// Match the enclosing declaration by its package object. A literal in
+// a package initializer belongs to the variable spec that evaluates it.
+func (v *variantBuild) declarations(host, outer *ssa.Function) (ast.Node, ast.Node, *ssa.Function) {
+	if outer == host.Pkg.Func("init") {
+		spec := v.inputs.variable(host.Pkg, host.Pos())
+		if spec != nil {
+			for _, name := range spec.Names {
+				obj := host.Pkg.Var(name.Name)
+				if obj == nil || obj.Pos() != name.Pos() {
+					continue
+				}
+				other := v.pkg.Var(obj.Name())
+				if other == nil {
+					break
+				}
+				if edited := v.inputs.variable(v.pkg, other.Pos()); edited != nil {
+					return spec, edited, v.pkg.Func("init")
+				}
+			}
+		}
+		return nil, nil, nil
+	}
+	var after *ssa.Function
+	if outer.Signature.Recv() != nil {
+		if method := matchingMethod(outer, v.pkg); method != nil {
+			after = v.pkg.Prog.FuncValue(method)
+		}
+	} else if obj := outer.Object(); obj != nil && obj.Parent() == host.Pkg.Pkg.Scope() {
+		after = v.pkg.Func(obj.Name())
+	}
+	if after == nil {
+		return nil, nil, nil
+	}
+	return outer.Syntax(), after.Syntax(), after
+}
+
+// A literal can move with its enclosing declaration. Preserve the
+// physical offset within its exact source span. Only the body of this
+// setup can differ within the declaration.
 func (v *variantBuild) literal(host *ssa.Function) *ssa.Function {
 	original, ok := host.Syntax().(*ast.FuncLit)
 	if !ok {
@@ -63,7 +129,7 @@ func (v *variantBuild) literal(host *ssa.Function) *ssa.Function {
 	if fn := v.sites[pos]; fn != nil {
 		before, one := v.inputs[host.Prog.Fset.File(host.Pos())]
 		after, two := v.inputs[fn.Prog.Fset.File(fn.Pos())]
-		if one && two && bytes.Equal(before, after) {
+		if one && two && bytes.Equal(before.source, after.source) {
 			return fn
 		}
 	}
@@ -73,30 +139,21 @@ func (v *variantBuild) literal(host *ssa.Function) *ssa.Function {
 		}
 		return fn
 	}
-	before := outer(host)
-	obj := before.Object()
-	if obj == nil || obj.Parent() != host.Pkg.Pkg.Scope() {
+	beforeDecl, afterDecl, after := v.declarations(host, outer(host))
+	if beforeDecl == nil || afterDecl == nil {
 		return nil
 	}
-	after := v.pkg.Func(obj.Name())
-	if after == nil {
-		return nil
-	}
-	span := func(fn *ssa.Function) (*token.File, int, []byte) {
-		decl, ok := fn.Syntax().(*ast.FuncDecl)
-		if !ok {
-			return nil, 0, nil
-		}
-		file := fn.Prog.Fset.File(decl.Pos())
+	span := func(prog *ssa.Program, decl ast.Node) (*token.File, int, []byte) {
+		file := prog.Fset.File(decl.Pos())
 		data, ok := v.inputs[file]
 		if !ok {
 			return nil, 0, nil
 		}
 		start := file.Offset(decl.Pos())
-		return file, start, data[start:file.Offset(decl.End())]
+		return file, start, data.source[start:file.Offset(decl.End())]
 	}
-	old, start, a := span(before)
-	file, base, b := span(after)
+	old, start, a := span(host.Prog, beforeDecl)
+	file, base, b := span(v.pkg.Prog, afterDecl)
 	if old == nil || file == nil || old.Name() != file.Name() {
 		return nil
 	}

@@ -383,9 +383,12 @@ and known local value receivers use the replacement chosen by
 analysis. The [actor call tests](../../internal/ssac/testdata/variants/control_test.go)
 cover discarded `Reject` results and one scheduling point per `Yield`.
 The analysis records the original direct calls before redirection.
-A named setup or a package function containing an anonymous setup
-can move within an edited file. Edits inside the setup body preserve
-the binding if its enclosing declaration otherwise matches. The [case binding tests](../../internal/ssac/testdata/variants/input_test.go)
+A named setup or a literal inside a package function, method or named
+package variable can move within an edited file. The [shifted setup
+tests](../../internal/modeltest/shifted_setup_test.go) check the actor
+label even when another setup occupies the original line. Edits inside
+the setup body preserve the binding if its enclosing declaration
+otherwise matches. The [case binding tests](../../internal/ssac/testdata/variants/input_test.go)
 cover unchanged package types, pointers and generic arguments across
 overlays. Changed enclosing declarations, nested named fields loaded
 in different packages, deferred calls and function values

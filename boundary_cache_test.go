@@ -236,7 +236,8 @@ func New() func(S) {
 var Case = func(s S,n *int) {
  s.Go("case",func(a *st.Actor){a.Choose("pick",*n)})
 }
-type Factory struct{}
+type Base struct{}
+type Factory struct{Base}
 func (*Factory) Setup() func(S) {
  return func(s S) { s.Go("method",func(a *st.Actor){a.Choose("pick",3)}) }
 }
@@ -263,19 +264,28 @@ func TestLiterals(t *testing.T) {
  src,err:=os.ReadFile("lib/lib.go")
  if err!=nil {t.Fatal(err)}
  edit:="\n"+strings.Replace(string(src),",2)",",4)",1)
+ edit=strings.Replace(edit,",3)",",6)",1)
+ edit=strings.Replace(edit,"*n)","*n+1)",1)
  cfg:=st.ModelConfig{Overlay:map[string][]byte{"lib.go":[]byte(edit)}}
+ wrong:=strings.Replace(edit,"(*Factory)","(*Base)",1)
+ wrong=strings.Replace(wrong,"var Case =","var Case = other\nvar other =",1)
+ invalid:=st.ModelConfig{Overlay:map[string][]byte{"lib.go":[]byte(wrong)}}
  shared:=cfg
  shared.SharedMemory=true
- st.RunTestWithVariants(t,[]st.ModelConfig{cfg,shared},func(t *testing.T){
-  for _,c:=range []st.ModelConfig{{},{SharedMemory:true},cfg,shared}{
-   want:=2
-   if c.Overlay!=nil {want=4}
-   if got:=c.Check(t,lib.New(),st.Options{});!got.Complete || got.Runs!=want {t.Fatalf("want %d: %v",want,got)}
-  }
+ st.RunTestWithVariants(t,[]st.ModelConfig{cfg,shared,invalid},func(t *testing.T){
   n:=5
-  if got:=st.CheckCase(t,&n,lib.Case,st.Options{});!got.Complete || got.Runs!=5 {t.Fatal(got)}
   f:=new(lib.Factory)
-  if got:=st.Check(t,f.Setup(),st.Options{});!got.Complete || got.Runs!=3 {t.Fatal(got)}
+  for _,c:=range []st.ModelConfig{{},{SharedMemory:true},cfg,shared}{
+   factory,method,input:=2,3,n
+   if c.Overlay!=nil {factory,method,input=4,6,n+1}
+   if got:=c.Check(t,lib.New(),st.Options{});!got.Complete || got.Runs!=factory {t.Fatalf("factory want %d: %v",factory,got)}
+   if got:=c.Check(t,f.Setup(),st.Options{});!got.Complete || got.Runs!=method {t.Fatalf("method want %d: %v",method,got)}
+   m,err:=st.CompileCaseWithConfig(c,&n,lib.Case)
+   if err!=nil {t.Fatal(err)}
+   if got:=m.Search(t,st.Options{});!got.Complete || got.Runs!=input {t.Fatalf("case want %d: %v",input,got)}
+  }
+  if _,err:=invalid.Compile(f.Setup());err==nil || !strings.Contains(err.Error(),"enclosing declaration"){t.Fatalf("promoted method: %v",err)}
+  if _,err:=st.CompileCaseWithConfig(invalid,&n,lib.Case);err==nil || !strings.Contains(err.Error(),"enclosing declaration"){t.Fatalf("changed variable: %v",err)}
   for text,setup:=range map[string]func(*st.Scenario){
     "captured variable":lib.Capture(2),
     "captured testing handle":lib.Handle(t),

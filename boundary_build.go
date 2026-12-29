@@ -199,10 +199,10 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 	return writeMachines(pkg, meta, dir, files, frames, nil)
 }
 
-func (sources sourceVariants) overlayInputs() map[*token.File][]byte {
+func (sources sourceVariants) overlayInputs() overlayInputs {
 	for _, source := range sources {
 		if len(source.config.Overlay) > 0 {
-			return make(map[*token.File][]byte)
+			return make(overlayInputs)
 		}
 	}
 	return nil
