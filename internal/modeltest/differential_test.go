@@ -187,11 +187,15 @@ func FuzzIntegerSchedules(f *testing.F) {
 				t.Fatal(err)
 			}
 		}
-		cmd := exec.CommandContext(t.Context(), "go", "test", "-mod=mod", "-count=1", ".")
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-mod=mod", "-count=1", "-json", "-run=^(TestTimed|TestProbe)$", ".")
 		cmd.Dir = dir
 		cmd.Env = moduleEnv(cmd)
-		if data, err := cmd.CombinedOutput(); err != nil {
+		data, err := cmd.CombinedOutput()
+		if err != nil {
 			t.Fatalf("%v\n%s\n%s", err, data, src)
+		}
+		if missing := missingPass(data, "TestTimed", "TestProbe"); missing != "" {
+			t.Fatalf("%s did not pass\n%s\n%s", missing, data, src)
 		}
 	})
 }
@@ -251,7 +255,7 @@ func TestTimed(t *testing.T){ schedtest.Run(t,checkTimed) }
 func checkTimed(t *testing.T){
  m,err:=(schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(timed)
  if err!=nil{t.Fatal(err)}
- if _,err:=m.Explore(schedtest.Options{});err!=nil{t.Fatal(err)}
+ if st,err:=m.Explore(schedtest.Options{});err!=nil||!st.Complete||st.Runs==0{t.Fatal(st,err)}
 }
 func TestProbe(t *testing.T){ schedtest.Run(t,checkProbe) }
 func checkProbe(t *testing.T){
@@ -262,9 +266,9 @@ func checkProbe(t *testing.T){
   for _,c:=range path{if c.Label=="read"||c.Label=="write"||c.Label=="sample" {key+=string(rune('a'+c.Actor*2+c.Variant))}else if len(c.Label)==8{key+=c.Label}}
   traces[key]=true
  }}
- if _,err:=schedtest.Explore(t,setup,opts);err!=nil{t.Fatal(err)}
+ if st,err:=schedtest.Explore(t,setup,opts);err!=nil||!st.Complete||len(traces)==0||traces[""]{t.Fatal("native",st,err,traces)}
  want:=traces;traces=map[string]bool{}
- if _,err:=m.Explore(opts);err!=nil{t.Fatal(err)}
+ if st,err:=m.Explore(opts);err!=nil||!st.Complete||len(traces)==0||traces[""]{t.Fatal("model",st,err,traces)}
  if !maps.Equal(want,traces){t.Fatalf("native %%d, model %%d",len(want),len(traces))}
 }`
 
