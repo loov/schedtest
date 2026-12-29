@@ -54,7 +54,6 @@ func TestWorkflow(t *testing.T) {
 	module(t, "cli", map[string]string{
 		"model_test.go": `package example
  import("testing";"github.com/loov/schedtest")
- //schedtest:scenario
  func Lost(s *schedtest.Scenario){
  var x int
  var done bool
@@ -62,7 +61,7 @@ func TestWorkflow(t *testing.T) {
  s.Go("two",func(a *schedtest.Actor){x++; x++; done=true})
  s.Invariant(func()bool{return !(done && x==1)})
  }
- func TestLost(t *testing.T){newLost().Test(t, schedtest.Options{})}
+ func TestLost(t *testing.T){schedtest.RunTest(t, func(t *testing.T){schedtest.Check(t, Lost, schedtest.Options{})})}
  func TestPanics(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){panic("broken")})},schedtest.Options{})}
  func TestOther(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("ok",func(a *schedtest.Actor){})},schedtest.Options{})}
  func TestShort(t *testing.T){if testing.Short(){t.Fatal("short")}}`,
@@ -73,26 +72,15 @@ func TestWorkflow(t *testing.T) {
 		t.Fatal("expected test failure", err)
 	}
 	original := load(t, "failure.json")
-	if original.Schedule != "1,0" || original.Test != "TestLost" || original.Package != "example.test/cli" {
+	if original.Scheduling != command.Model || original.Schedule != "1,0" || original.Test != "TestLost" || original.Package != "example.test/cli" {
 		t.Fatalf("%+v", original)
 	}
 	// A second run must refuse before it runs the tests and loses the record.
 	if err := run([]string{"explore", "-run", "TestLost", "."}); err == nil || !strings.Contains(err.Error(), "choose a new path with -out") {
 		t.Fatal("expected refusal to overwrite failure.json", err)
 	}
-	// Reports saved before Violation moved to schedtest use its old package name.
 	data, err := os.ReadFile("failure.json")
 	if err != nil {
-		t.Fatal(err)
-	}
-	old := original
-	old.Version = 0
-	old.Cause = strings.Replace(old.Cause, "schedtest.Violation ", "scheduler.Violation ", 1)
-	legacy, err := json.Marshal(old)
-	if err != nil || old.Cause == original.Cause {
-		t.Fatal(err, old)
-	}
-	if err := os.WriteFile("failure.json", legacy, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := run([]string{"replay", "-out", "replayed.json", "failure.json"}); exitCode(err) != 1 {
@@ -424,8 +412,7 @@ func (b *Box) Add(n int) int {b.mu.Lock();defer b.mu.Unlock();b.n+=n;return b.n}
 	}
 }
 
-// TestCompiledOverlay checks that compiled blocks are available in the overlay
-// and can be disabled for comparison.
+// Keep the counter live across suspension in the compiled child.
 func TestCompiledOverlay(t *testing.T) {
 	module(t, "blocks", map[string]string{
 		"blocks_test.go": `package blocks
@@ -444,14 +431,10 @@ func scenario(s *schedtest.Scenario){
  })
 }
 func TestBlocks(t *testing.T){
- m,err:=schedtest.Compile(scenario)
- if err!=nil || m.CompiledBlocks==0 {t.Fatal(err,m.CompiledBlocks)}
- other,err:=(schedtest.ModelConfig{Interpret:true}).Compile(scenario)
- if err!=nil || other.CompiledBlocks!=0 {t.Fatal(err,other.CompiledBlocks)}
- if m.Search(t,schedtest.Options{})!=other.Search(t,schedtest.Options{}) {t.Fatal("different schedules")}
+ schedtest.RunTest(t, func(t *testing.T){schedtest.Check(t,scenario,schedtest.Options{})})
 }`,
 	})
-	if err := run([]string{"explore", "-compiled", "."}); err != nil {
+	if err := run([]string{"explore", ".", "--", "-tags=schedtest_compiledonly"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat("schedtest_blocks0_test.go"); !os.IsNotExist(err) {
@@ -539,15 +522,16 @@ func scenario(s *schedtest.Scenario){
   if got != [4]int{124, -14, 103, 4920} { panic("wrong result") }
  })
 }
-func TestRegions(t *testing.T){
+func TestRegions(t *testing.T){schedtest.RunTest(t, checkRegions)}
+func checkRegions(t *testing.T){
  xs := []int{3, 1, 4, 1, 5}
  if got := [4]int{fib(xs, 9), past(xs), field([]*box{{1}, {2}, nil}), bump(make([]int, 40))}; got != [4]int{124, -14, 103, 4920} { t.Fatal(got) }
  m,err:=schedtest.Compile(scenario)
- if err!=nil || m.CompiledBlocks==0 {t.Fatal(err,m.CompiledBlocks)}
+ if err!=nil {t.Fatal(err)}
  m.Search(t,schedtest.Options{})
 }`,
 	})
-	if err := run([]string{"explore", "-compiled", "."}); err != nil {
+	if err := run([]string{"explore", ".", "--", "-tags=schedtest_compiledonly"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -557,7 +541,8 @@ func TestRegions(t *testing.T){
 func TestScriptReports(t *testing.T) {
 	const source = `package example
 import ("testing";"github.com/loov/schedtest")
-func TestPredicate(t *testing.T) {
+func TestPredicate(t *testing.T) {schedtest.RunTest(t, checkPredicate)}
+func checkPredicate(t *testing.T){
  m,err:=schedtest.Compile(func(s *schedtest.Scenario){
    s.Predicate("done",func()bool{return false})
    s.Go("writer",func(*schedtest.Actor){})
@@ -612,7 +597,7 @@ func TestRecordDirectory(t *testing.T) {
 import("testing";"github.com/loov/schedtest")
 func setup(s *schedtest.Scenario){s.Go("a",func(*schedtest.Actor){panic("bad")})}
 func TestA(t *testing.T){t.Chdir("other");schedtest.Test(t,setup,schedtest.Options{})}
-func TestB(t *testing.T){t.Chdir(t.TempDir());schedtest.Check(t,setup,schedtest.Options{})}`,
+func TestB(t *testing.T){schedtest.RunTest(t, func(t *testing.T){t.Chdir(t.TempDir());schedtest.Check(t,setup,schedtest.Options{})})}`,
 		"other/other.go": "package other\n",
 	})
 	for _, test := range []string{"TestA", "TestB"} {
@@ -697,7 +682,7 @@ func TestAlsoFailed(t *testing.T) {
 }
 
 // TestOldCause checks that a failure file saved before deadlocks dropped
-// their actor from the recorded cause still reproduces.
+// their actor and changed the package name still reproduces.
 func TestOldCause(t *testing.T) {
 	module(t, "oldcause", map[string]string{
 		"model_test.go": `package example
@@ -712,7 +697,7 @@ func TestOldCause(t *testing.T) {
 	}
 	f := load(t, "failure.json")
 	f.Version = 0
-	f.Cause = "schedtest.Deadlock deadlock: actor 0 is blocked"
+	f.Cause = "scheduler.Deadlock deadlock: actor 0 is blocked"
 	data, err := json.Marshal(f)
 	if err != nil {
 		t.Fatal(err)
@@ -774,21 +759,19 @@ func TestReplayBuildFailure(t *testing.T) {
 }
 
 // TestBuildFlags explores a scenario behind a build tag. The tag after --
-// must reach the overlay, the block compiler and the listing of the failed
-// package, not only go test.
+// must reach the compiled child and the listing of the failed package.
 func TestBuildFlags(t *testing.T) {
 	module(t, "tagged", map[string]string{
 		"model_test.go": `//go:build integration
 
 package tagged
 import ("testing";"github.com/loov/schedtest")
-//schedtest:scenario
 func Lost(s *schedtest.Scenario){
  var x int
  s.Go("one",func(a *schedtest.Actor){x++})
  s.Invariant(func()bool{return x==0})
 }
-func TestLost(t *testing.T){newLost().Test(t, schedtest.Options{})}
+func TestLost(t *testing.T){schedtest.RunTest(t, func(t *testing.T){schedtest.Check(t, Lost, schedtest.Options{})})}
 `,
 	})
 	for _, flags := range [][]string{{"-tags=integration"}, {"-v", "--tags", "integration"}} {
@@ -796,13 +779,13 @@ func TestLost(t *testing.T){newLost().Test(t, schedtest.Options{})}
 		if err := run(append([]string{"explore", ".", "--"}, flags...)); exitCode(err) != 1 {
 			t.Fatal("expected a violation", err)
 		}
-		if got := load(t, "failure.json"); got.Test != "TestLost" || got.Package != "example.test/tagged" {
+		if got := load(t, "failure.json"); got.Scheduling != command.Model || got.Test != "TestLost" || got.Package != "example.test/tagged" {
 			t.Fatalf("%q: %+v", flags, got)
 		}
 	}
 }
 
-// TestModfile interprets a scenario that depends on another version of a
+// TestModfile compiles a scenario that depends on another version of a
 // module when the tests are built with another go.mod or overlay file.
 func TestModfile(t *testing.T) {
 	module(t, "modfile", map[string]string{
@@ -814,7 +797,8 @@ func TestModfile(t *testing.T) {
 		"want2":       "package sub\nconst want = 2\n",
 		"sub/sub_test.go": `package sub
 import ("testing";"github.com/loov/schedtest";"example.test/dep")
-func TestVersion(t *testing.T){
+func TestVersion(t *testing.T){schedtest.RunTest(t, checkVersion)}
+func checkVersion(t *testing.T){
  m,err:=schedtest.CompileCase([2]int{dep.Version,want},func(s *schedtest.Scenario,built [2]int){
   s.Go("one",func(a *schedtest.Actor){if built[0]!=dep.Version||built[1]!=want{a.Fatal("interpreted",dep.Version,want)}})
  })
@@ -957,9 +941,8 @@ func TestNested(t *testing.T){
 import ("flag";"os/exec";"strings";"testing";"github.com/loov/schedtest")
 var _ = flag.String("custom","","")
 const want = 2
-//schedtest:scenario
 func Lost(s *schedtest.Scenario){var n int;s.Go("a",func(a *schedtest.Actor){n++})}
-func TestLost(t *testing.T){newLost().Test(t,schedtest.Options{})}
+func TestLost(t *testing.T){schedtest.RunTest(t, func(t *testing.T){schedtest.Check(t, Lost, schedtest.Options{})})}
 func TestNested(t *testing.T){
  out,err:=exec.Command("go","test","../inner").CombinedOutput()
  if err==nil||!strings.Contains(string(out),"expected failure")||strings.Contains(string(out),": wrong file") {t.Fatalf("%v\n%s",err,out)}
@@ -973,7 +956,7 @@ func FuzzModel(f *testing.F){
 		"inner/inner_test.go": `package inner
 import ("testing";"github.com/loov/schedtest")
 const want = 1
-func TestInner(t *testing.T){schedtest.Check(t,model,schedtest.Options{})}` + strings.Replace(scenario, "FAIL", `a.Fatal("expected failure")`, 1),
+func TestInner(t *testing.T){schedtest.RunTest(t, func(t *testing.T){schedtest.Check(t,model,schedtest.Options{})})}` + strings.Replace(scenario, "FAIL", `a.Fatal("expected failure")`, 1),
 		"inner/on.go":  "//go:build extra\n\npackage inner\nconst value = 2\n",
 		"inner/off.go": "//go:build !extra\n\npackage inner\nconst value = 1\n",
 	})

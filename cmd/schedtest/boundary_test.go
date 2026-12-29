@@ -11,9 +11,8 @@ import (
 	"github.com/loov/schedtest/internal/command"
 )
 
-// A test can move to RunTest while other users of its constructor
-// still need the command's temporary plan. Compile both tests and
-// reuse the same SSA binary when replay targets just one package.
+// Explore a package pattern with both native and compiled tests. Replay
+// selects a single package and can reuse its compiled binary.
 func TestCompiledBoundaryOverlay(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "schedtest.exe")
 	if out, err := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-o", bin, ".").CombinedOutput(); err != nil {
@@ -28,25 +27,23 @@ import (
 	"testing"
 )
 
-//schedtest:scenario
 func Set(s *st.Scenario) {
 	var x int
 	s.Go("set", func(a *st.Actor) { x = 1 })
 	s.Invariant(func() bool { return x == 0 })
 }
-func TestPlan(t *testing.T) { newSet().Test(t, st.Options{}) }
+func TestNative(t *testing.T) { st.Test(t, Set, st.Options{}) }
 func TestSSA(t *testing.T) {
 	st.RunTest(t, func(t *testing.T) { st.Check(t, Set, st.Options{}) })
 }
 `,
 		"other/other_test.go": `package other
-import st "github.com/loov/schedtest"
+import ("testing"; st "github.com/loov/schedtest")
 
-//schedtest:scenario
 func Other(s *st.Scenario) {
 	s.Go("other", func(a *st.Actor) { a.Step("start") })
 }
-var _ = newOther
+func TestSSA(t *testing.T) { st.RunTest(t, func(t *testing.T){ st.Check(t, Other, st.Options{}) }) }
 `,
 	})
 	fail := func(args ...string) string {
@@ -58,8 +55,8 @@ var _ = newOther
 		t.Logf("%s\n%s", args, out)
 		return string(out)
 	}
-	fail("explore", "-run", "TestPlan", "-out", "plan.json", ".")
-	if got := load(t, "plan.json"); got.Scheduling != command.Machine || got.Test != "TestPlan" {
+	fail("explore", "-run", "TestNative", "-out", "native.json", ".")
+	if got := load(t, "native.json"); got.Scheduling != command.Native || got.Test != "TestNative" {
 		t.Fatal(got)
 	}
 	fail("explore", "-run", "TestSSA", "./...")
