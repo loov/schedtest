@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"maps"
 	"math/rand/v2"
 	"os"
@@ -736,27 +737,64 @@ func instructionKinds(t *testing.T) map[string]bool {
 	t.Helper()
 	kinds := map[string]bool{}
 	for _, name := range []string{"../../model_exec.go", "../ssac/general.go", "../../model_channel.go"} {
-		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			if c, ok := n.(*ast.CaseClause); ok {
-				for _, x := range c.List {
-					if ptr, ok := x.(*ast.StarExpr); ok {
-						if sel, ok := ptr.X.(*ast.SelectorExpr); ok && fmt.Sprint(sel.X) == "ssa" {
-							kinds[sel.Sel.Name] = true
-						}
-					}
-				}
-			}
-			return true
-		})
+		collectInstructions(t, kinds, name, nil)
 	}
 	for _, name := range []string{"Const", "Function", "Global", "Type"} {
 		delete(kinds, name) // not instructions
 	}
 	return kinds
+}
+
+func collectInstructions(t *testing.T, kinds map[string]bool, name string, src any) {
+	t.Helper()
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, name, src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each file refers to declarations in other files. Resolve only the
+	// case types and tolerate unrelated errors from the missing files.
+	info := types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
+	cfg := types.Config{Importer: corpusImporter(), Error: func(error) {}}
+	_, _ = cfg.Check(file.Name.Name, fs, []*ast.File{file}, &info)
+	found := false
+	for c := range ast.Preorder(file) {
+		clause, ok := c.(*ast.CaseClause)
+		if !ok {
+			continue
+		}
+		for _, x := range clause.List {
+			ptr, ok := info.TypeOf(x).(*types.Pointer)
+			if !ok {
+				continue
+			}
+			named, ok := types.Unalias(ptr.Elem()).(*types.Named)
+			if ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "golang.org/x/tools/go/ssa" {
+				kinds[named.Obj().Name()] = true
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("%s: no SSA cases found", name)
+	}
+}
+
+func TestInstructionKinds(t *testing.T) {
+	kinds := map[string]bool{}
+	collectInstructions(t, kinds, "alias.go", `package alias
+ import ir "golang.org/x/tools/go/ssa"
+ import ssa "go/ast"
+ func execute(v any){
+  switch v.(type) {
+  case *ir.UnOp:
+  case *ssa.File:
+  }
+ }
+ `)
+	if !maps.Equal(kinds, map[string]bool{"UnOp": true}) {
+		t.Fatalf("instructions: %v", kinds)
+	}
 }
 
 // TestLaneSteps keeps the value of a slot over every operation that can end a
