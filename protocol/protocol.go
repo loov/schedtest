@@ -64,7 +64,8 @@ type edge[S comparable] struct {
 	action   string
 }
 
-// Steps collects a single state’s outgoing edges.
+// Steps collects a single state’s outgoing edges. Next may use the
+// supplied *Steps only during the call. The search reuses it afterward.
 type Steps[S comparable] struct {
 	edges    []edge[S]
 	required bool
