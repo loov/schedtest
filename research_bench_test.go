@@ -127,6 +127,12 @@ func TestStudyBenchmarks(t *testing.T) {
 			{dir: "internal/modeltest", name: "fusedReadUnlock", fixed: true},
 		}
 	}
+	rows := os.Getenv("SCHEDTEST_STUDY_ROWS") != ""
+	if rows {
+		// The saved plan has a different graph. Use the model as
+		// the reference and measure both fixed search layouts.
+		targets = []studyTarget{{dir: "examples/rowbuffer", name: "transferSSA", fixed: true}}
+	}
 	fixedOnly := os.Getenv("SCHEDTEST_STUDY_FIXED") != ""
 	if fixedOnly {
 		targets = slices.DeleteFunc(slices.Clone(targets), func(x studyTarget) bool { return !x.fixed })
@@ -202,6 +208,12 @@ func TestStudyBenchmarks(t *testing.T) {
 		if target.fixed {
 			modes = append(modes, "fixed")
 		}
+		if rows {
+			modes = []string{"fixed", "reserved"}
+			if !fixedOnly {
+				modes = append(modes, "model")
+			}
+		}
 		if sliceStudy == "reserve" && target.fixed {
 			modes = []string{"fixed", "reserved"}
 		}
@@ -247,7 +259,9 @@ func TestStudyBenchmarks(t *testing.T) {
 				studyWrite(t, tmp, src)
 				edits[path("fixed_ssa_test.go")] = tmp
 				init = "m:=machineSSA()"
-				if mode == "reserved" {
+				if mode == "reserved" && rows {
+					expectedStates = 1387 // TestStudyCompiledRowBuffer
+				} else if mode == "reserved" {
 					// Both graphs fit in 75 states. Give the visited map
 					// this information without changing the state key.
 					expectedStates = 75
@@ -269,6 +283,9 @@ func TestStudyBenchmarks(t *testing.T) {
 			// searches. The general model exposes no compact journal.
 			paired := fixedOnly && (plans != nil || target.name == "PageHits")
 			compact := (target.name == "Latency" || paired) && (mode == "fixed" || mode == "plan")
+			if rows {
+				compact = mode == "fixed" || mode == "reserved"
+			}
 			var before, after, extra string
 			if mode == "dispatch" {
 				before = "checkDispatch(b)"
