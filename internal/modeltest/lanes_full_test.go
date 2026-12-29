@@ -358,8 +358,9 @@ func (p laneProgram) check(t *testing.T) int {
 // run in parallel, since the race detector makes the searches take minutes.
 func TestLaneFull(t *testing.T) {
 	var saved atomic.Int64
+	var completed atomic.Int32
 	t.Cleanup(func() {
-		if saved.Load() == 0 {
+		if completed.Load() == laneOps && saved.Load() == 0 {
 			t.Error("symmetry merged no states")
 		}
 	})
@@ -376,6 +377,7 @@ func TestLaneFull(t *testing.T) {
 				}
 			}
 			laneProgram{Ops: [2]uint8{op, op}, Lock: true}.check(t)
+			completed.Add(1)
 		})
 	}
 }
