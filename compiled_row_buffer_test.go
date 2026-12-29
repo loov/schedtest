@@ -10,7 +10,7 @@ import (
 // to the example. Compare them in an ordinary test overlay there.
 func TestCompiledRowBufferSchedules(t *testing.T) {
 	const dir = "examples/rowbuffer"
-	src, err := os.ReadFile("internal/ssac/testdata/fixed/rowbuffer.txt")
+	src, err := os.ReadFile(filepath.Join(dir, "_checks/row_buffer.go"))
 	if err != nil {
 		t.Fatal(err)
 	}

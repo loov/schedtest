@@ -22,7 +22,7 @@ func TestCompiledStackRoots(t *testing.T) {
 			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			switch tc.name {
 			case "StackFixedRoots":
-				checkFixedFixture(t, dir, "stackfixed", code)
+				checkFixedFixture(t, dir, "_checks/stack_fixed.go", code)
 				return
 			case "StackRoots":
 				code = append(code, `
@@ -41,7 +41,7 @@ func wantRootSSA(r *rootsSSA, i int, p, q addrSSA) {
 			default:
 				return
 			}
-			checkFixedFixture(t, dir, "stackroots", code)
+			checkFixedFixture(t, dir, "_checks/stack_roots.go", code)
 		})
 	}
 }

@@ -13,5 +13,5 @@ func TestCompiledActorRecovery(t *testing.T) {
 func TestCompiledRecoveryLoop(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	fn := loadTestPackage(t, dir).Func("RecoveryLoop")
-	compareFixedFixture(t, dir, "recoveryloop", fixedWithModel(t, fn), fn)
+	compareFixedFixture(t, dir, "_checks/recovery_loop.go", fixedWithModel(t, fn), fn)
 }

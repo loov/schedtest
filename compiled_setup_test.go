@@ -57,5 +57,5 @@ func TestFixedSetup(t *testing.T) {
 func TestFixedSetupReplay(t *testing.T) {
 	const dir = "internal/modeltest"
 	fn := fixtureSetup(t, loadTestPackage(t, dir).Func("TestLoopFieldChanges"), "")
-	compareFixedFixture(t, dir, "setupreplay", fixedWithModel(t, fn), fn)
+	compareFixedFixture(t, dir, "_checks/setup_replay.go", fixedWithModel(t, fn), fn)
 }

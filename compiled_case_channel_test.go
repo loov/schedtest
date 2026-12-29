@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"path/filepath"
 	"testing"
 )
 
@@ -22,7 +23,7 @@ func TestFixedCaseChannel(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nvar setupSSA = %s\nvar expectedSSA = expected%s\nvar casesSSA = pipes\n", name, name)
-			runFixedFixture(t, dir, dir+"/check.txt", code, pkg.Func(name))
+			runFixedFixture(t, dir, filepath.Join(dir, "_checks/input.go"), code, pkg.Func(name))
 		})
 	}
 	t.Run("QueueHistory", func(t *testing.T) {
@@ -30,7 +31,7 @@ func TestFixedCaseChannel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		compareFixedFixture(t, dir, "queuehistory", code, pkg.Func("QueueHistory"))
+		compareFixedFixture(t, dir, "_checks/queue_history.go", code, pkg.Func("QueueHistory"))
 	})
 	t.Run("History", func(t *testing.T) {
 		const model = "internal/modeltest"
@@ -39,6 +40,6 @@ func TestFixedCaseChannel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkFixedFixture(t, model, "casechannel", code)
+		checkFixedFixture(t, model, "_checks/case_channel.go", code)
 	})
 }

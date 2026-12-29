@@ -33,11 +33,11 @@ func TestCompiledRecursiveFrames(t *testing.T) {
 				}
 			}
 			if tc.name == "Recursion" {
-				checkFixedFixture(t, dir, "stack", code)
+				checkFixedFixture(t, dir, "_checks/stack.go", code)
 			} else if tc.name == "StackWrite" {
-				checkFixedFixture(t, dir, "stackwrite", code)
+				checkFixedFixture(t, dir, "_checks/stack_write.go", code)
 			} else if tc.name == "DeepSum" {
-				checkFixedFixture(t, dir, "stackdepth", code)
+				checkFixedFixture(t, dir, "_checks/stack_depth.go", code)
 			}
 			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 		})

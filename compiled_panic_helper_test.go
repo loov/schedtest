@@ -10,7 +10,7 @@ func TestFixedPanicCases(t *testing.T) {
 	pkg := loadTestPackage(t, dir)
 	t.Run("TestNativeAliasPanic", func(t *testing.T) {
 		fn := fixtureSetup(t, pkg.Func("TestNativeAliasPanic"), "")
-		compareFixedFixture(t, dir, "aliaspanic", fixedWithModel(t, fn), fn)
+		compareFixedFixture(t, dir, "_checks/alias_panic.go", fixedWithModel(t, fn), fn)
 	})
 	for _, tc := range []struct{ name, cases string }{
 		{"TestNativeCasePanic", "[]bool{false,true}"},
@@ -25,7 +25,7 @@ func TestFixedPanicCases(t *testing.T) {
 			}
 			pos := offsetOf(fn)
 			code = fmt.Appendf(code, "\nconst sourceSSA,offsetSSA=%q,%d\nvar casesSSA=%s\n", pos.file, pos.offset, tc.cases)
-			compareFixedFixture(t, dir, "paniccases", code, fn)
+			compareFixedFixture(t, dir, "_checks/panic_cases.go", code, fn)
 		})
 	}
 }

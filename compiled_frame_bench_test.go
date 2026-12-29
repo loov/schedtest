@@ -29,7 +29,7 @@ func TestCompiledFrameBenchmarks(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	const bench = "-test.bench=^BenchmarkFrame(Search)?$"
 	pkg := loadTestPackage(t, dir)
-	fixture, err := filepath.Abs("internal/ssac/testdata/fixed/framebench.txt")
+	fixture, err := filepath.Abs(filepath.Join(dir, "_checks/frame_bench.go"))
 	if err != nil {
 		t.Fatal(err)
 	}

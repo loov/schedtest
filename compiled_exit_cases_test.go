@@ -9,8 +9,8 @@ func TestCompiledExitCases(t *testing.T) {
 		setup, helper, fixture   string
 		states, steps, runs, all int
 	}{
-		{"MixedExitDepths", "mixedExit", "exitcasesmixed", 38, 63, 29, 56},
-		{"ChosenExit", "chooseExit", "exitcaseschoice", 24, 34, 16, 26},
+		{"MixedExitDepths", "mixedExit", "_checks/mixed_exit.go", 38, 63, 29, 56},
+		{"ChosenExit", "chooseExit", "_checks/chosen_exit.go", 24, 34, 16, 26},
 	} {
 		t.Run(tc.setup, func(t *testing.T) {
 			fn := pkg.Func(tc.setup)

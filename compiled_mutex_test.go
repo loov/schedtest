@@ -28,7 +28,7 @@ func TestFixedMutex(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		compareFixedFixture(t, dir, "cycle", code, fn)
+		compareFixedFixture(t, dir, "_checks/cycle.go", code, fn)
 	})
 	for _, name := range []string{"Conditional", "Foreign", "Double", "Lookalike", "TwiceDeferred", "OtherDefer"} {
 		t.Run(name, func(t *testing.T) {
@@ -63,7 +63,7 @@ func TestFixedMutexPlan(t *testing.T) {
 				code = append(code, "\nvar _ [3]frameSSA=worldSSA{}.Actors\n"...)
 			}
 			code = fmt.Appendf(code, "\nconst resetSSA,statesSSA,stepsSSA=%t,%d,%d\n", tc.reset, tc.states, tc.steps)
-			checkFixedFixture(t, mutexDir, "mutexplan", code)
+			checkFixedFixture(t, mutexDir, "_checks/mutex_plan.go", code)
 		})
 	}
 }
@@ -140,7 +140,7 @@ func TestFixedConditionReplay(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, fixtureSetup(t, pkg.Func(tc.name), ""))
 			code = fmt.Appendf(code, "\nconst blockedSSA = %q\nvar awakeSSA = %#v\n", tc.blocked, tc.awake)
-			compareFixedFixture(t, dir, "condreplay", code, fixtureSetup(t, pkg.Func(tc.name), ""))
+			compareFixedFixture(t, dir, "_checks/cond_replay.go", code, fixtureSetup(t, pkg.Func(tc.name), ""))
 		})
 	}
 }
@@ -191,7 +191,7 @@ func TestFixedLockGroups(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, pkg.Func(tc.name))
 			code = fmt.Appendf(code, "\nconst groupsSSA=%d\n", tc.groups)
-			checkFixedFixture(t, mutexDir, "lockgroups", code)
+			checkFixedFixture(t, mutexDir, "_checks/lock_groups.go", code)
 		})
 	}
 }

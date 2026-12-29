@@ -178,7 +178,7 @@ func TestFixedLanePlan(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nconst addLabelSSA = %q\n", tc.label)
-			checkFixedFixture(t, laneDir, "laneplan", code)
+			checkFixedFixture(t, laneDir, "_checks/lane_plan.go", code)
 		})
 	}
 }

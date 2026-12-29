@@ -358,3 +358,57 @@ func TestFixtureAbsentHelper(t *testing.T) {
 		}
 	}
 }
+
+// Files in _checks require a generated machine, so go test ./... never
+// compiles them by itself. Each file has a unique ID, its relative path
+// in the fixture. The driver tables contain those IDs as Go literals.
+func TestFixtureInventory(t *testing.T) {
+	t.Helper()
+	referenced := map[string]bool{}
+	drivers, err := filepath.Glob("compiled_*_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, path := range drivers {
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			lit, ok := n.(*ast.BasicLit)
+			if ok && lit.Kind == token.STRING {
+				id, err := strconv.Unquote(lit.Value)
+				if err == nil && strings.HasPrefix(id, "_checks/") && strings.HasSuffix(id, ".go") {
+					referenced[id] = true
+				}
+			}
+			return true
+		})
+	}
+	found := map[string]string{}
+	for _, pattern := range []string{"examples/*", "internal/modeltest", "internal/ssac/testdata/*"} {
+		files, err := filepath.Glob(filepath.Join(pattern, "_checks", "*.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range files {
+			id := "_checks/" + filepath.Base(path)
+			if prev := found[id]; prev != "" {
+				t.Errorf("%s and %s share a fixture ID", path, prev)
+			}
+			found[id] = path
+			if !referenced[id] {
+				t.Errorf("%s has no driver", path)
+			}
+			if _, err := parser.ParseFile(fset, path, nil, 0); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	for id := range referenced {
+		if found[id] == "" {
+			t.Errorf("missing fixture %s", id)
+		}
+	}
+}

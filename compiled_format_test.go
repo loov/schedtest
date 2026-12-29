@@ -16,7 +16,7 @@ func TestFixedFormat(t *testing.T) {
 		})
 	}
 	t.Run("Pause", func(t *testing.T) {
-		compareFixedFixture(t, dir, "format", fixedWithModel(t, pkg.Func("FormatPause")), pkg.Func("FormatPause"))
+		compareFixedFixture(t, dir, "_checks/format.go", fixedWithModel(t, pkg.Func("FormatPause")), pkg.Func("FormatPause"))
 	})
 	const model = "internal/modeltest"
 	modelPkg := fixturePackage(model)

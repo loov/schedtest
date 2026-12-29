@@ -31,7 +31,7 @@ func TestFixedProgress(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nconst misuseSSA = %q\n", tc.misuse)
-			checkFixedFixture(t, model, "readonly", code)
+			checkFixedFixture(t, model, "_checks/read_only.go", code)
 		})
 	}
 	for _, tc := range []struct {
@@ -46,7 +46,7 @@ func TestFixedProgress(t *testing.T) {
 			fn := fixtureSetup(t, tests.Func(tc.name), "")
 			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst stutterSSA = %t\n", tc.stutter)
-			compareFixedFixture(t, model, "progress", code, fn)
+			compareFixedFixture(t, model, "_checks/progress.go", code, fn)
 		})
 	}
 	t.Run("Case", func(t *testing.T) {
@@ -54,6 +54,6 @@ func TestFixedProgress(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkFixedFixture(t, model, "eventually", code)
+		checkFixedFixture(t, model, "_checks/eventually.go", code)
 	})
 }

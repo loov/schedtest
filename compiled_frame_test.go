@@ -70,8 +70,8 @@ func TestCompiledExplicitFrames(t *testing.T) {
 	})
 	t.Run("Fault", func(t *testing.T) {
 		fn := pkg.Func("FramedFault")
-		compareFixedFixture(t, dir, "framefault", frameCode(t, fn, pkg.Func("maybeFault")), fn)
-		compareFixedFixture(t, dir, "framefault", fixedWithModel(t, fn), fn)
+		compareFixedFixture(t, dir, "_checks/frame_fault.go", frameCode(t, fn, pkg.Func("maybeFault")), fn)
+		compareFixedFixture(t, dir, "_checks/frame_fault.go", fixedWithModel(t, fn), fn)
 	})
 }
 
@@ -80,6 +80,6 @@ func TestCompiledSharedReturns(t *testing.T) {
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("SharedReturns")
 	code := frameCode(t, fn, pkg.Func("pick"))
-	checkFixedFixture(t, dir, "shared", code)
+	checkFixedFixture(t, dir, "_checks/shared.go", code)
 	checkCompiledGraph(t, dir, fn, code, 35, 35, 8, 8, 0)
 }

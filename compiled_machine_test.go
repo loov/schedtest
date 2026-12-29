@@ -62,7 +62,7 @@ func buildMachineIn(t *testing.T, tmp, dir string, src []byte, extra map[string]
 	if err != nil {
 		t.Fatal(err)
 	}
-	support, err := filepath.Abs("internal/ssac/testdata/fixed/runtime.txt")
+	support, err := filepath.Abs("internal/fixturetest/_overlay/runtime.go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,8 +112,8 @@ func TestFixed(t *testing.T) {
 	if _, err := compileFixedSetup(pkg.Func("Unsupported")); err == nil || !strings.Contains(err.Error(), "program.go:") {
 		t.Fatalf("missing diagnostic: %v", err)
 	}
-	checkFixedFixture(t, dir, "check", code)
-	checkFixedFixture(t, dir, "distinguished", fixedWithModel(t, pkg.Func("Distinguished")))
+	checkFixedFixture(t, dir, "_checks/page_hits.go", code)
+	checkFixedFixture(t, dir, "_checks/distinguished.go", fixedWithModel(t, pkg.Func("Distinguished")))
 }
 
 func TestFixedIndexed(t *testing.T) {
@@ -123,7 +123,7 @@ func TestFixedIndexed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedFixture(t, dir, "indexed", code)
+	checkFixedFixture(t, dir, "_checks/indexed.go", code)
 }
 
 func fixedWithModel(t *testing.T, fn *ssa.Function) []byte {
@@ -171,12 +171,12 @@ func checkBoundGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, st
 
 func compareFixedFixture(t *testing.T, dir, fixture string, code []byte, fn *ssa.Function) {
 	t.Helper()
-	runFixedFixture(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, fn)
+	runFixedFixture(t, dir, filepath.Join(dir, fixture), code, fn)
 }
 
 func checkFixedFixture(t *testing.T, dir, fixture string, code []byte) {
 	t.Helper()
-	runFixedFixture(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, nil)
+	runFixedFixture(t, dir, filepath.Join(dir, fixture), code, nil)
 }
 
 // Compare fixed searches against independently stored managed frames.
@@ -195,9 +195,9 @@ func runFixedFixture(t *testing.T, dir, path string, code []byte, ref *ssa.Funct
 		addManagedReference(t, dir, over, ref)
 	}
 
-	checks := `"compiled":TestCompiled,`
+	checks := `"compiled":checkCompiled,`
 	if ref != nil {
-		checks += `"compare":TestCompare,`
+		checks += `"compare":checkCompare,`
 	}
 	bin := buildFixture(t, t.TempDir(), dir, code, over, checks)
 	requireFixture(t, dir, bin, path, "compiled")
@@ -215,17 +215,17 @@ func TestFixedSlice(t *testing.T) {
 	})
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct{ name, fixture string }{
-		{"Grow", "slices"}, {"Overlap", "overlap"}, {"Direct", "direct"},
-		{"Offset", "offset"}, {"Capture", "capture"}, {"Observe", "observe"},
-		{"Identity", "identity"}, {"Rebind", "rebind"},
-		{"Reassign", "reassign"}, {"Publish", "publish"}, {"Replace", "replace"},
-		{"Boundary", "boundary"}, {"Chain", "chain"},
-		{"Links", "links"}, {"Relay", "relay"}, {"Deep", "deep"},
-		{"Setup", "setup"}, {"Bulk", "bulk"},
-		{"Recursive", "recursive"}, {"Diamond", "diamond"}, {"Mutual", "mutual"},
-		{"Push", "push"}, {"Drop", "drop"},
-		{"Exchange", "exchange"}, {"Roles", "roles"}, {"Wide", "wide"},
-		{"Pop", "pop"}, {"Branches", "branches"}, {"Fork", "fork"},
+		{"Grow", "_checks/slices.go"}, {"Overlap", "_checks/overlap.go"}, {"Direct", "_checks/direct.go"},
+		{"Offset", "_checks/offset.go"}, {"Capture", "_checks/capture.go"}, {"Observe", "_checks/observe.go"},
+		{"Identity", "_checks/identity.go"}, {"Rebind", "_checks/rebind.go"},
+		{"Reassign", "_checks/reassign.go"}, {"Publish", "_checks/publish.go"}, {"Replace", "_checks/replace.go"},
+		{"Boundary", "_checks/boundary.go"}, {"Chain", "_checks/chain.go"},
+		{"Links", "_checks/links.go"}, {"Relay", "_checks/relay.go"}, {"Deep", "_checks/deep.go"},
+		{"Setup", "_checks/setup.go"}, {"Bulk", "_checks/bulk.go"},
+		{"Recursive", "_checks/recursive.go"}, {"Diamond", "_checks/diamond.go"}, {"Mutual", "_checks/mutual.go"},
+		{"Push", "_checks/push.go"}, {"Drop", "_checks/drop.go"},
+		{"Exchange", "_checks/exchange.go"}, {"Roles", "_checks/roles.go"}, {"Wide", "_checks/wide.go"},
+		{"Pop", "_checks/pop.go"}, {"Branches", "_checks/branches.go"}, {"Fork", "_checks/fork.go"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
@@ -252,7 +252,7 @@ func TestFixedRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedFixture(t, dir, "restore", src)
+	checkFixedFixture(t, dir, "_checks/restore.go", src)
 }
 
 func TestFixedInitial(t *testing.T) {

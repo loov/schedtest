@@ -27,8 +27,8 @@ func TestCompiledFrameResults(t *testing.T) {
 	}
 	t.Run("Fault", func(t *testing.T) {
 		fn := pkg.Func("FramePairFault")
-		compareFixedFixture(t, dir, "framefault", frameCode(t, fn, pkg.Func("pairFault")), fn)
-		compareFixedFixture(t, dir, "framefault", fixedWithModel(t, fn), fn)
+		compareFixedFixture(t, dir, "_checks/frame_fault.go", frameCode(t, fn, pkg.Func("pairFault")), fn)
+		compareFixedFixture(t, dir, "_checks/frame_fault.go", fixedWithModel(t, fn), fn)
 	})
 	t.Run("ClosureResult", func(t *testing.T) {
 		fn := pkg.Func("Closures")

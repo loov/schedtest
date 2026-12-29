@@ -22,10 +22,10 @@ func TestFixedWaitGroup(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all) })
 	}
 	t.Run("Blocked", func(t *testing.T) {
-		compareFixedFixture(t, dir, "waitgroup", fixedWithModel(t, pkg.Func("Blocked")), pkg.Func("Blocked"))
+		compareFixedFixture(t, dir, "_checks/waitgroup.go", fixedWithModel(t, pkg.Func("Blocked")), pkg.Func("Blocked"))
 	})
 	t.Run("BlockedGroups", func(t *testing.T) {
-		compareFixedFixture(t, dir, "waitgroups", fixedWithModel(t, pkg.Func("BlockedGroups")), pkg.Func("BlockedGroups"))
+		compareFixedFixture(t, dir, "_checks/blocked_groups.go", fixedWithModel(t, pkg.Func("BlockedGroups")), pkg.Func("BlockedGroups"))
 	})
 	for _, name := range []string{"LoopDefer", "NoProgress", "Spin", "Extra", "Duplicate", "Underflow", "Overflow", "Add", "Indirect", "Repeated", "DeferredWait"} {
 		t.Run(name, func(t *testing.T) {
@@ -59,7 +59,7 @@ func TestFixedWaitGroupModel(t *testing.T) {
 			fn := fixtureSetup(t, pkg.Func(tc.test), tc.row)
 			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst remainingSSA = %d\n", tc.remaining)
-			compareFixedFixture(t, dir, "waitcounts", code, fn)
+			compareFixedFixture(t, dir, "_checks/wait_counts.go", code, fn)
 		})
 	}
 }

@@ -33,7 +33,7 @@ func TestFixedSetupCaptureModel(t *testing.T) {
 	for name, row := range map[string]string{"Load": "load then close", "CAS": "failed CAS then close"} {
 		t.Run(name, func(t *testing.T) {
 			fn := fixtureSetup(t, pkg.Func("TestLitmus"), row)
-			compareFixedFixture(t, dir, "litmusreplay", fixedWithModel(t, fn), fn)
+			compareFixedFixture(t, dir, "_checks/litmus_replay.go", fixedWithModel(t, fn), fn)
 		})
 	}
 }

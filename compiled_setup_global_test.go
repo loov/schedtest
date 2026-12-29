@@ -80,7 +80,7 @@ func TestFixedGlobal(t *testing.T) {
 	}
 	t.Run("TestNativeGlobal", func(t *testing.T) {
 		fn := pkg.Func("countNativeAttempts")
-		compareFixedFixture(t, dir, "globalreplay", fixedWithModel(t, fn), fn)
+		compareFixedFixture(t, dir, "_checks/global_replay.go", fixedWithModel(t, fn), fn)
 	})
 	// A test can change the initial value through a helper or an
 	// importing package's initializer. Neither is reproducible.

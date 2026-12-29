@@ -64,7 +64,7 @@ func TestFixedIndexFaults(t *testing.T) {
 	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"BadSliceIndex", "BadArrayIndex", "BadUnsignedIndex", "BadReboundIndex", "BadStride"} {
 		t.Run(name, func(t *testing.T) {
-			compareFixedFixture(t, dir, "framefault", fixedWithModel(t, pkg.Func(name)), pkg.Func(name))
+			compareFixedFixture(t, dir, "_checks/frame_fault.go", fixedWithModel(t, pkg.Func(name)), pkg.Func(name))
 		})
 	}
 }

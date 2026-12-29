@@ -33,7 +33,7 @@ func TestFixedInitialChannel(t *testing.T) {
 			fn := fixtureSetup(t, m.Func(name), "")
 			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst firstFailsSSA=%t\n", name == "TestNativeImplicitChoice")
-			compareFixedFixture(t, model, "initialpanic", code, fn)
+			compareFixedFixture(t, model, "_checks/initial_panic.go", code, fn)
 		})
 	}
 }

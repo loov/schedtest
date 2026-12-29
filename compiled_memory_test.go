@@ -20,7 +20,7 @@ func TestCompiledSharedMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compareFixedFixture(t, dir, "memory", appendModelFactory(fn, src), fn)
+	compareFixedFixture(t, dir, "_checks/memory.go", appendModelFactory(fn, src), fn)
 }
 
 // An address can reach a helper through a parameter or an alias.

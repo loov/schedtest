@@ -34,7 +34,7 @@ func TestFixedAtomic(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		compareFixedFixture(t, dir, "atomicpanic", code, pkg.Func("Panic"))
+		compareFixedFixture(t, dir, "_checks/atomic_panic.go", code, pkg.Func("Panic"))
 	})
 	for _, name := range []string{"LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown"} {
 		t.Run(name, func(t *testing.T) {
@@ -60,7 +60,7 @@ func TestFixedAtomicModel(t *testing.T) {
 	t.Run("Projection", func(t *testing.T) {
 		fn := fixtureSetup(t, pkg.Func("TestNativeProjection"), "")
 		code := fixedWithModel(t, fn)
-		compareFixedFixture(t, dir, "atomicprojection", code, fn)
+		compareFixedFixture(t, dir, "_checks/atomic_projection.go", code, fn)
 	})
 }
 
@@ -85,7 +85,7 @@ func TestFixedMutation(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nvar mutationSSA = %s\nconst deadlockSSA = %t\n", name, tc.deadlock)
-			compareFixedFixture(t, dir, "publication", code, fn)
+			compareFixedFixture(t, dir, "_checks/publication.go", code, fn)
 		})
 	}
 }
@@ -98,5 +98,5 @@ func TestFixedAtomicPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedFixture(t, atomicDir, "atomicplan", code)
+	checkFixedFixture(t, atomicDir, "_checks/atomic_plan.go", code)
 }

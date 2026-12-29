@@ -9,8 +9,8 @@ func TestCompiledPrivateStack(t *testing.T) {
 		name, fixture            string
 		states, steps, runs, all int
 	}{
-		{"StackPrivate", "stackprivate", 8, 10, 3, 3},
-		{"StackMixed", "stackmixed", 40, 64, 26, 70},
+		{"StackPrivate", "_checks/stack_private.go", 8, 10, 3, 3},
+		{"StackMixed", "_checks/stack_mixed.go", 40, 64, 26, 70},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)

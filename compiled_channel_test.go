@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -11,7 +12,7 @@ import (
 // because its constructor and state are private to the example.
 func TestCompiledChannelSchedules(t *testing.T) {
 	const dir = "examples/selectcase"
-	src, err := os.ReadFile("internal/ssac/testdata/fixed/channels.txt")
+	src, err := os.ReadFile(filepath.Join(dir, "_checks/channels.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +68,7 @@ func TestFixedChannelLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedFixture(t, dir, "stuck", code)
+	checkFixedFixture(t, dir, "_checks/stuck.go", code)
 }
 
 func TestFixedChannelReplay(t *testing.T) {
@@ -77,7 +78,7 @@ func TestFixedChannelReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compareFixedFixture(t, dir, "channelreplay", code, fn)
+	compareFixedFixture(t, dir, "_checks/channel_replay.go", code, fn)
 }
 
 func TestFixedPanic(t *testing.T) {
@@ -101,7 +102,7 @@ func TestFixedPanic(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = append(code, "\nvar setupSSA = "+name+"\n"...)
-			compareFixedFixture(t, dir, "panic", code, fn)
+			compareFixedFixture(t, dir, "_checks/panic.go", code, fn)
 		})
 	}
 }

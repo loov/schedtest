@@ -17,7 +17,7 @@ func TestCompiledStackTuple(t *testing.T) {
 			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.all)
 			code := frameCode(t, fn, pkg.Func("tupleDepth"))
 			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
-			checkFixedFixture(t, dir, "stacktuple", code)
+			checkFixedFixture(t, dir, "_checks/stack_tuple.go", code)
 		})
 	}
 }

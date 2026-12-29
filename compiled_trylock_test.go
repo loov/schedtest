@@ -49,7 +49,7 @@ func TestFixedTryLockReplay(t *testing.T) {
 	// In "load then Unlock", TryLock can fail after the holder
 	// reads stopped but before the holder releases the lock.
 	fn := fixtureSetup(t, pkg.Func("TestLitmus"), "load then Unlock")
-	compareFixedFixture(t, dir, "tryreplay", fixedWithModel(t, fn), fn)
+	compareFixedFixture(t, dir, "_checks/try_replay.go", fixedWithModel(t, fn), fn)
 }
 
 func TestCompiledSharedTryLock(t *testing.T) {
@@ -93,5 +93,5 @@ func TestCompiledTryLockHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedFixture(t, dir, "tryhistory", code)
+	checkFixedFixture(t, dir, "_checks/try_history.go", code)
 }

@@ -8,7 +8,7 @@ func TestCompiledDepthAccess(t *testing.T) {
 	t.Run("SilentTree", func(t *testing.T) {
 		fn := pkg.Func("SilentTree")
 		code := frameCode(t, fn, pkg.Func("silentChild"))
-		checkFixedFixture(t, dir, "depth_access", code)
+		checkFixedFixture(t, dir, "_checks/depth_access.go", code)
 		checkCompiledGraph(t, dir, fn, code, 10, 13, 5, 5, 0)
 	})
 	t.Run("ChannelTree", func(t *testing.T) {

@@ -22,7 +22,7 @@ func TestFixedUnusedReceiver(t *testing.T) {
 	for _, row := range []string{"printedCount", "loggedCount", "helpedCount", "readCount", "comparedCount", "assertedCount"} {
 		t.Run("TestGlobalPrinted/"+row, func(t *testing.T) {
 			fn := fixtureSetup(t, modelPkg(t).Func("TestGlobalPrinted"), row)
-			compareFixedFixture(t, model, "receiverpush", fixedWithModel(t, fn), fn)
+			compareFixedFixture(t, model, "_checks/receiver_push.go", fixedWithModel(t, fn), fn)
 		})
 	}
 }

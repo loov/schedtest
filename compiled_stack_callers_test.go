@@ -25,15 +25,15 @@ func TestCompiledStackCallers(t *testing.T) {
 			code := frameCode(t, fn, pkg.Func(tc.helper))
 			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			if tc.name == "StackPointerCallers" {
-				checkFixedFixture(t, dir, "stackpointercallers", code)
+				checkFixedFixture(t, dir, "_checks/stack_pointer_callers.go", code)
 				return
 			}
 			if tc.name == "StackPrivateCallers" {
-				checkFixedFixture(t, dir, "stackprivatecallers", code)
+				checkFixedFixture(t, dir, "_checks/stack_private_callers.go", code)
 				return
 			}
 			code = fmt.Appendf(code, "const firstSSA, secondSSA = %d, %d\n", tc.first, tc.second)
-			checkFixedFixture(t, dir, "stackcallers", code)
+			checkFixedFixture(t, dir, "_checks/stack_callers.go", code)
 		})
 	}
 }
@@ -45,7 +45,7 @@ func TestCompiledStackChoice(t *testing.T) {
 	checkFixedGraph(t, dir, fn, 16, 18, 3, 3)
 	code := frameCode(t, fn, pkg.Func("sumDepth"))
 	checkCompiledGraph(t, dir, fn, code, 16, 18, 3, 3, 0)
-	checkFixedFixture(t, dir, "stackchoice", code)
+	checkFixedFixture(t, dir, "_checks/stack_choice.go", code)
 }
 
 func TestCompiledConsumedChoice(t *testing.T) {
@@ -55,5 +55,5 @@ func TestCompiledConsumedChoice(t *testing.T) {
 	checkFixedGraph(t, dir, fn, 17, 17, 3, 3)
 	code := frameCode(t, fn, pkg.Func("sumDepth"))
 	checkCompiledGraph(t, dir, fn, code, 17, 17, 3, 3, 0)
-	checkFixedFixture(t, dir, "stackconsumed", code)
+	checkFixedFixture(t, dir, "_checks/stack_consumed.go", code)
 }

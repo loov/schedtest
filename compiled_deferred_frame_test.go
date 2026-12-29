@@ -9,8 +9,8 @@ func TestCompiledDeferredFrames(t *testing.T) {
 		setup, helper, fixture   string
 		states, steps, runs, all int
 	}{
-		{"DeferredPair", "deferredPair", "deferredpair", 61, 61, 16, 16},
-		{"DeferredElement", "deferredElement", "deferredelement", 60, 100, 42, 252},
+		{"DeferredPair", "deferredPair", "_checks/deferred_pair.go", 61, 61, 16, 16},
+		{"DeferredElement", "deferredElement", "_checks/deferred_element.go", 60, 100, 42, 252},
 	} {
 		t.Run(tc.setup, func(t *testing.T) {
 			fn := pkg.Func(tc.setup)
@@ -23,7 +23,7 @@ func TestCompiledDeferredFrames(t *testing.T) {
 			t.Run("framed", func(t *testing.T) {
 				code := frameCode(t, fn, pkg.Func(tc.helper))
 				if tc.setup == "DeferredElement" {
-					checkFixedFixture(t, dir, "deferstack", code)
+					checkFixedFixture(t, dir, "_checks/defer_stack.go", code)
 				}
 				check(t, code)
 			})

@@ -9,5 +9,5 @@ func TestCompiledStackResult(t *testing.T) {
 	checkFixedGraph(t, dir, fn, 60, 100, 42, 252)
 	code := frameCode(t, fn, pkg.Func("resultDepth"))
 	checkCompiledGraph(t, dir, fn, code, 60, 100, 42, 252, 0)
-	checkFixedFixture(t, dir, "stackresult", code)
+	checkFixedFixture(t, dir, "_checks/stack_result.go", code)
 }

@@ -71,7 +71,7 @@ func TestFixedLoopBudget(t *testing.T) {
 	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"spin", "limitEdge"} {
 		t.Run(name, func(t *testing.T) {
-			compareFixedFixture(t, dir, "loopbudget", fixedWithModel(t, pkg.Func(name)), pkg.Func(name))
+			compareFixedFixture(t, dir, "_checks/loop_budget.go", fixedWithModel(t, pkg.Func(name)), pkg.Func(name))
 		})
 	}
 	t.Run("reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("reset"), 6, 7, 2, 2) })
