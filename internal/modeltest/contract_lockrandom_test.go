@@ -173,7 +173,7 @@ func lockOutcome(err error) string {
 // TestDirectiveLocksRandom does the same for random programs. Each plain one has
 // an outcome known in advance, so a mistake in the generator shows.
 func TestDirectiveLocksRandom(t *testing.T) {
-	for seed := range 24 {
+	for seed := range lockSeeds {
 		marked, plain, want, group, split := lockPrograms(seed)
 		for _, shared := range []bool{false, true} {
 			t.Run(fmt.Sprintf("seed%d/shared%t", seed, shared), func(t *testing.T) {
@@ -206,6 +206,35 @@ func TestDirectiveLocksRandom(t *testing.T) {
 // TestDirectiveLocksTable compares a directive with the same check in plain Go,
 // which reads without the lock where its actor holds it.
 func TestDirectiveLocksTable(t *testing.T) {
+	directiveLocksTablePrograms(func(name string, shared bool, plain, marked, expected string, restart bool) {
+		t.Run(name, func(t *testing.T) {
+			run := func(src string) error {
+				_, err := compileDirectives(t, shared, src).Explore(schedtest.Options{})
+				return err
+			}
+			want := expected
+			if want == "wait" {
+				want = "deadlock"
+			}
+			if restart {
+				want = "assert"
+			}
+			err := run(plain)
+			got := snapshotOutcome(err)
+			if err != nil && strings.Contains(err.Error(), "plain failed") {
+				got = "assert"
+			}
+			if got != want {
+				t.Fatalf("plain: want %s, got %v", want, err)
+			}
+			if err := run(marked); lockOutcome(err) != expected {
+				t.Errorf("want %s, got %v", expected, err)
+			}
+		})
+	})
+}
+
+func directiveLocksTablePrograms(yield func(name string, shared bool, plain, marked, expected string, restart bool)) {
 	const (
 		change = "w.mu.Lock(); w.n++; w.at.Add(1); w.k++; w.mu.Unlock()"
 		write  = "w.rw.Lock(); w.n++; w.at.Add(1); w.k++; w.rw.Unlock()"
@@ -235,38 +264,19 @@ func TestDirectiveLocksTable(t *testing.T) {
 			"w.mu.Lock(); w.n++; w.at.Store(1); w.mu.Unlock()", "passes", ""},
 	} {
 		for _, shared := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/shared%t", tt.name, shared), func(t *testing.T) {
-				plain := tt.plain
-				if plain == "" {
-					plain = tt.check
-				}
-				const program = directiveProgram + `
+			plain := tt.plain
+			if plain == "" {
+				plain = tt.check
+			}
+			const program = directiveProgram + `
 func afterReader(w *world) bool { w.rw.Lock(); defer w.rw.Unlock(); return w.at.Load() == 1 }
 `
-				run := func(first string) error {
-					src := strings.NewReplacer("ACT", tt.act, "CHECK", tt.check, "PLAIN", plain, "CHANGE", tt.change, "FIRST", first+"(w)").Replace(program)
-					_, err := compileDirectives(t, shared, src).Explore(schedtest.Options{})
-					return err
-				}
-				want := tt.want
-				if want == "wait" {
-					want = "deadlock"
-				}
-				if tt.name == "restart" {
-					want = "assert"
-				}
-				err := run("plain")
-				got := snapshotOutcome(err)
-				if err != nil && strings.Contains(err.Error(), "plain failed") {
-					got = "assert"
-				}
-				if got != want {
-					t.Fatalf("plain: want %s, got %v", want, err)
-				}
-				if err := run(tt.first); lockOutcome(err) != tt.want {
-					t.Errorf("want %s, got %v", tt.want, err)
-				}
-			})
+			source := func(first string) string {
+				return strings.NewReplacer("ACT", tt.act, "CHECK", tt.check, "PLAIN", plain, "CHANGE", tt.change, "FIRST", first+"(w)").Replace(program)
+			}
+			yield(fmt.Sprintf("%s/shared%t", tt.name, shared), shared, source("plain"), source(tt.first), tt.want, tt.name == "restart")
 		}
 	}
 }
+
+const lockSeeds = 24

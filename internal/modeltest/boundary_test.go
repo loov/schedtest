@@ -48,6 +48,7 @@ func runCompiledTests() error {
 		{Owner: TestImportedSentinel, Config: sentinel},
 	}
 	variants.configurations()
+	variants.programs()
 	if err := variants.nativeReplay(); err != nil {
 		return err
 	}

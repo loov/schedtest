@@ -418,9 +418,9 @@ func f(c *counter) { c.twice() }`, "f(newCounter())"},
 // compares a snapshot with. Go does not see the assert that uses it.
 var snapshotPlain = regexp.MustCompile(`(?m)^(\s*)([xz])(?:, own)? := .*$`)
 
-// compileSnapshots loads the programs together. A program declares f and
+// snapshotConfig combines the programs together. A program declares f and
 // perhaps a type or method of its own.
-func compileSnapshots(shared bool, cases []snapshotCase) (schedtest.Machine[schedtest.ModelState], error) {
+func snapshotConfig(shared bool, cases []snapshotCase) schedtest.ModelConfig {
 	var src, calls strings.Builder
 	for i, c := range cases {
 		name := strings.NewReplacer("func f(", fmt.Sprintf("func f%d(", i), "func f[", fmt.Sprintf("func f%d[", i))
@@ -429,7 +429,7 @@ func compileSnapshots(shared bool, cases []snapshotCase) (schedtest.Machine[sche
 		fmt.Fprintf(&calls, "case %d:\n%s\n", i, strings.ReplaceAll(do, " f(", fmt.Sprintf(" f%d(", i)))
 	}
 	text := strings.Replace(snapshotDecls, "COUNT", fmt.Sprint(len(cases)), 1) + src.String() + "func snapshotRun(i int, start chan int, helper *counter) {\nswitch i {\n" + calls.String() + "}\n}\n"
-	return schedtest.ModelConfig{SharedMemory: shared, Overlay: map[string][]byte{"program.go": []byte(text)}}.Compile(snapshotprogram.Setup)
+	return schedtest.ModelConfig{SharedMemory: shared, Overlay: map[string][]byte{"program.go": []byte(text)}}
 }
 
 // runProgram runs one case until the first actor is done. The other actors only
@@ -459,16 +459,13 @@ func runProgram(m schedtest.Machine[schedtest.ModelState], number int) error {
 // TestSnapshot compares snapshots with plain variables that get the same
 // value. The same program with the opposite check has to fail.
 func TestSnapshot(t *testing.T) {
-	var wrong []snapshotCase
-	for _, c := range snapshotCases {
-		wrong = append(wrong, snapshotCase{c.name, strings.Replace(c.code, "assert x ==", "assert x !=", 1), c.do})
-	}
+	wrong := wrongSnapshots()
 	for _, shared := range []bool{false, true} {
-		right, err := compileSnapshots(shared, snapshotCases)
+		right, err := snapshotConfig(shared, snapshotCases).Compile(snapshotprogram.Setup)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wrong, err := compileSnapshots(shared, wrong)
+		wrong, err := snapshotConfig(shared, wrong).Compile(snapshotprogram.Setup)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -486,6 +483,20 @@ func TestSnapshot(t *testing.T) {
 // TestSnapshotFailures checks the errors that Go or the interpreter finds. The
 // first line of each program has the number 1.
 func TestSnapshotFailures(t *testing.T) {
+	snapshotFailurePrograms(func(name, want string, cfg schedtest.ModelConfig) {
+		t.Run(name, func(t *testing.T) {
+			m, err := cfg.Compile(snapshotprogram.Setup)
+			if err == nil {
+				err = runProgram(m, 0)
+			}
+			if err == nil || !strings.Contains(strings.ReplaceAll(err.Error(), "f0", "f"), want) {
+				t.Errorf("want %q, got %v", want, err)
+			}
+		})
+	})
+}
+
+func snapshotFailurePrograms(yield func(name, want string, cfg schedtest.ModelConfig)) {
 	for _, tt := range []struct{ name, code, want string }{
 		{"unused", `func f(c *counter) {
 	//schedtest:snapshot y = c.n
@@ -556,16 +567,8 @@ func f(c *counter) {
 	//schedtest:assert y == 1
 }`, "program.go:3"},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			const first = "//line program.go:1:1\n"
-			m, err := compileSnapshots(false, []snapshotCase{{tt.name, first + tt.code, "f(newCounter())"}})
-			if err == nil {
-				err = runProgram(m, 0)
-			}
-			if err == nil || !strings.Contains(strings.ReplaceAll(err.Error(), "f0", "f"), tt.want) {
-				t.Errorf("want %q, got %v", tt.want, err)
-			}
-		})
+		const first = "//line program.go:1:1\n"
+		yield(tt.name, tt.want, snapshotConfig(false, []snapshotCase{{tt.name, first + tt.code, "f(newCounter())"}}))
 	}
 }
 
@@ -573,29 +576,10 @@ func f(c *counter) {
 // SharedMemory no more than the same checks in Go. The values are always the
 // same, so that they do not tell states apart.
 func TestSnapshotSteps(t *testing.T) {
-	const plain = `func f(c *counter) {
-	c.n++
-	c.n++
-	use(func() {
-		c.n++
-	})
-	for range seq {
-		c.n++
-	}
-	c.mu.Lock()
-	c.mu.Unlock()
-}`
-	marked := strings.NewReplacer(
-		"{\n\tc.n++\n\tc.n++", "{\n\tc.n++\n\t//schedtest:snapshot y = c.n*0 + 1\n\t//schedtest:snapshot p = c.pos\n\tc.n++",
-		"\t\tc.n++\n", "\t\tc.n++\n\t\t//schedtest:assert y == 1 && p.y == 2\n",
-		"\tc.mu.Unlock()", "\t//schedtest:assert y == 1 && p == c.pos\n\tc.mu.Unlock()").Replace(plain)
-	written := strings.NewReplacer(
-		"//schedtest:snapshot y =", "y :=", "//schedtest:snapshot p =", "p :=",
-		"//schedtest:assert y == 1 && p.y == 2", "if y != 1 || p.y != 2 { panic(1) }",
-		"//schedtest:assert y == 1 && p == c.pos", "if y != 1 || p != c.pos { panic(1) }").Replace(marked)
+	marked, written, plain := snapshotSteps()
 	for _, shared := range []bool{false, true} {
 		explore := func(code string) (states, steps int) {
-			m, err := compileSnapshots(shared, []snapshotCase{{"", code, "f(helper); start <- 1"}})
+			m, err := stepConfig(shared, code).Compile(snapshotprogram.Setup)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -616,4 +600,40 @@ func TestSnapshotSteps(t *testing.T) {
 			t.Errorf("%d states in %d steps with directives, want %d in %d", states, steps, wantStates, wantSteps)
 		}
 	}
+}
+
+func wrongSnapshots() []snapshotCase {
+	var wrong []snapshotCase
+	for _, c := range snapshotCases {
+		wrong = append(wrong, snapshotCase{c.name, strings.Replace(c.code, "assert x ==", "assert x !=", 1), c.do})
+	}
+	return wrong
+}
+
+func snapshotSteps() (string, string, string) {
+	const plain = `func f(c *counter) {
+	c.n++
+	c.n++
+	use(func() {
+		c.n++
+	})
+	for range seq {
+		c.n++
+	}
+	c.mu.Lock()
+	c.mu.Unlock()
+}`
+	marked := strings.NewReplacer(
+		"{\n\tc.n++\n\tc.n++", "{\n\tc.n++\n\t//schedtest:snapshot y = c.n*0 + 1\n\t//schedtest:snapshot p = c.pos\n\tc.n++",
+		"\t\tc.n++\n", "\t\tc.n++\n\t\t//schedtest:assert y == 1 && p.y == 2\n",
+		"\tc.mu.Unlock()", "\t//schedtest:assert y == 1 && p == c.pos\n\tc.mu.Unlock()").Replace(plain)
+	written := strings.NewReplacer(
+		"//schedtest:snapshot y =", "y :=", "//schedtest:snapshot p =", "p :=",
+		"//schedtest:assert y == 1 && p.y == 2", "if y != 1 || p.y != 2 { panic(1) }",
+		"//schedtest:assert y == 1 && p == c.pos", "if y != 1 || p != c.pos { panic(1) }").Replace(marked)
+	return marked, written, plain
+}
+
+func stepConfig(shared bool, code string) schedtest.ModelConfig {
+	return snapshotConfig(shared, []snapshotCase{{"", code, "f(helper); start <- 1"}})
 }

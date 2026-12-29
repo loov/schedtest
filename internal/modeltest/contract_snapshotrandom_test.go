@@ -220,10 +220,8 @@ func (g *snapshotProgram) block(size, depth int, names []string, held bool) {
 	}
 }
 
-// machines compiles both programs. group runs the first function in two
-// interchangeable actors, or in two that own a lane each, and otherwise two
-// functions run.
-func (g *snapshotProgram) machines(group bool) (marked, plain schedtest.Machine[schedtest.ModelState], err error) {
+// configs generates the directive and plain programs from the same seed.
+func (g *snapshotProgram) configs(group bool) (marked, plain schedtest.ModelConfig) {
 	actors := `s.Go("a", func(*schedtest.Actor) { f0(w, count, 0) }); s.Go("b", func(*schedtest.Actor) { f1(w, count, 1) })`
 	if group {
 		actors = `s.Group("a", 2, func(*schedtest.Actor) { f0(w, count, 0) })`
@@ -247,14 +245,11 @@ func (g *snapshotProgram) machines(group bool) (marked, plain schedtest.Machine[
 		directives, variables = directives+c.marked, variables+c.plain
 	}
 	const bump = "func bump(w *world, count chan int, id worker) {\nw.mu.Lock()\nADD\nw.mu.Unlock()\n}\nvar _ = bump\n"
-	compile := func(setup func(*schedtest.Scenario), body string) (schedtest.Machine[schedtest.ModelState], error) {
+	config := func(body string) schedtest.ModelConfig {
 		text := strings.Replace(snapshotWorld, "ACTORS", actors, 1) + strings.NewReplacer("ADD", add, "N", n).Replace(body)
-		return schedtest.ModelConfig{SharedMemory: g.shared, Overlay: map[string][]byte{"program.go": []byte(text)}}.Compile(setup)
+		return schedtest.ModelConfig{SharedMemory: g.shared, Overlay: map[string][]byte{"program.go": []byte(text)}}
 	}
-	if marked, err = compile(snapshotprogram.Setup, directives+bump); err == nil {
-		plain, err = compile(snapshotprogram.SetupPlain, variables+bump)
-	}
-	return marked, plain, err
+	return config(directives + bump), config(variables + bump)
 }
 
 func choose[T any](r *rand.Rand, list []T) T { return list[r.IntN(len(list))] }
@@ -268,32 +263,19 @@ func choose[T any](r *rand.Rand, list []T) T { return list[r.IntN(len(list))] }
 // something before, and an assert is no act as a plain read is. So the
 // directives take fewer steps then, but fail alike.
 func TestSnapshotRandom(t *testing.T) {
-	modes := []struct {
-		counter       string
-		shared, lanes bool
-	}{
-		{"field", false, false}, {"field", true, false}, {"field", true, true}, {"length", true, false}, {"length", false, false}, {"length", false, true},
-		{"atomic", false, false}, {"atomic", true, true},
-	}
-	for part := range 8 {
+	for part := range snapshotParts {
 		t.Run(fmt.Sprint(part), func(t *testing.T) {
 			t.Parallel()
 			failed, passed, merged := 0, 0, 0
-			for i, mode := range modes {
-				seed := len(modes)*part + i
-				g := &snapshotProgram{rand: rand.New(rand.NewPCG(uint64(seed), 10)), counter: mode.counter, shared: mode.shared, lanes: mode.lanes, guard: mode.counter == "atomic" || i == 2}
-				group := (part+i)%2 == 0 || mode.lanes
-				steps := g.counter == "atomic" || g.counter == "field" && g.shared // each plain access is one
-				size := 5
-				if steps {
-					size = 3
+			for i, mode := range snapshotModes {
+				seed := len(snapshotModes)*part + i
+				g, group, steps := randomSnapshot(part, i)
+				markedCfg, plainCfg := g.configs(group)
+				marked, err := markedCfg.Compile(snapshotprogram.Setup)
+				if err != nil {
+					t.Fatalf("%v\n%s", err, g.marked.String())
 				}
-				for i := range 2 {
-					g.both("func f%d(w *world, count chan int, id worker) {", i)
-					g.block(size, 0, nil, false)
-					g.both("}")
-				}
-				marked, plain, err := g.machines(group)
+				plain, err := plainCfg.Compile(snapshotprogram.SetupPlain)
 				if err != nil {
 					t.Fatalf("%v\n%s", err, g.marked.String())
 				}
@@ -358,4 +340,32 @@ func snapshotOutcome(err error) string {
 		return "assert"
 	}
 	return ""
+}
+
+const snapshotParts = 8
+
+var snapshotModes = []struct {
+	counter       string
+	shared, lanes bool
+}{
+	{"field", false, false}, {"field", true, false}, {"field", true, true}, {"length", true, false}, {"length", false, false}, {"length", false, true},
+	{"atomic", false, false}, {"atomic", true, true},
+}
+
+func randomSnapshot(part, i int) (*snapshotProgram, bool, bool) {
+	mode := snapshotModes[i]
+	seed := len(snapshotModes)*part + i
+	g := &snapshotProgram{rand: rand.New(rand.NewPCG(uint64(seed), 10)), counter: mode.counter, shared: mode.shared, lanes: mode.lanes, guard: mode.counter == "atomic" || i == 2}
+	group := (part+i)%2 == 0 || mode.lanes
+	steps := g.counter == "atomic" || g.counter == "field" && g.shared // each plain access is one
+	size := 5
+	if steps {
+		size = 3
+	}
+	for i := range 2 {
+		g.both("func f%d(w *world, count chan int, id worker) {", i)
+		g.block(size, 0, nil, false)
+		g.both("}")
+	}
+	return g, group, steps
 }

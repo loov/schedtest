@@ -8,6 +8,17 @@ import (
 )
 
 func TestSourceImportIdentity(t *testing.T) {
+	sourceImportIdentityPrograms(func(name string, shared bool, program string) {
+		t.Run(name, func(t *testing.T) {
+			m := compileDirectives(t, shared, program)
+			if _, err := m.Explore(schedtest.Options{}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	})
+}
+
+func sourceImportIdentityPrograms(yield func(name string, shared bool, program string)) {
 	const program = `package snapshotprogram
 import (
 IMPORTS
@@ -30,15 +41,10 @@ func Setup(s *schedtest.Scenario) {
 		`"bufio"; "net/http"`,
 		`"encoding/json"; "bytes"; "net/http"; "bufio"`,
 	} {
-		t.Run(imports, func(t *testing.T) {
-			src := strings.Replace(program, "IMPORTS", imports, 1)
-			if strings.Contains(imports, "json") {
-				src += `func compact(b *bytes.Buffer) { json.Compact(b,nil) }`
-			}
-			m := compileDirectives(t, false, src)
-			if _, err := m.Explore(schedtest.Options{}); err != nil {
-				t.Fatal(err)
-			}
-		})
+		src := strings.Replace(program, "IMPORTS", imports, 1)
+		if strings.Contains(imports, "json") {
+			src += `func compact(b *bytes.Buffer) { json.Compact(b,nil) }`
+		}
+		yield(imports, false, src)
 	}
 }

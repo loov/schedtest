@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -134,6 +136,19 @@ func TestSnapshotStates(t *testing.T) {
 // keeps it and an operation in the same step. Each schedule without a switch
 // there passes.
 func TestSnapshotActs(t *testing.T) {
+	snapshotActsPrograms(func(name string, shared bool, program string) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := compileDirectives(t, shared, program)
+
+			if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), " failed at program.go") {
+				t.Error("want a failed check, got", err)
+			}
+		})
+	})
+}
+
+func snapshotActsPrograms(yield func(name string, shared bool, program string)) {
 	const program = `package snapshotprogram
 
 import ("context"; "sync"; "sync/atomic")
@@ -189,13 +204,7 @@ func ensures(w *world) { ACT }
 		{"w.n", "w.n++", "close(w.done)", true},
 	} {
 		for _, first := range []string{"snapshot", "ensures"} {
-			t.Run(first+" "+tt.read+" "+tt.act, func(t *testing.T) {
-				t.Parallel()
-				m := compileDirectives(t, tt.shared, strings.NewReplacer("READ", tt.read, "CHANGE", tt.change, "ACT", tt.act, "FIRST", first).Replace(program))
-				if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), " failed at program.go") {
-					t.Error("want a failed check, got", err)
-				}
-			})
+			yield(first+" "+tt.read+" "+tt.act, tt.shared, strings.NewReplacer("READ", tt.read, "CHANGE", tt.change, "ACT", tt.act, "FIRST", first).Replace(program))
 		}
 	}
 }
@@ -203,13 +212,7 @@ func ensures(w *world) { ACT }
 // compileDirectives compiles a program whose Setup follows a line //LINE.
 func compileDirectives(t *testing.T, shared bool, program string) schedtest.Machine[schedtest.ModelState] {
 	t.Helper()
-	src, err := os.ReadFile("testdata/snapshotprogram/program.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	setup := bytes.Count(src[:bytes.Index(src, []byte("func Setup"))], []byte("\n")) + 1
-	program = strings.Replace(program, "//LINE", fmt.Sprintf("//line program.go:%d", setup), 1)
-	m, err := schedtest.ModelConfig{SharedMemory: shared, Overlay: map[string][]byte{"program.go": []byte(program)}}.Compile(snapshotprogram.Setup)
+	m, err := directiveConfig(shared, program).Compile(snapshotprogram.Setup)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, program)
 	}
@@ -360,6 +363,25 @@ func plain(w *world) {
 // directive after it that reads what plain code would stop for. The operation
 // is what enables the other actor.
 func TestDirectiveStarts(t *testing.T) {
+	directiveStartsPrograms(func(name string, shared bool, program string, first string) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := compileDirectives(t, shared, program)
+
+			for _, opts := range []schedtest.Options{{}, {Reduction: schedtest.ReductionPartialOrder, Verify: true}, {Reduction: schedtest.ReductionDynamicOrder}, {Reduction: schedtest.ReductionDPOR}, {Auto: true}} {
+				_, err := m.Explore(opts)
+				if err == nil || !strings.Contains(err.Error(), " failed") || strings.Contains(err.Error(), "TestDirective") {
+					t.Fatalf("%+v: want a failed check, got %v", opts, err)
+				}
+				if first == "assert" && !strings.Contains(err.Error(), "contract") {
+					t.Fatalf("the steps do not show the start of the directive: %v", err)
+				}
+			}
+		})
+	})
+}
+
+func directiveStartsPrograms(yield func(name string, shared bool, program string, first string)) {
 	const add = "w.at.Add(1)"
 	type directiveCase struct {
 		act, check, change string
@@ -429,19 +451,7 @@ func TestDirectiveStarts(t *testing.T) {
 			if first == "deferred" && strings.HasPrefix(tt.act, "w.hits") {
 				continue
 			}
-			t.Run(fmt.Sprintf("%s %s %s %t", first, tt.act, tt.check, tt.shared), func(t *testing.T) {
-				t.Parallel()
-				m := compileDirectives(t, tt.shared, strings.NewReplacer("ACT", tt.act, "CHECK", tt.check, "PLAIN", tt.check, "CHANGE", tt.change, "FIRST", first+"(w)").Replace(directiveProgram))
-				for _, opts := range []schedtest.Options{{}, {Reduction: schedtest.ReductionPartialOrder, Verify: true}, {Reduction: schedtest.ReductionDynamicOrder}, {Reduction: schedtest.ReductionDPOR}, {Auto: true}} {
-					_, err := m.Explore(opts)
-					if err == nil || !strings.Contains(err.Error(), " failed") || strings.Contains(err.Error(), "TestDirective") {
-						t.Fatalf("%+v: want a failed check, got %v", opts, err)
-					}
-					if first == "assert" && !strings.Contains(err.Error(), "contract") {
-						t.Fatalf("the steps do not show the start of the directive: %v", err)
-					}
-				}
-			})
+			yield(fmt.Sprintf("%s %s %s %t", first, tt.act, tt.check, tt.shared), tt.shared, strings.NewReplacer("ACT", tt.act, "CHECK", tt.check, "PLAIN", tt.check, "CHANGE", tt.change, "FIRST", first+"(w)").Replace(directiveProgram), first)
 		}
 	}
 }
@@ -450,6 +460,15 @@ func TestDirectiveStarts(t *testing.T) {
 // only what it makes itself: a variable that a literal captures, and a store to
 // new memory before it looks at a channel.
 func TestDirectiveLocal(t *testing.T) {
+	directiveLocalPrograms(func(run, program string) {
+
+		if _, err := compileDirectives(t, true, program).Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "assert failed") {
+			t.Errorf("%s: want a failed assert, got %v", run, err)
+		}
+	})
+}
+
+func directiveLocalPrograms(yield func(run, program string)) {
 	const program = `package snapshotprogram
 
 import "github.com/loov/schedtest"
@@ -476,9 +495,7 @@ func send(hits, done chan int) { <-done; hits <- 1 }
 func length(hits chan int) int { p := new(int); *p = 1; return len(hits) }
 `
 	for _, run := range []string{"captured()", "stored(make(chan int, 1), make(chan int))"} {
-		if _, err := compileDirectives(t, true, strings.Replace(program, "RUN", run, 1)).Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "assert failed") {
-			t.Errorf("%s: want a failed assert, got %v", run, err)
-		}
+		yield(run, strings.Replace(program, "RUN", run, 1))
 	}
 }
 
@@ -486,6 +503,26 @@ func length(hits chan int) int { p := new(int); *p = 1; return len(hits) }
 // code would not stop for what they read, or nothing that the step did matters
 // to others. A directive never stops halfway.
 func TestDirectiveStays(t *testing.T) {
+	directiveStaysPrograms(func(name string, shared bool, programs [2]string, more bool) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var states [2]int
+			for i, program := range programs {
+				m := compileDirectives(t, shared, program)
+				r, err := m.Explore(schedtest.Options{Verify: true})
+				if err != nil {
+					t.Fatal(err)
+				}
+				states[i] = r.States
+			}
+			if states[1] > states[0] != more {
+				t.Errorf("%d states, and %d with a check that reads nothing", states[1], states[0])
+			}
+		})
+	})
+}
+
+func directiveStaysPrograms(yield func(name string, shared bool, programs [2]string, more bool)) {
 	const later = "<-w.done; w.at.Add(1); w.hits <- 1; w.n++"
 	for _, tt := range []struct {
 		act, check, change string
@@ -505,21 +542,11 @@ func TestDirectiveStays(t *testing.T) {
 		{"close(w.done)", "w.at.Load() == w.at.Load()", later, false},
 	} {
 		for _, first := range []string{"assert", "requires", "ensures"} {
-			t.Run(first+" "+tt.act+" "+tt.check, func(t *testing.T) {
-				t.Parallel()
-				var states [2]int
-				for i, check := range []string{"w != nil", tt.check} {
-					m := compileDirectives(t, tt.shared, strings.NewReplacer("ACT", tt.act, "CHECK", check, "PLAIN", "true", "CHANGE", tt.change, "FIRST", first+"(w)").Replace(directiveProgram))
-					r, err := m.Explore(schedtest.Options{Verify: true})
-					if err != nil {
-						t.Fatal(err)
-					}
-					states[i] = r.States
-				}
-				if more := strings.Count(tt.check, "at.Load") == 2; states[1] > states[0] != more {
-					t.Errorf("%d states, and %d with a check that reads nothing", states[1], states[0])
-				}
-			})
+			var programs [2]string
+			for i, check := range []string{"w != nil", tt.check} {
+				programs[i] = strings.NewReplacer("ACT", tt.act, "CHECK", check, "PLAIN", "true", "CHANGE", tt.change, "FIRST", first+"(w)").Replace(directiveProgram)
+			}
+			yield(first+" "+tt.act+" "+tt.check, tt.shared, programs, strings.Count(tt.check, "at.Load") == 2)
 		}
 	}
 }
@@ -528,6 +555,16 @@ func TestDirectiveStays(t *testing.T) {
 // call counts as an act, as a plain call does. The close after it then lets
 // others run first.
 func TestSnapshotDeferred(t *testing.T) {
+	snapshotDeferredPrograms(func(name, program, want string) {
+
+		_, err := compileDirectives(t, false, program).Explore(schedtest.Options{})
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: want %q, got %v", name, want, err)
+		}
+	})
+}
+
+func snapshotDeferredPrograms(yield func(name, program, want string)) {
 	const helper = "\nfunc loads(w *world) int { defer w.at.Load(); return w.n }" +
 		"\nfunc swaps(w *world) int { defer w.at.CompareAndSwap(7, 1); return w.n }" +
 		"\nfunc direct(w *world) int { w.at.Load(); return w.n }" +
@@ -535,10 +572,7 @@ func TestSnapshotDeferred(t *testing.T) {
 	for name, want := range map[string]string{"loads": "assert failed", "swaps": "assert failed", "direct": "assert failed", "nothing": ""} {
 		body := "\n//schedtest:snapshot n = " + name + "(w)\nclose(w.done)\n//schedtest:assert w.n == n\n"
 		program := strings.NewReplacer("ACT", "", "CHECK", "true", "PLAIN", "true", "CHANGE", "w.mu.Lock(); w.n++; w.mu.Unlock()", "FIRST", body, "//LINE", helper+"\n//LINE").Replace(directiveProgram)
-		_, err := compileDirectives(t, false, program).Explore(schedtest.Options{})
-		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
-			t.Errorf("%s: want %q, got %v", name, want, err)
-		}
+		yield(name, program, want)
 	}
 }
 
@@ -546,6 +580,19 @@ func TestSnapshotDeferred(t *testing.T) {
 // that takes the lock. The directive has to wait there for an actor that has
 // changed half of the pair.
 func TestDirectiveLocks(t *testing.T) {
+	directiveLocksPrograms(func(name string, shared bool, program string) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := compileDirectives(t, shared, program)
+
+			if _, err := m.Explore(schedtest.Options{Verify: true}); err != nil {
+				t.Error(err)
+			}
+		})
+	})
+}
+
+func directiveLocksPrograms(yield func(name string, shared bool, program string)) {
 	const (
 		pair   = "w.mu.Lock(); w.n++; w.k++; w.mu.Unlock()"
 		read   = "w.rw.Lock(); w.n++; w.k++; w.rw.Unlock()"
@@ -568,13 +615,7 @@ func TestDirectiveLocks(t *testing.T) {
 		{pair, "count(w) >= 0 && whole(w)", true},
 	} {
 		for _, first := range []string{"plain", "assert", "snapshot", "requires", "ensures", "deferred"} {
-			t.Run(fmt.Sprintf("%s %s %t", first, tt.check, tt.shared), func(t *testing.T) {
-				t.Parallel()
-				m := compileDirectives(t, tt.shared, strings.NewReplacer("ACT", tt.act, "CHECK", tt.check, "PLAIN", tt.check, "CHANGE", tt.act, "FIRST", first+"(w)").Replace(directiveProgram))
-				if _, err := m.Explore(schedtest.Options{Verify: true}); err != nil {
-					t.Error(err)
-				}
-			})
+			yield(fmt.Sprintf("%s %s %t", first, tt.check, tt.shared), tt.shared, strings.NewReplacer("ACT", tt.act, "CHECK", tt.check, "PLAIN", tt.check, "CHANGE", tt.act, "FIRST", first+"(w)").Replace(directiveProgram))
 		}
 	}
 }
@@ -583,6 +624,20 @@ func TestDirectiveLocks(t *testing.T) {
 // cannot switch actors: in Setup, in a probe, in an invariant and in the code
 // of another contract.
 func TestDirectiveInside(t *testing.T) {
+	directiveInsidePrograms(func(shared bool, with, without string) {
+		if _, err := compileDirectives(t, shared, with).Explore(schedtest.Options{Verify: true}); err != nil {
+			t.Errorf("shared %t with an invariant: %v", shared, err)
+		}
+		m := compileDirectives(t, shared, without)
+		for _, reduction := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+			if _, err := m.Explore(schedtest.Options{Reduction: reduction, Verify: true}); err != nil {
+				t.Errorf("shared %t %v: %v", shared, reduction, err)
+			}
+		}
+	})
+}
+
+func directiveInsidePrograms(yield func(shared bool, with, without string)) {
 	const program = `package snapshotprogram
 
 import "sync/atomic"
@@ -617,15 +672,7 @@ func Setup(s *schedtest.Scenario) {
 `
 	const invariant = "s.Invariant(func() bool { return w.get() >= 1 && s.Can(func() bool { return w.get() >= 1 }) })"
 	for _, shared := range []bool{false, true} {
-		if _, err := compileDirectives(t, shared, strings.Replace(program, "INVARIANT", invariant, 1)).Explore(schedtest.Options{Verify: true}); err != nil {
-			t.Errorf("shared %t with an invariant: %v", shared, err)
-		}
-		m := compileDirectives(t, shared, strings.Replace(program, "INVARIANT", "", 1))
-		for _, reduction := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
-			if _, err := m.Explore(schedtest.Options{Reduction: reduction, Verify: true}); err != nil {
-				t.Errorf("shared %t %v: %v", shared, reduction, err)
-			}
-		}
+		yield(shared, strings.Replace(program, "INVARIANT", invariant, 1), strings.Replace(program, "INVARIANT", "", 1))
 	}
 }
 
@@ -752,4 +799,11 @@ func BenchmarkSnapshot(b *testing.B) {
 			}
 		})
 	}
+}
+
+func directiveConfig(shared bool, program string) schedtest.ModelConfig {
+	fn := runtime.FuncForPC(reflect.ValueOf(snapshotprogram.Setup).Pointer())
+	_, line := fn.FileLine(fn.Entry())
+	program = strings.Replace(program, "//LINE", fmt.Sprintf("//line program.go:%d", line), 1)
+	return schedtest.ModelConfig{SharedMemory: shared, Overlay: map[string][]byte{"program.go": []byte(program)}}
 }

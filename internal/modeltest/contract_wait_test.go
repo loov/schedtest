@@ -1,9 +1,7 @@
 package modeltest
 
 import (
-	"bytes"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
@@ -54,6 +52,22 @@ func Setup(s *schedtest.Scenario) {
 // TestDirectiveWaits checks what a directive does at a lock: it waits for
 // another actor, sees what that one did, and ignores the locks of its own.
 func TestDirectiveWaits(t *testing.T) {
+	directiveWaitsPrograms(func(name string, shared bool, program string, want string) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := compileDirectives(t, shared, program)
+
+			for _, opts := range []schedtest.Options{{}, {Verify: true}, {Reduction: schedtest.ReductionPartialOrder}, {Reduction: schedtest.ReductionDynamicOrder}, {Reduction: schedtest.ReductionDPOR}, {Workers: 2}} {
+				_, err := m.Explore(opts)
+				if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+					t.Errorf("reduction %v verify %t: want %q, got %v", opts.Reduction, opts.Verify, want, err)
+				}
+			}
+		})
+	})
+}
+
+func directiveWaitsPrograms(yield func(name string, shared bool, program string, want string)) {
 	const check = "\n//schedtest:assert "
 	for _, tt := range []struct{ name, a, b, want string }{
 		{"half changed", check + "w.whole()", "w.add()", ""},
@@ -90,16 +104,7 @@ func TestDirectiveWaits(t *testing.T) {
 		{"left locked", check + "w.whole()", "w.mu.Lock()", "contract blocked at"},
 	} {
 		for _, shared := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s %t", tt.name, shared), func(t *testing.T) {
-				t.Parallel()
-				m := compileDirectives(t, shared, strings.NewReplacer("\t\tA\n", tt.a+"\n", "\t\tB\n", tt.b+"\n").Replace(waitProgram))
-				for _, opts := range []schedtest.Options{{}, {Verify: true}, {Reduction: schedtest.ReductionPartialOrder}, {Reduction: schedtest.ReductionDynamicOrder}, {Reduction: schedtest.ReductionDPOR}, {Workers: 2}} {
-					_, err := m.Explore(opts)
-					if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
-						t.Errorf("reduction %v verify %t: want %q, got %v", opts.Reduction, opts.Verify, tt.want, err)
-					}
-				}
-			})
+			yield(fmt.Sprintf("%s %t", tt.name, shared), shared, strings.NewReplacer("\t\tA\n", tt.a+"\n", "\t\tB\n", tt.b+"\n").Replace(waitProgram), tt.want)
 		}
 	}
 }
@@ -107,6 +112,16 @@ func TestDirectiveWaits(t *testing.T) {
 // TestDirectiveCan checks that a held lock stops a probe in a directive as it
 // does in the code of the probe.
 func TestDirectiveCan(t *testing.T) {
+	directiveCanPrograms(func(probe, program, want string) {
+
+		_, err := compileDirectives(t, false, program).Explore(schedtest.Options{})
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: want %q, got %v", probe, want, err)
+		}
+	})
+}
+
+func directiveCanPrograms(yield func(probe, program, want string)) {
 	for _, probe := range []string{
 		"\n//schedtest:assert w.whole()\nreturn true",
 		"w.checked(); return true",
@@ -121,10 +136,7 @@ func TestDirectiveCan(t *testing.T) {
 			}
 			program = strings.NewReplacer("CAN", "s.Can(func() bool { "+probe+" })", "\t\tA\n", "w.n++; w.k++\n", "\t\tB\n", "w.mu.Lock(); w.n++; stop(); w.k++; w.mu.Unlock()\n").Replace(program)
 			program = strings.Replace(program, "w.n++; w.k++\n", "w.mu.Lock(); w.n++; w.k++; w.mu.Unlock()\n", 1)
-			_, err := compileDirectives(t, false, program).Explore(schedtest.Options{})
-			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
-				t.Errorf("%s: want %q, got %v", probe, want, err)
-			}
+			yield(probe, program, want)
 		}
 	}
 }
@@ -132,6 +144,19 @@ func TestDirectiveCan(t *testing.T) {
 // TestDirectiveReplaced checks a directive that takes a lock only through a
 // method that ModelConfig.Replace replaces.
 func TestDirectiveReplaced(t *testing.T) {
+	directiveReplacedPrograms(func(check string, shared bool, program string) {
+		cfg := replacedDirective(shared, program)
+		m, err := cfg.Compile(snapshotprogram.Setup)
+		if err != nil {
+			t.Fatalf("%s: %v", check, err)
+		}
+		if _, err := m.Explore(schedtest.Options{Verify: true}); err != nil {
+			t.Errorf("%s shared %t: %v", check, shared, err)
+		}
+	})
+}
+
+func directiveReplacedPrograms(yield func(check string, shared bool, program string)) {
 	const extra = `
 type view struct{ w *world }
 func (v *view) ok() bool { return true }
@@ -140,22 +165,16 @@ type viewer interface{ ok() bool }
 func call(f func() bool) bool { return f() }
 func callView(f func(*view) bool, v *view) bool { return f(v) }
 `
-	src, err := os.ReadFile("testdata/snapshotprogram/program.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	line := bytes.Count(src[:bytes.Index(src, []byte("func Setup"))], []byte("\n")) + 1
 	for _, check := range []string{"v.ok()", "viewer(v).ok()", "call(v.ok)", "call(viewer(v).ok)", "callView((*view).ok, v)"} {
 		for _, shared := range []bool{false, true} {
-			program := strings.NewReplacer("//LINE", extra+fmt.Sprintf("\n//line program.go:%d", line), "\t\tA\n", "v := &view{w}\nstop()\n//schedtest:assert "+check+"\n_ = v.ok() // Replace wants a direct call\n", "\t\tB\n", "w.mu.Lock(); w.n++; stop(); w.k++; w.mu.Unlock()\n").Replace(waitProgram)
-			cfg := schedtest.ModelConfig{SharedMemory: shared, Overlay: map[string][]byte{"program.go": []byte(program)}, Replace: map[string]string{"snapshotprogram.view.ok": "okLocked"}}
-			m, err := cfg.Compile(snapshotprogram.Setup)
-			if err != nil {
-				t.Fatalf("%s: %v", check, err)
-			}
-			if _, err := m.Explore(schedtest.Options{Verify: true}); err != nil {
-				t.Errorf("%s shared %t: %v", check, shared, err)
-			}
+			program := strings.NewReplacer("//LINE", extra+"\n//LINE", "\t\tA\n", "v := &view{w}\nstop()\n//schedtest:assert "+check+"\n_ = v.ok() // Replace wants a direct call\n", "\t\tB\n", "w.mu.Lock(); w.n++; stop(); w.k++; w.mu.Unlock()\n").Replace(waitProgram)
+			yield(check, shared, program)
 		}
 	}
+}
+
+func replacedDirective(shared bool, program string) schedtest.ModelConfig {
+	cfg := directiveConfig(shared, program)
+	cfg.Replace = map[string]string{"snapshotprogram.view.ok": "okLocked"}
+	return cfg
 }
