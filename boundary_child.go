@@ -527,7 +527,7 @@ func compiledView[S comparable](src Machine[S], mode ModelMode, steps command.Sc
 		m.Representative = func(id ModelState, a int) bool { return src.Representative(load(id), a) }
 	}
 	if lanes := src.compiledLanes; mode == ModelOptimized && lanes != nil {
-		check := &laneVerification[ModelState]{actorRange: lanes.actorRange}
+		check := &laneVerification[ModelState]{groups: lanes.groups}
 		if lanes.transfers != nil {
 			check.transfers = func(id ModelState, actor int, add func(int, int, int)) {
 				lanes.transfers(load(id), actor, add)

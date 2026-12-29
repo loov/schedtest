@@ -49,15 +49,16 @@ func (s *setup) laneArray(at *ssa.Alloc, a *types.Array) bool {
 // One contiguous range of workers. Each column contributes one or
 // more private scalar slots to each worker's row.
 type laneGroup struct {
-	at       *ssa.Call
-	first, n int
-	inferred bool
-	observed bool
-	pins     bool
-	columns  []int
-	slots    []types.Type
-	initial  []initialValue
-	workers  *body
+	at         *ssa.Call
+	first, n   int
+	inferred   bool
+	observed   bool
+	pins       bool
+	conditions []int
+	columns    []int
+	slots      []types.Type
+	initial    []initialValue
+	workers    *body
 }
 
 func (s *setup) declareLanes(x *ssa.Call) bool {
@@ -526,28 +527,91 @@ func (e *emitter) symmetryGroup() *laneGroup {
 	return &laneGroup{workers: b, n: b.end}
 }
 
+// A plain mutex stores no actor ID. A condition does, in its waiter
+// bitmap. Carry that bit with the frame when sorting the group. Signal
+// numbers the waiters in actor order, so only support broadcasts here.
+//
+// Require an unused actor argument even before expanding helpers. This
+// excludes uses of Index through a call, alias or closure. Check the
+// expanded instructions too, including deferred releases and loop bodies.
+func (e *emitter) symmetryGroups() []*laneGroup {
+	if l := e.symmetryGroup(); l != nil {
+		return []*laneGroup{l}
+	}
+	if len(e.mutexes) == 0 || e.groupSize != nil || e.sharedMemory || e.clock || len(e.controls) != 0 || len(e.sites) != 0 || len(e.labels) > 64 {
+		return nil
+	}
+	var conditions []int
+	for i, t := range e.types {
+		switch {
+		case e.mutexes[i] && isMutex(t), scalar(t):
+		case e.conditions[i] != nil && e.conditions[i].mode == plainLock:
+			conditions = append(conditions, i)
+		default:
+			if a, ok := t.(*types.Array); !ok || !scalar(a.Elem()) {
+				return nil
+			}
+		}
+	}
+	var groups []*laneGroup
+	for _, b := range e.groups {
+		if !b.lockGroup() {
+			return nil
+		}
+		if n := b.end - b.first; n > 1 {
+			groups = append(groups, &laneGroup{workers: b, first: b.first, n: n, conditions: conditions})
+		}
+	}
+	return groups
+}
+
+func (b *body) lockGroup() bool {
+	if len(b.fn.Params) != 1 || len(b.calls) != 0 || len(b.layout.private) != 0 || b.foreignRead || b.own != nil {
+		return false
+	}
+	if refs := b.fn.Params[0].Referrers(); refs == nil || len(*refs) != 0 {
+		return false
+	}
+	for _, v := range b.saved {
+		if !scalar(v.Type()) {
+			return false
+		}
+	}
+	for _, ins := range b.code {
+		switch x := ins.(type) {
+		case *ssa.DebugRef, *ssa.Phi, *ssa.If, *ssa.Jump, *ssa.Return, *ssa.Panic, *ssa.BinOp, *ssa.IndexAddr, *ssa.Store:
+		case *ssa.UnOp:
+			if x.Op != token.MUL {
+				return false
+			}
+		case *ssa.Call, *ssa.Defer:
+			if op := b.mutex[ins]; op != nil && op.mode == plainLock && !op.try {
+				continue
+			}
+			op := b.cond[ins]
+			if op == nil || op.mode != plainLock {
+				return false
+			}
+			switch op.kind {
+			case condWait, condEntry, condBroadcast:
+			default:
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // Compare the entire frame and all private elements in a fixed order.
 // Equal rows are also the choices that Representative can skip.
-func (e *emitter) laneCode(l *laneGroup) {
+func (e *emitter) laneOrder(l *laneGroup) {
 	b := l.workers
 	if len(b.layout.private) != 0 || len(e.sites) != 0 {
 		fail(e.root, l.at, "private allocations in lanes")
 	}
-	// Reset only the continuation on a pause or return. The slot
-	// survives until the actor explicitly overwrites it.
-	if b.own != nil {
-		e.line("type laneSSA struct{frame frame%sSSA; slots struct{", b.suffix)
-		for i, t := range l.slots {
-			e.line("Slot%d %s", i, t)
-		}
-		e.line("}}")
-	}
-	if l.observed && slices.ContainsFunc(e.groups, func(actor *body) bool { return !actor.sumsLanes(l.n) }) {
-		e.line("func canonicalSSA(s worldSSA)worldSSA{return s}")
-		e.line("func representativeSSA(*worldSSA,int)bool{return true}")
-		return
-	}
-	e.line("func lessSSA(s *worldSSA,i,j int)bool{")
+	e.line("func less%dSSA(s *worldSSA,i,j int)bool{", l.first)
 	compare := func(left, right string, t types.Type) {
 		if !scalar(t) {
 			fail(e.root, l.at, "non-scalar saved lane register")
@@ -580,6 +644,9 @@ func (e *emitter) laneCode(l *laneGroup) {
 		compare("x.ok", "y.ok", types.Typ[types.Bool])
 		e.line("for k,v:=range x.values{if w:=y.values[k];v!=w{return v<w}}")
 	}
+	for _, field := range l.conditions {
+		compare(fmt.Sprintf("s.W%d[%d+i]", field, l.first), fmt.Sprintf("s.W%d[%d+j]", field, l.first), types.Typ[types.Bool])
+	}
 	e.line("return false}")
 	pins := b.pinnedPeers()
 	if len(pins) > 0 {
@@ -590,23 +657,60 @@ func (e *emitter) laneCode(l *laneGroup) {
 		}
 		e.line("}};return false}")
 	}
+}
+
+func (e *emitter) laneCode(groups []*laneGroup) {
+	for _, l := range groups {
+		b := l.workers
+		// Reset only the continuation on a pause or return. The slot
+		// survives until the actor explicitly overwrites it.
+		if b.own != nil {
+			e.line("type laneSSA struct{frame frame%sSSA; slots struct{", b.suffix)
+			for i, t := range l.slots {
+				e.line("Slot%d %s", i, t)
+			}
+			e.line("}}")
+		}
+		if l.observed && slices.ContainsFunc(e.groups, func(actor *body) bool { return !actor.sumsLanes(l.n) }) {
+			e.line("func canonicalSSA(s worldSSA)worldSSA{return s}")
+			e.line("func representativeSSA(*worldSSA,int)bool{return true}")
+			return
+		}
+
+		e.laneOrder(l)
+	}
 	e.line("func canonicalSSA(s worldSSA)worldSSA{")
 	if e.panics {
 		e.line(`if s.Panic.Fault!=""{return s}`)
 	}
-	e.line("for k:=1;k<%d;k++{for i:=k;i>0;i--{j:=i-1;if !lessSSA(&s,i,j){break}", l.n)
-	e.line("a:=&s.Actors%s;a[i],a[j]=a[j],a[i]", b.suffix)
-	if len(b.comm) > 0 {
-		e.line("q:=s.Wait[%d:];q[i],q[j]=q[j],q[i]", l.first)
+	for _, l := range groups {
+		b := l.workers
+		e.line("for k:=1;k<%d;k++{for i:=k;i>0;i--{j:=i-1;if !less%dSSA(&s,i,j){break}", l.n, l.first)
+		e.line("a:=&s.Actors%s;a[i],a[j]=a[j],a[i]", b.suffix)
+		if len(b.comm) > 0 {
+			e.line("q:=s.Wait[%d:];q[i],q[j]=q[j],q[i]", l.first)
+		}
+		for _, field := range l.conditions {
+			e.line("{q:=s.W%d[%d:];q[i],q[j]=q[j],q[i]}", field, l.first)
+		}
+		e.line("}}")
 	}
-	e.line("}};return s}")
-	e.line("func representativeSSA(s *worldSSA,id int)bool{i:=id-%d;if i<0||i>=%d{return true}", l.first, l.n)
-	if len(pins) > 0 {
-		e.line("if pinnedSSA(s){return true}")
+	e.line("return s}")
+	e.line("func representativeSSA(s *worldSSA,id int)bool{")
+	for _, l := range groups {
+		b := l.workers
+		e.line("if i:=id-%d;i>=0&&i<%d{", l.first, l.n)
+		if l.pins {
+			e.line("if pinnedSSA(s){return true}")
+		}
+		e.line("for j:=0;j<i;j++{")
+		if len(b.comm) > 0 {
+			e.line("if s.Wait[id]!=s.Wait[%d+j]{continue}", l.first)
+		}
+		for _, field := range l.conditions {
+			e.line("if s.W%d[id]!=s.W%d[%d+j]{continue}", field, field, l.first)
+		}
+		e.line("if s.Actors%s[i]==s.Actors%s[j]{return false}}}", b.suffix, b.suffix)
 	}
-	e.line("for j:=0;j<i;j++{")
-	if len(b.comm) > 0 {
-		e.line("if s.Wait[id]!=s.Wait[%d+j]{continue}", l.first)
-	}
-	e.line("if s.Actors%s[i]==s.Actors%s[j]{return false}};return true}", b.suffix, b.suffix)
+	e.line("return true}")
 }

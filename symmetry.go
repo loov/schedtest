@@ -186,7 +186,7 @@ func (m *Machine[Snapshot]) swapSteps(a, b Snapshot, left int, visit func(c, d C
 				if len(from) != n || len(to) != n {
 					return swapError(left, "enabled choices")
 				}
-				same = matchVariants(from, to, left, lanes.first)
+				same = matchVariants(from, to, left, lanes.groups[0].first)
 				if same == nil {
 					return swapError(left, "enabled choices")
 				}

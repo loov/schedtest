@@ -14,13 +14,22 @@ import (
 // Only Verify should replay the declared swaps, even when the key
 // preserves every position. Interchangeable would also prune entries.
 type laneVerification[S comparable] struct {
-	actorRange
+	groups        []actorRange
 	transfers     func(S, int, func(index, peer, other int))
 	pinned, orbit func(S) S
 }
 
 func (m *Machine[S]) bindSSALanes(first, count int, transfers func(S, int, func(int, int, int)), pinned func(*S) bool) {
-	l := &laneVerification[S]{actorRange: actorRange{first, count}, transfers: transfers}
+	g := actorRange{first, count}
+	if l := m.compiledLanes; l != nil {
+		// Only ordinary groups can have more than one declaration.
+		if transfers != nil || pinned != nil || l.transfers != nil || l.orbit != nil {
+			panic("multiple indexed lane groups")
+		}
+		l.groups = append(l.groups, g)
+		return
+	}
+	l := &laneVerification[S]{groups: []actorRange{g}, transfers: transfers}
 	m.compiledLanes = l
 	if pinned != nil {
 		orbit := m.Canonical
@@ -182,8 +191,10 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 			}
 		}
 		if opts.Symmetry && m.compiledLanes != nil {
-			if err := m.verifySwaps(m.compiledLanes.actorRange, nil); err != nil {
-				return err
+			for _, g := range m.compiledLanes.groups {
+				if err := m.verifySwaps(g, nil); err != nil {
+					return err
+				}
 			}
 		}
 		var exchange map[Snapshot]Snapshot

@@ -103,3 +103,78 @@ func firstTransfer(b *testing.B, compiled bool) {
 		})
 	}
 }
+
+// Compare both groups with the managed model at every reachable state.
+// The two sorts may choose different representatives of the same orbit.
+func TestTransferSymmetry(t *testing.T) {
+	schedtest.RunTest(t, func(t *testing.T) {
+		fixed, err := schedtest.Compile(transferSSA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		managed, err := (schedtest.ModelConfig{MaxInstructions: 10000}).Compile(transferSSA)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fixed.Canonical == nil || fixed.Representative == nil || managed.Canonical == nil || managed.Representative == nil {
+			t.Fatal("missing symmetry")
+		}
+		per := fixed.StorageBytes()
+		type id = schedtest.ModelState
+		states, back := map[id]id{}, map[id]id{}
+		keys, reverse := map[id]id{}, map[id]id{}
+		var steps int
+		var walk func(id, id)
+		walk = func(x, y id) {
+			if prev, ok := states[x]; ok {
+				if prev != y {
+					t.Fatal("extra merge", x, prev, y)
+				}
+				return
+			}
+			if prev, ok := back[y]; ok {
+				t.Fatal("lost merge", y, prev, x)
+			}
+			states[x], back[y] = y, x
+			a, b := fixed.Canonical(x), managed.Canonical(y)
+			if prev, ok := keys[a]; ok && prev != b {
+				t.Fatal("extra symmetry", x, y)
+			}
+			if prev, ok := reverse[b]; ok && prev != a {
+				t.Fatal("lost symmetry", x, y)
+			}
+			keys[a], reverse[b] = b, a
+			if fixed.Check(x) != nil || managed.Check(y) != nil {
+				t.Fatal("failed transfer", x, y)
+			}
+			for actor := range fixed.Actors {
+				if fixed.Representative(x, actor) != managed.Representative(y, actor) {
+					t.Fatal("representative", x, y, actor)
+				}
+				label, n := fixed.Offer(x, actor)
+				other, m := managed.Offer(y, actor)
+				if n != m || n > 0 && label != other {
+					t.Fatal(x, y, actor, label, n, other, m)
+				}
+				for v := range n {
+					steps++
+					c := schedtest.Choice{Actor: actor, Variant: v, Label: label}
+					walk(fixed.Resume(x, c), managed.Resume(y, c))
+				}
+			}
+		}
+		walk(fixed.Initial, managed.Initial)
+		if len(states) != 1388 || steps != 4332 || len(keys) >= len(states) {
+			t.Fatal(len(states), steps, len(keys))
+		}
+		if fixed.StorageBytes() != int64(len(states))*per {
+			t.Fatal("unexpected typed storage", fixed.StorageBytes(), per)
+		}
+		for _, compact := range []bool{false, true} {
+			got, err := fixed.Explore(schedtest.Options{Symmetry: true, Compact: compact})
+			if err != nil || !got.Complete || got.States != len(keys)-1 {
+				t.Fatal(compact, got, err, len(keys))
+			}
+		}
+	})
+}

@@ -515,3 +515,22 @@ func SelectWait(s *st.Scenario) {
 		mu.Unlock()
 	})
 }
+
+// Both registrations have interchangeable actors. The second group
+// waits at a nonzero offset in the condition's waiter bitmap.
+func BroadcastGroups(s *st.Scenario) {
+	var mu sync.Mutex
+	c := sync.NewCond(&mu)
+	var ready bool
+	s.Group("open", 2, func(*st.Actor) {
+		mu.Lock()
+		ready = true
+		c.Broadcast()
+		mu.Unlock()
+	})
+	s.Group("wait", 2, func(*st.Actor) {
+		mu.Lock()
+		defer mu.Unlock()
+		await(c, &ready)
+	})
+}

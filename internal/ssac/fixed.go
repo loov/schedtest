@@ -423,7 +423,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		e.line("Panic st.StudyPanic")
 	}
 	e.frames()
-	lanes := e.symmetryGroup()
+	lanes := e.symmetryGroups()
 	if lanes != nil {
 		e.laneCode(lanes)
 	}
@@ -1678,7 +1678,7 @@ func (e *emitter) lower(b *body) {
 	}
 }
 
-func (e *emitter) machine(changeLabels []string, lanes *laneGroup) {
+func (e *emitter) machine(changeLabels []string, lanes []*laneGroup) {
 	if e.clock {
 		e.clockCode()
 	}
@@ -1780,18 +1780,20 @@ func (e *emitter) machine(changeLabels []string, lanes *laneGroup) {
 		e.line("m.Check=func(s worldSSA)error{return checkSSA(&s)}")
 		observers = append(observers, "Check:checkSSA")
 	}
-	if l := lanes; l != nil {
-		transfers := "nil"
-		if e.hasChannels() {
-			transfers = "transferIDsSSA"
-		}
-		pinned := "nil"
-		if l.pins {
-			pinned = "pinnedSSA"
-		}
+	if len(lanes) > 0 {
 		observers = append(observers, "Representative:representativeSSA")
 		e.line("m.Canonical=canonicalSSA;m.Representative=func(s worldSSA,id int)bool{return representativeSSA(&s,id)}")
-		e.line("st.BindSSALanes(&m,%d,%d,%s,%s)", l.first, l.n, transfers, pinned)
+		for _, l := range lanes {
+			transfers := "nil"
+			if e.hasChannels() {
+				transfers = "transferIDsSSA"
+			}
+			pinned := "nil"
+			if l.pins {
+				pinned = "pinnedSSA"
+			}
+			e.line("st.BindSSALanes(&m,%d,%d,%s,%s)", l.first, l.n, transfers, pinned)
+		}
 	}
 	if e.canBlock() {
 		e.line("m.Terminal=func(s worldSSA)error{return terminalSSA(&s)}")

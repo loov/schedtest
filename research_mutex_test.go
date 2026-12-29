@@ -206,3 +206,19 @@ func TestStudySharedConditions(t *testing.T) {
 		})
 	}
 }
+
+func TestFixedLockGroups(t *testing.T) {
+	pkg := studyPackage(t, mutexDir)
+	for _, tc := range []struct {
+		name   string
+		groups int
+	}{
+		{"BroadcastGroups", 2}, {"Broadcast", 1}, {"Signals", 0}, {"Slots", 0}, {"Counter", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code := fixedWithModel(t, pkg.Func(tc.name))
+			code = fmt.Appendf(code, "\nconst groupsSSA=%d\n", tc.groups)
+			checkFixedStudy(t, mutexDir, "lockgroups", code)
+		})
+	}
+}
