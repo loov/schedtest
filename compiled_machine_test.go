@@ -74,7 +74,14 @@ func buildMachineIn(t *testing.T, tmp, dir string, src []byte, extra map[string]
 	}
 	writeTestFile(t, overlay, b)
 	bin := filepath.Join(tmp, "study.test")
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-c", "-tags=schedtest_ssa", "-overlay="+overlay, "-o", bin, ".")
+	build := gosource.Build{}
+	env, err := build.GOFLAGS()
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := append([]string{"test", "-c"}, build.TestFlags(env, boundaryTag)...)
+	args = append(args, "-overlay="+overlay, "-o", bin, ".")
+	cmd := exec.CommandContext(t.Context(), "go", args...)
 	cmd.Dir = dir
 	if os.Getenv("SCHEDTEST_STUDY_COLD") != "" {
 		// Isolate each child build. The host already loaded the SSA and
@@ -170,6 +177,9 @@ func checkBoundGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, st
 
 func compareFixedFixture(t *testing.T, dir, fixture string, code []byte, fn *ssa.Function) {
 	t.Helper()
+	if fn == nil {
+		t.Fatalf("%s %s: missing managed setup", dir, fixture)
+	}
 	runFixedFixture(t, dir, filepath.Join(dir, fixture), code, fn)
 }
 

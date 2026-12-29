@@ -110,7 +110,7 @@ func TestChildTags(t *testing.T) {
 	})
 	for _, tags := range []string{"a,b", "a b", "'a' 'b'"} {
 		b := Build{Flags: []string{"-tags=" + tags}}
-		f := b.testFlags(nil, "child")
+		f := b.TestFlags(nil, "child")
 		data, err := b.goList(dir, append(f, "-f={{len .GoFiles}}", ".")...)
 		if err != nil || string(data) != "2\n" {
 			t.Errorf("tags %q: %v, %s", tags, err, data)

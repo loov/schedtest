@@ -359,7 +359,7 @@ func (pkg Package) AddedTestFiles(tag string) ([]*ast.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	tags, _ := flagValue(b.testFlags(env, tag), "tags")
+	tags, _ := flagValue(b.TestFlags(env, tag), "tags")
 	b.Flags = append(slices.Clone(b.Flags), "-tags="+tags)
 	child, err := b.List(pkg.Dir)
 	if err != nil {
@@ -864,7 +864,7 @@ func (b Build) TestBinary(dir, out, overlay, tag string, files map[string]string
 	if err := os.WriteFile(overlay, data, 0600); err != nil {
 		return err
 	}
-	args := append([]string{"test", "-c"}, b.testFlags(env, tag)...)
+	args := append([]string{"test", "-c"}, b.TestFlags(env, tag)...)
 	if b.Fuzz {
 		// Only the presence of -fuzz affects instrumentation. The test
 		// driver receives the original selector when the binary runs.
@@ -875,7 +875,9 @@ func (b Build) TestBinary(dir, out, overlay, tag string, files map[string]string
 	return err
 }
 
-func (b Build) testFlags(env []string, tag string) []string {
+// TestFlags returns the flags for a test binary given GOFLAGS and an
+// optional additional build tag.
+func (b Build) TestFlags(env []string, tag string) []string {
 	flags := b.flags(env)
 	for _, s := range settings() {
 		if !Installed && s.Key == "-ldflags" {

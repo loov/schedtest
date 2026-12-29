@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"debug/buildinfo"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
@@ -245,6 +247,24 @@ func TestFixtureDispatch(t *testing.T) {
  "frame":func(t *testing.T){t.Skip("probe")},
  "partial":func(t *testing.T){t.Run("child",func(t *testing.T){t.Skip("probe")})},
  `)
+	info, err := buildinfo.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var instrumented, cross bool
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "-race", "-asan", "-msan":
+			instrumented = instrumented || setting.Value == "true"
+		case "-tags":
+			for _, tag := range strings.Fields(strings.ReplaceAll(setting.Value, ",", " ")) {
+				cross = cross || tag == "crosscheck"
+			}
+		}
+	}
+	if instrumented != gosource.Instrumented() || cross != (crossCheck() != nil) {
+		t.Fatalf("fixture build differs from parent: %v", info.Settings)
+	}
 	if got, log := fixtureResult(t, fixedDir, bin, "removed", "compiled", "compare"); got != "missing" {
 		t.Fatalf("removed comparison: %s %s", got, log)
 	}

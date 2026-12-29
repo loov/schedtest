@@ -32,7 +32,7 @@ func (b Build) TestInputs(dir, tag string, observe func(string), variants ...map
 		return zero, err
 	}
 	h := sha256.New()
-	flags := [2][]string{b.testFlags(env, ""), b.testFlags(env, tag)}
+	flags := [2][]string{b.TestFlags(env, ""), b.TestFlags(env, tag)}
 	// Each command stages plans in a fresh directory. An exploration
 	// of ./... can also stage files outside this package's graph.
 	// Use go list below for the logical names and build IDs of both
