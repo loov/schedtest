@@ -53,7 +53,7 @@ func TestSmallRegisterSnapshots(t *testing.T) {
 		fn.live = [][]uint64{{live}}
 		save := func() int64 {
 			id := p.saveRegisters(&frame{function: fn, regs: slices.Clone(regs)})
-			if got := fn.keep[0].restore(p.values[id], len(regs)); !slices.Equal(got, regs) {
+			if got := fn.keep[0].Restore(p.values[id], len(regs)); !slices.Equal(got, regs) {
 				t.Fatal(n, got, regs)
 			}
 			return id
@@ -85,7 +85,7 @@ func TestRegisterSnapshots(t *testing.T) {
 	save := func(values ...int64) int64 {
 		input := append([]int64{123}, values...)
 		id := p.saveRegisters(&frame{function: fn, regs: input})
-		got := fn.keep[0].restore(p.values[id], len(input))
+		got := fn.keep[0].Restore(p.values[id], len(input))
 		if got[0] != 0 || !slices.Equal(got[1:], values) {
 			t.Fatal(got, values)
 		}

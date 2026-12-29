@@ -264,7 +264,7 @@ func (t thread) clone() thread {
 	for i := range t.frames {
 		f := &t.frames[i]
 		if saved {
-			f.regs = f.keep[f.pc].restore(f.regs, len(f.slots))
+			f.regs = f.keep[f.pc].Restore(f.regs, len(f.slots))
 		} else {
 			f.regs = slices.Clone(f.regs)
 		}

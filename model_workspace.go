@@ -77,7 +77,7 @@ func (w *workspace) restore(t *thread) {
 	for i := range t.frames {
 		f := &t.frames[i]
 		regs := w.regs(i, len(f.slots))
-		f.keep[f.pc].unpack(regs, f.regs)
+		f.keep[f.pc].Unpack(regs, f.regs)
 		f.regs = regs
 		if len(f.defers) > 0 {
 			f.defers = append(w.deferBuffer(i, len(f.defers)), f.defers...)

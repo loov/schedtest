@@ -650,7 +650,7 @@ func (l *lanes) newRenaming(to []int) *renaming {
 	rename := func(t *thread) {
 		for _, f := range t.frames {
 			roles := l.roles[f.fn]
-			for _, i := range f.keep[f.pc].slots {
+			for _, i := range f.keep[f.pc].Slots() {
 				x := f.regs[i]
 				role := roles[i]
 				switch {

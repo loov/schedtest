@@ -305,7 +305,7 @@ func (s *image) actorRefs(id int, t *thread) laneSet {
 			break
 		}
 		roles := l.roles[f.fn]
-		for _, i := range f.keep[f.pc].slots {
+		for _, i := range f.keep[f.pc].Slots() {
 			x := f.regs[i]
 			role := roles[i]
 			if role != nil {

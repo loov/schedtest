@@ -63,7 +63,7 @@ func (v *Executor) operand(x ssa.Value) int64 {
 	if v.t.frameID != 0 {
 		f := v.t.top()
 		if slot, ok := f.slots[x]; ok {
-			return f.keep[f.pc].read(f.regs, slot)
+			return f.keep[f.pc].Read(f.regs, slot)
 		}
 	}
 	return v.eval(x)

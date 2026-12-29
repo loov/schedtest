@@ -724,7 +724,7 @@ func (p *program) registerRoots(f *frame) []rootCell {
 	l := f.registerLayout()
 	if l.roots == nil {
 		l.roots = []rootCell{}
-		for _, slot := range l.slots {
+		for _, slot := range l.Slots() {
 			t := f.types[slot]
 			if k := p.wordKind(t); k != traceScalar {
 				l.roots = append(l.roots, rootCell{int64(slot), k, t})

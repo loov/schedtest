@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/loov/schedtest/internal/runtime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -85,13 +86,11 @@ func (f *functionLayout) liveness() {
 	}
 }
 
-// registerLayout keeps the fixed live slots for a gate and uses its first
-// snapshot as an immutable base so restoration never follows a chain of
-// deltas.
+// registerLayout couples a gate's saved registers to its collector roots
+// and the IDs assigned by this program.
 type registerLayout struct {
-	slots     []int
+	runtime.Registers
 	roots     []rootCell
-	base      []int64
 	baseID    int64
 	lastActor uint32 // index in program.savedActors plus one, for the next save at this PC
 }
@@ -100,92 +99,25 @@ func (f *frame) registerLayout() *registerLayout {
 	l := f.keep[f.pc]
 	if l == nil {
 		l = &registerLayout{}
-		for i := range f.regs {
-			if f.live[f.pc][i/64]&(1<<(i%64)) != 0 {
-				l.slots = append(l.slots, i)
-			}
+		if len(f.regs) != 0 {
+			l.Registers = runtime.LiveRegisters(f.live[f.pc], len(f.regs))
 		}
 		f.keep[f.pc] = l
 	}
 	return l
 }
 
-// saveRegisters interns live registers as changes from the first snapshot at
-// this gate.
+// saveRegisters interns only the changes from the gate's first snapshot.
 func (p *program) saveRegisters(f *frame) int64 {
 	l := f.registerLayout()
-	if len(l.slots) == 0 {
-		return 0
-	}
-	for j, r := range l.slots {
-		f.regs[j] = f.regs[r]
-	}
-	data := f.regs[:len(l.slots)]
-	if l.base == nil {
-		id := p.pack(data...)
-		l.base, l.baseID = p.values[id], id
-		return id
-	}
-	if len(data) >= 6 {
-		p.delta = p.delta[:0]
-		for j, x := range data {
-			if x != l.base[j] {
-				p.delta = append(p.delta, int64(j), x)
-			}
-			if len(p.delta) >= len(data) {
-				break
-			}
-		}
-		// Length alone distinguishes a delta from a full snapshot.
-		if len(p.delta) == 0 {
-			return l.baseID
-		}
-		if len(p.delta) < len(data) {
-			return p.pack(p.delta...)
-		}
-	} else if slices.Equal(data, l.base) {
+	data := l.Encode(f.regs, &p.delta)
+	if len(data) == 0 {
 		return l.baseID
 	}
-	return p.pack(data...)
-}
-
-// read looks up one live register in a full snapshot or a delta.
-func (l *registerLayout) read(data []int64, slot int) int64 {
-	j, ok := slices.BinarySearch(l.slots, slot)
-	if !ok {
-		panic(limitation("internal error: channel operand missing from suspended frame"))
+	id := p.pack(data...)
+	if l.baseID == 0 {
+		l.SetBase(p.values[id])
+		l.baseID = id
 	}
-	if len(data) == len(l.slots) {
-		return data[j]
-	}
-	for i := 0; i < len(data); i += 2 {
-		if data[i] == int64(j) {
-			return data[i+1]
-		}
-	}
-	return l.base[j]
-}
-
-// restore rebuilds a register file of length n from the saved values.
-func (l *registerLayout) restore(data []int64, n int) []int64 {
-	regs := make([]int64, n)
-	l.unpack(regs, data)
-	return regs
-}
-
-// unpack fills the live slots in regs from the gate's base values and saved
-// changes.
-func (l *registerLayout) unpack(regs, data []int64) {
-	values := data
-	if len(data) < len(l.slots) {
-		values = l.base
-	}
-	for j, i := range l.slots {
-		regs[i] = values[j]
-	}
-	if len(data) < len(l.slots) {
-		for j := 0; j < len(data); j += 2 {
-			regs[l.slots[data[j]]] = data[j+1]
-		}
-	}
+	return id
 }
