@@ -811,6 +811,9 @@ func (b Build) TestBinary(dir, out, overlay, tag string, files map[string]string
 func (b Build) testFlags(env []string, tag string) []string {
 	flags := b.flags(env)
 	for _, s := range settings() {
+		if !Installed && s.Key == "-ldflags" {
+			flags = append(flags, "-ldflags="+s.Value)
+		}
 		if s.Key == "-trimpath" && s.Value == "true" {
 			flags = append(flags, "-trimpath")
 		}

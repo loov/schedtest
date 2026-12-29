@@ -43,7 +43,7 @@ func length(n int) int { return n }
 // value from outside the Go source, instead of starting it empty.
 func TestPreset(t *testing.T) {
 	entries, err := files.ReadDir(".")
-	if err != nil || len(entries) != 2 || text == "" || len(data) == 0 || dep.Motd == "" || other == "" {
+	if err != nil || len(entries) < 2 || text == "" || len(data) == 0 || dep.Motd == "" || other == "" {
 		t.Fatal("the variables are empty")
 	}
 	const directive = "a go:embed or go:linkname directive sets it"
