@@ -26,6 +26,10 @@ func swap(old, x int) (int, int) { return x, old }
 // TestSwap checks concurrent atomic exchanges against the sequential swap
 // model.
 func TestSwap(t *testing.T) {
+	schedtest.RunTest(t, testSwap)
+}
+
+func testSwap(t *testing.T) {
 	spec := linear.Spec[int, int, int, int]{
 		Initial: func(n int) int { return n }, Step: swap,
 		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[int, int]) {
@@ -49,6 +53,10 @@ func TestSwap(t *testing.T) {
 // TestInputChoices finds and replays a failure on the last of 64 possible
 // inputs.
 func TestInputChoices(t *testing.T) {
+	schedtest.RunTest(t, testInputChoices)
+}
+
+func testInputChoices(t *testing.T) {
 	spec := linear.Spec[int, int, int, int]{Initial: func(n int) int { return n }, Step: swap,
 		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[int, int]) {
 			x := p.Config
@@ -85,6 +93,10 @@ func TestInputChoices(t *testing.T) {
 
 // TestInvalidCase rejects incomplete actor scripts before exploration.
 func TestInvalidCase(t *testing.T) {
+	schedtest.RunTest(t, testInvalidCase)
+}
+
+func testInvalidCase(t *testing.T) {
 	spec := linear.Spec[int, int, int, int]{Initial: func(n int) int { return n }, Step: swap,
 		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[int, int]) {
 			linear.Run(s, h, p, func(v int) int { return v })
@@ -132,13 +144,15 @@ func distinct65() []int {
 // TestActorNames gives each actor its own name so a failure shows which
 // script made each call.
 func TestActorNames(t *testing.T) {
-	m, err := swapSpec.Compile(linear.Case[state, int]{Config: state{1, 0}, Actors: linear.Repeat(2, 1, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "call0/") {
-		t.Fatal(err)
-	}
+	schedtest.RunTest(t, func(t *testing.T) {
+		m, err := swapSpec.Compile(linear.Case[state, int]{Config: state{1, 0}, Actors: linear.Repeat(2, 1, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "call0/") {
+			t.Fatal(err)
+		}
+	})
 }
 
 // state controls when the faulty exchange returns an incorrect previous
@@ -193,6 +207,10 @@ func typecheckRegression(t *testing.T, pkg, src string, sources map[string]any) 
 // TestMinimize shrinks a faulty exchange to the configuration and calls needed
 // to reproduce it.
 func TestMinimize(t *testing.T) {
+	schedtest.RunTest(t, testMinimize)
+}
+
+func testMinimize(t *testing.T) {
 	c := linear.Case[state, int]{Config: state{5, 17}, Actors: linear.Repeat(3, 2, 7, 0)}
 	got, err := swapSpec.Minimize(c, schedtest.Options{}, linear.Shrink[state, int]{
 		Config: func(s state) []state { return []state{{0, 0}, {1, 0}} },
@@ -240,6 +258,10 @@ func TestMinimize(t *testing.T) {
 // TestRegressionTypes rejects values that the generated test could not
 // name or write as constants.
 func TestRegressionTypes(t *testing.T) {
+	schedtest.RunTest(t, testRegressionTypes)
+}
+
+func testRegressionTypes(t *testing.T) {
 	failure := minimizedFailure(t)
 	for name, write := range map[string]func() error{
 		"other package": func() error {
@@ -270,20 +292,26 @@ type opts int
 // TestRegressionNames rejects a spec or type that the generated test would
 // shadow with its own names.
 func TestRegressionNames(t *testing.T) {
-	failure := minimizedFailure(t)
-	for _, spec := range []string{"c", "t", "opts", "linear", "schedtest", "testing"} {
-		if err := (linear.Case[state, int]{}).WriteRegression(io.Discard, "linear_test", "TestX", spec, failure); err == nil {
-			t.Error("accepted a spec named", spec)
+	schedtest.RunTest(t, func(t *testing.T) {
+		failure := minimizedFailure(t)
+		for _, spec := range []string{"c", "t", "opts", "linear", "schedtest", "testing"} {
+			if err := (linear.Case[state, int]{}).WriteRegression(io.Discard, "linear_test", "TestX", spec, failure); err == nil {
+				t.Error("accepted a spec named", spec)
+			}
 		}
-	}
-	if err := (linear.Case[state, opts]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", failure); err == nil {
-		t.Error("accepted a type named opts")
-	}
+		if err := (linear.Case[state, opts]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", failure); err == nil {
+			t.Error("accepted a type named opts")
+		}
+	})
 }
 
 // TestRegressionProgress checks that a regression keeps the options under
 // which a case misses its progress condition.
 func TestRegressionProgress(t *testing.T) {
+	schedtest.RunTest(t, testRegressionProgress)
+}
+
+func testRegressionProgress(t *testing.T) {
 	spec := swapSpec
 	spec.Setup = func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[state, int]) {
 		done := false
@@ -353,6 +381,10 @@ func TestRepeat(t *testing.T) {
 // TestMinimizeSkipsDuplicates runs each distinct candidate once. Removing
 // either of two identical actors gives the same case.
 func TestMinimizeSkipsDuplicates(t *testing.T) {
+	schedtest.RunTest(t, testMinimizeSkipsDuplicates)
+}
+
+func testMinimizeSkipsDuplicates(t *testing.T) {
 	compiles := 0
 	spec := linear.Spec[int, int, int, int]{Initial: func(n int) int { compiles++; return n }, Step: swap,
 		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[int, int]) {
@@ -375,6 +407,10 @@ func TestMinimizeSkipsDuplicates(t *testing.T) {
 // The budget counts different searches, not copies of a choice that
 // Compile collapses into the same mask.
 func TestMinimizeRepeatedChoices(t *testing.T) {
+	schedtest.RunTest(t, testMinimizeRepeatedChoices)
+}
+
+func testMinimizeRepeatedChoices(t *testing.T) {
 	compiles := 0
 	spec := linear.Spec[int, int, int, int]{
 		Initial: func(n int) int { compiles++; return n }, Step: swap,
@@ -411,6 +447,10 @@ func TestMinimizeRepeatedChoices(t *testing.T) {
 // the reduced case, once to find a failure and once to replay it as
 // schedtest replay does. The flag applies only to the second search.
 func TestMinimizeReplayFlag(t *testing.T) {
+	schedtest.RunTest(t, testMinimizeReplayFlag)
+}
+
+func testMinimizeReplayFlag(t *testing.T) {
 	c := linear.Case[state, int]{Config: state{5, 17}, Actors: linear.Repeat(3, 2, 7, 0)}
 	test := func() (linear.Case[state, int], schedtest.Stats, *schedtest.Failure) {
 		small, _ := swapSpec.Minimize(c, schedtest.Options{}, linear.Shrink[state, int]{
@@ -445,13 +485,15 @@ func TestMinimizeReplayFlag(t *testing.T) {
 // TestMinimizeUnmatchable stops after the first search when its failure
 // cannot match a smaller case, such as a step limit.
 func TestMinimizeUnmatchable(t *testing.T) {
-	compiles := 0
-	spec := swapSpec
-	spec.Initial = func(s state) int { compiles++; return s.Value }
-	_, err := spec.Minimize(linear.Case[state, int]{Config: state{1, 0}, Actors: linear.Repeat(2, 2, 1)}, schedtest.Options{MaxSteps: 1}, linear.Shrink[state, int]{})
-	if err == nil || compiles != 1 {
-		t.Fatal(compiles, err)
-	}
+	schedtest.RunTest(t, func(t *testing.T) {
+		compiles := 0
+		spec := swapSpec
+		spec.Initial = func(s state) int { compiles++; return s.Value }
+		_, err := spec.Minimize(linear.Case[state, int]{Config: state{1, 0}, Actors: linear.Repeat(2, 2, 1)}, schedtest.Options{MaxSteps: 1}, linear.Shrink[state, int]{})
+		if err == nil || compiles != 1 {
+			t.Fatal(compiles, err)
+		}
+	})
 }
 
 // masked hides its value from every way of printing it.
@@ -463,6 +505,10 @@ func (masked) String() string   { return "masked" }
 // TestMinimizeComparesValues tries inputs that print alike as separate
 // cases. Only the last suggestion still fails.
 func TestMinimizeComparesValues(t *testing.T) {
+	schedtest.RunTest(t, testMinimizeComparesValues)
+}
+
+func testMinimizeComparesValues(t *testing.T) {
 	spec := linear.Spec[masked, int, masked, int]{
 		Initial: func(masked) int { return 0 },
 		Step:    func(s int, _ masked) (int, int) { return s, 0 },
@@ -495,57 +541,65 @@ func TestMinimizeComparesValues(t *testing.T) {
 }
 
 func TestDynamicInput(t *testing.T) {
-	spec := linear.Spec[int, int, any, int]{Initial: func(int) int { return 0 }, Step: func(int, any) (int, int) { return 0, 0 }, Setup: func(*schedtest.Scenario, *schedtest.History[any, int], *linear.Plan[int, any]) {}}
-	for _, bad := range []any{[]int{1}, struct{ X any }{map[int]int{}}} {
-		_, err := spec.Compile(linear.Case[int, any]{Actors: linear.Repeat[any](1, 1, bad)})
-		if err == nil || !strings.Contains(err.Error(), "comparable") {
-			t.Error(err)
+	schedtest.RunTest(t, func(t *testing.T) {
+		spec := linear.Spec[int, int, any, int]{Initial: func(int) int { return 0 }, Step: func(int, any) (int, int) { return 0, 0 }, Setup: func(*schedtest.Scenario, *schedtest.History[any, int], *linear.Plan[int, any]) {}}
+		for _, bad := range []any{[]int{1}, struct{ X any }{map[int]int{}}} {
+			_, err := spec.Compile(linear.Case[int, any]{Actors: linear.Repeat[any](1, 1, bad)})
+			if err == nil || !strings.Contains(err.Error(), "comparable") {
+				t.Error(err)
+			}
 		}
-	}
+	})
 }
 
 // A comparable static type can still hold an incomparable map inside
 // an interface field. A nil interface at the same position is valid.
 func TestNestedDynamicInput(t *testing.T) {
-	type input struct{ Values [2]any }
-	spec := linear.Spec[int, int, input, int]{
-		Initial: func(int) int { return 0 },
-		Step:    func(int, input) (int, int) { return 0, 0 },
-		Setup:   func(*schedtest.Scenario, *schedtest.History[input, int], *linear.Plan[int, input]) {},
-	}
-	c := linear.Case[int, input]{Actors: linear.Repeat(1, 2, input{})}
-	c.Actors[0][1][0].Values[1] = map[int]int{}
-	if _, err := spec.Compile(c); err == nil || !strings.Contains(err.Error(), "call 1 input must be comparable") {
-		t.Fatal(err)
-	}
+	schedtest.RunTest(t, func(t *testing.T) {
+		type input struct{ Values [2]any }
+		spec := linear.Spec[int, int, input, int]{
+			Initial: func(int) int { return 0 },
+			Step:    func(int, input) (int, int) { return 0, 0 },
+			Setup:   func(*schedtest.Scenario, *schedtest.History[input, int], *linear.Plan[int, input]) {},
+		}
+		c := linear.Case[int, input]{Actors: linear.Repeat(1, 2, input{})}
+		c.Actors[0][1][0].Values[1] = map[int]int{}
+		if _, err := spec.Compile(c); err == nil || !strings.Contains(err.Error(), "call 1 input must be comparable") {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestBooleanRegression(t *testing.T) {
-	var buf strings.Builder
-	c := linear.Case[bool, bool]{Config: true, Actors: linear.Repeat(1, 1, false)}
-	if err := c.WriteRegression(&buf, "demo", "TestFound", "spec", minimizedFailure(t)); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(buf.String(), "true") || strings.Contains(buf.String(), "false") {
-		t.Fatal(buf.String())
-	}
+	schedtest.RunTest(t, func(t *testing.T) {
+		var buf strings.Builder
+		c := linear.Case[bool, bool]{Config: true, Actors: linear.Repeat(1, 1, false)}
+		if err := c.WriteRegression(&buf, "demo", "TestFound", "spec", minimizedFailure(t)); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(buf.String(), "true") || strings.Contains(buf.String(), "false") {
+			t.Fatal(buf.String())
+		}
+	})
 }
 
 type box[T comparable] struct{ X T }
 
 func TestRegressionTypeSpellings(t *testing.T) {
-	f := minimizedFailure(t)
-	if err := (linear.Case[box[int], int]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", f); err == nil || !strings.Contains(err.Error(), "generic") {
-		t.Errorf("generic: %v", err)
-	}
-	for _, name := range []string{"uint8", "int32"} {
-		if err := (linear.Case[[1]byte, rune]{}).WriteRegression(io.Discard, "demo", "TestX", name, f); err == nil {
-			t.Errorf("accepted %q", name)
+	schedtest.RunTest(t, func(t *testing.T) {
+		f := minimizedFailure(t)
+		if err := (linear.Case[box[int], int]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", f); err == nil || !strings.Contains(err.Error(), "generic") {
+			t.Errorf("generic: %v", err)
 		}
-	}
-	if err := (linear.Case[int, int]{}).WriteRegression(io.Discard, "linear", "TestX", "spec", f); err == nil {
-		t.Error("allowed self import")
-	}
+		for _, name := range []string{"uint8", "int32"} {
+			if err := (linear.Case[[1]byte, rune]{}).WriteRegression(io.Discard, "demo", "TestX", name, f); err == nil {
+				t.Errorf("accepted %q", name)
+			}
+		}
+		if err := (linear.Case[int, int]{}).WriteRegression(io.Discard, "linear", "TestX", "spec", f); err == nil {
+			t.Error("allowed self import")
+		}
+	})
 }
 
 // TestRegressionBuiltinCollision exercises both orders of the two bare
@@ -553,23 +607,29 @@ func TestRegressionTypeSpellings(t *testing.T) {
 //
 //nolint:predeclared // The case needs types that shadow builtin names.
 func TestRegressionBuiltinCollision(t *testing.T) {
-	type uint8 int
-	type int32 int
-	f := minimizedFailure(t)
-	if err := (linear.Case[uint8, byte]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", f); err == nil {
-		t.Error("accepted a type hiding byte's spelling")
-	}
-	if err := (linear.Case[[1]rune, int32]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", f); err == nil {
-		t.Error("accepted a type hiding rune's spelling")
-	}
-	if err := (linear.Case[uint8, uint8]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", f); err != nil {
-		t.Fatal(err)
-	}
+	schedtest.RunTest(t, func(t *testing.T) {
+		type uint8 int
+		type int32 int
+		f := minimizedFailure(t)
+		if err := (linear.Case[uint8, byte]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", f); err == nil {
+			t.Error("accepted a type hiding byte's spelling")
+		}
+		if err := (linear.Case[[1]rune, int32]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", f); err == nil {
+			t.Error("accepted a type hiding rune's spelling")
+		}
+		if err := (linear.Case[uint8, uint8]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", f); err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 type signedConfig struct{ X [1]float64 }
 
 func TestMinimizeSignedConfig(t *testing.T) {
+	schedtest.RunTest(t, testMinimizeSignedConfig)
+}
+
+func testMinimizeSignedConfig(t *testing.T) {
 	spec := linear.Spec[signedConfig, int, int, int]{
 		Initial: func(c signedConfig) int {
 			if math.Signbit(c.X[0]) {
@@ -596,6 +656,10 @@ func TestMinimizeSignedConfig(t *testing.T) {
 }
 
 func TestRegressionShadowedAliases(t *testing.T) {
+	schedtest.RunTest(t, testRegressionShadowedAliases)
+}
+
+func testRegressionShadowedAliases(t *testing.T) {
 	var out strings.Builder
 	c := linear.Case[[1]byte, rune]{Config: [1]byte{255}, Actors: linear.Repeat[rune](1, 1, 'a')}
 	if err := c.WriteRegression(&out, "demo", "TestFound", "spec", minimizedFailure(t)); err != nil {
@@ -613,6 +677,10 @@ var spec linear.Spec[[1]byte, int, rune, int]`,
 // Repeating a passing shrink should leave enough budget to try the
 // smaller failing input, even if the configuration contains a NaN.
 func TestMinimizeNaNConfig(t *testing.T) {
+	schedtest.RunTest(t, testMinimizeNaNConfig)
+}
+
+func testMinimizeNaNConfig(t *testing.T) {
 	compiles := 0
 	spec := linear.Spec[signedConfig, int, int, int]{
 		Initial: func(signedConfig) int { compiles++; return 0 },

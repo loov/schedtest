@@ -61,34 +61,38 @@ func TestBufferedRefill(t *testing.T) {
 }
 
 func TestRendezvous(t *testing.T) {
-	schedtest.Check(t, func(s *schedtest.Scenario) {
-		a, b := Pipe(0)
-		s.Go("writer", func(*schedtest.Actor) {
-			n, e := a.Write([]byte{1, 2})
-			if n != 1 || e != io.ErrClosedPipe {
-				panic("partial write")
-			}
-		})
-		s.Go("reader", func(*schedtest.Actor) {
-			data := make([]byte, 1)
-			if n, e := b.Read(data); n != 1 || e != nil || data[0] != 1 {
-				panic("first byte")
-			}
-			b.CloseRead()
-		})
-	}, schedtest.Options{})
+	schedtest.RunTest(t, func(t *testing.T) {
+		schedtest.Check(t, func(s *schedtest.Scenario) {
+			a, b := Pipe(0)
+			s.Go("writer", func(*schedtest.Actor) {
+				n, e := a.Write([]byte{1, 2})
+				if n != 1 || e != io.ErrClosedPipe {
+					panic("partial write")
+				}
+			})
+			s.Go("reader", func(*schedtest.Actor) {
+				data := make([]byte, 1)
+				if n, e := b.Read(data); n != 1 || e != nil || data[0] != 1 {
+					panic("first byte")
+				}
+				b.CloseRead()
+			})
+		}, schedtest.Options{})
+	})
 }
 func TestDeadline(t *testing.T) {
-	schedtest.Check(t, func(s *schedtest.Scenario) {
-		a, _ := Pipe(1)
-		s.Go("write", func(*schedtest.Actor) {
-			n, e := a.Write([]byte{1, 2})
-			if n > 1 || e != os.ErrDeadlineExceeded {
-				panic("deadline")
-			}
-		})
-		s.Go("deadline", func(*schedtest.Actor) { a.SetWriteDeadline(time.Now().Add(time.Millisecond)) })
-	}, schedtest.Options{})
+	schedtest.RunTest(t, func(t *testing.T) {
+		schedtest.Check(t, func(s *schedtest.Scenario) {
+			a, _ := Pipe(1)
+			s.Go("write", func(*schedtest.Actor) {
+				n, e := a.Write([]byte{1, 2})
+				if n > 1 || e != os.ErrDeadlineExceeded {
+					panic("deadline")
+				}
+			})
+			s.Go("deadline", func(*schedtest.Actor) { a.SetWriteDeadline(time.Now().Add(time.Millisecond)) })
+		}, schedtest.Options{})
+	})
 }
 func TestDuplex(t *testing.T) {
 	a, b := Pipe(4)
@@ -113,6 +117,10 @@ func TestDuplex(t *testing.T) {
 }
 
 func TestInterruptRendezvous(t *testing.T) {
+	schedtest.RunTest(t, testInterruptRendezvous)
+}
+
+func testInterruptRendezvous(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		writer, reader := Pipe(0)
 		s.Go("writer", func(*schedtest.Actor) {
@@ -139,15 +147,17 @@ func TestInterruptRendezvous(t *testing.T) {
 }
 
 func TestReadDeadline(t *testing.T) {
-	schedtest.Check(t, func(s *schedtest.Scenario) {
-		_, b := Pipe(1)
-		s.Go("read", func(*schedtest.Actor) {
-			if n, e := b.Read(make([]byte, 1)); n != 0 || e != os.ErrDeadlineExceeded {
-				panic("deadline")
-			}
-		})
-		s.Go("deadline", func(*schedtest.Actor) { b.SetReadDeadline(time.Now().Add(time.Millisecond)) })
-	}, schedtest.Options{})
+	schedtest.RunTest(t, func(t *testing.T) {
+		schedtest.Check(t, func(s *schedtest.Scenario) {
+			_, b := Pipe(1)
+			s.Go("read", func(*schedtest.Actor) {
+				if n, e := b.Read(make([]byte, 1)); n != 0 || e != os.ErrDeadlineExceeded {
+					panic("deadline")
+				}
+			})
+			s.Go("deadline", func(*schedtest.Actor) { b.SetReadDeadline(time.Now().Add(time.Millisecond)) })
+		}, schedtest.Options{})
+	})
 }
 
 func TestDeadlineError(t *testing.T) {
@@ -284,42 +294,50 @@ func TestHalfClosed(t *testing.T) {
 // TestCloseBothDirections requires the peer to see both directions close
 // at once, and allows both endpoints to close at the same time.
 func TestCloseBothDirections(t *testing.T) {
-	schedtest.Check(t, func(s *schedtest.Scenario) {
-		a, b := Pipe(1)
-		b.SetReadDeadline(time.Now())
-		s.Go("close", func(*schedtest.Actor) { a.Close() })
-		s.Go("peer", func(*schedtest.Actor) {
-			if _, e := b.Write([]byte{1}); e == io.ErrClosedPipe {
-				if _, e := b.Read(make([]byte, 1)); e != io.EOF {
-					panic("one direction closed before the other")
+	schedtest.RunTest(t, func(t *testing.T) {
+		schedtest.Check(t, func(s *schedtest.Scenario) {
+			a, b := Pipe(1)
+			b.SetReadDeadline(time.Now())
+			s.Go("close", func(*schedtest.Actor) { a.Close() })
+			s.Go("peer", func(*schedtest.Actor) {
+				if _, e := b.Write([]byte{1}); e == io.ErrClosedPipe {
+					if _, e := b.Read(make([]byte, 1)); e != io.EOF {
+						panic("one direction closed before the other")
+					}
 				}
-			}
-			b.Close()
-		})
-	}, schedtest.Options{})
+				b.Close()
+			})
+		}, schedtest.Options{})
+	})
 }
 
 // TestWaitStopsTimer requires a read that finished before its deadline to
 // leave no timer behind. The model could otherwise move the clock to it.
 func TestWaitStopsTimer(t *testing.T) {
-	schedtest.Check(t, func(s *schedtest.Scenario) {
-		a, b := Pipe(1)
-		b.SetReadDeadline(time.Now().Add(time.Hour))
-		s.Go("write", func(*schedtest.Actor) { a.Write([]byte{1}) })
-		s.Go("read", func(*schedtest.Actor) {
-			if _, e := b.Read(make([]byte, 1)); e != nil {
-				return
-			}
-			start := time.Now()
-			b.SetReadDeadline(time.Time{})
-			if time.Since(start) != 0 {
-				panic("clock moved without a pending timer")
-			}
-		})
-	}, schedtest.Options{})
+	schedtest.RunTest(t, func(t *testing.T) {
+		schedtest.Check(t, func(s *schedtest.Scenario) {
+			a, b := Pipe(1)
+			b.SetReadDeadline(time.Now().Add(time.Hour))
+			s.Go("write", func(*schedtest.Actor) { a.Write([]byte{1}) })
+			s.Go("read", func(*schedtest.Actor) {
+				if _, e := b.Read(make([]byte, 1)); e != nil {
+					return
+				}
+				start := time.Now()
+				b.SetReadDeadline(time.Time{})
+				if time.Since(start) != 0 {
+					panic("clock moved without a pending timer")
+				}
+			})
+		}, schedtest.Options{})
+	})
 }
 
 func TestExpiredRendezvous(t *testing.T) {
+	schedtest.RunTest(t, testExpiredRendezvous)
+}
+
+func testExpiredRendezvous(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		writer, reader := Pipe(0)
 		s.Go("writer", func(*schedtest.Actor) {
@@ -447,17 +465,19 @@ func TestQueuedWrites(t *testing.T) {
 }
 
 func TestQueuedWriteModel(t *testing.T) {
-	schedtest.Check(t, func(s *schedtest.Scenario) {
-		a, _ := Pipe(0)
-		a.SetWriteDeadline(time.Now().Add(time.Second))
-		write := func(*schedtest.Actor) {
-			if n, err := a.Write([]byte{1}); n != 0 || err != os.ErrDeadlineExceeded {
-				panic("write without a reader")
+	schedtest.RunTest(t, func(t *testing.T) {
+		schedtest.Check(t, func(s *schedtest.Scenario) {
+			a, _ := Pipe(0)
+			a.SetWriteDeadline(time.Now().Add(time.Second))
+			write := func(*schedtest.Actor) {
+				if n, err := a.Write([]byte{1}); n != 0 || err != os.ErrDeadlineExceeded {
+					panic("write without a reader")
+				}
 			}
-		}
-		s.Go("one", write)
-		s.Go("two", write)
-	}, schedtest.Options{})
+			s.Go("one", write)
+			s.Go("two", write)
+		}, schedtest.Options{})
+	})
 }
 
 func TestRefillAfterPartialRead(t *testing.T) {
@@ -536,17 +556,19 @@ func checkClockDeadline(tc deadlineCase) {
 }
 
 func TestClockDeadline(t *testing.T) {
-	// Read, rendezvous write and buffered write all wait on deadlines.
-	for _, tc := range []deadlineCase{{}, {write: true}, {write: true, buffer: 1}} {
-		m, err := schedtest.CompileCase(tc, func(s *schedtest.Scenario, tc deadlineCase) {
-			s.Go("io", func(*schedtest.Actor) { checkClockDeadline(tc) })
-		})
-		if err != nil {
-			t.Fatal(err)
+	schedtest.RunTest(t, func(t *testing.T) {
+		// Read, rendezvous write and buffered write all wait on deadlines.
+		for _, tc := range []deadlineCase{{}, {write: true}, {write: true, buffer: 1}} {
+			m, err := schedtest.CompileCase(tc, func(s *schedtest.Scenario, tc deadlineCase) {
+				s.Go("io", func(*schedtest.Actor) { checkClockDeadline(tc) })
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.Explore(schedtest.Options{Exhaustive: true, MaxSteps: 40}); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Test(t, func(*testing.T) { checkClockDeadline(tc) })
 		}
-		if _, err := m.Explore(schedtest.Options{Exhaustive: true, MaxSteps: 40}); err != nil {
-			t.Fatal(err)
-		}
-		synctest.Test(t, func(*testing.T) { checkClockDeadline(tc) })
-	}
+	})
 }
