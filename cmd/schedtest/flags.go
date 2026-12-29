@@ -315,3 +315,27 @@ func buildFlags(args []string) []string {
 	}
 	return flags
 }
+
+// A compiled-only host uses the same RunTest and RunBenchmark builds as
+// plain go test. Generating a schedgen overlay could supply constructors
+// that do not exist in the source package and hide unmigrated tests.
+func (c *config) selectOverlay(env map[string]string) error {
+	tags := env["tags"]
+	given, _ := parseTestFlags(c.goTest)
+	for _, f := range given {
+		if f.name == "tags" {
+			tags = f.value
+		}
+	}
+	for _, tag := range strings.FieldsFunc(tags, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
+		if tag != "schedtest_compiledonly" {
+			continue
+		}
+		if c.compiled || c.overlay && c.overlayExplicit {
+			return usageError("-tags=schedtest_compiledonly conflicts with -compiled and -overlay=true")
+		}
+		c.overlay = false
+		break
+	}
+	return nil
+}

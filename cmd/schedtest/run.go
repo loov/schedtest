@@ -37,6 +37,9 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if err != nil {
 		return err
 	}
+	if err := c.selectOverlay(env); err != nil {
+		return err
+	}
 	if err := checkRun(mode, target, c, env); err != nil {
 		return err
 	}

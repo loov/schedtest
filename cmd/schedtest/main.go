@@ -90,6 +90,7 @@ type config struct {
 	filter, bench, out, cpu, native string
 	input                           string // failure file to preserve on replay
 	compiled, overlay, tests        bool
+	overlayExplicit                 bool
 	goTest                          []string
 }
 
@@ -159,6 +160,11 @@ func run(args []string) error {
 		}
 		return &exitError{code: 2}
 	}
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "overlay" {
+			c.overlayExplicit = true
+		}
+	})
 	if flags.NArg() > 1 {
 		return usageError("schedtest %s: expected one %s, got %q", mode, operand, flags.Args())
 	}

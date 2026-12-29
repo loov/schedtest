@@ -202,6 +202,17 @@ A flag that `go test` does not know goes to the test binary, as in
 tests after `-args`. The package belongs before the `--`, since the
 generated overlay covers only that one.
 
+For a compiled-only run, use the same build tag as `go test`. The
+command leaves generation to `RunTest` and `RunBenchmark`. Explicit
+`-compiled` or `-overlay=true` requests conflict with this tag. Pass the
+tag again for replay and minimization.
+
+```sh
+schedtest explore ./queue -- -tags=schedtest_compiledonly
+schedtest replay failure.json -- -tags=schedtest_compiledonly
+schedtest minimize failure.json -- -tags=schedtest_compiledonly
+```
+
 For [test scenarios](schedgen.md), the runner generates a temporary
 `schedtest_gen_test.go` through a Go build overlay. Exploration, replay,
 minimization and profiling all use the current source. The runner leaves

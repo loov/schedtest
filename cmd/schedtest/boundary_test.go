@@ -141,7 +141,7 @@ func TestRun(t *testing.T) {
 }
 `,
 	})
-	if err := run([]string{"explore", "-overlay=false", "."}); exitCode(err) != 1 {
+	if err := run([]string{"explore", ".", "--", "-tags=boundary,schedtest_compiledonly"}); exitCode(err) != 1 {
 		t.Fatal(err)
 	}
 	want := load(t, "failure.json")
@@ -150,7 +150,7 @@ func TestRun(t *testing.T) {
 	}
 	for _, mode := range []string{"replay", "minimize"} {
 		path := filepath.Join(t.TempDir(), mode+".json")
-		if err := run([]string{mode, "-overlay=false", "-out", path, "failure.json"}); exitCode(err) != 1 {
+		if err := run([]string{mode, "-out", path, "failure.json", "--", "-tags=boundary,schedtest_compiledonly"}); exitCode(err) != 1 {
 			t.Fatal(mode, err)
 		}
 		if got := load(t, path); got != want {
