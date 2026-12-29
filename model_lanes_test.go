@@ -834,3 +834,18 @@ func TestLaneOptionalOperands(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLaneSiteIdentity(t *testing.T) {
+	scan := &laneScan{objects: map[laneAllocation]*laneObject{}}
+	scan.choices = []bool{false}
+	scan.choiceIDs = map[*ssa.Call]int{}
+	b := &laneBody{laneScan: scan}
+	x, y := new(ssa.Alloc), new(ssa.Alloc)
+	if b.object(x) == b.object(y) || b.object(x) != b.object(x) {
+		t.Fatal("allocation sites conflated")
+	}
+	a, c := new(ssa.Call), new(ssa.Call)
+	if scan.choiceID(a) == scan.choiceID(c) || scan.choiceID(a) != scan.choiceID(a) {
+		t.Fatal("choice sites conflated")
+	}
+}

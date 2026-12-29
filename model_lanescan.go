@@ -35,12 +35,13 @@ type laneScan struct {
 	closures map[int64]bool // that setup stored in memory
 	// scanned holds the functions with a known caller, and unknown the types of
 	// the function values that code calls without the scan knowing which.
-	scanned map[*ssa.Function]bool
-	unknown []types.Type
-	hidden  bool // setup data outside the actors' closures leads to an index
-	reason  string
-	own     map[*ssa.Function]map[int]bool // registers that hold the own index in all calls
-	objects map[string]*laneObject
+	scanned     map[*ssa.Function]bool
+	unknown     []types.Type
+	hidden      bool // setup data outside the actors' closures leads to an index
+	reason      string
+	own         map[*ssa.Function]map[int]bool // registers that hold the own index in all calls
+	objects     map[laneAllocation]*laneObject
+	allocations []*laneObject // discovery order across passes
 	// changed holds the setup words that the actors write, and changedTargets
 	// what they write through pointers that the scan does not know. See changes.
 	changed        map[int64]bool
@@ -112,7 +113,7 @@ const scanLimit = 10000
 func (s *image) scanLanes(cells map[int64]rootCell) string {
 	l := s.indexed
 	c := &laneScan{
-		image: s, facts: map[factKey]*laneFact{}, objects: map[string]*laneObject{},
+		image: s, facts: map[factKey]*laneFact{}, objects: map[laneAllocation]*laneObject{},
 		changed: map[int64]bool{},
 		wide:    map[*ssa.Function]bool{}, closures: map[int64]bool{},
 	}
@@ -140,8 +141,8 @@ func (s *image) scanLanes(cells map[int64]rootCell) string {
 		c.resetVisits()
 		c.grew = false
 		c.scanActors()
-		for _, key := range sortedKeys(c.objects) {
-			c.grew = c.settle(c.objects[key]) || c.grew
+		for _, obj := range c.allocations {
+			c.grew = c.settle(obj) || c.grew
 		}
 		if c.gaveUp || !c.grew {
 			break
@@ -1205,17 +1206,23 @@ func (c *laneScan) indexWords(f *laneFact, t types.Type) (words []indexWord, unk
 	return words, unknown
 }
 
+type laneAllocation struct {
+	site  ssa.Value
+	owner string
+	group int
+}
+
 // object returns what stands for the memory that an instruction allocates.
 func (b *laneBody) object(x ssa.Value) *laneObject {
-	key, owner := b.key+" "+x.Name(), b.key
+	key := laneAllocation{site: x, owner: b.key}
 	if b.wide[b.fn] {
-		owner = ""
-		key = fmt.Sprintf("%d %p %s", b.id, b.fn, x.Name())
+		key.owner, key.group = "", b.id
 	}
 	o := b.objects[key]
 	if o == nil {
-		o = &laneObject{alloc: x, owner: owner, stores: map[int64][]laneStore{}, group: b.laneGroup}
+		o = &laneObject{alloc: x, owner: key.owner, stores: map[int64][]laneStore{}, group: b.laneGroup}
 		b.objects[key] = o
+		b.allocations = append(b.allocations, o)
 	}
 	return o
 }

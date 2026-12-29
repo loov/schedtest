@@ -32,7 +32,7 @@ type laneVisits struct {
 	// choices tells by number which choices select a lane. Later passes have
 	// to know.
 	choices   []bool
-	choiceIDs map[string]int
+	choiceIDs map[*ssa.Call]int
 	laneTypes []types.Type
 	// laneParts holds the types of everything in the lanes that a pointer can
 	// lead to. If laneObjects is set, a lane has a channel, a map or the like.
@@ -52,7 +52,7 @@ type laneVisits struct {
 }
 
 func (c *laneScan) startVisits() {
-	c.choices, c.choiceIDs = []bool{false}, map[string]int{}
+	c.choices, c.choiceIDs = []bool{false}, map[*ssa.Call]int{}
 	c.leading, c.listing, c.codes = map[types.Type]bool{}, map[types.Type]bool{}, map[*ssa.Function]*laneCode{}
 	c.initial, c.hiddenTypes, c.matching = map[int64]laneCell{}, map[types.Type]bool{}, map[[2]int64]bool{}
 	c.laneParts = map[types.Type]bool{}
@@ -1032,7 +1032,7 @@ func (b *laneBody) visitCall(x ssa.CallInstruction, returned bool, f *laneFact) 
 			_, n = b.elements(com.Args[2])
 		}
 		if same(n) && n[0] == int64(b.indexed.n) {
-			f.choice = b.choiceID(fmt.Sprintf("%p %s", b.fn, x.(*ssa.Call).Name()))
+			f.choice = b.choiceID(x.(*ssa.Call))
 		}
 		return false, true, false
 	case name == "schedtest.Actor.Index":
@@ -1200,7 +1200,7 @@ func isNumber(v ssa.Value, n int64) bool {
 	return ok && x.Value != nil && x.Value.Kind() == constant.Int && x.Int64() == n
 }
 
-func (c *laneScan) choiceID(key string) int {
+func (c *laneScan) choiceID(key *ssa.Call) int {
 	id, ok := c.choiceIDs[key]
 	if !ok {
 		id = len(c.choices)
