@@ -2,7 +2,6 @@ package schedtest
 
 import (
 	"bytes"
-	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -19,6 +18,7 @@ import (
 	"unicode"
 
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/proctree"
 )
 
@@ -250,23 +250,27 @@ func (c *childCache) load(key string, build func() ([]byte, error)) ([]byte, err
 
 func testBinaryForSources(t testing.TB, dir string, sources sourceVariants) (string, error) {
 	t.Helper()
-	return loadOrBuildChild(t.Context(), dir, sources, t.Log)
+	return loadOrBuildChild(gosource.Build{Context: t.Context()}, dir, sources, t.Log)
 }
 
-func loadOrBuildChild(ctx context.Context, dir string, sources sourceVariants, log func(...any)) (string, error) {
+func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log func(...any)) (string, error) {
 	bin := filepath.Join(dir, "compiled.test")
 	built := false
-	code, err := compiledPackages.load(sources.key(), func() ([]byte, error) {
-		cache := lookupBuildCache(ctx, sources)
+	key := sources.key()
+	if b.Fuzz {
+		key = "fuzz:" + key
+	}
+	code, err := compiledPackages.load(key, func() ([]byte, error) {
+		cache := lookupBuildCache(b, sources)
 		if code := cache.read(); code != nil {
 			log("schedtest: reusing compiled tests")
 			return code, nil
 		}
 		log("schedtest: building compiled tests")
 		built = true
-		code, err := buildChild(ctx, dir, sources)
+		code, err := buildChild(b, dir, sources)
 		// Avoid caching a build if its inputs changed during compilation.
-		if err == nil && cache.path != "" && lookupBuildCache(ctx, sources) == cache {
+		if err == nil && cache.path != "" && lookupBuildCache(b, sources) == cache {
 			cache.write(code)
 		}
 		return code, err
@@ -395,18 +399,9 @@ func appendTestArgs(dst, args []string) ([]string, error) {
 			}
 			return append(dst, args...), nil
 		}
-		key, _, joined := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
-		f := flag.Lookup(key)
-		if f == nil {
-			return nil, fmt.Errorf("schedtest: unrecognized parent test flag %q", key)
-		}
-		n := 1
-		b, ok := f.Value.(interface{ IsBoolFlag() bool })
-		if !joined && !(ok && b.IsBoolFlag()) {
-			if len(args) < 2 {
-				return nil, fmt.Errorf("schedtest: missing value for %q", key)
-			}
-			n++
+		key, _, n, err := testArgument(args)
+		if err != nil {
+			return nil, err
 		}
 		if !strings.HasPrefix(key, "test.") {
 			dst = append(dst, args[:n]...)
@@ -414,4 +409,38 @@ func appendTestArgs(dst, args []string) ([]string, error) {
 		args = args[n:]
 	}
 	return dst, nil
+}
+
+// Inspect one flag without running the setter of a package flag in the
+// host. A detached value can look like another flag.
+func testArgument(args []string) (key, value string, n int, err error) {
+	key, value, joined := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(args[0], "-"), "-"), "=")
+	f := flag.Lookup(key)
+	if f == nil {
+		return "", "", 0, fmt.Errorf("schedtest: unrecognized parent test flag %q", key)
+	}
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+	if joined || ok && b.IsBoolFlag() {
+		return key, value, 1, nil
+	}
+	if len(args) < 2 {
+		return "", "", 0, fmt.Errorf("schedtest: missing value for %q", key)
+	}
+	return key, args[1], 2, nil
+}
+
+// TestMain runs before testing parses the arguments.
+func packageFlag(args []string, name string) string {
+	var result string
+	for len(args) > 0 && args[0] != "--" && args[0] != "-" && strings.HasPrefix(args[0], "-") {
+		key, value, n, err := testArgument(args)
+		if err != nil {
+			break
+		}
+		if key == name {
+			result = value
+		}
+		args = args[n:]
+	}
+	return result
 }

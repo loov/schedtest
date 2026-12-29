@@ -2,7 +2,6 @@ package schedtest
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"go/ast"
 	"go/types"
@@ -143,8 +142,7 @@ const boundaryTag = "schedtest_ssa"
 
 // Build once per package process. Keep a copy independent of the
 // first test's TempDir so its cleanup cannot race another test.
-func buildChild(ctx context.Context, dir string, sources sourceVariants) ([]byte, error) {
-	b := gosource.Build{Context: ctx}
+func buildChild(b gosource.Build, dir string, sources sourceVariants) ([]byte, error) {
 	meta, err := b.List(startDir)
 	if err != nil {
 		return nil, err

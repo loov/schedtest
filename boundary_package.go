@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/proctree"
 )
 
@@ -98,5 +99,6 @@ func packageTestBinary(ctx context.Context, dir string, variants []TestVariant) 
 		slices.SortFunc(sites, func(x, y variantOwner) int { return cmp.Or(cmp.Compare(x.file, y.file), cmp.Compare(x.line, y.line)) })
 		sources[i].owners = slices.Compact(sites)
 	}
-	return loadOrBuildChild(ctx, dir, sources, func(...any) {})
+	b := gosource.Build{Context: ctx, Fuzz: packageFlag(os.Args[1:], "test.fuzz") != ""}
+	return loadOrBuildChild(b, dir, sources, func(...any) {})
 }

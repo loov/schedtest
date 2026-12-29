@@ -289,3 +289,19 @@ func TestChildBuildReuse(t *testing.T) {
 		}
 	}
 }
+
+func TestPackageFlag(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-test.run", "-test.fuzz=X"}, ""},
+		{[]string{"-test.v", "--test.fuzz", "X"}, "X"},
+		{[]string{"-test.fuzz=X", "-test.fuzz="}, ""},
+		{[]string{"--", "-test.fuzz=X"}, ""},
+	} {
+		if got := packageFlag(tc.args, "test.fuzz"); got != tc.want {
+			t.Errorf("%v: got %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}

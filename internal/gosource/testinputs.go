@@ -57,7 +57,7 @@ func (b Build) TestInputs(dir, tag string, variants ...map[string][]byte) ([32]b
 	if !Installed {
 		linked = linkerVars()
 	}
-	if err := json.NewEncoder(h).Encode([]any{runtime.Version(), runtime.GOROOT(), settings(), linked, env, keyFlags, keyOverlay}); err != nil {
+	if err := json.NewEncoder(h).Encode([]any{runtime.Version(), runtime.GOROOT(), settings(), linked, env, keyFlags, keyOverlay, b.Fuzz}); err != nil {
 		return zero, err
 	}
 	// Ordinary test binaries omit VCS stamping. A standalone

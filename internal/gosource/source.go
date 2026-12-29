@@ -35,6 +35,7 @@ import (
 type Build struct {
 	Context context.Context // stops go list, or nil
 	Flags   []string        // go build flags, such as -tags=integration
+	Fuzz    bool            // instrument the test binary for coverage-guided fuzzing
 }
 
 // Installed marks a command that was built on its own, such as schedtest. It
@@ -864,6 +865,11 @@ func (b Build) TestBinary(dir, out, overlay, tag string, files map[string]string
 		return err
 	}
 	args := append([]string{"test", "-c"}, b.testFlags(env, tag)...)
+	if b.Fuzz {
+		// Only the presence of -fuzz affects instrumentation. The test
+		// driver receives the original selector when the binary runs.
+		args = append(args, "-fuzz=.")
+	}
 	args = append(args, "-overlay="+overlay, "-o", out, ".")
 	_, err = b.goCommand(dir, args...)
 	return err

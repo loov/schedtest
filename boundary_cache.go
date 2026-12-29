@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"context"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -18,7 +17,7 @@ type boundaryCache struct {
 	key  [32]byte
 }
 
-func lookupBuildCache(ctx context.Context, sources sourceVariants) boundaryCache {
+func lookupBuildCache(b gosource.Build, sources sourceVariants) boundaryCache {
 	dir := os.Getenv("SCHEDTEST_SSA_CACHE")
 	switch dir {
 	case "off":
@@ -48,7 +47,7 @@ func lookupBuildCache(ctx context.Context, sources sourceVariants) boundaryCache
 			variants = append(variants, v.config.Overlay)
 		}
 	}
-	key, err := (gosource.Build{Context: ctx}).TestInputs(startDir, boundaryTag, variants...)
+	key, err := b.TestInputs(startDir, boundaryTag, variants...)
 	if err != nil {
 		return boundaryCache{}
 	}
