@@ -318,6 +318,7 @@ func setup%[1]d(s *schedtest.Scenario, want string) { check(s, want, run%[1]d) }
 		"go.mod":           []byte(mod),
 		"go.sum":           sums,
 		"compare_test.go":  compare,
+		"host_test.go":     []byte("//go:build !schedtest_ssa\n\npackage gotexts\nimport (\"testing\";st \"github.com/loov/schedtest\")\nfunc TestMain(*testing.M){st.CompiledTestMain(nil)}\n"),
 		"programs_test.go": slices.Concat(src.Bytes(), tables.Bytes()),
 	} {
 		if err := os.WriteFile(filepath.Join(dir, path), data, 0600); err != nil {
@@ -330,6 +331,7 @@ func setup%[1]d(s *schedtest.Scenario, want string) { check(s, want, run%[1]d) }
 	}
 	cmd := exec.Command("go", append(args, ".")...)
 	cmd.Dir = dir
+	cmd.Env = append(cmd.Environ(), "GOFLAGS=-vet=off")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, output)

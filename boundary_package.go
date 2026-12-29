@@ -54,7 +54,7 @@ func runCompiledTests(variants []TestVariant) error {
 	defer os.RemoveAll(dir)
 	bin, err := compiledTestBinary(ctx, dir, variants)
 	if err != nil {
-		return err
+		return fmt.Errorf("schedtest: building compiled tests: %v", err)
 	}
 	return proctree.RunBinary(ctx, func() *exec.Cmd {
 		cmd := exec.CommandContext(ctx, bin, os.Args[1:]...)

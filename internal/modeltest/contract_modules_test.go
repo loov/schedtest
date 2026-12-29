@@ -50,19 +50,30 @@ func TestContractModules(t *testing.T) {
 		work += "use ./" + name + "\n"
 	}
 	write("app/go.sum", string(sums))
-	run := func(env []string, args ...string) {
+	run := func(env []string, want string, args ...string) {
 		t.Helper()
 		cmd := exec.Command("go", append([]string{"test", "-count=1"}, args...)...)
 		cmd.Dir = filepath.Join(dir, "app")
 		cmd.Env = append(cmd.Environ(), env...)
-		if out, err := cmd.CombinedOutput(); err != nil {
+		out, err := cmd.CombinedOutput()
+		if want != "" {
+			if err == nil || !strings.Contains(string(out), want) {
+				t.Errorf("%v: go %s: got %v, want %q\n%s", env, strings.Join(args, " "), err, want, out)
+			}
+			return
+		}
+		if err != nil {
 			t.Errorf("%v: go %s: %v\n%s", env, strings.Join(args, " "), err, out)
 		}
 	}
 	write("app/go.mod", app+replace)
-	run([]string{"GOWORK=off", "GOFLAGS=-mod=mod"}, "./...")
+	const broken = "broken.go:6:1: unknown directive //schedtest:invarient"
+	const foreign = "native.go:10:1: model: cannot check the contracts of native, which uses cgo"
+	modEnv := []string{"GOWORK=off", "GOFLAGS=-mod=mod"}
+	run(modEnv, "", ".", "./core", "./late", "./only")
+	run(modEnv, broken, "./wrong")
 	if _, err := exec.LookPath("cc"); err == nil {
-		run([]string{"GOWORK=off", "GOFLAGS=-mod=mod", "CGO_ENABLED=1"}, "./foreign")
+		run([]string{"GOWORK=off", "GOFLAGS=-mod=mod", "CGO_ENABLED=1"}, foreign, "./foreign")
 	}
 
 	// A vendored module supplies the contracts, even if the directory it
@@ -78,7 +89,8 @@ func TestContractModules(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("dep/dep.go", "package dep\n")
-	run([]string{"GOWORK=off", "GOFLAGS=-mod=vendor"}, ".", "./late", "./only", "./wrong")
+	run([]string{"GOWORK=off", "GOFLAGS=-mod=vendor"}, "", ".", "./late", "./only")
+	run([]string{"GOWORK=off", "GOFLAGS=-mod=vendor"}, broken, "./wrong")
 	write("dep/dep.go", string(source))
 	if err := os.RemoveAll(filepath.Join(dir, "app", "vendor")); err != nil {
 		t.Fatal(err)
@@ -106,7 +118,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
-func Test(t *testing.T) {
+func Test(t *testing.T) { schedtest.RunTest(t,check) }
+func check(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var x plain.P
 		s.Go("a", func(*schedtest.Actor) { x.N-- })
@@ -119,7 +132,7 @@ func Test(t *testing.T) {
 	}
 }
 `)
-	run([]string{"GOWORK=off", "GOFLAGS=-mod=mod -overlay=" + filepath.Join(dir, "overlay.json")}, "./overlaid")
+	run([]string{"GOWORK=off", "GOFLAGS=-mod=mod -overlay=" + filepath.Join(dir, "overlay.json")}, "", "./overlaid")
 
 	// The workspace has these modules and schedtest, so nothing requires
 	// them. The other requirements are the ones of schedtest.
@@ -134,5 +147,6 @@ func Test(t *testing.T) {
 	}
 	write("go.work", work)
 	write("go.work.sum", string(sums))
-	run([]string{"GOWORK=" + filepath.Join(dir, "go.work"), "GOFLAGS="}, ".", "./late", "./only", "./wrong")
+	run([]string{"GOWORK=" + filepath.Join(dir, "go.work"), "GOFLAGS="}, "", ".", "./late", "./only")
+	run([]string{"GOWORK=" + filepath.Join(dir, "go.work"), "GOFLAGS="}, broken, "./wrong")
 }

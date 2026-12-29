@@ -56,7 +56,7 @@ func (r laneSource) index(depth int) string {
 	}
 }
 
-// laneThrough lists, for each kind of instruction that the interpreter runs,
+// laneThrough lists, for each kind of instruction that managed frames execute,
 // expressions that pass the number V through it.
 var laneThrough = map[string][]string{
 	"Alloc":           {"func() int { var x [2]int; x[1] = V; p := &x; return p[1] }()", "*addr(V)"},
@@ -622,7 +622,8 @@ func find(slots []int, id worker) bool {
 	return false
 }
 
-func TestSources(t *testing.T) {
+func TestSources(t *testing.T) { schedtest.RunTestWithVariants(t,[]schedtest.ModelConfig{config},checkSources) }
+func checkSources(t *testing.T) {
 	correct, accepted, failing, ordered, dropped := 0, 0, 0, 0, 0
 	for i, setup := range all() {
 		m, err := config.Compile(setup)
@@ -730,11 +731,11 @@ func TestLaneInstructions(t *testing.T) {
 	t.Logf("symmetry reduces %d of %d correct programs", n[2], n[1])
 }
 
-// instructionKinds returns the kinds of instructions that the interpreter runs.
+// instructionKinds returns the kinds of instructions that managed frames execute.
 func instructionKinds(t *testing.T) map[string]bool {
 	t.Helper()
 	kinds := map[string]bool{}
-	for _, name := range []string{"../../model_exec.go", "../../model_interpreter.go", "../../model_channel.go"} {
+	for _, name := range []string{"../../model_exec.go", "../ssac/general.go", "../../model_channel.go"} {
 		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
 		if err != nil {
 			t.Fatal(err)
