@@ -904,6 +904,58 @@ root and 781 modeltest selections, including 11 and 31 skips.
 One group timed out after finishing TestLaneFull. Splitting the
 remaining 102 modeltest names into three groups completed the run.
 
+### Reusing saved continuations
+
+When another schedule suspends at the same instruction, the
+[frame saver](../../model_state.go) compares the entire continuation
+with the last one saved there. An exact match reuses the saved frames
+without interning the tuple again. [Actor identity](../../model_snapshot.go)
+still checks the wait fields. A notification can change a parked
+actor without running it. The cache adds one 32-bit index to each
+live register layout. Both runners use it.
+
+In the generated child, [SSAEnter](../../boundary_blocks.go) now
+looks up the instruction only when a shared access could park.
+Go 1.27.5 reported an inlining cost of 75, down from 81 against
+a budget of 80. The [boundary test](../../internal/ssac/testdata/boundary/frames_test.go)
+checks instruction limits through recovery in both memory modes.
+
+The [320 samples](managed-continuations.csv) compare the default
+and guarded binaries at `c3b00585`. Each series used one warmup
+and 20 alternating pairs, default first on odd rounds, with 100 ms
+per benchmark and eight Go processors on CPUs 0–7. Times are medians
+in µs from the first series. The last columns give the paired median
+and one-sided 95% upper bound in each series.
+
+| Workload | Default | Guarded | Guarded / default | Confirmation |
+| --- | ---: | ---: | ---: | ---: |
+| Transfer | 17.05 | 16.67 | 0.980 / 0.987 | 1.008 / 1.015 |
+| SparseHeapWarm | 6.670 | 6.482 | 0.960 / 0.974 | 0.942 / 0.952 |
+| SparseHeap | 38.01 | 33.19 | 0.871 / 0.878 | 0.868 / 0.877 |
+| CompileSentinel | 18.43 | 16.72 | 0.906 / 0.920 | 0.927 / 0.935 |
+
+Both SparseHeap searches and CompileSentinel met both timing targets
+twice. Warm Transfer was 2.0% faster in one series and 0.8% slower
+in the other. The guarded median changed by 0.06 µs between series
+while the default changed by 0.60 µs. Both upper bounds were below
+1.05. Keep the median target open until the result repeats.
+
+Both warm searches kept 19 allocations and 3,572 bytes per search.
+Transfer retained 9,592 bytes over 25 states, 37 steps and 14 runs.
+SparseHeapWarm retained 9,317 bytes over six states and six steps.
+The guarded fresh searches used 257 allocations and 70,594 bytes
+for SparseHeap and 147 allocations and 40,017 bytes for CompileSentinel.
+
+The guarded package passed all 671 ordinary selections and 185 targeted
+checks. The separate builds passed all 107 declared selections and 28
+managed-only tests. The [pinned comparisons](#coverage-and-integration)
+kept their previous results. All 24 fixed transition checks and 80
+caller frame measurements reported zero allocations per pass.
+The race and crosscheck suites covered 815 root and 781 modeltest
+selections with 11 and 31 skips. The separate non-race crosscheck
+covered the skipped model tests except the opt-in Go corpus, which
+ran in the pinned comparison.
+
 ### Matched channel searches
 
 The [graph tests](../../research_channel_test.go) check all 39
@@ -1317,6 +1369,47 @@ underlying operations account for most of the call time in both
 runners. Separate shortcuts for one-argument calls and binary
 instructions each saved less than 2% in short trials. Neither is
 in the measured revision.
+
+### Row-buffer searches with saved continuations
+
+The [120 child measurements](row-continuations.csv) compare generated
+storage and checkpoint searches at `8572169f` (before), `2f1c1645`
+(actor) and `c3b00585` (entry). The run alternated that order with
+its reverse for 20 rounds after a warmup. Each benchmark ran for
+100 ms on CPUs 0–7. Every search checked 1,387 states, 4,332 steps
+and 2,946 runs. Medians in µs use the children directly.
+
+| Search | Before | Reuse the saved continuation | Also inline the entry check | Final / before |
+| --- | ---: | ---: | ---: | ---: |
+| Storage report | 2,686 | 2,530 | 2,494 | 0.927 / 0.929 |
+| Checkpoint | 2,982 | 2,829 | 2,775 | 0.931 / 0.934 |
+
+Both changes together cut median times by 7.17% and 6.93% respectively
+(benchstat, both p < 0.001). Allocations stayed at 749 and 2,248.
+The final searches used about 175 and 145 extra bytes respectively.
+
+The [140 first-search measurements](row-entry.csv) use the original
+benchmark entry points at `c3b00585`. The default model shares the
+continuation cache. Ratios compare each compiled search with its
+default counterpart in the same round, using the direct baseline
+for compact search. The last column gives the paired median and
+one-sided 95% upper bound.
+
+| Search | Default µs | Compiled µs | Compiled / default |
+| --- | ---: | ---: | ---: |
+| Direct | 2,271 | 693 | 0.304 / 0.307 |
+| Compact | 2,271 | 791 | 0.348 / 0.350 |
+| Storage report | 2,262 | 2,494 | 1.105 / 1.109 |
+| Checkpoint | 2,571 | 2,793 | 1.087 / 1.091 |
+
+Both searches that expose stable IDs still miss the timing targets.
+Each used 41 fewer allocations than the default. CPU profiles over
+2,500 storage searches found 2.66 s in `Executor.run` for the
+compiled child and 2.14 s for the default. Snapshot freezing took
+1.93 s and 1.85 s, including 0.48 s and 0.43 s in `program.save`.
+The larger remaining difference is in actor execution. The compiled
+`frameOps.CallNext` accumulated 0.97 s including 0.75 s in
+`Executor.operate`.
 
 ### Profiles and exits
 
