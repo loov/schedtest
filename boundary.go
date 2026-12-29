@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/loov/schedtest/internal/command"
 	"github.com/loov/schedtest/internal/proctree"
@@ -316,7 +318,7 @@ func childFilter(name, pattern string) (string, error) {
 		if slash < 0 {
 			slash = i
 		}
-		found, err := regexp.MatchString(pattern[start:slash], name)
+		found, err := regexp.MatchString(testPattern(pattern[start:slash]), name)
 		if err != nil {
 			return "", err
 		}
@@ -329,6 +331,24 @@ func childFilter(name, pattern string) (string, error) {
 		return "", fmt.Errorf("schedtest: cannot match %s with filter %q", name, pattern)
 	}
 	return strings.Join(matches, "|"), nil
+}
+
+// testing normalizes both the names and each component of the filter.
+// Leave the suffix to the child, where testing applies the same rewrite.
+func testPattern(pattern string) string {
+	var out strings.Builder
+	for _, r := range pattern {
+		switch {
+		case unicode.IsSpace(r):
+			out.WriteByte('_')
+		case !strconv.IsPrint(r):
+			quoted := strconv.QuoteRune(r)
+			out.WriteString(quoted[1 : len(quoted)-1])
+		default:
+			out.WriteRune(r)
+		}
+	}
+	return out.String()
 }
 
 // Copy package flags as passed, including repeated flags and values

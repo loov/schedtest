@@ -251,3 +251,15 @@ func TestRunLinePaths(t *testing.T) {
 		}
 	}
 }
+
+func TestChildFilterWhitespace(t *testing.T) {
+	for _, name := range []string{"Test_A", "Benchmark_A"} {
+		for _, sep := range []string{" ", "\t", "\u2003"} {
+			pattern := strings.Replace(name, "_", sep, 1) + "/bad|" + name + "/good"
+			want := "^" + name + "$/bad|^" + name + "$/good"
+			if got, err := childFilter(name, pattern); got != want || err != nil {
+				t.Errorf("%q: got %q, %v", pattern, got, err)
+			}
+		}
+	}
+}
