@@ -29,12 +29,17 @@ points. Do not copy the Actor. Register actors and checks on the
 Scenario that setup receives. The compiled model treats its
 embedded `*Scheduler` as an opaque handle.
 
-Call `Check` or `ModelConfig.Check` inside `Run`. Both run
-compiled SSA. Declare [source variants](compiled-overlay/boundary.md#declaring-source-variants)
-before the child builds. For a package boundary see the
-[migration guide](schedgen.md#compile-a-scenario).
-Use `schedtest.Both(t, setup)` to compare outcomes in the `native` and
-`model` subtests. Their schedules have different steps.
+Call `Check` or `ModelConfig.Check` inside `Run`. Both use compiled SSA.
+Choose the boundary according to which settings you need.
+
+| Settings | Where to select them |
+| --- | --- |
+| `Mode`, resource limits, `ReusePools` and ordinary `SharedMemory` | Inside the `Run` callback |
+| `Overlay`, `Replace`, `Reject`, `Yield`, `Sentinels`, `FreshGlobals`, `Pools` | Declare each combination with [RunWithVariants](compiled-overlay/boundary.md#declaring-source-variants), including its `SharedMemory` setting. Select it inside the callback. |
+| Source variants for a package of model tests | Pass each config and owner to [CompiledTestMain](schedgen.md#compile-a-test-package). |
+
+Use `schedtest.Both(t, setup)` inside `Run` to run the same setup in
+`native` and `model` subtests. Their schedules have different steps.
 
 Setup may capture a `*testing.T` for `Helper`, `Error`, `Errorf`,
 `Fatal` and `Fatalf`. The model preserves nil handles and aliases of the
@@ -535,7 +540,7 @@ package use the package name in place of its import path. Calls into
 other modules require a replacement or a built-in model, unless the
 package has [contracts](contracts.md#contracts-in-other-modules).
 
-For a standalone program, set `ModelConfig.FreshGlobals` to run the
+Declare `ModelConfig.FreshGlobals` with `RunWithVariants` to run the
 scenario package's initializers and `init` functions in the model
 before setup. Each schedule starts from that initialized state, including
 aliases between globals. Changes made by the host test are invisible.

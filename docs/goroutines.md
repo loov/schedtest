@@ -2,7 +2,9 @@
 
 The native runner starts each actor as a goroutine and lets it run
 until it reaches a step you marked. Use it through `schedtest.Test` to
-check the actual runtime and code the other runners cannot execute.
+exercise the actual runtime, including operations outside the
+[compiled model](model.md#scope). Native tests run directly under
+`go test`. They need no `schedtest.Run` callback.
 
 ## Mark the steps
 

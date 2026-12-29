@@ -251,10 +251,10 @@ choice of the other.
 ## Speed and memory
 
 [Run](compiled-overlay/boundary.md) builds a child test binary
-on first use. Measure both the build and the cost of running an
-unchanged test again. In the package from [your first test](first-test.md),
-give both runs a fresh directory for the compiled binary cache.
-Use `-out=` so the expected failure leaves no report to overwrite.
+when no matching cached binary exists. In the package from
+[your first test](first-test.md), use a fresh cache directory for the
+first command and reuse it for the second. `-out=` leaves no report
+to overwrite if the test fails.
 
 ```sh
 go install github.com/loov/schedtest/cmd/schedtest
@@ -263,10 +263,16 @@ time schedtest explore -out= -run '^TestCounter$' .
 time schedtest explore -out= -run '^TestCounter$' .
 ```
 
-The first command can still reuse the Go build cache. For search time
-alone, use [RunBenchmark](compiled-overlay/boundary.md) and build the
-machine before starting the timer. The CLI flag `-compiled` for the
-old register blocks has been removed.
+Both commands can reuse the Go build cache. For search time alone,
+use [RunBenchmark](compiled-overlay/boundary.md#running-benchmarks).
+Compile the machine inside the callback before `b.Loop()`. The child
+reports its measurements and the parent skips its own benchmark.
+Run the [histogram benchmark](../examples/indexed/indexed_test.go)
+from the repository root to compare three search options.
+
+```sh
+go test ./examples/indexed -run '^$' -bench '^BenchmarkLatency$' -benchmem
+```
 
 In an indexed symmetry search, workers serialize access
 to interned program data, so adding workers can slow it down. Pass a

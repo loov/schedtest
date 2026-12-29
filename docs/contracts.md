@@ -1,8 +1,9 @@
 # Contracts in the implementation
 
-Status: the model checks `requires`, `ensures`, `assert`,
-`invariant` and declared lock order, with `snapshot`, `old` and the lock
-state methods. The [plan](#plan) notes what each step leaves out.
+Run the scenario through [schedtest.Run](compiled-overlay/boundary.md)
+to check contracts in the compiled model. The [native runner](goroutines.md)
+executes ordinary Go and leaves contract comments alone. See
+[limitations](#limitations) for the scope of each check.
 
 Production code can state what it expects and what it guarantees in
 comment directives next to the code. The model checks them in
@@ -484,36 +485,18 @@ it takes counts as held for the locks that follow. `Cond.Wait`
 reacquires its lock while the actor may hold others, so the reacquire
 counts as an acquisition.
 
-## Plan
+## Limitations
 
-1. `requires` and `ensures` without `old`. Done. A receiver needs a
-   name for `ensures` so the deferred check can save its entry value.
-2. The lock state methods. Done. Tracking holders keeps lock owners
-   in the saved state, so the model does it only when a contract
-   calls `Held` or `RHeld` or a package declares a lock order.
-3. `assert` statements. Done. The Go compiler sees an assert as a
-   comment, so a variable that only an assert reads is still "declared
-   and not used".
-4. `old` and named results. Done. The type of `x` must be one the file
-   can spell, so a type from a package the file does not
-   import is a load error.
-5. `invariant` on types. Done for values that setup allocates, including
-   values nested in their fields and arrays. Values that actors
-   allocate later and generic types are not checked yet.
-6. Rejecting a function-level `ensures` that reads lock-guarded fields.
-   Done.
-7. Lock order. Done for declared orders: taking a lock against them
-   fails the actor at once, so the failure replays like any other.
-   Pairs without a declared order could become edges between the two
-   classes, and a cycle in those edges at the end of a search would fail
-   the test. That is not done. The edges would come from other paths, so
-   the failing path would not reproduce on its own.
-8. `snapshot`. Done.
-9. The read-only [evaluation](#evaluation) of contracts. Done for
-   `requires`, `ensures` and `assert`. Letting an `invariant` allocate and
-   call helpers that take locks is not done.
-
-The native runner cannot read
-comments at run time and stays out. A per-function `maintains`, which
-holds at entry, at each lock release and at return, waits for a case
-that `invariant` does not cover.
+- Go sees an `assert` as a comment. A variable that only an assertion
+  reads still triggers a declared-and-unused error.
+- A method with `ensures` needs a named receiver so the deferred check
+  can save its entry value. The file must be able to name the type of
+  each value saved by `old`. See [load errors](#load-errors) for the
+  rules on reading lock-guarded fields.
+- [Type invariants](#invariants) cover setup allocations, including
+  nested fields and arrays. They exclude generic types and objects
+  allocated later by actors. Keep invariant helpers free of allocations
+  and lock acquisitions.
+- [Lock order](#lock-order) checks declared relationships as each actor
+  acquires locks. It cannot infer an order from acquisitions on different
+  schedules. A reported violation can be replayed on one schedule.

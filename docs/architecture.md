@@ -14,7 +14,10 @@ The [builder](../boundary_build.go) loads the selected source, finds
 setups and compiles resumable Go in a temporary overlay. The child
 binds each setup at its source position. The original test controls
 the search. A package can compile all its tests at once with
-[CompiledTestMain](../boundary_package.go).
+[CompiledTestMain](schedgen.md#compile-a-test-package). A source
+variant changes the modeled code while the test itself runs as written.
+Declare edits with [RunWithVariants](compiled-overlay/boundary.md#declaring-source-variants)
+or pass them to the package's `TestMain`.
 
 | Execution | State between choices |
 | --- | --- |
@@ -284,7 +287,8 @@ inputs or a path budget. Both modes share the compiled operations and synchroniz
 
 ### Cross-check the search modes
 
-`go test -tags crosscheck . ./internal/modeltest ./examples/...` searches
+`go test -tags crosscheck -timeout 20m . ./internal/modeltest ./examples/...`
+searches
 the scenarios those tests compile, including linear cases and source
 overlays, with each applicable reduction, two workers and `SharedMemory`.
 It runs `Verify` when exhaustive search finishes within 200 paths of
@@ -293,8 +297,8 @@ runs up to 200 paths per mode that permits a path budget and replays
 any failure. It cannot compare state counts on an unfinished graph.
 A mode that disagrees with the plain search fails the test that owns
 the scenario. `crosscheck.go` lists the scenarios that `SharedMemory`
-is right to treat differently, with the reason. The run takes over three
-minutes, so it is not part of an ordinary `go test`.
+is right to treat differently, with the reason. Allow time for the
+initial compilation as well as the searches.
 
 Run `go test ./internal/modeltest -fuzz=FuzzRunnerAgreement -fuzztime=1m` to
 compare native Go and compiled SSA on small programs. Each input

@@ -147,9 +147,11 @@ the same steps checks only the machine's assertions.
 | `plan.Replay(t, opts)` | Runs a handwritten plan on the native runner, replaying earlier steps to reach each branch |
 | `m.ReplayNative(t, failure)` | Reruns a failure from the compiled model as real Go to see whether it reproduces |
 
-For a named scenario with a registered plan, use
-`schedtest.Replay(t, setup, opts)` to run the generated actors.
-Use `schedtest.Test(t, setup, opts)` to run the original actors.
+To replay a compiled scenario, keep the original `Check` call inside
+[Run](compiled-overlay/boundary.md) and pass the replay flag to that
+test. For an independent search over real goroutines, use
+`schedtest.Test(t, setup, opts)`. Its explicit steps can differ from
+the model's scheduling points.
 
 The rest of this page uses "replay" for the first kind unless it names
 one of the others. See [native comparison](#native-comparison) for the
@@ -252,12 +254,13 @@ A shorter prefix can strand a native waiter. In that case, provide a
 
 ## Inspect the state
 
-A compiled machine can show the source line, local variables
-and changed fields for each step. Call `plan.Explore(opts)` to inspect a
-failure without failing the test immediately.
+A compiled machine can show the source line, local variables and
+changed fields for each step. Inside `schedtest.Run`, call
+`m, err := schedtest.Compile(setup)` and check the error. Use
+`m.Explore` to inspect a failure without failing the test immediately.
 
 ```go
-_, err := plan.Explore(schedtest.Options{})
+_, err = m.Explore(schedtest.Options{})
 var failure *schedtest.Failure
 if errors.As(err, &failure) {
 	t.Log(failure.Timeline())
@@ -285,18 +288,6 @@ of calls can differ. See
   last observed acquirer. Go permits a different goroutine to unlock
   it. A condition has no owner. Inspect `failure.WaitFor` for the step
   where the actor waited and the last signal or broadcast.
-- `failure.WriteRegression(w, "race", "TestRestoreSavedPlan", "newRestore")`
-  writes a test for a new `_test.go` file. This example uses the
-  historical race plan (revision `b884ccc1`)
-  and a failure from `newRestore().Explore(schedtest.Options{})`. For a native failure the test
-  calls `Plan.Replay`, so supply a plan with the same goroutine setup.
-  The zero-argument constructor must recreate the inputs and checks. In particular,
-  `newPageHits` alone would omit the extra check in `TestLostHit`.
-  The test repeats `Stutter` and
-  `WeakFair`. A progress failure found with `FairActions` returns an
-  error, because the callbacks cannot be written out. To generate a test
-  of another shape, start from `failure.ReplayOptions()`, which returns the
-  same options as Go source.
 - `failure.WriteScenario(w, "race", "TestRestoreSavedScenario", "Restore", cfg)`
   writes a test for a package-level scenario such as
   [Restore](../examples/race/race_sched_test.go). It embeds the reduced schedule.
@@ -305,11 +296,19 @@ of calls can differ. See
   failure it writes the
   named commands, including `Expect` and `Until`. Use this method for
   scripts since a plan alone cannot replay their predicates. A progress
-  failure found with `FairActions` returns an error here too. Keep the
+  failure found with `FairActions` returns an error. Keep the
   setup and any replacement functions in the test package.
+- For a handwritten plan, `failure.WriteRegression(w, pkg, test, constructor)`
+  writes a test that calls the named zero-argument constructor. It
+  must recreate the same inputs and checks. For a native failure, the
+  test calls `Plan.Replay`, so supply the same goroutine setup. The test
+  repeats `Stutter` and `WeakFair`. A progress failure found with
+  `FairActions` returns an error because the callbacks cannot be
+  written out. To build a different test, use `failure.ReplayOptions()`
+  to get the options as Go source.
 - `schedtest.MinimizeInputs(input, smaller, run)` tries up to 256 smaller
   inputs, such as fewer readers. Return candidates in preference order
-  from `smaller`. Rebuild the plan in `run` and return its exploration error.
+  from `smaller`. Rebuild the machine in `run` and return its exploration error.
   Searches called synchronously by `run` ignore `-schedtest.replay`, which holds a schedule
   for a single input. A candidate is kept when `failure.Matches(err)`.
   That accepts the same violation or fault, a panic whose value has the
@@ -330,7 +329,7 @@ To record a graph, pass a fresh `StateGraph` to a serial value search.
 
 ```go
 var graph schedtest.StateGraph
-stats, err := plan.Explore(schedtest.Options{Graph: &graph})
+stats, err := m.Explore(schedtest.Options{Graph: &graph})
 ```
 
 Use `graph.WriteSVG(w)` on success or failure. A failure's HTML report
@@ -411,7 +410,7 @@ recovered type assertion or map-key panic, replay also refuses a type
 whose Go identity it cannot establish, such as a local named type.
 
 A panic in a sequential specification is compared by value, as for
-a compact plan. Two separately allocated error pointers can have
+a compact search. Two separately allocated error pointers can have
 the same contents even when one is a private package sentinel.
 This includes custom errors, `errors.New`, `fmt.Errorf` with `%w`
 and `errors.Join`.

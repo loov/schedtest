@@ -2,9 +2,21 @@
 
 Start with `schedtest.Options{}`. For a first test, the most useful
 options [limit the work](#limit-the-work) or [replay one schedule](replay.md).
-`Check`, `CheckCase`, `Test` and `plan.Test` accept the same options.
-The [native runner](goroutines.md) rejects the options that need a saved
-state, such as workers, reductions, checkpoints and graphs.
+Use `Check` or `CheckCase` inside [Run](compiled-overlay/boundary.md).
+For the examples below, prepare a machine once inside that callback.
+
+```go
+m, err := schedtest.Compile(setup)
+if err != nil {
+	t.Fatal(err)
+}
+```
+
+`m.Search(t, opts)` fails the test on the first error.
+`m.Explore(opts)` returns the statistics and error to the caller.
+The [native runner](goroutines.md) accepts the same options type but
+rejects options that need a saved state, such as workers, reductions,
+checkpoints and graphs.
 
 [Compiled scenarios](model.md) and handwritten machines can
 save a state and return to it later. This guide calls that a **value
@@ -63,7 +75,9 @@ It requires exactly one match. For larger edits, `ModelConfig.Overlay`
 accepts replacement contents for existing source files. Relative overlay
 keys start in the scenario package. Only the model sees the replacement
 source. Native replay is unavailable for these
-runs. Keep the scenario declaration at its original source line.
+runs. The compiler can follow a named setup when it moves within
+a file. See [source binding](compiled-overlay/boundary.md#declaring-source-variants)
+for the restrictions on literals and edited declarations.
 
 ## Limit the work
 
@@ -74,7 +88,7 @@ For more control, this example tries schedules with increasingly many
 preemptions and stops after a five-second budget.
 
 ```go
-stats := plan.Test(t, schedtest.Options{
+stats := m.Search(t, schedtest.Options{
 	PreemptionBound: new(2),
 	Iterative:       true,
 	Coverage:        true,
@@ -133,7 +147,7 @@ Keep one checkpoint for the life of a serial value search.
 cp := &schedtest.Checkpoint{ID: "counter-v1"}
 opts := schedtest.Options{Checkpoint: cp, MaxRuns: 100, Seed: 42}
 for !cp.Done() {
-	stats, err := plan.Explore(opts)
+	stats, err := m.Explore(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,8 +187,8 @@ A checkpoint passed to a recompiled machine fails with an error.
 
 ## Speed up a value search
 
-Start with `plan.Test(t, schedtest.Options{Auto: true})`. The test log names
-the selected mode. Call `plan.Explain(opts)` to see the choice without
+Start with `m.Search(t, schedtest.Options{Auto: true})`. The test log names
+the selected mode. Call `m.Explain(opts)` to see the choice without
 running the search. Explicit options take precedence.
 
 | Option | When to try it |
@@ -210,7 +224,7 @@ visited table.
 
 Fixed machines can inspect the current state by pointer for invariants,
 deadlock checks, deadlines and actor selection. Assigning a new callback
-to the machine overrides the generated one in both engines. For a
+to the machine overrides the generated one in copied and compact searches. For a
 handwritten machine, `BindObservers` pairs existing callbacks with
 read-only pointer versions. Never change the state or keep its address
 after an observer returns.
@@ -328,7 +342,7 @@ All three check that the search visits 1,014 states.
 ## Check a reduction
 
 On a small terminating model, run
-`plan.Test(t, schedtest.Options{Verify: true})`. This compares
+`m.Search(t, schedtest.Options{Verify: true})`. This compares
 the reached states and terminal states separately with exhaustive
 execution. Request `ReductionDPOR` or `ReductionEntry` explicitly to
 check those modes. Both skip intermediate states, so verification
@@ -370,7 +384,7 @@ Use copied states without order or symmetry reductions.
 ## Check progress
 
 Register one `s.Eventually(func() bool { return delivered })` or set
-`plan.Eventually`. Every maximal path must satisfy the predicate initially
+`m.Eventually`. Every maximal path must satisfy the predicate initially
 or after some step. The predicate must be read-only. Safety checks
 continue after it becomes true. A `schedtest.ProgressError` reports a
 terminal failure or the start of a repeating schedule in `CycleStart`.
