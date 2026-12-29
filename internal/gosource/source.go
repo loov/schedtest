@@ -682,6 +682,17 @@ var settings = sync.OnceValue(func() []debug.BuildSetting {
 	return info.Settings
 })
 
+// TrimmedPaths reports whether the running binary uses import paths
+// for source positions.
+func TrimmedPaths() bool {
+	for _, s := range settings() {
+		if s.Key == "-trimpath" {
+			return s.Value == "true"
+		}
+	}
+	return false
+}
+
 // Instrumented reports whether the compiler added race or sanitizer checks.
 func Instrumented() bool {
 	for _, s := range settings() {
@@ -814,9 +825,9 @@ func (b Build) testFlags(env []string, tag string) []string {
 		if !Installed && s.Key == "-ldflags" {
 			flags = append(flags, "-ldflags="+s.Value)
 		}
-		if s.Key == "-trimpath" && s.Value == "true" {
-			flags = append(flags, "-trimpath")
-		}
+	}
+	if TrimmedPaths() {
+		flags = append(flags, "-trimpath")
 	}
 	if tag != "" {
 		if tags, ok := flagValue(flags, "tags"); ok && tags != "" {

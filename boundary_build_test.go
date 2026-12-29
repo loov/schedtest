@@ -160,3 +160,25 @@ func TestVariantOwnerLinePaths(t *testing.T) {
 		}
 	}
 }
+
+// A mutation audit can bind many edits to one setup.
+func BenchmarkSetupIndex(b *testing.B) {
+	file := sourceFile{"example.org/p/setup.go", "/src/p/setup.go"}
+	addr := setupAddress{file, file, 1}
+	for _, n := range []int{32, 1024} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			keys := make([]selection, n)
+			for i := range keys {
+				keys[i].variant = fmt.Sprintf("%064x", i)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				index := setupIndex{}
+				for _, key := range keys {
+					index.add(addr, key, "factory")
+				}
+				index.source()
+			}
+		})
+	}
+}

@@ -1,10 +1,13 @@
 package linepaths
 
 import (
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
 	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/ssac/testdata/linepaths/redirect"
 )
 
 func TestPaths(t *testing.T) {
@@ -13,7 +16,7 @@ func TestPaths(t *testing.T) {
 			for _, tc := range []struct {
 				setup func(*st.Scenario)
 				runs  int
-			}{{first, 1}, {second, 0}, {inline, 2}, {unnamed, 3}} {
+			}{{first, 1}, {second, 0}, {inline, 2}, {unnamed, 3}, {local, 4}, {redirect.Imported, 5}} {
 				m, err := cfg.Compile(tc.setup)
 				if err != nil {
 					t.Error(err)
@@ -33,6 +36,34 @@ func TestPaths(t *testing.T) {
 				t.Error(err)
 			} else if _, err := m.Explore(st.Options{}); err != nil {
 				t.Error(err)
+			}
+		}
+	})
+}
+
+// Only the absolute spelling is ambiguous. With trimmed paths the
+// runtime can report a distinct filename for the local setup.
+func TestOverlap(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
+		file := func(setup func(*st.Scenario)) string {
+			fn := runtime.FuncForPC(reflect.ValueOf(setup).Pointer())
+			path, _ := fn.FileLine(fn.Entry())
+			return path
+		}
+		same := file(overlap) == file(redirect.Overlap)
+		for i, setup := range []func(*st.Scenario){overlap, redirect.Overlap} {
+			m, err := st.Compile(setup)
+			if same {
+				if err == nil || !strings.Contains(err.Error(), "put each scenario on its own line") {
+					t.Fatalf("ambiguous setup returned %v", err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stats, err := m.Explore(st.Options{}); err != nil || stats.Runs != i+6 {
+				t.Fatalf("got %d runs and %v, want %d runs", stats.Runs, err, i+6)
 			}
 		}
 	})
