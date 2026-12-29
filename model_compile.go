@@ -350,9 +350,6 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 	if f := p.funcs[fn]; f != nil {
 		return f
 	}
-	if len(fn.Blocks) == 0 {
-		panic(limitation("unsupported external call " + fn.String()))
-	}
 	// Publish f only once it is complete. A panic below leaves no
 	// half-built function for a later call to find.
 	f := &function{id: int64(len(p.list)), functionLayout: p.layout(fn)}
@@ -363,6 +360,42 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 	p.funcs[fn] = f
 	p.list = append(p.list, f)
 	return f
+}
+
+// describe resolves the operation and checks storage widths in both
+// compiler and child. Only the child binds registers and program IDs.
+func (op *operands) describe(a *analysis, ins ssa.Instruction) {
+	switch i := ins.(type) {
+	case ssa.CallInstruction:
+		c := i.Common()
+		if fn := c.StaticCallee(); a.reject[fn] != "" {
+			op.op = rejected
+		} else if a.yields[fn] {
+			op.op = intrinsics["runtime.Gosched"]
+		} else if a.replacements[fn] == nil {
+			op.op = operationOf(c)
+			if op.op != nil && len(c.Args) > len(words{}) {
+				panic(limitation("internal error: too many operands for " + op.op.name))
+			}
+		}
+	case *ssa.Alloc:
+		op.size = width(i.Type().Underlying().(*types.Pointer).Elem())
+	case *ssa.UnOp:
+		if i.Op == token.MUL {
+			op.size = width(i.Type())
+		}
+	case *ssa.Store:
+		op.size = width(i.Val.Type())
+	case *ssa.FieldAddr:
+		elem := i.X.Type().Underlying().(*types.Pointer).Elem()
+		st := elem.Underlying().(*types.Struct)
+		op.offset = offset(st, i.Field)
+	case *ssa.Field:
+		op.offset = offset(i.X.Type().Underlying().(*types.Struct), i.Field)
+		op.size, op.total = width(i.Type()), width(i.X.Type())
+	case *ssa.Index:
+		op.size, op.total = width(i.Type()), width(i.X.Type())
+	}
 }
 
 func (p *program) bindFunction(f *function) {
@@ -382,25 +415,15 @@ func (p *program) bindFunction(f *function) {
 			op.dst = f.slots[v]
 		}
 		op.early = f.opened[ins]
+		op.describe(&p.analysis, ins)
 		switch i := ins.(type) {
 		case ssa.CallInstruction:
-			c := i.Common()
-			if fn := c.StaticCallee(); p.reject[fn] != "" {
-				op.op = rejected
-			} else if p.yields[fn] {
-				op.op = intrinsics["runtime.Gosched"]
-			} else if p.replacements[fn] == nil {
-				op.op = operationOf(c)
-				if op.op != nil && len(c.Args) > len(words{}) {
-					panic(limitation("internal error: too many operands for " + op.op.name))
-				}
-			}
 			if op.op != nil {
 				op.gap = op.op.gap
 			}
 			if _, ok := i.(*ssa.Defer); ok && op.op != nil {
 				templates = nil // index in this program's deferred operations
-				op.deferred = p.deferOperation(op.op, c)
+				op.deferred = p.deferOperation(op.op, i.Common())
 			}
 			if op.op.startsDirective() {
 				templates = nil // depends on the reachable call graph
@@ -413,7 +436,6 @@ func (p *program) bindFunction(f *function) {
 		case *ssa.MakeClosure:
 			op.unusedClosure = p.unusedClosures[i]
 		case *ssa.Alloc:
-			op.size = width(i.Type().Underlying().(*types.Pointer).Elem())
 			if !i.Heap {
 				// A local Alloc names one variable per call, so each
 				// gets a fixed slot after the frame's base.
@@ -421,23 +443,9 @@ func (p *program) bindFunction(f *function) {
 				frameWords += op.size
 			}
 		case *ssa.UnOp:
-			if i.Op == token.MUL {
-				op.size = width(i.Type())
-				if pc > 0 {
-					op.rangeResume = resumesRange(f.code[pc-1], i)
-				}
+			if i.Op == token.MUL && pc > 0 {
+				op.rangeResume = resumesRange(f.code[pc-1], i)
 			}
-		case *ssa.Store:
-			op.size = width(i.Val.Type())
-		case *ssa.FieldAddr:
-			elem := i.X.Type().Underlying().(*types.Pointer).Elem()
-			st := elem.Underlying().(*types.Struct)
-			op.offset = offset(st, i.Field)
-		case *ssa.Field:
-			op.offset = offset(i.X.Type().Underlying().(*types.Struct), i.Field)
-			op.size, op.total = width(i.Type()), width(i.X.Type())
-		case *ssa.Index:
-			op.size, op.total = width(i.Type()), width(i.X.Type())
 		}
 	}
 	if !p.reference {
@@ -486,29 +494,7 @@ func buildLayout(fn *ssa.Function, init *analysis) functionLayout {
 	for _, v := range fn.Params {
 		f.slots[v] = len(f.slots)
 	}
-	appends, order := orderMapAppends(fn), orderOperands(fn)
-	emit := func(ins ssa.Instruction) {
-		f.code = appends.emit(f.code, ins)
-		if v, ok := ins.(ssa.Value); ok {
-			f.slots[v] = len(f.slots)
-		}
-	}
-	if order != nil {
-		f.copies, f.opened = order.copies, order.opened
-	}
-	skip := func(ins ssa.Instruction) bool {
-		if init != nil && (init.importInit(fn, ins) || init.preinitialized[ins]) {
-			return true
-		}
-		// Evaluate blank initializers for their side effects, but keep
-		// the words zero in comparisons, boxes and map keys.
-		store, ok := ins.(*ssa.Store)
-		return ok && blankField(store.Addr)
-	}
-	for _, block := range fn.Blocks {
-		f.start[block] = len(f.code)
-		order.emitBlock(block, skip, emit)
-	}
+	f.orderCode(init)
 	f.types = make([]types.Type, len(f.slots))
 	for value, i := range f.slots {
 		f.types[i] = value.Type()
@@ -519,4 +505,38 @@ func buildLayout(fn *ssa.Function, init *analysis) functionLayout {
 	f.sourceNames()
 	f.liveness()
 	return f
+}
+
+// orderCode also serves frame discovery. It needs the same code positions
+// as the child, but no register slots or branch targets.
+func (f *functionLayout) orderCode(init *analysis) {
+	fn := f.fn
+	if len(fn.Blocks) == 0 {
+		panic(limitation("unsupported external call " + fn.String()))
+	}
+	appends, order := orderMapAppends(fn), orderOperands(fn)
+	emit := func(ins ssa.Instruction) {
+		f.code = appends.emit(f.code, ins)
+		if v, ok := ins.(ssa.Value); ok && f.slots != nil {
+			f.slots[v] = len(f.slots)
+		}
+	}
+	if order != nil {
+		f.copies, f.opened = order.copies, order.opened
+	}
+	skip := func(ins ssa.Instruction) bool {
+		if init != nil && fn == init.pkgInit && (init.importInit(fn, ins) || init.preinitialized[ins]) {
+			return true
+		}
+		// Evaluate blank initializers for their side effects, but keep
+		// the words zero in comparisons, boxes and map keys.
+		store, ok := ins.(*ssa.Store)
+		return ok && blankField(store.Addr)
+	}
+	for _, block := range fn.Blocks {
+		if f.start != nil {
+			f.start[block] = len(f.code)
+		}
+		order.emitBlock(block, skip, emit)
+	}
 }

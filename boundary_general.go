@@ -50,10 +50,12 @@ func (flags *frameFeatures) observe(ins ssa.Instruction) {
 // Compile the whole reachable graph, including helpers that first run
 // after a park. Use the same operand ordering and phi positions as binding.
 func (shapes frameShapes) collect(a analysis) (flags frameFeatures, err error) {
-	p := program{analysis: a, reference: true, funcs: map[*ssa.Function]*function{}}
 	for _, target := range a.functions {
-		f := p.compiledFunction(target)
+		f := functionLayout{fn: target}
+		f.orderCode(&a)
 		for _, ins := range f.code {
+			var op operands
+			op.describe(&a, ins)
 			flags.observe(ins)
 		}
 		for code := f.code; len(code) > 0; {
