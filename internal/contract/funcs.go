@@ -1321,7 +1321,10 @@ func (f *funcs) launches(x ast.Expr) bool {
 	}
 	switch e := ast.Unparen(x).(type) {
 	case *ast.Ident:
-		return f.launcherBindings(f.variable(e))
+		// Parameters and package variables may receive synchronous
+		// functions from callers that this package cannot see.
+		v, ok := f.info.Uses[e].(*types.Var)
+		return ok && v.Kind() == types.LocalVar && f.launcherBindings(v.Pos())
 	case *ast.SelectorExpr:
 		sel := f.info.Selections[e]
 		if sel == nil || sel.Kind() != types.FieldVal || !f.localHolder(e.X, map[token.Pos]bool{}) {

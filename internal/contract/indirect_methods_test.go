@@ -41,3 +41,11 @@ func TestPromotedMethodExpressionReads(t *testing.T) {
 		checkGuard(t, prefix+tt.body+end, tt.want)
 	}
 }
+
+func TestLauncherParameter(t *testing.T) {
+	const prefix = "type box struct{mu sync.Mutex; a []int};func local(x *box,w *sync.WaitGroup){x.Run(w.Go)}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) Run(start func(func())){x.mu.Lock();x.a[0]++;"
+	for _, call := range []string{"start(x.mu.Unlock)", "s:=start;s(x.mu.Unlock)", "func(){start(x.mu.Unlock)}()", "for range 2{start(x.mu.Unlock)}"} {
+		checkGuard(t, prefix+call, true)
+	}
+	checkGuard(t, "var w sync.WaitGroup;var Start=w.Go\n"+guardedSlice+"x.a[0]++;Start(x.mu.Unlock)", true)
+}
