@@ -199,10 +199,14 @@ func runFixedFixture(t *testing.T, dir, path string, code []byte, ref *ssa.Funct
 		addManagedReference(t, dir, over, ref)
 	}
 
-	bin := buildMachineTest(t, dir, code, over)
-	requireTest(t, dir, bin, "TestCompiled")
+	checks := `"compiled":TestCompiled,`
 	if ref != nil {
-		requireTest(t, dir, bin, "TestCompare")
+		checks += `"compare":TestCompare,`
+	}
+	bin := buildFixture(t, dir, code, over, checks)
+	requireFixture(t, dir, bin, path, "compiled")
+	if ref != nil {
+		requireFixture(t, dir, bin, path, "compare")
 	}
 }
 

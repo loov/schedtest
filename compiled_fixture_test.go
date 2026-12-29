@@ -5,6 +5,9 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -146,5 +149,82 @@ func TestFixtureRows(t *testing.T) {
 		if _, err := fixtureRowPosition(expr, "target"); err == nil {
 			t.Fatal("duplicate row accepted")
 		}
+	}
+}
+
+// A fixture binary also contains ordinary tests from the package under
+// study. Select the same entry point every time. The positional argument
+// is an exact key, never a regular expression or a subtest filter.
+func buildFixture(t *testing.T, dir string, code []byte, files map[string]string, checks string) string {
+	t.Helper()
+	f, err := parser.ParseFile(token.NewFileSet(), "machine.go", code, parser.PackageClauseOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver := fmt.Sprintf(`package %s
+
+import (
+ "flag"
+ "testing"
+)
+
+func TestSchedtestFixture(t *testing.T) {
+ checks:=map[string]func(*testing.T){%s}
+ id:=flag.Arg(0)
+ check:=checks[id]
+ if flag.NArg()!=1 || check==nil { t.Fatalf("unknown fixture %%q",id) }
+ t.Run(id,check)
+}
+`, f.Name.Name, checks)
+	addFixtureSource(t, dir, files, "driver", []byte(driver))
+	return buildMachineTest(t, dir, code, files)
+}
+
+func addFixtureSource(t *testing.T, dir string, files map[string]string, name string, src []byte) {
+	t.Helper()
+	dest, err := filepath.Abs(filepath.Join(dir, name+"_fixture_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := files[dest]; ok {
+		t.Fatalf("duplicate fixture file %s", dest)
+	}
+	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
+		t.Fatalf("would shadow %s", dest)
+	}
+	path := filepath.Join(t.TempDir(), name+".go")
+	writeTestFile(t, path, src)
+	files[dest] = path
+}
+
+func fixtureResult(t *testing.T, dir, bin, id string) (string, string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin, "-test.v=test2json", "-test.run=^TestSchedtestFixture$", id)
+	return collectTestResult(cmd, dir, "TestSchedtestFixture", "TestSchedtestFixture/"+id)
+}
+
+func requireFixture(t *testing.T, dir, bin, setup, id string) {
+	t.Helper()
+	if result, log := fixtureResult(t, dir, bin, id); result != "pass" {
+		t.Fatalf("%s %s [%s]: %s\n%s", dir, setup, id, result, log)
+	}
+}
+
+func TestFixtureDispatch(t *testing.T) {
+	const dir = "internal/ssac/testdata/fixed"
+	bin := buildFixture(t, dir, []byte("package fixed\n"), map[string]string{}, `
+ "inline.1": func(t *testing.T){},
+ "inlineX1": func(t *testing.T){t.Fatal("wrong sibling")},
+ "frame":func(t *testing.T){t.Skip("probe")},
+ "partial":func(t *testing.T){t.Run("child",func(t *testing.T){t.Skip("probe")})},
+ `)
+	for _, tc := range []struct{ id, want string }{
+		{"inline.1", "pass"}, {"inlineX1", "mismatch"}, {"frame", "skip"}, {"partial", "skip"}, {"compare", "mismatch"}, {"inline.*", "mismatch"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			if got, log := fixtureResult(t, dir, bin, tc.id); got != tc.want {
+				t.Fatalf("got %s, want %s\n%s", got, tc.want, log)
+			}
+		})
 	}
 }
