@@ -146,36 +146,6 @@ func trimmedPackage(source string) string {
 	return dir
 }
 
-// A shifted overlay can put another literal at the expected line.
-// Require the same position in the enclosing functions as in the
-// source that built the test binary.
-func sameLiteral(a, b *ssa.Function) bool {
-	for a != nil && b != nil {
-		x, y := a.Prog.Fset.Position(a.Pos()), b.Prog.Fset.Position(b.Pos())
-		if x.Filename != y.Filename || x.Line != y.Line {
-			return false
-		}
-		p, q := a.Parent(), b.Parent()
-		if p == nil || q == nil {
-			if p != q {
-				return false
-			}
-			// A different declaration can move onto the same lines.
-			// Resolve its owner in the original package's type universe.
-			if a.Signature.Recv() == nil {
-				return b.Pkg.Func(a.Name()) == b
-			}
-			method := matchingMethod(a, b.Pkg)
-			return method != nil && method == b.Object()
-		}
-		if slices.Index(p.AnonFuncs, a) != slices.Index(q.AnonFuncs, b) {
-			return false
-		}
-		a, b = p, q
-	}
-	return false
-}
-
 // matchingMethod resolves the receiver declaration in a second load of
 // the package. A promoted method belongs to a different declaration.
 func matchingMethod(fn *ssa.Function, pkg *ssa.Package) *types.Func {
@@ -197,11 +167,6 @@ func matchingMethod(fn *ssa.Function, pkg *ssa.Package) *types.Func {
 	}
 	method, _ := obj.(*types.Func)
 	return method
-}
-
-type literalSite struct {
-	source      string
-	line, arity int
 }
 
 type scenarioOffset struct {
@@ -237,37 +202,6 @@ func scenarioAt(pkg *ssa.Package, source string, offset int) *ssa.Function {
 			root = fn
 		}
 	})
-	return root
-}
-
-// inline finds a scenario literal by file, line and arity. A nil entry
-// records an ambiguous site, which matters only if the caller asks for it.
-func inline(pkg *ssa.Package, source string, line, arity int) *ssa.Function {
-	var cache *scopes
-	if shared, ok := programScopes.Load(pkg.Prog); ok {
-		cache = shared.(*scopes)
-	} else {
-		cache = new(scopes)
-	}
-	cache.literals.Do(func() {
-		index := map[literalSite]*ssa.Function{}
-		visitScenarios(pkg, func(fn *ssa.Function) {
-			if fn.Parent() == nil {
-				return
-			}
-			pos := pkg.Prog.Fset.Position(fn.Pos())
-			key := literalSite{pos.Filename, pos.Line, len(fn.Params)}
-			if _, ok := index[key]; ok {
-				fn = nil
-			}
-			index[key] = fn
-		})
-		cache.inline = index
-	})
-	root, ok := cache.inline[literalSite{source, line, arity}]
-	if ok && root == nil {
-		panic("put each scenario on its own line")
-	}
 	return root
 }
 

@@ -102,7 +102,7 @@ func (e *emitter) layout(b *body) *layout {
 			l.scalars[v] = id
 		}
 	}
-	// Cap the experiment's frame size. Larger or unbounded allocations
+	// Cap the fixed frame size. Larger or unbounded allocations
 	// need general heap storage.
 	const maxElements = 1 << 16
 	reserve := func(v ssa.Value, n int64, elem types.Type) backing {
