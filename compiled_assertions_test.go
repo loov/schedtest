@@ -30,7 +30,7 @@ func TestFixedAssertion(t *testing.T) {
 }
 
 func TestFixedHelperAssertions(t *testing.T) {
-	pkg := loadTestPackage(t, fixedDir)
+	pkg := fixturePackage(fixedDir)
 	for _, tc := range []struct{ name, message string }{
 		{"HelperArg", "inside helper"},
 		{"NamedAssertion", "int8 -1 -1 true"},
@@ -38,9 +38,9 @@ func TestFixedHelperAssertions(t *testing.T) {
 		{"HelperValues", "n=3 prior=7 ready=true"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code := fixedWithModel(t, pkg.Func(tc.name))
+			code := fixedWithModel(t, pkg(t).Func(tc.name))
 			code = fmt.Appendf(code, "const messageSSA = %q\n", tc.message)
-			compareFixedFixture(t, fixedDir, "_checks/assert_helper.go", code, pkg.Func(tc.name))
+			compareFixedFixture(t, fixedDir, "_checks/assert_helper.go", code, pkg(t).Func(tc.name))
 		})
 	}
 }
@@ -69,16 +69,16 @@ func TestCompiledEffects(t *testing.T) {
 }
 
 func TestFixedFormat(t *testing.T) {
-	pkg := loadTestPackage(t, fixedDir)
+	pkg := fixturePackage(fixedDir)
 	for _, name := range []string{"Width", "Precision", "Index", "AliasFormat", "AliasOperand", "Formatter", "FormatterPointer", "LocalFormat", "LoopFormat", "RepeatedQuote", "GenericFormat", "GenericOperand", "SideEffectFormat"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "format.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "format.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
 	t.Run("Pause", func(t *testing.T) {
-		compareFixedFixture(t, fixedDir, "_checks/format.go", fixedWithModel(t, pkg.Func("FormatPause")), pkg.Func("FormatPause"))
+		compareFixedFixture(t, fixedDir, "_checks/format.go", fixedWithModel(t, pkg(t).Func("FormatPause")), pkg(t).Func("FormatPause"))
 	})
 	modelPkg := fixturePackage(modelDir)
 	for name, row := range map[string]string{"Errno": "fmt formats an errno with its verb", "WrongVerb": "fmt names a named type in a verb error", "Extra": "fmt names a named type without a verb"} {
@@ -115,28 +115,28 @@ func TestFixedScript(t *testing.T) {
 			t.Fatal(out)
 		}
 	})
-	pkg := loadTestPackage(t, progressDir)
+	pkg := fixturePackage(progressDir)
 	t.Run("NamedRows", func(t *testing.T) {
-		checkFixedGraph(t, progressDir, pkg.Func("namedRows"), 6, 7, 4, 4)
+		checkFixedGraph(t, progressDir, pkg(t).Func("namedRows"), 6, 7, 4, 4)
 	})
 	t.Run("DynamicOptions", func(t *testing.T) {
-		checkFixedGraph(t, progressDir, pkg.Func("dynamicOptions"), 5, 8, 5, 5)
+		checkFixedGraph(t, progressDir, pkg(t).Func("dynamicOptions"), 5, 8, 5, 5)
 	})
 	t.Run("SnapshotOptions", func(t *testing.T) {
-		checkFixedGraph(t, progressDir, pkg.Func("snapshotOptions"), 4, 7, 4, 4)
+		checkFixedGraph(t, progressDir, pkg(t).Func("snapshotOptions"), 4, 7, 4, 4)
 	})
 	t.Run("ArrayOptions", func(t *testing.T) {
-		checkFixedGraph(t, progressDir, pkg.Func("arrayOptions"), 5, 7, 4, 4)
+		checkFixedGraph(t, progressDir, pkg(t).Func("arrayOptions"), 5, 7, 4, 4)
 	})
 	t.Run("CopyOptions", func(t *testing.T) {
-		checkFixedGraph(t, progressDir, pkg.Func("copyOptions"), 3, 4, 2, 2)
+		checkFixedGraph(t, progressDir, pkg(t).Func("copyOptions"), 3, 4, 2, 2)
 	})
 	t.Run("ArrayAcrossPause", func(t *testing.T) {
-		checkFixedGraph(t, progressDir, pkg.Func("arrayAcrossPause"), 5, 6, 2, 2)
+		checkFixedGraph(t, progressDir, pkg(t).Func("arrayAcrossPause"), 5, 6, 2, 2)
 	})
 	t.Run("HelperOptions", func(t *testing.T) {
-		fn := pkg.Func("helperOptions")
-		checkCompiledGraph(t, progressDir, fn, frameCode(t, fn, pkg.Func("pick")), 4, 5, 2, 2, 0)
+		fn := pkg(t).Func("helperOptions")
+		checkCompiledGraph(t, progressDir, fn, frameCode(t, fn, pkg(t).Func("pick")), 4, 5, 2, 2, 0)
 	})
 	for _, tc := range []struct{ name, file string }{
 		{"emptyNames", "names_test.go"},
@@ -146,22 +146,22 @@ func TestFixedScript(t *testing.T) {
 		{"sharedArraySource", "array_options_test.go"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(tc.name)); err == nil || !strings.Contains(err.Error(), tc.file+":") {
+			if _, err := compileFixedSetup(pkg(t).Func(tc.name)); err == nil || !strings.Contains(err.Error(), tc.file+":") {
 				t.Fatal(err)
 			}
 		})
 	}
 	for _, name := range []string{"Invalid", "Empty", "Dynamic"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "script.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "script.go:") {
 				t.Fatal(err)
 			}
 		})
 	}
-	tests := loadTestPackage(t, modelDir)
+	tests := fixturePackage(modelDir)
 	for _, name := range []string{"TestScriptPredicates", "TestScriptInitialPredicate", "TestScriptGeneratedPredicate", "TestScriptEntryLabel", "TestAmbiguousNames"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(fixtureSetup(t, tests.Func(name), "")); err != nil {
+			if _, err := compileFixedSetup(fixtureSetup(t, tests(t).Func(name), "")); err != nil {
 				t.Fatal(err)
 			}
 		})

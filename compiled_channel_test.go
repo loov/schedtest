@@ -28,7 +28,7 @@ func TestCompiledChannelSchedules(t *testing.T) {
 func TestFixedChannel(t *testing.T) {
 	const examples = "examples/selectcase"
 	for _, dir := range []string{examples, selectDir} {
-		pkg := loadTestPackage(t, dir)
+		pkg := fixturePackage(dir)
 		for _, tc := range []struct {
 			path, name               string
 			states, steps, runs, all int
@@ -48,7 +48,7 @@ func TestFixedChannel(t *testing.T) {
 				continue
 			}
 			t.Run(tc.name, func(t *testing.T) {
-				checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+				checkFixedGraph(t, dir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 			})
 		}
 	}
@@ -105,29 +105,29 @@ func TestFixedPanic(t *testing.T) {
 }
 
 func TestFixedChannelAliases(t *testing.T) {
-	pkg := loadTestPackage(t, selectDir)
+	pkg := fixturePackage(selectDir)
 	t.Run("Alias", func(t *testing.T) {
-		checkFixedGraph(t, selectDir, pkg.Func("Alias"), 6, 8, 3, 4)
-		checkSharedLoop(t, selectDir, pkg.Func("Alias"), 11, 16, 6, 12)
+		checkFixedGraph(t, selectDir, pkg(t).Func("Alias"), 6, 8, 3, 4)
+		checkSharedLoop(t, selectDir, pkg(t).Func("Alias"), 11, 16, 6, 12)
 	})
 	t.Run("Directional", func(t *testing.T) {
-		checkFixedGraph(t, selectDir, pkg.Func("Directional"), 63, 160, 98, 1750)
-		checkSharedLoop(t, selectDir, pkg.Func("Directional"), 195, 560, 366, 0)
+		checkFixedGraph(t, selectDir, pkg(t).Func("Directional"), 63, 160, 98, 1750)
+		checkSharedLoop(t, selectDir, pkg(t).Func("Directional"), 195, 560, 366, 0)
 	})
 	t.Run("LateChannel", func(t *testing.T) {
-		checkFixedGraph(t, selectDir, pkg.Func("LateChannel"), 2, 2, 1, 1)
-		checkSharedLoop(t, selectDir, pkg.Func("LateChannel"), 3, 3, 1, 1)
+		checkFixedGraph(t, selectDir, pkg(t).Func("LateChannel"), 2, 2, 1, 1)
+		checkSharedLoop(t, selectDir, pkg(t).Func("LateChannel"), 3, 3, 1, 1)
 	})
 }
 
 func TestFixedInitialChannel(t *testing.T) {
-	pkg := loadTestPackage(t, selectDir)
+	pkg := fixturePackage(selectDir)
 	t.Run("Initial", func(t *testing.T) {
-		checkFixedGraph(t, selectDir, pkg.Func("Initial"), 5, 5, 1, 1)
+		checkFixedGraph(t, selectDir, pkg(t).Func("Initial"), 5, 5, 1, 1)
 	})
 	for _, name := range []string{"FullSetup", "BlockedSetup", "ClosedSetup", "ClosedTwiceSetup", "SendAfterSetup", "CloseAfterSetup"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "initial.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "initial.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -136,13 +136,13 @@ func TestFixedInitialChannel(t *testing.T) {
 		runGoTests(t, selectDir, "TestInitialShared", "TestCaseInitial")
 		runGoTests(t, caseDir, "TestPrefillSize")
 	})
-	m := loadTestPackage(t, modelDir)
+	m := fixturePackage(modelDir)
 	t.Run("TestSelectCannotPark", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, m.Func("TestSelectCannotPark"), ""), 8, 12, 5, 6)
+		checkFixedGraph(t, modelDir, fixtureSetup(t, m(t).Func("TestSelectCannotPark"), ""), 8, 12, 5, 6)
 	})
 	for _, name := range []string{"TestSelectVariants", "TestNativeImplicitChoice"} {
 		t.Run(name, func(t *testing.T) {
-			fn := fixtureSetup(t, m.Func(name), "")
+			fn := fixtureSetup(t, m(t).Func(name), "")
 			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst firstFailsSSA=%t\n", name == "TestNativeImplicitChoice")
 			compareFixedFixture(t, modelDir, "_checks/initial_panic.go", code, fn)
@@ -151,9 +151,9 @@ func TestFixedInitialChannel(t *testing.T) {
 }
 
 func TestFixedNilChannel(t *testing.T) {
-	pkg := loadTestPackage(t, selectDir)
+	pkg := fixturePackage(selectDir)
 	t.Run("Limits", func(t *testing.T) {
-		if _, err := compileFixedSetup(pkg.Func("DisabledPointer")); err == nil || !strings.Contains(err.Error(), "nil.go:") {
+		if _, err := compileFixedSetup(pkg(t).Func("DisabledPointer")); err == nil || !strings.Contains(err.Error(), "nil.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
@@ -161,13 +161,13 @@ func TestFixedNilChannel(t *testing.T) {
 		runGoTests(t, selectDir, "TestDisabledShared", "TestDisabled")
 	})
 	t.Run("Disabled", func(t *testing.T) {
-		checkFixedGraph(t, selectDir, pkg.Func("Disabled"), 4, 5, 2, 2)
+		checkFixedGraph(t, selectDir, pkg(t).Func("Disabled"), 4, 5, 2, 2)
 	})
-	m := loadTestPackage(t, modelDir)
+	m := fixturePackage(modelDir)
 	t.Run("TestChannels", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, m.Func("TestChannels"), ""), 14, 20, 7, 12)
+		checkFixedGraph(t, modelDir, fixtureSetup(t, m(t).Func("TestChannels"), ""), 14, 20, 7, 12)
 	})
 	t.Run("TestBufferedHandoff", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, m.Func("TestBufferedHandoff"), "full"), 19, 30, 12, 25)
+		checkFixedGraph(t, modelDir, fixtureSetup(t, m(t).Func("TestBufferedHandoff"), "full"), 19, 30, 12, 25)
 	})
 }

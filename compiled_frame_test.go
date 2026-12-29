@@ -42,7 +42,7 @@ func frameCode(t *testing.T, fn, target *ssa.Function) []byte {
 }
 
 func TestCompiledExplicitFrames(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		name, helper             string
 		states, steps, runs, all int
@@ -53,8 +53,8 @@ func TestCompiledExplicitFrames(t *testing.T) {
 		{"ReturnMoved", "pausedElement", 23, 36, 14, 20},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
-			code := frameCode(t, fn, pkg.Func(tc.helper))
+			fn := pkg(t).Func(tc.name)
+			code := frameCode(t, fn, pkg(t).Func(tc.helper))
 			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			if tc.name == "FramedCalls" {
 				checkFixedGraph(t, structDir, fn, tc.states, tc.steps, tc.runs, tc.all)
@@ -62,18 +62,18 @@ func TestCompiledExplicitFrames(t *testing.T) {
 		})
 	}
 	t.Run("Absent", func(t *testing.T) {
-		fn := pkg.Func("BranchLoop")
+		fn := pkg(t).Func("BranchLoop")
 		a, err := analyze(fn, ModelConfig{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := emitFixedCalls(fn, &a, pkg.Func("maybeFault")); err == nil {
+		if _, err := emitFixedCalls(fn, &a, pkg(t).Func("maybeFault")); err == nil {
 			t.Fatal("accepted missing frame target")
 		}
 	})
 	t.Run("Fault", func(t *testing.T) {
-		fn := pkg.Func("FramedFault")
-		compareFixedFixture(t, structDir, "_checks/frame_fault.go", frameCode(t, fn, pkg.Func("maybeFault")), fn)
+		fn := pkg(t).Func("FramedFault")
+		compareFixedFixture(t, structDir, "_checks/frame_fault.go", frameCode(t, fn, pkg(t).Func("maybeFault")), fn)
 		compareFixedFixture(t, structDir, "_checks/frame_fault.go", fixedWithModel(t, fn), fn)
 	})
 }
@@ -179,18 +179,18 @@ func TestCompiledRecursiveFrames(t *testing.T) {
 			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 		})
 	}
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct{ name, helper string }{
 		{"BadDepth", "descend"}, {"TooDeep", "descend"},
 		{"Mutual", "indirect"}, {"Increasing", "wrong"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
+			fn := pkg(t).Func(tc.name)
 			a, err := analyze(fn, ModelConfig{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := emitFixedCalls(fn, &a, pkg.Func(tc.helper)); err == nil || !strings.Contains(err.Error(), "recursive.go:") {
+			if _, err := emitFixedCalls(fn, &a, pkg(t).Func(tc.helper)); err == nil || !strings.Contains(err.Error(), "recursive.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -198,7 +198,7 @@ func TestCompiledRecursiveFrames(t *testing.T) {
 }
 
 func TestCompiledFrameResults(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		name, helper             string
 		states, steps, runs, all int
@@ -211,8 +211,8 @@ func TestCompiledFrameResults(t *testing.T) {
 		{"FrameAddresses", "orderElements", 7, 9, 4, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
-			code := frameCode(t, fn, pkg.Func(tc.helper))
+			fn := pkg(t).Func(tc.name)
+			code := frameCode(t, fn, pkg(t).Func(tc.helper))
 			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			if tc.name == "FrameAddresses" {
 				checkFixedGraph(t, structDir, fn, tc.states, tc.steps, tc.runs, tc.all)
@@ -220,17 +220,17 @@ func TestCompiledFrameResults(t *testing.T) {
 		})
 	}
 	t.Run("Fault", func(t *testing.T) {
-		fn := pkg.Func("FramePairFault")
-		compareFixedFixture(t, structDir, "_checks/frame_fault.go", frameCode(t, fn, pkg.Func("pairFault")), fn)
+		fn := pkg(t).Func("FramePairFault")
+		compareFixedFixture(t, structDir, "_checks/frame_fault.go", frameCode(t, fn, pkg(t).Func("pairFault")), fn)
 		compareFixedFixture(t, structDir, "_checks/frame_fault.go", fixedWithModel(t, fn), fn)
 	})
 	t.Run("ClosureResult", func(t *testing.T) {
-		fn := pkg.Func("Closures")
+		fn := pkg(t).Func("Closures")
 		a, err := analyze(fn, ModelConfig{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := emitFixedCalls(fn, &a, pkg.Func("counter")); err == nil {
+		if _, err := emitFixedCalls(fn, &a, pkg(t).Func("counter")); err == nil {
 			t.Fatal("accepted a closure in a return register")
 		}
 	})

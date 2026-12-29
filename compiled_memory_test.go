@@ -112,16 +112,16 @@ func TestCompiledSharedMemoryIndex(t *testing.T) {
 }
 
 func TestCompiledSharedMemoryHeaders(t *testing.T) {
-	pkg := loadTestPackage(t, indexDir)
+	pkg := fixturePackage(indexDir)
 	for _, name := range []string{"Replace", "Shift"} {
 		t.Run(name, func(t *testing.T) {
-			checkSharedLoop(t, indexDir, pkg.Func(name), 49, 77, 31, 210)
+			checkSharedLoop(t, indexDir, pkg(t).Func(name), 49, 77, 31, 210)
 		})
 	}
 }
 
 func TestCompiledSharedMemoryCases(t *testing.T) {
-	pkg := loadTestPackage(t, indexDir)
+	pkg := fixturePackage(indexDir)
 	for _, tc := range []struct {
 		name, input string
 		pointer     bool
@@ -133,7 +133,7 @@ func TestCompiledSharedMemoryCases(t *testing.T) {
 		{"FieldValue", "Input{2,4}", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
+			fn := pkg(t).Func(tc.name)
 			if tc.pointer {
 				checkSharedCaseGraph(t, indexDir, fn, tc.input, 27, 42, 17, 70)
 			} else {
@@ -187,11 +187,11 @@ func TestCompiledAssertionWrites(t *testing.T) {
 }
 
 func TestCompiledSharedChannels(t *testing.T) {
-	pkg := loadTestPackage(t, selectDir)
-	t.Run("close", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg.Func("SharedClose"), 17, 25, 10, 20) })
-	t.Run("send", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg.Func("SharedSend"), 13, 19, 7, 18) })
+	pkg := fixturePackage(selectDir)
+	t.Run("close", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg(t).Func("SharedClose"), 17, 25, 10, 20) })
+	t.Run("send", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg(t).Func("SharedSend"), 13, 19, 7, 18) })
 	t.Run("callback", func(t *testing.T) {
-		fn := pkg.Func("SharedCallbackClose")
+		fn := pkg(t).Func("SharedCallbackClose")
 		checkFixedGraph(t, selectDir, fn, 12, 16, 6, 6)
 		checkSharedLoop(t, selectDir, fn, 55, 89, 37, 406)
 	})
@@ -205,7 +205,7 @@ func TestCompiledSharedChannels(t *testing.T) {
 		{"SharedDefaultClose", [4]int{25, 35, 13, 17}, [4]int{70, 117, 50, 1556}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
+			fn := pkg(t).Func(tc.name)
 			x, y := tc.ordinary, tc.shared
 			checkFixedGraph(t, selectDir, fn, x[0], x[1], x[2], x[3])
 			checkSharedLoop(t, selectDir, fn, y[0], y[1], y[2], y[3])

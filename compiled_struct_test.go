@@ -9,9 +9,9 @@ func TestFixedStruct(t *testing.T) {
 	t.Run("SharedMemory", func(t *testing.T) {
 		runGoTests(t, structDir, "TestStructShared")
 	})
-	pkg := loadTestPackage(t, structDir)
-	t.Run("Fields", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("Fields"), 14, 20, 7, 8) })
-	t.Run("Loop", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("Loop"), 3, 3, 1, 1) })
+	pkg := fixturePackage(structDir)
+	t.Run("Fields", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Fields"), 14, 20, 7, 8) })
+	t.Run("Loop", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Loop"), 3, 3, 1, 1) })
 	t.Run("Counter", func(t *testing.T) {
 		const dir = "examples/basic"
 		checkFixedGraph(t, dir, fixtureSetup(t, loadTestPackage(t, dir).Func("TestCounter"), ""), 8, 12, 5, 6)
@@ -19,17 +19,17 @@ func TestFixedStruct(t *testing.T) {
 	t.Run("Pause", func(t *testing.T) {
 		checkFixedGraph(t, fixedDir, loadTestPackage(t, fixedDir).Func("Pause"), 2, 2, 1, 1)
 	})
-	t.Run("Nested", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("Nested"), 38, 52, 15, 16) })
-	t.Run("Results", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("Results"), 11, 11, 2, 2) })
-	t.Run("Repeat", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("Repeat"), 3, 3, 1, 1) })
-	t.Run("Initialized", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("Initialized"), 1, 1, 1, 1) })
+	t.Run("Nested", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Nested"), 38, 52, 15, 16) })
+	t.Run("Results", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Results"), 11, 11, 2, 2) })
+	t.Run("Repeat", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Repeat"), 3, 3, 1, 1) })
+	t.Run("Initialized", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Initialized"), 1, 1, 1, 1) })
 	t.Run("AliasMethod", func(t *testing.T) {
 		checkFixedGraph(t, modelDir, fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestAliasMethod"), ""), 1, 1, 1, 1)
 	})
-	t.Run("Escape", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("Escape"), 2, 2, 1, 1) })
+	t.Run("Escape", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Escape"), 2, 2, 1, 1) })
 	for _, name := range []string{"Copy", "ArrayCopy", "WrongLock", "Mutable", "Contract", "Ordered", "Recursive", "Other", "Closure", "Budget"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -61,11 +61,11 @@ func TestFixedCellResults(t *testing.T) {
 }
 
 func TestFixedElementArg(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
-	t.Run("Slice", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("ElementArg"), 12, 13, 4, 4) })
-	t.Run("Array", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("ArrayArg"), 3, 3, 2, 2) })
+	pkg := fixturePackage(structDir)
+	t.Run("Slice", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("ElementArg"), 12, 13, 4, 4) })
+	t.Run("Array", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("ArrayArg"), 3, 3, 2, 2) })
 	t.Run("Escape", func(t *testing.T) {
-		if _, err := compileFixedSetup(pkg.Func("NilElementResult")); err == nil || !strings.Contains(err.Error(), "element.go:") {
+		if _, err := compileFixedSetup(pkg(t).Func("NilElementResult")); err == nil || !strings.Contains(err.Error(), "element.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
@@ -91,7 +91,7 @@ func TestFixedElementBoundary(t *testing.T) {
 }
 
 func TestFixedElementResults(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -104,16 +104,16 @@ func TestFixedElementResults(t *testing.T) {
 		{"ReturnClosure", 2, 2, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, structDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, structDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 }
 
 func TestFixedIndexFaults(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, name := range []string{"BadSliceIndex", "BadArrayIndex", "BadUnsignedIndex", "BadReboundIndex", "BadStride"} {
 		t.Run(name, func(t *testing.T) {
-			compareFixedFixture(t, structDir, "_checks/frame_fault.go", fixedWithModel(t, pkg.Func(name)), pkg.Func(name))
+			compareFixedFixture(t, structDir, "_checks/frame_fault.go", fixedWithModel(t, pkg(t).Func(name)), pkg(t).Func(name))
 		})
 	}
 }

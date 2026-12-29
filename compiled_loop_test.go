@@ -35,7 +35,7 @@ func TestFixedLoop(t *testing.T) {
 }
 
 func TestFixedInline(t *testing.T) {
-	pkg := loadTestPackage(t, modelDir)
+	pkg := fixturePackage(modelDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -53,7 +53,7 @@ func TestFixedInline(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := map[string]string{"TestDependencies": "channel", "TestBufferedHandoff": "empty"}[tc.name]
-			checkFixedGraph(t, modelDir, fixtureSetup(t, pkg.Func(tc.name), row), tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func(tc.name), row), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 	t.Run("TestInlineCheck", func(t *testing.T) {
@@ -64,21 +64,21 @@ func TestFixedInline(t *testing.T) {
 }
 
 func TestFixedLoopBudget(t *testing.T) {
-	pkg := loadTestPackage(t, loopDir)
+	pkg := fixturePackage(loopDir)
 	for _, name := range []string{"spin", "limitEdge"} {
 		t.Run(name, func(t *testing.T) {
-			compareFixedFixture(t, loopDir, "_checks/loop_budget.go", fixedWithModel(t, pkg.Func(name)), pkg.Func(name))
+			compareFixedFixture(t, loopDir, "_checks/loop_budget.go", fixedWithModel(t, pkg(t).Func(name)), pkg(t).Func(name))
 		})
 	}
-	t.Run("reset", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func("reset"), 6, 7, 2, 2) })
+	t.Run("reset", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg(t).Func("reset"), 6, 7, 2, 2) })
 	t.Run("captured", func(t *testing.T) {
-		fn := pkg.Func("capturedBound")
+		fn := pkg(t).Func("capturedBound")
 		checkFixedGraph(t, loopDir, fn, 4, 4, 3, 3)
 		checkSharedLoop(t, loopDir, fn, 16, 16, 3, 3)
 	})
 	for _, name := range []string{"unlimited", "descending", "overBudget", "skipIncrement", "skipTest", "wrapping"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err != nil {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -109,21 +109,21 @@ func TestFixedProgress(t *testing.T) {
 	t.Run("Boundary", func(t *testing.T) {
 		runGoTests(t, progressDir, "TestProgress", "TestReadOnly", "TestModelReadOnly")
 	})
-	pkg := loadTestPackage(t, progressDir)
+	pkg := fixturePackage(progressDir)
 	for _, name := range []string{"Duplicate", "WriteArray"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatal(err)
 			}
 		})
 	}
-	tests := loadTestPackage(t, modelDir)
+	tests := fixturePackage(modelDir)
 	for _, tc := range []struct{ name, misuse string }{
 		{"TestEventuallyReadOnly", "changed shared state"},
 		{"TestEventuallyRejectsNotification", "condition operation in read-only check"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, err := compileFixedSetup(fixtureSetup(t, tests.Func(tc.name), ""))
+			code, err := compileFixedSetup(fixtureSetup(t, tests(t).Func(tc.name), ""))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -140,14 +140,14 @@ func TestFixedProgress(t *testing.T) {
 		{"TestReplayNativeStutter", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := fixtureSetup(t, tests.Func(tc.name), "")
+			fn := fixtureSetup(t, tests(t).Func(tc.name), "")
 			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst stutterSSA = %t\n", tc.stutter)
 			compareFixedFixture(t, modelDir, "_checks/progress.go", code, fn)
 		})
 	}
 	t.Run("Case", func(t *testing.T) {
-		code, err := compileFixedSetup(fixtureSetup(t, tests.Func("TestEventually"), ""))
+		code, err := compileFixedSetup(fixtureSetup(t, tests(t).Func("TestEventually"), ""))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -156,7 +156,7 @@ func TestFixedProgress(t *testing.T) {
 }
 
 func TestCompiledExitCases(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		setup, helper, fixture   string
 		states, steps, runs, all int
@@ -165,9 +165,9 @@ func TestCompiledExitCases(t *testing.T) {
 		{"ChosenExit", "chooseExit", "_checks/chosen_exit.go", 24, 34, 16, 26},
 	} {
 		t.Run(tc.setup, func(t *testing.T) {
-			fn := pkg.Func(tc.setup)
+			fn := pkg(t).Func(tc.setup)
 			checkFixedGraph(t, structDir, fn, tc.states, tc.steps, tc.runs, tc.all)
-			code := frameCode(t, fn, pkg.Func(tc.helper))
+			code := frameCode(t, fn, pkg(t).Func(tc.helper))
 			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			checkFixedFixture(t, structDir, tc.fixture, code)
 		})

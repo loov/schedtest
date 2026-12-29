@@ -10,7 +10,7 @@ import (
 
 func TestFixedLane(t *testing.T) {
 	const lanes = laneDir
-	pkg := loadTestPackage(t, lanes)
+	pkg := fixturePackage(lanes)
 	t.Run("SharedMemory", func(t *testing.T) {
 		runGoTests(t, lanes, "TestLaneShared")
 	})
@@ -19,33 +19,33 @@ func TestFixedLane(t *testing.T) {
 	})
 	for _, name := range []string{"WrongColumn", "Expose", "ViaPointer", "IndexBranch", "SliceCapacity", "SliceEnd", "SliceLeak", "SliceOpen", "InferredCallback"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "callback.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "callback.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
 	for _, name := range []string{"Check", "Mutable", "Rebind", "Escaping", "Pointer", "Alias", "Conditional", "Reversed", "Outside", "Generic", "Captured", "Partial"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
 	for _, name := range []string{"FieldPointer", "FieldHelper", "FieldObserver", "FieldClosure", "OtherField", "PointerRecord", "WholeRecord", "Undeclared", "CheckedRecord", "WrongUnlock", "Relock", "Unbalanced", "ConditionalLock", "LockEscape", "DeferredLock", "TryLock"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "records.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "records.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
 	t.Run("MultipleClosers", func(t *testing.T) {
-		if _, err := compileFixedSetup(pkg.Func("MultipleClosers")); err == nil || !strings.Contains(err.Error(), "channels.go:") {
+		if _, err := compileFixedSetup(pkg(t).Func("MultipleClosers")); err == nil || !strings.Contains(err.Error(), "channels.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
 	for _, name := range []string{"Changed", "DifferentType", "ReusedLiteral"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "compare.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "compare.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -53,7 +53,7 @@ func TestFixedLane(t *testing.T) {
 	check := func(t *testing.T, dir string, fn *ssa.Function, states, steps, reduced, edges int, drop bool) {
 		t.Helper()
 		swap := -1
-		if fn == pkg.Func("LateReader") {
+		if dir == lanes && fn == pkg(t).Func("LateReader") {
 			swap = 0
 		}
 		checkLaneGraph(t, dir, fn, states, steps, reduced, edges, swap, drop, true)
@@ -108,11 +108,12 @@ func TestFixedLane(t *testing.T) {
 		{modelDir, "TestCachedWalk", 624, 2000, 69, 140},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := pkg
+			var p *ssa.Package
 			switch tc.dir {
 			case modelDir:
 				p = modelPkg(t)
 			case lanes:
+				p = pkg(t)
 			default:
 				p = loadTestPackage(t, tc.dir)
 			}
@@ -136,7 +137,7 @@ func TestFixedLane(t *testing.T) {
 		t.Helper()
 		checkLaneReplay(t, dir, fn, nil, schedules...)
 	}
-	t.Run("PeerWrite", func(t *testing.T) { failure(t, lanes, pkg.Func("PeerWrite"), "0,0,0", "1,1.1,1") })
+	t.Run("PeerWrite", func(t *testing.T) { failure(t, lanes, pkg(t).Func("PeerWrite"), "0,0,0", "1,1.1,1") })
 	t.Run("TestEntryDependency", func(t *testing.T) {
 		failure(t, modelDir, fixtureSetup(t, modelPkg(t).Func("TestEntryDependency"), ""), "0,0,1,1", "1,1,0,0")
 	})
@@ -145,8 +146,8 @@ func TestFixedLane(t *testing.T) {
 	})
 	// Receive directly, collect a delivery, then have the sender
 	// choose the second of two waiting workers.
-	t.Run("HandoffPanic", func(t *testing.T) { failure(t, lanes, pkg.Func("HandoffPanic"), "2,1,1", "0,2,2,0", "0,1,2,2.1,1") })
-	t.Run("Observer", func(t *testing.T) { failure(t, lanes, pkg.Func("Observer"), "0,2", "1,0,2") })
+	t.Run("HandoffPanic", func(t *testing.T) { failure(t, lanes, pkg(t).Func("HandoffPanic"), "2,1,1", "0,2,2,0", "0,1,2,2.1,1") })
+	t.Run("Observer", func(t *testing.T) { failure(t, lanes, pkg(t).Func("Observer"), "0,2", "1,0,2") })
 	for row, name := range map[string]string{"sum": "KeptSum", "sum in a function": "KeptSumHelper", "both": "KeptBoth"} {
 		t.Run(name, func(t *testing.T) {
 			check(t, modelDir, fixtureSetup(t, modelPkg(t).Func("TestLaneKept"), row), 155, 370, 90, 195, false)
@@ -165,14 +166,14 @@ func TestFixedLane(t *testing.T) {
 const laneDir = "internal/ssac/testdata/lanes"
 
 func TestFixedLanePlan(t *testing.T) {
-	pkg := loadTestPackage(t, laneDir)
+	pkg := fixturePackage(laneDir)
 	for _, tc := range []struct{ name, label string }{
 		{"Collect", "add"},
 		{"CallbackCollect", "add"},
 		{"LockedCollect", "lock"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, err := compileFixedSetup(pkg.Func(tc.name))
+			code, err := compileFixedSetup(pkg(t).Func(tc.name))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -183,7 +184,7 @@ func TestFixedLanePlan(t *testing.T) {
 }
 
 func TestFixedLaneAlias(t *testing.T) {
-	pkg := loadTestPackage(t, laneDir)
+	pkg := fixturePackage(laneDir)
 	t.Run("SharedMemory", func(t *testing.T) {
 		runGoTests(t, laneDir, "TestSharedAliases")
 	})
@@ -192,13 +193,13 @@ func TestFixedLaneAlias(t *testing.T) {
 	})
 	for _, name := range []string{"ChangedIndex", "ChangedField", "ExposedField", "EscapingField", "WrongElement", "SideEffect", "LoopIndex", "ClosedIndex", "BeforeIndex", "AfterCopy"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "alias.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "alias.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
 	for _, name := range []string{"IndirectIndex", "CopiedSlot"} {
-		t.Run(name, func(t *testing.T) { checkFixedLanePartitions(t, laneDir, pkg.Func(name), 35, 60, 20, 30) })
+		t.Run(name, func(t *testing.T) { checkFixedLanePartitions(t, laneDir, pkg(t).Func(name), 35, 60, 20, 30) })
 	}
 	modelPkg := fixturePackage(modelDir)
 	for name, row := range map[string]string{"SlotByPointer": "slot by pointer", "SlotByStruct": "slot by struct"} {
@@ -226,7 +227,7 @@ func checkLaneReplay(t *testing.T, dir string, fn *ssa.Function, passing []strin
 }
 
 func TestFixedLaneObserver(t *testing.T) {
-	pkg := loadTestPackage(t, observerDir)
+	pkg := fixturePackage(observerDir)
 	t.Run("SharedMemory", func(t *testing.T) {
 		runGoTests(t, observerDir, "TestSharedGraph", "TestShared")
 	})
@@ -235,7 +236,7 @@ func TestFixedLaneObserver(t *testing.T) {
 	})
 	for _, name := range []string{"Write", "CallbackWrite", "Escape", "Dynamic", "Rebind", "Alias", "Inferred", "Outside", "MutatingRange", "ShiftedRange"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") && !strings.Contains(err.Error(), "sum.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") && !strings.Contains(err.Error(), "sum.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -259,7 +260,7 @@ func TestFixedLaneObserver(t *testing.T) {
 		{"ReusedLoad", 16, 36, 21, 24, 16, 36, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
+			fn := pkg(t).Func(tc.name)
 			checkFixedGraph(t, observerDir, fn, tc.states, tc.steps, tc.runs, tc.paths)
 			checkLaneGraph(t, observerDir, fn, tc.states, tc.steps, tc.reduced, tc.edges, tc.swap, false, true)
 		})
@@ -267,10 +268,10 @@ func TestFixedLaneObserver(t *testing.T) {
 }
 
 func TestFixedLaneOrdered(t *testing.T) {
-	pkg := loadTestPackage(t, observerDir)
+	pkg := fixturePackage(observerDir)
 	for _, name := range []string{"ChangedStride", "PastEnd", "PauseInsideScan", "SavedAddress", "WriteThroughAlias"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "ordered.go:") && !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "ordered.go:") && !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -289,7 +290,7 @@ func TestFixedLaneOrdered(t *testing.T) {
 		{"ByTwo", 15, 36, 22, 28, 11, 24, -1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
+			fn := pkg(t).Func(tc.name)
 			checkFixedGraph(t, observerDir, fn, tc.states, tc.steps, tc.runs, tc.paths)
 			checkLaneGraph(t, observerDir, fn, tc.states, tc.steps, tc.reduced, tc.edges, tc.swap, false, true)
 		})
@@ -312,24 +313,24 @@ func TestFixedLaneOrdered(t *testing.T) {
 }
 
 func TestFixedLanePeer(t *testing.T) {
-	pkg := loadTestPackage(t, laneDir)
+	pkg := fixturePackage(laneDir)
 	t.Run("Boundary", func(t *testing.T) {
 		runGoTests(t, laneDir, "TestSharedPeers", "TestCasePeers", "TestSharedWritePeers", "TestCaseWritePeers")
 	})
 	for _, name := range []string{"PeerLeakWrite", "PeerAddress", "PeerLeak", "PeerFour"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "peer.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "peer.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
 	t.Run("PeerOffset", func(t *testing.T) {
-		fn := pkg.Func("PeerOffset")
+		fn := pkg(t).Func("PeerOffset")
 		checkFixedGraph(t, laneDir, fn, 47, 112, 66, 280)
 		checkFixedLanePartitions(t, laneDir, fn, 47, 112, 25, 57)
 	})
 	for _, name := range []string{"PeerColumns", "PeerPointer"} {
-		t.Run(name, func(t *testing.T) { checkFixedLanePartitions(t, laneDir, pkg.Func(name), 24, 50, 14, 25) })
+		t.Run(name, func(t *testing.T) { checkFixedLanePartitions(t, laneDir, pkg(t).Func(name), 24, 50, 14, 25) })
 	}
 	for _, tc := range []struct {
 		name                          string
@@ -341,7 +342,7 @@ func TestFixedLanePeer(t *testing.T) {
 		{"PeerIncrement", 35, 60, 20, 30},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedLanePartitions(t, laneDir, pkg.Func(tc.name), tc.states, tc.steps, tc.reduced, tc.edges)
+			checkFixedLanePartitions(t, laneDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.reduced, tc.edges)
 		})
 	}
 	modelPkg := fixturePackage(modelDir)
@@ -375,28 +376,28 @@ func TestFixedLaneRange(t *testing.T) {
 		})
 	}
 
-	pkg := loadTestPackage(t, observerDir)
+	pkg := fixturePackage(observerDir)
 	for _, name := range []string{"RangeBudget", "ScanBudget"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") || !strings.Contains(err.Error(), "instruction budget") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") || !strings.Contains(err.Error(), "instruction budget") {
 				t.Fatalf("missing budget diagnostic: %v", err)
 			}
 		})
 	}
 	t.Run("MultipleContinues", func(t *testing.T) {
-		if _, err := compileFixedSetup(pkg.Func("MultipleContinues")); err != nil {
+		if _, err := compileFixedSetup(pkg(t).Func("MultipleContinues")); err != nil {
 			t.Fatal(err)
 		}
 	})
 	t.Run("CountZero", func(t *testing.T) {
-		fn := pkg.Func("CountZero")
+		fn := pkg(t).Func("CountZero")
 		checkFixedGraph(t, observerDir, fn, 15, 37, 23, 28)
 		checkFixedLanePartitions(t, observerDir, fn, 15, 37, 11, 24)
 	})
 	t.Run("Run", func(t *testing.T) { runGoTests(t, observerDir, "TestCaseRange") })
 	for _, name := range []string{"VariableShift", "VariableDivisor", "CrossColumn", "LockInScan", "OtherGlobal"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})

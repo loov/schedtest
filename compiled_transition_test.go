@@ -62,7 +62,7 @@ func TestCompiledFrameAllocs(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_ALLOCS") == "" {
 		t.Skip("set SCHEDTEST_STUDY_ALLOCS to compare caller frames")
 	}
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		name, helper string
 		steps        int
@@ -109,7 +109,7 @@ func TestCompiledFrameAllocs(t *testing.T) {
 		{"PublishCell", "freshCell", 28},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
+			fn := pkg(t).Func(tc.name)
 			t.Run("inline", func(t *testing.T) {
 				src, err := compileFixedSetup(fn)
 				if err != nil {
@@ -118,7 +118,7 @@ func TestCompiledFrameAllocs(t *testing.T) {
 				checkTransitionAllocs(t, structDir, src, len(fn.Params), tc.steps)
 			})
 			t.Run("explicit", func(t *testing.T) {
-				src := frameCode(t, fn, pkg.Func(tc.helper))
+				src := frameCode(t, fn, pkg(t).Func(tc.helper))
 				checkTransitionAllocs(t, structDir, src, len(fn.Params), tc.steps)
 			})
 		})

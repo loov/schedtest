@@ -15,9 +15,9 @@ func TestFixedClock(t *testing.T) {
 }
 
 func TestCompiledClockValues(t *testing.T) {
-	pkg := loadTestPackage(t, clockDir)
-	t.Run("elapsed", func(t *testing.T) { checkFixedGraph(t, clockDir, pkg.Func("Elapsed"), 28, 36, 12, 14) })
-	t.Run("extremes", func(t *testing.T) { checkFixedGraph(t, clockDir, pkg.Func("Extremes"), 2, 2, 1, 1) })
+	pkg := fixturePackage(clockDir)
+	t.Run("elapsed", func(t *testing.T) { checkFixedGraph(t, clockDir, pkg(t).Func("Elapsed"), 28, 36, 12, 14) })
+	t.Run("extremes", func(t *testing.T) { checkFixedGraph(t, clockDir, pkg(t).Func("Extremes"), 2, 2, 1, 1) })
 	setTestOverlay(t, map[string]string{})
 	runGoTests(t, clockDir, "TestArithmetic")
 }
@@ -42,13 +42,13 @@ func TestCompiledAfter(t *testing.T) {
 }
 
 func TestCompiledPendingTimers(t *testing.T) {
-	pkg := loadTestPackage(t, clockDir)
+	pkg := fixturePackage(clockDir)
 	t.Run("pending", func(t *testing.T) {
-		checkFixedGraph(t, clockDir, pkg.Func("Pending"), 68, 110, 45, 139)
-		checkSharedLoop(t, clockDir, pkg.Func("Pending"), 151, 256, 111, 1937)
+		checkFixedGraph(t, clockDir, pkg(t).Func("Pending"), 68, 110, 45, 139)
+		checkSharedLoop(t, clockDir, pkg(t).Func("Pending"), 151, 256, 111, 1937)
 	})
-	t.Run("dropped", func(t *testing.T) { checkFixedGraph(t, clockDir, pkg.Func("Dropped"), 32, 58, 28, 50) })
-	t.Run("delayed", func(t *testing.T) { checkFixedGraph(t, clockDir, pkg.Func("DelayedReceive"), 6, 7, 2, 2) })
+	t.Run("dropped", func(t *testing.T) { checkFixedGraph(t, clockDir, pkg(t).Func("Dropped"), 32, 58, 28, 50) })
+	t.Run("delayed", func(t *testing.T) { checkFixedGraph(t, clockDir, pkg(t).Func("DelayedReceive"), 6, 7, 2, 2) })
 	setTestOverlay(t, map[string]string{})
 	runGoTests(t, clockDir, "TestOneShot")
 }

@@ -7,7 +7,7 @@ import (
 )
 
 func TestFixedMaps(t *testing.T) {
-	pkg := loadTestPackage(t, mapsDir)
+	pkg := fixturePackage(mapsDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -30,15 +30,15 @@ func TestFixedMaps(t *testing.T) {
 		{"Group", 26, 54, 29, 90},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, mapsDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, mapsDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 	for _, name := range []string{"MissingRead", "MissingWrite"} {
-		t.Run(name, func(t *testing.T) { checkFaultArms(t, mapsDir, pkg.Func(name), 1, "false") })
+		t.Run(name, func(t *testing.T) { checkFaultArms(t, mapsDir, pkg(t).Func(name), 1, "false") })
 	}
 	for _, name := range []string{"Rebound", "Unsupported", "NilWrite", "CheckWrite", "TooLarge", "Growing", "UnknownSize", "MapEscape", "ChangedOperand", "PausedOperand"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "maps.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "maps.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -53,7 +53,7 @@ func TestFixedExercise(t *testing.T) {
 }
 
 func TestFixedSharedMaps(t *testing.T) {
-	pkg := loadTestPackage(t, mapsDir)
+	pkg := fixturePackage(mapsDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -63,7 +63,7 @@ func TestFixedSharedMaps(t *testing.T) {
 		{"Range", 13, 13, 3, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
+			fn := pkg(t).Func(tc.name)
 			a, err := analyze(fn, ModelConfig{SharedMemory: true})
 			if err != nil {
 				t.Fatal(err)
@@ -78,7 +78,7 @@ func TestFixedSharedMaps(t *testing.T) {
 	}
 	for _, name := range []string{"Borrow", "LocalRange"} {
 		t.Run(name, func(t *testing.T) {
-			fn := pkg.Func(name)
+			fn := pkg(t).Func(name)
 			a, err := analyze(fn, ModelConfig{SharedMemory: true})
 			if err != nil {
 				t.Fatal(err)

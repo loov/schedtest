@@ -9,9 +9,9 @@ import (
 )
 
 func TestCompiledExpectPanic(t *testing.T) {
-	pkg := loadTestPackage(t, selectDir)
-	t.Run("ExpectOuter", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg.Func("ExpectOuter"), 5, 6, 2, 2) })
-	t.Run("UnexpectedHelper", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg.Func("UnexpectedHelper"), 5, 6, 2, 2) })
+	pkg := fixturePackage(selectDir)
+	t.Run("ExpectOuter", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("ExpectOuter"), 5, 6, 2, 2) })
+	t.Run("UnexpectedHelper", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("UnexpectedHelper"), 5, 6, 2, 2) })
 	for _, tc := range []struct {
 		name string
 		bad  int
@@ -22,7 +22,7 @@ func TestCompiledExpectPanic(t *testing.T) {
 		{"UnexpectedPanic", 1},
 		{"UnexpectedAfterRecovery", 0},
 	} {
-		t.Run(tc.name, func(t *testing.T) { checkFaultArms(t, selectDir, pkg.Func(tc.name), tc.bad, "false") })
+		t.Run(tc.name, func(t *testing.T) { checkFaultArms(t, selectDir, pkg(t).Func(tc.name), tc.bad, "false") })
 	}
 }
 
@@ -74,9 +74,9 @@ func consume(){recover()}
 }
 
 func TestFixedPanicCases(t *testing.T) {
-	pkg := loadTestPackage(t, modelDir)
+	pkg := fixturePackage(modelDir)
 	t.Run("TestNativeAliasPanic", func(t *testing.T) {
-		fn := fixtureSetup(t, pkg.Func("TestNativeAliasPanic"), "")
+		fn := fixtureSetup(t, pkg(t).Func("TestNativeAliasPanic"), "")
 		compareFixedFixture(t, modelDir, "_checks/alias_panic.go", fixedWithModel(t, fn), fn)
 	})
 	for _, tc := range []struct{ name, cases string }{
@@ -85,7 +85,7 @@ func TestFixedPanicCases(t *testing.T) {
 		{"TestNativeNamedPanic", "[]int{0,1,2,3,4,5}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := fixtureSetup(t, pkg.Func(tc.name), "")
+			fn := fixtureSetup(t, pkg(t).Func(tc.name), "")
 			code, err := compileFixedSetup(fn)
 			if err != nil {
 				t.Fatal(err)
@@ -129,7 +129,7 @@ func TestCompiledRecoverCallback(t *testing.T) {
 }
 
 func TestCompiledRecoverPayload(t *testing.T) {
-	pkg := loadTestPackage(t, modelDir)
+	pkg := fixturePackage(modelDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -138,7 +138,7 @@ func TestCompiledRecoverPayload(t *testing.T) {
 		{"TestRecoverRepanic", 11, 16, 6, 7},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, modelDir, fixtureSetup(t, pkg.Func(tc.name), ""), tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func(tc.name), ""), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 }

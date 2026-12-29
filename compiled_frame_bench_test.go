@@ -30,7 +30,7 @@ func TestCompiledFrameBenchmarks(t *testing.T) {
 	}
 	t.Log("results in", out)
 	const bench = "-test.bench=^BenchmarkFrame(Search)?$"
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	fixture, err := filepath.Abs(filepath.Join(structDir, "_checks/frame_bench.go"))
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ func TestCompiledFrameBenchmarks(t *testing.T) {
 		{"Recursion", "descend", 75},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn, target := pkg.Func(tc.name), pkg.Func(tc.helper)
+			fn, target := pkg(t).Func(tc.name), pkg(t).Func(tc.helper)
 			if fn == nil || target == nil {
 				t.Fatal("missing scenario or frame target")
 			}

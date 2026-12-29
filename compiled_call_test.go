@@ -6,7 +6,7 @@ import (
 )
 
 func TestFixedCalls(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -17,17 +17,17 @@ func TestFixedCalls(t *testing.T) {
 		{"BranchLoop", 10, 13, 4, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, structDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, structDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 	t.Run("NestedBranches", func(t *testing.T) {
 		// pick no longer needs its input at the commit step. At the
 		// second iteration, 1+2 and 3+0 have the same continuation.
-		checkFixedGraphMerges(t, structDir, pkg.Func("NestedBranches"), 34, 46, 13, 16, 4)
+		checkFixedGraphMerges(t, structDir, pkg(t).Func("NestedBranches"), 34, 46, 13, 16, 4)
 	})
 	for _, name := range []string{"UnboundedCall", "LargeCall", "ConditionalDefer"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "calls.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "calls.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -35,12 +35,12 @@ func TestFixedCalls(t *testing.T) {
 }
 
 func TestFixedModelCalls(t *testing.T) {
-	pkg := loadTestPackage(t, modelDir)
+	pkg := fixturePackage(modelDir)
 	t.Run("ClosureRelocation", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg.Func("TestClosureRelocation"), ""), 3, 3, 1, 1)
+		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func("TestClosureRelocation"), ""), 3, 3, 1, 1)
 	})
 	t.Run("IntegralConstants", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg.Func("TestIntegralConstants"), ""), 1, 1, 1, 1)
+		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func("TestIntegralConstants"), ""), 1, 1, 1, 1)
 	})
 	for _, tc := range []struct {
 		name string
@@ -51,7 +51,7 @@ func TestFixedModelCalls(t *testing.T) {
 		{"TestSnapshotHistory", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := fixtureSetup(t, pkg.Func(tc.name), tc.row)
+			fn := fixtureSetup(t, pkg(t).Func(tc.name), tc.row)
 			if _, err := compileFixedSetup(fn); err == nil || !strings.Contains(err.Error(), "unsupported modeled helper") {
 				t.Fatalf("missing modeled call diagnostic: %v", err)
 			}
@@ -60,12 +60,12 @@ func TestFixedModelCalls(t *testing.T) {
 }
 
 func TestFixedRecursive(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
-	t.Run("Recursion", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("Recursion"), 61, 75, 15, 15) })
-	t.Run("Trees", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("Trees"), 5, 5, 1, 1) })
+	pkg := fixturePackage(structDir)
+	t.Run("Recursion", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Recursion"), 61, 75, 15, 15) })
+	t.Run("Trees", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Trees"), 5, 5, 1, 1) })
 	for _, name := range []string{"BadDepth", "TooDeep", "Mutual", "Increasing"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "recursive.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "recursive.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -73,15 +73,15 @@ func TestFixedRecursive(t *testing.T) {
 }
 
 func TestFixedResultDefer(t *testing.T) {
-	pkg := loadTestPackage(t, dynamicDir)
-	t.Run("recursiveFrames", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg.Func("recursiveFrames"), 10, 13, 4, 4) })
-	t.Run("returnOrder", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg.Func("returnOrder"), 4, 5, 2, 2) })
-	t.Run("handoffFrames", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg.Func("handoffFrames"), 14, 23, 10, 18) })
-	t.Run("closedFrames", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg.Func("closedFrames"), 4, 5, 2, 2) })
-	t.Run("pausingDefer", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg.Func("pausingDefer"), 2, 2, 1, 1) })
+	pkg := fixturePackage(dynamicDir)
+	t.Run("recursiveFrames", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg(t).Func("recursiveFrames"), 10, 13, 4, 4) })
+	t.Run("returnOrder", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg(t).Func("returnOrder"), 4, 5, 2, 2) })
+	t.Run("handoffFrames", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg(t).Func("handoffFrames"), 14, 23, 10, 18) })
+	t.Run("closedFrames", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg(t).Func("closedFrames"), 4, 5, 2, 2) })
+	t.Run("pausingDefer", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg(t).Func("pausingDefer"), 2, 2, 1, 1) })
 	for _, name := range []string{"externalDefer", "conditionalDefer", "dynamicChannel"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "frames_test.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "frames_test.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -89,15 +89,15 @@ func TestFixedResultDefer(t *testing.T) {
 }
 
 func TestFixedClosures(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
-	t.Run("Closures", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("Closures"), 8, 9, 2, 2) })
-	t.Run("CounterPair", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("CounterPair"), 10, 11, 2, 2) })
-	t.Run("CapturedCell", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("CapturedCell"), 4, 5, 2, 2) })
-	t.Run("SwitchClosure", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("SwitchClosure"), 8, 9, 2, 2) })
-	t.Run("ActorCapture", func(t *testing.T) { checkFixedGraph(t, structDir, pkg.Func("ActorCapture"), 8, 9, 2, 2) })
+	pkg := fixturePackage(structDir)
+	t.Run("Closures", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Closures"), 8, 9, 2, 2) })
+	t.Run("CounterPair", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("CounterPair"), 10, 11, 2, 2) })
+	t.Run("CapturedCell", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("CapturedCell"), 4, 5, 2, 2) })
+	t.Run("SwitchClosure", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("SwitchClosure"), 8, 9, 2, 2) })
+	t.Run("ActorCapture", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("ActorCapture"), 8, 9, 2, 2) })
 	for _, name := range []string{"SharedClosure", "nilClosureResult", "closureInLoop", "replaceActor", "writeActor", "leakActor"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "closures.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "closures.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -105,7 +105,7 @@ func TestFixedClosures(t *testing.T) {
 }
 
 func TestFixedRecordResults(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -115,12 +115,12 @@ func TestFixedRecordResults(t *testing.T) {
 		{"RecordLoop", 3, 3, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, structDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, structDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 	for _, name := range []string{"BranchWrite", "EscapeField", "RecordPointer", "RecordAlias"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "returns.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "returns.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -128,7 +128,7 @@ func TestFixedRecordResults(t *testing.T) {
 }
 
 func TestFixedCallback(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -139,12 +139,12 @@ func TestFixedCallback(t *testing.T) {
 		{"WrappedCallback", 8, 9, 2, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, structDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, structDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 	for _, name := range []string{"ReplaceCallback", "EscapeCallback", "NilCallback"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "callback.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "callback.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -157,16 +157,16 @@ func TestFixedCallback(t *testing.T) {
 
 func TestFixedHelperFlow(t *testing.T) {
 	const dir = "internal/ssac/testdata/helperflow"
-	pkg := loadTestPackage(t, dir)
+	pkg := fixturePackage(dir)
 	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	t.Run("Run", func(t *testing.T) { runGoTests(t, dir, "TestCaseWidth") })
 	for _, name := range []string{"Loop", "Repeated"} {
-		t.Run(name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(name), 8, 12, 5, 6) })
+		t.Run(name, func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func(name), 8, 12, 5, 6) })
 	}
-	t.Run("Lanes", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Lanes"), 3, 4, 2, 2) })
+	t.Run("Lanes", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Lanes"), 3, 4, 2, 2) })
 	for _, name := range []string{"Taken", "Dynamic", "Endless", "OverBudget"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -174,7 +174,7 @@ func TestFixedHelperFlow(t *testing.T) {
 }
 
 func TestFixedInterfaceCall(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -192,7 +192,7 @@ func TestFixedInterfaceCall(t *testing.T) {
 		{"HelperReceiver", 10, 11, 2, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, structDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, structDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 	for _, name := range []string{
@@ -200,7 +200,7 @@ func TestFixedInterfaceCall(t *testing.T) {
 		"CapturedReceiver", "LoopReceiver", "ReadForward", "PointerForward", "LoopForward",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "interface.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "interface.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -229,12 +229,12 @@ func TestFixedLocalClosures(t *testing.T) {
 
 func TestFixedUnusedReceiver(t *testing.T) {
 	const dir = "internal/ssac/testdata/setupglobal"
-	pkg := loadTestPackage(t, dir)
-	t.Run("Push", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Push"), 3, 3, 1, 1) })
+	pkg := fixturePackage(dir)
+	t.Run("Push", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Push"), 3, 3, 1, 1) })
 	t.Run("Run", func(t *testing.T) { runGoTests(t, dir, "TestCasePush") })
 	for _, name := range []string{"ReadsReceiver", "CapturesReceiver", "ReusesReceiver", "StoredReceiver", "ReadsInHelper"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "receiver.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "receiver.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})

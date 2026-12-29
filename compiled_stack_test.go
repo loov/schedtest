@@ -9,7 +9,7 @@ import (
 )
 
 func TestCompiledStackRoots(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		name, helper             string
 		states, steps, runs, all int
@@ -21,9 +21,9 @@ func TestCompiledStackRoots(t *testing.T) {
 		{"StackFixedRoots", "writeDepth", 27, 52, 26, 56},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
+			fn := pkg(t).Func(tc.name)
 			checkFixedGraph(t, structDir, fn, tc.states, tc.steps, tc.runs, tc.all)
-			code := frameCode(t, fn, pkg.Func(tc.helper))
+			code := frameCode(t, fn, pkg(t).Func(tc.helper))
 			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			switch tc.name {
 			case "StackFixedRoots":
@@ -52,7 +52,7 @@ func wantRootSSA(r *rootsSSA, i int, p, q addrSSA) {
 }
 
 func TestCompiledStackCallers(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		name, helper             string
 		first, second            int
@@ -65,9 +65,9 @@ func TestCompiledStackCallers(t *testing.T) {
 		{"StackPrivateCallers", "resultDepth", 1, 2, 7, 7, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
+			fn := pkg(t).Func(tc.name)
 			checkFixedGraph(t, structDir, fn, tc.states, tc.steps, tc.runs, tc.all)
-			code := frameCode(t, fn, pkg.Func(tc.helper))
+			code := frameCode(t, fn, pkg(t).Func(tc.helper))
 			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			if tc.name == "StackPointerCallers" {
 				checkFixedFixture(t, structDir, "_checks/stack_pointer_callers.go", code)
@@ -102,7 +102,7 @@ func TestCompiledConsumedChoice(t *testing.T) {
 }
 
 func TestCompiledPrivateStack(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		name, fixture            string
 		states, steps, runs, all int
@@ -111,9 +111,9 @@ func TestCompiledPrivateStack(t *testing.T) {
 		{"StackMixed", "_checks/stack_mixed.go", 40, 64, 26, 70},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
+			fn := pkg(t).Func(tc.name)
 			checkFixedGraph(t, structDir, fn, tc.states, tc.steps, tc.runs, tc.all)
-			code := frameCode(t, fn, pkg.Func("privateDepth"))
+			code := frameCode(t, fn, pkg(t).Func("privateDepth"))
 			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			checkFixedFixture(t, structDir, tc.fixture, code)
 		})
@@ -130,7 +130,7 @@ func TestCompiledStackResult(t *testing.T) {
 }
 
 func TestCompiledStackTree(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		name, helper, fixture    string
 		states, steps, runs, all int
@@ -142,9 +142,9 @@ func TestCompiledStackTree(t *testing.T) {
 		{"StackTreePrivate", "consumeTree", "_checks/tree_private.go", 3, 3, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
+			fn := pkg(t).Func(tc.name)
 			checkFixedGraph(t, structDir, fn, tc.states, tc.steps, tc.runs, tc.all)
-			code := frameCode(t, fn, pkg.Func(tc.helper))
+			code := frameCode(t, fn, pkg(t).Func(tc.helper))
 			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			checkFixedFixture(t, structDir, tc.fixture, code)
 		})
@@ -178,7 +178,7 @@ func TestCompiledSiblingDiagnostic(t *testing.T) {
 }
 
 func TestCompiledDeepTreeRoots(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		setup string
 		steps int
@@ -187,16 +187,16 @@ func TestCompiledDeepTreeRoots(t *testing.T) {
 		{"ForwardTreeRoot", 18},
 	} {
 		t.Run(tc.setup, func(t *testing.T) {
-			fn := pkg.Func(tc.setup)
+			fn := pkg(t).Func(tc.setup)
 			checkFixedGraph(t, structDir, fn, tc.steps, tc.steps, 1, 1)
-			code := frameCode(t, fn, pkg.Func("treeEnds"))
+			code := frameCode(t, fn, pkg(t).Func("treeEnds"))
 			checkCompiledGraph(t, structDir, fn, code, tc.steps, tc.steps, 1, 1, 0)
 		})
 	}
 }
 
 func TestCompiledStackTuple(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -205,9 +205,9 @@ func TestCompiledStackTuple(t *testing.T) {
 		{"StackDiscardTuple", 7, 7, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
+			fn := pkg(t).Func(tc.name)
 			checkFixedGraph(t, structDir, fn, tc.states, tc.steps, tc.runs, tc.all)
-			code := frameCode(t, fn, pkg.Func("tupleDepth"))
+			code := frameCode(t, fn, pkg(t).Func("tupleDepth"))
 			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			checkFixedFixture(t, structDir, "_checks/stack_tuple.go", code)
 		})

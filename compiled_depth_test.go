@@ -12,16 +12,16 @@ import (
 )
 
 func TestCompiledDepthAccess(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	t.Run("SilentTree", func(t *testing.T) {
-		fn := pkg.Func("SilentTree")
-		code := frameCode(t, fn, pkg.Func("silentChild"))
+		fn := pkg(t).Func("SilentTree")
+		code := frameCode(t, fn, pkg(t).Func("silentChild"))
 		checkFixedFixture(t, structDir, "_checks/depth_access.go", code)
 		checkCompiledGraph(t, structDir, fn, code, 10, 13, 5, 5, 0)
 	})
 	t.Run("ChannelTree", func(t *testing.T) {
-		fn := pkg.Func("ChannelTree")
-		code := frameCode(t, fn, pkg.Func("twiceRec"))
+		fn := pkg(t).Func("ChannelTree")
+		code := frameCode(t, fn, pkg(t).Func("twiceRec"))
 		checkCompiledGraph(t, structDir, fn, code, 11, 11, 1, 1, 0)
 	})
 }
@@ -30,7 +30,7 @@ func TestCompiledDepthAccess(t *testing.T) {
 // those visits before source generation, which already shared bodies
 // when analysis still followed every path through the tree.
 func TestCompiledDepthAnalysis(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		setup, helper  string
 		inline, framed int
@@ -53,7 +53,7 @@ func TestCompiledDepthAnalysis(t *testing.T) {
 		{"GuardPrefix", "beforeGuard", 2, 2},
 	} {
 		t.Run(tc.setup, func(t *testing.T) {
-			fn, target := pkg.Func(tc.setup), pkg.Func(tc.helper)
+			fn, target := pkg(t).Func(tc.setup), pkg(t).Func(tc.helper)
 			if fn == nil || target == nil {
 				t.Fatal("missing recursive setup or frame target")
 			}

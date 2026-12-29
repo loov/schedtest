@@ -10,7 +10,7 @@ import (
 
 func TestFixedSetup(t *testing.T) {
 	const dir = "internal/ssac/testdata/setupcase"
-	pkg := loadTestPackage(t, dir)
+	pkg := fixturePackage(dir)
 	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestSetupShared") })
 	for _, tc := range []struct {
 		name                     string
@@ -29,7 +29,7 @@ func TestFixedSetup(t *testing.T) {
 		{"TrueGlobal", 3, 4, 2, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name)
+			fn := pkg(t).Func(tc.name)
 			// Each specialization shares the source program with subsequent
 			// model analysis and emission, even for repeated closure creation.
 			before, err := compileFixedSetup(fn)
@@ -45,7 +45,7 @@ func TestFixedSetup(t *testing.T) {
 	}
 	for _, name := range []string{"Endless", "OverBudget", "Large", "BadGroup", "Divide", "Bounds", "Taken", "Unknown"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -62,19 +62,19 @@ func TestFixedSetupReplay(t *testing.T) {
 
 func TestFixedSetupCallback(t *testing.T) {
 	const dir = "internal/ssac/testdata/setupcallback"
-	pkg := loadTestPackage(t, dir)
-	t.Run("Distinct", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Distinct"), 8, 27, 20, 72) })
-	t.Run("Loop", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Loop"), 8, 24, 17, 54) })
-	t.Run("Pause", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Pause"), 4, 5, 2, 2) })
-	t.Run("Captured", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Captured"), 2, 5, 4, 4) })
-	t.Run("CapturedLoop", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("CapturedLoop"), 8, 21, 14, 36) })
-	t.Run("PollTwice", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("PollTwice"), 4, 7, 4, 4) })
+	pkg := fixturePackage(dir)
+	t.Run("Distinct", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Distinct"), 8, 27, 20, 72) })
+	t.Run("Loop", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Loop"), 8, 24, 17, 54) })
+	t.Run("Pause", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Pause"), 4, 5, 2, 2) })
+	t.Run("Captured", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Captured"), 2, 5, 4, 4) })
+	t.Run("CapturedLoop", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("CapturedLoop"), 8, 21, 14, 36) })
+	t.Run("PollTwice", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("PollTwice"), 4, 7, 4, 4) })
 	t.Run("Run", func(t *testing.T) {
 		runGoTests(t, dir, "TestCaseCallbacks", "TestShared")
 	})
 	for _, name := range []string{"Mutable", "ActorStore", "Escaped", "UnknownCapture", "Blocking", "Dynamic", "Nil", "Foreign"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -82,11 +82,11 @@ func TestFixedSetupCallback(t *testing.T) {
 }
 
 func TestFixedSetupCaptureModel(t *testing.T) {
-	pkg := loadTestPackage(t, modelDir)
-	t.Run("FusedClose", func(t *testing.T) { checkFixedGraph(t, modelDir, pkg.Func("fusedClose"), 16, 24, 9, 16) })
+	pkg := fixturePackage(modelDir)
+	t.Run("FusedClose", func(t *testing.T) { checkFixedGraph(t, modelDir, pkg(t).Func("fusedClose"), 16, 24, 9, 16) })
 	for name, row := range map[string]string{"Load": "load then close", "CAS": "failed CAS then close"} {
 		t.Run(name, func(t *testing.T) {
-			fn := fixtureSetup(t, pkg.Func("TestLitmus"), row)
+			fn := fixtureSetup(t, pkg(t).Func("TestLitmus"), row)
 			compareFixedFixture(t, modelDir, "_checks/litmus_replay.go", fixedWithModel(t, fn), fn)
 		})
 	}
@@ -107,21 +107,21 @@ func TestFixedSetupGlobal(t *testing.T) {
 		}
 	})
 	const dir = "internal/ssac/testdata/setupglobal"
-	pkg := loadTestPackage(t, dir)
-	t.Run("Joined", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Joined"), 3, 3, 2, 2) })
+	pkg := fixturePackage(dir)
+	t.Run("Joined", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Joined"), 3, 3, 2, 2) })
 	t.Run("EarlyCopy", func(t *testing.T) {
-		if _, err := compileFixedSetup(pkg.Func("EarlyCopy")); err == nil || !strings.Contains(err.Error(), "order.go:") {
+		if _, err := compileFixedSetup(pkg(t).Func("EarlyCopy")); err == nil || !strings.Contains(err.Error(), "order.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
-	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Reset"), 3, 3, 2, 2) })
-	t.Run("Relay", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Relay"), 11, 20, 10, 10) })
-	t.Run("Lanes", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Lanes"), 3, 4, 2, 2) })
+	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Reset"), 3, 3, 2, 2) })
+	t.Run("Relay", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Relay"), 11, 20, 10, 10) })
+	t.Run("Lanes", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Lanes"), 3, 4, 2, 2) })
 	t.Run("Run", func(t *testing.T) {
 		runGoTests(t, dir, "TestOperandOrderModels", "TestOperandOrder", "TestShared", "TestCaseIsolation", "TestCaseDeclared", "TestCasePush")
 	})
 	t.Run("FreshGlobals", func(t *testing.T) {
-		fn := pkg.Func("FromInit")
+		fn := pkg(t).Func("FromInit")
 		a, err := analyze(fn, ModelConfig{FreshGlobals: true})
 		if err != nil {
 			t.Fatal(err)
@@ -130,13 +130,13 @@ func TestFixedSetupGlobal(t *testing.T) {
 			t.Fatalf("missing initialization diagnostic: %v", err)
 		}
 	})
-	t.Run("ActorOnly", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("ActorOnly"), 2, 48, 47, 47) })
-	t.Run("Before", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Before"), 2, 48, 47, 47) })
-	t.Run("HelperOnly", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("HelperOnly"), 9, 198, 190, 283) })
-	t.Run("Declared", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Declared"), 10, 17, 8, 9) })
+	t.Run("ActorOnly", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("ActorOnly"), 2, 48, 47, 47) })
+	t.Run("Before", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Before"), 2, 48, 47, 47) })
+	t.Run("HelperOnly", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("HelperOnly"), 9, 198, 190, 283) })
+	t.Run("Declared", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Declared"), 10, 17, 8, 9) })
 	for _, name := range []string{"Composite", "Imported", "FromInit"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") && !strings.Contains(err.Error(), "declared.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") && !strings.Contains(err.Error(), "declared.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -178,11 +178,11 @@ func TestFixedGlobal(t *testing.T) {
 
 func TestFixedSetupHelper(t *testing.T) {
 	const dir = "internal/ssac/testdata/setuphelper"
-	pkg := loadTestPackage(t, dir)
+	pkg := fixturePackage(dir)
 	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	for _, name := range []string{"Distinct", "Shared", "Constructors", "ReturnedArgument"} {
 		t.Run(name, func(t *testing.T) {
-			fn := pkg.Func(name)
+			fn := pkg(t).Func(name)
 			before, err := compileFixedSetup(fn)
 			if err != nil {
 				t.Fatal(err)
@@ -194,16 +194,16 @@ func TestFixedSetupHelper(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Branch", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Branch"), 1, 1, 1, 1) })
-	t.Run("Receivers", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Receivers"), 15, 24, 10, 20) })
-	t.Run("Modes", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Modes"), 21, 32, 13, 31) })
+	t.Run("Branch", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Branch"), 1, 1, 1, 1) })
+	t.Run("Receivers", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Receivers"), 15, 24, 10, 20) })
+	t.Run("Modes", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Modes"), 21, 32, 13, 31) })
 	for _, name := range []string{
 		"Mutable", "CapturedStore", "Recursive", "Nil",
 		"ReboundResult", "ReboundResultInActor", "NilResult",
 		"Lookalike", "Closure", "Rebound", "ReboundInActor", "NilReceiver", "WrongReceiver",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -223,14 +223,14 @@ func TestFixedSetupHelperModel(t *testing.T) {
 
 func TestFixedSetupLock(t *testing.T) {
 	const dir = "internal/ssac/testdata/setuplock"
-	pkg := loadTestPackage(t, dir)
+	pkg := fixturePackage(dir)
 	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
-	t.Run("Publish", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Publish"), 12, 20, 9, 16) })
-	t.Run("Branch", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Branch"), 11, 18, 8, 16) })
-	t.Run("Fresh", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Fresh"), 24, 50, 27, 80) })
-	t.Run("Overlap", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Overlap"), 27, 50, 24, 55) })
+	t.Run("Publish", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Publish"), 12, 20, 9, 16) })
+	t.Run("Branch", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Branch"), 11, 18, 8, 16) })
+	t.Run("Fresh", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Fresh"), 24, 50, 27, 80) })
+	t.Run("Overlap", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Overlap"), 27, 50, 24, 55) })
 	t.Run("Store", func(t *testing.T) {
-		fn := pkg.Func("Store")
+		fn := pkg(t).Func("Store")
 		checkFixedGraph(t, dir, fn, 7, 9, 3, 3)
 		a, err := analyze(fn, ModelConfig{})
 		if err != nil {
@@ -248,7 +248,7 @@ func TestFixedSetupLock(t *testing.T) {
 		"WrongRead", "WrongWrite", "Different", "Blocked", "TwoReaders", "SetupTry", "Loop", "Lanes",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -256,12 +256,12 @@ func TestFixedSetupLock(t *testing.T) {
 }
 
 func TestFixedSetupLockModel(t *testing.T) {
-	pkg := loadTestPackage(t, modelDir)
+	pkg := fixturePackage(modelDir)
 	t.Run("tryBehindWriter", func(t *testing.T) {
 		// This package declares a lock order, so the model tracks
 		// holders. Releasing an anonymous setup read lock while a
 		// second reader holds it offers a choice of which to drop.
-		fn := pkg.Func("tryBehindWriter")
+		fn := pkg(t).Func("tryBehindWriter")
 		a, err := analyze(fn, ModelConfig{})
 		if err != nil {
 			t.Fatal(err)
@@ -272,18 +272,18 @@ func TestFixedSetupLockModel(t *testing.T) {
 		checkFixedGraph(t, modelDir, fn, 143, 310, 168, 17945)
 	})
 	t.Run("TestWriterMutexWindows", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg.Func("TestWriterMutexWindows"), "Unlock"), 17, 24, 8, 12)
+		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func("TestWriterMutexWindows"), "Unlock"), 17, 24, 8, 12)
 	})
 	t.Run("TestAnnouncedWriter", func(t *testing.T) {
 		// The setup reader and the extra TryRLock are released by
 		// the same actor, so there is no choice of another holder.
-		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg.Func("TestAnnouncedWriter"), ""), 21, 29, 9, 15)
+		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func("TestAnnouncedWriter"), ""), 21, 29, 9, 15)
 	})
 }
 
 func TestFixedReaderOwner(t *testing.T) {
 	const dir = "internal/ssac/testdata/readerowner"
-	pkg := loadTestPackage(t, dir)
+	pkg := fixturePackage(dir)
 	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	t.Run("Run", func(t *testing.T) {
 		runGoTests(t, dir, "TestCaseReaderOwner")
@@ -299,7 +299,7 @@ func TestFixedReaderOwner(t *testing.T) {
 		{"Store", 9, 12, 4, 4},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, dir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 }

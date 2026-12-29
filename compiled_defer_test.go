@@ -34,52 +34,52 @@ func TestCompiledDeferredReceive(t *testing.T) {
 }
 
 func TestFixedDeferredClose(t *testing.T) {
-	pkg := loadTestPackage(t, selectDir)
+	pkg := fixturePackage(selectDir)
 	for _, name := range []string{"DeferredEarly", "DeferredOther", "DeferredLater", "DeferredTwice", "DeferredMix", "DeferredLoop", "DeferredNil", "DeferredRebind", "DeferredPointer", "DeferredClosure"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "deferred.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "deferred.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
-	t.Run("DeferredProbe", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg.Func("DeferredProbe"), 17, 26, 10, 16) })
-	t.Run("DeferredOrder", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg.Func("DeferredOrder"), 2, 2, 1, 1) })
-	t.Run("DeferredOnly", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg.Func("DeferredOnly"), 4, 5, 2, 2) })
-	t.Run("DeferredHelper", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg.Func("DeferredHelper"), 12, 18, 7, 11) })
+	t.Run("DeferredProbe", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("DeferredProbe"), 17, 26, 10, 16) })
+	t.Run("DeferredOrder", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("DeferredOrder"), 2, 2, 1, 1) })
+	t.Run("DeferredOnly", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("DeferredOnly"), 4, 5, 2, 2) })
+	t.Run("DeferredHelper", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("DeferredHelper"), 12, 18, 7, 11) })
 	t.Run("DeferredPanic", func(t *testing.T) {
-		compareFixedFixture(t, selectDir, "_checks/close_panic.go", fixedWithModel(t, pkg.Func("DeferredPanic")), pkg.Func("DeferredPanic"))
+		compareFixedFixture(t, selectDir, "_checks/close_panic.go", fixedWithModel(t, pkg(t).Func("DeferredPanic")), pkg(t).Func("DeferredPanic"))
 	})
 	t.Run("Run", func(t *testing.T) {
 		runGoTests(t, selectDir, "TestCaseDeferredClose", "TestDeferredCloseShared")
 	})
-	m := loadTestPackage(t, modelDir)
+	m := fixturePackage(modelDir)
 	t.Run("TestDeferredClose", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, m.Func("TestDeferredClose"), ""), 9, 12, 4, 6)
+		checkFixedGraph(t, modelDir, fixtureSetup(t, m(t).Func("TestDeferredClose"), ""), 9, 12, 4, 6)
 	})
-	t.Run("fusedDeferredClose", func(t *testing.T) { checkFixedGraph(t, modelDir, m.Func("fusedDeferredClose"), 16, 24, 9, 16) })
+	t.Run("fusedDeferredClose", func(t *testing.T) { checkFixedGraph(t, modelDir, m(t).Func("fusedDeferredClose"), 16, 24, 9, 16) })
 }
 
 func TestFixedAtomicClose(t *testing.T) {
-	pkg := loadTestPackage(t, selectDir)
-	t.Run("ReverseClose", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg.Func("ReverseClose"), 2, 2, 1, 1) })
+	pkg := fixturePackage(selectDir)
+	t.Run("ReverseClose", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("ReverseClose"), 2, 2, 1, 1) })
 	t.Run("OptionalStore", func(t *testing.T) {
-		if _, err := compileFixedSetup(pkg.Func("OptionalStore")); err == nil || !strings.Contains(err.Error(), "atomicclose.go:") {
+		if _, err := compileFixedSetup(pkg(t).Func("OptionalStore")); err == nil || !strings.Contains(err.Error(), "atomicclose.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
-	t.Run("AtomicClose", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg.Func("AtomicClose"), 18, 26, 9, 16) })
+	t.Run("AtomicClose", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("AtomicClose"), 18, 26, 9, 16) })
 }
 
 func TestCompiledSharedClose(t *testing.T) {
-	pkg := loadTestPackage(t, selectDir)
-	t.Run("DeferredOrder", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg.Func("DeferredOrder"), 4, 4, 1, 1) })
-	t.Run("DeferredOnly", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg.Func("DeferredOnly"), 12, 18, 7, 10) })
-	t.Run("DeferredHelper", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg.Func("DeferredHelper"), 21, 33, 13, 53) })
-	t.Run("AtomicClose", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg.Func("AtomicClose"), 28, 43, 16, 47) })
+	pkg := fixturePackage(selectDir)
+	t.Run("DeferredOrder", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg(t).Func("DeferredOrder"), 4, 4, 1, 1) })
+	t.Run("DeferredOnly", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg(t).Func("DeferredOnly"), 12, 18, 7, 10) })
+	t.Run("DeferredHelper", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg(t).Func("DeferredHelper"), 21, 33, 13, 53) })
+	t.Run("AtomicClose", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg(t).Func("AtomicClose"), 28, 43, 16, 47) })
 }
 
 func TestCompiledDeferredFrames(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
+	pkg := fixturePackage(structDir)
 	for _, tc := range []struct {
 		setup, helper, fixture   string
 		states, steps, runs, all int
@@ -88,7 +88,7 @@ func TestCompiledDeferredFrames(t *testing.T) {
 		{"DeferredElement", "deferredElement", "_checks/deferred_element.go", 60, 100, 42, 252},
 	} {
 		t.Run(tc.setup, func(t *testing.T) {
-			fn := pkg.Func(tc.setup)
+			fn := pkg(t).Func(tc.setup)
 			check := func(t *testing.T, code []byte) {
 				t.Helper()
 				checkFixedFixture(t, structDir, tc.fixture, code)
@@ -96,7 +96,7 @@ func TestCompiledDeferredFrames(t *testing.T) {
 			}
 			t.Run("expanded", func(t *testing.T) { check(t, fixedWithModel(t, fn)) })
 			t.Run("framed", func(t *testing.T) {
-				code := frameCode(t, fn, pkg.Func(tc.helper))
+				code := frameCode(t, fn, pkg(t).Func(tc.helper))
 				if tc.setup == "DeferredElement" {
 					checkFixedFixture(t, structDir, "_checks/defer_stack.go", code)
 				}
@@ -287,23 +287,23 @@ func Use%[1]s(s *st.Scenario) {
 }
 
 func TestCompiledPanicReplacement(t *testing.T) {
-	pkg := loadTestPackage(t, selectDir)
+	pkg := fixturePackage(selectDir)
 	// A replacement on an ordinary return can leave the original
 	// return after the new panic or the recovering defer's return.
 	// Running the machine alone cannot observe that second exit.
 	t.Setenv("GOFLAGS", os.Getenv("GOFLAGS")+" -vet=unreachable")
 	for _, name := range []string{"LateEffect", "LateCall", "RepeatedPanic", "LatePointer", "HelperReplacement", "ConditionalReplacement"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "repanic.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "repanic.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
 	}
 	t.Run("RecoverOnReturn", func(t *testing.T) {
-		checkFixedGraph(t, selectDir, pkg.Func("RecoverOnReturn"), 2, 2, 1, 1)
+		checkFixedGraph(t, selectDir, pkg(t).Func("RecoverOnReturn"), 2, 2, 1, 1)
 	})
 	t.Run("RecoverReplacement", func(t *testing.T) {
-		checkFixedGraph(t, selectDir, pkg.Func("RecoverReplacement"), 1, 1, 1, 1)
+		checkFixedGraph(t, selectDir, pkg(t).Func("RecoverReplacement"), 1, 1, 1, 1)
 	})
 	for _, tc := range []struct {
 		name     string
@@ -320,9 +320,9 @@ func TestCompiledPanicReplacement(t *testing.T) {
 		{"Replacement", []string{"run", "exit", "atomic.StoreInt32", "atomic.StoreInt32"}, 4, "s.W0", []int32{0, 0, 2, 1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code := fixedWithModel(t, pkg.Func(tc.name))
+			code := fixedWithModel(t, pkg(t).Func(tc.name))
 			code = fmt.Appendf(code, "var stepsSSA = %#v\nvar storesSSA = %#v\nconst variantsSSA = %d\nfunc observedSSA(s worldSSA) int32 {return %s}\n", tc.labels, tc.stores, tc.variants, tc.observed)
-			compareFixedFixture(t, selectDir, "_checks/repanic.go", code, pkg.Func(tc.name))
+			compareFixedFixture(t, selectDir, "_checks/repanic.go", code, pkg(t).Func(tc.name))
 		})
 	}
 }

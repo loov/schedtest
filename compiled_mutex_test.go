@@ -12,17 +12,17 @@ func TestFixedMutex(t *testing.T) {
 		setTestOverlay(t, map[string]string{})
 		runGoTests(t, mutexDir, "TestCompiledEntry")
 	})
-	pkg := loadTestPackage(t, mutexDir)
-	t.Run("Try", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg.Func("Try"), 3, 3, 1, 1) })
-	t.Run("Counter", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg.Func("Counter"), 53, 99, 47, 168) })
-	t.Run("MethodCounter", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg.Func("MethodCounter"), 53, 99, 47, 168) })
-	t.Run("LoopCounter", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg.Func("LoopCounter"), 53, 99, 47, 168) })
-	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg.Func("Reset"), 59, 139, 83, 630) })
-	t.Run("Split", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg.Func("Split"), 6, 6, 2, 2) })
-	t.Run("Deferred", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg.Func("Deferred"), 30, 44, 17, 40) })
-	t.Run("Slots", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg.Func("Slots"), 17, 33, 17, 30) })
+	pkg := fixturePackage(mutexDir)
+	t.Run("Try", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("Try"), 3, 3, 1, 1) })
+	t.Run("Counter", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("Counter"), 53, 99, 47, 168) })
+	t.Run("MethodCounter", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("MethodCounter"), 53, 99, 47, 168) })
+	t.Run("LoopCounter", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("LoopCounter"), 53, 99, 47, 168) })
+	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("Reset"), 59, 139, 83, 630) })
+	t.Run("Split", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("Split"), 6, 6, 2, 2) })
+	t.Run("Deferred", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("Deferred"), 30, 44, 17, 40) })
+	t.Run("Slots", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("Slots"), 17, 33, 17, 30) })
 	t.Run("Cycle", func(t *testing.T) {
-		fn := pkg.Func("Cycle")
+		fn := pkg(t).Func("Cycle")
 		code, err := compileFixedSetup(fn)
 		if err != nil {
 			t.Fatal(err)
@@ -31,7 +31,7 @@ func TestFixedMutex(t *testing.T) {
 	})
 	for _, name := range []string{"Conditional", "Foreign", "Double", "Lookalike", "TwiceDeferred", "OtherDefer"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -39,7 +39,7 @@ func TestFixedMutex(t *testing.T) {
 }
 
 func TestFixedMutexPlan(t *testing.T) {
-	pkg := loadTestPackage(t, mutexDir)
+	pkg := fixturePackage(mutexDir)
 	for _, tc := range []struct {
 		name          string
 		reset         bool
@@ -51,7 +51,7 @@ func TestFixedMutexPlan(t *testing.T) {
 		{"Reset", true, 59, 139},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, err := compileFixedSetup(pkg.Func(tc.name))
+			code, err := compileFixedSetup(pkg(t).Func(tc.name))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -66,7 +66,7 @@ func TestFixedMutexPlan(t *testing.T) {
 }
 
 func TestFixedCondition(t *testing.T) {
-	pkg := loadTestPackage(t, mutexDir)
+	pkg := fixturePackage(mutexDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -91,12 +91,12 @@ func TestFixedCondition(t *testing.T) {
 		{"Drain", 19, 28, 10, 26},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, mutexDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, mutexDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 	for _, name := range []string{"LostLock", "MixedGap", "LoopCondAlias", "DoubleUnlock", "UnlockedWait", "ConditionalWait", "RebindCond", "CondAlias", "DifferentLock", "WaitWriterWithReadLock", "WaitReaderWithWriteLock", "ReplaceSignal", "ChangeLocker", "UnboundField", "ReboundField", "AssignFieldInActor", "FieldWrongMutex"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -104,7 +104,7 @@ func TestFixedCondition(t *testing.T) {
 }
 
 func TestFixedConditionModel(t *testing.T) {
-	pkg := loadTestPackage(t, modelDir)
+	pkg := fixturePackage(modelDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -114,7 +114,7 @@ func TestFixedConditionModel(t *testing.T) {
 		{"TestSignalInSetup", 2, 2, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, modelDir, fixtureSetup(t, pkg.Func(tc.name), ""), tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func(tc.name), ""), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 }
@@ -123,7 +123,7 @@ func TestFixedConditionModel(t *testing.T) {
 // first, the last two panic instead. Check both orders, including a
 // channel rendezvous initiated by either side after Broadcast.
 func TestFixedConditionReplay(t *testing.T) {
-	pkg := loadTestPackage(t, modelDir)
+	pkg := fixturePackage(modelDir)
 	for _, tc := range []struct {
 		name, blocked string
 		awake         []string
@@ -133,15 +133,15 @@ func TestFixedConditionReplay(t *testing.T) {
 		{"TestChannelAfterCondHistory", "1,1,1,0,0", []string{"0,0,1,1,0,1,1,0", "0,0,1,1,1,0,0"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code := fixedWithModel(t, fixtureSetup(t, pkg.Func(tc.name), ""))
+			code := fixedWithModel(t, fixtureSetup(t, pkg(t).Func(tc.name), ""))
 			code = fmt.Appendf(code, "\nconst blockedSSA = %q\nvar awakeSSA = %#v\n", tc.blocked, tc.awake)
-			compareFixedFixture(t, modelDir, "_checks/cond_replay.go", code, fixtureSetup(t, pkg.Func(tc.name), ""))
+			compareFixedFixture(t, modelDir, "_checks/cond_replay.go", code, fixtureSetup(t, pkg(t).Func(tc.name), ""))
 		})
 	}
 }
 
 func TestCompiledSharedConditions(t *testing.T) {
-	pkg := loadTestPackage(t, mutexDir)
+	pkg := fixturePackage(mutexDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -163,12 +163,12 @@ func TestCompiledSharedConditions(t *testing.T) {
 		{"FieldLockerWait", 349, 770, 422, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkSharedLoop(t, mutexDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+			checkSharedLoop(t, mutexDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 	for _, name := range []string{"ReplaceSignal", "ChangeLocker", "AssignFieldInActor", "RebindCond", "WaitWriterWithReadLock", "WaitReaderWithWriteLock"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileSharedMachine(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
+			if _, err := compileSharedMachine(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "condition.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -176,7 +176,7 @@ func TestCompiledSharedConditions(t *testing.T) {
 }
 
 func TestFixedLockGroups(t *testing.T) {
-	pkg := loadTestPackage(t, mutexDir)
+	pkg := fixturePackage(mutexDir)
 	for _, tc := range []struct {
 		name   string
 		groups int
@@ -184,7 +184,7 @@ func TestFixedLockGroups(t *testing.T) {
 		{"BroadcastGroups", 2}, {"Broadcast", 1}, {"Signals", 0}, {"Slots", 0}, {"Counter", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code := fixedWithModel(t, pkg.Func(tc.name))
+			code := fixedWithModel(t, pkg(t).Func(tc.name))
 			code = fmt.Appendf(code, "\nconst groupsSSA=%d\n", tc.groups)
 			checkFixedFixture(t, mutexDir, "_checks/lock_groups.go", code)
 		})
@@ -193,7 +193,7 @@ func TestFixedLockGroups(t *testing.T) {
 
 func TestFixedTryLockAnalysis(t *testing.T) {
 	const dir = "internal/ssac/testdata/lockanalysis"
-	pkg := loadTestPackage(t, dir)
+	pkg := fixturePackage(dir)
 	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, dir, "TestShared") })
 	for _, tc := range []struct {
 		name  string
@@ -206,7 +206,7 @@ func TestFixedTryLockAnalysis(t *testing.T) {
 		{"Ignored", 5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, dir, pkg.Func(tc.name), tc.steps, tc.steps, 1, 1)
+			checkFixedGraph(t, dir, pkg(t).Func(tc.name), tc.steps, tc.steps, 1, 1)
 		})
 	}
 }
@@ -227,10 +227,10 @@ func TestFixedLockLoop(t *testing.T) {
 }
 
 func TestFixedLockLoopLimits(t *testing.T) {
-	pkg := loadTestPackage(t, loopDir)
+	pkg := fixturePackage(loopDir)
 	for _, name := range []string{"loopUnmatched", "loopInitial", "loopWrong", "loopPartial", "loopPartialHelper", "loopDeferred", "loopRead"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") {
 				t.Fatal(err)
 			}
 		})
@@ -238,20 +238,20 @@ func TestFixedLockLoopLimits(t *testing.T) {
 }
 
 func TestFixedRWMutex(t *testing.T) {
-	pkg := loadTestPackage(t, rwmutexDir)
+	pkg := fixturePackage(rwmutexDir)
 	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, rwmutexDir, "TestShared") })
-	t.Run("TryRead", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg.Func("TryRead"), 3, 3, 1, 1) })
-	t.Run("TryWrite", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg.Func("TryWrite"), 5, 5, 1, 1) })
-	t.Run("Setup", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg.Func("Setup"), 1, 1, 1, 1) })
-	t.Run("Readers", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg.Func("Readers"), 68, 136, 69, 576) })
-	t.Run("Mixed", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg.Func("Mixed"), 20, 30, 11, 21) })
-	t.Run("Nested", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg.Func("Nested"), 19, 29, 11, 21) })
+	t.Run("TryRead", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("TryRead"), 3, 3, 1, 1) })
+	t.Run("TryWrite", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("TryWrite"), 5, 5, 1, 1) })
+	t.Run("Setup", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("Setup"), 1, 1, 1, 1) })
+	t.Run("Readers", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("Readers"), 68, 136, 69, 576) })
+	t.Run("Mixed", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("Mixed"), 20, 30, 11, 21) })
+	t.Run("Nested", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("Nested"), 19, 29, 11, 21) })
 	t.Run("Recursive", func(t *testing.T) {
-		compareFixedFixture(t, rwmutexDir, "_checks/rw_replay.go", fixedWithModel(t, pkg.Func("Recursive")), pkg.Func("Recursive"))
+		compareFixedFixture(t, rwmutexDir, "_checks/rw_replay.go", fixedWithModel(t, pkg(t).Func("Recursive")), pkg(t).Func("Recursive"))
 	})
 	for _, name := range []string{"WrongRead", "WrongWrite", "Twice", "Foreign", "Conditional", "Different", "Loop", "Symmetric", "DeferredTry", "DeferredRead", "DeferredWrite"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -259,14 +259,14 @@ func TestFixedRWMutex(t *testing.T) {
 }
 
 func TestFixedRWMutexModel(t *testing.T) {
-	pkg := loadTestPackage(t, modelDir)
-	t.Run("fusedWriter", func(t *testing.T) { checkFixedGraph(t, modelDir, pkg.Func("fusedWriter"), 17, 25, 9, 16) })
-	t.Run("queuedWriters", func(t *testing.T) { checkFixedGraph(t, modelDir, pkg.Func("queuedWriters"), 60, 109, 51, 224) })
+	pkg := fixturePackage(modelDir)
+	t.Run("fusedWriter", func(t *testing.T) { checkFixedGraph(t, modelDir, pkg(t).Func("fusedWriter"), 17, 25, 9, 16) })
+	t.Run("queuedWriters", func(t *testing.T) { checkFixedGraph(t, modelDir, pkg(t).Func("queuedWriters"), 60, 109, 51, 224) })
 	t.Run("TestUncontendedWriteLock", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg.Func("TestUncontendedWriteLock"), ""), 2, 2, 1, 1)
+		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func("TestUncontendedWriteLock"), ""), 2, 2, 1, 1)
 	})
 	t.Run("TestDependencies", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg.Func("TestDependencies"), "writer"), 8, 12, 5, 6)
+		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func("TestDependencies"), "writer"), 8, 12, 5, 6)
 	})
 }
 
@@ -305,12 +305,12 @@ func TestCompiledLockers(t *testing.T) {
 }
 
 func TestFixedTryLock(t *testing.T) {
-	pkg := loadTestPackage(t, trylockDir)
+	pkg := fixturePackage(trylockDir)
 	// A successful attempt can signal before the other actor locks.
 	// Only the interpreter retains Cond's copy checker after a signal
 	// with no waiters. The condition cannot be copied here.
 	t.Run("WaitReady", func(t *testing.T) {
-		checkFixedGraphMerges(t, trylockDir, pkg.Func("WaitReady"), 85, 157, 73, 504, 2)
+		checkFixedGraphMerges(t, trylockDir, pkg(t).Func("WaitReady"), 85, 157, 73, 504, 2)
 	})
 	t.Run("SharedMemory", func(t *testing.T) { runGoTests(t, trylockDir, "TestShared") })
 	for _, tc := range []struct {
@@ -329,12 +329,12 @@ func TestFixedTryLock(t *testing.T) {
 		{"Observe", 21, 32, 13, 27},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, trylockDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, trylockDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 	for _, name := range []string{"Unchecked", "FailureBranch", "DeferredFailure", "WrongMode", "WrongReceiver", "AfterJoin", "Duplicate", "Loop", "Stale", "Consumed", "Transfer", "ReaderCondition", "Symmetric"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -350,9 +350,9 @@ func TestFixedTryLockReplay(t *testing.T) {
 }
 
 func TestCompiledSharedTryLock(t *testing.T) {
-	pkg := loadTestPackage(t, trylockDir)
+	pkg := fixturePackage(trylockDir)
 	t.Run("WaitReady", func(t *testing.T) {
-		checkSharedGraphMerges(t, trylockDir, pkg.Func("WaitReady"), 146, 266, 121, 1441, 4)
+		checkSharedGraphMerges(t, trylockDir, pkg(t).Func("WaitReady"), 146, 266, 121, 1441, 4)
 	})
 	for _, tc := range []struct {
 		name                     string
@@ -370,12 +370,12 @@ func TestCompiledSharedTryLock(t *testing.T) {
 		{"MustHold", 5, 5, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkSharedLoop(t, trylockDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+			checkSharedLoop(t, trylockDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 	for _, name := range []string{"Unchecked", "Stale", "DeferredFailure", "WrongMode", "ReaderCondition"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileSharedMachine(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+			if _, err := compileSharedMachine(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
