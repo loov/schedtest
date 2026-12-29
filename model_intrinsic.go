@@ -150,8 +150,8 @@ func modes(actor, setup, invariant, probe, contract behavior) [numModes]behavior
 
 var anywhere = modes(runs, runs, runs, runs, runs)
 
-// intrinsic describes an operation that the model runs itself instead of
-// interpreting a function.
+// intrinsic describes an operation implemented by the model runtime.
+// Calls to it need no compiled Go function body.
 type intrinsic struct {
 	name string // its key in intrinsics
 	// run executes the operation. The call is nil for a deferred one, whose
@@ -184,8 +184,8 @@ const (
 	spawned                 // finished, and others can run first
 )
 
-// is reports whether op is the operation of that name. A nil op is a call of a
-// function that the model interprets.
+// is reports whether op is the operation of that name.
+// A nil op means the call has no intrinsic.
 func (op *intrinsic) is(name string) bool { return op != nil && op.name == name }
 
 // has reports whether op has the flag use.
@@ -210,7 +210,7 @@ func (op *intrinsic) String() string {
 }
 
 // intrinsics lists the library and schedtest calls that the model runs itself.
-// Analysis interprets or rejects every other call at load.
+// Analysis resolves or rejects other calls before execution.
 //
 // The first three are not library functions: the close builtin, a call of
 // a context's cancel function and a call of the function that

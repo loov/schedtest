@@ -340,12 +340,11 @@ func (x *symmetrySample[S]) resume(s S, c Choice) (S, error) {
 	return x.Resume(s, c), nil
 }
 
-// sampleSymmetry tests the symmetry that the caller of a hand-written machine
-// or a generated plan declared, after a search with it passed. It has no way to
-// rename the actors of such a state, so it walks part of the graph without any
-// reduction and compares each state with the first one that has its key. With
-// Interchangeable it also spends half of its steps on pairs of states whose
-// actors trade places.
+// sampleSymmetry checks a declared symmetry after a successful search
+// of a value machine. It cannot rename the actors in a caller's state,
+// so it walks part of the graph without reductions and compares each state
+// with the first one that has its key. With Interchangeable it also spends
+// half of its steps on pairs of states whose actors trade places.
 //
 // It returns a difference as an asymmetry. A test that a limit cuts says nothing
 // about the rest, so that is an asymmetry too. What the test keeps does not

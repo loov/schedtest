@@ -489,8 +489,8 @@ func (v *Executor) groupGo(_ behavior, _ *ssa.CallCommon, a words) (int64, outco
 // followed by an Add from a counter that never reached zero. It keeps
 // waiting. Marking the released actors here would make arriving at Wait
 // depend on the counter, which partial order does not see, and change
-// actors that a cached step does not restore. Generated plans could not
-// agree either, since CounterState has no waiters. An Add that comes
+// actors that a cached step does not restore. CounterState also keeps
+// only the counter, without the waiters. An Add that comes
 // before a Wait has looked at the counter is not a panic in Go, so the
 // check cannot simply reject an Add from zero while an actor is at Wait.
 func (v *Executor) add(addr, delta int64) {

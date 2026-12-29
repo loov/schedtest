@@ -62,7 +62,7 @@ Some regression tests catch their bug only under the race detector. Run
 `go test -race . ./internal/modeltest` after touching shared state.
 
 When fixing a bug, search for the other paths that do the same thing
-before committing. The native runner, the interpreter, generated plans
+before committing. The native runner, managed frames, fixed specializations
 and the value search often have twin call sites (Step and Enter,
 errors.Is and errors.Unwrap, Explore and verify), and a fix applied to
 only one of them leaves the bug in the other.

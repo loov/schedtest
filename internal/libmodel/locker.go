@@ -4,8 +4,8 @@ import "sync"
 
 // The model keeps a Locker that holds a *sync.Mutex as the mutex address
 // and boxes every other Locker. These functions run when a Locker method
-// is invoked through the interface, since the sync methods have no body
-// to interpret. The direct calls inside them are intrinsics.
+// is invoked through the interface. The direct calls to sync methods
+// inside these helpers are intrinsics.
 
 func mutexLock(m *sync.Mutex)        { m.Lock() }
 func mutexUnlock(m *sync.Mutex)      { m.Unlock() }
