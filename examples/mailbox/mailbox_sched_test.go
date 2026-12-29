@@ -113,11 +113,20 @@ func TestWaiterSymmetry(t *testing.T) {
 			t.Fatal(err)
 		}
 		full := m.Search(t, schedtest.Options{})
+		// A nonzero budget forces managed frames. Compare the inferred
+		// group orbits with the independently sorted model threads.
+		model, err := (schedtest.ModelConfig{MaxInstructions: 10000}).Compile(Contended)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := model.Search(t, schedtest.Options{Symmetry: true})
+		inferred := m.Search(t, schedtest.Options{Symmetry: true, Verify: true})
 		m = m.Interchangeable(0, 2).Interchangeable(2, 2)
 		reduced := m.Search(t, schedtest.Options{Symmetry: true, Verify: true})
 		undo := m.Search(t, schedtest.Options{Symmetry: true, Compact: true, Audit: true})
-		if !full.Complete || !reduced.Complete || full.States != 115 || reduced.States != 72 || undo != reduced {
-			t.Fatal(full, reduced, undo)
+		if !full.Complete || full.States != 115 || !want.Complete || want.States != 47 ||
+			inferred != want || reduced != want || undo != want {
+			t.Fatal(full, want, inferred, reduced, undo)
 		}
 	})
 }

@@ -70,6 +70,15 @@ setup and inside helper calls. [CompileLinear and CompileLinearCase](../../histo
 also use managed frames and retain the test's sequential specification.
 Both memory modes support all three storage modes.
 
+[Fixed mutex groups](../../internal/ssac/lanes.go) can sort several
+registrations independently. Their actor arguments must be unused,
+their saved registers scalar and their operations limited to plain
+mutexes, waits, broadcasts and local computation on supported fields.
+Waiters carry their condition bits when they exchange places. Signal
+assigns choices by waiter position and still needs managed frames.
+[Verify](../../internal/ssac/testdata/fixed/lockgroups.txt) checks
+each group's swaps independently of the generated key.
+
 For lanes and groups without a fixed symmetry proof, optimized
 compilation can bind a managed machine alongside the typed search.
 Manual stepping and reduced searches use the model's access records

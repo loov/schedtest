@@ -504,8 +504,9 @@ when fine-grained scheduling is disabled.
    their original constructors and methods. Their graph tests compare
    630 and seven schedules respectively. The [mailbox](../../examples/mailbox/mailbox_sched_test.go)
    starts each delay at actor entry. All 3,972 timed schedules agree
-   with the interpreter. Declaring both groups interchangeable reduces
-   the untimed four-actor search from 115 states to 72.
+   with the interpreter. Sorting both groups with their condition wait
+   bits reduces the untimed four-actor search from 115 states to 47.
+   Managed frames, inferred symmetry and explicit declarations agree.
    The `selectcase` tests now check model schedules for handoff,
    buffering and cancellation. Its [old plan](../../internal/ssac/testdata/baseline/selectcase_plan.txt)
    loads only in historical comparisons. The [row buffer](results.md#row-buffer-scheduling)
