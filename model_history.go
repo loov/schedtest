@@ -26,12 +26,13 @@ type history struct {
 // Both replay engines record the preceding step of an actor and the
 // step that delivered its pending operation before any observed writes.
 type eventHistory struct {
-	event       *Event
-	last, woken map[int]int
+	event *Event
+	last  map[int]int
+	woken map[int][]int
 }
 
 func newEventHistory() eventHistory {
-	return eventHistory{last: map[int]int{}, woken: map[int]int{}}
+	return eventHistory{last: map[int]int{}, woken: map[int][]int{}}
 }
 
 func (h *eventHistory) begin(event *Event) {
@@ -43,7 +44,9 @@ func (h *eventHistory) begin(event *Event) {
 	if id := event.Choice.Actor; id >= 0 {
 		h.after(h.last[id])
 		h.last[id] = event.Step
-		h.after(h.woken[id])
+		for _, wake := range h.woken[id] {
+			h.after(wake)
+		}
 		delete(h.woken, id)
 	}
 }
@@ -198,7 +201,7 @@ func (h *history) wake(id int) {
 // resume links the step that parked the actor to the one that woke it.
 func (h *eventHistory) resume(id, parked int) {
 	h.after(parked)
-	h.woken[id] = h.event.Step
+	h.woken[id] = append(h.woken[id], h.event.Step)
 	h.event.Sync = append(h.event.Sync, fmt.Sprintf("wake actor %d", id))
 }
 
