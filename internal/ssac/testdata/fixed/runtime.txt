@@ -1,6 +1,27 @@
 package schedtest
 
-import "reflect"
+import (
+	"reflect"
+	"unsafe"
+)
+
+// StudyWorkspace reports idle backing capacity for one search layout.
+// This is separate from allocated bytes per search and live model data.
+func StudyWorkspace[S comparable](m Machine[S], compact bool) int {
+	c := m.execution.scratch()
+	if c == nil {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if compact {
+		return cap(c.compact.slots)*int(unsafe.Sizeof(int(0))) + cap(c.compact.rows)*4
+	}
+	if c.copies == nil {
+		return 0
+	}
+	return cap(c.copies.slots)*4 + cap(c.copies.keys)*int(unsafe.Sizeof(m.Initial))
+}
 
 // Share the model's panic identity and group replay labels with test
 // overlays without adding an API to the production runtime.

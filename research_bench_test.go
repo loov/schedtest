@@ -357,6 +357,9 @@ func BenchmarkStudy%[2]s(b *testing.B){
  if err!=nil||got!=first{b.Fatal(got,err)}
  }
  b.ReportMetric(float64(first.Steps),"steps/op")
+ if n:=st.StudyWorkspace(m,opts.Compact);n>0{
+ b.ReportMetric(float64(n),"B/workspace")
+ }
  }
  run:=func(b *testing.B){
  if %[4]t{
