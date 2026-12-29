@@ -182,9 +182,10 @@ Each command accepts only its own flags. Run `schedtest explore -h` to
 list them. Arguments after `--` go to `go test`, for example
 `schedtest explore ./... -- -timeout=1h`. Build flags there, such as
 `-tags`, `-race` and `-modfile`, also select the files that the compiled
-child and the [interpreted runner](model.md) read. The file for `-overlay`,
-after the `--` or in `GOFLAGS`, needs `-overlay=false` before the `--`
-and must name absolute paths.
+child and the [interpreted runner](model.md) read. Pass a Go source overlay
+after `--` or in `GOFLAGS`. The overlay file may have a relative name.
+Use absolute paths inside it. The CLI inserts native gates into the
+selected sources and keeps other replacements and deletions.
 Set the test pattern with `-run` before the `--`, where `replay` and
 `minimize` take it from the failure file, and the profile with `-cpu`. The
 runner refuses `-run` and `-cpuprofile` after the `--` when they would

@@ -444,7 +444,7 @@ func TestUnknownGOFLAGS(t *testing.T) {
 	if _, err := b.ReadFile(filepath.Join(dir, "x.go")); !errors.Is(err, context.Canceled) {
 		t.Errorf("read: %v", err)
 	}
-	if err := b.CheckOverlay(); !errors.Is(err, context.Canceled) {
+	if _, err := b.OverlayFiles(); !errors.Is(err, context.Canceled) {
 		t.Errorf("overlay: %v", err)
 	}
 }
@@ -471,7 +471,7 @@ func TestOverlayPaths(t *testing.T) {
 		}
 		b := Build{Flags: []string{"-overlay=" + path}}
 		if len(replace) > 1 {
-			if err := b.CheckOverlay(); err == nil {
+			if _, err := b.OverlayFiles(); err == nil {
 				t.Error("accepted a duplicate path")
 			}
 			continue

@@ -22,6 +22,20 @@ func NativeOverlay(build gosource.Build, pattern, dir string) (string, error) {
 			return "", err
 		}
 	}
+	if len(replace) == 0 {
+		return "", nil
+	}
+	// stageNative read through the caller's overlay. Only supersede
+	// those files whose replacement source now includes a gate.
+	files, err := build.OverlayFiles()
+	if err != nil {
+		return "", err
+	}
+	for name, path := range files {
+		if _, staged := replace[name]; !staged {
+			replace[name] = path
+		}
+	}
 	return writeOverlay(filepath.Join(dir, "native.json"), replace)
 }
 

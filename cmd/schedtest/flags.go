@@ -35,6 +35,7 @@ var goTestFlags = func() map[string]bool {
 // a possible end of the flags at a custom argument.
 type testFlag struct {
 	name, value string
+	index       int  // index of the flag before -args
 	binary      bool // passed directly to the test binary after -args
 }
 
@@ -49,9 +50,11 @@ func parseTestFlags(args []string) ([]testFlag, string) {
 }
 
 func testFlags(args []string, json bool) (flags []testFlag, stray string) {
+	size := len(args)
 	binary := false // after -args
 	custom := false // the previous argument reaching the binary may take a value
 	for len(args) > 0 {
+		index := size - len(args)
 		arg := args[0]
 		args = args[1:]
 		if arg == "--" || !binary && (arg == "-args" || arg == "--args") {
@@ -134,10 +137,29 @@ func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 			}
 		}
 		if known || strings.HasPrefix(name, "schedtest.") {
-			flags = append(flags, testFlag{short, value, binary})
+			flags = append(flags, testFlag{short, value, index, binary})
 		}
 	}
 	return flags, ""
+}
+
+// withOverlay replaces the effective build flag, leaving test arguments
+// and earlier overrides alone. A later -overlay= would clear the gates.
+func withOverlay(args []string, path string) []string {
+	flags, _ := parseTestFlags(args)
+	for _, f := range slices.Backward(flags) {
+		if f.binary || f.name != "overlay" {
+			continue
+		}
+		args = slices.Clone(args)
+		if strings.Contains(args[f.index], "=") {
+			args[f.index] = "-overlay=" + path
+		} else if f.index+1 < len(args) {
+			args[f.index+1] = path
+		}
+		return args
+	}
+	return append([]string{"-overlay=" + path}, args...)
 }
 
 // isFlag reports whether go test reads arg as a flag.
@@ -155,7 +177,6 @@ type refusal struct {
 }
 
 var refusals = []refusal{
-	{"overlay", func(_ string, c config, _ string) bool { return c.overlay }, "would replace the native overlay; add -overlay=false before --"},
 	{"run", func(_ string, c config, _ string) bool { return c.filter != "" }, "would replace the pattern of this command"},
 	{"bench", func(mode string, _ config, _ string) bool { return replays(mode) }, "would replace the benchmark pattern of this command"},
 	{"skip", func(mode string, _ config, value string) bool { return replays(mode) && value != "" }, "could skip the test of the failure file"},

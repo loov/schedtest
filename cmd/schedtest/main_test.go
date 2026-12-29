@@ -155,7 +155,7 @@ func TestUsage(t *testing.T) {
 		{[]string{"explore", ".", "--", "-args", "-myflag", "-test.list=."}, 2},
 		{[]string{"replay", "saved.json", "--", "-schedtest.replay=1"}, 2},
 		{[]string{"replay", "saved.json", "--", "-args", "-schedtest.replay", "1"}, 2},
-		{[]string{"explore", ".", "--", "-overlay=x.json"}, 2},
+		{[]string{"explore", ".", "--", "-overlay=x.json"}, 1},
 		{[]string{"explore", "-run=A", ".", "--", "-run=B"}, 2},
 		{[]string{"explore", "-run=A", ".", "--", "-test.run", "B"}, 2},
 		{[]string{"replay", "saved.json", "--", "-run=B"}, 2},
@@ -207,7 +207,7 @@ func TestGoFlagsRefused(t *testing.T) {
 		{"-list=.", []string{"explore"}, true},
 		{"-c", []string{"explore"}, true},
 		{"-n", []string{"profile"}, true},
-		{"-overlay=x.json", []string{"explore"}, true},
+		{"-overlay=x.json", []string{"explore"}, false},
 		{"-skip=TestSub", []string{"explore"}, false},
 		{"-skip=TestSub", []string{"replay", "saved.json", "--", "-skip="}, false},
 		{"-skip=TestSub -skip=", []string{"replay", "saved.json"}, false},
@@ -770,7 +770,7 @@ func checkVersion(t *testing.T){
 		{"-modfile=ci.mod", "-overlay=overlay.json"},
 		{"-modfile", "ci.mod", "--overlay", "overlay.json"},
 	} {
-		if err := run(append([]string{"explore", "-overlay=false", "./sub", "--"}, flags...)); err != nil {
+		if err := run(append([]string{"explore", "./sub", "--"}, flags...)); err != nil {
 			t.Errorf("%q: %v", flags, err)
 		}
 	}
@@ -778,18 +778,18 @@ func checkVersion(t *testing.T){
 	if err := run([]string{"explore", "-overlay=false", "./sub"}); err != nil {
 		t.Errorf("relative GOFLAGS: %v", err)
 	}
-	// The interpreter reads the same files when go test runs on its own.
+	// The compiled child reads the same files when go test runs on its own.
 	t.Setenv("GOFLAGS", "-mod=mod -overlay="+filepath.Join(dir, "overlay.json"))
 	if out, err := exec.Command("go", "test", "./sub").CombinedOutput(); err != nil {
 		t.Errorf("go test: %v\n%s", err, out)
 	}
-	// The generated overlay would replace one from GOFLAGS.
+	// Both modes preserve a source overlay in GOFLAGS.
 	t.Setenv("GOFLAGS", "-mod=mod -overlay=overlay.json")
 	if err := run([]string{"explore", "-overlay=false", "./sub"}); err != nil {
 		t.Errorf("GOFLAGS: %v", err)
 	}
-	if err := run([]string{"explore", "./sub"}); exitCode(err) != 2 {
-		t.Errorf("GOFLAGS with the generated overlay: got %v", err)
+	if err := run([]string{"explore", "./sub"}); err != nil {
+		t.Errorf("GOFLAGS with native gates: %v", err)
 	}
 	// Quotes let the path have a space.
 	if err := os.Mkdir("my dir", 0700); err != nil {
@@ -802,8 +802,8 @@ func checkVersion(t *testing.T){
 	if err := run([]string{"explore", "-overlay=false", "./sub"}); err != nil {
 		t.Errorf("quoted GOFLAGS: %v", err)
 	}
-	if err := run([]string{"explore", "./sub"}); exitCode(err) != 2 {
-		t.Errorf("quoted GOFLAGS with the generated overlay: got %v", err)
+	if err := run([]string{"explore", "./sub"}); err != nil {
+		t.Errorf("quoted GOFLAGS with native gates: %v", err)
 	}
 }
 
@@ -958,5 +958,49 @@ func TestExternal(t *testing.T){
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-run", "^Test(Model|External)$", ".")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("plain test: %v\n%s", err, out)
+	}
+
+	// Rewrite a replacement, keep a second replacement and respect a
+	// deletion. Losing any one of the three breaks the package.
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename("mixed_test.go", "source"); err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range map[string]string{
+		"mixed_test.go": "package mixed\nvar _ = missingTestSource\n",
+		"mixed.go":      "package mixed\nvar _ = missingSource\n",
+		"replacement":   "package mixed\nconst Exported = 1\n",
+		"omit.go":       "package mixed\nvar _ = shouldBeDeleted\n",
+	} {
+		if err := os.WriteFile(name, []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := json.Marshal(map[string]any{"Replace": map[string]string{
+		filepath.Join(dir, "mixed_test.go"): filepath.Join(dir, "source"),
+		filepath.Join(dir, "mixed.go"):      filepath.Join(dir, "replacement"),
+		filepath.Join(dir, "omit.go"):       "",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("source.json", data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		env   string
+		flags []string
+	}{
+		{"-mod=mod -overlay=source.json", nil},
+		{"-mod=mod", []string{"-overlay=source.json", "-tags=schedtest_compiledonly"}},
+		{"-mod=mod -overlay=ignored.json", []string{"--overlay", "source.json"}},
+	} {
+		t.Setenv("GOFLAGS", tc.env)
+		if err := run(append([]string{"explore", ".", "--"}, tc.flags...)); err != nil {
+			t.Errorf("%s %q: %v", tc.env, tc.flags, err)
+		}
 	}
 }

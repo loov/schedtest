@@ -72,7 +72,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if err := checkGoOutputs(build, mode, target, c, env); err != nil {
 		return err
 	}
-	if err := build.CheckOverlay(); err != nil {
+	if _, err := build.OverlayFiles(); err != nil {
 		return err
 	}
 	// A recovery record printed when collect could not list the
@@ -116,7 +116,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		argv = append(argv, "-cpuprofile", profile, "-o", binary)
 	}
 	if native != "" {
-		argv = append(argv, "-overlay="+native)
+		c.goTest = withOverlay(c.goTest, native)
 	}
 	// A flag that go test does not know ends the list of packages, and an
 	// argument for the tests ends the flags.

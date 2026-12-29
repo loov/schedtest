@@ -160,14 +160,14 @@ func (b Build) overlay(env []string) (map[string]string, error) {
 	return replacements(abs)
 }
 
-// CheckOverlay verifies the replacement paths before starting go test.
-func (b Build) CheckOverlay() error {
+// OverlayFiles returns the active replacements for this build. The map
+// is shared and callers must not change it. An empty path deletes a file.
+func (b Build) OverlayFiles() (map[string]string, error) {
 	env, err := b.GOFLAGS()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = b.overlay(env)
-	return err
+	return b.overlay(env)
 }
 
 // ReadFile reads a source file as the go command sees it, through the

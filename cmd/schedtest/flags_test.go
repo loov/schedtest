@@ -134,3 +134,16 @@ func TestFuzzWorker(t *testing.T) {
 		}
 	}
 }
+
+func TestWithOverlay(t *testing.T) {
+	for _, tc := range []struct{ args, want []string }{
+		{[]string{"-overlay=first", "--overlay="}, []string{"-overlay=first", "-overlay=gates"}},
+		{[]string{"-overlay", "a=b", "-args", "-overlay=user"}, []string{"-overlay", "gates", "-args", "-overlay=user"}},
+		{[]string{"-run", "-overlay=user", "--", "-overlay=other"}, []string{"-overlay=gates", "-run", "-overlay=user", "--", "-overlay=other"}},
+		{[]string{"-test.overlay=private"}, []string{"-overlay=gates", "-test.overlay=private"}},
+	} {
+		if got := withOverlay(tc.args, "gates"); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: got %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}
