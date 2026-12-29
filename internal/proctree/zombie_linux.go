@@ -16,7 +16,12 @@ import (
 func zombies(group int) bool {
 	// A process can start another one and die while this reads the list,
 	// which then lacks the new one. A second list has it.
-	return onlyZombies(group) && onlyZombies(group)
+	for range 2 {
+		if !onlyZombies(group) {
+			return false
+		}
+	}
+	return true
 }
 
 func onlyZombies(group int) bool {
