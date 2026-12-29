@@ -527,3 +527,34 @@ func TestHTMLUntrackedCauses(t *testing.T) {
 		t.Error("lost the recorded dependency chain")
 	}
 }
+
+func TestHTMLByteLabels(t *testing.T) {
+	labels := []string{"\xff", "\xfe", "�", `"\xff"`}
+	f := Failure{Cause: Violation("bytes"), Graph: &StateGraph{states: 2}}
+	for i, label := range labels {
+		c := Choice{Label: label}
+		f.Events = append(f.Events, Event{Step: i + 1, Choice: c})
+		f.Graph.edges = append(f.Graph.edges, stateEdge{from: 0, to: 1, choice: c})
+	}
+	page, events := htmlEvents(t, &f)
+	if !utf8.ValidString(page) {
+		t.Error("invalid UTF-8 in report")
+	}
+	_, src, _ := strings.Cut(page, "const branches=")
+	var branches []struct{ Label string }
+	if err := json.NewDecoder(strings.NewReader(src)).Decode(&branches); err != nil {
+		t.Fatal(err)
+	}
+	if len(branches) != len(labels) {
+		t.Fatal(branches)
+	}
+	for i, label := range labels {
+		want := Choice{Label: strconv.Quote(label)}
+		if events[i].Choice != want || branches[i].Label != want.String() {
+			t.Errorf("%q: choice %q branch %q", label, events[i].Choice, branches[i].Label)
+		}
+		if f.Events[i].Choice.Label != label || f.Graph.edges[i].choice.Label != label {
+			t.Fatal("modified original label")
+		}
+	}
+}

@@ -289,22 +289,43 @@ func (f *Failure) ReplayOptions() (string, error) {
 	return opts + "}", nil
 }
 
-// quoteChanges preserves invalid UTF-8 bytes that JSON would replace
+// reportData preserves invalid UTF-8 bytes that JSON would replace
 // with the same rune. Quote all names or all values together so that
 // literal escapes stay distinct across steps.
-func quoteChanges(events []Event) []Event {
-	var fields, values bool
+func (f *Failure) reportData() ([]Event, *StateGraph) {
+	events, graph := f.events(), f.Graph
+	var fields, values, labels bool
+	if graph != nil {
+		for _, edge := range graph.edges {
+			labels = labels || !utf8.ValidString(edge.choice.Label)
+		}
+	}
 	for _, event := range events {
+		labels = labels || !utf8.ValidString(event.Choice.Label)
 		for _, d := range event.Changes {
 			fields = fields || !utf8.ValidString(d.Field)
 			values = values || !utf8.ValidString(d.Before) || !utf8.ValidString(d.After)
 		}
 	}
-	if !fields && !values {
-		return events
+	if !fields && !values && !labels {
+		return events, graph
+	}
+	if labels && graph != nil {
+		g := *graph
+		g.edges = slices.Clone(g.edges)
+		for i := range g.edges {
+			g.edges[i].choice.Label = strconv.Quote(g.edges[i].choice.Label)
+		}
+		graph = &g
 	}
 	out := slices.Clone(events)
 	for i, event := range events {
+		if labels {
+			out[i].Choice.Label = strconv.Quote(event.Choice.Label)
+		}
+		if !fields && !values {
+			continue
+		}
 		out[i].Changes = slices.Clone(event.Changes)
 		for k, d := range event.Changes {
 			if fields {
@@ -316,13 +337,13 @@ func quoteChanges(events []Event) []Event {
 			}
 		}
 	}
-	return out
+	return out, graph
 }
 
 // WriteHTML writes a self-contained report. It includes state values that
 // may contain private test data.
 func (f *Failure) WriteHTML(w io.Writer) error {
-	events := quoteChanges(f.events())
+	events, stateGraph := f.reportData()
 	last := map[string]Event{}
 	tracked := false
 	for _, e := range events {
@@ -335,7 +356,7 @@ func (f *Failure) WriteHTML(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	graph, err := diagramURL(f.Graph.WriteSVG)
+	graph, err := diagramURL(stateGraph.WriteSVG)
 	if err != nil {
 		return err
 	}
@@ -347,8 +368,8 @@ func (f *Failure) WriteHTML(w io.Writer) error {
 		Failing      bool
 	}
 	var branches []branch
-	if f.Graph != nil {
-		for _, e := range f.Graph.edges {
+	if stateGraph != nil {
+		for _, e := range stateGraph.edges {
 			branches = append(branches, branch{e.from, e.to, e.choice.String(), Schedule([]Choice{e.choice}), e.failing})
 		}
 	}
