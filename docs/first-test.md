@@ -12,7 +12,7 @@ With Go 1.26 or later, follow the [installation instructions](../README.md)
 and save this file as `counter_test.go` in a new `counter` package.
 Or run `go test -v ./examples/basic` in the repository to try
 [the same check](../examples/basic/counter_test.go).
-[`Run`](compiled-overlay/boundary.md) builds a compiled test binary
+[`Run`](compiled.md) builds a compiled test binary
 and runs the callback there. Put setup and checks in the callback.
 
 ```go

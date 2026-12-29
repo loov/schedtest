@@ -20,9 +20,9 @@ If a test surprises you, look up the symptom in [troubleshooting](troubleshootin
 | I want to… | Read |
 | --- | --- |
 | Test existing methods and see where actors can switch | [Compiled model](model.md#what-runs) |
-| Reuse a machine or compile an entire test package | [Compiled tests](compiled-overlay/boundary.md) and [CompiledTestMain](schedgen.md#compile-a-test-package) |
-| Measure repeated searches | [RunBenchmark](compiled-overlay/boundary.md#running-benchmarks) |
-| Change modeled source or initialization | [RunWithVariants](compiled-overlay/boundary.md#declaring-source-variants) |
+| Reuse a machine or compile an entire test package | [Compiled tests](compiled.md) and [CompiledTestMain](compiled.md#compile-a-test-package) |
+| Measure repeated searches | [RunBenchmark](compiled.md#running-benchmarks) |
+| Change modeled source or initialization | [RunWithVariants](compiled.md#declaring-source-variants) |
 | Try a table of inputs | [CheckCase](first-test.md#vary-the-input) |
 | Check whether a Go operation is supported | [Supported Go subset](model.md#scope) |
 | Use real goroutines and place the steps myself | [Native runner](goroutines.md) |
@@ -32,7 +32,7 @@ If a test surprises you, look up the symptom in [troubleshooting](troubleshootin
 | Limit a search or continue it later | [Search options](search.md#limit-the-work) |
 | Check that something eventually happens | [Progress checks](search.md#check-progress) |
 | Explore a large number of schedules | [Search strategies](search.md#speed-up-a-value-search) and [model tuning](performance.md) |
-| Migrate generated files and direct model calls | [Migration guide](schedgen.md) |
+| Migrate generated files and direct model calls | [Migration guide](migration.md) |
 
 ## Internals and contributing
 
@@ -44,8 +44,5 @@ If a test surprises you, look up the symptom in [troubleshooting](troubleshootin
   show when it is safe to skip an ordering.
 - [The compiler](../internal/ssac/) emits resumable Go for the
   [test overlay](../boundary_build.go).
-- [Retirement measurements](compiled-overlay/retirement.md) summarize
-  the change to compiled SSA. The [research archive](compiled-overlay.md)
-  records the experiments with earlier implementations.
 - [Checks for changes](architecture.md#checks-for-changes) list the tests,
   fuzz targets and benchmarks for comparing runners.

@@ -148,7 +148,7 @@ the same steps checks only the machine's assertions.
 | `m.ReplayNative(t, failure)` | Reruns a failure from the compiled model as real Go to see whether it reproduces |
 
 To replay a compiled scenario, keep the original `Check` call inside
-[Run](compiled-overlay/boundary.md) and pass the replay flag to that
+[Run](compiled.md) and pass the replay flag to that
 test. For an independent search over real goroutines, use
 `schedtest.Test(t, setup, opts)`. Its explicit steps can differ from
 the model's scheduling points.
@@ -206,8 +206,8 @@ command selects packages from that argument.
 
 The CLI and plain `go test` both require test sources that build
 without generated constructors. Move checks inside
-[Run](compiled-overlay/boundary.md#moving-tests-to-run) and
-[migrate saved plans](schedgen.md). No extra build tag is needed.
+[Run](compiled.md) and
+[migrate saved plans](migration.md). No extra build tag is needed.
 
 The CLI still inserts [native gates](goroutines.md#schedule-native-calls-with-an-overlay)
 for files marked `//schedtest:native`.

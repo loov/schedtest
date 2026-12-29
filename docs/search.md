@@ -2,7 +2,7 @@
 
 Start with `schedtest.Options{}`. For a first test, the most useful
 options [limit the work](#limit-the-work) or [replay one schedule](replay.md).
-Use `Check` or `CheckCase` inside [Run](compiled-overlay/boundary.md).
+Use `Check` or `CheckCase` inside [Run](compiled.md).
 For the examples below, prepare a machine once inside that callback.
 
 ```go
@@ -63,7 +63,7 @@ A nil failure means the fault survived. Check its cause against the
 expected property and record `result.Stats.Runs` and
 `Schedule(result.Failure.Reproducer())` for replay with the edit applied.
 
-Inside [a compiled test](compiled-overlay/boundary.md), call
+Inside [a compiled test](compiled.md), call
 `change.Config()` before the build. Check the error and pass the
 returned configuration in the slice given to
 `schedtest.RunWithVariants`. Call `change.Run(search)` inside the
@@ -76,7 +76,7 @@ accepts replacement contents for existing source files. Relative overlay
 keys start in the scenario package. Only the model sees the replacement
 source. Native replay is unavailable for these
 runs. The compiler can follow a named setup when it moves within
-a file. See [source binding](compiled-overlay/boundary.md#declaring-source-variants)
+a file. See [source binding](compiled.md#declaring-source-variants)
 for the restrictions on literals and edited declarations.
 
 ## Limit the work
@@ -334,7 +334,7 @@ go test ./examples/race -run '^$' -bench . -benchmem
 ```
 
 The race and indexed examples use
-[`RunBenchmark`](compiled-overlay/boundary.md#running-benchmarks).
+[`RunBenchmark`](compiled.md#running-benchmarks).
 The child measures each search after setup. The histogram's `copy`,
 `rescan` and `indexed` cases use the same compiled SSA machine.
 All three check that the search visits 1,014 states.

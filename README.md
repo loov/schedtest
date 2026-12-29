@@ -61,7 +61,7 @@ func TestCounter(t *testing.T) {
 }
 ```
 
-[`Run`](docs/compiled-overlay/boundary.md) builds a test binary with
+[`Run`](docs/compiled.md) builds a test binary with
 the compiled scenarios and runs the callback there. The function
 passed to `Check` describes a **scenario**. Each caller is
 an **actor**. Here `Group` gives two actors the same job. The
@@ -179,9 +179,9 @@ inside the callback and reuse the machine. Keep setup, subtests and
 cleanup inside the callback too. The original process builds a child
 test binary, so code outside the callback can run twice.
 
-Use [RunBenchmark](docs/compiled-overlay/boundary.md#running-benchmarks)
-for benchmarks and [RunWithVariants](docs/compiled-overlay/boundary.md#declaring-source-variants)
-for source edits. The [migration guide](docs/schedgen.md) covers
+Use [RunBenchmark](docs/compiled.md#running-benchmarks)
+for benchmarks and [RunWithVariants](docs/compiled.md#declaring-source-variants)
+for source edits. The [migration guide](docs/migration.md) covers
 package-wide compilation and the removal of schedgen.
 
 | When you want to… | Try |
@@ -190,7 +190,7 @@ package-wide compilation and the removal of schedgen.
 | Vary the inputs | [CheckCase](docs/first-test.md#vary-the-input) |
 | Run code the model cannot handle | [Test with real goroutines and explicit steps](docs/goroutines.md) |
 | Check whether overlapping calls returned the right results | [A sequential model with linear.Spec](docs/linear.md) |
-| Reduce search time | [Search options](docs/search.md) and [compiled benchmarks](docs/compiled-overlay/boundary.md) |
+| Reduce search time | [Search options](docs/search.md) and [compiled benchmarks](docs/compiled.md) |
 
 See the [guide index](docs/README.md) for replay, troubleshooting and
 how compiled searches and native tests work.

@@ -250,7 +250,7 @@ choice of the other.
 
 ## Speed and memory
 
-[Run](compiled-overlay/boundary.md) builds a child test binary
+[Run](compiled.md) builds a child test binary
 when no matching cached binary exists. In the package from
 [your first test](first-test.md), use a fresh cache directory for the
 first command and reuse it for the second. `-out=` leaves no report
@@ -264,7 +264,7 @@ time schedtest explore -out= -run '^TestCounter$' .
 ```
 
 Both commands can reuse the Go build cache. For search time alone,
-use [RunBenchmark](compiled-overlay/boundary.md#running-benchmarks).
+use [RunBenchmark](compiled.md#running-benchmarks).
 Compile the machine inside the callback before `b.Loop()`. The child
 reports its measurements and the parent skips its own benchmark.
 Run the [histogram benchmark](../examples/indexed/indexed_test.go)

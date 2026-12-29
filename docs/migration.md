@@ -7,7 +7,7 @@ still supports `//schedtest:native`.
 
 ## Test existing methods
 
-Call [Run](compiled-overlay/boundary.md) once in a top-level test.
+Call [Run](compiled.md) once in a top-level test.
 Put subtests and cleanup inside the callback. Run the test with
 `go test`. For benchmarks use `RunBenchmark` and keep the timed loop
 inside the callback. A model call outside a compiled test binary
@@ -31,42 +31,11 @@ saved states. See the [histogram](../examples/indexed/indexed_test.go)
 and [counter](../examples/race/race_test.go).
 
 Declare source edits, replacements, initializers, pool factories and
-other source choices with [RunWithVariants](compiled-overlay/boundary.md#declaring-source-variants).
+other source choices with [RunWithVariants](compiled.md#declaring-source-variants).
 Select a declared config inside the callback.
 
-## Compile a test package
-
-For a package with many model tests, move compilation into `TestMain`.
-Put it in a [separate test file](../internal/modeltest/boundary_test.go)
-such as `boundary_test.go`. Use your package name in place of `counter`.
-
-<!-- doccheck: skip -->
-```go
-//go:build !schedtest_ssa
-
-package counter
-
-import (
-	"testing"
-
-	"github.com/loov/schedtest"
-)
-
-func TestMain(*testing.M) {
-	schedtest.CompiledTestMain(nil)
-}
-```
-
-The build constraint leaves this file out of the child. Keep tests,
-setups and shared helpers in other files. The child receives the
-original test filters and runs the tests together. Tests can call
-`Check` and `Compile` directly there. Existing `Run` callbacks work too.
-
-If any test changes the modeled source, replace `nil` with a
-`[]schedtest.TestVariant`. Each entry pairs a `Config` with its `Owner`,
-the named setup or the function containing its literals. Declare these
-configs in `TestMain` even if individual tests call `RunWithVariants`.
-Compile time increases with the number of setups and variants.
+For packages with many tests, [compile the package once](compiled.md#compile-a-test-package)
+and declare the configurations in `TestMain`.
 
 ## Compile individual actors
 
@@ -100,5 +69,4 @@ compiled actor code. Use native Go for an independent result.
 
 Record old generated schedules again. Some channel and row-buffer
 choices and step boundaries differ. Keep checkpoints with the original
-machine and build. See [saved schedule compatibility](replay.md#saved-schedule-compatibility)
-and the [pinned comparisons](compiled-overlay/implementation.md#pinned-comparison).
+machine and build. See [saved schedule compatibility](replay.md#saved-schedule-compatibility).

@@ -22,7 +22,7 @@ already decides when to make them.
 ## Write a script
 
 Put calls to `Spec.Check`, `Spec.Compile` and `Spec.Minimize` inside
-[schedtest.Run](compiled-overlay/boundary.md). Use `RunWithVariants`
+[schedtest.Run](compiled.md). Use `RunWithVariants`
 if `Spec.Model` changes the modeled source.
 
 ```go

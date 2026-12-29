@@ -4,7 +4,7 @@
 
 From the repository root, run any of these with Go 1.26 or later.
 Each example fits in one file. All three use
-[Run](../docs/compiled-overlay/boundary.md) to build a compiled child
+[Run](../docs/compiled.md) to build a compiled child
 automatically. The [first test guide](../docs/first-test.md) walks
 through the counter and shows how to vary the number of callers.
 
@@ -41,7 +41,7 @@ separate Go files. Both compile together with the rest of the package.
 
 Run these examples with `go test`. The first selected test or benchmark
 builds the compiled child. The package keeps its scenarios in ordinary
-Go files. See [how to use Run and RunBenchmark](../docs/compiled-overlay/boundary.md).
+Go files. See [how to use Run and RunBenchmark](../docs/compiled.md).
 
 | Example | What it shows |
 | --- | --- |

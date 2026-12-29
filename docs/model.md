@@ -9,7 +9,7 @@ needed.
 
 [Write your first test](first-test.md) walks through a counter with
 two callers. The [compiled example](../examples/basic/counter_test.go)
-runs the same scenario inside [Run](compiled-overlay/boundary.md).
+runs the same scenario inside [Run](compiled.md).
 
 ## Setup and inputs
 
@@ -35,8 +35,8 @@ Choose the boundary according to which settings you need.
 | Settings | Where to select them |
 | --- | --- |
 | `Mode`, resource limits, `ReusePools` and ordinary `SharedMemory` | Inside the `Run` callback |
-| `Overlay`, `Replace`, `Reject`, `Yield`, `Sentinels`, `FreshGlobals`, `Pools` | Declare each combination with [RunWithVariants](compiled-overlay/boundary.md#declaring-source-variants), including its `SharedMemory` setting. Select it inside the callback. |
-| Source variants for a package of model tests | Pass each config and owner to [CompiledTestMain](schedgen.md#compile-a-test-package). |
+| `Overlay`, `Replace`, `Reject`, `Yield`, `Sentinels`, `FreshGlobals`, `Pools` | Declare each combination with [RunWithVariants](compiled.md#declaring-source-variants), including its `SharedMemory` setting. Select it inside the callback. |
+| Source variants for a package of model tests | Pass each config and owner to [CompiledTestMain](compiled.md#compile-a-test-package). |
 
 Use `schedtest.Both(t, setup)` inside `Run` to run the same setup in
 `native` and `model` subtests. Their schedules have different steps.

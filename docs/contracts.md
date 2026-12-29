@@ -1,6 +1,6 @@
 # Contracts in the implementation
 
-Run the scenario through [schedtest.Run](compiled-overlay/boundary.md)
+Run the scenario through [schedtest.Run](compiled.md)
 to check contracts in the compiled model. The [native runner](goroutines.md)
 executes ordinary Go and leaves contract comments alone. See
 [limitations](#limitations) for the scope of each check.

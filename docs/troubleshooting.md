@@ -6,18 +6,18 @@ Replace `TestCounter` with your test name. After a successful compile,
 
 ## The test needs a compiled scenario
 
-Call [Run](compiled-overlay/boundary.md) once in a top-level test and
+Call [Run](compiled.md) once in a top-level test and
 move the model call, subtests and cleanup into its callback. For a
-benchmark use [RunBenchmark](compiled-overlay/boundary.md#running-benchmarks).
+benchmark use [RunBenchmark](compiled.md#running-benchmarks).
 Adding the private `schedtest_ssa` build tag yourself skips the build
 that supplies the scenarios.
 
 For an undeclared source variant, pass the config to
-[RunWithVariants](compiled-overlay/boundary.md#declaring-source-variants)
+[RunWithVariants](compiled.md#declaring-source-variants)
 and select it inside the callback. Keep the config deterministic across
-processes. In a package using [CompiledTestMain](schedgen.md#compile-a-test-package),
+processes. In a package using [CompiledTestMain](compiled.md#compile-a-test-package),
 declare the variant and its owner in `TestMain`. For old generated
-constructors, [migrate the caller](schedgen.md) and remove the saved files.
+constructors, [migrate the caller](migration.md) and remove the saved files.
 
 ## The test passes but I know there is a bug
 

@@ -2,7 +2,7 @@
 
 ## Choosing an entry point
 
-Use [Run](compiled-overlay/boundary.md) or `RunBenchmark` for a
+Use [Run](compiled.md) or `RunBenchmark` for a
 model. Put [Check](../check.go), `Compile`, `CompileCase` and
 `CompileLinear` inside the callback. Use [Test](goroutines.md) for
 real goroutines with explicit steps. Inside a compiled test, `Both`
@@ -14,9 +14,9 @@ The [builder](../boundary_build.go) loads the selected source, finds
 setups and compiles resumable Go in a temporary overlay. The child
 binds each setup at its source position. The original test controls
 the search. A package can compile all its tests at once with
-[CompiledTestMain](schedgen.md#compile-a-test-package). A source
+[CompiledTestMain](compiled.md#compile-a-test-package). A source
 variant changes the modeled code while the test itself runs as written.
-Declare edits with [RunWithVariants](compiled-overlay/boundary.md#declaring-source-variants)
+Declare edits with [RunWithVariants](compiled.md#declaring-source-variants)
 or pass them to the package's `TestMain`.
 
 | Execution | State between choices |
@@ -35,9 +35,32 @@ panic recovery. Fixed layouts can use managed frames for detailed
 replay and reduction checks.
 
 The [native search](../search.go) explores schedules over real Go
-code. Native and compiled steps can differ. The [historical
-measurements](compiled-overlay/results.md) distinguish comparisons
-of matching graphs from comparisons of terminal outcomes.
+code. Native and compiled steps can differ. Compare outcomes when
+the two runners have different scheduling points. Compare state and
+step counts only when both explore the same choices.
+
+## Binding compiled code
+
+When a selected test needs a build, the [builder](../boundary_build.go)
+runs `go test -c` with an overlay and the private `schedtest_ssa` tag.
+Tests with the same declared source variants can reuse the
+[compiled binary](compiled.md#when-does-go-test-rebuild).
+
+For managed frames, the child loads the scenario package on first use
+and binds the generated blocks for the reachable call graph. Each
+machine owns its heap, stacks and bindings. A program counter selects
+a block and entry offset, so a return or a wakeup can resume partway
+through a block. Each instruction checks its own budget and shared
+accesses. The [frame tests](../internal/ssac/testdata/boundary/frames_test.go)
+cover recursive calls, parked closures and shared slices.
+
+For a fixed layout, [manual stepping](../boundary_child.go) and
+edited callbacks use stable state IDs. The [ID table](../boundary_ids.go)
+belongs to the machine. A normal typed search uses a separate
+[visited set](../visited.go), so it can release that memory after a
+search. The ID table can grow as manual steps discover new states.
+Declare interchangeable groups before editing the machine so both
+views start with the same offers and entry checks.
 
 ## Managed reductions
 
@@ -304,5 +327,4 @@ Run `go test ./internal/modeltest -fuzz=FuzzRunnerAgreement -fuzztime=1m` to
 compare native Go and compiled SSA on small programs. Each input
 checks all 20 observable interleavings in optimized, full-copy and
 comparison modes, plus a lost update and a blocked receive. Go
-minimizes failing inputs. Run the [pinned comparison](compiled-overlay/implementation.md#pinned-comparison)
-for the old generated plans and interpreted registers.
+minimizes failing inputs.
