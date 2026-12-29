@@ -34,10 +34,13 @@ func (m Model[S]) Decode(code string) ([]Step, error) {
 	var out Steps[S]
 	for len(buf) > 0 {
 		i, n := binary.Uvarint(buf)
+		if n <= 0 {
+			return nil, fmt.Errorf("protocol: invalid offer at step %d", len(path))
+		}
 		out.edges = out.edges[:0]
 		out.required = false
 		m.Next(s, &out)
-		if n <= 0 || i >= uint64(len(out.edges)) {
+		if i >= uint64(len(out.edges)) {
 			return nil, fmt.Errorf("protocol: invalid offer at step %d", len(path))
 		}
 		e := out.edges[i]

@@ -203,10 +203,15 @@ func TestMissingNext(t *testing.T) {
 }
 
 func TestDecodeOverflow(t *testing.T) {
-	m := Model[int]{Next: func(s int, n *Steps[int]) { n.Add("x", s+1, true) }}
-	code := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0xff}, 11))
-	if _, err := m.Decode(code); err == nil {
-		t.Fatal("accepted an overflowing varint")
+	for _, tail := range [][]byte{{0x80}, bytes.Repeat([]byte{0xff}, 11)} {
+		for _, n := range []int{0, 2} {
+			calls := 0
+			m := Model[int]{Next: func(s int, n *Steps[int]) { calls++; n.Add("x", s+1, true) }}
+			code := base64.RawURLEncoding.EncodeToString(append(make([]byte, n), tail...))
+			if _, err := m.Decode(code); err == nil || calls != n {
+				t.Errorf("%q: %v, got %d calls, want %d", code, err, calls, n)
+			}
+		}
 	}
 }
 
