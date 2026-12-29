@@ -126,13 +126,13 @@ func TestVariantConcurrentEmission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := v.emitFixed(fn, &a)
+		want, err := v.emitFixed(fn, a)
 		if err != nil {
 			t.Fatal(err)
 		}
 		emitters = append(emitters, func() {
 			for range 4 {
-				got, err := v.emitFixed(fn, &a)
+				got, err := v.emitFixed(fn, a)
 				if err != nil || !bytes.Equal(got, want) {
 					t.Errorf("replacement %s changed during emission: %v", name, err)
 					return
@@ -142,6 +142,7 @@ func TestVariantConcurrentEmission(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for _, emit := range emitters {
+		wg.Go(emit)
 		wg.Go(emit)
 	}
 	wg.Wait()

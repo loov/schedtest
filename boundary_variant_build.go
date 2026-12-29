@@ -11,6 +11,7 @@ import (
 	"reflect"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -298,16 +299,16 @@ func (v *variantBuild) reusesDefault(a *analysis) bool {
 	return false
 }
 
-func (v *variantBuild) emitFixed(fn *ssa.Function, a *analysis) ([]byte, error) {
+func (v *variantBuild) emitFixed(fn *ssa.Function, a analysis) (ssac.Source, error) {
 	if len(v.config.Replace) > 0 {
-		if err := checkVariantCalls(fn, a, v.config.Replace); err != nil {
+		if err := checkVariantCalls(fn, &a, v.config.Replace); err != nil {
 			return nil, err
 		}
 	}
 	// Replay sites embed source text at emission time. Share the
 	// selected lines across all the setups in this variant.
 	a.overlay = v.lines
-	return emitFixedTemplate(fn, a, nil)
+	return emitFixedTemplate(fn, &a, nil)
 }
 
 // Analysis has already checked each replacement's identity and signature.

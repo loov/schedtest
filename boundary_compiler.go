@@ -151,7 +151,7 @@ func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 		return out, err
 	}
 	if v != nil {
-		out.fixed, err = v.emitFixed(fn, &a)
+		out.fixed, err = v.emitFixed(fn, a)
 	} else {
 		out.fixed, err = emitFixedTemplate(fn, &a, r.frame)
 	}
