@@ -43,7 +43,7 @@ func (f Fault) Error() string { return string(f) }
 // reached unsupported Go behavior, exceeded one of its
 // limits, or hit an internal error. It says nothing about the code under
 // test, so it is never minimized or matched as a reproducible failure.
-// Its text starts with "model:".
+// Limitations from the model start with "model:".
 type Limitation string
 
 // Error returns the limitation with its location.
