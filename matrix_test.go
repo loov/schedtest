@@ -42,6 +42,14 @@ func TestPairwise(t *testing.T) {
 }
 
 func TestProduct(t *testing.T) {
+	// Detect an empty product before traversing its trillion prefixes.
+	axes := make([][]int, 41)
+	for i := range 40 {
+		axes[i] = []int{1, 2}
+	}
+	for range Product(axes...) {
+		t.Fatal("late empty axis")
+	}
 	got := slices.Collect(Product([]int{1, 2}, []int{3, 4}))
 	want := [][]int{{1, 3}, {1, 4}, {2, 3}, {2, 4}}
 	if !slices.EqualFunc(got, want, slices.Equal[[]int]) {

@@ -15,6 +15,11 @@ import (
 // empty combination, and an empty axis yields none.
 func Product[T any](axes ...[]T) iter.Seq[[]T] {
 	return func(yield func([]T) bool) {
+		for _, axis := range axes {
+			if len(axis) == 0 {
+				return
+			}
+		}
 		row := make([]T, len(axes))
 		var visit func(int) bool
 		visit = func(i int) bool {
