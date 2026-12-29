@@ -93,9 +93,14 @@ func (w *jsonReach) visit(v jsonValue) {
 	w.seen[v] = true
 	switch u := v.typ.Underlying().(type) {
 	case *types.Interface:
-		// A pointer has the methods of the value too.
+		// An interface can hold *T and, if T implements it, a copy of T.
+		// Marshal cannot take the address of that copy. A method of *T
+		// that hides fields of the pointee may leave the copy's visible.
 		for _, held := range w.holds(u) {
 			w.visit(jsonValue{typ: held, pointed: true, key: v.key})
+			if w.write && implements(types.NewMethodSet(held), u) {
+				w.visit(jsonValue{typ: held, key: v.key})
+			}
 		}
 		return
 	case *types.Pointer:
