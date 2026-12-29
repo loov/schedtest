@@ -863,6 +863,47 @@ and runner. The first two readings have automatic GC disabled. The
 last two follow forced collections, first with the machine and options
 kept alive, then after their last use.
 
+### Managed searches with shared bindings
+
+The [400 samples](managed-bindings.csv) use the [four managed
+benchmarks](#managed-calls-and-branches) with one warmup, 20 alternating
+pairs, 100 ms per benchmark and eight Go processors on CPUs 0–7.
+The first series ran the default and guarded builds at `92cea65c`
+(`bound`, `boundguard`), then the guarded build at `636170f3` (`guard`)
+on odd rounds and reversed that order on even rounds. The confirmation
+series repeated the comparison at `92cea65c` alone. Times in µs use
+the first series. Ratios give the paired median and upper 95% bound
+against the default in each series.
+
+| Workload | Default | Guarded | Guarded / default | Confirmation |
+| --- | ---: | ---: | ---: | ---: |
+| Transfer | 17.51 | 17.90 | 1.021 / 1.026 | 1.022 / 1.024 |
+| SparseHeapWarm | 6.778 | 6.630 | 0.978 / 0.988 | 0.981 / 0.983 |
+| SparseHeap | 38.05 | 33.51 | 0.881 / 0.894 | 0.869 / 0.879 |
+| CompileSentinel | 18.41 | 16.91 | 0.916 / 0.923 | 0.933 / 0.939 |
+
+Both fresh workloads and warm SparseHeap met both timing targets
+twice. Warm Transfer missed the median target by about 2%. Both
+warm searches kept the same graph, retained bytes, 19 allocations
+and 3,572 bytes per search.
+
+Compared with the guarded build that shared only layouts, binding
+once cut fresh SparseHeap time by 13.08% and CompileSentinel time
+by 10.67% (both p < 0.001). SparseHeap fell from 277 allocations
+and 81,867 bytes to 257 and 70,562. CompileSentinel fell from 158
+allocations and 45,905 bytes to 147 and 40,001. Transfer showed
+no clear change (p = 0.262). SparseHeapWarm took 1.05% longer
+(p < 0.001) while remaining faster than the default. These timings
+exclude the initial load and [retained package data](#memory-retained-by-function-layouts-and-frame-bindings).
+
+The guarded package with 1,420 setup registrations passed all 671
+ordinary selections and 185 targeted checks. The separate managed
+build ran all 28 checks. The [pinned corpus](#coverage-and-integration)
+kept the same outcomes. The race and crosscheck run covered 815
+root and 781 modeltest selections, including 11 and 31 skips.
+One group timed out after finishing TestLaneFull. Splitting the
+remaining 102 modeltest names into three groups completed the run.
+
 ### Matched channel searches
 
 The [graph tests](../../research_channel_test.go) check all 39
