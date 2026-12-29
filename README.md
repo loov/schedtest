@@ -5,8 +5,8 @@ which goroutines can run. When a check fails or the goroutines deadlock,
 it prints the sequence of steps that led there. You can replay that
 sequence with `go test`.
 
-Use Go 1.26 or later. The examples below use the compiled backend on
-this research branch. To try the checkout in another module, run
+Use Go 1.26 or later. In your Go module, run
+`go get github.com/loov/schedtest@main`. To use a local checkout, first run
 `go mod edit -replace=github.com/loov/schedtest=/path/to/schedtest`
 with the actual checkout path, then `go get github.com/loov/schedtest`.
 
@@ -174,10 +174,15 @@ Ordinary loads and stores between them run together. Also run
 ## Where to start
 
 Start with `schedtest.Check` and `schedtest.Options{}` inside
-`schedtest.Run`. Use `RunBenchmark` for benchmarks. Both compile the package
-automatically. Direct model calls in an uncompiled host return a
-boundary error. See the [migration guide](docs/schedgen.md) for
-package builds and source edits.
+`schedtest.Run`. For repeated searches, call `schedtest.Compile` once
+inside the callback and reuse the machine. Keep setup, subtests and
+cleanup inside the callback too. The original process builds a child
+test binary, so code outside the callback can run twice.
+
+Use [RunBenchmark](docs/compiled-overlay/boundary.md#running-benchmarks)
+for benchmarks and [RunWithVariants](docs/compiled-overlay/boundary.md#declaring-source-variants)
+for source edits. The [migration guide](docs/schedgen.md) covers
+package-wide compilation and the removal of schedgen.
 
 | When you want to… | Try |
 | --- | --- |

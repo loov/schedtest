@@ -7,10 +7,19 @@ still supports `//schedtest:native`.
 
 ## Test existing methods
 
-Use [Run](compiled-overlay/boundary.md) once in a top-level test.
-Run the test with `go test`. For benchmarks use `RunBenchmark` and keep
-the timed loop inside the callback. A direct model call in an ordinary
-executable or an uncompiled test cannot discover its compiled graph.
+Call [Run](compiled-overlay/boundary.md) once in a top-level test.
+Put subtests and cleanup inside the callback. Run the test with
+`go test`. For benchmarks use `RunBenchmark` and keep the timed loop
+inside the callback. A model call outside a compiled test binary
+reports a missing boundary.
+
+| Earlier code | Current API |
+| --- | --- |
+| `RunTest`, `RunTestWithVariants` | `Run`, `RunWithVariants` |
+| Native `Search` callback | `func(r *schedtest.Scheduler)` |
+| A scenario's embedded native scheduler | `s.Scheduler` |
+| `Both` filters ending in `/interpreted` | Select `/model` for compiled SSA and `/native` for real goroutines |
+| CLI `-compiled` | Remove the flag. Model tests compile under ordinary `go test`. |
 
 ## Compile a scenario
 
@@ -23,21 +32,41 @@ and [counter](../examples/race/race_test.go).
 
 Declare source edits, replacements, initializers, pool factories and
 other source choices with [RunWithVariants](compiled-overlay/boundary.md#declaring-source-variants).
-Select a declared config inside the callback. For a package of model
-tests, use a [separate test file](../internal/modeltest/boundary_test.go)
-with the build constraint `//go:build !schedtest_ssa` and import
-`testing` and `github.com/loov/schedtest`. Pass `[]schedtest.TestVariant`
-for tests that use variants.
+Select a declared config inside the callback.
 
+## Compile a test package
+
+For a package with many model tests, move compilation into `TestMain`.
+Put it in a [separate test file](../internal/modeltest/boundary_test.go)
+such as `boundary_test.go`. Use your package name in place of `counter`.
+
+<!-- doccheck: skip -->
 ```go
+//go:build !schedtest_ssa
+
+package counter
+
+import (
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
 func TestMain(*testing.M) {
-    schedtest.CompiledTestMain(nil)
+	schedtest.CompiledTestMain(nil)
 }
 ```
 
-The child omits this file. It runs the original tests and receives
-the host's test filters. The first build includes all selected setups
-and can be expensive in packages with many variants.
+The build constraint leaves this file out of the child. Keep tests,
+setups and shared helpers in other files. The child receives the
+original test filters and runs the tests together. Tests can call
+`Check` and `Compile` directly there. Existing `Run` callbacks work too.
+
+If any test changes the modeled source, replace `nil` with a
+`[]schedtest.TestVariant`. Each entry pairs a `Config` with its `Owner`,
+the named setup or the function containing its literals. Declare these
+configs in `TestMain` even if individual tests call `RunWithVariants`.
+Compile time increases with the number of setups and variants.
 
 ## Compile individual actors
 

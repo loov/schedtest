@@ -8,7 +8,7 @@ each make one call. After both return, the count should be two.
 
 ## Run a passing test
 
-With Go 1.26 or later, follow the [checkout instructions](../README.md)
+With Go 1.26 or later, follow the [installation instructions](../README.md)
 and save this file as `counter_test.go` in a new `counter` package.
 Or run `go test -v ./examples/basic` in the repository to try
 [the same check](../examples/basic/counter_test.go).
@@ -115,7 +115,7 @@ operations can [pause an actor](model.md#what-runs).
 
 ## Vary the input
 
-To try two and three callers, replace `TestCounter` below. `CheckCase`
+To try two and three callers, replace `TestCounter` with this version. `CheckCase`
 copies the input into setup. The outer loop belongs to the Go test,
 so the scenario receives the caller count as an argument.
 

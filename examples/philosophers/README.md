@@ -29,7 +29,7 @@ is waiting for a fork held by the next person.
 0 waits for 1 → 2 → 3 → 4 → 0
 ```
 
-`TestDeadlock` calls `Explore` to inspect the failure. It checks all
+`TestDeadlock` calls `m.Explore` on a compiled machine to inspect the failure. It checks all
 five entries in `Failure.WaitFor`, including the link from 4 back to 0.
 The other two tests run the same meal with one rule changed.
 

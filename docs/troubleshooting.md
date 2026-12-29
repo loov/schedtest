@@ -1,8 +1,23 @@
 # Troubleshooting
 
 Run just the test you are working on with `go test -v -count=1 -run '^TestCounter$'`.
-Replace `TestCounter` with your test name. The first log line from
-`Check` tells you which runner it picked.
+Replace `TestCounter` with your test name. After a successful compile,
+`Check` logs `schedtest: compiled scenarios`.
+
+## The test needs a compiled scenario
+
+Call [Run](compiled-overlay/boundary.md) once in a top-level test and
+move the model call, subtests and cleanup into its callback. For a
+benchmark use [RunBenchmark](compiled-overlay/boundary.md#running-benchmarks).
+Adding the private `schedtest_ssa` build tag yourself skips the build
+that supplies the scenarios.
+
+For an undeclared source variant, pass the config to
+[RunWithVariants](compiled-overlay/boundary.md#declaring-source-variants)
+and select it inside the callback. Keep the config deterministic across
+processes. In a package using [CompiledTestMain](schedgen.md#compile-a-test-package),
+declare the variant and its owner in `TestMain`. For old generated
+constructors, [migrate the caller](schedgen.md) and remove the saved files.
 
 ## The test passes but I know there is a bug
 
@@ -20,9 +35,6 @@ before either writes. Check three things.
 
 If all three are true, check [whether the search finished](#the-search-stops-early).
 A bug that needs a third caller also needs a test with three actors.
-
-If compilation reports a missing boundary, move the model call into
-`Run` or `RunBenchmark`. [Migrate any old plan files](schedgen.md).
 
 ## The actors never switch where I expect
 

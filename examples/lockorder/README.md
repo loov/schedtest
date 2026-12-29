@@ -2,7 +2,7 @@
 
 A bank moves money between accounts, and each account has its own lock.
 An audit sums every balance under the bank's lock. Two directives in
-[bank.go](bank.go) state the order the locks must be taken in:
+[bank.go](bank.go) state the order the locks must be taken in.
 
 ```go
 //schedtest:lockorder Bank.mu < Account.mu
@@ -34,7 +34,7 @@ locks every account before reading the first balance. The balances
 form a snapshot when it acquires the last lock. The audit then releases
 each account lock as soon as it has read that balance.
 
-## One actor finds a deadlock
+## One actor exposes a lock order violation
 
 A deadlock between two locks needs two actors that each hold one lock
 and wait for the other, at just the wrong moment. A search finds it
@@ -42,7 +42,7 @@ only if it reaches that schedule.
 
 With a declared order, schedtest fails the first time any actor takes a
 lock against it. [TestOneActorIsEnough](bank_test.go) runs each mistake
-with a single actor, which can never deadlock on its own:
+with a single actor. Neither transfer needs a competing actor to expose the bug.
 
 - `transferInArgumentOrder` locks the source account first. Moving
   money from account 2 to account 1 breaks the order by `ID`.

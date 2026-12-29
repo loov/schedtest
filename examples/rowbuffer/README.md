@@ -38,8 +38,9 @@ every 500 paths and checks that the resumed search visits the same
 
 To include machine construction and the first search in each timed
 iteration, run the following benchmarks. Both warm up package loading.
-The compiled benchmark also measures compact search. The storage and
-checkpoint cases use the public state IDs.
+`BenchmarkTransferFirst` includes compact search. `BenchmarkTransferManaged`
+sets an instruction limit to force managed frames. Both use the public
+state IDs for storage and checkpoint cases.
 
 ```sh
 go test ./examples/rowbuffer -run '^$' -bench '^BenchmarkTransfer' -benchmem

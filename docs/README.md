@@ -2,8 +2,9 @@
 
 ## Getting started
 
-Use Go 1.26 or later. Run `go get github.com/loov/schedtest` in your
-module. Start with `schedtest.Check` and `schedtest.Options{}`.
+Use Go 1.26 or later. [Install schedtest](../README.md) in your module.
+Call `schedtest.Run` once in a top-level test and put `schedtest.Check`
+inside its callback. Run the package with `go test`.
 
 1. [Write your first test](first-test.md). Give two callers a counter,
    check each update and try different numbers of callers.
@@ -19,6 +20,9 @@ If a test surprises you, look up the symptom in [troubleshooting](troubleshootin
 | I want to… | Read |
 | --- | --- |
 | Test existing methods and see where actors can switch | [Compiled model](model.md#what-runs) |
+| Reuse a machine or compile an entire test package | [Compiled tests](compiled-overlay/boundary.md) and [CompiledTestMain](schedgen.md#compile-a-test-package) |
+| Measure repeated searches | [RunBenchmark](compiled-overlay/boundary.md#running-benchmarks) |
+| Change modeled source or initialization | [RunWithVariants](compiled-overlay/boundary.md#declaring-source-variants) |
 | Try a table of inputs | [CheckCase](first-test.md#vary-the-input) |
 | Check whether a Go operation is supported | [Supported Go subset](model.md#scope) |
 | Use real goroutines and place the steps myself | [Native runner](goroutines.md) |
@@ -40,8 +44,8 @@ If a test surprises you, look up the symptom in [troubleshooting](troubleshootin
   show when it is safe to skip an ordering.
 - [The compiler](../internal/ssac/) emits resumable Go for the
   [test overlay](../boundary_build.go).
-- The [implementation plan](compiled-overlay/implementation.md) tracks
-  coverage and performance. The [research plan](compiled-overlay.md)
-  and [measurements](compiled-overlay/results.md) explain the tradeoffs.
+- [Retirement measurements](compiled-overlay/retirement.md) summarize
+  the change to compiled SSA. The [research archive](compiled-overlay.md)
+  records the experiments with earlier implementations.
 - [Checks for changes](architecture.md#checks-for-changes) list the tests,
   fuzz targets and benchmarks for comparing runners.
