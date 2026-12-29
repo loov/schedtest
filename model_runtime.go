@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/loov/schedtest/internal/compiler/typeinfo"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -281,8 +282,8 @@ func (p *program) writeType(t types.Type, link bool) string {
 		}
 		if pkg := t.Obj().Pkg(); pkg != nil {
 			name := qualify(pkg) + "." + p.runtimeIdentifier(t)
-			if link {
-				if n := p.localTypeNumber(t.Origin().Obj()); n != 0 {
+			if link && len(p.functions) > 0 {
+				if n := typeinfo.LocalNumber(p.functions[0].Prog, t.Origin().Obj()); n != 0 {
 					name += "·" + strconv.Itoa(n)
 				}
 			}
@@ -330,7 +331,7 @@ func linkPrefix(pkg *types.Package) string {
 func (p *program) runtimeIdentifier(t *types.Named) string {
 	name := t.Obj().Name()
 	var implicit, explicit []string
-	for _, arg := range p.implicitArgs(t.Origin().Obj()) {
+	for _, arg := range typeinfo.ImplicitArgs(p.functions, t.Origin().Obj()) {
 		implicit = append(implicit, p.writeType(arg, true))
 	}
 	for arg := range t.TypeArgs().Types() {

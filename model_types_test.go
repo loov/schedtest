@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/loov/schedtest/internal/compiler/typeinfo"
 	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/modeltest/testdata/contract"
 	"golang.org/x/tools/go/ssa"
@@ -36,7 +37,7 @@ func TestLocalTypeNumbers(t *testing.T) {
 	}
 	prog := ssa.NewProgram(fset, 0)
 	src := prog.CreatePackage(pkg, files, info, true)
-	numberLocalTypes(src, files)
+	typeinfo.NumberLocals(src, files)
 	p := program{analysis: analysis{functions: []*ssa.Function{src.Func("second")}}}
 	for id, obj := range info.Defs {
 		if id.Name == "item" {

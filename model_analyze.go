@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loov/schedtest/internal/compiler/typeinfo"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -176,15 +177,7 @@ func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		return impl, ""
 	}
 	var issues []string
-	generic := map[types.Type]bool{}
-	hasTypeParam := func(t types.Type) bool {
-		found, ok := generic[t]
-		if !ok {
-			found = mentionsTypeParam(t)
-			generic[t] = found
-		}
-		return found
-	}
+	params := make(typeinfo.ParameterCache)
 	var pointer types.Type
 	var callbacks, timerControl, valueCAS bool
 	var visit func(*ssa.Function, []string)
@@ -334,7 +327,7 @@ func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					}
 				}
 				operands = ins.Operands(operands[:0])
-				if t := findType(ins, operands, hasTypeParam); t != nil {
+				if t := params.Find(ins, operands); t != nil {
 					report("unsupported type " + t.String() + ", which has type parameters without type arguments")
 					continue
 				}
@@ -578,86 +571,6 @@ func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		}
 	}
 	return a, nil
-}
-
-// findType returns the first type of the result or an operand of ins that
-// match accepts, or nil.
-func findType(ins ssa.Instruction, operands []*ssa.Value, match func(types.Type) bool) types.Type {
-	if x, ok := ins.(ssa.Value); ok && x.Type() != nil && match(x.Type()) {
-		return x.Type()
-	}
-	for _, op := range operands {
-		if op != nil && *op != nil && (*op).Type() != nil && match((*op).Type()) {
-			return (*op).Type()
-		}
-	}
-	return nil
-}
-
-// mentionsTypeParam reports whether t depends on a type parameter. The
-// model would give such a value the size and arithmetic of the
-// constraint.
-func mentionsTypeParam(t types.Type) bool {
-	return typeMentions(t, func(t types.Type) bool {
-		_, ok := t.(*types.TypeParam)
-		return ok
-	})
-}
-
-// typeMentions reports whether match accepts t or a type that t is written
-// with, including type arguments. It does not look into the declaration of a
-// named type, except for one declared in a function.
-func typeMentions(t types.Type, match func(types.Type) bool) bool {
-	seen := map[types.Type]bool{}
-	var mentions func(types.Type) bool
-	mentions = func(t types.Type) bool {
-		t = types.Unalias(t)
-		if seen[t] {
-			return false
-		}
-		seen[t] = true
-		if match(t) {
-			return true
-		}
-		switch t := t.(type) {
-		case *types.Named:
-			for arg := range t.TypeArgs().Types() {
-				if mentions(arg) {
-					return true
-				}
-			}
-			// A type declared in a generic function can use its parameters
-			// without type arguments of its own.
-			obj := t.Obj()
-			return obj.Pkg() != nil && obj.Parent() != obj.Pkg().Scope() && mentions(t.Underlying())
-		case *types.Map:
-			return mentions(t.Key()) || mentions(t.Elem())
-		case interface{ Elem() types.Type }: // pointer, slice, array or channel
-			return mentions(t.Elem())
-		case *types.Struct:
-			for f := range t.Fields() {
-				if mentions(f.Type()) {
-					return true
-				}
-			}
-		case *types.Tuple:
-			for x := range t.Variables() {
-				if mentions(x.Type()) {
-					return true
-				}
-			}
-		case *types.Signature:
-			return mentions(t.Params()) || mentions(t.Results())
-		case *types.Interface:
-			for m := range t.Methods() {
-				if mentions(m.Type()) {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	return mentions(t)
 }
 
 // heldTypes returns the types of the objects that the analyzed functions,

@@ -1,4 +1,4 @@
-package schedtest
+package typeinfo
 
 import (
 	"go/ast"
@@ -8,16 +8,16 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// implicitArgs recovers the enclosing function's type arguments for a
+// ImplicitArgs recovers the enclosing function's type arguments for a
 // local type. SSA creates a fresh, scopeless TypeName per instantiation,
 // keeping its position but recording only the type's own arguments.
 // Match that object in the declaring function, even when the value has
 // since escaped through an interface.
-func (p *program) implicitArgs(obj *types.TypeName) []types.Type {
+func ImplicitArgs(functions []*ssa.Function, obj *types.TypeName) []types.Type {
 	if obj.Parent() != nil || obj.Pkg() == nil || !obj.Pos().IsValid() {
 		return nil
 	}
-	for _, fn := range p.functions {
+	for _, fn := range functions {
 		decl := fn
 		for decl.Parent() != nil {
 			decl = decl.Parent()
@@ -78,7 +78,8 @@ type localTypeNumbers struct {
 	byPos map[token.Pos]int
 }
 
-func numberLocalTypes(pkg *ssa.Package, files []*ast.File) {
+// NumberLocals records local type numbers before SSA construction.
+func NumberLocals(pkg *ssa.Package, files []*ast.File) {
 	var numbers map[token.Pos]int
 	for _, file := range files {
 		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
@@ -101,9 +102,10 @@ func numberLocalTypes(pkg *ssa.Package, files []*ast.File) {
 	}
 }
 
-func (p *program) localTypeNumber(obj *types.TypeName) int {
-	if obj.Pkg() != nil && obj.Parent() != obj.Pkg().Scope() && len(p.functions) > 0 {
-		if pkg := p.functions[0].Prog.Package(obj.Pkg()); pkg != nil {
+// LocalNumber returns the compiler number of a local type or zero.
+func LocalNumber(prog *ssa.Program, obj *types.TypeName) int {
+	if obj.Pkg() != nil && obj.Parent() != obj.Pkg().Scope() {
+		if pkg := prog.Package(obj.Pkg()); pkg != nil {
 			if locals, ok := pkg.Members[localTypesMember].(*localTypeNumbers); ok {
 				return locals.byPos[obj.Pos()]
 			}
