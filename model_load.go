@@ -64,7 +64,15 @@ func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byt
 }
 
 func loadOverlayFiles(meta gosource.Package, paths []string, overlay map[string][]byte, inputs overlayInputs, literals literalImports) (*ssa.Package, error) {
-	l := &loader{inputs: inputs, literals: literals, build: meta.Build, dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}, contracts: map[string]token.Position{}}
+	l := &loader{build: meta.Build, dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}, contracts: map[string]token.Position{}}
+	// The caller may already have the host positions. Publish only
+	// entries belonging to the file set that survives all retries.
+	if inputs != nil {
+		l.inputs = make(overlayInputs)
+	}
+	if literals != nil {
+		l.literals = make(literalImports)
+	}
 	if len(overlay) > 0 {
 		l.overlay = make(map[string][]byte, len(overlay))
 		for name, src := range overlay {
@@ -97,6 +105,7 @@ func loadOverlayFiles(meta gosource.Package, paths []string, overlay map[string]
 		}
 		l.prog = ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug)
 		clear(l.local)
+		clear(l.inputs)
 		clear(l.literals)
 	}
 	if err != nil {
@@ -110,6 +119,8 @@ func loadOverlayFiles(meta gosource.Package, paths []string, overlay map[string]
 		return nil, err
 	}
 	root.Build()
+	maps.Copy(inputs, l.inputs)
+	maps.Copy(literals, l.literals)
 	return root, nil
 }
 
