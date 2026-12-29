@@ -3,7 +3,6 @@ package agreement
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -25,20 +24,23 @@ func nativeReference(t *testing.T, setup func(*schedtest.Scenario), want string)
 			s.Go("reader", func(a *schedtest.Actor) { a.Step("read"); <-data })
 		}
 	}
-	var baseline map[string]bool
+	// Two actors each offer entry, read, write and the value they wrote.
+	// All 8 choose 4 schedules must agree, including both entry points.
+	type trace [8]schedtest.Choice
+	var baseline map[trace]bool
 	compare := func(name string, explore run) {
 		t.Helper()
-		traces := map[string]bool{}
-		st, err := explore(schedtest.Options{Exhaustive: true, Trace: func(path []schedtest.Choice) {
-			trace := ""
-			for _, c := range path {
-				switch c.Label {
-				case "read", "write", "odd", "even", "high", "low":
-					trace += fmt.Sprintf("%d:%s ", c.Actor, c.Label)
+		traces := map[trace]bool{}
+		opts := schedtest.Options{Exhaustive: true}
+		if want == "" {
+			opts.Trace = func(path []schedtest.Choice) {
+				if len(path) != len(trace{}) {
+					t.Fatalf("%s: unexpected path %v", name, path)
 				}
+				traces[trace(path)] = true
 			}
-			traces[trace] = true
-		}})
+		}
+		st, err := explore(opts)
 		var violation schedtest.Violation
 		var deadlock schedtest.Deadlock
 		switch want {
@@ -51,19 +53,16 @@ func nativeReference(t *testing.T, setup func(*schedtest.Scenario), want string)
 				t.Fatalf("%s missed deadlock: %v", name, err)
 			}
 		default:
-			if err != nil || !st.Complete || len(traces) != 20 {
-				t.Fatalf("%s %v %v %v", name, st, err, traces)
+			if err != nil || !st.Complete || st.Runs != 70 || len(traces) != 70 {
+				t.Fatalf("%s: %v, %d distinct traces, error %v", name, st, len(traces), err)
 			}
 			if baseline == nil {
 				baseline = traces
+				return
 			}
-			if !maps.Equal(traces, baseline) {
-				for _, pair := range [][2]map[string]bool{{traces, baseline}, {baseline, traces}} {
-					for trace := range pair[0] {
-						if !pair[1][trace] {
-							t.Fatalf("%s disagrees with native for %q", name, trace)
-						}
-					}
+			for path := range baseline {
+				if !traces[path] {
+					t.Fatalf("%s missed native path %v", name, path)
 				}
 			}
 		}

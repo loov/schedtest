@@ -2,14 +2,20 @@ package modeltest
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
+
+//go:embed testdata/agreement/program.go.txt
+var agreementProgram string
+
+//go:embed testdata/agreement/compare_test.go
+var agreementCheck string
 
 // FuzzRunnerAgreement compares each seed against native Go. Go can
 // shrink a disagreement without first building a second compiler.
@@ -25,13 +31,6 @@ func FuzzRunnerAgreement(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		read := func(name string) string {
-			b, err := os.ReadFile(filepath.Join("testdata/agreement", name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			return string(b)
-		}
 		write := func(name, data string) {
 			path := filepath.Join(dir, name)
 			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
@@ -40,9 +39,9 @@ func FuzzRunnerAgreement(f *testing.F) {
 		}
 		write("go.mod", fmt.Sprintf("module agreement\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root))
 		expr := func(x byte) string { return fmt.Sprintf("n %c %d", "+-*^|&"[int(x)%6], x/6) }
-		program := strings.NewReplacer("n + 3", expr(input[0]), "n - 4", expr(input[1]), "x + 1", fmt.Sprintf("x + %d", input[2]), "x + 2", fmt.Sprintf("x + %d", input[3])).Replace(read("program_test.go"))
+		program := fmt.Sprintf(agreementProgram, input[2], expr(input[0]), input[3], expr(input[1]))
 		write("program_test.go", program)
-		write("compare_test.go", read("compare_test.go"))
+		write("compare_test.go", agreementCheck)
 		const test = "TestCompiledAgreement"
 		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-json", "-tags=schedtest_compiledonly", "-run=^"+test+"$", ".")
 		cmd.Dir = dir

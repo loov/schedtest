@@ -1,41 +1,41 @@
 package agreement
 
-import "github.com/loov/schedtest"
+import (
+	"strconv"
+
+	"github.com/loov/schedtest"
+)
 
 // Compute interleaves two arithmetic updates and exposes each branch as a
 // labeled step.
-//
-//schedtest:scenario
 func Compute(s *schedtest.Scenario) {
 	var x int
 	s.Go("left", func(a *schedtest.Actor) {
 		a.Step("read")
-		n := x + 1
+		n := x + %d
 		a.Step("write")
-		x = n + 3
+		x = %s
 		if x&1 != 0 {
-			a.Step("odd")
+			a.Step("odd/" + strconv.Itoa(x))
 		} else {
-			a.Step("even")
+			a.Step("even/" + strconv.Itoa(x))
 		}
 	})
 	s.Go("right", func(a *schedtest.Actor) {
 		a.Step("read")
-		n := x + 2
+		n := x + %d
 		a.Step("write")
-		x = n - 4
+		x = %s
 		if x&2 != 0 {
-			a.Step("high")
+			a.Step("high/" + strconv.Itoa(x))
 		} else {
-			a.Step("low")
+			a.Step("low/" + strconv.Itoa(x))
 		}
 	})
 }
 
 // Lost splits counter updates so the invariant can detect a write that
 // overwrites another.
-//
-//schedtest:scenario
 func Lost(s *schedtest.Scenario) {
 	var n, writes int
 	s.Group("writer", 2, func(a *schedtest.Actor) {
@@ -49,8 +49,6 @@ func Lost(s *schedtest.Scenario) {
 }
 
 // Stuck blocks a reader on a channel with no sender.
-//
-//schedtest:scenario
 func Stuck(s *schedtest.Scenario) {
 	data := make(chan int, 1)
 	s.Go("reader", func(a *schedtest.Actor) {
