@@ -39,7 +39,7 @@ func (b backing) stride() int {
 // arrays of *T before arrays of T so that only reachable slots in the
 // former can keep the latter alive.
 func (e *emitter) collect() uint64 {
-	if e.clock || len(e.sites) > 0 {
+	if e.wrapsEntry() {
 		e.line("func @applySSA(s *@worldSSA,c @st.Choice,j *@st.Journal){")
 		if e.timerSlots > 0 {
 			e.line("defer @expireSSA(s)")
@@ -47,7 +47,7 @@ func (e *emitter) collect() uint64 {
 		if e.clock {
 			e.line("if c.Actor<0 {s.Clock.Now+=int64(c.Delay);return}")
 		}
-		e.line("@resumeSSA(s,c,j)")
+		e.line("%s(s,c,j)", e.entryName())
 		if len(e.sites) > 0 {
 			e.line("@collectSSA(s)")
 		}

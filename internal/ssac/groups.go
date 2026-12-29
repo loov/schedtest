@@ -121,7 +121,15 @@ func (e *emitter) resumeName(b *body) string {
 	if len(e.groups) > 1 {
 		return Fragment("@run%dSSA", b.first)
 	}
-	if e.clock || len(e.sites) > 0 {
+	return e.entryName()
+}
+
+// Clock updates and collection surround the entire dispatch, including
+// the single-group case where the body itself is the entry point.
+func (e *emitter) wrapsEntry() bool { return e.clock || len(e.sites) > 0 }
+
+func (e *emitter) entryName() string {
+	if e.wrapsEntry() {
 		return pattern("@resumeSSA")
 	}
 	return pattern("@applySSA")
@@ -242,11 +250,7 @@ func (e *emitter) dispatch(collection uint64) {
 	}
 	e.line("return @st.Access{Unknown:true}}")
 	if len(e.groups) > 1 {
-		name := pattern("@applySSA")
-		if e.clock || len(e.sites) > 0 {
-			name = pattern("@resumeSSA")
-		}
-		e.line("func %s(s *@worldSSA,c @st.Choice,j *@st.Journal){", name)
+		e.line("func %s(s *@worldSSA,c @st.Choice,j *@st.Journal){", e.entryName())
 		e.byGroup("c.Actor", func(b *body) { e.line("%s(s,c,j);return", e.resumeName(b)) })
 		e.line("panic(\"invalid actor\")}")
 	}
