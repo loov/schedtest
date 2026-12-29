@@ -50,6 +50,12 @@ runs `go test -c` with an overlay and the private `schedtest_ssa` tag.
 Tests with the same declared source variants can reuse the
 [compiled binary](compiled.md#when-does-go-test-rebuild).
 
+The build tag selects the host or child entry points at compile time.
+In the child, `Check` and `Compile` use the same
+[binding](../boundary_child.go) to resolve the setup and choose a
+layout. A fixed layout is an optimization for a subset of setups.
+Requesting an instruction budget, for example, selects managed frames.
+
 The generated overlay has three parts.
 
 * Each test package gets a [lookup function](../boundary_index.go)
@@ -63,9 +69,15 @@ The generated overlay has three parts.
   When binding a frame, the runtime packs up to eight operation codes
   into a key and looks up the corresponding Go function.
 
-For managed frames, the child loads the scenario package on first use
-and binds the generated blocks for the reachable call graph. Each
-machine owns its heap, stacks and bindings. A program counter selects
+For managed frames, the child loads the scenario package on first use.
+The [graph cache](../model_graph.go) shares the analysis for a physical
+file and byte offset, variant and memory mode. A line directive changes
+the reported location but keeps that physical address. The cache keeps
+only the most recent edited source variant so a mutation run can
+release earlier programs.
+
+Each machine binds the generated blocks and owns its inputs, limits,
+heap and stacks. A program counter selects
 a block and entry offset, so a return or a wakeup can resume partway
 through a block. Each instruction checks its own budget and shared
 accesses. The [frame tests](../internal/ssac/testdata/boundary/frames_test.go)
