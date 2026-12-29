@@ -81,11 +81,16 @@ func TestTotal(t *testing.T) {
 	try := func(call func()) (failed bool) {
 		defer func() {
 			switch e := recover().(type) {
+			case nil:
+			case runtimeError, plainPanic:
+				failed = true
 			case limitation, libraryPanic:
 				failed = true
 			case runtime.Error:
 				// A text that does not exist is no argument of a program.
 				failed = !strings.Contains(e.Error(), "index out of range")
+			default:
+				panic(e)
 			}
 		}()
 		call()
