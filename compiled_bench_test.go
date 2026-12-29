@@ -24,8 +24,8 @@ var benchmarkTargets = []benchmarkTarget{
 	{"examples/selectcase", "JobResult", "newJobResult", false},
 	{"examples/selectcase", "Stream", "newStream", false},
 	{"examples/rowbuffer", "transferFixed", "newTransfer", true},
-	{"internal/modeltest", "transfer", "", false},
-	{"internal/modeltest", "sparseHeap", "", false},
+	{modelDir, "transfer", "", false},
+	{modelDir, "sparseHeap", "", false},
 }
 
 // TestCompiledBenchmarks builds each variant before running a series of
@@ -54,25 +54,25 @@ func TestCompiledBenchmarks(t *testing.T) {
 			names = []string{"Exchange", "Roles", "Pop"}
 		}
 		for _, name := range names {
-			targets = append(targets, benchmarkTarget{dir: "internal/ssac/testdata/slices", name: name, fixed: true})
+			targets = append(targets, benchmarkTarget{dir: sliceDir, name: name, fixed: true})
 		}
 	} else if sliceBenchmark != "" {
 		targets = []benchmarkTarget{
-			{dir: "internal/ssac/testdata/slices", name: "Grow", fixed: true},
-			{dir: "internal/ssac/testdata/slices", name: "Capture", fixed: true},
+			{dir: sliceDir, name: "Grow", fixed: true},
+			{dir: sliceDir, name: "Capture", fixed: true},
 		}
 	}
 	if os.Getenv("SCHEDTEST_STUDY_CALLS") != "" {
 		targets = nil
 		for _, name := range []string{"BranchCalls", "Recursion", "Closures"} {
-			targets = append(targets, benchmarkTarget{dir: "internal/ssac/testdata/structcase", name: name, fixed: true})
+			targets = append(targets, benchmarkTarget{dir: structDir, name: name, fixed: true})
 		}
-		targets = append(targets, benchmarkTarget{dir: "internal/ssac/testdata/dynamic", name: "handoffFrames", fixed: true})
+		targets = append(targets, benchmarkTarget{dir: dynamicDir, name: "handoffFrames", fixed: true})
 	}
 	if os.Getenv("SCHEDTEST_STUDY_LOOPS") != "" {
 		targets = nil
 		for _, name := range []string{"word", "narrow", "helper", "pointer", "slice", "nested"} {
-			targets = append(targets, benchmarkTarget{dir: "internal/ssac/testdata/loops", name: name, fixed: true})
+			targets = append(targets, benchmarkTarget{dir: loopDir, name: name, fixed: true})
 		}
 	}
 	if os.Getenv("SCHEDTEST_STUDY_CHANNELS") != "" {
@@ -118,8 +118,8 @@ func TestCompiledBenchmarks(t *testing.T) {
 	readers := os.Getenv("SCHEDTEST_STUDY_READERS") != ""
 	if readers {
 		targets = []benchmarkTarget{
-			{dir: "internal/modeltest", name: "tryBehindWriter", fixed: true},
-			{dir: "internal/modeltest", name: "fusedReadUnlock", fixed: true},
+			{dir: modelDir, name: "tryBehindWriter", fixed: true},
+			{dir: modelDir, name: "fusedReadUnlock", fixed: true},
 		}
 	}
 	rows := os.Getenv("SCHEDTEST_STUDY_ROWS") != ""

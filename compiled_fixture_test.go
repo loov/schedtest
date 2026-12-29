@@ -10,11 +10,30 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-
-	"github.com/loov/schedtest/internal/ssac"
 	"testing"
 
+	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
+)
+
+const (
+	caseDir     = "internal/ssac/testdata/caseinput"
+	clockDir    = "internal/ssac/testdata/clock"
+	dynamicDir  = "internal/ssac/testdata/dynamic"
+	fixedDir    = "internal/ssac/testdata/fixed"
+	indexDir    = "internal/ssac/testdata/indexmem"
+	loopDir     = "internal/ssac/testdata/loops"
+	mapsDir     = "internal/ssac/testdata/maps"
+	modelDir    = "internal/modeltest"
+	mutexDir    = "internal/ssac/testdata/mutex"
+	observerDir = "internal/ssac/testdata/laneobserver"
+	progressDir = "internal/ssac/testdata/progress"
+	rwmutexDir  = "internal/ssac/testdata/rwmutex"
+	selectDir   = "internal/ssac/testdata/selectcase"
+	sliceDir    = "internal/ssac/testdata/slices"
+	structDir   = "internal/ssac/testdata/structcase"
+	trylockDir  = "internal/ssac/testdata/trylock"
+	variantsDir = "internal/ssac/testdata/variants"
 )
 
 // Each group uses its own package. A filter that selects only a diagnostic
@@ -219,22 +238,21 @@ func requireFixture(t *testing.T, dir, bin, setup, id string, leaves ...string) 
 }
 
 func TestFixtureDispatch(t *testing.T) {
-	const dir = "internal/ssac/testdata/fixed"
-	bin := buildFixture(t, t.TempDir(), dir, []byte("package fixed\n"), map[string]string{}, `
+	bin := buildFixture(t, t.TempDir(), fixedDir, []byte("package fixed\n"), map[string]string{}, `
  "inline.1": func(t *testing.T){},
  "removed":func(t *testing.T){t.Run("compiled",func(t *testing.T){})},
  "inlineX1": func(t *testing.T){t.Fatal("wrong sibling")},
  "frame":func(t *testing.T){t.Skip("probe")},
  "partial":func(t *testing.T){t.Run("child",func(t *testing.T){t.Skip("probe")})},
  `)
-	if got, log := fixtureResult(t, dir, bin, "removed", "compiled", "compare"); got != "missing" {
+	if got, log := fixtureResult(t, fixedDir, bin, "removed", "compiled", "compare"); got != "missing" {
 		t.Fatalf("removed comparison: %s %s", got, log)
 	}
 	for _, tc := range []struct{ id, want string }{
 		{"inline.1", "pass"}, {"inlineX1", "mismatch"}, {"frame", "skip"}, {"partial", "skip"}, {"compare", "mismatch"}, {"inline.*", "mismatch"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
-			if got, log := fixtureResult(t, dir, bin, tc.id); got != tc.want {
+			if got, log := fixtureResult(t, fixedDir, bin, tc.id); got != tc.want {
 				t.Fatalf("got %s, want %s\n%s", got, tc.want, log)
 			}
 		})
@@ -279,15 +297,14 @@ const (
 // package variables and run only the subtest selected by the caller.
 func runStructCase(t *testing.T, load func(*testing.T) *ssa.Package, setup, target, probe string) {
 	t.Helper()
-	const dir = "internal/ssac/testdata/structcase"
 	var bin string
 	parent := t
 	for _, mode := range []string{"inline", "frame"} {
 		t.Run(mode, func(t *testing.T) {
 			if bin == "" {
-				bin = buildStructCase(t, parent.TempDir(), dir, load(t), setup, target, probe)
+				bin = buildStructCase(t, parent.TempDir(), structDir, load(t), setup, target, probe)
 			}
-			requireFixture(t, dir, bin, setup, mode, "compiled", "compare")
+			requireFixture(t, structDir, bin, setup, mode, "compiled", "compare")
 		})
 	}
 }
@@ -346,7 +363,7 @@ func caseLayout(fn *ssa.Function, a *analysis, helper *ssa.Function, frame bool)
 }
 
 func TestFixtureAbsentHelper(t *testing.T) {
-	pkg := loadTestPackage(t, "internal/ssac/testdata/structcase")
+	pkg := loadTestPackage(t, structDir)
 	fn := pkg.Func("DeferredDivide")
 	a, err := analyze(fn, ModelConfig{})
 	if err != nil {
@@ -387,7 +404,7 @@ func TestFixtureInventory(t *testing.T) {
 		})
 	}
 	found := map[string]string{}
-	for _, pattern := range []string{"examples/*", "internal/modeltest", "internal/ssac/testdata/*"} {
+	for _, pattern := range []string{"examples/*", modelDir, "internal/ssac/testdata/*"} {
 		files, err := filepath.Glob(filepath.Join(pattern, "_checks", "*.go"))
 		if err != nil {
 			t.Fatal(err)

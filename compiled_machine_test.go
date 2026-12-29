@@ -100,11 +100,10 @@ func runTestCommand(t *testing.T, dir, bin string, args ...string) string {
 
 // TestFixed compiles a fresh source fixture.
 func TestFixed(t *testing.T) {
-	const dir = "internal/ssac/testdata/fixed"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, fixedDir)
 	fn := pkg.Func("PageHits")
-	checkFixedGraph(t, dir, pkg.Func("Conditional"), 3, 4, 2, 2)
-	checkFixedGraph(t, dir, pkg.Func("SelectCall"), 5, 7, 3, 3)
+	checkFixedGraph(t, fixedDir, pkg.Func("Conditional"), 3, 4, 2, 2)
+	checkFixedGraph(t, fixedDir, pkg.Func("SelectCall"), 5, 7, 3, 3)
 	code, err := compileFixedSetup(fn)
 	if err != nil {
 		t.Fatal(err)
@@ -112,8 +111,8 @@ func TestFixed(t *testing.T) {
 	if _, err := compileFixedSetup(pkg.Func("Unsupported")); err == nil || !strings.Contains(err.Error(), "program.go:") {
 		t.Fatalf("missing diagnostic: %v", err)
 	}
-	checkFixedFixture(t, dir, "_checks/page_hits.go", code)
-	checkFixedFixture(t, dir, "_checks/distinguished.go", fixedWithModel(t, pkg.Func("Distinguished")))
+	checkFixedFixture(t, fixedDir, "_checks/page_hits.go", code)
+	checkFixedFixture(t, fixedDir, "_checks/distinguished.go", fixedWithModel(t, pkg.Func("Distinguished")))
 }
 
 func TestFixedIndexed(t *testing.T) {
@@ -207,13 +206,12 @@ func runFixedFixture(t *testing.T, dir, path string, code []byte, ref *ssa.Funct
 }
 
 func TestFixedSlice(t *testing.T) {
-	const dir = "internal/ssac/testdata/slices"
 	// go test ./... skips testdata. Run the reference searches before
 	// installing the guards that disable the existing runners.
 	t.Run("Model", func(t *testing.T) {
-		runGoTests(t, dir, "TestEdges", "TestGraphs", "TestGroups", "TestGroupsShared", "TestGrow", "TestCapture", "TestShared", "TestIdentity", "TestRebind", "TestPublish")
+		runGoTests(t, sliceDir, "TestEdges", "TestGraphs", "TestGroups", "TestGroupsShared", "TestGrow", "TestCapture", "TestShared", "TestIdentity", "TestRebind", "TestPublish")
 	})
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, sliceDir)
 	for _, tc := range []struct{ name, fixture string }{
 		{"Grow", "_checks/slices.go"}, {"Overlap", "_checks/overlap.go"}, {"Direct", "_checks/direct.go"},
 		{"Offset", "_checks/offset.go"}, {"Capture", "_checks/capture.go"}, {"Observe", "_checks/observe.go"},
@@ -233,7 +231,7 @@ func TestFixedSlice(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkFixedFixture(t, dir, tc.fixture, src)
+			checkFixedFixture(t, sliceDir, tc.fixture, src)
 		})
 	}
 	for _, name := range []string{"Unbounded", "TooLarge", "Reinitialize", "ClearView", "BadSecond", "MapField", "EscapeField", "SaveField", "DynamicLinks"} {
@@ -256,12 +254,11 @@ func TestFixedRestore(t *testing.T) {
 }
 
 func TestFixedInitial(t *testing.T) {
-	const dir = "internal/ssac/testdata/slices"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, sliceDir)
 	if _, err := compileFixedSetup(pkg.Func("ReassignArray")); err == nil || !strings.Contains(err.Error(), "initial.go:") {
 		t.Fatalf("missing source diagnostic: %v", err)
 	}
-	checkFixedGraph(t, dir, pkg.Func("Initial"), 5, 7, 3, 3)
+	checkFixedGraph(t, sliceDir, pkg.Func("Initial"), 5, 7, 3, 3)
 }
 
 // addManagedReference emits only managed code so a fixed machine cannot end up

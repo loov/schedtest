@@ -9,8 +9,7 @@ import (
 )
 
 func TestCompiledSharedMemory(t *testing.T) {
-	const dir = "internal/modeltest"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, modelDir)
 	fn := pkg.Func("lostUpdate")
 	a, err := analyze(fn, ModelConfig{SharedMemory: true})
 	if err != nil {
@@ -20,7 +19,7 @@ func TestCompiledSharedMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compareFixedFixture(t, dir, "_checks/memory.go", appendModelFactory(fn, src), fn)
+	compareFixedFixture(t, modelDir, "_checks/memory.go", appendModelFactory(fn, src), fn)
 }
 
 // An address can reach a helper through a parameter or an alias.
@@ -90,8 +89,7 @@ func LocalCapture(s *st.Scenario) {
 // for the element. The helper receives the element address, so it
 // must not load the header a second time.
 func TestCompiledProtectedMemory(t *testing.T) {
-	const dir = "internal/modeltest"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, modelDir)
 	fn := fixtureSetup(t, pkg.Func("TestProtectedMemory"), "")
 	src, err := compileSharedMachine(fn)
 	if err != nil {
@@ -99,7 +97,7 @@ func TestCompiledProtectedMemory(t *testing.T) {
 	}
 	pos := offsetOf(fn)
 	src = fmt.Appendf(src, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return st.CompileLiteral(cfg,%q,%d)}\n", pos.file, pos.offset)
-	checkCompiledGraph(t, dir, fn, src, 50, 68, 19, 20, 0)
+	checkCompiledGraph(t, modelDir, fn, src, 50, 68, 19, 20, 0)
 }
 
 func TestCompiledSharedMemoryAliases(t *testing.T) {
@@ -111,25 +109,22 @@ func TestCompiledSharedMemoryAliases(t *testing.T) {
 }
 
 func TestCompiledSharedMemoryIndex(t *testing.T) {
-	const dir = "internal/ssac/testdata/indexmem"
-	pkg := loadTestPackage(t, dir)
-	checkSharedLoop(t, dir, pkg.Func("Chosen"), 52, 87, 38, 252)
-	checkSharedLoop(t, dir, pkg.Func("Changed"), 36, 54, 21, 70)
+	pkg := loadTestPackage(t, indexDir)
+	checkSharedLoop(t, indexDir, pkg.Func("Chosen"), 52, 87, 38, 252)
+	checkSharedLoop(t, indexDir, pkg.Func("Changed"), 36, 54, 21, 70)
 }
 
 func TestCompiledSharedMemoryHeaders(t *testing.T) {
-	const dir = "internal/ssac/testdata/indexmem"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, indexDir)
 	for _, name := range []string{"Replace", "Shift"} {
 		t.Run(name, func(t *testing.T) {
-			checkSharedLoop(t, dir, pkg.Func(name), 49, 77, 31, 210)
+			checkSharedLoop(t, indexDir, pkg.Func(name), 49, 77, 31, 210)
 		})
 	}
 }
 
 func TestCompiledSharedMemoryCases(t *testing.T) {
-	const dir = "internal/ssac/testdata/indexmem"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, indexDir)
 	for _, tc := range []struct {
 		name, input string
 		pointer     bool
@@ -143,21 +138,20 @@ func TestCompiledSharedMemoryCases(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			if tc.pointer {
-				checkSharedCaseGraph(t, dir, fn, tc.input, 27, 42, 17, 70)
+				checkSharedCaseGraph(t, indexDir, fn, tc.input, 27, 42, 17, 70)
 			} else {
-				checkSharedCaseGraph(t, dir, fn, tc.input, 18, 26, 10, 20)
+				checkSharedCaseGraph(t, indexDir, fn, tc.input, 18, 26, 10, 20)
 			}
 		})
 	}
 	setTestOverlay(t, map[string]string{})
-	runGoTests(t, dir, "TestSharedCases", "TestSharedPointers")
+	runGoTests(t, indexDir, "TestSharedCases", "TestSharedPointers")
 }
 
 func TestCompiledSharedMemoryReturns(t *testing.T) {
-	const dir = "internal/ssac/testdata/indexmem"
-	fn := loadTestPackage(t, dir).Func("Returned")
-	checkFixedGraph(t, dir, fn, 13, 19, 8, 9)
-	checkSharedLoop(t, dir, fn, 78, 132, 58, 825)
+	fn := loadTestPackage(t, indexDir).Func("Returned")
+	checkFixedGraph(t, indexDir, fn, 13, 19, 8, 9)
+	checkSharedLoop(t, indexDir, fn, 78, 132, 58, 825)
 }
 
 func checkSharedCaseGraph(t *testing.T, dir string, fn *ssa.Function, input string, states, steps, runs, all int) {
@@ -183,9 +177,75 @@ func modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){
 }
 
 func TestCompiledSharedGrid(t *testing.T) {
-	const dir = "internal/ssac/testdata/caseinput"
 	const input = "&grid{Cells:[2][3]int{{1,2,2},{2,3,1}},Limit:7}"
-	pkg := loadTestPackage(t, dir)
-	checkSharedCaseGraph(t, dir, pkg.Func("Grid"), input, 102, 177, 79, 990)
-	checkSharedCaseGraph(t, dir, pkg.Func("DynamicRow"), input, 243, 422, 188, 4290)
+	pkg := loadTestPackage(t, caseDir)
+	checkSharedCaseGraph(t, caseDir, pkg.Func("Grid"), input, 102, 177, 79, 990)
+	checkSharedCaseGraph(t, caseDir, pkg.Func("DynamicRow"), input, 243, 422, 188, 4290)
+}
+
+func TestCompiledAssertionWrites(t *testing.T) {
+	runGoTests(t, selectDir, "TestModelAssertionWrites")
+	setTestOverlay(t, map[string]string{})
+	runGoTests(t, selectDir, "TestAssertionWrites")
+}
+
+func TestCompiledSharedChannels(t *testing.T) {
+	pkg := loadTestPackage(t, selectDir)
+	t.Run("close", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg.Func("SharedClose"), 17, 25, 10, 20) })
+	t.Run("send", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg.Func("SharedSend"), 13, 19, 7, 18) })
+	t.Run("callback", func(t *testing.T) {
+		fn := pkg.Func("SharedCallbackClose")
+		checkFixedGraph(t, selectDir, fn, 12, 16, 6, 6)
+		checkSharedLoop(t, selectDir, fn, 55, 89, 37, 406)
+	})
+	for _, tc := range []struct {
+		name             string
+		ordinary, shared [4]int
+	}{
+		{"SharedSelectClose", [4]int{7, 10, 4, 4}, [4]int{23, 38, 16, 56}},
+		{"SharedCASClose", [4]int{30, 44, 17, 40}, [4]int{55, 89, 37, 406}},
+		{"SharedLengthClose", [4]int{25, 35, 13, 23}, [4]int{62, 102, 43, 827}},
+		{"SharedDefaultClose", [4]int{25, 35, 13, 17}, [4]int{70, 117, 50, 1556}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := pkg.Func(tc.name)
+			x, y := tc.ordinary, tc.shared
+			checkFixedGraph(t, selectDir, fn, x[0], x[1], x[2], x[3])
+			checkSharedLoop(t, selectDir, fn, y[0], y[1], y[2], y[3])
+		})
+	}
+}
+
+func TestFixedElementPublication(t *testing.T) {
+	pkg := loadTestPackage(t, structDir)
+	for _, tc := range []struct {
+		name, frame              string
+		states, steps, runs, all int
+	}{
+		{"PublishReturned", "", 19, 28, 11, 20},
+		{"PublishTuple", "", 7, 7, 2, 2},
+		{"PublishScalar", "", 2, 2, 1, 1},
+		{"PublishBorrow", "chooseElement", 5, 5, 2, 2},
+		{"BorrowCell", "", 8, 9, 2, 2},
+		{"SetupGetter", "", 3, 3, 1, 1},
+		{"MixedBorrow", "chooseElement", 5, 5, 2, 2},
+		{"PointerResult", "addressPair", 10, 11, 4, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := pkg.Func(tc.name)
+			checkFixedGraph(t, structDir, fn, tc.states, tc.steps, tc.runs, tc.all)
+			if tc.frame != "" {
+				code := frameCode(t, fn, pkg.Func(tc.frame))
+				checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			}
+		})
+	}
+	if _, err := compileFixedSetup(pkg.Func("NilBorrow")); err == nil || !strings.Contains(err.Error(), "element.go:") {
+		t.Fatalf("missing source diagnostic: %v", err)
+	}
+}
+
+func TestFixedRowCopy(t *testing.T) {
+	const dir = "internal/ssac/testdata/rowcopy"
+	checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("Copy"), 4, 5, 2, 2)
 }

@@ -1,8 +1,12 @@
 package schedtest
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -38,8 +42,7 @@ func frameCode(t *testing.T, fn, target *ssa.Function) []byte {
 }
 
 func TestCompiledExplicitFrames(t *testing.T) {
-	const dir = "internal/ssac/testdata/structcase"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, structDir)
 	for _, tc := range []struct {
 		name, helper             string
 		states, steps, runs, all int
@@ -52,9 +55,9 @@ func TestCompiledExplicitFrames(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			code := frameCode(t, fn, pkg.Func(tc.helper))
-			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			if tc.name == "FramedCalls" {
-				checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.all)
+				checkFixedGraph(t, structDir, fn, tc.states, tc.steps, tc.runs, tc.all)
 			}
 		})
 	}
@@ -70,16 +73,165 @@ func TestCompiledExplicitFrames(t *testing.T) {
 	})
 	t.Run("Fault", func(t *testing.T) {
 		fn := pkg.Func("FramedFault")
-		compareFixedFixture(t, dir, "_checks/frame_fault.go", frameCode(t, fn, pkg.Func("maybeFault")), fn)
-		compareFixedFixture(t, dir, "_checks/frame_fault.go", fixedWithModel(t, fn), fn)
+		compareFixedFixture(t, structDir, "_checks/frame_fault.go", frameCode(t, fn, pkg.Func("maybeFault")), fn)
+		compareFixedFixture(t, structDir, "_checks/frame_fault.go", fixedWithModel(t, fn), fn)
 	})
 }
 
 func TestCompiledSharedReturns(t *testing.T) {
-	const dir = "internal/ssac/testdata/structcase"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, structDir)
 	fn := pkg.Func("SharedReturns")
 	code := frameCode(t, fn, pkg.Func("pick"))
-	checkFixedFixture(t, dir, "_checks/shared.go", code)
-	checkCompiledGraph(t, dir, fn, code, 35, 35, 8, 8, 0)
+	checkFixedFixture(t, structDir, "_checks/shared.go", code)
+	checkCompiledGraph(t, structDir, fn, code, 35, 35, 8, 8, 0)
+}
+
+// Build the selected machines together. A direct machine test alone
+// cannot catch lost frame selection or a collision during registration.
+func TestCompiledFrameBoundary(t *testing.T) {
+	b := gosource.Build{Context: t.Context()}
+	meta, err := b.List(structDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := loadTestPackage(t, structDir)
+	frames := map[*ssa.Function]*ssa.Function{
+		pkg.Func("DeferredBounds"):  pkg.Func("deferredBounds"),
+		pkg.Func("DeferredDivide"):  pkg.Func("divideResult"),
+		pkg.Func("RecoveredResult"): pkg.Func("recoverResult"),
+		pkg.Func("RecoverBool"):     pkg.Func("reportFault"),
+		pkg.Func("RecoveryWrites"):  pkg.Func("assignFault"),
+		pkg.Func("DeferredPair"):    pkg.Func("deferredPair"),
+		pkg.Func("DeferredElement"): pkg.Func("deferredElement"),
+		pkg.Func("DeferredReceive"): pkg.Func("receiveResult"),
+		pkg.Func("DeepSum"):         pkg.Func("sumDepth"),
+		pkg.Func("DeepTree"):        pkg.Func("twiceRec"),
+		pkg.Func("StackTreeRoots"):  pkg.Func("treeEnds"),
+		pkg.Func("DeepTreeRoots"):   pkg.Func("treeEnds"),
+		pkg.Func("SilentRoot"):      pkg.Func("silentRoot"),
+		pkg.Func("MixedExitDepths"): pkg.Func("mixedExit"),
+		pkg.Func("PointerResults"):  pkg.Func("crossDepth"),
+	}
+	for fn, helper := range frames {
+		if fn == nil || helper == nil {
+			t.Fatal("missing recursive setup or frame target")
+		}
+	}
+	tmp := t.TempDir()
+	files := map[string]string{}
+	if err := writePackageMachines(pkg, meta, tmp, files, frames, setupRoots(pkg)); err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := filepath.Abs(filepath.Join(structDir, "_checks/frame_boundary.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files[filepath.Join(meta.Dir, "frame_boundary_test.go")] = fixture
+	bin, err := buildOverlayTest(t, b, meta, tmp, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := filepath.Join(tmp, "result")
+	t.Setenv(boundaryResult, result)
+	if outcome, diagnostic := runSelection(t, structDir, bin, "TestFrameBoundary"); outcome != "pass" {
+		t.Fatal(outcome, diagnostic)
+	}
+	state, err := os.ReadFile(result)
+	if err != nil || string(state) != "pass" {
+		t.Fatal("compiled test result", string(state), err)
+	}
+}
+
+func TestCompiledRecursiveFrames(t *testing.T) {
+	for _, tc := range []struct {
+		pkg, name, helper        string
+		states, steps, runs, all int
+	}{
+		{"structcase", "Recursion", "descend", 61, 75, 15, 15},
+		{"structcase", "Trees", "twiceRec", 5, 5, 1, 1},
+		{"structcase", "SwapDepths", "swapDepth", 5, 5, 1, 1},
+		{"structcase", "DeepSum", "sumDepth", 18, 18, 1, 1},
+		{"structcase", "StackWrite", "sumDepth", 10, 13, 5, 5},
+		{"structcase", "GuardPrefix", "beforeGuard", 3, 3, 1, 1},
+		{"dynamic", "recursiveFrames", "nested", 10, 13, 4, 4},
+		{"dynamic", "handoffFrames", "receiveAt", 14, 23, 10, 18},
+		{"dynamic", "closedFrames", "receiveAt", 4, 5, 2, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := "internal/ssac/testdata/" + tc.pkg
+			pkg := loadTestPackage(t, dir)
+			fn := pkg.Func(tc.name)
+			code := frameCode(t, fn, pkg.Func(tc.helper))
+			if tc.name == "DeepSum" || tc.name == "Recursion" {
+				inline := fixedWithModel(t, fn)
+				t.Logf("Go source with model adapter: %d bytes inline, %d bytes explicit", len(inline), len(code))
+				if tc.name == "DeepSum" && len(code) >= len(inline) {
+					t.Fatal("shared recursive body should shrink the deep expansion")
+				}
+			}
+			if tc.name == "Recursion" {
+				checkFixedFixture(t, dir, "_checks/stack.go", code)
+			} else if tc.name == "StackWrite" {
+				checkFixedFixture(t, dir, "_checks/stack_write.go", code)
+			} else if tc.name == "DeepSum" {
+				checkFixedFixture(t, dir, "_checks/stack_depth.go", code)
+			}
+			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+		})
+	}
+	pkg := loadTestPackage(t, structDir)
+	for _, tc := range []struct{ name, helper string }{
+		{"BadDepth", "descend"}, {"TooDeep", "descend"},
+		{"Mutual", "indirect"}, {"Increasing", "wrong"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := pkg.Func(tc.name)
+			a, err := analyze(fn, ModelConfig{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := emitFixedCalls(fn, &a, pkg.Func(tc.helper)); err == nil || !strings.Contains(err.Error(), "recursive.go:") {
+				t.Fatalf("missing source diagnostic: %v", err)
+			}
+		})
+	}
+}
+
+func TestCompiledFrameResults(t *testing.T) {
+	pkg := loadTestPackage(t, structDir)
+	for _, tc := range []struct {
+		name, helper             string
+		states, steps, runs, all int
+	}{
+		{"Multi", "double", 20, 23, 4, 4},
+		{"Ignored", "split", 19, 25, 7, 8},
+		{"ReturnPair", "chooseElement", 12, 13, 4, 4},
+		{"Records", "forward", 11, 14, 4, 4},
+		{"RecordLoop", "bump", 3, 3, 1, 1},
+		{"FrameAddresses", "orderElements", 7, 9, 4, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := pkg.Func(tc.name)
+			code := frameCode(t, fn, pkg.Func(tc.helper))
+			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			if tc.name == "FrameAddresses" {
+				checkFixedGraph(t, structDir, fn, tc.states, tc.steps, tc.runs, tc.all)
+			}
+		})
+	}
+	t.Run("Fault", func(t *testing.T) {
+		fn := pkg.Func("FramePairFault")
+		compareFixedFixture(t, structDir, "_checks/frame_fault.go", frameCode(t, fn, pkg.Func("pairFault")), fn)
+		compareFixedFixture(t, structDir, "_checks/frame_fault.go", fixedWithModel(t, fn), fn)
+	})
+	t.Run("ClosureResult", func(t *testing.T) {
+		fn := pkg.Func("Closures")
+		a, err := analyze(fn, ModelConfig{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := emitFixedCalls(fn, &a, pkg.Func("counter")); err == nil {
+			t.Fatal("accepted a closure in a return register")
+		}
+	})
 }

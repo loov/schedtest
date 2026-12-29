@@ -7,8 +7,7 @@ import (
 )
 
 func TestFixedMaps(t *testing.T) {
-	const dir = "internal/ssac/testdata/maps"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, mapsDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -30,10 +29,12 @@ func TestFixedMaps(t *testing.T) {
 		{"Merge", 8, 12, 6, 6},
 		{"Group", 26, 54, 29, 90},
 	} {
-		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all) })
+		t.Run(tc.name, func(t *testing.T) {
+			checkFixedGraph(t, mapsDir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
+		})
 	}
 	for _, name := range []string{"MissingRead", "MissingWrite"} {
-		t.Run(name, func(t *testing.T) { checkFaultArms(t, dir, pkg.Func(name), 1, "false") })
+		t.Run(name, func(t *testing.T) { checkFaultArms(t, mapsDir, pkg.Func(name), 1, "false") })
 	}
 	for _, name := range []string{"Rebound", "Unsupported", "NilWrite", "CheckWrite", "TooLarge", "Growing", "UnknownSize", "MapEscape", "ChangedOperand", "PausedOperand"} {
 		t.Run(name, func(t *testing.T) {
@@ -45,16 +46,14 @@ func TestFixedMaps(t *testing.T) {
 }
 
 func TestFixedExercise(t *testing.T) {
-	const dir = "internal/ssac/testdata/dynamic"
-	pkg := loadTestPackage(t, dir)
-	checkFixedGraph(t, dir, pkg.Func("exercise"), 7, 7, 2, 2)
+	pkg := loadTestPackage(t, dynamicDir)
+	checkFixedGraph(t, dynamicDir, pkg.Func("exercise"), 7, 7, 2, 2)
 	setTestOverlay(t, map[string]string{})
-	runGoTests(t, dir, "TestCompiledExercise")
+	runGoTests(t, dynamicDir, "TestCompiledExercise")
 }
 
 func TestFixedSharedMaps(t *testing.T) {
-	const dir = "internal/ssac/testdata/maps"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, mapsDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -74,7 +73,7 @@ func TestFixedSharedMaps(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return cfg.Compile(%s)}\n", fn.Name())
-			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			checkCompiledGraph(t, mapsDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 		})
 	}
 	for _, name := range []string{"Borrow", "LocalRange"} {
@@ -90,5 +89,5 @@ func TestFixedSharedMaps(t *testing.T) {
 		})
 	}
 	setTestOverlay(t, map[string]string{})
-	runGoTests(t, dir, "TestSharedMaps")
+	runGoTests(t, mapsDir, "TestSharedMaps")
 }

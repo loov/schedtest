@@ -2,21 +2,103 @@ package schedtest
 
 import (
 	"fmt"
+	"go/types"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
+func TestCompiledDepthAccess(t *testing.T) {
+	pkg := loadTestPackage(t, structDir)
+	t.Run("SilentTree", func(t *testing.T) {
+		fn := pkg.Func("SilentTree")
+		code := frameCode(t, fn, pkg.Func("silentChild"))
+		checkFixedFixture(t, structDir, "_checks/depth_access.go", code)
+		checkCompiledGraph(t, structDir, fn, code, 10, 13, 5, 5, 0)
+	})
+	t.Run("ChannelTree", func(t *testing.T) {
+		fn := pkg.Func("ChannelTree")
+		code := frameCode(t, fn, pkg.Func("twiceRec"))
+		checkCompiledGraph(t, structDir, fn, code, 11, 11, 1, 1, 0)
+	})
+}
+
+// Every expanded invocation asks for operand order exactly once. Count
+// those visits before source generation, which already shared bodies
+// when analysis still followed every path through the tree.
+func TestCompiledDepthAnalysis(t *testing.T) {
+	pkg := loadTestPackage(t, structDir)
+	for _, tc := range []struct {
+		setup, helper  string
+		inline, framed int
+	}{
+		{"Trees", "twiceRec", 7, 3},
+		{"DeepTree", "twiceRec", 1 + 127, 1 + 3},
+		{"DeepSum", "sumDepth", 17, 2},
+		{"StackTreeChoice", "foldTree", 7, 3},
+		{"Recursion", "descend", 4, 2},
+		{"StackTreeRoots", "treeEnds", 7, 7},
+		{"SilentTree", "silentChild", 15, 7},
+		{"SilentRoot", "silentRoot", 63, 15},
+		{"MixedExitDepths", "mixedExit", 2 + 5, 2 + 3},
+		{"ChosenExit", "chooseExit", 4, 3},
+		{"ChannelTree", "twiceRec", 15, 15},
+		{"PointerDepth", "rotateDepth", 9 + 2, 6 + 2},
+		{"PointerResults", "crossDepth", 6, 5},
+		{"DeepTreeRoots", "treeEnds", 63, 15},
+		{"ForwardTreeRoot", "treeEnds", 31 + 1, 31 + 1},
+		{"GuardPrefix", "beforeGuard", 2, 2},
+	} {
+		t.Run(tc.setup, func(t *testing.T) {
+			fn, target := pkg.Func(tc.setup), pkg.Func(tc.helper)
+			if fn == nil || target == nil {
+				t.Fatal("missing recursive setup or frame target")
+			}
+			a, err := analyze(fn, ModelConfig{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := &program{analysis: a}
+			for _, mode := range []struct {
+				frame *ssa.Function
+				want  int
+			}{{nil, tc.inline}, {target, tc.framed}} {
+				visits := 0
+				order := func(f *ssa.Function) (map[*ssa.BasicBlock][]ssa.Instruction, []ssa.Instruction) {
+					if f == target {
+						visits++
+					}
+					return fixedOperands(f)
+				}
+				_, err := ssac.Fixed(fn, ssac.FixedConfig{
+					Invariant: a.invariant,
+					Frame:     mode.frame,
+					Operands:  order,
+					Source:    p.sourceAt,
+					PanicType: func(t types.Type) string { return p.writeType(t, true) },
+					Intrinsic: func(f *ssa.Function) bool { return intrinsicOf(f) != nil },
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if visits != mode.want {
+					t.Errorf("explicit=%t: expanded %d calls, want %d", mode.frame != nil, visits, mode.want)
+				}
+			}
+		})
+	}
+}
+
 func TestCompiledGuardedTree(t *testing.T) {
-	const dir = "internal/ssac/testdata/structcase"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, structDir)
 	fn := pkg.Func("GuardedTree")
 	// Depths zero, one and two visit one, three and seven calls.
-	checkFixedGraph(t, dir, fn, 13, 15, 3, 3)
+	checkFixedGraph(t, structDir, fn, 13, 15, 3, 3)
 	code := frameCode(t, fn, pkg.Func("guardedTree"))
-	checkCompiledGraph(t, dir, fn, code, 13, 15, 3, 3, 0)
+	checkCompiledGraph(t, structDir, fn, code, 13, 15, 3, 3, 0)
 }
 
 func TestCompiledDepthLimits(t *testing.T) {
@@ -144,10 +226,36 @@ func %s(s *st.Scenario) {
 }
 
 func TestCompiledReturnGuard(t *testing.T) {
-	const dir = "internal/ssac/testdata/structcase"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, structDir)
 	fn := pkg.Func("ReturnGuard")
-	checkFixedGraph(t, dir, fn, 3, 3, 1, 1)
+	checkFixedGraph(t, structDir, fn, 3, 3, 1, 1)
 	code := frameCode(t, fn, pkg.Func("depthFlag"))
-	checkCompiledGraph(t, dir, fn, code, 3, 3, 1, 1, 0)
+	checkCompiledGraph(t, structDir, fn, code, 3, 3, 1, 1, 0)
+}
+
+func TestCompiledPointerDepth(t *testing.T) {
+	pkg := loadTestPackage(t, structDir)
+	fn := pkg.Func("PointerDepth")
+	for _, tc := range []struct {
+		name   string
+		code   []byte
+		shared bool
+	}{
+		{"expanded", fixedWithModel(t, fn), false},
+		{"framed", frameCode(t, fn, pkg.Func("rotateDepth")), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkFixedFixture(t, structDir, "_checks/pointer_depth.go", fmt.Appendf(tc.code, "\nconst sharedSSA = %t\n", tc.shared))
+			checkCompiledGraph(t, structDir, fn, tc.code, 112, 116, 15, 15, 0)
+		})
+	}
+}
+
+func TestCompiledPointerResults(t *testing.T) {
+	pkg := loadTestPackage(t, structDir)
+	fn := pkg.Func("PointerResults")
+	code := frameCode(t, fn, pkg.Func("crossDepth"))
+	checkFixedFixture(t, structDir, "_checks/pointer_depth_results.go", code)
+	checkCompiledGraph(t, structDir, fn, code, 32, 38, 10, 10, 0)
+	checkFixedGraph(t, structDir, fn, 32, 38, 10, 10)
 }

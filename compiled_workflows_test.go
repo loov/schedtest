@@ -21,7 +21,7 @@ func TestCompiledCorpus(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), "go", "test", "-tags="+boundaryTag, "-json", "-count=1", "-timeout=30m", "-run", "^"+name+"$", ".")
 			report := filepath.Join(t.TempDir(), "results.json")
 			cmd.Env = append(os.Environ(), "SCHEDTEST_CORPUS_REPORT="+report)
-			outcome, log := collectTestResult(cmd, "internal/modeltest", name)
+			outcome, log := collectTestResult(cmd, modelDir, name)
 			if outcome != "pass" {
 				t.Fatalf("%s: %s", outcome, log)
 			}
@@ -162,12 +162,11 @@ func runTestWorkflows(t *testing.T, pkg string) map[testWorkflow]string {
 // Compare both scheduling modes and every instruction limit with the
 // observations from the interpreter at b884ccc1.
 func TestCompiledDynamic(t *testing.T) {
-	const dir = "internal/ssac/testdata/dynamic"
-	want, err := os.ReadFile(dir + "/observations.txt")
+	want, err := os.ReadFile(dynamicDir + "/observations.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := runGoTests(t, dir, "TestDynamic")
+	out := runGoTests(t, dynamicDir, "TestDynamic")
 	var got strings.Builder
 	for line := range strings.Lines(out) {
 		switch word, _, _ := strings.Cut(line, " "); word {

@@ -35,7 +35,7 @@ func TestCompiledFixedCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range append(dirs, "internal/modeltest") {
+	for _, dir := range append(dirs, modelDir) {
 		info, err := os.Stat(dir)
 		if err != nil {
 			t.Fatal(err)
@@ -153,11 +153,10 @@ func TestCompiledFrameCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const modelDir = "internal/modeltest"
 	index := setupIndex{}
 	shapes := frameShapes{}
 	var total, analyzed [2]int
-	for _, dir := range append(dirs, "internal/modeltest") {
+	for _, dir := range append(dirs, modelDir) {
 		info, err := os.Stat(dir)
 		if err != nil {
 			t.Fatal(err)

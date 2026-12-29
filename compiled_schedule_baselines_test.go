@@ -6,6 +6,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -168,4 +169,32 @@ func adaptHistoricalPlan(t *testing.T, name string, data []byte) []byte {
 		t.Fatal(err)
 	}
 	return out.Bytes()
+}
+
+// The generated transfer state and the original setup are private
+// to the example. Compare them in an ordinary test overlay there.
+func TestCompiledRowBufferSchedules(t *testing.T) {
+	const dir = "examples/rowbuffer"
+	src, err := os.ReadFile(filepath.Join(dir, "_checks/row_buffer.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	addSavedTests(t, dir, "buffer_sched_test.go", "rowbuffer_checks.txt", files)
+	dest, err := filepath.Abs(filepath.Join(dir, "study_ssa_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "check.go")
+	writeTestFile(t, path, src)
+	files[dest] = path
+	setTestOverlay(t, files)
+	runGoTests(t, dir, "TestTransferGraph", "TestTransfer", "TestInterruptible", "TestDeadlineRace")
+}
+
+func TestCompiledRowBuffer(t *testing.T) {
+	const dir = "examples/rowbuffer"
+	pkg := loadTestPackage(t, dir)
+	checkFixedGraph(t, dir, pkg.Func("Transfer"), 1387, 4332, 2946, 0)
+	checkFixedGraph(t, dir, pkg.Func("Interruptible"), 49584, 180748, 131209, 0)
 }

@@ -9,20 +9,19 @@ import (
 )
 
 func TestFixedLoop(t *testing.T) {
-	const dir = "internal/ssac/testdata/loops"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, loopDir)
 	t.Run("SharedMemory", func(t *testing.T) {
-		runGoTests(t, dir, "TestUpdatesShared")
+		runGoTests(t, loopDir, "TestUpdatesShared")
 	})
 	for _, name := range []string{"word", "narrow", "wraps", "helper", "slice", "nested", "pointer"} {
-		t.Run(name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(name), 2, 2, 1, 1) })
+		t.Run(name, func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func(name), 2, 2, 1, 1) })
 	}
-	t.Run("arithmetic", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("arithmetic"), 3, 3, 1, 1) })
-	t.Run("branch", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("branch"), 11, 13, 3, 3) })
-	t.Run("writeHelper", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("writeHelper"), 1, 1, 1, 1) })
-	t.Run("capturedHelper", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("capturedHelper"), 2, 3, 2, 2) })
-	t.Run("updates", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("updates"), 71, 118, 52, 140) })
-	checkFaultArms(t, dir, pkg.Func("division"), 0, "false")
+	t.Run("arithmetic", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func("arithmetic"), 3, 3, 1, 1) })
+	t.Run("branch", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func("branch"), 11, 13, 3, 3) })
+	t.Run("writeHelper", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func("writeHelper"), 1, 1, 1, 1) })
+	t.Run("capturedHelper", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func("capturedHelper"), 2, 3, 2, 2) })
+	t.Run("updates", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func("updates"), 71, 118, 52, 140) })
+	checkFaultArms(t, loopDir, pkg.Func("division"), 0, "false")
 	for _, name := range []string{"changing", "allocating", "growingText", "helperBudget"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "control_test.go:") {
@@ -30,15 +29,13 @@ func TestFixedLoop(t *testing.T) {
 			}
 		})
 	}
-	const slices = "internal/ssac/testdata/slices"
 	t.Run("BackEdge", func(t *testing.T) {
-		checkFixedGraph(t, slices, loadTestPackage(t, slices).Func("BackEdge"), 3, 3, 1, 1)
+		checkFixedGraph(t, sliceDir, loadTestPackage(t, sliceDir).Func("BackEdge"), 3, 3, 1, 1)
 	})
 }
 
 func TestFixedInline(t *testing.T) {
-	const dir = "internal/modeltest"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, modelDir)
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -56,7 +53,7 @@ func TestFixedInline(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := map[string]string{"TestDependencies": "channel", "TestBufferedHandoff": "empty"}[tc.name]
-			checkFixedGraph(t, dir, fixtureSetup(t, pkg.Func(tc.name), row), tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, modelDir, fixtureSetup(t, pkg.Func(tc.name), row), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 	t.Run("TestInlineCheck", func(t *testing.T) {
@@ -67,18 +64,17 @@ func TestFixedInline(t *testing.T) {
 }
 
 func TestFixedLoopBudget(t *testing.T) {
-	const dir = "internal/ssac/testdata/loops"
-	pkg := loadTestPackage(t, dir)
+	pkg := loadTestPackage(t, loopDir)
 	for _, name := range []string{"spin", "limitEdge"} {
 		t.Run(name, func(t *testing.T) {
-			compareFixedFixture(t, dir, "_checks/loop_budget.go", fixedWithModel(t, pkg.Func(name)), pkg.Func(name))
+			compareFixedFixture(t, loopDir, "_checks/loop_budget.go", fixedWithModel(t, pkg.Func(name)), pkg.Func(name))
 		})
 	}
-	t.Run("reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("reset"), 6, 7, 2, 2) })
+	t.Run("reset", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func("reset"), 6, 7, 2, 2) })
 	t.Run("captured", func(t *testing.T) {
 		fn := pkg.Func("capturedBound")
-		checkFixedGraph(t, dir, fn, 4, 4, 3, 3)
-		checkSharedLoop(t, dir, fn, 16, 16, 3, 3)
+		checkFixedGraph(t, loopDir, fn, 4, 4, 3, 3)
+		checkSharedLoop(t, loopDir, fn, 16, 16, 3, 3)
 	})
 	for _, name := range []string{"unlimited", "descending", "overBudget", "skipIncrement", "skipTest", "wrapping"} {
 		t.Run(name, func(t *testing.T) {
@@ -107,4 +103,73 @@ func modelSSA(cfg st.ModelConfig) (st.Machine[st.ModelState],error) {
 }
 `, fn.Name())
 	checkCompiledGraph(t, dir, fn, src, states, steps, runs, all, extra)
+}
+
+func TestFixedProgress(t *testing.T) {
+	t.Run("Boundary", func(t *testing.T) {
+		runGoTests(t, progressDir, "TestProgress", "TestReadOnly", "TestModelReadOnly")
+	})
+	pkg := loadTestPackage(t, progressDir)
+	for _, name := range []string{"Duplicate", "WriteArray"} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
+				t.Fatal(err)
+			}
+		})
+	}
+	tests := loadTestPackage(t, modelDir)
+	for _, tc := range []struct{ name, misuse string }{
+		{"TestEventuallyReadOnly", "changed shared state"},
+		{"TestEventuallyRejectsNotification", "condition operation in read-only check"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, err := compileFixedSetup(fixtureSetup(t, tests.Func(tc.name), ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			code = fmt.Appendf(code, "\nconst misuseSSA = %q\n", tc.misuse)
+			checkFixedFixture(t, modelDir, "_checks/read_only.go", code)
+		})
+	}
+	for _, tc := range []struct {
+		name    string
+		stutter bool
+	}{
+		{"TestReplayNativeChecks", false},
+		{"TestMutableGlobalRace", false},
+		{"TestReplayNativeStutter", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fn := fixtureSetup(t, tests.Func(tc.name), "")
+			code := fixedWithModel(t, fn)
+			code = fmt.Appendf(code, "\nconst stutterSSA = %t\n", tc.stutter)
+			compareFixedFixture(t, modelDir, "_checks/progress.go", code, fn)
+		})
+	}
+	t.Run("Case", func(t *testing.T) {
+		code, err := compileFixedSetup(fixtureSetup(t, tests.Func("TestEventually"), ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkFixedFixture(t, modelDir, "_checks/eventually.go", code)
+	})
+}
+
+func TestCompiledExitCases(t *testing.T) {
+	pkg := loadTestPackage(t, structDir)
+	for _, tc := range []struct {
+		setup, helper, fixture   string
+		states, steps, runs, all int
+	}{
+		{"MixedExitDepths", "mixedExit", "_checks/mixed_exit.go", 38, 63, 29, 56},
+		{"ChosenExit", "chooseExit", "_checks/chosen_exit.go", 24, 34, 16, 26},
+	} {
+		t.Run(tc.setup, func(t *testing.T) {
+			fn := pkg.Func(tc.setup)
+			checkFixedGraph(t, structDir, fn, tc.states, tc.steps, tc.runs, tc.all)
+			code := frameCode(t, fn, pkg.Func(tc.helper))
+			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			checkFixedFixture(t, structDir, tc.fixture, code)
+		})
+	}
 }
