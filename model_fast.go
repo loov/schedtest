@@ -114,7 +114,7 @@ func (f *function) branchTarget(from *ssa.BasicBlock, index int, input func(ssa.
 }
 
 // binaryOpcode selects operations that can work directly on register
-// words. Only narrowInteger
+// words. narrowInteger also records the result width for truncation.
 func binaryOpcode(i *ssa.BinOp) (opcode, types.BasicKind) {
 	switch i.Op {
 	case token.ADD, token.SUB, token.MUL, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.LSS, token.GTR, token.LEQ, token.GEQ:

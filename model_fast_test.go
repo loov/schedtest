@@ -20,8 +20,7 @@ type wide struct {
 }
 
 // sumWide0, sumWide1 and sumWide2 read every field after zero, one or two
-// additions, so the 64 instruction block limit falls at each position of a
-// field read.
+// additions. This shifts the field reads across compiled block boundaries.
 func sumWide0(w *wide, x int64) int64 {
 	return w.F00 + w.F01 + w.F02 + w.F03 + w.F04 + w.F05 + w.F06 + w.F07 + w.F08 + w.F09 + w.F10 + w.F11 + w.F12 + w.F13 + w.F14 + w.F15 + w.F16 + w.F17 + w.F18 + w.F19 + w.F20 + w.F21 + w.F22 + w.F23 + w.F24 + w.F25 + w.F26 + w.F27 + w.F28 + w.F29 + w.F30 + w.F31 + w.F32 + w.F33 + w.F34 + w.F35 + w.F36 + w.F37 + w.F38 + w.F39
 }
@@ -50,17 +49,22 @@ func TestBlockAfterFieldLoad(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Callees compile when first called.
-		if _, err := m.Explore(Options{}); err != nil {
-			t.Fatal(err)
-		}
 		if m.model.compiledBlocks == nil {
 			t.Fatal("missing compiled graph")
 		}
+		// The package compiler binds the callees before the first step.
+		long := false
 		for _, f := range m.model.funcs {
+			long = long || len(f.code) > frameSpan
 			if len(f.bodies) != len(f.code) {
 				t.Fatal("unbound instructions", f.fn)
 			}
+		}
+		if !long {
+			t.Fatal("no function spans two blocks")
+		}
+		if _, err := m.Explore(Options{}); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
