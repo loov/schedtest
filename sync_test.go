@@ -503,3 +503,19 @@ func TestCancelledWaitBlockedCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSignalWithoutActor(t *testing.T) {
+	for n := range 3 {
+		_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+			m := s.NewMutex("m")
+			c := m.NewCond("c")
+			for range n {
+				s.Go("wait", func(a *schedtest.Actor) { m.Lock(a); defer m.Unlock(); c.Wait(a) })
+			}
+			s.Go("signal", func(*schedtest.Actor) { c.Signal(nil) })
+		}, schedtest.Options{})
+		if err == nil || !strings.Contains(err.Error(), "Signal requires its mutex") {
+			t.Errorf("%d waiters: %v", n, err)
+		}
+	}
+}

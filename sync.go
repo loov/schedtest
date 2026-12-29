@@ -32,7 +32,7 @@ func (m *Mutex) Lock(a *Actor) {
 // acquire parks the actor until the scheduler lets it take the mutex,
 // including after a condition wait.
 func (m *Mutex) acquire(a *Actor, c *Cond, label string, site uintptr) {
-	if a.runOwner != m.run {
+	if a == nil || a.runOwner != m.run {
 		panic(misuse("schedtest: lock belongs to another run"))
 	}
 	if a.park(offer{label: label, variants: 1, lock: m, cond: c, site: site}) < 0 {
@@ -85,7 +85,7 @@ func (m *Mutex) NewCond(name string) *Cond {
 // the actor competes with new callers to reacquire it. Wait returns with
 // the lock held. If the path ends first, the actor exits and runs its defers.
 func (c *Cond) Wait(a *Actor) {
-	if a.runOwner != c.mu.run {
+	if a == nil || a.runOwner != c.mu.run {
 		panic(misuse("schedtest: condition belongs to another run"))
 	}
 	if c.mu.owner != a {
@@ -106,7 +106,7 @@ func (c *Cond) Signal(a *Actor) {
 		c.mu.run.teardown.Lock()
 		defer c.mu.run.teardown.Unlock()
 	}
-	if c.mu.owner != a {
+	if a == nil || c.mu.owner != a {
 		panic(misuse("schedtest: Signal requires its mutex"))
 	}
 	if c.mu.run.stopping {
