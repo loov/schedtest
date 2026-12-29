@@ -34,6 +34,7 @@ func (a *Actor) Track(f Encoder) {
 // trackedFrame pairs an actor's local encoder with a reusable buffer for its
 // digest.
 type trackedFrame struct {
+	pending bool // snapshot after collecting actor failures
 	encoder Encoder
 	scratch State
 }

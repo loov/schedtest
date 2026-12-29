@@ -256,6 +256,13 @@ func (a *Actor) recordPanic(v any) {
 	if a.failure != nil {
 		return
 	}
+	// Formatting the panic or inspecting its error chain may itself
+	// end this goroutine. Publish a failure even in that case.
+	defer func() {
+		if a.failure == nil {
+			a.failure = callbackExit()
+		}
+	}()
 	a.failure = panicError(v)
 	if p, ok := find[*panicFailure](a.failure); ok {
 		p.origin = actorPanic
@@ -284,19 +291,26 @@ func (r *Scheduler) settle() {
 			a.offer = a.inbox
 			a.inbox = offer{}
 			a.published.Store(0)
-			a.needsPoll = a.poll != nil
 			if a.frame != nil && r.State != nil {
-				a.digest = a.frame.snapshot(r.scratch)
+				a.frame.pending = true
 			}
+			a.needsPoll = a.poll != nil
 		case 2:
 			a.done = true
 		default:
 			r.nativeWait = true
 		}
 	}
+	if r.failure != nil {
+		return
+	}
 	// Publish all offers before an Await callback asks about another
 	// actor. Ready refreshes dependencies on demand, once per settle.
 	for _, a := range r.actors {
+		if a.frame != nil && a.frame.pending {
+			a.frame.pending = false
+			a.digest = a.frame.snapshot(r.scratch)
+		}
 		if a.needsPoll {
 			a.refresh()
 		}

@@ -131,3 +131,36 @@ func TestActorTestExitPrefix(t *testing.T) {
 		})
 	}
 }
+
+// A panic can leave the actor during formatting, including through a
+// testing method. Only a deliberate Goexit in the actor counts as a return.
+func TestActorPanicExit(t *testing.T) {
+	for name, exit := range exitKinds {
+		for _, payload := range []any{exitFormat{exit}, exitError{exit}} {
+			st, err := search(t, func(r *Scheduler) { r.Go(func(*Actor) { panic(payload) }) }, Options{})
+			p, ok := find[*panicFailure](err)
+			if st.Complete || !ok || !p.exited || !p.misuse {
+				t.Errorf("%s %T: %+v %v", name, payload, st, err)
+			}
+		}
+	}
+}
+
+func TestActorFailureBeforePoll(t *testing.T) {
+	_, err := search(t, func(r *Scheduler) {
+		failed := false
+		r.Go(func(a *Actor) {
+			a.Await("wait", func() int {
+				if failed {
+					panic("polled after failure")
+				}
+				return 0
+			})
+		})
+		r.Go(func(a *Actor) { failed = true; a.Fatal("first") })
+	}, Options{})
+	v, ok := find[Violation](err)
+	if !ok || v != "first" {
+		t.Fatal(err)
+	}
+}
