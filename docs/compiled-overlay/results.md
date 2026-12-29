@@ -1570,6 +1570,77 @@ about 291 kB more than the managed implementation on this graph.
 The process peak fell in all four comparisons. Use the live heap
 figures when estimating the cost of keeping several machines alive.
 
+### Paged snapshots on the first search
+
+A first direct search does not know the state count. For snapshots
+larger than 128 bytes, the [visited set](../../visited.go) fills pages
+and grows an index of four-byte fingerprints and four-byte IDs. A hit
+requires equality of the complete snapshot. Only the count survives
+the search. The [public ID view](../../boundary_ids.go) keeps its
+own pages across searches so earlier IDs remain valid. A fingerprint
+replaces an eight-byte hash in the storage estimate and `MaxBytes`.
+
+The [120 child measurements](paged-children.csv) compare `73bc92b9`
+and `a8a9e023` with the [typed group procedure](#first-searches-with-typed-mutex-groups),
+including `direct` in the subbenchmark filter. Times are medians in
+µs. Ratios give the paired median and upper 95% bound for 20 pairs.
+All 120 searches checked 1,387 reached states, 4,332 steps and 2,946
+runs per iteration.
+
+| Search | Before | Pages | Pages / before | Allocations before / pages |
+| --- | ---: | ---: | ---: | ---: |
+| Direct | 643 | 521 | 0.811 / 0.820 | 1,473 / 103 |
+| Storage report | 925 | 857 | 0.930 / 0.933 | 109 / 96 |
+| Checkpoint | 1,213 | 1,151 | 0.947 / 0.955 | 1,609 / 1,596 |
+
+Benchstat measured median time reductions of 18.97%, 7.31% and
+5.07% (all p < 0.001). Direct search allocated 422,701 bytes, down
+from 485,106. Reports and checkpoints saved about 42 kB each.
+
+The [140 public entry point samples](paged-searches.csv) repeat
+the [first-search comparison](#first-row-buffer-search-and-peak-memory)
+at `a8a9e023`. The reference for compact is the direct model search.
+
+| Search | Default µs | Compiled µs | Compiled / default |
+| --- | ---: | ---: | ---: |
+| Direct | 2,276 | 524 | 0.230 / 0.232 |
+| Compact | 2,276 | 748 | 0.329 / 0.331 |
+| Storage report | 2,247 | 862 | 0.384 / 0.387 |
+| Checkpoint | 2,536 | 1,153 | 0.455 / 0.457 |
+
+Profiles of 2,500 first direct searches put 1.19 s under
+`traversal.claim` before the change and 0.68 s after. Map insertion
+alone previously took 0.42 s. In the new allocation profile,
+`snapshotPages.claim` accounted for 90.1% of sampled bytes directly,
+plus 7.3% growing the index. The Go 1.27.5 compiler inlined the
+page lookup on fingerprint matches and public ID loads.
+
+The [121 memory samples](paged-memory.csv) repeat the [live heap
+procedure](#first-row-buffer-search-and-peak-memory) with 11 fresh
+processes per row. The public ID view retained 20,560 fewer bytes
+in each comparison. It still retained about 246 kB more than the
+default model. The process peaks include package loading and rose
+by 80–576 KiB for the compiled searches in this run.
+
+| Runner | Search | Additional B | Live B | Peak KiB |
+| --- | --- | ---: | ---: | ---: |
+| Before | Direct | 485,080 | 4,560 | 39,076 |
+| Pages | Direct | 422,680 | 4,544 | 39,528 |
+| Before | Compact | 355,992 | 168,400 | 39,040 |
+| Pages | Compact | 355,976 | 168,384 | 39,524 |
+| Before | Storage report | 463,216 | 419,088 | 38,984 |
+| Pages | Storage report | 421,448 | 398,528 | 39,560 |
+| Before | Checkpoint | 615,544 | 512,752 | 39,248 |
+| Pages | Checkpoint | 573,776 | 492,192 | 39,328 |
+| Model | Direct | 293,344 | 152,232 | 37,216 |
+| Model | Storage report | 293,488 | 152,296 | 38,048 |
+| Model | Checkpoint | 445,384 | 245,552 | 37,564 |
+
+A separate prototype interned shared fields and actor frames
+independently and used pairs of IDs as keys. In ten storage pairs
+it cut allocated bytes by 52% but took 25% longer than `73bc92b9`.
+The measured revision keeps one complete snapshot per state.
+
 ### Profiles and exits
 
 Separate two-second PageHits CPU profiles placed 11.2% of default
