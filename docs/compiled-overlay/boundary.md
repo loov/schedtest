@@ -373,10 +373,14 @@ capture the same offers and entry checks. Other edits disable the
 generated compact mutation path.
 
 [Storage accounting](../../internal/ssac/testdata/boundary/storage_test.go)
-and `MaxBytes` use the same ID table as manual stepping. Each entry
-counts two copies of the fixed-size snapshot, one in the slice and
-one as a map key, plus the ID. The estimate excludes spare capacity,
-map overhead and string backing storage. A normal typed search does
+and `MaxBytes` use the same ID table as manual stepping. Optimized
+machines with snapshots up to 128 bytes count two copies of each
+snapshot, one in the slice and one as a map key, plus the ID.
+[Larger snapshots](../../boundary_ids.go) occupy one slot in paged
+storage plus an eight-byte hash and four-byte ID in the index.
+Hash collisions always compare the full snapshot. The estimate
+excludes spare capacity, map overhead and string backing storage.
+A normal typed search does
 not populate this table.
 
 [Entry reduction](../../internal/ssac/entry.go) can move an actor's

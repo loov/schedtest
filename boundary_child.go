@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -460,41 +459,8 @@ func compiledView[S comparable](src Machine[S], mode ModelMode, steps command.Sc
 	m := newModelMachine(src.Actors)
 	m.execution = &executionData[ModelState]{mode: mode, steps: steps}
 	src.editExecution().steps = steps
-	var mu sync.Mutex
-	states := []S{src.Initial}
-	var ids map[S]ModelState
-	perState := int64(reflect.TypeFor[S]().Size())
-	if mode == ModelOptimized {
-		ids = map[S]ModelState{src.Initial: 0}
-		// Also count the map key and ID, excluding map overhead and spare capacity.
-		perState = 2*perState + int64(reflect.TypeFor[ModelState]().Size())
-	}
-	m.StorageBytes = func() int64 {
-		mu.Lock()
-		defer mu.Unlock()
-		return int64(len(states)) * perState
-	}
-	load := func(id ModelState) S {
-		mu.Lock()
-		defer mu.Unlock()
-		return states[id]
-	}
-	save := func(s S) ModelState {
-		mu.Lock()
-		defer mu.Unlock()
-		if id, ok := ids[s]; ok {
-			return id
-		}
-		id := ModelState(len(states))
-		if int(id) != len(states) {
-			panic(limitation("compiled state ID limit exceeded"))
-		}
-		if ids != nil {
-			ids[s] = id
-		}
-		states = append(states, s)
-		return id
-	}
+	load, save, storage := snapshotIDs(src.Initial, mode)
+	m.StorageBytes = storage
 	m.Offer = func(id ModelState, a int) (string, int) { return src.Offer(load(id), a) }
 	m.Resume = func(id ModelState, c Choice) ModelState { return save(src.Resume(load(id), c)) }
 	m.Site = func(id ModelState, a int) string { return src.Site(load(id), a) }

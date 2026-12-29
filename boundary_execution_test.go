@@ -151,3 +151,85 @@ func TestCompiledCopyReuse(t *testing.T) {
 		})
 	}
 }
+
+// Force a collision at the initial snapshot and wrap through zero.
+// Both the page boundaries and the map's own capacity change.
+func TestWideSnapshotCollisions(t *testing.T) {
+	type state [24]uint64
+	const hash = ^uint64(0)
+	table := wideSnapshots[state]{pageSize: 3, index: map[uint64]ModelState{hash: 0}}
+	for i := range 160 {
+		s := state{23: uint64(i)}
+		if got := table.intern(hash, s); got != ModelState(i) {
+			t.Fatal(i, got)
+		}
+	}
+	for i := 159; i >= 0; i-- {
+		s := state{23: uint64(i)}
+		if id := table.intern(hash, s); id != ModelState(i) || table.load(id) != s {
+			t.Fatal(i, id)
+		}
+	}
+	if len(table.index) != 160 {
+		t.Fatal(len(table.index))
+	}
+}
+
+func TestWideSnapshotIDs(t *testing.T) {
+	type state struct {
+		values [128]byte
+		name   string
+	}
+	var initial state
+	for _, mode := range []ModelMode{ModelOptimized, ModelReference, ModelCompare} {
+		load, save, storage := snapshotIDs(initial, mode)
+		per := int64(unsafe.Sizeof(initial))
+		if mode == ModelOptimized {
+			per += 12
+		}
+		if storage() != per || load(0) != initial {
+			t.Fatal(mode, storage(), per)
+		}
+		s := state{name: "copied"}
+		for i := range 200 {
+			s.values[127] = byte(i)
+			if id := save(s); id != ModelState(i+1) || load(id) != s {
+				t.Fatal(mode, i, id)
+			}
+		}
+		for i := range 200 {
+			s.values[127] = byte(i)
+			prev := ModelState(i + 1)
+			if load(prev) != s {
+				t.Fatal("changed snapshot", mode, i)
+			}
+			if id := save(s); (id == prev) != (mode == ModelOptimized) || load(id) != s {
+				t.Fatal(mode, i, prev, id)
+			}
+		}
+		n := int64(401)
+		if mode == ModelOptimized {
+			n = 201
+		}
+		if storage() != n*per {
+			t.Fatal(mode, storage(), n*per)
+		}
+	}
+}
+
+func TestWideSnapshotReaders(t *testing.T) {
+	type state [24]uint64
+	load, save, storage := snapshotIDs(state{}, ModelOptimized)
+	for start := range 4 {
+		t.Run("steps", func(t *testing.T) {
+			t.Parallel()
+			for i := range 256 {
+				s := state{0: uint64((start + i) % 256)}
+				id := save(s)
+				if load(id) != s || save(s) != id || storage() < int64(id+1)*int64(unsafe.Sizeof(s)+12) {
+					t.Fatal(i, id)
+				}
+			}
+		})
+	}
+}
