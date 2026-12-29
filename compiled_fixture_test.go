@@ -188,16 +188,12 @@ func buildFixture(t *testing.T, tmp, dir string, code []byte, files map[string]s
 	driver := fmt.Sprintf(`package %s
 
 import (
- "flag"
- "testing"
+ testingSSA "testing"
+ fixturetestSSA "github.com/loov/schedtest/internal/fixturetest"
 )
 
-func TestSchedtestFixture(t *testing.T) {
- checks:=map[string]func(*testing.T){%s}
- id:=flag.Arg(0)
- check:=checks[id]
- if flag.NArg()!=1 || check==nil { t.Fatalf("unknown fixture %%q",id) }
- t.Run(id,check)
+func TestSchedtestFixture(t *testingSSA.T) {
+ fixturetestSSA.Run(t,map[string]func(*testingSSA.T){%s})
 }
 `, f.Name.Name, checks)
 	addFixtureSource(t, dir, files, "driver", []byte(driver))
@@ -240,12 +236,12 @@ func requireFixture(t *testing.T, dir, bin, setup, id string, leaves ...string) 
 }
 
 func TestFixtureDispatch(t *testing.T) {
-	bin := buildFixture(t, t.TempDir(), fixedDir, []byte("package fixed\n"), map[string]string{}, `
- "inline.1": func(t *testing.T){},
- "removed":func(t *testing.T){t.Run("compiled",func(t *testing.T){})},
- "inlineX1": func(t *testing.T){t.Fatal("wrong sibling")},
- "frame":func(t *testing.T){t.Skip("probe")},
- "partial":func(t *testing.T){t.Run("child",func(t *testing.T){t.Skip("probe")})},
+	bin := buildFixture(t, t.TempDir(), fixedDir, []byte("package fixed\ntype flag int\ntype fixturetest int\ntype testing int\n"), map[string]string{}, `
+ "inline.1": func(t *testingSSA.T){},
+ "removed":func(t *testingSSA.T){t.Run("compiled",func(t *testingSSA.T){})},
+ "inlineX1": func(t *testingSSA.T){t.Fatal("wrong sibling")},
+ "frame":func(t *testingSSA.T){t.Skip("probe")},
+ "partial":func(t *testingSSA.T){t.Run("child",func(t *testingSSA.T){t.Skip("probe")})},
  `)
 	info, err := buildinfo.ReadFile(bin)
 	if err != nil {
@@ -298,7 +294,7 @@ func runMachineChecks(t *testing.T, dir string, fn *ssa.Function, code []byte, c
 	for _, c := range checks {
 		compare = compare || c.compare
 		probes = probes || c.kind == "Graph" || c.kind == "Lanes"
-		fmt.Fprintf(&binding, "var check%sSSA=fixturetest.%s[worldSSA]{Fixed:%s, Model:modelSSA, %s}\n", c.kind, c.kind, c.factory, c.params)
+		fmt.Fprintf(&binding, "var check%sSSA=fixturetestSSA.%s[worldSSA]{Fixed:%s, Model:modelSSA, %s}\n", c.kind, c.kind, c.factory, c.params)
 		add := func(method string) {
 			id := c.kind + "." + method
 			fmt.Fprintf(&entries, "%q:check%sSSA.%s,\n", id, c.kind, method)
@@ -312,7 +308,7 @@ func runMachineChecks(t *testing.T, dir string, fn *ssa.Function, code []byte, c
 	if compare {
 		addManagedReference(t, dir, files, fn)
 	}
-	imports := `import "github.com/loov/schedtest/internal/fixturetest"`
+	imports := `import fixturetestSSA "github.com/loov/schedtest/internal/fixturetest"`
 	if probes {
 		imports += `
 import st "github.com/loov/schedtest"`
@@ -366,7 +362,7 @@ func buildStructCase(t *testing.T, tmp, dir string, pkg *ssa.Package, setup, tar
 			t.Fatalf("%s %s: %v", setup, layout, err)
 		}
 		addFixtureSource(t, dir, files, layout, src.Bind(layout))
-		fmt.Fprintf(&entries, "%q:func(t *testing.T){check%s(t,%smachineSSA,modelSSA", layout, setup, layout)
+		fmt.Fprintf(&entries, "%q:func(t *testingSSA.T){check%s(t,%smachineSSA,modelSSA", layout, setup, layout)
 		if probe != "" {
 			fmt.Fprintf(&entries, ","+probe, layout)
 		}
