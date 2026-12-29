@@ -230,3 +230,43 @@ func TestFrameBlockResume(t *testing.T) {
 		}
 	}
 }
+
+// A binding reads the frame at execution. It cannot intern a literal
+// early, drop a third result or omit a callee needed by a deferred op.
+func TestFrameExitBinding(t *testing.T) {
+	arg := new(ssa.Parameter)
+	one := ssa.NewConst(constant.MakeInt64(1), types.Typ[types.Int])
+	late := ssa.NewConst(constant.MakeString("late"), types.Typ[types.String])
+	ret := func(results ...ssa.Value) *ssa.Return { return &ssa.Return{Results: results} }
+	deferOp := func(args ...ssa.Value) *ssa.Defer { return &ssa.Defer{Call: ssa.CallCommon{Args: args}} }
+	for _, tc := range []struct {
+		name string
+		ins  ssa.Instruction
+		op   *intrinsic
+		want bool
+	}{
+		{"pair", ret(arg, one), nil, true},
+		{"duplicate", ret(arg, arg), nil, true},
+		{"late", ret(one, late), nil, false},
+		{"three", ret(one, arg, arg), nil, false},
+		{"defer", deferOp(arg), &intrinsic{}, true},
+		{"defer constant", deferOp(one), &intrinsic{}, true},
+		{"defer late", deferOp(late), &intrinsic{}, false},
+		{"defer callee", deferOp(arg), &intrinsic{use: takesCallee}, false},
+		{"defer function", deferOp(arg), nil, false},
+		{"defer zero", deferOp(), &intrinsic{}, false},
+		{"defer two", deferOp(arg, arg), &intrinsic{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := new(function)
+			f.slots = map[ssa.Value]int{arg: 3}
+			f.ops = []operands{{op: tc.op}}
+			if got := f.bindInputs(0, tc.ins); got != tc.want || f.ops[0].direct != tc.want {
+				t.Fatal(got, f.ops[0].direct)
+			}
+			if !tc.want && len(f.literals) != 0 {
+				t.Fatal("retained literals", f.literals)
+			}
+		})
+	}
+}

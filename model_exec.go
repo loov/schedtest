@@ -1007,6 +1007,9 @@ func (frameOps) Return(v *Executor, f *frame, i *ssa.Return) bool {
 	if len(i.Results) == 1 {
 		op := &f.ops[f.pc]
 		x = op.input(v, op.x, i.Results[0])
+	} else if len(i.Results) == 2 && f.ops[f.pc].direct {
+		op := &f.ops[f.pc]
+		x = v.pack(f.operand(op.x), f.operand(op.y))
 	} else if len(i.Results) > 1 {
 		var buf [4]int64
 		x = v.pack(v.arguments(buf[:0], i.Results)...)
@@ -1077,6 +1080,8 @@ func (v *Executor) deferCall(f *frame, c *ssa.CallCommon) {
 	var buf [8]int64
 	data := buf[:0]
 	switch op := &f.ops[f.pc]; {
+	case op.direct:
+		data = append(data, -op.deferred, f.operand(op.x))
 	case op.op != nil:
 		a := v.operands(op.op, c)
 		data = append(append(data, -op.deferred), a[:len(v.deferred[op.deferred-1].operands)]...)

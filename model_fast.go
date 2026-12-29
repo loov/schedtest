@@ -236,11 +236,22 @@ func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
 		if len(c.Args) > 1 {
 			y = c.Args[1]
 		}
-	case *ssa.Return:
-		if len(i.Results) != 1 {
+	case *ssa.Defer:
+		// Bind the slot. The defer reads it each time it runs. A call
+		// that needs its callee has another word to capture.
+		if op.op == nil || op.op.use&takesCallee != 0 || len(i.Call.Args) != 1 {
 			return false
 		}
-		x = i.Results[0]
+		x = i.Call.Args[0]
+	case *ssa.Return:
+		switch len(i.Results) {
+		case 1:
+			x = i.Results[0]
+		case 2:
+			x, y = i.Results[0], i.Results[1]
+		default:
+			return false
+		}
 	case *ssa.If:
 		x, branch = i.Cond, i.Block()
 	case *ssa.Jump:

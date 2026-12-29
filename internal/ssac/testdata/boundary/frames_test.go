@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"sync"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -49,6 +50,9 @@ func framePaths(t *testing.T) {
 			cfg.Check(t, frameOperands, st.Options{})
 			cfg.Check(t, frameSlices, st.Options{})
 			cfg.Check(t, frameCalls, st.Options{})
+			bound := cfg
+			bound.MaxInstructions = 10000
+			bound.Check(t, frameExits, st.Options{})
 			cfg.Check(t, frameEdges, st.Options{})
 			if got := cfg.Check(t, frameLabels, st.Options{Exhaustive: true}); got.Runs != 4 {
 				t.Fatal("wrong number of choices", got)
@@ -304,6 +308,36 @@ func frameEdges(s *st.Scenario) {
 		}
 		if n == 1 && (x != 1 || y != 0) || n == 2 && (x != 0 || y != 2) {
 			panic("sequential phi moves")
+		}
+	})
+}
+
+// A defer captures its receiver now. Change the local pointer and
+// suspend before returning two live values through the same call site.
+func frameExitPair[T ~int](a *st.Actor, p, q *sync.Mutex, x T) (T, T) {
+	p.Lock()
+	defer p.Unlock()
+	p = q
+	a.Step("held")
+	if !p.TryLock() {
+		panic("wrong lock")
+	}
+	p.Unlock()
+	return x + 1, x
+}
+
+func frameExits(s *st.Scenario) {
+	var p, q sync.Mutex
+	s.Go("pair", func(a *st.Actor) {
+		type count int
+		held, other := &p, &q
+		for i := count(1); i <= 3; i++ {
+			first, second := frameExitPair(a, held, other, i)
+			if first != i+1 || second != i || !held.TryLock() {
+				panic("wrong pair or deferred receiver")
+			}
+			held.Unlock()
+			held, other = other, held
 		}
 	})
 }
