@@ -212,3 +212,89 @@ func TestImport(t *testing.T){
 	run("5", false)
 	run("5", false, "-trimpath")
 }
+
+// No named setup can bring this dependency into the compiled child.
+// The factory literal moves when its file is overlaid.
+func TestImportedLiterals(t *testing.T) {
+	dir := docModule(t)
+	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
+	if err := os.Mkdir(filepath.Join(dir, "lib"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const lib = `package lib
+import (
+ "testing"
+ st "github.com/loov/schedtest"
+)
+type S = *st.Scenario
+func New() func(S) {
+ var optional *testing.T
+ return func(s S) {
+  s.Go("actor",func(a *st.Actor){if optional!=nil {a.Fatal("non-nil")};a.Choose("pick",2)})
+ }
+}
+var Case = func(s S,n *int) {
+ s.Go("case",func(a *st.Actor){a.Choose("pick",*n)})
+}
+type Factory struct{}
+func (*Factory) Setup() func(S) {
+ return func(s S) { s.Go("method",func(a *st.Actor){a.Choose("pick",3)}) }
+}
+func Handle(t *testing.T) func(S) {
+ return func(s S){ s.Go("helper",func(*st.Actor){t.Helper()}) }
+}
+func Capture(n int) func(S) {
+ return func(s S){ s.Go("capture",func(a *st.Actor){a.Choose("pick",n)}) }
+}
+func Generic[T any]() func(S) {
+ return func(s S){}
+}
+var Pair = []func(S){func(s S){},func(s S){}}
+`
+	const host = `package example
+import (
+ "os"
+ "strings"
+ "testing"
+ "doccheck/lib"
+ st "github.com/loov/schedtest"
+)
+func TestLiterals(t *testing.T) {
+ src,err:=os.ReadFile("lib/lib.go")
+ if err!=nil {t.Fatal(err)}
+ edit:="\n"+strings.Replace(string(src),",2)",",4)",1)
+ cfg:=st.ModelConfig{Overlay:map[string][]byte{"lib.go":[]byte(edit)}}
+ shared:=cfg
+ shared.SharedMemory=true
+ st.RunTestWithVariants(t,[]st.ModelConfig{cfg,shared},func(t *testing.T){
+  for _,c:=range []st.ModelConfig{{},{SharedMemory:true},cfg,shared}{
+   want:=2
+   if c.Overlay!=nil {want=4}
+   if got:=c.Check(t,lib.New(),st.Options{});!got.Complete || got.Runs!=want {t.Fatalf("want %d: %v",want,got)}
+  }
+  n:=5
+  if got:=st.CheckCase(t,&n,lib.Case,st.Options{});!got.Complete || got.Runs!=5 {t.Fatal(got)}
+  f:=new(lib.Factory)
+  if got:=st.Check(t,f.Setup(),st.Options{});!got.Complete || got.Runs!=3 {t.Fatal(got)}
+  for text,setup:=range map[string]func(*st.Scenario){
+    "captured variable":lib.Capture(2),
+    "captured testing handle":lib.Handle(t),
+    "type arguments":lib.Generic[int](),
+    "own line":lib.Pair[1],
+  }{
+   if _,err:=st.Compile(setup);err==nil || !strings.Contains(err.Error(),text){t.Errorf("want %q, got %v",text,err)}
+  }
+ })
+}
+`
+	for name, src := range map[string]string{"lib/lib.go": lib, "example_test.go": host} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, flags := range [][]string{{}, {"-trimpath"}} {
+		if out, err := goTest(dir, flags...); err != nil {
+			t.Fatalf("%v: %v\n%s", flags, err, out)
+		}
+	}
+}

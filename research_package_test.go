@@ -36,7 +36,7 @@ func TestStudyFixedPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	inputs := make(map[*token.File][]byte)
-	pkg, err := loadOverlayFiles(meta, paths, nil, inputs)
+	pkg, err := loadOverlayFiles(meta, paths, nil, inputs, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

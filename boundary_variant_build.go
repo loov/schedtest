@@ -32,7 +32,7 @@ func loadVariant(meta gosource.Package, paths []string, source sourceVariant, in
 		inputs = maps.Clone(inputs)
 	}
 	v := &variantBuild{sourceVariant: source, inputs: inputs}
-	v.pkg, v.err = loadOverlayFiles(meta, paths, source.config.Overlay, inputs)
+	v.pkg, v.err = loadOverlayFiles(meta, paths, source.config.Overlay, inputs, nil)
 	if v.err != nil {
 		return v
 	}

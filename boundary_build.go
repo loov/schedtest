@@ -165,18 +165,13 @@ func buildBoundary(ctx context.Context, dir string, sources sourceVariants) ([]b
 		if err != nil {
 			return nil, err
 		}
-		var inputs map[*token.File][]byte
-		for _, source := range sources {
-			if len(source.config.Overlay) > 0 {
-				inputs = make(map[*token.File][]byte)
-				break
-			}
-		}
-		pkg, err := loadOverlayFiles(meta, paths, nil, inputs)
+		inputs := sources.overlayInputs()
+		literals := literalImports{}
+		pkg, err := loadOverlayFiles(meta, paths, nil, inputs, literals)
 		if err != nil {
 			return nil, err
 		}
-		if err := writeImports(pkg, meta, dir, files, sources, imports); err != nil {
+		if err := literals.writeImports(pkg, meta, dir, files, sources, imports); err != nil {
 			return nil, err
 		}
 		if err := boundaryFiles(pkg, meta, dir, files, nil); err != nil {
@@ -204,24 +199,36 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 	return writeMachines(pkg, meta, dir, files, frames, nil)
 }
 
-func setupSignature(fn *ssa.Function) bool {
-	sig := fn.Signature
+func (sources sourceVariants) overlayInputs() map[*token.File][]byte {
+	for _, source := range sources {
+		if len(source.config.Overlay) > 0 {
+			return make(map[*token.File][]byte)
+		}
+	}
+	return nil
+}
+
+func setupSignature(sig *types.Signature) bool {
 	n := sig.Params().Len()
 	if sig.Recv() != nil {
 		n++
 	}
-	return (n <= 2 || n == 3 && historyArgs(fn) != nil) &&
+	return (n <= 2 || n == 3 && historySignature(sig) != nil) &&
 		sig.Results().Len() == 0 && !sig.Variadic()
 }
 
-func writeMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, variant *variantBuild) error {
+func setupRoots(pkg *ssa.Package) []*ssa.Function {
 	var roots []*ssa.Function
 	visitScenarios(pkg, func(fn *ssa.Function) {
-		if setupSignature(fn) {
+		if setupSignature(fn.Signature) {
 			roots = append(roots, fn)
 		}
 	})
-	return writeMachineRoots(pkg, meta, dir, files, frames, variant, roots)
+	return roots
+}
+
+func writeMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, variant *variantBuild) error {
+	return writeMachineRoots(pkg, meta, dir, files, frames, variant, setupRoots(pkg))
 }
 
 func writeMachineFile(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, src []byte) error {

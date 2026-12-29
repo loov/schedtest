@@ -83,8 +83,8 @@ func TestImportedSetupSignatures(t *testing.T) {
 		"generic": false, "variadic": false, "result": false,
 	} {
 		fn := pkg.Func(name)
-		if importedSetup(fn) != want || importedSetup(&ssa.Function{Signature: fn.Signature}) != want {
-			t.Errorf("%s: want imported setup %t with and without a body", name, want)
+		if importedSetup(fn.Signature) != want {
+			t.Errorf("%s: want imported setup %t", name, want)
 		}
 	}
 }

@@ -60,8 +60,8 @@ and [release checklist](#release-checklist) govern removal of the old code.
 ## Starting point
 
 [`RunTest`](boundary.md) supports `Check`, `Compile`, `CompileLinear`
-and their case variants on local setups and named setups in
-same-module source dependencies. `ModelOptimized`,
+and their case variants on named setups and literals in the test
+package and [same-module source dependencies](../../boundary_cache_test.go). `ModelOptimized`,
 `ModelReference`, `ModelCompare`, [shared memory](boundary.md#shared-memory),
 pool reuse and runtime budgets can be selected in the callback.
 Declare source edits, package initialization, pool factories, sentinel

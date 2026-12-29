@@ -633,9 +633,12 @@ func (v *Executor) part(x, total, start, n int64) int64 {
 }
 
 func historyArgs(root *ssa.Function) *types.TypeList {
+	return historySignature(root.Signature)
+}
+
+func historySignature(sig *types.Signature) *types.TypeList {
 	// A receiver occupies the first SSA parameter but is separate
 	// from the declared parameters in the signature.
-	sig := root.Signature
 	i := 1
 	if sig.Recv() != nil {
 		i = 0

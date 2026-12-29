@@ -28,6 +28,7 @@ type loader struct {
 	build             gosource.Build
 	overlay           map[string][]byte
 	inputs            map[*token.File][]byte // optional original root files for matching overlay positions
+	literals          literalImports         // optional setup discovery for a compiled test
 	dir, module, root string
 	xtest             bool
 	prog              *ssa.Program
@@ -58,11 +59,11 @@ func overlayPath(dir, name string) string {
 }
 
 func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byte) (*ssa.Package, error) {
-	return loadOverlayFiles(meta, paths, overlay, nil)
+	return loadOverlayFiles(meta, paths, overlay, nil, nil)
 }
 
-func loadOverlayFiles(meta gosource.Package, paths []string, overlay map[string][]byte, inputs map[*token.File][]byte) (*ssa.Package, error) {
-	l := &loader{inputs: inputs, build: meta.Build, dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}, contracts: map[string]token.Position{}}
+func loadOverlayFiles(meta gosource.Package, paths []string, overlay map[string][]byte, inputs map[*token.File][]byte, literals literalImports) (*ssa.Package, error) {
+	l := &loader{inputs: inputs, literals: literals, build: meta.Build, dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}, contracts: map[string]token.Position{}}
 	if len(overlay) > 0 {
 		l.overlay = make(map[string][]byte, len(overlay))
 		for name, src := range overlay {
@@ -95,6 +96,7 @@ func loadOverlayFiles(meta gosource.Package, paths []string, overlay map[string]
 		}
 		l.prog = ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug)
 		clear(l.local)
+		clear(l.literals)
 	}
 	if err != nil {
 		return nil, err
@@ -525,6 +527,9 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		if l.prog.Package(imp) == nil {
 			l.prog.CreatePackage(imp, nil, nil, true)
 		}
+	}
+	if l.literals != nil && !root && module != nil && module.Path == l.module {
+		l.literals.record(pkg, info)
 	}
 	prepareConversions(info, files)
 	prepareRanges(info)

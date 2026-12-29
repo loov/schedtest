@@ -143,7 +143,8 @@ func studyDeclared(t *testing.T, names []string) map[string]bool {
 		t.Fatal(err)
 	}
 	inputs := map[*token.File][]byte{}
-	pkg, err := loadOverlayFiles(meta, paths, nil, inputs)
+	literals := literalImports{}
+	pkg, err := loadOverlayFiles(meta, paths, nil, inputs, literals)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +196,7 @@ func studyDeclared(t *testing.T, names []string) map[string]bool {
 			sources = append(sources, imports[id])
 		}
 		t.Logf("%d imported source variants", len(sources))
-		if err := writeImports(pkg, meta, tmp, files, sources, map[string]bool{}); err != nil {
+		if err := literals.writeImports(pkg, meta, tmp, files, sources, map[string]bool{}); err != nil {
 			t.Fatal(err)
 		}
 	}

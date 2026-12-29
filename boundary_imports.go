@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/types"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -16,15 +18,28 @@ import (
 // Inspect the declaration before loading the dependency as a root.
 // Export data has signatures even when SSA has no body or parameters.
 // A named generic function fails checkSetupForm before site lookup.
-func importedSetup(fn *ssa.Function) bool {
-	sig := fn.Signature
+func importedSetup(sig *types.Signature) bool {
 	return sig.Recv() == nil && sig.TypeParams().Len() == 0 &&
-		sig.Params().Len() > 0 && scenarioPointer(sig.Params().At(0).Type()) && setupSignature(fn)
+		sig.Params().Len() > 0 && scenarioPointer(sig.Params().At(0).Type()) && setupSignature(sig)
 }
 
-// Collect named setups from same-module sources already loaded for
+// The loader builds dependency bodies lazily. Find literals in the
+// existing type information before SSA discards it, so a factory or
+// package initializer need not export a named setup.
+type literalImports map[*types.Package]bool
+
+func (imports literalImports) record(pkg *types.Package, info *types.Info) {
+	for expr, tv := range info.Types {
+		if _, ok := expr.(*ast.FuncLit); ok && importedSetup(tv.Type.(*types.Signature)) {
+			imports[pkg] = true
+			return
+		}
+	}
+}
+
+// Collect setups from same-module sources already loaded for
 // analysis. The internal and external test packages can share imports.
-func writeImports(host *ssa.Package, meta gosource.Package, dir string, files map[string]string, sources sourceVariants, seen map[string]bool) error {
+func (literals literalImports) writeImports(host *ssa.Package, meta gosource.Package, dir string, files map[string]string, sources sourceVariants, seen map[string]bool) error {
 	if meta.Module == nil {
 		return nil
 	}
@@ -35,9 +50,13 @@ func writeImports(host *ssa.Package, meta gosource.Package, dir string, files ma
 		if dep == host || path == meta.ImportPath || seen[path] || !local {
 			continue
 		}
+		if literals[dep.Pkg] {
+			paths[path] = true
+			continue
+		}
 		for _, member := range dep.Members {
 			fn, ok := member.(*ssa.Function)
-			if ok && fn.Pos().IsValid() && importedSetup(fn) {
+			if ok && fn.Pos().IsValid() && importedSetup(fn.Signature) {
 				paths[path] = true
 				break
 			}
@@ -67,16 +86,12 @@ func writeImport(host *ssa.Package, meta, dep gosource.Package, dir string, file
 	if err != nil {
 		return err
 	}
-	pkg, err := loadOverlayFiles(dep, paths, nil, nil)
+	inputs := sources.overlayInputs()
+	pkg, err := loadOverlayFiles(dep, paths, nil, inputs, nil)
 	if err != nil {
 		return err
 	}
-	var roots []*ssa.Function
-	visitScenarios(pkg, func(fn *ssa.Function) {
-		if obj := fn.Object(); obj != nil && obj.Parent() == pkg.Pkg.Scope() && setupSignature(fn) {
-			roots = append(roots, fn)
-		}
-	})
+	roots := setupRoots(pkg)
 	if len(roots) == 0 {
 		return nil
 	}
@@ -86,7 +101,7 @@ func writeImport(host *ssa.Package, meta, dep gosource.Package, dir string, file
 	for _, source := range append(sourceVariants{{}}, sources...) {
 		var variant *variantBuild
 		if source.id != "" {
-			variant = loadVariant(dep, paths, source, nil)
+			variant = loadVariant(dep, paths, source, inputs)
 		}
 		for _, fn := range roots {
 			pos := pkg.Prog.Fset.Position(fn.Pos())

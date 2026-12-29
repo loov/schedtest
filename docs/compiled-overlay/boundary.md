@@ -847,11 +847,14 @@ generated file once all users in the package have moved.
 
 * `Check`, `Compile`, `CompileLinear` and their case variants support
   local setups that pass model analysis and binding. The builder
-  also finds [named setups](../../boundary_imports.go) in same-module
-  dependencies loaded from source. These use managed frames and the
-  dependency's ordinary Go files. Both builds with and without
-  `-trimpath` keep the package in the lookup key. Imported closures,
-  undeclared runtime edits and explicit `Interpret` requests remain
+  also finds [named setups and function literals](../../boundary_imports.go)
+  in same-module dependencies loaded from source. These use managed
+  frames and the dependency's ordinary Go files. Both builds with and
+  without `-trimpath` keep the package in the lookup key. The model
+  must be able to reconstruct any captures from those files. For
+  example, a factory can return a closed setup, but a testing handle
+  supplied only by the importing package has no visible initializer.
+  Undeclared runtime edits and explicit `Interpret` requests remain
   outside the boundary. Use [declared variants](#declaring-source-variants)
   for changes to the call graph.
 * The [fixed specialization](results.md#how-many-setups-can-use-typed-snapshots)
