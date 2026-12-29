@@ -11,7 +11,7 @@ import (
 // FrameShape groups a short sequence of typed operations. Chunking keeps
 // generated functions small even for unrolled loops. Only the code is
 // shared. The current frame supplies the operands at each use.
-type FrameShape [4]FrameOp
+type FrameShape [8]FrameOp
 
 type FrameOp byte
 
@@ -166,6 +166,16 @@ func FrameInstruction(ins ssa.Instruction) (FrameOp, error) {
 	return emptyOp, fmt.Errorf("%s: unsupported frame instruction %T", ins.Parent().Prog.Fset.Position(ins.Pos()), ins)
 }
 
+// EndsBlock reports whether generated code must reload the continuation.
+// A call can fall through on the same frame when it finishes immediately.
+func (op FrameOp) EndsBlock() bool {
+	switch op {
+	case opJump, opIf, opGo, opRunDefers, opReturn, opPanic, channelOp:
+		return true
+	}
+	return false
+}
+
 // Key has a fixed width. Empty slots are distinct from phi nodes.
 func (s FrameShape) Key() string {
 	var key [len(s)]byte
@@ -187,18 +197,15 @@ func (s FrameShape) Emit(w io.Writer) {
 		fmt.Fprintf(w, "case %d:if v.SSAEnter(f){return true}\n", j)
 		next := j+1 < len(s) && s[j+1] != emptyOp && s[j+1] != phiOp
 		method := frameMethods[op]
+		if op.EndsBlock() || op == opCall && !next {
+			fmt.Fprintf(w, "return st.SSAOps{}.%s(v,f,st.SSAAction(f,st.SSAOps{}.%s))\n", method, method)
+			continue
+		}
 		switch op {
 		case opUnOp, opStore, opFieldAddr, opIndexAddr:
 			fmt.Fprintf(w, "f.SSA%s(v)\n", method)
 		case opCall:
-			if next {
-				fmt.Fprintln(w, "if stop,next:=(st.SSAOps{}).CallNext(v,f,st.SSAAction(f,st.SSAOps{}.Call));!next{return stop}")
-				break
-			}
-			fallthrough
-		case opJump, opIf, opGo, opRunDefers, opReturn, opPanic, channelOp:
-			fmt.Fprintf(w, "return st.SSAOps{}.%s(v,f,st.SSAAction(f,st.SSAOps{}.%s))\n", method, method)
-			continue
+			fmt.Fprintln(w, "if stop,next:=(st.SSAOps{}).CallNext(v,f,st.SSAAction(f,st.SSAOps{}.Call));!next{return stop}")
 		case opMapUpdate, opDefer, OperandCheckOp:
 			fmt.Fprintf(w, "st.SSAOps{}.%s(v,f,st.SSAAction(f,st.SSAOps{}.%s))\n", method, method)
 		default:

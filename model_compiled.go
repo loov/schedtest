@@ -13,29 +13,34 @@ import (
 type compiledBlock func(*Executor, *frame, int) bool
 type compiledBlocks map[string]compiledBlock
 
-func frameShape(code []ssa.Instruction) (ssac.FrameShape, error) {
+// frameShape takes one straight-line prefix. Stop at a change of
+// continuation so unrelated successors can share their generated code.
+func frameShape(code []ssa.Instruction) (ssac.FrameShape, int, error) {
 	var shape ssac.FrameShape
-	for j, ins := range code {
+	n := min(len(code), len(shape))
+	for j, ins := range code[:n] {
 		if _, ok := ins.(*operandCheck); ok {
 			shape[j] = ssac.OperandCheckOp
 			continue
 		}
 		op, err := ssac.FrameInstruction(ins)
 		if err != nil {
-			return shape, err
+			return shape, 0, err
 		}
 		shape[j] = op
+		if op.EndsBlock() {
+			return shape, j + 1, nil
+		}
 	}
-	return shape, nil
+	return shape, n, nil
 }
 
 const frameSpan = len(ssac.FrameShape{})
 
 func (code compiledBlocks) bind(f *function) {
-	f.bodies = make([]compiledBlock, (len(f.code)+frameSpan-1)/frameSpan)
-	for j := range f.bodies {
-		start := j * frameSpan
-		shape, err := frameShape(f.code[start:min(start+frameSpan, len(f.code))])
+	f.bodies = make([]compiledBlock, len(f.code))
+	for start := 0; start < len(f.code); {
+		shape, n, err := frameShape(f.code[start:])
 		if err != nil {
 			panic(limitation(err.Error()))
 		}
@@ -43,7 +48,11 @@ func (code compiledBlocks) bind(f *function) {
 		if block == nil {
 			panic(limitation(fmt.Sprintf("%s: missing compiled block for %s at pc %d", f.fn.Prog.Fset.Position(f.fn.Pos()), f.fn, start)))
 		}
-		f.bodies[j] = block
+		for j := range n {
+			f.bodies[start+j] = block
+			f.ops[start+j].entry = uint8(j)
+		}
+		start += n
 	}
 }
 
@@ -71,11 +80,7 @@ func (v *Executor) runCompiled() (unwound bool) {
 			}
 			continue
 		}
-		// The PC indexes f.code. Unsigned division lets the compiler
-		// split it into a block and offset with a shift and a mask.
-		const span = uint(frameSpan)
-		pc := uint(f.pc)
-		if f.bodies[pc/span](v, f, int(pc%span)) {
+		if f.bodies[f.pc](v, f, int(f.ops[f.pc].entry)) {
 			return false
 		}
 	}

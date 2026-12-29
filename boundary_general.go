@@ -74,12 +74,13 @@ func (shapes frameShapes) add(host *ssa.Function, variant *variantBuild, shared 
 		for _, ins := range f.code {
 			flags.observe(ins)
 		}
-		for part := range slices.Chunk(f.code, frameSpan) {
-			shape, err := frameShape(part)
+		for code := f.code; len(code) > 0; {
+			shape, n, err := frameShape(code)
 			if err != nil {
 				return 0, 0, err
 			}
 			shapes[shape.Key()] = shape
+			code = code[n:]
 		}
 	}
 	return fn.Prog.Fset.PositionFor(fn.Pos(), false).Offset, flags, nil

@@ -147,19 +147,64 @@ func TestFrameCallNext(t *testing.T) {
 // None of the entries should need their own machine-specific closure.
 func TestFrameBlockBinding(t *testing.T) {
 	f := &function{code: make([]ssa.Instruction, 32*frameSpan+1)}
+	f.ops = make([]operands, len(f.code))
 	for j := range f.code {
 		f.code[j] = &ssa.UnOp{Op: token.NOT}
 	}
 	blocks := compiledBlocks{}
 	for _, part := range [][]ssa.Instruction{f.code[:frameSpan], f.code[:1]} {
-		shape, err := frameShape(part)
+		shape, _, err := frameShape(part)
 		if err != nil {
 			t.Fatal(err)
 		}
 		blocks[shape.Key()] = func(*Executor, *frame, int) bool { return false }
 	}
 	allocs := testing.AllocsPerRun(100, func() { blocks.bind(f) })
-	if len(f.bodies) != 33 || allocs > 1 {
-		t.Fatalf("bound %d blocks in %g allocations, want 33 blocks in one table", len(f.bodies), allocs)
+	if len(f.bodies) != len(f.code) || allocs > 1 {
+		t.Fatalf("bound %d instructions in %g allocations, want one table", len(f.bodies), allocs)
+	}
+}
+
+// A shared access can park in the middle of a block. Calls that
+// temporarily replace the top frame resume there too. Exercise each PC
+// with an unaligned start, a full block and a short tail.
+func TestFrameBlockResume(t *testing.T) {
+	for _, end := range []ssa.Instruction{
+		new(ssa.Jump), new(ssa.If), new(ssa.Return), new(ssa.Panic),
+		new(ssa.Go), new(ssa.RunDefers), new(ssa.Send), new(ssa.Select),
+		&ssa.UnOp{Op: token.ARROW},
+	} {
+		head := []ssa.Instruction{new(ssa.Call), new(ssa.Store), end}
+		full := make([]ssa.Instruction, frameSpan)
+		for j := range full {
+			full[j] = new(ssa.BinOp)
+		}
+		tail := []ssa.Instruction{new(ssa.FieldAddr), new(ssa.Return)}
+		blocks := compiledBlocks{}
+		f := new(function)
+		for _, part := range [][]ssa.Instruction{head, full, tail} {
+			start := len(f.code)
+			f.code = append(f.code, part...)
+			shape, n, err := frameShape(part)
+			if err != nil || n != len(part) {
+				t.Fatalf("%T at %d: size %d, want %d, error %v", end, start, n, len(part), err)
+			}
+			blocks[shape.Key()] = func(_ *Executor, current *frame, entry int) bool {
+				if entry < 0 || entry >= n || start+entry != current.pc {
+					t.Errorf("%T: pc %d entered block %d at %d", end, current.pc, start, entry)
+				}
+				current.pc = -1
+				return true
+			}
+		}
+		f.ops = make([]operands, len(f.code))
+		blocks.bind(f)
+		v := &Executor{t: &thread{frames: []frame{{function: f}}}}
+		for pc := range f.code {
+			v.t.top().pc = pc
+			if v.runCompiled() || v.t.top().pc != -1 {
+				t.Fatalf("%T: did not resume pc %d", end, pc)
+			}
+		}
 	}
 }

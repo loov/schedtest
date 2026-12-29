@@ -56,9 +56,12 @@ The child loads the scenario package on first use of managed frames.
 Before running setup, it selects [generated blocks](results.md#sharing-managed-block-bodies)
 and binds operands for the entire call graph. Missing code fails
 compilation. Each machine owns its heap, stacks and bindings. Identical
-sequences of up to four operations share code. Each block reads the
-active frame's operands. Returning from a call, unwinding a panic or
-resuming a parked actor can enter a block in the middle.
+sequences of up to eight operations share code. A block ends at a
+branch, return, panic, goroutine launch, channel operation or deferred
+call dispatch. A call that finishes immediately can continue in the
+same block. Each program counter selects a block and its entry offset,
+so returning from a call or resuming a parked actor can enter in the
+middle. Every instruction still checks its own budget and shared accesses.
 
 Set `Goroutines`, `MaxCallDepth`, `MaxInstructions`, `MaxHeapWords` and
 `ReusePools` inside the callback. A nonzero setting selects managed

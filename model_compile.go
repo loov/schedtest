@@ -430,6 +430,7 @@ type operands struct {
 	early               token.Pos // set for an early copy of an operand, see operandOrder
 	inputs              []registerInput
 	op                  *intrinsic // what a call runs, or nil
+	entry               uint8      // resume offset in the generated block
 	gap                 gapRule    // of op, or what directiveParks says for the start of a directive
 	basic               uint8      // result kind of a bound narrow integer operation
 	locks               bool       // the directive that starts here may take a lock, see waitLock
