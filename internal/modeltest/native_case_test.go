@@ -347,8 +347,8 @@ func joinedFailure()   { panic(errors.Join(errors.New("failure"))) }
 func deadlineFailure() { panic(context.DeadlineExceeded) }
 func deadlineMessage() { panic(errors.New("context deadline exceeded")) }
 
-func TestNativeBuiltinErrorPanic(t *testing.T) {
-	for i, change := range [][2]string{
+func builtinErrorChanges() [][2]string {
+	return [][2]string{
 		{"codeOne", "plainFailure"},
 		{"plainFailure", "codeOne"},
 		{"wrappedFailure", "plainFailure"},
@@ -356,7 +356,11 @@ func TestNativeBuiltinErrorPanic(t *testing.T) {
 		{"joinedFailure", "wrappedFailure"},
 		{"deadlineFailure", "deadlineMessage"},
 		{}, {}, {}, {}, {},
-	} {
+	}
+}
+
+func TestNativeBuiltinErrorPanic(t *testing.T) {
+	for i, change := range builtinErrorChanges() {
 		cfg := schedtest.ModelConfig{}
 		if change[0] != "" {
 			cfg.Replace = map[string]string{"modeltest." + change[0]: change[1]}
@@ -427,14 +431,18 @@ func joinedWrappedFailure() { panic(errors.Join(fmt.Errorf("%w", errors.New("fai
 func wrappedOne()           { panic(fmt.Errorf("%w", panicCode(1))) }
 func wrappedTwo()           { panic(fmt.Errorf("%w", panicCode(2))) }
 
-func TestNativeWrappedPanic(t *testing.T) {
-	for i, change := range [][2]string{
+func wrappedPanicChanges() [][2]string {
+	return [][2]string{
 		{"wrappedFailure", "twiceWrappedFailure"},
 		{"twiceWrappedFailure", "wrappedFailure"},
 		{"joinedFailure", "joinedWrappedFailure"},
 		{"wrappedOne", "wrappedTwo"},
 		{}, {}, {},
-	} {
+	}
+}
+
+func TestNativeWrappedPanic(t *testing.T) {
+	for i, change := range wrappedPanicChanges() {
 		cfg := schedtest.ModelConfig{}
 		if change[0] != "" {
 			cfg.Replace = map[string]string{"modeltest." + change[0]: change[1]}
@@ -621,13 +629,17 @@ func replayTODO() context.Context       { return context.TODO() }
 // Compare the payload through helpers, aliases and deferred calls. A
 // replacement changes the value without changing the route, even for
 // the two nil panics that have identical messages.
-func TestNativePanicIdentity(t *testing.T) {
-	for i, tc := range []struct{ actual, replacement string }{
+func panicIdentityChanges() []struct{ actual, replacement string } {
+	return []struct{ actual, replacement string }{
 		{"panicTypedNil", "panicUntypedNil"},
 		{"panicUntypedNil", "panicTypedNil"},
 		{"replayBackground", "replayTODO"},
 		{"replayTODO", "replayBackground"},
-	} {
+	}
+}
+
+func TestNativePanicIdentity(t *testing.T) {
+	for i, tc := range panicIdentityChanges() {
 		for _, replace := range []bool{false, true} {
 			var cfg schedtest.ModelConfig
 			if replace {

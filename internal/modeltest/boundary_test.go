@@ -42,10 +42,14 @@ func runCompiledTests() error {
 	if err != nil {
 		return err
 	}
-	variants := []schedtest.TestVariant{
+	variants := testVariants{
 		{Owner: TestYield, Config: yieldConfig()},
 		{Owner: TestFSSentinelAliases, Config: fsSentinels()},
 		{Owner: TestImportedSentinel, Config: sentinel},
+	}
+	variants.configurations()
+	if err := variants.nativeReplay(); err != nil {
+		return err
 	}
 	bin, err := schedtest.CompiledTestBinary(ctx, dir, variants)
 	if err != nil {
