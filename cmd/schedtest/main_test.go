@@ -13,6 +13,20 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 )
 
+// fixtureModule copies the source tree before running the command.
+// Tests can then edit files and save failure records in the module.
+func fixtureModule(t *testing.T, name string) {
+	t.Helper()
+	dir, err := filepath.Abs(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	module(t, name, map[string]string{})
+	if err := os.CopyFS(".", os.DirFS(dir)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // module changes to a new module that requires this checkout and writes
 // files into it.
 func module(t *testing.T, name string, files map[string]string) {
@@ -288,19 +302,7 @@ func TestPass(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("o
 // A package can provide a constructor under the old generator's name.
 // The CLI must accept exactly the source that plain go test sees.
 func TestNoImplicitPlans(t *testing.T) {
-	module(t, "plans", map[string]string{
-		"model_test.go": `package plans
-import ("testing"; st "github.com/loov/schedtest")
-//schedtest:scenario
-func Set(s *st.Scenario) {
-	s.Go("set", func(a *st.Actor) { a.Step("start") })
-}
-func newSet() {}
-func TestSet(t *testing.T) {
-	st.Run(t, func(t *testing.T) { st.Check(t, Set, st.Options{}) })
-}
-`,
-	})
+	fixtureModule(t, "plans")
 	if err := run([]string{"explore", "."}); err != nil {
 		t.Fatal(err)
 	}

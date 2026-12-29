@@ -343,11 +343,7 @@ func check(t *testing.T) {
 }
 
 func TestMaskedFailure(t *testing.T) {
-	module(t, "masked", map[string]string{"boom_test.go": `package masked
-import("testing";"os";st "github.com/loov/schedtest")
-func TestMain(m *testing.M){m.Run(); os.Exit(0)}
-func TestBoom(t *testing.T){st.Test(t,func(s *st.Scenario){s.Go("boom",func(a *st.Actor){a.Fatal("boom")})},st.Options{})}
-`})
+	fixtureModule(t, "masked")
 	for _, args := range [][]string{{"explore", "-out", "x.json", "."}, {"replay", "x.json"}, {"minimize", "-out", "y.json", "x.json"}} {
 		e := run(args)
 		if exitCode(e) != 1 {
@@ -548,10 +544,7 @@ func TestPass(t *testing.T) {}`,
 }
 
 func TestReplayAbsent(t *testing.T) {
-	module(t, "absent", map[string]string{"skip_test.go": `package absent
-import("testing";_ "github.com/loov/schedtest")
-func TestSkipped(t *testing.T){ t.Skip() }
-`})
+	fixtureModule(t, "absent")
 	for _, test := range []string{"TestRemoved", "TestSkipped"} {
 		record := command.Record{Package: "example.test/absent", Test: test, Schedule: "0", Cause: "failure"}
 		file := test + ".json"

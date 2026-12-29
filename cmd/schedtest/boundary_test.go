@@ -19,35 +19,8 @@ func TestCompiledBoundaryOverlay(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
-	module(t, "mixed", map[string]string{
-		// The installed command's own tags must not select test sources.
-		"tool_test.go": "//go:build tool\n\npackage mixed\n//schedtest:native unexpected\n",
-		"mixed_test.go": `package mixed
-
-import (
-	st "github.com/loov/schedtest"
-	"testing"
-)
-
-func Set(s *st.Scenario) {
-	var x int
-	s.Go("set", func(a *st.Actor) { x = 1 })
-	s.Invariant(func() bool { return x == 0 })
-}
-func TestNative(t *testing.T) { st.Test(t, Set, st.Options{}) }
-func TestCompiledSetup(t *testing.T) {
-	st.Run(t, func(t *testing.T) { st.Check(t, Set, st.Options{}) })
-}
-`,
-		"other/other_test.go": `package other
-import ("testing"; st "github.com/loov/schedtest")
-
-func Other(s *st.Scenario) {
-	s.Go("other", func(a *st.Actor) { a.Step("start") })
-}
-func TestCompiledSetup(t *testing.T) { st.Run(t, func(t *testing.T){ st.Check(t, Other, st.Options{}) }) }
-`,
-	})
+	// The installed command's own tags must not select tool_test.go.
+	fixtureModule(t, "mixed")
 	fail := func(args ...string) string {
 		t.Helper()
 		out, err := exec.CommandContext(t.Context(), bin, args...).CombinedOutput()
@@ -85,57 +58,7 @@ func TestCompiledBoundaryReplay(t *testing.T) {
 	t.Setenv("ENGINE", "")
 	t.Setenv("SHARED", "")
 	t.Setenv("FORBID_STEPS", "")
-	module(t, "boundary", map[string]string{
-		"scenario_test.go": `package example
-
-import (
-	st "github.com/loov/schedtest"
-	"os"
-	"testing"
-)
-
-func fail(s *st.Scenario) {
-	s.Go("worker", func(a *st.Actor) {
-		if a.Choose("pick", 2) == 1 {
-			a.Fatal("chosen")
-		}
-	})
-}
-func shared(s *st.Scenario) {
-	var x int
-	s.Go("worker", func(a *st.Actor) { x++ })
-	s.Invariant(func() bool { return x == 0 })
-}
-func TestRun(t *testing.T) {
-	test := func(t *testing.T) {
-		t.Run("case", func(t *testing.T) {
-			o := st.Options{Trace: func([]st.Choice) {
-				if os.Getenv("FORBID_STEPS") != "" {
-					if err := os.WriteFile("stepped", nil, 0600); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}}
-			if os.Getenv("SHARED") != "" {
-				cfg := st.ModelConfig{SharedMemory:true}
-				if os.Getenv("ENGINE") == "reference" {cfg.Mode = st.ModelReference}
-				cfg.Check(t, shared, o)
-				return
-			}
-			switch os.Getenv("ENGINE") {
-			case "reference":
-				st.ModelConfig{Mode: st.ModelReference}.Check(t, fail, o)
-			case "compare":
-				st.ModelConfig{Mode: st.ModelCompare}.Check(t, fail, o)
-			default:
-				st.Check(t, fail, o)
-			}
-		})
-	}
-	st.Run(t, test)
-}
-`,
-	})
+	fixtureModule(t, "boundary")
 	if err := run([]string{"explore", ".", "--", "-tags=boundary"}); exitCode(err) != 1 {
 		t.Fatal(err)
 	}
@@ -211,22 +134,7 @@ func TestRun(t *testing.T) {
 
 func TestCompiledBenchmarkReplay(t *testing.T) {
 	t.Setenv("SCHEDTEST_SSA_CACHE", t.TempDir())
-	module(t, "benchmark", map[string]string{
-		"scenario_test.go": `package example
-import ("testing"; st "github.com/loov/schedtest")
-
-func TestOther(t *testing.T) { t.Fatal("unselected test") }
-func BenchmarkRun(b *testing.B) {
-	st.RunBenchmark(b, func(b *testing.B) {
-		b.Run("case.1", func(b *testing.B) {
-			st.Check(b, func(s *st.Scenario) {
-				s.Go("worker", func(a *st.Actor) { a.Fatal("broken") })
-			}, st.Options{})
-		})
-	})
-}
-`,
-	})
+	fixtureModule(t, "benchmark")
 	if err := run([]string{"explore", "-overlay=false", "-run=^$", ".", "--", "-bench=BenchmarkRun"}); exitCode(err) != 1 {
 		t.Fatal(err)
 	}
