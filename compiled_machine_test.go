@@ -161,16 +161,8 @@ func checkCompiledGraph(t *testing.T, dir string, fn *ssa.Function, code []byte,
 
 func checkBoundGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, states, steps, runs, all, extra int) {
 	t.Helper()
-	code = fmt.Appendf(code, "const statesSSA,stepsSSA,runsSSA,allSSA,extraSSA=%d,%d,%d,%d,%d\n", states, steps, runs, all, extra)
-	body, err := os.ReadFile("internal/ssac/testdata/fixed/graph.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "graph.go")
-	writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
-	// A group offers one name in the model. Its native replay
-	// label includes the member index, as does the fixed machine.
-	runFixedFixture(t, dir, path, code, fn)
+	params := fmt.Sprintf("States:%d,Steps:%d,Runs:%d,All:%d,Extra:%d, CallbackSlots:st.CallbackSlots, EntryLabel:st.EntryLabel", states, steps, runs, all, extra)
+	runMachineChecks(t, dir, fn, code, "Graph", "graphMachineSSA", params, true)
 }
 
 func compareFixedFixture(t *testing.T, dir, fixture string, code []byte, fn *ssa.Function) {

@@ -1,3 +1,7 @@
+//go:build schedtest_ssa
+
+package fixturetest
+
 import (
 	"errors"
 	"slices"
@@ -6,7 +10,14 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-func faultArms[S comparable](t *testing.T, m st.Machine[S]) *st.Failure {
+type Fault[S comparable] struct {
+	Fixed func() st.Machine[S]
+	Model func(st.ModelConfig) (st.Machine[st.ModelState], error)
+	Bad   int
+	Held  func(S) bool
+}
+
+func faultArms[S comparable](t *testing.T, m st.Machine[S], bad int, held func(S) bool) *st.Failure {
 	t.Helper()
 	var failure *st.Failure
 	for arm := range 2 {
@@ -24,11 +35,11 @@ func faultArms[S comparable](t *testing.T, m st.Machine[S]) *st.Failure {
 			path = append(path, c)
 			s = m.Resume(s, c)
 		}
-		if w, ok := any(s).(worldSSA); ok && heldSSA(w) {
-			t.Fatal("still locked", path, w)
+		if held != nil && held(s) {
+			t.Fatal("still locked", path, s)
 		}
 		_, err := m.Explore(st.Options{Schedule: st.Schedule(path)})
-		if arm == badSSA {
+		if arm == bad {
 			f, ok := errors.AsType[*st.Failure](err)
 			if !ok || f.Cause != m.Check(s) {
 				t.Fatal(path, err)
@@ -44,9 +55,9 @@ func faultArms[S comparable](t *testing.T, m st.Machine[S]) *st.Failure {
 	return failure
 }
 
-func TestCompiled(t *testing.T) {
-	m := machineSSA()
-	want := faultArms(t, m)
+func (c Fault[S]) Check(t *testing.T) {
+	m := c.Fixed()
+	want := faultArms(t, m, c.Bad, c.Held)
 	for _, opts := range []st.Options{{Compact: true, Audit: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		_, err := m.Explore(opts)
 		got, ok := errors.AsType[*st.Failure](err)
@@ -56,14 +67,14 @@ func TestCompiled(t *testing.T) {
 	}
 }
 
-func TestCompare(t *testing.T) {
-	want := faultArms(t, machineSSA())
+func (c Fault[S]) Compare(t *testing.T) {
+	want := faultArms(t, c.Fixed(), c.Bad, c.Held)
 	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-		m, err := modelSSA(cfg)
+		m, err := c.Model(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := faultArms(t, m)
+		got := faultArms(t, m, c.Bad, nil)
 		if got.Cause != want.Cause || !slices.Equal(got.Path, want.Path) {
 			t.Fatalf("%#v != %#v", got, want)
 		}

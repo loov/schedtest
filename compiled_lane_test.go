@@ -2,8 +2,6 @@ package schedtest
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -53,20 +51,13 @@ func TestFixedLane(t *testing.T) {
 			}
 		})
 	}
-	body, err := os.ReadFile("internal/ssac/testdata/fixed/lanes.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
 	check := func(t *testing.T, dir string, fn *ssa.Function, states, steps, reduced, edges int, drop bool) {
 		t.Helper()
-		path := filepath.Join(t.TempDir(), "lanes.go")
-		writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
-		code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\n", states, steps, reduced, edges)
-		code = fmt.Appendf(code, "const dropLiteralSSA = %t\n", drop)
+		swap := -1
 		if fn == pkg.Func("LateReader") {
-			code = append(code, "func init(){rejectedSwapSSA=0}\n"...)
+			swap = 0
 		}
-		runFixedFixture(t, dir, path, code, fn)
+		checkLaneGraph(t, dir, fn, states, steps, reduced, edges, swap, drop, true)
 	}
 	modelPkg := fixturePackage(model)
 	t.Run("KeptAddress", func(t *testing.T) {
@@ -74,10 +65,7 @@ func TestFixedLane(t *testing.T) {
 		checkFixedGraph(t, model, fn, 11, 20, 10, 12)
 		// The model first tries swapping workers and restarts when
 		// the reader saves a pointer. The overlay pins them at entry.
-		path := filepath.Join(t.TempDir(), "lanes.go")
-		writeTestFile(t, path, append([]byte("package modeltest\n"), body...))
-		code := append(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=11,20,11,20\nconst dropLiteralSSA=false\n"...)
-		runFixedFixture(t, model, path, code, nil)
+		checkLaneGraph(t, model, fn, 11, 20, 11, 20, -1, false, false)
 	})
 	for name, row := range map[string]string{"Slot": "slot", "Converted": "slot by plain number", "Sliced": "slot by slice", "Checked": "slot after a check"} {
 		t.Run(name, func(t *testing.T) {
@@ -145,16 +133,9 @@ func TestFixedLane(t *testing.T) {
 			check(t, tc.dir, fn, tc.states, tc.steps, tc.reduced, tc.edges, tc.name == "Compared")
 		})
 	}
-	replay, err := os.ReadFile("internal/ssac/testdata/fixed/lanereplay.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
 	failure := func(t *testing.T, dir string, fn *ssa.Function, schedules ...string) {
 		t.Helper()
-		path := filepath.Join(t.TempDir(), "replay.go")
-		writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), replay...))
-		code := fmt.Appendf(fixedWithModel(t, fn), "var schedulesSSA=%#v\n", schedules)
-		runFixedFixture(t, dir, path, code, fn)
+		checkLaneReplay(t, dir, fn, nil, schedules...)
 	}
 	t.Run("PeerWrite", func(t *testing.T) { failure(t, lanes, pkg.Func("PeerWrite"), "0,0,0", "1,1.1,1") })
 	t.Run("TestEntryDependency", func(t *testing.T) {

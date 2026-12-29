@@ -1,24 +1,36 @@
+// Package fixturetest compares specialized machines with managed searches.
+package fixturetest
+
 import (
-	st "github.com/loov/schedtest"
 	"testing"
+
+	st "github.com/loov/schedtest"
 )
 
-func TestCompiled(t *testing.T) {
-	m := graphMachineSSA()
+type Graph[S comparable] struct {
+	Fixed                           func() st.Machine[S]
+	Model                           func(st.ModelConfig) (st.Machine[st.ModelState], error)
+	States, Steps, Runs, All, Extra int
+	CallbackSlots                   int
+	EntryLabel                      func(st.Machine[st.ModelState], st.ModelState, int) string
+}
+
+func (c Graph[S]) Check(t *testing.T) {
+	m := c.Fixed()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		// With billions of schedules, compare the state graph once
 		// per vertex and check copied and journaled searches.
-		if allSSA == 0 && (opts.Exhaustive || opts.Verify) {
+		if c.All == 0 && (opts.Exhaustive || opts.Verify) {
 			continue
 		}
 		got, err := m.Explore(opts)
 		if err != nil || !got.Complete {
 			t.Fatal(opts, got, err)
 		}
-		if opts.Exhaustive && got.Runs != allSSA {
+		if opts.Exhaustive && got.Runs != c.All {
 			t.Fatal(got)
 		}
-		if !opts.Exhaustive && !opts.Verify && (got.States != statesSSA || got.Steps != stepsSSA || got.Runs != runsSSA) {
+		if !opts.Exhaustive && !opts.Verify && (got.States != c.States || got.Steps != c.Steps || got.Runs != c.Runs) {
 			t.Fatal(got)
 		}
 	}
@@ -26,9 +38,9 @@ func TestCompiled(t *testing.T) {
 
 // Walk every prefix in lockstep. Check both directions of the state
 // mapping so a lost merge cannot mask an extra merge elsewhere.
-func TestCompare(t *testing.T) {
-	f := graphMachineSSA()
-	m, err := modelSSA(st.ModelConfig{})
+func (c Graph[S]) Compare(t *testing.T) {
+	f := c.Fixed()
+	m, err := c.Model(st.ModelConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,23 +48,23 @@ func TestCompare(t *testing.T) {
 	// managed frame's reserved slots stay idle at every prefix.
 	wantActors := f.Actors
 	if f.Delay != nil {
-		wantActors += st.CallbackSlots
+		wantActors += c.CallbackSlots
 	}
 	if m.Actors != wantActors {
 		t.Fatal(m.Actors, f.Actors)
 	}
-	forward := map[st.ModelState]worldSSA{}
-	reverse := map[worldSSA]st.ModelState{}
+	forward := map[st.ModelState]S{}
+	reverse := map[S]st.ModelState{}
 	leaves := 0
-	var walk func(st.ModelState, worldSSA, []st.Choice)
-	walk = func(a st.ModelState, b worldSSA, path []st.Choice) {
+	var walk func(st.ModelState, S, []st.Choice)
+	walk = func(a st.ModelState, b S, path []st.Choice) {
 		if old, ok := forward[a]; ok && old != b {
 			t.Fatal(path, "lost merge", old, b)
 		}
-		if old, ok := reverse[b]; ok && old != a && extraSSA == 0 {
+		if old, ok := reverse[b]; ok && old != a && c.Extra == 0 {
 			t.Fatal(path, "extra merge", old, a, b)
 		}
-		if _, visited := forward[a]; visited && allSSA == 0 {
+		if _, visited := forward[a]; visited && c.All == 0 {
 			return
 		}
 		forward[a], reverse[b] = b, a
@@ -71,7 +83,7 @@ func TestCompare(t *testing.T) {
 			label, count := f.Offer(b, i)
 			want := l
 			if m.Unstarted(a, i) {
-				want = st.EntryLabel(m, a, i)
+				want = c.EntryLabel(m, a, i)
 			}
 			if n != count || n != 0 && want != label {
 				t.Fatal(path, i, want, n, label, count, b)
@@ -105,10 +117,10 @@ func TestCompare(t *testing.T) {
 		}
 	}
 	walk(m.Initial, f.Initial, nil)
-	if len(forward)-len(reverse) != extraSSA {
+	if len(forward)-len(reverse) != c.Extra {
 		t.Fatal("model and compiled state counts", len(forward), len(reverse))
 	}
-	if allSSA != 0 && leaves != allSSA {
+	if c.All != 0 && leaves != c.All {
 		t.Fatal(leaves)
 	}
 }

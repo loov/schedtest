@@ -2,8 +2,6 @@ package schedtest
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -39,12 +37,17 @@ func TestFixedLaneAlias(t *testing.T) {
 
 func checkFixedLanePartitions(t *testing.T, dir string, fn *ssa.Function, states, steps, reduced, edges int) {
 	t.Helper()
-	body, err := os.ReadFile("internal/ssac/testdata/fixed/lanes.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "lanes.go")
-	writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
-	code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", states, steps, reduced, edges)
-	runFixedFixture(t, dir, path, code, fn)
+	checkLaneGraph(t, dir, fn, states, steps, reduced, edges, -1, false, true)
+}
+
+func checkLaneGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, reduced, edges, swap int, drop, compare bool) {
+	t.Helper()
+	params := fmt.Sprintf("States:%d,Steps:%d,Reduced:%d,Edges:%d,RejectedSwap:%d,DropLiteral:%t,SwapIndex:st.RejectedSwap,EntryLabel:st.EntryLabel", states, steps, reduced, edges, swap, drop)
+	runMachineChecks(t, dir, fn, fixedWithModel(t, fn), "Lanes", "machineSSA", params, compare)
+}
+
+func checkLaneReplay(t *testing.T, dir string, fn *ssa.Function, passing []string, schedules ...string) {
+	t.Helper()
+	params := fmt.Sprintf("Passing:%#v,Schedules:%#v", passing, schedules)
+	runMachineChecks(t, dir, fn, fixedWithModel(t, fn), "Replay", "machineSSA", params, true)
 }

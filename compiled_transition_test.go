@@ -128,24 +128,20 @@ func TestCompiledFrameAllocs(t *testing.T) {
 func checkTransitionAllocs(t *testing.T, dir string, code []byte, params, steps int) {
 	t.Helper()
 	pkg := filepath.Base(dir)
-	body, err := os.ReadFile("internal/ssac/testdata/fixed/transitions.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
 	if params == 1 {
 		code = append(code, "\nfunc initialSSA()(st.Machine[worldSSA],error){return machineSSA(),nil}\n"...)
 	} else {
 		code = append(code, "\nfunc initialSSA()(st.Machine[worldSSA],error){return machineSSA(&input{Count:1,Limit:100})}\n"...)
 	}
-	code = fmt.Appendf(code, "const stepsSSA=%d\n", steps)
-	tmp := filepath.Join(t.TempDir(), "transitions.go")
-	writeTestFile(t, tmp, append([]byte("package "+pkg+"\n"), body...))
-	dest, err := filepath.Abs(filepath.Join(dir, "transitions_ssa_test.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	over := map[string]string{dest: tmp}
-
+	src := fmt.Sprintf(`package %s
+import (
+ "testing"
+ "github.com/loov/schedtest/internal/fixturetest"
+)
+func TestTransitions(t *testing.T){fixturetest.Transitions(t,initialSSA,%d)}
+`, pkg, steps)
+	over := map[string]string{}
+	addFixtureSource(t, dir, over, "transitions", []byte(src))
 	bin := buildMachineTest(t, dir, code, over)
 	t.Log(requireTest(t, dir, bin, "TestTransitions"))
 }

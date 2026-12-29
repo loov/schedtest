@@ -228,3 +228,32 @@ func TestFixtureDispatch(t *testing.T) {
 		})
 	}
 }
+
+// Keep the assertions in ordinary Go. The overlay supplies only the
+// concrete state type, factories and private runtime observations.
+func runMachineChecks(t *testing.T, dir string, fn *ssa.Function, code []byte, kind, factory, params string, compare bool) {
+	t.Helper()
+	files := map[string]string{}
+	probeImport := ""
+	if kind == "Graph" || kind == "Lanes" {
+		probeImport = `st "github.com/loov/schedtest"`
+	}
+	binding := fmt.Sprintf(`package %s
+import (
+ %s
+ "github.com/loov/schedtest/internal/fixturetest"
+)
+var checksSSA=fixturetest.%s[worldSSA]{Fixed:%s, Model:modelSSA, %s}
+`, fn.Pkg.Pkg.Name(), probeImport, kind, factory, params)
+	addFixtureSource(t, dir, files, "binding", []byte(binding))
+	checks := `"compiled":checksSSA.Check,`
+	if compare {
+		addManagedReference(t, dir, files, fn)
+		checks += `"compare":checksSSA.Compare,`
+	}
+	bin := buildFixture(t, dir, code, files, checks)
+	requireFixture(t, dir, bin, fn.String(), "compiled")
+	if compare {
+		requireFixture(t, dir, bin, fn.String(), "compare")
+	}
+}

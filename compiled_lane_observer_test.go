@@ -1,9 +1,6 @@
 package schedtest
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -25,12 +22,6 @@ func TestFixedLaneObserver(t *testing.T) {
 		})
 	}
 
-	body, err := os.ReadFile("internal/ssac/testdata/fixed/lanes.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "lanes.go")
-	writeTestFile(t, path, append([]byte("package "+pkg.Pkg.Name()+"\n"), body...))
 	for _, tc := range []struct {
 		name                                             string
 		states, steps, runs, paths, reduced, edges, swap int
@@ -51,9 +42,7 @@ func TestFixedLaneObserver(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.paths)
-			code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", tc.states, tc.steps, tc.reduced, tc.edges)
-			code = fmt.Appendf(code, "func init(){rejectedSwapSSA=%d}\n", tc.swap)
-			runFixedFixture(t, dir, path, code, fn)
+			checkLaneGraph(t, dir, fn, tc.states, tc.steps, tc.reduced, tc.edges, tc.swap, false, true)
 		})
 	}
 }

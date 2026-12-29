@@ -1,3 +1,5 @@
+package fixturetest
+
 import (
 	"testing"
 	"unsafe"
@@ -5,15 +7,15 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-func TestTransitions(t *testing.T) {
-	m, err := initialSSA()
+func Transitions[S comparable](t *testing.T, initial func() (st.Machine[S], error), want int) {
+	m, err := initial()
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Discover each source state once. Keep the table and queue out
 	// of the measured pass, even on a merge or a terminal transition.
-	states := []worldSSA{m.Initial}
-	seen := map[worldSSA]bool{m.Initial: true}
+	states := []S{m.Initial}
+	seen := map[S]bool{m.Initial: true}
 	walk := func(discover bool) {
 		steps := 0
 		for i := 0; i < len(states); i++ {
@@ -50,13 +52,13 @@ func TestTransitions(t *testing.T) {
 				}
 			}
 		}
-		if steps != stepsSSA {
-			t.Fatal(steps, "steps, want", stepsSSA)
+		if steps != want {
+			t.Fatal(steps, "steps, want", want)
 		}
 	}
 	walk(true)
 	allocs := testing.AllocsPerRun(25, func() { walk(false) })
-	t.Logf("%d bytes per snapshot, %d transitions, %g allocations per pass", unsafe.Sizeof(m.Initial), stepsSSA, allocs)
+	t.Logf("%d bytes per snapshot, %d transitions, %g allocations per pass", unsafe.Sizeof(m.Initial), want, allocs)
 	if allocs != 0 {
 		t.Fatal("unexpected allocation during a compiled transition")
 	}

@@ -1,14 +1,25 @@
+package fixturetest
+
 import (
-	st "github.com/loov/schedtest"
 	"testing"
+
+	st "github.com/loov/schedtest"
 )
+
+type Lanes[S comparable] struct {
+	Fixed                         func() st.Machine[S]
+	Model                         func(st.ModelConfig) (st.Machine[st.ModelState], error)
+	States, Steps, Reduced, Edges int
+	DropLiteral                   bool
+	RejectedSwap                  int
+	SwapIndex                     func(error) int
+	EntryLabel                    func(st.Machine[st.ModelState], st.ModelState, int) string
+}
 
 // A position-sensitive observer can invalidate the declared swap
 // even when the generated key keeps every position distinct.
-var rejectedSwapSSA = -1
-
-func TestCompiled(t *testing.T) {
-	f := machineSSA()
+func (c Lanes[S]) Check(t *testing.T) {
+	f := c.Fixed()
 	if f.Canonical == nil || f.Representative == nil {
 		t.Fatal("missing symmetry callbacks")
 	}
@@ -17,23 +28,23 @@ func TestCompiled(t *testing.T) {
 		{Symmetry: true}, {Symmetry: true, Compact: true, Audit: true},
 		{Symmetry: true, Workers: 2}, {Symmetry: true, Reduction: st.ReductionDPOR},
 	}
-	if f.Actors < 4 || rejectedSwapSSA >= 0 {
+	if f.Actors < 4 || c.RejectedSwap >= 0 {
 		options = append(options, st.Options{Symmetry: true, Verify: true})
 	}
 	for _, opts := range options {
 		got, err := f.Explore(opts)
-		if opts.Verify && rejectedSwapSSA >= 0 {
-			if got.Complete || st.RejectedSwap(err) != rejectedSwapSSA {
-				t.Fatal("compiled swap", rejectedSwapSSA, got, err)
+		if opts.Verify && c.RejectedSwap >= 0 {
+			if got.Complete || c.SwapIndex(err) != c.RejectedSwap {
+				t.Fatal("compiled swap", c.RejectedSwap, got, err)
 			}
 			continue
 		}
 		if err != nil || !got.Complete || got.SymmetryDropped != "" {
 			t.Fatal(opts, got, err)
 		}
-		states, steps := statesSSA, stepsSSA
+		states, steps := c.States, c.Steps
 		if opts.Symmetry {
-			states, steps = reducedSSA, edgesSSA
+			states, steps = c.Reduced, c.Edges
 		}
 		if opts.Reduction == st.ReductionNone && opts.Workers == 0 && !opts.Verify && (got.States != states || got.Steps != steps) {
 			t.Fatal(opts, got, states, steps)
@@ -41,29 +52,29 @@ func TestCompiled(t *testing.T) {
 	}
 }
 
-func TestCompare(t *testing.T) {
-	f := machineSSA()
-	m, err := modelSSA(st.ModelConfig{})
+func (c Lanes[S]) Compare(t *testing.T) {
+	f := c.Fixed()
+	m, err := c.Model(st.ModelConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if m.Actors != f.Actors {
 		t.Fatal(m.Actors, f.Actors)
 	}
-	if rejectedSwapSSA >= 0 {
+	if c.RejectedSwap >= 0 {
 		got, err := m.Explore(st.Options{Symmetry: true, Verify: true})
-		if got.Complete || st.RejectedSwap(err) != rejectedSwapSSA {
-			t.Fatal("model swap", rejectedSwapSSA, got, err)
+		if got.Complete || c.SwapIndex(err) != c.RejectedSwap {
+			t.Fatal("model swap", c.RejectedSwap, got, err)
 		}
 	}
 	type pair struct {
 		a st.ModelState
-		b worldSSA
+		b S
 	}
-	forward := map[st.ModelState]worldSSA{}
-	reverse := map[worldSSA]st.ModelState{}
-	reduced := map[st.ModelState]worldSSA{}
-	classes := map[worldSSA]st.ModelState{}
+	forward := map[st.ModelState]S{}
+	reverse := map[S]st.ModelState{}
+	reduced := map[st.ModelState]S{}
+	classes := map[S]st.ModelState{}
 	// Check both equivalence relations on the full graph. Totals alone
 	// would miss a lost merge that cancels an extra one.
 	queue := []pair{{m.Initial, f.Initial}}
@@ -76,7 +87,7 @@ func TestCompare(t *testing.T) {
 			}
 			continue
 		}
-		if old, ok := reverse[b]; ok && !dropLiteralSSA {
+		if old, ok := reverse[b]; ok && !c.DropLiteral {
 			t.Fatal("extra merge", old, a, b)
 		}
 		forward[a], reverse[b] = b, a
@@ -84,7 +95,7 @@ func TestCompare(t *testing.T) {
 		if old, ok := reduced[ca]; ok && old != cb {
 			t.Fatal("lost symmetry", old, cb)
 		}
-		if old, ok := classes[cb]; ok && old != ca && !dropLiteralSSA {
+		if old, ok := classes[cb]; ok && old != ca && !c.DropLiteral {
 			t.Fatal("extra symmetry", old, ca, cb)
 		}
 		reduced[ca], classes[cb] = cb, ca
@@ -94,14 +105,14 @@ func TestCompare(t *testing.T) {
 		leaf := true
 		for i := range m.Actors {
 			ma, fb := m.Representative(a, i), f.Representative(b, i)
-			if ma != fb && (!dropLiteralSSA || fb) {
+			if ma != fb && (!c.DropLiteral || fb) {
 				t.Fatal("representative", i, b)
 			}
 			l, n := m.Offer(a, i)
 			label, count := f.Offer(b, i)
 			want := l
 			if m.Unstarted(a, i) {
-				want = st.EntryLabel(m, a, i)
+				want = c.EntryLabel(m, a, i)
 			}
 			if n != count || n != 0 && want != label {
 				t.Fatal(i, want, n, label, count, b)
@@ -121,7 +132,7 @@ func TestCompare(t *testing.T) {
 	// Traverse every model state above, including both sides of
 	// each extra merge. The same compiled state must match all
 	// offers and successors of every state that maps to it.
-	if dropLiteralSSA && (len(forward) != 81 || len(reverse) != 49 || len(reduced) != 45 || len(classes) != 28) {
+	if c.DropLiteral && (len(forward) != 81 || len(reverse) != 49 || len(reduced) != 45 || len(classes) != 28) {
 		t.Fatal("literal projection", len(forward), len(reverse), len(reduced), len(classes))
 	}
 	for _, sym := range []bool{false, true} {
@@ -130,7 +141,7 @@ func TestCompare(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := f.Explore(st.Options{Symmetry: sym, Graph: new(st.StateGraph)})
-		if dropLiteralSSA {
+		if c.DropLiteral {
 			states, steps := 80, 198
 			if sym {
 				states, steps = 44, 99

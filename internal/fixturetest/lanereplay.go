@@ -1,3 +1,6 @@
+//go:build schedtest_ssa
+
+package fixturetest
 
 import (
 	"errors"
@@ -7,7 +10,11 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-var passingSSA []string
+type Replay[S comparable] struct {
+	Fixed              func() st.Machine[S]
+	Model              func(st.ModelConfig) (st.Machine[st.ModelState], error)
+	Passing, Schedules []string
+}
 
 func escaped[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.Failure {
 	t.Helper()
@@ -20,8 +27,8 @@ func escaped[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.F
 	return f
 }
 
-func TestCompiled(t *testing.T) {
-	m := machineSSA()
+func (c Replay[S]) Check(t *testing.T) {
+	m := c.Fixed()
 	options := []st.Options{{}, {Symmetry: true}, {Symmetry: true, Compact: true, Audit: true}}
 	if m.Actors <= 3 {
 		options = append(options, st.Options{Symmetry: true, Verify: true}, st.Options{Symmetry: true, Workers: 2}, st.Options{Exhaustive: true})
@@ -46,14 +53,14 @@ func TestCompiled(t *testing.T) {
 	}
 }
 
-func TestCompare(t *testing.T) {
-	f := machineSSA()
+func (c Replay[S]) Compare(t *testing.T) {
+	f := c.Fixed()
 	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-		m, err := modelSSA(cfg)
+		m, err := c.Model(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, schedule := range passingSSA {
+		for _, schedule := range c.Passing {
 			want, err := m.Explore(st.Options{Schedule: schedule})
 			if err != nil || !want.Replayed {
 				t.Fatal(schedule, want, err)
@@ -63,7 +70,7 @@ func TestCompare(t *testing.T) {
 				t.Fatal(schedule, got, want, err)
 			}
 		}
-		for _, schedule := range schedulesSSA {
+		for _, schedule := range c.Schedules {
 			a := escaped(t, m, st.Options{Schedule: schedule})
 			b := escaped(t, f, st.Options{Schedule: st.Schedule(a.Path)})
 			c := escaped(t, m, st.Options{Schedule: st.Schedule(b.Path)})

@@ -1,9 +1,6 @@
 package schedtest
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -11,12 +8,6 @@ import (
 func TestFixedLaneRange(t *testing.T) {
 	const model = "internal/modeltest"
 	modelPkg := fixturePackage(model)
-	body, err := os.ReadFile("internal/ssac/testdata/fixed/lanes.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "lanes.go")
-	writeTestFile(t, path, append([]byte("package modeltest\n"), body...))
 	for _, tc := range []struct {
 		name                          string
 		row                           string
@@ -29,8 +20,7 @@ func TestFixedLaneRange(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := fixtureSetup(t, modelPkg(t).Func("TestLaneKept"), tc.row)
-			code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", tc.states, tc.steps, tc.reduced, tc.edges)
-			runFixedFixture(t, model, path, code, fn)
+			checkFixedLanePartitions(t, model, fn, tc.states, tc.steps, tc.reduced, tc.edges)
 		})
 	}
 
@@ -51,10 +41,7 @@ func TestFixedLaneRange(t *testing.T) {
 	t.Run("CountZero", func(t *testing.T) {
 		fn := pkg.Func("CountZero")
 		checkFixedGraph(t, dir, fn, 15, 37, 23, 28)
-		path := filepath.Join(t.TempDir(), "lanes.go")
-		writeTestFile(t, path, append([]byte("package laneobserver\n"), body...))
-		code := append(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=15,37,11,24\nconst dropLiteralSSA=false\n"...)
-		runFixedFixture(t, dir, path, code, fn)
+		checkFixedLanePartitions(t, dir, fn, 15, 37, 11, 24)
 	})
 	t.Run("Run", func(t *testing.T) { runGoTests(t, dir, "TestCaseRange") })
 	for _, name := range []string{"VariableShift", "VariableDivisor", "CrossColumn", "LockInScan", "OtherGlobal"} {
