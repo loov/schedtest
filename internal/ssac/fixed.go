@@ -1485,23 +1485,33 @@ func (e *emitter) lower(b *body) {
 					fail(fn, x, "unsupported register type change")
 				}
 				e.line("%s=%s", arg(x), arg(x.X))
-			case *ssa.BinOp, *ssa.Convert:
+			case *ssa.Convert:
+				// A string conversion copies the elements of the slice.
+				// Its descriptor may be private even for a shared array.
+				if _, slice := x.X.Type().Underlying().(*types.Slice); slice {
+					if _, known := l.refs[x.X]; !known || !types.Identical(x.Type().Underlying(), types.Typ[types.String]) {
+						fail(fn, x, "need a known backing for slice-to-string conversion")
+					}
+					l.access(&seg.effects, x.X, false)
+				}
+				e.line("%s=%s", arg(x), arithmetic(x, arg))
+			case *ssa.BinOp:
 				if b.guards[ins] {
 					e.guardFault(b, ins, arg)
 				}
-				if add, ok := ins.(*ssa.BinOp); ok && concatenates(add) {
+				if concatenates(x) {
 					if actor {
-						e.line("if %s{s.TextLimit=true;*f=@frame%sSSA{PC:-1};return}", textOverflow(add, arg), b.suffix)
+						e.line("if %s{s.TextLimit=true;*f=@frame%sSSA{PC:-1};return}", textOverflow(x, arg), b.suffix)
 					} else if b.predicate {
-						e.line("if %s{panic(%s)}", textOverflow(add, arg), concatLimit)
+						e.line("if %s{panic(%s)}", textOverflow(x, arg), concatLimit)
 					} else {
-						e.line("if %s{return %s}", textOverflow(add, arg), concatLimit)
+						e.line("if %s{return %s}", textOverflow(x, arg), concatLimit)
 					}
 				}
 				if c := b.comparisons[ins]; c != nil {
-					e.line("%s=%s", arg(ins.(ssa.Value)), c.expression(arg))
+					e.line("%s=%s", arg(x), c.expression(arg))
 				} else {
-					e.line("%s=%s", arg(ins.(ssa.Value)), arithmetic(ins, arg))
+					e.line("%s=%s", arg(x), arithmetic(x, arg))
 				}
 			case *readOnlyCondition:
 				e.line(`@st.PredicateMisuse(%q,"condition operation in read-only check")`, site(fn, x.Pos()))
