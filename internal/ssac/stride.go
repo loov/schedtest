@@ -8,6 +8,10 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+func (e *emitter) arrayLen(id int, a *types.Array) int64 {
+	return 1 + ((a.Len() - 1) >> e.arrayShift[id])
+}
+
 // Pack widely spaced buckets in the snapshot. Only the physical array
 // and its journal use the shifted index. Keep the source type for bounds
 // checks and restore the original index when reporting changes.

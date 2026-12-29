@@ -395,7 +395,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 			}
 			e.line("}")
 		case *types.Array:
-			e.line("W%d [%d]%s", i, 1+((t.Len()-1)>>e.arrayShift[i]), e.storedType(t.Elem()))
+			e.line("W%d [%d]%s", i, e.arrayLen(i, t), e.storedType(t.Elem()))
 		case *types.Pointer:
 			e.line("W%d addrSSA", i)
 		case *types.Slice:
@@ -1808,8 +1808,12 @@ func (e *emitter) machine(changeLabels []string, lanes *laneGroup) {
  Bind:func(j *st.Journal,s *worldSSA){`, journal)
 	// Collection can rewrite a whole backing, including elements
 	// outside the recorded scalar writes. Journal it as one value.
+	// A scalar pair also needs only one lookup as a value, while
+	// the array tree interns both leaves and their parent.
 	for i, t := range e.types {
-		if _, array := t.(*types.Array); array && !e.collected(i) && !e.traced(i) {
+		a, array := t.(*types.Array)
+		small := array && scalar(a.Elem()) && e.arrayLen(i, a) <= 2
+		if array && !small && !e.collected(i) && !e.traced(i) {
 			e.line("st.TrackArray(j,s.W%d[:])", i)
 		} else {
 			e.line("st.TrackPart(j,&s.W%d)", i)
