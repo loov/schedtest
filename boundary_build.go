@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"go/types"
@@ -244,6 +245,7 @@ func setupRoots(pkg *ssa.Package) []*ssa.Function {
 			roots = append(roots, fn)
 		}
 	})
+	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
 	return roots
 }
 

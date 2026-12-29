@@ -1,11 +1,9 @@
 package schedtest
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"go/types"
-	"slices"
 
 	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/ssac"
@@ -73,7 +71,6 @@ func (c *packageCompiler) compile(meta gosource.Package, pkg *ssa.Package, frame
 	}
 	programScopes.Store(prog, newScopes(prog))
 	defer programScopes.Delete(prog)
-	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
 	specialize := pkg == c.host && !testingSchedtest(pkg)
 	for _, host := range roots {
 		r := setupRequest{host: host, frame: frames[host], variant: v, specialize: specialize}
@@ -105,7 +102,7 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 		c.index.add(addr, key, ssac.Fragment("@st.Rejected(%q,%s)", err.Error(), gosource.Bool(errors.As(err, new(Limitation)))))
 		return nil
 	}
-	expr, err := c.binding(layout, addr.reported.path, addr.line, key)
+	expr, err := c.binding(layout, addr, key.shared)
 	if err != nil {
 		return err
 	}
@@ -173,7 +170,7 @@ func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 	return out, err
 }
 
-func (c *packageCompiler) binding(layout setupLayout, file string, line int, key selection) (string, error) {
+func (c *packageCompiler) binding(layout setupLayout, addr setupAddress, shared bool) (string, error) {
 	if layout.unchanged {
 		return ssac.Fragment("@st.Unchanged()"), nil
 	}
@@ -185,10 +182,8 @@ func (c *packageCompiler) binding(layout setupLayout, file string, line int, key
 		return "", err
 	}
 	plan := layout.native
-	if key.shared {
-		plan.Reject = fmt.Sprintf("%s:%d: native projection does not support SharedMemory", file, line)
-	} else if key.variant != "" {
-		plan.Reject = fmt.Sprintf("%s:%d: native projection does not support source variants", file, line)
+	if shared {
+		plan.Reject = fmt.Sprintf("%s:%d: native projection does not support SharedMemory", addr.reported.path, addr.line)
 	}
 	panicField := ""
 	if v := plan.Panic; v != nil {
