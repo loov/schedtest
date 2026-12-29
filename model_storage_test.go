@@ -1,0 +1,37 @@
+package schedtest
+
+import (
+	"go/types"
+	"reflect"
+	"runtime"
+	"testing"
+)
+
+// Use the same named struct shapes on every target, including ones
+// whose syscall package has no Timeval.
+func TestCaseRecordLayout(t *testing.T) {
+	pkg := types.NewPackage("syscall", "syscall")
+	field := func(name string) *types.Var { return types.NewField(0, pkg, name, types.Typ[types.Int64], false) }
+	typ := types.NewNamed(types.NewTypeName(0, pkg, "Timeval", nil), types.NewStruct([]*types.Var{field("Sec"), field("Usec")}, nil), nil)
+	var layout [2]wordComparison
+	comparisonLayout(layout[:], typ)
+	if layout != [2]wordComparison{compareScalar, compareScalar} {
+		t.Errorf("layout %v", layout)
+	}
+	if path, _ := fieldAt(typ, 1); path != ".Usec" {
+		t.Errorf("field %q", path)
+	}
+	v := Executor{image: &image{program: &program{}, size: 3, flat: make([]int64, 3)}}
+	v.copyInput(1, typ, reflect.ValueOf(struct{ Sec, Usec int64 }{3, 4}))
+	if v.Load(1) != 3 || v.Load(2) != 4 {
+		t.Fatal(v.flat)
+	}
+}
+
+func TestCaseAssertionLayout(t *testing.T) {
+	pkg := types.NewPackage("runtime", "runtime")
+	field := types.NewField(0, pkg, "actual", types.NewPointer(types.Typ[types.Int]), false)
+	typ := types.NewNamed(types.NewTypeName(0, pkg, "TypeAssertionError", nil), types.NewStruct([]*types.Var{field}, nil), nil)
+	v := Executor{image: &image{program: &program{}, size: 2, flat: make([]int64, 2)}}
+	v.copyInput(1, typ, reflect.ValueOf(runtime.TypeAssertionError{}))
+}

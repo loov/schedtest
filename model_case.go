@@ -67,12 +67,12 @@ func (v *Executor) input(t types.Type, input reflect.Value) int64 {
 func (v *Executor) copyInput(addr int64, t types.Type, x reflect.Value) {
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
-		if name := special(t); name != "" {
+		if _, opaque := opaqueLayout(t); opaque {
 			// The model gives library structs such as sync.Mutex or
 			// atomic.Int64 their own layout, so only their zero value,
 			// which allocate already wrote, has a known encoding.
 			if !x.IsZero() {
-				panic(fmt.Sprintf("case input %s must be the zero value", name))
+				panic(fmt.Sprintf("case input %s must be the zero value", t))
 			}
 			return
 		}

@@ -264,7 +264,7 @@ func init() {
 		"contract.Readers":       {run: lockState(func(n int64) int64 { return max(n, 0) }), use: writesNone | invisible | needsTryLocks | quiet | comparesNone, gap: noGap, in: anywhere},
 		"contract.Count":         {run: lockState(func(n int64) int64 { return n }), use: writesNone | invisible | needsSyncState | quiet | comparesNone, gap: noGap, in: anywhere},
 		"contract.Done":          {run: lockState(func(n int64) int64 { return boolWord(n == 2) }), use: writesNone | invisible | needsSyncState | quiet | comparesNone, gap: noGap, in: anywhere},
-		"contract.Waiters":       {run: compute(func(v *Executor, a words) int64 { v.act(); return v.waiters(notNil(a[0])) }), use: writesNone | needsWaiters | invisible | needsSyncState | quiet | comparesNone, gap: noGap, in: anywhere},
+		"contract.Waiters":       {run: compute(func(v *Executor, a words) int64 { v.act(); return v.waiters(notNil(a[0])) }), use: writesNone | unordered | needsWaiters | invisible | needsSyncState | quiet | comparesNone, gap: noGap, in: anywhere},
 
 		"libmodel.assertionText": {run: compute(func(v *Executor, a words) int64 {
 			return v.assertionText(a[0])
@@ -273,8 +273,8 @@ func init() {
 			return v.str(new(runtime.PanicNilError).Error())
 		}), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 		"libmodel.yield":    {run: blocking((*Executor).yieldNamed), gap: noGap, in: modes(parks, runs, runs, runs, runs)},
-		"libmodel.condJoin": {run: blocking((*Executor).condJoin), gap: noGap, in: modes(runs, runs, refuses, runs, refuses), refusal: "condition operation in read-only check"},
-		"libmodel.condPark": {run: blocking((*Executor).condPark), gap: noGap, in: modes(parks, parks, parks, blocks, parks)},
+		"libmodel.condJoin": {run: blocking((*Executor).condJoin), use: unordered, gap: noGap, in: modes(runs, runs, refuses, runs, refuses), refusal: "condition operation in read-only check"},
+		"libmodel.condPark": {run: blocking((*Executor).condPark), use: unordered, gap: noGap, in: modes(parks, parks, parks, blocks, parks)},
 
 		"testing.common.Helper": {run: effect(func(*Executor, words) {}), use: invisible | quiet | comparesNone, gap: noGap, in: anywhere},
 		"testing.common.Fatal":  {run: fatal("Fatal"), use: asserts | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
@@ -293,7 +293,7 @@ func init() {
 				panic(misuse("nil condition variable"))
 			}
 			return v.waiters(a[1])
-		}), use: writesNone | needsWaiters | quiet | comparesNone, gap: noGap, in: anywhere},
+		}), use: writesNone | unordered | needsWaiters | quiet | comparesNone, gap: noGap, in: anywhere},
 		"schedtest.Scenario.Can": {run: compute(func(v *Executor, a words) int64 {
 			if a[1] == 0 {
 				panic(misuse("invalid Can probe"))
@@ -318,10 +318,12 @@ func init() {
 		"sync.Mutex.TryLock":    {run: tryLock((*Executor).tryMutex), use: needsTryLocks | comparesNone, gap: noGap, in: modes(parks, runs, parks, runs, peeks)},
 		"sync.Mutex.Lock":       {run: acquire(directiveLock, (*Executor).lock), use: deferrable | invisible | comparesNone, gap: noGap, in: modes(parks, runs, parks, tries, waits)},
 		"sync.Mutex.Unlock":     {run: release((*Executor).unlock), use: spawnable | deferrable | invisible | comparesNone, gap: gapUnlock, in: modes(runs, runs, fails, runs, skips)},
-		"sync.NewCond":          {run: (*Executor).newCond, use: writesNone | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
-		"sync.Cond.Wait":        {run: (*Executor).waitCond, use: invisible | comparesNone, gap: gapBefore, code: lockerCode, in: modes(parks, parks, refuses, blocks, refuses), refusal: "condition operation in read-only check"},
-		"sync.Cond.Broadcast":   {run: blocking(func(v *Executor, _ behavior, a words) bool { return v.notify(runs, a[0], false) }), use: comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "condition operation in read-only check"},
-		"sync.Cond.Signal":      {run: blocking(func(v *Executor, how behavior, a words) bool { return v.notify(how, a[0], true) }), use: comparesNone, gap: noGap, in: modes(parks, runs, refuses, runs, refuses), refusal: "condition operation in read-only check"},
+		// These calls never iterate through a Locker's fields. Wait
+		// scans the Locker methods separately through lockerCode.
+		"sync.NewCond":        {run: (*Executor).newCond, use: writesNone | invisible | quiet | comparesNone | unordered, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
+		"sync.Cond.Wait":      {run: (*Executor).waitCond, use: invisible | comparesNone | unordered, gap: gapBefore, code: lockerCode, in: modes(parks, parks, refuses, blocks, refuses), refusal: "condition operation in read-only check"},
+		"sync.Cond.Broadcast": {run: blocking(func(v *Executor, _ behavior, a words) bool { return v.notify(runs, a[0], false) }), use: comparesNone | unordered, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "condition operation in read-only check"},
+		"sync.Cond.Signal":    {run: blocking(func(v *Executor, how behavior, a words) bool { return v.notify(how, a[0], true) }), use: comparesNone | unordered, gap: noGap, in: modes(parks, runs, refuses, runs, refuses), refusal: "condition operation in read-only check"},
 
 		"syscall.Errno.Error":     {run: compute(func(v *Executor, a words) int64 { return v.str(syscall.Errno(a[0]).Error()) }), use: needsBacking | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
 		"syscall.Errno.Is":        {run: compute(func(v *Executor, a words) int64 { return boolWord(v.errnoIs(a[0], a[1])) }), use: writesNone | invisible | quiet | comparesAny | describes, gap: noGap, in: anywhere},

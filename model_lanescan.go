@@ -479,7 +479,7 @@ func (c *laneScan) fixedValue(vals []int64, t types.Type) *laneFact {
 			return c.fact(laneFact{vals: vals, leads: leads})
 		}
 	case *types.Signature:
-		if special(t) != "" {
+		if cancelFunc(t) {
 			break // the function that cancels a context
 		}
 		if zero {

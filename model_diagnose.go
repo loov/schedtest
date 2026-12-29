@@ -121,17 +121,6 @@ func (s *image) stack(t *thread) string {
 	return b.String()
 }
 
-// opaqueLayout tells diagnostics and reference comparison when the
-// model word must not be interpreted as the fields of the Go type.
-// Also keep library internals such as the fields of time.Timer hidden.
-func opaqueLayout(t types.Type) (traceKind, bool) {
-	if k, ok := specialKind(t); ok {
-		return k, true
-	}
-	_, basic := t.Underlying().(*types.Basic)
-	return traceUnderlying, !basic && special(t) != ""
-}
-
 // fieldAt resolves a word offset to a field or array path and its element
 // type.
 func fieldAt(t types.Type, offset int64) (string, types.Type) {

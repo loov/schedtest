@@ -216,7 +216,7 @@ func (c *laneScan) leadsToLanes(t types.Type) bool { return c.isLane(t) || c.ref
 func (c *laneScan) isLane(t types.Type) bool {
 	for {
 		a, ok := t.Underlying().(*types.Array)
-		if !ok || special(t) != "" {
+		if !ok || opaqueType(t) {
 			return slices.Contains(c.laneTypes, c.canonical(t))
 		}
 		t = a.Elem()
@@ -254,7 +254,7 @@ func (c *laneScan) reaches(cache map[types.Type]bool, t types.Type, one, many fu
 		if c.hiddenTypes[t] {
 			return true
 		}
-		if ptr, ok := t.Underlying().(*types.Pointer); special(t) != "" || ok && special(ptr.Elem()) != "" {
+		if ptr, ok := t.Underlying().(*types.Pointer); opaqueType(t) || ok && opaqueType(ptr.Elem()) {
 			// A lock, a timer or an atomic. What an atomic holds is unknown
 			// when code loads it.
 			return types.IsInterface(t) && c.boxes(t, walk)
@@ -294,7 +294,7 @@ func (c *laneScan) reaches(cache map[types.Type]bool, t types.Type, one, many fu
 // arrays reports whether is holds for the elements of an array in a value of type
 // t.
 func (c *laneScan) arrays(t types.Type, is func(elem types.Type) bool) bool {
-	if special(t) != "" {
+	if opaqueType(t) {
 		return false
 	}
 	switch u := t.Underlying().(type) {

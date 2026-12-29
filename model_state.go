@@ -543,6 +543,20 @@ var specialKinds = map[string]traceKind{
 	"github.com/loov/schedtest.Scenario":  traceHandle,
 }
 
+// opaqueLayout reports whether a value has a private representation.
+// Also keep library internals such as the fields of time.Timer hidden.
+func opaqueLayout(t types.Type) (traceKind, bool) {
+	if k, ok := specialKind(t); ok {
+		return k, true
+	}
+	return traceUnderlying, isSpecial(t, "time", "Timer") || isSpecial(t, "time", "Ticker")
+}
+
+func opaqueType(t types.Type) bool {
+	_, opaque := opaqueLayout(t)
+	return opaque
+}
+
 // width counts the words occupied by a value of t in memory.
 func width(t types.Type) int64 {
 	// Other types take one word, special or not. Skip building the
