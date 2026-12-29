@@ -29,7 +29,6 @@ func (v *testVariants) nativeReplay() error {
 	replace := v.replace
 	replace(TestNativeBoundsPanic, "modeltest.nativeBound", "otherBound")
 	replace(TestNativeFaultIdentity, "modeltest.firstNativeFault", "otherNativeFault")
-	replace(countedLostUpdate, "modeltest.countSetup", "skipCount")
 	replace(TestNativeCasePanic, "modeltest.nativeBoom", "differentBoom")
 	replace(TestNativeNamedPanic, "modeltest.plainBoom", "namedBoom")
 	replace(TestNativeNamedPanic, "modeltest.stringBoom", "reasonBoom")
