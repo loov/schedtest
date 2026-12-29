@@ -16,11 +16,23 @@ import (
 	"github.com/loov/schedtest/internal/statekey"
 )
 
-var replayFlag = flag.String("schedtest.replay", "", "run one schedule, e.g. 0,1.2,@1s")
+// Preserve flag.Getter and the effective schedule shown by flag.Lookup,
+// including when the last assignment came from a replay file.
+type scheduleValue string
+
+func (v *scheduleValue) String() string { return string(*v) }
+func (v *scheduleValue) Get() any       { return string(*v) }
+func (v *scheduleValue) Set(s string) error {
+	*v, replayFile = scheduleValue(s), nil
+	return nil
+}
+
+var replayFlag = new(string)
 
 var replayFile *command.Record
 
 func init() {
+	flag.Var((*scheduleValue)(replayFlag), "schedtest.replay", "run one schedule, e.g. 0,1.2,@1s")
 	flag.Func("schedtest.replay-file", "read a schedule from a saved failure", func(path string) error {
 		record, err := command.Load(path)
 		if err != nil {
@@ -29,8 +41,7 @@ func init() {
 		if record.Schedule == "" {
 			return fmt.Errorf("no schedule in %s", path)
 		}
-		replayFile = &record
-		*replayFlag = record.Schedule
+		*replayFlag, replayFile = record.Schedule, &record
 		return nil
 	})
 }
