@@ -69,7 +69,8 @@ func TestHangs(t *testing.T){
 			t.Parallel()
 			dir := t.TempDir()
 			failure := filepath.Join(dir, "failure.json")
-			cmd := exec.Command(bin, "explore", "-out", failure, ".")
+			cmd := exec.CommandContext(t.Context(), bin, "explore", "-out", failure, ".")
+			cmd.WaitDelay = time.Second // a leaked helper can inherit the pipes
 			cmd.Env = append(os.Environ(), "TMPDIR="+dir, "DIR="+dir, "HELPER="+tt.helper)
 			if tt.stubborn {
 				cmd.Env = append(cmd.Env, "STUBBORN=1")
@@ -82,24 +83,34 @@ func TestHangs(t *testing.T){
 			done := make(chan error, 1)
 			go func() { done <- cmd.Wait() }()
 			helper := 0
+			wait := func() error {
+				t.Helper()
+				select {
+				case err := <-done:
+					return err
+				case <-time.After(7 * time.Second):
+					cmd.Process.Kill()
+					if helper > 0 {
+						syscall.Kill(helper, syscall.SIGKILL)
+					}
+					t.Fatal("command did not exit within seven seconds")
+					return nil
+				}
+			}
 			for deadline := time.Now().Add(time.Minute); helper == 0; time.Sleep(10 * time.Millisecond) {
 				if data, err := os.ReadFile(filepath.Join(dir, "pid")); err == nil {
 					helper, _ = strconv.Atoi(strings.TrimSpace(string(data)))
 				}
 				if time.Now().After(deadline) {
 					cmd.Process.Signal(syscall.SIGTERM)
-					t.Fatalf("the test did not start: %v\n%s", <-done, &out)
+					t.Fatalf("the test did not start: %v\n%s", wait(), &out)
 				}
 			}
 			for _, s := range tt.signals {
 				time.Sleep(s.after)
 				cmd.Process.Signal(s.sig)
 			}
-			last := time.Now()
-			err := <-done
-			if d := time.Since(last); d > 7*time.Second {
-				t.Errorf("ended %v after the last signal", d)
-			}
+			err := wait()
 			if e, ok := err.(*exec.ExitError); !ok || e.ExitCode() != 1 || !strings.HasSuffix(out.String(), "interrupted\n") {
 				t.Errorf("%v\n%s", err, &out)
 			}
@@ -118,6 +129,7 @@ func TestHangs(t *testing.T){
 					break
 				}
 				if time.Now().After(deadline) {
+					syscall.Kill(helper, syscall.SIGKILL)
 					t.Fatalf("left process %d running in state %s", helper, state)
 				}
 			}
