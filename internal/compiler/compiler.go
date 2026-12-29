@@ -285,35 +285,36 @@ func (s *source) typeOf(x ast.Expr) types.Type {
 	return types.Unalias(t)
 }
 
-// build generates and checks the requested declarations before returning
-// formatted Go source.
-func (o Options) build(inputs []input, dir string) (code []byte, err error) {
-	defer func() {
-		if e := recover(); e != nil {
-			if d, ok := e.(diagnostic); ok {
-				err = fmt.Errorf("%s", d)
-				return
-			}
-			panic(e)
+func catchDiagnostic(err *error) {
+	if e := recover(); e != nil {
+		if d, ok := e.(diagnostic); ok {
+			*err = fmt.Errorf("%s", d)
+			return
 		}
-	}()
-	if o.State == "" && o.Omit != "" {
-		return nil, fmt.Errorf("-omit requires -state")
+		panic(e)
 	}
-	s := source{values: map[string]types.Type{}, imports: map[string]string{"schedtest": "github.com/loov/schedtest", "strconv": "strconv", "time": "time"}, scenarios: map[string]ast.Node{}, Options: o, omit: map[string]bool{}, fs: token.NewFileSet(), functions: make(map[*types.Func]*ast.FuncDecl)}
+}
+
+// read collects type information for native calls and plan generation.
+func (s *source) read(inputs []input, dir string) (file *ast.File, cfg types.Config, err error) {
+	o := s.Options
+	if o.State == "" && o.Omit != "" {
+		return nil, cfg, fmt.Errorf("-omit requires -state")
+	}
+	*s = source{values: map[string]types.Type{}, imports: map[string]string{"schedtest": "github.com/loov/schedtest", "strconv": "strconv", "time": "time"}, scenarios: map[string]ast.Node{}, Options: o, omit: map[string]bool{}, fs: token.NewFileSet(), functions: make(map[*types.Func]*ast.FuncDecl)}
 	s.packages = map[string]string{"github.com/loov/schedtest": "schedtest", "strconv": "strconv", "time": "time"}
 	for _, v := range names(o.Omit) {
 		s.omit[v] = false
 	}
 	s.states = names(o.State)
 	if o.State != "" && len(s.states) == 0 {
-		return nil, fmt.Errorf("-state names no types")
+		return nil, cfg, fmt.Errorf("-state names no types")
 	}
-	file := new(ast.File)
+	file = new(ast.File)
 	for _, src := range inputs {
 		parsed, err := parser.ParseFile(s.fs, src.name, src.data, parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {
-			return nil, err
+			return nil, cfg, err
 		}
 		s.files = append(s.files, parsed)
 		if generatedFile(src.data) {
@@ -322,7 +323,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 			}
 			s.generated[parsed] = true
 		} else if _, _, _, err := directives(s.fs, parsed); err != nil {
-			return nil, err
+			return nil, cfg, err
 		}
 		file.Name = parsed.Name
 		file.Decls = append(file.Decls, parsed.Decls...)
@@ -336,9 +337,9 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	}
 	s.dir, s.importer = dir, o.Build.Importer(dir, s.fs, s.files)
 	if s.sizes, err = o.Build.Sizes(dir); err != nil {
-		return nil, err
+		return nil, cfg, err
 	}
-	cfg := types.Config{Importer: s.importer, Sizes: s.sizes}
+	cfg = types.Config{Importer: s.importer, Sizes: s.sizes}
 	// References to generated names stay undefined until the final check,
 	// and a stale earlier output may not match the source any more. Any
 	// other error would leave holes in the type information that lowering
@@ -367,10 +368,9 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		err = firstErr
 	}
 	if err != nil {
-		return nil, err
+		return nil, cfg, err
 	}
 	cfg.Error = nil
-	var roots, scenarios []*ast.FuncDecl
 	for _, d := range file.Decls {
 		fn, ok := d.(*ast.FuncDecl)
 		if !ok {
@@ -378,6 +378,34 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		}
 		if obj, ok := s.info.Defs[fn.Name].(*types.Func); ok {
 			s.functions[obj] = fn
+		}
+	}
+	return file, cfg, nil
+}
+
+func (s *source) rewriteNative(inputs []input) {
+	reach := s.nativeReach()
+	for i, f := range s.files {
+		if strings.HasSuffix(inputs[i].name, "_test.go") && nativeFile(f) {
+			s.rewritten[inputs[i].name] = reach.nativeCalls(f, inputs[i].data)
+		}
+	}
+}
+
+// build generates and checks the requested declarations before returning
+// formatted Go source.
+func (o Options) build(inputs []input, dir string) (code []byte, err error) {
+	defer catchDiagnostic(&err)
+	s := source{Options: o}
+	file, cfg, err := s.read(inputs, dir)
+	if err != nil {
+		return nil, err
+	}
+	var roots, scenarios []*ast.FuncDecl
+	for _, d := range file.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok {
+			continue
 		}
 		if marked(fn.Doc, "scenario") {
 			scenarios = append(scenarios, fn)
@@ -390,12 +418,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		s.describe(file)
 	}
 	if o.rewritten != nil {
-		reach := s.nativeReach()
-		for i, f := range s.files {
-			if strings.HasSuffix(inputs[i].name, "_test.go") && nativeFile(f) {
-				o.rewritten[inputs[i].name] = reach.nativeCalls(f, inputs[i].data)
-			}
-		}
+		s.rewriteNative(inputs)
 		if !o.Tests {
 			return nil, nil
 		}
