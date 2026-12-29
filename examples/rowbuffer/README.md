@@ -30,3 +30,17 @@ both orders and checks that every waiter can exit.
 Swapping writers or readers preserves these checks. The symmetry test
 compares the set of outcomes with the full search before relying on
 that reduction.
+
+[The storage test](ssa_test.go) uses the same actors without the
+invariant or terminal predicate. It saves and restores a checkpoint
+every 500 paths and checks that the resumed search visits the same
+1,387 states and takes the same 4,332 steps as a single search.
+
+To include machine construction and the first search in each timed
+iteration, run the following benchmarks. Both warm up package loading.
+The compiled benchmark also measures compact search. The storage and
+checkpoint cases use the public state IDs.
+
+```sh
+go test ./examples/rowbuffer -run '^$' -bench '^BenchmarkTransfer' -benchmem
+```
