@@ -72,7 +72,7 @@ func (v *Executor) copyInput(addr int64, t types.Type, x reflect.Value) {
 			// atomic.Int64 their own layout, so only their zero value,
 			// which allocate already wrote, has a known encoding.
 			if !x.IsZero() {
-				panic(fmt.Sprintf("case input %s must be the zero value", t))
+				panic(fmt.Sprintf("case input %s must be the zero value", types.Unalias(t)))
 			}
 			return
 		}

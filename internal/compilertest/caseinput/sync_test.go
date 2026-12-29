@@ -93,11 +93,15 @@ func testSyncInput(t *testing.T) {
 			{"sync/atomic.Int64", func(x *syncInput) { x.Count.Store(1) }},
 			{"sync/atomic.Bool", func(x *syncInput) { x.Flag.Store(true) }},
 		} {
-			x := new(syncInput)
-			tc.set(x)
-			_, err := st.CompileCase(x, setup)
-			if err == nil || !strings.Contains(err.Error(), tc.name+" must be the zero value") {
-				t.Fatal(tc.name, err)
+			// An instruction limit selects managed frames. Both paths must
+			// identify the library type even when the field uses an alias.
+			for _, cfg := range []st.ModelConfig{{}, {MaxInstructions: 10000}} {
+				x := new(syncInput)
+				tc.set(x)
+				_, err := st.CompileCaseWithConfig(cfg, x, setup)
+				if err == nil || !strings.Contains(err.Error(), tc.name+" must be the zero value") {
+					t.Fatalf("%s (MaxInstructions=%d): %v", tc.name, cfg.MaxInstructions, err)
+				}
 			}
 		}
 	}
