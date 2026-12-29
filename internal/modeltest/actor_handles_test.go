@@ -208,16 +208,7 @@ func TestActorHandle(t *testing.T) {
 // A model overlay keeps this intentional copy of an atomic value out
 // of the test binary.
 func TestCopiedActor(t *testing.T) {
-	src := `package snapshotprogram
-
-import "github.com/loov/schedtest"
-
-func clone[T any](p *T) *T { x := *p; return &x }
-
-func Setup(s *schedtest.Scenario) {
- s.Go("actor", func(a *schedtest.Actor) { _ = clone(a).Index() })
-}`
-	cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"program.go": []byte(src)}}
+	cfg := copiedActorConfig()
 	if _, err := cfg.Compile(snapshotprogram.Setup); err == nil || !strings.Contains(err.Error(), "copy of Actor") {
 		t.Errorf("want a copy error, got %v", err)
 	}
@@ -270,4 +261,17 @@ func TestForeignActor(t *testing.T) {
 			a.Step("step")
 		})
 	}, schedtest.Options{})
+}
+
+func copiedActorConfig() schedtest.ModelConfig {
+	src := `package snapshotprogram
+
+import "github.com/loov/schedtest"
+
+func clone[T any](p *T) *T { x := *p; return &x }
+
+func Setup(s *schedtest.Scenario) {
+ s.Go("actor", func(a *schedtest.Actor) { _ = clone(a).Index() })
+}`
+	return schedtest.ModelConfig{Overlay: map[string][]byte{"program.go": []byte(src)}}
 }

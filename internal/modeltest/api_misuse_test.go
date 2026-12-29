@@ -61,7 +61,7 @@ func TestModelMisuse(t *testing.T) {
 }
 
 func TestModelMisuseMutation(t *testing.T) {
-	change := schedtest.SourceMutation{File: "api_misuse_test.go", Before: `a.Choose("mutant", ` + "1)", After: `a.Choose("mutant", 0)`}
+	change := misuseMutation()
 	result, err := change.Run(func(cfg schedtest.ModelConfig) (schedtest.Stats, error) {
 		m, err := cfg.Compile(func(s *schedtest.Scenario) {
 			s.Go("actor", func(a *schedtest.Actor) { a.Choose("mutant", 1) })
@@ -74,4 +74,8 @@ func TestModelMisuseMutation(t *testing.T) {
 	if f, ok := errors.AsType[*schedtest.Failure](err); !ok || f.Matches(f) || result.Failure != nil {
 		t.Fatalf("misuse counted as detection: %v, %v", result.Failure, err)
 	}
+}
+
+func misuseMutation() schedtest.SourceMutation {
+	return schedtest.SourceMutation{File: "api_misuse_test.go", Before: `a.Choose("mutant", ` + "1)", After: `a.Choose("mutant", 0)`}
 }

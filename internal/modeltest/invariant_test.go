@@ -128,12 +128,7 @@ func TestTypeInvariantLoadErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tt := range []struct{ before, after, want string }{
-		{"//schedtest:invariant m.a == " + "m.b\n", "//schedtest:invariant m.c == m.b\n", "m.c undefined"},
-		{"&& p.mu.Locked() == " + "false\n", "&& !p.mu.Held()\n", "an invariant has no current actor to ask Held or RHeld about"},
-		{"type invariantWorld " + "struct {", "//schedtest:invariant true\ntype genericBox[T any] struct{ v T }\n\ntype invariantWorld struct {", "invariants of generic types are not supported yet"},
-		{"func (p *pairs) addBroken" + "(v int) {\n", "func (p *pairs) addBroken(v int) {\n//schedtest:invariant true\n", "schedtest:invariant belongs in the doc comment of a type"},
-	} {
+	for _, tt := range typeInvariantLoadErrorsCases() {
 		changed := strings.Replace(string(src), tt.before, tt.after, 1)
 		if changed == string(src) {
 			t.Fatalf("%q not found", tt.before)
@@ -145,6 +140,15 @@ func TestTypeInvariantLoadErrors(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%q: want %q, got %v", tt.after, tt.want, err)
 		}
+	}
+}
+
+func typeInvariantLoadErrorsCases() []sourceEdit {
+	return []sourceEdit{
+		{"//schedtest:invariant m.a == " + "m.b\n", "//schedtest:invariant m.c == m.b\n", "m.c undefined"},
+		{"&& p.mu.Locked() == " + "false\n", "&& !p.mu.Held()\n", "an invariant has no current actor to ask Held or RHeld about"},
+		{"type invariantWorld " + "struct {", "//schedtest:invariant true\ntype genericBox[T any] struct{ v T }\n\ntype invariantWorld struct {", "invariants of generic types are not supported yet"},
+		{"func (p *pairs) addBroken" + "(v int) {\n", "func (p *pairs) addBroken(v int) {\n//schedtest:invariant true\n", "schedtest:invariant belongs in the doc comment of a type"},
 	}
 }
 

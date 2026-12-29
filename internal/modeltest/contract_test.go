@@ -127,13 +127,7 @@ func TestContractLoadErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tt := range []struct{ before, after, want string }{
-		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v >= \n", "contract_test.go:48:25: ensures: expected operand"},
-		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures w >= 0\n", "contract_test.go:48:21: undefined: w"},
-		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v\n", "contract_test.go:48:21: v is not a bool"},
-		{"func clamp(v int) int {\n", "func clamp(v int) int {\n//schedtest:requires v > 0\n", "contract_test.go:50:1: schedtest:requires belongs in the doc comment of a function"},
-		{"func (q *boundedQueue) " + "limitOf()", "func (*boundedQueue) limitOf()", "name the receiver of boundedQueue.limitOf"},
-	} {
+	for _, tt := range contractLoadErrorsCases() {
 		changed := strings.Replace(string(src), tt.before, tt.after, 1)
 		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"contract_test.go": []byte(changed)}}
 		_, err := cfg.Compile(func(s *schedtest.Scenario) {
@@ -142,6 +136,16 @@ func TestContractLoadErrors(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%q: want %q, got %v", tt.after, tt.want, err)
 		}
+	}
+}
+
+func contractLoadErrorsCases() []sourceEdit {
+	return []sourceEdit{
+		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v >= \n", "contract_test.go:48:25: ensures: expected operand"},
+		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures w >= 0\n", "contract_test.go:48:21: undefined: w"},
+		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v\n", "contract_test.go:48:21: v is not a bool"},
+		{"func clamp(v int) int {\n", "func clamp(v int) int {\n//schedtest:requires v > 0\n", "contract_test.go:50:1: schedtest:requires belongs in the doc comment of a function"},
+		{"func (q *boundedQueue) " + "limitOf()", "func (*boundedQueue) limitOf()", "name the receiver of boundedQueue.limitOf"},
 	}
 }
 
@@ -305,15 +309,7 @@ func TestAssertLoadErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const take = "\tv = q.items" + "[0]\n"
-	for _, tt := range []struct{ before, after, want string }{
-		{take, "\tv = q.items[0] //schedtest:assert v > 0\n", "schedtest:assert must be on its own line"},
-		{take, "\tv = q.items[min(0,\n\t//schedtest:assert v > 0\n\t0)]\n", "schedtest:assert must be a statement of its own"},
-		{"\t\treturn " + "0\n", "\t\treturn 0\n\t\t//schedtest:assert v > 0\n", "schedtest:assert after return never runs"},
-		{"// take checks" + " that", "//schedtest:assert true\n//", "schedtest:assert belongs inside a function body"},
-		{"\tswitch " + "{\n", "\tswitch {\n\t//schedtest:assert true\n", "schedtest:assert must be a statement of its own"},
-		{"type lockStats" + " struct {", "//schedtest:assert true\n\ntype lockStats struct {", "schedtest:assert belongs inside a function body"},
-	} {
+	for _, tt := range assertLoadErrorsCases() {
 		changed := strings.Replace(string(src), tt.before, tt.after, 1)
 		if changed == string(src) {
 			t.Fatalf("%q not found", tt.before)
@@ -325,6 +321,18 @@ func TestAssertLoadErrors(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%q: want %q, got %v", tt.after, tt.want, err)
 		}
+	}
+}
+
+func assertLoadErrorsCases() []sourceEdit {
+	const take = "\tv = q.items" + "[0]\n"
+	return []sourceEdit{
+		{take, "\tv = q.items[0] //schedtest:assert v > 0\n", "schedtest:assert must be on its own line"},
+		{take, "\tv = q.items[min(0,\n\t//schedtest:assert v > 0\n\t0)]\n", "schedtest:assert must be a statement of its own"},
+		{"\t\treturn " + "0\n", "\t\treturn 0\n\t\t//schedtest:assert v > 0\n", "schedtest:assert after return never runs"},
+		{"// take checks" + " that", "//schedtest:assert true\n//", "schedtest:assert belongs inside a function body"},
+		{"\tswitch " + "{\n", "\tswitch {\n\t//schedtest:assert true\n", "schedtest:assert must be a statement of its own"},
+		{"type lockStats" + " struct {", "//schedtest:assert true\n\ntype lockStats struct {", "schedtest:assert belongs inside a function body"},
 	}
 }
 
@@ -435,13 +443,7 @@ func TestOldLoadErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tt := range []struct{ before, after, want string }{
-		{"//schedtest:requires v >= " + "0\n", "//schedtest:requires old(v) >= 0\n", "undefined: old"},
-		{"//schedtest:assert t.n == before" + "+d\n", "//schedtest:assert t.n == old(t.n)+d\n", "undefined: old"},
-		{"//schedtest:snapshot before = t.n" + "\n", "//schedtest:snapshot before = old(t.n)\n", "undefined: old"},
-		{"//schedtest:ensures t.n == old(t.n)" + "+d\n", "//schedtest:ensures old(t) != nil\n", "old(t) would share memory"},
-		{"//schedtest:ensures t.n == old(t.n)" + "+d\n", "//schedtest:ensures t.n == old(old(t.n))+d\n", "undefined: old"},
-	} {
+	for _, tt := range oldLoadErrorsCases() {
 		changed := strings.Replace(string(src), tt.before, tt.after, 1)
 		if changed == string(src) {
 			t.Fatalf("%q not found", tt.before)
@@ -456,6 +458,16 @@ func TestOldLoadErrors(t *testing.T) {
 	}
 }
 
+func oldLoadErrorsCases() []sourceEdit {
+	return []sourceEdit{
+		{"//schedtest:requires v >= " + "0\n", "//schedtest:requires old(v) >= 0\n", "undefined: old"},
+		{"//schedtest:assert t.n == before" + "+d\n", "//schedtest:assert t.n == old(t.n)+d\n", "undefined: old"},
+		{"//schedtest:snapshot before = t.n" + "\n", "//schedtest:snapshot before = old(t.n)\n", "undefined: old"},
+		{"//schedtest:ensures t.n == old(t.n)" + "+d\n", "//schedtest:ensures old(t) != nil\n", "old(t) would share memory"},
+		{"//schedtest:ensures t.n == old(t.n)" + "+d\n", "//schedtest:ensures t.n == old(old(t.n))+d\n", "undefined: old"},
+	}
+}
+
 // TestEnsuresGuardedField checks that an ensures may not read a guarded
 // field after its function unlocks, and may when the caller holds the
 // lock across the check.
@@ -464,10 +476,7 @@ func TestEnsuresGuardedField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tt := range []struct{ before, after, want string }{
-		{"//schedtest:ensures ok == (n < " + "q.limit)\n", "//schedtest:ensures !ok || len(q.items) > n\n", "ensures reads q.items after put unlocks at"},
-		{"//schedtest:requires q.mu.Held() && " + "q.mu.Locked()\n", "//schedtest:ensures len(q.items) >= 0\n", ""},
-	} {
+	for _, tt := range ensuresGuardedFieldCases() {
 		changed := strings.Replace(string(src), tt.before, tt.after, 1)
 		if changed == string(src) {
 			t.Fatalf("%q not found", tt.before)
@@ -479,6 +488,13 @@ func TestEnsuresGuardedField(t *testing.T) {
 		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
 			t.Errorf("%q: want %q, got %v", tt.after, tt.want, err)
 		}
+	}
+}
+
+func ensuresGuardedFieldCases() []sourceEdit {
+	return []sourceEdit{
+		{"//schedtest:ensures ok == (n < " + "q.limit)\n", "//schedtest:ensures !ok || len(q.items) > n\n", "ensures reads q.items after put unlocks at"},
+		{"//schedtest:requires q.mu.Held() && " + "q.mu.Locked()\n", "//schedtest:ensures len(q.items) >= 0\n", ""},
 	}
 }
 
@@ -498,7 +514,7 @@ func loadWith(t *testing.T, code string) error {
 
 // checkLoad compiles each piece of code and compares the load error. An
 // empty want means the code loads.
-func checkLoad(t *testing.T, tests []struct{ code, want string }) {
+func checkLoad(t *testing.T, tests []loadCase) {
 	t.Helper()
 	for _, tt := range tests {
 		err := loadWith(t, tt.code)
@@ -510,8 +526,12 @@ func checkLoad(t *testing.T, tests []struct{ code, want string }) {
 
 // TestDirectiveNames checks that no directive goes unread.
 func TestDirectiveNames(t *testing.T) {
+	checkLoad(t, directiveNamesCases())
+}
+
+func directiveNamesCases() []loadCase {
 	const slashes = "//"
-	checkLoad(t, []struct{ code, want string }{
+	return []loadCase{
 		{slashes + "schedtest:require v > 0\nfunc f(v int) {}\n", "unknown directive //schedtest:require,"},
 		{slashes + " schedtest:requires v > 0\nfunc f(v int) {}\n", "write //schedtest:requires without a space"},
 		{slashes + "/schedtest:requires false\nfunc f(v int) {}\n", "write //schedtest:requires with two slashes"},
@@ -521,25 +541,33 @@ func TestDirectiveNames(t *testing.T) {
 		{slashes + "schedtest:lockorder\tboundedQueue.mu\n", "write A.f < B.g or A.f by key"},
 		{slashes + "schedtest:actor\n" + slashes + "schedtest:requires v > 0\nfunc f(v int) {}\n", ""},
 		{"func f(v int) {\n\t/*schedtest:assert v > 100*/\n}\n", "write //schedtest:assert as a line comment"},
-	})
+	}
 }
 
 // TestDirectiveText checks the column of an expression whose text also
 // occurs in the directive name, and a comment after an expression.
 func TestDirectiveText(t *testing.T) {
+	checkLoad(t, directiveTextCases())
+}
+
+func directiveTextCases() []loadCase {
 	const slashes = "//"
-	checkLoad(t, []struct{ code, want string }{
+	return []loadCase{
 		{slashes + "schedtest:requires s\nfunc f(s int) {}\n", ":22: s is not a bool"},
 		{slashes + "schedtest:requires v >= 0 // positive\nfunc f(v int) {}\n", ""},
 		{slashes + "schedtest:lockorder boundedQueue.mu by limit // smallest first\n", ""},
-	})
+	}
 }
 
 // TestInvariantReceiver names the receiver of a type after its first
 // letter, also one that takes two bytes or follows an underscore.
 func TestInvariantReceiver(t *testing.T) {
+	checkLoad(t, invariantReceiverCases())
+}
+
+func invariantReceiverCases() []loadCase {
 	const slashes = "//"
-	checkLoad(t, []struct{ code, want string }{
+	return []loadCase{
 		{slashes + "schedtest:invariant ü.n >= 0\ntype Ünit struct{ n int }\n", ""},
 		{slashes + "schedtest:invariant y.n >= 0\ntype _yield struct{ n int }\n", ""},
 		{"type Aunit struct{ n int }\n\n" + slashes + "schedtest:invariant b.n >= 0\ntype Balias = Aunit\n", ""},
@@ -550,19 +578,23 @@ func TestInvariantReceiver(t *testing.T) {
 		{"var z = 1\n\n" + slashes + "schedtest:invariant z.at >= 0 && z.typo > 0\ntype Ztypo struct{ at int }\n\nvar _ = z\n", ":38: z.typo undefined (type *Ztypo has no field or method typo)"},
 		{slashes + "schedtest:invariant old(o.n) >= 0\ntype Oldie struct{ n int }\n", "undefined: old"},
 		{"var w = 1\n\n" + slashes + "schedtest:invariant !w.mu.Locked() || w.n >= 0\ntype Wcount struct {\n\tmu sync.Mutex\n\tn  int\n}\n", ""},
-	})
+	}
 }
 
 // TestContractLineDirective checks contracts after a //line comment, as
 // generated Go files have.
 func TestContractLineDirective(t *testing.T) {
+	checkLoad(t, contractLineDirectiveCases())
+}
+
+func contractLineDirectiveCases() []loadCase {
 	const slashes = "//"
-	checkLoad(t, []struct{ code, want string }{
+	return []loadCase{
 		{slashes + "line gen.y:9000\nfunc f(v int) {\n\tv++\n\t" + slashes + "schedtest:assert v > 0\n\tv++\n}\n", ""},
 		{slashes + "line gen.y:9000\nfunc f(v int) {\n\tv++\n\t" + slashes + "schedtest:assert w > 0\n\tv++\n}\n", "gen.y:9002: undefined: w"},
 		{slashes + "line gen.y:3\nfunc f(v int) {\n\tv++ " + slashes + "schedtest:assert v > 0\n}\n", "gen.y:4: schedtest:assert must be on its own line"},
 		{slashes + "schedtest:requires v > 0\n" + slashes + "line gen.y:9000\nfunc f(v int) {\n\tw++\n}\n", "gen.y:9001: undefined: w"},
-	})
+	}
 }
 
 type turnstile struct{ mu sync.Mutex }
@@ -617,6 +649,10 @@ func checkRun(t *testing.T, setup func(*schedtest.Scenario), want string) {
 // TestEnsuresGuardedForms finds the read of a guarded field in each form
 // an ensures can take.
 func TestEnsuresGuardedForms(t *testing.T) {
+	checkLoad(t, ensuresGuardedFormsCases())
+}
+
+func ensuresGuardedFormsCases() []loadCase {
 	const (
 		slashes = "//"
 		meter   = "type meter struct {\n\tmu sync.Mutex\n\tn, limit int\n}\n"
@@ -628,7 +664,7 @@ func TestEnsuresGuardedForms(t *testing.T) {
 		farSwap = "func (d *depot) swap() {\n\td.mu.Lock()\n\td.ledgered = &ledgered{}\n\td.mu.Unlock()\n}\n"
 		inc     = "func (m *meter) inc() {\n\tm.mu.Lock()\n\tm.n++\n\tm.mu.Unlock()\n}\n"
 	)
-	checkLoad(t, []struct{ code, want string }{
+	return []loadCase{
 		{meter + slashes + "schedtest:ensures m.n == old(m.n)+1\n" + inc, "ensures reads m.n after inc unlocks at"},
 		{meter + slashes + "schedtest:ensures m.mu.Locked() || m.n > 0\n" + inc, "ensures reads m.n after inc unlocks at"},
 		{meter + slashes + "schedtest:ensures old(m.limit) == m.limit && !m.mu.Held()\n" + inc, ""},
@@ -655,7 +691,7 @@ func TestEnsuresGuardedForms(t *testing.T) {
 		{"type cell[T comparable] struct {\n\tmu sync.Mutex\n\tv T\n}\nfunc (c *cell[T]) set(v T) {\n\tc.v = v\n}\n" +
 			slashes + "schedtest:ensures c.v == c.v\nfunc (c *cell[U]) get() {\n\tc.mu.Lock()\n\tc.mu.Unlock()\n}\n", "ensures reads c.v after get"},
 		{meter + slashes + "schedtest:ensures m.missing\n" + inc, "m.missing undefined"},
-	})
+	}
 }
 
 //schedtest:invariant t.a == t.b
@@ -730,12 +766,16 @@ func TestInvariantAccess(t *testing.T) {
 
 // TestAssertUnreachable checks which statements control never gets past.
 func TestAssertUnreachable(t *testing.T) {
+	checkLoad(t, assertUnreachableCases())
+}
+
+func assertUnreachableCases() []loadCase {
 	const (
 		slashes = "//"
 		assert  = "\n" + slashes + "schedtest:assert v > 0\n}\n"
 		never   = "control does not get past the statement at"
 	)
-	checkLoad(t, []struct{ code, want string }{
+	return []loadCase{
 		{"func f(v int) {\npanic(1)" + assert, never},
 		{"func f(v int) {\nreturn\nv++" + assert, "after return never runs"},
 		{"func f(v int) {\nfor {\nv++\n}" + assert, never},
@@ -764,7 +804,7 @@ func TestAssertUnreachable(t *testing.T) {
 		{"func f(v int, c chan int) {\nselect {\ncase <-c:\nbreak\ncase c <- 1:\nreturn\n}" + assert, ""},
 		{"func f(v int) {\nfunc() {\nreturn\n}()" + assert, ""},
 		{"func f(v int) {\nreturn\n_ = func() {\nv++" + assert + "}\n", ""},
-	})
+	}
 }
 
 type inbox struct {
@@ -1287,3 +1327,6 @@ func TestOldConstantShift(t *testing.T) {
 		t.Fatalf("want failure of the constant shift, got %v", err)
 	}
 }
+
+type sourceEdit struct{ before, after, want string }
+type loadCase struct{ code, want string }

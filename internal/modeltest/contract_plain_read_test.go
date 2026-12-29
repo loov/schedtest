@@ -12,6 +12,41 @@ import (
 // body. If that read can see what another actor did, the loader must have
 // refused the ensures. Otherwise both programs pass.
 func TestEnsuresPlainRead(t *testing.T) {
+	plainReadPrograms(func(name, plainCode, markedCode string, refused bool) {
+		t.Run(name, func(t *testing.T) {
+			compile := func(code string) (schedtest.Machine[schedtest.ModelState], error) {
+				cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"testdata/guarded/guarded.go": []byte(code)}}
+				return cfg.Compile(func(s *schedtest.Scenario) {
+					x := guarded.New()
+					s.Go("a", func(*schedtest.Actor) { x.Run(1) })
+					s.Go("b", func(*schedtest.Actor) { x.Run(2) })
+				})
+			}
+			plain, err := compile(plainCode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := ""
+			if refused {
+				want = "changed"
+			}
+			checkReductions(t, plain, want)
+
+			m, err := compile(markedCode)
+			if refused {
+				if err == nil || !strings.Contains(err.Error(), "a lock guards it") {
+					t.Fatalf("want a refusal, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkReductions(t, m, "")
+		})
+	})
+}
+func plainReadPrograms(yield func(name, plain, marked string, refused bool)) {
 	const header = `package guarded
 import("bytes";"io";"sort";"sync";"sync/atomic")
 var _ bytes.Buffer;var _ io.Reader;var _ sort.Interface;var _ atomic.Int32
@@ -43,38 +78,10 @@ var gap sync.Mutex
 		{"x.b[0]==7", "x.mu.Lock();_=bytes.Equal(x.a,x.b);x.mu.Unlock()", false},
 		{"atomic.LoadInt64(&x.c)>0", "x.mu.Lock();atomic.AddInt64(&x.c,1);x.mu.Unlock()", false},
 	} {
-		t.Run(tt.cond+" "+tt.body, func(t *testing.T) {
-			compile := func(code string) (schedtest.Machine[schedtest.ModelState], error) {
-				cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"testdata/guarded/guarded.go": []byte(header + code)}}
-				return cfg.Compile(func(s *schedtest.Scenario) {
-					x := guarded.New()
-					s.Go("a", func(*schedtest.Actor) { x.Run(1) })
-					s.Go("b", func(*schedtest.Actor) { x.Run(2) })
-				})
-			}
-			const box = "func New()*Box{return &Box{a:make([]byte,2),b:[]byte{7}}}\n"
-			// The other lock lets actors switch between the unlock and the read.
-			plain, err := compile(box + "func(x *Box) Run(v int){" + tt.body + ";gap.Lock();gap.Unlock();if !(" + tt.cond + "){panic(\"changed\")}}\n")
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := ""
-			if tt.refused {
-				want = "changed"
-			}
-			checkReductions(t, plain, want)
-
-			m, err := compile(box + "//schedtest:ensures " + tt.cond + "\nfunc(x *Box) Run(v int){" + tt.body + "}\n")
-			if tt.refused {
-				if err == nil || !strings.Contains(err.Error(), "a lock guards it") {
-					t.Fatalf("want a refusal, got %v", err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			checkReductions(t, m, "")
-		})
+		const box = "func New()*Box{return &Box{a:make([]byte,2),b:[]byte{7}}}\n"
+		// The other lock lets actors switch between the unlock and the read.
+		plain := header + box + "func(x *Box) Run(v int){" + tt.body + ";gap.Lock();gap.Unlock();if !(" + tt.cond + "){panic(\"changed\")}}\n"
+		marked := header + box + "//schedtest:ensures " + tt.cond + "\nfunc(x *Box) Run(v int){" + tt.body + "}\n"
+		yield(tt.cond+" "+tt.body, plain, marked, tt.refused)
 	}
 }

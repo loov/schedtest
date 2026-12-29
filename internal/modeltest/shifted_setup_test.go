@@ -31,26 +31,12 @@ func (secondOwner) setup() func(*schedtest.Scenario) {
 }
 
 func TestShiftedSetup(t *testing.T) {
-	other := func(s *schedtest.Scenario) { s.Go("wrong", func(*schedtest.Actor) {}) }
-	inline := func(s *schedtest.Scenario) { s.Go("inline", func(*schedtest.Actor) {}) }
-	_ = other
 	const path = "shifted_setup_test.go"
 	src, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tt := range []struct {
-		setup  func(*schedtest.Scenario)
-		before string
-		lines  int
-		moved  string // expected first actor if compiled binding can follow the edit
-	}{
-		{namedSetup, "var adjacentSetup", 2, "named"},
-		{adjacentSetup, "var adjacentSetup", 2, "adjacent"},
-		{inline, "other :=", 1, ""},
-		{secondSetup(), "func firstSetup", 3, "right"},
-		{secondOwner{}.setup(), "func (firstOwner)", 3, "right"},
-	} {
+	for _, tt := range shiftedSetups() {
 		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{path: src}}
 		if _, err := cfg.Compile(tt.setup); err != nil {
 			t.Fatal(err)
@@ -78,11 +64,7 @@ func TestShiftedPromotedSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const decl = "func (secondOwner) setup()"
-	for _, recv := range []string{"embeddedOwner", "*embeddedOwner"} {
-		inserted := "func (" + recv + ") setup() func(*schedtest.Scenario) {\n return func(s *schedtest.Scenario) {s.Go(\"other\", func(*schedtest.Actor){})}\n}\n"
-		code := strings.Replace(string(src), decl, inserted+decl, 1)
-		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{file: []byte(code)}}
+	for recv, cfg := range promotedSetups(src) {
 		// The host already obtained the literal from secondOwner.setup.
 		// A new method at its old line must not take over that binding.
 		m, err := cfg.Compile((&embeddedOwner{}).setup())
@@ -99,4 +81,37 @@ func TestShiftedPromotedSetup(t *testing.T) {
 			t.Errorf("%s: got %q with %d choices, want right", recv, label, n)
 		}
 	}
+}
+
+type shiftedCase struct {
+	setup  func(*schedtest.Scenario)
+	before string
+	lines  int
+	moved  string
+}
+
+func shiftedSetups() []shiftedCase {
+	other := func(s *schedtest.Scenario) { s.Go("wrong", func(*schedtest.Actor) {}) }
+	inline := func(s *schedtest.Scenario) { s.Go("inline", func(*schedtest.Actor) {}) }
+	_ = other
+	return []shiftedCase{
+		{namedSetup, "var adjacentSetup", 2, "named"},
+		{adjacentSetup, "var adjacentSetup", 2, "adjacent"},
+		{inline, "other :=", 1, ""},
+		{secondSetup(), "func firstSetup", 3, "right"},
+		{secondOwner{}.setup(), "func (firstOwner)", 3, "right"},
+	}
+}
+
+func promotedSetups(src []byte) map[string]schedtest.ModelConfig {
+	const file = "shifted_setup_test.go"
+	configs := map[string]schedtest.ModelConfig{}
+	const decl = "func (secondOwner) setup()"
+	for _, recv := range []string{"embeddedOwner", "*embeddedOwner"} {
+		inserted := "func (" + recv + ") setup() func(*schedtest.Scenario) {\n return func(s *schedtest.Scenario) {s.Go(\"other\", func(*schedtest.Actor){})}\n}\n"
+		code := strings.Replace(string(src), decl, inserted+decl, 1)
+		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{file: []byte(code)}}
+		configs[recv] = cfg
+	}
+	return configs
 }

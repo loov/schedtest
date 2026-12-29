@@ -49,6 +49,9 @@ func runCompiledTests() error {
 	}
 	variants.configurations()
 	variants.programs()
+	if err := variants.edits(); err != nil {
+		return err
+	}
 	if err := variants.nativeReplay(); err != nil {
 		return err
 	}

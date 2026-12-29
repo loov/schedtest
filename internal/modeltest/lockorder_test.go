@@ -110,15 +110,8 @@ func TestLockOrderLoadErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const order = "//schedtest:lockorder ledger.mu < " + "account.mu\n"
-	for _, tt := range []struct{ after, want string }{
-		{"//schedtest:lockorder bank.mu < account.mu\n", `"bank.mu" is not Type.field of a type in this package`},
-		{"//schedtest:lockorder ledger.moves < account.mu\n", "ledger has no sync.Mutex or sync.RWMutex field moves"},
-		{"//schedtest:lockorder account.mu by balanc\n", "account has no integer field balanc"},
-		{"//schedtest:lockorder ledger.mu\n", "write A.f < B.g or A.f by key"},
-		{"//schedtest:lockorder ledger.mu < account.mu < ledger.mu\n", "lockorder_test.go:12 puts modeltest."},
-	} {
-		changed := strings.Replace(string(src), order, tt.after, 1)
+	for _, tt := range lockOrderLoadErrorsCases() {
+		changed := strings.Replace(string(src), tt.before, tt.after, 1)
 		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"lockorder_test.go": []byte(changed)}}
 		_, err := cfg.Compile(func(s *schedtest.Scenario) {
 			s.Go("a", func(*schedtest.Actor) {})
@@ -126,6 +119,17 @@ func TestLockOrderLoadErrors(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%q: want %q, got %v", tt.after, tt.want, err)
 		}
+	}
+}
+
+func lockOrderLoadErrorsCases() []sourceEdit {
+	const order = "//schedtest:lockorder ledger.mu < " + "account.mu\n"
+	return []sourceEdit{
+		{order, "//schedtest:lockorder bank.mu < account.mu\n", `"bank.mu" is not Type.field of a type in this package`},
+		{order, "//schedtest:lockorder ledger.moves < account.mu\n", "ledger has no sync.Mutex or sync.RWMutex field moves"},
+		{order, "//schedtest:lockorder account.mu by balanc\n", "account has no integer field balanc"},
+		{order, "//schedtest:lockorder ledger.mu\n", "write A.f < B.g or A.f by key"},
+		{order, "//schedtest:lockorder ledger.mu < account.mu < ledger.mu\n", "lockorder_test.go:12 puts modeltest."},
 	}
 }
 
@@ -261,13 +265,17 @@ func TestLockOrderLocalType(t *testing.T) {
 
 // TestLockOrderClasses rejects a class that no lock can have.
 func TestLockOrderClasses(t *testing.T) {
+	checkLoad(t, lockOrderClassesCases())
+}
+
+func lockOrderClassesCases() []loadCase {
 	const slashes = "//"
-	checkLoad(t, []struct{ code, want string }{
+	return []loadCase{
 		{"type boxes = crate[int]\n\n" + slashes + "schedtest:lockorder boxes.mu < ledger.mu\n", "boxes is one instance of the generic type crate"},
 		{"type plain = struct{ mu sync.Mutex }\n\n" + slashes + "schedtest:lockorder plain.mu < ledger.mu\n", "plain is an alias of a type without a name"},
 		{"type held struct{ crate[int] }\n\n" + slashes + "schedtest:lockorder held.mu < ledger.mu\n", "held has no sync.Mutex or sync.RWMutex field mu"},
 		{"type twoKeys struct{ mu sync.Mutex; id, seq int }\n\n" + slashes + "schedtest:lockorder twoKeys.mu by id\n" + slashes + "schedtest:lockorder ledger.mu < twoKeys.mu\n" + slashes + "schedtest:lockorder twoKeys.mu by id\n", ""},
 		{"type twoKeys struct{ mu sync.Mutex; id, seq int }\n\n" + slashes + "schedtest:lockorder twoKeys.mu by id\n" + slashes + "schedtest:lockorder twoKeys.mu by seq\n", "takes modeltest.twoKeys.mu by id, but the one at contract_test.go:"},
 		{"type embeds struct{ sync.Mutex }\n\n" + slashes + "schedtest:lockorder embeds.Mutex < ledger.mu\n", ""},
-	})
+	}
 }

@@ -24,14 +24,11 @@ func checkLinearLayout(s *schedtest.Scenario, _ *schedtest.History[int, result],
 }
 
 func TestCaseOverlayLayout(t *testing.T) {
-	const file = "case_overlay_test.go"
-	src, err := os.ReadFile(file)
+	src, err := os.ReadFile("case_overlay_test.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, fields := range []string{"A, B [1]int", "B, A [1]int", "A, B [1]int8", "A, B [2]int"} {
-		code := strings.Replace(string(src), "A, B [1]int", fields, 1)
-		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{file: []byte(code)}}
+	for fields, cfg := range layoutConfigs(src) {
 		x := overlayCase{}
 		x.A[0], x.B[0] = 1, 2
 		_, ordinary := schedtest.CompileCaseWithConfig(cfg, x, checkCaseLayout)
@@ -49,14 +46,11 @@ func TestCaseOverlayLayout(t *testing.T) {
 }
 
 func TestHistoryOverlayLayout(t *testing.T) {
-	const file = "case_overlay_test.go"
-	src, err := os.ReadFile(file)
+	src, err := os.ReadFile("case_overlay_test.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, fields := range []string{"A, B [1]int", "B, A [1]int", "A, B [1]int8", "A, B [2]int"} {
-		code := strings.Replace(string(src), "A, B [1]int", fields, 1)
-		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{file: []byte(code)}}
+	for fields, cfg := range layoutConfigs(src) {
 		_, input := schedtest.CompileLinear(cfg, 0,
 			func(n int, x overlayCase) (int, int) { return n, int(x.A[0]) },
 			func(s *schedtest.Scenario, h *schedtest.History[overlayCase, int]) {
@@ -88,17 +82,36 @@ func TestNamedSetupSignature(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const valid = "(s *scenarioAlias, n int)"
-	for _, sig := range []string{valid, "[T any](s *scenarioAlias, n int)", "(s *scenarioAlias)", "(s *scenarioAlias, n, m int)", "(s *scenarioAlias, n ...int)", "(s *scenarioAlias, n int) (x int)", "(_ *int, n int)"} {
+	signatureConfigs(src, func(sig string, cfg schedtest.ModelConfig) {
+		_, err := schedtest.CompileCaseWithConfig(cfg, 1, snapshotprogram.SetupCase)
+		if sig == validSignature && err != nil || sig != validSignature && (err == nil || !strings.Contains(err.Error(), "cannot locate scenario")) {
+			t.Errorf("%s: %v", sig, err)
+		}
+	})
+}
+
+const validSignature = "(s *scenarioAlias, n int)"
+
+func signatureConfigs(src []byte, yield func(string, schedtest.ModelConfig)) {
+	for _, sig := range []string{validSignature, "[T any](s *scenarioAlias, n int)", "(s *scenarioAlias)", "(s *scenarioAlias, n, m int)", "(s *scenarioAlias, n ...int)", "(s *scenarioAlias, n int) (x int)", "(_ *int, n int)"} {
 		body := "{s.Go(\"actor\",func(*schedtest.Actor){});return}"
 		if strings.Contains(sig, "_ *int") {
 			body = "{panic(\"wrong signature\")}"
 		}
 		code := strings.Replace(string(src), "(*schedtest.Scenario, int) {}", sig+body+"\ntype scenarioAlias = schedtest.Scenario", 1)
 		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"program.go": []byte(code)}}
-		_, err := schedtest.CompileCaseWithConfig(cfg, 1, snapshotprogram.SetupCase)
-		if sig == valid && err != nil || sig != valid && (err == nil || !strings.Contains(err.Error(), "cannot locate scenario")) {
-			t.Errorf("%s: %v", sig, err)
+		yield(sig, cfg)
+	}
+}
+
+func layoutConfigs(src []byte) func(func(string, schedtest.ModelConfig) bool) {
+	return func(yield func(string, schedtest.ModelConfig) bool) {
+		for _, fields := range []string{"A, B [1]int", "B, A [1]int", "A, B [1]int8", "A, B [2]int"} {
+			code := strings.Replace(string(src), "A, B [1]int", fields, 1)
+			cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"case_overlay_test.go": []byte(code)}}
+			if !yield(fields, cfg) {
+				return
+			}
 		}
 	}
 }
