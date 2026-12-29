@@ -83,9 +83,10 @@ func (v *testVariants) edits() error {
 		v.overlay(TestEnsuresPlainRead, file, []byte(plain))
 		v.overlay(TestEnsuresPlainRead, file, []byte(marked))
 	})
-	_, err := misuseMutation().Run(func(cfg schedtest.ModelConfig) (schedtest.Stats, error) {
-		v.add(TestModelMisuseMutation, cfg)
-		return schedtest.Stats{}, nil
-	})
-	return err
+	cfg, err := misuseMutation().Config()
+	if err != nil {
+		return err
+	}
+	v.add(TestModelMisuseMutation, cfg)
+	return nil
 }

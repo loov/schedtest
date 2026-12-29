@@ -51,11 +51,18 @@ A nil failure means the fault survived. Check its cause against the
 expected property and record `result.Stats.Runs` and
 `Schedule(result.Failure.Reproducer())` for replay with the edit applied.
 
+Inside [a compiled test](compiled-overlay/boundary.md), call
+`change.Config()` before the build. Check the error and pass the
+returned configuration in the slice given to
+`schedtest.RunTestWithVariants`. Call `change.Run(search)` inside the
+callback. Both calls read the source, so changing the file between
+them can select an undeclared variant.
+
 A source mutation reads its file relative to the working directory.
 It requires exactly one match. For larger edits, `ModelConfig.Overlay`
 accepts replacement contents for existing source files. Relative overlay
-keys start in the scenario package. The interpreter reads the replacements
-without changing the test binary. Native replay is unavailable for these
+keys start in the scenario package. Only the model sees the replacement
+source. Native replay is unavailable for these
 runs. Keep the scenario declaration at its original source line.
 
 ## Limit the work

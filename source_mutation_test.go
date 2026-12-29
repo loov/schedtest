@@ -25,7 +25,7 @@ func TestSourceMutation(t *testing.T) {
 		}
 		return m.Explore(Options{})
 	}
-	change := SourceMutation{"source_mutation_test.go", "want !=" + " 41", "want != 42"}
+	change := changedResult()
 	for range 2 {
 		if _, err := search(ModelConfig{}); err != nil {
 			t.Fatal(err)
@@ -35,8 +35,8 @@ func TestSourceMutation(t *testing.T) {
 			t.Fatalf("%+v %v", r, err)
 		}
 	}
-	if _, err := search(ModelConfig{Overlay: map[string][]byte{"missing.go": nil}}); err == nil {
-		t.Fatal("ignored overlay")
+	if _, err := search(missingOverlay()); err == nil || !strings.Contains(err.Error(), "missing.go") {
+		t.Fatalf("missing overlay file: %v", err)
 	}
 	change.Before = "want"
 	if _, err := change.Run(search); err == nil {
@@ -70,7 +70,7 @@ func TestSourceMutationApply(t *testing.T) {
 // TestSourceMutationStepLimit keeps an exceeded step limit from counting
 // as a detected mutation.
 func TestSourceMutationStepLimit(t *testing.T) {
-	change := SourceMutation{"source_mutation_test.go", "want !=" + " 41", "want != 42"}
+	change := changedResult()
 	_, err := change.Run(func(ModelConfig) (Stats, error) {
 		return Stats{}, &Failure{Cause: errors.New("path longer than 5 steps")}
 	})
@@ -107,7 +107,7 @@ func TestSourceMutationLimitation(t *testing.T) {
 	if _, err := search(ModelConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	change := SourceMutation{"source_mutation_test.go", "mutationDepth(n) != " + "n", "mutationDepth(n+200) != n+200"}
+	change := deeperRecursion()
 	r, err := change.Run(search)
 	if r.Failure != nil || !errors.As(err, new(Limitation)) {
 		t.Fatalf("%+v %v", r, err)
@@ -128,7 +128,7 @@ func TestSourceMutationScript(t *testing.T) {
 		},
 		Resume: func(s ModelState, c Choice) ModelState { return 1 },
 	}
-	change := SourceMutation{"source_mutation_test.go", "want !=" + " 41", "want != 42"}
+	change := changedResult()
 	run := func(s Script) (MutationResult, error) {
 		return change.Run(func(ModelConfig) (Stats, error) {
 			_, err := s.Resolve(m)
@@ -157,7 +157,7 @@ func TestSourceMutationScript(t *testing.T) {
 }
 
 func TestTracePanicIsNotDetection(t *testing.T) {
-	change := SourceMutation{"source_mutation_test.go", "want !=" + " 41", "want != 42"}
+	change := changedResult()
 	for _, schedule := range []string{"", "0"} {
 		opts := Options{Schedule: schedule, Trace: func([]Choice) { panic("trace") }}
 		for _, run := range []func(ModelConfig) (Stats, error){
@@ -176,5 +176,44 @@ func TestTracePanicIsNotDetection(t *testing.T) {
 				t.Error("trace panic can replay without callback")
 			}
 		}
+	}
+}
+
+func changedResult() SourceMutation {
+	return SourceMutation{"source_mutation_test.go", "want !=" + " 41", "want != 42"}
+}
+
+func deeperRecursion() SourceMutation {
+	return SourceMutation{"source_mutation_test.go", "mutationDepth(n) != " + "n", "mutationDepth(n+200) != n+200"}
+}
+
+func missingOverlay() ModelConfig { return ModelConfig{Overlay: map[string][]byte{"missing.go": nil}} }
+
+func TestSourceMutationConfig(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("prog.go", []byte("var x = 1"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	change := SourceMutation{"prog.go", "1", "2"}
+	cfg, err := change.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := filepath.Abs(change.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(cfg.Overlay[path]); got != "var x = 2" {
+		t.Fatal(got)
+	}
+	clear(cfg.Overlay[path])
+	_, err = change.Run(func(next ModelConfig) (Stats, error) {
+		if got := string(next.Overlay[path]); got != "var x = 2" {
+			t.Fatal(got)
+		}
+		return Stats{}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

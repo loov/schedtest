@@ -28,6 +28,21 @@ func (m SourceMutation) Apply() ([]byte, error) {
 	return bytes.Replace(src, []byte(m.Before), []byte(m.After), 1), nil
 }
 
+// Config returns the overlay used by [SourceMutation.Run]. Pass the
+// configuration to [RunTestWithVariants] to compile the edit before
+// running the search in the test callback.
+func (m SourceMutation) Config() (ModelConfig, error) {
+	src, err := m.Apply()
+	if err != nil {
+		return ModelConfig{}, err
+	}
+	path, err := filepath.Abs(m.File)
+	if err != nil {
+		return ModelConfig{}, err
+	}
+	return ModelConfig{Overlay: map[string][]byte{path: src}}, nil
+}
+
 // MutationResult records the first failure and its reduced schedule.
 // A nil Failure means the mutation survived this search.
 type MutationResult struct {
@@ -41,15 +56,11 @@ type MutationResult struct {
 // options, exceeded step limits, model limitations and script mistakes
 // such as an unknown predicate are returned as errors.
 func (m SourceMutation) Run(search func(ModelConfig) (Stats, error)) (MutationResult, error) {
-	src, err := m.Apply()
+	cfg, err := m.Config()
 	if err != nil {
 		return MutationResult{}, err
 	}
-	path, err := filepath.Abs(m.File)
-	if err != nil {
-		return MutationResult{}, err
-	}
-	stats, err := search(ModelConfig{Overlay: map[string][]byte{path: src}})
+	stats, err := search(cfg)
 	r := MutationResult{Stats: stats}
 	if err == nil {
 		return r, nil

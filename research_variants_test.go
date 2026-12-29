@@ -17,7 +17,7 @@ func TestStudySourceVariants(t *testing.T) {
 	t.Run("interpreter", func(t *testing.T) { studyGoTest(t, dir, "TestControlModel") })
 	t.Run("model", func(t *testing.T) {
 		guardBoundary(t, map[string]string{})
-		studyGoTest(t, dir, "TestVariants", "TestVariantHandles", "TestVariantHandleHelper", "TestUnusedVariantCallback", "TestReplacements", "TestOrdinary", "TestMoved", "TestEditedLiteral", "TestMethods", "TestControls", "TestWords", "TestSentinels")
+		studyGoTest(t, dir, "TestVariants", "TestMutation", "TestVariantHandles", "TestVariantHandleHelper", "TestUnusedVariantCallback", "TestReplacements", "TestOrdinary", "TestMoved", "TestEditedLiteral", "TestMethods", "TestControls", "TestWords", "TestSentinels")
 	})
 	t.Run("layout", func(t *testing.T) {
 		guardBoundary(t, map[string]string{})

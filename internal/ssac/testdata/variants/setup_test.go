@@ -254,3 +254,25 @@ func TestEditedLiteral(t *testing.T) {
 		}
 	})
 }
+
+func TestMutation(t *testing.T) {
+	edit := st.SourceMutation{File: "count.go", Before: "return 2", After: "return 3"}
+	cfg, err := edit.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.RunTestWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
+		checkHost(t, 2)
+		result, err := edit.Run(func(changed st.ModelConfig) (st.Stats, error) {
+			m, err := changed.Compile(setup)
+			if err != nil {
+				return st.Stats{}, err
+			}
+			return m.Explore(st.Options{})
+		})
+		if err != nil || result.Failure != nil || !result.Stats.Complete || result.Stats.Runs != 3 {
+			t.Fatal(result, err)
+		}
+		checkHost(t, 2)
+	})
+}
