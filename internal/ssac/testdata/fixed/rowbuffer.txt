@@ -6,6 +6,9 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -157,7 +160,11 @@ func TestTransferGraph(t *testing.T) {
 // Add a delivery predicate to the real setup without changing the
 // input used for the two timed searches.
 func observeTransfer(t *testing.T) st.ModelConfig {
-	const name = "ssa_test.go"
+	// Helpers, methods and benchmarks can share the setup file. Use the
+	// same declaration position as the setup passed to Compile.
+	setup := runtime.FuncForPC(reflect.ValueOf(transferSSA).Pointer())
+	path, line := setup.FileLine(setup.Entry())
+	name := filepath.Base(path)
 	src, err := os.ReadFile(name)
 	if err != nil {
 		t.Fatal(err)
@@ -169,15 +176,15 @@ func observeTransfer(t *testing.T) st.ModelConfig {
 	}
 	var body *ast.BlockStmt
 	for _, decl := range file.Decls {
-		if fn, ok := decl.(*ast.FuncDecl); ok {
+		if fn, ok := decl.(*ast.FuncDecl); ok && set.Position(fn.Pos()).Line == line {
 			if body != nil {
-				t.Fatal("expected only the transfer setup")
+				t.Fatalf("ambiguous transfer setup at %s:%d", name, line)
 			}
 			body = fn.Body
 		}
 	}
 	if body == nil {
-		t.Fatal("missing transfer setup")
+		t.Fatalf("missing transfer setup at %s:%d", name, line)
 	}
 	at := set.Position(body.Rbrace).Offset
 	observe := fmt.Sprintf("s.Eventually(func() bool { return b.next == rows && b.output == %#v })\n", expected)
