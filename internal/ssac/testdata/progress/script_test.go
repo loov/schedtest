@@ -35,25 +35,33 @@ func TestScript(t *testing.T) {
 		if path, err := through.Resolve(m); err != nil || len(path) != 2 {
 			t.Fatal(path, err)
 		}
-		checkWitnesses(t, m)
+		checkWitnesses(t, m, true)
 		m.Terminal = func(st.ModelState) error { return nil }
-		checkWitnesses(t, m)
+		checkWitnesses(t, m, true)
 	})
 }
 
 func TestModelWitnesses(t *testing.T) {
-	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}, {SharedMemory: true}} {
+	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
 		m, err := cfg.Compile(Publish)
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkWitnesses(t, m)
+		checkWitnesses(t, m, cfg.Mode == st.ModelOptimized)
 	}
 }
 
-func checkWitnesses(t *testing.T, m st.Machine[st.ModelState]) {
+func checkWitnesses(t *testing.T, m st.Machine[st.ModelState], merged bool) {
 	t.Helper()
-	for _, opts := range []st.Options{{}, {Auto: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+	options := []st.Options{{}, {Auto: true}}
+	// Reference and comparison searches keep every prefix. Reductions
+	// and Verify require a machine that merges states.
+	if merged {
+		for _, r := range []st.Reduction{st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
+			options = append(options, st.Options{Reduction: r, Verify: true})
+		}
+	}
+	for _, opts := range options {
 		var hits []st.Witness
 		opts.OnCover = func(w st.Witness) { hits = append(hits, w) }
 		if _, err := m.Explore(opts); err != nil || len(hits) != 2 || hits[0].Name != "initial" || len(hits[0].Path) != 0 || hits[1].Name != "finished" || len(hits[1].Reduced) < 2 {
