@@ -622,6 +622,20 @@ search over fewer paths cannot close a performance gate.
   Keep analysis and runtime primitives used by emitted code. Repeat the
   suites, corpus, replay and benchmarks from a clean checkout.
 
+## Pinned comparison
+
+Run `sh docs/compiled-overlay/reference.sh` from a checkout containing
+`6e6945b575d4fa67fa7b8cb73eba8eca0bf1b98c`. The script extracts that
+revision into a temporary directory, runs the original generator,
+compiler and CLI suites, then runs the agreement seeds there. It
+leaves the current checkout and its generated files alone. This
+retains the mixed plan, interpreter and native overlay tests even
+when the current command no longer supplies constructors.
+
+The pinned run checks the historical behavior on the current toolchain.
+Run the current tests separately to check changes in SSA. Use the same
+inputs and compare the results before treating a timing as equivalent.
+
 ## Verification during implementation
 
 These are existing checks. The first four measure different things.
