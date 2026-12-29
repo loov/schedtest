@@ -428,6 +428,23 @@ func clockOperation(call *ssa.Call) clockOp {
 	return noClockOp
 }
 
+// observesClock determines whether a clock operation counts as an act
+// before unlocking, changing a timer or notifying a condition. Local
+// arithmetic on time values and len or cap of timer channels are quiet.
+func (b *body) observesClock(ins ssa.Instruction) bool {
+	if tm := b.timer[ins]; tm != nil {
+		u, ok := ins.(*ssa.UnOp)
+		return ins == tm.start || b.timerChanges[ins] != nil || ok && u.Op == token.ARROW
+	}
+	if call, ok := ins.(*ssa.Call); ok {
+		switch b.clockOps[call] {
+		case nowOp, sinceOp, untilOp:
+			return true
+		}
+	}
+	return false
+}
+
 func (e *emitter) emitClockCall(b *body, call *ssa.Call, op clockOp, arg func(ssa.Value) string) {
 	dst := arg(call)
 	now := pattern("@st.ModelNow(1)")

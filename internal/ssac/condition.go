@@ -237,35 +237,27 @@ func (b *body) activityAfter(ins ssa.Instruction, state activity, tryLocks bool)
 	if _, memory := b.memory[ins]; memory || b.atomic[ins] != nil {
 		return actedStep
 	}
-	if tm := b.timer[ins]; tm != nil {
-		if op := b.timerChanges[ins]; op != nil {
-			if state != quietStep && state != actedStep {
-				fail(b.fn, ins, "ambiguous scheduling gap before timer control")
-			}
-			op.gap = state == actedStep
-			return actedStep
+	if op := b.timerChanges[ins]; op != nil {
+		if state != quietStep && state != actedStep {
+			fail(b.fn, ins, "ambiguous scheduling gap before timer control")
 		}
-		if ins == tm.start {
-			return actedStep
-		}
-		if u, ok := ins.(*ssa.UnOp); ok && u.Op == token.ARROW {
-			return actedStep
-		}
+		op.gap = state == actedStep
+	}
+	if b.observesClock(ins) {
+		return actedStep
+	}
+	if b.timer[ins] != nil {
 		return state
 	}
 	if x, ok := ins.(*ssa.Call); ok {
 		if b.builtins[x] != nil && builtin(x) == "close" {
 			return actedStep
 		}
-		switch b.clockOps[x] {
-		case noClockOp:
-			if b.actorMethod(x, "Step") || b.actorMethod(x, "Choose") || b.actorMethod(x, "ChooseNamed") {
-				return quietStep
-			}
-		case nowOp, sinceOp, untilOp:
-			return actedStep
-		default:
+		if b.clockOps[x] != noClockOp {
 			return state
+		}
+		if b.actorMethod(x, "Step") || b.actorMethod(x, "Choose") || b.actorMethod(x, "ChooseNamed") {
+			return quietStep
 		}
 	}
 	if op := b.cond[ins]; op != nil {

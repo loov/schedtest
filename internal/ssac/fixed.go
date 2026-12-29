@@ -1305,6 +1305,9 @@ func (e *emitter) lower(b *body) {
 				}
 				if tm := b.timer[ins]; tm != nil {
 					e.receiveTimer(tm, arg(ins.(ssa.Value)))
+					if b.unlockGaps && b.observesClock(ins) {
+						e.line("acted=true")
+					}
 					continue
 				}
 				if ctrl, ok := ins.(*callControl); ok {
@@ -1572,6 +1575,9 @@ func (e *emitter) lower(b *body) {
 					e.channelExtract(b, x, arg)
 				}
 			case *ssa.Call:
+				if b.unlockGaps && b.observesClock(x) {
+					e.line("acted=true")
+				}
 				if tm := b.timer[x]; tm != nil {
 					e.emitTimer(tm, b.timerChanges[ins], x, arg)
 					continue
