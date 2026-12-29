@@ -230,16 +230,34 @@ var goTextName = regexp.MustCompile(`\$[A-Z]\b`)
 
 // expandGoText returns pattern with every combination of values for its $
 // names, in the order of goTextValues.
-func expandGoText(pattern string) []string {
+func expandGoText(pattern string) ([]string, error) {
 	at := goTextName.FindStringIndex(pattern)
 	if at == nil {
-		return []string{pattern}
+		return []string{pattern}, nil
 	}
 	var texts []string
-	for _, value := range goTextValues[pattern[at[0]+1:at[1]]] {
-		texts = append(texts, expandGoText(pattern[:at[0]]+value+pattern[at[1]:])...)
+	name := pattern[at[0]+1 : at[1]]
+	values := goTextValues[name]
+	if len(values) == 0 {
+		return nil, fmt.Errorf("no values for $%s", name)
 	}
-	return texts
+	for _, value := range values {
+		expanded, err := expandGoText(pattern[:at[0]] + value + pattern[at[1]:])
+		if err != nil {
+			return nil, err
+		}
+		texts = append(texts, expanded...)
+	}
+	return texts, nil
+}
+
+func TestGoTextNames(t *testing.T) {
+	if texts, err := expandGoText("sink($N + $Z)"); err == nil {
+		t.Errorf("unknown name silently produced %d programs", len(texts))
+	}
+	if texts, err := expandGoText("sink($N + $M)"); err != nil || len(texts) != len(goTextValues["N"])*len(goTextValues["M"]) {
+		t.Errorf("expansion: %d programs, %v", len(texts), err)
+	}
 }
 
 // TestGoTexts generates small programs that index, convert, compare, call,
@@ -293,7 +311,11 @@ var (
 	}{{"programs", goTexts}, {"crashes", goCrashes}} {
 		fmt.Fprintf(&tables, "\nvar %s = []program{\n", list.name)
 		for i, pattern := range list.patterns {
-			for _, text := range expandGoText(pattern) {
+			texts, err := expandGoText(pattern)
+			if err != nil {
+				t.Fatalf("%s: %v", pattern, err)
+			}
+			for _, text := range texts {
 				fmt.Fprintf(&src, `
 func run%[1]d() string {
 	return text(func(sink func(any)) {
