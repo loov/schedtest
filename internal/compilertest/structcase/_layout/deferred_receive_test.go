@@ -1,5 +1,3 @@
-//go:build schedtest_ssa
-
 package structcase
 
 import (
@@ -10,7 +8,12 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-func checkDeferredReceivePanic[S comparable](t *testing.T, fixed func() st.Machine[S], model func(st.ModelConfig) (st.Machine[st.ModelState], error)) {
+func TestDeferredReceivePanic(t *testing.T) {
+	t.Run("inline", func(t *testing.T) { checkDeferredReceivePanic(t, fixed_DeferredReceivePanic_machineSSA) })
+	t.Run("frame", func(t *testing.T) { checkDeferredReceivePanic(t, frame_DeferredReceivePanic_machineSSA) })
+}
+
+func checkDeferredReceivePanic[S comparable](t *testing.T, fixed func() st.Machine[S]) {
 	t.Helper()
 	t.Run("compiled", func(t *testing.T) {
 		m := fixed()
@@ -27,7 +30,7 @@ func checkDeferredReceivePanic[S comparable](t *testing.T, fixed func() st.Machi
 	t.Run("compare", func(t *testing.T) {
 		f := fixed()
 		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-			m, err := model(cfg)
+			m, err := st.ManagedFixture(cfg, DeferredReceivePanic)
 			if err != nil {
 				t.Fatal(err)
 			}

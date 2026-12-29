@@ -9,18 +9,6 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func TestCompiledDeferredDivide(t *testing.T) {
-	runStructCase(t, fixturePackage(structDir), "DeferredDivide", "divideResult", "")
-}
-
-func TestCompiledDeferredBounds(t *testing.T) {
-	runStructCase(t, fixturePackage(structDir), "DeferredBounds", "deferredBounds", resultField)
-}
-
-func TestCompiledDeferPanic(t *testing.T) {
-	runStructCase(t, fixturePackage(structDir), "DeferPanic", "deferredExit", resultField)
-}
-
 func TestCompiledDeferredReceive(t *testing.T) {
 	pkg := fixturePackage(structDir)
 	t.Run("DeferredReceive", func(t *testing.T) {
@@ -30,7 +18,6 @@ func TestCompiledDeferredReceive(t *testing.T) {
 			checkCompiledGraph(t, structDir, fn, code, 15, 23, 9, 18, 0)
 		}
 	})
-	t.Run("DeferredReceivePanic", func(t *testing.T) { runStructCase(t, pkg, "DeferredReceivePanic", "receiveResult", "") })
 }
 
 func TestFixedDeferredClose(t *testing.T) {
@@ -170,10 +157,6 @@ func TestCompiledDeferredAcquire(t *testing.T) {
 	})
 }
 
-func TestCompiledRecoverResult(t *testing.T) {
-	runStructCase(t, fixturePackage(structDir), "RecoverBool", "reportFault", "")
-}
-
 func TestCompiledRecoveryWrites(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
 	fn := pkg.Func("RecoveryWrites")
@@ -198,10 +181,6 @@ func TestCompiledRecoverNested(t *testing.T) {
 	t.Run("frame", func(t *testing.T) {
 		checkCompiledGraph(t, structDir, fn, frameCode(t, fn, pkg.Func("outerFault")), 11, 15, 5, 8, 5)
 	})
-}
-
-func TestCompiledActorRecovery(t *testing.T) {
-	runStructCase(t, fixturePackage(structDir), "RecoveredResult", "recoverResult", recoveredFields)
 }
 
 func TestCompiledRecoveryLoop(t *testing.T) {

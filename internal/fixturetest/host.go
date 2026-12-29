@@ -9,7 +9,10 @@ import (
 )
 
 // Main builds all named fixtures along with the ordinary package tests.
-func Main() {
+func Main(frames ...FrameSpec) {
+	if len(frames) != 0 {
+		ssac.FrameHelper = frameHelpers(frames)
+	}
 	ssac.FixturePrefix = fixturePrefix
 	ssac.Inspect = inspect
 	st.CompiledTestMain(nil)

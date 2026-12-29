@@ -1,5 +1,3 @@
-//go:build schedtest_ssa
-
 package structcase
 
 import (
@@ -13,6 +11,11 @@ import (
 type divideOutcome struct {
 	path  []st.Choice
 	fault error
+}
+
+func TestDeferredDivide(t *testing.T) {
+	t.Run("inline", func(t *testing.T) { checkDeferredDivide(t, fixed_DeferredDivide_machineSSA) })
+	t.Run("frame", func(t *testing.T) { checkDeferredDivide(t, frame_DeferredDivide_machineSSA) })
 }
 
 // Either actor can park first. Follow every prefix through the handoff,
@@ -55,7 +58,7 @@ func divideOutcomes[S comparable](t *testing.T, m st.Machine[S]) []divideOutcome
 	return outcomes
 }
 
-func checkDeferredDivide[S comparable](t *testing.T, fixed func() st.Machine[S], model func(st.ModelConfig) (st.Machine[st.ModelState], error)) {
+func checkDeferredDivide[S comparable](t *testing.T, fixed func() st.Machine[S]) {
 	t.Helper()
 	t.Run("compiled", func(t *testing.T) {
 		counts := map[error]int{}
@@ -76,7 +79,7 @@ func checkDeferredDivide[S comparable](t *testing.T, fixed func() st.Machine[S],
 	t.Run("compare", func(t *testing.T) {
 		got := divideOutcomes(t, fixed())
 		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-			m, err := model(cfg)
+			m, err := st.ManagedFixture(cfg, DeferredDivide)
 			if err != nil {
 				t.Fatal(err)
 			}

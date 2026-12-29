@@ -1,5 +1,3 @@
-//go:build schedtest_ssa
-
 package structcase
 
 import (
@@ -9,6 +7,15 @@ import (
 
 	st "github.com/loov/schedtest"
 )
+
+func TestDeferPanic(t *testing.T) {
+	t.Run("inline", func(t *testing.T) {
+		checkDeferPanic(t, fixed_DeferPanic_machineSSA, func(s fixed_DeferPanic_worldSSA) int { return s.W0 })
+	})
+	t.Run("frame", func(t *testing.T) {
+		checkDeferPanic(t, frame_DeferPanic_machineSSA, func(s frame_DeferPanic_worldSSA) int { return s.W0 })
+	})
+}
 
 func deferPaths(yield func([]st.Choice, int) bool) {
 	for exit := range 4 {
@@ -58,7 +65,7 @@ func outcome[S comparable](t *testing.T, m st.Machine[S], path []st.Choice) erro
 	return f.Cause
 }
 
-func checkDeferPanic[S comparable](t *testing.T, fixed func() st.Machine[S], model func(st.ModelConfig) (st.Machine[st.ModelState], error), result func(S) int) {
+func checkDeferPanic[S comparable](t *testing.T, fixed func() st.Machine[S], result func(S) int) {
 	t.Helper()
 	t.Run("compiled", func(t *testing.T) {
 		m := fixed()
@@ -89,7 +96,7 @@ func checkDeferPanic[S comparable](t *testing.T, fixed func() st.Machine[S], mod
 	t.Run("compare", func(t *testing.T) {
 		f := fixed()
 		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}} {
-			m, err := model(cfg)
+			m, err := st.ManagedFixture(cfg, DeferPanic)
 			if err != nil {
 				t.Fatal(err)
 			}

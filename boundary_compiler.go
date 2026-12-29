@@ -102,7 +102,25 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 	if v := r.variant; v != nil {
 		key.variant, key.shared = v.id, v.config.SharedMemory
 	}
+	if ssac.FrameHelper != nil && r.specialize && !r.shared && r.variant == nil && r.frame == nil {
+		helper, err := ssac.FrameHelper(r.host)
+		if err != nil {
+			return err
+		}
+		r.compare = helper
+	}
 	layout, err := r.layout(c.blocks)
+	if r.compare != nil {
+		if err != nil {
+			return err
+		}
+		if layout.framed == nil {
+			return fmt.Errorf("%s: no fixed frame layout for %s", r.host, r.compare)
+		}
+		if err := c.write("frame_"+r.host.Name()+"_", layout.framed); err != nil {
+			return err
+		}
+	}
 	var prefix string
 	if layout.fixed != nil && err == nil {
 		var writeErr error
@@ -128,16 +146,16 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 }
 
 type setupRequest struct {
-	host, frame        *ssa.Function
-	variant            *variantBuild
-	shared, specialize bool
+	host, frame, compare *ssa.Function
+	variant              *variantBuild
+	shared, specialize   bool
 }
 
 type setupLayout struct {
 	offset, inputs    int
 	linear, unchanged bool
 	features          frameFeatures
-	fixed             ssac.Source
+	fixed, framed     ssac.Source
 	rejection         error
 	native            nativeProjection
 }
@@ -175,6 +193,19 @@ func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 	}
 	if v != nil {
 		out.fixed, err = v.emitFixed(fn, a)
+	} else if r.compare != nil {
+		config, err := fixedConfig(fn, &a, nil)
+		if err != nil {
+			return out, err
+		}
+		out.fixed, err = ssac.FixedCall(fn, config, r.compare, false)
+		if err != nil {
+			return out, err
+		}
+		out.framed, err = ssac.FixedCall(fn, config, r.compare, true)
+		if err != nil {
+			return out, err
+		}
 	} else {
 		out.fixed, err = emitFixedTemplate(fn, &a, r.frame)
 	}

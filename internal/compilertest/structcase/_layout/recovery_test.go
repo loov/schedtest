@@ -1,5 +1,3 @@
-//go:build schedtest_ssa
-
 package structcase
 
 import (
@@ -8,6 +6,15 @@ import (
 
 	st "github.com/loov/schedtest"
 )
+
+func TestRecoveredResult(t *testing.T) {
+	t.Run("inline", func(t *testing.T) {
+		checkRecoveredResult(t, fixed_RecoveredResult_machineSSA, func(s fixed_RecoveredResult_worldSSA) (int, int32) { return s.W0, s.W1 })
+	})
+	t.Run("frame", func(t *testing.T) {
+		checkRecoveredResult(t, frame_RecoveredResult_machineSSA, func(s frame_RecoveredResult_worldSSA) (int, int32) { return s.W0, s.W1 })
+	})
+}
 
 func recoverPaths[S comparable](t *testing.T, m st.Machine[S], fields func(S) (int, int32)) [][]st.Choice {
 	t.Helper()
@@ -51,7 +58,7 @@ func recoverPaths[S comparable](t *testing.T, m st.Machine[S], fields func(S) (i
 	return paths
 }
 
-func checkRecoveredResult[S comparable](t *testing.T, fixed func() st.Machine[S], model func(st.ModelConfig) (st.Machine[st.ModelState], error), fields func(S) (int, int32)) {
+func checkRecoveredResult[S comparable](t *testing.T, fixed func() st.Machine[S], fields func(S) (int, int32)) {
 	t.Helper()
 	t.Run("compiled", func(t *testing.T) {
 		m := fixed()
@@ -66,7 +73,7 @@ func checkRecoveredResult[S comparable](t *testing.T, fixed func() st.Machine[S]
 	t.Run("compare", func(t *testing.T) {
 		want := recoverPaths(t, fixed(), fields)
 		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-			m, err := model(cfg)
+			m, err := st.ManagedFixture(cfg, RecoveredResult)
 			if err != nil {
 				t.Fatal(err)
 			}

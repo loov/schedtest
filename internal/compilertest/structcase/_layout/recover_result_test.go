@@ -1,5 +1,3 @@
-//go:build schedtest_ssa
-
 package structcase
 
 import (
@@ -7,6 +5,11 @@ import (
 
 	st "github.com/loov/schedtest"
 )
+
+func TestRecoverBool(t *testing.T) {
+	t.Run("inline", func(t *testing.T) { checkRecoverBool(t, fixed_RecoverBool_machineSSA) })
+	t.Run("frame", func(t *testing.T) { checkRecoverBool(t, frame_RecoverBool_machineSSA) })
+}
 
 // Only index two returns normally. Zero panics explicitly, one
 // divides by zero and three indexes past the end of the slice.
@@ -70,7 +73,7 @@ func checkSearch[S comparable](t *testing.T, m st.Machine[S]) {
 	}
 }
 
-func checkRecoverBool[S comparable](t *testing.T, fixed func() st.Machine[S], model func(st.ModelConfig) (st.Machine[st.ModelState], error)) {
+func checkRecoverBool[S comparable](t *testing.T, fixed func() st.Machine[S]) {
 	t.Helper()
 	t.Run("compiled", func(t *testing.T) {
 		m := fixed()
@@ -82,7 +85,7 @@ func checkRecoverBool[S comparable](t *testing.T, fixed func() st.Machine[S], mo
 	})
 	t.Run("compare", func(t *testing.T) {
 		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
-			m, err := model(cfg)
+			m, err := st.ManagedFixture(cfg, RecoverBool)
 			if err != nil {
 				t.Fatal(err)
 			}

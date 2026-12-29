@@ -1,5 +1,3 @@
-//go:build schedtest_ssa
-
 package structcase
 
 import (
@@ -9,6 +7,15 @@ import (
 
 	st "github.com/loov/schedtest"
 )
+
+func TestDeferredBounds(t *testing.T) {
+	t.Run("inline", func(t *testing.T) {
+		checkDeferredBounds(t, fixed_DeferredBounds_machineSSA, func(s fixed_DeferredBounds_worldSSA) int { return s.W0 })
+	})
+	t.Run("frame", func(t *testing.T) {
+		checkDeferredBounds(t, frame_DeferredBounds_machineSSA, func(s frame_DeferredBounds_worldSSA) int { return s.W0 })
+	})
+}
 
 func boundsPaths(yield func([]st.Choice, int) bool) {
 	for slot := range 4 {
@@ -51,7 +58,7 @@ func replayBounds[S comparable](t *testing.T, m st.Machine[S], path []st.Choice,
 	return p
 }
 
-func checkDeferredBounds[S comparable](t *testing.T, fixed func() st.Machine[S], model func(st.ModelConfig) (st.Machine[st.ModelState], error), result func(S) int) {
+func checkDeferredBounds[S comparable](t *testing.T, fixed func() st.Machine[S], result func(S) int) {
 	t.Helper()
 	t.Run("compiled", func(t *testing.T) {
 		m := fixed()
@@ -95,7 +102,7 @@ func checkDeferredBounds[S comparable](t *testing.T, fixed func() st.Machine[S],
 	t.Run("compare", func(t *testing.T) {
 		f := fixed()
 		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-			m, err := model(cfg)
+			m, err := st.ManagedFixture(cfg, DeferredBounds)
 			if err != nil {
 				t.Fatal(err)
 			}

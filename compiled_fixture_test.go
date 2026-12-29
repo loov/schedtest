@@ -390,80 +390,6 @@ func runMachineChecks(t *testing.T, dir string, fn *ssa.Function, code []byte, c
 	}
 }
 
-const (
-	resultField     = "func(s %sworldSSA)int{return s.W0}"
-	recoveredFields = "func(s %sworldSSA)(int,int32){return s.W0,s.W1}"
-)
-
-// Both layouts share one managed reference. The two processes isolate
-// package variables and run only the subtest selected by the caller.
-func runStructCase(t *testing.T, load func(*testing.T) *ssa.Package, setup, target, probe string) {
-	t.Helper()
-	var bin string
-	parent := t
-	for _, mode := range []string{"inline", "frame"} {
-		t.Run(mode, func(t *testing.T) {
-			if bin == "" {
-				bin = buildStructCase(t, parent.TempDir(), structDir, load(t), setup, target, probe)
-			}
-			requireFixture(t, structDir, bin, setup, mode, "compiled", "compare")
-		})
-	}
-}
-
-func buildStructCase(t *testing.T, tmp, dir string, pkg *ssa.Package, setup, target, probe string) string {
-	t.Helper()
-
-	fn, helper := pkg.Func(setup), pkg.Func(target)
-	if fn == nil || helper == nil {
-		t.Fatalf("missing setup %s or helper %s", setup, target)
-	}
-	files := map[string]string{}
-	addManagedReference(t, dir, files, fn)
-	a, err := analyze(fn, ModelConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var entries strings.Builder
-	for _, layout := range []string{"inline", "frame"} {
-		src, err := caseLayout(fn, &a, helper, layout == "frame")
-		if err != nil {
-			t.Fatalf("%s %s: %v", setup, layout, err)
-		}
-		addFixtureSource(t, dir, files, layout, src.Bind(layout))
-		fmt.Fprintf(&entries, "%q:func(t *testingSSA.T){check%s(t,%smachineSSA,modelSSA", layout, setup, layout)
-		if probe != "" {
-			fmt.Fprintf(&entries, ","+probe, layout)
-		}
-		entries.WriteString(")},\n")
-	}
-	model := appendModelFactory(fn, []byte("package structcase\nimport st \"github.com/loov/schedtest\"\n"))
-	return buildFixture(t, tmp, dir, model, files, entries.String())
-}
-
-func caseLayout(fn *ssa.Function, a *analysis, helper *ssa.Function, frame bool) (src ssac.Source, err error) {
-	defer recoverFixed(fn, &err)
-	cfg, err := fixedConfig(fn, a, nil)
-	if err != nil {
-		return nil, err
-	}
-	if frame {
-		cfg.Frame = helper
-	}
-	found, wrong := false, false
-	cfg.ObserveCall = func(target *ssa.Function, framed bool) {
-		if target == helper {
-			found = true
-			wrong = wrong || framed != frame
-		}
-	}
-	src, err = ssac.Fixed(fn, cfg)
-	if err == nil && (!found || wrong) {
-		return nil, fmt.Errorf("expected a call to %s with frame=%t", helper, frame)
-	}
-	return src, err
-}
-
 func TestFixtureAbsentHelper(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
 	fn := pkg.Func("DeferredDivide")
@@ -471,9 +397,20 @@ func TestFixtureAbsentHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg, err := fixedConfig(fn, &a, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unused := pkg.Func("maybeFault")
+	if unused == nil {
+		t.Fatal("missing unrelated helper")
+	}
 	for _, frame := range []bool{false, true} {
-		if _, err := caseLayout(fn, &a, pkg.Func("maybeFault"), frame); err == nil {
-			t.Fatal("missing call accepted", frame)
+		if _, err := ssac.FixedCall(fn, cfg, pkg.Func("divideResult"), frame); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ssac.FixedCall(fn, cfg, unused, frame); err == nil {
+			t.Fatalf("frame=%t: accepted unrelated helper %s", frame, unused)
 		}
 	}
 }
