@@ -283,7 +283,7 @@ func TestStudyBenchmarks(t *testing.T) {
 			// searches. The general model exposes no compact journal.
 			paired := fixedOnly && (plans != nil || target.name == "PageHits")
 			compact := (target.name == "Latency" || paired) && (mode == "fixed" || mode == "plan")
-			if rows {
+			if rows || dir == "examples/selectcase" {
 				compact = mode == "fixed" || mode == "reserved"
 			}
 			var before, after, extra string
