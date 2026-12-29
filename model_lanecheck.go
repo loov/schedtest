@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/tools/go/ssa"
 
+	"github.com/loov/schedtest/internal/runtime/memory"
 	"github.com/loov/schedtest/internal/symcheck"
 )
 
@@ -123,7 +124,7 @@ func newLaneChecker(p *program, l *lanes, group bool, deadline time.Time) *laneC
 		// permutations so a check can skip unchanged pages in one step.
 		for cells := l.cells; len(cells) > 0; {
 			end := 1
-			for end < len(cells) && cells[end].addr>>pageShift == cells[0].addr>>pageShift {
+			for end < len(cells) && cells[end].addr>>memory.PageShift == cells[0].addr>>memory.PageShift {
 				end++
 			}
 			l.cellPages = append(l.cellPages, cells[:end:end])
@@ -476,7 +477,7 @@ func (k *laneChecker) fail(what string) { k.err = &asymmetry{what: what} }
 func sameImage(a, b *image) bool {
 	if a.now != b.now || a.size != b.size || a.lastLayout != b.lastLayout || a.failure != b.failure || a.panicType != b.panicType ||
 		a.misused != b.misused || a.limited != b.limited || a.violation != b.violation ||
-		a.first != b.first || a.root != b.root || a.shift != b.shift || !slices.Equal(a.flat, b.flat) || !slices.Equal(a.timers, b.timers) {
+		a.tree != b.tree || !slices.Equal(a.flat, b.flat) || !slices.Equal(a.timers, b.timers) {
 		return false
 	}
 	return slices.EqualFunc(a.actors, b.actors, func(x, y thread) bool { return x.key() == y.key() })
@@ -771,7 +772,7 @@ func (l *lanes) newRenaming(to []int) *renaming {
 				return nil, false
 			}
 			for k, w := range l.own[i] {
-				if !touched[w.addr>>pageShift] && !touched[l.own[j][k].addr>>pageShift] {
+				if !touched[w.addr>>memory.PageShift] && !touched[l.own[j][k].addr>>memory.PageShift] {
 					continue
 				}
 				x := s.load(w.addr)
@@ -793,7 +794,7 @@ func (l *lanes) newRenaming(to []int) *renaming {
 					continue // no step reads what is there
 				}
 				at, _ := l.partner(w.addr, to)
-				if !touched[w.addr>>pageShift] && !touched[at.addr>>pageShift] {
+				if !touched[w.addr>>memory.PageShift] && !touched[at.addr>>memory.PageShift] {
 					continue
 				}
 				x := s.load(w.addr)
@@ -806,7 +807,7 @@ func (l *lanes) newRenaming(to []int) *renaming {
 			}
 		}
 		for _, w := range l.tied {
-			if !touched[w.addr>>pageShift] {
+			if !touched[w.addr>>memory.PageShift] {
 				continue
 			}
 			if _, found := l.partner(w.addr, to); !found {
@@ -814,7 +815,7 @@ func (l *lanes) newRenaming(to []int) *renaming {
 			}
 		}
 		for _, cells := range l.cellPages {
-			if !touched[cells[0].addr>>pageShift] {
+			if !touched[cells[0].addr>>memory.PageShift] {
 				continue
 			}
 			for _, c := range cells {
@@ -870,30 +871,15 @@ func (l *lanes) newRenaming(to []int) *renaming {
 // touchedPages marks the pages of the setup words that differ from those of the
 // initial state. It marks all pages of a state that has no page table.
 func (s *image) touchedPages(out []bool) []bool {
-	out = slices.Grow(out[:0], int(s.fixedEnd>>pageShift)+1)[:s.fixedEnd>>pageShift+1]
+	out = slices.Grow(out[:0], int(s.fixedEnd>>memory.PageShift)+1)[:s.fixedEnd>>memory.PageShift+1]
 	first := s.view(0)
-	if s.flat != nil || first.flat != nil || s.writes != nil || s.shift != first.shift {
+	if s.flat != nil || first.flat != nil {
 		for i := range out {
 			out[i] = true
 		}
-		return out
+	} else {
+		s.tree.Diff(&s.pages, &first.tree, out)
 	}
-	clear(out)
-	out[0] = s.first != first.first
-	var walk func(a, b, at, shift int64)
-	walk = func(a, b, at, shift int64) {
-		switch {
-		case a == b || at >= int64(len(out)):
-		case shift == 0:
-			out[at] = out[at] || at > 0
-		default:
-			x, y := s.blocks.at(a), s.blocks.at(b)
-			for i := range x {
-				walk(x[i], y[i], at<<pageShift|int64(i), shift-pageShift)
-			}
-		}
-	}
-	walk(s.root, first.root, 0, int64(s.shift))
 	return out
 }
 

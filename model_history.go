@@ -222,9 +222,9 @@ func (p *program) history(events []Event, resume func(ModelState, Choice) ModelS
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := p.view(0).copyAll()
-	// The replay advances without sealing. Give it its own page buffers so
-	// its dirty pages never reach the cached view's spare buffer.
-	s.writes, s.spareWrites = nil, nil
+	// The replay advances without sealing. It must start from a committed
+	// image so the first write acquires private buffers from the store.
+	s.mustBeSealed()
 	s.log = &history{
 		eventHistory: newEventHistory(),
 		reads:        map[int]map[int64]int{}, writes: map[int64]int{}, locks: map[int64]int{}, releases: map[int64]int{},

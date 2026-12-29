@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/loov/schedtest/internal/runtime/memory"
+
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -82,9 +84,7 @@ type program struct {
 	actorCount    int
 	views         [2]snapshotView
 	recent        int
-	pages         pageIndex
-	blocks        pageStore
-	spareWrites   *pageWrites
+	pages         memory.Store
 	transitions   []transitionCheck
 	predicates    map[string]int64
 	goals         []string
@@ -177,15 +177,12 @@ type image struct {
 	flat      []int64
 	peer      *image
 	mismatch  string
-	root      int64
-	first     int64
-	writes    *pageWrites
+	tree      memory.Image
 	objects   []object // allocations since setup, or all objects while setup runs
 	size      int64
 	actors    []thread
 	now       int64
 	timers    []timer
-	shift     uint8
 	violation bool
 	misused   bool // failure comes from an invalid use of the scenario API
 	limited   bool // failure is a model limitation, see limit
@@ -299,7 +296,7 @@ func (s *image) fork(id int) *image {
 // copy would share the dirty pages and each side would see the other's
 // stores.
 func (s *image) mustBeSealed() {
-	if s.writes != nil {
+	if s.tree.Pending() {
 		panic(limitation("internal error: fork of an image with uncommitted writes"))
 	}
 }
@@ -375,7 +372,7 @@ func (s *image) seal() int64 {
 }
 
 const stackBase = 1 << 40
-const maxWords = 1 << 20
+const maxWords = memory.MaxWords
 
 // alloc reserves consecutive words and returns the first address.
 func (s *image) alloc(size int64) int64 {
@@ -729,7 +726,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	if flat {
 		s.flat = []int64{}
 	} else {
-		p.intern(page{})
+		p.initPages()
 	}
 	s.alloc(1)
 	if a.contexts {
@@ -1130,7 +1127,7 @@ func (s *image) can(fn, held int64) bool {
 		defer func() { s.scratchDirty = s.scratchDirty[:dirty] }()
 	}
 	n := s.copyAll()
-	n.log, n.tracking, n.writes = nil, nil, nil
+	n.log, n.tracking, n.tree = nil, nil, memory.Image{}
 	if n.flat == nil {
 		n.flat = make([]int64, s.size)
 		s.readWords(0, n.flat)

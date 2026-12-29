@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"hash/maphash"
 	"reflect"
+
+	"github.com/loov/schedtest/internal/runtime/memory"
 )
 
 // actorKey identifies an actor's state. Every cache, order and symmetry key
@@ -85,8 +87,9 @@ func (s *image) freeze() ModelState {
 func (s *image) snapshotKey(layout int64) []byte {
 	key := binary.AppendUvarint(s.scratch[:0], uint64(layout))
 	key = binary.AppendUvarint(key, uint64(s.size))
-	key = binary.AppendUvarint(key, uint64(s.first))
-	key = binary.AppendUvarint(key, uint64(s.root)<<5|uint64(s.shift))
+	first, root := s.tree.Key()
+	key = binary.AppendUvarint(key, uint64(first))
+	key = binary.AppendUvarint(key, uint64(root))
 	key = binary.AppendUvarint(key, uint64(s.now))
 	key = binary.AppendUvarint(key, uint64(s.internText(s.failure, true))<<3|uint64(boolWord(s.misused))<<2|uint64(boolWord(s.limited))<<1|uint64(boolWord(s.violation)))
 	if s.failure != "" {
@@ -153,9 +156,7 @@ func (s *image) decode(p *program, data []byte) {
 	s.lastLayout = read()
 	s.objects = p.objectLayouts[s.lastLayout]
 	s.size = read()
-	s.first = read()
-	root := read()
-	s.root, s.shift = root>>5, uint8(root&31)
+	s.tree = memory.Restore(read(), read())
 	s.now = read()
 	failure := read()
 	s.failure, s.violation, s.limited, s.misused = p.text[failure>>3], failure&1 != 0, failure&2 != 0, failure&4 != 0

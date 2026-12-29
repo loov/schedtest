@@ -177,7 +177,7 @@ func TestSnapshotViews(t *testing.T) {
 		values:  [][]int64{nil},
 		tuples:  make(map[string]int64),
 	}
-	p.intern(page{})
+	p.initPages()
 	p.str("")
 	state := &image{
 		program: p, size: 320, now: 1 << 40,
@@ -265,7 +265,7 @@ func TestObjectBufferReuse(t *testing.T) {
 		tuples:        make(map[string]int64),
 		values:        [][]int64{nil},
 	}
-	p.intern(page{})
+	p.initPages()
 	root := &image{program: p, size: 2}
 	var w workspace
 	first := new(image)

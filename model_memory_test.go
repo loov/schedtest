@@ -15,7 +15,7 @@ import (
 // and leaves the parent untouched.
 func TestPageRollback(t *testing.T) {
 	p := &program{}
-	p.intern(page{})
+	p.initPages()
 	s := &image{program: p}
 	rng := rand.New(rand.NewPCG(1234, 5678))
 	for range 20 {
@@ -34,34 +34,8 @@ func TestPageRollback(t *testing.T) {
 			n.store(i, 0)
 		}
 		n.commitPages()
-		if n.root != s.root || n.shift != s.shift {
+		if n.tree != s.tree {
 			t.Fatal("zero pages survived rollback")
-		}
-	}
-}
-
-// TestSiblingPages checks that committing sibling pages in different orders
-// interns the same tree.
-func TestSiblingPages(t *testing.T) {
-	var want []page
-	for start := range 5 {
-		p := &program{}
-		p.intern(page{})
-		s := &image{program: p}
-		for j := range 5 {
-			i := int64(1 + (j+start)%5)
-			s.store(i*16, i+30)
-		}
-		s.commitPages()
-		// Zero page, five leaves and one parent.
-		if p.blocks.len() != 7 {
-			t.Fatal(p.blocks.len())
-		}
-		if start == 0 {
-			want = p.blocks[0]
-		}
-		if !slices.Equal(p.blocks[0], want) {
-			t.Fatal("unstable page IDs")
 		}
 	}
 }
@@ -133,24 +107,23 @@ func TestRegisterSnapshots(t *testing.T) {
 // heap word.
 func BenchmarkSmallHeap(b *testing.B) {
 	p := &program{}
-	p.intern(page{})
+	p.initPages()
 	s := &image{program: p}
 	for b.Loop() {
 		s.store(31, (s.load(31)+1)%256)
 		s.commitPages()
 	}
-	b.ReportMetric(float64(p.blocks.len()), "pages")
+	b.ReportMetric(float64(p.pages.Len()), "pages")
 }
 
 // TestRootHeight checks that growing the page tree preserves low addresses and
 // isolates the parent.
 func TestRootHeight(t *testing.T) {
 	p := &program{}
-	p.intern(page{})
+	p.initPages()
 	s := &image{program: p}
 	s.store(17, 9)
 	s.commitPages()
-	root := s.root
 	for _, addr := range []int64{273, 4113, 65553, maxWords - 1} {
 		child := s.fork(-1)
 		if child.load(addr) != 0 {
@@ -163,7 +136,7 @@ func TestRootHeight(t *testing.T) {
 		}
 		child.store(addr, 0)
 		child.commitPages()
-		if child.root != root || child.shift != s.shift {
+		if child.tree != s.tree {
 			t.Fatal("failed to restore root", addr)
 		}
 	}
@@ -171,7 +144,7 @@ func TestRootHeight(t *testing.T) {
 
 func TestPrivatePageWrites(t *testing.T) {
 	p := &program{}
-	p.intern(page{})
+	p.initPages()
 	root := &image{program: p}
 	left, right := root.fork(-1), root.fork(-1)
 	for _, addr := range []int64{1, 17, 33, 65537} {
@@ -199,7 +172,7 @@ func TestPrivatePageWrites(t *testing.T) {
 // Spans can straddle the first page, dirty pages and missing tree nodes.
 func TestCollectorCopies(t *testing.T) {
 	p := &program{}
-	p.intern(page{})
+	p.initPages()
 	root := &image{program: p}
 	for i := int64(0); i < 1024; i += 5 {
 		root.store(i, i+1)
@@ -277,7 +250,7 @@ func TestCollectorKeepsLivePrefix(t *testing.T) {
 			objectLayouts: map[int64][]object{}, fixedEnd: 4,
 			roots: []rootCell{{1, traceSliceLen, types.NewSlice(word)}, {2, traceSliceLen, types.NewSlice(word)}, {3, traceAddress, types.NewPointer(word)}},
 		}
-		p.intern(page{})
+		p.initPages()
 		s := &image{program: p, size: 53, objects: []object{{4, 32, word}, {36, 16, word}, {52, 1, word}}}
 		if flat {
 			s.flat = make([]int64, 53)
@@ -442,7 +415,7 @@ func TestIteratorValues(t *testing.T) {
 // its parent.
 func TestForkUnsealed(t *testing.T) {
 	p := &program{}
-	p.intern(page{})
+	p.initPages()
 	s := &image{program: p, size: 64}
 	s.store(40, 1)
 	for name, fork := range map[string]func(){
@@ -470,7 +443,7 @@ func TestForkUnsealed(t *testing.T) {
 // destination's old flat buffer behind.
 func TestWorkspaceForkPaged(t *testing.T) {
 	p := &program{}
-	p.intern(page{})
+	p.initPages()
 	dst := &image{program: p, flat: make([]int64, 4)}
 	new(workspace).fork(dst, &image{program: p})
 	if dst.flat != nil {
@@ -543,39 +516,13 @@ func TestSuspendedCallOperand(t *testing.T) {
 	}
 }
 
-// TestPageStorage checks the size of the first allocation and page identity
-// across chunks on small and large heaps.
-func TestPageStorage(t *testing.T) {
-	var p program
-	p.intern(page{})
-	if n := cap(p.blocks[0]); n > 128 {
-		t.Fatalf("reserved %d pages for an empty heap", n)
-	}
-	for i := range int64(3 * pageChunk) {
-		if id := p.intern(page{i}); id != i || *p.blocks.at(i) != (page{i}) {
-			t.Fatal(i, id)
-		}
-	}
+func TestReferenceHeap(t *testing.T) {
 	m, err := (ModelConfig{Mode: ModelReference}).Compile(func(s *Scenario) { s.Go("actor", func(*Actor) {}) })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := m.model.blocks.len(); n != 0 {
+	if n := m.model.pages.Len(); n != 0 {
 		t.Fatalf("reference heap has %d interned pages", n)
-	}
-}
-
-// TestPageDuplicate checks that a hit at the growth threshold leaves the
-// table alone.
-func TestPageDuplicate(t *testing.T) {
-	var p program
-	p.intern(page{})
-	n := len(p.pages.slots)
-	for p.pages.count < n*3/4 {
-		p.intern(page{int64(p.pages.count)})
-	}
-	if id := p.intern(page{}); id != 0 || len(p.pages.slots) != n {
-		t.Fatal(id, n, len(p.pages.slots))
 	}
 }
 
@@ -583,7 +530,7 @@ func TestPageDuplicate(t *testing.T) {
 // buffers of the previous commit.
 func TestPageWritesReuse(t *testing.T) {
 	p := new(program)
-	p.intern(page{})
+	p.initPages()
 	s := &image{program: p}
 	write := func() {
 		for i := int64(50); i > 0; i-- {
@@ -595,24 +542,6 @@ func TestPageWritesReuse(t *testing.T) {
 	write()
 	if n := testing.AllocsPerRun(10, write); n != 0 {
 		t.Fatalf("%.1f allocations per commit", n)
-	}
-}
-
-func TestPageSparseWrite(t *testing.T) {
-	p := new(program)
-	p.intern(page{})
-	s := &image{program: p}
-	s.store(maxWords-1, 42)
-	if len(s.writes.dirty) > 1024 {
-		t.Fatalf("a sparse write needs %d table entries", len(s.writes.dirty))
-	}
-	if got := s.load(maxWords - 1); got != 42 {
-		t.Fatal(got)
-	}
-	s.discardWrites()
-	s.store(16, 1)
-	if got := s.load(maxWords - 1); got != 0 {
-		t.Fatal(got)
 	}
 }
 

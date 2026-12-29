@@ -14,6 +14,7 @@ import (
 	"time"
 	"weak"
 
+	"github.com/loov/schedtest/internal/runtime/memory"
 	"github.com/loov/schedtest/internal/symcheck"
 	"golang.org/x/tools/go/ssa"
 )
@@ -416,13 +417,11 @@ func TestSameImage(t *testing.T) {
 	const derived, transient = "follows from the compared fields", "only used within a step"
 	fields := map[string]any{
 		"flat":      func(s *image) { s.flat = []int64{1} },
-		"root":      func(s *image) { s.root++ },
-		"first":     func(s *image) { s.first++ },
+		"tree":      func(s *image) { s.tree = memory.Restore(1, 0) },
 		"size":      func(s *image) { s.size++ },
 		"actors":    func(s *image) { s.actors = make([]thread, 1) },
 		"now":       func(s *image) { s.now++ },
 		"timers":    func(s *image) { s.timers = make([]timer, 1) },
-		"shift":     func(s *image) { s.shift++ },
 		"misused":   func(s *image) { s.misused = true },
 		"violation": func(s *image) { s.violation = true },
 		"limited":   func(s *image) { s.limited = true },
@@ -436,7 +435,6 @@ func TestSameImage(t *testing.T) {
 		"log":         "only a replay for a report writes it",
 		"peer":        "only ModelCompare has one, and it merges no states",
 		"mismatch":    "only ModelCompare sets it",
-		"writes":      transient, // seal commits them to root
 		"tracking":    transient,
 		"exactWords":  transient,
 		"moved":       transient,
@@ -695,7 +693,7 @@ func TestLaneSharedSpans(t *testing.T) {
 		slots: make([][]laneCell, 2), own: make([][]laneWord, 2), timers: make([][]laneTimer, 2), shapes: make([]int64, 2), pins: map[int64]laneSet{},
 	}}
 	p := &program{indexed: l, values: [][]int64{nil}, tuples: map[string]int64{}, fixedEnd: 80, scratchRanges: []object{{base: 57, size: 10}}}
-	p.intern(page{})
+	p.initPages()
 	s := &image{program: p, actors: make([]thread, 2)}
 	want := []int64{s.now}
 	for i := int64(1); i < p.fixedEnd; i++ {
