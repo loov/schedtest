@@ -188,8 +188,8 @@ func FuzzIntegerSchedules(f *testing.F) {
 			}
 		}
 		cmd := exec.CommandContext(t.Context(), "go", "test", "-mod=mod", "-count=1", ".")
-		cmd.Env = append(os.Environ(), "SCHEDTEST_SSA_CACHE=off")
 		cmd.Dir = dir
+		cmd.Env = moduleEnv(cmd)
 		if data, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s\n%s", err, data, src)
 		}

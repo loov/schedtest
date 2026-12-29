@@ -22,7 +22,6 @@ var agreementCheck string
 func FuzzRunnerAgreement(f *testing.F) {
 	f.Add([]byte{1, 2, 3, 4})
 	f.Add([]byte{16, 8, 7, 255})
-	f.Setenv("GOFLAGS", "-mod=mod")
 	f.Fuzz(func(t *testing.T, code []byte) {
 		var input [4]byte
 		copy(input[:], code)
@@ -43,9 +42,9 @@ func FuzzRunnerAgreement(f *testing.F) {
 		write("program_test.go", program)
 		write("compare_test.go", agreementCheck)
 		const test = "TestCompiledAgreement"
-		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-json", "-run=^"+test+"$", ".")
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-mod=mod", "-count=1", "-json", "-run=^"+test+"$", ".")
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "SCHEDTEST_SSA_CACHE=off")
+		cmd.Env = moduleEnv(cmd)
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v\n%s\n%s", err, output, program)

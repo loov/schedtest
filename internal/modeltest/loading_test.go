@@ -41,6 +41,7 @@ func TestLoading(t *testing.T) {
 	} {
 		cmd := exec.Command("go", args...)
 		cmd.Dir = dir
+		cmd.Env = moduleEnv(cmd)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("go %s: %v\n%s", args[0], err, out)
 		}
@@ -48,7 +49,7 @@ func TestLoading(t *testing.T) {
 	for _, flag := range []string{"-tags=schedtestprobe", "-race"} {
 		cmd := exec.Command("go", "test", "-mod=mod", "-count=1", "-tags=", "-race=false", "./tags")
 		cmd.Dir = dir
-		cmd.Env = append(cmd.Environ(), "GOFLAGS="+flag)
+		cmd.Env = moduleEnv(cmd, "GOFLAGS="+flag)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("GOFLAGS=%s: %v\n%s", flag, err, out)
 		}
@@ -60,12 +61,13 @@ func TestLoading(t *testing.T) {
 	bin := filepath.Join(dir, "target.exe")
 	build := exec.Command("go", "test", "-mod=mod", "-c", "-o", bin, "./target")
 	build.Dir = dir
+	build.Env = moduleEnv(build)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	cmd := exec.Command(bin)
 	cmd.Dir = filepath.Join(dir, "target")
-	cmd.Env = append(cmd.Environ(), "GOOS=plan9", "GOARCH=386")
+	cmd.Env = moduleEnv(cmd, "GOOS=plan9", "GOARCH=386")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Errorf("GOOS=plan9 GOARCH=386: %v\n%s", err, out)
 	}

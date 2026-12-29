@@ -444,6 +444,9 @@ func TestDocExamples(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip(err)
 	}
+	// Examples use disposable module paths. Other callers of goTest
+	// exercise the binary cache and select their own cache directory.
+	t.Setenv("SCHEDTEST_SSA_CACHE", "off")
 	dir := docModule(t)
 	snippets := goSnippets(t)
 	if len(snippets) == 0 {

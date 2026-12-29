@@ -54,7 +54,7 @@ func TestContractModules(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command("go", append([]string{"test", "-count=1"}, args...)...)
 		cmd.Dir = filepath.Join(dir, "app")
-		cmd.Env = append(cmd.Environ(), env...)
+		cmd.Env = moduleEnv(cmd, env...)
 		out, err := cmd.CombinedOutput()
 		if want != "" {
 			if err == nil || !strings.Contains(string(out), want) {
@@ -80,7 +80,7 @@ func TestContractModules(t *testing.T) {
 	// came from has others by now.
 	vendor := exec.Command("go", "mod", "vendor")
 	vendor.Dir = filepath.Join(dir, "app")
-	vendor.Env = append(vendor.Environ(), "GOWORK=off", "GOFLAGS=")
+	vendor.Env = moduleEnv(vendor)
 	if out, err := vendor.CombinedOutput(); err != nil {
 		t.Fatalf("go mod vendor: %v\n%s", err, out)
 	}

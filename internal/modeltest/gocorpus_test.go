@@ -193,7 +193,7 @@ func runGoCorpus(t *testing.T, dir, pattern string, total int, allowSkip bool, g
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-run", pattern, "-mod=mod", "-vet=off", "-count=1", "-timeout=5m", "./...")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off", "SCHEDTEST_SSA_CACHE=off", "GOFLAGS=-vet=off")
+	cmd.Env = moduleEnv(cmd, "GOFLAGS=-vet=off")
 	label := pattern
 	if guard != "" {
 		// Only the compiled run gets the traps. Generated modules live in a

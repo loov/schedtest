@@ -295,6 +295,7 @@ func TestRandomOperandOrder(t *testing.T) {
 	}
 	cmd := exec.Command("go", "test", "-mod=mod", "-vet=off", "-count=1", "-v", ".")
 	cmd.Dir = dir
+	cmd.Env = moduleEnv(cmd)
 	data, err := cmd.CombinedOutput()
 	if err != nil {
 		for _, m := range regexp.MustCompile(`program (\d+):`).FindAllSubmatch(data, 5) {
