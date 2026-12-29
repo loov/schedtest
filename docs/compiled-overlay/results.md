@@ -2093,11 +2093,59 @@ including reruns of affected groups as fixes landed. The agreement
 fuzzer subsequently passed both seeds with a separate native comparison
 for compiled SSA before any plan generation.
 
-The tag excludes interpreter dispatch and legacy registrations in the
-selected packages. Subprocesses can still deliberately build older
-runners. In particular, generator tests and mixed-package CLI tests
-still depend on that code. Keep the pre-audit revision `6e6945b5` for
-independent comparisons when removing those dependencies.
+At `4b9580ea` the tag excluded interpreter dispatch and legacy
+registrations in the selected packages. Some subprocesses still built
+older runners, including those for the mixed-package CLI tests.
+
+### Checking the CLI and independent references
+
+The CLI now runs [mixed packages](../../cmd/schedtest/main_test.go)
+through the same callbacks as plain Go. Its overlay preserves Go source
+replacements and deletions when adding native gates. Moving the old
+plan overlay into compiler tests cut the unstripped CLI from 11,882,844
+to 9,299,136 bytes between `e9b93d0a` and `2c6fb702` on linux/amd64
+with Go 1.27.5 and `go build -buildvcs=false`. This comparison predates
+the [child profile merger](../../cmd/schedtest/profile_test.go).
+
+The [atomic](../../internal/ssac/testdata/fixed/atomicplan.txt),
+[lane](../../internal/ssac/testdata/fixed/laneplan.txt) and
+[mutex](../../internal/ssac/testdata/fixed/mutexplan.txt) graph tests
+now check eight setups against handwritten machines. The
+[pinned checkout](implementation.md#pinned-comparison) passed the
+original compiler, generator, CLI, graph and agreement tests. Five
+benchmark builds also matched the historical plans on states, steps
+and paths. These counts check the work done. They leave the paired
+timing requirement open.
+
+The [agreement fuzzer](../../internal/modeltest/agreement_test.go)
+compares native Go with optimized, full-copy and comparison searches
+in a compiled-only child. Each actor has four choices in sequence,
+including entry. Comparing the complete choices distinguishes 70
+interleavings where filtering out entry left 20. The last label of
+each actor includes the value it wrote. Each input also checks for
+a lost update and a blocked receive.
+
+The follow-up runs used Go 1.27.5 on linux/amd64. The root ran in
+eight disjoint groups. Affected groups ran again as changes landed.
+Counts below are top-level names, including fuzz targets.
+
+| Selection | Passed | Skipped |
+| --- | ---: | ---: |
+| Race and crosscheck, root | 813 | 11 |
+| Race and crosscheck, internal/modeltest | 751 | 30 |
+| Race and crosscheck, examples | 49 | 0 |
+| Crosscheck without race, the 30 model skips | 30 | 0 |
+| Compiled-only crosscheck, internal/modeltest | 781 | 0 |
+| Race, CLI, compiler and source loader | 241 | 1 |
+
+Both full model runs passed 320 Go regression programs. The root
+skips require study settings. With `SCHEDTEST_STUDY_ALLOCS=1`, all
+24 transition and 80 frame measurements reported zero allocations
+per pass. This excludes setup and search storage. The CLI skip is
+the flag survey described above. On linux/386 the selected width
+and overflow checks passed 14 ordinary and 10 compiled-only tests.
+Both runs skipped the same two overflow cases whose requested sizes
+fit on that target.
 
 ## Coverage and integration
 

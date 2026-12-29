@@ -67,11 +67,16 @@ the [typed compiler](../internal/ssac/) in a child test executable.
 compiles declared source edits, replacements, rejections and yields
 into the same child.
 Outside that boundary, [Check](../check.go) still looks for a registered
-plan before falling back to the model. The [CLI](../cmd/schedtest/run.go)
-also supports the earlier hybrid overlay described below.
+plan before falling back to the model in an ordinary build. The
+[CLI](../cmd/schedtest/run.go) delegates compilation to the same test
+and benchmark callbacks as plain Go. Its overlay adds native gates to
+the source files selected by the Go build.
 
-[BuildOverlay](../internal/compiler/overlay.go) prepares the test sources
-and gives the interpreter a view without the generated blocks.
+### Earlier hybrid overlay
+
+The [old overlay builder](../internal/compiler/legacy_overlay_test.go)
+now runs only in compiler tests. It prepares the test sources and
+gives the interpreter a view without the generated blocks.
 [GenerateBlocksContext](../model_generate.go) visits reachable scenarios
 and emits Go from [lowered SSA instructions](../model_fast.go).
 [Binding](../model_blocks.go) matches the resulting code to each machine.

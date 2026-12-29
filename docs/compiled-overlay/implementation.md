@@ -487,16 +487,16 @@ when fine-grained scheduling is disabled.
 
 ### F. Tools and migration
 
-1. **Use one package builder.** With
-   [the compiled-only tag](boundary.md#compiled-only-builds),
-   [the CLI](../../cmd/schedtest/run.go) delegates compilation to
-   [`RunTest`](../../boundary.go) and `RunBenchmark`. The ordinary CLI
-   still generates plans for mixed packages. Verify explore, minimize, replay,
-   saved reports, overlays, filtering, cancellation, exit codes, JSON
-   subtests, cache invalidation, race instrumentation, coverage and
-   profiles. Preserve callback cleanup and parallelism. Document that
-   package initialization, `TestMain` and code outside the callback can
-   run in both processes.
+1. **Use one package builder.** [The CLI](../../cmd/schedtest/run.go)
+   now delegates compilation to [`RunTest`](../../boundary.go) and
+   `RunBenchmark` in ordinary and [compiled-only builds](boundary.md#compiled-only-builds).
+   [Mixed packages](../../cmd/schedtest/main_test.go) can combine Go
+   source overlays with native gates. [CPU profiling](../../cmd/schedtest/profile_test.go)
+   combines samples from the host and compiled children. Preserve
+   coverage of replay, filtering, cancellation, exit codes, JSON,
+   cache invalidation, instrumentation, cleanup and parallelism as
+   the old runners come out. Package initialization, `TestMain` and
+   code outside the callback can run in both processes.
 2. **All nine examples that used generated plans now run from source.** The
    [race](../../examples/race/race_test.go) and [indexed](../../examples/indexed/indexed_test.go)
    tests and benchmarks now run compiled searches without generated
@@ -518,9 +518,8 @@ when fine-grained scheduling is disabled.
    buffering and cancellation. Its [old plan](../../internal/ssac/testdata/baseline/selectcase_plan.txt)
    loads only in historical comparisons. The [row buffer](results.md#row-buffer-scheduling)
    now runs both transfer setups and the interruptible benchmark in a
-   compiled child. Supply equivalents for [state encoders
-   and native wrappers](../schedgen.md#state-encoders) used outside the
-   examples.
+   compiled child. [The native helper example](../goroutines.md#moving-native-helpers-off-schedgen)
+   uses `State.Add` and `Actor.Enter` without a generated wrapper.
 3. **Review the [migration table](boundary.md#moving-tests-to-runtest)
    before switching defaults.** Check the remaining plan callers and
    CLI flags against the available replacements.
@@ -613,9 +612,13 @@ search over fewer paths cannot close a performance gate.
 - [x] **Compiled-only audit.** Run the suite with legacy registration
   and interpreter dispatch disabled. The [package results](results.md#compiled-only-package-audit)
   account for all root tests and the complete model suite.
-- [ ] **Remove legacy code.** Move the remaining generator and mixed CLI
-  fixtures to a pinned comparison checkout. Preserve the independent
-  native checks in the [agreement fuzzer](../../internal/modeltest/agreement_test.go).
+- [x] **Separate CLI and graph tests from plan generation.** The
+  [pinned comparison](#pinned-comparison) keeps the old CLI and generator
+  tests. [Handwritten machines and native Go](results.md#checking-the-cli-and-independent-references)
+  provide independent answers for the current graph and agreement tests.
+- [ ] **Remove legacy code.** Keep the standalone compiler tests until
+  the plan compiler itself comes out. Preserve the independent native
+  checks in the [agreement fuzzer](../../internal/modeltest/agreement_test.go).
   Remove `schedgen` and checked-in output
   after the plan users migrate. Remove interpreter dispatch, block
   generation and obsolete options after their users and tests migrate.
@@ -627,10 +630,11 @@ search over fewer paths cannot close a performance gate.
 Run `sh docs/compiled-overlay/reference.sh` from a checkout containing
 `6e6945b575d4fa67fa7b8cb73eba8eca0bf1b98c`. The script extracts that
 revision into a temporary directory, runs the original generator,
-compiler and CLI suites, then runs the agreement seeds there. It
-leaves the current checkout and its generated files alone. This
-retains the mixed plan, interpreter and native overlay tests even
-when the current command no longer supplies constructors.
+compiler and CLI suites, then runs the agreement seeds and the atomic,
+lane and mutex graph comparisons there. It leaves the working tree
+alone. The historical benchmark builder uses the same script with
+`--plan`, a fixture name (`atomics`, `lanes` or `mutex`) and a temporary
+output path ending in `_test.go`.
 
 The pinned run checks the historical behavior on the current toolchain.
 Run the current tests separately to check changes in SSA. Use the same
