@@ -71,10 +71,10 @@ func (shapes frameShapes) collect(a analysis) (flags frameFeatures, err error) {
 func (shapes frameShapes) source(pkg string) ssac.Source {
 	var src ssac.Source
 	src.Line("package %s\nimport @st %q", pkg, "github.com/loov/schedtest")
-	src.Line("func init(){@st.LinkBlocks(func(key uint64) @st.Block {switch key{")
+	src.Line("func init(){@st.LinkBlocks(func(key @st.BlockKey) @st.Block {switch key{")
 	for _, key := range slices.Sorted(maps.Keys(shapes)) {
 		shapes[key].Emit(&src)
 	}
-	src.Line("};return nil})}")
+	src.Line("};var missing @st.Block;return missing})}")
 	return src
 }
