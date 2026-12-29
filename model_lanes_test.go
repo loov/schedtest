@@ -849,3 +849,25 @@ func TestLaneSiteIdentity(t *testing.T) {
 		t.Fatal("choice sites conflated")
 	}
 }
+func TestLaneClearColumns(t *testing.T) {
+	l := &lanes{n: 2, columns: []object{{base: 1, size: 1}, {base: 3, size: 1}}}
+	s := &laneScan{image: &image{program: &program{indexed: l, scratchRanges: []object{{base: 8, size: 4}}}}}
+	for _, tt := range []struct {
+		base, n int64
+		whole   bool
+	}{
+		{1, 2, true}, {1, 4, true}, {3, 2, true}, {2, 2, false}, {2, 3, false}, {8, 4, true}, {9, 2, false},
+	} {
+		if s.wholeColumns(tt.base, tt.n) != tt.whole {
+			t.Errorf("%+v", tt)
+		}
+	}
+}
+
+func TestLaneSetupExtent(t *testing.T) {
+	scan := &laneScan{image: &image{program: &program{indexed: &lanes{n: 2}, fixedEnd: 4}}}
+	scan.initial = map[int64]laneCell{1: {lanes: 1}, 8: {lanes: 2}}
+	if set := scan.leads(1, 1<<40); set != 1 {
+		t.Errorf("scanned past setup: %v", set)
+	}
+}

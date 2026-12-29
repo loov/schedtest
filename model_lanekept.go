@@ -449,7 +449,7 @@ func (c *laneScan) readsFixed(vals []int64, n int64) bool {
 // leads returns the lanes that n setup words name or refer to.
 func (c *laneScan) leads(addr, n int64) laneSet {
 	set := c.names(addr, n)
-	for at := addr; at < addr+n; at++ {
+	for at := addr; at < min(addr+n, c.fixedEnd); at++ {
 		set |= c.initial[at].lanes
 	}
 	return set
@@ -544,7 +544,7 @@ func (b *laneBody) copied(ins ssa.Instruction, x ssa.Value) *laneFact {
 	base, n := b.elements(x)
 	lanes := f.fixed || base == nil && b.leadsToLanes(s.Elem())
 	for i := range base {
-		lanes = lanes || b.leads(base[i], n[i]*width(s.Elem())) != 0
+		lanes = lanes || b.leads(base[i], n[i]*sliceStride(s.Elem())) != 0
 	}
 	return b.fact(b.typed(laneFact{fixed: lanes}, s.Elem()))
 }
@@ -949,6 +949,33 @@ func (c *laneScan) several(vals []int64, n int64) bool {
 	return slices.ContainsFunc(vals, func(at int64) bool { set := c.names(at, n); return set&(set-1) != 0 })
 }
 
+// wholeColumns checks that a clear leaves no worker with a different
+// part of a column. A suffix of one column and a prefix of the next can
+// include every worker without clearing corresponding elements.
+func (c *laneScan) wholeColumns(addr, words int64) bool {
+	end := addr + words
+	for addr < end {
+		next := addr
+		for _, col := range c.indexed.columns {
+			if col.base == addr {
+				next = addr + col.size*int64(c.indexed.n)
+				break
+			}
+		}
+		for _, scratch := range c.scratchRanges {
+			if scratch.base == addr {
+				next = addr + scratch.size
+				break
+			}
+		}
+		if next <= addr {
+			return false
+		}
+		addr = next
+	}
+	return addr == end
+}
+
 // visitBulk reports whether copy, append or clear can change a lane because of
 // its position.
 func (b *laneBody) visitBulk(name string, dst ssa.Value) bool {
@@ -967,8 +994,9 @@ func (b *laneBody) visitBulk(name string, dst ssa.Value) bool {
 		if name == "append" {
 			n = b.values[id][2]
 		}
-		set := b.names(b.values[id][0], n*width(elem))
-		if name == "clear" && set == b.indexed.all {
+		addr, words := b.values[id][0], n*sliceStride(elem)
+		set := b.names(addr, words)
+		if name == "clear" && set == b.indexed.all && b.wholeColumns(addr, words) {
 			continue
 		}
 		if set&(set-1) != 0 || set != 0 && (b.members == nil || set != 1<<b.members[i]) {
