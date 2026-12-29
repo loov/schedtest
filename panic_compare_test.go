@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -279,6 +280,37 @@ func TestNaNKeyMismatch(t *testing.T) {
 			if match, err := comparePanics(x, pair[1-i]); match || err != nil {
 				t.Errorf("%T order %d: match %t, %v", x, i, match, err)
 			}
+		}
+	}
+}
+
+func TestSharedPanicValue(t *testing.T) {
+	var dag any = 0
+	for range 17 {
+		dag = []any{dag, dag}
+	}
+	if text := valueText(dag); len(text) > 100 {
+		t.Errorf("expanded shared nodes to %d bytes", len(text))
+	}
+}
+
+func TestLongPanicText(t *testing.T) {
+	// A scalar message cannot expand by following shared references.
+	prefix := strings.Repeat("x", 1<<16)
+	if text := valueText([]string{prefix, prefix}); len(text) > 100 {
+		t.Errorf("expanded repeated message to %d bytes", len(text))
+	}
+	for _, panicValue := range []func(string) any{
+		func(s string) any { return s },
+		func(s string) any { return Violation(s) },
+		func(s string) any { return errors.New(s) },
+	} {
+		a, b := panicValue(prefix+"a"), panicValue(prefix+"b")
+		if samePanic(panicError(a), panicError(b)) {
+			t.Errorf("different %T messages matched", a)
+		}
+		if valueText(a) != fmt.Sprint(a) {
+			t.Errorf("lost %T message", a)
 		}
 	}
 }

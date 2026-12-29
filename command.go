@@ -277,7 +277,11 @@ func formatValue(format string, v any) (text string) {
 			text = fmt.Sprintf("%T that cannot be formatted", v)
 		}
 	}()
-	if recursiveValue(reflect.Indirect(reflect.ValueOf(v)), make(map[panicRef]bool)) {
+	walk := formatWalk{active: make(map[panicRef]bool), left: 1 << 16}
+	if walk.unsafe(reflect.Indirect(reflect.ValueOf(v))) {
+		if walk.left < 0 {
+			return fmt.Sprintf("%T too large to format", v)
+		}
 		return fmt.Sprintf("%T containing a cycle", v)
 	}
 	return fmt.Sprintf(format, v)

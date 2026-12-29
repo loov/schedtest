@@ -341,7 +341,25 @@ func compareValues(a, b any, inconclusive error) (bool, error) {
 
 // fmt follows maps and slices recursively. Nested pointers can also
 // recurse through Error methods, as when a Join wraps itself.
-func recursiveValue(v reflect.Value, active map[panicRef]bool) bool {
+// Count visits, including repeated subtrees. A shared acyclic graph
+// can expand exponentially even though only a few objects are live.
+type formatWalk struct {
+	active        map[panicRef]bool
+	left, longest int
+}
+
+func (w *formatWalk) unsafe(v reflect.Value) bool {
+	w.left--
+	if v.Kind() == reflect.String {
+		// Allow one full message. Charge all other string bytes,
+		// including repeated references, regardless of visit order.
+		w.left -= min(w.longest, v.Len())
+		w.longest = max(w.longest, v.Len())
+	}
+	if w.left < 0 {
+		return true
+	}
+
 	switch v.Kind() {
 	case reflect.Map, reflect.Slice, reflect.Pointer:
 		if v.Kind() == reflect.Pointer {
@@ -352,31 +370,31 @@ func recursiveValue(v reflect.Value, active map[panicRef]bool) bool {
 			return false
 		}
 		key := panicReference(v)
-		if active[key] {
+		if w.active[key] {
 			return true
 		}
-		active[key] = true
-		defer delete(active, key)
+		w.active[key] = true
+		defer delete(w.active, key)
 	}
 	switch v.Kind() {
 	case reflect.Interface, reflect.Pointer:
-		return recursiveValue(v.Elem(), active)
+		return w.unsafe(v.Elem())
 	case reflect.Map:
 		it := v.MapRange()
 		for it.Next() {
-			if recursiveValue(it.Key(), active) || recursiveValue(it.Value(), active) {
+			if w.unsafe(it.Key()) || w.unsafe(it.Value()) {
 				return true
 			}
 		}
 	case reflect.Slice, reflect.Array:
 		for i := range v.Len() {
-			if recursiveValue(v.Index(i), active) {
+			if w.unsafe(v.Index(i)) {
 				return true
 			}
 		}
 	case reflect.Struct:
 		for i := range v.NumField() {
-			if recursiveValue(v.Field(i), active) {
+			if w.unsafe(v.Field(i)) {
 				return true
 			}
 		}
