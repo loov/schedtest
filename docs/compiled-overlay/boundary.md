@@ -63,6 +63,14 @@ same block. Each program counter selects a block and its entry offset,
 so returning from a call or resuming a parked actor can enter in the
 middle. Every instruction still checks its own budget and shared accesses.
 
+The [frame bindings](../../model_fast.go) can read both operands of
+a two-result return directly from registers or literals. A modeled
+defer with one argument can capture it the same way when the
+operation needs no separate callee. The defer statement saves the
+value immediately, so changing a pointer later leaves the receiver
+intact. The [frame tests](../../internal/ssac/testdata/boundary/frames_test.go)
+exercise this across suspension and repeated calls.
+
 Set `Goroutines`, `MaxCallDepth`, `MaxInstructions`, `MaxHeapWords` and
 `ReusePools` inside the callback. A nonzero setting selects managed
 frames even when a specialization exists. This keeps limits active in

@@ -73,10 +73,11 @@ the unmodified model tests against both layouts, including case inputs,
 replay and edited compact observers. The [guarded corpus
 runs](results.md#coverage-and-integration) now cover the Go drivers
 and two x/sync packages. The
-[paired warm searches](results.md#repeated-searches-after-paging-wide-snapshots)
+[paired warm searches](results.md#binding-deferred-arguments-and-return-pairs)
 match the default model at 19 allocations and 3,572 bytes per search.
-Both SparseHeap searches and CompileSentinel met both timing targets
-in two series. Warm Transfer was 0.3% and 0.9% slower. All four
+Warm Transfer, both SparseHeap searches and CompileSentinel met both
+timing targets in two series. Warm Transfer was effectively tied
+with the interpreter in the confirmation. All four
 [first row-buffer searches](results.md#paged-snapshots-on-the-first-search)
 now beat the default model, including storage reports and checkpoints.
 [Indexing setup positions](results.md#managed-calls-and-branches)
@@ -559,9 +560,10 @@ search over fewer paths cannot close a performance gate.
   match on live registers, heap stores and collection decisions.
   [Sharing generated blocks](results.md#sharing-managed-block-bodies)
   brought fresh SparseHeap below the default allocation count.
-  The [latest managed comparison](results.md#repeated-searches-after-paging-wide-snapshots)
-  puts both SparseHeap searches and CompileSentinel inside both targets.
-  Transfer missed the median target twice. Both upper bounds were below 1.02. The
+  The [latest managed comparison](results.md#binding-deferred-arguments-and-return-pairs)
+  puts all four workloads inside both targets. Transfer has little
+  margin. Its confirmation ratio was 0.997 with an upper bound of
+  1.004. Repeat across builds before changing defaults. The
   [block length study](results.md#ending-managed-blocks-at-changes-of-control)
   found a benefit in isolation that did not persist across builds.
   Compare call dispatch and binding costs across package sizes. Keep checking

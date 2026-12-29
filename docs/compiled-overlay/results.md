@@ -1066,6 +1066,54 @@ pass. Race tests covered 807 root and 781 modeltest selections with
 and one skip respectively. Focused 386 checks covered collisions,
 page growth, public IDs and row-buffer replay.
 
+### Binding deferred arguments and return pairs
+
+[Managed frames](boundary.md#which-compiled-code-runs) can now
+read a single deferred argument and a pair of results directly
+from the current frame. The [binding test](../../model_binding_test.go)
+checks that instructions needing another operand or a string ID
+still take the general path. The [execution test](../../internal/ssac/testdata/boundary/frames_test.go)
+changes the receiver after deferring an unlock, parks, returns two
+values and repeats with the locks exchanged. Both memory modes
+and all three model modes passed.
+
+The [480 samples](managed-exits.csv) repeat the [managed timing
+procedure](#managed-searches-after-the-mutex-group-change). At
+`0417d3c6` two series compared the guarded and default models.
+Between them a third series compared the guarded builds at
+`a8a9e023` and `0417d3c6`. Each series alternated the order for
+20 pairs after a warmup. Times are medians from the first series.
+Ratios give the paired median and upper 95% bound.
+
+| Workload | Default µs | Guarded µs | Guarded / default | Confirmation | Guarded / previous |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Transfer | 16.50 | 16.40 | 0.992 / 0.997 | 0.997 / 1.004 | 0.993 / 0.999 |
+| SparseHeapWarm | 6.731 | 6.439 | 0.951 / 0.973 | 0.959 / 0.972 | 0.991 / 0.996 |
+| SparseHeap | 38.20 | 33.32 | 0.875 / 0.884 | 0.874 / 0.879 | 1.010 / 1.017 |
+| CompileSentinel | 18.41 | 16.96 | 0.913 / 0.940 | 0.950 / 0.955 | 1.014 / 1.024 |
+
+All four managed workloads met both timing targets against the
+default in both series. Treat warm Transfer as a tie. Benchstat
+measured a 0.64% improvement in the first series (p = 0.008) and
+found no clear difference in the second (p = 0.947). In the
+confirmation the two sample medians differed by 3 ns.
+
+Against the prior compiled build, benchstat measured reductions of
+0.78% for warm Transfer (p = 0.005) and 0.74% for SparseHeapWarm
+(p < 0.001). The fresh SparseHeap and CompileSentinel differences
+were inconclusive (p = 0.172 and 0.512). Both warm searches still
+took 19 allocations and 3,572 bytes. Transfer retained 9,592 bytes
+for 25 states, 37 steps and 14 runs. SparseHeapWarm retained 9,317
+bytes for six states, six steps and one run.
+
+The guarded package grew by 5,232 bytes to 290,957,913 bytes. It
+passed 671 ordinary selections and 185 targeted checks. The eight
+variant groups passed all 107 selections. The [pinned Go and x/sync
+comparisons](#coverage-and-integration) matched their baselines.
+The race suite covered 808 root and 781 modeltest selections with
+11 and 31 skips. Focused crosscheck and 386 runs included the new
+frame tests.
+
 ### Matched channel searches
 
 The [graph tests](../../research_channel_test.go) check all 39
