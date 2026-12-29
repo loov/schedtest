@@ -246,7 +246,7 @@ func (e *emitter) planMemory() {
 				if b.cond[ins] != nil || b.atomic[ins] != nil || b.builtins[ins] != nil || b.assertions[ins] != nil || b.timer[ins] != nil || b.tables[ins] != nil || b.mutex[ins] != nil || b.wait[ins] != nil {
 					continue
 				}
-				if c, ok := ins.(*ssa.Call); ok && (b.results[c] != nil || b.clockOps[c] != noClockOp || b.leaves[c] != "" || b.index[c] || b.actorMethod(c, "Step") || b.actorMethod(c, "Choose")) {
+				if c, ok := ins.(*ssa.Call); ok && (b.results[c] != nil || b.clockOps[c] != noClockOp || b.isLeaf(c) || b.index[c] || b.actorMethod(c, "Step") || b.actorMethod(c, "Choose")) {
 					continue
 				}
 				fail(b.fn, ins, "unsupported SharedMemory call")

@@ -100,7 +100,7 @@ type body struct {
 	scope        map[ssa.Instruction]*ssa.Call
 	unwind       map[*ssa.Defer]*resultDefer
 	loops        []backEdge
-	leaves       map[*ssa.Call]string
+	leaves       map[*ssa.Call]leafCall
 	code         []ssa.Instruction
 	live         map[ssa.Instruction]map[ssa.Value]bool
 	tables       map[ssa.Instruction]*table
@@ -1577,7 +1577,7 @@ func (e *emitter) lower(b *body) {
 					e.emitClockCall(b, x, op, arg)
 					continue
 				}
-				if leaf := b.leaves[x]; leaf != "" {
+				if leaf, ok := b.leaves[x]; ok {
 					var args []string
 					for _, v := range x.Call.Args {
 						args = append(args, arg(v))
@@ -1586,7 +1586,7 @@ func (e *emitter) lower(b *body) {
 					if bitPair(x) {
 						dst = dst + "[0]," + dst + "[1]"
 					}
-					e.line("%s=%s(%s)", dst, leaf, strings.Join(args, ","))
+					e.line("%s=%s(%s)", dst, leaf.name, strings.Join(args, ","))
 					continue
 				}
 				if op := b.atomic[x]; op != nil {

@@ -61,30 +61,40 @@ func (e *emitter) leaf(fn *ssa.Function) bool {
 	return true
 }
 
+// The generated call and its instruction charge must describe the
+// same implementation, including when a variant replaces the callee.
+type leafCall struct {
+	name string
+	cost int
+}
+
+func (b *body) isLeaf(call *ssa.Call) bool {
+	_, ok := b.leaves[call]
+	return ok
+}
+
 func (e *emitter) planLeaves(b *body) {
 	for _, ins := range b.code {
 		call, ok := ins.(*ssa.Call)
 		if !ok || b.results[call] != nil {
 			continue
 		}
-		fn, ok := call.Call.Value.(*ssa.Function)
-		if !ok {
-			continue
-		}
-		var name string
+		fn := e.directTarget(call)
+		var leaf leafCall
 		switch {
-		case bitCall(call):
+		case fn == call.Call.Value && bitCall(call):
 			e.bits = true
-			name = pattern("@bits.") + fn.Name()
+			leaf.name = pattern("@bits.") + fn.Name()
 		case e.leaf(fn):
-			name = e.leafName(fn)
+			leaf.name = e.leafName(fn)
+			leaf.cost = len(fn.Blocks[0].Instrs)
 		default:
 			continue
 		}
 		if b.leaves == nil {
-			b.leaves = map[*ssa.Call]string{}
+			b.leaves = map[*ssa.Call]leafCall{}
 		}
-		b.leaves[call] = name
+		b.leaves[call] = leaf
 	}
 }
 

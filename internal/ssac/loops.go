@@ -186,7 +186,7 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 		if op := b.cond[x]; op != nil {
 			return op.kind == condWait || op.kind == condEntry || op.kind == condPark || op.kind == condBroadcast
 		}
-		if b.atomic[x] != nil || b.laneMutex[x] || b.leaves[x] != "" || builtin(x) == "len" || builtin(x) == "cap" {
+		if b.atomic[x] != nil || b.laneMutex[x] || b.isLeaf(x) || builtin(x) == "len" || builtin(x) == "cap" {
 			return true
 		}
 		return b.end != 0 && (b.index[x] || b.actorMethod(x, "Choose") || b.actorMethod(x, "ChooseNamed") || b.actorMethod(x, "Step"))
@@ -404,8 +404,8 @@ func (b *body) staticBudget() (ssa.Instruction, string) {
 		left -= b.elided[block] * count
 		for _, ins := range block.Instrs {
 			cost := 1
-			if call, ok := ins.(*ssa.Call); ok && b.leaves[call] != "" && !bitCall(call) {
-				cost += len(call.Call.StaticCallee().Blocks[0].Instrs)
+			if call, ok := ins.(*ssa.Call); ok {
+				cost += b.leaves[call].cost
 			}
 			if cost > left/count {
 				return ins, "loop exceeds instruction budget"

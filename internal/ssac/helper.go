@@ -83,13 +83,16 @@ func (e *emitter) expand(b *body) {
 
 func (p *expansion) emit(ins ssa.Instruction) {
 	if call, ok := ins.(*ssa.Call); ok {
-		// Keep the original result, operand order and use lists. Even a
-		// leaf must expand here because later passes see the original call.
+		// Keep the original SSA call for operand order and use lists.
+		// planLeaves resolves its target without consuming inline depth.
 		if impl := p.e.replacement(call); impl != nil {
-			if !p.helper(call, impl) && !p.e.leaf(impl) {
+			if p.helper(call, impl) {
+				p.inline(call, impl)
+			} else if p.e.leaf(impl) {
+				p.code = append(p.code, call)
+			} else {
 				fail(p.fn, call, "unsupported replacement helper")
 			}
-			p.inline(call, impl)
 			return
 		}
 		if p.control(call, nil) {
