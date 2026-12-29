@@ -40,3 +40,36 @@ func TestNativeOverlayRejectsUngatedCalls(t *testing.T) {
 		t.Fatalf("missing source diagnostic: %v", err)
 	}
 }
+
+// A saved plan can register itself even in an external test package.
+// Formatting or mixing in an encoder must not bypass the stale-plan check.
+func TestNativeOverlaySavedFiles(t *testing.T) {
+	const helper = "func encode(b *Box, s *State) {}\n"
+	for _, tc := range []struct {
+		name, file, pkg, body string
+		allow                 bool
+	}{
+		{"external", "old_test.go", "box_test", "type frame struct{}\n", false},
+		{"mixed", "old_test.go", "box", helper + "  type frame struct{}\n", false},
+		{"alias", "old.go", "box", helper + " type frame = Box\n", false},
+		{"registration", "old_test.go", "box", helper + "func init() {}\n", false},
+		{"method", "old_test.go", "box", "func (b *Box) step() {}\n", false},
+		{"encoder", "old_test.go", "box", helper, true},
+		{"wrapper", "old_test.go", "box", "func call(a *Actor, b *Box, n int) int { return n }\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			overlayModule(t, map[string]string{
+				"box.go": "package box\ntype Box struct{}\ntype State struct{}\ntype Actor struct{}\n",
+				tc.file:  header + "\r\npackage " + tc.pkg + "\n" + tc.body,
+			})
+			_, err := NativeOverlay(gosource.Build{}, ".", t.TempDir())
+			if tc.allow {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.file+":1:") {
+				t.Fatalf("missing saved plan diagnostic: %v", err)
+			}
+		})
+	}
+}

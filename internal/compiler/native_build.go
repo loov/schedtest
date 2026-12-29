@@ -41,12 +41,9 @@ func NativeOverlay(build gosource.Build, pattern, dir string) (string, error) {
 
 func stageNative(pkg gosource.Package, dir string, replace map[string]string) (err error) {
 	defer catchDiagnostic(&err)
-	if err := externalDirectives(pkg); err != nil {
-		return err
-	}
 	data := make(map[string][]byte)
 	native := false
-	for _, base := range slices.Concat(pkg.GoFiles, pkg.TestGoFiles) {
+	for i, base := range slices.Concat(pkg.GoFiles, pkg.TestGoFiles, pkg.XTestGoFiles) {
 		name := filepath.Join(pkg.Dir, base)
 		src, err := pkg.Build.ReadFile(name)
 		if err != nil {
@@ -56,6 +53,12 @@ func stageNative(pkg gosource.Package, dir string, replace map[string]string) (e
 		// file unchanged can test a different version of the scenario.
 		if generatedFile(src) && !helpersOnly(src) {
 			return fmt.Errorf("%s:1: saved schedgen plan may be stale; migrate to RunTest or check the plan with schedgen -check and use -overlay=false", name)
+		}
+		if i >= len(pkg.GoFiles)+len(pkg.TestGoFiles) {
+			if err := checkExternalDirectives(name, src); err != nil {
+				return err
+			}
+			continue
 		}
 		data[base] = src
 		fs, file := parseDirectives(name, src)

@@ -62,9 +62,38 @@ func stage(dir, dst string, code []byte, replace map[string]string) error {
 	return nil
 }
 
-// Output from -state or -native has only functions. Each actor has a frame type.
+// A generated encoder starts with pointers to the world and State.
+// A native wrapper starts with pointers to Actor and the receiver.
+// Both are ordinary functions. Plans also declare frames or register
+// themselves at package initialization.
 func helpersOnly(data []byte) bool {
-	return bytes.Contains(data, []byte("\nfunc ")) && !bytes.Contains(data, []byte("\ntype "))
+	file, err := parser.ParseFile(token.NewFileSet(), "", data, parser.SkipObjectResolution)
+	if err != nil {
+		return false
+	}
+	found := false
+	for _, decl := range file.Decls {
+		switch d := decl.(type) {
+		case *ast.GenDecl:
+			if d.Tok != token.IMPORT {
+				return false
+			}
+		case *ast.FuncDecl:
+			params := d.Type.Params.List
+			if d.Recv != nil || d.Type.TypeParams != nil || d.Body == nil || len(params) < 2 {
+				return false
+			}
+			for _, param := range params[:2] {
+				if _, ok := param.Type.(*ast.StarExpr); !ok {
+					return false
+				}
+			}
+			found = true
+		default:
+			return false
+		}
+	}
+	return found
 }
 
 // parseDirectives parses a source file and checks its directives. It
