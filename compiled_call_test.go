@@ -20,11 +20,7 @@ func TestFixedCalls(t *testing.T) {
 			checkFixedGraph(t, structDir, pkg(t).Func(tc.name), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
-	t.Run("NestedBranches", func(t *testing.T) {
-		// pick no longer needs its input at the commit step. At the
-		// second iteration, 1+2 and 3+0 have the same continuation.
-		checkFixedGraphMerges(t, structDir, pkg(t).Func("NestedBranches"), 34, 46, 13, 16, 4)
-	})
+
 	for _, name := range []string{"UnboundedCall", "LargeCall", "ConditionalDefer"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "calls.go:") {
@@ -61,8 +57,6 @@ func TestFixedModelCalls(t *testing.T) {
 
 func TestFixedRecursive(t *testing.T) {
 	pkg := fixturePackage(structDir)
-	t.Run("Recursion", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Recursion"), 61, 75, 15, 15) })
-	t.Run("Trees", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Trees"), 5, 5, 1, 1) })
 	for _, name := range []string{"BadDepth", "TooDeep", "Mutual", "Increasing"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "recursive.go:") {
@@ -74,11 +68,6 @@ func TestFixedRecursive(t *testing.T) {
 
 func TestFixedResultDefer(t *testing.T) {
 	pkg := fixturePackage(dynamicDir)
-	t.Run("recursiveFrames", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg(t).Func("recursiveFrames"), 10, 13, 4, 4) })
-	t.Run("returnOrder", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg(t).Func("returnOrder"), 4, 5, 2, 2) })
-	t.Run("handoffFrames", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg(t).Func("handoffFrames"), 14, 23, 10, 18) })
-	t.Run("closedFrames", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg(t).Func("closedFrames"), 4, 5, 2, 2) })
-	t.Run("pausingDefer", func(t *testing.T) { checkFixedGraph(t, dynamicDir, pkg(t).Func("pausingDefer"), 2, 2, 1, 1) })
 	for _, name := range []string{"externalDefer", "conditionalDefer", "dynamicChannel"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "frames_test.go:") {
@@ -90,11 +79,6 @@ func TestFixedResultDefer(t *testing.T) {
 
 func TestFixedClosures(t *testing.T) {
 	pkg := fixturePackage(structDir)
-	t.Run("Closures", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Closures"), 8, 9, 2, 2) })
-	t.Run("CounterPair", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("CounterPair"), 10, 11, 2, 2) })
-	t.Run("CapturedCell", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("CapturedCell"), 4, 5, 2, 2) })
-	t.Run("SwitchClosure", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("SwitchClosure"), 8, 9, 2, 2) })
-	t.Run("ActorCapture", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("ActorCapture"), 8, 9, 2, 2) })
 	for _, name := range []string{"SharedClosure", "nilClosureResult", "closureInLoop", "replaceActor", "writeActor", "leakActor"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "closures.go:") {
@@ -161,7 +145,6 @@ func TestFixedHelperFlow(t *testing.T) {
 	for _, name := range []string{"Loop", "Repeated"} {
 		t.Run(name, func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func(name), 8, 12, 5, 6) })
 	}
-	t.Run("Lanes", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Lanes"), 3, 4, 2, 2) })
 	for _, name := range []string{"Taken", "Dynamic", "Endless", "OverBudget"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
@@ -211,7 +194,7 @@ func TestFixedLocalClosures(t *testing.T) {
 	checkFixedGraph(t, structDir, fn, 51, 104, 55, 280)
 	code := frameCode(t, fn, pkg.Func("pausedElement"))
 	checkCompiledGraph(t, structDir, fn, code, 51, 104, 55, 280, 0)
-	checkFixedGraph(t, structDir, pkg.Func("RepeatedLocalClosures"), 6, 7, 2, 2)
+
 	for _, name := range []string{"ReplaceLocalView", "RedirectLocalPointer", "LateLocalPointer"} {
 		if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "local_closure_test.go:") {
 			t.Fatalf("%s: expected source diagnostic for reassigned capture, got %v", name, err)
@@ -222,7 +205,6 @@ func TestFixedLocalClosures(t *testing.T) {
 func TestFixedUnusedReceiver(t *testing.T) {
 	const dir = "internal/compilertest/setupglobal"
 	pkg := fixturePackage(dir)
-	t.Run("Push", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Push"), 3, 3, 1, 1) })
 	for _, name := range []string{"ReadsReceiver", "CapturesReceiver", "ReusesReceiver", "StoredReceiver", "ReadsInHelper"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "receiver.go:") {

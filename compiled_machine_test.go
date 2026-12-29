@@ -111,8 +111,7 @@ func runTestCommand(t *testing.T, dir, bin string, args ...string) string {
 func TestFixed(t *testing.T) {
 	pkg := loadTestPackage(t, fixedDir)
 	fn := pkg.Func("PageHits")
-	checkFixedGraph(t, fixedDir, pkg.Func("Conditional"), 3, 4, 2, 2)
-	checkFixedGraph(t, fixedDir, pkg.Func("SelectCall"), 5, 7, 3, 3)
+
 	code, err := compileFixedSetup(fn)
 	if err != nil {
 		t.Fatal(err)

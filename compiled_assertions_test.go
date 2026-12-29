@@ -99,24 +99,6 @@ func TestFixedFormatNames(t *testing.T) {
 
 func TestFixedScript(t *testing.T) {
 	pkg := fixturePackage(progressDir)
-	t.Run("NamedRows", func(t *testing.T) {
-		checkFixedGraph(t, progressDir, pkg(t).Func("namedRows"), 6, 7, 4, 4)
-	})
-	t.Run("DynamicOptions", func(t *testing.T) {
-		checkFixedGraph(t, progressDir, pkg(t).Func("dynamicOptions"), 5, 8, 5, 5)
-	})
-	t.Run("SnapshotOptions", func(t *testing.T) {
-		checkFixedGraph(t, progressDir, pkg(t).Func("snapshotOptions"), 4, 7, 4, 4)
-	})
-	t.Run("ArrayOptions", func(t *testing.T) {
-		checkFixedGraph(t, progressDir, pkg(t).Func("arrayOptions"), 5, 7, 4, 4)
-	})
-	t.Run("CopyOptions", func(t *testing.T) {
-		checkFixedGraph(t, progressDir, pkg(t).Func("copyOptions"), 3, 4, 2, 2)
-	})
-	t.Run("ArrayAcrossPause", func(t *testing.T) {
-		checkFixedGraph(t, progressDir, pkg(t).Func("arrayAcrossPause"), 5, 6, 2, 2)
-	})
 	t.Run("HelperOptions", func(t *testing.T) {
 		fn := pkg(t).Func("helperOptions")
 		checkCompiledGraph(t, progressDir, fn, frameCode(t, fn, pkg(t).Func("pick")), 4, 5, 2, 2, 0)

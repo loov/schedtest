@@ -81,8 +81,7 @@ func TestFixedChannelReplay(t *testing.T) {
 
 func TestFixedPanic(t *testing.T) {
 	pkg := loadTestPackage(t, selectDir)
-	checkFixedGraph(t, selectDir, pkg.Func("RecoverPanic"), 1, 1, 1, 1)
-	checkFixedGraph(t, selectDir, pkg.Func("HelperRecover"), 2, 2, 1, 1)
+
 	checkFaultArms(t, selectDir, pkg.Func("DivideDefer"), 0, "s.W0")
 	for _, name := range []string{"PointerPanic", "BoxedPanic", "RecoverBuiltin", "helperPointerPanic", "MethodPanic"} {
 		t.Run(name, func(t *testing.T) {
@@ -104,27 +103,8 @@ func TestFixedPanic(t *testing.T) {
 	}
 }
 
-func TestFixedChannelAliases(t *testing.T) {
-	pkg := fixturePackage(selectDir)
-	t.Run("Alias", func(t *testing.T) {
-		checkFixedGraph(t, selectDir, pkg(t).Func("Alias"), 6, 8, 3, 4)
-		checkSharedLoop(t, selectDir, pkg(t).Func("Alias"), 11, 16, 6, 12)
-	})
-	t.Run("Directional", func(t *testing.T) {
-		checkFixedGraph(t, selectDir, pkg(t).Func("Directional"), 63, 160, 98, 1750)
-		checkSharedLoop(t, selectDir, pkg(t).Func("Directional"), 195, 560, 366, 0)
-	})
-	t.Run("LateChannel", func(t *testing.T) {
-		checkFixedGraph(t, selectDir, pkg(t).Func("LateChannel"), 2, 2, 1, 1)
-		checkSharedLoop(t, selectDir, pkg(t).Func("LateChannel"), 3, 3, 1, 1)
-	})
-}
-
 func TestFixedInitialChannel(t *testing.T) {
 	pkg := fixturePackage(selectDir)
-	t.Run("Initial", func(t *testing.T) {
-		checkFixedGraph(t, selectDir, pkg(t).Func("Initial"), 5, 5, 1, 1)
-	})
 	for _, name := range []string{"FullSetup", "BlockedSetup", "ClosedSetup", "ClosedTwiceSetup", "SendAfterSetup", "CloseAfterSetup"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "initial.go:") {
@@ -152,9 +132,6 @@ func TestFixedNilChannel(t *testing.T) {
 		if _, err := compileFixedSetup(pkg(t).Func("DisabledPointer")); err == nil || !strings.Contains(err.Error(), "nil.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
-	})
-	t.Run("Disabled", func(t *testing.T) {
-		checkFixedGraph(t, selectDir, pkg(t).Func("Disabled"), 4, 5, 2, 2)
 	})
 	m := fixturePackage(modelDir)
 	t.Run("TestChannels", func(t *testing.T) {

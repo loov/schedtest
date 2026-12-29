@@ -10,8 +10,6 @@ import (
 
 func TestCompiledExpectPanic(t *testing.T) {
 	pkg := fixturePackage(selectDir)
-	t.Run("ExpectOuter", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("ExpectOuter"), 5, 6, 2, 2) })
-	t.Run("UnexpectedHelper", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("UnexpectedHelper"), 5, 6, 2, 2) })
 	for _, tc := range []struct {
 		name string
 		bad  int

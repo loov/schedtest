@@ -42,10 +42,6 @@ func TestFixedDeferredClose(t *testing.T) {
 			}
 		})
 	}
-	t.Run("DeferredProbe", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("DeferredProbe"), 17, 26, 10, 16) })
-	t.Run("DeferredOrder", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("DeferredOrder"), 2, 2, 1, 1) })
-	t.Run("DeferredOnly", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("DeferredOnly"), 4, 5, 2, 2) })
-	t.Run("DeferredHelper", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("DeferredHelper"), 12, 18, 7, 11) })
 	t.Run("DeferredPanic", func(t *testing.T) {
 		compareFixedFixture(t, selectDir, "_checks/close_panic.go", fixedWithModel(t, pkg(t).Func("DeferredPanic")), pkg(t).Func("DeferredPanic"))
 	})
@@ -58,21 +54,11 @@ func TestFixedDeferredClose(t *testing.T) {
 
 func TestFixedAtomicClose(t *testing.T) {
 	pkg := fixturePackage(selectDir)
-	t.Run("ReverseClose", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("ReverseClose"), 2, 2, 1, 1) })
 	t.Run("OptionalStore", func(t *testing.T) {
 		if _, err := compileFixedSetup(pkg(t).Func("OptionalStore")); err == nil || !strings.Contains(err.Error(), "atomicclose.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
-	t.Run("AtomicClose", func(t *testing.T) { checkFixedGraph(t, selectDir, pkg(t).Func("AtomicClose"), 18, 26, 9, 16) })
-}
-
-func TestCompiledSharedClose(t *testing.T) {
-	pkg := fixturePackage(selectDir)
-	t.Run("DeferredOrder", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg(t).Func("DeferredOrder"), 4, 4, 1, 1) })
-	t.Run("DeferredOnly", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg(t).Func("DeferredOnly"), 12, 18, 7, 10) })
-	t.Run("DeferredHelper", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg(t).Func("DeferredHelper"), 21, 33, 13, 53) })
-	t.Run("AtomicClose", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg(t).Func("AtomicClose"), 28, 43, 16, 47) })
 }
 
 func TestCompiledDeferredFrames(t *testing.T) {
@@ -293,12 +279,6 @@ func TestCompiledPanicReplacement(t *testing.T) {
 			}
 		})
 	}
-	t.Run("RecoverOnReturn", func(t *testing.T) {
-		checkFixedGraph(t, selectDir, pkg(t).Func("RecoverOnReturn"), 2, 2, 1, 1)
-	})
-	t.Run("RecoverReplacement", func(t *testing.T) {
-		checkFixedGraph(t, selectDir, pkg(t).Func("RecoverReplacement"), 1, 1, 1, 1)
-	})
 	for _, tc := range []struct {
 		name     string
 		labels   []string

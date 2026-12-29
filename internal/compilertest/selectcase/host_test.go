@@ -5,7 +5,7 @@ package selectcase
 import (
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/fixturetest"
 )
 
-func TestMain(*testing.M) { st.CompiledTestMain(nil) }
+func TestMain(*testing.M) { fixturetest.Main() }

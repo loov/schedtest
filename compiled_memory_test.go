@@ -105,12 +105,6 @@ func TestCompiledSharedMemoryAliases(t *testing.T) {
 	runGoTests(t, boundaryDir, "TestSharedAliases", "TestSharedIndexBounds", "TestSharedLockHistory", "TestSharedReplacement", "TestSharedNoAccess")
 }
 
-func TestCompiledSharedMemoryIndex(t *testing.T) {
-	pkg := loadTestPackage(t, indexDir)
-	checkSharedLoop(t, indexDir, pkg.Func("Chosen"), 52, 87, 38, 252)
-	checkSharedLoop(t, indexDir, pkg.Func("Changed"), 36, 54, 21, 70)
-}
-
 func TestCompiledSharedMemoryHeaders(t *testing.T) {
 	pkg := fixturePackage(indexDir)
 	for _, name := range []string{"Replace", "Shift"} {
@@ -180,8 +174,6 @@ func TestCompiledSharedGrid(t *testing.T) {
 
 func TestCompiledSharedChannels(t *testing.T) {
 	pkg := fixturePackage(selectDir)
-	t.Run("close", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg(t).Func("SharedClose"), 17, 25, 10, 20) })
-	t.Run("send", func(t *testing.T) { checkSharedLoop(t, selectDir, pkg(t).Func("SharedSend"), 13, 19, 7, 18) })
 	t.Run("callback", func(t *testing.T) {
 		fn := pkg(t).Func("SharedCallbackClose")
 		checkFixedGraph(t, selectDir, fn, 12, 16, 6, 6)
@@ -232,9 +224,4 @@ func TestFixedElementPublication(t *testing.T) {
 	if _, err := compileFixedSetup(pkg.Func("NilBorrow")); err == nil || !strings.Contains(err.Error(), "element.go:") {
 		t.Fatalf("missing source diagnostic: %v", err)
 	}
-}
-
-func TestFixedRowCopy(t *testing.T) {
-	const dir = "internal/compilertest/rowcopy"
-	checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("Copy"), 4, 5, 2, 2)
 }

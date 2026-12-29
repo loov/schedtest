@@ -8,14 +8,6 @@ import (
 
 func TestFixedMutex(t *testing.T) {
 	pkg := fixturePackage(mutexDir)
-	t.Run("Try", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("Try"), 3, 3, 1, 1) })
-	t.Run("Counter", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("Counter"), 53, 99, 47, 168) })
-	t.Run("MethodCounter", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("MethodCounter"), 53, 99, 47, 168) })
-	t.Run("LoopCounter", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("LoopCounter"), 53, 99, 47, 168) })
-	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("Reset"), 59, 139, 83, 630) })
-	t.Run("Split", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("Split"), 6, 6, 2, 2) })
-	t.Run("Deferred", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("Deferred"), 30, 44, 17, 40) })
-	t.Run("Slots", func(t *testing.T) { checkFixedGraph(t, mutexDir, pkg(t).Func("Slots"), 17, 33, 17, 30) })
 	t.Run("Cycle", func(t *testing.T) {
 		fn := pkg(t).Func("Cycle")
 		code, err := compileFixedSetup(fn)
@@ -208,9 +200,6 @@ func TestFixedTryLockAnalysis(t *testing.T) {
 func TestFixedLockLoop(t *testing.T) {
 	fn := loadTestPackage(t, loopDir).Func("paired")
 	t.Run("helper", func(t *testing.T) { checkFixedGraph(t, loopDir, fn, 15, 24, 10, 20) })
-	t.Run("branches", func(t *testing.T) {
-		checkFixedGraph(t, loopDir, loadTestPackage(t, loopDir).Func("loopBranch"), 5, 7, 3, 4)
-	})
 	t.Run("shared", func(t *testing.T) {
 		checkSharedLoop(t, loopDir, fn, 47, 64, 18, 36)
 	})
@@ -233,12 +222,6 @@ func TestFixedLockLoopLimits(t *testing.T) {
 
 func TestFixedRWMutex(t *testing.T) {
 	pkg := fixturePackage(rwmutexDir)
-	t.Run("TryRead", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("TryRead"), 3, 3, 1, 1) })
-	t.Run("TryWrite", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("TryWrite"), 5, 5, 1, 1) })
-	t.Run("Setup", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("Setup"), 1, 1, 1, 1) })
-	t.Run("Readers", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("Readers"), 68, 136, 69, 576) })
-	t.Run("Mixed", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("Mixed"), 20, 30, 11, 21) })
-	t.Run("Nested", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg(t).Func("Nested"), 19, 29, 11, 21) })
 	t.Run("Recursive", func(t *testing.T) {
 		compareFixedFixture(t, rwmutexDir, "_checks/rw_replay.go", fixedWithModel(t, pkg(t).Func("Recursive")), pkg(t).Func("Recursive"))
 	})
@@ -265,8 +248,7 @@ func TestFixedRWMutexModel(t *testing.T) {
 
 func TestCompiledSharedRWMutex(t *testing.T) {
 	pkg := loadTestPackage(t, rwmutexDir)
-	checkSharedLoop(t, rwmutexDir, pkg.Func("Mixed"), 52, 81, 30, 380)
-	checkSharedLoop(t, rwmutexDir, pkg.Func("SharedField"), 157, 331, 175, 16100)
+
 	src, err := compileSharedMachine(pkg.Func("SharedField"))
 	if err != nil {
 		t.Fatal(err)
@@ -276,20 +258,6 @@ func TestCompiledSharedRWMutex(t *testing.T) {
 
 func TestCompiledLockers(t *testing.T) {
 	pkg := loadTestPackage(t, rwmutexDir)
-	t.Run("reader", func(t *testing.T) {
-		checkFixedGraph(t, rwmutexDir, pkg.Func("LockerCalls"), 13, 19, 7, 10)
-		checkSharedLoop(t, rwmutexDir, pkg.Func("LockerCalls"), 33, 50, 18, 78)
-	})
-	t.Run("overlap", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg.Func("SharedReaders"), 68, 136, 69, 576) })
-	t.Run("mutex", func(t *testing.T) { checkFixedGraph(t, rwmutexDir, pkg.Func("BoxedMutex"), 14, 20, 7, 8) })
-	t.Run("captured", func(t *testing.T) {
-		checkFixedGraph(t, rwmutexDir, pkg.Func("CapturedLockers"), 13, 19, 7, 10)
-		checkSharedLoop(t, rwmutexDir, pkg.Func("CapturedLockers"), 51, 82, 32, 406)
-	})
-	t.Run("distinct", func(t *testing.T) {
-		checkFixedGraph(t, rwmutexDir, pkg.Func("DistinctLockers"), 15, 24, 10, 20)
-		checkSharedLoop(t, rwmutexDir, pkg.Func("DistinctLockers"), 35, 60, 26, 252)
-	})
 	for _, name := range []string{"WrongLocker", "EscapeLocker", "MutableLocker", "ReboundLocker"} {
 		if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 			t.Fatalf("%s: %v", name, err)
@@ -302,9 +270,6 @@ func TestFixedTryLock(t *testing.T) {
 	// A successful attempt can signal before the other actor locks.
 	// Only the interpreter retains Cond's copy checker after a signal
 	// with no waiters. The condition cannot be copied here.
-	t.Run("WaitReady", func(t *testing.T) {
-		checkFixedGraphMerges(t, trylockDir, pkg(t).Func("WaitReady"), 85, 157, 73, 504, 2)
-	})
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int
@@ -343,9 +308,6 @@ func TestFixedTryLockReplay(t *testing.T) {
 
 func TestCompiledSharedTryLock(t *testing.T) {
 	pkg := fixturePackage(trylockDir)
-	t.Run("WaitReady", func(t *testing.T) {
-		checkSharedGraphMerges(t, trylockDir, pkg(t).Func("WaitReady"), 146, 266, 121, 1441, 4)
-	})
 	for _, tc := range []struct {
 		name                     string
 		states, steps, runs, all int

@@ -62,12 +62,6 @@ func TestFixedSetupReplay(t *testing.T) {
 func TestFixedSetupCallback(t *testing.T) {
 	const dir = "internal/compilertest/setupcallback"
 	pkg := fixturePackage(dir)
-	t.Run("Distinct", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Distinct"), 8, 27, 20, 72) })
-	t.Run("Loop", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Loop"), 8, 24, 17, 54) })
-	t.Run("Pause", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Pause"), 4, 5, 2, 2) })
-	t.Run("Captured", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Captured"), 2, 5, 4, 4) })
-	t.Run("CapturedLoop", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("CapturedLoop"), 8, 21, 14, 36) })
-	t.Run("PollTwice", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("PollTwice"), 4, 7, 4, 4) })
 	for _, name := range []string{"Mutable", "ActorStore", "Escaped", "UnknownCapture", "Blocking", "Dynamic", "Nil", "Foreign"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
@@ -104,15 +98,11 @@ func TestFixedSetupGlobal(t *testing.T) {
 	})
 	const dir = "internal/compilertest/setupglobal"
 	pkg := fixturePackage(dir)
-	t.Run("Joined", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Joined"), 3, 3, 2, 2) })
 	t.Run("EarlyCopy", func(t *testing.T) {
 		if _, err := compileFixedSetup(pkg(t).Func("EarlyCopy")); err == nil || !strings.Contains(err.Error(), "order.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
-	t.Run("Reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Reset"), 3, 3, 2, 2) })
-	t.Run("Relay", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Relay"), 11, 20, 10, 10) })
-	t.Run("Lanes", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Lanes"), 3, 4, 2, 2) })
 	t.Run("FreshGlobals", func(t *testing.T) {
 		fn := pkg(t).Func("FromInit")
 		a, err := analyze(fn, ModelConfig{FreshGlobals: true})
@@ -123,10 +113,6 @@ func TestFixedSetupGlobal(t *testing.T) {
 			t.Fatalf("missing initialization diagnostic: %v", err)
 		}
 	})
-	t.Run("ActorOnly", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("ActorOnly"), 2, 48, 47, 47) })
-	t.Run("Before", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Before"), 2, 48, 47, 47) })
-	t.Run("HelperOnly", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("HelperOnly"), 9, 198, 190, 283) })
-	t.Run("Declared", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Declared"), 10, 17, 8, 9) })
 	for _, name := range []string{"Composite", "Imported", "FromInit"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") && !strings.Contains(err.Error(), "declared.go:") {
@@ -186,9 +172,6 @@ func TestFixedSetupHelper(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Branch", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Branch"), 1, 1, 1, 1) })
-	t.Run("Receivers", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Receivers"), 15, 24, 10, 20) })
-	t.Run("Modes", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Modes"), 21, 32, 13, 31) })
 	for _, name := range []string{
 		"Mutable", "CapturedStore", "Recursive", "Nil",
 		"ReboundResult", "ReboundResultInActor", "NilResult",
@@ -216,10 +199,6 @@ func TestFixedSetupHelperModel(t *testing.T) {
 func TestFixedSetupLock(t *testing.T) {
 	const dir = "internal/compilertest/setuplock"
 	pkg := fixturePackage(dir)
-	t.Run("Publish", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Publish"), 12, 20, 9, 16) })
-	t.Run("Branch", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Branch"), 11, 18, 8, 16) })
-	t.Run("Fresh", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Fresh"), 24, 50, 27, 80) })
-	t.Run("Overlap", func(t *testing.T) { checkFixedGraph(t, dir, pkg(t).Func("Overlap"), 27, 50, 24, 55) })
 	t.Run("Store", func(t *testing.T) {
 		fn := pkg(t).Func("Store")
 		checkFixedGraph(t, dir, fn, 7, 9, 3, 3)

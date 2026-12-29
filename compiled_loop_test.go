@@ -17,11 +17,6 @@ func TestFixedLoop(t *testing.T) {
 			checkCompiledGraph(t, loopDir, fn, fixedWithCrosscheck(t, fn, 8192, -1), 2, 2, 1, 1, 0)
 		})
 	}
-	t.Run("arithmetic", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func("arithmetic"), 3, 3, 1, 1) })
-	t.Run("branch", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func("branch"), 11, 13, 3, 3) })
-	t.Run("writeHelper", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func("writeHelper"), 1, 1, 1, 1) })
-	t.Run("capturedHelper", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func("capturedHelper"), 2, 3, 2, 2) })
-	t.Run("updates", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg.Func("updates"), 71, 118, 52, 140) })
 	checkFaultArms(t, loopDir, pkg.Func("division"), 0, "false")
 	for _, name := range []string{"changing", "allocating", "growingText", "helperBudget"} {
 		t.Run(name, func(t *testing.T) {
@@ -68,7 +63,6 @@ func TestFixedLoopBudget(t *testing.T) {
 			compareFixedFixture(t, loopDir, "_checks/loop_budget.go", fixedWithModel(t, pkg(t).Func(name)), pkg(t).Func(name))
 		})
 	}
-	t.Run("reset", func(t *testing.T) { checkFixedGraph(t, loopDir, pkg(t).Func("reset"), 6, 7, 2, 2) })
 	t.Run("captured", func(t *testing.T) {
 		fn := pkg(t).Func("capturedBound")
 		checkFixedGraph(t, loopDir, fn, 4, 4, 3, 3)

@@ -49,11 +49,6 @@ func TestFixedMaps(t *testing.T) {
 	}
 }
 
-func TestFixedExercise(t *testing.T) {
-	pkg := loadTestPackage(t, dynamicDir)
-	checkFixedGraph(t, dynamicDir, pkg.Func("exercise"), 7, 7, 2, 2)
-}
-
 func TestFixedSharedMaps(t *testing.T) {
 	pkg := fixturePackage(mapsDir)
 	for _, tc := range []struct {

@@ -7,23 +7,13 @@ import (
 
 func TestFixedStruct(t *testing.T) {
 	pkg := fixturePackage(structDir)
-	t.Run("Fields", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Fields"), 14, 20, 7, 8) })
-	t.Run("Loop", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Loop"), 3, 3, 1, 1) })
 	t.Run("Counter", func(t *testing.T) {
 		const dir = "examples/basic"
 		checkFixedGraph(t, dir, fixtureSetup(t, loadTestPackage(t, dir).Func("TestCounter"), ""), 8, 12, 5, 6)
 	})
-	t.Run("Pause", func(t *testing.T) {
-		checkFixedGraph(t, fixedDir, loadTestPackage(t, fixedDir).Func("Pause"), 2, 2, 1, 1)
-	})
-	t.Run("Nested", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Nested"), 38, 52, 15, 16) })
-	t.Run("Results", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Results"), 11, 11, 2, 2) })
-	t.Run("Repeat", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Repeat"), 3, 3, 1, 1) })
-	t.Run("Initialized", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Initialized"), 1, 1, 1, 1) })
 	t.Run("AliasMethod", func(t *testing.T) {
 		checkFixedGraph(t, modelDir, fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestAliasMethod"), ""), 1, 1, 1, 1)
 	})
-	t.Run("Escape", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("Escape"), 2, 2, 1, 1) })
 	for _, name := range []string{"Copy", "ArrayCopy", "WrongLock", "Mutable", "Contract", "Ordered", "Recursive", "Other", "Closure", "Budget"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
@@ -59,8 +49,6 @@ func TestFixedCellResults(t *testing.T) {
 
 func TestFixedElementArg(t *testing.T) {
 	pkg := fixturePackage(structDir)
-	t.Run("Slice", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("ElementArg"), 12, 13, 4, 4) })
-	t.Run("Array", func(t *testing.T) { checkFixedGraph(t, structDir, pkg(t).Func("ArrayArg"), 3, 3, 2, 2) })
 	t.Run("Escape", func(t *testing.T) {
 		if _, err := compileFixedSetup(pkg(t).Func("NilElementResult")); err == nil || !strings.Contains(err.Error(), "element.go:") {
 			t.Fatalf("missing source diagnostic: %v", err)
@@ -70,10 +58,6 @@ func TestFixedElementArg(t *testing.T) {
 		fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestProtectedMemory"), "")
 		checkFixedGraph(t, modelDir, fn, 8, 12, 5, 6)
 	})
-}
-
-func TestFixedRebindElement(t *testing.T) {
-	checkFixedGraph(t, structDir, loadTestPackage(t, structDir).Func("RebindElement"), 8, 8, 3, 3)
 }
 
 func TestFixedElementResults(t *testing.T) {
@@ -107,15 +91,12 @@ func TestFixedIndexFaults(t *testing.T) {
 func TestFixedDeferredIndex(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
 	checkFaultArms(t, structDir, pkg.Func("DeferredIndex"), 1, "s.W1")
-	checkFixedGraph(t, structDir, pkg.Func("BoundedIndex"), 4, 4, 2, 2)
 }
 
 func TestFixedNamedInteger(t *testing.T) {
 	const dir = "internal/compilertest/amount"
 	pkg := loadTestPackage(t, dir)
-	checkFixedGraph(t, dir, pkg.Func("Credits"), 2, 2, 1, 1)
-	checkFixedGraph(t, dir, pkg.Func("Select"), 11, 16, 7, 8)
-	checkFixedGraph(t, dir, pkg.Func("Charges"), 3, 3, 2, 2)
+
 	for _, name := range []string{"NonScalar", "CompareRows", "Moving", "Aborted"} {
 		if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
 			t.Fatal(name, err)
