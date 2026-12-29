@@ -22,7 +22,7 @@ func (p *expansion) countdown(fn *ssa.Function, call *ssa.Call, g *invocation) (
 	var calls []*ssa.Call
 	for _, block := range g.blocks {
 		for _, ins := range block.Instrs {
-			if c, ok := ins.(*ssa.Call); ok && c.Call.Value == fn {
+			if c, ok := ins.(*ssa.Call); ok && p.e.directTarget(c) == fn {
 				calls = append(calls, c)
 			}
 		}

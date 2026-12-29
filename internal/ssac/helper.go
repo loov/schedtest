@@ -82,8 +82,19 @@ func (e *emitter) expand(b *body) {
 }
 
 func (p *expansion) emit(ins ssa.Instruction) {
-	if call, ok := ins.(*ssa.Call); ok && p.control(call, nil) {
-		return
+	if call, ok := ins.(*ssa.Call); ok {
+		// Keep the original result, operand order and use lists. Even a
+		// leaf must expand here because later passes see the original call.
+		if impl := p.e.replacement(call); impl != nil {
+			if !p.helper(call, impl) && !p.e.leaf(impl) {
+				fail(p.fn, call, "unsupported replacement helper")
+			}
+			p.inline(call, impl)
+			return
+		}
+		if p.control(call, nil) {
+			return
+		}
 	}
 	if p.sentinel(ins, nil) || p.localRecord(ins) {
 		return
@@ -777,7 +788,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			c := *x
 			copyIns = &c
 		case *ssa.Call:
-			if p.control(x, subst) {
+			if p.e.replacement(x) == nil && p.control(x, subst) {
 				return
 			}
 			if builtin(x) == "len" {
@@ -786,7 +797,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 				}
 			}
 			c := *x
-			if x.Call.Value == fn {
+			if p.e.directTarget(x) == fn {
 				p.recursive[&c] = recursiveEdge{x, remaining - 1}
 			}
 			if a := assertions[x]; a != nil {

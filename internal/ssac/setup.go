@@ -279,13 +279,15 @@ func (s *setup) specialize(at ssa.Instruction) {
 		c.Bindings = slices.Clone(x.Bindings)
 		ins = &c
 	case *ssa.Call:
-		if newCond(x) {
+		c := *x
+		if impl := s.replacement(x); impl != nil {
+			c.Call.Value = impl
+		} else if newCond(x) {
 			store, ok := onlyUser(x).(*ssa.Store)
 			if !ok || store.Val != x {
 				fail(s.root, x, "need one setup cell for sync.NewCond")
 			}
 		}
-		c := *x
 		c.Call.Args = slices.Clone(x.Call.Args)
 		ins = &c
 	case *ssa.IndexAddr:

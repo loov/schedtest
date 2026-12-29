@@ -10,8 +10,8 @@ import (
 // Constructors can return a known pointer into the setup layout. Only
 // a direct local call can bind an immutable capture to its result.
 func (s *setup) constructor(call *ssa.Call) bool {
-	fn, ok := call.Call.Value.(*ssa.Function)
-	if !ok || fn.Signature.Recv() != nil || fn.Parent() != nil || fn.Signature.Results().Len() != 1 {
+	fn := s.directTarget(call)
+	if fn == nil || fn.Signature.Recv() != nil || fn.Parent() != nil || fn.Signature.Results().Len() != 1 {
 		return false
 	}
 	if origin := fn.Origin(); origin != nil {
@@ -59,10 +59,10 @@ func (s *setup) binding(at ssa.Instruction, v ssa.Value) ssa.Value {
 // Check the original call target, even if specialization has resolved
 // a function value. Only a direct call can enter a setup helper.
 func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
-	fn, ok := at.Call.Value.(*ssa.Function)
+	fn := s.directTarget(at)
 	scenario := len(args) > 0 && args[0] == s.root.Params[0]
 	constructor := s.constructor(at)
-	if !ok || !scenario && !constructor || fn.Signature.Recv() != nil {
+	if fn == nil || !scenario && !constructor || fn.Signature.Recv() != nil {
 		return false
 	}
 	decl := fn

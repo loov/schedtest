@@ -31,8 +31,8 @@ func (e *emitter) compareErrors(ins ssa.Instruction) (bool, bool) {
 		}
 		a, b, negate = x.X, x.Y, x.Op == token.NEQ
 	case *ssa.Call:
-		fn, ok := x.Call.Value.(*ssa.Function)
-		if !ok || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "errors" || fn.Object() == nil || fn.Pkg.Pkg.Scope().Lookup("Is") != fn.Object() || e.controlled(x) {
+		fn := e.directTarget(x)
+		if fn == nil || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "errors" || fn.Object() == nil || fn.Pkg.Pkg.Scope().Lookup("Is") != fn.Object() || e.controlled(x) {
 			return false, false
 		}
 		a, b = x.Call.Args[0], x.Call.Args[1]

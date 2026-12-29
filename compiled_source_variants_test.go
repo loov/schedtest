@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/loov/schedtest/internal/gosource"
@@ -17,7 +18,7 @@ func TestCompiledSourceVariants(t *testing.T) {
 
 	t.Run("model", func(t *testing.T) {
 		setTestOverlay(t, map[string]string{})
-		runGoTests(t, dir, "TestVariants", "TestMutation", "TestVariantHandles", "TestVariantHandleHelper", "TestUnusedVariantCallback", "TestReplacements", "TestOrdinary", "TestMoved", "TestEditedLiteral", "TestMethods", "TestControls", "TestWords", "TestSentinels")
+		runGoTests(t, dir, "TestVariants", "TestMutation", "TestVariantHandles", "TestVariantHandleHelper", "TestUnusedVariantCallback", "TestReplacements", "TestReadOnlyReplacements", "TestOrdinary", "TestMoved", "TestEditedLiteral", "TestMethods", "TestControls", "TestWords", "TestSentinels")
 	})
 	t.Run("layout", func(t *testing.T) {
 		setTestOverlay(t, map[string]string{})
@@ -75,8 +76,8 @@ func TestUnusedSentinelVariant(t *testing.T) {
 	}
 }
 
-// A replacement temporarily rewrites calls. A later configuration and
-// the ordinary machine must still see the host's original targets.
+// A later configuration and the ordinary machine must still see the
+// host's original targets after specializing a source variant.
 func TestVariantPackageReuse(t *testing.T) {
 	const dir = "internal/ssac/testdata/variants"
 	pkg := loadTestPackage(t, dir)
@@ -104,6 +105,69 @@ func TestVariantPackageReuse(t *testing.T) {
 		}
 		if !bytes.Equal(before, after) {
 			t.Fatalf("replacement %s changed host", replacement)
+		}
+	}
+}
+
+// Two emitters can use different replacements in the same SSA graph.
+// Compare them against their serial output. The race detector also sees
+// temporary changes that an emitter restores before returning.
+func TestVariantConcurrentEmission(t *testing.T) {
+	pkg := loadTestPackage(t, "internal/ssac/testdata/variants")
+	fn := pkg.Func("setup")
+	var emitters []func()
+	for _, name := range []string{"three", "four"} {
+		source, err := sourceConfig(ModelConfig{Replace: map[string]string{"variants.count": name}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := loadVariant(pkg, gosource.Package{}, nil, source, nil)
+		a, err := analyze(fn, v.config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := v.emitFixed(fn, &a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		emitters = append(emitters, func() {
+			for range 4 {
+				got, err := v.emitFixed(fn, &a)
+				if err != nil || !bytes.Equal(got, want) {
+					t.Errorf("replacement %s changed during emission: %v", name, err)
+					return
+				}
+			}
+		})
+	}
+	var wg sync.WaitGroup
+	for _, emit := range emitters {
+		wg.Go(emit)
+	}
+	wg.Wait()
+}
+
+// A managed fallback could hide a lost specialization in the integration test.
+func TestFixedVariantReplacements(t *testing.T) {
+	pkg := loadTestPackage(t, "internal/ssac/testdata/variants")
+	redirect := map[string]string{"variants.bind": "register", "variants.count": "three", "variants.number.size": "actual"}
+	for _, tc := range []struct {
+		name    string
+		shared  bool
+		replace map[string]string
+	}{
+		{"redirected", false, redirect},
+		{"redirected", true, redirect},
+		{"methods", false, map[string]string{"variants.reader.Read": "shifted", "variants.shifted": "shiftedAgain"}},
+		{"rescued", false, map[string]string{"variants.unsupported": "three"}},
+	} {
+		cfg := ModelConfig{SharedMemory: tc.shared, Replace: tc.replace}
+		v := loadVariant(pkg, gosource.Package{}, nil, sourceVariant{config: cfg}, nil)
+		fn := pkg.Func(tc.name)
+		r := setupRequest{host: fn, variant: v, specialize: true}
+		layout, err := r.layout(frameShapes{})
+		if err != nil || len(layout.fixed) == 0 {
+			t.Errorf("%s shared=%t: got %d bytes of fixed code, %v", tc.name, tc.shared, len(layout.fixed), err)
 		}
 	}
 }

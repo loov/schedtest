@@ -120,6 +120,10 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 					continue
 				}
 				if c, ok := ins.(*ssa.Call); ok {
+					if impl := e.replacement(c); impl != nil {
+						e.memoryBody(b, impl, seen)
+						continue
+					}
 					if f, ok := b.bound[c.Call.Value].(*ssa.Function); ok && condThunk(f) {
 						continue
 					}

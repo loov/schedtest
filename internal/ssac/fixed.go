@@ -22,7 +22,7 @@ type emitter struct {
 	loweredControls map[*ssa.Call]bool
 	metered         bool
 	sharedMemory    bool
-	methods         map[*ssa.Function]*ssa.Function
+	replacements    map[*ssa.Function]*ssa.Function
 	strings.Builder
 	root           *ssa.Function
 	frame          *ssa.Function
@@ -209,7 +209,7 @@ type Bindings struct {
 	Controls     []CallControl
 	Intrinsic    func(*ssa.Function) bool        // the Go body omits modeled behavior
 	AllowStruct  func(*types.Named) bool         // no implicit contract checks
-	Replacements map[*ssa.Function]*ssa.Function // concrete method to local implementation
+	Replacements map[*ssa.Function]*ssa.Function // original declaration to implementation
 }
 
 // Fixed accepts bounded actor groups with scalar values,
@@ -234,7 +234,7 @@ func Fixed(root, invariant, frame *ssa.Function, sharedMemory bool, globals []Gl
 		root: root, frame: frame, sharedMemory: sharedMemory, locks: locks,
 		operands: operands, source: source, panicType: panicType,
 		intrinsic: bindings.Intrinsic, allowStruct: bindings.AllowStruct,
-		methods: bindings.Replacements, sameError: bindings.SameError,
+		replacements: bindings.Replacements, sameError: bindings.SameError,
 		records: records{}, fields: make(map[ssa.Value]int),
 	}
 	if len(bindings.Controls) > 0 {

@@ -129,7 +129,7 @@ func (b *branch) instruction(at ssa.Instruction) {
 	case *ssa.BinOp, *ssa.Convert, *ssa.Field, *ssa.FieldAddr, *ssa.Index, *ssa.IndexAddr:
 		b.specialize(at)
 	case *ssa.Call:
-		if fn, ok := x.Call.Value.(*ssa.Function); !ok || !b.leaf(fn) {
+		if !b.leaf(b.directTarget(x)) {
 			fail(b.root, x, "unsupported call in case-dependent setup branch")
 		}
 		b.specialize(x)

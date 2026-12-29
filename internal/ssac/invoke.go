@@ -7,6 +7,28 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// Analysis also records library models implemented by managed frames.
+// Only a declaration in the scenario package can be the implementation
+// of a user replacement. Follow one edge, even if the implementation
+// is itself replaced at some other call site.
+func (e *emitter) replacement(call *ssa.Call) *ssa.Function {
+	target, _ := call.Call.Value.(*ssa.Function)
+	if impl := e.replacements[target]; impl != nil && impl != target && impl.Pkg == e.root.Pkg {
+		return impl
+	}
+	return nil
+}
+
+// Use this only on original call operands. A setup copy or an expanded
+// interface invocation already carries the selected implementation.
+func (e *emitter) directTarget(call *ssa.Call) *ssa.Function {
+	if impl := e.replacement(call); impl != nil {
+		return impl
+	}
+	fn, _ := call.Call.Value.(*ssa.Function)
+	return fn
+}
+
 // Each conversion takes a separate copy, even when two arms use
 // the same record type or call the same method.
 type valueReceiver struct {
@@ -31,6 +53,9 @@ func (p *expansion) receiverCall(v ssa.Value) *ssa.Call {
 			return call
 		}
 		fn := call.Call.StaticCallee()
+		if impl := p.e.replacement(call); impl != nil {
+			fn = impl
+		}
 		if fn == nil || len(fn.Params) != len(call.Call.Args) {
 			return nil
 		}
@@ -75,7 +100,7 @@ func (p *expansion) receiverBox(box, original *ssa.MakeInterface) bool {
 	fn := p.fn.Prog.MethodValue(sel)
 	// Resolve exactly once at the original call site. A direct call
 	// to the replacement itself may have a different implementation.
-	if impl := p.e.methods[fn]; impl != nil {
+	if impl := p.e.replacements[fn]; impl != nil {
 		fn = impl
 	}
 	if fn == nil || len(fn.Blocks) == 0 || len(fn.Params) == 0 || !types.Identical(fn.Params[0].Type(), box.X.Type()) {

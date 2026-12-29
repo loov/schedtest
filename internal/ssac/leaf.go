@@ -64,7 +64,7 @@ func (e *emitter) leaf(fn *ssa.Function) bool {
 func (e *emitter) planLeaves(b *body) {
 	for _, ins := range b.code {
 		call, ok := ins.(*ssa.Call)
-		if !ok {
+		if !ok || b.results[call] != nil {
 			continue
 		}
 		fn, ok := call.Call.Value.(*ssa.Function)

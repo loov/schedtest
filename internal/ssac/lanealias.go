@@ -18,8 +18,8 @@ type laneBindings struct {
 // its address. In particular it cannot write the slot, change the
 // index or suspend before returning.
 func (s *setup) laneAddress(call *ssa.Call, index map[ssa.Value]bool, column map[ssa.Value]int) (*ssa.IndexAddr, int) {
-	fn, ok := call.Call.Value.(*ssa.Function)
-	if !ok || len(fn.Blocks) != 1 || len(fn.Params) != 2 || len(call.Call.Args) != 2 || len(fn.FreeVars) != 0 {
+	fn := s.directTarget(call)
+	if fn == nil || len(fn.Blocks) != 1 || len(fn.Params) != 2 || len(call.Call.Args) != 2 || len(fn.FreeVars) != 0 {
 		return nil, 0
 	}
 	decl := fn

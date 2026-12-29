@@ -56,9 +56,8 @@ type variantBuild struct {
 }
 
 func loadVariant(host *ssa.Package, meta gosource.Package, paths []string, source sourceVariant, inputs overlayInputs) *variantBuild {
-	// Directives and replacements change the analysis, not the Go files.
-	// Emission is sequential and machine restores each rewritten call
-	// before the next setup. Only an overlay needs a new package.
+	// Only an overlay changes the Go files. Directives and replacements
+	// use the same immutable SSA program as the unedited setup.
 	v := &variantBuild{sourceVariant: source, pkg: host}
 	if len(source.config.Overlay) > 0 {
 		v.inputs = maps.Clone(inputs)
@@ -301,20 +300,8 @@ func (v *variantBuild) reusesDefault(a *analysis) bool {
 
 func (v *variantBuild) emitFixed(fn *ssa.Function, a *analysis) ([]byte, error) {
 	if len(v.config.Replace) > 0 {
-		calls, err := variantCalls(fn, a, v.config.Replace)
-		if err != nil {
+		if err := checkVariantCalls(fn, a, v.config.Replace); err != nil {
 			return nil, err
-		}
-		// The next setup is analyzed independently. Restore even when
-		// emission rejects an operation or panics. All rewritten operands
-		// are package functions, which have no local SSA use lists.
-		defer func() {
-			for call, target := range calls {
-				call.Call.Value = target
-			}
-		}()
-		for call, target := range calls {
-			call.Call.Value = a.replacements[target]
 		}
 	}
 	// Replay sites embed source text at emission time. Share the
@@ -324,10 +311,9 @@ func (v *variantBuild) emitFixed(fn *ssa.Function, a *analysis) ([]byte, error) 
 }
 
 // Analysis has already checked each replacement's identity and signature.
-// Rewrite direct calls here. The emitter applies interface replacements
-// when it resolves a concrete receiver. A function value or a deferred
-// call needs its own lowering before it can share this path.
-func variantCalls(root *ssa.Function, a *analysis, replace map[string]string) (map[*ssa.Call]*ssa.Function, error) {
+// The fixed emitter resolves direct calls and concrete interface methods
+// at their original call sites. Reject other uses before specialization.
+func checkVariantCalls(root *ssa.Function, a *analysis, replace map[string]string) error {
 	targets := map[*ssa.Function]bool{}
 	for target, impl := range a.replacements {
 		if target.Pkg == nil {
@@ -339,7 +325,7 @@ func variantCalls(root *ssa.Function, a *analysis, replace map[string]string) (m
 		}
 		obj, recv := target.Object(), target.Signature.Recv()
 		if impl != root.Pkg.Func(replace[key]) || obj == nil || target.Synthetic != "" || recv == nil && obj.Parent() != target.Pkg.Pkg.Scope() {
-			return nil, fmt.Errorf("%s: replacement needs a declared function or method", root.Prog.Fset.Position(root.Pos()))
+			return fmt.Errorf("%s: replacement needs a declared function or method", root.Prog.Fset.Position(root.Pos()))
 		}
 		targets[target] = false
 		if recv != nil {
@@ -351,7 +337,6 @@ func variantCalls(root *ssa.Function, a *analysis, replace map[string]string) (m
 			}
 		}
 	}
-	calls := map[*ssa.Call]*ssa.Function{}
 	for _, fn := range a.functions {
 		for _, block := range fn.Blocks {
 			for _, ins := range block.Instrs {
@@ -371,21 +356,20 @@ func variantCalls(root *ssa.Function, a *analysis, replace map[string]string) (m
 					}
 					call, direct := ins.(*ssa.Call)
 					if !direct || arg != &call.Call.Value || call.Call.Value != target {
-						return nil, fmt.Errorf("%s: replacement needs a direct call", position(ins))
+						return fmt.Errorf("%s: replacement needs a direct call", position(ins))
 					}
 					targets[target] = true
-					calls[call] = target
 				}
 			}
 		}
 	}
 	if len(targets) != len(replace) {
-		return nil, fmt.Errorf("%s: unresolved replacement", root.Prog.Fset.Position(root.Pos()))
+		return fmt.Errorf("%s: unresolved replacement", root.Prog.Fset.Position(root.Pos()))
 	}
 	for _, used := range targets {
 		if !used {
-			return nil, fmt.Errorf("%s: replacement needs a direct call", root.Prog.Fset.Position(root.Pos()))
+			return fmt.Errorf("%s: replacement needs a direct call", root.Prog.Fset.Position(root.Pos()))
 		}
 	}
-	return calls, nil
+	return nil
 }

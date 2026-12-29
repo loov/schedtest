@@ -37,8 +37,8 @@ func (p *expansion) unusedReceiver(a *ssa.Alloc) bool {
 	if !ok || len(call.Call.Args) == 0 || call.Call.Args[0] != a {
 		return false
 	}
-	fn, ok := call.Call.Value.(*ssa.Function)
-	if !ok || fn.Signature.Recv() == nil || len(fn.Blocks) == 0 || p.flatRecord(a.Type().(*types.Pointer).Elem()) == nil {
+	fn := p.e.directTarget(call)
+	if fn == nil || fn.Signature.Recv() == nil || len(fn.Blocks) == 0 || p.flatRecord(a.Type().(*types.Pointer).Elem()) == nil {
 		return false
 	}
 	for _, use := range *fn.Params[0].Referrers() {
