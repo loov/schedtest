@@ -152,12 +152,12 @@ the benchmarks.
 
 ```sh
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
-go test -count=1 -run '^Test(Fixed.*SSA|StudyChannelSchedules)$' .
+go test -count=1 -run '^Test(Fixed.*|CompiledChannelSchedules)$' .
 go test -count=1 ./internal/ssac ./internal/ssac/testdata/slices
 out=$(mktemp -d)
 export SCHEDTEST_STUDY_BENCH="$out"
 study() {
-  taskset -c 0-7 go test -count=1 -timeout 15m -v -run '^TestStudyBenchmarks$' .
+  taskset -c 0-7 go test -count=1 -timeout 15m -v -run '^TestCompiledBenchmarks$' .
 }
 SCHEDTEST_STUDY_SLICES=groups study
 SCHEDTEST_STUDY_FIXED=1 study

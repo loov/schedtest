@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedCaseChannelSSA(t *testing.T) {
+func TestFixedCaseChannel(t *testing.T) {
 	const dir = "internal/ssac/testdata/caseinput"
 	t.Run("Boundary", func(t *testing.T) {
 		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(ChannelSize|ModelPipeShared)$", ".")
@@ -22,7 +22,7 @@ func TestFixedCaseChannelSSA(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nvar setupSSA = %s\nvar expectedSSA = expected%s\nvar casesSSA = pipes\n", name, name)
-			runFixedStudy(t, dir, dir+"/check.txt", code, true)
+			runFixedFixture(t, dir, dir+"/check.txt", code, true)
 		})
 	}
 	t.Run("QueueHistory", func(t *testing.T) {
@@ -30,7 +30,7 @@ func TestFixedCaseChannelSSA(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		compareFixedStudy(t, dir, "queuehistory", code)
+		compareFixedFixture(t, dir, "queuehistory", code)
 	})
 	t.Run("History", func(t *testing.T) {
 		const model = "internal/modeltest"
@@ -39,6 +39,6 @@ func TestFixedCaseChannelSSA(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkFixedStudy(t, model, "casechannel", code)
+		checkFixedFixture(t, model, "casechannel", code)
 	})
 }

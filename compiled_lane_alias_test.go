@@ -10,7 +10,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func TestFixedLaneAliasSSA(t *testing.T) {
+func TestFixedLaneAlias(t *testing.T) {
 	pkg := loadTestPackage(t, laneDir)
 	t.Run("SharedMemory", func(t *testing.T) {
 		runTestCommand(t, laneDir, "go", "test", "-count=1", "-run", "^TestSharedAliases$", ".")
@@ -44,5 +44,5 @@ func checkFixedLanePartitions(t *testing.T, dir string, fn *ssa.Function, states
 	path := filepath.Join(t.TempDir(), "lanes.go")
 	writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
 	code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", states, steps, reduced, edges)
-	runFixedStudy(t, dir, path, code, true)
+	runFixedFixture(t, dir, path, code, true)
 }

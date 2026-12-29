@@ -206,13 +206,13 @@ verification jobs ran on separate cores.
 
 ```sh
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
-tests='^TestFixed(Loop|Inline|Initial|Delivery|Panic)SSA$'
+tests='^TestFixed(Loop|Inline|Initial|Delivery|Panic)$'
 go test -count=1 -run "$tests" .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .
 out=$(mktemp -d)
 SCHEDTEST_STUDY_BENCH="$out" SCHEDTEST_STUDY_LOOPS=1 \
-  taskset -c 0-7 go test -timeout 15m -count=1 -v -run '^TestStudyBenchmarks$' .
+  taskset -c 0-7 go test -timeout 15m -count=1 -v -run '^TestCompiledBenchmarks$' .
 benchstat "$out"/bench-*/{region,fixed}.txt
 ```
 

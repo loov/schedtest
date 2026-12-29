@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// TestStudyTransitionAllocs measures the generated machine alone.
+// TestCompiledTransitionAllocs measures the generated machine alone.
 // Search allocates its own work queues, path and visited table.
-func TestStudyTransitionAllocs(t *testing.T) {
+func TestCompiledTransitionAllocs(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_ALLOCS") == "" {
 		t.Skip("set SCHEDTEST_STUDY_ALLOCS to measure compiled transitions")
 	}
@@ -20,7 +20,7 @@ func TestStudyTransitionAllocs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkStudyAllocs(t, dir, code, len(fn.Params), steps)
+			checkTransitionAllocs(t, dir, code, len(fn.Params), steps)
 		})
 	}
 	check("examples/race", "PageHits", 2804)
@@ -58,7 +58,7 @@ func TestStudyTransitionAllocs(t *testing.T) {
 
 // Measure the same graph with both layouts. The extra return block
 // and saved registers may increase key size, even without allocation.
-func TestStudyFrameAllocs(t *testing.T) {
+func TestCompiledFrameAllocs(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_ALLOCS") == "" {
 		t.Skip("set SCHEDTEST_STUDY_ALLOCS to compare caller frames")
 	}
@@ -115,17 +115,17 @@ func TestStudyFrameAllocs(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				checkStudyAllocs(t, "internal/ssac/testdata/structcase", src, len(fn.Params), tc.steps)
+				checkTransitionAllocs(t, "internal/ssac/testdata/structcase", src, len(fn.Params), tc.steps)
 			})
 			t.Run("explicit", func(t *testing.T) {
 				src := frameCode(t, fn, pkg.Func(tc.helper))
-				checkStudyAllocs(t, "internal/ssac/testdata/structcase", src, len(fn.Params), tc.steps)
+				checkTransitionAllocs(t, "internal/ssac/testdata/structcase", src, len(fn.Params), tc.steps)
 			})
 		})
 	}
 }
 
-func checkStudyAllocs(t *testing.T, dir string, code []byte, params, steps int) {
+func checkTransitionAllocs(t *testing.T, dir string, code []byte, params, steps int) {
 	t.Helper()
 	pkg := filepath.Base(dir)
 	body, err := os.ReadFile("internal/ssac/testdata/fixed/transitions.txt")

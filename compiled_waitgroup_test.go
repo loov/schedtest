@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestFixedWaitGroupSSA(t *testing.T) {
+func TestFixedWaitGroup(t *testing.T) {
 	const dir = "internal/ssac/testdata/waitgroup"
 	pkg := loadTestPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
@@ -21,9 +21,9 @@ func TestFixedWaitGroupSSA(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(tc.name), tc.states, tc.steps, tc.runs, tc.all) })
 	}
-	t.Run("Blocked", func(t *testing.T) { compareFixedStudy(t, dir, "waitgroup", fixedWithModel(t, pkg.Func("Blocked"))) })
+	t.Run("Blocked", func(t *testing.T) { compareFixedFixture(t, dir, "waitgroup", fixedWithModel(t, pkg.Func("Blocked"))) })
 	t.Run("BlockedGroups", func(t *testing.T) {
-		compareFixedStudy(t, dir, "waitgroups", fixedWithModel(t, pkg.Func("BlockedGroups")))
+		compareFixedFixture(t, dir, "waitgroups", fixedWithModel(t, pkg.Func("BlockedGroups")))
 	})
 	for _, name := range []string{"LoopDefer", "NoProgress", "Spin", "Extra", "Duplicate", "Underflow", "Overflow", "Add", "Indirect", "Repeated", "DeferredWait"} {
 		t.Run(name, func(t *testing.T) {
@@ -34,7 +34,7 @@ func TestFixedWaitGroupSSA(t *testing.T) {
 	}
 }
 
-func TestFixedWaitGroupModelSSA(t *testing.T) {
+func TestFixedWaitGroupModel(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	t.Run("Dependencies", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("TestDependencies").AnonFuncs[4], 4, 5, 2, 2) })
@@ -53,7 +53,7 @@ func TestFixedWaitGroupModelSSA(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, pkg.Func(tc.test).AnonFuncs[tc.index])
 			code = fmt.Appendf(code, "\nconst remainingSSA = %d\n", tc.remaining)
-			compareFixedStudy(t, dir, "waitcounts", code, pkg.Func(tc.test).AnonFuncs[tc.index])
+			compareFixedFixture(t, dir, "waitcounts", code, pkg.Func(tc.test).AnonFuncs[tc.index])
 		})
 	}
 }

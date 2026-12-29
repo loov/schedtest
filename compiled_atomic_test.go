@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestFixedAtomicSSA(t *testing.T) {
+func TestFixedAtomic(t *testing.T) {
 	const dir = atomicDir
 	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
 	pkg := loadTestPackage(t, dir)
@@ -34,7 +34,7 @@ func TestFixedAtomicSSA(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		compareFixedStudy(t, dir, "atomicpanic", code)
+		compareFixedFixture(t, dir, "atomicpanic", code)
 	})
 	for _, name := range []string{"LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown"} {
 		t.Run(name, func(t *testing.T) {
@@ -45,7 +45,7 @@ func TestFixedAtomicSSA(t *testing.T) {
 	}
 }
 
-func TestFixedAtomicModelSSA(t *testing.T) {
+func TestFixedAtomicModel(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	t.Run("TestAtomic", func(t *testing.T) {
@@ -60,11 +60,11 @@ func TestFixedAtomicModelSSA(t *testing.T) {
 	t.Run("Projection", func(t *testing.T) {
 		fn := pkg.Func("TestNativeProjection").AnonFuncs[0]
 		code := fixedWithModel(t, fn)
-		compareFixedStudy(t, dir, "atomicprojection", code, fn)
+		compareFixedFixture(t, dir, "atomicprojection", code, fn)
 	})
 }
 
-func TestFixedMutationSSA(t *testing.T) {
+func TestFixedMutation(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -85,18 +85,18 @@ func TestFixedMutationSSA(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nvar mutationSSA = %s\nconst deadlockSSA = %t\n", name, tc.deadlock)
-			compareFixedStudy(t, dir, "publication", code, fn)
+			compareFixedFixture(t, dir, "publication", code, fn)
 		})
 	}
 }
 
 const atomicDir = "internal/ssac/testdata/atomics"
 
-func TestFixedAtomicPlanSSA(t *testing.T) {
+func TestFixedAtomicPlan(t *testing.T) {
 	pkg := loadTestPackage(t, atomicDir)
 	code, err := compileFixedSetup(pkg.Func("Compete"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedStudy(t, atomicDir, "atomicplan", code)
+	checkFixedFixture(t, atomicDir, "atomicplan", code)
 }

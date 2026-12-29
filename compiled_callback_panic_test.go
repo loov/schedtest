@@ -2,7 +2,7 @@ package schedtest
 
 import "testing"
 
-func TestStudyCallbackPanic(t *testing.T) {
+func TestCompiledCallbackPanic(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("CallbackPanic")
@@ -18,7 +18,7 @@ func TestStudyCallbackPanic(t *testing.T) {
 // TestRecover calls the same helper twice. The first callback panics
 // while holding a mutex, and the second returns without taking a lock.
 // A later lock by the actor requires the first callback's unlock.
-func TestStudyRecoverCallback(t *testing.T) {
+func TestCompiledRecoverCallback(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("TestRecover").AnonFuncs[0]
@@ -27,6 +27,6 @@ func TestStudyRecoverCallback(t *testing.T) {
 	})
 	t.Run("frame", func(t *testing.T) {
 		code := frameCode(t, fn, pkg.Func("safely"))
-		checkStudyGraph(t, dir, fn, code, 4, 4, 1, 1, 0)
+		checkCompiledGraph(t, dir, fn, code, 4, 4, 1, 1, 0)
 	})
 }

@@ -111,7 +111,7 @@ source. Fixed emission alone took 0.46 ms in that run.
 ## Reproduction
 
 ```sh
-tests='^TestFixed(Struct|Mutex(Plan)?)SSA$'
+tests='^TestFixed(Struct|Mutex(Plan)?)$'
 go test -count=1 -run "$tests" .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .
@@ -119,7 +119,7 @@ CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .
 out=$(mktemp -d)
 GOMAXPROCS=8 SCHEDTEST_STUDY_MUTEXES=1 SCHEDTEST_STUDY_FIXED=1 \
   SCHEDTEST_STUDY_BENCH="$out" taskset -c 10-13 \
-  go test -count=1 -timeout 15m -v -run '^TestStudyBenchmarks$' .
+  go test -count=1 -timeout 15m -v -run '^TestCompiledBenchmarks$' .
 benchstat "$out"/bench-*/plan.txt "$out"/bench-*/fixed.txt
 ```
 

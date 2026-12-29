@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestStudyRecursiveFrames(t *testing.T) {
+func TestCompiledRecursiveFrames(t *testing.T) {
 	for _, tc := range []struct {
 		pkg, name, helper        string
 		states, steps, runs, all int
@@ -33,13 +33,13 @@ func TestStudyRecursiveFrames(t *testing.T) {
 				}
 			}
 			if tc.name == "Recursion" {
-				checkFixedStudy(t, dir, "stack", code)
+				checkFixedFixture(t, dir, "stack", code)
 			} else if tc.name == "StackWrite" {
-				checkFixedStudy(t, dir, "stackwrite", code)
+				checkFixedFixture(t, dir, "stackwrite", code)
 			} else if tc.name == "DeepSum" {
-				checkFixedStudy(t, dir, "stackdepth", code)
+				checkFixedFixture(t, dir, "stackdepth", code)
 			}
-			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 		})
 	}
 	pkg := loadTestPackage(t, "internal/ssac/testdata/structcase")

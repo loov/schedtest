@@ -11,7 +11,7 @@ import (
 
 // Build the selected machines together. A direct machine test alone
 // cannot catch lost frame selection or a collision during registration.
-func TestStudyFrameBoundary(t *testing.T) {
+func TestCompiledFrameBoundary(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	b := gosource.Build{Context: t.Context()}
 	meta, err := b.List(dir)
@@ -57,7 +57,7 @@ func TestStudyFrameBoundary(t *testing.T) {
 	}
 	result := filepath.Join(tmp, "result")
 	t.Setenv(boundaryResult, result)
-	if outcome, diagnostic := studyInvocation(t, dir, bin, "TestFrameBoundary"); outcome != "pass" {
+	if outcome, diagnostic := runSelection(t, dir, bin, "TestFrameBoundary"); outcome != "pass" {
 		t.Fatal(outcome, diagnostic)
 	}
 	state, err := os.ReadFile(result)

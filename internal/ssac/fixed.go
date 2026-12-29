@@ -1,5 +1,5 @@
-// Package ssac contains the fixed-layout experiment for the compiled SSA
-// backend. It emits Go into a temporary test overlay.
+// Package ssac emits Go for fixed layouts and resumable blocks from SSA.
+// The package builder adds the generated code to a temporary test overlay.
 package ssac
 
 import (

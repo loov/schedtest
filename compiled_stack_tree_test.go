@@ -7,7 +7,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func TestStudyStackTree(t *testing.T) {
+func TestCompiledStackTree(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -24,15 +24,15 @@ func TestStudyStackTree(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.all)
 			code := frameCode(t, fn, pkg.Func(tc.helper))
-			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
-			checkFixedStudy(t, dir, tc.fixture, code)
+			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			checkFixedFixture(t, dir, tc.fixture, code)
 		})
 	}
 }
 
 // The first self call decreases the depth by one. The second keeps
 // it or skips zero. Report that call in both layouts.
-func TestStudySiblingDiagnostic(t *testing.T) {
+func TestCompiledSiblingDiagnostic(t *testing.T) {
 	pkg := loadTestPackage(t, "internal/ssac/testdata/structcase")
 	for _, tc := range []struct{ setup, helper, site string }{
 		{"NondecreasingSibling", "stuckRight", "sibling.go:42:"},
@@ -56,7 +56,7 @@ func TestStudySiblingDiagnostic(t *testing.T) {
 	}
 }
 
-func TestStudyDeepTreeRoots(t *testing.T) {
+func TestCompiledDeepTreeRoots(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -70,7 +70,7 @@ func TestStudyDeepTreeRoots(t *testing.T) {
 			fn := pkg.Func(tc.setup)
 			checkFixedGraph(t, dir, fn, tc.steps, tc.steps, 1, 1)
 			code := frameCode(t, fn, pkg.Func("treeEnds"))
-			checkStudyGraph(t, dir, fn, code, tc.steps, tc.steps, 1, 1, 0)
+			checkCompiledGraph(t, dir, fn, code, tc.steps, tc.steps, 1, 1, 0)
 		})
 	}
 }

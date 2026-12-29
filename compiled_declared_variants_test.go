@@ -55,7 +55,7 @@ var declaredStudies = []struct{ name, tests string }{
 
 // Use the same declarations as go test. Running all groups in one child
 // also checks for interference between variants of the same setup.
-func TestStudyDeclared(t *testing.T) {
+func TestCompiledDeclared(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
 		t.Skip("set SCHEDTEST_STUDY_PACKAGE to build the modeltest variants")
 	}
@@ -63,13 +63,13 @@ func TestStudyDeclared(t *testing.T) {
 	for _, group := range declaredStudies {
 		names = append(names, strings.Fields(group.tests)...)
 	}
-	studyDeclared(t, names)
+	runDeclaredVariants(t, names)
 }
 
 // Discover the remainder in the executable that will run it. Require
 // every selection to start and pass, including each declared group in
 // the inventory. The corpus drivers build their own binaries.
-func studyRemainder(t *testing.T, dir, bin string) {
+func runRemainingTests(t *testing.T, dir, bin string) {
 	list := exec.CommandContext(t.Context(), bin, "-test.list=^(Test|Fuzz)")
 	list.Dir = dir
 	out, err := list.Output()
@@ -108,18 +108,18 @@ func studyRemainder(t *testing.T, dir, bin string) {
 	}
 	pattern := "^(" + strings.Join(selected, "|") + ")$"
 	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin, "-test.v=test2json", "-test.run="+pattern, "-test.timeout=20m")
-	if result, log := studyTestResult(cmd, dir, selected...); result != "pass" {
+	if result, log := collectTestResult(cmd, dir, selected...); result != "pass" {
 		t.Fatalf("%s: %s", result, log)
 	}
-	t.Logf("%d tests and %d fuzz targets, %d passed here and %d assigned to TestStudyDeclared", tests, fuzz, len(selected), tests+fuzz-len(selected))
+	t.Logf("%d tests and %d fuzz targets, %d passed here and %d assigned to TestCompiledDeclared", tests, fuzz, len(selected), tests+fuzz-len(selected))
 }
 
-func studyDeclared(t *testing.T, names []string) map[string]bool {
+func runDeclaredVariants(t *testing.T, names []string) map[string]bool {
 	t.Helper()
 	pattern := "^(" + strings.Join(names, "|") + ")$"
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-timeout=30m", "-run", pattern, ".")
 	passed := map[string]bool{}
-	if result, log := studyTestPasses(cmd, "internal/modeltest", passed, names...); result != "pass" {
+	if result, log := collectTestPasses(cmd, "internal/modeltest", passed, names...); result != "pass" {
 		t.Fatalf("%s: %s", result, log)
 	}
 	return passed

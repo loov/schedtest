@@ -16,7 +16,7 @@ func TestFixedLockLoop(t *testing.T) {
 	t.Run("local", func(t *testing.T) {
 		const model = "internal/modeltest"
 		fn := loadTestPackage(t, model).Func("TestLoopLocal").AnonFuncs[0]
-		compareFixedStudy(t, model, "lockloop", fixedWithModel(t, fn), fn)
+		compareFixedFixture(t, model, "lockloop", fixedWithModel(t, fn), fn)
 	})
 }
 

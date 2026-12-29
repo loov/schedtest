@@ -87,7 +87,7 @@ func TestCompare(t *testing.T) {
 					name, k := f.Offer(b, i)
 					want := label
 					if m.Unstarted(a, i) {
-						want = st.StudyEntry(m, a, i)
+						want = st.EntryLabel(m, a, i)
 					}
 					if n != k || n > 0 && want != name {
 						t.Fatal(cfg, path, i, want, n, name, k)

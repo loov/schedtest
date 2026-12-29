@@ -2,7 +2,7 @@ package schedtest
 
 import "testing"
 
-func TestStudyRecoverAfterPark(t *testing.T) {
+func TestCompiledRecoverAfterPark(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("TestRecoverAfterPark").AnonFuncs[0]
@@ -11,11 +11,11 @@ func TestStudyRecoverAfterPark(t *testing.T) {
 	})
 	t.Run("frame", func(t *testing.T) {
 		code := frameCode(t, fn, pkg.Func("lockAfterPanic"))
-		checkStudyGraph(t, dir, fn, code, 11, 16, 6, 7, 0)
+		checkCompiledGraph(t, dir, fn, code, 11, 16, 6, 7, 0)
 	})
 }
 
-func TestStudyDeferredAcquire(t *testing.T) {
+func TestCompiledDeferredAcquire(t *testing.T) {
 	const dir = "internal/ssac/testdata/mutex"
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("DeferredAcquire")
@@ -24,6 +24,6 @@ func TestStudyDeferredAcquire(t *testing.T) {
 	})
 	t.Run("frame", func(t *testing.T) {
 		code := frameCode(t, fn, pkg.Func("acquireAfterRecover"))
-		checkStudyGraph(t, dir, fn, code, 4, 5, 2, 2, 0)
+		checkCompiledGraph(t, dir, fn, code, 4, 5, 2, 2, 0)
 	})
 }

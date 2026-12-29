@@ -36,7 +36,7 @@ func TestCompare(t *testing.T) {
 	// managed frame's reserved slots stay idle at every prefix.
 	wantActors := f.Actors
 	if f.Delay != nil {
-		wantActors += st.StudyCallbackSlots
+		wantActors += st.CallbackSlots
 	}
 	if m.Actors != wantActors {
 		t.Fatal(m.Actors, f.Actors)
@@ -71,7 +71,7 @@ func TestCompare(t *testing.T) {
 			label, count := f.Offer(b, i)
 			want := l
 			if m.Unstarted(a, i) {
-				want = st.StudyEntry(m, a, i)
+				want = st.EntryLabel(m, a, i)
 			}
 			if n != count || n != 0 && want != label {
 				t.Fatal(path, i, want, n, label, count, b)

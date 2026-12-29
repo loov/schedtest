@@ -237,7 +237,7 @@ func checkCompiledSetup(t testing.TB, setup func(*Scenario), opts Options) Stats
 	if site.search == nil || crossCheck != nil {
 		return ModelConfig{}.Check(t, setup, opts)
 	}
-	t.Log("schedtest: compiled SSA runner")
+	t.Log("schedtest: compiled scenarios")
 	return site.search(t, frameBinding{compiledSite: site, setup: setup}, opts)
 }
 

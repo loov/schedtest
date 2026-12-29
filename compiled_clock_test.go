@@ -2,7 +2,7 @@ package schedtest
 
 import "testing"
 
-func TestFixedClockSSA(t *testing.T) {
+func TestFixedClock(t *testing.T) {
 	const dir = "internal/ssac/testdata/clock"
 	pkg := loadTestPackage(t, dir)
 	checkFixedGraph(t, dir, pkg.Func("Sleepers"), 67, 86, 27, 32)
@@ -12,26 +12,26 @@ func TestFixedClockSSA(t *testing.T) {
 	checkFixedGraphMerges(t, dir, pkg.Func("Variable"), 64, 104, 44, 124, 6)
 	checkSharedGraphMerges(t, dir, pkg.Func("Variable"), 166, 288, 129, 3506, 10)
 	setTestOverlay(t, map[string]string{})
-	studyGoTest(t, dir, "TestClock", "TestClockHistory")
+	runGoTests(t, dir, "TestClock", "TestClockHistory")
 }
 
-func TestStudyClockValues(t *testing.T) {
+func TestCompiledClockValues(t *testing.T) {
 	const dir = "internal/ssac/testdata/clock"
 	pkg := loadTestPackage(t, dir)
 	t.Run("elapsed", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Elapsed"), 28, 36, 12, 14) })
 	t.Run("extremes", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Extremes"), 2, 2, 1, 1) })
 	setTestOverlay(t, map[string]string{})
-	studyGoTest(t, dir, "TestArithmetic")
+	runGoTests(t, dir, "TestArithmetic")
 }
 
-func TestStudyCapturedClock(t *testing.T) {
+func TestCompiledCapturedClock(t *testing.T) {
 	const dir = "internal/ssac/testdata/clock"
 	fn := loadTestPackage(t, dir).Func("Stamp")
 	checkFixedGraph(t, dir, fn, 12, 18, 7, 10)
 	checkSharedLoop(t, dir, fn, 32, 52, 21, 126)
 }
 
-func TestStudyAfter(t *testing.T) {
+func TestCompiledAfter(t *testing.T) {
 	const dir = "internal/ssac/testdata/clock"
 	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"Escapes", "DroppedLoop"} {
@@ -45,7 +45,7 @@ func TestStudyAfter(t *testing.T) {
 	checkFixedGraph(t, dir, pkg.Func("RepeatedAfter"), 6, 6, 1, 1)
 }
 
-func TestStudyPendingTimers(t *testing.T) {
+func TestCompiledPendingTimers(t *testing.T) {
 	const dir = "internal/ssac/testdata/clock"
 	pkg := loadTestPackage(t, dir)
 	t.Run("pending", func(t *testing.T) {
@@ -55,10 +55,10 @@ func TestStudyPendingTimers(t *testing.T) {
 	t.Run("dropped", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Dropped"), 32, 58, 28, 50) })
 	t.Run("delayed", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("DelayedReceive"), 6, 7, 2, 2) })
 	setTestOverlay(t, map[string]string{})
-	studyGoTest(t, dir, "TestOneShot")
+	runGoTests(t, dir, "TestOneShot")
 }
 
-func TestStudyTimerControl(t *testing.T) {
+func TestCompiledTimerControl(t *testing.T) {
 	const dir = "internal/ssac/testdata/clock"
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("Controlled")
@@ -75,7 +75,7 @@ func TestStudyTimerControl(t *testing.T) {
 	}
 }
 
-func TestStudyTicker(t *testing.T) {
+func TestCompiledTicker(t *testing.T) {
 	const dir = "internal/ssac/testdata/clock"
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("Ticking")

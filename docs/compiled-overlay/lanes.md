@@ -455,10 +455,10 @@ binaries. The table excludes emission, build and first-run costs.
 ## Reproduction
 
 ```sh
-go test -count=1 -run '^TestFixedLane.*SSA$' .
+go test -count=1 -run '^TestFixedLane.*$' .
 out=$(mktemp -d)
 SCHEDTEST_STUDY_LANES=1 SCHEDTEST_STUDY_FIXED=1 SCHEDTEST_STUDY_BUILD=1 \
-  SCHEDTEST_STUDY_BENCH="$out" go test -count=1 -v -run '^TestStudyBenchmarks$' .
+  SCHEDTEST_STUDY_BENCH="$out" go test -count=1 -v -run '^TestCompiledBenchmarks$' .
 ```
 
 The [240 samples](lane-samples.csv) use Go 1.27.5 on linux/amd64,
@@ -516,7 +516,7 @@ Build both backends from 6c4186ad using the following command.
 out=$(mktemp -d)
 GOMAXPROCS=8 GOMEMLIMIT=4GiB SCHEDTEST_STUDY_LANES=channels \
   SCHEDTEST_STUDY_BUILD=1 SCHEDTEST_STUDY_BENCH="$out" \
-  go test -count=1 -v -run '^TestStudyBenchmarks$' .
+  go test -count=1 -v -run '^TestCompiledBenchmarks$' .
 ```
 
 From internal/ssac/testdata/lanes, run Receive.model.test,

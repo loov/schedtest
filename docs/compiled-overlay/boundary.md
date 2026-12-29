@@ -667,7 +667,7 @@ The mutex-protected increments match over 50 states, 68 steps and
 20 exhaustive schedules.
 
 ```sh
-go test -count=1 -run '^TestStudy(SharedMemory.*|ProtectedMemory|Lockers|SharedConditions|SharedTryLock|TryLockHistory|SharedChannels|AssertionWrites)$' .
+go test -count=1 -run '^TestCompiled(SharedMemory.*|ProtectedMemory|Lockers|SharedConditions|SharedTryLock|TryLockHistory|SharedChannels|AssertionWrites)$' .
 ```
 
 ### Reference mode
@@ -735,7 +735,7 @@ A successful typed search never builds this history.
 out=$(mktemp -d)
 SCHEDTEST_STUDY_INVENTORY="$out" SCHEDTEST_STUDY_PACKAGE=1 \
   go test -timeout 20m -count=1 -v \
-  -run '^TestStudy(FixedPackage|ModelConfigurations)$' .
+  -run '^TestCompiled(FixedPackage|ModelConfigurations)$' .
 ```
 
 ## When does go test rebuild?
@@ -931,8 +931,8 @@ points. They exercise nested selection, parallel tests, repeated
 searches, modified observers, panic propagation and cache invalidation.
 
 ```sh
-go test -count=1 -run '^Test(BoundaryCache|Run|ChildFilter|FixedCaseSSA)' .
-GOFLAGS=-race go test -timeout 15m -count=1 -run '^Test(BoundaryCache|Run|ChildFilter|FixedCaseSSA)' .
+go test -count=1 -run '^Test(BoundaryCache|Run|ChildFilter|FixedCase)' .
+GOFLAGS=-race go test -timeout 15m -count=1 -run '^Test(BoundaryCache|Run|ChildFilter|FixedCase)' .
 go test -trimpath -tags=boundarytag ./internal/ssac/testdata/boundary/...
 ```
 

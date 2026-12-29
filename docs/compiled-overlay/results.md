@@ -241,7 +241,7 @@ each binary outside its checkout.
 out=$(mktemp -d)
 go test -c -o "$out/model.test" ./internal/modeltest
 SCHEDTEST_STUDY_PACKAGE=1 SCHEDTEST_STUDY_PACKAGE_BINARY="$out/compiled.test" \
-  go test -timeout 20m -count=1 -run '^TestStudyFixedPackage$' .
+  go test -timeout 20m -count=1 -run '^TestCompiledFixedPackage$' .
 ```
 
 From internal/modeltest, set GOMAXPROCS=8 and GOMEMLIMIT=4GiB.
@@ -1188,7 +1188,7 @@ Of the 4,332 model steps, 734 enter a method and eight finish the
 final broadcast and unlock. The remaining 3,590 include repetitions
 of plan steps with different actors still at entry. Dropping the
 extra fields leaves all 776 plan states. Run the comparison with
-`go test -count=1 -run '^TestStudy(CompiledRowBuffer|RowBufferSchedules)$' .`.
+`go test -count=1 -run '^TestCompiled(CompiledRowBuffer|RowBufferSchedules)$' .`.
 
 ### Matched searches after the example migrations
 
@@ -1246,7 +1246,7 @@ for indirect references, initialization writes and SharedMemory.
 The journal uses physical slots. Diagnostic replay maps them back to
 the original indices.
 
-`TestStudyMatchedSchedules` reconstructed all 4,097 buckets at each
+`TestCompiledMatchedSchedules` reconstructed all 4,097 buckets at each
 comparison with the saved schedgen plan. The walk matched 1,014 states
 excluding entry, 2,994 steps and 1,990 runs. The copied key shrank
 from 32,840 to 88 bytes. In separate three-second CPU profiles of
@@ -1974,7 +1974,7 @@ Run both surveys from the repository root.
 
 ```sh
 SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 25m -count=1 -v \
-  -run '^TestStudy(FrameCoverage|FixedPackage|ModelConfigurations)$' .
+  -run '^TestCompiled(FrameCoverage|FixedPackage|ModelConfigurations)$' .
 go test -count=1 -run '^TestRun(Frames|Reference|Initializers)$' .
 ```
 
@@ -1987,7 +1987,7 @@ to test those variants too.
 ```sh
 out=$(mktemp -d)
 SCHEDTEST_STUDY_PACKAGE=1 SCHEDTEST_STUDY_PACKAGE_BINARY="$out/model.test" \
-  go test -timeout 25m -count=1 -run '^TestStudyFixedPackage$' .
+  go test -timeout 25m -count=1 -run '^TestCompiledFixedPackage$' .
 (cd internal/modeltest && "$out/model.test" -test.v -test.timeout=15m \
   -test.skip='^Test(GoStdlib|GoCorpus|XSyncCorpus)$') >"$out/audit.log" 2>&1
 ```
@@ -2061,7 +2061,7 @@ missing tests. A new test runs in the main binary by default.
 
 ```sh
 SCHEDTEST_STUDY_PACKAGE=all go test -parallel 4 -timeout 45m -count=1 -v \
-  -run '^TestStudy(FixedPackage|Declared)$' .
+  -run '^TestCompiled(FixedPackage|Declared)$' .
 ```
 
 ### Compiled-only package audit
@@ -2073,8 +2073,8 @@ Go release's test tree because the installed toolchain omitted it.
 
 | Selection | Passed | Skipped |
 | --- | ---: | ---: |
-| Root, excluding names starting with TestStudy or TestFixed | 621 | 0 |
-| Root, TestStudy and TestFixed | 188 | 11 |
+| Root, excluding names starting with TestCompiled or TestFixed | 621 | 0 |
+| Root, TestCompiled and TestFixed | 188 | 11 |
 | internal/modeltest | 781 | 0 |
 | Other packages | 534 | 1 |
 
@@ -2472,7 +2472,7 @@ retained all earlier builds and left 788 ordinary sites rejected.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 15m -count=1 -v \
-  -run '^TestStudyFixedCoverage$' .
+  -run '^TestCompiledFixedCoverage$' .
 ```
 
 ### How many setups with inputs can compile?
@@ -2567,8 +2567,8 @@ with Audit, exhaustive and all three reduction modes with Verify.
 
 ```sh
 SCHEDTEST_STUDY_COVERAGE=cases go test -timeout 15m -count=1 -v \
-  -run '^TestStudyFixedCoverage$' .
-go test -count=1 -run '^TestFixedCaseSSA$' .
+  -run '^TestCompiledFixedCoverage$' .
+go test -count=1 -run '^TestFixedCase$' .
 go test -count=1 -run '^Test(RunMutations|Fixed(Condition|RecordResults|Mutation))' .
 ```
 
@@ -2623,7 +2623,7 @@ ID table, search and failure reporting. It leaves the cost of copying
 larger snapshots and timing parity with saved plans open.
 
 ```sh
-SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyTransitionAllocs$' .
+SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestCompiledTransitionAllocs$' .
 ```
 
 ### Runtime and integration
@@ -2709,15 +2709,15 @@ Go source tree if it is outside GOROOT.
 
 ```sh
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
-go test -count=1 -run '^Test(Fixed(Indexed)?SSA|Study(General|Binding|Counters|Dynamic))$' .
+go test -count=1 -run '^Test(Fixed(Indexed)?|Compiled(General|Binding|Counters|Dynamic))$' .
 SCHEDTEST_GO_TEST="$GO_TEST_TREE" SCHEDTEST_GO_SRC="${GO_SRC:-$(go env GOROOT)/src}" \
   SCHEDTEST_STUDY_INVENTORY="$(mktemp -d)" \
   SCHEDTEST_STUDY_BASELINE="$PWD/docs/compiled-overlay/go1.27.5-linux-amd64" \
   SCHEDTEST_STUDY_CORPUS=1 SCHEDTEST_STUDY_WORKFLOWS=1 \
-  go test -timeout 35m -v -count=1 -run '^TestStudy(Corpus|Workflows)$' .
+  go test -timeout 35m -v -count=1 -run '^TestCompiled(Corpus|Workflows)$' .
 export SCHEDTEST_STUDY_BENCH="$(mktemp -d)"
 study() {
-  go test -count=1 -timeout 20m -v -run '^TestStudyBenchmarks$' .
+  go test -count=1 -timeout 20m -v -run '^TestCompiledBenchmarks$' .
 }
 study
 SCHEDTEST_STUDY_FIXED=1 study
@@ -2730,7 +2730,7 @@ Each run logs its own directory. SCHEDTEST_STUDY_BUILD=1 stops
 after smoke tests. Compare plan.txt and fixed.txt with benchstat.
 For an optional experiment make an independent checkout and apply
 one patch with `git apply --unidiff-zero docs/compiled-overlay/leaf.patch`
-or the corresponding live.patch command. Run TestStudyCounters and
+or the corresponding live.patch command. Run TestCompiledCounters and
 the loop measurements there. For CPU and allocation profiles, run
 the retained PageHits binary from examples/race with
 `-test.run=^$ -test.bench=^BenchmarkStudyPageHits$ -test.benchtime=2s`

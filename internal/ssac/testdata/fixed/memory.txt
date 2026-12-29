@@ -60,7 +60,7 @@ func TestCompare(t *testing.T) {
 				label, count := f.Offer(b, i)
 				want := l
 				if m.Unstarted(a, i) {
-					want = st.StudyEntry(m, a, i)
+					want = st.EntryLabel(m, a, i)
 				}
 				if count != n || n != 0 && label != want {
 					t.Fatal(mode, path, i, l, n, label, count)

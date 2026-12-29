@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestStudyOnce(t *testing.T) {
+func TestCompiledOnce(t *testing.T) {
 	const dir = "internal/ssac/testdata/caseinput"
 	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"OnceStep", "OnceAtomic"} {

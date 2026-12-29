@@ -13,7 +13,7 @@ import (
 
 // The coverage survey records one result per source site. The package
 // study records one per test invocation, which can use several sites.
-type studyResult struct {
+type inventoryResult struct {
 	Package     string
 	Declaration string
 	Subtest     string `json:",omitempty"`
@@ -27,9 +27,9 @@ type studyResult struct {
 	Diagnostic  string `json:",omitempty"`
 }
 
-func studySite(fn *ssa.Function) studyResult {
+func inventorySite(fn *ssa.Function) inventoryResult {
 	pos := fn.Prog.Fset.Position(fn.Pos())
-	return studyResult{
+	return inventoryResult{
 		Package: fn.Pkg.Pkg.Path(), Declaration: fn.RelString(fn.Pkg.Pkg),
 		File: filepath.Base(pos.Filename), Line: pos.Line, Column: pos.Column,
 		Config: "default",
@@ -38,23 +38,23 @@ func studySite(fn *ssa.Function) studyResult {
 
 // A named fixture can move. For the uncurated survey, a moved literal
 // needs review. Reusing an SSA closure number could hide a lost site.
-type studyKey struct {
+type inventoryKey struct {
 	pkg, config, fixture, input, file string
 	line, column                      int
 }
 
-func (r studyResult) key() studyKey {
-	k := studyKey{pkg: r.Package, config: r.Config, fixture: r.Fixture, input: r.Input}
+func (r inventoryResult) key() inventoryKey {
+	k := inventoryKey{pkg: r.Package, config: r.Config, fixture: r.Fixture, input: r.Input}
 	if r.Fixture == "" {
 		k.file, k.line, k.column = r.File, r.Line, r.Column
 	}
 	return k
 }
 
-type studyInventory []studyResult
+type testInventory []inventoryResult
 
-func (results studyInventory) index() (map[studyKey]string, error) {
-	out := make(map[studyKey]string, len(results))
+func (results testInventory) index() (map[inventoryKey]string, error) {
+	out := make(map[inventoryKey]string, len(results))
 	for _, r := range results {
 		k := r.key()
 		if k.pkg == "" || k.config == "" || k.fixture == "" && (k.file == "" || k.line == 0) {
@@ -74,7 +74,7 @@ func (results studyInventory) index() (map[studyKey]string, error) {
 	return out, nil
 }
 
-func (results studyInventory) compare(previous studyInventory) error {
+func (results testInventory) compare(previous testInventory) error {
 	now, err := results.index()
 	if err != nil {
 		return err
@@ -116,9 +116,9 @@ func (results studyInventory) compare(previous studyInventory) error {
 
 // Write failed runs too. Use separate directories for a new inventory
 // and its baseline so a failed run cannot overwrite the comparison.
-func (results studyInventory) report(t *testing.T, name string) {
+func (results testInventory) report(t *testing.T, name string) {
 	t.Helper()
-	var previous studyInventory
+	var previous testInventory
 	base := os.Getenv("SCHEDTEST_STUDY_BASELINE")
 	if base != "" {
 		data, err := os.ReadFile(filepath.Join(base, name+".json"))
@@ -158,24 +158,24 @@ func (results studyInventory) report(t *testing.T, name string) {
 	}
 }
 
-func TestStudyInventory(t *testing.T) {
-	built := studyResult{Package: "pkg", Config: "default", File: "setup.go", Line: 10, Column: 1, Outcome: "built"}
+func TestCompiledInventory(t *testing.T) {
+	built := inventoryResult{Package: "pkg", Config: "default", File: "setup.go", Line: 10, Column: 1, Outcome: "built"}
 	rejected := built
 	rejected.Column++
 	rejected.Outcome = "rejected"
-	previous := studyInventory{built, rejected}
+	previous := testInventory{built, rejected}
 	lost, added := built, rejected
 	lost.Outcome, added.Outcome = "rejected", "built"
-	if (studyInventory{lost, added}).compare(previous) == nil {
+	if (testInventory{lost, added}).compare(previous) == nil {
 		t.Fatal("one new build hid a lost build")
 	}
-	if (studyInventory{built, added}).compare(previous) != nil {
+	if (testInventory{built, added}).compare(previous) != nil {
 		t.Fatal("an additional build broke the comparison")
 	}
-	fixture := studyResult{Package: "pkg", Config: "default", Fixture: "probe", Input: "seed=3", Outcome: "expected-violation"}
+	fixture := inventoryResult{Package: "pkg", Config: "default", Fixture: "probe", Input: "seed=3", Outcome: "expected-violation"}
 	moved := fixture
 	moved.Line++
-	if err := (studyInventory{moved}).compare(studyInventory{fixture}); err != nil {
+	if err := (testInventory{moved}).compare(testInventory{fixture}); err != nil {
 		t.Fatal(err)
 	}
 	other := fixture
@@ -183,14 +183,14 @@ func TestStudyInventory(t *testing.T) {
 	verified := fixture
 	verified.Declaration, verified.Subtest = "TestProbe", "row"
 	verified.Config = "default,Verify"
-	for _, now := range []studyInventory{nil, {other}, {verified}, {fixture, fixture}} {
-		if now.compare(studyInventory{fixture}) == nil {
+	for _, now := range []testInventory{nil, {other}, {verified}, {fixture, fixture}} {
+		if now.compare(testInventory{fixture}) == nil {
 			t.Fatalf("accepted a missing or duplicated invocation: %v", now)
 		}
 	}
 	skipped := verified
 	skipped.Outcome = "skip"
-	err := (studyInventory{fixture, skipped}).compare(studyInventory{fixture, verified})
+	err := (testInventory{fixture, skipped}).compare(testInventory{fixture, verified})
 	if err == nil || !strings.Contains(err.Error(), "TestProbe/row") || !strings.Contains(err.Error(), verified.Config) {
 		t.Fatalf("lost subtest or configuration in comparison: %v", err)
 	}
@@ -199,23 +199,23 @@ func TestStudyInventory(t *testing.T) {
 	previous.report(t, "sample")
 	t.Setenv("SCHEDTEST_STUDY_BASELINE", os.Getenv("SCHEDTEST_STUDY_INVENTORY"))
 	t.Setenv("SCHEDTEST_STUDY_INVENTORY", t.TempDir())
-	studyInventory{built, added}.report(t, "sample")
+	testInventory{built, added}.report(t, "sample")
 }
 
-func TestStudyCorpusSelection(t *testing.T) {
+func TestCompiledCorpusSelection(t *testing.T) {
 	for _, outcome := range []string{"rejected", "model-limit"} {
-		row := studyResult{Package: "pkg", Config: "compiled", Fixture: "TestProgram", Outcome: outcome}
-		previous := studyInventory{row}
+		row := inventoryResult{Package: "pkg", Config: "compiled", Fixture: "TestProgram", Outcome: outcome}
+		previous := testInventory{row}
 		passed, other, changed := row, row, row
 		passed.Outcome = "pass"
 		other.Package = "other"
 		changed.Outcome = "skip"
-		for _, now := range []studyInventory{nil, {other}, {changed}} {
+		for _, now := range []testInventory{nil, {other}, {changed}} {
 			if err := now.compare(previous); err == nil {
 				t.Errorf("lost %s fixture in %v", outcome, now)
 			}
 		}
-		for _, now := range []studyInventory{previous, {passed}} {
+		for _, now := range []testInventory{previous, {passed}} {
 			if err := now.compare(previous); err != nil {
 				t.Error(err)
 			}

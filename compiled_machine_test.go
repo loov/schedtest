@@ -93,8 +93,8 @@ func runTestCommand(t *testing.T, dir, bin string, args ...string) string {
 	return string(out)
 }
 
-// TestFixedSSA compiles a fresh source fixture.
-func TestFixedSSA(t *testing.T) {
+// TestFixed compiles a fresh source fixture.
+func TestFixed(t *testing.T) {
 	const dir = "internal/ssac/testdata/fixed"
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("PageHits")
@@ -107,18 +107,18 @@ func TestFixedSSA(t *testing.T) {
 	if _, err := compileFixedSetup(pkg.Func("Unsupported")); err == nil || !strings.Contains(err.Error(), "program.go:") {
 		t.Fatalf("missing diagnostic: %v", err)
 	}
-	checkFixedStudy(t, dir, "check", code)
-	checkFixedStudy(t, dir, "distinguished", fixedWithModel(t, pkg.Func("Distinguished")))
+	checkFixedFixture(t, dir, "check", code)
+	checkFixedFixture(t, dir, "distinguished", fixedWithModel(t, pkg.Func("Distinguished")))
 }
 
-func TestFixedIndexedSSA(t *testing.T) {
+func TestFixedIndexed(t *testing.T) {
 	const dir = "examples/indexed"
 	fn := loadTestPackage(t, dir).Func("Latency")
 	code, err := compileFixedSetup(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedStudy(t, dir, "indexed", code)
+	checkFixedFixture(t, dir, "indexed", code)
 }
 
 func fixedWithModel(t *testing.T, fn *ssa.Function) []byte {
@@ -149,16 +149,16 @@ func checkFixedGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, 
 // model. Still check every prefix leading into and out of each merge.
 func checkFixedGraphMerges(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all, extra int) {
 	t.Helper()
-	checkStudyGraph(t, dir, fn, fixedWithModel(t, fn), states, steps, runs, all, extra)
+	checkCompiledGraph(t, dir, fn, fixedWithModel(t, fn), states, steps, runs, all, extra)
 }
 
-func checkStudyGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, states, steps, runs, all, extra int) {
+func checkCompiledGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, states, steps, runs, all, extra int) {
 	t.Helper()
 	code = append(code, "\nvar graphMachineSSA=machineSSA\n"...)
-	checkBoundStudyGraph(t, dir, fn, code, states, steps, runs, all, extra)
+	checkBoundGraph(t, dir, fn, code, states, steps, runs, all, extra)
 }
 
-func checkBoundStudyGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, states, steps, runs, all, extra int) {
+func checkBoundGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, states, steps, runs, all, extra int) {
 	t.Helper()
 	code = fmt.Appendf(code, "const statesSSA,stepsSSA,runsSSA,allSSA,extraSSA=%d,%d,%d,%d,%d\n", states, steps, runs, all, extra)
 	body, err := os.ReadFile("internal/ssac/testdata/fixed/graph.txt")
@@ -169,21 +169,21 @@ func checkBoundStudyGraph(t *testing.T, dir string, fn *ssa.Function, code []byt
 	writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), body...))
 	// A group offers one name in the model. Its native replay
 	// label includes the member index, as does the fixed machine.
-	runFixedStudy(t, dir, path, code, true, fn)
+	runFixedFixture(t, dir, path, code, true, fn)
 }
 
-func compareFixedStudy(t *testing.T, dir, fixture string, code []byte, roots ...*ssa.Function) {
+func compareFixedFixture(t *testing.T, dir, fixture string, code []byte, roots ...*ssa.Function) {
 	t.Helper()
-	runFixedStudy(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, true, roots...)
+	runFixedFixture(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, true, roots...)
 }
 
-func checkFixedStudy(t *testing.T, dir, fixture string, code []byte) {
+func checkFixedFixture(t *testing.T, dir, fixture string, code []byte) {
 	t.Helper()
-	runFixedStudy(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, false)
+	runFixedFixture(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, false)
 }
 
 // Compare fixed searches against independently stored managed frames.
-func runFixedStudy(t *testing.T, dir, path string, code []byte, compare bool, roots ...*ssa.Function) {
+func runFixedFixture(t *testing.T, dir, path string, code []byte, compare bool, roots ...*ssa.Function) {
 	t.Helper()
 	tests, err := filepath.Abs(path)
 	if err != nil {
@@ -205,7 +205,7 @@ func runFixedStudy(t *testing.T, dir, path string, code []byte, compare bool, ro
 	}
 }
 
-func TestFixedSliceSSA(t *testing.T) {
+func TestFixedSlice(t *testing.T) {
 	const dir = "internal/ssac/testdata/slices"
 	// go test ./... skips testdata. Run the reference searches before
 	// installing the guards that disable the existing runners.
@@ -232,7 +232,7 @@ func TestFixedSliceSSA(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			checkFixedStudy(t, dir, tc.fixture, src)
+			checkFixedFixture(t, dir, tc.fixture, src)
 		})
 	}
 	for _, name := range []string{"Unbounded", "TooLarge", "Reinitialize", "ClearView", "BadSecond", "MapField", "EscapeField", "SaveField", "DynamicLinks"} {
@@ -244,17 +244,17 @@ func TestFixedSliceSSA(t *testing.T) {
 	}
 }
 
-func TestFixedRestoreSSA(t *testing.T) {
+func TestFixedRestore(t *testing.T) {
 	const dir = "examples/race"
 	fn := loadTestPackage(t, dir).Func("Restore")
 	src, err := compileFixedSetup(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedStudy(t, dir, "restore", src)
+	checkFixedFixture(t, dir, "restore", src)
 }
 
-func TestFixedInitialSSA(t *testing.T) {
+func TestFixedInitial(t *testing.T) {
 	const dir = "internal/ssac/testdata/slices"
 	pkg := loadTestPackage(t, dir)
 	if _, err := compileFixedSetup(pkg.Func("ReassignArray")); err == nil || !strings.Contains(err.Error(), "initial.go:") {

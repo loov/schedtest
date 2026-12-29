@@ -35,7 +35,7 @@ func TestRun(t *testing.T) {
 			t.Fatal(err, out)
 		}
 	}
-	if strings.Count(out, "schedtest: compiled SSA runner") != 3 || strings.Count(out, "schedtest: building compiled tests") != 1 {
+	if strings.Count(out, "schedtest: compiled scenarios") != 3 || strings.Count(out, "schedtest: building compiled tests") != 1 {
 		t.Fatal(out)
 	}
 }
@@ -89,11 +89,11 @@ func setTestOverlay(t *testing.T, edits map[string]string) {
 func TestRunExternal(t *testing.T) {
 	setTestOverlay(t, map[string]string{})
 	out, err := testBoundary(t, "-tags=boundarytag", "-run", "^Test(External|Tagged|Compile|RuntimeChoices)$", ".")
-	if err != nil || strings.Count(out, "schedtest: compiled SSA runner") != 4 {
+	if err != nil || strings.Count(out, "schedtest: compiled scenarios") != 4 {
 		t.Fatal(err, out)
 	}
 	out, err = testBoundary(t, "-tags=boundarytag", "-run", "^TestCase", ".")
-	if err != nil || !strings.Contains(out, "schedtest: compiled SSA runner") {
+	if err != nil || !strings.Contains(out, "schedtest: compiled scenarios") {
 		t.Fatal(err, out)
 	}
 }
@@ -143,7 +143,7 @@ func TestRunInputs(t *testing.T) {
 
 func TestRunExternalOnly(t *testing.T) {
 	out, err := testBoundary(t, "-trimpath", "./external")
-	if err != nil || !strings.Contains(out, "schedtest: compiled SSA runner") {
+	if err != nil || !strings.Contains(out, "schedtest: compiled scenarios") {
 		t.Fatal(err, out)
 	}
 }
@@ -194,7 +194,7 @@ func TestBoundaryCacheEntry(t *testing.T) {
 
 func TestRunReference(t *testing.T) {
 	out, err := testBoundary(t, "-run", "^TestCompiledReference$", ".")
-	if err != nil || !strings.Contains(out, "schedtest: compiled SSA runner") {
+	if err != nil || !strings.Contains(out, "schedtest: compiled scenarios") {
 		t.Fatal(err, out)
 	}
 }
@@ -225,5 +225,5 @@ func TestRunFrames(t *testing.T) {
 
 func TestRunInitializers(t *testing.T) {
 	setTestOverlay(t, map[string]string{})
-	studyGoTest(t, "internal/ssac/testdata/initializers", "TestInitializers")
+	runGoTests(t, "internal/ssac/testdata/initializers", "TestInitializers")
 }

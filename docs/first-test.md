@@ -55,7 +55,7 @@ func TestCounter(t *testing.T) {
 ```
 
 Run `go test -v -run '^TestCounter$'` in the package directory. The log
-should say `compiled SSA runner` and the test should pass.
+should say `compiled scenarios` and the test should pass.
 
 ## Decide what belongs in the scenario
 

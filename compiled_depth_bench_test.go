@@ -55,7 +55,7 @@ func Depth%[1]d(s *st.Scenario) {
 // Each invocation charges 25 SSA instructions, including debug references.
 // The 2,047 calls at depth ten fit the 65,536 budget. The 4,095 at eleven
 // exceed it even when the emitted Go contains just one body.
-func TestStudyFrameDepth(t *testing.T) {
+func TestCompiledFrameDepth(t *testing.T) {
 	pkg := depthFixtures(t, 10, 11)
 	target := pkg.Func("twiceRec")
 	fn := pkg.Func("Depth10")
@@ -64,7 +64,7 @@ func TestStudyFrameDepth(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Visit the entry and every leaf with both earlier runners disabled.
-	checkStudyAllocs(t, "internal/ssac/testdata/structcase", code, len(fn.Params), 1+(1<<10))
+	checkTransitionAllocs(t, "internal/ssac/testdata/structcase", code, len(fn.Params), 1+(1<<10))
 
 	for _, frame := range []*ssa.Function{nil, target} {
 		if _, err := compileFixedMachine(pkg.Func("Depth11"), frame, nil); err == nil || !strings.Contains(err.Error(), "helper expansion exceeds budget") {

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedRWMutexSSA(t *testing.T) {
+func TestFixedRWMutex(t *testing.T) {
 	const dir = "internal/ssac/testdata/rwmutex"
 	pkg := loadTestPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
@@ -16,7 +16,7 @@ func TestFixedRWMutexSSA(t *testing.T) {
 	t.Run("Mixed", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Mixed"), 20, 30, 11, 21) })
 	t.Run("Nested", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Nested"), 19, 29, 11, 21) })
 	t.Run("Recursive", func(t *testing.T) {
-		compareFixedStudy(t, dir, "rwreplay", fixedWithModel(t, pkg.Func("Recursive")))
+		compareFixedFixture(t, dir, "rwreplay", fixedWithModel(t, pkg.Func("Recursive")))
 	})
 	for _, name := range []string{"WrongRead", "WrongWrite", "Twice", "Foreign", "Conditional", "Different", "Loop", "Symmetric", "DeferredTry", "DeferredRead", "DeferredWrite"} {
 		t.Run(name, func(t *testing.T) {
@@ -27,7 +27,7 @@ func TestFixedRWMutexSSA(t *testing.T) {
 	}
 }
 
-func TestFixedRWMutexModelSSA(t *testing.T) {
+func TestFixedRWMutexModel(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	t.Run("fusedWriter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("fusedWriter"), 17, 25, 9, 16) })
@@ -40,7 +40,7 @@ func TestFixedRWMutexModelSSA(t *testing.T) {
 	})
 }
 
-func TestStudySharedRWMutex(t *testing.T) {
+func TestCompiledSharedRWMutex(t *testing.T) {
 	const dir = "internal/ssac/testdata/rwmutex"
 	pkg := loadTestPackage(t, dir)
 	checkSharedLoop(t, dir, pkg.Func("Mixed"), 52, 81, 30, 380)
@@ -49,10 +49,10 @@ func TestStudySharedRWMutex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedStudy(t, dir, "rwshared", src)
+	checkFixedFixture(t, dir, "rwshared", src)
 }
 
-func TestStudyLockers(t *testing.T) {
+func TestCompiledLockers(t *testing.T) {
 	const dir = "internal/ssac/testdata/rwmutex"
 	pkg := loadTestPackage(t, dir)
 	t.Run("reader", func(t *testing.T) {

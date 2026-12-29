@@ -10,9 +10,9 @@ import (
 	"testing"
 )
 
-// TestStudyFrameBenchmarks retains matched binaries for benchstat and
+// TestCompiledFrameBenchmarks retains matched binaries for benchstat and
 // profiling. Set SCHEDTEST_STUDY_BUILD to stop after the graph checks.
-func TestStudyFrameBenchmarks(t *testing.T) {
+func TestCompiledFrameBenchmarks(t *testing.T) {
 	parent := os.Getenv("SCHEDTEST_STUDY_BENCH")
 	if parent == "" {
 		t.Skip("set SCHEDTEST_STUDY_BENCH to an output directory")

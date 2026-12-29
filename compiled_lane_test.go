@@ -10,7 +10,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func TestFixedLaneSSA(t *testing.T) {
+func TestFixedLane(t *testing.T) {
 	const lanes = laneDir
 	const model = "internal/modeltest"
 	pkg := loadTestPackage(t, lanes)
@@ -66,7 +66,7 @@ func TestFixedLaneSSA(t *testing.T) {
 		if fn == pkg.Func("LateReader") {
 			code = append(code, "func init(){rejectedSwapSSA=0}\n"...)
 		}
-		runFixedStudy(t, dir, path, code, true, fn)
+		runFixedFixture(t, dir, path, code, true, fn)
 	}
 	modelPkg := loadTestPackage(t, model)
 	t.Run("KeptAddress", func(t *testing.T) {
@@ -77,7 +77,7 @@ func TestFixedLaneSSA(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "lanes.go")
 		writeTestFile(t, path, append([]byte("package modeltest\n"), body...))
 		code := append(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=11,20,11,20\nconst dropLiteralSSA=false\n"...)
-		runFixedStudy(t, model, path, code, false)
+		runFixedFixture(t, model, path, code, false)
 	})
 	indices := modelPkg.Func("TestLanesIndexUses").AnonFuncs
 	for name, i := range map[string]int{"Slot": 7, "Converted": 30, "Sliced": 32, "Checked": 39} {
@@ -146,7 +146,7 @@ func TestFixedLaneSSA(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "replay.go")
 			writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), replay...))
 			code := fmt.Appendf(fixedWithModel(t, fn), "var schedulesSSA=%#v\n", schedules)
-			runFixedStudy(t, dir, path, code, true, fn)
+			runFixedFixture(t, dir, path, code, true, fn)
 		})
 	}
 	failure("PeerWrite", lanes, pkg.Func("PeerWrite"), "0,0,0", "1,1.1,1")
@@ -168,7 +168,7 @@ func TestFixedLaneSSA(t *testing.T) {
 
 const laneDir = "internal/ssac/testdata/lanes"
 
-func TestFixedLanePlanSSA(t *testing.T) {
+func TestFixedLanePlan(t *testing.T) {
 	pkg := loadTestPackage(t, laneDir)
 	for _, tc := range []struct{ name, label string }{
 		{"Collect", "add"},
@@ -181,7 +181,7 @@ func TestFixedLanePlanSSA(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nconst addLabelSSA = %q\n", tc.label)
-			checkFixedStudy(t, laneDir, "laneplan", code)
+			checkFixedFixture(t, laneDir, "laneplan", code)
 		})
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestStudyExpectPanic(t *testing.T) {
+func TestCompiledExpectPanic(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := loadTestPackage(t, dir)
 	t.Run("ExpectOuter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("ExpectOuter"), 5, 6, 2, 2) })
@@ -28,7 +28,7 @@ func TestStudyExpectPanic(t *testing.T) {
 // Check the whole deferred function. A wrapper receives nil from
 // recover, and a call, captured pointer or other side effect needs
 // real execution. An earlier helper defer must see a failed check.
-func TestStudyExpectPanicLimits(t *testing.T) {
+func TestCompiledExpectPanicLimits(t *testing.T) {
 	cases := []struct {
 		name, body string
 		ok         bool

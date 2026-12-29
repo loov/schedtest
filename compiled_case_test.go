@@ -6,10 +6,10 @@ import (
 	"testing"
 )
 
-func TestFixedCaseSSA(t *testing.T) {
+func TestFixedCase(t *testing.T) {
 	const dir = "internal/ssac/testdata/caseinput"
 	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestGridShared$", ".") })
-	t.Run("RowBounds", func(t *testing.T) { setTestOverlay(t, map[string]string{}); studyGoTest(t, dir, "TestRowBounds") })
+	t.Run("RowBounds", func(t *testing.T) { setTestOverlay(t, map[string]string{}); runGoTests(t, dir, "TestRowBounds") })
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct{ name, inputs string }{
 		{"Pick", "inputs"}, {"Conditional", "inputs"}, {"Grid", "grids"}, {"DynamicRow", "grids"},
@@ -21,7 +21,7 @@ func TestFixedCaseSSA(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nvar setupSSA = %s\nvar expectedSSA = expected%s\nvar casesSSA = %s\n", name, name, tc.inputs)
-			runFixedStudy(t, dir, dir+"/check.txt", code, true)
+			runFixedFixture(t, dir, dir+"/check.txt", code, true)
 		})
 	}
 	for _, name := range []string{"UnknownPlane", "EmptyRow", "Oversize", "PointerRow"} {

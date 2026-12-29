@@ -250,17 +250,17 @@ and compares the resulting state classes with the model.
 ## Reproduction
 
 ```sh
-tests='^TestFixed(Setup(Replay|Global)?|Mutex(Plan)?)SSA$'
+tests='^TestFixed(Setup(Replay|Global)?|Mutex(Plan)?)$'
 go test -count=1 -run "$tests" .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .
 SCHEDTEST_STUDY_COVERAGE=1 go test -count=1 -timeout 15m -v \
-  -run '^TestStudyFixedCoverage$' .
+  -run '^TestCompiledFixedCoverage$' .
 
 out=$(mktemp -d)
 SCHEDTEST_STUDY_SETUP=1 SCHEDTEST_STUDY_FIXED=1 \
   SCHEDTEST_STUDY_BENCH="$out" SCHEDTEST_STUDY_BUILD=1 \
-  go test -count=1 -v -run '^TestStudyBenchmarks$' .
+  go test -count=1 -v -run '^TestCompiledBenchmarks$' .
 ```
 
 The [120 samples](setup-samples.csv) come from linux/amd64, Go 1.27.5,

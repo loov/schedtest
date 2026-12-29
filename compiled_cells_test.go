@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedCellResultsSSA(t *testing.T) {
+func TestFixedCellResults(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -21,7 +21,7 @@ func TestFixedCellResultsSSA(t *testing.T) {
 			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.all)
 			if tc.name == "FreshCells" || tc.name == "PublishCell" {
 				code := frameCode(t, fn, pkg.Func("freshCell"))
-				checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+				checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			}
 		})
 	}

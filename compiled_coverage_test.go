@@ -15,10 +15,10 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// TestStudyFixedCoverage measures source coverage separately from
+// TestCompiledFixedCoverage measures source coverage separately from
 // runtime agreement. Each accepted setup gets its own test binary
 // because the fixed emitter uses the same declarations for every world.
-func TestStudyFixedCoverage(t *testing.T) {
+func TestCompiledFixedCoverage(t *testing.T) {
 	mode := os.Getenv("SCHEDTEST_STUDY_COVERAGE")
 	if mode == "" {
 		t.Skip("set SCHEDTEST_STUDY_COVERAGE to build fixed snapshots for discovered scenarios")
@@ -30,7 +30,7 @@ func TestStudyFixedCoverage(t *testing.T) {
 		params = 2
 		survey = "cases"
 	}
-	var results studyInventory
+	var results testInventory
 	t.Cleanup(func() { results.report(t, survey) })
 	dirs, err := filepath.Glob("examples/*")
 	if err != nil {
@@ -42,12 +42,12 @@ func TestStudyFixedCoverage(t *testing.T) {
 			t.Fatal(err)
 		}
 		if info.IsDir() {
-			t.Run(dir, func(t *testing.T) { studyFixedPackage(t, dir, params, &results) })
+			t.Run(dir, func(t *testing.T) { checkFixedPackage(t, dir, params, &results) })
 		}
 	}
 }
 
-func studyFixedPackage(t *testing.T, dir string, params int, results *studyInventory) {
+func checkFixedPackage(t *testing.T, dir string, params int, results *testInventory) {
 	pkg := loadTestPackage(t, dir)
 	programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
 	defer programScopes.Delete(pkg.Prog)
@@ -61,8 +61,8 @@ func studyFixedPackage(t *testing.T, dir string, params int, results *studyInven
 	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
 	var analyzed, built, multi, lanes, compiledMulti int
 	for _, fn := range roots {
-		r := studySite(fn)
-		a, err := studyAnalysis(fn)
+		r := inventorySite(fn)
+		a, err := analyzeFixture(fn)
 		if err != nil {
 			r.Outcome, r.Diagnostic = "analysis-error", err.Error()
 			if errors.As(err, new(Limitation)) {
@@ -74,7 +74,7 @@ func studyFixedPackage(t *testing.T, dir string, params int, results *studyInven
 		analyzed++
 		if len(fn.Blocks) > 1 {
 			multi++
-			if studyDeclaresLanes(fn) {
+			if declaresLanes(fn) {
 				lanes++
 			}
 		}
@@ -107,7 +107,7 @@ func studyFixedPackage(t *testing.T, dir string, params int, results *studyInven
 
 // A lane declaration can occur after an instruction the compiler
 // rejects. Count direct declarations separately from the first error.
-func studyDeclaresLanes(fn *ssa.Function) bool {
+func declaresLanes(fn *ssa.Function) bool {
 	pkg := fn.Prog.ImportedPackage("github.com/loov/schedtest")
 	if pkg == nil {
 		return false
@@ -130,7 +130,7 @@ func studyDeclaresLanes(fn *ssa.Function) bool {
 
 // Analysis can report a model limitation by panic during discovery.
 // Keep that recovery separate from the emitter and the compiler.
-func studyAnalysis(fn *ssa.Function) (result analysis, err error) {
+func analyzeFixture(fn *ssa.Function) (result analysis, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			l, ok := r.(limitation)
@@ -143,10 +143,10 @@ func studyAnalysis(fn *ssa.Function) (result analysis, err error) {
 	return analyze(fn, ModelConfig{})
 }
 
-// TestStudyFrameCoverage uses the same source population as the two
+// TestCompiledFrameCoverage uses the same source population as the two
 // fixed surveys. Compile the union of all blocks in one guarded binary.
 // Run selected model tests without any fixed factories in the binary.
-func TestStudyFrameCoverage(t *testing.T) {
+func TestCompiledFrameCoverage(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
 		t.Skip("set SCHEDTEST_STUDY_PACKAGE to compile all frame shapes")
 	}
@@ -174,13 +174,13 @@ func TestStudyFrameCoverage(t *testing.T) {
 			}
 			i := len(fn.Params) - 1
 			total[i]++
-			a, err := studyAnalysis(fn)
+			a, err := analyzeFixture(fn)
 			if err != nil {
 				return
 			}
 			// The reference compiler can still refuse ambiguous evaluation
 			// order after analysis. Require the same typed limitation.
-			if err := studyOperandOrder(fn, a); err != nil {
+			if err := checkOperandOrder(fn, a); err != nil {
 				_, _, got := shapes.add(fn, nil, false)
 				if !errors.As(got, new(Limitation)) {
 					t.Errorf("%s: want operand order limitation, got %v", fn, got)
@@ -229,13 +229,13 @@ func TestStudyFrameCoverage(t *testing.T) {
 		"TestSyncMapRangeUpdates", "TestTimerReachability", "TestRecursiveOnceWait", "TestRecoverInInterfaceMethod",
 	}
 	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin, "-test.v=test2json", "-test.run=^("+strings.Join(names, "|")+")$")
-	if outcome, log := studyTestResult(cmd, modelDir, names...); outcome != "pass" {
+	if outcome, log := collectTestResult(cmd, modelDir, names...); outcome != "pass" {
 		t.Fatalf("%s: %s", outcome, log)
 	}
 	t.Logf("%d tests passed with managed frames", len(names))
 }
 
-func studyOperandOrder(root *ssa.Function, a analysis) (err error) {
+func checkOperandOrder(root *ssa.Function, a analysis) (err error) {
 	defer recoverFixed(root, &err)
 	for _, fn := range a.functions {
 		orderOperands(fn)

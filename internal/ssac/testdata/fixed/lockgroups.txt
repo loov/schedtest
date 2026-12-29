@@ -38,7 +38,7 @@ func TestCompiled(t *testing.T) {
 			}
 			return label, n
 		}
-		if _, err := bad.Explore(st.Options{Symmetry: true, Verify: true}); st.StudyRejectedSwap(err) != 2*i {
+		if _, err := bad.Explore(st.Options{Symmetry: true, Verify: true}); st.RejectedSwap(err) != 2*i {
 			t.Fatal(i, err)
 		}
 	}

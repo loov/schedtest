@@ -13,12 +13,12 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-type studyTarget struct {
+type benchmarkTarget struct {
 	dir, name, plan string
 	fixed           bool
 }
 
-var studyTargets = []studyTarget{
+var benchmarkTargets = []benchmarkTarget{
 	{"examples/race", "PageHits", "newPageHits", true},
 	{"examples/indexed", "Latency", "newLatency", true},
 	{"examples/selectcase", "JobResult", "newJobResult", false},
@@ -28,10 +28,10 @@ var studyTargets = []studyTarget{
 	{"internal/modeltest", "sparseHeap", "", false},
 }
 
-// TestStudyBenchmarks builds each variant before running a series of
+// TestCompiledBenchmarks builds each variant before running a series of
 // alternating samples. Use SCHEDTEST_STUDY_BUILD to stop after the smoke
 // tests and retain the binaries for profiling.
-func TestStudyBenchmarks(t *testing.T) {
+func TestCompiledBenchmarks(t *testing.T) {
 	parent := os.Getenv("SCHEDTEST_STUDY_BENCH")
 	if parent == "" {
 		t.Skip("set SCHEDTEST_STUDY_BENCH to an output directory")
@@ -41,23 +41,23 @@ func TestStudyBenchmarks(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log("results in", out)
-	targets := studyTargets
-	sliceStudy := os.Getenv("SCHEDTEST_STUDY_SLICES")
-	if sliceStudy == "publish" || sliceStudy == "edges" || sliceStudy == "graphs" || sliceStudy == "groups" {
+	targets := benchmarkTargets
+	sliceBenchmark := os.Getenv("SCHEDTEST_STUDY_SLICES")
+	if sliceBenchmark == "publish" || sliceBenchmark == "edges" || sliceBenchmark == "graphs" || sliceBenchmark == "groups" {
 		targets = nil
 		names := []string{"Rebind", "Publish", "Replace"}
-		if sliceStudy == "edges" {
+		if sliceBenchmark == "edges" {
 			names = []string{"Links", "Relay", "Deep"}
-		} else if sliceStudy == "graphs" {
+		} else if sliceBenchmark == "graphs" {
 			names = []string{"Recursive", "Push", "Mutual"}
-		} else if sliceStudy == "groups" {
+		} else if sliceBenchmark == "groups" {
 			names = []string{"Exchange", "Roles", "Pop"}
 		}
 		for _, name := range names {
-			targets = append(targets, studyTarget{dir: "internal/ssac/testdata/slices", name: name, fixed: true})
+			targets = append(targets, benchmarkTarget{dir: "internal/ssac/testdata/slices", name: name, fixed: true})
 		}
-	} else if sliceStudy != "" {
-		targets = []studyTarget{
+	} else if sliceBenchmark != "" {
+		targets = []benchmarkTarget{
 			{dir: "internal/ssac/testdata/slices", name: "Grow", fixed: true},
 			{dir: "internal/ssac/testdata/slices", name: "Capture", fixed: true},
 		}
@@ -65,59 +65,59 @@ func TestStudyBenchmarks(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_CALLS") != "" {
 		targets = nil
 		for _, name := range []string{"BranchCalls", "Recursion", "Closures"} {
-			targets = append(targets, studyTarget{dir: "internal/ssac/testdata/structcase", name: name, fixed: true})
+			targets = append(targets, benchmarkTarget{dir: "internal/ssac/testdata/structcase", name: name, fixed: true})
 		}
-		targets = append(targets, studyTarget{dir: "internal/ssac/testdata/dynamic", name: "handoffFrames", fixed: true})
+		targets = append(targets, benchmarkTarget{dir: "internal/ssac/testdata/dynamic", name: "handoffFrames", fixed: true})
 	}
 	if os.Getenv("SCHEDTEST_STUDY_LOOPS") != "" {
 		targets = nil
 		for _, name := range []string{"word", "narrow", "helper", "pointer", "slice", "nested"} {
-			targets = append(targets, studyTarget{dir: "internal/ssac/testdata/loops", name: name, fixed: true})
+			targets = append(targets, benchmarkTarget{dir: "internal/ssac/testdata/loops", name: name, fixed: true})
 		}
 	}
 	if os.Getenv("SCHEDTEST_STUDY_CHANNELS") != "" {
 		// The saved channel plans explore different graphs.
 		targets = nil
 		for _, name := range []string{"Stream", "JobResult", "QueuedResult"} {
-			targets = append(targets, studyTarget{dir: "examples/selectcase", name: name, fixed: true})
+			targets = append(targets, benchmarkTarget{dir: "examples/selectcase", name: name, fixed: true})
 		}
 	}
 	var plans map[string]string
 	if os.Getenv("SCHEDTEST_STUDY_ATOMICS") != "" {
-		plans = studyPlanOverlay(t, atomicDir)
-		targets = []studyTarget{{atomicDir, "Compete", "newContestPlan", true}}
+		plans = baselineOverlay(t, atomicDir)
+		targets = []benchmarkTarget{{atomicDir, "Compete", "newContestPlan", true}}
 	}
 	if os.Getenv("SCHEDTEST_STUDY_MUTEXES") != "" {
-		plans = studyPlanOverlay(t, mutexDir)
-		targets = []studyTarget{
+		plans = baselineOverlay(t, mutexDir)
+		targets = []benchmarkTarget{
 			{mutexDir, "Counter", "newCountPlan", true},
 			{mutexDir, "MethodCounter", "newCountPlan", true},
 			{mutexDir, "Reset", "newResetPlan", true},
 		}
 	}
 	if os.Getenv("SCHEDTEST_STUDY_SETUP") != "" {
-		plans = studyPlanOverlay(t, mutexDir)
-		targets = []studyTarget{{mutexDir, "LoopCounter", "newCountPlan", true}}
+		plans = baselineOverlay(t, mutexDir)
+		targets = []benchmarkTarget{{mutexDir, "LoopCounter", "newCountPlan", true}}
 	}
 	lanes := os.Getenv("SCHEDTEST_STUDY_LANES")
 	if lanes == "channels" {
-		targets = []studyTarget{
+		targets = []benchmarkTarget{
 			{dir: laneDir, name: "Receive", fixed: true},
 			{dir: laneDir, name: "Send", fixed: true},
 		}
 	} else if lanes != "" {
-		plans = studyPlanOverlay(t, laneDir)
-		targets = []studyTarget{{laneDir, "Collect", "newCollectPlan", true}}
+		plans = baselineOverlay(t, laneDir)
+		targets = []benchmarkTarget{{laneDir, "Collect", "newCollectPlan", true}}
 		if lanes == "callbacks" {
-			targets = []studyTarget{{laneDir, "CallbackCollect", "newCollectPlan", true}}
+			targets = []benchmarkTarget{{laneDir, "CallbackCollect", "newCollectPlan", true}}
 		}
 		if lanes == "records" {
-			targets = []studyTarget{{laneDir, "LockedCollect", "newLockedPlan", true}}
+			targets = []benchmarkTarget{{laneDir, "LockedCollect", "newLockedPlan", true}}
 		}
 	}
 	readers := os.Getenv("SCHEDTEST_STUDY_READERS") != ""
 	if readers {
-		targets = []studyTarget{
+		targets = []benchmarkTarget{
 			{dir: "internal/modeltest", name: "tryBehindWriter", fixed: true},
 			{dir: "internal/modeltest", name: "fusedReadUnlock", fixed: true},
 		}
@@ -126,9 +126,9 @@ func TestStudyBenchmarks(t *testing.T) {
 	if rows {
 		// The saved plan has a different graph. Use the model as
 		// the reference and measure both fixed search layouts.
-		targets = []studyTarget{{dir: "examples/rowbuffer", name: "transferFixed", fixed: true}}
+		targets = []benchmarkTarget{{dir: "examples/rowbuffer", name: "transferFixed", fixed: true}}
 	}
-	targets = slices.DeleteFunc(slices.Clone(targets), func(x studyTarget) bool { return !x.fixed })
+	targets = slices.DeleteFunc(slices.Clone(targets), func(x benchmarkTarget) bool { return !x.fixed })
 	pkgs := map[string]*ssa.Package{}
 
 	for _, target := range targets {
@@ -160,7 +160,7 @@ func TestStudyBenchmarks(t *testing.T) {
 		if rows {
 			modes = []string{"fixed", "reserved"}
 		}
-		if sliceStudy == "reserve" && target.fixed {
+		if sliceBenchmark == "reserve" && target.fixed {
 			modes = []string{"fixed", "reserved"}
 		}
 		for _, mode := range modes {
@@ -192,7 +192,7 @@ func TestStudyBenchmarks(t *testing.T) {
 				edits[path("fixed_ssa_test.go")] = tmp
 				init = "m:=machineSSA()"
 				if mode == "reserved" && rows {
-					expectedStates = 1387 // TestStudyCompiledRowBuffer
+					expectedStates = 1387 // TestCompiledRowBuffer
 				} else if mode == "reserved" {
 					// Both graphs fit in 75 states. Give the visited map
 					// this information without changing the state key.
@@ -206,7 +206,7 @@ func TestStudyBenchmarks(t *testing.T) {
 			if rows || dir == "examples/selectcase" {
 				compact = mode == "fixed" || mode == "reserved"
 			}
-			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact, "", "", expectedStates, lanes != "")
+			src := fmt.Sprintf(benchmarkSource, pkg.Pkg.Name(), target.name, init, compact, "", "", expectedStates, lanes != "")
 			label := target.name + "." + mode
 			start := time.Now()
 			bin := buildMachineTest(t, dir, []byte(src), edits)
@@ -226,7 +226,7 @@ func TestStudyBenchmarks(t *testing.T) {
 				}
 			}
 			start = time.Now()
-			stats := runTestCommand(t, dir, bin, "-test.run=^TestStudyCheck$", "-test.v")
+			stats := runTestCommand(t, dir, bin, "-test.run=^TestCompiledCheck$", "-test.v")
 			t.Log(label, "build", took, "bytes", file.Size(), "first process", time.Since(start), stats)
 			binaries = append(binaries, executable{dir, bin, mode, label})
 		}
@@ -253,7 +253,7 @@ func TestStudyBenchmarks(t *testing.T) {
 	}
 }
 
-const studyBenchSource = `package %s
+const benchmarkSource = `package %s
 import("testing";st "github.com/loov/schedtest")
 func BenchmarkStudy%[2]s(b *testing.B){
  %[3]s
@@ -267,7 +267,7 @@ func BenchmarkStudy%[2]s(b *testing.B){
  if err!=nil||got!=first{b.Fatal(got,err)}
  }
  b.ReportMetric(float64(first.Steps),"steps/op")
- if n:=st.StudyWorkspace(m,opts.Compact);n>0{
+ if n:=st.WorkspaceCapacity(m,opts.Compact);n>0{
  b.ReportMetric(float64(n),"B/workspace")
  }
  }
@@ -280,7 +280,7 @@ func BenchmarkStudy%[2]s(b *testing.B){
  b.Run("full",run);opts.Compact=false;opts.Symmetry=true;b.Run("symmetric",run)
  }else{run(b)}
 }
-func TestStudyCheck(b *testing.T){
+func TestCompiledCheck(b *testing.T){
  %[3]s
  %[5]s
  stats,err:=m.Explore(st.Options{Compact:%[4]t,Audit:%[4]t,ExpectedStates:%[7]d,Symmetry:%[8]t})
@@ -300,7 +300,7 @@ m.Check=func(s contestPlanState) error {
 
 // Only historical benchmarks use generated code. Keep the executable
 // separate from the machine that supplies expected test results.
-func studyPlanOverlay(t *testing.T, dir string) map[string]string {
+func baselineOverlay(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	dest, err := filepath.Abs(filepath.Join(dir, "plan_ssa_test.go"))
 	if err != nil {

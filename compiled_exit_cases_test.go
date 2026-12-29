@@ -2,7 +2,7 @@ package schedtest
 
 import "testing"
 
-func TestStudyExitCases(t *testing.T) {
+func TestCompiledExitCases(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -16,8 +16,8 @@ func TestStudyExitCases(t *testing.T) {
 			fn := pkg.Func(tc.setup)
 			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.all)
 			code := frameCode(t, fn, pkg.Func(tc.helper))
-			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
-			checkFixedStudy(t, dir, tc.fixture, code)
+			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			checkFixedFixture(t, dir, tc.fixture, code)
 		})
 	}
 }

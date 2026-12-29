@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestStudyCorpus(t *testing.T) {
+func TestCompiledCorpus(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_CORPUS") == "" {
 		t.Skip("set SCHEDTEST_STUDY_CORPUS to compile the Go corpus")
 	}
@@ -21,7 +21,7 @@ func TestStudyCorpus(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), "go", "test", "-tags="+boundaryTag, "-json", "-count=1", "-timeout=30m", "-run", "^"+name+"$", ".")
 			report := filepath.Join(t.TempDir(), "results.json")
 			cmd.Env = append(os.Environ(), "SCHEDTEST_CORPUS_REPORT="+report)
-			outcome, log := studyTestResult(cmd, "internal/modeltest", name)
+			outcome, log := collectTestResult(cmd, "internal/modeltest", name)
 			if outcome != "pass" {
 				t.Fatalf("%s: %s", outcome, log)
 			}
@@ -29,7 +29,7 @@ func TestStudyCorpus(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var rows studyInventory
+			var rows testInventory
 			if err := json.Unmarshal(data, &rows); err != nil {
 				t.Fatal(err)
 			}
@@ -43,7 +43,7 @@ func TestStudyCorpus(t *testing.T) {
 				r.Fixture = r.Declaration
 				counts[r.Outcome]++
 			}
-			slices.SortFunc(rows, func(a, b studyResult) int {
+			slices.SortFunc(rows, func(a, b inventoryResult) int {
 				if a.Package != b.Package {
 					return strings.Compare(a.Package, b.Package)
 				}
@@ -59,14 +59,14 @@ const workflowPattern = "^Test.*(Binding|Case|Linear|History|Script|Overlay|Repl
 
 // Run the model workflows through the same variant builder as the
 // full package audit. The examples already call Run directly.
-func TestStudyWorkflows(t *testing.T) {
+func TestCompiledWorkflows(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_WORKFLOWS") == "" {
 		t.Skip("set SCHEDTEST_STUDY_WORKFLOWS to compare model callers")
 	}
-	var rows studyInventory
+	var rows testInventory
 	add := func(pkg, name, outcome string) {
 		decl, sub, _ := strings.Cut(name, "/")
-		rows = append(rows, studyResult{
+		rows = append(rows, inventoryResult{
 			Package: pkg, Declaration: decl, Subtest: sub, Fixture: name,
 			Config: "workflow", Outcome: outcome,
 		})
@@ -86,12 +86,12 @@ func TestStudyWorkflows(t *testing.T) {
 		if len(names) == 0 {
 			t.Fatal("no model workflows")
 		}
-		for name := range studyDeclared(t, names) {
+		for name := range runDeclaredVariants(t, names) {
 			add("github.com/loov/schedtest/internal/modeltest", name, "pass")
 		}
 	})
 	t.Run("examples", func(t *testing.T) {
-		results := runStudyWorkflows(t, "./examples/...")
+		results := runTestWorkflows(t, "./examples/...")
 		if len(results) == 0 {
 			t.Fatal("no example workflows")
 		}
@@ -102,7 +102,7 @@ func TestStudyWorkflows(t *testing.T) {
 			}
 		}
 	})
-	slices.SortFunc(rows, func(a, b studyResult) int {
+	slices.SortFunc(rows, func(a, b inventoryResult) int {
 		if a.Package != b.Package {
 			return strings.Compare(a.Package, b.Package)
 		}
@@ -111,24 +111,24 @@ func TestStudyWorkflows(t *testing.T) {
 	rows.report(t, "workflows")
 }
 
-type studyWorkflow struct{ pkg, test string }
+type testWorkflow struct{ pkg, test string }
 
-func runStudyWorkflows(t *testing.T, pkg string) map[studyWorkflow]string {
+func runTestWorkflows(t *testing.T, pkg string) map[testWorkflow]string {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-timeout=15m", "-run", workflowPattern, pkg)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	data, runErr := cmd.Output()
 	dec := json.NewDecoder(bytes.NewReader(data))
-	result := map[studyWorkflow]string{}
-	records := map[studyWorkflow]*strings.Builder{}
+	result := map[testWorkflow]string{}
+	records := map[testWorkflow]*strings.Builder{}
 	var passed, skipped int
 	for dec.More() {
 		var ev struct{ Package, Action, Test, Output string }
 		if err := dec.Decode(&ev); err != nil {
 			t.Fatal(err)
 		}
-		key := studyWorkflow{ev.Package, ev.Test}
+		key := testWorkflow{ev.Package, ev.Test}
 		switch ev.Action {
 		case "output", "build-output":
 			if records[key] == nil {
@@ -161,7 +161,7 @@ func runStudyWorkflows(t *testing.T, pkg string) map[studyWorkflow]string {
 
 // Compare both scheduling modes and every instruction limit with the
 // observations from the interpreter at b884ccc1.
-func TestStudyDynamic(t *testing.T) {
+func TestCompiledDynamic(t *testing.T) {
 	const dir = "internal/ssac/testdata/dynamic"
 	want, err := os.ReadFile(dir + "/observations.txt")
 	if err != nil {
@@ -180,6 +180,6 @@ func TestStudyDynamic(t *testing.T) {
 	}
 }
 
-func TestStudyBinding(t *testing.T) {
-	studyGoTest(t, "internal/ssac/testdata/binding", "TestBinding")
+func TestCompiledBinding(t *testing.T) {
+	runGoTests(t, "internal/ssac/testdata/binding", "TestBinding")
 }

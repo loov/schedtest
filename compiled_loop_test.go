@@ -8,7 +8,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func TestFixedLoopSSA(t *testing.T) {
+func TestFixedLoop(t *testing.T) {
 	const dir = "internal/ssac/testdata/loops"
 	pkg := loadTestPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) {
@@ -36,7 +36,7 @@ func TestFixedLoopSSA(t *testing.T) {
 	})
 }
 
-func TestFixedInlineSSA(t *testing.T) {
+func TestFixedInline(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -69,7 +69,7 @@ func TestFixedLoopBudget(t *testing.T) {
 	const dir = "internal/ssac/testdata/loops"
 	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"spin", "limitEdge"} {
-		t.Run(name, func(t *testing.T) { compareFixedStudy(t, dir, "loopbudget", fixedWithModel(t, pkg.Func(name))) })
+		t.Run(name, func(t *testing.T) { compareFixedFixture(t, dir, "loopbudget", fixedWithModel(t, pkg.Func(name))) })
 	}
 	t.Run("reset", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("reset"), 6, 7, 2, 2) })
 	t.Run("captured", func(t *testing.T) {
@@ -103,5 +103,5 @@ func modelSSA(cfg st.ModelConfig) (st.Machine[st.ModelState],error) {
 	return cfg.Compile(%s)
 }
 `, fn.Name())
-	checkStudyGraph(t, dir, fn, src, states, steps, runs, all, extra)
+	checkCompiledGraph(t, dir, fn, src, states, steps, runs, all, extra)
 }

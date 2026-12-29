@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedSetupLockSSA(t *testing.T) {
+func TestFixedSetupLock(t *testing.T) {
 	const dir = "internal/ssac/testdata/setuplock"
 	pkg := loadTestPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
@@ -39,7 +39,7 @@ func TestFixedSetupLockSSA(t *testing.T) {
 	}
 }
 
-func TestFixedSetupLockModelSSA(t *testing.T) {
+func TestFixedSetupLockModel(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	t.Run("tryBehindWriter", func(t *testing.T) {
@@ -66,7 +66,7 @@ func TestFixedSetupLockModelSSA(t *testing.T) {
 	})
 }
 
-func TestFixedReaderOwnerSSA(t *testing.T) {
+func TestFixedReaderOwner(t *testing.T) {
 	const dir = "internal/ssac/testdata/readerowner"
 	pkg := loadTestPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })

@@ -2,7 +2,7 @@ package schedtest
 
 import "testing"
 
-func TestStudyPrivateStack(t *testing.T) {
+func TestCompiledPrivateStack(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -16,8 +16,8 @@ func TestStudyPrivateStack(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.all)
 			code := frameCode(t, fn, pkg.Func("privateDepth"))
-			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
-			checkFixedStudy(t, dir, tc.fixture, code)
+			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			checkFixedFixture(t, dir, tc.fixture, code)
 		})
 	}
 }

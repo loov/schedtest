@@ -17,10 +17,10 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// TestStudyFixedPackage builds every discovered setup together, then
+// TestCompiledFixedPackage builds every discovered setup together, then
 // runs unmodified tests against their declared configurations. A build per
 // setup cannot catch a name collision or a misdirected registration.
-func TestStudyFixedPackage(t *testing.T) {
+func TestCompiledFixedPackage(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
 		t.Skip("set SCHEDTEST_STUDY_PACKAGE to build the modeltest package overlay")
 	}
@@ -39,7 +39,7 @@ func TestStudyFixedPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var results studyInventory
+	var results testInventory
 	t.Cleanup(func() { results.report(t, "package") })
 	tmp := t.TempDir()
 	files := map[string]string{}
@@ -90,7 +90,7 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	}
 	bin, err := buildOverlayTest(t, b, meta, tmp, files)
 	if err != nil {
-		results = append(results, studyResult{Package: meta.ImportPath, Config: "default", Fixture: "package-build", Outcome: "build-failure", Diagnostic: err.Error()})
+		results = append(results, inventoryResult{Package: meta.ImportPath, Config: "default", Fixture: "package-build", Outcome: "build-failure", Diagnostic: err.Error()})
 		t.Fatal(err)
 	}
 	info, err := os.Stat(bin)
@@ -107,10 +107,10 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 		}
 	}
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "all" {
-		t.Run("remainder", func(t *testing.T) { studyRemainder(t, dir, bin) })
+		t.Run("remainder", func(t *testing.T) { runRemainingTests(t, dir, bin) })
 	}
-	run := studySelections(t, dir, bin, pkg, &results)
-	studyComparisons(run)
+	run := checkSelections(t, dir, bin, pkg, &results)
+	forEachComparison(run)
 	run("format-names", "TestFormatNames", "default,Mode=ModelReference|ModelCompare", "", "pass")
 	run("format-verb", "TestGoBehavior/fmt_names_a_named_type_in_a_verb_error", "default", "", "pass")
 	run("format-extra", "TestGoBehavior/fmt_names_a_named_type_without_a_verb", "default", "", "pass")
@@ -272,26 +272,26 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 
 // Check the public package boundary against the same inventory as the
 // direct build. Select top-level tests once and check each subtest by name.
-func TestStudyModelConfigurations(t *testing.T) {
+func TestCompiledModelConfigurations(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
 		t.Skip("set SCHEDTEST_STUDY_PACKAGE to check the modeltest configurations")
 	}
 	pkg := loadTestPackage(t, "internal/modeltest")
-	var results studyInventory
+	var results testInventory
 	var names []string
-	studyComparisons(func(id, name, config, input, outcome string) {
+	forEachComparison(func(id, name, config, input, outcome string) {
 		decl, sub, _ := strings.Cut(name, "/")
 		fn := pkg.Func(decl)
 		if fn == nil {
 			t.Fatalf("missing test %s", decl)
 		}
-		r := studySite(fn)
+		r := inventorySite(fn)
 		r.Config, r.Subtest, r.Fixture, r.Input, r.Outcome = config, sub, id, input, outcome
 		results = append(results, r)
 		names = append(names, decl)
 	})
 	slices.Sort(names)
-	passed := studyDeclared(t, slices.Compact(names))
+	passed := runDeclaredVariants(t, slices.Compact(names))
 	t.Cleanup(func() { results.report(t, "configurations") })
 	for i, r := range results {
 		name := r.Declaration
@@ -306,7 +306,7 @@ func TestStudyModelConfigurations(t *testing.T) {
 }
 
 // Use identical inventory keys for the direct build and go test.
-func studyComparisons(run func(id, name, config, input, outcome string)) {
+func forEachComparison(run func(id, name, config, input, outcome string)) {
 	run("yield", "TestYield", "default,Yield=retryDelay", "4,3 steps", "pass")
 	run("imported-sentinel", "TestImportedSentinel", "Overlay", "three mutable, one fixed", "pass")
 	run("sentinel", "TestFSSentinelAliases", "Sentinels", "os and io/fs", "pass")
@@ -336,15 +336,15 @@ func studyComparisons(run func(id, name, config, input, outcome string)) {
 	run("litmus-unlock-broadcast", "TestLitmus/Unlock_before_Broadcast", litmus, "Mutex", "expected-violation")
 }
 
-func studySelections(t *testing.T, dir, bin string, pkg *ssa.Package, results *studyInventory) func(id, name, config, input, outcome string) {
+func checkSelections(t *testing.T, dir, bin string, pkg *ssa.Package, results *testInventory) func(id, name, config, input, outcome string) {
 	// Each original test checks its own result, including expected
 	// failures. A failing test process is always a mismatch.
 	return func(id, name, config, input, outcome string) {
 		decl, subtest, _ := strings.Cut(name, "/")
-		r := studyResult{Package: pkg.Pkg.Path(), Declaration: decl}
+		r := inventoryResult{Package: pkg.Pkg.Path(), Declaration: decl}
 		fn := pkg.Func(decl)
 		if fn != nil {
-			r = studySite(fn)
+			r = inventorySite(fn)
 		}
 		r.Config, r.Subtest = config, subtest
 		r.Fixture, r.Input, r.Outcome = id, input, "skip"
@@ -353,7 +353,7 @@ func studySelections(t *testing.T, dir, bin string, pkg *ssa.Package, results *s
 				r.Outcome, r.Diagnostic = "missing", "missing model test"
 				t.Fatal("missing model test")
 			}
-			r.Outcome, r.Diagnostic = studyInvocation(t, dir, bin, name)
+			r.Outcome, r.Diagnostic = runSelection(t, dir, bin, name)
 			if r.Outcome != "pass" {
 				t.Fatalf("%s: %s", r.Outcome, r.Diagnostic)
 			}
@@ -371,7 +371,7 @@ func buildOverlayTest(t *testing.T, b gosource.Build, meta gosource.Package, tmp
 
 // An empty selection and an explicit Skip both exit successfully.
 // Require the named test to start and pass, including its subtests.
-func studyInvocation(t *testing.T, dir, bin, name string) (outcome, diagnostic string) {
+func runSelection(t *testing.T, dir, bin, name string) (outcome, diagnostic string) {
 	t.Helper()
 	// testing matches each slash-delimited component independently.
 	parts := strings.Split(name, "/")
@@ -380,28 +380,28 @@ func studyInvocation(t *testing.T, dir, bin, name string) (outcome, diagnostic s
 	}
 	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin,
 		"-test.v=test2json", "-test.run="+strings.Join(parts, "/"))
-	return studyTestResult(cmd, dir, name)
+	return collectTestResult(cmd, dir, name)
 }
 
 // A successful go test can also mean that the overlay failed to add
 // the requested test. Require matching run and pass events.
-func studyGoTest(t *testing.T, dir string, names ...string) {
+func runGoTests(t *testing.T, dir string, names ...string) {
 	t.Helper()
 	var patterns []string
 	for _, name := range names {
 		patterns = append(patterns, regexp.QuoteMeta(name))
 	}
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-run", "^("+strings.Join(patterns, "|")+")$", ".")
-	if result, log := studyTestResult(cmd, dir, names...); result != "pass" {
+	if result, log := collectTestResult(cmd, dir, names...); result != "pass" {
 		t.Fatalf("%v: %s\n%s", names, result, log)
 	}
 }
 
-func studyTestResult(cmd *exec.Cmd, dir string, names ...string) (outcome, diagnostic string) {
-	return studyTestPasses(cmd, dir, map[string]bool{}, names...)
+func collectTestResult(cmd *exec.Cmd, dir string, names ...string) (outcome, diagnostic string) {
+	return collectTestPasses(cmd, dir, map[string]bool{}, names...)
 }
 
-func studyTestPasses(cmd *exec.Cmd, dir string, passed map[string]bool, names ...string) (outcome, diagnostic string) {
+func collectTestPasses(cmd *exec.Cmd, dir string, passed map[string]bool, names ...string) (outcome, diagnostic string) {
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -447,7 +447,7 @@ func studyTestPasses(cmd *exec.Cmd, dir string, passed map[string]bool, names ..
 	return "pass", ""
 }
 
-func TestStudySelection(t *testing.T) {
+func TestCompiledSelection(t *testing.T) {
 	const key = "SCHEDTEST_STUDY_SELECTION_PROBE"
 	switch os.Getenv(key) {
 	case "pass":
@@ -486,7 +486,7 @@ func TestStudySelection(t *testing.T) {
 	} {
 		t.Setenv(key, tc.probe)
 		name := t.Name() + tc.suffix
-		got, diagnostic := studyInvocation(t, ".", bin, name)
+		got, diagnostic := runSelection(t, ".", bin, name)
 		if got != tc.want || !strings.Contains(diagnostic, tc.detail) {
 			t.Errorf("%s %s: got %s, want %s with %q\n%s", tc.probe, name, got, tc.want, tc.detail, diagnostic)
 		}

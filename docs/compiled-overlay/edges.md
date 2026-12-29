@@ -109,10 +109,10 @@ fixtures. Run from the repository root with benchstat on PATH.
 
 ```sh
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
-go test -count=1 -run '^TestFixedSliceSSA$' .
+go test -count=1 -run '^TestFixedSlice$' .
 go test -count=1 ./internal/ssac ./internal/ssac/testdata/slices
 out=$(mktemp -d)
 SCHEDTEST_STUDY_SLICES=edges SCHEDTEST_STUDY_BENCH="$out" \
-  go test -count=1 -timeout 15m -v -run '^TestStudyBenchmarks$' .
+  go test -count=1 -timeout 15m -v -run '^TestCompiledBenchmarks$' .
 benchstat "$out"/bench-*/{model,region,whole,fixed}.txt
 ```

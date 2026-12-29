@@ -5,9 +5,9 @@ import (
 	"unsafe"
 )
 
-// StudyWorkspace reports idle backing capacity for one search layout.
+// WorkspaceCapacity reports idle backing capacity for one search layout.
 // This is separate from allocated bytes per search and live model data.
-func StudyWorkspace[S comparable](m Machine[S], compact bool) int {
+func WorkspaceCapacity[S comparable](m Machine[S], compact bool) int {
 	c := m.execution.scratch()
 	if c == nil {
 		return 0
@@ -23,14 +23,14 @@ func StudyWorkspace[S comparable](m Machine[S], compact bool) int {
 	return cap(c.copies.slots)*4 + cap(c.copies.keys)*int(unsafe.Sizeof(m.Initial))
 }
 
-func StudyRejectedSwap(err error) int {
+func RejectedSwap(err error) int {
 	if v, ok := err.(swapViolation); ok {
 		return v.left
 	}
 	return -1
 }
 
-func StudyEntry(m Machine[ModelState], s ModelState, id int) string {
+func EntryLabel(m Machine[ModelState], s ModelState, id int) string {
 	label, ok := m.model.nativeStep(s, id)
 	if !ok {
 		panic("missing native entry")
@@ -60,4 +60,4 @@ func CompileLiteral(cfg ModelConfig, source string, line int, input ...any) (Mac
 	return build(root, cfg.Mode, a, nil), nil
 }
 
-const StudyCallbackSlots = callbackSlots
+const CallbackSlots = callbackSlots

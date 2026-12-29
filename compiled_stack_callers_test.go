@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestStudyStackCallers(t *testing.T) {
+func TestCompiledStackCallers(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -23,37 +23,37 @@ func TestStudyStackCallers(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.all)
 			code := frameCode(t, fn, pkg.Func(tc.helper))
-			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			if tc.name == "StackPointerCallers" {
-				checkFixedStudy(t, dir, "stackpointercallers", code)
+				checkFixedFixture(t, dir, "stackpointercallers", code)
 				return
 			}
 			if tc.name == "StackPrivateCallers" {
-				checkFixedStudy(t, dir, "stackprivatecallers", code)
+				checkFixedFixture(t, dir, "stackprivatecallers", code)
 				return
 			}
 			code = fmt.Appendf(code, "const firstSSA, secondSSA = %d, %d\n", tc.first, tc.second)
-			checkFixedStudy(t, dir, "stackcallers", code)
+			checkFixedFixture(t, dir, "stackcallers", code)
 		})
 	}
 }
 
-func TestStudyStackChoice(t *testing.T) {
+func TestCompiledStackChoice(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("StackChoice")
 	checkFixedGraph(t, dir, fn, 16, 18, 3, 3)
 	code := frameCode(t, fn, pkg.Func("sumDepth"))
-	checkStudyGraph(t, dir, fn, code, 16, 18, 3, 3, 0)
-	checkFixedStudy(t, dir, "stackchoice", code)
+	checkCompiledGraph(t, dir, fn, code, 16, 18, 3, 3, 0)
+	checkFixedFixture(t, dir, "stackchoice", code)
 }
 
-func TestStudyConsumedChoice(t *testing.T) {
+func TestCompiledConsumedChoice(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("StackConsumedChoice")
 	checkFixedGraph(t, dir, fn, 17, 17, 3, 3)
 	code := frameCode(t, fn, pkg.Func("sumDepth"))
-	checkStudyGraph(t, dir, fn, code, 17, 17, 3, 3, 0)
-	checkFixedStudy(t, dir, "stackconsumed", code)
+	checkCompiledGraph(t, dir, fn, code, 17, 17, 3, 3, 0)
+	checkFixedFixture(t, dir, "stackconsumed", code)
 }

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedDeferredCloseSSA(t *testing.T) {
+func TestFixedDeferredClose(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"DeferredEarly", "DeferredOther", "DeferredLater", "DeferredTwice", "DeferredMix", "DeferredLoop", "DeferredNil", "DeferredRebind", "DeferredPointer", "DeferredClosure"} {
@@ -20,7 +20,7 @@ func TestFixedDeferredCloseSSA(t *testing.T) {
 	t.Run("DeferredOnly", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("DeferredOnly"), 4, 5, 2, 2) })
 	t.Run("DeferredHelper", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("DeferredHelper"), 12, 18, 7, 11) })
 	t.Run("DeferredPanic", func(t *testing.T) {
-		compareFixedStudy(t, dir, "closepanic", fixedWithModel(t, pkg.Func("DeferredPanic")))
+		compareFixedFixture(t, dir, "closepanic", fixedWithModel(t, pkg.Func("DeferredPanic")))
 	})
 	t.Run("Run", func(t *testing.T) {
 		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^(TestCaseDeferredClose|TestDeferredCloseShared)$", ".")
@@ -31,7 +31,7 @@ func TestFixedDeferredCloseSSA(t *testing.T) {
 	t.Run("fusedDeferredClose", func(t *testing.T) { checkFixedGraph(t, model, m.Func("fusedDeferredClose"), 16, 24, 9, 16) })
 }
 
-func TestFixedAtomicCloseSSA(t *testing.T) {
+func TestFixedAtomicClose(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := loadTestPackage(t, dir)
 	t.Run("ReverseClose", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("ReverseClose"), 2, 2, 1, 1) })
@@ -43,7 +43,7 @@ func TestFixedAtomicCloseSSA(t *testing.T) {
 	t.Run("AtomicClose", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("AtomicClose"), 18, 26, 9, 16) })
 }
 
-func TestStudySharedClose(t *testing.T) {
+func TestCompiledSharedClose(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := loadTestPackage(t, dir)
 	t.Run("DeferredOrder", func(t *testing.T) { checkSharedLoop(t, dir, pkg.Func("DeferredOrder"), 4, 4, 1, 1) })

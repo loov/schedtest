@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestFixedProgressSSA(t *testing.T) {
+func TestFixedProgress(t *testing.T) {
 	const dir = "internal/ssac/testdata/progress"
 	t.Run("Boundary", func(t *testing.T) {
 		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(Progress|ReadOnly|ModelReadOnly)$", ".")
@@ -31,7 +31,7 @@ func TestFixedProgressSSA(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nconst misuseSSA = %q\n", tc.misuse)
-			checkFixedStudy(t, model, "readonly", code)
+			checkFixedFixture(t, model, "readonly", code)
 		})
 	}
 	for _, tc := range []struct {
@@ -46,7 +46,7 @@ func TestFixedProgressSSA(t *testing.T) {
 			fn := tests.Func(tc.name).AnonFuncs[0]
 			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst stutterSSA = %t\n", tc.stutter)
-			compareFixedStudy(t, model, "progress", code, fn)
+			compareFixedFixture(t, model, "progress", code, fn)
 		})
 	}
 	t.Run("Case", func(t *testing.T) {
@@ -54,6 +54,6 @@ func TestFixedProgressSSA(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkFixedStudy(t, model, "eventually", code)
+		checkFixedFixture(t, model, "eventually", code)
 	})
 }

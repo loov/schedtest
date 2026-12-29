@@ -5,14 +5,14 @@ import (
 	"testing"
 )
 
-func TestFixedSetupGlobalSSA(t *testing.T) {
+func TestFixedSetupGlobal(t *testing.T) {
 	// The receive must complete before reading the other operand.
 	t.Run("OperandOrder", func(t *testing.T) {
 		const dir = "internal/modeltest"
 		pkg := loadTestPackage(t, dir)
 		checkFixedGraph(t, dir, pkg.Func("TestOperandOrderActors").AnonFuncs[1], 7, 10, 4, 5)
 		fn := pkg.Func("TestOperandOrderCondition").AnonFuncs[0]
-		a, err := studyAnalysis(fn)
+		a, err := analyzeFixture(fn)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,7 +55,7 @@ func TestFixedSetupGlobalSSA(t *testing.T) {
 	}
 }
 
-func TestFixedGlobalSSA(t *testing.T) {
+func TestFixedGlobal(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -78,7 +78,7 @@ func TestFixedGlobalSSA(t *testing.T) {
 	}
 	t.Run("TestNativeGlobal", func(t *testing.T) {
 		fn := pkg.Func("TestNativeGlobal").AnonFuncs[0]
-		compareFixedStudy(t, dir, "globalreplay", fixedWithModel(t, fn), fn)
+		compareFixedFixture(t, dir, "globalreplay", fixedWithModel(t, fn), fn)
 	})
 	// A test can change the initial value through a helper or an
 	// importing package's initializer. Neither is reproducible.

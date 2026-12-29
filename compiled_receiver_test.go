@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedUnusedReceiverSSA(t *testing.T) {
+func TestFixedUnusedReceiver(t *testing.T) {
 	const dir = "internal/ssac/testdata/setupglobal"
 	pkg := loadTestPackage(t, dir)
 	t.Run("Push", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Push"), 3, 3, 1, 1) })
@@ -21,7 +21,7 @@ func TestFixedUnusedReceiverSSA(t *testing.T) {
 	printed := loadTestPackage(t, model).Func("TestGlobalPrinted")
 	for _, fn := range printed.AnonFuncs[:6] {
 		t.Run(fn.Name(), func(t *testing.T) {
-			compareFixedStudy(t, model, "receiverpush", fixedWithModel(t, fn), fn)
+			compareFixedFixture(t, model, "receiverpush", fixedWithModel(t, fn), fn)
 		})
 	}
 }

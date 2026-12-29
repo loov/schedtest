@@ -2,14 +2,14 @@ package schedtest
 
 import "testing"
 
-func TestStudyAssertionWrites(t *testing.T) {
+func TestCompiledAssertionWrites(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestModelAssertionWrites$", ".")
 	setTestOverlay(t, map[string]string{})
 	runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestAssertionWrites$", ".")
 }
 
-func TestStudySharedChannels(t *testing.T) {
+func TestCompiledSharedChannels(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := loadTestPackage(t, dir)
 	t.Run("close", func(t *testing.T) { checkSharedLoop(t, dir, pkg.Func("SharedClose"), 17, 25, 10, 20) })

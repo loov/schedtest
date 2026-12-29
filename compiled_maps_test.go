@@ -49,7 +49,7 @@ func TestFixedExercise(t *testing.T) {
 	pkg := loadTestPackage(t, dir)
 	checkFixedGraph(t, dir, pkg.Func("exercise"), 7, 7, 2, 2)
 	setTestOverlay(t, map[string]string{})
-	studyGoTest(t, dir, "TestCompiledExercise")
+	runGoTests(t, dir, "TestCompiledExercise")
 }
 
 func TestFixedSharedMaps(t *testing.T) {
@@ -74,7 +74,7 @@ func TestFixedSharedMaps(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return cfg.Compile(%s)}\n", fn.Name())
-			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 		})
 	}
 	for _, name := range []string{"Borrow", "LocalRange"} {
@@ -90,5 +90,5 @@ func TestFixedSharedMaps(t *testing.T) {
 		})
 	}
 	setTestOverlay(t, map[string]string{})
-	studyGoTest(t, dir, "TestSharedMaps")
+	runGoTests(t, dir, "TestSharedMaps")
 }

@@ -8,8 +8,8 @@ include padding and exclude pointed-to data. The model stores a four-byte
 ID in the key and keeps its snapshots separately.
 
 ```sh
-go test -count=1 -v -run '^TestStudy(Matched|Channel|RowBuffer)Schedules$' .
-go test -count=1 -run '^Test(FixedChannelSSA|StudyChannelOutcomes)$' .
+go test -count=1 -v -run '^TestCompiled(Matched|Channel|RowBuffer)Schedules$' .
+go test -count=1 -run '^Test(FixedChannel|CompiledChannelOutcomes)$' .
 ```
 
 ## Matched searches
@@ -138,7 +138,7 @@ git rev-parse HEAD
 go version
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
 export SCHEDTEST_STUDY_BENCH="$(mktemp -d)"
-SCHEDTEST_STUDY_FIXED=1 taskset -c 0-7 go test -count=1 -v -timeout 20m -run '^TestStudyBenchmarks$' .
+SCHEDTEST_STUDY_FIXED=1 taskset -c 0-7 go test -count=1 -v -timeout 20m -run '^TestCompiledBenchmarks$' .
 ```
 
 Compare `plan.txt` with `fixed.txt` in the logged directory. The harness

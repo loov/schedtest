@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedFormatSSA(t *testing.T) {
+func TestFixedFormat(t *testing.T) {
 	const dir = "internal/ssac/testdata/fixed"
 	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"Width", "Precision", "Index", "AliasFormat", "AliasOperand", "Formatter", "FormatterPointer", "LocalFormat", "LoopFormat", "RepeatedQuote", "GenericFormat", "GenericOperand", "SideEffectFormat"} {
@@ -15,7 +15,7 @@ func TestFixedFormatSSA(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Pause", func(t *testing.T) { compareFixedStudy(t, dir, "format", fixedWithModel(t, pkg.Func("FormatPause"))) })
+	t.Run("Pause", func(t *testing.T) { compareFixedFixture(t, dir, "format", fixedWithModel(t, pkg.Func("FormatPause"))) })
 	const model = "internal/modeltest"
 	cases := loadTestPackage(t, model).Func("TestGoBehavior").AnonFuncs
 	t.Run("Errno", func(t *testing.T) { checkFixedGraph(t, model, cases[63], 1, 1, 1, 1) })

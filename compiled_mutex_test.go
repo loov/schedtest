@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestFixedMutexSSA(t *testing.T) {
+func TestFixedMutex(t *testing.T) {
 	const dir = "internal/ssac/testdata/mutex"
 	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestMutexShared$", ".") })
 	t.Run("Entry", func(t *testing.T) {
@@ -28,7 +28,7 @@ func TestFixedMutexSSA(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		compareFixedStudy(t, dir, "cycle", code)
+		compareFixedFixture(t, dir, "cycle", code)
 	})
 	for _, name := range []string{"Conditional", "Foreign", "Double", "Lookalike", "TwiceDeferred", "OtherDefer"} {
 		t.Run(name, func(t *testing.T) {
@@ -41,7 +41,7 @@ func TestFixedMutexSSA(t *testing.T) {
 
 const mutexDir = "internal/ssac/testdata/mutex"
 
-func TestFixedMutexPlanSSA(t *testing.T) {
+func TestFixedMutexPlan(t *testing.T) {
 	pkg := loadTestPackage(t, mutexDir)
 	for _, tc := range []struct {
 		name          string
@@ -63,12 +63,12 @@ func TestFixedMutexPlanSSA(t *testing.T) {
 				code = append(code, "\nvar _ [3]frameSSA=worldSSA{}.Actors\n"...)
 			}
 			code = fmt.Appendf(code, "\nconst resetSSA,statesSSA,stepsSSA=%t,%d,%d\n", tc.reset, tc.states, tc.steps)
-			checkFixedStudy(t, mutexDir, "mutexplan", code)
+			checkFixedFixture(t, mutexDir, "mutexplan", code)
 		})
 	}
 }
 
-func TestFixedConditionSSA(t *testing.T) {
+func TestFixedCondition(t *testing.T) {
 	pkg := loadTestPackage(t, mutexDir)
 	for _, tc := range []struct {
 		name                     string
@@ -106,7 +106,7 @@ func TestFixedConditionSSA(t *testing.T) {
 	}
 }
 
-func TestFixedConditionModelSSA(t *testing.T) {
+func TestFixedConditionModel(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -126,7 +126,7 @@ func TestFixedConditionModelSSA(t *testing.T) {
 // These scenarios can lose a notification. When the waiter gets there
 // first, the last two panic instead. Check both orders, including a
 // channel rendezvous initiated by either side after Broadcast.
-func TestFixedConditionReplaySSA(t *testing.T) {
+func TestFixedConditionReplay(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -140,12 +140,12 @@ func TestFixedConditionReplaySSA(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, pkg.Func(tc.name).AnonFuncs[0])
 			code = fmt.Appendf(code, "\nconst blockedSSA = %q\nvar awakeSSA = %#v\n", tc.blocked, tc.awake)
-			compareFixedStudy(t, dir, "condreplay", code, pkg.Func(tc.name).AnonFuncs[0])
+			compareFixedFixture(t, dir, "condreplay", code, pkg.Func(tc.name).AnonFuncs[0])
 		})
 	}
 }
 
-func TestStudySharedConditions(t *testing.T) {
+func TestCompiledSharedConditions(t *testing.T) {
 	pkg := loadTestPackage(t, mutexDir)
 	for _, tc := range []struct {
 		name                     string
@@ -191,7 +191,7 @@ func TestFixedLockGroups(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, pkg.Func(tc.name))
 			code = fmt.Appendf(code, "\nconst groupsSSA=%d\n", tc.groups)
-			checkFixedStudy(t, mutexDir, "lockgroups", code)
+			checkFixedFixture(t, mutexDir, "lockgroups", code)
 		})
 	}
 }

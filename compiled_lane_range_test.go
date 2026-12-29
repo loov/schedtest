@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestFixedLaneRangeSSA(t *testing.T) {
+func TestFixedLaneRange(t *testing.T) {
 	const model = "internal/modeltest"
 	kept := loadTestPackage(t, model).Func("TestLaneKept").AnonFuncs
 	body, err := os.ReadFile("internal/ssac/testdata/fixed/lanes.txt")
@@ -28,7 +28,7 @@ func TestFixedLaneRangeSSA(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fmt.Appendf(fixedWithModel(t, kept[tc.i]), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", tc.states, tc.steps, tc.reduced, tc.edges)
-			runFixedStudy(t, model, path, code, true, kept[tc.i])
+			runFixedFixture(t, model, path, code, true, kept[tc.i])
 		})
 	}
 
@@ -52,7 +52,7 @@ func TestFixedLaneRangeSSA(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "lanes.go")
 		writeTestFile(t, path, append([]byte("package laneobserver\n"), body...))
 		code := append(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=15,37,11,24\nconst dropLiteralSSA=false\n"...)
-		runFixedStudy(t, dir, path, code, true)
+		runFixedFixture(t, dir, path, code, true)
 	})
 	t.Run("Run", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestCaseRange$", ".") })
 	for _, name := range []string{"VariableShift", "VariableDivisor", "CrossColumn", "LockInScan", "OtherGlobal"} {

@@ -257,13 +257,13 @@ separate cores. Compare within each series.
 
 ```sh
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
-tests='^TestFixed(Channel.*|CaseChannel|DeferredClose|AtomicClose)SSA$'
-go test -count=1 -run "$tests|^TestStudyChannelSchedules$" .
+tests='^TestFixed(Channel.*|CaseChannel|DeferredClose|AtomicClose)$'
+go test -count=1 -run "$tests|^TestCompiledChannelSchedules$" .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .
 out=$(mktemp -d)
 SCHEDTEST_STUDY_CHANNELS=1 SCHEDTEST_STUDY_BENCH="$out" \
-  taskset -c 0-7 go test -count=1 -v -run '^TestStudyBenchmarks$' .
+  taskset -c 0-7 go test -count=1 -v -run '^TestCompiledBenchmarks$' .
 benchstat "$out"/bench-*/{model,region,whole,fixed}.txt
 ```
 

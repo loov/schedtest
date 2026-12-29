@@ -440,7 +440,7 @@ Timing excludes compilation, process startup and the warmup.
 out=$(mktemp -d)
 GOMAXPROCS=4 GOMEMLIMIT=4GiB SCHEDTEST_STUDY_READERS=1 \
   SCHEDTEST_STUDY_BENCH="$out" taskset -c 8-11 go test -count=1 -v \
-  -timeout 15m -run '^TestStudyBenchmarks$' .
+  -timeout 15m -run '^TestCompiledBenchmarks$' .
 benchstat "$out"/bench-*/{interpret,fixed}.txt
 ```
 
@@ -462,17 +462,17 @@ variants over 12 rounds at 100 ms. Compare within each series.
 
 ```sh
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
-tests='^Test(Fixed(Assertion|Condition|Delivery|Mutex|RWMutex|ReaderOwner|SetupLock|SetupHelper|TryLock).*SSA|Study(SharedConditions|Lockers|SharedTryLock|TryLockHistory))$'
+tests='^Test(Fixed(Assertion|Condition|Delivery|Mutex|RWMutex|ReaderOwner|SetupLock|SetupHelper|TryLock).*|Compiled(SharedConditions|Lockers|SharedTryLock|TryLockHistory))$'
 go test -count=1 -run "$tests" .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 GOARCH=386 go test -count=1 -run "$tests" .
 export SCHEDTEST_STUDY_MUTEXES=1
 out=$(mktemp -d)
 SCHEDTEST_STUDY_BENCH="$out" taskset -c 0-7 go test -count=1 -v \
-  -timeout 15m -run '^TestStudyBenchmarks$' .
+  -timeout 15m -run '^TestCompiledBenchmarks$' .
 benchstat "$out"/bench-*/{model,region,whole,plan,fixed}.txt
 paired=$(mktemp -d)
 SCHEDTEST_STUDY_BENCH="$paired" SCHEDTEST_STUDY_FIXED=1 \
-  taskset -c 0-7 go test -count=1 -v -timeout 15m -run '^TestStudyBenchmarks$' .
+  taskset -c 0-7 go test -count=1 -v -timeout 15m -run '^TestCompiledBenchmarks$' .
 benchstat "$paired"/bench-*/{plan,fixed}.txt
 ```

@@ -37,7 +37,7 @@ func frameCode(t *testing.T, fn, target *ssa.Function) []byte {
 	return appendModelFactory(fn, src)
 }
 
-func TestStudyExplicitFrames(t *testing.T) {
+func TestCompiledExplicitFrames(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -52,7 +52,7 @@ func TestStudyExplicitFrames(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			code := frameCode(t, fn, pkg.Func(tc.helper))
-			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			if tc.name == "FramedCalls" {
 				checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.all)
 			}
@@ -70,16 +70,16 @@ func TestStudyExplicitFrames(t *testing.T) {
 	})
 	t.Run("Fault", func(t *testing.T) {
 		fn := pkg.Func("FramedFault")
-		compareFixedStudy(t, dir, "framefault", frameCode(t, fn, pkg.Func("maybeFault")))
-		compareFixedStudy(t, dir, "framefault", fixedWithModel(t, fn))
+		compareFixedFixture(t, dir, "framefault", frameCode(t, fn, pkg.Func("maybeFault")))
+		compareFixedFixture(t, dir, "framefault", fixedWithModel(t, fn))
 	})
 }
 
-func TestStudySharedReturns(t *testing.T) {
+func TestCompiledSharedReturns(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("SharedReturns")
 	code := frameCode(t, fn, pkg.Func("pick"))
-	checkFixedStudy(t, dir, "shared", code)
-	checkStudyGraph(t, dir, fn, code, 35, 35, 8, 8, 0)
+	checkFixedFixture(t, dir, "shared", code)
+	checkCompiledGraph(t, dir, fn, code, 35, 35, 8, 8, 0)
 }

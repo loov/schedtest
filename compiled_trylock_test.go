@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedTryLockSSA(t *testing.T) {
+func TestFixedTryLock(t *testing.T) {
 	const dir = "internal/ssac/testdata/trylock"
 	pkg := loadTestPackage(t, dir)
 	// A successful attempt can signal before the other actor locks.
@@ -43,16 +43,16 @@ func TestFixedTryLockSSA(t *testing.T) {
 	}
 }
 
-func TestFixedTryLockReplaySSA(t *testing.T) {
+func TestFixedTryLockReplay(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	// In "load then Unlock", TryLock can fail after the holder
 	// reads stopped but before the holder releases the lock.
 	fn := pkg.Func("TestLitmus").AnonFuncs[13]
-	compareFixedStudy(t, dir, "tryreplay", fixedWithModel(t, fn), fn)
+	compareFixedFixture(t, dir, "tryreplay", fixedWithModel(t, fn), fn)
 }
 
-func TestStudySharedTryLock(t *testing.T) {
+func TestCompiledSharedTryLock(t *testing.T) {
 	const dir = "internal/ssac/testdata/trylock"
 	pkg := loadTestPackage(t, dir)
 	t.Run("WaitReady", func(t *testing.T) {
@@ -86,12 +86,12 @@ func TestStudySharedTryLock(t *testing.T) {
 	}
 }
 
-func TestStudyTryLockHistory(t *testing.T) {
+func TestCompiledTryLockHistory(t *testing.T) {
 	const dir = "internal/ssac/testdata/trylock"
 	pkg := loadTestPackage(t, dir)
 	code, err := compileSharedMachine(pkg.Func("TryShared"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedStudy(t, dir, "tryhistory", code)
+	checkFixedFixture(t, dir, "tryhistory", code)
 }

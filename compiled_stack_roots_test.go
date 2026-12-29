@@ -2,7 +2,7 @@ package schedtest
 
 import "testing"
 
-func TestStudyStackRoots(t *testing.T) {
+func TestCompiledStackRoots(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -19,10 +19,10 @@ func TestStudyStackRoots(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.all)
 			code := frameCode(t, fn, pkg.Func(tc.helper))
-			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			switch tc.name {
 			case "StackFixedRoots":
-				checkFixedStudy(t, dir, "stackfixed", code)
+				checkFixedFixture(t, dir, "stackfixed", code)
 				return
 			case "StackRoots":
 				code = append(code, `
@@ -41,7 +41,7 @@ func wantRootSSA(r *rootsSSA, i int, p, q addrSSA) {
 			default:
 				return
 			}
-			checkFixedStudy(t, dir, "stackroots", code)
+			checkFixedFixture(t, dir, "stackroots", code)
 		})
 	}
 }

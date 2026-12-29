@@ -6,13 +6,13 @@ import (
 	"testing"
 )
 
-func TestFixedDeliverySSA(t *testing.T) {
+func TestFixedDelivery(t *testing.T) {
 	const dir = "examples/channel"
 	fn := loadTestPackage(t, dir).Func("TestDelivery").AnonFuncs[0]
 	checkFixedGraph(t, dir, fn, 9, 12, 4, 6)
 }
 
-func TestFixedAssertionSSA(t *testing.T) {
+func TestFixedAssertion(t *testing.T) {
 	const dir = "internal/ssac/testdata/fixed"
 	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"SharedArgs", "LateStore", "AliasArgs", "PointerArg", "HelperAliasArgs", "HelperPointerArg", "DynamicWidth", "Repeated", "NamedError"} {
@@ -27,10 +27,10 @@ func TestFixedAssertionSSA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compareFixedStudy(t, dir, "assert", code)
+	compareFixedFixture(t, dir, "assert", code)
 }
 
-func TestFixedHelperAssertionsSSA(t *testing.T) {
+func TestFixedHelperAssertions(t *testing.T) {
 	const dir = "internal/ssac/testdata/fixed"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct{ name, message string }{
@@ -42,7 +42,7 @@ func TestFixedHelperAssertionsSSA(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, pkg.Func(tc.name))
 			code = fmt.Appendf(code, "const messageSSA = %q\n", tc.message)
-			compareFixedStudy(t, dir, "asserthelper", code)
+			compareFixedFixture(t, dir, "asserthelper", code)
 		})
 	}
 }

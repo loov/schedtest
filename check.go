@@ -34,6 +34,6 @@ func checkMachine(t testing.TB, m Machine[ModelState], err error, opts Options) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Log("schedtest: compiled SSA runner")
+	t.Log("schedtest: compiled scenarios")
 	return m.Search(t, opts)
 }

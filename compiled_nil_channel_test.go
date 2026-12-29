@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedNilChannelSSA(t *testing.T) {
+func TestFixedNilChannel(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := loadTestPackage(t, dir)
 	t.Run("Limits", func(t *testing.T) {

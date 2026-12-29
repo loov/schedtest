@@ -11,7 +11,7 @@ import (
 // The result can be synthesized only if the deferred closure directly
 // consumes the panic, has no other effects and writes the private bool.
 // Calling a function named recover does not prove any of those things.
-func TestStudyRecoveryLimits(t *testing.T) {
+func TestCompiledRecoveryLimits(t *testing.T) {
 	cases := []struct {
 		name, body string
 		accepted   bool

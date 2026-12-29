@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedCallbackSSA(t *testing.T) {
+func TestFixedCallback(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {

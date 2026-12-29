@@ -140,12 +140,12 @@ from the repository root.
 
 ```sh
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
-go test -count=1 -run '^TestFixedAtomic.*SSA$' .
+go test -count=1 -run '^TestFixedAtomic.*$' .
 export SCHEDTEST_STUDY_ATOMICS=1 SCHEDTEST_STUDY_FIXED=1 SCHEDTEST_STUDY_BUILD=1
 out=$(mktemp -d)
 mkdir "$out/warm" "$out/cold"
-SCHEDTEST_STUDY_BENCH="$out/warm" taskset -c 8-15 go test -count=1 -v -run '^TestStudyBenchmarks$' .
-SCHEDTEST_STUDY_BENCH="$out/cold" SCHEDTEST_STUDY_COLD=1 taskset -c 8-15 go test -count=1 -v -run '^TestStudyBenchmarks$' .
+SCHEDTEST_STUDY_BENCH="$out/warm" taskset -c 8-15 go test -count=1 -v -run '^TestCompiledBenchmarks$' .
+SCHEDTEST_STUDY_BENCH="$out/cold" SCHEDTEST_STUDY_COLD=1 taskset -c 8-15 go test -count=1 -v -run '^TestCompiledBenchmarks$' .
 ```
 
 Run the warm binaries in fresh processes, reversing the order on

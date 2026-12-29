@@ -139,10 +139,10 @@ the following commands at the repository root with benchstat on PATH.
 
 ```sh
 export GOMAXPROCS=8 GOMEMLIMIT=4GiB
-go test -count=1 -run '^TestFixedSliceSSA$' .
+go test -count=1 -run '^TestFixedSlice$' .
 go test -count=1 ./internal/ssac ./internal/ssac/testdata/slices
 out=$(mktemp -d)
 SCHEDTEST_STUDY_SLICES=publish SCHEDTEST_STUDY_BENCH="$out" \
-  go test -count=1 -v -timeout 15m -run '^TestStudyBenchmarks$' .
+  go test -count=1 -v -timeout 15m -run '^TestCompiledBenchmarks$' .
 benchstat "$out"/bench-*/{model,region,whole,fixed}.txt
 ```

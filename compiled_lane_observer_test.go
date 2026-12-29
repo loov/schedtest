@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestFixedLaneObserverSSA(t *testing.T) {
+func TestFixedLaneObserver(t *testing.T) {
 	const dir = "internal/ssac/testdata/laneobserver"
 	pkg := loadTestPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) {
@@ -53,7 +53,7 @@ func TestFixedLaneObserverSSA(t *testing.T) {
 			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.paths)
 			code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", tc.states, tc.steps, tc.reduced, tc.edges)
 			code = fmt.Appendf(code, "func init(){rejectedSwapSSA=%d}\n", tc.swap)
-			runFixedStudy(t, dir, path, code, true)
+			runFixedFixture(t, dir, path, code, true)
 		})
 	}
 }

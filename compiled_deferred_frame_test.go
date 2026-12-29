@@ -2,7 +2,7 @@ package schedtest
 
 import "testing"
 
-func TestStudyDeferredFrames(t *testing.T) {
+func TestCompiledDeferredFrames(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -16,14 +16,14 @@ func TestStudyDeferredFrames(t *testing.T) {
 			fn := pkg.Func(tc.setup)
 			check := func(t *testing.T, code []byte) {
 				t.Helper()
-				checkFixedStudy(t, dir, tc.fixture, code)
-				checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+				checkFixedFixture(t, dir, tc.fixture, code)
+				checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			}
 			t.Run("expanded", func(t *testing.T) { check(t, fixedWithModel(t, fn)) })
 			t.Run("framed", func(t *testing.T) {
 				code := frameCode(t, fn, pkg.Func(tc.helper))
 				if tc.setup == "DeferredElement" {
-					checkFixedStudy(t, dir, "deferstack", code)
+					checkFixedFixture(t, dir, "deferstack", code)
 				}
 				check(t, code)
 			})

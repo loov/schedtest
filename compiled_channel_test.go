@@ -6,10 +6,10 @@ import (
 	"testing"
 )
 
-// TestStudyChannelSchedules records the scheduling semantics a compiled
+// TestCompiledChannelSchedules records the scheduling semantics a compiled
 // channel operation must match. The saved plan needs its own build
 // because its constructor and state are private to the example.
-func TestStudyChannelSchedules(t *testing.T) {
+func TestCompiledChannelSchedules(t *testing.T) {
 	const dir = "examples/selectcase"
 	src, err := os.ReadFile("internal/ssac/testdata/fixed/channels.txt")
 	if err != nil {
@@ -22,7 +22,7 @@ func TestStudyChannelSchedules(t *testing.T) {
 	t.Log(runTestCommand(t, dir, bin, "-test.v", "-test.run=^TestChannelSchedules$"))
 }
 
-func TestFixedChannelSSA(t *testing.T) {
+func TestFixedChannel(t *testing.T) {
 	const examples = "examples/selectcase"
 	const cases = "internal/ssac/testdata/selectcase"
 	for _, dir := range []string{examples, cases} {
@@ -52,7 +52,7 @@ func TestFixedChannelSSA(t *testing.T) {
 	}
 }
 
-func TestFixedChannelLimitsSSA(t *testing.T) {
+func TestFixedChannelLimits(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"MixedClose", "LoopClose", "Records", "Both", "CloseFirst", "Twice", "Later", "Rebind", "ReboundAlias", "AliasClose", "Missing", "Pointers"} {
@@ -66,20 +66,20 @@ func TestFixedChannelLimitsSSA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedStudy(t, dir, "stuck", code)
+	checkFixedFixture(t, dir, "stuck", code)
 }
 
-func TestFixedChannelReplaySSA(t *testing.T) {
+func TestFixedChannelReplay(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	fn := loadTestPackage(t, dir).Func("Snapshot")
 	code, err := compileFixedSetup(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	compareFixedStudy(t, dir, "channelreplay", code)
+	compareFixedFixture(t, dir, "channelreplay", code)
 }
 
-func TestFixedPanicSSA(t *testing.T) {
+func TestFixedPanic(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := loadTestPackage(t, dir)
 	checkFixedGraph(t, dir, pkg.Func("RecoverPanic"), 1, 1, 1, 1)
@@ -100,12 +100,12 @@ func TestFixedPanicSSA(t *testing.T) {
 				t.Fatal(err)
 			}
 			code = append(code, "\nvar setupSSA = "+name+"\n"...)
-			compareFixedStudy(t, dir, "panic", code)
+			compareFixedFixture(t, dir, "panic", code)
 		})
 	}
 }
 
-func TestFixedChannelAliasesSSA(t *testing.T) {
+func TestFixedChannelAliases(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := loadTestPackage(t, dir)
 	t.Run("Alias", func(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedCallsSSA(t *testing.T) {
+func TestFixedCalls(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -33,7 +33,7 @@ func TestFixedCallsSSA(t *testing.T) {
 	}
 }
 
-func TestFixedModelCallsSSA(t *testing.T) {
+func TestFixedModelCalls(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	t.Run("ClosureRelocation", func(t *testing.T) {
@@ -59,7 +59,7 @@ func TestFixedModelCallsSSA(t *testing.T) {
 	}
 }
 
-func TestFixedRecursiveSSA(t *testing.T) {
+func TestFixedRecursive(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	t.Run("Recursion", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Recursion"), 61, 75, 15, 15) })
@@ -73,7 +73,7 @@ func TestFixedRecursiveSSA(t *testing.T) {
 	}
 }
 
-func TestFixedResultDeferSSA(t *testing.T) {
+func TestFixedResultDefer(t *testing.T) {
 	const dir = "internal/ssac/testdata/dynamic"
 	pkg := loadTestPackage(t, dir)
 	t.Run("recursiveFrames", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("recursiveFrames"), 10, 13, 4, 4) })
@@ -90,7 +90,7 @@ func TestFixedResultDeferSSA(t *testing.T) {
 	}
 }
 
-func TestFixedClosuresSSA(t *testing.T) {
+func TestFixedClosures(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	t.Run("Closures", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Closures"), 8, 9, 2, 2) })
@@ -107,7 +107,7 @@ func TestFixedClosuresSSA(t *testing.T) {
 	}
 }
 
-func TestFixedRecordResultsSSA(t *testing.T) {
+func TestFixedRecordResults(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {

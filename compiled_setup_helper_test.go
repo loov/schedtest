@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestFixedSetupHelperSSA(t *testing.T) {
+func TestFixedSetupHelper(t *testing.T) {
 	const dir = "internal/ssac/testdata/setuphelper"
 	pkg := loadTestPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestShared$", ".") })
@@ -40,7 +40,7 @@ func TestFixedSetupHelperSSA(t *testing.T) {
 	}
 }
 
-func TestFixedSetupHelperModelSSA(t *testing.T) {
+func TestFixedSetupHelperModel(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	setups := pkg.Func("TestWriterMutexWindows").AnonFuncs

@@ -2,7 +2,7 @@ package schedtest
 
 import "testing"
 
-func TestStudyFrameResults(t *testing.T) {
+func TestCompiledFrameResults(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -19,7 +19,7 @@ func TestStudyFrameResults(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			code := frameCode(t, fn, pkg.Func(tc.helper))
-			checkStudyGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
+			checkCompiledGraph(t, dir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
 			if tc.name == "FrameAddresses" {
 				checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.all)
 			}
@@ -27,8 +27,8 @@ func TestStudyFrameResults(t *testing.T) {
 	}
 	t.Run("Fault", func(t *testing.T) {
 		fn := pkg.Func("FramePairFault")
-		compareFixedStudy(t, dir, "framefault", frameCode(t, fn, pkg.Func("pairFault")))
-		compareFixedStudy(t, dir, "framefault", fixedWithModel(t, fn))
+		compareFixedFixture(t, dir, "framefault", frameCode(t, fn, pkg.Func("pairFault")))
+		compareFixedFixture(t, dir, "framefault", fixedWithModel(t, fn))
 	})
 	t.Run("ClosureResult", func(t *testing.T) {
 		fn := pkg.Func("Closures")

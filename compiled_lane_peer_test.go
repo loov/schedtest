@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedLanePeerSSA(t *testing.T) {
+func TestFixedLanePeer(t *testing.T) {
 	pkg := loadTestPackage(t, laneDir)
 	t.Run("Boundary", func(t *testing.T) { runTestCommand(t, laneDir, "go", "test", "-count=1", "-run", "Peers$", ".") })
 	for _, name := range []string{"PeerLeakWrite", "PeerAddress", "PeerLeak", "PeerFour"} {

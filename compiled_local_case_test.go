@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestStudyLocalCase(t *testing.T) {
+func TestCompiledLocalCase(t *testing.T) {
 	const dir = "internal/ssac/testdata/caseinput"
 	// Require the source diagnostics from fixed generation separately.
 	// Run can use managed frames for both of these cases.

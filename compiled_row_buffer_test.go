@@ -8,7 +8,7 @@ import (
 
 // The generated transfer state and the original setup are private
 // to the example. Compare them in an ordinary test overlay there.
-func TestStudyRowBufferSchedules(t *testing.T) {
+func TestCompiledRowBufferSchedules(t *testing.T) {
 	const dir = "examples/rowbuffer"
 	src, err := os.ReadFile("internal/ssac/testdata/fixed/rowbuffer.txt")
 	if err != nil {
@@ -24,10 +24,10 @@ func TestStudyRowBufferSchedules(t *testing.T) {
 	writeTestFile(t, path, src)
 	files[dest] = path
 	setTestOverlay(t, files)
-	studyGoTest(t, dir, "TestTransferGraph", "TestTransfer", "TestInterruptible", "TestDeadlineRace")
+	runGoTests(t, dir, "TestTransferGraph", "TestTransfer", "TestInterruptible", "TestDeadlineRace")
 }
 
-func TestStudyCompiledRowBuffer(t *testing.T) {
+func TestCompiledRowBuffer(t *testing.T) {
 	const dir = "examples/rowbuffer"
 	pkg := loadTestPackage(t, dir)
 	checkFixedGraph(t, dir, pkg.Func("Transfer"), 1387, 4332, 2946, 0)

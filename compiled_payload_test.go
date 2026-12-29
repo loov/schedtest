@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestStudyRecoverPayload(t *testing.T) {
+func TestCompiledRecoverPayload(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -25,7 +25,7 @@ func TestStudyRecoverPayload(t *testing.T) {
 // A call may publish a scalar only to a private cell read after the
 // call. Aliases, pointer escapes and untracked writes would make those
 // reads observe something other than the recovered value.
-func TestStudyRecoverPayloadLimits(t *testing.T) {
+func TestCompiledRecoverPayloadLimits(t *testing.T) {
 	cases := []struct {
 		name, body string
 		ok         bool
@@ -68,7 +68,7 @@ func indirectPayload() any {return recover()}
 	}
 }
 
-func TestStudyPayloadTypes(t *testing.T) {
+func TestCompiledPayloadTypes(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	fn := loadTestPackage(t, dir).Func("PayloadTypes")
 	checkFixedGraph(t, dir, fn, 8, 13, 6, 6)
@@ -76,7 +76,7 @@ func TestStudyPayloadTypes(t *testing.T) {
 
 // Neither the helper nor the caller is large on its own. Each return
 // adds an incoming value for each later observation of the payload.
-func TestStudyPayloadBudget(t *testing.T) {
+func TestCompiledPayloadBudget(t *testing.T) {
 	src := []byte(`package structcase
 import st "github.com/loov/schedtest"
 `)
@@ -107,13 +107,13 @@ func Budget%d(s *st.Scenario) {
 	}
 }
 
-func TestStudyPayloadReplacement(t *testing.T) {
+func TestCompiledPayloadReplacement(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	fn := loadTestPackage(t, dir).Func("PayloadReplacement")
 	checkFixedGraph(t, dir, fn, 4, 6, 3, 3)
 }
 
-func TestStudyPayloadRuntime(t *testing.T) {
+func TestCompiledPayloadRuntime(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	fn := loadTestPackage(t, dir).Func("PayloadRuntime")
 	checkFixedGraph(t, dir, fn, 7, 11, 5, 5)

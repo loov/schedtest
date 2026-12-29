@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedScriptSSA(t *testing.T) {
+func TestFixedScript(t *testing.T) {
 	const dir = "internal/ssac/testdata/progress"
 	t.Run("Boundary", func(t *testing.T) {
 		runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(Script|Labels|ModelWitnesses|Changes|RecordChanges|RecordInputChanges|ModelChoices|ModelDynamicChoices)$", ".")
@@ -13,7 +13,7 @@ func TestFixedScriptSSA(t *testing.T) {
 	t.Run("NamedChoices", func(t *testing.T) {
 		setTestOverlay(t, map[string]string{})
 		out := runTestCommand(t, dir, "go", "test", "-count=1", "-v", "-run", "^Test(NamedChoices|DynamicChoices)$", ".")
-		if strings.Count(out, "schedtest: compiled SSA runner") != 2 {
+		if strings.Count(out, "schedtest: compiled scenarios") != 2 {
 			t.Fatal(out)
 		}
 	})
@@ -38,7 +38,7 @@ func TestFixedScriptSSA(t *testing.T) {
 	})
 	t.Run("HelperOptions", func(t *testing.T) {
 		fn := pkg.Func("helperOptions")
-		checkStudyGraph(t, dir, fn, frameCode(t, fn, pkg.Func("pick")), 4, 5, 2, 2, 0)
+		checkCompiledGraph(t, dir, fn, frameCode(t, fn, pkg.Func("pick")), 4, 5, 2, 2, 0)
 	})
 	for _, tc := range []struct{ name, file string }{
 		{"emptyNames", "names_test.go"},

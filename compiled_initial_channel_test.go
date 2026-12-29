@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestFixedInitialChannelSSA(t *testing.T) {
+func TestFixedInitialChannel(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := loadTestPackage(t, dir)
 	t.Run("Initial", func(t *testing.T) {
@@ -33,7 +33,7 @@ func TestFixedInitialChannelSSA(t *testing.T) {
 			fn := m.Func(name).AnonFuncs[0]
 			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst firstFailsSSA=%t\n", name == "TestNativeImplicitChoice")
-			compareFixedStudy(t, model, "initialpanic", code, fn)
+			compareFixedFixture(t, model, "initialpanic", code, fn)
 		})
 	}
 }

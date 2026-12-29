@@ -9,17 +9,17 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func TestStudyGuardedTree(t *testing.T) {
+func TestCompiledGuardedTree(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("GuardedTree")
 	// Depths zero, one and two visit one, three and seven calls.
 	checkFixedGraph(t, dir, fn, 13, 15, 3, 3)
 	code := frameCode(t, fn, pkg.Func("guardedTree"))
-	checkStudyGraph(t, dir, fn, code, 13, 15, 3, 3, 0)
+	checkCompiledGraph(t, dir, fn, code, 13, 15, 3, 3, 0)
 }
 
-func TestStudyDepthLimits(t *testing.T) {
+func TestCompiledDepthLimits(t *testing.T) {
 	// Work counts the whole helper at every invocation, even at depth
 	// zero. Give the 25-instruction tree 999 more debug references so
 	// the 65,536 budget holds exactly 64 calls. Depth five uses 63.
@@ -143,11 +143,11 @@ func %s(s *st.Scenario) {
 	}
 }
 
-func TestStudyReturnGuard(t *testing.T) {
+func TestCompiledReturnGuard(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("ReturnGuard")
 	checkFixedGraph(t, dir, fn, 3, 3, 1, 1)
 	code := frameCode(t, fn, pkg.Func("depthFlag"))
-	checkStudyGraph(t, dir, fn, code, 3, 3, 1, 1, 0)
+	checkCompiledGraph(t, dir, fn, code, 3, 3, 1, 1, 0)
 }

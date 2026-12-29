@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestStudyPanicReplacement(t *testing.T) {
+func TestCompiledPanicReplacement(t *testing.T) {
 	const dir = "internal/ssac/testdata/selectcase"
 	pkg := loadTestPackage(t, dir)
 	// A replacement on an ordinary return can leave the original
@@ -44,7 +44,7 @@ func TestStudyPanicReplacement(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			code := fixedWithModel(t, pkg.Func(tc.name))
 			code = fmt.Appendf(code, "var stepsSSA = %#v\nvar storesSSA = %#v\nconst variantsSSA = %d\nfunc observedSSA(s worldSSA) int32 {return %s}\n", tc.labels, tc.stores, tc.variants, tc.observed)
-			compareFixedStudy(t, dir, "repanic", code)
+			compareFixedFixture(t, dir, "repanic", code)
 		})
 	}
 }

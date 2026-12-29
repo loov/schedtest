@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedElementArgSSA(t *testing.T) {
+func TestFixedElementArg(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	t.Run("Slice", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("ElementArg"), 12, 13, 4, 4) })
@@ -22,24 +22,24 @@ func TestFixedElementArgSSA(t *testing.T) {
 	})
 }
 
-func TestFixedRebindElementSSA(t *testing.T) {
+func TestFixedRebindElement(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("RebindElement"), 8, 8, 3, 3)
 }
 
-func TestFixedElementBoundarySSA(t *testing.T) {
+func TestFixedElementBoundary(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	// Run the SharedMemory reference before trapping legacy dispatch
 	// in both go test builds that exercise Run.
 	runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^Test(StructShared|PublishedShared)$", ".")
 	setTestOverlay(t, map[string]string{})
 	out := runTestCommand(t, dir, "go", "test", "-count=1", "-v", "-run", "^Test(CaseArguments|PublishedElements|ViewCallbacks)$", ".")
-	if strings.Count(out, "schedtest: compiled SSA runner") != 3 {
+	if strings.Count(out, "schedtest: compiled scenarios") != 3 {
 		t.Fatal(out)
 	}
 }
 
-func TestFixedElementResultsSSA(t *testing.T) {
+func TestFixedElementResults(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -59,17 +59,17 @@ func TestFixedElementResultsSSA(t *testing.T) {
 	}
 }
 
-func TestFixedIndexFaultsSSA(t *testing.T) {
+func TestFixedIndexFaults(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"BadSliceIndex", "BadArrayIndex", "BadUnsignedIndex", "BadReboundIndex", "BadStride"} {
 		t.Run(name, func(t *testing.T) {
-			compareFixedStudy(t, dir, "framefault", fixedWithModel(t, pkg.Func(name)))
+			compareFixedFixture(t, dir, "framefault", fixedWithModel(t, pkg.Func(name)))
 		})
 	}
 }
 
-func TestFixedDeferredIndexSSA(t *testing.T) {
+func TestFixedDeferredIndex(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
 	pkg := loadTestPackage(t, dir)
 	checkFaultArms(t, dir, pkg.Func("DeferredIndex"), 1, "s.W1")

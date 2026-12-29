@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestFixedSetupSSA(t *testing.T) {
+func TestFixedSetup(t *testing.T) {
 	const dir = "internal/ssac/testdata/setupcase"
 	pkg := loadTestPackage(t, dir)
 	t.Run("SharedMemory", func(t *testing.T) { runTestCommand(t, dir, "go", "test", "-count=1", "-run", "^TestSetupShared$", ".") })
@@ -54,8 +54,8 @@ func TestFixedSetupSSA(t *testing.T) {
 	})
 }
 
-func TestFixedSetupReplaySSA(t *testing.T) {
+func TestFixedSetupReplay(t *testing.T) {
 	const dir = "internal/modeltest"
 	fn := loadTestPackage(t, dir).Func("TestLoopFieldChanges").AnonFuncs[0]
-	compareFixedStudy(t, dir, "setupreplay", fixedWithModel(t, fn), fn)
+	compareFixedFixture(t, dir, "setupreplay", fixedWithModel(t, fn), fn)
 }

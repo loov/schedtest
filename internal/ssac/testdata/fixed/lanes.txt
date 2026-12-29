@@ -23,7 +23,7 @@ func TestCompiled(t *testing.T) {
 	for _, opts := range options {
 		got, err := f.Explore(opts)
 		if opts.Verify && rejectedSwapSSA >= 0 {
-			if got.Complete || st.StudyRejectedSwap(err) != rejectedSwapSSA {
+			if got.Complete || st.RejectedSwap(err) != rejectedSwapSSA {
 				t.Fatal("compiled swap", rejectedSwapSSA, got, err)
 			}
 			continue
@@ -52,7 +52,7 @@ func TestCompare(t *testing.T) {
 	}
 	if rejectedSwapSSA >= 0 {
 		got, err := m.Explore(st.Options{Symmetry: true, Verify: true})
-		if got.Complete || st.StudyRejectedSwap(err) != rejectedSwapSSA {
+		if got.Complete || st.RejectedSwap(err) != rejectedSwapSSA {
 			t.Fatal("model swap", rejectedSwapSSA, got, err)
 		}
 	}
@@ -101,7 +101,7 @@ func TestCompare(t *testing.T) {
 			label, count := f.Offer(b, i)
 			want := l
 			if m.Unstarted(a, i) {
-				want = st.StudyEntry(m, a, i)
+				want = st.EntryLabel(m, a, i)
 			}
 			if n != count || n != 0 && want != label {
 				t.Fatal(i, want, n, label, count, b)

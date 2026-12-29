@@ -658,7 +658,7 @@ commands. At `5f0c03b1` they also time the full search.
 
 ```sh
 export SCHEDTEST_STUDY_BENCH="$(mktemp -d)"
-GOMAXPROCS=1 taskset -c 12 go test -timeout 10m -count=1 -v -run '^TestStudyFrameBenchmarks$' .
+GOMAXPROCS=1 taskset -c 12 go test -timeout 10m -count=1 -v -run '^TestCompiledFrameBenchmarks$' .
 (cd "$SCHEDTEST_STUDY_BENCH"/frames-* && benchstat inline=inline.txt explicit=explicit.txt)
 ```
 
@@ -855,16 +855,16 @@ not affect these scenarios. The [harness](../../compiled_bench_test.go)
 builds separate executables for the variants from the same fixtures.
 
 ```sh
-tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementBoundary|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?SSA$'
+tests='^TestFixed(Calls|ModelCalls|Recursive|ResultDefer|Closures|Callback|ElementArg|ElementResults|ElementBoundary|ElementPublication|IndexFaults|DeferredIndex|RebindElement|Panic|Loop)?$'
 go test -count=1 -run "$tests" .
-go test -count=1 -v -run '^Test(Study(ExplicitFrames|FrameResults|RecursiveFrames|DeferredFrames|DeferredReceive|DeferredBounds|DeferredDivide|ActorRecovery|Recover.*|Payload.*|PanicReplacement|CallbackPanic|DeferredAcquire|DeferLimits|DeferPanic|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary|DepthAnalysis|DepthAccess|ExitCases|DeepTreeRoots|SilentRoot|PointerDepth|PointerResults|DepthLimits|FrameDepth|GuardedTree|ReturnGuard)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions)SSA)$' .
+go test -count=1 -v -run '^Test(Compiled(ExplicitFrames|FrameResults|RecursiveFrames|DeferredFrames|DeferredReceive|DeferredBounds|DeferredDivide|ActorRecovery|Recover.*|Payload.*|PanicReplacement|CallbackPanic|DeferredAcquire|DeferLimits|DeferPanic|SharedReturns|StackRoots|PrivateStack|StackResult|PublishDepth|StackCallers|StackChoice|ConsumedChoice|StackTuple|StackTree|SiblingDiagnostic|FrameBoundary|DepthAnalysis|DepthAccess|ExitCases|DeepTreeRoots|SilentRoot|PointerDepth|PointerResults|DepthLimits|FrameDepth|GuardedTree|ReturnGuard)|Fixed(CellResults|ViewCallbacks|LocalClosures|HelperAssertions))$' .
 go test -count=1 -run '^Test(StackRootsSharedMemory|FaultSharedMemory|LocalClosuresShared)$' ./internal/ssac/testdata/structcase
-SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudyFrameAllocs$' .
+SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestCompiledFrameAllocs$' .
 GOFLAGS=-race go test -count=1 -run "$tests" .
 CGO_ENABLED=0 GOARCH=386 go test -count=1 -run "$tests" .
 export SCHEDTEST_STUDY_BENCH="$(mktemp -d)"
 SCHEDTEST_STUDY_CALLS=1 SCHEDTEST_STUDY_BUILD=1 \
-  go test -timeout 15m -count=1 -v -run '^TestStudyBenchmarks$' .
+  go test -timeout 15m -count=1 -v -run '^TestCompiledBenchmarks$' .
 ```
 
 Use Go 1.27.5 on linux/amd64, AMD Ryzen 9 9950X3D2. Build with

@@ -6,7 +6,7 @@ the steps and a replay flag.
 
 ```text
 --- FAIL: TestCounter (0.00s)
-    counter_test.go:27: schedtest: compiled SSA runner
+    counter_test.go:27: schedtest: compiled scenarios
     counter_test.go:27: schedtest: path 3: invariant failed at counter_test.go:34
         steps: 0:add[0]/0, 0:lock/0, 1:add[1]/0, 1:lock/0, 1:lock/0, 0:lock/0
         reduced from 3 to 2 actor switches

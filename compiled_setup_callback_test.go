@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestFixedSetupCallbackSSA(t *testing.T) {
+func TestFixedSetupCallback(t *testing.T) {
 	const dir = "internal/ssac/testdata/setupcallback"
 	pkg := loadTestPackage(t, dir)
 	t.Run("Distinct", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Distinct"), 8, 27, 20, 72) })
@@ -26,14 +26,14 @@ func TestFixedSetupCallbackSSA(t *testing.T) {
 	}
 }
 
-func TestFixedSetupCaptureModelSSA(t *testing.T) {
+func TestFixedSetupCaptureModel(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	t.Run("FusedClose", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("fusedClose"), 16, 24, 9, 16) })
 	for name, i := range map[string]int{"Load": 0, "CAS": 3} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func("TestLitmus").AnonFuncs[i]
-			compareFixedStudy(t, dir, "litmusreplay", fixedWithModel(t, fn), fn)
+			compareFixedFixture(t, dir, "litmusreplay", fixedWithModel(t, fn), fn)
 		})
 	}
 }

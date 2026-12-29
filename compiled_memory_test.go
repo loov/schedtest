@@ -8,7 +8,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func TestStudySharedMemory(t *testing.T) {
+func TestCompiledSharedMemory(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("lostUpdate")
@@ -20,14 +20,14 @@ func TestStudySharedMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compareFixedStudy(t, dir, "memory", appendModelFactory(fn, src), fn)
+	compareFixedFixture(t, dir, "memory", appendModelFactory(fn, src), fn)
 }
 
 // An address can reach a helper through a parameter or an alias.
 // Heap cells hidden by expansion, including a closure local and a
 // captured pointer, also need gates. Reject these until we can track
 // the actual address on every resume.
-func TestStudySharedMemoryLimits(t *testing.T) {
+func TestCompiledSharedMemoryLimits(t *testing.T) {
 	pkg := depthPackage(t, []byte(`package structcase
 
 import st "github.com/loov/schedtest"
@@ -89,7 +89,7 @@ func LocalCapture(s *st.Scenario) {
 // A captured slice requires a read for the header and a second read
 // for the element. The helper receives the element address, so it
 // must not load the header a second time.
-func TestStudyProtectedMemory(t *testing.T) {
+func TestCompiledProtectedMemory(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	fn := pkg.Func("TestProtectedMemory").AnonFuncs[0]
@@ -99,10 +99,10 @@ func TestStudyProtectedMemory(t *testing.T) {
 	}
 	pos := fn.Prog.Fset.Position(fn.Pos())
 	src = fmt.Appendf(src, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return st.CompileLiteral(cfg,%q,%d)}\n", pos.Filename, pos.Line)
-	checkStudyGraph(t, dir, fn, src, 50, 68, 19, 20, 0)
+	checkCompiledGraph(t, dir, fn, src, 50, 68, 19, 20, 0)
 }
 
-func TestStudySharedMemoryAliases(t *testing.T) {
+func TestCompiledSharedMemoryAliases(t *testing.T) {
 	setTestOverlay(t, map[string]string{})
 	out, err := testBoundary(t, "-run", "^TestShared(Aliases|IndexBounds|LockHistory|Replacement|NoAccess)$", ".")
 	if err != nil {
@@ -110,14 +110,14 @@ func TestStudySharedMemoryAliases(t *testing.T) {
 	}
 }
 
-func TestStudySharedMemoryIndex(t *testing.T) {
+func TestCompiledSharedMemoryIndex(t *testing.T) {
 	const dir = "internal/ssac/testdata/indexmem"
 	pkg := loadTestPackage(t, dir)
 	checkSharedLoop(t, dir, pkg.Func("Chosen"), 52, 87, 38, 252)
 	checkSharedLoop(t, dir, pkg.Func("Changed"), 36, 54, 21, 70)
 }
 
-func TestStudySharedMemoryHeaders(t *testing.T) {
+func TestCompiledSharedMemoryHeaders(t *testing.T) {
 	const dir = "internal/ssac/testdata/indexmem"
 	pkg := loadTestPackage(t, dir)
 	for _, name := range []string{"Replace", "Shift"} {
@@ -127,7 +127,7 @@ func TestStudySharedMemoryHeaders(t *testing.T) {
 	}
 }
 
-func TestStudySharedMemoryCases(t *testing.T) {
+func TestCompiledSharedMemoryCases(t *testing.T) {
 	const dir = "internal/ssac/testdata/indexmem"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
@@ -150,10 +150,10 @@ func TestStudySharedMemoryCases(t *testing.T) {
 		})
 	}
 	setTestOverlay(t, map[string]string{})
-	studyGoTest(t, dir, "TestSharedCases", "TestSharedPointers")
+	runGoTests(t, dir, "TestSharedCases", "TestSharedPointers")
 }
 
-func TestStudySharedMemoryReturns(t *testing.T) {
+func TestCompiledSharedMemoryReturns(t *testing.T) {
 	const dir = "internal/ssac/testdata/indexmem"
 	fn := loadTestPackage(t, dir).Func("Returned")
 	checkFixedGraph(t, dir, fn, 13, 19, 8, 9)
@@ -179,10 +179,10 @@ func modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){
 }
 `, input, input, fn.Name())
 
-	checkBoundStudyGraph(t, dir, fn, src, states, steps, runs, all, 0)
+	checkBoundGraph(t, dir, fn, src, states, steps, runs, all, 0)
 }
 
-func TestStudySharedGrid(t *testing.T) {
+func TestCompiledSharedGrid(t *testing.T) {
 	const dir = "internal/ssac/testdata/caseinput"
 	const input = "&grid{Cells:[2][3]int{{1,2,2},{2,3,1}},Limit:7}"
 	pkg := loadTestPackage(t, dir)

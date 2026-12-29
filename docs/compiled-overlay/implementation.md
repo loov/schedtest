@@ -660,11 +660,11 @@ the comparison.
 
 ```sh
 export SCHEDTEST_STUDY_INVENTORY="$(mktemp -d)"
-SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 25m -count=1 -v -run '^TestStudyFixedCoverage$' .
-SCHEDTEST_STUDY_COVERAGE=cases go test -timeout 25m -count=1 -v -run '^TestStudyFixedCoverage$' .
-SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 60m -count=1 -v -run '^TestStudy(FixedPackage|ModelConfigurations|Declared)$' .
-SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestStudy(Transition|Frame)Allocs$' .
-go test -count=1 -run '^Test(StudyDynamic|StudyExplicitFrames|StudySharedReturns|StudyFrameResults|StudyRecursiveFrames|FixedCellResultsSSA|StudyMatchedSchedules|StudyRowBufferSchedules|StudyChannelSchedules)$' .
+SCHEDTEST_STUDY_COVERAGE=1 go test -timeout 25m -count=1 -v -run '^TestCompiledFixedCoverage$' .
+SCHEDTEST_STUDY_COVERAGE=cases go test -timeout 25m -count=1 -v -run '^TestCompiledFixedCoverage$' .
+SCHEDTEST_STUDY_PACKAGE=1 go test -timeout 60m -count=1 -v -run '^TestCompiled(FixedPackage|ModelConfigurations|Declared)$' .
+SCHEDTEST_STUDY_ALLOCS=1 go test -count=1 -v -run '^TestCompiled(Transition|Frame)Allocs$' .
+go test -count=1 -run '^Test(CompiledDynamic|CompiledExplicitFrames|CompiledSharedReturns|CompiledFrameResults|CompiledRecursiveFrames|FixedCellResults|CompiledMatchedSchedules|CompiledRowBufferSchedules|CompiledChannelSchedules)$' .
 go test -count=1 -tags=schedtest_ssa -run '^Fuzz(RunnerAgreement|CopiedProgram)$' ./internal/modeltest
 go test -timeout 60m ./...
 go test -race -timeout 60m . ./internal/modeltest

@@ -12,7 +12,7 @@ import (
 // that can change after registration, pauses that depend on a result,
 // and faults inside the adjustment itself. A fault before the
 // adjustment must still run its pauses.
-func TestStudyDeferLimits(t *testing.T) {
+func TestCompiledDeferLimits(t *testing.T) {
 	cases := []struct {
 		name, body string
 		accepted   bool
