@@ -8,8 +8,11 @@ import "github.com/loov/schedtest/internal/gosource"
 // directory from a local declaration at the same absolute filename.
 func TrimmedPaths() bool { return gosource.TrimmedPaths() }
 
-// Packages can shadow predeclared identifiers. Resolve the lookup
-// signature in schedtest, independently of the importing package.
-type LookupName = string
-type LookupLine = int
-type LookupFlag = bool
+// Setup and block signatures are emitted into packages that can shadow
+// predeclared identifiers. Resolve their types here instead.
+type GoString = string
+type GoInt = int
+type GoBool = bool
+type GoUint64 = uint64
+
+func InvalidContinuation() bool { panic("invalid compiled continuation") }

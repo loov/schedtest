@@ -10,7 +10,6 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-type BlockKey = uint64
 type Block = compiledBlock
 type FrameOps = frameOps
 type Frame = frame

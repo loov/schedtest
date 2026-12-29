@@ -110,7 +110,7 @@ func (l setupLayout) managedExpr() string {
 // and runs once per Compile, never when taking a step or resuming a frame.
 func (index setupIndex) source() ssac.Source {
 	var src ssac.Source
-	src.Line("func init(){@st.LinkSetups(func(file @st.LookupName,line @st.LookupLine,variant @st.LookupName,literal,shared @st.LookupFlag)(@st.Binding,@st.LookupName){switch file{")
+	src.Line("func init(){@st.LinkSetups(func(file @st.GoString,line @st.GoInt,variant @st.GoString,literal,shared @st.GoBool)(@st.Binding,@st.GoString){switch file{")
 	for _, name := range slices.Sorted(maps.Keys(index)) {
 		f := index[name]
 		// Share a switch body only when both spellings agree.
