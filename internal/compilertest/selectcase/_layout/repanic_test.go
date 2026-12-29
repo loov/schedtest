@@ -1,0 +1,120 @@
+package selectcase
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/fixturetest"
+)
+
+type replacementStep struct {
+	label string
+	store int32
+}
+
+func TestPanicReplacement(t *testing.T) {
+	t.Run("NonterminalPanic", func(t *testing.T) {
+		checkReplacement(t, NonterminalPanic, fixed_NonterminalPanic_machineSSA, 1, nil,
+			replacementStep{label: "run"}, replacementStep{label: "must run first"})
+	})
+	t.Run("ReplaceRecovery", func(t *testing.T) {
+		checkReplacement(t, ReplaceRecovery, fixed_ReplaceRecovery_machineSSA, 1, nil, replacementStep{label: "run"})
+	})
+	t.Run("NestedRecover", func(t *testing.T) {
+		checkReplacement(t, NestedRecover, fixed_NestedRecover_machineSSA, 1, nil, replacementStep{label: "run"})
+	})
+	t.Run("NilPanic", func(t *testing.T) {
+		checkReplacement(t, NilPanic, fixed_NilPanic_machineSSA, 1, nil, replacementStep{label: "run"})
+	})
+	t.Run("NilAfterCleanup", func(t *testing.T) {
+		checkReplacement(t, NilAfterCleanup, fixed_NilAfterCleanup_machineSSA, 1,
+			func(s fixed_NilAfterCleanup_worldSSA) int32 { return s.W0 },
+			replacementStep{"run", 0}, replacementStep{"before", 0}, replacementStep{"atomic.StoreInt32", 1})
+	})
+	t.Run("Replacement", func(t *testing.T) {
+		checkReplacement(t, Replacement, fixed_Replacement_machineSSA, 4,
+			func(s fixed_Replacement_worldSSA) int32 { return s.W0 },
+			replacementStep{"run", 0}, replacementStep{"exit", 0},
+			replacementStep{"atomic.StoreInt32", 2}, replacementStep{"atomic.StoreInt32", 1})
+	})
+}
+
+func replacementExit[S comparable](t *testing.T, m st.Machine[S], exit int, steps []replacementStep, load func(S) int32) *st.Failure {
+	t.Helper()
+	s := m.Initial
+	var path []st.Choice
+	for i, step := range steps {
+		got, n := m.Offer(s, 0)
+		c := st.Choice{Label: step.label}
+		if i == 1 {
+			c.Variant = exit
+		}
+		if got != step.label || n <= c.Variant || m.Check(s) != nil {
+			t.Fatal(exit, got, n, s)
+		}
+		path = append(path, c)
+		s = m.Resume(s, c)
+		if load != nil && load(s) != step.store {
+			t.Fatal(exit, i, s)
+		}
+	}
+	if _, n := m.Offer(s, 0); n != 0 {
+		t.Fatal(exit, n, s)
+	}
+	_, err := m.Explore(st.Options{Schedule: st.Schedule(path)})
+	f, ok := errors.AsType[*st.Failure](err)
+	if !ok || !slices.Equal(f.Path, path) || f.Cause != m.Check(s) {
+		t.Fatal(exit, err, s)
+	}
+	if _, ok := errors.AsType[st.ModelPanic](f.Cause); !ok {
+		t.Fatal(f)
+	}
+	return f
+}
+
+func checkReplacement[S comparable](t *testing.T, setup fixturetest.Setup, fixed func() st.Machine[S], variants int, load func(S) int32, steps ...replacementStep) {
+	t.Helper()
+	m := fixed()
+	want := replacementExit(t, m, 0, steps, load)
+	for v := 1; v < variants; v++ {
+		if got := replacementExit(t, m, v, steps, load); got.Cause != want.Cause {
+			t.Fatal(got, want)
+		}
+	}
+	for _, opts := range []st.Options{{Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
+		_, err := m.Explore(opts)
+		f, ok := errors.AsType[*st.Failure](err)
+		if !ok || f.Cause != want.Cause {
+			t.Fatal(opts, err)
+		}
+	}
+
+	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
+		ref, err := st.ManagedFixture(cfg, setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for v := range variants {
+			want := replacementExit(t, ref, v, steps, nil)
+			got := replacementExit(t, fixed(), v, steps, load)
+			if want.Cause != got.Cause || !slices.Equal(want.Path, got.Path) {
+				t.Fatal(want, got)
+			}
+		}
+	}
+	// The shared-memory model may insert access steps on the way
+	// to the same replacement. Its final panic must survive reduction.
+	ref, err := st.ManagedFixture(st.ModelConfig{SharedMemory: true}, setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []st.Reduction{st.ReductionNone, st.ReductionEntry, st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
+		_, err = ref.Explore(st.Options{Reduction: r, Verify: r != st.ReductionNone})
+		got, ok := errors.AsType[*st.Failure](err)
+		if !ok || got.Cause != want.Cause {
+			t.Fatal(r, got, err)
+		}
+	}
+}

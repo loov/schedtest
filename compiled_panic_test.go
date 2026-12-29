@@ -15,22 +15,6 @@ var probeAliasPanic []byte
 //go:embed internal/modeltest/_checks/panic_cases.go
 var probePanicCases []byte
 
-func TestCompiledExpectPanic(t *testing.T) {
-	pkg := fixturePackage(selectDir)
-	for _, tc := range []struct {
-		name string
-		bad  int
-	}{
-		{"ExpectActor", 0},
-		{"ExpectHelper", 1},
-		{"ExpectAfterRecovery", 1},
-		{"UnexpectedPanic", 1},
-		{"UnexpectedAfterRecovery", 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) { checkFaultArms(t, selectDir, pkg(t).Func(tc.name), tc.bad, noLock) })
-	}
-}
-
 // Check the whole deferred function. A wrapper receives nil from
 // recover, and a call, captured pointer or other side effect needs
 // real execution. An earlier helper defer must see a failed check.

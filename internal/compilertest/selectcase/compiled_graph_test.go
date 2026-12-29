@@ -41,3 +41,33 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.Graph(t, Drain, fixturetest.Expected{States: 20, Steps: 32, Runs: 13, Paths: 39})
 	fixturetest.Graph(t, Deliver, fixturetest.Expected{States: 9, Steps: 12, Runs: 4, Paths: 6})
 }
+
+func TestSharedChannels(t *testing.T) {
+	fixturetest.Graph(t, SharedCallbackClose, fixturetest.Expected{States: 12, Steps: 16, Runs: 6, Paths: 6})
+	fixturetest.SharedGraph(t, SharedCallbackClose, fixturetest.Expected{States: 55, Steps: 89, Runs: 37, Paths: 406})
+	fixturetest.Graph(t, SharedSelectClose, fixturetest.Expected{States: 7, Steps: 10, Runs: 4, Paths: 4})
+	fixturetest.SharedGraph(t, SharedSelectClose, fixturetest.Expected{States: 23, Steps: 38, Runs: 16, Paths: 56})
+	fixturetest.Graph(t, SharedCASClose, fixturetest.Expected{States: 30, Steps: 44, Runs: 17, Paths: 40})
+	fixturetest.SharedGraph(t, SharedCASClose, fixturetest.Expected{States: 55, Steps: 89, Runs: 37, Paths: 406})
+	fixturetest.Graph(t, SharedLengthClose, fixturetest.Expected{States: 25, Steps: 35, Runs: 13, Paths: 23})
+	fixturetest.SharedGraph(t, SharedLengthClose, fixturetest.Expected{States: 62, Steps: 102, Runs: 43, Paths: 827})
+	fixturetest.Graph(t, SharedDefaultClose, fixturetest.Expected{States: 25, Steps: 35, Runs: 13, Paths: 17})
+	fixturetest.SharedGraph(t, SharedDefaultClose, fixturetest.Expected{States: 70, Steps: 117, Runs: 50, Paths: 1556})
+}
+
+func TestChannelDiagnostics(t *testing.T) {
+	fixturetest.RejectAtSource(t, MixedClose, LoopClose, Records, Both, CloseFirst,
+		Twice, Later, Rebind, ReboundAlias, AliasClose, Missing, Pointers)
+	fixturetest.RejectAtSource(t, FullSetup, BlockedSetup, ClosedSetup,
+		ClosedTwiceSetup, SendAfterSetup, CloseAfterSetup, DisabledPointer)
+	fixturetest.RejectAtSource(t, DeferredEarly, DeferredOther, DeferredLater,
+		DeferredTwice, DeferredMix, DeferredLoop, DeferredNil, DeferredRebind,
+		DeferredPointer, DeferredClosure, OptionalStore)
+}
+
+func TestPanicDiagnostics(t *testing.T) {
+	fixturetest.RejectAtSource(t, PointerPanic, BoxedPanic, RecoverBuiltin,
+		helperPointerPanic, MethodPanic)
+	fixturetest.RejectAtSource(t, LateEffect, LateCall, RepeatedPanic,
+		LatePointer, HelperReplacement, ConditionalReplacement)
+}

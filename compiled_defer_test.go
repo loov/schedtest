@@ -3,15 +3,11 @@ package schedtest
 import (
 	_ "embed"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
 )
-
-//go:embed internal/compilertest/selectcase/_checks/close_panic.go
-var probeClosePanic []byte
 
 //go:embed internal/compilertest/structcase/_checks/defer_stack.go
 var probeDeferStack []byte
@@ -25,9 +21,6 @@ var probeDeferredPair []byte
 //go:embed internal/compilertest/structcase/_checks/recovery_loop.go
 var probeRecoveryLoop []byte
 
-//go:embed internal/compilertest/selectcase/_checks/repanic.go
-var probeRepanic []byte
-
 func TestCompiledDeferredReceive(t *testing.T) {
 	pkg := fixturePackage(structDir)
 	t.Run("DeferredReceive", func(t *testing.T) {
@@ -40,31 +33,11 @@ func TestCompiledDeferredReceive(t *testing.T) {
 }
 
 func TestFixedDeferredClose(t *testing.T) {
-	pkg := fixturePackage(selectDir)
-	for _, name := range []string{"DeferredEarly", "DeferredOther", "DeferredLater", "DeferredTwice", "DeferredMix", "DeferredLoop", "DeferredNil", "DeferredRebind", "DeferredPointer", "DeferredClosure"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "deferred.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
-	t.Run("DeferredPanic", func(t *testing.T) {
-		compareFixedFixture(t, selectDir, probeClosePanic, fixedWithModel(t, pkg(t).Func("DeferredPanic")), pkg(t).Func("DeferredPanic"))
-	})
 	m := fixturePackage(modelDir)
 	t.Run("TestDeferredClose", func(t *testing.T) {
 		checkFixedGraph(t, modelDir, fixtureSetup(t, m(t).Func("TestDeferredClose"), ""), 9, 12, 4, 6)
 	})
 	t.Run("fusedDeferredClose", func(t *testing.T) { checkFixedGraph(t, modelDir, m(t).Func("fusedDeferredClose"), 16, 24, 9, 16) })
-}
-
-func TestFixedAtomicClose(t *testing.T) {
-	pkg := fixturePackage(selectDir)
-	t.Run("OptionalStore", func(t *testing.T) {
-		if _, err := compileFixedSetup(pkg(t).Func("OptionalStore")); err == nil || !strings.Contains(err.Error(), "atomicclose.go:") {
-			t.Fatalf("missing source diagnostic: %v", err)
-		}
-	})
 }
 
 func TestCompiledDeferredFrames(t *testing.T) {
@@ -261,41 +234,6 @@ func Use%[1]s(s *st.Scenario) {
 					t.Errorf("explicit=%t: want a source diagnostic, got %v", frame != nil, err)
 				}
 			}
-		})
-	}
-}
-
-func TestCompiledPanicReplacement(t *testing.T) {
-	pkg := fixturePackage(selectDir)
-	// A replacement on an ordinary return can leave the original
-	// return after the new panic or the recovering defer's return.
-	// Running the machine alone cannot observe that second exit.
-	t.Setenv("GOFLAGS", os.Getenv("GOFLAGS")+" -vet=unreachable")
-	for _, name := range []string{"LateEffect", "LateCall", "RepeatedPanic", "LatePointer", "HelperReplacement", "ConditionalReplacement"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "repanic.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
-	for _, tc := range []struct {
-		name     string
-		labels   []string
-		variants int
-		observed string
-		stores   []int32
-	}{
-		{"NonterminalPanic", []string{"run", "must run first"}, 1, "0", nil},
-		{"ReplaceRecovery", []string{"run"}, 1, "0", nil},
-		{"NestedRecover", []string{"run"}, 1, "0", nil},
-		{"NilPanic", []string{"run"}, 1, "0", nil},
-		{"NilAfterCleanup", []string{"run", "before", "atomic.StoreInt32"}, 1, "s.W0", []int32{0, 0, 1}},
-		{"Replacement", []string{"run", "exit", "atomic.StoreInt32", "atomic.StoreInt32"}, 4, "s.W0", []int32{0, 0, 2, 1}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			code := fixedWithModel(t, pkg(t).Func(tc.name))
-			code = fmt.Appendf(code, "var stepsSSA = %#v\nvar storesSSA = %#v\nconst variantsSSA = %d\nfunc observedSSA(s worldSSA) int32 {return %s}\n", tc.labels, tc.stores, tc.variants, tc.observed)
-			compareFixedFixture(t, selectDir, probeRepanic, code, pkg(t).Func(tc.name))
 		})
 	}
 }
