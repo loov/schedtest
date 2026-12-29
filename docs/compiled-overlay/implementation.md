@@ -73,11 +73,13 @@ the unmodified model tests against both layouts, including case inputs,
 replay and edited compact observers. The [guarded corpus
 runs](results.md#coverage-and-integration) now cover the Go drivers
 and two x/sync packages. The
-[paired warm searches](results.md#sharing-managed-block-bodies)
+[paired warm searches](results.md#reusing-analysis-when-compiling-fresh-machines)
 match the default model at 19 allocations and 3,572 bytes per search.
-The paired median time ratios are 1.013 for Transfer and 1.004 for
-SparseHeapWarm. Both meet the upper bound target. Keep the median
-target open. [Indexing setup positions](results.md#managed-calls-and-branches)
+Warm SparseHeap meets both timing targets. Managed Transfer still
+takes about 2% longer than the default. Sharing source analysis
+reduced the guarded times for fresh SparseHeap and CompileSentinel
+by 33% and 82%. Both also improved in the default model.
+[Indexing setup positions](results.md#managed-calls-and-branches)
 cut 72% from fresh SparseHeap searches with the package already loaded.
 The [row-buffer build study](results.md#building-the-row-buffer-tests)
 measures first use separately. Filtering imported helpers reduced
@@ -523,8 +525,8 @@ supported settings separately from matched settings.
 | --- | --- |
 | PageHits | [Full copies beat the plan](results.md#reusing-visited-storage) at 1,120 states and 2,804 steps. Repeat after introducing general frames and storage |
 | Latency | [Copies of packed buckets](results.md#reusing-visited-storage) beat compact schedgen at 2,994 steps. Repeat with general storage and measure sparse writes without a provable stride |
-| JobResult, QueuedResult and Stream | Require 39, 39 and 122 exhaustive schedules respectively. Keep the [different schedgen workloads](groups.md#channel-scheduling-differences) separate from matched comparisons |
-| Row buffer | [Both graphs match](results.md#row-buffer-scheduling) with nested wait loops, array row copies and consecutive broadcasts. [Repeated fixed searches](results.md#reusing-visited-storage) take 21% of the model time with 18 allocations. Compare peak memory and first searches separately |
+| JobResult, QueuedResult and Stream | [Copies and compact searches](results.md#matched-channel-searches) beat the model on the graphs with 39, 39 and 122 exhaustive schedules. The [different schedgen workloads](groups.md#channel-scheduling-differences) remain unmatched |
+| Row buffer | [Both graphs match](results.md#row-buffer-scheduling) with nested wait loops, array row copies and consecutive broadcasts. [Repeated fixed searches](results.md#reusing-visited-storage) take 21% of the model time with 18 allocations. [First searches](results.md#first-row-buffer-search-and-peak-memory) take 31% of model time directly. Profile the 13–16% slowdown with public state IDs for checkpoint and storage reporting |
 
 The [outcome checks](baseline.md#can-saved-channel-schedules-be-shortened)
 preserve both traces. The channel examples agree on terminal values,
@@ -545,12 +547,12 @@ search over fewer paths cannot close a performance gate.
   match on live registers, heap stores and collection decisions.
   [Sharing generated blocks](results.md#sharing-managed-block-bodies)
   brought fresh SparseHeap below the default allocation count.
-  The [latest managed comparison](results.md#managed-searches-after-visited-storage-changes)
-  puts warm SparseHeap inside both targets. Transfer still takes
-  about 1% longer, and CompileSentinel misses the upper bound.
-  Profile managed Transfer and the fresh operations separately.
-  Compare longer straight-line blocks with both four and eight
-  instructions, including the cost in binary size. Keep checking
+  The [latest managed comparison](results.md#reusing-analysis-when-compiling-fresh-machines)
+  puts warm SparseHeap inside both targets. Transfer and fresh SparseHeap
+  miss the median target and CompileSentinel misses both. The
+  [block length study](results.md#ending-managed-blocks-at-changes-of-control)
+  found a benefit in isolation that did not persist across builds.
+  Compare call dispatch and binding costs across package sizes. Keep checking
   exact budgets and resumption after suspension, callback entry,
   panic and deferred calls.
 * Retain the [24 allocation checks](results.md#do-transitions-allocate).

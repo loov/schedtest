@@ -766,6 +766,94 @@ The [frame survey](#managed-frame-coverage) at `c3a5af01` emitted
 3,347 shapes across the same 1,012 ordinary and 169 two-parameter
 setups. All 28 managed-only selections passed.
 
+### Reusing analysis when compiling fresh machines
+
+CPU profiles of 30,000 fresh CompileSentinel iterations showed
+repeated scans over the package's test functions to find uses of
+three globals. The [scope index](../../model_globalscope.go) now
+records each variable's users during initialization, before a
+scenario and outside initialization. It preserves the scan order
+and checks callers of initializer helpers that write a global
+even when the caller never mentions the variable.
+
+For SparseHeap, the [operand orderer](../../model_operandorder.go)
+walked the syntax tree on every compilation. Its syntax pass and
+instruction scan accounted for over two million sampled allocations
+across 30,000 iterations. The loaded program now caches a completed
+order per SSA function. This includes a nil result when the compiler
+can keep the original order. A refusal still reports the source
+location. A source edit creates a different program, and each
+machine still selects its own bindings and register slots.
+
+Both changes apply to the default model as well as managed frames.
+The [480 samples](managed-analysis.csv) cover the four [managed
+benchmarks](#managed-searches-after-visited-storage-changes). In
+the first series the order on odd rounds was the default and
+guarded builds at `c3a5af01` (`modern`, `guard`), then the guarded
+and default builds at `0f2030dd` (`before`, `default`). Use the
+reverse order on even rounds. The second series compares only
+the two builds at `c3a5af01`. Each series used one warmup, 20
+pairs and 100 ms per benchmark on CPUs 0–7 with eight Go processors.
+Times in µs use the first series. The last columns give the paired
+median and upper 95% ratios against the current default.
+
+| Workload | Previous guarded | Default | Guarded | Guarded / default | Confirmation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Transfer | 17.40 | 17.15 | 17.41 | 1.018 / 1.021 | 1.024 / 1.026 |
+| SparseHeapWarm | 6.566 | 6.892 | 6.488 | 0.945 / 0.948 | 0.946 / 0.953 |
+| SparseHeap | 80.35 | 52.96 | 53.72 | 1.014 / 1.024 | 1.017 / 1.022 |
+| CompileSentinel | 122.09 | 20.79 | 21.44 | 1.037 / 1.055 | 1.029 / 1.051 |
+
+Compared with the previous guarded build, fresh SparseHeap took
+33.14% less time and CompileSentinel took 82.44% less (both
+p < 0.001). SparseHeap fell from 407 allocations and 133,673 bytes
+to 316 and 92,414. CompileSentinel fell from 215 allocations and
+54,628 bytes to 183 and 48,242. These savings come with a package
+index and cached operand orders that live as long as the loaded
+program. They do not measure the cost of the initial load.
+
+The combined build showed no clear improvement against the previous
+guarded build on either warm search (p = 0.274 and 0.108). The
+isolated block gains did not carry over. Against the current default,
+warm SparseHeap was 5.86% and 5.28% faster in the two series. Transfer
+was 1.51% and 2.30% slower. All warm runs agreed on the graph, retained
+bytes, 19 allocations and 3,572 bytes per search. Both fresh operations
+still missed the median target and CompileSentinel also missed the upper
+bound. The 1,420 setup registrations built into a 284.96 MB executable.
+
+### Matched channel searches
+
+The [graph tests](../../research_channel_test.go) check all 39
+JobResult, 39 QueuedResult and 122 Stream schedules and the merged
+search counts below. The saved schedgen plans use [different
+scheduling rules](groups.md#channel-scheduling-differences). The
+matched reference here is the default model. Each timing in µs
+covers one repeated merged search. The last two columns give the
+paired median and upper 95% ratios against the model.
+
+| Scenario | States / steps / runs | Model | Copy | Compact | Copy / model | Compact / model |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| JobResult | 18 / 32 / 16 | 20.57 | 5.399 | 7.612 | 0.262 / 0.264 | 0.371 / 0.374 |
+| QueuedResult | 20 / 33 / 16 | 24.70 | 4.224 | 6.053 | 0.172 / 0.172 | 0.246 / 0.248 |
+| Stream | 22 / 34 / 13 | 21.65 | 3.983 | 7.677 | 0.183 / 0.185 | 0.354 / 0.358 |
+
+Full copies were fastest on all three. They used 16, 16 and 17
+allocations per search against 155, 291 and 170 for the model.
+Both layouts beat the model in all three pairs (p < 0.001).
+Compact searches kept less idle workspace, between 960 and 1,664
+bytes compared with 2,240 to 5,312 bytes for copies.
+
+The [180 samples](channel-pairs.csv) use the [benchmark builds](../../research_bench_test.go)
+at `e7791c1b` with `SCHEDTEST_STUDY_CHANNELS=1`,
+`SCHEDTEST_STUDY_BUILD=1` and `SCHEDTEST_STUDY_BENCH` set to a
+temporary directory. Run the model and fixed binaries in
+`examples/selectcase` with `-test.run='^$' -test.bench=^BenchmarkStudy
+-test.benchmem -test.benchtime=100ms` on CPUs 0–7 with eight Go
+processors. After one warmup, run 20 rounds in table order, with
+model first on odd rounds and fixed first on even rounds. The
+fixed binary runs copy then compact. Workspace is idle capacity
+after the timed loop in bytes. Zero means no reusable table.
+
 ### Row buffer scheduling
 
 The [graph comparison](../../internal/ssac/testdata/fixed/rowbuffer.txt)
@@ -1041,6 +1129,42 @@ view and across five serialized checkpoint round trips. It uses
 or terminal predicate. Asking for storage or a checkpoint keeps
 the campaign on the ID view. The direct and compact searches can
 use typed snapshots.
+
+The [140 timing samples](row-first.csv) at `27c873c0` include machine
+construction and the first search after package loading. Each
+benchmark checks the full graph counts. Run the uninstrumented
+row-buffer test binary with `-test.run='^$'`, `-test.benchmem` and
+`-test.benchtime=100ms` on CPUs 0–7 with eight Go processors. Use
+`-test.bench=^BenchmarkTransferModel$` then
+`-test.bench=^BenchmarkTransferFirst$` on odd rounds and reverse the
+order on even rounds. Discard a warmup before 20 paired rounds.
+The compact search uses the default direct search as its reference.
+Times are medians in µs. Ratios give the paired median and upper
+95% bound.
+
+| Search | Default | Compiled | Compiled / default | Default / compiled allocations |
+| --- | ---: | ---: | ---: | ---: |
+| Direct | 2,414 | 748 | 0.310 / 0.312 | 925 / 2,286 |
+| Compact | 2,414 | 845 | 0.349 / 0.352 | 925 / 1,042 |
+| Storage report | 2,395 | 2,771 | 1.155 / 1.160 | 925 / 1,004 |
+| Checkpoint | 2,695 | 3,050 | 1.133 / 1.134 | 2,424 / 2,503 |
+
+Direct compiled searches took 69% less time. Requesting the storage
+report or checkpoint made the compiled search 15.70% or 13.16%
+slower than the corresponding default search (all three p < 0.001).
+These paths use [managed frames](../../boundary_blocks.go) for the
+groups. The compiled child runs its generated blocks even when the
+typed search is unavailable.
+
+Separate CPU profiles over 2,500 iterations of each benchmark put
+2.93 s in `Executor.run` under `Explore` for compiled storage reporting
+against 2.07 s for the default. Freezing took 2.29 s against 2.36 s.
+With a checkpoint the corresponding times were 2.91 s against
+2.55 s for execution and 2.33 s against 2.06 s for freezing.
+`frameOps.CallNext` accounted for 0.94 and 0.95 s respectively in
+the compiled child, including the synchronization operations
+themselves. Profile call dispatch and the underlying operations
+separately before attributing the difference to either one.
 
 The [77 memory samples](row-memory.csv) measure a fresh machine and
 one search in each process after loading the package. Columns give
