@@ -781,7 +781,7 @@ func TestGlobalPromotedPrint(t *testing.T) {
 }
 
 func TestIODiscard(t *testing.T) {
-	schedtest.ModelConfig{Interpret: useInterpreter}.Check(t, func(s *schedtest.Scenario) {
+	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
 		s.Go("discard", func(a *schedtest.Actor) {
 			n, err := io.Discard.Write([]byte("abc"))
 			if err != nil || n != 3 {

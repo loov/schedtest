@@ -875,6 +875,11 @@ func TestNested(t *testing.T){
  out,err:=exec.Command("go","test","../inner").CombinedOutput()
  if err==nil||!strings.Contains(string(out),"expected failure")||strings.Contains(string(out),": wrong file") {t.Fatalf("%v\n%s",err,out)}
 }`,
+		"outer/host_test.go": `//go:build !schedtest_ssa
+
+package outer
+import ("testing";"github.com/loov/schedtest")
+func TestMain(*testing.M){schedtest.CompiledTestMain(nil)}`,
 		"outer/outer_test.go": `package outer
 import ("flag";"os/exec";"strings";"testing";"github.com/loov/schedtest")
 var _ = flag.String("custom","","")

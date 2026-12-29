@@ -27,12 +27,7 @@ func compareProgram(t *testing.T, optional bool, setup func(*schedtest.Scenario)
 			runProgram(t, optional, setup, reuse)
 		}
 	}
-	if os.Getenv("SCHEDTEST_CORPUS_COMPILED") == "1" {
-		schedtest.RunTestWithVariants(t, []schedtest.ModelConfig{cfg}, run)
-	} else {
-		cfg.Interpret = true
-		run(t)
-	}
+	schedtest.RunTestWithVariants(t, []schedtest.ModelConfig{cfg}, run)
 }
 
 func runProgram(t *testing.T, optional bool, setup func(*schedtest.Scenario), cfg schedtest.ModelConfig) {
@@ -63,7 +58,7 @@ func unsupported(t *testing.T, optional bool, err error) {
 			if errors.As(err, new(schedtest.Limitation)) {
 				outcome = "model-limit"
 			}
-			name := ".skip-" + os.Getenv("SCHEDTEST_CORPUS_COMPILED") + "-" + t.Name()
+			name := ".skip-" + t.Name()
 			if e := os.WriteFile(name, []byte(outcome+"\n"+err.Error()), 0600); e != nil {
 				t.Fatal(e)
 			}

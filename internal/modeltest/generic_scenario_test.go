@@ -50,7 +50,7 @@ func genericLiterals[T octet](t *testing.T) {
 	}
 	_, err := schedtest.Compile(setup)
 	refuseGeneric(t, "Compile", at, err)
-	_, err = schedtest.ModelConfig{Interpret: true}.Compile(setup)
+	_, err = schedtest.ModelConfig{Mode: schedtest.ModelReference}.Compile(setup)
 	refuseGeneric(t, "ModelConfig.Compile", at, err)
 
 	at = here()

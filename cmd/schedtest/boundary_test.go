@@ -117,12 +117,12 @@ func TestRun(t *testing.T) {
 				}
 			}}
 			if os.Getenv("SHARED") != "" {
-				st.ModelConfig{Interpret: os.Getenv("ENGINE") == "interpreter", SharedMemory: true}.Check(t, shared, o)
+				cfg := st.ModelConfig{SharedMemory:true}
+				if os.Getenv("ENGINE") == "reference" {cfg.Mode = st.ModelReference}
+				cfg.Check(t, shared, o)
 				return
 			}
 			switch os.Getenv("ENGINE") {
-			case "interpreter":
-				st.ModelConfig{Interpret: true}.Check(t, fail, o)
 			case "reference":
 				st.ModelConfig{Mode: st.ModelReference}.Check(t, fail, o)
 			case "compare":
@@ -131,10 +131,6 @@ func TestRun(t *testing.T) {
 				st.Check(t, fail, o)
 			}
 		})
-	}
-	if os.Getenv("ENGINE") == "interpreter" {
-		test(t)
-		return
 	}
 	st.RunTest(t, test)
 }
@@ -157,7 +153,7 @@ func TestRun(t *testing.T) {
 		}
 	}
 
-	for _, engine := range []string{"reference", "compare", "interpreter"} {
+	for _, engine := range []string{"reference", "compare"} {
 		t.Setenv("ENGINE", engine)
 		path := filepath.Join(t.TempDir(), "replayed.json")
 		if err := run([]string{"replay", "-overlay=false", "-out", path, "failure.json"}); exitCode(err) != 1 {
@@ -190,10 +186,10 @@ func TestRun(t *testing.T) {
 		}
 	}
 
-	// Record a read and write in the interpreter and replay both
+	// Record a read and write using full copies and replay both
 	// implicit steps in the compiled child.
 	t.Setenv("FORBID_STEPS", "")
-	t.Setenv("ENGINE", "interpreter")
+	t.Setenv("ENGINE", "reference")
 	t.Setenv("SHARED", "1")
 	dir := t.TempDir()
 	src, dst := filepath.Join(dir, "shared.json"), filepath.Join(dir, "replayed.json")

@@ -50,11 +50,14 @@ func TestBoom(t *testing.T) {
 	}
 }
 
-func TestReplayInterpretedPanicType(t *testing.T) {
+func TestReplayCompiledPanicType(t *testing.T) {
 	const source = `package typed
 import ("testing"; st "github.com/loov/schedtest")
 func TestBoom(t *testing.T) {
- st.ModelConfig{Interpret:true}.Check(t, func(s *st.Scenario) {
+ st.RunTest(t, check)
+}
+func check(t *testing.T) {
+ st.Check(t, func(s *st.Scenario) {
   s.Go("panic",func(a *st.Actor){
    // unwind
    panic(1)

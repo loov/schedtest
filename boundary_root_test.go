@@ -1,4 +1,4 @@
-//go:build schedtest_compiledonly && !schedtest_ssa
+//go:build !schedtest_ssa
 
 package schedtest
 

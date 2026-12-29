@@ -43,7 +43,7 @@ func TestShiftedSetup(t *testing.T) {
 		}
 		cfg.Overlay[path] = []byte(strings.Replace(string(src), tt.before, strings.Repeat("\n", tt.lines)+tt.before, 1))
 		m, err := cfg.Compile(tt.setup)
-		if !useInterpreter && tt.moved != "" {
+		if tt.moved != "" {
 			// A compiled setup can move with its declaration.
 			// Check which actor ran, since the old line still holds a setup.
 			if err != nil {
@@ -68,12 +68,7 @@ func TestShiftedPromotedSetup(t *testing.T) {
 		// The host already obtained the literal from secondOwner.setup.
 		// A new method at its old line must not take over that binding.
 		m, err := cfg.Compile((&embeddedOwner{}).setup())
-		if useInterpreter {
-			if err == nil || !strings.Contains(err.Error(), "cannot locate scenario") {
-				t.Errorf("%s: got %v", recv, err)
-			}
-			continue
-		}
+
 		if err != nil {
 			t.Fatal(err)
 		}

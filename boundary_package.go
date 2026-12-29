@@ -1,4 +1,4 @@
-//go:build schedtest_compiledonly && !schedtest_ssa
+//go:build !schedtest_ssa
 
 package schedtest
 
@@ -16,11 +16,12 @@ import (
 	"slices"
 	"time"
 
+	"github.com/loov/schedtest/internal/command"
 	"github.com/loov/schedtest/internal/proctree"
 )
 
 // TestVariant limits a source configuration to a setup or to the
-// literals in its enclosing function. Only the audit host needs this
+// literals in its enclosing function. Only the package host needs this
 // selection. RunTestWithVariants keeps the whole package available.
 type TestVariant struct {
 	Owner  any
@@ -28,8 +29,10 @@ type TestVariant struct {
 }
 
 // CompiledTestMain runs the selected tests in one compiled binary.
-// Only the compiled-only audit host has this API. The child omits
-// TestMain and runs the ordinary Go testing driver.
+// Call it from TestMain in a file with the !schedtest_ssa build
+// constraint. The child omits that file and runs the Go testing driver.
+// Use this boundary for a package of model tests or a fuzz target that
+// needs one compilation for all its inputs.
 func CompiledTestMain(variants []TestVariant) {
 	if err := runCompiledTests(variants); err != nil {
 		if exit, ok := errors.AsType[*exec.ExitError](err); ok && exit.ExitCode() > 0 {
@@ -56,6 +59,11 @@ func runCompiledTests(variants []TestVariant) error {
 	return proctree.RunBinary(ctx, func() *exec.Cmd {
 		cmd := exec.CommandContext(ctx, bin, os.Args[1:]...)
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		// The package host consumes the CLI environment at startup.
+		// Its original arguments already contain the request marker.
+		if req := command.Current; req.Reports != "" {
+			cmd.Env = req.Environ(cmd.Environ())
+		}
 		cmd.WaitDelay = time.Second
 		return cmd
 	})

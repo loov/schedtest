@@ -56,6 +56,12 @@ func RunTestWithVariants(t *testing.T, configs []ModelConfig, body func(*testing
 		t.Fatal("schedtest: call RunTest at the top level and put subtests inside it")
 	}
 	if compiledCheck != nil {
+		// In a package-wide child the Go testing driver owns the
+		// result. Only a per-test parent waits for a result file.
+		if os.Getenv(boundaryResult) == "" {
+			body(t)
+			return
+		}
 		if sources.key() != os.Getenv(boundarySources) {
 			t.Fatal("schedtest: declared source variants changed between parent and child")
 		}
