@@ -205,8 +205,13 @@ func boundaryFiles(pkg *ssa.Package, meta gosource.Package, dir string, files ma
 }
 
 func setupSignature(fn *ssa.Function) bool {
-	return (len(fn.Params) <= 2 || len(fn.Params) == 3 && historyArgs(fn) != nil) &&
-		fn.Signature.Results().Len() == 0 && !fn.Signature.Variadic()
+	sig := fn.Signature
+	n := sig.Params().Len()
+	if sig.Recv() != nil {
+		n++
+	}
+	return (n <= 2 || n == 3 && historyArgs(fn) != nil) &&
+		sig.Results().Len() == 0 && !sig.Variadic()
 }
 
 func writeMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, variant *variantBuild) error {

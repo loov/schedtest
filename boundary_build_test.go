@@ -74,3 +74,17 @@ func TestBoundarySharedFactories(t *testing.T) {
 		})
 	}
 }
+
+func TestImportedSetupSignatures(t *testing.T) {
+	pkg := studyPackage(t, "internal/ssac/testdata/importsigs")
+	for name, want := range map[string]bool{
+		"ordinary": true, "withCase": true, "linear": true, "linearCase": true,
+		"empty": false, "other": false, "helper": false, "extra": false,
+		"generic": false, "variadic": false, "result": false,
+	} {
+		fn := pkg.Func(name)
+		if importedSetup(fn) != want || importedSetup(&ssa.Function{Signature: fn.Signature}) != want {
+			t.Errorf("%s: want imported setup %t with and without a body", name, want)
+		}
+	}
+}

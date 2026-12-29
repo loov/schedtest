@@ -13,6 +13,15 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// Inspect the declaration before loading the dependency as a root.
+// Export data has signatures even when SSA has no body or parameters.
+// A named generic function fails checkSetupForm before site lookup.
+func importedSetup(fn *ssa.Function) bool {
+	sig := fn.Signature
+	return sig.Recv() == nil && sig.TypeParams().Len() == 0 &&
+		sig.Params().Len() > 0 && scenarioPointer(sig.Params().At(0).Type()) && setupSignature(fn)
+}
+
 // Collect named setups from same-module sources already loaded for
 // analysis. The internal and external test packages can share imports.
 func writeImports(host *ssa.Package, meta gosource.Package, dir string, files map[string]string, sources sourceVariants, seen map[string]bool) error {
@@ -28,7 +37,7 @@ func writeImports(host *ssa.Package, meta gosource.Package, dir string, files ma
 		}
 		for _, member := range dep.Members {
 			fn, ok := member.(*ssa.Function)
-			if ok && fn.Pos().IsValid() && fn.Signature.Params().Len() > 0 && scenarioPointer(fn.Signature.Params().At(0).Type()) {
+			if ok && fn.Pos().IsValid() && importedSetup(fn) {
 				paths[path] = true
 				break
 			}

@@ -619,10 +619,17 @@ func (v *Executor) part(x, total, start, n int64) int64 {
 }
 
 func historyArgs(root *ssa.Function) *types.TypeList {
-	if len(root.Params) < 2 {
+	// A receiver occupies the first SSA parameter but is separate
+	// from the declared parameters in the signature.
+	sig := root.Signature
+	i := 1
+	if sig.Recv() != nil {
+		i = 0
+	}
+	if sig.Params().Len() <= i {
 		return nil
 	}
-	ptr, ok := types.Unalias(root.Params[1].Type()).(*types.Pointer)
+	ptr, ok := types.Unalias(sig.Params().At(i).Type()).(*types.Pointer)
 	if !ok || !isSpecial(ptr.Elem(), "github.com/loov/schedtest", "History") {
 		return nil
 	}
