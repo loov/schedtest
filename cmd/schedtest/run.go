@@ -360,7 +360,7 @@ func saveProfile(profile, path string) error {
 // children. Go profiles carry symbols for their own executables. Using
 // the host binary to resolve addresses from a child can mislabel samples.
 func mergeProfiles(ctx context.Context, kill <-chan struct{}, dir, host string) (string, error) {
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(dir) //nolint:forbidigo // Private profile directory, outside the source overlay.
 	if err != nil || len(entries) == 0 {
 		return host, err
 	}
