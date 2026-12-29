@@ -1,17 +1,12 @@
 package schedtest
 
 import (
-	_ "embed"
-	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 	"golang.org/x/tools/go/ssa"
 )
-
-//go:embed internal/compilertest/lanes/_checks/lane_plan.go
-var probeLanePlan []byte
 
 func TestFixedLane(t *testing.T) {
 	const lanes = laneDir
@@ -166,24 +161,6 @@ func TestFixedLane(t *testing.T) {
 }
 
 const laneDir = "internal/compilertest/lanes"
-
-func TestFixedLanePlan(t *testing.T) {
-	pkg := fixturePackage(laneDir)
-	for _, tc := range []struct{ name, label string }{
-		{"Collect", "add"},
-		{"CallbackCollect", "add"},
-		{"LockedCollect", "lock"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			code, err := compileFixedSetup(pkg(t).Func(tc.name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			code = fmt.Appendf(code, "\nconst addLabelSSA = %q\n", tc.label)
-			checkFixedFixture(t, laneDir, probeLanePlan, code)
-		})
-	}
-}
 
 func TestFixedLaneAlias(t *testing.T) {
 	pkg := fixturePackage(laneDir)

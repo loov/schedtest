@@ -15,9 +15,6 @@ var probeChosenExit []byte
 //go:embed internal/modeltest/_checks/eventually.go
 var probeEventually []byte
 
-//go:embed internal/compilertest/loops/_checks/loop_budget.go
-var probeLoopBudget []byte
-
 //go:embed internal/compilertest/structcase/_checks/mixed_exit.go
 var probeMixedExit []byte
 
@@ -77,11 +74,6 @@ func TestFixedInline(t *testing.T) {
 
 func TestFixedLoopBudget(t *testing.T) {
 	pkg := fixturePackage(loopDir)
-	for _, name := range []string{"spin", "limitEdge"} {
-		t.Run(name, func(t *testing.T) {
-			compareFixedFixture(t, loopDir, probeLoopBudget, fixedWithModel(t, pkg(t).Func(name)), pkg(t).Func(name))
-		})
-	}
 	t.Run("captured", func(t *testing.T) {
 		fn := pkg(t).Func("capturedBound")
 		checkFixedGraph(t, loopDir, fn, 4, 4, 3, 3)

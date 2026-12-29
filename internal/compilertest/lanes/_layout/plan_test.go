@@ -22,7 +22,7 @@ const (
 	finished
 )
 
-func referenceMachine() st.Machine[referenceState] {
+func referenceMachine(addLabel string) st.Machine[referenceState] {
 	return st.Machine[referenceState]{
 		Actors: 4,
 		Offer: func(s referenceState, i int) (string, int) {
@@ -32,7 +32,7 @@ func referenceMachine() st.Machine[referenceState] {
 			case chooseValue:
 				return "value", 2
 			case addZero, addOne:
-				return addLabelSSA, 1
+				return addLabel, 1
 			}
 			return "", 0
 		},
@@ -59,8 +59,19 @@ func referenceMachine() st.Machine[referenceState] {
 	}
 }
 
-func checkCompiled(t *testing.T) {
-	p, f := referenceMachine(), machineSSA()
+func TestCollectPlan(t *testing.T) {
+	checkPlan(t, "add", fixed_Collect_machineSSA(), func(s fixed_Collect_worldSSA, i int) (int, int) { return s.W0, s.Actors[i].slots.Slot0 })
+}
+func TestCallbackCollectPlan(t *testing.T) {
+	checkPlan(t, "add", fixed_CallbackCollect_machineSSA(), func(s fixed_CallbackCollect_worldSSA, i int) (int, int) { return s.W0, s.Actors[i].slots.Slot0 })
+}
+func TestLockedCollectPlan(t *testing.T) {
+	checkPlan(t, "lock", fixed_LockedCollect_machineSSA(), func(s fixed_LockedCollect_worldSSA, i int) (int, int) { return s.W0, s.Actors[i].slots.Slot0 })
+}
+
+// read returns the sum and saved contribution for one worker.
+func checkPlan[S comparable](t *testing.T, label string, f st.Machine[S], read func(S, int) (int, int)) {
+	p := referenceMachine(label)
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Symmetry: true}, {Symmetry: true, Compact: true, Audit: true}} {
 		want, err := p.Explore(st.Options{Symmetry: opts.Symmetry})
 		if err != nil || !want.Complete || want.SymmetryDropped != "" {
@@ -73,10 +84,10 @@ func checkCompiled(t *testing.T) {
 	}
 	// Check the saved contribution for each worker before symmetry reduction.
 	queue := []referenceState{p.Initial}
-	fixed := map[referenceState]worldSSA{p.Initial: f.Initial}
-	plan := map[worldSSA]referenceState{f.Initial: p.Initial}
-	classes := map[referenceState]worldSSA{}
-	reverse := map[worldSSA]referenceState{}
+	fixed := map[referenceState]S{p.Initial: f.Initial}
+	plan := map[S]referenceState{f.Initial: p.Initial}
+	classes := map[referenceState]S{}
+	reverse := map[S]referenceState{}
 	edges := 0
 	for len(queue) > 0 {
 		a := queue[0]
@@ -90,15 +101,13 @@ func checkCompiled(t *testing.T) {
 			t.Fatal("extra symmetry", a, b)
 		}
 		classes[ca], reverse[cb] = cb, ca
-		if a.sum != b.W0 {
-			t.Fatal("sum", a, b)
-		}
 		for i := range p.Actors {
 			value := 0
 			if a.workers[i] == addOne {
 				value = 1
 			}
-			if value != b.Actors[i].slots.Slot0 || p.Representative(a, i) != f.Representative(b, i) {
+			sum, slot := read(b, i)
+			if sum != a.sum || value != slot || p.Representative(a, i) != f.Representative(b, i) {
 				t.Fatal(i, a, b)
 			}
 			l, n := p.Offer(a, i)

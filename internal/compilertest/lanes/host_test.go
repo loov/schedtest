@@ -3,9 +3,15 @@
 package lanes
 
 import (
+	"embed"
 	"testing"
 
-	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/fixturetest"
 )
 
-func TestMain(*testing.M) { st.CompiledTestMain(nil) }
+//go:embed _layout/*.go
+var layouts embed.FS
+
+func TestMain(*testing.M) {
+	fixturetest.Main(fixturetest.Layouts(layouts))
+}
