@@ -6,9 +6,10 @@ original general storage experiment, compiling the operation sequence increased
 median search time by 26% to 91%. The [managed frame compiler](#managed-frame-coverage)
 uses different code generation. Its [latest warm searches](#sharing-managed-block-bodies)
 match the default model's allocation counts and bytes. Managed Transfer
-still takes longer. The [fixed row buffer](#row-buffer-search-allocations)
-runs faster but allocates more per search. The difference on
-SparseHeapWarm was inconclusive.
+still takes longer. The difference on SparseHeapWarm was inconclusive.
+The [fixed row buffer](#reusing-visited-storage) takes about a fifth
+of the default model time on repeated searches. It keeps a larger
+visited table between calls.
 
 The [plan](../compiled-overlay.md) sets separate gates for a useful
 experiment and for deletion. The evidence supports deriving typed
@@ -866,6 +867,95 @@ fixed build at `cd6c67d9`, current fixed build and reserved build in
 order on odd rounds and reverse the order on even rounds. The
 reserved run sets `ExpectedStates` to 1,387. It assumes prior knowledge
 of this graph.
+
+### Reusing visited storage
+
+At `e67d0431` the fixed compiler's machines reuse [visited
+storage](../../visited.go) between calls to Explore. Full copies
+were fastest on all three warm searches, including Latency. In
+the [earlier measurements](#row-buffer-search-allocations), map
+insertion allocated a 264-byte key for every new row buffer state.
+A copy search now stores keys together and compares the entire
+snapshot at each occupied slot in the probe sequence. A compact
+search resets the index over rows of component IDs.
+
+The [760 samples](visited-search.csv) cover two series of 20 rounds.
+The first table gives the median per complete search before and
+after reuse in the first series. The last column gives the idle
+capacity in bytes of the key or ID array and its index. This memory
+remains available to the next search on the same machine.
+
+| Workload | Time in µs | Allocated bytes | Allocations | Idle bytes |
+| --- | ---: | ---: | ---: | ---: |
+| PageHits copy | 185 → 128 | 396,711 → 3,996 | 39 → 17 | 97,792 |
+| PageHits compact | 214 → 184 | 145,760 → 11,712 | 118 → 102 | 65,536 |
+| Latency copy | 269 → 181 | 434,346 → 4,041 | 39 → 17 | 97,424 |
+| Latency compact | 234 → 197 | 136,896 → 8,800 | 101 → 85 | 65,536 |
+| Transfer copy | 633 → 454 | 479,755 → 7,250 | 1,427 → 18 | 374,360 |
+| Transfer compact | 749 → 668 | 350,632 → 18,728 | 183 → 167 | 163,840 |
+
+All six time improvements repeated with benchstat p < 0.001.
+The second table gives the paired median ratio and one-sided upper
+95% bound against an independent baseline. PageHits and Latency
+use the saved schedgen plans in the same mode. Transfer uses the
+default model on the [matching graph](#row-buffer-scheduling).
+All samples reported 2,804, 2,994 and 4,332 steps respectively.
+
+| Workload | Compiled / baseline | Confirmation |
+| --- | ---: | ---: |
+| PageHits copy | 0.659 / 0.666 | 0.655 / 0.665 |
+| PageHits compact | 0.831 / 0.838 | 0.836 / 0.839 |
+| Latency copy | 0.012 / 0.012 | 0.012 / 0.013 |
+| Latency compact | 0.439 / 0.441 | 0.437 / 0.440 |
+| Transfer copy | 0.207 / 0.207 | 0.206 / 0.207 |
+| Transfer compact | 0.303 / 0.304 | 0.301 / 0.302 |
+
+The fastest Latency comparison across modes was 181 µs for copies
+against 450 µs for compact schedgen. The default row buffer model
+took 2,200 µs and allocated 5,684 bytes in 21 allocations. Its
+63,201-byte snapshot payload estimate and the idle capacity above
+measure different parts of memory. Neither measures peak RSS.
+
+Without a hint, a cold copy search uses an ordinary map. The next
+search allocates the arrays using the previous count, even if it
+came from a partial walk. That allocation falls inside the timed
+loop. Reserving 1,387 states before warmup moved it outside the loop
+and gave 452 µs and 5,812 bytes per search. When a later search
+outgrows its array, each lookup checks the array before consulting
+the overflow map. The [tests](../../visited_test.go) force hash
+collisions and verify that releasing the array clears references.
+
+To separate startup from the timed loop, I measured the change in
+`runtime.MemStats.TotalAlloc` around three successive calls to
+`Explore` on each fresh machine. The table gives median bytes across
+11 fresh processes per build with one Go processor and automatic
+garbage collection disabled. It excludes machine construction.
+The previous build allocated the first column on every call.
+The new build used exactly as many bytes on the first search.
+
+| Workload | First | Second | Third |
+| --- | ---: | ---: | ---: |
+| PageHits copy | 396,712 | 102,256 | 3,904 |
+| PageHits compact | 145,776 | 11,728 | 11,728 |
+| Latency copy | 434,344 | 102,256 | 3,904 |
+| Latency compact | 136,904 | 8,808 | 8,808 |
+| Transfer copy | 479,736 | 382,704 | 5,824 |
+| Transfer compact | 350,648 | 18,744 | 18,744 |
+
+Each machine retains at most one idle table per layout, with a
+1 MiB capacity limit each. The two capacities add when both layouts
+run. A [nested or concurrent search](../../boundary_execution_test.go)
+can allocate another active table. The lock only protects checkout
+and return. Multi-worker searches still use the ordinary shared map.
+
+Use the machine, options and [bootstrap procedure](mutexes.md#reproduction)
+from the preceding comparisons. Each round ran PageHits, Latency
+and then the row buffer. On odd rounds each ran its baseline,
+the fixed binary at `bf52e995`, then the new fixed binary. The
+row buffer also ran the new reserved binary last. Reverse the
+binary order within each workload on even rounds. The separate
+`B/workspace` metric at `ed646014` reports idle capacity after each
+[benchmark](../../research_bench_test.go).
 
 ### Profiles and exits
 

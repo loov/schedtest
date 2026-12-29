@@ -521,10 +521,10 @@ supported settings separately from matched settings.
 
 | Workload | Comparison still required |
 | --- | --- |
-| PageHits | [Full copies beat the plan](results.md#strided-array-snapshots) at 1,120 states and 2,804 steps. Repeat after introducing general frames and storage |
-| Latency | [Packed buckets](results.md#strided-array-snapshots) beat the plan at 2,994 steps. Repeat with general storage and measure sparse writes without a provable stride |
+| PageHits | [Full copies beat the plan](results.md#reusing-visited-storage) at 1,120 states and 2,804 steps. Repeat after introducing general frames and storage |
+| Latency | [Copies of packed buckets](results.md#reusing-visited-storage) beat compact schedgen at 2,994 steps. Repeat with general storage and measure sparse writes without a provable stride |
 | JobResult, QueuedResult and Stream | Require 39, 39 and 122 exhaustive schedules respectively. Keep the [different schedgen workloads](groups.md#channel-scheduling-differences) separate from matched comparisons |
-| Row buffer | [Both graphs match](results.md#row-buffer-scheduling) with nested wait loops, array row copies and consecutive broadcasts. [Fixed copies take 28% of the model time](results.md#row-buffer-search-allocations). Reduce visited table allocations across repeated searches |
+| Row buffer | [Both graphs match](results.md#row-buffer-scheduling) with nested wait loops, array row copies and consecutive broadcasts. [Repeated fixed searches](results.md#reusing-visited-storage) take 21% of the model time with 18 allocations. Compare peak memory and first searches separately |
 
 The [outcome checks](baseline.md#can-saved-channel-schedules-be-shortened)
 preserve both traces. The channel examples agree on terminal values,
