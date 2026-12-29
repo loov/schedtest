@@ -48,7 +48,7 @@ the chosen variant on resume.
 ## Causes and waits
 
 For direct sends and receives on one setup channel, the generated
-machine can [replay a failed path](../../ssa_history.go) to explain
+machine can [replay a failed path](../../fixed_history.go) to explain
 each step. It tracks the preceding step of the same actor, handoffs,
 the writer of the queue length and the writers of the occupied slots.
 A dequeue shifts the contents, so it depends on every occupied slot.
@@ -66,13 +66,13 @@ layouts leave the history callback unset.
 
 ## Initial buffers and disabled cases
 
-Setup can [fill and close a channel](../../research_initialchannel_test.go)
+Setup can [fill and close a channel](../../compiled_initial_channel_test.go)
 before actors run. The constructor stores the initial messages in FIFO
 order and preserves their values at each send. A send that would block
 fails at its source line. When the case supplies the capacity, the
 constructor checks each send against the capacity saved at make.
 
-A [constant nil channel](../../research_nilchannel_test.go) in a select
+A [constant nil channel](../../compiled_nil_channel_test.go) in a select
 keeps its case index. The actor evaluates a disabled send's value but
 the offer skips that case when counting transfers. TestChannels matches
 the model across 12 schedules including closed reads after draining.
@@ -88,7 +88,7 @@ For a size supplied by a case input, every integer or boolean channel
 reserves 64 payload words per snapshot even if the input requests a
 smaller buffer. A constant size reserves only the requested slots.
 
-The [case tests](../../research_casechannel_test.go) reuse each compiled
+The [case tests](../../compiled_case_channel_test.go) reuse each compiled
 factory at capacities 0, 1, 2 and 64. Pipe sends two messages. Drain
 adds a deferred close. The overlay matches the model on the passing
 and failing variants at every capacity.
@@ -106,7 +106,7 @@ channel history for diagnostics remains open.
 
 ## Agreement and replay
 
-The [test harness](../../research_channel_test.go) builds twice per
+The [test harness](../../compiled_channel_test.go) builds twice per
 scenario. The first build disables the old runners and checks default
 search, compact search with audit, exhaustive search and all three
 reductions with Verify. The second runs a [lockstep walk](../../internal/ssac/testdata/fixed/graph.txt)
@@ -134,7 +134,7 @@ behavior and state equivalence. It does not compare the underlying heaps.
 | fusedDeferredClose | 16 | 24 | 9 | 16 |
 | AtomicClose | 18 | 26 | 9 | 16 |
 
-The [deferred close tests](../../research_deferredclose_test.go)
+The [deferred close tests](../../compiled_deferred_close_test.go)
 check 51 schedules across the last five rows. A separate panic test
 checks the order of unwinding and replay in both directions. The
 compiler resolves the channel when registering the defer and checks
@@ -202,7 +202,7 @@ larger workloads before choosing a general storage policy.
 
 The emitter accepts bounded channels of basic integers, booleans and
 `struct{}`. Each `make` reserves one queue. Captured variables can
-share it through a single assignment during setup. [Aliases](../../research_channel_test.go)
+share it through a single assignment during setup. [Aliases](../../compiled_channel_test.go)
 can be send-only or receive-only. Repeated setup helper calls with
 fresh channels keep distinct queues. A closure can capture a channel
 before its setup assignment. [Recursive helpers](calls.md) can receive
@@ -225,7 +225,7 @@ the reductions conservatively. This gives no evidence for pruning
 independent channels.
 
 With `SharedMemory`, loading a captured channel variable introduces
-a read. The [deferred close tests](../../research_deferredclose_test.go)
+a read. The [deferred close tests](../../compiled_deferred_close_test.go)
 match the model over ten schedules with a single close, 53 with a
 generic producer and 47 with an atomic store before close. A read
 following a completed handoff can require a new pause before close.
@@ -235,7 +235,7 @@ read a channel length, poll a channel or attempt an atomic compare
 and swap before closing a different channel. The compiler preserves
 each captured channel read. A nonblocking receive can take the
 default arm and pause before close, or receive from an empty closed
-channel and continue immediately. The [graph tests](../../research_litmus_test.go)
+channel and continue immediately. The [graph tests](../../compiled_litmus_test.go)
 compare all 60 schedules where both arms lead to close.
 The [case input tests](../../internal/ssac/testdata/caseinput/channel_test.go)
 exercise a rendezvous and buffered sends in the compiled child.

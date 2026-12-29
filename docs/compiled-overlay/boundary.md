@@ -191,7 +191,7 @@ The callback runs once.
   only modeled code. A Go
   call in the callback still uses the original package. A package-wide
   Go overlay changes that host call too. See the [comparison
-  test](../../research_variants_test.go).
+  test](../../compiled_source_variants_test.go).
 * [Source binding](../../boundary_variant_build.go) follows a named
   setup that moves within an edited file. An anonymous setup can move
   with its package function, method or named package variable.
@@ -230,7 +230,7 @@ The callback runs once.
   errors and aliases, including `os` and `io/fs` aliases. Two calls
   to `errors.New` with the same text still give different identities.
   Unknown values and user methods need more information. A
-  sentinel-only configuration [reuses the ordinary machine](../../research_variants_test.go)
+  sentinel-only configuration [reuses the ordinary machine](../../compiled_source_variants_test.go)
   when analysis proves the setup never consults those declarations.
 * `FreshGlobals` runs package initializers in fresh storage before setup.
   `Pools` names the factory for each modeled pool. Declare each factory
@@ -420,13 +420,13 @@ callback or the initial state, the search explores all starts.
 
 ## Progress, coverage and scripts
 
-[Progress checks](../../research_progress_test.go) use the same
+[Progress checks](../../compiled_progress_test.go) use the same
 read-only operations as invariants. Eventually accepts one condition.
 LeadsTo keeps each trigger and response in registration order. Progress
 searches need the full graph. An edit to a callback inside the public
 Responses slice also switches the search to the ID view.
 
-[Scripts](../../research_script_test.go) can use Run, Through, Expect
+[Scripts](../../compiled_script_test.go) can use Run, Through, Expect
 and Until with registered actors and named conditions. A Through step
 skips the actor's entry even if the labels match. ActorID looks up
 group members by index and excludes inactive slots. Predicate and
@@ -457,13 +457,13 @@ when all shared fields map to scalar variables and scalar arrays.
 Loop iterations with the same variable name get distinct slot suffixes.
 Mixed layouts and packed lanes still lack this mapping.
 
-The [package study](../../research_package_test.go) builds the
+The [package study](../../compiled_package_test.go) builds the
 internal/modeltest sites together, including diagnostics for rejected
 setups. With Go 1.27.5 on linux/amd64, the binary containing 1,315
 registrations at `79ab400d` took 139,668,974 bytes. Thirteen tests passed
 with both interpreter entry points and plan lookup trapped. These
 exercise channels, progress, scripts, failure reports and deliberate
-rejections. The [inventory](../../research_inventory_test.go) requires
+rejections. The [inventory](../../compiled_inventory_test.go) requires
 a successful test event for each selection. Missing tests, skips and
 failures have separate outcomes. The binary size includes test code,
 diagnostics and the traps. It illustrates the
@@ -570,7 +570,7 @@ contains its four anonymous setups. Registering those setups under
 the test’s own edit brought the totals to 122 guarded selections and
 eleven reference checks. The host test still reads the original file.
 
-The [logical clock](../../research_clock_test.go) added nine original
+The [logical clock](../../compiled_clock_test.go) added nine original
 selections. TestEntryClock finds the expected violation when the
 reader starts late. Four TestGoBehavior cases check arithmetic
 around the zero time, the current time and a model limit. A fifth
@@ -587,7 +587,7 @@ find the expected late start. All 134 guarded selections matched at
 The binary had 1,383 registrations and occupied 236,813,448 bytes.
 The reference run checked 13 selections.
 
-At `2c5ea87f` the [package study](../../research_package_test.go)
+At `2c5ea87f` the [package study](../../compiled_package_test.go)
 passed **146 guarded selections**. The total includes 79 passes,
 52 expected violations, 13 expected rejections and two model limits.
 All 25 selections repeated in the reference package agreed. The
@@ -655,7 +655,7 @@ close gives other actors another chance to run after the read.
 The callback test compares all 406 schedules. A direct `Fatal` or
 `Fatalf` also preserves each write to its private variadic arguments.
 
-The [graph tests](../../research_memory_test.go) compare every prefix
+The [graph tests](../../compiled_memory_test.go) compare every prefix
 of [lostUpdate and TestProtectedMemory](../../internal/modeltest/memory_test.go).
 Two writers lose an increment on 84 of 140 schedules. Both store the
 same value, so replay uses the access at the saved program counter

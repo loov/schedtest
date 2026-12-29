@@ -25,7 +25,7 @@ of buckets 0, 2048 and 4096 before the first response.
 | PageHits | 1,120 | 2,804 | 1,688 | 80 | 80 |
 | Latency | 1,014 | 2,994 | 1,990 | 32,840 | 32,840 |
 
-[The test](../../research_baseline_test.go) calls each saved plan
+[The test](../../compiled_schedule_baselines_test.go) calls each saved plan
 constructor directly. It traps fallback through plan lookup or either
 interpreter entry. It checks actor labels, enabled variants, all shared
 values including every histogram bucket, invariant results and state
@@ -128,7 +128,7 @@ measurements when adding general frames and storage.
 
 ## Repeating measurements
 
-On an idle machine, use the [benchmark harness](../../research_bench_test.go)
+On an idle machine, use the [benchmark harness](../../compiled_bench_test.go)
 for the matched searches. Record the revision, Go version, architecture
 and CPU alongside the samples. On Oak the original timings used eight
 cores and a 4 GiB Go memory limit.

@@ -98,7 +98,7 @@ include those fields. This can reduce pruning.
 
 ## Checks and limits
 
-The [guarded child builds](../../research_ssa_test.go) trap plan lookup,
+The [guarded child builds](../../compiled_machine_test.go) trap plan lookup,
 register execution and the SSA evaluator. Independent calculations
 walk every schedule prefix for [Rebind](../../internal/ssac/testdata/fixed/rebind.txt),
 [Publish](../../internal/ssac/testdata/fixed/publish.txt) and

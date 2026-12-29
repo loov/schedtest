@@ -90,7 +90,7 @@ allocates 2.76 times the bytes of the default model.
   The test restores two different saved values at one continuation,
   checks full and compact searches, minimizes the lost update to six
   steps and replays it.
-* [General storage](../../research_whole_test.go) prebinds typed
+* [General storage](../../compiled_workflows_test.go) prebinds typed
   operations and emits straight-line Go in groups of up to eight, with
   entry labels, instruction charging and the existing unwind path. The
   old dispatch loop, instruction switch and value switch trap. This
@@ -1119,7 +1119,7 @@ frame tests.
 
 ### Matched channel searches
 
-The [graph tests](../../research_channel_test.go) check all 39
+The [graph tests](../../compiled_channel_test.go) check all 39
 JobResult, 39 QueuedResult and 122 Stream schedules and the merged
 search counts below. The saved schedgen plans use [different
 scheduling rules](groups.md#channel-scheduling-differences). The
@@ -1139,7 +1139,7 @@ Both layouts beat the model in all three pairs (p < 0.001).
 Compact searches kept less idle workspace, between 960 and 1,664
 bytes compared with 2,240 to 5,312 bytes for copies.
 
-The [180 samples](channel-pairs.csv) use the [benchmark builds](../../research_bench_test.go)
+The [180 samples](channel-pairs.csv) use the [benchmark builds](../../compiled_bench_test.go)
 at `e7791c1b` with `SCHEDTEST_STUDY_CHANNELS=1`,
 `SCHEDTEST_STUDY_BUILD=1` and `SCHEDTEST_STUDY_BENCH` set to a
 temporary directory. Run the model and fixed binaries in
@@ -1174,7 +1174,7 @@ labels and raw model heap values are outside this comparison.
 | Model | 1,388 | 4,332 |
 | Compiled SSA | 1,388 | 4,332 |
 
-The [compiled comparison](../../research_rowbuffer_test.go) checks the
+The [compiled comparison](../../compiled_row_buffer_test.go) checks the
 mapping in both directions against both interpreter modes. It checks
 one outgoing edge per choice at each state and avoids expanding all
 20,413,229,920 complete schedules. The [interruptible version](../../examples/rowbuffer/buffer_sched_test.go)
@@ -1224,7 +1224,7 @@ These totals include the visited table. The [transition
 measurements](#do-transitions-allocate) exclude that table.
 
 The [400 samples](matched-search.csv) come from linux/amd64, Go 1.27.5,
-AMD Ryzen 9 9950X3D2. Build the [benchmark binaries](../../research_bench_test.go)
+AMD Ryzen 9 9950X3D2. Build the [benchmark binaries](../../compiled_bench_test.go)
 with `SCHEDTEST_STUDY_BUILD=1` and `SCHEDTEST_STUDY_BENCH` set to an
 output directory. Set `SCHEDTEST_STUDY_FIXED=1` for PageHits and
 Latency to enable both layouts. Leave it unset for transferFixed.
@@ -1414,11 +1414,11 @@ the fixed binary at `bf52e995`, then the new fixed binary. The
 row buffer also ran the new reserved binary last. Reverse the
 binary order within each workload on even rounds. The separate
 `B/workspace` metric at `ed646014` reports idle capacity after each
-[benchmark](../../research_bench_test.go).
+[benchmark](../../compiled_bench_test.go).
 
 ### First row-buffer search and peak memory
 
-[The storage test](../../examples/rowbuffer/ssa_test.go) checks the
+[The storage test](../../examples/rowbuffer/transfer_test.go) checks the
 same 1,387 states, 4,332 steps and 2,946 runs through the public ID
 view and across five serialized checkpoint round trips. It uses
 `transferFixed`, the same actors as Transfer without the invariant
@@ -1625,7 +1625,7 @@ for this workload.
 
 ### Memory for typed mutex groups
 
-The [row-buffer test](../../examples/rowbuffer/ssa_test.go) checks the
+The [row-buffer test](../../examples/rowbuffer/transfer_test.go) checks the
 typed and managed machines in both directions. All 1,388 snapshots
 including the initial state agree on offers, successors, merges,
 equivalent states and representative actors. Moving the condition
@@ -1938,7 +1938,7 @@ and staging. Publication includes a second input check.
 
 ## Managed frame coverage
 
-The [frame survey](../../research_coverage_test.go) uses the same
+The [frame survey](../../compiled_coverage_test.go) uses the same
 source filters as the two fixed-layout surveys. It collects the
 reachable operations for both memory modes, then builds all [3,347
 distinct block shapes](#ending-managed-blocks-at-changes-of-control) in one binary with the legacy dispatchers
@@ -1959,7 +1959,7 @@ the same answer. The second row includes two-argument history setups.
 The [differential fixture](../../internal/ssac/testdata/boundary/frames_test.go)
 compares all trace choices from the reference and compiled binaries.
 It also checks an incorrect sequential specification result between
-two correct runs. [Package checks](../../research_package_test.go)
+two correct runs. [Package checks](../../compiled_package_test.go)
 run the original tests with the compiler choosing the layout.
 
 On Go 1.27.5, linux/amd64, the guarded package passed all 185
@@ -2017,7 +2017,7 @@ preselected edits. The runs below supply the other declarations.
 
 ### Declaring the variants used by a test
 
-The [variant study](../../research_source_variants_test.go) records
+The [variant study](../../compiled_declared_variants_test.go) records
 the source settings and setup locations during a reference run.
 It builds registrations for the observed local sites and variants,
 includes the named setups of imported dependencies for the import
@@ -2152,7 +2152,7 @@ fit on that target.
 
 ## Coverage and integration
 
-The [production compiler study](../../research_whole_test.go) uses
+The [production compiler study](../../compiled_workflows_test.go) uses
 Go 1.27.5 on linux/amd64. The corpus drivers run the original tests
 with native Go before adding model tests. They then run the interpreter
 and a guarded `RunWithVariants` child separately. The child traps
@@ -2196,7 +2196,7 @@ checks include expected rejections and native-only behavior.
 
 The earlier prototype counted 260 results including subtests. The
 current selection includes the seeded checkpoint and the row buffer's
-[serialized checkpoint](../../examples/rowbuffer/ssa_test.go). The race example's
+[serialized checkpoint](../../examples/rowbuffer/transfer_test.go). The race example's
 `TestReplayPrefix` covers the prefix formerly checked through plan
 registration. [TestConfiguredReplay](../../examples/race/race_test.go)
 checks each of six scheduled steps from a saved state against direct
@@ -2220,7 +2220,7 @@ an RWMutex or its reader locker. The [counter migration](../../examples/basic/co
 moved its literal from column 21 to column 11 on line 26. The setup
 body is unchanged and the new site builds. No earlier success was lost.
 
-The [fixed emitter survey](../../research_coverage_test.go) built
+The [fixed emitter survey](../../compiled_coverage_test.go) built
 **235 of 1,011** setups at `11a74648` that passed default model analysis on linux/amd64.
 The table above measures the general emitter with its existing runtime.
 The fixed path has much narrower coverage.
@@ -2282,7 +2282,7 @@ the number of multi-block builds to ten. Of the eight lane setups,
 six match both model graphs and two replay lock failures in both
 directions.
 
-The [call tests](../../research_call_test.go) added TestIntegralConstants
+The [call tests](../../compiled_call_test.go) added TestIntegralConstants
 and TestClosureRelocation. Both agree with the default model and
 Interpret on every prefix. All 75 previously built setups still build.
 The general emitter and its corpus counts are unchanged by this work.
@@ -2308,7 +2308,7 @@ The original tests additionally inspect model-specific diagnostics.
 At 059e6146 the [RWMutex study](mutexes.md#reader-and-writer-locks)
 retained all 92 builds and added fusedWriter, queuedWriters,
 TestUncontendedWriteLock and the writer in TestDependencies.
-The [comparisons](../../research_rwmutex_test.go) cover all 247
+The [comparisons](../../compiled_rwmutex_test.go) cover all 247
 schedules for those four setups and 618 more for the new fixtures.
 
 At 64671d67 the [try-lock study](mutexes.md#try-locks) retained all
@@ -2363,9 +2363,9 @@ load in the overlay. The fixed reader now matches the model on all
 five schedules.
 
 The next six builds come from two more uses of laneIndexUse and
-four of laneRead. [Callback tests](../../research_lanealias_test.go)
+four of laneRead. [Callback tests](../../compiled_lane_alias_test.go)
 cover an index read through a pointer and a slot address copied in a
-struct. [Range tests](../../research_lanerange_test.go) cover counting
+struct. [Range tests](../../compiled_lane_range_test.go) cover counting
 matches, finding any match and tracking a maximum in a local or a
 package variable. All six graphs match both model modes with and
 without symmetry. This covers all seven cases where TestLaneKept
@@ -2415,7 +2415,7 @@ TestNativeAliasPanic accounts for the last one. Twelve of the 120
 multi-block setups now build. Of 819 rejections, 57 first stopped at
 storage for a captured variable and 47 at an unsupported call.
 
-The [inventory](../../research_inventory_test.go) retained those 178
+The [inventory](../../compiled_inventory_test.go) retained those 178
 sites and recorded two new builds after [named choices](boundary.md#progress-coverage-and-scripts)
 landed. TestAmbiguousNames and TestScriptEntryLabel both build in the
 default configuration. TestAmbiguousNames also runs in the guarded
@@ -2465,7 +2465,7 @@ exercise carry, borrow and multiplication across steps on amd64 and
 
 [Sentinel identity](../../internal/ssac/sentinel.go) added three
 default builds from TestImportedSentinel. These use unedited source.
-The [package study](../../research_package_test.go) also runs the
+The [package study](../../compiled_package_test.go) also runs the
 original test with its own overlay. It rejects three changed globals
 and accepts one unaffected error. Repeating emission
 retained all earlier builds and left 788 ordinary sites rejected.
@@ -2481,7 +2481,7 @@ The run at `2c5ea87f` built **23 of 169** analyzed setups, the same
 sites as at `5c1bfb11`. [TestParkedReader](../../internal/modeltest/sync_test.go)
 uses the input to select both an actor name and a lock operation.
 
-The [case input survey](../../research_coverage_test.go)
+The [case input survey](../../compiled_coverage_test.go)
 found 174 closed, nonvariadic two-parameter setups at `11a74648`
 on linux/amd64. Of the 169 that passed default analysis, **22 built with
 fixed storage**. The earlier survey found 173 setups with 21 builds
@@ -2574,7 +2574,7 @@ go test -count=1 -run '^Test(RunMutations|Fixed(Condition|RecordResults|Mutation
 
 ### Do transitions allocate?
 
-The [allocation study](../../research_transition_test.go) first finds
+The [allocation study](../../compiled_transition_test.go) first finds
 all reachable states. It then calls Offer for every actor in each
 state, Delay for the next clock move, Resume for each choice
 including a clock advance, and Check where available. It calls
@@ -2682,7 +2682,7 @@ Each sample starts a new test process, warms up the machine and uses
 a 100 ms benchmark target with allocation reporting. Reverse the order
 of executables each round. The unit is a complete repeated search,
 excluding compilation and setup. The benchmark requires identical
-Stats within each binary. See the [harness](../../research_bench_test.go)
+Stats within each binary. See the [harness](../../compiled_bench_test.go)
 for exact inputs. The scan, generated overlay and tests use only local
 sources.
 

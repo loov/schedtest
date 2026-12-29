@@ -56,9 +56,9 @@ widths 0, 3 and 0 produce 47, 3 and 47 schedules. Each setup starts
 with the declared value. A second test changes a boolean, a string
 and a byte in the snapshot. Two searches with compact rollback and
 audit leave the host variables unchanged. The
-[graph tests](../../research_setupglobal_test.go) cover early reads,
+[graph tests](../../compiled_setup_global_test.go) cover early reads,
 callbacks, generic helpers and worker rows. The
-[branch tests](../../research_setup_test.go) check how many actors
+[branch tests](../../compiled_setup_test.go) check how many actors
 register for an implicit false and an explicit true.
 
 A method can update a global without reading its receiver. The
@@ -66,7 +66,7 @@ A method can update a global without reading its receiver. The
 a private record used only as the receiver of one direct call when
 the method never uses that parameter. Arguments still run before
 the method body, even if the body ignores them. The
-[receiver tests](../../research_receiver_test.go) check this order
+[receiver tests](../../compiled_receiver_test.go) check this order
 across a loop and a helper and compare six cases of TestGlobalPrinted
 with the model.
 
@@ -103,7 +103,7 @@ own control flow and values. The compiler shares the expansion and
 layout budgets across the entire setup. Recursive calls and nesting
 beyond 32 levels produce a source diagnostic.
 
-The [control flow tests](../../research_helperflow_test.go) cover
+The [control flow tests](../../compiled_helper_flow_test.go) cover
 14 schedules across a loop with a skipped iteration, repeated calls
 with different addresses and a loop registering symmetric workers.
 The [case test](../../internal/ssac/testdata/helperflow/program_test.go)
@@ -118,7 +118,7 @@ original width through its scalar capture. A pointer must refer to
 known storage. A captured pointer variable must keep its initial
 binding, though the actor can still change its target.
 
-The first [agreement tests](../../research_setuphelper_test.go) cover 314
+The first [agreement tests](../../compiled_setup_helper_test.go) cover 314
 exhaustive schedules. Calls in a loop that capture different cells
 and repeated calls with aliases each account for six schedules.
 One takes a constant branch. The other 301 exercise the first two
@@ -145,7 +145,7 @@ can pause and return a value after resuming. Mutable callback
 bindings, unknown targets and captures outside these layouts still
 produce a source diagnostic.
 
-The [callback comparisons](../../research_setupcallback_test.go)
+The [callback comparisons](../../compiled_setup_callback_test.go)
 cover the original 128 schedules plus 44 with captured cells.
 In Distinct, the same registration site offers four choices for the
 first actor and three for the second.
@@ -186,7 +186,7 @@ unused capacity. Fixed groups retain their original sizes.
 
 ## Validation
 
-The [graph tests](../../research_setup_test.go) build the overlay
+The [graph tests](../../compiled_setup_test.go) build the overlay
 with the prior runners guarded, then compare every schedule prefix
 with the default model and Interpret separately. The walk checks entry
 labels, actor IDs, choices, state merges, invariants and termination.

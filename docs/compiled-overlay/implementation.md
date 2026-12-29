@@ -43,7 +43,7 @@ took 345 µs at depth ten, down from 42.7 ms. Only three of nine
 [full searches](calls.md#full-search-costs) were faster with frames.
 A depth-six tree uses six stack entries
 for 64 leaves. Packing the return addresses reduced its amd64 snapshot
-from 144 to 96 bytes. The [package test](../../research_frame_boundary_test.go)
+from 144 to 96 bytes. The [package test](../../compiled_frame_boundary_test.go)
 checks both layouts together. Ordinary `go test` keeps inlining.
 It can run actor-local closures over slice views, compile helper
 assertions and [replay explicit schedules](boundary.md#native-replay)
@@ -113,13 +113,13 @@ separate and compare individual cases when the corpus changes.
 
 The 127 and 5 sites outside default analysis also need classification.
 Some require a different configuration. Some deliberately test errors.
-The [package study](../../research_package_test.go) has a different
+The [package study](../../compiled_package_test.go) has a different
 selection. It registered 1,315 sites including diagnostics and ran 11
 original tests with traps at plan lookup and both interpreter entry
 points. Its binary was 134,181,649 bytes. A registration, a successful
 build and a passing test answer three different questions.
 
-First diagnostics from [the surveys](../../research_coverage_test.go)
+First diagnostics from [the surveys](../../compiled_coverage_test.go)
 help identify work that several tests share.
 
 | First obstacle | Single | Case | What to investigate |
@@ -148,7 +148,7 @@ its first one is fixed. Never waive a safety check to increase a count.
   next continuation. Runtime helpers implement operations such as
   parking, collection and unwinding. The runtime can select a compiled
   function by ID. It must never fetch and interpret the next operation.
-  Use [the general experiment](../../research_whole_test.go) for test
+  Use [the general experiment](../../compiled_workflows_test.go) for test
   cases and semantics only. It extracts interpreter bodies and its
   [seven general searches](results.md#general-storage) regressed by 26–91%.
 * **Keep the explicit test boundary.** `st.Run` encloses the
@@ -168,7 +168,7 @@ its first one is fixed. Never waive a safety check to increase a count.
 
 | Work | Landed | Next check |
 | --- | --- | --- |
-| [Inventory](../../research_inventory_test.go) | Per-site JSON, 146 guarded invocations and 25 reference runs, including lost updates | Exercise shared memory with synchronization in case inputs |
+| [Inventory](../../compiled_inventory_test.go) | Per-site JSON, 146 guarded invocations and 25 reference runs, including lost updates | Exercise shared memory with synchronization in case inputs |
 | [Calls](calls.md#explicit-caller-frames) | Recovered scalars, nil interfaces, checked recovery and conditional actor cleanup | Support repeated registrations and reading runtime error values |
 | [Scripts](boundary.md#progress-coverage-and-scripts) | Dynamic choice tables, replay and checks on executed predicate operations | Compile TestNamedScript with input-dependent actor registration, spawn and timers |
 | [Search comparisons](baseline.md) | Matched PageHits and Latency graphs, terminal outcomes and replay differences for channels and the row buffer | Time equivalent searches on an idle machine and report different workloads separately |
@@ -176,8 +176,8 @@ its first one is fixed. Never waive a safety check to increase a count.
 The inventory and continuation work meet in A. The following checks
 describe the intended scope of each change.
 
-1. **Track runnable tests.** Extend `research_coverage_test.go` and
-   `research_package_test.go` with a machine-readable result per source
+1. **Track runnable tests.** Extend `compiled_coverage_test.go` and
+   `compiled_package_test.go` with a machine-readable result per source
    site and test invocation. Capture package, declaration, position,
    configuration, input or seed, outcome and the first unsupported
    operation. Use resolved objects within a build and explicit fixture
@@ -234,20 +234,20 @@ describe the intended scope of each change.
    Keep the inline path for proven small calls. Exceeding call depth or
    the instruction budget must produce the existing limitation.
 
-   The [caller tests](../../research_stack_callers_test.go) now cover
+   The [caller tests](../../compiled_stack_callers_test.go) now cover
    different depths, distinct return stores, their access masks and
    a caller that owns the last reference to an array. The [tuple
-   tests](../../research_stack_tuple_test.go) vary which results survive
-   at each destination. The [tree tests](../../research_stack_tree_test.go)
+   tests](../../compiled_stack_tuple_test.go) vary which results survive
+   at each destination. The [tree tests](../../compiled_stack_tree_test.go)
    check both return sites, popped slots and the last reference to an
    array across the second call. The [measurements](calls.md#frame-transition-costs)
    compare identical graphs before timing.
 
    The [bounded analysis](calls.md#bounded-tree-analysis) retains
    enough levels to track each pause through silent returns and
-   each element pointer through recursive calls. The [limit checks](../../research_depth_limits_test.go)
+   each element pointer through recursive calls. The [limit checks](../../compiled_depth_limits_test.go)
    cover both a branching leaf and multiple recursive edges. The
-   [package test](../../research_frame_boundary_test.go) registers
+   [package test](../../compiled_frame_boundary_test.go) registers
    fifteen explicit setups and one inline control together.
 
    The [defer tests](calls.md#suspending-result-defers) cover
@@ -269,7 +269,7 @@ describe the intended scope of each change.
    covers a deferred scalar constant in actors and selected helpers.
    `TestRecoverValue` and `TestRecoverRepanic` check a recovered
    payload across a closure boundary, including replacement before
-   a deferred lock can block. The [payload tests](../../research_payload_test.go)
+   a deferred lock can block. The [payload tests](../../compiled_payload_test.go)
    check type identity, zero values and a nil interface. An actor can
    keep distinct defer stacks on the way to its final pause. Repeated
    registrations, general conditional stacks and access to recovered
@@ -301,13 +301,13 @@ describe the intended scope of each change.
    Explore in both orders, force collection while suspended and replay
    each branch from the same saved state. Compare typed and general
    storage in the new compiler with the model. Run this under `Run`
-   with [runner traps](../../research_ssa_test.go). Prove a completely
+   with [runner traps](../../compiled_machine_test.go). Prove a completely
    fixed scenario still avoids the heap path. Extend the same test to
    aliases in closures in B2 and queued messages in D2. Derive roots,
    access sets and undo records from the same layout.
 
-   [ViewCallbacks](../../research_view_closure_test.go) and
-   [LocalClosures](../../research_local_closure_test.go) combine growth,
+   [ViewCallbacks](../../compiled_view_closure_test.go) and
+   [LocalClosures](../../compiled_local_closure_test.go) combine growth,
    relocation, closure aliases and replay under the guarded boundary.
    The [guarded comparison](../../internal/ssac/testdata/structcase/view_closure_test.go)
    walks fixed and managed storage together over all 280 schedules.
@@ -334,7 +334,7 @@ the operation set. Do not fork the semantics of calls or scheduling.
 
 [The combined fixture](../../internal/ssac/testdata/dynamic/compiled_test.go)
 now runs `exercise` through `Run` with both legacy runners trapped.
-The [graph check](../../research_maps_test.go) matches the interpreter.
+The [graph check](../../compiled_maps_test.go) matches the interpreter.
 All three compiled modes complete two runs with seven states and seven
 steps. The fixture combines a recursive call, a generic receiver,
 interface dispatch, a [map of pointers](maps.md), overlapping slices
@@ -374,7 +374,7 @@ external effects and unsafe operations with explicit diagnostics.
   and helpers returning pointers. Preserve evaluation order, late writes
   to captured cells, group indices and failed setup diagnostics. Expand
   [case binding](../../internal/ssac/case.go) to more named and nested
-  inputs and aliases. The [synchronization checks](../../research_syncinput_test.go)
+  inputs and aliases. The [synchronization checks](../../compiled_sync_input_test.go)
   cover zero fields and reject in-use values at binding. Keep
   `TestCaseSyncFields` and `TestCaseSyncFieldsInUse` in the guarded run.
   Route `History` signatures to E before interpreting them as case data.
@@ -411,11 +411,11 @@ when fine-grained scheduling is disabled.
    arrays and overlapping slices, including synchronization history.
    Rebinding a slice leaves pending accesses on their original
    backing. Case inputs include values and immutable pointers. Keep stack
-   accesses local. [Locker calls](../../research_rwmutex_test.go) include
+   accesses local. [Locker calls](../../compiled_rwmutex_test.go) include
    direct and captured `sync.Locker` and `RWMutex.RLocker` receivers.
-   [Condition tests](../../research_mutex_test.go) cover read and write
+   [Condition tests](../../compiled_mutex_test.go) cover read and write
    reacquisition after notification with both memory settings.
-   [Try-lock tests](../../research_trylock_test.go) cover successful
+   [Try-lock tests](../../compiled_trylock_test.go) cover successful
    and failed attempts, including writer reservations. A [reader
    exit](../../reduction_test.go) can change a parked release's
    choices without changing the count. Both public access sets and
@@ -443,7 +443,7 @@ when fine-grained scheduling is disabled.
    never control a later occupant. Check [actor handles](../../internal/modeltest/actor_handles_test.go),
    dynamic scripts, blocked instances and the configured slot limit.
 4. **Time and cancellation.** Fixed actors can [sleep for a computed
-   duration](../../research_clock_test.go). A nonpositive duration
+   duration](../../compiled_clock_test.go). A nonpositive duration
    continues in the same step. A paused actor keeps its wake deadline,
    so sleeps that started at different times can share a state.
    Scripts can advance to the next deadline while earlier wakes remain
@@ -460,7 +460,7 @@ when fine-grained scheduling is disabled.
    time stays fixed. A local `time.NewTicker` with a positive constant
    interval can drive the clock while its actor waits for a tick.
    After missed periods it delivers the first tick and keeps the
-   original phase. The [arithmetic tests](../../ssa_time_test.go) compare
+   original phase. The [arithmetic tests](../../model_time_test.go) compare
    saturation and large instants with the interpreter. Clock moves and timed actors
    conservatively conflict with all other actions. Add pending events,
    simultaneous expirations, shared timer handles, callback
@@ -505,7 +505,7 @@ when fine-grained scheduling is disabled.
 2. **All nine examples that used generated plans now run from source.** The
    [race](../../examples/race/race_test.go) and [indexed](../../examples/indexed/indexed_test.go)
    tests and benchmarks now run compiled searches without generated
-   files. [Historical comparisons](../../research_baseline_test.go)
+   files. [Historical comparisons](../../compiled_schedule_baselines_test.go)
    load their saved plans only in test overlays. The [warehouse](../../examples/counter/counter_test.go)
    compares the stock after every native and compiled step on all
    70 recount schedules, including actor entry. The [ledger](../../examples/ledger/ledger_sched_test.go)

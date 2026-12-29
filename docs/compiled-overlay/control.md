@@ -31,7 +31,7 @@ workloads remains a separate [retirement criterion](../compiled-overlay.md#5-ret
   carried through a loop join must be scalar. The current subset leaves
   out repeated allocations, string growth, channel transfers inside
   loops and most combinations of mutex operations with loops. A
-  [balanced Lock and Unlock](../../research_lockloop_test.go) in
+  [balanced Lock and Unlock](../../compiled_lock_loop_test.go) in
   one tail force a pause and leave the mutex free for the next trip. A
   [condition wait](mutexes.md#condition-variables) can end a single
   loop body because Wait suspends on every trip and returns with
@@ -60,7 +60,7 @@ so a swap or rotation reads the old values. For each scheduling point
 it also follows every reachable block prefix until the next pause.
 This includes reads and writes reached only after following a back edge.
 
-The [tests](../../research_loop_test.go) compare every prefix with
+The [tests](../../compiled_loop_test.go) compare every prefix with
 the default model and Interpret separately. The [graph walk](../../internal/ssac/testdata/fixed/graph.txt)
 checks enabled choices and whether prefixes merge in either direction.
 The guarded build checks copied, compact with audit and exhaustive
@@ -123,7 +123,7 @@ a mutex and two ways to enter a failing select case. A string and
 an integer can display the same payload. Matching the type catches
 that distinction.
 
-The [helper tests](../../research_panichelper_test.go) compare 15 case
+The [helper tests](../../compiled_panic_helper_test.go) compare 15 case
 inputs across TestNativeCasePanic, TestNativeNamedPanic and
 TestNativeGenericIdentifier. The compiler follows acyclic void helpers
 whose paths all panic, including a terminal deferred call to a
@@ -136,12 +136,12 @@ A helper can resume its caller with a [boolean result](calls.md#runtime-faults-a
 An actor can also defer a [direct panic](../../internal/ssac/repanic.go)
 in a local zero-argument function whose only action is to panic with
 a scalar constant. It replaces a return, an explicit panic or a
-runtime fault. Earlier registrations still run. The [replay checks](../../research_repanic_test.go)
+runtime fault. Earlier registrations still run. The [replay checks](../../compiled_repanic_test.go)
 compare the final type, location and path across two deferred atomic
 stores. They also check recovery on either side of the replacement.
 [Scalar payloads](calls.md#reading-a-recovered-value) can also reach
 a caller through a captured cell after replacement in a helper.
-A [deferred check](../../research_expectpanic_test.go) can compare
+A [deferred check](../../compiled_expect_panic_test.go) can compare
 `recover()` directly with nil and panic with a scalar constant when
 the comparison succeeds. A missing-panic check in a helper must be
 the first registration so it runs last. The [nil panic](calls.md#reading-a-recovered-value)

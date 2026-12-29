@@ -68,7 +68,7 @@ journal tracks affected arrays as whole values.
 
 ## Correctness checks
 
-The [guarded builds](../../research_ssa_test.go) trap both older
+The [guarded builds](../../compiled_machine_test.go) trap both older
 execution paths. Independent calculations walk every prefix of the
 560 schedules for [Links](../../internal/ssac/testdata/fixed/links.txt)
 and [Relay](../../internal/ssac/testdata/fixed/relay.txt). They give

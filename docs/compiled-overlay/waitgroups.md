@@ -24,7 +24,7 @@ model without contracts that observe the counter.
 
 ## Agreement
 
-The [graph tests](../../research_waitgroup_test.go) compare every
+The [graph tests](../../compiled_waitgroup_test.go) compare every
 prefix, including merges in both directions, with the default model
 and Interpret. The compiled searches also run with the old runners
 disabled, compact storage under Audit and each supported reduction
@@ -51,7 +51,7 @@ Three [model test setups](../../internal/ssac/testdata/fixed/waitcounts.txt)
 also deadlock with the default configuration. TestWaitReason leaves
 the counter at two. The direct and deferred calls in TestReplacedOperation
 each leave it at one. Those tests check the compiled counter, access
-mask and deadlock. The [wait graph](../../ssa_history.go) replays the
+mask and deadlock. The [wait graph](../../fixed_history.go) replays the
 path and reads the counter at each actor's final Wait gate. This counts
 later Done calls, including deferred ones. Ready waiters have no edge.
 The [grouped fixture](../../internal/ssac/testdata/fixed/waitgroups.txt)

@@ -36,7 +36,7 @@ Uintptr. Snapshot validation excludes uintptr.
 
 ## Agreement
 
-The [tests](../../research_atomic_test.go) compare these successful
+The [tests](../../compiled_atomic_test.go) compare these successful
 searches with the default model and Interpret. They check offers and
 state merges in both directions at every prefix. With the old runners
 disabled they check ordinary and exhaustive searches, compact rollback
@@ -121,7 +121,7 @@ compact (20 samples per runner, both p < 0.001). The paired columns
 use the [mutex study bootstrap](mutexes.md#reproduction). Each search
 starts from an already prepared machine.
 
-The [build harness](../../research_bench_test.go) timed one child
+The [build harness](../../compiled_bench_test.go) timed one child
 build per runner with a warm Go cache and one with a fresh cache
 per binary. These observations exclude loading SSA, generating the
 plan and emitting Go. The first process includes startup and one

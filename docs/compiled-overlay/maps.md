@@ -42,7 +42,7 @@ scheduling point. Two aliases can name different variables even
 when they refer to the same table. Entry operations stay within
 the current step. The [concurrent edit test](../../internal/ssac/testdata/maps/compiled_test.go)
 checks 29 optimized runs and 90 runs in both reference and comparison
-modes. The [graph tests](../../research_maps_test.go) compare each
+modes. The [graph tests](../../compiled_maps_test.go) compare each
 prefix with the model, including deletion and reinsertion during range.
 
 ## Pointer values and limits

@@ -35,7 +35,7 @@ static mapping, so the initial emitter rejected it with a source location.
 
 ## Correctness checks
 
-The [test harness](../../research_ssa_test.go) builds a fresh Go overlay
+The [test harness](../../compiled_machine_test.go) builds a fresh Go overlay
 for each [scenario](../../internal/ssac/testdata/slices/program.go). The
 test binary traps calls to plan lookup, register execution and the SSA
 evaluator and checks that each trap works.

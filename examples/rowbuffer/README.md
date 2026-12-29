@@ -31,7 +31,7 @@ Swapping writers or readers preserves these checks. The symmetry test
 compares the set of outcomes with the full search before relying on
 that reduction.
 
-[The storage test](ssa_test.go) uses the same actors without the
+[The storage test](transfer_test.go) uses the same actors without the
 invariant or terminal predicate. It saves and restores a checkpoint
 every 500 paths and checks that the resumed search visits the same
 1,387 states and takes the same 4,332 steps as a single search.

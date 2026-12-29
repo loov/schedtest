@@ -1,7 +1,7 @@
 # Suspending calls in typed snapshots
 
 A pause inside a helper now preserves the caller's live arguments,
-locals and pending returns. The [call tests](../../research_call_test.go)
+locals and pending returns. The [call tests](../../compiled_call_test.go)
 cover branches, loops, multiple scalar results, bounded recursion,
 local closures and channel transfers. The recursive channel case
 can resume at three different depths, including after a handoff from
@@ -43,13 +43,13 @@ frames keep the field order used for worker comparisons.
   method call.
   At a join, fields computed on one branch receive zero on the
   other. Each conversion keeps its own copy across pauses. The
-  [dispatch tests](../../research_invoke_test.go) cover two copies of
+  [dispatch tests](../../compiled_invoke_test.go) cover two copies of
   a generic record, an empty record, a choice in the argument and a
   pause in each method. Pointer receivers, nil alternatives and
   loop-carried interfaces still need a more general representation.
 * A [Once initializer](../../internal/ssac/once.go) can pause at a
   step or atomic operation. Other callers wait until the initializer
-  returns, then skip the body. The [tests](../../research_once_test.go)
+  returns, then skip the body. The [tests](../../compiled_once_test.go)
   check both graphs and reject unknown or nested calls, defers and
   possible panics. Unwinding would also have to complete the Once.
 * [Deferred updates](../../internal/ssac/result.go) to named scalar
@@ -71,7 +71,7 @@ frames keep the field order used for worker comparisons.
 ## Suspending result defers
 
 On return, each deferred closure sees the evaluated result cells
-and changes them before the caller resumes. The [recursive tests](../../research_deferred_frame_test.go)
+and changes them before the caller resumes. The [recursive tests](../../compiled_deferred_frame_test.go)
 check swaps and arithmetic across two ordered pauses, a second call
 with the first pair still live, and a writer holding a slice element
 while another writer replaces the published array. The compiler
@@ -86,18 +86,18 @@ keeps the active registrations until [unwinding](../../internal/ssac/defer.go).
 It preserves the original panic payload through each pause or receive.
 Private result arithmetic can disappear on this path only when
 it cannot affect the operations or introduce a fault. The [panic
-tests](../../research_defer_panic_test.go) cover 14 schedules, including
+tests](../../compiled_defer_panic_test.go) cover 14 schedules, including
 an inner call that panics between registrations. Only the earlier
 defer runs on that exit.
 
-A [blocking receive](../../research_defer_receive_test.go) can park
+A [blocking receive](../../compiled_defer_receive_test.go) can park
 with either a pending return or a pending panic. Both layouts match
 the model across 18 schedules per exit, including either order of
 arrival and the handoff back to the parked actor. The ordinary
 return consumes the value before the final adjustment. On panic
 the receive still takes place before the original panic is reported.
 
-The [limits](../../research_defer_limits_test.go) require immutable
+The [limits](../../compiled_defer_limits_test.go) require immutable
 actor and channel bindings, constant Step and Choose arguments and
 a straight-line body. Conditional registration, a choice count
 read from a result and division inside the adjustment still get
@@ -113,12 +113,12 @@ ownership, access masks and live registers follow both edges. Each
 invocation keeps its own cleanup path when the fault can unwind a
 different stack. An empty stack still uses an immediate check.
 
-The [bounds tests](../../research_defer_bounds_test.go) take an address
+The [bounds tests](../../compiled_defer_bounds_test.go) take an address
 through a generic helper and a shortened slice. The failing path keeps
 the index and original slice descriptor across two deferred pauses.
 Restoring each saved state after trying the other indices reproduces
 the original location, index and length. Six of eight schedules fault.
-The [division tests](../../research_defer_divide_test.go) park in a
+The [division tests](../../compiled_defer_divide_test.go) park in a
 receive and then pause again. Nine schedules report division by zero,
 nine report remainder by zero at a different source line and 18
 return an adjusted result. Both tests compare inline and explicit
@@ -127,7 +127,7 @@ frames with the model.
 A result-free actor can defer a function whose only action is to
 call `recover()` directly and discard its value. This turns the panic
 exit into an actor return. Earlier defers still run. The [recovery
-test](../../research_recovery_test.go) checks the final atomic store
+test](../../compiled_recovery_test.go) checks the final atomic store
 after an explicit panic, an index fault, a zero divisor and an ordinary
 return. Only the ordinary return publishes the helper result.
 [RecoveryLoop](../../internal/ssac/testdata/fixed/recoveryloop.txt)
@@ -141,20 +141,20 @@ Only the assignment writes false on an ordinary return. The
 [recognizer](../../internal/ssac/recover.go) checks the builtin and
 the store destination in SSA. A shadowed builtin, an indirect call,
 a second use of the payload or an extra side effect fails the
-[shape checks](../../research_recover_limits_test.go).
+[shape checks](../../compiled_recover_limits_test.go).
 
 Each invocation joins its recovered and ordinary returns at the same
 result slot. Unwinding finishes that invocation's earlier defers and
-leaves the caller's registrations pending. The [result tests](../../research_recover_result_test.go)
+leaves the caller's registrations pending. The [result tests](../../compiled_recover_result_test.go)
 check two calls over all 16 combinations of explicit panic, bounds
 fault, zero divisor and ordinary return. In the nested case, the
 compiled machine merges five states that the model keeps separate.
 Both layouts match every offered step along all eight schedules,
-including a second panic in the outer helper. The [callback tests](../../research_callback_panic_test.go)
+including a second panic in the outer helper. The [callback tests](../../compiled_callback_panic_test.go)
 also check the mutex release on the way out of a panicking callback.
 
 A [deferred mutex acquisition](mutexes.md) can suspend before or
-after recovery. The [replacement tests](../../research_repanic_test.go)
+after recovery. The [replacement tests](../../compiled_repanic_test.go)
 cover an actor defer that replaces a pending panic, including the
 order of recovery and replacement. A void helper that recovers
 directly can resume its caller. A wrapper whose sole action is to
@@ -170,7 +170,7 @@ block. The call must dominate all reads of the cell. The compiler
 checks every use and passes the observed scalar results through
 return slots. No interface address becomes part of the snapshot.
 
-The [tests](../../research_payload_test.go) compare with nil and
+The [tests](../../compiled_payload_test.go) compare with nil and
 scalar constants and use comma-ok assertions to basic scalar types.
 They distinguish a named integer from an ordinary integer with the
 same value, check the zero value on failed assertions and pause
@@ -197,7 +197,7 @@ A helper can pass a callback to another helper or return a closure
 that calls it later. The compiler tracks the original target and its
 captured cells through each invocation. If a closure captures the
 callback parameter by address, one store must initialize it before
-every use. The [callback tests](../../research_callback_test.go) check
+every use. The [callback tests](../../compiled_callback_test.go) check
 two distinct bindings of the same wrapper, a choice between functions
 and a pause inside a callback that updates its caller's variable.
 
@@ -209,7 +209,7 @@ requires both paths to compile.
 
 An actor can pass the address of a scalar array or slice element
 through a helper. The saved backing and offset identify the element
-on resume. The [element tests](../../research_element_test.go) pass
+on resume. The [element tests](../../compiled_element_test.go) pass
 the same pointer twice to a generic helper, then repeat the call at
 a chosen index. In RebindElement a second actor appends to the slice
 while the helper is paused. The next store still updates the original
@@ -224,7 +224,7 @@ and 9 without growth. ReturnMoved publishes two arrays at one site.
 Collection can move an array while the pointer is in the helper or
 after it has returned.
 
-[LocalClosures](../../research_local_closure_test.go) keeps a view and
+[LocalClosures](../../compiled_local_closure_test.go) keeps a view and
 an element address in two actor-local closures. Each binding must have
 one initialization before use. The backing array can still change
 through either alias. A nested reader sees the writer's update after
@@ -233,14 +233,14 @@ Both layouts agree on 51 states, 104 transitions and 280 schedules.
 The shared-memory check explores the merged graph and verifies the
 remaining reads for each pair of append choices.
 
-An [assertion inside a helper](../../research_assertion_test.go) uses
+An [assertion inside a helper](../../compiled_assertions_test.go) uses
 the helper's source position and function name. The compiler checks
 the variadic backing on the original SSA use lists before expanding
 each call. It saves the scalar operands that are live across a pause
 during argument evaluation. A second user of the variadic backing or
 a boxed pointer still prevents compilation.
 
-The [scalar cell tests](../../research_cells_test.go) cover pointers to
+The [scalar cell tests](../../compiled_cells_test.go) cover pointers to
 fresh helper locals. A private cell gets a backing slot with offset
 zero. Returning its address materializes the pointer and the backing
 identity together. Two calls to the same generic function must return
@@ -263,13 +263,13 @@ branches and the grown slice reads 7. The guarded test restores the
 choice and replays both orders. Both layouts match both model modes
 over 60 states, 122 transitions and 280 exhaustive schedules.
 
-[Publication tests](../../research_publish_result_test.go) follow
+[Publication tests](../../compiled_publish_result_test.go) follow
 returned addresses into shared variables and pointer arrays. When the
 return selects between two local allocations the compiler reserves
 space for both sites. The collector follows only the selected backing
 through a saved pointer.
 
-[Bounds tests](../../research_element_test.go) check the fault type,
+[Bounds tests](../../compiled_element_test.go) check the fault type,
 source and value for a negative index, a large unsigned index, a
 shortened slice and a scaled choice. Inlining preserves the runtime
 type of a constant index even on an untaken branch. The compiler
@@ -278,14 +278,14 @@ paths release the mutex, including the [fault path](#runtime-faults-and-recovery
 
 ## Explicit caller frames
 
-The [frame study](../../research_frame_test.go) selects a direct helper
+The [frame study](../../compiled_frame_test.go) selects a direct helper
 by its SSA function. Liveness and effects use the same graph, which
 can [summarize recursive calls](#bounded-tree-analysis). The
 [generated caller frame](../../internal/ssac/continuation.go)
 keeps the return block and live caller operands separately from the
 helper's temporaries. Movable references stay in the shared roots so
 collection can update them. Each return supplies its result to a common
-switch that resumes the selected caller. The [result tests](../../research_frame_results_test.go)
+switch that resumes the selected caller. The [result tests](../../compiled_frame_results_test.go)
 cover scalars, element addresses and record fields in one or more
 return slots, including discarded results.
 
@@ -306,7 +306,7 @@ transitions and eight schedules. The study also checks a loop, both
 append branches in ReturnElement, relocation in ReturnMoved and a panic
 after suspension. A missing target fails the build.
 
-[Bounded recursion](../../research_frame_recursive_test.go) has two
+[Bounded recursion](../../compiled_frame_recursive_test.go) has two
 forms. With one self call and a depth guard at
 entry, a [typed stack](../../internal/ssac/stack.go) saves the live
 values across the self call. Each level returns to the same block.
@@ -318,7 +318,7 @@ way up. [StackWrite](../../internal/ssac/testdata/fixed/stackwrite.txt)
 checks that a recursive return and a competing actor both declare
 their writes to the same field.
 
-The [multi-caller tests](../../research_stack_callers_test.go) share
+The [multi-caller tests](../../compiled_stack_callers_test.go) share
 one body between calls with different starting depths. The longest
 expansion sets the capacity even if the first call reaches the base
 case immediately. A caller PC selects the return block and the live
@@ -335,7 +335,7 @@ This cut StackChoice from 120 to 88 bytes on amd64. If a call consumes
 the choice, [StackConsumedChoice](../../internal/ssac/testdata/fixed/stackconsumed.txt)
 checks that the compiler saves and clears the per-level values.
 
-The [pointer stack tests](../../research_stack_roots_test.go) pass
+The [pointer stack tests](../../compiled_stack_roots_test.go) pass
 indexed addresses through two calls. A shared parameter can refer to a
 different array at each depth. Its access mask includes every possible
 base and each predecessor of the shared code. The collector traces
@@ -355,7 +355,7 @@ the actor. [PublishDepth](../../internal/ssac/testdata/fixed/stackpublish.txt)
 checks each combination of returning a parameter or forwarding the
 child's result. Only the selected array survives publication.
 
-[StackTupleCallers](../../research_stack_tuple_test.go) returns two
+[StackTupleCallers](../../compiled_stack_tuple_test.go) returns two
 addresses and a scalar, swaps the parameters on each recursive edge
 and discards a different pointer at each actor call. The shared
 return registers must carry both offsets. The test moves the backing
@@ -370,7 +370,7 @@ For the two-writer publication tests we explore the entire graph with
 state merging under each reduction and run Verify from the parked
 writers. The compiled graphs run Verify from entry.
 
-With several [self calls](../../research_stack_tree_test.go), each
+With several [self calls](../../compiled_stack_tree_test.go), each
 occupied level saves the PC of the return block. The compiler identifies
 each call by its original SSA instruction. The level reuses typed fields
 across destinations. Only the selected PC's addresses participate in
@@ -385,10 +385,10 @@ pauses between the calls and after the second return. StackTreeRoots
 retains a pointer from the first return through the second call,
 including relocation by the other writer. Both compiled layouts
 match the model over 84 states, 144 transitions and 924 exhaustive
-schedules. Both [locate the offending call](../../research_stack_tree_test.go)
+schedules. Both [locate the offending call](../../compiled_stack_tree_test.go)
 when the second edge keeps the same depth or skips zero.
 
-The [package test](../../research_frame_boundary_test.go) forces
+The [package test](../../compiled_frame_boundary_test.go) forces
 frames for fifteen setups and keeps an inline caller of the same
 recursive helper. It exercises `Run` with both earlier runners
 disabled, compares typed and state ID searches and repeats each
@@ -417,7 +417,7 @@ bytes including padding. This cut the amd64 snapshot from 144 to
 the PC along with the saved operands. [Collection](../../internal/ssac/collect.go)
 consults the same PC when deciding which addresses may have moved.
 
-The [allocation check](../../research_transition_test.go) uses the
+The [allocation check](../../compiled_transition_test.go) uses the
 same discovery and 25 measured passes as the [transition study](results.md#do-transitions-allocate).
 With Go 1.27.5 on Linux both layouts took zero allocations per measured
 pass. Reusing the caller's fields outside the helper cut FramedCalls
@@ -479,7 +479,7 @@ to bind arguments and merge results. The generated stack still
 executes the original depth.
 
 For integer and boolean values with two straight return arms, one
-complete level exposes every possible last pause. [Counting visits](../../research_depth_analysis_test.go)
+complete level exposes every possible last pause. [Counting visits](../../compiled_depth_analysis_test.go)
 shows three expansions for the depth-six binary tree, down from
 127. A separate call with depth zero still contributes one.
 
@@ -487,14 +487,14 @@ Extra exits require a complete child. In [MixedExitDepths](../../internal/ssac/t
 the branch in the first call always reaches a leaf pause. In the
 second call a child returns silently, so the preceding branch can
 own the actor's store. A one-level cutoff loses that conflict.
-[ChosenExit](../../research_exit_cases_test.go) also exercises two
+[ChosenExit](../../compiled_exit_cases_test.go) also exercises two
 different leaf pauses after a choice.
 
 Element pointers introduce writes inside the helper. For straight
 arms the analysis keeps at least two levels. With extra exits, one
 level exposes silent returns and two expose both the possible last
 pauses and accesses before the first pause. A third connects these
-across calls. Cutting [SilentRoot](../../research_silent_root_test.go)
+across calls. Cutting [SilentRoot](../../compiled_silent_root_test.go)
 at two levels loses the branch's read and write conflicts.
 
 The analysis may need more levels for pointer origins. With p pointer
@@ -504,9 +504,9 @@ pointer results starts with at least one leaf parameter. Each level
 adds at least one parameter to some result until the sets stop
 changing. This needs at most r × (p − 1) more levels. The compiler
 uses the larger of the pause bound and p + r × (p − 1), separately
-at each actor call. The [rotation and tuple tests](../../research_pointer_depth_test.go)
+at each actor call. The [rotation and tuple tests](../../compiled_pointer_depth_test.go)
 check a result that reaches another array only after two calls.
-[DeepTreeRoots](../../research_stack_tree_test.go) keeps a published
+[DeepTreeRoots](../../compiled_stack_tree_test.go) keeps a published
 element live across a sibling subtree. It needs 15 visits for 63
 calls. Passing a returned pointer into a later call prevents sharing,
 so ForwardTreeRoot still expands all 32 calls.
@@ -515,7 +515,7 @@ Channel operations, loops in the helper and pauses before the guard
 still require full expansion. A [comparison returned as a value](../../internal/ssac/testdata/structcase/depth_limits.go)
 survives specialization even when its branch disappears.
 
-The [limit tests](../../research_depth_limits_test.go) check three
+The [limit tests](../../compiled_depth_limits_test.go) check three
 different quantities. The depth limit of 32 includes the leaf.
 Expansion charges all original SSA instructions including debug
 references at each invocation. A subtree with fanout k costs one
@@ -527,7 +527,7 @@ instructions and elided operations, including the guard and each
 jump into a framed helper. The tests vary charges from 1,048,575 to
 1,048,577 in both layouts.
 
-[Depth ten](../../research_depth_bench_test.go) visits 1,024 leaves
+[Depth ten](../../compiled_depth_bench_test.go) visits 1,024 leaves
 and completes 1,025 transitions without a transition allocation.
 Its framed snapshot takes 128 bytes on amd64 and 68 bytes on 386.
 Depth eleven exceeds the expansion budget in both layouts.
@@ -615,7 +615,7 @@ before building the older binary, and select
 same new fixtures from the working directory.
 
 ```sh
-cp research_depth_bench_test.go research_ssa_test.go "$out/base/"
+cp compiled_depth_bench_test.go compiled_machine_test.go "$out/base/"
 ```
 
 ## Frame transition costs
@@ -628,7 +628,7 @@ DeepTree had the largest source reduction and the largest slowdown.
 The [full search comparison](#full-search-costs) adds the visited table
 and invariant checks after the changes to analysis and stack layout.
 
-At `3a745000`, the [harness](../../research_frame_bench_test.go)
+At `3a745000`, the [harness](../../compiled_frame_bench_test.go)
 compared every offer, label and target ID in discovery order before
 timing. Both layouts produced identical graphs with the earlier
 runners disabled. Each [timed pass](../../internal/ssac/testdata/fixed/framebench.txt)
@@ -851,7 +851,7 @@ experiment cannot establish parity with schedgen.
 
 The [samples](call-samples.csv) use the sources at 3aba05a2 for model
 and fixed, and 1867e75e for packed. The intervening panic change does
-not affect these scenarios. The [harness](../../research_bench_test.go)
+not affect these scenarios. The [harness](../../compiled_bench_test.go)
 builds separate executables for the variants from the same fixtures.
 
 ```sh

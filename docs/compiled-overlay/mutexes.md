@@ -19,7 +19,7 @@ holding several locks.
 At an actor's final return, paths with different pending calls can
 share a suffix of direct `Actor.Step` calls whose results go unused.
 The compiler splits that suffix once per distinct defer stack. The
-[Split test](../../research_mutex_test.go) checks the conditional
+[Split test](../../compiled_mutex_test.go) checks the conditional
 unlock over six states and both schedules. A join with phi values
 or further work still requires the same ordered list of pending calls.
 The compiler [expands those calls](../../internal/ssac/defer.go) in
@@ -29,7 +29,7 @@ register a deferred unlock and still call Wait while holding the
 mutex. Releasing it twice without relocking fails compilation. A [deferred atomic store](atomics.md)
 can pause before or after a release without a runtime defer stack.
 A direct `defer mu.Lock()` on a `sync.Mutex` can also pause during
-unwinding. [TestRecoverAfterPark](../../research_recover_lock_test.go)
+unwinding. [TestRecoverAfterPark](../../compiled_recover_lock_test.go)
 takes the mutex before recovering and returns it held to the caller.
 It matches the model over 11 states, 16 transitions and seven
 exhaustive schedules. DeferredAcquire reverses the order and checks
@@ -62,7 +62,7 @@ A separate [deadlock test](../../internal/ssac/testdata/fixed/cycle.txt)
 replays an opposing lock order in both directions and checks a
 successful schedule.
 
-With both old runners disabled the [tests](../../research_mutex_test.go)
+With both old runners disabled the [tests](../../compiled_mutex_test.go)
 check ordinary, compact with audit and exhaustive searches. They
 enable Verify for partial order, dynamic order and DPOR. The
 [SharedMemory tests](../../internal/ssac/testdata/mutex/program_test.go)
@@ -83,7 +83,7 @@ With an RWMutex or its RLocker, the model runs the
 interface. A notification enables the `Cond.Wait` step. A separate
 `RWMutex.Lock` or `RWMutex.RLock` step reacquires the lock. A writer
 can announce itself while the readers are waiting to reacquire.
-The [compiled tests](../../research_mutex_test.go) match every prefix
+The [compiled tests](../../compiled_mutex_test.go) match every prefix
 of 326 schedules with a writer and 318 with two waiting readers.
 A wait with the wrong side of an RWMutex held fails at compilation.
 
@@ -116,7 +116,7 @@ Fusing either pair would lose a failing schedule. The guarded package
 reproduces both failures with default and shared memory scheduling,
 including partial order, dynamic order, DPOR and automatic selection.
 
-The [tests](../../research_mutex_test.go) compare every prefix of
+The [tests](../../compiled_mutex_test.go) compare every prefix of
 679 schedules with the default model and Interpret. Signals passes
 the condition through a generic helper. Recheck can wake up before
 the predicate holds. Distinct checks that a signal on one condition
@@ -189,7 +189,7 @@ The last two pass a bound method to a
 | fusedWriteUnlock | 20 | 29 | 11 | 23 | 65 |
 | fusedReadUnlock | 24 | 35 | 13 | 31 | 85 |
 
-The [agreement tests](../../research_rwmutex_test.go) compare every
+The [agreement tests](../../compiled_rwmutex_test.go) compare every
 prefix and both directions of state merging across 865 schedules.
 In addition to the first two rows, these cover the uncontended writer
 (1 schedule), the writer in TestDependencies (6), grouped readers
@@ -221,9 +221,9 @@ or with a defer. The compiler checks that only one actor can do so,
 and that no path reaching that release has already released it.
 An actor can still take and release its own locks.
 
-The first eight [agreement cases](../../research_setuplock_test.go)
+The first eight [agreement cases](../../compiled_setup_lock_test.go)
 cover 198 exhaustive schedules including the single release in
-[rwmutex.Setup](../../research_rwmutex_test.go). In TestAnnouncedWriter,
+[rwmutex.Setup](../../compiled_rwmutex_test.go). In TestAnnouncedWriter,
 the actor releasing a setup read lock can take another read lock
 first. It releases its own lock before the one from setup. In the
 last case of TestWriterMutexWindows, a reader can enter while the
@@ -261,7 +261,7 @@ on the same lock invalidates that proof.
 
 A try-lock anywhere in the scenario lets the model pause before an
 unlock if the actor has already performed an observable action in
-that step. The [analysis tests](../../research_lockanalysis_test.go)
+that step. The [analysis tests](../../compiled_lock_analysis_test.go)
 include a setup loop that skips a registration containing a try-lock.
 The compiler uses the same flags as the model, which analyzes the
 whole loop before setup runs.
@@ -278,7 +278,7 @@ and whether the writer is acquiring or releasing that mutex. A
 failed attempt that found readers must still release it. Another
 writer can observe both intervals.
 
-The [agreement tests](../../research_trylock_test.go) cover 987
+The [agreement tests](../../compiled_trylock_test.go) cover 987
 schedules across six scenarios, including a failed write attempt
 and two deferred releases after a choice. Three single-actor tests
 add one schedule each. The [litmus replay](../../internal/ssac/testdata/fixed/tryreplay.txt)
@@ -331,7 +331,7 @@ package-level scalar constants and `syscall.Errno`. A pause while
 evaluating arguments preserves earlier values. A later pause preserves
 the resulting string.
 
-The [format tests](../../research_format_test.go) compare failure
+The [format tests](../../compiled_format_test.go) compare failure
 messages and schedules and check quoted Unicode and NUL bytes.
 Two cases in TestGoBehavior need the name of a concrete type in Go's
 diagnostic for a mismatched verb or extra argument. Both layouts

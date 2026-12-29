@@ -84,13 +84,13 @@ the loop stop compilation.
 [OrderedRead](../../internal/ssac/testdata/laneobserver/ordered.go)
 treats the three slots as binary digits. If only the first worker
 has written, the reader saves four across a pause. If only the last
-has written, it saves one. The [test](../../research_laneordered_test.go)
+has written, it saves one. The [test](../../compiled_lane_order_test.go)
 compares all 330 schedules against both model modes. It also checks
 ten readers in TestLaneKept on schedules where a worker writes
 before or after the read. The later write must reproduce the same
 failure on replay.
 
-The [reader tests](../../research_laneobserver_test.go) compare each
+The [reader tests](../../compiled_lane_observer_test.go) compare each
 prefix and both state partitions. Repeated indices, mixed columns,
 an intervening Step and reuse of a single load each prevent swaps.
 The [Run case](../../internal/ssac/testdata/laneobserver/program_test.go)
@@ -142,7 +142,7 @@ can carry an index or slot address. Each local or field must have a
 single initialization in the entry block. A whole struct copy requires
 every field to be initialized. A helper returning a slot address can
 only index the given column with the worker's index. The
-[tests](../../research_lanealias_test.go) cover a generic helper and
+[tests](../../compiled_lane_alias_test.go) cover a generic helper and
 copies used on either side of a choice between two columns.
 
 With exactly two workers, swapping them preserves the relationship
@@ -150,7 +150,7 @@ between a worker and its peer. Explicit Lanes can read or write the
 other row using `1-i`, `i^1` or `(i+1)%2`. Access masks name the
 affected row. A saved peer index or pointer keeps the two rows
 distinct until its last use. Undo must restore the changed row even
-when a different worker took the step. The [peer tests](../../research_lanepeer_test.go)
+when a different worker took the step. The [peer tests](../../compiled_lane_peer_test.go)
 cover pauses, loops, an earlier actor outside the group, two columns
 and a pointer to the worker index.
 
@@ -228,7 +228,7 @@ mutex still tracks its lock bit and can block a worker.
 
 ## Checks against the model and schedgen
 
-The [tests](../../research_lane_test.go) first run the compiled search
+The [tests](../../compiled_lane_test.go) first run the compiled search
 with the old runners guarded. A second build walks the full graph with
 the optimized and interpreted models in turn. It compares all offers,
 successors, representative actors and the partitions of both the full

@@ -45,7 +45,7 @@ initialize a literal can still occupy world slots.
 
 ## Checking the graphs
 
-The [struct tests](../../research_struct_test.go) and [mutex tests](../../research_mutex_test.go)
+The [struct tests](../../compiled_struct_test.go) and [mutex tests](../../compiled_mutex_test.go)
 build each scenario with the old runners guarded. A second build walks
 all prefixes against the default model and Interpret separately. The
 walk checks choices, labels, state merges, invariants and termination.
