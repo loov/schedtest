@@ -248,5 +248,5 @@ func checkFaultArms(t *testing.T, dir string, fn *ssa.Function, bad int, locked 
 func checkFaultCode(t *testing.T, dir string, fn *ssa.Function, code []byte, bad int, locked string) {
 	t.Helper()
 	params := fmt.Sprintf("Bad:%d,Held:func(s worldSSA)bool{return %s}", bad, locked)
-	runMachineChecks(t, dir, fn, code, "Fault", "machineSSA", params, true)
+	runMachineChecks(t, dir, fn, code, machineCheck{"Fault", "machineSSA", params, true})
 }

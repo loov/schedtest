@@ -279,32 +279,49 @@ func TestFixtureDispatch(t *testing.T) {
 	}
 }
 
-// Keep the assertions in ordinary Go. The overlay supplies only the
-// concrete state type, factories and private runtime observations.
-func runMachineChecks(t *testing.T, dir string, fn *ssa.Function, code []byte, kind, factory, params string, compare bool) {
+type machineCheck struct {
+	kind, factory, params string
+	compare               bool
+}
+
+// Checks for the same machine share its compilation. Give each check
+// its own process so package variables start at their original values.
+func runMachineChecks(t *testing.T, dir string, fn *ssa.Function, code []byte, checks ...machineCheck) {
 	t.Helper()
-	files := map[string]string{}
-	probeImport := ""
-	if kind == "Graph" || kind == "Lanes" {
-		probeImport = `st "github.com/loov/schedtest"`
+	if len(checks) == 0 {
+		t.Fatal("missing machine checks")
 	}
-	binding := fmt.Sprintf(`package %s
-import (
- %s
- "github.com/loov/schedtest/internal/fixturetest"
-)
-var checksSSA=fixturetest.%s[worldSSA]{Fixed:%s, Model:modelSSA, %s}
-`, fn.Pkg.Pkg.Name(), probeImport, kind, factory, params)
-	addFixtureSource(t, dir, files, "binding", []byte(binding))
-	checks := `"compiled":checksSSA.Check,`
+	files := map[string]string{}
+	var binding, entries strings.Builder
+	var ids []string
+	var compare, probes bool
+	for _, c := range checks {
+		compare = compare || c.compare
+		probes = probes || c.kind == "Graph" || c.kind == "Lanes"
+		fmt.Fprintf(&binding, "var check%sSSA=fixturetest.%s[worldSSA]{Fixed:%s, Model:modelSSA, %s}\n", c.kind, c.kind, c.factory, c.params)
+		add := func(method string) {
+			id := c.kind + "." + method
+			fmt.Fprintf(&entries, "%q:check%sSSA.%s,\n", id, c.kind, method)
+			ids = append(ids, id)
+		}
+		add("Check")
+		if c.compare {
+			add("Compare")
+		}
+	}
 	if compare {
 		addManagedReference(t, dir, files, fn)
-		checks += `"compare":checksSSA.Compare,`
 	}
-	bin := buildFixture(t, t.TempDir(), dir, code, files, checks)
-	requireFixture(t, dir, bin, fn.String(), "compiled")
-	if compare {
-		requireFixture(t, dir, bin, fn.String(), "compare")
+	imports := `import "github.com/loov/schedtest/internal/fixturetest"`
+	if probes {
+		imports += `
+import st "github.com/loov/schedtest"`
+	}
+	src := fmt.Sprintf("package %s\n%s\n%s", fn.Pkg.Pkg.Name(), imports, binding.String())
+	addFixtureSource(t, dir, files, "binding", []byte(src))
+	bin := buildFixture(t, t.TempDir(), dir, code, files, entries.String())
+	for _, id := range ids {
+		requireFixture(t, dir, bin, fn.String(), id)
 	}
 }
 

@@ -181,14 +181,12 @@ func checkFixedGraphMerges(t *testing.T, dir string, fn *ssa.Function, states, s
 
 func checkCompiledGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, states, steps, runs, all, extra int) {
 	t.Helper()
-	code = append(code, "\nvar graphMachineSSA=machineSSA\n"...)
-	checkBoundGraph(t, dir, fn, code, states, steps, runs, all, extra)
+	runMachineChecks(t, dir, fn, code, graphCheck("machineSSA", states, steps, runs, all, extra))
 }
 
-func checkBoundGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, states, steps, runs, all, extra int) {
-	t.Helper()
+func graphCheck(factory string, states, steps, runs, all, extra int) machineCheck {
 	params := fmt.Sprintf("States:%d,Steps:%d,Runs:%d,All:%d,Extra:%d, CallbackSlots:st.CallbackSlots, EntryLabel:st.EntryLabel", states, steps, runs, all, extra)
-	runMachineChecks(t, dir, fn, code, "Graph", "graphMachineSSA", params, true)
+	return machineCheck{"Graph", factory, params, true}
 }
 
 func compareFixedFixture(t *testing.T, dir, fixture string, code []byte, fn *ssa.Function) {
