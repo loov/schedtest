@@ -351,10 +351,11 @@ inputs or a path budget. Both modes share the compiled operations and synchroniz
 ### Cross-check the search modes
 
 `go test -tags crosscheck -timeout 20m . ./internal/modeltest ./examples/...`
-searches
-the scenarios those tests compile, including linear cases and source
-overlays, with each applicable reduction, two workers and `SharedMemory`.
-It runs `Verify` when exhaustive search finishes within 200 paths of
+checks the managed layout of each compiled scenario, including linear
+cases and source overlays, with each applicable reduction, two workers
+and `SharedMemory`. When a scenario also has a fixed layout, the test
+still runs that specialization. The additional searches use managed
+frames. The cross-check runs `Verify` when exhaustive search finishes within 200 paths of
 100 steps each. If the plain search stops after 5,000 paths, the check
 runs up to 200 paths per mode that permits a path budget and replays
 any failure. It cannot compare state counts on an unfinished graph.
@@ -363,8 +364,12 @@ the scenario. `crosscheck.go` lists the scenarios that `SharedMemory`
 is right to treat differently, with the reason. Allow time for the
 initial compilation as well as the searches.
 
+`TestCompiledEffects` compares specialized traces against managed
+traces for clock and setup operations and against both managed and
+native traces for recoverable runtime faults.
+
 Run `go test ./internal/modeltest -fuzz=FuzzRunnerAgreement -fuzztime=1m` to
 compare native Go and compiled SSA on small programs. Each input
-checks all 20 observable interleavings in optimized, full-copy and
-comparison modes, plus a lost update and a blocked receive. Go
+checks all 70 interleavings, including actor entry, in optimized,
+full-copy and comparison modes, plus a lost update and a blocked receive. Go
 minimizes failing inputs.
