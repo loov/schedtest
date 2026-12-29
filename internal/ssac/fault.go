@@ -53,15 +53,40 @@ func mayShiftNegative(x *ssa.BinOp) bool {
 	return !nonnegative
 }
 
+// Only addresses of known storage are non-nil. A register may hold
+// nil after a branch, a helper return or a load from a map or array.
+// The backing set used for memory effects excludes nil by design.
+func (b *body) needsNilCheck(v ssa.Value) bool {
+	if b.end == 0 {
+		return false // checks do not unwind actor frames
+	}
+	if _, ok := b.captures[v]; ok || b.views[v] != nil {
+		return false
+	}
+	switch x := v.(type) {
+	case *ssa.Alloc, *ssa.FreeVar, *ssa.Global, *ssa.IndexAddr, *ssa.FieldAddr:
+		return false
+	case *ssa.UnOp:
+		if view := b.views[x.X]; view != nil && view.id < 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func (e *emitter) planFaults(b *body) {
 	for _, ins := range b.code {
 		switch x := ins.(type) {
 		case *ssa.UnOp:
-			if x.Op != token.MUL || !b.mapAddress(x.X) {
+			if x.Op != token.MUL || !b.needsNilCheck(x.X) {
 				continue
 			}
 		case *ssa.Store:
-			if !b.mapAddress(x.Addr) {
+			if !b.needsNilCheck(x.Addr) {
+				continue
+			}
+		case *ssa.FieldAddr:
+			if !b.needsNilCheck(x.X) {
 				continue
 			}
 		case *ssa.IndexAddr:
@@ -115,6 +140,8 @@ func faultCondition(op ssa.Instruction, arg func(ssa.Value) string) string {
 	switch x := op.(type) {
 	case *ssa.UnOp:
 		return arg(x.X) + "==nil"
+	case *ssa.FieldAddr:
+		return arg(x.X) + "==nil"
 	case *ssa.Store:
 		return arg(x.Addr) + "==nil"
 	case *ssa.IndexAddr:
@@ -147,7 +174,7 @@ func (e *emitter) emitFault(b *body, op ssa.Instruction, arg func(ssa.Value) str
 		e.line("{text:=%q+@fmt.Sprint(%s)+\"]\"", prefix+"index out of range [", i)
 		e.line("if %s>=0{text+=\" with length \"+@fmt.Sprint(%s)}", i, n)
 		e.line("s.Panic=@st.NewModelPanic(text,\"runtime.boundsError\")}")
-	case *ssa.Store, *ssa.UnOp:
+	case *ssa.Store, *ssa.UnOp, *ssa.FieldAddr:
 		e.line("s.Panic=@st.NewModelPanic(%q,%q)", prefix+"invalid memory address or nil pointer dereference", "runtime.errorString")
 	case *ssa.BinOp:
 		why := "integer divide by zero"

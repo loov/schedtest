@@ -536,8 +536,3 @@ func (m *table) checkPointers(b *body, ins ssa.Instruction) {
 		fail(b.fn, ins, "need pointer entries initialized during setup")
 	}
 }
-
-func (b *body) mapAddress(v ssa.Value) bool {
-	x, ok := v.(*ssa.Lookup)
-	return ok && b.tables[x] != nil && b.tables[x].targets != nil
-}

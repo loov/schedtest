@@ -14,6 +14,18 @@ func runtimeShift(s *st.Scenario) {
 	})
 }
 
+func runtimePointer(s *st.Scenario) {
+	s.Go("nil", func(a *st.Actor) {
+		defer func() { recover() }()
+		q := []int{1}
+		p := &q[0]
+		if a.Choose("pick", 2) == 1 {
+			p = nil
+		}
+		*p = 4
+	})
+}
+
 func runtimeShiftHelper(s *st.Scenario) {
 	s.Go("shift", func(a *st.Actor) {
 		n := int16(a.Choose("n", 2) - 1)
@@ -29,6 +41,31 @@ func caughtShift[T ~int16](n T) (caught bool) {
 	return false
 }
 
+func runtimePointerRead(s *st.Scenario) {
+	s.Go("read", func(a *st.Actor) {
+		defer func() { recover() }()
+		q := []int{1}
+		p := &q[0]
+		if a.Choose("pick", 2) == 1 {
+			p = nil
+		}
+		a.Step("ready")
+		_ = *p
+	})
+}
+
+func runtimePointerEntry(s *st.Scenario) {
+	s.Go("load", func(a *st.Actor) {
+		defer func() { recover() }()
+		var links [2]*int
+		var cell int
+		links[1] = &cell
+		p := links[a.Choose("pick", 2)]
+		a.Step("ready")
+		_ = *p
+	})
+}
+
 func TestCompiledRecoverRuntimeFaults(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -37,6 +74,9 @@ func TestCompiledRecoverRuntimeFaults(t *testing.T) {
 	}{
 		{"shift", runtimeShift, 2},
 		{"shift-helper", runtimeShiftHelper, 2},
+		{"pointer-read", runtimePointerRead, 2},
+		{"pointer-entry", runtimePointerEntry, 2},
+		{"pointer", runtimePointer, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) { compareNativeTraces(t, tc.setup, tc.runs) })
 	}
