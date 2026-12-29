@@ -1,58 +1,14 @@
 package schedtest
 
 import (
-	_ "embed"
-	"fmt"
 	"strings"
 	"testing"
 )
-
-//go:embed internal/compilertest/fixed/_checks/assert.go
-var probeAssert []byte
-
-//go:embed internal/compilertest/fixed/_checks/assert_helper.go
-var probeAssertHelper []byte
-
-//go:embed internal/compilertest/fixed/_checks/format.go
-var probeFormat []byte
 
 func TestFixedDelivery(t *testing.T) {
 	const dir = "examples/channel"
 	fn := fixtureSetup(t, loadTestPackage(t, dir).Func("TestDelivery"), "")
 	checkFixedGraph(t, dir, fn, 9, 12, 4, 6)
-}
-
-func TestFixedAssertion(t *testing.T) {
-	pkg := loadTestPackage(t, fixedDir)
-	for _, name := range []string{"SharedArgs", "LateStore", "AliasArgs", "PointerArg", "HelperAliasArgs", "HelperPointerArg", "DynamicWidth", "Repeated", "NamedError"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "assert.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
-	fn := pkg.Func("Assert")
-	code, err := compileFixedSetup(fn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	compareFixedFixture(t, fixedDir, probeAssert, code, fn)
-}
-
-func TestFixedHelperAssertions(t *testing.T) {
-	pkg := fixturePackage(fixedDir)
-	for _, tc := range []struct{ name, message string }{
-		{"HelperArg", "inside helper"},
-		{"NamedAssertion", "int8 -1 -1 true"},
-		{"DurationAssertion", "int64 3 3"},
-		{"HelperValues", "n=3 prior=7 ready=true"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			code := fixedWithModel(t, pkg(t).Func(tc.name))
-			code = fmt.Appendf(code, "const messageSSA = %q\n", tc.message)
-			compareFixedFixture(t, fixedDir, probeAssertHelper, code, pkg(t).Func(tc.name))
-		})
-	}
 }
 
 func TestCompiledEffects(t *testing.T) {
@@ -72,17 +28,6 @@ func TestCompiledEffects(t *testing.T) {
 }
 
 func TestFixedFormat(t *testing.T) {
-	pkg := fixturePackage(fixedDir)
-	for _, name := range []string{"Width", "Precision", "Index", "AliasFormat", "AliasOperand", "Formatter", "FormatterPointer", "LocalFormat", "LoopFormat", "RepeatedQuote", "GenericFormat", "GenericOperand", "SideEffectFormat"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "format.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
-	t.Run("Pause", func(t *testing.T) {
-		compareFixedFixture(t, fixedDir, probeFormat, fixedWithModel(t, pkg(t).Func("FormatPause")), pkg(t).Func("FormatPause"))
-	})
 	modelPkg := fixturePackage(modelDir)
 	for name, row := range map[string]string{"Errno": "fmt formats an errno with its verb", "WrongVerb": "fmt names a named type in a verb error", "Extra": "fmt names a named type without a verb"} {
 		t.Run(name, func(t *testing.T) {

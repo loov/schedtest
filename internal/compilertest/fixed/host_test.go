@@ -3,9 +3,15 @@
 package fixed
 
 import (
+	"embed"
 	"testing"
 
 	"github.com/loov/schedtest/internal/fixturetest"
 )
 
-func TestMain(*testing.M) { fixturetest.Main() }
+//go:embed _layout/*.go
+var layouts embed.FS
+
+func TestMain(*testing.M) {
+	fixturetest.Main(fixturetest.Layouts(layouts))
+}

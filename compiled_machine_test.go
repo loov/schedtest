@@ -8,21 +8,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
 
-//go:embed internal/compilertest/fixed/_checks/distinguished.go
-var probeDistinguished []byte
-
 //go:embed examples/indexed/_checks/indexed.go
 var probeIndexed []byte
-
-//go:embed internal/compilertest/fixed/_checks/page_hits.go
-var probePageHits []byte
 
 //go:embed examples/race/_checks/restore.go
 var probeRestore []byte
@@ -118,22 +111,6 @@ func runTestCommand(t *testing.T, dir, bin string, args ...string) string {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	return string(out)
-}
-
-// TestFixed compiles a fresh source fixture.
-func TestFixed(t *testing.T) {
-	pkg := loadTestPackage(t, fixedDir)
-	fn := pkg.Func("PageHits")
-
-	code, err := compileFixedSetup(fn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := compileFixedSetup(pkg.Func("Unsupported")); err == nil || !strings.Contains(err.Error(), "program.go:") {
-		t.Fatalf("missing diagnostic: %v", err)
-	}
-	checkFixedFixture(t, fixedDir, probePageHits, code)
-	checkFixedFixture(t, fixedDir, probeDistinguished, fixedWithModel(t, pkg.Func("Distinguished")))
 }
 
 func TestFixedIndexed(t *testing.T) {

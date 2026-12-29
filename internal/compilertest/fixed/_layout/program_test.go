@@ -7,8 +7,8 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-func checkCompiled(t *testing.T) {
-	m := machineSSA()
+func TestPageHits(t *testing.T) {
+	m := fixed_PageHits_machineSSA()
 	for _, compact := range []bool{false, true} {
 		stt, err := m.Explore(st.Options{Compact: compact, Audit: compact})
 		if err != nil || !stt.Complete || stt.States != 1120 || stt.Steps != 2804 || stt.Runs != 1688 {
@@ -19,13 +19,13 @@ func checkCompiled(t *testing.T) {
 			t.Fatal(reduced, err)
 		}
 	}
-	step := func(w worldSSA, i int, label string) worldSSA {
+	step := func(w fixed_PageHits_worldSSA, i int, label string) fixed_PageHits_worldSSA {
 		if l, n := m.Offer(w, i); l != label || n != 1 {
 			t.Fatal(l, n)
 		}
 		return m.Resume(w, st.Choice{Actor: i, Label: label})
 	}
-	finish := func(w worldSSA) worldSSA {
+	finish := func(w fixed_PageHits_worldSSA) fixed_PageHits_worldSSA {
 		return step(step(w, 0, "render"), 0, "store")
 	}
 	old := step(m.Initial, 0, "handler[0]")
@@ -34,7 +34,7 @@ func checkCompiled(t *testing.T) {
 	if finish(old).W0 != 1 || finish(newer).W0 != 2 || finish(old).W0 != 1 {
 		t.Fatal("wrong continuation")
 	}
-	m.Check = func(s worldSSA) error {
+	m.Check = func(s fixed_PageHits_worldSSA) error {
 		if s.W0 != s.W1 {
 			return st.Violation("lost hit")
 		}
@@ -48,5 +48,12 @@ func checkCompiled(t *testing.T) {
 	_, err = m.Explore(st.Options{Schedule: st.Schedule(failure.Reproducer())})
 	if !errors.Is(err, st.Violation("lost hit")) {
 		t.Fatal(err)
+	}
+}
+
+func TestDistinguished(t *testing.T) {
+	m := fixed_Distinguished_machineSSA()
+	if m.Canonical != nil || m.Representative != nil {
+		t.Fatal("worker index distinguishes the actors")
 	}
 }
