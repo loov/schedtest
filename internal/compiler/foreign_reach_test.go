@@ -173,7 +173,7 @@ func TestX(t *testing.T) {
 }
 `,
 		})
-		_, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
+		_, err := NativeOverlay(gosource.Build{}, ".", t.TempDir())
 		if tt.safe && err != nil || !tt.safe && (err == nil || !strings.Contains(err.Error(), "may run Box.Add")) {
 			t.Errorf("%s: %v", tt.name, err)
 		}

@@ -41,7 +41,7 @@ func NativeOverlay(build gosource.Build, pattern, dir string) (string, error) {
 
 func stageNative(pkg gosource.Package, dir string, replace map[string]string) (err error) {
 	defer catchDiagnostic(&err)
-	data := make(map[string][]byte)
+	var inputs []input
 	native := false
 	for i, base := range slices.Concat(pkg.GoFiles, pkg.TestGoFiles, pkg.XTestGoFiles) {
 		name := filepath.Join(pkg.Dir, base)
@@ -52,7 +52,7 @@ func stageNative(pkg gosource.Package, dir string, replace map[string]string) (e
 		// Old commands replaced plans in the default file. Running that
 		// file unchanged can test a different version of the scenario.
 		if generatedFile(src) && !helpersOnly(src) {
-			return fmt.Errorf("%s:1: saved schedgen plan may be stale; migrate to RunTest or check the plan with schedgen -check and use -overlay=false", name)
+			return fmt.Errorf("%s:1: saved schedgen plan may be stale; migrate to RunTest or remove the generated file", name)
 		}
 		if i >= len(pkg.GoFiles)+len(pkg.TestGoFiles) {
 			if err := checkExternalDirectives(name, src); err != nil {
@@ -60,7 +60,7 @@ func stageNative(pkg gosource.Package, dir string, replace map[string]string) (e
 			}
 			continue
 		}
-		data[base] = src
+		inputs = append(inputs, input{name, src})
 		fs, file := parseDirectives(name, src)
 		if file == nil {
 			continue
@@ -74,16 +74,14 @@ func stageNative(pkg gosource.Package, dir string, replace map[string]string) (e
 	if !native {
 		return nil
 	}
-	inputs, _, err := loadFiles(pkg, "", true, data)
+	if len(pkg.CgoFiles) != 0 {
+		return fmt.Errorf("schedtest: native gates do not support cgo package %s", pkg.ImportPath)
+	}
+	edits, err := rewrite(pkg.Build, inputs, pkg.Dir)
 	if err != nil {
 		return err
 	}
-	s := source{Options: Options{Build: pkg.Build, rewritten: make(map[string][]byte)}}
-	if _, _, err := s.read(inputs, pkg.Dir); err != nil {
-		return err
-	}
-	s.rewriteNative(inputs)
-	for name, edit := range s.rewritten {
+	for name, edit := range edits {
 		if err := stage(dir, name, edit, replace); err != nil {
 			return err
 		}

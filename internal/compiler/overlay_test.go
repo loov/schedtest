@@ -1,9 +1,6 @@
 package compiler
 
 import (
-	"context"
-	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,14 +35,14 @@ func overlayModule(t *testing.T, files map[string]string) {
 // tests with it.
 func testOverlay(t *testing.T) (string, error) {
 	t.Helper()
-	overlay, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
+	overlay, err := NativeOverlay(gosource.Build{}, ".", t.TempDir())
 	if err != nil {
 		return "", err
 	}
-	if overlay.Tests == "" {
+	if overlay == "" {
 		t.Fatal("no overlay")
 	}
-	out, err := exec.Command("go", "test", "-count=1", "-overlay="+overlay.Tests, ".").CombinedOutput()
+	out, err := exec.Command("go", "test", "-count=1", "-overlay="+overlay, ".").CombinedOutput()
 	return string(out), err
 }
 
@@ -70,146 +67,6 @@ func TestNative(t *testing.T) {
 }
 `
 
-// TestOverlayNativeAndScenario checks that one package can use native
-// wrappers and generated scenarios, even with a stale generated file on disk.
-func TestOverlayNativeAndScenario(t *testing.T) {
-	overlayModule(t, map[string]string{
-		"box.go":         overlayBox,
-		"native_test.go": overlayNative,
-		"second_test.go": strings.Replace(overlayNative, "TestNative(", "TestSecond(", 1),
-		"fill_test.go": `package box
-import ("testing"; "github.com/loov/schedtest")
-//schedtest:scenario Fill Box.put*2
-func TestFill(t *testing.T){newFill().Test(t, schedtest.Options{})}
-`,
-		DefaultOutput: header + "\npackage box\nvar _ = stale\n",
-	})
-	if out, err := testOverlay(t); err != nil {
-		t.Fatal(err, out)
-	}
-}
-
-// Removing the last scenario directive must not leave the old registration
-// in charge of a changed setup.
-func TestOverlayRemovedScenario(t *testing.T) {
-	const src = `package box
-import ("testing"; "github.com/loov/schedtest")
-//schedtest:scenario
-func Setup(s *schedtest.Scenario) {
- var n int
- s.Go("a", func(a *schedtest.Actor){n++})
- s.Invariant(func()bool{return n==1})
-}
-func TestSetup(t *testing.T){schedtest.Check(t,Setup,schedtest.Options{})}
-`
-	overlayModule(t, map[string]string{"box_test.go": src})
-	if err := (Options{Tests: true}).Generate(".", DefaultOutput); err != nil {
-		t.Fatal(err)
-	}
-	changed := strings.NewReplacer("//schedtest:scenario", "", "n==1", "n==2").Replace(src)
-	if err := os.WriteFile("box_test.go", []byte(changed), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), true); err != nil {
-		t.Fatalf("compile without stale output: %v", err)
-	}
-	if out, err := testOverlay(t); err == nil || !strings.Contains(out, "invariant failed") {
-		t.Fatal(err, out)
-	}
-}
-
-func TestOverlayKeepHelpers(t *testing.T) {
-	for _, o := range []Options{{State: "Box", Omit: "mu"}, {Native: "Box"}} {
-		overlayModule(t, map[string]string{"box.go": overlayBox})
-		if err := o.Generate(".", DefaultOutput); err != nil {
-			t.Fatal(err)
-		}
-		if overlay, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false); err != nil || overlay.Tests != "" {
-			t.Fatal(overlay, err)
-		}
-	}
-}
-
-// TestOverlayHelpersBesideScenario checks that encoders and wrappers in the
-// default output stay available when the package also needs plans, unless
-// they are an earlier output of the directives.
-func TestOverlayHelpersBesideScenario(t *testing.T) {
-	const fill = `package box
-import ("testing"; "github.com/loov/schedtest")
-//schedtest:scenario Fill Box.put*2
-func TestFill(t *testing.T){
- newFill().Test(t, schedtest.Options{})
- `
-	const kept = "//schedtest:state\ntype kept struct{ N int }\n"
-	const useKept = "encodeKept(new(kept), new(schedtest.State))\n"
-	const useOld = "encodeOld(new(old), new(schedtest.State))\n"
-	for _, tt := range []struct {
-		name   string
-		opts   Options
-		before string // extra test file for schedgen
-		test   string
-		taken  bool // the first other name for the plans exists
-		// The package does not need the earlier output.
-		replaced bool
-		want     string
-	}{
-		{name: "encoder", opts: Options{State: "Box", Omit: "mu"}, test: fill + "encodeBox(new(Box), new(schedtest.State))\n}\n"},
-		{name: "wrapper", opts: Options{Native: "Box"}, test: fill + "_ = scheduledBoxAdd\n}\n"},
-		{name: "both", opts: Options{Native: "Box", State: "Box", Omit: "mu"}, test: fill + "_ = scheduledBoxAdd\n_ = encodeBox\n}\n"},
-		{name: "taken name", opts: Options{State: "Box", Omit: "mu"}, test: fill + "_ = encodeBox\n_ = taken\n}\n", taken: true},
-		{name: "unused", opts: Options{State: "Box", Omit: "mu"}, test: fill + "}\n", replaced: true},
-		{name: "beside another directive", opts: Options{State: "Box", Omit: "mu"}, test: fill + "_ = encodeBox\n" + useKept + "}\n" + kept},
-		{name: "beside native calls", opts: Options{State: "Box", Omit: "mu"}, before: overlayNative, test: fill + "_ = encodeBox\n}\n"},
-		{name: "earlier output of a directive", opts: Options{Tests: true}, before: "package box\n//schedtest:state\ntype old struct{ N int }\n" + kept, test: fill + useKept + "}\n" + kept, replaced: true},
-		{name: "removed directive", opts: Options{Tests: true}, before: "package box\n//schedtest:state\ntype old struct{ N int }\n" + kept, test: fill + useKept + useOld + "}\ntype old struct{ N int }\n" + kept, want: "undefined: encodeOld"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			files := map[string]string{"box.go": overlayBox}
-			if tt.before != "" {
-				files["before_test.go"] = tt.before
-			}
-			if tt.taken {
-				files["schedtest_plans_test.go"] = "package box\nconst taken = true\n"
-			}
-			overlayModule(t, files)
-			if err := tt.opts.Generate(".", DefaultOutput); err != nil {
-				t.Fatal(err)
-			}
-			if tt.before != overlayNative {
-				os.Remove("before_test.go")
-			}
-			if err := os.WriteFile("box_test.go", []byte(tt.test), 0600); err != nil {
-				t.Fatal(err)
-			}
-			for _, compiled := range []bool{false, true} {
-				o, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), compiled)
-				if tt.want != "" {
-					if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), DefaultOutput) || !strings.Contains(err.Error(), "-out") {
-						t.Fatal("got", err)
-					}
-					continue
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				if out, err := exec.Command("go", "test", "-count=1", "-overlay="+o.Tests, ".").CombinedOutput(); err != nil {
-					t.Fatalf("%v\n%s", err, out)
-				}
-			}
-			// schedtest explain describes the same plans, while schedgen
-			// must not replace helpers that the package uses.
-			report, err := (Options{Tests: true}).Explain(".", "")
-			if (err == nil) != (tt.want == "") || err == nil && strings.Count(report, "selects Box.put") != 1 {
-				t.Error("explain:", report, err)
-			}
-			err = (Options{Tests: true}).Generate(".", DefaultOutput)
-			if tt.replaced != (err == nil) || !tt.replaced && tt.want == "" && !strings.Contains(err.Error(), "-out") {
-				t.Error("generate:", err)
-			}
-		})
-	}
-}
-
 // TestOverlayExternalNative checks that native directives in external test
 // packages are not ignored.
 func TestOverlayExternalNative(t *testing.T) {
@@ -217,7 +74,7 @@ func TestOverlayExternalNative(t *testing.T) {
 		"box.go":         overlayBox,
 		"native_test.go": strings.Replace(overlayNative, "package box", "package box_test", 1),
 	})
-	_, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
+	_, err := NativeOverlay(gosource.Build{}, ".", t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "external test") {
 		t.Fatal("expected external native tests to be rejected", err)
 	}
@@ -247,8 +104,7 @@ func TestStageNames(t *testing.T) {
 // rewriteNative runs the native overlay rewrite on one test file next to
 // overlayBox.
 func rewriteNative(test string) (string, error) {
-	edits := map[string][]byte{}
-	_, err := Options{rewritten: edits}.build([]input{{"box.go", []byte(overlayBox)}, {"box_test.go", []byte(test)}}, "")
+	edits, err := rewrite(gosource.Build{}, []input{{"box.go", []byte(overlayBox)}, {"box_test.go", []byte(test)}}, "")
 	return string(edits["box_test.go"]), err
 }
 
@@ -266,7 +122,7 @@ func TestNativeRewriteRejects(t *testing.T) {
 		"dot":            {"", `b.Add(1)`, "by name"},
 		"shadowed":       {"", `st := 1; _ = st; b.Add(1)`, "shadowed"},
 		"generic": {"type G[T any] struct{ mu sync.Mutex }\nfunc (g *G[T]) Add(){ g.mu.Lock(); g.mu.Unlock() }\n",
-			`var g G[int]; g.Add()`, "non-generic"},
+			`_ = b; var g G[int]; g.Add()`, "non-generic"},
 		"tuple": {"func (b *Box) Put(x, y int){ b.mu.Lock(); b.n += x*y; b.mu.Unlock() }\nfunc two() (int, int) { return 1, 2 }\n",
 			`b.Put(two())`, "one expression per argument"},
 		"parens": {"", `(b.Add)(1)`, "without parentheses"},
@@ -611,21 +467,6 @@ func start(r *sched.Run) {
 	}
 }
 
-// TestNativeImportNames checks that generated import names avoid package
-// declarations.
-func TestNativeImportNames(t *testing.T) {
-	code, err := (Options{Native: "Box"}).compile("box.go", []byte(`package example
- import (ctx "context"; "sync"; "time")
- var context = 1
- type Box struct{m sync.Mutex; d time.Duration}
- func(b *Box) Wait(d time.Duration){b.m.Lock();defer b.m.Unlock();b.d=d}
- func(b *Box) Ctx(c ctx.Context){b.m.Lock();defer b.m.Unlock();_=c}
- `))
-	if err != nil || !strings.Contains(string(code), `"time"`) || !strings.Contains(string(code), `context2 "context"`) {
-		t.Fatal(err, string(code))
-	}
-}
-
 // TestOverlayDetachedDirective checks that the overlay and the generator agree
 // on which comments are directives.
 func TestOverlayDetachedDirective(t *testing.T) {
@@ -638,7 +479,7 @@ import "github.com/loov/schedtest"
 func Fill(s *schedtest.Scenario) {}
 `,
 	})
-	_, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
+	_, err := NativeOverlay(gosource.Build{}, ".", t.TempDir())
 	if err == nil || !strings.Contains(err.Error(), "box_test.go:3:1: //schedtest:scenario must be in the doc comment") {
 		t.Fatal("expected a detached directive error", err)
 	}
@@ -656,9 +497,8 @@ func TestOverlayLineComment(t *testing.T) {
 	}
 }
 
-// TestExternalTestDirectiveScan checks that the overlay and the generator
-// read external test files alike: a directive in a string literal does not
-// count, and a detached one is rejected.
+// TestExternalTestDirectiveScan distinguishes directives in external tests
+// from examples inside string literals.
 func TestExternalTestDirectiveScan(t *testing.T) {
 	const scenario = "package box\nimport (\"testing\"; \"github.com/loov/schedtest\")\n//schedtest:scenario Fill Box.put*2\nfunc TestFill(t *testing.T){ newFill().Test(t, schedtest.Options{}) }\n"
 	for _, tt := range []struct{ internal, xtest, want string }{
@@ -667,79 +507,14 @@ func TestExternalTestDirectiveScan(t *testing.T) {
 		{"package box\n", "package box_test\n//schedtest:scenario\n\nfunc Fill() {}\n", "external test"},
 	} {
 		overlayModule(t, map[string]string{"box.go": overlayBox, "box_test.go": tt.internal, "doc_test.go": tt.xtest})
-		_, overlayErr := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
-		genErr := (Options{Tests: true}).Generate(".", DefaultOutput)
-		for _, err := range []error{overlayErr, genErr} {
-			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
-				t.Errorf("%q: %v", tt.xtest, err)
-			}
+		_, err := NativeOverlay(gosource.Build{}, ".", t.TempDir())
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Errorf("%q: %v", tt.xtest, err)
 		}
 	}
 }
 
-// TestOverlayPackageDirectives checks that a scenario declared in a
-// non-test file is generated for the test build.
-func TestOverlayPackageDirectives(t *testing.T) {
-	overlayModule(t, map[string]string{
-		"box.go": overlayBox + "\n//schedtest:scenario Fill Box.put*2\n",
-		"box_test.go": `package box
-import ("testing"; "github.com/loov/schedtest")
-func TestFill(t *testing.T){ newFill().Test(t, schedtest.Options{}) }
-`,
-	})
-	if out, err := testOverlay(t); err != nil {
-		t.Fatal(err, out)
-	}
-}
-
-// TestOverlayTrackedSymmetry runs a generated plan whose interchangeable
-// actors write an index-tracked array, with rollback audit and symmetry.
-func TestOverlayTrackedSymmetry(t *testing.T) {
-	overlayModule(t, map[string]string{
-		"write_test.go": `package write
-import ("testing"; "github.com/loov/schedtest")
-//schedtest:scenario
-func Write(s *schedtest.Scenario){
-	var table [129]int
-	var marker string
-	s.Group("write",3,func(a *schedtest.Actor){
-		i:=a.Choose("slot",3)
-		a.Step("update")
-		table[i]++
-		a.Step("flag")
-		marker="done"
-	})
-	s.Invariant(func()bool{return marker==""||table[0]+table[1]+table[2]>0})
-}
-func TestWrite(t *testing.T){
-	full := newWrite().Test(t, schedtest.Options{Compact:true, Audit:true})
-	sym := newWrite().Test(t, schedtest.Options{Compact:true, Audit:true, Symmetry:true})
-	if sym.States >= full.States { t.Fatalf("symmetry kept %d of %d states", sym.States, full.States) }
-}
-`,
-	})
-	out, err := testOverlay(t)
-	if err != nil {
-		t.Fatal(err, out)
-	}
-	if strings.Contains(out, "no test files") {
-		t.Fatal(out)
-	}
-	src, err := os.ReadFile("write_test.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	code, err := (Options{Tests: true}).compile("write_test.go", src)
-	for _, part := range []string{"TrackArray", "ApplyTracked", "plan.Canonical"} {
-		if err != nil || !strings.Contains(string(code), part) {
-			t.Fatal("generated plan lacks", part, err)
-		}
-	}
-}
-
-// TestDirectiveErrors checks that the overlay, Generate and Explain reject
-// the same directives that would have no effect. The package also has a
-// valid scenario, whose generation must not hide the mistake.
+// TestDirectiveErrors checks for misplaced directives alongside valid ones.
 func TestDirectiveErrors(t *testing.T) {
 	const valid = "package box\nimport \"github.com/loov/schedtest\"\n//schedtest:scenario Fill Box.put*2\ntype num struct{ N int }\nvar _ schedtest.Options\n"
 	for _, tt := range []struct{ file, text, want string }{
@@ -767,22 +542,14 @@ func TestDirectiveErrors(t *testing.T) {
 			files[tt.file] = "package box_test\n" + tt.text
 		}
 		overlayModule(t, files)
-		_, overlayErr := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
-		_, explainErr := (Options{Tests: true}).Explain(".", "")
-		for name, err := range map[string]error{
-			"overlay":  overlayErr,
-			"generate": (Options{Tests: true}).Generate(".", DefaultOutput),
-			"explain":  explainErr,
-		} {
-			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("%s: %q: got %v, want %q", name, tt.text, err, tt.want)
-			}
+		_, overlayErr := NativeOverlay(gosource.Build{}, ".", t.TempDir())
+		if overlayErr == nil || !strings.Contains(overlayErr.Error(), tt.want) {
+			t.Errorf("%q: got %v, want %q", tt.text, overlayErr, tt.want)
 		}
 	}
 }
 
-// TestContractDirectives checks that the generator accepts the contracts
-// the interpreter reads, in package, test and external test files.
+// TestContractDirectives permits contracts in ordinary and external tests.
 func TestContractDirectives(t *testing.T) {
 	const contracts = `
 //schedtest:lockorder box.a box.b
@@ -801,236 +568,8 @@ func (b *box) add(n int) {
 		"box_test.go": "package box\n//schedtest:scenario\tFill\tBox.put*2\n//schedtest:requires n > 0\nfunc helper(n int) {}\n",
 		"x_test.go":   "package box_test\nimport \"sync\"\n" + contracts,
 	})
-	if _, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false); err != nil {
+	if _, err := NativeOverlay(gosource.Build{}, ".", t.TempDir()); err != nil {
 		t.Error("overlay:", err)
-	}
-	if report, err := (Options{Tests: true}).Explain(".", ""); err != nil || !strings.Contains(report, "selects Box.put") {
-		t.Error("explain:", report, err)
-	}
-	if err := (Options{Tests: true}).Generate(".", DefaultOutput); err != nil {
-		t.Error("generate:", err)
-	}
-}
-
-// late is a context that ends without stopping the go commands it runs, as
-// when it ends between two of them.
-type late struct{ context.Context }
-
-// Err reports that the context ended.
-func (late) Err() error { return context.Canceled }
-
-// TestOverlayCustomOutput checks that the overlay leaves out a package
-// with schedgen output under another name, also when that output belongs
-// to another build.
-func TestOverlayCustomOutput(t *testing.T) {
-	for _, line := range []string{"", "//go:build other\n\n"} {
-		overlayModule(t, map[string]string{
-			"box.go":        overlayBox,
-			"box_test.go":   "package box\n//schedtest:scenario Fill Box.put*2\n",
-			"plans_test.go": header + "\n\n" + line + "package box\n",
-		})
-		overlay, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
-		if err != nil || overlay.Tests != "" || overlay.Skipped["example.test/overlay"] != "plans_test.go" {
-			t.Errorf("%q: got %+v, %v", line, overlay, err)
-		}
-	}
-}
-
-// TestOverlayOtherOutput checks that schedgen output under another name
-// leaves out only the plans it holds. Encoders and native wrappers are no
-// plans, and output for another build does not update the default output.
-func TestOverlayOtherOutput(t *testing.T) {
-	const fill = "package box\nimport (\"testing\"; \"github.com/loov/schedtest\")\n//schedtest:scenario Fill Box.put*2\nfunc TestFill(t *testing.T){ newFill().Test(t, schedtest.Options{}) }\n"
-	const kept = "package box\n//schedtest:state\ntype kept struct{ N int }\n"
-	for _, tt := range []struct {
-		name, test string
-		opts       Options
-		constraint string
-		stale      bool
-		skipped    string
-	}{
-		{name: "encoders", test: fill, opts: Options{State: "Box", Omit: "mu"}},
-		{name: "wrappers", test: fill, opts: Options{Native: "Box"}},
-		{name: "encoders of a directive", test: kept, opts: Options{Tests: true}, skipped: "other_test.go"},
-		{name: "plans", test: fill, opts: Options{Tests: true}, skipped: "other_test.go"},
-		{name: "plans of another build", test: fill, opts: Options{Tests: true}, constraint: "//go:build other\n\n", stale: true},
-	} {
-		overlayModule(t, map[string]string{"box.go": overlayBox, "box_test.go": tt.test})
-		if err := tt.opts.Generate(".", "other_test.go"); err != nil {
-			t.Fatal(tt.name, err)
-		}
-		if tt.constraint != "" {
-			code, err := os.ReadFile("other_test.go")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile("other_test.go", []byte(strings.Replace(string(code), "package box", tt.constraint+"package box", 1)), 0600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if tt.stale {
-			if err := os.WriteFile(DefaultOutput, []byte(header+"\n\npackage box\n\nvar _ = stale\n"), 0600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		o, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
-		if err != nil || o.Skipped["example.test/overlay"] != tt.skipped || (o.Tests == "") != (tt.skipped != "") {
-			t.Errorf("%s: got %+v, %v", tt.name, o, err)
-			continue
-		}
-		if out, err := exec.Command("go", "test", "-count=1", "-overlay="+o.Tests, ".").CombinedOutput(); err != nil {
-			t.Errorf("%s: %v\n%s", tt.name, err, out)
-		}
-	}
-}
-
-// TestOverlayOutdated checks that plans under another name are compared with
-// the source they came from, whichever input flags schedgen had.
-func TestOverlayOutdated(t *testing.T) {
-	const fill = "package box\n//schedtest:scenario Fill Box.put*2\n"
-	generate := func(in, out string, tests bool) func() error {
-		return func() error { return (Options{Tests: tests}).Generate(in, out) }
-	}
-	encoders := func() error { return (Options{State: "Box", Omit: "mu"}).Generate(".", "plans_test.go") }
-	edit := func(old, new string) func() error {
-		return func() error {
-			return os.WriteFile("box.go", []byte(strings.Replace(overlayBox, old, new, 1)), 0600)
-		}
-	}
-	for _, tt := range []struct {
-		name     string
-		files    map[string]string
-		steps    []func() error
-		outdated string
-		err      string
-	}{
-		{name: "current", steps: []func() error{generate(".", "plans_test.go", true)}},
-		{name: "changed method", steps: []func() error{generate(".", "plans_test.go", true), edit("b.n++", "b.n--")}, outdated: "plans_test.go"},
-		{name: "moved line", steps: []func() error{generate(".", "plans_test.go", true), edit("\n", "\n\n")}, outdated: "plans_test.go"},
-		{name: "directives outside tests", files: map[string]string{"box.go": overlayBox + "//schedtest:scenario Fill Box.put*2\n", "box_test.go": "package box\n"}, steps: []func() error{generate(".", "plans_test.go", false)}},
-		{name: "part of the package", files: map[string]string{"box.go": overlayBox + "//schedtest:scenario Fill Box.put*2\n", "box_test.go": "package box\n//schedtest:scenario Other Box.put*3\n"}, steps: []func() error{generate("box.go", "plans_test.go", true)}},
-		{name: "without tests", files: map[string]string{"box.go": overlayBox + "//schedtest:scenario Fill Box.put*2\n", "box_test.go": "package box\n//schedtest:scenario Other Box.put*3\n"}, steps: []func() error{generate(".", "plans_test.go", false)}},
-		{name: "two outputs", files: twoBoxes(""), steps: []func() error{generate("a.go", "plans_test.go", true), generate("b.go", "more_test.go", true)}},
-		{name: "one of two outputs", files: twoBoxes(""), steps: []func() error{generate("a.go", "plans_test.go", true), generate("b.go", "more_test.go", true), func() error {
-			return os.WriteFile("b.go", []byte(twoBoxes("+1")["b.go"]), 0600)
-		}}, outdated: "more_test.go"},
-		{name: "removed directive", steps: []func() error{generate(".", "plans_test.go", true), func() error { return os.Remove("box_test.go") }}, outdated: "plans_test.go"},
-		{name: "unsupported now", steps: []func() error{generate(".", "plans_test.go", true), edit("b.n++", "go b.put()")}, outdated: "plans_test.go", err: "box.go:"},
-		{name: "encoders", steps: []func() error{encoders, edit("n int", "n, m int")}, outdated: "plans_test.go"},
-		{name: "current encoders", steps: []func() error{encoders, edit("b.n++", "b.n--")}},
-		{name: "encoders replaced by plans", steps: []func() error{func() error { return (Options{State: "Box", Omit: "mu"}).Generate(".", DefaultOutput) }, edit("n int", "n, m int")}},
-		{name: "encoders in use in the default output", files: map[string]string{"box.go": overlayBox, "box_test.go": fill + "var _ = encodeBox\n"}, steps: []func() error{func() error { return (Options{State: "Box", Omit: "mu"}).Generate("box.go", DefaultOutput) }, edit("n int", "n, m int")}, outdated: DefaultOutput},
-		{name: "encoders without flags", steps: []func() error{encoders, func() error {
-			data, err := os.ReadFile("plans_test.go")
-			if err != nil {
-				return err
-			}
-			lines := strings.SplitN(string(data), "\n", 3)
-			return os.WriteFile("plans_test.go", []byte(lines[0]+"\n"+lines[2]), 0600)
-		}, edit("n int", "n, m int")}},
-		{name: "wrappers", steps: []func() error{func() error { return (Options{Native: "Box", Tests: true}).Generate("box.go", "plans_test.go") }, edit("func (b *Box) put", "func (b *Box) Take(){ b.mu.Lock(); b.mu.Unlock() }\nfunc (b *Box) put")}, outdated: "plans_test.go"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			files := tt.files
-			if files == nil {
-				files = map[string]string{"box.go": overlayBox, "box_test.go": fill}
-			}
-			overlayModule(t, files)
-			for _, step := range tt.steps {
-				if err := step(); err != nil {
-					t.Fatal(err)
-				}
-			}
-			o, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for path, err := range o.Outdated {
-				if filepath.Base(path) != tt.outdated || (err == nil) != (tt.err == "") || err != nil && !strings.Contains(err.Error(), tt.err) {
-					t.Errorf("%s is out of date: %v", path, err)
-				}
-			}
-			if (len(o.Outdated) == 1) != (tt.outdated != "") {
-				t.Errorf("got %v, want %q", o.Outdated, tt.outdated)
-			}
-		})
-	}
-}
-
-// twoBoxes has a scenario in each of two files that compile on their own.
-func twoBoxes(add string) map[string]string {
-	const src = "package box\nimport \"sync\"\ntype %[1]s struct{ mu sync.Mutex; n int }\nfunc (b *%[1]s) put(){ b.mu.Lock(); b.n = b.n+1%[2]s; b.mu.Unlock() }\n//schedtest:scenario Fill%[1]s %[1]s.put*2\n"
-	return map[string]string{"a.go": fmt.Sprintf(src, "A", ""), "b.go": fmt.Sprintf(src, "B", add)}
-}
-
-// TestOverlayTarget compiles blocks of a package that builds only where int
-// has 32 bits, on a command that was built for another platform.
-func TestOverlayTarget(t *testing.T) {
-	const model = "package box\nimport (\"unsafe\"; \"github.com/loov/schedtest\")\nconst _ = uint(4 - unsafe.Sizeof(0))\nfunc model(s *schedtest.Scenario) { var n int32; s.Go(\"a\", func(a *schedtest.Actor) { for i := range int32(9) { n += i * i } }) }\n"
-	overlayModule(t, map[string]string{"box_test.go": model})
-	t.Setenv("GOOS", "linux")
-	t.Setenv("GOARCH", "386")
-	gosource.Installed = true
-	defer func() { gosource.Installed = false }()
-	if o, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), true); err != nil || o.Blocks == 0 {
-		t.Fatalf("compiled %d blocks: %v", o.Blocks, err)
-	}
-}
-
-// TestOverlayCanceled checks that compiling blocks stops with its context.
-func TestOverlayCanceled(t *testing.T) {
-	overlayModule(t, map[string]string{"box_test.go": "package box\nimport \"github.com/loov/schedtest\"\nfunc model(s *schedtest.Scenario) { n := 0; s.Go(\"a\", func(a *schedtest.Actor) { for i := range 9 { n += i * i } }) }\n"})
-	for _, want := range []error{nil, context.Canceled} {
-		build := gosource.Build{}
-		if want != nil {
-			build.Context = late{context.Background()}
-		}
-		o, err := BuildOverlay(build, ".", t.TempDir(), true)
-		if !errors.Is(err, want) || want == nil && o.Blocks == 0 {
-			t.Errorf("compiled %d blocks: got %v, want %v", o.Blocks, err, want)
-		}
-	}
-}
-
-// TestSourceOverlay generates, explains and stages a plan for a method that
-// only an -overlay in GOFLAGS has. The overlay file has a relative path,
-// which the go command resolves in the current directory.
-func TestSourceOverlay(t *testing.T) {
-	overlayModule(t, map[string]string{
-		"box/box.go":      overlayBox,
-		"box/box_test.go": "package box\n",
-		"new_box":         overlayBox + "func (b *Box) late(){ b.mu.Lock(); b.n++; b.mu.Unlock() }\n",
-		"new_test":        "package box\n//schedtest:scenario Fill Box.late*2\n",
-		"new_gen":         header + "\npackage box\nvar _ = stale\n",
-	})
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	replace := map[string]string{}
-	for name, from := range map[string]string{"box.go": "new_box", "box_test.go": "new_test", DefaultOutput: "new_gen"} {
-		replace[filepath.Join(dir, "box", name)] = filepath.Join(dir, from)
-	}
-	if _, err := writeOverlay("overlay.json", replace); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("GOFLAGS", "-mod=mod -overlay=overlay.json")
-	report, err := (Options{Tests: true}).Explain("box", "")
-	if err != nil || !strings.Contains(report, "selects Box.late") {
-		t.Error("explain:", report, err)
-	}
-	overlay, err := BuildOverlay(gosource.Build{}, "./box", t.TempDir(), false)
-	if err != nil || overlay.Tests == "" {
-		t.Errorf("overlay: %+v, %v", overlay, err)
-	}
-	if err := (Options{State: "Box", Omit: "mu"}).Generate("box/box.go", "box/state.go"); err != nil {
-		t.Error("generate from a file:", err)
-	}
-	if err := (Options{Tests: true}).Generate("box", filepath.Join("box", DefaultOutput)); err != nil {
-		t.Error("generate:", err)
-	}
-	if data, err := os.ReadFile(filepath.Join("box", DefaultOutput)); err != nil || !strings.Contains(string(data), "Box.late") {
-		t.Errorf("generated %v\n%s", err, data)
 	}
 }
 
@@ -1058,8 +597,7 @@ func TestX(t *testing.T) {
 		{"ordinary", strings.Replace(actor, "shared.Add(1)", "", 1), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			edits := map[string][]byte{}
-			_, err := Options{rewritten: edits}.build([]input{{"box.go", []byte(overlayBox)}, {"setup_test.go", []byte(tc.code)}, {"box_test.go", []byte(setup)}}, "")
+			edits, err := rewrite(gosource.Build{}, []input{{"box.go", []byte(overlayBox)}, {"setup_test.go", []byte(tc.code)}, {"box_test.go", []byte(setup)}}, "")
 			if tc.want != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.want) {
 					t.Fatalf("got %v, want %q", err, tc.want)
@@ -1117,7 +655,7 @@ func TestX(t *testing.T) {
 }
 `,
 			})
-			_, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), false)
+			_, err := NativeOverlay(gosource.Build{}, ".", t.TempDir())
 			if tt.safe {
 				if err != nil {
 					t.Fatal(err)
@@ -1129,31 +667,6 @@ func TestX(t *testing.T) {
 	}
 }
 
-func TestOverlayBlockShadow(t *testing.T) {
-	for _, stmt := range []string{"x[j]=1", "x[j]++"} {
-		t.Run(stmt, func(t *testing.T) {
-			overlayModule(t, map[string]string{"box_test.go": `package box
-import "github.com/loov/schedtest"
-type uint64 = uint8
-func model(s *schedtest.Scenario) {
-	s.Go("act",func(a *schedtest.Actor){
-		x:=make([]int,1,257)
-		j:=a.Choose("j",2)
-		if j==1 {j=256}
-		` + stmt + `
-	})
-}
-`})
-			// A narrowing cast in the generated bounds check allows the
-			// write at index 256 even though the length is one.
-			if _, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), true); err == nil || !strings.Contains(err.Error(), "uint64 shadows") {
-				t.Fatalf("want shadow diagnostic, got %v", err)
-			}
-		})
-	}
-}
-
-// The native gate belongs to the actor even if its parameter later changes.
 func TestNativeActorCapture(t *testing.T) {
 	overlayModule(t, map[string]string{
 		"number/number.go": "package _sched_Actor\nconst One=1\n",

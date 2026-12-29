@@ -8,7 +8,6 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -25,20 +24,6 @@ func writeOverlay(path string, replace map[string]string) (string, error) {
 		return "", err
 	}
 	return path, os.WriteFile(path, data, 0600)
-}
-
-// plansBeside returns the path of a test file that pkg does not have, for
-// plans that go beside the DefaultOutput.
-func plansBeside(pkg gosource.Package) string {
-	files := slices.Concat(pkg.GoFiles, pkg.TestGoFiles, pkg.XTestGoFiles, pkg.IgnoredGoFiles)
-	name := "schedtest_plans_test.go"
-	for i := 2; ; i++ {
-		path := filepath.Join(pkg.Dir, name)
-		if _, err := os.Lstat(path); os.IsNotExist(err) && !slices.Contains(files, name) {
-			return path
-		}
-		name = fmt.Sprintf("schedtest_plans%d_test.go", i)
-	}
 }
 
 // stage writes a temporary test file and maps its destination in the build
@@ -113,9 +98,7 @@ func parseDirectives(name string, data []byte) (*token.FileSet, *ast.File) {
 
 // directives checks every //schedtest: comment in a file and reports
 // whether one asks for actors or plans, whether one asks for a state
-// encoder and whether the file wants native wrappers. The overlay, Generate
-// and Explain all use it, so none of them ignores a directive that another
-// rejects. Examples inside string literals do not count.
+// encoder and whether the file wants native wrappers.
 func directives(fs *token.FileSet, file *ast.File) (plans, state, native bool, err error) {
 	if err := gosource.CheckDirectives(fs, file); err != nil {
 		return false, false, false, err

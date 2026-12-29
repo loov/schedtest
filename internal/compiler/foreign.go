@@ -64,13 +64,6 @@ type foreignArg struct {
 // another package, may call on the arguments of call. id names fn and holds
 // its type arguments.
 func (s *source) foreignMethods(call *ast.CallExpr, fn *types.Func, id *ast.Ident) []*types.Func {
-	return s.callbackMethods(call, fn, id, nil)
-}
-
-// callbackMethods also checks imported methods for atomic calls, whose
-// dynamic types may include types from other packages. Native wrappers
-// need only the methods in this package.
-func (s *source) callbackMethods(call *ast.CallExpr, fn *types.Func, id *ast.Ident, atomic *confinement) []*types.Func {
 	if fn.Pkg() == nil || fn.Pkg() == s.pkg {
 		return nil
 	}
@@ -95,7 +88,7 @@ func (s *source) callbackMethods(call *ast.CallExpr, fn *types.Func, id *ast.Ide
 			return slices.Contains(known.methods, assertion{m.Name(), sig.Params().Len(), sig.Results().Len()})
 		}
 		add := func(m *types.Func) {
-			if m = m.Origin(); (m.Pkg() == s.pkg || atomic != nil) && wanted(m) && !slices.Contains(found, m) {
+			if m = m.Origin(); m.Pkg() == s.pkg && wanted(m) && !slices.Contains(found, m) {
 				found = append(found, m)
 			}
 		}
@@ -117,12 +110,6 @@ func (s *source) callbackMethods(call *ast.CallExpr, fn *types.Func, id *ast.Ide
 				return
 			}
 			opened[t] = true
-			if atomic != nil {
-				// Only checked code can supply a value. Include its
-				// imported types, and skip unrelated local methods.
-				atomic.dynamic(t, func(held types.Type) { visit(held, true) })
-				return
-			}
 			for _, held := range s.holds(t) {
 				visit(types.NewPointer(held), true)
 				if implements(types.NewMethodSet(held), t) {

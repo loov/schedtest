@@ -706,7 +706,7 @@ func (r *nativeReach) foreign(v *types.Var) bool {
 		if !valid || !ok || r.info.ObjectOf(id) != v {
 			return
 		}
-		how, _, outer := useOf(id, stack)
+		how, outer := useOf(id, stack)
 		if r.info.Defs[id] == v {
 			declared = true
 		} else if how == read {
