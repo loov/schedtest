@@ -117,9 +117,7 @@ func TestRunResult(t *testing.T) {
 }
 
 func TestRunTextLimit(t *testing.T) {
-	if out, err := testBoundary(t, "-run", "^TestCaseTextLimit$", "."); err != nil {
-		t.Fatal(err, out)
-	}
+	runGoTests(t, boundaryDir, "TestCaseTextLimit")
 }
 
 func TestRunInputs(t *testing.T) {
@@ -193,15 +191,9 @@ func TestBoundaryCacheEntry(t *testing.T) {
 }
 
 func TestRunReference(t *testing.T) {
-	names := []string{"TestCompiledReference", "TestBinding"}
-	out, err := testBoundary(t, "-run", "^("+strings.Join(names, "|")+")$", ".")
-	if err != nil || !strings.Contains(out, "schedtest: compiled scenarios") {
-		t.Fatal(err, out)
-	}
-	for _, name := range names {
-		if !strings.Contains(out, "--- PASS: "+name+" (") {
-			t.Fatalf("%s did not pass\n%s", name, out)
-		}
+	out := runGoTests(t, boundaryDir, "TestCompiledReference", "TestBinding")
+	if !strings.Contains(out, "schedtest: compiled scenarios") {
+		t.Fatal(out)
 	}
 }
 
@@ -215,9 +207,7 @@ func TestRunInvalidBinding(t *testing.T) {
 
 func TestRunPanicNilSetting(t *testing.T) {
 	setTestOverlay(t, map[string]string{})
-	if out, err := testBoundary(t, "-run", "^TestPanicNilSetting$", "."); err != nil {
-		t.Fatal(err, out)
-	}
+	runGoTests(t, boundaryDir, "TestPanicNilSetting")
 }
 
 // This digest covers the actor, label and variant of every choice and
@@ -225,9 +215,7 @@ func TestRunPanicNilSetting(t *testing.T) {
 func TestRunFrames(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "paths")
 	t.Setenv("FRAME_PATHS", path)
-	if out, err := testBoundary(t, "-run", "^TestFrameCompiled$", "."); err != nil {
-		t.Fatal(err, out)
-	}
+	runGoTests(t, boundaryDir, "TestFrameCompiled")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

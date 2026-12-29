@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/token"
 	"io"
 	"os"
 	"os/exec"
@@ -26,15 +27,28 @@ func runSelection(t *testing.T, dir, bin, name string) (outcome, diagnostic stri
 	return collectTestResult(cmd, dir, name)
 }
 
+// A name in a batch must select one top-level test. Subtest paths
+// need a separate filter for each component, as in runSelection.
+func topLevelTests(t *testing.T, names []string) string {
+	t.Helper()
+	if len(names) == 0 {
+		t.Fatal("empty test selection")
+	}
+	seen := map[string]bool{}
+	for _, name := range names {
+		if !token.IsIdentifier(name) || seen[name] {
+			t.Fatalf("invalid or duplicate test name %q", name)
+		}
+		seen[name] = true
+	}
+	return "^(" + strings.Join(names, "|") + ")$"
+}
+
 // A successful go test can also mean that the overlay failed to add
 // the requested test. Require matching run and pass events.
 func runGoTests(t *testing.T, dir string, names ...string) string {
 	t.Helper()
-	var patterns []string
-	for _, name := range names {
-		patterns = append(patterns, regexp.QuoteMeta(name))
-	}
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-run", "^("+strings.Join(patterns, "|")+")$", ".")
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-run", topLevelTests(t, names), ".")
 	result, log := collectTestResult(cmd, dir, names...)
 	if result != "pass" {
 		t.Fatalf("%s %v: %s\n%s", dir, names, result, log)

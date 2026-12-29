@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/gosource"
@@ -225,7 +224,7 @@ func TestCompiledFrameCoverage(t *testing.T) {
 		"TestCompositeMapKeys", "TestClosureRelocation", "TestAddressMapOrder", "TestDynamicMapKeys",
 		"TestSyncMapRangeUpdates", "TestTimerReachability", "TestRecursiveOnceWait", "TestRecoverInInterfaceMethod",
 	}
-	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin, "-test.v=test2json", "-test.run=^("+strings.Join(names, "|")+")$")
+	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin, "-test.v=test2json", "-test.run="+topLevelTests(t, names))
 	if outcome, log := collectTestResult(cmd, modelDir, names...); outcome != "pass" {
 		t.Fatalf("%s: %s", outcome, log)
 	}

@@ -102,10 +102,7 @@ func TestCompiledProtectedMemory(t *testing.T) {
 
 func TestCompiledSharedMemoryAliases(t *testing.T) {
 	setTestOverlay(t, map[string]string{})
-	out, err := testBoundary(t, "-run", "^TestShared(Aliases|IndexBounds|LockHistory|Replacement|NoAccess)$", ".")
-	if err != nil {
-		t.Fatal(err, out)
-	}
+	runGoTests(t, boundaryDir, "TestSharedAliases", "TestSharedIndexBounds", "TestSharedLockHistory", "TestSharedReplacement", "TestSharedNoAccess")
 }
 
 func TestCompiledSharedMemoryIndex(t *testing.T) {

@@ -15,7 +15,6 @@ import (
 // Compare a model-only source variant with a whole-package Go overlay.
 // The first keeps the test callback and the default setup unchanged.
 func TestCompiledSourceVariants(t *testing.T) {
-
 	t.Run("model", func(t *testing.T) {
 		setTestOverlay(t, map[string]string{})
 		runGoTests(t, variantsDir, "TestVariants", "TestEditedMachineLifetime", "TestMutation", "TestVariantHandles", "TestVariantHandleHelper", "TestUnusedVariantCallback", "TestReplacements", "TestReadOnlyReplacements", "TestOrdinary", "TestMoved", "TestEditedLiteral", "TestMethods", "TestControls", "TestWords", "TestSentinels")
@@ -275,7 +274,7 @@ func runRemainingTests(t *testing.T, dir, bin string) {
 	if len(groups) > 0 || len(selected) == 0 {
 		t.Fatalf("unmatched variant tests %v, %d other selections", groups, len(selected))
 	}
-	pattern := "^(" + strings.Join(selected, "|") + ")$"
+	pattern := topLevelTests(t, selected)
 	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin, "-test.v=test2json", "-test.run="+pattern, "-test.timeout=20m")
 	if result, log := collectTestResult(cmd, dir, selected...); result != "pass" {
 		t.Fatalf("%s: %s", result, log)
@@ -285,7 +284,7 @@ func runRemainingTests(t *testing.T, dir, bin string) {
 
 func runDeclaredVariants(t *testing.T, names []string) map[string]bool {
 	t.Helper()
-	pattern := "^(" + strings.Join(names, "|") + ")$"
+	pattern := topLevelTests(t, names)
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-timeout=30m", "-run", pattern, ".")
 	passed := map[string]bool{}
 	if result, log := collectTestPasses(cmd, modelDir, passed, names...); result != "pass" {
