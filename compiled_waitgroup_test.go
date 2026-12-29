@@ -39,23 +39,27 @@ func TestFixedWaitGroup(t *testing.T) {
 func TestFixedWaitGroupModel(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
-	t.Run("Dependencies", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("TestDependencies").AnonFuncs[4], 4, 5, 2, 2) })
+	t.Run("Dependencies", func(t *testing.T) {
+		checkFixedGraph(t, dir, fixtureSetup(t, pkg.Func("TestDependencies"), "wait"), 4, 5, 2, 2)
+	})
 	t.Run("LostUpdate", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("lostUpdate"), 8, 13, 6, 6) })
 
 	// These setups block with the default model. The original replacement
 	// tests supply a different implementation of Done that subtracts two.
 	for _, tc := range []struct {
-		name, test       string
-		index, remaining int
+		name, test string
+		row        string
+		remaining  int
 	}{
-		{"Direct", "TestReplacedOperation", 0, 1},
-		{"Deferred", "TestReplacedOperation", 1, 1},
-		{"WaitReason", "TestWaitReason", 0, 2},
+		{"Direct", "TestReplacedOperation", "call", 1},
+		{"Deferred", "TestReplacedOperation", "defer", 1},
+		{"WaitReason", "TestWaitReason", "", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code := fixedWithModel(t, pkg.Func(tc.test).AnonFuncs[tc.index])
+			fn := fixtureSetup(t, pkg.Func(tc.test), tc.row)
+			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst remainingSSA = %d\n", tc.remaining)
-			compareFixedFixture(t, dir, "waitcounts", code, pkg.Func(tc.test).AnonFuncs[tc.index])
+			compareFixedFixture(t, dir, "waitcounts", code, fn)
 		})
 	}
 }

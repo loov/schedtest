@@ -9,7 +9,7 @@ func TestFixedPanicCases(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	t.Run("TestNativeAliasPanic", func(t *testing.T) {
-		fn := pkg.Func("TestNativeAliasPanic").AnonFuncs[0]
+		fn := fixtureSetup(t, pkg.Func("TestNativeAliasPanic"), "")
 		compareFixedFixture(t, dir, "aliaspanic", fixedWithModel(t, fn), fn)
 	})
 	for _, tc := range []struct{ name, cases string }{
@@ -18,7 +18,7 @@ func TestFixedPanicCases(t *testing.T) {
 		{"TestNativeNamedPanic", "[]int{0,1,2,3,4,5}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name).AnonFuncs[0]
+			fn := fixtureSetup(t, pkg.Func(tc.name), "")
 			code, err := compileFixedSetup(fn)
 			if err != nil {
 				t.Fatal(err)

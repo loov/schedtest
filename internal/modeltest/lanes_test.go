@@ -147,18 +147,7 @@ func TestLaneWalkMatchesPersistentStates(t *testing.T) {
 // TestInferLanes checks when the compiler recognizes a private slot from a
 // captured loop index.
 func TestInferLanes(t *testing.T) {
-	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
-		ready := make([]bool, 2)
-		slots := make([]int, 2)
-		for id := range worker(2) {
-			s.Go("worker", func(a *schedtest.Actor) {
-				slots[id] = 7
-				a.Step("pause")
-				ready[id] = slots[id] == 7
-			})
-		}
-		schedtest.InferLanes(s, 0, 2)
-	})
+	m, err := schedtest.Compile(inferIndependentLanes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,6 +169,19 @@ func TestInferLanes(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "indexed directly") {
 		t.Fatal(err)
 	}
+}
+
+func inferIndependentLanes(s *schedtest.Scenario) {
+	ready := make([]bool, 2)
+	slots := make([]int, 2)
+	for id := range worker(2) {
+		s.Go("worker", func(a *schedtest.Actor) {
+			slots[id] = 7
+			a.Step("pause")
+			ready[id] = slots[id] == 7
+		})
+	}
+	schedtest.InferLanes(s, 0, 2)
 }
 
 // TestCachedWalk compares cached transitions with a search that must retain

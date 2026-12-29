@@ -8,7 +8,7 @@ import (
 
 func TestFixedDelivery(t *testing.T) {
 	const dir = "examples/channel"
-	fn := loadTestPackage(t, dir).Func("TestDelivery").AnonFuncs[0]
+	fn := fixtureSetup(t, loadTestPackage(t, dir).Func("TestDelivery"), "")
 	checkFixedGraph(t, dir, fn, 9, 12, 4, 6)
 }
 

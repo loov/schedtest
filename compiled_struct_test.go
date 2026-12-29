@@ -15,7 +15,7 @@ func TestFixedStruct(t *testing.T) {
 	t.Run("Loop", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Loop"), 3, 3, 1, 1) })
 	t.Run("Counter", func(t *testing.T) {
 		const dir = "examples/basic"
-		checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("TestCounter").AnonFuncs[0], 8, 12, 5, 6)
+		checkFixedGraph(t, dir, fixtureSetup(t, loadTestPackage(t, dir).Func("TestCounter"), ""), 8, 12, 5, 6)
 	})
 	t.Run("Pause", func(t *testing.T) {
 		const dir = "internal/ssac/testdata/fixed"
@@ -27,7 +27,7 @@ func TestFixedStruct(t *testing.T) {
 	t.Run("Initialized", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Initialized"), 1, 1, 1, 1) })
 	t.Run("AliasMethod", func(t *testing.T) {
 		const dir = "internal/modeltest"
-		checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("TestAliasMethod").AnonFuncs[0], 1, 1, 1, 1)
+		checkFixedGraph(t, dir, fixtureSetup(t, loadTestPackage(t, dir).Func("TestAliasMethod"), ""), 1, 1, 1, 1)
 	})
 	t.Run("Escape", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("Escape"), 2, 2, 1, 1) })
 	for _, name := range []string{"Copy", "ArrayCopy", "WrongLock", "Mutable", "Contract", "Ordered", "Recursive", "Other", "Closure", "Budget"} {

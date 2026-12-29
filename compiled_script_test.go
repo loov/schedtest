@@ -63,7 +63,7 @@ func TestFixedScript(t *testing.T) {
 	tests := loadTestPackage(t, "internal/modeltest")
 	for _, name := range []string{"TestScriptPredicates", "TestScriptInitialPredicate", "TestScriptGeneratedPredicate", "TestScriptEntryLabel", "TestAmbiguousNames"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(tests.Func(name).AnonFuncs[0]); err != nil {
+			if _, err := compileFixedSetup(fixtureSetup(t, tests.Func(name), "")); err != nil {
 				t.Fatal(err)
 			}
 		})

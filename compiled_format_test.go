@@ -19,9 +19,10 @@ func TestFixedFormat(t *testing.T) {
 		compareFixedFixture(t, dir, "format", fixedWithModel(t, pkg.Func("FormatPause")), pkg.Func("FormatPause"))
 	})
 	const model = "internal/modeltest"
-	cases := loadTestPackage(t, model).Func("TestGoBehavior").AnonFuncs
-	t.Run("Errno", func(t *testing.T) { checkFixedGraph(t, model, cases[63], 1, 1, 1, 1) })
-	for i, name := range []string{"WrongVerb", "Extra"} {
-		t.Run(name, func(t *testing.T) { checkFixedGraph(t, model, cases[57+i], 1, 1, 1, 1) })
+	modelPkg := fixturePackage(model)
+	for name, row := range map[string]string{"Errno": "fmt formats an errno with its verb", "WrongVerb": "fmt names a named type in a verb error", "Extra": "fmt names a named type without a verb"} {
+		t.Run(name, func(t *testing.T) {
+			checkFixedGraph(t, model, fixtureSetup(t, modelPkg(t).Func("TestGoBehavior"), row), 1, 1, 1, 1)
+		})
 	}
 }

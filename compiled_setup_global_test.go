@@ -3,6 +3,8 @@ package schedtest
 import (
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 func TestFixedSetupGlobal(t *testing.T) {
@@ -10,8 +12,8 @@ func TestFixedSetupGlobal(t *testing.T) {
 	t.Run("OperandOrder", func(t *testing.T) {
 		const dir = "internal/modeltest"
 		pkg := loadTestPackage(t, dir)
-		checkFixedGraph(t, dir, pkg.Func("TestOperandOrderActors").AnonFuncs[1], 7, 10, 4, 5)
-		fn := pkg.Func("TestOperandOrderCondition").AnonFuncs[0]
+		checkFixedGraph(t, dir, fixtureSetup(t, pkg.Func("TestOperandOrderActors"), "global"), 7, 10, 4, 5)
+		fn := fixtureSetup(t, pkg.Func("TestOperandOrderCondition"), "")
 		a, err := analyzeFixture(fn)
 		if err != nil {
 			t.Fatal(err)
@@ -61,32 +63,30 @@ func TestFixedGlobal(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	for _, tc := range []struct {
-		name string
-		i    int
+		name  string
+		setup *ssa.Function
 	}{
-		{"TestZeroGlobal", 0},
-		{"TestGlobalCallbacks", 4},
-		{"TestGlobalBoxedLibraryCall", 0},
-		{"TestGlobalNestedPrint", 3},
-		{"TestGlobalAddressableElements", 2},
-		{"TestGlobalPromotedField", 2},
-		{"TestGlobalDecodedMap", 3},
-		{"TestGlobalAddressOrder", 0},
-		{"TestGlobalAddressOrder", 1},
+		{"TestZeroGlobal", fixtureSetup(t, pkg.Func("TestZeroGlobal"), "")},
+		{"TestGlobalCallbacks", pkg.Func("checkGlobalCallbacks")},
+		{"TestGlobalBoxedLibraryCall", pkg.Func("readBoxedLibraryGlobal")},
+		{"TestGlobalNestedPrint", pkg.Func("readNestedPrintGlobal")},
+		{"TestGlobalAddressableElements", pkg.Func("checkAddressableElements")},
+		{"TestGlobalPromotedField", pkg.Func("checkPromotedField")},
+		{"TestGlobalDecodedMap", pkg.Func("checkDecodedMap")},
+		{"TestGlobalAddressOrder/value first", fixtureSetup(t, pkg.Func("TestGlobalAddressOrder"), "value first")},
+		{"TestGlobalAddressOrder/address first", fixtureSetup(t, pkg.Func("TestGlobalAddressOrder"), "address first")},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, dir, pkg.Func(tc.name).AnonFuncs[tc.i], 1, 1, 1, 1)
-		})
+		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, dir, tc.setup, 1, 1, 1, 1) })
 	}
 	t.Run("TestNativeGlobal", func(t *testing.T) {
-		fn := pkg.Func("TestNativeGlobal").AnonFuncs[0]
+		fn := pkg.Func("countNativeAttempts")
 		compareFixedFixture(t, dir, "globalreplay", fixedWithModel(t, fn), fn)
 	})
 	// A test can change the initial value through a helper or an
 	// importing package's initializer. Neither is reproducible.
 	for _, name := range []string{"TestTestWritesGlobalThroughHelper", "TestImporterInitGlobal"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name).AnonFuncs[0]); err == nil {
+			if _, err := compileFixedSetup(fixtureSetup(t, pkg.Func(name), "")); err == nil {
 				t.Fatal("accepted a global with an outside writer")
 			}
 		})

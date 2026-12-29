@@ -39,14 +39,15 @@ func TestFixedLanePeer(t *testing.T) {
 			checkFixedLanePartitions(t, laneDir, pkg.Func(tc.name), tc.states, tc.steps, tc.reduced, tc.edges)
 		})
 	}
-	modelPkg := loadTestPackage(t, model)
-	for i, name := range []string{"Pointer", "Index"} {
+	modelPkg := fixturePackage(model)
+	for name, row := range map[string]string{"Pointer": "pointer", "Index": "index"} {
 		t.Run(name, func(t *testing.T) {
-			checkFixedLanePartitions(t, model, modelPkg.Func("TestLaneOther").AnonFuncs[i], 8, 12, 6, 8)
+			checkFixedLanePartitions(t, model, fixtureSetup(t, modelPkg(t).Func("TestLaneOther"), row), 8, 12, 6, 8)
 		})
 	}
-	indices := modelPkg.Func("TestLanesIndexUses").AnonFuncs
-	for name, i := range map[string]int{"Difference": 8, "Remainder": 35} {
-		t.Run(name, func(t *testing.T) { checkFixedLanePartitions(t, model, indices[i], 18, 28, 10, 14) })
+	for name, row := range map[string]string{"Difference": "other slot", "Remainder": "other slot by remainder"} {
+		t.Run(name, func(t *testing.T) {
+			checkFixedLanePartitions(t, model, fixtureSetup(t, modelPkg(t).Func("TestLanesIndexUses"), row), 18, 28, 10, 14)
+		})
 	}
 }

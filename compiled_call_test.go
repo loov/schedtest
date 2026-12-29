@@ -37,21 +37,21 @@ func TestFixedModelCalls(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	t.Run("ClosureRelocation", func(t *testing.T) {
-		checkFixedGraph(t, dir, pkg.Func("TestClosureRelocation").AnonFuncs[0], 3, 3, 1, 1)
+		checkFixedGraph(t, dir, fixtureSetup(t, pkg.Func("TestClosureRelocation"), ""), 3, 3, 1, 1)
 	})
 	t.Run("IntegralConstants", func(t *testing.T) {
-		checkFixedGraph(t, dir, pkg.Func("TestIntegralConstants").AnonFuncs[0], 1, 1, 1, 1)
+		checkFixedGraph(t, dir, fixtureSetup(t, pkg.Func("TestIntegralConstants"), ""), 1, 1, 1, 1)
 	})
 	for _, tc := range []struct {
-		name  string
-		setup int
+		name string
+		row  string
 	}{
-		{"TestContractSharedMemory", 0},
-		{"TestLockStateReductions", 9},
-		{"TestSnapshotHistory", 0},
+		{"TestContractSharedMemory", ""},
+		{"TestLockStateReductions", "locked"},
+		{"TestSnapshotHistory", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg.Func(tc.name).AnonFuncs[tc.setup]
+			fn := fixtureSetup(t, pkg.Func(tc.name), tc.row)
 			if _, err := compileFixedSetup(fn); err == nil || !strings.Contains(err.Error(), "unsupported modeled helper") {
 				t.Fatalf("missing modeled call diagnostic: %v", err)
 			}

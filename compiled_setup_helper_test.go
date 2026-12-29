@@ -43,9 +43,9 @@ func TestFixedSetupHelper(t *testing.T) {
 func TestFixedSetupHelperModel(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
-	setups := pkg.Func("TestWriterMutexWindows").AnonFuncs
-	t.Run("Lock", func(t *testing.T) { checkFixedGraph(t, dir, setups[0], 49, 77, 29, 149) })
-	t.Run("TryLock", func(t *testing.T) { checkFixedGraph(t, dir, setups[1], 56, 88, 34, 152) })
+	setups := pkg.Func("TestWriterMutexWindows")
+	t.Run("Lock", func(t *testing.T) { checkFixedGraph(t, dir, fixtureSetup(t, setups, "Lock"), 49, 77, 29, 149) })
+	t.Run("TryLock", func(t *testing.T) { checkFixedGraph(t, dir, fixtureSetup(t, setups, "TryLock"), 56, 88, 34, 152) })
 	for _, name := range []string{"fusedUnlock", "fusedDeferredUnlock", "fusedWriteUnlock"} {
 		t.Run(name, func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func(name), 20, 29, 11, 23) })
 	}

@@ -34,7 +34,7 @@ func TestFixedCaseChannel(t *testing.T) {
 	})
 	t.Run("History", func(t *testing.T) {
 		const model = "internal/modeltest"
-		fn := loadTestPackage(t, model).Func("TestChannelWaitHistory").AnonFuncs[0]
+		fn := fixtureSetup(t, loadTestPackage(t, model).Func("TestChannelWaitHistory"), "")
 		code, err := compileFixedSetup(fn)
 		if err != nil {
 			t.Fatal(err)

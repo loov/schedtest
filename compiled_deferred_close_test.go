@@ -27,7 +27,9 @@ func TestFixedDeferredClose(t *testing.T) {
 	})
 	const model = "internal/modeltest"
 	m := loadTestPackage(t, model)
-	t.Run("TestDeferredClose", func(t *testing.T) { checkFixedGraph(t, model, m.Func("TestDeferredClose").AnonFuncs[0], 9, 12, 4, 6) })
+	t.Run("TestDeferredClose", func(t *testing.T) {
+		checkFixedGraph(t, model, fixtureSetup(t, m.Func("TestDeferredClose"), ""), 9, 12, 4, 6)
+	})
 	t.Run("fusedDeferredClose", func(t *testing.T) { checkFixedGraph(t, model, m.Func("fusedDeferredClose"), 16, 24, 9, 16) })
 }
 

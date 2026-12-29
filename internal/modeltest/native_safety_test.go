@@ -225,14 +225,7 @@ func TestNativeGlobal(t *testing.T) {
 		return
 	}
 	for _, setup := range []func(*schedtest.Scenario){
-		func(s *schedtest.Scenario) {
-			s.Go("count", func(a *schedtest.Actor) {
-				nativeAttempts++
-				if nativeAttempts == 1 {
-					a.Fatal("first")
-				}
-			})
-		},
+		countNativeAttempts,
 		func(s *schedtest.Scenario) {
 			s.Go("write", func(a *schedtest.Actor) {
 				m := nativeKeys
@@ -277,6 +270,15 @@ func TestNativeGlobal(t *testing.T) {
 	if r, err := m.ReplayNative(t, f); err != nil || !r.Reproduced {
 		t.Fatalf("read only: %+v, %v", r, err)
 	}
+}
+
+func countNativeAttempts(s *schedtest.Scenario) {
+	s.Go("count", func(a *schedtest.Actor) {
+		nativeAttempts++
+		if nativeAttempts == 1 {
+			a.Fatal("first")
+		}
+	})
 }
 
 func TestNativeHiddenTail(t *testing.T) {

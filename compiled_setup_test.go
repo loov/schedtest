@@ -50,12 +50,12 @@ func TestFixedSetup(t *testing.T) {
 	}
 	t.Run("ConcurrentExplore", func(t *testing.T) {
 		const dir = "internal/modeltest"
-		checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("TestConcurrentExplore").AnonFuncs[0], 255, 486, 237, 34650)
+		checkFixedGraph(t, dir, fixtureSetup(t, loadTestPackage(t, dir).Func("TestConcurrentExplore"), ""), 255, 486, 237, 34650)
 	})
 }
 
 func TestFixedSetupReplay(t *testing.T) {
 	const dir = "internal/modeltest"
-	fn := loadTestPackage(t, dir).Func("TestLoopFieldChanges").AnonFuncs[0]
+	fn := fixtureSetup(t, loadTestPackage(t, dir).Func("TestLoopFieldChanges"), "")
 	compareFixedFixture(t, dir, "setupreplay", fixedWithModel(t, fn), fn)
 }

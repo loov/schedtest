@@ -49,16 +49,16 @@ func TestFixedAtomicModel(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	t.Run("TestAtomic", func(t *testing.T) {
-		checkFixedGraph(t, dir, pkg.Func("TestAtomic").AnonFuncs[0], 28, 44, 17, 45)
+		checkFixedGraph(t, dir, fixtureSetup(t, pkg.Func("TestAtomic"), ""), 28, 44, 17, 45)
 	})
 	t.Run("OperandOrder", func(t *testing.T) {
-		checkFixedGraph(t, dir, pkg.Func("TestOperandOrderActors").AnonFuncs[3], 12, 18, 7, 10)
+		checkFixedGraph(t, dir, fixtureSetup(t, pkg.Func("TestOperandOrderActors"), "atomic"), 12, 18, 7, 10)
 	})
 	t.Run("FusedSend", func(t *testing.T) {
 		checkFixedGraph(t, dir, pkg.Func("fusedSend"), 17, 25, 9, 18)
 	})
 	t.Run("Projection", func(t *testing.T) {
-		fn := pkg.Func("TestNativeProjection").AnonFuncs[0]
+		fn := fixtureSetup(t, pkg.Func("TestNativeProjection"), "")
 		code := fixedWithModel(t, fn)
 		compareFixedFixture(t, dir, "atomicprojection", code, fn)
 	})

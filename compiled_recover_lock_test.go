@@ -5,7 +5,7 @@ import "testing"
 func TestCompiledRecoverAfterPark(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
-	fn := pkg.Func("TestRecoverAfterPark").AnonFuncs[0]
+	fn := fixtureSetup(t, pkg.Func("TestRecoverAfterPark"), "")
 	t.Run("inline", func(t *testing.T) {
 		checkFixedGraph(t, dir, fn, 11, 16, 6, 7)
 	})

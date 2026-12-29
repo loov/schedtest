@@ -92,7 +92,7 @@ func LocalCapture(s *st.Scenario) {
 func TestCompiledProtectedMemory(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
-	fn := pkg.Func("TestProtectedMemory").AnonFuncs[0]
+	fn := fixtureSetup(t, pkg.Func("TestProtectedMemory"), "")
 	src, err := compileSharedMachine(fn)
 	if err != nil {
 		t.Fatal(err)

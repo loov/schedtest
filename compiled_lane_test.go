@@ -68,9 +68,9 @@ func TestFixedLane(t *testing.T) {
 		}
 		runFixedFixture(t, dir, path, code, fn)
 	}
-	modelPkg := loadTestPackage(t, model)
+	modelPkg := fixturePackage(model)
 	t.Run("KeptAddress", func(t *testing.T) {
-		fn := modelPkg.Func("TestLaneReferences").AnonFuncs[10]
+		fn := fixtureSetup(t, modelPkg(t).Func("TestLaneReferences"), "other actor")
 		checkFixedGraph(t, model, fn, 11, 20, 10, 12)
 		// The model first tries swapping workers and restarts when
 		// the reader saves a pointer. The overlay pins them at entry.
@@ -79,9 +79,10 @@ func TestFixedLane(t *testing.T) {
 		code := append(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=11,20,11,20\nconst dropLiteralSSA=false\n"...)
 		runFixedFixture(t, model, path, code, nil)
 	})
-	indices := modelPkg.Func("TestLanesIndexUses").AnonFuncs
-	for name, i := range map[string]int{"Slot": 7, "Converted": 30, "Sliced": 32, "Checked": 39} {
-		t.Run(name, func(t *testing.T) { check(t, model, indices[i], 18, 28, 10, 14, false) })
+	for name, row := range map[string]string{"Slot": "slot", "Converted": "slot by plain number", "Sliced": "slot by slice", "Checked": "slot after a check"} {
+		t.Run(name, func(t *testing.T) {
+			check(t, model, fixtureSetup(t, modelPkg(t).Func("TestLanesIndexUses"), row), 18, 28, 10, 14, false)
+		})
 	}
 	for _, tc := range []struct {
 		dir, name                     string
@@ -123,14 +124,21 @@ func TestFixedLane(t *testing.T) {
 			p := pkg
 			switch tc.dir {
 			case model:
-				p = modelPkg
+				p = modelPkg(t)
 			case lanes:
 			default:
 				p = loadTestPackage(t, tc.dir)
 			}
 			fn := p.Func(tc.name)
 			if tc.dir == model {
-				fn = fn.AnonFuncs[0]
+				switch tc.name {
+				case "TestInferLanes":
+					fn = p.Func("inferIndependentLanes")
+				case "TestOperandOrderLanes":
+					fn = fixtureSetup(t, fn, "own")
+				default:
+					fn = fixtureSetup(t, fn, "")
+				}
 			}
 			// Compared drops the literal after testing it. The model
 			// retains its contents at the next Step.
@@ -141,28 +149,36 @@ func TestFixedLane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	failure := func(name, dir string, fn *ssa.Function, schedules ...string) {
-		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "replay.go")
-			writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), replay...))
-			code := fmt.Appendf(fixedWithModel(t, fn), "var schedulesSSA=%#v\n", schedules)
-			runFixedFixture(t, dir, path, code, fn)
-		})
+	failure := func(t *testing.T, dir string, fn *ssa.Function, schedules ...string) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "replay.go")
+		writeTestFile(t, path, append([]byte("package "+fn.Pkg.Pkg.Name()+"\n"), replay...))
+		code := fmt.Appendf(fixedWithModel(t, fn), "var schedulesSSA=%#v\n", schedules)
+		runFixedFixture(t, dir, path, code, fn)
 	}
-	failure("PeerWrite", lanes, pkg.Func("PeerWrite"), "0,0,0", "1,1.1,1")
-	failure("TestEntryDependency", model, modelPkg.Func("TestEntryDependency").AnonFuncs[0], "0,0,1,1", "1,1,0,0")
-	failure("TestLaneReadConflict", model, modelPkg.Func("TestLaneReadConflict").AnonFuncs[0], "0,0,3,3,0", "2,2,3,3,2")
+	t.Run("PeerWrite", func(t *testing.T) { failure(t, lanes, pkg.Func("PeerWrite"), "0,0,0", "1,1.1,1") })
+	t.Run("TestEntryDependency", func(t *testing.T) {
+		failure(t, model, fixtureSetup(t, modelPkg(t).Func("TestEntryDependency"), ""), "0,0,1,1", "1,1,0,0")
+	})
+	t.Run("TestLaneReadConflict", func(t *testing.T) {
+		failure(t, model, fixtureSetup(t, modelPkg(t).Func("TestLaneReadConflict"), ""), "0,0,3,3,0", "2,2,3,3,2")
+	})
 	// Receive directly, collect a delivery, then have the sender
 	// choose the second of two waiting workers.
-	failure("HandoffPanic", lanes, pkg.Func("HandoffPanic"), "2,1,1", "0,2,2,0", "0,1,2,2.1,1")
-	failure("Observer", lanes, pkg.Func("Observer"), "0,2", "1,0,2")
-	kept := modelPkg.Func("TestLaneKept").AnonFuncs
-	for i, name := range map[int]string{32: "KeptSum", 37: "KeptSumHelper", 38: "KeptBoth"} {
-		t.Run(name, func(t *testing.T) { check(t, model, kept[i], 155, 370, 90, 195, false) })
+	t.Run("HandoffPanic", func(t *testing.T) { failure(t, lanes, pkg.Func("HandoffPanic"), "2,1,1", "0,2,2,0", "0,1,2,2.1,1") })
+	t.Run("Observer", func(t *testing.T) { failure(t, lanes, pkg.Func("Observer"), "0,2", "1,0,2") })
+	for row, name := range map[string]string{"sum": "KeptSum", "sum in a function": "KeptSumHelper", "both": "KeptBoth"} {
+		t.Run(name, func(t *testing.T) {
+			check(t, model, fixtureSetup(t, modelPkg(t).Func("TestLaneKept"), row), 155, 370, 90, 195, false)
+		})
 	}
-	failure("KeptGlobal", model, kept[7], "0,0.1,1,1,1,2,2,0,2,2")
-	for i, name := range map[int]string{0: "Result", 1: "Pointer", 3: "Merge", 4: "Branch", 5: "Order", 6: "Difference"} {
-		failure("Kept"+name, model, kept[i], "0,0.1,1,1,1,2,2,0,2")
+	t.Run("KeptGlobal", func(t *testing.T) {
+		failure(t, model, fixtureSetup(t, modelPkg(t).Func("TestLaneKept"), "package variable"), "0,0.1,1,1,1,2,2,0,2,2")
+	})
+	for row, name := range map[string]string{"result": "Result", "result by pointer": "Pointer", "merge": "Merge", "branch": "Branch", "order": "Order", "difference": "Difference"} {
+		t.Run("Kept"+name, func(t *testing.T) {
+			failure(t, model, fixtureSetup(t, modelPkg(t).Func("TestLaneKept"), row), "0,0.1,1,1,1,2,2,0,2")
+		})
 	}
 }
 

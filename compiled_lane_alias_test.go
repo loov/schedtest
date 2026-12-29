@@ -29,9 +29,11 @@ func TestFixedLaneAlias(t *testing.T) {
 		t.Run(name, func(t *testing.T) { checkFixedLanePartitions(t, laneDir, pkg.Func(name), 35, 60, 20, 30) })
 	}
 	const model = "internal/modeltest"
-	indices := loadTestPackage(t, model).Func("TestLanesIndexUses").AnonFuncs
-	for name, i := range map[string]int{"SlotByPointer": 31, "SlotByStruct": 34} {
-		t.Run(name, func(t *testing.T) { checkFixedLanePartitions(t, model, indices[i], 18, 28, 10, 14) })
+	modelPkg := fixturePackage(model)
+	for name, row := range map[string]string{"SlotByPointer": "slot by pointer", "SlotByStruct": "slot by struct"} {
+		t.Run(name, func(t *testing.T) {
+			checkFixedLanePartitions(t, model, fixtureSetup(t, modelPkg(t).Func("TestLanesIndexUses"), row), 18, 28, 10, 14)
+		})
 	}
 }
 

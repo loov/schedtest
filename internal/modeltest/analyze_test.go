@@ -93,16 +93,18 @@ func disabledLog(f func() string) {
 // TestUnusedCallback distinguishes an unreachable formatting callback from one
 // that invokes unsupported code.
 func TestUnusedCallback(t *testing.T) {
-	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
-		n := 1
-		s.Go("", func(*schedtest.Actor) { disabledLog(func() string { return strconv.FormatInt(int64(n), 16) }) })
-	}, schedtest.Options{})
+	schedtest.ModelConfig{}.Check(t, unusedLogCallback, schedtest.Options{})
 	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) { lazyLog(true, func() string { return externalCode() }) })
 	})
 	if err == nil || !strings.Contains(err.Error(), "strconv.FormatInt") {
 		t.Fatal(err)
 	}
+}
+
+func unusedLogCallback(s *schedtest.Scenario) {
+	n := 1
+	s.Go("", func(*schedtest.Actor) { disabledLog(func() string { return strconv.FormatInt(int64(n), 16) }) })
 }
 
 // TestGoroutinesRange reports an out-of-range bound once rather than once

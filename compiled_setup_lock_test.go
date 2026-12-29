@@ -57,12 +57,12 @@ func TestFixedSetupLockModel(t *testing.T) {
 		checkFixedGraph(t, dir, fn, 143, 310, 168, 17945)
 	})
 	t.Run("TestWriterMutexWindows", func(t *testing.T) {
-		checkFixedGraph(t, dir, pkg.Func("TestWriterMutexWindows").AnonFuncs[2], 17, 24, 8, 12)
+		checkFixedGraph(t, dir, fixtureSetup(t, pkg.Func("TestWriterMutexWindows"), "Unlock"), 17, 24, 8, 12)
 	})
 	t.Run("TestAnnouncedWriter", func(t *testing.T) {
 		// The setup reader and the extra TryRLock are released by
 		// the same actor, so there is no choice of another holder.
-		checkFixedGraph(t, dir, pkg.Func("TestAnnouncedWriter").AnonFuncs[0], 21, 29, 9, 15)
+		checkFixedGraph(t, dir, fixtureSetup(t, pkg.Func("TestAnnouncedWriter"), ""), 21, 29, 9, 15)
 	})
 }
 

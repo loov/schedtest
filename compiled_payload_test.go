@@ -17,7 +17,7 @@ func TestCompiledRecoverPayload(t *testing.T) {
 		{"TestRecoverRepanic", 11, 16, 6, 7},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, dir, pkg.Func(tc.name).AnonFuncs[0], tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, dir, fixtureSetup(t, pkg.Func(tc.name), ""), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 }

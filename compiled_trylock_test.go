@@ -48,7 +48,7 @@ func TestFixedTryLockReplay(t *testing.T) {
 	pkg := loadTestPackage(t, dir)
 	// In "load then Unlock", TryLock can fail after the holder
 	// reads stopped but before the holder releases the lock.
-	fn := pkg.Func("TestLitmus").AnonFuncs[13]
+	fn := fixtureSetup(t, pkg.Func("TestLitmus"), "load then Unlock")
 	compareFixedFixture(t, dir, "tryreplay", fixedWithModel(t, fn), fn)
 }
 

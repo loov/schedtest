@@ -26,7 +26,7 @@ func TestFixedProgress(t *testing.T) {
 		{"TestEventuallyRejectsNotification", "condition operation in read-only check"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, err := compileFixedSetup(tests.Func(tc.name).AnonFuncs[0])
+			code, err := compileFixedSetup(fixtureSetup(t, tests.Func(tc.name), ""))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -43,14 +43,14 @@ func TestFixedProgress(t *testing.T) {
 		{"TestReplayNativeStutter", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn := tests.Func(tc.name).AnonFuncs[0]
+			fn := fixtureSetup(t, tests.Func(tc.name), "")
 			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst stutterSSA = %t\n", tc.stutter)
 			compareFixedFixture(t, model, "progress", code, fn)
 		})
 	}
 	t.Run("Case", func(t *testing.T) {
-		code, err := compileFixedSetup(tests.Func("TestEventually").AnonFuncs[0])
+		code, err := compileFixedSetup(fixtureSetup(t, tests.Func("TestEventually"), ""))
 		if err != nil {
 			t.Fatal(err)
 		}

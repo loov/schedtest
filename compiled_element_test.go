@@ -17,7 +17,7 @@ func TestFixedElementArg(t *testing.T) {
 	})
 	t.Run("Protected", func(t *testing.T) {
 		const model = "internal/modeltest"
-		fn := loadTestPackage(t, model).Func("TestProtectedMemory").AnonFuncs[0]
+		fn := fixtureSetup(t, loadTestPackage(t, model).Func("TestProtectedMemory"), "")
 		checkFixedGraph(t, model, fn, 8, 12, 5, 6)
 	})
 }

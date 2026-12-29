@@ -118,7 +118,7 @@ func TestFixedConditionModel(t *testing.T) {
 		{"TestSignalInSetup", 2, 2, 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, dir, pkg.Func(tc.name).AnonFuncs[0], tc.states, tc.steps, tc.runs, tc.all)
+			checkFixedGraph(t, dir, fixtureSetup(t, pkg.Func(tc.name), ""), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 }
@@ -138,9 +138,9 @@ func TestFixedConditionReplay(t *testing.T) {
 		{"TestChannelAfterCondHistory", "1,1,1,0,0", []string{"0,0,1,1,0,1,1,0", "0,0,1,1,1,0,0"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code := fixedWithModel(t, pkg.Func(tc.name).AnonFuncs[0])
+			code := fixedWithModel(t, fixtureSetup(t, pkg.Func(tc.name), ""))
 			code = fmt.Appendf(code, "\nconst blockedSSA = %q\nvar awakeSSA = %#v\n", tc.blocked, tc.awake)
-			compareFixedFixture(t, dir, "condreplay", code, pkg.Func(tc.name).AnonFuncs[0])
+			compareFixedFixture(t, dir, "condreplay", code, fixtureSetup(t, pkg.Func(tc.name), ""))
 		})
 	}
 }

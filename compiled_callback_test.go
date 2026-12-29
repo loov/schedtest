@@ -28,7 +28,7 @@ func TestFixedCallback(t *testing.T) {
 	}
 	t.Run("Unused", func(t *testing.T) {
 		const model = "internal/modeltest"
-		fn := loadTestPackage(t, model).Func("TestUnusedCallback").AnonFuncs[0]
+		fn := loadTestPackage(t, model).Func("unusedLogCallback")
 		checkFixedGraph(t, model, fn, 1, 1, 1, 1)
 	})
 }

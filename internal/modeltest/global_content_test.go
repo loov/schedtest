@@ -555,7 +555,7 @@ func (printedJSON) MarshalJSON() ([]byte, error) { printedWrites++; return []byt
 
 func TestGlobalBoxedLibraryCall(t *testing.T) {
 	t.Log(printedBox)
-	if _, err := schedtest.Compile(func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = printedWrites }) }); err != nil {
+	if _, err := schedtest.Compile(readBoxedLibraryGlobal); err != nil {
 		t.Error(err)
 	}
 	encodeBox(jsonValue)
@@ -563,6 +563,10 @@ func TestGlobalBoxedLibraryCall(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "unsupported mutable global") {
 		t.Fatal(err)
 	}
+}
+
+func readBoxedLibraryGlobal(s *schedtest.Scenario) {
+	s.Go("read", func(*schedtest.Actor) { _ = printedWrites })
 }
 
 // Change the imported globals only in the model source so other tests
@@ -610,9 +614,13 @@ func TestGlobalNestedPrint(t *testing.T) {
 			t.Errorf("want a nested writer, got %v", err)
 		}
 	}
-	if _, err := schedtest.Compile(func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = readOnly }) }); err != nil {
+	if _, err := schedtest.Compile(readNestedPrintGlobal); err != nil {
 		t.Error(err)
 	}
+}
+
+func readNestedPrintGlobal(s *schedtest.Scenario) {
+	s.Go("read", func(*schedtest.Actor) { _ = readOnly })
 }
 
 type sliceElement[T any] struct{ Value T }
@@ -646,13 +654,15 @@ func TestGlobalAddressableElements(t *testing.T) {
 			t.Errorf("want rejection of %s, got %v", name, err)
 		}
 	}
-	schedtest.Check(t, func(s *schedtest.Scenario) {
-		s.Go("", func(*schedtest.Actor) {
-			if valueElementWrites != 0 {
-				panic("unexpected MarshalJSON")
-			}
-		})
-	}, schedtest.Options{})
+	schedtest.Check(t, checkAddressableElements, schedtest.Options{})
+}
+
+func checkAddressableElements(s *schedtest.Scenario) {
+	s.Go("", func(*schedtest.Actor) {
+		if valueElementWrites != 0 {
+			panic("unexpected MarshalJSON")
+		}
+	})
 }
 
 type embeddedField[T any] struct{ Value T }
@@ -685,13 +695,15 @@ func TestGlobalPromotedField(t *testing.T) {
 			t.Errorf("want rejection of promoted writer, got %v", err)
 		}
 	}
-	schedtest.Check(t, func(s *schedtest.Scenario) {
-		s.Go("read", func(*schedtest.Actor) {
-			if privateWrites != 0 {
-				panic("private field marshaled")
-			}
-		})
-	}, schedtest.Options{})
+	schedtest.Check(t, checkPromotedField, schedtest.Options{})
+}
+
+func checkPromotedField(s *schedtest.Scenario) {
+	s.Go("read", func(*schedtest.Actor) {
+		if privateWrites != 0 {
+			panic("private field marshaled")
+		}
+	})
 }
 
 type wrapCallback struct{}
@@ -750,13 +762,15 @@ func TestGlobalDecodedMap(t *testing.T) {
 			t.Errorf("want rejection of %s, got %v", name, err)
 		}
 	}
-	schedtest.Check(t, func(s *schedtest.Scenario) {
-		s.Go("read", func(*schedtest.Actor) {
-			if decodeOffset != 5 {
-				panic("wrong decode offset")
-			}
-		})
-	}, schedtest.Options{})
+	schedtest.Check(t, checkDecodedMap, schedtest.Options{})
+}
+
+func checkDecodedMap(s *schedtest.Scenario) {
+	s.Go("read", func(*schedtest.Actor) {
+		if decodeOffset != 5 {
+			panic("wrong decode offset")
+		}
+	})
 }
 
 type promotedPrinter int

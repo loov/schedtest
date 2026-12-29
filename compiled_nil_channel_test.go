@@ -22,9 +22,9 @@ func TestFixedNilChannel(t *testing.T) {
 	const model = "internal/modeltest"
 	m := loadTestPackage(t, model)
 	t.Run("TestChannels", func(t *testing.T) {
-		checkFixedGraph(t, model, m.Func("TestChannels").AnonFuncs[0], 14, 20, 7, 12)
+		checkFixedGraph(t, model, fixtureSetup(t, m.Func("TestChannels"), ""), 14, 20, 7, 12)
 	})
 	t.Run("TestBufferedHandoff", func(t *testing.T) {
-		checkFixedGraph(t, model, m.Func("TestBufferedHandoff").AnonFuncs[1], 19, 30, 12, 25)
+		checkFixedGraph(t, model, fixtureSetup(t, m.Func("TestBufferedHandoff"), "full"), 19, 30, 12, 25)
 	})
 }

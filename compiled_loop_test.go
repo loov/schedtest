@@ -55,13 +55,14 @@ func TestFixedInline(t *testing.T) {
 		{"TestDependencies", 11, 17, 7, 11},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, dir, pkg.Func(tc.name).AnonFuncs[0], tc.states, tc.steps, tc.runs, tc.all)
+			row := map[string]string{"TestDependencies": "channel", "TestBufferedHandoff": "empty"}[tc.name]
+			checkFixedGraph(t, dir, fixtureSetup(t, pkg.Func(tc.name), row), tc.states, tc.steps, tc.runs, tc.all)
 		})
 	}
 	t.Run("TestInlineCheck", func(t *testing.T) {
 		const dir = "examples/race"
-		body := loadTestPackage(t, dir).Func("TestInlineCheck").AnonFuncs[0]
-		checkFixedGraph(t, dir, body.AnonFuncs[0], 6, 8, 3, 4)
+		body := loadTestPackage(t, dir).Func("TestInlineCheck")
+		checkFixedGraph(t, dir, fixtureSetup(t, body, ""), 6, 8, 3, 4)
 	})
 }
 

@@ -30,9 +30,9 @@ func TestFixedSetupCaptureModel(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
 	t.Run("FusedClose", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("fusedClose"), 16, 24, 9, 16) })
-	for name, i := range map[string]int{"Load": 0, "CAS": 3} {
+	for name, row := range map[string]string{"Load": "load then close", "CAS": "failed CAS then close"} {
 		t.Run(name, func(t *testing.T) {
-			fn := pkg.Func("TestLitmus").AnonFuncs[i]
+			fn := fixtureSetup(t, pkg.Func("TestLitmus"), row)
 			compareFixedFixture(t, dir, "litmusreplay", fixedWithModel(t, fn), fn)
 		})
 	}

@@ -26,11 +26,11 @@ func TestFixedInitialChannel(t *testing.T) {
 	const model = "internal/modeltest"
 	m := loadTestPackage(t, model)
 	t.Run("TestSelectCannotPark", func(t *testing.T) {
-		checkFixedGraph(t, model, m.Func("TestSelectCannotPark").AnonFuncs[0], 8, 12, 5, 6)
+		checkFixedGraph(t, model, fixtureSetup(t, m.Func("TestSelectCannotPark"), ""), 8, 12, 5, 6)
 	})
 	for _, name := range []string{"TestSelectVariants", "TestNativeImplicitChoice"} {
 		t.Run(name, func(t *testing.T) {
-			fn := m.Func(name).AnonFuncs[0]
+			fn := fixtureSetup(t, m.Func(name), "")
 			code := fixedWithModel(t, fn)
 			code = fmt.Appendf(code, "\nconst firstFailsSSA=%t\n", name == "TestNativeImplicitChoice")
 			compareFixedFixture(t, model, "initialpanic", code, fn)

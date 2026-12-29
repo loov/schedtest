@@ -18,9 +18,10 @@ func TestFixedUnusedReceiver(t *testing.T) {
 		})
 	}
 	const model = "internal/modeltest"
-	printed := loadTestPackage(t, model).Func("TestGlobalPrinted")
-	for _, fn := range printed.AnonFuncs[:6] {
-		t.Run(fn.Name(), func(t *testing.T) {
+	modelPkg := fixturePackage(model)
+	for _, row := range []string{"printedCount", "loggedCount", "helpedCount", "readCount", "comparedCount", "assertedCount"} {
+		t.Run("TestGlobalPrinted/"+row, func(t *testing.T) {
+			fn := fixtureSetup(t, modelPkg(t).Func("TestGlobalPrinted"), row)
 			compareFixedFixture(t, model, "receiverpush", fixedWithModel(t, fn), fn)
 		})
 	}

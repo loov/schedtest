@@ -195,11 +195,13 @@ func TestGlobalCallbacks(t *testing.T) {
 			t.Errorf("want rejection of %s, got %v", name, err)
 		}
 	}
-	schedtest.Check(t, func(s *schedtest.Scenario) {
-		s.Go("", func(*schedtest.Actor) {
-			if keptViaRelay != 0 {
-				panic("unexpected callback")
-			}
-		})
-	}, schedtest.Options{})
+	schedtest.Check(t, checkGlobalCallbacks, schedtest.Options{})
+}
+
+func checkGlobalCallbacks(s *schedtest.Scenario) {
+	s.Go("", func(*schedtest.Actor) {
+		if keptViaRelay != 0 {
+			panic("unexpected callback")
+		}
+	})
 }

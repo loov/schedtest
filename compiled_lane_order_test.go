@@ -50,7 +50,7 @@ func TestFixedLaneOrdered(t *testing.T) {
 	})
 
 	const model = "internal/modeltest"
-	kept := loadTestPackage(t, model).Func("TestLaneKept").AnonFuncs
+	modelPkg := fixturePackage(model)
 	replay, err := os.ReadFile("internal/ssac/testdata/fixed/lanereplay.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -61,15 +61,11 @@ func TestFixedLaneOrdered(t *testing.T) {
 	// with zero. The first writes after the scan but before the
 	// reader checks the result. Moving the write before the scan
 	// must prevent the panic.
-	for i, name := range map[int]string{
-		15: "Half", 16: "SkippedSlot", 21: "DigitsGlobal", 22: "PositionFlag",
-		24: "CountAtPosition", 26: "Bits", 27: "Digits", 28: "Even",
-		30: "Position", 31: "CountUntil",
-	} {
+	for row, name := range map[string]string{"half": "Half", "skipped slot": "SkippedSlot", "digits in memory": "DigitsGlobal", "flag of a position": "PositionFlag", "count at a position": "CountAtPosition", "bits": "Bits", "digits": "Digits", "even": "Even", "position": "Position", "count until": "CountUntil"} {
 		t.Run(name, func(t *testing.T) {
-			code := append(fixedWithModel(t, kept[i]), "var schedulesSSA=[]string{\"0,0.1,1,1,1,2,2,0,2\"}\n"...)
+			code := append(fixedWithModel(t, fixtureSetup(t, modelPkg(t).Func("TestLaneKept"), row)), "var schedulesSSA=[]string{\"0,0.1,1,1,1,2,2,0,2\"}\n"...)
 			code = append(code, "func init(){passingSSA = []string{\"0,0.1,1,1,1,0,2,2,2\"}}\n"...)
-			runFixedFixture(t, model, target, code, kept[i])
+			runFixedFixture(t, model, target, code, fixtureSetup(t, modelPkg(t).Func("TestLaneKept"), row))
 		})
 	}
 }

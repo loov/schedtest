@@ -10,7 +10,7 @@ import (
 
 func TestFixedLaneRange(t *testing.T) {
 	const model = "internal/modeltest"
-	kept := loadTestPackage(t, model).Func("TestLaneKept").AnonFuncs
+	modelPkg := fixturePackage(model)
 	body, err := os.ReadFile("internal/ssac/testdata/fixed/lanes.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -18,17 +18,19 @@ func TestFixedLaneRange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lanes.go")
 	writeTestFile(t, path, append([]byte("package modeltest\n"), body...))
 	for _, tc := range []struct {
-		name                             string
-		i, states, steps, reduced, edges int
+		name                          string
+		row                           string
+		states, steps, reduced, edges int
 	}{
-		{"Count", 33, 155, 370, 90, 195},
-		{"Any", 34, 154, 369, 89, 194},
-		{"Largest", 35, 154, 369, 89, 194},
-		{"LargestGlobal", 36, 165, 379, 95, 199},
+		{"Count", "count", 155, 370, 90, 195},
+		{"Any", "any", 154, 369, 89, 194},
+		{"Largest", "largest", 154, 369, 89, 194},
+		{"LargestGlobal", "largest in memory", 165, 379, 95, 199},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code := fmt.Appendf(fixedWithModel(t, kept[tc.i]), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", tc.states, tc.steps, tc.reduced, tc.edges)
-			runFixedFixture(t, model, path, code, kept[tc.i])
+			fn := fixtureSetup(t, modelPkg(t).Func("TestLaneKept"), tc.row)
+			code := fmt.Appendf(fixedWithModel(t, fn), "const statesSSA,stepsSSA,reducedSSA,edgesSSA=%d,%d,%d,%d\nconst dropLiteralSSA=false\n", tc.states, tc.steps, tc.reduced, tc.edges)
+			runFixedFixture(t, model, path, code, fn)
 		})
 	}
 

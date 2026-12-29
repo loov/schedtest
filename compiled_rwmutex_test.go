@@ -33,10 +33,10 @@ func TestFixedRWMutexModel(t *testing.T) {
 	t.Run("fusedWriter", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("fusedWriter"), 17, 25, 9, 16) })
 	t.Run("queuedWriters", func(t *testing.T) { checkFixedGraph(t, dir, pkg.Func("queuedWriters"), 60, 109, 51, 224) })
 	t.Run("TestUncontendedWriteLock", func(t *testing.T) {
-		checkFixedGraph(t, dir, pkg.Func("TestUncontendedWriteLock").AnonFuncs[0], 2, 2, 1, 1)
+		checkFixedGraph(t, dir, fixtureSetup(t, pkg.Func("TestUncontendedWriteLock"), ""), 2, 2, 1, 1)
 	})
 	t.Run("TestDependencies", func(t *testing.T) {
-		checkFixedGraph(t, dir, pkg.Func("TestDependencies").AnonFuncs[3], 8, 12, 5, 6)
+		checkFixedGraph(t, dir, fixtureSetup(t, pkg.Func("TestDependencies"), "writer"), 8, 12, 5, 6)
 	})
 }
 

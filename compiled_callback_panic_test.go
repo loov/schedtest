@@ -21,7 +21,7 @@ func TestCompiledCallbackPanic(t *testing.T) {
 func TestCompiledRecoverCallback(t *testing.T) {
 	const dir = "internal/modeltest"
 	pkg := loadTestPackage(t, dir)
-	fn := pkg.Func("TestRecover").AnonFuncs[0]
+	fn := fixtureSetup(t, pkg.Func("TestRecover"), "")
 	t.Run("inline", func(t *testing.T) {
 		checkFixedGraph(t, dir, fn, 4, 4, 1, 1)
 	})
