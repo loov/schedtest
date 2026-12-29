@@ -284,7 +284,6 @@ type machineChecks struct {
 	replay *fixtureargs.Replay
 	fault  *faultCheck
 
-	caseInput       bool // graphMachineSSA supplies an input to machineSSA
 	skipLaneCompare bool // the reference uses a different lane partition
 }
 
@@ -312,11 +311,7 @@ func (checks machineChecks) bind(t *testing.T, pkg string) machineBinding {
 	if checks.lanes != nil {
 		fmt.Fprintln(&src, `import st "github.com/loov/schedtest"`)
 	}
-	factory := "machineSSA"
-	if checks.caseInput {
-		factory = "graphMachineSSA"
-	}
-	fmt.Fprintf(&src, "var checksSSA = fixturetestSSA.Machine[worldSSA]{Fixed:%s, Model:modelSSA}\n", factory)
+	fmt.Fprintln(&src, "var checksSSA = fixturetestSSA.Machine[worldSSA]{Fixed:machineSSA, Model:modelSSA}")
 
 	var out machineBinding
 	register := func(name string, withModel bool, expr string, args ...any) {

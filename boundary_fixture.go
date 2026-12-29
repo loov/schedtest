@@ -5,7 +5,16 @@ package schedtest
 // ManagedFixture bypasses the selected factory so compiler tests can
 // compare its states against independent managed frames.
 func ManagedFixture(cfg ModelConfig, setup func(*Scenario)) (Machine[ModelState], error) {
-	b, err := cfg.bindScenario(setup, nil)
+	return managedFixture(cfg, setup, nil)
+}
+
+// ManagedCaseFixture uses the same input snapshot as CompileCaseWithConfig.
+func ManagedCaseFixture[C any](cfg ModelConfig, input C, setup func(*Scenario, C)) (Machine[ModelState], error) {
+	return managedFixture(cfg, setup, bindCase(input, setup))
+}
+
+func managedFixture(cfg ModelConfig, setup any, input *compiledCase) (Machine[ModelState], error) {
+	b, err := cfg.bindScenario(setup, input)
 	if err != nil {
 		return Machine[ModelState]{}, err
 	}

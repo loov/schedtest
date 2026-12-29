@@ -7,9 +7,9 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-func checkCompiled(t *testing.T) {
+func TestQueueHistory(t *testing.T) {
 	for capacity := range 3 {
-		m, err := machineSSA(capacity)
+		m, err := fixed_QueueHistory_machineSSA(capacity)
 		if err != nil || m.History == nil {
 			t.Fatal(capacity, err)
 		}
@@ -23,18 +23,18 @@ func checkCompiled(t *testing.T) {
 
 // Inspect every prefix, including offers that remain parked and
 // handoffs that the other actor has not consumed yet.
-func checkCompare(t *testing.T) {
+func TestQueueHistoryPrefixes(t *testing.T) {
 	for capacity := range 3 {
-		f, err := machineSSA(capacity)
+		f, err := fixed_QueueHistory_machineSSA(capacity)
 		if err != nil {
 			t.Fatal(err)
 		}
-		m, err := st.CompileCase(capacity, QueueHistory)
+		m, err := st.ManagedCaseFixture(st.ModelConfig{}, capacity, QueueHistory)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var walk func(worldSSA, []st.Event)
-		walk = func(s worldSSA, path []st.Event) {
+		var walk func(fixed_QueueHistory_worldSSA, []st.Event)
+		walk = func(s fixed_QueueHistory_worldSSA, path []st.Event) {
 			a, b := slices.Clone(path), slices.Clone(path)
 			got, want := f.History(a), m.History(b)
 			compare := func() {

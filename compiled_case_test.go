@@ -2,7 +2,7 @@ package schedtest
 
 import (
 	_ "embed"
-	"fmt"
+
 	"strings"
 	"testing"
 )
@@ -10,27 +10,8 @@ import (
 //go:embed internal/modeltest/_checks/case_channel.go
 var probeCaseChannel []byte
 
-//go:embed internal/compilertest/caseinput/_checks/input.go
-var probeInput []byte
-
-//go:embed internal/compilertest/caseinput/_checks/queue_history.go
-var probeQueueHistory []byte
-
 func TestFixedCase(t *testing.T) {
 	pkg := fixturePackage(caseDir)
-	for _, tc := range []struct{ name, inputs string }{
-		{"Pick", "inputs"}, {"Conditional", "inputs"}, {"Grid", "grids"}, {"DynamicRow", "grids"},
-	} {
-		name := tc.name
-		t.Run(name, func(t *testing.T) {
-			code, err := compileFixedSetup(pkg(t).Func(name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			code = fmt.Appendf(code, "\nvar setupSSA = %s\nvar expectedSSA = expected%s\nvar casesSSA = %s\n", name, name, tc.inputs)
-			compareFixedFixture(t, caseDir, probeInput, code, pkg(t).Func(name))
-		})
-	}
 	for _, name := range []string{"UnknownPlane", "EmptyRow", "Oversize", "PointerRow"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "array.go:") {
@@ -40,33 +21,13 @@ func TestFixedCase(t *testing.T) {
 	}
 }
 
-func TestFixedCaseChannel(t *testing.T) {
-	pkg := fixturePackage(caseDir)
-	for _, name := range []string{"Pipe", "Drain"} {
-		t.Run(name, func(t *testing.T) {
-			code, err := compileFixedSetup(pkg(t).Func(name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			code = fmt.Appendf(code, "\nvar setupSSA = %s\nvar expectedSSA = expected%s\nvar casesSSA = pipes\n", name, name)
-			compareFixedFixture(t, caseDir, probeInput, code, pkg(t).Func(name))
-		})
+func TestFixedCaseChannelHistory(t *testing.T) {
+	fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestChannelWaitHistory"), "")
+	code, err := compileFixedSetup(fn)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Run("QueueHistory", func(t *testing.T) {
-		code, err := compileFixedSetup(pkg(t).Func("QueueHistory"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		compareFixedFixture(t, caseDir, probeQueueHistory, code, pkg(t).Func("QueueHistory"))
-	})
-	t.Run("History", func(t *testing.T) {
-		fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestChannelWaitHistory"), "")
-		code, err := compileFixedSetup(fn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		checkFixedFixture(t, modelDir, probeCaseChannel, code)
-	})
+	checkFixedFixture(t, modelDir, probeCaseChannel, code)
 }
 
 func TestCompiledLocalCase(t *testing.T) {

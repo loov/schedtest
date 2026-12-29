@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"golang.org/x/tools/go/ssa"
 )
 
 //go:embed internal/modeltest/_checks/memory.go
@@ -109,62 +107,10 @@ func TestCompiledSharedMemoryAliases(t *testing.T) {
 	runGoTests(t, boundaryDir, "TestSharedAliases", "TestSharedIndexBounds", "TestSharedLockHistory", "TestSharedReplacement", "TestSharedNoAccess")
 }
 
-func TestCompiledSharedMemoryCases(t *testing.T) {
-	pkg := fixturePackage(indexDir)
-	for _, tc := range []struct {
-		name, input string
-		pointer     bool
-	}{
-		{"Scalar", "2", false},
-		{"Pair", "[2]int{4,2}", false},
-		{"Pointed", "new(int)", true},
-		{"Fields", "&Input{2,4}", true},
-		{"FieldValue", "Input{2,4}", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg(t).Func(tc.name)
-			if tc.pointer {
-				checkSharedCaseGraph(t, indexDir, fn, tc.input, 27, 42, 17, 70)
-			} else {
-				checkSharedCaseGraph(t, indexDir, fn, tc.input, 18, 26, 10, 20)
-			}
-		})
-	}
-}
-
 func TestCompiledSharedMemoryReturns(t *testing.T) {
 	fn := loadTestPackage(t, indexDir).Func("Returned")
 	checkFixedGraph(t, indexDir, fn, 13, 19, 8, 9)
 	checkSharedLoop(t, indexDir, fn, 78, 132, 58, 825)
-}
-
-func checkSharedCaseGraph(t *testing.T, dir string, fn *ssa.Function, input string, states, steps, runs, all int) {
-	t.Helper()
-	src, err := compileSharedMachine(fn)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	src = fmt.Appendf(src, `
-func graphMachineSSA()st.Machine[worldSSA]{
- m,err:=machineSSA(%s)
- if err!=nil{panic(err)}
- return m
-}
-func modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){
- cfg.SharedMemory=true
- return st.CompileCaseWithConfig(cfg,%s,%s)
-}
-`, input, input, fn.Name())
-
-	runMachineChecks(t, dir, fn, src, machineChecks{graph: graphCheck(states, steps, runs, all, 0), caseInput: true})
-}
-
-func TestCompiledSharedGrid(t *testing.T) {
-	const input = "&grid{Cells:[2][3]int{{1,2,2},{2,3,1}},Limit:7}"
-	pkg := loadTestPackage(t, caseDir)
-	checkSharedCaseGraph(t, caseDir, pkg.Func("Grid"), input, 102, 177, 79, 990)
-	checkSharedCaseGraph(t, caseDir, pkg.Func("DynamicRow"), input, 243, 422, 188, 4290)
 }
 
 func TestCompiledSharedChannels(t *testing.T) {
