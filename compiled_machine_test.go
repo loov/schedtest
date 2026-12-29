@@ -275,23 +275,20 @@ func addManagedReference(t *testing.T, dir string, files map[string]string, root
 		pkg = loadTestPackage(t, dir)
 		roots = setupRoots(pkg)
 	}
-	shapes := frameShapes{}
-	index := setupIndex{}
+	link := testLinker{blocks: make(frameShapes)}
+	c := link.compiler(pkg)
 	for _, fn := range roots {
-		addr := setupPosition(pkg.Pkg.Path(), fn)
 		for _, shared := range []bool{false, true} {
-			layout, err := (setupRequest{host: fn, shared: shared}).layout(shapes)
-			if err != nil {
-				continue
+			if err := c.add(pkg.Pkg.Path(), setupRequest{host: fn, shared: shared}); err != nil {
+				t.Fatal(err)
 			}
-			index.add(addr, selection{literal: fn.Parent() != nil, shared: shared}, layout.managedExpr())
 		}
 	}
 	dest, err := filepath.Abs(filepath.Join(dir, "reference_ssa_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	code := referenceSource(pkg.Pkg.Name(), shapes, index)
+	code := referenceSource(pkg.Pkg.Name(), c.blocks, c.index)
 	path := filepath.Join(t.TempDir(), "reference.go")
 	writeTestFile(t, path, code)
 	files[dest] = path
