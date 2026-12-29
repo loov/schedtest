@@ -307,7 +307,7 @@ func baselineOverlay(t *testing.T, dir string) map[string]string {
 		t.Fatal(err)
 	}
 	generated := filepath.Join(t.TempDir(), "generated_test.go")
-	runTestCommand(t, ".", "sh", "docs/compiled-overlay/reference.sh", "--plan", filepath.Base(dir), generated)
+	runTestCommand(t, ".", "sh", "internal/ssac/testdata/reference.sh", "--plan", filepath.Base(dir), generated)
 	data, err := os.ReadFile(generated)
 	if err != nil {
 		t.Fatal(err)
