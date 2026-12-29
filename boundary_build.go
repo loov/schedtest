@@ -48,6 +48,14 @@ func (a *analysis) sameFixedError(left, right *ssa.Global) (bool, bool) {
 // Use the model's own index, including directives on nested fields.
 func emitFixedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src ssac.Source, err error) {
 	defer recoverFixed(fn, &err)
+	cfg, err := fixedConfig(fn, a, frame)
+	if err != nil {
+		return nil, err
+	}
+	return ssac.Fixed(fn, cfg)
+}
+
+func fixedConfig(fn *ssa.Function, a *analysis, frame *ssa.Function) (ssac.FixedConfig, error) {
 	// Match initialize, including a directive that acquires a lock.
 	p := &program{analysis: *a}
 	holders := a.holders || p.directivesLock()
@@ -55,7 +63,7 @@ func emitFixedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src 
 	// FreshGlobals records zeroed cells and relies on executing the
 	// package initializer before setup. The overlay cannot omit it.
 	if a.pkgInit != nil {
-		return nil, fmt.Errorf("%s: cannot run package initialization in fixed setup", fn.Prog.Fset.Position(fn.Pos()))
+		return ssac.FixedConfig{}, fmt.Errorf("%s: cannot run package initialization in fixed setup", fn.Prog.Fset.Position(fn.Pos()))
 	}
 	// Use only values that analysis can recreate in the model. A
 	// mutable cell without an initializer starts at its zero value.
@@ -111,7 +119,7 @@ func emitFixedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src 
 	if len(a.errorValues) != 0 {
 		cfg.SameError = a.sameFixedError
 	}
-	return ssac.Fixed(fn, cfg)
+	return cfg, nil
 }
 
 // The fixed emitter can omit an early copy only when it proves the

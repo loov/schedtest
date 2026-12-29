@@ -1,3 +1,5 @@
+//go:build schedtest_ssa
+
 package structcase
 
 import (
@@ -68,26 +70,28 @@ func checkSearch[S comparable](t *testing.T, m st.Machine[S]) {
 	}
 }
 
-func TestCompiled(t *testing.T) {
-	m := machineSSA()
-	checkResults(t, m)
-	checkSearch(t, m)
-	if got, err := m.Explore(st.Options{Compact: true, Audit: true}); err != nil || !got.Complete {
-		t.Fatal(got, err)
-	}
-}
-
-func TestCompare(t *testing.T) {
-	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
-		m, err := modelSSA(cfg)
-		if err != nil {
-			t.Fatal(err)
+func checkRecoverBool[S comparable](t *testing.T, fixed func() st.Machine[S], model func(st.ModelConfig) (st.Machine[st.ModelState], error)) {
+	t.Helper()
+	t.Run("compiled", func(t *testing.T) {
+		m := fixed()
+		checkResults(t, m)
+		checkSearch(t, m)
+		if got, err := m.Explore(st.Options{Compact: true, Audit: true}); err != nil || !got.Complete {
+			t.Fatal(got, err)
 		}
-		if cfg.SharedMemory {
-			// Shared memory adds read and write steps to both calls.
-			checkSearch(t, m)
-		} else {
-			checkResults(t, m)
+	})
+	t.Run("compare", func(t *testing.T) {
+		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
+			m, err := model(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.SharedMemory {
+				// Shared memory adds read and write steps to both calls.
+				checkSearch(t, m)
+			} else {
+				checkResults(t, m)
+			}
 		}
-	}
+	})
 }

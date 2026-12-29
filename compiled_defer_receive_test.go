@@ -4,17 +4,13 @@ import "testing"
 
 func TestCompiledDeferredReceive(t *testing.T) {
 	const dir = "internal/ssac/testdata/structcase"
-	pkg := loadTestPackage(t, dir)
-	for _, name := range []string{"DeferredReceive", "DeferredReceivePanic"} {
-		t.Run(name, func(t *testing.T) {
-			fn := pkg.Func(name)
-			for _, code := range [][]byte{fixedWithModel(t, fn), frameCode(t, fn, pkg.Func("receiveResult"))} {
-				if name == "DeferredReceive" {
-					checkCompiledGraph(t, dir, fn, code, 15, 23, 9, 18, 0)
-				} else {
-					compareFixedFixture(t, dir, "deferreceive", code, fn)
-				}
-			}
-		})
-	}
+	pkg := fixturePackage(dir)
+	t.Run("DeferredReceive", func(t *testing.T) {
+		p := pkg(t)
+		fn := p.Func("DeferredReceive")
+		for _, code := range [][]byte{fixedWithModel(t, fn), frameCode(t, fn, p.Func("receiveResult"))} {
+			checkCompiledGraph(t, dir, fn, code, 15, 23, 9, 18, 0)
+		}
+	})
+	t.Run("DeferredReceivePanic", func(t *testing.T) { runStructCase(t, pkg, "DeferredReceivePanic", "receiveResult", "") })
 }

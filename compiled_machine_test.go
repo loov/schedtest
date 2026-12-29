@@ -40,7 +40,11 @@ func writeTestFile(t *testing.T, name string, b []byte) {
 
 func buildMachineTest(t *testing.T, dir string, src []byte, extra map[string]string) string {
 	t.Helper()
-	tmp := t.TempDir()
+	return buildMachineIn(t, t.TempDir(), dir, src, extra)
+}
+
+func buildMachineIn(t *testing.T, tmp, dir string, src []byte, extra map[string]string) string {
+	t.Helper()
 	dest, err := filepath.Abs(filepath.Join(dir, "study_ssa_test.go"))
 	if err != nil {
 		t.Fatal(err)
@@ -195,7 +199,7 @@ func runFixedFixture(t *testing.T, dir, path string, code []byte, ref *ssa.Funct
 	if ref != nil {
 		checks += `"compare":TestCompare,`
 	}
-	bin := buildFixture(t, dir, code, over, checks)
+	bin := buildFixture(t, t.TempDir(), dir, code, over, checks)
 	requireFixture(t, dir, bin, path, "compiled")
 	if ref != nil {
 		requireFixture(t, dir, bin, path, "compare")

@@ -1,3 +1,5 @@
+//go:build schedtest_ssa
+
 package structcase
 
 import (
@@ -53,38 +55,40 @@ func divideOutcomes[S comparable](t *testing.T, m st.Machine[S]) []divideOutcome
 	return outcomes
 }
 
-func TestCompiled(t *testing.T) {
-	counts := map[error]int{}
-	for _, out := range divideOutcomes(t, machineSSA()) {
-		counts[out.fault]++
-	}
-	// The runtime panic type is identical, but the two operations
-	// have distinct source positions.
-	if counts[nil] != 18 || len(counts) != 3 {
-		t.Fatal(counts)
-	}
-	for fault, n := range counts {
-		if fault != nil && n != 9 {
+func checkDeferredDivide[S comparable](t *testing.T, fixed func() st.Machine[S], model func(st.ModelConfig) (st.Machine[st.ModelState], error)) {
+	t.Helper()
+	t.Run("compiled", func(t *testing.T) {
+		counts := map[error]int{}
+		for _, out := range divideOutcomes(t, fixed()) {
+			counts[out.fault]++
+		}
+		// The runtime panic type is identical, but the two operations
+		// have distinct source positions.
+		if counts[nil] != 18 || len(counts) != 3 {
 			t.Fatal(counts)
 		}
-	}
-}
-
-func TestCompare(t *testing.T) {
-	got := divideOutcomes(t, machineSSA())
-	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-		m, err := modelSSA(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := divideOutcomes(t, m)
-		if len(got) != len(want) {
-			t.Fatal("paths", len(got), len(want))
-		}
-		for i, out := range got {
-			if !slices.Equal(out.path, want[i].path) || out.fault != want[i].fault {
-				t.Fatalf("got %#v, want %#v", out, want[i])
+		for fault, n := range counts {
+			if fault != nil && n != 9 {
+				t.Fatal(counts)
 			}
 		}
-	}
+	})
+	t.Run("compare", func(t *testing.T) {
+		got := divideOutcomes(t, fixed())
+		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
+			m, err := model(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := divideOutcomes(t, m)
+			if len(got) != len(want) {
+				t.Fatal("paths", len(got), len(want))
+			}
+			for i, out := range got {
+				if !slices.Equal(out.path, want[i].path) || out.fault != want[i].fault {
+					t.Fatalf("got %#v, want %#v", out, want[i])
+				}
+			}
+		}
+	})
 }

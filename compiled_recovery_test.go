@@ -7,14 +7,7 @@ func TestCompiledActorRecovery(t *testing.T) {
 	t.Run("SharedMemory", func(t *testing.T) {
 		runGoTests(t, dir, "TestFaultSharedMemory")
 	})
-	pkg := loadTestPackage(t, dir)
-	fn := pkg.Func("RecoveredResult")
-	t.Run("inline", func(t *testing.T) {
-		compareFixedFixture(t, dir, "actorrecover", fixedWithModel(t, fn), fn)
-	})
-	t.Run("frame", func(t *testing.T) {
-		compareFixedFixture(t, dir, "actorrecover", frameCode(t, fn, pkg.Func("recoverResult")), fn)
-	})
+	runStructCase(t, fixturePackage(dir), "RecoveredResult", "recoverResult", recoveredFields)
 }
 
 func TestCompiledRecoveryLoop(t *testing.T) {

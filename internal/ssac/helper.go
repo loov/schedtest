@@ -913,6 +913,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 	}
 	p.expandLaneRange(g, args, emit)
 	scan = p.orderedScan(g, args)
+	framed := false
 	if fn == p.e.frame {
 		// countdown proves a decreasing argument at every direct
 		// recursive edge before the call receives a remaining depth.
@@ -922,6 +923,7 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 			fail(p.fn, call, "explicit frame needs a direct actor call with results")
 		}
 		results = p.frameCall(call, g, remaining, args, cells, emit, returns)
+		framed = true
 		for _, slot := range results {
 			if !registerScalar(slot.Type()) && !elementPointer(slot.Type()) {
 				fail(p.fn, call, "explicit frame needs scalar or element address result slots")
@@ -962,6 +964,9 @@ func (p *expansion) inlineTo(call *ssa.Call, fn *ssa.Function, result *ssa.Call)
 		}
 	} else {
 		results = p.branch(call, g, emit, returns)
+	}
+	if p.e.observeCall != nil {
+		p.e.observeCall(fn, framed)
 	}
 	// A back edge can name a register defined later in this call.
 	for _, phi := range phis {

@@ -9,6 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
+
+	"github.com/loov/schedtest/internal/ssac"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
@@ -155,7 +158,7 @@ func TestFixtureRows(t *testing.T) {
 // A fixture binary also contains ordinary tests from the package under
 // study. Select the same entry point every time. The positional argument
 // is an exact key, never a regular expression or a subtest filter.
-func buildFixture(t *testing.T, dir string, code []byte, files map[string]string, checks string) string {
+func buildFixture(t *testing.T, tmp, dir string, code []byte, files map[string]string, checks string) string {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), "machine.go", code, parser.PackageClauseOnly)
 	if err != nil {
@@ -177,7 +180,7 @@ func TestSchedtestFixture(t *testing.T) {
 }
 `, f.Name.Name, checks)
 	addFixtureSource(t, dir, files, "driver", []byte(driver))
-	return buildMachineTest(t, dir, code, files)
+	return buildMachineIn(t, tmp, dir, code, files)
 }
 
 func addFixtureSource(t *testing.T, dir string, files map[string]string, name string, src []byte) {
@@ -197,27 +200,36 @@ func addFixtureSource(t *testing.T, dir string, files map[string]string, name st
 	files[dest] = path
 }
 
-func fixtureResult(t *testing.T, dir, bin, id string) (string, string) {
+func fixtureResult(t *testing.T, dir, bin, id string, leaves ...string) (string, string) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin, "-test.v=test2json", "-test.run=^TestSchedtestFixture$", id)
-	return collectTestResult(cmd, dir, "TestSchedtestFixture", "TestSchedtestFixture/"+id)
+	name := "TestSchedtestFixture/" + id
+	expected := []string{"TestSchedtestFixture", name}
+	for _, leaf := range leaves {
+		expected = append(expected, name+"/"+leaf)
+	}
+	return collectTestResult(cmd, dir, expected...)
 }
 
-func requireFixture(t *testing.T, dir, bin, setup, id string) {
+func requireFixture(t *testing.T, dir, bin, setup, id string, leaves ...string) {
 	t.Helper()
-	if result, log := fixtureResult(t, dir, bin, id); result != "pass" {
+	if result, log := fixtureResult(t, dir, bin, id, leaves...); result != "pass" {
 		t.Fatalf("%s %s [%s]: %s\n%s", dir, setup, id, result, log)
 	}
 }
 
 func TestFixtureDispatch(t *testing.T) {
 	const dir = "internal/ssac/testdata/fixed"
-	bin := buildFixture(t, dir, []byte("package fixed\n"), map[string]string{}, `
+	bin := buildFixture(t, t.TempDir(), dir, []byte("package fixed\n"), map[string]string{}, `
  "inline.1": func(t *testing.T){},
+ "removed":func(t *testing.T){t.Run("compiled",func(t *testing.T){})},
  "inlineX1": func(t *testing.T){t.Fatal("wrong sibling")},
  "frame":func(t *testing.T){t.Skip("probe")},
  "partial":func(t *testing.T){t.Run("child",func(t *testing.T){t.Skip("probe")})},
  `)
+	if got, log := fixtureResult(t, dir, bin, "removed", "compiled", "compare"); got != "missing" {
+		t.Fatalf("removed comparison: %s %s", got, log)
+	}
 	for _, tc := range []struct{ id, want string }{
 		{"inline.1", "pass"}, {"inlineX1", "mismatch"}, {"frame", "skip"}, {"partial", "skip"}, {"compare", "mismatch"}, {"inline.*", "mismatch"},
 	} {
@@ -251,9 +263,98 @@ var checksSSA=fixturetest.%s[worldSSA]{Fixed:%s, Model:modelSSA, %s}
 		addManagedReference(t, dir, files, fn)
 		checks += `"compare":checksSSA.Compare,`
 	}
-	bin := buildFixture(t, dir, code, files, checks)
+	bin := buildFixture(t, t.TempDir(), dir, code, files, checks)
 	requireFixture(t, dir, bin, fn.String(), "compiled")
 	if compare {
 		requireFixture(t, dir, bin, fn.String(), "compare")
+	}
+}
+
+const (
+	resultField     = "func(s %sworldSSA)int{return s.W0}"
+	recoveredFields = "func(s %sworldSSA)(int,int32){return s.W0,s.W1}"
+)
+
+// Both layouts share one managed reference. The two processes isolate
+// package variables and run only the subtest selected by the caller.
+func runStructCase(t *testing.T, load func(*testing.T) *ssa.Package, setup, target, probe string) {
+	t.Helper()
+	const dir = "internal/ssac/testdata/structcase"
+	var bin string
+	parent := t
+	for _, mode := range []string{"inline", "frame"} {
+		t.Run(mode, func(t *testing.T) {
+			if bin == "" {
+				bin = buildStructCase(t, parent.TempDir(), dir, load(t), setup, target, probe)
+			}
+			requireFixture(t, dir, bin, setup, mode, "compiled", "compare")
+		})
+	}
+}
+
+func buildStructCase(t *testing.T, tmp, dir string, pkg *ssa.Package, setup, target, probe string) string {
+	t.Helper()
+
+	fn, helper := pkg.Func(setup), pkg.Func(target)
+	if fn == nil || helper == nil {
+		t.Fatalf("missing setup %s or helper %s", setup, target)
+	}
+	files := map[string]string{}
+	addManagedReference(t, dir, files, fn)
+	a, err := analyze(fn, ModelConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries strings.Builder
+	for _, layout := range []string{"inline", "frame"} {
+		src, err := caseLayout(fn, &a, helper, layout == "frame")
+		if err != nil {
+			t.Fatalf("%s %s: %v", setup, layout, err)
+		}
+		addFixtureSource(t, dir, files, layout, src.Bind(layout))
+		fmt.Fprintf(&entries, "%q:func(t *testing.T){check%s(t,%smachineSSA,modelSSA", layout, setup, layout)
+		if probe != "" {
+			fmt.Fprintf(&entries, ","+probe, layout)
+		}
+		entries.WriteString(")},\n")
+	}
+	model := appendModelFactory(fn, []byte("package structcase\nimport st \"github.com/loov/schedtest\"\n"))
+	return buildFixture(t, tmp, dir, model, files, entries.String())
+}
+
+func caseLayout(fn *ssa.Function, a *analysis, helper *ssa.Function, frame bool) (src ssac.Source, err error) {
+	defer recoverFixed(fn, &err)
+	cfg, err := fixedConfig(fn, a, nil)
+	if err != nil {
+		return nil, err
+	}
+	if frame {
+		cfg.Frame = helper
+	}
+	found, wrong := false, false
+	cfg.ObserveCall = func(target *ssa.Function, framed bool) {
+		if target == helper {
+			found = true
+			wrong = wrong || framed != frame
+		}
+	}
+	src, err = ssac.Fixed(fn, cfg)
+	if err == nil && (!found || wrong) {
+		return nil, fmt.Errorf("expected a call to %s with frame=%t", helper, frame)
+	}
+	return src, err
+}
+
+func TestFixtureAbsentHelper(t *testing.T) {
+	pkg := loadTestPackage(t, "internal/ssac/testdata/structcase")
+	fn := pkg.Func("DeferredDivide")
+	a, err := analyze(fn, ModelConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, frame := range []bool{false, true} {
+		if _, err := caseLayout(fn, &a, pkg.Func("maybeFault"), frame); err == nil {
+			t.Fatal("missing call accepted", frame)
+		}
 	}
 }

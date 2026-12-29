@@ -25,6 +25,7 @@ type emitter struct {
 	code            Source
 	root            *ssa.Function
 	frame           *ssa.Function
+	observeCall     func(*ssa.Function, bool)
 	operands        OperandOrder
 	source          func(token.Position) string
 	panicType       func(types.Type) string
@@ -216,8 +217,9 @@ type LockObservations struct {
 
 // FixedConfig supplies the model decisions for one specialization.
 type FixedConfig struct {
-	Invariant    *ssa.Function // optional check on a pointer case
-	Frame        *ssa.Function // force an explicit frame for comparison with inlining
+	Invariant    *ssa.Function                           // optional check on a pointer case
+	Frame        *ssa.Function                           // force an explicit frame for comparison with inlining
+	ObserveCall  func(target *ssa.Function, framed bool) // optional report of each expanded call
 	SharedMemory bool
 	Globals      []Global
 	Locks        LockObservations
@@ -245,7 +247,7 @@ func Fixed(root *ssa.Function, cfg FixedConfig) (src Source, err error) {
 		}
 	}()
 	e := &emitter{
-		root: root, frame: cfg.Frame, sharedMemory: cfg.SharedMemory, locks: cfg.Locks,
+		root: root, frame: cfg.Frame, observeCall: cfg.ObserveCall, sharedMemory: cfg.SharedMemory, locks: cfg.Locks,
 		operands: cfg.Operands, source: cfg.Source, panicType: cfg.PanicType,
 		intrinsic: cfg.Intrinsic, allowStruct: cfg.AllowStruct,
 		replacements: cfg.Replacements, sameError: cfg.SameError,
