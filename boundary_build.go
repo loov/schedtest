@@ -183,7 +183,7 @@ func buildBoundary(ctx context.Context, dir string, sources sourceVariants) ([]b
 			if len(selected) == 0 {
 				continue
 			}
-			variant := loadVariant(meta, paths, source, inputs)
+			variant := loadVariant(pkg, meta, paths, source, inputs)
 			if err := writeMachineRoots(pkg, meta, dir, files, nil, variant, selected); err != nil {
 				return nil, err
 			}

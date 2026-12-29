@@ -44,7 +44,7 @@ func (inputs overlayInputs) variable(pkg *ssa.Package, pos token.Pos) *ast.Value
 	return nil
 }
 
-// Each source configuration owns its SSA program. Keep the host program
+// Each overlay owns its SSA program. Keep the host program
 // for runtime registration positions and the generated file namespace.
 type variantBuild struct {
 	sourceVariant
@@ -55,18 +55,19 @@ type variantBuild struct {
 	lines  map[string][]string
 }
 
-func loadVariant(meta gosource.Package, paths []string, source sourceVariant, inputs overlayInputs) *variantBuild {
-	if len(source.config.Overlay) == 0 {
-		inputs = nil
-	} else {
-		inputs = maps.Clone(inputs)
+func loadVariant(host *ssa.Package, meta gosource.Package, paths []string, source sourceVariant, inputs overlayInputs) *variantBuild {
+	// Directives and replacements change the analysis, not the Go files.
+	// Emission is sequential and machine restores each rewritten call
+	// before the next setup. Only an overlay needs a new package.
+	v := &variantBuild{sourceVariant: source, pkg: host}
+	if len(source.config.Overlay) > 0 {
+		v.inputs = maps.Clone(inputs)
+		v.pkg, v.err = loadOverlayFiles(meta, paths, source.config.Overlay, v.inputs, nil)
+		if v.err != nil {
+			return v
+		}
+		v.lines = overlayLines(meta.Dir, source.config.Overlay)
 	}
-	v := &variantBuild{sourceVariant: source, inputs: inputs}
-	v.pkg, v.err = loadOverlayFiles(meta, paths, source.config.Overlay, inputs, nil)
-	if v.err != nil {
-		return v
-	}
-	v.lines = overlayLines(meta.Dir, source.config.Overlay)
 	v.sites = make(map[token.Position]*ssa.Function)
 	visitScenarios(v.pkg, func(fn *ssa.Function) {
 		pos := fn.Prog.Fset.PositionFor(fn.Pos(), false)

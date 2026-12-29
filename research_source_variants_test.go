@@ -203,7 +203,7 @@ func studyDeclared(t *testing.T, names []string) map[string]bool {
 	for _, id := range slices.Sorted(maps.Keys(variants)) {
 		var variant *variantBuild
 		if id != "" {
-			variant = loadVariant(meta, paths, variants[id], inputs)
+			variant = loadVariant(pkg, meta, paths, variants[id], inputs)
 		}
 		if err := writeMachineRoots(pkg, meta, tmp, files, nil, variant, slices.Collect(maps.Keys(roots[id]))); err != nil {
 			t.Fatal(err)

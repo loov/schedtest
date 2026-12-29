@@ -105,7 +105,7 @@ func writeImport(host *ssa.Package, meta, dep gosource.Package, dir string, file
 		}
 		var variant *variantBuild
 		if source.id != "" {
-			variant = loadVariant(dep, paths, source, inputs)
+			variant = loadVariant(pkg, dep, paths, source, inputs)
 		}
 		for _, fn := range selected {
 			pos := pkg.Prog.Fset.Position(fn.Pos())

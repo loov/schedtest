@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"bytes"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -58,7 +59,7 @@ func TestUnusedSentinelVariant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := loadVariant(meta, paths, source, nil)
+	v := loadVariant(pkg, meta, paths, source, nil)
 	for _, tc := range []struct {
 		name  string
 		reuse bool
@@ -68,6 +69,38 @@ func TestUnusedSentinelVariant(t *testing.T) {
 		src, reuse, err := v.machine(pkg.Func(tc.name))
 		if err != nil || reuse != tc.reuse || (len(src) == 0) != tc.reuse {
 			t.Fatal(tc.name, len(src), reuse, err)
+		}
+	}
+}
+
+// A replacement temporarily rewrites calls. A later configuration and
+// the ordinary machine must still see the host's original targets.
+func TestVariantPackageReuse(t *testing.T) {
+	const dir = "internal/ssac/testdata/variants"
+	pkg := studyPackage(t, dir)
+	fn := pkg.Func("setup")
+	before, err := boundaryCode(fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, replacement := range []string{"three", "four", "three"} {
+		src, err := sourceConfig(ModelConfig{Replace: map[string]string{"variants.count": replacement}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := loadVariant(pkg, gosource.Package{}, nil, src, nil)
+		if v.pkg != pkg {
+			t.Fatal("reloaded unedited package")
+		}
+		if _, _, err := v.machine(fn); err != nil {
+			t.Fatal(err)
+		}
+		after, err := boundaryCode(fn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(before, after) {
+			t.Fatalf("replacement %s changed host", replacement)
 		}
 	}
 }

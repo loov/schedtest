@@ -59,7 +59,7 @@ func TestStudyFixedPackage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := writeMachines(pkg, meta, tmp, files, nil, loadVariant(meta, paths, source, nil)); err != nil {
+		if err := writeMachines(pkg, meta, tmp, files, nil, loadVariant(pkg, meta, paths, source, nil)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -84,7 +84,7 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	if owner == nil || len(owner.AnonFuncs) != 4 {
 		t.Fatal("expected four imported sentinel setups")
 	}
-	variant := loadVariant(meta, paths, source, inputs)
+	variant := loadVariant(pkg, meta, paths, source, inputs)
 	if err := writeMachineRoots(pkg, meta, tmp, files, nil, variant, slices.Clone(owner.AnonFuncs)); err != nil {
 		t.Fatal(err)
 	}
