@@ -1,8 +1,21 @@
 # Running compiled scenarios with go test
 
-Wrap the whole test in `schedtest.Run`.
-Put setup, assertions, subtests and cleanup inside the function. Run
-the package with ordinary `go test`.
+Call `schedtest.Run` once in a top-level test. Put setup, assertions,
+subtests and cleanup inside the callback. Run the package with
+ordinary `go test`. No generation command or build tag is needed.
+
+| Task | Entry point |
+| --- | --- |
+| Search once | `Check` inside `Run` |
+| Try a table of inputs | [`CheckCases` inside `Run`](#passing-case-inputs) |
+| Repeat a search with different options | `Compile` inside `Run`, then use `m.Search` or `m.Explore` |
+| Change modeled source | [RunWithVariants](#declaring-source-variants) |
+| Time searches | [RunBenchmark](#running-benchmarks) |
+| Share one compiled process across a package | [CompiledTestMain](../schedgen.md#compile-a-test-package) |
+
+The example below compiles the counter once and runs two search
+modes. See [process boundaries](#which-code-runs-twice) and the
+[binary cache](#when-does-go-test-rebuild) for when Go repeats work.
 
 ```go
 package counter_test
@@ -38,9 +51,9 @@ func TestCounter(t *testing.T) {
 ```
 
 For a single search, use `st.Check(t, setup, st.Options{})` inside
-the boundary. An unsupported setup fails at Check or returns an error
-from Compile. Calls outside the boundary in the original executable
-keep their existing behavior.
+the callback. For an unsupported setup, `Check` fails the test and
+`Compile` returns an error. Both require a compiled test binary.
+Native tests using [Test](../goroutines.md) run directly in Go.
 
 ## Which compiled code runs?
 
@@ -96,12 +109,11 @@ same groups for copied and compact searches. Groups with a compact
 journal and an invariant or saved predicate retain typed IDs so
 wrappers around `Check` and `Terminal` can observe the journal.
 
-The [differential test](../../internal/ssac/testdata/boundary/frames_test.go)
-compares complete schedules from separate binaries for recursive calls,
-a closure that parks and a spawned child sharing a slice. The compiled
-binary traps plan lookup and the interpreter's instruction and value
-dispatchers. Agreement on this test does not establish parity for
-all scenarios or for diagnostics and native replay.
+[TestRunFrames](../../boundary_test.go) checks the choices and
+instruction budgets of [recursive calls, a parked closure and a child
+sharing a slice](../../internal/ssac/testdata/boundary/frames_test.go).
+It compares the digest with a recording from revision `b884ccc1`.
+The original interpreter is only needed to recreate the recording.
 
 ## Running benchmarks
 
@@ -283,7 +295,11 @@ func TestChoices(t *testing.T) {
 }
 ```
 
-The [case binder](../../internal/ssac/case.go) accepts booleans,
+For general input rules, see [table tests](../model.md#table-tests).
+The following limits apply to the fixed specialization. When the
+compiler cannot specialize a setup, it can still use managed frames.
+
+The [fixed case binder](../../internal/ssac/case.go) accepts booleans,
 integers, strings, fixed arrays of those scalars and local structs
 with supported fields. Test-local structs and instantiated structs
 can use their underlying representation. A named scalar input keeps
@@ -335,8 +351,8 @@ The input itself still cannot contain slices or maps.
 [Run](../../boundary.go) delegates one top-level test. The original
 process runs that test up to the boundary and waits for the child.
 The child enters the same test and runs the callback. Ordinary tests
-run only in the original process. A package with no selected Run
-pays no extra build cost.
+run only in the original process. A package using only per-test callbacks pays no extra build cost
+when no such test or benchmark is selected.
 
 | Code | Where it runs |
 | --- | --- |
@@ -353,13 +369,18 @@ The parent checks both its exit status and a completion record written
 after callback cleanup. Missing tests and masked cleanup failures are
 errors. A child skip becomes a parent skip.
 
+With [CompiledTestMain](../schedgen.md#compile-a-test-package), the
+whole package shares one child. Its tests can share package state just
+as they do in a normal Go test run. The file that defines this
+`TestMain` is excluded from the child.
+
 ## Building and binding
 
 The [builder](../../boundary_build.go) loads the active package and
 external test files and discovers scenario declarations and literals
 from SSA. It does this without executing the tests. Each supported
 scenario gets its own declarations in a temporary Go overlay. Rejected
-setups keep their diagnostics, so an unsupported map in one scenario
+setups keep their diagnostics, so an unsupported call in one scenario
 does not prevent running a different scenario in the same package.
 
 The [mutation test](../../internal/modeltest/mutation_test.go) runs
@@ -433,7 +454,7 @@ group members by index and excludes inactive slots. Predicate and
 Cover share a namespace of unique nonempty constant names. Cover
 also registers a search goal. The tests replay each reduced witness
 on the typed machine and on a machine with a replaced callback.
-Dynamic actors and timers remain outside this path.
+Use [managed frames for dynamic actors and timers](../replay.md#write-a-regression-by-name).
 
 [Named choices](../../internal/ssac/testdata/progress/names_test.go)
 accept a private, full slice literal with 1 to 256 constant string
@@ -449,159 +470,13 @@ and 256 and the backing must have a fixed location. Tests cover
 writes through aliases, subslices, multiple lengths, generic helpers
 and both frame layouts. A [private array copy](../../internal/ssac/testdata/progress/array_options_test.go)
 preserves the source value through a pause before assignment.
-The original TestNamedScript also needs setup branches, dynamic
-actors and timers.
+[TestNamedScript](../../internal/modeltest/script_test.go) also exercises
+setup branches, dynamic actors and timers.
 
 Failure replay [compares source values](../../internal/ssac/changes.go)
 when all shared fields map to scalar variables and scalar arrays.
 Loop iterations with the same variable name get distinct slot suffixes.
 Mixed layouts and packed lanes still lack this mapping.
-
-The [package study](../../compiled_package_test.go) builds the
-internal/modeltest sites together, including diagnostics for rejected
-setups. With Go 1.27.5 on linux/amd64, the binary containing 1,315
-registrations at `79ab400d` took 139,668,974 bytes. Thirteen tests passed
-with both interpreter entry points and plan lookup trapped. These
-exercise channels, progress, scripts, failure reports and deliberate
-rejections. The [inventory](../../compiled_inventory_test.go) requires
-a successful test event for each selection. Missing tests, skips and
-failures have separate outcomes. The binary size includes test code,
-diagnostics and the traps. It illustrates the
-cost of linking every supported setup for a package even if only one
-test runs.
-
-At `25b91a71`, the binary with 1,315 registrations took 142,212,351
-bytes. The expanded selection runs 43 invocations including individual
-mutation and dependency subtests, concurrent searches, case inputs
-and [channel wait histories](channels.md#causes-and-waits). Of these,
-25 check ordinary success, 16 check a violation and two check
-rejection. All must pass their original assertions. A parent test
-that ran without the requested subtest cannot satisfy the inventory.
-
-At `0b8015fa`, the same 1,315 registrations took 142,325,620 bytes.
-All 79 selected invocations passed with both earlier runners disabled.
-Of these, 44 check ordinary success, 27 check a violation and eight
-check rejection. The [seeded searches](../../internal/modeltest/seeded_test.go)
-use three seeds with and without coverage. They serialize and restore
-the checkpoint after each successful path, compare the whole search
-order with an uninterrupted search and replay the failing schedule
-in native Go. These options change the search within one binary.
-The model configuration still uses its default values.
-
-At `2690aa32`, the binary with 1,315 registrations took 142,737,976
-bytes. All 84 guarded invocations passed. Of these, 44 check ordinary
-success, 31 check violations and nine check rejection. The five new
-invocations cover replay of an invariant, a script, an implicit case
-invariant, an actor assertion with a copied input and refusal to
-project a stuttering path.
-
-At `3a745000`, the same 1,315 registrations took 142,754,573 bytes.
-All 86 selected invocations passed with both earlier runners disabled.
-There were 44 ordinary successes, 33 expected violations and nine
-expected rejections. [TestNativeAliasPanic](../../internal/modeltest/native_shadow_test.go)
-and [TestReplayNativePanicText](../../internal/modeltest/progress_test.go)
-exercise the new panic comparison.
-
-At `86bf35ee`, the guarded package passed 88 invocations. The two
-new selections run the default rows of [TestScriptEntryLabel](../../internal/modeltest/script_test.go)
-and [TestSharedMemory](../../internal/modeltest/memory_test.go). The
-first resolves a named choice when the actor and both pauses share
-a label. The second completes both increments.
-
-The separate `configurations.json` inventory runs seven selections
-in a reference binary. The same script resolves to `0,0,0.1` under
-the default, reference and comparison modes. Scheduling individual
-memory accesses exposes a lost increment in both optimized and
-reference modes. Protecting the increments with a mutex passes in
-comparison mode.
-
-At `dc3d6adf` the guarded binary passed 89 invocations, including
-the reference row of TestScriptEntryLabel. The two rows of that
-test use one registration. At `4f22db10` the comparison row brought the
-total to 90. At `d5020848` the total reached 93. The [three recovery
-tests](../../internal/modeltest/recover_test.go) cover a callback
-that panics while holding a lock, a deferred acquisition that can
-park before recovery, and a bounds error that escapes after the
-recovering helper has returned. All three use the original tests
-with both old runners disabled.
-
-At `62e0adbe` all 106 guarded invocations passed, including 55
-successes, 39 expected violations and 12 expected rejections. All
-seven reference selections kept their original results. The binary
-took 167,651,355 bytes with 1,335 registrations, including 20 shared
-memory variants. Each [registration file](../../boundary_build.go)
-uses a name like `zz_schedtest_machine386_test.go`. Go would treat
-a bare `_386` suffix as an architecture constraint and silently omit
-that setup on amd64. The [selection test](../../boundary_build_test.go)
-checks the filenames on amd64 and 386.
-
-With the compiler at `98da3338` and selections at `de8be9cf`, the
-guarded run passed 113 invocations. There were 60 successes, 39
-expected violations, 13 expected rejections and one instruction
-limit. The seven reference selections retained their results.
-The binary took 173,778,615 bytes for 1,335 registrations. The new
-checks cover paired worker writes, a mutex loop, the fast loop limit,
-Once dependencies and zero or in-use synchronization fields.
-
-At `7426c186` the run passed 118 invocations. It recorded 65 successes,
-39 expected violations, 13 expected rejections and one instruction
-limit. All seven reference selections retained their results. The
-binary took 178,188,441 bytes for 1,337 registrations. The five added
-checks cover generic case binding, synchronization and three map
-iteration tests.
-
-The [word operation tests](../../internal/ssac/testdata/variants/bits_test.go)
-add a platform integer check and TestYield to both runs. TestYield
-checks four steps by default and three with the retry helper replaced
-by one yield. The guarded binary passed 120 selections, including
-67 successes, 39 expected violations, 13 expected rejections and one
-instruction limit. All nine reference selections passed.
-
-Adding TestFSSentinelAliases brought the totals to 121 guarded
-selections and ten reference checks. Its configuration names both
-exports of each filesystem error. The test checks five pairs of
-aliases and distinguishes a missing file from an existing file.
-Emitting another copy of each unaffected machine increased the test
-binary to 308,458,354 bytes. Reusing the ordinary registrations
-reduced it to 183,375,272 bytes with the same selections and results.
-
-TestImportedSentinel appends declarations to the source file that
-contains its four anonymous setups. Registering those setups under
-the test’s own edit brought the totals to 122 guarded selections and
-eleven reference checks. The host test still reads the original file.
-
-The [logical clock](../../compiled_clock_test.go) added nine original
-selections. TestEntryClock finds the expected violation when the
-reader starts late. Four TestGoBehavior cases check arithmetic
-around the zero time, the current time and a model limit. A fifth
-stops a timer and a ticker with the longest duration. TestTimeArithmetic
-and TestLastClock check duration units and differences at the end of
-the clock. TestModeledConversion accepts a time alias and rejects two
-conversions that would expose the underlying representation.
-
-The [parked reader](../../internal/modeltest/sync_test.go) uses the case
-input as an actor name. Its four operations run with three verified
-reductions. The two [load-then-close tests](../../internal/modeltest/litmus_test.go)
-find the expected late start. All 134 guarded selections matched at
-`2db38bae`, including 42 violations, 13 rejections and two model limits.
-The binary had 1,383 registrations and occupied 236,813,448 bytes.
-The reference run checked 13 selections.
-
-At `2c5ea87f` the [package study](../../compiled_package_test.go)
-passed **146 guarded selections**. The total includes 79 passes,
-52 expected violations, 13 expected rejections and two model limits.
-All 25 selections repeated in the reference package agreed. The
-ordinary overlay used 1,414 registration files before adding source
-variants. The final test binary occupied 262,443,011 bytes.
-
-Those fixed-layout comparisons include 14 of the 46 setups in
-[`TestLitmus`](../../internal/modeltest/litmus_test.go). Two test
-waiting readers and writers. The other twelve require a specific
-failure, including lost notifications and operations before a channel
-close. Each test selects its memory settings and exercises the
-default search, partial order, dynamic order, DPOR and automatic
-selection. The [managed frame survey](results.md#managed-frame-coverage) now runs
-all 46 setups in one guarded test.
 
 The [predicate checks](../../internal/ssac/testdata/progress/readonly_test.go)
 report a captured scalar write or a condition operation when evaluation
@@ -611,8 +486,8 @@ during compilation.
 
 ### Shared memory
 
-Inside `Run`, pass `st.ModelConfig{SharedMemory: true}` to
-`Compile`, `Check` or `CompileCaseWithConfig`. [Scalar, array and record
+Inside `Run`, set `cfg := st.ModelConfig{SharedMemory: true}` and call
+`cfg.Compile`, `cfg.Check` or `st.CompileCaseWithConfig(cfg, input, setup)`. [Scalar, array and record
 inputs](../../internal/ssac/testdata/indexmem/case.go) can initialize
 shared cells. Capturing a pointer to a copied case adds a read of
 the pointer variable before the target access. All three model modes
@@ -672,8 +547,9 @@ go test -count=1 -run '^TestCompiled(SharedMemory.*|ProtectedMemory|Lockers|Shar
 
 ### Reference mode
 
-Inside `Run`, use `st.ModelConfig{Mode: st.ModelReference}` with
-`Compile`, `Check` or `CompileCaseWithConfig`. This also works with [shared memory](#shared-memory) and runtime limits.
+Inside `Run`, set `cfg := st.ModelConfig{Mode: st.ModelReference}` and
+call `cfg.Compile`, `cfg.Check` or `st.CompileCaseWithConfig(cfg, input, setup)`.
+This also works with [shared memory](#shared-memory) and runtime limits.
 The [compiled view](../../boundary_child.go) saves a new
 snapshot and returns a fresh ID on every resume. A search keeps
 both suffixes even if two choices lead to the same typed value.
@@ -703,8 +579,7 @@ including a missing array touch and a rollback that restores the wrong
 field. They also resume from the same prefix concurrently. This mode
 has the same search restrictions as reference mode. Both paths use
 the generated actor code, so a wrong result common to both can still
-pass. Keep comparing the compiled traces with independent Go and model
-runs during migration.
+pass. Compare with [native Go](#native-replay) for an independent check.
 
 ### Diagnostics and history
 
@@ -839,9 +714,10 @@ a lock.
 ## Compiled-only builds
 
 All model searches use compiled code. An uncompiled host returns a
-boundary error. No build tag is needed for normal use. Reserve
-`schedtest_ssa` for the generated child.
+boundary error. Reserve the `schedtest_ssa` build tag for the generated child.
 
+See [how to compile a test package](../schedgen.md#compile-a-test-package)
+for the complete `TestMain` file and how to declare a source variant.
 The [root tests](../../boundary_root_test.go) and
 [model tests](../../internal/modeltest/boundary_test.go) each use one
 package build in `TestMain` by default. For the root tests the
@@ -849,16 +725,13 @@ compiler emits registrations in `schedtest_test` so they can import
 `schedtest` without creating a cycle. Managed frames bind the private
 types and functions in the host. The children receive the original
 testing arguments, including filters, and run the ordinary Go tests.
-Each edit applies to a setup or to the setup literals inside a given
-function. This keeps
-unrelated tests out of the build for that edit. Missing declarations
-fail at the call site. The audit never runs a reference test to decide
-which edits to compile.
+Each edit applies to a setup or to the setup literals inside the
+function declared as its owner. Missing declarations fail at the call site.
 
 For a new source edit, share the input table or generator with the
-audit host. Keep outcome checks in the child. For a single
+package's `TestMain`. Keep outcome checks in the child. For a single
 `SourceMutation`, use [Config](../../source_mutation.go) to get the same
-absolute overlay key as `Run`. The [mutation test](../../internal/ssac/testdata/variants/setup_test.go)
+absolute overlay key as `SourceMutation.Run`. The [mutation test](../../internal/ssac/testdata/variants/setup_test.go)
 checks that the unchanged test and the edited model see different
 values. Changing a replacement alone reuses the loaded Go package.
 Editing source still loads a separate SSA program.
@@ -877,7 +750,7 @@ scenario still work as before.
 Start with one [top-level test](../../examples/selectcase/selectcase_test.go)
 and run it with `go test -run`. See the [migration guide](../schedgen.md).
 
-| Existing use | What to do on this branch |
+| Existing use | Current API |
 | --- | --- |
 | `Check` and `CheckCase` | Keep the call inside `Run`. |
 | `Compile` and `CompileCase` | Move the call and every use of its returned machine into the callback. A live machine cannot cross the process boundary. |
@@ -888,9 +761,9 @@ and run it with `go test -run`. See the [migration guide](../schedgen.md).
 | `Interpret` | Remove this field. Use native comparisons or the storage checks below. |
 | `ModelReference` and `ModelCompare` | Select either with `ModelConfig.Mode`. They check state storage and rollback using the same actor code, so both can miss an error in the emitted operations. |
 | CLI `-compiled` and `-overlay` | Remove `-compiled`. `Run` builds its own child. The CLI no longer generates plans. `-overlay=false` disables [native gates](../goroutines.md#schedule-native-calls-with-an-overlay). |
-| Saved failure files | [Re-record old or unmarked schedules](../replay.md#saved-schedule-compatibility). A model record can move between interpreted and compiled tests with the same scheduling mode. Ordinary and shared-memory choices differ. |
+| Saved failure files | [Re-record old or unmarked schedules](../replay.md#saved-schedule-compatibility). Check that the scheduling mode and scenario still match. Ordinary and shared-memory choices differ. |
 
-## Scope of the prototype
+## Supported setups and build limits
 
 * `Check`, `Compile`, `CompileLinear` and their case variants support
   local setups that pass model analysis and binding. The builder
@@ -925,97 +798,27 @@ and run it with `go test -run`. See the [migration guide](../schedgen.md).
   and [checks failure reports, replay and minimization](../../cmd/schedtest/boundary_test.go)
   with native and compiled tests in the same package.
 
-The [integration tests](../../boundary_test.go) include an external
-package built with traps at plan lookup and both interpreter entry
-points. They exercise nested selection, parallel tests, repeated
+The [integration tests](../../boundary_test.go) exercise internal and
+external test packages, nested selection, parallel tests, repeated
 searches, modified observers, panic propagation and cache invalidation.
 
 ```sh
 go test -count=1 -run '^Test(BoundaryCache|Run|ChildFilter|FixedCase)' .
 GOFLAGS=-race go test -timeout 15m -count=1 -run '^Test(BoundaryCache|Run|ChildFilter|FixedCase)' .
-go test -trimpath -tags=boundarytag ./internal/ssac/testdata/boundary/...
+go test -trimpath -tags=boundarytag -run '^TestTagged$' ./internal/ssac/testdata/boundary
 ```
 
 ## Whole command timing
 
-The [PageHits fixture](../../internal/ssac/testdata/boundary/batch/batch_test.go)
-uses the same Compile and Explore calls under both tests. TestBoundary
-puts the search inside Run. Each invocation compiles one machine
-and searches it the requested number of times. Every search must
-visit 1,120 states and execute 2,804 steps in 1,688 paths.
-
-Median wall time includes the outer go command, test startup, source
-analysis, child build and execution where applicable. These are warm
-build cache measurements with test-result caching disabled.
-
-### Reusing the test binary
-
-On this fixture, the first cache hit saves more time than the miss
-costs. For one search, checking and storing the build adds 64.9 ms
-to the first invocation. Reuse saves 241.5 ms on the next one.
-The entry takes 21.5 MiB on disk.
-
-| Searches per command | TestModel | Run off | Run miss | Run hit |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 | 181.2 ms | 415.0 ms | 479.9 ms | 173.5 ms |
-| 256 | 576.1 ms | 464.1 ms | 530.3 ms | 222.8 ms |
-
-Compared with disabling the binary cache, a hit reduces command time
-by 58.19% for one search and 51.98% for 256. A miss adds 15.64% and
-14.27% respectively. Compared with TestModel, hits save 4.23% and
-61.32%. All six comparisons have p < 0.001 in benchstat with 20
-samples per case. These times include the cost of checking both build
-graphs on a hit. They do not measure a cold Go build cache.
-The [row-buffer study](results.md#building-the-row-buffer-tests)
-also measures empty Go caches, repeated tests, a full package and
-the cost of loading dependencies that have no usable setups.
-
-The [160 samples](cache-samples.csv) use 33314c16 on linux/amd64,
-Go 1.27.5, AMD Ryzen 9 9950X3D2, GOMAXPROCS=8 and GOMEMLIMIT=4GiB.
-From the batch fixture directory, pin the commands to CPUs 0–7 and
-16–23. Prime one absolute cache directory with TestBoundary. Warm
-each case once, then time the commands below with a monotonic clock.
-Set `SCHEDTEST_STUDY_BATCH` to 1 and then 256. Reverse the order of
-all eight commands on even rounds. Prepare a new empty directory
-for each miss before starting the clock. Check the verbose output for
-`building compiled tests` or `reusing compiled tests` as appropriate.
+Measure a first build and a cache hit separately with the
+[performance guide](../performance.md#speed-and-memory). To time
+several searches in one invocation, use the compiled test in
+[the batch fixture](../../internal/ssac/testdata/boundary/batch/batch_test.go).
 
 ```sh
-SCHEDTEST_SSA_CACHE="$primed" go test -count=1 -v -run '^TestModel$' .
-SCHEDTEST_SSA_CACHE=off go test -count=1 -v -run '^TestBoundary$' .
-SCHEDTEST_SSA_CACHE="$empty" go test -count=1 -v -run '^TestBoundary$' .
-SCHEDTEST_SSA_CACHE="$primed" go test -count=1 -v -run '^TestBoundary$' .
+SCHEDTEST_STUDY_BATCH=256 go test -count=1 -run '^TestBoundary$' ./internal/ssac/testdata/boundary/batch
 ```
 
-### Before binary reuse
-
-| Searches per command | TestModel | TestBoundary | Difference |
-| ---: | ---: | ---: | ---: |
-| 1 | 181.3 ms | 413.9 ms | +128.25% |
-| 173 | 448.3 ms | 447.4 ms | Inconclusive |
-| 256 | 577.0 ms | 464.3 ms | −19.52% |
-
-One search costs an extra 232.6 ms with the boundary. The gap
-changes by 345.2 ms across the next 255 searches, about 1.35 ms
-saved per additional search. Linear interpolation predicts a crossover
-at 173 searches. In a separate run there, benchstat found no significant
-difference (p = 0.265). Both endpoint differences have p < 0.001.
-These figures describe the original boundary, which requested a
-build on every invocation.
-
-The [120 samples](boundary-samples.csv) use the code at dd5ab7fc
-on linux/amd64, Go 1.27.5, AMD Ryzen 9 9950X3D2, GOMAXPROCS=8
-and GOMEMLIMIT=4GiB. Run from the batch fixture directory with
-affinity to CPUs 0–7 and 16–23. Warm both tests once. For 20 rounds
-time each of the following commands separately with a monotonic clock.
-Reverse the order on even rounds.
-
-```sh
-export SCHEDTEST_SSA_CACHE=off
-SCHEDTEST_STUDY_BATCH=1 go test -count=1 -run '^TestModel$' .
-SCHEDTEST_STUDY_BATCH=1 go test -count=1 -run '^TestBoundary$' .
-SCHEDTEST_STUDY_BATCH=256 go test -count=1 -run '^TestModel$' .
-SCHEDTEST_STUDY_BATCH=256 go test -count=1 -run '^TestBoundary$' .
-```
-
-Repeat the paired comparison separately with 173 searches per command.
+The [historical comparison](boundary-history.md#whole-command-timing)
+used a second test with the old interpreter. Only the compiled
+`TestBoundary` path works on current code.
