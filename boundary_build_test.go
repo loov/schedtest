@@ -182,3 +182,8 @@ func BenchmarkSetupIndex(b *testing.B) {
 		})
 	}
 }
+
+func TestLookupScope(t *testing.T) {
+	runGoTests(t, "internal/ssac/testdata/lookupnames", "TestNames")
+	runGoTests(t, "internal/ssac/testdata/truth", "TestShared")
+}

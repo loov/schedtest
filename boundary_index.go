@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
@@ -94,7 +95,7 @@ func (lines *setupLines) insert(line int, variant string, entry setupEntry) {
 	entries := variants[variant]
 	for i, old := range entries {
 		if old.literal == entry.literal && old.shared == entry.shared {
-			entries[i].expr = ssac.Fragment(`@st.Rejected("put each scenario on its own line",false)`)
+			entries[i].expr = ssac.Fragment(`@st.Rejected("put each scenario on its own line",%s)`, gosource.Bool(false))
 			return
 		}
 	}
@@ -102,14 +103,14 @@ func (lines *setupLines) insert(line int, variant string, entry setupEntry) {
 }
 
 func (l setupLayout) managedExpr() string {
-	return ssac.Fragment("@st.Managed(%d,%d,%t)", l.offset, l.inputs, l.linear)
+	return ssac.Fragment("@st.Managed(%d,%d,%s)", l.offset, l.inputs, gosource.Bool(l.linear))
 }
 
 // Resolve a source address directly in generated Go. The lookup is cold
 // and runs once per Compile, never when taking a step or resuming a frame.
 func (index setupIndex) source() ssac.Source {
 	var src ssac.Source
-	src.Line("func init(){@st.LinkSetups(func(file string,line int,variant string,literal,shared bool)(@st.Binding,string){switch file{")
+	src.Line("func init(){@st.LinkSetups(func(file @st.LookupName,line @st.LookupLine,variant @st.LookupName,literal,shared @st.LookupFlag)(@st.Binding,@st.LookupName){switch file{")
 	for _, name := range slices.Sorted(maps.Keys(index)) {
 		f := index[name]
 		// Share a switch body only when both spellings agree.
@@ -147,7 +148,7 @@ func (lines setupLines) emit(src *ssac.Source) {
 		for _, variant := range slices.Sorted(maps.Keys(variants)) {
 			src.Line("case %q:", variant)
 			for _, entry := range variants[variant] {
-				src.Line("if literal==%t && shared==%t {return %s,%q}", entry.literal, entry.shared, entry.expr, entry.path)
+				src.Line("if literal==(%s) && shared==(%s) {return %s,%q}", gosource.Bool(entry.literal), gosource.Bool(entry.shared), entry.expr, entry.path)
 			}
 		}
 		src.Line("}")

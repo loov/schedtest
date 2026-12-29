@@ -94,7 +94,7 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 	layout, err := r.layout(c.blocks)
 	if err != nil {
 		// Defer a source diagnostic until the test selects this setup.
-		c.index.add(addr, key, ssac.Fragment("@st.Rejected(%q,%t)", err.Error(), errors.As(err, new(Limitation))))
+		c.index.add(addr, key, ssac.Fragment("@st.Rejected(%q,%s)", err.Error(), gosource.Bool(errors.As(err, new(Limitation)))))
 		return nil
 	}
 	expr, err := c.binding(layout, addr.reported.path, addr.line, key)
@@ -191,7 +191,7 @@ func (c *packageCompiler) binding(layout setupLayout, file string, line int, key
 		c.aliases.Line("type @%s = %s", name, typ)
 		panicField = ssac.Fragment(",Panic:@%s(%s)", name, v.Value.ExactString())
 	}
-	return ssac.Fragment("%s.At(%d,%d,@st.NativeProjection{Reject:%q,Invariant:%q,Assertion:%q,NilPanic:%t%s})", factory, layout.offset, layout.features, plan.Reject, plan.Invariant, plan.Assertion, plan.NilPanic, panicField), nil
+	return ssac.Fragment("%s.At(%d,%d,@st.NativeProjection{Reject:%q,Invariant:%q,Assertion:%q,NilPanic:%s%s})", factory, layout.offset, layout.features, plan.Reject, plan.Invariant, plan.Assertion, gosource.Bool(plan.NilPanic), panicField), nil
 }
 
 // Intern only complete, byte-identical Go artifacts. Each distinct
