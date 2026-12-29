@@ -726,6 +726,46 @@ The guarded package binary grew from 276.69 MB at `bf52e995` to
 in each run. All 671 ordinary and 107 declared-variant selections
 passed, along with the 185 targeted checks.
 
+### Ending managed blocks at changes of control
+
+[Generated blocks](../../internal/ssac/general.go) now stop at
+branches, returns, panics, channel operations, goroutine launches
+and deferred call dispatch. An ordinary call can still continue
+locally when it finishes immediately. Each PC selects the shared
+function and an offset, including on resumption after a shared
+access. The [binding tests](../../model_binding_test.go) enter
+every slot after an unaligned boundary, across a full block and
+into a short tail. The compiler still inlines `SSAEnter` and the
+block key used in the map lookup does not escape.
+
+The [240 samples](managed-length.csv) isolate block length. Apply the
+production Go changes in `c3a5af01` to `0f2030dd` without the global
+and operand analysis changes. For the shorter trial change the width
+of `FrameShape` from eight to four. Run the three guarded builds in
+table order and reverse on even rounds, using the [same four
+benchmarks](#managed-searches-after-visited-storage-changes). Times
+are medians in µs over 20 pairs.
+
+| Layout | Package MB | Transfer | SparseHeapWarm | SparseHeap | CompileSentinel |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fixed chunks of four | 281.18 | 17.67 | 6.667 | 80.09 | 120.1 |
+| Up to four | 278.15 | 17.65 | 6.626 | 80.35 | 119.2 |
+| Up to eight | 284.95 | 17.38 | 6.518 | 80.34 | 123.9 |
+
+Against the fixed chunks, up to eight reduced Transfer time by
+1.67% (p < 0.001) and SparseHeapWarm by 2.23% (p = 0.001).
+The paired medians and one-sided upper 95% ratios were 0.980 / 0.983
+and 0.992 / 0.998. The shorter blocks had no clear timing effect.
+Neither length clearly changed fresh operation times. Both added
+352 bytes to fresh SparseHeap and 80 bytes to CompileSentinel for
+the larger dispatch tables. The eight-operation limit costs 3.77 MB
+in the guarded binary, compared with 11.52 MB in the [earlier
+fixed-chunk trial](#sharing-managed-block-bodies).
+
+The [frame survey](#managed-frame-coverage) at `c3a5af01` emitted
+3,347 shapes across the same 1,012 ordinary and 169 two-parameter
+setups. All 28 managed-only selections passed.
+
 ### Row buffer scheduling
 
 The [graph comparison](../../internal/ssac/testdata/fixed/rowbuffer.txt)
@@ -1200,8 +1240,8 @@ and staging. Publication includes a second input check.
 
 The [frame survey](../../research_coverage_test.go) uses the same
 source filters as the two fixed-layout surveys. It collects the
-reachable operations for both memory modes, then builds all 3,487
-distinct block shapes in one binary with the legacy dispatchers
+reachable operations for both memory modes, then builds all [3,347
+distinct block shapes](#ending-managed-blocks-at-changes-of-control) in one binary with the legacy dispatchers
 disabled. Each compiled block takes its operands from the current
 machine. The reference compiler refuses one additional ordinary
 setup after analysis because of [ambiguous operand order](../../internal/modeltest/operand_order_test.go).
