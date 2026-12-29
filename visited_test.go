@@ -83,9 +83,9 @@ func TestVisitedWidth(t *testing.T) {
 // Returning a table must preserve its capacity but none of its keys.
 // Rebinding a machine can change both the width and the initial hint.
 func TestVisitedReuse(t *testing.T) {
-	var scratch searchScratch
+	var scratch searchScratch[int]
 	for _, width := range []int{2, 0, 3, 1} {
-		v := scratch.take()
+		v := scratch.takeCompact()
 		v.reserve(0, width)
 		ids := make([]uint32, width)
 		for i := range 50 {
@@ -96,8 +96,8 @@ func TestVisitedReuse(t *testing.T) {
 				t.Fatalf("width %d, row %d", width, i)
 			}
 		}
-		scratch.put(v)
-		next := scratch.take()
+		scratch.putCompact(v)
+		next := scratch.takeCompact()
 		next.reserve(0, width)
 		if &next.slots[0] != &v.slots[0] || &next.rows[:1][0] != &v.rows[0] {
 			t.Fatal("lost table capacity")
@@ -105,12 +105,44 @@ func TestVisitedReuse(t *testing.T) {
 		if next.count != 0 || next.known(15, ids) {
 			t.Fatal("reused a previous key")
 		}
-		scratch.put(next)
+		scratch.putCompact(next)
 	}
-	v := scratch.take()
+	v := scratch.takeCompact()
 	v.reserve(1<<15, 8)
-	scratch.put(v)
-	if got := scratch.take(); got.rows != nil || got.slots != nil {
+	scratch.putCompact(v)
+	if got := scratch.takeCompact(); got.rows != nil || got.slots != nil {
 		t.Fatal("kept oversized table")
+	}
+}
+
+func TestSnapshotTableCollisions(t *testing.T) {
+	var scratch searchScratch[string]
+	table := scratch.takeCopies(3)
+	check := func(key string, known, fits bool) {
+		t.Helper()
+		// All rows start at the last slot and wrap to the first.
+		if k, f := table.claim(^uint64(0), key); k != known || f != fits {
+			t.Fatalf("claim(%q) = %v, %v, want %v, %v", key, k, f, known, fits)
+		}
+	}
+	for _, key := range []string{"a", "b", "c"} {
+		check(key, false, true)
+	}
+	check("d", false, false)
+	for _, key := range []string{"a", "b", "c"} {
+		check(key, true, true)
+	}
+	scratch.putCopies(&traversal[string]{copies: table})
+	if got := scratch.takeCopies(0); got != table {
+		t.Fatal("lost table")
+	}
+	for _, key := range table.keys[:cap(table.keys)] {
+		if key != "" {
+			t.Fatal("retained a string after the search")
+		}
+	}
+	check("a", false, true)
+	if scratch.takeCopies(maxScratchBytes) != nil {
+		t.Fatal("allocated oversized table")
 	}
 }

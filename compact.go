@@ -232,13 +232,13 @@ func (x *traversal[S]) compact() (err error) {
 	}
 	scratch := x.machine.execution.scratch()
 	if scratch != nil {
-		j.seen = scratch.take()
+		j.seen = scratch.takeCompact()
 	}
 	j.seen.reserve(x.opts.ExpectedStates, len(j.ids))
 	defer func() {
 		x.stats.States = j.seen.count
 		if scratch != nil {
-			scratch.put(j.seen)
+			scratch.putCompact(j.seen)
 			j.seen = visited{}
 		}
 	}()

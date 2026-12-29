@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"math/bits"
 	"reflect"
 	"runtime"
@@ -173,6 +174,7 @@ type traversal[S comparable] struct {
 	opts         Options
 	stats        Stats
 	seen         map[S]struct{}
+	copies       *snapshotTable[S]
 	progressSeen map[S]int // Tarjan positions in place of seen for a serial progress walk
 	ids          stateIDs
 	sleeps       map[S]uint64
@@ -334,7 +336,13 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	case m.Eventually != nil && opts.Workers <= 1:
 		x.progressSeen = make(map[Snapshot]int, opts.ExpectedStates)
 	default:
-		x.seen = make(map[Snapshot]struct{}, opts.ExpectedStates)
+		if scratch := m.execution.scratch(); scratch != nil && opts.Workers <= 1 {
+			x.copies = scratch.takeCopies(opts.ExpectedStates)
+			defer scratch.putCopies(&x)
+		}
+		if x.copies == nil {
+			x.seen = make(map[Snapshot]struct{}, opts.ExpectedStates)
+		}
 	}
 	if opts.Graph != nil {
 		x.machine = recordGraph(m, opts.Graph)
@@ -445,6 +453,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		err = exit
 	}
 	x.stats.States += len(x.seen) + len(x.sleeps)
+	if x.copies != nil {
+		x.stats.States += len(x.copies.keys)
+	}
 	if err == nil && len(m.Responses) > 0 && x.stats.Complete {
 		x.counted = true
 		if exit := original.isolated(func() { err = x.responses() }); exit != nil {
@@ -1096,6 +1107,14 @@ func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
 		}
 		x.stats.States++
 		return 0, false
+	}
+	if x.copies != nil {
+		if known, fits := x.copies.claim(maphash.Comparable(seed, key), key); fits {
+			return 0, known && !x.opts.Exhaustive
+		}
+		if x.seen == nil {
+			x.seen = make(map[S]struct{})
+		}
 	}
 	_, known := x.seen[key]
 	if !known {

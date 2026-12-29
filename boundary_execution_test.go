@@ -89,3 +89,65 @@ func TestCompiledJournalReuse(t *testing.T) {
 		})
 	}
 }
+
+// An earlier run can predict too few states. Revisit both sides of
+// the capacity boundary, then repeat with enough room for every key.
+func TestCompiledCopyReuse(t *testing.T) {
+	type state struct {
+		pad          [129]byte
+		depth, value int
+	}
+	m := Machine[state]{
+		Actors: 1,
+		Offer: func(s state, _ int) (string, int) {
+			if s.depth == 3 {
+				return "", 0
+			}
+			return "pick", 4
+		},
+		Resume: func(s state, c Choice) state {
+			s.depth++
+			s.value = c.Variant % 2
+			return s
+		},
+	}
+	want, err := m.Explore(Options{})
+	if err != nil || !want.Complete || want.States != 6 {
+		t.Fatal(want, err)
+	}
+	all, err := m.Explore(Options{Exhaustive: true})
+	if err != nil || all.Runs != 64 {
+		t.Fatal(all, err)
+	}
+	BindSSALabels(&m, []string{"pick"})
+	check := func(t *testing.T, run Machine[state], opts Options, expected Stats) {
+		t.Helper()
+		if got, err := run.Explore(opts); err != nil || got != expected {
+			t.Fatalf("%+v: got %v, %v, want %v", opts, got, err, expected)
+		}
+	}
+	check(t, m, Options{ExpectedStates: 3}, want)
+	cache := m.execution.scratch()
+	if cache.copies == nil || cap(cache.copies.keys) != 3 || cache.previous != 6 {
+		t.Fatal("did not use both the table and overflow map")
+	}
+	check(t, m, Options{}, want)
+	if cap(cache.copies.keys) != 6 {
+		t.Fatal("did not resize the table")
+	}
+	check(t, m, Options{Exhaustive: true}, all)
+	nested := m
+	nested.Check = func(state) error {
+		check(t, m, Options{}, want)
+		return nil
+	}
+	check(t, nested, Options{}, want)
+	for range 4 {
+		t.Run("concurrent", func(t *testing.T) {
+			t.Parallel()
+			for range 20 {
+				check(t, m, Options{}, want)
+			}
+		})
+	}
+}

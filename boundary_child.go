@@ -328,7 +328,7 @@ func NewStudyPanic(text, typ string) StudyPanic { return modelPanic{Fault(text),
 type compiledExecution[S comparable] = *executionData[S]
 
 type executionData[S comparable] struct {
-	workspace        *searchScratch
+	workspace        *searchScratch[S]
 	steps            command.Scheduling
 	mode             ModelMode
 	typed            searchMethods
@@ -338,7 +338,7 @@ type executionData[S comparable] struct {
 	bindings         compiledScript[S]
 }
 
-func (e *executionData[S]) scratch() *searchScratch {
+func (e *executionData[S]) scratch() *searchScratch[S] {
 	if e == nil {
 		return nil
 	}
@@ -381,7 +381,7 @@ func (m *Machine[S]) editExecution() *executionData[S] {
 func BindSSALabels[S comparable](m *Machine[S], labels []string) {
 	e := m.editExecution()
 	e.bindings.labels = labels
-	e.workspace = new(searchScratch)
+	e.workspace = new(searchScratch[S])
 }
 
 // BindSSAChoices associates each suspended ChooseNamed with its options.
