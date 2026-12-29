@@ -102,7 +102,8 @@ type Machine[Snapshot comparable] struct {
 	// Unstarted reports whether the actor is still at its initial entry.
 	// Once false it must remain false along that path.
 	Unstarted func(Snapshot, int) bool
-	// Representative selects one actor per equivalent group.
+	// Representative selects one actor per equivalent group. ReductionDPOR
+	// uses Canonical for state merging and ignores Representative.
 	Representative func(Snapshot, int) bool
 	// Access must include everything through the next gate. Independent
 	// actions must commute and preserve each other's enabled choices.
@@ -466,7 +467,10 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	// The steps of the sample can add to what the search stored.
 	full := err == nil && storage.check() != nil
 	if err == nil && !full && x.stats.Complete && opts.Symmetry && !original.untested && original.model == nil && route == nil {
-		if exit := original.isolated(func() { err = original.sampleSymmetry(x.stats, deadline, x.storage) }); exit != nil {
+		if exit := original.isolated(func() {
+			proof := original.symmetryProof(opts.Reduction)
+			err = proof.sampleSymmetry(x.stats, deadline, x.storage)
+		}); exit != nil {
 			err = exit
 			x.counted = true // the path of the search is complete
 		}

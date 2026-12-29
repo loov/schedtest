@@ -48,7 +48,11 @@ func (m *Machine[S]) bindLanes(first, count int, transfers func(S, int, func(int
 // Both are still valid successors of the same representative step.
 // Check that step against the full permutation, before the search
 // conservatively splits classes. Check a caller's replacement key as is.
-func (m Machine[S]) symmetryProof() Machine[S] {
+func (m Machine[S]) symmetryProof(reduction Reduction) Machine[S] {
+	if reduction == ReductionDPOR {
+		// DPOR considers every enabled actor before backtracking.
+		m.Representative = nil
+	}
 	if l := m.compiledLanes; l != nil && l.orbit != nil && reflect.ValueOf(m.Canonical) == reflect.ValueOf(l.pinned) {
 		m.Canonical = l.orbit
 	}
@@ -184,7 +188,7 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 		// Check every key we will use to compare the two searches,
 		// including keys supplied after compilation.
 		useKey := opts.Symmetry && (m.model == nil || m.model.indexed == nil)
-		proof := m.symmetryProof()
+		proof := m.symmetryProof(opts.Reduction)
 		if useKey {
 			if err := proof.verifyKeys(full.reached); err != nil {
 				return err

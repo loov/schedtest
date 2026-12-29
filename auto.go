@@ -19,7 +19,9 @@ func (m Machine[Snapshot]) Explain(o Options) string {
 		return "invalid options: " + err.Error()
 	}
 	o = o.forSchedule()
-	if o.Symmetry && m.symmetryReason != "" && m.Canonical != nil {
+	if o.Symmetry && o.Reduction == ReductionDPOR {
+		mode += ", symmetry by canonical key only"
+	} else if o.Symmetry && m.symmetryReason != "" && m.Canonical != nil {
 		mode += ", " + m.symmetryReason
 	}
 	if o.Symmetry && !o.Verify {

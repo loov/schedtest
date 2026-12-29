@@ -16,8 +16,9 @@ import (
 // their associated data preserves the behavior and checks of m. With
 // Symmetry enabled an unstarted actor waits for earlier unstarted peers
 // in the group that can run, so first steps follow registration order.
-// Later steps remain unrestricted. Only use this for roles with no
-// distinguished member, priority or ordering by actor ID.
+// Later steps remain unrestricted. ReductionDPOR ignores this order and
+// uses only the canonical key. Only use this for roles with no distinguished
+// member, priority or ordering by actor ID.
 //
 // Set Actors, Offer and Unstarted before calling it. The first-entry
 // rule keeps the Offer and Unstarted passed in here, so replacing them
@@ -373,7 +374,6 @@ func (m Machine[Snapshot]) sampleSymmetry(done Stats, deadline time.Time, storag
 		}
 	}()
 	defer catchPanic(&err)
-	m = m.symmetryProof()
 	x := symmetrySample[Snapshot]{Machine: &m, random: rand.New(rand.NewPCG(1, 2)), steps: sampleSteps(done.Steps)}
 	// The search looks at its limits before each step too.
 	x.stop = func() error {

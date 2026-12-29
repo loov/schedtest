@@ -249,3 +249,20 @@ func TestInterchangeableCustomReason(t *testing.T) {
 		t.Errorf("replaced existing explanation: %q", m.symmetryReason)
 	}
 }
+
+func TestDPORInterchangeable(t *testing.T) {
+	m := twoWriters()
+	m.Unstarted = func(s [2]int, i int) bool { return s[i] == 0 }
+	m = m.Interchangeable(0, 2)
+	m.Access = func([2]int, int) Access { return Access{Unknown: true} }
+	m.Representative = func([2]int, int) bool { panic("DPOR does not use Representative") }
+	for _, verify := range []bool{false, true} {
+		opts := Options{Reduction: ReductionDPOR, Symmetry: true, Verify: verify}
+		if mode := m.Explain(opts); !strings.Contains(mode, "canonical") || strings.Contains(mode, "registration order") {
+			t.Error(mode)
+		}
+		if st, err := m.Explore(opts); err != nil || !st.Complete || st.SymmetryDropped != "" {
+			t.Errorf("verify %t: %+v %v", verify, st, err)
+		}
+	}
+}
