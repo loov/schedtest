@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -42,10 +41,6 @@ func TestStudyBenchmarks(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log("results in", out)
-	var diag map[string]string
-	if os.Getenv("SCHEDTEST_STUDY_DIAG") != "" {
-		diag = studyDiagnostics(t)
-	}
 	targets := studyTargets
 	sliceStudy := os.Getenv("SCHEDTEST_STUDY_SLICES")
 	if sliceStudy == "publish" || sliceStudy == "edges" || sliceStudy == "graphs" || sliceStudy == "groups" {
@@ -133,34 +128,18 @@ func TestStudyBenchmarks(t *testing.T) {
 		// the reference and measure both fixed search layouts.
 		targets = []studyTarget{{dir: "examples/rowbuffer", name: "transferSSA", fixed: true}}
 	}
-	fixedOnly := os.Getenv("SCHEDTEST_STUDY_FIXED") != ""
-	if fixedOnly {
-		targets = slices.DeleteFunc(slices.Clone(targets), func(x studyTarget) bool { return !x.fixed })
-	}
+	targets = slices.DeleteFunc(slices.Clone(targets), func(x studyTarget) bool { return !x.fixed })
 	pkgs := map[string]*ssa.Package{}
-	var w wholeStudy
+
 	for _, target := range targets {
 		pkg := pkgs[target.dir]
 		if pkg == nil {
 			pkg = studyPackage(t, target.dir)
 			pkgs[target.dir] = pkg
 		}
-		if !readers {
-			if err := w.add(pkg.Func(target.name), ModelConfig{}); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	var whole map[string]string
-	if !readers {
-		start := time.Now()
-		whole = w.overlay(t)
-		t.Log("emit general", time.Since(start))
 	}
 	type executable struct{ dir, bin, mode, label string }
 	var binaries []executable
-	type block struct{ path, src string }
-	blocks := map[string]block{}
 	for _, target := range targets {
 		dir := target.dir
 		pkg := pkgs[dir]
@@ -171,37 +150,7 @@ func TestStudyBenchmarks(t *testing.T) {
 			}
 			return p
 		}
-		if _, ok := blocks[dir]; !ok && !readers {
-			// Limit block generation to the scenario's own package.
-			meta, err := gosource.List(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			files, err := meta.TestFiles(meta.TestGoFiles[0])
-			if err != nil {
-				t.Fatal(err)
-			}
-			start := time.Now()
-			src, n, err := GenerateBlocks(dir, files)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Log(dir, "emit regions", time.Since(start), "bytes", len(src), "blocks", n)
-			tmp := filepath.Join(t.TempDir(), "regions.go")
-			studyWrite(t, tmp, src)
-			if n > 0 {
-				blocks[dir] = block{path("regions_ssa_test.go"), tmp}
-			} else {
-				blocks[dir] = block{}
-			}
-		}
-		modes := []string{"model", "region", "whole"}
-		if readers {
-			modes = []string{"interpret"}
-		}
-		if fixedOnly {
-			modes = nil
-		}
+		var modes []string
 		if target.plan != "" {
 			modes = append(modes, "plan")
 		}
@@ -210,32 +159,15 @@ func TestStudyBenchmarks(t *testing.T) {
 		}
 		if rows {
 			modes = []string{"fixed", "reserved"}
-			if !fixedOnly {
-				modes = append(modes, "model")
-			}
 		}
 		if sliceStudy == "reserve" && target.fixed {
 			modes = []string{"fixed", "reserved"}
-		}
-		if target.name == "PageHits" {
-			modes = append(modes, "dispatch")
-		}
-		if diag != nil {
-			modes = []string{"region"}
 		}
 		for _, mode := range modes {
 			edits := map[string]string{}
 			init := "m,err:=st.Compile(" + target.name + ");if err!=nil{b.Fatal(err)}"
 			expectedStates := 0
 			switch mode {
-			case "interpret":
-				init = "m,err:=(st.ModelConfig{Interpret:true}).Compile(" + target.name + ");if err!=nil{b.Fatal(err)}"
-			case "whole":
-				edits = maps.Clone(whole)
-			case "region":
-				if x := blocks[dir]; x.src != "" {
-					edits[x.path] = x.src
-				}
 			case "plan":
 				if dir == "examples/selectcase" || dir == "examples/indexed" || dir == "examples/race" || dir == "examples/rowbuffer" {
 					addExamplePlan(t, dir, edits)
@@ -248,7 +180,7 @@ func TestStudyBenchmarks(t *testing.T) {
 				if plans != nil && target.plan == "newCountPlan" {
 					init += ";" + countCheck
 				}
-			case "fixed", "reserved", "dispatch":
+			case "fixed", "reserved":
 				start := time.Now()
 				src, err := studyFixed(pkg.Func(target.name))
 				if err != nil {
@@ -266,37 +198,15 @@ func TestStudyBenchmarks(t *testing.T) {
 					// this information without changing the state key.
 					expectedStates = 75
 				}
-				if mode == "dispatch" {
-					x := blocks[dir]
-					edits[x.path] = x.src
-					dest, err := filepath.Abs("study_storage.go")
-					if err != nil {
-						t.Fatal(err)
-					}
-					tmp := filepath.Join(t.TempDir(), "storage.go")
-					studyWrite(t, tmp, []byte(studyPageStorage))
-					edits[dest] = tmp
-					init = "m:=dispatchSSA()"
-				}
 			}
 			// Use the two-runner series for paired copied and compact
 			// searches. The general model exposes no compact journal.
-			paired := fixedOnly && (plans != nil || target.name == "PageHits")
+			paired := (plans != nil || target.name == "PageHits")
 			compact := (target.name == "Latency" || paired) && (mode == "fixed" || mode == "plan")
 			if rows || dir == "examples/selectcase" {
 				compact = mode == "fixed" || mode == "reserved"
 			}
-			var before, after, extra string
-			if mode == "dispatch" {
-				before = "checkDispatch(b)"
-				extra = studyPageAdapter
-			}
-			if diag != nil {
-				maps.Copy(edits, diag)
-				before = "st.StudyCounts=st.StudyReport{}"
-				after = `b.Logf("counts %+v",st.StudyCounts)`
-			}
-			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact, before, after, expectedStates, lanes != "") + extra
+			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact, "", "", expectedStates, lanes != "")
 			label := target.name + "." + mode
 			start := time.Now()
 			bin := studyBuild(t, dir, []byte(src), edits)
@@ -321,7 +231,7 @@ func TestStudyBenchmarks(t *testing.T) {
 			binaries = append(binaries, executable{dir, bin, mode, label})
 		}
 	}
-	if diag != nil || os.Getenv("SCHEDTEST_STUDY_BUILD") != "" {
+	if os.Getenv("SCHEDTEST_STUDY_BUILD") != "" {
 		return
 	}
 	logs := map[string]*strings.Builder{}
@@ -378,7 +288,7 @@ func TestStudyCheck(b *testing.T){
  %[6]s
  var bytes int64
  if m.StorageBytes!=nil{bytes=m.StorageBytes()}
- b.Log("states",stats.States,"steps",stats.Steps,"paths",stats.Runs,"bytes",bytes,"blocks",m.CompiledBlocks)
+ b.Log("states",stats.States,"steps",stats.Steps,"paths",stats.Runs,"bytes",bytes)
 }
 `
 

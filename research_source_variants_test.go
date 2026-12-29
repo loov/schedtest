@@ -162,8 +162,6 @@ func studyDeclared(t *testing.T, names []string) map[string]bool {
 	variants := map[string]sourceVariant{}
 	roots := map[string]map[*ssa.Function]bool{}
 	for _, call := range observed {
-		// Backend selection is not part of the source registration.
-		call.Config.Interpret = false
 		src, err := sourceConfig(call.Config)
 		if err != nil {
 			t.Fatal(call.File, call.Line, err)
@@ -241,8 +239,8 @@ type studySource struct {
 }
 
 // Instrument the reference binary only. Store the source configuration
-// before the caller can mutate its maps, and before an overlay sets the
-// internal Interpret flag. Never copy case inputs, outcomes or schedules.
+// before the caller can mutate its maps. Never copy case inputs, outcomes
+// or schedules.
 func recordStudySources(t *testing.T, dir, pattern string, names []string, reference map[string]bool) []studySource {
 	t.Helper()
 	tmp := t.TempDir()

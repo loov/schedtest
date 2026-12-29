@@ -84,7 +84,7 @@ func TestCompare(t *testing.T) {
 		if err != nil {
 			t.Fatal(x, err)
 		}
-		for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}} {
+		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
 			m, err := st.CompileCaseWithConfig(cfg, &x, setupSSA)
 			if err != nil {
 				t.Fatal(x, err)

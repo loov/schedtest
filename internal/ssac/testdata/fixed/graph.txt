@@ -28,89 +28,87 @@ func TestCompiled(t *testing.T) {
 // mapping so a lost merge cannot mask an extra merge elsewhere.
 func TestCompare(t *testing.T) {
 	f := graphMachineSSA()
-	for _, interpret := range []bool{false, true} {
-		m, err := modelSSA(st.ModelConfig{Interpret: interpret})
-		if err != nil {
-			t.Fatal(err)
+	m, err := modelSSA(st.ModelConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Sleep-only machines have no callback actors. Check the
+	// managed frame's reserved slots stay idle at every prefix.
+	wantActors := f.Actors
+	if f.Delay != nil {
+		wantActors += st.StudyCallbackSlots
+	}
+	if m.Actors != wantActors {
+		t.Fatal(m.Actors, f.Actors)
+	}
+	forward := map[st.ModelState]worldSSA{}
+	reverse := map[worldSSA]st.ModelState{}
+	leaves := 0
+	var walk func(st.ModelState, worldSSA, []st.Choice)
+	walk = func(a st.ModelState, b worldSSA, path []st.Choice) {
+		if old, ok := forward[a]; ok && old != b {
+			t.Fatal(path, "lost merge", old, b)
 		}
-		// Sleep-only machines have no callback actors. Check the
-		// interpreter's reserved slots stay idle at every prefix.
-		wantActors := f.Actors
-		if f.Delay != nil {
-			wantActors += st.StudyCallbackSlots
+		if old, ok := reverse[b]; ok && old != a && extraSSA == 0 {
+			t.Fatal(path, "extra merge", old, a, b)
 		}
-		if m.Actors != wantActors {
-			t.Fatal(m.Actors, f.Actors)
+		if _, visited := forward[a]; visited && allSSA == 0 {
+			return
 		}
-		forward := map[st.ModelState]worldSSA{}
-		reverse := map[worldSSA]st.ModelState{}
-		leaves := 0
-		var walk func(st.ModelState, worldSSA, []st.Choice)
-		walk = func(a st.ModelState, b worldSSA, path []st.Choice) {
-			if old, ok := forward[a]; ok && old != b {
-				t.Fatal(path, "lost merge", old, b)
+		forward[a], reverse[b] = b, a
+		if m.Check(a) != nil || f.Check != nil && f.Check(b) != nil {
+			t.Fatal(path, "invariant", b)
+		}
+		leaf := true
+		for i := range m.Actors {
+			l, n := m.Offer(a, i)
+			if i >= f.Actors {
+				if n != 0 {
+					t.Fatal(path, "unexpected callback", i, l, n)
+				}
+				continue
 			}
-			if old, ok := reverse[b]; ok && old != a && extraSSA == 0 {
-				t.Fatal(path, "extra merge", old, a, b)
+			label, count := f.Offer(b, i)
+			want := l
+			if m.Unstarted(a, i) {
+				want = st.StudyEntry(m, a, i)
 			}
-			if _, visited := forward[a]; visited && allSSA == 0 {
-				return
+			if n != count || n != 0 && want != label {
+				t.Fatal(path, i, want, n, label, count, b)
 			}
-			forward[a], reverse[b] = b, a
-			if m.Check(a) != nil || f.Check != nil && f.Check(b) != nil {
-				t.Fatal(path, "invariant", b)
-			}
-			leaf := true
-			for i := range m.Actors {
-				l, n := m.Offer(a, i)
-				if i >= f.Actors {
-					if n != 0 {
-						t.Fatal(path, "unexpected callback", i, l, n)
-					}
-					continue
-				}
-				label, count := f.Offer(b, i)
-				want := l
-				if m.Unstarted(a, i) {
-					want = st.StudyEntry(m, a, i)
-				}
-				if n != count || n != 0 && want != label {
-					t.Fatal(path, i, want, n, label, count, b)
-				}
-				for v := range n {
-					leaf = false
-					c := st.Choice{Actor: i, Label: l, Variant: v}
-					after := m.Resume(a, c)
-					c.Label = label
-					walk(after, f.Resume(b, c), append(path, c))
-				}
-			}
-			if m.Delay != nil || f.Delay != nil {
-				if m.Delay == nil || f.Delay == nil {
-					t.Fatal(path, "missing clock", b)
-				}
-				if m.Delay(a) != f.Delay(b) {
-					t.Fatal(path, "clock delay", m.Delay(a), f.Delay(b), b)
-				}
-				if d := m.Delay(a); d > 0 {
-					leaf = false
-					c := st.Choice{Actor: -1, Delay: d}
-					walk(m.Resume(a, c), f.Resume(b, c), append(path, c))
-				}
-			}
-			if leaf {
-				leaves++
-				if m.Terminal != nil && m.Terminal(a) != nil || f.Terminal != nil && f.Terminal(b) != nil {
-					t.Fatal(path, "deadlock", b)
-				}
+			for v := range n {
+				leaf = false
+				c := st.Choice{Actor: i, Label: l, Variant: v}
+				after := m.Resume(a, c)
+				c.Label = label
+				walk(after, f.Resume(b, c), append(path, c))
 			}
 		}
-		walk(m.Initial, f.Initial, nil)
-		if len(forward)-len(reverse) != extraSSA {
-			t.Fatal("model and compiled state counts", len(forward), len(reverse))
+		if m.Delay != nil || f.Delay != nil {
+			if m.Delay == nil || f.Delay == nil {
+				t.Fatal(path, "missing clock", b)
+			}
+			if m.Delay(a) != f.Delay(b) {
+				t.Fatal(path, "clock delay", m.Delay(a), f.Delay(b), b)
+			}
+			if d := m.Delay(a); d > 0 {
+				leaf = false
+				c := st.Choice{Actor: -1, Delay: d}
+				walk(m.Resume(a, c), f.Resume(b, c), append(path, c))
+			}
 		}
-		if allSSA != 0 && leaves != allSSA {
-			t.Fatal(leaves)
+		if leaf {
+			leaves++
+			if m.Terminal != nil && m.Terminal(a) != nil || f.Terminal != nil && f.Terminal(b) != nil {
+				t.Fatal(path, "deadlock", b)
+			}
 		}
+	}
+	walk(m.Initial, f.Initial, nil)
+	if len(forward)-len(reverse) != extraSSA {
+		t.Fatal("model and compiled state counts", len(forward), len(reverse))
+	}
+	if allSSA != 0 && leaves != allSSA {
+		t.Fatal(leaves)
 	}
 }

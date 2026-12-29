@@ -74,7 +74,7 @@ func TestStudyFrameBenchmarks(t *testing.T) {
 				}
 				src = fmt.Appendf(src, "\nconst nameSSA,stepsSSA,sourceBytesSSA=%q,%d,%d\n", tc.name, tc.steps, len(src))
 				over := map[string]string{dest: fixture}
-				guardRunners(t, over)
+
 				bin := studyBuild(t, dir, src, over)
 				label := filepath.Join(out, tc.name+"."+mode)
 				// The child binaries must outlive the subtest, including

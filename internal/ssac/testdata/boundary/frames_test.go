@@ -86,8 +86,7 @@ func framePaths(t *testing.T) {
 	}
 }
 
-func TestFrameReference(t *testing.T) { framePaths(t) }
-func TestFrameCompiled(t *testing.T)  { st.RunTest(t, framePaths) }
+func TestFrameCompiled(t *testing.T) { st.RunTest(t, framePaths) }
 
 type frameBudget struct {
 	Setup bool

@@ -42,7 +42,7 @@ func TestScript(t *testing.T) {
 }
 
 func TestModelWitnesses(t *testing.T) {
-	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {SharedMemory: true}} {
+	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}, {SharedMemory: true}} {
 		m, err := cfg.Compile(Publish)
 		if err != nil {
 			t.Fatal(err)

@@ -34,49 +34,7 @@ func sumWide2(w *wide, x int64) int64 {
 	return x + x + w.F00 + w.F01 + w.F02 + w.F03 + w.F04 + w.F05 + w.F06 + w.F07 + w.F08 + w.F09 + w.F10 + w.F11 + w.F12 + w.F13 + w.F14 + w.F15 + w.F16 + w.F17 + w.F18 + w.F19 + w.F20 + w.F21 + w.F22 + w.F23 + w.F24 + w.F25 + w.F26 + w.F27 + w.F28 + w.F29 + w.F30 + w.F31 + w.F32 + w.F33 + w.F34 + w.F35 + w.F36 + w.F37 + w.F38 + w.F39
 }
 
-// interpretBlock runs ops the way GenerateBlocks code would.
-func interpretBlock(ops []instruction) func(*Executor, *int, []int64, []int64) {
-	return func(e *Executor, pc *int, r, k []int64) {
-		get := func(i int32) int64 {
-			if i < 0 {
-				return k[^i]
-			}
-			return r[i]
-		}
-		for _, op := range ops {
-			switch op.kind {
-			case address, fieldLoad:
-				if get(op.x) == 0 {
-					e.NilDereference()
-				}
-				r[op.dst] = get(op.x) + int64(op.y)
-			case loadWord:
-				r[op.dst] = e.Load(get(op.x))
-			case storeWord:
-				e.Store(get(op.x), get(op.y))
-			case equal:
-				r[op.dst] = boolWord(get(op.x) == get(op.y))
-			case unequal:
-				r[op.dst] = boolWord(get(op.x) != get(op.y))
-			case integerOp:
-				r[op.dst] = e.Integer(token.Token(op.aux), get(op.x), get(op.y))
-			case sliceAddress:
-				r[op.dst] = e.Index(get(op.x), get(op.y), int64(op.aux))
-			case sliceLength:
-				r[op.dst] = e.Len(get(op.x))
-			case negate:
-				r[op.dst] = boolWord(get(op.x) == 0)
-			default:
-				panic("unexpected register opcode")
-			}
-			*pc++
-		}
-	}
-}
-
-// TestBlockAfterFieldLoad checks a field address whose load starts a
-// compiled block. Fusing the pair would skip the block and write the
-// block's register zero.
+// Check that calls after long sequences of field loads bind all instructions.
 func TestBlockAfterFieldLoad(t *testing.T) {
 	for _, scenario := range []func(*Scenario){
 		func(s *Scenario) {
@@ -96,50 +54,20 @@ func TestBlockAfterFieldLoad(t *testing.T) {
 		if _, err := m.Explore(Options{}); err != nil {
 			t.Fatal(err)
 		}
-		if compiledOnly {
-			if m.model.compiledBlocks == nil {
-				t.Fatal("missing compiled graph")
-			}
-			for _, f := range m.model.funcs {
-				if len(f.bodies) != len(f.code) {
-					t.Fatal("unbound instructions", f.fn)
-				}
-			}
-			continue
+		if m.model.compiledBlocks == nil {
+			t.Fatal("missing compiled graph")
 		}
-		var keys []string
 		for _, f := range m.model.funcs {
-			f.blocks(func(pc int, key string, ops []instruction) {
-				// Bind only blocks that follow an unbound field address.
-				if pc == 0 || f.fast[pc-1].kind != fieldLoad {
-					return
-				}
-				if _, loaded := compiled.LoadOrStore(key, registerBlock(interpretBlock(ops))); !loaded {
-					keys = append(keys, key)
-				}
-			})
-		}
-		defer haveBlocks.Store(haveBlocks.Load())
-		haveBlocks.Store(true)
-		m, err = Compile(scenario)
-		for _, key := range keys {
-			compiled.Delete(key)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if m.CompiledBlocks == 0 {
-			t.Fatal("no blocks bound")
-		}
-		if _, err := m.Explore(Options{}); err != nil {
-			t.Fatal(err)
+			if len(f.bodies) != len(f.code) {
+				t.Fatal("unbound instructions", f.fn)
+			}
 		}
 	}
 }
 
 // TestInstructionBudget puts a nil pointer access just inside and just
 // outside the available instruction budget. The first field read takes
-// two instructions even when the interpreter fuses them.
+// two instructions even when compiled together.
 func TestInstructionBudget(t *testing.T) {
 	m, err := Compile(func(s *Scenario) {
 		good := new(wide)
@@ -153,48 +81,18 @@ func TestInstructionBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	modes := []string{"fast", "reference", "region", "block"}
-	if compiledOnly {
-		modes = []string{"compiled"}
-	}
-	for _, mode := range modes {
-		for left := 0; left <= 4; left++ {
-			s := m.model.view(m.Initial).fork(0)
-			v := Executor{image: s, t: &s.actors[0]}
-			f := v.t.top()
-			if compiledOnly {
-				v.compiledPrefix = instructionLimit - left
-				v.runCompiled()
-			} else {
-				fn := *f.function
-				f.function = &fn
-				if f.fast[1].kind != fieldLoad || f.fast[3].kind != fieldLoad {
-					t.Fatalf("expected two field loads, got %v", f.fast)
-				}
-				block := interpretBlock(f.fast[:6])
-				f.fast = slices.Clone(f.fast)
-				switch mode {
-				case "region":
-					f.region = func(e *Executor, pc *int, r, k []int64, budget int) int {
-						block(e, pc, r, k)
-						return 6
-					}
-					f.fast[0] = instruction{kind: nativeRegion}
-				case "block":
-					f.native = []registerBlock{block}
-					f.fast[0] = instruction{kind: nativeBlock, x: 6}
-				}
-				v.reference = mode == "reference"
-				v.runFrames(instructionLimit - left)
-				v.reference = false
+	for left := 0; left <= 4; left++ {
+		s := m.model.view(m.Initial).fork(0)
+		v := Executor{image: s, t: &s.actors[0]}
+		f := v.t.top()
+		v.compiledPrefix = instructionLimit - left
+		v.runCompiled()
+		if left < 4 {
+			if !v.limited || f.pc != left {
+				t.Errorf("left %d: pc %d, want instruction limit: %s", left, f.pc, v.failure)
 			}
-			if left < 4 {
-				if !v.limited || f.pc != left {
-					t.Errorf("%s left %d: pc %d, want instruction limit: %s", mode, left, f.pc, v.failure)
-				}
-			} else if v.limited || !strings.Contains(v.failure, string(nilDereference)) {
-				t.Errorf("%s left %d: want nil panic, got %q", mode, left, v.failure)
-			}
+		} else if v.limited || !strings.Contains(v.failure, string(nilDereference)) {
+			t.Errorf("left %d: want nil panic, got %q", left, v.failure)
 		}
 	}
 }
@@ -215,90 +113,17 @@ func TestBranchBudget(t *testing.T) {
 	v := Executor{image: s, t: &s.actors[0]}
 	f := v.t.top()
 	var branch int
-	if compiledOnly {
-		branch = slices.IndexFunc(f.code, func(ins ssa.Instruction) bool { _, ok := ins.(*ssa.If); return ok })
-		if branch < 0 {
-			t.Fatal("missing branch")
-		}
-		v.compiledPrefix = instructionLimit - branch
-		v.runCompiled()
-	} else {
-		branch = slices.IndexFunc(f.fast, func(op instruction) bool { return op.branch })
-		if branch < 0 {
-			t.Fatal("missing fused branch")
-		}
-		// The fused operation starts one instruction before the branch.
-		branch++
-		v.runFrames(instructionLimit - branch)
+	branch = slices.IndexFunc(f.code, func(ins ssa.Instruction) bool { _, ok := ins.(*ssa.If); return ok })
+	if branch < 0 {
+		t.Fatal("missing branch")
 	}
+	v.compiledPrefix = instructionLimit - branch
+	v.runCompiled()
 	if !v.limited || f.pc != branch {
 		t.Errorf("branch at %d crossed the limit, pc %d: %s", branch, f.pc, v.failure)
 	}
 }
 
-func TestCompiledPanicCount(t *testing.T) {
-	var v Executor
-	for _, tt := range []struct{ first, current int }{{12, 15}, {1, 4}} {
-		v.compiledPrefix = 0
-		func() {
-			defer func() {
-				if p := recover(); p != nilDereference {
-					t.Errorf("panic = %v", p)
-				}
-			}()
-			defer v.CountOnPanic(&tt.current, tt.first)
-			v.NilDereference()
-		}()
-		if v.compiledPrefix != 3 {
-			t.Errorf("completed %d instructions before panic, want 3", v.compiledPrefix)
-		}
-	}
-}
-
-func TestNarrowRegion(t *testing.T) {
-	f := &function{fast: []instruction{{kind: narrowInteger, aux: uint16(token.ADD) | uint16(types.Uint8)<<8}, {kind: jump}, {kind: integerOp}, {kind: ret}, {kind: jump}}}
-	k, ok := f.regionKey()
-	if !ok {
-		t.Fatal("narrow operation not covered")
-	}
-	f.fast[0].aux = uint16(token.ADD) | uint16(types.Int8)<<8
-	if other, ok := f.regionKey(); !ok || k == other {
-		t.Fatal("signedness missing from key")
-	}
-	f.fast[0].aux = uint16(token.REM) | uint16(types.Uint8)<<8
-	if inRegion(f.fast[0]) {
-		t.Fatal("unexpected signedness-dependent operation")
-	}
-}
-
-// Both functions refer to array zero. The length and stride live in a
-// per-function table, so the register operands alone do not identify
-// interchangeable machine code.
-func TestArrayRegion(t *testing.T) {
-	f := &function{fast: []instruction{{kind: arrayAddress}, {kind: jump}, {kind: loadWord}, {kind: jump}}, arrays: []arrayShape{{n: 3, size: 1}}}
-	key, ok := f.regionKey()
-	if !ok {
-		t.Fatal("missing array code")
-	}
-	for _, shape := range []arrayShape{{n: 2, size: 1}, {n: 3, size: 2}, {n: 3, size: 1<<33 + 1}, {n: 1<<33 + 3, size: 1}} {
-		f.arrays[0] = shape
-		if k, ok := f.regionKey(); !ok || k == key {
-			t.Fatal("array key collision", shape)
-		}
-	}
-	defer haveBlocks.Store(haveBlocks.Load())
-	old := "R3" + key[2:]
-	RegisterRegion(old, func(*Executor, *int, []int64, []int64, int) int { panic("stale registration") })
-	defer compiledRegions.Delete(old)
-	f.arrays[0] = arrayShape{n: 3, size: 1}
-	new(program).bindBlocks(f)
-	if f.region != nil {
-		t.Fatal("bound stale code")
-	}
-}
-
-// TestSliceStride checks the allocation-free size test against Go's
-// layout. The model still reserves a word for an empty value.
 func TestSliceStride(t *testing.T) {
 	field := func(name string, typ types.Type) *types.Var {
 		return types.NewField(token.NoPos, nil, name, typ, false)

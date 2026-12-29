@@ -356,7 +356,7 @@ func guardedPackageBinary(t *testing.T, b gosource.Build, meta gosource.Package,
 	// The production builder adds files without replacing any. Supply
 	// the runner traps as the input overlay it would get from go test.
 	guards := map[string]string{}
-	guardRunners(t, guards)
+
 	data, err := json.Marshal(map[string]any{"Replace": guards})
 	if err != nil {
 		t.Fatal(err)

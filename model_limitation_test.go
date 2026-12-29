@@ -33,7 +33,7 @@ var faults = map[string]string{
 // in a diagnostic replay, where nothing recovers and every panic comes
 // back as an error. They need no entries in faults.
 var setupFiles = map[string]bool{
-	"model.go": true, "model_case.go": true, "model_compile.go": true, "model_generate.go": true, "model_history.go": true,
+	"model.go": true, "model_case.go": true, "model_compile.go": true, "model_history.go": true,
 	"model_infer.go": true, "model_lanes.go": true, "model_scratch.go": true,
 }
 

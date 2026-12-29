@@ -64,24 +64,28 @@ func BenchmarkTransferFirst(b *testing.B) {
 	schedtest.RunBenchmark(b, func(b *testing.B) { firstTransfer(b, true) })
 }
 
-// BenchmarkTransferModel measures the same graph with the default model.
-func BenchmarkTransferModel(b *testing.B) {
-	firstTransfer(b, false)
+// BenchmarkTransferManaged forces managed frames with an instruction limit.
+func BenchmarkTransferManaged(b *testing.B) {
+	schedtest.RunBenchmark(b, func(b *testing.B) { firstTransfer(b, false) })
 }
 
-func firstTransfer(b *testing.B, compiled bool) {
-	if _, err := schedtest.Compile(transferSSA); err != nil {
+func firstTransfer(b *testing.B, fixed bool) {
+	cfg := schedtest.ModelConfig{}
+	if !fixed {
+		cfg.MaxInstructions = 10000
+	}
+	if _, err := cfg.Compile(transferSSA); err != nil {
 		b.Fatal(err)
 	}
 	for _, mode := range []string{"direct", "compact", "storage", "checkpoint"} {
-		if !compiled && mode == "compact" {
+		if !fixed && mode == "compact" {
 			continue
 		}
 		b.Run(mode, func(b *testing.B) {
 			b.ReportAllocs()
 			var stats schedtest.Stats
 			for b.Loop() {
-				m, err := schedtest.Compile(transferSSA)
+				m, err := cfg.Compile(transferSSA)
 				if err != nil {
 					b.Fatal(err)
 				}

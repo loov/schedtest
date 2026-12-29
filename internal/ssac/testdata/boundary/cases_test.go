@@ -89,7 +89,7 @@ func TestCaseRejections(t *testing.T) {
 		if got, err := m.Explore(st.Options{}); err != nil || !got.Complete {
 			t.Fatal(got, err)
 		}
-		if _, err := st.CompileCaseWithConfig(st.ModelConfig{Interpret: true}, 2, variable); err == nil {
+		if _, err := st.CompileCaseWithConfig(st.ModelConfig{Mode: 255}, 2, variable); err == nil {
 			t.Fatal("ignored config")
 		}
 		if _, err := st.CompileCase[int](1, nil); err == nil {

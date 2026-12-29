@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+var crossVariant func() TestVariant
+
 func TestMain(*testing.M) {
 	variants := []TestVariant{
 		{overlayExample, missingOverlay()},
@@ -17,6 +19,9 @@ func TestMain(*testing.M) {
 		{rejectedBranch, ModelConfig{Reject: []string{"os.Getenv"}}},
 		{rejectedBranch, ModelConfig{Reject: []string{"os.Getwd"}}},
 		{TestDirectiveReplacementChain, ModelConfig{Replace: map[string]string{"schedtest.plainOperation": Replacement(lockedOperation), "schedtest.lockedOperation": Replacement(otherOperation)}}},
+	}
+	if crossVariant != nil {
+		variants = append(variants, crossVariant())
 	}
 	for _, tc := range []struct {
 		owner any

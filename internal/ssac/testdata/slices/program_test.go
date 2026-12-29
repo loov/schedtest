@@ -7,7 +7,7 @@ import (
 )
 
 func TestGrow(t *testing.T) {
-	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}} {
+	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
 		m, err := cfg.Compile(Grow)
 		if err != nil {
 			t.Fatal(err)
@@ -68,7 +68,7 @@ func TestShared(t *testing.T) {
 }
 
 func TestIdentity(t *testing.T) {
-	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}} {
+	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}} {
 		m, err := cfg.Compile(Identity)
 		if err != nil {
 			t.Fatal(err)
@@ -81,7 +81,7 @@ func TestIdentity(t *testing.T) {
 }
 
 func TestRebind(t *testing.T) {
-	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}} {
+	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
 		m, err := cfg.Compile(Rebind)
 		if err != nil {
 			t.Fatal(err)
@@ -107,7 +107,7 @@ func TestPublish(t *testing.T) {
 		fn                         func(*st.Scenario)
 		states, steps, runs, paths int
 	}{{Reassign, 1, 1, 1, 1}, {Publish, 63, 84, 33, 80}, {Replace, 83, 132, 57, 280}} {
-		for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}} {
+		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
 			m, err := cfg.Compile(tc.fn)
 			if err != nil {
 				t.Fatal(err)

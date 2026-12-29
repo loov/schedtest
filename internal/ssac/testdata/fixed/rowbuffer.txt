@@ -66,12 +66,16 @@ func writers[S comparable](t *testing.T, m st.Machine[S], first int) S {
 }
 
 func TestTransferGraph(t *testing.T) {
+	configs := []st.ModelConfig{{}, {MaxInstructions: 10000}, observeTransfer(t)}
+	st.RunTestWithVariants(t, configs, func(t *testing.T) { checkTransferGraph(t, configs) })
+}
+func checkTransferGraph(t *testing.T, configs []st.ModelConfig) {
 	p := newTransfer().Machine
 	g, err := p.Explore(st.Options{})
 	if err != nil || !g.Complete || g.States != 775 || g.Steps != 2350 || g.Runs != 1576 {
 		t.Fatal(g, err)
 	}
-	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, observeTransfer(t)} {
+	for _, cfg := range configs {
 		m, err := cfg.Compile(transferSSA)
 		if err != nil {
 			t.Fatal(err)
@@ -152,7 +156,7 @@ func TestTransferGraph(t *testing.T) {
 		checkRoutes(t, p, m)
 		// The graph walk includes the initial state. Explore counts successors.
 		if len(queue) != 1388 || steps != 4332 || len(worlds) != g.States+1 || entries != 734 || finishes != 8 || terminals != 1 {
-			t.Fatal(cfg.Interpret, cfg.Overlay != nil, len(queue), steps, len(worlds), entries, finishes, terminals)
+			t.Fatal(cfg.MaxInstructions, cfg.Overlay != nil, len(queue), steps, len(worlds), entries, finishes, terminals)
 		}
 	}
 }

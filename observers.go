@@ -114,7 +114,6 @@ var machineHooks = [...]struct {
 	{"Representative", inWalk | searchOnly},
 	{"Access", inWalk | inRecord | searchOnly},
 	{"Mutation", inWalk | searchOnly},
-	{"CompiledBlocks", inWalk | searchOnly},
 }
 
 // unchanged reports whether two machines agree in the fields with the given

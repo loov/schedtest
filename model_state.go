@@ -34,7 +34,7 @@ type program struct {
 	scratchWords  []byte
 	scratchRanges []object
 	scratchDirty  []int64 // scratch words written since the last reset
-	boundBlocks   int
+
 	directLimit   int   // instruction budget when no shared access can park a block
 	runAddr       int64 // opaque native Run embedded in Scenario
 	historyAddr   int64
@@ -815,14 +815,9 @@ func build(root *ssa.Function, mode ModelMode, a analysis, terminal terminalChec
 		}
 	}
 	p := s.program
-	if haveBlocks.Load() && p.compiledBlocks == nil && !p.interpret && !p.reference {
-		for _, fn := range a.functions {
-			p.compiledFunction(fn)
-		}
-	}
 	m := newModelMachine(len(s.actors))
 	m.model = p
-	m.CompiledBlocks = p.boundBlocks
+
 	m.Initial = s.freeze()
 	m.Unstarted = func(state ModelState, id int) bool {
 		p.mu.Lock()
@@ -863,7 +858,7 @@ func build(root *ssa.Function, mode ModelMode, a analysis, terminal terminalChec
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		src := p.view(state)
-		if src.flat == nil && !p.interpret {
+		if src.flat == nil && !p.uncached {
 			// Keep the successor ready for Check and the next step. A
 			// failed fork must not leave the old ID pointing at new data.
 			dst := &p.views[p.recent^1]
@@ -960,7 +955,7 @@ func build(root *ssa.Function, mode ModelMode, a analysis, terminal terminalChec
 		m.built = &built
 		p.bindEntry(&m)
 	}
-	if s.flat == nil && !p.interpret {
+	if s.flat == nil && !p.uncached {
 		original := m
 		m.recordResume = func(current Machine[ModelState], rec *stepRecord) func(ModelState, Choice) ModelState {
 			// Recording would bypass a Resume or Access that the caller

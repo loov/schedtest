@@ -145,7 +145,7 @@ func checkStudyAllocs(t *testing.T, dir string, code []byte, params, steps int) 
 		t.Fatal(err)
 	}
 	over := map[string]string{dest: tmp}
-	guardRunners(t, over)
+
 	bin := studyBuild(t, dir, code, over)
 	t.Log(studyRun(t, dir, bin, "-test.run=^TestTransitions$", "-test.v"))
 }

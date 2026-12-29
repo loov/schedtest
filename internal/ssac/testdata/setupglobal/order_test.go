@@ -8,8 +8,8 @@ import (
 
 func TestOperandOrderModels(t *testing.T) {
 	for _, shared := range []bool{false, true} {
-		for _, interpret := range []bool{false, true} {
-			checkOperandOrder(t, st.ModelConfig{Interpret: interpret, SharedMemory: shared})
+		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference} {
+			checkOperandOrder(t, st.ModelConfig{Mode: mode, SharedMemory: shared})
 		}
 	}
 }
@@ -40,7 +40,7 @@ func checkOperandOrder(t *testing.T, cfg st.ModelConfig) {
 		for _, o := range []st.Options{{Exhaustive: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 			got, err := m.Explore(o)
 			if err != nil || !got.Complete || o.Exhaustive && got.Runs != want {
-				t.Errorf("%s (shared=%t, interpret=%t, exhaustive=%t): %+v, %v", tc.name, cfg.SharedMemory, cfg.Interpret, o.Exhaustive, got, err)
+				t.Errorf("%s (shared=%t, mode=%d, exhaustive=%t): %+v, %v", tc.name, cfg.SharedMemory, cfg.Mode, o.Exhaustive, got, err)
 			}
 		}
 	}

@@ -81,10 +81,6 @@ func TestControls(t *testing.T) {
 	})
 }
 
-func TestControlModel(t *testing.T) {
-	checkControls(t, st.ModelConfig{Interpret: true, Yield: []string{"variants.wait"}, Reject: []string{"os.Getenv"}})
-}
-
 func checkControls(t *testing.T, cfg st.ModelConfig) {
 	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 		cfg.Mode = mode

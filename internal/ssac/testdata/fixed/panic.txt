@@ -47,7 +47,7 @@ func TestCompare(t *testing.T) {
 	if f.Actors == 1 {
 		schedules = []string{"0,0.1,0", "0,0.2,0", "0,0.3,0", "0,0.4,0", "0,0.5,0,0", "0,0.6,0"}
 	}
-	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}} {
+	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
 		m, err := cfg.Compile(setupSSA)
 		if err != nil {
 			t.Fatal(err)

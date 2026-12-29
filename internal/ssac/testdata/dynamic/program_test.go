@@ -121,6 +121,10 @@ func TestDynamic(t *testing.T) {
 		if errors.As(err, &f) {
 			err = f.Cause
 		}
+		var limitErr st.Limitation
+		if errors.As(err, &limitErr) {
+			err = limitErr
+		}
 		fmt.Printf("budget %d %T %v\n", limit, err, err)
 	}
 }

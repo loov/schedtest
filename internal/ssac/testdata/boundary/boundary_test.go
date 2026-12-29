@@ -244,9 +244,6 @@ func TestCompile(t *testing.T) {
 				t.Fatal(mode, got, err)
 			}
 		}
-		if _, err := (st.ModelConfig{SharedMemory: true, Interpret: true}).Compile(count); err == nil {
-			t.Fatal("ignored Interpret")
-		}
 		for range 4 {
 			t.Run("parallel", func(t *testing.T) {
 				t.Parallel()

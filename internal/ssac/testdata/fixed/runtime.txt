@@ -23,45 +23,11 @@ func StudyWorkspace[S comparable](m Machine[S], compact bool) int {
 	return cap(c.copies.slots)*4 + cap(c.copies.keys)*int(unsafe.Sizeof(m.Initial))
 }
 
-// Share the model's panic identity and group replay labels with test
-// overlays without adding an API to the production runtime.
-func BindSSALanes[S comparable](m *Machine[S], first, count int, transfers func(S, int, func(int, int, int)), pinned func(*S) bool) {
-	m.bindSSALanes(first,count,transfers,pinned)
-}
-
-func BindSSAEntry[S comparable](m *Machine[S], independent func(int) bool) {
-	m.bindSSAEntry(independent)
-}
-
 func StudyRejectedSwap(err error) int {
 	if v, ok := err.(swapViolation); ok {
 		return v.left
 	}
 	return -1
-}
-
-type StudyPanic = modelPanic
-
-func NewStudyPanic(text, typ string) StudyPanic {
-	return modelPanic{Fault(text), typ}
-}
-
-func SSAPredicateMisuse(site, reason string) {
-	panic(misuse(site + ": " + reason))
-}
-
-type SSATime = ssaTime
-
-func SSANow(now int64) SSATime { return ssaNow(now) }
-
-const SSALastClock = lastClock
-const SSAMaxText = maxText
-
-func SSAChoiceCount(n int, site string) int {
-	if n < 1 {
-		panic(misuse(site + ": invalid choice count"))
-	}
-	return n
 }
 
 func StudyEntry(m Machine[ModelState], s ModelState, id int) string {
@@ -90,40 +56,8 @@ func StudyInline(cfg ModelConfig, source string, line int, input ...any) (Machin
 	if len(input) == 1 {
 		a.input = reflect.ValueOf(input[0])
 	}
+	a.compiledBlocks = &generatedBlocks
 	return build(root, cfg.Mode, a, nil), nil
-}
-
-func BindSSAPredicate[S comparable](m *Machine[S], name string, holds func(S) bool, cover bool) {
-	m.bindSSAPredicate(name, holds, cover)
-}
-
-func BindSSALabels[S comparable](m *Machine[S], labels []string) {
-	m.execution.workspace = new(searchScratch[S])
-	if b := m.execution.script(); b != nil {
-		b.labels = labels
-	}
-}
-
-// Standalone typed searches use numeric variants. Only the compiled
-// child has a ModelState view that can resolve a named script.
-func BindSSAChoices[S comparable](m *Machine[S], options func(S, int) []string) {
-	if b := m.execution.script(); b != nil {
-		b.options = options
-	}
-}
-
-type SSAChannelStep = ssaChannelStep
-
-func BindSSAChannelHistory[S comparable](m *Machine[S], step func(*S, Choice) SSAChannelStep) {
-	m.bindSSAChannelHistory(step)
-}
-
-func BindSSAWaitGroupHistory[S comparable](m *Machine[S], wait func(*S, int) (string, int32)) {
-	m.bindSSAWaitGroupHistory(wait)
-}
-
-func BindSSAMemoryHistory[S comparable](m *Machine[S], access func(*S, int) (int64, string), syncs ...func(*S, *S, int, func(int, string))) {
-	m.bindSSAMemoryHistory(access, syncs...)
 }
 
 const StudyCallbackSlots = callbackSlots

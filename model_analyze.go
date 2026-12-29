@@ -40,7 +40,7 @@ type analysis struct {
 	probes       bool
 	waiters      bool
 	sharedMemory bool
-	interpret    bool
+	uncached     bool
 	contexts     bool
 	box          map[*ssa.MakeInterface]int64
 	boxStorage   map[*ssa.MakeInterface]boxStorage // only for atomic.Value.CompareAndSwap
@@ -112,7 +112,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 			return analysis{}, fmt.Errorf("model: cannot reject or yield a replaced function: %s", key)
 		}
 	}
-	a := analysis{sharedMemory: cfg.SharedMemory, guarded: cfg.SharedMemory, interpret: cfg.Interpret || cfg.SharedMemory, box: map[*ssa.MakeInterface]int64{}, replacements: map[*ssa.Function]*ssa.Function{}}
+	a := analysis{sharedMemory: cfg.SharedMemory, guarded: cfg.SharedMemory, uncached: len(cfg.Overlay) != 0 || cfg.SharedMemory, box: map[*ssa.MakeInterface]int64{}, replacements: map[*ssa.Function]*ssa.Function{}}
 	if cfg.MaxCallDepth < 0 || cfg.MaxInstructions < 0 || cfg.MaxHeapWords < 0 || cfg.MaxHeapWords > 1<<27 {
 		return analysis{}, fmt.Errorf("model: limits must be nonnegative and MaxHeapWords cannot exceed %d", 1<<27)
 	}
@@ -123,7 +123,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	var fresh map[*ssa.Global]bool
 	if cfg.FreshGlobals {
 		a.pkgInit = root.Pkg.Func("init")
-		a.interpret = true
+		a.uncached = true
 		fresh = make(map[*ssa.Global]bool)
 	}
 	a.pools = map[*ssa.Global]*ssa.Function{}

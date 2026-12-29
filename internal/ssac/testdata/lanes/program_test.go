@@ -63,7 +63,7 @@ func TestCaseLaneCallback(t *testing.T) {
 }
 
 func TestLaneCallbackRestrictions(t *testing.T) {
-	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}} {
+	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}} {
 		if _, err := cfg.Compile(InferredCallback); err == nil {
 			t.Fatal("inferred lanes through a callback")
 		}

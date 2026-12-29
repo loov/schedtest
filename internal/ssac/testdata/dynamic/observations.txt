@@ -1,0 +1,152 @@
+trace [0:actor/0 0:receiver/0 0:leaf/0 0:aliased/0]
+trace [0:actor/0 0:receiver/1 0:leaf/0 0:aliased/0]
+search 7 2 7
+trace [0:writer[0]/0 0:publish/0 1:writer[1]/0 1:publish/0]
+failure invariant failed at program_test.go:73 [0:writer[0]/0 0:publish/0 1:writer[1]/0 1:publish/0]
+search 3 1 4
+trace [0:write/0 0:channel/0 1:wait/0 1:channel/0 elapse 1s]
+trace [0:write/0 0:channel/0 1:wait/0 elapse 1s 1:channel/0]
+trace [0:write/0 0:channel/0 1:wait/0 elapse 1s 1:channel/1]
+trace [0:write/0 1:wait/0 0:channel/0]
+trace [0:write/0 1:wait/0 0:channel/1 1:handoff/0]
+trace [0:write/0 1:wait/0 0:channel/1 elapse 1s 1:handoff/0]
+trace [0:write/0 1:wait/0 elapse 1s 0:channel/0]
+trace [0:write/0 1:wait/0 elapse 1s 1:channel/0 0:channel/0]
+trace [1:wait/0 0:write/0]
+trace [1:wait/0 elapse 1s 0:write/0]
+trace [1:wait/0 elapse 1s 1:channel/0 0:write/0]
+search 15 11 24
+trace [0:actor/0 0:receiver/0 0:leaf/0 0:write/0 0:read/0 0:write/0 0:read/0 0:write/0 0:read/0 0:write/0 0:read/0 0:write/0 0:read/0 0:write/0 0:read/0 0:read/0 0:read/0 0:read/0 0:write/0 0:aliased/0 0:read/0 0:read/0 0:read/0 0:read/0 0:read/0 0:read/0 0:read/0 0:read/0]
+trace [0:actor/0 0:receiver/1 0:leaf/0 0:write/0 0:read/0 0:write/0 0:read/0 0:write/0 0:read/0 0:write/0 0:read/0 0:write/0 0:read/0 0:write/0 0:read/0 0:read/0 0:read/0 0:read/0 0:write/0 0:aliased/0 0:read/0 0:read/0 0:read/0 0:read/0 0:read/0 0:read/0 0:read/0 0:read/0]
+search 55 2 55
+trace [0:writer[0]/0 0:read/0 0:publish/0 0:write/0 1:writer[1]/0 1:read/0 1:publish/0 1:write/0]
+failure invariant failed at program_test.go:73 [0:writer[0]/0 0:read/0 0:publish/0 0:write/0 1:writer[1]/0 1:read/0 1:publish/0 1:write/0]
+search 7 1 8
+trace [0:write/0 0:read/0 0:channel/0 1:wait/0 1:read/0 1:channel/0 elapse 1s]
+trace [0:write/0 0:read/0 0:channel/0 1:wait/0 1:read/0 elapse 1s 1:channel/0]
+trace [0:write/0 0:read/0 0:channel/0 1:wait/0 1:read/0 elapse 1s 1:channel/1]
+trace [0:write/0 0:read/0 1:wait/0 0:channel/0]
+trace [0:write/0 0:read/0 1:wait/0 1:read/0 0:channel/0]
+trace [0:write/0 0:read/0 1:wait/0 1:read/0 0:channel/1 1:handoff/0]
+trace [0:write/0 0:read/0 1:wait/0 1:read/0 0:channel/1 elapse 1s 1:handoff/0]
+trace [0:write/0 0:read/0 1:wait/0 1:read/0 elapse 1s 0:channel/0]
+trace [0:write/0 0:read/0 1:wait/0 1:read/0 elapse 1s 1:channel/0 0:channel/0]
+trace [0:write/0 1:wait/0 0:read/0]
+trace [0:write/0 1:wait/0 1:read/0 0:read/0]
+trace [0:write/0 1:wait/0 1:read/0 elapse 1s 0:read/0]
+trace [0:write/0 1:wait/0 1:read/0 elapse 1s 1:channel/0 0:read/0]
+trace [1:wait/0 0:write/0]
+trace [1:wait/0 1:read/0 0:write/0]
+trace [1:wait/0 1:read/0 elapse 1s 0:write/0]
+trace [1:wait/0 1:read/0 elapse 1s 1:channel/0 0:write/0]
+search 23 17 38
+budget 1 schedtest.Limitation model: program_test.go:31 exercise: no scheduling point within 1 instructions
+budget 2 schedtest.Limitation model: program_test.go:30 exercise: no scheduling point within 2 instructions
+budget 3 schedtest.Limitation model: program_test.go:31 exercise: no scheduling point within 3 instructions
+budget 4 schedtest.Limitation model: program_test.go:30 exercise: no scheduling point within 4 instructions
+budget 5 schedtest.Limitation model: program_test.go:31 exercise: no scheduling point within 5 instructions
+budget 6 schedtest.Limitation model: program_test.go:30 exercise: no scheduling point within 6 instructions
+budget 7 schedtest.Limitation model: program_test.go:31 exercise: no scheduling point within 7 instructions
+budget 8 schedtest.Limitation model: program_test.go:31 exercise: no scheduling point within 8 instructions
+budget 9 schedtest.Limitation model: program_test.go:31 exercise: no scheduling point within 9 instructions
+budget 10 schedtest.Limitation model: program_test.go:32 exercise: no scheduling point within 10 instructions
+budget 11 schedtest.Limitation model: program_test.go:32 exercise: no scheduling point within 11 instructions
+budget 12 schedtest.Limitation model: program_test.go:32 exercise: no scheduling point within 12 instructions
+budget 13 schedtest.Limitation model: program_test.go:32 exercise: no scheduling point within 13 instructions
+budget 14 schedtest.Limitation model: program_test.go:33 exercise: no scheduling point within 14 instructions
+budget 15 schedtest.Limitation model: program_test.go:33 exercise: no scheduling point within 15 instructions
+budget 16 schedtest.Limitation model: program_test.go:33 exercise: no scheduling point within 16 instructions
+budget 17 schedtest.Limitation model: program_test.go:33 exercise: no scheduling point within 17 instructions
+budget 18 schedtest.Limitation model: program_test.go:33 exercise: no scheduling point within 18 instructions
+budget 19 schedtest.Limitation model: program_test.go:33 exercise: no scheduling point within 19 instructions
+budget 20 schedtest.Limitation model: program_test.go:30 exercise: no scheduling point within 20 instructions
+budget 21 schedtest.Limitation model: program_test.go:34 exercise: no scheduling point within 21 instructions
+budget 22 schedtest.Limitation model: program_test.go:30 exercise: no scheduling point within 22 instructions
+budget 23 schedtest.Limitation model: program_test.go:27 nested: no scheduling point within 23 instructions
+budget 24 schedtest.Limitation model: program_test.go:27 nested: no scheduling point within 24 instructions
+budget 25 schedtest.Limitation model: program_test.go:21 nested: no scheduling point within 25 instructions
+budget 26 schedtest.Limitation model: program_test.go:21 nested: no scheduling point within 26 instructions
+budget 27 schedtest.Limitation model: program_test.go:21 nested: no scheduling point within 27 instructions
+budget 28 schedtest.Limitation model: program_test.go:22 nested: no scheduling point within 28 instructions
+budget 29 schedtest.Limitation model: program_test.go:23 nested: no scheduling point within 29 instructions
+budget 30 schedtest.Limitation model: program_test.go:21 nested: no scheduling point within 30 instructions
+budget 31 schedtest.Limitation model: program_test.go:24 nested: no scheduling point within 31 instructions
+budget 32 schedtest.Limitation model: program_test.go:22 nested$1: no scheduling point within 32 instructions
+budget 33 schedtest.Limitation model: program_test.go:22 nested$1: no scheduling point within 33 instructions
+budget 34 schedtest.Limitation model: program_test.go:21 nested: no scheduling point within 34 instructions
+budget 35 schedtest.Limitation model: program_test.go:21 nested: no scheduling point within 35 instructions
+budget 36 schedtest.Limitation model: program_test.go:21 nested: no scheduling point within 36 instructions
+budget 37 schedtest.Limitation model: program_test.go:27 nested: no scheduling point within 37 instructions
+budget 38 schedtest.Limitation model: program_test.go:34 exercise$1: no scheduling point within 38 instructions
+budget 39 schedtest.Limitation model: program_test.go:34 exercise$1: no scheduling point within 39 instructions
+budget 40 schedtest.Limitation model: program_test.go:41 exercise$1: no scheduling point within 40 instructions
+budget 41 schedtest.Limitation model: program_test.go:34 exercise$1: no scheduling point within 41 instructions
+budget 42 schedtest.Limitation model: program_test.go:41 exercise$1: no scheduling point within 42 instructions
+budget 43 schedtest.Limitation model: program_test.go:34 exercise$1: no scheduling point within 43 instructions
+budget 44 schedtest.Limitation model: program_test.go:44 exercise$1: no scheduling point within 44 instructions
+budget 45 schedtest.Limitation model: program_test.go:44 exercise$1: no scheduling point within 45 instructions
+budget 46 schedtest.Limitation model: program_test.go:44 exercise$1: no scheduling point within 46 instructions
+budget 47 schedtest.Limitation model: program_test.go:44 exercise$1: no scheduling point within 47 instructions
+budget 48 schedtest.Limitation model: program_test.go:15 apply: no scheduling point within 48 instructions
+budget 49 schedtest.Limitation model: program_test.go:15 apply: no scheduling point within 49 instructions
+budget 50 schedtest.Limitation model: program_test.go:15 apply: no scheduling point within 50 instructions
+budget 51 schedtest.Limitation model: program_test.go:15 apply: no scheduling point within 51 instructions
+budget 52 schedtest.Limitation model: program_test.go:15 apply: no scheduling point within 52 instructions
+budget 53 schedtest.Limitation model: program_test.go:15 apply: no scheduling point within 53 instructions
+budget 54 schedtest.Limitation model: program_test.go:44 exercise$1: no scheduling point within 54 instructions
+budget 55 schedtest.Limitation model: program_test.go:44 exercise$1: no scheduling point within 55 instructions
+budget 56 schedtest.Limitation model: program_test.go:44 exercise$1: no scheduling point within 56 instructions
+budget 57 schedtest.Limitation model: program_test.go:44 exercise$1: no scheduling point within 57 instructions
+budget 58 schedtest.Limitation model: program_test.go:44 exercise$1: no scheduling point within 58 instructions
+budget 59 schedtest.Limitation model: program_test.go:45 exercise$1: no scheduling point within 59 instructions
+budget 60 <nil> <nil>
+budget 61 <nil> <nil>
+budget 62 <nil> <nil>
+budget 63 <nil> <nil>
+budget 64 <nil> <nil>
+budget 65 <nil> <nil>
+budget 66 <nil> <nil>
+budget 67 <nil> <nil>
+budget 68 <nil> <nil>
+budget 69 <nil> <nil>
+budget 70 <nil> <nil>
+budget 71 <nil> <nil>
+budget 72 <nil> <nil>
+budget 73 <nil> <nil>
+budget 74 <nil> <nil>
+budget 75 <nil> <nil>
+budget 76 <nil> <nil>
+budget 77 <nil> <nil>
+budget 78 <nil> <nil>
+budget 79 <nil> <nil>
+budget 80 <nil> <nil>
+budget 81 <nil> <nil>
+budget 82 <nil> <nil>
+budget 83 <nil> <nil>
+budget 84 <nil> <nil>
+budget 85 <nil> <nil>
+budget 86 <nil> <nil>
+budget 87 <nil> <nil>
+budget 88 <nil> <nil>
+budget 89 <nil> <nil>
+budget 90 <nil> <nil>
+budget 91 <nil> <nil>
+budget 92 <nil> <nil>
+budget 93 <nil> <nil>
+budget 94 <nil> <nil>
+budget 95 <nil> <nil>
+budget 96 <nil> <nil>
+budget 97 <nil> <nil>
+budget 98 <nil> <nil>
+budget 99 <nil> <nil>
+budget 100 <nil> <nil>
+budget 101 <nil> <nil>
+budget 102 <nil> <nil>
+budget 103 <nil> <nil>
+budget 104 <nil> <nil>
+budget 105 <nil> <nil>
+budget 106 <nil> <nil>
+budget 107 <nil> <nil>
+budget 108 <nil> <nil>
+budget 109 <nil> <nil>
+budget 110 <nil> <nil>

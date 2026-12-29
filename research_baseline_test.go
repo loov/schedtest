@@ -1,7 +1,12 @@
 package schedtest
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -93,7 +98,7 @@ func studyBaseline(t *testing.T, dir, name string) {
 		}
 		over := map[string]string{path: file}
 		addExamplePlan(t, dir, over)
-		guardRunners(t, over)
+
 		bin := studyBuild(t, dir, code, over)
 		t.Log(studyRun(t, dir, bin, "-test.v", "-test.run=^TestBaseline$"))
 	})
@@ -107,9 +112,30 @@ func addExamplePlan(t *testing.T, dir string, files map[string]string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := filepath.Abs(filepath.Join("internal/ssac/testdata/baseline", filepath.Base(dir)+"_plan.txt"))
+	const revision = "b884ccc180e2ab88e51ef487de11647e9b0cd7c8"
+	name := filepath.Base(dir) + "_plan.txt"
+	cmd := exec.CommandContext(t.Context(), "git", "show", revision+":internal/ssac/testdata/baseline/"+name)
+	data, err := cmd.Output()
+	if err != nil {
+		if exec.CommandContext(t.Context(), "git", "cat-file", "-e", revision).Run() != nil {
+			t.Skip("historical comparison requires git revision " + revision)
+		}
+		t.Fatal(err)
+	}
+	// The frozen plans only use init to register constructors. Tests
+	// call them directly, so omit the retired registration calls.
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, name, data, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
+	for i := len(file.Decls) - 1; i >= 0; i-- {
+		fn, ok := file.Decls[i].(*ast.FuncDecl)
+		if ok && fn.Name.Name == "init" && fn.Recv == nil {
+			data = slices.Delete(data, fs.Position(fn.Pos()).Offset, fs.Position(fn.End()).Offset)
+		}
+	}
+	src := filepath.Join(t.TempDir(), name)
+	studyWrite(t, src, data)
 	files[dest] = src
 }

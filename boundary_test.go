@@ -1,7 +1,9 @@
 package schedtest
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,9 +76,7 @@ func TestChildFilter(t *testing.T) {
 
 func guardBoundary(t *testing.T, edits map[string]string) {
 	t.Helper()
-	// Keep the runner traps in both builds, even though the second
-	// go command also needs its own overlay for the generated files.
-	guardRunners(t, edits)
+	// Forward test fixture edits through both go commands.
 	data, err := json.Marshal(map[string]any{"Replace": edits})
 	if err != nil {
 		t.Fatal(err)
@@ -213,10 +213,6 @@ func TestRunTestMutations(t *testing.T) {
 }
 
 func TestRunTestReference(t *testing.T) {
-	if out, err := testBoundary(t, "-run", "^TestModelReference$", "."); err != nil || !strings.Contains(out, "--- PASS: TestModelReference") {
-		t.Fatal(err, out)
-	}
-	guardBoundary(t, map[string]string{})
 	out, err := testBoundary(t, "-run", "^TestCompiledReference$", ".")
 	if err != nil || !strings.Contains(out, "schedtest: compiled SSA runner") {
 		t.Fatal(err, out)
@@ -230,26 +226,20 @@ func TestRunTestPanicNilSetting(t *testing.T) {
 	}
 }
 
-// Compare every label, choice and actor across the same searches in
-// separate binaries. Trap both old dispatchers and the value evaluator.
+// This digest covers the actor, label and variant of every choice and
+// the instruction budgets of the original TestFrameReference at b884ccc1.
 func TestRunTestFrames(t *testing.T) {
-	run := func(name string) string {
-		t.Helper()
-		path := filepath.Join(t.TempDir(), "paths")
-		t.Setenv("FRAME_PATHS", path)
-		if out, err := testBoundary(t, "-run", "^TestFrame"+name+"$", "."); err != nil {
-			t.Fatal(err, out)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
+	path := filepath.Join(t.TempDir(), "paths")
+	t.Setenv("FRAME_PATHS", path)
+	if out, err := testBoundary(t, "-run", "^TestFrameCompiled$", "."); err != nil {
+		t.Fatal(err, out)
 	}
-	want := run("Reference")
-	guardBoundary(t, map[string]string{})
-	if got := run("Compiled"); got != want {
-		t.Fatalf("compiled schedules differ (%d bytes, want %d)", len(got), len(want))
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprintf("%x", sha256.Sum256(data)); got != "79acafdd1b01dbdf6cced2fbf46414755a96b2324740c0da9341cb2e3cc70ae3" {
+		t.Fatalf("frame schedules or budgets changed: %s", got)
 	}
 }
 

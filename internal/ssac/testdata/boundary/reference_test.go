@@ -20,8 +20,6 @@ func referenceWrite(s *st.Scenario, n *int) {
 	s.Invariant(func() bool { return *n <= 1 })
 }
 
-func TestModelReference(t *testing.T) { checkReferenceModes(t) }
-
 func checkReferenceModes(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -68,7 +66,7 @@ func TestCompiledReference(t *testing.T) {
 			}
 		}
 		for _, cfg := range []st.ModelConfig{
-			{Mode: 255}, {Mode: st.ModelCompare, Interpret: true},
+			{Mode: 255},
 			{Mode: st.ModelReference, MaxInstructions: -1},
 		} {
 			if _, err := cfg.Compile(referenceChoice); err == nil {

@@ -1,8 +1,9 @@
 package slices
 
 import (
-	st "github.com/loov/schedtest"
 	"testing"
+
+	st "github.com/loov/schedtest"
 )
 
 func TestGraphs(t *testing.T) {
@@ -18,7 +19,7 @@ func TestGraphs(t *testing.T) {
 		{"Mutual", Mutual, 15, 24, 10, 20},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}} {
+			for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
 				m, err := cfg.Compile(tc.fn)
 				if err != nil {
 					t.Fatal(err)

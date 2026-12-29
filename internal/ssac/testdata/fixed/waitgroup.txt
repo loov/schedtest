@@ -11,7 +11,7 @@ func TestCompiled(t *testing.T) {
 	checkBlocked(t, machineSSA(), false, true)
 }
 func TestCompare(t *testing.T) {
-	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {SharedMemory: true}, {Mode: st.ModelCompare}} {
+	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}, {SharedMemory: true}, {Mode: st.ModelCompare}} {
 		m, err := modelSSA(cfg)
 		if err != nil {
 			t.Fatal(err)

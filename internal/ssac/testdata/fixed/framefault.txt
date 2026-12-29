@@ -25,7 +25,7 @@ func TestCompiled(t *testing.T) { outcomes(t, machineSSA()) }
 
 func TestCompare(t *testing.T) {
 	want := outcomes(t, machineSSA())
-	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}} {
+	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}} {
 		m, err := modelSSA(cfg)
 		if err != nil {
 			t.Fatal(err)

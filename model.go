@@ -37,8 +37,6 @@ type ModelConfig struct {
 	// Overlay replaces existing Go files in modeled code. Relative
 	// paths start at the scenario package. Every file must be loaded.
 	// Declare overlays before compilation with RunTestWithVariants.
-	// Outside that boundary an overlay implies Interpret and skips the
-	// compiled package cache.
 	// Failures report lines of the overlay, which may differ from the
 	// file on disk.
 	Overlay map[string][]byte
@@ -62,8 +60,6 @@ type ModelConfig struct {
 	// made by the caller. Imported packages keep their usual global rules.
 	// Declare this setting before compilation with RunTestWithVariants.
 	FreshGlobals bool
-	// Interpret bypasses compiled blocks and cached actor transitions.
-	Interpret bool
 	// Use ModelReference and ModelCompare only for small, bounded scenarios.
 	Mode ModelMode
 	// Replace maps a function or method name to a function in the
@@ -116,13 +112,9 @@ func Compile(setup func(*Scenario)) (Machine[ModelState], error) {
 // Compile loads the source of a named or inline scenario.
 func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], error) {
 	if compiledSetup != nil {
-		return compiledSetup(cfg, setup, nil)
+		return compiledSetup(cfg, setup, nil, crossCheck)
 	}
-	m, err := cfg.compile(setup, nil)
-	if err == nil {
-		m.native = nativeRunner(m.model, cfg.replacementNames(), setup, nil)
-	}
-	return m, err
+	return Machine[ModelState]{}, errMissingBoundary
 }
 
 // CompileCase builds a scenario with a fixed input value.
@@ -151,17 +143,9 @@ func CompileCaseWithConfig[Case any](cfg ModelConfig, input Case, setup func(*Sc
 			native: func(invariant string) func(*Scenario) {
 				return nativeCaseSetup(setup, saved, invariant)
 			},
-		})
+		}, crossCheck)
 	}
-	m, err := cfg.compile(setup, saved)
-	if err == nil {
-		var invariant string
-		if m.model.invariant != nil {
-			invariant = m.model.checkSites[0]
-		}
-		m.native = nativeRunner(m.model, cfg.replacementNames(), nativeCaseSetup(setup, saved, invariant), nil)
-	}
-	return m, err
+	return Machine[ModelState]{}, errMissingBoundary
 }
 
 func nativeCaseSetup[Case any](setup func(*Scenario, Case), saved Case, invariant string) func(*Scenario) {
@@ -231,8 +215,7 @@ func InferLanes(s *Scenario, first, count int) {}
 func Scratch[Elem any](s *Scenario, data []Elem) {}
 
 // Both runs the same setup in separately selectable native and model
-// subtests. The model subtest runs compiled SSA inside RunTest and
-// uses the interpreter outside it.
+// subtests. Call Both inside RunTest.
 // Use scenarios with the same clock assumptions in both runners.
 func Both(t *testing.T, setup func(*Scenario)) {
 	t.Helper()

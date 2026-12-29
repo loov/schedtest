@@ -24,24 +24,9 @@ var crossCheck modeCheck
 
 type modeCheck func(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) Machine[ModelState]) error
 
-// compile builds the machine for a scenario.
-func (cfg ModelConfig) compile(scenario, input any) (Machine[ModelState], error) {
-	return cfg.prepare(scenario, input, crossCheck, nil)
-}
+var errMissingBoundary = fmt.Errorf("schedtest: use RunTest or RunBenchmark around the model call")
 
 type terminalCheck func(Machine[ModelState], bool) func(ModelState) error
-
-// prepare builds the selected machine from a scenario, its input and any
-// operation history types. A linear check also applies to crosscheck runs.
-func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine Machine[ModelState], err error) {
-	if compiledSetup != nil {
-		if len(history) == 0 {
-			return machine, fmt.Errorf("schedtest: missing compiled scenario registration")
-		}
-		return compiledSetup(cfg, scenario, &compiledCase{value: input, history: history, terminal: terminal})
-	}
-	return cfg.prepareMachine(scenario, input, nil, check, terminal, history...)
-}
 
 // A source variant can move the declaration or its containing function.
 // The builder has already matched it against the host. Use its physical
@@ -52,8 +37,8 @@ type compiledRoot struct {
 }
 
 func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoot, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine Machine[ModelState], err error) {
-	if compiledOnly && compiled == nil {
-		return machine, fmt.Errorf("schedtest: compiled-only build requires RunTest or RunBenchmark around the model call")
+	if compiled == nil || compiled.code == nil {
+		return machine, errMissingBoundary
 	}
 	if err := checkPanicNil(); err != nil {
 		return machine, err
@@ -84,39 +69,12 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 		}
 		source = filepath.Join(meta.Dir, filepath.Base(source))
 	}
-	name := functionName(fn.Name())
-	if len(cfg.Overlay) > 0 {
-		// Overrides can affect imported packages and linked blocks.
-		cfg.Interpret = true
-	}
 	pkg, overlayDir, err := scenarioPackage(source, cfg.Overlay)
 	if err != nil {
 		return machine, err
 	}
-	var root *ssa.Function
+	root := scenarioAt(pkg, source, compiled.offset)
 	arity := reflect.TypeOf(scenario).NumIn()
-	if compiled != nil {
-		root = scenarioAt(pkg, source, compiled.offset)
-	} else if strings.Contains(name, ".") {
-		root = inline(pkg, source, line, arity)
-		for file := range cfg.Overlay {
-			if root == nil || overlayPath(overlayDir, file) != source {
-				continue
-			}
-			original, _, err := scenarioPackage(source, nil)
-			if err != nil {
-				return machine, err
-			}
-			if !sameLiteral(root, inline(original, source, line, arity)) {
-				root = nil
-			}
-		}
-	} else if fn := pkg.Func(name); fn != nil {
-		// A source overlay can move or replace a declaration.
-		if pos := pkg.Prog.Fset.Position(fn.Pos()); pos.Filename == source && pos.Line == line {
-			root = fn
-		}
-	}
 	// A named declaration can stay on the same line while losing or
 	// duplicating the case input. The history and input layouts are checked
 	// separately when the machine is initialized.
@@ -134,9 +92,7 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 	for _, t := range history {
 		historyWidth(t)
 	}
-	if compiled != nil {
-		a.compiledBlocks = compiled.code
-	}
+	a.compiledBlocks = compiled.code
 	a.historyTypes = history
 	a.input = reflect.ValueOf(input)
 	a.overlay = overlayLines(overlayDir, cfg.Overlay)
@@ -146,7 +102,7 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 			// Reuse the loaded package, including any overlaid source.
 			options := a
 			if shared {
-				options.sharedMemory, options.guarded, options.interpret = true, true, true
+				options.sharedMemory, options.guarded, options.uncached = true, true, true
 			}
 			return build(root, cfg.Mode, options, terminal)
 		})
@@ -476,13 +432,8 @@ type functionLayout struct {
 type function struct {
 	functionLayout
 	frameTemplate
-	native []registerBlock
-	region registerRegion // runs every register instruction of the function
-	keep   []*registerLayout
-	fast   []instruction
-	calls  []directCall
-	arrays []arrayShape
-	id     int64
+	keep []*registerLayout
+	id   int64
 }
 
 // deferredOperation is an operation that a defer statement calls, with the
@@ -657,13 +608,7 @@ func (p *program) bindFunction(f *function) {
 		}
 	}
 	if !p.reference {
-		if p.compiledBlocks == nil {
-			p.lower(f)
-		}
 		p.cacheInputs(f)
-		if p.compiledBlocks == nil && !p.interpret && haveBlocks.Load() {
-			p.bindBlocks(f)
-		}
 	}
 	if p.compiledBlocks != nil {
 		p.compiledBlocks.bind(f)

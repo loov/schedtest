@@ -41,13 +41,8 @@ var compiledSites, sharedSites = compiledRegistry{}, compiledRegistry{}
 
 func init() {
 	compiledCheck = checkCompiled
-	compiledSetup = func(cfg ModelConfig, setup any, input *compiledCase) (Machine[ModelState], error) {
-		// Interpret requests a runner, not a source variant. Resolve the
-		// setup first so an invalid declaration gets the same diagnostic
-		// in either binary. A valid setup still requires compiled code.
-		source := cfg
-		source.Interpret = false
-		v, err := sourceConfig(source)
+	compiledSetup = func(cfg ModelConfig, setup any, input *compiledCase, check modeCheck) (Machine[ModelState], error) {
+		v, err := sourceConfig(cfg)
 		if err != nil {
 			return Machine[ModelState]{}, err
 		}
@@ -55,14 +50,18 @@ func init() {
 		if err != nil {
 			return Machine[ModelState]{}, err
 		}
-		if cfg.Interpret {
-			return Machine[ModelState]{}, fmt.Errorf("schedtest: Interpret is unavailable in compiled tests")
-		}
 		if site.linear != (input != nil && len(input.history) > 0) {
 			return Machine[ModelState]{}, fmt.Errorf("schedtest: incompatible history setup")
 		}
 		if site.compile == nil || cfg.Goroutines != 0 || cfg.MaxCallDepth != 0 || cfg.MaxHeapWords != 0 || cfg.MaxInstructions != 0 || cfg.ReusePools {
-			return site.frames(cfg, setup, input)
+			return site.prepareFrames(cfg, setup, input, check)
+		}
+		// Run the same managed probes for a fixed layout. Preserve the
+		// specialization for the actual search after the probes succeed.
+		if check != nil {
+			if _, err := site.prepareFrames(cfg, setup, input, check); err != nil {
+				return Machine[ModelState]{}, err
+			}
 		}
 		// A caller may edit the input or variant after Compile returns.
 		// Keep only the selected source for later failure replays.
@@ -232,7 +231,7 @@ func checkCompiled(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if site.search == nil {
+	if site.search == nil || crossCheck != nil {
 		return ModelConfig{}.Check(t, setup, opts)
 	}
 	t.Log("schedtest: compiled SSA runner")

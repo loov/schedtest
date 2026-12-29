@@ -65,7 +65,7 @@ func TestCompiledBoundary(t *testing.T) {
 		for n := 1; n <= 95; n++ {
 			cfg := st.ModelConfig{MaxInstructions: n, MaxCallDepth: depth}
 			got := run(cfg)
-			cfg.Interpret = true
+			cfg.Mode = st.ModelReference
 			if want := run(cfg); got != want {
 				t.Fatalf("depth %d limit %d: compiled %+v reference %+v", depth, n, got, want)
 			}

@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -15,8 +16,15 @@ func TestStudyRowBufferSchedules(t *testing.T) {
 	}
 	files := map[string]string{}
 	addSavedTests(t, dir, "buffer_sched_test.go", "rowbuffer_checks.txt", files)
-	bin := studyBuild(t, dir, src, files)
-	t.Log(studyRun(t, dir, bin, "-test.v", "-test.run=^Test(TransferGraph|Transfer|Interruptible|DeadlineRace)$"))
+	dest, err := filepath.Abs(filepath.Join(dir, "study_ssa_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "check.go")
+	studyWrite(t, path, src)
+	files[dest] = path
+	guardBoundary(t, files)
+	studyGoTest(t, dir, "TestTransferGraph", "TestTransfer", "TestInterruptible", "TestDeadlineRace")
 }
 
 func TestStudyCompiledRowBuffer(t *testing.T) {

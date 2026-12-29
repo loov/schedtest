@@ -10,8 +10,6 @@ func lockedOperation() { var mu sync.Mutex; mu.Lock(); mu.Unlock() } //nolint:st
 func otherOperation()  {}
 
 func TestDirectiveReplacementChain(t *testing.T) {
-	defer haveBlocks.Store(haveBlocks.Load())
-	haveBlocks.Store(true)
 	cfg := ModelConfig{Replace: map[string]string{
 		"schedtest.plainOperation":  Replacement(lockedOperation),
 		"schedtest.lockedOperation": Replacement(otherOperation),

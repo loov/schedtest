@@ -103,12 +103,8 @@ func TestCrosscheckLinearOverlay(t *testing.T) {
 	setup := func(s *Scenario, h *History[int, int]) {
 		s.Go("actor", func(*Actor) { h.End(h.Begin(17), 17) })
 	}
-	src, err := os.ReadFile("crosscheck_test.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	overlay := map[string][]byte{"crosscheck_test.go": bytes.Replace(src, []byte("h.Begin(17), 17"), []byte("h.Begin(23), 23"), 1)}
-	for _, cfg := range []ModelConfig{{}, {Overlay: overlay}} {
+	for _, cfg := range []ModelConfig{{}, crossConfig()} {
+
 		var calls atomic.Int64
 		step := func(state, x int) (int, int) { calls.Store(int64(x)); return state, x }
 		if _, err := CompileLinear(cfg, 0, step, setup); err != nil {
@@ -234,4 +230,12 @@ func TestCrosscheckExemptions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func crossConfig() ModelConfig {
+	src, err := os.ReadFile("crosscheck_test.go")
+	if err != nil {
+		panic(err)
+	}
+	return ModelConfig{Overlay: map[string][]byte{"crosscheck_test.go": bytes.Replace(src, []byte("h.Begin(17), 17"), []byte("h.Begin(23), 23"), 1)}}
 }

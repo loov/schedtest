@@ -167,20 +167,18 @@ func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelC
 		return err
 	}
 	if f.script != nil {
-		return f.script.writeScenario(w, pkg, test, setup, config, cfg.Interpret, f.Cause)
+		return f.script.writeScenario(w, pkg, test, setup, config, f.Cause)
 	}
-	call := scenarioBody(config, cfg.Interpret, "cfg.Check(t,"+setup+",opts)")
+	call := scenarioBody(config, "cfg.Check(t,"+setup+",opts)")
 	return f.writeTest(w, pkg, test, setup, call)
 }
 
-func scenarioBody(config string, interpret bool, body string) string {
-	if !interpret {
-		body = "schedtest.RunTestWithVariants(t, []schedtest.ModelConfig{cfg}, func(t *testing.T){\n" + body + "\n})"
-	}
+func scenarioBody(config string, body string) string {
+	body = "schedtest.RunTestWithVariants(t, []schedtest.ModelConfig{cfg}, func(t *testing.T){\n" + body + "\n})"
 	return "cfg := " + config + "\n" + body
 }
 
-func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup, config string, interpret bool, cause error) error {
+func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup, config string, cause error) error {
 	if setup == "nil" {
 		return fmt.Errorf("schedtest: setup nil hides nil in the script checks")
 	}
@@ -205,7 +203,7 @@ func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup, config stri
 	} else {
 		body.WriteString("if _,err:=script.Resolve(m);err!=nil {t.Fatal(err)}")
 	}
-	source := gosource.Regression{Package: pkg, Test: test, Target: setup, Import: imports, Body: scenarioBody(config, interpret, body.String())}
+	source := gosource.Regression{Package: pkg, Test: test, Target: setup, Import: imports, Body: scenarioBody(config, body.String())}
 	if err := source.WriteBody(w); err != nil {
 		return fmt.Errorf("schedtest: %w", err)
 	}

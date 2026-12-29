@@ -89,7 +89,7 @@ func studyFixedPackage(t *testing.T, dir string, params int, results *studyInven
 		t.Run(fn.String(), func(t *testing.T) {
 			r.Outcome = "build-failure"
 			over := map[string]string{}
-			guardRunners(t, over)
+
 			studyBuild(t, dir, src, over)
 			r.Outcome = "built"
 			built++

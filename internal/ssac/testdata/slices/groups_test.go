@@ -1,8 +1,9 @@
 package slices
 
 import (
-	st "github.com/loov/schedtest"
 	"testing"
+
+	st "github.com/loov/schedtest"
 )
 
 func TestGroups(t *testing.T) {
@@ -19,7 +20,7 @@ func TestGroups(t *testing.T) {
 		{"Wide", Wide, 8, 12, 5, 6},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}} {
+			for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
 				m, err := cfg.Compile(tc.fn)
 				if err != nil {
 					t.Fatal(err)

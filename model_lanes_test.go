@@ -612,14 +612,8 @@ func TestLaneWideChoice(t *testing.T) {
 		}
 		Lanes(s, 0, slots)
 	}
-	// A cross-check must not enumerate this intentionally enormous choice.
-	var m Machine[ModelState]
-	var err error
-	if compiledSetup != nil {
-		m, err = Compile(setup)
-	} else {
-		m, err = (ModelConfig{}).prepare(setup, nil, nil, nil)
-	}
+	// Avoid enumerating an intentionally enormous choice in crosscheck.
+	m, err := compiledSetup(ModelConfig{}, setup, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

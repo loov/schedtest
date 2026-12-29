@@ -27,7 +27,7 @@ import (
 // Use Check, Compile, CompileLinear and their case variants on local
 // scenarios. The compiler specializes fixed layouts where possible and
 // emits resumable Go blocks for managed frames. Unsupported scenarios
-// fail without using the interpreter. ModelReference and ModelCompare
+// fail at compilation. ModelReference and ModelCompare
 // check storage using the same generated actor code.
 //
 // Select SharedMemory, Mode, ReusePools and resource limits inside body.
@@ -201,7 +201,7 @@ func (m Machine[S]) replayHistory() func([]Event) []WaitEdge {
 }
 
 var (
-	compiledSetup    func(ModelConfig, any, *compiledCase) (Machine[ModelState], error)
+	compiledSetup    func(ModelConfig, any, *compiledCase, modeCheck) (Machine[ModelState], error)
 	boundaries       sync.Map
 	compiledCheck    func(testing.TB, func(*Scenario), Options) Stats
 	compiledPackages sync.Map // source set key to *compiledPackage

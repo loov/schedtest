@@ -102,7 +102,7 @@ func RegisterSSAFrames(variant, file string, line, offset, inputs int, linear, s
 	sites.add(variant, file, line, compiledSite{inputs: inputs, linear: linear, offset: offset})
 }
 
-func (site compiledSite) frames(cfg ModelConfig, setup any, input *compiledCase) (Machine[ModelState], error) {
+func (site compiledSite) prepareFrames(cfg ModelConfig, setup any, input *compiledCase, check modeCheck) (Machine[ModelState], error) {
 	var saved any
 	if input != nil {
 		saved = copyCase(input.value)
@@ -110,9 +110,9 @@ func (site compiledSite) frames(cfg ModelConfig, setup any, input *compiledCase)
 	root := compiledRoot{&generatedBlocks, site.offset}
 	if site.linear {
 		// compileLinear owns the native replay and the reference step.
-		return cfg.prepareMachine(setup, saved, &root, nil, input.terminal, input.history...)
+		return cfg.prepareMachine(setup, saved, &root, check, input.terminal, input.history...)
 	}
-	m, err := cfg.prepareMachine(setup, saved, &root, nil, nil)
+	m, err := cfg.prepareMachine(setup, saved, &root, check, nil)
 	if err != nil {
 		return m, fmt.Errorf("schedtest: %s:%d: %w", site.file, site.line, err)
 	}
@@ -139,7 +139,8 @@ type frameBinding struct {
 }
 
 func (b frameBinding) machine() (Machine[ModelState], error) {
-	return b.frames(b.cfg, b.setup, b.input)
+	// Replay and observer probes must not recursively cross-check.
+	return b.prepareFrames(b.cfg, b.setup, b.input, nil)
 }
 
 // Keep the typed transition and compact journal on the hot path.

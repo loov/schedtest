@@ -649,13 +649,8 @@ func (v *Executor) recoverFailure(unwound *bool) {
 
 // run executes the current actor until it parks or exits.
 func (v *Executor) run() {
-	if v.compiledBlocks != nil {
-		v.compiledPrefix = 0
-		for v.runCompiled() {
-		}
-	} else {
-		for unwound, steps := v.runFrames(0); unwound; unwound, steps = v.runFrames(steps + v.compiledPrefix + 1) {
-		}
+	v.compiledPrefix = 0
+	for v.runCompiled() {
 	}
 	if len(v.mapEdits) != 0 {
 		v.publishMaps()

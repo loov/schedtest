@@ -16,7 +16,7 @@ func specRight() int { return 1 }
 // definite mismatch. The native run and its model take opposite inputs.
 func nativePanicPair(t *testing.T, a, b any, match, unknown bool) {
 	t.Helper()
-	cfg := ModelConfig{Interpret: !compiledOnly, Replace: map[string]string{"schedtest.specLeft": Replacement(specRight)}}
+	cfg := ModelConfig{Replace: map[string]string{"schedtest.specLeft": Replacement(specRight)}}
 	step := func(state, input int) (int, int) {
 		if input == 0 {
 			panic(a)

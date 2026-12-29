@@ -4,52 +4,28 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"math"
 	"slices"
 	"strconv"
 
 	"golang.org/x/tools/go/ssa"
 )
 
-// instruction encodes one SSA instruction. Negative operands select literals
-// and the zero opcode sends execution back to the SSA interpreter.
-type instruction struct {
-	kind      opcode
-	branch    bool
-	aux       uint16 // integer token or slice element width
-	dst, x, y int32
-}
-
 // opcode selects the fast path for a common single-word operation.
 type opcode uint8
 
 const (
 	slow opcode = iota
-	address
-	fieldLoad
 	loadWord
+	labeledChoice
 	storeWord
 	equal
 	unequal
 	integerOp
-	sliceAddress
 	sliceLength
-	negate
-	nativeBlock
-	jump
-	branchOp
 	modeled // an operation of the model on the object that x points to
-	nativeRegion
-	callFunc      // x indexes function.calls
-	ret           // aux is 1 when x holds the result
-	arrayAddress  // x points to an array, aux indexes function.arrays
-	narrowInteger // integerOp with aux token|kind<<8 narrowed to the kind
-	labeledChoice // x is the actor, y the optional count or names
+	callFunc
+	narrowInteger
 )
-
-// arrayShape is the length and element width of an array reached through
-// a pointer.
-type arrayShape struct{ n, size int64 }
 
 // indexLayout uses a negative length for a slice, whose length comes
 // from its descriptor. An oversized element must only fail if the
@@ -72,15 +48,6 @@ func indexLayout(t types.Type) (n, stride int64, ok bool) {
 	return n, stride, ok
 }
 
-// directCall is a call to a function value known at lowering. The callee
-// is resolved on first use, since lowering may still be building it.
-type directCall struct {
-	fn     *ssa.Function
-	callee *function
-	args   []int32
-}
-
-// operand reads a register or, for a negative index, a literal.
 func (f *frame) operand(i int32) int64 {
 	if i < 0 {
 		return f.literals[^i]
@@ -97,13 +64,6 @@ type phiEdge struct {
 }
 
 type phiMove struct{ dst, src int32 }
-
-func (op instruction) successor(cond int64) int32 {
-	if cond != 0 {
-		return op.dst
-	}
-	return op.y
-}
 
 func (f *frame) target(pc int32) int {
 	if pc >= 0 {
@@ -154,7 +114,7 @@ func (f *function) branchTarget(from *ssa.BasicBlock, index int, input func(ssa.
 }
 
 // binaryOpcode selects operations that can work directly on register
-// words. Only narrowInteger needs the result kind for truncation.
+// words. Only narrowInteger
 func binaryOpcode(i *ssa.BinOp) (opcode, types.BasicKind) {
 	switch i.Op {
 	case token.ADD, token.SUB, token.MUL, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.LSS, token.GTR, token.LEQ, token.GEQ:
@@ -386,9 +346,6 @@ func (p *program) cacheInputs(f *function) {
 	var buf [8]*ssa.Value
 	var inputs [len(buf)]registerInput
 	for pc, ins := range f.code {
-		if f.fast != nil && f.fast[pc].kind != slow {
-			continue
-		}
 		if _, phi := ins.(*ssa.Phi); phi {
 			continue
 		}
@@ -410,138 +367,5 @@ func (p *program) cacheInputs(f *function) {
 			}
 		}
 		f.ops[pc].inputs = p.inputs.save(inputs[:n])
-	}
-}
-
-// lower translates common SSA operations in place so both execution paths use
-// the same program counters.
-func (p *program) lower(f *function) {
-	f.fast = make([]instruction, len(f.code))
-	if p.sharedMemory {
-		return
-	}
-	for pc, ins := range f.code {
-		ok := true
-		literals, edges := len(f.literals), len(f.edges)
-		input := func(x ssa.Value) (int32, bool) {
-			if r, found := f.slots[x]; found {
-				return int32(r), true
-			}
-			// Analysis accepts a float constant in a block that never runs.
-			if c, constant := x.(*ssa.Const); constant && !floating(c.Type()) {
-				f.literals = append(f.literals, p.constant(c))
-				return -int32(len(f.literals)), true
-			}
-			return 0, false
-		}
-		arg := func(x ssa.Value) int32 {
-			slot, bound := input(x)
-			ok = ok && bound
-			return slot
-		}
-		target := func(index int) int32 {
-			dst, bound := f.branchTarget(ins.Block(), index, input)
-			ok = ok && bound
-			return dst
-		}
-		op := instruction{dst: int32(f.ops[pc].dst)}
-		switch i := ins.(type) {
-		case *ssa.FieldAddr:
-			op.kind, op.x, op.y = address, arg(i.X), int32(f.ops[pc].offset)
-			if pc+1 < len(f.code) {
-				if next, yes := f.code[pc+1].(*ssa.UnOp); yes && next.X == i && f.ops[pc+1].wordLoad(next) {
-					op.kind = fieldLoad
-				}
-			}
-		case *ssa.IndexAddr:
-			n, size, bound := indexLayout(i.X.Type())
-			if !bound {
-				continue
-			}
-			if n < 0 {
-				if size > math.MaxUint16 {
-					continue
-				}
-				op.kind, op.x, op.y, op.aux = sliceAddress, arg(i.X), arg(i.Index), uint16(size)
-			} else {
-				if len(f.arrays) == math.MaxUint16 {
-					continue
-				}
-				f.arrays = append(f.arrays, arrayShape{n, size})
-				op.kind, op.x, op.y, op.aux = arrayAddress, arg(i.X), arg(i.Index), uint16(len(f.arrays)-1)
-			}
-		case *ssa.UnOp:
-			if i.Op == token.NOT {
-				op.kind, op.x = negate, arg(i.X)
-			}
-			if f.ops[pc].wordLoad(i) {
-				op.kind, op.x = loadWord, arg(i.X)
-			}
-		case *ssa.Store:
-			if f.ops[pc].size == 1 {
-				op.kind, op.x, op.y = storeWord, arg(i.Addr), arg(i.Val)
-			}
-		case *ssa.BinOp:
-			var kind types.BasicKind
-			op.kind, kind = binaryOpcode(i)
-			switch op.kind {
-			case slow:
-				continue
-			case integerOp, narrowInteger:
-				op.aux = uint16(i.Op) | uint16(kind)<<8
-			}
-			op.x, op.y = arg(i.X), arg(i.Y)
-		case *ssa.Call:
-			if sliceLen(&i.Call) {
-				op.kind, op.x = sliceLength, arg(i.Call.Args[0])
-				break
-			}
-			if callee, direct := i.Call.Value.(*ssa.Function); direct && f.ops[pc].op == nil && len(callee.FreeVars) == 0 {
-				call := directCall{fn: callee}
-				for _, a := range i.Call.Args {
-					call.args = append(call.args, arg(a))
-				}
-				if !ok {
-					break
-				}
-				f.calls = append(f.calls, call)
-				op.kind, op.x = callFunc, int32(len(f.calls)-1)
-				break
-			}
-			if f.ops[pc].op == nil || len(i.Call.Args) != 1 {
-				continue
-			}
-			if _, pointer := i.Call.Args[0].Type().Underlying().(*types.Pointer); !pointer {
-				continue
-			}
-			op.kind = modeled
-			op.x = arg(i.Call.Args[0])
-		case *ssa.Return:
-			switch len(i.Results) {
-			case 0:
-				op.kind = ret
-			case 1:
-				op.kind, op.x, op.aux = ret, arg(i.Results[0]), 1
-			}
-		case *ssa.Jump:
-			op.kind, op.dst = jump, target(0)
-		case *ssa.If:
-			op.kind, op.x, op.dst, op.y = branchOp, arg(i.Cond), target(0), target(1)
-		}
-		if !ok {
-			// Drop the operands of an instruction left to the interpreter.
-			f.literals, f.edges = f.literals[:literals], f.edges[:edges]
-		} else {
-			f.fast[pc] = op
-			// Keep the branch instruction for other incoming edges and
-			// generated blocks, which stop before control flow.
-			if op.kind == branchOp && pc > 0 {
-				prev := &f.fast[pc-1]
-				switch prev.kind {
-				case equal, unequal, integerOp, negate:
-					prev.branch = prev.dst == op.x
-				}
-			}
-		}
 	}
 }

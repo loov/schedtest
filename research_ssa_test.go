@@ -3,8 +3,6 @@ package schedtest
 import (
 	"encoding/json"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,7 +73,7 @@ func studyBuild(t *testing.T, dir string, src []byte, extra map[string]string) s
 	}
 	studyWrite(t, overlay, b)
 	bin := filepath.Join(tmp, "study.test")
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-c", "-overlay="+overlay, "-o", bin, ".")
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-c", "-tags=schedtest_ssa", "-overlay="+overlay, "-o", bin, ".")
 	cmd.Dir = dir
 	if os.Getenv("SCHEDTEST_STUDY_COLD") != "" {
 		// Isolate each child build. The host already loaded the SSA and
@@ -99,8 +97,7 @@ func studyRun(t *testing.T, dir, bin string, args ...string) string {
 	return string(out)
 }
 
-// TestFixedSSA compiles a fresh source fixture without a plan file. The
-// overlay removes the bodies of both earlier execution paths.
+// TestFixedSSA compiles a fresh source fixture.
 func TestFixedSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/fixed"
 	pkg := studyPackage(t, dir)
@@ -189,8 +186,7 @@ func checkFixedStudy(t *testing.T, dir, fixture string, code []byte) {
 	runFixedStudy(t, dir, "internal/ssac/testdata/fixed/"+fixture+".txt", code, false)
 }
 
-// Run the fixed search without access to the prior runners. For
-// comparison tests, rebuild with the model available as a reference.
+// Compare fixed searches against independently stored managed frames.
 func runFixedStudy(t *testing.T, dir, path string, code []byte, compare bool) {
 	t.Helper()
 	tests, err := filepath.Abs(path)
@@ -202,41 +198,15 @@ func runFixedStudy(t *testing.T, dir, path string, code []byte, compare bool) {
 		t.Fatal(err)
 	}
 	over := map[string]string{dest: tests}
-	guardRunners(t, over)
+	if compare {
+		studyFrames(t, dir, over)
+	}
+
 	bin := studyBuild(t, dir, code, over)
 	studyRun(t, dir, bin, "-test.run=^TestCompiled$")
 	if compare {
-		over = map[string]string{dest: tests}
-		bin = studyBuild(t, dir, code, over)
 		studyRun(t, dir, bin, "-test.run=^TestCompare$")
 	}
-}
-
-// Use the compiled-only build in studies that supply generated code
-// directly, even when the experiment has no schedtest_ssa child.
-func guardRunners(t *testing.T, over map[string]string) {
-	t.Helper()
-	legacy, err := filepath.Abs("model_interpreter.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	only, err := filepath.Abs("model_compiledonly.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(only)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fs := token.NewFileSet()
-	file, err := parser.ParseFile(fs, only, data, parser.PackageClauseOnly)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmp := filepath.Join(t.TempDir(), "compiledonly.go")
-	studyWrite(t, tmp, data[fs.Position(file.Package).Offset:])
-	over[legacy] = ""
-	over[only] = tmp
 }
 
 func TestFixedSliceSSA(t *testing.T) {
@@ -295,4 +265,32 @@ func TestFixedInitialSSA(t *testing.T) {
 		t.Fatalf("missing source diagnostic: %v", err)
 	}
 	checkFixedGraph(t, dir, pkg.Func("Initial"), 5, 7, 3, 3)
+}
+
+// studyFrames emits only managed code so a fixed machine cannot end up
+// comparing its own state graph with another instance of itself.
+func studyFrames(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	pkg := studyPackage(t, dir)
+	shapes := frameShapes{}
+	var registrations strings.Builder
+	for _, fn := range setupRoots(pkg) {
+		pos := pkg.Prog.Fset.Position(fn.Pos())
+		file := filepath.Join(pkg.Pkg.Path(), filepath.Base(pos.Filename))
+		for _, shared := range []bool{false, true} {
+			offset, _, err := shapes.add(fn, nil, shared)
+			if err != nil {
+				continue
+			}
+			fmt.Fprintf(&registrations, "func init(){st.RegisterSSAFrames(\"\",%q,%d,%d,%d,false,%t)}\n", file, pos.Line, offset, len(fn.Params)-1, shared)
+		}
+	}
+	dest, err := filepath.Abs(filepath.Join(dir, "reference_ssa_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := append(shapes.source(pkg.Pkg.Name()), registrations.String()...)
+	path := filepath.Join(t.TempDir(), "reference.go")
+	studyWrite(t, path, code)
+	files[dest] = path
 }

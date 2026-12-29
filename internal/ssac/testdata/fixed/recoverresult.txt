@@ -78,7 +78,7 @@ func TestCompiled(t *testing.T) {
 }
 
 func TestCompare(t *testing.T) {
-	for _, cfg := range []st.ModelConfig{{}, {Interpret: true}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
+	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
 		m, err := modelSSA(cfg)
 		if err != nil {
 			t.Fatal(err)
