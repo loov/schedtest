@@ -7,5 +7,5 @@ package schedtest
 const compiledOnly = true
 
 func (*Executor) runFrames(int) (bool, int) {
-	panic("schedtest: compiled execution requires a bound SSA graph")
+	panic(limitation("schedtest: compiled execution requires a bound SSA graph"))
 }

@@ -22,13 +22,13 @@ func TestPlanIdentity(t *testing.T) {
 		}
 		RegisterPlan(setup[0], func() Plan[int] { return Plan[int]{} })
 		t.Cleanup(func() { plans.Delete(reflect.ValueOf(setup[0])) })
-		if lookupPlan(setup[0]) == nil || lookupPlan(setup[1]) != nil {
-			t.Errorf("different callbacks shared a plan (method %t)", method)
+		if found := lookupPlan(setup[0]) != nil; found == compiledOnly || lookupPlan(setup[1]) != nil {
+			t.Errorf("wrong callback registration (method %t, compiled-only %t)", method, compiledOnly)
 		}
 	}
 	RegisterPlan(planSetup, func() Plan[int] { return Plan[int]{} })
 	t.Cleanup(func() { plans.Delete(reflect.ValueOf(planSetup)) })
-	if lookupPlan(planSetup) == nil {
-		t.Fatal("missing named plan")
+	if found := lookupPlan(planSetup) != nil; found == compiledOnly {
+		t.Fatalf("wrong named plan registration (compiled-only %t)", compiledOnly)
 	}
 }
