@@ -1411,6 +1411,55 @@ The larger remaining difference is in actor execution. The compiled
 `frameOps.CallNext` accumulated 0.97 s including 0.75 s in
 `Executor.operate`.
 
+### First searches with typed mutex groups
+
+The [80 child measurements](row-groups.csv) compare generated
+row-buffer searches with managed IDs at `c9a75f70` and typed IDs
+at `8c152789`. Run the generated test binaries from the row-buffer
+directory with `-test.run=^$`, `-test.benchmem`,
+`-test.bench=^BenchmarkTransferFirst$/^(storage|checkpoint)$`
+and `-test.benchtime=100ms`. Use eight Go processors on CPUs 0–7.
+After a warmup, alternate the order for 20 pairs, before first
+on odd rounds. Times are medians in µs. Ratios give the paired
+median and one-sided upper 95% bound.
+
+| Search | Before | Typed IDs | Typed / before | Allocations before / typed |
+| --- | ---: | ---: | ---: | ---: |
+| Storage report | 2,526 | 913 | 0.361 / 0.362 | 749 / 109 |
+| Checkpoint | 2,815 | 1,226 | 0.435 / 0.438 | 2,248 / 1,609 |
+
+Median times fell by 63.86% and 56.45% respectively (benchstat,
+both p < 0.001). Storage reporting now allocates 463,245 bytes per
+search, up from 196,463. Checkpoints use 615,488 bytes, up from
+348,756. See the [live memory measurements](#memory-for-typed-mutex-groups).
+
+The [140 first-search measurements](row-group-searches.csv) repeat
+the [public entry point comparison](#first-row-buffer-search-and-peak-memory)
+at `8c152789`. All four searches met both timing targets against
+the default model. Each checked 1,387 states, 4,332 steps and 2,946
+runs. The saved plan explores a [different graph](#row-buffer-scheduling).
+
+| Search | Default µs | Compiled µs | Compiled / default | Default / compiled allocations |
+| --- | ---: | ---: | ---: | ---: |
+| Direct | 2,254 | 644 | 0.284 / 0.289 | 791 / 1,473 |
+| Compact | 2,254 | 738 | 0.328 / 0.329 | 791 / 229 |
+| Storage report | 2,235 | 927 | 0.414 / 0.415 | 790 / 109 |
+| Checkpoint | 2,542 | 1,221 | 0.480 / 0.484 | 2,289 / 1,609 |
+
+The first direct search still allocates a large map key per visited
+snapshot. [Visited storage](../../visited.go) uses an ordinary map
+until the caller supplies a size hint or the machine has a previous
+state count. This is separate from the public ID table.
+
+CPU profiles of 2,500 storage searches per child put 6.07 s
+under `Explore` before the change, including 2.45 s executing
+actors and 2.22 s freezing snapshots. The typed child spent
+2.45 s under `Explore`, including 0.79 s saving snapshots and
+0.61 s loading them. The allocation profile attributed 96.8% of
+sampled bytes to `wideSnapshots.intern`. Investigate the size
+of each snapshot and index growth before tuning actor dispatch
+for this workload.
+
 ### Memory for typed mutex groups
 
 The [row-buffer test](../../examples/rowbuffer/ssa_test.go) checks the
