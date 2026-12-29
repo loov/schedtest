@@ -183,7 +183,11 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock
 		}
 	}
 	if read != nil && c.exhausted() {
-		return fmt.Errorf("%s: ensures reads %s, and the package has too many assignments to tell whether a lock guards it after %s; check it with an assert inside the critical section or an invariant", c.fs.Position(cm.Slash), types.ExprString(read), fn.Name.Name)
+		limit := "too many assignments"
+		if c.deep {
+			limit = "too many nested selections"
+		}
+		return fmt.Errorf("%s: ensures reads %s, and the package has %s to tell whether a lock guards it after %s; check it with an assert inside the critical section or an invariant", c.fs.Position(cm.Slash), types.ExprString(read), limit, fn.Name.Name)
 	}
 	if read != nil {
 		what := "may unlock"

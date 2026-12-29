@@ -251,12 +251,15 @@ const maxWork = 5_000_000
 // spent counts one followed value and reports whether the limit is
 // reached. The analysis then stops with an incomplete answer and
 // unguarded refuses every ensures that depends on it.
-func (c *Rewriter) spent() bool {
+func (c *Rewriter) spent(keys selections) bool {
+	if len(keys) > maxSelections {
+		c.deep = true
+	}
 	c.work++
 	return c.exhausted()
 }
 
-func (c *Rewriter) exhausted() bool { return c.work > maxWork }
+func (c *Rewriter) exhausted() bool { return c.deep || c.work > maxWork }
 
 func single(x ast.Expr) binding { return binding{x: x} }
 
@@ -409,15 +412,10 @@ const (
 	dereference selections = "*"
 )
 
-// maxSelections bounds a path through a recursive type, which s = s[0]
-// would extend on every pass. A longer path loses its outermost steps,
-// so it can only stand for more of the value.
-const maxSelections = 4
-
-func (s selections) then(next selections) selections {
-	s += next
-	return s[max(0, len(s)-maxSelections):]
-}
+// Recursive assignments such as s = s[0] can extend a path forever.
+// Stop the analysis at the limit. Dropping steps can make the path
+// select a different part of a value, or miss a reference entirely.
+const maxSelections = 64
 
 // fit reports whether a value of type t can have these parts. A path
 // that came through an interface or from an unrelated generic instance
@@ -493,7 +491,8 @@ func (c *Rewriter) callees(fun ast.Expr) []ast.Expr {
 
 // tracing holds what traceValues keeps between searches.
 type tracing struct {
-	work    int // values followed so far, see spent
+	deep    bool // a recursive path exceeded maxSelections
+	work    int  // values followed so far, see spent
 	targets map[ast.Expr]*callTargets
 	round   int                             // passes of bindFuncs so far
 	grown   bool                            // callees found another target in this round
@@ -596,12 +595,12 @@ func (c *Rewriter) traceValues(s search, root binding) {
 			kind = selectKey
 		}
 		old := keys
-		keys = keys.then(kind)
+		keys += kind
 		walk(binding{x: b.x, index: b.index})
 		keys = old
 	}
 	walk = func(b binding) {
-		if c.spent() {
+		if c.spent(keys) {
 			return
 		}
 		x := b.x

@@ -73,7 +73,10 @@ func TestDenseAliases(t *testing.T) {
 // s = s[0] makes the path to the first s longer on every pass.
 func TestRecursiveSelection(t *testing.T) {
 	const pre = "type tree []tree;type box struct{mu sync.Mutex;a tree}\n//schedtest:ensures x.a[0]==nil\nfunc(x *box) f(){x.mu.Lock();"
-	checkGuard(t, pre+"s:=x.a;for len(s)>0{s=s[0]};s[0]=nil;x.mu.Unlock()", true)
+	_, err := rewrite(t, "", decls+pre+"s:=x.a;for len(s)>0{s=s[0]};s[0]=nil;x.mu.Unlock()}\n")
+	if err == nil || !strings.Contains(err.Error(), "too many nested selections") {
+		t.Fatalf("recursive write: %v", err)
+	}
 	checkGuard(t, pre+"s:=x.a;for len(s)>0{s=s[0]};_=s;x.mu.Unlock()", false)
 }
 

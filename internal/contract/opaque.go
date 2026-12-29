@@ -193,7 +193,7 @@ type reached struct {
 
 func (r *reach) visit(b binding, keys selections, t types.Type) {
 	key := reached{b, keys, t}
-	if t == nil || r.seen[key] || r.spent() {
+	if t == nil || r.seen[key] || r.spent(keys) {
 		return
 	}
 	if r.seen == nil {
@@ -225,12 +225,12 @@ func (r *reach) visit(b binding, keys selections, t types.Type) {
 			r.hidden(t)
 		}
 	case *types.Pointer:
-		r.visit(b, keys.then(dereference), u.Elem())
+		r.visit(b, keys+dereference, u.Elem())
 	case *types.Map:
-		r.visit(b, keys.then(selectKey), u.Key())
-		r.visit(b, keys.then(selectValue), u.Elem())
+		r.visit(b, keys+selectKey, u.Key())
+		r.visit(b, keys+selectValue, u.Elem())
 	case elementType:
-		r.visit(b, keys.then(selectValue), u.Elem())
+		r.visit(b, keys+selectValue, u.Elem())
 	case *types.Struct:
 		for f := range u.Fields() {
 			if f.Pkg() == r.pkg && !f.Exported() {

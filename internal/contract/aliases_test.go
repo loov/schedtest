@@ -604,3 +604,26 @@ func TestCollectionConstructor(t *testing.T) {
 	checkGuardSource(t, transferImports+ptr+"for p:=range a{*p=1};x.mu.Unlock()", true)
 	checkGuardSource(t, transferImports+ptr+"for _,p:=range a{*p=1};x.mu.Unlock()", false)
 }
+
+func TestDeepSelections(t *testing.T) {
+	const alias = "type alias = []int;func wrap[T any](v T) [][][][]map[int]T {return [][][][]map[int]T{{{{{0:v}}}}}}\n"
+	const access = "for _,r:=range wrap(alias(x.a)){p:=&r;func(){(*p)[0][0][0][0]"
+	checkGuard(t, alias+guardedSlice+access+"[0]++}()};x.mu.Unlock()", true)
+	checkGuard(t, alias+guardedSlice+access+"=nil}()};x.mu.Unlock()", false)
+	for _, d := range []int{4, 5, 8, 16} {
+		s := "s:=" + strings.Repeat("[]", d+1) + "int" + strings.Repeat("{", d) + "x.a" + strings.Repeat("}", d) + "; s" + strings.Repeat("[0]", d)
+		checkGuard(t, guardedSlice+s+"[0]++; x.mu.Unlock()", true)
+		checkGuard(t, guardedSlice+s+"=nil; x.mu.Unlock()", false)
+	}
+}
+
+func TestDeepSelectionLimit(t *testing.T) {
+	// Recursive container types can accumulate arbitrarily many selections.
+	// An unfinished search must still refuse the unguarded postcondition.
+	d := maxSelections + 1
+	body := "s:=" + strings.Repeat("[]", d+1) + "int" + strings.Repeat("{", d) + "x.a" + strings.Repeat("}", d) + "; s" + strings.Repeat("[0]", d+1)
+	_, err := rewrite(t, "", decls+guardedSlice+body+"++; x.mu.Unlock()}\n")
+	if err == nil || !strings.Contains(err.Error(), "ensures reads") {
+		t.Fatalf("deep alias escaped guard check: %v", err)
+	}
+}
