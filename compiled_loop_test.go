@@ -4,8 +4,6 @@ import (
 	_ "embed"
 	"fmt"
 	"testing"
-
-	"golang.org/x/tools/go/ssa"
 )
 
 //go:embed internal/modeltest/_checks/eventually.go
@@ -16,18 +14,6 @@ var probeProgress []byte
 
 //go:embed internal/modeltest/_checks/read_only.go
 var probeReadOnly []byte
-
-func TestFixedLoop(t *testing.T) {
-	pkg := loadTestPackage(t, loopDir)
-	for _, name := range []string{"word", "narrow", "wraps", "helper", "slice", "nested", "pointer"} {
-		t.Run(name, func(t *testing.T) {
-			// A slice read can add two shared accesses per iteration.
-			fn := pkg.Func(name)
-			checkCompiledGraph(t, loopDir, fn, fixedWithBudget(t, fn, 8192), 2, 2, 1, 1, 0)
-		})
-	}
-
-}
 
 func TestFixedInline(t *testing.T) {
 	pkg := fixturePackage(modelDir)
@@ -56,36 +42,6 @@ func TestFixedInline(t *testing.T) {
 		body := loadTestPackage(t, dir).Func("TestInlineCheck")
 		checkFixedGraph(t, dir, fixtureSetup(t, body, ""), 6, 8, 3, 4)
 	})
-}
-
-func TestFixedLoopBudget(t *testing.T) {
-	pkg := fixturePackage(loopDir)
-	t.Run("captured", func(t *testing.T) {
-		fn := pkg(t).Func("capturedBound")
-		checkFixedGraph(t, loopDir, fn, 4, 4, 3, 3)
-		checkSharedLoop(t, loopDir, fn, 16, 16, 3, 3)
-	})
-
-}
-
-func checkSharedLoop(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all int) {
-	t.Helper()
-	checkSharedGraphMerges(t, dir, fn, states, steps, runs, all, 0)
-}
-
-func checkSharedGraphMerges(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all, extra int) {
-	t.Helper()
-	src, err := compileSharedMachine(fn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	src = fmt.Appendf(src, `
-func modelSSA(cfg st.ModelConfig) (st.Machine[st.ModelState],error) {
-	cfg.SharedMemory=true
-	return cfg.Compile(%s)
-}
-`, fn.Name())
-	checkCompiledGraph(t, dir, fn, src, states, steps, runs, all, extra)
 }
 
 func TestFixedProgress(t *testing.T) {

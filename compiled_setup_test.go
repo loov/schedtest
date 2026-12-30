@@ -18,43 +18,31 @@ var probeLitmusReplay []byte
 //go:embed internal/modeltest/_checks/setup_replay.go
 var probeSetupReplay []byte
 
-func TestFixedSetup(t *testing.T) {
-	const dir = "internal/compilertest/setupcase"
-	pkg := fixturePackage(dir)
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"Bindings", 15, 32, 18, 24},
-		{"Branches", 35, 66, 33, 90},
-		{"Views", 3, 4, 2, 2},
-		{"DistinctViews", 3, 4, 2, 2},
-		{"DistinctRecords", 3, 4, 2, 2},
-		{"Channels", 24, 40, 17, 70},
-		{"Rotate", 1, 1, 1, 1},
-		{"Width", 1, 1, 1, 1},
-		{"Nested", 1, 1, 1, 1},
-		{"ZeroGlobal", 1, 1, 1, 1},
-		{"TrueGlobal", 3, 4, 2, 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg(t).Func(tc.name)
-			// Each specialization shares the source program with subsequent
-			// model analysis and emission, even for repeated closure creation.
-			before, err := compileFixedSetup(fn)
-			if err != nil {
-				t.Fatal(err)
-			}
-			checkFixedGraph(t, dir, fn, tc.states, tc.steps, tc.runs, tc.all)
-			after, err := compileFixedSetup(fn)
-			if err != nil || !bytes.Equal(before, after) {
-				t.Fatalf("unstable setup emission: %v", err)
+// Managed and fixed emission share the same SSA. Repeated closure
+// creation and calls to setup helpers must leave that program intact.
+func TestStableSetupEmission(t *testing.T) {
+	for _, name := range []string{"setupcase", "setuphelper"} {
+		t.Run(name, func(t *testing.T) {
+			pkg := loadTestPackage(t, "internal/compilertest/"+name)
+			for _, fn := range setupRoots(pkg) {
+				if fn.Parent() != nil || len(fn.Params) != 1 {
+					continue
+				}
+				t.Run(fn.Name(), func(t *testing.T) {
+					before, firstErr := compileFixedSetup(fn)
+					managedReference(t, fn)
+					after, secondErr := compileFixedSetup(fn)
+					if (firstErr == nil) != (secondErr == nil) || !bytes.Equal(before, after) {
+						t.Fatalf("unstable setup emission: before %v, after %v", firstErr, secondErr)
+					}
+				})
 			}
 		})
 	}
-	t.Run("ConcurrentExplore", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestConcurrentExplore"), ""), 255, 486, 237, 34650)
-	})
+}
+
+func TestFixedConcurrentExplore(t *testing.T) {
+	checkFixedGraph(t, modelDir, fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestConcurrentExplore"), ""), 255, 486, 237, 34650)
 }
 
 func TestFixedSetupReplay(t *testing.T) {
@@ -135,26 +123,6 @@ func TestFixedGlobal(t *testing.T) {
 	}
 }
 
-func TestFixedSetupHelper(t *testing.T) {
-	const dir = "internal/compilertest/setuphelper"
-	pkg := fixturePackage(dir)
-	for _, name := range []string{"Distinct", "Shared", "Constructors", "ReturnedArgument"} {
-		t.Run(name, func(t *testing.T) {
-			fn := pkg(t).Func(name)
-			before, err := compileFixedSetup(fn)
-			if err != nil {
-				t.Fatal(err)
-			}
-			checkFixedGraph(t, dir, fn, 8, 12, 5, 6)
-			after, err := compileFixedSetup(fn)
-			if err != nil || !bytes.Equal(before, after) {
-				t.Fatalf("unstable setup emission: %v", err)
-			}
-		})
-	}
-
-}
-
 func TestFixedSetupHelperModel(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
 	setups := pkg.Func("TestWriterMutexWindows")
@@ -166,24 +134,18 @@ func TestFixedSetupHelperModel(t *testing.T) {
 	t.Run("fusedReadUnlock", func(t *testing.T) { checkFixedGraph(t, modelDir, pkg.Func("fusedReadUnlock"), 24, 35, 13, 31) })
 }
 
-func TestFixedSetupLock(t *testing.T) {
-	const dir = "internal/compilertest/setuplock"
-	pkg := fixturePackage(dir)
-	t.Run("Store", func(t *testing.T) {
-		fn := pkg(t).Func("Store")
-		checkFixedGraph(t, dir, fn, 7, 9, 3, 3)
-		a, err := analyze(fn, ModelConfig{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		// Model a package with a lock order. A foreign release can
-		// now park after Store even without a try-lock.
-		a.holders = true
-		if _, err := emitFixed(fn, &a); err != nil {
-			t.Fatal(err)
-		}
-	})
-
+func TestFixedStoreWithLockOrder(t *testing.T) {
+	fn := loadTestPackage(t, "internal/compilertest/setuplock").Func("Store")
+	a, err := analyze(fn, ModelConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Model a package with a lock order. A foreign release can
+	// now park after Store even without a try-lock.
+	a.holders = true
+	if _, err := emitFixed(fn, &a); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestFixedSetupLockModel(t *testing.T) {

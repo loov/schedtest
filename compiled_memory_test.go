@@ -101,9 +101,3 @@ func TestCompiledProtectedMemory(t *testing.T) {
 	src = fmt.Appendf(src, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){cfg.SharedMemory=true;return st.CompileLiteral(cfg,%q,%d)}\n", pos.file, pos.offset)
 	checkCompiledGraph(t, modelDir, fn, src, 50, 68, 19, 20, 0)
 }
-
-func TestCompiledSharedMemoryReturns(t *testing.T) {
-	fn := loadTestPackage(t, indexDir).Func("Returned")
-	checkFixedGraph(t, indexDir, fn, 13, 19, 8, 9)
-	checkSharedLoop(t, indexDir, fn, 78, 132, 58, 825)
-}

@@ -31,7 +31,7 @@ func graphFixture[S comparable](setup Setup, shared bool, fixed func() st.Machin
 	return fixture{check: func(t *testing.T, want Expected, measure bool) {
 		machine := Machine[S]{Fixed: fixed, Model: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
 			cfg.SharedMemory = shared
-			return st.ManagedFixture(cfg, setup)
+			return st.CompileFixture(cfg, setup, want.CrosscheckSteps, -1)
 		}}
 		c := machine.Graph(want)
 		t.Run("compiled", c.Check)

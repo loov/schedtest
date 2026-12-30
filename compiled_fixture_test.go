@@ -23,9 +23,7 @@ import (
 const (
 	caseDir     = "internal/compilertest/caseinput"
 	dynamicDir  = "internal/compilertest/dynamic"
-	indexDir    = "internal/compilertest/indexmem"
 	loopDir     = "internal/compilertest/loops"
-	mapsDir     = "internal/compilertest/maps"
 	modelDir    = "internal/modeltest"
 	mutexDir    = "internal/compilertest/mutex"
 	progressDir = "internal/compilertest/progress"

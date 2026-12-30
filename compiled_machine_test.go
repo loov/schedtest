@@ -93,20 +93,6 @@ func fixedWithModel(t *testing.T, fn *ssa.Function) []byte {
 	return appendModelFactory(fn, code)
 }
 
-// Keep the usual comparison for every mode, including negative
-// symmetry tests and shared-memory paths with many individual stores.
-func fixedWithBudget(t *testing.T, fn *ssa.Function, steps int) []byte {
-	t.Helper()
-	if crossCheck() == nil {
-		return fixedWithModel(t, fn)
-	}
-	code, err := compileFixedSetup(fn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return st.CompileFixture(cfg,%s,%d,-1)}\n", fn.Name(), steps)
-}
-
 func appendModelFactory(fn *ssa.Function, code []byte) []byte {
 	if fn.Parent() == nil {
 		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return cfg.Compile(%s)}\n", fn.Name())
@@ -119,14 +105,7 @@ func appendModelFactory(fn *ssa.Function, code []byte) []byte {
 
 func checkFixedGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all int) {
 	t.Helper()
-	checkFixedGraphMerges(t, dir, fn, states, steps, runs, all, 0)
-}
-
-// Some continuations no longer need a caller operand retained by the
-// model. Still check every prefix leading into and out of each merge.
-func checkFixedGraphMerges(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all, extra int) {
-	t.Helper()
-	checkCompiledGraph(t, dir, fn, fixedWithModel(t, fn), states, steps, runs, all, extra)
+	checkCompiledGraph(t, dir, fn, fixedWithModel(t, fn), states, steps, runs, all, 0)
 }
 
 func checkCompiledGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, states, steps, runs, all, extra int) {
@@ -170,9 +149,14 @@ func TestFixedRestore(t *testing.T) {
 	checkFixedFixture(t, dir, probeRestore, src)
 }
 
-// addManagedReference emits only managed code so a fixed machine cannot end up
-// comparing its own state graph with another instance of itself.
 func addManagedReference(t *testing.T, dir string, files map[string]string, roots ...*ssa.Function) {
+	t.Helper()
+	addFixtureSource(t, dir, files, "reference", managedReference(t, roots...))
+}
+
+// Emit only managed code so a fixed machine cannot end up comparing
+// its own state graph with another instance of itself.
+func managedReference(t *testing.T, roots ...*ssa.Function) []byte {
 	t.Helper()
 	if len(roots) == 0 {
 		t.Fatal("missing managed setup")
@@ -187,7 +171,7 @@ func addManagedReference(t *testing.T, dir string, files map[string]string, root
 			}
 		}
 	}
-	addFixtureSource(t, dir, files, "reference", referenceSource(pkg.Pkg.Name(), c.blocks, c.index))
+	return referenceSource(pkg.Pkg.Name(), c.blocks, c.index)
 }
 
 func compileFixedSetup(fn *ssa.Function) ([]byte, error) {

@@ -25,40 +25,25 @@ func TestFixedLane(t *testing.T) {
 		})
 	}
 	for _, tc := range []struct {
-		dir, name                     string
+		name, row                     string
 		states, steps, reduced, edges int
 	}{
-		{"internal/compilertest/helperflow", "Lanes", 3, 4, 2, 2},
-		{modelDir, "TestLaneMutexKey", 215, 540, 55, 105},
-		{modelDir, "TestOperandOrderLanes", 143, 352, 81, 184},
-		{"internal/compilertest/setupcase", "Symmetric", 3, 4, 2, 2},
-		{modelDir, "TestInferLanes", 8, 12, 5, 6},
-		{modelDir, "TestLaneWalkMatchesPersistentStates", 211, 350, 112, 175},
-		{modelDir, "TestIndependentEntry", 26, 54, 9, 12},
-		{modelDir, "TestCachedWalk", 624, 2000, 69, 140},
+
+		{"TestLaneMutexKey", "", 215, 540, 55, 105},
+		{"TestOperandOrderLanes", "own", 143, 352, 81, 184},
+
+		{"TestLaneWalkMatchesPersistentStates", "", 211, 350, 112, 175},
+		{"TestIndependentEntry", "", 26, 54, 9, 12},
+		{"TestCachedWalk", "", 624, 2000, 69, 140},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var p *ssa.Package
-			switch tc.dir {
-			case modelDir:
-				p = modelPkg(t)
-			default:
-				p = loadTestPackage(t, tc.dir)
-			}
-			fn := p.Func(tc.name)
-			if tc.dir == modelDir {
-				switch tc.name {
-				case "TestInferLanes":
-					fn = p.Func("inferIndependentLanes")
-				case "TestOperandOrderLanes":
-					fn = fixtureSetup(t, fn, "own")
-				default:
-					fn = fixtureSetup(t, fn, "")
-				}
-			}
-			checkFixedLanePartitions(t, tc.dir, fn, tc.states, tc.steps, tc.reduced, tc.edges)
+			fn := fixtureSetup(t, modelPkg(t).Func(tc.name), tc.row)
+			checkFixedLanePartitions(t, modelDir, fn, tc.states, tc.steps, tc.reduced, tc.edges)
 		})
 	}
+	t.Run("TestInferLanes", func(t *testing.T) {
+		checkFixedLanePartitions(t, modelDir, modelPkg(t).Func("inferIndependentLanes"), 8, 12, 5, 6)
+	})
 	failure := func(t *testing.T, dir string, fn *ssa.Function, schedules ...string) {
 		t.Helper()
 		checkLaneReplay(t, dir, fn, nil, schedules...)

@@ -25,6 +25,9 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.SharedGraph(t, Alias, fixturetest.Expected{States: 21, Steps: 22, Runs: 2, Paths: 2})
 	fixturetest.SharedGraph(t, Merge, fixturetest.Expected{States: 30, Steps: 57, Runs: 29, Paths: 90})
 	fixturetest.SharedGraph(t, Range, fixturetest.Expected{States: 13, Steps: 13, Runs: 3, Paths: 3})
+	// Shared memory adds a separate step for each of the 1,024 stores.
+	fixturetest.Graph(t, FullTable, fixturetest.Expected{States: 1, Steps: 1, Runs: 1, Paths: 1, CrosscheckSteps: 4096})
+
 }
 
 func TestFixedDiagnostics(t *testing.T) {

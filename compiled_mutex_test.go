@@ -52,16 +52,9 @@ func TestFixedConditionReplay(t *testing.T) {
 	}
 }
 
-func TestFixedLockLoop(t *testing.T) {
-	fn := loadTestPackage(t, loopDir).Func("paired")
-	t.Run("helper", func(t *testing.T) { checkFixedGraph(t, loopDir, fn, 15, 24, 10, 20) })
-	t.Run("shared", func(t *testing.T) {
-		checkSharedLoop(t, loopDir, fn, 47, 64, 18, 36)
-	})
-	t.Run("local", func(t *testing.T) {
-		fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestLoopLocal"), "")
-		compareFixedFixture(t, modelDir, probeLockLoop, fixedWithModel(t, fn), fn)
-	})
+func TestFixedLocalLockLoop(t *testing.T) {
+	fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestLoopLocal"), "")
+	compareFixedFixture(t, modelDir, probeLockLoop, fixedWithModel(t, fn), fn)
 }
 
 func TestFixedRWMutexModel(t *testing.T) {

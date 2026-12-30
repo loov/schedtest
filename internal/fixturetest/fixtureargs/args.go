@@ -3,7 +3,10 @@
 // tests in schedtest itself can construct these values.
 package fixtureargs
 
-type Graph struct{ States, Steps, Runs, Paths, Extra int }
+type Graph struct {
+	States, Steps, Runs, Paths, Extra int
+	CrosscheckSteps                   int // override the step budget for the managed reference
+}
 
 type Lanes struct {
 	States, Steps, Reduced, Edges int
