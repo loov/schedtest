@@ -230,6 +230,7 @@ type compiler struct {
 	gaps                 map[ssa.Instruction]bool
 	channels             []*channel
 	channelParams        map[*ssa.Parameter]*channel
+	arrayParams          map[*ssa.Parameter]*cell
 	ops                  []*communication
 	comm                 map[ssa.Instruction]*communication
 	constants            map[ssa.Value]*ssa.Const
@@ -355,6 +356,9 @@ func (c *compiler) variable(v ssa.Value) {
 func (c *compiler) scan(fn *ssa.Function) error {
 	if len(fn.Blocks) == 0 {
 		return at(fn, fn.Pos(), "missing actor body")
+	}
+	if err := c.selectArrays(fn); err != nil {
+		return err
 	}
 	if err := c.order(fn); err != nil {
 		return err
@@ -544,7 +548,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Alloc:
-				if privateScalar(x) {
+				if c.privateScalar(x) {
 					c.variable(x)
 					continue
 				}
@@ -861,6 +865,9 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 					continue
 				}
 				if old := c.cells[p]; c.concrete[p] != nil || old != nil && old != v {
+					if old != nil && c.bindArray(p, old, v) {
+						continue
+					}
 					return at(fn, x.Pos(), "helper argument names different cells")
 				}
 				c.cells[p] = v

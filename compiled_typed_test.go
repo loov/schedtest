@@ -129,6 +129,14 @@ func TestTypedLanes(t *testing.T) {
 		{"Shapes", partitions(63, 144, 35, 75)},
 		{"Group", partitions(26, 54, 9, 12)},
 		{"Collect", partitions(1124, 4000, 125, 280)},
+		{"Callback", partitions(35, 60, 20, 30)},
+		{"IndirectIndex", partitions(35, 60, 20, 30)},
+		{"CopiedSlot", partitions(35, 60, 20, 30)},
+		{"PeerIncrement", partitions(35, 60, 20, 30)},
+		{"PeerPointer", partitions(24, 50, 14, 25)},
+		{"PeerColumns", partitions(24, 50, 14, 25)},
+		{"CallbackCollect", partitions(1124, 4000, 125, 280)},
+		{"PeerWrite", machineChecks{replay: &fixtureargs.Replay{Schedules: []string{"0,0,0", "1,1.1,1"}}}},
 	})
 }
 
@@ -295,8 +303,8 @@ func TestTypedLedger(t *testing.T) {
 }
 
 func TestTypedElementArguments(t *testing.T) {
-	checkTyped(t, structDir, false, []typedFixture{{"PrivateSlots", graph(8, 12, 5, 6)}, {"ElementCopy", graph(5, 5, 2, 2)}, {"ElementView", graph(5, 5, 2, 2)}, {"ElementResult", graph(6, 6, 2, 2)}, {"ElementArg", graph(12, 13, 4, 4)}, {"ArrayArg", graph(3, 3, 2, 2)}})
-	checkTyped(t, structDir, true, []typedFixture{{"ArrayArg", graph(9, 9, 2, 2)}})
+	checkTyped(t, structDir, false, []typedFixture{{"PrivateSlots", graph(8, 12, 5, 6)}, {"ElementCopy", graph(5, 5, 2, 2)}, {"ElementView", graph(5, 5, 2, 2)}, {"ElementResult", graph(6, 6, 2, 2)}, {"ElementArg", graph(12, 13, 4, 4)}, {"ArrayArg", graph(3, 3, 2, 2)}, {"ArraySites", graph(4, 4, 1, 1)}})
+	checkTyped(t, structDir, true, []typedFixture{{"ArrayArg", graph(9, 9, 2, 2)}, {"ArraySites", graph(17, 17, 1, 1)}})
 	rejectTyped(t, structDir, "EscapeElementArg", "DifferentBackings", "RebindCopy", "SharedSlots")
 }
 

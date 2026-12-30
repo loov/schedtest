@@ -438,3 +438,20 @@ func SharedSlots(s *st.Scenario) {
 		*slots[1-a.Index()] = 42
 	})
 }
+
+func changeAfterStep(a *st.Actor, v []int) {
+	a.Step("held")
+	v[0]++
+}
+
+func ArraySites(s *st.Scenario) {
+	x, y := []int{1}, []int{2}
+	s.Go("caller", func(a *st.Actor) {
+		changeAfterStep(a, x)
+		changeAfterStep(a, y)
+		changeAfterStep(a, x)
+		if x[0] != 3 || y[0] != 3 {
+			panic("wrong array")
+		}
+	})
+}

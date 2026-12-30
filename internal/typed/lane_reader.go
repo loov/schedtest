@@ -25,7 +25,7 @@ const (
 )
 
 func (c *compiler) rowReader(call *ssa.Call, indices map[ssa.Value]bool) bool {
-	if c.memory || len(c.dispatch[call]) > 0 || !types.Identical(call.Type(), types.Typ[types.Bool]) {
+	if c.memory || len(c.dispatch[call]) > 0 || !scalar(call.Type()) {
 		return false
 	}
 	args := make([]rowValueKind, len(call.Call.Args))
@@ -44,7 +44,12 @@ func (c *compiler) rowReader(call *ssa.Call, indices map[ssa.Value]bool) bool {
 
 func (c *compiler) readRows(call *ssa.Call, args []rowValueKind, result rowValueKind) bool {
 	fn := c.callee(call)
-	if fn == nil || len(fn.FreeVars) != 0 || len(c.calls[fn]) != 1 || c.calls[fn][0] != call || len(fn.Params) != len(args) {
+	if fn == nil || len(fn.FreeVars) != 0 || !slices.Contains(c.calls[fn], call) || len(fn.Params) != len(args) {
+		return false
+	}
+	// Each direct call in the worker is checked with its own arguments.
+	// Nested address helpers need a single, acyclic incoming path.
+	if len(c.calls[fn]) > 1 && slices.ContainsFunc(c.calls[fn], func(x *ssa.Call) bool { return !c.actors[x.Parent()] }) {
 		return false
 	}
 	kinds := map[ssa.Value]rowValueKind{}
@@ -99,6 +104,8 @@ func (c *compiler) readRows(call *ssa.Call, args []rowValueKind, result rowValue
 					kinds[x] = rowEnd
 				case c.lanes.count == 2 && (b == rowNumber && x.Op == token.SUB && nonnegative(x.X, -1) == 1 || a == rowEnd && x.Op == token.REM && nonnegative(x.Y, -1) == 2):
 					kinds[x] = oppositeRow
+				case c.lanes.count == 2 && a == rowNumber && x.Op == token.XOR && nonnegative(x.Y, -1) == 1:
+					kinds[x] = oppositeRow
 				default:
 					return false
 				}
@@ -113,6 +120,9 @@ func (c *compiler) readRows(call *ssa.Call, args []rowValueKind, result rowValue
 					if kind(x.Index) != rowNumber && kind(x.Index) != oppositeRow {
 						return false
 					}
+					if kind(x.Index) == oppositeRow {
+						c.lanes.peers = true
+					}
 				case rowWindow:
 					if nonnegative(x.Index, -1) != 0 {
 						return false
@@ -126,6 +136,9 @@ func (c *compiler) readRows(call *ssa.Call, args []rowValueKind, result rowValue
 					return false
 				}
 			case *ssa.Store:
+				if kind(x.Addr) == rowAddress && kind(x.Val) == uniformValue {
+					continue
+				}
 				a, ok := x.Addr.(*ssa.Alloc)
 				if !ok || kind(x.Val) != rowNumber || kinds[a] != unknownRow {
 					return false

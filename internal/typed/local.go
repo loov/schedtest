@@ -12,9 +12,10 @@ import (
 
 // go/ssa leaves some result cells in memory when a function has
 // defers. A cell used only by direct loads and stores is a mutable
-// local. Its address can never cross an invocation boundary.
-func privateScalar(a *ssa.Alloc) bool {
-	if a.Heap || !scalar(a.Type().(*types.Pointer).Elem()) {
+// local. Its address can never cross an invocation boundary. Keep
+// heap accesses visible when memory operations are scheduling points.
+func (c *compiler) privateScalar(a *ssa.Alloc) bool {
+	if a.Heap && c.memory || !scalar(a.Type().(*types.Pointer).Elem()) {
 		return false
 	}
 	for _, ins := range *a.Referrers() {
@@ -142,6 +143,9 @@ func (c *compiler) actorLocal(a *ssa.Alloc) bool {
 }
 
 func (v *cell) reference() string {
+	if v.backing != nil && v.backing.selection != "" {
+		return v.backing.selection + "[" + v.subscript + "]"
+	}
 	if v.register != nil {
 		return v.field
 	}

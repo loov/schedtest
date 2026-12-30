@@ -31,6 +31,7 @@ type cell struct {
 	indices                uint
 	shift                  int
 	subscript              string
+	selection              string
 	locker, reader         *cell
 	input                  string
 	body                   closure

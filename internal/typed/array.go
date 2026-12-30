@@ -6,7 +6,9 @@ import (
 	"go/token"
 	"go/types"
 	"math/bits"
+	"slices"
 	"strconv"
+	"strings"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
@@ -83,6 +85,65 @@ func (v *cell) initArray(n int64) {
 	v.array = true
 	v.backing = v
 	v.members = make([]*cell, n)
+}
+
+// Two actor call sites can pass different arrays to one helper. The
+// outer return PC identifies the backing even while a nested call is
+// suspended. No address into the snapshot may outlive that call.
+func (c *compiler) bindArray(p *ssa.Parameter, old, next *cell) bool {
+	fn := p.Parent()
+	t, ok := p.Type().Underlying().(*types.Slice)
+	if !ok || !scalar(t.Elem()) || len(fn.Blocks) == 0 || !old.array || !next.array {
+		return false
+	}
+	if _, scanned := c.blocks[fn.Blocks[0]]; scanned {
+		return false
+	}
+	for r := range fn.Signature.Results().Variables() {
+		if !scalar(r.Type()) {
+			return false
+		}
+	}
+	if old != c.arrayParams[p] && !slices.Contains(c.shared, old.backing) {
+		return false
+	}
+	if !slices.Contains(c.shared, next.backing) || !types.Identical(old.backing.typ, next.backing.typ) {
+		return false
+	}
+	n := len(next.backing.members)
+	if n > 64 || len(old.members) != n || len(next.members) != n {
+		return false
+	}
+	if c.arrayParams == nil {
+		c.arrayParams = map[*ssa.Parameter]*cell{}
+	}
+	if c.arrayParams[p] == nil {
+		v := &cell{typ: next.backing.typ}
+		v.initArray(int64(n))
+		c.cells[p], c.arrayParams[p] = v, v
+	}
+	return true
+}
+
+func (c *compiler) selectArrays(fn *ssa.Function) error {
+	for i, p := range fn.Params {
+		v := c.arrayParams[p]
+		if v == nil {
+			continue
+		}
+		var selector strings.Builder
+		fmt.Fprintf(&selector, "[...]*%s{", c.storageType(v))
+		for _, call := range c.calls[fn] {
+			a := c.cells[c.arguments(call)[i]]
+			if !c.actors[call.Parent()] || a == nil || !slices.Contains(c.shared, a.backing) {
+				return at(call.Parent(), call.Pos(), "need a direct array argument from an actor")
+			}
+			fmt.Fprintf(&selector, "%d:&%s,", c.pc[call], a.backing.reference())
+		}
+		selector.WriteString("}[s.callers[0]]")
+		v.selection = selector.String()
+	}
+	return nil
 }
 
 // All views share the same element cells. Materialize them on demand
