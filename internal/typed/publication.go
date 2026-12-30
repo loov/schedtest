@@ -9,6 +9,7 @@ import (
 )
 
 type viewHeader struct {
+	bound *cell
 	*cell
 	initialLen    int
 	capacityLimit int
@@ -50,6 +51,15 @@ func (c *compiler) viewCovers(value ssa.Value, n int) bool {
 }
 
 func (c *compiler) viewStore(h *viewHeader, x *ssa.Store) bool {
+	if h.bound != nil {
+		v := c.cells[x.Val]
+		if v == nil || !v.array || v.length != nil || c.nodes.roots[v.backing] == nil {
+			return false
+		}
+		h.bound = v
+		c.omit[x] = true
+		return true
+	}
 	if h.capacityLimit != 0 {
 		// A replacement from any other source invalidates the growth
 		// bound and the minimum length used by observers.

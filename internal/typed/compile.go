@@ -394,7 +394,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 		return err
 	}
 	for _, base := range fn.FreeVars {
-		if n, ok := c.slots[base]; ok && !c.referenceSlots(base, n) && !c.privateSlots(base, n) && !c.sharedSlots(base, n) {
+		if n, ok := c.slots[base]; ok && !c.nodeTable(base, n) && !c.referenceSlots(base, n) && !c.privateSlots(base, n) && !c.sharedSlots(base, n) {
 			return at(fn, base.Pos(), "need an allocation private to each group member")
 		}
 	}

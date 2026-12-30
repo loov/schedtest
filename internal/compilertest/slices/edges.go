@@ -133,3 +133,24 @@ func ClearObservedSlot(s *st.Scenario) {
 	s.Go("clear", func(*st.Actor) { table[0] = nil })
 	s.Invariant(func() bool { return *table[0] == 0 })
 }
+
+// Dropping a row must merge the two paths even though the row holds a
+// different pointer target beyond its length on each path.
+func ForgetLinks(s *st.Scenario) {
+	var empty [1]*int
+	var out int
+	view := make([]*int, 1)
+	s.Go("owner", func(a *st.Actor) {
+		p := new(int)
+		*p = a.Choose("value", 2)
+		row := make([]*int, 2)
+		row[1] = p
+		view = row[:1]
+		a.Step("keep")
+		out = *view[:2][1]
+		out = 0
+		view = empty[:]
+		a.Step("empty")
+	})
+	s.Invariant(func() bool { return out <= 1 })
+}

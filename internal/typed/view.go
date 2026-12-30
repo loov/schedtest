@@ -84,6 +84,9 @@ func (c *compiler) planViews() error {
 				field := &cell{typ: descriptorType, field: fmt.Sprintf("X%d", len(c.shared)), label: header.label, input: init}
 				c.shared = append(c.shared, field)
 				c.views.headers[header] = &viewHeader{cell: field, initialLen: len(header.target.members), capacityLimit: c.growing[header]}
+				if c.ownsPointerSlice(header) {
+					c.views.headers[header].bound = header.target
+				}
 				header.target = nil
 			}
 		}
@@ -152,6 +155,14 @@ func (c *compiler) loadView(x *ssa.UnOp) bool {
 	h := c.views.headers[c.cells[x.X]]
 	if x.Op != token.MUL || h == nil {
 		return false
+	}
+	if h.bound != nil {
+		if c.observers[x.Parent()] {
+			return false
+		}
+		c.cells[x] = h.bound
+		c.omit[x] = true
+		return true
 	}
 	if !c.observers[x.Parent()] {
 		if h.publish != nil {
@@ -397,7 +408,7 @@ func (c *compiler) planCopy(x *ssa.Call) bool {
 			return false
 		}
 		slice, ok := arg.Type().Underlying().(*types.Slice)
-		if !ok || !scalar(slice.Elem()) {
+		if !ok || !scalar(slice.Elem()) && c.nodes.roots[v.backing] == nil {
 			return false
 		}
 	}

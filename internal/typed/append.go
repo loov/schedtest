@@ -183,6 +183,10 @@ func (c *compiler) emitAppend(x *ssa.Call, stores []*ssa.Store) {
 		return
 	}
 	base := c.cells[src]
+	if dst := c.cells[x]; dst != nil && c.nodes.roots[dst.backing] != nil {
+		c.emitLinkAppend(x, base, dst, stores)
+		return
+	}
 	n := c.expr(src)
 	for i, store := range stores {
 		c.line("w.Shared.%s[%s+%d]=%s", base.field, n, base.offset+i, c.expr(store.Val))
@@ -199,6 +203,9 @@ func (c *compiler) emitAppend(x *ssa.Call, stores []*ssa.Store) {
 func (c *compiler) planGrowth(x *ssa.Call, src ssa.Value) bool {
 	if !c.actors[x.Parent()] {
 		return false
+	}
+	if v := c.cells[src]; v != nil && c.nodes.roots[v.backing] != nil {
+		return c.appendLinks(x, v, c.nodes.roots[v.backing])
 	}
 	var shared *viewHeader
 	if load, ok := src.(*ssa.UnOp); ok && c.growing[c.cells[load.X]] != 0 {

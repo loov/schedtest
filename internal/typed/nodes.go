@@ -21,11 +21,12 @@ type nodeKind struct {
 }
 
 type nodePlan struct {
-	kinds  []*nodeKind
-	roots  map[*cell]*nodeKind
-	values map[ssa.Value]*nodeKind
-	links  map[ssa.Value]*nodeKind
-	saved  map[ssa.Instruction][]string
+	release map[ssa.Instruction][]*cell
+	kinds   []*nodeKind
+	roots   map[*cell]*nodeKind
+	values  map[ssa.Value]*nodeKind
+	links   map[ssa.Value]*nodeKind
+	saved   map[ssa.Instruction][]string
 }
 
 func (g *nodePlan) lookup(t types.Type) *nodeKind {
@@ -250,16 +251,8 @@ func (c *compiler) finishNodes() error {
 	if len(c.calls) != 0 || len(c.deferred) != 0 || c.lanes != nil || len(c.timers) != 0 {
 		return at(fn, fn.Pos(), "need direct actors for linked records")
 	}
-	for _, local := range c.locals {
-		if kind := g.roots[local]; kind != nil {
-			p := c.views.pool
-			if p == nil || p.local != local {
-				return at(fn, fn.Pos(), "need a shared backing for linked elements")
-			}
-			for _, row := range p.rows {
-				g.roots[row] = kind
-			}
-		}
+	if err := c.finishNodeArrays(fn); err != nil {
+		return err
 	}
 	count := 0
 	for _, k := range g.kinds {
@@ -308,6 +301,11 @@ func (c *compiler) emitNodeCopy() {
 			} else {
 				c.line("move(%d,&%s)", k.id, root.reference())
 			}
+		}
+	}
+	for _, a := range c.locals {
+		if k := g.roots[a]; k != nil && c.views.pool == nil {
+			c.line("for i:=range w.Actors[0].%s{move(%d,&w.Actors[0].%s[i])}", a.field, k.id, a.field)
 		}
 	}
 	if len(g.saved) > 0 {
@@ -363,4 +361,147 @@ func (c *compiler) guardedNode(field *ssa.FieldAddr) bool {
 	}
 	checked, ok := nilOperand(test).(*ssa.UnOp)
 	return ok && c.cells[checked.X] == c.cells[load.X]
+}
+
+// A straight-line actor with no observers of its pointer slice knows
+// the exact backing at every load. It can reuse local array storage
+// while still exposing the header accesses to the scheduler.
+func (c *compiler) ownsPointerSlice(header *cell) bool {
+	if len(c.entries) != 1 || len(c.entries[0].fn.Blocks) != 1 {
+		return false
+	}
+	t, ok := header.typ.Underlying().(*types.Slice)
+	if !ok || c.nodes.element(t.Elem()) == nil {
+		return false
+	}
+	for _, check := range c.checks {
+		for _, v := range check.captures {
+			if v == header {
+				return false
+			}
+		}
+	}
+	writes := 0
+	for _, free := range c.entries[0].fn.FreeVars {
+		if c.cells[free] != header {
+			continue
+		}
+		if !dereferencesOnly(free) {
+			return false
+		}
+		for _, use := range *free.Referrers() {
+			if _, ok := use.(*ssa.Store); ok {
+				writes++
+			}
+		}
+	}
+	return writes > 1
+}
+
+func (c *compiler) nodeTable(base *ssa.FreeVar, n int64) bool {
+	if len(c.nodes.kinds) == 0 || n < 1 || n > 64 {
+		return false
+	}
+	t := base.Type().(*types.Pointer).Elem().Underlying().(*types.Array)
+	k := c.nodes.element(t.Elem())
+	if k == nil {
+		return false
+	}
+	v := c.nodeStorage(types.NewArray(types.Typ[types.Int], n), base.Name())
+	v.initArray(n)
+	c.cells[base] = v
+	c.nodes.roots[v] = k
+	return true
+}
+
+func (c *compiler) appendLinks(x *ssa.Call, src *cell, k *nodeKind) bool {
+	if len(c.entries) != 1 || x.Parent() != c.entries[0].fn || len(x.Parent().Blocks) != 1 {
+		return false
+	}
+	stores := c.appends[x]
+	n := len(src.members) + len(stores)
+	if len(stores) == 0 || n <= cap(src.members) || n > 64 {
+		return false
+	}
+	for _, store := range stores {
+		if c.nodes.values[store.Val] != k {
+			return false
+		}
+	}
+	size := int64(max(n, 2*cap(src.members)))
+	a := &cell{typ: types.NewArray(types.Typ[types.Int], size), local: true, field: fmt.Sprintf("local%d", len(c.locals))}
+	a.initArray(size)
+	c.locals = append(c.locals, a)
+	c.nodes.roots[a] = k
+	c.cells[x] = &cell{typ: x.Type(), local: true, array: true, backing: a, field: a.field, members: a.members[:n]}
+	return true
+}
+
+func (c *compiler) emitLinkAppend(x *ssa.Call, src, dst *cell, stores []*ssa.Store) {
+	c.line("copy(%s[:],%s[%d:%d])", dst.backing.reference(), src.backing.reference(), src.offset, src.offset+len(src.members))
+	for i, store := range stores {
+		c.line("%s[%d]=%s", dst.backing.reference(), len(src.members)+i, c.vars[store.Val])
+	}
+	if c.memory && len(c.gaps) > 0 {
+		c.line("acted=true")
+	}
+}
+
+func (c *compiler) finishNodeArrays(fn *ssa.Function) error {
+	for _, h := range c.views.headers {
+		if h.bound != nil && h.bound.local {
+			return at(fn, fn.Pos(), "need a shared final slice after local replacements")
+		}
+	}
+	for _, local := range c.locals {
+		kind := c.nodes.roots[local]
+		if kind == nil {
+			continue
+		}
+		if p := c.views.pool; p != nil && p.local == local {
+			for _, row := range p.rows {
+				c.nodes.roots[row] = kind
+			}
+			continue
+		}
+		if c.views.pool != nil || len(c.entries) != 1 || len(fn.Blocks) != 1 {
+			return at(fn, fn.Pos(), "need a shared backing for linked elements")
+		}
+		if last := c.lastArrayUse(fn, local); last != nil {
+			if c.nodes.release == nil {
+				c.nodes.release = map[ssa.Instruction][]*cell{}
+			}
+			c.nodes.release[last] = append(c.nodes.release[last], local)
+		}
+	}
+	return nil
+}
+
+// The outgoing header still holds the old array until the replacement
+// store executes. A saved slice or element may outlive that store.
+func (c *compiler) lastArrayUse(fn *ssa.Function, a *cell) ssa.Instruction {
+	var last ssa.Instruction
+	holds := map[*viewHeader]bool{}
+	for _, ins := range c.code(fn.Blocks[0]) {
+		if _, debug := ins.(*ssa.DebugRef); debug {
+			continue
+		}
+		for _, arg := range ins.Operands(nil) {
+			if arg == nil {
+				continue
+			}
+			if v := c.cells[*arg]; v != nil && v.backing == a {
+				last = ins
+			}
+		}
+		if x, ok := ins.(*ssa.Store); ok {
+			if h := c.views.headers[c.cells[x.Addr]]; h != nil && h.bound != nil {
+				if holds[h] {
+					last = ins
+				}
+				holds[h] = c.cells[x.Val].backing == a
+			}
+		}
+	}
+	return last
 }

@@ -253,6 +253,9 @@ func (c *compiler) emit() []byte {
 				}
 				for _, ins := range code[:n] {
 					c.instruction(ins, after)
+					for _, a := range c.nodes.release[ins] {
+						c.line("clear(%s[:])", a.reference())
+					}
 				}
 				code = code[n:]
 			}

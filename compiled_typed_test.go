@@ -659,6 +659,8 @@ func TestTypedLinkedRecords(t *testing.T) {
 	checkTyped(t, sliceDir, false, []typedFixture{
 		{"Recursive", graph(94, 148, 61, 280)},
 		{"Diamond", graph(4, 4, 1, 1)},
+		{"Bulk", graph(4, 4, 1, 1)},
+		{"ForgetLinks", graph(5, 6, 2, 2)},
 		{"Relay", graph(89, 144, 61, 280)},
 		{"Deep", graph(4, 4, 1, 1)},
 		{"Mutual", graph(15, 24, 10, 20)},
@@ -670,6 +672,8 @@ func TestTypedLinkedRecords(t *testing.T) {
 	checkTyped(t, sliceDir, true, []typedFixture{
 		{"Recursive", graph(1534, 2816, 1301, 0)},
 		{"Diamond", graph(23, 23, 1, 1)},
+		{"Bulk", graph(27, 27, 1, 1)},
+		{"ForgetLinks", graph(23, 24, 2, 2)},
 		{"Relay", graph(1989, 3748, 1772, 0)},
 		{"Deep", graph(19, 19, 1, 1)},
 		{"Mutual", graph(143, 264, 122, 0)},
