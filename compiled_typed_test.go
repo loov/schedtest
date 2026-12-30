@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/typed"
 	"golang.org/x/tools/go/ssa"
@@ -863,23 +864,27 @@ func TestTypedLaneOperands(t *testing.T) {
 			t.Fatalf("accepted unsafe lane operand in %s", row)
 		}
 	}
-	fn := fixtureSetup(t, owner, "own")
-	cfg, err := typedSettings(fn, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	src, err := cfg.Machine(fn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	runMachineChecks(t, modelDir, fn, append(src, modelFactory(fn)...).Bind(""), partitions(143, 352, 81, 184))
+}
+
+func runTypedProbes(t *testing.T, probes []modelProbe) {
+	t.Helper()
+	runProbeGroup(t, modelDir, probes, func(fn, _ *ssa.Function) (compiler.Source, error) {
+		cfg, err := typedSettings(fn, false)
+		if err != nil {
+			return nil, err
+		}
+		return cfg.Machine(fn)
+	})
+}
+
+func TestTypedLaneGraphs(t *testing.T) {
+	runTypedProbes(t, []modelProbe{
+		{"OperandOrder", "TestOperandOrderLanes", "own", partitions(143, 352, 81, 184)},
+		{"IndependentEntry", "TestIndependentEntry", "", partitions(26, 54, 9, 12)},
+		{"Inferred", "inferIndependentLanes", "", partitions(8, 12, 5, 6)},
+	})
 }
 
 func TestTypedChannelHistory(t *testing.T) {
-	fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestChannelWaitHistory"), "")
-	code, err := typedBenchmark(fn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	runMachineChecks(t, modelDir, fn, code, fixedProbe("ChannelHistory"))
+	runTypedProbes(t, []modelProbe{{"History", "TestChannelWaitHistory", "", fixedProbe("ChannelHistory")}})
 }

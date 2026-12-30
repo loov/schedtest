@@ -117,7 +117,7 @@ func (c *compiler) bindLanes(src *fixed.Source) {
 // a helper or any other observer. Verification still tests the swaps.
 func (c *compiler) planRows() {
 	l := c.lanes
-	if l == nil || l.inferred || l.first != 0 || len(c.functions) != len(c.actors) || len(c.checks) > 0 || len(c.deferred) > 0 {
+	if l == nil || l.first != 0 || len(c.functions) != len(c.actors) || len(c.checks) > 0 || len(c.deferred) > 0 {
 		return
 	}
 	workers := c.entries[:l.count]
@@ -158,12 +158,26 @@ func (c *compiler) planRows() {
 			index = v
 			continue
 		}
-		if slices.Contains(c.shared, first) && scalar(first.typ) {
+		if slices.Contains(c.shared, first) && (scalar(first.typ) || c.mutex.typ != nil && types.Identical(first.typ, c.mutex.typ)) {
 			continue
 		}
-		if first.target == nil || first.target.ch == nil && !slices.Contains(l.columns, first.target) {
+		col := first.target
+		if col == nil {
 			return
 		}
+		if col.ch != nil || slices.Contains(l.columns, col) {
+			continue
+		}
+		if !l.inferred || !col.array || col.offset != 0 || len(col.members) != l.count || cap(col.members) != len(col.backing.members) || l.count != len(col.backing.members) {
+			return
+		}
+		if slices.ContainsFunc(l.columns, func(v *cell) bool { return v.backing == col.backing }) {
+			return
+		}
+		l.columns = append(l.columns, col)
+	}
+	if len(l.columns) == 0 || l.inferred && index == nil {
+		return
 	}
 	indices := map[ssa.Value]bool{}
 	addresses := map[*ssa.IndexAddr]*cell{}
@@ -202,12 +216,18 @@ func (c *compiler) planRows() {
 					if x.Call.IsInvoke() || len(x.Call.Args) != 1 {
 						return
 					}
+					if use.op != c.mutex.lock && use.op != c.mutex.unlock {
+						return
+					}
+					if slices.Contains(c.shared, use.cell) {
+						continue
+					}
 					field, ok := x.Call.Args[0].(*ssa.FieldAddr)
 					if !ok {
 						return
 					}
 					a, ok := field.X.(*ssa.IndexAddr)
-					if !ok || addresses[a] == nil || use.op != c.mutex.lock && use.op != c.mutex.unlock {
+					if !ok || addresses[a] == nil {
 						return
 					}
 					continue
