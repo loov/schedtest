@@ -337,7 +337,14 @@ private tag. It includes the source directories, module information,
 build settings and overlay mappings. An edit in a dependency or in
 a file selected only by the child can force a rebuild. A new build
 replaces the previous entry only if a second check sees the same
-inputs. Concurrent processes can both build on a miss.
+inputs.
+
+Where file locking is available, processes using the same cache entry
+take turns checking inputs and building the child. Waiting processes
+can reuse the first successful build if their inputs still match.
+Exiting the process releases the lock, including after a crash. If the
+cache cannot lock the entry, concurrent processes can both build on a
+miss.
 
 The CLI stages native wrappers in a fresh directory for each command.
 For these overlays the key uses the logical names and build IDs in

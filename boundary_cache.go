@@ -1,11 +1,13 @@
 package schedtest
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/loov/schedtest/internal/gosource"
 )
@@ -43,11 +45,53 @@ func childCacheDir() string {
 	return dir
 }
 
-func lookupBuildCache(b gosource.Build, sources sourceVariants, observe func(string)) boundaryCache {
+func childCachePath(sources sourceVariants) string {
 	dir := childCacheDir()
+	if dir == "" {
+		return ""
+	}
+	name := fmt.Sprintf("%x", sha256.Sum256([]byte(startDir)))
+	if id := sources.key(); id != "" {
+		name += "-" + id
+	}
+	return filepath.Join(dir, name)
+}
+
+// Lock the cache slot before TestInputs. Its go list -export commands
+// can themselves start large compilations. A waiter must inspect its
+// own inputs after the previous writer has finished.
+//
+// The handle owns the lock, so a process exit releases it. Leave the
+// sidecar in place. Removing it could split waiters across two files.
+// If the filesystem cannot lock, keep the atomic cache and build as usual.
+func lockChildBuild(ctx context.Context, path string) (*os.File, error) {
+	if path == "" {
+		return nil, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	for delay := 10 * time.Millisecond; ; delay = min(delay*2, 200*time.Millisecond) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		lock, busy := tryBuildLock(path + ".lock")
+		if !busy {
+			return lock, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
+}
+
+func lookupBuildCache(b gosource.Build, sources sourceVariants, observe func(string)) boundaryCache {
+	path := childCachePath(sources)
 	// The test result and the executable have independent caches.
 	// Even when we cannot persist a binary, Go can reuse a test pass.
-	if dir == "" && observe == nil {
+	if path == "" && observe == nil {
 		return boundaryCache{}
 	}
 	// A model-only edit can import packages absent from the host.
@@ -58,15 +102,13 @@ func lookupBuildCache(b gosource.Build, sources sourceVariants, observe func(str
 		}
 	}
 	key, err := b.TestInputs(startDir, boundaryTag, observe, variants...)
-	if err != nil || dir == "" {
+	if err != nil || path == "" {
 		return boundaryCache{}
 	}
-	name := fmt.Sprintf("%x", sha256.Sum256([]byte(startDir)))
 	if id := sources.key(); id != "" {
-		name += "-" + id
 		key = sha256.Sum256(append(key[:], id...))
 	}
-	return boundaryCache{filepath.Join(dir, name), key}
+	return boundaryCache{path, key}
 }
 
 func (c boundaryCache) read() []byte {

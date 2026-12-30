@@ -265,6 +265,13 @@ func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log 
 		key = "fuzz:" + key
 	}
 	code, err := compiledPackages.load(key, func() ([]byte, error) {
+		lock, err := lockChildBuild(b.Context, childCachePath(sources))
+		if err != nil {
+			return nil, err
+		}
+		if lock != nil {
+			defer lock.Close()
+		}
 		cache := lookupBuildCache(b, sources, observe)
 		if code := cache.read(); code != nil {
 			log("schedtest: reusing compiled tests")
