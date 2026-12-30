@@ -78,6 +78,9 @@ func (c *compiler) sharedElement(v ssa.Value) bool {
 	if !ok {
 		return false
 	}
+	if p := c.views.pool; p != nil && p.dynamic == index.X {
+		return true
+	}
 	if a := c.cells[index.X]; a != nil && a.array && slices.Contains(c.shared, a.backing) {
 		return true
 	}

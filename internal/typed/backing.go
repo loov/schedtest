@@ -17,7 +17,7 @@ type backingPool struct {
 	alloc   *ssa.Alloc
 	local   *cell
 	header  *viewHeader
-	pointer *cell
+	dynamic *ssa.Slice
 	rows    []*cell
 	used    *cell
 	saved   map[ssa.Instruction][]string
@@ -50,8 +50,8 @@ func (c *compiler) validateBackings() error {
 	if p == nil {
 		return nil
 	}
-	if len(c.views.headers)+len(c.refs.shared) != 1 || len(c.deferred) != 0 || c.lanes != nil || len(c.timers) != 0 {
-		return at(c.functions[0], c.functions[0].Pos(), "need a single published pointer or slice")
+	if len(c.views.headers) > 1 || len(c.refs.shared) > 1 || len(c.views.headers) == 1 && p.header == nil || len(c.deferred) != 0 || c.lanes != nil || len(c.timers) != 0 {
+		return at(c.functions[0], c.functions[0].Pos(), "need at most one published slice and pointer")
 	}
 	for v := range c.refs.slots {
 		if !c.refs.shared[c.cells[v]] {
@@ -107,8 +107,8 @@ func (c *compiler) emitBackingCopy() {
 	if p.header != nil {
 		c.line("move(&%s[0])", p.header.reference())
 	}
-	if p.pointer != nil {
-		c.line("move(&%s)", p.pointer.reference())
+	for pointer := range c.refs.shared {
+		c.line("move(&%s)", pointer.reference())
 	}
 	if len(p.saved) > 0 {
 		c.line("for i:=range w.Actors{s:=&w.Actors[i];switch s.pc{")
@@ -229,10 +229,8 @@ func (c *compiler) publishPointer(h *cell, store *ssa.Store) bool {
 	default:
 		return false
 	}
-	first := &cell{typ: typ, label: h.label, field: fmt.Sprintf("X%d", len(c.shared))}
-	first.initArray(typ.Underlying().(*types.Array).Len())
-	c.shared = append(c.shared, first)
-	if _, ok := c.fixedView(first); !ok {
+	first := c.sharedArray(typ, h.label)
+	if first == nil {
 		return false
 	}
 	if local != nil {
@@ -245,6 +243,54 @@ func (c *compiler) publishPointer(h *cell, store *ssa.Store) bool {
 		}
 		c.views.pool.alloc = origin.(*ssa.Alloc)
 	}
-	c.views.pool.pointer = h
+	return true
+}
+
+func (c *compiler) sharedArray(typ types.Type, label string) *cell {
+	first := &cell{typ: typ, label: label, field: fmt.Sprintf("X%d", len(c.shared))}
+	first.initArray(typ.Underlying().(*types.Array).Len())
+	c.shared = append(c.shared, first)
+	if _, ok := c.fixedView(first); !ok {
+		return nil
+	}
+	return first
+}
+
+// A make with constant capacity still has a runtime length. Allocate
+// its backing before constructing the descriptor so that a pointer to
+// an element and the published slice can move independently.
+func (c *compiler) publishMake(x *ssa.Slice) bool {
+	a, ok := x.X.(*ssa.Alloc)
+	if !ok || !c.actors[x.Parent()] || c.views.pool != nil {
+		return false
+	}
+	local := c.cells[a]
+	if local == nil || !local.array || !local.local || !scalar(local.typ.Underlying().(*types.Array).Elem()) {
+		return false
+	}
+	var h *viewHeader
+	for _, user := range *x.Referrers() {
+		switch u := user.(type) {
+		case *ssa.DebugRef, *ssa.IndexAddr:
+		case *ssa.Store:
+			if h != nil || u.Val != x {
+				return false
+			}
+			h = c.views.headers[c.cells[u.Addr]]
+			if h == nil || h.writes != 0 || h.capacityLimit != 0 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	if h == nil {
+		return false
+	}
+	first := c.sharedArray(local.typ, h.label)
+	if first == nil || !c.promoteArray(h, local, first, x.Parent()) {
+		return false
+	}
+	c.views.pool.dynamic = x
 	return true
 }

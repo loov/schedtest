@@ -260,6 +260,10 @@ func (c *compiler) actorDescriptor(src ssa.Value) (string, bool) {
 }
 
 func (c *compiler) sliceSource(x *ssa.Slice) (string, bool) {
+	if p := c.views.pool; p != nil && p.dynamic == x {
+		n := len(p.local.members)
+		return fmt.Sprintf("[3]int{%s,%d,%d}", c.vars[p.alloc], n, n), true
+	}
 	if v := c.cells[x.X]; v != nil && v.local && c.actors[x.Parent()] && c.actorView(x) {
 		return c.actorDescriptor(x.X)
 	}
@@ -270,7 +274,7 @@ func (c *compiler) reslice(x *ssa.Slice) bool {
 	if c.observers[x.Parent()] {
 		return false
 	}
-	if _, ok := c.sliceSource(x); !ok {
+	if _, ok := c.sliceSource(x); !ok && !(fixed.IsMakeSlice(x) && c.publishMake(x)) {
 		return false
 	}
 	if (x.Low != nil || x.High != nil) && !fixed.IsMakeSlice(x) {

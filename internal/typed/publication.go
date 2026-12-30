@@ -60,10 +60,25 @@ func (c *compiler) viewStore(h *viewHeader, x *ssa.Store) bool {
 		load, ok := call.Call.Args[0].(*ssa.UnOp)
 		return ok && c.views.headers[c.cells[load.X]] == h
 	}
-	if h.publish != nil || c.views.pool != nil && c.views.pool.header == h {
+	h.writes++
+	if pool := c.views.pool; pool != nil && pool.header == h {
+		if pool.dynamic != x.Val || h.writes != 1 {
+			return false
+		}
+		if h.required == 0 {
+			return true
+		}
+		// A prior successful access proves the observer's index is in range.
+		for _, use := range *pool.dynamic.Referrers() {
+			if index, ok := use.(*ssa.IndexAddr); ok && nonnegative(index.Index, -1) >= h.required-1 && c.before(index, x) {
+				return true
+			}
+		}
 		return false
 	}
-	h.writes++
+	if h.publish != nil {
+		return false
+	}
 	v := c.cells[x.Val]
 	if h.required > 0 && !c.viewCovers(x.Val, h.required) {
 		return false
@@ -81,10 +96,8 @@ func (c *compiler) viewStore(h *viewHeader, x *ssa.Store) bool {
 	if !scalar(elem) || n == 0 || len(c.entries)*n > 256 {
 		return false
 	}
-	saved := &cell{typ: a.typ, field: fmt.Sprintf("X%d", len(c.shared)), label: h.label}
-	saved.initArray(int64(n))
-	c.shared = append(c.shared, saved)
-	if _, ok := c.fixedView(saved); !ok {
+	saved := c.sharedArray(a.typ, h.label)
+	if saved == nil {
 		return false
 	}
 	if h.loaded {
@@ -104,7 +117,7 @@ func (c *compiler) viewStore(h *viewHeader, x *ssa.Store) bool {
 }
 
 func (c *compiler) emitViewStore(h *viewHeader, v ssa.Value) {
-	if pool := c.views.pool; pool != nil && pool.header == h && pool.local != nil {
+	if pool := c.views.pool; pool != nil && pool.header == h && pool.local != nil && pool.dynamic == nil {
 		view := c.cells[v]
 		c.line("%s=[3]int{%s+%d,%d,%d}", h.reference(), c.vars[pool.alloc], view.offset, len(view.members), cap(view.members))
 		return
