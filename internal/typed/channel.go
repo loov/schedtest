@@ -467,3 +467,19 @@ func (c *compiler) pendingType() types.Type {
 	add("values", types.NewArray(types.Typ[types.Uint64], int64(count)))
 	return types.NewStruct(fields, nil)
 }
+
+func (c *compiler) bindChannelHistory(src *fixed.Source) {
+	if len(c.channels) != 1 || len(c.ops) == 0 || len(c.shared) > 0 || c.clock || len(c.checks) > 0 || c.lanes != nil {
+		return
+	}
+	ch := c.channels[0]
+	if ch.closes || ch.closed {
+		return
+	}
+	for _, op := range c.ops {
+		if op.fallback || len(op.endpoints) != 1 || op.endpoints[0].ch != ch {
+			return
+		}
+	}
+	fixed.EmitChannelHistory(src, c.world, "&s.Channels")
+}

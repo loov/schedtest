@@ -874,3 +874,12 @@ func TestTypedLaneOperands(t *testing.T) {
 	}
 	runMachineChecks(t, modelDir, fn, append(src, modelFactory(fn)...).Bind(""), partitions(143, 352, 81, 184))
 }
+
+func TestTypedChannelHistory(t *testing.T) {
+	fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestChannelWaitHistory"), "")
+	code, err := typedBenchmark(fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runMachineChecks(t, modelDir, fn, code, fixedProbe("ChannelHistory"))
+}

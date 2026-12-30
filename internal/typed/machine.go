@@ -95,6 +95,7 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	c.bindObservers(&src)
 	if !c.memory {
 		c.bindGroups(&src)
+		c.bindChannelHistory(&src)
 	}
 	c.bindChoices(&src)
 	c.bindLanes(&src)
