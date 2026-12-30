@@ -140,6 +140,9 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 			return at(setup, x.Pos(), "too many setup cells")
 		}
 		typ := x.Type().(*types.Pointer).Elem()
+		if s.slotArray(x, typ) {
+			return nil
+		}
 		v, err := c.allocate(x, typ, x.Comment)
 		if err != nil {
 			return err

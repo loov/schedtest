@@ -293,9 +293,9 @@ func TestTypedLedger(t *testing.T) {
 }
 
 func TestTypedElementArguments(t *testing.T) {
-	checkTyped(t, structDir, false, []typedFixture{{"ElementCopy", graph(5, 5, 2, 2)}, {"ElementView", graph(5, 5, 2, 2)}, {"ElementResult", graph(6, 6, 2, 2)}, {"ElementArg", graph(12, 13, 4, 4)}, {"ArrayArg", graph(3, 3, 2, 2)}})
+	checkTyped(t, structDir, false, []typedFixture{{"PrivateSlots", graph(8, 12, 5, 6)}, {"ElementCopy", graph(5, 5, 2, 2)}, {"ElementView", graph(5, 5, 2, 2)}, {"ElementResult", graph(6, 6, 2, 2)}, {"ElementArg", graph(12, 13, 4, 4)}, {"ArrayArg", graph(3, 3, 2, 2)}})
 	checkTyped(t, structDir, true, []typedFixture{{"ArrayArg", graph(9, 9, 2, 2)}})
-	rejectTyped(t, structDir, "EscapeElementArg", "DifferentBackings", "RebindCopy")
+	rejectTyped(t, structDir, "EscapeElementArg", "DifferentBackings", "RebindCopy", "SharedSlots")
 }
 
 func TestTypedRecords(t *testing.T) {
@@ -593,6 +593,9 @@ func typedBenchmark(fn *ssa.Function) ([]byte, error) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("allocation", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "model_test.go", nil, []string{"TestPartialAllocationOrder"})
+	})
 	t.Run("closure", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "closure_test.go", nil, []string{"TestClosureRelocation"})
 	})

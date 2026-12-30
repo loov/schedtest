@@ -416,3 +416,25 @@ func RebindCopy(s *st.Scenario) {
 		*y.p++
 	})
 }
+
+func PrivateSlots(s *st.Scenario) {
+	var slots [2]*int
+	s.Group("caller", 2, func(a *st.Actor) {
+		slots[a.Index()] = new(int)
+		alias := slots[a.Index()]
+		incrementSlot(alias)
+		a.Step("held")
+		if *slots[a.Index()] != 1 {
+			panic("lost private slot")
+		}
+	})
+}
+
+func SharedSlots(s *st.Scenario) {
+	var slots [2]*int
+	s.Group("caller", 2, func(a *st.Actor) {
+		slots[a.Index()] = new(int)
+		a.Step("held")
+		*slots[1-a.Index()] = 42
+	})
+}

@@ -177,6 +177,7 @@ type offer struct {
 }
 
 type compiler struct {
+	slots                map[*ssa.FreeVar]int64
 	misuses              map[ssa.Instruction]string
 	closing              map[*ssa.Defer]*channel
 	dynamicBuffer        bool
@@ -323,6 +324,9 @@ func (c *compiler) variable(v ssa.Value) {
 				continue
 			}
 		}
+		if _, index := use.(*ssa.IndexAddr); index && c.omit[use] {
+			continue
+		}
 		if c.misuses[use] != "" || len(c.containing(use)) == 0 {
 			continue
 		}
@@ -350,6 +354,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 		return err
 	}
 	c.prune(fn)
+	for _, base := range fn.FreeVars {
+		if n, ok := c.slots[base]; ok && !c.privateSlots(base, n) {
+			return at(fn, base.Pos(), "need an allocation private to each group member")
+		}
+	}
 	for _, b := range fn.Blocks {
 		for _, ins := range c.code(b) {
 			if a, ok := ins.(*ssa.Alloc); ok {

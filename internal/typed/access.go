@@ -170,6 +170,10 @@ func (c *compiler) emitAccess(src *link.Source, j journal) {
 		src.Line("return @st.Access{Unknown:true}}")
 		return
 	}
+	if len(c.slots) > 0 {
+		src.Line("return @st.Access{Probe:true,Read:%d,Write:%d}}", j.all, j.all)
+		return
+	}
 	maskExpr := func(mask uint64) string {
 		shared := mask &^ j.columns
 		if rows := mask & j.first; rows != 0 {
