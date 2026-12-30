@@ -1,6 +1,7 @@
 package fixturetest
 
 import (
+	"os"
 	"reflect"
 	"runtime"
 	"strings"
@@ -24,12 +25,12 @@ type key struct {
 
 type frameCheck struct {
 	name  string
-	check func(*testing.T, Expected)
+	check func(*testing.T, Expected, bool)
 }
 
 type fixture struct {
 	frames    []frameCheck
-	check     func(*testing.T, Expected)
+	check     func(*testing.T, Expected, bool)
 	lanes     func(*testing.T, Partition)
 	replay    func(*testing.T, fixtureargs.Replay)
 	rejection string
@@ -72,20 +73,22 @@ func SharedGraph(t *testing.T, setup Setup, want Expected) {
 
 func graph(t *testing.T, setup Setup, shared bool, want Expected) {
 	t.Helper()
-	run(t, setup, shared, func(t *testing.T, f fixture) { f.check(t, want) })
+	run(t, setup, shared, func(t *testing.T, f fixture) { f.check(t, want, false) })
 }
 
 // CompareFrames checks each requested frame layout and the inline
 // expansion against the same graph and independent managed frames.
+// Set SCHEDTEST_STUDY_ALLOCS to measure both layouts on every edge.
 func CompareFrames(t *testing.T, setup Setup, want Expected) {
 	t.Helper()
 	run(t, setup, false, func(t *testing.T, f fixture) {
 		if len(f.frames) == 0 {
 			t.Fatal("CompareFrames requires fixturetest.Frame in TestMain")
 		}
-		t.Run("inline", func(t *testing.T) { f.check(t, want) })
+		measure := os.Getenv("SCHEDTEST_STUDY_ALLOCS") != ""
+		t.Run("inline", func(t *testing.T) { f.check(t, want, measure) })
 		for _, frame := range f.frames {
-			t.Run("frame/"+frame.name, func(t *testing.T) { frame.check(t, want) })
+			t.Run("frame/"+frame.name, func(t *testing.T) { frame.check(t, want, measure) })
 		}
 	})
 }

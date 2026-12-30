@@ -28,7 +28,7 @@ func RegisterFrame[S comparable](setup Setup, name string, fixed func() st.Machi
 }
 
 func graphFixture[S comparable](setup Setup, shared bool, fixed func() st.Machine[S]) fixture {
-	return fixture{check: func(t *testing.T, want Expected) {
+	return fixture{check: func(t *testing.T, want Expected, measure bool) {
 		machine := Machine[S]{Fixed: fixed, Model: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
 			cfg.SharedMemory = shared
 			return st.ManagedFixture(cfg, setup)
@@ -36,6 +36,9 @@ func graphFixture[S comparable](setup Setup, shared bool, fixed func() st.Machin
 		c := machine.Graph(want)
 		t.Run("compiled", c.Check)
 		t.Run("compare", c.Compare)
+		if measure {
+			t.Run("allocations", func(t *testing.T) { checkTransitions(t, fixed(), want.Steps) })
+		}
 	}}
 }
 

@@ -12,6 +12,10 @@ func Transitions[S comparable](t *testing.T, initial func() (st.Machine[S], erro
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkTransitions(t, m, want)
+}
+
+func checkTransitions[S comparable](t *testing.T, m st.Machine[S], want int) {
 	// Discover each source state once. Keep the table and queue out
 	// of the measured pass, even on a merge or a terminal transition.
 	states := []S{m.Initial}

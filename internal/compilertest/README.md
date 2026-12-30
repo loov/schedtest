@@ -2,7 +2,9 @@
 
 Run a package with `go test ./internal/compilertest/clock`. Go discovers
 the same tests with `go test ./...`. Each [package host](clock/host_test.go)
-builds one child binary for all its scenarios.
+builds one child binary for all its scenarios. The `variants`
+tests run separate children with `RunWithVariants` and `Run` to check
+that one test's declared configurations cannot leak into another.
 
 ## Adding a scenario
 
@@ -40,15 +42,27 @@ Follow the [slice host](slices/host_test.go) to embed those files.
 The host includes them in the child build, where Go can check the field
 types. Adding another file needs no change to the host.
 
-To test a helper both inline and in a frame, declare the setup and
-helper together in [TestMain](structcase/host_test.go). The compiler
-checks that the helper was called in each layout. The
-[divide test](structcase/_layout/defer_divide_test.go) compares both
-with managed execution.
+To compare a helper call inline and in a frame, add
+`fixturetest.Frame(StackRoots, addDepth)` to
+[TestMain](structcase/host_test.go). The compiler checks that the
+selected call uses each layout. Give both layouts the same graph
+expectations in an [ordinary test](structcase/frame_graph_test.go).
+
+```go
+fixturetest.CompareFrames(t, StackRoots, fixturetest.Expected{
+    States: 40, Steps: 64, Runs: 26, Paths: 70,
+})
+```
+
+To compare snapshot sizes and check for allocations during transitions,
+run the graph tests with `SCHEDTEST_STUDY_ALLOCS` set.
 
 ```sh
-go test ./internal/compilertest/structcase -run '^TestDeferredDivide$/^frame$'
+SCHEDTEST_STUDY_ALLOCS=1 go test -v ./internal/compilertest/structcase -run 'Graphs$'
 ```
+
+For a panic or a specific saved field, inspect each machine directly
+as in the [divide test](structcase/_layout/defer_divide_test.go).
 
 ## Standalone probes
 
