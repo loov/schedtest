@@ -39,10 +39,18 @@ func (c *compiler) newCond(label string) *cell {
 }
 
 func (c *compiler) initCond(x *ssa.Call) bool {
-	if c.cond.create == nil || x.Call.StaticCallee() == nil || x.Call.StaticCallee().Object() != c.cond.create {
+	if c.cond.create == nil || x.Call.StaticCallee() == nil || len(x.Call.Args) != 1 {
 		return false
 	}
 	mu := c.cells[x.Call.Args[0]]
+	switch x.Call.StaticCallee().Object() {
+	case c.cond.signal, c.cond.broadcast:
+		// No actor can join the wait set before setup returns.
+		return mu != nil && mu.locker != nil && c.isLocker(mu.locker.target)
+	case c.cond.create:
+	default:
+		return false
+	}
 	if !c.isLocker(mu) {
 		return false
 	}

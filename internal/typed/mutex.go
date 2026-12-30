@@ -212,10 +212,20 @@ func (c *compiler) localReleases() error {
 	if len(c.mutex.releases) == 0 && len(c.cond.join) == 0 {
 		return nil
 	}
+	// A defer reserves an acquisition immediately, but the actor
+	// still holds it while entering a later condition wait.
+	type count struct{ held, available int }
+	type locks = map[mutexUse]count
+	acquire := func(m locks, key mutexUse) {
+		v := m[key]
+		v.held++
+		v.available++
+		m[key] = v
+	}
 	for _, fn := range c.functions {
-		held := map[*ssa.BasicBlock]map[mutexUse]int{}
+		held := map[*ssa.BasicBlock]locks{}
 		work := []*ssa.BasicBlock{fn.Blocks[0]}
-		held[work[0]] = map[mutexUse]int{}
+		held[work[0]] = locks{}
 		for len(work) > 0 {
 			b := work[0]
 			work = work[1:]
@@ -231,7 +241,7 @@ func (c *compiler) localReleases() error {
 					} else {
 						use = mutexUse{c.mutex.unlock, mu}
 					}
-					if owners[use] == 0 {
+					if owners[use].held == 0 {
 						return at(fn, ins.Pos(), "condition wait requires a local acquisition")
 					}
 					continue
@@ -241,16 +251,21 @@ func (c *compiler) localReleases() error {
 				}
 				switch use.op {
 				case c.mutex.lock:
-					owners[mutexUse{c.mutex.unlock, use.cell}]++
+					acquire(owners, mutexUse{c.mutex.unlock, use.cell})
 				case c.rw.write:
-					owners[mutexUse{c.rw.unlock, use.cell}]++
+					acquire(owners, mutexUse{c.rw.unlock, use.cell})
 				case c.rw.read:
-					owners[mutexUse{c.rw.runlock, use.cell}]++
+					acquire(owners, mutexUse{c.rw.runlock, use.cell})
 				case c.mutex.unlock, c.rw.unlock, c.rw.runlock:
-					if owners[use] == 0 {
+					n := owners[use]
+					if n.available == 0 {
 						return at(fn, ins.Pos(), "release requires lock owner tracking")
 					}
-					owners[use]--
+					n.available--
+					if _, deferred := ins.(*ssa.Defer); !deferred {
+						n.held--
+					}
+					owners[use] = n
 				}
 			}
 			for i, to := range b.Succs {
@@ -258,7 +273,7 @@ func (c *compiler) localReleases() error {
 				if i == 0 && len(b.Succs) == 2 {
 					if use, ok := c.successfulTry(b); ok {
 						out = maps.Clone(owners)
-						out[use]++
+						acquire(out, use)
 					}
 				}
 				prior := held[to]
@@ -267,8 +282,9 @@ func (c *compiler) localReleases() error {
 				} else {
 					changed := false
 					for key, n := range prior {
-						if out[key] < n {
-							prior[key] = out[key]
+						next := count{min(n.held, out[key].held), min(n.available, out[key].available)}
+						if next != n {
+							prior[key] = next
 							changed = true
 						}
 					}
