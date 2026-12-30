@@ -38,7 +38,6 @@ func (c *compiler) mutexCall(x *ssa.Call) bool {
 		c.pause(x, "lock", 1)
 		c.blocked[c.pc[x]] = v
 	case c.mutex.unlock:
-		c.unlocks++
 		// Without a try operation, the release and preceding action
 		// form one step. TryLock remains outside this subset.
 	default:

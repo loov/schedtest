@@ -60,7 +60,7 @@ func (c *compiler) emit() []byte {
 	if c.depth > 0 {
 		c.line("callers [%d]%s", c.depth, word(len(c.pc)))
 	}
-	c.line("fault %s", word(len(c.blocks)+len(c.failures)+c.unlocks))
+	c.line("fault %sFault", c.name)
 	c.line("}")
 	c.line("var %sLabels = [...]string{", c.world)
 	for _, actor := range c.entries {
@@ -125,6 +125,7 @@ func (c *compiler) emit() []byte {
 		}
 	}
 	c.line("}")
+	c.line("type %sFault = %s", c.name, word(len(c.faults)))
 	c.line("func(s *%s) Done()bool{return s.pc==%d}", c.name, len(c.pc)+1)
 	c.line("func (s *%s) Fault()(string,string,bool){switch s.fault{", c.name)
 	for i, f := range c.faults {
@@ -162,11 +163,11 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 			c.line("%s=w.Shared.%s", c.vars[x], c.cells[x.X].field)
 			return
 		}
-		c.line("%s=%s %s", c.vars[x], x.Op, c.expr(x.X))
+		c.arithmetic(x)
 	case *ssa.DebugRef, *ssa.MakeInterface, *ssa.Extract, *ssa.Phi:
 		// Literal panic payloads are emitted at the panic site.
-	case *ssa.BinOp:
-		c.line("%s = %s %s %s", c.vars[x], c.expr(x.X), x.Op, c.expr(x.Y))
+	case *ssa.BinOp, *ssa.Convert:
+		c.arithmetic(x)
 	case *ssa.If:
 		next := x.Block().Succs
 		c.line("if %s {", c.expr(x.Cond))

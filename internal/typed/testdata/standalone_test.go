@@ -139,3 +139,16 @@ func TestMutexExits(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestArithmeticFault(t *testing.T) {
+	var initial division
+	initial.Resume(0, 0)
+	for v := range 2 {
+		s := initial
+		s.Resume(0, v)
+		msg, typ, assertion := s.Actors[0].Fault()
+		if assertion || (v == 0 && (msg == "" || typ != "runtime.errorString")) || (v == 1 && msg != "") {
+			t.Fatal(v, s)
+		}
+	}
+}

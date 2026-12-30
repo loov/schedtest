@@ -90,8 +90,8 @@ type offer struct {
 }
 
 type compiler struct {
-	mutex               mutexOps
-	unlocks             int
+	mutex mutexOps
+
 	blocked             map[int]*cell
 	memory              bool
 	gates               map[ssa.Instruction]bool
@@ -135,7 +135,8 @@ func literal(x ssa.Value) (string, bool) {
 }
 
 func scalar(t types.Type) bool {
-	return types.Identical(t, types.Typ[types.Int]) || types.Identical(t, types.Typ[types.Bool])
+	b, ok := types.Unalias(t).(*types.Basic)
+	return ok && b.Info()&(types.IsBoolean|types.IsInteger) != 0 && b.Info()&types.IsUntyped == 0
 }
 
 // An ignored result still executes its call, but needs no local.
@@ -199,6 +200,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			}
 			switch x := ins.(type) {
+			case *ssa.Convert:
+				if scalar(x.X.Type()) && scalar(x.Type()) {
+					c.variable(x)
+					continue
+				}
 			case *ssa.Phi:
 				if scalar(x.Type()) {
 					c.variable(x)
@@ -232,8 +238,8 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 						c.variable(x)
 						continue
-					case token.SHL, token.SHR:
-						if call, ok := x.Y.(*ssa.Call); ok && c.isChoice(call) {
+					case token.SHL, token.SHR, token.QUO, token.REM:
+						if !c.observers[fn] {
 							c.variable(x)
 							continue
 						}

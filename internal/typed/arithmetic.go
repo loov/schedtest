@@ -1,0 +1,49 @@
+package typed
+
+import (
+	"go/token"
+	"go/types"
+
+	fixed "github.com/loov/schedtest/internal/compiler"
+	"golang.org/x/tools/go/ssa"
+)
+
+// Propagated SSA constants were not necessarily constant expressions
+// in Go. Restore a typed operand before computing a narrow result or
+// converting out of range. Keep temporaries inside their own block so
+// a continuation never jumps over a declaration.
+func (c *compiler) operand(v ssa.Value, name string) string {
+	if _, ok := v.(*ssa.Const); !ok {
+		return c.expr(v)
+	}
+	c.line("var %s %s=%s", name, v.Type().Underlying(), c.expr(v))
+	return name
+}
+
+func (c *compiler) arithmetic(ins ssa.Instruction) {
+	c.line("{")
+	switch x := ins.(type) {
+	case *ssa.Convert:
+		c.line("%s=%s(%s)", c.vars[x], x.Type().Underlying(), c.operand(x.X, "input"))
+	case *ssa.UnOp:
+		c.line("%s=%s %s", c.vars[x], x.Op, c.operand(x.X, "input"))
+	case *ssa.BinOp:
+		lhs, rhs := c.operand(x.X, "left"), c.operand(x.Y, "right")
+		switch x.Op {
+		case token.QUO, token.REM:
+			c.runtimeError(x, rhs+"==0", "integer divide by zero")
+		case token.SHL, token.SHR:
+			if x.Y.Type().Underlying().(*types.Basic).Info()&types.IsUnsigned == 0 {
+				c.runtimeError(x, rhs+"<0", "negative shift amount")
+			}
+		}
+		c.line("%s=%s %s %s", c.vars[x], lhs, x.Op, rhs)
+	}
+	c.line("}")
+}
+
+func (c *compiler) runtimeError(ins ssa.Instruction, condition, reason string) {
+	c.line("if %s{", condition)
+	c.fail(fault{text: fixed.AssertionPrefix(ins.Parent(), ins.Pos()) + "runtime error: " + reason, panicType: "runtime.errorString"})
+	c.line("}")
+}
