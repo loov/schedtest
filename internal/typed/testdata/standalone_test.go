@@ -35,6 +35,23 @@ func TestSnapshot(t *testing.T) {
 }
 
 func TestFaults(t *testing.T) {
+	for key := range 2 {
+		var read MissingRead
+		var write MissingWrite
+		read.Init()
+		write.Init()
+		for _, variant := range []int{0, key, 0} {
+			read.Resume(0, variant)
+			write.Resume(0, variant)
+		}
+		for _, fault := range []func() (string, string, bool){read.Actors[0].Fault, write.Actors[0].Fault} {
+			msg, typ, assertion := fault()
+			if key == 0 && msg != "" || key == 1 && (!strings.Contains(msg, "nil pointer dereference") || typ != "runtime.errorString" || assertion) {
+				t.Fatal(key, msg, typ, assertion)
+			}
+		}
+	}
+
 	var direct NilPanic
 	var converted ErrorNilPanic
 	direct.Resume(0, 0)

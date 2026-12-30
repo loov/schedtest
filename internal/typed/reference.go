@@ -25,6 +25,31 @@ func (r *references) init() {
 	}
 }
 
+func (r *references) number(v *cell) int {
+	r.init()
+	k := v.typ.Underlying().(*types.Basic).Kind()
+	if i := slices.Index(r.roots[k], v); i >= 0 {
+		return i
+	}
+	r.roots[k] = append(r.roots[k], v)
+	return len(r.roots[k]) - 1
+}
+
+func (c *compiler) mapPointer(v ssa.Value) bool {
+	_, lookup := v.(*ssa.Lookup)
+	return lookup && c.refs.values[v]
+}
+
+func nilOperand(x *ssa.BinOp) ssa.Value {
+	if k, ok := x.Y.(*ssa.Const); ok && k.IsNil() {
+		return x.X
+	}
+	if k, ok := x.X.(*ssa.Const); ok && k.IsNil() {
+		return x.Y
+	}
+	return nil
+}
+
 // Bind changing arguments before scanning a recursive body. A later
 // call from another function cannot change an already compiled binding.
 func (c *compiler) referenceParam(p *ssa.Parameter, i int, arg ssa.Value) bool {
@@ -128,10 +153,7 @@ func (c *compiler) resolveReferences() error {
 				return false
 			}
 		}
-		k := src.typ.Underlying().(*types.Basic).Kind()
-		if !slices.Contains(c.refs.roots[k], src) {
-			c.refs.roots[k] = append(c.refs.roots[k], src)
-		}
+		c.refs.number(src)
 		return true
 	}
 	for _, fn := range c.functions {
@@ -176,7 +198,11 @@ func (c *compiler) resolveReferences() error {
 			}
 			fmt.Fprintf(&expr, "&%s,", root.reference())
 		}
-		fmt.Fprintf(&expr, "}[%s]))", c.vars[v])
+		index := c.vars[v]
+		if c.mapPointer(v) {
+			index += "-1"
+		}
+		fmt.Fprintf(&expr, "}[%s]))", index)
 		dst.selection = expr.String()
 	}
 	return nil

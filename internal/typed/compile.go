@@ -679,6 +679,10 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			case *ssa.BinOp:
 				if x.Op == token.EQL || x.Op == token.NEQ {
+					if c.mapPointer(nilOperand(x)) {
+						c.variable(x)
+						continue
+					}
 					if _, ptr := x.X.Type().Underlying().(*types.Pointer); ptr && c.cells[x.X] != nil && c.cells[x.X] == c.cells[x.Y] {
 						if c.constants == nil {
 							c.constants = map[ssa.Value]*ssa.Const{}

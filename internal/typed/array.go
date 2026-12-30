@@ -471,15 +471,20 @@ func (c *compiler) bindElement(p ssa.Value, v *cell) bool {
 func elementUses(p ssa.Value) bool { return addressUses(p, false) }
 
 func addressUses(p ssa.Value, allowReturn bool) bool {
+	_, lookup := p.(*ssa.Lookup)
 	for _, user := range *p.Referrers() {
 		switch x := user.(type) {
 		case *ssa.DebugRef:
 		case *ssa.Call:
-			if allowReturn && x.Call.StaticCallee() == nil {
+			if lookup || allowReturn && x.Call.StaticCallee() == nil {
 				return false
 			}
 		case *ssa.Return:
-			if !allowReturn {
+			if lookup || !allowReturn {
+				return false
+			}
+		case *ssa.BinOp:
+			if !lookup || (x.Op != token.EQL && x.Op != token.NEQ) || nilOperand(x) != p {
 				return false
 			}
 		case *ssa.Store:

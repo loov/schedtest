@@ -26,11 +26,16 @@ type table struct {
 	inputs    []*table
 	updates   []*ssa.MapUpdate
 	parameter *ssa.Parameter
+	pointers  bool
 }
 
 func (c *compiler) newTable(x ssa.Value) *table {
 	typ := x.Type().Underlying().(*types.Map)
 	t := &table{name: fmt.Sprintf("%sMap%d", c.world, len(c.maps)), key: typ.Key().Underlying(), elem: typ.Elem().Underlying()}
+	if _, ptr := typ.Elem().Underlying().(*types.Pointer); ptr {
+		t.pointers = true
+		t.elem = types.Typ[types.Int]
+	}
 	v := &cell{typ: x.Type(), table: t, label: "map"}
 	t.storage = v
 	c.maps = append(c.maps, t)
@@ -40,7 +45,8 @@ func (c *compiler) newTable(x ssa.Value) *table {
 
 func (c *compiler) makeTable(x *ssa.MakeMap, local bool) error {
 	typ := x.Type().Underlying().(*types.Map)
-	if !scalar(typ.Key()) || !scalar(typ.Elem()) {
+	ptr, pointer := typ.Elem().Underlying().(*types.Pointer)
+	if !scalar(typ.Key()) || !scalar(typ.Elem()) && (local || !pointer || !scalar(ptr.Elem())) {
 		return at(x.Parent(), x.Pos(), "need scalar map keys and values")
 	}
 	t := c.newTable(x)
@@ -212,6 +218,15 @@ func (c *compiler) mapAt(x ssa.Value) *table {
 func (s *initializer) mapUpdate(x *ssa.MapUpdate) error {
 	m := s.mapAt(x.Map)
 	key, val := s.operand(x.Key), s.operand(x.Value)
+	if m != nil && m.pointers {
+		// Zero is the missing key. Keep the saved address independent
+		// of the entry so a delete cannot invalidate an earlier lookup.
+		v := s.address(x.Value)
+		if v == nil || !scalar(v.typ) || v.register != nil || v.indexValue != nil || v.local || v.backing != nil && len(v.backing.members) > 64 {
+			return at(x.Parent(), x.Pos(), "need a fixed scalar map value address")
+		}
+		val = fmt.Sprint(s.refs.number(v) + 1)
+	}
 	if m == nil || key == "" || val == "" {
 		return at(x.Parent(), x.Pos(), "need a known initial map entry")
 	}
@@ -278,7 +293,11 @@ func (c *compiler) mapOperation(ins ssa.Instruction) (bool, error) {
 		return true, c.makeTable(x, true)
 	case *ssa.Lookup:
 		m = c.mapAt(x.X)
-		if m != nil && !x.CommaOk {
+		if m != nil && m.pointers {
+			if x.CommaOk || c.observers[x.Parent()] || !c.bindReference(x) {
+				return true, at(x.Parent(), x.Pos(), "need a direct map pointer lookup")
+			}
+		} else if m != nil && !x.CommaOk {
 			c.variable(x)
 		}
 	case *ssa.MapUpdate:
@@ -286,10 +305,16 @@ func (c *compiler) mapOperation(ins ssa.Instruction) (bool, error) {
 			if c.observers[x.Parent()] {
 				return false, nil
 			}
+			if m.pointers {
+				return true, at(x.Parent(), x.Pos(), "need fixed pointer map entries")
+			}
 			m.updates = append(m.updates, x)
 		}
 	case *ssa.Range:
 		if m = c.mapAt(x.X); m != nil {
+			if m.pointers {
+				return true, at(x.Parent(), x.Pos(), "need scalar map range values")
+			}
 			c.variable(x)
 			m.iter = true
 		}

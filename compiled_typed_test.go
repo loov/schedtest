@@ -652,9 +652,10 @@ func TestTypedStandalone(t *testing.T) {
 	groups := loadTestPackage(t, waitGroupDir)
 	channels := loadTestPackage(t, "internal/compilertest/selectcase")
 	arrays := loadTestPackage(t, sliceDir)
+	maps := loadTestPackage(t, "internal/compilertest/maps")
 	race := loadTestPackage(t, "examples/race")
 	for _, fn := range []*ssa.Function{
-		loadTestPackage(t, "internal/compilertest/indexmem").Func("HeaderBounds"),
+		loadTestPackage(t, "internal/compilertest/indexmem").Func("HeaderBounds"), maps.Func("MissingRead"), maps.Func("MissingWrite"),
 		loadTestPackage(t, "examples/indexed").Func("Latency"), loadTestPackage(t, laneDir).Func("Collect"), loadTestPackage(t, atomicDir).Func("Panic"),
 		groups.Func("Blocked"), groups.Func("Duplicate"), rw.Func("WrongRead"), rw.Func("WrongWrite"),
 		pkg.Func("TreeBudget"), pkg.Func("ViewBounds"), pkg.Func("RecoveryLoop"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
@@ -1004,6 +1005,7 @@ func TestTypedMaps(t *testing.T) {
 		{"Repeated", graph(1, 1, 1, 1)}, {"LocalRange", graph(8, 12, 5, 6)}, {"LocalDead", graph(3, 4, 2, 2)},
 		{"Nested", graph(8, 12, 5, 6)}, {"FullTable", full},
 		{"Forward", graph(3, 3, 1, 1)}, {"Totals", graph(7, 7, 1, 1)},
+		{"Borrow", graph(5, 5, 2, 2)},
 	})
 	checkTyped(t, dir, true, []typedFixture{
 		{"Alias", graph(21, 22, 2, 2)}, {"Merge", graph(30, 57, 29, 90)}, {"Range", graph(13, 13, 3, 3)},

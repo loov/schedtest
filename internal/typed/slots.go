@@ -195,11 +195,11 @@ func (c *compiler) pointerJoin(x *ssa.Phi) bool {
 func (c *compiler) nilCheck(ins ssa.Instruction) ssa.Value {
 	switch x := ins.(type) {
 	case *ssa.UnOp:
-		if c.optional[x.X] {
+		if c.optional[x.X] || c.mapPointer(x.X) {
 			return x.X
 		}
 	case *ssa.Store:
-		if c.optional[x.Addr] {
+		if c.optional[x.Addr] || c.mapPointer(x.Addr) {
 			return x.Addr
 		}
 	}

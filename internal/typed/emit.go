@@ -300,7 +300,11 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 		}
 	}
 	if ptr := c.nilCheck(ins); ptr != nil {
-		c.runtimeError(ins, "!"+c.vars[ptr], "invalid memory address or nil pointer dereference")
+		nilTest := "!" + c.vars[ptr]
+		if c.mapPointer(ptr) {
+			nilTest = c.vars[ptr] + "==0"
+		}
+		c.runtimeError(ins, nilTest, "invalid memory address or nil pointer dereference")
 	}
 	if c.sleeping(ins) {
 		c.emitSleep(ins.(*ssa.Call), after[ins])
