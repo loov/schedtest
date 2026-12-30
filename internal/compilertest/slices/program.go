@@ -270,3 +270,21 @@ func IndexCases(s *st.Scenario) {
 		}
 	})
 }
+
+// SetupLoop permutes the same two narrow values on the loop edge.
+// Addition wraps before the branch selects the registration.
+func SetupLoop(s *st.Scenario) {
+	var data [3]uint8
+	x, y := uint8(255), uint8(1)
+	for i := range data {
+		data[i] = x
+		x, y = y, x
+	}
+	if data[0]+data[1] == 0 {
+		s.Go("check", func(*st.Actor) {
+			if data[0] != 255 || data[1] != 1 || data[2] != 255 {
+				panic("wrong setup")
+			}
+		})
+	}
+}

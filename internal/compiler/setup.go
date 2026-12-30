@@ -524,7 +524,7 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 		}
 		switch x.Op {
 		case token.SUB, token.XOR, token.NOT:
-			return setupConstant(constant.UnaryOp(x.Op, operand(x.X), 0), x.Type())
+			return SetupConstant(constant.UnaryOp(x.Op, operand(x.X), 0), x.Type())
 		default:
 			fail(s.root, x, "unsupported setup unary operation")
 		}
@@ -532,7 +532,7 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 		if !integer(x.X.Type()) || !integer(x.Type()) {
 			fail(s.root, x, "need integer setup conversion")
 		}
-		return setupConstant(operand(x.X), x.Type())
+		return SetupConstant(operand(x.X), x.Type())
 	case *ssa.BinOp:
 		a, b := operand(x.X), operand(x.Y)
 		op := x.Op
@@ -555,7 +555,7 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 		default:
 			fail(s.root, x, "unsupported setup arithmetic")
 		}
-		return setupConstant(constant.BinaryOp(a, op, b), x.Type())
+		return SetupConstant(constant.BinaryOp(a, op, b), x.Type())
 	}
 	return nil
 }
@@ -570,9 +570,9 @@ func integer(t types.Type) bool {
 	return ok && b.Info()&types.IsInteger != 0
 }
 
-// Untyped arithmetic in go/constant has arbitrary precision. Truncate
+// SetupConstant converts an untyped result to its Go width. Truncate
 // after each operation, before testing a branch or using an array index.
-func setupConstant(v constant.Value, t types.Type) *ssa.Const {
+func SetupConstant(v constant.Value, t types.Type) *ssa.Const {
 	if integer(t) || namedIndex(t) {
 		bits := uint(types.SizesFor("gc", runtime.GOARCH).Sizeof(t)) * 8
 		modulus := constant.Shift(constant.MakeInt64(1), token.SHL, bits)

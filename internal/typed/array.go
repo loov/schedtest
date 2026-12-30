@@ -29,6 +29,11 @@ func (c *compiler) bound(v ssa.Value, fallback int) int {
 			return n
 		}
 	}
+	if v != nil {
+		if k := c.known(v); k != nil {
+			return nonnegative(k, -1)
+		}
+	}
 	return nonnegative(v, fallback)
 }
 

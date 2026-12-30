@@ -92,17 +92,18 @@ type offer struct {
 }
 
 type compiler struct {
-	bounds   bool
-	levels   map[*ssa.Function]int
-	metered  bool
-	pkg      *ssa.Package
-	limit    int
-	leaves   []*ssa.Function
-	direct   map[*ssa.Call]int
-	allow    func(*types.Named) bool
-	handles  map[ssa.Value]bool
-	deferred []*ssa.Defer
-	mutex    mutexOps
+	constants map[ssa.Value]*ssa.Const
+	bounds    bool
+	levels    map[*ssa.Function]int
+	metered   bool
+	pkg       *ssa.Package
+	limit     int
+	leaves    []*ssa.Function
+	direct    map[*ssa.Call]int
+	allow     func(*types.Named) bool
+	handles   map[ssa.Value]bool
+	deferred  []*ssa.Defer
+	mutex     mutexOps
 
 	blocked             map[int]*cell
 	memory              bool

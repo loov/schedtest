@@ -29,33 +29,35 @@ type cell struct {
 func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate, cover types.Object) error {
 	c.cells = map[ssa.Value]*cell{}
 	c.observers = map[*ssa.Function]bool{}
-	if len(setup.Blocks) != 1 || len(setup.Params) != 1 || setup.Signature.Results().Len() != 0 || len(setup.FreeVars) != 0 || setup.TypeParams().Len() != 0 {
-		return at(setup, setup.Pos(), "need a straight-line scenario setup")
+	if len(setup.Blocks) == 0 || len(setup.Params) != 1 || setup.Signature.Results().Len() != 0 || len(setup.FreeVars) != 0 || setup.TypeParams().Len() != 0 {
+		return at(setup, setup.Pos(), "need a closed scenario setup")
 	}
-	for _, ins := range setup.Blocks[0].Instrs {
+	err := c.walkSetup(setup, func(ins ssa.Instruction) error {
 		switch x := ins.(type) {
-		case *ssa.DebugRef, *ssa.Return:
-			continue
 		case *ssa.Alloc:
+			if c.cells[x] != nil {
+				return at(setup, x.Pos(), "repeated allocation in setup loop")
+			}
 			typ := x.Type().(*types.Pointer).Elem()
 			v, err := c.allocate(x, typ, x.Comment)
 			if err != nil {
 				return err
 			}
 			c.cells[x] = v
-			continue
+			return nil
 		case *ssa.FieldAddr, *ssa.IndexAddr:
+			delete(c.cells, x.(ssa.Value))
 			if c.address(x.(ssa.Value)) != nil {
-				continue
+				return nil
 			}
 		case *ssa.UnOp:
 			if v := c.cells[x.X]; x.Op == token.MUL && v != nil && v.target != nil {
 				c.cells[x] = v.target
-				continue
+				return nil
 			}
 		case *ssa.Slice:
 			if c.view(x) {
-				continue
+				return nil
 			}
 		case *ssa.Store:
 			v := c.cells[x.Addr]
@@ -63,15 +65,15 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 				switch v.typ.Underlying().(type) {
 				case *types.Pointer, *types.Slice:
 					v.target = c.cells[x.Val]
-					continue
+					return nil
 				}
 			}
-			init, ok := x.Val.(*ssa.Const)
-			if v == nil || !ok || !scalar(init.Type()) {
+			init := c.known(x.Val)
+			if v == nil || init == nil || !scalar(init.Type()) {
 				break
 			}
 			v.initial = init
-			continue
+			return nil
 		case *ssa.MakeClosure:
 			fn, ok := x.Fn.(*ssa.Function)
 			if !ok || fn.Pkg != setup.Pkg {
@@ -84,7 +86,7 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 				}
 				c.cells[dst] = c.cells[src]
 			}
-			continue
+			return nil
 		case *ssa.Call:
 			target := x.Call.StaticCallee()
 			args := x.Call.Args
@@ -100,10 +102,7 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 			}
 			switch target.Object() {
 			case invariant, predicate, cover:
-				if err := c.addCheck(x, fn, target.Object() != invariant, target.Object() == cover); err != nil {
-					return err
-				}
-				continue
+				return c.addCheck(x, fn, target.Object() != invariant, target.Object() == cover)
 			case start, group:
 			default:
 				return at(setup, x.Pos(), "unsupported scenario registration")
@@ -117,27 +116,36 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 				c.handles[fn.Params[0]] = true
 				c.functions = append(c.functions, fn)
 			}
+			if len(c.entries) >= 4096 {
+				return at(setup, x.Pos(), "too many setup actors")
+			}
 			if target.Object() == start {
 				if label == "" {
 					label = fmt.Sprintf("actor%d", len(c.entries))
 				}
 				c.entries = append(c.entries, entry{x, fn, label})
 			} else {
-				n, ok := args[2].(*ssa.Const)
-				if !ok {
+				n := c.known(args[2])
+				if n == nil {
 					return at(setup, x.Pos(), "need a constant group size")
 				}
 				size, ok := constant.Int64Val(n.Value)
 				if !ok || size < 1 || size > 1024 {
 					return at(setup, x.Pos(), "need 1..1024 actors per group")
 				}
+				if int(size) > 4096-len(c.entries) {
+					return at(setup, x.Pos(), "too many setup actors")
+				}
 				for i := range size {
 					c.entries = append(c.entries, entry{x, fn, fmt.Sprintf("%s[%d]", label, i)})
 				}
 			}
-			continue
+			return nil
 		}
 		return at(setup, ins.Pos(), fmt.Sprintf("unsupported setup instruction %T", ins))
+	})
+	if err != nil {
+		return err
 	}
 	// Checks observe the final bindings, including assignments after registration.
 	for _, item := range c.checks {
@@ -231,8 +239,8 @@ func (c *compiler) address(addr ssa.Value) *cell {
 	case *ssa.FieldAddr:
 		parent, index = x.X, int64(x.Field)
 	case *ssa.IndexAddr:
-		n, ok := x.Index.(*ssa.Const)
-		if !ok {
+		n := c.known(x.Index)
+		if n == nil {
 			return nil
 		}
 		i, ok := constant.Int64Val(n.Value)

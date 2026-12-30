@@ -32,6 +32,7 @@ func TestTypedMutex(t *testing.T) {
 	checkTyped(t, mutexDir, false, []typedFixture{
 		{"NestedReleases", graph(17, 24, 8, 9)},
 		{"MethodCounter", graph(53, 99, 47, 168)},
+		{"LoopCounter", graph(53, 99, 47, 168)},
 		{"Counter", graph(53, 99, 47, 168)},
 		{"Reset", graph(59, 139, 83, 630)},
 		{"Deferred", graph(30, 44, 17, 40)},
@@ -42,6 +43,7 @@ func TestTypedMutex(t *testing.T) {
 func TestTypedArrays(t *testing.T) {
 	checkTyped(t, sliceDir, false, []typedFixture{
 		{"Direct", graph(5, 5, 2, 2)}, {"Offset", graph(3, 3, 1, 1)},
+		{"SetupLoop", graph(1, 1, 1, 1)},
 		{"Reinitialize", graph(1, 1, 1, 1)}, {"Observe", graph(3, 4, 2, 2)},
 	})
 	checkTyped(t, sliceDir, true, []typedFixture{{"Direct", graph(11, 11, 2, 2)}})
