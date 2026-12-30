@@ -71,9 +71,9 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, panicType: cfg.PanicType, handles: map[ssa.Value]bool{},
 		rw: rwMutexMethods(setup.Prog), cond: condMethods(setup.Prog), group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
-		step: step, choose: choose, fatal: fatal, named: method("Actor", "ChooseNamed"),
+		step: step, choose: choose, fatal: fatal, fatalf: method("Actor", "Fatalf"), named: method("Actor", "ChooseNamed"),
 		options: map[ssa.Instruction][]string{}, dynamic: map[ssa.Instruction]ssa.Value{},
-		omit: map[ssa.Instruction]bool{}, failures: map[*ssa.Call]string{},
+		omit: map[ssa.Instruction]bool{}, failures: map[*ssa.Call]assertion{},
 		actors:    map[*ssa.Function]bool{},
 		callbacks: map[ssa.Value]*ssa.Function{},
 		vars:      make(map[ssa.Value]string),
@@ -128,6 +128,7 @@ type offer struct {
 }
 
 type compiler struct {
+	prints               bool
 	elements             int64
 	tracked              map[*cell]int
 	lastPC               int
@@ -160,37 +161,37 @@ type compiler struct {
 	rw                   rwMethods
 	group                groupOps
 
-	blocked                    map[int]*cell
-	memory                     bool
-	gates                      map[ssa.Instruction]bool
-	cells                      map[ssa.Value]*cell
-	shared                     []*cell
-	locals                     []*cell
-	tables                     []*captureTable
-	lanes                      *lanes
-	observers                  map[*ssa.Function]bool
-	checks                     []check
-	actors                     map[*ssa.Function]bool
-	entries                    []entry
-	world                      string
-	index                      types.Object
-	out                        bytes.Buffer
-	faults                     []fault
-	name                       string
-	depth                      int
-	step, choose, fatal, named types.Object
-	options                    map[ssa.Instruction][]string
-	dynamic                    map[ssa.Instruction]ssa.Value
-	linked                     bool
-	omit                       map[ssa.Instruction]bool
-	failures                   map[*ssa.Call]string
-	functions                  []*ssa.Function
-	blocks                     map[*ssa.BasicBlock]int
-	vars                       map[ssa.Value]string
-	values                     []ssa.Value
-	pc                         map[ssa.Instruction]int
-	calls                      map[*ssa.Function][]*ssa.Call
-	offers                     []offer
+	blocked                            map[int]*cell
+	memory                             bool
+	gates                              map[ssa.Instruction]bool
+	cells                              map[ssa.Value]*cell
+	shared                             []*cell
+	locals                             []*cell
+	tables                             []*captureTable
+	lanes                              *lanes
+	observers                          map[*ssa.Function]bool
+	checks                             []check
+	actors                             map[*ssa.Function]bool
+	entries                            []entry
+	world                              string
+	index                              types.Object
+	out                                bytes.Buffer
+	faults                             []fault
+	name                               string
+	depth                              int
+	step, choose, fatal, fatalf, named types.Object
+	options                            map[ssa.Instruction][]string
+	dynamic                            map[ssa.Instruction]ssa.Value
+	linked                             bool
+	omit                               map[ssa.Instruction]bool
+	failures                           map[*ssa.Call]assertion
+	functions                          []*ssa.Function
+	blocks                             map[*ssa.BasicBlock]int
+	vars                               map[ssa.Value]string
+	values                             []ssa.Value
+	pc                                 map[ssa.Instruction]int
+	calls                              map[*ssa.Function][]*ssa.Call
+	offers                             []offer
 }
 
 func at(fn *ssa.Function, pos token.Pos, why string) error {
@@ -263,33 +264,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				}
 				continue
 			}
-			if x.Call.StaticCallee().Object() != c.fatal {
-				continue
-			}
-			args := x.Call.Args
-			if !c.handles[args[0]] {
-				return at(fn, x.Pos(), "need the current actor")
-			}
-			message := ""
-			if v, ok := args[1].(*ssa.Const); !ok || !v.IsNil() {
-				view, stores := fixed.LiteralArgs(args[1], x)
-				if len(stores) != 1 {
-					return at(fn, x.Pos(), "need a literal assertion")
-				}
-				box, ok := stores[0].Val.(*ssa.MakeInterface)
-				if !ok || !types.Identical(box.X.Type(), types.Typ[types.String]) {
-					return at(fn, x.Pos(), "need a string assertion")
-				}
-				message, ok = literal(box.X)
-				if !ok {
-					return at(fn, x.Pos(), "need a literal assertion")
-				}
-				fixed.OmitLiteral(view, stores, c.omit)
-				if view.X.(*ssa.Alloc).Heap {
-					c.access(stores[0], "write")
+			if op := x.Call.StaticCallee().Object(); op == c.fatal || c.fatalf != nil && op == c.fatalf {
+				if err := c.assertion(x); err != nil {
+					return err
 				}
 			}
-			c.failures[x] = fixed.AssertionPrefix(fn, x.Pos()) + message
 		}
 	}
 	for _, p := range fn.Params {

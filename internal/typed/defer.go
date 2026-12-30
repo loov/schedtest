@@ -143,9 +143,9 @@ func (c *compiler) emitDefers() {
 	if c.payload || c.textPayload {
 		c.line("switch exit{")
 		for i, f := range c.faults {
-			if f.value != nil {
+			if f.printed || f.value != nil {
 				field := "payload"
-				if textType(f.value.Type()) {
+				if f.printed || textType(f.value.Type()) {
 					field = "text"
 				}
 				c.line("case %d:*s=%s{pc:exit,%s:s.%s};return false", c.lastPC+3+i, c.name, field, field)

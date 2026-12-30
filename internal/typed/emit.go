@@ -55,6 +55,9 @@ func (c *compiler) line(format string, args ...any) {
 }
 
 func (c *compiler) emit() []byte {
+	if c.prints && !c.linked {
+		c.line(`import %sFmt "fmt"`, c.world)
+	}
 	c.depth = c.stackDepth()
 	c.levels = c.staticStack()
 	c.metered = c.needsMeter()
@@ -174,6 +177,10 @@ func (c *compiler) emit() []byte {
 	c.line("func(s *%s) Limited()bool{return s.pc==%d}", c.name, c.lastPC+2)
 	c.line("func (s *%s) Fault()(string,string,bool){switch s.pc{", c.name)
 	for i, f := range c.faults {
+		if f.printed {
+			c.line(`case %d:return %q+s.text,"",true`, c.lastPC+3+i, f.text)
+			continue
+		}
 		if f.value != nil {
 			c.payloadMessage(c.lastPC+3+i, f)
 			continue
@@ -185,6 +192,7 @@ func (c *compiler) emit() []byte {
 }
 
 type fault struct {
+	printed          bool
 	value            ssa.Value
 	suffix, negative string
 	panicType        string
@@ -398,7 +406,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		return
 	}
 	if failure, ok := c.failures[x]; ok {
-		c.fail(fault{text: failure, assertion: true})
+		c.emitAssertion(failure)
 		return
 	}
 	pc := c.pc[x]

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/format"
+	"go/importer"
 	"go/parser"
 	"go/scanner"
 	"go/token"
@@ -389,7 +390,7 @@ func TestTypedStandalone(t *testing.T) {
 		loadTestPackage(t, "examples/indexed").Func("Latency"), loadTestPackage(t, laneDir).Func("Collect"), loadTestPackage(t, atomicDir).Func("Panic"),
 		groups.Func("Blocked"), groups.Func("Duplicate"), rw.Func("WrongRead"), rw.Func("WrongWrite"),
 		pkg.Func("TreeBudget"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
-		fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
+		fixed.Func("NamedAssertion"), fixed.Func("HelperValues"), fixed.Func("Assert"), fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
 		channels.Func("CloseFirst"), channels.Func("Twice"), arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
 	} {
 		name := fn.Name()
@@ -407,10 +408,11 @@ func TestTypedStandalone(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
-	checkOverlaySuite(t, dir, "TestSparseSnapshot", "TestWorkerSize", "TestTreeBudget", "TestTextPanic", "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
+	checkOverlaySuite(t, dir, "TestAssertions", "TestSparseSnapshot", "TestWorkerSize", "TestTreeBudget", "TestTextPanic", "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
 }
 
 func TestTypedRejections(t *testing.T) {
+	rejectTyped(t, "internal/compilertest/fixed", "SharedArgs", "LateStore", "AliasArgs", "PointerArg", "DynamicWidth", "NamedError")
 	rejectTyped(t, rwDir, "EscapeLocker", "MutableLocker", "ReboundLocker")
 	rejectTyped(t, mutexDir, "RebindCond", "ChangeLocker", "ReplaceSignal")
 	rejectTyped(t, "internal/compilertest/progress", "Duplicate", "WriteTrigger", "WriteResponse", "WriteArray")
@@ -436,7 +438,7 @@ func rejectTyped(t *testing.T, dir string, names ...string) {
 	}
 }
 
-// Only the adapter imports schedtest. The snapshot itself needs no importer.
+// Standalone snapshots may use standard Go formatting for assertions.
 func checkStandalone(t *testing.T, fn *ssa.Function, code []byte) {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -444,7 +446,7 @@ func checkStandalone(t *testing.T, fn *ssa.Function, code []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := new(types.Config).Check("standalone", fset, []*ast.File{file}, nil); err != nil {
+	if _, err := (&types.Config{Importer: importer.Default()}).Check("standalone", fset, []*ast.File{file}, nil); err != nil {
 		t.Fatalf("%s: %v\n%s", fn, err, code)
 	}
 }
@@ -548,6 +550,9 @@ func TestTypedCoverage(t *testing.T) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("assertions", func(t *testing.T) {
+		checkTypedWorkflow(t, "internal/compilertest/fixed", []string{"Assert", "HelperValues", "NamedAssertion"}, []string{"TestAssertionReplay"})
+	})
 	t.Run("transfer", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/rowbuffer", []string{"transferFixed"}, []string{"TestTransferCheckpoint"})
 	})

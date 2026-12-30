@@ -1,6 +1,9 @@
 package fixed
 
 import (
+	"errors"
+	st "github.com/loov/schedtest"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/fixturetest"
@@ -23,4 +26,25 @@ func TestFixedDiagnostics(t *testing.T) {
 		FormatterPointer, LocalFormat, LoopFormat, RepeatedQuote,
 		GenericFormat, GenericOperand, SideEffectFormat,
 	)
+}
+
+func TestAssertionReplay(t *testing.T) {
+	for _, test := range []struct {
+		setup             func(*st.Scenario)
+		schedule, message string
+	}{
+		{Assert, "0,0.2", "count 2 9223372036854775808 false"},
+		{Assert, "0,0.3,0", "prior=1 byte=int8 ready=true %"},
+		{HelperValues, "0,0", "n=3 prior=7 ready=true"},
+		{NamedAssertion, "0,0,0", "int8 -1 -1 true"},
+	} {
+		m, err := (st.ModelConfig{Mode: st.ModelCompare}).Compile(test.setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(st.Options{Schedule: test.schedule})
+		if got, ok := errors.AsType[st.Violation](err); !ok || !strings.HasSuffix(string(got), test.message) {
+			t.Fatal(test.schedule, err)
+		}
+	}
 }

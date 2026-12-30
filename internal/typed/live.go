@@ -65,8 +65,11 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 							continue
 						}
 					case *ssa.Call:
-						if _, fails := c.failures[x]; fails {
+						if assertion, fails := c.failures[x]; fails {
 							clear(live)
+							for _, arg := range assertion.args {
+								add(arg)
+							}
 							continue
 						}
 					}

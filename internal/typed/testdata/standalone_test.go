@@ -282,3 +282,32 @@ func TestSparseSnapshot(t *testing.T) {
 		t.Fatalf("sparse histogram uses %d bytes", unsafe.Sizeof(histogram))
 	}
 }
+
+func TestAssertions(t *testing.T) {
+	var helper HelperValues
+	helper.Resume(0, 0)
+	helper.Resume(0, 0)
+	if msg, _, assertion := helper.Actors[0].Fault(); !assertion || !strings.HasSuffix(msg, "n=3 prior=7 ready=true") {
+		t.Fatal(msg)
+	}
+	var named NamedAssertion
+	for range 3 {
+		named.Resume(0, 0)
+	}
+	if msg, _, assertion := named.Actors[0].Fault(); !assertion || !strings.HasSuffix(msg, "int8 -1 -1 true") {
+		t.Fatal(msg)
+	}
+
+	for n, want := range []string{"", "", "count 2 9223372036854775808 false", "prior=1 byte=int8 ready=true %"} {
+		var s Assert
+		s.Resume(0, 0)
+		s.Resume(0, n)
+		if n == 3 {
+			s.Resume(0, 0)
+		}
+		msg, typ, assertion := s.Actors[0].Fault()
+		if assertion != (n > 0) || typ != "" || !strings.HasSuffix(msg, want) {
+			t.Fatal(n, msg, typ, assertion)
+		}
+	}
+}

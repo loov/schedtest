@@ -51,7 +51,7 @@ func (e *emitter) assertionArgs(b *body, call *ssa.Call) *assertion {
 	a := new(assertion)
 	if method(call, call.Call.Args[0], "Fatalf") {
 		format, ok := call.Call.Args[1].(*ssa.Const)
-		if !ok || !simpleFormat(constant.StringVal(format.Value)) {
+		if !ok || !SimpleFormat(constant.StringVal(format.Value)) {
 			fail(b.fn, call, "need a bounded constant assertion format")
 		}
 		a.format = format
@@ -97,9 +97,9 @@ func (p *expansion) helperLiterals(g *invocation, args map[ssa.Value]ssa.Value) 
 	return calls, omit
 }
 
-// Exclude dynamic widths, repeated operand indices and large fields.
+// SimpleFormat excludes dynamic widths, repeated indices and large fields.
 // The model caps the output of fmt separately from ordinary strings.
-func simpleFormat(format string) bool {
+func SimpleFormat(format string) bool {
 	if len(format) > 1<<16 {
 		return false
 	}

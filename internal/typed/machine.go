@@ -18,7 +18,7 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	var src link.Source
 	src.Line("package %s", fn.Pkg.Pkg.Name())
 	src.Line("import @st %q", "github.com/loov/schedtest")
-	if len(c.shared) > 0 {
+	if len(c.shared) > 0 || c.prints {
 		src.Line("import @fmt %q", "fmt")
 	}
 	c.linked = true

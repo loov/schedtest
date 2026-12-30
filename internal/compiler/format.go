@@ -38,7 +38,7 @@ func (e *emitter) planFormat(b *body, call *ssa.Call) bool {
 	switch {
 	case fn.Pkg.Pkg.Path() == "fmt" && fn.Pkg.Pkg.Scope().Lookup("Sprintf") == fn.Object():
 		c := b.literalFormat(call, args[0])
-		if c == nil || !simpleFormat(constant.StringVal(c.Value)) {
+		if c == nil || !SimpleFormat(constant.StringVal(c.Value)) {
 			fail(b.fn, call, "need a bounded constant format")
 		}
 		op.format = c
@@ -92,6 +92,17 @@ func (b *body) literalFormat(call *ssa.Call, v ssa.Value) *ssa.Const {
 	return c
 }
 
+// AssertionOperand recovers the scalar boxed by a private argument
+// store. Assertions print its underlying value. Errors use separate
+// formatting rules and cannot take this path.
+func AssertionOperand(store *ssa.Store) ssa.Value {
+	box, ok := store.Val.(*ssa.MakeInterface)
+	if !ok || onlyUser(box) != store || !registerScalar(box.X.Type()) || types.Implements(box.X.Type(), types.Universe.Lookup("error").Type().Underlying().(*types.Interface)) {
+		return nil
+	}
+	return box.X
+}
+
 // Do not dispatch to a user method. Sprintf can keep the concrete
 // type of a named constant and report it on a verb mismatch. Actor
 // assertions use the model's underlying scalar representation.
@@ -110,7 +121,7 @@ func (e *emitter) formatArgs(b *body, call *ssa.Call, sprintf bool) ([]ssa.Value
 		if !sprintf {
 			// The model unboxes assertion arguments at their basic
 			// width. Error values have separate formatting rules.
-			if !registerScalar(x.Type()) || types.Implements(x.Type(), types.Universe.Lookup("error").Type().Underlying().(*types.Interface)) {
+			if AssertionOperand(store) == nil {
 				reject()
 			}
 		} else if !scalar(x.Type()) {
