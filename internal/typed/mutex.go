@@ -8,8 +8,10 @@ import (
 )
 
 type mutexOps struct {
-	typ          types.Type
-	lock, unlock types.Object
+	typ               types.Type
+	lock, unlock, try types.Object
+	observable        bool
+	releases          []ssa.CallInstruction
 }
 
 func mutexMethods(prog *ssa.Program) mutexOps {
@@ -18,7 +20,7 @@ func mutexMethods(prog *ssa.Program) mutexOps {
 		return mutexOps{}
 	}
 	t := pkg.Pkg.Scope().Lookup("Mutex").Type()
-	return mutexOps{t, syncMethod(t, "Lock"), syncMethod(t, "Unlock")}
+	return mutexOps{typ: t, lock: syncMethod(t, "Lock"), unlock: syncMethod(t, "Unlock"), try: syncMethod(t, "TryLock")}
 }
 
 func (c *compiler) mutexCall(x *ssa.Call) bool {
@@ -34,24 +36,51 @@ func (c *compiler) mutexCall(x *ssa.Call) bool {
 		c.pause(x, "lock", 1)
 		c.blocked[c.pc[x]] = v
 	case c.mutex.unlock:
-		// Without a try operation, the release and preceding action
-		// form one step. TryLock remains outside this subset.
+		c.mutex.releases = append(c.mutex.releases, x)
+	case c.mutex.try:
+		c.mutex.observable = true
+		c.variable(x)
+		c.pause(x, "try lock", 1)
 	default:
 		return false
 	}
 	return true
 }
 
+// A try in any worker makes a release observable, including releases
+// scanned before the try. Delay assigning those gates until all helpers
+// have been visited.
+func (c *compiler) planUnlocks() {
+	if !c.mutex.observable {
+		return
+	}
+	for _, x := range c.mutex.releases {
+		if d, ok := x.(*ssa.Defer); ok {
+			c.deferOffer(d, "Mutex.Unlock")
+		} else {
+			c.pause(x, "Mutex.Unlock", 1)
+		}
+		c.gaps[x] = true
+	}
+}
+
 func (c *compiler) emitMutex(x *ssa.Call) {
 	field := c.cells[x.Call.Args[0]].field
-	if c.callee(x).Object() == c.mutex.lock {
+	if len(c.gaps) > 0 && c.mutex.observable {
+		c.line("acted=true")
+	}
+	switch c.callee(x).Object() {
+	case c.mutex.try:
+		c.line("%s=!w.Shared.%s;w.Shared.%s=true", c.vars[x], field, field)
+		return
+	case c.mutex.lock:
 		c.line("w.Shared.%s=true", field)
 		return
 	}
 	c.line("if !w.Shared.%s{", field)
 	c.fail(fault{text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + "sync: unlock of unlocked mutex"})
 	c.line("};w.Shared.%s=false", field)
-	if len(c.gaps) > 0 {
+	if len(c.gaps) > 0 && !c.mutex.observable {
 		c.line("acted=true")
 	}
 }

@@ -128,7 +128,10 @@ func TestTypedWaitGroups(t *testing.T) {
 	})
 }
 func TestTypedMutex(t *testing.T) {
+	checkTyped(t, mutexDir, true, []typedFixture{{"TryDeferred", graph(16, 24, 9, 14)}})
 	checkTyped(t, mutexDir, false, []typedFixture{
+		{"Try", graph(3, 3, 1, 1)},
+		{"TryDeferred", graph(16, 24, 9, 14)},
 		{"NestedReleases", graph(17, 24, 8, 9)},
 		{"MethodCounter", graph(53, 99, 47, 168)},
 		{"LoopCounter", graph(53, 99, 47, 168)},

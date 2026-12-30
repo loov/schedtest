@@ -348,7 +348,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		c.emitLeaf(x, i)
 		return
 	}
-	if obj := c.callee(x).Object(); obj != nil && (obj == c.mutex.lock || obj == c.mutex.unlock) {
+	if obj := c.callee(x).Object(); obj != nil && (obj == c.mutex.lock || obj == c.mutex.unlock || obj == c.mutex.try) {
 		c.emitMutex(x)
 		return
 	}

@@ -40,10 +40,7 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 				return at(fn, d.Pos(), "need an ordinary defer stack")
 			}
 			if kind, label, _ := c.atomicOp(d); kind == "Store" {
-				c.suspends = true
-				pc := len(c.pc) + 1
-				c.pc[d] = pc
-				c.offers = append(c.offers, offer{d, pc, label, 1})
+				c.deferOffer(d, label)
 			} else if op, v := c.groupOperation(d); v == nil || op != c.group.done {
 				callee := d.Call.StaticCallee()
 				if callee == nil || c.mutex.unlock == nil || callee.Object() != c.mutex.unlock || len(d.Call.Args) != 1 {
@@ -53,6 +50,7 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 				if cell == nil || !types.Identical(cell.typ, c.mutex.typ) {
 					return at(fn, d.Pos(), "need a fixed deferred mutex")
 				}
+				c.mutex.releases = append(c.mutex.releases, d)
 			}
 			if len(c.deferred) == 64 {
 				return at(fn, d.Pos(), "too many deferred releases")
@@ -65,7 +63,14 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 	return visit(fn.Blocks[0])
 }
 
-// A deferred store stops before updating the word. Keep the return
+func (c *compiler) deferOffer(d *ssa.Defer, label string) {
+	c.suspends = true
+	pc := len(c.pc) + 1
+	c.pc[d] = pc
+	c.offers = append(c.offers, offer{d, pc, label, 1})
+}
+
+// A deferred operation may pause during unwinding. Keep the return
 // site or panic in exit so the next Resume can finish unwinding.
 func (c *compiler) resumeDefers() {
 	if !c.suspends {
@@ -103,7 +108,7 @@ func (c *compiler) emitDefers() {
 	for i, d := range c.deferred {
 		field := c.cells[d.Call.Args[0]].field
 		c.line("if s.pending[level]&(1<<%d)!=0{", i)
-		if pc := c.pc[d]; pc != 0 {
+		if pc := c.pc[d]; pc != 0 && !c.gaps[d] {
 			dst := c.cells[d.Call.Args[0]].reference()
 			c.line("if s.pc!=%d{s.pc=%d;s.exit=exit;return false}", pc, pc)
 			c.line("s.pc=0")
@@ -122,6 +127,9 @@ func (c *compiler) emitDefers() {
 				c.line("if w.Shared.%s<=0{*acted=true}", field)
 			}
 		} else {
+			if c.gaps[d] {
+				c.line("if *acted{s.pc=%d;s.exit=exit;return false};s.pc=0", c.pc[d])
+			}
 			if len(c.gaps) > 0 {
 				c.line("*acted=true")
 			}
@@ -149,7 +157,7 @@ func (c *compiler) emitDefers() {
 func (c *compiler) registerDefer(x *ssa.Defer) {
 	i := slices.Index(c.deferred, x)
 	level := c.level(x.Parent())
-	if c.pc[x] != 0 {
+	if c.pc[x] != 0 && !c.gaps[x] {
 		if arg := x.Call.Args[1]; !isLiteral(arg) {
 			c.line("s.arg%d[%s]=%s", i, level, c.expr(arg))
 		}
@@ -167,7 +175,7 @@ func (c *compiler) pending(fields fields, pc types.Type) {
 	if c.suspends {
 		fields["exit"] = pc
 		for i, d := range c.deferred {
-			if c.pc[d] != 0 && !isLiteral(d.Call.Args[1]) {
+			if c.pc[d] != 0 && !c.gaps[d] && !isLiteral(d.Call.Args[1]) {
 				fields["arg"+strconv.Itoa(i)] = types.NewArray(d.Call.Args[1].Type().Underlying(), levels)
 			}
 		}

@@ -167,3 +167,20 @@ func DeferredAcquire(s *st.Scenario) {
 		mu.Unlock()
 	})
 }
+
+// TryDeferred lets the contender distinguish returning with the mutex
+// still held from completing the deferred release.
+func TryDeferred(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("owner", func(*st.Actor) {
+		mu.Lock()
+		defer mu.Unlock()
+	})
+	s.Go("contender", func(a *st.Actor) {
+		if mu.TryLock() {
+			mu.Unlock()
+		} else {
+			a.Step("busy")
+		}
+	})
+}
