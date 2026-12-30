@@ -254,6 +254,12 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			}
 			switch x := ins.(type) {
+			case *ssa.MakeClosure:
+				if err := c.bindClosure(x); err != nil {
+					return err
+				}
+				c.omit[x] = true
+				continue
 			case *ssa.Defer:
 				if slices.Contains(c.deferred, x) {
 					continue
@@ -465,7 +471,10 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		}
 		c.pause(x, label, count)
 	} else {
-		if pkg != c.pkg || len(target.FreeVars) != 0 || target.Signature.Variadic() {
+		if _, closure := x.Call.Value.(*ssa.MakeClosure); len(target.FreeVars) != 0 && !closure {
+			return at(fn, x.Pos(), "need a known closure environment")
+		}
+		if pkg != c.pkg || target.Signature.Variadic() {
 			return at(fn, x.Pos(), "need a non-variadic package helper")
 		}
 		for r := range target.Signature.Results().Variables() {

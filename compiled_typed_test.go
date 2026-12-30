@@ -62,6 +62,7 @@ func TestTypedAtomics(t *testing.T) {
 		{"Compete", graph(31, 48, 19, 58)},
 		{"Words", graph(14, 14, 1, 1)},
 		{"Argument", graph(7, 8, 3, 3)},
+		{"Repeated", graph(7, 7, 1, 1)},
 	})
 	checkTyped(t, atomicDir, true, []typedFixture{{"Compete", graph(31, 48, 19, 58)}})
 }

@@ -91,18 +91,7 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 			v.initial = init
 			return nil
 		case *ssa.MakeClosure:
-			fn, ok := x.Fn.(*ssa.Function)
-			if !ok || fn.Pkg != setup.Pkg {
-				break
-			}
-			for i, src := range x.Bindings {
-				dst := fn.FreeVars[i]
-				if c.cells[src] == nil || (c.cells[dst] != nil && c.cells[dst] != c.cells[src]) {
-					return at(setup, x.Pos(), "need a stable captured cell")
-				}
-				c.cells[dst] = c.cells[src]
-			}
-			return nil
+			return c.bindClosure(x)
 		case *ssa.Call:
 			if c.initialAtomic(x) {
 				return nil
@@ -309,4 +298,22 @@ func (c *compiler) address(addr ssa.Value) *cell {
 	v := base.members[index]
 	c.cells[addr] = v
 	return v
+}
+
+// A closure over fixed cells is a direct call with implicit addresses.
+// All invocations of its body must agree on those addresses.
+func (c *compiler) bindClosure(x *ssa.MakeClosure) error {
+	fn, ok := x.Fn.(*ssa.Function)
+	if !ok || fn.Pkg != c.pkg {
+		return at(x.Parent(), x.Pos(), "need a local closure")
+	}
+	for i, src := range x.Bindings {
+		dst := fn.FreeVars[i]
+		v := c.cells[src]
+		if v == nil || v.length != nil || c.vars[src] != "" || (c.cells[dst] != nil && c.cells[dst] != v) {
+			return at(x.Parent(), x.Pos(), "need a stable captured cell")
+		}
+		c.cells[dst] = v
+	}
+	return nil
 }
