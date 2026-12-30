@@ -89,10 +89,6 @@ func (e *emitter) changeLabels() []string {
 			return nil
 		}
 	}
-	counts := map[string]int{"clock": 1, "heap": 1}
-	for _, name := range labels {
-		counts[name]++
-	}
 	for id, t := range e.types {
 		if a, ok := t.(*types.Array); ok {
 			t = a.Elem()
@@ -101,13 +97,24 @@ func (e *emitter) changeLabels() []string {
 		if name == "" || !scalar(t) && !isMutex(t) {
 			return nil
 		}
-		// As in program.distinguishLabels, separate loop captures and
-		// reserved names. The stable address here is the world slot.
+	}
+	DistinguishLabels(labels)
+	return labels
+}
+
+// DistinguishLabels reserves runtime paths and gives repeated captures
+// a stable identity based on their slot in the snapshot.
+func DistinguishLabels(labels []string) {
+	counts := map[string]int{"clock": 1, "heap": 1}
+	for _, name := range labels {
+		counts[name]++
+	}
+	for id, name := range labels {
 		if counts[name] > 1 {
 			labels[id] = name + "#" + strconv.Itoa(id)
 		}
 	}
-	return labels
+
 }
 
 // Formatting belongs to diagnostic replay. The search stores neither
@@ -121,28 +128,31 @@ func (e *emitter) bindChanges(labels []string) {
 		e.line(`if a.Clock.Now!=b.Clock.Now{diff=append(diff,@st.Change{Field:"clock",Before:@fmt.Sprint(a.Clock.Now),After:@fmt.Sprint(b.Clock.Now)})}`)
 	}
 	for id, label := range labels {
-		t := e.types[id]
-		field := fmt.Sprintf("W%d", id)
-		name := strconv.Quote(label)
-		array, ok := t.(*types.Array)
-		if ok {
-			t = array.Elem()
-			e.line("for i:=range a.%s{", field)
-			field += "[i]"
-			index := "i"
-			if shift := e.arrayShift[id]; shift != 0 {
-				index += "<<" + strconv.Itoa(shift)
-			}
-			name = Fragment(`@fmt.Sprint(%s,"[",%s,"]")`, name, index)
-		}
-		show := pattern("@fmt.Sprint(%s)")
-		if basic, ok := t.(*types.Basic); ok && basic.Info()&types.IsString != 0 {
-			show = pattern(`@fmt.Sprintf("%%q",%s)`)
-		}
-		e.line("if a.%s!=b.%s{diff=append(diff,@st.Change{Field:%s,Before:%s,After:%s})}", field, field, name, fmt.Sprintf(show, "a."+field), fmt.Sprintf(show, "b."+field))
-		if ok {
-			e.line("}")
-		}
+		EmitChange(e.line, label, fmt.Sprintf("W%d", id), e.types[id], e.arrayShift[id])
 	}
 	e.line("return diff}")
+}
+
+// EmitChange formats a scalar or array slot during diagnostic replay.
+func EmitChange(line func(string, ...any), label, field string, t types.Type, shift int) {
+	name := strconv.Quote(label)
+	array, ok := t.(*types.Array)
+	if ok {
+		t = array.Elem()
+		line("for i:=range a.%s{", field)
+		field += "[i]"
+		index := "i"
+		if shift != 0 {
+			index += "<<" + strconv.Itoa(shift)
+		}
+		name = Fragment(`@fmt.Sprint(%s,"[",%s,"]")`, name, index)
+	}
+	show := pattern("@fmt.Sprint(%s)")
+	if basic, ok := t.Underlying().(*types.Basic); ok && basic.Info()&types.IsString != 0 {
+		show = pattern(`@fmt.Sprintf("%%q",%s)`)
+	}
+	line("if a.%s!=b.%s{diff=append(diff,@st.Change{Field:%s,Before:%s,After:%s})}", field, field, name, fmt.Sprintf(show, "a."+field), fmt.Sprintf(show, "b."+field))
+	if ok {
+		line("}")
+	}
 }

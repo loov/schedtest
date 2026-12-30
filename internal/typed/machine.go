@@ -177,14 +177,13 @@ func (cfg Config) observations(c *compiler, src *link.Source) {
 	if c.clock {
 		src.Line(`if a.Now!=b.Now{diff=append(diff,@st.Change{Field:"clock",Before:@fmt.Sprint(a.Now),After:@fmt.Sprint(b.Now)})}`)
 	}
-	for _, cell := range c.shared {
-		if cell.array {
-			src.Line(`for i,x:=range a.Shared.%s{if y:=b.Shared.%s[i];x!=y{
-				diff=append(diff,@st.Change{Field:@fmt.Sprint(%q,"[",i<<%d,"]"),Before:@fmt.Sprint(x),After:@fmt.Sprint(y)})
-			}}`, cell.field, cell.field, cell.label, cell.shift)
-			continue
-		}
-		src.Line("if a.Shared.%[1]s!=b.Shared.%[1]s{diff=append(diff,@st.Change{Field:%[2]q,Before:@fmt.Sprint(a.Shared.%[1]s),After:@fmt.Sprint(b.Shared.%[1]s)})}", cell.field, cell.label)
+	labels := make([]string, len(c.shared))
+	for i, v := range c.shared {
+		labels[i] = v.label
+	}
+	link.DistinguishLabels(labels)
+	for i, v := range c.shared {
+		link.EmitChange(src.Line, labels[i], "Shared."+v.field, v.typ.Underlying(), v.shift)
 	}
 	src.Line("return diff}")
 }
