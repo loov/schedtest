@@ -390,11 +390,7 @@ func TestTypedHolderScope(t *testing.T) {
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "largest in memory"),
 		fixtureSetup(t, pkg.Func("TestWriterMutexWindows"), "TryLock"),
 	} {
-		cfg, err := typedSettings(fn, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := cfg.Machine(fn); err != nil {
+		if _, err := typedSource(fn); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -954,12 +950,16 @@ func typedSettings(fn *ssa.Function, shared bool) (typed.Config, error) {
 	return typedConfig(fn, &a)
 }
 
-func typedBenchmark(fn *ssa.Function) ([]byte, error) {
+func typedSource(fn *ssa.Function) (compiler.Source, error) {
 	cfg, err := typedSettings(fn, false)
 	if err != nil {
 		return nil, err
 	}
-	src, err := cfg.Machine(fn)
+	return cfg.Machine(fn)
+}
+
+func typedBenchmark(fn *ssa.Function) ([]byte, error) {
+	src, err := typedSource(fn)
 	if err != nil {
 		return nil, err
 	}
@@ -1342,19 +1342,8 @@ func TestTypedLaneOperands(t *testing.T) {
 	}
 }
 
-func runTypedProbes(t *testing.T, probes []modelProbe) {
-	t.Helper()
-	runProbeGroup(t, modelDir, probes, func(fn, _ *ssa.Function) (compiler.Source, error) {
-		cfg, err := typedSettings(fn, false)
-		if err != nil {
-			return nil, err
-		}
-		return cfg.Machine(fn)
-	})
-}
-
 func TestTypedLaneGraphs(t *testing.T) {
-	runTypedProbes(t, []modelProbe{
+	runModelProbes(t, []modelProbe{
 		{"OperandOrder", "TestOperandOrderLanes", "own", partitions(143, 352, 81, 184)},
 		{"IndependentEntry", "TestIndependentEntry", "", partitions(26, 54, 9, 12)},
 		{"Inferred", "inferIndependentLanes", "", partitions(8, 12, 5, 6)},
@@ -1364,7 +1353,7 @@ func TestTypedLaneGraphs(t *testing.T) {
 }
 
 func TestTypedChannelHistory(t *testing.T) {
-	runTypedProbes(t, []modelProbe{{"History", "TestChannelWaitHistory", "", fixedProbe("ChannelHistory")}})
+	runModelProbes(t, []modelProbe{{"History", "TestChannelWaitHistory", "", fixedProbe("ChannelHistory")}})
 }
 
 func TestTypedLaneReaders(t *testing.T) {
@@ -1375,7 +1364,7 @@ func TestTypedLaneReaders(t *testing.T) {
 	for _, row := range []string{"constant", "remainder", "last"} {
 		tests = append(tests, modelProbe{row, "TestLanesIndexUses", row, machineChecks{replay: &fixtureargs.Replay{Schedules: []string{"1,1,1"}}}})
 	}
-	runTypedProbes(t, tests)
+	runModelProbes(t, tests)
 }
 
 func TestTypedLaneFolds(t *testing.T) {
@@ -1395,5 +1384,5 @@ func TestTypedLaneFolds(t *testing.T) {
 			Schedules: []string{"0,0.1,1,1,1,2,2,0,2"},
 		}}})
 	}
-	runTypedProbes(t, tests)
+	runModelProbes(t, tests)
 }

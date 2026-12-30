@@ -60,11 +60,6 @@ func runModelProbes(t *testing.T, probes []modelProbe) {
 // process so writes to package variables cannot affect a later check.
 func runProbes(t *testing.T, dir string, probes []modelProbe) {
 	t.Helper()
-	runProbeGroup(t, dir, probes, fixtureTemplate)
-}
-
-func runProbeGroup(t *testing.T, dir string, probes []modelProbe, emit func(*ssa.Function, *ssa.Function) (compiler.Source, error)) {
-	t.Helper()
 	pkg := loadTestPackage(t, dir)
 	files := map[string]string{}
 	var driver fixtureDriver
@@ -78,7 +73,7 @@ func runProbeGroup(t *testing.T, dir string, probes []modelProbe, emit func(*ssa
 		if probe.row != "" || len(fn.Params) == 0 || !scenarioPointer(fn.Params[0].Type()) {
 			fn = fixtureSetup(t, fn, probe.row)
 		}
-		src, err := emit(fn, nil)
+		src, err := typedSource(fn)
 		if err != nil {
 			t.Fatalf("%s: %v", probe.name, err)
 		}

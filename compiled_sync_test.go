@@ -62,11 +62,7 @@ func TestFixedWaitGroupModel(t *testing.T) {
 			}
 			t.Run("fixed", func(t *testing.T) { check(t, fixedWithModel(t, fn)) })
 			t.Run("typed", func(t *testing.T) {
-				cfg, err := typedSettings(fn, false)
-				if err != nil {
-					t.Fatal(err)
-				}
-				src, err := cfg.Machine(fn)
+				src, err := typedSource(fn)
 				if err != nil {
 					t.Fatal(err)
 				}
