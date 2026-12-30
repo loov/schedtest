@@ -1,4 +1,4 @@
-package fixed
+package scalars
 
 import (
 	"errors"
@@ -15,8 +15,8 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.Graph(t, Pause, fixturetest.Expected{States: 2, Steps: 2, Runs: 1, Paths: 1})
 }
 
-func TestFixedDiagnostics(t *testing.T) {
-	fixturetest.RequireFixed(t, Repeated, LoopFormat)
+func TestSnapshotDiagnostics(t *testing.T) {
+	fixturetest.RequireSnapshot(t, Repeated, LoopFormat)
 	fixturetest.RejectAtSource(t, Unsupported)
 	fixturetest.RejectAtSource(t,
 		SharedArgs, LateStore, AliasArgs, PointerArg, HelperAliasArgs,

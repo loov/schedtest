@@ -196,7 +196,7 @@ func analyzeFixture(fn *ssa.Function) (result analysis, err error) {
 }
 
 // TestCompiledFrameCoverage compiles the union of all blocks in one guarded binary.
-// Run selected model tests without any fixed factories in the binary.
+// Run selected model tests without any snapshot factories in the binary.
 func TestCompiledFrameCoverage(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
 		t.Skip("set SCHEDTEST_STUDY_PACKAGE to compile all frame shapes")
@@ -266,7 +266,7 @@ func TestCompiledFrameCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Some of these setups can also use a fixed layout. Require the
+	// Some of these setups can also use a typed layout. Require the
 	// managed implementation to retain the model's histories, native
 	// replay and reduction proofs even when specialization is available.
 	names := []string{
@@ -285,7 +285,7 @@ func TestCompiledFrameCoverage(t *testing.T) {
 }
 
 func checkOperandOrder(root *ssa.Function, a analysis) (err error) {
-	defer recoverFixed(root, &err)
+	defer recoverCompilation(root, &err)
 	for _, fn := range a.functions {
 		orderOperands(fn)
 	}

@@ -26,9 +26,9 @@ func Main(opts ...Option) {
 	st.CompiledTestMain(nil)
 }
 
-// RequireAllFixed fails the package build if any default setup lacks a
-// fixed layout. SharedMemory can still use managed frames.
-func RequireAllFixed() Option { return func(h *host) { h.requireAll = true } }
+// RequireAllSnapshots fails the package build if any default setup lacks a
+// typed layout. SharedMemory can still use managed frames.
+func RequireAllSnapshots() Option { return func(h *host) { h.requireAll = true } }
 
 // WithLanes adds partition and replay checks only to packages that need
 // them. Other fixtures avoid instantiating the extra code for every layout.
@@ -63,21 +63,21 @@ func (h *host) Bind(fn *ssa.Function, layout compiler.TestLayout) string {
 	shared, rejected := layout.Shared, layout.Rejected
 	if h.requireAll && !shared {
 		h.seen = true
-		if !layout.Fixed && h.missing == nil {
+		if !layout.Snapshot && h.missing == nil {
 			if rejected != nil {
-				h.missing = fmt.Errorf("%s: fixed layout required: %w", fn, rejected)
+				h.missing = fmt.Errorf("%s: typed layout required: %w", fn, rejected)
 			} else {
 				h.missing = fmt.Errorf("%s: specialization skipped", fn)
 			}
 		}
 	}
-	if !layout.Fixed && rejected == nil {
+	if !layout.Snapshot && rejected == nil {
 		return ""
 	}
 	if fn.Parent() != nil || fn.Signature.Recv() != nil {
 		return ""
 	}
-	prefix := "fixed_" + fn.Name() + "_"
+	prefix := "snapshot_" + fn.Name() + "_"
 	if shared {
 		prefix = "shared_" + fn.Name() + "_"
 	}

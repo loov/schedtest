@@ -14,7 +14,7 @@ type divideOutcome struct {
 }
 
 func TestDeferredDivide(t *testing.T) {
-	checkDeferredDivide(t, fixed_DeferredDivide_machineSSA)
+	checkDeferredDivide(t, snapshot_DeferredDivide_machineSSA)
 }
 
 // Either actor can park first. Follow every prefix through the handoff,

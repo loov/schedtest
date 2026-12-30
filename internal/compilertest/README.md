@@ -9,7 +9,7 @@ that one test's declared configurations cannot leak into another.
 ## Choosing a comparison
 
 Ordinary `schedtest.Run` tests exercise the [compiler](../compiler/)
-when the setup has a fixed layout. A test can pass through managed
+when the setup has a typed layout. A test can pass through managed
 frames alone. To require a typed layout, add the setup to a
 [typed graph test](../../compiled_memory_test.go). These tests compile
 the machine in its package and compare its behavior with managed frames.
@@ -42,10 +42,10 @@ fixturetest.Graph(t, Sleepers, fixturetest.Expected{
 
 `Runs` counts runs with state merging. `Paths` counts exhaustive runs.
 Omit `Paths` when enumeration is too large. The comparison still visits
-each reachable state. If the fixed layout merges additional states,
+each reachable state. If the typed layout merges additional states,
 explain why and give the difference in `Extra`.
 
-Use `SharedGraph` for shared memory. Both helpers require a fixed layout
+Use `SharedGraph` for shared memory. Both helpers require a typed layout
 and compare it with independent managed frames. `RejectAtSource` checks
 that a rejected specialization reports a location in the setup file.
 Use `RejectCaseAtSource` for a setup with a case input.
@@ -57,11 +57,11 @@ valid symmetry. If a reader can distinguish the workers, give the
 index of the first worker in the rejected pair. Both machines must
 reject that swap. Use `LaneReplay` to check failing schedules.
 
-When every setup in the package needs a fixed layout, pass
-`fixturetest.RequireAllFixed()` to [the host](effects/host_test.go).
+When every setup in the package needs a typed layout, pass
+`fixturetest.RequireAllSnapshots()` to [the host](effects/host_test.go).
 It checks anonymous setups too. Shared memory can still use managed
 frames. To check a few named setups without running them, use
-`fixturetest.RequireFixed(t, setup)`.
+`fixturetest.RequireSnapshot(t, setup)`.
 
 ## Inspecting a generated layout
 

@@ -221,7 +221,7 @@ Timers, locks and channels can require a scan of all shared fields.
 [Compact storage](architecture.md#compact-storage) describes the
 visited table.
 
-Fixed machines can inspect the current state by pointer for invariants,
+Typed machines can inspect the current state by pointer for invariants,
 deadlock checks, deadlines and actor selection. Assigning a new callback
 to the machine overrides the generated one in copied and compact searches. For a
 handwritten machine, `BindObservers` pairs existing callbacks with

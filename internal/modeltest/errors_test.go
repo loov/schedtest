@@ -438,7 +438,7 @@ func TestScalarErrorPanicText(t *testing.T) {
 	}
 }
 
-// A join may contain errors that the interpreter can label but cannot
+// A join may contain errors that the model can label but cannot
 // print without running their Error methods.
 func TestJoinedCustomFailureText(t *testing.T) {
 	for i, want := range []string{"plainError)", "privateMessage)", "plainError)", "plainError)"} {

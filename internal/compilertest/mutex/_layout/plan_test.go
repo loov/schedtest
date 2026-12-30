@@ -90,7 +90,7 @@ func referenceMachine(reset bool) st.Machine[referenceState] {
 }
 
 // Registrations in a loop must share a single compiled actor body.
-var _ [3]fixed_LoopCounter_worldSSAActor = fixed_LoopCounter_worldSSA{}.Actors
+var _ [3]snapshot_LoopCounter_worldSSAActor = snapshot_LoopCounter_worldSSA{}.Actors
 
 type counterPlan struct {
 	reset         bool
@@ -101,16 +101,16 @@ func TestCounterPlan(t *testing.T) {
 	count := counterPlan{states: 53, steps: 99}
 	reset := counterPlan{reset: true, states: 59, steps: 139}
 	t.Run("Counter", func(t *testing.T) {
-		checkPlan(t, fixed_Counter_machineSSA(), count, func(s fixed_Counter_worldSSA) (bool, int) { return s.Shared.X0, s.Shared.X1 })
+		checkPlan(t, snapshot_Counter_machineSSA(), count, func(s snapshot_Counter_worldSSA) (bool, int) { return s.Shared.X0, s.Shared.X1 })
 	})
 	t.Run("MethodCounter", func(t *testing.T) {
-		checkPlan(t, fixed_MethodCounter_machineSSA(), count, func(s fixed_MethodCounter_worldSSA) (bool, int) { return s.Shared.X0, s.Shared.X1 })
+		checkPlan(t, snapshot_MethodCounter_machineSSA(), count, func(s snapshot_MethodCounter_worldSSA) (bool, int) { return s.Shared.X0, s.Shared.X1 })
 	})
 	t.Run("LoopCounter", func(t *testing.T) {
-		checkPlan(t, fixed_LoopCounter_machineSSA(), count, func(s fixed_LoopCounter_worldSSA) (bool, int) { return s.Shared.X0, s.Shared.X1 })
+		checkPlan(t, snapshot_LoopCounter_machineSSA(), count, func(s snapshot_LoopCounter_worldSSA) (bool, int) { return s.Shared.X0, s.Shared.X1 })
 	})
 	t.Run("Reset", func(t *testing.T) {
-		checkPlan(t, fixed_Reset_machineSSA(), reset, func(s fixed_Reset_worldSSA) (bool, int) { return s.Shared.X0, s.Shared.X1 })
+		checkPlan(t, snapshot_Reset_machineSSA(), reset, func(s snapshot_Reset_worldSSA) (bool, int) { return s.Shared.X0, s.Shared.X1 })
 	})
 }
 

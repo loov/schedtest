@@ -11,7 +11,7 @@ import (
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
 
-func TestFixedDeferredClose(t *testing.T) {
+func TestSnapshotDeferredClose(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		modelGraph("TestDeferredClose", 9, 12, 4, 6),
 		modelGraph("fusedDeferredClose", 16, 24, 9, 16),
@@ -76,7 +76,7 @@ func Use%[1]s(s *st.Scenario) {
 func TestCompiledRecoverAfterPark(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
 	fn := fixtureSetup(t, pkg.Func("TestRecoverAfterPark"), "")
-	checkFixedGraph(t, modelDir, fn, 11, 16, 6, 7)
+	checkSnapshotGraph(t, modelDir, fn, 11, 16, 6, 7)
 }
 
 // The result can be synthesized only if the deferred closure directly
@@ -181,7 +181,7 @@ func consume(){recover()}
 	}
 }
 
-func TestFixedPanicCases(t *testing.T) {
+func TestSnapshotPanicCases(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		{"TestNativeAliasPanic", "TestNativeAliasPanic", "", pairedProbe("AliasPanic")},
 		{"TestNativeCasePanic", "TestNativeCasePanic", "", pairedProbe("PanicCases", []bool{false, true})},
@@ -196,7 +196,7 @@ func TestFixedPanicCases(t *testing.T) {
 func TestCompiledRecoverCallback(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
 	fn := fixtureSetup(t, pkg.Func("TestRecover"), "")
-	checkFixedGraph(t, modelDir, fn, 4, 4, 1, 1)
+	checkSnapshotGraph(t, modelDir, fn, 4, 4, 1, 1)
 }
 
 func TestCompiledRecoverPayload(t *testing.T) {
@@ -351,7 +351,7 @@ func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic", "DeferredLoop", "DeferredRebind", "DeferredPointer")
 	rejectTyped(t, loopDir, "checkRecurse")
 	rejectTyped(t, caseDir, "oncePanic", "onceFault", "onceNil", "onceNested", "onceDefer")
-	rejectTyped(t, "internal/compilertest/fixed", "Unsupported", "SharedArgs", "LateStore", "AliasArgs", "PointerArg", "DynamicWidth", "NamedError")
+	rejectTyped(t, "internal/compilertest/scalars", "Unsupported", "SharedArgs", "LateStore", "AliasArgs", "PointerArg", "DynamicWidth", "NamedError")
 	rejectTyped(t, rwDir, "EscapeLocker", "MutableLocker", "ReboundLocker")
 	rejectTyped(t, mutexDir, "RebindCond", "ChangeLocker", "ReplaceSignal")
 	rejectTyped(t, choicesDir, "Duplicate")

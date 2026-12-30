@@ -22,19 +22,19 @@ func escaped[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.F
 
 func TestPanicPayloads(t *testing.T) {
 	t.Run("UserPanic", func(t *testing.T) {
-		checkPanic(t, UserPanic, fixed_UserPanic_machineSSA(), nil)
+		checkPanic(t, UserPanic, snapshot_UserPanic_machineSSA(), nil)
 	})
 	t.Run("ScalarPanic", func(t *testing.T) {
-		checkPanic(t, ScalarPanic, fixed_ScalarPanic_machineSSA(), func(s fixed_ScalarPanic_worldSSA) bool { return s.Shared.X0 })
+		checkPanic(t, ScalarPanic, snapshot_ScalarPanic_machineSSA(), func(s snapshot_ScalarPanic_worldSSA) bool { return s.Shared.X0 })
 	})
 	t.Run("HelperPanic", func(t *testing.T) {
-		checkPanic(t, HelperPanic, fixed_HelperPanic_machineSSA(), func(s fixed_HelperPanic_worldSSA) bool { return s.Shared.X0 })
+		checkPanic(t, HelperPanic, snapshot_HelperPanic_machineSSA(), func(s snapshot_HelperPanic_worldSSA) bool { return s.Shared.X0 })
 	})
 	t.Run("ClosurePanic", func(t *testing.T) {
-		checkPanic(t, ClosurePanic, fixed_ClosurePanic_machineSSA(), func(s fixed_ClosurePanic_worldSSA) bool { return s.Shared.X0 })
+		checkPanic(t, ClosurePanic, snapshot_ClosurePanic_machineSSA(), func(s snapshot_ClosurePanic_worldSSA) bool { return s.Shared.X0 })
 	})
 	t.Run("PanicOnly", func(t *testing.T) {
-		checkPanic(t, PanicOnly, fixed_PanicOnly_machineSSA(), func(s fixed_PanicOnly_worldSSA) bool { return s.Shared.X0 })
+		checkPanic(t, PanicOnly, snapshot_PanicOnly_machineSSA(), func(s snapshot_PanicOnly_worldSSA) bool { return s.Shared.X0 })
 	})
 }
 
@@ -80,23 +80,23 @@ func checkPanic[S comparable](t *testing.T, setup fixturetest.Setup, m st.Machin
 }
 
 func TestDivideDefer(t *testing.T) {
-	fixturetest.CheckFault(t, DivideDefer, fixed_DivideDefer_machineSSA, 0, func(s fixed_DivideDefer_worldSSA) bool { return s.Shared.X0 })
+	fixturetest.CheckFault(t, DivideDefer, snapshot_DivideDefer_machineSSA, 0, func(s snapshot_DivideDefer_worldSSA) bool { return s.Shared.X0 })
 }
 
 func TestExpectPanic(t *testing.T) {
 	t.Run("ExpectActor", func(t *testing.T) {
-		fixturetest.CheckFault(t, ExpectActor, fixed_ExpectActor_machineSSA, 0, nil)
+		fixturetest.CheckFault(t, ExpectActor, snapshot_ExpectActor_machineSSA, 0, nil)
 	})
 	t.Run("ExpectHelper", func(t *testing.T) {
-		fixturetest.CheckFault(t, ExpectHelper, fixed_ExpectHelper_machineSSA, 1, nil)
+		fixturetest.CheckFault(t, ExpectHelper, snapshot_ExpectHelper_machineSSA, 1, nil)
 	})
 	t.Run("ExpectAfterRecovery", func(t *testing.T) {
-		fixturetest.CheckFault(t, ExpectAfterRecovery, fixed_ExpectAfterRecovery_machineSSA, 1, nil)
+		fixturetest.CheckFault(t, ExpectAfterRecovery, snapshot_ExpectAfterRecovery_machineSSA, 1, nil)
 	})
 	t.Run("UnexpectedPanic", func(t *testing.T) {
-		fixturetest.CheckFault(t, UnexpectedPanic, fixed_UnexpectedPanic_machineSSA, 1, nil)
+		fixturetest.CheckFault(t, UnexpectedPanic, snapshot_UnexpectedPanic_machineSSA, 1, nil)
 	})
 	t.Run("UnexpectedAfterRecovery", func(t *testing.T) {
-		fixturetest.CheckFault(t, UnexpectedAfterRecovery, fixed_UnexpectedAfterRecovery_machineSSA, 0, nil)
+		fixturetest.CheckFault(t, UnexpectedAfterRecovery, snapshot_UnexpectedAfterRecovery_machineSSA, 0, nil)
 	})
 }

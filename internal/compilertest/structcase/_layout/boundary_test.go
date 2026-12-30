@@ -42,17 +42,17 @@ func TestFrameBoundary(t *testing.T) {
 			states, steps, runs int
 			size                uintptr
 		}{
-			{"pair", DeferredPair, 61, 61, 16, unsafe.Sizeof(fixed_DeferredPair_worldSSA{})},
-			{"element", DeferredElement, 60, 100, 42, unsafe.Sizeof(fixed_DeferredElement_worldSSA{})},
-			{"receive", DeferredReceive, 15, 23, 9, unsafe.Sizeof(fixed_DeferredReceive_worldSSA{})},
-			{"sum", DeepSum, 18, 18, 1, unsafe.Sizeof(fixed_DeepSum_worldSSA{})},
-			{"tree", DeepTree, 66, 66, 1, unsafe.Sizeof(fixed_DeepTree_worldSSA{})},
-			{"roots", StackTreeRoots, 84, 144, 62, unsafe.Sizeof(fixed_StackTreeRoots_worldSSA{})},
-			{"deep-roots", DeepTreeRoots, 34, 34, 1, unsafe.Sizeof(fixed_DeepTreeRoots_worldSSA{})},
-			{"silent-root", SilentRoot, 6, 7, 3, unsafe.Sizeof(fixed_SilentRoot_worldSSA{})},
-			{"exits", MixedExitDepths, 38, 63, 29, unsafe.Sizeof(fixed_MixedExitDepths_worldSSA{})},
-			{"tuple", PointerResults, 32, 38, 10, unsafe.Sizeof(fixed_PointerResults_worldSSA{})},
-			{"trees", Trees, 5, 5, 1, unsafe.Sizeof(fixed_Trees_worldSSA{})},
+			{"pair", DeferredPair, 61, 61, 16, unsafe.Sizeof(snapshot_DeferredPair_worldSSA{})},
+			{"element", DeferredElement, 60, 100, 42, unsafe.Sizeof(snapshot_DeferredElement_worldSSA{})},
+			{"receive", DeferredReceive, 15, 23, 9, unsafe.Sizeof(snapshot_DeferredReceive_worldSSA{})},
+			{"sum", DeepSum, 18, 18, 1, unsafe.Sizeof(snapshot_DeepSum_worldSSA{})},
+			{"tree", DeepTree, 66, 66, 1, unsafe.Sizeof(snapshot_DeepTree_worldSSA{})},
+			{"roots", StackTreeRoots, 84, 144, 62, unsafe.Sizeof(snapshot_StackTreeRoots_worldSSA{})},
+			{"deep-roots", DeepTreeRoots, 34, 34, 1, unsafe.Sizeof(snapshot_DeepTreeRoots_worldSSA{})},
+			{"silent-root", SilentRoot, 6, 7, 3, unsafe.Sizeof(snapshot_SilentRoot_worldSSA{})},
+			{"exits", MixedExitDepths, 38, 63, 29, unsafe.Sizeof(snapshot_MixedExitDepths_worldSSA{})},
+			{"tuple", PointerResults, 32, 38, 10, unsafe.Sizeof(snapshot_PointerResults_worldSSA{})},
+			{"trees", Trees, 5, 5, 1, unsafe.Sizeof(snapshot_Trees_worldSSA{})},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				st.Check(t, tc.setup, st.Options{Compact: true, Audit: true})

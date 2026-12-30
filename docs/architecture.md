@@ -31,8 +31,8 @@ to the package's `TestMain`.
 
 | Execution | State between choices |
 | --- | --- |
-| Fixed SSA specialization | A typed snapshot, copied or updated with a rollback journal |
-| Managed SSA frames | Interned snapshots of the heap, stacks and scheduler |
+| Typed snapshot | A Go value, copied or updated with a rollback journal |
+| Managed frames | Interned snapshots of the heap, stacks and scheduler |
 | Handwritten machine | The value returned by the transition function |
 | Native Go | A fresh run that replays the prefix |
 
@@ -42,11 +42,11 @@ actor saves its program counter and the values it needs after the
 next choice. A helper can suspend too. The [stack layout](../internal/compiler/stack.go)
 shares slots between calls that cannot be active at the same time.
 
-When the compiler cannot determine a fixed layout, the search uses
+When the compiler cannot bound snapshot storage, the search uses
 managed frames. The [block emitter](../internal/compiler/general.go)
 builds the reachable operations. The [runtime](../model_compiled.go)
 invokes those blocks and handles suspension, instruction limits and
-panic recovery. A machine with a fixed layout can also use managed
+panic recovery. A machine with a typed layout can also use managed
 frames for detailed replay and reduction checks.
 
 The [native search](../search.go) explores schedules over real Go
@@ -64,9 +64,9 @@ Tests with the same declared source variants can reuse the
 The build tag selects the host or child entry points at compile time.
 In the child, `Check` and `Compile` use the same
 [binding](../boundary_child.go) to resolve the setup and choose a
-layout. A fixed layout is an optimization for a subset of setups.
+layout.
 Requesting an instruction budget, for example, selects managed frames.
-For a fixed layout the factory prepares scheduling and history once.
+For typed snapshots the factory prepares scheduling and history once.
 A search can then use typed snapshots directly. Checkpoints, storage
 reports and memory limits require stable snapshot IDs.
 
@@ -87,7 +87,7 @@ The generated overlay has three parts.
   and binds deferred calls. It packs up to eight operation codes into
   a key and looks up the corresponding Go function.
 
-A fixed machine retains a copy of its source configuration for
+A typed machine retains a copy of its source configuration for
 delayed replay. For managed frames it loads the scenario package on
 first use. All setups in that package share a physical position index
 and the lines of any edited files.
@@ -109,7 +109,7 @@ wakeup can resume partway through a block. Each instruction checks its own budge
 accesses. The [frame tests](../internal/compilertest/boundary/frames_test.go)
 cover recursive calls, parked closures and shared slices.
 
-For a fixed layout, [manual stepping](../boundary_child.go) and
+For a typed layout, [manual stepping](../boundary_child.go) and
 edited callbacks use stable state IDs. The [ID table](../boundary_ids.go)
 belongs to the machine. A normal typed search uses a separate
 [visited set](../internal/search/visited/), so it can release that memory after a
@@ -264,8 +264,8 @@ the journal tracks it separately.
 ## Checks for changes
 
 Run `go test ./...` for the differential seeds and small exhaustive
-comparisons. [Compiler tests](../internal/compilertest/) check fixed and
-managed layouts together. For longer runs use `go test ./internal/modeltest -run '^$' -fuzz '^FuzzLaneFull$'`
+comparisons. [Compiler tests](../internal/compilertest/) compare typed snapshots
+with managed frames. For longer runs use `go test ./internal/modeltest -run '^$' -fuzz '^FuzzLaneFull$'`
 or choose another target from the table.
 
 | Target | Comparison |
@@ -380,7 +380,7 @@ inputs or a path budget. Both modes share the compiled operations and synchroniz
 `go test -tags crosscheck -timeout 20m . ./internal/modeltest ./examples/...`
 checks the managed layout of each compiled scenario, including linear
 cases and source overlays, with each applicable reduction, two workers
-and `SharedMemory`. When a scenario also has a fixed layout, the test
+and `SharedMemory`. When a scenario also has a typed layout, the test
 still runs that specialization. The additional searches use managed
 frames. The cross-check runs `Verify` when exhaustive search finishes within 200 paths of
 100 steps each. If the plain search stops after 5,000 paths, the check

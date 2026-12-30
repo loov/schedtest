@@ -185,7 +185,7 @@ func stopCallback(s *schedtest.Scenario, stop func(closing *atomic.Bool, stop fu
 }
 
 // TestLitmus lists small programs that go wrong in one of the schedules Go
-// allows and requires the interpreter to find it, with every reduction. A
+// allows and requires the model to find it, with every reduction. A
 // program without a failure must pass.
 func TestLitmus(t *testing.T) {
 	const late = "started after quiet"

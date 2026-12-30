@@ -1,6 +1,6 @@
 //go:build !schedtest_ssa
 
-package fixed
+package scalars
 
 import (
 	"embed"

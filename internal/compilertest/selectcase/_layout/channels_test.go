@@ -29,7 +29,7 @@ func violationPath[S comparable](t *testing.T, m st.Machine[S], opts st.Options)
 }
 
 func TestChannelReplay(t *testing.T) {
-	m := fixed_Snapshot_machineSSA()
+	m := snapshot_Snapshot_machineSSA()
 	// Recording only a channel transfer would omit the shared write
 	// and the invariant read that explain this failure.
 	if m.History != nil {
@@ -54,7 +54,7 @@ func TestChannelReplay(t *testing.T) {
 }
 
 func TestCompareChannelReplay(t *testing.T) {
-	f := fixed_Snapshot_machineSSA()
+	f := snapshot_Snapshot_machineSSA()
 	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
 		m, err := st.ManagedFixture(cfg, Snapshot)
 		if err != nil {
@@ -74,7 +74,7 @@ func TestCompareChannelReplay(t *testing.T) {
 }
 
 func TestBlockedSend(t *testing.T) {
-	m := fixed_Stuck_machineSSA()
+	m := snapshot_Stuck_machineSSA()
 	for _, opts := range failureOptions() {
 		_, err := m.Explore(opts)
 		var f *st.Failure
@@ -108,7 +108,7 @@ func unwound[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.F
 }
 
 func TestDeferredPanic(t *testing.T) {
-	m := fixed_DeferredPanic_machineSSA()
+	m := snapshot_DeferredPanic_machineSSA()
 	for _, opts := range failureOptions() {
 		f := unwound(t, m, opts)
 		s := m.Initial
@@ -125,7 +125,7 @@ func TestDeferredPanic(t *testing.T) {
 }
 
 func TestCompareDeferredPanic(t *testing.T) {
-	m := fixed_DeferredPanic_machineSSA()
+	m := snapshot_DeferredPanic_machineSSA()
 	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
 		ref, err := st.ManagedFixture(cfg, DeferredPanic)
 		if err != nil {

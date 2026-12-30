@@ -16,7 +16,7 @@ type GraphCheck[S comparable] struct {
 }
 
 func (c GraphCheck[S]) Check(t *testing.T) {
-	m := c.Fixed()
+	m := c.Snapshot()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		// With billions of schedules, compare the state graph once
 		// per vertex and check copied and journaled searches.
@@ -45,8 +45,8 @@ func (c GraphCheck[S]) Check(t *testing.T) {
 // Walk every prefix in lockstep. Check both directions of the state
 // mapping so a lost merge cannot mask an extra merge elsewhere.
 func (c GraphCheck[S]) Compare(t *testing.T) {
-	f := c.Fixed()
-	m, err := c.Model(st.ModelConfig{})
+	f := c.Snapshot()
+	m, err := c.Managed(st.ModelConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}

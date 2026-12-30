@@ -7,7 +7,7 @@ import (
 )
 
 func TestLayoutPanic(t *testing.T) {
-	f := fixed_Panic_machineSSA()
+	f := snapshot_Panic_machineSSA()
 	for v := range 3 {
 		b := f.Initial
 		for i, label := range []string{"actor", "n", "atomic.StoreInt64", "atomic.StoreInt64"} {
@@ -31,7 +31,7 @@ func TestLayoutPanic(t *testing.T) {
 }
 
 func TestComparePanic(t *testing.T) {
-	f := fixed_Panic_machineSSA()
+	f := snapshot_Panic_machineSSA()
 	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
 		m, err := st.ManagedFixture(cfg, Panic)
 		if err != nil {
@@ -122,7 +122,7 @@ func referenceMachine() st.Machine[referenceState] {
 }
 
 func TestLayoutCompete(t *testing.T) {
-	p, f := referenceMachine(), fixed_Compete_machineSSA()
+	p, f := referenceMachine(), snapshot_Compete_machineSSA()
 	if p.Actors != f.Actors {
 		t.Fatal(p.Actors, f.Actors)
 	}
@@ -136,11 +136,11 @@ func TestLayoutCompete(t *testing.T) {
 			t.Fatal(opts, a, b, err)
 		}
 	}
-	forward := map[referenceState]fixed_Compete_worldSSA{}
-	reverse := map[fixed_Compete_worldSSA]referenceState{}
+	forward := map[referenceState]snapshot_Compete_worldSSA{}
+	reverse := map[snapshot_Compete_worldSSA]referenceState{}
 	steps := 0
-	var walk func(referenceState, fixed_Compete_worldSSA)
-	walk = func(a referenceState, b fixed_Compete_worldSSA) {
+	var walk func(referenceState, snapshot_Compete_worldSSA)
+	walk = func(a referenceState, b snapshot_Compete_worldSSA) {
 		if prev, ok := forward[a]; ok {
 			if prev != b {
 				t.Fatal("lost merge", a, prev, b)

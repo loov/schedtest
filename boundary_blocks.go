@@ -162,7 +162,7 @@ func bindManagedReductions[S comparable](b *frameBinding, src Machine[S]) (Machi
 	return m, nil
 }
 
-// The fixed layout can prove symmetry for a simple group. Other groups
+// The typed layout can prove symmetry for a simple group. Other groups
 // need the model's per-word access records and allocation probes. Even
 // with a fixed key, lanes need the entry proof and the indexed walk.
 func needsManagedReductions[S comparable](b *frameBinding, src *Machine[S]) bool {

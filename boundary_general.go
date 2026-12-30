@@ -11,7 +11,7 @@ import (
 
 type frameShapes map[uint64]compiler.FrameShape
 
-// A fixed snapshot can omit data needed to explain a failure. Record
+// A typed snapshot can omit data needed to explain a failure. Record
 // the relevant operations across the entire reachable graph, including
 // helpers and deferred calls.
 type frameFeatures uint8

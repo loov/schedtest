@@ -40,7 +40,7 @@ func unmet[S comparable](t *testing.T, m st.Machine[S], opts st.Options) []st.Ch
 
 func probeProgress[S comparable](pair fixturetest.Machine[S], stutter bool) probeChecks {
 	check := func(t *testing.T) {
-		m := pair.Fixed()
+		m := pair.Snapshot()
 		opts := progressOptions(stutter)
 		path := unmet(t, m, opts)
 		if opts.Stutter && (len(path) < 2 || path[len(path)-1].Actor != 1) {
@@ -51,9 +51,9 @@ func probeProgress[S comparable](pair fixturetest.Machine[S], stutter bool) prob
 	}
 
 	compare := func(t *testing.T) {
-		m := pair.Fixed()
+		m := pair.Snapshot()
 		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
-			ref, err := pair.Model(cfg)
+			ref, err := pair.Managed(cfg)
 			if err != nil {
 				t.Fatal(cfg, err)
 			}

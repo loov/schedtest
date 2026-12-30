@@ -4,7 +4,7 @@ package childnames
 
 type schedtest_st struct{}
 
-// Fixed factories and managed frames both use these names.
+// Snapshot factories and managed frames both use these names.
 type string struct{}
 type int struct{}
 type bool struct{}

@@ -55,27 +55,27 @@ func expectedDynamicRow(x grid) (maxGot, runs int) {
 }
 
 func TestPickInputs(t *testing.T) {
-	checkInputs(t, inputs(), Pick, fixed_Pick_machineSSA, expectedPick)
+	checkInputs(t, inputs(), Pick, snapshot_Pick_machineSSA, expectedPick)
 }
 
 func TestConditionalInputs(t *testing.T) {
-	checkInputs(t, inputs(), Conditional, fixed_Conditional_machineSSA, expectedConditional)
+	checkInputs(t, inputs(), Conditional, snapshot_Conditional_machineSSA, expectedConditional)
 }
 
 func TestGridInputs(t *testing.T) {
-	checkInputs(t, grids(), Grid, fixed_Grid_machineSSA, expectedGrid)
+	checkInputs(t, grids(), Grid, snapshot_Grid_machineSSA, expectedGrid)
 }
 
 func TestDynamicRowInputs(t *testing.T) {
-	checkInputs(t, grids(), DynamicRow, fixed_DynamicRow_machineSSA, expectedDynamicRow)
+	checkInputs(t, grids(), DynamicRow, snapshot_DynamicRow_machineSSA, expectedDynamicRow)
 }
 
 func TestPipeInputs(t *testing.T) {
-	checkInputs(t, pipes(), Pipe, fixed_Pipe_machineSSA, expectedPipe)
+	checkInputs(t, pipes(), Pipe, snapshot_Pipe_machineSSA, expectedPipe)
 }
 
 func TestDrainInputs(t *testing.T) {
-	checkInputs(t, pipes(), Drain, fixed_Drain_machineSSA, expectedDrain)
+	checkInputs(t, pipes(), Drain, snapshot_Drain_machineSSA, expectedDrain)
 }
 
 func (x input) limit() int { return x.Limit }
@@ -197,7 +197,7 @@ func expectedDrain(x input) (maxGot, runs int) {
 }
 
 func TestPlaneInput(t *testing.T) {
-	m, err := fixed_UnknownPlane_machineSSA([2][3][4]int{})
+	m, err := snapshot_UnknownPlane_machineSSA([2][3][4]int{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestPlaneInput(t *testing.T) {
 }
 
 func TestTimeInput(t *testing.T) {
-	m, err := fixed_timeUse_machineSSA(new(syncInput))
+	m, err := snapshot_timeUse_machineSSA(new(syncInput))
 	if err != nil {
 		t.Fatal(err)
 	}

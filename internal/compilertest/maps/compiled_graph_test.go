@@ -30,7 +30,7 @@ func TestCompiledGraphs(t *testing.T) {
 
 }
 
-func TestFixedDiagnostics(t *testing.T) {
+func TestSnapshotDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, Rebound, Unsupported, NilWrite, CheckWrite, TooLarge, Growing)
 	fixturetest.RejectAtSource(t, UnknownSize, MapEscape, ChangedOperand, PausedOperand)
 	fixturetest.RequireShared(t, Borrow, LocalRange)

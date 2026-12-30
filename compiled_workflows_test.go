@@ -290,7 +290,7 @@ func TestTypedWorkflow(t *testing.T) {
 		checkTypedWorkflow(t, "examples/mailbox", []string{"Contended", "Timed"}, []string{"TestWaiterSymmetry", "TestReversibleWaits"})
 	})
 	t.Run("assertions", func(t *testing.T) {
-		checkTypedWorkflow(t, "internal/compilertest/fixed", []string{"Assert", "HelperValues", "NamedAssertion", "FormatPause"}, []string{"TestAssertionReplay"})
+		checkTypedWorkflow(t, "internal/compilertest/scalars", []string{"Assert", "HelperValues", "NamedAssertion", "FormatPause"}, []string{"TestAssertionReplay"})
 	})
 	t.Run("transfer", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/rowbuffer", []string{"transferFixed", "Transfer", "Interruptible"}, []string{"TestInterruptible", "TestDeadlineRace", "TestTransfer", "TestTransferCheckpoint", "TestTransferSymmetry"})
@@ -386,7 +386,7 @@ func checkTypedPackage(t *testing.T, dir, source string, roots, tests []string) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			if layout.fixed == nil {
+			if layout.snapshot == nil {
 				t.Fatalf("%s (shared=%t) has no typed snapshot: %v", fn, shared, layout.rejection)
 			}
 			addr := setupPosition(pkg.Pkg.Path(), fn)

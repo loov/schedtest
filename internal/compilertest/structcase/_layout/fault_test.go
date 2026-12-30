@@ -37,26 +37,26 @@ func checkIndexFault[S comparable](t *testing.T, setup fixturetest.Setup, m st.M
 }
 
 func TestIndexFaults(t *testing.T) {
-	t.Run("BadSliceIndex", func(t *testing.T) { checkIndexFault(t, BadSliceIndex, fixed_BadSliceIndex_machineSSA()) })
-	t.Run("BadArrayIndex", func(t *testing.T) { checkIndexFault(t, BadArrayIndex, fixed_BadArrayIndex_machineSSA()) })
-	t.Run("BadUnsignedIndex", func(t *testing.T) { checkIndexFault(t, BadUnsignedIndex, fixed_BadUnsignedIndex_machineSSA()) })
-	t.Run("BadReboundIndex", func(t *testing.T) { checkIndexFault(t, BadReboundIndex, fixed_BadReboundIndex_machineSSA()) })
-	t.Run("BadStride", func(t *testing.T) { checkIndexFault(t, BadStride, fixed_BadStride_machineSSA()) })
+	t.Run("BadSliceIndex", func(t *testing.T) { checkIndexFault(t, BadSliceIndex, snapshot_BadSliceIndex_machineSSA()) })
+	t.Run("BadArrayIndex", func(t *testing.T) { checkIndexFault(t, BadArrayIndex, snapshot_BadArrayIndex_machineSSA()) })
+	t.Run("BadUnsignedIndex", func(t *testing.T) { checkIndexFault(t, BadUnsignedIndex, snapshot_BadUnsignedIndex_machineSSA()) })
+	t.Run("BadReboundIndex", func(t *testing.T) { checkIndexFault(t, BadReboundIndex, snapshot_BadReboundIndex_machineSSA()) })
+	t.Run("BadStride", func(t *testing.T) { checkIndexFault(t, BadStride, snapshot_BadStride_machineSSA()) })
 }
 
 func TestFramedFault(t *testing.T) {
-	checkIndexFault(t, FramedFault, fixed_FramedFault_machineSSA())
+	checkIndexFault(t, FramedFault, snapshot_FramedFault_machineSSA())
 }
 
 func TestFramePairFault(t *testing.T) {
-	checkIndexFault(t, FramePairFault, fixed_FramePairFault_machineSSA())
+	checkIndexFault(t, FramePairFault, snapshot_FramePairFault_machineSSA())
 }
 
 // Both exits must release the lock, including the path that panics.
 func TestDeferredIndex(t *testing.T) {
-	fixturetest.CheckFault(t, DeferredIndex, fixed_DeferredIndex_machineSSA, 1, func(s fixed_DeferredIndex_worldSSA) bool { return s.Shared.X1 })
+	fixturetest.CheckFault(t, DeferredIndex, snapshot_DeferredIndex_machineSSA, 1, func(s snapshot_DeferredIndex_worldSSA) bool { return s.Shared.X1 })
 }
 
 func TestCallbackPanic(t *testing.T) {
-	fixturetest.CheckFault(t, CallbackPanic, fixed_CallbackPanic_machineSSA, 1, func(s fixed_CallbackPanic_worldSSA) bool { return s.Shared.X0 })
+	fixturetest.CheckFault(t, CallbackPanic, snapshot_CallbackPanic_machineSSA, 1, func(s snapshot_CallbackPanic_worldSSA) bool { return s.Shared.X0 })
 }

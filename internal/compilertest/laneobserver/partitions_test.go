@@ -31,14 +31,14 @@ func TestLanePartitions(t *testing.T) {
 
 func TestObserverDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, Rebind)
-	fixturetest.RequireFixed(t, Write, CallbackWrite, Escape, Dynamic, Alias, Inferred, Outside, MutatingRange, ShiftedRange)
+	fixturetest.RequireSnapshot(t, Write, CallbackWrite, Escape, Dynamic, Alias, Inferred, Outside, MutatingRange, ShiftedRange)
 	fixturetest.RejectAtSource(t, SavedAddress)
-	fixturetest.RequireFixed(t, ChangedStride, PastEnd, PauseInsideScan, WriteThroughAlias)
-	fixturetest.RequireFixed(t, VariableShift, VariableDivisor, CrossColumn, LockInScan, OtherGlobal)
+	fixturetest.RequireSnapshot(t, ChangedStride, PastEnd, PauseInsideScan, WriteThroughAlias)
+	fixturetest.RequireSnapshot(t, VariableShift, VariableDivisor, CrossColumn, LockInScan, OtherGlobal)
 }
 
-func TestFixedDiagnostics(t *testing.T) {
-	fixturetest.RequireFixed(t, RangeBudget, ScanBudget)
+func TestSnapshotDiagnostics(t *testing.T) {
+	fixturetest.RequireSnapshot(t, RangeBudget, ScanBudget)
 
-	fixturetest.RequireFixed(t, MultipleContinues)
+	fixturetest.RequireSnapshot(t, MultipleContinues)
 }

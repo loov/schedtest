@@ -7,7 +7,7 @@ import (
 )
 
 func TestRecoverBool(t *testing.T) {
-	checkRecoverBool(t, fixed_RecoverBool_machineSSA)
+	checkRecoverBool(t, snapshot_RecoverBool_machineSSA)
 }
 
 // Only index two returns normally. Zero panics explicitly, one

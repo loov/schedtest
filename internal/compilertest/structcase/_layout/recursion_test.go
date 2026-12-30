@@ -8,7 +8,7 @@ import (
 )
 
 func TestRecursionLayout(t *testing.T) {
-	m := fixed_Recursion_machineSSA()
+	m := snapshot_Recursion_machineSSA()
 	state := m.Initial
 	step := func(label string, variant int) {
 		t.Helper()
@@ -46,7 +46,7 @@ func TestRecursionLayout(t *testing.T) {
 }
 
 func TestDeepSumLayout(t *testing.T) {
-	m := fixed_DeepSum_machineSSA()
+	m := snapshot_DeepSum_machineSSA()
 	s := m.Initial
 	if size := unsafe.Sizeof(s.Actors[0]); size > 32 {
 		t.Fatal("oversized countdown stack", size)
@@ -64,7 +64,7 @@ func TestDeepSumLayout(t *testing.T) {
 }
 
 func TestStackChoiceLayout(t *testing.T) {
-	m := fixed_StackChoice_machineSSA()
+	m := snapshot_StackChoice_machineSSA()
 	// The landing, depth and three live actor values suffice.
 	if size := unsafe.Sizeof(m.Initial.Actors[0]); size > 5*unsafe.Sizeof(int(0)) {
 		t.Fatal("duplicated a live countdown", size)
@@ -110,7 +110,7 @@ func TestStackChoiceLayout(t *testing.T) {
 }
 
 func TestStackConsumedChoiceLayout(t *testing.T) {
-	m := fixed_StackConsumedChoice_machineSSA()
+	m := snapshot_StackConsumedChoice_machineSSA()
 	for n, want := range []int{6, 7, 9} {
 		s := m.Initial
 		for i := 0; i < 7+n; i++ {

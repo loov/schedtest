@@ -18,7 +18,7 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.Graph(t, Declared, fixturetest.Expected{States: 10, Steps: 17, Runs: 8, Paths: 9})
 }
 
-func TestFixedDiagnostics(t *testing.T) {
+func TestSnapshotDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, EarlyCopy, Composite, Imported, FromInit)
-	fixturetest.RequireFixed(t, ReadsReceiver, CapturesReceiver, ReusesReceiver, StoredReceiver, ReadsInHelper)
+	fixturetest.RequireSnapshot(t, ReadsReceiver, CapturesReceiver, ReusesReceiver, StoredReceiver, ReadsInHelper)
 }

@@ -7,7 +7,7 @@ import (
 )
 
 func TestDeferredPairResults(t *testing.T) {
-	checkDeferredPair(t, fixed_DeferredPair_machineSSA(), func(s fixed_DeferredPair_worldSSA) [4]int { return s.Shared.X0 })
+	checkDeferredPair(t, snapshot_DeferredPair_machineSSA(), func(s snapshot_DeferredPair_worldSSA) [4]int { return s.Shared.X0 })
 }
 
 func checkDeferredPair[S comparable](t *testing.T, m st.Machine[S], results func(S) [4]int) {
@@ -42,7 +42,7 @@ func checkDeferredPair[S comparable](t *testing.T, m st.Machine[S], results func
 }
 
 func TestDeferredElementPublication(t *testing.T) {
-	checkDeferredElement(t, fixed_DeferredElement_machineSSA())
+	checkDeferredElement(t, snapshot_DeferredElement_machineSSA())
 }
 
 func checkDeferredElement[S comparable](t *testing.T, m st.Machine[S]) {

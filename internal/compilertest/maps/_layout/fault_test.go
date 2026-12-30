@@ -7,9 +7,9 @@ import (
 )
 
 func TestMissingReadFault(t *testing.T) {
-	fixturetest.CheckFault(t, MissingRead, fixed_MissingRead_machineSSA, 1, nil)
+	fixturetest.CheckFault(t, MissingRead, snapshot_MissingRead_machineSSA, 1, nil)
 }
 
 func TestMissingWriteFault(t *testing.T) {
-	fixturetest.CheckFault(t, MissingWrite, fixed_MissingWrite_machineSSA, 1, nil)
+	fixturetest.CheckFault(t, MissingWrite, snapshot_MissingWrite_machineSSA, 1, nil)
 }

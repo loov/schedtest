@@ -109,7 +109,7 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 	var prefix string
 	if compiler.TestHost != nil && r.specialize && r.variant == nil {
 		prefix = compiler.TestHost.Bind(r.host, compiler.TestLayout{
-			Shared: r.shared, Fixed: layout.fixed != nil, Rejected: errors.Join(err, layout.rejection),
+			Shared: r.shared, Snapshot: layout.snapshot != nil, Rejected: errors.Join(err, layout.rejection),
 		})
 	}
 	if err != nil {
@@ -121,9 +121,9 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 }
 
 func (c *packageCompiler) register(addr setupAddress, key selection, layout setupLayout, prefix string) error {
-	if layout.fixed != nil {
+	if layout.snapshot != nil {
 		var err error
-		prefix, err = c.factory(layout.fixed, layout.inputs, prefix)
+		prefix, err = c.factory(layout.snapshot, layout.inputs, prefix)
 		if err != nil {
 			return err
 		}
@@ -143,7 +143,7 @@ type setupLayout struct {
 	offset, inputs    int
 	linear, unchanged bool
 	features          frameFeatures
-	fixed             compiler.Source
+	snapshot          compiler.Source
 	rejection         error
 	native            nativeProjection
 }
@@ -153,7 +153,7 @@ type setupLayout struct {
 // the same graph is optional.
 func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 	host, v := r.host, r.variant
-	defer recoverFixed(host, &err)
+	defer recoverCompilation(host, &err)
 	fn, cfg := host, ModelConfig{SharedMemory: r.shared}
 	if v != nil {
 		fn, err = v.resolve(host)
@@ -180,13 +180,13 @@ func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 		return out, err
 	}
 	if v != nil {
-		out.fixed, err = v.emitSnapshot(fn, a)
+		out.snapshot, err = v.emitSnapshot(fn, a)
 	} else {
-		out.fixed, err = emitTypedTemplate(fn, &a)
+		out.snapshot, err = emitTypedTemplate(fn, &a)
 	}
 	if err != nil {
 		out.rejection = err
-		out.fixed = nil
+		out.snapshot = nil
 		return out, nil
 	}
 	if !cfg.SharedMemory && v == nil {
@@ -199,7 +199,7 @@ func (layout setupLayout) binding(c *packageCompiler, addr setupAddress, shared 
 	if layout.unchanged {
 		return compiler.Fragment("@st.Unchanged()")
 	}
-	if layout.fixed == nil {
+	if layout.snapshot == nil {
 		return layout.managedExpr()
 	}
 	plan := layout.native
@@ -229,7 +229,7 @@ func (c *packageCompiler) factory(src compiler.Source, inputs int, prefix string
 		}
 		prefix = fmt.Sprintf("%s%d_", c.prefix, len(c.files))
 	}
-	ctor := "FixedFactory"
+	ctor := "SnapshotFactory"
 	if inputs == 1 {
 		ctor = "CaseFactory"
 	}

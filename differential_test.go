@@ -258,7 +258,7 @@ func (p *randomProgram) recorded() Machine[randomState] {
 				slices.Sort(dst)
 				return dst
 			}
-			// Reuse the buffers, as the interpreter does.
+			// Reuse the buffers, as the model does.
 			rec.words = wordSet{address(rec.words.reads, reads), address(rec.words.writes, writes)}
 			rec.access = Access{exact: &rec.words}
 			if p.probes && c.Actor >= 0 && p.ops[c.Actor][s.PC[c.Actor]].kind == opIndirect {

@@ -259,7 +259,7 @@ func runtimeFailure(f func()) (text string) {
 type point struct{ x int }
 
 // TestRecoverRuntimeError checks that a deferred function recovers the
-// runtime errors of the interpreter with Go's text.
+// runtime errors of the model with Go's text.
 func TestRecoverRuntimeError(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) {

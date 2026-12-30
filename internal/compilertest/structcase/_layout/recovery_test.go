@@ -9,7 +9,7 @@ import (
 )
 
 func TestRecoveredResult(t *testing.T) {
-	checkRecoveredResult(t, fixed_RecoveredResult_machineSSA, func(s fixed_RecoveredResult_worldSSA) (int, int32) { return s.Shared.X0, s.Shared.X1 })
+	checkRecoveredResult(t, snapshot_RecoveredResult_machineSSA, func(s snapshot_RecoveredResult_worldSSA) (int, int32) { return s.Shared.X0, s.Shared.X1 })
 }
 
 func recoverPaths[S comparable](t *testing.T, m st.Machine[S], fields func(S) (int, int32)) [][]st.Choice {
@@ -124,7 +124,7 @@ func loopExits[S comparable](t *testing.T, m st.Machine[S]) error {
 }
 
 func TestRecoveryLoop(t *testing.T) {
-	want := loopExits(t, fixed_RecoveryLoop_machineSSA())
+	want := loopExits(t, snapshot_RecoveryLoop_machineSSA())
 	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
 		m, err := st.ManagedFixture(cfg, RecoveryLoop)
 		if err != nil {

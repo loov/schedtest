@@ -23,13 +23,13 @@ func aliasFault[S comparable](t *testing.T, m st.Machine[S]) st.ModelPanic {
 
 func probeAliasPanic[S comparable](pair fixturetest.Machine[S]) probeChecks {
 	check := func(t *testing.T) {
-		aliasFault(t, pair.Fixed())
+		aliasFault(t, pair.Snapshot())
 	}
 
 	compare := func(t *testing.T) {
-		want := aliasFault(t, pair.Fixed())
+		want := aliasFault(t, pair.Snapshot())
 		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-			ref, err := pair.Model(cfg)
+			ref, err := pair.Managed(cfg)
 			if err != nil {
 				t.Fatal(cfg, err)
 			}

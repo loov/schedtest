@@ -16,6 +16,6 @@ var TestHost interface {
 // setup may bypass specialization without producing a rejection.
 type TestLayout struct {
 	Shared   bool
-	Fixed    bool
+	Snapshot bool
 	Rejected error
 }

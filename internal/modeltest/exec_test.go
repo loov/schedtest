@@ -73,7 +73,7 @@ func depth(n int) int {
 	return depth(n-1) + 1
 }
 
-// TestModelLimitation checks that a limit of the interpreter is reported
+// TestModelLimitation checks that a limit of the model is reported
 // as a Limitation with a model prefix rather than as a scenario fault.
 func TestModelLimitation(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
@@ -313,7 +313,7 @@ func TestPanicValue(t *testing.T) {
 	}
 }
 
-// TestModelLimitKinds checks that the interpreter's instruction and
+// TestModelLimitKinds checks that the model's instruction and
 // allocation limits come back as a Limitation, and that a Go runtime
 // panic the scenario would also raise natively comes back as a Fault.
 func TestModelLimitKinds(t *testing.T) {
@@ -503,7 +503,7 @@ func TestSetupLimitKinds(t *testing.T) {
 func applyInt(f func(int) string, n int) string { return f(n) }
 
 // TestIntrinsicFunctionValue checks that a model intrinsic used as a
-// function value is rejected when the model loads. The interpreter runs
+// function value is rejected when the model loads. The model runs
 // intrinsics only as the callee of a call, defer or go statement.
 func TestIntrinsicFunctionValue(t *testing.T) {
 	_, err := schedtest.Compile(func(s *schedtest.Scenario) {

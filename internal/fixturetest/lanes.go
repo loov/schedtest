@@ -17,7 +17,7 @@ type Lanes[S comparable] struct {
 // A position-sensitive observer can invalidate the declared swap
 // even when the generated key keeps every position distinct.
 func (c Lanes[S]) Check(t *testing.T) {
-	f := c.Fixed()
+	f := c.Snapshot()
 	if f.Canonical == nil || f.Representative == nil {
 		t.Fatal("missing symmetry callbacks")
 	}
@@ -51,8 +51,8 @@ func (c Lanes[S]) Check(t *testing.T) {
 }
 
 func (c Lanes[S]) Compare(t *testing.T) {
-	f := c.Fixed()
-	m, err := c.Model(st.ModelConfig{})
+	f := c.Snapshot()
+	m, err := c.Managed(st.ModelConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}

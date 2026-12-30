@@ -480,7 +480,7 @@ func TestSnapshot(t *testing.T) {
 	}
 }
 
-// TestSnapshotFailures checks the errors that Go or the interpreter finds. The
+// TestSnapshotFailures checks the errors that Go or the model finds. The
 // first line of each program has the number 1.
 func TestSnapshotFailures(t *testing.T) {
 	snapshotFailurePrograms(func(name, want string, cfg schedtest.ModelConfig) {

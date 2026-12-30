@@ -12,9 +12,9 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.Graph(t, exercise, fixturetest.Expected{States: 7, Steps: 7, Runs: 2, Paths: 2})
 }
 
-func TestFixedDiagnostics(t *testing.T) {
+func TestSnapshotDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, dynamicChannel)
-	fixturetest.RequireFixed(t, externalDefer, conditionalDefer)
+	fixturetest.RequireSnapshot(t, externalDefer, conditionalDefer)
 }
 
 func TestFrameGraphs(t *testing.T) {

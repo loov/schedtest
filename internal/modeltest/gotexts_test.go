@@ -37,7 +37,7 @@ var goTextValues = map[string][]string{
 
 // goTexts are the patterns of the programs that TestGoTexts compares. Each
 // $ name stands for every value in goTextValues. A program passes its
-// result to sink. The test fails for a pattern that the interpreter refuses
+// result to sink. The test fails for a pattern that the model refuses
 // with every value, so conversions of slices to arrays and of runes to
 // strings, slices.Insert and a deferred panic builtin are missing.
 var goTexts = []string{
@@ -262,7 +262,7 @@ func TestGoTextNames(t *testing.T) {
 
 // TestGoTexts generates small programs that index, convert, compare, call,
 // lock, send and format with ordinary and with wrong operands. It compares
-// the value or panic of each one in Go with the interpreter. The programs
+// the value or panic of each one in Go with the model. The programs
 // have one actor, so they do not depend on a schedule.
 func TestGoTexts(t *testing.T) {
 	if strconv.IntSize < 64 {

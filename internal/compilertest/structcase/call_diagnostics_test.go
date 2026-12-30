@@ -7,11 +7,11 @@ import (
 )
 
 func TestCallDiagnostics(t *testing.T) {
-	fixturetest.RequireFixed(t, UnboundedCall, LargeCall, ConditionalDefer)
-	fixturetest.RequireFixed(t, BadDepth, TooDeep, Mutual, Increasing)
+	fixturetest.RequireSnapshot(t, UnboundedCall, LargeCall, ConditionalDefer)
+	fixturetest.RequireSnapshot(t, BadDepth, TooDeep, Mutual, Increasing)
 	fixturetest.RejectAtSource(t, SharedClosure, nilClosureResult, closureInLoop, replaceActor, writeActor, leakActor)
 	fixturetest.RejectAtSource(t, EscapeField, RecordPointer, RecordAlias)
-	fixturetest.RequireFixed(t, BranchWrite)
+	fixturetest.RequireSnapshot(t, BranchWrite)
 	fixturetest.RejectAtSource(t, ReplaceCallback, EscapeCallback, NilCallback)
 	fixturetest.RejectAtSource(t, NilInterface, PointerInterface, ReadInterface, PartialSwitch, PointerSwitch, CapturedReceiver, LoopReceiver, ReadForward, PointerForward, LoopForward)
 	fixturetest.RejectAtSource(t, ReplaceLocalView, RedirectLocalPointer, LateLocalPointer)

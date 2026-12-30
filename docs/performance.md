@@ -9,7 +9,7 @@ and check that the search still finishes.
 - If each step does a lot of computation or the search retains too
   much memory, see [speed and memory](#speed-and-memory).
 
-For limits, checkpoints and options shared with fixed machines, see
+For limits, checkpoints and options shared with typed machines, see
 [search options](search.md).
 
 ## Reductions
@@ -218,7 +218,7 @@ differ.
 - After you replace a callback of a compiled machine, such as `Check`, the
   search does not merge states. The new callback can tell the workers apart,
   and the test does not see that.
-- A hand-written machine or a fixed machine has no workers that the search
+- A hand-written machine or a typed machine has no workers that the search
   could swap. After a search with `Interchangeable` or `Canonical` passes, it
   walks part of the full graph and compares the states that have one key. The
   walk may take 8 times as many steps as the search did, or 1000 if that is

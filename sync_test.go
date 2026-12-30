@@ -211,8 +211,8 @@ func TestSyncMisuse(t *testing.T) {
 	}
 }
 
-// TestStateMisuse checks that the values in generated plans panic with the
-// texts of package sync, as the interpreter does.
+// TestStateMisuse checks that the copyable synchronization primitives
+// report the same misuse as package sync.
 func TestStateMisuse(t *testing.T) {
 	for want, misuse := range map[string]func(){
 		"sync: unlock of unlocked mutex":    new(schedtest.LockState).Unlock,

@@ -26,7 +26,7 @@ func litmusViolation[S comparable](t *testing.T, m st.Machine[S], opts st.Option
 
 func probeLitmus[S comparable](pair fixturetest.Machine[S], fail, pass string) probeChecks {
 	check := func(t *testing.T) {
-		m := pair.Fixed()
+		m := pair.Snapshot()
 		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 			litmusViolation(t, m, opts)
 		}
@@ -37,9 +37,9 @@ func probeLitmus[S comparable](pair fixturetest.Machine[S], fail, pass string) p
 	}
 
 	compare := func(t *testing.T) {
-		m := pair.Fixed()
+		m := pair.Snapshot()
 		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
-			ref, err := pair.Model(cfg)
+			ref, err := pair.Managed(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -67,7 +67,7 @@ func probeLitmus[S comparable](pair fixturetest.Machine[S], fail, pass string) p
 
 func probeLockLoop[S comparable](pair fixturetest.Machine[S]) probeChecks {
 	check := func(t *testing.T) {
-		m := pair.Fixed()
+		m := pair.Snapshot()
 		// Verify requires an acyclic state graph. The finite paired
 		// fixture exercises all reductions with and without memory gates.
 		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
@@ -80,8 +80,8 @@ func probeLockLoop[S comparable](pair fixturetest.Machine[S]) probeChecks {
 	}
 
 	compare := func(t *testing.T) {
-		f := pair.Fixed()
-		m, err := pair.Model(st.ModelConfig{})
+		f := pair.Snapshot()
+		m, err := pair.Managed(st.ModelConfig{})
 		if err != nil {
 			t.Fatal(err)
 		}

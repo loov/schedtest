@@ -15,7 +15,7 @@ type valueResult struct {
 	Panic             string
 }
 
-// evaluateValues runs unchanged in Go and in the interpreter.
+// evaluateValues runs unchanged in Go and in the model.
 func evaluateValues(x, y int64, op byte) (r valueResult) {
 	for i := range r.Backing {
 		r.Backing[i] = byte(x>>(8*i)) + byte(i)

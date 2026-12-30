@@ -20,40 +20,40 @@ var probeRestore []byte
 //go:embed examples/selectcase/_checks/channels.go
 var probeChannels []byte
 
-func TestFixedIndexed(t *testing.T) {
+func TestSnapshotIndexed(t *testing.T) {
 	const dir = "examples/indexed"
 	fn := loadTestPackage(t, dir).Func("Latency")
 	code, err := compileSnapshot(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedFixture(t, dir, probeIndexed, code)
+	checkSnapshotFixture(t, dir, probeIndexed, code)
 }
 
-func TestFixedRestore(t *testing.T) {
+func TestSnapshotRestore(t *testing.T) {
 	const dir = "examples/race"
 	fn := loadTestPackage(t, dir).Func("Restore")
 	src, err := compileSnapshot(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedFixture(t, dir, probeRestore, src)
+	checkSnapshotFixture(t, dir, probeRestore, src)
 }
 
-func TestFixedDelivery(t *testing.T) {
+func TestSnapshotDelivery(t *testing.T) {
 	const dir = "examples/channel"
 	fn := fixtureSetup(t, loadTestPackage(t, dir).Func("TestDelivery"), "")
-	checkFixedGraph(t, dir, fn, 9, 12, 4, 6)
+	checkSnapshotGraph(t, dir, fn, 9, 12, 4, 6)
 }
 
-func TestFixedCounter(t *testing.T) {
+func TestSnapshotCounter(t *testing.T) {
 	const dir = "examples/basic"
-	checkFixedGraph(t, dir, fixtureSetup(t, loadTestPackage(t, dir).Func("TestCounter"), ""), 8, 12, 5, 6)
+	checkSnapshotGraph(t, dir, fixtureSetup(t, loadTestPackage(t, dir).Func("TestCounter"), ""), 8, 12, 5, 6)
 }
 
-func TestFixedInlineCheck(t *testing.T) {
+func TestSnapshotInlineCheck(t *testing.T) {
 	const dir = "examples/race"
-	checkFixedGraph(t, dir, fixtureSetup(t, loadTestPackage(t, dir).Func("TestInlineCheck"), ""), 6, 8, 3, 4)
+	checkSnapshotGraph(t, dir, fixtureSetup(t, loadTestPackage(t, dir).Func("TestInlineCheck"), ""), 6, 8, 3, 4)
 }
 
 // Build all three factories together so the probes can inspect their
@@ -75,12 +75,12 @@ func TestCompiledChannelSchedules(t *testing.T) {
 
 func TestCompiledBarrier(t *testing.T) {
 	const dir = "examples/barrier"
-	checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("Batch"), 52, 108, 57, 630)
+	checkSnapshotGraph(t, dir, loadTestPackage(t, dir).Func("Batch"), 52, 108, 57, 630)
 }
 
 func TestCompiledSignal(t *testing.T) {
 	const dir = "examples/signal"
-	checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("Ready"), 12, 17, 6, 7)
+	checkSnapshotGraph(t, dir, loadTestPackage(t, dir).Func("Ready"), 12, 17, 6, 7)
 }
 
 func TestCompiledLedger(t *testing.T) {
@@ -117,7 +117,7 @@ func TestLostHitSchedule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkFixedFixture(t, dir, probeHits, src)
+	checkSnapshotFixture(t, dir, probeHits, src)
 }
 
 func TestTypedRace(t *testing.T) {
@@ -167,7 +167,7 @@ func TestSnapshotExecution(t *testing.T) {
 		addIsolatedSnapshot(t, files, name, src)
 	}
 	loops := loadTestPackage(t, loopDir)
-	fixed := loadTestPackage(t, "internal/compilertest/fixed")
+	scalars := loadTestPackage(t, "internal/compilertest/scalars")
 	mutex := loadTestPackage(t, mutexDir)
 	rw := loadTestPackage(t, rwDir)
 	groups := loadTestPackage(t, waitGroupDir)
@@ -181,7 +181,7 @@ func TestSnapshotExecution(t *testing.T) {
 		loadTestPackage(t, "examples/indexed").Func("Latency"), loadTestPackage(t, laneDir).Func("Collect"), loadTestPackage(t, atomicDir).Func("Panic"),
 		groups.Func("Blocked"), groups.Func("Duplicate"), rw.Func("WrongRead"), rw.Func("WrongWrite"),
 		pkg.Func("DeferPanic"), pkg.Func("DeferredBounds"), pkg.Func("TreeBudget"), pkg.Func("ViewBounds"), pkg.Func("RecoveryLoop"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
-		fixed.Func("NamedAssertion"), fixed.Func("HelperValues"), fixed.Func("Assert"), fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
+		scalars.Func("NamedAssertion"), scalars.Func("HelperValues"), scalars.Func("Assert"), scalars.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
 		channels.Func("ExpectActor"), channels.Func("ExpectHelper"), channels.Func("ExpectAfterRecovery"), channels.Func("UnexpectedAfterRecovery"), channels.Func("ReplaceRecovery"),
 		channels.Func("NilPanic"), channels.Func("ErrorNilPanic"), channels.Func("CloseFirst"), channels.Func("Twice"), channels.Func("DeferredTwice"), channels.Func("DeferredNil"), channels.Func("DeferredPanic"), arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
 	} {

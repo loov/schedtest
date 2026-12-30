@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// faults lists the messages that the interpreter may pass to panic as
+// faults lists the messages that the model may pass to panic as
 // plain strings. Such a panic ends the path as a Fault that no deferred
 // function can recover, so it fits only an error that is fatal in Go or
 // a scenario that breaks a rule of schedtest.
@@ -37,7 +37,7 @@ var setupFiles = map[string]bool{
 	"model_infer.go": true, "model_lanes.go": true, "model_scratch.go": true,
 }
 
-// TestPanicClassification checks that every message the interpreter
+// TestPanicClassification checks that every message the model
 // panics with has one of the types recoverFailure tells apart, or is
 // listed in faults. A new one needs a decision: runtimeError or
 // libraryPanic when Go lets a deferred function recover it, limitation

@@ -7,8 +7,8 @@ import (
 )
 
 func TestStackResultLayout(t *testing.T) {
-	m := fixed_StackResult_machineSSA()
-	step := func(s fixed_StackResult_worldSSA, id int) fixed_StackResult_worldSSA {
+	m := snapshot_StackResult_machineSSA()
+	step := func(s snapshot_StackResult_worldSSA, id int) snapshot_StackResult_worldSSA {
 		t.Helper()
 		label, n := m.Offer(s, id)
 		if n != 1 {
@@ -53,8 +53,8 @@ func TestStackResultLayout(t *testing.T) {
 }
 
 func TestStackPointerCallersLayout(t *testing.T) {
-	m := fixed_StackPointerCallers_machineSSA()
-	step := func(s fixed_StackPointerCallers_worldSSA, id int) fixed_StackPointerCallers_worldSSA {
+	m := snapshot_StackPointerCallers_machineSSA()
+	step := func(s snapshot_StackPointerCallers_worldSSA, id int) snapshot_StackPointerCallers_worldSSA {
 		t.Helper()
 		label, n := m.Offer(s, id)
 		if n != 1 {
@@ -96,7 +96,7 @@ func TestStackPointerCallersLayout(t *testing.T) {
 }
 
 func TestStackPrivateCallersLayout(t *testing.T) {
-	m := fixed_StackPrivateCallers_machineSSA()
+	m := snapshot_StackPrivateCallers_machineSSA()
 	s := m.Initial
 	for i, depth := range []int{2, 1, 3, 2, 1, 0} {
 		label, n := m.Offer(s, 0)
@@ -122,8 +122,8 @@ func TestStackPrivateCallersLayout(t *testing.T) {
 }
 
 func TestPublishDepthLayout(t *testing.T) {
-	m := fixed_PublishDepth_machineSSA()
-	step := func(s fixed_PublishDepth_worldSSA, variant int) fixed_PublishDepth_worldSSA {
+	m := snapshot_PublishDepth_machineSSA()
+	step := func(s snapshot_PublishDepth_worldSSA, variant int) snapshot_PublishDepth_worldSSA {
 		t.Helper()
 		label, n := m.Offer(s, 0)
 		if variant >= n {

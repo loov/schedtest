@@ -1,4 +1,4 @@
-package fixed
+package scalars
 
 import (
 	"errors"
@@ -33,7 +33,7 @@ func checkMessage[S comparable](t *testing.T, m st.Machine[S], opts st.Options, 
 	return v, path
 }
 
-// Replay the managed path on the fixed layout. The text includes the
+// Replay the managed path on the typed layout. The text includes the
 // source position, which must agree as well as the formatted message.
 func compareReplay[S comparable](t *testing.T, setup fixturetest.Setup, fixed st.Machine[S], schedule string) {
 	t.Helper()
@@ -51,7 +51,7 @@ func compareReplay[S comparable](t *testing.T, setup fixturetest.Setup, fixed st
 }
 
 func TestAssert(t *testing.T) {
-	m := fixed_Assert_machineSSA()
+	m := snapshot_Assert_machineSSA()
 	for _, opts := range []st.Options{
 		{}, {Compact: true, Audit: true}, {Exhaustive: true},
 		{Reduction: st.ReductionPartialOrder, Verify: true},
@@ -86,7 +86,7 @@ func TestAssert(t *testing.T) {
 }
 
 func TestFormatPause(t *testing.T) {
-	m := fixed_FormatPause_machineSSA()
+	m := snapshot_FormatPause_machineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Verify: true}} {
 		violation(t, m, opts)
 	}
@@ -123,17 +123,17 @@ func checkHelperAssertion[S comparable](t *testing.T, setup fixturetest.Setup, f
 }
 
 func TestHelperArg(t *testing.T) {
-	checkHelperAssertion(t, HelperArg, fixed_HelperArg_machineSSA, "inside helper")
+	checkHelperAssertion(t, HelperArg, snapshot_HelperArg_machineSSA, "inside helper")
 }
 
 func TestNamedAssertion(t *testing.T) {
-	checkHelperAssertion(t, NamedAssertion, fixed_NamedAssertion_machineSSA, "int8 -1 -1 true")
+	checkHelperAssertion(t, NamedAssertion, snapshot_NamedAssertion_machineSSA, "int8 -1 -1 true")
 }
 
 func TestDurationAssertion(t *testing.T) {
-	checkHelperAssertion(t, DurationAssertion, fixed_DurationAssertion_machineSSA, "int64 3 3")
+	checkHelperAssertion(t, DurationAssertion, snapshot_DurationAssertion_machineSSA, "int64 3 3")
 }
 
 func TestHelperValues(t *testing.T) {
-	checkHelperAssertion(t, HelperValues, fixed_HelperValues_machineSSA, "n=3 prior=7 ready=true")
+	checkHelperAssertion(t, HelperValues, snapshot_HelperValues_machineSSA, "n=3 prior=7 ready=true")
 }

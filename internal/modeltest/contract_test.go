@@ -630,9 +630,9 @@ func TestOldLockState(t *testing.T) {
 	}, "countdown.finishBroken ensures c.wg.Count() == old(c.wg.Count())")
 }
 
-// checkRun explores a scenario with both interpreters and every reduction,
-// and compares each verdict with want. An empty want means every schedule
-// passes. The interpreters share the code that runs contracts, so they agree
+// checkRun explores a scenario in optimized and comparison modes
+// with every reduction. An empty want means every schedule
+// passes. Both modes share the code that runs contracts, so they agree
 // on a contract that never ran. A case that passes needs another one that
 // fails in the same place.
 func checkRun(t *testing.T, setup func(*schedtest.Scenario), want string) {

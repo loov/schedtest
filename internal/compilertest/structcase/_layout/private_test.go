@@ -7,7 +7,7 @@ import (
 )
 
 func TestStackFixedRootsLayout(t *testing.T) {
-	m := fixed_StackFixedRoots_machineSSA()
+	m := snapshot_StackFixedRoots_machineSSA()
 	s := m.Initial
 	left, right := m.Access(s, 1), m.Access(s, 2)
 	if left.Unknown || right.Unknown || left.Write == 0 || right.Write == 0 {

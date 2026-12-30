@@ -13,21 +13,21 @@ type callSite struct {
 }
 
 func TestStackCallersLayout(t *testing.T) {
-	checkCallers(t, fixed_StackCallers_machineSSA(), 2, 3, func(s fixed_StackCallers_worldSSA) callSite {
+	checkCallers(t, snapshot_StackCallers_machineSSA(), 2, 3, func(s snapshot_StackCallers_worldSSA) callSite {
 		f := s.Actors[0]
 		return callSite{int(f.pc), int(f.callers[0]), max(0, int(f.depth)-1), s.Shared.X0, s.Shared.X1, f.depth == 0 && f.callers == ([len(f.callers)]uint8{})}
 	})
 }
 
 func TestStackZeroFirstLayout(t *testing.T) {
-	checkCallers(t, fixed_StackZeroFirst_machineSSA(), 0, 2, func(s fixed_StackZeroFirst_worldSSA) callSite {
+	checkCallers(t, snapshot_StackZeroFirst_machineSSA(), 0, 2, func(s snapshot_StackZeroFirst_worldSSA) callSite {
 		f := s.Actors[0]
 		return callSite{int(f.pc), int(f.callers[0]), max(0, int(f.depth)-1), s.Shared.X0, s.Shared.X1, f.depth == 0 && f.callers == ([len(f.callers)]uint8{})}
 	})
 }
 
 func TestStackZeroSecondLayout(t *testing.T) {
-	checkCallers(t, fixed_StackZeroSecond_machineSSA(), 2, 0, func(s fixed_StackZeroSecond_worldSSA) callSite {
+	checkCallers(t, snapshot_StackZeroSecond_machineSSA(), 2, 0, func(s snapshot_StackZeroSecond_worldSSA) callSite {
 		f := s.Actors[0]
 		return callSite{int(f.pc), int(f.callers[0]), max(0, int(f.depth)-1), s.Shared.X0, s.Shared.X1, f.depth == 0 && f.callers == ([len(f.callers)]uint8{})}
 	})
@@ -90,14 +90,14 @@ type tupleSite struct {
 }
 
 func TestStackTupleCallersLayout(t *testing.T) {
-	checkTuple(t, fixed_StackTupleCallers_machineSSA(), func(s fixed_StackTupleCallers_worldSSA, id int) tupleSite {
+	checkTuple(t, snapshot_StackTupleCallers_machineSSA(), func(s snapshot_StackTupleCallers_worldSSA, id int) tupleSite {
 		f := s.Actors[id]
 		return tupleSite{int(f.pc), int(f.callers[0]), max(0, int(f.depth)-1), f.Done() && f.depth == 0}
 	})
 }
 
 func TestStackDiscardTupleLayout(t *testing.T) {
-	checkTuple(t, fixed_StackDiscardTuple_machineSSA(), func(s fixed_StackDiscardTuple_worldSSA, id int) tupleSite {
+	checkTuple(t, snapshot_StackDiscardTuple_machineSSA(), func(s snapshot_StackDiscardTuple_worldSSA, id int) tupleSite {
 		f := s.Actors[id]
 		return tupleSite{int(f.pc), int(f.callers[0]), max(0, int(f.depth)-1), f.Done() && f.depth == 0}
 	})

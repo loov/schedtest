@@ -9,7 +9,7 @@ import (
 
 func TestQueueHistory(t *testing.T) {
 	for capacity := range 3 {
-		m, err := fixed_QueueHistory_machineSSA(capacity)
+		m, err := snapshot_QueueHistory_machineSSA(capacity)
 		if err != nil || m.History == nil {
 			t.Fatal(capacity, err)
 		}
@@ -25,7 +25,7 @@ func TestQueueHistory(t *testing.T) {
 // handoffs that the other actor has not consumed yet.
 func TestQueueHistoryPrefixes(t *testing.T) {
 	for capacity := range 3 {
-		f, err := fixed_QueueHistory_machineSSA(capacity)
+		f, err := snapshot_QueueHistory_machineSSA(capacity)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -33,8 +33,8 @@ func TestQueueHistoryPrefixes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var walk func(fixed_QueueHistory_worldSSA, []st.Event)
-		walk = func(s fixed_QueueHistory_worldSSA, path []st.Event) {
+		var walk func(snapshot_QueueHistory_worldSSA, []st.Event)
+		walk = func(s snapshot_QueueHistory_worldSSA, path []st.Event) {
 			a, b := slices.Clone(path), slices.Clone(path)
 			got, want := f.History(a), m.History(b)
 			compare := func() {

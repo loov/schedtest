@@ -373,16 +373,16 @@ func TestNilFuncStarts(t *testing.T) {
 }
 
 // TestGoBehavior runs small programs on the native runner and in the
-// interpreter and requires the same outcome from both. A program checks
+// model and requires the same outcome from both. A program checks
 // Go's behavior itself and calls Fatal when it sees anything else, so
 // the native run also shows that the check describes Go. A program with
-// want must fail with that text on both runners. The interpreter may
-// refuse a program it would get wrong, which limited records.
+// want must fail with that text on both runners. The limited field
+// marks programs the model may reject.
 func TestGoBehavior(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		want    string
-		limited bool // the interpreter rejects the program
+		limited bool // the model rejects the program
 		setup   func(*schedtest.Scenario)
 	}{
 		{name: "defer close of closed channel", setup: func(s *schedtest.Scenario) {
@@ -1282,7 +1282,7 @@ func TestGoBehavior(t *testing.T) {
 				}
 				check("interpreted", err)
 			case <-time.After(time.Minute):
-				t.Fatal("the interpreter hangs")
+				t.Fatal("the modeled program hangs")
 			}
 		})
 	}

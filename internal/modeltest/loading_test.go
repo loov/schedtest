@@ -13,7 +13,7 @@ import (
 )
 
 // TestLoading runs the packages in testdata/loading as their own module.
-// Each checks that the interpreter loads the same program the Go tool
+// Each checks that the compiler loads the same program the Go tool
 // compiled: build tags, external tests, file language versions and
 // package names that collide with the standard library.
 func TestLoading(t *testing.T) {

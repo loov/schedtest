@@ -6,13 +6,13 @@ import (
 	"github.com/loov/schedtest"
 )
 
-// TestTags compares the interpreter's file selection with the test
+// TestTags compares the compiler's file selection with the test
 // binary's, including when go test overrides a flag in GOFLAGS.
 func TestTags(t *testing.T) {
 	m, err := schedtest.CompileCase(value(), func(s *schedtest.Scenario, want int) {
 		s.Go("read", func(*schedtest.Actor) {
 			if value() != want {
-				panic("interpreter loaded a different file")
+				panic("compiler loaded a different file")
 			}
 		})
 	})

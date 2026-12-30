@@ -111,7 +111,7 @@ func runTestCommand(t *testing.T, dir, bin string, args ...string) string {
 	return string(out)
 }
 
-func fixedWithModel(t *testing.T, fn *ssa.Function) []byte {
+func snapshotWithReference(t *testing.T, fn *ssa.Function) []byte {
 	t.Helper()
 	code, err := compileSnapshot(fn)
 	if err != nil {
@@ -147,9 +147,9 @@ func modelFactory(fn *ssa.Function, shared bool, checks machineChecks) compiler.
 	return src
 }
 
-func checkFixedGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all int) {
+func checkSnapshotGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all int) {
 	t.Helper()
-	checkCompiledGraph(t, dir, fn, fixedWithModel(t, fn), states, steps, runs, all, 0)
+	checkCompiledGraph(t, dir, fn, snapshotWithReference(t, fn), states, steps, runs, all, 0)
 }
 
 func checkCompiledGraph(t *testing.T, dir string, fn *ssa.Function, code []byte, states, steps, runs, all, extra int) {
@@ -157,21 +157,21 @@ func checkCompiledGraph(t *testing.T, dir string, fn *ssa.Function, code []byte,
 	runMachineChecks(t, dir, fn, code, machineChecks{graph: graphCheck(states, steps, runs, all, extra)})
 }
 
-func compareFixedFixture(t *testing.T, dir string, fixture, code []byte, fn *ssa.Function) {
+func compareSnapshotFixture(t *testing.T, dir string, fixture, code []byte, fn *ssa.Function) {
 	t.Helper()
 	if fn == nil {
 		t.Fatalf("%s: missing managed setup", dir)
 	}
-	runFixedFixture(t, dir, fixture, code, fn)
+	runSnapshotFixture(t, dir, fixture, code, fn)
 }
 
-func checkFixedFixture(t *testing.T, dir string, fixture, code []byte) {
+func checkSnapshotFixture(t *testing.T, dir string, fixture, code []byte) {
 	t.Helper()
-	runFixedFixture(t, dir, fixture, code, nil)
+	runSnapshotFixture(t, dir, fixture, code, nil)
 }
 
-// Compare fixed searches against independently stored managed frames.
-func runFixedFixture(t *testing.T, dir string, probe, code []byte, ref *ssa.Function) {
+// Compare snapshot searches against independently stored managed frames.
+func runSnapshotFixture(t *testing.T, dir string, probe, code []byte, ref *ssa.Function) {
 	t.Helper()
 	over := map[string]string{}
 	addFixtureSource(t, dir, over, "check", probe)
@@ -188,7 +188,7 @@ func addManagedReference(t *testing.T, dir string, files map[string]string, root
 	addFixtureSource(t, dir, files, "reference", managedReference(t, roots...))
 }
 
-// Emit only managed code so a fixed machine cannot end up comparing
+// Emit only managed code so a typed machine cannot end up comparing
 // its own state graph with another instance of itself.
 func managedReference(t *testing.T, roots ...*ssa.Function) []byte {
 	t.Helper()
@@ -217,7 +217,7 @@ func typedSettings(fn *ssa.Function) (compiler.Config, error) {
 }
 
 func snapshotSource(fn *ssa.Function, shared bool) (src compiler.Source, err error) {
-	defer recoverFixed(fn, &err)
+	defer recoverCompilation(fn, &err)
 	a, err := analyze(fn, ModelConfig{SharedMemory: shared})
 	if err != nil {
 		return nil, err

@@ -14,5 +14,5 @@ func TestCompiledGraphs(t *testing.T) {
 
 func TestNamedIntegerDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, NonScalar, CompareRows, Moving)
-	fixturetest.RequireFixed(t, Aborted)
+	fixturetest.RequireSnapshot(t, Aborted)
 }

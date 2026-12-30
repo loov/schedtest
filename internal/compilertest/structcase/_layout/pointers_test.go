@@ -7,7 +7,7 @@ import (
 )
 
 func TestPointerDepthLayout(t *testing.T) {
-	checkPointerDepth(t, fixed_PointerDepth_machineSSA(), func(s fixed_PointerDepth_worldSSA) [3][3]int {
+	checkPointerDepth(t, snapshot_PointerDepth_machineSSA(), func(s snapshot_PointerDepth_worldSSA) [3][3]int {
 		return [3][3]int{s.Shared.X0, s.Shared.X1, s.Shared.X2}
 	})
 }
@@ -56,7 +56,7 @@ func checkPointerDepth[S comparable](t *testing.T, m st.Machine[S], arrays func(
 }
 
 func TestPointerResultsLayout(t *testing.T) {
-	m := fixed_PointerResults_machineSSA()
+	m := snapshot_PointerResults_machineSSA()
 	s := m.Initial
 	writer := m.Access(s, 1)
 	for _, label := range []string{"caller", "leaf", "back", "back", "back", "back", "back"} {

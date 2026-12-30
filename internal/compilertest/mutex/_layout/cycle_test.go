@@ -19,7 +19,7 @@ func blocked[S comparable](t *testing.T, m st.Machine[S], opts st.Options) []st.
 }
 
 func TestCycleDeadlock(t *testing.T) {
-	m := fixed_Cycle_machineSSA()
+	m := snapshot_Cycle_machineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		path := blocked(t, m, opts)
 		s := m.Initial
@@ -41,7 +41,7 @@ func TestCycleDeadlock(t *testing.T) {
 }
 
 func TestCycleReplay(t *testing.T) {
-	f := fixed_Cycle_machineSSA()
+	f := snapshot_Cycle_machineSSA()
 	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
 		m, err := st.ManagedFixture(cfg, Cycle)
 		if err != nil {

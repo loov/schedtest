@@ -789,7 +789,7 @@ func intrinsicGaps(t *testing.T, cfg ModelConfig) {
 }
 
 // TestHashPanic checks that hash rewords only the panic of an uncomparable
-// key and passes on a failure of the interpreter.
+// key and passes on a failure of the model runtime.
 func TestHashPanic(t *testing.T) {
 	defer func() {
 		if _, ok := recover().(runtime.Error); !ok {

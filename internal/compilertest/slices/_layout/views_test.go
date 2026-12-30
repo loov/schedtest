@@ -8,7 +8,7 @@ import (
 )
 
 func TestLayoutGrow(t *testing.T) {
-	m := fixed_Grow_machineSSA()
+	m := snapshot_Grow_machineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
 		got, err := m.Explore(opts)
 		if err != nil || !got.Complete || got.States != 75 || got.Steps != 120 || got.Runs != 53 {
@@ -30,9 +30,9 @@ func TestLayoutGrow(t *testing.T) {
 		cells  [3]int
 		actors [2]actor
 	}
-	var walk func(fixed_Grow_worldSSA, state)
+	var walk func(snapshot_Grow_worldSSA, state)
 	paths := 0
-	walk = func(s fixed_Grow_worldSSA, want state) {
+	walk = func(s snapshot_Grow_worldSSA, want state) {
 		if s.Shared.X0 != want.cells {
 			t.Fatal(s.Shared.X0, want)
 		}
@@ -96,7 +96,7 @@ func TestLayoutGrow(t *testing.T) {
 }
 
 func TestLayoutOverlap(t *testing.T) {
-	m := fixed_Overlap_machineSSA()
+	m := snapshot_Overlap_machineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
 		if got, err := m.Explore(opts); err != nil || !got.Complete || got.Runs != 2 {
 			t.Fatal(got, err)
@@ -123,7 +123,7 @@ func TestLayoutOverlap(t *testing.T) {
 }
 
 func TestLayoutDirect(t *testing.T) {
-	m := fixed_Direct_machineSSA()
+	m := snapshot_Direct_machineSSA()
 	if got, err := m.Explore(st.Options{Compact: true, Audit: true}); err != nil || !got.Complete || got.Runs != 2 {
 		t.Fatal(got, err)
 	}
@@ -140,7 +140,7 @@ func TestLayoutDirect(t *testing.T) {
 }
 
 func TestLayoutOffset(t *testing.T) {
-	m := fixed_Offset_machineSSA()
+	m := snapshot_Offset_machineSSA()
 	s := m.Initial
 	for _, label := range []string{"user", "extend", "write"} {
 		s = m.Resume(s, st.Choice{Label: label})
@@ -154,7 +154,7 @@ func TestLayoutOffset(t *testing.T) {
 }
 
 func TestLayoutCapture(t *testing.T) {
-	m := fixed_Capture_machineSSA()
+	m := snapshot_Capture_machineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
 		got, err := m.Explore(opts)
 		if err != nil || !got.Complete || got.States != 74 || got.Steps != 120 || got.Runs != 53 {
@@ -189,7 +189,7 @@ func TestLayoutCapture(t *testing.T) {
 }
 
 func TestLayoutObserve(t *testing.T) {
-	m := fixed_Observe_machineSSA()
+	m := snapshot_Observe_machineSSA()
 	if got, err := m.Explore(st.Options{Verify: true}); err != nil || !got.Complete {
 		t.Fatal(got, err)
 	}
@@ -208,7 +208,7 @@ func TestLayoutObserve(t *testing.T) {
 }
 
 func TestLayoutIdentity(t *testing.T) {
-	m := fixed_Identity_machineSSA()
+	m := snapshot_Identity_machineSSA()
 	for _, opts := range []st.Options{{Verify: true}, {Compact: true, Audit: true}} {
 		got, err := m.Explore(opts)
 		if err != nil || !got.Complete || got.States != 5 || got.Steps != 5 || got.Runs != 2 {
@@ -216,7 +216,7 @@ func TestLayoutIdentity(t *testing.T) {
 		}
 	}
 	start := m.Resume(m.Initial, st.Choice{Label: "owner"})
-	var saved [2]fixed_Identity_worldSSA
+	var saved [2]snapshot_Identity_worldSSA
 	for n := range saved {
 		saved[n] = m.Resume(start, st.Choice{Label: "capacity", Variant: n})
 	}

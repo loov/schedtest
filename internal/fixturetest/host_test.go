@@ -12,11 +12,11 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func TestRequireAllFixed(t *testing.T) {
+func TestRequireAllSnapshots(t *testing.T) {
 	prog := ssa.NewProgram(token.NewFileSet(), 0)
 	setup := prog.NewFunction("setup", new(types.Signature), "test")
 	reason := errors.New("unsupported operation")
-	fixed := compiler.TestLayout{Fixed: true}
+	snapshot := compiler.TestLayout{Snapshot: true}
 	shared := compiler.TestLayout{Shared: true, Rejected: reason}
 	for _, tc := range []struct {
 		name    string
@@ -25,13 +25,13 @@ func TestRequireAllFixed(t *testing.T) {
 	}{
 		{"empty", nil, false},
 		{"shared only", []compiler.TestLayout{shared}, false},
-		{"fixed", []compiler.TestLayout{fixed, shared}, true},
-		{"skipped", []compiler.TestLayout{fixed, {}}, false},
-		{"rejected", []compiler.TestLayout{{Rejected: reason}, fixed}, false},
+		{"snapshot", []compiler.TestLayout{snapshot, shared}, true},
+		{"skipped", []compiler.TestLayout{snapshot, {}}, false},
+		{"rejected", []compiler.TestLayout{{Rejected: reason}, snapshot}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := new(host)
-			RequireAllFixed()(h)
+			RequireAllSnapshots()(h)
 			for _, layout := range tc.layouts {
 				h.Bind(setup, layout)
 			}

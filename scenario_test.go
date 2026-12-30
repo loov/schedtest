@@ -103,7 +103,7 @@ func TestScenarioRejectsNilCallbacks(t *testing.T) {
 	}
 }
 
-// TestCompiledNilInvariant checks that the interpreter rejects a nil
+// TestCompiledNilInvariant checks that the model rejects a nil
 // invariant during setup like the native runner.
 func TestCompiledNilInvariant(t *testing.T) {
 	_, err := Compile(func(s *Scenario) {

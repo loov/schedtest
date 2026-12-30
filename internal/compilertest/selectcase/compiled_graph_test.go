@@ -57,15 +57,15 @@ func TestSharedChannels(t *testing.T) {
 
 func TestChannelDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, Records, Rebind, Pointers)
-	fixturetest.RequireFixed(t, MixedClose, LoopClose, Both, CloseFirst, Twice, Later, ReboundAlias, AliasClose, Missing)
+	fixturetest.RequireSnapshot(t, MixedClose, LoopClose, Both, CloseFirst, Twice, Later, ReboundAlias, AliasClose, Missing)
 	fixturetest.RejectAtSource(t, FullSetup, BlockedSetup, ClosedSetup, ClosedTwiceSetup, DisabledPointer)
-	fixturetest.RequireFixed(t, SendAfterSetup, CloseAfterSetup)
+	fixturetest.RequireSnapshot(t, SendAfterSetup, CloseAfterSetup)
 	fixturetest.RejectAtSource(t, DeferredLoop, DeferredRebind, DeferredPointer, DeferredClosure)
-	fixturetest.RequireFixed(t, DeferredEarly, DeferredOther, DeferredLater, DeferredTwice, DeferredMix, DeferredNil, OptionalStore)
+	fixturetest.RequireSnapshot(t, DeferredEarly, DeferredOther, DeferredLater, DeferredTwice, DeferredMix, DeferredNil, OptionalStore)
 }
 
 func TestPanicDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, PointerPanic, BoxedPanic, RecoverBuiltin, helperPointerPanic, MethodPanic)
 	fixturetest.RejectAtSource(t, LateEffect, LateCall, RepeatedPanic, LatePointer)
-	fixturetest.RequireFixed(t, HelperReplacement, ConditionalReplacement)
+	fixturetest.RequireSnapshot(t, HelperReplacement, ConditionalReplacement)
 }

@@ -111,19 +111,19 @@ func run(t *testing.T, setup Setup, shared bool, check func(*testing.T, fixture)
 	})
 }
 
-// RequireFixed checks that each setup has a specialized layout without
+// RequireSnapshot checks that each setup has a specialized layout without
 // running it. Some fixtures intentionally contain unbounded loops.
-func RequireFixed(t *testing.T, setups ...Setup) {
+func RequireSnapshot(t *testing.T, setups ...Setup) {
 	t.Helper()
-	requireFixed(t, false, setups)
+	requireSnapshot(t, false, setups)
 }
 
 func RequireShared(t *testing.T, setups ...Setup) {
 	t.Helper()
-	requireFixed(t, true, setups)
+	requireSnapshot(t, true, setups)
 }
 
-func requireFixed(t *testing.T, shared bool, setups []Setup) {
+func requireSnapshot(t *testing.T, shared bool, setups []Setup) {
 	t.Helper()
 	for _, setup := range setups {
 		k := identify(setup, shared)
@@ -143,7 +143,7 @@ func reject(t *testing.T, k key) fixture {
 	t.Helper()
 	f := lookup(t, k)
 	if f.rejection == "" {
-		t.Fatalf("unexpected fixed layout for %s (shared=%t)", runtime.FuncForPC(k.pc).Name(), k.shared)
+		t.Fatalf("unexpected typed layout for %s (shared=%t)", runtime.FuncForPC(k.pc).Name(), k.shared)
 	}
 	return f
 }

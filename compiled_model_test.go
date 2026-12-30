@@ -8,7 +8,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func TestFixedInline(t *testing.T) {
+func TestSnapshotInline(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		modelGraph("TestNarrowIntegers", 1, 1, 1, 1),
 		modelGraph("TestLiveRegisters", 7, 8, 2, 2),
@@ -28,7 +28,7 @@ func TestFixedInline(t *testing.T) {
 	})
 }
 
-func TestFixedFormat(t *testing.T) {
+func TestSnapshotFormat(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		{"Errno", "TestGoBehavior", "fmt formats an errno with its verb", graph(1, 1, 1, 1)},
 		{"WrongVerb", "TestGoBehavior", "fmt names a named type in a verb error", graph(1, 1, 1, 1)},
@@ -36,7 +36,7 @@ func TestFixedFormat(t *testing.T) {
 	})
 }
 
-func TestFixedScript(t *testing.T) {
+func TestSnapshotScript(t *testing.T) {
 	tests := fixturePackage(modelDir)
 	for _, name := range []string{"TestScriptPredicates", "TestScriptInitialPredicate", "TestScriptGeneratedPredicate", "TestScriptEntryLabel", "TestAmbiguousNames"} {
 		t.Run(name, func(t *testing.T) {
@@ -47,21 +47,21 @@ func TestFixedScript(t *testing.T) {
 	}
 }
 
-func TestFixedProgress(t *testing.T) {
+func TestSnapshotProgress(t *testing.T) {
 	runModelProbes(t, []modelProbe{
-		{"TestEventuallyReadOnly", "TestEventuallyReadOnly", "", fixedProbe("ReadOnly", "changed shared state")},
-		{"TestEventuallyRejectsNotification", "TestEventuallyRejectsNotification", "", fixedProbe("ReadOnly", "condition operation in read-only check")},
+		{"TestEventuallyReadOnly", "TestEventuallyReadOnly", "", snapshotProbe("ReadOnly", "changed shared state")},
+		{"TestEventuallyRejectsNotification", "TestEventuallyRejectsNotification", "", snapshotProbe("ReadOnly", "condition operation in read-only check")},
 		{"TestReplayNativeChecks", "TestReplayNativeChecks", "", pairedProbe("Progress", false)},
 		{"TestMutableGlobalRace", "TestMutableGlobalRace", "", pairedProbe("Progress", false)},
 		{"TestReplayNativeStutter", "TestReplayNativeStutter", "", pairedProbe("Progress", true)},
-		{"Case", "TestEventually", "", fixedProbe("Eventually")},
+		{"Case", "TestEventually", "", snapshotProbe("Eventually")},
 	})
 }
 
 //go:embed internal/modeltest/_checks/receiver_push.go
 var probeReceiverPush []byte
 
-func TestFixedModelCalls(t *testing.T) {
+func TestSnapshotModelCalls(t *testing.T) {
 	pkg := fixturePackage(modelDir)
 	for _, tc := range []struct {
 		name string
@@ -80,18 +80,18 @@ func TestFixedModelCalls(t *testing.T) {
 	}
 }
 
-func TestFixedUnusedReceiver(t *testing.T) {
+func TestSnapshotUnusedReceiver(t *testing.T) {
 	modelPkg := fixturePackage(modelDir)
 	for _, row := range []string{"printedCount", "loggedCount", "helpedCount", "readCount", "comparedCount", "assertedCount"} {
 		t.Run("TestGlobalPrinted/"+row, func(t *testing.T) {
 			fn := fixtureSetup(t, modelPkg(t).Func("TestGlobalPrinted"), row)
-			compareFixedFixture(t, modelDir, probeReceiverPush, fixedWithModel(t, fn), fn)
+			compareSnapshotFixture(t, modelDir, probeReceiverPush, snapshotWithReference(t, fn), fn)
 		})
 	}
 }
 
 func TestCompiledLocalCase(t *testing.T) {
-	// Require the source diagnostics from fixed generation separately.
+	// Require the source diagnostics from snapshot generation separately.
 	// Run can use managed frames for both of these cases.
 	setups := loadTestPackage(t, caseDir).Func("frameCases").AnonFuncs
 	if len(setups) != 2 {
@@ -99,7 +99,7 @@ func TestCompiledLocalCase(t *testing.T) {
 	}
 	for _, setup := range setups {
 		if _, err := compileSnapshot(setup); !diagnosticAt(err, "local_test.go", 0) {
-			t.Errorf("%s: missing fixed layout diagnostic: %v", setup, err)
+			t.Errorf("%s: missing typed layout diagnostic: %v", setup, err)
 		}
 	}
 }
@@ -110,7 +110,7 @@ var probeGlobalReplay []byte
 //go:embed internal/modeltest/_checks/setup_replay.go
 var probeSetupReplay []byte
 
-// Managed and fixed emission share the same SSA. Repeated closure
+// Managed frames and typed snapshots share the same SSA. Repeated closure
 // creation and calls to setup helpers must leave that program intact.
 func TestStableSetupEmission(t *testing.T) {
 	for _, name := range []string{"setupcase", "setuphelper"} {
@@ -133,16 +133,16 @@ func TestStableSetupEmission(t *testing.T) {
 	}
 }
 
-func TestFixedConcurrentExplore(t *testing.T) {
-	checkFixedGraph(t, modelDir, fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestConcurrentExplore"), ""), 255, 486, 237, 34650)
+func TestSnapshotConcurrentExplore(t *testing.T) {
+	checkSnapshotGraph(t, modelDir, fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestConcurrentExplore"), ""), 255, 486, 237, 34650)
 }
 
-func TestFixedSetupReplay(t *testing.T) {
+func TestSnapshotSetupReplay(t *testing.T) {
 	fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestLoopFieldChanges"), "")
-	compareFixedFixture(t, modelDir, probeSetupReplay, fixedWithModel(t, fn), fn)
+	compareSnapshotFixture(t, modelDir, probeSetupReplay, snapshotWithReference(t, fn), fn)
 }
 
-func TestFixedSetupCaptureModel(t *testing.T) {
+func TestSnapshotSetupCaptureModel(t *testing.T) {
 	// Closing before stop checks the channel keeps quiet false.
 	closeFirst := pairedProbe("Litmus", "0,0,1,1,1,1,0,0", "0,0,0,0,1,1,1")
 	runModelProbes(t, []modelProbe{
@@ -152,11 +152,11 @@ func TestFixedSetupCaptureModel(t *testing.T) {
 	})
 }
 
-func TestFixedSetupGlobal(t *testing.T) {
+func TestSnapshotSetupGlobal(t *testing.T) {
 	// The receive must complete before reading the other operand.
 	t.Run("OperandOrder", func(t *testing.T) {
 		pkg := loadTestPackage(t, modelDir)
-		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg.Func("TestOperandOrderActors"), "global"), 7, 10, 4, 5)
+		checkSnapshotGraph(t, modelDir, fixtureSetup(t, pkg.Func("TestOperandOrderActors"), "global"), 7, 10, 4, 5)
 		fn := fixtureSetup(t, pkg.Func("TestOperandOrderCondition"), "")
 		a, err := analyzeFixture(fn)
 		if err != nil {
@@ -180,7 +180,7 @@ func TestFixedSetupGlobal(t *testing.T) {
 	})
 }
 
-func TestFixedGlobal(t *testing.T) {
+func TestSnapshotGlobal(t *testing.T) {
 	one := graph(1, 1, 1, 1)
 	runModelProbes(t, []modelProbe{
 		{"TestZeroGlobal", "TestZeroGlobal", "", one},
@@ -195,11 +195,11 @@ func TestFixedGlobal(t *testing.T) {
 	})
 }
 
-func TestFixedGlobalWrites(t *testing.T) {
+func TestSnapshotGlobalWrites(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
 	t.Run("TestNativeGlobal", func(t *testing.T) {
 		fn := pkg.Func("countNativeAttempts")
-		compareFixedFixture(t, modelDir, probeGlobalReplay, fixedWithModel(t, fn), fn)
+		compareSnapshotFixture(t, modelDir, probeGlobalReplay, snapshotWithReference(t, fn), fn)
 	})
 	// A test can change the initial value through a helper or an
 	// importing package's initializer. Neither is reproducible.
@@ -212,7 +212,7 @@ func TestFixedGlobalWrites(t *testing.T) {
 	}
 }
 
-func TestFixedSetupHelperModel(t *testing.T) {
+func TestSnapshotSetupHelperModel(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		{"Lock", "TestWriterMutexWindows", "Lock", graph(49, 77, 29, 149)},
 		{"TryLock", "TestWriterMutexWindows", "TryLock", graph(56, 88, 34, 152)},
@@ -223,7 +223,7 @@ func TestFixedSetupHelperModel(t *testing.T) {
 	})
 }
 
-func TestFixedStoreWithLockOrder(t *testing.T) {
+func TestSnapshotStoreWithLockOrder(t *testing.T) {
 	fn := loadTestPackage(t, "internal/compilertest/setuplock").Func("Store")
 	a, err := analyze(fn, ModelConfig{})
 	if err != nil {
@@ -237,7 +237,7 @@ func TestFixedStoreWithLockOrder(t *testing.T) {
 	}
 }
 
-func TestFixedSetupLockModel(t *testing.T) {
+func TestSnapshotSetupLockModel(t *testing.T) {
 	pkg := fixturePackage(modelDir)
 	t.Run("tryBehindWriter", func(t *testing.T) {
 		// This package declares a lock order, so the model tracks
@@ -251,15 +251,15 @@ func TestFixedSetupLockModel(t *testing.T) {
 		if !a.holders {
 			t.Fatal("expected holder tracking")
 		}
-		checkFixedGraph(t, modelDir, fn, 143, 310, 168, 17945)
+		checkSnapshotGraph(t, modelDir, fn, 143, 310, 168, 17945)
 	})
 	t.Run("TestWriterMutexWindows", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func("TestWriterMutexWindows"), "Unlock"), 17, 24, 8, 12)
+		checkSnapshotGraph(t, modelDir, fixtureSetup(t, pkg(t).Func("TestWriterMutexWindows"), "Unlock"), 17, 24, 8, 12)
 	})
 	t.Run("TestAnnouncedWriter", func(t *testing.T) {
 		// The setup reader and the extra TryRLock are released by
 		// the same actor, so there is no choice of another holder.
-		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func("TestAnnouncedWriter"), ""), 21, 29, 9, 15)
+		checkSnapshotGraph(t, modelDir, fixtureSetup(t, pkg(t).Func("TestAnnouncedWriter"), ""), 21, 29, 9, 15)
 	})
 }
 
@@ -298,7 +298,7 @@ func TestTypedLocalCaptures(t *testing.T) {
 
 func TestTypedSelectedCallbacks(t *testing.T) {
 	for _, shared := range []bool{false, true} {
-		checkTyped(t, "internal/compilertest/fixed", shared, []typedFixture{{"SelectCall", graph(5, 7, 3, 3)}})
+		checkTyped(t, "internal/compilertest/scalars", shared, []typedFixture{{"SelectCall", graph(5, 7, 3, 3)}})
 	}
 	checkTyped(t, structDir, false, []typedFixture{
 		{"SelectedCallback", graph(4, 5, 2, 2)},
@@ -351,7 +351,7 @@ func TestTypedSetupHelpers(t *testing.T) {
 }
 
 func TestTypedChoices(t *testing.T) {
-	checkTyped(t, "internal/compilertest/fixed", false, []typedFixture{{"Extrema", graph(5, 6, 3, 3)}})
+	checkTyped(t, "internal/compilertest/scalars", false, []typedFixture{{"Extrema", graph(5, 6, 3, 3)}})
 	checkTyped(t, choicesDir, false, []typedFixture{
 		{"computed", graph(4, 6, 3, 3)},
 		{"mutableNames", graph(2, 2, 1, 1)},
@@ -392,8 +392,8 @@ func TestTypedContractStub(t *testing.T) {
 	for _, shared := range []bool{false, true} {
 		r := setupRequest{host: fn, shared: shared, specialize: true}
 		got, err := r.layout(frameShapes{})
-		if err != nil || got.fixed != nil || got.rejection == nil {
-			t.Errorf("shared=%t: want managed contract, got fixed=%t, rejection %v, error %v", shared, got.fixed != nil, got.rejection, err)
+		if err != nil || got.snapshot != nil || got.rejection == nil {
+			t.Errorf("shared=%t: want managed contract, got snapshot=%t, rejection %v, error %v", shared, got.snapshot != nil, got.rejection, err)
 		}
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"github.com/loov/schedtest/internal/fixturetest"
 )
 
-func TestFixedGraphs(t *testing.T) {
+func TestSnapshotGraphs(t *testing.T) {
 	fixturetest.Graph(t, ConditionalDefer, fixturetest.Expected{States: 6, Steps: 6, Runs: 2, Paths: 2})
 	fixturetest.Graph(t, ConditionalStores, fixturetest.Expected{States: 71, Steps: 132, Runs: 62, Paths: 344})
 	fixturetest.Graph(t, Deferred, fixturetest.Expected{States: 28, Steps: 42, Runs: 15, Paths: 44})
@@ -16,7 +16,7 @@ func TestFixedGraphs(t *testing.T) {
 	fixturetest.Graph(t, Repeated, fixturetest.Expected{States: 7, Steps: 7, Runs: 1, Paths: 1})
 }
 
-func TestFixedDiagnostics(t *testing.T) {
+func TestSnapshotDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, LoopDefer, Pointer, Box, Address, WriteCheck, Unknown)
-	fixturetest.RequireFixed(t, ConditionalPhi)
+	fixturetest.RequireSnapshot(t, ConditionalPhi)
 }

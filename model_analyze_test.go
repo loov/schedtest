@@ -60,7 +60,7 @@ func TestAnalyzeBuildsPackages(t *testing.T) {
 }
 
 // TestLibraryVersions loads packages from two modules that use different
-// versions of a library the interpreter runs from source.
+// versions of a library the compiler loads from source.
 func TestLibraryVersions(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "-mod=mod")
@@ -114,7 +114,7 @@ func wrapsAround[T octetParam](s *Scenario) {
 
 func keepValue(any) {}
 
-var _ = wrapsAround[uint8] // only the interpreter reads it
+var _ = wrapsAround[uint8] // keep the instantiation available to SSA
 
 // TestAnalyzeTypeParameters checks that analysis refuses instructions whose
 // types still have type parameters, even if a caller hands it the body of

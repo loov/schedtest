@@ -331,7 +331,7 @@ func (d *fixtureDriver) bind(prefix string, fn *ssa.Function, checks machineChec
 	var setup compiler.Source
 	compare := false
 	if checks.needsFactory(fn) {
-		setup.Line("@m := fixturetestSSA.Machine[@worldSSA]{Fixed:@machineSSA, Model:@modelSSA}")
+		setup.Line("@m := fixturetestSSA.Machine[@worldSSA]{Snapshot:@machineSSA, Managed:@modelSSA}")
 	}
 	if p := checks.probe; p != nil {
 		setup.Line("@probe := %s", p.call(fn))
@@ -392,8 +392,8 @@ func runMachineChecks(t *testing.T, dir string, fn *ssa.Function, code []byte, c
 }
 
 // A missing embed fails at build time. Check the reverse direction too
-// so a new standalone probe cannot be left out of the test binary.
-func TestStandaloneProbes(t *testing.T) {
+// so a new embedded probe cannot be left out of the test binary.
+func TestEmbeddedProbes(t *testing.T) {
 	pkg, err := gobuild.ImportDir(".", 0)
 	if err != nil {
 		t.Fatal(err)
@@ -428,7 +428,7 @@ func pairedProbe(name string, args ...any) machineChecks {
 	return machineChecks{probe: &probeCall{name: name, args: args, compare: true}}
 }
 
-func fixedProbe(name string, args ...any) machineChecks {
+func snapshotProbe(name string, args ...any) machineChecks {
 	return machineChecks{probe: &probeCall{name: name, args: args}}
 }
 

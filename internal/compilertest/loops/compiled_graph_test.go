@@ -23,12 +23,12 @@ func TestCompiledGraphs(t *testing.T) {
 
 }
 
-func TestFixedDiagnostics(t *testing.T) {
+func TestSnapshotDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, allocating)
-	fixturetest.RequireFixed(t, changing, growingText, helperBudget)
+	fixturetest.RequireSnapshot(t, changing, growingText, helperBudget)
 	fixturetest.RejectAtSource(t, loopDeferred)
-	fixturetest.RequireFixed(t, loopUnmatched, loopInitial, loopWrong, loopPartial, loopPartialHelper, loopRead)
-	fixturetest.RequireFixed(t, unlimited, descending, overBudget, skipIncrement, skipTest, wrapping)
+	fixturetest.RequireSnapshot(t, loopUnmatched, loopInitial, loopWrong, loopPartial, loopPartialHelper, loopRead)
+	fixturetest.RequireSnapshot(t, unlimited, descending, overBudget, skipIncrement, skipTest, wrapping)
 }
 
 func TestLongLoops(t *testing.T) {

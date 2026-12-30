@@ -7,7 +7,7 @@ import (
 )
 
 func TestSilentRootLayout(t *testing.T) {
-	m := fixed_SilentRoot_machineSSA()
+	m := snapshot_SilentRoot_machineSSA()
 	s := m.Resume(m.Initial, st.Choice{Label: "caller"})
 	if label, count := m.Offer(s, 0); label != "branch" || count != 1 {
 		t.Fatal("wrong pause", label, count)
@@ -26,7 +26,7 @@ func TestSilentRootLayout(t *testing.T) {
 }
 
 func TestSilentTreeLayout(t *testing.T) {
-	m := fixed_SilentTree_machineSSA()
+	m := snapshot_SilentTree_machineSSA()
 	s := m.Initial
 	for _, step := range []string{"caller", "branch", "branch"} {
 		if label, n := m.Offer(s, 0); label != step || n != 1 {

@@ -30,7 +30,7 @@ type compiledSite struct {
 	linear       bool
 	features     frameFeatures
 	plan         NativeProjection
-	fixed        specialization
+	snapshot     specialization
 	reason       error
 }
 
@@ -92,7 +92,7 @@ func Rejected(reason string, limited bool) Binding {
 const compiledChild = true
 
 // Resolve source identity and choose a layout once for both Compile and
-// Check. Every setup has managed frames. A fixed layout is an optional
+// Check. Every setup has managed frames. A typed layout is an optional
 // optimization that must preserve limits and all requested observations.
 func (cfg ModelConfig) bindScenario(setup any, input *compiledCase) (frameBinding, error) {
 	v, err := sourceConfig(cfg)
@@ -107,9 +107,9 @@ func (cfg ModelConfig) bindScenario(setup any, input *compiledCase) (frameBindin
 		return frameBinding{}, fmt.Errorf("schedtest: incompatible history setup")
 	}
 	if cfg.Goroutines != 0 || cfg.MaxCallDepth != 0 || cfg.MaxHeapWords != 0 || cfg.MaxInstructions != 0 || cfg.ReusePools {
-		site.fixed = nil
+		site.snapshot = nil
 	}
-	if site.fixed != nil {
+	if site.snapshot != nil {
 		// Native projection and history can bind managed frames after
 		// Compile returns. Even empty maps can change in the meantime.
 		v.freeze()
@@ -128,7 +128,7 @@ func (cfg ModelConfig) compileScenario(setup any, input *compiledCase, check mod
 }
 
 func (b frameBinding) machine(check modeCheck) (Machine[ModelState], error) {
-	if b.fixed == nil {
+	if b.snapshot == nil {
 		return b.managed(check)
 	}
 	if check != nil {
@@ -136,7 +136,7 @@ func (b frameBinding) machine(check modeCheck) (Machine[ModelState], error) {
 			return Machine[ModelState]{}, err
 		}
 	}
-	return b.fixed.machine(b)
+	return b.snapshot.machine(b)
 }
 
 func (cfg ModelConfig) checkScenario(t testing.TB, setup any, input *compiledCase, opts Options) Stats {
@@ -146,8 +146,8 @@ func (cfg ModelConfig) checkScenario(t testing.TB, setup any, input *compiledCas
 		t.Fatal(err)
 	}
 	check := crossCheck()
-	if b.fixed != nil && cfg.Mode == ModelOptimized && check == nil && !opts.needsSnapshotIDs() {
-		return b.fixed.search(t, b, opts)
+	if b.snapshot != nil && cfg.Mode == ModelOptimized && check == nil && !opts.needsSnapshotIDs() {
+		return b.snapshot.search(t, b, opts)
 	}
 	m, err := b.machine(check)
 	return checkMachine(t, m, err, opts)
@@ -216,14 +216,14 @@ func (f typedFactory[S]) search(t testing.TB, b frameBinding, opts Options) Stat
 	return checkMachine(t, src, err, opts)
 }
 
-func FixedFactory[S comparable](build func() Machine[S]) Binding {
-	return compiledSite{fixed: typedFactory[S](func(*frameBinding) (Machine[S], error) {
+func SnapshotFactory[S comparable](build func() Machine[S]) Binding {
+	return compiledSite{snapshot: typedFactory[S](func(*frameBinding) (Machine[S], error) {
 		return build(), nil
 	})}
 }
 
 func CaseFactory[C any, S comparable](build func(C) (Machine[S], error)) Binding {
-	return compiledSite{inputs: 1, fixed: typedFactory[S](func(b *frameBinding) (Machine[S], error) {
+	return compiledSite{inputs: 1, snapshot: typedFactory[S](func(b *frameBinding) (Machine[S], error) {
 		x, ok := caseArgument[C](b.input)
 		if !ok {
 			return Machine[S]{}, fmt.Errorf("schedtest: %s:%d: incompatible case input", b.file, b.line)
@@ -457,7 +457,7 @@ func (m *Machine[S]) editExecution() *executionData[S] {
 	return &next
 }
 
-// BindLabels initializes a fixed machine with the active actor names
+// BindLabels initializes a typed machine with the active actor names
 // for scripts and replay and an empty workspace for repeated searches.
 func BindLabels[S comparable](m *Machine[S], labels []string) {
 	e := m.editExecution()

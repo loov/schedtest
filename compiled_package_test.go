@@ -12,10 +12,10 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// TestCompiledFixedPackage builds every discovered setup together, then
+// TestSnapshotPackage builds every discovered setup together, then
 // runs unmodified tests against their declared configurations. A build per
 // setup cannot catch a name collision or a misdirected registration.
-func TestCompiledFixedPackage(t *testing.T) {
+func TestSnapshotPackage(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {
 		t.Skip("set SCHEDTEST_STUDY_PACKAGE to build the modeltest package overlay")
 	}

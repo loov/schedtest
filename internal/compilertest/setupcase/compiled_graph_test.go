@@ -6,7 +6,7 @@ import (
 	"github.com/loov/schedtest/internal/fixturetest"
 )
 
-func TestFixedDiagnostics(t *testing.T) {
+func TestSnapshotDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, Endless, OverBudget, Large, BadGroup, Divide, Bounds, Taken, Unknown)
 }
 

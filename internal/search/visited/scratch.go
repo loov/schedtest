@@ -6,7 +6,7 @@ import (
 	"unsafe"
 )
 
-// Scratch holds idle storage across repeated searches of a fixed machine.
+// Scratch holds idle storage across repeated searches of a typed machine.
 // Only the backing arrays travel between searches. The caller takes them
 // out under the lock and owns them until it puts them back.
 type Scratch[S comparable] struct {

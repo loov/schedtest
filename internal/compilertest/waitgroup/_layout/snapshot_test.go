@@ -8,7 +8,7 @@ import (
 )
 
 func TestLayoutBlocked(t *testing.T) {
-	checkBlocked(t, fixed_Blocked_machineSSA(), false, true)
+	checkBlocked(t, snapshot_Blocked_machineSSA(), false, true)
 }
 func TestCompareBlocked(t *testing.T) {
 	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}, {SharedMemory: true}, {Mode: st.ModelCompare}} {
@@ -37,7 +37,7 @@ func checkBlocked[S comparable](t *testing.T, m st.Machine[S], model, merges boo
 }
 
 func TestLayoutBlockedGroups(t *testing.T) {
-	checkGroups(t, fixed_BlockedGroups_machineSSA(), true)
+	checkGroups(t, snapshot_BlockedGroups_machineSSA(), true)
 }
 
 func TestCompareBlockedGroups(t *testing.T) {

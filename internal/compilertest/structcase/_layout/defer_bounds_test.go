@@ -9,7 +9,7 @@ import (
 )
 
 func TestDeferredBounds(t *testing.T) {
-	checkDeferredBounds(t, fixed_DeferredBounds_machineSSA, func(s fixed_DeferredBounds_worldSSA) int { return s.Shared.X0 })
+	checkDeferredBounds(t, snapshot_DeferredBounds_machineSSA, func(s snapshot_DeferredBounds_worldSSA) int { return s.Shared.X0 })
 }
 
 func boundsPaths(yield func([]st.Choice, int) bool) {

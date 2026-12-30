@@ -570,7 +570,7 @@ func TestVerifyKeySuccessors(t *testing.T) {
 }
 
 // A caller's key can hide a nonterminal state behind a terminal one
-// even when the machine came from the interpreter.
+// even when the machine came from the model.
 func TestVerifyCompiledKeySuccessors(t *testing.T) {
 	m, err := Compile(func(s *Scenario) {
 		s.Go("actor", func(a *Actor) {

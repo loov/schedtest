@@ -20,7 +20,7 @@ func blocked[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.F
 }
 
 func TestRecursiveReadDeadlock(t *testing.T) {
-	m := fixed_Recursive_machineSSA()
+	m := snapshot_Recursive_machineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		f := blocked(t, m, opts)
 		s := m.Initial
@@ -45,7 +45,7 @@ func TestRecursiveReadDeadlock(t *testing.T) {
 }
 
 func TestRecursiveReadReplay(t *testing.T) {
-	m := fixed_Recursive_machineSSA()
+	m := snapshot_Recursive_machineSSA()
 	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
 		ref, err := st.ManagedFixture(cfg, Recursive)
 		if err != nil {

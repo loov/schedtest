@@ -15,7 +15,7 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.Graph(t, PollTwice, fixturetest.Expected{States: 4, Steps: 7, Runs: 4, Paths: 4})
 }
 
-func TestFixedDiagnostics(t *testing.T) {
+func TestSnapshotDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, Mutable, ActorStore, Escaped, Dynamic, Nil, Foreign)
-	fixturetest.RequireFixed(t, UnknownCapture, Blocking)
+	fixturetest.RequireSnapshot(t, UnknownCapture, Blocking)
 }

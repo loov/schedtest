@@ -29,7 +29,7 @@ import (
 // code outside body run again in the child.
 //
 // Use Check, Compile, CompileLinear and their case variants on local
-// scenarios. The compiler specializes fixed layouts where possible and
+// scenarios. The compiler emits typed snapshots where possible and
 // emits resumable Go blocks for managed frames. Unsupported scenarios
 // fail at compilation. ModelReference and ModelCompare
 // check storage using the same generated actor code.

@@ -7,8 +7,8 @@ import (
 	st "github.com/loov/schedtest"
 )
 
-func TestSpinBudget(t *testing.T)      { checkBudget(t, spin, fixed_spin_machineSSA) }
-func TestLimitEdgeBudget(t *testing.T) { checkBudget(t, limitEdge, fixed_limitEdge_machineSSA) }
+func TestSpinBudget(t *testing.T)      { checkBudget(t, spin, snapshot_spin_machineSSA) }
+func TestLimitEdgeBudget(t *testing.T) { checkBudget(t, limitEdge, snapshot_limitEdge_machineSSA) }
 
 func checkBudget[S comparable](t *testing.T, setup func(*st.Scenario), fixed func() st.Machine[S]) {
 	t.Run("compiled", func(t *testing.T) {

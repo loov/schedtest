@@ -6,7 +6,7 @@ import (
 	"github.com/loov/schedtest/internal/fixturetest"
 )
 
-func TestFixedGraphs(t *testing.T) {
+func TestSnapshotGraphs(t *testing.T) {
 	fixturetest.Graph(t, Push, fixturetest.Expected{States: 151, Steps: 200, Runs: 73, Paths: 280})
 	fixturetest.Graph(t, Drop, fixturetest.Expected{States: 3, Steps: 3, Runs: 1, Paths: 1})
 	fixturetest.Graph(t, Exchange, fixturetest.Expected{States: 405, Steps: 728, Runs: 353, Paths: 2240})
@@ -40,7 +40,7 @@ func TestFixedGraphs(t *testing.T) {
 	fixturetest.Graph(t, BackEdge, fixturetest.Expected{States: 3, Steps: 3, Runs: 1, Paths: 1})
 }
 
-func TestFixedDiagnostics(t *testing.T) {
+func TestSnapshotDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, Unbounded, TooLarge, ClearView, BadSecond, MapField, EscapeField, DynamicLinks, ReassignArray)
-	fixturetest.RequireFixed(t, Reinitialize, SaveField)
+	fixturetest.RequireSnapshot(t, Reinitialize, SaveField)
 }

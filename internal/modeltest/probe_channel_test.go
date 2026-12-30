@@ -30,13 +30,13 @@ func channelFailures[S comparable](t *testing.T, firstFails bool, m st.Machine[S
 
 func probeInitialChannel[S comparable](pair fixturetest.Machine[S], firstFails bool) probeChecks {
 	check := func(t *testing.T) {
-		channelFailures(t, firstFails, pair.Fixed())
+		channelFailures(t, firstFails, pair.Snapshot())
 	}
 
 	compare := func(t *testing.T) {
-		want := channelFailures(t, firstFails, pair.Fixed())
+		want := channelFailures(t, firstFails, pair.Snapshot())
 		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-			m, err := pair.Model(cfg)
+			m, err := pair.Managed(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +98,7 @@ func condFailure[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *
 
 func probeCondition[S comparable](pair fixturetest.Machine[S], blocked string, awake []string) probeChecks {
 	check := func(t *testing.T) {
-		m := pair.Fixed()
+		m := pair.Snapshot()
 		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 			condFailure(t, m, opts)
 		}
@@ -114,9 +114,9 @@ func probeCondition[S comparable](pair fixturetest.Machine[S], blocked string, a
 	}
 
 	compare := func(t *testing.T) {
-		f := pair.Fixed()
+		f := pair.Snapshot()
 		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}, {SharedMemory: true}} {
-			m, err := pair.Model(cfg)
+			m, err := pair.Managed(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}

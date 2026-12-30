@@ -71,7 +71,7 @@ func TestUnusedSentinelVariant(t *testing.T) {
 	} {
 		r := setupRequest{host: pkg.Func(tc.name), variant: v, specialize: true}
 		layout, err := r.layout(frameShapes{})
-		src, reuse := layout.fixed, layout.unchanged
+		src, reuse := layout.snapshot, layout.unchanged
 		if err != nil || reuse != tc.reuse || (len(src) == 0) != tc.reuse {
 			t.Fatal(tc.name, len(src), reuse, err, layout.rejection)
 		}
@@ -97,8 +97,8 @@ func TestVariantPackageReuse(t *testing.T) {
 			t.Fatal("reloaded or reindexed unedited package")
 		}
 		r := setupRequest{host: fn, variant: v, specialize: true}
-		if layout, err := r.layout(frameShapes{}); err != nil || len(layout.fixed) == 0 {
-			t.Fatalf("specializing %s returned %d bytes, %v", replacement, len(layout.fixed), err)
+		if layout, err := r.layout(frameShapes{}); err != nil || len(layout.snapshot) == 0 {
+			t.Fatalf("specializing %s returned %d bytes, %v", replacement, len(layout.snapshot), err)
 		}
 		after, err := compileSnapshot(fn)
 		if err != nil {
@@ -150,7 +150,7 @@ func TestVariantConcurrentEmission(t *testing.T) {
 }
 
 // A managed fallback could hide a lost specialization in the integration test.
-func TestFixedVariantReplacements(t *testing.T) {
+func TestSnapshotVariantReplacements(t *testing.T) {
 	pkg := loadTestPackage(t, variantsDir)
 	redirect := map[string]string{"variants.bind": "register", "variants.count": "three", "variants.number.size": "actual"}
 	for _, tc := range []struct {
@@ -167,7 +167,7 @@ func TestFixedVariantReplacements(t *testing.T) {
 		v := loadVariant(pkg, gosource.Package{}, nil, sourceVariant{config: cfg}, nil)
 		fn := pkg.Func(tc.name)
 		r := setupRequest{host: fn, variant: v, specialize: true}
-		if got, err := r.layout(frameShapes{}); err != nil || got.fixed == nil {
+		if got, err := r.layout(frameShapes{}); err != nil || got.snapshot == nil {
 			t.Errorf("%s shared=%t: missing specialization: %v, %v", tc.name, tc.shared, err, got.rejection)
 		}
 	}
@@ -287,7 +287,7 @@ func runDeclaredVariants(t *testing.T, names []string) map[string]bool {
 	return passed
 }
 
-func TestFixedLeafReplacement(t *testing.T) {
+func TestSnapshotLeafReplacement(t *testing.T) {
 	const dir = "internal/compilertest/leafdepth"
 	pkg := loadTestPackage(t, dir)
 	cfg := ModelConfig{Replace: map[string]string{"leafdepth.original": "selected"}}
@@ -296,8 +296,8 @@ func TestFixedLeafReplacement(t *testing.T) {
 		for _, variant := range []*variantBuild{nil, v} {
 			r := setupRequest{host: pkg.Func(name), variant: variant, specialize: true}
 			layout, err := r.layout(frameShapes{})
-			if err != nil || len(layout.fixed) == 0 {
-				t.Errorf("%s replaced=%t: missing fixed specialization: %v", name, variant != nil, err)
+			if err != nil || len(layout.snapshot) == 0 {
+				t.Errorf("%s replaced=%t: missing typed specialization: %v", name, variant != nil, err)
 			}
 		}
 	}

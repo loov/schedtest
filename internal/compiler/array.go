@@ -42,7 +42,7 @@ func (c *compiler) recordArray(x ssa.Value, v *cell, a *types.Array, record *typ
 	}
 	if hasArrayField(record) {
 		// Static row addresses can use ordinary records. Leave the
-		// backing unset so dynamic row accesses require general frames.
+		// backing unset so dynamic row accesses require managed frames.
 		c.elements += a.Len()
 		if c.elements > 1<<20 {
 			return nil, at(x.Parent(), x.Pos(), "too many setup array elements")

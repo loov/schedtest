@@ -17,11 +17,11 @@ func TestCompiledGraphs(t *testing.T) {
 
 }
 
-func TestFixedDiagnostics(t *testing.T) {
+func TestSnapshotDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, CapturedStore, Recursive, Nil)
-	fixturetest.RequireFixed(t, Mutable)
+	fixturetest.RequireSnapshot(t, Mutable)
 	fixturetest.RejectAtSource(t, ReboundResultInActor, NilResult)
-	fixturetest.RequireFixed(t, ReboundResult)
+	fixturetest.RequireSnapshot(t, ReboundResult)
 	fixturetest.RejectAtSource(t, Lookalike, Rebound, ReboundInActor, NilReceiver)
-	fixturetest.RequireFixed(t, Closure, WrongReceiver)
+	fixturetest.RequireSnapshot(t, Closure, WrongReceiver)
 }

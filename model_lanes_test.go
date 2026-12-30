@@ -48,7 +48,7 @@ func TestLaneWaitAddress(t *testing.T) {
 }
 
 // TestLaneSuspends checks that the scan takes a modeled call for a part of a
-// step only if the interpreter runs it without a scheduling point.
+// step only if the model runs it without a scheduling point.
 func TestLaneSuspends(t *testing.T) {
 	c := &laneScan{image: &image{modelExecution: &modelExecution{compiledProgram: new(compiledProgram)}}}
 	inside := 0
@@ -62,7 +62,7 @@ func TestLaneSuspends(t *testing.T) {
 	if !c.suspends(&ssa.Go{}, nil) {
 		t.Error("the scan lets no other actor run at a go statement")
 	}
-	// With SharedMemory the interpreter stops at whatever touches the heap.
+	// SharedMemory adds scheduling points at memory accesses.
 	shared := &laneScan{image: &image{modelExecution: &modelExecution{compiledProgram: &compiledProgram{analysis: analysis{sharedMemory: true}}}}}
 	for _, ins := range []ssa.Instruction{&ssa.Store{}, &ssa.UnOp{Op: token.MUL}, &ssa.MapUpdate{}, &ssa.Next{}} {
 		if c.suspends(ins, nil) || !shared.suspends(ins, nil) {

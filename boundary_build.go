@@ -21,7 +21,7 @@ import (
 // Only nil and distinct allocations of errors.New support both equality
 // and errors.Is by identity alone. The host table also records aliases
 // such as os.ErrNotExist and fs.ErrNotExist across imported packages.
-func (a *analysis) sameFixedError(left, right *ssa.Global) (bool, bool) {
+func (a *analysis) sameGlobalError(left, right *ssa.Global) (bool, bool) {
 	identity := func(g *ssa.Global) (any, bool) {
 		if g == nil {
 			return nil, true
@@ -47,7 +47,7 @@ func (a *analysis) sameFixedError(left, right *ssa.Global) (bool, bool) {
 }
 
 func emitTypedTemplate(fn *ssa.Function, a *analysis) (src compiler.Source, err error) {
-	defer recoverFixed(fn, &err)
+	defer recoverCompilation(fn, &err)
 	cfg, err := typedConfig(fn, a)
 	if err != nil {
 		return nil, err
@@ -64,7 +64,7 @@ func typedConfig(fn *ssa.Function, a *analysis) (compiler.Config, error) {
 	// package initializer before setup. The overlay cannot omit it.
 	if a.pkgInit != nil {
 		pos := fn.Prog.Fset.Position(fn.Pos())
-		return compiler.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: cannot run package initialization in fixed setup", pos)}
+		return compiler.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: cannot run package initialization in a typed snapshot", pos)}
 	}
 	// Use only values that analysis can recreate in the model. A
 	// mutable cell without an initializer starts at its zero value.
@@ -112,7 +112,7 @@ func typedConfig(fn *ssa.Function, a *analysis) (compiler.Config, error) {
 		}
 		if target.Pkg != fn.Pkg || impl.Pkg != fn.Pkg {
 			pos := fn.Prog.Fset.Position(fn.Pos())
-			return compiler.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: replacement of %s requires general frames", pos, target)}
+			return compiler.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: replacement of %s requires managed frames", pos, target)}
 		}
 		if replacements == nil {
 			replacements = map[*ssa.Function]*ssa.Function{}
@@ -121,7 +121,7 @@ func typedConfig(fn *ssa.Function, a *analysis) (compiler.Config, error) {
 	}
 	if locks.SyncState || len(a.typeInvariants) > 0 {
 		pos := fn.Prog.Fset.Position(fn.Pos())
-		return compiler.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: setup requires general frames", pos)}
+		return compiler.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: setup requires managed frames", pos)}
 	}
 	cfg := compiler.Config{
 		Invariant:    a.invariant,
@@ -137,7 +137,7 @@ func typedConfig(fn *ssa.Function, a *analysis) (compiler.Config, error) {
 		Replacements: replacements,
 	}
 	if len(a.errorValues) != 0 {
-		cfg.SameError = a.sameFixedError
+		cfg.SameError = a.sameGlobalError
 	}
 	return cfg, nil
 }
@@ -347,7 +347,7 @@ func testingSchedtest(pkg *ssa.Package) bool {
 
 // The coverage survey calls emitTypedTemplate directly after analysis. Report
 // model limitations during either phase as source diagnostics.
-func recoverFixed(fn *ssa.Function, err *error) {
+func recoverCompilation(fn *ssa.Function, err *error) {
 	if v := recover(); v != nil {
 		switch l := v.(type) {
 		case limitation:

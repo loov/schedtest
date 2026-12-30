@@ -50,14 +50,14 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.SharedGraph(t, FieldLockerWait, fixturetest.Expected{States: 349, Steps: 770, Runs: 422, Paths: 0})
 }
 
-func TestFixedDiagnostics(t *testing.T) {
+func TestSnapshotDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, OtherDefer)
-	fixturetest.RequireFixed(t, Conditional, Foreign, Double, Lookalike, TwiceDeferred)
+	fixturetest.RequireSnapshot(t, Conditional, Foreign, Double, Lookalike, TwiceDeferred)
 }
 
 func TestConditionDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, RebindCond, ReplaceSignal, ChangeLocker, UnboundField, ReboundField, AssignFieldInActor)
-	fixturetest.RequireFixed(t, LostLock, MixedGap, LoopCondAlias, DoubleUnlock, UnlockedWait, ConditionalWait, CondAlias, DifferentLock, WaitWriterWithReadLock, WaitReaderWithWriteLock, FieldWrongMutex)
+	fixturetest.RequireSnapshot(t, LostLock, MixedGap, LoopCondAlias, DoubleUnlock, UnlockedWait, ConditionalWait, CondAlias, DifferentLock, WaitWriterWithReadLock, WaitReaderWithWriteLock, FieldWrongMutex)
 }
 
 func TestSharedConditionDiagnostics(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 )
 
 func TestDeferredReceivePanic(t *testing.T) {
-	checkDeferredReceivePanic(t, fixed_DeferredReceivePanic_machineSSA)
+	checkDeferredReceivePanic(t, snapshot_DeferredReceivePanic_machineSSA)
 }
 
 func checkDeferredReceivePanic[S comparable](t *testing.T, fixed func() st.Machine[S]) {

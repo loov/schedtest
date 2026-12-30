@@ -30,7 +30,7 @@ func TestAssertionPackages(t *testing.T) {
 	}
 }
 
-// A bug in the interpreter itself must not become a recoverable panic
+// A bug in the model runtime itself must not become a recoverable panic
 // in the scenario, even when the arithmetic error has the same text.
 func TestHostArithmeticPanic(t *testing.T) {
 	var a analysis

@@ -106,7 +106,7 @@ func genericMaker[T octet]() func(*schedtest.Scenario) {
 }
 
 // TestGenericEnclosing checks that a scenario literal is refused where the
-// interpreter cannot see the type arguments. Its body would run with the
+// compiler cannot see the type arguments. Its body would run with the
 // type parameters in place, so a uint8 would not wrap.
 func TestGenericEnclosing(t *testing.T) {
 	genericLiterals[uint8](t)

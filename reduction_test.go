@@ -61,7 +61,7 @@ func limitMachine(actors int, clock, exact bool) Machine[limitState] {
 }
 
 // recordSteps makes partial order use the accesses of the steps it runs, as
-// the interpreter does.
+// the model does.
 func recordSteps[S comparable](m *Machine[S], access func(S, Choice) Access) {
 	m.recordResume = func(m Machine[S], rec *stepRecord) func(S, Choice) S {
 		return func(s S, c Choice) S {

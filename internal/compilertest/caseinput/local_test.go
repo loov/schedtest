@@ -75,7 +75,7 @@ func testFrames(t *testing.T) {
 }
 
 // Neither the nested local name nor the large row table fits the
-// fixed layout. The managed frame must still copy the whole input.
+// typed layout. The managed frame must still copy the whole input.
 func frameCases(t *testing.T, cfg st.ModelConfig) {
 	type inputTypeSSA struct{ N int }
 	type outer struct{ Child inputTypeSSA }

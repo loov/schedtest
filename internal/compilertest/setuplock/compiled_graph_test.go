@@ -15,8 +15,8 @@ func TestCompiledGraphs(t *testing.T) {
 
 }
 
-func TestFixedDiagnostics(t *testing.T) {
-	fixturetest.RequireFixed(t, Conflict, Group, Repeated, Duplicate, Joined)
+func TestSnapshotDiagnostics(t *testing.T) {
+	fixturetest.RequireSnapshot(t, Conflict, Group, Repeated, Duplicate, Joined)
 	fixturetest.RejectAtSource(t, Blocked, SetupTry)
-	fixturetest.RequireFixed(t, WrongRead, WrongWrite, Different, TwoReaders, Loop, Lanes)
+	fixturetest.RequireSnapshot(t, WrongRead, WrongWrite, Different, TwoReaders, Loop, Lanes)
 }

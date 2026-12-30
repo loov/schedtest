@@ -311,7 +311,7 @@ func TestLaneValuesFair(t *testing.T) {
 }
 
 // TestLanePanics runs code that panics for the slot of one worker. It needs an
-// entry for every panic of the interpreter that a program can recover.
+// entry for every panic of the model that a program can recover.
 func TestLanePanics(t *testing.T) {
 	files, err := filepath.Glob("../../model*.go")
 	if err != nil {

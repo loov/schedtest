@@ -31,7 +31,7 @@ func escaped[S comparable](invariant bool, t *testing.T, m st.Machine[S], opts s
 }
 
 func (c Replay[S]) Check(t *testing.T) {
-	m := c.Fixed()
+	m := c.Snapshot()
 	options := []st.Options{{}, {Symmetry: true}, {Symmetry: true, Compact: true, Audit: true}}
 	if m.Actors <= 3 {
 		options = append(options, st.Options{Symmetry: true, Verify: true}, st.Options{Symmetry: true, Workers: 2}, st.Options{Exhaustive: true})
@@ -57,9 +57,9 @@ func (c Replay[S]) Check(t *testing.T) {
 }
 
 func (c Replay[S]) Compare(t *testing.T) {
-	f := c.Fixed()
+	f := c.Snapshot()
 	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-		m, err := c.Model(cfg)
+		m, err := c.Managed(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}

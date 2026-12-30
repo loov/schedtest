@@ -7,10 +7,10 @@ import (
 )
 
 func TestStackRootsLayout(t *testing.T) {
-	checkRootStack(t, fixed_StackRoots_machineSSA(), [3][2]int{{1, 7}, {1, 8}, {1, 10}}, func(s fixed_StackRoots_worldSSA, id int) [2]int { return s.Actors[id].local0 }, func(s fixed_StackRoots_worldSSA) [2]int { return s.Shared.X2 })
+	checkRootStack(t, snapshot_StackRoots_machineSSA(), [3][2]int{{1, 7}, {1, 8}, {1, 10}}, func(s snapshot_StackRoots_worldSSA, id int) [2]int { return s.Actors[id].local0 }, func(s snapshot_StackRoots_worldSSA) [2]int { return s.Shared.X2 })
 }
 func TestStackSwapRootsLayout(t *testing.T) {
-	checkRootStack(t, fixed_StackSwapRoots_machineSSA(), [3][2]int{{1, 7}, {2, 9}, {6, 11}}, func(s fixed_StackSwapRoots_worldSSA, id int) [2]int { return s.Actors[id].local0 }, func(s fixed_StackSwapRoots_worldSSA) [2]int { return s.Shared.X2 })
+	checkRootStack(t, snapshot_StackSwapRoots_machineSSA(), [3][2]int{{1, 7}, {2, 9}, {6, 11}}, func(s snapshot_StackSwapRoots_worldSSA, id int) [2]int { return s.Actors[id].local0 }, func(s snapshot_StackSwapRoots_worldSSA) [2]int { return s.Shared.X2 })
 }
 
 // Each active writer owns its array until it returns. Only the last

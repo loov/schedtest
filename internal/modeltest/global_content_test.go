@@ -478,7 +478,7 @@ func init() { bumpInitLimit() }
 func bumpInitLimit() { initLimit.bump() }
 
 // TestGlobalReplaced checks that a replaced method counts as a read only in
-// code the interpreter runs. A test and package initialization call the
+// code the model runs. A test and package initialization call the
 // original, which can change the variable before the scenario starts.
 func TestGlobalReplaced(t *testing.T) {
 	testLimit.bump()

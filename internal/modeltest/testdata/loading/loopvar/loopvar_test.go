@@ -26,7 +26,7 @@ func TestShared(t *testing.T) {
 		}
 		s.Go("read", func(*schedtest.Actor) {
 			if fs[0]() != 2 {
-				panic("interpreter used per-iteration loop variables")
+				panic("model used per-iteration loop variables")
 			}
 		})
 	}, schedtest.Options{})

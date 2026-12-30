@@ -1,4 +1,4 @@
-package fixed
+package scalars
 
 import (
 	"errors"
@@ -8,7 +8,7 @@ import (
 )
 
 func TestPageHits(t *testing.T) {
-	m := fixed_PageHits_machineSSA()
+	m := snapshot_PageHits_machineSSA()
 	for _, compact := range []bool{false, true} {
 		stt, err := m.Explore(st.Options{Compact: compact, Audit: compact})
 		if err != nil || !stt.Complete || stt.States != 1120 || stt.Steps != 2804 || stt.Runs != 1688 {
@@ -19,13 +19,13 @@ func TestPageHits(t *testing.T) {
 			t.Fatal(reduced, err)
 		}
 	}
-	step := func(w fixed_PageHits_worldSSA, i int, label string) fixed_PageHits_worldSSA {
+	step := func(w snapshot_PageHits_worldSSA, i int, label string) snapshot_PageHits_worldSSA {
 		if l, n := m.Offer(w, i); l != label || n != 1 {
 			t.Fatal(l, n)
 		}
 		return m.Resume(w, st.Choice{Actor: i, Label: label})
 	}
-	finish := func(w fixed_PageHits_worldSSA) fixed_PageHits_worldSSA {
+	finish := func(w snapshot_PageHits_worldSSA) snapshot_PageHits_worldSSA {
 		return step(step(w, 0, "render"), 0, "store")
 	}
 	old := step(m.Initial, 0, "handler[0]")
@@ -34,7 +34,7 @@ func TestPageHits(t *testing.T) {
 	if finish(old).Shared.X0 != 1 || finish(newer).Shared.X0 != 2 || finish(old).Shared.X0 != 1 {
 		t.Fatal("wrong continuation")
 	}
-	m.Check = func(s fixed_PageHits_worldSSA) error {
+	m.Check = func(s snapshot_PageHits_worldSSA) error {
 		if s.Shared.X0 != s.Shared.X1 {
 			return st.Violation("lost hit")
 		}
@@ -52,7 +52,7 @@ func TestPageHits(t *testing.T) {
 }
 
 func TestDistinguished(t *testing.T) {
-	m := fixed_Distinguished_machineSSA()
+	m := snapshot_Distinguished_machineSSA()
 	if m.Canonical != nil || m.Representative != nil {
 		t.Fatal("worker index distinguishes the actors")
 	}

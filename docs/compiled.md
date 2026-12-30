@@ -91,7 +91,7 @@ scenarios available.
 
 The compiler emits [resumable Go](../internal/compiler/general.go) for the
 reachable functions. It can also specialize a setup into a machine
-with a fixed layout. A normal search uses that specialization when
+with a typed layout. A normal search uses that specialization when
 available. Recursion, input-dependent setup, escaping closures and
 dynamic goroutines can use [managed frames](architecture.md#managed-state-storage).
 

@@ -61,5 +61,5 @@ func TestPayloadGraphs(t *testing.T) {
 
 func TestStructDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, Copy, ArrayCopy, WrongLock, Mutable, Contract, Ordered, Other, NilElementResult, RepeatedCell)
-	fixturetest.RequireFixed(t, Recursive, Closure, Budget)
+	fixturetest.RequireSnapshot(t, Recursive, Closure, Budget)
 }

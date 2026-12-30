@@ -12,11 +12,11 @@ import (
 
 // CheckFault follows both arms of a binary choice and replays the
 // failing schedule. If held is supplied, both exits must release the lock.
-func CheckFault[S comparable](t *testing.T, setup Setup, fixed func() st.Machine[S], bad int, held func(S) bool) {
+func CheckFault[S comparable](t *testing.T, setup Setup, snapshot func() st.Machine[S], bad int, held func(S) bool) {
 	t.Helper()
 	m := Machine[S]{
-		Fixed: fixed,
-		Model: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
+		Snapshot: snapshot,
+		Managed: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
 			return st.ManagedFixture(cfg, setup)
 		},
 	}
@@ -70,7 +70,7 @@ func faultArms[S comparable](t *testing.T, m st.Machine[S], bad int, held func(S
 }
 
 func (c Fault[S]) Check(t *testing.T) {
-	m := c.Fixed()
+	m := c.Snapshot()
 	want := faultArms(t, m, c.Bad, c.Held)
 	for _, opts := range []st.Options{{Compact: true, Audit: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		_, err := m.Explore(opts)
@@ -82,9 +82,9 @@ func (c Fault[S]) Check(t *testing.T) {
 }
 
 func (c Fault[S]) Compare(t *testing.T) {
-	want := faultArms(t, c.Fixed(), c.Bad, c.Held)
+	want := faultArms(t, c.Snapshot(), c.Bad, c.Held)
 	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
-		m, err := c.Model(cfg)
+		m, err := c.Managed(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}

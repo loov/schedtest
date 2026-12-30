@@ -14,7 +14,7 @@ import (
 // files to the same overlay. A numeric suffix of 386 must not cause
 // Go to drop whichever registration happens to get that number.
 func TestBoundaryFileSelection(t *testing.T) {
-	const dir = "internal/compilertest/fixed"
+	const dir = "internal/compilertest/scalars"
 	meta, err := gosource.List(dir)
 	if err != nil {
 		t.Fatal(err)

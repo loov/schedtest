@@ -7,12 +7,12 @@ import (
 )
 
 func TestChosenExitLayout(t *testing.T) {
-	m := fixed_ChosenExit_machineSSA()
+	m := snapshot_ChosenExit_machineSSA()
 	writer := m.Access(m.Initial, 1)
 	if writer.Unknown || writer.Write == 0 {
 		t.Fatal("missing competing writer", writer)
 	}
-	step := func(s fixed_ChosenExit_worldSSA, label string, n, k int, writes uint64) fixed_ChosenExit_worldSSA {
+	step := func(s snapshot_ChosenExit_worldSSA, label string, n, k int, writes uint64) snapshot_ChosenExit_worldSSA {
 		t.Helper()
 		if got, count := m.Offer(s, 0); got != label || count != n {
 			t.Fatal("wrong pause", label, got, count)
@@ -38,7 +38,7 @@ func TestChosenExitLayout(t *testing.T) {
 }
 
 func TestMixedExitDepthsLayout(t *testing.T) {
-	m := fixed_MixedExitDepths_machineSSA()
+	m := snapshot_MixedExitDepths_machineSSA()
 	s := m.Initial
 	left, right := m.Access(s, 1), m.Access(s, 2)
 	if left.Unknown || right.Unknown || left.Write == 0 || right.Write == 0 {
@@ -73,7 +73,7 @@ func TestMixedExitDepthsLayout(t *testing.T) {
 }
 
 func TestSharedReturnsLayout(t *testing.T) {
-	m := fixed_SharedReturns_machineSSA()
+	m := snapshot_SharedReturns_machineSSA()
 	state := m.Initial
 	step := func(label string, variant int) {
 		t.Helper()
@@ -89,7 +89,7 @@ func TestSharedReturnsLayout(t *testing.T) {
 	step("left", 1)
 	commit := state
 	step("commit", 0)
-	check := func(prev fixed_SharedReturns_worldSSA) {
+	check := func(prev snapshot_SharedReturns_worldSSA) {
 		t.Helper()
 		a, b := prev.Actors[0], state.Actors[0]
 		if a.pc != b.pc || a.callers[0] == b.callers[0] {
@@ -104,7 +104,7 @@ func TestSharedReturnsLayout(t *testing.T) {
 	if state.Shared.X0 != 3 || state.Shared.X1 != 4 {
 		t.Fatal("wrong return values", state)
 	}
-	for _, s := range []fixed_SharedReturns_worldSSA{commit, secondCommit} {
+	for _, s := range []snapshot_SharedReturns_worldSSA{commit, secondCommit} {
 		if access := m.Access(s, 0); access.Unknown || access.Write == 0 {
 			t.Fatal("missing writes after shared return", access)
 		}
@@ -112,7 +112,7 @@ func TestSharedReturnsLayout(t *testing.T) {
 }
 
 func TestStackWriteLayout(t *testing.T) {
-	m := fixed_StackWrite_machineSSA()
+	m := snapshot_StackWrite_machineSSA()
 	s := m.Initial
 	for _, label := range []string{"caller", "leaf", "add", "add"} {
 		if got, n := m.Offer(s, 0); got != label || n != 1 {

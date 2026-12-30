@@ -60,13 +60,13 @@ func referenceMachine(addLabel string) st.Machine[referenceState] {
 }
 
 func TestCollectPlan(t *testing.T) {
-	checkPlan(t, "add", fixed_Collect_machineSSA(), func(s fixed_Collect_worldSSA, i int) (int, int) { return s.Shared.X1, s.Shared.X0[i] })
+	checkPlan(t, "add", snapshot_Collect_machineSSA(), func(s snapshot_Collect_worldSSA, i int) (int, int) { return s.Shared.X1, s.Shared.X0[i] })
 }
 func TestCallbackCollectPlan(t *testing.T) {
-	checkPlan(t, "add", fixed_CallbackCollect_machineSSA(), func(s fixed_CallbackCollect_worldSSA, i int) (int, int) { return s.Shared.X1, s.Shared.X0[i] })
+	checkPlan(t, "add", snapshot_CallbackCollect_machineSSA(), func(s snapshot_CallbackCollect_worldSSA, i int) (int, int) { return s.Shared.X1, s.Shared.X0[i] })
 }
 func TestLockedCollectPlan(t *testing.T) {
-	checkPlan(t, "lock", fixed_LockedCollect_machineSSA(), func(s fixed_LockedCollect_worldSSA, i int) (int, int) { return s.Shared.X2, s.Shared.X1[i] })
+	checkPlan(t, "lock", snapshot_LockedCollect_machineSSA(), func(s snapshot_LockedCollect_worldSSA, i int) (int, int) { return s.Shared.X2, s.Shared.X1[i] })
 }
 
 // read returns the sum and saved contribution for one worker.

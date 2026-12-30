@@ -1,4 +1,4 @@
-package fixed
+package scalars
 
 import "github.com/loov/schedtest"
 

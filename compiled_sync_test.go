@@ -12,7 +12,7 @@ import (
 //go:embed internal/modeltest/_checks/wait_counts.go
 var probeWaitCounts []byte
 
-func TestFixedAtomicModel(t *testing.T) {
+func TestSnapshotAtomicModel(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		modelGraph("TestAtomic", 28, 44, 17, 45),
 		{"OperandOrder", "TestOperandOrderActors", "atomic", graph(12, 18, 7, 10)},
@@ -20,13 +20,13 @@ func TestFixedAtomicModel(t *testing.T) {
 	})
 }
 
-func TestFixedNativeProjection(t *testing.T) {
+func TestSnapshotNativeProjection(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		{"Projection", "TestNativeProjection", "", pairedProbe("Projection")},
 	})
 }
 
-func TestFixedMutation(t *testing.T) {
+func TestSnapshotMutation(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		{"publish", "publish", "", pairedProbe("Publication", false)},
 		{"reuse", "reuse", "", pairedProbe("Publication", false)},
@@ -36,7 +36,7 @@ func TestFixedMutation(t *testing.T) {
 	})
 }
 
-func TestFixedWaitGroupModel(t *testing.T) {
+func TestSnapshotWaitGroupModel(t *testing.T) {
 	pkg := fixturePackage(modelDir)
 	runModelProbes(t, []modelProbe{
 		{"Dependencies", "TestDependencies", "wait", graph(4, 5, 2, 2)},
@@ -56,14 +56,14 @@ func TestFixedWaitGroupModel(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := fixtureSetup(t, pkg(t).Func(tc.test), tc.row)
-			code := fixedWithModel(t, fn)
+			code := snapshotWithReference(t, fn)
 			code = fmt.Appendf(code, "\nconst remainingSSA = %d\n", tc.remaining)
-			compareFixedFixture(t, modelDir, probeWaitCounts, code, fn)
+			compareSnapshotFixture(t, modelDir, probeWaitCounts, code, fn)
 		})
 	}
 }
 
-func TestFixedConditionModel(t *testing.T) {
+func TestSnapshotConditionModel(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		modelGraph("TestSignalAndBroadcast", 7, 10, 4, 4),
 		modelGraph("TestWaiterSets", 28, 52, 25, 50),
@@ -74,7 +74,7 @@ func TestFixedConditionModel(t *testing.T) {
 // These scenarios can lose a notification. When the waiter gets there
 // first, the last two panic instead. Check both orders, including a
 // channel rendezvous initiated by either side after Broadcast.
-func TestFixedConditionReplay(t *testing.T) {
+func TestSnapshotConditionReplay(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		{"TestConditionWaitGraph", "TestConditionWaitGraph", "", pairedProbe("Condition", "0,0,0", []string(nil))},
 		{"TestWakeHistory", "TestWakeHistory", "", pairedProbe("Condition", "1,1,0,0", []string{"0,0,1,1,0"})},
@@ -82,13 +82,13 @@ func TestFixedConditionReplay(t *testing.T) {
 	})
 }
 
-func TestFixedLocalLockLoop(t *testing.T) {
+func TestSnapshotLocalLockLoop(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		{"LockLoop", "TestLoopLocal", "", pairedProbe("LockLoop")},
 	})
 }
 
-func TestFixedRWMutexModel(t *testing.T) {
+func TestSnapshotRWMutexModel(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		modelGraph("fusedWriter", 17, 25, 9, 16),
 		modelGraph("queuedWriters", 60, 109, 51, 224),
@@ -97,7 +97,7 @@ func TestFixedRWMutexModel(t *testing.T) {
 	})
 }
 
-func TestFixedTryLockReplay(t *testing.T) {
+func TestSnapshotTryLockReplay(t *testing.T) {
 	// Moving the unlock before the try lets the second actor acquire the mutex.
 	runModelProbes(t, []modelProbe{
 		{"TryLock", "TestLitmus", "load then Unlock", pairedProbe("Litmus", "0,0,0,1,1,1,0,1,0", "0,0,0,1,1,0,1,0")},
@@ -108,7 +108,7 @@ func partitions(states, steps, reduced, edges int) machineChecks {
 	return machineChecks{lanes: &fixtureargs.Lanes{States: states, Steps: steps, Reduced: reduced, Edges: edges, RejectedSwap: -1}}
 }
 
-func TestFixedLane(t *testing.T) {
+func TestSnapshotLane(t *testing.T) {
 	// The model first tries swapping workers and restarts when the reader
 	// saves a pointer. The overlay pins them at entry.
 	kept := partitions(11, 20, 11, 20)
@@ -147,7 +147,7 @@ func TestFixedLane(t *testing.T) {
 	})
 }
 
-func TestFixedLaneAlias(t *testing.T) {
+func TestSnapshotLaneAlias(t *testing.T) {
 	slot := partitions(18, 28, 10, 14)
 	runModelProbes(t, []modelProbe{
 		{"SlotByPointer", "TestLanesIndexUses", "slot by pointer", slot},
@@ -155,7 +155,7 @@ func TestFixedLaneAlias(t *testing.T) {
 	})
 }
 
-func TestFixedLaneOrdered(t *testing.T) {
+func TestSnapshotLaneOrdered(t *testing.T) {
 	// The first worker chooses one, then the second finishes
 	// with zero. The first writes after the scan but before the
 	// reader checks the result. Moving the write before the scan
@@ -178,7 +178,7 @@ func TestFixedLaneOrdered(t *testing.T) {
 	})
 }
 
-func TestFixedLanePeer(t *testing.T) {
+func TestSnapshotLanePeer(t *testing.T) {
 	peer := partitions(8, 12, 6, 8)
 	slot := partitions(18, 28, 10, 14)
 	runModelProbes(t, []modelProbe{
@@ -189,7 +189,7 @@ func TestFixedLanePeer(t *testing.T) {
 	})
 }
 
-func TestFixedLaneRange(t *testing.T) {
+func TestSnapshotLaneRange(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		{"Count", "TestLaneKept", "count", partitions(155, 370, 90, 195)},
 		{"Any", "TestLaneKept", "any", partitions(154, 369, 89, 194)},
@@ -198,14 +198,14 @@ func TestFixedLaneRange(t *testing.T) {
 	})
 }
 
-func TestFixedInitialChannel(t *testing.T) {
+func TestSnapshotInitialChannel(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		{"TestSelectVariants", "TestSelectVariants", "", pairedProbe("InitialChannel", false)},
 		{"TestNativeImplicitChoice", "TestNativeImplicitChoice", "", pairedProbe("InitialChannel", true)},
 	})
 }
 
-func TestFixedChannelGraphs(t *testing.T) {
+func TestSnapshotChannelGraphs(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		modelGraph("TestSelectCannotPark", 8, 12, 5, 6),
 		modelGraph("TestChannels", 14, 20, 7, 12),
@@ -213,9 +213,9 @@ func TestFixedChannelGraphs(t *testing.T) {
 	})
 }
 
-func TestFixedCaseChannelHistory(t *testing.T) {
+func TestSnapshotCaseChannelHistory(t *testing.T) {
 	runModelProbes(t, []modelProbe{
-		{"History", "TestChannelWaitHistory", "", fixedProbe("ChannelHistory")},
+		{"History", "TestChannelWaitHistory", "", snapshotProbe("ChannelHistory")},
 	})
 }
 
@@ -531,7 +531,7 @@ func TestTypedLaneGraphs(t *testing.T) {
 }
 
 func TestTypedChannelHistory(t *testing.T) {
-	runModelProbes(t, []modelProbe{{"History", "TestChannelWaitHistory", "", fixedProbe("ChannelHistory")}})
+	runModelProbes(t, []modelProbe{{"History", "TestChannelWaitHistory", "", snapshotProbe("ChannelHistory")}})
 }
 
 func TestTypedLaneReaders(t *testing.T) {
