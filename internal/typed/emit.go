@@ -2,7 +2,6 @@ package typed
 
 import (
 	"fmt"
-
 	"go/token"
 	"go/types"
 	"path/filepath"
@@ -81,7 +80,7 @@ func (c *compiler) emit() []byte {
 	c.line("remaining:=1<<20; if s.pc!=0 {remaining--}")
 	for _, v := range c.values {
 		if !c.observers[v.Parent()] {
-			c.line("var %s %s", c.vars[v], types.Unalias(v.Type()))
+			c.line("var %s %s", c.vars[v], localType(v))
 		}
 	}
 	c.line("switch s.pc {case 0:")
@@ -168,15 +167,25 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 		c.line("s.pending[s.depth]|=1<<%d", slices.Index(c.deferred, x))
 	case *ssa.RunDefers:
 		c.line("if !w.release(s){return}")
+	case *ssa.Alloc:
+		c.line("%s=%s", c.vars[x], zeroValue(localType(x)))
 	case *ssa.Store:
+		if _, ok := x.Addr.(*ssa.Alloc); ok {
+			c.line("%s=%s", c.vars[x.Addr], c.expr(x.Val))
+			return
+		}
 		c.line("w.Shared.%s=%s", c.cells[x.Addr].field, c.expr(x.Val))
 	case *ssa.UnOp:
 		if x.Op == token.MUL {
+			if _, ok := x.X.(*ssa.Alloc); ok {
+				c.line("%s=%s", c.vars[x], c.vars[x.X])
+				return
+			}
 			c.line("%s=w.Shared.%s", c.vars[x], c.cells[x.X].field)
 			return
 		}
 		c.arithmetic(x)
-	case *ssa.DebugRef, *ssa.MakeInterface, *ssa.Extract, *ssa.Phi:
+	case *ssa.FieldAddr, *ssa.IndexAddr, *ssa.DebugRef, *ssa.MakeInterface, *ssa.Extract, *ssa.Phi:
 		// Literal panic payloads are emitted at the panic site.
 	case *ssa.BinOp, *ssa.Convert:
 		c.arithmetic(x)

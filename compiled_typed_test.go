@@ -30,6 +30,7 @@ func TestTypedRace(t *testing.T) {
 
 func TestTypedMutex(t *testing.T) {
 	checkTyped(t, mutexDir, false, []typedFixture{
+		{"MethodCounter", graph(53, 99, 47, 168)},
 		{"Counter", graph(53, 99, 47, 168)},
 		{"Reset", graph(59, 139, 83, 630)},
 		{"Deferred", graph(30, 44, 17, 40)},
@@ -54,6 +55,9 @@ func TestTypedLoops(t *testing.T) {
 
 func TestTypedContinuations(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{
+		{"Loop", graph(3, 3, 1, 1)},
+		{"BranchCalls", graph(101, 164, 67, 428)},
+		{"Repeat", graph(3, 3, 1, 1)},
 		{"StackWrite", graph(10, 13, 5, 5)},
 		{"SharedReturns", graph(35, 35, 8, 8)},
 		{"StackTreeChoice", graph(47, 68, 25, 27)},
@@ -89,12 +93,16 @@ func checkTyped(t *testing.T, dir string, shared bool, fixtures []typedFixture) 
 	for i, tc := range fixtures {
 		fn := pkg.Func(tc.name)
 		prefix := fmt.Sprintf("typed%d_", i)
-		code, err := (typed.Config{Depth: 20, SharedMemory: shared}).Compile(fn, prefix+"worldSSA")
+		cfg, err := typedSettings(fn, shared)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, err := cfg.Compile(fn, prefix+"worldSSA")
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		checkStandalone(t, fn, code)
-		src, err := (typed.Config{Depth: 20, SharedMemory: shared}).Machine(fn)
+		src, err := cfg.Machine(fn)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -176,8 +184,28 @@ func checkStandalone(t *testing.T, fn *ssa.Function, code []byte) {
 	}
 }
 
+func typedSettings(fn *ssa.Function, shared bool) (typed.Config, error) {
+	a, err := analyze(fn, ModelConfig{SharedMemory: shared})
+	if err != nil {
+		return typed.Config{}, err
+	}
+	return settingsFromAnalysis(fn, &a)
+}
+
+func settingsFromAnalysis(fn *ssa.Function, a *analysis) (typed.Config, error) {
+	cfg, err := fixedConfig(fn, a, nil)
+	if err != nil {
+		return typed.Config{}, err
+	}
+	return typed.Config{Depth: 20, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
+}
+
 func typedBenchmark(fn *ssa.Function) ([]byte, error) {
-	src, err := (typed.Config{Depth: 20}).Machine(fn)
+	cfg, err := typedSettings(fn, false)
+	if err != nil {
+		return nil, err
+	}
+	src, err := cfg.Machine(fn)
 	if err != nil {
 		return nil, err
 	}
@@ -215,12 +243,18 @@ func TestTypedCoverage(t *testing.T) {
 				}
 				r := inventorySite(fn)
 				defer func() { results = append(results, r) }()
-				if _, err := analyzeFixture(fn); err != nil {
+				a, err := analyzeFixture(fn)
+				if err != nil {
 					r.Outcome, r.Diagnostic = "analysis-error", err.Error()
 					return
 				}
 				analyzed++
-				code, err := (typed.Config{Depth: 20}).Compile(fn, "Snapshot")
+				cfg, err := settingsFromAnalysis(fn, &a)
+				if err != nil {
+					r.Outcome, r.Diagnostic = "rejected", err.Error()
+					return
+				}
+				code, err := cfg.Compile(fn, "Snapshot")
 				if err != nil {
 					r.Outcome, r.Diagnostic = "rejected", err.Error()
 					return
@@ -251,14 +285,18 @@ func TestTypedWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := link.compiler(pkg)
-	sources := &modelExecution{compiledProgram: new(compiledProgram)}
+
 	for _, name := range []string{"PageHits", "Restore"} {
 		fn := pkg.Func(name)
 		layout, err := (setupRequest{host: fn}).layout(link.blocks)
 		if err != nil {
 			t.Fatal(err)
 		}
-		layout.fixed, err = (typed.Config{Depth: 20, Source: sources.sourceAt}).Machine(fn)
+		cfg, err := typedSettings(fn, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		layout.fixed, err = cfg.Machine(fn)
 		if err != nil {
 			t.Fatal(err)
 		}

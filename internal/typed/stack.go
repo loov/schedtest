@@ -138,14 +138,11 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) map[ssa.Instruction
 				saved[call] = append(saved[call], spill{local: c.vars[v], slot: expr})
 				continue
 			}
-			typ := v.Type().Underlying().(*types.Basic).Kind()
+			typ := localType(v).Underlying().(*types.Basic).Kind()
 			slot := fmt.Sprintf("%s%d_%d", group, typ, counts[typ])
 			counts[typ]++
 			fields[slot] = size + types.Typ[typ].Name()
-			zero := "0"
-			if typ == types.Bool {
-				zero = "false"
-			}
+			zero := zeroValue(localType(v))
 			saved[call] = append(saved[call], spill{c.vars[v], "s." + slot + index, zero})
 		}
 	}

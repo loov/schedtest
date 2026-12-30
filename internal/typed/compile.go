@@ -22,6 +22,7 @@ type Config struct {
 	Depth        int
 	SharedMemory bool
 	Source       func(token.Position) string
+	AllowStruct  func(*types.Named) bool
 }
 
 // Compile emits declarations for a comparable snapshot named name. The
@@ -61,6 +62,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
 	c := &compiler{
+		allow: cfg.AllowStruct, handles: map[ssa.Value]bool{},
 		mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
 		step: step, choose: choose, fatal: fatal,
@@ -90,6 +92,8 @@ type offer struct {
 }
 
 type compiler struct {
+	allow    func(*types.Named) bool
+	handles  map[ssa.Value]bool
 	deferred []*ssa.Defer
 	mutex    mutexOps
 
@@ -143,6 +147,11 @@ func scalar(t types.Type) bool {
 // An ignored result still executes its call, but needs no local.
 func (c *compiler) variable(v ssa.Value) {
 	for _, use := range *v.Referrers() {
+		if _, cell := v.(*ssa.Alloc); cell {
+			if _, read := use.(*ssa.UnOp); !read || use.Block() == v.Parent().Recover {
+				continue
+			}
+		}
 		if _, debug := use.(*ssa.DebugRef); !debug {
 			c.vars[v] = fmt.Sprintf("v%d", len(c.values))
 			c.values = append(c.values, v)
@@ -156,6 +165,13 @@ func (c *compiler) scan(fn *ssa.Function) error {
 	if len(fn.Blocks) == 0 {
 		return at(fn, fn.Pos(), "missing actor body")
 	}
+	for _, b := range fn.Blocks {
+		for _, ins := range b.Instrs {
+			if field, ok := ins.(*ssa.FieldAddr); ok && c.address(field) == nil {
+				return at(fn, field.Pos(), "need a fixed record field")
+			}
+		}
+	}
 	if err := c.planDefers(fn); err != nil {
 		return err
 	}
@@ -167,7 +183,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			}
 			args := x.Call.Args
-			if len(fn.Params) == 0 || args[0] != fn.Params[0] {
+			if !c.handles[args[0]] {
 				return at(fn, x.Pos(), "need the current actor")
 			}
 			message := ""
@@ -198,6 +214,9 @@ func (c *compiler) scan(fn *ssa.Function) error {
 		}
 	}
 	for _, b := range fn.Blocks {
+		if b == fn.Recover && len(b.Preds) == 0 {
+			continue
+		}
 		c.blocks[b] = len(c.blocks)
 		for _, ins := range b.Instrs {
 			if c.omit[ins] {
@@ -227,12 +246,28 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.variable(x)
 					continue
 				}
+			case *ssa.IndexAddr:
+				if c.address(x) != nil {
+					continue
+				}
+			case *ssa.Alloc:
+				if privateScalar(x) {
+					c.variable(x)
+					continue
+				}
 			case *ssa.Store:
+				if a, ok := x.Addr.(*ssa.Alloc); ok && privateScalar(a) {
+					continue
+				}
 				if c.cells[x.Addr] != nil && scalar(x.Val.Type()) {
 					c.access(x, "write")
 					continue
 				}
 			case *ssa.UnOp:
+				if a, ok := x.X.(*ssa.Alloc); ok && privateScalar(a) {
+					c.variable(x)
+					continue
+				}
 				if x.Op == token.MUL && c.cells[x.X] != nil && scalar(x.Type()) {
 					c.access(x, "read")
 					c.variable(x)
@@ -242,7 +277,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.variable(x)
 					continue
 				}
-			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Return:
+			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Return, *ssa.FieldAddr:
 				continue
 			case *ssa.BinOp:
 				if scalar(x.X.Type()) && scalar(x.Y.Type()) {
@@ -294,7 +329,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if c.mutexCall(x) {
 		return nil
 	}
-	if (target.Object() == c.step || target.Object() == c.choose || target.Object() == c.index) && (len(fn.Params) == 0 || args[0] != fn.Params[0]) {
+	if (target.Object() == c.step || target.Object() == c.choose || target.Object() == c.index) && !c.handles[args[0]] {
 		return at(fn, x.Pos(), "need a direct call with the current actor")
 	}
 	if target.Object() == c.index {
@@ -324,7 +359,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		if origin := target.Origin(); origin != nil {
 			pkg = origin.Pkg
 		}
-		if pkg != c.functions[0].Pkg || target.Signature.Recv() != nil || len(target.FreeVars) != 0 || target.Signature.Variadic() {
+		if pkg != c.functions[0].Pkg || len(target.FreeVars) != 0 || target.Signature.Variadic() {
 			return at(fn, x.Pos(), "need a non-variadic package helper")
 		}
 		for r := range target.Signature.Results().Variables() {
@@ -333,7 +368,8 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			}
 		}
 		for i, p := range target.Params {
-			if i == 0 && len(fn.Params) > 0 && args[0] == fn.Params[0] && types.Identical(p.Type(), c.functions[0].Params[0].Type()) {
+			if c.handles[args[i]] && types.Identical(p.Type(), c.functions[0].Params[0].Type()) {
+				c.handles[p] = true
 				continue
 			}
 			if v := c.cells[args[i]]; v != nil {

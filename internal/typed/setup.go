@@ -15,6 +15,7 @@ type entry struct {
 }
 
 type cell struct {
+	members []*cell
 	label   string
 	field   string
 	typ     types.Type
@@ -33,13 +34,16 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 			continue
 		case *ssa.Alloc:
 			typ := x.Type().(*types.Pointer).Elem()
-			if !scalar(typ) && (c.mutex.typ == nil || !types.Identical(typ, c.mutex.typ)) {
-				break
+			v, err := c.allocate(x, typ, x.Comment)
+			if err != nil {
+				return err
 			}
-			v := &cell{label: x.Comment, field: fmt.Sprintf("X%d", len(c.shared)), typ: typ}
-			c.shared = append(c.shared, v)
 			c.cells[x] = v
 			continue
+		case *ssa.FieldAddr, *ssa.IndexAddr:
+			if c.address(x.(ssa.Value)) != nil {
+				continue
+			}
 		case *ssa.Store:
 			v := c.cells[x.Addr]
 			init, ok := x.Val.(*ssa.Const)
@@ -90,6 +94,7 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 			}
 			if !c.actors[fn] {
 				c.actors[fn] = true
+				c.handles[fn.Params[0]] = true
 				c.functions = append(c.functions, fn)
 			}
 			if target.Object() == start {
@@ -138,4 +143,73 @@ func (c *compiler) emitWorld() {
 		}
 	}
 	c.line("}")
+}
+
+// A captured record has one storage location for each leaf. Repeated
+// field selections, including those through a receiver, resolve to the
+// same cell. A whole-record operation still needs separate validation.
+func (c *compiler) allocate(x *ssa.Alloc, t types.Type, label string) (*cell, error) {
+	v := &cell{typ: t, label: label}
+	switch {
+	case scalar(t), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
+		v.field = fmt.Sprintf("X%d", len(c.shared))
+		c.shared = append(c.shared, v)
+	default:
+		if array, ok := t.Underlying().(*types.Array); ok && array.Len() <= 256 && scalar(array.Elem()) {
+			for i := range array.Len() {
+				child, err := c.allocate(x, array.Elem(), fmt.Sprintf("%s[%d]", label, i))
+				if err != nil {
+					return nil, err
+				}
+				v.members = append(v.members, child)
+			}
+			return v, nil
+		}
+		record, ok := t.Underlying().(*types.Struct)
+		if !ok {
+			return nil, at(x.Parent(), x.Pos(), fmt.Sprintf("unsupported setup storage %s", t))
+		}
+		if n, ok := types.Unalias(t).(*types.Named); ok && (c.allow == nil || !c.allow(n)) {
+			return nil, at(x.Parent(), x.Pos(), "need a record without type contracts")
+		}
+		for f := range record.Fields() {
+			child, err := c.allocate(x, f.Type(), label+"."+f.Name())
+			if err != nil {
+				return nil, err
+			}
+			v.members = append(v.members, child)
+		}
+	}
+	return v, nil
+}
+
+func (c *compiler) address(addr ssa.Value) *cell {
+	if v := c.cells[addr]; v != nil {
+		return v
+	}
+	var parent ssa.Value
+	var index int64
+	switch x := addr.(type) {
+	case *ssa.FieldAddr:
+		parent, index = x.X, int64(x.Field)
+	case *ssa.IndexAddr:
+		n, ok := x.Index.(*ssa.Const)
+		if !ok {
+			return nil
+		}
+		i, ok := constant.Int64Val(n.Value)
+		if !ok {
+			return nil
+		}
+		parent, index = x.X, i
+	default:
+		return nil
+	}
+	base := c.address(parent)
+	if base == nil || index < 0 || index >= int64(len(base.members)) {
+		return nil
+	}
+	v := base.members[index]
+	c.cells[addr] = v
+	return v
 }

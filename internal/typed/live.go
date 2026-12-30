@@ -52,6 +52,12 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 					case *ssa.Phi:
 						delete(live, x)
 						continue
+					case *ssa.Store:
+						if _, ok := x.Addr.(*ssa.Alloc); ok {
+							delete(live, x.Addr)
+							add(x.Val)
+							continue
+						}
 					case *ssa.Call:
 						if _, fails := c.failures[x]; fails {
 							clear(live)
