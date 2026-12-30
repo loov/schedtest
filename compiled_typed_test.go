@@ -90,6 +90,9 @@ func TestTypedArrays(t *testing.T) {
 }
 
 func TestTypedLoops(t *testing.T) {
+	// Reading a slice can add two shared accesses per iteration.
+	long := graph(2, 2, 1, 1)
+	long.graph.CrosscheckSteps = 8192
 	checkTyped(t, loopDir, false, []typedFixture{
 		{"operandOrder", graph(2, 2, 1, 1)},
 		{"arithmetic", graph(3, 3, 1, 1)},
@@ -99,13 +102,13 @@ func TestTypedLoops(t *testing.T) {
 		{"capturedBound", graph(4, 4, 3, 3)},
 		{"branch", graph(11, 13, 3, 3)},
 		{"reset", graph(6, 7, 2, 2)},
-		{"narrow", graph(2, 2, 1, 1)},
-		{"wraps", graph(2, 2, 1, 1)},
-		{"pointer", graph(2, 2, 1, 1)},
-		{"slice", graph(2, 2, 1, 1)},
-		{"nested", graph(2, 2, 1, 1)},
-		{"word", graph(2, 2, 1, 1)},
-		{"helper", graph(2, 2, 1, 1)},
+		{"narrow", long},
+		{"wraps", long},
+		{"pointer", long},
+		{"slice", long},
+		{"nested", long},
+		{"word", long},
+		{"helper", long},
 	})
 }
 
@@ -162,11 +165,7 @@ func checkTyped(t *testing.T, dir string, shared bool, fixtures []typedFixture) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if shared {
-			src.Line("func @modelSSA(cfg @st.ModelConfig)(@st.Machine[@st.ModelState],error){cfg.SharedMemory=true;return cfg.Compile(%s)}", fn.Name())
-		} else {
-			src = append(src, modelFactory(fn)...)
-		}
+		src.Line("func @modelSSA(cfg @st.ModelConfig)(@st.Machine[@st.ModelState],error){cfg.SharedMemory=%t;return @st.CompileFixture(cfg,%s,%d,-1)}", shared, fn.Name(), tc.checks.graph.CrosscheckSteps)
 		addFixtureSource(t, dir, files, prefix+"layout", src.Bind(prefix))
 		ids[i], _ = d.bind(prefix, fn, tc.checks)
 		roots = append(roots, fn)
