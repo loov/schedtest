@@ -227,6 +227,7 @@ func (c *compiler) emit() []byte {
 	c.resumeDefers()
 	c.line("}")
 	c.emitDefers(after)
+	c.emitRecovered()
 	// Finished actors have no continuation. Their terminal PC encodes
 	// success, a resource limit or the precise fault, in that order.
 	c.emitWorld(c.actorFields(fields))
@@ -265,6 +266,7 @@ type fault struct {
 	limit            bool
 	printed          bool
 	value            ssa.Value
+	raised           ssa.Value
 	suffix, negative string
 	panicType        string
 	text             string
@@ -469,7 +471,7 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 		c.unbox(x)
 	case *ssa.MakeInterface:
 		if c.boxes[x] {
-			c.line("%s=%d", c.vars[x], c.literalID(x.X.(*ssa.Const)))
+			c.line("%s=%s", c.vars[x], c.boxed(x.X))
 		} else if c.concrete[x] != nil {
 			c.line("%s=%s", c.vars[x], c.expr(x.X))
 		}

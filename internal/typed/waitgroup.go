@@ -115,7 +115,8 @@ func (c *compiler) emitGroup(x *ssa.Call, op types.Object, v *cell) {
 }
 
 func groupPanic(x ssa.CallInstruction) fault {
-	return fault{text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + "sync: negative WaitGroup counter", panicType: "string"}
+	const reason = "sync: negative WaitGroup counter"
+	return fault{text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + reason, panicType: "string", raised: ssa.NewConst(constant.MakeString(reason), types.Typ[types.String])}
 }
 
 func (c *compiler) bindGroups(src *fixed.Source) {

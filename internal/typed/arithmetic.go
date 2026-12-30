@@ -40,6 +40,10 @@ func (c *compiler) arithmetic(ins ssa.Instruction) {
 	case *ssa.UnOp:
 		c.line("%s=%s %s", c.vars[x], x.Op, c.operand(x.X, "input"))
 	case *ssa.BinOp:
+		if v := nilOperand(x); c.boxes[v] {
+			c.line("%s=%s.Kind %s 0", c.vars[x], c.vars[v], x.Op)
+			break
+		}
 		if v := nilOperand(x); c.mapPointer(v) {
 			c.line("%s=%s %s 0", c.vars[x], c.vars[v], x.Op)
 			break

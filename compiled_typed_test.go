@@ -1047,6 +1047,13 @@ func TestTypedSetupLocks(t *testing.T) {
 	}
 }
 
+func TestTypedPanicPayloads(t *testing.T) {
+	checkTyped(t, "internal/compilertest/selectcase", false, []typedFixture{{"ExpectOuter", graph(5, 6, 2, 2)}, {"UnexpectedHelper", graph(5, 6, 2, 2)}})
+	checkTyped(t, structDir, false, []typedFixture{{"PayloadTypes", graph(8, 13, 6, 6)}, {"PayloadRuntime", graph(7, 11, 5, 5)}})
+	checkTyped(t, "internal/compilertest/selectcase", true, []typedFixture{{"ExpectOuter", graph(22, 23, 2, 2)}, {"UnexpectedHelper", graph(22, 23, 2, 2)}})
+	checkTyped(t, structDir, true, []typedFixture{{"PayloadTypes", graph(108, 113, 6, 6)}, {"PayloadRuntime", graph(52, 56, 5, 5)}})
+}
+
 func TestTypedRecoveredValues(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
 	for _, row := range []string{"recover panic of a nil error", "recover panic of a zero value"} {

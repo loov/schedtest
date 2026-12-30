@@ -51,7 +51,7 @@ func (c *compiler) localType(v ssa.Value) types.Type {
 		return types.Typ[types.Bool]
 	}
 	if c.boxes[v] {
-		return types.Typ[types.Int]
+		return boxType
 	}
 	switch x := v.(type) {
 	case *ssa.Range:
@@ -130,8 +130,10 @@ func (c *compiler) actorLocal(a *ssa.Alloc) bool {
 		c.omit[a] = true
 		return true
 	}
-	if c.actors[a.Parent()] && emptyInterface(t) {
-		t = types.Typ[types.Int]
+	if c.actors[a.Parent()] && emptyInterface(t) && a.Heap {
+		c.cells[a] = field(boxType)
+		c.omit[a] = true
+		return true
 	}
 	if scalar(t) && a.Heap {
 		c.cells[a] = field(t)

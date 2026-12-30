@@ -38,7 +38,7 @@ func (c *compiler) panicFault(x *ssa.Panic) fault {
 	}
 	v := x.X.(*ssa.MakeInterface).X
 	typ := types.Typ[v.Type().Underlying().(*types.Basic).Kind()]
-	f := fault{text: prefix + "panic: ", panicType: typ.Name()}
+	f := fault{text: prefix + "panic: ", panicType: typ.Name(), raised: v}
 	if c.panicType != nil {
 		f.panicType = c.panicType(v.Type())
 	}

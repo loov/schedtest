@@ -143,7 +143,7 @@ func (v *panicPayload) observe(p *expansion, load *ssa.UnOp) {
 			}
 			v.bind(p, x, r)
 		case *ssa.TypeAssert:
-			runtimeFault := runtimeAssertion(x)
+			runtimeFault := RuntimeAssertion(x)
 			if !x.CommaOk || !(scalar(x.AssertedType) || runtimeFault) {
 				fail(p.fn, x, "need a scalar comma-ok assertion on recover")
 			}
@@ -234,7 +234,8 @@ func (b *body) replacesPayload(d *ssa.Defer, stack []*ssa.Defer) bool {
 
 // The supported scalar payloads have no methods. All supported runtime
 // faults implement both error and runtime.Error, including panic(nil).
-func runtimeAssertion(x *ssa.TypeAssert) bool {
+// RuntimeAssertion reports whether a recovery tests for error or runtime.Error.
+func RuntimeAssertion(x *ssa.TypeAssert) bool {
 	if types.Identical(x.AssertedType, types.Universe.Lookup("error").Type()) {
 		return true
 	}

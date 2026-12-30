@@ -243,7 +243,8 @@ type compiler struct {
 	boxes                map[ssa.Value]bool
 	optional             map[ssa.Value]bool
 	slotTargets          map[*cell]*cell
-	literals             []*ssa.Const
+	boxTypes             []types.Type
+	recoverValues        bool
 	levels               map[*ssa.Function]int
 	metered              bool
 	pkg                  *ssa.Package
@@ -679,7 +680,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			case *ssa.BinOp:
 				if x.Op == token.EQL || x.Op == token.NEQ {
-					if c.mapPointer(nilOperand(x)) {
+					if v := nilOperand(x); c.mapPointer(v) || c.boxes[v] {
 						c.variable(x)
 						continue
 					}
@@ -692,7 +693,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 						continue
 					}
 					switch {
-					case c.boxes[x.X] && c.boxes[x.Y],
+					case c.boxes[x.X] && c.boxes[x.Y] && literalComparison(x),
 						c.concrete[x.X] != nil && types.Identical(c.concrete[x.X], c.concrete[x.Y]),
 						c.valueRecord(x.X.Type()) && types.Identical(x.X.Type(), x.Y.Type()):
 						c.variable(x)
@@ -712,7 +713,6 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				}
 			case *ssa.MakeInterface:
 				if comparisonBox(x) {
-					c.literalID(x.X.(*ssa.Const))
 					c.box(x)
 					continue
 				}

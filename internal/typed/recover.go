@@ -1,6 +1,7 @@
 package typed
 
 import (
+	"fmt"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -15,7 +16,7 @@ type recovery struct {
 	dest    ssa.Value
 	assign  bool
 	landing int
-	payload string
+	payload bool
 	missing *ssa.Panic
 }
 
@@ -54,10 +55,8 @@ func (c *compiler) planRecovery(d *ssa.Defer) bool {
 		if assign, ok := fixed.RecoverBool(lit); ok {
 			r.assign = assign
 		} else if fixed.StoresRecovery(lit) {
-			r.payload = c.recoveredLiteral(d)
-			if r.payload == "" {
-				return false
-			}
+			r.payload, r.assign = true, true
+			c.recoverValues = true
 		} else {
 			return false
 		}
@@ -124,8 +123,8 @@ func (c *compiler) emitRecovery(r recovery, i int) {
 			}
 		}
 		value := "panicking"
-		if r.payload != "" {
-			value = r.payload
+		if r.payload {
+			value = "s.recovered(exit)"
 		}
 		c.line("%s=%s", c.cells[r.dest].reference(), value)
 	}
@@ -165,66 +164,68 @@ func (c *compiler) resumeRecovery() {
 	}
 }
 
-// The only sources of the recovered value in this body are a literal
-// panic and any later defers that replace it. Visit the registrations
-// in source order. The first replacement runs last.
-func (c *compiler) recoveredLiteral(d *ssa.Defer) string {
-	fn := d.Parent()
-	var replacement, site *ssa.Panic
-	for _, ins := range c.code(fn.Blocks[0]) {
-		switch x := ins.(type) {
-		case *ssa.MakeClosure, *ssa.DebugRef, *ssa.MakeInterface:
-		case *ssa.Defer:
-			if x == d {
-				continue
-			}
-			if use := c.mutex.uses[x]; use.cell != nil && use.op == c.mutex.lock {
-				continue
-			}
-			op := c.deferredCalls[x]
-			if op.site == nil || op.conditional {
-				return ""
-			}
-			if replacement == nil {
-				replacement = op.site
-			}
-		case *ssa.Panic:
-			site = x
-		default:
-			return ""
-		}
-	}
-	if site == nil {
-		return ""
-	}
-	if replacement != nil {
-		site = replacement
-	}
-	if fixed.IsNilPanic(site) {
-		return "1"
-	}
-	box, ok := site.X.(*ssa.MakeInterface)
-	if !ok {
-		return ""
-	}
-	k, ok := box.X.(*ssa.Const)
-	if !ok || !basicBox(k) {
-		return ""
-	}
-	return strconv.Itoa(c.literalID(k))
-}
+// Keep only the observable parts of an interface in a snapshot.
+// Zero is nil. Runtime errors support only nil and type tests. Scalar
+// values also carry their exact Go type, including named types.
+var boxType = types.NewStruct([]*types.Var{
+	types.NewField(token.NoPos, nil, "Kind", types.Typ[types.Int], false),
+	types.NewField(token.NoPos, nil, "Word", types.Typ[types.Uint64], false),
+	types.NewField(token.NoPos, nil, "Text", types.Typ[types.String], false),
+}, nil)
 
-// IDs 0 and 1 denote an empty interface and a PanicNilError.
-// Include the dynamic type in the key: int8(0) and int(0) differ.
-func (c *compiler) literalID(k *ssa.Const) int {
-	k = normalized(k)
-	for i, old := range c.literals {
-		if types.Identical(k.Type(), old.Type()) && constant.Compare(k.Value, token.EQL, old.Value) {
+func (c *compiler) typeID(t types.Type) int {
+	for i, typ := range c.boxTypes {
+		if types.Identical(t, typ) {
 			return i + 2
 		}
 	}
-	c.literals = append(c.literals, k)
-	return len(c.literals) + 1
+	c.boxTypes = append(c.boxTypes, t)
+	return len(c.boxTypes) + 1
+}
+
+func (c *compiler) boxed(v ssa.Value) string {
+	field, value := "Word", "s.payload"
+	if textType(v.Type()) {
+		field, value = "Text", "s.text"
+	}
+	if k, ok := v.(*ssa.Const); ok {
+		k = normalized(k)
+		switch k.Value.Kind() {
+		case constant.String:
+			value = k.Value.ExactString()
+		case constant.Bool:
+			value = "0"
+			if constant.BoolVal(k.Value) {
+				value = "1"
+			}
+		case constant.Int:
+			n, ok := constant.Uint64Val(k.Value)
+			if !ok {
+				i, _ := constant.Int64Val(k.Value)
+				n = uint64(i)
+			}
+			value = strconv.FormatUint(n, 10)
+		}
+	}
+	return fmt.Sprintf("%s{Kind:%d,%s:%s}", boxType, c.typeID(v.Type()), field, value)
+}
+
+func (c *compiler) emitRecovered() {
+	if !c.recoverValues {
+		return
+	}
+	c.line("func(s *%s) recovered(exit %sPC) %s {switch exit{", c.name, c.name, boxType)
+	for i, f := range c.faults {
+		if f.panicType == "" {
+			continue
+		}
+		if f.raised != nil {
+			c.line("case %d:return %s", c.lastPC+3+i, c.boxed(f.raised))
+		} else {
+			c.line("case %d:return %s{Kind:1}", c.lastPC+3+i, boxType)
+		}
+	}
+	c.line("};return %s{}}", boxType)
 }
 
 func (c *compiler) box(v ssa.Value) {
@@ -235,11 +236,6 @@ func (c *compiler) box(v ssa.Value) {
 	c.variable(v)
 }
 
-func basicBox(v ssa.Value) bool {
-	_, ok := types.Unalias(v.Type()).(*types.Basic)
-	return ok && scalar(v.Type())
-}
-
 func emptyInterface(t types.Type) bool {
 	it, ok := t.Underlying().(*types.Interface)
 	return ok && it.Empty()
@@ -247,8 +243,14 @@ func emptyInterface(t types.Type) bool {
 
 // No arbitrary interfaces enter the comparable state. The compiler
 // creates boxes only for basic comparisons and proven recoveries.
+func literalComparison(x *ssa.BinOp) bool {
+	_, left := x.X.(*ssa.MakeInterface)
+	_, right := x.Y.(*ssa.MakeInterface)
+	return left || right || x.X == x.Y
+}
+
 func comparisonBox(x *ssa.MakeInterface) bool {
-	if _, ok := x.X.(*ssa.Const); !ok || !emptyInterface(x.Type()) || !basicBox(x.X) {
+	if _, ok := x.X.(*ssa.Const); !ok || !emptyInterface(x.Type()) || !scalar(x.X.Type()) {
 		return false
 	}
 	for _, ins := range *x.Referrers() {
@@ -269,12 +271,11 @@ func (c *compiler) canUnbox(x *ssa.TypeAssert) bool {
 	if !x.CommaOk || !c.boxes[x.X] {
 		return false
 	}
-	if _, ok := types.Unalias(x.AssertedType).(*types.Basic); ok && scalar(x.AssertedType) {
+	if scalar(x.AssertedType) {
 		return true
 	}
-	// Only the success flag is supported for runtime.Error.
-	pkg := x.Parent().Prog.ImportedPackage("runtime")
-	if pkg == nil || !types.Identical(x.AssertedType, pkg.Pkg.Scope().Lookup("Error").Type()) {
+	// Runtime errors never escape as Go interface values.
+	if !fixed.RuntimeAssertion(x) {
 		return false
 	}
 	for _, v := range results(x) {
@@ -299,16 +300,18 @@ func (c *compiler) unbox(x *ssa.TypeAssert) {
 			ok = c.vars[v]
 		}
 	}
+	src := c.expr(x.X)
 	if !scalar(x.AssertedType) {
-		c.line("%s=%s==1", ok, c.expr(x.X))
+		c.line("%s=%s.Kind==1", ok, src)
 		return
 	}
-	c.line("%s,%s=%s,false", value, ok, zeroValue(x.AssertedType))
-	c.line("switch %s{", c.expr(x.X))
-	for i, k := range c.literals {
-		if types.Identical(k.Type(), x.AssertedType) {
-			c.line("case %d:%s,%s=%s(%s),true", i+2, value, ok, k.Type().Underlying(), c.expr(k))
-		}
+	typ := x.AssertedType.Underlying()
+	expr := fmt.Sprintf("%s(%s.Word)", typ, src)
+	if textType(typ) {
+		expr = src + ".Text"
+	} else if typ == types.Typ[types.Bool] {
+		expr = src + ".Word!=0"
 	}
-	c.line("}")
+	c.line("%s,%s=%s,false", value, ok, zeroValue(typ))
+	c.line("if %s.Kind==%d{%s,%s=%s,true}", src, c.typeID(x.AssertedType), value, ok, expr)
 }
