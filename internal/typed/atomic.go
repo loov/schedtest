@@ -27,14 +27,20 @@ func (c *compiler) initialAtomic(x *ssa.Call) bool {
 	kind, _, dst := c.atomicOp(x)
 	switch kind {
 	case "Store":
-		k := c.known(x.Call.Args[1])
+		src := x.Call.Args[1]
+		if v := c.cells[src]; v != nil && v.input != "" {
+			dst.input, dst.initial = v.input, nil
+			return true
+		}
+		k := c.known(src)
 		if k == nil {
 			return false
 		}
 		dst.initial, dst.input = k, ""
 	case "Load":
 		if dst.input != "" {
-			return false
+			c.cells[x] = &cell{typ: x.Type(), input: dst.input}
+			return true
 		}
 		c.constants[x] = dst.initial
 		if dst.initial == nil {
