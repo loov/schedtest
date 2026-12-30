@@ -1,0 +1,212 @@
+// Package typed compiles a closed actor and its helpers to ordinary Go.
+// The generated state can be copied at any choice. It has no dependencies
+// on the compiler, the source files or a runtime representation of SSA.
+package typed
+
+import (
+	"fmt"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// Compile emits declarations for a comparable snapshot named name. The
+// zero value offers the actor's entry. Resume runs until the next choice
+// or return. depth bounds the number of pending helper calls.
+func Compile(setup *ssa.Function, name string, depth int) ([]byte, error) {
+	if !token.IsIdentifier(name) || name == "_" || depth < 1 {
+		return nil, fmt.Errorf("invalid snapshot name or stack depth")
+	}
+	c := &compiler{name: name, depth: depth, vars: make(map[ssa.Value]string), blocks: make(map[*ssa.BasicBlock]int), calls: make(map[*ssa.Function][]*ssa.Call), pc: make(map[*ssa.Call]int)}
+	lib := setup.Prog.ImportedPackage("github.com/loov/schedtest")
+	if lib == nil {
+		return nil, at(setup, setup.Pos(), "missing schedtest import")
+	}
+	method := func(typ, name string) types.Object {
+		obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(lib.Pkg.Scope().Lookup(typ).Type()), false, lib.Pkg, name)
+		return obj
+	}
+	c.step, c.choose = method("Actor", "Step"), method("Actor", "Choose")
+	if len(setup.Blocks) != 1 || len(setup.Params) != 1 || setup.Signature.Results().Len() != 0 || len(setup.FreeVars) != 0 {
+		return nil, at(setup, setup.Pos(), "need a single actor setup")
+	}
+	var actor *ssa.Function
+	for _, ins := range setup.Blocks[0].Instrs {
+		switch x := ins.(type) {
+		case *ssa.DebugRef, *ssa.Return:
+			continue
+		case *ssa.Call:
+			target := x.Call.StaticCallee()
+			if actor == nil && target != nil && target.Object() == method("Scenario", "Go") && x.Call.Args[0] == setup.Params[0] {
+				label, ok := literal(x.Call.Args[1])
+				fn, direct := x.Call.Args[2].(*ssa.Function)
+				if ok && direct && fn.Pkg == setup.Pkg && len(fn.FreeVars) == 0 {
+					if label == "" {
+						label = "actor0"
+					}
+					actor = fn
+					c.offers = append(c.offers, offer{0, label, 1})
+					continue
+				}
+			}
+		}
+		return nil, at(setup, ins.Pos(), "need one Scenario.Go with a constant name and a closed actor")
+	}
+	if actor == nil {
+		return nil, at(setup, setup.Pos(), "missing actor")
+	}
+	c.functions = []*ssa.Function{actor}
+	for i := 0; i < len(c.functions); i++ {
+		if err := c.scan(c.functions[i]); err != nil {
+			return nil, err
+		}
+	}
+	return c.emit()
+}
+
+type offer struct {
+	pc    int
+	label string
+	count int
+}
+
+type compiler struct {
+	name         string
+	depth        int
+	step, choose types.Object
+	functions    []*ssa.Function
+	blocks       map[*ssa.BasicBlock]int
+	vars         map[ssa.Value]string
+	values       []ssa.Value
+	pc           map[*ssa.Call]int
+	calls        map[*ssa.Function][]*ssa.Call
+	offers       []offer
+}
+
+func at(fn *ssa.Function, pos token.Pos, why string) error {
+	if !pos.IsValid() {
+		pos = fn.Pos()
+	}
+	return fmt.Errorf("%s: %s", fn.Prog.Fset.Position(pos), why)
+}
+
+func literal(x ssa.Value) (string, bool) {
+	v, ok := x.(*ssa.Const)
+	if !ok || v.Value == nil || v.Value.Kind() != constant.String {
+		return "", false
+	}
+	return constant.StringVal(v.Value), true
+}
+
+func scalar(t types.Type) bool {
+	return types.Identical(t, types.Typ[types.Int]) || types.Identical(t, types.Typ[types.Bool])
+}
+
+func (c *compiler) variable(v ssa.Value) {
+	for _, use := range *v.Referrers() {
+		if _, debug := use.(*ssa.DebugRef); !debug {
+			c.vars[v] = fmt.Sprintf("v%d", len(c.values))
+			c.values = append(c.values, v)
+			return
+		}
+	}
+	c.vars[v] = "_"
+}
+
+func (c *compiler) scan(fn *ssa.Function) error {
+	if len(fn.Blocks) == 0 {
+		return at(fn, fn.Pos(), "missing actor body")
+	}
+	for _, p := range fn.Params[1:] {
+		c.variable(p)
+	}
+	for _, b := range fn.Blocks {
+		c.blocks[b] = len(c.blocks)
+		for _, ins := range b.Instrs {
+			switch x := ins.(type) {
+			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Return:
+				continue
+			case *ssa.BinOp:
+				if scalar(x.X.Type()) && scalar(x.Y.Type()) {
+					switch x.Op {
+					case token.ADD, token.SUB, token.MUL, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+						c.variable(x)
+						continue
+					case token.SHL, token.SHR:
+						if call, ok := x.Y.(*ssa.Call); ok && c.isChoice(call) {
+							c.variable(x)
+							continue
+						}
+					}
+				}
+			case *ssa.MakeInterface:
+				if _, ok := literal(x.X); ok && types.Identical(x.X.Type(), types.Typ[types.String]) {
+					continue
+				}
+			case *ssa.Panic:
+				if _, ok := x.X.(*ssa.MakeInterface); ok {
+					continue
+				}
+			case *ssa.Call:
+				if err := c.call(fn, x); err != nil {
+					return err
+				}
+				continue
+			}
+			return at(fn, ins.Pos(), fmt.Sprintf("unsupported typed instruction %T", ins))
+		}
+	}
+	return nil
+}
+
+func (c *compiler) isChoice(x *ssa.Call) bool {
+	fn := x.Call.StaticCallee()
+	return fn != nil && fn.Object() == c.choose
+}
+
+func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
+	target := x.Call.StaticCallee()
+	args := x.Call.Args
+	if target == nil || len(args) == 0 || args[0] != fn.Params[0] {
+		return at(fn, x.Pos(), "need a direct call with the current actor")
+	}
+	pc := len(c.pc) + 1
+	c.pc[x] = pc
+	if target.Object() == c.step || target.Object() == c.choose {
+		label, ok := literal(args[1])
+		if !ok {
+			return at(fn, x.Pos(), "need a constant label")
+		}
+		count := 1
+		if target.Object() == c.choose {
+			n, ok := args[2].(*ssa.Const)
+			if !ok {
+				return at(fn, x.Pos(), "need a constant choice count")
+			}
+			v, ok := constant.Int64Val(n.Value)
+			if !ok || v <= 0 || int64(int(v)) != v {
+				return at(fn, x.Pos(), "need a positive choice count")
+			}
+			count = int(v)
+		}
+		c.offers = append(c.offers, offer{pc, label, count})
+	} else {
+		if target.Pkg != fn.Pkg || target.Signature.Recv() != nil || len(target.FreeVars) != 0 || !scalar(x.Type()) || target.Signature.Variadic() {
+			return at(fn, x.Pos(), "need a package helper with a single scalar result")
+		}
+		for _, p := range target.Params[1:] {
+			if !scalar(p.Type()) {
+				return at(fn, x.Pos(), "need scalar helper arguments")
+			}
+		}
+		if !slices.Contains(c.functions, target) {
+			c.functions = append(c.functions, target)
+		}
+		c.calls[target] = append(c.calls[target], x)
+	}
+	c.variable(x)
+	return nil
+}
