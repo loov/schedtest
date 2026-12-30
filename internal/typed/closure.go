@@ -137,12 +137,16 @@ func (c *compiler) callbackJoin(x *ssa.Phi) bool {
 		}
 		choices = append(choices, fn)
 	}
+	c.bindAlternatives(x, choices)
+	return true
+}
+
+func (c *compiler) bindAlternatives(x ssa.Value, choices []*ssa.Function) {
 	if c.alternatives == nil {
 		c.alternatives = map[ssa.Value][]*ssa.Function{}
 	}
 	c.alternatives[x] = choices
 	c.variable(x)
-	return true
 }
 
 func (c *compiler) callSelected(x *ssa.Call, choices []*ssa.Function) error {

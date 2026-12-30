@@ -110,7 +110,20 @@ func (s *initializer) project(cells []*cell, depth int) *cell {
 		fn := first.body.fn
 		for _, v := range cells {
 			if v != nil && v.body.fn != fn {
-				return nil
+				// For different capture-free functions the registration
+				// itself supplies the selector. No environment is shared.
+				result.byActor = make([]*ssa.Function, len(cells))
+				for id, binding := range cells {
+					if binding == nil {
+						binding = first
+					}
+					f := binding.body.fn
+					if f == nil || len(f.FreeVars) != 0 || f.Signature.Variadic() || functionPackage(f) != s.pkg || s.replacements[f] != nil || s.intrinsic != nil && s.intrinsic(f) {
+						return nil
+					}
+					result.byActor[id] = f
+				}
+				return result
 			}
 		}
 		for i, dst := range fn.FreeVars {

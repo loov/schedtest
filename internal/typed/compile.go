@@ -615,6 +615,15 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 				if cell := c.cells[x.X]; x.Op == token.MUL && cell != nil && cell.target != nil {
+					if choices := cell.target.byActor; choices != nil {
+						if c.observers[fn] || c.lanes != nil || len(choices) != len(c.entries) {
+							return at(fn, x.Pos(), "need a fixed actor registration for callback selection")
+						}
+						c.usesIndex = true
+						c.bindAlternatives(x, choices)
+						c.access(x, "read")
+						continue
+					}
 					c.cells[x] = cell.target
 					if fn := cell.target.body.fn; fn != nil {
 						c.callbacks[x] = fn

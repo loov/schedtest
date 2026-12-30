@@ -71,9 +71,11 @@ func TestTypedSelectedCallbacks(t *testing.T) {
 
 func TestTypedSetupCallbacks(t *testing.T) {
 	checkTyped(t, setupCallbackDir, false, []typedFixture{
+		{"Distinct", graph(8, 27, 20, 72)},
 		{"Loop", graph(8, 24, 17, 54)}, {"Pause", graph(4, 5, 2, 2)},
 		{"Captured", graph(2, 5, 4, 4)}, {"CapturedLoop", graph(8, 21, 14, 36)},
 	})
+	checkTyped(t, setupCallbackDir, true, []typedFixture{{"Distinct", graph(15, 44, 30, 240)}})
 }
 
 const setupCaseDir = "internal/compilertest/setupcase"

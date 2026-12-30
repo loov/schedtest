@@ -35,6 +35,7 @@ type cell struct {
 	locker, reader         *cell
 	input                  string
 	body                   closure
+	byActor                []*ssa.Function
 	local, private, handle bool
 	stacked                bool
 	indexed                bool

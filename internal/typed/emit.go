@@ -433,6 +433,10 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 		c.touch(dst)
 	case *ssa.UnOp:
 		if x.Op == token.MUL {
+			if c.alternatives[x] != nil {
+				c.line("%s=id", c.vars[x])
+				return
+			}
 			if c.views.values[x] {
 				c.line("%s=%s", c.vars[x], c.views.headers[c.cells[x.X]].reference())
 				return
