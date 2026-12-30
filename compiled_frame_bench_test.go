@@ -63,7 +63,12 @@ func TestCompiledFrameBenchmarks(t *testing.T) {
 				t.Fatal("missing scenario or frame target")
 			}
 			var graph []byte
-			for _, mode := range []string{"inline", "explicit"} {
+			modes := []string{"inline", "explicit"}
+			switch tc.name {
+			case "FramedCalls", "Trees", "DeepTree", "DeepSum", "Recursion":
+				modes = append(modes, "typed")
+			}
+			for _, mode := range modes {
 				a, err := analyze(fn, ModelConfig{})
 				if err != nil {
 					t.Fatal(err)
@@ -72,7 +77,12 @@ func TestCompiledFrameBenchmarks(t *testing.T) {
 				if mode == "inline" {
 					frame = nil
 				}
-				src, err := emitFixedCalls(fn, &a, frame)
+				var src []byte
+				if mode == "typed" {
+					src, err = typedBenchmark(fn)
+				} else {
+					src, err = emitFixedCalls(fn, &a, frame)
+				}
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -100,7 +110,7 @@ func TestCompiledFrameBenchmarks(t *testing.T) {
 					t.Fatal(err)
 				}
 				if graph != nil && !bytes.Equal(graph, got) {
-					t.Fatal("different reachable graphs, compare", tc.name+".{inline,explicit}.json")
+					t.Fatal("different reachable graphs, compare", tc.name, mode)
 				}
 				graph = got
 				binaries = append(binaries, executable{saved, mode})
@@ -110,7 +120,7 @@ func TestCompiledFrameBenchmarks(t *testing.T) {
 	if t.Failed() || os.Getenv("SCHEDTEST_STUDY_BUILD") != "" {
 		return
 	}
-	logs := map[string]*strings.Builder{"inline": {}, "explicit": {}}
+	logs := map[string]*strings.Builder{"inline": {}, "explicit": {}, "typed": {}}
 	for range 20 {
 		for _, run := range binaries {
 			data := runTestCommand(t, structDir, run.bin, "-test.run=^$", bench, "-test.benchtime=200ms", "-test.benchmem")

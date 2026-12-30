@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/scanner"
 	"go/token"
@@ -17,8 +18,6 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// The generated declarations must stand alone. Only the test adapter
-// imports schedtest to drive them and compare against managed frames.
 type typedFixture struct {
 	name   string
 	checks machineChecks
@@ -64,40 +63,8 @@ func checkTyped(t *testing.T, dir string, fixtures []typedFixture) {
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
-		fset := token.NewFileSet()
-		file, err := parser.ParseFile(fset, "generated.go", "package standalone\n"+string(code), 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := new(types.Config).Check("standalone", fset, []*ast.File{file}, nil); err != nil {
-			t.Fatalf("%s: %v\n%s", tc.name, err, code)
-		}
-		var src compiler.Source
-		src.Line("package %s", pkg.Pkg.Name())
-		src.Line("import @st %q", "github.com/loov/schedtest")
-		src.Line("%s", code)
-		src.Line(`func @machineSSA() @st.Machine[@worldSSA] {
-			m := @st.Machine[@worldSSA]{
-				Actors: 1,
-				Access: func(@worldSSA,int)@st.Access{return @st.Access{}},
-				Mutation: &@st.Mutation[@worldSSA]{
-					Bind: @st.TrackPart[@worldSSA],
-					Offer: func(s *@worldSSA, _ int)(string,int){return s.Offer()},
-					Access: func(*@worldSSA,int)@st.Access{return @st.Access{}},
-					Apply: func(s *@worldSSA,c @st.Choice){s.Resume(c.Variant)},
-				},
-				Offer: func(s @worldSSA, _ int)(string,int){return s.Offer()},
-				Resume: func(s @worldSSA,c @st.Choice) @worldSSA {s.Resume(c.Variant);return s},
-				Check: func(s @worldSSA)error {
-					if s.Limited {return @st.Limitation("typed execution limit")}
-					if s.Assertion {return @st.Violation(s.Fault)}
-					if s.Fault!="" {return @st.NewModelPanic(s.Fault,"string")}
-					return nil
-				},
-			}
-			@st.BindEntry(&m,nil)
-			return m
-		}`)
+		checkStandalone(t, fn, code)
+		src := typedMachine(fn, code)
 		src = append(src, modelFactory(fn)...)
 		addFixtureSource(t, dir, files, prefix+"layout", src.Bind(prefix))
 		ids[i], _ = d.bind(prefix, fn, tc.checks)
@@ -149,4 +116,107 @@ func TestTypedRejections(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Only the adapter imports schedtest. The snapshot itself needs no importer.
+func checkStandalone(t *testing.T, fn *ssa.Function, code []byte) {
+	t.Helper()
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "generated.go", "package standalone\n"+string(code), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := new(types.Config).Check("standalone", fset, []*ast.File{file}, nil); err != nil {
+		t.Fatalf("%s: %v\n%s", fn, err, code)
+	}
+}
+
+func typedMachine(fn *ssa.Function, code []byte) compiler.Source {
+	var src compiler.Source
+	src.Line("package %s", fn.Pkg.Pkg.Name())
+	src.Line("import @st %q", "github.com/loov/schedtest")
+	src.Line("%s", code)
+	src.Line(`func @machineSSA() @st.Machine[@worldSSA] {
+			m := @st.Machine[@worldSSA]{
+				Actors: 1,
+				Access: func(@worldSSA,int)@st.Access{return @st.Access{}},
+				Mutation: &@st.Mutation[@worldSSA]{
+					Bind: @st.TrackPart[@worldSSA],
+					Offer: func(s *@worldSSA, _ int)(string,int){return s.Offer()},
+					Access: func(*@worldSSA,int)@st.Access{return @st.Access{}},
+					Apply: func(s *@worldSSA,c @st.Choice){s.Resume(c.Variant)},
+				},
+				Offer: func(s @worldSSA, _ int)(string,int){return s.Offer()},
+				Resume: func(s @worldSSA,c @st.Choice) @worldSSA {s.Resume(c.Variant);return s},
+				Check: func(s @worldSSA)error {
+					if s.Limited {return @st.Limitation("typed execution limit")}
+					if s.Assertion {return @st.Violation(s.Fault)}
+					if s.Fault!="" {return @st.NewModelPanic(s.Fault,"string")}
+					return nil
+				},
+			}
+			@st.BindEntry(&m,nil)
+			return m
+		}`)
+
+	return src
+}
+
+func typedBenchmark(fn *ssa.Function) ([]byte, error) {
+	code, err := typed.Compile(fn, "worldSSA", 20)
+	if err != nil {
+		return nil, err
+	}
+	return format.Source(typedMachine(fn, code).Bind(""))
+}
+
+// Compare the same source sites across compiler changes, independently
+// of the fixed layout selector. Emission alone is not a successful build.
+func TestTypedCoverage(t *testing.T) {
+	if os.Getenv("SCHEDTEST_STUDY_TYPED") == "" {
+		t.Skip("set SCHEDTEST_STUDY_TYPED to survey typed snapshots")
+	}
+	var results testInventory
+	t.Cleanup(func() { results.report(t, "typed") })
+	dirs, err := filepath.Glob("examples/*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var built, analyzed int
+	for _, dir := range append(dirs, modelDir) {
+		info, err := os.Stat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.IsDir() {
+			continue
+		}
+		t.Run(dir, func(t *testing.T) {
+			pkg := loadTestPackage(t, dir)
+			programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
+			defer programScopes.Delete(pkg.Prog)
+			visitScenarios(pkg, func(fn *ssa.Function) {
+				if len(fn.Params) != 1 || fn.Signature.Variadic() || fn.Signature.Results().Len() != 0 || fn.TypeParams().Len() != 0 || len(fn.FreeVars) != 0 {
+					return
+				}
+				r := inventorySite(fn)
+				defer func() { results = append(results, r) }()
+				if _, err := analyzeFixture(fn); err != nil {
+					r.Outcome, r.Diagnostic = "analysis-error", err.Error()
+					return
+				}
+				analyzed++
+				code, err := typed.Compile(fn, "Snapshot", 20)
+				if err != nil {
+					r.Outcome, r.Diagnostic = "rejected", err.Error()
+					return
+				}
+				r.Outcome = "build-failure"
+				checkStandalone(t, fn, code)
+				r.Outcome = "built"
+				built++
+			})
+		})
+	}
+	t.Logf("%d source sites, %d analyzed, %d typed snapshots type-checked", len(results), analyzed, built)
 }
