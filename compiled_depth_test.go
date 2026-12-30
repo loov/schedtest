@@ -193,7 +193,7 @@ func %s(s *st.Scenario) {
 					if err != nil {
 						t.Fatal(err)
 					}
-				} else if err == nil || !strings.Contains(err.Error(), ".go:") || !strings.Contains(err.Error(), mode.want) {
+				} else if !diagnosticAt(err, "", 0) || !strings.Contains(err.Error(), mode.want) {
 					t.Fatalf("want source diagnostic for %q, got %v", mode.want, err)
 				}
 			})
@@ -205,9 +205,12 @@ func %s(s *st.Scenario) {
 // it or skips zero. Report that call in both layouts.
 func TestCompiledSiblingDiagnostic(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
-	for _, tc := range []struct{ setup, helper, site string }{
-		{"NondecreasingSibling", "stuckRight", "sibling.go:42:"},
-		{"SkipZeroSibling", "skipZero", "skip.go:17:"},
+	for _, tc := range []struct {
+		setup, helper, file string
+		line                int
+	}{
+		{"NondecreasingSibling", "stuckRight", "sibling.go", 42},
+		{"SkipZeroSibling", "skipZero", "skip.go", 17},
 	} {
 		fn, helper := pkg.Func(tc.setup), pkg.Func(tc.helper)
 		if fn == nil || helper == nil {
@@ -219,8 +222,8 @@ func TestCompiledSiblingDiagnostic(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := emitFixedCalls(fn, &a, frame); err == nil || !strings.Contains(err.Error(), tc.site) {
-					t.Fatalf("want the second call at %s got %v", tc.site, err)
+				if _, err := emitFixedCalls(fn, &a, frame); !diagnosticAt(err, tc.file, tc.line) {
+					t.Fatalf("want the second call at %s:%d got %v", tc.file, tc.line, err)
 				}
 			})
 		}

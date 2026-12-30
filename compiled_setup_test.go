@@ -3,7 +3,6 @@ package schedtest
 import (
 	"bytes"
 	_ "embed"
-	"strings"
 	"testing"
 )
 
@@ -69,7 +68,7 @@ func TestFixedSetupGlobal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := emitFixed(fn, &a); err == nil || !strings.Contains(err.Error(), "operand_order_test.go:") {
+		if _, err := emitFixed(fn, &a); !diagnosticAt(err, "operand_order_test.go", 0) {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
@@ -81,7 +80,7 @@ func TestFixedSetupGlobal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := emitFixed(fn, &a); err == nil || !strings.Contains(err.Error(), "declared.go:") {
+		if _, err := emitFixed(fn, &a); !diagnosticAt(err, "declared.go", 0) {
 			t.Fatalf("missing initialization diagnostic: %v", err)
 		}
 	})

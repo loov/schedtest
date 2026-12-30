@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/loov/schedtest/internal/compiler"
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"github.com/loov/schedtest/internal/contract"
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
@@ -66,7 +67,8 @@ func fixedConfig(fn *ssa.Function, a *analysis, frame *ssa.Function) (compiler.F
 	// FreshGlobals records zeroed cells and relies on executing the
 	// package initializer before setup. The overlay cannot omit it.
 	if a.pkgInit != nil {
-		return compiler.FixedConfig{}, fmt.Errorf("%s: cannot run package initialization in fixed setup", fn.Prog.Fset.Position(fn.Pos()))
+		pos := fn.Prog.Fset.Position(fn.Pos())
+		return compiler.FixedConfig{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: cannot run package initialization in fixed setup", pos)}
 	}
 	// Use only values that analysis can recreate in the model. A
 	// mutable cell without an initializer starts at its zero value.
@@ -126,7 +128,11 @@ func fixedConfig(fn *ssa.Function, a *analysis, frame *ssa.Function) (compiler.F
 }
 
 func fixedOperands(fn *ssa.Function) (map[*ssa.BasicBlock][]ssa.Instruction, []ssa.Instruction) {
-	return orderOperands(fn).FixedBlocks(fn)
+	order, err := tryOrderOperands(fn)
+	if err != nil {
+		panic(err)
+	}
+	return order.FixedBlocks(fn)
 }
 
 const boundaryTag = "schedtest_ssa"
@@ -336,11 +342,14 @@ func testingSchedtest(pkg *ssa.Package) bool {
 // model limitations during either phase as source diagnostics.
 func recoverFixed(fn *ssa.Function, err *error) {
 	if v := recover(); v != nil {
-		if l, ok := v.(limitation); ok {
+		switch l := v.(type) {
+		case limitation:
 			*err = fmt.Errorf("%s: %w", fn, Limitation(l))
-			return
+		case *flow.Refusal:
+			*err = &compiler.Diagnostic{Pos: l.Pos, Err: fmt.Errorf("%s: %w", fn, Limitation(l.Error()))}
+		default:
+			panic(v)
 		}
-		panic(v)
 	}
 }
 

@@ -30,8 +30,7 @@ func (a *analysis) table(t types.Type) int64 {
 // assertion alone needs no method bodies. Each round pairs new call sites
 // with every table and earlier sites with new tables only, so every pair
 // is checked once.
-func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, []string), replace func(*ssa.Function) (*ssa.Function, string)) []string {
-	var issues []string
+func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, []string), replace func(*ssa.Function) (*ssa.Function, string), report func(ssa.Instruction, string)) {
 	var sites []ssa.CallInstruction
 	scanned, tables := 0, 0
 	for scanned < len(a.functions) || tables < len(a.tables) {
@@ -59,12 +58,11 @@ func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, 
 			}
 			for j := from; j < tables; j++ {
 				if issue := a.resolve(root, site, j, visit, replace); issue != "" {
-					issues = append(issues, position(site)+": "+issue)
+					report(site, issue)
 				}
 			}
 		}
 	}
-	return issues
 }
 
 // resolve binds the method a call site needs on one dispatch table and

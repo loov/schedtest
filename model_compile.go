@@ -562,6 +562,14 @@ func (f *functionLayout) orderCode(init *analysis) {
 
 // orderOperands returns nil if every operand of fn can stay where it is.
 func orderOperands(fn *ssa.Function) *flow.Order {
+	order, err := tryOrderOperands(fn)
+	if err != nil {
+		panic(limitation(err.Error()))
+	}
+	return order
+}
+
+func tryOrderOperands(fn *ssa.Function) (*flow.Order, error) {
 	// The order and its synthetic instructions depend only on this SSA
 	// body. Per-machine filtering and register binding happen later.
 	shared, ok := programScopes.Load(fn.Prog)
@@ -570,14 +578,17 @@ func orderOperands(fn *ssa.Function) *flow.Order {
 	}
 	orders := &shared.(*scopes).operands
 	if order, ok := orders.Load(fn); ok {
-		return order.(*flow.Order)
+		return order.(*flow.Order), nil
 	}
-	// A refused order panics. Publish only completed results.
-	order, _ := orders.LoadOrStore(fn, computeOperandOrder(fn))
-	return order.(*flow.Order)
+	computed, err := computeOperandOrder(fn)
+	if err != nil {
+		return nil, err
+	}
+	order, _ := orders.LoadOrStore(fn, computed)
+	return order.(*flow.Order), nil
 }
 
-func computeOperandOrder(fn *ssa.Function) *flow.Order {
+func computeOperandOrder(fn *ssa.Function) (*flow.Order, error) {
 	// The library models are written for the order of go/ssa.
 	outer := fn
 	for outer.Parent() != nil {
@@ -587,11 +598,7 @@ func computeOperandOrder(fn *ssa.Function) *flow.Order {
 		outer = orig
 	}
 	if outer.Pkg == nil || outer.Pkg.Pkg.Path() == libModelPath {
-		return nil
+		return nil, nil
 	}
-	order, err := flow.OrderOperands(fn, needsGoEquality)
-	if err != nil {
-		panic(limitation(err.Error()))
-	}
-	return order
+	return flow.OrderOperands(fn, needsGoEquality)
 }

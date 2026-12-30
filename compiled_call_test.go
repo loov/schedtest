@@ -46,7 +46,7 @@ func TestCompiledLocalCase(t *testing.T) {
 		t.Fatal("expected two frame cases")
 	}
 	for _, setup := range setups {
-		if _, err := compileFixedSetup(setup); err == nil || !strings.Contains(err.Error(), "local_test.go:") {
+		if _, err := compileFixedSetup(setup); !diagnosticAt(err, "local_test.go", 0) {
 			t.Errorf("%s: missing fixed layout diagnostic: %v", setup, err)
 		}
 	}

@@ -3,14 +3,15 @@
 package fixturetest
 
 import (
+	"go/token"
 	"testing"
 
 	st "github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
 
-func Rejected(setup any, shared bool, reason string) {
-	register(identify(setup, shared), fixture{rejection: reason})
+func Rejected(setup any, shared bool, reason, file string, line int) {
+	register(identify(setup, shared), fixture{rejection: reason, pos: token.Position{Filename: file, Line: line}})
 }
 
 func Register[S comparable](setup Setup, shared bool, fixed func() st.Machine[S]) {

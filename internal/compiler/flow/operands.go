@@ -164,11 +164,11 @@ type change struct {
 func OrderOperands(fn *ssa.Function, needsGoEquality func(types.Type) bool) (order *Order, err error) {
 	defer func() {
 		if v := recover(); v != nil {
-			fail, ok := v.(refusal)
+			fail, ok := v.(*Refusal)
 			if !ok {
 				panic(v)
 			}
-			err = fail.err
+			err = fail
 		}
 	}()
 	if !slices.ContainsFunc(fn.Blocks, func(b *ssa.BasicBlock) bool {
@@ -774,11 +774,19 @@ func (o *orderer) unordered(ins ssa.Instruction) {
 	o.refuse(ins.Pos(), "internal error: "+KindName(ins)+" runs before its operands")
 }
 
-type refusal struct{ err error }
+// Refusal identifies the operand whose evaluation order cannot be modeled.
+type Refusal struct {
+	Pos    token.Position
+	Reason string
+}
+
+func (r *Refusal) Error() string {
+	return fmt.Sprintf("%s:%d: %s", filepath.Base(r.Pos.Filename), r.Pos.Line, r.Reason)
+}
 
 func (o *orderer) refuse(at token.Pos, reason string) {
 	pos := o.fn.Prog.Fset.Position(at)
-	panic(refusal{fmt.Errorf("%s:%d: %s", filepath.Base(pos.Filename), pos.Line, reason)})
+	panic(&Refusal{Pos: pos, Reason: reason})
 }
 
 // dependents returns the instructions that need the effect of ins.

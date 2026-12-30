@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"fmt"
 	"go/constant"
 	"go/token"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/compiler/flow"
 	"github.com/loov/schedtest/internal/compiler/typeinfo"
 	"golang.org/x/tools/go/ssa"
@@ -152,7 +154,15 @@ func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		a.replacements[target] = impl
 		return impl, ""
 	}
-	var issues []string
+	type issue struct {
+		pos  token.Position
+		text string
+	}
+	var issues []issue
+	reportAt := func(ins ssa.Instruction, msg string) {
+		pos := instructionPosition(ins)
+		issues = append(issues, issue{pos, fmt.Sprintf("%s:%d: %s", filepath.Base(pos.Filename), pos.Line, msg)})
+	}
 	params := make(typeinfo.ParameterCache)
 	var pointer types.Type
 	var callbacks, timerControl, valueCAS bool
@@ -186,11 +196,7 @@ func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					continue
 				}
 				report := func(msg string) {
-					pos := fn.Prog.Fset.Position(ins.Pos())
-					if !pos.IsValid() {
-						pos = fn.Prog.Fset.Position(fn.Pos())
-					}
-					issues = append(issues, fmt.Sprintf("%s:%d: %s\n    %s", filepath.Base(pos.Filename), pos.Line, msg, strings.Join(path, " → ")))
+					reportAt(ins, msg+"\n    "+strings.Join(path, " → "))
 				}
 				var static *ssa.Function
 				var operation *intrinsic
@@ -484,7 +490,7 @@ func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	}
 	shared := a.programScopes(root.Prog)
 	if order, err := shared.order(); err != nil {
-		issues = append(issues, err.Error())
+		issues = append(issues, issue{text: err.Error()})
 	} else if len(order.before)+len(order.by) > 0 {
 		a.lockOrder = order
 		a.holders = true
@@ -499,7 +505,7 @@ func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		if a.unwinds {
 			a.recoverTables(root.Prog)
 		}
-		issues = append(issues, a.resolveMethods(root, visit, replace)...)
+		a.resolveMethods(root, visit, replace, reportAt)
 		if len(declared) > len(a.typeInvariants) {
 			held := a.heldTypes(root)
 			for t, fn := range declared {
@@ -513,22 +519,30 @@ func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	a.dispatchTimers = callbacks && timerControl
 	for _, key := range cfg.Yield {
 		if used[key] == nil {
-			issues = append(issues, "unused yield for "+key)
+			issues = append(issues, issue{text: "unused yield for " + key})
 		}
 	}
 	for _, key := range cfg.Reject {
 		if used[key] == nil {
-			issues = append(issues, "unused rejection for "+key)
+			issues = append(issues, issue{text: "unused rejection for " + key})
 		}
 	}
 	for key := range cfg.Replace {
 		if used[key] == nil {
-			issues = append(issues, "unused replacement for "+key)
+			issues = append(issues, issue{text: "unused replacement for " + key})
 		}
 	}
 	if len(issues) > 0 {
-		slices.Sort(issues)
-		return a, fmt.Errorf("model: %s", strings.Join(slices.Compact(issues), "\n"))
+		slices.SortFunc(issues, func(a, b issue) int { return strings.Compare(a.text, b.text) })
+		var errs []error
+		for _, issue := range slices.Compact(issues) {
+			err := errors.New(issue.text)
+			if issue.pos.IsValid() {
+				err = &compiler.Diagnostic{Pos: issue.pos, Err: err}
+			}
+			errs = append(errs, err)
+		}
+		return a, fmt.Errorf("model: %w", errors.Join(errs...))
 	}
 	if valueCAS {
 		a.boxStorage = make(map[*ssa.MakeInterface]boxStorage)

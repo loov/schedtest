@@ -3,7 +3,9 @@
 package fixturetest
 
 import (
+	"errors"
 	"fmt"
+	"go/token"
 
 	st "github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/compiler"
@@ -135,7 +137,11 @@ func (h *host) Bind(fn *ssa.Function, layout compiler.TestLayout) string {
 		h.registrations.Line("func init(){")
 	}
 	if rejected != nil {
-		h.registrations.Line("@fixture.Rejected(%s,%t,%q)", fn.Name(), shared, rejected.Error())
+		var pos token.Position
+		if d, ok := errors.AsType[*compiler.Diagnostic](rejected); ok {
+			pos = d.Pos
+		}
+		h.registrations.Line("@fixture.Rejected(%s,%t,%q,%q,%d)", fn.Name(), shared, rejected.Error(), pos.Filename, pos.Line)
 	} else if h.lanes && !shared {
 		h.registrations.Line("@fixture.RegisterLanes(%s,%smachineSSA)", fn.Name(), prefix)
 	} else {

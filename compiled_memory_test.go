@@ -3,7 +3,6 @@ package schedtest
 import (
 	_ "embed"
 	"fmt"
-	"strings"
 	"testing"
 )
 
@@ -80,7 +79,7 @@ func LocalCapture(s *st.Scenario) {
 				if err != nil {
 					t.Fatal(err)
 				}
-			} else if err == nil || !strings.Contains(err.Error(), "depth_bench_test.go:") {
+			} else if !diagnosticAt(err, "depth_bench_test.go", 0) {
 				t.Fatalf("want source diagnostic, got %v", err)
 			}
 		})

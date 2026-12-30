@@ -2,7 +2,6 @@ package schedtest
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
@@ -64,7 +63,7 @@ func Use%[1]s(s *st.Scenario) {
 					if err != nil {
 						t.Errorf("explicit=%t: %v", frame != nil, err)
 					}
-				} else if err == nil || !strings.Contains(err.Error(), "depth_bench_test.go:") {
+				} else if !diagnosticAt(err, "depth_bench_test.go", 0) {
 					t.Errorf("explicit=%t: want a source diagnostic, got %v", frame != nil, err)
 				}
 			}
@@ -133,7 +132,7 @@ func Use%[1]s(s *st.Scenario) {
 					if err != nil {
 						t.Errorf("explicit=%t: %v", frame != nil, err)
 					}
-				} else if err == nil || !strings.Contains(err.Error(), "depth_bench_test.go:") {
+				} else if !diagnosticAt(err, "depth_bench_test.go", 0) {
 					t.Errorf("explicit=%t: want a source diagnostic, got %v", frame != nil, err)
 				}
 			}

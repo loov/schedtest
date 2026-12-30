@@ -195,14 +195,22 @@ func (e *emitter) replaySite(fn *ssa.Function, p token.Pos) string {
 	return where
 }
 
-type unsupported string
+// Diagnostic retains the logical source position, including //line
+// directives, when an error crosses the specialization boundary.
+type Diagnostic struct {
+	Pos token.Position
+	Err error
+}
+
+func (d *Diagnostic) Error() string { return d.Err.Error() }
+func (d *Diagnostic) Unwrap() error { return d.Err }
 
 func fail(fn *ssa.Function, ins ssa.Instruction, reason string) {
 	p := fn.Pos()
-	if ins != nil {
+	if ins != nil && ins.Pos().IsValid() {
 		p = ins.Pos()
 	}
-	panic(unsupported(fmt.Sprintf("%s: %s: %s", site(fn, p), fn, reason)))
+	panic(&Diagnostic{Pos: fn.Prog.Fset.Position(p), Err: fmt.Errorf("%s: %s: %s", site(fn, p), fn, reason)})
 }
 
 // LockObservations records which lock state the model can observe.
@@ -239,8 +247,8 @@ type FixedConfig struct {
 func Fixed(root *ssa.Function, cfg FixedConfig) (src Source, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			if msg, ok := r.(unsupported); ok {
-				err = fmt.Errorf("%s: %s", root, msg)
+			if msg, ok := r.(*Diagnostic); ok {
+				err = fmt.Errorf("%s: %w", root, msg)
 				return
 			}
 			panic(r)

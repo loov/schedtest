@@ -4,7 +4,6 @@ import (
 	_ "embed"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/gosource"
@@ -135,7 +134,7 @@ func TestCompiledFrameDiagnostics(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := emitFixedCalls(fn, &a, pkg(t).Func(tc.helper)); err == nil || !strings.Contains(err.Error(), "recursive.go:") {
+			if _, err := emitFixedCalls(fn, &a, pkg(t).Func(tc.helper)); !diagnosticAt(err, "recursive.go", 0) {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})

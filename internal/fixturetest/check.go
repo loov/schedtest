@@ -2,6 +2,7 @@
 package fixturetest
 
 import (
+	"go/token"
 	"os"
 	"reflect"
 	"runtime"
@@ -35,6 +36,7 @@ type fixture struct {
 	lanes     func(*testing.T, Partition)
 	replay    func(*testing.T, fixtureargs.Replay)
 	rejection string
+	pos       token.Position
 }
 
 // Generated init functions populate the table before any test runs.
@@ -154,14 +156,14 @@ func RequireFixed(t *testing.T, setups ...Setup) {
 // Reject requires the compiler to have attempted specialization.
 func Reject(t *testing.T, setup Setup) string {
 	t.Helper()
-	return reject(t, identify(setup, false))
+	return reject(t, identify(setup, false)).rejection
 }
 
-func reject(t *testing.T, k key) string {
+func reject(t *testing.T, k key) fixture {
 	t.Helper()
 	f := lookup(t, k)
 	if f.rejection == "" {
 		t.Fatalf("unexpected fixed layout for %s (shared=%t)", runtime.FuncForPC(k.pc).Name(), k.shared)
 	}
-	return f.rejection
+	return f
 }

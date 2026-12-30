@@ -389,12 +389,17 @@ func (c *laneScan) laneOf(ids []int64, id int64) int {
 }
 
 // position formats where an instruction is.
-func position(ins ssa.Instruction) string {
+func instructionPosition(ins ssa.Instruction) token.Position {
 	fn := ins.Parent()
 	pos := fn.Prog.Fset.Position(ins.Pos())
 	if !pos.IsValid() {
 		pos = fn.Prog.Fset.Position(fn.Pos())
 	}
+	return pos
+}
+
+func position(ins ssa.Instruction) string {
+	pos := instructionPosition(ins)
 	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
 }
 

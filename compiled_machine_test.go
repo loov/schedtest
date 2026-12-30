@@ -1,8 +1,10 @@
 package schedtest
 
 import (
+	"errors"
 	"fmt"
 	"go/format"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +14,26 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
+
+// An empty file or zero line leaves that part of the position unconstrained.
+func diagnosticAt(err error, file string, line int) bool {
+	d, ok := errors.AsType[*compiler.Diagnostic](err)
+	if !ok || !d.Pos.IsValid() || d.Pos.Filename == "" {
+		return false
+	}
+	return (file == "" || filepath.Base(d.Pos.Filename) == file) && (line == 0 || d.Pos.Line == line)
+}
+
+func TestDiagnosticAt(t *testing.T) {
+	msg := errors.New("other.go:5: referenced from setup.go:8")
+	err := errors.Join(errors.New("analysis"), &compiler.Diagnostic{
+		Pos: token.Position{Filename: "pkg/other.go", Line: 5}, Err: msg,
+	})
+	if !diagnosticAt(err, "other.go", 5) || diagnosticAt(err, "other.go", 8) ||
+		diagnosticAt(err, "setup.go", 8) || diagnosticAt(msg, "other.go", 5) {
+		t.Fatal("expected only the structured position to match")
+	}
+}
 
 func loadTestPackage(t testing.TB, dir string) *ssa.Package {
 	t.Helper()

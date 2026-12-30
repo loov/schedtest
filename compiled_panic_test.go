@@ -53,7 +53,7 @@ func consume(){recover()}
 				if err != nil {
 					t.Fatal(err)
 				}
-			} else if err == nil || !strings.Contains(err.Error(), "depth_bench_test.go:") {
+			} else if !diagnosticAt(err, "depth_bench_test.go", 0) {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
@@ -145,7 +145,7 @@ func indirectPayload() any {return recover()}
 				if err != nil {
 					t.Fatal(err)
 				}
-			} else if err == nil || !strings.Contains(err.Error(), "depth_bench_test.go:") {
+			} else if !diagnosticAt(err, "depth_bench_test.go", 0) {
 				t.Fatalf("missing source diagnostic: %v", err)
 			}
 		})
