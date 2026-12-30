@@ -4,6 +4,7 @@ import (
 	"go/token"
 	"go/types"
 
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -127,11 +128,11 @@ func (a *analysis) planArray(init *initializer) {
 		case *ssa.IndexAddr:
 			_, index := x.Index.(*ssa.Const)
 			_, value := store.Val.(*ssa.Const)
-			if x.X != tmp || store.Addr != x || !index || !value || len(uses(x)) != 1 {
+			if x.X != tmp || store.Addr != x || !index || !value || len(flow.Uses(x)) != 1 {
 				return
 			}
 		case *ssa.UnOp:
-			if x.Op != token.MUL || x.X != tmp || store.Addr != g || store.Val != x || len(uses(x)) != 1 || len(uses(tmp)) != i/2+1 {
+			if x.Op != token.MUL || x.X != tmp || store.Addr != g || store.Val != x || len(flow.Uses(x)) != 1 || len(flow.Uses(tmp)) != i/2+1 {
 				return
 			}
 			if a.preinitialized == nil {

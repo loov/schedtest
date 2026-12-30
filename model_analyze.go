@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"github.com/loov/schedtest/internal/compiler/typeinfo"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
@@ -824,7 +825,7 @@ func interfaceIssue(i *ssa.MakeInterface) string {
 	}
 	// Boxes stored in assertion arguments carry their dynamic type.
 	// assertionMessage can report that type even for composite values.
-	if types.NewMethodSet(i.Type()).Len() > 0 || dynamicBox(i) || len(uses(i)) <= 1 {
+	if types.NewMethodSet(i.Type()).Len() > 0 || dynamicBox(i) || len(flow.Uses(i)) <= 1 {
 		return ""
 	}
 	return "unsupported interface conversion " + i.String()

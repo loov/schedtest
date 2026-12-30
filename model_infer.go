@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"strings"
 
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -59,12 +60,12 @@ func (v *Executor) inferLanes(first, n int) {
 	if index == nil {
 		panic("InferLanes: no captured indexed slice")
 	}
-	for _, use := range uses(index) {
+	for _, use := range flow.Uses(index) {
 		load, ok := use.(*ssa.UnOp)
 		if !ok || load.Op != token.MUL {
 			panic("InferLanes: mutable actor index")
 		}
-		for _, ref := range uses(load) {
+		for _, ref := range flow.Uses(load) {
 			a, ok := ref.(*ssa.IndexAddr)
 			if !ok || a.Index != load {
 				panic("InferLanes: actor index used outside a slice subscript")
@@ -83,12 +84,12 @@ func (v *Executor) inferLanes(first, n int) {
 // or returns nil.
 func directIndex(slice *ssa.FreeVar) *ssa.FreeVar {
 	var id *ssa.FreeVar
-	for _, ref := range uses(slice) {
+	for _, ref := range flow.Uses(slice) {
 		load, ok := ref.(*ssa.UnOp)
 		if !ok || load.Op != token.MUL {
 			return nil
 		}
-		for _, use := range uses(load) {
+		for _, use := range flow.Uses(load) {
 			a, ok := use.(*ssa.IndexAddr)
 			if !ok || a.X != load {
 				return nil
@@ -105,16 +106,4 @@ func directIndex(slice *ssa.FreeVar) *ssa.FreeVar {
 		}
 	}
 	return id
-}
-
-// uses lists the instructions that consume x, ignoring source-level debug
-// references.
-func uses(x ssa.Value) []ssa.Instruction {
-	var out []ssa.Instruction
-	for _, ref := range *x.Referrers() {
-		if _, debug := ref.(*ssa.DebugRef); !debug {
-			out = append(out, ref)
-		}
-	}
-	return out
 }

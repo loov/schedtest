@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -421,7 +422,7 @@ func initializes(store ssa.Instruction, alloc ssa.Value) bool {
 	if !ok || store.Parent() != a.Parent() {
 		return false
 	}
-	return !slices.ContainsFunc(uses(a), func(use ssa.Instruction) bool {
+	return !slices.ContainsFunc(flow.Uses(a), func(use ssa.Instruction) bool {
 		return !onlyStores(use, a) && !precedes(store, use)
 	})
 }
@@ -433,7 +434,7 @@ func onlyStores(use ssa.Instruction, x ssa.Value) bool {
 	case *ssa.Store:
 		return use.Addr == x
 	case *ssa.FieldAddr:
-		return !slices.ContainsFunc(uses(use), func(ref ssa.Instruction) bool { return !onlyStores(ref, use) })
+		return !slices.ContainsFunc(flow.Uses(use), func(ref ssa.Instruction) bool { return !onlyStores(ref, use) })
 	}
 	return false
 }

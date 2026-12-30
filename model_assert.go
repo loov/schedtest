@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -112,7 +113,7 @@ func (a *analysis) testArgument(free *ssa.FreeVar, param *ssa.Parameter, seen ma
 			}
 			refs := []ssa.Instruction{ins}
 			if closure, ok := ins.(*ssa.MakeClosure); ok {
-				refs = uses(closure)
+				refs = flow.Uses(closure)
 			}
 			for _, ref := range refs {
 				call, ok := ref.(ssa.CallInstruction)

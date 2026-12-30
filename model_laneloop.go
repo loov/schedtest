@@ -317,7 +317,7 @@ func (l *laneLoop) check() ssa.Instruction {
 			if !ok || l.Result(v) {
 				continue
 			}
-			for _, use := range uses(v) {
+			for _, use := range flow.Uses(v) {
 				if to := use.Block(); !l.Body[to] && !code.Dies[to] {
 					return use
 				}

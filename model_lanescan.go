@@ -931,7 +931,7 @@ func (b *laneBody) reports(v ssa.Value) bool {
 			return op.has(asserts)
 		}
 	}
-	return !slices.ContainsFunc(uses(v), func(use ssa.Instruction) bool {
+	return !slices.ContainsFunc(flow.Uses(v), func(use ssa.Instruction) bool {
 		switch use := use.(type) {
 		case *ssa.Panic:
 			if !b.quiet {
@@ -949,12 +949,12 @@ func (b *laneBody) reports(v ssa.Value) bool {
 				return true
 			}
 			args, ok := at.X.(*ssa.Alloc)
-			return !ok || slices.ContainsFunc(uses(args), func(ins ssa.Instruction) bool {
+			return !ok || slices.ContainsFunc(flow.Uses(args), func(ins ssa.Instruction) bool {
 				if at, ok := ins.(*ssa.IndexAddr); ok {
-					return slices.ContainsFunc(uses(at), func(ref ssa.Instruction) bool { return !onlyStores(ref, at) })
+					return slices.ContainsFunc(flow.Uses(at), func(ref ssa.Instruction) bool { return !onlyStores(ref, at) })
 				}
 				list, ok := ins.(*ssa.Slice)
-				return !ok || slices.ContainsFunc(uses(list), func(ins ssa.Instruction) bool { return !call(ins) })
+				return !ok || slices.ContainsFunc(flow.Uses(list), func(ins ssa.Instruction) bool { return !call(ins) })
 			})
 		}
 		return !call(use)
