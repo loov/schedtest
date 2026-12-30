@@ -68,7 +68,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 	if start == nil || step == nil || choose == nil || fatal == nil || index == nil || group == nil {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
-	c := &compiler{linked: linked, replacements: cfg.Replacements,
+	c := &compiler{concrete: map[ssa.Value]types.Type{}, methods: map[*ssa.Call]*ssa.Function{}, linked: linked, replacements: cfg.Replacements,
 		operands: cfg.Operands, ordered: map[*ssa.BasicBlock][]ssa.Instruction{}, moved: map[ssa.Instruction]*ssa.BasicBlock{},
 		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, panicType: cfg.PanicType, handles: map[ssa.Value]bool{},
 		once: onceMethods(setup.Prog), rw: rwMutexMethods(setup.Prog), cond: condMethods(setup.Prog), group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
@@ -149,6 +149,8 @@ type offer struct {
 }
 
 type compiler struct {
+	concrete             map[ssa.Value]types.Type
+	methods              map[*ssa.Call]*ssa.Function
 	replacements         map[*ssa.Function]*ssa.Function
 	formats              fixed.Formats
 	timers               []*timer
@@ -265,7 +267,9 @@ func wordScalar(t types.Type) bool {
 func (c *compiler) variable(v ssa.Value) {
 	for _, use := range *v.Referrers() {
 		if _, cell := v.(*ssa.Alloc); cell {
-			if _, read := use.(*ssa.UnOp); !read || use.Block() == v.Parent().Recover {
+			_, read := use.(*ssa.UnOp)
+			_, field := use.(*ssa.FieldAddr)
+			if (!read && !field) || use.Block() == v.Parent().Recover {
 				continue
 			}
 		}
@@ -324,7 +328,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 		}
 	}
 	for _, p := range fn.Params {
-		if registerType(p.Type()) {
+		if registerType(p.Type()) || c.concrete[p] != nil || c.valueRecord(p.Type()) {
 			c.variable(p)
 		}
 	}
@@ -411,7 +415,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.variable(x)
 					continue
 				}
-				if c.actorLocal(x) {
+				if c.recordLocal(x) || c.actorLocal(x) {
 					continue
 				}
 			case *ssa.Store:
@@ -482,6 +486,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					}
 				}
 			case *ssa.MakeInterface:
+				if c.valueRecord(x.X.Type()) {
+					c.concrete[x] = x.X.Type()
+					c.variable(x)
+					continue
+				}
 				if c.address(x) != nil || c.panicBox(x) {
 					continue
 				}
@@ -491,7 +500,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Panic:
-				if _, ok := x.X.(*ssa.MakeInterface); ok || fixed.IsNilPanic(x) {
+				if box, ok := x.X.(*ssa.MakeInterface); ok && c.panicBox(box) || fixed.IsNilPanic(x) {
 					continue
 				}
 			case *ssa.Call:
@@ -512,8 +521,11 @@ func (c *compiler) isChoice(x *ssa.Call) bool {
 }
 
 func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
+	if x.Call.IsInvoke() && c.concrete[x.Call.Value] != nil && !c.resolveMethod(x) {
+		return at(fn, x.Pos(), "need a direct concrete method")
+	}
 	target := c.callee(x)
-	args := x.Call.Args
+	args := c.arguments(x)
 	if _, _, ok := c.formats.Lookup(x); ok {
 		c.variable(x)
 		return nil
@@ -665,13 +677,13 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 					}
 					continue
 				}
-				if old := c.cells[p]; old != nil && old != v {
+				if old := c.cells[p]; c.concrete[p] != nil || old != nil && old != v {
 					return at(fn, x.Pos(), "helper argument names different cells")
 				}
 				c.cells[p] = v
 				continue
 			}
-			if !registerType(p.Type()) {
+			if !registerType(p.Type()) && !c.bindRecord(p, args[i]) {
 				return at(fn, x.Pos(), "need scalar arguments or fixed cell addresses")
 			}
 		}
@@ -764,6 +776,9 @@ func (c *compiler) callee(call *ssa.Call) *ssa.Function {
 	// Resolve only the original declaration. A separate replacement
 	// of the implementation applies to its own call sites.
 	fn := call.Call.StaticCallee()
+	if actual := c.methods[call]; actual != nil {
+		fn = actual
+	}
 	if impl := c.replacements[fn]; impl != nil {
 		return impl
 	}

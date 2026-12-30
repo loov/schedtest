@@ -43,6 +43,9 @@ func (c *compiler) localVariable(addr ssa.Value) bool {
 }
 
 func (c *compiler) localType(v ssa.Value) types.Type {
+	if t := c.concrete[v]; t != nil {
+		return t.Underlying()
+	}
 	if cell := c.cells[v]; cell != nil && cell.indexValue == v {
 		return types.Typ[types.Int]
 	}
@@ -112,6 +115,9 @@ func (c *compiler) actorLocal(a *ssa.Alloc) bool {
 }
 
 func (v *cell) reference() string {
+	if v.register != nil {
+		return v.field
+	}
 	if v.local {
 		return "s." + v.field
 	}

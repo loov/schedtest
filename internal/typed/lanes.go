@@ -277,6 +277,10 @@ func (c *compiler) less(src *fixed.Source, left, right string, t types.Type, dep
 		return
 	}
 	switch t := t.Underlying().(type) {
+	case *types.Struct:
+		for f := range t.Fields() {
+			c.less(src, left+"."+f.Name(), right+"."+f.Name(), f.Type(), depth+1)
+		}
 	case *types.Array:
 		k := fmt.Sprintf("k%d", depth)
 		src.Line("for %s:=range %s{", k, left)

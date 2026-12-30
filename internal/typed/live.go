@@ -36,6 +36,9 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 							live[tm.start] = true
 						}
 					}
+					if f := c.cells[v]; f != nil && f.register != nil {
+						v = f.register
+					}
 					// A checked offset can be relative to a dynamic row.
 					// Follow views and constant subscripts back to that row.
 					for {

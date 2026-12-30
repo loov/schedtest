@@ -493,6 +493,7 @@ func TestTypedStandalone(t *testing.T) {
 }
 
 func TestTypedRejections(t *testing.T) {
+	rejectTyped(t, variantsDir, "panicReceiver")
 	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic")
 	rejectTyped(t, loopDir, "checkPastEnd", "checkAfterLoop", "checkRecurse", "checkWrite", "checkDifferentCells")
 	rejectTyped(t, caseDir, "oncePanic", "onceFault", "onceNil", "onceNested", "onceDefer")
@@ -558,6 +559,9 @@ func typedBenchmark(fn *ssa.Function) ([]byte, error) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("receiver", func(t *testing.T) {
+		checkTypedPackage(t, variantsDir, "setup_test.go", []string{"copyReceiver"}, []string{"TestCopyReceiver"})
+	})
 	t.Run("clock", func(t *testing.T) {
 		checkTypedWorkflow(t, clockDir, []string{"Sleepers", "DelayedWrite", "Elapsed", "Extremes", "OutOfRange", "ReusedChannel"}, []string{"TestClock", "TestClockHistory", "TestArithmetic", "TestOneShot"})
 	})

@@ -22,6 +22,7 @@ type entry struct {
 }
 
 type cell struct {
+	register               *ssa.Alloc
 	initialNow             bool
 	columns                []*cell
 	indexValue             ssa.Value

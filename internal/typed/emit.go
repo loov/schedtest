@@ -44,6 +44,9 @@ func (c *compiler) expr(v ssa.Value) string {
 		if fixed.IsTime(k.Type()) {
 			return "(" + zeroValue(c.instantType()) + ")"
 		}
+		if k.Value == nil && c.valueRecord(k.Type()) {
+			return "(" + zeroValue(k.Type().Underlying()) + ")"
+		}
 		return normalized(k).Value.ExactString()
 	}
 	if call, ok := v.(*ssa.Call); ok {
@@ -355,7 +358,11 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 		if scalar(x.Type()) {
 			c.line("%s=%s", c.vars[x], c.expr(x.X))
 		}
-	case *ssa.Slice, *ssa.FieldAddr, *ssa.DebugRef, *ssa.MakeInterface, *ssa.Extract, *ssa.Phi:
+	case *ssa.MakeInterface:
+		if c.concrete[x] != nil {
+			c.line("%s=%s", c.vars[x], c.expr(x.X))
+		}
+	case *ssa.Slice, *ssa.FieldAddr, *ssa.DebugRef, *ssa.Extract, *ssa.Phi:
 		// Literal panic payloads are emitted at the panic site.
 	case *ssa.BinOp, *ssa.Convert:
 		c.arithmetic(x)
@@ -498,12 +505,13 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	}
 	// A recursive call can permute its arguments. Evaluate them together.
 	var lhs, rhs []string
+	args := c.arguments(x)
 	for j, p := range target.Params {
 		if c.vars[p] == "" {
 			continue
 		}
 		lhs = append(lhs, c.vars[p])
-		arg := x.Call.Args[j]
+		arg := args[j]
 		if cell := c.cells[arg]; cell != nil && cell.indexValue != nil {
 			arg = cell.indexValue
 		}

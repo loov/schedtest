@@ -287,3 +287,25 @@ func TestMissingOverlay(t *testing.T) {
 		}
 	})
 }
+
+func copyReceiver(s *st.Scenario) {
+	s.Group("copy", 2, func(a *st.Actor) {
+		r := reader{n: a.Choose("n", 2)}
+		var saved source = r
+		r.n++
+		a.Step("pause")
+		if forward(saved)+1 != r.n {
+			panic("stale receiver")
+		}
+	})
+}
+
+func TestCopyReceiver(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
+		st.Check(t, copyReceiver, st.Options{Compact: true, Audit: true, Verify: true})
+	})
+}
+
+func panicReceiver(s *st.Scenario) {
+	s.Go("panic", func(*st.Actor) { panic(reader{3}) })
+}

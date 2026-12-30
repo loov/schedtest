@@ -43,7 +43,7 @@ func (c *compiler) stackDepth() int {
 				if bad != nil {
 					return c.depth
 				}
-				arg := x.Call.Args[index]
+				arg := c.arguments(x)[index]
 				switch v := arg.(type) {
 				case *ssa.Const:
 					n, ok := constant.Int64Val(normalized(v).Value)
@@ -103,7 +103,7 @@ func (c *compiler) countdowns() map[ssa.Value]string {
 		param := fn.Params[i]
 		derived[param] = ""
 		if len(roots) == 1 && c.actors[roots[0].Parent()] {
-			if arg, ok := roots[0].Call.Args[i].(*ssa.Const); ok {
+			if arg, ok := c.arguments(roots[0])[i].(*ssa.Const); ok {
 				derived[param] = fmt.Sprintf("%s-(int(depth)-1)", c.expr(arg))
 			}
 		}
