@@ -638,6 +638,9 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.access(x, "read")
 					continue
 				}
+				if c.observers[fn] && c.refs.slots[x.X] && c.tableSlot(x.X) {
+					return at(fn, x.Pos(), "need an immutable pointer table entry in a check")
+				}
 				if c.loadView(x) || x.Op == token.MUL && c.refs.slots[x.X] && c.slotUses(x, true) && c.bindReference(x) {
 					c.access(x, "read")
 					continue

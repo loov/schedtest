@@ -47,6 +47,7 @@ func (c *compiler) known(v ssa.Value) *ssa.Const {
 // directly because each function has at most one active invocation.
 // Allocations are fresh even when the same helper runs multiple times.
 type initializer struct {
+	mutableSlots                map[*cell]bool
 	laneDeclaration, inferLanes types.Object
 	*compiler
 	budget       int

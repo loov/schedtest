@@ -653,8 +653,9 @@ func TestTypedGrowth(t *testing.T) {
 }
 
 func TestTypedArrays(t *testing.T) {
-	checkTyped(t, sliceDir, false, []typedFixture{{"Links", graph(94, 148, 61, 280)}, {"Wide", graph(8, 12, 5, 6)}})
-	checkTyped(t, sliceDir, true, []typedFixture{{"Links", graph(1218, 2204, 1005, 0)}, {"Wide", graph(29, 49, 21, 126)}})
+	rejectTyped(t, sliceDir, "ClearObservedSlot")
+	checkTyped(t, sliceDir, false, []typedFixture{{"Setup", graph(2, 2, 1, 1)}, {"Links", graph(94, 148, 61, 280)}, {"Wide", graph(8, 12, 5, 6)}})
+	checkTyped(t, sliceDir, true, []typedFixture{{"Setup", graph(13, 13, 1, 1)}, {"Links", graph(1218, 2204, 1005, 0)}, {"Wide", graph(29, 49, 21, 126)}})
 	checkTyped(t, sliceDir, false, []typedFixture{
 		{"SparseAlias", graph(5, 5, 2, 2)}, {"Direct", graph(5, 5, 2, 2)}, {"Offset", graph(3, 3, 1, 1)},
 		{"SetupLoop", graph(1, 1, 1, 1)},

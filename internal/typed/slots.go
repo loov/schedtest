@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strconv"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -22,7 +23,7 @@ func (s *initializer) slotArray(a *ssa.Alloc, t types.Type) bool {
 	}
 	lit, ok := singleUser(a).(*ssa.MakeClosure)
 	if !ok {
-		return false
+		return s.initialSlots(a, array.Len())
 	}
 	call, ok := singleUser(lit).(*ssa.Call)
 	if !ok || call.Call.StaticCallee() == nil || call.Call.StaticCallee().Object() != s.group && call.Call.StaticCallee().Object() != s.start {
@@ -268,11 +269,108 @@ func (c *compiler) sharedSlots(base *ssa.FreeVar, n int64) bool {
 		}
 		c.refs.slots[addr] = true
 	}
-	table := &cell{typ: types.NewArray(types.Typ[types.Int], n), field: fmt.Sprintf("X%d", len(c.shared)), label: base.Name()}
+	c.newSlots(base, n, base.Name())
+	return true
+}
+
+func (c *compiler) newSlots(base ssa.Value, n int64, label string) {
+	table := &cell{typ: types.NewArray(types.Typ[types.Int], n), field: fmt.Sprintf("X%d", len(c.shared)), label: label}
 	table.initArray(n)
 	c.cells[base] = table
 	c.shared = append(c.shared, table)
 	c.refs.table = table
+}
+
+// A constant index shared by actors and checks is an immutable alias
+// only if no captured copy can write to that index. Keep mutable entries
+// as one-based addresses, including their initial values from setup.
+func (s *initializer) initialSlots(a *ssa.Alloc, n int64) bool {
+	if s.refs.table != nil || n < 1 || n > 64 {
+		return false
+	}
+	var slots []*ssa.IndexAddr
+	for _, use := range *a.Referrers() {
+		switch x := use.(type) {
+		case *ssa.DebugRef:
+		case *ssa.IndexAddr:
+			for _, ref := range *x.Referrers() {
+				if _, debug := ref.(*ssa.DebugRef); debug {
+					continue
+				}
+				if write, ok := ref.(*ssa.Store); !ok || write.Addr != x {
+					return false
+				}
+			}
+		case *ssa.MakeClosure:
+			for i, b := range x.Bindings {
+				if b == a {
+					uses := slotAddresses(x.Fn.(*ssa.Function).FreeVars[i], n)
+					if uses == nil {
+						return false
+					}
+					slots = append(slots, uses...)
+				}
+			}
+		default:
+			return false
+		}
+	}
+	if len(slots) == 0 {
+		return false
+	}
+	s.refs.sharedInit()
+	s.newSlots(a, n, a.Comment)
+	s.mutableSlots = map[*cell]bool{}
+	for _, addr := range slots {
+		for _, op := range *addr.Referrers() {
+			if _, ok := op.(*ssa.Store); ok {
+				s.mutableSlots[s.refs.table.member(nonnegative(addr.Index, -1))] = true
+			}
+		}
+	}
+	for _, addr := range slots {
+		if s.mutableSlots[s.refs.table.member(nonnegative(addr.Index, -1))] {
+			s.refs.slots[addr] = true
+		}
+	}
+	return true
+}
+
+func slotAddresses(base *ssa.FreeVar, n int64) []*ssa.IndexAddr {
+	var slots []*ssa.IndexAddr
+	for _, ref := range *base.Referrers() {
+		if _, debug := ref.(*ssa.DebugRef); debug {
+			continue
+		}
+		addr, ok := ref.(*ssa.IndexAddr)
+		if !ok || !dereferencesOnly(addr) {
+			return nil
+		}
+		index := nonnegative(addr.Index, -1)
+		if index < 0 || int64(index) >= n {
+			return nil
+		}
+		slots = append(slots, addr)
+	}
+	return slots
+}
+
+func (s *initializer) initialPointer(slot, target *cell) bool {
+	if target == nil || target.local || !scalar(target.typ) || target.indexValue != nil {
+		return false
+	}
+	base := target
+	if target.backing != nil {
+		base = target.backing
+	}
+	if !slices.Contains(s.shared, base) {
+		return false
+	}
+	if s.mutableSlots[slot] {
+		slot.input = strconv.Itoa(1 + s.refs.number(target))
+	} else {
+		slot.target = target
+	}
 	return true
 }
 

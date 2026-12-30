@@ -125,3 +125,11 @@ func DynamicLinks(s *st.Scenario) {
 	})
 	s.Invariant(func() bool { return len(view) > 0 })
 }
+
+// A check cannot borrow the initial target after an actor clears the slot.
+func ClearObservedSlot(s *st.Scenario) {
+	var count int
+	table := [1]*int{&count}
+	s.Go("clear", func(*st.Actor) { table[0] = nil })
+	s.Invariant(func() bool { return *table[0] == 0 })
+}

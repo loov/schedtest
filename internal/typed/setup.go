@@ -178,6 +178,12 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		}
 	case *ssa.Store:
 		v := c.cells[x.Addr]
+		if c.tableSlot(x.Addr) {
+			if v == nil || !s.initialPointer(v, s.value(x.Val)) {
+				return at(setup, x.Pos(), "need an address into setup storage")
+			}
+			return nil
+		}
 		if val := c.cells[x.Val]; v != nil && fixed.IsTime(v.typ) && val != nil && val.initialNow {
 			v.initialNow = true
 			return nil

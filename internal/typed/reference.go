@@ -75,6 +75,9 @@ func (r *references) sharedInit() {
 }
 
 func (c *compiler) sharedElement(v ssa.Value) bool {
+	if cell := c.cells[v]; cell != nil && scalar(cell.typ) && slices.Contains(c.shared, cell) {
+		return true
+	}
 	index, ok := v.(*ssa.IndexAddr)
 	if !ok {
 		return false
