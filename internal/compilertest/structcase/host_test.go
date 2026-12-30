@@ -48,7 +48,8 @@ func TestMain(*testing.M) {
 		fixturetest.Frame(DeferredPair, deferredPair),
 		fixturetest.Frame(DeferredElement, deferredElement),
 		fixturetest.Frame(DeferredReceive, receiveResult),
-		fixturetest.Frame(RecoveryWrites, reportFault, assignFault),
+		fixturetest.Frame(RecoveryWrites, reportFault),
+		fixturetest.Frame(RecoveryWrites, assignFault),
 		fixturetest.Frame(NestedRecovery, outerFault),
 
 		fixturetest.Frame(StackRoots, addDepth),

@@ -52,6 +52,7 @@ func (h *host) Fixed(fn *ssa.Function, cfg ssac.FixedConfig) (ssac.Source, error
 		return ssac.Fixed(fn, cfg)
 	}
 	var inline ssac.Source
+	frameNumber := 0
 	for i := range h.frames {
 		spec := &h.frames[i]
 		if !spec.setup.matches(fn) {
@@ -71,9 +72,10 @@ func (h *host) Fixed(fn *ssa.Function, cfg ssac.FixedConfig) (ssac.Source, error
 		if err != nil {
 			return nil, err
 		}
+		frameNumber++
 		spec.prefix = "frame_" + fn.Name() + "_"
-		if spec.index > 0 {
-			spec.prefix = fmt.Sprintf("frame%d_%s_", spec.index+1, fn.Name())
+		if frameNumber > 1 {
+			spec.prefix = fmt.Sprintf("frame%d_%s_", frameNumber, fn.Name())
 		}
 		spec.name = helper.Name()
 		h.files = append(h.files, frame.Bind(spec.prefix))

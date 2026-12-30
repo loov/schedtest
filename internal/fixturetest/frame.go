@@ -13,17 +13,15 @@ import (
 
 type frameSpec struct {
 	name, prefix  string
-	index         int
 	err           error
 	setup, helper declaration
 }
 
 // Frame requests both inline and framed layouts for calls to helper.
-func Frame(setup Setup, helper any, others ...any) Option {
+// Repeat the option to check several helpers in the same setup.
+func Frame(setup Setup, helper any) Option {
 	return func(h *host) {
-		for i, target := range append([]any{helper}, others...) {
-			h.frames = append(h.frames, frameSpec{setup: location(setup), helper: location(target), index: i})
-		}
+		h.frames = append(h.frames, frameSpec{setup: location(setup), helper: location(helper)})
 	}
 }
 
