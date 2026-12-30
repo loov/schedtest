@@ -83,7 +83,6 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	c.bindLanes(&src)
 	src.Line(`
   @st.BindLabels(&m,@worldSSALabels[:m.Actors])
-  @st.BindEntry(&m,nil)
   initial.Predicates(func(name string,cover bool,f func(*@worldSSA)bool){
    @st.BindPredicate(&m,name,func(s @worldSSA)bool{return f(&s)},cover)
   })
@@ -97,12 +96,54 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 		}
 	}
 	cfg.observations(c, &src)
+	c.bindEntry(&src)
 	if c.inputType == "" {
 		src.Line("return m}")
 	} else {
 		src.Line("return m,nil}")
 	}
 	return src, nil
+}
+
+// Starting an actor early is safe when its first instruction only
+// parks the actor. A preceding load, even for an argument, could see
+// another actor's write and must keep its place in the schedule.
+func (c *compiler) independentEntry(fn *ssa.Function) bool {
+	for _, ins := range c.code(fn.Blocks[0]) {
+		if _, debug := ins.(*ssa.DebugRef); debug {
+			continue
+		}
+		x, ok := ins.(*ssa.Call)
+		if !ok || !c.gates[x] || c.gaps[x] {
+			return false
+		}
+		if use := c.mutex.uses[x]; use.cell != nil {
+			return use.op == c.mutex.lock
+		}
+		target := c.callee(x)
+		return target != nil && target.Object() == c.choose && c.dynamic[ins] == nil
+	}
+	return false
+}
+
+func (c *compiler) bindEntry(src *link.Source) {
+	var ids []int
+	if !c.memory && !c.clock && len(c.checks) == 0 && len(c.ops) == 0 && c.lanes == nil {
+		for id, e := range c.entries {
+			if c.independentEntry(e.fn) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		src.Line("@st.BindEntry(&m,nil)")
+		return
+	}
+	src.Line("@st.BindEntry(&m,func(id int)bool{switch id{")
+	for _, id := range ids {
+		src.Line("case %d:return true", id)
+	}
+	src.Line("};return false})")
 }
 
 func (c *compiler) bindObservers(src *link.Source) {
