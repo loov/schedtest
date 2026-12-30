@@ -81,3 +81,35 @@ func TestCaseIsolation(t *testing.T) {
 		}
 	})
 }
+
+func TestConditionalGroup(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
+		for _, tc := range []struct {
+			count, next, limit, runs int
+		}{
+			{2, 3, 4, 90},
+			{2, 4, 3, 6},
+			{3, 2, 1, 1},
+		} {
+			in := input{Count: tc.count, Next: tc.next, Limit: tc.limit}
+			cfg := st.ModelConfig{Mode: st.ModelCompare}
+			m, err := st.CompileCaseWithConfig(cfg, &in, Conditional)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stats, err := m.Explore(st.Options{Exhaustive: true})
+			if err != nil || !stats.Complete || stats.Runs != tc.runs || in.Got != 0 {
+				t.Fatal(in, stats, err)
+			}
+			in.Limit--
+			m, err = st.CompileCaseWithConfig(cfg, &in, Conditional)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = m.Explore(st.Options{})
+			if _, ok := errors.AsType[st.Violation](err); !ok || in.Got != 0 {
+				t.Fatal(in, err)
+			}
+		}
+	})
+}

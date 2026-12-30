@@ -750,7 +750,7 @@ func TestTypedWorkflow(t *testing.T) {
 		}, []string{"TestDynamicChoices"})
 	})
 	t.Run("case", func(t *testing.T) {
-		checkTypedWorkflow(t, caseDir, []string{"Pick", "FromValue", "FromScalar", "FromPointer"}, []string{"TestCaseIsolation"})
+		checkTypedWorkflow(t, caseDir, []string{"Pick", "FromValue", "FromScalar", "FromPointer", "Conditional"}, []string{"TestCaseIsolation", "TestConditionalGroup"})
 	})
 	t.Run("lanes", func(t *testing.T) {
 		checkTypedWorkflow(t, "internal/compilertest/laneobserver", []string{"Callback"}, []string{"TestCaseObserver"})

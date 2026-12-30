@@ -3,6 +3,7 @@ package typed
 import (
 	"fmt"
 	"go/token"
+	"go/types"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -112,7 +113,11 @@ func (s *initializer) branch(start *ssa.BasicBlock) (*ssa.BasicBlock, error) {
 				}
 			case *ssa.UnOp:
 				if x.Op == token.MUL && !scalar(x.Type()) {
-					return nil, at(x.Parent(), x.Pos(), "need a scalar setup load")
+					// Capturing the parameter boxes the case pointer. The
+					// branch can write its fields but cannot rebind the box.
+					if _, ok := x.Type().Underlying().(*types.Pointer); !ok || s.cells[x.X] == nil || s.cells[x.X].target == nil {
+						return nil, at(x.Parent(), x.Pos(), "need a scalar or bound pointer load")
+					}
 				}
 			case *ssa.FieldAddr, *ssa.IndexAddr, *ssa.BinOp, *ssa.Convert, *ssa.ChangeType:
 			default:
