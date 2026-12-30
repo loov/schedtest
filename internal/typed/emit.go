@@ -85,7 +85,11 @@ func (c *compiler) emit() []byte {
 		if c.comm[g.ins] != nil {
 			c.line("case %d:return %schannelOfferSSA(&w.Channels,id)", g.pc, c.world)
 		} else if cell := c.blocked[g.pc]; cell != nil {
-			c.line("case %d: if w.Shared.%s{return %q,0};return %q,1", g.pc, cell.field, g.label, g.label)
+			test := "w.Shared." + cell.field
+			if c.group.typ != nil && types.Identical(cell.typ, c.group.typ) {
+				test += "!=0"
+			}
+			c.line("case %d: if %s{return %q,0};return %q,1", g.pc, test, g.label, g.label)
 		} else {
 			c.line("case %d: return %q,%d", g.pc, g.label, g.count)
 		}
@@ -190,7 +194,7 @@ func (c *compiler) unwind() {
 	if len(c.deferred) > 0 {
 		// Popped levels are cleared by release. Empty levels at the
 		// top of the stack have no effect during panic unwinding.
-		c.line("for i:=len(s.pending)-1;i>=0;i--{if !w.release(s,i){return}}")
+		c.line("for i:=len(s.pending)-1;i>=0;i--{if !w.release(s,i%s){return}}", c.passActed())
 	}
 }
 func (c *compiler) fail(f fault) {
@@ -212,7 +216,13 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 	}
 	if c.gates[ins] {
 		if c.gaps[ins] {
-			c.line("if !acted{goto execute%d}", c.pc[ins])
+			skip := "!acted"
+			if x, ok := ins.(*ssa.Call); ok {
+				if op, v := c.groupOperation(x); v != nil && op == c.group.add {
+					skip += "||" + c.expr(x.Call.Args[1]) + "<=0"
+				}
+			}
+			c.line("if %s{goto execute%d}", skip, c.pc[ins])
 		}
 		c.save(after[ins])
 		c.line("s.pc=%d;return;resume%d:", c.pc[ins], c.pc[ins])
@@ -236,10 +246,7 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 	case *ssa.Defer:
 		c.line("s.pending[%s]|=1<<%d", c.level(x.Parent()), slices.Index(c.deferred, x))
 	case *ssa.RunDefers:
-		if len(c.gaps) > 0 {
-			c.line("if s.pending[%s]!=0{acted=true}", c.level(x.Parent()))
-		}
-		c.line("if !w.release(s,%s){return}", c.level(x.Parent()))
+		c.line("if !w.release(s,%s%s){return}", c.level(x.Parent()), c.passActed())
 	case *ssa.Alloc:
 		c.line("%s=%s", c.vars[x], zeroValue(localType(x)))
 	case *ssa.Store:
@@ -314,6 +321,10 @@ func (c *compiler) restore(live []spill) {
 }
 
 func (c *compiler) emitCall(x *ssa.Call, live []spill) {
+	if op, v := c.groupOperation(x); v != nil {
+		c.emitGroup(x, op, v)
+		return
+	}
 	if kind, _, dst := c.atomicOp(x); kind != "" {
 		fixed.EmitAtomic(c.line, kind, "w.Shared."+dst.field, x, c.expr)
 		if len(c.gaps) > 0 && !c.observers[x.Parent()] {

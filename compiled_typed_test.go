@@ -67,6 +67,16 @@ func TestTypedAtomics(t *testing.T) {
 	checkTyped(t, atomicDir, true, []typedFixture{{"Compete", graph(31, 48, 19, 58)}})
 }
 
+const waitGroupDir = "internal/compilertest/waitgroup"
+
+func TestTypedWaitGroups(t *testing.T) {
+	checkTyped(t, waitGroupDir, false, []typedFixture{
+		{"Join", graph(20, 40, 21, 60)},
+		{"Zero", graph(3, 3, 1, 1)},
+		{"Retry", graph(37, 72, 36, 164)},
+		{"Rearm", graph(6, 7, 2, 2)},
+	})
+}
 func TestTypedMutex(t *testing.T) {
 	checkTyped(t, mutexDir, false, []typedFixture{
 		{"NestedReleases", graph(17, 24, 8, 9)},
@@ -193,10 +203,12 @@ func TestTypedStandalone(t *testing.T) {
 	loops := loadTestPackage(t, loopDir)
 	fixed := loadTestPackage(t, "internal/compilertest/fixed")
 	mutex := loadTestPackage(t, mutexDir)
+	groups := loadTestPackage(t, waitGroupDir)
 	channels := loadTestPackage(t, "internal/compilertest/selectcase")
 	arrays := loadTestPackage(t, sliceDir)
 	race := loadTestPackage(t, "examples/race")
 	for _, fn := range []*ssa.Function{
+		groups.Func("Blocked"), groups.Func("Duplicate"),
 		pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
 		fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
 		channels.Func("CloseFirst"), channels.Func("Twice"), arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
@@ -217,6 +229,7 @@ func TestTypedStandalone(t *testing.T) {
 
 func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, structDir, "FrameAddresses", "RecordPointer", "ConditionalDefer", "Fields")
+	rejectTyped(t, waitGroupDir, "Underflow", "Overflow", "DeferredWait", "Indirect", "LoopDefer")
 	rejectTyped(t, atomicDir, "LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown")
 }
 

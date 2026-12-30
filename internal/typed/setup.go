@@ -93,7 +93,7 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 		case *ssa.MakeClosure:
 			return c.bindClosure(x)
 		case *ssa.Call:
-			if c.initialAtomic(x) {
+			if c.initialAtomic(x) || c.initialGroup(x) {
 				return nil
 			}
 			if op, ch := c.channelBuiltin(x); ch != nil && op == types.Universe.Lookup("close") && ch.id >= 0 && !ch.closed {
@@ -188,6 +188,8 @@ func (c *compiler) emitWorld() {
 	for _, v := range c.shared {
 		if scalar := fixed.AtomicScalar(v.typ); scalar != nil {
 			c.line("%s %s", v.field, scalar)
+		} else if c.group.typ != nil && types.Identical(v.typ, c.group.typ) {
+			c.line("%s int32", v.field)
 		} else if c.mutex.typ != nil && types.Identical(c.mutex.typ, v.typ) {
 			c.line("%s bool", v.field)
 		} else if v.array {
@@ -219,7 +221,7 @@ func (c *compiler) emitWorld() {
 func (c *compiler) allocate(x *ssa.Alloc, t types.Type, label string) (*cell, error) {
 	v := &cell{typ: t, label: label}
 	switch {
-	case scalar(t), fixed.AtomicScalar(t) != nil, c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
+	case scalar(t), fixed.AtomicScalar(t) != nil, c.group.typ != nil && types.Identical(t, c.group.typ), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
 		v.field = fmt.Sprintf("X%d", len(c.shared))
 		c.shared = append(c.shared, v)
 	default:

@@ -190,3 +190,16 @@ func Spin(s *st.Scenario) {
 		}
 	})
 }
+
+// A positive delta after Wait must offer a scheduling point. The
+// matching subtraction can run in the same step as the addition.
+func Rearm(s *st.Scenario) {
+	var wg sync.WaitGroup
+	s.Go("reset", func(a *st.Actor) {
+		delta := a.Choose("count", 2)
+		wg.Wait()
+		wg.Add(delta)
+		wg.Add(-delta)
+		wg.Wait()
+	})
+}

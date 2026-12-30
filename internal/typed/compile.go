@@ -66,7 +66,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 	c := &compiler{
 		operands: cfg.Operands, ordered: map[*ssa.BasicBlock][]ssa.Instruction{}, moved: map[ssa.Instruction]*ssa.BasicBlock{},
 		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, handles: map[ssa.Value]bool{},
-		mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
+		group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
 		step: step, choose: choose, fatal: fatal,
 		omit: map[ssa.Instruction]bool{}, failures: map[*ssa.Call]string{},
@@ -118,6 +118,7 @@ type compiler struct {
 	handles   map[ssa.Value]bool
 	deferred  []*ssa.Defer
 	mutex     mutexOps
+	group     groupOps
 
 	blocked             map[int]*cell
 	memory              bool
@@ -442,7 +443,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if c.observers[fn] {
 		return at(fn, x.Pos(), "need an arithmetic helper in scenario check")
 	}
-	if c.mutexCall(x) {
+	if c.groupCall(x) || c.mutexCall(x) {
 		return nil
 	}
 	if (target.Object() == c.step || target.Object() == c.choose || target.Object() == c.index) && !c.handles[args[0]] {

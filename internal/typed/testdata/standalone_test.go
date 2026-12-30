@@ -202,3 +202,19 @@ func TestClosedChannels(t *testing.T) {
 		t.Fatal(twice)
 	}
 }
+
+func TestWaitGroup(t *testing.T) {
+	var blocked Blocked
+	blocked.Init()
+	blocked.Resume(0, 0)
+	if label, n := blocked.Offer(0); label != "WaitGroup.Wait" || n != 0 || blocked.Actors[0].Done() {
+		t.Fatal(blocked)
+	}
+
+	var duplicate Duplicate
+	duplicate.Init()
+	duplicate.Resume(0, 0)
+	if msg, typ, assertion := duplicate.Actors[0].Fault(); typ != "string" || assertion || !strings.HasSuffix(msg, "sync: negative WaitGroup counter") {
+		t.Fatal(duplicate, msg, typ)
+	}
+}

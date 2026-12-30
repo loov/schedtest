@@ -18,11 +18,7 @@ func mutexMethods(prog *ssa.Program) mutexOps {
 		return mutexOps{}
 	}
 	t := pkg.Pkg.Scope().Lookup("Mutex").Type()
-	method := func(name string) types.Object {
-		obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(t), false, pkg.Pkg, name)
-		return obj
-	}
-	return mutexOps{t, method("Lock"), method("Unlock")}
+	return mutexOps{t, syncMethod(t, "Lock"), syncMethod(t, "Unlock")}
 }
 
 func (c *compiler) mutexCall(x *ssa.Call) bool {

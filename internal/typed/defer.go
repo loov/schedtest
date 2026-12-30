@@ -36,13 +36,18 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 			if !ok {
 				continue
 			}
-			callee := d.Call.StaticCallee()
-			if callee == nil || c.mutex.unlock == nil || callee.Object() != c.mutex.unlock || d.DeferStack != nil || len(d.Call.Args) != 1 {
-				return at(fn, d.Pos(), "need a direct deferred mutex release")
+			if d.DeferStack != nil {
+				return at(fn, d.Pos(), "need an ordinary defer stack")
 			}
-			cell := c.cells[d.Call.Args[0]]
-			if cell == nil || !types.Identical(cell.typ, c.mutex.typ) {
-				return at(fn, d.Pos(), "need a fixed deferred mutex")
+			if op, v := c.groupOperation(d); v == nil || op != c.group.done {
+				callee := d.Call.StaticCallee()
+				if callee == nil || c.mutex.unlock == nil || callee.Object() != c.mutex.unlock || len(d.Call.Args) != 1 {
+					return at(fn, d.Pos(), "need a direct deferred release")
+				}
+				cell := c.cells[d.Call.Args[0]]
+				if cell == nil || !types.Identical(cell.typ, c.mutex.typ) {
+					return at(fn, d.Pos(), "need a fixed deferred mutex")
+				}
 			}
 			if len(c.deferred) == 64 {
 				return at(fn, d.Pos(), "too many deferred releases")
@@ -59,11 +64,28 @@ func (c *compiler) emitDefers() {
 	if len(c.deferred) == 0 {
 		return
 	}
-	c.line("func(w *%s) release(s *%s,level int)bool{", c.world, c.name)
+	extra := ""
+	if len(c.gaps) > 0 {
+		extra = ",acted *bool"
+	}
+	c.line("func(w *%s) release(s *%s,level int%s)bool{", c.world, c.name, extra)
 	c.line("pending:=s.pending[level];s.pending[level]=0")
 	for i, d := range c.deferred {
 		field := c.cells[d.Call.Args[0]].field
 		c.line("if pending&(1<<%d)!=0{", i)
+		if op, v := c.groupOperation(d); v != nil && op == c.group.done {
+			c.line("w.Shared.%s--; if w.Shared.%s<0{", field, field)
+			c.recordFault(groupPanic(d))
+			c.line("return false}")
+			if len(c.gaps) > 0 {
+				c.line("if w.Shared.%s==0{*acted=true}", field)
+			}
+			c.line("}")
+			continue
+		}
+		if len(c.gaps) > 0 {
+			c.line("*acted=true")
+		}
 		c.line("if !w.Shared.%s{", field)
 		c.recordFault(fault{text: fixed.AssertionPrefix(d.Parent(), d.Pos()) + "sync: unlock of unlocked mutex"})
 		c.line("return false}")
@@ -89,4 +111,11 @@ func (c *compiler) level(fn *ssa.Function) string {
 		return strconv.Itoa(c.levels[fn])
 	}
 	return "int(s.depth)"
+}
+
+func (c *compiler) passActed() string {
+	if len(c.gaps) > 0 {
+		return ",&acted"
+	}
+	return ""
 }
