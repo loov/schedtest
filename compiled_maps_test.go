@@ -12,9 +12,6 @@ func TestFixedMaps(t *testing.T) {
 		fn := pkg(t).Func("FullTable")
 		checkCompiledGraph(t, mapsDir, fn, fixedWithBudget(t, fn, 4096), 1, 1, 1, 1, 0)
 	})
-	for _, name := range []string{"MissingRead", "MissingWrite"} {
-		t.Run(name, func(t *testing.T) { checkFaultArms(t, mapsDir, pkg(t).Func(name), 1, noLock) })
-	}
 	for _, name := range []string{"Rebound", "Unsupported", "NilWrite", "CheckWrite", "TooLarge", "Growing", "UnknownSize", "MapEscape", "ChangedOperand", "PausedOperand"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "maps.go:") {

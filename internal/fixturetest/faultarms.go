@@ -10,6 +10,21 @@ import (
 	st "github.com/loov/schedtest"
 )
 
+// CheckFault follows both arms of a binary choice and replays the
+// failing schedule. If held is supplied, both exits must release the lock.
+func CheckFault[S comparable](t *testing.T, setup Setup, fixed func() st.Machine[S], bad int, held func(S) bool) {
+	t.Helper()
+	m := Machine[S]{
+		Fixed: fixed,
+		Model: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
+			return st.ManagedFixture(cfg, setup)
+		},
+	}
+	c := m.Fault(bad, held)
+	t.Run("compiled", c.Check)
+	t.Run("compare", c.Compare)
+}
+
 type Fault[S comparable] struct {
 	Machine[S]
 	Bad  int

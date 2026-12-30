@@ -80,36 +80,23 @@ func checkPanic[S comparable](t *testing.T, setup fixturetest.Setup, m st.Machin
 }
 
 func TestDivideDefer(t *testing.T) {
-	checkFault(t, DivideDefer, fixed_DivideDefer_machineSSA, 0, func(s fixed_DivideDefer_worldSSA) bool { return s.W0 })
+	fixturetest.CheckFault(t, DivideDefer, fixed_DivideDefer_machineSSA, 0, func(s fixed_DivideDefer_worldSSA) bool { return s.W0 })
 }
 
 func TestExpectPanic(t *testing.T) {
 	t.Run("ExpectActor", func(t *testing.T) {
-		checkFault(t, ExpectActor, fixed_ExpectActor_machineSSA, 0, nil)
+		fixturetest.CheckFault(t, ExpectActor, fixed_ExpectActor_machineSSA, 0, nil)
 	})
 	t.Run("ExpectHelper", func(t *testing.T) {
-		checkFault(t, ExpectHelper, fixed_ExpectHelper_machineSSA, 1, nil)
+		fixturetest.CheckFault(t, ExpectHelper, fixed_ExpectHelper_machineSSA, 1, nil)
 	})
 	t.Run("ExpectAfterRecovery", func(t *testing.T) {
-		checkFault(t, ExpectAfterRecovery, fixed_ExpectAfterRecovery_machineSSA, 1, nil)
+		fixturetest.CheckFault(t, ExpectAfterRecovery, fixed_ExpectAfterRecovery_machineSSA, 1, nil)
 	})
 	t.Run("UnexpectedPanic", func(t *testing.T) {
-		checkFault(t, UnexpectedPanic, fixed_UnexpectedPanic_machineSSA, 1, nil)
+		fixturetest.CheckFault(t, UnexpectedPanic, fixed_UnexpectedPanic_machineSSA, 1, nil)
 	})
 	t.Run("UnexpectedAfterRecovery", func(t *testing.T) {
-		checkFault(t, UnexpectedAfterRecovery, fixed_UnexpectedAfterRecovery_machineSSA, 0, nil)
+		fixturetest.CheckFault(t, UnexpectedAfterRecovery, fixed_UnexpectedAfterRecovery_machineSSA, 0, nil)
 	})
-}
-
-func checkFault[S comparable](t *testing.T, setup fixturetest.Setup, fixed func() st.Machine[S], bad int, held func(S) bool) {
-	t.Helper()
-	m := fixturetest.Machine[S]{
-		Fixed: fixed,
-		Model: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
-			return st.ManagedFixture(cfg, setup)
-		},
-	}
-	c := m.Fault(bad, held)
-	t.Run("compiled", c.Check)
-	t.Run("compare", c.Compare)
 }

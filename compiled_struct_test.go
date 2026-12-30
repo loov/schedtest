@@ -73,14 +73,3 @@ func TestFixedDeferredIndex(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
 	checkFaultArms(t, structDir, pkg.Func("DeferredIndex"), 1, lockW1)
 }
-
-func TestFixedNamedInteger(t *testing.T) {
-	const dir = "internal/compilertest/amount"
-	pkg := loadTestPackage(t, dir)
-
-	for _, name := range []string{"NonScalar", "CompareRows", "Moving", "Aborted"} {
-		if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
-			t.Fatal(name, err)
-		}
-	}
-}

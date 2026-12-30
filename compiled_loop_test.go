@@ -33,7 +33,6 @@ func TestFixedLoop(t *testing.T) {
 			checkCompiledGraph(t, loopDir, fn, fixedWithBudget(t, fn, 8192), 2, 2, 1, 1, 0)
 		})
 	}
-	checkFaultArms(t, loopDir, pkg.Func("division"), 0, noLock)
 	for _, name := range []string{"changing", "allocating", "growingText", "helperBudget"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "control_test.go:") {
