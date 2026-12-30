@@ -34,6 +34,14 @@ func (c *compiler) jump(from, to *ssa.BasicBlock) {
 			rhs = append(rhs, fmt.Sprint(slices.Index(phi.Edges, v)))
 			return
 		}
+		if c.refs.values[phi] {
+			if k, ok := v.(*ssa.Const); ok && k.IsNil() {
+				rhs = append(rhs, "0")
+			} else {
+				rhs = append(rhs, "1+"+c.referenceOperand(v))
+			}
+			return
+		}
 		if c.optional[phi] {
 			rhs = append(rhs, fmt.Sprint(c.cells[v] != nil))
 			return

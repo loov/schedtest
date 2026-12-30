@@ -97,7 +97,7 @@ func (c *compiler) nullableReference(v ssa.Value) bool {
 		return false
 	}
 	switch x := v.(type) {
-	case *ssa.Lookup:
+	case *ssa.Lookup, *ssa.Phi:
 		return true
 	case *ssa.UnOp:
 		return !c.refs.shared[c.cells[x.X]]
@@ -417,4 +417,47 @@ func (c *compiler) dropUnusedResults(ret *ssa.Return, call *ssa.Call) {
 			c.clearLocal(c.refs.fresh[a][i])
 		}
 	}
+}
+
+// A pointer join can select different array elements, or nil. Reserve
+// zero for nil exactly as for entries in a pointer array.
+func (c *compiler) elementJoin(p *ssa.Phi) bool {
+	ptr, ok := p.Type().Underlying().(*types.Pointer)
+	if !ok || !scalar(ptr.Elem()) || !c.actors[p.Parent()] || !singleVisit(p.Block()) {
+		return false
+	}
+	for _, use := range *p.Referrers() {
+		switch x := use.(type) {
+		case *ssa.DebugRef, *ssa.UnOp:
+		case *ssa.BinOp:
+			if nilOperand(x) != p {
+				return false
+			}
+		case *ssa.Store:
+			if x.Addr != p {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	found := false
+	for _, edge := range p.Edges {
+		if k, ok := edge.(*ssa.Const); ok && k.IsNil() {
+			continue
+		}
+		x, ok := edge.(*ssa.IndexAddr)
+		if !ok || !c.sharedElement(x) {
+			return false
+		}
+		v := c.address(x)
+		if v == nil || v.indexValue != nil || v.backing == nil || !scalar(v.typ) {
+			return false
+		}
+		if _, ok := c.fixedView(v.backing); !ok {
+			return false
+		}
+		found = true
+	}
+	return found && c.bindReference(p)
 }

@@ -247,10 +247,17 @@ func (c *compiler) actorView(v ssa.Value) bool {
 // view and the result of an append can remain live independently.
 func (c *compiler) viewJoin(p *ssa.Phi) bool {
 	t, ok := p.Type().Underlying().(*types.Slice)
-	if !ok || !scalar(t.Elem()) || !c.actors[p.Parent()] || !singleVisit(p.Block()) || !c.actorView(p) {
+	if !ok || !scalar(t.Elem()) || !c.actors[p.Parent()] || !singleVisit(p.Block()) {
 		return false
 	}
+	local := c.actorView(p)
 	for _, edge := range p.Edges {
+		if !local {
+			if _, ok := c.fixedView(c.cells[edge]); !ok {
+				return false
+			}
+			continue
+		}
 		if _, ok := c.actorDescriptor(edge); !ok {
 			return false
 		}
@@ -406,4 +413,46 @@ func (c *compiler) emitCopy(x *ssa.Call) {
 	if c.memory && len(c.gaps) > 0 {
 		c.line("acted=true")
 	}
+}
+
+// An acyclic make in a single actor can use one shared array per site.
+// Bind all inputs of a published join before scanning the blocks. A
+// predecessor may appear later in the function's block list.
+func (c *compiler) bindPublishedJoins(fn *ssa.Function) error {
+	if len(c.entries) != 1 || fn != c.entries[0].fn || len(c.views.headers) == 0 {
+		return nil
+	}
+	for _, b := range fn.Blocks {
+		for _, ins := range c.code(b) {
+			x, ok := ins.(*ssa.Store)
+			if !ok || c.views.headers[c.cells[x.Addr]] == nil {
+				continue
+			}
+			join, ok := x.Val.(*ssa.Phi)
+			if !ok || !singleVisit(join.Block()) {
+				continue
+			}
+			for _, edge := range join.Edges {
+				view, ok := edge.(*ssa.Slice)
+				if !ok || !fixed.IsMakeSlice(view) || c.cells[view] != nil {
+					continue
+				}
+				a := view.X.(*ssa.Alloc)
+				t := a.Type().(*types.Pointer).Elem().(*types.Array)
+				if singleUser(a) != view || !singleVisit(a.Block()) || !scalar(t.Elem()) || t.Len() > 64 || nonnegative(view.High, -1) < 0 {
+					continue
+				}
+				v := c.sharedArray(t, a.Comment)
+				if v == nil {
+					return at(fn, a.Pos(), "need a bounded array for a published slice")
+				}
+				c.cells[a] = v
+				c.omit[a] = true
+				if !c.view(view) {
+					return at(fn, view.Pos(), "need a fixed view of a published array")
+				}
+			}
+		}
+	}
+	return nil
 }

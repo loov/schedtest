@@ -390,6 +390,9 @@ func (c *compiler) scan(fn *ssa.Function) error {
 		return err
 	}
 	c.prune(fn)
+	if err := c.bindPublishedJoins(fn); err != nil {
+		return err
+	}
 	for _, base := range fn.FreeVars {
 		if n, ok := c.slots[base]; ok && !c.referenceSlots(base, n) && !c.privateSlots(base, n) && !c.sharedSlots(base, n) {
 			return at(fn, base.Pos(), "need an allocation private to each group member")
@@ -544,7 +547,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Phi:
-				if c.environmentJoin(x) || c.viewJoin(x) || c.choiceView(x) || c.pointerJoin(x) || c.callbackJoin(x) || c.receiverJoin(x) {
+				if c.environmentJoin(x) || c.viewJoin(x) || c.choiceView(x) || c.pointerJoin(x) || c.elementJoin(x) || c.callbackJoin(x) || c.receiverJoin(x) {
 					continue
 				}
 				if c.resultType(x.Type()) {
