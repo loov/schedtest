@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
-	"path/filepath"
+
 	"slices"
 	"strings"
 
@@ -65,8 +65,8 @@ func (c *compiler) emit() []byte {
 	c.emitChecks()
 	c.line("type %s struct{", c.name)
 	after := c.layout(c.liveAcross())
-	if c.bounds {
-		c.line("badIndex uint64")
+	if c.payload {
+		c.line("payload uint64")
 	}
 	c.line("pc %sPC", c.name)
 	if c.levels == nil {
@@ -178,8 +178,8 @@ func (c *compiler) emit() []byte {
 	c.line("func(s *%s) Limited()bool{return s.pc==%d}", c.name, len(c.pc)+2)
 	c.line("func (s *%s) Fault()(string,string,bool){switch s.pc{", c.name)
 	for i, f := range c.faults {
-		if f.index != nil {
-			c.indexMessage(len(c.pc)+3+i, f)
+		if f.value != nil {
+			c.payloadMessage(len(c.pc)+3+i, f)
 			continue
 		}
 		c.line("case %d: return %q,%q,%t", len(c.pc)+3+i, f.text, f.panicType, f.assertion)
@@ -189,10 +189,11 @@ func (c *compiler) emit() []byte {
 }
 
 type fault struct {
-	index     *ssa.IndexAddr
-	panicType string
-	text      string
-	assertion bool
+	value            ssa.Value
+	suffix, negative string
+	panicType        string
+	text             string
+	assertion        bool
 }
 
 func (c *compiler) fail(f fault) {
@@ -293,10 +294,7 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 	case *ssa.Jump:
 		c.jump(x.Block(), x.Block().Succs[0])
 	case *ssa.Panic:
-		msg, _ := literal(x.X.(*ssa.MakeInterface).X)
-		pos := x.Parent().Prog.Fset.Position(x.Pos())
-		message := fmt.Sprintf("%s:%d %s: panic: %s", filepath.Base(pos.Filename), pos.Line, x.Parent().Name(), msg)
-		c.fail(fault{text: message, panicType: "string"})
+		c.emitPanic(x)
 	case *ssa.Call:
 		c.emitCall(x, after[x])
 	case *ssa.Return:

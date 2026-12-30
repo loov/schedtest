@@ -218,3 +218,18 @@ func TestWaitGroup(t *testing.T) {
 		t.Fatal(duplicate, msg, typ)
 	}
 }
+
+func TestPanicThroughStores(t *testing.T) {
+	var p Panic
+	p.Resume(0, 0)
+	p.Resume(0, 2)
+	for _, want := range []int64{0, 4} {
+		if label, n := p.Offer(0); label != "atomic.StoreInt64" || n != 1 || p.Shared.X0 != want || hasFault(&p.Actors[0]) {
+			t.Fatal(p, label, n)
+		}
+		p.Resume(0, 0)
+	}
+	if msg, typ, assertion := p.Actors[0].Fault(); typ != "int" || assertion || !strings.HasSuffix(msg, "panic: 2") || p.Shared.X0 != 2 {
+		t.Fatal(p, msg, typ)
+	}
+}

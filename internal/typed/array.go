@@ -125,7 +125,7 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 	c.variable(x)
 	c.cells[x] = &cell{typ: x.Type().Underlying().(*types.Pointer).Elem(), field: fmt.Sprintf("%s[%s]", base.field, c.vars[x])}
 	if !c.within(x.Index, len(base.members)) {
-		c.bounds = true
+		c.payload = true
 	}
 	return true
 }
@@ -139,31 +139,10 @@ func (c *compiler) emitIndex(x *ssa.IndexAddr) {
 	i := c.operand(x.Index, "index")
 	if !c.within(x.Index, len(base.members)) {
 		c.line("if uint64(%s)>=%d{", i, len(base.members))
-		f := fault{panicType: "runtime.boundsError", text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + "runtime error: index out of range [", index: x}
-		if len(c.deferred) == 0 {
-			c.recordFault(f)
-			c.line("s.badIndex=uint64(%s);return", i)
-		} else {
-			c.line("s.badIndex=uint64(%s)", i)
-			c.fail(f)
-		}
+		f := fault{panicType: "runtime.boundsError", text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + "runtime error: index out of range [", suffix: "] with length " + strconv.Itoa(len(base.members)), negative: "]"}
+		c.payloadFault(f, x.Index, i)
 		c.line("}")
 	}
 	c.line("%s=%d+int(%s)", c.vars[x], base.offset, i)
 	c.line("}")
-}
-
-func (c *compiler) indexMessage(id int, f fault) {
-	n := len(c.cells[f.index.X].members)
-	signed := f.index.Index.Type().Underlying().(*types.Basic).Info()&types.IsUnsigned == 0
-	c.line(`case %d:
- v:=s.badIndex
- suffix:=%q
- negative:=%t && int64(v)<0
- if negative{v= -v;suffix="]"}
- var digits [21]byte
- i:=len(digits)
- for {i--;digits[i]='0'+byte(v%%10);v/=10;if v==0{break}}
- if negative{i--;digits[i]='-'}
- return %q+string(digits[i:])+suffix,%q,false`, id, "] with length "+strconv.Itoa(n), signed, f.text, f.panicType)
 }

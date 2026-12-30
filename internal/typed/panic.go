@@ -1,0 +1,89 @@
+package typed
+
+import (
+	"fmt"
+	"go/types"
+	"path/filepath"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// The interface doesn't escape. Keep a dynamic panic word in the actor
+// until its last deferred call has finished, then format it on demand.
+func (c *compiler) panicBox(x *ssa.MakeInterface) bool {
+	for _, user := range *x.Referrers() {
+		if c.omit[user] {
+			continue
+		}
+		switch user.(type) {
+		case *ssa.DebugRef, *ssa.Panic:
+		default:
+			return false
+		}
+	}
+	if _, ok := literal(x.X); ok {
+		return types.Identical(x.X.Type(), types.Typ[types.String])
+	}
+	if !scalar(x.X.Type()) {
+		return false
+	}
+	if !isLiteral(x.X) {
+		c.payload = true
+	}
+	return true
+}
+
+func (c *compiler) emitPanic(x *ssa.Panic) {
+	v := x.X.(*ssa.MakeInterface).X
+	pos := x.Parent().Prog.Fset.Position(x.Pos())
+	typ := types.Typ[v.Type().Underlying().(*types.Basic).Kind()]
+	f := fault{text: fmt.Sprintf("%s:%d %s: panic: ", filepath.Base(pos.Filename), pos.Line, x.Parent().Name()), panicType: typ.Name()}
+	if k, ok := v.(*ssa.Const); ok {
+		if text, ok := literal(k); ok {
+			f.text += text
+		} else {
+			f.text += k.Value.ExactString()
+		}
+		c.fail(f)
+		return
+	}
+	c.payloadFault(f, v, c.expr(v))
+}
+
+func (c *compiler) payloadFault(f fault, v ssa.Value, expr string) {
+	f.value = v
+	save := func() {
+		if v.Type().Underlying().(*types.Basic).Kind() == types.Bool {
+			c.line("if %s{s.payload=1}", expr)
+		} else {
+			c.line("s.payload=uint64(%s)", expr)
+		}
+	}
+	if len(c.deferred) == 0 {
+		c.recordFault(f)
+		save()
+		c.line("return")
+	} else {
+		save()
+		c.fail(f)
+	}
+}
+
+func (c *compiler) payloadMessage(id int, f fault) {
+	t := f.value.Type().Underlying().(*types.Basic)
+	if t.Kind() == types.Bool {
+		c.line("case %d:if s.payload!=0{return %q,%q,false};return %q,%q,false", id, f.text+"true", f.panicType, f.text+"false", f.panicType)
+		return
+	}
+
+	c.line(`case %d:
+ v:=s.payload
+ suffix:=%q
+ negative:=%t && int64(v)<0
+ if negative{v= -v;suffix=%q}
+ var digits [21]byte
+ i:=len(digits)
+ for {i--;digits[i]='0'+byte(v%%10);v/=10;if v==0{break}}
+ if negative{i--;digits[i]='-'}
+ return %q+string(digits[i:])+suffix,%q,false`, id, f.suffix, t.Info()&types.IsUnsigned == 0, f.negative, f.text, f.panicType)
+}

@@ -133,11 +133,11 @@ func (c *compiler) emitDefers() {
 	}
 	c.line("if exit<=%d{return true}", len(c.pc))
 	c.line("if level==0{")
-	if c.bounds {
+	if c.payload {
 		c.line("switch exit{")
 		for i, f := range c.faults {
-			if f.index != nil {
-				c.line("case %d:*s=%s{pc:exit,badIndex:s.badIndex};return false", len(c.pc)+3+i, c.name)
+			if f.value != nil {
+				c.line("case %d:*s=%s{pc:exit,payload:s.payload};return false", len(c.pc)+3+i, c.name)
 			}
 		}
 		c.line("}")

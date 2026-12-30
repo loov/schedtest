@@ -112,7 +112,7 @@ type compiler struct {
 	ops       []*communication
 	comm      map[ssa.Instruction]*communication
 	constants map[ssa.Value]*ssa.Const
-	bounds    bool
+	payload   bool
 	levels    map[*ssa.Function]int
 	metered   bool
 	pkg       *ssa.Package
@@ -369,7 +369,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					}
 				}
 			case *ssa.MakeInterface:
-				if _, ok := literal(x.X); ok && types.Identical(x.X.Type(), types.Typ[types.String]) {
+				if c.panicBox(x) {
 					continue
 				}
 			case *ssa.Panic:
