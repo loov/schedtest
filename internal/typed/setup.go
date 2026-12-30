@@ -188,7 +188,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		c.cells[x] = &cell{typ: x.Type(), body: closure{fn, env}}
 		return nil
 	case *ssa.Call:
-		if c.initialAtomic(x) || c.initialGroup(x) || c.initCond(x) {
+		if c.initialLock(x) || c.initialAtomic(x) || c.initialGroup(x) || c.initCond(x) {
 			return nil
 		}
 		if op, ch := c.channelBuiltin(x); ch != nil && op == types.Universe.Lookup("close") && ch.id >= 0 && !ch.closed {
@@ -282,6 +282,8 @@ func (c *compiler) emitWorld(actorSize int64) {
 			t = word
 		} else if c.group.typ != nil && types.Identical(v.typ, c.group.typ) {
 			t = types.Typ[types.Int32]
+		} else if c.isRW(v.typ) {
+			t = rwStorage()
 		} else if c.mutex.typ != nil && types.Identical(v.typ, c.mutex.typ) {
 			t = types.Typ[types.Bool]
 		} else if v.array {
@@ -301,7 +303,9 @@ func (c *compiler) emitWorld(actorSize int64) {
 	}
 	c.setupChannels()
 	assign := func(v *cell) {
-		if v.input != "" {
+		if c.isRW(v.typ) && v.initial != nil {
+			c.line("w.Shared.%s.Count=%s", v.field, c.expr(v.initial))
+		} else if v.input != "" {
 			c.line("w.Shared.%s=%s", v.field, v.input)
 		} else if v.initial != nil {
 			c.line("w.Shared.%s=%s", v.field, c.expr(v.initial))
@@ -329,7 +333,7 @@ func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, err
 		return v, nil
 	case c.cond.typ != nil && types.Identical(t, c.cond.typ):
 		return c.newCond(label), nil
-	case scalar(t), fixed.AtomicScalar(t) != nil, c.group.typ != nil && types.Identical(t, c.group.typ), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
+	case c.isRW(t), scalar(t), fixed.AtomicScalar(t) != nil, c.group.typ != nil && types.Identical(t, c.group.typ), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
 		v.field = fmt.Sprintf("X%d", len(c.shared))
 		c.shared = append(c.shared, v)
 	default:

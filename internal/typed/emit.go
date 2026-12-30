@@ -78,7 +78,9 @@ func (c *compiler) emit() []byte {
 			c.line("case %d:return %schannelOfferSSA(&w.Channels,id)", g.pc, c.world)
 		} else if cell := c.blocked[g.pc]; cell != nil {
 			test := "w.Shared." + cell.field
-			if c.group.typ != nil && types.Identical(cell.typ, c.group.typ) {
+			if c.isRW(cell.typ) {
+				test = c.rwBlocked(g, test)
+			} else if c.group.typ != nil && types.Identical(cell.typ, c.group.typ) {
 				test += "!=0"
 			}
 			c.line("case %d: if %s{return %q,0};return %q,1", g.pc, test, g.label, g.label)
@@ -207,6 +209,10 @@ func (c *compiler) recordFault(f fault) {
 }
 
 func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
+	if c.rw.drain[ins] != 0 {
+		c.emitWriter(ins.(*ssa.Call), after[ins])
+		return
+	}
 	if c.cond.join[ins] != 0 {
 		c.emitWait(ins.(*ssa.Call), after[ins])
 		return

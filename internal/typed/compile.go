@@ -69,7 +69,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 	c := &compiler{
 		operands: cfg.Operands, ordered: map[*ssa.BasicBlock][]ssa.Instruction{}, moved: map[ssa.Instruction]*ssa.BasicBlock{},
 		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, panicType: cfg.PanicType, handles: map[ssa.Value]bool{},
-		cond: condMethods(setup.Prog), group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
+		rw: rwMutexMethods(setup.Prog), cond: condMethods(setup.Prog), group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
 		step: step, choose: choose, fatal: fatal, named: method("Actor", "ChooseNamed"),
 		options: map[ssa.Instruction][]string{}, dynamic: map[ssa.Instruction]ssa.Value{},
@@ -146,6 +146,7 @@ type compiler struct {
 	suspends             bool
 	exits                []*ssa.RunDefers
 	mutex                mutexOps
+	rw                   rwMethods
 	group                groupOps
 
 	blocked                    map[int]*cell

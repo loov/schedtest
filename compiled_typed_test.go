@@ -57,6 +57,23 @@ func TestTypedChoices(t *testing.T) {
 	checkTyped(t, choicesDir, false, []typedFixture{{"computed", graph(4, 6, 3, 3)}})
 }
 
+const rwDir = "internal/compilertest/rwmutex"
+
+func TestTypedRWMutex(t *testing.T) {
+	checkTyped(t, "internal/compilertest/setuplock", false, []typedFixture{
+		{"Branch", graph(11, 18, 8, 16)}, {"Overlap", graph(27, 50, 24, 55)},
+		{"Publish", graph(12, 20, 9, 16)}, {"Store", graph(7, 9, 3, 3)},
+	})
+	checkTyped(t, rwDir, false, []typedFixture{
+		{"Readers", graph(68, 136, 69, 576)}, {"Mixed", graph(20, 30, 11, 21)}, {"Nested", graph(19, 29, 11, 21)},
+		{"Setup", graph(1, 1, 1, 1)}, {"TryRead", graph(3, 3, 1, 1)},
+	})
+	checkTyped(t, rwDir, true, []typedFixture{
+		{"Mixed", graph(52, 81, 30, 380)}, {"SharedField", graph(157, 331, 175, 16100)},
+	})
+	checkTyped(t, "internal/compilertest/trylock", false, []typedFixture{{"Read", graph(68, 141, 74, 672)}})
+}
+
 func TestTypedLanes(t *testing.T) {
 	direct, callback := partitions(13, 25, 13, 25), partitions(13, 25, 13, 25)
 	direct.lanes.RejectedSwap, callback.lanes.RejectedSwap = 0, 1
@@ -313,13 +330,14 @@ func TestTypedStandalone(t *testing.T) {
 	loops := loadTestPackage(t, loopDir)
 	fixed := loadTestPackage(t, "internal/compilertest/fixed")
 	mutex := loadTestPackage(t, mutexDir)
+	rw := loadTestPackage(t, rwDir)
 	groups := loadTestPackage(t, waitGroupDir)
 	channels := loadTestPackage(t, "internal/compilertest/selectcase")
 	arrays := loadTestPackage(t, sliceDir)
 	race := loadTestPackage(t, "examples/race")
 	for _, fn := range []*ssa.Function{
 		loadTestPackage(t, laneDir).Func("Collect"), loadTestPackage(t, atomicDir).Func("Panic"),
-		groups.Func("Blocked"), groups.Func("Duplicate"),
+		groups.Func("Blocked"), groups.Func("Duplicate"), rw.Func("WrongRead"), rw.Func("WrongWrite"),
 		pkg.Func("TreeBudget"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
 		fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
 		channels.Func("CloseFirst"), channels.Func("Twice"), arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),

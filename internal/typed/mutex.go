@@ -14,7 +14,7 @@ type mutexUse struct {
 
 type mutexOps struct {
 	invokeLock, invokeUnlock types.Object
-	uses                     map[ssa.CallInstruction]mutexUse
+	uses                     map[ssa.Instruction]mutexUse
 	typ                      types.Type
 	lock, unlock, try        types.Object
 	observable               bool
@@ -32,7 +32,7 @@ func mutexMethods(prog *ssa.Program) mutexOps {
 	unlock, _, _ := types.LookupFieldOrMethod(locker, false, nil, "Unlock")
 	return mutexOps{
 		typ: t, lock: syncMethod(t, "Lock"), unlock: syncMethod(t, "Unlock"), try: syncMethod(t, "TryLock"),
-		invokeLock: lock, invokeUnlock: unlock, uses: map[ssa.CallInstruction]mutexUse{},
+		invokeLock: lock, invokeUnlock: unlock, uses: map[ssa.Instruction]mutexUse{},
 	}
 }
 
@@ -63,19 +63,29 @@ func (c *compiler) mutexCall(x ssa.CallInstruction) bool {
 		return false
 	}
 	v := c.address(receiver)
-	if v == nil || !types.Identical(v.typ, c.mutex.typ) {
+	if v == nil || !types.Identical(v.typ, c.mutex.typ) && !c.isRW(v.typ) {
 		return false
 	}
-	if _, deferred := x.(*ssa.Defer); deferred && op != c.mutex.unlock {
+	if _, deferred := x.(*ssa.Defer); deferred && op != c.mutex.unlock && op != c.rw.unlock && op != c.rw.runlock {
 		return false
 	}
 	switch op {
 	case c.mutex.lock:
 		c.pause(x, "lock", 1)
 		c.blocked[c.pc[x]] = v
-	case c.mutex.unlock:
+	case c.rw.read:
+		c.pause(x, "RWMutex.RLock", 1)
+		c.blocked[c.pc[x]] = v
+	case c.rw.write:
+		c.pause(x, "RWMutex.Lock", 1)
+		c.blocked[c.pc[x]] = v
+		pc := c.newPC()
+		c.rw.drain[x] = pc
+		c.offers = append(c.offers, offer{x, pc, "RWMutex.Lock", 1})
+		c.blocked[pc] = v
+	case c.mutex.unlock, c.rw.unlock, c.rw.runlock:
 		c.mutex.releases = append(c.mutex.releases, x)
-	case c.mutex.try:
+	case c.mutex.try, c.rw.tryRead:
 		c.mutex.observable = true
 		c.variable(x.(*ssa.Call))
 		c.pause(x, "try lock", 1)
@@ -94,32 +104,55 @@ func (c *compiler) planUnlocks() {
 		return
 	}
 	for _, x := range c.mutex.releases {
+		label := "Mutex.Unlock"
+		switch c.mutex.uses[x].op {
+		case c.rw.unlock:
+			label = "RWMutex.Unlock"
+		case c.rw.runlock:
+			label = "RWMutex.RUnlock"
+		}
 		if d, ok := x.(*ssa.Defer); ok {
-			c.deferOffer(d, "Mutex.Unlock")
+			c.deferOffer(d, label)
 		} else {
-			c.pause(x, "Mutex.Unlock", 1)
+			c.pause(x, label, 1)
 		}
 		c.gaps[x] = true
 	}
 }
 
 func (c *compiler) emitMutex(x *ssa.Call, use mutexUse) {
-	field := use.cell.field
+	m := use.cell.reference()
 	if len(c.gaps) > 0 && c.mutex.observable {
 		c.line("acted=true")
 	}
 	switch use.op {
 	case c.mutex.try:
-		c.line("%s=!w.Shared.%s;w.Shared.%s=true", c.vars[x], field, field)
-		return
+		c.line("%s=!%s;%s=true", c.vars[x], m, m)
 	case c.mutex.lock:
-		c.line("w.Shared.%s=true", field)
-		return
+		c.line("%s=true", m)
+	case c.rw.read:
+		c.line("%s.Count++", m)
+	case c.rw.tryRead:
+		c.line("if %s.Count>=0&&%s.Writer<=0{%s.Count++;%s=true}else{%s=false}", m, m, m, c.vars[x], c.vars[x])
+	default:
+		c.emitUnlock(x, "return")
+		if len(c.gaps) > 0 && !c.mutex.observable {
+			c.line("acted=true")
+		}
 	}
-	c.line("if !w.Shared.%s{", field)
-	c.fail(fault{text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + "sync: unlock of unlocked mutex"})
-	c.line("};w.Shared.%s=false", field)
-	if len(c.gaps) > 0 && !c.mutex.observable {
-		c.line("acted=true")
+}
+
+func (c *compiler) emitUnlock(x ssa.CallInstruction, stop string) {
+	use := c.mutex.uses[x]
+	m := use.cell.reference()
+	invalid, release, msg := "!"+m, m+"=false", "sync: unlock of unlocked mutex"
+	switch use.op {
+	case c.rw.runlock:
+		invalid, release, msg = m+".Count<=0", m+".Count--", "sync: RUnlock of unlocked RWMutex"
+	case c.rw.unlock:
+		invalid, release, msg = m+".Count!=-1", m+".Count=0", "sync: Unlock of unlocked RWMutex"
 	}
+	c.line("if %s{", invalid)
+	c.recordFault(fault{text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + msg})
+	c.line("%s};%s", stop, release)
 }

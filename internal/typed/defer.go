@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -122,17 +121,13 @@ func (c *compiler) emitDefers() {
 				c.line("if w.Shared.%s<=0{*acted=true}", field)
 			}
 		} else {
-			field := c.mutex.uses[d].cell.field
 			if c.gaps[d] {
 				c.line("if *acted{s.pc=%d;s.exit=exit;return false};s.pc=0", c.pc[d])
 			}
 			if len(c.gaps) > 0 {
 				c.line("*acted=true")
 			}
-			c.line("if !w.Shared.%s{", field)
-			c.recordFault(fault{text: fixed.AssertionPrefix(d.Parent(), d.Pos()) + "sync: unlock of unlocked mutex"})
-			c.line("return false}")
-			c.line("w.Shared.%s=false", field)
+			c.emitUnlock(d, "return false")
 		}
 		c.line("s.pending[level]&^=1<<%d}", i)
 	}

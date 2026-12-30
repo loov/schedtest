@@ -125,6 +125,17 @@ func TestSharedCounters(t *testing.T) {
 }
 
 func TestMutexExits(t *testing.T) {
+	var r WrongRead
+	var w WrongWrite
+	for range 2 {
+		r.Resume(0, 0)
+		w.Resume(0, 0)
+	}
+	for _, fail := range []func() (string, string, bool){r.Actors[0].Fault, w.Actors[0].Fault} {
+		if msg, typ, assertion := fail(); msg == "" || typ != "" || assertion {
+			t.Fatal(r, w)
+		}
+	}
 	var cycle Cycle
 	for range 2 {
 		for id := range cycle.Actors {
