@@ -75,7 +75,7 @@ func (c *compiler) resumeDefers() {
 	for _, x := range c.exits {
 		c.line("case %d:goto resume%d", c.pc[x], c.pc[x])
 	}
-	c.line("default:w.release(s,len(s.pending)-1,s.exit%s);return}", c.passActed())
+	c.line("default:w.release(id,s,len(s.pending)-1,s.exit%s);return}", c.passActed())
 }
 
 func (c *compiler) runDefers(x *ssa.RunDefers, live []spill) {
@@ -83,7 +83,7 @@ func (c *compiler) runDefers(x *ssa.RunDefers, live []spill) {
 		c.save(live)
 		c.line("resume%d:", c.pc[x])
 	}
-	c.line("if !w.release(s,%s,%d%s){return}", c.level(x.Parent()), c.pc[x], c.passActed())
+	c.line("if !w.release(id,s,%s,%d%s){return}", c.level(x.Parent()), c.pc[x], c.passActed())
 	c.restore(live)
 }
 
@@ -95,7 +95,7 @@ func (c *compiler) emitDefers() {
 	if len(c.gaps) > 0 {
 		extra = ",acted *bool"
 	}
-	c.line("func(w *%s) release(s *%s,level int,exit %sPC%s)bool{", c.world, c.name, c.name, extra)
+	c.line("func(w *%s) release(id int,s *%s,level int,exit %sPC%s)bool{", c.world, c.name, c.name, extra)
 	c.line("for {")
 	if c.suspends {
 		c.line("s.exit=0")

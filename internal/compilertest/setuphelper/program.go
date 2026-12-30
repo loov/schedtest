@@ -208,3 +208,17 @@ func NilResult(s *st.Scenario) {
 	p := nilResult()
 	s.Go("use", func(a *st.Actor) { p.n++ })
 }
+
+// Two registrations share the first cell. The third must see only
+// its own update, including from the invariant registered beside it.
+func PartialAlias(s *st.Scenario) {
+	var x, y int
+	record(s, &x, 2)
+	record(s, &y, 1)
+	record(s, &x, 2)
+}
+
+func record(s *st.Scenario, p *int, limit int) {
+	s.Go("add", func(*st.Actor) { *p++ })
+	s.Invariant(func() bool { return *p <= limit })
+}

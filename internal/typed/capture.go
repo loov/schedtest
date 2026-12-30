@@ -1,0 +1,154 @@
+package typed
+
+import (
+	"fmt"
+	"go/types"
+	"strconv"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// One closure body can be registered several times. Resolve each
+// capture after setup, when even pointers assigned late are known.
+func (s *initializer) bind() error {
+	actors := make([]closure, len(s.entries))
+	for i, e := range s.entries {
+		actors[i] = e.closure
+	}
+	checks := make([]closure, len(s.checks))
+	for i, e := range s.checks {
+		checks[i] = e.closure
+	}
+	if err := s.bindClosures(actors); err != nil {
+		return err
+	}
+	return s.bindClosures(checks)
+}
+
+func (s *initializer) bindClosures(list []closure) error {
+	seen := map[*ssa.Function]bool{}
+	for _, body := range list {
+		fn := body.fn
+		if seen[fn] {
+			continue
+		}
+		seen[fn] = true
+		for i, dst := range fn.FreeVars {
+			bindings := make([]*cell, len(list))
+			for id, e := range list {
+				if e.fn == fn {
+					if len(e.captures) != len(fn.FreeVars) {
+						return at(fn, dst.Pos(), "missing registration binding")
+					}
+					bindings[id] = e.captures[i]
+				}
+			}
+			v := s.project(bindings, 0)
+			if v == nil {
+				return at(fn, dst.Pos(), "need fixed closure captures")
+			}
+			s.cells[dst] = v
+		}
+	}
+	return nil
+}
+
+// Fold identical addresses before descending into records. A shared
+// field then stays a single field even if only one pair of actors
+// aliases it. Different addresses select a slot by actor index.
+func (s *initializer) project(cells []*cell, depth int) *cell {
+	if depth > 64 {
+		return nil
+	}
+	var first *cell
+	same := true
+	for _, v := range cells {
+		if v == nil {
+			continue
+		}
+		if first == nil {
+			first = v
+		}
+		if !types.Identical(first.typ, v.typ) {
+			return nil
+		}
+		same = same && first == v
+	}
+	if same {
+		return first
+	}
+	result := &cell{typ: first.typ}
+	child := func(get func(*cell) *cell) *cell {
+		next := make([]*cell, len(cells))
+		for i, v := range cells {
+			if v == nil {
+				continue
+			}
+			next[i] = get(v)
+			if next[i] == nil {
+				return nil
+			}
+		}
+		return s.project(next, depth+1)
+	}
+	switch {
+	case first.target != nil:
+		result.target = child(func(v *cell) *cell { return v.target })
+		if result.target == nil {
+			return nil
+		}
+	case !first.array && len(first.members) > 0:
+		for i := range first.members {
+			v := child(func(v *cell) *cell { return v.members[i] })
+			if v == nil {
+				return nil
+			}
+			result.members = append(result.members, v)
+		}
+	case scalar(first.typ):
+		table := s.table(first.typ)
+		indices := make([]string, len(cells))
+		for i, v := range cells {
+			indices[i] = "0"
+			if v != nil {
+				index, ok := table.slots[v]
+				if !ok {
+					return nil
+				}
+				indices[i] = strconv.Itoa(index)
+			}
+		}
+		result.field = table.name + "[[...]int{" + strings.Join(indices, ",") + "}[id]]"
+	default:
+		return nil
+	}
+	return result
+}
+
+// Group only the types requiring indexed access. The ordinary cells
+// still describe initialization, changes and direct aliases.
+type captureTable struct {
+	name  string
+	typ   types.Type
+	slots map[*cell]int
+}
+
+func (s *initializer) table(t types.Type) *captureTable {
+	for _, table := range s.tables {
+		if types.Identical(t, table.typ) {
+			return table
+		}
+	}
+	table := &captureTable{name: fmt.Sprintf("T%d", len(s.tables)), typ: t, slots: map[*cell]int{}}
+	for _, v := range s.shared {
+		if types.Identical(t, v.typ) {
+			n := len(table.slots)
+			table.slots[v] = n
+			v.field = fmt.Sprintf("%s[%d]", table.name, n)
+			v.indexed = true
+		}
+	}
+	s.tables = append(s.tables, table)
+	return table
+}

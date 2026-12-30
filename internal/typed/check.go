@@ -8,16 +8,16 @@ import (
 )
 
 type check struct {
-	fn         *ssa.Function
+	closure
 	name, site string
 	cover      bool
 }
 
 // A check runs in the caller's snapshot. It may read cells, but it
 // cannot write, pause or spin. Validate all branches before emission.
-func (c *compiler) addCheck(call *ssa.Call, fn *ssa.Function, named, cover bool) error {
-	pos := fn.Prog.Fset.Position(call.Pos())
-	item := check{fn: fn, site: fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line), cover: cover}
+func (c *compiler) addCheck(call *ssa.Call, body closure, named, cover bool) error {
+	pos := body.fn.Prog.Fset.Position(call.Pos())
+	item := check{closure: body, site: fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line), cover: cover}
 	if named {
 		item.name, _ = literal(call.Call.Args[1])
 		if item.name == "" {
@@ -74,7 +74,7 @@ func (c *compiler) checkBody(fn *ssa.Function) error {
 
 func (c *compiler) emitChecks() {
 	for i, item := range c.checks {
-		c.line("func(w *%s) check%d()bool{", c.world, i)
+		c.line("func(w *%s) check%d()bool{const id=%d", c.world, i, i)
 		for _, v := range c.values {
 			if v.Parent() == item.fn {
 				c.line("var %s %s", c.vars[v], localType(v))

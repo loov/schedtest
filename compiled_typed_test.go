@@ -32,7 +32,12 @@ const setupHelperDir = "internal/compilertest/setuphelper"
 
 func TestTypedSetupHelpers(t *testing.T) {
 	checkTyped(t, setupHelperDir, false, []typedFixture{
-		{"Branch", graph(1, 1, 1, 1)}, {"Shared", graph(8, 12, 5, 6)}, {"ReturnedArgument", graph(8, 12, 5, 6)},
+		{"Branch", graph(1, 1, 1, 1)},
+		{"Distinct", graph(8, 12, 5, 6)},
+		{"PartialAlias", graph(7, 12, 6, 6)},
+		{"Constructors", graph(8, 12, 5, 6)},
+		{"Shared", graph(8, 12, 5, 6)},
+		{"ReturnedArgument", graph(8, 12, 5, 6)},
 	})
 }
 

@@ -10,13 +10,19 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+type closure struct {
+	fn       *ssa.Function
+	captures []*cell
+}
+
 type entry struct {
+	closure
 	call  *ssa.Call
-	fn    *ssa.Function
 	label string
 }
 
 type cell struct {
+	indexed bool
 	length  *cell
 	ch      *channel
 	target  *cell
@@ -40,7 +46,7 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 		compiler: c, budget: 1 << 16,
 		scenario: map[ssa.Value]bool{setup.Params[0]: true},
 		start:    start, group: group, invariant: invariant, predicate: predicate, cover: cover,
-		captures: map[*ssa.FreeVar][]*cell{},
+		captures: map[*ssa.MakeClosure][]*cell{},
 	}
 	err := init.walk(setup, nil)
 	c.constants = nil
@@ -122,15 +128,15 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		return nil
 	case *ssa.MakeClosure:
 		fn, ok := x.Fn.(*ssa.Function)
-		if !ok || fn.Pkg != c.pkg {
+		if !ok || functionPackage(fn) != c.pkg {
 			break
 		}
+		s.captures[x] = make([]*cell, len(x.Bindings))
 		for i, src := range x.Bindings {
 			if c.cells[src] == nil {
 				return at(setup, x.Pos(), "unknown setup capture")
 			}
-			dst := fn.FreeVars[i]
-			s.captures[dst] = append(s.captures[dst], c.cells[src])
+			s.captures[x][i] = c.cells[src]
 		}
 		return nil
 	case *ssa.Call:
@@ -154,15 +160,18 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 			break
 		}
 		fn, _ := args[len(args)-1].(*ssa.Function)
+		var captures []*cell
 		if closure, ok := args[len(args)-1].(*ssa.MakeClosure); ok {
+			captures = s.captures[closure]
 			fn, _ = closure.Fn.(*ssa.Function)
 		}
-		if fn == nil || fn.Pkg != c.pkg {
+		if fn == nil || functionPackage(fn) != c.pkg {
 			break
 		}
+		body := closure{fn, captures}
 		switch target.Object() {
 		case s.invariant, s.predicate, s.cover:
-			return c.addCheck(x, fn, target.Object() != s.invariant, target.Object() == s.cover)
+			return c.addCheck(x, body, target.Object() != s.invariant, target.Object() == s.cover)
 		case s.start, s.group:
 		default:
 			return at(setup, x.Pos(), "unsupported scenario registration")
@@ -183,7 +192,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 			if label == "" {
 				label = fmt.Sprintf("actor%d", len(c.entries))
 			}
-			c.entries = append(c.entries, entry{x, fn, label})
+			c.entries = append(c.entries, entry{body, x, label})
 		} else {
 			n := c.known(args[2])
 			if n == nil {
@@ -197,25 +206,12 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 				return at(setup, x.Pos(), "too many setup actors")
 			}
 			for i := range size {
-				c.entries = append(c.entries, entry{x, fn, fmt.Sprintf("%s[%d]", label, i)})
+				c.entries = append(c.entries, entry{body, x, fmt.Sprintf("%s[%d]", label, i)})
 			}
 		}
 		return nil
 	}
 	return at(setup, ins.Pos(), fmt.Sprintf("unsupported setup instruction %T", ins))
-}
-
-func (s *initializer) bind() error {
-	for dst, bindings := range s.captures {
-		first := bindings[0]
-		for _, v := range bindings[1:] {
-			if v != first && (first.target == nil || v.target != first.target) {
-				return at(dst.Parent(), dst.Pos(), "need stable setup captures")
-			}
-		}
-		s.cells[dst] = first
-	}
-	return nil
 }
 
 func (c *compiler) emitWorld() {
@@ -229,7 +225,13 @@ func (c *compiler) emitWorld() {
 		c.line("Channels %sChannels", c.world)
 	}
 	c.line("Shared struct{")
+	for _, table := range c.tables {
+		c.line("%s [%d]%s", table.name, len(table.slots), table.typ.Underlying())
+	}
 	for _, v := range c.shared {
+		if v.indexed {
+			continue
+		}
 		if scalar := fixed.AtomicScalar(v.typ); scalar != nil {
 			c.line("%s %s", v.field, scalar)
 		} else if c.group.typ != nil && types.Identical(v.typ, c.group.typ) {
@@ -357,7 +359,7 @@ func (c *compiler) address(addr ssa.Value) *cell {
 // All invocations of its body must agree on those addresses.
 func (c *compiler) bindClosure(x *ssa.MakeClosure) error {
 	fn, ok := x.Fn.(*ssa.Function)
-	if !ok || fn.Pkg != c.pkg {
+	if !ok || functionPackage(fn) != c.pkg {
 		return at(x.Parent(), x.Pos(), "need a local closure")
 	}
 	for i, src := range x.Bindings {

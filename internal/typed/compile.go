@@ -132,6 +132,7 @@ type compiler struct {
 	gates               map[ssa.Instruction]bool
 	cells               map[ssa.Value]*cell
 	shared              []*cell
+	tables              []*captureTable
 	observers           map[*ssa.Function]bool
 	checks              []check
 	actors              map[*ssa.Function]bool
@@ -441,10 +442,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if target == nil || c.actors[target] {
 		return at(fn, x.Pos(), "need a direct helper call")
 	}
-	pkg := target.Pkg
-	if origin := target.Origin(); origin != nil {
-		pkg = origin.Pkg
-	}
+	pkg := functionPackage(target)
 	if pkg == c.pkg && arithmeticLeaf(target) {
 		return c.leaf(x)
 	}
@@ -530,4 +528,18 @@ func (c *compiler) access(ins ssa.Instruction, kind string) {
 	if c.memory && !c.observers[ins.Parent()] {
 		c.pause(ins, kind, 1)
 	}
+}
+
+// Instantiated functions and their nested literals can lack Pkg.
+// Follow the enclosing declaration back to the source package.
+func functionPackage(fn *ssa.Function) *ssa.Package {
+	for ; fn != nil; fn = fn.Parent() {
+		if fn.Pkg != nil {
+			return fn.Pkg
+		}
+		if decl := fn.Origin(); decl != nil && decl.Pkg != nil {
+			return decl.Pkg
+		}
+	}
+	return nil
 }

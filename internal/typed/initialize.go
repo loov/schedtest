@@ -26,7 +26,7 @@ type initializer struct {
 	stack                                     []*ssa.Function
 	scenario                                  map[ssa.Value]bool
 	start, group, invariant, predicate, cover types.Object
-	captures                                  map[*ssa.FreeVar][]*cell
+	captures                                  map[*ssa.MakeClosure][]*cell
 }
 
 func (s *initializer) helper(x *ssa.Call, fn *ssa.Function) error {

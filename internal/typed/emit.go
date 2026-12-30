@@ -198,7 +198,7 @@ type fault struct {
 
 func (c *compiler) fail(f fault) {
 	if len(c.deferred) > 0 && (f.assertion || f.panicType != "") {
-		c.line("w.release(s,len(s.pending)-1,%d%s)", c.faultPC(f), c.passActed())
+		c.line("w.release(id,s,len(s.pending)-1,%d%s)", c.faultPC(f), c.passActed())
 	} else {
 		c.recordFault(f)
 	}
