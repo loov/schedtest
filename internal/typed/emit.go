@@ -16,6 +16,10 @@ func (c *compiler) jump(from, to *ssa.BasicBlock) {
 	var lhs, rhs []string
 	edgeMoves(from, to, func(phi *ssa.Phi, v ssa.Value) {
 		lhs = append(lhs, c.vars[phi])
+		if c.alternatives[phi] != nil {
+			rhs = append(rhs, fmt.Sprint(slices.Index(phi.Edges, v)))
+			return
+		}
 		if c.optional[phi] {
 			rhs = append(rhs, fmt.Sprint(c.cells[v] != nil))
 			return
@@ -657,6 +661,35 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	if c.levels == nil {
 		c.line("s.callers[depth]=%d; depth++", pc)
 	}
+	if choices := c.alternatives[x.Call.Value]; choices != nil {
+		c.line("switch %s{", c.expr(x.Call.Value))
+		for i, fn := range choices {
+			c.line("case %d:", i)
+			c.assignArguments(x, fn)
+			c.line("goto block%d", c.blocks[fn.Blocks[0]])
+		}
+		c.line("default:panic(\"invalid callback index\")}")
+	} else if choices := c.dispatch[x]; choices != nil {
+		c.line("switch s.callers[depth-2]{")
+		for i, caller := range c.calls[x.Parent()] {
+			c.line("case %d:goto block%d", c.pc[caller], c.blocks[choices[i].Blocks[0]])
+		}
+		c.line("default:panic(\"invalid callback caller\")}")
+	} else {
+		c.assignArguments(x, target)
+		c.line("goto block%d", c.blocks[target.Blocks[0]])
+	}
+	if once.state == nil && !slices.ContainsFunc(c.targets(x), c.returns) {
+		return
+	}
+	c.line("resume%d:", pc)
+	if once.state != nil {
+		c.line("%s=2", once.state.reference())
+	}
+	c.restore(live)
+}
+
+func (c *compiler) assignArguments(x *ssa.Call, target *ssa.Function) {
 	// A recursive call can permute its arguments. Evaluate them together.
 	var lhs, rhs []string
 	args := c.arguments(x)
@@ -687,23 +720,6 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	if len(lhs) > 0 {
 		c.line("%s=%s", strings.Join(lhs, ","), strings.Join(rhs, ","))
 	}
-	if choices := c.dispatch[x]; choices != nil {
-		c.line("switch s.callers[depth-2]{")
-		for i, caller := range c.calls[x.Parent()] {
-			c.line("case %d:goto block%d", c.pc[caller], c.blocks[choices[i].Blocks[0]])
-		}
-		c.line("default:panic(\"invalid callback caller\")}")
-	} else {
-		c.line("goto block%d", c.blocks[target.Blocks[0]])
-	}
-	if once.state == nil && !slices.ContainsFunc(c.targets(x), c.returns) {
-		return
-	}
-	c.line("resume%d:", pc)
-	if once.state != nil {
-		c.line("%s=2", once.state.reference())
-	}
-	c.restore(live)
 }
 
 func (c *compiler) clearLocal(v *cell) {

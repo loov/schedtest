@@ -258,6 +258,7 @@ type compiler struct {
 	handles              map[ssa.Value]bool
 	callbacks            map[ssa.Value]*ssa.Function
 	dispatch             map[*ssa.Call][]*ssa.Function
+	alternatives         map[ssa.Value][]*ssa.Function
 	factories            map[*ssa.Function]*ssa.MakeClosure
 	deferred             []*ssa.Defer
 	deferredCalls        map[*ssa.Defer]deferredCall
@@ -423,7 +424,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 		}
 	}
 	for _, p := range fn.Params {
-		if c.resultType(p.Type()) || c.concrete[p] != nil {
+		if c.resultType(p.Type()) || c.concrete[p] != nil || c.alternatives[p] != nil {
 			c.variable(p)
 		}
 	}
@@ -532,7 +533,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Phi:
-				if c.choiceView(x) || c.pointerJoin(x) {
+				if c.choiceView(x) || c.pointerJoin(x) || c.callbackJoin(x) {
 					continue
 				}
 				if c.resultType(x.Type()) {
@@ -753,6 +754,9 @@ func (c *compiler) isChoice(x *ssa.Call) bool {
 }
 
 func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
+	if targets := c.alternatives[x.Call.Value]; targets != nil {
+		return c.callSelected(x, targets)
+	}
 	if x.Call.IsInvoke() && c.concrete[x.Call.Value] != nil && !c.resolveMethod(x) {
 		return at(fn, x.Pos(), "need a direct concrete method")
 	}
@@ -972,22 +976,29 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 				return at(fn, x.Pos(), "need scalar, record, element or fixed closure results")
 			}
 		}
-		for _, body := range c.targets(x) {
-			if c.observers[body] || c.actors[body] {
-				return at(fn, x.Pos(), "need a helper body separate from checks and actors")
-			}
-			if !slices.Contains(c.functions, body) {
-				c.functions = append(c.functions, body)
-			}
-			if !slices.Contains(c.calls[body], x) {
-				c.calls[body] = append(c.calls[body], x)
-			}
+		if err := c.linkCall(x); err != nil {
+			return err
 		}
-		c.pc[x] = c.newPC()
 	}
 	if c.resultType(x.Type()) {
 		c.variable(x)
 	}
+	return nil
+}
+
+func (c *compiler) linkCall(x *ssa.Call) error {
+	for _, body := range c.targets(x) {
+		if c.observers[body] || c.actors[body] {
+			return at(x.Parent(), x.Pos(), "need a helper body separate from checks and actors")
+		}
+		if !slices.Contains(c.functions, body) {
+			c.functions = append(c.functions, body)
+		}
+		if !slices.Contains(c.calls[body], x) {
+			c.calls[body] = append(c.calls[body], x)
+		}
+	}
+	c.pc[x] = c.newPC()
 	return nil
 }
 
@@ -1036,6 +1047,23 @@ func functionPackage(fn *ssa.Function) *ssa.Package {
 // A forwarded function value needs no runtime slot if all callers
 // supply the same body and its capture bindings have been checked.
 func (c *compiler) bindFunction(dst, src ssa.Value) bool {
+	if choices := c.alternatives[src]; choices != nil {
+		p, ok := dst.(*ssa.Parameter)
+		if !ok || c.callbacks[dst] != nil || !types.Identical(dst.Type().Underlying(), src.Type().Underlying()) {
+			return false
+		}
+		if bound := c.alternatives[p]; bound != nil {
+			return slices.Equal(bound, choices)
+		}
+		if _, started := c.blocks[p.Parent().Blocks[0]]; started {
+			return false
+		}
+		c.alternatives[p] = choices
+		return true
+	}
+	if c.alternatives[dst] != nil {
+		return false
+	}
 	var fn *ssa.Function
 	switch v := src.(type) {
 	case *ssa.Function:
@@ -1098,6 +1126,9 @@ func (c *compiler) targets(x *ssa.Call) []*ssa.Function {
 func (c *compiler) callee(call *ssa.Call) *ssa.Function {
 	if op := c.once.calls[call]; op.callback != nil {
 		return op.callback
+	}
+	if choices := c.alternatives[call.Call.Value]; choices != nil && c.dispatch[call] != nil {
+		return choices[0]
 	}
 	if fn := c.callbacks[call.Call.Value]; fn != nil {
 		return fn

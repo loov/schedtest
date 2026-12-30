@@ -44,6 +44,9 @@ func (c *compiler) localVariable(addr ssa.Value) bool {
 }
 
 func (c *compiler) localType(v ssa.Value) types.Type {
+	if c.alternatives[v] != nil {
+		return types.Typ[types.Int]
+	}
 	if c.views.values[v] {
 		return descriptorType
 	}

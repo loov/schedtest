@@ -115,3 +115,62 @@ func (c *compiler) bindEnvironments() {
 		}
 	}
 }
+
+// A function selected by control flow needs only the incoming edge
+// number. Each literal still refers to its own fixed capture cells.
+func (c *compiler) callbackJoin(x *ssa.Phi) bool {
+	sig, ok := x.Type().Underlying().(*types.Signature)
+	if !ok || sig.Variadic() || len(x.Edges) == 0 || c.observers[x.Parent()] {
+		return false
+	}
+	var choices []*ssa.Function
+	for _, v := range x.Edges {
+		var fn *ssa.Function
+		switch src := v.(type) {
+		case *ssa.Function:
+			fn = src
+		case *ssa.MakeClosure:
+			fn, _ = src.Fn.(*ssa.Function)
+		}
+		if fn == nil || functionPackage(fn) != c.pkg || !types.Identical(sig, fn.Signature) || c.replacements[fn] != nil || c.intrinsic != nil && c.intrinsic(fn) {
+			return false
+		}
+		choices = append(choices, fn)
+	}
+	if c.alternatives == nil {
+		c.alternatives = map[ssa.Value][]*ssa.Function{}
+	}
+	c.alternatives[x] = choices
+	c.variable(x)
+	return true
+}
+
+func (c *compiler) callSelected(x *ssa.Call, choices []*ssa.Function) error {
+	if c.observers[x.Parent()] || c.cleanup(x.Parent()) {
+		return at(x.Parent(), x.Pos(), "need an actor call for a selected callback")
+	}
+	for _, body := range choices {
+		for i, p := range body.Params {
+			if registerType(p.Type()) {
+				continue
+			}
+			if !c.handles[x.Call.Args[i]] || !types.Identical(p.Type(), c.functions[0].Params[0].Type()) {
+				return at(x.Parent(), x.Pos(), "need actor or scalar callback arguments")
+			}
+			c.handles[p] = true
+		}
+	}
+	for r := range choices[0].Signature.Results().Variables() {
+		if !registerType(r.Type()) {
+			return at(x.Parent(), x.Pos(), "need scalar callback results")
+		}
+	}
+	if c.dispatch == nil {
+		c.dispatch = map[*ssa.Call][]*ssa.Function{}
+	}
+	c.dispatch[x] = choices
+	if registerType(x.Type()) {
+		c.variable(x)
+	}
+	return c.linkCall(x)
+}

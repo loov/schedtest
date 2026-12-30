@@ -34,6 +34,20 @@ const setupHelperDir = "internal/compilertest/setuphelper"
 
 const setupCallbackDir = "internal/compilertest/setupcallback"
 
+func TestTypedSelectedCallbacks(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		checkTyped(t, "internal/compilertest/fixed", shared, []typedFixture{{"SelectCall", graph(5, 7, 3, 3)}})
+	}
+	checkTyped(t, structDir, false, []typedFixture{
+		{"SelectedCallback", graph(4, 5, 2, 2)},
+		{"ThreeCallbacks", graph(8, 10, 3, 3)},
+	})
+	checkTyped(t, structDir, true, []typedFixture{
+		{"SelectedCallback", graph(10, 11, 2, 2)},
+		{"ThreeCallbacks", graph(14, 16, 3, 3)},
+	})
+}
+
 func TestTypedSetupCallbacks(t *testing.T) {
 	checkTyped(t, setupCallbackDir, false, []typedFixture{
 		{"Loop", graph(8, 24, 17, 54)}, {"Pause", graph(4, 5, 2, 2)},
@@ -711,7 +725,7 @@ func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic", "ChangingChannel", "DeferredLoop", "DeferredRebind", "DeferredPointer")
 	rejectTyped(t, loopDir, "checkPastEnd", "checkAfterLoop", "checkRecurse", "checkWrite", "checkDifferentCells")
 	rejectTyped(t, caseDir, "oncePanic", "onceFault", "onceNil", "onceNested", "onceDefer")
-	rejectTyped(t, "internal/compilertest/fixed", "SharedArgs", "LateStore", "AliasArgs", "PointerArg", "DynamicWidth", "NamedError")
+	rejectTyped(t, "internal/compilertest/fixed", "Unsupported", "SharedArgs", "LateStore", "AliasArgs", "PointerArg", "DynamicWidth", "NamedError")
 	rejectTyped(t, rwDir, "EscapeLocker", "MutableLocker", "ReboundLocker")
 	rejectTyped(t, mutexDir, "RebindCond", "ChangeLocker", "ReplaceSignal")
 	rejectTyped(t, "internal/compilertest/progress", "Duplicate", "WriteTrigger", "WriteResponse", "WriteArray")
