@@ -71,6 +71,10 @@ func (c *compiler) expr(v ssa.Value) string {
 	return c.vars[v]
 }
 
+func (c *compiler) line(format string, args ...any) {
+	fmt.Fprintf(&c.out, format+"\n", args...)
+}
+
 func (c *compiler) emit() ([]byte, error) {
 	after, err := c.liveAcross()
 	if err != nil {
@@ -80,101 +84,119 @@ func (c *compiler) emit() ([]byte, error) {
 	for _, live := range after {
 		maps.Copy(saved, live)
 	}
-	var src strings.Builder
-	line := func(format string, args ...any) { fmt.Fprintf(&src, format+"\n", args...) }
 	frame := c.name + "Frame"
-	line("type %s struct{ pc int", frame)
+	c.line("type %s struct{ pc int", frame)
 	for _, v := range c.values {
 		if saved[v] {
-			line("%s %s", c.vars[v], types.Unalias(v.Type()))
+			c.line("%s %s", c.vars[v], types.Unalias(v.Type()))
 		}
 	}
-	line("}")
-	line("type %s struct{ stack [%d]%s; depth int; Fault string; Limited bool }", c.name, c.depth+1, frame)
-	line("func (s *%s) Offer()(string,int){ switch s.stack[s.depth].pc {", c.name)
+	c.line("}")
+	c.line("type %s struct{ stack [%d]%s; depth int; Fault string; Limited bool }", c.name, c.depth+1, frame)
+	c.line("func (s *%s) Offer()(string,int){ switch s.stack[s.depth].pc {", c.name)
 	for _, g := range c.offers {
-		line("case %d: return %q,%d", g.pc, g.label, g.count)
+		c.line("case %d: return %q,%d", g.pc, g.label, g.count)
 	}
-	line("}; return \"\",0 }")
-	line("func (s *%s) Resume(variant int){", c.name)
+	c.line("}; return \"\",0 }")
+	c.line("func (s *%s) Resume(variant int){", c.name)
 	for _, v := range c.values {
-		line("var %s %s", c.vars[v], types.Unalias(v.Type()))
+		c.line("var %s %s", c.vars[v], types.Unalias(v.Type()))
 	}
-	line("switch s.stack[s.depth].pc {")
+	c.line("switch s.stack[s.depth].pc {")
 	for _, g := range c.offers {
-		line("case %d: goto resume%d", g.pc, g.pc)
+		c.line("case %d: goto resume%d", g.pc, g.pc)
 	}
-	line("default: panic(\"invalid continuation\") }")
-	line("resume0: goto block0")
+	c.line("default: panic(\"invalid continuation\") }")
+	c.line("resume0: goto block0")
 	for _, fn := range c.functions {
 		for _, b := range fn.Blocks {
-			line("block%d:", c.blocks[b])
+			c.line("block%d:", c.blocks[b])
 			for _, ins := range b.Instrs {
-				switch x := ins.(type) {
-				case *ssa.DebugRef, *ssa.MakeInterface:
-				case *ssa.BinOp:
-					line("%s = %s %s %s", c.vars[x], c.expr(x.X), x.Op, c.expr(x.Y))
-				case *ssa.If:
-					line("if %s {goto block%d};goto block%d", c.expr(x.Cond), c.blocks[b.Succs[0]], c.blocks[b.Succs[1]])
-				case *ssa.Jump:
-					line("goto block%d", c.blocks[b.Succs[0]])
-				case *ssa.Panic:
-					msg, _ := literal(x.X.(*ssa.MakeInterface).X)
-					pos := fn.Prog.Fset.Position(x.Pos())
-					line("*s=%s{Fault:%q,stack:[%d]%s{{pc:-1}}};return", c.name, fmt.Sprintf("%s:%d %s: panic: %s", filepath.Base(pos.Filename), pos.Line, fn.Name(), msg), c.depth+1, frame)
-				case *ssa.Call:
-					pc := c.pc[x]
-					line("s.stack[s.depth]=%s{pc:%d,", frame, pc)
-					for _, v := range c.values {
-						if after[x][v] {
-							line("%s:%s,", c.vars[v], c.vars[v])
-						}
-					}
-					line("}")
-					target := x.Call.StaticCallee()
-					switch target.Object() {
-					case c.step, c.choose:
-						line("return")
-						line("resume%d:", pc)
-						if target.Object() == c.step {
-							line("%s=true", c.vars[x])
-						} else {
-							line("%s=variant", c.vars[x])
-						}
-					default:
-						line("if s.depth == len(s.stack)-1 { *s=%s{Limited:true};s.stack[0].pc=-1;return }", c.name)
-						line("s.depth++")
-						var lhs, rhs []string
-						for j, p := range target.Params[1:] {
-							lhs = append(lhs, c.vars[p])
-							rhs = append(rhs, c.expr(x.Call.Args[j+1]))
-						}
-						if len(lhs) > 0 {
-							line("%s=%s", strings.Join(lhs, ","), strings.Join(rhs, ","))
-						}
-						line("goto block%d", c.blocks[target.Blocks[0]])
-						line("resume%d:", pc)
-					}
-					for _, v := range c.values {
-						if after[x][v] {
-							line("%s=s.stack[s.depth].%s", c.vars[v], c.vars[v])
-						}
-					}
-				case *ssa.Return:
-					if fn == c.functions[0] {
-						line("*s=%s{};s.stack[0].pc=-1;return", c.name)
-						continue
-					}
-					line("s.stack[s.depth]=%s{}; s.depth--", frame)
-					line("switch s.stack[s.depth].pc {")
-					for _, call := range c.calls[fn] {
-						line("case %d: %s=%s;goto resume%d", c.pc[call], c.vars[call], c.expr(x.Results[0]), c.pc[call])
-					}
-					line("default: panic(\"invalid caller\") }")
-				}
+				c.instruction(ins, after)
 			}
 		}
 	}
-	line("}")
-	return format.Source([]byte(src.String()))
+	c.line("}")
+	return format.Source(c.out.Bytes())
+}
+
+func (c *compiler) instruction(ins ssa.Instruction, after map[*ssa.Call]liveSet) {
+	switch x := ins.(type) {
+	case *ssa.DebugRef, *ssa.MakeInterface:
+		// Literal panic payloads are emitted at the panic site.
+	case *ssa.BinOp:
+		c.line("%s = %s %s %s", c.vars[x], c.expr(x.X), x.Op, c.expr(x.Y))
+	case *ssa.If:
+		next := x.Block().Succs
+		c.line("if %s {goto block%d};goto block%d", c.expr(x.Cond), c.blocks[next[0]], c.blocks[next[1]])
+	case *ssa.Jump:
+		c.line("goto block%d", c.blocks[x.Block().Succs[0]])
+	case *ssa.Panic:
+		msg, _ := literal(x.X.(*ssa.MakeInterface).X)
+		pos := x.Parent().Prog.Fset.Position(x.Pos())
+		fault := fmt.Sprintf("%s:%d %s: panic: %s", filepath.Base(pos.Filename), pos.Line, x.Parent().Name(), msg)
+		c.line("*s=%s{Fault:%q};s.stack[0].pc=-1;return", c.name, fault)
+	case *ssa.Call:
+		c.emitCall(x, after[x])
+	case *ssa.Return:
+		c.emitReturn(x)
+	default:
+		panic(fmt.Sprintf("missing emission for %T", ins))
+	}
+}
+
+// A choice returns to the scheduler. A helper jumps directly to its
+// body. Both resume at the instruction following the call with the
+// caller's live locals restored.
+func (c *compiler) emitCall(x *ssa.Call, live liveSet) {
+	var fields []string
+	for v := range live {
+		fields = append(fields, c.vars[v])
+	}
+	slices.Sort(fields)
+	pc := c.pc[x]
+	c.line("s.stack[s.depth]=%sFrame{pc:%d,", c.name, pc)
+	for _, name := range fields {
+		c.line("%s:%s,", name, name)
+	}
+	c.line("}")
+
+	target := x.Call.StaticCallee()
+	switch target.Object() {
+	case c.step:
+		c.line("return; resume%d: %s=true", pc, c.vars[x])
+	case c.choose:
+		c.line("return; resume%d: %s=variant", pc, c.vars[x])
+	default:
+		c.line("if s.depth == len(s.stack)-1 { *s=%s{Limited:true};s.stack[0].pc=-1;return }", c.name)
+		c.line("s.depth++")
+		// A recursive call can permute its arguments. Evaluate them together.
+		var lhs, rhs []string
+		for j, p := range target.Params[1:] {
+			lhs = append(lhs, c.vars[p])
+			rhs = append(rhs, c.expr(x.Call.Args[j+1]))
+		}
+		if len(lhs) > 0 {
+			c.line("%s=%s", strings.Join(lhs, ","), strings.Join(rhs, ","))
+		}
+		c.line("goto block%d", c.blocks[target.Blocks[0]])
+		c.line("resume%d:", pc)
+	}
+	for _, name := range fields {
+		c.line("%s=s.stack[s.depth].%s", name, name)
+	}
+}
+
+func (c *compiler) emitReturn(x *ssa.Return) {
+	if x.Parent() == c.functions[0] {
+		c.line("*s=%s{};s.stack[0].pc=-1;return", c.name)
+		return
+	}
+	// A popped frame must not distinguish otherwise identical snapshots.
+	c.line("s.stack[s.depth]=%sFrame{}; s.depth--", c.name)
+	c.line("switch s.stack[s.depth].pc {")
+	for _, call := range c.calls[x.Parent()] {
+		c.line("case %d: %s=%s;goto resume%d", c.pc[call], c.vars[call], c.expr(x.Results[0]), c.pc[call])
+	}
+	c.line("default: panic(\"invalid caller\") }")
 }

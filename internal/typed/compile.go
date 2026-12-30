@@ -4,6 +4,7 @@
 package typed
 
 import (
+	"bytes"
 	"fmt"
 	"go/constant"
 	"go/scanner"
@@ -100,6 +101,7 @@ type offer struct {
 }
 
 type compiler struct {
+	out          bytes.Buffer
 	name         string
 	depth        int
 	step, choose types.Object
@@ -131,6 +133,7 @@ func scalar(t types.Type) bool {
 	return types.Identical(t, types.Typ[types.Int]) || types.Identical(t, types.Typ[types.Bool])
 }
 
+// An ignored result still executes its call, but needs no local.
 func (c *compiler) variable(v ssa.Value) {
 	for _, use := range *v.Referrers() {
 		if _, debug := use.(*ssa.DebugRef); !debug {
