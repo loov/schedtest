@@ -307,6 +307,7 @@ type compiler struct {
 	name                               string
 	depth                              int
 	step, choose, fatal, fatalf, named types.Object
+	choiceCounts                       map[ssa.Value]int
 	options                            map[ssa.Instruction][]string
 	choiceArrays                       map[ssa.Instruction]*cell
 	maxNames                           int
@@ -1021,6 +1022,14 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 				c.dynamic[x] = args[2]
 				count = 0
 			}
+		}
+		// The choice index fits in [0,count). Only a fixed count can
+		// bound a saved result or a recursive countdown.
+		if target.Object() != c.step && c.dynamic[x] == nil {
+			if c.choiceCounts == nil {
+				c.choiceCounts = make(map[ssa.Value]int)
+			}
+			c.choiceCounts[x] = count
 		}
 		c.pause(x, label, count)
 	} else {

@@ -56,14 +56,11 @@ func (c *compiler) stackDepth() int {
 					}
 					extra = int(n)
 				case *ssa.Call:
-					if !c.isChoice(v) || c.dynamic[v] != nil {
+					n := c.choiceCounts[v]
+					if n == 0 || n > c.depth-children {
 						return c.depth
 					}
-					n, _ := constant.Int64Val(normalized(v.Call.Args[2].(*ssa.Const)).Value)
-					if n > int64(c.depth-children) {
-						return c.depth
-					}
-					extra = int(n) - 1
+					extra = n - 1
 				default:
 					return c.depth
 				}
@@ -166,9 +163,12 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) (map[ssa.Instructio
 				saved[call] = append(saved[call], spill{restore: local + "=" + expr})
 				continue
 			}
-			t := c.localType(v)
+			localType := c.localType(v)
+			t := localType
 			if counter {
 				t = word(c.depth)
+			} else if n := c.choiceCounts[v]; n > 0 {
+				t = word(n - 1)
 			}
 			slot := group + "Row" + local
 			if basic, ok := t.Underlying().(*types.Basic); ok {
@@ -186,7 +186,7 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) (map[ssa.Instructio
 				c.nodes.saved[call] = append(c.nodes.saved[call], fmt.Sprintf("move(%d,&%s)", k.id, field))
 			}
 			store, load := local, field
-			if counter {
+			if t != localType {
 				store = t.String() + "(" + store + ")"
 				load = "int(" + load + ")"
 			}

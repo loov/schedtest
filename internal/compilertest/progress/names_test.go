@@ -182,3 +182,18 @@ func TestComputedChoices(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+// Exercise both sides of each storage boundary and a runtime count.
+func choiceWidths(s *st.Scenario) {
+	s.Go("worker", func(a *st.Actor) {
+		i := a.Choose("byte", 256)
+		j := a.Choose("larger", 257)
+		k := a.Choose("short", 65536)
+		l := a.Choose("wide", 65537)
+		m := a.Choose("dynamic", l+1)
+		a.Step("pause")
+		if i == 255 && j == 256 && k == 65535 && l == 65536 && m == 65536 {
+			panic("all high")
+		}
+	})
+}

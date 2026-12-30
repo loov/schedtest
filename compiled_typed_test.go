@@ -834,6 +834,7 @@ func TestTypedStandalone(t *testing.T) {
 	maps := loadTestPackage(t, "internal/compilertest/maps")
 	race := loadTestPackage(t, "examples/race")
 	for _, fn := range []*ssa.Function{
+		loadTestPackage(t, choicesDir).Func("choiceWidths"), mutex.Func("Reset"),
 		loadTestPackage(t, "internal/compilertest/indexmem").Func("HeaderBounds"), maps.Func("MissingRead"), maps.Func("MissingWrite"),
 		loadTestPackage(t, "examples/indexed").Func("Latency"), loadTestPackage(t, laneDir).Func("Collect"), loadTestPackage(t, atomicDir).Func("Panic"),
 		groups.Func("Blocked"), groups.Func("Duplicate"), rw.Func("WrongRead"), rw.Func("WrongWrite"),
@@ -877,7 +878,7 @@ func TestTypedStandalone(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
-	checkOverlaySuite(t, dir, "TestRecoveryLoop", "TestDelay", "TestAssertions", "TestSparseSnapshot", "TestWorkerSize", "TestTreeBudget", "TestTextPanic", "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
+	checkOverlaySuite(t, dir, "TestChoiceWidths", "TestRecoveryLoop", "TestDelay", "TestAssertions", "TestSparseSnapshot", "TestWorkerSize", "TestTreeBudget", "TestTextPanic", "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
 }
 
 func TestTypedRejections(t *testing.T) {

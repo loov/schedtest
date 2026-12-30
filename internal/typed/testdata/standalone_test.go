@@ -522,3 +522,19 @@ func TestRecoveryLoop(t *testing.T) {
 		}
 	}
 }
+
+func TestChoiceWidths(t *testing.T) {
+	// Reset needs only a program counter and a three-way choice per actor.
+	if size := unsafe.Sizeof(Reset{}.Actors[0]); size > 2 {
+		t.Fatalf("Reset actor uses %d bytes", size)
+	}
+	var s choiceWidths
+	s.Resume(0, 0)
+	for _, want := range []int{256, 257, 65536, 65537, 65537, 1} {
+		if label, n := s.Offer(0); n != want {
+			t.Fatalf("%s: got %d choices, want %d", label, n, want)
+		}
+		s.Resume(0, want-1)
+	}
+	checkRecovery(t, s.Actors[0].Fault, "all high")
+}
