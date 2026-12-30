@@ -79,7 +79,11 @@ func (c *packageCompiler) compile(meta gosource.Package, pkg *ssa.Package, frame
 	// Fixed factories use predeclared identifiers in the host scope.
 	var specialize snapshotEmitter
 	if pkg == c.host && !testingSchedtest(pkg) && !c.shadow {
-		specialize = emitFixedTemplate
+		specialize = emitTypedTemplate
+		// Layout fixtures name fields of the original generated structs.
+		if compiler.TestHost != nil || frames != nil {
+			specialize = emitFixedTemplate
+		}
 	}
 	for _, host := range roots {
 		r := setupRequest{host: host, frame: frames[host], variant: v, specialize: specialize}

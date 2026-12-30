@@ -14,6 +14,7 @@ import (
 	"github.com/loov/schedtest/internal/compiler/flow"
 	"github.com/loov/schedtest/internal/contract"
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/typed"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -45,8 +46,32 @@ func (a *analysis) sameFixedError(left, right *ssa.Global) (bool, bool) {
 	return x == y, ok && known
 }
 
-// Fixed layouts cannot yet run implicit checks on a setup object.
-// Use the model's own index, including directives on nested fields.
+func typedConfig(fn *ssa.Function, a *analysis) (typed.Config, error) {
+	cfg, err := fixedConfig(fn, a, nil)
+	if err != nil {
+		return typed.Config{}, err
+	}
+	// These observations and call substitutions require the general
+	// frame layout until typed calls can carry the same decisions.
+	if len(cfg.Controls) > 0 || len(cfg.Replacements) > 0 || cfg.Locks.Holders || cfg.Locks.SyncState || len(a.typeInvariants) > 0 {
+		pos := fn.Prog.Fset.Position(fn.Pos())
+		return typed.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: setup requires general frames", pos)}
+	}
+	return typed.Config{Globals: cfg.Globals, Locks: cfg.Locks, Invariant: cfg.Invariant, PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
+}
+
+func emitTypedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src compiler.Source, err error) {
+	defer recoverFixed(fn, &err)
+	if frame != nil {
+		return nil, fmt.Errorf("%s: typed snapshots choose their own stack layout", fn)
+	}
+	cfg, err := typedConfig(fn, a)
+	if err != nil {
+		return nil, err
+	}
+	return cfg.Machine(fn)
+}
+
 func emitFixedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src compiler.Source, err error) {
 	defer recoverFixed(fn, &err)
 	cfg, err := fixedConfig(fn, a, frame)

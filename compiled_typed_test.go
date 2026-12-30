@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/typed"
 	"golang.org/x/tools/go/ssa"
@@ -509,26 +508,7 @@ func typedSettings(fn *ssa.Function, shared bool) (typed.Config, error) {
 	if err != nil {
 		return typed.Config{}, err
 	}
-	return settingsFromAnalysis(fn, &a)
-}
-
-func settingsFromAnalysis(fn *ssa.Function, a *analysis) (typed.Config, error) {
-	cfg, err := fixedConfig(fn, a, nil)
-	if err != nil {
-		return typed.Config{}, err
-	}
-	return typed.Config{Globals: cfg.Globals, Locks: cfg.Locks, Invariant: cfg.Invariant, PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
-}
-
-func emitTypedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (compiler.Source, error) {
-	if frame != nil {
-		return nil, fmt.Errorf("%s: typed snapshots choose their own stack layout", fn)
-	}
-	cfg, err := settingsFromAnalysis(fn, a)
-	if err != nil {
-		return nil, err
-	}
-	return cfg.Machine(fn)
+	return typedConfig(fn, &a)
 }
 
 func typedBenchmark(fn *ssa.Function) ([]byte, error) {
@@ -580,7 +560,7 @@ func TestTypedCoverage(t *testing.T) {
 					return
 				}
 				analyzed++
-				cfg, err := settingsFromAnalysis(fn, &a)
+				cfg, err := typedConfig(fn, &a)
 				if err != nil {
 					r.Outcome, r.Diagnostic = "rejected", err.Error()
 					return
