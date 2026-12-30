@@ -30,7 +30,9 @@ func (c *compiler) panicBox(x *ssa.MakeInterface) bool {
 	if n, ok := types.Unalias(x.X.Type()).(*types.Named); ok && (n.NumMethods() != 0 || c.panicType == nil) {
 		return false
 	}
-	if !isLiteral(x.X) {
+	if textType(x.X.Type()) {
+		c.textPayload = true
+	} else if !isLiteral(x.X) {
 		c.payload = true
 	}
 	return true
@@ -59,7 +61,9 @@ func (c *compiler) emitPanic(x *ssa.Panic) {
 func (c *compiler) payloadFault(f fault, v ssa.Value, expr string) {
 	f.value = v
 	save := func() {
-		if v.Type().Underlying().(*types.Basic).Kind() == types.Bool {
+		if textType(v.Type()) {
+			c.line("s.text=%s", expr)
+		} else if v.Type().Underlying().(*types.Basic).Kind() == types.Bool {
 			c.line("if %s{s.payload=1}", expr)
 		} else {
 			c.line("s.payload=uint64(%s)", expr)
@@ -77,6 +81,10 @@ func (c *compiler) payloadFault(f fault, v ssa.Value, expr string) {
 
 func (c *compiler) payloadMessage(id int, f fault) {
 	t := f.value.Type().Underlying().(*types.Basic)
+	if t.Kind() == types.String {
+		c.line("case %d:return %q+s.text,%q,false", id, f.text, f.panicType)
+		return
+	}
 	if t.Kind() == types.Bool {
 		c.line("case %d:if s.payload!=0{return %q,%q,false};return %q,%q,false", id, f.text+"true", f.panicType, f.text+"false", f.panicType)
 		return

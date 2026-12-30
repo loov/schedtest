@@ -317,7 +317,7 @@ func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, err
 		switch t.Underlying().(type) {
 		case *types.Chan:
 			elem := t.Underlying().(*types.Chan).Elem()
-			if !scalar(elem) && !signal(elem) {
+			if !wordScalar(elem) && !signal(elem) {
 				return nil, at(x.Parent(), x.Pos(), "need a scalar or signal channel")
 			}
 			v.target = &cell{typ: t, ch: &channel{id: -1, elem: elem}}

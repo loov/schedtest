@@ -40,6 +40,9 @@ func (c *compiler) actorFields(fields fields) {
 	for _, v := range c.locals {
 		fields[v.field] = v.typ.Underlying()
 	}
+	if c.textPayload {
+		fields["text"] = types.Typ[types.String]
+	}
 	if c.payload {
 		fields["payload"] = types.Typ[types.Uint64]
 	}

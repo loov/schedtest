@@ -142,11 +142,15 @@ func (c *compiler) emitDefers() {
 	}
 	c.line("if exit<=%d{return true}", len(c.pc))
 	c.line("if level==0{")
-	if c.payload {
+	if c.payload || c.textPayload {
 		c.line("switch exit{")
 		for i, f := range c.faults {
 			if f.value != nil {
-				c.line("case %d:*s=%s{pc:exit,payload:s.payload};return false", len(c.pc)+3+i, c.name)
+				field := "payload"
+				if textType(f.value.Type()) {
+					field = "text"
+				}
+				c.line("case %d:*s=%s{pc:exit,%s:s.%s};return false", len(c.pc)+3+i, c.name, field, field)
 			}
 		}
 		c.line("}")

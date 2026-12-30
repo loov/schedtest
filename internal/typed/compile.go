@@ -119,32 +119,32 @@ type offer struct {
 }
 
 type compiler struct {
-	inputType string
-	operands  func(*ssa.Function) (*flow.Order, error)
-	ordered   map[*ssa.BasicBlock][]ssa.Instruction
-	moved     map[ssa.Instruction]*ssa.BasicBlock
-	appends   map[*ssa.Call][]*ssa.Store
-	gaps      map[ssa.Instruction]bool
-	channels  []*channel
-	ops       []*communication
-	comm      map[ssa.Instruction]*communication
-	constants map[ssa.Value]*ssa.Const
-	payload   bool
-	levels    map[*ssa.Function]int
-	metered   bool
-	pkg       *ssa.Package
-	limit     int
-	leaves    []*ssa.Function
-	direct    map[*ssa.Call]int
-	allow     func(*types.Named) bool
-	panicType func(types.Type) string
-	handles   map[ssa.Value]bool
-	callbacks map[ssa.Value]*ssa.Function
-	deferred  []*ssa.Defer
-	suspends  bool
-	exits     []*ssa.RunDefers
-	mutex     mutexOps
-	group     groupOps
+	inputType            string
+	operands             func(*ssa.Function) (*flow.Order, error)
+	ordered              map[*ssa.BasicBlock][]ssa.Instruction
+	moved                map[ssa.Instruction]*ssa.BasicBlock
+	appends              map[*ssa.Call][]*ssa.Store
+	gaps                 map[ssa.Instruction]bool
+	channels             []*channel
+	ops                  []*communication
+	comm                 map[ssa.Instruction]*communication
+	constants            map[ssa.Value]*ssa.Const
+	payload, textPayload bool
+	levels               map[*ssa.Function]int
+	metered              bool
+	pkg                  *ssa.Package
+	limit                int
+	leaves               []*ssa.Function
+	direct               map[*ssa.Call]int
+	allow                func(*types.Named) bool
+	panicType            func(types.Type) string
+	handles              map[ssa.Value]bool
+	callbacks            map[ssa.Value]*ssa.Function
+	deferred             []*ssa.Defer
+	suspends             bool
+	exits                []*ssa.RunDefers
+	mutex                mutexOps
+	group                groupOps
 
 	blocked                    map[int]*cell
 	memory                     bool
@@ -194,7 +194,10 @@ func literal(x ssa.Value) (string, bool) {
 	return constant.StringVal(v.Value), true
 }
 
-func scalar(t types.Type) bool {
+func scalar(t types.Type) bool   { return wordScalar(t) || textType(t) }
+func textType(t types.Type) bool { return types.Identical(t.Underlying(), types.Typ[types.String]) }
+
+func wordScalar(t types.Type) bool {
 	b, ok := t.Underlying().(*types.Basic)
 	return ok && b.Info()&(types.IsBoolean|types.IsInteger) != 0 && b.Info()&types.IsUntyped == 0
 }
@@ -321,7 +324,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Convert:
-				if scalar(x.X.Type()) && scalar(x.Type()) {
+				if wordScalar(x.X.Type()) && wordScalar(x.Type()) {
 					c.variable(x)
 					continue
 				}
@@ -467,6 +470,10 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		return nil
 	}
 	if lengthOf(x) {
+		if textType(args[0].Type()) {
+			c.variable(x)
+			return nil
+		}
 		if base := c.cells[args[0]]; base != nil && base.length != nil {
 			c.variable(x)
 			return nil

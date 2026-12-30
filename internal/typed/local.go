@@ -55,6 +55,9 @@ func localType(v ssa.Value) types.Type {
 }
 
 func zeroValue(t types.Type) string {
+	if textType(t) {
+		return `""`
+	}
 	if types.Identical(t.Underlying(), types.Typ[types.Bool]) {
 		return "false"
 	}

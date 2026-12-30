@@ -333,6 +333,10 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	}
 	if lengthOf(x) {
 		arg := x.Call.Args[0]
+		if textType(arg.Type()) {
+			c.line("%s=len(%s)", c.vars[x], c.expr(arg))
+			return
+		}
 		if v := c.cells[arg]; v != nil && v.length != nil {
 			c.line("%s=%s", c.vars[x], c.expr(arg))
 			return

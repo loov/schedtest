@@ -139,6 +139,11 @@ func (c *compiler) fold(v ssa.Value) *ssa.Const {
 	}
 	switch x := v.(type) {
 	case *ssa.Call:
+		if lengthOf(x) {
+			if str, ok := literal(c.known(x.Call.Args[0])); ok {
+				return ssa.NewConst(constant.MakeInt64(int64(len(str))), x.Type())
+			}
+		}
 		if n, ok := c.size(x); ok {
 			return ssa.NewConst(constant.MakeInt64(int64(n)), x.Type())
 		}
@@ -156,6 +161,9 @@ func (c *compiler) fold(v ssa.Value) *ssa.Const {
 				if storage.initial != nil {
 					return storage.initial
 				}
+				if textType(x.Type()) {
+					return ssa.NewConst(constant.MakeString(""), x.Type())
+				}
 				if types.Identical(x.Type().Underlying(), types.Typ[types.Bool]) {
 					return ssa.NewConst(constant.MakeBool(false), x.Type())
 				}
@@ -167,7 +175,7 @@ func (c *compiler) fold(v ssa.Value) *ssa.Const {
 			return ssa.NewConst(k.Value, x.Type())
 		}
 	case *ssa.Convert:
-		if k := c.known(x.X); k != nil && scalar(x.X.Type()) {
+		if k := c.known(x.X); k != nil && wordScalar(x.X.Type()) && wordScalar(x.Type()) {
 			return setupConstant(k.Value, x.Type())
 		}
 	case *ssa.BinOp:

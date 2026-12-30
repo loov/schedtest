@@ -24,7 +24,7 @@ func arithmeticLeaf(fn *ssa.Function) bool {
 		switch x := ins.(type) {
 		case *ssa.DebugRef, *ssa.Return:
 		case *ssa.Convert:
-			if !scalar(x.X.Type()) || !scalar(x.Type()) {
+			if !wordScalar(x.X.Type()) || !wordScalar(x.Type()) {
 				return false
 			}
 		case *ssa.UnOp:
@@ -44,6 +44,9 @@ func arithmeticLeaf(fn *ssa.Function) bool {
 
 func plainBinary(x *ssa.BinOp) bool {
 	if !scalar(x.X.Type()) || !scalar(x.Y.Type()) {
+		return false
+	}
+	if textType(x.X.Type()) && x.Op == token.ADD {
 		return false
 	}
 	switch x.Op {

@@ -105,3 +105,19 @@ func PayloadRuntime(s *st.Scenario) {
 		}
 	})
 }
+
+func TextPanic(s *st.Scenario) {
+	var mu sync.Mutex
+	s.Go("caller", func(a *st.Actor) {
+		mu.Lock()
+		defer mu.Unlock()
+		text := "hello"
+		if a.Choose("language", 2) == 1 {
+			text = "世界"
+		}
+		a.Step("say")
+		if len(text) > 0 {
+			panic(text)
+		}
+	})
+}

@@ -37,7 +37,7 @@ func signal(t types.Type) bool {
 func (c *compiler) makeChannel(x *ssa.MakeChan) bool {
 	n := c.bound(x.Size, -1)
 	elem := x.Type().Underlying().(*types.Chan).Elem()
-	if n < 0 || n > 4096 || !(scalar(elem) || signal(elem)) || c.cells[x] != nil {
+	if n < 0 || n > 4096 || !(wordScalar(elem) || signal(elem)) || c.cells[x] != nil {
 		return false
 	}
 	ch := &channel{id: len(c.channels), capacity: n, elem: elem}
@@ -51,7 +51,7 @@ func (c *compiler) channel(v ssa.Value) *channel {
 		return cell.ch
 	}
 	if k, ok := v.(*ssa.Const); ok && k.IsNil() {
-		if t, ok := k.Type().Underlying().(*types.Chan); ok && (scalar(t.Elem()) || signal(t.Elem())) {
+		if t, ok := k.Type().Underlying().(*types.Chan); ok && (wordScalar(t.Elem()) || signal(t.Elem())) {
 			return &channel{id: -1, elem: t.Elem()}
 		}
 	}

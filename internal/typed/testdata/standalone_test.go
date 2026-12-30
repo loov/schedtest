@@ -233,3 +233,18 @@ func TestPanicThroughStores(t *testing.T) {
 		t.Fatal(p, msg, typ)
 	}
 }
+
+func TestTextPanic(t *testing.T) {
+	var s TextPanic
+	s.Resume(0, 0)
+	s.Resume(0, 0)
+	for i, want := range []string{"hello", "世界"} {
+		path := s
+		path.Resume(0, i)
+		path.Resume(0, 0)
+		message, typ, assert := path.Actors[0].Fault()
+		if typ != "string" || assert || !strings.HasSuffix(message, "panic: "+want) {
+			t.Fatal(message, typ, assert)
+		}
+	}
+}
