@@ -248,3 +248,11 @@ func TestTextPanic(t *testing.T) {
 		}
 	}
 }
+
+func TestTreeBudget(t *testing.T) {
+	var s TreeBudget
+	s.Resume(0, 0)
+	if !s.Actors[0].Limited() || hasFault(&s.Actors[0]) {
+		t.Fatal(s)
+	}
+}

@@ -112,3 +112,19 @@ func stuckRight(a *st.Actor, n int) int {
 //line sibling.go:42
 	return left + stuckRight(a, n)
 }
+
+func countLeaves(depth int) int {
+	if depth == 0 {
+		return 1
+	}
+	return countLeaves(depth-1) + countLeaves(depth-1)
+}
+
+// The stack fits in 21 frames but the tree exceeds one step's budget.
+func TreeBudget(s *st.Scenario) {
+	s.Go("count", func(*st.Actor) {
+		if countLeaves(20) != 1<<20 {
+			panic("wrong count")
+		}
+	})
+}

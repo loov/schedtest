@@ -8,15 +8,26 @@ import (
 const instructionLimit = 1 << 20
 
 // Bound the cost of the entire invocation, including every branch,
-// callee and return. A cycle in the call graph keeps the runtime meter.
+// callee and return. The proven stack bound limits recursive calls,
+// but each sibling still contributes the full cost of its subtree.
 func (c *compiler) needsMeter() bool {
-	costs := map[*ssa.Function]int{}
-	var cost func(*ssa.Function) int
-	cost = func(fn *ssa.Function) int {
-		if n, ok := costs[fn]; ok {
+	if c.depth == c.limit {
+		return true
+	}
+	type frame struct {
+		fn    *ssa.Function
+		depth int
+	}
+	costs := map[frame]int{}
+	var cost func(*ssa.Function, int) int
+	cost = func(fn *ssa.Function, depth int) int {
+		if depth > c.depth {
+			return 0
+		}
+		key := frame{fn, depth}
+		if n, ok := costs[key]; ok {
 			return n
 		}
-		costs[fn] = instructionLimit
 		n := 1
 		for _, b := range fn.Blocks {
 			for _, ins := range c.code(b) {
@@ -25,19 +36,20 @@ func (c *compiler) needsMeter() bool {
 					if _, direct := c.direct[call]; direct {
 						n += leafCost(c.callee(call))
 					} else if c.pc[call] != 0 && !c.gates[call] {
-						n += cost(c.callee(call))
+						n += cost(c.callee(call), depth+1)
 					}
 				}
 				if n >= instructionLimit {
+					costs[key] = instructionLimit
 					return instructionLimit
 				}
 			}
 		}
-		costs[fn] = c.loopCost(fn, n)
-		return costs[fn]
+		costs[key] = c.loopCost(fn, n)
+		return costs[key]
 	}
 	for fn := range c.actors {
-		if cost(fn) >= instructionLimit {
+		if cost(fn, 0) >= instructionLimit {
 			return true
 		}
 	}
