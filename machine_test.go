@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -69,6 +70,23 @@ func TestMachineRejectsSharedReferences(t *testing.T) {
 	want := "schedtest: unsupported snapshot type *int in field Rows[].Pointer"
 	if _, err := m.Explore(Options{}); err == nil || err.Error() != want {
 		t.Fatalf("got %v, want %q", err, want)
+	}
+}
+
+func TestSnapshotArrayPaths(t *testing.T) {
+	matrix := reflect.TypeFor[[3][2][2]int]()
+	if n := testing.AllocsPerRun(100, func() {
+		if err := checkValue(matrix); err != nil {
+			t.Fatal(err)
+		}
+	}); n != 0 {
+		t.Fatalf("valid array built a diagnostic path: %g allocations", n)
+	}
+	type row struct{ Pointer *int }
+	type state struct{ Matrix [3][2]row }
+	path, bad := unsupportedField(reflect.TypeFor[state]())
+	if path != "Matrix[][].Pointer" || bad != reflect.TypeFor[*int]() {
+		t.Fatalf("got %q, %v", path, bad)
 	}
 }
 

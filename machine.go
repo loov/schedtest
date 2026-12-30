@@ -1049,8 +1049,10 @@ func unsupportedField(t reflect.Type) (string, reflect.Type) {
 	case reflect.Bool, reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		return "", nil
 	case reflect.Array:
-		path, bad := unsupportedField(t.Elem())
-		return joinField("[]", path), bad
+		if path, bad := unsupportedField(t.Elem()); bad != nil {
+			return joinField("[]", path), bad
+		}
+		return "", nil
 	case reflect.Struct:
 		for i := range t.NumField() {
 			f := t.Field(i)
