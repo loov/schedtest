@@ -499,7 +499,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 						}
 					} else if deferredClose(x) {
 						ch := c.channel(x.Call.Args[0])
-						if ch == nil || ch.byActor != nil {
+						if ch == nil || ch.bindings != nil {
 							return at(fn, x.Pos(), "need a fixed deferred channel")
 						}
 						ch.closes = true
@@ -830,7 +830,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			if c.observers[fn] {
 				return at(fn, x.Pos(), "close in scenario check")
 			}
-			if ch.byActor != nil {
+			if ch.bindings != nil {
 				return at(fn, x.Pos(), "need a single channel for close")
 			}
 			ch.closes = true

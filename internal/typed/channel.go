@@ -11,7 +11,8 @@ import (
 )
 
 type channel struct {
-	byActor        []*channel
+	bindings       []*channel
+	caller         *ssa.Function
 	initial        int
 	dynamic        bool
 	closes, closed bool
@@ -26,8 +27,9 @@ type endpoint struct {
 }
 
 type communication struct {
-	byActor   bool
-	actor     int
+	site      ssa.Instruction
+	selector  *channel
+	row       int
 	id        int
 	endpoints []endpoint
 	fallback  bool
@@ -84,7 +86,7 @@ func (c *compiler) communicate(ins ssa.Instruction) error {
 	if c.observers[ins.Parent()] {
 		return at(ins.Parent(), ins.Pos(), "communication in scenario check")
 	}
-	op := &communication{id: len(c.ops) + 1}
+	op := &communication{site: ins}
 	add := func(v, send ssa.Value) { op.endpoints = append(op.endpoints, endpoint{ch: c.channel(v), send: send}) }
 	switch x := ins.(type) {
 	case *ssa.Select:
@@ -100,7 +102,7 @@ func (c *compiler) communicate(ins ssa.Instruction) error {
 			c.variable(x)
 		}
 	}
-	if op.id > 65535 || len(op.endpoints) > 65535 {
+	if len(op.endpoints) > 65535 {
 		return at(ins.Parent(), ins.Pos(), "too many communications or cases")
 	}
 	sends := 0
@@ -113,21 +115,7 @@ func (c *compiler) communicate(ins ssa.Instruction) error {
 			sends++
 		}
 	}
-	op.byActor = slices.ContainsFunc(op.endpoints, func(e endpoint) bool { return e.ch.byActor != nil })
-	if op.byActor {
-		// Resolve the actor's channel identities before parking. Peers
-		// then inspect the same static operation table as direct sends.
-		if len(c.ops)+len(c.entries) > 65535 || len(op.endpoints)*len(c.entries) > 65535 {
-			return at(ins.Parent(), ins.Pos(), "too many channel bindings")
-		}
-		for id := range c.entries {
-			row := *op
-			row.actor = id
-			c.ops = append(c.ops, &row)
-		}
-	} else {
-		c.ops = append(c.ops, op)
-	}
+	c.ops = append(c.ops, op)
 	c.comm[ins] = op
 	c.pause(ins, "channel", 1)
 	return nil
@@ -152,8 +140,8 @@ func (c *compiler) channelCode() {
 		c.line("{fallback:%t,cases:[]%sendpointSSA{", op.fallback, c.world)
 		for _, e := range op.endpoints {
 			ch := e.ch
-			if ch.byActor != nil {
-				ch = ch.byActor[op.actor]
+			if ch.bindings != nil {
+				ch = ch.bindings[op.row]
 			}
 			c.line("{%d,%t,%d},", ch.id, e.send != nil, e.slot)
 		}
@@ -169,7 +157,13 @@ func (c *compiler) channelCode() {
 }
 
 func (c *compiler) park(op *communication) {
-	if op.byActor {
+	if ch := op.selector; ch != nil && ch.caller != nil {
+		c.line("switch s.callers[depth-1]{")
+		for i, call := range c.calls[ch.caller] {
+			c.line("case %d:w.Channels.Wait[id]=%spendingSSA{op:%d}", c.pc[call], c.world, op.id+i)
+		}
+		c.line("default:panic(\"invalid channel caller\")}")
+	} else if ch != nil {
 		c.line("w.Channels.Wait[id]=%spendingSSA{op:uint16(%d+id)}", c.world, op.id)
 	} else {
 		c.line("w.Channels.Wait[id]=%spendingSSA{op:%d}", c.world, op.id)
@@ -263,9 +257,9 @@ func (c *compiler) channelResult(x *ssa.Call) bool {
 		c.line("};w.Channels.Ch%d.Closed=true;acted=true", ch.id)
 		return true
 	}
-	if ch.byActor != nil {
+	if ch.bindings != nil {
 		c.line("switch id{")
-		for id, actual := range ch.byActor {
+		for id, actual := range ch.bindings {
 			c.line("case %d:", id)
 			c.channelSize(x, op, actual)
 		}
@@ -317,7 +311,7 @@ func (c *compiler) afterTransfer(ins ssa.Instruction) {
 }
 
 func (ch *channel) canClose() bool {
-	return ch.closes || slices.ContainsFunc(ch.byActor, func(v *channel) bool { return v.closes })
+	return ch.closes || slices.ContainsFunc(ch.bindings, func(v *channel) bool { return v.closes })
 }
 
 func (c *compiler) checkSend(ins ssa.Instruction) {
@@ -378,21 +372,20 @@ func (c *compiler) setupChannels() {
 	}
 }
 
-// A helper shared by actors may see one channel per actor. Reserve
-// the operation rows before scanning the helper. Later calls must
-// not change the shape of an already planned communication.
+// Mark a channel parameter that needs a selector. Resolve it once
+// the complete set of call sites is known.
 func (c *compiler) bindChannel(p *ssa.Parameter, old, next *channel) bool {
 	if old == next {
 		return true
 	}
-	if next.byActor != nil || old.id < 0 || next.id < 0 {
+	if next.bindings != nil || old.id < 0 || next.id < 0 {
 		return false
 	}
 	if c.channelParams[p] != nil {
 		return true
 	}
 	fn := p.Parent()
-	if len(fn.Blocks) == 0 || old.byActor != nil {
+	if len(fn.Blocks) == 0 || old.bindings != nil {
 		return false
 	}
 	if _, scanned := c.blocks[fn.Blocks[0]]; scanned {
@@ -401,7 +394,7 @@ func (c *compiler) bindChannel(p *ssa.Parameter, old, next *channel) bool {
 	if c.channelParams == nil {
 		c.channelParams = map[*ssa.Parameter]*channel{}
 	}
-	ch := &channel{elem: old.elem, byActor: make([]*channel, len(c.entries))}
+	ch := &channel{elem: old.elem, bindings: make([]*channel, len(c.entries))}
 	c.channelParams[p] = ch
 	c.cells[p] = &cell{typ: p.Type(), ch: ch}
 	return true
@@ -414,11 +407,14 @@ func (c *compiler) resolveChannels() error {
 		fn := p.Parent()
 		index := slices.Index(fn.Params, p)
 		var fallback *channel
+		var actuals []*channel
+		ambiguous := false
 		for _, call := range c.calls[fn] {
 			actual := c.channel(c.arguments(call)[index])
-			if actual == nil || actual.byActor != nil || actual.id < 0 {
+			if actual == nil || actual.bindings != nil || actual.id < 0 {
 				return at(call.Parent(), call.Pos(), "need a direct channel argument")
 			}
+			actuals = append(actuals, actual)
 			fallback = actual
 			seen := map[*ssa.Function]bool{}
 			var visit func(*ssa.Function)
@@ -436,17 +432,55 @@ func (c *compiler) resolveChannels() error {
 				if !seen[e.fn] {
 					continue
 				}
-				if prior := ch.byActor[id]; prior != nil && prior != actual {
-					return at(call.Parent(), call.Pos(), "actor supplies different channels to one helper")
+				if prior := ch.bindings[id]; prior != nil && prior != actual {
+					ambiguous = true
 				}
-				ch.byActor[id] = actual
+				ch.bindings[id] = actual
 			}
 		}
-		// Unreachable rows still need a valid operation table entry.
-		for i, v := range ch.byActor {
-			if v == nil {
-				ch.byActor[i] = fallback
+		if ambiguous {
+			// A direct operation can use the current frame's return PC.
+			// A forwarded channel would need that caller's PC as well.
+			for _, user := range *p.Referrers() {
+				if _, debug := user.(*ssa.DebugRef); !debug && !communicationOp(user) {
+					return at(fn, user.Pos(), "need a direct operation on a channel selected by the caller")
+				}
 			}
+			ch.caller, ch.bindings = fn, actuals
+			continue
+		}
+		// Unreachable rows still need a valid operation table entry.
+		for i, v := range ch.bindings {
+			if v == nil {
+				ch.bindings[i] = fallback
+			}
+		}
+	}
+
+	// Give each operation a contiguous range in the runtime table.
+	// All variable endpoints in a select must use the same selector.
+	ops := c.ops
+	c.ops = nil
+	for _, op := range ops {
+		n := 1
+		for _, e := range op.endpoints {
+			if e.ch.bindings == nil {
+				continue
+			}
+			if op.selector != nil && op.selector.caller != e.ch.caller {
+				return at(op.site.Parent(), op.site.Pos(), "need a single channel selector")
+			}
+			op.selector = e.ch
+			n = len(e.ch.bindings)
+		}
+		op.id = len(c.ops) + 1
+		if len(c.ops)+n > 65535 || len(op.endpoints)*n > 65535 {
+			return at(op.site.Parent(), op.site.Pos(), "too many channel bindings")
+		}
+		for i := range n {
+			row := *op
+			row.row = i
+			c.ops = append(c.ops, &row)
 		}
 	}
 	return nil

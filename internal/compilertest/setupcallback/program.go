@@ -128,3 +128,18 @@ func Blocking(s *st.Scenario) {
 		}
 	})
 }
+
+// Both calls park in the same helper. Only the second channel has a
+// value, so using the actor's first binding for both changes the result.
+func PollReady(s *st.Scenario) {
+	empty, ready := make(chan int), make(chan int, 1)
+	ready <- 3
+	register(s, func(n int) int {
+		first := poll(empty)
+		second := poll(ready)
+		if first != 1 || second != 0 {
+			panic("wrong channel")
+		}
+		return n
+	})
+}

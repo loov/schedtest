@@ -140,7 +140,7 @@ func (c *compiler) planRows() {
 		}
 	}
 	for _, op := range c.ops {
-		if op.byActor {
+		if op.selector != nil {
 			return
 		}
 	}

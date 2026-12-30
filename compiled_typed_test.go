@@ -72,10 +72,16 @@ func TestTypedSelectedCallbacks(t *testing.T) {
 func TestTypedSetupCallbacks(t *testing.T) {
 	checkTyped(t, setupCallbackDir, false, []typedFixture{
 		{"Distinct", graph(8, 27, 20, 72)},
+		{"PollTwice", graph(4, 7, 4, 4)},
+		{"PollReady", graph(4, 5, 2, 2)},
 		{"Loop", graph(8, 24, 17, 54)}, {"Pause", graph(4, 5, 2, 2)},
 		{"Captured", graph(2, 5, 4, 4)}, {"CapturedLoop", graph(8, 21, 14, 36)},
 	})
-	checkTyped(t, setupCallbackDir, true, []typedFixture{{"Distinct", graph(15, 44, 30, 240)}})
+	checkTyped(t, setupCallbackDir, true, []typedFixture{
+		{"Distinct", graph(15, 44, 30, 240)},
+		{"PollTwice", graph(7, 10, 4, 4)},
+		{"PollReady", graph(7, 8, 2, 2)},
+	})
 }
 
 const setupCaseDir = "internal/compilertest/setupcase"
@@ -236,6 +242,7 @@ func TestTypedChannels(t *testing.T) {
 		{"Alias", graph(6, 8, 3, 4)},
 		{"Pair", graph(9, 12, 5, 8)},
 		{"HelperChannels", graph(8, 12, 5, 6)},
+		{"ChangingChannel", graph(3, 3, 1, 1)},
 		{"Initial", graph(5, 5, 1, 1)},
 		{"Closed", graph(4, 5, 2, 2)},
 		{"LateChannel", graph(2, 2, 1, 1)},
@@ -252,6 +259,7 @@ func TestTypedChannels(t *testing.T) {
 		{"Alias", graph(11, 16, 6, 12)},
 		{"SharedClose", graph(17, 25, 10, 20)},
 		{"HelperChannels", graph(15, 24, 10, 20)},
+		{"ChangingChannel", graph(5, 5, 1, 1)},
 		{"SharedSend", graph(13, 19, 7, 18)},
 		{"SharedSelectClose", graph(23, 38, 16, 56)},
 		{"LateChannel", graph(3, 3, 1, 1)},
@@ -745,7 +753,7 @@ func TestTypedStandalone(t *testing.T) {
 func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, "internal/compilertest/maps", "Rebound", "Unsupported", "NilWrite", "CheckWrite", "Growing", "TooLarge", "UnknownSize", "MapEscape", "ChangedOperand")
 	rejectTyped(t, variantsDir, "panicReceiver")
-	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic", "ChangingChannel", "DeferredLoop", "DeferredRebind", "DeferredPointer")
+	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic", "DeferredLoop", "DeferredRebind", "DeferredPointer")
 	rejectTyped(t, loopDir, "checkPastEnd", "checkAfterLoop", "checkRecurse", "checkWrite", "checkDifferentCells")
 	rejectTyped(t, caseDir, "oncePanic", "onceFault", "onceNil", "onceNested", "onceDefer")
 	rejectTyped(t, "internal/compilertest/fixed", "Unsupported", "SharedArgs", "LateStore", "AliasArgs", "PointerArg", "DynamicWidth", "NamedError")

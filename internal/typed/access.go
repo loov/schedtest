@@ -132,9 +132,9 @@ func (c *compiler) touch(v *cell) {
 }
 
 func channelMask(ch *channel) uint64 {
-	if ch.byActor != nil {
+	if ch.bindings != nil {
 		var mask uint64
-		for _, v := range ch.byActor {
+		for _, v := range ch.bindings {
 			mask |= channelMask(v)
 		}
 		return mask
