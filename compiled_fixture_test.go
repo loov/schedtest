@@ -51,20 +51,26 @@ func fixtureSetup(t *testing.T, owner *ssa.Function, row string) *ssa.Function {
 	if owner == nil {
 		t.Fatalf("missing fixture owner for row %q", row)
 	}
-	var pos token.Pos
+	setups := fixtureSetups(owner, row)
+	if len(setups) != 1 {
+		t.Fatalf("%s row %q: found %d setups, want one", owner, row, len(setups))
+	}
+	return setups[0]
+}
+
+// Match SSA functions to the row by position. A positional row may
+// contain unrelated callbacks as well as a setup.
+func fixtureSetups(owner *ssa.Function, row string) []*ssa.Function {
+	var positions []token.Pos
 	if row != "" {
-		var err error
-		pos, err = fixtureRowPosition(owner.Syntax(), row)
-		if err != nil {
-			t.Fatalf("%s: %v", owner, err)
-		}
+		positions = fixtureRowLiterals(owner.Syntax(), row)
 	}
 	var setups []*ssa.Function
 	var visit func(*ssa.Function)
 	visit = func(fn *ssa.Function) {
 		for _, f := range fn.AnonFuncs {
 			if len(f.Params) > 0 && scenarioPointer(f.Params[0].Type()) {
-				if !pos.IsValid() || f.Pos() == pos {
+				if row == "" || slices.Contains(positions, f.Pos()) {
 					setups = append(setups, f)
 				}
 			} else {
@@ -73,15 +79,12 @@ func fixtureSetup(t *testing.T, owner *ssa.Function, row string) *ssa.Function {
 		}
 	}
 	visit(owner)
-	if len(setups) != 1 {
-		t.Fatalf("%s row %q: found %d setups, want one", owner, row, len(setups))
-	}
-	return setups[0]
+	return setups
 }
 
 // Match string map keys and the name field of keyed or positional test
 // rows. Only a direct setup literal belongs to that row.
-func fixtureRowPosition(root ast.Node, row string) (token.Pos, error) {
+func fixtureRowLiterals(root ast.Node, row string) []token.Pos {
 	var positions []token.Pos
 	matches := func(expr ast.Expr) bool {
 		s, ok := expr.(*ast.BasicLit)
@@ -132,40 +135,25 @@ func fixtureRowPosition(root ast.Node, row string) (token.Pos, error) {
 			return true
 		})
 	}
-	if len(positions) != 1 {
-		return token.NoPos, fmt.Errorf("row %q has %d setup literals, want one", row, len(positions))
-	}
-	return positions[0], nil
+	return positions
 }
 
 func TestFixtureRows(t *testing.T) {
-	for _, src := range []string{
-		"map[string]F{\"other\": func(){}, \"target\": func(){}}",
-		"[]row{{name:\"other\",setup:func(){}},{name:\"target\",setup:func(){}}}",
-		"[]row{{\"other\",func(){}},{\"target\",func(){}}}",
-	} {
-		expr, err := parser.ParseExpr(src)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var last token.Pos
-		ast.Inspect(expr, func(n ast.Node) bool {
-			if f, ok := n.(*ast.FuncLit); ok {
-				last = f.Pos()
+	pkg := loadTestPackage(t, "internal/compiler/testdata/dispatch")
+	for _, name := range []string{"mapRows", "keyedRows", "positionalRows"} {
+		t.Run(name, func(t *testing.T) {
+			owner := pkg.Func(name)
+			target := fixtureSetup(t, owner, "target")
+			if target.Parent() != owner || len(target.Params) != 1 || !scenarioPointer(target.Params[0].Type()) {
+				t.Fatalf("selected unrelated callback %s", target)
 			}
-			return true
+			if got := fixtureSetups(owner, "absent"); len(got) != 0 {
+				t.Fatalf("missing row matched %v", got)
+			}
 		})
-		if pos, err := fixtureRowPosition(expr, "target"); err != nil || pos != last {
-			t.Fatalf("%s: %v, %v, want %v", src, pos, err, last)
-		}
-		if _, err := fixtureRowPosition(expr, "absent"); err == nil {
-			t.Fatal("missing row accepted")
-		}
-		table := expr.(*ast.CompositeLit)
-		table.Elts = append(table.Elts, table.Elts[1])
-		if _, err := fixtureRowPosition(expr, "target"); err == nil {
-			t.Fatal("duplicate row accepted")
-		}
+	}
+	if got := fixtureSetups(pkg.Func("keyedRows"), "repeated"); len(got) != 2 {
+		t.Fatalf("expected ambiguity, got %v", got)
 	}
 }
 
