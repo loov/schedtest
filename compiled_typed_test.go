@@ -882,6 +882,8 @@ func TestTypedLaneGraphs(t *testing.T) {
 		{"OperandOrder", "TestOperandOrderLanes", "own", partitions(143, 352, 81, 184)},
 		{"IndependentEntry", "TestIndependentEntry", "", partitions(26, 54, 9, 12)},
 		{"Inferred", "inferIndependentLanes", "", partitions(8, 12, 5, 6)},
+		{"PeerPointer", "TestLaneOther", "pointer", partitions(8, 12, 6, 8)},
+		{"PeerIndex", "TestLaneOther", "index", partitions(8, 12, 6, 8)},
 	})
 }
 

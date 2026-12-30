@@ -14,6 +14,8 @@ import (
 type actorGroup struct{ first, end int }
 
 type lanes struct {
+	peers        bool
+	pins         []int
 	index        *ssa.FreeVar
 	exchange     bool
 	first, count int
@@ -89,6 +91,13 @@ func (c *compiler) bindLanes(src *fixed.Source) {
 		}
 		return
 	}
+	if len(c.lanes.pins) > 0 {
+		src.Line("pinned:=func(w *@worldSSA)bool{for i:=range w.Actors {switch w.Actors[i].pc{")
+		for _, pc := range c.lanes.pins {
+			src.Line("case %d:return true", pc)
+		}
+		src.Line("}};return false}")
+	}
 	if c.lanes.exchange {
 		var columns []column
 		for _, v := range c.lanes.columns {
@@ -107,6 +116,8 @@ func (c *compiler) bindLanes(src *fixed.Source) {
 	}
 	if len(c.ops) > 0 {
 		src.Line("@st.BindLanes(&m,%d,%d,func(w @worldSSA,id int,add func(int,int,int)){@worldSSAtransferIDsSSA(w.Channels,id,add)},nil)", c.lanes.first, c.lanes.count)
+	} else if len(c.lanes.pins) > 0 {
+		src.Line("@st.BindLanes(&m,%d,%d,nil,pinned)", c.lanes.first, c.lanes.count)
 	} else {
 		src.Line("@st.BindLanes(&m,%d,%d,nil,nil)", c.lanes.first, c.lanes.count)
 	}
@@ -180,6 +191,7 @@ func (c *compiler) planRows() {
 		return
 	}
 	indices := map[ssa.Value]bool{}
+	peers := map[ssa.Value]bool{}
 	addresses := map[*ssa.IndexAddr]*cell{}
 	for _, b := range fn.Blocks {
 		for _, ins := range c.code(b) {
@@ -194,7 +206,11 @@ func (c *compiler) planRows() {
 				}
 			}
 			switch x := ins.(type) {
-			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.BinOp, *ssa.Convert, *ssa.ChangeType:
+			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.Convert, *ssa.ChangeType:
+			case *ssa.BinOp:
+				if l.count == 2 && !c.memory && len(c.ops) == 0 && len(c.rowChecks) == 0 && x.Op == token.SUB && nonnegative(x.X, -1) == 1 && indices[x.Y] && !peers[x.Y] {
+					indices[x], peers[x] = true, true
+				}
 			case *ssa.MakeInterface:
 				if c.concrete[x] == nil {
 					return
@@ -278,19 +294,41 @@ func (c *compiler) planRows() {
 			if _, ok := use.(*ssa.DebugRef); ok {
 				continue
 			}
+			if b, ok := use.(*ssa.BinOp); ok && peers[b] {
+				continue
+			}
 			if a, ok := use.(*ssa.IndexAddr); !ok || addresses[a] == nil || a.Index != v {
 				return
+			}
+		}
+	}
+	// Keep the full state while a saved peer pointer or index pins
+	// the pair. Compute liveness before folding either expression.
+	if len(peers) > 0 {
+		l.peers = true
+		live := c.liveAcross()
+		for _, g := range c.offers {
+			for a := range addresses {
+				if peers[a.Index] && (live[g.ins][a] || live[g.ins][a.Index]) {
+					l.pins = append(l.pins, g.pc)
+					break
+				}
 			}
 		}
 	}
 	// Recompute the address from the actor position. Saving the old
 	// offset across a choice would keep it after a row permutation.
 	for a, col := range addresses {
-		c.cells[a].field = col.field + "[id]"
+		subscript := "id"
+		if peers[a.Index] {
+			subscript = "1-id"
+		}
+		c.cells[a].field = col.field + "[" + subscript + "]"
+		c.cells[a].subscript = subscript
 		for i := range col.backing.columns {
 			v := c.cells[a].members[i]
-			v.field = v.backing.field + "[id]"
-			v.subscript = "id"
+			v.field = v.backing.field + "[" + subscript + "]"
+			v.subscript = subscript
 		}
 		c.omit[a] = true
 	}
@@ -358,6 +396,9 @@ func (c *compiler) rowOrder(src *fixed.Source, groups []actorGroup, columns []co
 	}
 	src.Line("return w}")
 	src.Line("m.Representative=func(w @worldSSA,id int)bool{")
+	if c.lanes != nil && len(c.lanes.pins) > 0 {
+		src.Line("if pinned(&w){return true}")
+	}
 	for _, g := range groups {
 		src.Line("if id>=%d && id<%d {for i:=%d;i<id;i++{if w.Actors[i]!=w.Actors[id]{continue}", g.first, g.end, g.first)
 		if len(c.ops) > 0 {
@@ -401,7 +442,7 @@ func (c *compiler) less(src *fixed.Source, left, right string, t types.Type, dep
 // Only split a column when the rows cover the entire array.
 func (c *compiler) privateColumn(v *cell) bool {
 	l := c.lanes
-	if l == nil || !l.exchange || v == nil || !v.array || len(v.members) != l.count {
+	if l == nil || !l.exchange || l.peers || v == nil || !v.array || len(v.members) != l.count {
 		return false
 	}
 	return slices.ContainsFunc(l.columns, func(col *cell) bool {
