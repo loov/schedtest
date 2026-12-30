@@ -117,6 +117,9 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 			return nil, err
 		}
 	}
+	if err := c.validateBackings(); err != nil {
+		return nil, err
+	}
 	c.bindEnvironments()
 	if err := c.resolveReferences(); err != nil {
 		return nil, err

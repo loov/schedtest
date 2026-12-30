@@ -181,6 +181,7 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) (map[ssa.Instructio
 				fields[slot] = types.NewArray(fields[slot], int64(size))
 			}
 			field := "s." + slot + index
+			c.saveBacking(call, v, field)
 			store, load := local, field
 			if counter {
 				store = t.String() + "(" + store + ")"

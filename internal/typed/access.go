@@ -170,7 +170,7 @@ func (c *compiler) emitAccess(src *link.Source, j journal) {
 		src.Line("return @st.Access{Unknown:true}}")
 		return
 	}
-	if len(c.slots) > 0 {
+	if len(c.slots) > 0 || c.views.pool != nil {
 		src.Line("return @st.Access{Probe:true,Read:%d,Write:%d}}", j.all, j.all)
 		return
 	}

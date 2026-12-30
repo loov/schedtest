@@ -214,15 +214,15 @@ func (c *compiler) planGrowth(x *ssa.Call, src ssa.Value) bool {
 		return false
 	}
 	var capacity int
+	count := 0
 	if shared != nil {
 		// Each writer needs a distinct backing that survives its exit.
-		count := 0
 		for _, entry := range c.entries {
 			if entry.fn == x.Parent() {
 				count++
 			}
 		}
-		if count != 1 {
+		if count == 0 {
 			return false
 		}
 	} else if fixed := c.cells[src]; fixed != nil {
@@ -267,6 +267,9 @@ func (c *compiler) planGrowth(x *ssa.Call, src ssa.Value) bool {
 	if _, ok := c.arrayDescriptor(a); !ok || !c.bindView(x) {
 		return false
 	}
+	if count > 1 && !c.reserveBackings(shared, a, count) {
+		return false
+	}
 	if c.views.growth == nil {
 		c.views.growth = map[*ssa.Call]*cell{}
 	}
@@ -284,8 +287,14 @@ func (c *compiler) emitGrowth(x *ssa.Call, a *cell, stores []*ssa.Store) {
 		c.line("n:=dst[1]+%d", len(stores))
 	}
 	c.line("if n>dst[2]{")
-	c.line("for i:=0;i<dst[1];i++{%s[i]=*roots[dst[0]+i]}", a.reference())
-	c.line("dst[0]=%d;dst[2]=max(n,2*dst[2])}", c.views.starts[a])
+	if p := c.views.pool; p != nil && p.rows[0] == a {
+		c.line("start:=%d+%s*%d;%s++", c.views.starts[a], p.used.reference(), len(a.members), p.used.reference())
+		c.line("for i:=0;i<dst[1];i++{*roots[start+i]=*roots[dst[0]+i]};dst[0]=start")
+	} else {
+		c.line("for i:=0;i<dst[1];i++{%s[i]=*roots[dst[0]+i]}", a.reference())
+		c.line("dst[0]=%d", c.views.starts[a])
+	}
+	c.line("dst[2]=max(n,2*dst[2])}")
 	if len(stores) == 0 {
 		// The old prefix is available in dst on both paths.
 		c.line("for i:=0;i<dst[1];i++{*roots[dst[0]+dst[1]+i]=*roots[dst[0]+i]}")

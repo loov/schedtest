@@ -115,6 +115,7 @@ func (c *compiler) emit() []byte {
 		c.expireTimers(c.live)
 	}
 	after, fields := c.layout(c.live)
+	c.emitBackingCopy()
 	c.line("var %sLabels = [...]string{", c.world)
 	for _, actor := range c.entries {
 		c.line("%q,", actor.label)
@@ -162,6 +163,9 @@ func (c *compiler) emit() []byte {
 		c.line("func(w *%s) resume(id,variant int,j *%s){s:=&w.Actors[id]", c.world, fixed.Fragment("@st.Journal"))
 	} else {
 		c.line("func (w *%s) Resume(id,variant int){s:=&w.Actors[id]", c.world)
+	}
+	if c.views.pool != nil {
+		c.line("defer w.compactBackings()")
 	}
 	if len(c.timers) > 0 {
 		c.line("defer w.expire()")
