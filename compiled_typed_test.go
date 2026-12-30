@@ -342,7 +342,7 @@ func settingsFromAnalysis(fn *ssa.Function, a *analysis) (typed.Config, error) {
 	if err != nil {
 		return typed.Config{}, err
 	}
-	return typed.Config{PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
+	return typed.Config{Invariant: cfg.Invariant, PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
 }
 
 func typedBenchmark(fn *ssa.Function) ([]byte, error) {
@@ -383,7 +383,7 @@ func TestTypedCoverage(t *testing.T) {
 			programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
 			defer programScopes.Delete(pkg.Prog)
 			visitScenarios(pkg, func(fn *ssa.Function) {
-				if len(fn.Params) != 1 || fn.Signature.Variadic() || fn.Signature.Results().Len() != 0 || fn.TypeParams().Len() != 0 || len(fn.FreeVars) != 0 {
+				if len(fn.Params) < 1 || len(fn.Params) > 2 || fn.Signature.Variadic() || fn.Signature.Results().Len() != 0 || fn.TypeParams().Len() != 0 || len(fn.FreeVars) != 0 {
 					return
 				}
 				r := inventorySite(fn)
@@ -417,6 +417,9 @@ func TestTypedCoverage(t *testing.T) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("case", func(t *testing.T) {
+		checkTypedWorkflow(t, caseDir, []string{"Pick", "FromValue", "FromScalar", "FromPointer"}, []string{"TestCaseIsolation"})
+	})
 	t.Run("lanes", func(t *testing.T) {
 		checkTypedWorkflow(t, "internal/compilertest/laneobserver", []string{"Callback"}, []string{"TestCaseObserver"})
 	})
@@ -458,7 +461,7 @@ func checkTypedWorkflow(t *testing.T, dir string, roots, tests []string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		prefix, err := c.factory(layout.fixed, 0, "")
+		prefix, err := c.factory(layout.fixed, layout.inputs, "")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -97,6 +97,9 @@ func (c *compiler) planRows() {
 				return
 			}
 			for id, e := range c.entries {
+				if e.captures[i].input != "" {
+					return
+				}
 				k := e.captures[i].initial
 				if k == nil && id != 0 || k != nil && nonnegative(k, -1) != id {
 					return

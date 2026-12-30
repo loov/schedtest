@@ -20,6 +20,7 @@ import (
 
 // Config controls stack capacity and scheduling between memory accesses.
 type Config struct {
+	Invariant    *ssa.Function
 	Operands     func(*ssa.Function) (*flow.Order, error)
 	Depth        int
 	SharedMemory bool
@@ -82,7 +83,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 	if err := c.order(setup); err != nil {
 		return nil, err
 	}
-	if err := c.setup(setup, start, group, method("Scenario", "Invariant"), method("Scenario", "Predicate"), method("Scenario", "Cover")); err != nil {
+	if err := c.setup(setup, cfg.Invariant, start, group, method("Scenario", "Invariant"), method("Scenario", "Predicate"), method("Scenario", "Cover")); err != nil {
 		return nil, err
 	}
 	for i := 0; i < len(c.functions); i++ {
@@ -111,6 +112,7 @@ type offer struct {
 }
 
 type compiler struct {
+	inputType string
 	operands  func(*ssa.Function) (*flow.Order, error)
 	ordered   map[*ssa.BasicBlock][]ssa.Instruction
 	moved     map[ssa.Instruction]*ssa.BasicBlock

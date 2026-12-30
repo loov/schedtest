@@ -31,8 +31,11 @@ func (c *compiler) initialAtomic(x *ssa.Call) bool {
 		if k == nil {
 			return false
 		}
-		dst.initial = k
+		dst.initial, dst.input = k, ""
 	case "Load":
+		if dst.input != "" {
+			return false
+		}
 		c.constants[x] = dst.initial
 		if dst.initial == nil {
 			v := constant.MakeInt64(0)

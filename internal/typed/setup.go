@@ -22,6 +22,7 @@ type entry struct {
 }
 
 type cell struct {
+	input         string
 	body          closure
 	local, handle bool
 	indexed       bool
@@ -37,10 +38,10 @@ type cell struct {
 	initial       *ssa.Const
 }
 
-func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate, cover types.Object) error {
+func (c *compiler) setup(setup, caseInvariant *ssa.Function, start, group, invariant, predicate, cover types.Object) error {
 	c.cells = map[ssa.Value]*cell{}
 	c.observers = map[*ssa.Function]bool{}
-	if len(setup.Blocks) == 0 || len(setup.Params) != 1 || setup.Signature.Results().Len() != 0 || len(setup.FreeVars) != 0 || setup.TypeParams().Len() != 0 {
+	if len(setup.Blocks) == 0 || len(setup.Params) < 1 || len(setup.Params) > 2 || setup.Signature.Results().Len() != 0 || len(setup.FreeVars) != 0 || setup.TypeParams().Len() != 0 {
 		return at(setup, setup.Pos(), "need a closed scenario setup")
 	}
 	c.constants = map[ssa.Value]*ssa.Const{}
@@ -50,6 +51,11 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 		compiler: c, budget: 1 << 16,
 		scenario: map[ssa.Value]bool{setup.Params[0]: true},
 		start:    start, group: group, invariant: invariant, predicate: predicate, cover: cover,
+	}
+	if len(setup.Params) == 2 {
+		if err := c.bindInput(setup.Params[1], caseInvariant); err != nil {
+			return err
+		}
 	}
 	err := init.walk(setup, nil)
 	c.constants = nil
@@ -106,6 +112,10 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 			return nil
 		}
 	case *ssa.UnOp:
+		if v := c.cells[x.X]; x.Op == token.MUL && v != nil && v.input != "" && scalar(x.Type()) {
+			c.cells[x] = &cell{typ: x.Type(), input: v.input}
+			return nil
+		}
 		if v := c.cells[x.X]; x.Op == token.MUL && v != nil && v.target != nil {
 			c.cells[x] = v.target
 			return nil
@@ -117,6 +127,10 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 	case *ssa.Store:
 		v := c.cells[x.Addr]
 		if val := s.value(x.Val); v != nil && val != nil {
+			if val.input != "" && types.Identical(val.typ, x.Val.Type()) && types.Identical(v.typ, x.Val.Type()) {
+				v.setInput(val.input)
+				return nil
+			}
 			switch v.typ.Underlying().(type) {
 			case *types.Signature:
 				if v.target != nil || val.body.fn == nil {
@@ -133,7 +147,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		if v == nil || init == nil || !scalar(init.Type()) {
 			break
 		}
-		v.initial = init
+		v.initial, v.input = init, ""
 		return nil
 	case *ssa.MakeClosure:
 		fn, ok := x.Fn.(*ssa.Function)
@@ -256,17 +270,26 @@ func (c *compiler) emitWorld() {
 	}
 	c.fields(shared)
 	c.line("}; Actors [%d]%s}", len(c.entries), c.name)
-	c.line("func(w *%s) Init(){", c.world)
+	if c.inputType == "" {
+		c.line("func(w *%s) Init(){", c.world)
+	} else {
+		c.line("func(w *%s) Init(input %s){", c.world, c.inputType)
+	}
 	c.setupChannels()
-	for _, v := range c.shared {
-		if v.array {
-			for _, a := range v.members {
-				if a.initial != nil {
-					c.line("w.Shared.%s=%s", a.field, c.expr(a.initial))
-				}
-			}
+	assign := func(v *cell) {
+		if v.input != "" {
+			c.line("w.Shared.%s=%s", v.field, v.input)
 		} else if v.initial != nil {
 			c.line("w.Shared.%s=%s", v.field, c.expr(v.initial))
+		}
+	}
+	for _, v := range c.shared {
+		if v.array {
+			for _, child := range v.members {
+				assign(child)
+			}
+		} else {
+			assign(v)
 		}
 	}
 	c.line("}")
@@ -275,7 +298,7 @@ func (c *compiler) emitWorld() {
 // A captured record has one storage location for each leaf. Repeated
 // field selections, including those through a receiver, resolve to the
 // same cell. A whole-record operation still needs separate validation.
-func (c *compiler) allocate(x *ssa.Alloc, t types.Type, label string) (*cell, error) {
+func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, error) {
 	v := &cell{typ: t, label: label}
 	switch {
 	case scalar(t), fixed.AtomicScalar(t) != nil, c.group.typ != nil && types.Identical(t, c.group.typ), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):

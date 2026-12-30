@@ -149,6 +149,9 @@ func (c *compiler) fold(v ssa.Value) *ssa.Const {
 			}
 		case token.MUL:
 			if storage := c.cells[x.X]; storage != nil {
+				if storage.input != "" {
+					return nil
+				}
 				if storage.initial != nil {
 					return storage.initial
 				}

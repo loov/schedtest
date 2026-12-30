@@ -23,10 +23,11 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	}
 	c.linked = true
 	src.Line("%s", c.emit())
-	src.Line(`func @machineSSA() @st.Machine[@worldSSA] {
-  var initial @worldSSA
-  initial.Init()
- `)
+	if c.inputType == "" {
+		src.Line("func @machineSSA() @st.Machine[@worldSSA]{var initial @worldSSA;initial.Init()")
+	} else {
+		src.Line("func @machineSSA(input %s)(@st.Machine[@worldSSA],error){var initial @worldSSA;initial.Init(input)", c.inputType)
+	}
 	c.emitAccess(&src)
 	src.Line(`
   m := @st.Machine[@worldSSA]{
@@ -57,7 +58,11 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
   })
  `)
 	cfg.observations(c, &src)
-	src.Line("return m}")
+	if c.inputType == "" {
+		src.Line("return m}")
+	} else {
+		src.Line("return m,nil}")
+	}
 	return src, nil
 }
 
