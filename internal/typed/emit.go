@@ -51,6 +51,7 @@ func (c *compiler) line(format string, args ...any) {
 
 func (c *compiler) emit() ([]byte, error) {
 	c.depth = c.stackDepth()
+	c.line("type %s struct{Actors [%d]%s}", c.world, len(c.entries), c.name)
 	c.line("type %s struct{", c.name)
 	after := c.layout(c.liveAcross())
 	c.line("pc %s; depth %s; Limited bool", word(len(c.pc)+1), word(c.depth))
@@ -59,22 +60,36 @@ func (c *compiler) emit() ([]byte, error) {
 	}
 	c.line("fault %s", word(len(c.blocks)+len(c.failures)))
 	c.line("}")
-	c.line("func (s *%s) Offer()(string,int){ switch s.pc {", c.name)
+	c.line("var %sLabels = [...]string{", c.world)
+	for _, actor := range c.entries {
+		c.line("%q,", actor.label)
+	}
+	c.line("}")
+	c.line("func (w *%s) Offer(id int)(string,int){ switch w.Actors[id].pc { case 0:return %sLabels[id],1", c.world, c.world)
 	for _, g := range c.offers {
 		c.line("case %d: return %q,%d", g.pc, g.label, g.count)
 	}
 	c.line("}; return \"\",0 }")
-	c.line("func (s *%s) Resume(variant int){", c.name)
+	c.line("func (w *%s) Resume(id,variant int){s:=&w.Actors[id]", c.world)
 	c.line("remaining:=1<<20; if s.pc!=0 {remaining--}")
 	for _, v := range c.values {
 		c.line("var %s %s", c.vars[v], types.Unalias(v.Type()))
 	}
-	c.line("switch s.pc {")
+	c.line("switch s.pc {case 0:")
+	if len(c.entries) == 1 {
+		c.line("goto block0")
+	} else {
+		c.line("switch id {")
+		for i, actor := range c.entries {
+			c.line("case %d: goto block%d", i, c.blocks[actor.fn.Blocks[0]])
+		}
+		c.line("}")
+	}
 	for _, g := range c.offers {
 		c.line("case %d: goto resume%d", g.pc, g.pc)
 	}
 	c.line("default: panic(\"invalid continuation\") }")
-	c.line("resume0: goto block0")
+
 	for _, fn := range c.functions {
 		for _, b := range fn.Blocks {
 			c.line("block%d:", c.blocks[b])
@@ -157,6 +172,10 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[*ssa.Call][]spill)
 // body. Both resume at the instruction following the call with the
 // caller's live locals restored.
 func (c *compiler) emitCall(x *ssa.Call, live []spill) {
+	if x.Call.StaticCallee().Object() == c.index {
+		c.line("%s=id", c.vars[x])
+		return
+	}
 	if failure, ok := c.failures[x]; ok {
 		c.fail(failure, true)
 		return
@@ -211,7 +230,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 }
 
 func (c *compiler) emitReturn(x *ssa.Return) {
-	if x.Parent() == c.functions[0] {
+	if c.actors[x.Parent()] {
 		c.line("*s=%s{pc:%d};return", c.name, len(c.pc)+1)
 		return
 	}

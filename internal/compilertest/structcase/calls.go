@@ -203,3 +203,25 @@ func FramedFault(s *st.Scenario) {
 		}
 	})
 }
+
+// Group entry labels start at zero even after another registration.
+// The actor index passed through the helper is scenario-wide.
+func ActorEntries(s *st.Scenario) {
+	s.Go("", func(*st.Actor) {})
+	s.Group("work", 2, func(a *st.Actor) {
+		id := a.Index()
+		checkIndex(a, id)
+	})
+}
+func checkIndex(a *st.Actor, id int) {
+	if id == 1 {
+		a.Step("left")
+	} else if id == 2 {
+		a.Step("right")
+	} else {
+		panic("group index")
+	}
+	if id != a.Index() {
+		panic("changed actor")
+	}
+}

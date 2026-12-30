@@ -34,6 +34,7 @@ func TestTypedLoops(t *testing.T) {
 
 func TestTypedContinuations(t *testing.T) {
 	checkTyped(t, structDir, []typedFixture{
+		{"ActorEntries", graph(17, 33, 17, 30)},
 		{"BranchLoop", graph(10, 13, 4, 4)},
 		{"FramedCalls", graph(29, 36, 8, 8)},
 		{"Ignored", graph(19, 25, 7, 8)},
@@ -138,26 +139,29 @@ func typedMachine(fn *ssa.Function, code []byte) compiler.Source {
 	src.Line("%s", code)
 	src.Line(`func @machineSSA() @st.Machine[@worldSSA] {
 			m := @st.Machine[@worldSSA]{
-				Actors: 1,
+				Actors: len((@worldSSA{}).Actors),
 				Access: func(@worldSSA,int)@st.Access{return @st.Access{}},
 				Mutation: &@st.Mutation[@worldSSA]{
-					Bind: @st.TrackPart[@worldSSA],
-					Offer: func(s *@worldSSA, _ int)(string,int){return s.Offer()},
+					Bind: func(j *@st.Journal,w *@worldSSA){for i:=range w.Actors{@st.TrackPart(j,&w.Actors[i])}},
+					Offer: func(s *@worldSSA, id int)(string,int){return s.Offer(id)},
 					Access: func(*@worldSSA,int)@st.Access{return @st.Access{}},
-					Apply: func(s *@worldSSA,c @st.Choice){s.Resume(c.Variant)},
+					Apply: func(s *@worldSSA,c @st.Choice){s.Resume(c.Actor,c.Variant)},
 				},
-				Offer: func(s @worldSSA, _ int)(string,int){return s.Offer()},
-				Resume: func(s @worldSSA,c @st.Choice) @worldSSA {s.Resume(c.Variant);return s},
-				Check: func(s @worldSSA)error {
+				Offer: func(s @worldSSA, id int)(string,int){return s.Offer(id)},
+				Resume: func(s @worldSSA,c @st.Choice) @worldSSA {s.Resume(c.Actor,c.Variant);return s},
+				Check: func(w @worldSSA)error {
+ for i:=range w.Actors{s:=&w.Actors[i]
 					if s.Limited {return @st.Limitation("typed execution limit")}
 					msg,assertion:=s.Fault()
 					if assertion {return @st.Violation(msg)}
 					if msg!="" {return @st.NewModelPanic(msg,"string")}
+ }
 					return nil
 				},
 			}
-			label,_:=m.Initial.Offer()
-			@st.BindLabels(&m,[]string{label})
+			labels:=make([]string,m.Actors)
+ for i:=range labels{labels[i],_=m.Initial.Offer(i)}
+ @st.BindLabels(&m,labels)
 			@st.BindEntry(&m,nil)
 			return m
 		}`)

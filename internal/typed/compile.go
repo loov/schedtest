@@ -1,4 +1,4 @@
-// Package typed compiles a closed actor and its helpers to ordinary Go.
+// Package typed compiles a scenario and its helpers to ordinary Go.
 // The generated state can be copied at any choice. It has no dependencies
 // on the compiler, the source files or a runtime representation of SSA.
 package typed
@@ -17,7 +17,7 @@ import (
 )
 
 // Compile emits declarations for a comparable snapshot named name. The
-// zero value offers the actor's entry. Resume runs until the next choice
+// zero value offers each actor's entry. Resume runs until the next choice
 // or return. depth bounds the number of pending helper calls.
 func Compile(setup *ssa.Function, name string, depth int) ([]byte, error) {
 	if !token.IsIdentifier(name) || name == "_" || types.Universe.Lookup(name) != nil || depth < 1 || depth == int(^uint(0)>>1) {
@@ -36,24 +36,22 @@ func Compile(setup *ssa.Function, name string, depth int) ([]byte, error) {
 		return m
 	}
 	start, step, choose := method("Scenario", "Go"), method("Actor", "Step"), method("Actor", "Choose")
-	fatal := method("Actor", "Fatal")
-	if start == nil || step == nil || choose == nil || fatal == nil {
+	fatal, index, group := method("Actor", "Fatal"), method("Actor", "Index"), method("Scenario", "Group")
+	if start == nil || step == nil || choose == nil || fatal == nil || index == nil || group == nil {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
-	actor, label, err := singleActor(setup, start)
-	if err != nil {
-		return nil, err
-	}
 	c := &compiler{
-		name: name, depth: depth,
+		name: name + "Actor", world: name, depth: depth, index: index,
 		step: step, choose: choose, fatal: fatal,
 		omit: map[ssa.Instruction]bool{}, failures: map[*ssa.Call]string{},
-		functions: []*ssa.Function{actor},
-		offers:    []offer{{0, label, 1}},
-		vars:      make(map[ssa.Value]string),
-		blocks:    make(map[*ssa.BasicBlock]int),
-		calls:     make(map[*ssa.Function][]*ssa.Call),
-		pc:        make(map[*ssa.Call]int),
+		actors: map[*ssa.Function]bool{},
+		vars:   make(map[ssa.Value]string),
+		blocks: make(map[*ssa.BasicBlock]int),
+		calls:  make(map[*ssa.Function][]*ssa.Call),
+		pc:     make(map[*ssa.Call]int),
+	}
+	if err := c.setup(setup, start, group); err != nil {
+		return nil, err
 	}
 	for i := 0; i < len(c.functions); i++ {
 		if err := c.scan(c.functions[i]); err != nil {
@@ -63,40 +61,6 @@ func Compile(setup *ssa.Function, name string, depth int) ([]byte, error) {
 	return c.emit()
 }
 
-func singleActor(setup *ssa.Function, start types.Object) (*ssa.Function, string, error) {
-	if len(setup.Blocks) != 1 || len(setup.Params) != 1 || setup.Signature.Results().Len() != 0 || len(setup.FreeVars) != 0 || setup.TypeParams().Len() != 0 {
-		return nil, "", at(setup, setup.Pos(), "need a single actor setup")
-	}
-	var actor *ssa.Function
-	var label string
-	for _, ins := range setup.Blocks[0].Instrs {
-		switch x := ins.(type) {
-		case *ssa.DebugRef, *ssa.Return:
-			continue
-		case *ssa.Call:
-			target := x.Call.StaticCallee()
-			if actor != nil || target == nil || target.Object() != start || x.Call.Args[0] != setup.Params[0] {
-				break
-			}
-			name, ok := literal(x.Call.Args[1])
-			fn, direct := x.Call.Args[2].(*ssa.Function)
-			if !ok || !direct || fn.Pkg != setup.Pkg || len(fn.FreeVars) != 0 {
-				break
-			}
-			actor, label = fn, name
-			continue
-		}
-		return nil, "", at(setup, ins.Pos(), "need one Scenario.Go with a constant name and a closed actor")
-	}
-	if actor == nil {
-		return nil, "", at(setup, setup.Pos(), "missing actor")
-	}
-	if label == "" {
-		label = "actor0"
-	}
-	return actor, label, nil
-}
-
 type offer struct {
 	pc    int
 	label string
@@ -104,6 +68,10 @@ type offer struct {
 }
 
 type compiler struct {
+	actors              map[*ssa.Function]bool
+	entries             []entry
+	world               string
+	index               types.Object
 	out                 bytes.Buffer
 	faults              []fault
 	name                string
@@ -258,11 +226,15 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if _, ok := c.failures[x]; ok {
 		return nil
 	}
-	if target == nil || target == c.functions[0] {
+	if target == nil || c.actors[target] {
 		return at(fn, x.Pos(), "need a direct helper call")
 	}
-	if (target.Object() == c.step || target.Object() == c.choose) && (len(fn.Params) == 0 || args[0] != fn.Params[0]) {
+	if (target.Object() == c.step || target.Object() == c.choose || target.Object() == c.index) && (len(fn.Params) == 0 || args[0] != fn.Params[0]) {
 		return at(fn, x.Pos(), "need a direct call with the current actor")
+	}
+	if target.Object() == c.index {
+		c.variable(x)
+		return nil
 	}
 	pc := len(c.pc) + 1
 	c.pc[x] = pc

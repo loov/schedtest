@@ -71,7 +71,11 @@ func (c *compiler) stackDepth() int {
 		seen[fn] = depth
 		return depth
 	}
-	return visit(c.functions[0])
+	depth := 0
+	for actor := range c.actors {
+		depth = max(depth, visit(actor))
+	}
+	return depth
 }
 
 // A helper entered from a single constant-depth call in the actor can
@@ -87,7 +91,7 @@ func (c *compiler) countdowns() map[ssa.Value]string {
 				self = append(self, x)
 				continue
 			}
-			if root != nil || x.Parent() != c.functions[0] {
+			if root != nil || !c.actors[x.Parent()] {
 				root = nil
 				break
 			}
@@ -120,13 +124,13 @@ func (c *compiler) layout(after map[*ssa.Call]liveSet) map[*ssa.Call][]spill {
 	saved := map[*ssa.Call][]spill{}
 	for call, live := range after {
 		target := call.Call.StaticCallee()
-		if _, fails := c.failures[call]; fails {
+		if c.pc[call] == 0 {
 			continue
 		}
 		group, index, size := "frame", "[s.depth-1]", fmt.Sprintf("[%d]", max(1, c.depth-1))
 		if target.Object() == c.step || target.Object() == c.choose {
 			group, index, size = "pause", "", ""
-		} else if call.Parent() == c.functions[0] {
+		} else if c.actors[call.Parent()] {
 			group, index, size = "root", "", ""
 		}
 		counts := map[types.BasicKind]int{}
