@@ -242,3 +242,32 @@ func TestCaseSetupGroupAfterActor(t *testing.T) {
 		}
 	})
 }
+
+func namedActors(s *st.Scenario, name string) {
+	s.Go(name, func(*st.Actor) {})
+	s.Group(name, 2, func(*st.Actor) {})
+}
+
+func TestCaseActorNames(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
+		first, err := st.CompileCase("first", namedActors)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second, err := st.CompileCase("", namedActors)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, m := range []st.Machine[st.ModelState]{first, second} {
+			for id, want := range [][]string{{"first", "first[0]", "first[1]"}, {"actor0", "[0]", "[1]"}}[i] {
+				if label, n := m.Offer(m.Initial, id); label != want || n != 1 {
+					t.Fatal(id, label, n, want)
+				}
+				if site := m.Site(m.Initial, id); !strings.Contains(site, want) {
+					t.Fatal(site, want)
+				}
+			}
+			m.Search(t, st.Options{Compact: true, Audit: true})
+		}
+	})
+}

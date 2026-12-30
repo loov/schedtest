@@ -161,6 +161,7 @@ type offer struct {
 }
 
 type compiler struct {
+	dynamicLabels        bool
 	sameError            fixed.ErrorIdentity
 	controls             map[*ssa.Call]string
 	bits                 bool

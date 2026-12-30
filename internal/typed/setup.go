@@ -248,7 +248,21 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		}
 		label, ok := literal(c.known(args[1]))
 		if !ok {
-			return at(setup, x.Pos(), "need a constant actor name")
+			name := s.operand(args[1])
+			if !c.linked || c.inputType == "" || name == "" {
+				return at(setup, x.Pos(), "need a constant or case actor name")
+			}
+			c.dynamicLabels = true
+			first := len(c.entries)
+			if target.Object() == s.start {
+				c.initCode = append(c.initCode, fmt.Sprintf(`if name:=%s;name!=""{labels[%d]=name}`, name, first))
+			} else {
+				size := s.operand(args[2])
+				if size == "" {
+					return at(setup, x.Pos(), "need a known group size")
+				}
+				c.initCode = append(c.initCode, fmt.Sprintf("for i:=range min(%s,len(labels)-%d){j:=%d+i;labels[j]=%s+labels[j]}", size, first, first, name))
+			}
 		}
 		if !c.actors[fn] {
 			c.actors[fn] = true
@@ -364,7 +378,11 @@ func (c *compiler) emitWorld(actorSize int64) {
 	if c.inputType == "" {
 		c.line("func(w *%s) Init(){", c.world)
 	} else {
-		c.line("func(w *%s) Init(input %s)(int,error){", c.world, c.inputType)
+		params := c.inputType
+		if c.dynamicLabels {
+			params += ",labels []string"
+		}
+		c.line("func(w *%s) Init(input %s)(int,error){", c.world, params)
 	}
 	if c.clock {
 		c.line("w.Now=1")

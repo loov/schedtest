@@ -31,10 +31,21 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	j := c.journal()
 	src.Line("%s", c.emit())
 	actors := "len(initial.Actors)"
+	labels, offer, valueOffer := link.Fragment("@worldSSALabels"), link.Fragment("(*@worldSSA).Offer"), "s.Offer(id)"
 	if c.inputType == "" {
 		src.Line("func @machineSSA() @st.Machine[@worldSSA]{var initial @worldSSA;initial.Init()")
 	} else {
-		src.Line("func @machineSSA(input %s)(@st.Machine[@worldSSA],error){var initial @worldSSA;count,err:=initial.Init(input);if err!=nil{return @st.Machine[@worldSSA]{},err}", c.inputType)
+		src.Line("func @machineSSA(input %s)(@st.Machine[@worldSSA],error){var initial @worldSSA", c.inputType)
+		args := "input"
+		if c.dynamicLabels {
+			// Freeze a private copy for this case. All snapshots share the
+			// same labels, but compiling a second case cannot overwrite them.
+			src.Line("labels:=@worldSSALabels")
+			src.Line("offer:=func(w *@worldSSA,id int)(string,int){return w.Offer(id,labels[:])}")
+			labels, offer, valueOffer = "labels", "offer", "offer(&s,id)"
+			args += ",labels[:]"
+		}
+		src.Line("count,err:=initial.Init(%s);if err!=nil{return @st.Machine[@worldSSA]{},err}", args)
 		actors = "count"
 	}
 	if c.groupSize != "" {
@@ -69,15 +80,15 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
    Access: func(s @worldSSA,id int)@st.Access{return access(&s,id)},
    Mutation: &@st.Mutation[@worldSSA]{
     Bind: bind,
-    Offer: (*@worldSSA).Offer,
+    Offer: %[4]s,
     Access: access,
     Apply: func(s *@worldSSA,c @st.Choice){%[1]s},
     ApplyTracked: func(s *@worldSSA,c @st.Choice,j *@st.Journal){%[2]s},
    },
-   Offer: func(s @worldSSA, id int)(string,int){return s.Offer(id)},
+   Offer: func(s @worldSSA, id int)(string,int){return %[5]s},
    Resume: func(s @worldSSA,c @st.Choice) @worldSSA {%[1]s;return s},
   }
- `, apply, tracked, actors)
+ `, apply, tracked, actors, offer, valueOffer)
 	c.bindObservers(&src)
 	if !c.memory {
 		c.bindGroups(&src)
@@ -85,11 +96,11 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	c.bindChoices(&src)
 	c.bindLanes(&src)
 	src.Line(`
-  @st.BindLabels(&m,@worldSSALabels[:m.Actors])
+  @st.BindLabels(&m,%s[:m.Actors])
   initial.Predicates(func(name string,cover bool,f func(*@worldSSA)bool){
    @st.BindPredicate(&m,name,func(s @worldSSA)bool{return f(&s)},cover)
   })
- `)
+ `, labels)
 	for i, item := range c.checks {
 		switch item.kind {
 		case eventualCheck:
@@ -98,7 +109,7 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 			src.Line("m.Responses=append(m.Responses,@st.Response[@worldSSA]{Name:%q,When:func(w @worldSSA)bool{return w.check%d()},Then:func(w @worldSSA)bool{return w.check%d()}})", item.name, i-1, i)
 		}
 	}
-	cfg.observations(c, &src)
+	cfg.observations(c, &src, labels)
 	c.bindEntry(&src)
 	if c.inputType == "" {
 		src.Line("return m}")
@@ -193,7 +204,7 @@ func (c *compiler) bindObservers(src *link.Source) {
 	src.Line("m.BindObservers(observe)")
 }
 
-func (cfg Config) observations(c *compiler, src *link.Source) {
+func (cfg Config) observations(c *compiler, src *link.Source, labels string) {
 	site := func(ins ssa.Instruction) string {
 		fset := ins.Parent().Prog.Fset
 		pos := fset.Position(ins.Pos())
@@ -205,7 +216,7 @@ func (cfg Config) observations(c *compiler, src *link.Source) {
 		}
 		return text
 	}
-	src.Line("m.Site=func(w @worldSSA,id int)string{label:=@worldSSALabels[id];switch w.Actors[id].pc{case 0:switch id{")
+	src.Line("m.Site=func(w @worldSSA,id int)string{label:=%s[id];switch w.Actors[id].pc{case 0:switch id{", labels)
 	for i, v := range c.entries {
 		src.Line("case %d:return label+%q", i, site(v.call))
 	}
@@ -221,13 +232,13 @@ func (cfg Config) observations(c *compiler, src *link.Source) {
 	if c.clock {
 		src.Line(`if a.Now!=b.Now{diff=append(diff,@st.Change{Field:"clock",Before:@fmt.Sprint(a.Now),After:@fmt.Sprint(b.Now)})}`)
 	}
-	labels := make([]string, len(c.shared))
+	fields := make([]string, len(c.shared))
 	for i, v := range c.shared {
-		labels[i] = v.label
+		fields[i] = v.label
 	}
-	link.DistinguishLabels(labels)
+	link.DistinguishLabels(fields)
 	for i, v := range c.shared {
-		link.EmitChange(src.Line, labels[i], "Shared."+v.field, v.typ.Underlying(), v.shift)
+		link.EmitChange(src.Line, fields[i], "Shared."+v.field, v.typ.Underlying(), v.shift)
 	}
 	src.Line("return diff}")
 }

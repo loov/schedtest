@@ -86,7 +86,12 @@ func (c *compiler) emit() []byte {
 		c.line("%q,", actor.label)
 	}
 	c.line("}")
-	c.line("func (w *%s) Offer(id int)(string,int){ switch w.Actors[id].pc { case 0:return %sLabels[id],1", c.world, c.world)
+	params, labels := "id int", c.world+"Labels"
+	if c.dynamicLabels {
+		params += ",labels []string"
+		labels = "labels"
+	}
+	c.line("func (w *%s) Offer(%s)(string,int){ switch w.Actors[id].pc { case 0:return %s[id],1", c.world, params, labels)
 	for _, g := range c.offers {
 		if c.rw.foreign[g.ins] == g.pc {
 			c.readerOffer(g)
