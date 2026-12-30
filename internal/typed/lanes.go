@@ -11,9 +11,10 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+type actorGroup struct{ first, end int }
+
 type lanes struct {
 	exchange     bool
-	fields       fields
 	first, count int
 	inferred     bool
 	columns      []*cell
@@ -70,10 +71,26 @@ func (s *initializer) laneCall(x *ssa.Call, method types.Object) (bool, error) {
 
 func (c *compiler) bindLanes(src *fixed.Source) {
 	if c.lanes == nil {
+		// Each Group registration has one closure and one set of
+		// captures. An index or a channel delivery can distinguish
+		// peers independently of the fields in their frames.
+		if len(c.groups) > 0 && !c.usesIndex && len(c.ops) == 0 {
+			var columns []column
+			for _, v := range c.shared {
+				if v.locker != nil {
+					columns = append(columns, column{v.field, types.Typ[types.Bool]})
+				}
+			}
+			c.rowOrder(src, c.groups, columns)
+		}
 		return
 	}
 	if c.lanes.exchange {
-		c.rowOrder(src)
+		var columns []column
+		for _, v := range c.lanes.columns {
+			columns = append(columns, column{v.field, v.member(0).typ})
+		}
+		c.rowOrder(src, []actorGroup{{0, len(c.entries)}}, columns)
 	} else {
 		src.Line("m.Canonical=func(w @worldSSA)@worldSSA{return w}")
 		src.Line("m.Representative=func(w @worldSSA,id int)bool{return true}")
@@ -210,34 +227,59 @@ func (c *compiler) planRows() {
 	l.exchange = true
 }
 
-func (c *compiler) rowOrder(src *fixed.Source) {
-	l := c.lanes
+type column struct {
+	field string
+	typ   types.Type
+}
+
+// Compare and permute the same fields. A notification can distinguish
+// otherwise equal waiters, so the ticket must travel with its frame.
+func (c *compiler) rowOrder(src *fixed.Source, groups []actorGroup, columns []column) {
 	src.Line("less:=func(w *@worldSSA,i,j int)bool{")
-	compare := func(left, right string, t types.Type) {
-		if types.Identical(t.Underlying(), types.Typ[types.Bool]) {
+	for _, name := range slices.Sorted(maps.Keys(c.frame)) {
+		less(src, "w.Actors[i]."+name, "w.Actors[j]."+name, c.frame[name], 0)
+	}
+	for _, col := range columns {
+		less(src, "w.Shared."+col.field+"[i]", "w.Shared."+col.field+"[j]", col.typ, 0)
+	}
+	src.Line("return false}")
+	src.Line("m.Canonical=func(w @worldSSA)@worldSSA{")
+	for _, g := range groups {
+		src.Line("for k:=%d;k<%d;k++{for i:=k;i>%d&&less(&w,i,i-1);i--{", g.first+1, g.end, g.first)
+		src.Line("w.Actors[i],w.Actors[i-1]=w.Actors[i-1],w.Actors[i]")
+		for _, col := range columns {
+			src.Line("{v:=&w.Shared.%s;v[i],v[i-1]=v[i-1],v[i]}", col.field)
+		}
+		src.Line("}}")
+	}
+	src.Line("return w}")
+	src.Line("m.Representative=func(w @worldSSA,id int)bool{")
+	for _, g := range groups {
+		src.Line("if id>=%d && id<%d {for i:=%d;i<id;i++{if w.Actors[i]!=w.Actors[id]{continue}", g.first, g.end, g.first)
+		for _, col := range columns {
+			src.Line("if w.Shared.%s[i]!=w.Shared.%s[id]{continue}", col.field, col.field)
+		}
+		src.Line("return false}}")
+	}
+	src.Line("return true}")
+}
+
+func less(src *fixed.Source, left, right string, t types.Type, depth int) {
+	switch t := t.Underlying().(type) {
+	case *types.Array:
+		k := fmt.Sprintf("k%d", depth)
+		src.Line("for %s:=range %s{", k, left)
+		less(src, left+"["+k+"]", right+"["+k+"]", t.Elem(), depth+1)
+		src.Line("}")
+	case *types.Basic:
+		if t.Kind() == types.Bool {
 			src.Line("if %s!=%s{return !%s}", left, right, left)
 		} else {
 			src.Line("if %s!=%s{return %s<%s}", left, right, left, right)
 		}
+	default:
+		panic("unsupported actor field")
 	}
-	for _, name := range slices.Sorted(maps.Keys(l.fields)) {
-		compare("w.Actors[i]."+name, "w.Actors[j]."+name, l.fields[name])
-	}
-	for _, col := range l.columns {
-		compare("w.Shared."+col.field+"[i]", "w.Shared."+col.field+"[j]", col.member(0).typ)
-	}
-	src.Line("return false}")
-	src.Line("m.Canonical=func(w @worldSSA)@worldSSA{for k:=1;k<len(w.Actors);k++{for i:=k;i>0&&less(&w,i,i-1);i--{")
-	src.Line("w.Actors[i],w.Actors[i-1]=w.Actors[i-1],w.Actors[i]")
-	for _, col := range l.columns {
-		src.Line("{v:=&w.Shared.%s;v[i],v[i-1]=v[i-1],v[i]}", col.field)
-	}
-	src.Line("}};return w}")
-	src.Line("m.Representative=func(w @worldSSA,id int)bool{for i:=0;i<id;i++{if w.Actors[i]!=w.Actors[id]{continue}")
-	for _, col := range l.columns {
-		src.Line("if w.Shared.%s[i]!=w.Shared.%s[id]{continue}", col.field, col.field)
-	}
-	src.Line("return false};return true}")
 }
 
 // A full slice expression can cap a prefix of a larger backing.

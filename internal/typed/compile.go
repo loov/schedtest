@@ -128,6 +128,9 @@ type offer struct {
 }
 
 type compiler struct {
+	groups               []actorGroup
+	frame                fields
+	usesIndex            bool
 	prints               bool
 	elements             int64
 	tracked              map[*cell]int
@@ -512,6 +515,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		return at(fn, x.Pos(), "need a direct call with the current actor")
 	}
 	if target.Object() == c.index {
+		c.usesIndex = true
 		c.variable(x)
 		return nil
 	}

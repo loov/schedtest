@@ -550,11 +550,14 @@ func TestTypedCoverage(t *testing.T) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("mailbox", func(t *testing.T) {
+		checkTypedWorkflow(t, "examples/mailbox", []string{"Contended"}, []string{"TestWaiterSymmetry"})
+	})
 	t.Run("assertions", func(t *testing.T) {
 		checkTypedWorkflow(t, "internal/compilertest/fixed", []string{"Assert", "HelperValues", "NamedAssertion"}, []string{"TestAssertionReplay"})
 	})
 	t.Run("transfer", func(t *testing.T) {
-		checkTypedWorkflow(t, "examples/rowbuffer", []string{"transferFixed"}, []string{"TestTransferCheckpoint"})
+		checkTypedWorkflow(t, "examples/rowbuffer", []string{"transferFixed"}, []string{"TestTransferCheckpoint", "TestTransferSymmetry"})
 	})
 	t.Run("indexed", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/indexed", []string{"Latency"}, []string{"TestLatency"})
@@ -572,7 +575,7 @@ func TestTypedWorkflow(t *testing.T) {
 		checkTypedWorkflow(t, choicesDir, []string{"computed"}, []string{"TestComputedChoices"})
 	})
 	t.Run("race", func(t *testing.T) {
-		checkTypedWorkflow(t, "examples/race", []string{"PageHits", "Restore"}, []string{"TestCheck", "TestCompact", "TestConfiguredReplay", "TestLostHit", "TestRestoreConflicts"})
+		checkTypedWorkflow(t, "examples/race", []string{"PageHits", "Restore"}, []string{"TestSymmetry", "TestWrongSymmetry", "TestCheck", "TestCompact", "TestConfiguredReplay", "TestLostHit", "TestRestoreConflicts"})
 	})
 	t.Run("selectcase", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/selectcase", []string{"JobResult", "Stream", "QueuedResult"}, []string{"TestJobResult", "TestJobResultAgainstGo", "TestQueuedResult", "TestStream"})

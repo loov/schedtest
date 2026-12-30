@@ -250,6 +250,9 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 			if int(size) > 4096-len(c.entries) {
 				return at(setup, x.Pos(), "too many setup actors")
 			}
+			if size > 1 {
+				c.groups = append(c.groups, actorGroup{len(c.entries), len(c.entries) + int(size)})
+			}
 			for i := range size {
 				c.entries = append(c.entries, entry{body, x, fmt.Sprintf("%s[%d]", label, i)})
 			}
