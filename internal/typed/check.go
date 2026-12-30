@@ -48,7 +48,7 @@ func (c *compiler) checkBody(fn *ssa.Function) error {
 			return nil
 		}
 		visited[b] = false
-		for _, ins := range b.Instrs {
+		for _, ins := range c.code(b) {
 			switch ins.(type) {
 			case *ssa.Slice, *ssa.Call, *ssa.FieldAddr, *ssa.IndexAddr, *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.BinOp, *ssa.UnOp, *ssa.Convert:
 			default:
@@ -83,7 +83,7 @@ func (c *compiler) emitChecks() {
 		c.line("goto block%d", c.blocks[item.fn.Blocks[0]])
 		for _, b := range item.fn.Blocks {
 			c.line("block%d:", c.blocks[b])
-			for _, ins := range b.Instrs {
+			for _, ins := range c.code(b) {
 				if ret, ok := ins.(*ssa.Return); ok {
 					c.line("return %s", c.expr(ret.Results[0]))
 				} else {

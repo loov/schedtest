@@ -24,7 +24,7 @@ func (c *compiler) emitAccess(src *link.Source) {
 		return
 	}
 	var readOnly []string
-	if !slices.ContainsFunc(c.entries, func(e entry) bool { return c.mayWrite(e.fn.Blocks[0].Instrs[0], false) }) {
+	if !slices.ContainsFunc(c.entries, func(e entry) bool { return c.mayWrite(c.code(e.fn.Blocks[0])[0], false) }) {
 		readOnly = append(readOnly, "0")
 	}
 	for _, g := range c.offers {
@@ -71,13 +71,13 @@ func (c *compiler) mayWrite(first ssa.Instruction, resume bool) bool {
 				}
 			case *ssa.Jump, *ssa.If:
 				for _, next := range x.Block().Succs {
-					if walk(next.Instrs) {
+					if walk(c.code(next)) {
 						return true
 					}
 				}
 			case *ssa.Return:
 				for _, call := range c.calls[x.Parent()] {
-					body := call.Block().Instrs
+					body := c.containing(call)
 					if walk(body[slices.Index(body, ssa.Instruction(call))+1:]) {
 						return true
 					}
@@ -93,7 +93,7 @@ func (c *compiler) mayWrite(first ssa.Instruction, resume bool) bool {
 						continue
 					}
 					if c.pc[x] != 0 && !c.gates[x] {
-						return walk(fn.Blocks[0].Instrs)
+						return walk(c.code(fn.Blocks[0]))
 					}
 				}
 				return true
@@ -103,6 +103,6 @@ func (c *compiler) mayWrite(first ssa.Instruction, resume bool) bool {
 		}
 		return false
 	}
-	body := first.Block().Instrs
+	body := c.containing(first)
 	return walk(body[slices.Index(body, first):])
 }

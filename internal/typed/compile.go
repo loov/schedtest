@@ -14,11 +14,13 @@ import (
 	"slices"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
+	"github.com/loov/schedtest/internal/compiler/flow"
 	"golang.org/x/tools/go/ssa"
 )
 
 // Config controls stack capacity and scheduling between memory accesses.
 type Config struct {
+	Operands     func(*ssa.Function) (*flow.Order, error)
 	Depth        int
 	SharedMemory bool
 	Source       func(token.Position) string
@@ -62,6 +64,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
 	c := &compiler{
+		operands: cfg.Operands, ordered: map[*ssa.BasicBlock][]ssa.Instruction{}, moved: map[ssa.Instruction]*ssa.BasicBlock{},
 		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, handles: map[ssa.Value]bool{},
 		mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
@@ -72,6 +75,9 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 		blocks: make(map[*ssa.BasicBlock]int),
 		calls:  make(map[*ssa.Function][]*ssa.Call),
 		pc:     make(map[ssa.Instruction]int),
+	}
+	if err := c.order(setup); err != nil {
+		return nil, err
 	}
 	if err := c.setup(setup, start, group, method("Scenario", "Invariant"), method("Scenario", "Predicate"), method("Scenario", "Cover")); err != nil {
 		return nil, err
@@ -92,6 +98,9 @@ type offer struct {
 }
 
 type compiler struct {
+	operands  func(*ssa.Function) (*flow.Order, error)
+	ordered   map[*ssa.BasicBlock][]ssa.Instruction
+	moved     map[ssa.Instruction]*ssa.BasicBlock
 	appends   map[*ssa.Call][]*ssa.Store
 	gaps      map[ssa.Instruction]bool
 	channels  []*channel
@@ -178,8 +187,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 	if len(fn.Blocks) == 0 {
 		return at(fn, fn.Pos(), "missing actor body")
 	}
+	if err := c.order(fn); err != nil {
+		return err
+	}
 	for _, b := range fn.Blocks {
-		for _, ins := range b.Instrs {
+		for _, ins := range c.code(b) {
 			if field, ok := ins.(*ssa.FieldAddr); ok && c.address(field) == nil {
 				return at(fn, field.Pos(), "need a fixed record field")
 			}
@@ -190,7 +202,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 	}
 	// A private variadic literal can be folded before scanning its storage.
 	for _, b := range fn.Blocks {
-		for _, ins := range b.Instrs {
+		for _, ins := range c.code(b) {
 			x, ok := ins.(*ssa.Call)
 			if !ok || x.Call.StaticCallee() == nil || x.Call.StaticCallee().Object() != c.fatal {
 				continue
@@ -231,7 +243,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			continue
 		}
 		c.blocks[b] = len(c.blocks)
-		for _, ins := range b.Instrs {
+		for _, ins := range c.code(b) {
 			if communicationOp(ins) {
 				if err := c.communicate(ins); err != nil {
 					return err

@@ -24,7 +24,7 @@ func (c *compiler) needsMeter() bool {
 					return instructionLimit
 				}
 			}
-			for _, ins := range b.Instrs {
+			for _, ins := range c.code(b) {
 				n++
 				if call, ok := ins.(*ssa.Call); ok {
 					if _, direct := c.direct[call]; direct {

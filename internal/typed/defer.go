@@ -31,7 +31,7 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 				return err
 			}
 		}
-		for _, ins := range slices.Backward(b.Instrs) {
+		for _, ins := range slices.Backward(c.code(b)) {
 			d, ok := ins.(*ssa.Defer)
 			if !ok {
 				continue

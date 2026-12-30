@@ -219,3 +219,17 @@ func wraps(s *st.Scenario) {
 		return !ok || int8(i) == -128
 	})
 }
+
+// The Go compiler evaluates the call before reading n in the sum.
+// An explicit earlier assignment must still read the old value.
+func operandOrder(s *st.Scenario) {
+	n := 4
+	s.Go("sum", func(a *st.Actor) {
+		saved := n
+		sum := n + increment(&n)
+		a.Step("check")
+		if saved != 4 || sum != 10 {
+			panic("stale operand")
+		}
+	})
+}

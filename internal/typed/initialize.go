@@ -42,7 +42,7 @@ func (c *compiler) walkSetup(fn *ssa.Function, visit func(ssa.Instruction) error
 			}
 		}
 		pred = block
-		for _, ins := range block.Instrs {
+		for _, ins := range c.code(block) {
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.Phi:
 				continue

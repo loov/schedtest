@@ -125,7 +125,7 @@ func (c *compiler) emit() []byte {
 			c.line("block%d:", c.blocks[b])
 			// Charge straight-line runs together. A pause resets the budget,
 			// so no charge can cross a call.
-			for code := b.Instrs; len(code) > 0; {
+			for code := c.code(b); len(code) > 0; {
 				n, cost := len(code), 0
 				for i, ins := range code {
 					switch ins.(type) {

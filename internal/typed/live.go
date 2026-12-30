@@ -39,7 +39,7 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 					maps.Copy(live, entry[next])
 					edgeMoves(b, next, func(_ *ssa.Phi, v ssa.Value) { add(v) })
 				}
-				for _, ins := range slices.Backward(b.Instrs) {
+				for _, ins := range slices.Backward(c.code(b)) {
 					if c.omit[ins] {
 						if c.gates[ins] {
 							after[ins] = maps.Clone(live)

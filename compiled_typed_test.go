@@ -82,6 +82,7 @@ func TestTypedArrays(t *testing.T) {
 
 func TestTypedLoops(t *testing.T) {
 	checkTyped(t, loopDir, false, []typedFixture{
+		{"operandOrder", graph(2, 2, 1, 1)},
 		{"arithmetic", graph(3, 3, 1, 1)},
 		{"writeHelper", graph(1, 1, 1, 1)},
 		{"paired", graph(15, 24, 10, 20)},
@@ -126,7 +127,7 @@ func TestTypedContinuations(t *testing.T) {
 }
 
 func TestTypedSharedMemory(t *testing.T) {
-	checkTyped(t, loopDir, true, []typedFixture{{"paired", graph(47, 64, 18, 36)}, {"capturedBound", graph(16, 16, 3, 3)}})
+	checkTyped(t, loopDir, true, []typedFixture{{"operandOrder", graph(7, 7, 1, 1)}, {"paired", graph(47, 64, 18, 36)}, {"capturedBound", graph(16, 16, 3, 3)}})
 	checkTyped(t, structDir, true, []typedFixture{{"StackWrite", graph(18, 27, 11, 21)}})
 }
 
@@ -245,7 +246,7 @@ func settingsFromAnalysis(fn *ssa.Function, a *analysis) (typed.Config, error) {
 	if err != nil {
 		return typed.Config{}, err
 	}
-	return typed.Config{Depth: 20, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
+	return typed.Config{Operands: tryOrderOperands, Depth: maxCallDepth, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
 }
 
 func typedBenchmark(fn *ssa.Function) ([]byte, error) {
