@@ -7,6 +7,14 @@ import "golang.org/x/tools/go/ssa"
 // the linker share identical factories as usual.
 var TestHost interface {
 	Fixed(fn *ssa.Function, cfg FixedConfig) (Source, error)
-	Bind(fn *ssa.Function, shared bool, rejected error) string
+	Bind(fn *ssa.Function, layout TestLayout) string
 	Files() ([]Source, error)
+}
+
+// TestLayout describes the default build of a setup. A managed-only
+// setup may bypass specialization without producing a rejection.
+type TestLayout struct {
+	Shared   bool
+	Fixed    bool
+	Rejected error
 }

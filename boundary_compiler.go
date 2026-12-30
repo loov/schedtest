@@ -104,8 +104,10 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 	}
 	layout, err := r.layout(c.blocks)
 	var prefix string
-	if compiler.TestHost != nil && r.specialize && r.variant == nil && (err != nil || layout.fixed != nil || layout.rejection != nil) {
-		prefix = compiler.TestHost.Bind(r.host, r.shared, errors.Join(err, layout.rejection))
+	if compiler.TestHost != nil && r.specialize && r.variant == nil {
+		prefix = compiler.TestHost.Bind(r.host, compiler.TestLayout{
+			Shared: r.shared, Fixed: layout.fixed != nil, Rejected: errors.Join(err, layout.rejection),
+		})
 	}
 	if err != nil {
 		// Defer a source diagnostic until the test selects this setup.

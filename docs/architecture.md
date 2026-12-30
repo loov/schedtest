@@ -380,7 +380,7 @@ the scenario. `crosscheck.go` lists the scenarios that `SharedMemory`
 is right to treat differently, with the reason. Allow time for the
 initial compilation as well as the searches.
 
-`TestCompiledEffects` compares specialized traces against managed
+The [effects tests](../internal/compilertest/effects/) compare specialized traces against managed
 traces for clock and setup operations and against both managed and
 native traces for recoverable runtime faults.
 

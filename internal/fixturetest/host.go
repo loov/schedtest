@@ -23,6 +23,10 @@ func Main(opts ...Option) {
 	st.CompiledTestMain(nil)
 }
 
+// RequireAllFixed fails the package build if any default setup lacks a
+// fixed layout. SharedMemory can still use managed frames.
+func RequireAllFixed() Option { return func(h *host) { h.requireAll = true } }
+
 // WithLanes adds partition and replay checks only to packages that need
 // them. Other fixtures avoid instantiating the extra code for every layout.
 func WithLanes() Option { return func(h *host) { h.lanes = true } }
@@ -39,6 +43,9 @@ func CompileSwap(setup Setup, left int) (st.Machine[st.ModelState], error) {
 }
 
 type host struct {
+	requireAll    bool
+	seen          bool
+	missing       error
 	lanes         bool
 	frames        []frameSpec
 	files         []compiler.Source
@@ -86,7 +93,21 @@ func (h *host) Fixed(fn *ssa.Function, cfg compiler.FixedConfig) (compiler.Sourc
 	return inline, nil
 }
 
-func (h *host) Bind(fn *ssa.Function, shared bool, rejected error) string {
+func (h *host) Bind(fn *ssa.Function, layout compiler.TestLayout) string {
+	shared, rejected := layout.Shared, layout.Rejected
+	if h.requireAll && !shared {
+		h.seen = true
+		if !layout.Fixed && h.missing == nil {
+			if rejected != nil {
+				h.missing = fmt.Errorf("%s: fixed layout required: %w", fn, rejected)
+			} else {
+				h.missing = fmt.Errorf("%s: specialization skipped", fn)
+			}
+		}
+	}
+	if !layout.Fixed && rejected == nil {
+		return ""
+	}
 	if fn.Parent() != nil || fn.Signature.Recv() != nil {
 		return ""
 	}
@@ -131,6 +152,12 @@ func (h *host) Bind(fn *ssa.Function, shared bool, rejected error) string {
 }
 
 func (h *host) Files() ([]compiler.Source, error) {
+	if h.requireAll && !h.seen {
+		return nil, fmt.Errorf("no setups to specialize")
+	}
+	if h.missing != nil {
+		return nil, h.missing
+	}
 	for _, spec := range h.frames {
 		if spec.err != nil {
 			return nil, spec.err

@@ -36,6 +36,12 @@ valid symmetry. If a reader can distinguish the workers, give the
 index of the first worker in the rejected pair. Both machines must
 reject that swap. Use `LaneReplay` to check failing schedules.
 
+When every setup in the package needs a fixed layout, pass
+`fixturetest.RequireAllFixed()` to [the host](effects/host_test.go).
+It checks anonymous setups too. Shared memory can still use managed
+frames. To check a few named setups without running them, use
+`fixturetest.RequireFixed(t, setup)`.
+
 ## Inspecting a generated layout
 
 Put tests that use private generated fields in `_layout/*_test.go`.

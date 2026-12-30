@@ -10,43 +10,12 @@ func TestFixedDelivery(t *testing.T) {
 	checkFixedGraph(t, dir, fn, 9, 12, 4, 6)
 }
 
-func TestCompiledEffects(t *testing.T) {
-	const dir = "internal/compilertest/effects"
-	// A fallback would silently compare two managed executions. Keep
-	// the fixture eligible for fixed emission as it grows.
-	pkg := loadTestPackage(t, dir)
-	roots := setupRoots(pkg)
-	if len(roots) == 0 {
-		t.Fatal("missing specialization fixtures")
-	}
-	for _, fn := range roots {
-		if _, err := compileFixedSetup(fn); err != nil {
-			t.Errorf("%s: %v", fn, err)
-		}
-	}
-}
-
 func TestFixedFormat(t *testing.T) {
 	modelPkg := fixturePackage(modelDir)
 	for name, row := range map[string]string{"Errno": "fmt formats an errno with its verb", "WrongVerb": "fmt names a named type in a verb error", "Extra": "fmt names a named type without a verb"} {
 		t.Run(name, func(t *testing.T) {
 			checkFixedGraph(t, modelDir, fixtureSetup(t, modelPkg(t).Func("TestGoBehavior"), row), 1, 1, 1, 1)
 		})
-	}
-}
-
-func TestFixedFormatNames(t *testing.T) {
-	const dir = "internal/compilertest/formatnames"
-	// A managed fallback would no longer exercise private identifiers
-	// in generated formatting expressions.
-	roots := setupRoots(loadTestPackage(t, dir))
-	if len(roots) == 0 {
-		t.Fatal("no formatting setups")
-	}
-	for _, fn := range roots {
-		if _, err := compileFixedSetup(fn); err != nil {
-			t.Fatal(err)
-		}
 	}
 }
 

@@ -5,7 +5,7 @@ package formatnames
 import (
 	"testing"
 
-	sched "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/fixturetest"
 )
 
-func TestMain(*testing.M) { sched.CompiledTestMain(nil) }
+func TestMain(*testing.M) { fixturetest.Main(fixturetest.RequireAllFixed()) }
