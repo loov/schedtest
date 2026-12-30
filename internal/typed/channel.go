@@ -147,7 +147,6 @@ func (c *compiler) channelCode() {
 		return
 	}
 	c.line("%s", fixed.ChannelRuntime(c.world, c.world+"Channels"))
-	count := 1
 	c.line("var %soperationsSSA=[...]%soperationSSA{{},", c.world, c.world)
 	for _, op := range c.ops {
 		c.line("{fallback:%t,cases:[]%sendpointSSA{", op.fallback, c.world)
@@ -157,12 +156,11 @@ func (c *compiler) channelCode() {
 				ch = ch.byActor[op.actor]
 			}
 			c.line("{%d,%t,%d},", ch.id, e.send != nil, e.slot)
-			count = max(count, e.slot+1)
 		}
 		c.line("}},")
 	}
 	c.line("}")
-	c.line("type %spendingSSA struct{op,index uint16;done,ok bool;pad [2]byte;values [%d]uint64}", c.world, count)
+	c.line("type %spendingSSA %s", c.world, c.pendingType())
 	c.line("func %sbufferAtSSA(s *%sChannels,id int)%sbufferSSA{switch id{", c.world, c.world, c.world)
 	for _, ch := range c.channels {
 		c.line("case %[1]d:return %[2]sbufferSSA{s.Ch%[1]d.Data[:],%[3]s,&s.Ch%[1]d.N,s.Ch%[1]d.Closed}", ch.id, c.world, ch.capacity("s"))
@@ -448,4 +446,24 @@ func (c *compiler) resolveChannels() error {
 		}
 	}
 	return nil
+}
+
+func (c *compiler) pendingType() types.Type {
+	count := 1
+	for _, op := range c.ops {
+		for _, e := range op.endpoints {
+			count = max(count, e.slot+1)
+		}
+	}
+	var fields []*types.Var
+	add := func(name string, t types.Type) {
+		fields = append(fields, types.NewField(token.NoPos, nil, name, t, false))
+	}
+	add("op", types.Typ[types.Uint16])
+	add("index", types.Typ[types.Uint16])
+	add("done", types.Typ[types.Bool])
+	add("ok", types.Typ[types.Bool])
+	add("pad", types.NewArray(types.Typ[types.Uint8], 2))
+	add("values", types.NewArray(types.Typ[types.Uint64], int64(count)))
+	return types.NewStruct(fields, nil)
 }

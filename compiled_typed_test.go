@@ -849,3 +849,28 @@ func TestTypedRecoveredValues(t *testing.T) {
 		})
 	}
 }
+
+func TestTypedLaneOperands(t *testing.T) {
+	pkg := loadTestPackage(t, modelDir)
+	owner := pkg.Func("TestOperandOrderLanes")
+	for _, row := range []string{"first", "changed"} {
+		fn := fixtureSetup(t, owner, row)
+		cfg, err := typedSettings(fn, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cfg.Machine(fn); err == nil {
+			t.Fatalf("accepted unsafe lane operand in %s", row)
+		}
+	}
+	fn := fixtureSetup(t, owner, "own")
+	cfg, err := typedSettings(fn, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := cfg.Machine(fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runMachineChecks(t, modelDir, fn, append(src, modelFactory(fn)...).Bind(""), partitions(143, 352, 81, 184))
+}

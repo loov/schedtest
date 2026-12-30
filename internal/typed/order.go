@@ -29,9 +29,10 @@ func (c *compiler) order(fn *ssa.Function) error {
 		return at(fn, fn.Pos(), err.Error())
 	}
 	blocks, checks := o.FixedBlocks(fn)
-	if len(checks) > 0 {
+	if len(checks) > 0 && (c.lanes == nil || c.memory || !c.actors[fn]) {
 		return at(fn, checks[0].Pos(), "operand requires a runtime order check")
 	}
+	c.rowChecks = append(c.rowChecks, checks...)
 	maps.Copy(c.ordered, blocks)
 	for b, code := range blocks {
 		for _, ins := range code {

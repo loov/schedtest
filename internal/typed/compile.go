@@ -142,8 +142,13 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 	if err := c.validateOnce(); err != nil {
 		return nil, err
 	}
-	if c.lanes != nil && len(c.ops) > 0 {
-		return nil, at(setup, setup.Pos(), "lane verification needs channel transfer identities")
+	for _, read := range c.rowChecks {
+		if !c.stableRowRead(read) {
+			return nil, at(read.Parent(), read.Pos(), "operand requires a runtime order check")
+		}
+	}
+	if c.lanes != nil && !c.lanes.exchange && len(c.ops) > 0 {
+		return nil, at(setup, setup.Pos(), "need interchangeable workers for channel lanes")
 	}
 	if c.mutex.observable {
 		for _, g := range c.offers {
@@ -177,6 +182,7 @@ type offer struct {
 }
 
 type compiler struct {
+	rowChecks            []ssa.Instruction
 	slots                map[*ssa.FreeVar]int64
 	misuses              map[ssa.Instruction]string
 	closing              map[*ssa.Defer]*channel
@@ -580,6 +586,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.access(x, "read")
 					continue
 				}
+				if x.Op == token.MUL && c.readRecord(x) {
+					c.access(x, "read")
+					c.variable(x)
+					continue
+				}
 				if c.localVariable(x.X) {
 					c.variable(x)
 					continue
@@ -619,7 +630,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Return:
 				continue
 			case *ssa.BinOp:
-				if (x.Op == token.EQL || x.Op == token.NEQ) && c.boxes[x.X] && c.boxes[x.Y] {
+				if (x.Op == token.EQL || x.Op == token.NEQ) && (c.boxes[x.X] && c.boxes[x.Y] || c.concrete[x.X] != nil && types.Identical(c.concrete[x.X], c.concrete[x.Y])) {
 					c.variable(x)
 					continue
 				}

@@ -245,3 +245,12 @@ func singleUser(v ssa.Value) ssa.Instruction {
 	}
 	return use
 }
+
+func (c *compiler) readRecord(x *ssa.UnOp) bool {
+	addr, ok := x.X.(*ssa.IndexAddr)
+	if !ok || !c.valueRecord(x.Type()) {
+		return false
+	}
+	v := c.cells[addr]
+	return v != nil && len(v.members) == x.Type().Underlying().(*types.Struct).NumFields()
+}

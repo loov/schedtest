@@ -378,6 +378,14 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 				}
 				return
 			}
+			if c.readRecord(x) {
+				var fields []string
+				for _, f := range c.cells[x.X].members {
+					fields = append(fields, f.reference())
+				}
+				c.line("%s=%s{%s}", c.vars[x], x.Type().Underlying(), strings.Join(fields, ","))
+				return
+			}
 			if c.localVariable(x.X) {
 				c.line("%s=%s", c.vars[x], c.vars[x.X])
 				return

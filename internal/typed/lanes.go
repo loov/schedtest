@@ -14,6 +14,7 @@ import (
 type actorGroup struct{ first, end int }
 
 type lanes struct {
+	index        *ssa.FreeVar
 	exchange     bool
 	first, count int
 	inferred     bool
@@ -99,12 +100,16 @@ func (c *compiler) bindLanes(src *fixed.Source) {
 				columns = append(columns, column{col.field, col.typ.Underlying().(*types.Array).Elem()})
 			}
 		}
-		c.rowOrder(src, []actorGroup{{0, len(c.entries)}}, columns)
+		c.rowOrder(src, []actorGroup{{0, c.lanes.count}}, columns)
 	} else {
 		src.Line("m.Canonical=func(w @worldSSA)@worldSSA{return w}")
 		src.Line("m.Representative=func(w @worldSSA,id int)bool{return true}")
 	}
-	src.Line("@st.BindLanes(&m,%d,%d,nil,nil)", c.lanes.first, c.lanes.count)
+	if len(c.ops) > 0 {
+		src.Line("@st.BindLanes(&m,%d,%d,func(w @worldSSA,id int,add func(int,int,int)){@worldSSAtransferIDsSSA(w.Channels,id,add)},nil)", c.lanes.first, c.lanes.count)
+	} else {
+		src.Line("@st.BindLanes(&m,%d,%d,nil,nil)", c.lanes.first, c.lanes.count)
+	}
 }
 
 // An interchangeable worker may use its identity only to address its
@@ -112,19 +117,35 @@ func (c *compiler) bindLanes(src *fixed.Source) {
 // a helper or any other observer. Verification still tests the swaps.
 func (c *compiler) planRows() {
 	l := c.lanes
-	if l == nil || l.inferred || l.count != len(c.entries) || len(c.functions) != 1 || len(c.checks) > 0 || len(c.deferred) > 0 {
+	if l == nil || l.inferred || l.first != 0 || len(c.functions) != len(c.actors) || len(c.checks) > 0 || len(c.deferred) > 0 {
 		return
 	}
-	fn := c.entries[0].fn
+	workers := c.entries[:l.count]
+	fn := workers[0].fn
+	for _, e := range workers {
+		if e.fn != fn {
+			return
+		}
+	}
+	for _, e := range c.entries[l.count:] {
+		if e.fn == fn || !c.channelFeeder(e) {
+			return
+		}
+	}
+	for _, op := range c.ops {
+		if op.byActor {
+			return
+		}
+	}
 	var index *ssa.FreeVar
 	positions := map[*cell]bool{}
 	for i, v := range fn.FreeVars {
 		first := c.entries[0].captures[i]
-		if slices.ContainsFunc(c.entries, func(e entry) bool { return e.captures[i] != first }) {
+		if slices.ContainsFunc(workers, func(e entry) bool { return e.captures[i] != first }) {
 			if index != nil || !types.Identical(first.typ.Underlying(), types.Typ[types.Int]) {
 				return
 			}
-			for id, e := range c.entries {
+			for id, e := range workers {
 				if e.captures[i].input != "" {
 					return
 				}
@@ -140,7 +161,7 @@ func (c *compiler) planRows() {
 		if slices.Contains(c.shared, first) && scalar(first.typ) {
 			continue
 		}
-		if first.target == nil || !slices.Contains(l.columns, first.target) {
+		if first.target == nil || first.target.ch == nil && !slices.Contains(l.columns, first.target) {
 			return
 		}
 	}
@@ -160,7 +181,18 @@ func (c *compiler) planRows() {
 			}
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.BinOp, *ssa.Convert, *ssa.ChangeType:
+			case *ssa.MakeInterface:
+				if c.concrete[x] == nil {
+					return
+				}
+			case *ssa.Alloc:
+				if !c.localVariable(x) {
+					return
+				}
 			case *ssa.FieldAddr:
+				if c.localVariable(x.X) {
+					continue
+				}
 				a, ok := x.X.(*ssa.IndexAddr)
 				if !ok || addresses[a] == nil {
 					return
@@ -197,6 +229,9 @@ func (c *compiler) planRows() {
 				}
 			case *ssa.Store:
 				if field, ok := x.Addr.(*ssa.FieldAddr); ok {
+					if c.localVariable(field.X) {
+						continue
+					}
 					if a, ok := field.X.(*ssa.IndexAddr); ok && addresses[a] != nil {
 						continue
 					}
@@ -262,6 +297,7 @@ func (c *compiler) planRows() {
 		}
 		c.tables = nil
 	}
+	l.index = index
 	l.exchange = true
 }
 
@@ -277,6 +313,9 @@ func (c *compiler) rowOrder(src *fixed.Source, groups []actorGroup, columns []co
 	for _, name := range slices.Sorted(maps.Keys(c.frame)) {
 		c.less(src, "w.Actors[i]."+name, "w.Actors[j]."+name, c.frame[name], 0)
 	}
+	if len(c.ops) > 0 {
+		c.less(src, "w.Channels.Wait[i]", "w.Channels.Wait[j]", c.pendingType(), 0)
+	}
 	for _, col := range columns {
 		c.less(src, "w.Shared."+col.field+"[i]", "w.Shared."+col.field+"[j]", col.typ, 0)
 	}
@@ -289,6 +328,9 @@ func (c *compiler) rowOrder(src *fixed.Source, groups []actorGroup, columns []co
 		}
 		src.Line("for k:=%d;k<%s;k++{for i:=k;i>%d&&less(&w,i,i-1);i--{", g.first+1, end, g.first)
 		src.Line("w.Actors[i],w.Actors[i-1]=w.Actors[i-1],w.Actors[i]")
+		if len(c.ops) > 0 {
+			src.Line("{v:=&w.Channels.Wait;v[i],v[i-1]=v[i-1],v[i]}")
+		}
 		for _, col := range columns {
 			src.Line("{v:=&w.Shared.%s;v[i],v[i-1]=v[i-1],v[i]}", col.field)
 		}
@@ -298,6 +340,9 @@ func (c *compiler) rowOrder(src *fixed.Source, groups []actorGroup, columns []co
 	src.Line("m.Representative=func(w @worldSSA,id int)bool{")
 	for _, g := range groups {
 		src.Line("if id>=%d && id<%d {for i:=%d;i<id;i++{if w.Actors[i]!=w.Actors[id]{continue}", g.first, g.end, g.first)
+		if len(c.ops) > 0 {
+			src.Line("if w.Channels.Wait[i]!=w.Channels.Wait[id]{continue}")
+		}
 		for _, col := range columns {
 			src.Line("if w.Shared.%s[i]!=w.Shared.%s[id]{continue}", col.field, col.field)
 		}
@@ -342,4 +387,62 @@ func (c *compiler) privateColumn(v *cell) bool {
 	return slices.ContainsFunc(l.columns, func(col *cell) bool {
 		return v.backing == col.backing || slices.Contains(col.backing.columns, v.backing)
 	})
+}
+
+// An actor outside the group may send to the workers without
+// distinguishing them. It must not access their records or IDs.
+func (c *compiler) channelFeeder(e entry) bool {
+	for _, v := range e.captures {
+		if v.target == nil || v.target.ch == nil {
+			return false
+		}
+	}
+	for _, b := range e.fn.Blocks {
+		for _, ins := range c.code(b) {
+			switch x := ins.(type) {
+			case *ssa.DebugRef, *ssa.Return, *ssa.Send:
+			case *ssa.UnOp:
+				if x.Op != token.MUL || c.channel(x) == nil {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// FixedBlocks places these loads after a receive. Only the worker
+// itself can write its row. Reject a move past a possible local write.
+func (c *compiler) stableRowRead(ins ssa.Instruction) bool {
+	x, ok := ins.(*ssa.UnOp)
+	if !ok || x.Op != token.MUL || !c.lanes.exchange || x.Parent() != c.entries[0].fn {
+		return false
+	}
+	if v, free := x.X.(*ssa.FreeVar); free {
+		return v == c.lanes.index || slices.Contains(c.lanes.columns, c.cells[x])
+	}
+	addr, ok := x.X.(*ssa.IndexAddr)
+	if !ok || !c.omit[addr] || !c.readRecord(x) || c.moved[x] != nil {
+		return false
+	}
+	code := c.code(x.Block())
+	i := slices.Index(code, ins)
+	if i < 0 {
+		return false
+	}
+	original := x.Block().Instrs
+	before := original[:slices.Index(original, ins)]
+	for _, later := range code[:i] {
+		if slices.Contains(before, later) {
+			continue
+		}
+		switch later.(type) {
+		case *ssa.DebugRef, *ssa.Alloc, *ssa.FieldAddr, *ssa.UnOp:
+		default:
+			return false
+		}
+	}
+	return true
 }
