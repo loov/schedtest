@@ -64,6 +64,9 @@ func (c *compiler) actorFields(fields fields) int64 {
 		fields["choices"] = types.Typ[types.Int]
 	}
 	for _, v := range c.locals {
+		if p := c.views.pool; p != nil && p.local == v {
+			continue
+		}
 		fields[v.field] = c.storageType(v)
 		if v.stacked {
 			fields[v.field] = types.NewArray(fields[v.field], int64(c.depth+1))

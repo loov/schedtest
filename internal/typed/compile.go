@@ -359,7 +359,7 @@ func (c *compiler) variable(v ssa.Value) {
 		if c.misuses[use] != "" || len(c.containing(use)) == 0 {
 			continue
 		}
-		if _, cell := v.(*ssa.Alloc); cell && !c.refs.values[v] {
+		if _, cell := v.(*ssa.Alloc); cell && !c.refs.values[v] && (c.views.pool == nil || c.views.pool.alloc != v) {
 			_, read := use.(*ssa.UnOp)
 			_, field := use.(*ssa.FieldAddr)
 			if (!read && !field) || use.Block() == v.Parent().Recover {

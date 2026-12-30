@@ -60,7 +60,7 @@ func (c *compiler) viewStore(h *viewHeader, x *ssa.Store) bool {
 		load, ok := call.Call.Args[0].(*ssa.UnOp)
 		return ok && c.views.headers[c.cells[load.X]] == h
 	}
-	if h.publish != nil {
+	if h.publish != nil || c.views.pool != nil && c.views.pool.header == h {
 		return false
 	}
 	h.writes++
@@ -73,7 +73,7 @@ func (c *compiler) viewStore(h *viewHeader, x *ssa.Store) bool {
 		return ok
 	}
 	a := v.backing
-	if !c.actors[x.Parent()] || c.lanes != nil || !v.array || a == nil || !slices.Contains(c.locals, a) || a.indexValue != nil || c.slotTargets[a] != nil || h.writes != 1 || h.loaded {
+	if !c.actors[x.Parent()] || c.lanes != nil || !v.array || a == nil || !slices.Contains(c.locals, a) || a.indexValue != nil || c.slotTargets[a] != nil || h.writes != 1 {
 		return false
 	}
 	n := len(a.members)
@@ -86,6 +86,9 @@ func (c *compiler) viewStore(h *viewHeader, x *ssa.Store) bool {
 	c.shared = append(c.shared, saved)
 	if _, ok := c.fixedView(saved); !ok {
 		return false
+	}
+	if h.loaded {
+		return c.promoteArray(h, a, saved, x.Parent())
 	}
 	k := elem.Underlying().(*types.Basic).Kind()
 	p := &publication{owner: x.Parent(), header: h, array: a, saved: saved, start: len(c.refs.roots[k]), final: c.views.starts[saved], offset: v.offset, length: len(v.members), capacity: cap(v.members)}
@@ -101,6 +104,11 @@ func (c *compiler) viewStore(h *viewHeader, x *ssa.Store) bool {
 }
 
 func (c *compiler) emitViewStore(h *viewHeader, v ssa.Value) {
+	if pool := c.views.pool; pool != nil && pool.header == h && pool.local != nil {
+		view := c.cells[v]
+		c.line("%s=[3]int{%s+%d,%d,%d}", h.reference(), c.vars[pool.alloc], view.offset, len(view.members), cap(view.members))
+		return
+	}
 	p := h.publish
 	if p == nil {
 		src, _ := c.viewOperand(v)

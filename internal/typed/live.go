@@ -36,6 +36,11 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 							live[tm.start] = true
 						}
 					}
+					if p := c.views.pool; p != nil && p.local != nil {
+						if addr := c.cells[v]; addr != nil && addr.backing == p.local {
+							live[p.alloc] = true
+						}
+					}
 					if f := c.cells[v]; f != nil && f.register != nil {
 						v = f.register
 					}

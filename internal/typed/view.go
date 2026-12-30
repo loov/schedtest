@@ -37,6 +37,9 @@ func (c *compiler) fixedView(v *cell) (string, bool) {
 
 func (c *compiler) arrayDescriptor(v *cell) (string, bool) {
 	a := v.backing
+	if p := c.views.pool; p != nil && p.local == a {
+		return "", false
+	}
 	t, ok := a.typ.Underlying().(*types.Array)
 	if !ok || !scalar(t.Elem()) || len(a.members) > 64 || len(a.members) == 0 {
 		return "", false
@@ -82,6 +85,21 @@ func (c *compiler) planViews() error {
 				c.shared = append(c.shared, field)
 				c.views.headers[header] = &viewHeader{cell: field, initialLen: len(header.target.members), capacityLimit: c.growing[header]}
 				header.target = nil
+			}
+		}
+	}
+	// Registration order must not decide whether a writer can lend
+	// storage just to checks or has to keep it for another actor.
+	if len(c.views.headers) > 0 {
+		for _, fn := range c.functions {
+			for _, free := range fn.FreeVars {
+				if h := c.views.headers[c.cells[free]]; h != nil {
+					for _, use := range *free.Referrers() {
+						if _, ok := use.(*ssa.UnOp); ok {
+							h.loaded = true
+						}
+					}
+				}
 			}
 		}
 	}

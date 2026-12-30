@@ -3,6 +3,7 @@ package typed
 import (
 	"fmt"
 	"go/types"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -12,6 +13,8 @@ import (
 // not distinguish two schedules. Number live backings from the shared
 // header first and then from suspended actors in registration order.
 type backingPool struct {
+	alloc  *ssa.Alloc
+	local  *cell
 	header *viewHeader
 	rows   []*cell
 	used   *cell
@@ -58,6 +61,8 @@ func (c *compiler) saveBacking(ins ssa.Instruction, v ssa.Value, field string) {
 	}
 	var elem types.Type
 	switch {
+	case v == p.alloc:
+		elem = p.local.typ.(*types.Array).Elem()
 	case c.views.values[v]:
 		elem = v.Type().Underlying().(*types.Slice).Elem()
 		field += "[0]"
@@ -103,4 +108,41 @@ func (c *compiler) emitBackingCopy() {
 		c.line("%s=rows[%d]", row.reference(), i)
 	}
 	c.line("%s=used}", p.used.reference())
+}
+
+// Promote the actor array at allocation time. Its start is an ordinary
+// live register, so the existing spill machinery also retains it across
+// a pause before publication. Readers can outlive the original writer.
+func (c *compiler) promoteArray(h *viewHeader, local, first *cell, owner *ssa.Function) bool {
+	if _, ok := c.views.starts[local]; ok || local.private {
+		return false
+	}
+	var alloc *ssa.Alloc
+	for v, cell := range c.cells {
+		if a, ok := v.(*ssa.Alloc); ok && cell == local && a.Parent() == owner {
+			alloc = a
+		}
+	}
+	if alloc == nil || !singleVisit(alloc.Block()) {
+		return false
+	}
+	count := 0
+	for _, entry := range c.entries {
+		if entry.fn == owner {
+			count++
+		}
+	}
+	if count == 0 || !c.reserveBackings(h, first, count) {
+		return false
+	}
+	p := c.views.pool
+	p.local, p.alloc = local, alloc
+	delete(c.omit, alloc)
+	c.variable(alloc)
+	var rows []string
+	for _, row := range p.rows {
+		rows = append(rows, "&"+row.reference())
+	}
+	local.selection = fmt.Sprintf("(*([...]*%s{%s}[(%s-%d)/%d]))", c.storageType(first), strings.Join(rows, ","), c.vars[alloc], c.views.starts[first], len(first.members))
+	return true
 }

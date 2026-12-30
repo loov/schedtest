@@ -418,6 +418,10 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 	case *ssa.RunDefers:
 		c.runDefers(x, after[x])
 	case *ssa.Alloc:
+		if p := c.views.pool; p != nil && x == p.alloc {
+			c.line("%s=%d+%s*%d;%s++", c.vars[x], c.views.starts[p.rows[0]], p.used.reference(), len(p.rows[0].members), p.used.reference())
+			return
+		}
 		if slots := c.refs.fresh[x]; slots != nil {
 			c.emitFreshResult(x, slots)
 			return
