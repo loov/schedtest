@@ -19,6 +19,7 @@ type viewPlan struct {
 	publications []*publication
 	values       map[ssa.Value]bool
 	starts       map[*cell]int
+	growth       map[*ssa.Call]*cell
 }
 
 var descriptorType = types.NewArray(types.Typ[types.Int], 3)
@@ -27,6 +28,10 @@ func (c *compiler) fixedView(v *cell) (string, bool) {
 	if v == nil || !v.array || v.length != nil || v.backing == nil || !slices.Contains(c.shared, v.backing) {
 		return "", false
 	}
+	return c.arrayDescriptor(v)
+}
+
+func (c *compiler) arrayDescriptor(v *cell) (string, bool) {
 	a := v.backing
 	t, ok := a.typ.Underlying().(*types.Array)
 	if !ok || !scalar(t.Elem()) || len(a.members) > 64 || len(a.members) == 0 {
@@ -166,11 +171,54 @@ func (c *compiler) viewIndex(x *ssa.IndexAddr) bool {
 	return c.bindReference(x)
 }
 
+// A descriptor containing actor-local addresses must stay with this
+// actor. Passing it to a helper or writing it into a captured header
+// would require proving the lifetime of every derived view.
+func (c *compiler) actorView(v ssa.Value) bool {
+	for _, use := range *v.Referrers() {
+		switch x := use.(type) {
+		case *ssa.DebugRef:
+		case *ssa.IndexAddr:
+			for _, ref := range *x.Referrers() {
+				switch op := ref.(type) {
+				case *ssa.DebugRef, *ssa.UnOp, *ssa.BinOp:
+				case *ssa.Store:
+					if op.Addr != x {
+						return false
+					}
+				default:
+					return false
+				}
+			}
+		case *ssa.Slice:
+			if !c.actorView(x) {
+				return false
+			}
+		case *ssa.Call:
+			op, ok := x.Call.Value.(*ssa.Builtin)
+			if !ok || (op.Object() != types.Universe.Lookup("len") && op.Object() != types.Universe.Lookup("cap") && c.appends[x] == nil) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (c *compiler) sliceSource(x *ssa.Slice) (string, bool) {
+	v := c.cells[x.X]
+	if v != nil && v.local && v.array && v.indexValue == nil && v.backing != nil && !v.backing.private && c.actors[x.Parent()] && c.actorView(x) {
+		return c.arrayDescriptor(v)
+	}
+	return c.viewOperand(x.X)
+}
+
 func (c *compiler) reslice(x *ssa.Slice) bool {
 	if c.observers[x.Parent()] || fixed.IsMakeSlice(x) {
 		return false
 	}
-	if _, ok := c.viewOperand(x.X); !ok {
+	if _, ok := c.sliceSource(x); !ok {
 		return false
 	}
 	if x.Low != nil || x.High != nil {
@@ -213,7 +261,7 @@ func (c *compiler) emitViewIndex(x *ssa.IndexAddr) {
 // A slice checks bounds from right to left, before narrowing any
 // unsigned index to the machine word used by the descriptor.
 func (c *compiler) emitReslice(x *ssa.Slice) {
-	base, _ := c.viewOperand(x.X)
+	base, _ := c.sliceSource(x)
 	c.line("{base:=%s", base)
 	bound := func(v ssa.Value, name, fallback string) string {
 		if v == nil {

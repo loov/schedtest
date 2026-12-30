@@ -10,9 +10,9 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Reserve space for every append, counting both sides of branches.
-// Each site must execute at most once per actor. Reallocation would
-// change the identity of earlier views, so leave it out of this proof.
+// Each site must execute at most once per actor. For a captured
+// header that grows in place, reserve space for both sides of every
+// branch. Reslices can move to a new backing in planGrowth.
 func (c *compiler) planAppends() error {
 	c.appends = map[*ssa.Call][]*ssa.Store{}
 	remaining := map[*cell]int{}
@@ -35,6 +35,22 @@ func (c *compiler) planAppends() error {
 				if len(args) != 2 || !singleVisit(b) {
 					return at(fn, x.Pos(), "need a bounded append")
 				}
+				view, stores := fixed.LiteralArgs(args[1], x)
+				if len(stores) == 0 {
+					return at(fn, x.Pos(), "need individual append operands")
+				}
+				c.appends[x] = stores
+				fixed.OmitLiteral(view, stores, c.omit)
+				if view.X.(*ssa.Alloc).Heap {
+					for _, s := range stores {
+						c.access(s, "write")
+					}
+				}
+				// Reslices get a bounded alternative backing once the scan
+				// has bound their source array.
+				if _, ok := args[0].(*ssa.Slice); ok && c.actors[fn] {
+					continue
+				}
 				load, ok := args[0].(*ssa.UnOp)
 				if !ok || load.Op != token.MUL || c.cells[load.X] == nil {
 					return at(fn, x.Pos(), "need a captured slice")
@@ -55,10 +71,6 @@ func (c *compiler) planAppends() error {
 					}
 					return at(fn, x.Pos(), "need the appended header stored back to the same slice")
 				}
-				view, stores := fixed.LiteralArgs(args[1], x)
-				if len(stores) == 0 {
-					return at(fn, x.Pos(), "need individual append operands")
-				}
 				if array.length == nil {
 					n := len(array.members)
 					length := &cell{field: fmt.Sprintf("X%d", len(c.shared)), label: header.label + ".len", typ: types.Typ[types.Int], initial: ssa.NewConst(constant.MakeInt64(int64(n)), types.Typ[types.Int])}
@@ -72,13 +84,6 @@ func (c *compiler) planAppends() error {
 				remaining[header] -= counts[fn] * len(stores)
 				if remaining[header] < 0 {
 					return at(fn, x.Pos(), "append may exceed capacity")
-				}
-				c.appends[x] = stores
-				fixed.OmitLiteral(view, stores, c.omit)
-				if view.X.(*ssa.Alloc).Heap {
-					for _, s := range stores {
-						c.access(s, "write")
-					}
 				}
 			}
 		}
@@ -138,6 +143,10 @@ func (c *compiler) guardedIndex(x *ssa.IndexAddr, base *cell, i int) bool {
 
 func (c *compiler) emitAppend(x *ssa.Call, stores []*ssa.Store) {
 	src := x.Call.Args[0]
+	if a := c.views.growth[x]; a != nil {
+		c.emitGrowth(x, a, stores)
+		return
+	}
 	base := c.cells[src]
 	n := c.expr(src)
 	for i, store := range stores {
@@ -147,4 +156,67 @@ func (c *compiler) emitAppend(x *ssa.Call, stores []*ssa.Store) {
 	if len(c.gaps) > 0 && c.memory {
 		c.line("acted=true")
 	}
+}
+
+// One execution per actor lets an append reserve its own backing.
+// Use the original addresses on reuse and copy the live prefix only
+// when the requested length exceeds the actual capacity.
+func (c *compiler) planGrowth(x *ssa.Call, src *ssa.Slice) bool {
+	base := c.cells[src.X]
+	if !c.views.values[src] || base == nil || !base.array || !c.actorView(x) {
+		return false
+	}
+	capacity := cap(base.members)
+	n := max(capacity+len(c.appends[x]), 2*capacity)
+	if n > 64 {
+		return false
+	}
+	elem := src.Type().Underlying().(*types.Slice).Elem()
+	a := &cell{typ: types.NewArray(elem, int64(n)), local: true, field: fmt.Sprintf("local%d", len(c.locals))}
+	a.initArray(int64(n))
+	if _, ok := c.arrayDescriptor(a); !ok || !c.bindView(x) {
+		return false
+	}
+	c.locals = append(c.locals, a)
+	if c.views.growth == nil {
+		c.views.growth = map[*ssa.Call]*cell{}
+	}
+	c.views.growth[x] = a
+	return true
+}
+
+func (c *compiler) emitGrowth(x *ssa.Call, a *cell, stores []*ssa.Store) {
+	elem := a.typ.(*types.Array).Elem().Underlying().(*types.Basic)
+	c.line("{dst:=%s; roots:=%s", c.vars[x.Call.Args[0]], c.addressTable(elem, false))
+	c.line("n:=dst[1]+%d; if n>dst[2]{", len(stores))
+	c.line("for i:=0;i<dst[1];i++{%s[i]=*roots[dst[0]+i]}", a.reference())
+	c.line("dst[0]=%d;dst[2]=max(n,2*dst[2])}", c.views.starts[a])
+	for i, store := range stores {
+		c.line("*roots[dst[0]+dst[1]+%d]=%s", i, c.expr(store.Val))
+	}
+	c.line("dst[1]=n;%s=dst}", c.vars[x])
+	if len(c.gaps) > 0 && c.memory {
+		c.line("acted=true")
+	}
+}
+
+// actorView limits aliases to subslices and element addresses. Follow
+// both even if the original header no longer has a use of its own.
+func liveView(v ssa.Value, live liveSet) bool {
+	if live[v] {
+		return true
+	}
+	for _, use := range *v.Referrers() {
+		switch x := use.(type) {
+		case *ssa.IndexAddr:
+			if live[x] {
+				return true
+			}
+		case *ssa.Slice:
+			if liveView(x, live) {
+				return true
+			}
+		}
+	}
+	return false
 }

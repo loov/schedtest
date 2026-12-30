@@ -2,6 +2,7 @@ package typed
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 	"slices"
 	"strconv"
@@ -47,6 +48,27 @@ func (c *compiler) nullableReference(v ssa.Value) bool {
 		return true
 	}
 	return false
+}
+
+// A fixed element and a saved reference can name the same cell.
+// Compare their addresses in this snapshot, never a pointer retained
+// from before a pause or the ordinal of a possibly aliased root.
+func (c *compiler) compareReferences(x *ssa.BinOp) bool {
+	if (x.Op != token.EQL && x.Op != token.NEQ) || !c.refs.values[x.X] && !c.refs.values[x.Y] {
+		return false
+	}
+	for _, v := range []ssa.Value{x.X, x.Y} {
+		if c.refs.values[v] {
+			if c.nullableReference(v) {
+				return false
+			}
+			continue
+		}
+		if elem, ok := v.(*ssa.IndexAddr); !ok || c.cells[elem] == nil || c.cells[elem].backing == nil || !scalar(c.cells[elem].typ) {
+			return false
+		}
+	}
+	return true
 }
 
 func nilOperand(x *ssa.BinOp) ssa.Value {
@@ -205,27 +227,30 @@ func (c *compiler) resolveReferences() error {
 		}
 		dst := c.cells[v]
 		t := dst.typ.Underlying().(*types.Basic)
-		roots := c.refs.roots[t.Kind()]
-		if len(roots) == 0 {
+		if len(c.refs.roots[t.Kind()]) == 0 {
 			return at(v.Parent(), v.Pos(), "need a source for the address")
-		}
-		var expr strings.Builder
-		fmt.Fprintf(&expr, "(*([...]*%s{", t)
-		for _, root := range roots {
-			if c.observers[v.Parent()] && root.local {
-				expr.WriteString("nil,")
-				continue
-			}
-			fmt.Fprintf(&expr, "&%s,", root.reference())
 		}
 		index := c.vars[v]
 		if c.nullableReference(v) {
 			index += "-1"
 		}
-		fmt.Fprintf(&expr, "}[%s]))", index)
-		dst.selection = expr.String()
+		dst.selection = "(*(" + c.addressTable(t, c.observers[v.Parent()]) + "[" + index + "]))"
 	}
 	return nil
+}
+
+func (c *compiler) addressTable(t *types.Basic, observer bool) string {
+	var expr strings.Builder
+	fmt.Fprintf(&expr, "[...]*%s{", t)
+	for _, root := range c.refs.roots[t.Kind()] {
+		if observer && root.local {
+			expr.WriteString("nil,")
+			continue
+		}
+		fmt.Fprintf(&expr, "&%s,", root.reference())
+	}
+	expr.WriteByte('}')
+	return expr.String()
 }
 
 // A returned scalar outlives the helper's stack frame. Give each

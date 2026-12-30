@@ -142,6 +142,19 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) (map[ssa.Instructio
 		if len(c.once.calls) > 0 && c.depth == c.limit && size > 0 {
 			size = c.depth
 		}
+		// Once the last local alias dies, stale copies of the old
+		// contents must not distinguish otherwise identical states.
+		if len(c.views.growth) > 0 {
+			for _, v := range c.values {
+				x, ok := v.(*ssa.Call)
+				if !ok || x.Parent() != call.Parent() {
+					continue
+				}
+				if a := c.views.growth[x]; a != nil && !liveView(x, live) {
+					saved[call] = append(saved[call], spill{save: "clear(" + a.reference() + "[:])"})
+				}
+			}
+		}
 		counts := map[types.BasicKind]int{}
 		for _, v := range c.values {
 			if !live[v] {

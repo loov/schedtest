@@ -709,7 +709,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			case *ssa.BinOp:
 				if x.Op == token.EQL || x.Op == token.NEQ {
-					if c.refs.values[x.X] && c.refs.values[x.Y] && !c.nullableReference(x.X) && !c.nullableReference(x.Y) {
+					if c.compareReferences(x) {
 						c.variable(x)
 						continue
 					}
@@ -830,6 +830,14 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			c.variable(x)
 		}
 		return nil
+	}
+	if c.appends[x] != nil {
+		if src, ok := args[0].(*ssa.Slice); ok {
+			if !c.planGrowth(x, src) {
+				return at(fn, x.Pos(), "need a bounded append to an actor view")
+			}
+			return nil
+		}
 	}
 	if c.appends[x] != nil || c.viewSize(x) != 0 {
 		c.variable(x)

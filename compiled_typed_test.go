@@ -612,6 +612,17 @@ func TestTypedSliceHeaders(t *testing.T) {
 	checkTyped(t, dir, false, []typedFixture{{"Returned", graph(13, 19, 8, 9)}})
 }
 
+func TestTypedGrowth(t *testing.T) {
+	checkTyped(t, sliceDir, false, []typedFixture{
+		{"Grow", graph(75, 120, 53, 280)}, {"Capture", graph(74, 120, 53, 280)},
+		{"Identity", graph(5, 5, 2, 2)},
+	})
+	checkTyped(t, sliceDir, true, []typedFixture{
+		{"Grow", graph(1935, 3380, 1487, 0)}, {"Capture", graph(2803, 5102, 2335, 0)},
+		{"Identity", graph(17, 17, 2, 2)},
+	})
+}
+
 func TestTypedArrays(t *testing.T) {
 	checkTyped(t, sliceDir, false, []typedFixture{
 		{"SparseAlias", graph(5, 5, 2, 2)}, {"Direct", graph(5, 5, 2, 2)}, {"Offset", graph(3, 3, 1, 1)},
