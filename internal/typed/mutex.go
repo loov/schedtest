@@ -55,6 +55,19 @@ func (c *compiler) readerView(x *ssa.Call) *cell {
 	return alias
 }
 
+// A bound try method has no explicit arguments. Its sole free variable
+// is the receiver, projected along with the other setup captures.
+func (c *compiler) boundTry(fn *ssa.Function) bool {
+	if fn == nil || len(fn.FreeVars) != 1 || fn.Object() == nil {
+		return false
+	}
+	switch fn.Object() {
+	case c.mutex.try, c.rw.tryRead, c.rw.tryWrite:
+		return true
+	}
+	return false
+}
+
 // A Locker call can use the same release path as a direct call only
 // when setup resolved its receiver to one concrete mutex. Save that
 // decision before emission, including calls registered by defer.
@@ -76,6 +89,9 @@ func (c *compiler) mutexCall(x ssa.CallInstruction) bool {
 		default:
 			return false
 		}
+	case len(call.Args) == 0 && c.boundTry(c.callbacks[call.Value]):
+		fn := c.callbacks[call.Value]
+		op, receiver = fn.Object(), fn.FreeVars[0]
 	case len(call.Args) == 1 && call.StaticCallee() != nil:
 		op, receiver = call.StaticCallee().Object(), call.Args[0]
 	default:

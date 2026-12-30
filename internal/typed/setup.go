@@ -186,7 +186,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		return nil
 	case *ssa.MakeClosure:
 		fn, ok := x.Fn.(*ssa.Function)
-		if !ok || functionPackage(fn) != c.pkg {
+		if !ok || functionPackage(fn) != c.pkg && !c.boundTry(fn) {
 			break
 		}
 		env := make([]*cell, len(x.Bindings))
