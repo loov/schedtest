@@ -294,6 +294,7 @@ func TestTypedStandalone(t *testing.T) {
 }
 
 func TestTypedRejections(t *testing.T) {
+	rejectTyped(t, "internal/compilertest/progress", "Duplicate", "WriteTrigger", "WriteResponse", "WriteArray")
 	rejectTyped(t, structDir, "NilCallback", "ReplaceCallback", "EscapeCallback", "FrameAddresses", "RecordPointer", "ConditionalDefer", "Fields")
 	rejectTyped(t, setupCallbackDir, "Mutable", "ActorStore", "Escaped", "Dynamic", "Nil", "Foreign")
 	rejectTyped(t, setupHelperDir, "Recursive", "Nil", "CapturedStore", "NilResult")
@@ -417,6 +418,9 @@ func TestTypedCoverage(t *testing.T) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("progress", func(t *testing.T) {
+		checkTypedWorkflow(t, "internal/compilertest/progress", []string{"Change", "Responses"}, []string{"TestProgress"})
+	})
 	t.Run("case", func(t *testing.T) {
 		checkTypedWorkflow(t, caseDir, []string{"Pick", "FromValue", "FromScalar", "FromPointer"}, []string{"TestCaseIsolation"})
 	})

@@ -83,7 +83,13 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 	if err := c.order(setup); err != nil {
 		return nil, err
 	}
-	if err := c.setup(setup, cfg.Invariant, start, group, method("Scenario", "Invariant"), method("Scenario", "Predicate"), method("Scenario", "Cover")); err != nil {
+	if err := c.setup(setup, cfg.Invariant, start, group, map[types.Object]condition{
+		method("Scenario", "Invariant"):  invariantCheck,
+		method("Scenario", "Predicate"):  predicateCheck,
+		method("Scenario", "Cover"):      coverCheck,
+		method("Scenario", "Eventually"): eventualCheck,
+		method("Scenario", "LeadsTo"):    responseCheck,
+	}); err != nil {
 		return nil, err
 	}
 	for i := 0; i < len(c.functions); i++ {

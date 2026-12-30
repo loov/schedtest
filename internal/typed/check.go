@@ -7,29 +7,54 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+type condition uint8
+
+const (
+	invariantCheck condition = iota
+	predicateCheck
+	coverCheck
+	eventualCheck
+	triggerCheck
+	responseCheck
+)
+
+func (k condition) predicate() bool { return k == predicateCheck || k == coverCheck }
+
 type check struct {
 	closure
 	name, site string
-	cover      bool
+	kind       condition
 }
 
 // A check runs in the caller's snapshot. It may read cells, but it
 // cannot write, pause or spin. Validate all branches before emission.
-func (c *compiler) addCheck(call *ssa.Call, body closure, named, cover bool) error {
-	pos := body.fn.Prog.Fset.Position(call.Pos())
-	item := check{closure: body, site: fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line), cover: cover}
-	if named {
-		item.name, _ = literal(call.Call.Args[1])
+func (s *initializer) addCheck(call *ssa.Call, body closure, kind condition) error {
+	pos := call.Parent().Prog.Fset.Position(call.Pos())
+	item := check{closure: body, kind: kind, site: fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)}
+	args := call.Call.Args
+	switch kind {
+	case predicateCheck, coverCheck, responseCheck:
+		item.name, _ = literal(s.known(args[1]))
 		if item.name == "" {
-			return at(call.Parent(), call.Pos(), "need a nonempty predicate name")
+			return at(call.Parent(), call.Pos(), "need a nonempty condition name")
 		}
 	}
-	for _, old := range c.checks {
-		if named && item.name == old.name {
+	for _, old := range s.checks {
+		if kind == eventualCheck && old.kind == eventualCheck {
+			return at(call.Parent(), call.Pos(), "multiple eventual conditions")
+		}
+		if kind.predicate() && old.kind.predicate() && item.name == old.name {
 			return at(call.Parent(), call.Pos(), "duplicate predicate")
 		}
 	}
-	c.checks = append(c.checks, item)
+	if kind == responseCheck {
+		trigger := s.value(args[2])
+		if trigger == nil || trigger.body.fn == nil {
+			return at(call.Parent(), call.Pos(), "need a known response trigger")
+		}
+		s.checks = append(s.checks, check{closure: trigger.body, kind: triggerCheck})
+	}
+	s.checks = append(s.checks, item)
 	return nil
 }
 
@@ -95,15 +120,15 @@ func (c *compiler) emitChecks() {
 	}
 	c.line("func(w *%s) Invariant()string{", c.world)
 	for i, item := range c.checks {
-		if item.name == "" {
+		if item.kind == invariantCheck {
 			c.line("if !w.check%d(){return %q}", i, item.site)
 		}
 	}
 	c.line("return \"\"}")
 	c.line("func(w *%s) Predicates(bind func(string,bool,func(*%s)bool)){", c.world, c.world)
 	for i, item := range c.checks {
-		if item.name != "" {
-			c.line("bind(%q,%t,(*%s).check%d)", item.name, item.cover, c.world, i)
+		if item.kind.predicate() {
+			c.line("bind(%q,%t,(*%s).check%d)", item.name, item.kind == coverCheck, c.world, i)
 		}
 	}
 	c.line("}")

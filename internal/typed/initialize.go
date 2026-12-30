@@ -35,10 +35,11 @@ func (c *compiler) known(v ssa.Value) *ssa.Const {
 type initializer struct {
 	laneDeclaration, inferLanes types.Object
 	*compiler
-	budget                                    int
-	stack                                     []*ssa.Function
-	scenario                                  map[ssa.Value]bool
-	start, group, invariant, predicate, cover types.Object
+	budget       int
+	stack        []*ssa.Function
+	scenario     map[ssa.Value]bool
+	start, group types.Object
+	conditions   map[types.Object]condition
 }
 
 func (s *initializer) helper(x *ssa.Call, fn *ssa.Function) error {

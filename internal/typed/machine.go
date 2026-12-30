@@ -57,6 +57,14 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
    @st.BindPredicate(&m,name,func(s @worldSSA)bool{return f(&s)},cover)
   })
  `)
+	for i, item := range c.checks {
+		switch item.kind {
+		case eventualCheck:
+			src.Line("m.Eventually=func(w @worldSSA)bool{return w.check%d()}", i)
+		case responseCheck:
+			src.Line("m.Responses=append(m.Responses,@st.Response[@worldSSA]{Name:%q,When:func(w @worldSSA)bool{return w.check%d()},Then:func(w @worldSSA)bool{return w.check%d()}})", item.name, i-1, i)
+		}
+	}
 	cfg.observations(c, &src)
 	if c.inputType == "" {
 		src.Line("return m}")
@@ -70,7 +78,7 @@ func (c *compiler) bindObservers(src *link.Source) {
 	canFail := c.metered || c.depth == c.limit || len(c.faults) > 0
 	check := canFail
 	for _, item := range c.checks {
-		check = check || item.name == ""
+		check = check || item.kind == invariantCheck
 	}
 	canBlock := len(c.blocked) > 0 || len(c.ops) > 0
 	if !check && !canBlock {

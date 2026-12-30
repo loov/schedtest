@@ -38,7 +38,7 @@ type cell struct {
 	initial       *ssa.Const
 }
 
-func (c *compiler) setup(setup, caseInvariant *ssa.Function, start, group, invariant, predicate, cover types.Object) error {
+func (c *compiler) setup(setup, caseInvariant *ssa.Function, start, group types.Object, conditions map[types.Object]condition) error {
 	c.cells = map[ssa.Value]*cell{}
 	c.observers = map[*ssa.Function]bool{}
 	if len(setup.Blocks) == 0 || len(setup.Params) < 1 || len(setup.Params) > 2 || setup.Signature.Results().Len() != 0 || len(setup.FreeVars) != 0 || setup.TypeParams().Len() != 0 {
@@ -50,7 +50,7 @@ func (c *compiler) setup(setup, caseInvariant *ssa.Function, start, group, invar
 		laneDeclaration: scope.Lookup("Lanes"), inferLanes: scope.Lookup("InferLanes"),
 		compiler: c, budget: 1 << 16,
 		scenario: map[ssa.Value]bool{setup.Params[0]: true},
-		start:    start, group: group, invariant: invariant, predicate: predicate, cover: cover,
+		start:    start, group: group, conditions: conditions,
 	}
 	if len(setup.Params) == 2 {
 		if err := c.bindInput(setup.Params[1], caseInvariant); err != nil {
@@ -177,9 +177,8 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 			if ok, err := s.laneCall(x, target.Object()); ok {
 				return err
 			}
-			switch target.Object() {
-			case s.start, s.group, s.invariant, s.predicate, s.cover:
-			default:
+			_, check := s.conditions[target.Object()]
+			if !check && target.Object() != s.start && target.Object() != s.group {
 				return s.helper(x, target)
 			}
 		}
@@ -192,12 +191,8 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		}
 		body := v.body
 		fn := body.fn
-		switch target.Object() {
-		case s.invariant, s.predicate, s.cover:
-			return c.addCheck(x, body, target.Object() != s.invariant, target.Object() == s.cover)
-		case s.start, s.group:
-		default:
-			return at(setup, x.Pos(), "unsupported scenario registration")
+		if kind, ok := s.conditions[target.Object()]; ok {
+			return s.addCheck(x, body, kind)
 		}
 		label, ok := literal(c.known(args[1]))
 		if !ok {
