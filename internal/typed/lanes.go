@@ -1,7 +1,9 @@
 package typed
 
 import (
+	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
@@ -9,6 +11,8 @@ import (
 )
 
 type lanes struct {
+	exchange     bool
+	fields       fields
 	first, count int
 	inferred     bool
 	columns      []*cell
@@ -67,7 +71,146 @@ func (c *compiler) bindLanes(src *fixed.Source) {
 	if c.lanes == nil {
 		return
 	}
-	src.Line("m.Canonical=func(w @worldSSA)@worldSSA{return w}")
-	src.Line("m.Representative=func(w @worldSSA,id int)bool{return true}")
+	if c.lanes.exchange {
+		c.rowOrder(src)
+	} else {
+		src.Line("m.Canonical=func(w @worldSSA)@worldSSA{return w}")
+		src.Line("m.Representative=func(w @worldSSA,id int)bool{return true}")
+	}
 	src.Line("@st.BindLanes(&m,%d,%d,nil,nil)", c.lanes.first, c.lanes.count)
+}
+
+// An interchangeable worker may use its identity only to address its
+// own row. Preserve all positions if the proof cannot follow an alias,
+// a helper or any other observer. Verification still tests the swaps.
+func (c *compiler) planRows() {
+	l := c.lanes
+	if l == nil || l.inferred || l.count != len(c.entries) || len(c.functions) != 1 || len(c.checks) > 0 || len(c.deferred) > 0 {
+		return
+	}
+	fn := c.entries[0].fn
+	var index *ssa.FreeVar
+	for i, v := range fn.FreeVars {
+		first := c.entries[0].captures[i]
+		if slices.ContainsFunc(c.entries, func(e entry) bool { return e.captures[i] != first }) {
+			if index != nil || !types.Identical(first.typ.Underlying(), types.Typ[types.Int]) {
+				return
+			}
+			for id, e := range c.entries {
+				k := e.captures[i].initial
+				if k == nil && id != 0 || k != nil && nonnegative(k, -1) != id {
+					return
+				}
+			}
+			index = v
+			continue
+		}
+		if slices.Contains(c.shared, first) && scalar(first.typ) {
+			continue
+		}
+		if first.target == nil || !slices.Contains(l.columns, first.target) {
+			return
+		}
+	}
+	indices := map[ssa.Value]bool{}
+	addresses := map[*ssa.IndexAddr]*cell{}
+	for _, b := range fn.Blocks {
+		for _, ins := range c.code(b) {
+			if c.omit[ins] {
+				continue
+			}
+			switch x := ins.(type) {
+			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.BinOp, *ssa.Convert, *ssa.ChangeType:
+			case *ssa.Call:
+				target := x.Call.StaticCallee()
+				if target == nil {
+					return
+				}
+				switch target.Object() {
+				case c.step, c.choose, c.named:
+				case c.index:
+					indices[x] = true
+				default:
+					return
+				}
+			case *ssa.UnOp:
+				if x.Op == token.MUL && index != nil && x.X == index {
+					indices[x] = true
+				}
+			case *ssa.Store:
+				if a, ok := x.Addr.(*ssa.IndexAddr); !ok || addresses[a] == nil {
+					dst := c.cells[x.Addr]
+					if dst == nil || !scalar(dst.typ) || !slices.Contains(c.shared, dst) {
+						return
+					}
+				}
+			case *ssa.IndexAddr:
+				base := c.cells[x.X]
+				if !slices.Contains(l.columns, base) || !indices[x.Index] {
+					return
+				}
+				addresses[x] = base
+			default:
+				return
+			}
+		}
+	}
+	for v := range indices {
+		for _, use := range *v.Referrers() {
+			if _, ok := use.(*ssa.DebugRef); ok {
+				continue
+			}
+			if a, ok := use.(*ssa.IndexAddr); !ok || addresses[a] == nil || a.Index != v {
+				return
+			}
+		}
+	}
+	// Recompute the address from the actor position. Saving the old
+	// offset across a choice would keep it after a row permutation.
+	for a, col := range addresses {
+		c.cells[a].field = col.field + "[id]"
+		c.omit[a] = true
+	}
+	for v := range indices {
+		c.omit[v.(ssa.Instruction)] = true
+	}
+	c.values = slices.DeleteFunc(c.values, func(v ssa.Value) bool {
+		a, _ := v.(*ssa.IndexAddr)
+		if indices[v] || addresses[a] != nil {
+			delete(c.vars, v)
+			return true
+		}
+		return false
+	})
+	l.exchange = true
+}
+
+func (c *compiler) rowOrder(src *fixed.Source) {
+	l := c.lanes
+	src.Line("less:=func(w *@worldSSA,i,j int)bool{")
+	compare := func(left, right string, t types.Type) {
+		if types.Identical(t.Underlying(), types.Typ[types.Bool]) {
+			src.Line("if %s!=%s{return !%s}", left, right, left)
+		} else {
+			src.Line("if %s!=%s{return %s<%s}", left, right, left, right)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(l.fields)) {
+		compare("w.Actors[i]."+name, "w.Actors[j]."+name, l.fields[name])
+	}
+	for _, col := range l.columns {
+		compare("w.Shared."+col.field+"[i]", "w.Shared."+col.field+"[j]", col.members[0].typ)
+	}
+	src.Line("return false}")
+	src.Line("m.Canonical=func(w @worldSSA)@worldSSA{for k:=1;k<len(w.Actors);k++{for i:=k;i>0&&less(&w,i,i-1);i--{")
+	src.Line("w.Actors[i],w.Actors[i-1]=w.Actors[i-1],w.Actors[i]")
+	for _, col := range l.columns {
+		src.Line("{v:=&w.Shared.%s;v[i],v[i-1]=v[i-1],v[i]}", col.field)
+	}
+	src.Line("}};return w}")
+	src.Line("m.Representative=func(w @worldSSA,id int)bool{for i:=0;i<id;i++{if w.Actors[i]!=w.Actors[id]{continue}")
+	for _, col := range l.columns {
+		src.Line("if w.Shared.%s[i]!=w.Shared.%s[id]{continue}", col.field, col.field)
+	}
+	src.Line("return false};return true}")
 }

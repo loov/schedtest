@@ -56,6 +56,22 @@ func TestTypedChoices(t *testing.T) {
 	checkTyped(t, choicesDir, false, []typedFixture{{"computed", graph(4, 6, 3, 3)}})
 }
 
+func TestTypedLanes(t *testing.T) {
+	direct, callback := partitions(13, 25, 13, 25), partitions(13, 25, 13, 25)
+	direct.lanes.RejectedSwap, callback.lanes.RejectedSwap = 0, 1
+	checkTyped(t, "internal/compilertest/laneobserver", false, []typedFixture{
+		{"Direct", direct},
+		{"Callback", callback},
+	})
+	checkTyped(t, laneDir, false, []typedFixture{
+		{"Two", partitions(8, 12, 5, 6)},
+		{"Pairs", partitions(143, 264, 77, 132)},
+		{"Shapes", partitions(63, 144, 35, 75)},
+		{"Group", partitions(26, 54, 9, 12)},
+		{"Collect", partitions(1124, 4000, 125, 280)},
+	})
+}
+
 func TestTypedChannels(t *testing.T) {
 	const dir = "internal/compilertest/selectcase"
 	checkTyped(t, dir, false, []typedFixture{
@@ -215,7 +231,14 @@ func checkTyped(t *testing.T, dir string, shared bool, fixtures []typedFixture) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		src.Line("func @modelSSA(cfg @st.ModelConfig)(@st.Machine[@st.ModelState],error){cfg.SharedMemory=%t;return @st.CompileFixture(cfg,%s,%d,-1)}", shared, fn.Name(), tc.checks.graph.CrosscheckSteps)
+		steps, swap := 0, -1
+		if g := tc.checks.graph; g != nil {
+			steps = g.CrosscheckSteps
+		}
+		if l := tc.checks.lanes; l != nil {
+			swap = l.RejectedSwap
+		}
+		src.Line("func @modelSSA(cfg @st.ModelConfig)(@st.Machine[@st.ModelState],error){cfg.SharedMemory=%t;return @st.CompileFixture(cfg,%s,%d,%d)}", shared, fn.Name(), steps, swap)
 		addFixtureSource(t, dir, files, prefix+"layout", src.Bind(prefix))
 		ids[i], _ = d.bind(prefix, fn, tc.checks)
 		roots = append(roots, fn)

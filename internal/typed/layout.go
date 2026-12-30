@@ -48,6 +48,9 @@ func (c *compiler) actorFields(fields fields) {
 		fields["callers"] = types.NewArray(word(len(c.pc)), int64(c.depth))
 	}
 	c.pending(fields, pc)
+	if c.lanes != nil {
+		c.lanes.fields = fields
+	}
 	c.line("type %s struct{", c.name)
 	c.fields(fields)
 	c.line("}")
