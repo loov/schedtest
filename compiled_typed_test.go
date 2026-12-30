@@ -143,6 +143,19 @@ func TestTypedLanes(t *testing.T) {
 		{"LockedCollect", partitions(1124, 4000, 125, 280)},
 		{"NestedLocks", partitions(23, 36, 13, 18)},
 		{"FieldObserver", machineChecks{replay: &fixtureargs.Replay{Invariant: true, Schedules: []string{"0", "1,0"}}}},
+		{"Offset", partitions(37, 53, 22, 28)},
+		{"PeerOffset", partitions(47, 112, 25, 57)},
+		{"PeerMixed", partitions(61, 123, 37, 73)},
+	})
+}
+
+func TestTypedLaneChannels(t *testing.T) {
+	checkTyped(t, laneDir, false, []typedFixture{
+		{"Receive", partitions(39, 80, 23, 44)},
+		{"Rendezvous", partitions(31, 56, 17, 30)},
+		{"Select", partitions(79, 144, 41, 75)},
+		{"CloseAfterSend", partitions(35, 70, 21, 39)},
+		{"Send", partitions(124, 274, 73, 145)},
 	})
 }
 

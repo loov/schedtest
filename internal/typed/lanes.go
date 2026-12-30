@@ -110,7 +110,7 @@ func (c *compiler) bindLanes(src *fixed.Source) {
 				columns = append(columns, column{col.field, col.typ.Underlying().(*types.Array).Elem()})
 			}
 		}
-		c.rowOrder(src, []actorGroup{{0, c.lanes.count}}, columns)
+		c.rowOrder(src, []actorGroup{{c.lanes.first, c.lanes.first + c.lanes.count}}, columns)
 	} else {
 		src.Line("m.Canonical=func(w @worldSSA)@worldSSA{return w}")
 		src.Line("m.Representative=func(w @worldSSA,id int)bool{return true}")
@@ -129,10 +129,10 @@ func (c *compiler) bindLanes(src *fixed.Source) {
 // a helper or any other observer. Verification still tests the swaps.
 func (c *compiler) planRows() {
 	l := c.lanes
-	if l == nil || l.first != 0 || len(c.deferred) > 0 {
+	if l == nil || len(c.deferred) > 0 {
 		return
 	}
-	workers := c.entries[:l.count]
+	workers := c.entries[l.first : l.first+l.count]
 	fn := workers[0].fn
 	for _, e := range workers {
 		if e.fn != fn {
@@ -147,7 +147,7 @@ func (c *compiler) planRows() {
 	var index *ssa.FreeVar
 	positions := map[*cell]bool{}
 	for i, v := range fn.FreeVars {
-		first := c.entries[0].captures[i]
+		first := workers[0].captures[i]
 		if slices.ContainsFunc(workers, func(e entry) bool { return e.captures[i] != first }) {
 			if index != nil || !types.Identical(first.typ.Underlying(), types.Typ[types.Int]) {
 				return
@@ -186,11 +186,14 @@ func (c *compiler) planRows() {
 	if len(l.columns) == 0 || l.inferred && index == nil {
 		return
 	}
-	for _, e := range c.entries[l.count:] {
+	for id, e := range c.entries {
+		if id >= l.first && id < l.first+l.count {
+			continue
+		}
 		if e.fn == fn {
 			return
 		}
-		if c.channelFeeder(e) {
+		if c.channelPeer(e, positions) {
 			continue
 		}
 		if !c.rowObserver(e, positions) {
@@ -225,8 +228,17 @@ func (c *compiler) planRows() {
 			}
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.Panic, *ssa.Convert, *ssa.ChangeType:
+			case *ssa.Send, *ssa.Select:
+				if c.comm[ins] == nil {
+					return
+				}
+			case *ssa.Extract:
+				tuple, ok := x.Tuple.(ssa.Instruction)
+				if !ok || c.comm[tuple] == nil {
+					return
+				}
 			case *ssa.BinOp:
-				if l.count == 2 && !c.memory && len(c.ops) == 0 && len(c.rowChecks) == 0 && x.Op == token.SUB && nonnegative(x.X, -1) == 1 && indices[x.Y] && !peers[x.Y] {
+				if v := otherRow(x); l.count == 2 && !c.memory && len(c.ops) == 0 && len(c.rowChecks) == 0 && indices[v] && !peers[v] {
 					indices[x], peers[x] = true, true
 				}
 			case *ssa.MakeInterface:
@@ -275,6 +287,9 @@ func (c *compiler) planRows() {
 				switch target.Object() {
 				case c.step, c.choose, c.named:
 				case c.index:
+					if l.first != 0 {
+						return
+					}
 					indices[x] = true
 				default:
 					return
@@ -342,9 +357,9 @@ func (c *compiler) planRows() {
 	// Recompute the address from the actor position. Saving the old
 	// offset across a choice would keep it after a row permutation.
 	for a := range addresses {
-		subscript := "id"
+		subscript := l.row("id")
 		if peers[a.Index] {
-			subscript = "1-id"
+			subscript = "1-" + subscript
 		}
 		c.cells[a].setRow(subscript)
 		c.omit[a] = true
@@ -375,6 +390,25 @@ func (c *compiler) planRows() {
 	l.indices = indices
 	l.index = index
 	l.exchange = true
+}
+
+func otherRow(x *ssa.BinOp) ssa.Value {
+	if x.Op == token.SUB && nonnegative(x.X, -1) == 1 {
+		return x.Y
+	}
+	if x.Op == token.XOR && nonnegative(x.Y, -1) == 1 {
+		return x.X
+	}
+	return nil
+}
+
+// Frames and pending communications use actor IDs. Declared columns
+// start at row zero even when other actors registered first.
+func (l *lanes) row(id string) string {
+	if l == nil || l.first == 0 {
+		return id
+	}
+	return fmt.Sprintf("(%s-%d)", id, l.first)
 }
 
 func rowIndex(field *ssa.FieldAddr) *ssa.IndexAddr {
@@ -415,8 +449,9 @@ func (c *compiler) rowOrder(src *fixed.Source, groups []actorGroup, columns []co
 	if len(c.ops) > 0 {
 		c.less(src, "w.Channels.Wait[i]", "w.Channels.Wait[j]", c.pendingType(), 0)
 	}
+	i, j, id := c.lanes.row("i"), c.lanes.row("j"), c.lanes.row("id")
 	for _, col := range columns {
-		c.less(src, "w.Shared."+col.field+"[i]", "w.Shared."+col.field+"[j]", col.typ, 0)
+		c.less(src, "w.Shared."+col.field+"["+i+"]", "w.Shared."+col.field+"["+j+"]", col.typ, 0)
 	}
 	src.Line("return false}")
 	src.Line("m.Canonical=func(w @worldSSA)@worldSSA{")
@@ -431,7 +466,7 @@ func (c *compiler) rowOrder(src *fixed.Source, groups []actorGroup, columns []co
 			src.Line("{v:=&w.Channels.Wait;v[i],v[i-1]=v[i-1],v[i]}")
 		}
 		for _, col := range columns {
-			src.Line("{v:=&w.Shared.%s;v[i],v[i-1]=v[i-1],v[i]}", col.field)
+			src.Line("{v:=&w.Shared.%s;r:=%s;v[r],v[r-1]=v[r-1],v[r]}", col.field, i)
 		}
 		src.Line("}}")
 	}
@@ -446,7 +481,7 @@ func (c *compiler) rowOrder(src *fixed.Source, groups []actorGroup, columns []co
 			src.Line("if w.Channels.Wait[i]!=w.Channels.Wait[id]{continue}")
 		}
 		for _, col := range columns {
-			src.Line("if w.Shared.%s[i]!=w.Shared.%s[id]{continue}", col.field, col.field)
+			src.Line("if w.Shared.%s[%s]!=w.Shared.%s[%s]{continue}", col.field, i, col.field, id)
 		}
 		src.Line("return false}}")
 	}
@@ -493,18 +528,32 @@ func (c *compiler) privateColumn(v *cell) bool {
 
 // An actor outside the group may send to the workers without
 // distinguishing them. It must not access their records or IDs.
-func (c *compiler) channelFeeder(e entry) bool {
+func (c *compiler) channelPeer(e entry, positions map[*cell]bool) bool {
+	shared := func(v *cell) bool {
+		return v != nil && !positions[v] && !v.indexed && scalar(v.typ) && slices.Contains(c.shared, v)
+	}
 	for _, v := range e.captures {
-		if v.target == nil || v.target.ch == nil {
+		if !shared(v) && (v.target == nil || v.target.ch == nil) {
 			return false
 		}
 	}
 	for _, b := range e.fn.Blocks {
 		for _, ins := range c.code(b) {
 			switch x := ins.(type) {
-			case *ssa.DebugRef, *ssa.Return, *ssa.Send:
+			case *ssa.DebugRef, *ssa.Return, *ssa.Send, *ssa.BinOp:
+			case *ssa.Store:
+				if !shared(c.cells[x.Addr]) {
+					return false
+				}
+			case *ssa.Call:
+				if _, ch := c.channelBuiltin(x); ch == nil {
+					return false
+				}
 			case *ssa.UnOp:
-				if x.Op != token.MUL || c.channel(x) == nil {
+				if x.Op == token.ARROW && c.comm[x] != nil {
+					continue
+				}
+				if x.Op != token.MUL || c.channel(x) == nil && !shared(c.cells[x.X]) {
 					return false
 				}
 			default:
@@ -519,7 +568,7 @@ func (c *compiler) channelFeeder(e entry) bool {
 // itself can write its row. Reject a move past a possible local write.
 func (c *compiler) stableRowRead(ins ssa.Instruction) bool {
 	x, ok := ins.(*ssa.UnOp)
-	if !ok || x.Op != token.MUL || !c.lanes.exchange || x.Parent() != c.entries[0].fn {
+	if !ok || x.Op != token.MUL || !c.lanes.exchange || x.Parent() != c.entries[c.lanes.first].fn {
 		return false
 	}
 	if v, free := x.X.(*ssa.FreeVar); free {

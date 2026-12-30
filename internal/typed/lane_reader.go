@@ -102,9 +102,7 @@ func (c *compiler) readRows(call *ssa.Call, args []rowValueKind, result rowValue
 					kinds[x] = uniformValue
 				case a == rowNumber && x.Op == token.ADD && nonnegative(x.Y, -1) == 1:
 					kinds[x] = rowEnd
-				case c.lanes.count == 2 && (b == rowNumber && x.Op == token.SUB && nonnegative(x.X, -1) == 1 || a == rowEnd && x.Op == token.REM && nonnegative(x.Y, -1) == 2):
-					kinds[x] = oppositeRow
-				case c.lanes.count == 2 && a == rowNumber && x.Op == token.XOR && nonnegative(x.Y, -1) == 1:
+				case c.lanes.count == 2 && (kind(otherRow(x)) == rowNumber || a == rowEnd && x.Op == token.REM && nonnegative(x.Y, -1) == 2):
 					kinds[x] = oppositeRow
 				default:
 					return false

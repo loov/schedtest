@@ -174,10 +174,18 @@ func (c *compiler) emitAccess(src *link.Source, j journal) {
 		src.Line("return @st.Access{Probe:true,Read:%d,Write:%d}}", j.all, j.all)
 		return
 	}
+	// A sender or receiver outside the lane group has no private row.
+	// Shifting by its actor ID could name a different column or even a
+	// bit past the end of the journal.
+	shift := "id"
+	if j.columns != 0 && c.lanes.count < len(c.entries) {
+		src.Line("row:=id-%d;if uint(row)>=%d{row=64}", c.lanes.first, c.lanes.count)
+		shift = "row"
+	}
 	maskExpr := func(mask uint64) string {
 		shared := mask &^ j.columns
 		if rows := mask & j.first; rows != 0 {
-			return fmt.Sprintf("%d|uint64(%d)<<id", shared, rows)
+			return fmt.Sprintf("%d|uint64(%d)<<%s", shared, rows, shift)
 		}
 		return strconv.FormatUint(shared, 10)
 	}
