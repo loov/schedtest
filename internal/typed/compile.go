@@ -90,6 +90,9 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 			return nil, err
 		}
 	}
+	if c.lanes != nil && len(c.ops) > 0 {
+		return nil, at(setup, setup.Pos(), "lane verification needs channel transfer identities")
+	}
 	if c.suspends {
 		for _, x := range c.exits {
 			c.pc[x] = len(c.pc) + 1
@@ -139,6 +142,7 @@ type compiler struct {
 	shared                     []*cell
 	locals                     []*cell
 	tables                     []*captureTable
+	lanes                      *lanes
 	observers                  map[*ssa.Function]bool
 	checks                     []check
 	actors                     map[*ssa.Function]bool

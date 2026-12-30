@@ -44,7 +44,9 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 		return at(setup, setup.Pos(), "need a closed scenario setup")
 	}
 	c.constants = map[ssa.Value]*ssa.Const{}
+	scope := setup.Prog.ImportedPackage("github.com/loov/schedtest").Pkg.Scope()
 	init := initializer{
+		laneDeclaration: scope.Lookup("Lanes"), inferLanes: scope.Lookup("InferLanes"),
 		compiler: c, budget: 1 << 16,
 		scenario: map[ssa.Value]bool{setup.Params[0]: true},
 		start:    start, group: group, invariant: invariant, predicate: predicate, cover: cover,
@@ -158,6 +160,9 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		target := x.Call.StaticCallee()
 		args := x.Call.Args
 		if target != nil {
+			if ok, err := s.laneCall(x, target.Object()); ok {
+				return err
+			}
 			switch target.Object() {
 			case s.start, s.group, s.invariant, s.predicate, s.cover:
 			default:

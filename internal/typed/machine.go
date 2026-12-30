@@ -48,6 +48,7 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	c.bindObservers(&src)
 	c.bindGroups(&src)
 	c.bindChoices(&src)
+	c.bindLanes(&src)
 	src.Line(`
   @st.BindLabels(&m,@worldSSALabels[:])
   @st.BindEntry(&m,nil)

@@ -391,6 +391,9 @@ func TestTypedCoverage(t *testing.T) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("lanes", func(t *testing.T) {
+		checkTypedWorkflow(t, "internal/compilertest/laneobserver", []string{"Callback"}, []string{"TestCaseObserver"})
+	})
 	t.Run("choices", func(t *testing.T) {
 		checkTypedWorkflow(t, choicesDir, []string{"computed"}, []string{"TestComputedChoices"})
 	})
