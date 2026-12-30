@@ -9,11 +9,12 @@ import (
 
 type viewHeader struct {
 	*cell
-	initialLen int
-	required   int
-	loaded     bool
-	writes     int
-	publish    *publication
+	initialLen    int
+	capacityLimit int
+	required      int
+	loaded        bool
+	writes        int
+	publish       *publication
 }
 
 // A check borrows the current actor's array for the duration of the
@@ -29,6 +30,16 @@ type publication struct {
 }
 
 func (c *compiler) viewStore(h *viewHeader, x *ssa.Store) bool {
+	if h.capacityLimit != 0 {
+		// A replacement from any other source invalidates the growth
+		// bound and the minimum length used by observers.
+		call, ok := x.Val.(*ssa.Call)
+		if !ok || c.views.growth[call] == nil {
+			return false
+		}
+		load, ok := call.Call.Args[0].(*ssa.UnOp)
+		return ok && c.views.headers[c.cells[load.X]] == h
+	}
 	if h.publish != nil {
 		return false
 	}

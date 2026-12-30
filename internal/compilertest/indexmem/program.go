@@ -133,3 +133,28 @@ func MakeBounds(s *st.Scenario) {
 		}
 	})
 }
+
+// A replacement invalidates the append site's capacity bound.
+func ReplaceBeforeAppend(s *st.Scenario) {
+	view := []int{1}
+	other := []int{1, 2, 3, 4}
+	s.Go("grow", func(a *st.Actor) {
+		if a.Choose("base", 2) != 0 {
+			view = other
+		}
+		view = append(view, 5)
+	})
+}
+
+// The second result never flows back into the captured header.
+func DetachedAppend(s *st.Scenario) {
+	view := []int{1}
+	s.Go("grow", func(a *st.Actor) {
+		view = append(view, 2)
+		extra := append(view, 3, 4, 5)
+		a.Step("saved")
+		if extra[4] != 5 {
+			panic("lost detached view")
+		}
+	})
+}

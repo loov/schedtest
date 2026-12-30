@@ -150,7 +150,7 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) (map[ssa.Instructio
 				if !ok || x.Parent() != call.Parent() {
 					continue
 				}
-				if a := c.views.growth[x]; a != nil && !liveView(x, live) {
+				if a := c.views.growth[x]; a != nil && a.local && !liveView(x, live) {
 					saved[call] = append(saved[call], spill{save: "clear(" + a.reference() + "[:])"})
 				}
 			}

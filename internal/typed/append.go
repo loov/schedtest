@@ -10,12 +10,26 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+func (c *compiler) storesAppend(call *ssa.Call, header *cell) bool {
+	for _, use := range *call.Referrers() {
+		if store, ok := use.(*ssa.Store); ok && c.cells[store.Addr] == header {
+			return true
+		}
+	}
+	return false
+}
+
 // Each site must execute at most once per actor. For a captured
 // header that grows in place, reserve space for both sides of every
 // branch. Reslices can move to a new backing in planGrowth.
 func (c *compiler) planAppends() error {
 	c.appends = map[*ssa.Call][]*ssa.Store{}
-	remaining := map[*cell]int{}
+	type updates struct {
+		count, elements, largest int
+		singleStore              bool
+	}
+	headers := map[*cell]*updates{}
+	var order []*cell
 	counts := map[*ssa.Function]int{}
 	for _, e := range c.entries {
 		counts[e.fn]++
@@ -70,27 +84,44 @@ func (c *compiler) planAppends() error {
 				if array == nil || !array.array || len(array.backing.columns) > 0 {
 					return at(fn, x.Pos(), "need a fixed append backing")
 				}
-				store, ok := singleUser(x).(*ssa.Store)
-				if !ok || c.cells[store.Addr] != header {
-					// The result can instead be an independent actor view.
-					continue
-				}
-				if array.length == nil {
-					n := len(array.members)
-					length := &cell{field: fmt.Sprintf("X%d", len(c.shared)), label: header.label + ".len", typ: types.Typ[types.Int], initial: ssa.NewConst(constant.MakeInt64(int64(n)), types.Typ[types.Int])}
-					c.shared = append(c.shared, length)
-					// Other headers can point at the same backing with a different length.
-					copy := *array
-					copy.length = length
-					header.target = &copy
-					remaining[header] = cap(array.members) - n
-				}
-				remaining[header] -= counts[fn] * len(stores)
-				if remaining[header] < 0 {
-					return at(fn, x.Pos(), "append may exceed capacity")
+				if c.storesAppend(x, header) {
+					if headers[header] == nil {
+						headers[header] = &updates{singleStore: true}
+						order = append(order, header)
+					}
+					u := headers[header]
+					u.elements += counts[fn] * len(stores)
+					u.count += counts[fn]
+					u.largest = max(u.largest, len(stores))
+					u.singleStore = u.singleStore && singleUser(x) != nil
 				}
 			}
 		}
+	}
+	for _, h := range order {
+		u, a := headers[h], h.target
+		n, capacity := len(a.members), cap(a.members)
+		if u.singleStore && n+u.elements <= capacity {
+			length := &cell{field: fmt.Sprintf("X%d", len(c.shared)), label: h.label + ".len", typ: types.Typ[types.Int], initial: ssa.NewConst(constant.MakeInt64(int64(n)), types.Typ[types.Int])}
+			c.shared = append(c.shared, length)
+			// Other headers can point at the same backing with a different length.
+			view := *a
+			view.length = length
+			h.target = &view
+			continue
+		}
+		// In any order, each append either retains the capacity,
+		// doubles it, or adds at most the largest literal.
+		for range u.count {
+			capacity = max(2*capacity, capacity+u.largest)
+			if capacity > 64 {
+				break
+			}
+		}
+		if c.growing == nil {
+			c.growing = map[*cell]int{}
+		}
+		c.growing[h] = capacity
 	}
 	return nil
 }
@@ -166,14 +197,35 @@ func (c *compiler) emitAppend(x *ssa.Call, stores []*ssa.Store) {
 // Use the original addresses on reuse and copy the live prefix only
 // when the requested length exceeds the actual capacity.
 func (c *compiler) planGrowth(x *ssa.Call, src ssa.Value) bool {
-	if !c.actors[x.Parent()] || !c.actorView(x) {
+	if !c.actors[x.Parent()] {
+		return false
+	}
+	var shared *viewHeader
+	if load, ok := src.(*ssa.UnOp); ok && c.growing[c.cells[load.X]] != 0 {
+		if !c.storesAppend(x, c.cells[load.X]) {
+			return false
+		}
+		shared = c.views.headers[c.cells[load.X]]
+	}
+	if shared == nil && !c.actorView(x) {
 		return false
 	}
 	if _, ok := c.actorDescriptor(src); !ok {
 		return false
 	}
 	var capacity int
-	if fixed := c.cells[src]; fixed != nil {
+	if shared != nil {
+		// Each writer needs a distinct backing that survives its exit.
+		count := 0
+		for _, entry := range c.entries {
+			if entry.fn == x.Parent() {
+				count++
+			}
+		}
+		if count != 1 {
+			return false
+		}
+	} else if fixed := c.cells[src]; fixed != nil {
 		capacity = cap(fixed.members)
 	} else {
 		switch from := src.(type) {
@@ -194,16 +246,27 @@ func (c *compiler) planGrowth(x *ssa.Call, src ssa.Value) bool {
 		}
 	}
 	n := max(capacity+len(c.appends[x]), 2*capacity)
+	if shared != nil {
+		n = shared.capacityLimit
+	}
 	if n > 64 {
 		return false
 	}
 	elem := src.Type().Underlying().(*types.Slice).Elem()
-	a := &cell{typ: types.NewArray(elem, int64(n)), local: true, field: fmt.Sprintf("local%d", len(c.locals))}
+	a := &cell{typ: types.NewArray(elem, int64(n))}
+	if shared == nil {
+		a.local = true
+		a.field = fmt.Sprintf("local%d", len(c.locals))
+		c.locals = append(c.locals, a)
+	} else {
+		a.field = fmt.Sprintf("X%d", len(c.shared))
+		a.label = shared.label
+		c.shared = append(c.shared, a)
+	}
 	a.initArray(int64(n))
 	if _, ok := c.arrayDescriptor(a); !ok || !c.bindView(x) {
 		return false
 	}
-	c.locals = append(c.locals, a)
 	if c.views.growth == nil {
 		c.views.growth = map[*ssa.Call]*cell{}
 	}

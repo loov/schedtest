@@ -75,7 +75,7 @@ func (c *compiler) planViews() error {
 				}
 				field := &cell{typ: descriptorType, field: fmt.Sprintf("X%d", len(c.shared)), label: header.label, input: init}
 				c.shared = append(c.shared, field)
-				c.views.headers[header] = &viewHeader{cell: field, initialLen: len(header.target.members)}
+				c.views.headers[header] = &viewHeader{cell: field, initialLen: len(header.target.members), capacityLimit: c.growing[header]}
 				header.target = nil
 			}
 		}

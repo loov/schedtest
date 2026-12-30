@@ -624,15 +624,16 @@ func TestTypedSliceHeaders(t *testing.T) {
 }
 
 func TestTypedGrowth(t *testing.T) {
-	checkTyped(t, structDir, false, []typedFixture{{"ReturnElement", graph(3, 4, 2, 2)}})
-	checkTyped(t, structDir, true, []typedFixture{{"ReturnElement", graph(11, 12, 2, 2)}})
+	rejectTyped(t, "internal/compilertest/indexmem", "ReplaceBeforeAppend", "DetachedAppend")
+	checkTyped(t, structDir, false, []typedFixture{{"ReturnElement", graph(3, 4, 2, 2)}, {"RebindElement", graph(8, 8, 3, 3)}})
+	checkTyped(t, structDir, true, []typedFixture{{"ReturnElement", graph(11, 12, 2, 2)}, {"RebindElement", graph(71, 109, 42, 715)}})
 	checkTyped(t, sliceDir, false, []typedFixture{
-		{"Overlap", graph(7, 7, 2, 2)},
+		{"Overlap", graph(7, 7, 2, 2)}, {"Chain", graph(3, 3, 1, 1)},
 		{"Grow", graph(75, 120, 53, 280)}, {"Capture", graph(74, 120, 53, 280)},
 		{"Identity", graph(5, 5, 2, 2)},
 	})
 	checkTyped(t, sliceDir, true, []typedFixture{
-		{"Overlap", graph(39, 39, 2, 2)},
+		{"Overlap", graph(39, 39, 2, 2)}, {"Chain", graph(20, 20, 1, 1)},
 		{"Grow", graph(1935, 3380, 1487, 0)}, {"Capture", graph(2803, 5102, 2335, 0)},
 		{"Identity", graph(17, 17, 2, 2)},
 	})

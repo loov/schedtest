@@ -234,6 +234,7 @@ type compiler struct {
 	ordered              map[*ssa.BasicBlock][]ssa.Instruction
 	moved                map[ssa.Instruction]*ssa.BasicBlock
 	appends              map[*ssa.Call][]*ssa.Store
+	growing              map[*cell]int
 	gaps                 map[ssa.Instruction]bool
 	channels             []*channel
 	channelParams        map[*ssa.Parameter]*channel
