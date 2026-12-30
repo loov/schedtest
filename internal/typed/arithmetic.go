@@ -34,6 +34,16 @@ func (c *compiler) arithmetic(ins ssa.Instruction) {
 	case *ssa.BinOp:
 		lhs, rhs := c.operand(x.X, "left"), c.operand(x.Y, "right")
 		switch x.Op {
+		case token.ADD:
+			if textType(x.Type()) {
+				c.line("if %s{", fixed.TextOverflow(lhs, rhs))
+				if c.observers[x.Parent()] {
+					c.line("panic(%s)", fixed.Fragment("@st.Limitation(%q)", fixed.ConcatLimit))
+				} else {
+					c.fail(fault{limit: true, text: fixed.ConcatLimit})
+				}
+				c.line("}")
+			}
 		case token.QUO, token.REM:
 			c.runtimeError(x, rhs+"==0", "integer divide by zero")
 		case token.SHL, token.SHR:

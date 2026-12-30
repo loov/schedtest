@@ -270,6 +270,8 @@ func (s *initializer) expression(v ssa.Value) bool {
 				s.initCode = append(s.initCode, temp+"="+a)
 				a = temp
 			}
+		} else if s.linked && s.inputType != "" && x.Op == token.ADD && textType(x.Type()) {
+			s.initCode = append(s.initCode, fixed.Fragment("if %s{return 0,@st.Limitation(%q)}", fixed.TextOverflow(a, b), fixed.ConcatLimit))
 		} else if !plainBinary(x) {
 			return false
 		}

@@ -463,7 +463,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Return:
 				continue
 			case *ssa.BinOp:
-				if plainBinary(x) {
+				if plainBinary(x) || c.linked && x.Op == token.ADD && textType(x.Type()) {
 					c.variable(x)
 					continue
 				}

@@ -151,14 +151,20 @@ func (e *emitter) emitLeaf(i int, fn *ssa.Function) {
 // Even a straight-line chain of additions can double a string on
 // every instruction. Check the combined length before allocating,
 // including in case setup, after a helper call or inside a check.
-var concatLimit = pattern(`@st.Limitation("model: string concatenation exceeds model allocation limit")`)
+const ConcatLimit = "model: string concatenation exceeds model allocation limit"
+
+var concatLimit = Fragment(`@st.Limitation(%q)`, ConcatLimit)
 
 func concatenates(x *ssa.BinOp) bool {
 	return x.Op == token.ADD && types.Identical(x.Type(), types.Typ[types.String])
 }
 
 func textOverflow(x *ssa.BinOp, arg func(ssa.Value) string) string {
-	return Fragment("int64(len(%s))+int64(len(%s))>@st.MaxText", arg(x.X), arg(x.Y))
+	return TextOverflow(arg(x.X), arg(x.Y))
+}
+
+func TextOverflow(a, b string) string {
+	return Fragment("int64(len(%s))+int64(len(%s))>@st.MaxText", a, b)
 }
 
 // SSA propagates constants through variables. In Go source, converting

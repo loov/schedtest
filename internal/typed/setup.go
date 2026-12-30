@@ -347,10 +347,8 @@ func (c *compiler) emitWorld(actorSize int64) {
 	c.line("}")
 	if c.inputType == "" {
 		c.line("func(w *%s) Init(){", c.world)
-	} else if c.groupSize != "" {
-		c.line("func(w *%s) Init(input %s) int {", c.world, c.inputType)
 	} else {
-		c.line("func(w *%s) Init(input %s){", c.world, c.inputType)
+		c.line("func(w *%s) Init(input %s)(int,error){", c.world, c.inputType)
 	}
 	if c.clock {
 		c.line("w.Now=1")
@@ -386,7 +384,9 @@ func (c *compiler) emitWorld(actorSize int64) {
 		assign(v)
 	}
 	if c.groupSize != "" {
-		c.line("return %s", c.groupSize)
+		c.line("return %s,nil", c.groupSize)
+	} else if c.inputType != "" {
+		c.line("return len(w.Actors),nil")
 	}
 	c.line("}")
 }

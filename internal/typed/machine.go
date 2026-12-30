@@ -28,19 +28,20 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	j := c.journal()
 	src.Line("%s", c.emit())
 	actors := "len(initial.Actors)"
+	if c.inputType == "" {
+		src.Line("func @machineSSA() @st.Machine[@worldSSA]{var initial @worldSSA;initial.Init()")
+	} else {
+		src.Line("func @machineSSA(input %s)(@st.Machine[@worldSSA],error){var initial @worldSSA;count,err:=initial.Init(input);if err!=nil{return @st.Machine[@worldSSA]{},err}", c.inputType)
+		actors = "count"
+	}
 	if c.groupSize != "" {
 		call := c.entries[c.groupStart].call
 		pos := call.Parent().Prog.Fset.Position(call.Pos())
 		site := fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
 		limit := len(c.entries) - c.groupStart
-		src.Line("func @machineSSA(input %s)(@st.Machine[@worldSSA],error){var initial @worldSSA;count:=initial.Init(input)", c.inputType)
 		src.Line(`if count<1||count>%d{return @st.Machine[@worldSSA]{},@fmt.Errorf("%%s: group size %%d outside 1..%d",%q,count)}`, limit, limit, site)
 		src.Line("active:=%d+count;for i:=active;i<len(initial.Actors);i++{initial.Actors[i].pc=%d}", c.groupStart, c.lastPC+1)
 		actors = "active"
-	} else if c.inputType == "" {
-		src.Line("func @machineSSA() @st.Machine[@worldSSA]{var initial @worldSSA;initial.Init()")
-	} else {
-		src.Line("func @machineSSA(input %s)(@st.Machine[@worldSSA],error){var initial @worldSSA;initial.Init(input)", c.inputType)
 	}
 	c.emitAccess(&src, j)
 	apply := "s.Resume(c.Actor,c.Variant)"
