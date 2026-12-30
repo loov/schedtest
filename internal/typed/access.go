@@ -17,6 +17,7 @@ import (
 // changes the set but leaves every queue alone. Interning the whole
 // record would save another copy of every buffer on each park.
 type journal struct {
+	storage           map[*cell]uint64
 	fields            []string
 	shared, wait, all uint64
 }
@@ -35,10 +36,44 @@ func (c *compiler) journal() journal {
 	if len(c.ops) > 0 {
 		j.wait = add("Channels.Wait")
 	}
-	if len(c.shared) > 0 {
+	// A slice backing and the scalar that summarizes it often change
+	// independently. Intern each part once instead of indexing every
+	// combination of their values. Captures in tables may alias.
+	if len(c.tables) == 0 && len(c.shared) > 1 && slices.ContainsFunc(c.shared, func(v *cell) bool { return v.array }) {
+		j.storage = map[*cell]uint64{}
+		for _, v := range c.shared {
+			mask := add("Shared." + v.field)
+			j.shared |= mask
+			j.storage[v] = mask
+			if v.array {
+				for _, child := range v.members {
+					j.storage[child] = mask
+				}
+			}
+		}
+	} else if len(c.shared) > 0 {
 		j.shared = add("Shared")
 	}
 	return j
+}
+
+func (c *compiler) storeMask(j journal, addr ssa.Value) uint64 {
+	if j.storage == nil {
+		return j.shared
+	}
+	if m := j.storage[c.cells[addr]]; m != 0 {
+		return m
+	}
+	if a, ok := addr.(*ssa.IndexAddr); ok {
+		// All elements of a view share one backing, including when
+		// the offset is chosen by a worker at run time.
+		if base := c.cells[a.X]; base != nil && base.array && len(base.members) > 0 {
+			if m := j.storage[base.members[0]]; m != 0 {
+				return m
+			}
+		}
+	}
+	return j.shared
 }
 
 func channelMask(ch *channel) uint64 {
@@ -130,7 +165,9 @@ func (c *compiler) writes(j journal, first ssa.Instruction, resume bool) uint64 
 				default:
 					mask = j.all
 				}
-			case *ssa.Store, *ssa.RunDefers, *ssa.Panic, *ssa.IndexAddr:
+			case *ssa.Store:
+				mask |= c.storeMask(j, x.Addr)
+			case *ssa.RunDefers, *ssa.Panic, *ssa.IndexAddr:
 				mask |= j.shared
 			case *ssa.Jump, *ssa.If:
 				for _, next := range x.Block().Succs {
