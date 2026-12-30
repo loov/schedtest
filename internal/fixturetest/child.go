@@ -4,11 +4,19 @@ package fixturetest
 
 import (
 	"go/token"
+	"runtime"
 	"testing"
 
 	st "github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
+
+func register(k key, f fixture) {
+	if _, ok := fixtures[k]; ok {
+		panic("duplicate fixture for " + runtime.FuncForPC(k.pc).Name())
+	}
+	fixtures[k] = f
+}
 
 func Rejected(setup any, shared bool, reason, file string, line int) {
 	register(identify(setup, shared), fixture{rejection: reason, pos: token.Position{Filename: file, Line: line}})

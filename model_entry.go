@@ -1,29 +1,5 @@
 package schedtest
 
-// bindEntry takes the compiler's proof that the actor's first step
-// only moves its private PC. The proof covers the generated callbacks
-// and initial state. Without it, explore the full graph.
-func (m *Machine[S]) bindEntry(independent func(int) bool) {
-	if independent == nil {
-		m.entry = func(Machine[S]) ([]Choice, func(S) bool) { return nil, nil }
-		return
-	}
-	original := *m
-	m.entry = func(current Machine[S]) ([]Choice, func(S) bool) {
-		if !current.unchanged(&original, inEntry) {
-			return nil, nil
-		}
-		var prefix []Choice
-		for id := range current.Actors {
-			if independent(id) {
-				label, _ := current.Offer(current.Initial, id)
-				prefix = append(prefix, Choice{Actor: id, Label: label})
-			}
-		}
-		return prefix, nil
-	}
-}
-
 // bindEntry keeps the proof about entry steps local to the model that
 // provided them, see machineHooks.
 func (p *modelExecution) bindEntry(m *Machine[ModelState]) {

@@ -352,11 +352,52 @@ func CheckChoiceCount(n int, site string) int {
 // BindLanes records the original declaration independently of
 // which rows the generated search can actually merge.
 func BindLanes[S comparable](m *Machine[S], first, count int, transfers func(S, int, func(int, int, int)), pinned func(*S) bool) {
-	m.bindLanes(first, count, transfers, pinned)
+	g := actorRange{first, count}
+	if l := m.compiledLanes; l != nil {
+		// Only ordinary groups can have more than one declaration.
+		if transfers != nil || pinned != nil || l.transfers != nil || l.orbit != nil {
+			panic("multiple indexed lane groups")
+		}
+		l.groups = append(l.groups, g)
+		return
+	}
+	l := &laneVerification[S]{groups: []actorRange{g}, transfers: transfers}
+	m.compiledLanes = l
+	if pinned != nil {
+		orbit := m.Canonical
+		l.orbit = orbit
+		m.Canonical = func(s S) S {
+			if pinned(&s) {
+				return s
+			}
+			return orbit(s)
+		}
+		l.pinned = m.Canonical
+	}
 }
 
+// BindEntry takes the compiler's proof that the actor's first step
+// only moves its private PC. The proof covers the generated callbacks
+// and initial state. Without it, explore the full graph.
 func BindEntry[S comparable](m *Machine[S], independent func(int) bool) {
-	m.bindEntry(independent)
+	if independent == nil {
+		m.entry = func(Machine[S]) ([]Choice, func(S) bool) { return nil, nil }
+		return
+	}
+	original := *m
+	m.entry = func(current Machine[S]) ([]Choice, func(S) bool) {
+		if !current.unchanged(&original, inEntry) {
+			return nil, nil
+		}
+		var prefix []Choice
+		for id := range current.Actors {
+			if independent(id) {
+				label, _ := current.Offer(current.Initial, id)
+				prefix = append(prefix, Choice{Actor: id, Label: label})
+			}
+		}
+		return prefix, nil
+	}
 }
 
 type ModelPanic = modelPanic
@@ -428,6 +469,18 @@ func BindLabels[S comparable](m *Machine[S], labels []string) {
 // Entry, numeric choices and ordinary steps have no option names.
 func BindChoices[S comparable](m *Machine[S], options func(S, int) []string) {
 	m.editExecution().bindings.options = options
+}
+
+func (m *Machine[S]) bindPredicate(name string, holds func(S) bool, cover bool) {
+	if b := m.execution.script(); b != nil {
+		if b.predicates == nil {
+			b.predicates = make(map[string]func(S) bool)
+		}
+		b.predicates[name] = holds
+	}
+	if cover {
+		m.goals = append(m.goals, goal[S]{name, holds})
+	}
 }
 
 func BindPredicate[S comparable](m *Machine[S], name string, holds func(S) bool, cover bool) {

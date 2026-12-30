@@ -133,18 +133,6 @@ type compiledScript[S comparable] struct {
 	predicates map[string]func(S) bool
 }
 
-func (m *Machine[S]) bindPredicate(name string, holds func(S) bool, cover bool) {
-	if b := m.execution.script(); b != nil {
-		if b.predicates == nil {
-			b.predicates = make(map[string]func(S) bool)
-		}
-		b.predicates[name] = holds
-	}
-	if cover {
-		m.goals = append(m.goals, goal[S]{name, holds})
-	}
-}
-
 type scriptRun struct {
 	*replay[ModelState]
 	maxSteps  int

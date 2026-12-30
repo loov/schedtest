@@ -40,13 +40,6 @@ func identify(setup any, shared bool) key {
 	return key{reflect.ValueOf(setup).Pointer(), shared}
 }
 
-func register(k key, f fixture) {
-	if _, ok := fixtures[k]; ok {
-		panic("duplicate fixture for " + runtime.FuncForPC(k.pc).Name())
-	}
-	fixtures[k] = f
-}
-
 func lookup(t *testing.T, k key) fixture {
 	t.Helper()
 	f, ok := fixtures[k]

@@ -1,3 +1,5 @@
+//go:build schedtest_ssa
+
 package fixturetest
 
 import (

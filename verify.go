@@ -19,31 +19,6 @@ type laneVerification[S comparable] struct {
 	pinned, orbit func(S) S
 }
 
-func (m *Machine[S]) bindLanes(first, count int, transfers func(S, int, func(int, int, int)), pinned func(*S) bool) {
-	g := actorRange{first, count}
-	if l := m.compiledLanes; l != nil {
-		// Only ordinary groups can have more than one declaration.
-		if transfers != nil || pinned != nil || l.transfers != nil || l.orbit != nil {
-			panic("multiple indexed lane groups")
-		}
-		l.groups = append(l.groups, g)
-		return
-	}
-	l := &laneVerification[S]{groups: []actorRange{g}, transfers: transfers}
-	m.compiledLanes = l
-	if pinned != nil {
-		orbit := m.Canonical
-		l.orbit = orbit
-		m.Canonical = func(s S) S {
-			if pinned(&s) {
-				return s
-			}
-			return orbit(s)
-		}
-		l.pinned = m.Canonical
-	}
-}
-
 // A suspended peer pointer can pin two otherwise equivalent states.
 // Both are still valid successors of the same representative step.
 // Check that step against the full permutation, before the search

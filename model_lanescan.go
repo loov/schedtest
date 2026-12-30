@@ -145,15 +145,6 @@ func (c *laneScan) giveUp() {
 	}
 }
 
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
-}
-
 // width returns the number of actors scanned together.
 func (c *laneScan) width() int { return max(1, len(c.members)) }
 
