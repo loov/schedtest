@@ -599,6 +599,7 @@ func TestTypedSliceHeaders(t *testing.T) {
 		bad := machineChecks{graph: &fixtureargs.Graph{Paths: 2, Panics: 1}}
 		checkTyped(t, structDir, shared, []typedFixture{{"BadReboundIndex", bad}})
 		checkTyped(t, "internal/compilertest/indexmem", shared, []typedFixture{
+			{"MakeBounds", machineChecks{graph: &fixtureargs.Graph{Paths: 4, Panics: 2}}},
 			{"RangeBounds", machineChecks{graph: &fixtureargs.Graph{Paths: 6, Panics: 4}}},
 			{"UnsignedBound", bad},
 		})
@@ -614,10 +615,12 @@ func TestTypedSliceHeaders(t *testing.T) {
 
 func TestTypedGrowth(t *testing.T) {
 	checkTyped(t, sliceDir, false, []typedFixture{
+		{"Overlap", graph(7, 7, 2, 2)},
 		{"Grow", graph(75, 120, 53, 280)}, {"Capture", graph(74, 120, 53, 280)},
 		{"Identity", graph(5, 5, 2, 2)},
 	})
 	checkTyped(t, sliceDir, true, []typedFixture{
+		{"Overlap", graph(39, 39, 2, 2)},
 		{"Grow", graph(1935, 3380, 1487, 0)}, {"Capture", graph(2803, 5102, 2335, 0)},
 		{"Identity", graph(17, 17, 2, 2)},
 	})

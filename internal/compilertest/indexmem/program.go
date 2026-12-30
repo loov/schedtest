@@ -122,3 +122,14 @@ func UnsignedBound(s *st.Scenario) {
 		}
 	})
 }
+
+func MakeBounds(s *st.Scenario) {
+	s.Go("allocate", func(a *st.Actor) {
+		n := a.Choose("length", 4) - 1
+		v := make([]int, n, 1)
+		a.Step("check")
+		if len(v) != n || cap(v) != 1 {
+			panic("lost allocation bounds")
+		}
+	})
+}

@@ -35,6 +35,13 @@ func (c *compiler) planAppends() error {
 				if len(args) != 2 || !singleVisit(b) {
 					return at(fn, x.Pos(), "need a bounded append")
 				}
+				if args[0] == args[1] && c.actors[fn] {
+					if _, ok := args[0].(*ssa.Call); ok {
+						// No literal stores for append(buf, buf...).
+						c.appends[x] = []*ssa.Store{}
+						continue
+					}
+				}
 				view, stores := fixed.LiteralArgs(args[1], x)
 				if len(stores) == 0 {
 					return at(fn, x.Pos(), "need individual append operands")
@@ -48,8 +55,11 @@ func (c *compiler) planAppends() error {
 				}
 				// Reslices get a bounded alternative backing once the scan
 				// has bound their source array.
-				if _, ok := args[0].(*ssa.Slice); ok && c.actors[fn] {
-					continue
+				switch args[0].(type) {
+				case *ssa.Slice, *ssa.Call:
+					if c.actors[fn] {
+						continue
+					}
 				}
 				load, ok := args[0].(*ssa.UnOp)
 				if !ok || load.Op != token.MUL || c.cells[load.X] == nil {
@@ -161,12 +171,27 @@ func (c *compiler) emitAppend(x *ssa.Call, stores []*ssa.Store) {
 // One execution per actor lets an append reserve its own backing.
 // Use the original addresses on reuse and copy the live prefix only
 // when the requested length exceeds the actual capacity.
-func (c *compiler) planGrowth(x *ssa.Call, src *ssa.Slice) bool {
-	base := c.cells[src.X]
-	if !c.views.values[src] || base == nil || !base.array || !c.actorView(x) {
+func (c *compiler) planGrowth(x *ssa.Call, src ssa.Value) bool {
+	if !c.views.values[src] || !c.actorView(x) {
 		return false
 	}
-	capacity := cap(base.members)
+	var capacity int
+	switch from := src.(type) {
+	case *ssa.Slice:
+		base := c.cells[from.X]
+		if base == nil || !base.array {
+			return false
+		}
+		capacity = cap(base.members)
+	case *ssa.Call:
+		a := c.views.growth[from]
+		if a == nil {
+			return false
+		}
+		capacity = len(a.members)
+	default:
+		return false
+	}
 	n := max(capacity+len(c.appends[x]), 2*capacity)
 	if n > 64 {
 		return false
@@ -188,9 +213,18 @@ func (c *compiler) planGrowth(x *ssa.Call, src *ssa.Slice) bool {
 func (c *compiler) emitGrowth(x *ssa.Call, a *cell, stores []*ssa.Store) {
 	elem := a.typ.(*types.Array).Elem().Underlying().(*types.Basic)
 	c.line("{dst:=%s; roots:=%s", c.vars[x.Call.Args[0]], c.addressTable(elem, false))
-	c.line("n:=dst[1]+%d; if n>dst[2]{", len(stores))
+	if len(stores) == 0 {
+		c.line("n:=dst[1]*2")
+	} else {
+		c.line("n:=dst[1]+%d", len(stores))
+	}
+	c.line("if n>dst[2]{")
 	c.line("for i:=0;i<dst[1];i++{%s[i]=*roots[dst[0]+i]}", a.reference())
 	c.line("dst[0]=%d;dst[2]=max(n,2*dst[2])}", c.views.starts[a])
+	if len(stores) == 0 {
+		// The old prefix is available in dst on both paths.
+		c.line("for i:=0;i<dst[1];i++{*roots[dst[0]+dst[1]+i]=*roots[dst[0]+i]}")
+	}
 	for i, store := range stores {
 		c.line("*roots[dst[0]+dst[1]+%d]=%s", i, c.expr(store.Val))
 	}
@@ -210,6 +244,10 @@ func liveView(v ssa.Value, live liveSet) bool {
 		switch x := use.(type) {
 		case *ssa.IndexAddr:
 			if live[x] {
+				return true
+			}
+		case *ssa.Call:
+			if b, ok := x.Call.Value.(*ssa.Builtin); ok && b.Object() == types.Universe.Lookup("append") && liveView(x, live) {
 				return true
 			}
 		case *ssa.Slice:

@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"runtime"
 	"slices"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
+	modelruntime "github.com/loov/schedtest/internal/runtime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -215,13 +217,13 @@ func (c *compiler) sliceSource(x *ssa.Slice) (string, bool) {
 }
 
 func (c *compiler) reslice(x *ssa.Slice) bool {
-	if c.observers[x.Parent()] || fixed.IsMakeSlice(x) {
+	if c.observers[x.Parent()] {
 		return false
 	}
 	if _, ok := c.sliceSource(x); !ok {
 		return false
 	}
-	if x.Low != nil || x.High != nil {
+	if (x.Low != nil || x.High != nil) && !fixed.IsMakeSlice(x) {
 		c.prints = true
 	}
 	return c.bindView(x)
@@ -262,6 +264,16 @@ func (c *compiler) emitViewIndex(x *ssa.IndexAddr) {
 // unsigned index to the machine word used by the descriptor.
 func (c *compiler) emitReslice(x *ssa.Slice) {
 	base, _ := c.sliceSource(x)
+	if fixed.IsMakeSlice(x) {
+		elem := x.Type().Underlying().(*types.Slice).Elem()
+		size := types.SizesFor("gc", runtime.GOARCH).Sizeof(elem)
+		c.line("{view:=%s", base)
+		n := c.operand(x.High, "length")
+		c.runtimeError(x, fmt.Sprintf("uint64(%s)>%d", n, modelruntime.MaxElements(size, 0)), "makeslice: len out of range")
+		c.runtimeError(x, fmt.Sprintf("uint64(%s)>uint64(view[2])", n), "makeslice: cap out of range")
+		c.line("view[1]=int(%s);%s=view}", n, c.vars[x])
+		return
+	}
 	c.line("{base:=%s", base)
 	bound := func(v ssa.Value, name, fallback string) string {
 		if v == nil {
@@ -298,4 +310,39 @@ func (c *compiler) emitReslice(x *ssa.Slice) {
 		check(x.Low, lo, hi, "[%d:]", "[%d:%d]")
 	}
 	c.line("%s=[3]int{base[0]+int(%s),int(%s)-int(%s),int(%s)-int(%s)}}", c.vars[x], lo, hi, lo, end, lo)
+}
+
+// A fixed view can borrow a Go slice during the call. Go's copy
+// handles both overlap directions without a temporary snapshot.
+func sliceCopy(x *ssa.Call) bool {
+	b, ok := x.Call.Value.(*ssa.Builtin)
+	return ok && b.Object() == types.Universe.Lookup("copy")
+}
+
+func (c *compiler) planCopy(x *ssa.Call) bool {
+	if c.observers[x.Parent()] || len(x.Call.Args) != 2 {
+		return false
+	}
+	for _, arg := range x.Call.Args {
+		v := c.cells[arg]
+		if v == nil || !v.array || v.length != nil || v.indexValue != nil || v.backing == nil || v.backing.selection != "" || len(v.backing.members) > 64 {
+			return false
+		}
+		slice, ok := arg.Type().Underlying().(*types.Slice)
+		if !ok || !scalar(slice.Elem()) {
+			return false
+		}
+	}
+	c.variable(x)
+	return true
+}
+
+func (c *compiler) emitCopy(x *ssa.Call) {
+	view := func(v *cell) string {
+		return fmt.Sprintf("%s[%d:%d]", v.backing.reference(), v.offset, v.offset+len(v.members))
+	}
+	c.line("%s=copy(%s,%s)", c.vars[x], view(c.cells[x.Call.Args[0]]), view(c.cells[x.Call.Args[1]]))
+	if c.memory && len(c.gaps) > 0 {
+		c.line("acted=true")
+	}
 }

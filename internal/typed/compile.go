@@ -831,15 +831,21 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		}
 		return nil
 	}
-	if c.appends[x] != nil {
-		if src, ok := args[0].(*ssa.Slice); ok {
-			if !c.planGrowth(x, src) {
-				return at(fn, x.Pos(), "need a bounded append to an actor view")
-			}
-			return nil
+	if sliceCopy(x) {
+		if !c.planCopy(x) {
+			return at(fn, x.Pos(), "need fixed slice operands for copy")
 		}
+		return nil
 	}
-	if c.appends[x] != nil || c.viewSize(x) != 0 {
+	if c.appends[x] != nil {
+		if _, captured := args[0].(*ssa.UnOp); captured {
+			c.variable(x)
+		} else if !c.planGrowth(x, args[0]) {
+			return at(fn, x.Pos(), "need a bounded append to an actor view")
+		}
+		return nil
+	}
+	if c.viewSize(x) != 0 {
 		c.variable(x)
 		return nil
 	}

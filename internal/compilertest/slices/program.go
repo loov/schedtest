@@ -25,6 +25,7 @@ func Grow(s *st.Scenario) {
 // while an older view and a pointer into it remain live.
 func Overlap(s *st.Scenario) {
 	var out [8]int
+	var done bool
 	s.Go("owner", func(a *st.Actor) {
 		n := a.Choose("length", 2) + 1
 		data := make([]int, n, 3)
@@ -45,6 +46,16 @@ func Overlap(s *st.Scenario) {
 		copy(out[1:5], out[:4])
 		out[6] = *p
 		out[7] = next[len(next)-1]
+		done = true
+	})
+	s.Invariant(func() bool {
+		if !done {
+			return true
+		}
+		short := out[2] == 9 && out[3] == 4
+		long := out[2] == 0 && out[3] == 6
+		return (short || long) && out[0] == 4 && out[1] == 4 &&
+			out[4] == 6 && out[5] == 2 && out[6] == 4 && out[7] == 9
 	})
 }
 

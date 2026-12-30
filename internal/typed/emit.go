@@ -615,6 +615,10 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		}
 		return
 	}
+	if sliceCopy(x) {
+		c.emitCopy(x)
+		return
+	}
 	if stores := c.appends[x]; stores != nil {
 		c.emitAppend(x, stores)
 		return
