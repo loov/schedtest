@@ -10,11 +10,15 @@ import (
 
 type fields map[string]types.Type
 
+var hostSizes = types.SizesFor("gc", runtime.GOARCH)
+var wordAlign = hostSizes.Alignof(types.Typ[types.Int])
+
 // Go cannot hash implicit padding. Group fields by alignment, then
 // name any trailing bytes so a copied snapshot can use one memory
-// hash. Padding is never written. Each part ends at a word boundary.
-func (c *compiler) fields(fields fields) {
-	sizes := types.SizesFor("gc", runtime.GOARCH)
+// hash. Pad the array of actors once instead of rounding every small
+// actor up to a word.
+func (c *compiler) fields(fields fields, align int64) int64 {
+	sizes := hostSizes
 	names := slices.SortedFunc(maps.Keys(fields), func(a, b string) int {
 		return cmp.Or(cmp.Compare(sizes.Alignof(fields[b]), sizes.Alignof(fields[a])), cmp.Compare(a, b))
 	})
@@ -23,14 +27,20 @@ func (c *compiler) fields(fields fields) {
 		t := fields[name]
 		c.line("%s %s", name, t)
 		n += sizes.Sizeof(t)
+		align = max(align, sizes.Alignof(t))
 	}
-	word := sizes.Alignof(types.Typ[types.Int])
-	if pad := -n & (word - 1); pad > 0 {
-		c.line("pad [%d]byte", pad)
-	}
+	return c.pad(n, align)
 }
 
-func (c *compiler) actorFields(fields fields) {
+func (c *compiler) pad(n, align int64) int64 {
+	if pad := -n & (align - 1); pad > 0 {
+		c.line("pad [%d]byte", pad)
+		n += pad
+	}
+	return n
+}
+
+func (c *compiler) actorFields(fields fields) int64 {
 	pc := word(c.lastPC + 2 + len(c.faults))
 	c.line("type %sPC = %s", c.name, pc)
 	fields["pc"] = pc
@@ -55,6 +65,7 @@ func (c *compiler) actorFields(fields fields) {
 		c.lanes.fields = fields
 	}
 	c.line("type %s struct{", c.name)
-	c.fields(fields)
+	size := c.fields(fields, 1)
 	c.line("}")
+	return size
 }

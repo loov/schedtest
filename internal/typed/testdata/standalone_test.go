@@ -3,6 +3,7 @@ package standalone
 import (
 	"strings"
 	"testing"
+	"unsafe"
 )
 
 func TestStackLimit(t *testing.T) {
@@ -254,5 +255,12 @@ func TestTreeBudget(t *testing.T) {
 	s.Resume(0, 0)
 	if !s.Actors[0].Limited() || hasFault(&s.Actors[0]) {
 		t.Fatal(s)
+	}
+}
+
+func TestWorkerSize(t *testing.T) {
+	// Four values, a sum, and one word for all four program counters.
+	if size := unsafe.Sizeof(Collect{}); size > 6*unsafe.Sizeof(int(0)) {
+		t.Fatal(size)
 	}
 }

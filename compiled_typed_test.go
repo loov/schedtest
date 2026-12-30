@@ -318,7 +318,7 @@ func TestTypedStandalone(t *testing.T) {
 	arrays := loadTestPackage(t, sliceDir)
 	race := loadTestPackage(t, "examples/race")
 	for _, fn := range []*ssa.Function{
-		loadTestPackage(t, atomicDir).Func("Panic"),
+		loadTestPackage(t, laneDir).Func("Collect"), loadTestPackage(t, atomicDir).Func("Panic"),
 		groups.Func("Blocked"), groups.Func("Duplicate"),
 		pkg.Func("TreeBudget"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
 		fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
@@ -339,7 +339,7 @@ func TestTypedStandalone(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
-	checkOverlaySuite(t, dir, "TestTreeBudget", "TestTextPanic", "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
+	checkOverlaySuite(t, dir, "TestWorkerSize", "TestTreeBudget", "TestTextPanic", "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
 }
 
 func TestTypedRejections(t *testing.T) {

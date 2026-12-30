@@ -58,7 +58,6 @@ func (c *compiler) emit() []byte {
 	c.depth = c.stackDepth()
 	c.levels = c.staticStack()
 	c.metered = c.needsMeter()
-	c.emitWorld()
 	c.channelCode()
 	c.emitLeaves()
 	c.emitChecks()
@@ -160,7 +159,7 @@ func (c *compiler) emit() []byte {
 	c.emitDefers()
 	// Finished actors have no continuation. Their terminal PC encodes
 	// success, a resource limit or the precise fault, in that order.
-	c.actorFields(fields)
+	c.emitWorld(c.actorFields(fields))
 	c.line("func(s *%s) Done()bool{return s.pc>%d}", c.name, c.lastPC)
 	c.line("func(s *%s) Limited()bool{return s.pc==%d}", c.name, c.lastPC+2)
 	c.line("func (s *%s) Fault()(string,string,bool){switch s.pc{", c.name)

@@ -30,11 +30,6 @@ func (c *compiler) panicBox(x *ssa.MakeInterface) bool {
 	if n, ok := types.Unalias(x.X.Type()).(*types.Named); ok && (n.NumMethods() != 0 || c.panicType == nil) {
 		return false
 	}
-	if textType(x.X.Type()) {
-		c.textPayload = true
-	} else if !isLiteral(x.X) {
-		c.payload = true
-	}
 	return true
 }
 
@@ -59,6 +54,13 @@ func (c *compiler) emitPanic(x *ssa.Panic) {
 }
 
 func (c *compiler) payloadFault(f fault, v ssa.Value, expr string) {
+	// An address proof can remove the last bounds fault after scanning.
+	// Reserve payload storage only for faults that reach emission.
+	if textType(v.Type()) {
+		c.textPayload = true
+	} else {
+		c.payload = true
+	}
 	f.value = v
 	save := func() {
 		if textType(v.Type()) {

@@ -256,7 +256,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 	return at(setup, ins.Pos(), fmt.Sprintf("unsupported setup instruction %T", ins))
 }
 
-func (c *compiler) emitWorld() {
+func (c *compiler) emitWorld(actorSize int64) {
 	if len(c.channels)+len(c.ops) > 0 {
 		c.line("type %sChannels struct{", c.world)
 		c.channelFields()
@@ -289,8 +289,10 @@ func (c *compiler) emitWorld() {
 		}
 		shared[v.field] = t
 	}
-	c.fields(shared)
-	c.line("}; Actors [%d]%s}", len(c.entries), c.name)
+	c.fields(shared, wordAlign)
+	c.line("}; Actors [%d]%s", len(c.entries), c.name)
+	c.pad(int64(len(c.entries))*actorSize, wordAlign)
+	c.line("}")
 	if c.inputType == "" {
 		c.line("func(w *%s) Init(){", c.world)
 	} else {

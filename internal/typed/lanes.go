@@ -1,6 +1,7 @@
 package typed
 
 import (
+	"fmt"
 	"go/token"
 	"go/types"
 	"maps"
@@ -90,6 +91,7 @@ func (c *compiler) planRows() {
 	}
 	fn := c.entries[0].fn
 	var index *ssa.FreeVar
+	positions := map[*cell]bool{}
 	for i, v := range fn.FreeVars {
 		first := c.entries[0].captures[i]
 		if slices.ContainsFunc(c.entries, func(e entry) bool { return e.captures[i] != first }) {
@@ -100,6 +102,7 @@ func (c *compiler) planRows() {
 				if e.captures[i].input != "" {
 					return
 				}
+				positions[e.captures[i]] = true
 				k := e.captures[i].initial
 				if k == nil && id != 0 || k != nil && nonnegative(k, -1) != id {
 					return
@@ -121,6 +124,13 @@ func (c *compiler) planRows() {
 		for _, ins := range c.code(b) {
 			if c.omit[ins] {
 				continue
+			}
+			// A second reference, including a direct global access, could
+			// observe or change the value used as the worker index.
+			for _, p := range ins.Operands(nil) {
+				if p != nil && positions[c.cells[*p]] {
+					return
+				}
 			}
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.BinOp, *ssa.Convert, *ssa.ChangeType:
@@ -185,6 +195,18 @@ func (c *compiler) planRows() {
 		}
 		return false
 	})
+	// The index was the only varying capture. Drop its table and
+	// restore direct fields for any scalars that shared that table.
+	if index != nil {
+		c.shared = slices.DeleteFunc(c.shared, func(v *cell) bool { return positions[v] })
+		for i, v := range c.shared {
+			if v.indexed {
+				v.field = fmt.Sprintf("G%d", i)
+				v.indexed = false
+			}
+		}
+		c.tables = nil
+	}
 	l.exchange = true
 }
 

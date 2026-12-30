@@ -124,9 +124,6 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 	}
 	c.variable(x)
 	c.cells[x] = &cell{typ: x.Type().Underlying().(*types.Pointer).Elem(), field: fmt.Sprintf("%s[%s]", base.field, c.vars[x])}
-	if !c.within(x.Index, len(base.members)) {
-		c.payload = true
-	}
 	return true
 }
 
