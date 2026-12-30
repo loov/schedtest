@@ -25,7 +25,7 @@ func TestFrameMemoryBinding(t *testing.T) {
 		{load, 2, false, slow},
 		{store, 2, false, slow},
 	} {
-		f := new(function)
+		f := new(functionCode)
 		f.ops = []operands{{size: tc.size, rangeResume: tc.resume}}
 		f.slots = map[ssa.Value]int{addr: 0}
 		if !f.bindInputs(0, tc.ins) || f.ops[0].bound != tc.want {
@@ -35,7 +35,7 @@ func TestFrameMemoryBinding(t *testing.T) {
 
 	array := ssa.NewConst(nil, types.NewPointer(types.NewArray(types.Typ[types.Int], 3)))
 	n := ssa.NewConst(constant.MakeInt64(2), types.Typ[types.Int])
-	f := new(function)
+	f := new(functionCode)
 	f.ops = make([]operands, 3)
 	if !f.bindInputs(0, &ssa.Slice{X: array, High: n}) || f.ops[0].total != 3 ||
 		f.bindInputs(1, &ssa.Slice{X: array, Low: n}) ||
@@ -73,7 +73,7 @@ func TestFrameCallBinding(t *testing.T) {
 		{"callee", arg, nil, intrinsics["context.cancel"], slow},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := new(function)
+			f := new(functionCode)
 			f.ops = []operands{{op: tc.intrinsic}}
 			f.slots = map[ssa.Value]int{arg: 1}
 			call := &ssa.Call{Call: ssa.CallCommon{Value: tc.target, Args: tc.args}}
@@ -92,7 +92,7 @@ func TestFrameCallBinding(t *testing.T) {
 // A literal index is the complement of its table slot. Reusing an
 // earlier word must survive later appends and a failed second operand.
 func TestFrameLiterals(t *testing.T) {
-	f := new(function)
+	f := new(functionCode)
 	f.ops = make([]operands, 1)
 	input := func(n int64) int32 {
 		slot, ok := f.frameInput(ssa.NewConst(constant.MakeInt64(n), types.Typ[types.Int64]))
@@ -129,7 +129,7 @@ func TestFrameLiterals(t *testing.T) {
 	if f.bindInputs(0, call) || len(f.literals) != 20 {
 		t.Fatal("failed binding changed literals", f.literals)
 	}
-	active := frame{function: f, regs: []int64{42}}
+	active := frame{function: &function{functionCode: f}, regs: []int64{42}}
 	if active.operand(0) != 42 || active.operand(zero) != 0 || active.operand(one) != 1 {
 		t.Fatal("register or literal changed")
 	}
@@ -154,7 +154,7 @@ func TestFrameCallNext(t *testing.T) {
 			return 37, tc.out
 		}}
 		v := &Executor{mode: tc.mode, t: new(thread)}
-		fn := new(function)
+		fn := &function{functionCode: new(functionCode)}
 		fn.ops = []operands{{bound: modeled, op: op}}
 		f := &frame{function: fn, regs: []int64{0}}
 		stop, next := (frameOps{}).CallNext(v, f, new(ssa.Call))
@@ -171,7 +171,7 @@ func blockLookup(blocks map[uint64]compiledBlock) compiledBlocks {
 // Repeating a shape adds entries to the function's dispatch table.
 // None of the entries should need their own machine-specific closure.
 func TestFrameBlockBinding(t *testing.T) {
-	f := new(function)
+	f := new(functionCode)
 	f.code = make([]ssa.Instruction, 32*frameSpan+1)
 	f.ops = make([]operands, len(f.code))
 	for j := range f.code {
@@ -208,7 +208,7 @@ func TestFrameBlockResume(t *testing.T) {
 		}
 		tail := []ssa.Instruction{new(ssa.FieldAddr), new(ssa.Return)}
 		blocks := make(map[uint64]compiledBlock)
-		f := new(function)
+		f := new(functionCode)
 		for _, part := range [][]ssa.Instruction{head, full, tail} {
 			start := len(f.code)
 			f.code = append(f.code, part...)
@@ -227,7 +227,7 @@ func TestFrameBlockResume(t *testing.T) {
 		f.ops = make([]operands, len(f.code))
 		lookup := blockLookup(blocks)
 		lookup.bind(f)
-		v := &Executor{t: &thread{frames: []frame{{function: f}}}}
+		v := &Executor{t: &thread{frames: []frame{{function: &function{functionCode: f}}}}}
 		for pc := range f.code {
 			v.t.top().pc = pc
 			if v.runCompiled() || v.t.top().pc != -1 {
@@ -264,7 +264,7 @@ func TestFrameExitBinding(t *testing.T) {
 		{"defer two", deferOp(arg, arg), &intrinsic{}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := new(function)
+			f := new(functionCode)
 			f.slots = map[ssa.Value]int{arg: 3}
 			f.ops = []operands{{op: tc.op}}
 			if got := f.bindInputs(0, tc.ins); got != tc.want || f.ops[0].direct != tc.want {

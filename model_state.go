@@ -45,9 +45,8 @@ type modelExecution struct {
 	nilPanicValue int64 // shared *runtime.PanicNilError interface
 	closedDone    int64 // shared channel for contexts canceled before Done
 	indexed       *lanes
-	reference     bool
 	retained      int64
-	analysis
+	*compiledProgram
 	executionConfig
 	mu              sync.RWMutex
 	scratch         []byte
@@ -63,10 +62,7 @@ type modelExecution struct {
 	savedActors     []thread
 	words           arena[int64]
 	frames          arena[frame]
-	inputs          arena[registerInput]
-	funcs           map[*ssa.Function]*function
-	list            []*function
-	deferred        []deferredOperation
+	list            []function
 	strings         map[string]int64
 	text            []string
 	textBytes       int64
@@ -697,14 +693,15 @@ func (p *modelExecution) historyLayout(root *ssa.Function) bool {
 	return true
 }
 
-// initialize creates the initial program and heap for a scenario.
-func (run executionConfig) initialize(root *ssa.Function, flat bool, a analysis) *image {
+// initialize gives each machine its own heap, snapshots and register bases.
+func (b modelBinding) initialize(reference bool) *image {
+	root := b.graph.root
+	code := b.graph.program(programKey{blocks: b.blocks, reference: reference, shared: b.shared})
 	p := &modelExecution{
-		executionConfig: run,
-		reference:       flat,
+		executionConfig: b.executionConfig,
 		capturesTest:    len(root.FreeVars) != 0,
-		analysis:        a,
-		funcs:           map[*ssa.Function]*function{},
+		compiledProgram: code,
+		list:            code.newFunctions(),
 		frameRefs:       make(map[int64][]heapRef),
 		objectLayouts:   make(map[int64][]object),
 		localLayouts:    make(map[int64][]object),
@@ -725,42 +722,34 @@ func (run executionConfig) initialize(root *ssa.Function, flat bool, a analysis)
 		panic(limitation(fmt.Sprintf("%s: history layout does not match the test binary", root.Prog.Fset.Position(root.Pos()))))
 	}
 	s := &image{modelExecution: p, now: 1}
-	if flat {
+	if reference {
 		s.flat = []int64{}
 	} else {
 		p.initPages()
 	}
 	s.alloc(1)
-	if a.contexts {
+	if p.contexts {
 		p.contextRoot = s.alloc(1)
 		p.contextTail = s.alloc(1)
 	}
-	p.holders = p.holders || p.directivesLock()
-	// Validate the full call graph before evaluating package initializers
-	// or setup, including the comparison peer and full-copy replays.
-	if p.compiledBlocks != nil {
-		if !p.sharedMemory {
-			p.directLimit = p.stepLimit
-		}
-		for _, fn := range a.functions {
-			p.compiledFunction(fn)
-		}
+	if !p.sharedMemory {
+		p.directLimit = p.stepLimit
 	}
 	setup := Executor{image: s, t: new(thread), mode: inSetup}
-	if a.contexts {
+	if p.contexts {
 		p.closedDone = setup.channel(0, nil)
 		setup.Store(p.closedDone+1, 1)
 	}
-	if a.panicNil != 0 {
+	if p.panicNil != 0 {
 		// panic(nil) creates a zero-sized PanicNilError. The runtime
 		// returns the same non-nil pointer on successive panics.
-		elem := p.tables[a.panicNil-1].typ.Underlying().(*types.Pointer).Elem()
+		elem := p.tables[p.panicNil-1].typ.Underlying().(*types.Pointer).Elem()
 		addr := setup.allocate(width(elem), elem)
-		p.nilPanicValue = -stackBase - p.pack(a.panicNil, addr)
+		p.nilPanicValue = -stackBase - p.pack(p.panicNil, addr)
 	}
 	setup.initGlobals()
-	if a.pkgInit != nil {
-		setup.push(p.function(a.pkgInit), nil, nil)
+	if p.pkgInit != nil {
+		setup.push(p.function(p.pkgInit), nil, nil)
 		setup.run()
 		if s.failure != "" {
 			s.raise()
@@ -782,9 +771,9 @@ func (run executionConfig) initialize(root *ssa.Function, flat bool, a analysis)
 		}
 		value := setup.input(param.Type(), p.input)
 		args = append(args, value)
-		if a.invariant != nil {
-			p.checks = append(p.checks, p.pack(p.function(a.invariant).id, value))
-			pos := a.invariant.Prog.Fset.Position(a.invariant.Pos())
+		if p.invariant != nil {
+			p.checks = append(p.checks, p.pack(p.function(p.invariant).id, value))
+			pos := p.invariant.Prog.Fset.Position(p.invariant.Pos())
 			p.checkSites = append(p.checkSites, fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line))
 		}
 	}
@@ -801,17 +790,17 @@ func (run executionConfig) initialize(root *ssa.Function, flat bool, a analysis)
 	p.retained += bytesOf(p.fixed)
 	p.fixedTimers = len(s.timers)
 	p.fixedEnd = s.size
-	p.typeChecks = setup.findTypeChecks(a.typeInvariants)
+	p.typeChecks = setup.findTypeChecks(p.typeInvariants)
 	s.initScratch()
 	if p.children > 0 {
 		s.actors = append(s.actors, make([]thread, p.children)...)
 	}
-	if a.timed {
+	if p.timed {
 		s.actors = append(s.actors, make([]thread, callbackSlots)...)
-		if a.dispatchTimers {
+		if p.dispatchTimers {
 			s.actors = append(s.actors, thread{})
 		}
-		if a.contexts {
+		if p.contexts {
 			// A deadline has no calling actor to finish propagation.
 			s.actors = append(s.actors, thread{})
 		}
@@ -834,10 +823,10 @@ func (run executionConfig) initialize(root *ssa.Function, flat bool, a analysis)
 }
 
 // build wires the selected execution mode into the search machine.
-func (run executionConfig) build(root *ssa.Function, mode ModelMode, a analysis, terminal terminalCheck) Machine[ModelState] {
-	s := run.initialize(root, mode != ModelOptimized, a)
+func (b modelBinding) build(mode ModelMode, terminal terminalCheck) Machine[ModelState] {
+	s := b.initialize(mode != ModelOptimized)
 	if mode == ModelCompare {
-		peer := run.initialize(root, false, a)
+		peer := b.initialize(false)
 		peer.freeze()
 		s.peer = peer
 		if msg := s.difference(peer); msg != "" {
@@ -860,7 +849,7 @@ func (run executionConfig) build(root *ssa.Function, mode ModelMode, a analysis,
 		defer p.mu.Unlock()
 		return p.view(state).offer(id)
 	}
-	p.fullCopy = func() Machine[ModelState] { return run.build(root, ModelReference, a, terminal) }
+	p.fullCopy = func() Machine[ModelState] { return b.build(ModelReference, terminal) }
 	peer := s.peer
 	m.StorageBytes = func() int64 {
 		p.mu.RLock()
@@ -969,7 +958,7 @@ func (run executionConfig) build(root *ssa.Function, mode ModelMode, a analysis,
 		defer p.mu.Unlock()
 		return p.view(state).terminal()
 	}
-	if a.timed {
+	if p.timed {
 		m.Delay = func(state ModelState) time.Duration {
 			p.mu.Lock()
 			defer p.mu.Unlock()
@@ -979,7 +968,7 @@ func (run executionConfig) build(root *ssa.Function, mode ModelMode, a analysis,
 	if terminal != nil {
 		m.Terminal = terminal(m, mode == ModelReference)
 	}
-	if s.flat == nil && !a.probes && !a.waiters {
+	if s.flat == nil && !p.probes && !p.waiters {
 		p.reductions(&m)
 		built := m
 		m.built = &built

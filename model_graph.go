@@ -20,11 +20,12 @@ type compiledRoot struct {
 	variant        string
 }
 
-// managedGraph contains only source facts. Bind a copy of the analysis
-// to each machine before attaching input, limits, storage or observers.
+// A source graph owns all programs compiled from it. Dropping an edited
+// graph releases its code once the last machine using it is gone.
 type managedGraph struct {
 	root     *ssa.Function
 	analysis analysis
+	programs onceCache[programKey, *compiledProgram]
 }
 
 // A block table binds already analyzed code. Only source identity and

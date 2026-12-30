@@ -17,7 +17,6 @@ import (
 // analysis records the functions, globals and call targets reachable from a
 // scenario.
 type analysis struct {
-	compiledBlocks *compiledBlocks
 	preinitialized map[ssa.Instruction]bool
 	unusedClosures map[*ssa.MakeClosure]bool
 
@@ -66,7 +65,7 @@ type analysis struct {
 	tryWriter      bool // TryLock can observe the internal writer mutex
 	tryLocks       bool // TryLock, TryRLock or a contract can see a held lock
 	syncState      bool // a contract reads a WaitGroup, Once or Cond
-	holders        bool // a contract or lock order needs to know who holds a lock, see thread.held. initialize sets it for a directive that locks
+	holders        bool // a contract or lock order needs to know who holds a lock, see thread.held. compilation sets it for a directive that locks
 	// typeInvariants maps a type with //schedtest:invariant directives to
 	// the method that checks them.
 	typeInvariants  map[types.Type]*ssa.Function

@@ -18,7 +18,7 @@ func TestReplayScheduling(t *testing.T) {
 	*replayFlag = replayFile.Schedule
 	steps := 0
 	m := Machine[ModelState]{
-		model: &modelExecution{entryLabels: []string{"worker"}}, Actors: 1,
+		model: &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"worker"}}, Actors: 1,
 		Offer: func(s ModelState, id int) (string, int) {
 			if s == 0 {
 				return "worker", 1

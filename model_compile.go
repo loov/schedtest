@@ -35,6 +35,13 @@ type executionConfig struct {
 	historyTypes          []reflect.Type
 }
 
+type modelBinding struct {
+	graph  *managedGraph
+	blocks *compiledBlocks
+	shared bool
+	executionConfig
+}
+
 func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoot, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine Machine[ModelState], err error) {
 	if compiled == nil || compiled.code == nil || *compiled.code == nil {
 		return machine, errMissingBoundary
@@ -61,8 +68,6 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 	if err != nil {
 		return machine, err
 	}
-	root := graph.root
-	a := graph.analysis
 	run := executionConfig{
 		depthLimit:   cmp.Or(cfg.MaxCallDepth, maxCallDepth),
 		stepLimit:    cmp.Or(cfg.MaxInstructions, instructionLimit),
@@ -71,22 +76,20 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 		input:        reflect.ValueOf(input),
 		historyTypes: history,
 	}
-	if a.spawns {
+	if graph.analysis.spawns {
 		run.children = cmp.Or(cfg.Goroutines, 8)
 	}
 	for _, t := range history {
 		historyWidth(t)
 	}
-	a.compiledBlocks = compiled.code
-	machine = run.build(root, cfg.Mode, a, terminal)
+	binding := modelBinding{graph: graph, blocks: compiled.code, shared: cfg.SharedMemory, executionConfig: run}
+	machine = binding.build(cfg.Mode, terminal)
 	if check != nil {
 		err = check(cfg, scenario, input, len(history) != 0, func(shared bool) Machine[ModelState] {
-			// Reuse the loaded package, including any overlaid source.
-			options := a
-			if shared {
-				options.sharedMemory, options.guarded, options.uncached = true, true, true
-			}
-			return run.build(root, cfg.Mode, options, terminal)
+			// Crosscheck can also schedule memory accesses in the same source graph.
+			checked := binding
+			checked.shared = checked.shared || shared
+			return checked.build(cfg.Mode, terminal)
 		})
 	}
 	return machine, err
@@ -260,7 +263,7 @@ type operands struct {
 	gap                 gapRule    // of op, or what directiveParks says for the start of a directive
 	basic               uint8      // result kind of a bound narrow integer operation
 	locks               bool       // the directive that starts here may take a lock, see waitLock
-	deferred            int64      // of a defer statement with an op, its place in program.deferred plus one
+	deferred            int64      // of a defer statement with an op, its place in compiledProgram.deferred plus one
 	dst                 int
 	x, y                int32
 	offset, size, total int64
@@ -281,13 +284,17 @@ type functionLayout struct {
 	unshared bool // loads and stores do not park, see libraryStep
 }
 
-// A function owns the machine's saved register bases and operations.
-// Managed frames may share a template.
-type function struct {
+// functionCode contains only immutable instructions and register numbers.
+type functionCode struct {
 	functionLayout
 	frameTemplate
+	id int64
+}
+
+// A function pairs shared code with the saved registers for one execution.
+type function struct {
+	*functionCode
 	keep []*registerLayout
-	id   int64
 }
 
 // deferredOperation is an operation that a defer statement calls, with the
@@ -297,10 +304,10 @@ type deferredOperation struct {
 	operands []types.Type
 }
 
-// deferOperation returns the place of a deferred operation in program.deferred
+// deferOperation returns the place of a deferred operation in compiledProgram.deferred
 // plus one. Calls with the same types share it, so that where the program
 // deferred a call does not tell two states apart.
-func (p *modelExecution) deferOperation(op *intrinsic, c *ssa.CallCommon) int64 {
+func (p *programBuilder) deferOperation(op *intrinsic, c *ssa.CallCommon) int64 {
 	d := deferredOperation{op: op}
 	if op.has(takesCallee) {
 		d.operands = append(d.operands, c.Value.Type())
@@ -352,13 +359,12 @@ func blankField(addr ssa.Value) bool {
 	}
 }
 
-// function compiles fn once per program and reuses its register layout on
-// later calls.
+// function looks up a call target before replacement.
 func (p *modelExecution) function(fn *ssa.Function) *function {
 	return p.compiledFunction(p.resolveFunction(fn))
 }
 
-func (p *modelExecution) resolveFunction(fn *ssa.Function) *ssa.Function {
+func (p *analysis) resolveFunction(fn *ssa.Function) *ssa.Function {
 	if impl := p.replacements[fn]; impl != nil {
 		return impl
 	}
@@ -368,19 +374,11 @@ func (p *modelExecution) resolveFunction(fn *ssa.Function) *ssa.Function {
 // compiledFunction takes a target that already accounts for Replace.
 // A replacement may itself be replaced at a different call site.
 func (p *modelExecution) compiledFunction(fn *ssa.Function) *function {
-	if f := p.funcs[fn]; f != nil {
-		return f
+	code := p.funcs[fn]
+	if code == nil {
+		panic(limitation(fmt.Sprintf("%s: missing compiled function %s", fn.Prog.Fset.Position(fn.Pos()), fn)))
 	}
-	// Publish f only once it is complete. A panic below leaves no
-	// half-built function for a later call to find.
-	f := &function{id: int64(len(p.list)), functionLayout: p.layout(fn)}
-	if !p.reference {
-		f.keep = make([]*registerLayout, len(f.code))
-	}
-	p.bindFunction(f)
-	p.funcs[fn] = f
-	p.list = append(p.list, f)
-	return f
+	return &p.list[code.id]
 }
 
 // describe resolves the operation and checks storage widths in both
@@ -419,7 +417,7 @@ func (op *operands) describe(a *analysis, ins ssa.Instruction) {
 	}
 }
 
-func (p *modelExecution) bindFunction(f *function) {
+func (p *programBuilder) bindFunction(f *functionCode) {
 	templates := p.frameTemplates(f.fn)
 	key := frameKey{f.fn, p.compiledBlocks}
 	if templates != nil {
@@ -484,7 +482,7 @@ func (p *modelExecution) bindFunction(f *function) {
 // layout shares source analysis between machines built from the same
 // SSA program. Package initialization can omit different instructions
 // after planArray and importInit. Keep it and the reference run private.
-func (p *modelExecution) layout(fn *ssa.Function) functionLayout {
+func (p *programBuilder) layout(fn *ssa.Function) functionLayout {
 	if fn == p.pkgInit {
 		return buildLayout(fn, &p.analysis)
 	}

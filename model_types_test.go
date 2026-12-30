@@ -38,7 +38,7 @@ func TestLocalTypeNumbers(t *testing.T) {
 	prog := ssa.NewProgram(fset, 0)
 	src := prog.CreatePackage(pkg, files, info, true)
 	typeinfo.NumberLocals(src, files)
-	p := modelExecution{analysis: analysis{functions: []*ssa.Function{src.Func("second")}}}
+	p := modelExecution{compiledProgram: &compiledProgram{analysis: analysis{functions: []*ssa.Function{src.Func("second")}}}}
 	for id, obj := range info.Defs {
 		if id.Name == "item" {
 			if got := p.writeType(obj.Type(), true); got != "example/p.item·2" {

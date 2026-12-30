@@ -19,11 +19,11 @@ func TestSharedFunctionLayout(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range runs {
 		wg.Go(func() {
-			p := &modelExecution{funcs: map[*ssa.Function]*function{}}
+			g := &managedGraph{analysis: analysis{functions: []*ssa.Function{fn}}}
 			if i%2 == 0 {
-				p.yields = map[*ssa.Function]bool{pause: true}
+				g.analysis.yields = map[*ssa.Function]bool{pause: true}
 			}
-			f := p.compiledFunction(fn)
+			f := &g.program(programKey{}).newFunctions()[0]
 			f.keep[0] = &registerLayout{baseID: int64(i)}
 			runs[i] = f
 		})
@@ -38,18 +38,18 @@ func TestSharedFunctionLayout(t *testing.T) {
 			t.Errorf("machine %d got another machine's binding or snapshot", i)
 		}
 	}
-	ref := (&modelExecution{reference: true}).layout(fn)
+	ref := (&programBuilder{compiledProgram: &compiledProgram{reference: true}}).layout(fn)
 	if &ref.code[0] == &first.code[0] {
 		t.Fatal("reference reused the optimized layout")
 	}
-	edited := (&modelExecution{}).layout(layoutPackage(t, "0").Func("run"))
+	edited := (&programBuilder{compiledProgram: new(compiledProgram)}).layout(layoutPackage(t, "0").Func("run"))
 	if len(edited.code) >= len(first.code) {
 		t.Fatal("overlay retained the original load")
 	}
 
 	// A folded global initializer omits the store only in that machine.
 	init := pkg.Func("init")
-	p := &modelExecution{analysis: analysis{pkgInit: init}}
+	p := &programBuilder{compiledProgram: &compiledProgram{analysis: analysis{pkgInit: init}}}
 	full := p.layout(init)
 	for _, ins := range full.code {
 		if store, ok := ins.(*ssa.Store); ok && store.Addr == pkg.Var("global") {
@@ -85,7 +85,7 @@ func TestFrameTemplate(t *testing.T) {
 	fn, pause, cleanup := pkg.Func("run"), pkg.Func("pause"), pkg.Func("cleanup")
 	blocks := make(map[uint64]compiledBlock)
 	for _, body := range []*ssa.Function{fn, cleanup} {
-		for code := (&modelExecution{}).layout(body).code; len(code) > 0; {
+		for code := (&programBuilder{compiledProgram: new(compiledProgram)}).layout(body).code; len(code) > 0; {
 			shape, n, err := frameShape(code)
 			if err != nil {
 				t.Fatal(err)
@@ -95,52 +95,56 @@ func TestFrameTemplate(t *testing.T) {
 		}
 	}
 	lookup := blockLookup(blocks)
-	machine := func() *modelExecution {
-		return &modelExecution{analysis: analysis{compiledBlocks: &lookup}, funcs: map[*ssa.Function]*function{}}
-	}
+	graph := &managedGraph{analysis: analysis{functions: []*ssa.Function{fn}}}
+	key := programKey{blocks: &lookup}
 	var runs [8]*function
 	var wg sync.WaitGroup
 	for i := range runs {
 		wg.Go(func() {
-			p := machine()
-			p.sharedMemory = i%2 == 0
-			runs[i] = p.compiledFunction(fn)
+			mode := key
+			mode.shared = i%2 == 0
+			runs[i] = &graph.program(mode).newFunctions()[0]
 		})
 	}
 	wg.Wait()
 	first := runs[0]
-	for _, other := range runs[1:] {
+	for i, other := range runs {
+		if i == 0 {
+			continue
+		}
 		if &first.ops[0] != &other.ops[0] || &first.keep[0] == &other.keep[0] {
 			t.Fatal("expected shared operations and private saved registers")
 		}
+		if (first.functionCode == other.functionCode) != (i%2 == 0) {
+			t.Fatal("compiled program crossed scheduling modes or was bound twice")
+		}
 	}
-	missing := machine()
+
+	// Neither a successful lookup in another table nor a prior failed bind
+	// can supply a partially compiled program.
 	empty := compiledBlocks(func(uint64) compiledBlock { return nil })
-	missing.compiledBlocks = &empty
-	if withinLimits(func() { missing.compiledFunction(fn) }) || missing.funcs[fn] != nil {
-		t.Fatal("accepted a missing block")
+	for range 2 {
+		if withinLimits(func() { graph.program(programKey{blocks: &empty}) }) {
+			t.Fatal("accepted a missing block")
+		}
 	}
-	yield := machine()
-	yield.yields = map[*ssa.Function]bool{pause: true}
-	if yield.compiledFunction(fn).ops[0].op != intrinsics["runtime.Gosched"] || first.ops[0].op != nil {
+	yield := &managedGraph{analysis: analysis{functions: []*ssa.Function{fn}, yields: map[*ssa.Function]bool{pause: true}}}
+	if yield.program(key).funcs[fn].ops[0].op != intrinsics["runtime.Gosched"] || first.ops[0].op != nil {
 		t.Fatal("reused the wrong call binding")
 	}
-	reject := machine()
-	reject.reject = map[*ssa.Function]string{pause: "unsupported"}
-	if reject.compiledFunction(fn).ops[0].op != rejected {
+	reject := &managedGraph{analysis: analysis{functions: []*ssa.Function{fn}, reject: map[*ssa.Function]string{pause: "unsupported"}}}
+	if reject.program(key).funcs[fn].ops[0].op != rejected {
 		t.Fatal("lost a rejection")
 	}
-	ref := machine()
-	ref.reference = true
-	if ref.compiledFunction(fn).ops[0].direct {
+	if graph.program(programKey{blocks: &lookup, reference: true}).funcs[fn].ops[0].direct {
 		t.Fatal("reference used the optimized call")
 	}
 	// The same deferred operation can occupy a different index.
 	for n := range 2 {
-		p := machine()
-		p.deferred = make([]deferredOperation, n)
-		f := p.compiledFunction(cleanup)
-		if len(p.deferred) != n+1 || f.ops[0].deferred != int64(n+1) {
+		b := programBuilder{compiledProgram: &compiledProgram{compiledBlocks: &lookup, deferred: make([]deferredOperation, n)}}
+		f := &functionCode{functionLayout: b.layout(cleanup)}
+		b.bindFunction(f)
+		if len(b.deferred) != n+1 || f.ops[0].deferred != int64(n+1) {
 			t.Fatal("reused a deferred operation index")
 		}
 	}

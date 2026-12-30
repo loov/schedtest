@@ -122,7 +122,7 @@ func (v *Executor) invoke(fn int64, args ...int64) {
 		panic(nilDereference)
 	}
 	closure := v.values[fn]
-	v.push(v.list[closure[0]], closure[1:], args)
+	v.push(&v.list[closure[0]], closure[1:], args)
 }
 
 // A callback passed directly to a probe or check may be the stop
@@ -885,7 +885,7 @@ func (frameOps) OperandCheck(v *Executor, f *frame, i *flow.OperandCheck) bool {
 // deferCall puts the call at the current instruction on the list of f with the
 // operands it has now. The first word of an entry is the function to call or,
 // for an operation of the model, a negative number that stands for an element
-// of program.deferred.
+// of compiledProgram.deferred.
 func (v *Executor) deferCall(f *frame, c *ssa.CallCommon) {
 	var buf [8]int64
 	data := buf[:0]

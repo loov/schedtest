@@ -49,7 +49,7 @@ func TestSmallRegisterSnapshots(t *testing.T) {
 			live |= 1 << (2*i + 1)
 			regs[2*i+1] = int64(i + 1)
 		}
-		fn := &function{keep: make([]*registerLayout, 1)}
+		fn := &function{functionCode: &functionCode{}, keep: make([]*registerLayout, 1)}
 		fn.live = [][]uint64{{live}}
 		save := func() int64 {
 			id := p.saveRegisters(&frame{function: fn, regs: slices.Clone(regs)})
@@ -80,7 +80,7 @@ func TestSmallRegisterSnapshots(t *testing.T) {
 // registers.
 func TestRegisterSnapshots(t *testing.T) {
 	p := &modelExecution{values: [][]int64{nil}, tuples: map[string]int64{}}
-	fn := &function{keep: make([]*registerLayout, 1)}
+	fn := &function{functionCode: &functionCode{}, keep: make([]*registerLayout, 1)}
 	fn.live = [][]uint64{{0xff << 1}}
 	save := func(values ...int64) int64 {
 		input := append([]int64{123}, values...)

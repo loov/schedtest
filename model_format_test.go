@@ -152,7 +152,7 @@ func TestDeepJoinText(t *testing.T) {
 		heap = append(heap, 0, -2, root, leaf)
 		root = next
 	}
-	v := Executor{image: &image{modelExecution: &modelExecution{text: []string{"", "x"}}, flat: heap, size: int64(len(heap))}}
+	v := Executor{image: &image{modelExecution: &modelExecution{compiledProgram: new(compiledProgram), text: []string{"", "x"}}, flat: heap, size: int64(len(heap))}}
 	want := strings.Repeat("x\n", depth) + "x"
 	allocs := testing.AllocsPerRun(3, func() {
 		if v.errorText(root) != want {

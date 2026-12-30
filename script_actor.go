@@ -161,7 +161,7 @@ func (p *modelExecution) selectChild(state ModelState, a actorSelector) (int, *C
 		variant := -1
 		for tm := range s.pendingCallbacks {
 			variant++
-			if a.function != "" && (tm.callback == nilFunc || scriptName(s.list[s.values[tm.callback][0]]) != a.function) {
+			if a.function != "" && (tm.callback == nilFunc || scriptName(&s.list[s.values[tm.callback][0]]) != a.function) {
 				continue
 			}
 			if a.indexed && a.index != 0 {

@@ -46,7 +46,7 @@ func TestCompiledDepthAnalysis(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p := &modelExecution{analysis: a}
+			p := &modelExecution{compiledProgram: &compiledProgram{analysis: a}}
 			for _, mode := range []struct {
 				frame *ssa.Function
 				want  int

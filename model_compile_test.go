@@ -88,18 +88,34 @@ func TestManagedBindingGraph(t *testing.T) {
 		if m.model.stepLimit != cfg.MaxInstructions || m.model.input.Int() != int64(n) || m.model.sharedMemory != cfg.SharedMemory {
 			t.Fatal("wrong model inputs or limits")
 		}
-		if _, err := m.Explore(Options{}); err != nil {
-			t.Fatal(err)
+		stats, err := m.Explore(Options{Exhaustive: true})
+		if err != nil || !stats.Complete || stats.Runs != n {
+			t.Fatalf("input %d: got %+v, %v", n, stats, err)
 		}
 		return m.model
 	}
 	base := compile(t, 2, ModelConfig{MaxInstructions: 10000})
+	ref := base.fullCopy().model
+	if ref.compiledProgram == base.compiledProgram || &ref.functions[0] != &base.functions[0] {
+		t.Fatal("reference must share the source graph and bind its own code")
+	}
 	for _, n := range []int{3, 5, 7, 9} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
 			t.Parallel()
-			p := compile(t, n, ModelConfig{Mode: ModelReference, MaxInstructions: 10000 + n})
-			if p == base || &p.functions[0] != &base.functions[0] {
-				t.Error("expected a fresh machine sharing the analyzed graph")
+			for _, mode := range []ModelMode{ModelOptimized, ModelReference, ModelCompare} {
+				p := compile(t, n, ModelConfig{Mode: mode, MaxInstructions: 10000 + n})
+				want := base
+				if mode != ModelOptimized {
+					want = ref
+				}
+				if p == want || p.compiledProgram != want.compiledProgram || &p.list[0] == &want.list[0] {
+					t.Fatalf("mode %d: expected private execution with shared code", mode)
+				}
+				for i, f := range p.list {
+					if len(f.keep) > 0 && &f.keep[0] == &want.list[i].keep[0] {
+						t.Fatalf("mode %d: shared saved registers for %s", mode, f.fn)
+					}
+				}
 			}
 		})
 	}

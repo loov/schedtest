@@ -86,7 +86,7 @@ func (f *frame) phi(edge phiEdge) int {
 
 // branchTarget binds all phi moves on one edge or leaves the edge to
 // branch. The caller rolls back literals and edges if either arm fails.
-func (f *function) branchTarget(from *ssa.BasicBlock, index int, input func(ssa.Value) (int32, bool)) (int32, bool) {
+func (f *functionCode) branchTarget(from *ssa.BasicBlock, index int, input func(ssa.Value) (int32, bool)) (int32, bool) {
 	to := from.Succs[index]
 	start := f.start[to]
 	if _, hasPhi := to.Instrs[0].(*ssa.Phi); !hasPhi {
@@ -153,7 +153,7 @@ type registerInput struct {
 // bindInputs resolves the operands used by a generated frame operation.
 // Read the registers anew on each visit, including after a suspension.
 // Leave boxing and interning until the original instruction runs.
-func (f *function) bindInputs(pc int, ins ssa.Instruction) bool {
+func (f *functionCode) bindInputs(pc int, ins ssa.Instruction) bool {
 	op := &f.ops[pc]
 	var bound opcode
 	var x, y ssa.Value
@@ -302,7 +302,7 @@ func sliceLen(c *ssa.CallCommon) bool {
 	return ok
 }
 
-func (f *function) frameInput(x ssa.Value) (int32, bool) {
+func (f *functionCode) frameInput(x ssa.Value) (int32, bool) {
 	if slot, ok := f.slots[x]; ok {
 		return int32(slot), true
 	}
@@ -342,7 +342,7 @@ func (f *function) frameInput(x ssa.Value) (int32, bool) {
 
 // cacheInputs resolves the register operands of instructions that still
 // run through eval. Skip wide calls and selects to bound the linear scan.
-func (p *modelExecution) cacheInputs(f *function) {
+func (p *programBuilder) cacheInputs(f *functionCode) {
 	var buf [8]*ssa.Value
 	var inputs [len(buf)]registerInput
 	for pc, ins := range f.code {

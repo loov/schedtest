@@ -62,8 +62,8 @@ func TestActorKey(t *testing.T) {
 // a frame and the parts of a thread that the actor key leaves to it.
 func TestFrameKey(t *testing.T) {
 	layout := functionLayout{slots: map[ssa.Value]int{new(ssa.Parameter): 0}, live: [][]uint64{{1}, {1}}}
-	first := &function{id: 1, functionLayout: layout, keep: make([]*registerLayout, 2)}
-	second := &function{id: 2, functionLayout: layout, keep: make([]*registerLayout, 2)}
+	first := &function{functionCode: &functionCode{id: 1, functionLayout: layout}, keep: make([]*registerLayout, 2)}
+	second := &function{functionCode: &functionCode{id: 2, functionLayout: layout}, keep: make([]*registerLayout, 2)}
 	continuation := func() thread {
 		return thread{frames: []frame{{function: first, regs: []int64{0}, unwind: 1}}}
 	}
@@ -167,7 +167,7 @@ func TestFrameKey(t *testing.T) {
 // Decoding into a reused view must restore every part of the key, even
 // when timer counts shrink and a waiter changes without moving its PC.
 func TestSnapshotViews(t *testing.T) {
-	p := &modelExecution{
+	p := &modelExecution{compiledProgram: new(compiledProgram),
 		actorCount:    2,
 		actorIDs:      make(map[actorKey]uint32),
 		strings:       make(map[string]int64),
@@ -300,7 +300,7 @@ func TestObjectBufferReuse(t *testing.T) {
 }
 
 func TestSnapshotChunks(t *testing.T) {
-	p := &modelExecution{
+	p := &modelExecution{compiledProgram: new(compiledProgram),
 		strings: make(map[string]int64),
 	}
 	s := &image{modelExecution: p}
@@ -373,7 +373,7 @@ func TestDecodeTrailingBytes(t *testing.T) {
 // TestRestoredDefers mutates two depths as collection does. Neither a
 // sibling nor a later restore may see a previous step's mutable list.
 func TestRestoredDefers(t *testing.T) {
-	fn := &function{keep: []*registerLayout{{}}}
+	fn := &function{functionCode: &functionCode{}, keep: []*registerLayout{{}}}
 	saved := thread{frameID: 1, frames: []frame{{function: fn, defers: []int64{1, 2}}, {function: fn, defers: []int64{3}}}}
 	var w workspace
 	if n := testing.AllocsPerRun(25, func() {

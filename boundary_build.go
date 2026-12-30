@@ -60,7 +60,7 @@ func emitFixedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src 
 
 func fixedConfig(fn *ssa.Function, a *analysis, frame *ssa.Function) (ssac.FixedConfig, error) {
 	// Match initialize, including a directive that acquires a lock.
-	p := &modelExecution{analysis: *a}
+	p := &modelExecution{compiledProgram: &compiledProgram{analysis: *a}}
 	holders := a.holders || p.directivesLock()
 	locks := ssac.LockObservations{TryLocks: a.tryLocks, TryWriter: a.tryWriter, Holders: holders, SyncState: a.syncState}
 	// FreshGlobals records zeroed cells and relies on executing the

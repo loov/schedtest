@@ -119,7 +119,7 @@ func TestSourceMutationLimitation(t *testing.T) {
 // as an error.
 func TestSourceMutationScript(t *testing.T) {
 	m := Machine[ModelState]{
-		model: &modelExecution{entryLabels: []string{"writer"}}, Actors: 1,
+		model: &modelExecution{compiledProgram: new(compiledProgram), entryLabels: []string{"writer"}}, Actors: 1,
 		Offer: func(s ModelState, i int) (string, int) {
 			if s != 0 {
 				return "", 0

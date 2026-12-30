@@ -89,10 +89,14 @@ only the most recent edited source variant so a mutation run can
 release earlier programs. Existing machines keep their own graphs
 alive and can still replay after eviction.
 
-Each machine binds the generated blocks and owns its inputs, limits,
-heap and stacks. A program counter selects
-a block and entry offset, so a return or a wakeup can resume partway
-through a block. Each instruction checks its own budget and shared
+The graph binds each [compiled program](../model_program.go) once per
+block table and execution mode. Optimized and reference execution have
+separate bindings. Machines share the instructions and deferred call
+descriptors. Each [execution](../model_state.go) owns its input, limits,
+heap, stacks, saved registers and snapshots.
+
+A program counter selects a block and entry offset, so a return or a
+wakeup can resume partway through a block. Each instruction checks its own budget and shared
 accesses. The [frame tests](../internal/compilertest/boundary/frames_test.go)
 cover recursive calls, parked closures and shared slices.
 
@@ -199,7 +203,7 @@ option, reduction or callback until it knows about it.
 
 Each worker in an indexed symmetry search keeps runnable snapshots
 along its current path. Workers share the visited index and transition
-cache. They serialize access to interned program data, so adding workers
+cache. They serialize access to interned values in one machine, so adding workers
 can slow a search. The index sorts the lane IDs, interns each half and
 records visited combinations in bitmaps. Each bit identifies both
 halves and the shared memory exactly. Larger IDs fall back to complete

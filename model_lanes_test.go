@@ -49,7 +49,7 @@ func TestLaneWaitAddress(t *testing.T) {
 // TestLaneSuspends checks that the scan takes a modeled call for a part of a
 // step only if the interpreter runs it without a scheduling point.
 func TestLaneSuspends(t *testing.T) {
-	c := &laneScan{image: &image{modelExecution: &modelExecution{}}}
+	c := &laneScan{image: &image{modelExecution: &modelExecution{compiledProgram: new(compiledProgram)}}}
 	inside := 0
 	for name, op := range intrinsics {
 		if !c.suspends(&ssa.Call{}, op) {
@@ -62,7 +62,7 @@ func TestLaneSuspends(t *testing.T) {
 		t.Error("the scan lets no other actor run at a go statement")
 	}
 	// With SharedMemory the interpreter stops at whatever touches the heap.
-	shared := &laneScan{image: &image{modelExecution: &modelExecution{analysis: analysis{sharedMemory: true}}}}
+	shared := &laneScan{image: &image{modelExecution: &modelExecution{compiledProgram: &compiledProgram{analysis: analysis{sharedMemory: true}}}}}
 	for _, ins := range []ssa.Instruction{&ssa.Store{}, &ssa.UnOp{Op: token.MUL}, &ssa.MapUpdate{}, &ssa.Next{}} {
 		if c.suspends(ins, nil) || !shared.suspends(ins, nil) {
 			t.Errorf("%T: a step can end there only with SharedMemory", ins)
@@ -677,7 +677,7 @@ func BenchmarkLaneKey(b *testing.B) {
 }
 
 func TestOversizedLanes(t *testing.T) {
-	p := &modelExecution{reference: true, fixedEnd: 10000, indexed: &lanes{n: 65}}
+	p := &modelExecution{compiledProgram: &compiledProgram{reference: true}, fixedEnd: 10000, indexed: &lanes{n: 65}}
 	p.copies = []*image{{modelExecution: p, actors: make([]thread, 65)}}
 	var m Machine[ModelState]
 	p.indexedReduction(&m)
@@ -716,7 +716,7 @@ func TestLaneSharedSpans(t *testing.T) {
 // TestRenamingLifetime uses the image embedded in a checker, as a choice
 // with several variants does. A cached renaming must let the checker go.
 func TestRenamingLifetime(t *testing.T) {
-	p := &modelExecution{reference: true}
+	p := &modelExecution{compiledProgram: &compiledProgram{reference: true}}
 	p.copies = []*image{{modelExecution: p}}
 	l := &lanes{n: 2, laneRefs: laneRefs{slots: make([][]laneCell, 2), own: make([][]laneWord, 2), timers: make([][]laneTimer, 2)}}
 	r := l.newRenaming([]int{1, 0})
@@ -747,7 +747,7 @@ func BenchmarkLargeGroupChecker(b *testing.B) {
 }
 
 func TestLaneOrderKey(t *testing.T) {
-	p := &modelExecution{reference: true}
+	p := &modelExecution{compiledProgram: &compiledProgram{reference: true}}
 	p.copies = []*image{{modelExecution: p}}
 	l := &lanes{n: 64, laneRefs: laneRefs{
 		slots: make([][]laneCell, 64), own: make([][]laneWord, 64),
@@ -769,7 +769,7 @@ func TestLaneOrderKey(t *testing.T) {
 }
 
 func TestLargeGroupOrder(t *testing.T) {
-	p := &modelExecution{reference: true}
+	p := &modelExecution{compiledProgram: &compiledProgram{reference: true}}
 	p.copies = []*image{{modelExecution: p}}
 	k := p.groupChecker(group{0, 1024}, time.Time{})
 	if k.count != 1023 {

@@ -37,7 +37,7 @@ type frameTemplate struct {
 // Managed operands use only local register numbers and literal words.
 // Bind the unmodified call graph once for each generated block table.
 // The reference runner still builds its own unoptimized operations.
-func (p *modelExecution) frameTemplates(fn *ssa.Function) *sync.Map {
+func (p *programBuilder) frameTemplates(fn *ssa.Function) *sync.Map {
 	if p.compiledBlocks == nil || p.reference || fn == p.pkgInit ||
 		len(p.yields) != 0 || len(p.reject) != 0 || len(p.replacements) != 0 || len(p.unusedClosures) != 0 {
 		return nil
@@ -72,7 +72,7 @@ func frameShape(code []ssa.Instruction) (ssac.FrameShape, int, error) {
 
 const frameSpan = len(ssac.FrameShape{})
 
-func (code compiledBlocks) bind(f *function) {
+func (code compiledBlocks) bind(f *functionCode) {
 	f.bodies = make([]compiledBlock, len(f.code))
 	for start := 0; start < len(f.code); {
 		shape, n, err := frameShape(f.code[start:])
