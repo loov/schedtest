@@ -681,6 +681,9 @@ func (c *compiler) returnTo(x *ssa.Return, call *ssa.Call) {
 	}
 	var lhs, rhs []string
 	for _, result := range results(call) {
+		if v := c.cells[result]; v != nil && v.indexValue == nil {
+			continue
+		}
 		i := 0
 		if v, ok := result.(*ssa.Extract); ok {
 			i = v.Index

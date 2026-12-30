@@ -536,6 +536,9 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			case *ssa.Extract:
 				_, assertion := x.Tuple.(*ssa.TypeAssert)
 				_, call := x.Tuple.(*ssa.Call)
+				if call && c.cells[x] != nil {
+					continue
+				}
 				tuple, _ := x.Tuple.(ssa.Instruction)
 				if c.comm[tuple] != nil && signal(x.Type()) {
 					continue
@@ -640,6 +643,14 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			case *ssa.BinOp:
 				if x.Op == token.EQL || x.Op == token.NEQ {
+					if _, ptr := x.X.Type().Underlying().(*types.Pointer); ptr && c.cells[x.X] != nil && c.cells[x.X] == c.cells[x.Y] {
+						if c.constants == nil {
+							c.constants = map[ssa.Value]*ssa.Const{}
+						}
+						c.constants[x] = ssa.NewConst(constant.MakeBool(x.Op == token.EQL), x.Type())
+						c.omit[x] = true
+						continue
+					}
 					switch {
 					case c.boxes[x.X] && c.boxes[x.Y],
 						c.concrete[x.X] != nil && types.Identical(c.concrete[x.X], c.concrete[x.Y]),
@@ -893,8 +904,9 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 				return at(fn, x.Pos(), "need scalar arguments or fixed cell addresses")
 			}
 		}
-		for r := range target.Signature.Results().Variables() {
-			if !c.resultType(r.Type()) && !c.elementResult(x, target) && !c.closureResult(x, target) {
+		for i := range target.Signature.Results().Len() {
+			r := target.Signature.Results().At(i)
+			if !c.resultType(r.Type()) && !c.aliasResult(x, target, i) && !c.elementResult(x, target) && !c.closureResult(x, target) {
 				return at(fn, x.Pos(), "need scalar, record, element or fixed closure results")
 			}
 		}

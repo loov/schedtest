@@ -344,10 +344,24 @@ func TestTypedLedger(t *testing.T) {
 	checkTyped(t, "examples/ledger", true, []typedFixture{{"Declined", graph(19, 19, 2, 2)}})
 }
 
+func TestTypedAliases(t *testing.T) {
+	checkTyped(t, structDir, false, []typedFixture{
+		{"Escape", graph(2, 2, 1, 1)}, {"EscapeElementArg", graph(1, 1, 1, 1)},
+		{"PointerResult", graph(10, 11, 4, 4)}, {"BorrowCell", graph(8, 9, 2, 2)},
+		{"ReturnClosure", graph(2, 2, 1, 1)},
+	})
+	checkTyped(t, structDir, true, []typedFixture{
+		{"Escape", graph(8, 8, 1, 1)}, {"EscapeElementArg", graph(4, 4, 1, 1)},
+		{"PointerResult", graph(26, 36, 13, 28)}, {"BorrowCell", graph(36, 37, 2, 2)},
+		{"ReturnClosure", graph(5, 5, 1, 1)},
+	})
+	rejectTyped(t, structDir, "NilElementResult", "RepeatedCell")
+}
+
 func TestTypedElementArguments(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{{"PrivateSlots", graph(8, 12, 5, 6)}, {"ElementCopy", graph(5, 5, 2, 2)}, {"ElementView", graph(5, 5, 2, 2)}, {"ElementResult", graph(6, 6, 2, 2)}, {"ElementArg", graph(12, 13, 4, 4)}, {"ArrayArg", graph(3, 3, 2, 2)}, {"ArraySites", graph(4, 4, 1, 1)}})
 	checkTyped(t, structDir, true, []typedFixture{{"ArrayArg", graph(9, 9, 2, 2)}, {"ArraySites", graph(17, 17, 1, 1)}})
-	rejectTyped(t, structDir, "EscapeElementArg", "DifferentBackings", "RebindCopy", "SharedSlots")
+	rejectTyped(t, structDir, "DifferentBackings", "RebindCopy", "SharedSlots")
 }
 
 func TestTypedRecords(t *testing.T) {

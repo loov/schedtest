@@ -3,6 +3,7 @@ package typed
 import (
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -282,4 +283,60 @@ func (c *compiler) readRecord(x *ssa.UnOp) bool {
 	}
 	v := c.cells[addr]
 	return v != nil && len(v.members) == x.Type().Underlying().(*types.Struct).NumFields()
+}
+
+// A helper can return an alias of storage that belongs to its caller.
+// When every exit names the same cell, the call needs no pointer slot.
+// A fresh allocation or a variable subscript needs a different proof.
+func (c *compiler) aliasResult(call *ssa.Call, fn *ssa.Function, index int) bool {
+	ptr, ok := fn.Signature.Results().At(index).Type().Underlying().(*types.Pointer)
+	if !ok || !scalar(ptr.Elem()) || len(c.targets(call)) != 1 {
+		return false
+	}
+	var same *cell
+	for _, block := range fn.Blocks {
+		ret, ok := block.Instrs[len(block.Instrs)-1].(*ssa.Return)
+		if !ok {
+			continue
+		}
+		v := ret.Results[index]
+		if inner, ok := v.(*ssa.Call); ok {
+			// A wrapper may return the address handed back by another
+			// helper. Check its formal parameter before binding the call.
+			target := c.callee(inner)
+			if target == nil || inner.Call.StaticCallee() == nil || len(target.Blocks) != 1 {
+				return false
+			}
+			code := target.Blocks[0].Instrs
+			exit, ok := code[len(code)-1].(*ssa.Return)
+			if !ok || len(exit.Results) != 1 {
+				return false
+			}
+			p, ok := exit.Results[0].(*ssa.Parameter)
+			if !ok {
+				return false
+			}
+			v = inner.Call.Args[slices.Index(target.Params, p)]
+		}
+		switch v.(type) {
+		case *ssa.Parameter, *ssa.FreeVar, *ssa.FieldAddr:
+		default:
+			return false
+		}
+		cell := c.address(v)
+		if cell == nil || cell.register != nil || cell.indexValue != nil || !types.Identical(cell.typ, ptr.Elem()) || same != nil && same != cell {
+			return false
+		}
+		same = cell
+	}
+	if same == nil {
+		return false
+	}
+	for _, result := range results(call) {
+		if part, ok := result.(*ssa.Extract); ok && part.Index != index {
+			continue
+		}
+		c.cells[result] = same
+	}
+	return true
 }
