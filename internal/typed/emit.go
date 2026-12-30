@@ -82,7 +82,7 @@ func (c *compiler) emit() []byte {
 	c.line("func (w *%s) Offer(id int)(string,int){ switch w.Actors[id].pc { case 0:return %sLabels[id],1", c.world, c.world)
 	for _, g := range c.offers {
 		if c.comm[g.ins] != nil {
-			c.line("case %d:return %schannelOfferSSA(&w.Shared,id)", g.pc, c.world)
+			c.line("case %d:return %schannelOfferSSA(&w.Channels,id)", g.pc, c.world)
 		} else if cell := c.blocked[g.pc]; cell != nil {
 			c.line("case %d: if w.Shared.%s{return %q,0};return %q,1", g.pc, cell.field, g.label, g.label)
 		} else {

@@ -110,7 +110,7 @@ func (c *compiler) channelCode() {
 	if len(c.ops) == 0 {
 		return
 	}
-	c.line("%s", fixed.ChannelRuntime(c.world, c.world+"Shared"))
+	c.line("%s", fixed.ChannelRuntime(c.world, c.world+"Channels"))
 	count := 1
 	c.line("var %soperationsSSA=[...]%soperationSSA{{},", c.world, c.world)
 	for _, op := range c.ops {
@@ -123,7 +123,7 @@ func (c *compiler) channelCode() {
 	}
 	c.line("}")
 	c.line("type %spendingSSA struct{op,index uint16;done,ok bool;values [%d]uint64}", c.world, count)
-	c.line("func %sbufferAtSSA(s *%sShared,id int)%sbufferSSA{switch id{", c.world, c.world, c.world)
+	c.line("func %sbufferAtSSA(s *%sChannels,id int)%sbufferSSA{switch id{", c.world, c.world, c.world)
 	for _, ch := range c.channels {
 		c.line("case %[1]d:return %[2]sbufferSSA{s.Ch%[1]d.Data[:],%[3]d,&s.Ch%[1]d.N,s.Ch%[1]d.Closed}", ch.id, c.world, ch.capacity)
 	}
@@ -131,16 +131,16 @@ func (c *compiler) channelCode() {
 }
 
 func (c *compiler) park(op *communication) {
-	c.line("w.Shared.Wait[id]=%spendingSSA{op:%d}", c.world, op.id)
+	c.line("w.Channels.Wait[id]=%spendingSSA{op:%d}", c.world, op.id)
 	for _, e := range op.endpoints {
 		if e.send == nil || signal(e.ch.elem) {
 			continue
 		}
 		t := e.ch.elem.Underlying()
 		if types.Identical(t, types.Typ[types.Bool]) {
-			c.line("if %s{w.Shared.Wait[id].values[%d]=1}", c.expr(e.send), e.slot)
+			c.line("if %s{w.Channels.Wait[id].values[%d]=1}", c.expr(e.send), e.slot)
 		} else {
-			c.line("w.Shared.Wait[id].values[%d]=%sbitsSSA(%s(%s))", e.slot, c.world, t, c.expr(e.send))
+			c.line("w.Channels.Wait[id].values[%d]=%sbitsSSA(%s(%s))", e.slot, c.world, t, c.expr(e.send))
 		}
 	}
 }
@@ -158,9 +158,9 @@ func (c *compiler) transfer(ins ssa.Instruction) {
 	c.checkSend(ins)
 	c.line("{")
 	if len(c.gaps) > 0 {
-		c.line("handoff:=w.Shared.Wait[id].done")
+		c.line("handoff:=w.Channels.Wait[id].done")
 	}
-	c.line("r:=%stransferStepSSA(&w.Shared,id,variant);_=r", c.world)
+	c.line("r:=%stransferStepSSA(&w.Channels,id,variant);_=r", c.world)
 	c.afterTransfer(ins)
 	if v, ok := ins.(ssa.Value); ok {
 		sel, selecting := ins.(*ssa.Select)
@@ -216,15 +216,15 @@ func (c *compiler) channelResult(x *ssa.Call) bool {
 			c.channelPanic(x, "close of nil channel")
 			return true
 		}
-		c.line("if w.Shared.Ch%d.Closed{", ch.id)
+		c.line("if w.Channels.Ch%d.Closed{", ch.id)
 		c.channelPanic(x, "close of closed channel")
-		c.line("};w.Shared.Ch%d.Closed=true;acted=true", ch.id)
+		c.line("};w.Channels.Ch%d.Closed=true;acted=true", ch.id)
 		return true
 	}
 	if ch.id < 0 || op == types.Universe.Lookup("cap") {
 		c.line("%s=%d", c.vars[x], ch.capacity)
 	} else {
-		c.line("%s=int(w.Shared.Ch%d.N)", c.vars[x], ch.id)
+		c.line("%s=int(w.Channels.Ch%d.N)", c.vars[x], ch.id)
 		if len(c.gaps) > 0 && !c.observers[x.Parent()] {
 			c.line("acted=true")
 		}
@@ -262,9 +262,9 @@ func (c *compiler) checkSend(ins ssa.Instruction) {
 		if e.send == nil || !e.ch.closes {
 			continue
 		}
-		c.line("if !w.Shared.Wait[id].done && w.Shared.Ch%d.Closed{", e.ch.id)
-		c.line("if t,_:=%stransfersSSA(&w.Shared,id,variant);t.index==%d{", c.world, i)
-		c.line("w.Shared.Wait[id]=%spendingSSA{}", c.world)
+		c.line("if !w.Channels.Wait[id].done && w.Channels.Ch%d.Closed{", e.ch.id)
+		c.line("if t,_:=%stransfersSSA(&w.Channels,id,variant);t.index==%d{", c.world, i)
+		c.line("w.Channels.Wait[id]=%spendingSSA{}", c.world)
 		c.channelPanic(ins, "send on closed channel")
 		c.line("}}")
 	}
@@ -307,12 +307,12 @@ func (c *compiler) initialSend(x *ssa.Send) bool {
 func (c *compiler) setupChannels() {
 	for _, ch := range c.channels {
 		if ch.closed {
-			c.line("w.Shared.Ch%d.Closed=true", ch.id)
+			c.line("w.Channels.Ch%d.Closed=true", ch.id)
 		}
 		if len(ch.initial) != 0 {
-			c.line("w.Shared.Ch%d.N=%d", ch.id, len(ch.initial))
+			c.line("w.Channels.Ch%d.N=%d", ch.id, len(ch.initial))
 			for i, v := range ch.initial {
-				c.line("w.Shared.Ch%d.Data[%d]=%d", ch.id, i, v)
+				c.line("w.Channels.Ch%d.Data[%d]=%d", ch.id, i, v)
 			}
 		}
 	}

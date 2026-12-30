@@ -1,7 +1,10 @@
 package typed
 
 import (
+	"fmt"
 	"go/token"
+	"go/types"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,80 +13,143 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// The journal tracks the shared record as one part. A read-only
-// transition can reuse its ID. Include all reads in the reduction
-// mask, including reads by checks after the transition.
-func (c *compiler) emitAccess(src *link.Source) {
-	src.Line("access:=func(s *@worldSSA,id int)@st.Access{")
-	if len(c.ops) > 0 || len(c.channels) > 0 {
-		src.Line("return @st.Access{Read:1,Write:1}}")
-		return
-	}
-	if len(c.shared) == 0 {
-		src.Line("return @st.Access{}}")
-		return
-	}
-	var readOnly []string
-	if !slices.ContainsFunc(c.entries, func(e entry) bool { return c.mayWrite(c.code(e.fn.Blocks[0])[0], false) }) {
-		readOnly = append(readOnly, "0")
-	}
-	for _, g := range c.offers {
-		if !c.mayWrite(g.ins, true) {
-			readOnly = append(readOnly, strconv.Itoa(g.pc))
-		}
-	}
-	if len(readOnly) > 0 {
-		src.Line("switch s.Actors[id].pc{case %s:return @st.Access{Read:1}}", strings.Join(readOnly, ","))
-	}
-	src.Line("return @st.Access{Read:1,Write:1}}")
+// Keep the wait set separate from the buffers. Parking an actor
+// changes the set but leaves every queue alone. Interning the whole
+// record would save another copy of every buffer on each park.
+type journal struct {
+	fields            []string
+	shared, wait, all uint64
 }
 
-// Follow execution from the entry or the resumed instruction up to
-// the next gate. A return may resume any caller. Revisiting a gate in
-// a loop always stops, even when it started this traversal.
-func (c *compiler) mayWrite(first ssa.Instruction, resume bool) bool {
+func (c *compiler) journal() journal {
+	var j journal
+	add := func(field string) uint64 {
+		j.fields = append(j.fields, field)
+		bit := uint64(1) << (len(j.fields) - 1)
+		j.all |= bit
+		return bit
+	}
+	for _, ch := range c.channels {
+		add(fmt.Sprintf("Channels.Ch%d", ch.id))
+	}
+	if len(c.ops) > 0 {
+		j.wait = add("Channels.Wait")
+	}
+	if len(c.shared) > 0 {
+		j.shared = add("Shared")
+	}
+	return j
+}
+
+func channelMask(ch *channel) uint64 {
+	if ch.id < 0 {
+		return 0
+	}
+	return uint64(1) << ch.id
+}
+
+func (c *compiler) emitAccess(src *link.Source) {
+	j := c.journal()
+	src.Line("bind:=func(j *@st.Journal,w *@worldSSA){")
+	for _, field := range j.fields {
+		src.Line("@st.TrackPart(j,&w.%s)", field)
+	}
+	src.Line("for i:=range w.Actors{@st.TrackPart(j,&w.Actors[i])}}")
+	src.Line("access:=func(s *@worldSSA,id int)@st.Access{")
+	if len(j.fields) > 64 {
+		src.Line("return @st.Access{Unknown:true}}")
+		return
+	}
+	if j.all != 0 {
+		// Include all possible reads, including the checks after each step.
+		var entry uint64
+		for fn := range c.actors {
+			entry |= c.writes(j, c.code(fn.Blocks[0])[0], false)
+		}
+		byMask := map[uint64][]string{entry: {"0"}}
+		for _, g := range c.offers {
+			mask := c.writes(j, g.ins, true)
+			byMask[mask] = append(byMask[mask], strconv.Itoa(g.pc))
+		}
+		delete(byMask, j.all)
+		if len(byMask) > 0 {
+			src.Line("switch s.Actors[id].pc{")
+			for _, mask := range slices.Sorted(maps.Keys(byMask)) {
+				src.Line("case %s:return @st.Access{Read:%d,Write:%d}", strings.Join(byMask[mask], ","), j.all, mask)
+			}
+			src.Line("}")
+		}
+	}
+	src.Line("return @st.Access{Read:%d,Write:%d}}", j.all, j.all)
+}
+
+// Follow execution from entry or the resumed instruction up to the
+// next gate. A conditional gap can be skipped. A return may resume
+// any caller. Account for all writes if an effect is unknown.
+func (c *compiler) writes(j journal, first ssa.Instruction, resume bool) uint64 {
+	var mask uint64
 	seen := map[ssa.Instruction]bool{}
-	var walk func([]ssa.Instruction) bool
-	walk = func(code []ssa.Instruction) bool {
+	var walk func([]ssa.Instruction)
+	walk = func(code []ssa.Instruction) {
 		for _, ins := range code {
-			if seen[ins] || c.gates[ins] && !(resume && ins == first) {
-				return false
+			if seen[ins] || mask == j.all {
+				return
 			}
 			seen[ins] = true
+			op := c.comm[ins]
+			if op != nil {
+				mask |= j.wait
+			}
+			if c.gates[ins] && !c.gaps[ins] && !(resume && ins == first) {
+				return
+			}
+			if op != nil {
+				for _, e := range op.endpoints {
+					mask |= channelMask(e.ch)
+					if e.ch.closes && e.send != nil {
+						mask |= j.shared
+					}
+				}
+				continue
+			}
 			if c.omit[ins] {
 				continue
 			}
 			switch x := ins.(type) {
-			case *ssa.DebugRef, *ssa.Phi, *ssa.Extract, *ssa.MakeInterface, *ssa.FieldAddr, *ssa.Convert, *ssa.Alloc, *ssa.Defer:
+			case *ssa.DebugRef, *ssa.Phi, *ssa.Extract, *ssa.MakeInterface, *ssa.FieldAddr, *ssa.Convert, *ssa.Alloc, *ssa.Defer, *ssa.ChangeType, *ssa.Slice:
 			case *ssa.BinOp:
 				if !plainBinary(x) {
-					return true
+					mask |= j.shared
 				}
 			case *ssa.UnOp:
 				switch x.Op {
 				case token.MUL, token.NOT, token.SUB, token.XOR:
 				default:
-					return true
+					mask = j.all
 				}
-			case *ssa.Store:
-				if _, local := x.Addr.(*ssa.Alloc); !local {
-					return true
-				}
+			case *ssa.Store, *ssa.RunDefers, *ssa.Panic, *ssa.IndexAddr:
+				mask |= j.shared
 			case *ssa.Jump, *ssa.If:
 				for _, next := range x.Block().Succs {
-					if walk(c.code(next)) {
-						return true
-					}
+					walk(c.code(next))
 				}
 			case *ssa.Return:
 				for _, call := range c.calls[x.Parent()] {
 					body := c.containing(call)
-					if walk(body[slices.Index(body, ssa.Instruction(call))+1:]) {
-						return true
-					}
+					walk(body[slices.Index(body, ssa.Instruction(call))+1:])
 				}
 			case *ssa.Call:
 				if _, ok := c.direct[x]; ok {
+					continue
+				}
+				if builtin, ch := c.channelBuiltin(x); ch != nil {
+					if builtin == types.Universe.Lookup("close") {
+						mask |= channelMask(ch) | j.shared
+					}
+					continue
+				}
+				if c.appends[x] != nil {
+					mask |= j.shared
 					continue
 				}
 				fn := x.Call.StaticCallee()
@@ -93,16 +159,17 @@ func (c *compiler) mayWrite(first ssa.Instruction, resume bool) bool {
 						continue
 					}
 					if c.pc[x] != 0 && !c.gates[x] {
-						return walk(c.code(fn.Blocks[0]))
+						walk(c.code(fn.Blocks[0]))
+						return
 					}
 				}
-				return true
+				mask = j.all
 			default:
-				return true
+				mask = j.all
 			}
 		}
-		return false
 	}
 	body := c.containing(first)
-	return walk(body[slices.Index(body, first):])
+	walk(body[slices.Index(body, first):])
+	return mask
 }

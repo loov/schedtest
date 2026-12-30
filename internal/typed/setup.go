@@ -182,8 +182,16 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 }
 
 func (c *compiler) emitWorld() {
-	c.line("type %sShared struct{", c.world)
-	c.channelFields()
+	if len(c.channels)+len(c.ops) > 0 {
+		c.line("type %sChannels struct{", c.world)
+		c.channelFields()
+		c.line("}")
+	}
+	c.line("type %s struct{", c.world)
+	if len(c.channels)+len(c.ops) > 0 {
+		c.line("Channels %sChannels", c.world)
+	}
+	c.line("Shared struct{")
 	for _, v := range c.shared {
 		if c.mutex.typ != nil && types.Identical(c.mutex.typ, v.typ) {
 			c.line("%s bool", v.field)
@@ -193,8 +201,7 @@ func (c *compiler) emitWorld() {
 			c.line("%s %s", v.field, v.typ.Underlying())
 		}
 	}
-	c.line("};type %s struct{Shared %sShared;Actors [%d]%s}", c.world, c.world, len(c.entries), c.name)
-	c.line("func(w *%s) HasShared()bool{return %t}", c.world, len(c.shared) > 0 || len(c.channels) > 0 || len(c.ops) > 0)
+	c.line("}; Actors [%d]%s}", len(c.entries), c.name)
 	c.line("func(w *%s) Init(){", c.world)
 	c.setupChannels()
 	for _, v := range c.shared {

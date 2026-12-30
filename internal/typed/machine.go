@@ -34,10 +34,7 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
    Actors: len(initial.Actors),
    Access: func(s @worldSSA,id int)@st.Access{return access(&s,id)},
    Mutation: &@st.Mutation[@worldSSA]{
-    Bind: func(j *@st.Journal,w *@worldSSA){
-     if w.HasShared(){@st.TrackPart(j,&w.Shared)}
-     for i:=range w.Actors{@st.TrackPart(j,&w.Actors[i])}
-    },
+    Bind: bind,
     Offer: (*@worldSSA).Offer,
     Access: access,
     Apply: func(s *@worldSSA,c @st.Choice){s.Resume(c.Actor,c.Variant)},
