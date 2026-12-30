@@ -9,6 +9,7 @@ import (
 
 type rwMethods struct {
 	typ                                             types.Type
+	reader                                          types.Object
 	read, write, runlock, unlock, tryRead, tryWrite types.Object
 	observable                                      bool
 	reserve, release                                map[ssa.Instruction]int
@@ -22,7 +23,7 @@ func rwMutexMethods(prog *ssa.Program) rwMethods {
 	}
 	t := pkg.Pkg.Scope().Lookup("RWMutex").Type()
 	return rwMethods{
-		typ:  t,
+		typ: t, reader: syncMethod(t, "RLocker"),
 		read: syncMethod(t, "RLock"), write: syncMethod(t, "Lock"),
 		runlock: syncMethod(t, "RUnlock"), unlock: syncMethod(t, "Unlock"),
 		tryRead: syncMethod(t, "TryRLock"), tryWrite: syncMethod(t, "TryLock"),

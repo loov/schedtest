@@ -73,6 +73,19 @@ func TestTypedRWMutex(t *testing.T) {
 	})
 }
 
+func TestTypedLockers(t *testing.T) {
+	checkTyped(t, rwDir, false, []typedFixture{
+		{"LockerCalls", graph(13, 19, 7, 10)}, {"SharedReaders", graph(68, 136, 69, 576)},
+		{"BoxedMutex", graph(14, 20, 7, 8)}, {"CapturedLockers", graph(13, 19, 7, 10)},
+		{"DistinctLockers", graph(15, 24, 10, 20)},
+	})
+	checkTyped(t, rwDir, true, []typedFixture{
+		{"LockerCalls", graph(33, 50, 18, 78)}, {"CapturedLockers", graph(51, 82, 32, 406)},
+		{"DistinctLockers", graph(35, 60, 26, 252)},
+	})
+	checkTyped(t, "internal/compilertest/setuplock", false, []typedFixture{{"Fresh", graph(24, 50, 27, 80)}})
+}
+
 func TestTypedTryLocks(t *testing.T) {
 	const dir = "internal/compilertest/trylock"
 	common := []typedFixture{
@@ -374,6 +387,7 @@ func TestTypedStandalone(t *testing.T) {
 }
 
 func TestTypedRejections(t *testing.T) {
+	rejectTyped(t, rwDir, "EscapeLocker", "MutableLocker", "ReboundLocker")
 	rejectTyped(t, mutexDir, "RebindCond", "ChangeLocker", "ReplaceSignal")
 	rejectTyped(t, "internal/compilertest/progress", "Duplicate", "WriteTrigger", "WriteResponse", "WriteArray")
 	rejectTyped(t, structDir, "NilCallback", "ReplaceCallback", "EscapeCallback", "FrameAddresses", "RecordPointer", "ConditionalDefer", "Fields")

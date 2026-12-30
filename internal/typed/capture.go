@@ -121,7 +121,7 @@ func (s *initializer) project(cells []*cell, depth int) *cell {
 			}
 			result.members = append(result.members, v)
 		}
-	case scalar(first.typ):
+	case scalar(first.typ), s.mutex.typ != nil && types.Identical(first.typ, s.mutex.typ), s.isRW(first.typ):
 		table := s.table(first.typ)
 		indices := make([]string, len(cells))
 		for i, v := range cells {

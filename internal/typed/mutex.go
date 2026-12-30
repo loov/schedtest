@@ -36,6 +36,25 @@ func mutexMethods(prog *ssa.Program) mutexOps {
 	}
 }
 
+func (c *compiler) isLocker(v *cell) bool {
+	return v != nil && c.mutex.typ != nil && (types.Identical(v.typ, c.mutex.typ) || c.isRW(v.typ) || v.reader != nil)
+}
+
+// The read view shares the writer's storage. Resolve the method before
+// scanning defers, which may be the first users of the view we visit.
+func (c *compiler) readerView(x *ssa.Call) *cell {
+	if c.rw.reader == nil || x.Call.StaticCallee() == nil || x.Call.StaticCallee().Object() != c.rw.reader {
+		return nil
+	}
+	v := c.address(x.Call.Args[0])
+	if v == nil || !c.isRW(v.typ) {
+		return nil
+	}
+	alias := &cell{typ: x.Type(), reader: v}
+	c.cells[x] = alias
+	return alias
+}
+
 // A Locker call can use the same release path as a direct call only
 // when setup resolved its receiver to one concrete mutex. Save that
 // decision before emission, including calls registered by defer.
@@ -63,8 +82,24 @@ func (c *compiler) mutexCall(x ssa.CallInstruction) bool {
 		return false
 	}
 	v := c.address(receiver)
-	if v == nil || !types.Identical(v.typ, c.mutex.typ) && !c.isRW(v.typ) {
+	if !c.isLocker(v) {
 		return false
+	}
+	if call.IsInvoke() {
+		if v.reader != nil {
+			v = v.reader
+			if op == c.mutex.lock {
+				op = c.rw.read
+			} else {
+				op = c.rw.runlock
+			}
+		} else if c.isRW(v.typ) {
+			if op == c.mutex.lock {
+				op = c.rw.write
+			} else {
+				op = c.rw.unlock
+			}
+		}
 	}
 	if _, deferred := x.(*ssa.Defer); deferred && op != c.mutex.unlock && op != c.rw.unlock && op != c.rw.runlock {
 		return false

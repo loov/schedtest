@@ -58,7 +58,7 @@ func (c *compiler) condCall(x *ssa.Call) bool {
 		return false
 	}
 	v := c.cells[x.Call.Args[0]]
-	if v == nil || v.locker == nil || v.locker.target == nil {
+	if v == nil || v.locker == nil || v.locker.target == nil || !types.Identical(v.locker.target.typ, c.mutex.typ) {
 		return false
 	}
 	switch c.callee(x).Object() {

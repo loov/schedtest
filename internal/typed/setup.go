@@ -22,21 +22,21 @@ type entry struct {
 }
 
 type cell struct {
-	locker        *cell
-	input         string
-	body          closure
-	local, handle bool
-	indexed       bool
-	length        *cell
-	ch            *channel
-	target        *cell
-	array         bool
-	offset        int
-	members       []*cell
-	label         string
-	field         string
-	typ           types.Type
-	initial       *ssa.Const
+	locker, reader *cell
+	input          string
+	body           closure
+	local, handle  bool
+	indexed        bool
+	length         *cell
+	ch             *channel
+	target         *cell
+	array          bool
+	offset         int
+	members        []*cell
+	label          string
+	field          string
+	typ            types.Type
+	initial        *ssa.Const
 }
 
 func (c *compiler) setup(setup *ssa.Function, cfg Config, start, group types.Object, conditions map[types.Object]condition) error {
@@ -99,8 +99,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 	c, setup := s.compiler, ins.Parent()
 	switch x := ins.(type) {
 	case *ssa.MakeInterface:
-		if mu := c.cells[x.X]; mu != nil && c.cond.locker != nil && types.Identical(x.Type(), c.cond.locker) && types.Identical(mu.typ, c.mutex.typ) {
-			c.cells[x] = mu
+		if c.address(x) != nil {
 			return nil
 		}
 	case *ssa.Send:
@@ -147,7 +146,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 	case *ssa.Store:
 		v := c.cells[x.Addr]
 		if val := s.value(x.Val); v != nil && val != nil {
-			if c.cond.locker != nil && types.Identical(v.typ, c.cond.locker) && types.Identical(val.typ, c.mutex.typ) && v.target == nil {
+			if c.cond.locker != nil && types.Identical(v.typ, c.cond.locker) && c.isLocker(val) && v.target == nil {
 				v.target = val
 				return nil
 			}
@@ -188,7 +187,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		c.cells[x] = &cell{typ: x.Type(), body: closure{fn, env}}
 		return nil
 	case *ssa.Call:
-		if c.initialLock(x) || c.initialAtomic(x) || c.initialGroup(x) || c.initCond(x) {
+		if c.readerView(x) != nil || c.initialLock(x) || c.initialAtomic(x) || c.initialGroup(x) || c.initCond(x) {
 			return nil
 		}
 		if op, ch := c.channelBuiltin(x); ch != nil && op == types.Universe.Lookup("close") && ch.id >= 0 && !ch.closed {
@@ -256,6 +255,24 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 	return at(setup, ins.Pos(), fmt.Sprintf("unsupported setup instruction %T", ins))
 }
 
+func (c *compiler) storageType(v *cell) types.Type {
+	t := v.typ.Underlying()
+	if v.locker != nil {
+		t = types.NewArray(types.Typ[types.Bool], int64(len(c.entries)))
+	} else if word := fixed.AtomicScalar(v.typ); word != nil {
+		t = word
+	} else if c.group.typ != nil && types.Identical(v.typ, c.group.typ) {
+		t = types.Typ[types.Int32]
+	} else if c.isRW(v.typ) {
+		t = rwStorage()
+	} else if c.mutex.typ != nil && types.Identical(v.typ, c.mutex.typ) {
+		t = types.Typ[types.Bool]
+	} else if v.array {
+		t = types.NewArray(t.(*types.Array).Elem().Underlying(), int64(len(v.members)))
+	}
+	return t
+}
+
 func (c *compiler) emitWorld(actorSize int64) {
 	if len(c.channels)+len(c.ops) > 0 {
 		c.line("type %sChannels struct{", c.world)
@@ -269,27 +286,13 @@ func (c *compiler) emitWorld(actorSize int64) {
 	c.line("Shared struct{")
 	shared := fields{}
 	for _, table := range c.tables {
-		shared[table.name] = types.NewArray(table.typ.Underlying(), int64(len(table.slots)))
+		shared[table.name] = types.NewArray(c.storageType(&cell{typ: table.typ}), int64(len(table.slots)))
 	}
 	for _, v := range c.shared {
 		if v.indexed {
 			continue
 		}
-		t := v.typ.Underlying()
-		if v.locker != nil {
-			t = types.NewArray(types.Typ[types.Bool], int64(len(c.entries)))
-		} else if word := fixed.AtomicScalar(v.typ); word != nil {
-			t = word
-		} else if c.group.typ != nil && types.Identical(v.typ, c.group.typ) {
-			t = types.Typ[types.Int32]
-		} else if c.isRW(v.typ) {
-			t = rwStorage()
-		} else if c.mutex.typ != nil && types.Identical(v.typ, c.mutex.typ) {
-			t = types.Typ[types.Bool]
-		} else if v.array {
-			t = types.NewArray(t.(*types.Array).Elem().Underlying(), int64(len(v.members)))
-		}
-		shared[v.field] = t
+		shared[v.field] = c.storageType(v)
 	}
 	sharedSize := c.fields(shared, wordAlign)
 	c.line("}; Actors [%d]%s", len(c.entries), c.name)
@@ -383,6 +386,16 @@ func (c *compiler) address(addr ssa.Value) *cell {
 	var parent ssa.Value
 	var index int64
 	switch x := addr.(type) {
+	case *ssa.Call:
+		return c.readerView(x)
+	case *ssa.MakeInterface:
+		if c.cond.locker != nil && types.Identical(x.Type(), c.cond.locker) {
+			if mu := c.address(x.X); c.isLocker(mu) {
+				c.cells[x] = mu
+				return mu
+			}
+		}
+		return nil
 	case *ssa.UnOp:
 		if x.Op == token.MUL {
 			if ptr := c.address(x.X); ptr != nil {

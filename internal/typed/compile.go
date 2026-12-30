@@ -426,7 +426,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					}
 				}
 			case *ssa.MakeInterface:
-				if c.panicBox(x) {
+				if c.address(x) != nil || c.panicBox(x) {
 					continue
 				}
 			case *ssa.Panic:
@@ -497,6 +497,10 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		return nil
 	}
 	if _, ok := c.size(x); ok {
+		return nil
+	}
+	if c.readerView(x) != nil {
+		c.omit[x] = true
 		return nil
 	}
 	if !c.observers[fn] && c.mutexCall(x) {
