@@ -90,7 +90,8 @@ type offer struct {
 }
 
 type compiler struct {
-	mutex mutexOps
+	deferred []*ssa.Defer
+	mutex    mutexOps
 
 	blocked             map[int]*cell
 	memory              bool
@@ -155,6 +156,9 @@ func (c *compiler) scan(fn *ssa.Function) error {
 	if len(fn.Blocks) == 0 {
 		return at(fn, fn.Pos(), "missing actor body")
 	}
+	if err := c.planDefers(fn); err != nil {
+		return err
+	}
 	// A private variadic literal can be folded before scanning its storage.
 	for _, b := range fn.Blocks {
 		for _, ins := range b.Instrs {
@@ -200,6 +204,14 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			}
 			switch x := ins.(type) {
+			case *ssa.Defer:
+				if slices.Contains(c.deferred, x) {
+					continue
+				}
+			case *ssa.RunDefers:
+				if len(c.deferred) > 0 {
+					continue
+				}
 			case *ssa.Convert:
 				if scalar(x.X.Type()) && scalar(x.Type()) {
 					c.variable(x)

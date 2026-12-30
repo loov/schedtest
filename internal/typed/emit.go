@@ -60,6 +60,7 @@ func (c *compiler) emit() []byte {
 	if c.depth > 0 {
 		c.line("callers [%d]%s", c.depth, word(len(c.pc)))
 	}
+	c.pending()
 	c.line("fault %sFault", c.name)
 	c.line("}")
 	c.line("var %sLabels = [...]string{", c.world)
@@ -100,6 +101,9 @@ func (c *compiler) emit() []byte {
 
 	for _, fn := range c.functions {
 		for _, b := range fn.Blocks {
+			if b == fn.Recover && len(b.Preds) == 0 {
+				continue
+			}
 			c.line("block%d:", c.blocks[b])
 			// Charge straight-line runs together. A pause resets the budget,
 			// so no charge can cross a call.
@@ -125,6 +129,7 @@ func (c *compiler) emit() []byte {
 		}
 	}
 	c.line("}")
+	c.emitDefers()
 	c.line("type %sFault = %s", c.name, word(len(c.faults)))
 	c.line("func(s *%s) Done()bool{return s.pc==%d}", c.name, len(c.pc)+1)
 	c.line("func (s *%s) Fault()(string,string,bool){switch s.fault{", c.name)
@@ -142,6 +147,9 @@ type fault struct {
 }
 
 func (c *compiler) fail(f fault) {
+	if len(c.deferred) > 0 && (f.assertion || f.panicType != "") {
+		c.line("for {if !w.release(s){return};if s.depth==0{break};s.depth--}")
+	}
 	c.faults = append(c.faults, f)
 	c.line("*s=%s{fault:%d,pc:%d};return", c.name, len(c.faults), len(c.pc)+1)
 }
@@ -156,6 +164,10 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 		return
 	}
 	switch x := ins.(type) {
+	case *ssa.Defer:
+		c.line("s.pending[s.depth]|=1<<%d", slices.Index(c.deferred, x))
+	case *ssa.RunDefers:
+		c.line("if !w.release(s){return}")
 	case *ssa.Store:
 		c.line("w.Shared.%s=%s", c.cells[x.Addr].field, c.expr(x.Val))
 	case *ssa.UnOp:
@@ -249,7 +261,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	c.line("goto block%d", c.blocks[target.Blocks[0]])
 	if !slices.ContainsFunc(target.Blocks, func(b *ssa.BasicBlock) bool {
 		_, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
-		return ok
+		return ok && b != target.Recover
 	}) {
 		return
 	}

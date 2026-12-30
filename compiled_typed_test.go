@@ -28,7 +28,12 @@ func TestTypedRace(t *testing.T) {
 }
 
 func TestTypedMutex(t *testing.T) {
-	checkTyped(t, mutexDir, false, []typedFixture{{"Counter", graph(53, 99, 47, 168)}, {"Reset", graph(59, 139, 83, 630)}})
+	checkTyped(t, mutexDir, false, []typedFixture{
+		{"Counter", graph(53, 99, 47, 168)},
+		{"Reset", graph(59, 139, 83, 630)},
+		{"Deferred", graph(30, 44, 17, 40)},
+		{"Split", graph(6, 6, 2, 2)},
+	})
 }
 
 func TestTypedLoops(t *testing.T) {
