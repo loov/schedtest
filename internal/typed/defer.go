@@ -79,6 +79,7 @@ func (c *compiler) resumeDefers() {
 
 func (c *compiler) runDefers(x *ssa.RunDefers, live []spill) {
 	if c.suspends {
+		c.saveDepth()
 		c.save(live)
 		c.line("resume%d:", c.pc[x])
 	}
@@ -192,7 +193,7 @@ func (c *compiler) level(fn *ssa.Function) string {
 	if c.levels != nil {
 		return strconv.Itoa(c.levels[fn])
 	}
-	return "int(s.depth)"
+	return "int(depth)"
 }
 
 func (c *compiler) passActed() string {

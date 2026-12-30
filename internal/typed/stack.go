@@ -76,41 +76,43 @@ func (c *compiler) stackDepth() int {
 	return depth
 }
 
-// A helper entered from a single constant-depth call in the actor can
-// reconstruct its countdown after a pause or child return. Other calls
-// (including a second entry with a different argument) need a saved slot.
+// A single constant root lets us reconstruct a countdown from the
+// current depth. Otherwise the stack bound also bounds the counter,
+// so a choice of depth need not cost an int in every pending call.
 func (c *compiler) countdowns() map[ssa.Value]string {
 	derived := map[ssa.Value]string{}
+	if c.depth == c.limit {
+		return derived
+	}
 	for fn, calls := range c.calls {
-		var self []*ssa.Call
-		var root *ssa.Call
+		var self, roots []*ssa.Call
 		for _, x := range calls {
 			if x.Parent() == fn {
 				self = append(self, x)
-				continue
+			} else {
+				roots = append(roots, x)
 			}
-			if root != nil || !c.actors[x.Parent()] {
-				root = nil
-				break
-			}
-			root = x
 		}
-		if root == nil || len(self) == 0 {
+		if len(self) == 0 {
 			continue
 		}
 		i, _, bad := fixed.Countdown(fn, self)
 		if bad != nil {
 			continue
 		}
-		if arg, ok := root.Call.Args[i].(*ssa.Const); ok {
-			derived[fn.Params[i]] = fmt.Sprintf("%s-(int(s.depth)-1)", c.expr(arg))
+		param := fn.Params[i]
+		derived[param] = ""
+		if len(roots) == 1 && c.actors[roots[0].Parent()] {
+			if arg, ok := roots[0].Call.Args[i].(*ssa.Const); ok {
+				derived[param] = fmt.Sprintf("%s-(int(depth)-1)", c.expr(arg))
+			}
 		}
 	}
 	return derived
 }
 
 type spill struct {
-	local, slot, zero string
+	save, restore string
 }
 
 // Calls sharing a stack level can use the same storage. A scheduler
@@ -121,7 +123,7 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) (map[ssa.Instructio
 	fields := fields{}
 	saved := map[ssa.Instruction][]spill{}
 	for call, live := range after {
-		group, index, size := "frame", "[s.depth-1]", max(1, c.depth-1)
+		group, index, size := "frame", "[depth-1]", max(1, c.depth-1)
 		if c.pauseSlot(call) {
 			group, index, size = "pause", "", 0
 		} else if c.actors[call.Parent()] {
@@ -134,19 +136,33 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) (map[ssa.Instructio
 			if !live[v] {
 				continue
 			}
-			if expr, ok := derived[v]; ok {
-				saved[call] = append(saved[call], spill{local: c.vars[v], slot: expr})
+			local := c.vars[v]
+			expr, counter := derived[v]
+			if expr != "" {
+				saved[call] = append(saved[call], spill{restore: local + "=" + expr})
 				continue
 			}
-			typ := localType(v).Underlying().(*types.Basic).Kind()
+			t := localType(v)
+			if counter {
+				t = word(c.depth)
+			}
+			typ := t.Underlying().(*types.Basic).Kind()
 			slot := fmt.Sprintf("%s%d_%d", group, typ, counts[typ])
 			counts[typ]++
 			fields[slot] = types.Typ[typ]
 			if size != 0 {
 				fields[slot] = types.NewArray(fields[slot], int64(size))
 			}
-			zero := zeroValue(localType(v))
-			saved[call] = append(saved[call], spill{c.vars[v], "s." + slot + index, zero})
+			field := "s." + slot + index
+			store, load := local, field
+			if counter {
+				store = t.String() + "(" + store + ")"
+				load = "int(" + load + ")"
+			}
+			saved[call] = append(saved[call], spill{
+				save:    field + "=" + store,
+				restore: local + "=" + load + ";" + field + "=" + zeroValue(t),
+			})
 		}
 	}
 	return saved, fields

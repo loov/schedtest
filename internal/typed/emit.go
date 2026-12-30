@@ -88,6 +88,9 @@ func (c *compiler) emit() []byte {
 	}
 	c.line("}; return \"\",0 }")
 	c.line("func (w *%s) Resume(id,variant int){s:=&w.Actors[id]", c.world)
+	if c.levels == nil {
+		c.line("depth:=s.depth")
+	}
 	if len(c.gaps) > 0 {
 		c.line("acted:=false")
 	}
@@ -184,6 +187,9 @@ type fault struct {
 
 func (c *compiler) fail(f fault) {
 	if len(c.deferred) > 0 && (f.assertion || f.panicType != "") {
+		if c.suspends {
+			c.saveDepth()
+		}
 		c.line("w.release(id,s,len(s.pending)-1,%d%s)", c.faultPC(f), c.passActed())
 	} else {
 		c.recordFault(f)
@@ -221,6 +227,7 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 		if n := c.dynamic[ins]; n != nil {
 			c.saveChoices(ins, n)
 		}
+		c.saveDepth()
 		c.save(after[ins])
 		c.line("s.pc=%d;return;resume%d:", c.pc[ins], c.pc[ins])
 		if c.dynamic[ins] != nil {
@@ -304,20 +311,25 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 	}
 }
 
+// Keep the stack pointer local while running. Only a suspension
+// exposes the current depth to another invocation of Resume.
+func (c *compiler) saveDepth() {
+	if c.levels == nil {
+		c.line("s.depth=depth")
+	}
+}
+
 func (c *compiler) save(live []spill) {
 	for _, f := range live {
-		if f.zero != "" {
-			c.line("%s=%s", f.slot, f.local)
+		if f.save != "" {
+			c.line("%s", f.save)
 		}
 	}
 }
 
 func (c *compiler) restore(live []spill) {
 	for _, f := range live {
-		c.line("%s=%s", f.local, f.slot)
-		if f.zero != "" {
-			c.line("%s=%s", f.slot, f.zero)
-		}
+		c.line("%s", f.restore)
 	}
 }
 
@@ -385,12 +397,12 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		return
 	}
 	if c.depth == c.limit {
-		c.line("if int(s.depth) == len(s.callers) { *s=%s{pc:%d};return }", c.name, c.lastPC+2)
+		c.line("if int(depth) == len(s.callers) { *s=%s{pc:%d};return }", c.name, c.lastPC+2)
 	}
 	c.save(live)
 
 	if c.levels == nil {
-		c.line("s.callers[s.depth]=%d; s.depth++", pc)
+		c.line("s.callers[depth]=%d; depth++", pc)
 	}
 	// A recursive call can permute its arguments. Evaluate them together.
 	var lhs, rhs []string
@@ -429,12 +441,12 @@ func (c *compiler) emitReturn(x *ssa.Return) {
 		return
 	}
 	// A popped frame must not distinguish otherwise identical snapshots.
-	c.line("s.depth--;switch s.callers[s.depth]{")
+	c.line("depth--;{caller:=s.callers[depth];s.callers[depth]=0;switch caller{")
 	for _, call := range calls {
-		c.line("case %d: s.callers[s.depth]=0", c.pc[call])
+		c.line("case %d:", c.pc[call])
 		c.returnTo(x, call)
 	}
-	c.line("default: panic(\"invalid caller\") }")
+	c.line("default: panic(\"invalid caller\") }}")
 }
 
 func (c *compiler) returnTo(x *ssa.Return, call *ssa.Call) {

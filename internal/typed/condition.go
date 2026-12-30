@@ -87,6 +87,7 @@ func (c *compiler) condCall(x *ssa.Call) bool {
 func (c *compiler) emitWait(x *ssa.Call, live []spill) {
 	v := c.cond.ops[x]
 	mu := v.locker.target.field
+	c.saveDepth()
 	c.save(live)
 	join := c.cond.join[x]
 	c.line("if acted{s.pc=%d;return};resume%d:", join, join)
