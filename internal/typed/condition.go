@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/types"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -12,7 +11,7 @@ type condOps struct {
 	typ, locker                     types.Type
 	create, wait, signal, broadcast types.Object
 	ops                             map[ssa.Instruction]*cell
-	join                            map[ssa.Instruction]int
+	join, park                      map[ssa.Instruction]int
 }
 
 func condMethods(prog *ssa.Program) condOps {
@@ -25,7 +24,7 @@ func condMethods(prog *ssa.Program) condOps {
 	return condOps{
 		typ: t, locker: scope.Lookup("Locker").Type(), create: scope.Lookup("NewCond"),
 		wait: syncMethod(t, "Wait"), signal: syncMethod(t, "Signal"), broadcast: syncMethod(t, "Broadcast"),
-		ops: map[ssa.Instruction]*cell{}, join: map[ssa.Instruction]int{},
+		ops: map[ssa.Instruction]*cell{}, join: map[ssa.Instruction]int{}, park: map[ssa.Instruction]int{},
 	}
 }
 
@@ -44,7 +43,7 @@ func (c *compiler) initCond(x *ssa.Call) bool {
 		return false
 	}
 	mu := c.cells[x.Call.Args[0]]
-	if mu == nil || !types.Identical(mu.typ, c.mutex.typ) {
+	if !c.isLocker(mu) {
 		return false
 	}
 	v := c.newCond("Cond")
@@ -58,7 +57,7 @@ func (c *compiler) condCall(x *ssa.Call) bool {
 		return false
 	}
 	v := c.cells[x.Call.Args[0]]
-	if v == nil || v.locker == nil || v.locker.target == nil || !types.Identical(v.locker.target.typ, c.mutex.typ) {
+	if v == nil || v.locker == nil || !c.isLocker(v.locker.target) {
 		return false
 	}
 	switch c.callee(x).Object() {
@@ -67,8 +66,23 @@ func (c *compiler) condCall(x *ssa.Call) bool {
 		pc := c.newPC()
 		c.cond.join[x] = pc
 		c.offers = append(c.offers, offer{x, pc, "Cond.Wait", 1})
-		c.pause(x, "reacquire", 1)
-		c.blocked[c.pc[x]] = v.locker.target
+		mu := v.locker.target
+		if types.Identical(mu.typ, c.mutex.typ) {
+			c.pause(x, "reacquire", 1)
+			c.blocked[c.pc[x]] = mu
+			break
+		}
+		// A boxed Locker wakes before dispatching Lock. Other actors
+		// can acquire the mutex between notification and that call.
+		pc = c.newPC()
+		c.cond.park[x] = pc
+		c.offers = append(c.offers, offer{x, pc, "Cond.Wait", 1})
+		use := mutexUse{c.rw.write, mu}
+		if mu.reader != nil {
+			use = mutexUse{c.rw.read, mu.reader}
+		}
+		c.mutex.uses[x] = use
+		c.acquireRW(x, use)
 	case c.cond.signal:
 		c.pause(x, "signal", 1)
 	case c.cond.broadcast:
@@ -82,20 +96,37 @@ func (c *compiler) condCall(x *ssa.Call) bool {
 }
 
 // A signal can arrive between the last visible action and joining
-// the wait set. Spill once for both pauses. Only the second pause
+// the wait set. Spill once for all phases. Joining the wait set
 // releases the mutex and makes this worker eligible for notification.
 func (c *compiler) emitWait(x *ssa.Call, live []spill) {
 	v := c.cond.ops[x]
-	mu := v.locker.target.field
 	c.saveDepth()
 	c.save(live)
 	join := c.cond.join[x]
 	c.line("if acted{s.pc=%d;return};resume%d:", join, join)
-	c.line("if !w.Shared.%s{", mu)
-	c.fail(fault{text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + "sync: unlock of unlocked mutex"})
-	c.line("};w.Shared.%s=false;w.Shared.%s[id]=true", mu, v.field)
-	c.line("s.pc=%d;return;resume%d:", c.pc[x], c.pc[x])
-	c.line("w.Shared.%s=true;acted=%t", mu, c.mutex.observable)
+	c.line("w.Shared.%s[id]=true", v.field)
+	mu := v.locker.target
+	switch {
+	case mu.reader != nil:
+		c.emitUnlock(x, mutexUse{c.rw.runlock, mu.reader}, "return")
+	case c.isRW(mu.typ):
+		c.emitUnlock(x, mutexUse{c.rw.unlock, mu}, "return")
+	default:
+		c.emitUnlock(x, mutexUse{c.mutex.unlock, mu}, "return")
+	}
+	if pc := c.cond.park[x]; pc != 0 {
+		c.line("s.pc=%d;return;resume%d:", pc, pc)
+		if mu.reader == nil {
+			c.emitWriter(x, live)
+			return
+		}
+		c.line("s.pc=%d;return;resume%d:", c.pc[x], c.pc[x])
+		c.line("%s.Count++", mu.reader.reference())
+	} else {
+		c.line("s.pc=%d;return;resume%d:", c.pc[x], c.pc[x])
+		c.line("%s=true", mu.reference())
+	}
+	c.line("acted=%t", c.mutex.observable)
 	c.restore(live)
 }
 
@@ -110,6 +141,13 @@ func (c *compiler) condOffer(g offer) bool {
 	case c.cond.wait:
 		if g.pc == c.cond.join[g.ins] {
 			return false
+		}
+		if park := c.cond.park[g.ins]; park != 0 {
+			if g.pc != park {
+				return false
+			}
+			c.line("case %d:if w.Shared.%s[id]{return %q,0};return %q,1", g.pc, v.field, g.label, g.label)
+			return true
 		}
 		c.line("case %d:if w.Shared.%s[id]||w.Shared.%s{return %q,0};return %q,1", g.pc, v.field, v.locker.target.field, g.label, g.label)
 	default:

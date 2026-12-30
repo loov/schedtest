@@ -131,7 +131,7 @@ func (c *compiler) emitDefers() {
 			if len(c.gaps) > 0 {
 				c.line("*acted=true")
 			}
-			c.emitUnlock(d, "return false")
+			c.emitUnlock(d, c.mutex.uses[d], "return false")
 			if release != 0 {
 				c.line("%s.Writer=-1;s.pc=%d;s.exit=exit;return false}", c.mutex.uses[d].cell.reference(), release)
 			}

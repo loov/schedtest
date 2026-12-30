@@ -209,12 +209,12 @@ func (c *compiler) recordFault(f fault) {
 }
 
 func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
-	if (c.rw.drain[ins] != 0 || c.rw.reserve[ins] != 0 || c.rw.release[ins] != 0) && c.gates[ins] {
-		c.emitWriter(ins.(*ssa.Call), after[ins])
-		return
-	}
 	if c.cond.join[ins] != 0 {
 		c.emitWait(ins.(*ssa.Call), after[ins])
+		return
+	}
+	if (c.rw.drain[ins] != 0 || c.rw.reserve[ins] != 0 || c.rw.release[ins] != 0) && c.gates[ins] {
+		c.emitWriter(ins.(*ssa.Call), after[ins])
 		return
 	}
 	if op := c.comm[ins]; op != nil {

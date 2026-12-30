@@ -108,16 +108,8 @@ func (c *compiler) mutexCall(x ssa.CallInstruction) bool {
 	case c.mutex.lock:
 		c.pause(x, "lock", 1)
 		c.blocked[c.pc[x]] = v
-	case c.rw.read:
-		c.pause(x, "RWMutex.RLock", 1)
-		c.blocked[c.pc[x]] = v
-	case c.rw.write:
-		c.pause(x, "RWMutex.Lock", 1)
-		c.blocked[c.pc[x]] = v
-		pc := c.newPC()
-		c.rw.drain[x] = pc
-		c.offers = append(c.offers, offer{x, pc, "RWMutex.Lock", 1})
-		c.blocked[pc] = v
+	case c.rw.read, c.rw.write:
+		c.acquireRW(x, mutexUse{op, v})
 	case c.mutex.unlock, c.rw.unlock, c.rw.runlock:
 		c.mutex.releases = append(c.mutex.releases, x)
 	case c.mutex.try, c.rw.tryRead, c.rw.tryWrite:
@@ -171,15 +163,14 @@ func (c *compiler) emitMutex(x *ssa.Call, use mutexUse) {
 	case c.rw.tryRead:
 		c.line("if %s.Count>=0&&%s.Writer<=0{%s.Count++;%s=true}else{%s=false}", m, m, m, c.vars[x], c.vars[x])
 	default:
-		c.emitUnlock(x, "return")
+		c.emitUnlock(x, use, "return")
 		if len(c.gaps) > 0 && !c.mutex.observable {
 			c.line("acted=true")
 		}
 	}
 }
 
-func (c *compiler) emitUnlock(x ssa.CallInstruction, stop string) {
-	use := c.mutex.uses[x]
+func (c *compiler) emitUnlock(x ssa.CallInstruction, use mutexUse, stop string) {
 	m := use.cell.reference()
 	invalid, release, msg := "!"+m, m+"=false", "sync: unlock of unlocked mutex"
 	switch use.op {

@@ -86,6 +86,17 @@ func TestTypedLockers(t *testing.T) {
 	checkTyped(t, "internal/compilertest/setuplock", false, []typedFixture{{"Fresh", graph(24, 50, 27, 80)}})
 }
 
+func TestTypedRWConditions(t *testing.T) {
+	checkTyped(t, mutexDir, false, []typedFixture{
+		{"RWCond", graph(2, 2, 1, 1)}, {"MixedCondLocks", graph(16, 23, 8, 11)},
+		{"RWReady", graph(66, 122, 57, 326)}, {"ReaderReady", graph(42, 82, 41, 318)},
+	})
+	checkTyped(t, mutexDir, true, []typedFixture{
+		{"MixedCondLocks", graph(63, 103, 41, 460)},
+		{"RWReady", graph(157, 305, 149, 0)}, {"ReaderReady", graph(458, 1050, 593, 0)},
+	})
+}
+
 func TestTypedTryLocks(t *testing.T) {
 	const dir = "internal/compilertest/trylock"
 	common := []typedFixture{

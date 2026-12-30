@@ -82,6 +82,19 @@ func (c *compiler) initialLock(x *ssa.Call) bool {
 	return true
 }
 
+func (c *compiler) acquireRW(x ssa.Instruction, use mutexUse) {
+	if use.op == c.rw.read {
+		c.pause(x, "RWMutex.RLock", 1)
+	} else {
+		c.pause(x, "RWMutex.Lock", 1)
+		pc := c.newPC()
+		c.rw.drain[x] = pc
+		c.offers = append(c.offers, offer{x, pc, "RWMutex.Lock", 1})
+		c.blocked[pc] = use.cell
+	}
+	c.blocked[c.pc[x]] = use.cell
+}
+
 func (c *compiler) rwBlocked(g offer, field string) string {
 	if c.rw.drain[g.ins] == g.pc {
 		return field + ".Count!=0"
@@ -128,10 +141,12 @@ func (c *compiler) planWriters() {
 func (c *compiler) emitWriter(x *ssa.Call, live []spill) {
 	use := c.mutex.uses[x]
 	m := use.cell.reference()
-	c.saveDepth()
-	c.save(live)
+	if c.cond.join[x] == 0 {
+		c.saveDepth()
+		c.save(live)
+	}
 	pc := c.pc[x]
-	if c.gaps[x] {
+	if use.op == c.rw.unlock {
 		c.line("if acted{s.pc=%d;return};resume%d:", pc, pc)
 	} else {
 		c.line("s.pc=%d;return;resume%d:", pc, pc)
@@ -155,7 +170,7 @@ func (c *compiler) emitWriter(x *ssa.Call, live []spill) {
 		c.line("s.pc=%d;return;resume%d:%s.Writer=0", release, release, m)
 		c.line("failed%d:%s=false;finish%d:", pc, c.vars[x], pc)
 	case c.rw.unlock:
-		c.emitUnlock(x, "return")
+		c.emitUnlock(x, use, "return")
 		release := c.rw.release[x]
 		c.line("%s.Writer=-1;s.pc=%d;return;resume%d:%s.Writer=0", m, release, release, m)
 	}

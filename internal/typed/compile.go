@@ -101,6 +101,13 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 	if c.lanes != nil && len(c.ops) > 0 {
 		return nil, at(setup, setup.Pos(), "lane verification needs channel transfer identities")
 	}
+	if c.mutex.observable {
+		for _, g := range c.offers {
+			if c.cond.park[g.ins] != 0 {
+				return nil, at(g.ins.Parent(), g.ins.Pos(), "observable condition locker release")
+			}
+		}
+	}
 	c.planRows()
 	c.planUnlocks()
 	c.planWriters()
