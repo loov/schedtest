@@ -1,11 +1,15 @@
 package schedtest
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"go/types"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/loov/schedtest/internal/compiler"
@@ -22,6 +26,7 @@ func TestTypedContinuations(t *testing.T) {
 		checks machineChecks
 	}{
 		{"GuardedTree", graph(13, 15, 3, 3)},
+		{"Mutual", graph(1, 1, 1, 1)},
 		{"DeepSum", graph(18, 18, 1, 1)},
 		{"SwapDepths", graph(5, 5, 1, 1)},
 		{"GuardPrefix", graph(3, 3, 1, 1)},
@@ -80,5 +85,43 @@ func TestTypedContinuations(t *testing.T) {
 	bin := d.build(t, structDir, pkg.Pkg.Name(), files)
 	for i, tc := range fixtures {
 		t.Run(tc.name, func(t *testing.T) { runChecks(t, structDir, bin, tc.name, ids[i]) })
+	}
+}
+
+// Compile and run outside the schedtest module. The isolated program
+// receives only its generated Go declarations and the test driver.
+func TestTypedStandalone(t *testing.T) {
+	pkg := loadTestPackage(t, structDir)
+	dir := t.TempDir()
+	writeTestFile(t, filepath.Join(dir, "go.mod"), []byte("module standalone\n\ngo 1.26\n"))
+	for _, name := range []string{"GuardedTree", "Increasing"} {
+		code, err := typed.Compile(pkg.Func(name), name, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, filepath.Join(dir, name+".go"), append([]byte("package standalone\n"), code...))
+	}
+	driver, err := os.ReadFile("internal/typed/testdata/standalone_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(dir, "standalone_test.go"), driver)
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOPROXY", "off")
+	checkOverlaySuite(t, dir, "TestStackLimit", "TestSnapshot")
+}
+
+func TestTypedRejections(t *testing.T) {
+	pkg := loadTestPackage(t, structDir)
+	for _, name := range []string{"StackWrite", "Recursion", "BranchLoop", "SharedReturns"} {
+		t.Run(name, func(t *testing.T) {
+			fn := pkg.Func(name)
+			src, err := typed.Compile(fn, "State", 8)
+			d, ok := errors.AsType[*scanner.Error](err)
+			if len(src) != 0 || !ok || !d.Pos.IsValid() || d.Pos.Filename == "" {
+				t.Fatalf("want source rejection for %s, got %v", fn, err)
+			}
+		})
 	}
 }

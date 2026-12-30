@@ -6,6 +6,7 @@ package typed
 import (
 	"fmt"
 	"go/constant"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"slices"
@@ -20,51 +21,76 @@ func Compile(setup *ssa.Function, name string, depth int) ([]byte, error) {
 	if !token.IsIdentifier(name) || name == "_" || depth < 1 {
 		return nil, fmt.Errorf("invalid snapshot name or stack depth")
 	}
-	c := &compiler{name: name, depth: depth, vars: make(map[ssa.Value]string), blocks: make(map[*ssa.BasicBlock]int), calls: make(map[*ssa.Function][]*ssa.Call), pc: make(map[*ssa.Call]int)}
 	lib := setup.Prog.ImportedPackage("github.com/loov/schedtest")
 	if lib == nil {
 		return nil, at(setup, setup.Pos(), "missing schedtest import")
 	}
 	method := func(typ, name string) types.Object {
-		obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(lib.Pkg.Scope().Lookup(typ).Type()), false, lib.Pkg, name)
-		return obj
-	}
-	c.step, c.choose = method("Actor", "Step"), method("Actor", "Choose")
-	if len(setup.Blocks) != 1 || len(setup.Params) != 1 || setup.Signature.Results().Len() != 0 || len(setup.FreeVars) != 0 {
-		return nil, at(setup, setup.Pos(), "need a single actor setup")
-	}
-	var actor *ssa.Function
-	for _, ins := range setup.Blocks[0].Instrs {
-		switch x := ins.(type) {
-		case *ssa.DebugRef, *ssa.Return:
-			continue
-		case *ssa.Call:
-			target := x.Call.StaticCallee()
-			if actor == nil && target != nil && target.Object() == method("Scenario", "Go") && x.Call.Args[0] == setup.Params[0] {
-				label, ok := literal(x.Call.Args[1])
-				fn, direct := x.Call.Args[2].(*ssa.Function)
-				if ok && direct && fn.Pkg == setup.Pkg && len(fn.FreeVars) == 0 {
-					if label == "" {
-						label = "actor0"
-					}
-					actor = fn
-					c.offers = append(c.offers, offer{0, label, 1})
-					continue
-				}
-			}
+		obj := lib.Pkg.Scope().Lookup(typ)
+		if obj == nil {
+			return nil
 		}
-		return nil, at(setup, ins.Pos(), "need one Scenario.Go with a constant name and a closed actor")
+		m, _, _ := types.LookupFieldOrMethod(types.NewPointer(obj.Type()), false, lib.Pkg, name)
+		return m
 	}
-	if actor == nil {
-		return nil, at(setup, setup.Pos(), "missing actor")
+	start, step, choose := method("Scenario", "Go"), method("Actor", "Step"), method("Actor", "Choose")
+	if start == nil || step == nil || choose == nil {
+		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
-	c.functions = []*ssa.Function{actor}
+	actor, label, err := singleActor(setup, start)
+	if err != nil {
+		return nil, err
+	}
+	c := &compiler{
+		name: name, depth: depth,
+		step: step, choose: choose,
+		functions: []*ssa.Function{actor},
+		offers:    []offer{{0, label, 1}},
+		vars:      make(map[ssa.Value]string),
+		blocks:    make(map[*ssa.BasicBlock]int),
+		calls:     make(map[*ssa.Function][]*ssa.Call),
+		pc:        make(map[*ssa.Call]int),
+	}
 	for i := 0; i < len(c.functions); i++ {
 		if err := c.scan(c.functions[i]); err != nil {
 			return nil, err
 		}
 	}
 	return c.emit()
+}
+
+func singleActor(setup *ssa.Function, start types.Object) (*ssa.Function, string, error) {
+	if len(setup.Blocks) != 1 || len(setup.Params) != 1 || setup.Signature.Results().Len() != 0 || len(setup.FreeVars) != 0 || setup.TypeParams().Len() != 0 {
+		return nil, "", at(setup, setup.Pos(), "need a single actor setup")
+	}
+	var actor *ssa.Function
+	var label string
+	for _, ins := range setup.Blocks[0].Instrs {
+		switch x := ins.(type) {
+		case *ssa.DebugRef, *ssa.Return:
+			continue
+		case *ssa.Call:
+			target := x.Call.StaticCallee()
+			if actor != nil || target == nil || target.Object() != start || x.Call.Args[0] != setup.Params[0] {
+				break
+			}
+			name, ok := literal(x.Call.Args[1])
+			fn, direct := x.Call.Args[2].(*ssa.Function)
+			if !ok || !direct || fn.Pkg != setup.Pkg || len(fn.FreeVars) != 0 {
+				break
+			}
+			actor, label = fn, name
+			continue
+		}
+		return nil, "", at(setup, ins.Pos(), "need one Scenario.Go with a constant name and a closed actor")
+	}
+	if actor == nil {
+		return nil, "", at(setup, setup.Pos(), "missing actor")
+	}
+	if label == "" {
+		label = "actor0"
+	}
+	return actor, label, nil
 }
 
 type offer struct {
@@ -90,7 +116,7 @@ func at(fn *ssa.Function, pos token.Pos, why string) error {
 	if !pos.IsValid() {
 		pos = fn.Pos()
 	}
-	return fmt.Errorf("%s: %s", fn.Prog.Fset.Position(pos), why)
+	return &scanner.Error{Pos: fn.Prog.Fset.Position(pos), Msg: why}
 }
 
 func literal(x ssa.Value) (string, bool) {
