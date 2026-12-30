@@ -2,7 +2,7 @@ package typed
 
 import (
 	"fmt"
-	"go/format"
+
 	"go/token"
 	"go/types"
 	"path/filepath"
@@ -50,7 +50,7 @@ func (c *compiler) line(format string, args ...any) {
 	fmt.Fprintf(&c.out, format+"\n", args...)
 }
 
-func (c *compiler) emit() ([]byte, error) {
+func (c *compiler) emit() []byte {
 	c.depth = c.stackDepth()
 	c.emitWorld()
 	c.emitChecks()
@@ -131,7 +131,7 @@ func (c *compiler) emit() ([]byte, error) {
 		c.line("case %d: return %q,%q,%t", i+1, f.text, f.panicType, f.assertion)
 	}
 	c.line("};return \"\",\"\",false}")
-	return format.Source(c.out.Bytes())
+	return c.out.Bytes()
 }
 
 type fault struct {

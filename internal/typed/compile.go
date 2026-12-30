@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/constant"
+	"go/format"
 	"go/scanner"
 	"go/token"
 	"go/types"
@@ -20,15 +21,27 @@ import (
 type Config struct {
 	Depth        int
 	SharedMemory bool
+	Source       func(token.Position) string
 }
 
 // Compile emits declarations for a comparable snapshot named name. The
 // Init method sets up captured cells. Resume runs until the next choice
 // or return. Depth bounds the number of pending helper calls.
 func (cfg Config) Compile(setup *ssa.Function, name string) ([]byte, error) {
+	if !token.IsIdentifier(name) || name == "_" || types.Universe.Lookup(name) != nil {
+		return nil, fmt.Errorf("invalid snapshot name")
+	}
+	c, err := cfg.prepare(setup, name)
+	if err != nil {
+		return nil, err
+	}
+	return format.Source(c.emit())
+}
+
+func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 	depth := cfg.Depth
-	if !token.IsIdentifier(name) || name == "_" || types.Universe.Lookup(name) != nil || depth < 1 || depth == int(^uint(0)>>1) {
-		return nil, fmt.Errorf("invalid snapshot name or stack depth")
+	if depth < 1 || depth == int(^uint(0)>>1) {
+		return nil, fmt.Errorf("invalid snapshot depth")
 	}
 	lib := setup.Prog.ImportedPackage("github.com/loov/schedtest")
 	if lib == nil {
@@ -66,10 +79,11 @@ func (cfg Config) Compile(setup *ssa.Function, name string) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return c.emit()
+	return c, nil
 }
 
 type offer struct {
+	ins   ssa.Instruction
 	pc    int
 	label string
 	count int
@@ -331,7 +345,7 @@ func (c *compiler) pause(ins ssa.Instruction, label string, count int) {
 	pc := len(c.pc) + 1
 	c.pc[ins] = pc
 	c.gates[ins] = true
-	c.offers = append(c.offers, offer{pc, label, count})
+	c.offers = append(c.offers, offer{ins, pc, label, count})
 }
 
 func (c *compiler) access(ins ssa.Instruction, kind string) {

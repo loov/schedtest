@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/loov/schedtest/internal/compiler"
+	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/typed"
 	"golang.org/x/tools/go/ssa"
 )
@@ -86,7 +86,10 @@ func checkTyped(t *testing.T, dir string, shared bool, fixtures []typedFixture) 
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		checkStandalone(t, fn, code)
-		src := typedMachine(fn, code)
+		src, err := (typed.Config{Depth: 20, SharedMemory: shared}).Machine(fn)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if shared {
 			src.Line("func @modelSSA(cfg @st.ModelConfig)(@st.Machine[@st.ModelState],error){cfg.SharedMemory=true;return cfg.Compile(%s)}", fn.Name())
 		} else {
@@ -163,68 +166,12 @@ func checkStandalone(t *testing.T, fn *ssa.Function, code []byte) {
 	}
 }
 
-func typedMachine(fn *ssa.Function, code []byte) compiler.Source {
-	var src compiler.Source
-	src.Line("package %s", fn.Pkg.Pkg.Name())
-	src.Line("import @st %q", "github.com/loov/schedtest")
-	src.Line("%s", code)
-	src.Line(`func @machineSSA() @st.Machine[@worldSSA] {
-  var initial @worldSSA
-  initial.Init()
-  access:=func(s *@worldSSA,id int)@st.Access{
-   if s.HasShared(){return @st.Access{Write:1}}
-   return @st.Access{}
-  }
-  m := @st.Machine[@worldSSA]{
-   Initial:initial,
-   Terminal:func(w @worldSSA)error{
-    for i:=range w.Actors{if !w.Actors[i].Done(){return @st.Deadlock(i)}}
-    return nil
-   },
-   Actors: len(initial.Actors),
-   Access: func(s @worldSSA,id int)@st.Access{return access(&s,id)},
-   Mutation: &@st.Mutation[@worldSSA]{
-    Bind: func(j *@st.Journal,w *@worldSSA){
-     if w.HasShared(){@st.TrackPart(j,&w.Shared)}
-     for i:=range w.Actors{@st.TrackPart(j,&w.Actors[i])}
-    },
-    Offer: (*@worldSSA).Offer,
-    Access: access,
-    Apply: func(s *@worldSSA,c @st.Choice){s.Resume(c.Actor,c.Variant)},
-   },
-   Offer: func(s @worldSSA, id int)(string,int){return s.Offer(id)},
-   Resume: func(s @worldSSA,c @st.Choice) @worldSSA {s.Resume(c.Actor,c.Variant);return s},
-   Check: func(w @worldSSA)error {
-    for i:=range w.Actors{
-     s:=&w.Actors[i]
-     if s.Limited {return @st.Limitation("typed execution limit")}
-     msg,panicType,assertion:=s.Fault()
-     if assertion {return @st.Violation(msg)}
-     if panicType!="" {return @st.NewModelPanic(msg,panicType)}
-     if msg!=""{return @st.Fault(msg)}
-    }
-    if site:=w.Invariant();site!=""{return @st.Violation(site)}
-    return nil
-   },
-  }
-  labels:=make([]string,m.Actors)
-  for i:=range labels{labels[i],_=m.Initial.Offer(i)}
-  @st.BindLabels(&m,labels)
-  @st.BindEntry(&m,nil)
-  initial.Predicates(func(name string,cover bool,f func(*@worldSSA)bool){
-   @st.BindPredicate(&m,name,func(s @worldSSA)bool{return f(&s)},cover)
-  })
-  return m
- }`)
-	return src
-}
-
 func typedBenchmark(fn *ssa.Function) ([]byte, error) {
-	code, err := (typed.Config{Depth: 20}).Compile(fn, "worldSSA")
+	src, err := (typed.Config{Depth: 20}).Machine(fn)
 	if err != nil {
 		return nil, err
 	}
-	return format.Source(typedMachine(fn, code).Bind(""))
+	return format.Source(src.Bind(""))
 }
 
 // Compare the same source sites across compiler changes, independently
@@ -276,4 +223,53 @@ func TestTypedCoverage(t *testing.T) {
 		})
 	}
 	t.Logf("%d source sites, %d analyzed, %d typed snapshots type-checked", len(results), analyzed, built)
+}
+
+// Exercise the real child lookup and both public search entry points.
+// Only typed factories are registered for these two named setups.
+func TestTypedWorkflow(t *testing.T) {
+	const dir = "examples/race"
+	pkg := loadTestPackage(t, dir)
+	meta, err := gosource.List(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	tmp := t.TempDir()
+	link, err := newTestLinker(meta, tmp, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := link.compiler(pkg)
+	sources := &modelExecution{compiledProgram: new(compiledProgram)}
+	for _, name := range []string{"PageHits", "Restore"} {
+		fn := pkg.Func(name)
+		layout, err := (setupRequest{host: fn}).layout(link.blocks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		layout.fixed, err = (typed.Config{Depth: 20, Source: sources.sourceAt}).Machine(fn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prefix, err := c.factory(layout.fixed, 0, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := setupPosition(pkg.Pkg.Path(), fn)
+		c.index.add(addr, selection{}, layout.binding(c, addr, false, prefix))
+	}
+	if err := c.finish(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.finishBlocks(); err != nil {
+		t.Fatal(err)
+	}
+	bin, err := buildOverlayTest(t, gosource.Build{Context: t.Context()}, dir, tmp, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"TestCheck", "TestCompact", "TestConfiguredReplay", "TestLostHit", "TestRestoreConflicts"} {
+		t.Run(name, func(t *testing.T) { requireTest(t, dir, bin, name) })
+	}
 }

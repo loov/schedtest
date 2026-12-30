@@ -9,11 +9,13 @@ import (
 )
 
 type entry struct {
+	call  *ssa.Call
 	fn    *ssa.Function
 	label string
 }
 
 type cell struct {
+	label   string
 	field   string
 	typ     types.Type
 	initial *ssa.Const
@@ -34,7 +36,7 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 			if !scalar(typ) && (c.mutex.typ == nil || !types.Identical(typ, c.mutex.typ)) {
 				break
 			}
-			v := &cell{field: fmt.Sprintf("X%d", len(c.shared)), typ: typ}
+			v := &cell{label: x.Comment, field: fmt.Sprintf("X%d", len(c.shared)), typ: typ}
 			c.shared = append(c.shared, v)
 			c.cells[x] = v
 			continue
@@ -94,7 +96,7 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 				if label == "" {
 					label = fmt.Sprintf("actor%d", len(c.entries))
 				}
-				c.entries = append(c.entries, entry{fn, label})
+				c.entries = append(c.entries, entry{x, fn, label})
 			} else {
 				n, ok := args[2].(*ssa.Const)
 				if !ok {
@@ -105,7 +107,7 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 					return at(setup, x.Pos(), "need 1..1024 actors per group")
 				}
 				for i := range size {
-					c.entries = append(c.entries, entry{fn, fmt.Sprintf("%s[%d]", label, i)})
+					c.entries = append(c.entries, entry{x, fn, fmt.Sprintf("%s[%d]", label, i)})
 				}
 			}
 			continue
