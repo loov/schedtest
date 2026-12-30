@@ -613,10 +613,10 @@ func TestTypedWorkflow(t *testing.T) {
 		checkTypedWorkflow(t, "internal/compilertest/boundary", []string{"sharedAlias", "sharedDynamic", "sharedLock"}, []string{"TestSharedAliases", "TestSharedLockHistory"})
 	})
 	t.Run("calculated", func(t *testing.T) {
-		checkTypedPackage(t, "internal/compilertest/boundary", "setup_test.go", []string{"calculated"}, []string{"TestCaseSetupValues"})
+		checkTypedPackage(t, "internal/compilertest/boundary", "setup_test.go", []string{"calculated", "configure"}, []string{"TestCaseSetupValues", "TestCaseSetupBranches"})
 	})
 	t.Run("inputs", func(t *testing.T) {
-		checkTypedPackage(t, "internal/compilertest/boundary", "atomic_test.go", nil, []string{"TestCaseAtomic", "TestCaseSetupMethod"})
+		checkTypedPackage(t, "internal/compilertest/boundary", "atomic_test.go", nil, []string{"TestCaseAtomic", "TestCaseSetupMethod", "TestCaseSetupLoop", "TestCaseSetupHelper"})
 	})
 	t.Run("trylocks", func(t *testing.T) {
 		checkTypedPackage(t, "internal/compilertest/boundary", "trylock_test.go", nil, []string{"TestCaseTryLock", "TestCaseTryLockAnalysis", "TestCaseTryLockAccess"})

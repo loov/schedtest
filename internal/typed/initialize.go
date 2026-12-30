@@ -118,25 +118,19 @@ func (s *initializer) walk(fn *ssa.Function, call *ssa.Call) error {
 			case *ssa.If:
 				k := c.known(x.Cond)
 				if k == nil {
-					return at(fn, x.Cond.Pos(), "need a constant setup condition")
+					join, err := s.branch(pred)
+					if err != nil {
+						return err
+					}
+					block, pred = join, nil
+					continue
 				}
 				block = pred.Succs[1]
 				if constant.BoolVal(k.Value) {
 					block = pred.Succs[0]
 				}
 			default:
-				if v, ok := ins.(ssa.Value); ok {
-					delete(c.cells, v)
-					delete(c.constants, v)
-					if k := c.fold(v); k != nil {
-						c.constants[v] = k
-						continue
-					}
-					if s.expression(v) {
-						continue
-					}
-				}
-				if err := s.instruction(ins); err != nil {
+				if err := s.evaluate(ins); err != nil {
 					return err
 				}
 			}
@@ -288,4 +282,19 @@ func (s *initializer) expression(v ssa.Value) bool {
 	s.initCode = append(s.initCode, dst+"="+expr)
 	s.cells[v] = &cell{typ: v.Type(), input: dst}
 	return true
+}
+
+func (s *initializer) evaluate(ins ssa.Instruction) error {
+	if v, ok := ins.(ssa.Value); ok {
+		delete(s.cells, v)
+		delete(s.constants, v)
+		if k := s.fold(v); k != nil {
+			s.constants[v] = k
+			return nil
+		}
+		if s.expression(v) {
+			return nil
+		}
+	}
+	return s.instruction(ins)
 }
