@@ -18,9 +18,10 @@ import (
 // Access.Write names shared part i. Parts past bit 63 are refreshed after
 // every step. Offer and Access must agree with the Machine's Offer and
 // Access. Apply, or ApplyTracked when set, must produce the same state as
-// Resume, changing only the selected actor's frame and its declared write
-// set; an Unknown or Probe access refreshes every shared part. Delay steps
-// call Apply with Actor -1 and refresh every shared part.
+// Resume. Each step may change its declared write set and the selected
+// actor's frame. Unknown or Probe access refreshes every shared part.
+// Delay steps call Apply with Actor -1 and refresh every shared part.
+// SharedFrames allows any step to update other actors' frames too.
 //
 // Options.Audit compares each step with Resume and recomputes every part.
 // A mismatch is reported as an error that names the path, not as a
@@ -31,6 +32,9 @@ type Mutation[Snapshot comparable] struct {
 	Access       func(*Snapshot, int) Access
 	Apply        func(*Snapshot, Choice)
 	ApplyTracked func(*Snapshot, Choice, *Journal)
+	// SharedFrames refreshes every frame after each transition. Use it
+	// when moving shared storage can rewrite suspended actors' pointers.
+	SharedFrames bool
 	// WritePercent estimates the percentage of shared fields written per
 	// step. Auto uses this hint only for cost estimates. Zero omits it.
 	WritePercent int
@@ -120,8 +124,8 @@ func (j *Journal) update(i int) {
 	}
 }
 
-// updateStep refreshes the declared shared writes and the actor's frame.
-func (j *Journal) updateStep(a Access, c Choice, fields int) {
+// updateStep refreshes the declared shared writes and affected frames.
+func (j *Journal) updateStep(a Access, c Choice, fields int, sharedFrames bool) {
 	if a.Unknown || a.Probe {
 		for i := range fields {
 			j.update(i)
@@ -135,7 +139,11 @@ func (j *Journal) updateStep(a Access, c Choice, fields int) {
 			j.update(i)
 		}
 	}
-	if c.Actor >= 0 {
+	if sharedFrames {
+		for i := fields; i < len(j.ids); i++ {
+			j.update(i)
+		}
+	} else if c.Actor >= 0 {
 		j.update(fields + c.Actor)
 	}
 }
@@ -335,7 +343,7 @@ func (x *traversal[S]) mutate(s *S, j *Journal, views *Observers[S]) (bool, erro
 					return false, err
 				}
 			}
-			j.updateStep(a, c, fields)
+			j.updateStep(a, c, fields, ops.SharedFrames)
 			if before != nil {
 				if err := j.audit(); err != nil {
 					return false, x.planBug("%v", err)

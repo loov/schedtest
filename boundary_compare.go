@@ -137,7 +137,7 @@ func trackedStep[S comparable](src Machine[S], before S, c Choice) (next S, msg 
 		return before, "write mask exceeds world parts", nil
 	}
 	ops.ApplyTracked(&s, c, &j)
-	j.updateStep(a, c, fields)
+	j.updateStep(a, c, fields, ops.SharedFrames)
 	if err := j.audit(); err != nil {
 		return s, err.Error(), nil
 	}

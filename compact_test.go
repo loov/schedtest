@@ -61,6 +61,26 @@ func TestLargeWorld(t *testing.T) {
 	}
 }
 
+func TestCompactSharedFrames(t *testing.T) {
+	m := tableMachine()
+	apply := func(s *tableState, c Choice) {
+		s.Done[c.Actor] = true
+		s.Done[(c.Actor+1)%len(s.Done)] = true
+		s.Sum += s.Data[c.Actor]
+	}
+	m.Resume = func(s tableState, c Choice) tableState { apply(&s, c); return s }
+	m.Mutation.Apply = apply
+	m.Mutation.Access = func(*tableState, int) Access { return Access{Unknown: true} }
+	want := m.Search(t, Options{})
+	if _, err := m.Explore(Options{Compact: true, Audit: true}); err == nil {
+		t.Fatal("audit missed an undeclared update to another actor")
+	}
+	m.Mutation.SharedFrames = true
+	if got := m.Search(t, Options{Compact: true, Audit: true}); got != want {
+		t.Fatal(got, want)
+	}
+}
+
 // BenchmarkTable measures the cost of saving changes to a world dominated by a
 // read-only table.
 func BenchmarkTable(b *testing.B) {
