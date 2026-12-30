@@ -124,6 +124,8 @@ func TestTypedLoops(t *testing.T) {
 	long := graph(2, 2, 1, 1)
 	long.graph.CrosscheckSteps = 8192
 	checkTyped(t, loopDir, false, []typedFixture{
+		{"capturedGroup", graph(8, 12, 5, 6)},
+		{"capturedHelper", graph(2, 3, 2, 2)},
 		{"integralConstants", graph(2, 3, 2, 2)},
 		{"namedWords", graph(5, 5, 2, 2)},
 		{"operandOrder", graph(2, 2, 1, 1)},
@@ -171,7 +173,7 @@ func TestTypedContinuations(t *testing.T) {
 }
 
 func TestTypedSharedMemory(t *testing.T) {
-	checkTyped(t, loopDir, true, []typedFixture{{"operandOrder", graph(7, 7, 1, 1)}, {"paired", graph(47, 64, 18, 36)}, {"capturedBound", graph(16, 16, 3, 3)}})
+	checkTyped(t, loopDir, true, []typedFixture{{"capturedHelper", graph(6, 7, 2, 2)}, {"operandOrder", graph(7, 7, 1, 1)}, {"paired", graph(47, 64, 18, 36)}, {"capturedBound", graph(16, 16, 3, 3)}})
 	checkTyped(t, structDir, true, []typedFixture{{"StackWrite", graph(18, 27, 11, 21)}})
 }
 

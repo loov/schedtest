@@ -53,7 +53,7 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 						delete(live, x)
 						continue
 					case *ssa.Store:
-						if _, ok := x.Addr.(*ssa.Alloc); ok {
+						if c.localVariable(x.Addr) {
 							delete(live, x.Addr)
 							add(x.Val)
 							continue

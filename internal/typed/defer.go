@@ -104,13 +104,14 @@ func (c *compiler) emitDefers() {
 		field := c.cells[d.Call.Args[0]].field
 		c.line("if s.pending[level]&(1<<%d)!=0{", i)
 		if pc := c.pc[d]; pc != 0 {
+			dst := c.cells[d.Call.Args[0]].reference()
 			c.line("if s.pc!=%d{s.pc=%d;s.exit=exit;return false}", pc, pc)
 			c.line("s.pc=0")
 			arg := d.Call.Args[1]
 			if _, ok := arg.(*ssa.Const); ok {
-				c.line("w.Shared.%s=%s", field, c.expr(arg))
+				c.line("%s=%s", dst, c.expr(arg))
 			} else {
-				c.line("w.Shared.%s=s.arg%d[level];s.arg%d[level]=%s", field, i, i, zeroValue(arg.Type()))
+				c.line("%s=s.arg%d[level];s.arg%d[level]=%s", dst, i, i, zeroValue(arg.Type()))
 			}
 			if len(c.gaps) > 0 {
 				c.line("*acted=true")

@@ -134,6 +134,7 @@ type compiler struct {
 	gates               map[ssa.Instruction]bool
 	cells               map[ssa.Value]*cell
 	shared              []*cell
+	locals              []*cell
 	tables              []*captureTable
 	observers           map[*ssa.Function]bool
 	checks              []check
@@ -322,8 +323,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.variable(x)
 					continue
 				}
+				if c.actorLocal(x) {
+					continue
+				}
 			case *ssa.Store:
-				if a, ok := x.Addr.(*ssa.Alloc); ok && privateScalar(a) {
+				if c.localVariable(x.Addr) {
 					continue
 				}
 				if call, ok := x.Val.(*ssa.Call); ok && c.appends[call] != nil {
@@ -335,6 +339,12 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.UnOp:
+				if v := c.cells[x.X]; x.Op == token.MUL && v != nil && v.handle {
+					c.handles[x] = true
+					c.omit[x] = true
+					c.access(x, "read")
+					continue
+				}
 				if cell := c.cells[x.X]; x.Op == token.MUL && cell != nil && cell.target != nil {
 					c.cells[x] = cell.target
 					if cell.target.length != nil {
@@ -348,7 +358,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.access(x, "read")
 					continue
 				}
-				if a, ok := x.X.(*ssa.Alloc); ok && privateScalar(a) {
+				if c.localVariable(x.X) {
 					c.variable(x)
 					continue
 				}

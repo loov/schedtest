@@ -34,6 +34,9 @@ func (c *compiler) actorFields(fields fields) {
 	pc := word(len(c.pc) + 2 + len(c.faults))
 	c.line("type %sPC = %s", c.name, pc)
 	fields["pc"] = pc
+	for _, v := range c.locals {
+		fields[v.field] = v.typ.Underlying()
+	}
 	if c.payload {
 		fields["payload"] = types.Typ[types.Uint64]
 	}

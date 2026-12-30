@@ -233,3 +233,17 @@ func operandOrder(s *st.Scenario) {
 		}
 	})
 }
+
+func capturedGroup(s *st.Scenario) {
+	s.Group("pair", 2, func(a *st.Actor) {
+		n := a.Index()
+		step := func() {
+			n++
+			a.Step("add")
+			if n != a.Index()+1 {
+				panic("shared local")
+			}
+		}
+		step()
+	})
+}

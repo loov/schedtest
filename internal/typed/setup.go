@@ -22,17 +22,18 @@ type entry struct {
 }
 
 type cell struct {
-	indexed bool
-	length  *cell
-	ch      *channel
-	target  *cell
-	array   bool
-	offset  int
-	members []*cell
-	label   string
-	field   string
-	typ     types.Type
-	initial *ssa.Const
+	local, handle bool
+	indexed       bool
+	length        *cell
+	ch            *channel
+	target        *cell
+	array         bool
+	offset        int
+	members       []*cell
+	label         string
+	field         string
+	typ           types.Type
+	initial       *ssa.Const
 }
 
 func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate, cover types.Object) error {

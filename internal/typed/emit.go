@@ -236,7 +236,7 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 	case *ssa.Alloc:
 		c.line("%s=%s", c.vars[x], zeroValue(localType(x)))
 	case *ssa.Store:
-		if _, ok := x.Addr.(*ssa.Alloc); ok {
+		if c.localVariable(x.Addr) {
 			c.line("%s=%s", c.vars[x.Addr], c.expr(x.Val))
 			return
 		}
@@ -244,7 +244,7 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 		if call, ok := x.Val.(*ssa.Call); ok && c.appends[call] != nil {
 			dst = dst.target.length
 		}
-		c.line("w.Shared.%s=%s", dst.field, c.expr(x.Val))
+		c.line("%s=%s", dst.reference(), c.expr(x.Val))
 	case *ssa.UnOp:
 		if x.Op == token.MUL {
 			if v := c.cells[x]; v != nil {
@@ -253,11 +253,11 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 				}
 				return
 			}
-			if _, ok := x.X.(*ssa.Alloc); ok {
+			if c.localVariable(x.X) {
 				c.line("%s=%s", c.vars[x], c.vars[x.X])
 				return
 			}
-			c.line("%s=w.Shared.%s", c.vars[x], c.cells[x.X].field)
+			c.line("%s=%s", c.vars[x], c.cells[x.X].reference())
 			return
 		}
 		c.arithmetic(x)
@@ -313,7 +313,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		return
 	}
 	if kind, _, dst := c.atomicOp(x); kind != "" {
-		fixed.EmitAtomic(c.line, kind, "w.Shared."+dst.field, x, c.expr)
+		fixed.EmitAtomic(c.line, kind, dst.reference(), x, c.expr)
 		if len(c.gaps) > 0 && !c.observers[x.Parent()] {
 			c.line("acted=true")
 		}
