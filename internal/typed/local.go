@@ -67,21 +67,40 @@ func zeroValue(t types.Type) string {
 	return "0"
 }
 
-// An allocation in the actor entry body belongs to a single actor.
-// Give escaping scalars a stable address in that actor's snapshot so
-// synchronous callbacks and helpers can share updates across pauses.
+// Each actor entry has a single invocation. Its escaping locals can use
+// stable fields, shared by synchronous helpers. A nonescaping record
+// may be reinitialized on each trip through a loop.
 func (c *compiler) actorLocal(a *ssa.Alloc) bool {
-	if !c.actors[a.Parent()] || !singleVisit(a.Block()) {
+	if !c.actors[a.Parent()] || a.Heap && !singleVisit(a.Block()) {
 		return false
 	}
 	t := a.Type().(*types.Pointer).Elem()
-	if !scalar(t) {
+	field := func(t types.Type) *cell {
+		v := &cell{typ: t, local: true, private: !a.Heap, field: fmt.Sprintf("local%d", len(c.locals))}
+		c.locals = append(c.locals, v)
+		return v
+	}
+	if scalar(t) && a.Heap {
+		c.cells[a] = field(t)
+		c.omit[a] = true
+		return true
+	}
+	record, ok := t.Underlying().(*types.Struct)
+	if !ok {
 		return false
 	}
-	v := &cell{typ: t, local: true, field: fmt.Sprintf("local%d", len(c.locals))}
-	c.locals = append(c.locals, v)
+	if !c.allowRecord(t) {
+		return false
+	}
+	v := &cell{typ: t, local: true}
+	for f := range record.Fields() {
+		if !scalar(f.Type()) {
+			return false
+		}
+		v.members = append(v.members, field(f.Type()))
+	}
 	c.cells[a] = v
-	c.omit[a] = true
+	c.omit[a] = a.Heap
 	return true
 }
 

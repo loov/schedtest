@@ -285,6 +285,12 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 	case *ssa.RunDefers:
 		c.runDefers(x, after[x])
 	case *ssa.Alloc:
+		if v := c.cells[x]; v != nil {
+			for _, f := range v.members {
+				c.line("%s=%s", f.reference(), zeroValue(f.typ))
+			}
+			return
+		}
 		c.line("%s=%s", c.vars[x], zeroValue(localType(x)))
 	case *ssa.Store:
 		if c.localVariable(x.Addr) {

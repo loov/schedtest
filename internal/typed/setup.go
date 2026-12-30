@@ -22,27 +22,27 @@ type entry struct {
 }
 
 type cell struct {
-	columns        []*cell
-	indexValue     ssa.Value
-	backing        *cell
-	indices        uint
-	shift          int
-	subscript      string
-	locker, reader *cell
-	input          string
-	body           closure
-	local, handle  bool
-	indexed        bool
-	length         *cell
-	ch             *channel
-	target         *cell
-	array          bool
-	offset         int
-	members        []*cell
-	label          string
-	field          string
-	typ            types.Type
-	initial        *ssa.Const
+	columns                []*cell
+	indexValue             ssa.Value
+	backing                *cell
+	indices                uint
+	shift                  int
+	subscript              string
+	locker, reader         *cell
+	input                  string
+	body                   closure
+	local, private, handle bool
+	indexed                bool
+	length                 *cell
+	ch                     *channel
+	target                 *cell
+	array                  bool
+	offset                 int
+	members                []*cell
+	label                  string
+	field                  string
+	typ                    types.Type
+	initial                *ssa.Const
 }
 
 func (c *compiler) setup(setup *ssa.Function, cfg Config, start, group types.Object, conditions map[types.Object]condition) error {
@@ -350,6 +350,11 @@ func (c *compiler) emitWorld(actorSize int64) {
 	c.line("}")
 }
 
+func (c *compiler) allowRecord(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return !ok || c.allow != nil && c.allow(n)
+}
+
 // A captured record has one storage location for each leaf. Repeated
 // field selections, including those through a receiver, resolve to the
 // same cell. A whole-record operation still needs separate validation.
@@ -399,7 +404,7 @@ func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, err
 		if !ok {
 			return nil, at(x.Parent(), x.Pos(), fmt.Sprintf("unsupported setup storage %s", t))
 		}
-		if n, ok := types.Unalias(t).(*types.Named); ok && (c.allow == nil || !c.allow(n)) {
+		if !c.allowRecord(t) {
 			return nil, at(x.Parent(), x.Pos(), "need a record without type contracts")
 		}
 		for f := range record.Fields() {

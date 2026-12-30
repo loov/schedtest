@@ -21,7 +21,7 @@ func (c *compiler) bindInput(p *ssa.Parameter, invariant *ssa.Function) error {
 		if _, array := named.Underlying().(*types.Array); array {
 			return at(p.Parent(), p.Pos(), "need an unnamed array case")
 		}
-		if named.Obj().Pkg() != c.pkg.Pkg || c.allow == nil || !c.allow(named) {
+		if named.Obj().Pkg() != c.pkg.Pkg || !c.allowRecord(named) {
 			return at(p.Parent(), p.Pos(), "need a local case without type contracts")
 		}
 	}

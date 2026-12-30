@@ -304,3 +304,30 @@ func DeferredFields(s *st.Scenario) {
 		}
 	})
 }
+
+func (p *slot[T]) bump(a *st.Actor) {
+	p.n++
+	a.Step("bump")
+	p.set = true
+}
+
+func LocalRecords(s *st.Scenario) {
+	s.Go("mark", func(a *st.Actor) {
+		p := new(slot[int])
+		p.bump(a)
+		if !p.set || p.n != 1 {
+			panic("wrong receiver")
+		}
+		for i := range 2 {
+			var v slot[int]
+			if v.n != 0 {
+				panic("stale value")
+			}
+			v.n = i + 1
+			a.Step("keep")
+			if v.n != i+1 || v.set {
+				panic("lost value")
+			}
+		}
+	})
+}

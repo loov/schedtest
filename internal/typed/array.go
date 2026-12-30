@@ -15,7 +15,7 @@ import (
 // Keep each field of a record array in a scalar array. All fields of
 // an element share the same checked offset, even after a suspension.
 func (c *compiler) recordArray(x ssa.Value, v *cell, a *types.Array, record *types.Struct) (*cell, error) {
-	if n, ok := types.Unalias(a.Elem()).(*types.Named); ok && (c.allow == nil || !c.allow(n)) {
+	if !c.allowRecord(a.Elem()) {
 		return nil, at(x.Parent(), x.Pos(), "need an element without type contracts")
 	}
 	if record.NumFields() == 0 {

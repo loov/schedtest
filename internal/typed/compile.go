@@ -644,6 +644,16 @@ func (c *compiler) pause(ins ssa.Instruction, label string, count int) {
 
 func (c *compiler) access(ins ssa.Instruction, kind string) {
 	if c.memory && !c.observers[ins.Parent()] {
+		var addr ssa.Value
+		switch x := ins.(type) {
+		case *ssa.Store:
+			addr = x.Addr
+		case *ssa.UnOp:
+			addr = x.X
+		}
+		if v := c.cells[addr]; v != nil && v.private {
+			return
+		}
 		c.pause(ins, kind, 1)
 	}
 }
