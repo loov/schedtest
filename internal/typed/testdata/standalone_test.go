@@ -10,7 +10,7 @@ func TestStackLimit(t *testing.T) {
 	// This call recurses without any intervening scheduling point.
 	var s Increasing
 	s.Resume(0, 0)
-	if _, n := s.Offer(0); n != 0 || !s.Actors[0].Limited() || hasFault(&s.Actors[0]) {
+	if _, n := s.Offer(0); n != 0 || !strings.Contains(s.Actors[0].limit(), "call depth exceeds") || hasFault(&s.Actors[0]) {
 		t.Fatalf("unbounded recursion: %+v", s)
 	}
 }
@@ -84,7 +84,7 @@ func TestInstructionLimit(t *testing.T) {
 	for variant := range 3 {
 		s := initial
 		s.Resume(0, variant)
-		if s.Actors[0].Limited() != (variant > 0) || hasFault(&s.Actors[0]) {
+		if strings.Contains(s.Actors[0].limit(), "no scheduling point") != (variant > 0) || s.Actors[0].Limited() != (variant > 0) || hasFault(&s.Actors[0]) {
 			t.Fatal(variant, s)
 		}
 	}

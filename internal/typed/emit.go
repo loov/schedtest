@@ -126,7 +126,9 @@ func (c *compiler) emit() []byte {
 	if len(c.gaps) > 0 {
 		c.line("acted:=false")
 	}
+	var exhausted int
 	if c.metered {
+		exhausted = c.faultPC(fault{limit: true, text: fmt.Sprintf("no scheduling point within %d instructions", instructionLimit)})
 		c.line("remaining:=%d; if s.pc!=0 {remaining--}", instructionLimit)
 	}
 	for _, v := range c.values {
@@ -180,7 +182,7 @@ func (c *compiler) emit() []byte {
 					}
 				}
 				if c.metered {
-					c.line("remaining-=%d;if remaining<0{*s=%s{pc:%d};return}", cost, c.name, c.lastPC+2)
+					c.line("remaining-=%d;if remaining<0{*s=%s{pc:%d};return}", cost, c.name, exhausted)
 				}
 				for _, ins := range code[:n] {
 					c.instruction(ins, after)
@@ -197,7 +199,7 @@ func (c *compiler) emit() []byte {
 	c.emitWorld(c.actorFields(fields))
 	c.line("func(s *%s) Done()bool{return s.pc>%d}", c.name, c.lastPC)
 	c.line("func(s *%s) Limited()bool{return s.limit()!=\"\"}", c.name)
-	c.line(`func(s *%s) limit()string{switch s.pc{case %d:return "typed execution limit"`, c.name, c.lastPC+2)
+	c.line(`func(s *%s) limit()string{switch s.pc{case %d:return "call depth exceeds %d frames"`, c.name, c.lastPC+2, c.limit)
 	for i, f := range c.faults {
 		if f.limit {
 			c.line("case %d:return %q", c.lastPC+3+i, f.text)
