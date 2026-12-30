@@ -39,7 +39,11 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 		tracked = "s.resume(c.Actor,c.Variant,j)"
 	}
 	if c.clock {
-		const advance = "if c.Actor<0{s.Now+=int64(c.Delay)}else{"
+		advance := "if c.Actor<0{s.Now+=int64(c.Delay)"
+		if len(c.timers) > 0 {
+			advance += ";s.expire()"
+		}
+		advance += "}else{"
 		apply = advance + apply + "}"
 		tracked = advance + tracked + "}"
 	}
@@ -94,7 +98,7 @@ func (c *compiler) bindObservers(src *link.Source) {
 	for _, item := range c.checks {
 		check = check || item.kind == invariantCheck
 	}
-	canBlock := len(c.blocked) > 0 || len(c.ops) > 0
+	canBlock := len(c.blocked) > 0 || len(c.ops) > 0 || len(c.timerReceive) > 0
 	if !check && !canBlock && !c.clock {
 		return
 	}

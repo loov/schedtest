@@ -312,6 +312,9 @@ func (c *compiler) emitWorld(actorSize int64) {
 	}
 	c.line("Shared struct{")
 	shared := fields{}
+	if len(c.timers) > 0 {
+		shared["timers"] = types.NewArray(c.timerRow(), int64(len(c.entries)))
+	}
 	for _, table := range c.tables {
 		shared[table.name] = types.NewArray(c.storageType(&cell{typ: table.typ}), int64(len(table.slots)))
 	}

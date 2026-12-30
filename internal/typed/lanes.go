@@ -76,6 +76,9 @@ func (c *compiler) bindLanes(src *fixed.Source) {
 		// peers independently of the fields in their frames.
 		if len(c.groups) > 0 && !c.usesIndex && len(c.ops) == 0 {
 			var columns []column
+			if len(c.timers) > 0 {
+				columns = append(columns, column{"timers", c.timerRow()})
+			}
 			for _, v := range c.shared {
 				if v.locker != nil {
 					columns = append(columns, column{v.field, types.Typ[types.Bool]})

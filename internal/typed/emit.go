@@ -68,7 +68,10 @@ func (c *compiler) emit() []byte {
 	c.channelCode()
 	c.emitLeaves()
 	c.emitChecks()
-	after, fields := c.layout(c.liveAcross())
+	if len(c.timers) > 0 {
+		c.expireTimers(c.live)
+	}
+	after, fields := c.layout(c.live)
 	c.line("var %sLabels = [...]string{", c.world)
 	for _, actor := range c.entries {
 		c.line("%q,", actor.label)
@@ -79,7 +82,9 @@ func (c *compiler) emit() []byte {
 		if c.condOffer(g) {
 			continue
 		}
-		if c.sleeping(g.ins) {
+		if tm := c.timerReceive[g.ins]; tm != nil {
+			c.line(`case %d:if due:=%s;due==0||due>w.Now{return "channel",0};return "channel",1`, g.pc, tm.due())
+		} else if c.sleeping(g.ins) {
 			c.line(`case %d:if w.Actors[id].wake>w.Now{return "sleep",0};return "wake",1`, g.pc)
 		} else if c.dynamic[g.ins] != nil {
 			c.line("case %d:return %q,w.Actors[id].choices", g.pc, g.label)
@@ -105,6 +110,9 @@ func (c *compiler) emit() []byte {
 		c.line("func(w *%s) resume(id,variant int,j *%s){s:=&w.Actors[id]", c.world, fixed.Fragment("@st.Journal"))
 	} else {
 		c.line("func (w *%s) Resume(id,variant int){s:=&w.Actors[id]", c.world)
+	}
+	if len(c.timers) > 0 {
+		c.line("defer w.expire()")
 	}
 	if c.levels == nil {
 		c.line("depth:=s.depth")
@@ -290,6 +298,10 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 	c.execute(ins, after)
 }
 func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
+	if tm := c.timerOps[ins]; tm != nil {
+		c.emitTimer(ins, tm)
+		return
+	}
 	if c.comm[ins] != nil {
 		c.transfer(ins)
 		return

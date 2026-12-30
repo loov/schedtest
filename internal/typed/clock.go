@@ -37,8 +37,9 @@ func (c *compiler) emitSleep(x *ssa.Call, live []spill) {
 func (c *compiler) bindClock(src *link.Source) {
 	src.Line(`delay:=func(w *@worldSSA)@time.Duration{
 	var d int64
-	for i:=range w.Actors{
-		if next:=w.Actors[i].wake-w.Now;next>0&&(d==0||next<d){d=next}
+	for i:=range w.Actors{`)
+	c.timerDelay(src)
+	src.Line(`if next:=w.Actors[i].wake-w.Now;next>0&&(d==0||next<d){d=next}
 	}
 	return @time.Duration(d)
 	}
@@ -69,6 +70,9 @@ func (c *compiler) now() string {
 	if c.clock {
 		t = "w.Now"
 	}
+	return c.instantAt(t)
+}
+func (c *compiler) instantAt(t string) string {
 	if c.linked {
 		return link.Fragment("@st.ModelNow(%s)", t)
 	}

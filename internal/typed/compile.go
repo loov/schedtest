@@ -123,6 +123,10 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 			c.pc[x] = c.newPC()
 		}
 	}
+	c.live = c.liveAcross()
+	if err := c.validateTimers(c.live); err != nil {
+		return nil, err
+	}
 	return c, nil
 }
 
@@ -134,6 +138,11 @@ type offer struct {
 }
 
 type compiler struct {
+	timers               []*timer
+	timerOps             map[ssa.Instruction]*timer
+	timerReceive         map[ssa.Instruction]*timer
+	timerSlots           int
+	live                 map[ssa.Instruction]liveSet
 	instant              *types.Named
 	clockOps             map[*ssa.Call]fixed.ClockOp
 	cleanups             []*ssa.Function
@@ -303,6 +312,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 		}
 		c.blocks[b] = len(c.blocks)
 		for _, ins := range c.code(b) {
+			if ok, err := c.timerOperation(ins); err != nil {
+				return err
+			} else if ok {
+				continue
+			}
 			if communicationOp(ins) {
 				if err := c.communicate(ins); err != nil {
 					return err

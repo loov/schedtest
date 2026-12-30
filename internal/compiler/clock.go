@@ -503,3 +503,28 @@ func IsTime(t types.Type) bool {
 	pkg := n.Obj().Pkg()
 	return pkg != nil && pkg.Path() == "time" && pkg.Scope().Lookup("Time") == n.Obj()
 }
+
+// TimerSource resolves direct operations on a locally constructed timer.
+// A zero result leaves the instruction to the ordinary lowering rules.
+func TimerSource(ins ssa.Instruction) (start *ssa.Call, ticker bool) {
+	switch x := ins.(type) {
+	case *ssa.Call:
+		switch {
+		case timerConstructor(x), timeFunction(x, "After"):
+			start = x
+		case timerBuiltin(x):
+			start = timerSource(x.Call.Args[0])
+		default:
+			start = timerReceiver(x)
+		}
+	case *ssa.FieldAddr:
+		start = timerField(x)
+	case *ssa.UnOp:
+		if x.Op == token.ARROW {
+			start = afterCall(x)
+		} else {
+			start = timerLoad(x)
+		}
+	}
+	return start, start != nil && timeFunction(start, "NewTicker")
+}

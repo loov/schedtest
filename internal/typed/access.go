@@ -45,6 +45,9 @@ func (c *compiler) journal() journal {
 	// combination of their values. Captures in tables may alias.
 	if len(c.tables) == 0 && slices.ContainsFunc(c.shared, func(v *cell) bool { return v.array }) {
 		j.storage = map[*cell]uint64{}
+		if len(c.timers) > 0 {
+			j.shared |= add("Shared.timers")
+		}
 		for _, v := range c.shared {
 			// A proven private column changes only at the actor's index.
 			// Reserve consecutive bits so Access can select that one row.
@@ -69,7 +72,7 @@ func (c *compiler) journal() journal {
 				c.tracked[v] = len(j.fields) - 1
 			}
 		}
-	} else if len(c.shared) > 0 {
+	} else if len(c.shared) > 0 || len(c.timers) > 0 {
 		j.shared = add("Shared")
 	}
 	return j
@@ -116,7 +119,7 @@ func (c *compiler) emitAccess(src *link.Source, j journal) {
 	}
 	src.Line("for i:=range w.Actors{@st.TrackPart(j,&w.Actors[i])}}")
 	src.Line("access:=func(s *@worldSSA,id int)@st.Access{")
-	if len(j.fields) > 64 {
+	if len(j.fields) > 64 || len(c.timers) > 0 {
 		src.Line("return @st.Access{Unknown:true}}")
 		return
 	}

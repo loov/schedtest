@@ -264,6 +264,19 @@ func TestTypedMatrix(t *testing.T) {
 
 const clockDir = "internal/compilertest/clock"
 
+func TestTypedTimers(t *testing.T) {
+	checkTyped(t, clockDir, false, []typedFixture{
+		{"After", graph(61, 101, 43, 92)}, {"RepeatedAfter", graph(6, 6, 1, 1)}, {"Pending", graph(68, 110, 45, 139)},
+		{"Dropped", graph(32, 58, 28, 50)}, {"DelayedReceive", graph(6, 7, 2, 2)}, {"Controlled", graph(48, 70, 24, 39)},
+		{"QuietReset", graph(15, 18, 6, 6)}, {"ReadThenReset", graph(21, 28, 10, 11)}, {"Ticking", graph(146, 210, 71, 142)}, {"Longest", graph(3, 3, 1, 1)},
+	})
+	checkTyped(t, clockDir, true, []typedFixture{
+		{"After", graph(148, 257, 115, 1218)}, {"Pending", graph(151, 256, 111, 1937)}, {"Controlled", graph(125, 209, 88, 1992)},
+		{"QuietReset", graph(17, 21, 7, 9)}, {"ReadThenReset", graph(59, 101, 45, 252)}, {"Ticking", graph(414, 674, 274, 9942)},
+	})
+	rejectTyped(t, clockDir, "Escapes", "DroppedLoop", "Rebound", "Overlap", "InvalidTicker", "InvalidReset")
+}
+
 func TestTypedTime(t *testing.T) {
 	checkTyped(t, clockDir, false, []typedFixture{{"Elapsed", graph(28, 36, 12, 14)}, {"Extremes", graph(2, 2, 1, 1)}, {"Stamp", graph(12, 18, 7, 10)}})
 	checkTyped(t, clockDir, true, []typedFixture{{"Stamp", graph(32, 52, 21, 126)}})
@@ -585,7 +598,7 @@ func TestTypedCoverage(t *testing.T) {
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
 	t.Run("clock", func(t *testing.T) {
-		checkTypedWorkflow(t, clockDir, []string{"Sleepers", "DelayedWrite", "Elapsed", "Extremes", "OutOfRange"}, []string{"TestClock", "TestClockHistory", "TestArithmetic"})
+		checkTypedWorkflow(t, clockDir, []string{"Sleepers", "DelayedWrite", "Elapsed", "Extremes", "OutOfRange", "ReusedChannel"}, []string{"TestClock", "TestClockHistory", "TestArithmetic", "TestOneShot"})
 	})
 	t.Run("ledger", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/ledger", []string{"Payments", "Declined"}, []string{"TestLedger", "TestDeclined"})

@@ -31,6 +31,11 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 			for _, b := range slices.Backward(fn.Blocks) {
 				live := liveSet{}
 				add := func(v ssa.Value) {
+					if ins, ok := v.(ssa.Instruction); ok {
+						if tm := c.timerOps[ins]; tm != nil && c.vars[v] == "" {
+							live[tm.start] = true
+						}
+					}
 					if cell := c.cells[v]; cell != nil && cell.indexValue != nil {
 						if cell.indexValue.Parent() != fn {
 							return
