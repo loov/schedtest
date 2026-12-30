@@ -20,6 +20,18 @@ func (c *compiler) cleanupBody(d *ssa.Defer, lit *ssa.MakeClosure) error {
 		switch x := ins.(type) {
 		case *ssa.DebugRef, *ssa.FieldAddr, *ssa.Return, *ssa.Store, *ssa.ChangeType, *ssa.Convert:
 			continue
+		case *ssa.Call:
+			target := x.Call.StaticCallee()
+			if _, controlled := c.controls[x]; controlled || target == nil || c.callee(x) != target {
+				break
+			}
+			if target.Object() == c.step || target.Object() == c.index {
+				continue
+			}
+			if target.Object() == c.choose && nonnegative(x.Call.Args[2], 0) > 0 {
+				c.cleanupChoice = true
+				continue
+			}
 		case *ssa.UnOp:
 			if x.Op != token.ARROW {
 				continue
@@ -77,6 +89,9 @@ func (c *compiler) emitCleanup(i int, d *ssa.Defer, after map[ssa.Instruction][]
 		if v.Parent() == fn {
 			c.line("var %s %s", c.vars[v], c.localType(v))
 		}
+	}
+	if c.stackedLocals {
+		c.line("depth:=level;_=depth")
 	}
 	code := c.code(fn.Blocks[0])
 	c.line("switch s.pc{")

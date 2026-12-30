@@ -706,6 +706,16 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	c.restore(live)
 }
 
+func (c *compiler) clearLocal(v *cell) {
+	if scalar(v.typ) {
+		c.line("%s=%s", v.reference(), zeroValue(v.typ))
+		return
+	}
+	for _, f := range v.members {
+		c.line("%s=%s", f.reference(), zeroValue(f.typ))
+	}
+}
+
 func (c *compiler) emitReturn(x *ssa.Return) {
 	if c.actors[x.Parent()] {
 		c.retainPublications(x.Parent())
@@ -727,14 +737,7 @@ func (c *compiler) emitReturn(x *ssa.Return) {
 		if a.Parent() != x.Parent() {
 			continue
 		}
-		v := c.cells[a]
-		if scalar(v.typ) {
-			c.line("%s=%s", v.reference(), zeroValue(v.typ))
-		} else {
-			for _, f := range v.members {
-				c.line("%s=%s", f.reference(), zeroValue(f.typ))
-			}
-		}
+		c.clearLocal(c.cells[a])
 	}
 	calls := c.calls[x.Parent()]
 	if c.levels != nil {

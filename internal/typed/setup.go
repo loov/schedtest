@@ -36,6 +36,7 @@ type cell struct {
 	input                  string
 	body                   closure
 	local, private, handle bool
+	stacked                bool
 	indexed                bool
 	length                 *cell
 	ch                     *channel

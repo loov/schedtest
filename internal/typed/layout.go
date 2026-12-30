@@ -65,6 +65,9 @@ func (c *compiler) actorFields(fields fields) int64 {
 	}
 	for _, v := range c.locals {
 		fields[v.field] = c.storageType(v)
+		if v.stacked {
+			fields[v.field] = types.NewArray(fields[v.field], int64(c.depth+1))
+		}
 	}
 	if c.textPayload {
 		fields["text"] = types.Typ[types.String]

@@ -122,7 +122,7 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 	if len(c.gaps) > 0 {
 		extra = ",acted *bool"
 	}
-	if len(c.rw.foreign) > 0 {
+	if len(c.rw.foreign) > 0 || c.cleanupChoice {
 		extra += ",variant int"
 	}
 	c.line("func(w *%s) release(id int,s *%s,level int,exit %sPC%s)bool{", c.world, c.name, c.name, extra)
@@ -204,6 +204,24 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 		c.line("s.pending[level]&^=1<<%d}", i)
 	}
 	c.line("if exit<=%d{return true}", c.lastPC)
+	// A panic skips the normal return. Drop the frame's private
+	// storage before a caller can recover and expose another snapshot.
+	for _, a := range c.localOwners {
+		v := c.cells[a]
+		if v.stacked {
+			c.line("s.%s[level]=%s", v.field, zeroValue(v.typ))
+		} else if c.levels != nil {
+			c.line("if level==%d{", c.levels[a.Parent()])
+			c.clearLocal(v)
+			c.line("}")
+		} else {
+			for _, call := range c.calls[a.Parent()] {
+				c.line("if level>0 && s.callers[level-1]==%d{", c.pc[call])
+				c.clearLocal(v)
+				c.line("}")
+			}
+		}
+	}
 	c.line("if level==0{")
 	if c.payload || c.textPayload {
 		c.line("switch exit{")
@@ -281,13 +299,14 @@ func (c *compiler) level(fn *ssa.Function) string {
 }
 
 func (c *compiler) passActed() string {
-	if len(c.rw.foreign) > 0 {
-		return ",&acted,variant"
-	}
+	args := ""
 	if len(c.gaps) > 0 {
-		return ",&acted"
+		args = ",&acted"
 	}
-	return ""
+	if len(c.rw.foreign) > 0 || c.cleanupChoice {
+		args += ",variant"
+	}
+	return args
 }
 
 type deferredCall struct {

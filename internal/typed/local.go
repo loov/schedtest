@@ -169,6 +169,9 @@ func (v *cell) reference() string {
 	if v.register != nil {
 		return v.field
 	}
+	if v.stacked {
+		return "s." + v.field + "[depth]"
+	}
 	if v.local {
 		return "s." + v.field
 	}
@@ -242,6 +245,40 @@ func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 	return true
 }
 
+// A named result shared only with deferred literals belongs to this
+// invocation. Both the helper and its defers can use the current stack
+// level. An address passed into a deeper call needs a separate proof.
+func deferredLocal(a *ssa.Alloc) bool {
+	for _, user := range *a.Referrers() {
+		switch x := user.(type) {
+		case *ssa.DebugRef:
+		case *ssa.Store:
+			if x.Addr != a {
+				return false
+			}
+		case *ssa.UnOp:
+			if x.Op != token.MUL {
+				return false
+			}
+		case *ssa.MakeClosure:
+			for _, use := range *x.Referrers() {
+				switch u := use.(type) {
+				case *ssa.DebugRef:
+				case *ssa.Defer:
+					if u.Call.Value != x {
+						return false
+					}
+				default:
+					return false
+				}
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // A helper can use one stable address per actor if every call on
 // the path from the entry occurs at most once. Check after discovery
 // so a second caller or a back edge cannot reuse a live address.
@@ -255,6 +292,11 @@ func (c *compiler) validateLocals() error {
 		for fn := a.Parent(); !c.actors[fn]; {
 			calls := c.calls[fn]
 			if len(calls) != 1 || !singleVisit(calls[0].Block()) {
+				if v := c.cells[a]; scalar(v.typ) && deferredLocal(a) {
+					v.stacked = true
+					c.stackedLocals = true
+					break
+				}
 				return at(a.Parent(), a.Pos(), "local address requires a single helper invocation")
 			}
 			fn = calls[0].Parent()

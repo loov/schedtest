@@ -43,6 +43,50 @@ func checkRecovery(t *testing.T, fault func() (string, string, bool), want strin
 }
 
 func TestFaults(t *testing.T) {
+	for exit, want := range []string{"", "panic: 7", "panic: 17", "panic: 27"} {
+		var w DeferPanic
+		w.Init()
+		w.Resume(0, 0)
+		w.Resume(0, exit)
+		w.Resume(0, 0)
+		if exit != 3 {
+			if label, n := w.Offer(0); label != "delta" || n != 2 {
+				t.Fatal(exit, label, n)
+			}
+			w.Resume(0, 1)
+		}
+		if label, n := w.Offer(0); label != "finish" || n != 1 {
+			t.Fatal(exit, label, n)
+		}
+		w.Resume(0, 0)
+		checkRecovery(t, w.Actors[0].Fault, want)
+		if !w.Actors[0].Done() {
+			t.Fatal(exit, w)
+		}
+	}
+	for slot, want := range []string{"[-1]", "", "[1] with length 1", "[1073741824] with length 1"} {
+		var w DeferredBounds
+		w.Init()
+		w.Resume(0, 0)
+		w.Resume(0, slot)
+		if label, n := w.Offer(0); label != "index" || n != 1 {
+			t.Fatal(slot, label, n)
+		}
+		w.Resume(0, 0)
+		if label, n := w.Offer(0); label != "delta" || n != 2 {
+			t.Fatal(slot, label, n)
+		}
+		w.Resume(0, 1)
+		if label, n := w.Offer(0); label != "finish" || n != 1 {
+			t.Fatal(slot, label, n)
+		}
+		w.Resume(0, 0)
+		checkRecovery(t, w.Actors[0].Fault, want)
+		if !w.Actors[0].Done() {
+			t.Fatal(slot, w)
+		}
+	}
+
 	for choice := range 2 {
 		var actor ExpectActor
 		actor.Init()

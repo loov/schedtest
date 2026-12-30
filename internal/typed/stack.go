@@ -197,7 +197,7 @@ func word(n int) types.Type {
 // address and stack level are constants. Discovery visits each caller
 // before its children. A cycle would need a second incoming edge.
 func (c *compiler) staticStack() map[*ssa.Function]int {
-	if c.depth == c.limit {
+	if c.depth == c.limit || c.stackedLocals {
 		return nil
 	}
 	levels := map[*ssa.Function]int{}

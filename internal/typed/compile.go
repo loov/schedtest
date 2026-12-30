@@ -212,6 +212,8 @@ type compiler struct {
 	instant              *types.Named
 	clockOps             map[*ssa.Call]fixed.ClockOp
 	cleanups             []*ssa.Function
+	cleanupChoice        bool
+	stackedLocals        bool
 	sleep                types.Object
 	clock                bool
 	once                 onceOps

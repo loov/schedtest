@@ -658,13 +658,16 @@ func TestTypedStandalone(t *testing.T) {
 		loadTestPackage(t, "internal/compilertest/indexmem").Func("HeaderBounds"), maps.Func("MissingRead"), maps.Func("MissingWrite"),
 		loadTestPackage(t, "examples/indexed").Func("Latency"), loadTestPackage(t, laneDir).Func("Collect"), loadTestPackage(t, atomicDir).Func("Panic"),
 		groups.Func("Blocked"), groups.Func("Duplicate"), rw.Func("WrongRead"), rw.Func("WrongWrite"),
-		pkg.Func("TreeBudget"), pkg.Func("ViewBounds"), pkg.Func("RecoveryLoop"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
+		pkg.Func("DeferPanic"), pkg.Func("DeferredBounds"), pkg.Func("TreeBudget"), pkg.Func("ViewBounds"), pkg.Func("RecoveryLoop"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
 		fixed.Func("NamedAssertion"), fixed.Func("HelperValues"), fixed.Func("Assert"), fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
 		channels.Func("ExpectActor"), channels.Func("ExpectHelper"), channels.Func("ExpectAfterRecovery"), channels.Func("UnexpectedAfterRecovery"), channels.Func("ReplaceRecovery"),
 		channels.Func("NilPanic"), channels.Func("ErrorNilPanic"), channels.Func("CloseFirst"), channels.Func("Twice"), channels.Func("DeferredTwice"), channels.Func("DeferredNil"), channels.Func("DeferredPanic"), arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
 	} {
 		name := fn.Name()
 		depth := 1
+		if fn == pkg.Func("DeferPanic") || fn == pkg.Func("DeferredBounds") {
+			depth = 3
+		}
 		if fn == pkg.Func("TreeBudget") {
 			depth = 32
 		}
@@ -1045,6 +1048,25 @@ func TestTypedSetupLocks(t *testing.T) {
 			checkCompiledGraph(t, modelDir, tc.fn, appendModelFactory(tc.fn, code), tc.states, tc.steps, tc.runs, tc.all, 0)
 		})
 	}
+}
+
+func TestTypedDeferredResults(t *testing.T) {
+	checkTyped(t, structDir, false, []typedFixture{
+		{"RecoverBool", graph(26, 35, 10, 16)},
+		{"RecoveredResult", machineChecks{graph: graphCheck(10, 12, 4, 4, 1)}},
+		{"DeferredPair", graph(61, 61, 16, 16)},
+		{"DeferredElement", graph(60, 100, 42, 252)},
+		{"RecoveryWrites", graph(14, 17, 4, 4)},
+		{"NestedRecovery", machineChecks{graph: graphCheck(11, 15, 5, 8, 5)}},
+	})
+	checkTyped(t, structDir, true, []typedFixture{
+		{"DeferredPair", graph(483, 483, 16, 16)},
+		{"DeferredElement", graph(2055, 3984, 1931, 0)},
+		{"RecoveryWrites", graph(79, 82, 4, 4)},
+		{"NestedRecovery", machineChecks{graph: graphCheck(46, 50, 5, 8, 22)}},
+		{"RecoverBool", machineChecks{graph: graphCheck(116, 125, 10, 16, 6)}},
+		{"RecoveredResult", machineChecks{graph: graphCheck(35, 37, 4, 4, 1)}},
+	})
 }
 
 func TestTypedPanicPayloads(t *testing.T) {
