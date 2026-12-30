@@ -65,7 +65,7 @@ func TestCompiledFrameBenchmarks(t *testing.T) {
 			var graph []byte
 			modes := []string{"inline", "explicit"}
 			switch tc.name {
-			case "FramedCalls", "Trees", "DeepTree", "DeepSum", "Recursion":
+			case "FramedCalls", "Trees", "DeepTree", "DeepSum", "Recursion", "StackTreeChoice", "StackChoice":
 				modes = append(modes, "typed")
 			}
 			for _, mode := range modes {

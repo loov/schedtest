@@ -135,6 +135,11 @@ func TestCompiledBenchmarks(t *testing.T) {
 			{dir: mutexDir, name: "Counter", fixed: true},
 			{dir: mutexDir, name: "MethodCounter", fixed: true},
 			{dir: mutexDir, name: "Reset", fixed: true},
+			{dir: mutexDir, name: "Signals", fixed: true},
+			{dir: mutexDir, name: "Broadcast", fixed: true},
+			{dir: mutexDir, name: "MethodWait", fixed: true},
+			{dir: atomicDir, name: "Compete", fixed: true},
+			{dir: laneDir, name: "Collect", fixed: true},
 			{dir: structDir, name: "BranchCalls", fixed: true},
 			{dir: loopDir, name: "word", fixed: true},
 			{dir: loopDir, name: "narrow", fixed: true},
@@ -232,7 +237,7 @@ func TestCompiledBenchmarks(t *testing.T) {
 			if rows || dir == "examples/selectcase" {
 				compact = mode == "fixed" || mode == "reserved"
 			}
-			src := fmt.Sprintf(benchmarkSource, pkg.Pkg.Name(), target.name, init, compact || typed, "", "", expectedStates, !typed && lanes != "")
+			src := fmt.Sprintf(benchmarkSource, pkg.Pkg.Name(), target.name, init, compact || typed, "", "", expectedStates, dir == laneDir)
 			label := target.name + "." + mode
 			start := time.Now()
 			bin := buildMachineTest(t, dir, []byte(src), edits)
