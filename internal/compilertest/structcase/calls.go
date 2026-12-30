@@ -225,3 +225,31 @@ func checkIndex(a *st.Actor, id int) {
 		panic("changed actor")
 	}
 }
+
+func storeOutput[T ~int](a *st.Actor, p *T) {
+	*p = 7
+	a.Step("stored")
+}
+
+func localOutput(a *st.Actor) {
+	var x int
+	if x != 0 {
+		panic("stale output")
+	}
+	storeOutput(a, &x)
+	if x != 7 {
+		panic("lost output")
+	}
+}
+
+func LocalOutput(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) { localOutput(a) })
+}
+
+func RepeatedOutput(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		for range 2 {
+			localOutput(a)
+		}
+	})
+}

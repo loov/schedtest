@@ -117,6 +117,9 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 			return nil, err
 		}
 	}
+	if err := c.validateLocals(); err != nil {
+		return nil, err
+	}
 	if err := c.mapParameters(); err != nil {
 		return nil, err
 	}
@@ -237,6 +240,7 @@ type compiler struct {
 	cells                              map[ssa.Value]*cell
 	shared                             []*cell
 	locals                             []*cell
+	localOwners                        []*ssa.Alloc
 	tables                             []*captureTable
 	lanes                              *lanes
 	observers                          map[*ssa.Function]bool

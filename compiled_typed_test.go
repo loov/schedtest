@@ -235,6 +235,7 @@ func TestTypedHolderScope(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
 	for _, fn := range []*ssa.Function{
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "half"),
+		fixtureSetup(t, pkg.Func("TestLaneKept"), "result by pointer"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "largest in memory"),
 		fixtureSetup(t, pkg.Func("TestWriterMutexWindows"), "TryLock"),
 	} {
@@ -386,6 +387,7 @@ func TestTypedContinuations(t *testing.T) {
 		{"ActorEntries", graph(17, 33, 17, 30)},
 		{"BranchLoop", graph(10, 13, 4, 4)},
 		{"FramedCalls", graph(29, 36, 8, 8)},
+		{"LocalOutput", graph(2, 2, 1, 1)},
 		{"Ignored", graph(19, 25, 7, 8)},
 		{"GuardedTree", graph(13, 15, 3, 3)},
 		{"Recursion", graph(61, 75, 15, 15)},
@@ -518,7 +520,7 @@ func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, rwDir, "EscapeLocker", "MutableLocker", "ReboundLocker")
 	rejectTyped(t, mutexDir, "RebindCond", "ChangeLocker", "ReplaceSignal")
 	rejectTyped(t, "internal/compilertest/progress", "Duplicate", "WriteTrigger", "WriteResponse", "WriteArray")
-	rejectTyped(t, structDir, "NilCallback", "ReplaceCallback", "EscapeCallback", "FrameAddresses", "RecordPointer", "ConditionalDefer", "Fields")
+	rejectTyped(t, structDir, "NilCallback", "ReplaceCallback", "EscapeCallback", "FrameAddresses", "RepeatedOutput", "RecordPointer", "ConditionalDefer", "Fields")
 	rejectTyped(t, setupCallbackDir, "Mutable", "ActorStore", "Escaped", "Dynamic", "Nil", "Foreign")
 	rejectTyped(t, setupHelperDir, "Recursive", "Nil", "CapturedStore", "NilResult")
 	rejectTyped(t, waitGroupDir, "Underflow", "Overflow", "DeferredWait", "Indirect", "LoopDefer")

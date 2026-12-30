@@ -89,10 +89,13 @@ func zeroValue(t types.Type) string {
 // stable fields, shared by synchronous helpers. A nonescaping record
 // may be reinitialized on each trip through a loop.
 func (c *compiler) actorLocal(a *ssa.Alloc) bool {
-	if !c.actors[a.Parent()] || a.Heap && !singleVisit(a.Block()) {
+	if a.Heap && !singleVisit(a.Block()) {
 		return false
 	}
 	t := a.Type().(*types.Pointer).Elem()
+	if !c.actors[a.Parent()] {
+		c.localOwners = append(c.localOwners, a)
+	}
 	field := func(t types.Type) *cell {
 		v := &cell{typ: t, local: true, private: !a.Heap, field: fmt.Sprintf("local%d", len(c.locals))}
 		c.locals = append(c.locals, v)
@@ -198,4 +201,20 @@ func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 	c.omit[a], c.omit[store] = true, true
 	c.access(store, "write")
 	return true
+}
+
+// A helper can use one stable address per actor if every call on
+// the path from the entry occurs at most once. Check after discovery
+// so a second caller or a back edge cannot reuse a live address.
+func (c *compiler) validateLocals() error {
+	for _, a := range c.localOwners {
+		for fn := a.Parent(); !c.actors[fn]; {
+			calls := c.calls[fn]
+			if len(calls) != 1 || !singleVisit(calls[0].Block()) {
+				return at(a.Parent(), a.Pos(), "local address requires a single helper invocation")
+			}
+			fn = calls[0].Parent()
+		}
+	}
+	return nil
 }
