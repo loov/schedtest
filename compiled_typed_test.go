@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -113,6 +114,12 @@ func checkTyped(t *testing.T, dir string, shared bool, fixtures []typedFixture) 
 	}
 }
 
+// Keep the standalone driver and compiler at the same revision even
+// when a long test run overlaps another edit.
+//
+//go:embed internal/typed/testdata/standalone_test.go
+var standaloneDriver []byte
+
 // Compile and run outside the schedtest module. The isolated program
 // receives only its generated Go declarations and the test driver.
 func TestTypedStandalone(t *testing.T) {
@@ -135,11 +142,7 @@ func TestTypedStandalone(t *testing.T) {
 		}
 		writeTestFile(t, filepath.Join(dir, name+".go"), append([]byte("package standalone\n"), code...))
 	}
-	driver, err := os.ReadFile("internal/typed/testdata/standalone_test.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeTestFile(t, filepath.Join(dir, "standalone_test.go"), driver)
+	writeTestFile(t, filepath.Join(dir, "standalone_test.go"), standaloneDriver)
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
