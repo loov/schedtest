@@ -99,7 +99,7 @@ func (c *compiler) communicate(ins ssa.Instruction) error {
 
 func (c *compiler) channelFields() {
 	for _, ch := range c.channels {
-		c.line("Ch%d struct{Data [%d]uint64; N uint32; Closed bool}", ch.id, ch.capacity)
+		c.line("Ch%d struct{Data [%d]uint64; N uint32; Closed bool; pad [3]byte}", ch.id, ch.capacity)
 	}
 	if len(c.ops) > 0 {
 		c.line("Wait [%d]%spendingSSA", len(c.entries), c.world)
@@ -122,7 +122,7 @@ func (c *compiler) channelCode() {
 		c.line("}},")
 	}
 	c.line("}")
-	c.line("type %spendingSSA struct{op,index uint16;done,ok bool;values [%d]uint64}", c.world, count)
+	c.line("type %spendingSSA struct{op,index uint16;done,ok bool;pad [2]byte;values [%d]uint64}", c.world, count)
 	c.line("func %sbufferAtSSA(s *%sChannels,id int)%sbufferSSA{switch id{", c.world, c.world, c.world)
 	for _, ch := range c.channels {
 		c.line("case %[1]d:return %[2]sbufferSSA{s.Ch%[1]d.Data[:],%[3]d,&s.Ch%[1]d.N,s.Ch%[1]d.Closed}", ch.id, c.world, ch.capacity)

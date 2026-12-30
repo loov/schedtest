@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
-
 	"slices"
 	"strings"
 
@@ -63,18 +62,7 @@ func (c *compiler) emit() []byte {
 	c.channelCode()
 	c.emitLeaves()
 	c.emitChecks()
-	c.line("type %s struct{", c.name)
-	after := c.layout(c.liveAcross())
-	if c.payload {
-		c.line("payload uint64")
-	}
-	c.line("pc %sPC", c.name)
-	if c.levels == nil {
-		c.line("depth %s", word(c.depth))
-		c.line("callers [%d]%s", c.depth, word(len(c.pc)))
-	}
-	c.pending()
-	c.line("}")
+	after, fields := c.layout(c.liveAcross())
 	c.line("var %sLabels = [...]string{", c.world)
 	for _, actor := range c.entries {
 		c.line("%q,", actor.label)
@@ -167,13 +155,7 @@ func (c *compiler) emit() []byte {
 	c.emitDefers()
 	// Finished actors have no continuation. Their terminal PC encodes
 	// success, a resource limit or the precise fault, in that order.
-	pcType := "int"
-	if c.levels != nil && len(c.deferred) > 0 && len(c.deferred) <= 32 {
-		pcType = "uint32"
-	} else if c.levels == nil {
-		pcType = word(len(c.pc) + 2 + len(c.faults))
-	}
-	c.line("type %sPC = %s", c.name, pcType)
+	c.actorFields(fields)
 	c.line("func(s *%s) Done()bool{return s.pc>%d}", c.name, len(c.pc))
 	c.line("func(s *%s) Limited()bool{return s.pc==%d}", c.name, len(c.pc)+2)
 	c.line("func (s *%s) Fault()(string,string,bool){switch s.pc{", c.name)

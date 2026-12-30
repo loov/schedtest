@@ -225,25 +225,27 @@ func (c *compiler) emitWorld() {
 		c.line("Channels %sChannels", c.world)
 	}
 	c.line("Shared struct{")
+	shared := fields{}
 	for _, table := range c.tables {
-		c.line("%s [%d]%s", table.name, len(table.slots), table.typ.Underlying())
+		shared[table.name] = types.NewArray(table.typ.Underlying(), int64(len(table.slots)))
 	}
 	for _, v := range c.shared {
 		if v.indexed {
 			continue
 		}
-		if scalar := fixed.AtomicScalar(v.typ); scalar != nil {
-			c.line("%s %s", v.field, scalar)
+		t := v.typ.Underlying()
+		if word := fixed.AtomicScalar(v.typ); word != nil {
+			t = word
 		} else if c.group.typ != nil && types.Identical(v.typ, c.group.typ) {
-			c.line("%s int32", v.field)
-		} else if c.mutex.typ != nil && types.Identical(c.mutex.typ, v.typ) {
-			c.line("%s bool", v.field)
+			t = types.Typ[types.Int32]
+		} else if c.mutex.typ != nil && types.Identical(v.typ, c.mutex.typ) {
+			t = types.Typ[types.Bool]
 		} else if v.array {
-			c.line("%s [%d]%s", v.field, len(v.members), v.typ.Underlying().(*types.Array).Elem().Underlying())
-		} else {
-			c.line("%s %s", v.field, v.typ.Underlying())
+			t = types.NewArray(t.(*types.Array).Elem().Underlying(), int64(len(v.members)))
 		}
+		shared[v.field] = t
 	}
+	c.fields(shared)
 	c.line("}; Actors [%d]%s}", len(c.entries), c.name)
 	c.line("func(w *%s) Init(){", c.world)
 	c.setupChannels()

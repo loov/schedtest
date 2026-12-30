@@ -161,23 +161,22 @@ func isLiteral(v ssa.Value) bool {
 	return ok
 }
 
-func (c *compiler) pending() {
+func (c *compiler) pending(fields fields, pc types.Type) {
+	levels := int64(c.depth + 1)
 	if c.suspends {
-		c.line("exit %sPC", c.name)
+		fields["exit"] = pc
 		for i, d := range c.deferred {
 			if c.pc[d] != 0 && !isLiteral(d.Call.Args[1]) {
-				c.line("arg%d [%d]%s", i, c.depth+1, d.Call.Args[1].Type().Underlying())
+				fields["arg"+strconv.Itoa(i)] = types.NewArray(d.Call.Args[1].Type().Underlying(), levels)
 			}
 		}
 	}
 	if n := len(c.deferred); n > 0 {
-		width := 8
-		// The pending bits and the static continuation occupy at least
-		// one word together. Widen short arrays to avoid hash padding.
-		for width < n || (c.levels != nil && width*(c.depth+1) < 32) {
-			width *= 2
+		t := types.Uint8
+		for width := 8; width < n; width *= 2 {
+			t++
 		}
-		c.line("pending [%d]uint%d", c.depth+1, width)
+		fields["pending"] = types.NewArray(types.Typ[t], levels)
 	}
 }
 

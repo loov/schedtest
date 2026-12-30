@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"go/constant"
 	"go/types"
-	"maps"
-	"slices"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
@@ -118,16 +116,16 @@ type spill struct {
 // Calls sharing a stack level can use the same storage. A scheduler
 // pause only ever occupies the top level, and the actor only the bottom.
 // Clear each slot when reading it back to keep snapshots canonical.
-func (c *compiler) layout(after map[ssa.Instruction]liveSet) map[ssa.Instruction][]spill {
+func (c *compiler) layout(after map[ssa.Instruction]liveSet) (map[ssa.Instruction][]spill, fields) {
 	derived := c.countdowns()
-	fields := map[string]string{}
+	fields := fields{}
 	saved := map[ssa.Instruction][]spill{}
 	for call, live := range after {
-		group, index, size := "frame", "[s.depth-1]", fmt.Sprintf("[%d]", max(1, c.depth-1))
+		group, index, size := "frame", "[s.depth-1]", max(1, c.depth-1)
 		if c.pauseSlot(call) {
-			group, index, size = "pause", "", ""
+			group, index, size = "pause", "", 0
 		} else if c.actors[call.Parent()] {
-			group, index, size = "root", "", ""
+			group, index, size = "root", "", 0
 		} else if c.levels != nil {
 			index = fmt.Sprintf("[%d]", c.levels[call.Parent()]-1)
 		}
@@ -143,25 +141,25 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) map[ssa.Instruction
 			typ := localType(v).Underlying().(*types.Basic).Kind()
 			slot := fmt.Sprintf("%s%d_%d", group, typ, counts[typ])
 			counts[typ]++
-			fields[slot] = size + types.Typ[typ].Name()
+			fields[slot] = types.Typ[typ]
+			if size != 0 {
+				fields[slot] = types.NewArray(fields[slot], int64(size))
+			}
 			zero := zeroValue(localType(v))
 			saved[call] = append(saved[call], spill{c.vars[v], "s." + slot + index, zero})
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(fields)) {
-		c.line("%s %s", name, fields[name])
-	}
-	return saved
+	return saved, fields
 }
 
-func word(n int) string {
+func word(n int) types.Type {
 	switch {
 	case n < 256:
-		return "uint8"
+		return types.Typ[types.Uint8]
 	case n < 65536:
-		return "uint16"
+		return types.Typ[types.Uint16]
 	default:
-		return "int"
+		return types.Typ[types.Int]
 	}
 }
 
