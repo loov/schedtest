@@ -147,8 +147,8 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 	if err := c.validateOnce(); err != nil {
 		return nil, err
 	}
-	for _, read := range c.rowChecks {
-		if !c.stableRowRead(read) {
+	for _, read := range c.operandChecks {
+		if !c.stableMapRead(read) && (c.memory || c.lanes == nil || !c.stableRowRead(read)) {
 			return nil, at(read.Parent(), read.Pos(), "operand requires a runtime order check")
 		}
 	}
@@ -187,7 +187,7 @@ type offer struct {
 }
 
 type compiler struct {
-	rowChecks            []ssa.Instruction
+	operandChecks            []ssa.Instruction
 	slots                map[*ssa.FreeVar]int64
 	misuses              map[ssa.Instruction]string
 	closing              map[*ssa.Defer]*channel

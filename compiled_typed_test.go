@@ -790,7 +790,7 @@ func TestTypedStandalone(t *testing.T) {
 }
 
 func TestTypedRejections(t *testing.T) {
-	rejectTyped(t, "internal/compilertest/maps", "Rebound", "Unsupported", "NilWrite", "CheckWrite", "Growing", "TooLarge", "UnknownSize", "MapEscape", "ChangedOperand")
+	rejectTyped(t, "internal/compilertest/maps", "Rebound", "Unsupported", "NilWrite", "CheckWrite", "Growing", "TooLarge", "UnknownSize", "MapEscape", "ChangedOperand", "PausedOperand")
 	rejectTyped(t, variantsDir, "panicReceiver")
 	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic", "DeferredLoop", "DeferredRebind", "DeferredPointer")
 	rejectTyped(t, loopDir, "checkPastEnd", "checkAfterLoop", "checkRecurse", "checkWrite", "checkDifferentCells")
@@ -1087,6 +1087,12 @@ func checkTypedPackage(t *testing.T, dir, source string, roots, tests []string) 
 	for _, name := range tests {
 		t.Run(name, func(t *testing.T) { requireTest(t, dir, bin, name) })
 	}
+}
+
+func TestTypedMapOperand(t *testing.T) {
+	const dir = "internal/compilertest/dynamic"
+	checkTyped(t, dir, false, []typedFixture{{"exercise", graph(7, 7, 2, 2)}})
+	checkTyped(t, dir, true, []typedFixture{{"exercise", graph(55, 55, 2, 2)}})
 }
 
 func TestTypedMaps(t *testing.T) {

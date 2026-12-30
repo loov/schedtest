@@ -12,7 +12,7 @@ import (
 // An outside reader must finish each reduction without pausing. A
 // partial sum or a saved element address would pin the workers.
 func (c *compiler) rowObserver(e entry, positions map[*cell]bool) bool {
-	if c.memory || c.metered || len(c.ops) > 0 || len(c.rowChecks) > 0 {
+	if c.memory || c.metered || len(c.ops) > 0 || len(c.operandChecks) > 0 {
 		return false
 	}
 	for _, v := range e.captures {

@@ -2,6 +2,7 @@ package typed
 
 import (
 	"go/constant"
+	"go/token"
 	"go/types"
 	"maps"
 
@@ -28,11 +29,11 @@ func (c *compiler) order(fn *ssa.Function) error {
 	if err != nil {
 		return at(fn, fn.Pos(), err.Error())
 	}
-	blocks, checks := o.FixedBlocks(fn)
-	if len(checks) > 0 && (c.lanes == nil || c.memory || !c.actors[fn]) {
+	blocks, checks := o.FixedBlocks(fn, c.memory)
+	if len(checks) > 0 && !c.actors[fn] {
 		return at(fn, checks[0].Pos(), "operand requires a runtime order check")
 	}
-	c.rowChecks = append(c.rowChecks, checks...)
+	c.operandChecks = append(c.operandChecks, checks...)
 	maps.Copy(c.ordered, blocks)
 	for b, code := range blocks {
 		for _, ins := range code {
@@ -42,6 +43,40 @@ func (c *compiler) order(fn *ssa.Function) error {
 		}
 	}
 	return nil
+}
+
+// A captured map has a fixed identity. A literal-key lookup also
+// stays fixed when the sole actor reaches it once and every map
+// mutation is in a later block. A helper that mutates a map rules
+// out this proof, even if the helper receives the map through aliases.
+func (c *compiler) stableMapRead(ins ssa.Instruction) bool {
+	if len(c.entries) != 1 || c.entries[0].fn != ins.Parent() {
+		return false
+	}
+	switch x := ins.(type) {
+	case *ssa.UnOp:
+		return x.Op == token.MUL && c.mapAt(x) != nil
+	case *ssa.Lookup:
+		_, literal := x.Index.(*ssa.Const)
+		if !literal || c.mapAt(x.X) == nil || !singleVisit(x.Block()) {
+			return false
+		}
+	default:
+		return false
+	}
+	for op := range c.mapOps {
+		switch op.(type) {
+		case *ssa.Lookup, *ssa.Next, *ssa.Range:
+			continue
+		case *ssa.Call, *ssa.MapUpdate:
+			if op.Parent() != ins.Parent() || op.Block() == ins.Block() || !ins.Block().Dominates(op.Block()) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func (c *compiler) code(b *ssa.BasicBlock) []ssa.Instruction {

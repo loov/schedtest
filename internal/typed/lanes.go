@@ -238,7 +238,7 @@ func (c *compiler) planRows() {
 					return
 				}
 			case *ssa.BinOp:
-				if v := otherRow(x); l.count == 2 && !c.memory && len(c.ops) == 0 && len(c.rowChecks) == 0 && indices[v] && !peers[v] {
+				if v := otherRow(x); l.count == 2 && !c.memory && len(c.ops) == 0 && len(c.operandChecks) == 0 && indices[v] && !peers[v] {
 					indices[x], peers[x] = true, true
 				}
 			case *ssa.MakeInterface:

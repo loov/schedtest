@@ -176,7 +176,7 @@ func fixedOperands(fn *ssa.Function) (map[*ssa.BasicBlock][]ssa.Instruction, []s
 	if err != nil {
 		panic(err)
 	}
-	return order.FixedBlocks(fn)
+	return order.FixedBlocks(fn, false)
 }
 
 const boundaryTag = "schedtest_ssa"

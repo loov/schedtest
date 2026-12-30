@@ -99,7 +99,7 @@ func read(m map[int]int) int { return m[0] + change(m) }`).Func("read")
 		t.Fatal(err)
 	}
 	block := fn.Blocks[0]
-	fixed, checks := order.FixedBlocks(fn)
+	fixed, checks := order.FixedBlocks(fn, false)
 	if len(checks) != 1 {
 		t.Fatalf("got %d checks, want one", len(checks))
 	}

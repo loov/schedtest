@@ -36,7 +36,7 @@ func (c *compiler) discardsRecovery(body *ssa.Function) bool {
 // still pause or raise a new panic before the implicit return.
 func (c *compiler) planRecovery(d *ssa.Defer) bool {
 	fn := d.Parent()
-	if d.Block() != fn.Blocks[0] || len(d.Call.Args) != 0 || c.recoveries[fn].d != nil {
+	if !c.actors[fn] && d.Block() != fn.Blocks[0] || len(d.Call.Args) != 0 || c.recoveries[fn].d != nil {
 		return false
 	}
 	r := recovery{d: d}
