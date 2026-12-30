@@ -52,7 +52,7 @@ func (c *compiler) stackDepth() int {
 					}
 					extra = int(n)
 				case *ssa.Call:
-					if !c.isChoice(v) {
+					if !c.isChoice(v) || c.dynamic[v] != nil {
 						return c.depth
 					}
 					n, _ := constant.Int64Val(normalized(v.Call.Args[2].(*ssa.Const)).Value)

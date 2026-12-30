@@ -69,7 +69,8 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, panicType: cfg.PanicType, handles: map[ssa.Value]bool{},
 		group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
-		step: step, choose: choose, fatal: fatal,
+		step: step, choose: choose, fatal: fatal, named: method("Actor", "ChooseNamed"),
+		options: map[ssa.Instruction][]string{}, dynamic: map[ssa.Instruction]ssa.Value{},
 		omit: map[ssa.Instruction]bool{}, failures: map[*ssa.Call]string{},
 		actors:    map[*ssa.Function]bool{},
 		callbacks: map[ssa.Value]*ssa.Function{},
@@ -131,33 +132,36 @@ type compiler struct {
 	mutex     mutexOps
 	group     groupOps
 
-	blocked             map[int]*cell
-	memory              bool
-	gates               map[ssa.Instruction]bool
-	cells               map[ssa.Value]*cell
-	shared              []*cell
-	locals              []*cell
-	tables              []*captureTable
-	observers           map[*ssa.Function]bool
-	checks              []check
-	actors              map[*ssa.Function]bool
-	entries             []entry
-	world               string
-	index               types.Object
-	out                 bytes.Buffer
-	faults              []fault
-	name                string
-	depth               int
-	step, choose, fatal types.Object
-	omit                map[ssa.Instruction]bool
-	failures            map[*ssa.Call]string
-	functions           []*ssa.Function
-	blocks              map[*ssa.BasicBlock]int
-	vars                map[ssa.Value]string
-	values              []ssa.Value
-	pc                  map[ssa.Instruction]int
-	calls               map[*ssa.Function][]*ssa.Call
-	offers              []offer
+	blocked                    map[int]*cell
+	memory                     bool
+	gates                      map[ssa.Instruction]bool
+	cells                      map[ssa.Value]*cell
+	shared                     []*cell
+	locals                     []*cell
+	tables                     []*captureTable
+	observers                  map[*ssa.Function]bool
+	checks                     []check
+	actors                     map[*ssa.Function]bool
+	entries                    []entry
+	world                      string
+	index                      types.Object
+	out                        bytes.Buffer
+	faults                     []fault
+	name                       string
+	depth                      int
+	step, choose, fatal, named types.Object
+	options                    map[ssa.Instruction][]string
+	dynamic                    map[ssa.Instruction]ssa.Value
+	linked                     bool
+	omit                       map[ssa.Instruction]bool
+	failures                   map[*ssa.Call]string
+	functions                  []*ssa.Function
+	blocks                     map[*ssa.BasicBlock]int
+	vars                       map[ssa.Value]string
+	values                     []ssa.Value
+	pc                         map[ssa.Instruction]int
+	calls                      map[*ssa.Function][]*ssa.Call
+	offers                     []offer
 }
 
 func at(fn *ssa.Function, pos token.Pos, why string) error {
@@ -218,7 +222,16 @@ func (c *compiler) scan(fn *ssa.Function) error {
 	for _, b := range fn.Blocks {
 		for _, ins := range c.code(b) {
 			x, ok := ins.(*ssa.Call)
-			if !ok || x.Call.StaticCallee() == nil || x.Call.StaticCallee().Object() != c.fatal {
+			if !ok || x.Call.StaticCallee() == nil {
+				continue
+			}
+			if c.named != nil && x.Call.StaticCallee().Object() == c.named {
+				if err := c.namedChoice(x); err != nil {
+					return err
+				}
+				continue
+			}
+			if x.Call.StaticCallee().Object() != c.fatal {
 				continue
 			}
 			args := x.Call.Args
@@ -470,29 +483,32 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if c.groupCall(x) || c.mutexCall(x) {
 		return nil
 	}
-	if (target.Object() == c.step || target.Object() == c.choose || target.Object() == c.index) && !c.handles[args[0]] {
+	if (target.Object() == c.step || target.Object() == c.choose || c.options[x] != nil || target.Object() == c.index) && !c.handles[args[0]] {
 		return at(fn, x.Pos(), "need a direct call with the current actor")
 	}
 	if target.Object() == c.index {
 		c.variable(x)
 		return nil
 	}
-	if target.Object() == c.step || target.Object() == c.choose {
+	if target.Object() == c.step || target.Object() == c.choose || c.options[x] != nil {
 		label, ok := literal(args[1])
 		if !ok {
 			return at(fn, x.Pos(), "need a constant label")
 		}
 		count := 1
-		if target.Object() == c.choose {
-			n, ok := args[2].(*ssa.Const)
-			if !ok {
-				return at(fn, x.Pos(), "need a constant choice count")
+		if c.options[x] != nil {
+			count = len(c.options[x])
+		} else if target.Object() == c.choose {
+			if n, ok := args[2].(*ssa.Const); ok {
+				v, ok := constant.Int64Val(normalized(n).Value)
+				if !ok || v <= 0 || int64(int(v)) != v {
+					return at(fn, x.Pos(), "need a positive choice count")
+				}
+				count = int(v)
+			} else {
+				c.dynamic[x] = args[2]
+				count = 0
 			}
-			v, ok := constant.Int64Val(normalized(n).Value)
-			if !ok || v <= 0 || int64(int(v)) != v {
-				return at(fn, x.Pos(), "need a positive choice count")
-			}
-			count = int(v)
 		}
 		c.pause(x, label, count)
 	} else {

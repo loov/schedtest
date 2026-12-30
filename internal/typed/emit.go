@@ -70,7 +70,9 @@ func (c *compiler) emit() []byte {
 	c.line("}")
 	c.line("func (w *%s) Offer(id int)(string,int){ switch w.Actors[id].pc { case 0:return %sLabels[id],1", c.world, c.world)
 	for _, g := range c.offers {
-		if c.comm[g.ins] != nil {
+		if c.dynamic[g.ins] != nil {
+			c.line("case %d:return %q,w.Actors[id].choices", g.pc, g.label)
+		} else if c.comm[g.ins] != nil {
 			c.line("case %d:return %schannelOfferSSA(&w.Channels,id)", g.pc, c.world)
 		} else if cell := c.blocked[g.pc]; cell != nil {
 			test := "w.Shared." + cell.field
@@ -210,8 +212,14 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 			}
 			c.line("if %s{goto execute%d}", skip, c.pc[ins])
 		}
+		if n := c.dynamic[ins]; n != nil {
+			c.saveChoices(ins, n)
+		}
 		c.save(after[ins])
 		c.line("s.pc=%d;return;resume%d:", c.pc[ins], c.pc[ins])
+		if c.dynamic[ins] != nil {
+			c.line("s.choices=0")
+		}
 		c.restore(after[ins])
 		if c.gaps[ins] {
 			c.line("execute%d:", c.pc[ins])

@@ -41,6 +41,12 @@ func TestTypedSetupHelpers(t *testing.T) {
 	})
 }
 
+const choicesDir = "internal/compilertest/progress"
+
+func TestTypedChoices(t *testing.T) {
+	checkTyped(t, choicesDir, false, []typedFixture{{"computed", graph(4, 6, 3, 3)}})
+}
+
 func TestTypedChannels(t *testing.T) {
 	const dir = "internal/compilertest/selectcase"
 	checkTyped(t, dir, false, []typedFixture{
@@ -375,6 +381,9 @@ func TestTypedCoverage(t *testing.T) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("choices", func(t *testing.T) {
+		checkTypedWorkflow(t, choicesDir, []string{"computed"}, []string{"TestComputedChoices"})
+	})
 	t.Run("race", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/race", []string{"PageHits", "Restore"}, []string{"TestCheck", "TestCompact", "TestConfiguredReplay", "TestLostHit", "TestRestoreConflicts"})
 	})

@@ -21,6 +21,7 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	if len(c.shared) > 0 {
 		src.Line("import @fmt %q", "fmt")
 	}
+	c.linked = true
 	src.Line("%s", c.emit())
 	src.Line(`func @machineSSA() @st.Machine[@worldSSA] {
   var initial @worldSSA
@@ -46,6 +47,7 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
  `)
 	c.bindObservers(&src)
 	c.bindGroups(&src)
+	c.bindChoices(&src)
 	src.Line(`
   @st.BindLabels(&m,@worldSSALabels[:])
   @st.BindEntry(&m,nil)

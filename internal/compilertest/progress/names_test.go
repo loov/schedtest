@@ -159,3 +159,26 @@ func namedLanes(s *st.Scenario) {
 	})
 	st.Lanes(s, 0, values)
 }
+
+// Both sites use the same label. Only the first has choice names,
+// and the second must retain the count computed from the first.
+func computed(s *st.Scenario) {
+	s.Go("size", func(a *st.Actor) {
+		width := a.ChooseNamed("pick", []string{"one", "two"}) + 1
+		if a.Choose("pick", width) >= width {
+			panic("bad width")
+		}
+	})
+}
+func TestComputedChoices(t *testing.T) {
+	m, err := st.Compile(computed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var path st.Script
+	path.Choose("size", "pick", "two")
+	got, err := path.Resolve(m)
+	if err != nil || st.Schedule(got) != "0,0.1" {
+		t.Fatal(got, err)
+	}
+}
