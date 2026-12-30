@@ -12,7 +12,7 @@ import (
 
 func wait(n int)              { panic("must not execute") }
 func forwardWait[T ~int](n T) { wait(int(n)) }
-func blocked()                { _ = os.Getenv("HOME") }
+func blocked(key string)      { _ = os.Getenv(key) }
 
 func controls(s *st.Scenario) {
 	s.Go("worker", func(a *st.Actor) {
@@ -21,7 +21,7 @@ func controls(s *st.Scenario) {
 		}
 		runtime.Gosched()
 		if a.Choose("deny", 2) == 1 {
-			blocked()
+			blocked("HOME")
 		}
 	})
 }

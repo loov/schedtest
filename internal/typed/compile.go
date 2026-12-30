@@ -302,6 +302,13 @@ func wordScalar(t types.Type) bool {
 // An ignored result still executes its call, but needs no local.
 func (c *compiler) variable(v ssa.Value) {
 	for _, use := range *v.Referrers() {
+		// Yield and reject still evaluate their arguments, but the
+		// configured operation itself reads none of the results.
+		if call, ok := use.(*ssa.Call); ok {
+			if _, controlled := c.controls[call]; controlled {
+				continue
+			}
+		}
 		if c.misuses[use] != "" || len(c.containing(use)) == 0 {
 			continue
 		}
