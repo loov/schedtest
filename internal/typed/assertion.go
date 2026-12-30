@@ -82,10 +82,7 @@ func (c *compiler) emitAssertion(a assertion) {
 		args = append(args, fmt.Sprintf("%s(%s)", v.Type().Underlying(), c.expr(v)))
 	}
 	values := strings.Join(args, ",")
-	pkg := c.world + "Fmt"
-	if c.linked {
-		pkg = codegen.Fragment("@fmt")
-	}
+	pkg := codegen.Fragment("@fmt")
 	c.saveFault(f, func() {
 		if a.format != nil {
 			c.line("s.text=%s.Sprintf(%s,[]any{%s}...)", pkg, c.expr(a.format), values)

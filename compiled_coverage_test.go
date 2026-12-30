@@ -14,9 +14,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Build the linked factory in the original package. Standalone Go
-// declarations cannot check the import bindings, named operands or
-// observation hooks that a test actually executes.
+// Compile each factory with the package declarations it will use.
 func TestTypedCoverage(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_TYPED") == "" {
 		t.Skip("set SCHEDTEST_STUDY_TYPED to survey typed snapshots")
@@ -116,17 +114,13 @@ func checkSnapshotPackage(t *testing.T, dir string, results *testInventory) {
 				continue
 			}
 			if shadow {
-				// The public linker uses managed frames when a declaration
-				// hides a builtin. Check the standalone source separately.
-				cfg, err := typedConfig(fn, &a)
-				if err != nil {
+				// The package hides a builtin and uses managed frames. Compile
+				// the same factory outside that scope to check its declarations.
+				files := map[string]string{}
+				addIsolatedSnapshot(t, files, "Snapshot", src)
+				if _, err := buildOverlayTest(t, gosource.Build{Context: t.Context()}, snapshotDir, t.TempDir(), files); err != nil {
 					t.Fatal(err)
 				}
-				code, err := cfg.Compile(fn, "State")
-				if err != nil {
-					t.Fatal(err)
-				}
-				checkStandalone(t, fn, code)
 				r.Outcome = "standalone"
 				*results = append(*results, r)
 				continue

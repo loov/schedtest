@@ -64,7 +64,7 @@ func (s *initializer) addCheck(call *ssa.Call, body closure, kind condition) err
 
 func (c *compiler) checkCall(x *ssa.Call, target *ssa.Function) error {
 	args := x.Call.Args
-	if c.linked && len(args) == 1 && target.Object() != nil {
+	if len(args) == 1 && target.Object() != nil {
 		if v := c.cells[args[0]]; v != nil && v.locker != nil {
 			switch target.Object() {
 			case c.cond.wait, c.cond.signal, c.cond.broadcast:
@@ -114,9 +114,6 @@ func (c *compiler) checkBody(fn *ssa.Function) error {
 		for _, ins := range b.Instrs {
 			switch ins.(type) {
 			case *ssa.Store:
-				if !c.linked {
-					return at(fn, ins.Pos(), "write in scenario check")
-				}
 				c.misuse(ins, "invariant changed shared state")
 			case *ssa.Lookup, *ssa.Extract, *ssa.ChangeType, *ssa.Slice, *ssa.Call, *ssa.FieldAddr, *ssa.IndexAddr, *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.BinOp, *ssa.UnOp, *ssa.Convert:
 			default:

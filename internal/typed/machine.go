@@ -8,10 +8,10 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Machine builds the overlay factory around the same declarations as
-// Compile. Leave package-level identifiers for the linker to bind.
+// Machine builds a snapshot and its factory. The linker binds all
+// package-level names when it adds the source to the test overlay.
 func (cfg Config) Machine(fn *ssa.Function) (codegen.Source, error) {
-	c, err := cfg.prepare(fn, codegen.Fragment("@worldSSA"), true)
+	c, err := cfg.prepare(fn)
 	if err != nil {
 		return nil, err
 	}

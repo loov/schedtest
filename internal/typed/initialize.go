@@ -298,7 +298,7 @@ func (s *initializer) expression(v ssa.Value) bool {
 			if k == nil || constant.Sign(k.Value) == 0 {
 				return false
 			}
-		} else if s.linked && s.inputType != "" && x.Op == token.ADD && textType(x.Type()) {
+		} else if s.inputType != "" && x.Op == token.ADD && textType(x.Type()) {
 			s.initCode = append(s.initCode, codegen.Fragment("if %s{return 0,@st.Limitation(%q)}", codegen.TextOverflow(a, b), codegen.ConcatLimit))
 		} else if !plainBinary(x) {
 			return false

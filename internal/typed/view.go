@@ -310,10 +310,7 @@ func (c *compiler) reslice(x *ssa.Slice) bool {
 
 func (c *compiler) viewFault(ins ssa.Instruction, format string, args string) {
 	c.textPayload = true
-	pkg := c.world + "Fmt"
-	if c.linked {
-		pkg = codegen.Fragment("@fmt")
-	}
+	pkg := codegen.Fragment("@fmt")
 	prefix := codegen.AssertionPrefix(ins.Parent(), ins.Pos()) + "runtime error: "
 	c.saveFault(fault{printed: true, panicType: "runtime.boundsError"}, func() {
 		c.line("s.text=%q+%s.Sprintf(%q,%s)", prefix, pkg, format, args)

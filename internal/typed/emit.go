@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	codegen "github.com/loov/schedtest/internal/compiler"
-	modelruntime "github.com/loov/schedtest/internal/runtime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -106,12 +105,6 @@ func (c *compiler) line(format string, args ...any) {
 }
 
 func (c *compiler) emit() []byte {
-	if c.bits && !c.linked {
-		c.line(`import %sBits "math/bits"`, c.world)
-	}
-	if c.prints && !c.linked {
-		c.line(`import %sFmt "fmt"`, c.world)
-	}
 	c.levels = c.staticStack()
 	for _, m := range c.maps {
 		m.emit(c)
@@ -293,9 +286,6 @@ func (c *compiler) emit() []byte {
 		c.line("case %d: return %q,%q,%t", c.lastPC+3+i, f.text, f.panicType, f.assertion)
 	}
 	c.line("};return \"\",\"\",false}")
-	if c.instant != nil && !c.linked {
-		c.line("%s", modelruntime.InstantDeclarations(c.instant.String()))
-	}
 	return c.out.Bytes()
 }
 
@@ -619,10 +609,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	}
 	name := extremum(x)
 	if c.bits && c.callee(x) == x.Call.Value && codegen.BitCall(x) {
-		pkg := c.world + "Bits"
-		if c.linked {
-			pkg = codegen.Fragment("@bits")
-		}
+		pkg := codegen.Fragment("@bits")
 		name = pkg + "." + x.Call.StaticCallee().Name()
 	}
 	if name != "" {

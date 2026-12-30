@@ -1,17 +1,12 @@
 package schedtest
 
 import (
+	"bytes"
 	_ "embed"
 	"errors"
 	"fmt"
-	"go/ast"
 	"go/format"
-	"go/importer"
-	"go/parser"
 	"go/scanner"
-	"go/token"
-	"go/types"
-	"path/filepath"
 	"testing"
 
 	"github.com/loov/schedtest/internal/compiler"
@@ -784,11 +779,6 @@ func checkTyped(t *testing.T, dir string, shared bool, fixtures []typedFixture) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		code, err := cfg.Compile(fn, prefix+"worldSSA")
-		if err != nil {
-			t.Fatalf("%s: %v", tc.name, err)
-		}
-		checkStandalone(t, fn, code)
 		src, err := cfg.Machine(fn)
 		if err != nil {
 			t.Fatal(err)
@@ -812,18 +802,35 @@ func checkTyped(t *testing.T, dir string, shared bool, fixtures []typedFixture) 
 	}
 }
 
-// Keep the standalone driver and compiler at the same revision even
-// when a long test run overlaps another edit.
-//
-//go:embed internal/typed/testdata/standalone_test.go
-var standaloneDriver []byte
+const snapshotDir = "internal/compiler/testdata/snapshots"
 
-// Compile and run outside the schedtest module. The isolated program
-// receives only its generated Go declarations and the test driver.
-func TestTypedStandalone(t *testing.T) {
+//go:embed internal/compiler/testdata/snapshots/_checks/snapshots.go
+var snapshotChecks []byte
+
+// Build factories from several packages in one binary to exercise their
+// private fields and methods directly. Only the package clause changes.
+func addIsolatedSnapshot(t *testing.T, files map[string]string, name string, src compiler.Source) {
+	t.Helper()
+	_, body, ok := bytes.Cut(src.Bind(name+"_"), []byte("\n"))
+	if !ok {
+		t.Fatal("missing snapshot package clause")
+	}
+	code := append([]byte("package snapshots\n"), body...)
+	code = fmt.Appendf(code, "\ntype %s = %s_worldSSA\n", name, name)
+	addFixtureSource(t, snapshotDir, files, name, code)
+}
+
+func TestSnapshotExecution(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
-	dir := t.TempDir()
-	writeTestFile(t, filepath.Join(dir, "go.mod"), []byte("module standalone\n\ngo 1.26\n"))
+	files := map[string]string{}
+	addFixtureSource(t, snapshotDir, files, "checks", snapshotChecks)
+	add := func(fn *ssa.Function, name string, cfg typed.Config) {
+		src, err := cfg.Machine(fn)
+		if err != nil {
+			t.Fatalf("%s: %v", fn, err)
+		}
+		addIsolatedSnapshot(t, files, name, src)
+	}
 	loops := loadTestPackage(t, loopDir)
 	fixed := loadTestPackage(t, "internal/compilertest/fixed")
 	mutex := loadTestPackage(t, mutexDir)
@@ -851,11 +858,7 @@ func TestTypedStandalone(t *testing.T) {
 		if fn == pkg.Func("TreeBudget") {
 			depth = 32
 		}
-		code, err := (typed.Config{Depth: depth}).Compile(fn, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeTestFile(t, filepath.Join(dir, name+".go"), append([]byte("package standalone\n"), code...))
+		add(fn, name, typed.Config{Depth: depth})
 	}
 	fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestYield"), "")
 	const delay = "modeltest.retryDelay"
@@ -868,29 +871,25 @@ func TestTypedStandalone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		code, err := cfg.Compile(fn, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeTestFile(t, filepath.Join(dir, name+".go"), append([]byte("package standalone\n"), code...))
+		add(fn, name, cfg)
 	}
-	writeTestFile(t, filepath.Join(dir, "standalone_test.go"), standaloneDriver)
-	t.Setenv("GOWORK", "off")
-	t.Setenv("GOFLAGS", "")
-	t.Setenv("GOPROXY", "off")
-	checkOverlaySuite(t, dir, "TestChoiceWidths", "TestRecoveryLoop", "TestDelay", "TestAssertions", "TestSparseSnapshot", "TestWorkerSize", "TestTreeBudget", "TestTextPanic", "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
+	bin, err := buildOverlayTest(t, gosource.Build{Context: t.Context()}, snapshotDir, t.TempDir(), files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runSuite(t, snapshotDir, bin, "TestWaitGroup", "TestPanicThroughStores", "TestChoiceWidths", "TestRecoveryLoop", "TestDelay", "TestAssertions", "TestSparseSnapshot", "TestWorkerSize", "TestTreeBudget", "TestTextPanic", "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
 }
 
 func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, "internal/compilertest/maps", "Rebound", "Unsupported", "NilWrite", "CheckWrite", "Growing", "TooLarge", "UnknownSize", "MapEscape", "ChangedOperand", "PausedOperand")
 	rejectTyped(t, variantsDir, "panicReceiver")
 	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic", "DeferredLoop", "DeferredRebind", "DeferredPointer")
-	rejectTyped(t, loopDir, "checkRecurse", "checkWrite")
+	rejectTyped(t, loopDir, "checkRecurse")
 	rejectTyped(t, caseDir, "oncePanic", "onceFault", "onceNil", "onceNested", "onceDefer")
 	rejectTyped(t, "internal/compilertest/fixed", "Unsupported", "SharedArgs", "LateStore", "AliasArgs", "PointerArg", "DynamicWidth", "NamedError")
 	rejectTyped(t, rwDir, "EscapeLocker", "MutableLocker", "ReboundLocker")
 	rejectTyped(t, mutexDir, "RebindCond", "ChangeLocker", "ReplaceSignal")
-	rejectTyped(t, "internal/compilertest/progress", "Duplicate", "WriteTrigger", "WriteResponse", "WriteArray")
+	rejectTyped(t, choicesDir, "Duplicate")
 	rejectTyped(t, structDir, "replaceActor", "writeActor", "leakActor", "RepeatedCell")
 	rejectTyped(t, structDir, "NilInterface", "PointerInterface", "ReadInterface", "PartialSwitch", "PointerSwitch", "LoopReceiver", "ReadForward", "PointerForward")
 	rejectTyped(t, structDir, "RepeatedClosure", "NilCallback", "ReplaceCallback", "EscapeCallback", "RepeatedOutput", "RecordPointer", "ConditionalDefer", "Fields")
@@ -900,8 +899,7 @@ func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, atomicDir, "LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown")
 }
 
-// These negative fixtures exercise assumptions that the older emitter
-// does not check. Require a diagnostic here and in the linked survey.
+// Require a diagnostic both here and in the package coverage survey.
 var typedRejections = map[string][]string{
 	"internal/compilertest/indexmem": {"ShortInitial", "ShortPublication", "ShortDynamicView", "ReplaceBeforeAppend", "DetachedAppend"},
 	loopDir:                          {"checkPastEnd", "checkAfterLoop", "checkDifferentCells"},
@@ -921,25 +919,12 @@ func rejectTyped(t *testing.T, dir string, names ...string) {
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
-			src, err := (typed.Config{Depth: 8}).Compile(fn, "State")
+			src, err := (typed.Config{Depth: 8}).Machine(fn)
 			d, ok := errors.AsType[*scanner.Error](err)
 			if len(src) != 0 || !ok || !d.Pos.IsValid() || d.Pos.Filename == "" {
 				t.Fatalf("want source rejection for %s, got %v", fn, err)
 			}
 		})
-	}
-}
-
-// Standalone snapshots may use standard Go formatting for assertions.
-func checkStandalone(t *testing.T, fn *ssa.Function, code []byte) {
-	t.Helper()
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "generated.go", "package standalone\n"+string(code), 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := (&types.Config{Importer: importer.Default()}).Check("standalone", fset, []*ast.File{file}, nil); err != nil {
-		t.Fatalf("%s: %v\n%s", fn, err, code)
 	}
 }
 
@@ -1089,7 +1074,7 @@ func TestTypedWorkflow(t *testing.T) {
 		checkTypedWorkflow(t, "examples/indexed", []string{"Latency"}, []string{"TestLatency"})
 	})
 	t.Run("readonly", func(t *testing.T) {
-		checkTypedPackage(t, choicesDir, "readonly_test.go", []string{"conditionalWrite", "invalidConditions", "WriteTrigger", "WriteResponse", "writeEventually", "writeCover"}, []string{"TestReadOnly"})
+		checkTypedPackage(t, choicesDir, "readonly_test.go", []string{"conditionalWrite", "invalidConditions", "WriteTrigger", "WriteResponse", "WriteArray", "writeEventually", "writeCover"}, []string{"TestReadOnly"})
 		checkTypedPackage(t, modelDir, "progress_test.go", nil, []string{"TestEventuallyReadOnly", "TestEventuallyRejectsNotification"})
 	})
 	t.Run("progress", func(t *testing.T) {

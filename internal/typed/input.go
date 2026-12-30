@@ -35,9 +35,6 @@ func (s *initializer) bindInput(p *ssa.Parameter, invariant *ssa.Function) error
 		c.zeroInput = true
 		c.initCode = append(c.initCode, codegen.Fragment(`if !@reflect.ValueOf(&%s).Elem().IsZero(){return 0,@fmt.Errorf("%%s: case input %%s must be the zero value",%q,%q)}`, expr, site, types.Unalias(t).String()))
 	})
-	if c.zeroInput && !c.linked {
-		return at(p.Parent(), p.Pos(), "need a linked factory for zero case fields")
-	}
 	c.cells[p] = v
 	if invariant == nil && types.NewMethodSet(p.Type()).Lookup(nil, "Invariant") != nil {
 		return at(p.Parent(), p.Pos(), "missing case invariant analysis")

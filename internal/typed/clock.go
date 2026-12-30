@@ -1,7 +1,6 @@
 package typed
 
 import (
-	"fmt"
 	"go/types"
 
 	codegen "github.com/loov/schedtest/internal/compiler"
@@ -53,10 +52,7 @@ func (c *compiler) bindClock(src *codegen.Source) {
 // recursive frame. Its physical fields also determine alignment.
 func (c *compiler) instantType() *types.Named {
 	if c.instant == nil {
-		name := c.world + "Time"
-		if c.linked {
-			name = codegen.Fragment("@st.ModelTime")
-		}
+		name := codegen.Fragment("@st.ModelTime")
 		layout := types.NewStruct([]*types.Var{
 			types.NewField(0, nil, "Ticks", types.Typ[types.Uint64], false),
 			types.NewField(0, nil, "Clock", types.Typ[types.Bool], false),
@@ -74,10 +70,7 @@ func (c *compiler) now() string {
 	return c.instantAt(t)
 }
 func (c *compiler) instantAt(t string) string {
-	if c.linked {
-		return codegen.Fragment("@st.ModelNow(%s)", t)
-	}
-	return fmt.Sprintf("%s{Ticks:uint64(%s+%d),Clock:true}", c.instantType(), t, modelruntime.TimeEpoch)
+	return codegen.Fragment("@st.ModelNow(%s)", t)
 }
 
 func (c *compiler) emitTime(x *ssa.Call, op codegen.ClockOp) {

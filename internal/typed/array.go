@@ -589,7 +589,7 @@ func (c *compiler) emitElementView(x *ssa.Slice) {
 // Its backing needs no new slice header in the snapshot.
 func (c *compiler) discardedSlice(x *ssa.Slice) bool {
 	base := c.cells[x.X]
-	if !c.linked || c.observers[x.Parent()] || base == nil || !base.array || base.length != nil {
+	if c.observers[x.Parent()] || base == nil || !base.array || base.length != nil {
 		return false
 	}
 	for _, use := range *x.Referrers() {

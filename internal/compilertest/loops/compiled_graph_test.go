@@ -1,6 +1,8 @@
 package loops
 
 import (
+	st "github.com/loov/schedtest"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/fixturetest"
@@ -34,4 +36,20 @@ func TestLongLoops(t *testing.T) {
 	for _, setup := range []fixturetest.Setup{word, narrow, wraps, helper, slice, nested, pointer} {
 		fixturetest.Graph(t, setup, fixturetest.Expected{States: 2, Steps: 2, Runs: 1, Paths: 1, CrosscheckSteps: 8192})
 	}
+}
+
+// A call inside an invariant may reach a write. Reject it when the
+// invariant runs, even if the call goes through a pointer.
+func TestInvariantWrite(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
+		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+			m, err := (st.ModelConfig{Mode: mode}).Compile(checkWrite)
+			if err != nil {
+				t.Fatal(mode, err)
+			}
+			if _, err := m.Explore(st.Options{}); err == nil || !strings.Contains(err.Error(), "changed shared state") {
+				t.Fatal(mode, err)
+			}
+		}
+	})
 }

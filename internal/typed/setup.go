@@ -288,7 +288,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		label, ok := literal(c.known(args[1]))
 		if !ok {
 			name := s.operand(args[1])
-			if !c.linked || c.inputType == "" || name == "" {
+			if c.inputType == "" || name == "" {
 				return at(setup, x.Pos(), "need a constant or case actor name")
 			}
 			c.dynamicLabels = true

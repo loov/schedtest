@@ -103,11 +103,7 @@ func (c *compiler) choiceArray(x *ssa.Call) error {
 func (c *compiler) saveChoices(ins ssa.Instruction, n ssa.Value) {
 	pos := ins.Parent().Prog.Fset.Position(ins.Pos())
 	site := fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
-	if c.linked {
-		c.line("s.choices=%s(%s,%q)", codegen.Fragment("@st.CheckChoiceCount"), c.expr(n), site)
-	} else {
-		c.line("s.choices=%s;if s.choices<1{panic(%q)}", c.expr(n), site+": invalid choice count")
-	}
+	c.line("s.choices=%s(%s,%q)", codegen.Fragment("@st.CheckChoiceCount"), c.expr(n), site)
 }
 
 func (c *compiler) bindChoices(src *codegen.Source) {

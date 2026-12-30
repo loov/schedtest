@@ -100,6 +100,15 @@ func checkReadOnly(t *testing.T) {
 		if _, err := after.Resolve(m); err != nil {
 			t.Fatal(mode, err)
 		}
+		array, err := cfg.Compile(WriteArray)
+		if err != nil {
+			t.Fatal(mode, err)
+		}
+		var readArray st.Script
+		readArray.Expect("array")
+		if path, err := readArray.Resolve(array); err == nil || len(path) != 0 || !strings.Contains(err.Error(), "changed shared state") {
+			t.Fatal(mode, path, err)
+		}
 		cond, err := cfg.Compile(invalidConditions)
 		if err != nil {
 			t.Fatal(mode, err)

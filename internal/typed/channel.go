@@ -49,7 +49,7 @@ func (s *initializer) makeChannel(x *ssa.MakeChan) bool {
 	ch := &channel{id: len(s.channels), bound: n, elem: elem}
 	if n < 0 {
 		size := s.operand(x.Size)
-		if !s.linked || s.inputType == "" || size == "" || s.known(x.Size) != nil {
+		if s.inputType == "" || size == "" || s.known(x.Size) != nil {
 			return false
 		}
 		ch.bound, ch.dynamic = codegen.CaseCapacity, true

@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"fmt"
 	"go/constant"
-	"go/format"
 	"go/scanner"
 	"go/token"
 	"go/types"
@@ -36,21 +35,8 @@ type Config struct {
 	PanicType    func(types.Type) string
 }
 
-// Compile emits declarations for a comparable snapshot named name. The
-// Init method sets up captured cells. Resume runs until the next choice
-// or return. Depth bounds the number of pending helper calls.
-func (cfg Config) Compile(setup *ssa.Function, name string) ([]byte, error) {
-	if !token.IsIdentifier(name) || name == "_" || types.Universe.Lookup(name) != nil {
-		return nil, fmt.Errorf("invalid snapshot name")
-	}
-	c, err := cfg.prepare(setup, name, false)
-	if err != nil {
-		return nil, err
-	}
-	return format.Source(c.emit())
-}
-
-func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compiler, error) {
+func (cfg Config) prepare(setup *ssa.Function) (*compiler, error) {
+	name := codegen.Fragment("@worldSSA")
 	depth := cfg.Depth
 	if depth < 1 || depth == int(^uint(0)>>1) {
 		return nil, fmt.Errorf("invalid snapshot depth")
@@ -72,7 +58,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 	if start == nil || step == nil || choose == nil || fatal == nil || index == nil || group == nil {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
-	c := &compiler{sameError: cfg.SameError, intrinsic: cfg.Intrinsic, concrete: map[ssa.Value]types.Type{}, methods: map[*ssa.Call]*ssa.Function{}, linked: linked, replacements: cfg.Replacements,
+	c := &compiler{sameError: cfg.SameError, intrinsic: cfg.Intrinsic, concrete: map[ssa.Value]types.Type{}, methods: map[*ssa.Call]*ssa.Function{}, replacements: cfg.Replacements,
 		operands: cfg.Operands, ordered: map[*ssa.BasicBlock][]ssa.Instruction{}, moved: map[ssa.Instruction]*ssa.BasicBlock{},
 		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]leafCall{}, allow: cfg.AllowStruct, panicType: cfg.PanicType, handles: map[ssa.Value]bool{},
 		once: onceMethods(setup.Prog), rw: rwMutexMethods(setup.Prog), cond: condMethods(setup.Prog), group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
@@ -312,7 +298,6 @@ type compiler struct {
 	choiceArrays                       map[ssa.Instruction]*cell
 	maxNames                           int
 	dynamic                            map[ssa.Instruction]ssa.Value
-	linked                             bool
 	omit                               map[ssa.Instruction]bool
 	failures                           map[*ssa.Call]assertion
 	functions                          []*ssa.Function
@@ -425,10 +410,8 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			if _, controlled := c.controls[x]; controlled {
 				continue
 			}
-			if c.linked {
-				if err := c.formats.Plan(c.pkg.Pkg, x, c.omit); err != nil {
-					return at(fn, x.Pos(), err.Error())
-				}
+			if err := c.formats.Plan(c.pkg.Pkg, x, c.omit); err != nil {
+				return at(fn, x.Pos(), err.Error())
 			}
 			if c.named != nil && x.Call.StaticCallee().Object() == c.named {
 				c.literalChoice(x)
@@ -795,7 +778,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 						continue
 					}
 				}
-				if plainBinary(x) || c.linked && x.Op == token.ADD && textType(x.Type()) {
+				if plainBinary(x) || x.Op == token.ADD && textType(x.Type()) {
 					c.variable(x)
 					continue
 				}
