@@ -205,25 +205,21 @@ func (c *compiler) emitUnlock(x ssa.CallInstruction, use mutexUse, stop string) 
 // A lock order anywhere in the package enables owner tracking. Types
 // subject to that order have already been excluded at allocation.
 // The remaining releases need no owner choice when every incoming
-// path acquired the lock in this invocation. Unknown back edges and
-// calls that expect a caller's lock cannot establish ownership.
+// path acquired the lock in this invocation. Propagate the minimum
+// number of local acquisitions. A loop can lower this number, so
+// revisit its users whenever a back edge weakens the proof.
 func (c *compiler) localReleases() error {
 	if len(c.mutex.releases) == 0 && len(c.cond.join) == 0 {
 		return nil
 	}
 	for _, fn := range c.functions {
 		held := map[*ssa.BasicBlock]map[mutexUse]int{}
-		for _, b := range slices.Backward(postorder(fn)) {
-			owners := map[mutexUse]int{}
-			for i, pred := range b.Preds {
-				if i == 0 {
-					maps.Copy(owners, held[pred])
-					continue
-				}
-				for key, count := range owners {
-					owners[key] = min(count, held[pred][key])
-				}
-			}
+		work := []*ssa.BasicBlock{fn.Blocks[0]}
+		held[work[0]] = map[mutexUse]int{}
+		for len(work) > 0 {
+			b := work[0]
+			work = work[1:]
+			owners := maps.Clone(held[b])
 			for _, ins := range c.code(b) {
 				use, ok := c.mutex.uses[ins]
 				if c.cond.join[ins] != 0 {
@@ -257,8 +253,63 @@ func (c *compiler) localReleases() error {
 					owners[use]--
 				}
 			}
-			held[b] = owners
+			for i, to := range b.Succs {
+				out := owners
+				if i == 0 && len(b.Succs) == 2 {
+					if use, ok := c.successfulTry(b); ok {
+						out = maps.Clone(owners)
+						out[use]++
+					}
+				}
+				prior := held[to]
+				if prior == nil {
+					held[to] = maps.Clone(out)
+				} else {
+					changed := false
+					for key, n := range prior {
+						if out[key] < n {
+							prior[key] = out[key]
+							changed = true
+						}
+					}
+					if !changed {
+						continue
+					}
+				}
+				work = append(work, to)
+			}
 		}
 	}
 	return nil
+}
+
+// Only the true edge immediately after the probe establishes a lock.
+// A saved result can remain true long after its corresponding unlock.
+func (c *compiler) successfulTry(b *ssa.BasicBlock) (mutexUse, bool) {
+	code := c.code(b)
+	test, ok := code[len(code)-1].(*ssa.If)
+	if !ok {
+		return mutexUse{}, false
+	}
+	for _, ins := range slices.Backward(code[:len(code)-1]) {
+		if _, ok := ins.(*ssa.DebugRef); ok {
+			continue
+		}
+		if call, ok := ins.(*ssa.Call); ok && test.Cond == call {
+			use := c.mutex.uses[call]
+			if use.cell == nil {
+				break
+			}
+			switch use.op {
+			case c.mutex.try:
+				return mutexUse{c.mutex.unlock, use.cell}, true
+			case c.rw.tryRead:
+				return mutexUse{c.rw.runlock, use.cell}, true
+			case c.rw.tryWrite:
+				return mutexUse{c.rw.unlock, use.cell}, true
+			}
+		}
+		break
+	}
+	return mutexUse{}, false
 }

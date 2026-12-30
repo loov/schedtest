@@ -230,6 +230,18 @@ func TestTypedConditions(t *testing.T) {
 
 func TestTypedHolderScope(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
+	for _, fn := range []*ssa.Function{
+		fixtureSetup(t, pkg.Func("TestLaneKept"), "half"),
+		fixtureSetup(t, pkg.Func("TestWriterMutexWindows"), "TryLock"),
+	} {
+		cfg, err := typedSettings(fn, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cfg.Machine(fn); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, name := range []string{"fusedSend", "queuedWriters", "fusedDeferredUnlock", "fusedReadUnlock", "tryBehindWriter"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
