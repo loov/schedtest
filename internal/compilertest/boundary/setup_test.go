@@ -37,6 +37,11 @@ func TestCaseSetupValues(t *testing.T) {
 				t.Fatal(n, want, got)
 			}
 		}
+	})
+}
+
+func TestCaseSetupDivision(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
 		divide := func(s *st.Scenario, n int) {
 			width := 9 / n
 			s.Go("dynamic divisor", func(a *st.Actor) { a.Choose("n", width) })

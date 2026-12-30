@@ -1,6 +1,7 @@
 package typed
 
 import (
+	"fmt"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -81,13 +82,20 @@ func (s *initializer) walk(fn *ssa.Function, call *ssa.Call) error {
 		}
 		if pred != nil {
 			// Phi assignments use the old values, even on a loop back edge.
-			next := map[ssa.Value]*ssa.Const{}
-			edgeMoves(pred, block, func(p *ssa.Phi, v ssa.Value) { next[p] = c.known(v) })
-			for p, k := range next {
-				if k == nil || !scalar(p.Type()) {
-					return at(fn, p.Pos(), "need a constant scalar at setup join")
+			type move struct {
+				dst      *ssa.Phi
+				constant *ssa.Const
+				value    *cell
+			}
+			var moves []move
+			edgeMoves(pred, block, func(p *ssa.Phi, v ssa.Value) {
+				moves = append(moves, move{p, c.known(v), c.cells[v]})
+			})
+			for _, m := range moves {
+				if !scalar(m.dst.Type()) || m.constant == nil && (m.value == nil || m.value.input == "") {
+					return at(fn, m.dst.Pos(), "need a scalar at setup join")
 				}
-				c.constants[p] = k
+				c.constants[m.dst], c.cells[m.dst] = m.constant, m.value
 			}
 		}
 		pred = block
@@ -122,6 +130,9 @@ func (s *initializer) walk(fn *ssa.Function, call *ssa.Call) error {
 					delete(c.constants, v)
 					if k := c.fold(v); k != nil {
 						c.constants[v] = k
+						continue
+					}
+					if s.expression(v) {
 						continue
 					}
 				}
@@ -205,4 +216,76 @@ func (s *initializer) value(v ssa.Value) *cell {
 		return &cell{typ: fn.Type(), body: closure{fn: fn}}
 	}
 	return s.cells[v]
+}
+
+// Init uses typed Go locals for values that depend on the input. Each
+// executed operation gets its own destination, including repeated calls
+// to the same setup helper and iterations of a statically bounded loop.
+func (s *initializer) local(t types.Type) string {
+	name := fmt.Sprintf("u%d", len(s.initVars))
+	s.initVars = append(s.initVars, t)
+	return name
+}
+
+func (s *initializer) operand(v ssa.Value) string {
+	if k := s.known(v); k != nil && scalar(k.Type()) {
+		return s.expr(k)
+	}
+	if cell := s.cells[v]; cell != nil && scalar(v.Type()) {
+		return cell.input
+	}
+	return ""
+}
+
+func (s *initializer) expression(v ssa.Value) bool {
+	if !scalar(v.Type()) {
+		return false
+	}
+	var expr string
+	switch x := v.(type) {
+	case *ssa.Convert:
+		if !wordScalar(x.X.Type()) || !wordScalar(x.Type()) {
+			return false
+		}
+		expr = s.operand(x.X)
+		if expr != "" {
+			expr = fmt.Sprintf("%s(%s)", x.Type().Underlying(), expr)
+		}
+	case *ssa.ChangeType:
+		expr = s.operand(x.X)
+	case *ssa.UnOp:
+		if x.Op != token.SUB && x.Op != token.NOT && x.Op != token.XOR {
+			return false
+		}
+		expr = s.operand(x.X)
+		if expr != "" {
+			expr = x.Op.String() + " " + expr
+		}
+	case *ssa.BinOp:
+		a, b := s.operand(x.X), s.operand(x.Y)
+		if a == "" || b == "" {
+			return false
+		}
+		if x.Op == token.QUO || x.Op == token.REM {
+			k := s.known(x.Y)
+			if k == nil || constant.Sign(k.Value) == 0 {
+				return false
+			}
+			if s.known(x.X) != nil {
+				temp := s.local(x.X.Type())
+				s.initCode = append(s.initCode, temp+"="+a)
+				a = temp
+			}
+		} else if !plainBinary(x) {
+			return false
+		}
+		expr = a + " " + x.Op.String() + " " + b
+	}
+	if expr == "" {
+		return false
+	}
+	dst := s.local(v.Type())
+	s.initCode = append(s.initCode, dst+"="+expr)
+	s.cells[v] = &cell{typ: v.Type(), input: dst}
+	return true
 }

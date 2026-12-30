@@ -340,6 +340,12 @@ func (c *compiler) emitWorld(actorSize int64) {
 	if c.clock {
 		c.line("w.Now=1")
 	}
+	for i, t := range c.initVars {
+		c.line("var u%d %s; _=u%d", i, t.Underlying(), i)
+	}
+	for _, stmt := range c.initCode {
+		c.line("%s", stmt)
+	}
 	c.setupChannels()
 	var assign func(*cell)
 	assign = func(v *cell) {

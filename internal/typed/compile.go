@@ -163,6 +163,8 @@ type compiler struct {
 	lastPC               int
 	cond                 condOps
 	inputType            string
+	initVars             []types.Type
+	initCode             []string
 	operands             func(*ssa.Function) (*flow.Order, error)
 	ordered              map[*ssa.BasicBlock][]ssa.Instruction
 	moved                map[ssa.Instruction]*ssa.BasicBlock
