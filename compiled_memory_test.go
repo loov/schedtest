@@ -102,11 +102,6 @@ func TestCompiledProtectedMemory(t *testing.T) {
 	checkCompiledGraph(t, modelDir, fn, src, 50, 68, 19, 20, 0)
 }
 
-func TestCompiledSharedMemoryAliases(t *testing.T) {
-	setTestOverlay(t, map[string]string{})
-	runGoTests(t, boundaryDir, "TestSharedAliases", "TestSharedIndexBounds", "TestSharedLockHistory", "TestSharedReplacement", "TestSharedNoAccess")
-}
-
 func TestCompiledSharedMemoryReturns(t *testing.T) {
 	fn := loadTestPackage(t, indexDir).Func("Returned")
 	checkFixedGraph(t, indexDir, fn, 13, 19, 8, 9)

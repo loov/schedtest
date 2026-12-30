@@ -93,7 +93,7 @@ Each machine binds the generated blocks and owns its inputs, limits,
 heap and stacks. A program counter selects
 a block and entry offset, so a return or a wakeup can resume partway
 through a block. Each instruction checks its own budget and shared
-accesses. The [frame tests](../internal/ssac/testdata/boundary/frames_test.go)
+accesses. The [frame tests](../internal/compilertest/boundary/frames_test.go)
 cover recursive calls, parked closures and shared slices.
 
 For a fixed layout, [manual stepping](../boundary_child.go) and

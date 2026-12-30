@@ -37,7 +37,7 @@ func TestFixedFormat(t *testing.T) {
 }
 
 func TestFixedFormatNames(t *testing.T) {
-	const dir = boundaryDir + "/formatnames"
+	const dir = "internal/compilertest/formatnames"
 	// A managed fallback would no longer exercise private identifiers
 	// in generated formatting expressions.
 	roots := setupRoots(loadTestPackage(t, dir))
@@ -49,7 +49,6 @@ func TestFixedFormatNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	runGoTests(t, dir, "TestCaseNames", "TestNames")
 }
 
 func TestFixedScript(t *testing.T) {

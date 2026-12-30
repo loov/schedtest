@@ -1,11 +1,20 @@
 package boundary
 
 import (
-	"os"
 	"testing"
 
 	st "github.com/loov/schedtest"
 )
+
+func count(s *st.Scenario) {
+	var n int
+	s.Group("add", 2, func(a *st.Actor) {
+		old := n
+		a.Step("pause")
+		n = old + 1
+	})
+	s.Invariant(func() bool { return n <= 2 })
+}
 
 // A one-shot search can use typed states directly. It still has to honor
 // the same observers and model configuration as a reusable machine.
@@ -96,15 +105,4 @@ func checkReplayConfig(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestInvalidBinding(t *testing.T) {
-	if os.Getenv("BOUNDARY_NEGATIVE") == "" {
-		t.Skip("exercised by TestRunInvalidBinding")
-	}
-	st.Run(t, func(t *testing.T) {
-		st.CheckCase(t, nil, func(s *st.Scenario, n *int) {
-			s.Go("increment", func(*st.Actor) { *n++ })
-		}, st.Options{})
-	})
 }

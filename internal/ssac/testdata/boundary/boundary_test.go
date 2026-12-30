@@ -274,3 +274,14 @@ func TestCompile(t *testing.T) {
 		}
 	})
 }
+
+func TestInvalidBinding(t *testing.T) {
+	if os.Getenv("BOUNDARY_NEGATIVE") == "" {
+		t.Skip("exercised by TestRunInvalidBinding")
+	}
+	st.Run(t, func(t *testing.T) {
+		st.CheckCase(t, nil, func(s *st.Scenario, n *int) {
+			s.Go("increment", func(*st.Actor) { *n++ })
+		}, st.Options{})
+	})
+}

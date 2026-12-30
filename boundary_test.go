@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -92,10 +91,6 @@ func TestRunExternal(t *testing.T) {
 	if err != nil || strings.Count(out, "schedtest: compiled scenarios") != 4 {
 		t.Fatal(err, out)
 	}
-	out, err = testBoundary(t, "-tags=boundarytag", "-run", "^TestCase", ".")
-	if err != nil || !strings.Contains(out, "schedtest: compiled scenarios") {
-		t.Fatal(err, out)
-	}
 }
 
 func TestRunResult(t *testing.T) {
@@ -114,10 +109,6 @@ func TestRunResult(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestRunTextLimit(t *testing.T) {
-	runGoTests(t, boundaryDir, "TestCaseTextLimit")
 }
 
 func TestRunInputs(t *testing.T) {
@@ -190,38 +181,11 @@ func TestBoundaryCacheEntry(t *testing.T) {
 	}
 }
 
-func TestRunReference(t *testing.T) {
-	out := runGoTests(t, boundaryDir, "TestCompiledReference", "TestBinding")
-	if !strings.Contains(out, "schedtest: compiled scenarios") {
-		t.Fatal(out)
-	}
-}
-
 func TestRunInvalidBinding(t *testing.T) {
 	t.Setenv("BOUNDARY_NEGATIVE", "1")
 	out, err := testBoundary(t, "-run", "^TestInvalidBinding$", ".")
 	if err == nil || !strings.Contains(out, "nil case input") || strings.Contains(out, "schedtest: compiled scenarios") {
 		t.Fatal(err, out)
-	}
-}
-
-func TestRunPanicNilSetting(t *testing.T) {
-	setTestOverlay(t, map[string]string{})
-	runGoTests(t, boundaryDir, "TestPanicNilSetting")
-}
-
-// This digest covers the actor, label and variant of every choice and
-// the instruction budgets of the original TestFrameReference at b884ccc1.
-func TestRunFrames(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "paths")
-	t.Setenv("FRAME_PATHS", path)
-	runGoTests(t, boundaryDir, "TestFrameCompiled")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := fmt.Sprintf("%x", sha256.Sum256(data)); got != "79acafdd1b01dbdf6cced2fbf46414755a96b2324740c0da9341cb2e3cc70ae3" {
-		t.Fatalf("frame schedules or budgets changed: %s", got)
 	}
 }
 

@@ -1,9 +1,10 @@
 package boundary
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"os"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -36,9 +37,6 @@ func frameSetup(s *st.Scenario) {
 }
 
 func framePaths(t *testing.T) {
-	if os.Getenv("FRAME_PATHS") == "" {
-		t.Skip("run through TestRunFrames")
-	}
 	testFrameHistory(t)
 	var paths [][]st.Choice
 	var budgets []frameBudget
@@ -81,8 +79,10 @@ func framePaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(os.Getenv("FRAME_PATHS"), data, 0600); err != nil {
-		t.Fatal(err)
+	// Cover the actor, label and variant of every choice and the
+	// instruction budgets of the original TestFrameReference at b884ccc1.
+	if got := fmt.Sprintf("%x", sha256.Sum256(data)); got != "79acafdd1b01dbdf6cced2fbf46414755a96b2324740c0da9341cb2e3cc70ae3" {
+		t.Fatalf("frame schedules or budgets changed: %s", got)
 	}
 }
 

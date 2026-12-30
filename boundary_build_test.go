@@ -49,7 +49,7 @@ func TestBoundaryFileSelection(t *testing.T) {
 // Both a scalar input and a single-parameter setup can use the same
 // generated factory in the two modes. A lock needs separate history.
 func TestBoundarySharedFactories(t *testing.T) {
-	const dir = "internal/ssac/testdata/boundary"
+	const dir = "internal/compilertest/boundary"
 	meta, err := gosource.List(dir)
 	if err != nil {
 		t.Fatal(err)
