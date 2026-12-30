@@ -117,6 +117,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 			return nil, err
 		}
 	}
+	c.bindEnvironments()
 	if err := c.validateLocals(); err != nil {
 		return nil, err
 	}
@@ -239,6 +240,7 @@ type compiler struct {
 	handles              map[ssa.Value]bool
 	callbacks            map[ssa.Value]*ssa.Function
 	dispatch             map[*ssa.Call][]*ssa.Function
+	factories            map[*ssa.Function]*ssa.MakeClosure
 	deferred             []*ssa.Defer
 	deferredCalls        map[*ssa.Defer]deferredCall
 	recoveries           map[*ssa.Function]recovery
@@ -849,8 +851,8 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			}
 		}
 		for r := range target.Signature.Results().Variables() {
-			if !c.resultType(r.Type()) && !c.elementResult(x, target) {
-				return at(fn, x.Pos(), "need scalar, plain record or element results")
+			if !c.resultType(r.Type()) && !c.elementResult(x, target) && !c.closureResult(x, target) {
+				return at(fn, x.Pos(), "need scalar, record, element or fixed closure results")
 			}
 		}
 		for _, body := range c.targets(x) {

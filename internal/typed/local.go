@@ -96,7 +96,7 @@ func (c *compiler) actorLocal(a *ssa.Alloc) bool {
 		return false
 	}
 	t := a.Type().(*types.Pointer).Elem()
-	if !c.actors[a.Parent()] {
+	if !c.actors[a.Parent()] && c.factories[a.Parent()] == nil {
 		c.localOwners = append(c.localOwners, a)
 	}
 	field := func(t types.Type) *cell {

@@ -389,6 +389,7 @@ func TestTypedContinuations(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{
 		{"Callback", graph(6, 7, 2, 2)},
 		{"CallbackSites", graph(5, 5, 1, 1)},
+		{"InterleavedClosures", graph(2, 2, 1, 1)},
 		{"Loop", graph(3, 3, 1, 1)},
 		{"BranchCalls", graph(101, 164, 67, 428)},
 		{"Repeat", graph(3, 3, 1, 1)},
@@ -534,7 +535,7 @@ func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, rwDir, "EscapeLocker", "MutableLocker", "ReboundLocker")
 	rejectTyped(t, mutexDir, "RebindCond", "ChangeLocker", "ReplaceSignal")
 	rejectTyped(t, "internal/compilertest/progress", "Duplicate", "WriteTrigger", "WriteResponse", "WriteArray")
-	rejectTyped(t, structDir, "NilCallback", "ReplaceCallback", "EscapeCallback", "FrameAddresses", "RepeatedOutput", "RecordPointer", "ConditionalDefer", "Fields")
+	rejectTyped(t, structDir, "RepeatedClosure", "NilCallback", "ReplaceCallback", "EscapeCallback", "FrameAddresses", "RepeatedOutput", "RecordPointer", "ConditionalDefer", "Fields")
 	rejectTyped(t, setupCallbackDir, "Mutable", "ActorStore", "Escaped", "Dynamic", "Nil", "Foreign")
 	rejectTyped(t, setupHelperDir, "Recursive", "Nil", "CapturedStore", "NilResult")
 	rejectTyped(t, waitGroupDir, "Underflow", "Overflow", "DeferredWait", "Indirect", "LoopDefer")
@@ -592,6 +593,9 @@ func typedBenchmark(fn *ssa.Function) ([]byte, error) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("closure", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "closure_test.go", nil, []string{"TestClosureRelocation"})
+	})
 	t.Run("lanemutex", func(t *testing.T) { checkTypedPackage(t, modelDir, "lanes_test.go", nil, []string{"TestLaneMutexKey"}) })
 	t.Run("mutations", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "mutation_test.go", []string{"notification", "publish", "reuse", "increment", "readCursor"}, []string{"TestMutations"})

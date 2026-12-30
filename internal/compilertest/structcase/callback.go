@@ -120,3 +120,35 @@ func CallbackSites(s *st.Scenario) {
 		}
 	})
 }
+
+func accumulator[T ~int](start, scale T) func(T) T {
+	return func(v T) T {
+		start += scale * v
+		return start
+	}
+}
+
+func InterleavedClosures(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		left := accumulator(1, 2)
+		right := accumulator(5, 3)
+		alias := left
+		first := left(1)
+		a.Step("held")
+		if first != 3 || right(2) != 11 || alias(2) != 7 || right(1) != 14 {
+			panic("mixed captures")
+		}
+	})
+}
+
+func RepeatedClosure(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		for i := range 2 {
+			f := accumulator(i, 2)
+			a.Step("held")
+			if f(1) != i+2 {
+				panic("stale capture")
+			}
+		}
+	})
+}

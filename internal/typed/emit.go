@@ -655,6 +655,10 @@ func (c *compiler) emitReturn(x *ssa.Return) {
 }
 
 func (c *compiler) returnTo(x *ssa.Return, call *ssa.Call) {
+	if c.factories[x.Parent()] != nil {
+		c.line("goto resume%d", c.pc[call])
+		return
+	}
 	var lhs, rhs []string
 	for _, result := range results(call) {
 		i := 0
