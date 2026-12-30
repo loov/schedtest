@@ -104,19 +104,27 @@ func (c *compiler) bindRecord(p *ssa.Parameter, arg ssa.Value) bool {
 }
 
 func (c *compiler) resolveMethod(x *ssa.Call) bool {
-	t := c.concrete[x.Call.Value]
-	m := x.Call.Method
-	obj, path, _ := types.LookupFieldOrMethod(t, false, m.Pkg(), m.Name())
-	fn, ok := obj.(*types.Func)
-	if !ok || len(path) != 1 || !types.Identical(fn.Signature().Recv().Type(), t) {
-		return false
-	}
-	target := x.Parent().Prog.FuncValue(fn)
+	target := valueMethod(x, c.concrete[x.Call.Value])
 	if target == nil {
 		return false
 	}
 	c.methods[x] = target
 	return true
+}
+
+// MethodValue resolves the body with the receiver's type arguments.
+// FuncValue only knows declarations and can miss an instantiated method.
+func valueMethod(x *ssa.Call, t types.Type) *ssa.Function {
+	m := x.Call.Method
+	sel := types.NewMethodSet(t).Lookup(m.Pkg(), m.Name())
+	if sel == nil || len(sel.Index()) != 1 || sel.Indirect() {
+		return nil
+	}
+	fn := x.Parent().Prog.MethodValue(sel)
+	if fn == nil || len(fn.Blocks) == 0 || len(fn.Params) == 0 || !types.Identical(fn.Params[0].Type(), t) {
+		return nil
+	}
+	return fn
 }
 
 func (c *compiler) arguments(x *ssa.Call) []ssa.Value {

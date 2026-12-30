@@ -34,6 +34,21 @@ const setupHelperDir = "internal/compilertest/setuphelper"
 
 const setupCallbackDir = "internal/compilertest/setupcallback"
 
+func TestTypedValueMethods(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		closure := graph(4, 5, 2, 2)
+		if shared {
+			closure = graph(8, 9, 2, 2)
+		}
+		checkTyped(t, structDir, shared, []typedFixture{
+			{"DirectInterface", graph(4, 5, 2, 2)},
+			{"DirectForward", graph(6, 7, 2, 2)},
+			{"ClosureForward", closure},
+			{"HelperReceiver", graph(10, 11, 2, 2)},
+		})
+	}
+}
+
 func TestTypedSelectedCallbacks(t *testing.T) {
 	for _, shared := range []bool{false, true} {
 		checkTyped(t, "internal/compilertest/fixed", shared, []typedFixture{{"SelectCall", graph(5, 7, 3, 3)}})
