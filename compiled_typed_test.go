@@ -484,6 +484,8 @@ func TestTypedPointerSlots(t *testing.T) {
 func TestTypedAddressResults(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{
 		{"FreshCells", graph(8, 9, 2, 2)},
+		{"PublishCell", graph(19, 28, 11, 20)},
+		{"PublishReturned", graph(19, 28, 11, 20)},
 		{"CellPair", graph(6, 9, 4, 4)},
 		{"ReturnPair", graph(12, 13, 4, 4)},
 		{"StackDiscardTuple", graph(7, 7, 1, 1)},
@@ -499,6 +501,8 @@ func TestTypedAddressResults(t *testing.T) {
 	})
 	checkTyped(t, structDir, true, []typedFixture{
 		{"FreshCells", graph(20, 21, 2, 2)},
+		{"PublishCell", graph(115, 202, 89, 12870)},
+		{"PublishReturned", graph(104, 182, 80, 12870)},
 		{"CellPair", graph(23, 26, 4, 4)},
 		{"ReturnPair", graph(60, 61, 4, 4)},
 		{"StackDiscardTuple", graph(23, 23, 1, 1)},

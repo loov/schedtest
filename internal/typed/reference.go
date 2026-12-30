@@ -139,6 +139,9 @@ func (c *compiler) referenceParam(p *ssa.Parameter, i int, arg ssa.Value) bool {
 	if c.refs.values[p] || c.refs.values[arg] {
 		return true
 	}
+	if c.cells[arg].indexValue != nil && !elementUses(p) {
+		return true
+	}
 	if prev := c.cells[p]; prev != nil {
 		return prev != c.cells[arg] && prev.indexValue == nil
 	}
@@ -192,6 +195,9 @@ func (c *compiler) referenceOperand(v ssa.Value) string {
 		return c.vars[v]
 	}
 	src := c.cells[v]
+	if p := c.views.pool; p != nil && p.local != nil && p.local == src.backing {
+		return "(" + c.vars[p.alloc] + "+" + src.subscript + ")"
+	}
 	if src.indexValue != nil {
 		return fmt.Sprintf("(%d+%s)", c.views.starts[src.backing], src.subscript)
 	}
@@ -205,6 +211,11 @@ func (c *compiler) resolveReferences() error {
 	if len(c.refs.values) == 0 && len(c.refs.stores) == 0 {
 		return nil
 	}
+	for _, store := range c.refs.stores {
+		if h := c.cells[store.Addr]; c.refs.shared[h] && !c.sharedElement(store.Val) && !c.publishPointer(h, store) {
+			return at(store.Parent(), store.Pos(), "need an address into shared storage")
+		}
+	}
 	if err := c.allocateResults(); err != nil {
 		return err
 	}
@@ -215,6 +226,9 @@ func (c *compiler) resolveReferences() error {
 		src := c.cells[v]
 		if src == nil || !scalar(src.typ) || src.register != nil || src.selection != "" || src.private && c.memory || c.optional[v] {
 			return false
+		}
+		if p := c.views.pool; p != nil && p.local != nil && src.backing == p.local {
+			return p.alloc.Parent() == v.Parent() && (src.indexValue == nil || src.indexValue.Parent() == v.Parent())
 		}
 		if src.indexValue != nil {
 			if src.backing == nil || src.backing.indexValue != nil || src.indexValue.Parent() != v.Parent() {
@@ -243,9 +257,6 @@ func (c *compiler) resolveReferences() error {
 		return true
 	}
 	for _, store := range c.refs.stores {
-		if c.refs.shared[c.cells[store.Addr]] && !c.sharedElement(store.Val) {
-			return at(store.Parent(), store.Pos(), "need an address into shared storage")
-		}
 		if k, ok := store.Val.(*ssa.Const); ok && k.IsNil() {
 			continue
 		}
@@ -339,6 +350,9 @@ func (c *compiler) allocateResults() error {
 	for _, v := range c.values {
 		a, ok := v.(*ssa.Alloc)
 		if !ok || !c.refs.values[a] {
+			continue
+		}
+		if p := c.views.pool; p != nil && p.alloc == a {
 			continue
 		}
 		for _, call := range c.calls[a.Parent()] {
