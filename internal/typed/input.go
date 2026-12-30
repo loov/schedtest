@@ -109,6 +109,12 @@ func (c *compiler) checkInput(t types.Type, expr string, p *ssa.Parameter) bool 
 		c.initCode = append(c.initCode, fixed.Fragment(`if !@reflect.ValueOf(&%s).Elem().IsZero(){return 0,@fmt.Errorf("%%s: case input %%s must be the zero value",%q,%q)}`, expr, site, types.Unalias(t).String()))
 		return true
 	}
+	if n, ok := types.Unalias(t).(*types.Named); ok {
+		if _, record := n.Underlying().(*types.Struct); !record || n.Obj().Pkg() != c.pkg.Pkg || !c.allowRecord(n) {
+			return false
+		}
+		t = n.Underlying()
+	}
 	if rec, ok := t.(*types.Struct); ok {
 		for f := range rec.Fields() {
 			if f.Embedded() || f.Name() == "_" || !c.checkInput(f.Type(), expr+"."+f.Name(), p) {

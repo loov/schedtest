@@ -672,6 +672,7 @@ func TestTypedWorkflow(t *testing.T) {
 	})
 	t.Run("zero", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "case_sync_test.go", nil, []string{"TestCaseSyncFields", "TestCaseSyncFieldsInUse"})
+		checkTypedPackage(t, "internal/compilertest/caseinput", "sync_test.go", []string{"syncSetup", "emptySync", "setOnce", "syncWorkers"}, []string{"TestSyncInput"})
 	})
 	t.Run("names", func(t *testing.T) {
 		checkTypedPackage(t, "internal/compilertest/boundary", "setup_test.go", []string{"namedActors"}, []string{"TestCaseActorNames"})
