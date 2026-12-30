@@ -3,7 +3,6 @@ package schedtest
 import (
 	_ "embed"
 	"fmt"
-	"strings"
 	"testing"
 )
 
@@ -60,17 +59,6 @@ func TestFixedMutation(t *testing.T) {
 }
 
 const atomicDir = "internal/compilertest/atomics"
-
-func TestCompiledOnce(t *testing.T) {
-	pkg := fixturePackage(caseDir)
-	for _, name := range []string{"oncePanic", "onceFault", "onceNil", "onceDefer", "onceNested", "onceRebind"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "once.go:") {
-				t.Fatalf("missing source diagnostic for %s: %v", name, err)
-			}
-		})
-	}
-}
 
 func TestFixedWaitGroupModel(t *testing.T) {
 	pkg := fixturePackage(modelDir)

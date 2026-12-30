@@ -9,12 +9,12 @@ import (
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 )
 
-func Rejected(setup Setup, shared bool, reason string) {
-	register(setup, shared, fixture{rejection: reason})
+func Rejected(setup any, shared bool, reason string) {
+	register(identify(setup, shared), fixture{rejection: reason})
 }
 
 func Register[S comparable](setup Setup, shared bool, fixed func() st.Machine[S]) {
-	register(setup, shared, graphFixture(setup, shared, fixed))
+	register(identify(setup, shared), graphFixture(setup, shared, fixed))
 }
 
 func RegisterFrame[S comparable](setup Setup, name string, fixed func() st.Machine[S]) {
@@ -73,7 +73,7 @@ func RegisterLanes[S comparable](setup Setup, fixed func() st.Machine[S]) {
 		t.Run("compiled", c.Check)
 		t.Run("compare", c.Compare)
 	}
-	register(setup, false, f)
+	register(identify(setup, false), f)
 }
 
 // SharedCaseGraph compares a specialized case with managed frames.

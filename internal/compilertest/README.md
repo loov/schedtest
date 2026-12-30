@@ -27,6 +27,7 @@ explain why and give the difference in `Extra`.
 Use `SharedGraph` for shared memory. Both helpers require a fixed layout
 and compare it with independent managed frames. `RejectAtSource` checks
 that a rejected specialization reports a location in the setup file.
+Use `RejectCaseAtSource` for a setup with a case input.
 
 For worker symmetry tests, add `fixturetest.WithLanes()` to the host.
 [LaneGraph](lanes/partitions_test.go) checks the state and transition

@@ -102,7 +102,10 @@ func (h *host) Bind(fn *ssa.Function, shared bool, rejected error) string {
 	if shared {
 		prefix = "shared_" + fn.Name() + "_"
 	}
-	if len(fn.Params) != 1 {
+	// Cases use their own input-specific factories. Keep their source
+	// diagnostics, but never refer to an uninstantiated helper by name.
+	caseDiagnostic := len(fn.Params) == 2 && rejected != nil && fn.TypeParams().Len() == 0
+	if len(fn.Params) != 1 && !caseDiagnostic {
 		return prefix
 	}
 	if len(h.registrations) == 0 {

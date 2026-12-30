@@ -40,24 +40,22 @@ type fixture struct {
 // Generated init functions populate the table before any test runs.
 var fixtures = map[key]fixture{}
 
-func identify(setup Setup, shared bool) key {
+func identify(setup any, shared bool) key {
 	return key{reflect.ValueOf(setup).Pointer(), shared}
 }
 
-func register(setup Setup, shared bool, f fixture) {
-	k := identify(setup, shared)
+func register(k key, f fixture) {
 	if _, ok := fixtures[k]; ok {
 		panic("duplicate fixture for " + runtime.FuncForPC(k.pc).Name())
 	}
 	fixtures[k] = f
 }
 
-func lookup(t *testing.T, setup Setup, shared bool) fixture {
+func lookup(t *testing.T, k key) fixture {
 	t.Helper()
-	k := identify(setup, shared)
 	f, ok := fixtures[k]
 	if !ok {
-		t.Fatalf("no compiled fixture for %s (shared=%t)", runtime.FuncForPC(k.pc).Name(), shared)
+		t.Fatalf("no compiled fixture for %s (shared=%t)", runtime.FuncForPC(k.pc).Name(), k.shared)
 	}
 	return f
 }
@@ -133,7 +131,7 @@ func run(t *testing.T, setup Setup, shared bool, check func(*testing.T, fixture)
 		name += "/shared"
 	}
 	t.Run(name, func(t *testing.T) {
-		f := lookup(t, setup, shared)
+		f := lookup(t, k)
 		if f.check == nil {
 			t.Fatal(f.rejection)
 		}
@@ -144,14 +142,14 @@ func run(t *testing.T, setup Setup, shared bool, check func(*testing.T, fixture)
 // Reject requires the compiler to have attempted specialization.
 func Reject(t *testing.T, setup Setup) string {
 	t.Helper()
-	return reject(t, setup, false)
+	return reject(t, identify(setup, false))
 }
 
-func reject(t *testing.T, setup Setup, shared bool) string {
+func reject(t *testing.T, k key) string {
 	t.Helper()
-	f := lookup(t, setup, shared)
+	f := lookup(t, k)
 	if f.rejection == "" {
-		t.Fatalf("unexpected fixed layout for %s (shared=%t)", runtime.FuncForPC(identify(setup, shared).pc).Name(), shared)
+		t.Fatalf("unexpected fixed layout for %s (shared=%t)", runtime.FuncForPC(k.pc).Name(), k.shared)
 	}
 	return f.rejection
 }
