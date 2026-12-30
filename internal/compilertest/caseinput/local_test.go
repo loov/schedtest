@@ -59,8 +59,20 @@ func localRequest[T any](t *testing.T, cfg st.ModelConfig, x T, setup func(*st.S
 	}
 }
 
-func TestModelLocal(t *testing.T) { testLocal(t) }
-func TestLocal(t *testing.T)      { st.Run(t, testLocal) }
+func TestModelLocal(t *testing.T) {
+	testLocal(t)
+	testFrames(t)
+}
+func TestLocal(t *testing.T) { st.Run(t, testLocal) }
+
+func TestFrameCases(t *testing.T) { st.Run(t, testFrames) }
+
+func testFrames(t *testing.T) {
+	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+		frameCases(t, st.ModelConfig{Mode: mode})
+		frameCases(t, st.ModelConfig{Mode: mode, SharedMemory: true})
+	}
+}
 
 // Neither the nested local name nor the large row table fits the
 // fixed layout. The managed frame must still copy the whole input.
@@ -123,8 +135,6 @@ func testLocal(t *testing.T) {
 	type key = struct{ Value int }
 	for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 		cfg := st.ModelConfig{Mode: mode}
-		frameCases(t, cfg)
-		frameCases(t, st.ModelConfig{Mode: mode, SharedMemory: true})
 		t.Run("selected", func(t *testing.T) {
 			m, err := st.CompileCaseWithConfig(cfg, table{Rows: pairs{{1, 2}, {3, 4}}}, func(s *st.Scenario, x table) {
 				s.Go("select", func(a *st.Actor) {

@@ -670,6 +670,9 @@ func TestTypedWorkflow(t *testing.T) {
 		checkTypedPackage(t, modelDir, "diagnose_test.go", nil, []string{"TestChannelWaitHistory"})
 		checkTypedPackage(t, "internal/compilertest/caseinput", "channel.go", []string{"Prefilled", "ChannelAlias", "Pipe", "Signals", "Drain"}, []string{"TestPrefillSize", "TestChannelAlias", "TestChannelSize", "TestPipeShared"})
 	})
+	t.Run("local", func(t *testing.T) {
+		checkTypedPackage(t, caseDir, "local_test.go", []string{"testLocal"}, []string{"TestLocal"})
+	})
 	t.Run("zero", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "case_sync_test.go", nil, []string{"TestCaseSyncFields", "TestCaseSyncFieldsInUse"})
 		checkTypedPackage(t, "internal/compilertest/caseinput", "sync_test.go", []string{"syncSetup", "emptySync", "setOnce", "syncWorkers"}, []string{"TestSyncInput"})
@@ -792,30 +795,26 @@ func checkTypedPackage(t *testing.T, dir, source string, roots, tests []string) 
 	}
 	c := link.compiler(pkg)
 
+	// A root can declare a setup directly or own several literals.
+	if len(roots) == 0 {
+		roots = tests
+	}
+	all := setupRoots(pkg)
 	var setups []*ssa.Function
 	for _, name := range roots {
-		fn := pkg.Func(name)
-		if fn == nil {
-			t.Fatalf("missing setup %s in %s", name, dir)
+		root := pkg.Func(name)
+		n := len(setups)
+		for _, fn := range all {
+			owner := fn
+			for owner.Parent() != nil {
+				owner = owner.Parent()
+			}
+			if owner == root {
+				setups = append(setups, fn)
+			}
 		}
-		setups = append(setups, fn)
-	}
-	if len(roots) == 0 {
-		all := setupRoots(pkg)
-		for _, test := range tests {
-			n := len(setups)
-			for _, fn := range all {
-				owner := fn
-				for owner.Parent() != nil {
-					owner = owner.Parent()
-				}
-				if owner == pkg.Func(test) {
-					setups = append(setups, fn)
-				}
-			}
-			if len(setups) == n {
-				t.Fatalf("missing scenario in %s", test)
-			}
+		if len(setups) == n {
+			t.Fatalf("missing scenario in %s.%s", dir, name)
 		}
 	}
 	for _, fn := range setups {

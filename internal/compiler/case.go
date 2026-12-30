@@ -57,81 +57,104 @@ func (e *emitter) caseLoad(b *body, v ssa.Value) bool {
 	return ok && types.Identical(e.types[id], v.Type().Underlying())
 }
 
-// The generated parameter can use a package-level type directly. For
-// a local or instantiated struct spell its underlying type instead.
-// Validate every field even if the setup never observes its value.
-func (s *setup) bindCase(param *ssa.Parameter) {
+// CaseLayout returns a type the generated factory can name. Spell out
+// local and instantiated roots, preserving tags and embedded fields.
+// A nested named field must retain its identity for the conversion.
+func CaseLayout(param *ssa.Parameter, allow func(*types.Named) bool, budget *int) (types.Type, error) {
+	pkg := param.Parent().Pkg.Pkg
 	t := types.Unalias(param.Type())
 	ptr, indirect := t.(*types.Pointer)
 	if indirect {
 		t = types.Unalias(ptr.Elem())
 	}
 	visible := func(x *types.Named) bool {
-		return x.Obj().Parent() == s.root.Pkg.Pkg.Scope() && x.TypeArgs().Len() == 0
+		return x.Obj().Parent() == pkg.Scope() && x.TypeArgs().Len() == 0
 	}
 	root, named := t.(*types.Named)
-	var check func(types.Type, bool) types.Type
-	check = func(t types.Type, spell bool) types.Type {
-		s.charge(nil, 1)
+	var check func(types.Type, bool) (types.Type, error)
+	check = func(t types.Type, spell bool) (types.Type, error) {
+		*budget--
+		if *budget < 0 {
+			return nil, fmt.Errorf("setup exceeds expansion budget")
+		}
 		switch x := types.Unalias(t).(type) {
 		case *types.Named:
-			if x.Obj().Pkg() != s.root.Pkg.Pkg || s.allowStruct == nil || !s.allowStruct(x) {
-				fail(s.root, nil, "need a package-local case type without contracts")
+			if x.Obj().Pkg() != pkg || allow == nil || !allow(x) {
+				return nil, fmt.Errorf("need a package-local case type without contracts")
 			}
-			if x == root && s.caseScalar(x) {
-				return x.Underlying()
+			if x == root && scalar(x.Underlying()) {
+				return x.Underlying(), nil
 			}
 			if _, ok := x.Underlying().(*types.Struct); !ok {
-				fail(s.root, nil, "need a scalar or struct case")
+				return nil, fmt.Errorf("need a scalar or struct case")
 			}
 			if spell && !visible(x) {
 				if x != root {
-					fail(s.root, nil, "cannot name nested case field type")
+					return nil, fmt.Errorf("cannot name nested case field type")
 				}
 				return check(x.Underlying(), true)
 			}
-			check(x.Underlying(), false)
-			return x
+			_, err := check(x.Underlying(), false)
+			return x, err
 		case *types.Struct:
 			var fields []*types.Var
 			var tags []string
 			for field := range x.Fields() {
 				_, alias := field.Type().(*types.Alias)
 				if field.Name() == "_" || spell && field.Embedded() && alias {
-					fail(s.root, nil, "need explicit case fields")
+					return nil, fmt.Errorf("need explicit case fields")
 				}
 				if indirect && named && visible(root) && ZeroCaseField(field.Type()) {
-					s.charge(nil, 1)
+					*budget--
+					if *budget < 0 {
+						return nil, fmt.Errorf("setup exceeds expansion budget")
+					}
 					continue
 				}
-				ft := check(field.Type(), spell)
+				ft, err := check(field.Type(), spell)
+				if err != nil {
+					return nil, err
+				}
 				if spell {
 					tags = append(tags, x.Tag(len(fields)))
 					fields = append(fields, types.NewField(field.Pos(), field.Pkg(), field.Name(), ft, field.Embedded()))
 				}
 			}
 			if spell {
-				return types.NewStruct(fields, tags)
+				return types.NewStruct(fields, tags), nil
 			}
-			return x
+			return x, nil
 		case *types.Array:
 			if recordArray(x) {
-				return types.NewArray(check(x.Elem(), spell), x.Len())
+				elem, err := check(x.Elem(), spell)
+				if err != nil {
+					return nil, err
+				}
+				return types.NewArray(elem, x.Len()), nil
 			}
 			if scalarArray(x) {
-				return x
+				return x, nil
 			}
 		case *types.Basic:
 			if scalar(x) {
-				return x
+				return x, nil
 			}
 		}
-		fail(s.root, nil, "unsupported case input "+t.String())
-		return nil
+		return nil, fmt.Errorf("unsupported case input %s", t)
 	}
-	layout := check(t, true)
+	return check(t, true)
+}
+
+func (s *setup) bindCase(param *ssa.Parameter) {
+	layout, err := CaseLayout(param, s.allowStruct, &s.budget)
+	if err != nil {
+		fail(s.root, nil, err.Error())
+	}
+	t := types.Unalias(param.Type())
+	ptr, indirect := t.(*types.Pointer)
 	arg := layout
 	if indirect {
+		t = types.Unalias(ptr.Elem())
 		arg = types.NewPointer(arg)
 	}
 	s.parameter = types.TypeString(arg, func(*types.Package) string { return "" })

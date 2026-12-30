@@ -101,7 +101,7 @@ func (s *initializer) branch(start *ssa.BasicBlock) (*ssa.BasicBlock, error) {
 					}
 					writes[dst] = s.local(dst.typ)
 					before = append(before, writes[dst]+"="+initial)
-					dst.setInput(writes[dst])
+					dst.setInput(writes[dst], nil)
 				}
 				s.initCode = append(s.initCode, writes[dst]+"="+expr)
 				continue

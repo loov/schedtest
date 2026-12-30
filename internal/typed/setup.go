@@ -79,7 +79,7 @@ func (c *compiler) setup(setup *ssa.Function, cfg Config, start, group types.Obj
 		c.cells[g.Addr] = v
 	}
 	if len(setup.Params) == 2 {
-		if err := c.bindInput(setup.Params[1], cfg.Invariant); err != nil {
+		if err := init.bindInput(setup.Params[1], cfg.Invariant); err != nil {
 			return err
 		}
 	}
@@ -185,7 +185,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 				return nil
 			}
 			if val.input != "" && types.Identical(val.typ, x.Val.Type()) && types.Identical(v.typ, x.Val.Type()) {
-				v.setInput(val.input)
+				v.setInput(val.input, nil)
 				return nil
 			}
 			switch v.typ.Underlying().(type) {
