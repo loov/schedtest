@@ -17,6 +17,21 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
+// Separate operands on the same line can produce identical output.
+// Keep every position for callers and compact only the rendered lines.
+type analysisIssues []error
+
+func (issues analysisIssues) Unwrap() []error { return issues }
+
+func (issues analysisIssues) Error() string {
+	lines := make([]string, len(issues))
+	for i, err := range issues {
+		lines[i] = err.Error()
+	}
+	slices.Sort(lines)
+	return strings.Join(slices.Compact(lines), "\n")
+}
+
 // analysis records the functions, globals and call targets reachable from a
 // scenario.
 type analysis struct {
@@ -154,14 +169,11 @@ func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		a.replacements[target] = impl
 		return impl, ""
 	}
-	type issue struct {
-		pos  token.Position
-		text string
-	}
-	var issues []issue
+	var issues analysisIssues
 	reportAt := func(ins ssa.Instruction, msg string) {
 		pos := instructionPosition(ins)
-		issues = append(issues, issue{pos, fmt.Sprintf("%s:%d: %s", filepath.Base(pos.Filename), pos.Line, msg)})
+		err := fmt.Errorf("%s:%d: %s", filepath.Base(pos.Filename), pos.Line, msg)
+		issues = append(issues, &compiler.Diagnostic{Pos: pos, Err: err})
 	}
 	params := make(typeinfo.ParameterCache)
 	var pointer types.Type
@@ -490,7 +502,7 @@ func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	}
 	shared := a.programScopes(root.Prog)
 	if order, err := shared.order(); err != nil {
-		issues = append(issues, issue{text: err.Error()})
+		issues = append(issues, err)
 	} else if len(order.before)+len(order.by) > 0 {
 		a.lockOrder = order
 		a.holders = true
@@ -519,30 +531,21 @@ func analyzeSource(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	a.dispatchTimers = callbacks && timerControl
 	for _, key := range cfg.Yield {
 		if used[key] == nil {
-			issues = append(issues, issue{text: "unused yield for " + key})
+			issues = append(issues, errors.New("unused yield for "+key))
 		}
 	}
 	for _, key := range cfg.Reject {
 		if used[key] == nil {
-			issues = append(issues, issue{text: "unused rejection for " + key})
+			issues = append(issues, errors.New("unused rejection for "+key))
 		}
 	}
 	for key := range cfg.Replace {
 		if used[key] == nil {
-			issues = append(issues, issue{text: "unused replacement for " + key})
+			issues = append(issues, errors.New("unused replacement for "+key))
 		}
 	}
 	if len(issues) > 0 {
-		slices.SortFunc(issues, func(a, b issue) int { return strings.Compare(a.text, b.text) })
-		var errs []error
-		for _, issue := range slices.Compact(issues) {
-			err := errors.New(issue.text)
-			if issue.pos.IsValid() {
-				err = &compiler.Diagnostic{Pos: issue.pos, Err: err}
-			}
-			errs = append(errs, err)
-		}
-		return a, fmt.Errorf("model: %w", errors.Join(errs...))
+		return a, fmt.Errorf("model: %w", issues)
 	}
 	if valueCAS {
 		a.boxStorage = make(map[*ssa.MakeInterface]boxStorage)

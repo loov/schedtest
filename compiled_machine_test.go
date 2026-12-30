@@ -35,6 +35,18 @@ func TestDiagnosticAt(t *testing.T) {
 	}
 }
 
+func TestAnalysisIssueColumns(t *testing.T) {
+	left := &compiler.Diagnostic{Pos: token.Position{Filename: "pair.go", Line: 4, Column: 2}, Err: errors.New("pair.go:4: unsupported global")}
+	right := &compiler.Diagnostic{Pos: token.Position{Filename: "pair.go", Line: 4, Column: 9}, Err: left.Err}
+	issues := analysisIssues{left, right}
+	if got := issues.Error(); got != "pair.go:4: unsupported global" {
+		t.Fatal(got)
+	}
+	if !errors.Is(issues, left) || !errors.Is(issues, right) {
+		t.Fatal("lost a source position")
+	}
+}
+
 func loadTestPackage(t testing.TB, dir string) *ssa.Package {
 	t.Helper()
 	meta, err := gosource.List(dir)
