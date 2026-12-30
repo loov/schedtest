@@ -31,11 +31,15 @@ func condMethods(prog *ssa.Program) condOps {
 func (c *compiler) newCond(label string) *cell {
 	v := &cell{typ: c.cond.typ, field: fmt.Sprintf("X%d", len(c.shared)), label: label}
 	c.shared = append(c.shared, v)
+	c.bindLocker(v)
+	return v
+}
+
+func (c *compiler) bindLocker(v *cell) {
 	_, path, _ := types.LookupFieldOrMethod(v.typ, true, nil, "L")
 	v.locker = &cell{typ: c.cond.locker}
 	v.members = make([]*cell, path[0]+1)
 	v.members[path[0]] = v.locker
-	return v
 }
 
 func (c *compiler) initCond(x *ssa.Call) bool {

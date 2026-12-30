@@ -354,7 +354,7 @@ func (c *compiler) storageType(v *cell) types.Type {
 	if fixed.IsTime(v.typ) {
 		return c.instantType()
 	}
-	if v.locker != nil {
+	if c.cond.typ != nil && types.Identical(v.typ, c.cond.typ) {
 		t = types.NewArray(types.Typ[types.Bool], int64(len(c.entries)))
 	} else if word := fixed.AtomicScalar(v.typ); word != nil {
 		t = word

@@ -139,6 +139,18 @@ func (s *initializer) project(cells []*cell, depth int) *cell {
 		if result.target == nil {
 			return nil
 		}
+	case first.locker != nil:
+		mu := child(func(v *cell) *cell {
+			if v.locker == nil {
+				return nil
+			}
+			return v.locker.target
+		})
+		if !s.isLocker(mu) || !s.indexCapture(result, cells) {
+			return nil
+		}
+		s.bindLocker(result)
+		result.locker.target = mu
 	case len(first.members) > 0:
 		// Different slices can share a backing but start at different
 		// positions. Project their constant elements like record fields.
@@ -177,23 +189,30 @@ func (s *initializer) project(cells []*cell, depth int) *cell {
 		expr.WriteString("}[id])")
 		result.selection = expr.String()
 	case scalar(first.typ), s.mutex.typ != nil && types.Identical(first.typ, s.mutex.typ), s.isRW(first.typ):
-		table := s.table(first.typ)
-		indices := make([]string, len(cells))
-		for i, v := range cells {
-			indices[i] = "0"
-			if v != nil {
-				index, ok := table.slots[v]
-				if !ok {
-					return nil
-				}
-				indices[i] = strconv.Itoa(index)
-			}
+		if !s.indexCapture(result, cells) {
+			return nil
 		}
-		result.field = table.name + "[[...]int{" + strings.Join(indices, ",") + "}[id]]"
 	default:
 		return nil
 	}
 	return result
+}
+
+func (s *initializer) indexCapture(result *cell, cells []*cell) bool {
+	table := s.table(result.typ)
+	indices := make([]string, len(cells))
+	for i, v := range cells {
+		indices[i] = "0"
+		if v != nil {
+			index, ok := table.slots[v]
+			if !ok {
+				return false
+			}
+			indices[i] = strconv.Itoa(index)
+		}
+	}
+	result.field = table.name + "[[...]int{" + strings.Join(indices, ",") + "}[id]]"
+	return true
 }
 
 // Group only the types requiring indexed access. The ordinary cells

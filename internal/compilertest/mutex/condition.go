@@ -534,3 +534,29 @@ func BroadcastGroups(s *st.Scenario) {
 		await(c, &ready)
 	})
 }
+
+// Both pairs use the same actor bodies and lock. A signal belongs to
+// the condition constructed in the matching iteration only.
+func LoopWaiters(s *st.Scenario) {
+	var mu sync.Mutex
+	for range 2 {
+		c := sync.NewCond(&mu)
+		var ready bool
+		s.Go("wait", func(*st.Actor) {
+			mu.Lock()
+			if !ready {
+				c.Wait()
+			}
+			if !ready {
+				panic("woke another waiter")
+			}
+			mu.Unlock()
+		})
+		s.Go("notify", func(*st.Actor) {
+			mu.Lock()
+			ready = true
+			c.Signal()
+			mu.Unlock()
+		})
+	}
+}

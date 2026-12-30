@@ -312,6 +312,8 @@ func TestTypedGlobals(t *testing.T) {
 
 func TestTypedConditions(t *testing.T) {
 	checkTyped(t, mutexDir, false, []typedFixture{
+		{"FreshLoop", graph(8, 12, 5, 6)},
+		{"LoopWaiters", graph(159, 376, 218, 7974)},
 		{"LockerWait", graph(9, 13, 5, 6)},
 		{"FieldLockerWait", graph(33, 66, 34, 156)},
 		{"Distinct", graph(38, 77, 40, 168)},
@@ -327,6 +329,8 @@ func TestTypedConditions(t *testing.T) {
 		{"SelectWait", graph(16, 22, 7, 8)},
 	})
 	checkTyped(t, mutexDir, true, []typedFixture{
+		{"FreshLoop", graph(15, 24, 10, 20)},
+		{"LoopWaiters", graph(439, 924, 486, 0)},
 		{"LockerWait", graph(63, 103, 41, 340)},
 		{"FieldLockerWait", graph(349, 770, 422, 0)},
 		{"Distinct", graph(107, 225, 119, 0)},
