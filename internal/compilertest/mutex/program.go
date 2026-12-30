@@ -184,3 +184,8 @@ func TryDeferred(s *st.Scenario) {
 		}
 	})
 }
+
+type total struct {
+	mu sync.Mutex
+	n  int
+}

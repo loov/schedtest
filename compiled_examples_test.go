@@ -50,25 +50,66 @@ func TestFixedInlineCheck(t *testing.T) {
 	checkFixedGraph(t, dir, fixtureSetup(t, loadTestPackage(t, dir).Func("TestInlineCheck"), ""), 6, 8, 3, 4)
 }
 
-// TestCompiledChannelSchedules records the scheduling semantics a compiled
-// channel operation must match. The saved plan needs its own build
-// because its constructor and state are private to the example.
+// Build all three factories together so the probes can inspect their
+// terminal values and replay individual handoffs.
 func TestCompiledChannelSchedules(t *testing.T) {
 	const dir = "examples/selectcase"
-	src := probeChannels
-	files := map[string]string{}
-	addExamplePlan(t, dir, files)
 	pkg := loadTestPackage(t, dir)
-	addManagedReference(t, dir, files, pkg.Func("JobResult"), pkg.Func("QueuedResult"), pkg.Func("Stream"))
-	bin := buildMachineTest(t, dir, src, files)
-	t.Log(requireTest(t, dir, bin, "TestChannelSchedules"))
+	files := map[string]string{}
+	for _, name := range []string{"JobResult", "QueuedResult", "Stream"} {
+		src, err := typedSource(pkg.Func(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		addFixtureSource(t, dir, files, name, src.Bind(name+"_"))
+	}
+	bin := buildMachineTest(t, dir, probeChannels, files)
+	requireTest(t, dir, bin, "TestChannelSchedules")
 }
 
-func TestFixedChannel(t *testing.T) {
-	const dir = "examples/selectcase"
+func TestCompiledBarrier(t *testing.T) {
+	const dir = "examples/barrier"
+	checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("Batch"), 52, 108, 57, 630)
+}
+
+func TestCompiledSignal(t *testing.T) {
+	const dir = "examples/signal"
+	checkFixedGraph(t, dir, loadTestPackage(t, dir).Func("Ready"), 12, 17, 6, 7)
+}
+
+func TestCompiledLedger(t *testing.T) {
+	const dir = "examples/ledger"
 	runProbes(t, dir, []modelProbe{
-		modelGraph("Stream", 22, 34, 13, 122),
-		modelGraph("JobResult", 18, 32, 16, 39),
-		modelGraph("QueuedResult", 20, 33, 16, 39),
+		modelGraph("Payments", 40, 68, 31, 80),
+		modelGraph("Declined", 3, 3, 2, 2),
 	})
+}
+
+func TestCompiledMailbox(t *testing.T) {
+	const dir = "examples/mailbox"
+	runProbes(t, dir, []modelProbe{
+		modelGraph("Ready", 9, 13, 5, 6),
+		modelGraph("Contended", 115, 304, 190, 7092),
+		modelGraph("Timed", 142, 308, 168, 3972),
+	})
+}
+
+func TestCompiledRowBuffer(t *testing.T) {
+	const dir = "examples/rowbuffer"
+	runProbes(t, dir, []modelProbe{
+		modelGraph("Transfer", 1387, 4332, 2946, 0),
+		modelGraph("Interruptible", 49584, 180748, 131209, 0),
+	})
+}
+
+//go:embed examples/race/_checks/page_hits.go
+var probeHits []byte
+
+func TestLostHitSchedule(t *testing.T) {
+	const dir = "examples/race"
+	src, err := compileSnapshot(loadTestPackage(t, dir).Func("PageHits"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFixedFixture(t, dir, probeHits, src)
 }

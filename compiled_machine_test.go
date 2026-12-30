@@ -87,11 +87,6 @@ func buildMachineTest(t *testing.T, dir string, src []byte, extra map[string]str
 	}
 	addFixtureSource(t, dir, extra, "machine", src)
 	build := gosource.Build{Context: t.Context()}
-	if os.Getenv("SCHEDTEST_STUDY_COLD") != "" {
-		// Isolate each child build. Loading the SSA can otherwise warm
-		// much of the cache before timing starts.
-		build.CacheDir = filepath.Join(tmp, "cache")
-	}
 	bin, err := buildOverlayTest(t, build, dir, tmp, extra)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, src)

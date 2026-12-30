@@ -3,10 +3,7 @@ package schedtest
 import (
 	_ "embed"
 	"fmt"
-	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/gosource"
@@ -16,22 +13,9 @@ import (
 //go:embed internal/compilertest/structcase/_checks/frame_bench.go
 var probeFrameBench []byte
 
-// TestCompiledFrameBenchmarks retains binaries for benchstat and
-// profiling. Set SCHEDTEST_STUDY_BUILD to stop after the graph checks.
+// Save each frame benchmark alongside its reachable graph.
 func TestCompiledFrameBenchmarks(t *testing.T) {
-	parent := os.Getenv("SCHEDTEST_STUDY_BENCH")
-	if parent == "" {
-		t.Skip("set SCHEDTEST_STUDY_BENCH to an output directory")
-	}
-	parent, err := filepath.Abs(parent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := os.MkdirTemp(parent, "frames-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Log("results in", out)
+	out := benchmarkDirectory(t, "frames")
 	const bench = "-test.bench=^BenchmarkFrame(Search)?$"
 	pkg := fixturePackage(structDir)
 	fixture := filepath.Join(t.TempDir(), "probe.go")
@@ -40,7 +24,7 @@ func TestCompiledFrameBenchmarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var binaries []string
+
 	for _, tc := range []struct {
 		name  string
 		steps int
@@ -65,36 +49,11 @@ func TestCompiledFrameBenchmarks(t *testing.T) {
 
 			bin := buildMachineTest(t, structDir, src, over)
 			label := filepath.Join(out, tc.name)
-			// The child binaries must outlive the subtest, including
-			// when the output directory is on another filesystem.
-			saved := label + ".test"
-			if err := os.Link(bin, saved); err != nil {
-				data, err := os.ReadFile(bin)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(saved, data, 0700); err != nil {
-					t.Fatal(err)
-				}
-			}
+			saveBenchmark(t, bin, label+".test")
 			path := label + ".json"
 			t.Log(runTestCommand(t, structDir, bin, "-test.run=^$", bench, "-test.benchtime=1x", "-frame-graph="+path))
-			binaries = append(binaries, saved)
-
 		})
 	}
-	if t.Failed() || os.Getenv("SCHEDTEST_STUDY_BUILD") != "" {
-		return
-	}
-	var log strings.Builder
-	for range 20 {
-		for _, run := range binaries {
-			data := runTestCommand(t, structDir, run, "-test.run=^$", bench, "-test.benchtime=200ms", "-test.benchmem")
-			log.WriteString(data)
-		}
-		slices.Reverse(binaries)
-	}
-	writeTestFile(t, filepath.Join(out, "typed.txt"), []byte(log.String()))
 }
 
 func depthPackage(t testing.TB, src []byte) *ssa.Package {

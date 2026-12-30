@@ -91,3 +91,15 @@ Keep a standalone driver for a saved plan or a check
 that needs private fields. These drivers embed the Go sources in
 `_checks`. The [dispatcher](../../compiled_fixture_test.go) requires
 each requested check to run and pass.
+
+## Benchmark binaries
+
+Set `SCHEDTEST_BENCH_DIR` to an existing directory to build search and
+frame benchmarks. Each case runs once before the test saves its binary.
+Use Go's benchmark flags on the saved binary to collect samples or profiles.
+
+```sh
+out=$(mktemp -d)
+SCHEDTEST_BENCH_DIR="$out" go test -count=1 -tags schedtest_ssa -run '^TestCompiled(Frame)?Benchmarks$' -timeout 20m .
+"$out"/search-*/PageHits.test -test.run='^$' -test.bench='^BenchmarkCompiledSearchPageHits$' -test.benchmem -test.count=10
+```
