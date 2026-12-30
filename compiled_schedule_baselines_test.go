@@ -52,18 +52,20 @@ func TestCompiledSignal(t *testing.T) {
 
 func TestCompiledLedger(t *testing.T) {
 	const dir = "examples/ledger"
-	pkg := loadTestPackage(t, dir)
-	checkFixedGraph(t, dir, pkg.Func("Payments"), 40, 68, 31, 80)
-	checkFixedGraph(t, dir, pkg.Func("Declined"), 3, 3, 2, 2)
+	runProbes(t, dir, []modelProbe{
+		modelGraph("Payments", 40, 68, 31, 80),
+		modelGraph("Declined", 3, 3, 2, 2),
+	})
 	runSavedTests(t, dir, "ledger_sched_test.go", "ledger_checks.txt", "TestLedger")
 }
 
 func TestCompiledMailbox(t *testing.T) {
 	const dir = "examples/mailbox"
-	pkg := loadTestPackage(t, dir)
-	checkFixedGraph(t, dir, pkg.Func("Ready"), 9, 13, 5, 6)
-	checkFixedGraph(t, dir, pkg.Func("Contended"), 115, 304, 190, 7092)
-	checkFixedGraph(t, dir, pkg.Func("Timed"), 142, 308, 168, 3972)
+	runProbes(t, dir, []modelProbe{
+		modelGraph("Ready", 9, 13, 5, 6),
+		modelGraph("Contended", 115, 304, 190, 7092),
+		modelGraph("Timed", 142, 308, 168, 3972),
+	})
 	runSavedTests(t, dir, "mailbox_sched_test.go", "mailbox_checks.txt", "TestBothOrders", "TestNativeResult", "TestNativeWaitPrefix", "TestCopies", "TestWaiterSymmetry", "TestReversibleWaits")
 }
 
@@ -203,7 +205,8 @@ func TestCompiledRowBufferSchedules(t *testing.T) {
 
 func TestCompiledRowBuffer(t *testing.T) {
 	const dir = "examples/rowbuffer"
-	pkg := loadTestPackage(t, dir)
-	checkFixedGraph(t, dir, pkg.Func("Transfer"), 1387, 4332, 2946, 0)
-	checkFixedGraph(t, dir, pkg.Func("Interruptible"), 49584, 180748, 131209, 0)
+	runProbes(t, dir, []modelProbe{
+		modelGraph("Transfer", 1387, 4332, 2946, 0),
+		modelGraph("Interruptible", 49584, 180748, 131209, 0),
+	})
 }

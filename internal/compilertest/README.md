@@ -73,9 +73,13 @@ as in the [divide test](structcase/_layout/defer_divide_test.go).
 
 ## Standalone probes
 
-Some root tests need a separate binary for an anonymous setup, a
-custom frame, a saved plan or a failure that changes package state.
-Those drivers embed the individual Go sources in `_checks`. The
-[dispatcher](../../compiled_fixture_test.go) requires the requested
-checks to run and pass. Use a package test whenever the ordinary
-package layout is sufficient.
+Root tests cover anonymous setups in model tests and examples. A
+[probe table](../../compiled_model_test.go) builds one binary with a
+separate layout for each setup. A row can identify a named setup or
+a literal inside a test. Give the table key when the test declares
+several scenarios. Each check starts in a fresh process.
+
+Keep a standalone driver for a custom frame, a saved plan or a check
+that needs private fields. These drivers embed the Go sources in
+`_checks`. The [dispatcher](../../compiled_fixture_test.go) requires
+each requested check to run and pass.

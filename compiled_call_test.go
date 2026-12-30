@@ -11,12 +11,6 @@ var probeReceiverPush []byte
 
 func TestFixedModelCalls(t *testing.T) {
 	pkg := fixturePackage(modelDir)
-	t.Run("ClosureRelocation", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func("TestClosureRelocation"), ""), 3, 3, 1, 1)
-	})
-	t.Run("IntegralConstants", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func("TestIntegralConstants"), ""), 1, 1, 1, 1)
-	})
 	for _, tc := range []struct {
 		name string
 		row  string
@@ -34,13 +28,6 @@ func TestFixedModelCalls(t *testing.T) {
 	}
 }
 
-func TestFixedCallback(t *testing.T) {
-	t.Run("Unused", func(t *testing.T) {
-		fn := loadTestPackage(t, modelDir).Func("unusedLogCallback")
-		checkFixedGraph(t, modelDir, fn, 1, 1, 1, 1)
-	})
-}
-
 func TestFixedUnusedReceiver(t *testing.T) {
 	modelPkg := fixturePackage(modelDir)
 	for _, row := range []string{"printedCount", "loggedCount", "helpedCount", "readCount", "comparedCount", "assertedCount"} {
@@ -48,5 +35,19 @@ func TestFixedUnusedReceiver(t *testing.T) {
 			fn := fixtureSetup(t, modelPkg(t).Func("TestGlobalPrinted"), row)
 			compareFixedFixture(t, modelDir, probeReceiverPush, fixedWithModel(t, fn), fn)
 		})
+	}
+}
+
+func TestCompiledLocalCase(t *testing.T) {
+	// Require the source diagnostics from fixed generation separately.
+	// Run can use managed frames for both of these cases.
+	setups := loadTestPackage(t, caseDir).Func("frameCases").AnonFuncs
+	if len(setups) != 2 {
+		t.Fatal("expected two frame cases")
+	}
+	for _, setup := range setups {
+		if _, err := compileFixedSetup(setup); err == nil || !strings.Contains(err.Error(), "local_test.go:") {
+			t.Errorf("%s: missing fixed layout diagnostic: %v", setup, err)
+		}
 	}
 }

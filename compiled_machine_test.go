@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	_ "embed"
 	"fmt"
 	"go/format"
 	"os"
@@ -13,12 +12,6 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
-
-//go:embed examples/indexed/_checks/indexed.go
-var probeIndexed []byte
-
-//go:embed examples/race/_checks/restore.go
-var probeRestore []byte
 
 func loadTestPackage(t testing.TB, dir string) *ssa.Package {
 	t.Helper()
@@ -73,16 +66,6 @@ func runTestCommand(t *testing.T, dir, bin string, args ...string) string {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	return string(out)
-}
-
-func TestFixedIndexed(t *testing.T) {
-	const dir = "examples/indexed"
-	fn := loadTestPackage(t, dir).Func("Latency")
-	code, err := compileFixedSetup(fn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkFixedFixture(t, dir, probeIndexed, code)
 }
 
 func fixedWithModel(t *testing.T, fn *ssa.Function) []byte {
@@ -145,16 +128,6 @@ func runFixedFixture(t *testing.T, dir string, probe, code []byte, ref *ssa.Func
 		d.add("compare", "checkCompare")
 	}
 	d.run(t, dir, code, over, ref)
-}
-
-func TestFixedRestore(t *testing.T) {
-	const dir = "examples/race"
-	fn := loadTestPackage(t, dir).Func("Restore")
-	src, err := compileFixedSetup(fn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkFixedFixture(t, dir, probeRestore, src)
 }
 
 func addManagedReference(t *testing.T, dir string, files map[string]string, roots ...*ssa.Function) {

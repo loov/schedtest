@@ -100,18 +100,10 @@ func TestCompiledRecoverCallback(t *testing.T) {
 }
 
 func TestCompiledRecoverPayload(t *testing.T) {
-	pkg := fixturePackage(modelDir)
-	for _, tc := range []struct {
-		name                     string
-		states, steps, runs, all int
-	}{
-		{"TestRecoverValue", 1, 1, 1, 1},
-		{"TestRecoverRepanic", 11, 16, 6, 7},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func(tc.name), ""), tc.states, tc.steps, tc.runs, tc.all)
-		})
-	}
+	runModelProbes(t, []modelProbe{
+		modelGraph("TestRecoverValue", 1, 1, 1, 1),
+		modelGraph("TestRecoverRepanic", 11, 16, 6, 7),
+	})
 }
 
 // A call may publish a scalar only to a private cell read after the

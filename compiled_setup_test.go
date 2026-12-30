@@ -5,8 +5,6 @@ import (
 	_ "embed"
 	"strings"
 	"testing"
-
-	"golang.org/x/tools/go/ssa"
 )
 
 //go:embed internal/modeltest/_checks/global_replay.go
@@ -87,27 +85,25 @@ func TestFixedSetupGlobal(t *testing.T) {
 			t.Fatalf("missing initialization diagnostic: %v", err)
 		}
 	})
-
 }
 
 func TestFixedGlobal(t *testing.T) {
+	one := graph(1, 1, 1, 1)
+	runModelProbes(t, []modelProbe{
+		{"TestZeroGlobal", "TestZeroGlobal", "", one},
+		{"TestGlobalCallbacks", "checkGlobalCallbacks", "", one},
+		{"TestGlobalBoxedLibraryCall", "readBoxedLibraryGlobal", "", one},
+		{"TestGlobalNestedPrint", "readNestedPrintGlobal", "", one},
+		{"TestGlobalAddressableElements", "checkAddressableElements", "", one},
+		{"TestGlobalPromotedField", "checkPromotedField", "", one},
+		{"TestGlobalDecodedMap", "checkDecodedMap", "", one},
+		{"TestGlobalAddressOrder/value first", "TestGlobalAddressOrder", "value first", one},
+		{"TestGlobalAddressOrder/address first", "TestGlobalAddressOrder", "address first", one},
+	})
+}
+
+func TestFixedGlobalWrites(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
-	for _, tc := range []struct {
-		name  string
-		setup *ssa.Function
-	}{
-		{"TestZeroGlobal", fixtureSetup(t, pkg.Func("TestZeroGlobal"), "")},
-		{"TestGlobalCallbacks", pkg.Func("checkGlobalCallbacks")},
-		{"TestGlobalBoxedLibraryCall", pkg.Func("readBoxedLibraryGlobal")},
-		{"TestGlobalNestedPrint", pkg.Func("readNestedPrintGlobal")},
-		{"TestGlobalAddressableElements", pkg.Func("checkAddressableElements")},
-		{"TestGlobalPromotedField", pkg.Func("checkPromotedField")},
-		{"TestGlobalDecodedMap", pkg.Func("checkDecodedMap")},
-		{"TestGlobalAddressOrder/value first", fixtureSetup(t, pkg.Func("TestGlobalAddressOrder"), "value first")},
-		{"TestGlobalAddressOrder/address first", fixtureSetup(t, pkg.Func("TestGlobalAddressOrder"), "address first")},
-	} {
-		t.Run(tc.name, func(t *testing.T) { checkFixedGraph(t, modelDir, tc.setup, 1, 1, 1, 1) })
-	}
 	t.Run("TestNativeGlobal", func(t *testing.T) {
 		fn := pkg.Func("countNativeAttempts")
 		compareFixedFixture(t, modelDir, probeGlobalReplay, fixedWithModel(t, fn), fn)
@@ -124,14 +120,14 @@ func TestFixedGlobal(t *testing.T) {
 }
 
 func TestFixedSetupHelperModel(t *testing.T) {
-	pkg := loadTestPackage(t, modelDir)
-	setups := pkg.Func("TestWriterMutexWindows")
-	t.Run("Lock", func(t *testing.T) { checkFixedGraph(t, modelDir, fixtureSetup(t, setups, "Lock"), 49, 77, 29, 149) })
-	t.Run("TryLock", func(t *testing.T) { checkFixedGraph(t, modelDir, fixtureSetup(t, setups, "TryLock"), 56, 88, 34, 152) })
-	for _, name := range []string{"fusedUnlock", "fusedDeferredUnlock", "fusedWriteUnlock"} {
-		t.Run(name, func(t *testing.T) { checkFixedGraph(t, modelDir, pkg.Func(name), 20, 29, 11, 23) })
-	}
-	t.Run("fusedReadUnlock", func(t *testing.T) { checkFixedGraph(t, modelDir, pkg.Func("fusedReadUnlock"), 24, 35, 13, 31) })
+	runModelProbes(t, []modelProbe{
+		{"Lock", "TestWriterMutexWindows", "Lock", graph(49, 77, 29, 149)},
+		{"TryLock", "TestWriterMutexWindows", "TryLock", graph(56, 88, 34, 152)},
+		modelGraph("fusedUnlock", 20, 29, 11, 23),
+		modelGraph("fusedDeferredUnlock", 20, 29, 11, 23),
+		modelGraph("fusedWriteUnlock", 20, 29, 11, 23),
+		modelGraph("fusedReadUnlock", 24, 35, 13, 31),
+	})
 }
 
 func TestFixedStoreWithLockOrder(t *testing.T) {

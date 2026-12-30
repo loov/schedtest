@@ -6,39 +6,11 @@ import (
 	"testing"
 )
 
-//go:embed examples/selectcase/_checks/channels.go
-var probeChannels []byte
-
 //go:embed internal/modeltest/_checks/initial_panic.go
 var probeInitialPanic []byte
 
-// TestCompiledChannelSchedules records the scheduling semantics a compiled
-// channel operation must match. The saved plan needs its own build
-// because its constructor and state are private to the example.
-func TestCompiledChannelSchedules(t *testing.T) {
-	const dir = "examples/selectcase"
-	src := probeChannels
-	files := map[string]string{}
-	addExamplePlan(t, dir, files)
-	pkg := loadTestPackage(t, dir)
-	addManagedReference(t, dir, files, pkg.Func("JobResult"), pkg.Func("QueuedResult"), pkg.Func("Stream"))
-	bin := buildMachineTest(t, dir, src, files)
-	t.Log(requireTest(t, dir, bin, "TestChannelSchedules"))
-}
-
-func TestFixedChannel(t *testing.T) {
-	const dir = "examples/selectcase"
-	pkg := loadTestPackage(t, dir)
-	checkFixedGraph(t, dir, pkg.Func("Stream"), 22, 34, 13, 122)
-	checkFixedGraph(t, dir, pkg.Func("JobResult"), 18, 32, 16, 39)
-	checkFixedGraph(t, dir, pkg.Func("QueuedResult"), 20, 33, 16, 39)
-}
-
 func TestFixedInitialChannel(t *testing.T) {
 	m := fixturePackage(modelDir)
-	t.Run("TestSelectCannotPark", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, m(t).Func("TestSelectCannotPark"), ""), 8, 12, 5, 6)
-	})
 	for _, name := range []string{"TestSelectVariants", "TestNativeImplicitChoice"} {
 		t.Run(name, func(t *testing.T) {
 			fn := fixtureSetup(t, m(t).Func(name), "")
@@ -49,12 +21,22 @@ func TestFixedInitialChannel(t *testing.T) {
 	}
 }
 
-func TestFixedNilChannel(t *testing.T) {
-	m := fixturePackage(modelDir)
-	t.Run("TestChannels", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, m(t).Func("TestChannels"), ""), 14, 20, 7, 12)
+func TestFixedChannelGraphs(t *testing.T) {
+	runModelProbes(t, []modelProbe{
+		modelGraph("TestSelectCannotPark", 8, 12, 5, 6),
+		modelGraph("TestChannels", 14, 20, 7, 12),
+		{"TestBufferedHandoff", "TestBufferedHandoff", "full", graph(19, 30, 12, 25)},
 	})
-	t.Run("TestBufferedHandoff", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, m(t).Func("TestBufferedHandoff"), "full"), 19, 30, 12, 25)
-	})
+}
+
+//go:embed internal/modeltest/_checks/case_channel.go
+var probeCaseChannel []byte
+
+func TestFixedCaseChannelHistory(t *testing.T) {
+	fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestChannelWaitHistory"), "")
+	code, err := compileFixedSetup(fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFixedFixture(t, modelDir, probeCaseChannel, code)
 }

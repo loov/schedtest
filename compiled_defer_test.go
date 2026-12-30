@@ -9,11 +9,10 @@ import (
 )
 
 func TestFixedDeferredClose(t *testing.T) {
-	m := fixturePackage(modelDir)
-	t.Run("TestDeferredClose", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fixtureSetup(t, m(t).Func("TestDeferredClose"), ""), 9, 12, 4, 6)
+	runModelProbes(t, []modelProbe{
+		modelGraph("TestDeferredClose", 9, 12, 4, 6),
+		modelGraph("fusedDeferredClose", 16, 24, 9, 16),
 	})
-	t.Run("fusedDeferredClose", func(t *testing.T) { checkFixedGraph(t, modelDir, m(t).Func("fusedDeferredClose"), 16, 24, 9, 16) })
 }
 
 // The panic path replays only scheduling effects. Reject captures
