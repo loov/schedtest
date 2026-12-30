@@ -162,55 +162,73 @@ func (f *laneFold) conditional(g *invocation, body *ssa.BasicBlock, step []ssa.I
 	return false
 }
 
-// Replace a single range over a known column. Code before and
-// after the loop still goes through the inliner, including locks.
-func (p *expansion) expandLaneRange(g *invocation, args map[ssa.Value]ssa.Value, emit func(ssa.Instruction)) {
-	if len(p.observer.columns) == 0 || len(g.blocks) < 4 || len(g.blocks) > 5 || len(g.loops) == 0 {
-		return
+type laneRange struct {
+	column             ssa.Value
+	addr               *ssa.IndexAddr
+	before, after      []ssa.Instruction
+	fold               *laneFold
+	store              *ssa.Store
+	done               *ssa.BasicBlock
+	testCost, stepCost int
+}
+
+// LaneRangeIndex identifies a complete, order-independent reduction.
+// The caller must verify that the operand is the entire column and
+// that the loop cannot suspend.
+func LaneRangeIndex(fn *ssa.Function, code func(*ssa.BasicBlock) []ssa.Instruction) *ssa.IndexAddr {
+	if len(fn.Blocks) < 4 || len(fn.Blocks) > 5 {
+		return nil
 	}
+	g := &invocation{blocks: fn.Blocks, ordered: make(map[*ssa.BasicBlock][]ssa.Instruction)}
+	for _, b := range fn.Blocks {
+		g.ordered[b] = code(b)
+	}
+	if r := matchLaneRange(g); r != nil {
+		return r.addr
+	}
+	return nil
+}
+
+func matchLaneRange(g *invocation) *laneRange {
 	entry := g.blocks[0]
 	if len(entry.Succs) != 1 {
-		return
+		return nil
 	}
 	head := entry.Succs[0]
 	if len(head.Succs) != 2 || len(head.Preds) < 2 || head.Preds[0] != entry {
-		return
+		return nil
 	}
 	body, done := head.Succs[0], head.Succs[1]
 	if len(done.Succs) != 0 || len(body.Preds) != 1 || head.Preds[1] != body || done.Preds[0] != head {
-		return
+		return nil
 	}
 
 	before, test, step := laneInstructions(g, entry), laneInstructions(g, head), laneInstructions(g, body)
 	if len(before) < 2 {
-		return
+		return nil
 	}
 	limit, ok := before[len(before)-2].(*ssa.Call)
 	if !ok || builtin(limit) != "len" {
-		return
+		return nil
 	}
 	column := limit.Call.Args[0]
-	slot, ok := p.observer.columns[args[column]]
-	if !ok {
-		return
-	}
 	load, acc := laneIterator(head, test, step, limit)
 	if load == nil {
-		return
+		return nil
 	}
 	before = before[:len(before)-2]
 	after := laneInstructions(g, done)
-	f := &laneFold{slot: slot}
+	f := &laneFold{}
 	var store *ssa.Store
 	switch {
 	case len(g.blocks) == 4 && len(body.Succs) == 1 && body.Succs[0] == head:
 		if acc != nil {
 			if len(step) != 4 {
-				return
+				return nil
 			}
 			add, ok := step[2].(*ssa.BinOp)
 			if !ok || add.Op != token.ADD || add.X != acc || add.Y != load || acc.Edges[1] != add {
-				return
+				return nil
 			}
 			f.kind, f.laneResult = laneSum, acc
 		} else {
@@ -218,48 +236,90 @@ func (p *expansion) expandLaneRange(g *invocation, args map[ssa.Value]ssa.Value,
 			// a store to the same global enclose only the max operation.
 			store = laneMaxStore(before, step, load)
 			if store == nil {
-				return
+				return nil
 			}
 			f.kind, f.laneResult = laneMax, store.Val.(*ssa.Call)
 		}
 	case len(g.blocks) == 5 && len(body.Succs) == 2 && body.Succs[1] == head:
 		if !f.conditional(g, body, step, load, acc) {
-			return
+			return nil
 		}
 		if f.kind == laneAny {
+			if len(after) < 2 {
+				return nil
+			}
 			result, ok := after[0].(*ssa.Phi)
 			if !ok || !laneConstant(result.Edges[0], 0) || !laneConstant(result.Edges[1], 1) {
-				return
+				return nil
 			}
 			f.laneResult = result
 			after = after[1:]
 		}
 
 	default:
-		return
+		return nil
+	}
+	if len(after) == 0 {
+		return nil
 	}
 	if _, phi := after[0].(*ssa.Phi); phi {
+		return nil
+	}
+
+	// The accumulator is the only result that can leave the loop.
+	// In particular, a successful search must not expose its index.
+	for _, ins := range after {
+		for _, operand := range ins.Operands(nil) {
+			if operand == nil || *operand == f.laneResult {
+				continue
+			}
+			if def, ok := (*operand).(ssa.Instruction); ok && def.Block() != entry && def.Block() != done {
+				return nil
+			}
+		}
+	}
+	r := &laneRange{
+		column: column, addr: load.X.(*ssa.IndexAddr),
+		before: before, after: after, fold: f, store: store, done: done,
+		testCost: len(test), stepCost: len(step),
+	}
+	if len(body.Succs) == 2 {
+		r.stepCost += len(g.code(body.Succs[0]))
+	}
+	return r
+}
+
+// Replace a single range over a known column. Code before and
+// after the loop still goes through the inliner, including locks.
+func (p *expansion) expandLaneRange(g *invocation, args map[ssa.Value]ssa.Value, emit func(ssa.Instruction)) {
+	if len(p.observer.columns) == 0 || len(g.blocks) < 4 || len(g.blocks) > 5 || len(g.loops) == 0 {
 		return
 	}
-	for _, ins := range before {
+	r := matchLaneRange(g)
+	if r == nil {
+		return
+	}
+	slot, ok := p.observer.columns[args[r.column]]
+	if !ok {
+		return
+	}
+	f := r.fold
+	f.slot = slot
+	for _, ins := range r.before {
 		emit(ins)
 	}
-	// Charge the original loop at this call site. Even an early
-	// exit may visit every row, and an outer loop can repeat it.
+	// Charge even an early exit for visiting every row.
 	n := p.e.lanes.n
-	cost := 2 + (n+1)*len(test) + n*len(step)
-	if len(body.Succs) == 2 {
-		cost += n * len(g.code(body.Succs[0]))
-	}
+	cost := 2 + (n+1)*r.testCost + n*r.stepCost
 	p.elided[p.block] += cost - 1 // the fold itself costs one
 	p.observer.rows = uint64(1)<<n - 1
 	p.code = append(p.code, f)
 	args[f.laneResult] = f
-	if store != nil {
-		emit(store)
+	if r.store != nil {
+		emit(r.store)
 	}
-	g.blocks = []*ssa.BasicBlock{done}
-	g.ordered = map[*ssa.BasicBlock][]ssa.Instruction{done: after}
+	g.blocks = []*ssa.BasicBlock{r.done}
+	g.ordered = map[*ssa.BasicBlock][]ssa.Instruction{r.done: r.after}
 }
 
 func laneMaxStore(before, step []ssa.Instruction, load *ssa.UnOp) *ssa.Store {
