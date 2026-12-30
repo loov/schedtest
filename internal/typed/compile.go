@@ -497,6 +497,9 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if _, ok := c.size(x); ok {
 		return nil
 	}
+	if !c.observers[fn] && c.mutexCall(x) {
+		return nil
+	}
 	if target == nil || c.actors[target] {
 		return at(fn, x.Pos(), "need a direct helper call")
 	}
@@ -507,7 +510,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if c.observers[fn] {
 		return at(fn, x.Pos(), "need an arithmetic helper in scenario check")
 	}
-	if c.groupCall(x) || c.mutexCall(x) || c.condCall(x) {
+	if c.groupCall(x) || c.condCall(x) {
 		return nil
 	}
 	if (target.Object() == c.step || target.Object() == c.choose || c.options[x] != nil || target.Object() == c.index) && !c.handles[args[0]] {

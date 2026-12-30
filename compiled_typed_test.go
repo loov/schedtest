@@ -141,6 +141,8 @@ func TestTypedGlobals(t *testing.T) {
 
 func TestTypedConditions(t *testing.T) {
 	checkTyped(t, mutexDir, false, []typedFixture{
+		{"LockerWait", graph(9, 13, 5, 6)},
+		{"FieldLockerWait", graph(33, 66, 34, 156)},
 		{"Distinct", graph(38, 77, 40, 168)},
 		{"FieldWait", graph(33, 66, 34, 156)},
 		{"FieldNoise", graph(38, 77, 40, 168)},
@@ -154,6 +156,8 @@ func TestTypedConditions(t *testing.T) {
 		{"SelectWait", graph(16, 22, 7, 8)},
 	})
 	checkTyped(t, mutexDir, true, []typedFixture{
+		{"LockerWait", graph(63, 103, 41, 340)},
+		{"FieldLockerWait", graph(349, 770, 422, 0)},
 		{"Distinct", graph(107, 225, 119, 0)},
 		{"FieldWait", graph(210, 438, 229, 0)},
 		{"Drain", graph(106, 130, 25, 0)},
@@ -334,6 +338,7 @@ func TestTypedStandalone(t *testing.T) {
 }
 
 func TestTypedRejections(t *testing.T) {
+	rejectTyped(t, mutexDir, "RebindCond", "ChangeLocker", "ReplaceSignal")
 	rejectTyped(t, "internal/compilertest/progress", "Duplicate", "WriteTrigger", "WriteResponse", "WriteArray")
 	rejectTyped(t, structDir, "NilCallback", "ReplaceCallback", "EscapeCallback", "FrameAddresses", "RecordPointer", "ConditionalDefer", "Fields")
 	rejectTyped(t, setupCallbackDir, "Mutable", "ActorStore", "Escaped", "Dynamic", "Nil", "Foreign")

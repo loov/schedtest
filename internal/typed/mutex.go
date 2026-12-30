@@ -7,11 +7,18 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+type mutexUse struct {
+	op   types.Object
+	cell *cell
+}
+
 type mutexOps struct {
-	typ               types.Type
-	lock, unlock, try types.Object
-	observable        bool
-	releases          []ssa.CallInstruction
+	invokeLock, invokeUnlock types.Object
+	uses                     map[ssa.CallInstruction]mutexUse
+	typ                      types.Type
+	lock, unlock, try        types.Object
+	observable               bool
+	releases                 []ssa.CallInstruction
 }
 
 func mutexMethods(prog *ssa.Program) mutexOps {
@@ -20,18 +27,49 @@ func mutexMethods(prog *ssa.Program) mutexOps {
 		return mutexOps{}
 	}
 	t := pkg.Pkg.Scope().Lookup("Mutex").Type()
-	return mutexOps{typ: t, lock: syncMethod(t, "Lock"), unlock: syncMethod(t, "Unlock"), try: syncMethod(t, "TryLock")}
+	locker := pkg.Pkg.Scope().Lookup("Locker").Type()
+	lock, _, _ := types.LookupFieldOrMethod(locker, false, nil, "Lock")
+	unlock, _, _ := types.LookupFieldOrMethod(locker, false, nil, "Unlock")
+	return mutexOps{
+		typ: t, lock: syncMethod(t, "Lock"), unlock: syncMethod(t, "Unlock"), try: syncMethod(t, "TryLock"),
+		invokeLock: lock, invokeUnlock: unlock, uses: map[ssa.CallInstruction]mutexUse{},
+	}
 }
 
-func (c *compiler) mutexCall(x *ssa.Call) bool {
-	if c.mutex.typ == nil || len(x.Call.Args) != 1 {
+// A Locker call can use the same release path as a direct call only
+// when setup resolved its receiver to one concrete mutex. Save that
+// decision before emission, including calls registered by defer.
+func (c *compiler) mutexCall(x ssa.CallInstruction) bool {
+	call := x.Common()
+	if c.mutex.typ == nil {
 		return false
 	}
-	v := c.cells[x.Call.Args[0]]
+	var op types.Object
+	var receiver ssa.Value
+	switch {
+	case call.IsInvoke():
+		receiver = call.Value
+		switch call.Method {
+		case c.mutex.invokeLock:
+			op = c.mutex.lock
+		case c.mutex.invokeUnlock:
+			op = c.mutex.unlock
+		default:
+			return false
+		}
+	case len(call.Args) == 1 && call.StaticCallee() != nil:
+		op, receiver = call.StaticCallee().Object(), call.Args[0]
+	default:
+		return false
+	}
+	v := c.address(receiver)
 	if v == nil || !types.Identical(v.typ, c.mutex.typ) {
 		return false
 	}
-	switch c.callee(x).Object() {
+	if _, deferred := x.(*ssa.Defer); deferred && op != c.mutex.unlock {
+		return false
+	}
+	switch op {
 	case c.mutex.lock:
 		c.pause(x, "lock", 1)
 		c.blocked[c.pc[x]] = v
@@ -39,11 +77,12 @@ func (c *compiler) mutexCall(x *ssa.Call) bool {
 		c.mutex.releases = append(c.mutex.releases, x)
 	case c.mutex.try:
 		c.mutex.observable = true
-		c.variable(x)
+		c.variable(x.(*ssa.Call))
 		c.pause(x, "try lock", 1)
 	default:
 		return false
 	}
+	c.mutex.uses[x] = mutexUse{op, v}
 	return true
 }
 
@@ -64,12 +103,12 @@ func (c *compiler) planUnlocks() {
 	}
 }
 
-func (c *compiler) emitMutex(x *ssa.Call) {
-	field := c.cells[x.Call.Args[0]].field
+func (c *compiler) emitMutex(x *ssa.Call, use mutexUse) {
+	field := use.cell.field
 	if len(c.gaps) > 0 && c.mutex.observable {
 		c.line("acted=true")
 	}
-	switch c.callee(x).Object() {
+	switch use.op {
 	case c.mutex.try:
 		c.line("%s=!w.Shared.%s;w.Shared.%s=true", c.vars[x], field, field)
 		return

@@ -43,15 +43,9 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 			if kind, label, _ := c.atomicOp(d); kind == "Store" {
 				c.deferOffer(d, label)
 			} else if op, v := c.groupOperation(d); v == nil || op != c.group.done {
-				callee := d.Call.StaticCallee()
-				if callee == nil || c.mutex.unlock == nil || callee.Object() != c.mutex.unlock || len(d.Call.Args) != 1 {
+				if !c.mutexCall(d) {
 					return at(fn, d.Pos(), "need a direct deferred release")
 				}
-				cell := c.cells[d.Call.Args[0]]
-				if cell == nil || !types.Identical(cell.typ, c.mutex.typ) {
-					return at(fn, d.Pos(), "need a fixed deferred mutex")
-				}
-				c.mutex.releases = append(c.mutex.releases, d)
 			}
 			if len(c.deferred) == 64 {
 				return at(fn, d.Pos(), "too many deferred releases")
@@ -106,7 +100,6 @@ func (c *compiler) emitDefers() {
 		c.line("s.exit=0")
 	}
 	for i, d := range c.deferred {
-		field := c.cells[d.Call.Args[0]].field
 		c.line("if s.pending[level]&(1<<%d)!=0{", i)
 		if pc := c.pc[d]; pc != 0 && !c.gaps[d] {
 			dst := c.cells[d.Call.Args[0]].reference()
@@ -122,11 +115,13 @@ func (c *compiler) emitDefers() {
 				c.line("*acted=true")
 			}
 		} else if op, v := c.groupOperation(d); v != nil && op == c.group.done {
+			field := v.field
 			c.line("w.Shared.%s--; if w.Shared.%s<0{exit=%d}", field, field, c.faultPC(groupPanic(d)))
 			if len(c.gaps) > 0 {
 				c.line("if w.Shared.%s<=0{*acted=true}", field)
 			}
 		} else {
+			field := c.mutex.uses[d].cell.field
 			if c.gaps[d] {
 				c.line("if *acted{s.pc=%d;s.exit=exit;return false};s.pc=0", c.pc[d])
 			}

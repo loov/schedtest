@@ -322,6 +322,8 @@ func (c *compiler) emitWorld() {
 func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, error) {
 	v := &cell{typ: t, label: label}
 	switch {
+	case c.cond.locker != nil && types.Identical(t, c.cond.locker):
+		return v, nil
 	case c.cond.typ != nil && types.Identical(t, c.cond.typ):
 		return c.newCond(label), nil
 	case scalar(t), fixed.AtomicScalar(t) != nil, c.group.typ != nil && types.Identical(t, c.group.typ), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
