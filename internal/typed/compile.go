@@ -530,7 +530,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.variable(x)
 					continue
 				}
-				if c.recordLocal(x) || c.actorLocal(x) {
+				if c.recordLocal(x) || c.copyLocal(x) || c.actorLocal(x) {
 					continue
 				}
 			case *ssa.Store:
@@ -592,8 +592,16 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.FieldAddr:
-				if c.address(x) == nil {
+				v := c.address(x)
+				if v == nil {
 					return at(fn, x.Pos(), "need a fixed record field")
+				}
+				if v.register != nil && v.field == "" {
+					if scalar(v.typ) {
+						v.field = c.expr(v.register)
+					} else if v.target = c.cells[v.register]; v.target == nil {
+						return at(fn, x.Pos(), "need a checked element address")
+					}
 				}
 				continue
 			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Return:

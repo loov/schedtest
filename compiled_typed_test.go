@@ -244,6 +244,7 @@ func TestTypedHolderScope(t *testing.T) {
 		fixtureSetup(t, pkg.Func("TestLitmus"), "default then close"),
 		fixtureSetup(t, pkg.Func("TestLanesIndexUses"), "slot by pointer"),
 		fixtureSetup(t, pkg.Func("TestLanesIndexUses"), "slot by slice"),
+		fixtureSetup(t, pkg.Func("TestLanesIndexUses"), "slot by struct"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "half"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "result by pointer"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "largest in memory"),
@@ -292,9 +293,9 @@ func TestTypedLedger(t *testing.T) {
 }
 
 func TestTypedElementArguments(t *testing.T) {
-	checkTyped(t, structDir, false, []typedFixture{{"ElementView", graph(5, 5, 2, 2)}, {"ElementResult", graph(6, 6, 2, 2)}, {"ElementArg", graph(12, 13, 4, 4)}, {"ArrayArg", graph(3, 3, 2, 2)}})
+	checkTyped(t, structDir, false, []typedFixture{{"ElementCopy", graph(5, 5, 2, 2)}, {"ElementView", graph(5, 5, 2, 2)}, {"ElementResult", graph(6, 6, 2, 2)}, {"ElementArg", graph(12, 13, 4, 4)}, {"ArrayArg", graph(3, 3, 2, 2)}})
 	checkTyped(t, structDir, true, []typedFixture{{"ArrayArg", graph(9, 9, 2, 2)}})
-	rejectTyped(t, structDir, "EscapeElementArg", "DifferentBackings")
+	rejectTyped(t, structDir, "EscapeElementArg", "DifferentBackings", "RebindCopy")
 }
 
 func TestTypedRecords(t *testing.T) {

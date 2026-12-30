@@ -23,7 +23,7 @@ type entry struct {
 
 type cell struct {
 	table                  *table
-	register               *ssa.Alloc
+	register               ssa.Value
 	initialNow             bool
 	columns                []*cell
 	indexValue             ssa.Value

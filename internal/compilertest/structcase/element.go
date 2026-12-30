@@ -388,3 +388,31 @@ func ViewBounds(s *st.Scenario) {
 		data[i : i+1 : i+1][0]++
 	})
 }
+
+func ElementCopy(s *st.Scenario) {
+	data := []int{4, 5}
+	s.Go("caller", func(a *st.Actor) {
+		i := a.Choose("slot", 2)
+		x := struct {
+			n int
+			p *int
+		}{i, &data[i]}
+		y := x
+		a.Step("held")
+		*y.p++
+		if data[y.n] != i+5 {
+			panic("lost copied address")
+		}
+	})
+}
+
+func RebindCopy(s *st.Scenario) {
+	data := []int{4, 5}
+	s.Go("caller", func(a *st.Actor) {
+		i := a.Choose("slot", 2)
+		x := struct{ p *int }{&data[i]}
+		y := x
+		y.p = &data[1-i]
+		*y.p++
+	})
+}

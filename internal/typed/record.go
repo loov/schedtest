@@ -146,3 +146,102 @@ func (c *compiler) snapshotRecord(x *ssa.UnOp) bool {
 	c.cells[x] = dst
 	return true
 }
+
+// A copy of an immutable local record can read the original SSA
+// operands. This keeps an element pointer as a checked offset, even
+// if only one branch ever reads the pointer field.
+func (c *compiler) copyLocal(src *ssa.Alloc) bool {
+	t := src.Type().(*types.Pointer).Elem()
+	r, ok := t.Underlying().(*types.Struct)
+	if src.Heap || !ok || !c.allowRecord(t) {
+		return false
+	}
+	var load *ssa.UnOp
+	stores := make([]*ssa.Store, r.NumFields())
+	omit := []ssa.Instruction{src}
+	for _, ins := range *src.Referrers() {
+		switch x := ins.(type) {
+		case *ssa.DebugRef:
+		case *ssa.UnOp:
+			if load != nil || x.Op != token.MUL {
+				return false
+			}
+			load = x
+		case *ssa.FieldAddr:
+			write, ok := singleUser(x).(*ssa.Store)
+			if !ok || write.Addr != x || stores[x.Field] != nil {
+				return false
+			}
+			if _, elem := write.Val.(*ssa.IndexAddr); !elem && !scalar(write.Val.Type()) {
+				return false
+			}
+			stores[x.Field] = write
+			omit = append(omit, x, write)
+		default:
+			return false
+		}
+	}
+	if load == nil {
+		return false
+	}
+	assign, ok := singleUser(load).(*ssa.Store)
+	if !ok {
+		return false
+	}
+	dst, ok := assign.Addr.(*ssa.Alloc)
+	if !ok || dst.Heap || dst == src || !c.before(src, dst) || !c.before(load, assign) {
+		return false
+	}
+	for _, write := range stores {
+		if write == nil || write.Block() != load.Block() || !c.before(write, load) {
+			return false
+		}
+	}
+	var fields []*ssa.FieldAddr
+	readFields := make(map[int]bool)
+	for _, ins := range *dst.Referrers() {
+		if _, debug := ins.(*ssa.DebugRef); debug || ins == assign {
+			continue
+		}
+		field, ok := ins.(*ssa.FieldAddr)
+		if !ok || !c.before(assign, field) {
+			return false
+		}
+		for _, user := range *field.Referrers() {
+			if _, debug := user.(*ssa.DebugRef); debug {
+				continue
+			}
+			read, ok := user.(*ssa.UnOp)
+			if !ok || read.Op != token.MUL || !scalar(read.Type()) && !elementUses(read) {
+				return false
+			}
+			readFields[field.Field] = true
+		}
+		fields = append(fields, field)
+	}
+	if len(readFields) != len(stores) {
+		return false
+	}
+	for _, ins := range append(omit, load, assign, dst) {
+		c.omit[ins] = true
+	}
+	for _, field := range fields {
+		v := stores[field.Field].Val
+		c.cells[field] = &cell{typ: v.Type(), register: v, private: true}
+	}
+	return true
+}
+
+func singleUser(v ssa.Value) ssa.Instruction {
+	var use ssa.Instruction
+	for _, u := range *v.Referrers() {
+		if _, debug := u.(*ssa.DebugRef); debug {
+			continue
+		}
+		if use != nil {
+			return nil
+		}
+		use = u
+	}
+	return use
+}

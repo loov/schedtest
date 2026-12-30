@@ -271,6 +271,9 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 				return false
 			}
 		case *ssa.Store:
+			if c.omit[u] {
+				continue
+			}
 			if u.Val == x && len(base.backing.columns) > 0 {
 				if _, ok := u.Addr.(*ssa.Alloc); ok {
 					continue

@@ -191,14 +191,8 @@ func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 		default:
 			return false
 		}
-		if !store.Block().Dominates(user.Block()) {
+		if !c.before(store, user) {
 			return false
-		}
-		if store.Block() == user.Block() {
-			code := c.code(store.Block())
-			if slices.Index(code, ssa.Instruction(store)) >= slices.Index(code, user) {
-				return false
-			}
 		}
 	}
 
@@ -238,4 +232,16 @@ func (c *compiler) validateLocals() error {
 		}
 	}
 	return nil
+}
+
+func (c *compiler) before(a, b ssa.Instruction) bool {
+	if c.moved[a] != nil || c.moved[b] != nil {
+		return false
+	}
+	if a.Block() != b.Block() {
+		return a.Block().Dominates(b.Block())
+	}
+	code := c.code(a.Block())
+	i := slices.Index(code, a)
+	return i >= 0 && i < slices.Index(code, b)
 }
