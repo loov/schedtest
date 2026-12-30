@@ -67,7 +67,7 @@ func (c *compiler) checkCall(x *ssa.Call, target *ssa.Function) error {
 	}
 	p := target.Params[0]
 	v := c.cells[args[0]]
-	if _, ok := p.Type().Underlying().(*types.Pointer); !ok || v == nil || c.cells[p] != nil && c.cells[p] != v {
+	if _, ok := p.Type().Underlying().(*types.Pointer); !ok || v == nil || v.indexValue != nil || c.cells[p] != nil && c.cells[p] != v {
 		return at(x.Parent(), x.Pos(), "need a single receiver in scenario check")
 	}
 	c.cells[p] = v

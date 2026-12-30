@@ -34,7 +34,7 @@ func (s *initializer) declareLanes(x *ssa.Call, infer bool) error {
 		n = s.bound(args[2], -1)
 	} else {
 		column = s.cells[args[2]]
-		if column == nil || !column.array || column.offset != 0 || len(column.members) != cap(column.members) {
+		if column == nil || !column.array || len(column.backing.columns) > 0 || column.offset != 0 || len(column.members) != cap(column.members) {
 			return at(x.Parent(), x.Pos(), "need a full lane slice")
 		}
 		n = len(column.members)

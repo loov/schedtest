@@ -245,6 +245,11 @@ func TestTypedMutex(t *testing.T) {
 	})
 }
 
+func TestTypedRecords(t *testing.T) {
+	checkTyped(t, structDir, false, []typedFixture{{"IndexedFields", graph(5, 5, 2, 2)}})
+	checkTyped(t, structDir, true, []typedFixture{{"IndexedFields", graph(11, 11, 2, 2)}})
+}
+
 func TestTypedMatrix(t *testing.T) {
 	checkTyped(t, sliceDir, false, []typedFixture{{"MatrixCopy", graph(7, 7, 2, 2)}})
 	checkTyped(t, sliceDir, true, []typedFixture{{"MatrixCopy", graph(19, 19, 2, 2)}})

@@ -261,3 +261,26 @@ func BoundedIndex(s *st.Scenario) {
 		data[1-i]--
 	})
 }
+
+type slot[T ~int] struct {
+	n   T
+	set bool
+}
+
+func mark[T ~int](a *st.Actor, slots *[2]slot[T]) {
+	i := a.Choose("slot", 2)
+	p := &slots[i]
+	n := &p.n
+	a.Step("save")
+	*n += 1
+	p.set = true
+}
+
+func IndexedFields(s *st.Scenario) {
+	var slots [2]slot[int]
+	slots[1].n = 10
+	s.Go("mark", func(a *st.Actor) { mark(a, &slots) })
+	s.Invariant(func() bool {
+		return (!slots[0].set || slots[0].n == 1) && (!slots[1].set || slots[1].n == 11)
+	})
+}

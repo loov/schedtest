@@ -260,8 +260,8 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			if a, ok := ins.(*ssa.Alloc); ok {
 				c.bindParameter(a)
 			}
-			if field, ok := ins.(*ssa.FieldAddr); ok && c.address(field) == nil {
-				return at(fn, field.Pos(), "need a fixed record field")
+			if field, ok := ins.(*ssa.FieldAddr); ok {
+				c.address(field)
 			}
 		}
 	}
@@ -417,7 +417,12 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.variable(x)
 					continue
 				}
-			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Return, *ssa.FieldAddr:
+			case *ssa.FieldAddr:
+				if c.address(x) == nil {
+					return at(fn, x.Pos(), "need a fixed record field")
+				}
+				continue
+			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Return:
 				continue
 			case *ssa.BinOp:
 				if plainBinary(x) {
@@ -589,6 +594,9 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 				continue
 			}
 			if v := c.cells[args[i]]; v != nil && v.length == nil {
+				if v.indexValue != nil {
+					return at(fn, x.Pos(), "dynamic field passed to helper")
+				}
 				if old := c.cells[p]; old != nil && old != v {
 					return at(fn, x.Pos(), "helper argument names different cells")
 				}

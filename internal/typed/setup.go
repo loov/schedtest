@@ -22,6 +22,8 @@ type entry struct {
 }
 
 type cell struct {
+	columns        []*cell
+	indexValue     ssa.Value
 	backing        *cell
 	indices        uint
 	shift          int
@@ -372,6 +374,11 @@ func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, err
 			return v, nil
 		case *types.Pointer, *types.Slice, *types.Signature:
 			return v, nil
+		}
+		if array, ok := t.Underlying().(*types.Array); ok && array.Len() <= 64 {
+			if record, ok := array.Elem().Underlying().(*types.Struct); ok {
+				return c.recordArray(x, v, array, record)
+			}
 		}
 		if array, ok := t.Underlying().(*types.Array); ok && (array.Len() <= 65536 && scalar(array.Elem()) || array.Len() <= 64 && rowValue(array.Elem())) {
 			c.elements += array.Len()

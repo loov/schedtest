@@ -41,7 +41,7 @@ func (c *compiler) planAppends() error {
 				}
 				header := c.cells[load.X]
 				array := header.target
-				if array == nil || !array.array {
+				if array == nil || !array.array || len(array.backing.columns) > 0 {
 					return at(fn, x.Pos(), "need a fixed append backing")
 				}
 				for _, user := range *x.Referrers() {

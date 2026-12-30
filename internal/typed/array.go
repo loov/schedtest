@@ -12,6 +12,35 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// Keep each field of a record array in a scalar array. All fields of
+// an element share the same checked offset, even after a suspension.
+func (c *compiler) recordArray(x ssa.Value, v *cell, a *types.Array, record *types.Struct) (*cell, error) {
+	if n, ok := types.Unalias(a.Elem()).(*types.Named); ok && (c.allow == nil || !c.allow(n)) {
+		return nil, at(x.Parent(), x.Pos(), "need an element without type contracts")
+	}
+	if record.NumFields() == 0 {
+		return nil, at(x.Parent(), x.Pos(), "need a nonempty record")
+	}
+	v.initArray(a.Len())
+	for i := range v.members {
+		v.members[i] = &cell{typ: a.Elem()}
+	}
+	for f := range record.Fields() {
+		if !scalar(f.Type()) {
+			return nil, at(x.Parent(), x.Pos(), "need scalar record elements")
+		}
+		col, err := c.allocate(x, types.NewArray(f.Type(), a.Len()), v.label+"."+f.Name())
+		if err != nil {
+			return nil, err
+		}
+		v.columns = append(v.columns, col)
+		for i, elem := range v.members {
+			elem.members = append(elem.members, col.member(i))
+		}
+	}
+	return v, nil
+}
+
 // A row can move as a single Go value, even across a shared read
 // followed by a separately scheduled write.
 func rowValue(t types.Type) bool {
@@ -194,6 +223,10 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 	for _, use := range *x.Referrers() {
 		switch u := use.(type) {
 		case *ssa.DebugRef:
+		case *ssa.FieldAddr:
+			if u.X != x || len(base.backing.columns) == 0 {
+				return false
+			}
 		case *ssa.IndexAddr:
 			if u.X != x || !rowValue(elem) {
 				return false
@@ -217,7 +250,13 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 	}
 	base.backing.indices |= uint(base.offset) | uint(factor)
 	c.variable(x)
-	dst := &cell{typ: elem, backing: base.backing, subscript: c.vars[x], field: fmt.Sprintf("%s[%s]", base.field, c.vars[x])}
+	element := func(a *cell, t types.Type) *cell {
+		return &cell{typ: t, backing: a.backing, subscript: c.vars[x], indexValue: x, field: fmt.Sprintf("%s[%s]", a.field, c.vars[x])}
+	}
+	dst := element(base, elem)
+	for _, column := range base.backing.columns {
+		dst.members = append(dst.members, element(column, column.typ.Underlying().(*types.Array).Elem()))
+	}
 	if rowValue(elem) {
 		dst.initArray(elem.Underlying().(*types.Array).Len())
 	}
