@@ -239,3 +239,13 @@ func (c *compiler) rowOrder(src *fixed.Source) {
 	}
 	src.Line("return false};return true}")
 }
+
+// A full slice expression can cap a prefix of a larger backing.
+// Only split a column when the rows cover the entire array.
+func (c *compiler) privateColumn(v *cell) bool {
+	l := c.lanes
+	if l == nil || !l.exchange || !v.array || len(v.members) != l.count {
+		return false
+	}
+	return slices.ContainsFunc(l.columns, func(col *cell) bool { return v.members[0] == col.members[0] })
+}

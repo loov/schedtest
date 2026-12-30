@@ -20,6 +20,7 @@ type journal struct {
 	storage           map[*cell]uint64
 	fields            []string
 	shared, wait, all uint64
+	columns, first    uint64
 }
 
 func (c *compiler) journal() journal {
@@ -39,9 +40,22 @@ func (c *compiler) journal() journal {
 	// A slice backing and the scalar that summarizes it often change
 	// independently. Intern each part once instead of indexing every
 	// combination of their values. Captures in tables may alias.
-	if len(c.tables) == 0 && len(c.shared) > 1 && slices.ContainsFunc(c.shared, func(v *cell) bool { return v.array }) {
+	if len(c.tables) == 0 && slices.ContainsFunc(c.shared, func(v *cell) bool { return v.array }) {
 		j.storage = map[*cell]uint64{}
 		for _, v := range c.shared {
+			// A proven private column changes only at the actor's index.
+			// Reserve consecutive bits so Access can select that one row.
+			if c.privateColumn(v) && len(j.fields)+len(v.members) <= 64 {
+				var mask uint64
+				for _, member := range v.members {
+					mask |= add("Shared." + member.field)
+				}
+				j.storage[v.members[0]] = mask
+				j.columns |= mask
+				j.first |= mask & -mask
+				j.shared |= mask
+				continue
+			}
 			mask := add("Shared." + v.field)
 			j.shared |= mask
 			j.storage[v] = mask
@@ -95,6 +109,13 @@ func (c *compiler) emitAccess(src *link.Source) {
 		src.Line("return @st.Access{Unknown:true}}")
 		return
 	}
+	maskExpr := func(mask uint64) string {
+		shared := mask &^ j.columns
+		if rows := mask & j.first; rows != 0 {
+			return fmt.Sprintf("%d|uint64(%d)<<id", shared, rows)
+		}
+		return strconv.FormatUint(shared, 10)
+	}
 	if j.all != 0 {
 		// Include all possible reads, including the checks after each step.
 		var entry uint64
@@ -110,12 +131,12 @@ func (c *compiler) emitAccess(src *link.Source) {
 		if len(byMask) > 0 {
 			src.Line("switch s.Actors[id].pc{")
 			for _, mask := range slices.Sorted(maps.Keys(byMask)) {
-				src.Line("case %s:return @st.Access{Read:%d,Write:%d}", strings.Join(byMask[mask], ","), j.all, mask)
+				src.Line("case %s:return @st.Access{Read:%d,Write:%s}", strings.Join(byMask[mask], ","), j.all, maskExpr(mask))
 			}
 			src.Line("}")
 		}
 	}
-	src.Line("return @st.Access{Read:%d,Write:%d}}", j.all, j.all)
+	src.Line("return @st.Access{Read:%d,Write:%s}}", j.all, maskExpr(j.all))
 }
 
 // Follow execution from entry or the resumed instruction up to the
