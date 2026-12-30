@@ -12,7 +12,7 @@ import (
 // makes. Its cells hold what the scanned code stores there at any time.
 type Object struct {
 	alloc  ssa.Value
-	Owner  string          // the call that makes it, if it is known
+	Owner  Context         // the call that makes it, if it is known
 	Cells  map[int64]*Fact // from the previous pass
 	stores map[int64][]store
 	zero   map[int64]bool // the cells that code may read before it stores there
@@ -20,7 +20,7 @@ type Object struct {
 	Escaped bool
 }
 
-func NewObject(alloc ssa.Value, owner string) *Object {
+func NewObject(alloc ssa.Value, owner Context) *Object {
 	return &Object{alloc: alloc, Owner: owner, stores: map[int64][]store{}}
 }
 

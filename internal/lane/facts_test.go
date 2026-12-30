@@ -82,7 +82,7 @@ func TestChoiceDiscovery(t *testing.T) {
 
 func TestStorePasses(t *testing.T) {
 	c := NewFacts()
-	o := NewObject(new(ssa.MakeSlice), "")
+	o := NewObject(new(ssa.MakeSlice), Context{})
 	v := c.Intern(Fact{Values: []int64{2, 3}})
 	pair := c.Structured([]Part{{1, v}, {0, c.Intern(Fact{Null: true})}})
 	refuse := func(_ ssa.Instruction, msg string) { t.Fatal(msg) }

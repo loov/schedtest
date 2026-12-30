@@ -1177,8 +1177,8 @@ func isNumber(v ssa.Value, n int64) bool {
 // finish checks what is still in use at the scheduling points of the body.
 func (b *laneBody) finish() {
 	for _, ins := range b.f.code {
-		b.acts = b.acts || b.acting[ins]
-		b.fails = b.fails || b.failing[ins]
+		b.Acts = b.Acts || b.acting[ins]
+		b.Fails = b.Fails || b.failing[ins]
 	}
 	if b.quiet {
 		return

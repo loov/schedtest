@@ -57,21 +57,15 @@ type laneScan struct {
 	gaveUp bool // the code is too large
 	grew   bool // this pass found more that a later one has to know
 
-	// While quiet, calls only compute results. guess holds those of calls
-	// that may still be running, and done the calls whose effects count.
+	// While quiet, calls only compute results. Record each call's effects
+	// separately when visiting the body with the settled summary.
 	quiet bool
-	guess map[string]*laneCall
-	order []string
-	// contexts counts the analyses of a function. After too many, as for a
-	// recursive sort, wide tells to ignore the values of numbers and which
-	// call made a variable.
-	contexts map[*ssa.Function]int
+	calls lane.Calls
+	done  map[lane.Context]lane.Summary
+	depth int
 	// checkIndex gives the lane for each variable that holds the number of the
 	// lane of an invariant that the scan looks at.
 	checkIndex map[int64]int
-	wide       map[*ssa.Function]bool
-	done       map[string]*laneCall
-	depth      int
 
 	laneVisits
 }
@@ -95,27 +89,14 @@ type laneGroup struct {
 // worker reports whether a worker runs the code.
 func (g *laneGroup) worker() bool { return g.members != nil || g.anyone }
 
-// laneCall summarizes a call with certain arguments.
-type laneCall struct {
-	parks   bool // the call can reach a scheduling point
-	acts    bool // the call changes something outside itself
-	fails   bool // the call can end the run
-	result  *lane.Fact
-	running bool
-	used    bool // while running
-}
-
-// scanLimit bounds the calls that a scan follows.
-const scanLimit = 10000
-
 // scanLanes scans the code of all actors. It returns why symmetry is unsafe, if
 // it is.
 func (s *image) scanLanes(cells map[int64]rootCell) string {
 	l := s.indexed
 	c := &laneScan{
 		image: s, Facts: lane.NewFacts(), objects: map[laneAllocation]*lane.Object{},
-		changed: map[int64]bool{},
-		wide:    map[*ssa.Function]bool{}, closures: map[int64]bool{},
+		changed:  map[int64]bool{},
+		closures: map[int64]bool{},
 	}
 	c.findConversions()
 	c.startVisits()
@@ -135,8 +116,8 @@ func (s *image) scanLanes(cells map[int64]rootCell) string {
 	for pass := 0; ; pass++ {
 		c.reason, c.unresolved = "", false
 		c.own, c.scanned = map[*ssa.Function]map[int]bool{}, map[*ssa.Function]bool{}
-		c.guess, c.done, c.order = map[string]*laneCall{}, map[string]*laneCall{}, nil
-		c.contexts = map[*ssa.Function]int{}
+		c.calls.BeginPass()
+		c.done = map[lane.Context]lane.Summary{}
 		c.resetVisits()
 		c.grew = false
 		c.scanActors()
@@ -144,7 +125,7 @@ func (s *image) scanLanes(cells map[int64]rootCell) string {
 			c.laneGroup = obj.group
 			c.grew = c.Settle(obj.object, c.refuse, c.escape) || c.grew
 		}
-		if c.gaveUp || !c.grew {
+		if c.gaveUp || !c.grew && !c.calls.Widened() {
 			break
 		}
 		if pass == 50 {
@@ -235,7 +216,7 @@ func (c *laneScan) scanActors() {
 	}
 	check := func(r *root, free, args []*lane.Fact) {
 		got := c.call(r.fn, free, args, false)
-		if got.result != nil && c.Holds(got.result) {
+		if got.Result != nil && c.Holds(got.Result) {
 			c.visits(position(r.fn.Blocks[0].Instrs[0]))
 		}
 	}
@@ -589,8 +570,8 @@ func (c *laneScan) relate(vals []int64, size int64) relation {
 
 // call analyzes a call of fn. An escaped function can be called by anyone, with
 // unknown arguments.
-func (c *laneScan) call(fn *ssa.Function, free, args []*lane.Fact, escaped bool) *laneCall {
-	if c.wide[fn] {
+func (c *laneScan) call(fn *ssa.Function, free, args []*lane.Fact, escaped bool) lane.Summary {
+	if c.calls.Wide(fn) {
 		args = slices.Clone(args)
 		for i, f := range args {
 			if f.Values != nil && !f.Index && hasInfo(fn.Params[i].Type(), types.IsInteger) {
@@ -604,78 +585,50 @@ func (c *laneScan) call(fn *ssa.Function, free, args []*lane.Fact, escaped bool)
 	for len(args) < len(fn.Params) {
 		args = append(slices.Clip(args), c.Intern(c.typed(lane.Fact{}, fn.Params[len(args)].Type())))
 	}
-	key := fmt.Sprintf("%d %p %v %v", c.id, fn, escaped, c.loose)
-	for _, f := range slices.Concat(free, args) {
-		key += fmt.Sprintf(" %p", f)
-	}
-	if !c.quiet {
-		if r := c.done[key]; r != nil {
+	key := lane.Call(fn, c.id, escaped, c.loose, free, args)
+	// First stabilize the recursive result, then record effects once.
+	quiet := c.quiet
+	if !quiet {
+		if r, ok := c.done[key]; ok {
 			return r
 		}
-		c.quiet = true
-		r := c.call(fn, free, args, escaped)
-		c.quiet = false
-		c.done[key] = r
-		if c.gaveUp {
-			return r
-		}
-		return c.body(key, fn, free, args, escaped)
-	}
-	if r := c.guess[key]; r != nil {
-		r.used = r.used || r.running
-		return r
-	}
-	if c.contexts[fn]++; c.contexts[fn] > 50 && !c.wide[fn] {
-		c.wide[fn], c.grew = true, true
-	}
-	r := &laneCall{running: true}
-	if c.depth > 200 || len(c.guess) > scanLimit {
-		c.giveUp()
 	}
 	if c.gaveUp {
-		return &laneCall{parks: true, acts: true, fails: true, result: c.Clean}
+		return lane.Summary{Parks: true, Acts: true, Fails: true, Result: c.Clean}
 	}
-	c.guess[key] = r
-	mark := len(c.order)
-	for range 20 {
-		next := c.body(key, fn, free, args, escaped)
-		used := r.used
-		if !used || next.parks == r.parks && next.acts == r.acts && next.fails == r.fails && next.result == r.result {
-			c.guess[key] = next
-			c.order = append(c.order, key)
-			return next
-		}
-		// The calls below saw the wrong result of a recursive call.
-		for _, k := range c.order[mark:] {
-			delete(c.guess, k)
-		}
-		c.order = c.order[:mark]
-		r = &laneCall{parks: next.parks, acts: next.acts, fails: next.fails, result: next.result, running: true}
-		c.guess[key] = r
+	c.quiet = true
+	r, ok := c.calls.Resolve(key, c.depth, func() lane.Summary { return c.body(key, free, args) })
+	c.quiet = quiet
+	if !ok {
+		c.giveUp()
+		return lane.Summary{Parks: true, Acts: true, Fails: true, Result: c.Clean}
 	}
-	c.giveUp()
-	return r
+	if quiet || c.gaveUp {
+		return r
+	}
+	c.done[key] = r
+	return c.body(key, free, args)
 }
 
 // laneBody is the analysis of one call.
 type laneBody struct {
 	*laneScan
-	*laneCall
-	key     string
-	f       *function
-	fn      *ssa.Function
-	escaped bool
-	env     map[ssa.Value]*lane.Fact
-	stops   []int // positions in the code that can suspend the actor
+	lane.Summary
+	key   lane.Context
+	f     *function
+	fn    *ssa.Function
+	env   map[ssa.Value]*lane.Fact
+	stops []int // positions in the code that can suspend the actor
 	bodyVisits
 }
 
-func (c *laneScan) body(key string, fn *ssa.Function, free, args []*lane.Fact, escaped bool) *laneCall {
+func (c *laneScan) body(key lane.Context, free, args []*lane.Fact) lane.Summary {
+	fn := key.Function
 	c.depth++
 	defer func() { c.depth-- }()
 	b := &laneBody{
-		laneScan: c, laneCall: &laneCall{},
-		key: key, f: c.modelExecution.compiledFunction(fn), fn: fn, escaped: escaped, env: map[ssa.Value]*lane.Fact{},
+		laneScan: c,
+		key:      key, f: c.modelExecution.compiledFunction(fn), fn: fn, env: map[ssa.Value]*lane.Fact{},
 		bodyVisits: bodyVisits{acting: map[ssa.Instruction]bool{}, failing: map[ssa.Instruction]bool{}},
 	}
 	for i, v := range fn.FreeVars {
@@ -699,12 +652,12 @@ func (c *laneScan) body(key string, fn *ssa.Function, free, args []*lane.Fact, e
 		b.markOwn()
 	}
 	b.finish()
-	return b.laneCall
+	return b.Summary
 }
 
 // pass evaluates every instruction and reports whether a fact changed.
 func (b *laneBody) pass() bool {
-	b.laneCall.result, b.stops, b.deferred = nil, b.stops[:0], false
+	b.Result, b.stops, b.deferred = nil, b.stops[:0], false
 	b.loops = map[*flow.Loop]bool{}
 	changed := false
 	for pc, ins := range b.f.code {
@@ -716,7 +669,7 @@ func (b *laneBody) pass() bool {
 			return false
 		}
 	}
-	b.parks = len(b.stops) > 0
+	b.Parks = len(b.stops) > 0
 	return changed
 }
 
@@ -1208,15 +1161,15 @@ type scannedObject struct {
 
 type laneAllocation struct {
 	site  ssa.Value
-	owner string
+	owner lane.Context
 	group int
 }
 
 // object returns what stands for the memory that an instruction allocates.
 func (b *laneBody) object(x ssa.Value) *lane.Object {
 	key := laneAllocation{site: x, owner: b.key}
-	if b.wide[b.fn] {
-		key.owner, key.group = "", b.id
+	if b.calls.Wide(b.fn) {
+		key.owner, key.group = lane.Context{}, b.id
 	}
 	o := b.objects[key]
 	if o == nil {
@@ -1643,10 +1596,10 @@ func (b *laneBody) returns(x *ssa.Return) {
 		}
 		f = b.Structured(parts)
 	}
-	if b.escaped {
+	if b.key.Escaped {
 		b.leave(x, "a closure returns the actor index where the check does not follow it", x.Results...)
 	}
-	old := b.laneCall.result
+	old := b.Result
 	next, ok := b.Join(old, f)
 	if !ok {
 		b.refuse(x, lane.MixedIndex)
@@ -1656,7 +1609,7 @@ func (b *laneBody) returns(x *ssa.Return) {
 			b.escape(was, x, lane.MixedIndex)
 		}
 	}
-	b.laneCall.result = next
+	b.Result = next
 }
 
 // callee resolves the function that a call runs and what it captured, or
@@ -1713,14 +1666,14 @@ func (b *laneBody) callOf(pc int, ins ssa.CallInstruction) *lane.Fact {
 		b.reject(ins, com.Args...) // no register shows where a saved argument comes from
 	}
 	r := b.call(fn, free, args, false)
-	if r.parks || b.yields[fn] {
+	if r.Parks || b.yields[fn] {
 		stop()
 	}
-	b.acting[ins], b.failing[ins] = r.acts, r.fails
-	if r.result == nil {
+	b.acting[ins], b.failing[ins] = r.Acts, r.Fails
+	if r.Result == nil {
 		return b.Clean
 	}
-	return r.result
+	return r.Result
 }
 
 // anyCall scans whatever a call can run that the scan cannot resolve. The

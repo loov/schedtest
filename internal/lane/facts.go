@@ -109,6 +109,9 @@ func (f *Fact) number() int {
 	if f == nil {
 		return 0
 	}
+	if f.id == 0 {
+		panic("lane: fact used before interning")
+	}
 	return f.id
 }
 
