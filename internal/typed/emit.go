@@ -386,6 +386,9 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 			return
 		}
 		c.arithmetic(x)
+	case *ssa.Field:
+		f := x.X.Type().Underlying().(*types.Struct).Field(x.Field)
+		c.line("%s=%s.%s", c.vars[x], c.expr(x.X), f.Name())
 	case *ssa.IndexAddr:
 		c.emitIndex(x)
 	case *ssa.ChangeType:

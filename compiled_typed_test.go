@@ -393,6 +393,7 @@ func TestTypedContinuations(t *testing.T) {
 		{"BranchLoop", graph(10, 13, 4, 4)},
 		{"FramedCalls", graph(29, 36, 8, 8)},
 		{"LocalOutput", graph(2, 2, 1, 1)},
+		{"Records", graph(11, 14, 4, 4)}, {"RecordLoop", graph(3, 3, 1, 1)}, {"RecordClosure", graph(4, 5, 2, 2)},
 		{"CatchDivision", graph(5, 6, 2, 2)},
 		{"Ignored", graph(19, 25, 7, 8)},
 		{"GuardedTree", graph(13, 15, 3, 3)},
@@ -584,6 +585,9 @@ func typedBenchmark(fn *ssa.Function) ([]byte, error) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("mutations", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "mutation_test.go", []string{"notification", "publish", "reuse", "increment", "readCursor"}, []string{"TestMutations"})
+	})
 	t.Run("constants", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "conversion_test.go", nil, []string{"TestConstantText", "TestIntegralConstants"})
 	})

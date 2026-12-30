@@ -290,6 +290,8 @@ func literal(x ssa.Value) (string, bool) {
 	return constant.StringVal(v.Value), true
 }
 
+func (c *compiler) resultType(t types.Type) bool { return registerType(t) || c.valueRecord(t) }
+
 func registerType(t types.Type) bool { return scalar(t) || fixed.IsTime(t) }
 func scalar(t types.Type) bool       { return wordScalar(t) || textType(t) }
 func textType(t types.Type) bool     { return types.Identical(t.Underlying(), types.Typ[types.String]) }
@@ -378,7 +380,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 		}
 	}
 	for _, p := range fn.Params {
-		if registerType(p.Type()) || c.concrete[p] != nil || c.valueRecord(p.Type()) {
+		if c.resultType(p.Type()) || c.concrete[p] != nil {
 			c.variable(p)
 		}
 	}
@@ -487,7 +489,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Phi:
-				if registerType(x.Type()) {
+				if c.resultType(x.Type()) {
 					c.variable(x)
 					continue
 				}
@@ -502,7 +504,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				if c.comm[tuple] != nil && signal(x.Type()) {
 					continue
 				}
-				if (assertion || call || c.comm[tuple] != nil || c.mapOps[tuple] != nil) && registerType(x.Type()) {
+				if (assertion || call || c.comm[tuple] != nil || c.mapOps[tuple] != nil) && c.resultType(x.Type()) {
 					c.variable(x)
 					continue
 				}
@@ -572,6 +574,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 				if scalar(x.X.Type()) && (x.Op == token.NOT || x.Op == token.SUB || x.Op == token.XOR) {
+					c.variable(x)
+					continue
+				}
+			case *ssa.Field:
+				if c.valueRecord(x.X.Type()) {
 					c.variable(x)
 					continue
 				}
@@ -787,8 +794,8 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			return at(fn, x.Pos(), "need a non-variadic package helper")
 		}
 		for r := range target.Signature.Results().Variables() {
-			if !registerType(r.Type()) {
-				return at(fn, x.Pos(), "need scalar helper results")
+			if !c.resultType(r.Type()) {
+				return at(fn, x.Pos(), "need scalar or plain record results")
 			}
 		}
 		for i, p := range target.Params {
@@ -831,7 +838,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		c.pc[x] = c.newPC()
 		c.calls[target] = append(c.calls[target], x)
 	}
-	if registerType(x.Type()) {
+	if c.resultType(x.Type()) {
 		c.variable(x)
 	}
 	return nil
