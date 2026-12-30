@@ -376,3 +376,20 @@ func TestDelay(t *testing.T) {
 		t.Fatal(msg, assertion)
 	}
 }
+
+// An identical bounds fault before registration must escape. A fault
+// on the next loop iteration after registration must unwind normally.
+func TestRecoveryLoop(t *testing.T) {
+	for i := range 3 {
+		var w RecoveryLoop
+		w.Init()
+		w.Resume(0, 0)
+		w.Resume(0, i)
+		for n := 0; !w.Actors[0].Done() && n < 4; n++ {
+			w.Resume(0, 0)
+		}
+		if !w.Actors[0].Done() || w.Actors[0].Limited() || hasFault(&w.Actors[0]) != (i == 2) {
+			t.Fatal(i, w.Actors[0])
+		}
+	}
+}

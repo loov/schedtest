@@ -393,6 +393,7 @@ func TestTypedContinuations(t *testing.T) {
 		{"BranchLoop", graph(10, 13, 4, 4)},
 		{"FramedCalls", graph(29, 36, 8, 8)},
 		{"LocalOutput", graph(2, 2, 1, 1)},
+		{"CatchDivision", graph(5, 6, 2, 2)},
 		{"Ignored", graph(19, 25, 7, 8)},
 		{"GuardedTree", graph(13, 15, 3, 3)},
 		{"Recursion", graph(61, 75, 15, 15)},
@@ -409,7 +410,7 @@ func TestTypedContinuations(t *testing.T) {
 
 func TestTypedSharedMemory(t *testing.T) {
 	checkTyped(t, loopDir, true, []typedFixture{{"capturedHelper", graph(6, 7, 2, 2)}, {"operandOrder", graph(7, 7, 1, 1)}, {"paired", graph(47, 64, 18, 36)}, {"capturedBound", graph(16, 16, 3, 3)}})
-	checkTyped(t, structDir, true, []typedFixture{{"StackWrite", graph(18, 27, 11, 21)}})
+	checkTyped(t, structDir, true, []typedFixture{{"StackWrite", graph(18, 27, 11, 21)}, {"CatchDivision", graph(9, 10, 2, 2)}})
 }
 
 func checkTyped(t *testing.T, dir string, shared bool, fixtures []typedFixture) {
@@ -476,7 +477,7 @@ func TestTypedStandalone(t *testing.T) {
 	for _, fn := range []*ssa.Function{
 		loadTestPackage(t, "examples/indexed").Func("Latency"), loadTestPackage(t, laneDir).Func("Collect"), loadTestPackage(t, atomicDir).Func("Panic"),
 		groups.Func("Blocked"), groups.Func("Duplicate"), rw.Func("WrongRead"), rw.Func("WrongWrite"),
-		pkg.Func("TreeBudget"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
+		pkg.Func("TreeBudget"), pkg.Func("RecoveryLoop"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
 		fixed.Func("NamedAssertion"), fixed.Func("HelperValues"), fixed.Func("Assert"), fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
 		channels.Func("NilPanic"), channels.Func("ErrorNilPanic"), channels.Func("CloseFirst"), channels.Func("Twice"), channels.Func("DeferredTwice"), channels.Func("DeferredNil"), channels.Func("DeferredPanic"), arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
 	} {
@@ -512,7 +513,7 @@ func TestTypedStandalone(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
-	checkOverlaySuite(t, dir, "TestDelay", "TestAssertions", "TestSparseSnapshot", "TestWorkerSize", "TestTreeBudget", "TestTextPanic", "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
+	checkOverlaySuite(t, dir, "TestRecoveryLoop", "TestDelay", "TestAssertions", "TestSparseSnapshot", "TestWorkerSize", "TestTreeBudget", "TestTextPanic", "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
 }
 
 func TestTypedRejections(t *testing.T) {

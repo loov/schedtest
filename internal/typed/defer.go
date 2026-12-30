@@ -35,7 +35,9 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 			if d.DeferStack != nil {
 				return at(fn, d.Pos(), "need an ordinary defer stack")
 			}
-			if _, literal := d.Call.Value.(*ssa.MakeClosure); literal {
+			if c.planRecovery(d) {
+				// The final deferred call can redirect an exit to the recovery block.
+			} else if _, literal := d.Call.Value.(*ssa.MakeClosure); literal {
 				// Bind captures when the scan reaches the registration.
 			} else if deferredClose(d) {
 				c.deferOffer(d, "close")
@@ -91,7 +93,9 @@ func (c *compiler) resumeDefers() {
 	for _, x := range c.exits {
 		c.line("case %d:goto resume%d", c.pc[x], c.pc[x])
 	}
-	c.line("default:w.release(id,s,len(s.pending)-1,s.exit%s);return}", c.passActed())
+	c.line("default:w.release(id,s,len(s.pending)-1,s.exit%s)", c.passActed())
+	c.resumeRecovery()
+	c.line("return}")
 }
 
 func (c *compiler) runDefers(x *ssa.RunDefers, live []spill) {
@@ -101,6 +105,7 @@ func (c *compiler) runDefers(x *ssa.RunDefers, live []spill) {
 		c.line("resume%d:", c.pc[x])
 	}
 	c.line("if !w.release(id,s,%s,%d%s){return}", c.level(x.Parent()), c.pc[x], c.passActed())
+	c.resumeRecovery()
 	c.restore(live)
 }
 
@@ -119,7 +124,9 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 	}
 	for i, d := range c.deferred {
 		c.line("if s.pending[level]&(1<<%d)!=0{", i)
-		if call, ok := c.deferredCalls[d]; ok {
+		if r := c.recoveries[d.Parent()]; r.d == d {
+			c.emitRecovery(r, i)
+		} else if call, ok := c.deferredCalls[d]; ok {
 			if call.site != nil {
 				pc := c.faultPC(c.panicFault(call.site))
 				if call.conditional {
@@ -193,7 +200,7 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 		c.line("}")
 	}
 	c.line("*s=%s{pc:exit};return false};level--}}", c.name)
-	if len(c.deferredCalls) > 0 {
+	if len(c.deferredCalls) > 0 || len(c.recoveries) > 0 {
 		c.line("func(s *%s)panicking(exit %sPC)bool{switch exit{", c.name, c.name)
 		for i, f := range c.faults {
 			if f.panicType != "" {
@@ -210,7 +217,7 @@ func (c *compiler) registerDefer(x *ssa.Defer) {
 	for _, v := range c.capturedOffsets(x) {
 		c.line("s.capture%d_%s[%s]=%s", i, c.vars[v], level, c.vars[v])
 	}
-	if c.pc[x] != 0 && !c.gaps[x] {
+	if c.pc[x] != 0 && !c.gaps[x] && len(x.Call.Args) == 2 {
 		if arg := x.Call.Args[1]; !isLiteral(arg) {
 			c.line("s.arg%d[%s]=%s", i, level, c.expr(arg))
 		}
@@ -233,7 +240,7 @@ func (c *compiler) pending(fields fields, pc types.Type) {
 	if c.suspends {
 		fields["exit"] = pc
 		for i, d := range c.deferred {
-			if c.pc[d] != 0 && !c.gaps[d] && !isLiteral(d.Call.Args[1]) {
+			if c.pc[d] != 0 && !c.gaps[d] && len(d.Call.Args) == 2 && !isLiteral(d.Call.Args[1]) {
 				fields["arg"+strconv.Itoa(i)] = types.NewArray(d.Call.Args[1].Type().Underlying(), levels)
 			}
 		}

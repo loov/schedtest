@@ -79,3 +79,24 @@ func NestedRecovery(s *st.Scenario) {
 		}
 	})
 }
+
+func catchDivision(a *st.Actor, n int) (failed bool) {
+	defer func() {
+		if recover() != nil {
+			failed = true
+		}
+	}()
+	a.Step("divide")
+	_ = 10 / n
+	return false
+}
+
+func CatchDivision(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		n := a.Choose("divisor", 2)
+		if catchDivision(a, n) != (n == 0) {
+			panic("wrong result")
+		}
+		a.Step("returned")
+	})
+}

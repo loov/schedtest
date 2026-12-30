@@ -169,7 +169,7 @@ func (c *compiler) emit() []byte {
 
 	for _, fn := range c.functions {
 		for _, b := range fn.Blocks {
-			if len(c.code(b)) == 0 || b == fn.Recover && len(b.Preds) == 0 {
+			if len(c.code(b)) == 0 || c.skipRecovery(b) {
 				continue
 			}
 			c.line("block%d:", c.blocks[b])
@@ -256,6 +256,7 @@ func (c *compiler) fail(f fault) {
 			c.saveDepth()
 		}
 		c.line("w.release(id,s,len(s.pending)-1,%d%s)", c.faultPC(f), c.passActed())
+		c.resumeRecovery()
 	} else {
 		c.recordFault(f)
 	}
@@ -589,7 +590,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	c.line("goto block%d", c.blocks[target.Blocks[0]])
 	if once.state == nil && !slices.ContainsFunc(target.Blocks, func(b *ssa.BasicBlock) bool {
 		_, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
-		return ok && b != target.Recover && len(c.code(b)) > 0
+		return ok && !c.skipRecovery(b) && len(c.code(b)) > 0
 	}) {
 		return
 	}
@@ -607,6 +608,21 @@ func (c *compiler) emitReturn(x *ssa.Return) {
 	}
 	if c.metered {
 		c.line("remaining--")
+	}
+	// An address private to this invocation dies with the frame. The
+	// return values have already been loaded into ordinary registers.
+	for _, a := range c.localOwners {
+		if a.Parent() != x.Parent() {
+			continue
+		}
+		v := c.cells[a]
+		if scalar(v.typ) {
+			c.line("%s=%s", v.reference(), zeroValue(v.typ))
+		} else {
+			for _, f := range v.members {
+				c.line("%s=%s", f.reference(), zeroValue(f.typ))
+			}
+		}
 	}
 	calls := c.calls[x.Parent()]
 	if c.levels != nil {

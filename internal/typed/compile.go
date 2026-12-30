@@ -229,6 +229,7 @@ type compiler struct {
 	callbacks            map[ssa.Value]*ssa.Function
 	deferred             []*ssa.Defer
 	deferredCalls        map[*ssa.Defer]deferredCall
+	recoveries           map[*ssa.Function]recovery
 	suspends             bool
 	exits                []*ssa.RunDefers
 	mutex                mutexOps
@@ -372,7 +373,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 		}
 	}
 	for _, b := range fn.Blocks {
-		if b == fn.Recover && len(b.Preds) == 0 {
+		if c.skipRecovery(b) {
 			continue
 		}
 		c.blocks[b] = len(c.blocks)
@@ -435,7 +436,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			case *ssa.Defer:
 				if slices.Contains(c.deferred, x) {
-					if deferredClose(x) {
+					if r := c.recoveries[fn]; r.d == x {
+						if r.dest != nil && (c.cells[r.dest] == nil || !c.cells[r.dest].local) {
+							return at(fn, x.Pos(), "need an actor-local recovery result")
+						}
+					} else if deferredClose(x) {
 						ch := c.channel(x.Call.Args[0])
 						if ch == nil || ch.byActor != nil {
 							return at(fn, x.Pos(), "need a fixed deferred channel")
