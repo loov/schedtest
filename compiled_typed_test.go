@@ -66,12 +66,25 @@ func TestTypedRWMutex(t *testing.T) {
 	})
 	checkTyped(t, rwDir, false, []typedFixture{
 		{"Readers", graph(68, 136, 69, 576)}, {"Mixed", graph(20, 30, 11, 21)}, {"Nested", graph(19, 29, 11, 21)},
-		{"Setup", graph(1, 1, 1, 1)}, {"TryRead", graph(3, 3, 1, 1)},
+		{"Setup", graph(1, 1, 1, 1)}, {"TryRead", graph(3, 3, 1, 1)}, {"TryWrite", graph(5, 5, 1, 1)},
 	})
 	checkTyped(t, rwDir, true, []typedFixture{
 		{"Mixed", graph(52, 81, 30, 380)}, {"SharedField", graph(157, 331, 175, 16100)},
 	})
-	checkTyped(t, "internal/compilertest/trylock", false, []typedFixture{{"Read", graph(68, 141, 74, 672)}})
+}
+
+func TestTypedTryLocks(t *testing.T) {
+	const dir = "internal/compilertest/trylock"
+	common := []typedFixture{
+		{"Read", graph(68, 141, 74, 672)}, {"Windows", graph(51, 80, 30, 167)},
+		{"FailedWrite", graph(26, 41, 16, 44)}, {"Join", graph(36, 57, 23, 66)},
+	}
+	checkTyped(t, dir, false, append(common,
+		typedFixture{"TryShared", graph(31, 46, 17, 44)}, typedFixture{"TryWhileRead", graph(26, 39, 15, 38)},
+	))
+	checkTyped(t, dir, true, append(common,
+		typedFixture{"TryShared", graph(47, 72, 27, 118)}, typedFixture{"TryWhileRead", graph(46, 71, 27, 141)},
+	))
 }
 
 func TestTypedLanes(t *testing.T) {

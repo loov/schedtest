@@ -8,9 +8,11 @@ import (
 )
 
 type rwMethods struct {
-	typ                                   types.Type
-	read, write, runlock, unlock, tryRead types.Object
-	drain                                 map[ssa.Instruction]int
+	typ                                             types.Type
+	read, write, runlock, unlock, tryRead, tryWrite types.Object
+	observable                                      bool
+	reserve, release                                map[ssa.Instruction]int
+	drain                                           map[ssa.Instruction]int
 }
 
 func rwMutexMethods(prog *ssa.Program) rwMethods {
@@ -23,8 +25,8 @@ func rwMutexMethods(prog *ssa.Program) rwMethods {
 		typ:  t,
 		read: syncMethod(t, "RLock"), write: syncMethod(t, "Lock"),
 		runlock: syncMethod(t, "RUnlock"), unlock: syncMethod(t, "Unlock"),
-		tryRead: syncMethod(t, "TryRLock"),
-		drain:   map[ssa.Instruction]int{},
+		tryRead: syncMethod(t, "TryRLock"), tryWrite: syncMethod(t, "TryLock"),
+		drain: map[ssa.Instruction]int{},
 	}
 }
 
@@ -89,17 +91,73 @@ func (c *compiler) rwBlocked(g offer, field string) string {
 	return field + ".Count<0||" + field + ".Writer!=0"
 }
 
-// The first gate competes for the writer mutex. Only after winning
-// that gate can a writer stop new readers. When the lock is free
-// acquisition completes in the same step as the announcement.
+// TryLock observes the internal writer mutex independently of the
+// reader count. A writer may have reserved it before announcing, or
+// reopened the lock to readers without releasing it to writers.
+// In both cases Writer is negative. Only an announcement is positive.
+func (c *compiler) planWriters() {
+	if !c.rw.observable {
+		return
+	}
+	c.rw.reserve = map[ssa.Instruction]int{}
+	c.rw.release = map[ssa.Instruction]int{}
+	add := func(x ssa.Instruction, phases map[ssa.Instruction]int) {
+		pc := c.newPC()
+		phases[x] = pc
+		c.offers = append(c.offers, offer{x, pc, "RWMutex.writer", 1})
+	}
+	for _, g := range c.offers {
+		if g.pc != c.pc[g.ins] {
+			continue
+		}
+		switch c.mutex.uses[g.ins].op {
+		case c.rw.write:
+			add(g.ins, c.rw.reserve)
+		case c.rw.tryWrite:
+			add(g.ins, c.rw.reserve)
+			add(g.ins, c.rw.release)
+		case c.rw.unlock:
+			add(g.ins, c.rw.release)
+		}
+	}
+}
+
+// Spill once across all phases of a writer operation. A failed
+// TryLock with readers still has to release the writer mutex.
 func (c *compiler) emitWriter(x *ssa.Call, live []spill) {
-	m := c.mutex.uses[x].cell.reference()
+	use := c.mutex.uses[x]
+	m := use.cell.reference()
 	c.saveDepth()
 	c.save(live)
-	c.line("s.pc=%d;return;resume%d:", c.pc[x], c.pc[x])
-	pc := c.rw.drain[x]
-	c.line("if %s.Count!=0{%s.Writer=1;s.pc=%d;return};resume%d:", m, m, pc, pc)
-	c.line("%s.Writer=0;%s.Count=-1", m, m)
+	pc := c.pc[x]
+	if c.gaps[x] {
+		c.line("if acted{s.pc=%d;return};resume%d:", pc, pc)
+	} else {
+		c.line("s.pc=%d;return;resume%d:", pc, pc)
+	}
+	if use.op == c.rw.tryWrite {
+		c.line("if %s.Count<0||%s.Writer!=0{goto failed%d}", m, m, pc)
+	}
+	if reserve := c.rw.reserve[x]; reserve != 0 {
+		c.line("%s.Writer=-1;s.pc=%d;return;resume%d:", m, reserve, reserve)
+	}
+	switch use.op {
+	case c.rw.write:
+		// Once announced the writer owns the next turn. No readers
+		// means it can acquire in the same step as the announcement.
+		drain := c.rw.drain[x]
+		c.line("if %s.Count!=0{%s.Writer=1;s.pc=%d;return};resume%d:", m, m, drain, drain)
+		c.line("%s.Writer=0;%s.Count=-1", m, m)
+	case c.rw.tryWrite:
+		c.line("if %s.Count==0{%s.Writer=0;%s.Count=-1;%s=true;goto finish%d}", m, m, m, c.vars[x], pc)
+		release := c.rw.release[x]
+		c.line("s.pc=%d;return;resume%d:%s.Writer=0", release, release, m)
+		c.line("failed%d:%s=false;finish%d:", pc, c.vars[x], pc)
+	case c.rw.unlock:
+		c.emitUnlock(x, "return")
+		release := c.rw.release[x]
+		c.line("%s.Writer=-1;s.pc=%d;return;resume%d:%s.Writer=0", m, release, release, m)
+	}
 	if c.mutex.observable && len(c.gaps) > 0 {
 		c.line("acted=true")
 	}

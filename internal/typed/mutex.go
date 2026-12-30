@@ -85,7 +85,8 @@ func (c *compiler) mutexCall(x ssa.CallInstruction) bool {
 		c.blocked[pc] = v
 	case c.mutex.unlock, c.rw.unlock, c.rw.runlock:
 		c.mutex.releases = append(c.mutex.releases, x)
-	case c.mutex.try, c.rw.tryRead:
+	case c.mutex.try, c.rw.tryRead, c.rw.tryWrite:
+		c.rw.observable = c.rw.observable || op == c.rw.tryWrite
 		c.mutex.observable = true
 		c.variable(x.(*ssa.Call))
 		c.pause(x, "try lock", 1)

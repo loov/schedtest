@@ -121,6 +121,10 @@ func (c *compiler) emitDefers() {
 				c.line("if w.Shared.%s<=0{*acted=true}", field)
 			}
 		} else {
+			release := c.rw.release[d]
+			if release != 0 {
+				c.line("if s.pc==%d{%s.Writer=0; s.pc=0;*acted=true}else{", release, c.mutex.uses[d].cell.reference())
+			}
 			if c.gaps[d] {
 				c.line("if *acted{s.pc=%d;s.exit=exit;return false};s.pc=0", c.pc[d])
 			}
@@ -128,6 +132,9 @@ func (c *compiler) emitDefers() {
 				c.line("*acted=true")
 			}
 			c.emitUnlock(d, "return false")
+			if release != 0 {
+				c.line("%s.Writer=-1;s.pc=%d;s.exit=exit;return false}", c.mutex.uses[d].cell.reference(), release)
+			}
 		}
 		c.line("s.pending[level]&^=1<<%d}", i)
 	}

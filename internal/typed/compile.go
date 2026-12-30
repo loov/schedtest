@@ -103,6 +103,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 	}
 	c.planRows()
 	c.planUnlocks()
+	c.planWriters()
 	if c.suspends {
 		for _, x := range c.exits {
 			c.pc[x] = c.newPC()
