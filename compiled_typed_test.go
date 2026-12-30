@@ -156,6 +156,8 @@ func typedMachine(fn *ssa.Function, code []byte) compiler.Source {
 					return nil
 				},
 			}
+			label,_:=m.Initial.Offer()
+			@st.BindLabels(&m,[]string{label})
 			@st.BindEntry(&m,nil)
 			return m
 		}`)

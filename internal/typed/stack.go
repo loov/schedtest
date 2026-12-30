@@ -74,6 +74,39 @@ func (c *compiler) stackDepth() int {
 	return visit(c.functions[0])
 }
 
+// A helper entered from a single constant-depth call in the actor can
+// reconstruct its countdown after a pause or child return. Other calls
+// (including a second entry with a different argument) need a saved slot.
+func (c *compiler) countdowns() map[ssa.Value]string {
+	derived := map[ssa.Value]string{}
+	for fn, calls := range c.calls {
+		var self []*ssa.Call
+		var root *ssa.Call
+		for _, x := range calls {
+			if x.Parent() == fn {
+				self = append(self, x)
+				continue
+			}
+			if root != nil || x.Parent() != c.functions[0] {
+				root = nil
+				break
+			}
+			root = x
+		}
+		if root == nil || len(self) == 0 {
+			continue
+		}
+		i, _, bad := fixed.Countdown(fn, self)
+		if bad != nil {
+			continue
+		}
+		if arg, ok := root.Call.Args[i].(*ssa.Const); ok {
+			derived[fn.Params[i]] = fmt.Sprintf("%s-(int(s.depth)-1)", c.expr(arg))
+		}
+	}
+	return derived
+}
+
 type spill struct {
 	local, slot, zero string
 }
@@ -82,6 +115,7 @@ type spill struct {
 // pause only ever occupies the top level, and the actor only the bottom.
 // Clear each slot when reading it back to keep snapshots canonical.
 func (c *compiler) layout(after map[*ssa.Call]liveSet) map[*ssa.Call][]spill {
+	derived := c.countdowns()
 	fields := map[string]string{}
 	saved := map[*ssa.Call][]spill{}
 	for call, live := range after {
@@ -98,6 +132,10 @@ func (c *compiler) layout(after map[*ssa.Call]liveSet) map[*ssa.Call][]spill {
 		counts := map[types.BasicKind]int{}
 		for _, v := range c.values {
 			if !live[v] {
+				continue
+			}
+			if expr, ok := derived[v]; ok {
+				saved[call] = append(saved[call], spill{local: c.vars[v], slot: expr})
 				continue
 			}
 			typ := v.Type().Underlying().(*types.Basic).Kind()

@@ -168,7 +168,9 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		c.line("if int(s.depth) == len(s.callers) { *s=%s{Limited:true,pc:%d};return }", c.name, len(c.pc)+1)
 	}
 	for _, f := range live {
-		c.line("%s=%s", f.slot, f.local)
+		if f.zero != "" {
+			c.line("%s=%s", f.slot, f.local)
+		}
 	}
 	if gate {
 		c.line("s.pc=%d;return;resume%d:", pc, pc)
@@ -201,7 +203,10 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		c.line("resume%d:", pc)
 	}
 	for _, f := range live {
-		c.line("%s=%s; %s=%s", f.local, f.slot, f.slot, f.zero)
+		c.line("%s=%s", f.local, f.slot)
+		if f.zero != "" {
+			c.line("%s=%s", f.slot, f.zero)
+		}
 	}
 }
 
