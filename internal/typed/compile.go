@@ -624,6 +624,13 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 				if cell := c.cells[x.X]; x.Op == token.MUL && cell != nil && cell.target != nil {
+					if cell.target.tryReaders != "" {
+						call, ok := singleUser(x).(*ssa.Call)
+						if !ok || call.Call.Value != x || c.observers[fn] || c.lanes != nil {
+							return at(fn, x.Pos(), "need a direct call to the registered try method")
+						}
+						c.usesIndex = true
+					}
 					if choices := cell.target.byActor; choices != nil {
 						if c.observers[fn] || c.lanes != nil || len(choices) != len(c.entries) {
 							return at(fn, x.Pos(), "need a fixed actor registration for callback selection")

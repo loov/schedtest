@@ -158,6 +158,11 @@ func (c *compiler) emitWriter(x *ssa.Call, live []spill) {
 		c.line("s.pc=%d;return;resume%d:", pc, pc)
 	}
 	if use.op == c.rw.tryWrite {
+		if bound := c.cells[x.Call.Value]; bound != nil && bound.tryReaders != "" {
+			c.line("if %s{", bound.tryReaders)
+			c.emitMutex(x, mutexUse{c.rw.tryRead, use.cell})
+			c.line("goto finish%d}", pc)
+		}
 		c.line("if %s.Count<0||%s.Writer!=0{goto failed%d}", m, m, pc)
 	}
 	if reserve := c.rw.reserve[x]; reserve != 0 {

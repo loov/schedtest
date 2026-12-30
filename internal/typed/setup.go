@@ -36,6 +36,7 @@ type cell struct {
 	input                  string
 	body                   closure
 	byActor                []*ssa.Function
+	tryReaders             string
 	local, private, handle bool
 	stacked                bool
 	indexed                bool

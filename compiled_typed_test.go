@@ -96,6 +96,7 @@ func TestTypedSetupBindings(t *testing.T) {
 
 func TestTypedSetupHelpers(t *testing.T) {
 	checkTyped(t, setupHelperDir, false, []typedFixture{
+		{"Modes", graph(21, 32, 13, 31)},
 		{"Branch", graph(1, 1, 1, 1)},
 		{"Distinct", graph(8, 12, 5, 6)},
 		{"PartialAlias", graph(7, 12, 6, 6)},
@@ -103,6 +104,7 @@ func TestTypedSetupHelpers(t *testing.T) {
 		{"Shared", graph(8, 12, 5, 6)},
 		{"ReturnedArgument", graph(8, 12, 5, 6)},
 	})
+	checkTyped(t, setupHelperDir, true, []typedFixture{{"Modes", graph(31, 50, 21, 111)}})
 }
 
 const choicesDir = "internal/compilertest/progress"

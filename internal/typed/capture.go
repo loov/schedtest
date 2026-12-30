@@ -110,6 +110,9 @@ func (s *initializer) project(cells []*cell, depth int) *cell {
 		fn := first.body.fn
 		for _, v := range cells {
 			if v != nil && v.body.fn != fn {
+				if s.boundTry(fn) {
+					return s.projectTry(cells, first)
+				}
 				// For different capture-free functions the registration
 				// itself supplies the selector. No environment is shared.
 				result.byActor = make([]*ssa.Function, len(cells))
@@ -240,4 +243,43 @@ func (s *initializer) table(t types.Type) *captureTable {
 	}
 	s.tables = append(s.tables, table)
 	return table
+}
+
+// A shared RWMutex can supply both try methods to the same registration
+// helper. Reserve the writer phases, then skip them for the readers.
+func (s *initializer) projectTry(cells []*cell, first *cell) *cell {
+	if len(first.body.captures) != 1 || len(cells) != len(s.entries) {
+		return nil
+	}
+	mu := first.body.captures[0]
+	if mu == nil || !s.isRW(mu.typ) {
+		return nil
+	}
+	var writer closure
+	var readers []string
+	for i, v := range cells {
+		if v == nil {
+			continue
+		}
+		if !s.boundTry(v.body.fn) || len(v.body.captures) != 1 || v.body.captures[0] != mu {
+			return nil
+		}
+		switch v.body.fn.Object() {
+		case s.rw.tryRead:
+			readers = append(readers, fmt.Sprintf("%d:true", i))
+		case s.rw.tryWrite:
+			writer = v.body
+		default:
+			return nil
+		}
+	}
+	if writer.fn == nil || len(readers) == 0 {
+		return nil
+	}
+	dst := writer.fn.FreeVars[0]
+	if s.cells[dst] != nil && s.cells[dst] != mu {
+		return nil
+	}
+	s.cells[dst] = mu
+	return &cell{typ: first.typ, body: writer, tryReaders: fmt.Sprintf("[%d]bool{%s}[id]", len(cells), strings.Join(readers, ","))}
 }
