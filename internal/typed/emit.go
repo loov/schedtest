@@ -16,6 +16,11 @@ func (c *compiler) jump(from, to *ssa.BasicBlock) {
 	var lhs, rhs []string
 	edgeMoves(from, to, func(phi *ssa.Phi, v ssa.Value) {
 		lhs = append(lhs, c.vars[phi])
+		if c.views.values[phi] {
+			src, _ := c.actorDescriptor(v)
+			rhs = append(rhs, src)
+			return
+		}
 		if r := c.receivers[phi]; r != nil {
 			i := r.index(c.concrete[v])
 			rhs = append(rhs, fmt.Sprintf("%s{Kind:%d,V%d:%s}", r.layout, i, i, c.expr(v)))

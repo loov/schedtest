@@ -534,7 +534,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Phi:
-				if c.choiceView(x) || c.pointerJoin(x) || c.callbackJoin(x) || c.receiverJoin(x) {
+				if c.viewJoin(x) || c.choiceView(x) || c.pointerJoin(x) || c.callbackJoin(x) || c.receiverJoin(x) {
 					continue
 				}
 				if c.resultType(x.Type()) {
@@ -838,7 +838,11 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		return nil
 	}
 	if c.appends[x] != nil {
-		if _, captured := args[0].(*ssa.UnOp); captured {
+		if v := c.cells[args[0]]; v != nil && v.length != nil {
+			store, ok := singleUser(x).(*ssa.Store)
+			if !ok || c.cells[store.Addr] == nil || c.cells[store.Addr].target != v {
+				return at(fn, x.Pos(), "need an in-place header update")
+			}
 			c.variable(x)
 		} else if !c.planGrowth(x, args[0]) {
 			return at(fn, x.Pos(), "need a bounded append to an actor view")

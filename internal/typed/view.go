@@ -192,6 +192,10 @@ func (c *compiler) actorView(v ssa.Value) bool {
 					return false
 				}
 			}
+		case *ssa.Phi:
+			if !singleVisit(x.Block()) || !c.actorView(x) {
+				return false
+			}
 		case *ssa.Slice:
 			if !c.actorView(x) {
 				return false
@@ -208,10 +212,32 @@ func (c *compiler) actorView(v ssa.Value) bool {
 	return true
 }
 
-func (c *compiler) sliceSource(x *ssa.Slice) (string, bool) {
-	v := c.cells[x.X]
-	if v != nil && v.local && v.array && v.indexValue == nil && v.backing != nil && !v.backing.private && c.actors[x.Parent()] && c.actorView(x) {
+// A phi copies the descriptor of the edge taken. Both the original
+// view and the result of an append can remain live independently.
+func (c *compiler) viewJoin(p *ssa.Phi) bool {
+	t, ok := p.Type().Underlying().(*types.Slice)
+	if !ok || !scalar(t.Elem()) || !c.actors[p.Parent()] || !singleVisit(p.Block()) || !c.actorView(p) {
+		return false
+	}
+	for _, edge := range p.Edges {
+		if _, ok := c.actorDescriptor(edge); !ok {
+			return false
+		}
+	}
+	return c.bindView(p)
+}
+
+func (c *compiler) actorDescriptor(src ssa.Value) (string, bool) {
+	v := c.cells[src]
+	if v != nil && v.local && v.array && v.indexValue == nil && v.backing != nil && !v.backing.private && v.length == nil {
 		return c.arrayDescriptor(v)
+	}
+	return c.viewOperand(src)
+}
+
+func (c *compiler) sliceSource(x *ssa.Slice) (string, bool) {
+	if v := c.cells[x.X]; v != nil && v.local && c.actors[x.Parent()] && c.actorView(x) {
+		return c.actorDescriptor(x.X)
 	}
 	return c.viewOperand(x.X)
 }

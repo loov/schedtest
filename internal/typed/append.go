@@ -70,16 +70,10 @@ func (c *compiler) planAppends() error {
 				if array == nil || !array.array || len(array.backing.columns) > 0 {
 					return at(fn, x.Pos(), "need a fixed append backing")
 				}
-				for _, user := range *x.Referrers() {
-					switch u := user.(type) {
-					case *ssa.DebugRef:
-						continue
-					case *ssa.Store:
-						if c.cells[u.Addr] == header {
-							continue
-						}
-					}
-					return at(fn, x.Pos(), "need the appended header stored back to the same slice")
+				store, ok := singleUser(x).(*ssa.Store)
+				if !ok || c.cells[store.Addr] != header {
+					// The result can instead be an independent actor view.
+					continue
 				}
 				if array.length == nil {
 					n := len(array.members)
@@ -172,25 +166,32 @@ func (c *compiler) emitAppend(x *ssa.Call, stores []*ssa.Store) {
 // Use the original addresses on reuse and copy the live prefix only
 // when the requested length exceeds the actual capacity.
 func (c *compiler) planGrowth(x *ssa.Call, src ssa.Value) bool {
-	if !c.views.values[src] || !c.actorView(x) {
+	if !c.actors[x.Parent()] || !c.actorView(x) {
+		return false
+	}
+	if _, ok := c.actorDescriptor(src); !ok {
 		return false
 	}
 	var capacity int
-	switch from := src.(type) {
-	case *ssa.Slice:
-		base := c.cells[from.X]
-		if base == nil || !base.array {
+	if fixed := c.cells[src]; fixed != nil {
+		capacity = cap(fixed.members)
+	} else {
+		switch from := src.(type) {
+		case *ssa.Slice:
+			base := c.cells[from.X]
+			if base == nil || !base.array {
+				return false
+			}
+			capacity = cap(base.members)
+		case *ssa.Call:
+			a := c.views.growth[from]
+			if a == nil {
+				return false
+			}
+			capacity = len(a.members)
+		default:
 			return false
 		}
-		capacity = cap(base.members)
-	case *ssa.Call:
-		a := c.views.growth[from]
-		if a == nil {
-			return false
-		}
-		capacity = len(a.members)
-	default:
-		return false
 	}
 	n := max(capacity+len(c.appends[x]), 2*capacity)
 	if n > 64 {
@@ -212,7 +213,8 @@ func (c *compiler) planGrowth(x *ssa.Call, src ssa.Value) bool {
 
 func (c *compiler) emitGrowth(x *ssa.Call, a *cell, stores []*ssa.Store) {
 	elem := a.typ.(*types.Array).Elem().Underlying().(*types.Basic)
-	c.line("{dst:=%s; roots:=%s", c.vars[x.Call.Args[0]], c.addressTable(elem, false))
+	src, _ := c.actorDescriptor(x.Call.Args[0])
+	c.line("{dst:=%s; roots:=%s", src, c.addressTable(elem, false))
 	if len(stores) == 0 {
 		c.line("n:=dst[1]*2")
 	} else {
@@ -248,6 +250,10 @@ func liveView(v ssa.Value, live liveSet) bool {
 			}
 		case *ssa.Call:
 			if b, ok := x.Call.Value.(*ssa.Builtin); ok && b.Object() == types.Universe.Lookup("append") && liveView(x, live) {
+				return true
+			}
+		case *ssa.Phi:
+			if liveView(x, live) {
 				return true
 			}
 		case *ssa.Slice:
