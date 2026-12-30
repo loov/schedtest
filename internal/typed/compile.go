@@ -69,7 +69,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 	c := &compiler{
 		operands: cfg.Operands, ordered: map[*ssa.BasicBlock][]ssa.Instruction{}, moved: map[ssa.Instruction]*ssa.BasicBlock{},
 		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, panicType: cfg.PanicType, handles: map[ssa.Value]bool{},
-		rw: rwMutexMethods(setup.Prog), cond: condMethods(setup.Prog), group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
+		once: onceMethods(setup.Prog), rw: rwMutexMethods(setup.Prog), cond: condMethods(setup.Prog), group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
 		step: step, choose: choose, fatal: fatal, fatalf: method("Actor", "Fatalf"), named: method("Actor", "ChooseNamed"),
 		options: map[ssa.Instruction][]string{}, dynamic: map[ssa.Instruction]ssa.Value{},
@@ -97,6 +97,9 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 		if err := c.scan(c.functions[i]); err != nil {
 			return nil, err
 		}
+	}
+	if err := c.validateOnce(); err != nil {
+		return nil, err
 	}
 	if c.lanes != nil && len(c.ops) > 0 {
 		return nil, at(setup, setup.Pos(), "lane verification needs channel transfer identities")
@@ -128,6 +131,7 @@ type offer struct {
 }
 
 type compiler struct {
+	once                 onceOps
 	groups               []actorGroup
 	frame                fields
 	usesIndex            bool
@@ -246,6 +250,9 @@ func (c *compiler) scan(fn *ssa.Function) error {
 	}
 	for _, b := range fn.Blocks {
 		for _, ins := range c.code(b) {
+			if a, ok := ins.(*ssa.Alloc); ok {
+				c.bindParameter(a)
+			}
 			if field, ok := ins.(*ssa.FieldAddr); ok && c.address(field) == nil {
 				return at(fn, field.Pos(), "need a fixed record field")
 			}
@@ -508,6 +515,9 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if c.observers[fn] {
 		return at(fn, x.Pos(), "need an arithmetic helper in scenario check")
 	}
+	if c.once.do != nil && target.Object() == c.once.do {
+		return c.onceCall(x)
+	}
 	if c.groupCall(x) || c.condCall(x) {
 		return nil
 	}
@@ -644,6 +654,9 @@ func (c *compiler) bindFunction(dst, src ssa.Value) bool {
 }
 
 func (c *compiler) callee(call *ssa.Call) *ssa.Function {
+	if op := c.once.calls[call]; op.callback != nil {
+		return op.callback
+	}
 	if fn := c.callbacks[call.Call.Value]; fn != nil {
 		return fn
 	}

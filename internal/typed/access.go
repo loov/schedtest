@@ -204,10 +204,17 @@ func (c *compiler) writes(j journal, first ssa.Instruction, resume bool) uint64 
 				}
 			case *ssa.Return:
 				for _, call := range c.calls[x.Parent()] {
+					if c.once.calls[call].callback != nil {
+						mask |= j.shared
+					}
 					body := c.containing(call)
 					walk(body[slices.Index(body, ssa.Instruction(call))+1:])
 				}
 			case *ssa.Call:
+				if c.once.calls[x].callback != nil {
+					mask = j.all
+					return
+				}
 				if _, ok := c.direct[x]; ok {
 					continue
 				}

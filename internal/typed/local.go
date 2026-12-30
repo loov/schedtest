@@ -75,50 +75,11 @@ func (c *compiler) actorLocal(a *ssa.Alloc) bool {
 		return false
 	}
 	t := a.Type().(*types.Pointer).Elem()
-	v := &cell{typ: t, local: true}
-	switch {
-	case scalar(t):
-		v.field = fmt.Sprintf("local%d", len(c.locals))
-		c.locals = append(c.locals, v)
-	case types.Identical(t, a.Parent().Params[0].Type()):
-		// The address of the current handle can be captured, but its
-		// initializer must dominate every read and closure creation.
-		var store *ssa.Store
-		for _, user := range *a.Referrers() {
-			if x, ok := user.(*ssa.Store); ok {
-				if store != nil || x.Addr != a || x.Val != a.Parent().Params[0] {
-					return false
-				}
-				store = x
-			}
-		}
-		if store == nil {
-			return false
-		}
-		for _, user := range *a.Referrers() {
-			switch user.(type) {
-			case *ssa.DebugRef, *ssa.Store:
-				continue
-			case *ssa.UnOp, *ssa.MakeClosure:
-			default:
-				return false
-			}
-			if !store.Block().Dominates(user.Block()) {
-				return false
-			}
-			if store.Block() == user.Block() {
-				code := c.code(store.Block())
-				if slices.Index(code, ssa.Instruction(store)) >= slices.Index(code, user) {
-					return false
-				}
-			}
-		}
-		v.handle = true
-		c.omit[store] = true
-		c.access(store, "write")
-	default:
+	if !scalar(t) {
 		return false
 	}
+	v := &cell{typ: t, local: true, field: fmt.Sprintf("local%d", len(c.locals))}
+	c.locals = append(c.locals, v)
 	c.cells[a] = v
 	c.omit[a] = true
 	return true
@@ -129,4 +90,52 @@ func (v *cell) reference() string {
 		return "s." + v.field
 	}
 	return "w.Shared." + v.field
+}
+
+// A captured pointer parameter often has its own address in SSA. One
+// dominating initialization lets every load reuse the caller's cell.
+func (c *compiler) bindParameter(a *ssa.Alloc) bool {
+	t := a.Type().(*types.Pointer).Elem()
+	if _, ok := t.Underlying().(*types.Pointer); !ok {
+		return false
+	}
+	var store *ssa.Store
+	for _, user := range *a.Referrers() {
+		if x, ok := user.(*ssa.Store); ok {
+			if store != nil || x.Addr != a {
+				return false
+			}
+			store = x
+		}
+	}
+	if store == nil {
+		return false
+	}
+	for _, user := range *a.Referrers() {
+		switch user.(type) {
+		case *ssa.DebugRef, *ssa.Store:
+			continue
+		case *ssa.UnOp, *ssa.MakeClosure:
+		default:
+			return false
+		}
+		if !store.Block().Dominates(user.Block()) {
+			return false
+		}
+		if store.Block() == user.Block() {
+			code := c.code(store.Block())
+			if slices.Index(code, ssa.Instruction(store)) >= slices.Index(code, user) {
+				return false
+			}
+		}
+	}
+
+	p, ok := store.Val.(*ssa.Parameter)
+	if !ok || c.cells[p] == nil && !c.handles[p] {
+		return false
+	}
+	c.cells[a] = &cell{typ: t, target: c.cells[p], handle: c.handles[p]}
+	c.omit[a], c.omit[store] = true, true
+	c.access(store, "write")
+	return true
 }

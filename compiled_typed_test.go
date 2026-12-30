@@ -60,6 +60,9 @@ func TestTypedChoices(t *testing.T) {
 
 const rwDir = "internal/compilertest/rwmutex"
 
+func TestTypedOnce(t *testing.T) {
+	checkTyped(t, caseDir, false, []typedFixture{{"OnceStep", graph(19, 30, 12, 26)}, {"OnceAtomic", graph(19, 30, 12, 26)}})
+}
 func TestTypedRWMutex(t *testing.T) {
 	checkTyped(t, "internal/compilertest/setuplock", false, []typedFixture{
 		{"Branch", graph(11, 18, 8, 16)}, {"Overlap", graph(27, 50, 24, 55)},
@@ -412,6 +415,7 @@ func TestTypedStandalone(t *testing.T) {
 }
 
 func TestTypedRejections(t *testing.T) {
+	rejectTyped(t, caseDir, "oncePanic", "onceFault", "onceNil", "onceNested", "onceDefer")
 	rejectTyped(t, "internal/compilertest/fixed", "SharedArgs", "LateStore", "AliasArgs", "PointerArg", "DynamicWidth", "NamedError")
 	rejectTyped(t, rwDir, "EscapeLocker", "MutableLocker", "ReboundLocker")
 	rejectTyped(t, mutexDir, "RebindCond", "ChangeLocker", "ReplaceSignal")
@@ -550,6 +554,9 @@ func TestTypedCoverage(t *testing.T) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("barrier", func(t *testing.T) {
+		checkTypedWorkflow(t, "examples/barrier", []string{"Batch"}, []string{"TestBatch"})
+	})
 	t.Run("mailbox", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/mailbox", []string{"Contended"}, []string{"TestWaiterSymmetry"})
 	})

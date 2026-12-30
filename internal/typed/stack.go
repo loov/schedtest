@@ -131,6 +131,11 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) (map[ssa.Instructio
 		} else if c.levels != nil {
 			index = fmt.Sprintf("[%d]", c.levels[call.Parent()]-1)
 		}
+		// Once.Do can park at the stack limit and return without
+		// invoking a callback. Its final gate still needs a spill.
+		if len(c.once.calls) > 0 && c.depth == c.limit && size > 0 {
+			size = c.depth
+		}
 		counts := map[types.BasicKind]int{}
 		for _, v := range c.values {
 			if !live[v] {

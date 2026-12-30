@@ -270,6 +270,8 @@ func (c *compiler) storageType(v *cell) types.Type {
 		t = word
 	} else if c.group.typ != nil && types.Identical(v.typ, c.group.typ) {
 		t = types.Typ[types.Int32]
+	} else if c.isOnce(v.typ) {
+		t = types.Typ[types.Uint8]
 	} else if c.isRW(v.typ) {
 		t = rwStorage()
 	} else if c.mutex.typ != nil && types.Identical(v.typ, c.mutex.typ) {
@@ -346,7 +348,7 @@ func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, err
 		return v, nil
 	case c.cond.typ != nil && types.Identical(t, c.cond.typ):
 		return c.newCond(label), nil
-	case c.isRW(t), scalar(t), fixed.AtomicScalar(t) != nil, c.group.typ != nil && types.Identical(t, c.group.typ), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
+	case c.isOnce(t), c.isRW(t), scalar(t), fixed.AtomicScalar(t) != nil, c.group.typ != nil && types.Identical(t, c.group.typ), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
 		v.field = fmt.Sprintf("X%d", len(c.shared))
 		c.shared = append(c.shared, v)
 	default:

@@ -81,7 +81,9 @@ func (c *compiler) emit() []byte {
 			c.line("case %d:return %schannelOfferSSA(&w.Channels,id)", g.pc, c.world)
 		} else if cell := c.blocked[g.pc]; cell != nil {
 			test := "w.Shared." + cell.field
-			if c.isRW(cell.typ) {
+			if c.isOnce(cell.typ) {
+				test += "==1"
+			} else if c.isRW(cell.typ) {
 				test = c.rwBlocked(g, test)
 			} else if c.group.typ != nil && types.Identical(cell.typ, c.group.typ) {
 				test += "!=0"
@@ -419,11 +421,19 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		}
 		return
 	}
+	once := c.once.calls[x]
+	if once.state != nil {
+		c.save(live)
+		c.saveDepth()
+		c.line("s.pc=%d;return;resume%d:", once.gate, once.gate)
+		c.line("if %s==2{goto resume%d}; %s=1", once.state.reference(), pc, once.state.reference())
+	}
 	if c.depth == c.limit {
 		c.line("if int(depth) == len(s.callers) { *s=%s{pc:%d};return }", c.name, c.lastPC+2)
 	}
-	c.save(live)
-
+	if once.state == nil {
+		c.save(live)
+	}
 	if c.levels == nil {
 		c.line("s.callers[depth]=%d; depth++", pc)
 	}
@@ -440,13 +450,16 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		c.line("%s=%s", strings.Join(lhs, ","), strings.Join(rhs, ","))
 	}
 	c.line("goto block%d", c.blocks[target.Blocks[0]])
-	if !slices.ContainsFunc(target.Blocks, func(b *ssa.BasicBlock) bool {
+	if once.state == nil && !slices.ContainsFunc(target.Blocks, func(b *ssa.BasicBlock) bool {
 		_, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
 		return ok && b != target.Recover
 	}) {
 		return
 	}
 	c.line("resume%d:", pc)
+	if once.state != nil {
+		c.line("%s=2", once.state.reference())
+	}
 	c.restore(live)
 }
 
