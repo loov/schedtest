@@ -6,19 +6,32 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"unicode/utf8"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
-// Generic instantiation can leave an integral float or complex value
-// in an integer SSA constant. Use its Go type for folding, bounds,
-// emitted literals and panic reports.
+// Instantiation can change the type without converting the value,
+// as in T('β') for T ~string or T(3.0) for T ~int. Apply the Go
+// conversion before folding, comparing or emitting the constant.
 func normalized(k *ssa.Const) *ssa.Const {
-	if k != nil && k.Value != nil && k.Value.Kind() != constant.Int {
-		if b, ok := k.Type().Underlying().(*types.Basic); ok && b.Info()&types.IsInteger != 0 {
-			return ssa.NewConst(constant.ToInt(k.Value), k.Type())
+	if k == nil || k.Value == nil {
+		return k
+	}
+	b, ok := k.Type().Underlying().(*types.Basic)
+	if !ok {
+		return k
+	}
+	if b.Info()&types.IsInteger != 0 && k.Value.Kind() != constant.Int {
+		return ssa.NewConst(constant.ToInt(k.Value), k.Type())
+	}
+	if b.Kind() == types.String && k.Value.Kind() == constant.Int {
+		n, ok := constant.Int64Val(k.Value)
+		if !ok || n < 0 || n > utf8.MaxRune {
+			n = utf8.RuneError
 		}
+		return ssa.NewConst(constant.MakeString(string(rune(n))), k.Type())
 	}
 	return k
 }
