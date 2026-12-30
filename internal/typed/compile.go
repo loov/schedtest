@@ -126,6 +126,13 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 	if err := c.mapParameters(); err != nil {
 		return nil, err
 	}
+	c.packArrays()
+	c.planRows()
+	for ins, use := range c.mutex.uses {
+		if v := use.cell; v.indexValue != nil && !c.privateColumn(v.backing) {
+			return nil, at(ins.Parent(), ins.Pos(), "need an actor-owned mutex column")
+		}
+	}
 	if cfg.Locks.Holders {
 		if err := c.localReleases(); err != nil {
 			return nil, err
@@ -144,8 +151,6 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 			}
 		}
 	}
-	c.packArrays()
-	c.planRows()
 	c.planUnlocks()
 	c.planWriters()
 	if err := c.planReaders(); err != nil {

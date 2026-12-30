@@ -284,6 +284,11 @@ func (c *compiler) localReleases() error {
 					continue
 				}
 				use, ok := c.mutex.uses[ins]
+				// The lane proof binds every selection of this column to
+				// the actor's row, even across distinct index instructions.
+				if ok && use.cell.indexValue != nil {
+					use.cell = use.cell.backing
+				}
 				if c.cond.join[ins] != 0 {
 					mu := c.cond.ops[ins].locker.target
 					if mu.reader != nil {

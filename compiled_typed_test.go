@@ -588,6 +588,7 @@ func typedBenchmark(fn *ssa.Function) ([]byte, error) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("lanemutex", func(t *testing.T) { checkTypedPackage(t, modelDir, "lanes_test.go", nil, []string{"TestLaneMutexKey"}) })
 	t.Run("mutations", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "mutation_test.go", []string{"notification", "publish", "reuse", "increment", "readCursor"}, []string{"TestMutations"})
 	})

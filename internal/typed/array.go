@@ -26,16 +26,21 @@ func (c *compiler) recordArray(x ssa.Value, v *cell, a *types.Array, record *typ
 		v.members[i] = &cell{typ: a.Elem()}
 	}
 	for f := range record.Fields() {
-		if !scalar(f.Type()) {
-			return nil, at(x.Parent(), x.Pos(), "need scalar record elements")
+		storage := f.Type()
+		if c.mutex.typ != nil && types.Identical(storage, c.mutex.typ) {
+			storage = types.Typ[types.Bool]
+		} else if !scalar(storage) {
+			return nil, at(x.Parent(), x.Pos(), "need scalar or mutex record elements")
 		}
-		col, err := c.allocate(x, types.NewArray(f.Type(), a.Len()), v.label+"."+f.Name())
+		col, err := c.allocate(x, types.NewArray(storage, a.Len()), v.label+"."+f.Name())
 		if err != nil {
 			return nil, err
 		}
 		v.columns = append(v.columns, col)
 		for i, elem := range v.members {
-			elem.members = append(elem.members, col.member(i))
+			member := col.member(i)
+			member.typ = f.Type()
+			elem.members = append(elem.members, member)
 		}
 	}
 	return v, nil
@@ -289,8 +294,8 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 		return &cell{typ: t, backing: a.backing, local: a.backing.local, subscript: c.vars[x], indexValue: x, field: fmt.Sprintf("%s[%s]", a.field, c.vars[x])}
 	}
 	dst := element(base, elem)
-	for _, column := range base.backing.columns {
-		dst.members = append(dst.members, element(column, column.typ.Underlying().(*types.Array).Elem()))
+	for i, column := range base.backing.columns {
+		dst.members = append(dst.members, element(column, elem.Underlying().(*types.Struct).Field(i).Type()))
 	}
 	if rowValue(elem) {
 		dst.initArray(elem.Underlying().(*types.Array).Len())

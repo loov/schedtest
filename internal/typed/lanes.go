@@ -34,7 +34,7 @@ func (s *initializer) declareLanes(x *ssa.Call, infer bool) error {
 		n = s.bound(args[2], -1)
 	} else {
 		column = s.cells[args[2]]
-		if column == nil || !column.array || len(column.backing.columns) > 0 || column.offset != 0 || len(column.members) != cap(column.members) {
+		if column == nil || !column.array || column.offset != 0 || len(column.members) != cap(column.members) {
 			return at(x.Parent(), x.Pos(), "need a full lane slice")
 		}
 		n = len(column.members)
@@ -91,7 +91,13 @@ func (c *compiler) bindLanes(src *fixed.Source) {
 	if c.lanes.exchange {
 		var columns []column
 		for _, v := range c.lanes.columns {
-			columns = append(columns, column{v.field, v.member(0).typ})
+			if len(v.backing.columns) == 0 {
+				columns = append(columns, column{v.field, v.member(0).typ})
+				continue
+			}
+			for _, col := range v.backing.columns {
+				columns = append(columns, column{col.field, col.typ.Underlying().(*types.Array).Elem()})
+			}
 		}
 		c.rowOrder(src, []actorGroup{{0, len(c.entries)}}, columns)
 	} else {
@@ -154,7 +160,26 @@ func (c *compiler) planRows() {
 			}
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.BinOp, *ssa.Convert, *ssa.ChangeType:
+			case *ssa.FieldAddr:
+				a, ok := x.X.(*ssa.IndexAddr)
+				if !ok || addresses[a] == nil {
+					return
+				}
 			case *ssa.Call:
+				if use := c.mutex.uses[x]; use.cell != nil {
+					if x.Call.IsInvoke() || len(x.Call.Args) != 1 {
+						return
+					}
+					field, ok := x.Call.Args[0].(*ssa.FieldAddr)
+					if !ok {
+						return
+					}
+					a, ok := field.X.(*ssa.IndexAddr)
+					if !ok || addresses[a] == nil || use.op != c.mutex.lock && use.op != c.mutex.unlock {
+						return
+					}
+					continue
+				}
 				target := x.Call.StaticCallee()
 				if target == nil {
 					return
@@ -171,6 +196,11 @@ func (c *compiler) planRows() {
 					indices[x] = true
 				}
 			case *ssa.Store:
+				if field, ok := x.Addr.(*ssa.FieldAddr); ok {
+					if a, ok := field.X.(*ssa.IndexAddr); ok && addresses[a] != nil {
+						continue
+					}
+				}
 				if a, ok := x.Addr.(*ssa.IndexAddr); !ok || addresses[a] == nil {
 					dst := c.cells[x.Addr]
 					if dst == nil || !scalar(dst.typ) || !slices.Contains(c.shared, dst) {
@@ -202,6 +232,11 @@ func (c *compiler) planRows() {
 	// offset across a choice would keep it after a row permutation.
 	for a, col := range addresses {
 		c.cells[a].field = col.field + "[id]"
+		for i := range col.backing.columns {
+			v := c.cells[a].members[i]
+			v.field = v.backing.field + "[id]"
+			v.subscript = "id"
+		}
 		c.omit[a] = true
 	}
 	for v := range indices {
@@ -301,8 +336,10 @@ func (c *compiler) less(src *fixed.Source, left, right string, t types.Type, dep
 // Only split a column when the rows cover the entire array.
 func (c *compiler) privateColumn(v *cell) bool {
 	l := c.lanes
-	if l == nil || !l.exchange || !v.array || len(v.members) != l.count {
+	if l == nil || !l.exchange || v == nil || !v.array || len(v.members) != l.count {
 		return false
 	}
-	return slices.ContainsFunc(l.columns, func(col *cell) bool { return v.backing == col.backing })
+	return slices.ContainsFunc(l.columns, func(col *cell) bool {
+		return v.backing == col.backing || slices.Contains(col.backing.columns, v.backing)
+	})
 }
