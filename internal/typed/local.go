@@ -46,8 +46,10 @@ func (c *compiler) localType(v ssa.Value) types.Type {
 	switch x := v.(type) {
 	case *ssa.Range:
 		return c.mapOps[x].typ(true)
-	case *ssa.MakeMap:
-		return c.mapAt(x).typ(false)
+	case *ssa.MakeMap, *ssa.Parameter:
+		if m := c.mapAt(x); m != nil {
+			return m.typ(false)
+		}
 	}
 	if t := c.concrete[v]; t != nil {
 		return t.Underlying()

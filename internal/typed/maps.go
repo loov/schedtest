@@ -21,10 +21,11 @@ type table struct {
 	dynamic   bool
 	iter      bool
 	storage   *cell
-	local     *ssa.MakeMap
+	local     ssa.Value
+	inputs    []*table
 }
 
-func (c *compiler) makeTable(x *ssa.MakeMap, local bool) error {
+func (c *compiler) makeTable(x ssa.Value, local bool) error {
 	typ := x.Type().Underlying().(*types.Map)
 	if !scalar(typ.Key()) || !scalar(typ.Elem()) {
 		return at(x.Parent(), x.Pos(), "need scalar map keys and values")
@@ -40,6 +41,53 @@ func (c *compiler) makeTable(x *ssa.MakeMap, local bool) error {
 	} else {
 		v.field = fmt.Sprintf("X%d", len(c.shared))
 		c.shared = append(c.shared, v)
+	}
+	return nil
+}
+
+// Copying a private map into a helper register preserves its contents
+// only if the helper cannot change them, even through another argument.
+func (c *compiler) mapArgument(p *ssa.Parameter, m *table) bool {
+	if _, ok := m.local.(*ssa.MakeMap); !ok {
+		return false
+	}
+	for _, ins := range *p.Referrers() {
+		switch x := ins.(type) {
+		case *ssa.DebugRef, *ssa.Range, *ssa.Lookup:
+		case *ssa.Call:
+			if !lengthOf(x) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	if c.cells[p] == nil {
+		if c.makeTable(p, true) != nil {
+			return false
+		}
+	}
+	dst := c.mapAt(p)
+	if dst == nil || dst.local != p {
+		return false
+	}
+	dst.inputs = append(dst.inputs, m)
+	return true
+}
+
+// Later stores can increase a caller's capacity. Compare the finished
+// layouts before converting between named tables at a call.
+func (c *compiler) mapParameters() error {
+	for _, m := range c.maps {
+		if len(m.inputs) == 0 {
+			continue
+		}
+		m.capacity = m.inputs[0].capacity
+		for _, in := range m.inputs[1:] {
+			if in.capacity != m.capacity {
+				return at(m.local.Parent(), m.local.Pos(), "map arguments need matching capacities")
+			}
+		}
 	}
 	return nil
 }

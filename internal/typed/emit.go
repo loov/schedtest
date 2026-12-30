@@ -562,6 +562,10 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		}
 		lhs = append(lhs, c.vars[p])
 		arg := args[j]
+		if m := c.mapAt(p); m != nil && m.local == p {
+			rhs = append(rhs, fmt.Sprintf("%s(%s)", m.name, c.expr(arg)))
+			continue
+		}
 		if cell := c.cells[arg]; cell != nil && cell.indexValue != nil {
 			arg = cell.indexValue
 		}

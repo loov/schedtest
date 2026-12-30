@@ -117,6 +117,9 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 			return nil, err
 		}
 	}
+	if err := c.mapParameters(); err != nil {
+		return nil, err
+	}
 	if cfg.Locks.Holders {
 		if err := c.localReleases(); err != nil {
 			return nil, err
@@ -757,7 +760,10 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			}
 			if v := c.cells[args[i]]; v != nil && v.length == nil {
 				if v.table != nil && v.table.local != nil {
-					return at(fn, x.Pos(), "local map passed to helper")
+					if !c.mapArgument(p, v.table) {
+						return at(fn, x.Pos(), "need a read-only local map parameter")
+					}
+					continue
 				}
 				if v.indexValue != nil {
 					if !c.bindElement(p, v) {
