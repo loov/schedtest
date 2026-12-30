@@ -128,6 +128,19 @@ func TestCompiledBenchmarks(t *testing.T) {
 		// the reference and measure both fixed search layouts.
 		targets = []benchmarkTarget{{dir: "examples/rowbuffer", name: "transferFixed", fixed: true}}
 	}
+	typed := os.Getenv("SCHEDTEST_STUDY_TYPED") != ""
+	if typed {
+		targets = []benchmarkTarget{
+			{dir: "examples/race", name: "PageHits", fixed: true},
+			{dir: mutexDir, name: "Counter", fixed: true},
+			{dir: mutexDir, name: "MethodCounter", fixed: true},
+			{dir: mutexDir, name: "Reset", fixed: true},
+			{dir: structDir, name: "BranchCalls", fixed: true},
+			{dir: loopDir, name: "word", fixed: true},
+			{dir: loopDir, name: "narrow", fixed: true},
+			{dir: loopDir, name: "helper", fixed: true},
+		}
+	}
 	targets = slices.DeleteFunc(slices.Clone(targets), func(x benchmarkTarget) bool { return !x.fixed })
 	pkgs := map[string]*ssa.Package{}
 
@@ -163,6 +176,9 @@ func TestCompiledBenchmarks(t *testing.T) {
 		if sliceBenchmark == "reserve" && target.fixed {
 			modes = []string{"fixed", "reserved"}
 		}
+		if typed {
+			modes = []string{"fixed", "typed"}
+		}
 		for _, mode := range modes {
 			edits := map[string]string{}
 			init := "m,err:=st.Compile(" + target.name + ");if err!=nil{b.Fatal(err)}"
@@ -180,13 +196,17 @@ func TestCompiledBenchmarks(t *testing.T) {
 				if plans != nil && target.plan == "newCountPlan" {
 					init += ";" + countCheck
 				}
-			case "fixed", "reserved":
+			case "fixed", "reserved", "typed":
 				start := time.Now()
-				src, err := compileFixedSetup(pkg.Func(target.name))
+				compile := compileFixedSetup
+				if mode == "typed" {
+					compile = typedBenchmark
+				}
+				src, err := compile(pkg.Func(target.name))
 				if err != nil {
 					t.Fatal(err)
 				}
-				t.Log(dir, "emit fixed", time.Since(start), "bytes", len(src))
+				t.Log(dir, "emit", mode, time.Since(start), "bytes", len(src))
 				tmp := filepath.Join(t.TempDir(), "fixed.go")
 				writeTestFile(t, tmp, src)
 				edits[path("fixed_ssa_test.go")] = tmp
@@ -206,7 +226,7 @@ func TestCompiledBenchmarks(t *testing.T) {
 			if rows || dir == "examples/selectcase" {
 				compact = mode == "fixed" || mode == "reserved"
 			}
-			src := fmt.Sprintf(benchmarkSource, pkg.Pkg.Name(), target.name, init, compact, "", "", expectedStates, lanes != "")
+			src := fmt.Sprintf(benchmarkSource, pkg.Pkg.Name(), target.name, init, compact || typed, "", "", expectedStates, !typed && lanes != "")
 			label := target.name + "." + mode
 			start := time.Now()
 			bin := buildMachineTest(t, dir, []byte(src), edits)
