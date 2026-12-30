@@ -53,9 +53,16 @@ func (c *compiler) validateBackings() error {
 	if len(c.views.headers) > 1 || len(c.refs.shared) > 1 || len(c.views.headers) == 1 && p.header == nil || len(c.deferred) != 0 || c.lanes != nil || len(c.timers) != 0 {
 		return at(c.functions[0], c.functions[0].Pos(), "need at most one published slice and pointer")
 	}
+	// Each scalar type has its own address space. A slot in a different
+	// space could have the same number without naming this backing.
+	elem := p.rows[0].typ.(*types.Array).Elem()
 	for v := range c.refs.slots {
-		if !c.refs.shared[c.cells[v]] {
+		if !c.refs.shared[c.cells[v]] && !c.tableSlot(v) {
 			return at(v.Parent(), v.Pos(), "need a shared pointer slot")
+		}
+		slot := v.Type().Underlying().(*types.Pointer).Elem()
+		if !types.Identical(slot.Underlying().(*types.Pointer).Elem().Underlying(), elem.Underlying()) {
+			return at(v.Parent(), v.Pos(), "need a pointer to the published element type")
 		}
 	}
 	for _, fn := range c.functions {
@@ -79,13 +86,20 @@ func (c *compiler) saveBacking(ins ssa.Instruction, v ssa.Value, field string) {
 	case c.views.values[v]:
 		elem = v.Type().Underlying().(*types.Slice).Elem()
 		field += "[0]"
-	case c.refs.values[v] && !c.nullableReference(v):
+	case c.refs.values[v]:
 		elem = v.Type().Underlying().(*types.Pointer).Elem()
 	default:
 		return
 	}
 	if types.Identical(elem.Underlying(), p.rows[0].typ.(*types.Array).Elem().Underlying()) {
-		p.saved[ins] = append(p.saved[ins], field)
+		move := "move"
+		if c.nullableReference(v) {
+			if c.refs.table == nil {
+				return
+			}
+			move = "moveSlot"
+		}
+		p.saved[ins] = append(p.saved[ins], move+"(&"+field+")")
 	}
 }
 
@@ -110,6 +124,10 @@ func (c *compiler) emitBackingCopy() {
 	for pointer := range c.refs.shared {
 		c.line("move(&%s)", pointer.reference())
 	}
+	if table := c.refs.table; table != nil {
+		c.line("moveSlot:=func(slot *int){if *slot!=0{addr:=*slot-1;move(&addr);*slot=addr+1}}")
+		c.line("for i:=range %s{moveSlot(&%s[i])}", table.reference(), table.reference())
+	}
 	if len(p.saved) > 0 {
 		c.line("for i:=range w.Actors{s:=&w.Actors[i];switch s.pc{")
 		for _, g := range c.offers {
@@ -119,8 +137,8 @@ func (c *compiler) emitBackingCopy() {
 			}
 			if len(fields) > 0 {
 				c.line("case %d:", g.pc)
-				for _, field := range fields {
-					c.line("move(&%s)", field)
+				for _, move := range fields {
+					c.line("%s", move)
 				}
 			}
 		}

@@ -387,7 +387,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 	}
 	c.prune(fn)
 	for _, base := range fn.FreeVars {
-		if n, ok := c.slots[base]; ok && !c.referenceSlots(base, n) && !c.privateSlots(base, n) {
+		if n, ok := c.slots[base]; ok && !c.referenceSlots(base, n) && !c.privateSlots(base, n) && !c.sharedSlots(base, n) {
 			return at(fn, base.Pos(), "need an allocation private to each group member")
 		}
 	}
@@ -638,7 +638,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.access(x, "read")
 					continue
 				}
-				if c.loadView(x) || x.Op == token.MUL && c.refs.slots[x.X] && dereferencesOnly(x) && c.bindReference(x) {
+				if c.loadView(x) || x.Op == token.MUL && c.refs.slots[x.X] && c.slotUses(x, true) && c.bindReference(x) {
 					c.access(x, "read")
 					continue
 				}

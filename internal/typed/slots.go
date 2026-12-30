@@ -250,3 +250,61 @@ func (c *compiler) referenceSlot() *cell {
 	c.locals = append(c.locals, v)
 	return v
 }
+
+// A shared pointer array stores one-based cell numbers. Unlike private
+// slots, a later read can see an address published by a different actor.
+func (c *compiler) sharedSlots(base *ssa.FreeVar, n int64) bool {
+	if c.refs.table != nil || n < 1 || n > 64 || !c.actors[base.Parent()] {
+		return false
+	}
+	c.refs.sharedInit()
+	for _, use := range *base.Referrers() {
+		if _, debug := use.(*ssa.DebugRef); debug {
+			continue
+		}
+		addr, ok := use.(*ssa.IndexAddr)
+		if !ok || addr.X != base || !dereferencesOnly(addr) {
+			return false
+		}
+		c.refs.slots[addr] = true
+	}
+	table := &cell{typ: types.NewArray(types.Typ[types.Int], n), field: fmt.Sprintf("X%d", len(c.shared)), label: base.Name()}
+	table.initArray(n)
+	c.cells[base] = table
+	c.shared = append(c.shared, table)
+	c.refs.table = table
+	return true
+}
+
+func (c *compiler) tableSlot(v ssa.Value) bool {
+	addr, ok := v.(*ssa.IndexAddr)
+	return ok && c.refs.table != nil && c.cells[addr.X] == c.refs.table
+}
+
+// A nullable reference can be copied to another entry of the same
+// table. Calls and non-nil comparisons use zero-based addresses.
+func (c *compiler) slotUses(v *ssa.UnOp, allowDeref bool) bool {
+	for _, use := range *v.Referrers() {
+		switch x := use.(type) {
+		case *ssa.DebugRef:
+		case *ssa.BinOp:
+			if nilOperand(x) != v {
+				return false
+			}
+		case *ssa.UnOp:
+			if !allowDeref || x.Op != token.MUL {
+				return false
+			}
+		case *ssa.Store:
+			if x.Addr == v && allowDeref {
+				continue
+			}
+			if x.Val != v || !c.tableSlot(v.X) || !c.tableSlot(x.Addr) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}

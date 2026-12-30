@@ -15,6 +15,7 @@ import (
 // Save a cell number in the frame and resolve it against the current
 // snapshot on each use. Forwarding a number across calls needs no remap.
 type references struct {
+	table  *cell
 	shared map[*cell]bool
 	slots  map[ssa.Value]bool
 	stores []*ssa.Store
@@ -215,7 +216,18 @@ func (c *compiler) resolveReferences() error {
 		return nil
 	}
 	for _, store := range c.refs.stores {
-		if h := c.cells[store.Addr]; c.refs.shared[h] && !c.sharedElement(store.Val) && !c.publishPointer(h, store) {
+		h := c.cells[store.Addr]
+		if c.tableSlot(store.Addr) {
+			if k, ok := store.Val.(*ssa.Const); ok && k.IsNil() {
+				continue
+			}
+			if load, ok := store.Val.(*ssa.UnOp); ok && c.tableSlot(load.X) {
+				continue
+			}
+		} else if !c.refs.shared[h] {
+			continue
+		}
+		if !c.sharedElement(store.Val) && !c.publishPointer(h, store) {
 			return at(store.Parent(), store.Pos(), "need an address into shared storage")
 		}
 	}
@@ -263,7 +275,7 @@ func (c *compiler) resolveReferences() error {
 		if k, ok := store.Val.(*ssa.Const); ok && k.IsNil() {
 			continue
 		}
-		if c.nullableReference(store.Val) || !add(store.Val) {
+		if c.nullableReference(store.Val) && !c.tableSlot(store.Addr) || !add(store.Val) {
 			return at(store.Parent(), store.Pos(), "need a stable address in a pointer slot")
 		}
 	}
@@ -297,6 +309,9 @@ func (c *compiler) resolveReferences() error {
 		dst := c.cells[v]
 		t := dst.typ.Underlying().(*types.Basic)
 		if len(c.refs.roots[t.Kind()]) == 0 {
+			if load, ok := v.(*ssa.UnOp); ok && c.tableSlot(load.X) && c.slotUses(load, false) {
+				continue
+			}
 			return at(v.Parent(), v.Pos(), "need a source for the address")
 		}
 		index := c.vars[v]

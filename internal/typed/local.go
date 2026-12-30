@@ -120,7 +120,7 @@ func (c *compiler) actorLocal(a *ssa.Alloc) bool {
 		c.locals = append(c.locals, v)
 		return v
 	}
-	if array, ok := t.Underlying().(*types.Array); ok && c.actors[a.Parent()] && singleVisit(a.Block()) && array.Len() <= 64 {
+	if array, ok := t.Underlying().(*types.Array); ok && c.actors[a.Parent()] && singleVisit(a.Block()) && array.Len() <= 4096 {
 		slots := c.localSlots(a, array)
 		if slots {
 			t = types.NewArray(types.Typ[types.Bool], array.Len())

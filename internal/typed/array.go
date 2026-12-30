@@ -219,7 +219,7 @@ func (c *compiler) packArrays() {
 	if len(c.appends) > 0 || c.lanes != nil {
 		return
 	}
-	for _, a := range c.shared {
+	for _, a := range slices.Concat(c.shared, c.locals) {
 		if !a.array || len(a.members) <= 64 {
 			continue
 		}
