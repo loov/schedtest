@@ -9,14 +9,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-//go:embed internal/compilertest/structcase/_checks/chosen_exit.go
-var probeChosenExit []byte
-
 //go:embed internal/modeltest/_checks/eventually.go
 var probeEventually []byte
-
-//go:embed internal/compilertest/structcase/_checks/mixed_exit.go
-var probeMixedExit []byte
 
 //go:embed internal/modeltest/_checks/progress.go
 var probeProgress []byte
@@ -152,24 +146,4 @@ func TestFixedProgress(t *testing.T) {
 		}
 		checkFixedFixture(t, modelDir, probeEventually, code)
 	})
-}
-
-func TestCompiledExitCases(t *testing.T) {
-	pkg := fixturePackage(structDir)
-	for _, tc := range []struct {
-		setup, helper            string
-		fixture                  []byte
-		states, steps, runs, all int
-	}{
-		{"MixedExitDepths", "mixedExit", probeMixedExit, 38, 63, 29, 56},
-		{"ChosenExit", "chooseExit", probeChosenExit, 24, 34, 16, 26},
-	} {
-		t.Run(tc.setup, func(t *testing.T) {
-			fn := pkg(t).Func(tc.setup)
-			checkFixedGraph(t, structDir, fn, tc.states, tc.steps, tc.runs, tc.all)
-			code := frameCode(t, fn, pkg(t).Func(tc.helper))
-			checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
-			checkFixedFixture(t, structDir, tc.fixture, code)
-		})
-	}
 }

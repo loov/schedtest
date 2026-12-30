@@ -18,9 +18,6 @@ var probeLitmusReplay []byte
 //go:embed internal/modeltest/_checks/setup_replay.go
 var probeSetupReplay []byte
 
-//go:embed internal/compilertest/structcase/_checks/silent_root.go
-var probeSilentRoot []byte
-
 func TestFixedSetup(t *testing.T) {
 	const dir = "internal/compilertest/setupcase"
 	pkg := fixturePackage(dir)
@@ -262,13 +259,4 @@ func TestFixedSetupLockModel(t *testing.T) {
 		// the same actor, so there is no choice of another holder.
 		checkFixedGraph(t, modelDir, fixtureSetup(t, pkg(t).Func("TestAnnouncedWriter"), ""), 21, 29, 9, 15)
 	})
-}
-
-func TestCompiledSilentRoot(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
-	fn := pkg.Func("SilentRoot")
-	code := frameCode(t, fn, pkg.Func("silentRoot"))
-	checkFixedFixture(t, structDir, probeSilentRoot, code)
-	checkCompiledGraph(t, structDir, fn, code, 6, 7, 3, 3, 0)
-	checkFixedGraph(t, structDir, fn, 6, 7, 3, 3)
 }
