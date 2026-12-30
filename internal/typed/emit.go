@@ -462,6 +462,10 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		c.line("%s=id", c.vars[x])
 		return
 	}
+	if _, _, ok := c.formats.Lookup(x); ok {
+		c.line("%s=%s", c.vars[x], c.formats.Expression(x, c.expr))
+		return
+	}
 	if failure, ok := c.failures[x]; ok {
 		c.emitAssertion(failure)
 		return

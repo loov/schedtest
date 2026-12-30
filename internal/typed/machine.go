@@ -11,7 +11,7 @@ import (
 // Machine builds the overlay factory around the same declarations as
 // Compile. Leave package-level identifiers for the linker to bind.
 func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
-	c, err := cfg.prepare(fn, link.Fragment("@worldSSA"))
+	c, err := cfg.prepare(fn, link.Fragment("@worldSSA"), true)
 	if err != nil {
 		return nil, err
 	}
@@ -21,10 +21,10 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	if c.clock {
 		src.Line("import @time %q", "time")
 	}
-	if len(c.shared) > 0 || c.prints || c.clock || c.groupSize != "" {
+	if len(c.shared) > 0 || c.prints || c.formats.UsesFmt() || c.clock || c.groupSize != "" {
 		src.Line("import @fmt %q", "fmt")
 	}
-	c.linked = true
+	c.formats.Declare(&src)
 	j := c.journal()
 	src.Line("%s", c.emit())
 	actors := "len(initial.Actors)"

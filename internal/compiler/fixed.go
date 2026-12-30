@@ -16,6 +16,7 @@ import (
 )
 
 type emitter struct {
+	Formats
 	sameError       func(*ssa.Global, *ssa.Global) (bool, bool)
 	controls        map[*ssa.Call]CallControl
 	loweredControls map[*ssa.Call]bool
@@ -37,9 +38,6 @@ type emitter struct {
 	timeAdd         bool
 	assertions      bool
 	concat          bool
-	printf          bool
-	errno           bool
-	formatTypes     []*types.Named
 	panics          bool
 	mutexes         map[int]bool
 	initialLocks    map[int]*initialLock
@@ -329,12 +327,7 @@ func Fixed(root *ssa.Function, cfg FixedConfig) (src Source, err error) {
 	if e.bits {
 		e.line(`import @bits "math/bits"`)
 	}
-	if e.errno {
-		e.line(`import @syscall "syscall"`)
-	}
-	for i, t := range e.formatTypes {
-		e.line("type @formatType%dSSA = %s", i, t.Obj().Name())
-	}
+	e.Formats.Declare(&e.code)
 	for id := range e.types {
 		if m := e.tables[id]; m != nil {
 			m.code(e)
@@ -1623,7 +1616,7 @@ func (e *emitter) lower(b *body) {
 					continue
 				}
 				if op := b.formats[x]; op != nil {
-					e.emitFormat(op, x, arg)
+					e.line("%s=%s", arg(x), e.Formats.expression(op, arg))
 					continue
 				}
 				if a, ok := b.assertions[x]; ok {

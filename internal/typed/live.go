@@ -101,6 +101,12 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 						after[ins] = maps.Clone(live)
 					}
 					if x, ok := ins.(*ssa.Call); ok {
+						if args, _, ok := c.formats.Lookup(x); ok {
+							for _, arg := range args {
+								add(arg)
+							}
+							continue
+						}
 						for _, store := range c.appends[x] {
 							add(store.Val)
 						}

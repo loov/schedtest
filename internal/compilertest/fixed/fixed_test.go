@@ -35,6 +35,8 @@ func TestAssertionReplay(t *testing.T) {
 	}{
 		{Assert, "0,0.2", "count 2 9223372036854775808 false"},
 		{Assert, "0,0.3,0", "prior=1 byte=int8 ready=true %"},
+		{FormatPause, "0,0,0,0", `0 true "á🦦\x00"`},
+		{FormatPause, "0,0.1,0,0", `got 1 true "á🦦\x00" 3`},
 		{HelperValues, "0,0", "n=3 prior=7 ready=true"},
 		{NamedAssertion, "0,0,0", "int8 -1 -1 true"},
 	} {

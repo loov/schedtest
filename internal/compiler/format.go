@@ -28,7 +28,53 @@ func errno(t types.Type) bool {
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "syscall" && n.Obj().Pkg().Scope().Lookup("Errno") == n.Obj()
 }
 
-func (e *emitter) planFormat(b *body, call *ssa.Call) bool {
+// Formats retains the operands and result bounds of private formatting
+// calls. A linked file declares one alias for each named scalar type.
+type Formats struct {
+	printf, errno bool
+	formatTypes   []*types.Named
+	calls         map[ssa.Value]*formatOp
+}
+
+func (e *Formats) Declare(src *Source) {
+	if e.errno {
+		src.Line(`import @syscall "syscall"`)
+	}
+	for i, t := range e.formatTypes {
+		src.Line("type @formatType%dSSA = %s", i, t.Obj().Name())
+	}
+}
+
+func (e *Formats) UsesFmt() bool { return e.printf }
+
+func (e *Formats) Plan(pkg *types.Package, call *ssa.Call, omit map[ssa.Instruction]bool) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			if d, ok := v.(*Diagnostic); ok {
+				err = d
+				return
+			}
+			panic(v)
+		}
+	}()
+	b := body{fn: call.Parent(), omit: omit, formats: e.calls}
+	e.planFormat(pkg, &b, call)
+	e.calls = b.formats
+	return nil
+}
+
+func (e *Formats) Lookup(v ssa.Value) (args []ssa.Value, bound int, ok bool) {
+	if op := e.calls[v]; op != nil {
+		return op.args, op.bound, true
+	}
+	return nil, 0, false
+}
+
+func (e *Formats) Expression(call *ssa.Call, arg func(ssa.Value) string) string {
+	return e.expression(e.calls[call], arg)
+}
+
+func (e *Formats) planFormat(pkg *types.Package, b *body, call *ssa.Call) bool {
 	fn, ok := call.Call.Value.(*ssa.Function)
 	if !ok || fn.Pkg == nil || fn.Object() == nil {
 		return false
@@ -45,7 +91,7 @@ func (e *emitter) planFormat(b *body, call *ssa.Call) bool {
 		// No widths, precision or indexed arguments. Allow for missing
 		// verbs, extra arguments, type names and quoted string bytes.
 		var size int
-		op.args, size = e.formatArgs(b, call, true)
+		op.args, size = e.formatArgs(pkg, b, call, true)
 		op.bound = 16*len(constant.StringVal(c.Value)) + 128*len(op.args) + 10*size
 		e.printf = true
 	case len(args) == 1 && errno(args[0].Type()) && method(call, args[0], "Error"):
@@ -106,7 +152,7 @@ func AssertionOperand(store *ssa.Store) ssa.Value {
 // Do not dispatch to a user method. Sprintf can keep the concrete
 // type of a named constant and report it on a verb mismatch. Actor
 // assertions use the model's underlying scalar representation.
-func (e *emitter) formatArgs(b *body, call *ssa.Call, sprintf bool) ([]ssa.Value, int) {
+func (e *Formats) formatArgs(pkg *types.Package, b *body, call *ssa.Call, sprintf bool) ([]ssa.Value, int) {
 	stores := b.privateArgs(call.Call.Args[len(call.Call.Args)-1], call, call)
 	args := make([]ssa.Value, len(stores))
 	text := 0
@@ -133,11 +179,11 @@ func (e *emitter) formatArgs(b *body, call *ssa.Call, sprintf bool) ([]ssa.Value
 			case errno(t):
 				e.errno = true
 				text += errnoText
-			case t.Obj().Parent() == e.root.Pkg.Pkg.Scope() && t.TypeArgs().Len() == 0 && t.NumMethods() == 0:
+			case t.Obj().Parent() == pkg.Scope() && t.TypeArgs().Len() == 0 && t.NumMethods() == 0:
 				if !slices.Contains(e.formatTypes, t) {
 					e.formatTypes = append(e.formatTypes, t)
 				}
-				text += len(t.Obj().Name()) + len(e.root.Pkg.Pkg.Name()) + 1
+				text += len(t.Obj().Name()) + len(pkg.Name()) + 1
 			default:
 				reject()
 			}
@@ -160,10 +206,9 @@ func (e *emitter) formatArgs(b *body, call *ssa.Call, sprintf bool) ([]ssa.Value
 	return args, text
 }
 
-func (e *emitter) emitFormat(op *formatOp, call *ssa.Call, arg func(ssa.Value) string) {
+func (e *Formats) expression(op *formatOp, arg func(ssa.Value) string) string {
 	if op.format == nil {
-		e.line("%s=@syscall.Errno(%s).Error()", arg(call), arg(op.args[0]))
-		return
+		return Fragment("@syscall.Errno(%s).Error()", arg(op.args[0]))
 	}
 	var args []string
 	for _, v := range op.args {
@@ -175,5 +220,5 @@ func (e *emitter) emitFormat(op *formatOp, call *ssa.Call, arg func(ssa.Value) s
 		}
 		args = append(args, fmt.Sprintf("%s(%s)", t, arg(v)))
 	}
-	e.line("%s=@fmt.Sprintf(%s,[]any{%s}...)", arg(call), arg(op.format), strings.Join(args, ","))
+	return Fragment("@fmt.Sprintf(%s,[]any{%s}...)", arg(op.format), strings.Join(args, ","))
 }

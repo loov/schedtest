@@ -38,14 +38,14 @@ func (cfg Config) Compile(setup *ssa.Function, name string) ([]byte, error) {
 	if !token.IsIdentifier(name) || name == "_" || types.Universe.Lookup(name) != nil {
 		return nil, fmt.Errorf("invalid snapshot name")
 	}
-	c, err := cfg.prepare(setup, name)
+	c, err := cfg.prepare(setup, name, false)
 	if err != nil {
 		return nil, err
 	}
 	return format.Source(c.emit())
 }
 
-func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
+func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compiler, error) {
 	depth := cfg.Depth
 	if depth < 1 || depth == int(^uint(0)>>1) {
 		return nil, fmt.Errorf("invalid snapshot depth")
@@ -67,7 +67,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 	if start == nil || step == nil || choose == nil || fatal == nil || index == nil || group == nil {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
-	c := &compiler{
+	c := &compiler{linked: linked,
 		operands: cfg.Operands, ordered: map[*ssa.BasicBlock][]ssa.Instruction{}, moved: map[ssa.Instruction]*ssa.BasicBlock{},
 		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, panicType: cfg.PanicType, handles: map[ssa.Value]bool{},
 		once: onceMethods(setup.Prog), rw: rwMutexMethods(setup.Prog), cond: condMethods(setup.Prog), group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
@@ -143,6 +143,7 @@ type offer struct {
 }
 
 type compiler struct {
+	formats              fixed.Formats
 	timers               []*timer
 	timerOps             map[ssa.Instruction]*timer
 	timerReceive         map[ssa.Instruction]*timer
@@ -296,6 +297,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			x, ok := ins.(*ssa.Call)
 			if !ok || x.Call.StaticCallee() == nil {
 				continue
+			}
+			if c.linked {
+				if err := c.formats.Plan(c.pkg.Pkg, x, c.omit); err != nil {
+					return at(fn, x.Pos(), err.Error())
+				}
 			}
 			if c.named != nil && x.Call.StaticCallee().Object() == c.named {
 				if err := c.namedChoice(x); err != nil {
@@ -501,6 +507,10 @@ func (c *compiler) isChoice(x *ssa.Call) bool {
 func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	target := c.callee(x)
 	args := x.Call.Args
+	if _, _, ok := c.formats.Lookup(x); ok {
+		c.variable(x)
+		return nil
+	}
 	if _, ok := c.failures[x]; ok {
 		return nil
 	}

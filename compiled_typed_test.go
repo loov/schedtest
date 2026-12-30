@@ -631,7 +631,7 @@ func TestTypedWorkflow(t *testing.T) {
 		checkTypedWorkflow(t, "examples/mailbox", []string{"Contended", "Timed"}, []string{"TestWaiterSymmetry", "TestReversibleWaits"})
 	})
 	t.Run("assertions", func(t *testing.T) {
-		checkTypedWorkflow(t, "internal/compilertest/fixed", []string{"Assert", "HelperValues", "NamedAssertion"}, []string{"TestAssertionReplay"})
+		checkTypedWorkflow(t, "internal/compilertest/fixed", []string{"Assert", "HelperValues", "NamedAssertion", "FormatPause"}, []string{"TestAssertionReplay"})
 	})
 	t.Run("transfer", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/rowbuffer", []string{"transferFixed", "Transfer", "Interruptible"}, []string{"TestInterruptible", "TestDeadlineRace", "TestTransfer", "TestTransferCheckpoint", "TestTransferSymmetry"})

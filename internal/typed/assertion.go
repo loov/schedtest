@@ -43,8 +43,11 @@ func (c *compiler) assertion(x *ssa.Call) error {
 				return at(x.Parent(), x.Pos(), "need scalar assertion operands")
 			}
 			if textType(v.Type()) {
-				text, ok := literal(v)
-				size += len(text)
+				_, bound, ok := c.formats.Lookup(v)
+				if text, isLiteral := literal(v); isLiteral {
+					bound, ok = len(text), true
+				}
+				size += bound
 				if !ok || size > 1<<20 {
 					return at(x.Parent(), x.Pos(), "need bounded assertion text")
 				}

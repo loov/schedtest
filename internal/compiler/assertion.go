@@ -28,7 +28,7 @@ func (e *emitter) planActorCalls(b *body) {
 		if !ok {
 			continue
 		}
-		if b.assertions[call] != nil || e.planFormat(b, call) {
+		if b.assertions[call] != nil || e.planFormat(e.root.Pkg.Pkg, b, call) {
 			continue
 		}
 		switch {
@@ -56,7 +56,7 @@ func (e *emitter) assertionArgs(b *body, call *ssa.Call) *assertion {
 		}
 		a.format = format
 	}
-	a.args, _ = e.formatArgs(b, call, false)
+	a.args, _ = e.formatArgs(e.root.Pkg.Pkg, b, call, false)
 	return a
 }
 
