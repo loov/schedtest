@@ -636,9 +636,14 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Return:
 				continue
 			case *ssa.BinOp:
-				if (x.Op == token.EQL || x.Op == token.NEQ) && (c.boxes[x.X] && c.boxes[x.Y] || c.concrete[x.X] != nil && types.Identical(c.concrete[x.X], c.concrete[x.Y])) {
-					c.variable(x)
-					continue
+				if x.Op == token.EQL || x.Op == token.NEQ {
+					switch {
+					case c.boxes[x.X] && c.boxes[x.Y],
+						c.concrete[x.X] != nil && types.Identical(c.concrete[x.X], c.concrete[x.Y]),
+						c.valueRecord(x.X.Type()) && types.Identical(x.X.Type(), x.Y.Type()):
+						c.variable(x)
+						continue
+					}
 				}
 				if plainBinary(x) || c.linked && x.Op == token.ADD && textType(x.Type()) {
 					c.variable(x)

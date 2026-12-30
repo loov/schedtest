@@ -159,6 +159,16 @@ func TestTypedLaneChannels(t *testing.T) {
 	})
 }
 
+func TestTypedLaneComparisons(t *testing.T) {
+	compared := partitions(48, 126, 27, 63)
+	compared.lanes.DropLiteral = true
+	checkTyped(t, laneDir, false, []typedFixture{
+		{"Compared", compared},
+		{"ComparedLoop", partitions(48, 98, 27, 49)},
+		{"HandoffPanic", machineChecks{replay: &fixtureargs.Replay{Schedules: []string{"2,1,1", "0,2,2,0", "0,1,2,2.1,1"}}}},
+	})
+}
+
 func TestTypedChannels(t *testing.T) {
 	const dir = "internal/compilertest/selectcase"
 	checkTyped(t, dir, false, []typedFixture{

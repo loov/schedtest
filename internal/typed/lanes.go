@@ -564,7 +564,7 @@ func (c *compiler) channelPeer(e entry, positions map[*cell]bool) bool {
 	return true
 }
 
-// FixedBlocks places these loads after a receive. Only the worker
+// FixedBlocks places these loads after a receive or choice. Only the worker
 // itself can write its row. Reject a move past a possible local write.
 func (c *compiler) stableRowRead(ins ssa.Instruction) bool {
 	x, ok := ins.(*ssa.UnOp)
@@ -575,7 +575,7 @@ func (c *compiler) stableRowRead(ins ssa.Instruction) bool {
 		return v == c.lanes.index || slices.Contains(c.lanes.columns, c.cells[x])
 	}
 	addr, ok := x.X.(*ssa.IndexAddr)
-	if !ok || !c.omit[addr] || !c.readRecord(x) || c.moved[x] != nil {
+	if !ok || c.lanes.sharedRows || !c.omit[addr] || !c.readRecord(x) || c.moved[x] != nil {
 		return false
 	}
 	code := c.code(x.Block())
@@ -589,8 +589,12 @@ func (c *compiler) stableRowRead(ins ssa.Instruction) bool {
 		if slices.Contains(before, later) {
 			continue
 		}
-		switch later.(type) {
+		switch op := later.(type) {
 		case *ssa.DebugRef, *ssa.Alloc, *ssa.FieldAddr, *ssa.UnOp:
+		case *ssa.Call:
+			if !c.isChoice(op) {
+				return false
+			}
 		default:
 			return false
 		}
