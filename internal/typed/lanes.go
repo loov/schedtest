@@ -15,7 +15,7 @@ type actorGroup struct{ first, end int }
 
 type lanes struct {
 	indices      map[ssa.Value]bool
-	peers        bool
+	sharedRows   bool
 	pins         []int
 	index        *ssa.FreeVar
 	exchange     bool
@@ -139,11 +139,6 @@ func (c *compiler) planRows() {
 			return
 		}
 	}
-	for _, e := range c.entries[l.count:] {
-		if e.fn == fn || !c.channelFeeder(e) {
-			return
-		}
-	}
 	for _, op := range c.ops {
 		if op.byActor {
 			return
@@ -190,6 +185,18 @@ func (c *compiler) planRows() {
 	}
 	if len(l.columns) == 0 || l.inferred && index == nil {
 		return
+	}
+	for _, e := range c.entries[l.count:] {
+		if e.fn == fn {
+			return
+		}
+		if c.channelFeeder(e) {
+			continue
+		}
+		if !c.rowObserver(e, positions) {
+			return
+		}
+		l.sharedRows = true
 	}
 	// A check on a shared total cannot distinguish workers. A check
 	// that captures a row, a column or a worker index can.
@@ -321,7 +328,7 @@ func (c *compiler) planRows() {
 	// Keep the full state while a saved peer pointer or index pins
 	// the pair. Compute liveness before folding either expression.
 	if len(peers) > 0 {
-		l.peers = true
+		l.sharedRows = true
 		live := c.liveAcross()
 		for _, g := range c.offers {
 			for a := range addresses {
@@ -476,7 +483,7 @@ func (c *compiler) less(src *fixed.Source, left, right string, t types.Type, dep
 // Only split a column when the rows cover the entire array.
 func (c *compiler) privateColumn(v *cell) bool {
 	l := c.lanes
-	if l == nil || !l.exchange || l.peers || v == nil || !v.array || len(v.members) != l.count {
+	if l == nil || !l.exchange || l.sharedRows || v == nil || !v.array || len(v.members) != l.count {
 		return false
 	}
 	return slices.ContainsFunc(l.columns, func(col *cell) bool {

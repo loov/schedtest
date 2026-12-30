@@ -128,6 +128,8 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 		return nil, err
 	}
 	c.packArrays()
+	c.depth = c.stackDepth()
+	c.metered = c.needsMeter()
 	c.planRows()
 	for ins, use := range c.mutex.uses {
 		if v := use.cell; v.indexValue != nil && !c.privateColumn(v.backing) {

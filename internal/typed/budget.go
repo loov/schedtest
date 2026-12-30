@@ -79,6 +79,15 @@ func (c *compiler) loopCost(fn *ssa.Function, cost int) int {
 			}
 			limit := fixed.LoopLimit(b, next)
 			n := c.bound(limit, -1)
+			// A conditional fold can have two back edges with the same
+			// increment. Bound both by the full column length.
+			if n < 0 && c.lanes != nil {
+				if addr := fixed.LaneRangeIndex(fn, c.code); addr != nil && fn.Blocks[0].Succs[0] == next {
+					if v := c.cells[addr.X]; v != nil && v.array && v.length == nil {
+						n = len(v.members)
+					}
+				}
+			}
 			if n < 0 || n >= instructionLimit || cost > instructionLimit/(n+2) {
 				cost = instructionLimit
 				return

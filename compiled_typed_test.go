@@ -916,3 +916,23 @@ func TestTypedLaneReaders(t *testing.T) {
 	}
 	runTypedProbes(t, tests)
 }
+
+func TestTypedLaneFolds(t *testing.T) {
+	var tests []modelProbe
+	for _, name := range []string{"sum", "sum in a function", "both", "count", "any", "largest", "largest in memory"} {
+		checks := partitions(155, 370, 90, 195)
+		switch name {
+		case "any", "largest":
+			checks = partitions(154, 369, 89, 194)
+		case "largest in memory":
+			checks = partitions(165, 379, 95, 199)
+		}
+		tests = append(tests, modelProbe{name, "TestLaneKept", name, checks})
+	}
+	for _, name := range []string{"difference", "half", "skipped slot", "digits in memory", "flag of a position", "count at a position"} {
+		tests = append(tests, modelProbe{name, "TestLaneKept", name, machineChecks{replay: &fixtureargs.Replay{
+			Schedules: []string{"0,0.1,1,1,1,2,2,0,2"},
+		}}})
+	}
+	runTypedProbes(t, tests)
+}

@@ -121,7 +121,7 @@ func (c *compiler) readRows(call *ssa.Call, args []rowValueKind, result rowValue
 						return false
 					}
 					if kind(x.Index) == oppositeRow {
-						c.lanes.peers = true
+						c.lanes.sharedRows = true
 					}
 				case rowWindow:
 					if nonnegative(x.Index, -1) != 0 {

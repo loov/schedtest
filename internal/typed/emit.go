@@ -71,9 +71,7 @@ func (c *compiler) emit() []byte {
 	if c.prints && !c.linked {
 		c.line(`import %sFmt "fmt"`, c.world)
 	}
-	c.depth = c.stackDepth()
 	c.levels = c.staticStack()
-	c.metered = c.needsMeter()
 	for _, m := range c.maps {
 		m.emit(c)
 	}
