@@ -10,7 +10,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
@@ -30,7 +29,7 @@ func TestCompiledFixedCoverage(t *testing.T) {
 		params = 2
 		survey = "cases"
 	}
-	checkSnapshotCoverage(t, survey, emitFixedTemplate, params)
+	checkSnapshotCoverage(t, survey, []int{params}, "examples/*", modelDir)
 }
 
 // Build the linked factory in the original package. Standalone Go
@@ -42,37 +41,54 @@ func TestTypedCoverage(t *testing.T) {
 	}
 	// Check the same SSA root on both paths. This also covers new
 	// scenarios and moved literals without an inventory from a prior run.
-	checkSnapshotCoverage(t, "typed", func(fn *ssa.Function, a *analysis, frame *ssa.Function) (compiler.Source, error) {
-		src, err := emitTypedTemplate(fn, a, frame)
-		if err != nil {
-			if _, previous := emitFixedTemplate(fn, a, frame); previous == nil {
-				t.Errorf("%s has a fixed layout but no typed snapshot: %v", fn, err)
-			}
-		}
-		return src, err
-	}, 1, 2)
+	checkSnapshotCoverage(t, "typed", []int{1, 2}, "examples/*", modelDir, "internal/compilertest/*")
 }
 
-func checkSnapshotCoverage(t *testing.T, survey string, emit snapshotEmitter, params ...int) {
+func checkSnapshotCoverage(t *testing.T, survey string, params []int, patterns ...string) {
 	var results testInventory
 	t.Cleanup(func() { results.report(t, survey) })
-	dirs, err := filepath.Glob("examples/*")
-	if err != nil {
-		t.Fatal(err)
+	var dirs []string
+	for _, pattern := range patterns {
+		matches, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(matches) == 0 {
+			t.Fatalf("no packages match %q", pattern)
+		}
+		dirs = append(dirs, matches...)
 	}
-	for _, dir := range append(dirs, modelDir) {
+	for _, dir := range dirs {
 		info, err := os.Stat(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if info.IsDir() {
-			t.Run(dir, func(t *testing.T) { checkSnapshotPackage(t, dir, params, emit, &results) })
+			t.Run(dir, func(t *testing.T) { checkSnapshotPackage(t, dir, params, survey == "typed", &results) })
 		}
 	}
 }
 
-func checkSnapshotPackage(t *testing.T, dir string, params []int, emit snapshotEmitter, results *testInventory) {
-	pkg := loadTestPackage(t, dir)
+func checkSnapshotPackage(t *testing.T, dir string, params []int, typed bool, results *testInventory) {
+	meta, pkg := testPackageSource(t, dir)
+	emit := emitFixedTemplate
+	reject := map[*ssa.Function]bool{}
+	shadow := false
+	if typed {
+		emit = emitTypedTemplate
+		linker, err := newTestLinker(meta, dir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shadow = linker.names(pkg).shadow
+		for _, name := range typedRejections[dir] {
+			fn := pkg.Func(name)
+			if fn == nil {
+				t.Fatalf("missing negative fixture %s", name)
+			}
+			reject[fn] = true
+		}
+	}
 	programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
 	defer programScopes.Delete(pkg.Prog)
 	var roots []*ssa.Function
@@ -110,10 +126,39 @@ func checkSnapshotPackage(t *testing.T, dir string, params []int, emit snapshotE
 				}
 			}
 			src, err := emit(fn, &a, nil)
+			if reject[fn] {
+				if err == nil {
+					t.Errorf("%s unexpectedly accepted", fn)
+				}
+				r.Outcome = "expected-rejection"
+				*results = append(*results, r)
+				continue
+			}
 			if err != nil {
+				if typed {
+					if _, previous := emitFixedTemplate(fn, &a, nil); previous == nil {
+						t.Errorf("%s has a fixed layout but no typed snapshot: %v", fn, err)
+					}
+				}
 				r.Outcome, r.Diagnostic = "rejected", err.Error()
 				*results = append(*results, r)
 				t.Logf("rejected (setup blocks %d) %v", len(fn.Blocks), err)
+				continue
+			}
+			if shadow {
+				// The public linker uses managed frames when a declaration
+				// hides a builtin. Check the standalone source separately.
+				cfg, err := typedConfig(fn, &a)
+				if err != nil {
+					t.Fatal(err)
+				}
+				code, err := cfg.Compile(fn, "State")
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkStandalone(t, fn, code)
+				r.Outcome = "standalone"
+				*results = append(*results, r)
 				continue
 			}
 			i := len(*results)

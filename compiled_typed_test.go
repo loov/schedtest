@@ -536,7 +536,7 @@ func TestTypedAddressResults(t *testing.T) {
 func TestTypedElementArguments(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{{"PrivateSlots", graph(8, 12, 5, 6)}, {"ElementCopy", graph(5, 5, 2, 2)}, {"ElementView", graph(5, 5, 2, 2)}, {"ElementResult", graph(6, 6, 2, 2)}, {"ElementArg", graph(12, 13, 4, 4)}, {"ArrayArg", graph(3, 3, 2, 2)}, {"ArraySites", graph(4, 4, 1, 1)}})
 	checkTyped(t, structDir, true, []typedFixture{{"ArrayArg", graph(9, 9, 2, 2)}, {"ArraySites", graph(17, 17, 1, 1)}})
-	rejectTyped(t, structDir, "RebindCopy", "SharedSlots")
+	rejectTyped(t, structDir, "RebindCopy")
 }
 
 func TestTypedRecords(t *testing.T) {
@@ -619,12 +619,10 @@ func TestTypedPublishedArrays(t *testing.T) {
 		{"StackTreeRoots", graph(1024, 1960, 938, 0)},
 		{"StackTupleCallers", graph(1359, 2616, 1259, 0)},
 	})
-	rejectTyped(t, "internal/compilertest/indexmem", "ShortInitial", "ShortPublication")
-
 }
 
 func TestTypedSliceHeaders(t *testing.T) {
-	rejectTyped(t, "internal/compilertest/indexmem", "ShortDynamicView", "ClearSharedPointer")
+	rejectTyped(t, "internal/compilertest/indexmem", "ClearSharedPointer")
 	checkTyped(t, sliceDir, false, []typedFixture{{"Rebind", graph(75, 112, 47, 80)}})
 	checkTyped(t, sliceDir, true, []typedFixture{{"Rebind", graph(5266, 9100, 3932, 0)}})
 	for _, shared := range []bool{false, true} {
@@ -646,7 +644,6 @@ func TestTypedSliceHeaders(t *testing.T) {
 }
 
 func TestTypedGrowth(t *testing.T) {
-	rejectTyped(t, "internal/compilertest/indexmem", "ReplaceBeforeAppend", "DetachedAppend")
 	checkTyped(t, structDir, false, []typedFixture{{"ReturnElement", graph(3, 4, 2, 2)}, {"RebindElement", graph(8, 8, 3, 3)}})
 	checkTyped(t, structDir, true, []typedFixture{{"ReturnElement", graph(11, 12, 2, 2)}, {"RebindElement", graph(71, 109, 42, 715)}})
 	checkTyped(t, sliceDir, false, []typedFixture{
@@ -670,7 +667,7 @@ func TestTypedGrowth(t *testing.T) {
 }
 
 func TestTypedLinkedRecords(t *testing.T) {
-	rejectTyped(t, sliceDir, "MapField", "EscapeField", "WrongRoot")
+	rejectTyped(t, sliceDir, "MapField", "EscapeField")
 	checkTyped(t, sliceDir, false, []typedFixture{
 		{"Recursive", graph(94, 148, 61, 280)},
 		{"Diamond", graph(4, 4, 1, 1)},
@@ -891,7 +888,7 @@ func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, "internal/compilertest/maps", "Rebound", "Unsupported", "NilWrite", "CheckWrite", "Growing", "TooLarge", "UnknownSize", "MapEscape", "ChangedOperand", "PausedOperand")
 	rejectTyped(t, variantsDir, "panicReceiver")
 	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic", "DeferredLoop", "DeferredRebind", "DeferredPointer")
-	rejectTyped(t, loopDir, "checkPastEnd", "checkAfterLoop", "checkRecurse", "checkWrite", "checkDifferentCells")
+	rejectTyped(t, loopDir, "checkRecurse", "checkWrite")
 	rejectTyped(t, caseDir, "oncePanic", "onceFault", "onceNil", "onceNested", "onceDefer")
 	rejectTyped(t, "internal/compilertest/fixed", "Unsupported", "SharedArgs", "LateStore", "AliasArgs", "PointerArg", "DynamicWidth", "NamedError")
 	rejectTyped(t, rwDir, "EscapeLocker", "MutableLocker", "ReboundLocker")
@@ -904,6 +901,21 @@ func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, setupHelperDir, "Recursive", "Nil", "CapturedStore", "NilResult")
 	rejectTyped(t, waitGroupDir, "Underflow", "Overflow", "DeferredWait", "Indirect", "LoopDefer")
 	rejectTyped(t, atomicDir, "LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown")
+}
+
+// These negative fixtures exercise assumptions that the older emitter
+// does not check. Require a diagnostic here and in the linked survey.
+var typedRejections = map[string][]string{
+	"internal/compilertest/indexmem": {"ShortInitial", "ShortPublication", "ShortDynamicView", "ReplaceBeforeAppend", "DetachedAppend"},
+	loopDir:                          {"checkPastEnd", "checkAfterLoop", "checkDifferentCells"},
+	sliceDir:                         {"WrongRoot"},
+	structDir:                        {"SharedSlots"},
+}
+
+func TestTypedSafety(t *testing.T) {
+	for dir, names := range typedRejections {
+		t.Run(dir, func(t *testing.T) { rejectTyped(t, dir, names...) })
+	}
 }
 
 func rejectTyped(t *testing.T, dir string, names ...string) {

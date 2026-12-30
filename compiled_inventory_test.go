@@ -64,7 +64,7 @@ func (results testInventory) index() (map[inventoryKey]string, error) {
 			return nil, fmt.Errorf("duplicate study result for %+v", k)
 		}
 		switch r.Outcome {
-		case "built", "pass", "expected-rejection", "expected-violation",
+		case "built", "standalone", "pass", "expected-rejection", "expected-violation",
 			"analysis-error", "model-limit", "rejected", "build-failure", "missing", "skip", "mismatch":
 		default:
 			return nil, fmt.Errorf("unknown study outcome %q for %+v", r.Outcome, k)
@@ -85,7 +85,7 @@ func (results testInventory) compare(previous testInventory) error {
 	for _, r := range previous {
 		got, ok := now[r.key()]
 		switch r.Outcome {
-		case "built", "pass", "expected-rejection", "expected-violation":
+		case "built", "standalone", "pass", "expected-rejection", "expected-violation":
 		case "rejected", "model-limit":
 			// Named corpus tests must stay in the selection even when
 			// unsupported. Source surveys only pin successful sites.

@@ -49,6 +49,12 @@ func TestAnalysisIssueColumns(t *testing.T) {
 
 func loadTestPackage(t testing.TB, dir string) *ssa.Package {
 	t.Helper()
+	_, pkg := testPackageSource(t, dir)
+	return pkg
+}
+
+func testPackageSource(t testing.TB, dir string) (gosource.Package, *ssa.Package) {
+	t.Helper()
 	meta, err := gosource.List(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -61,7 +67,7 @@ func loadTestPackage(t testing.TB, dir string) *ssa.Package {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return pkg
+	return meta, pkg
 }
 
 func writeTestFile(t *testing.T, name string, b []byte) {
