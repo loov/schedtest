@@ -28,7 +28,15 @@ func (c *compiler) arithmetic(ins ssa.Instruction) {
 	c.line("{")
 	switch x := ins.(type) {
 	case *ssa.Convert:
-		c.line("%s=%s(%s)", c.vars[x], x.Type().Underlying(), c.operand(x.X, "input"))
+		if _, slice := x.X.Type().Underlying().(*types.Slice); slice {
+			v := c.cells[x.X]
+			c.line("%s=string(%s[%d:%d])", c.vars[x], v.backing.reference(), v.offset, v.offset+len(v.members))
+			if c.memory && len(c.gaps) > 0 {
+				c.line("acted=true")
+			}
+		} else {
+			c.line("%s=%s(%s)", c.vars[x], x.Type().Underlying(), c.operand(x.X, "input"))
+		}
 	case *ssa.UnOp:
 		c.line("%s=%s %s", c.vars[x], x.Op, c.operand(x.X, "input"))
 	case *ssa.BinOp:

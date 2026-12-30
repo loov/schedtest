@@ -275,7 +275,11 @@ func (c *compiler) effects(j journal, first ssa.Instruction, resume bool, id int
 				continue
 			}
 			switch x := ins.(type) {
-			case *ssa.DebugRef, *ssa.Phi, *ssa.Extract, *ssa.MakeInterface, *ssa.Field, *ssa.FieldAddr, *ssa.Convert, *ssa.Alloc, *ssa.Defer, *ssa.ChangeType, *ssa.Slice:
+			case *ssa.DebugRef, *ssa.Phi, *ssa.Extract, *ssa.MakeInterface, *ssa.Field, *ssa.FieldAddr, *ssa.Alloc, *ssa.Defer, *ssa.ChangeType, *ssa.Slice:
+			case *ssa.Convert:
+				if _, slice := x.X.Type().Underlying().(*types.Slice); slice {
+					read |= c.addressMask(j, x.X, id)
+				}
 			case *ssa.BinOp:
 				if !plainBinary(x) {
 					mask |= j.shared

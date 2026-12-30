@@ -517,7 +517,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Convert:
-				if wordScalar(x.X.Type()) && wordScalar(x.Type()) {
+				if wordScalar(x.X.Type()) && wordScalar(x.Type()) || c.stringView(x) {
 					c.variable(x)
 					continue
 				}

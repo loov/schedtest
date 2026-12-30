@@ -602,3 +602,22 @@ func (c *compiler) emitSliceGuard(x *ssa.Slice) {
 	c.saveFault(fault{printed: true, panicType: typ}, func() { c.line("s.text=%s.Error()", failure) })
 	c.line("}}")
 }
+
+// Converting a slice to a string copies its elements in one operation.
+// Even a constant view reads every element, including positions that
+// have no explicit index instruction.
+func (c *compiler) stringView(x *ssa.Convert) bool {
+	t, ok := x.X.Type().Underlying().(*types.Slice)
+	if !ok || !textType(x.Type()) || c.observers[x.Parent()] || c.cleanup(x.Parent()) {
+		return false
+	}
+	if !types.Identical(t.Elem(), types.Typ[types.Uint8]) && !types.Identical(t.Elem(), types.Typ[types.Int32]) {
+		return false
+	}
+	v := c.cells[x.X]
+	if v == nil || !v.array || v.length != nil || v.backing.field == "" {
+		return false
+	}
+	v.backing.indices = ^uint(0)
+	return true
+}

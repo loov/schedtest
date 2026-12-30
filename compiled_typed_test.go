@@ -701,6 +701,11 @@ func TestTypedWorkflow(t *testing.T) {
 	t.Run("entry", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "entry_test.go", nil, []string{"TestEntry", "TestEntryConflict", "TestEntryClock"})
 	})
+	t.Run("stringViews", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/boundary", "text_test.go", nil, []string{"TestStringSnapshot"})
+		checkTypedPackage(t, "internal/compilertest/effects", "string_access_test.go",
+			[]string{"sliceStringRead", "runeStringRead"}, []string{"TestCompiledStringAccess"})
+	})
 	t.Run("sliceFaults", func(t *testing.T) {
 		checkTypedPackage(t, "internal/compilertest/effects", "fault_replay_test.go",
 			[]string{"runtimeDivide", "invalidLow", "invalidMax", "invalidHigh", "invalidMake"}, []string{"TestCompiledRuntimeFaultReplay"})

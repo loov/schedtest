@@ -66,3 +66,32 @@ func TestCaseTextLimit(t *testing.T) {
 		}
 	})
 }
+
+func TestStringSnapshot(t *testing.T) {
+	st.Run(t, func(t *testing.T) {
+		for _, shared := range []bool{false, true} {
+			cfg := st.ModelConfig{Mode: st.ModelCompare, SharedMemory: shared}
+			m, err := cfg.Compile(func(s *st.Scenario) {
+				var bytes [129]byte
+				runes := []rune{'a', 'β', -1}
+				s.Go("copy", func(a *st.Actor) {
+					bytes[64] = 'x'
+					left := string(bytes[63:65])
+					right := string(runes[1:])
+					a.Step("copied")
+					bytes[64] = 'y'
+					runes[1] = 'z'
+					if left != "\x00x" || right != "β\uFFFD" {
+						panic("lost string copy")
+					}
+				})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := m.Explore(st.Options{Exhaustive: true}); err != nil || !got.Complete || got.Runs != 1 {
+				t.Fatal(got, err)
+			}
+		}
+	})
+}
