@@ -16,6 +16,19 @@ type recovery struct {
 	assign  bool
 	landing int
 	payload string
+	missing *ssa.Panic
+}
+
+func (c *compiler) discardsRecovery(body *ssa.Function) bool {
+	call := fixed.SoleCall(body)
+	if call == nil {
+		return false
+	}
+	if _, controlled := c.controls[call]; controlled {
+		return false
+	}
+	b, ok := call.Call.Value.(*ssa.Builtin)
+	return ok && b.Object() == types.Universe.Lookup("recover")
 }
 
 // The first registration runs last. On recovery there is no remaining
@@ -54,15 +67,12 @@ func (c *compiler) planRecovery(d *ssa.Defer) bool {
 		if body == nil {
 			return false
 		}
-		call := fixed.SoleCall(body)
-		if call == nil {
-			return false
-		}
-		if _, controlled := c.controls[call]; controlled {
-			return false
-		}
-		b, ok := call.Call.Value.(*ssa.Builtin)
-		if !ok || b.Object() != types.Universe.Lookup("recover") {
+		if site, test := fixed.DeferredPanic(body); site != nil && test == token.EQL {
+			if !c.panicBox(site.X.(*ssa.MakeInterface)) {
+				return false
+			}
+			r.missing = site
+		} else if !c.discardsRecovery(body) {
 			return false
 		}
 	}
@@ -98,6 +108,11 @@ func (c *compiler) skipRecovery(b *ssa.BasicBlock) bool {
 
 func (c *compiler) emitRecovery(r recovery, i int) {
 	c.line("panicking:=s.panicking(exit)")
+	if r.missing != nil {
+		// The defer consumes a panic, or raises its own on normal return.
+		// The replacement must continue unwinding into the caller.
+		c.line("if !panicking && exit<=%d{exit=%d}", c.lastPC+1, c.faultPC(c.panicFault(r.missing)))
+	}
 	if !r.assign {
 		c.line("if panicking{")
 	}

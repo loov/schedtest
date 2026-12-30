@@ -135,7 +135,11 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 		if r := c.recoveries[d.Parent()]; r.d == d {
 			c.emitRecovery(r, i)
 		} else if call, ok := c.deferredCalls[d]; ok {
-			if call.site != nil {
+			if call.consume {
+				// A later defer recovered the panic. Earlier registrations
+				// still run, and must see an ordinary actor return.
+				c.line("if s.panicking(exit){exit=%d}", c.lastPC+1)
+			} else if call.site != nil {
 				pc := c.faultPC(c.panicFault(call.site))
 				if call.conditional {
 					c.line("if s.panicking(exit){exit=%d}", pc)
@@ -289,6 +293,7 @@ func (c *compiler) passActed() string {
 type deferredCall struct {
 	site        *ssa.Panic
 	conditional bool
+	consume     bool
 }
 
 func (c *compiler) closedFunction(call *ssa.CallCommon) *ssa.Function {
@@ -313,12 +318,13 @@ func (c *compiler) planDeferredCall(d *ssa.Defer) bool {
 	if fn == nil {
 		return false
 	}
+	consume := c.actors[d.Parent()] && c.discardsRecovery(fn)
 	site, test := fixed.DeferredPanic(fn)
 	if site != nil {
 		if test == token.EQL || !c.panicBox(site.X.(*ssa.MakeInterface)) {
 			return false
 		}
-	} else {
+	} else if !consume {
 		outer := fixed.SoleCall(fn)
 		if outer == nil {
 			return false
@@ -327,24 +333,13 @@ func (c *compiler) planDeferredCall(d *ssa.Defer) bool {
 			return false
 		}
 		nested := c.closedFunction(&outer.Call)
-		if nested == nil {
-			return false
-		}
-		inner := fixed.SoleCall(nested)
-		if inner == nil {
-			return false
-		}
-		if _, controlled := c.controls[inner]; controlled {
-			return false
-		}
-		builtin, ok := inner.Call.Value.(*ssa.Builtin)
-		if !ok || builtin.Object() != types.Universe.Lookup("recover") {
+		if nested == nil || !c.discardsRecovery(nested) {
 			return false
 		}
 	}
 	if c.deferredCalls == nil {
 		c.deferredCalls = map[*ssa.Defer]deferredCall{}
 	}
-	c.deferredCalls[d] = deferredCall{site: site, conditional: test == token.NEQ}
+	c.deferredCalls[d] = deferredCall{site: site, conditional: test == token.NEQ, consume: consume}
 	return true
 }

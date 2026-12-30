@@ -660,6 +660,7 @@ func TestTypedStandalone(t *testing.T) {
 		groups.Func("Blocked"), groups.Func("Duplicate"), rw.Func("WrongRead"), rw.Func("WrongWrite"),
 		pkg.Func("TreeBudget"), pkg.Func("ViewBounds"), pkg.Func("RecoveryLoop"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
 		fixed.Func("NamedAssertion"), fixed.Func("HelperValues"), fixed.Func("Assert"), fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
+		channels.Func("ExpectActor"), channels.Func("ExpectHelper"), channels.Func("ExpectAfterRecovery"), channels.Func("UnexpectedAfterRecovery"), channels.Func("ReplaceRecovery"),
 		channels.Func("NilPanic"), channels.Func("ErrorNilPanic"), channels.Func("CloseFirst"), channels.Func("Twice"), channels.Func("DeferredTwice"), channels.Func("DeferredNil"), channels.Func("DeferredPanic"), arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
 	} {
 		name := fn.Name()
@@ -1005,7 +1006,7 @@ func TestTypedMaps(t *testing.T) {
 		{"Repeated", graph(1, 1, 1, 1)}, {"LocalRange", graph(8, 12, 5, 6)}, {"LocalDead", graph(3, 4, 2, 2)},
 		{"Nested", graph(8, 12, 5, 6)}, {"FullTable", full},
 		{"Forward", graph(3, 3, 1, 1)}, {"Totals", graph(7, 7, 1, 1)},
-		{"Borrow", graph(5, 5, 2, 2)},
+		{"Borrow", graph(5, 5, 2, 2)}, {"Missing", graph(1, 1, 1, 1)},
 	})
 	checkTyped(t, dir, true, []typedFixture{
 		{"Alias", graph(21, 22, 2, 2)}, {"Merge", graph(30, 57, 29, 90)}, {"Range", graph(13, 13, 3, 3)},

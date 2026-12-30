@@ -34,7 +34,46 @@ func TestSnapshot(t *testing.T) {
 	}
 }
 
+func checkRecovery(t *testing.T, fault func() (string, string, bool), want string) {
+	t.Helper()
+	msg, _, assertion := fault()
+	if assertion || want == "" && msg != "" || want != "" && !strings.HasSuffix(msg, want) {
+		t.Fatal(msg, want)
+	}
+}
+
 func TestFaults(t *testing.T) {
+	for choice := range 2 {
+		var actor ExpectActor
+		actor.Init()
+		actor.Resume(0, 0)
+		actor.Resume(0, choice)
+		checkRecovery(t, actor.Actors[0].Fault, []string{"panic: missing panic", ""}[choice])
+		var helper ExpectHelper
+		helper.Init()
+		helper.Resume(0, 0)
+		helper.Resume(0, choice)
+		helper.Resume(0, 0)
+		checkRecovery(t, helper.Actors[0].Fault, []string{"", "panic: 17"}[choice])
+		if label, n := helper.Offer(0); choice == 0 && (label != "resumed" || n != 1) || choice == 1 && n != 0 {
+			t.Fatal(choice, label, n)
+		}
+		var expected ExpectAfterRecovery
+		expected.Init()
+		expected.Resume(0, 0)
+		expected.Resume(0, choice)
+		checkRecovery(t, expected.Actors[0].Fault, []string{"", "panic: 17"}[choice])
+		var unexpected UnexpectedAfterRecovery
+		unexpected.Init()
+		unexpected.Resume(0, 0)
+		unexpected.Resume(0, choice)
+		checkRecovery(t, unexpected.Actors[0].Fault, []string{"panic: 13", ""}[choice])
+	}
+	var replace ReplaceRecovery
+	replace.Init()
+	replace.Resume(0, 0)
+	checkRecovery(t, replace.Actors[0].Fault, "panic: 3")
+
 	for key := range 2 {
 		var read MissingRead
 		var write MissingWrite
