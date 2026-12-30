@@ -11,7 +11,7 @@ import (
 // script and an Eventually condition that never held, including on a cycle.
 func TestScriptEnd(t *testing.T) {
 	m := Machine[ModelState]{
-		model:  &program{entryLabels: []string{"writer"}},
+		model:  &modelExecution{entryLabels: []string{"writer"}},
 		Actors: 1,
 		Offer: func(s ModelState, i int) (string, int) {
 			if s == 0 {
@@ -44,7 +44,7 @@ func TestScriptEnd(t *testing.T) {
 // fails Eventually, and that invalid fairness options are rejected.
 func TestScriptLimitsAndFairness(t *testing.T) {
 	m := Machine[ModelState]{
-		model: &program{entryLabels: []string{"work", "exit"}}, Actors: 2,
+		model: &modelExecution{entryLabels: []string{"work", "exit"}}, Actors: 2,
 		Offer: func(s ModelState, i int) (string, int) {
 			if s > 1000 {
 				return "", 0
@@ -113,7 +113,7 @@ func TestScriptReplay(t *testing.T) {
 	previous := *replayFlag
 	t.Cleanup(func() { *replayFlag = previous })
 	m := Machine[ModelState]{
-		model: &program{entryLabels: []string{"writer"}}, Actors: 1,
+		model: &modelExecution{entryLabels: []string{"writer"}}, Actors: 1,
 		Offer: func(s ModelState, i int) (string, int) {
 			if s != 0 {
 				return "", 0
@@ -137,7 +137,7 @@ func TestScriptReplay(t *testing.T) {
 func TestScriptReplayClock(t *testing.T) {
 	previous := *replayFlag
 	t.Cleanup(func() { *replayFlag = previous })
-	m := Machine[ModelState]{model: &program{}, Delay: func(ModelState) time.Duration { return time.Second }, Resume: func(s ModelState, c Choice) ModelState { return s + 1 }}
+	m := Machine[ModelState]{model: &modelExecution{}, Delay: func(ModelState) time.Duration { return time.Second }, Resume: func(s ModelState, c Choice) ModelState { return s + 1 }}
 	var script Script
 	script.Advance(time.Second)
 	for _, raw := range []string{"@1s", "@2s"} {
@@ -153,7 +153,7 @@ func TestScriptReplayClock(t *testing.T) {
 func TestScriptFailureContext(t *testing.T) {
 	previous := *replayFlag
 	t.Cleanup(func() { *replayFlag = previous })
-	m := Machine[ModelState]{model: &program{entryLabels: []string{"write"}}, Actors: 1,
+	m := Machine[ModelState]{model: &modelExecution{entryLabels: []string{"write"}}, Actors: 1,
 		Offer:  func(ModelState, int) (string, int) { return "work", 1 },
 		Resume: func(s ModelState, c Choice) ModelState { return s + 1 },
 	}
@@ -187,7 +187,7 @@ func TestScriptFailureContext(t *testing.T) {
 func TestScriptCommandErrors(t *testing.T) {
 	variants := 1
 	m := Machine[ModelState]{
-		model: &program{entryLabels: []string{"writer"}}, Actors: 1,
+		model: &modelExecution{entryLabels: []string{"writer"}}, Actors: 1,
 		Offer: func(s ModelState, i int) (string, int) {
 			if s != 0 {
 				return "", 0

@@ -157,7 +157,7 @@ func (v *Executor) leafLabel(x int64) string {
 		return "(" + v.dynamicType(x).String() + ")"
 	}
 	if g, value := v.sentinelOf(x); g != nil && !value.hasText {
-		return configName(v.program.root, g.Pkg.Pkg, g.Name())
+		return configName(v.modelExecution.root, g.Pkg.Pkg, g.Name())
 	}
 	return v.leafText(x)
 }

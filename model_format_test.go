@@ -41,7 +41,7 @@ func TestFormatPaddingLimit(t *testing.T) {
 }
 
 func TestStringConstantLimit(t *testing.T) {
-	p := &program{strings: map[string]int64{}}
+	p := &modelExecution{strings: map[string]int64{}}
 	value := strings.Repeat("x", maxText+1)
 	literal := func(text string) { p.constant(ssa.NewConst(constant.MakeString(text), types.Typ[types.String])) }
 	literal(value[:maxText])
@@ -152,7 +152,7 @@ func TestDeepJoinText(t *testing.T) {
 		heap = append(heap, 0, -2, root, leaf)
 		root = next
 	}
-	v := Executor{image: &image{program: &program{text: []string{"", "x"}}, flat: heap, size: int64(len(heap))}}
+	v := Executor{image: &image{modelExecution: &modelExecution{text: []string{"", "x"}}, flat: heap, size: int64(len(heap))}}
 	want := strings.Repeat("x\n", depth) + "x"
 	allocs := testing.AllocsPerRun(3, func() {
 		if v.errorText(root) != want {

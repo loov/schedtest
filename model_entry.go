@@ -26,7 +26,7 @@ func (m *Machine[S]) bindEntry(independent func(int) bool) {
 
 // bindEntry keeps the proof about entry steps local to the model that
 // provided them, see machineHooks.
-func (p *program) bindEntry(m *Machine[ModelState]) {
+func (p *modelExecution) bindEntry(m *Machine[ModelState]) {
 	original := *m
 	m.entry = func(current Machine[ModelState]) ([]Choice, func(ModelState) bool) {
 		if !current.unchanged(&original, inEntry) {
@@ -42,7 +42,7 @@ func (p *program) bindEntry(m *Machine[ModelState]) {
 // Until the actor takes its second step, a pending mutex acquisition or
 // explicit choice is invisible to the other actors. A step that changes
 // any of its inputs invalidates this argument even on a visited edge.
-func (p *program) entryPlan(root *image) ([]Choice, func(ModelState) bool) {
+func (p *modelExecution) entryPlan(root *image) ([]Choice, func(ModelState) bool) {
 	if p.guarded || p.fixedEnd > flatLimit || len(p.checks)+len(p.typeChecks) != 0 || len(root.timers) != 0 {
 		return nil, nil
 	}

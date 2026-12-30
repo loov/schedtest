@@ -280,7 +280,7 @@ type deferredOperation struct {
 // deferOperation returns the place of a deferred operation in program.deferred
 // plus one. Calls with the same types share it, so that where the program
 // deferred a call does not tell two states apart.
-func (p *program) deferOperation(op *intrinsic, c *ssa.CallCommon) int64 {
+func (p *modelExecution) deferOperation(op *intrinsic, c *ssa.CallCommon) int64 {
 	d := deferredOperation{op: op}
 	if op.has(takesCallee) {
 		d.operands = append(d.operands, c.Value.Type())
@@ -334,11 +334,11 @@ func blankField(addr ssa.Value) bool {
 
 // function compiles fn once per program and reuses its register layout on
 // later calls.
-func (p *program) function(fn *ssa.Function) *function {
+func (p *modelExecution) function(fn *ssa.Function) *function {
 	return p.compiledFunction(p.resolveFunction(fn))
 }
 
-func (p *program) resolveFunction(fn *ssa.Function) *ssa.Function {
+func (p *modelExecution) resolveFunction(fn *ssa.Function) *ssa.Function {
 	if impl := p.replacements[fn]; impl != nil {
 		return impl
 	}
@@ -347,7 +347,7 @@ func (p *program) resolveFunction(fn *ssa.Function) *ssa.Function {
 
 // compiledFunction takes a target that already accounts for Replace.
 // A replacement may itself be replaced at a different call site.
-func (p *program) compiledFunction(fn *ssa.Function) *function {
+func (p *modelExecution) compiledFunction(fn *ssa.Function) *function {
 	if f := p.funcs[fn]; f != nil {
 		return f
 	}
@@ -399,7 +399,7 @@ func (op *operands) describe(a *analysis, ins ssa.Instruction) {
 	}
 }
 
-func (p *program) bindFunction(f *function) {
+func (p *modelExecution) bindFunction(f *function) {
 	templates := p.frameTemplates(f.fn)
 	key := frameKey{f.fn, p.compiledBlocks}
 	if templates != nil {
@@ -464,7 +464,7 @@ func (p *program) bindFunction(f *function) {
 // layout shares source analysis between machines built from the same
 // SSA program. Package initialization can omit different instructions
 // after planArray and importInit. Keep it and the reference run private.
-func (p *program) layout(fn *ssa.Function) functionLayout {
+func (p *modelExecution) layout(fn *ssa.Function) functionLayout {
 	if fn == p.pkgInit {
 		return buildLayout(fn, &p.analysis)
 	}

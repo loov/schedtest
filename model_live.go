@@ -92,7 +92,7 @@ type registerLayout struct {
 	runtime.Registers
 	roots     []rootCell
 	baseID    int64
-	lastActor uint32 // index in program.savedActors plus one, for the next save at this PC
+	lastActor uint32 // index in modelExecution.savedActors plus one, for the next save at this PC
 }
 
 func (f *frame) registerLayout() *registerLayout {
@@ -108,7 +108,7 @@ func (f *frame) registerLayout() *registerLayout {
 }
 
 // saveRegisters interns only the changes from the gate's first snapshot.
-func (p *program) saveRegisters(f *frame) int64 {
+func (p *modelExecution) saveRegisters(f *frame) int64 {
 	l := f.registerLayout()
 	data := l.Encode(f.regs, &p.delta)
 	if len(data) == 0 {

@@ -24,7 +24,7 @@ func textSliceConversion(c *ssa.Convert) bool {
 	return isText(c.Type()) && from || isText(c.X.Type()) && to
 }
 
-func (p *program) runeString(x int64) int64 {
+func (p *modelExecution) runeString(x int64) int64 {
 	if x < 0 || x > utf8.MaxRune {
 		x = utf8.RuneError
 	}

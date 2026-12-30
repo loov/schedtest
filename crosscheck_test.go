@@ -197,7 +197,7 @@ func TestCrosscheckExemptions(t *testing.T) {
 		snapshot = "github.com/loov/schedtest/internal/modeltest/testdata/snapshotprogram.Setup"
 		loop     = "github.com/loov/schedtest/internal/modeltest.TestRecoveredRuntimeErrorLoop.func1"
 	)
-	model := &program{checkSites: []string{"race.go:17"}}
+	model := &modelExecution{checkSites: []string{"race.go:17"}}
 	hit := &Failure{Cause: Violation(model.checkSites[0])}
 	after := func(op string, err error) error {
 		return &Failure{Path: []Choice{{Label: op}}, Cause: err}
@@ -268,7 +268,7 @@ func TestCrosscheckFrameBudget(t *testing.T) {
 
 func checkBudgetFailure(t *testing.T, symbol string, path []Choice) {
 	t.Helper()
-	var model program
+	var model modelExecution
 	model.stepLimit = 40
 	limit := Limitation("instruction budget")
 	fail := &Failure{Path: path, Cause: limit}

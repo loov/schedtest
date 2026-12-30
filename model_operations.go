@@ -64,7 +64,7 @@ func historyWidth(t reflect.Type) int {
 
 // decode unpacks the changed suffix and returns the number of calls shared
 // with the previous history.
-func (h *linearPrefix[S, I, O]) decode(p *program, state ModelState) int {
+func (h *linearPrefix[S, I, O]) decode(p *modelExecution, state ModelState) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	data := p.values[p.view(state).load(p.historyAddr)]
@@ -91,7 +91,7 @@ func (h *linearPrefix[S, I, O]) decode(p *program, state ModelState) int {
 
 // unpackOperation reconstructs a typed history input or result from its packed
 // word.
-func (p *program) unpackOperation(dst reflect.Value, x int64) {
+func (p *modelExecution) unpackOperation(dst reflect.Value, x int64) {
 	if x == 0 {
 		return
 	}

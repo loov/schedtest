@@ -19,7 +19,7 @@ func TestSharedFunctionLayout(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range runs {
 		wg.Go(func() {
-			p := &program{funcs: map[*ssa.Function]*function{}}
+			p := &modelExecution{funcs: map[*ssa.Function]*function{}}
 			if i%2 == 0 {
 				p.yields = map[*ssa.Function]bool{pause: true}
 			}
@@ -38,18 +38,18 @@ func TestSharedFunctionLayout(t *testing.T) {
 			t.Errorf("machine %d got another machine's binding or snapshot", i)
 		}
 	}
-	ref := (&program{reference: true}).layout(fn)
+	ref := (&modelExecution{reference: true}).layout(fn)
 	if &ref.code[0] == &first.code[0] {
 		t.Fatal("reference reused the optimized layout")
 	}
-	edited := (&program{}).layout(layoutPackage(t, "0").Func("run"))
+	edited := (&modelExecution{}).layout(layoutPackage(t, "0").Func("run"))
 	if len(edited.code) >= len(first.code) {
 		t.Fatal("overlay retained the original load")
 	}
 
 	// A folded global initializer omits the store only in that machine.
 	init := pkg.Func("init")
-	p := &program{analysis: analysis{pkgInit: init}}
+	p := &modelExecution{analysis: analysis{pkgInit: init}}
 	full := p.layout(init)
 	for _, ins := range full.code {
 		if store, ok := ins.(*ssa.Store); ok && store.Addr == pkg.Var("global") {
@@ -85,7 +85,7 @@ func TestFrameTemplate(t *testing.T) {
 	fn, pause, cleanup := pkg.Func("run"), pkg.Func("pause"), pkg.Func("cleanup")
 	blocks := make(map[uint64]compiledBlock)
 	for _, body := range []*ssa.Function{fn, cleanup} {
-		for code := (&program{}).layout(body).code; len(code) > 0; {
+		for code := (&modelExecution{}).layout(body).code; len(code) > 0; {
 			shape, n, err := frameShape(code)
 			if err != nil {
 				t.Fatal(err)
@@ -95,8 +95,8 @@ func TestFrameTemplate(t *testing.T) {
 		}
 	}
 	lookup := blockLookup(blocks)
-	machine := func() *program {
-		return &program{analysis: analysis{compiledBlocks: &lookup}, funcs: map[*ssa.Function]*function{}}
+	machine := func() *modelExecution {
+		return &modelExecution{analysis: analysis{compiledBlocks: &lookup}, funcs: map[*ssa.Function]*function{}}
 	}
 	var runs [8]*function
 	var wg sync.WaitGroup

@@ -213,7 +213,7 @@ func (v *Executor) checkLockOrder(entry int64) {
 }
 
 // typeName caches contract.ClassName, which every lock operation looks up.
-func (p *program) typeName(t *types.Named) string {
+func (p *modelExecution) typeName(t *types.Named) string {
 	if name, ok := p.typeNames[t]; ok {
 		return name
 	}

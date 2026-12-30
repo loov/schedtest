@@ -12,7 +12,7 @@ import (
 // operation at which the program itself would let other actors run first. The
 // directive runs as a whole, so it needs the gap before it, see gap. locks
 // reports whether it may take a lock, see waitLock.
-func (p *program) directiveParks(begin ssa.CallInstruction) (parks, locks bool) {
+func (p *modelExecution) directiveParks(begin ssa.CallInstruction) (parks, locks bool) {
 	block := begin.Block()
 	// A snapshot goes on with the next instruction, and any other directive
 	// with the first arm of a branch.
@@ -73,7 +73,7 @@ func (p *program) directiveParks(begin ssa.CallInstruction) (parks, locks bool) 
 }
 
 // directivesLock reports whether a directive of the program may take a lock.
-func (p *program) directivesLock() bool {
+func (p *modelExecution) directivesLock() bool {
 	for _, fn := range p.functions {
 		for _, block := range fn.Blocks {
 			for _, ins := range block.Instrs {
@@ -112,7 +112,7 @@ func afterDirective(begin ssa.CallInstruction) ([]ssa.Instruction, []*ssa.BasicB
 
 // memoryParks reports whether the program may stop before ins, as memoryGate
 // decides for the address of a load or a store.
-func (p *program) memoryParks(ins ssa.Instruction) bool {
+func (p *modelExecution) memoryParks(ins ssa.Instruction) bool {
 	if !p.sharedMemory || libraryStep(ins.Parent()) {
 		return false
 	}
@@ -150,7 +150,7 @@ func (p *program) memoryParks(ins ssa.Instruction) bool {
 
 // targets returns the functions of the program and the modeled ones that c can
 // call. Without a static callee, these are all the ones that fit.
-func (p *program) targets(c *ssa.CallCommon) []*ssa.Function {
+func (p *modelExecution) targets(c *ssa.CallCommon) []*ssa.Function {
 	var fns []*ssa.Function
 	if _, ok := c.Value.(*ssa.Builtin); ok {
 		return nil

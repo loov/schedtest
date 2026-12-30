@@ -138,7 +138,7 @@ func (s *image) sortedActors(g group, groups []group) []thread {
 }
 
 // groupChecker tests that the members of g can trade places.
-func (p *program) groupChecker(g group, deadline time.Time) *laneChecker {
+func (p *modelExecution) groupChecker(g group, deadline time.Time) *laneChecker {
 	n := g.end - g.start
 	return newLaneChecker(p, &lanes{first: g.start, n: n, laneRefs: laneRefs{
 		own: make([][]laneWord, n), timers: make([][]laneTimer, n), slots: make([][]laneCell, n),
@@ -151,7 +151,7 @@ func (p *program) groupChecker(g group, deadline time.Time) *laneChecker {
 // when their initial continuations match within the same Group, since a
 // live actor index distinguishes their registers. When symmetry is limited
 // or unavailable, symmetryReason says why for Explain and Explore.
-func (p *program) reductions(m *Machine[ModelState]) {
+func (p *modelExecution) reductions(m *Machine[ModelState]) {
 	m.Access = func(state ModelState, id int) Access {
 		p.mu.Lock()
 		defer p.mu.Unlock()

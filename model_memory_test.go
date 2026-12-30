@@ -14,9 +14,9 @@ import (
 // TestPageRollback checks that undoing a write restores the original page root
 // and leaves the parent untouched.
 func TestPageRollback(t *testing.T) {
-	p := &program{}
+	p := &modelExecution{}
 	p.initPages()
-	s := &image{program: p}
+	s := &image{modelExecution: p}
 	rng := rand.New(rand.NewPCG(1234, 5678))
 	for range 20 {
 		n := s.fork(-1)
@@ -42,7 +42,7 @@ func TestPageRollback(t *testing.T) {
 
 func TestSmallRegisterSnapshots(t *testing.T) {
 	for n := 0; n <= 6; n++ {
-		p := &program{values: [][]int64{nil}, tuples: map[string]int64{}}
+		p := &modelExecution{values: [][]int64{nil}, tuples: map[string]int64{}}
 		var live uint64
 		regs := make([]int64, n*2)
 		for i := range n {
@@ -79,7 +79,7 @@ func TestSmallRegisterSnapshots(t *testing.T) {
 // TestRegisterSnapshots round-trips sparse and dense changes to a gate's live
 // registers.
 func TestRegisterSnapshots(t *testing.T) {
-	p := &program{values: [][]int64{nil}, tuples: map[string]int64{}}
+	p := &modelExecution{values: [][]int64{nil}, tuples: map[string]int64{}}
 	fn := &function{keep: make([]*registerLayout, 1)}
 	fn.live = [][]uint64{{0xff << 1}}
 	save := func(values ...int64) int64 {
@@ -106,9 +106,9 @@ func TestRegisterSnapshots(t *testing.T) {
 // BenchmarkSmallHeap measures the cost of changing and committing a single
 // heap word.
 func BenchmarkSmallHeap(b *testing.B) {
-	p := &program{}
+	p := &modelExecution{}
 	p.initPages()
-	s := &image{program: p}
+	s := &image{modelExecution: p}
 	for b.Loop() {
 		s.store(31, (s.load(31)+1)%256)
 		s.commitPages()
@@ -119,9 +119,9 @@ func BenchmarkSmallHeap(b *testing.B) {
 // TestRootHeight checks that growing the page tree preserves low addresses and
 // isolates the parent.
 func TestRootHeight(t *testing.T) {
-	p := &program{}
+	p := &modelExecution{}
 	p.initPages()
-	s := &image{program: p}
+	s := &image{modelExecution: p}
 	s.store(17, 9)
 	s.commitPages()
 	for _, addr := range []int64{273, 4113, 65553, maxWords - 1} {
@@ -143,9 +143,9 @@ func TestRootHeight(t *testing.T) {
 }
 
 func TestPrivatePageWrites(t *testing.T) {
-	p := &program{}
+	p := &modelExecution{}
 	p.initPages()
-	root := &image{program: p}
+	root := &image{modelExecution: p}
 	left, right := root.fork(-1), root.fork(-1)
 	for _, addr := range []int64{1, 17, 33, 65537} {
 		left.store(addr, addr)
@@ -171,9 +171,9 @@ func TestPrivatePageWrites(t *testing.T) {
 // Compare the collector's bulk copies with individual loads and stores.
 // Spans can straddle the first page, dirty pages and missing tree nodes.
 func TestCollectorCopies(t *testing.T) {
-	p := &program{}
+	p := &modelExecution{}
 	p.initPages()
-	root := &image{program: p}
+	root := &image{modelExecution: p}
 	for i := int64(0); i < 1024; i += 5 {
 		root.store(i, i+1)
 	}
@@ -220,7 +220,7 @@ func TestCollectorCopies(t *testing.T) {
 }
 
 func TestTraceLayout(t *testing.T) {
-	p := &program{traceLayouts: make(map[types.Type]traceLayout)}
+	p := &modelExecution{traceLayouts: make(map[types.Type]traceLayout)}
 	word := types.Typ[types.Int]
 	field := func(name string, typ types.Type) *types.Var { return types.NewField(0, nil, name, typ, false) }
 	item := types.NewStruct([]*types.Var{field("n", word), field("ptr", types.NewPointer(word)), field("tail", types.NewArray(word, 2))}, nil)
@@ -244,14 +244,14 @@ func TestTraceLayout(t *testing.T) {
 func TestCollectorKeepsLivePrefix(t *testing.T) {
 	word := types.Typ[types.Int]
 	for _, flat := range []bool{false, true} {
-		p := &program{
+		p := &modelExecution{
 			values: [][]int64{nil}, tuples: map[string]int64{},
 			layouts: map[types.Type]int64{}, traceLayouts: map[types.Type]traceLayout{},
 			objectLayouts: map[int64][]object{}, fixedEnd: 4,
 			roots: []rootCell{{1, traceSliceLen, types.NewSlice(word)}, {2, traceSliceLen, types.NewSlice(word)}, {3, traceAddress, types.NewPointer(word)}},
 		}
 		p.initPages()
-		s := &image{program: p, size: 53, objects: []object{{4, 32, word}, {36, 16, word}, {52, 1, word}}}
+		s := &image{modelExecution: p, size: 53, objects: []object{{4, 32, word}, {36, 16, word}, {52, 1, word}}}
 		if flat {
 			s.flat = make([]int64, 53)
 		}
@@ -414,9 +414,9 @@ func TestIteratorValues(t *testing.T) {
 // TestForkUnsealed checks that a fork cannot share uncommitted pages with
 // its parent.
 func TestForkUnsealed(t *testing.T) {
-	p := &program{}
+	p := &modelExecution{}
 	p.initPages()
-	s := &image{program: p, size: 64}
+	s := &image{modelExecution: p, size: 64}
 	s.store(40, 1)
 	for name, fork := range map[string]func(){
 		"fork":      func() { s.fork(-1) },
@@ -442,10 +442,10 @@ func TestForkUnsealed(t *testing.T) {
 // TestWorkspaceForkPaged checks that a paged source does not leave the
 // destination's old flat buffer behind.
 func TestWorkspaceForkPaged(t *testing.T) {
-	p := &program{}
+	p := &modelExecution{}
 	p.initPages()
-	dst := &image{program: p, flat: make([]int64, 4)}
-	new(workspace).fork(dst, &image{program: p})
+	dst := &image{modelExecution: p, flat: make([]int64, 4)}
+	new(workspace).fork(dst, &image{modelExecution: p})
 	if dst.flat != nil {
 		t.Fatal("paged fork became flat")
 	}
@@ -529,9 +529,9 @@ func TestReferenceHeap(t *testing.T) {
 // TestPageWritesReuse checks that a broad, sparse commit can reuse the
 // buffers of the previous commit.
 func TestPageWritesReuse(t *testing.T) {
-	p := new(program)
+	p := new(modelExecution)
 	p.initPages()
-	s := &image{program: p}
+	s := &image{modelExecution: p}
 	write := func() {
 		for i := int64(50); i > 0; i-- {
 			addr := i * 10003
@@ -549,8 +549,8 @@ func TestPageWritesReuse(t *testing.T) {
 // Adjacent pointers can straddle the mask word boundary.
 func TestSetupRoots(t *testing.T) {
 	word := types.Typ[types.Int]
-	p := &program{fixed: []object{{63, 2, types.NewPointer(word)}}, fixedEnd: 130, objectLayouts: map[int64][]object{}}
-	s := &image{program: p, flat: make([]int64, 131), size: 131, objects: []object{{130, 1, word}}}
+	p := &modelExecution{fixed: []object{{63, 2, types.NewPointer(word)}}, fixedEnd: 130, objectLayouts: map[int64][]object{}}
+	s := &image{modelExecution: p, flat: make([]int64, 131), size: 131, objects: []object{{130, 1, word}}}
 	a, b := s.setupRoots(), s.setupRoots()
 	if len(a) != 2 || len(b) != 2 || &a[0] != &b[0] {
 		t.Errorf("setup roots not shared")
@@ -568,8 +568,8 @@ func TestSetupRoots(t *testing.T) {
 // TestRenameMap checks both the identity case and pointer keys that trade
 // places while a value changes.
 func TestRenameMap(t *testing.T) {
-	p := &program{values: [][]int64{nil}, tuples: map[string]int64{}, traceLayouts: map[types.Type]traceLayout{}}
-	s := &image{program: p}
+	p := &modelExecution{values: [][]int64{nil}, tuples: map[string]int64{}, traceLayouts: map[types.Type]traceLayout{}}
+	s := &image{modelExecution: p}
 	ptr := types.NewPointer(types.Typ[types.Int])
 	b := &backing{kind: mapStorage, key: ptr, elem: ptr}
 	id := p.pack(10, 30, 20, 40)
@@ -602,8 +602,8 @@ func TestRenameMap(t *testing.T) {
 // TestTraceUnchanged checks that a large aggregate and set of held locks
 // need no copies until a reference moves.
 func TestTraceUnchanged(t *testing.T) {
-	p := &program{values: [][]int64{nil}, tuples: map[string]int64{}, traceLayouts: map[types.Type]traceLayout{}}
-	s := &image{program: p}
+	p := &modelExecution{values: [][]int64{nil}, tuples: map[string]int64{}, traceLayouts: map[types.Type]traceLayout{}}
+	s := &image{modelExecution: p}
 	ptr := types.NewPointer(types.Typ[types.Int])
 	arr := types.NewArray(ptr, 9)
 	var fields []*types.Var
@@ -684,8 +684,8 @@ func BenchmarkContextRegistration(b *testing.B) {
 	for _, n := range []int{256, 1024} {
 		b.Run(strconv.Itoa(n), func(b *testing.B) {
 			for b.Loop() {
-				p := &program{tuples: map[string]int64{}, values: [][]int64{nil}}
-				s := &image{program: p, flat: []int64{}, now: 1}
+				p := &modelExecution{tuples: map[string]int64{}, values: [][]int64{nil}}
+				s := &image{modelExecution: p, flat: []int64{}, now: 1}
 				s.alloc(1)
 				p.contextRoot = s.alloc(1)
 				p.contextTail = s.alloc(1)

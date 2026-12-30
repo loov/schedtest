@@ -2,7 +2,7 @@ package schedtest
 
 import "reflect"
 
-func (p *program) initPages() { p.retained += p.pages.Init() }
+func (p *modelExecution) initPages() { p.retained += p.pages.Init() }
 
 func (s *image) commitPages() { s.retained += s.tree.Commit(&s.pages) }
 

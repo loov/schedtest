@@ -32,18 +32,18 @@ func floatValue(k types.BasicKind, w int64) float64 {
 	return math.Float64frombits(uint64(w))
 }
 
-func (p *program) pairWord(r, i int64) int64 {
+func (p *modelExecution) pairWord(r, i int64) int64 {
 	if r == 0 && i == 0 {
 		return 0
 	}
 	return p.pack(r, i)
 }
 
-func (p *program) complexWord(k types.BasicKind, z complex128) int64 {
+func (p *modelExecution) complexWord(k types.BasicKind, z complex128) int64 {
 	return p.pairWord(floatWord(k, real(z)), floatWord(k, imag(z)))
 }
 
-func (p *program) complexValue(k types.BasicKind, w int64) complex128 {
+func (p *modelExecution) complexValue(k types.BasicKind, w int64) complex128 {
 	if w == 0 {
 		return 0
 	}
@@ -51,7 +51,7 @@ func (p *program) complexValue(k types.BasicKind, w int64) complex128 {
 	return complex(floatValue(k, z[0]), floatValue(k, z[1]))
 }
 
-func (p *program) numberConstant(k types.BasicKind, c constant.Value) int64 {
+func (p *modelExecution) numberConstant(k types.BasicKind, c constant.Value) int64 {
 	part := func(x constant.Value) int64 {
 		if k == types.Float32 || k == types.Complex64 {
 			f, _ := constant.Float32Val(x)
@@ -80,7 +80,7 @@ func arithmetic[T float32 | float64 | complex64 | complex128](op token.Token, x,
 	panic(limitation("invalid floating-point operation"))
 }
 
-func (p *program) numberBinary(k types.BasicKind, op token.Token, x, y int64) int64 {
+func (p *modelExecution) numberBinary(k types.BasicKind, op token.Token, x, y int64) int64 {
 	if k == types.Complex64 || k == types.Complex128 {
 		a, b := p.complexValue(k, x), p.complexValue(k, y)
 		if op == token.EQL || op == token.NEQ {
@@ -112,7 +112,7 @@ func (p *program) numberBinary(k types.BasicKind, op token.Token, x, y int64) in
 	return floatWord(k, arithmetic(op, a, b))
 }
 
-func (p *program) convertNumber(from, to *types.Basic, x int64) int64 {
+func (p *modelExecution) convertNumber(from, to *types.Basic, x int64) int64 {
 	if from.Info()&types.IsComplex != 0 {
 		return p.complexWord(to.Kind(), p.complexValue(from.Kind(), x))
 	}

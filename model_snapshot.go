@@ -29,7 +29,7 @@ func (k actorKey) words() [6]int64 {
 	return [6]int64{k.frame, k.mutex, k.cond, k.signal, k.join, k.held}
 }
 
-func (p *program) actorID(t *thread) uint32 {
+func (p *modelExecution) actorID(t *thread) uint32 {
 	// Frame ID zero stands for an actor with no frames.
 	if t.frameID == 0 && len(t.frames) > 0 {
 		panic(limitation("internal error: snapshot of an unsaved thread"))
@@ -124,7 +124,7 @@ type snapshotView struct {
 // view borrows a snapshot under the program lock. Keep the two most
 // recent views so diagnostics can compare a pair of states. Only keys,
 // interned actors and heap pages survive eviction from these buffers.
-func (p *program) view(id ModelState) *image {
+func (p *modelExecution) view(id ModelState) *image {
 	if p.reference {
 		return p.copies[id]
 	}
@@ -143,7 +143,7 @@ func (p *program) view(id ModelState) *image {
 
 // decode reverses snapshotKey for paged snapshots. A flat symmetry walk
 // only needs equality and never enters the state ID table.
-func (s *image) decode(p *program, data []byte) {
+func (s *image) decode(p *modelExecution, data []byte) {
 	read := func() int64 {
 		n, size := binary.Uvarint(data)
 		if size <= 0 {
@@ -152,7 +152,7 @@ func (s *image) decode(p *program, data []byte) {
 		data = data[size:]
 		return int64(n)
 	}
-	*s = image{program: p, actors: s.actors, timers: s.timers[:0]}
+	*s = image{modelExecution: p, actors: s.actors, timers: s.timers[:0]}
 	s.lastLayout = read()
 	s.objects = p.objectLayouts[s.lastLayout]
 	s.size = read()

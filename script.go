@@ -412,7 +412,7 @@ func (r *scriptRun) holds(test func(ModelState) bool) bool {
 	return ok
 }
 
-func (p *program) holds(state ModelState, fn int64) bool {
+func (p *modelExecution) holds(state ModelState, fn int64) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.view(state).evaluate(fn) != 0
@@ -420,7 +420,7 @@ func (p *program) holds(state ModelState, fn int64) bool {
 
 // Read the names from the suspended call. They are already part of the
 // snapshot, so ordinary exploration needs no extra state for scripts.
-func (p *program) namedVariant(state ModelState, id int, name string) (int, bool, error) {
+func (p *modelExecution) namedVariant(state ModelState, id int, name string) (int, bool, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := p.view(state)

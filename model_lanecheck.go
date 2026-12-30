@@ -55,7 +55,7 @@ const unnamed = "it leads to data that the test cannot assign to a worker"
 // Their successors have one key too, but the walk goes on from only one of
 // them, so a difference that shows two steps later stays hidden.
 type laneChecker struct {
-	p *program
+	p *modelExecution
 	l *lanes
 	// group tells that l stands for actors with the same code and registers,
 	// which declared no lanes. Such actors trade places without a key.
@@ -81,7 +81,7 @@ type laneChecker struct {
 }
 
 // newLaneChecker returns nil if no lanes trade places or the test is off.
-func newLaneChecker(p *program, l *lanes, group bool, deadline time.Time) *laneChecker {
+func newLaneChecker(p *modelExecution, l *lanes, group bool, deadline time.Time) *laneChecker {
 	if symcheck.States <= 0 || l.scan != "" {
 		return nil
 	}
@@ -149,7 +149,7 @@ func (k *laneChecker) order(turn int) []int {
 // visitTest returns a test for the states of one search that keeps them as
 // ModelState values, unlike the lane walk. It tests every step from a state,
 // including those that the search leaves out.
-func (p *program) visitTest(checkers []*laneChecker) func(ModelState) error {
+func (p *modelExecution) visitTest(checkers []*laneChecker) func(ModelState) error {
 	checkers = slices.DeleteFunc(checkers, func(k *laneChecker) bool { return k == nil })
 	if len(checkers) == 0 {
 		return nil

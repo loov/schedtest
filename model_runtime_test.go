@@ -21,7 +21,7 @@ func TestAssertionPackages(t *testing.T) {
 		{types.NewSlice(a), types.NewSlice(b), "interface conversion: interface {} is []p.T, not []p.T (types from different scopes)"},
 		{types.NewPointer(a), types.NewPointer(b), "interface conversion: interface {} is *p.T, not *p.T (types from different scopes)"},
 	} {
-		v := Executor{image: &image{program: &program{}}}
+		v := Executor{image: &image{modelExecution: &modelExecution{}}}
 		v.values = [][]int64{nil, {v.table(tt.from), 0}}
 		got := v.assertionError(types.Universe.Lookup("any").Type(), -stackBase-1, tt.to).text
 		if got != tt.want {
@@ -47,7 +47,7 @@ func TestHostArithmeticPanic(t *testing.T) {
 
 func TestModelInstant(t *testing.T) {
 	times := []modelTime{{}, modelNow(1), modelNow(lastClock)}
-	p := program{tuples: map[string]int64{}, values: [][]int64{nil}}
+	p := modelExecution{tuples: map[string]int64{}, values: [][]int64{nil}}
 	words := []int64{0, timeAt(1), timeAt(lastClock)}
 	for i, base := range times {
 		for _, d := range []int64{math.MinInt64, -timeSplit, -1, 0, 1, timeSplit, math.MaxInt64} {

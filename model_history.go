@@ -208,7 +208,7 @@ func (h *eventHistory) resume(id, parked int) {
 // history replays the schedule to annotate events and recover outstanding
 // waits. It takes the steps with resume as well, which collects garbage, to
 // learn how much memory the search had left before each step.
-func (p *program) history(events []Event, resume func(ModelState, Choice) ModelState) []WaitEdge {
+func (p *modelExecution) history(events []Event, resume func(ModelState, Choice) ModelState) []WaitEdge {
 	live := make([]int64, len(events))
 	var state ModelState
 	for i := range events {

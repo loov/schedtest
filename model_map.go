@@ -156,7 +156,7 @@ func scalarKinds(t types.Type) []keyKind {
 
 // keyLayout returns nil for keys that keep insertion order. An
 // unordered field makes the whole key unordered, including arrays.
-func (p *program) keyLayout(t types.Type) []keyKind {
+func (p *modelExecution) keyLayout(t types.Type) []keyKind {
 	if kinds, ok := p.keyLayouts[t]; ok {
 		return kinds
 	}

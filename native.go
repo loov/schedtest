@@ -59,7 +59,7 @@ func (cfg ModelConfig) replacementNames() []string {
 // readOnlyGlobal checks that replay can use the process global in place
 // of the model's fresh copy. A fixed map or channel can still be mutated
 // through a load, including one in a generic instantiation.
-func (p *program) readOnlyGlobal(init initializer) bool {
+func (p *modelExecution) readOnlyGlobal(init initializer) bool {
 	if init.mutable || init.receiver {
 		return false
 	}
@@ -81,7 +81,7 @@ func (p *program) readOnlyGlobal(init initializer) bool {
 
 // nativeRunner projects a full-copy replay onto native entry and explicit
 // choice points, then compares the results.
-func nativeRunner(p *program, replacements []string, setup func(*Scenario), finish func() error) replayFunc {
+func nativeRunner(p *modelExecution, replacements []string, setup func(*Scenario), finish func() error) replayFunc {
 	return func(t *testing.T, f *Failure) (NativeReplay, error) {
 		result := NativeReplay{Replacements: slices.Clone(replacements)}
 		if len(p.overlay) > 0 {
@@ -297,7 +297,7 @@ func (result *NativeReplay) runRoute(t *testing.T, route []Choice, setup func(*S
 // checkNativeDefers runs the cleanup that native actors perform on
 // panic or cancellation. The model can stop at an unrecoverable panic
 // or leave a peer parked at Step, with a fatal unlock still pending.
-func (p *program) checkNativeDefers(last ModelState) error {
+func (p *modelExecution) checkNativeDefers(last ModelState) error {
 	// An actor that failed inside its step unwinds before the scheduler
 	// cancels peers parked at explicit gates. Scheduler.stop releases those in
 	// registration order during native replay.
@@ -412,7 +412,7 @@ func (e errorPayload) matches(actual error, replaced bool) (match bool, err erro
 			return x == 0 && got == nil
 		}
 		if kindOf(x) == wordBox {
-			typed := typedPanic{v.program, v.dynamicType(x), v.values[-stackBase-x][1]}
+			typed := typedPanic{v.modelExecution, v.dynamicType(x), v.values[-stackBase-x][1]}
 			if !projectable(typed.typ, false) {
 				err = fmt.Errorf("schedtest: native projection cannot compare wrapped panic payload of type %s", typed.typ)
 				return false
@@ -544,17 +544,17 @@ func nativePayload(value any, text string) any {
 // typedPanic keeps a packed value until replay provides the native type.
 // The history decoder handles the same scalar, struct and array layouts.
 type typedPanic struct {
-	program *program
-	typ     types.Type
-	word    int64
+	modelExecution *modelExecution
+	typ            types.Type
+	word           int64
 }
 
 func (p typedPanic) matches(value any) bool {
-	if !p.program.sameType(p.typ, reflect.TypeOf(value)) {
+	if !p.modelExecution.sameType(p.typ, reflect.TypeOf(value)) {
 		return false
 	}
 	want := reflect.New(reflect.TypeOf(value)).Elem()
-	p.program.unpackOperation(want, p.word)
+	p.modelExecution.unpackOperation(want, p.word)
 	return want.Interface() == value
 }
 
@@ -624,7 +624,7 @@ func projectable(t types.Type, nameOnly bool) bool {
 
 // sameType checks the declaration and the complete layout before decoding.
 // For an unnamed struct its field names, tags and embedding matter too.
-func (p *program) sameType(t types.Type, actual reflect.Type) bool {
+func (p *modelExecution) sameType(t types.Type, actual reflect.Type) bool {
 	if actual == nil {
 		return false
 	}
@@ -676,7 +676,7 @@ func (v *Executor) panicPayload(t types.Type, x int64) any {
 		}
 		return runtimeError(new(runtime.PanicNilError).Error())
 	}
-	return typedPanic{v.program, t, x}
+	return typedPanic{v.modelExecution, t, x}
 }
 
 // A check and an actor can panic with the same value at the same step.

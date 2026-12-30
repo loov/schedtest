@@ -47,7 +47,7 @@ func (o *orbitSet) half(halves map[string]uint64, key []byte, limit int) (uint64
 
 // visit marks a lane arrangement and shared state as seen and reports a prior
 // visit.
-func (o *orbitSet) visit(p *program, key []int64) bool {
+func (o *orbitSet) visit(p *modelExecution, key []int64) bool {
 	n := len(key) - 1
 	shared, ok := o.shared[key[n]]
 	if !ok && len(o.shared) < o.limits.shared {

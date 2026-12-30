@@ -50,7 +50,7 @@ const (
 // and one with SharedMemory. Use the complete runtime symbol of the
 // fixture, the mode that failed and the cause of the failing path.
 // Reports also contain source text and diagnostics from other calls.
-func expectedCrossFailure(symbol string, overlay bool, model *program, plain, shared error) bool {
+func expectedCrossFailure(symbol string, overlay bool, model *modelExecution, plain, shared error) bool {
 	const (
 		examples = "github.com/loov/schedtest/examples/"
 		fixtures = "github.com/loov/schedtest/internal/compilertest/"
@@ -177,7 +177,7 @@ func (o crossOptions) checkModes(cfg ModelConfig, scenario, input any, linear bo
 		cacheKey = key
 	}
 	var results [2]struct {
-		model    *program
+		model    *modelExecution
 		fail     error
 		complete bool
 		wrong    []error

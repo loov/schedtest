@@ -29,23 +29,23 @@ func TestDifferenceWords(t *testing.T) {
 		{types.NewPointer(types.Typ[types.Int]), false},
 	} {
 		word := func(x int64) *image {
-			return &image{program: &program{fixed: []object{{1, 1, tt.typ}}}, flat: []int64{0, x}}
+			return &image{modelExecution: &modelExecution{fixed: []object{{1, 1, tt.typ}}}, flat: []int64{0, x}}
 		}
 		if diff := word(1).difference(word(2)); (diff != "") != tt.compare {
 			t.Errorf("%s: %q", tt.typ, diff)
 		}
 	}
-	a := &image{program: &program{}, failure: "out of memory", limited: true}
-	b := &image{program: &program{}}
+	a := &image{modelExecution: &modelExecution{}, failure: "out of memory", limited: true}
+	b := &image{modelExecution: &modelExecution{}}
 	if diff := a.difference(b); diff != "" {
 		t.Error("reference limit:", diff)
 	}
-	fault := &image{program: &program{}, failure: "failed"}
-	violation := &image{program: &program{}, failure: "failed", violation: true}
+	fault := &image{modelExecution: &modelExecution{}, failure: "failed"}
+	violation := &image{modelExecution: &modelExecution{}, failure: "failed", violation: true}
 	if b.difference(a) == "" || fault.difference(violation) == "" {
 		t.Error("missed a different kind of failure")
 	}
-	limited := &image{program: &program{}, failure: "failed", limited: true}
+	limited := &image{modelExecution: &modelExecution{}, failure: "failed", limited: true}
 	if diff := fault.difference(limited); !strings.Contains(diff, "only the optimized runner hit a limit") {
 		t.Error("limit of the optimized runner:", diff)
 	}
@@ -65,8 +65,8 @@ func TestDifferenceValues(t *testing.T) {
 		types.NewField(0, nil, "Clock", clock, false),
 		types.NewField(0, nil, "Link", types.NewPointer(clock), false),
 	}, nil)
-	s := &image{program: &program{fixed: []object{{1, 8, types.NewArray(record, 2)}}, text: []string{"", "hello"}}, flat: []int64{0, 0, 0, 0, 0, 1, 1, timeEpoch + 42, 3}}
-	other := &image{program: &program{text: []string{"", "bye", "hello"}}, flat: []int64{0, 0, 0, 0, 0, 2, 2, timeEpoch + 42, 6}}
+	s := &image{modelExecution: &modelExecution{fixed: []object{{1, 8, types.NewArray(record, 2)}}, text: []string{"", "hello"}}, flat: []int64{0, 0, 0, 0, 0, 1, 1, timeEpoch + 42, 3}}
+	other := &image{modelExecution: &modelExecution{text: []string{"", "bye", "hello"}}, flat: []int64{0, 0, 0, 0, 0, 2, 2, timeEpoch + 42, 6}}
 	if diff := s.difference(other); diff != "" {
 		t.Fatal(diff)
 	}
@@ -102,8 +102,8 @@ func TestDifferenceValues(t *testing.T) {
 
 func TestDifferenceComplex(t *testing.T) {
 	for _, kind := range []types.BasicKind{types.Complex64, types.Complex128} {
-		s := &image{program: &program{fixed: []object{{1, 1, types.Typ[kind]}}, values: [][]int64{nil, {1, 2}}}, flat: []int64{0, 1}}
-		other := &image{program: &program{values: [][]int64{nil, {1, 3}, {1, 2}}}, flat: []int64{0, 2}}
+		s := &image{modelExecution: &modelExecution{fixed: []object{{1, 1, types.Typ[kind]}}, values: [][]int64{nil, {1, 2}}}, flat: []int64{0, 1}}
+		other := &image{modelExecution: &modelExecution{values: [][]int64{nil, {1, 3}, {1, 2}}}, flat: []int64{0, 2}}
 		if diff := s.difference(other); diff != "" {
 			t.Error(diff)
 		}
@@ -125,8 +125,8 @@ func TestDifferenceAssertion(t *testing.T) {
 	}, nil), nil)
 	x := assertionPanic{concrete: types.Typ[types.Int]}
 	y := assertionPanic{concrete: types.Typ[types.String]}
-	s := &image{program: &program{fixed: []object{{1, 2, types.NewArray(typ, 2)}}, assertions: []assertionPanic{x}}, flat: []int64{0, 0, 1}}
-	other := &image{program: &program{assertions: []assertionPanic{y, x}}, flat: []int64{0, 0, 2}}
+	s := &image{modelExecution: &modelExecution{fixed: []object{{1, 2, types.NewArray(typ, 2)}}, assertions: []assertionPanic{x}}, flat: []int64{0, 0, 1}}
+	other := &image{modelExecution: &modelExecution{assertions: []assertionPanic{y, x}}, flat: []int64{0, 0, 2}}
 	if diff := s.difference(other); diff != "" {
 		t.Error(diff)
 	}

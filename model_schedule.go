@@ -139,14 +139,14 @@ func timeAt(clock int64) int64 {
 
 // instant decodes a time in the clock region, including instants
 // beyond the last tick that still take part in time arithmetic.
-func (p *program) instant(t int64) uint64 {
+func (p *modelExecution) instant(t int64) uint64 {
 	if t > lastTime {
 		return uint64(p.values[t-lastTime][0])
 	}
 	return uint64(t)
 }
 
-func (p *program) addTime(t, d int64) int64 {
+func (p *modelExecution) addTime(t, d int64) int64 {
 	if t < timeSplit {
 		if sum := t + d; sum < timeSplit && (sum < t) == (d < 0) {
 			return sum
@@ -168,7 +168,7 @@ func (p *program) addTime(t, d int64) int64 {
 
 // subTime saturates only the difference, including when the operands
 // lie on opposite sides of the gap between zero and the clock.
-func (p *program) subTime(t, u int64) int64 {
+func (p *modelExecution) subTime(t, u int64) int64 {
 	if t >= timeSplit && u >= timeSplit {
 		a, b := p.instant(t), p.instant(u)
 		if a > b && a-b > math.MaxInt64 {
@@ -525,7 +525,7 @@ func (s *image) checkTypes() {
 
 // nativeStep identifies suspension points shared with native Go, starting with
 // actor registration and continuing at Step and Choose calls.
-func (p *program) nativeStep(state ModelState, id int) (string, bool) {
+func (p *modelExecution) nativeStep(state ModelState, id int) (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	t := &p.view(state).actors[id]

@@ -16,9 +16,9 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-// program holds compiled functions and intern tables shared by every image in
+// modelExecution holds the intern tables and snapshots shared by every image in
 // one search.
-type program struct {
+type modelExecution struct {
 	// Keep the original diagnostic hooks so recording can defer changes
 	// to the non-moving history replay unless the caller replaced either.
 	snapshotChanges func(ModelState, ModelState) []Change
@@ -120,14 +120,14 @@ type program struct {
 const maxInternedText = 4 * maxText
 
 // str interns a Go string for use in registers and heap words.
-func (p *program) str(s string) int64 {
+func (p *modelExecution) str(s string) int64 {
 	checkText("a string", int64(len(s)))
 	return p.internText(s, false)
 }
 
 // Diagnostics can include a maximum-size value and its location. They
 // must remain reportable even when the program ran out of string space.
-func (p *program) internText(s string, diagnostic bool) int64 {
+func (p *modelExecution) internText(s string, diagnostic bool) int64 {
 	if id, ok := p.strings[s]; ok {
 		return id
 	}
@@ -146,7 +146,7 @@ func (p *program) internText(s string, diagnostic bool) int64 {
 
 // key encodes words in a reusable buffer for comparison with interned string
 // keys.
-func (p *program) key(v []int64) []byte {
+func (p *modelExecution) key(v []int64) []byte {
 	p.scratch = slices.Grow(p.scratch[:0], len(v)*8)[:len(v)*8]
 	data := p.scratch
 	for i, x := range v {
@@ -157,7 +157,7 @@ func (p *program) key(v []int64) []byte {
 
 // pack interns immutable aggregates, slice headers, closures and return
 // tuples. A nil slice has ID zero while an empty non-nil slice has a header.
-func (p *program) pack(xs ...int64) int64 {
+func (p *modelExecution) pack(xs ...int64) int64 {
 	k := p.key(xs)
 	if id, ok := p.tuples[string(k)]; ok {
 		return id
@@ -173,7 +173,7 @@ func (p *program) pack(xs ...int64) int64 {
 // schedule.
 type image struct {
 	log *history
-	*program
+	*modelExecution
 	flat      []int64
 	peer      *image
 	mismatch  string
@@ -303,7 +303,7 @@ func (s *image) mustBeSealed() {
 
 // save retains only registers live across this gate. Different continuations
 // can share values, deferred calls and local storage.
-func (p *program) save(t *thread) {
+func (p *modelExecution) save(t *thread) {
 	// Empty components of a continuation use ID zero. Unlike a Go
 	// slice, a stack or defer list has no distinct non-nil empty state.
 	var stack int64
@@ -377,7 +377,7 @@ const maxWords = memory.MaxWords
 // alloc reserves consecutive words and returns the first address.
 func (s *image) alloc(size int64) int64 {
 	limit := int64(maxWords)
-	if s.program != nil && s.heapLimit != 0 {
+	if s.modelExecution != nil && s.heapLimit != 0 {
 		limit = s.heapLimit
 	}
 	if size < 0 || size > limit-(s.size-s.uncounted) {
@@ -524,7 +524,7 @@ func specialKind(t types.Type) (traceKind, bool) {
 // collector traces that word. Actor and Scenario are handles that the
 // scenario only reaches through pointers.
 var specialKinds = map[string]traceKind{
-	"runtime.TypeAssertionError": traceScalar, // Index into program.assertions.
+	"runtime.TypeAssertionError": traceScalar, // Index into modelExecution.assertions.
 	"sync/atomic.Value":          traceBox,
 
 	"sync/atomic.Pointer":     traceAddress,
@@ -683,7 +683,7 @@ func historySignature(sig *types.Signature) *types.TypeList {
 
 // historyLayout checks the source types against the test binary before
 // decoding calls by field offset. An overlay can change either argument.
-func (p *program) historyLayout(root *ssa.Function) bool {
+func (p *modelExecution) historyLayout(root *ssa.Function) bool {
 	args := historyArgs(root)
 	if args.Len() != len(p.historyTypes) {
 		return false
@@ -698,7 +698,7 @@ func (p *program) historyLayout(root *ssa.Function) bool {
 
 // initialize creates the initial program and heap for a scenario.
 func initialize(root *ssa.Function, flat bool, a analysis) *image {
-	p := &program{
+	p := &modelExecution{
 		reference:     flat,
 		capturesTest:  len(root.FreeVars) != 0,
 		analysis:      a,
@@ -722,7 +722,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	if len(a.historyTypes) > 0 && !p.historyLayout(root) {
 		panic(limitation(fmt.Sprintf("%s: history layout does not match the test binary", root.Prog.Fset.Position(root.Pos()))))
 	}
-	s := &image{program: p, now: 1}
+	s := &image{modelExecution: p, now: 1}
 	if flat {
 		s.flat = []int64{}
 	} else {
@@ -842,7 +842,7 @@ func build(root *ssa.Function, mode ModelMode, a analysis, terminal terminalChec
 			panic("reference mismatch after setup: " + msg)
 		}
 	}
-	p := s.program
+	p := s.modelExecution
 	m := newModelMachine(len(s.actors))
 	m.model = p
 
@@ -1101,7 +1101,7 @@ type transitionCheck struct {
 	site           string
 }
 
-func (p *program) checkTransition(before ModelState, _ Choice, after ModelState) error {
+func (p *modelExecution) checkTransition(before ModelState, _ Choice, after ModelState) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, check := range p.transitions {
@@ -1120,7 +1120,7 @@ func (p *program) checkTransition(before ModelState, _ Choice, after ModelState)
 // rather than sharing a page with the probe.
 func (s *image) can(fn, held int64) bool {
 	if s.scratchWords != nil {
-		// The scratch mask belongs to the program. Keep the caller's
+		// The scratch mask belongs to the execution. Keep the caller's
 		// writes visible in the probe, then discard the probe's marks.
 		defer copy(s.scratchWords, slices.Clone(s.scratchWords))
 		dirty := len(s.scratchDirty)

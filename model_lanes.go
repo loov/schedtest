@@ -66,7 +66,7 @@ func (v *Executor) declareColumn(first int, base, n, size int64, elem types.Type
 
 // findCaptures separates shared words from private storage and identifies
 // actor-specific captures. It returns why symmetry is unsafe, if it is.
-func (p *program) findCaptures(s *image) string {
+func (p *modelExecution) findCaptures(s *image) string {
 	l := p.indexed
 	for addr := int64(1); addr < s.fixedEnd; addr++ {
 		private := false
@@ -368,7 +368,7 @@ func (s *image) laneIDs(e, parent *laneEntry) {
 
 // indexedReduction installs symmetry reduction for the declared group of
 // indexed actors.
-func (p *program) indexedReduction(m *Machine[ModelState]) {
+func (p *modelExecution) indexedReduction(m *Machine[ModelState]) {
 	l := p.indexed
 	if l.n > 64 {
 		m.symmetryReason = "Lanes: more than 64 workers"
@@ -521,7 +521,7 @@ func (s *image) variantIDs(id int) []variantID {
 // swapVariants gives for each variant of actor i in state a the one of actor j in
 // state b that does the same after actors left and left+1 trade places. It
 // returns nil if there is none.
-func (p *program) swapVariants(a, b ModelState, i, j, left int) []int {
+func (p *modelExecution) swapVariants(a, b ModelState, i, j, left int) []int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return matchVariants(p.view(a).variantIDs(i), p.view(b).variantIDs(j), left, p.indexed.first)
@@ -557,7 +557,7 @@ func matchVariants(from, to []variantID, left, first int) []int {
 
 // laneWalk keeps runnable images on the recursion path and interns sorted keys
 // separately so back edges preserve actor numbering.
-func (p *program) laneWalk() Machine[ModelState] {
+func (p *modelExecution) laneWalk() Machine[ModelState] {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	root := p.view(0).fork(-1)
@@ -581,7 +581,7 @@ func (p *program) laneWalk() Machine[ModelState] {
 // log. The program lock protects the shared tables, cache and bitmap.
 // Forked walkers also share work, including its step buffers and conflict
 // flags, so every use of work must hold p.mu.
-func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace, checked bool) Machine[ModelState] {
+func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, checked bool) Machine[ModelState] {
 	path := []laneEntry{{s: root, checked: checked}}
 	var keys [65]int64
 	key := root.orbitKey(&path[0], nil, keys[:0])
@@ -816,7 +816,7 @@ func (effect *laneEffect) matches(prev *laneEntry, index int) bool {
 // replay materializes a cached thread and its writes only when the search
 // descends into a new state.
 func (e *laneEntry) replay(prev *laneEntry, tr *transition, effect *laneEffect, actor int, seen *orbitSet) {
-	p := prev.s.program
+	p := prev.s.modelExecution
 	e.sorted = slices.Grow(e.sorted[:0], len(prev.sorted)+1)
 	e.sorted = append(e.sorted, prev.sorted...)
 	if effect.lane != effect.nextLane {

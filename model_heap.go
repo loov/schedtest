@@ -64,7 +64,7 @@ type traceBuffers struct {
 // traceLayout returns the layout of t through a one-entry cache.
 func (g *collector) traceLayout(t types.Type) traceLayout {
 	if t != g.traceType || t == nil {
-		g.traceType, g.traceCache = t, g.program.traceLayout(t)
+		g.traceType, g.traceCache = t, g.modelExecution.traceLayout(t)
 	}
 	return g.traceCache
 }
@@ -204,7 +204,7 @@ func (g *collector) deferred(id int64) int64 {
 		}
 		return g.pack(0)
 	case orig[0] < 0:
-		for i, t := range g.program.deferred[-orig[0]-1].operands {
+		for i, t := range g.modelExecution.deferred[-orig[0]-1].operands {
 			set(i+1, g.value(t, orig[i+1]))
 		}
 	default:
@@ -278,7 +278,7 @@ const (
 	tracePacked
 )
 
-func (p *program) traceKind(t types.Type) traceKind {
+func (p *modelExecution) traceKind(t types.Type) traceKind {
 	n, ok := types.Unalias(t).(*types.Named)
 	if !ok {
 		return traceUnderlying
@@ -296,7 +296,7 @@ func (p *program) traceKind(t types.Type) traceKind {
 
 // wordKind selects the operation for a single word. Structs and arrays
 // need their field layout in memory and their packed value in a register.
-func (p *program) wordKind(t types.Type) traceKind {
+func (p *modelExecution) wordKind(t types.Type) traceKind {
 	if _, ok := t.(*backing); ok {
 		return tracePacked
 	}
@@ -416,7 +416,7 @@ type traceLayout struct {
 	cells  []rootCell
 }
 
-func (p *program) traceLayout(t types.Type) traceLayout {
+func (p *modelExecution) traceLayout(t types.Type) traceLayout {
 	if layout, ok := p.traceLayouts[t]; ok {
 		return layout
 	}
@@ -508,7 +508,7 @@ func (g *collector) continuation(t *thread) {
 			f.defers[j] = g.deferred(d)
 		}
 		for _, local := range f.locals {
-			g.fields(g.program.traceLayout(local.elem).cells, t.stack[local.base:])
+			g.fields(g.modelExecution.traceLayout(local.elem).cells, t.stack[local.base:])
 		}
 	}
 }
@@ -720,7 +720,7 @@ type rootCell struct {
 
 // registerRoots preserves slot order because the collector assigns new
 // addresses in first-reference order.
-func (p *program) registerRoots(f *frame) []rootCell {
+func (p *modelExecution) registerRoots(f *frame) []rootCell {
 	l := f.registerLayout()
 	if l.roots == nil {
 		l.roots = []rootCell{}
@@ -736,7 +736,7 @@ func (p *program) registerRoots(f *frame) []rootCell {
 
 // appendRoots checks one element before expanding a repeated layout so scalar
 // arrays add no work to later collections.
-func (p *program) appendRoots(dst []rootCell, base int64, t types.Type, count int64) []rootCell {
+func (p *modelExecution) appendRoots(dst []rootCell, base int64, t types.Type, count int64) []rootCell {
 	if count == 0 {
 		return dst
 	}
@@ -956,7 +956,7 @@ func (s *image) collect() int64 {
 // layoutID assigns a program-local identity to a Go type used in a memory
 // layout. Identical types share an ID even when the type checker created
 // them separately, as it does for [2]int at two allocation sites.
-func (p *program) layoutID(t types.Type) int64 {
+func (p *modelExecution) layoutID(t types.Type) int64 {
 	if id := p.layouts[t]; id != 0 {
 		return id
 	}
@@ -975,7 +975,7 @@ func (p *program) layoutID(t types.Type) int64 {
 // that keys a map by a type to tell states apart must use this. Backing
 // stores are interned with canonical element types already and, like a
 // missing element type, are returned as they are.
-func (p *program) canonical(t types.Type) types.Type {
+func (p *modelExecution) canonical(t types.Type) types.Type {
 	if _, ok := t.(*backing); ok || t == nil {
 		return t
 	}
@@ -988,7 +988,7 @@ func (p *program) canonical(t types.Type) types.Type {
 
 // saveLocals shares immutable layouts across frames. The workspace can
 // reuse the original slice as soon as the actor suspends.
-func (p *program) saveLocals(f *frame) int64 {
+func (p *modelExecution) saveLocals(f *frame) int64 {
 	if len(f.locals) == 0 {
 		return 0
 	}

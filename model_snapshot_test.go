@@ -11,7 +11,7 @@ import (
 )
 
 func TestActorIdentity(t *testing.T) {
-	p := &program{actorIDs: make(map[actorKey]uint32)}
+	p := &modelExecution{actorIDs: make(map[actorKey]uint32)}
 	actors := []thread{
 		{}, {frameID: 1}, {frameID: 1, mutex: 17}, {frameID: 1, cond: 17},
 		{frameID: 1, signal: 17}, {frameID: 1, join: 17}, {frameID: 2, mutex: 17},
@@ -90,7 +90,7 @@ func TestFrameKey(t *testing.T) {
 		"stopsTimer": func(t *thread) { t.stopsTimer = true },
 		"variants":   func(t *thread) { t.variants = 17 },
 	}
-	p := &program{
+	p := &modelExecution{
 		strings:       make(map[string]int64),
 		tuples:        make(map[string]int64),
 		values:        [][]int64{nil},
@@ -167,7 +167,7 @@ func TestFrameKey(t *testing.T) {
 // Decoding into a reused view must restore every part of the key, even
 // when timer counts shrink and a waiter changes without moving its PC.
 func TestSnapshotViews(t *testing.T) {
-	p := &program{
+	p := &modelExecution{
 		actorCount:    2,
 		actorIDs:      make(map[actorKey]uint32),
 		strings:       make(map[string]int64),
@@ -180,7 +180,7 @@ func TestSnapshotViews(t *testing.T) {
 	p.initPages()
 	p.str("")
 	state := &image{
-		program: p, size: 320, now: 1 << 40,
+		modelExecution: p, size: 320, now: 1 << 40,
 		actors: []thread{{frameID: 300, cond: 64, mutex: 18, join: 10}, {}},
 		timers: []timer{{callback: 700, due: 1 << 47, handle: 11, period: 518, ctx: 9}, {due: 1, handle: 20}},
 	}
@@ -233,7 +233,7 @@ func TestSnapshotViews(t *testing.T) {
 }
 
 func TestSavedLocals(t *testing.T) {
-	p := &program{
+	p := &modelExecution{
 		layouts:      make(map[types.Type]int64),
 		localLayouts: make(map[int64][]object),
 		tuples:       make(map[string]int64),
@@ -258,7 +258,7 @@ func TestSavedLocals(t *testing.T) {
 
 func TestObjectBufferReuse(t *testing.T) {
 	fixed := []object{{1, 1, types.Typ[types.Int]}}
-	p := &program{
+	p := &modelExecution{
 		fixed: fixed, fixedEnd: 2,
 		objectLayouts: map[int64][]object{},
 		layouts:       make(map[types.Type]int64),
@@ -266,7 +266,7 @@ func TestObjectBufferReuse(t *testing.T) {
 		values:        [][]int64{nil},
 	}
 	p.initPages()
-	root := &image{program: p, size: 2}
+	root := &image{modelExecution: p, size: 2}
 	var w workspace
 	first := new(image)
 	w.fork(first, root)
@@ -300,10 +300,10 @@ func TestObjectBufferReuse(t *testing.T) {
 }
 
 func TestSnapshotChunks(t *testing.T) {
-	p := &program{
+	p := &modelExecution{
 		strings: make(map[string]int64),
 	}
-	s := &image{program: p}
+	s := &image{modelExecution: p}
 	const count = 2*snapshotChunk + 1
 	for i := range count {
 		s.now = int64(i)
@@ -358,7 +358,7 @@ func TestSnapshotIndexZeroHash(t *testing.T) {
 // TestDecodeTrailingBytes checks that decode rejects a key with data past
 // the last timer.
 func TestDecodeTrailingBytes(t *testing.T) {
-	p := &program{objectLayouts: map[int64][]object{}, text: []string{""}, savedActors: []thread{{}}, actorCount: 1}
+	p := &modelExecution{objectLayouts: map[int64][]object{}, text: []string{""}, savedActors: []thread{{}}, actorCount: 1}
 	key := []byte{0, 0, 0, 0, 1, 0, 0, 0}
 	var s image
 	s.decode(p, key)
@@ -411,7 +411,7 @@ func TestCompletedActors(t *testing.T) {
 // TestObjectAt checks interior addresses and gaps on both sides of the
 // boundary between setup and moving objects.
 func TestObjectAt(t *testing.T) {
-	s := &image{program: &program{fixedEnd: 12, fixed: []object{{base: 1, size: 2}, {base: 7, size: 4}}}, objects: []object{{base: 12, size: 3}, {base: 17, size: 1}}}
+	s := &image{modelExecution: &modelExecution{fixedEnd: 12, fixed: []object{{base: 1, size: 2}, {base: 7, size: 4}}}, objects: []object{{base: 12, size: 3}, {base: 17, size: 1}}}
 	for addr := range int64(20) {
 		var want *object
 		for _, objects := range [][]object{s.fixed, s.objects} {

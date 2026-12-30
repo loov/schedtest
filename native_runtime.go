@@ -16,7 +16,7 @@ type projectedTypes struct {
 	unsupported        types.Type
 }
 
-func (p *program) projectTypes(from, concrete, to types.Type) projectedTypes {
+func (p *modelExecution) projectTypes(from, concrete, to types.Type) projectedTypes {
 	r := projectedTypes{assertion: to != nil}
 	lookup := func(t types.Type) reflect.Type {
 		if t == nil {
@@ -32,7 +32,7 @@ func (p *program) projectTypes(from, concrete, to types.Type) projectedTypes {
 	return r
 }
 
-func (p *program) nativeType(t types.Type) reflect.Type {
+func (p *modelExecution) nativeType(t types.Type) reflect.Type {
 	switch u := types.Unalias(t).(type) {
 	case *types.Basic:
 		if u.Kind() != types.UnsafePointer && u.Info()&types.IsUntyped == 0 {

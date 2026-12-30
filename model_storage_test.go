@@ -23,7 +23,7 @@ func TestCaseRecordLayout(t *testing.T) {
 	if path, _ := fieldAt(typ, 1); path != ".Usec" {
 		t.Errorf("field %q", path)
 	}
-	v := Executor{image: &image{program: &program{}, size: 3, flat: make([]int64, 3)}}
+	v := Executor{image: &image{modelExecution: &modelExecution{}, size: 3, flat: make([]int64, 3)}}
 	v.copyInput(1, typ, reflect.ValueOf(struct{ Sec, Usec int64 }{3, 4}))
 	if v.Load(1) != 3 || v.Load(2) != 4 {
 		t.Fatal(v.flat)
@@ -34,12 +34,12 @@ func TestCaseAssertionLayout(t *testing.T) {
 	pkg := types.NewPackage("runtime", "runtime")
 	field := types.NewField(0, pkg, "actual", types.NewPointer(types.Typ[types.Int]), false)
 	typ := types.NewNamed(types.NewTypeName(0, pkg, "TypeAssertionError", nil), types.NewStruct([]*types.Var{field}, nil), nil)
-	v := Executor{image: &image{program: &program{}, size: 2, flat: make([]int64, 2)}}
+	v := Executor{image: &image{modelExecution: &modelExecution{}, size: 2, flat: make([]int64, 2)}}
 	v.copyInput(1, typ, reflect.ValueOf(runtime.TypeAssertionError{}))
 }
 func TestReadOnlyStoreFault(t *testing.T) {
 	for _, m := range []mode{inContract, inInvariant} {
-		v := Executor{mode: m, contract: 2, image: &image{program: &program{}, size: 2}}
+		v := Executor{mode: m, contract: 2, image: &image{modelExecution: &modelExecution{}, size: 2}}
 		for addr := range int64(2) {
 			func() {
 				defer func() {
@@ -55,9 +55,9 @@ func TestReadOnlyStoreFault(t *testing.T) {
 	}
 }
 func TestSnapshotLargeFailure(t *testing.T) {
-	p := &program{strings: map[string]int64{}}
+	p := &modelExecution{strings: map[string]int64{}}
 	p.str("")
-	s := image{program: p, failure: strings.Repeat("x", maxText+1)}
+	s := image{modelExecution: p, failure: strings.Repeat("x", maxText+1)}
 	var got image
 	got.decode(p, s.snapshotKey(0))
 	if got.failure != s.failure {
@@ -72,7 +72,7 @@ func TestSnapshotLargeFailure(t *testing.T) {
 }
 
 func TestInternLimit(t *testing.T) {
-	p := &program{strings: map[string]int64{}, textBytes: maxInternedText - 1}
+	p := &modelExecution{strings: map[string]int64{}, textBytes: maxInternedText - 1}
 	if p.str("x") != p.str("x") || p.textBytes != maxInternedText {
 		t.Fatal("charged a duplicate string")
 	}
@@ -87,7 +87,7 @@ func TestInternLimit(t *testing.T) {
 func TestNaNCursor(t *testing.T) {
 	nan := int64(math.Float64bits(math.NaN()))
 	typ := types.Typ[types.Float64]
-	v := Executor{image: &image{program: &program{}, size: 2, flat: make([]int64, 2)}}
+	v := Executor{image: &image{modelExecution: &modelExecution{}, size: 2, flat: make([]int64, 2)}}
 	data := []int64{0, 7, nan, 1, nan, 2, nan, 3}
 	if got := v.nextNaN(1, 0, typ, data); got != 1 || v.nan.next != 4 {
 		t.Fatal(got, v.nan)
@@ -107,7 +107,7 @@ func TestNaNCursor(t *testing.T) {
 }
 
 func BenchmarkNaNRange(b *testing.B) {
-	v := Executor{image: &image{program: &program{}}}
+	v := Executor{image: &image{modelExecution: &modelExecution{}}}
 	data := make([]int64, 2048)
 	for i := range 1024 {
 		data[2*i] = int64(math.Float64bits(math.NaN()))

@@ -675,7 +675,7 @@ func (c *laneScan) body(key string, fn *ssa.Function, free, args []*laneFact, es
 	defer func() { c.depth-- }()
 	b := &laneBody{
 		laneScan: c, laneCall: &laneCall{},
-		key: key, f: c.program.compiledFunction(fn), fn: fn, escaped: escaped, env: map[ssa.Value]*laneFact{},
+		key: key, f: c.modelExecution.compiledFunction(fn), fn: fn, escaped: escaped, env: map[ssa.Value]*laneFact{},
 		bodyVisits: bodyVisits{acting: map[ssa.Instruction]bool{}, failing: map[ssa.Instruction]bool{}},
 	}
 	for i, v := range fn.FreeVars {

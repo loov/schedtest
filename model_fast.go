@@ -342,7 +342,7 @@ func (f *function) frameInput(x ssa.Value) (int32, bool) {
 
 // cacheInputs resolves the register operands of instructions that still
 // run through eval. Skip wide calls and selects to bound the linear scan.
-func (p *program) cacheInputs(f *function) {
+func (p *modelExecution) cacheInputs(f *function) {
 	var buf [8]*ssa.Value
 	var inputs [len(buf)]registerInput
 	for pc, ins := range f.code {

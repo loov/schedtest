@@ -41,7 +41,7 @@ func (f *functionLayout) sourceNames() {
 }
 
 // display formats a register word using its Go type.
-func (p *program) display(t types.Type, x int64) string {
+func (p *modelExecution) display(t types.Type, x int64) string {
 	if b, ok := t.Underlying().(*types.Basic); ok {
 		switch {
 		case b.Info()&types.IsString != 0:
@@ -67,11 +67,11 @@ func (p *program) display(t types.Type, x int64) string {
 }
 
 // source reads a replay site's source line when the file is still available.
-func (p *program) source(f *frame) string {
+func (p *modelExecution) source(f *frame) string {
 	return p.sourceAt(f.position())
 }
 
-func (p *program) sourceAt(pos token.Position) string {
+func (p *modelExecution) sourceAt(pos token.Position) string {
 	if p.sources == nil {
 		p.sources = map[string][]string{}
 	}
@@ -148,7 +148,7 @@ func fieldAt(t types.Type, offset int64) (string, types.Type) {
 
 // distinguishLabels keeps loop captures and repeated allocations separate
 // in reports keyed by field path. Reserve the clock and heap[n] paths.
-func (p *program) distinguishLabels() {
+func (p *modelExecution) distinguishLabels() {
 	counts := map[string]int{"clock": 1, "heap": 1}
 	for _, name := range p.labels {
 		counts[name]++
@@ -179,12 +179,12 @@ func (s *image) word(obj object, off int64) (string, types.Type) {
 // states only because the collector moved objects. A step that replaces one
 // allocated object with another looks the same, so changes leaves it out and
 // history reads all writes from the replay log instead.
-func (p *program) onlyMoved(addr, x, y int64) bool {
+func (p *modelExecution) onlyMoved(addr, x, y int64) bool {
 	i, ok := slices.BinarySearchFunc(p.roots, addr, func(r rootCell, addr int64) int { return cmp.Compare(r.addr, addr) })
 	if !ok {
 		return false
 	}
-	g := (&image{program: p}).visiting(func(addr, _ int64) int64 {
+	g := (&image{modelExecution: p}).visiting(func(addr, _ int64) int64 {
 		if addr < stackBase {
 			return min(addr, p.fixedEnd)
 		}
@@ -220,7 +220,7 @@ func (s *image) recordedChanges(e *Event, before int64) {
 
 // changes compares setup objects during diagnostic replay. Their addresses
 // stay fixed while later allocations can move between steps.
-func (p *program) changes(before, after ModelState) []Change {
+func (p *modelExecution) changes(before, after ModelState) []Change {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	a, b := p.view(before), p.view(after)

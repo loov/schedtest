@@ -12,7 +12,7 @@ import (
 // math/bits function.
 func TestBitFunctions(t *testing.T) {
 	var v Executor
-	v.image = &image{program: &program{tuples: map[string]int64{}}}
+	v.image = &image{modelExecution: &modelExecution{tuples: map[string]int64{}}}
 	fns := map[string]any{
 		"bits.Len":             bits.Len,
 		"bits.Len8":            bits.Len8,

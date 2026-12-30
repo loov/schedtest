@@ -151,7 +151,7 @@ func (v *Executor) arguments(dst []int64, xs []ssa.Value) []int64 {
 }
 
 // constant encodes an SSA constant as a register word.
-func (p *program) constant(x *ssa.Const) int64 {
+func (p *modelExecution) constant(x *ssa.Const) int64 {
 	if x.IsNil() || x.Value == nil {
 		return 0
 	}
@@ -356,7 +356,7 @@ func hasInfo(t types.Type, info types.BasicInfo) bool {
 
 // less orders two register words of type t. Strings compare by text and
 // unsigned integers by their unsigned value, not by the raw word.
-func (v *program) less(t types.Type, x, y int64) bool {
+func (v *modelExecution) less(t types.Type, x, y int64) bool {
 	switch {
 	case isText(t):
 		return v.text[x] < v.text[y]

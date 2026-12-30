@@ -118,7 +118,7 @@ func (r *scriptRun) scriptActor(name string) (int, error) {
 	return id, nil
 }
 
-func (p *program) selectChild(state ModelState, a actorSelector) (int, *Choice, error) {
+func (p *modelExecution) selectChild(state ModelState, a actorSelector) (int, *Choice, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := p.view(state)

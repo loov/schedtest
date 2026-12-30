@@ -76,7 +76,7 @@ func TestManagedBindingGraph(t *testing.T) {
 	setup := func(s *Scenario, n int) {
 		s.Go("choose", func(a *Actor) { a.Choose("n", n) })
 	}
-	compile := func(t *testing.T, n int, cfg ModelConfig) *program {
+	compile := func(t *testing.T, n int, cfg ModelConfig) *modelExecution {
 		t.Helper()
 		m, err := CompileCaseWithConfig(cfg, n, setup)
 		if err != nil {

@@ -28,7 +28,7 @@ func TestLaneWaitAddress(t *testing.T) {
 		l.all = 3
 		l.names = make([]laneSet, 14)
 		l.names[10], l.names[11], l.names[12], l.names[13] = 1, 1, 2, 2
-		s := &image{program: &program{indexed: l}, actors: make([]thread, 2)}
+		s := &image{modelExecution: &modelExecution{indexed: l}, actors: make([]thread, 2)}
 		s.actors[index].mutex = addr
 		n := laneNamer{image: s, index: index}
 		key, pins := n.laneActor()
@@ -49,7 +49,7 @@ func TestLaneWaitAddress(t *testing.T) {
 // TestLaneSuspends checks that the scan takes a modeled call for a part of a
 // step only if the interpreter runs it without a scheduling point.
 func TestLaneSuspends(t *testing.T) {
-	c := &laneScan{image: &image{program: &program{}}}
+	c := &laneScan{image: &image{modelExecution: &modelExecution{}}}
 	inside := 0
 	for name, op := range intrinsics {
 		if !c.suspends(&ssa.Call{}, op) {
@@ -62,7 +62,7 @@ func TestLaneSuspends(t *testing.T) {
 		t.Error("the scan lets no other actor run at a go statement")
 	}
 	// With SharedMemory the interpreter stops at whatever touches the heap.
-	shared := &laneScan{image: &image{program: &program{analysis: analysis{sharedMemory: true}}}}
+	shared := &laneScan{image: &image{modelExecution: &modelExecution{analysis: analysis{sharedMemory: true}}}}
 	for _, ins := range []ssa.Instruction{&ssa.Store{}, &ssa.UnOp{Op: token.MUL}, &ssa.MapUpdate{}, &ssa.Next{}} {
 		if c.suspends(ins, nil) || !shared.suspends(ins, nil) {
 			t.Errorf("%T: a step can end there only with SharedMemory", ins)
@@ -77,8 +77,8 @@ func TestLaneSuspends(t *testing.T) {
 // value can panic.
 func TestTotal(t *testing.T) {
 	var v Executor
-	v.image = &image{program: &program{tuples: map[string]int64{}, strings: map[string]int64{}}}
-	args := []int64{v.program.str(""), v.program.str("a"), -1 << 63, -1, 0, 1, 1<<63 - 1}
+	v.image = &image{modelExecution: &modelExecution{tuples: map[string]int64{}, strings: map[string]int64{}}}
+	args := []int64{v.modelExecution.str(""), v.modelExecution.str("a"), -1 << 63, -1, 0, 1, 1<<63 - 1}
 	try := func(call func()) (failed bool) {
 		defer func() {
 			switch e := recover().(type) {
@@ -429,19 +429,19 @@ func TestSameImage(t *testing.T) {
 		"panicType": func(s *image) { s.panicType = "string" },
 		// The layout ID stands for the address, size and type of each
 		// object of the moving heap. The others never change.
-		"lastLayout":  func(s *image) { s.lastLayout++ },
-		"objects":     "lastLayout names them",
-		"program":     "both images belong to one program",
-		"log":         "only a replay for a report writes it",
-		"peer":        "only ModelCompare has one, and it merges no states",
-		"mismatch":    "only ModelCompare sets it",
-		"tracking":    transient,
-		"exactWords":  transient,
-		"moved":       transient,
-		"stepBase":    transient,
-		"uncounted":   "only the replay for a report sets it",
-		"closed":      derived, // from the heap roots
-		"heapTouched": transient,
+		"lastLayout":     func(s *image) { s.lastLayout++ },
+		"objects":        "lastLayout names them",
+		"modelExecution": "both images belong to one execution",
+		"log":            "only a replay for a report writes it",
+		"peer":           "only ModelCompare has one, and it merges no states",
+		"mismatch":       "only ModelCompare sets it",
+		"tracking":       transient,
+		"exactWords":     transient,
+		"moved":          transient,
+		"stepBase":       transient,
+		"uncounted":      "only the replay for a report sets it",
+		"closed":         derived, // from the heap roots
+		"heapTouched":    transient,
 	}
 	typ := reflect.TypeFor[image]()
 	for i := range typ.NumField() {
@@ -597,7 +597,7 @@ func TestLaneSuspendedCallback(t *testing.T) {
 func TestLaneStackPins(t *testing.T) {
 	l := &lanes{n: 2}
 	l.all = 3
-	s := &image{program: &program{indexed: l}, actors: []thread{{stack: []int64{0, 1}}, {stack: []int64{1, 0}}}}
+	s := &image{modelExecution: &modelExecution{indexed: l}, actors: []thread{{stack: []int64{0, 1}}, {stack: []int64{1, 0}}}}
 	r := laneRole{words: []indexWord{{in: behind, at: 1, lanes: map[int64]laneSet{0: 1, 1: 2}}}}
 	for id, want := range []laneSet{2, 1} {
 		if got := r.lanes(s, id, stackBase); got != want || l.loaded {
@@ -660,7 +660,7 @@ func BenchmarkLaneKey(b *testing.B) {
 			l := &lanes{n: 2, captures: make([]int64, 2), columns: []object{{base: 1, size: 1}}, laneRefs: laneRefs{
 				names: []laneSet{0, 1, 2}, slots: make([][]laneCell, 2), own: make([][]laneWord, 2), timers: make([][]laneTimer, 2), shapes: make([]int64, 2),
 			}}
-			s := &image{program: &program{indexed: l, values: [][]int64{nil}, tuples: map[string]int64{}}, actors: make([]thread, 2), flat: []int64{0, 2, 0}}
+			s := &image{modelExecution: &modelExecution{indexed: l, values: [][]int64{nil}, tuples: map[string]int64{}}, actors: make([]thread, 2), flat: []int64{0, 2, 0}}
 			if refs {
 				s.actors[0].mutex = 1
 				l.slots[0] = []laneCell{{rootCell: rootCell{0, traceAddress, types.NewPointer(types.Typ[types.Int])}}}
@@ -677,8 +677,8 @@ func BenchmarkLaneKey(b *testing.B) {
 }
 
 func TestOversizedLanes(t *testing.T) {
-	p := &program{reference: true, fixedEnd: 10000, indexed: &lanes{n: 65}}
-	p.copies = []*image{{program: p, actors: make([]thread, 65)}}
+	p := &modelExecution{reference: true, fixedEnd: 10000, indexed: &lanes{n: 65}}
+	p.copies = []*image{{modelExecution: p, actors: make([]thread, 65)}}
 	var m Machine[ModelState]
 	p.indexedReduction(&m)
 	if m.Canonical != nil || len(p.indexed.shared) != 0 || len(p.indexed.captures) != 0 {
@@ -692,9 +692,9 @@ func TestLaneSharedSpans(t *testing.T) {
 	l := &lanes{n: 2, columns: []object{{base: 5, size: 2}}, laneRefs: laneRefs{
 		slots: make([][]laneCell, 2), own: make([][]laneWord, 2), timers: make([][]laneTimer, 2), shapes: make([]int64, 2), pins: map[int64]laneSet{},
 	}}
-	p := &program{indexed: l, values: [][]int64{nil}, tuples: map[string]int64{}, fixedEnd: 80, scratchRanges: []object{{base: 57, size: 10}}}
+	p := &modelExecution{indexed: l, values: [][]int64{nil}, tuples: map[string]int64{}, fixedEnd: 80, scratchRanges: []object{{base: 57, size: 10}}}
 	p.initPages()
-	s := &image{program: p, actors: make([]thread, 2)}
+	s := &image{modelExecution: p, actors: make([]thread, 2)}
 	want := []int64{s.now}
 	for i := int64(1); i < p.fixedEnd; i++ {
 		s.store(i, i)
@@ -716,13 +716,13 @@ func TestLaneSharedSpans(t *testing.T) {
 // TestRenamingLifetime uses the image embedded in a checker, as a choice
 // with several variants does. A cached renaming must let the checker go.
 func TestRenamingLifetime(t *testing.T) {
-	p := &program{reference: true}
-	p.copies = []*image{{program: p}}
+	p := &modelExecution{reference: true}
+	p.copies = []*image{{modelExecution: p}}
 	l := &lanes{n: 2, laneRefs: laneRefs{slots: make([][]laneCell, 2), own: make([][]laneWord, 2), timers: make([][]laneTimer, 2)}}
 	r := l.newRenaming([]int{1, 0})
 	use := func() weak.Pointer[laneChecker] {
 		k := new(laneChecker)
-		k.images[1] = image{program: p, actors: make([]thread, 2)}
+		k.images[1] = image{modelExecution: p, actors: make([]thread, 2)}
 		if _, ok := r.apply(&k.images[1], &k.steps[0]); !ok {
 			t.Fatal("rename failed")
 		}
@@ -737,7 +737,7 @@ func TestRenamingLifetime(t *testing.T) {
 }
 
 func BenchmarkLargeGroupChecker(b *testing.B) {
-	p := new(program)
+	p := new(modelExecution)
 	b.ReportAllocs()
 	for b.Loop() {
 		if p.groupChecker(group{0, 1024}, time.Time{}) == nil {
@@ -747,14 +747,14 @@ func BenchmarkLargeGroupChecker(b *testing.B) {
 }
 
 func TestLaneOrderKey(t *testing.T) {
-	p := &program{reference: true}
-	p.copies = []*image{{program: p}}
+	p := &modelExecution{reference: true}
+	p.copies = []*image{{modelExecution: p}}
 	l := &lanes{n: 64, laneRefs: laneRefs{
 		slots: make([][]laneCell, 64), own: make([][]laneWord, 64),
 		timers: make([][]laneTimer, 64), shapes: make([]int64, 64),
 	}}
 	k := newLaneChecker(p, l, false, time.Time{})
-	s := &image{program: p, actors: make([]thread, 64)}
+	s := &image{modelExecution: p, actors: make([]thread, 64)}
 	n := testing.AllocsPerRun(10, func() {
 		// checkKey sorts into local scratch on each visit.
 		var to [64]int
@@ -769,13 +769,13 @@ func TestLaneOrderKey(t *testing.T) {
 }
 
 func TestLargeGroupOrder(t *testing.T) {
-	p := &program{reference: true}
-	p.copies = []*image{{program: p}}
+	p := &modelExecution{reference: true}
+	p.copies = []*image{{modelExecution: p}}
 	k := p.groupChecker(group{0, 1024}, time.Time{})
 	if k.count != 1023 {
 		t.Fatal(k.count)
 	}
-	s := &image{program: p, actors: make([]thread, 1024)}
+	s := &image{modelExecution: p, actors: make([]thread, 1024)}
 	for i := range s.actors {
 		s.actors[i].wake = int64(i)
 	}
@@ -849,7 +849,7 @@ func TestLaneSiteIdentity(t *testing.T) {
 }
 func TestLaneClearColumns(t *testing.T) {
 	l := &lanes{n: 2, columns: []object{{base: 1, size: 1}, {base: 3, size: 1}}}
-	s := &laneScan{image: &image{program: &program{indexed: l, scratchRanges: []object{{base: 8, size: 4}}}}}
+	s := &laneScan{image: &image{modelExecution: &modelExecution{indexed: l, scratchRanges: []object{{base: 8, size: 4}}}}}
 	for _, tt := range []struct {
 		base, n int64
 		whole   bool
@@ -863,7 +863,7 @@ func TestLaneClearColumns(t *testing.T) {
 }
 
 func TestLaneSetupExtent(t *testing.T) {
-	scan := &laneScan{image: &image{program: &program{indexed: &lanes{n: 2}, fixedEnd: 4}}}
+	scan := &laneScan{image: &image{modelExecution: &modelExecution{indexed: &lanes{n: 2}, fixedEnd: 4}}}
 	scan.initial = map[int64]laneCell{1: {lanes: 1}, 8: {lanes: 2}}
 	if set := scan.leads(1, 1<<40); set != 1 {
 		t.Errorf("scanned past setup: %v", set)

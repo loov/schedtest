@@ -35,7 +35,7 @@ func (e assertionPanic) same(other assertionPanic) bool {
 	return types.Identical(e.from, other.from) && types.Identical(e.concrete, other.concrete) && types.Identical(e.to, other.to)
 }
 
-func (p *program) assertionID(e assertionPanic) int64 {
+func (p *modelExecution) assertionID(e assertionPanic) int64 {
 	for i, prev := range p.assertions {
 		if e.same(prev) {
 			return int64(i + 1)
@@ -182,12 +182,12 @@ func sliceError(low, high, most indexBound, limit int64, capacity, three bool) *
 // runtimeTypeName returns the name the runtime prints for t. It has only the last
 // element of an import path, except in type arguments, and spells out the
 // predeclared aliases.
-func (p *program) runtimeTypeName(t types.Type) string {
+func (p *modelExecution) runtimeTypeName(t types.Type) string {
 	return p.writeType(t, false)
 }
 
 // Type arguments use the compiler's LinkString, even in a printed type.
-func (p *program) writeType(t types.Type, link bool) string {
+func (p *modelExecution) writeType(t types.Type, link bool) string {
 	qualify := (*types.Package).Name
 	if link {
 		qualify = linkPrefix
@@ -328,7 +328,7 @@ func linkPrefix(pkg *types.Package) string {
 
 // runtimeIdentifier returns the unqualified identifier stored in the
 // runtime's type descriptor. Generic arguments use full package paths.
-func (p *program) runtimeIdentifier(t *types.Named) string {
+func (p *modelExecution) runtimeIdentifier(t *types.Named) string {
 	name := t.Obj().Name()
 	var implicit, explicit []string
 	for _, arg := range typeinfo.ImplicitArgs(p.functions, t.Origin().Obj()) {

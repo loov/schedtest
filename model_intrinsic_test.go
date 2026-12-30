@@ -796,7 +796,7 @@ func TestHashPanic(t *testing.T) {
 			t.Error("lost the panic of a word without a box")
 		}
 	}()
-	(&Executor{image: &image{program: &program{}}}).hash(-stackBase - 1)
+	(&Executor{image: &image{modelExecution: &modelExecution{}}}).hash(-stackBase - 1)
 }
 
 // TestIntrinsicQuiet checks that each call that lets no other actor run before

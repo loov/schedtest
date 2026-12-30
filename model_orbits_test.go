@@ -5,7 +5,7 @@ import "testing"
 // TestOrbitSet checks that orbit keys distinguish unseen lane arrangements
 // from revisits, including shared IDs past 20 bits.
 func TestOrbitSet(t *testing.T) {
-	var p program
+	var p modelExecution
 	set := newOrbitSet()
 	for pass := range 2 {
 		for _, shared := range []int64{1, 1 << 20, 1<<20 + 1} {
@@ -25,7 +25,7 @@ func TestOrbitSet(t *testing.T) {
 // fall back to full keys, earlier ones keep their bitmap entries, and
 // neither loses a visit.
 func TestOrbitSetOverflow(t *testing.T) {
-	var p program
+	var p modelExecution
 	set := newOrbitSet()
 	// Tuple IDs above the old 20-bit cutoff still use the bitmap.
 	key := []int64{1, 2, 1 << 40}
@@ -56,7 +56,7 @@ func TestOrbitSetOverflow(t *testing.T) {
 // an unnumbered half falls back to a full key and still counts one visit.
 func TestOrbitSetHalfOverflow(t *testing.T) {
 	for _, limits := range []orbitLimits{{8, 2, 8}, {8, 8, 2}, {8, 2, 2}, {1, 1, 1}} {
-		var p program
+		var p modelExecution
 		set := newOrbitSet()
 		set.limits = limits
 		for pass := range 2 {

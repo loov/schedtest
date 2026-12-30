@@ -112,7 +112,7 @@ type Machine[Snapshot comparable] struct {
 	Mutation *Mutation[Snapshot] // optional generated in-place transitions
 
 	execution compiledExecution[Snapshot]
-	model     *program
+	model     *modelExecution
 	goals     []goal[Snapshot]
 	// reached holds the witnesses of an earlier search with a reduction.
 	reached []Witness
@@ -382,8 +382,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 			var failure error
 			exit := original.isolated(func() {
 				if m.storage != nil {
-					program, visited, cache := m.storage()
-					opts.Storage(StorageStats{program, visited, cache})
+					modelExecution, visited, cache := m.storage()
+					opts.Storage(StorageStats{modelExecution, visited, cache})
 					return
 				}
 				var used int64
