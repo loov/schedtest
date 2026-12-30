@@ -26,6 +26,10 @@ func (c *compiler) jump(from, to *ssa.BasicBlock) {
 			rhs = append(rhs, fmt.Sprintf("%s{Kind:%d,V%d:%s}", r.layout, i, i, c.expr(v)))
 			return
 		}
+		if factory := c.environments[phi]; factory != nil {
+			rhs = append(rhs, fmt.Sprint(slices.Index(c.calls[factory], v.(*ssa.Call))))
+			return
+		}
 		if c.alternatives[phi] != nil {
 			rhs = append(rhs, fmt.Sprint(slices.Index(phi.Edges, v)))
 			return
@@ -695,6 +699,9 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	if c.levels == nil {
 		c.line("s.callers[depth]=%d; depth++", pc)
 	}
+	if c.environments[x.Call.Value] != nil {
+		c.line("s.environment=%s", c.expr(x.Call.Value))
+	}
 	if choices := c.dispatch[x]; choices != nil {
 		key := c.expr(x.Call.Value)
 		if x.Call.IsInvoke() {
@@ -715,6 +722,9 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		return
 	}
 	c.line("resume%d:", pc)
+	if c.environments[x.Call.Value] != nil {
+		c.line("s.environment=0")
+	}
 	if once.state != nil {
 		c.line("%s=2", once.state.reference())
 	}

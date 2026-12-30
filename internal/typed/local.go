@@ -47,7 +47,7 @@ func (c *compiler) localType(v ssa.Value) types.Type {
 	if r := c.receivers[v]; r != nil {
 		return r.layout
 	}
-	if c.alternatives[v] != nil {
+	if c.alternatives[v] != nil || c.environments[v] != nil {
 		return types.Typ[types.Int]
 	}
 	if c.views.values[v] {

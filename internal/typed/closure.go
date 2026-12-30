@@ -19,6 +19,8 @@ func (c *compiler) closureResult(call *ssa.Call, fn *ssa.Function) bool {
 	for _, user := range *call.Referrers() {
 		switch x := user.(type) {
 		case *ssa.DebugRef:
+		case *ssa.Phi:
+			// environmentJoin checks that every edge uses this factory.
 		case *ssa.Call:
 			if x.Call.Value != call {
 				return false
@@ -91,6 +93,46 @@ func (c *compiler) closureResult(call *ssa.Call, fn *ssa.Function) bool {
 	return true
 }
 
+// A choice between instances of the same closure selects a capture
+// slot, not a function body. Only direct actor invocations can use
+// the selector, so a suspended callback cannot nest another selection.
+func (c *compiler) environmentJoin(x *ssa.Phi) bool {
+	if !c.actors[x.Parent()] || len(x.Edges) == 0 {
+		return false
+	}
+	var factory *ssa.Function
+	for _, edge := range x.Edges {
+		call, ok := edge.(*ssa.Call)
+		if !ok || c.callbacks[call] == nil {
+			return false
+		}
+		fn := c.callee(call)
+		if c.factories[fn] == nil || factory != nil && factory != fn {
+			return false
+		}
+		factory = fn
+	}
+	for _, user := range *x.Referrers() {
+		switch call := user.(type) {
+		case *ssa.DebugRef:
+		case *ssa.Call:
+			if call.Call.Value != x {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	if c.environments == nil {
+		c.environments = map[ssa.Value]*ssa.Function{}
+		c.locals = append(c.locals, &cell{field: "environment", local: true, typ: types.Typ[types.Int]})
+	}
+	c.environments[x] = factory
+	c.callbacks[x] = c.factories[factory].Fn.(*ssa.Function)
+	c.variable(x)
+	return true
+}
+
 // The active return PC identifies both the constructor and every
 // direct invocation of its result. They must use the same capture
 // slots, even if other instances of the function are still live.
@@ -108,6 +150,11 @@ func (c *compiler) bindEnvironments() {
 				if invoke, ok := user.(*ssa.Call); ok && c.pc[invoke] != 0 {
 					fmt.Fprintf(&index, "%d:%d,", c.pc[invoke], i)
 				}
+			}
+		}
+		for _, invoke := range c.calls[lit.Fn.(*ssa.Function)] {
+			if c.environments[invoke.Call.Value] == fn {
+				fmt.Fprintf(&index, "%d:s.environment,", c.pc[invoke])
 			}
 		}
 		index.WriteString("}[s.callers[depth-1]]")

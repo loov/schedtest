@@ -262,6 +262,7 @@ type compiler struct {
 	storedCallbacks      map[*cell][]*ssa.Function
 	receivers            map[ssa.Value]*receivers
 	factories            map[*ssa.Function]*ssa.MakeClosure
+	environments         map[ssa.Value]*ssa.Function
 	deferred             []*ssa.Defer
 	deferredCalls        map[*ssa.Defer]deferredCall
 	recoveries           map[*ssa.Function]recovery
@@ -535,7 +536,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Phi:
-				if c.viewJoin(x) || c.choiceView(x) || c.pointerJoin(x) || c.callbackJoin(x) || c.receiverJoin(x) {
+				if c.environmentJoin(x) || c.viewJoin(x) || c.choiceView(x) || c.pointerJoin(x) || c.callbackJoin(x) || c.receiverJoin(x) {
 					continue
 				}
 				if c.resultType(x.Type()) {
