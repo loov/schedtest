@@ -313,6 +313,9 @@ func (c *compiler) readRecord(x *ssa.UnOp) bool {
 // When every exit names the same cell, the call needs no pointer slot.
 // A fresh allocation or a variable subscript needs a different proof.
 func (c *compiler) aliasResult(call *ssa.Call, fn *ssa.Function, index int) bool {
+	if c.origins[call.Call.Value] != nil {
+		return false
+	}
 	ptr, ok := fn.Signature.Results().At(index).Type().Underlying().(*types.Pointer)
 	if !ok || !scalar(ptr.Elem()) || len(c.targets(call)) != 1 {
 		return false

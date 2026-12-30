@@ -873,6 +873,9 @@ func (c *compiler) returnTo(x *ssa.Return, call *ssa.Call) {
 	}
 	var lhs, rhs []string
 	for _, result := range results(call) {
+		if c.callbacks[result] != nil {
+			continue
+		}
 		if v := c.cells[result]; v != nil && v.indexValue == nil {
 			continue
 		}
@@ -881,6 +884,8 @@ func (c *compiler) returnTo(x *ssa.Return, call *ssa.Call) {
 		if c.views.values[result] {
 			src, _ := c.viewOperand(x.Results[i])
 			rhs = append(rhs, src)
+		} else if slot, ok := c.refs.captured[call]; ok {
+			rhs = append(rhs, fmt.Sprint(slot))
 		} else if c.refs.values[result] {
 			rhs = append(rhs, c.referenceOperand(x.Results[i]))
 		} else if v := c.cells[result]; v != nil && v.indexValue == result {

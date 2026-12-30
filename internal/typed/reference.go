@@ -15,13 +15,14 @@ import (
 // Save a cell number in the frame and resolve it against the current
 // snapshot on each use. Forwarding a number across calls needs no remap.
 type references struct {
-	table  *cell
-	shared map[*cell]bool
-	slots  map[ssa.Value]bool
-	stores []*ssa.Store
-	values map[ssa.Value]bool
-	roots  map[types.BasicKind][]*cell
-	fresh  map[*ssa.Alloc][]*cell
+	captured map[*ssa.Call]int
+	table    *cell
+	shared   map[*cell]bool
+	slots    map[ssa.Value]bool
+	stores   []*ssa.Store
+	values   map[ssa.Value]bool
+	roots    map[types.BasicKind][]*cell
+	fresh    map[*ssa.Alloc][]*cell
 }
 
 func (r *references) init() {
@@ -291,6 +292,9 @@ func (c *compiler) resolveReferences() error {
 			}
 			for _, result := range results(call) {
 				if !c.refs.values[result] {
+					continue
+				}
+				if _, ok := c.refs.captured[call]; ok {
 					continue
 				}
 				index := resultIndex(result)

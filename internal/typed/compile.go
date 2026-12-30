@@ -117,7 +117,9 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 			return nil, err
 		}
 	}
-	c.bindEnvironments()
+	if err := c.bindEnvironments(); err != nil {
+		return nil, err
+	}
 	if err := c.resolveReferences(); err != nil {
 		return nil, err
 	}
@@ -269,7 +271,8 @@ type compiler struct {
 	alternatives         map[ssa.Value][]*ssa.Function
 	storedCallbacks      map[*cell][]*ssa.Function
 	receivers            map[ssa.Value]*receivers
-	factories            map[*ssa.Function]*ssa.MakeClosure
+	factories            map[*ssa.Function]*closureFactory
+	origins              map[ssa.Value]*ssa.Call
 	environments         map[ssa.Value]*ssa.Function
 	deferred             []*ssa.Defer
 	deferredCalls        map[*ssa.Defer]deferredCall
@@ -561,7 +564,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			case *ssa.Extract:
 				_, assertion := x.Tuple.(*ssa.TypeAssert)
 				_, call := x.Tuple.(*ssa.Call)
-				if call && (c.cells[x] != nil || c.views.values[x]) {
+				if call && (c.cells[x] != nil || c.views.values[x] || c.callbacks[x] != nil) {
 					continue
 				}
 				tuple, _ := x.Tuple.(ssa.Instruction)
@@ -1084,7 +1087,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		}
 		for i := range target.Signature.Results().Len() {
 			r := target.Signature.Results().At(i)
-			if !c.resultType(r.Type()) && !c.aliasResult(x, target, i) && !c.elementResult(x, target) && !c.closureResult(x, target) && !c.referenceResult(x, target, i) && !c.viewResult(x, target, i) {
+			if !c.resultType(r.Type()) && !c.aliasResult(x, target, i) && !c.elementResult(x, target) && !c.closureResult(x, target, i) && !c.referenceResult(x, target, i) && !c.viewResult(x, target, i) {
 				return at(fn, x.Pos(), "need scalar, record, element or fixed closure results")
 			}
 		}
