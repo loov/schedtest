@@ -10,9 +10,93 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// SimpleFormat excludes dynamic widths, repeated indices and large fields.
+type assertion struct {
+	text   string
+	format *ssa.Const
+	args   []ssa.Value
+}
+
+// Remove the private variadic slice, retaining the scalar operands
+// themselves. A later argument can suspend after earlier evaluations.
+func (c *compiler) assertion(x *ssa.Call) error {
+	args := x.Call.Args
+	a := assertion{text: AssertionPrefix(x.Parent(), x.Pos())}
+	if x.Call.StaticCallee().Object() == c.fatalf {
+		format, ok := literal(args[1])
+		if !ok || !simpleFormat(format) {
+			return at(x.Parent(), x.Pos(), "need a bounded assertion format")
+		}
+		a.format = args[1].(*ssa.Const)
+	}
+	last := args[len(args)-1]
+	if k, ok := last.(*ssa.Const); !ok || !k.IsNil() {
+		view, stores := literalArgs(last, x)
+		if view == nil {
+			return at(x.Parent(), x.Pos(), "need private assertion arguments")
+		}
+		omitLiteral(view, stores, c.omit)
+		size := 0
+		for _, store := range stores {
+			v := assertionOperand(store)
+			if v == nil || !scalar(v.Type()) {
+				return at(x.Parent(), x.Pos(), "need scalar assertion operands")
+			}
+			if textType(v.Type()) {
+				_, bound, ok := c.formats.Lookup(v)
+				if text, isLiteral := literal(v); isLiteral {
+					bound, ok = len(text), true
+				}
+				size += bound
+				if !ok || size > 1<<20 {
+					return at(x.Parent(), x.Pos(), "need bounded assertion text")
+				}
+			}
+			c.omit[store.Val.(*ssa.MakeInterface)] = true
+			a.args = append(a.args, v)
+			if view.X.(*ssa.Alloc).Heap {
+				c.access(store, "write")
+			}
+		}
+	}
+	if a.format == nil && len(a.args) == 1 {
+		if text, ok := literal(a.args[0]); ok {
+			a.text += text
+			a.args = nil
+		}
+	}
+	if len(a.args) > 0 || a.format != nil {
+		c.prints = true
+	}
+	c.failures[x] = a
+	return nil
+}
+
+func (c *compiler) emitAssertion(a assertion) {
+	f := fault{text: a.text, assertion: true}
+	if a.format == nil && len(a.args) == 0 {
+		c.fail(f)
+		return
+	}
+	c.textPayload = true
+	f.printed = true
+	var args []string
+	for _, v := range a.args {
+		args = append(args, fmt.Sprintf("%s(%s)", v.Type().Underlying(), c.expr(v)))
+	}
+	values := strings.Join(args, ",")
+	pkg := Fragment("@fmt")
+	c.saveFault(f, func() {
+		if a.format != nil {
+			c.line("s.text=%s.Sprintf(%s,[]any{%s}...)", pkg, c.expr(a.format), values)
+		} else {
+			c.line("s.text=%s.Sprintln(%s);s.text=s.text[:len(s.text)-1]", pkg, values)
+		}
+	})
+}
+
+// simpleFormat excludes dynamic widths, repeated indices and large fields.
 // The model caps the output of fmt separately from ordinary strings.
-func SimpleFormat(format string) bool {
+func simpleFormat(format string) bool {
 	if len(format) > 1<<16 {
 		return false
 	}
@@ -32,18 +116,18 @@ func privateArgs(omit map[ssa.Instruction]bool, operand ssa.Value, use ssa.Instr
 	if c, ok := operand.(*ssa.Const); ok && c.IsNil() {
 		return nil
 	}
-	view, stores := LiteralArgs(operand, use)
+	view, stores := literalArgs(operand, use)
 	if view == nil {
 		fail(call.Parent(), call, "need private formatting arguments")
 	}
-	OmitLiteral(view, stores, omit)
+	omitLiteral(view, stores, omit)
 	return stores
 }
 
-// LiteralArgs recovers a full slice with a private backing and one consuming
+// literalArgs recovers a full slice with a private backing and one consuming
 // instruction. Leave it intact until the caller has also checked
 // the stored values and decided to omit the literal.
-func LiteralArgs(operand ssa.Value, use ssa.Instruction) (*ssa.Slice, []*ssa.Store) {
+func literalArgs(operand ssa.Value, use ssa.Instruction) (*ssa.Slice, []*ssa.Store) {
 	view, ok := operand.(*ssa.Slice)
 	if !ok || view.Low != nil || view.High != nil || view.Max != nil || onlyUser(view) != use {
 		return nil, nil
@@ -85,8 +169,8 @@ func LiteralArgs(operand ssa.Value, use ssa.Instruction) (*ssa.Slice, []*ssa.Sto
 	return view, args
 }
 
-// OmitLiteral marks the private storage of a validated argument list.
-func OmitLiteral(view *ssa.Slice, stores []*ssa.Store, omit map[ssa.Instruction]bool) {
+// omitLiteral marks the private storage of a validated argument list.
+func omitLiteral(view *ssa.Slice, stores []*ssa.Store, omit map[ssa.Instruction]bool) {
 	omit[view.X.(*ssa.Alloc)], omit[view] = true, true
 	for _, store := range stores {
 		omit[store.Addr.(*ssa.IndexAddr)], omit[store] = true, true
@@ -122,12 +206,12 @@ func AssertionPrefix(fn *ssa.Function, at token.Pos) string {
 }
 
 func panicScalar(v ssa.Value) bool {
-	if scalar(v.Type()) {
+	if basicScalar(v.Type()) {
 		return true
 	}
 	// Constants need no named register or import. Only format the
 	// underlying scalar when no user method can affect its text.
 	_, literal := v.(*ssa.Const)
 	n, named := types.Unalias(v.Type()).(*types.Named)
-	return literal && named && n.NumMethods() == 0 && scalar(n.Underlying())
+	return literal && named && n.NumMethods() == 0 && basicScalar(n.Underlying())
 }

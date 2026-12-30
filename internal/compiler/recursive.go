@@ -8,11 +8,11 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Countdown checks that every self call decreases the same integer
+// countdown checks that every self call decreases the same integer
 // argument by one and is dominated by the recursive arm of the entry
 // guard. Given a nonnegative argument this bounds the pending calls.
 // It returns the parameter index and base case, or the offending call.
-func Countdown(fn *ssa.Function, calls []*ssa.Call) (int, *ssa.BasicBlock, *ssa.Call) {
+func countdown(fn *ssa.Function, calls []*ssa.Call) (int, *ssa.BasicBlock, *ssa.Call) {
 	entry := fn.Blocks[0]
 	branch, ok := entry.Instrs[len(entry.Instrs)-1].(*ssa.If)
 	if !ok {

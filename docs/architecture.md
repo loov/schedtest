@@ -37,9 +37,9 @@ to the package's `TestMain`.
 | Native Go | A fresh run that replays the prefix |
 
 Both compiled layouts feed the [value search](../machine.go).
-The [typed compiler](../internal/typed/) emits Go for each step. An
+The [compiler](../internal/compiler/compile.go) emits Go for each step. An
 actor saves its program counter and the values it needs after the
-next choice. A helper can suspend too. The [stack layout](../internal/typed/stack.go)
+next choice. A helper can suspend too. The [stack layout](../internal/compiler/stack.go)
 shares slots between calls that cannot be active at the same time.
 
 When the compiler cannot determine a fixed layout, the search uses
@@ -255,7 +255,7 @@ selects a bucket in the visited table, and the search compares all
 component IDs to resolve collisions. A point update in a fixed array
 changes only the nodes from the element to the root.
 
-The [typed compiler](../internal/typed/access.go) assigns a bit to
+The [access analysis](../internal/compiler/access.go) assigns a bit to
 each shared part that a step can change. When each worker owns one
 element of a column, the [journal](../compact.go) can save that element
 and its owner's frame under one ID. If a peer can access the element,

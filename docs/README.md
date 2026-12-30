@@ -33,7 +33,7 @@
   how the model shares snapshots and preserves pointers.
 - [Search algorithms](search.md#equivalent-actors-and-independent-steps)
   show when it is safe to skip an ordering.
-- The [typed compiler](../internal/typed/) builds fixed snapshots.
+- The [compiler](../internal/compiler/compile.go) builds typed snapshots.
   The [block emitter](../internal/compiler/general.go) builds the
   operations for managed frames. Both feed the [test overlay](../boundary_build.go).
 - [Compiler tests](../internal/compilertest/) show how to compare a

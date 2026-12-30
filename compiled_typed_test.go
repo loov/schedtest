@@ -12,7 +12,7 @@ import (
 	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 	"github.com/loov/schedtest/internal/gosource"
-	"github.com/loov/schedtest/internal/typed"
+
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -824,7 +824,7 @@ func TestSnapshotExecution(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
 	files := map[string]string{}
 	addFixtureSource(t, snapshotDir, files, "checks", snapshotChecks)
-	add := func(fn *ssa.Function, name string, cfg typed.Config) {
+	add := func(fn *ssa.Function, name string, cfg compiler.Config) {
 		src, err := cfg.Machine(fn)
 		if err != nil {
 			t.Fatalf("%s: %v", fn, err)
@@ -858,7 +858,7 @@ func TestSnapshotExecution(t *testing.T) {
 		if fn == pkg.Func("TreeBudget") {
 			depth = 32
 		}
-		add(fn, name, typed.Config{Depth: depth})
+		add(fn, name, compiler.Config{Depth: depth})
 	}
 	fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestYield"), "")
 	const delay = "modeltest.retryDelay"
@@ -919,7 +919,7 @@ func rejectTyped(t *testing.T, dir string, names ...string) {
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
-			src, err := (typed.Config{Depth: 8}).Machine(fn)
+			src, err := (compiler.Config{Depth: 8}).Machine(fn)
 			d, ok := errors.AsType[*scanner.Error](err)
 			if len(src) != 0 || !ok || !d.Pos.IsValid() || d.Pos.Filename == "" {
 				t.Fatalf("want source rejection for %s, got %v", fn, err)
@@ -928,10 +928,10 @@ func rejectTyped(t *testing.T, dir string, names ...string) {
 	}
 }
 
-func typedSettings(fn *ssa.Function, shared bool) (typed.Config, error) {
+func typedSettings(fn *ssa.Function, shared bool) (compiler.Config, error) {
 	a, err := analyze(fn, ModelConfig{SharedMemory: shared})
 	if err != nil {
-		return typed.Config{}, err
+		return compiler.Config{}, err
 	}
 	return typedConfig(fn, &a)
 }

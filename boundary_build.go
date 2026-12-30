@@ -14,7 +14,7 @@ import (
 	"github.com/loov/schedtest/internal/compiler/flow"
 	"github.com/loov/schedtest/internal/contract"
 	"github.com/loov/schedtest/internal/gosource"
-	"github.com/loov/schedtest/internal/typed"
+
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -55,7 +55,7 @@ func emitTypedTemplate(fn *ssa.Function, a *analysis) (src compiler.Source, err 
 	return cfg.Machine(fn)
 }
 
-func typedConfig(fn *ssa.Function, a *analysis) (typed.Config, error) {
+func typedConfig(fn *ssa.Function, a *analysis) (compiler.Config, error) {
 	// Match initialize, including a directive that acquires a lock.
 	p := &modelExecution{compiledProgram: &compiledProgram{analysis: *a}}
 	holders := a.holders || p.directivesLock()
@@ -64,7 +64,7 @@ func typedConfig(fn *ssa.Function, a *analysis) (typed.Config, error) {
 	// package initializer before setup. The overlay cannot omit it.
 	if a.pkgInit != nil {
 		pos := fn.Prog.Fset.Position(fn.Pos())
-		return typed.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: cannot run package initialization in fixed setup", pos)}
+		return compiler.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: cannot run package initialization in fixed setup", pos)}
 	}
 	// Use only values that analysis can recreate in the model. A
 	// mutable cell without an initializer starts at its zero value.
@@ -112,7 +112,7 @@ func typedConfig(fn *ssa.Function, a *analysis) (typed.Config, error) {
 		}
 		if target.Pkg != fn.Pkg || impl.Pkg != fn.Pkg {
 			pos := fn.Prog.Fset.Position(fn.Pos())
-			return typed.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: replacement of %s requires general frames", pos, target)}
+			return compiler.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: replacement of %s requires general frames", pos, target)}
 		}
 		if replacements == nil {
 			replacements = map[*ssa.Function]*ssa.Function{}
@@ -121,9 +121,9 @@ func typedConfig(fn *ssa.Function, a *analysis) (typed.Config, error) {
 	}
 	if locks.SyncState || len(a.typeInvariants) > 0 {
 		pos := fn.Prog.Fset.Position(fn.Pos())
-		return typed.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: setup requires general frames", pos)}
+		return compiler.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: setup requires general frames", pos)}
 	}
-	cfg := typed.Config{
+	cfg := compiler.Config{
 		Invariant:    a.invariant,
 		SharedMemory: a.sharedMemory,
 		Globals:      globals,

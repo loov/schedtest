@@ -21,10 +21,10 @@ func errorOperand(v ssa.Value) (*ssa.Global, bool) {
 	return nil, false
 }
 
-// ErrorIdentity reports equality only for two proven error identities.
-type ErrorIdentity func(*ssa.Global, *ssa.Global) (equal, known bool)
+// errorIdentity reports equality only for two proven error identities.
+type errorIdentity func(*ssa.Global, *ssa.Global) (equal, known bool)
 
-func (same ErrorIdentity) compare(ins ssa.Instruction, callee func(*ssa.Call) *ssa.Function) (bool, bool) {
+func (same errorIdentity) compare(ins ssa.Instruction, callee func(*ssa.Call) *ssa.Function) (bool, bool) {
 	var a, b ssa.Value
 	negate := false
 	switch x := ins.(type) {
@@ -54,7 +54,7 @@ func (same ErrorIdentity) compare(ins ssa.Instruction, callee func(*ssa.Call) *s
 // Fold recognizes comparisons and the loads they consume. A nil
 // constant with ok set means the load has no other observable use.
 // A call redirected by a configuration must use its actual target.
-func (same ErrorIdentity) Fold(ins ssa.Instruction, callee func(*ssa.Call) *ssa.Function) (*ssa.Const, bool) {
+func (same errorIdentity) Fold(ins ssa.Instruction, callee func(*ssa.Call) *ssa.Function) (*ssa.Const, bool) {
 	if same == nil {
 		return nil, false
 	}

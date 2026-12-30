@@ -1,6 +1,5 @@
-// Package compiler provides SSA analysis and Go source generation shared
-// by typed snapshots and managed frames.
-// The package builder adds the generated code to a temporary test overlay.
+// Package compiler emits Go source for typed snapshots and managed
+// frames. The test linker binds private identifiers in a package overlay.
 package compiler
 
 import (
@@ -64,14 +63,14 @@ func method(call ssa.CallInstruction, param ssa.Value, name string) bool {
 // arithmetic use its underlying width, including after a suspension.
 // Containers, formatting and interfaces have their own type checks.
 func registerScalar(t types.Type) bool {
-	if scalar(t) {
+	if basicScalar(t) {
 		return true
 	}
 	b, ok := t.Underlying().(*types.Basic)
 	return ok && b.Info()&types.IsInteger != 0
 }
 
-func scalar(t types.Type) bool {
+func basicScalar(t types.Type) bool {
 	b, ok := t.(*types.Basic)
 	return ok && b.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0
 }

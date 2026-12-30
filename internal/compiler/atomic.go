@@ -1,10 +1,59 @@
 package compiler
 
 import (
+	"go/constant"
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
 )
+
+func (c *compiler) atomicOp(x ssa.CallInstruction) (kind, label string, storage *cell) {
+	args := x.Common().Args
+	if len(args) == 0 {
+		return "", "", nil
+	}
+	v := c.cells[args[0]]
+	if v == nil {
+		return "", "", nil
+	}
+	kind, label = matchAtomic(x, v.typ)
+	return kind, label, v
+}
+
+// Initialization has no scheduling points. Load must see the latest
+// store, including stores through a different alias of the same word.
+func (c *compiler) initialAtomic(x *ssa.Call) bool {
+	kind, _, dst := c.atomicOp(x)
+	switch kind {
+	case "Store":
+		src := x.Call.Args[1]
+		if v := c.cells[src]; v != nil && v.input != "" {
+			dst.input, dst.initial = v.input, nil
+			return true
+		}
+		k := c.known(src)
+		if k == nil {
+			return false
+		}
+		dst.initial, dst.input = k, ""
+	case "Load":
+		if dst.input != "" {
+			c.cells[x] = &cell{typ: x.Type(), input: dst.input}
+			return true
+		}
+		c.constants[x] = dst.initial
+		if dst.initial == nil {
+			v := constant.MakeInt64(0)
+			if types.Identical(x.Type(), types.Typ[types.Bool]) {
+				v = constant.MakeBool(false)
+			}
+			c.constants[x] = ssa.NewConst(v, x.Type())
+		}
+	default:
+		return false
+	}
+	return true
+}
 
 // A world contains the value of an atomic, never the noCopy wrapper.
 // Keep its declared type until emission to reject copies and escaping
@@ -21,8 +70,8 @@ var atomicWords = []struct {
 	{"Uint64", types.Uint64},
 }
 
-// AtomicScalar returns the underlying word of a supported atomic wrapper.
-func AtomicScalar(t types.Type) *types.Basic {
+// atomicScalar returns the underlying word of a supported atomic wrapper.
+func atomicScalar(t types.Type) *types.Basic {
 	n, ok := types.Unalias(t).(*types.Named)
 	if !ok || n.Obj().Pkg() == nil || n.Obj().Pkg().Path() != "sync/atomic" {
 		return nil
@@ -35,15 +84,15 @@ func AtomicScalar(t types.Type) *types.Basic {
 	return nil
 }
 
-// MatchAtomic recognizes package functions and methods on an address
+// matchAtomic recognizes package functions and methods on an address
 // whose declared element type is t. An empty kind means no match.
-func MatchAtomic(x ssa.CallInstruction, t types.Type) (kind, label string) {
+func matchAtomic(x ssa.CallInstruction, t types.Type) (kind, label string) {
 	fn, ok := x.Common().Value.(*ssa.Function)
 	if !ok || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "sync/atomic" || len(x.Common().Args) == 0 {
 		return "", ""
 	}
 	v := x.Common().Args[0]
-	wrapped := AtomicScalar(t)
+	wrapped := atomicScalar(t)
 	for _, word := range atomicWords {
 		scalar := types.Typ[word.kind]
 		if wrapped != scalar && !types.Identical(t, scalar) {
@@ -64,9 +113,9 @@ func MatchAtomic(x ssa.CallInstruction, t types.Type) (kind, label string) {
 	return "", ""
 }
 
-// EmitAtomic applies one operation to an ordinary Go word. The caller
+// emitAtomic applies one operation to an ordinary Go word. The caller
 // handles the scheduling point and has evaluated every argument.
-func EmitAtomic(line func(string, ...any), kind, dst string, x ssa.CallInstruction, arg func(ssa.Value) string) {
+func emitAtomic(line func(string, ...any), kind, dst string, x ssa.CallInstruction, arg func(ssa.Value) string) {
 	args := x.Common().Args
 	switch kind {
 	case "Load":

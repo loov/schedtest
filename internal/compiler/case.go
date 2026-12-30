@@ -7,17 +7,17 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// ZeroCaseField identifies library fields with an all-zero value in the
+// zeroCaseField identifies library fields with an all-zero value in the
 // model. Importing their internal fields or copying a lock into the
 // snapshot would expose the host implementation.
-func ZeroCaseField(t types.Type) bool {
-	return isMutex(t) || isRWMutex(t) || isWaitGroup(t) || AtomicScalar(t) != nil || isOnce(t) || IsTime(t)
+func zeroCaseField(t types.Type) bool {
+	return isMutex(t) || isRWMutex(t) || isWaitGroup(t) || atomicScalar(t) != nil || isOnce(t) || isTime(t)
 }
 
-// CaseLayout returns a type the generated factory can name. Spell out
+// caseLayout returns a type the generated factory can name. Spell out
 // local and instantiated roots, preserving tags and embedded fields.
 // A nested named field must retain its identity for the conversion.
-func CaseLayout(param *ssa.Parameter, allow func(*types.Named) bool, budget *int) (types.Type, error) {
+func caseLayout(param *ssa.Parameter, allow func(*types.Named) bool, budget *int) (types.Type, error) {
 	pkg := param.Parent().Pkg.Pkg
 	t := types.Unalias(param.Type())
 	ptr, indirect := t.(*types.Pointer)
@@ -39,7 +39,7 @@ func CaseLayout(param *ssa.Parameter, allow func(*types.Named) bool, budget *int
 			if x.Obj().Pkg() != pkg || allow == nil || !allow(x) {
 				return nil, fmt.Errorf("need a package-local case type without contracts")
 			}
-			if x == root && scalar(x.Underlying()) {
+			if x == root && basicScalar(x.Underlying()) {
 				return x.Underlying(), nil
 			}
 			if _, ok := x.Underlying().(*types.Struct); !ok {
@@ -61,7 +61,7 @@ func CaseLayout(param *ssa.Parameter, allow func(*types.Named) bool, budget *int
 				if field.Name() == "_" || spell && field.Embedded() && alias {
 					return nil, fmt.Errorf("need explicit case fields")
 				}
-				if indirect && named && visible(root) && ZeroCaseField(field.Type()) {
+				if indirect && named && visible(root) && zeroCaseField(field.Type()) {
 					*budget--
 					if *budget < 0 {
 						return nil, fmt.Errorf("setup exceeds expansion budget")
@@ -93,7 +93,7 @@ func CaseLayout(param *ssa.Parameter, allow func(*types.Named) bool, budget *int
 				return x, nil
 			}
 		case *types.Basic:
-			if scalar(x) {
+			if basicScalar(x) {
 				return x, nil
 			}
 		}

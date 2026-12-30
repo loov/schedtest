@@ -12,16 +12,16 @@ type backEdge struct {
 	tail, head *ssa.BasicBlock
 }
 
-// LoopLimit returns the strict upper bound of a counter that advances
+// loopLimit returns the strict upper bound of a counter that advances
 // once per trip across tail -> head, or nil if no such proof holds.
 // The initial value can be -1. Allow one more visit for the exit test.
-func LoopLimit(tail, head *ssa.BasicBlock) ssa.Value {
+func loopLimit(tail, head *ssa.BasicBlock) ssa.Value {
 	return (backEdge{tail: tail, head: head}).counter().limit
 }
 
-// LoopIndexLimit returns the strict upper bound of a nonnegative loop
+// loopIndexLimit returns the strict upper bound of a nonnegative loop
 // counter where the head test guards the given use.
-func LoopIndexLimit(p *ssa.Phi, use *ssa.BasicBlock) ssa.Value {
+func loopIndexLimit(p *ssa.Phi, use *ssa.BasicBlock) ssa.Value {
 	head := p.Block()
 	for _, tail := range head.Preds {
 		c := (backEdge{tail: tail, head: head}).counter()

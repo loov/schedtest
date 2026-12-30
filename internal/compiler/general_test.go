@@ -1,6 +1,8 @@
 package compiler
 
-import "testing"
+import (
+	"testing"
+)
 
 func TestFrameShapeKey(t *testing.T) {
 	seen := map[uint64]FrameShape{FrameShape{}.Key(): {}}
