@@ -196,6 +196,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			}
 			switch x := ins.(type) {
+			case *ssa.Phi:
+				if scalar(x.Type()) {
+					c.variable(x)
+					continue
+				}
 			case *ssa.Extract:
 				if _, ok := x.Tuple.(*ssa.Call); ok && scalar(x.Type()) {
 					c.variable(x)
@@ -211,7 +216,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			case *ssa.BinOp:
 				if scalar(x.X.Type()) && scalar(x.Y.Type()) {
 					switch x.Op {
-					case token.ADD, token.SUB, token.MUL, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+					case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 						c.variable(x)
 						continue
 					case token.SHL, token.SHR:

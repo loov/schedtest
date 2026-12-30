@@ -50,3 +50,27 @@ func TestFaults(t *testing.T) {
 		}
 	}
 }
+
+func TestSpin(t *testing.T) {
+	var initial spin
+	initial.Resume(0)
+	for variant := range 2 {
+		s := initial
+		s.Resume(variant)
+		if s.Limited != (variant == 1) || s.Fault != "" {
+			t.Fatal(s)
+		}
+	}
+}
+
+func TestInstructionLimit(t *testing.T) {
+	var initial limitEdge
+	initial.Resume(0)
+	for variant := range 3 {
+		s := initial
+		s.Resume(variant)
+		if s.Limited != (variant > 0) || s.Fault != "" {
+			t.Fatal(variant, s)
+		}
+	}
+}

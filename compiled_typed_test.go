@@ -19,12 +19,25 @@ import (
 
 // The generated declarations must stand alone. Only the test adapter
 // imports schedtest to drive them and compare against managed frames.
+type typedFixture struct {
+	name   string
+	checks machineChecks
+}
+
+func TestTypedLoops(t *testing.T) {
+	checkTyped(t, loopDir, []typedFixture{
+		{"branch", graph(11, 13, 3, 3)},
+		{"reset", graph(6, 7, 2, 2)},
+		{"word", graph(2, 2, 1, 1)},
+		{"helper", graph(2, 2, 1, 1)},
+	})
+}
+
 func TestTypedContinuations(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
-	fixtures := []struct {
-		name   string
-		checks machineChecks
-	}{
+	checkTyped(t, structDir, []typedFixture{
+		{"BranchLoop", graph(10, 13, 4, 4)},
+		{"FramedCalls", graph(29, 36, 8, 8)},
+		{"Ignored", graph(19, 25, 7, 8)},
 		{"GuardedTree", graph(13, 15, 3, 3)},
 		{"Recursion", graph(61, 75, 15, 15)},
 		{"Trees", graph(5, 5, 1, 1)},
@@ -35,7 +48,11 @@ func TestTypedContinuations(t *testing.T) {
 		{"SwapDepths", graph(5, 5, 1, 1)},
 		{"GuardPrefix", graph(3, 3, 1, 1)},
 		{"ReturnGuard", graph(3, 3, 1, 1)},
-	}
+	})
+}
+
+func checkTyped(t *testing.T, dir string, fixtures []typedFixture) {
+	pkg := loadTestPackage(t, dir)
 	files := map[string]string{}
 	var d fixtureDriver
 	var roots []*ssa.Function
@@ -72,9 +89,9 @@ func TestTypedContinuations(t *testing.T) {
 				Offer: func(s @worldSSA, _ int)(string,int){return s.Offer()},
 				Resume: func(s @worldSSA,c @st.Choice) @worldSSA {s.Resume(c.Variant);return s},
 				Check: func(s @worldSSA)error {
-					if s.Limited {return @st.Limitation("typed call depth")}
+					if s.Limited {return @st.Limitation("typed execution limit")}
 					if s.Assertion {return @st.Violation(s.Fault)}
- if s.Fault!="" {return @st.NewModelPanic(s.Fault,"string")}
+					if s.Fault!="" {return @st.NewModelPanic(s.Fault,"string")}
 					return nil
 				},
 			}
@@ -82,14 +99,14 @@ func TestTypedContinuations(t *testing.T) {
 			return m
 		}`)
 		src = append(src, modelFactory(fn)...)
-		addFixtureSource(t, structDir, files, prefix+"layout", src.Bind(prefix))
+		addFixtureSource(t, dir, files, prefix+"layout", src.Bind(prefix))
 		ids[i], _ = d.bind(prefix, fn, tc.checks)
 		roots = append(roots, fn)
 	}
-	addManagedReference(t, structDir, files, roots...)
-	bin := d.build(t, structDir, pkg.Pkg.Name(), files)
+	addManagedReference(t, dir, files, roots...)
+	bin := d.build(t, dir, pkg.Pkg.Name(), files)
 	for i, tc := range fixtures {
-		t.Run(tc.name, func(t *testing.T) { runChecks(t, structDir, bin, tc.name, ids[i]) })
+		t.Run(tc.name, func(t *testing.T) { runChecks(t, dir, bin, tc.name, ids[i]) })
 	}
 }
 
@@ -99,8 +116,9 @@ func TestTypedStandalone(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "go.mod"), []byte("module standalone\n\ngo 1.26\n"))
+	loops := loadTestPackage(t, loopDir)
 	fixed := loadTestPackage(t, "internal/compilertest/fixed")
-	for _, fn := range []*ssa.Function{pkg.Func("GuardedTree"), pkg.Func("Increasing"), fixed.Func("HelperArg"), pkg.Func("FramePairFault")} {
+	for _, fn := range []*ssa.Function{pkg.Func("GuardedTree"), pkg.Func("Increasing"), fixed.Func("HelperArg"), pkg.Func("FramePairFault"), loops.Func("spin"), loops.Func("limitEdge")} {
 		name := fn.Name()
 		code, err := typed.Compile(fn, name, 1)
 		if err != nil {
@@ -116,12 +134,12 @@ func TestTypedStandalone(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
-	checkOverlaySuite(t, dir, "TestStackLimit", "TestSnapshot", "TestFaults")
+	checkOverlaySuite(t, dir, "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit")
 }
 
 func TestTypedRejections(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
-	for _, name := range []string{"StackWrite", "RecordPointer", "BranchLoop", "SharedReturns"} {
+	for _, name := range []string{"StackWrite", "RecordPointer", "ConditionalDefer", "SharedReturns"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
 			src, err := typed.Compile(fn, "State", 8)

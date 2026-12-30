@@ -1,0 +1,78 @@
+package typed
+
+import (
+	"maps"
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+type liveSet map[ssa.Value]bool
+
+// Phi inputs belong to the incoming edge. Both liveness and emission
+// must use the same predecessor, including the back edge of a swap.
+func edgeMoves(from, to *ssa.BasicBlock, move func(*ssa.Phi, ssa.Value)) {
+	i := slices.Index(to.Preds, from)
+	for _, ins := range to.Instrs {
+		phi, ok := ins.(*ssa.Phi)
+		if !ok {
+			break
+		}
+		move(phi, phi.Edges[i])
+	}
+}
+
+func (c *compiler) liveAcross() map[*ssa.Call]liveSet {
+	after := map[*ssa.Call]liveSet{}
+	entry := map[*ssa.BasicBlock]liveSet{}
+	for _, fn := range c.functions {
+		for changed := true; changed; {
+			changed = false
+			for _, b := range slices.Backward(fn.Blocks) {
+				live := liveSet{}
+				add := func(v ssa.Value) {
+					if c.vars[v] != "" {
+						live[v] = true
+					}
+				}
+				for _, next := range b.Succs {
+					maps.Copy(live, entry[next])
+					edgeMoves(b, next, func(_ *ssa.Phi, v ssa.Value) { add(v) })
+				}
+				for _, ins := range slices.Backward(b.Instrs) {
+					if c.omit[ins] {
+						continue
+					}
+					switch x := ins.(type) {
+					case *ssa.DebugRef, *ssa.Extract:
+						continue
+					case *ssa.Phi:
+						delete(live, x)
+						continue
+					case *ssa.Call:
+						if _, fails := c.failures[x]; fails {
+							clear(live)
+							continue
+						}
+						for _, result := range results(x) {
+							delete(live, result)
+						}
+						after[x] = maps.Clone(live)
+					case ssa.Value:
+						delete(live, x)
+					}
+					for _, p := range ins.Operands(nil) {
+						if p != nil {
+							add(*p)
+						}
+					}
+				}
+				if !maps.Equal(entry[b], live) {
+					entry[b] = live
+					changed = true
+				}
+			}
+		}
+	}
+	return after
+}
