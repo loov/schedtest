@@ -119,12 +119,16 @@ func (c *compiler) mutexCall(x ssa.CallInstruction) bool {
 			}
 		}
 	}
-	if _, deferred := x.(*ssa.Defer); deferred && op != c.mutex.unlock && op != c.rw.unlock && op != c.rw.runlock {
+	if _, deferred := x.(*ssa.Defer); deferred && op != c.mutex.lock && op != c.mutex.unlock && op != c.rw.unlock && op != c.rw.runlock {
 		return false
 	}
 	switch op {
 	case c.mutex.lock:
-		c.pause(x, "lock", 1)
+		if d, ok := x.(*ssa.Defer); ok {
+			c.deferOffer(d, "lock")
+		} else {
+			c.pause(x, "lock", 1)
+		}
 		c.blocked[c.pc[x]] = v
 	case c.rw.read, c.rw.write:
 		c.acquireRW(x, mutexUse{op, v})
@@ -209,6 +213,28 @@ func (c *compiler) emitUnlock(x ssa.CallInstruction, use mutexUse, stop string) 
 	c.line("%s};%s", stop, release)
 }
 
+// A deferred Lock transfers ownership to the caller if registration
+// cannot be bypassed and the only earlier defer is the final recovery.
+// A fault or a branch before registration breaks that guarantee.
+func (c *compiler) returnedLock(fn *ssa.Function) *cell {
+	for _, ins := range c.code(fn.Blocks[0]) {
+		switch x := ins.(type) {
+		case *ssa.DebugRef, *ssa.Alloc, *ssa.MakeClosure:
+		case *ssa.Defer:
+			if x == c.recoveries[fn].d {
+				continue
+			}
+			if use := c.mutex.uses[x]; use.op == c.mutex.lock {
+				return use.cell
+			}
+			return nil
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
 // A lock order anywhere in the package enables owner tracking. Types
 // subject to that order have already been excluded at allocation.
 // The remaining releases need no owner choice when every incoming
@@ -229,6 +255,21 @@ func (c *compiler) localReleases() error {
 		v.available++
 		m[key] = v
 	}
+	returned := map[ssa.Instruction]mutexUse{}
+	for _, fn := range c.functions {
+		if fn.Recover == nil {
+			continue
+		}
+		mu := c.returnedLock(fn)
+		if mu == nil {
+			continue
+		}
+		for _, call := range c.calls[fn] {
+			if c.once.calls[call].callback == nil {
+				returned[call] = mutexUse{c.mutex.unlock, mu}
+			}
+		}
+	}
 	for _, fn := range c.functions {
 		held := map[*ssa.BasicBlock]locks{}
 		work := []*ssa.BasicBlock{fn.Blocks[0]}
@@ -238,6 +279,10 @@ func (c *compiler) localReleases() error {
 			work = work[1:]
 			owners := maps.Clone(held[b])
 			for _, ins := range c.code(b) {
+				if lock, ok := returned[ins]; ok {
+					acquire(owners, lock)
+					continue
+				}
 				use, ok := c.mutex.uses[ins]
 				if c.cond.join[ins] != 0 {
 					mu := c.cond.ops[ins].locker.target
@@ -258,7 +303,9 @@ func (c *compiler) localReleases() error {
 				}
 				switch use.op {
 				case c.mutex.lock:
-					acquire(owners, mutexUse{c.mutex.unlock, use.cell})
+					if _, deferred := ins.(*ssa.Defer); !deferred {
+						acquire(owners, mutexUse{c.mutex.unlock, use.cell})
+					}
 				case c.rw.write:
 					acquire(owners, mutexUse{c.rw.unlock, use.cell})
 				case c.rw.read:

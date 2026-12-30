@@ -93,8 +93,8 @@ func (c *compiler) emitRecovery(r recovery, i int) {
 		c.line("if panicking{")
 	}
 	if r.dest != nil {
-		if pc := c.pc[r.d]; pc != 0 {
-			c.line("if s.pc!=%d{s.pc=%d;s.exit=exit;return false};s.pc=0", pc, pc)
+		if c.pc[r.d] != 0 {
+			c.parkDefer(r.d)
 			if len(c.gaps) > 0 {
 				c.line("*acted=true")
 			}

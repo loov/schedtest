@@ -109,6 +109,11 @@ func (c *compiler) runDefers(x *ssa.RunDefers, live []spill) {
 	c.restore(live)
 }
 
+func (c *compiler) parkDefer(d *ssa.Defer) {
+	pc := c.pc[d]
+	c.line("if s.pc!=%d{s.pc=%d;s.exit=exit;return false};s.pc=0", pc, pc)
+}
+
 func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 	if len(c.deferred) == 0 {
 		return
@@ -137,10 +142,15 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 			}
 		} else if _, literal := d.Call.Value.(*ssa.MakeClosure); literal {
 			c.emitCleanup(i, d, after)
+		} else if use := c.mutex.uses[d]; use.cell != nil && use.op == c.mutex.lock {
+			c.parkDefer(d)
+			c.line("%s=true", use.cell.reference())
+			if len(c.gaps) > 0 && c.mutex.observable {
+				c.line("*acted=true")
+			}
 		} else if pc := c.pc[d]; pc != 0 && !c.gaps[d] {
 			dst := c.cells[d.Call.Args[0]].reference()
-			c.line("if s.pc!=%d{s.pc=%d;s.exit=exit;return false}", pc, pc)
-			c.line("s.pc=0")
+			c.parkDefer(d)
 			arg := d.Call.Args[1]
 			if _, ok := arg.(*ssa.Const); ok {
 				c.line("%s=%s", dst, c.expr(arg))

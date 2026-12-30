@@ -585,7 +585,7 @@ func typedBenchmark(fn *ssa.Function) ([]byte, error) {
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
 	t.Run("recover", func(t *testing.T) {
-		checkTypedPackage(t, modelDir, "recover_test.go", nil, []string{"TestRecoverNested"})
+		checkTypedPackage(t, modelDir, "recover_test.go", nil, []string{"TestRecoverNested", "TestRecoverAfterPark"})
 		checkTypedPackage(t, modelDir, "native_safety_test.go", nil, []string{"TestLegacyPanicNil"})
 	})
 	t.Run("maprange", func(t *testing.T) { checkTypedPackage(t, modelDir, "map_test.go", nil, []string{"TestRangeBlankKey"}) })
