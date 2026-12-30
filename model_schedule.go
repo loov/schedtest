@@ -125,7 +125,7 @@ func (s *image) deadline(d int64) int64 {
 }
 
 const (
-	timeSplit = modelruntime.TimeSplit
+	timeSplit = modelruntime.InstantSplit
 	timeEpoch = modelruntime.TimeEpoch
 	lastTime  = modelruntime.LastTime
 	lastClock = modelruntime.LastClock
@@ -144,47 +144,24 @@ func (p *modelExecution) instant(t int64) uint64 {
 	return uint64(t)
 }
 
+func (p *modelExecution) unpackTime(t int64) modelTime {
+	return modelTime{Ticks: p.instant(t), Clock: t >= timeSplit}
+}
+
 func (p *modelExecution) addTime(t, d int64) int64 {
-	if t < timeSplit {
-		if sum := t + d; sum < timeSplit && (sum < t) == (d < 0) {
-			return sum
+	if sum, ok := p.unpackTime(t).Add(d); ok {
+		if !sum.Clock || sum.Ticks <= lastTime {
+			return int64(sum.Ticks)
 		}
-	} else {
-		before := p.instant(t)
-		sum := before + uint64(d)
-		if sum >= timeSplit && (sum < before) == (d < 0) {
-			if sum <= lastTime {
-				return int64(sum)
-			}
-			if id := p.pack(int64(sum)); id <= math.MaxInt64-lastTime {
-				return lastTime + id
-			}
+		if id := p.pack(int64(sum.Ticks)); id <= math.MaxInt64-lastTime {
+			return lastTime + id
 		}
 	}
 	panic(limitation("time.Time.Add leaves the years the model can represent"))
 }
 
-// subTime saturates only the difference, including when the operands
-// lie on opposite sides of the gap between zero and the clock.
 func (p *modelExecution) subTime(t, u int64) int64 {
-	if t >= timeSplit && u >= timeSplit {
-		a, b := p.instant(t), p.instant(u)
-		if a > b && a-b > math.MaxInt64 {
-			return math.MaxInt64
-		}
-		if b > a && b-a > math.MaxInt64 {
-			return math.MinInt64
-		}
-		return int64(a - b)
-	}
-	d := t - u
-	if t >= timeSplit || t > u && d < 0 {
-		return math.MaxInt64
-	}
-	if u >= timeSplit || t < u && d > 0 {
-		return math.MinInt64
-	}
-	return d
+	return p.unpackTime(t).Sub(p.unpackTime(u))
 }
 
 // changeTimer runs Stop or Reset of a timer or ticker, with the duration d for

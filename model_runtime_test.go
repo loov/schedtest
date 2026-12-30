@@ -56,7 +56,7 @@ func TestModelInstant(t *testing.T) {
 					t.Fatal(base, d, v)
 				}
 				word := p.addTime(words[i], d)
-				if p.instant(word) != v.ticks || (word >= timeSplit) != v.clock {
+				if p.instant(word) != v.Ticks || (word >= timeSplit) != v.Clock {
 					t.Fatal(base, d, v, word)
 				}
 				words = append(words, word)
