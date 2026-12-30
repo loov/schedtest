@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -13,6 +14,12 @@ import (
 var channelRuntime string
 
 var channelTemplate = pattern(channelRuntime)
+
+// ChannelRuntime binds the transfer helpers to the record containing
+// the channel buffers and parked operands.
+func ChannelRuntime(prefix, world string) string {
+	return strings.NewReplacer("@worldSSA", world, "@", prefix).Replace(channelRuntime)
+}
 
 type channel struct {
 	id, bound       int

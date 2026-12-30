@@ -62,7 +62,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
 	c := &compiler{
-		pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, handles: map[ssa.Value]bool{},
+		comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, handles: map[ssa.Value]bool{},
 		mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
 		step: step, choose: choose, fatal: fatal,
@@ -92,6 +92,9 @@ type offer struct {
 }
 
 type compiler struct {
+	channels  []*channel
+	ops       []*communication
+	comm      map[ssa.Instruction]*communication
 	constants map[ssa.Value]*ssa.Const
 	bounds    bool
 	levels    map[*ssa.Function]int
@@ -227,6 +230,12 @@ func (c *compiler) scan(fn *ssa.Function) error {
 		}
 		c.blocks[b] = len(c.blocks)
 		for _, ins := range b.Instrs {
+			if communicationOp(ins) {
+				if err := c.communicate(ins); err != nil {
+					return err
+				}
+				continue
+			}
 			if c.omit[ins] {
 				continue
 			}
@@ -237,6 +246,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				}
 			case *ssa.RunDefers:
 				if len(c.deferred) > 0 {
+					continue
+				}
+			case *ssa.ChangeType:
+				if ch := c.channel(x.X); ch != nil {
+					c.cells[x] = &cell{typ: x.Type(), ch: ch}
 					continue
 				}
 			case *ssa.Convert:
@@ -250,7 +264,12 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Extract:
-				if _, ok := x.Tuple.(*ssa.Call); ok && scalar(x.Type()) {
+				_, call := x.Tuple.(*ssa.Call)
+				tuple, _ := x.Tuple.(ssa.Instruction)
+				if c.comm[tuple] != nil && signal(x.Type()) {
+					continue
+				}
+				if (call || c.comm[tuple] != nil) && scalar(x.Type()) {
 					c.variable(x)
 					continue
 				}
@@ -337,6 +356,10 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	target := x.Call.StaticCallee()
 	args := x.Call.Args
 	if _, ok := c.failures[x]; ok {
+		return nil
+	}
+	if _, ch := c.channelBuiltin(x); ch != nil {
+		c.variable(x)
 		return nil
 	}
 	if _, ok := c.size(x); ok {

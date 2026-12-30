@@ -16,6 +16,7 @@ type entry struct {
 }
 
 type cell struct {
+	ch      *channel
 	target  *cell
 	array   bool
 	offset  int
@@ -34,6 +35,15 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 	}
 	err := c.walkSetup(setup, func(ins ssa.Instruction) error {
 		switch x := ins.(type) {
+		case *ssa.MakeChan:
+			if c.makeChannel(x) {
+				return nil
+			}
+		case *ssa.ChangeType:
+			if ch := c.channel(x.X); ch != nil {
+				c.cells[x] = &cell{typ: x.Type(), ch: ch}
+				return nil
+			}
 		case *ssa.Alloc:
 			if c.cells[x] != nil {
 				return at(setup, x.Pos(), "repeated allocation in setup loop")
@@ -63,7 +73,7 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 			v := c.cells[x.Addr]
 			if v != nil && c.cells[x.Val] != nil {
 				switch v.typ.Underlying().(type) {
-				case *types.Pointer, *types.Slice:
+				case *types.Pointer, *types.Slice, *types.Chan:
 					v.target = c.cells[x.Val]
 					return nil
 				}
@@ -160,7 +170,8 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 }
 
 func (c *compiler) emitWorld() {
-	c.line("type %s struct{Shared struct{", c.world)
+	c.line("type %sShared struct{", c.world)
+	c.channelFields()
 	for _, v := range c.shared {
 		if c.mutex.typ != nil && types.Identical(c.mutex.typ, v.typ) {
 			c.line("%s bool", v.field)
@@ -170,8 +181,8 @@ func (c *compiler) emitWorld() {
 			c.line("%s %s", v.field, v.typ.Underlying())
 		}
 	}
-	c.line("};Actors [%d]%s}", len(c.entries), c.name)
-	c.line("func(w *%s) HasShared()bool{return %t}", c.world, len(c.shared) > 0)
+	c.line("};type %s struct{Shared %sShared;Actors [%d]%s}", c.world, c.world, len(c.entries), c.name)
+	c.line("func(w *%s) HasShared()bool{return %t}", c.world, len(c.shared) > 0 || len(c.channels) > 0 || len(c.ops) > 0)
 	c.line("func(w *%s) Init(){", c.world)
 	for _, v := range c.shared {
 		if v.array {
@@ -198,7 +209,7 @@ func (c *compiler) allocate(x *ssa.Alloc, t types.Type, label string) (*cell, er
 		c.shared = append(c.shared, v)
 	default:
 		switch t.Underlying().(type) {
-		case *types.Pointer, *types.Slice:
+		case *types.Pointer, *types.Slice, *types.Chan:
 			return v, nil
 		}
 		if array, ok := t.Underlying().(*types.Array); ok && array.Len() <= 4096 && scalar(array.Elem()) {

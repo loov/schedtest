@@ -63,14 +63,18 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 							clear(live)
 							continue
 						}
-						for _, result := range results(x) {
+					}
+					if v, ok := ins.(ssa.Value); ok {
+						for _, result := range results(v) {
 							delete(live, result)
 						}
-						if c.pc[x] != 0 {
-							after[x] = maps.Clone(live)
-						}
-					case ssa.Value:
-						delete(live, x)
+					}
+					// Helper arguments already live in the callee and channel
+					// operands in the pending transfer when the actor pauses.
+					_, call := ins.(*ssa.Call)
+					consumed := call || c.comm[ins] != nil
+					if consumed && c.pc[ins] != 0 {
+						after[ins] = maps.Clone(live)
 					}
 					for _, p := range ins.Operands(nil) {
 						if p != nil {
@@ -79,7 +83,7 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 					}
 					// A store consumes its value when resumed. Capture its inputs,
 					// including values whose last use is this very instruction.
-					if _, call := ins.(*ssa.Call); !call && c.gates[ins] {
+					if !consumed && c.gates[ins] {
 						after[ins] = maps.Clone(live)
 					}
 				}

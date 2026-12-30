@@ -66,7 +66,8 @@ func (c *compiler) bindObservers(src *link.Source) {
 	for _, item := range c.checks {
 		check = check || item.name == ""
 	}
-	if !check && len(c.blocked) == 0 {
+	canBlock := len(c.blocked) > 0 || len(c.ops) > 0
+	if !check && !canBlock {
 		return
 	}
 	src.Line("var observe @st.Observers[@worldSSA]")
@@ -89,7 +90,7 @@ func (c *compiler) bindObservers(src *link.Source) {
    observe.Check=check
    m.Check=func(w @worldSSA)error{return check(&w)}`)
 	}
-	if len(c.blocked) > 0 {
+	if canBlock {
 		src.Line(`terminal:=func(w *@worldSSA)error{
     for i:=range w.Actors{if !w.Actors[i].Done(){return @st.Deadlock(i)}}
     return nil

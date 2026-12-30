@@ -28,6 +28,15 @@ func TestTypedRace(t *testing.T) {
 	checkTyped(t, "examples/race", false, []typedFixture{{"PageHits", graph(1120, 2804, 1688, 0)}})
 }
 
+func TestTypedChannels(t *testing.T) {
+	const dir = "internal/compilertest/selectcase"
+	checkTyped(t, dir, false, []typedFixture{
+		{"Alias", graph(6, 8, 3, 4)}, {"Pair", graph(9, 12, 5, 8)}, {"Disabled", graph(4, 5, 2, 2)}, {"Relay", graph(23, 44, 22, 152)},
+	})
+	checkTyped(t, dir, true, []typedFixture{{"Alias", graph(11, 16, 6, 12)}})
+	checkTyped(t, "examples/selectcase", false, []typedFixture{{"Stream", graph(22, 34, 13, 122)}})
+}
+
 func TestTypedMutex(t *testing.T) {
 	checkTyped(t, mutexDir, false, []typedFixture{
 		{"NestedReleases", graph(17, 24, 8, 9)},

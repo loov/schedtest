@@ -15,6 +15,10 @@ import (
 // mask, including reads by checks after the transition.
 func (c *compiler) emitAccess(src *link.Source) {
 	src.Line("access:=func(s *@worldSSA,id int)@st.Access{")
+	if len(c.ops) > 0 || len(c.channels) > 0 {
+		src.Line("return @st.Access{Read:1,Write:1}}")
+		return
+	}
 	if len(c.shared) == 0 {
 		src.Line("return @st.Access{}}")
 		return

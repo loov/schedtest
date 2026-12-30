@@ -25,7 +25,7 @@ func (c *compiler) jump(from, to *ssa.BasicBlock) {
 
 // Tuple projections are definitions at the call. A recursive return
 // writes all its results together, even if some projections are unused.
-func results(call *ssa.Call) []ssa.Value {
+func results(call ssa.Value) []ssa.Value {
 	if _, tuple := call.Type().(*types.Tuple); !tuple {
 		return []ssa.Value{call}
 	}
@@ -59,6 +59,7 @@ func (c *compiler) emit() []byte {
 	c.levels = c.staticStack()
 	c.metered = c.needsMeter()
 	c.emitWorld()
+	c.channelCode()
 	c.emitLeaves()
 	c.emitChecks()
 	c.line("type %s struct{", c.name)
@@ -80,7 +81,9 @@ func (c *compiler) emit() []byte {
 	c.line("}")
 	c.line("func (w *%s) Offer(id int)(string,int){ switch w.Actors[id].pc { case 0:return %sLabels[id],1", c.world, c.world)
 	for _, g := range c.offers {
-		if cell := c.blocked[g.pc]; cell != nil {
+		if c.comm[g.ins] != nil {
+			c.line("case %d:return %schannelOfferSSA(&w.Shared,id)", g.pc, c.world)
+		} else if cell := c.blocked[g.pc]; cell != nil {
 			c.line("case %d: if w.Shared.%s{return %q,0};return %q,1", g.pc, cell.field, g.label, g.label)
 		} else {
 			c.line("case %d: return %q,%d", g.pc, g.label, g.count)
@@ -200,10 +203,17 @@ func (c *compiler) recordFault(f fault) {
 }
 
 func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
+	if op := c.comm[ins]; op != nil {
+		c.park(op)
+	}
 	if c.gates[ins] {
 		c.save(after[ins])
 		c.line("s.pc=%d;return;resume%d:", c.pc[ins], c.pc[ins])
 		c.restore(after[ins])
+	}
+	if c.comm[ins] != nil {
+		c.transfer(ins)
+		return
 	}
 	if c.omit[ins] {
 		return
@@ -236,7 +246,7 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 		c.arithmetic(x)
 	case *ssa.IndexAddr:
 		c.emitIndex(x)
-	case *ssa.Slice, *ssa.FieldAddr, *ssa.DebugRef, *ssa.MakeInterface, *ssa.Extract, *ssa.Phi:
+	case *ssa.ChangeType, *ssa.Slice, *ssa.FieldAddr, *ssa.DebugRef, *ssa.MakeInterface, *ssa.Extract, *ssa.Phi:
 		// Literal panic payloads are emitted at the panic site.
 	case *ssa.BinOp, *ssa.Convert:
 		c.arithmetic(x)
@@ -280,6 +290,9 @@ func (c *compiler) restore(live []spill) {
 }
 
 func (c *compiler) emitCall(x *ssa.Call, live []spill) {
+	if c.channelResult(x) {
+		return
+	}
 	if _, ok := c.size(x); ok {
 		return
 	}
