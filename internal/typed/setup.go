@@ -317,7 +317,7 @@ func (c *compiler) storageType(v *cell) types.Type {
 	} else if c.isOnce(v.typ) {
 		t = types.Typ[types.Uint8]
 	} else if c.isRW(v.typ) {
-		t = rwStorage()
+		t = c.rwStorage(v)
 	} else if c.mutex.typ != nil && types.Identical(v.typ, c.mutex.typ) {
 		t = types.Typ[types.Bool]
 	} else if v.array {

@@ -88,6 +88,10 @@ func (c *compiler) emit() []byte {
 	c.line("}")
 	c.line("func (w *%s) Offer(id int)(string,int){ switch w.Actors[id].pc { case 0:return %sLabels[id],1", c.world, c.world)
 	for _, g := range c.offers {
+		if c.rw.foreign[g.ins] == g.pc {
+			c.readerOffer(g)
+			continue
+		}
 		if c.condOffer(g) {
 			continue
 		}
@@ -265,6 +269,10 @@ func (c *compiler) recordFault(f fault) {
 func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
 	if c.sleeping(ins) {
 		c.emitSleep(ins.(*ssa.Call), after[ins])
+		return
+	}
+	if c.rw.foreign[ins] != 0 {
+		c.releaseReader(ins.(*ssa.Call), after[ins])
 		return
 	}
 	if c.cond.join[ins] != 0 {

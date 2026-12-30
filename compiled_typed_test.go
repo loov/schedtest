@@ -242,19 +242,14 @@ func TestTypedHolderScope(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"fusedSend", "queuedWriters", "fusedDeferredUnlock", "fusedReadUnlock", "tryBehindWriter"} {
+	for _, name := range []string{"fusedSend", "queuedWriters", "fusedDeferredUnlock", "fusedReadUnlock"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
 			cfg, err := typedSettings(fn, false)
 			if err != nil || !cfg.Locks.Holders {
 				t.Fatalf("expected package lock order, got %v", err)
 			}
-			src, err := cfg.Machine(fn)
-			if name == "tryBehindWriter" {
-				if err == nil || src != nil {
-					t.Fatal("accepted a foreign release without tracking readers")
-				}
-			} else if err != nil {
+			if _, err := cfg.Machine(fn); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -760,5 +755,25 @@ func TestTypedContractStub(t *testing.T) {
 		if err != nil || got.fixed != nil || got.rejection == nil {
 			t.Errorf("shared=%t: want managed contract, got fixed=%t, rejection %v, error %v", shared, got.fixed != nil, got.rejection, err)
 		}
+	}
+}
+
+func TestTypedSetupLocks(t *testing.T) {
+	pkg := loadTestPackage(t, modelDir)
+	for _, tc := range []struct {
+		fn                       *ssa.Function
+		states, steps, runs, all int
+	}{
+		{pkg.Func("tryBehindWriter"), 143, 310, 168, 17945},
+		{fixtureSetup(t, pkg.Func("TestWriterMutexWindows"), "Unlock"), 17, 24, 8, 12},
+		{fixtureSetup(t, pkg.Func("TestAnnouncedWriter"), ""), 21, 29, 9, 15},
+	} {
+		t.Run(tc.fn.Name(), func(t *testing.T) {
+			code, err := typedBenchmark(tc.fn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkCompiledGraph(t, modelDir, tc.fn, appendModelFactory(tc.fn, code), tc.states, tc.steps, tc.runs, tc.all, 0)
+		})
 	}
 }

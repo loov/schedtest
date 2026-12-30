@@ -8,6 +8,8 @@ import (
 )
 
 type rwMethods struct {
+	owners                                          map[*cell]bool
+	foreign                                         map[ssa.Instruction]int
 	typ                                             types.Type
 	reader                                          types.Object
 	read, write, runlock, unlock, tryRead, tryWrite types.Object
@@ -37,9 +39,13 @@ func (c *compiler) isRW(t types.Type) bool {
 
 // Count is the reader count, or -1 while a writer holds the lock.
 // An announced writer excludes new readers until the count drains.
-func rwStorage() types.Type {
+func (c *compiler) rwStorage(v *cell) types.Type {
 	field := func(name string) *types.Var { return types.NewField(0, nil, name, types.Typ[types.Int], false) }
-	return types.NewStruct([]*types.Var{field("Count"), field("Writer")}, nil)
+	fields := []*types.Var{field("Count"), field("Writer")}
+	if c.rw.owners[v] {
+		fields = append(fields, types.NewField(0, nil, "Owners", types.NewArray(types.Typ[types.Int], int64(len(c.entries))), false))
+	}
+	return types.NewStruct(fields, nil)
 }
 
 func (c *compiler) initialLock(x *ssa.Call) bool {
@@ -177,5 +183,57 @@ func (c *compiler) emitWriter(x *ssa.Call, live []spill) {
 	if c.mutex.observable && len(c.gaps) > 0 {
 		c.line("acted=true")
 	}
+	c.restore(live)
+}
+
+// A foreign unlock can remove another actor's acquisition. Once one
+// release needs an owner choice, every release on that cell must check
+// the actual count, including ones paired with a local acquisition.
+func (c *compiler) planReaders() error {
+	if len(c.rw.owners) == 0 {
+		return nil
+	}
+	c.rw.foreign = map[ssa.Instruction]int{}
+	for ins, use := range c.mutex.uses {
+		if c.rw.owners[use.cell] && c.cond.join[ins] != 0 {
+			return at(ins.Parent(), ins.Pos(), "condition wait on a shared reader lock")
+		}
+	}
+	for _, x := range c.mutex.releases {
+		use := c.mutex.uses[x]
+		if use.op != c.rw.runlock || !c.rw.owners[use.cell] {
+			continue
+		}
+		if _, ok := x.(*ssa.Call); !ok || c.cleanup(x.Parent()) {
+			return at(x.Parent(), x.Pos(), "need a direct reader release")
+		}
+		pc := c.newPC()
+		c.rw.foreign[x] = pc
+		c.offers = append(c.offers, offer{x, pc, "RWMutex.RUnlock", 0})
+	}
+	return nil
+}
+
+// The setup owns any reads left over after counting the actors. Other
+// readers can arrive or leave while this actor is waiting for a choice.
+func (c *compiler) readerOffer(g offer) {
+	m := c.mutex.uses[g.ins].cell.reference()
+	c.line("case %d:n,left:=0,%s.Count", g.pc, m)
+	c.line("for _,depth:=range %s.Owners{if depth>0{n++;left-=depth}}", m)
+	c.line("if left>0{n++};return %q,n", g.label)
+}
+
+func (c *compiler) releaseReader(x *ssa.Call, live []spill) {
+	use := c.mutex.uses[x]
+	m := use.cell.reference()
+	pc, choice := c.pc[x], c.rw.foreign[x]
+	c.saveDepth()
+	c.save(live)
+	c.line("if acted{s.pc=%d;return};resume%d:", pc, pc)
+	c.line("if %[1]s.Owners[id]>0{%[1]s.Owners[id]--;goto released%[2]d}", m, pc)
+	c.line("if %s.Count>1{s.pc=%d;return};variant=0;resume%d:", m, choice, choice)
+	c.line("for i,n:=range %[1]s.Owners{if n!=0{if variant==0{%[1]s.Owners[i]--;break};variant--}}", m)
+	c.line("released%d:acted=true", pc)
+	c.emitUnlock(x, use, "return")
 	c.restore(live)
 }

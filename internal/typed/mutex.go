@@ -176,10 +176,17 @@ func (c *compiler) emitMutex(x *ssa.Call, use mutexUse) {
 		c.line("%s=!%s;%s=true", c.vars[x], m, m)
 	case c.mutex.lock:
 		c.line("%s=true", m)
-	case c.rw.read:
+	case c.rw.read, c.rw.tryRead:
+		if use.op == c.rw.tryRead {
+			c.line("%s=%s.Count>=0&&%s.Writer<=0;if %s{", c.vars[x], m, m, c.vars[x])
+		}
 		c.line("%s.Count++", m)
-	case c.rw.tryRead:
-		c.line("if %s.Count>=0&&%s.Writer<=0{%s.Count++;%s=true}else{%s=false}", m, m, m, c.vars[x], c.vars[x])
+		if c.rw.owners[use.cell] {
+			c.line("%s.Owners[id]++", m)
+		}
+		if use.op == c.rw.tryRead {
+			c.line("}")
+		}
 	default:
 		c.emitUnlock(x, use, "return")
 		if len(c.gaps) > 0 && !c.mutex.observable {
@@ -259,7 +266,21 @@ func (c *compiler) localReleases() error {
 				case c.mutex.unlock, c.rw.unlock, c.rw.runlock:
 					n := owners[use]
 					if n.available == 0 {
-						return at(fn, ins.Pos(), "release requires lock owner tracking")
+						// TryLock already splits every observable release.
+						// Only a read lock can have several possible owners.
+						if !c.mutex.observable {
+							return at(fn, ins.Pos(), "release requires lock owner tracking")
+						}
+						if use.op == c.rw.runlock {
+							if use.cell.indexed || use.cell.initial == nil || use.cell.initial.Int64() <= 0 || len(c.groups) != 0 || c.lanes != nil {
+								return at(fn, ins.Pos(), "need a single setup read lock")
+							}
+							if c.rw.owners == nil {
+								c.rw.owners = map[*cell]bool{}
+							}
+							c.rw.owners[use.cell] = true
+						}
+						continue
 					}
 					n.available--
 					if _, deferred := ins.(*ssa.Defer); !deferred {
