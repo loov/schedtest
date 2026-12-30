@@ -241,6 +241,15 @@ func TestTypedMutex(t *testing.T) {
 	})
 }
 
+func TestTypedMatrix(t *testing.T) {
+	checkTyped(t, sliceDir, false, []typedFixture{{"MatrixCopy", graph(7, 7, 2, 2)}})
+	checkTyped(t, sliceDir, true, []typedFixture{{"MatrixCopy", graph(19, 19, 2, 2)}})
+}
+
+func TestTypedTransfer(t *testing.T) {
+	checkTyped(t, "examples/rowbuffer", false, []typedFixture{{"transferFixed", graph(1387, 4332, 2946, 0)}})
+}
+
 func TestTypedHistogram(t *testing.T) {
 	checkTyped(t, "examples/indexed", false, []typedFixture{{"Latency", graph(1014, 2994, 1990, 0)}})
 }
@@ -539,6 +548,12 @@ func TestTypedCoverage(t *testing.T) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("transfer", func(t *testing.T) {
+		checkTypedWorkflow(t, "examples/rowbuffer", []string{"transferFixed"}, []string{"TestTransferCheckpoint"})
+	})
+	t.Run("indexed", func(t *testing.T) {
+		checkTypedWorkflow(t, "examples/indexed", []string{"Latency"}, []string{"TestLatency"})
+	})
 	t.Run("progress", func(t *testing.T) {
 		checkTypedWorkflow(t, "internal/compilertest/progress", []string{"Change", "Responses"}, []string{"TestProgress"})
 	})

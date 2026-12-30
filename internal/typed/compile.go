@@ -381,7 +381,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.access(x, "write")
 					continue
 				}
-				if c.cells[x.Addr] != nil && scalar(x.Val.Type()) {
+				if c.cells[x.Addr] != nil && (scalar(x.Val.Type()) || rowValue(x.Val.Type()) && c.vars[x.Val] != "") {
 					c.access(x, "write")
 					continue
 				}
@@ -412,7 +412,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.variable(x)
 					continue
 				}
-				if x.Op == token.MUL && c.cells[x.X] != nil && scalar(x.Type()) {
+				if x.Op == token.MUL && c.cells[x.X] != nil && (scalar(x.Type()) || rowValue(x.Type())) {
 					c.access(x, "read")
 					c.variable(x)
 					continue

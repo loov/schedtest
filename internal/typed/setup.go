@@ -309,7 +309,16 @@ func (c *compiler) emitWorld(actorSize int64) {
 		c.line("func(w *%s) Init(input %s){", c.world, c.inputType)
 	}
 	c.setupChannels()
-	assign := func(v *cell) {
+	var assign func(*cell)
+	assign = func(v *cell) {
+		if v.array {
+			for _, child := range v.members {
+				if child != nil {
+					assign(child)
+				}
+			}
+			return
+		}
 		if c.isRW(v.typ) && v.initial != nil {
 			c.line("w.Shared.%s.Count=%s", v.field, c.expr(v.initial))
 		} else if v.input != "" {
@@ -319,15 +328,7 @@ func (c *compiler) emitWorld(actorSize int64) {
 		}
 	}
 	for _, v := range c.shared {
-		if v.array {
-			for _, child := range v.members {
-				if child != nil {
-					assign(child)
-				}
-			}
-		} else {
-			assign(v)
-		}
+		assign(v)
 	}
 	c.line("}")
 }
@@ -357,16 +358,14 @@ func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, err
 		case *types.Pointer, *types.Slice, *types.Signature:
 			return v, nil
 		}
-		if array, ok := t.Underlying().(*types.Array); ok && array.Len() <= 65536 && scalar(array.Elem()) {
+		if array, ok := t.Underlying().(*types.Array); ok && (array.Len() <= 65536 && scalar(array.Elem()) || array.Len() <= 64 && rowValue(array.Elem())) {
 			c.elements += array.Len()
 			if c.elements > 1<<20 {
 				return nil, at(x.Parent(), x.Pos(), "too many setup array elements")
 			}
-			v.backing = v
-			v.array = true
+			v.initArray(array.Len())
 			v.field = fmt.Sprintf("X%d", len(c.shared))
 			c.shared = append(c.shared, v)
-			v.members = make([]*cell, array.Len())
 			if array.Len() <= 64 {
 				for i := range v.members {
 					v.member(i)

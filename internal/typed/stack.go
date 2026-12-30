@@ -146,10 +146,13 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) (map[ssa.Instructio
 			if counter {
 				t = word(c.depth)
 			}
-			typ := t.Underlying().(*types.Basic).Kind()
-			slot := fmt.Sprintf("%s%d_%d", group, typ, counts[typ])
-			counts[typ]++
-			fields[slot] = types.Typ[typ]
+			slot := group + "Row" + local
+			if basic, ok := t.Underlying().(*types.Basic); ok {
+				typ := basic.Kind()
+				slot = fmt.Sprintf("%s%d_%d", group, typ, counts[typ])
+				counts[typ]++
+			}
+			fields[slot] = t
 			if size != 0 {
 				fields[slot] = types.NewArray(fields[slot], int64(size))
 			}

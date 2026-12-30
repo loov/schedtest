@@ -55,6 +55,9 @@ func localType(v ssa.Value) types.Type {
 }
 
 func zeroValue(t types.Type) string {
+	if rowValue(t) {
+		return t.Underlying().String() + "{}"
+	}
 	if textType(t) {
 		return `""`
 	}

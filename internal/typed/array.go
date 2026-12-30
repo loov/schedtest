@@ -12,6 +12,23 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// A row can move as a single Go value, even across a shared read
+// followed by a separately scheduled write.
+func rowValue(t types.Type) bool {
+	a, ok := t.Underlying().(*types.Array)
+	if !ok || a.Len() > 64 {
+		return false
+	}
+	elem, ok := a.Elem().(*types.Basic)
+	return ok && scalar(elem)
+}
+
+func (v *cell) initArray(n int64) {
+	v.array = true
+	v.backing = v
+	v.members = make([]*cell, n)
+}
+
 // All views share the same element cells. Materialize them on demand
 // so a large histogram does not need a compiler object for each bucket.
 func (v *cell) member(i int) *cell {
@@ -23,6 +40,9 @@ func (v *cell) member(i int) *cell {
 	if a.members[i] == nil {
 		suffix := "[" + strconv.Itoa(i) + "]"
 		a.members[i] = &cell{typ: a.typ.Underlying().(*types.Array).Elem(), field: a.field + suffix, label: a.label + suffix, backing: a, subscript: strconv.Itoa(i)}
+		if rowValue(a.members[i].typ) {
+			a.members[i].initArray(a.members[i].typ.Underlying().(*types.Array).Len())
+		}
 	}
 	return a.members[i]
 }
@@ -155,16 +175,21 @@ func (c *compiler) within(v ssa.Value, n int) bool {
 // A dynamic address is a checked offset. Keep the offset live across
 // a pause, never a Go pointer into the snapshot being copied.
 func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
-	if c.address(x) != nil {
+	if c.vars[x.X] == "" && c.address(x) != nil {
 		return true
 	}
 	base := c.cells[x.X]
 	if base == nil || !base.array || base.length != nil || !scalar(x.Index.Type()) || c.observers[x.Parent()] {
 		return false
 	}
+	elem := x.Type().Underlying().(*types.Pointer).Elem()
 	for _, use := range *x.Referrers() {
 		switch u := use.(type) {
 		case *ssa.DebugRef:
+		case *ssa.IndexAddr:
+			if u.X != x || !rowValue(elem) {
+				return false
+			}
 		case *ssa.Store:
 			if u.Addr != x {
 				return false
@@ -184,7 +209,11 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 	}
 	base.backing.indices |= uint(base.offset) | uint(factor)
 	c.variable(x)
-	c.cells[x] = &cell{typ: x.Type().Underlying().(*types.Pointer).Elem(), backing: base.backing, subscript: c.vars[x], field: fmt.Sprintf("%s[%s]", base.field, c.vars[x])}
+	dst := &cell{typ: elem, backing: base.backing, subscript: c.vars[x], field: fmt.Sprintf("%s[%s]", base.field, c.vars[x])}
+	if rowValue(elem) {
+		dst.initArray(elem.Underlying().(*types.Array).Len())
+	}
+	c.cells[x] = dst
 	return true
 }
 

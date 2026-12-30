@@ -31,8 +31,14 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 			for _, b := range slices.Backward(fn.Blocks) {
 				live := liveSet{}
 				add := func(v ssa.Value) {
-					if c.vars[v] != "" {
+					// A matrix element uses both checked offsets.
+					for c.vars[v] != "" {
 						live[v] = true
+						index, ok := v.(*ssa.IndexAddr)
+						if !ok {
+							break
+						}
+						v = index.X
 					}
 				}
 				for _, next := range b.Succs {

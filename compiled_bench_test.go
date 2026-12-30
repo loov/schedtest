@@ -133,6 +133,7 @@ func TestCompiledBenchmarks(t *testing.T) {
 		targets = []benchmarkTarget{
 			{dir: "examples/race", name: "PageHits", fixed: true},
 			{dir: "examples/indexed", name: "Latency", fixed: true},
+			{dir: "examples/rowbuffer", name: "transferFixed", fixed: true},
 			{dir: mutexDir, name: "Counter", fixed: true},
 			{dir: mutexDir, name: "MethodCounter", fixed: true},
 			{dir: mutexDir, name: "Reset", fixed: true},

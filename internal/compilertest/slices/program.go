@@ -321,3 +321,22 @@ func SparseAlias(s *st.Scenario) {
 }
 
 func writeBucket[T ~int](p *T) { *p = 13 }
+
+// Both coordinates are needed when the element is written after a
+// pause. The copied row must also survive an overwrite of the source.
+func MatrixCopy(s *st.Scenario) {
+	var values [2][2]int
+	s.Go("copy", func(a *st.Actor) {
+		row := a.Choose("row", 2)
+		p := &values[row][1-row]
+		a.Step("set")
+		*p = 11
+		copy := values[row]
+		*p = 3
+		a.Step("move")
+		values[1-row] = copy
+		if values[1-row][1-row] != 11 || values[row][1-row] != 3 {
+			panic("lost row")
+		}
+	})
+}
