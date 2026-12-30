@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"debug/buildinfo"
+	_ "embed"
 	"fmt"
 	"go/ast"
 	gobuild "go/build"
@@ -21,14 +22,25 @@ import (
 )
 
 const (
-	caseDir     = "internal/compilertest/caseinput"
-	dynamicDir  = "internal/compilertest/dynamic"
-	loopDir     = "internal/compilertest/loops"
-	modelDir    = "internal/modeltest"
-	mutexDir    = "internal/compilertest/mutex"
-	sliceDir    = "internal/compilertest/slices"
-	structDir   = "internal/compilertest/structcase"
-	variantsDir = "internal/compilertest/variants"
+	atomicDir        = "internal/compilertest/atomics"
+	caseDir          = "internal/compilertest/caseinput"
+	choicesDir       = "internal/compilertest/progress"
+	clockDir         = "internal/compilertest/clock"
+	dynamicDir       = "internal/compilertest/dynamic"
+	effectsDir       = "internal/compilertest/effects"
+	laneDir          = "internal/compilertest/lanes"
+	loopDir          = "internal/compilertest/loops"
+	modelDir         = "internal/modeltest"
+	mutexDir         = "internal/compilertest/mutex"
+	readerOwnerDir   = "internal/compilertest/readerowner"
+	rwDir            = "internal/compilertest/rwmutex"
+	setupCallbackDir = "internal/compilertest/setupcallback"
+	setupCaseDir     = "internal/compilertest/setupcase"
+	setupHelperDir   = "internal/compilertest/setuphelper"
+	sliceDir         = "internal/compilertest/slices"
+	structDir        = "internal/compilertest/structcase"
+	variantsDir      = "internal/compilertest/variants"
+	waitGroupDir     = "internal/compilertest/waitgroup"
 )
 
 // Each group uses its own package. A filter that selects only a diagnostic
@@ -386,7 +398,7 @@ func TestStandaloneProbes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, root := range []string{"examples/*", modelDir, "internal/compilertest/*"} {
+	for _, root := range []string{"examples/*", modelDir, "internal/compilertest/*", snapshotDir} {
 		files, err := filepath.Glob(filepath.Join(root, "_checks", "*.go"))
 		if err != nil {
 			t.Fatal(err)
@@ -397,4 +409,119 @@ func TestStandaloneProbes(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A probe names a setup directly or identifies the test and optional
+// table row containing its literal.
+type modelProbe struct {
+	name, owner, row string
+	checks           machineChecks
+}
+
+type probeCall struct {
+	name    string
+	args    []any
+	compare bool
+}
+
+func pairedProbe(name string, args ...any) machineChecks {
+	return machineChecks{probe: &probeCall{name: name, args: args, compare: true}}
+}
+
+func fixedProbe(name string, args ...any) machineChecks {
+	return machineChecks{probe: &probeCall{name: name, args: args}}
+}
+
+// Ordinary setups have paired factories. A case factory also needs an
+// input, so let its typed check choose the inputs and compile the model
+// from the original setup or the source position of its literal.
+func (p probeCall) call(fn *ssa.Function) string {
+	arg := compiler.Fragment("@m")
+	if !p.compare || len(fn.Params) == 2 {
+		arg = compiler.Fragment("@machineSSA")
+		if p.compare {
+			if fn.Parent() == nil {
+				arg += ", " + fn.Name()
+			} else {
+				pos := offsetOf(fn)
+				arg += fmt.Sprintf(", %q, %d", pos.file, pos.offset)
+			}
+		}
+	}
+	for _, v := range p.args {
+		arg += fmt.Sprintf(", %#v", v)
+	}
+	return "probe" + p.name + "(" + arg + ")"
+}
+
+func runModelProbes(t *testing.T, probes []modelProbe) {
+	t.Helper()
+	runProbes(t, modelDir, false, probes)
+}
+
+// Link a group of model tests once. Every check still runs in a fresh
+// process so writes to package variables cannot affect a later check.
+func runProbes(t *testing.T, dir string, shared bool, probes []modelProbe) {
+	t.Helper()
+	pkg := loadTestPackage(t, dir)
+	files := map[string]string{}
+	var driver fixtureDriver
+	var refs []*ssa.Function
+	ids := make([][]string, len(probes))
+	for i, probe := range probes {
+		fn := pkg.Func(probe.owner)
+		if fn == nil {
+			t.Fatalf("%s: missing owner %s", probe.name, probe.owner)
+		}
+		if probe.row != "" || len(fn.Params) == 0 || !scenarioPointer(fn.Params[0].Type()) {
+			fn = fixtureSetup(t, fn, probe.row)
+		}
+		src, err := snapshotSource(fn, shared)
+		if err != nil {
+			t.Fatalf("%s: %v", probe.name, err)
+		}
+		prefix := fmt.Sprintf("probe%d_", i)
+		if probe.checks.needsFactory(fn) {
+			src = append(src, modelFactory(fn, shared, probe.checks)...)
+		}
+		addFixtureSource(t, dir, files, prefix+"layout", src.Bind(prefix))
+		var compare bool
+		ids[i], compare = driver.bind(prefix, fn, probe.checks)
+		if compare {
+			refs = append(refs, fn)
+		}
+		if len(ids[i]) == 0 {
+			t.Fatalf("%s: no checks", probe.name)
+		}
+	}
+	if len(refs) > 0 {
+		addManagedReference(t, dir, files, refs...)
+	}
+	bin := driver.build(t, dir, pkg.Pkg.Name(), files)
+	for i, probe := range probes {
+		t.Run(probe.name, func(t *testing.T) { runChecks(t, dir, bin, probe.owner, ids[i]) })
+	}
+}
+
+func graph(states, steps, runs, paths int) machineChecks {
+	return machineChecks{graph: graphCheck(states, steps, runs, paths, 0)}
+}
+
+// Use the original test or setup name as the subtest name.
+func modelGraph(owner string, states, steps, runs, paths int) modelProbe {
+	return modelProbe{owner, owner, "", graph(states, steps, runs, paths)}
+}
+
+type typedFixture struct {
+	name   string
+	checks machineChecks
+}
+
+func checkTyped(t *testing.T, dir string, shared bool, fixtures []typedFixture) {
+	t.Helper()
+	probes := make([]modelProbe, len(fixtures))
+	for i, f := range fixtures {
+		probes[i] = modelProbe{name: f.name, owner: f.name, checks: f.checks}
+	}
+	runProbes(t, dir, shared, probes)
 }

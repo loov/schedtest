@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -9,6 +10,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/gosource"
+	"golang.org/x/tools/go/ssa"
 )
 
 var corpusTests = []string{"TestGoCorpus", "TestGoStdlib", "TestXSyncCorpus"}
@@ -171,4 +175,237 @@ func runTestWorkflows(t *testing.T, pkg string) map[testWorkflow]string {
 	}
 	t.Log(pkg, "top-level passes", passed, "skips", skipped)
 	return result
+}
+
+// Exercise the real child lookup and both public search entry points.
+// Only typed factories are registered for the named setups.
+func TestTypedWorkflow(t *testing.T) {
+	t.Run("allocation", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "model_test.go", nil, []string{"TestPartialAllocationOrder"})
+	})
+	t.Run("closure", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "closure_test.go", nil, []string{"TestClosureRelocation"})
+	})
+	t.Run("lanemutex", func(t *testing.T) { checkTypedPackage(t, modelDir, "lanes_test.go", nil, []string{"TestLaneMutexKey"}) })
+	t.Run("mutations", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "mutation_test.go", []string{"notification", "publish", "reuse", "increment", "readCursor"}, []string{"TestMutations"})
+	})
+	t.Run("constants", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "conversion_test.go", nil, []string{"TestConstantText", "TestIntegralConstants"})
+	})
+	t.Run("recover", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "progress_test.go", nil, []string{"TestReplayAfterRecover"})
+		checkTypedPackage(t, modelDir, "recover_test.go", nil, []string{"TestRecover", "TestRecoverNested", "TestRecoverAfterPark", "TestRecoverValue", "TestRecoverRepanic", "TestUnrecoveredRuntimeError"})
+		checkTypedPackage(t, modelDir, "native_safety_test.go", nil, []string{"TestLegacyPanicNil"})
+	})
+	t.Run("maprange", func(t *testing.T) { checkTypedPackage(t, modelDir, "map_test.go", nil, []string{"TestRangeBlankKey"}) })
+	t.Run("dependencies", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "dependencies_test.go", nil, []string{"TestDependencies"})
+	})
+	t.Run("buffers", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "diagnose_test.go", nil, []string{"TestChannelWaitHistory"})
+		checkTypedPackage(t, "internal/compilertest/caseinput", "channel.go", []string{"Prefilled", "ChannelAlias", "Pipe", "Signals", "Drain"}, []string{"TestPrefillSize", "TestChannelAlias", "TestChannelSize", "TestPipeShared"})
+	})
+	t.Run("local", func(t *testing.T) {
+		checkTypedPackage(t, caseDir, "local_test.go", []string{"testLocal"}, []string{"TestLocal"})
+	})
+	t.Run("zero", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "case_sync_test.go", nil, []string{"TestCaseSyncFields", "TestCaseSyncFieldsInUse"})
+		checkTypedPackage(t, "internal/compilertest/caseinput", "sync_test.go", []string{"syncSetup", "emptySync", "setOnce", "syncWorkers"}, []string{"TestSyncInput"})
+	})
+	t.Run("names", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/boundary", "setup_test.go", []string{"namedActors"}, []string{"TestCaseActorNames"})
+		checkTypedPackage(t, modelDir, "sync_test.go", nil, []string{"TestParkedReader"})
+	})
+	t.Run("wait", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "sync_test.go", nil, []string{"TestConditionWaitGraph", "TestSignalInSetup"})
+	})
+	t.Run("entry", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "entry_test.go", nil, []string{"TestEntry", "TestEntryConflict", "TestEntryClock"})
+	})
+	t.Run("stringViews", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/boundary", "text_test.go", nil, []string{"TestStringSnapshot"})
+		checkTypedPackage(t, effectsDir, "string_access_test.go",
+			[]string{"sliceStringRead", "runeStringRead"}, []string{"TestCompiledStringAccess"})
+	})
+	t.Run("replacement", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/boundary", "memory_test.go", nil, []string{"TestSharedReplacement"})
+	})
+	t.Run("setupBindings", func(t *testing.T) {
+		checkTypedPackage(t, setupCaseDir, "program_test.go", []string{"Bindings", "Branches", "Views", "DistinctViews", "DistinctRecords", "Rotate", "Width", "Nested", "Channels"}, []string{"TestSetupShared"})
+	})
+	t.Run("readerOwners", func(t *testing.T) {
+		checkTypedPackage(t, readerOwnerDir, "program_test.go", []string{"Grouped", "Stranded", "Nested", "Gap", "Store"}, []string{"TestCaseReaderOwner", "TestShared"})
+	})
+	t.Run("runtimeFaults", func(t *testing.T) {
+		checkTypedPackage(t, effectsDir, "runtime_faults_test.go",
+			[]string{"runtimeShift", "runtimeShiftHelper", "runtimePointerRead", "runtimePointerEntry", "runtimeResliceThree", "runtimeMakeNegative", "runtimeReslice", "runtimeMakeSlice", "runtimePointer"}, []string{"TestCompiledRecoverRuntimeFaults"})
+	})
+	t.Run("sliceFaults", func(t *testing.T) {
+		checkTypedPackage(t, effectsDir, "fault_replay_test.go",
+			[]string{"runtimeDivide", "invalidLow", "invalidMax", "invalidHigh", "invalidMake"}, []string{"TestCompiledRuntimeFaultReplay"})
+	})
+	t.Run("records", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/progress", "script_test.go",
+			[]string{"recordChanges", "TestRecordInputChanges"}, []string{"TestRecordChanges", "TestRecordInputChanges"})
+	})
+	t.Run("reports", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "diagnose_test.go", nil, []string{"TestLoopFieldChanges", "TestOneWordChanges", "TestFastLoopLimit"})
+	})
+	t.Run("receiver", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "loading_test.go", nil, []string{"TestAliasMethod", "TestCopyAlias"})
+		checkTypedPackage(t, variantsDir, "setup_test.go", []string{"copyReceiver"}, []string{"TestCopyReceiver"})
+	})
+	t.Run("clock", func(t *testing.T) {
+		checkTypedWorkflow(t, clockDir, []string{"Sleepers", "DelayedWrite", "Elapsed", "Extremes", "OutOfRange", "ReusedChannel"}, []string{"TestClock", "TestClockHistory", "TestArithmetic", "TestOneShot"})
+	})
+	t.Run("ledger", func(t *testing.T) {
+		checkTypedWorkflow(t, "examples/ledger", []string{"Payments", "Declined"}, []string{"TestLedger", "TestDeclined"})
+	})
+	t.Run("aliases", func(t *testing.T) {
+		checkTypedWorkflow(t, "internal/compilertest/boundary", []string{"sharedAlias", "sharedDynamic", "sharedLock"}, []string{"TestSharedAliases", "TestSharedLockHistory"})
+	})
+	t.Run("matrix", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/boundary", "array_test.go", nil, []string{"TestCaseNestedArray"})
+	})
+	t.Run("text", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/boundary", "text_test.go", []string{"inSetup", "inActor", "inCheck"}, []string{"TestCaseTextLimit"})
+	})
+	t.Run("calculated", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/boundary", "setup_test.go", []string{"calculated", "configure", "workers"}, []string{"TestCaseSetupValues", "TestCaseSetupBranches", "TestCaseSetupSize"})
+	})
+	t.Run("inputs", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/boundary", "atomic_test.go", nil, []string{"TestCaseAtomic", "TestCaseSetupMethod", "TestCaseSetupLoop", "TestCaseSetupHelper", "TestCaseSetupGroupAfterActor"})
+	})
+	t.Run("trylocks", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/boundary", "trylock_test.go", nil, []string{"TestCaseTryLock", "TestCaseTryLockAnalysis", "TestCaseTryLockAccess"})
+	})
+	t.Run("panicnil", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/boundary", "panicnil_test.go", []string{"nilArgument", "variable"}, []string{"TestPanicNilSetting"})
+	})
+	t.Run("barrier", func(t *testing.T) {
+		checkTypedWorkflow(t, "examples/barrier", []string{"Batch"}, []string{"TestBatch"})
+	})
+	t.Run("mailbox", func(t *testing.T) {
+		checkTypedWorkflow(t, "examples/mailbox", []string{"Contended", "Timed"}, []string{"TestWaiterSymmetry", "TestReversibleWaits"})
+	})
+	t.Run("assertions", func(t *testing.T) {
+		checkTypedWorkflow(t, "internal/compilertest/fixed", []string{"Assert", "HelperValues", "NamedAssertion", "FormatPause"}, []string{"TestAssertionReplay"})
+	})
+	t.Run("transfer", func(t *testing.T) {
+		checkTypedWorkflow(t, "examples/rowbuffer", []string{"transferFixed", "Transfer", "Interruptible"}, []string{"TestInterruptible", "TestDeadlineRace", "TestTransfer", "TestTransferCheckpoint", "TestTransferSymmetry"})
+	})
+	t.Run("indexed", func(t *testing.T) {
+		checkTypedWorkflow(t, "examples/indexed", []string{"Latency"}, []string{"TestLatency"})
+	})
+	t.Run("readonly", func(t *testing.T) {
+		checkTypedPackage(t, choicesDir, "readonly_test.go", []string{"conditionalWrite", "invalidConditions", "WriteTrigger", "WriteResponse", "WriteArray", "writeEventually", "writeCover"}, []string{"TestReadOnly"})
+		checkTypedPackage(t, modelDir, "progress_test.go", nil, []string{"TestEventuallyReadOnly", "TestEventuallyRejectsNotification"})
+	})
+	t.Run("progress", func(t *testing.T) {
+		checkTypedWorkflow(t, "internal/compilertest/progress", []string{"Change", "Responses"}, []string{"TestProgress"})
+	})
+	t.Run("options", func(t *testing.T) {
+		checkTypedPackage(t, choicesDir, "options_test.go", []string{
+			"dynamicOptions", "mutableNames", "partialNames", "computedNames", "helperOptions",
+			"snapshotOptions", "arrayOptions", "copyOptions", "sharedOptions",
+		}, []string{"TestDynamicChoices"})
+	})
+	t.Run("case", func(t *testing.T) {
+		checkTypedWorkflow(t, caseDir, []string{"Pick", "FromValue", "FromScalar", "FromPointer", "Conditional"}, []string{"TestCaseIsolation", "TestConditionalGroup"})
+	})
+	t.Run("lanes", func(t *testing.T) {
+		checkTypedWorkflow(t, "internal/compilertest/laneobserver", []string{"Callback"}, []string{"TestCaseObserver"})
+	})
+	t.Run("choices", func(t *testing.T) {
+		checkTypedWorkflow(t, choicesDir, []string{"computed"}, []string{"TestComputedChoices"})
+	})
+	t.Run("race", func(t *testing.T) {
+		checkTypedWorkflow(t, "examples/race", []string{"PageHits", "Restore"}, []string{"TestSymmetry", "TestWrongSymmetry", "TestCheck", "TestCompact", "TestConfiguredReplay", "TestLostHit", "TestRestoreConflicts"})
+	})
+	t.Run("selectcase", func(t *testing.T) {
+		checkTypedWorkflow(t, "examples/selectcase", []string{"JobResult", "Stream", "QueuedResult"}, []string{"TestJobResult", "TestJobResultAgainstGo", "TestQueuedResult", "TestStream"})
+	})
+}
+func checkTypedWorkflow(t *testing.T, dir string, roots, tests []string) {
+	t.Helper()
+	checkTypedPackage(t, dir, "", roots, tests)
+}
+
+func checkTypedPackage(t *testing.T, dir, source string, roots, tests []string) {
+	t.Helper()
+	meta, err := gosource.List(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source == "" {
+		source = append(meta.GoFiles, meta.TestGoFiles...)[0]
+	}
+	paths, err := meta.TestFiles(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := loadPackage(meta, paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	tmp := t.TempDir()
+	link, err := newTestLinker(meta, tmp, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := link.compiler(pkg)
+
+	// A root can declare a setup directly or own several literals.
+	if len(roots) == 0 {
+		roots = tests
+	}
+	all := setupRoots(pkg)
+	var setups []*ssa.Function
+	for _, name := range roots {
+		root := pkg.Func(name)
+		n := len(setups)
+		for _, fn := range all {
+			owner := fn
+			for owner.Parent() != nil {
+				owner = owner.Parent()
+			}
+			if owner == root {
+				setups = append(setups, fn)
+			}
+		}
+		if len(setups) == n {
+			t.Fatalf("missing scenario in %s.%s", dir, name)
+		}
+	}
+	for _, fn := range setups {
+		for _, shared := range []bool{false, true} {
+			r := setupRequest{host: fn, shared: shared, specialize: true}
+			layout, err := r.layout(link.blocks)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if layout.fixed == nil {
+				t.Fatalf("%s (shared=%t) has no typed snapshot: %v", fn, shared, layout.rejection)
+			}
+			addr := setupPosition(pkg.Pkg.Path(), fn)
+			if err := c.register(addr, selection{literal: fn.Parent() != nil, shared: shared}, layout, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := c.finish(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.finishBlocks(); err != nil {
+		t.Fatal(err)
+	}
+	bin, err := buildOverlayTest(t, gosource.Build{Context: t.Context()}, dir, tmp, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range tests {
+		t.Run(name, func(t *testing.T) { requireTest(t, dir, bin, name) })
+	}
 }

@@ -8,12 +8,11 @@ that one test's declared configurations cannot leak into another.
 
 ## Choosing a comparison
 
-Ordinary `schedtest.Run` tests exercise the [typed compiler](../typed/)
+Ordinary `schedtest.Run` tests exercise the [compiler](../compiler/)
 when the setup has a fixed layout. A test can pass through managed
 frames alone. To require a typed layout, add the setup to a
-[typed graph test](../../compiled_typed_test.go). These tests compile
-the declarations in isolation, link the machine in its package and
-compare its behavior with managed frames.
+[typed graph test](../../compiled_memory_test.go). These tests compile
+the machine in its package and compare its behavior with managed frames.
 
 To check which setups still compile, run the [coverage test](../../compiled_coverage_test.go)
 from the module root.
@@ -22,9 +21,11 @@ from the module root.
 SCHEDTEST_STUDY_TYPED=1 go test -count=1 -tags schedtest_ssa -run '^TestTypedCoverage$' -timeout 30m .
 ```
 
-The test checks examples, model tests and compiler fixtures. It flags
-lost specializations and unexpected successes for known negative cases.
-It checks generated Go without running each scenario.
+The test checks examples, model tests and compiler fixtures. It builds
+generated Go and checks known negative cases. To detect lost
+specializations, set `SCHEDTEST_STUDY_INVENTORY` to an output directory.
+On the next run, use a fresh output directory and set
+`SCHEDTEST_STUDY_BASELINE` to the previous one.
 
 ## Adding a scenario
 
@@ -79,7 +80,7 @@ SCHEDTEST_STUDY_ALLOCS=1 go test -v ./internal/compilertest/structcase -run 'Gra
 For a panic or a specific saved field, inspect each machine directly
 as in the [divide test](structcase/_layout/defer_divide_test.go).
 
-## Standalone probes
+## Root probes
 
 Root tests cover anonymous setups in model tests and examples. A
 [probe table](../../compiled_model_test.go) builds one binary with a
@@ -87,9 +88,8 @@ separate layout for each setup. A row can identify a named setup or
 a literal inside a test. Give the table key when the test declares
 several scenarios. Each check starts in a fresh process.
 
-Keep a standalone driver for a saved plan or a check
-that needs private fields. These drivers embed the Go sources in
-`_checks`. The [dispatcher](../../compiled_fixture_test.go) requires
+For checks that need private fields, embed a Go file from
+`_checks` in the driver. The [dispatcher](../../compiled_fixture_test.go) requires
 each requested check to run and pass.
 
 ## Benchmark binaries

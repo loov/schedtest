@@ -1,10 +1,15 @@
 package schedtest
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/loov/schedtest/internal/compiler/flow"
+	"github.com/loov/schedtest/internal/gosource"
+	"golang.org/x/tools/go/ssa"
 )
 
 // TestCompiledBenchmarks builds each search once. Use Go's benchmark
@@ -127,3 +132,275 @@ func BenchmarkCompiledSearch%[1]s(b *testing.B){
  }
 }
 `
+
+//go:embed internal/compilertest/structcase/_checks/frame_bench.go
+var probeFrameBench []byte
+
+// Save each frame benchmark alongside its reachable graph.
+func TestCompiledFrameBenchmarks(t *testing.T) {
+	out := benchmarkDirectory(t, "frames")
+	const bench = "-test.bench=^BenchmarkFrame(Search)?$"
+	pkg := fixturePackage(structDir)
+	fixture := filepath.Join(t.TempDir(), "probe.go")
+	writeTestFile(t, fixture, probeFrameBench)
+	dest, err := filepath.Abs(structDir + "/frame_bench_ssa_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name  string
+		steps int
+	}{
+		{"FramedCalls", 36},
+		{"Trees", 5},
+		{"DeepTree", 66},
+		{"StackTreeChoice", 68},
+		{"StackTreeRoots", 144},
+		{"DeepSum", 18},
+		{"StackChoice", 18},
+		{"StackTupleCallers", 196},
+		{"Recursion", 75},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src, err := compileSnapshot(pkg(t).Func(tc.name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			src = fmt.Appendf(src, "\nconst nameSSA,stepsSSA,sourceBytesSSA=%q,%d,%d\n", tc.name, tc.steps, len(src))
+			over := map[string]string{dest: fixture}
+
+			bin := buildMachineTest(t, structDir, src, over)
+			label := filepath.Join(out, tc.name)
+			saveBenchmark(t, bin, label+".test")
+			path := label + ".json"
+			t.Log(runTestCommand(t, structDir, bin, "-test.run=^$", bench, "-test.benchtime=1x", "-frame-graph="+path))
+		})
+	}
+}
+
+func depthPackage(t testing.TB, src []byte) *ssa.Package {
+	t.Helper()
+	meta, err := gosource.List(structDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := meta.Files("recursive.go", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(meta.Dir, "depth_bench_test.go")
+	pkg, err := loadOverlay(meta, append(files, path), map[string][]byte{path: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkg.Func("twiceRec") == nil {
+		t.Fatal("missing recursive helper")
+	}
+	return pkg
+}
+
+// Give the same helper a literal initial depth at each call site.
+func depthFixtures(t testing.TB, depths ...int) *ssa.Package {
+	t.Helper()
+	src := []byte(`package structcase
+
+import st "github.com/loov/schedtest"
+`)
+	for _, depth := range depths {
+		src = fmt.Appendf(src, `
+func Depth%[1]d(s *st.Scenario) {
+	s.Go("tree", func(a *st.Actor) {
+		if twiceRec(a, %[1]d) != 1 << %[1]d {
+			a.Fatal("wrong tree")
+		}
+	})
+}
+`, depth)
+	}
+	return depthPackage(t, src)
+}
+
+// Both trees used to require expanding every call during compilation.
+func TestCompiledFrameDepth(t *testing.T) {
+	pkg := depthFixtures(t, 10, 11)
+	for _, depth := range []int{10, 11} {
+		fn := pkg.Func(fmt.Sprintf("Depth%d", depth))
+		code, err := compileSnapshot(fn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkTransitionAllocs(t, structDir, code, len(fn.Params), 1+(1<<depth))
+	}
+}
+
+// Measure layout analysis and Go emission starting from the same
+// analyzed scenario. Exclude loading SSA and building the Go binary.
+func BenchmarkFrameDepth(b *testing.B) {
+	depths := []int{1, 3, 6, 8, 9, 10}
+	pkg := depthFixtures(b, depths...)
+	for _, depth := range depths {
+		fn := pkg.Func(fmt.Sprintf("Depth%d", depth))
+		a, err := analyze(fn, ModelConfig{})
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Run(fmt.Sprintf("depth=%d", depth), func(b *testing.B) { benchmarkFrameCompiler(b, fn, &a) })
+	}
+}
+
+// Include the straight scalar tree as a control for the cost of
+// proving that additional exits and pointer returns can share a body.
+func BenchmarkFrameAnalysis(b *testing.B) {
+	pkg := loadTestPackage(b, structDir)
+	for _, tc := range []struct{ setup, helper string }{
+		{"DeepTree", "twiceRec"},
+		{"SilentTree", "silentChild"},
+		{"MixedExitDepths", "mixedExit"},
+		{"DeepTreeRoots", "treeEnds"},
+		{"PointerDepth", "rotateDepth"},
+		{"PointerResults", "crossDepth"},
+		{"SilentRoot", "silentRoot"},
+	} {
+		fn, target := pkg.Func(tc.setup), pkg.Func(tc.helper)
+		if fn == nil || target == nil {
+			b.Fatal("missing recursive fixture", tc.setup)
+		}
+		a, err := analyze(fn, ModelConfig{})
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Run(tc.setup, func(b *testing.B) {
+			benchmarkFrameCompiler(b, fn, &a)
+		})
+	}
+}
+
+func benchmarkFrameCompiler(b *testing.B, fn *ssa.Function, a *analysis) {
+	b.ReportAllocs()
+	var size int
+	for b.Loop() {
+		src, err := emitSnapshot(fn, a)
+		if err != nil {
+			b.Fatal(err)
+		}
+		size = len(src)
+	}
+	b.ReportMetric(float64(size), "B/source")
+}
+
+// A recursive helper should have a single SSA body regardless of the
+// number of branches or the argument at its first call.
+func TestCompiledDepthAnalysis(t *testing.T) {
+	pkg := fixturePackage(structDir)
+	for _, tc := range []struct{ setup, helper string }{
+		{"Trees", "twiceRec"},
+		{"DeepTree", "twiceRec"},
+		{"DeepSum", "sumDepth"},
+		{"StackTreeChoice", "foldTree"},
+		{"Recursion", "descend"},
+		{"StackTreeRoots", "treeEnds"},
+		{"SilentTree", "silentChild"},
+		{"SilentRoot", "silentRoot"},
+		{"MixedExitDepths", "mixedExit"},
+		{"ChosenExit", "chooseExit"},
+		{"ChannelTree", "twiceRec"},
+		{"PointerDepth", "rotateDepth"},
+		{"PointerResults", "crossDepth"},
+		{"DeepTreeRoots", "treeEnds"},
+		{"ForwardTreeRoot", "treeEnds"},
+		{"GuardPrefix", "beforeGuard"},
+	} {
+		t.Run(tc.setup, func(t *testing.T) {
+			fn, target := pkg(t).Func(tc.setup), pkg(t).Func(tc.helper)
+			cfg, err := typedSettings(fn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			visits := 0
+			order := cfg.Operands
+			cfg.Operands = func(f *ssa.Function) (*flow.Order, error) {
+				if f == target {
+					visits++
+				}
+				return order(f)
+			}
+			if _, err := cfg.Machine(fn); err != nil {
+				t.Fatal(err)
+			}
+			if visits != 1 {
+				t.Fatalf("analyzed %v %d times", target, visits)
+			}
+		})
+	}
+}
+
+// TestCompiledTransitionAllocs measures the generated machine alone.
+// Search allocates its own work queues, path and visited table.
+func TestCompiledTransitionAllocs(t *testing.T) {
+	if os.Getenv("SCHEDTEST_STUDY_ALLOCS") == "" {
+		t.Skip("set SCHEDTEST_STUDY_ALLOCS to measure compiled transitions")
+	}
+	check := func(dir, setup string, steps int) {
+		t.Run(setup, func(t *testing.T) {
+			fn := loadTestPackage(t, dir).Func(setup)
+			code, err := compileSnapshot(fn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkTransitionAllocs(t, dir, code, len(fn.Params), steps)
+		})
+	}
+	check("examples/race", "PageHits", 2804)
+	check("examples/indexed", "Latency", 2994)
+	check("examples/rowbuffer", "transferFixed", 4332)
+	for _, tc := range []struct {
+		pkg, setup string
+		steps      int
+	}{
+		{"structcase", "WrappedCallback", 9},
+		{"structcase", "RebindElement", 8},
+		{"lanes", "PeerOffset", 112},
+		{"selectcase", "DeferredHelper", 18},
+		{"selectcase", "AtomicClose", 26},
+		{"caseinput", "Drain", 18},
+		{"selectcase", "Initial", 5},
+		{"selectcase", "Disabled", 5},
+		{"setupcallback", "CapturedLoop", 21},
+		{"setupcallback", "PollTwice", 7},
+		{"progress", "Responses", 2},
+		{"maps", "Alias", 7},
+		{"maps", "Nested", 12},
+		{"maps", "LocalRange", 12},
+		{"maps", "Borrow", 5},
+		{"maps", "Totals", 7},
+		{"dynamic", "exercise", 7},
+		{"clock", "Variable", 104},
+		{"clock", "Pending", 110},
+		{"clock", "Controlled", 70},
+		{"clock", "Ticking", 210},
+	} {
+		check("internal/compilertest/"+tc.pkg, tc.setup, tc.steps)
+	}
+}
+
+func checkTransitionAllocs(t *testing.T, dir string, code []byte, params, steps int) {
+	t.Helper()
+	pkg := filepath.Base(dir)
+	if params == 1 {
+		code = append(code, "\nfunc initialSSA()(st.Machine[worldSSA],error){return machineSSA(),nil}\n"...)
+	} else {
+		code = append(code, "\nfunc initialSSA()(st.Machine[worldSSA],error){return machineSSA(&input{Count:1,Limit:100})}\n"...)
+	}
+	src := fmt.Sprintf(`package %s
+import (
+ "testing"
+ "github.com/loov/schedtest/internal/fixturetest"
+)
+func TestTransitions(t *testing.T){fixturetest.Transitions(t,initialSSA,%d)}
+`, pkg, steps)
+	over := map[string]string{}
+	addFixtureSource(t, dir, over, "transitions", []byte(src))
+	bin := buildMachineTest(t, dir, code, over)
+	t.Log(requireTest(t, dir, bin, "TestTransitions"))
+}
