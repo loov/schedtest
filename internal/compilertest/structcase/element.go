@@ -455,3 +455,14 @@ func ArraySites(s *st.Scenario) {
 		}
 	})
 }
+
+func DistinctSlotTargets(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		var x, y int
+		links := [2]*int{&x, &y}
+		*links[a.Choose("pick", 2)]++
+		if x+y != 1 {
+			panic("lost write")
+		}
+	})
+}

@@ -238,6 +238,8 @@ type compiler struct {
 	constants            map[ssa.Value]*ssa.Const
 	payload, textPayload bool
 	boxes                map[ssa.Value]bool
+	optional             map[ssa.Value]bool
+	slotTargets          map[*cell]*cell
 	literals             []*ssa.Const
 	levels               map[*ssa.Function]int
 	metered              bool
@@ -522,7 +524,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Phi:
-				if c.choiceView(x) {
+				if c.choiceView(x) || c.pointerJoin(x) {
 					continue
 				}
 				if c.resultType(x.Type()) {
@@ -564,6 +566,12 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Store:
+				if a := c.slotBacking(x.Addr); a != nil {
+					if !c.slotStore(a, x) {
+						return at(fn, x.Pos(), "need one scalar target for pointer slots")
+					}
+					continue
+				}
 				if c.localVariable(x.Addr) {
 					continue
 				}
@@ -576,6 +584,9 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.UnOp:
+				if a := c.slotBacking(x.X); a != nil && x.Op == token.MUL && c.optionalPointer(x, c.slotTargets[a]) {
+					continue
+				}
 				if v := c.cells[x.X]; x.Op == token.MUL && v != nil && v.handle {
 					c.handles[x] = true
 					c.omit[x] = true

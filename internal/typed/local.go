@@ -44,6 +44,9 @@ func (c *compiler) localVariable(addr ssa.Value) bool {
 }
 
 func (c *compiler) localType(v ssa.Value) types.Type {
+	if c.optional[v] {
+		return types.Typ[types.Bool]
+	}
 	if c.boxes[v] {
 		return types.Typ[types.Int]
 	}
@@ -106,10 +109,19 @@ func (c *compiler) actorLocal(a *ssa.Alloc) bool {
 		return v
 	}
 	if array, ok := t.Underlying().(*types.Array); ok && c.actors[a.Parent()] && singleVisit(a.Block()) && array.Len() <= 64 {
-		if _, basic := array.Elem().(*types.Basic); !basic || !scalar(array.Elem()) {
+		slots := c.localSlots(a, array)
+		if slots {
+			t = types.NewArray(types.Typ[types.Bool], array.Len())
+		} else if _, basic := array.Elem().(*types.Basic); !basic || !scalar(array.Elem()) {
 			return false
 		}
 		v := field(t)
+		if slots {
+			if c.slotTargets == nil {
+				c.slotTargets = map[*cell]*cell{}
+			}
+			c.slotTargets[v] = nil
+		}
 		v.initArray(array.Len())
 		c.cells[a] = v
 		c.omit[a] = true

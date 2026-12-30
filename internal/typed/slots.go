@@ -100,3 +100,108 @@ func (c *compiler) privateSlots(base *ssa.FreeVar, n int64) bool {
 	c.access(write, "write")
 	return true
 }
+
+// A local pointer array whose entries all name the same scalar needs
+// one presence bit per entry. No address of an entry can escape.
+func (c *compiler) localSlots(a *ssa.Alloc, t *types.Array) bool {
+	ptr, ok := t.Elem().Underlying().(*types.Pointer)
+	if !ok || !scalar(ptr.Elem()) || a.Heap {
+		return false
+	}
+	for _, user := range *a.Referrers() {
+		if _, debug := user.(*ssa.DebugRef); debug {
+			continue
+		}
+		addr, ok := user.(*ssa.IndexAddr)
+		if !ok || addr.X != a || !dereferencesOnly(addr) {
+			return false
+		}
+	}
+	return true
+}
+
+func dereferencesOnly(v ssa.Value) bool {
+	for _, use := range *v.Referrers() {
+		switch x := use.(type) {
+		case *ssa.DebugRef:
+		case *ssa.Store:
+			if x.Addr != v {
+				return false
+			}
+		case *ssa.UnOp:
+			if x.Op != token.MUL || x.X != v {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (c *compiler) slotBacking(addr ssa.Value) *cell {
+	if v := c.cells[addr]; v != nil {
+		if _, slots := c.slotTargets[v.backing]; slots {
+			return v.backing
+		}
+	}
+	return nil
+}
+
+func (c *compiler) slotStore(a *cell, x *ssa.Store) bool {
+	if k, ok := x.Val.(*ssa.Const); ok && k.IsNil() {
+		return true
+	}
+	v := c.cells[x.Val]
+	if v == nil || v.indexValue != nil || v.register != nil || !scalar(v.typ) || c.slotTargets[a] != nil && c.slotTargets[a] != v {
+		return false
+	}
+	c.slotTargets[a] = v
+	return true
+}
+
+// A nullable reference carries its presence through pauses. Check it
+// before the memory gate since nil has no address to schedule.
+func (c *compiler) optionalPointer(v ssa.Value, target *cell) bool {
+	if target == nil || target.indexValue != nil || target.register != nil || !scalar(target.typ) || !dereferencesOnly(v) {
+		return false
+	}
+	if c.optional == nil {
+		c.optional = map[ssa.Value]bool{}
+	}
+	c.optional[v] = true
+	c.cells[v] = target
+	c.variable(v)
+	return true
+}
+
+func (c *compiler) pointerJoin(x *ssa.Phi) bool {
+	if _, ok := x.Type().Underlying().(*types.Pointer); !ok {
+		return false
+	}
+	var target *cell
+	for _, v := range x.Edges {
+		if k, ok := v.(*ssa.Const); ok && k.IsNil() {
+			continue
+		}
+		if c.cells[v] == nil || target != nil && c.cells[v] != target {
+			return false
+		}
+		target = c.cells[v]
+	}
+	return c.optionalPointer(x, target)
+}
+
+func (c *compiler) nilCheck(ins ssa.Instruction) ssa.Value {
+	switch x := ins.(type) {
+	case *ssa.UnOp:
+		if c.optional[x.X] {
+			return x.X
+		}
+	case *ssa.Store:
+		if c.optional[x.Addr] {
+			return x.Addr
+		}
+	}
+	return nil
+}

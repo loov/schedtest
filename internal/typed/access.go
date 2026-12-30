@@ -246,6 +246,9 @@ func (c *compiler) effects(j journal, first ssa.Instruction, resume bool, id int
 				return
 			}
 			seen[ins] = true
+			if len(c.deferred) > 0 && c.nilCheck(ins) != nil {
+				mask |= j.shared
+			}
 			op := c.comm[ins]
 			if op != nil {
 				mask |= j.wait
@@ -275,7 +278,11 @@ func (c *compiler) effects(j journal, first ssa.Instruction, resume bool, id int
 				continue
 			}
 			switch x := ins.(type) {
-			case *ssa.DebugRef, *ssa.Phi, *ssa.Extract, *ssa.MakeInterface, *ssa.Field, *ssa.FieldAddr, *ssa.Alloc, *ssa.Defer, *ssa.ChangeType, *ssa.Slice:
+			case *ssa.DebugRef, *ssa.Phi, *ssa.Extract, *ssa.MakeInterface, *ssa.Field, *ssa.FieldAddr, *ssa.Alloc, *ssa.Defer, *ssa.ChangeType:
+			case *ssa.Slice:
+				if len(c.deferred) > 0 && (c.cells[x] == nil || c.vars[x] != "") {
+					mask |= j.shared
+				}
 			case *ssa.Convert:
 				if _, slice := x.X.Type().Underlying().(*types.Slice); slice {
 					read |= c.addressMask(j, x.X, id)

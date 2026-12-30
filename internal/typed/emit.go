@@ -16,6 +16,10 @@ func (c *compiler) jump(from, to *ssa.BasicBlock) {
 	var lhs, rhs []string
 	edgeMoves(from, to, func(phi *ssa.Phi, v ssa.Value) {
 		lhs = append(lhs, c.vars[phi])
+		if c.optional[phi] {
+			rhs = append(rhs, fmt.Sprint(c.cells[v] != nil))
+			return
+		}
 		if cell := c.cells[phi]; cell != nil && cell.array {
 			rhs = append(rhs, fmt.Sprint(slices.Index(phi.Edges, v)))
 			return
@@ -278,6 +282,9 @@ func (c *compiler) recordFault(f fault) {
 }
 
 func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
+	if ptr := c.nilCheck(ins); ptr != nil {
+		c.runtimeError(ins, "!"+c.vars[ptr], "invalid memory address or nil pointer dereference")
+	}
 	if c.sleeping(ins) {
 		c.emitSleep(ins.(*ssa.Call), after[ins])
 		return
@@ -377,6 +384,10 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 			return
 		}
 		dst := c.cells[x.Addr]
+		if c.slotBacking(x.Addr) != nil {
+			c.line("%s=%t", dst.reference(), c.cells[x.Val] != nil)
+			return
+		}
 		if call, ok := x.Val.(*ssa.Call); ok && c.appends[call] != nil {
 			dst = dst.target.length
 		}
@@ -384,6 +395,10 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 		c.touch(dst)
 	case *ssa.UnOp:
 		if x.Op == token.MUL {
+			if c.optional[x] {
+				c.line("%s=%s", c.vars[x], c.cells[x.X].reference())
+				return
+			}
 			if v := c.cells[x]; v != nil {
 				if v.length != nil && c.vars[x] != "" {
 					c.line("%s=w.Shared.%s", c.vars[x], v.length.field)

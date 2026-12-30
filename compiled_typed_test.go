@@ -344,6 +344,17 @@ func TestTypedLedger(t *testing.T) {
 	checkTyped(t, "examples/ledger", true, []typedFixture{{"Declined", graph(19, 19, 2, 2)}})
 }
 
+const effectsDir = "internal/compilertest/effects"
+
+func TestTypedOptionalPointers(t *testing.T) {
+	checkTyped(t, effectsDir, true, []typedFixture{
+		{"runtimePointer", graph(4, 5, 2, 2)},
+		{"runtimePointerRead", graph(6, 7, 2, 2)},
+		{"runtimePointerEntry", graph(5, 6, 2, 2)},
+	})
+	rejectTyped(t, structDir, "DistinctSlotTargets")
+}
+
 func TestTypedAliases(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{
 		{"Escape", graph(2, 2, 1, 1)}, {"EscapeElementArg", graph(1, 1, 1, 1)},
@@ -703,11 +714,15 @@ func TestTypedWorkflow(t *testing.T) {
 	})
 	t.Run("stringViews", func(t *testing.T) {
 		checkTypedPackage(t, "internal/compilertest/boundary", "text_test.go", nil, []string{"TestStringSnapshot"})
-		checkTypedPackage(t, "internal/compilertest/effects", "string_access_test.go",
+		checkTypedPackage(t, effectsDir, "string_access_test.go",
 			[]string{"sliceStringRead", "runeStringRead"}, []string{"TestCompiledStringAccess"})
 	})
+	t.Run("runtimeFaults", func(t *testing.T) {
+		checkTypedPackage(t, effectsDir, "runtime_faults_test.go",
+			[]string{"runtimeShift", "runtimeShiftHelper", "runtimePointerRead", "runtimePointerEntry", "runtimeResliceThree", "runtimeMakeNegative", "runtimeReslice", "runtimeMakeSlice", "runtimePointer"}, []string{"TestCompiledRecoverRuntimeFaults"})
+	})
 	t.Run("sliceFaults", func(t *testing.T) {
-		checkTypedPackage(t, "internal/compilertest/effects", "fault_replay_test.go",
+		checkTypedPackage(t, effectsDir, "fault_replay_test.go",
 			[]string{"runtimeDivide", "invalidLow", "invalidMax", "invalidHigh", "invalidMake"}, []string{"TestCompiledRuntimeFaultReplay"})
 	})
 	t.Run("records", func(t *testing.T) {
