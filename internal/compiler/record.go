@@ -37,7 +37,7 @@ func (e *emitter) record(at ssa.Instruction, t types.Type) *record {
 		}
 		t = t.Underlying()
 	}
-	word := isWaitGroup(t) || isOnce(t) || atomicScalar(t) != nil
+	word := isWaitGroup(t) || isOnce(t) || AtomicScalar(t) != nil
 	if isMutex(t) || isRWMutex(t) {
 		e.mutexes[len(e.types)] = true
 	} else if at != nil && syncType(t, "Cond") {

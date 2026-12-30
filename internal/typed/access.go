@@ -148,6 +148,12 @@ func (c *compiler) writes(j journal, first ssa.Instruction, resume bool) uint64 
 					}
 					continue
 				}
+				if kind, _, _ := c.atomicOp(x); kind != "" {
+					if kind != "Load" {
+						mask |= j.shared
+					}
+					continue
+				}
 				if c.appends[x] != nil {
 					mask |= j.shared
 					continue

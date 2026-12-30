@@ -31,7 +31,7 @@ func (v *caseValue) element(i int) *caseValue {
 // model. Importing their internal fields or copying a lock into the
 // snapshot would expose the host implementation.
 func zeroCaseField(t types.Type) bool {
-	return isMutex(t) || isRWMutex(t) || isWaitGroup(t) || atomicScalar(t) != nil || isOnce(t) || isTime(t)
+	return isMutex(t) || isRWMutex(t) || isWaitGroup(t) || AtomicScalar(t) != nil || isOnce(t) || isTime(t)
 }
 
 // A scalar case can have a local or instantiated name. Keep its SSA

@@ -421,7 +421,7 @@ func (p *expansion) helper(call *ssa.Call, fn *ssa.Function) bool {
 			continue
 		}
 		id, ok := p.captures[arg]
-		if p.records[arg] == nil && !(ok && (registerScalar(p.e.types[id]) || atomicScalar(p.e.types[id]) != nil || isOnce(p.e.types[id]) || p.e.mutexes[id] || isWaitGroup(p.e.types[id]))) && !p.actors[arg] {
+		if p.records[arg] == nil && !(ok && (registerScalar(p.e.types[id]) || AtomicScalar(p.e.types[id]) != nil || isOnce(p.e.types[id]) || p.e.mutexes[id] || isWaitGroup(p.e.types[id]))) && !p.actors[arg] {
 			return false
 		}
 		bound = true

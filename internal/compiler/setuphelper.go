@@ -146,7 +146,7 @@ func (s *setup) capturedCallback(c *ssa.MakeClosure) bool {
 	}
 	for _, v := range c.Bindings {
 		id, ok := s.fields[v]
-		if !ok || !(scalar(s.types[id]) || atomicScalar(s.types[id]) != nil || s.channels[id] != nil) {
+		if !ok || !(scalar(s.types[id]) || AtomicScalar(s.types[id]) != nil || s.channels[id] != nil) {
 			return false
 		}
 	}

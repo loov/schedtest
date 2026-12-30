@@ -366,7 +366,7 @@ func Fixed(root *ssa.Function, cfg FixedConfig) (src Source, err error) {
 			e.line("W%d @table%dSSA", i, i)
 			continue
 		}
-		if scalar := atomicScalar(t); scalar != nil {
+		if scalar := AtomicScalar(t); scalar != nil {
 			e.line("W%d %s", i, scalar)
 			continue
 		}
@@ -524,7 +524,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 			e.conditions[id] = &condition{field: id, mutex: -1, site: x}
 			return
 		}
-		if isTime(t) || atomicScalar(t) != nil || isWaitGroup(t) || isOnce(t) {
+		if isTime(t) || AtomicScalar(t) != nil || isWaitGroup(t) || isOnce(t) {
 			e.fields[x] = len(e.types)
 			e.types = append(e.types, t)
 			return

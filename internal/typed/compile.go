@@ -384,6 +384,19 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if _, ok := c.failures[x]; ok {
 		return nil
 	}
+	if kind, label, _ := c.atomicOp(x); kind != "" {
+		if c.observers[fn] {
+			if kind != "Load" {
+				return at(fn, x.Pos(), "atomic write in scenario check")
+			}
+		} else {
+			c.pause(x, label, 1)
+		}
+		if scalar(x.Type()) {
+			c.variable(x)
+		}
+		return nil
+	}
 	if c.appends[x] != nil {
 		c.variable(x)
 		return nil

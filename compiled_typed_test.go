@@ -57,6 +57,15 @@ func TestTypedChannels(t *testing.T) {
 	})
 }
 
+func TestTypedAtomics(t *testing.T) {
+	checkTyped(t, atomicDir, false, []typedFixture{
+		{"Compete", graph(31, 48, 19, 58)},
+		{"Words", graph(14, 14, 1, 1)},
+		{"Argument", graph(7, 8, 3, 3)},
+	})
+	checkTyped(t, atomicDir, true, []typedFixture{{"Compete", graph(31, 48, 19, 58)}})
+}
+
 func TestTypedMutex(t *testing.T) {
 	checkTyped(t, mutexDir, false, []typedFixture{
 		{"NestedReleases", graph(17, 24, 8, 9)},
@@ -207,8 +216,14 @@ func TestTypedStandalone(t *testing.T) {
 }
 
 func TestTypedRejections(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
-	for _, name := range []string{"FrameAddresses", "RecordPointer", "ConditionalDefer", "Fields"} {
+	rejectTyped(t, structDir, "FrameAddresses", "RecordPointer", "ConditionalDefer", "Fields")
+	rejectTyped(t, atomicDir, "LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown")
+}
+
+func rejectTyped(t *testing.T, dir string, names ...string) {
+	t.Helper()
+	pkg := loadTestPackage(t, dir)
+	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
 			src, err := (typed.Config{Depth: 8}).Compile(fn, "State")

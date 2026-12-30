@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -313,6 +314,13 @@ func (c *compiler) restore(live []spill) {
 }
 
 func (c *compiler) emitCall(x *ssa.Call, live []spill) {
+	if kind, _, dst := c.atomicOp(x); kind != "" {
+		fixed.EmitAtomic(c.line, kind, "w.Shared."+dst.field, x, c.expr)
+		if len(c.gaps) > 0 && !c.observers[x.Parent()] {
+			c.line("acted=true")
+		}
+		return
+	}
 	if stores := c.appends[x]; stores != nil {
 		c.emitAppend(x, stores)
 		return

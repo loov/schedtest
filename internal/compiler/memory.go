@@ -204,7 +204,7 @@ func (e *emitter) planMemory() {
 		if e.conditions[id] != nil && condLocker(v) {
 			continue
 		}
-		if !e.sharedStorage(v) || !(scalar(t) || e.conditions[id] != nil || atomicScalar(t) != nil || e.channels[id] != nil || isTime(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t) || isRWMutex(t)) {
+		if !e.sharedStorage(v) || !(scalar(t) || e.conditions[id] != nil || AtomicScalar(t) != nil || e.channels[id] != nil || isTime(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t) || isRWMutex(t)) {
 			fail(e.root, nil, "SharedMemory needs captured scalar storage, a fixed channel, atomic, Mutex, RWMutex, Cond or WaitGroup")
 		}
 	}

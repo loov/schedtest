@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 
+	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -103,6 +104,9 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 			}
 			return nil
 		case *ssa.Call:
+			if c.initialAtomic(x) {
+				return nil
+			}
 			if op, ch := c.channelBuiltin(x); ch != nil && op == types.Universe.Lookup("close") && ch.id >= 0 && !ch.closed {
 				ch.closes, ch.closed = true, true
 				return nil
@@ -193,7 +197,9 @@ func (c *compiler) emitWorld() {
 	}
 	c.line("Shared struct{")
 	for _, v := range c.shared {
-		if c.mutex.typ != nil && types.Identical(c.mutex.typ, v.typ) {
+		if scalar := fixed.AtomicScalar(v.typ); scalar != nil {
+			c.line("%s %s", v.field, scalar)
+		} else if c.mutex.typ != nil && types.Identical(c.mutex.typ, v.typ) {
 			c.line("%s bool", v.field)
 		} else if v.array {
 			c.line("%s [%d]%s", v.field, len(v.members), v.typ.Underlying().(*types.Array).Elem().Underlying())
@@ -224,7 +230,7 @@ func (c *compiler) emitWorld() {
 func (c *compiler) allocate(x *ssa.Alloc, t types.Type, label string) (*cell, error) {
 	v := &cell{typ: t, label: label}
 	switch {
-	case scalar(t), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
+	case scalar(t), fixed.AtomicScalar(t) != nil, c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
 		v.field = fmt.Sprintf("X%d", len(c.shared))
 		c.shared = append(c.shared, v)
 	default:

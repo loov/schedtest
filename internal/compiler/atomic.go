@@ -22,7 +22,8 @@ var atomicWords = []struct {
 	{"Uint64", types.Uint64},
 }
 
-func atomicScalar(t types.Type) *types.Basic {
+// AtomicScalar returns the underlying word of a supported atomic wrapper.
+func AtomicScalar(t types.Type) *types.Basic {
 	n, ok := types.Unalias(t).(*types.Named)
 	if !ok || n.Obj().Pkg() == nil || n.Obj().Pkg().Path() != "sync/atomic" {
 		return nil
@@ -43,17 +44,29 @@ type atomicOp struct {
 // Match direct methods and package functions by declaration. A dynamic
 // address cannot identify the world slot or the reduction mask.
 func (e *emitter) atomicCall(x ssa.CallInstruction, fields map[ssa.Value]int) *atomicOp {
-	fn, ok := x.Common().Value.(*ssa.Function)
-	if !ok || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "sync/atomic" || len(x.Common().Args) == 0 {
+	if len(x.Common().Args) == 0 {
 		return nil
 	}
-	v := x.Common().Args[0]
-	id, ok := fields[v]
+	id, ok := fields[x.Common().Args[0]]
 	if !ok {
 		return nil
 	}
-	t := e.types[id]
-	wrapped := atomicScalar(t)
+	kind, label := MatchAtomic(x, e.types[id])
+	if kind == "" {
+		return nil
+	}
+	return &atomicOp{id, kind, label}
+}
+
+// MatchAtomic recognizes package functions and methods on an address
+// whose declared element type is t. An empty kind means no match.
+func MatchAtomic(x ssa.CallInstruction, t types.Type) (kind, label string) {
+	fn, ok := x.Common().Value.(*ssa.Function)
+	if !ok || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "sync/atomic" || len(x.Common().Args) == 0 {
+		return "", ""
+	}
+	v := x.Common().Args[0]
+	wrapped := AtomicScalar(t)
 	for _, word := range atomicWords {
 		scalar := types.Typ[word.kind]
 		if wrapped != scalar && !types.Identical(t, scalar) {
@@ -68,10 +81,10 @@ func (e *emitter) atomicCall(x ssa.CallInstruction, fields map[ssa.Value]int) *a
 			} else if fn.Object() == nil || fn.Pkg.Pkg.Scope().Lookup(name) != fn.Object() {
 				continue
 			}
-			return &atomicOp{id, kind, "atomic." + name}
+			return kind, "atomic." + name
 		}
 	}
-	return nil
+	return "", ""
 }
 
 func (e *emitter) planAtomics(b *body) {
@@ -97,7 +110,7 @@ func (e *emitter) planAtomics(b *body) {
 			}
 		}
 		for _, v := range ins.Operands(nil) {
-			if id, ok := b.captures[*v]; ok && atomicScalar(e.types[id]) != nil {
+			if id, ok := b.captures[*v]; ok && AtomicScalar(e.types[id]) != nil {
 				fail(b.fn, ins, "need a direct scalar atomic operation")
 			}
 		}
@@ -112,22 +125,28 @@ func (e *emitter) emitAtomic(g *gate, op *atomicOp, x ssa.CallInstruction, arg f
 	if op.kind != "Load" {
 		g.write |= 1 << op.field
 	}
+	EmitAtomic(e.line, op.kind, dst, x, arg)
+}
+
+// EmitAtomic applies one operation to an ordinary Go word. The caller
+// handles the scheduling point and has evaluated every argument.
+func EmitAtomic(line func(string, ...any), kind, dst string, x ssa.CallInstruction, arg func(ssa.Value) string) {
 	args := x.Common().Args
-	switch op.kind {
+	switch kind {
 	case "Load":
-		e.line("%s=%s", arg(x.Value()), dst)
+		line("%s=%s", arg(x.Value()), dst)
 	case "Store":
-		e.line("%s=%s", dst, arg(args[1]))
+		line("%s=%s", dst, arg(args[1]))
 	case "Swap":
-		e.line("%s,%s=%s,%s", arg(x.Value()), dst, dst, arg(args[1]))
+		line("%s,%s=%s,%s", arg(x.Value()), dst, dst, arg(args[1]))
 	case "CompareAndSwap":
-		e.line("%s=%s==%s;if %s{%s=%s}", arg(x.Value()), dst, arg(args[1]), arg(x.Value()), dst, arg(args[2]))
+		line("if %s==%s{%s=%s;%s=true}else{%s=false}", dst, arg(args[1]), dst, arg(args[2]), arg(x.Value()), arg(x.Value()))
 	case "Add":
-		e.line("%s+=%s;%s=%s", dst, arg(args[1]), arg(x.Value()), dst)
+		line("%s+=%s;%s=%s", dst, arg(args[1]), arg(x.Value()), dst)
 	case "And":
-		e.line("%s=%s;%s&=%s", arg(x.Value()), dst, dst, arg(args[1]))
+		line("%s=%s;%s&=%s", arg(x.Value()), dst, dst, arg(args[1]))
 	case "Or":
-		e.line("%s=%s;%s|=%s", arg(x.Value()), dst, dst, arg(args[1]))
+		line("%s=%s;%s|=%s", arg(x.Value()), dst, dst, arg(args[1]))
 	default:
 		panic("unknown scalar atomic operation")
 	}
