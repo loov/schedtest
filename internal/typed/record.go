@@ -17,7 +17,7 @@ func (c *compiler) valueRecord(t types.Type) bool {
 		return false
 	}
 	r, ok := n.Underlying().(*types.Struct)
-	if !ok || r.NumFields() == 0 {
+	if !ok {
 		return false
 	}
 	for f := range r.Fields() {
@@ -83,6 +83,22 @@ func (c *compiler) recordLocal(a *ssa.Alloc) bool {
 }
 
 func (c *compiler) bindRecord(p *ssa.Parameter, arg ssa.Value) bool {
+	if r := c.receivers[arg]; r != nil {
+		if !types.Identical(arg.Type(), p.Type()) || c.cells[p] != nil || c.concrete[p] != nil {
+			return false
+		}
+		if prev := c.receivers[p]; prev != nil {
+			return prev == r
+		}
+		if _, started := c.blocks[p.Parent().Blocks[0]]; started {
+			return false
+		}
+		c.receivers[p] = r
+		return true
+	}
+	if c.receivers[p] != nil {
+		return false
+	}
 	t := c.concrete[arg]
 	if t == nil {
 		t = arg.Type()
@@ -128,7 +144,7 @@ func valueMethod(x *ssa.Call, t types.Type) *ssa.Function {
 }
 
 func (c *compiler) arguments(x *ssa.Call) []ssa.Value {
-	if c.methods[x] != nil {
+	if c.methods[x] != nil || c.receivers[x.Call.Value] != nil {
 		return append([]ssa.Value{x.Call.Value}, x.Call.Args...)
 	}
 	return x.Call.Args

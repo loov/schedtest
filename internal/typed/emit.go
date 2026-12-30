@@ -16,6 +16,11 @@ func (c *compiler) jump(from, to *ssa.BasicBlock) {
 	var lhs, rhs []string
 	edgeMoves(from, to, func(phi *ssa.Phi, v ssa.Value) {
 		lhs = append(lhs, c.vars[phi])
+		if r := c.receivers[phi]; r != nil {
+			i := r.index(c.concrete[v])
+			rhs = append(rhs, fmt.Sprintf("%s{Kind:%d,V%d:%s}", r.layout, i, i, c.expr(v)))
+			return
+		}
 		if c.alternatives[phi] != nil {
 			rhs = append(rhs, fmt.Sprint(slices.Index(phi.Edges, v)))
 			return
@@ -661,8 +666,13 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	if c.levels == nil {
 		c.line("s.callers[depth]=%d; depth++", pc)
 	}
-	if choices := c.alternatives[x.Call.Value]; choices != nil {
-		c.line("switch %s{", c.expr(x.Call.Value))
+	if c.alternatives[x.Call.Value] != nil || c.receivers[x.Call.Value] != nil {
+		choices := c.dispatch[x]
+		key := c.expr(x.Call.Value)
+		if x.Call.IsInvoke() {
+			key += ".Kind"
+		}
+		c.line("switch %s{", key)
 		for i, fn := range choices {
 			c.line("case %d:", i)
 			c.assignArguments(x, fn)
@@ -699,6 +709,10 @@ func (c *compiler) assignArguments(x *ssa.Call, target *ssa.Function) {
 		}
 		lhs = append(lhs, c.vars[p])
 		arg := args[j]
+		if r := c.receivers[arg]; j == 0 && x.Call.IsInvoke() && r != nil {
+			rhs = append(rhs, fmt.Sprintf("%s.V%d", c.expr(arg), r.index(p.Type())))
+			continue
+		}
 		if c.views.values[p] {
 			src, _ := c.viewOperand(arg)
 			rhs = append(rhs, src)

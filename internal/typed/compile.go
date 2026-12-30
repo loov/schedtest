@@ -259,6 +259,7 @@ type compiler struct {
 	callbacks            map[ssa.Value]*ssa.Function
 	dispatch             map[*ssa.Call][]*ssa.Function
 	alternatives         map[ssa.Value][]*ssa.Function
+	receivers            map[ssa.Value]*receivers
 	factories            map[*ssa.Function]*ssa.MakeClosure
 	deferred             []*ssa.Defer
 	deferredCalls        map[*ssa.Defer]deferredCall
@@ -424,7 +425,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 		}
 	}
 	for _, p := range fn.Params {
-		if c.resultType(p.Type()) || c.concrete[p] != nil || c.alternatives[p] != nil {
+		if c.resultType(p.Type()) || c.concrete[p] != nil || c.alternatives[p] != nil || c.receivers[p] != nil {
 			c.variable(p)
 		}
 	}
@@ -533,7 +534,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Phi:
-				if c.choiceView(x) || c.pointerJoin(x) || c.callbackJoin(x) {
+				if c.choiceView(x) || c.pointerJoin(x) || c.callbackJoin(x) || c.receiverJoin(x) {
 					continue
 				}
 				if c.resultType(x.Type()) {
@@ -756,6 +757,9 @@ func (c *compiler) isChoice(x *ssa.Call) bool {
 func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if targets := c.alternatives[x.Call.Value]; targets != nil {
 		return c.callSelected(x, targets)
+	}
+	if r := c.receivers[x.Call.Value]; r != nil && x.Call.IsInvoke() {
+		return c.selectMethod(x, r)
 	}
 	if x.Call.IsInvoke() && c.concrete[x.Call.Value] != nil && !c.resolveMethod(x) {
 		return at(fn, x.Pos(), "need a direct concrete method")
@@ -1127,7 +1131,7 @@ func (c *compiler) callee(call *ssa.Call) *ssa.Function {
 	if op := c.once.calls[call]; op.callback != nil {
 		return op.callback
 	}
-	if choices := c.alternatives[call.Call.Value]; choices != nil && c.dispatch[call] != nil {
+	if choices := c.dispatch[call]; choices != nil {
 		return choices[0]
 	}
 	if fn := c.callbacks[call.Call.Value]; fn != nil {

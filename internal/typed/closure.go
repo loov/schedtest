@@ -149,12 +149,16 @@ func (c *compiler) callSelected(x *ssa.Call, choices []*ssa.Function) error {
 	if c.observers[x.Parent()] || c.cleanup(x.Parent()) {
 		return at(x.Parent(), x.Pos(), "need an actor call for a selected callback")
 	}
+	args := c.arguments(x)
 	for _, body := range choices {
 		for i, p := range body.Params {
+			if i == 0 && x.Call.IsInvoke() {
+				continue
+			}
 			if registerType(p.Type()) {
 				continue
 			}
-			if !c.handles[x.Call.Args[i]] || !types.Identical(p.Type(), c.functions[0].Params[0].Type()) {
+			if !c.handles[args[i]] || !types.Identical(p.Type(), c.functions[0].Params[0].Type()) {
 				return at(x.Parent(), x.Pos(), "need actor or scalar callback arguments")
 			}
 			c.handles[p] = true

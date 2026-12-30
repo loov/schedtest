@@ -45,6 +45,12 @@ func TestTypedValueMethods(t *testing.T) {
 			{"DirectForward", graph(6, 7, 2, 2)},
 			{"ClosureForward", closure},
 			{"HelperReceiver", graph(10, 11, 2, 2)},
+			{"InterfaceCall", graph(10, 13, 4, 4)},
+			{"BranchReceiver", graph(9, 11, 3, 3)},
+			{"BranchCopies", graph(12, 15, 4, 4)},
+			{"ThreeReceivers", graph(8, 10, 3, 3)},
+			{"FiveReceivers", graph(17, 26, 10, 10)},
+			{"ForwardReceiver", graph(12, 15, 4, 4)},
 		})
 	}
 }
@@ -745,6 +751,7 @@ func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, mutexDir, "RebindCond", "ChangeLocker", "ReplaceSignal")
 	rejectTyped(t, "internal/compilertest/progress", "Duplicate", "WriteTrigger", "WriteResponse", "WriteArray")
 	rejectTyped(t, structDir, "replaceActor", "writeActor", "leakActor")
+	rejectTyped(t, structDir, "NilInterface", "PointerInterface", "ReadInterface", "PartialSwitch", "PointerSwitch", "LoopReceiver", "ReadForward", "PointerForward")
 	rejectTyped(t, structDir, "RepeatedClosure", "NilCallback", "ReplaceCallback", "EscapeCallback", "RepeatedOutput", "RecordPointer", "ConditionalDefer", "Fields")
 	rejectTyped(t, setupCallbackDir, "Mutable", "ActorStore", "Escaped", "Dynamic", "Nil", "Foreign")
 	rejectTyped(t, setupHelperDir, "Recursive", "Nil", "CapturedStore", "NilResult")
