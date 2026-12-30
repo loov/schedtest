@@ -21,6 +21,7 @@ const (
 	actorGroups
 	actorLanes
 	actorInvariant
+	actorDefers
 )
 
 func (flags *frameFeatures) observe(ins ssa.Instruction) {
@@ -32,6 +33,9 @@ func (flags *frameFeatures) observe(ins ssa.Instruction) {
 			*flags |= implicitSteps
 		}
 	case ssa.CallInstruction:
+		if _, ok := x.(*ssa.Defer); ok {
+			*flags |= actorDefers
+		}
 		op := intrinsicOf(x.Common().StaticCallee())
 		switch {
 		case op.is("schedtest.Scenario.Invariant"):

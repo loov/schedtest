@@ -784,6 +784,7 @@ func TestTypedWorkflow(t *testing.T) {
 		checkTypedPackage(t, modelDir, "conversion_test.go", nil, []string{"TestConstantText", "TestIntegralConstants"})
 	})
 	t.Run("recover", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "progress_test.go", nil, []string{"TestReplayAfterRecover"})
 		checkTypedPackage(t, modelDir, "recover_test.go", nil, []string{"TestRecover", "TestRecoverNested", "TestRecoverAfterPark", "TestRecoverValue", "TestRecoverRepanic", "TestUnrecoveredRuntimeError"})
 		checkTypedPackage(t, modelDir, "native_safety_test.go", nil, []string{"TestLegacyPanicNil"})
 	})

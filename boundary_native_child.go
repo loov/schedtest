@@ -20,10 +20,12 @@ func (b *frameBinding) compiledNative(m Machine[ModelState], setup func(*Scenari
 		// A full-copy replay can identify the actual panic payload
 		// even when a runtime fault has no explicit panic site, or
 		// when a static check sees several possible panic sites.
-		// It also checks implicit operations before starting an actor.
+		// It also checks implicit operations and deferred cleanup
+		// before starting an actor. A recovered panic may precede
+		// an assertion, so the final cause alone can't tell us this.
 		_, panicked := f.reportCause().(modelPanic) //nolint:errorlint // Compare the exact result of the compiled step.
 		constantPanic := plan.Panic != nil || plan.NilPanic
-		project := !b.cfg.SharedMemory && (b.variant != "" || b.features&implicitSteps != 0 || panicked && (!constantPanic || plan.Reject != ""))
+		project := !b.cfg.SharedMemory && (b.variant != "" || b.features&(implicitSteps|actorDefers) != 0 || panicked && (!constantPanic || plan.Reject != ""))
 		if !project && plan.Reject != "" {
 			return result, fmt.Errorf("schedtest: %s", plan.Reject)
 		}
