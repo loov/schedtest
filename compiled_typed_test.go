@@ -148,6 +148,15 @@ const rwDir = "internal/compilertest/rwmutex"
 func TestTypedOnce(t *testing.T) {
 	checkTyped(t, caseDir, false, []typedFixture{{"OnceStep", graph(19, 30, 12, 26)}, {"OnceAtomic", graph(19, 30, 12, 26)}})
 }
+func TestTypedLockAttempts(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		checkTyped(t, "internal/compilertest/lockanalysis", shared, []typedFixture{
+			{"Plain", graph(3, 3, 1, 1)}, {"Writer", graph(5, 5, 1, 1)}, {"Reader", graph(3, 3, 1, 1)},
+			{"NoProbe", graph(2, 2, 1, 1)}, {"Ignored", graph(5, 5, 1, 1)}, {"IgnoredRead", graph(3, 3, 1, 1)},
+		})
+	}
+}
+
 func TestTypedRWMutex(t *testing.T) {
 	checkTyped(t, "internal/compilertest/setuplock", false, []typedFixture{
 		{"Branch", graph(11, 18, 8, 16)}, {"Overlap", graph(27, 50, 24, 55)},

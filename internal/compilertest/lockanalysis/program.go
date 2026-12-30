@@ -63,3 +63,13 @@ func Ignored(s *st.Scenario) {
 		rw.TryRLock()
 	})
 }
+
+// A successful read attempt must acquire the lock even without a use
+// of the returned boolean. Otherwise RUnlock reports an unlocked lock.
+func IgnoredRead(s *st.Scenario) {
+	var mu sync.RWMutex
+	s.Go("reader", func(*st.Actor) {
+		mu.TryRLock()
+		mu.RUnlock()
+	})
+}

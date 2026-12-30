@@ -184,14 +184,14 @@ func (c *compiler) emitMutex(x *ssa.Call, use mutexUse) {
 		c.line("%s=true", m)
 	case c.rw.read, c.rw.tryRead:
 		if use.op == c.rw.tryRead {
-			c.line("%s=%s.Count>=0&&%s.Writer<=0;if %s{", c.vars[x], m, m, c.vars[x])
+			c.line("{acquired:=%s.Count>=0&&%s.Writer<=0;%s=acquired;if acquired{", m, m, c.vars[x])
 		}
 		c.line("%s.Count++", m)
 		if c.rw.owners[use.cell] {
 			c.line("%s.Owners[id]++", m)
 		}
 		if use.op == c.rw.tryRead {
-			c.line("}")
+			c.line("}}")
 		}
 	default:
 		c.emitUnlock(x, use, "return")
