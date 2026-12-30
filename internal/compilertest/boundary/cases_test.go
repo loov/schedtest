@@ -284,11 +284,7 @@ func TestCaseInitialCheck(t *testing.T) {
 			t.Fatal("missed first operation")
 		}
 		// A first operation that establishes the invariant must pass.
-		m, err = st.Compile(func(s *st.Scenario) {
-			var ready bool
-			s.Go("init", func(*st.Actor) { ready = true })
-			s.Invariant(func() bool { return ready })
-		})
+		m, err = st.Compile(initialize)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -300,5 +296,26 @@ func TestCaseInitialCheck(t *testing.T) {
 				t.Fatal(stats, err)
 			}
 		}
+
+		// The extra scheduling point before the shared write exposes
+		// the false invariant after entry. Setup itself must still pass.
+		shared, err := (st.ModelConfig{SharedMemory: true}).Compile(initialize)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := shared.Check(shared.Initial); err != nil {
+			t.Fatal("checked shared setup", err)
+		}
+		label, _ = shared.Offer(shared.Initial, 0)
+		after = shared.Resume(shared.Initial, st.Choice{Label: label})
+		if _, ok := errors.AsType[st.Violation](shared.Check(after)); !ok {
+			t.Fatal("missed invariant before the shared write")
+		}
 	})
+}
+
+func initialize(s *st.Scenario) {
+	var ready bool
+	s.Go("init", func(*st.Actor) { ready = true })
+	s.Invariant(func() bool { return ready })
 }

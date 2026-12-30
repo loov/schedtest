@@ -193,6 +193,7 @@ func TestCrosscheckExemptions(t *testing.T) {
 		hits     = "github.com/loov/schedtest/examples/race.PageHits"
 		batch    = "github.com/loov/schedtest/internal/ssac/testdata/boundary/batch.hits"
 		initial  = "github.com/loov/schedtest/internal/compilertest/slices.Initial"
+		ready    = "github.com/loov/schedtest/internal/compilertest/boundary_test.initialize"
 		snapshot = "github.com/loov/schedtest/internal/modeltest/testdata/snapshotprogram.Setup"
 		loop     = "github.com/loov/schedtest/internal/modeltest.TestRecoveredRuntimeErrorLoop.func1"
 	)
@@ -212,6 +213,10 @@ func TestCrosscheckExemptions(t *testing.T) {
 		want           bool
 	}{
 		{"shared invariant", hits, false, nil, hit, true},
+		{"first write", ready, false, nil, after("init", hit.Cause), true},
+		{"later write", ready, false, nil, after("write", hit.Cause), false},
+		{"other worker", ready, false, nil, &Failure{Path: []Choice{{Actor: 1, Label: "init"}}, Cause: hit.Cause}, false},
+		{"initial assertion", ready, false, nil, after("init", assert.Cause), false},
 		{"array update", initial, false, nil, after("write", hit.Cause), true},
 		{"array read", initial, false, nil, after("read", hit.Cause), false},
 		{"array other site", initial, false, nil, after("write", assert.Cause), false},
@@ -254,14 +259,21 @@ func TestCrosscheckExemptions(t *testing.T) {
 }
 
 func TestCrosscheckDynamicBudget(t *testing.T) {
-	const symbol = "github.com/loov/schedtest/internal/compilertest/dynamic.exercise"
+	checkBudgetFailure(t, "github.com/loov/schedtest/internal/compilertest/dynamic.exercise", []Choice{{Label: "actor"}, {Label: "receiver"}, {Label: "leaf"}})
+}
+
+func TestCrosscheckFrameBudget(t *testing.T) {
+	checkBudgetFailure(t, "github.com/loov/schedtest/internal/compilertest/boundary.frameRecovery", []Choice{{Label: "recover"}, {Label: "loop"}})
+}
+
+func checkBudgetFailure(t *testing.T, symbol string, path []Choice) {
+	t.Helper()
 	var model program
 	model.stepLimit = 40
-	path := []Choice{{Label: "actor"}, {Label: "receiver"}, {Label: "leaf"}}
 	limit := Limitation("instruction budget")
 	fail := &Failure{Path: path, Cause: limit}
 	if !expectedCrossFailure(symbol, false, &model, fail, nil) {
-		t.Fatal("shared accesses can split the step after leaf")
+		t.Fatal("shared accesses can split the final step")
 	}
 	other := slices.Clone(path)
 	other[1].Variant = 1
@@ -270,7 +282,7 @@ func TestCrosscheckDynamicBudget(t *testing.T) {
 		plain, shared error
 	}{
 		{"shared", nil, fail},
-		{"earlier", &Failure{Path: path[:2], Cause: limit}, nil},
+		{"earlier", &Failure{Path: path[:len(path)-1], Cause: limit}, nil},
 		{"other choice", &Failure{Path: other, Cause: limit}, nil},
 		{"fault", &Failure{Path: path, Cause: Fault("instruction budget")}, nil},
 		{"wrapped", &Failure{Path: path, Cause: errors.Join(limit)}, nil},

@@ -70,6 +70,11 @@ func expectedCrossFailure(symbol string, overlay bool, model *program, plain, sh
 			// In the plain run the loop has no scheduling point. Shared
 			// loads add one.
 			return len(f.Path) == 1 && f.Path[0] == (Choice{Label: "actor0"})
+		case fixtures + "boundary.frameRecovery":
+			// Shared accesses split the step that recovers a nil index
+			// and increments the counter in the budget sweep.
+			return model != nil && model.stepLimit > 0 && model.stepLimit < instructionLimit &&
+				slices.Equal(f.Path, []Choice{{Label: "recover"}, {Label: "loop"}})
 		case fixtures + "dynamic.exercise":
 			// TestDynamic lowers the instruction budget. Shared accesses
 			// split the step that unwinds the recursive calls after leaf.
@@ -112,6 +117,11 @@ func expectedCrossFailure(symbol string, overlay bool, model *program, plain, sh
 		// Only the registered invariant can fail between these updates.
 		// Actor.Fatal and contract violations have other sites.
 		return violation && model != nil && len(model.checkSites) == 1 && site == Violation(model.checkSites[0])
+	case fixtures + "boundary_test.initialize":
+		// The extra scheduling point before the first write exposes
+		// the invariant that this operation establishes.
+		return len(f.Path) == 1 && f.Path[0] == (Choice{Label: "init"}) &&
+			violation && model != nil && len(model.checkSites) == 1 && site == Violation(model.checkSites[0])
 	case examples + "ledger.Payments", fixtures + "slices.Initial":
 		// Shared memory can stop between a credit and its audit, or
 		// between updating the aliased array and recording its new name.
