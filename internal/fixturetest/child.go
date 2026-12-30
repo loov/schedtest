@@ -18,16 +18,6 @@ func Register[S comparable](setup Setup, shared bool, fixed func() st.Machine[S]
 	register(identify(setup, shared), graphFixture(setup, shared, fixed))
 }
 
-func RegisterFrame[S comparable](setup Setup, name string, fixed func() st.Machine[S]) {
-	k := identify(setup, false)
-	f := fixtures[k]
-	if f.check == nil {
-		panic("frame registration without an inline factory")
-	}
-	f.frames = append(f.frames, frameCheck{name: name, check: graphFixture(setup, false, fixed).check})
-	fixtures[k] = f
-}
-
 func graphFixture[S comparable](setup Setup, shared bool, fixed func() st.Machine[S]) fixture {
 	return fixture{check: func(t *testing.T, want Expected, measure bool) {
 		machine := Machine[S]{Fixed: fixed, Model: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {

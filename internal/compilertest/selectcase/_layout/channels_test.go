@@ -41,7 +41,7 @@ func TestChannelReplay(t *testing.T) {
 		for _, c := range path {
 			s = m.Resume(s, c)
 		}
-		if s.W1 != 5 || s.W2 != 1 {
+		if s.Shared.X0 != 5 || s.Shared.X1 != 1 {
 			t.Fatal(path, s)
 		}
 	}
@@ -88,7 +88,7 @@ func TestBlockedSend(t *testing.T) {
 		for _, c := range f.Path {
 			s = m.Resume(s, c)
 		}
-		if s.W0.N != 1 || s.W0.Data[0] != 1 || m.Terminal(s) != st.Deadlock(0) {
+		if s.Channels.Ch0.N != 1 || s.Channels.Ch0.Data[0] != 1 || m.Terminal(s) != st.Deadlock(0) {
 			t.Fatal(s)
 		}
 	}
@@ -114,7 +114,7 @@ func TestDeferredPanic(t *testing.T) {
 		s := m.Initial
 		for i, c := range f.Path {
 			s = m.Resume(s, c)
-			if s.W0.Closed != (i == 2) || i > 0 && (s.W0.N != 1 || s.W0.Data[0] != 42) {
+			if s.Channels.Ch0.Closed != (i == 2) || i > 0 && (s.Channels.Ch0.N != 1 || s.Channels.Ch0.Data[0] != 42) {
 				t.Fatal(i, s)
 			}
 		}

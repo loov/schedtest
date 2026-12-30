@@ -26,7 +26,8 @@ func TestCompiledGraphs(t *testing.T) {
 }
 
 func TestFixedDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, WrongRead, WrongWrite, Twice, Foreign, Conditional,
-		Different, Loop, Symmetric, DeferredTry, DeferredRead, DeferredWrite)
-	fixturetest.RejectAtSource(t, WrongLocker, EscapeLocker, MutableLocker, ReboundLocker)
+	fixturetest.RejectAtSource(t, DeferredTry, DeferredRead, DeferredWrite)
+	fixturetest.RequireFixed(t, WrongRead, WrongWrite, Twice, Foreign, Conditional, Different, Loop, Symmetric)
+	fixturetest.RejectAtSource(t, EscapeLocker, MutableLocker, ReboundLocker)
+	fixturetest.RequireFixed(t, WrongLocker)
 }

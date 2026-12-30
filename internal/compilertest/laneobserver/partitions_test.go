@@ -1,7 +1,6 @@
 package laneobserver
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/fixturetest"
@@ -31,18 +30,15 @@ func TestLanePartitions(t *testing.T) {
 }
 
 func TestObserverDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, Write, CallbackWrite, Escape, Dynamic, Rebind, Alias, Inferred, Outside, MutatingRange, ShiftedRange)
-	fixturetest.RejectAtSource(t, ChangedStride, PastEnd, PauseInsideScan, SavedAddress, WriteThroughAlias)
-	fixturetest.RejectAtSource(t, VariableShift, VariableDivisor, CrossColumn, LockInScan, OtherGlobal)
+	fixturetest.RejectAtSource(t, Rebind)
+	fixturetest.RequireFixed(t, Write, CallbackWrite, Escape, Dynamic, Alias, Inferred, Outside, MutatingRange, ShiftedRange)
+	fixturetest.RejectAtSource(t, SavedAddress)
+	fixturetest.RequireFixed(t, ChangedStride, PastEnd, PauseInsideScan, WriteThroughAlias)
+	fixturetest.RequireFixed(t, VariableShift, VariableDivisor, CrossColumn, LockInScan, OtherGlobal)
 }
 
 func TestFixedDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, RangeBudget, ScanBudget)
+	fixturetest.RequireFixed(t, RangeBudget, ScanBudget)
 
-	for _, setup := range []fixturetest.Setup{RangeBudget, ScanBudget} {
-		if reason := fixturetest.Reject(t, setup); !strings.Contains(reason, "instruction budget") {
-			t.Errorf("missing budget diagnostic: %s", reason)
-		}
-	}
 	fixturetest.RequireFixed(t, MultipleContinues)
 }

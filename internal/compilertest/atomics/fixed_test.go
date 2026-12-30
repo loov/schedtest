@@ -17,5 +17,6 @@ func TestFixedGraphs(t *testing.T) {
 }
 
 func TestFixedDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, LoopDefer, Pointer, Box, Address, WriteCheck, Unknown, ConditionalPhi)
+	fixturetest.RejectAtSource(t, LoopDefer, Pointer, Box, Address, WriteCheck, Unknown)
+	fixturetest.RequireFixed(t, ConditionalPhi)
 }

@@ -60,13 +60,13 @@ func referenceMachine(addLabel string) st.Machine[referenceState] {
 }
 
 func TestCollectPlan(t *testing.T) {
-	checkPlan(t, "add", fixed_Collect_machineSSA(), func(s fixed_Collect_worldSSA, i int) (int, int) { return s.W0, s.Actors[i].slots.Slot0 })
+	checkPlan(t, "add", fixed_Collect_machineSSA(), func(s fixed_Collect_worldSSA, i int) (int, int) { return s.Shared.X1, s.Shared.X0[i] })
 }
 func TestCallbackCollectPlan(t *testing.T) {
-	checkPlan(t, "add", fixed_CallbackCollect_machineSSA(), func(s fixed_CallbackCollect_worldSSA, i int) (int, int) { return s.W0, s.Actors[i].slots.Slot0 })
+	checkPlan(t, "add", fixed_CallbackCollect_machineSSA(), func(s fixed_CallbackCollect_worldSSA, i int) (int, int) { return s.Shared.X1, s.Shared.X0[i] })
 }
 func TestLockedCollectPlan(t *testing.T) {
-	checkPlan(t, "lock", fixed_LockedCollect_machineSSA(), func(s fixed_LockedCollect_worldSSA, i int) (int, int) { return s.W0, s.Actors[i].slots.Slot0 })
+	checkPlan(t, "lock", fixed_LockedCollect_machineSSA(), func(s fixed_LockedCollect_worldSSA, i int) (int, int) { return s.Shared.X2, s.Shared.X1[i] })
 }
 
 // read returns the sum and saved contribution for one worker.
@@ -137,6 +137,10 @@ func checkPlan[S comparable](t *testing.T, label string, f st.Machine[S], read f
 		t.Fatal(len(fixed), edges, len(classes))
 	}
 	if f.Check != nil {
-		t.Fatal("empty check would copy the snapshot on every transition")
+		for _, s := range fixed {
+			if err := f.Check(s); err != nil {
+				t.Fatal(s, err)
+			}
+		}
 	}
 }

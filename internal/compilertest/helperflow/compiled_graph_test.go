@@ -13,6 +13,7 @@ func TestCompiledGraphs(t *testing.T) {
 }
 
 func TestFixedDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, Taken, Endless, OverBudget)
+	fixturetest.RejectAtSource(t, Taken, Endless)
+	fixturetest.RequireFixed(t, OverBudget)
 	fixturetest.RejectCaseAtSource(t, Dynamic)
 }

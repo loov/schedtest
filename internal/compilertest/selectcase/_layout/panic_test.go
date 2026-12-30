@@ -25,16 +25,16 @@ func TestPanicPayloads(t *testing.T) {
 		checkPanic(t, UserPanic, fixed_UserPanic_machineSSA(), nil)
 	})
 	t.Run("ScalarPanic", func(t *testing.T) {
-		checkPanic(t, ScalarPanic, fixed_ScalarPanic_machineSSA(), func(s fixed_ScalarPanic_worldSSA) bool { return s.W0 })
+		checkPanic(t, ScalarPanic, fixed_ScalarPanic_machineSSA(), func(s fixed_ScalarPanic_worldSSA) bool { return s.Shared.X0 })
 	})
 	t.Run("HelperPanic", func(t *testing.T) {
-		checkPanic(t, HelperPanic, fixed_HelperPanic_machineSSA(), func(s fixed_HelperPanic_worldSSA) bool { return s.W0 })
+		checkPanic(t, HelperPanic, fixed_HelperPanic_machineSSA(), func(s fixed_HelperPanic_worldSSA) bool { return s.Shared.X0 })
 	})
 	t.Run("ClosurePanic", func(t *testing.T) {
-		checkPanic(t, ClosurePanic, fixed_ClosurePanic_machineSSA(), func(s fixed_ClosurePanic_worldSSA) bool { return s.W0 })
+		checkPanic(t, ClosurePanic, fixed_ClosurePanic_machineSSA(), func(s fixed_ClosurePanic_worldSSA) bool { return s.Shared.X0 })
 	})
 	t.Run("PanicOnly", func(t *testing.T) {
-		checkPanic(t, PanicOnly, fixed_PanicOnly_machineSSA(), func(s fixed_PanicOnly_worldSSA) bool { return s.W0 })
+		checkPanic(t, PanicOnly, fixed_PanicOnly_machineSSA(), func(s fixed_PanicOnly_worldSSA) bool { return s.Shared.X0 })
 	})
 }
 
@@ -80,7 +80,7 @@ func checkPanic[S comparable](t *testing.T, setup fixturetest.Setup, m st.Machin
 }
 
 func TestDivideDefer(t *testing.T) {
-	fixturetest.CheckFault(t, DivideDefer, fixed_DivideDefer_machineSSA, 0, func(s fixed_DivideDefer_worldSSA) bool { return s.W0 })
+	fixturetest.CheckFault(t, DivideDefer, fixed_DivideDefer_machineSSA, 0, func(s fixed_DivideDefer_worldSSA) bool { return s.Shared.X0 })
 }
 
 func TestExpectPanic(t *testing.T) {

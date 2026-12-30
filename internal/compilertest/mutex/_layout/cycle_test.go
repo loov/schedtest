@@ -26,7 +26,7 @@ func TestCycleDeadlock(t *testing.T) {
 		for _, c := range path {
 			s = m.Resume(s, c)
 		}
-		if !s.W0 || !s.W1 || m.Terminal(s) != st.Deadlock(0) {
+		if !s.Shared.X0 || !s.Shared.X1 || m.Terminal(s) != st.Deadlock(0) {
 			t.Fatal(path, s)
 		}
 		for id := range m.Actors {

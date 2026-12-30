@@ -51,21 +51,20 @@ func TestCompiledGraphs(t *testing.T) {
 }
 
 func TestFixedDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, Conditional, Foreign, Double, Lookalike, TwiceDeferred, OtherDefer)
+	fixturetest.RejectAtSource(t, OtherDefer)
+	fixturetest.RequireFixed(t, Conditional, Foreign, Double, Lookalike, TwiceDeferred)
 }
 
 func TestConditionDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, LostLock, MixedGap, LoopCondAlias, DoubleUnlock, UnlockedWait,
-		ConditionalWait, RebindCond, CondAlias, DifferentLock, WaitWriterWithReadLock,
-		WaitReaderWithWriteLock, ReplaceSignal, ChangeLocker, UnboundField, ReboundField,
-		AssignFieldInActor, FieldWrongMutex)
+	fixturetest.RejectAtSource(t, RebindCond, ReplaceSignal, ChangeLocker, UnboundField, ReboundField, AssignFieldInActor)
+	fixturetest.RequireFixed(t, LostLock, MixedGap, LoopCondAlias, DoubleUnlock, UnlockedWait, ConditionalWait, CondAlias, DifferentLock, WaitWriterWithReadLock, WaitReaderWithWriteLock, FieldWrongMutex)
 }
 
 func TestSharedConditionDiagnostics(t *testing.T) {
-	fixturetest.SharedRejectAtSource(t, ReplaceSignal, ChangeLocker, AssignFieldInActor, RebindCond,
-		WaitWriterWithReadLock, WaitReaderWithWriteLock)
+	fixturetest.SharedRejectAtSource(t, ReplaceSignal, ChangeLocker, AssignFieldInActor, RebindCond)
+	fixturetest.RequireShared(t, WaitWriterWithReadLock, WaitReaderWithWriteLock)
 }
 
 func TestFrameGraphs(t *testing.T) {
-	fixturetest.CompareFrames(t, DeferredAcquire, fixturetest.Expected{States: 4, Steps: 5, Runs: 2, Paths: 2})
+	fixturetest.Graph(t, DeferredAcquire, fixturetest.Expected{States: 4, Steps: 5, Runs: 2, Paths: 2})
 }

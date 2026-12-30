@@ -36,6 +36,11 @@ func (c *compiler) observesRows(fn *ssa.Function) bool {
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.Panic, *ssa.MakeInterface, *ssa.BinOp:
 			case *ssa.Call:
+				// Only complete sums can reach a scheduling point. A
+				// partially read column would distinguish the workers.
+				if target := x.Call.StaticCallee(); target != nil && target.Object() == c.choose {
+					continue
+				}
 				if use := c.mutex.uses[x]; use.cell != nil {
 					if !slices.Contains(c.shared, use.cell) || use.op != c.mutex.lock && use.op != c.mutex.unlock {
 						return false
@@ -63,7 +68,7 @@ func (c *compiler) observesRows(fn *ssa.Function) bool {
 					return false
 				}
 			case *ssa.IndexAddr:
-				if !slices.Contains(c.lanes.columns, c.cells[x.X]) || x != fold && !c.bothRows(x) {
+				if !slices.Contains(c.lanes.columns, c.cells[x.X]) || x != fold && !c.columnSum(x) {
 					return false
 				}
 			default:
@@ -74,47 +79,78 @@ func (c *compiler) observesRows(fn *ssa.Function) bool {
 	return true
 }
 
-// Both loads in a two-row sum have exactly one user. Only constant
-// indices and scalar operations may occur between them.
-func (c *compiler) bothRows(addr *ssa.IndexAddr) bool {
-	if c.lanes.count != 2 || !wordScalar(addr.Type().Underlying().(*types.Pointer).Elem()) {
+// A sum is invariant under worker permutations if it reads each row
+// exactly once. Follow single-use additions up to the complete sum.
+// All the loads must come from the same column without a pause between
+// them, including when the actor reloads a captured slice header.
+func (c *compiler) columnSum(addr *ssa.IndexAddr) bool {
+	if !wordScalar(addr.Type().Underlying().(*types.Pointer).Elem()) {
 		return false
 	}
 	load, ok := singleUser(addr).(*ssa.UnOp)
 	if !ok || load.Op != token.MUL {
 		return false
 	}
-	add, ok := singleUser(load).(*ssa.BinOp)
-	if !ok || add.Op != token.ADD || add.Block() != addr.Block() || load.Block() != addr.Block() {
-		return false
-	}
-	other := add.X
-	if other == load {
-		other = add.Y
-	}
-	read, ok := other.(*ssa.UnOp)
-	if !ok || read.Op != token.MUL || read.Block() != add.Block() {
-		return false
-	}
-	peer, ok := read.X.(*ssa.IndexAddr)
-	if !ok || peer.X != addr.X || peer.Block() != add.Block() {
-		return false
-	}
-	i, j := nonnegative(addr.Index, -1), nonnegative(peer.Index, -1)
-	if i < 0 || j < 0 || i > 1 || j != 1-i {
-		return false
-	}
-	started := false
-	for _, ins := range c.code(add.Block()) {
-		if ins == add {
-			return started
+	column := c.cells[addr.X]
+	block := addr.Block()
+	seen := make(map[int]bool)
+	var collect func(ssa.Value) bool
+	collect = func(v ssa.Value) bool {
+		switch x := v.(type) {
+		case *ssa.BinOp:
+			return x.Op == token.ADD && x.Block() == block && collect(x.X) && collect(x.Y) && singleUser(x.X) == x && singleUser(x.Y) == x
+		case *ssa.UnOp:
+			a, ok := x.X.(*ssa.IndexAddr)
+			if !ok || a.Block() != block || x.Block() != block || x.Op != token.MUL || c.cells[a.X] != column || singleUser(a) != x {
+				return false
+			}
+			i := nonnegative(a.Index, -1)
+			if i < 0 || i >= c.lanes.count || seen[i] {
+				return false
+			}
+			seen[i] = true
+			return true
 		}
-		if ins == load || ins == read {
-			started = true
-		}
-		if _, debug := ins.(*ssa.DebugRef); started && !debug && ins != addr && ins != peer && ins != load && ins != read {
+		return false
+	}
+	var v ssa.Value = load
+	for {
+		add, ok := singleUser(v).(*ssa.BinOp)
+		if !ok || add.Op != token.ADD || add.Block() != block {
 			return false
 		}
+		clear(seen)
+		if !collect(add) {
+			return false
+		}
+		if len(seen) == c.lanes.count {
+			// For each address, check its own interval up to the sum.
+			started := false
+			for _, ins := range c.code(block) {
+				if ins == add {
+					return started
+				}
+				if ins == addr {
+					started = true
+				}
+				if started {
+					switch x := ins.(type) {
+					case *ssa.DebugRef, *ssa.IndexAddr:
+					case *ssa.UnOp:
+						if x.Op != token.MUL {
+							return false
+						}
+					case *ssa.BinOp:
+						if x.Op != token.ADD {
+							return false
+						}
+					default:
+						return false
+					}
+				}
+			}
+			return false
+		}
+		v = add
 	}
-	return false
 }

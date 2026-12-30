@@ -77,7 +77,7 @@ func TestAssert(t *testing.T) {
 			for _, c := range path {
 				s = m.Resume(s, c)
 			}
-			if s.W0 != tc.count || m.Check(s) != v {
+			if s.Shared.X0 != tc.count || m.Check(s) != v {
 				t.Fatal(path, s)
 			}
 			compareReplay(t, Assert, m, tc.schedule)

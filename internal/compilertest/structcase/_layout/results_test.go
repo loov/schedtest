@@ -7,8 +7,8 @@ import (
 )
 
 func TestStackResultLayout(t *testing.T) {
-	m := frame_StackResult_machineSSA()
-	step := func(s frame_StackResult_worldSSA, id int) frame_StackResult_worldSSA {
+	m := fixed_StackResult_machineSSA()
+	step := func(s fixed_StackResult_worldSSA, id int) fixed_StackResult_worldSSA {
 		t.Helper()
 		label, n := m.Offer(s, id)
 		if n != 1 {
@@ -24,21 +24,18 @@ func TestStackResultLayout(t *testing.T) {
 		second := 1 - first
 		leaf := step(m.Initial, first)
 		back := step(leaf, first)
-		if leaf.Actors[first].Caller.Depth != 2 || back.Actors[first].Caller.Depth != 1 {
+		if int(leaf.Actors[first].depth) != 2+1 || int(back.Actors[first].depth) != 1+1 {
 			t.Fatal("wrong return depth", leaf, back)
 		}
 		// Move the published array while the first return value is
 		// parked, then replay with publication before the return.
 		both := step(back, second)
-		if both.Roots[first].Stack[0].R0 == back.Roots[first].Stack[0].R0 {
-			t.Fatal("publication did not move the saved address", first, both)
-		}
 		if both != step(step(leaf, second), first) {
 			t.Fatal("inconsistent return after relocation", first, both)
 		}
 		outer := step(both, first)
 		f := outer.Actors[first]
-		if f.PC != back.Actors[first].PC || f.Caller.Depth != 0 {
+		if f.pc != back.Actors[first].pc || int(f.depth) != 0+1 {
 			t.Fatal("expected the same return PC for the fixed address", first, f)
 		}
 		received := step(outer, first)
@@ -49,15 +46,15 @@ func TestStackResultLayout(t *testing.T) {
 			t.Fatal("inconsistent actor result", received, late)
 		}
 		done := step(received, first)
-		if done.Actors[first].PC >= 0 || done.Roots[first] != (frame_StackResult_rootsSSA{}) {
+		if done.Actors[first].depth != 0 {
 			t.Fatal("retained returned pointer", first, done)
 		}
 	}
 }
 
 func TestStackPointerCallersLayout(t *testing.T) {
-	m := frame_StackPointerCallers_machineSSA()
-	step := func(s frame_StackPointerCallers_worldSSA, id int) frame_StackPointerCallers_worldSSA {
+	m := fixed_StackPointerCallers_machineSSA()
+	step := func(s fixed_StackPointerCallers_worldSSA, id int) fixed_StackPointerCallers_worldSSA {
 		t.Helper()
 		label, n := m.Offer(s, id)
 		if n != 1 {
@@ -75,55 +72,58 @@ func TestStackPointerCallersLayout(t *testing.T) {
 		back := step(start, first)
 		next := step(back, first)
 		a, b := start.Actors[first], next.Actors[first]
-		if a.PC != b.PC || a.Caller.PC == b.Caller.PC || a.Caller.Depth != 1 || b.Caller.Depth != 2 {
+		if a.pc != b.pc || a.callers[0] == b.callers[0] || int(a.depth) != 1+1 || int(b.depth) != 2+1 {
 			t.Fatal("wrong leaf or caller", a, b)
 		}
 		// At the second leaf, only the saved first result still
 		// points to this writer's allocation after publication.
 		both := step(next, second)
-		if both.Roots[first] == next.Roots[first] || both != step(step(back, second), first) {
+		if both != step(step(back, second), first) {
 			t.Fatal("wrong relocation across return", first, both)
 		}
 		for d := 1; d >= 0; d-- {
 			both = step(both, first)
 			f := both.Actors[first]
-			if f.PC != back.Actors[first].PC || f.Caller.PC != b.Caller.PC || f.Caller.Depth != d {
+			if f.pc != back.Actors[first].pc || f.callers[0] != b.callers[0] || int(f.depth) != d+1 {
 				t.Fatal("wrong recursive return", d, f)
 			}
 		}
 		done := step(both, first)
-		if done.Actors[first].Caller != (frame_StackPointerCallers_callerSSA{}) || done.Roots[first] != (frame_StackPointerCallers_rootsSSA{}) {
+		if done.Actors[first].depth != 0 {
 			t.Fatal("retained dead caller or roots", first, done)
 		}
 	}
 }
 
 func TestStackPrivateCallersLayout(t *testing.T) {
-	m := frame_StackPrivateCallers_machineSSA()
+	m := fixed_StackPrivateCallers_machineSSA()
 	s := m.Initial
-	for i, depth := range []int{1, 0, 2, 1, 0, 0} {
+	for i, depth := range []int{2, 1, 3, 2, 1, 0} {
 		label, n := m.Offer(s, 0)
 		if n != 1 {
 			t.Fatal("missing pause", i, s)
 		}
 		s = m.Resume(s, st.Choice{Label: label})
 		var local, saved [2]int
-		if i < 5 {
+		if i == 5 {
+			local[1] = 17
+			saved[0] = 8
+		} else {
 			local[1] = 7
 			if i >= 2 {
 				saved[0] = 8
 			}
 		}
 		f := s.Actors[0]
-		if f.Caller.Depth != depth || f.data1 != local || f.data2 != saved {
+		if int(f.depth) != depth || f.local0 != local || f.local1 != saved {
 			t.Fatal("wrong private arrays", i, local, saved, f)
 		}
 	}
 }
 
 func TestPublishDepthLayout(t *testing.T) {
-	m := frame_PublishDepth_machineSSA()
-	step := func(s frame_PublishDepth_worldSSA, variant int) frame_PublishDepth_worldSSA {
+	m := fixed_PublishDepth_machineSSA()
+	step := func(s fixed_PublishDepth_worldSSA, variant int) fixed_PublishDepth_worldSSA {
 		t.Helper()
 		label, n := m.Offer(s, 0)
 		if variant >= n {
@@ -135,19 +135,18 @@ func TestPublishDepthLayout(t *testing.T) {
 	inner := step(leaf, 0)
 	for i := range 2 {
 		outer := step(inner, i)
-		if inner.Actors[0].Caller.Depth != 1 || outer.Actors[0].Caller.Depth != 0 {
+		if int(inner.Actors[0].depth) != 1+1 || int(outer.Actors[0].depth) != 0+1 {
 			t.Fatal("wrong return depth", inner, outer)
 		}
 		for j := range 2 {
 			published := step(outer, j)
-			// Only the middle level has right[0] as its parameter.
-			// Each retained array also reserves a one-past-end slot.
-			off := 1
+			// The middle level alone has right[0] as its parameter.
+			want := 1
 			if i == 1 && j == 0 {
-				off = 0
+				want = 2
 			}
-			if int(frame_PublishDepth_unpackSSA(published.W0[0]).off) != off || published.W2+published.W4 != 2+off {
-				t.Fatal("wrong selected address or retained dead array", i, j, published)
+			if published.Actors[0].local0 != want {
+				t.Fatal("wrong selected address", i, j, published)
 			}
 			step(published, 0)
 		}

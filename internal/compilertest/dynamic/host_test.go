@@ -9,9 +9,5 @@ import (
 )
 
 func TestMain(*testing.M) {
-	fixturetest.Main(
-		fixturetest.Frame(recursiveFrames, nested),
-		fixturetest.Frame(handoffFrames, receiveAt),
-		fixturetest.Frame(closedFrames, receiveAt),
-	)
+	fixturetest.Main()
 }

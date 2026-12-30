@@ -9,9 +9,9 @@ import (
 func TestLockGroups(t *testing.T) {
 	t.Run("BroadcastGroups", func(t *testing.T) { checkGroups(t, fixed_BroadcastGroups_machineSSA(), 2) })
 	t.Run("Broadcast", func(t *testing.T) { checkGroups(t, fixed_Broadcast_machineSSA(), 1) })
-	t.Run("Signals", func(t *testing.T) { checkGroups(t, fixed_Signals_machineSSA(), 0) })
+	t.Run("Signals", func(t *testing.T) { checkGroups(t, fixed_Signals_machineSSA(), 1) })
 	t.Run("Slots", func(t *testing.T) { checkGroups(t, fixed_Slots_machineSSA(), 0) })
-	t.Run("Counter", func(t *testing.T) { checkGroups(t, fixed_Counter_machineSSA(), 0) })
+	t.Run("Counter", func(t *testing.T) { checkGroups(t, fixed_Counter_machineSSA(), 1) })
 }
 
 func checkGroups[S comparable](t *testing.T, m st.Machine[S], groups int) {

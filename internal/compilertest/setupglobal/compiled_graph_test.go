@@ -20,5 +20,5 @@ func TestCompiledGraphs(t *testing.T) {
 
 func TestFixedDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, EarlyCopy, Composite, Imported, FromInit)
-	fixturetest.RejectAtSource(t, ReadsReceiver, CapturesReceiver, ReusesReceiver, StoredReceiver, ReadsInHelper)
+	fixturetest.RequireFixed(t, ReadsReceiver, CapturesReceiver, ReusesReceiver, StoredReceiver, ReadsInHelper)
 }

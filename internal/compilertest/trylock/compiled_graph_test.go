@@ -33,10 +33,11 @@ func TestCompiledGraphs(t *testing.T) {
 }
 
 func TestFixedDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, Unchecked, FailureBranch, DeferredFailure, WrongMode, WrongReceiver,
-		AfterJoin, Duplicate, Loop, Stale, Consumed, Transfer, ReaderCondition, Symmetric)
+	fixturetest.RejectAtSource(t, ReaderCondition)
+	fixturetest.RequireFixed(t, Unchecked, FailureBranch, DeferredFailure, WrongMode, WrongReceiver, AfterJoin, Duplicate, Loop, Stale, Consumed, Transfer, Symmetric)
 }
 
 func TestSharedDiagnostics(t *testing.T) {
-	fixturetest.SharedRejectAtSource(t, Unchecked, Stale, DeferredFailure, WrongMode, ReaderCondition)
+	fixturetest.SharedRejectAtSource(t, ReaderCondition)
+	fixturetest.RequireShared(t, Unchecked, Stale, DeferredFailure, WrongMode)
 }

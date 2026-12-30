@@ -89,6 +89,9 @@ func (c *compiler) bindLanes(src *fixed.Source) {
 				}
 			}
 			c.rowOrder(src, c.groups, columns)
+			for _, g := range c.groups {
+				src.Line("@st.BindLanes(&m,%d,%d,nil,nil)", g.first, g.end-g.first)
+			}
 		}
 		return
 	}

@@ -15,10 +15,6 @@ frames alone. To require a typed layout, add the setup to a
 the declarations in isolation, link the machine in its package and
 compare its behavior with managed frames.
 
-Packages that install `fixturetest.Main` use the original emitter to
-test specific layouts, including explicit helper frames. Keep those
-tests when changing the reference used by the compiler comparisons.
-
 To check which setups still compile, run the [coverage test](../../compiled_coverage_test.go)
 from the module root.
 
@@ -73,19 +69,7 @@ Follow the [slice host](slices/host_test.go) to embed those files.
 The host includes them in the child build, where Go can check the field
 types. Adding another file needs no change to the host.
 
-To compare a helper call inline and in a frame, add
-`fixturetest.Frame(StackRoots, addDepth)` to
-[TestMain](structcase/host_test.go). The compiler checks that the
-selected call uses each layout. Give both layouts the same graph
-expectations in an [ordinary test](structcase/frame_graph_test.go).
-
-```go
-fixturetest.CompareFrames(t, StackRoots, fixturetest.Expected{
-    States: 40, Steps: 64, Runs: 26, Paths: 70,
-})
-```
-
-To compare snapshot sizes and check for allocations during transitions,
+To measure snapshot sizes and check for allocations during transitions,
 run the graph tests with `SCHEDTEST_STUDY_ALLOCS` set.
 
 ```sh
@@ -103,7 +87,7 @@ separate layout for each setup. A row can identify a named setup or
 a literal inside a test. Give the table key when the test declares
 several scenarios. Each check starts in a fresh process.
 
-Keep a standalone driver for a custom frame, a saved plan or a check
+Keep a standalone driver for a saved plan or a check
 that needs private fields. These drivers embed the Go sources in
 `_checks`. The [dispatcher](../../compiled_fixture_test.go) requires
 each requested check to run and pass.

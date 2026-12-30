@@ -64,8 +64,20 @@ func TestCaseLaneCallback(t *testing.T) {
 
 func TestLaneCallbackRestrictions(t *testing.T) {
 	for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelReference}} {
-		if _, err := cfg.Compile(InferredCallback); err == nil {
-			t.Fatal("inferred lanes through a callback")
+		// Inference in the managed model requires a direct index.
+		// The typed compiler can follow this concrete callback.
+		inferred, err := cfg.Compile(InferredCallback)
+		if cfg.Mode == st.ModelOptimized {
+			if err == nil {
+				t.Fatal("managed inference accepted an indirect index")
+			}
+		} else {
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := inferred.Explore(st.Options{Exhaustive: true}); err != nil || !got.Complete || got.Runs != 2 {
+				t.Fatal(got, err)
+			}
 		}
 		m, err := cfg.Compile(SliceOpen)
 		if err != nil {

@@ -16,12 +16,13 @@ func TestCompiledGraphs(t *testing.T) {
 }
 
 func TestFixedDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, Duplicate, WriteArray, Invalid, Empty)
+	fixturetest.RejectAtSource(t, Duplicate, Invalid, Empty)
+	fixturetest.RequireFixed(t, WriteArray)
 	fixturetest.RejectAtSource(t, emptyNames, maybeEmpty, manyNames)
-	fixturetest.RejectAtSource(t, sharedArrayDestination, sharedArraySource)
+	fixturetest.RequireFixed(t, sharedArrayDestination, sharedArraySource)
 	fixturetest.RejectCaseAtSource(t, Dynamic)
 }
 
 func TestFrameGraphs(t *testing.T) {
-	fixturetest.CompareFrames(t, helperOptions, fixturetest.Expected{States: 4, Steps: 5, Runs: 2, Paths: 2})
+	fixturetest.Graph(t, helperOptions, fixturetest.Expected{States: 4, Steps: 5, Runs: 2, Paths: 2})
 }

@@ -30,12 +30,12 @@ func TestPanicReplacement(t *testing.T) {
 	})
 	t.Run("NilAfterCleanup", func(t *testing.T) {
 		checkReplacement(t, NilAfterCleanup, fixed_NilAfterCleanup_machineSSA, 1,
-			func(s fixed_NilAfterCleanup_worldSSA) int32 { return s.W0 },
+			func(s fixed_NilAfterCleanup_worldSSA) int32 { return s.Shared.X0 },
 			replacementStep{"run", 0}, replacementStep{"before", 0}, replacementStep{"atomic.StoreInt32", 1})
 	})
 	t.Run("Replacement", func(t *testing.T) {
 		checkReplacement(t, Replacement, fixed_Replacement_machineSSA, 4,
-			func(s fixed_Replacement_worldSSA) int32 { return s.W0 },
+			func(s fixed_Replacement_worldSSA) int32 { return s.Shared.X0 },
 			replacementStep{"run", 0}, replacementStep{"exit", 0},
 			replacementStep{"atomic.StoreInt32", 2}, replacementStep{"atomic.StoreInt32", 1})
 	})

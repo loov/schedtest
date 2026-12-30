@@ -5,6 +5,7 @@ package fixturetest
 import (
 	"errors"
 	"fmt"
+	"go/scanner"
 	"go/token"
 
 	st "github.com/loov/schedtest"
@@ -12,7 +13,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Option adds a layout or a frame request to one package build.
+// Option adds fixture checks to one package build.
 type Option func(*host)
 
 // Main builds all named fixtures along with the ordinary package tests.
@@ -49,50 +50,8 @@ type host struct {
 	seen          bool
 	missing       error
 	lanes         bool
-	frames        []frameSpec
 	files         []compiler.Source
 	registrations compiler.Source
-}
-
-// Fixed shares the analysis and the ordinary inline factory with the
-// package build. A frame request must actually change the selected call.
-func (h *host) Fixed(fn *ssa.Function, cfg compiler.FixedConfig) (compiler.Source, error) {
-	if cfg.SharedMemory || len(h.frames) == 0 || fn.Parent() != nil || fn.Signature.Recv() != nil {
-		return compiler.Fixed(fn, cfg)
-	}
-	var inline compiler.Source
-	frameNumber := 0
-	for i := range h.frames {
-		spec := &h.frames[i]
-		if !spec.setup.matches(fn) {
-			continue
-		}
-		helper, err := spec.helper.resolve(fn)
-		if err != nil {
-			return nil, err
-		}
-		// A setup can call multiple helpers. The ordinary layout must inline
-		// each one. Compile a separate alternative for each requested frame.
-		inline, err = compiler.FixedCall(fn, cfg, helper, false)
-		if err != nil {
-			return nil, err
-		}
-		frame, err := compiler.FixedCall(fn, cfg, helper, true)
-		if err != nil {
-			return nil, err
-		}
-		frameNumber++
-		spec.prefix = "frame_" + fn.Name() + "_"
-		if frameNumber > 1 {
-			spec.prefix = fmt.Sprintf("frame%d_%s_", frameNumber, fn.Name())
-		}
-		spec.name = helper.Name()
-		h.files = append(h.files, frame.Bind(spec.prefix))
-	}
-	if inline == nil {
-		return compiler.Fixed(fn, cfg)
-	}
-	return inline, nil
 }
 
 func (h *host) Bind(fn *ssa.Function, layout compiler.TestLayout) string {
@@ -118,14 +77,6 @@ func (h *host) Bind(fn *ssa.Function, layout compiler.TestLayout) string {
 	if fn.Parent() != nil || fn.Signature.Recv() != nil {
 		return ""
 	}
-	if !shared && rejected != nil {
-		for i := range h.frames {
-			spec := &h.frames[i]
-			if spec.setup.matches(fn) {
-				spec.err = fmt.Errorf("%s: frame comparison failed: %w", fn, rejected)
-			}
-		}
-	}
 	prefix := "fixed_" + fn.Name() + "_"
 	if shared {
 		prefix = "shared_" + fn.Name() + "_"
@@ -145,19 +96,14 @@ func (h *host) Bind(fn *ssa.Function, layout compiler.TestLayout) string {
 		var pos token.Position
 		if d, ok := errors.AsType[*compiler.Diagnostic](rejected); ok {
 			pos = d.Pos
+		} else if d, ok := errors.AsType[*scanner.Error](rejected); ok {
+			pos = d.Pos
 		}
 		h.registrations.Line("@fixture.Rejected(%s,%t,%q,%q,%d)", fn.Name(), shared, rejected.Error(), pos.Filename, pos.Line)
 	} else if h.lanes && !shared {
 		h.registrations.Line("@fixture.RegisterLanes(%s,%smachineSSA)", fn.Name(), prefix)
 	} else {
 		h.registrations.Line("@fixture.Register(%s,%t,%smachineSSA)", fn.Name(), shared, prefix)
-	}
-	if !shared && rejected == nil {
-		for _, spec := range h.frames {
-			if spec.prefix != "" && spec.setup.matches(fn) {
-				h.registrations.Line("@fixture.RegisterFrame(%s,%q,%smachineSSA)", fn.Name(), spec.name, spec.prefix)
-			}
-		}
 	}
 	return prefix
 }
@@ -168,16 +114,6 @@ func (h *host) Files() ([]compiler.Source, error) {
 	}
 	if h.missing != nil {
 		return nil, h.missing
-	}
-	for _, spec := range h.frames {
-		if spec.err != nil {
-			return nil, spec.err
-		}
-		if spec.prefix != "" {
-			continue
-		}
-		pos := spec.setup
-		return nil, fmt.Errorf("%s:%d: no compiled frame comparison", pos.file, pos.line)
 	}
 	if len(h.registrations) != 0 {
 		h.registrations.Line("}")

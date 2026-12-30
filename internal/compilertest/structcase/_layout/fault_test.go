@@ -45,25 +45,18 @@ func TestIndexFaults(t *testing.T) {
 }
 
 func TestFramedFault(t *testing.T) {
-	t.Run("inline", func(t *testing.T) { checkIndexFault(t, FramedFault, fixed_FramedFault_machineSSA()) })
-	t.Run("frame", func(t *testing.T) { checkIndexFault(t, FramedFault, frame_FramedFault_machineSSA()) })
+	checkIndexFault(t, FramedFault, fixed_FramedFault_machineSSA())
 }
 
 func TestFramePairFault(t *testing.T) {
-	t.Run("inline", func(t *testing.T) { checkIndexFault(t, FramePairFault, fixed_FramePairFault_machineSSA()) })
-	t.Run("frame", func(t *testing.T) { checkIndexFault(t, FramePairFault, frame_FramePairFault_machineSSA()) })
+	checkIndexFault(t, FramePairFault, fixed_FramePairFault_machineSSA())
 }
 
 // Both exits must release the lock, including the path that panics.
 func TestDeferredIndex(t *testing.T) {
-	fixturetest.CheckFault(t, DeferredIndex, fixed_DeferredIndex_machineSSA, 1, func(s fixed_DeferredIndex_worldSSA) bool { return s.W1 })
+	fixturetest.CheckFault(t, DeferredIndex, fixed_DeferredIndex_machineSSA, 1, func(s fixed_DeferredIndex_worldSSA) bool { return s.Shared.X1 })
 }
 
 func TestCallbackPanic(t *testing.T) {
-	t.Run("inline", func(t *testing.T) {
-		fixturetest.CheckFault(t, CallbackPanic, fixed_CallbackPanic_machineSSA, 1, func(s fixed_CallbackPanic_worldSSA) bool { return s.W0 })
-	})
-	t.Run("frame", func(t *testing.T) {
-		fixturetest.CheckFault(t, CallbackPanic, frame_CallbackPanic_machineSSA, 1, func(s frame_CallbackPanic_worldSSA) bool { return s.W0 })
-	})
+	fixturetest.CheckFault(t, CallbackPanic, fixed_CallbackPanic_machineSSA, 1, func(s fixed_CallbackPanic_worldSSA) bool { return s.Shared.X0 })
 }

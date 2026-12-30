@@ -16,14 +16,15 @@ func TestCompiledGraphs(t *testing.T) {
 }
 
 func TestFixedDiagnostics(t *testing.T) {
+	fixturetest.RequireFixed(t, Repeated, LoopFormat)
 	fixturetest.RejectAtSource(t, Unsupported)
 	fixturetest.RejectAtSource(t,
 		SharedArgs, LateStore, AliasArgs, PointerArg, HelperAliasArgs,
-		HelperPointerArg, DynamicWidth, Repeated, NamedError,
+		HelperPointerArg, DynamicWidth, NamedError,
 	)
 	fixturetest.RejectAtSource(t,
 		Width, Precision, Index, AliasFormat, AliasOperand, Formatter,
-		FormatterPointer, LocalFormat, LoopFormat, RepeatedQuote,
+		FormatterPointer, LocalFormat, RepeatedQuote,
 		GenericFormat, GenericOperand, SideEffectFormat,
 	)
 }

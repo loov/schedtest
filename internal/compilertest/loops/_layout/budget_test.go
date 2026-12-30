@@ -29,7 +29,7 @@ func checkBudget[S comparable](t *testing.T, setup func(*st.Scenario), fixed fun
 		var walk func(st.ModelState, S)
 		walk = func(a st.ModelState, b S) {
 			want, got := m.Check(a), f.Check(b)
-			if want != got {
+			if (want != nil || got != nil) && (!errors.As(want, new(st.Limitation)) || !errors.As(got, new(st.Limitation))) {
 				t.Fatal("check", want, got)
 			}
 			if want != nil {

@@ -27,9 +27,6 @@ func (l *testLinker) compiler(host *ssa.Package) *packageCompiler {
 	// Generated factories use predeclared identifiers in the host scope.
 	if !testingSchedtest(host) && !c.shadow {
 		c.specialize = emitTypedTemplate
-		if compiler.TestHost != nil {
-			c.specialize = emitFixtureTemplate
-		}
 	}
 	return c
 }

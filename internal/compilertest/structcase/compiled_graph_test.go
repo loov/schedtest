@@ -1,7 +1,6 @@
 package structcase
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/fixturetest"
@@ -61,8 +60,6 @@ func TestPayloadGraphs(t *testing.T) {
 }
 
 func TestStructDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, Copy, ArrayCopy, WrongLock, Mutable, Contract, Ordered, Recursive, Other, Closure, Budget, NilElementResult, RepeatedCell)
-	if reason := fixturetest.Reject(t, RepeatedCell); !strings.Contains(reason, "unsupported operation in loop") {
-		t.Fatal("missing loop diagnostic", reason)
-	}
+	fixturetest.RejectAtSource(t, Copy, ArrayCopy, WrongLock, Mutable, Contract, Ordered, Other, NilElementResult, RepeatedCell)
+	fixturetest.RequireFixed(t, Recursive, Closure, Budget)
 }

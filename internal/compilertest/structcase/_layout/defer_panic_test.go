@@ -9,12 +9,7 @@ import (
 )
 
 func TestDeferPanic(t *testing.T) {
-	t.Run("inline", func(t *testing.T) {
-		checkDeferPanic(t, fixed_DeferPanic_machineSSA, func(s fixed_DeferPanic_worldSSA) int { return s.W0 })
-	})
-	t.Run("frame", func(t *testing.T) {
-		checkDeferPanic(t, frame_DeferPanic_machineSSA, func(s frame_DeferPanic_worldSSA) int { return s.W0 })
-	})
+	checkDeferPanic(t, fixed_DeferPanic_machineSSA, func(s fixed_DeferPanic_worldSSA) int { return s.Shared.X0 })
 }
 
 func deferPaths(yield func([]st.Choice, int) bool) {

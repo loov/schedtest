@@ -88,15 +88,6 @@ func emitTypedTemplate(fn *ssa.Function, a *analysis) (src compiler.Source, err 
 	return cfg.Machine(fn)
 }
 
-func emitFixtureTemplate(fn *ssa.Function, a *analysis) (src compiler.Source, err error) {
-	defer recoverFixed(fn, &err)
-	cfg, err := fixedConfig(fn, a)
-	if err != nil {
-		return nil, err
-	}
-	return compiler.TestHost.Fixed(fn, cfg)
-}
-
 func fixedConfig(fn *ssa.Function, a *analysis) (compiler.FixedConfig, error) {
 	// Match initialize, including a directive that acquires a lock.
 	p := &modelExecution{compiledProgram: &compiledProgram{analysis: *a}}

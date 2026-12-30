@@ -9,7 +9,5 @@ import (
 )
 
 func TestMain(*testing.M) {
-	fixturetest.Main(
-		fixturetest.Frame(helperOptions, pick[int]),
-	)
+	fixturetest.Main()
 }

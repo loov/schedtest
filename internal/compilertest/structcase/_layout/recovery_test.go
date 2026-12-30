@@ -9,12 +9,7 @@ import (
 )
 
 func TestRecoveredResult(t *testing.T) {
-	t.Run("inline", func(t *testing.T) {
-		checkRecoveredResult(t, fixed_RecoveredResult_machineSSA, func(s fixed_RecoveredResult_worldSSA) (int, int32) { return s.W0, s.W1 })
-	})
-	t.Run("frame", func(t *testing.T) {
-		checkRecoveredResult(t, frame_RecoveredResult_machineSSA, func(s frame_RecoveredResult_worldSSA) (int, int32) { return s.W0, s.W1 })
-	})
+	checkRecoveredResult(t, fixed_RecoveredResult_machineSSA, func(s fixed_RecoveredResult_worldSSA) (int, int32) { return s.Shared.X0, s.Shared.X1 })
 }
 
 func recoverPaths[S comparable](t *testing.T, m st.Machine[S], fields func(S) (int, int32)) [][]st.Choice {

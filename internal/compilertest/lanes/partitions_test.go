@@ -51,10 +51,15 @@ func TestLaneSchedules(t *testing.T) {
 
 func TestLaneDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, MultipleClosers)
-	fixturetest.RejectAtSource(t, WrongColumn, Expose, ViaPointer, IndexBranch, SliceCapacity, SliceEnd, SliceLeak, SliceOpen, InferredCallback)
-	fixturetest.RejectAtSource(t, Check, Mutable, Rebind, Escaping, Pointer, Alias, Conditional, Reversed, Outside, Generic, Captured, Partial)
-	fixturetest.RejectAtSource(t, FieldPointer, FieldHelper, FieldObserver, FieldClosure, OtherField, PointerRecord, WholeRecord, Undeclared, CheckedRecord, WrongUnlock, Relock, Unbalanced, ConditionalLock, LockEscape, DeferredLock, TryLock)
-	fixturetest.RejectAtSource(t, Changed, DifferentType, ReusedLiteral)
-	fixturetest.RejectAtSource(t, ChangedIndex, ChangedField, ExposedField, EscapingField, WrongElement, SideEffect, LoopIndex, ClosedIndex, BeforeIndex, AfterCopy)
-	fixturetest.RejectAtSource(t, PeerLeakWrite, PeerAddress, PeerLeak, PeerFour)
+	fixturetest.RejectAtSource(t, SliceCapacity, SliceEnd, SliceOpen)
+	fixturetest.RequireFixed(t, WrongColumn, Expose, ViaPointer, IndexBranch, SliceLeak, InferredCallback)
+	fixturetest.RejectAtSource(t, Rebind, Pointer, Outside, Partial)
+	fixturetest.RequireFixed(t, Check, Mutable, Escaping, Alias, Conditional, Reversed, Generic, Captured)
+	fixturetest.RejectAtSource(t, FieldPointer, FieldClosure, PointerRecord, WholeRecord, CheckedRecord, LockEscape, DeferredLock, TryLock)
+	fixturetest.RequireFixed(t, FieldHelper, FieldObserver, OtherField, Undeclared, WrongUnlock, Relock, Unbalanced, ConditionalLock)
+	fixturetest.RejectAtSource(t, DifferentType)
+	fixturetest.RequireFixed(t, Changed, ReusedLiteral)
+	fixturetest.RejectAtSource(t, ChangedField, EscapingField, ClosedIndex, AfterCopy)
+	fixturetest.RequireFixed(t, ChangedIndex, ExposedField, WrongElement, SideEffect, LoopIndex, BeforeIndex)
+	fixturetest.RequireFixed(t, PeerLeakWrite, PeerAddress, PeerLeak, PeerFour)
 }

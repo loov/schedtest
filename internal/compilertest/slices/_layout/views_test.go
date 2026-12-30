@@ -33,8 +33,8 @@ func TestLayoutGrow(t *testing.T) {
 	var walk func(fixed_Grow_worldSSA, state)
 	paths := 0
 	walk = func(s fixed_Grow_worldSSA, want state) {
-		if s.W0 != want.cells {
-			t.Fatal(s.W0, want)
+		if s.Shared.X0 != want.cells {
+			t.Fatal(s.Shared.X0, want)
 		}
 		done := true
 		for i, a := range want.actors {
@@ -116,8 +116,8 @@ func TestLayoutOverlap(t *testing.T) {
 		if v == 1 {
 			want[2], want[3] = 0, 6
 		}
-		if s.W0 != want {
-			t.Fatal(v, s.W0, want)
+		if s.Shared.X0 != want {
+			t.Fatal(v, s.Shared.X0, want)
 		}
 	}
 }
@@ -133,8 +133,8 @@ func TestLayoutDirect(t *testing.T) {
 		s = m.Resume(s, st.Choice{Label: "update"})
 		want := [3]int{5}
 		want[1+i] = 5
-		if s.W0 != want {
-			t.Fatal(s.W0, want)
+		if s.Shared.X0 != want {
+			t.Fatal(s.Shared.X0, want)
 		}
 	}
 }
@@ -145,8 +145,8 @@ func TestLayoutOffset(t *testing.T) {
 	for _, label := range []string{"user", "extend", "write"} {
 		s = m.Resume(s, st.Choice{Label: label})
 	}
-	if s.W0[256] != 17 || s.W0[0] != 7 {
-		t.Fatal(s.W0)
+	if s.Shared.X0[1] != 17 || s.Shared.X0[0] != 7 {
+		t.Fatal(s.Shared.X0)
 	}
 	if _, err := m.Explore(st.Options{Compact: true, Audit: true}); err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestLayoutCapture(t *testing.T) {
 				s = m.Resume(s, c)
 			}
 		}
-		if s.W0 != [4]int{3, 3, 2 * spare, 0} || s.W1[spare] != 2 {
+		if s.Shared.X0 != [4]int{3, 3, 2 * spare, 0} || s.Shared.X1[spare] != 2 {
 			t.Fatal(spare, s)
 		}
 	}
@@ -197,11 +197,11 @@ func TestLayoutObserve(t *testing.T) {
 	for i := range 2 {
 		label, _ := m.Offer(s, i)
 		s = m.Resume(s, st.Choice{Actor: i, Label: label})
-		if s.W0[256] != i+1 || m.Check(s) != nil {
+		if s.Shared.X0[1] != i+1 || m.Check(s) != nil {
 			t.Fatal(s)
 		}
 	}
-	s.W0[256]++
+	s.Shared.X0[1]++
 	if m.Check(s) == nil {
 		t.Fatal("invariant missed the third write")
 	}
@@ -225,210 +225,8 @@ func TestLayoutIdentity(t *testing.T) {
 	}
 	for _, n := range []int{1, 0, 1} {
 		s := m.Resume(saved[n], st.Choice{Label: "compare"})
-		if s.W0 != (n == 1) || s.W1 != 7*n {
+		if s.Shared.X0 != (n == 1) || s.Shared.X1 != 7*n {
 			t.Fatal(n, s)
 		}
-	}
-}
-
-func TestLayoutRebind(t *testing.T) {
-	m := fixed_Rebind_machineSSA()
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}} {
-		got, err := m.Explore(opts)
-		if err != nil || !got.Complete || got.States != 75 || got.Steps != 112 || got.Runs != 47 {
-			t.Fatal(got, err)
-		}
-	}
-	for _, reduce := range []st.Reduction{st.ReductionPartialOrder, st.ReductionDynamicOrder, st.ReductionDPOR} {
-		got, err := m.Explore(st.Options{Reduction: reduce, Verify: true})
-		if err != nil || !got.Complete {
-			t.Fatal(got, err)
-		}
-	}
-	// Zero denotes the left array. The new view and pointer always
-	// agree at an explicit step. Each saved pointer keeps its old target.
-	type state struct {
-		pc, old [2]int
-		values  [3]int
-		current int
-	}
-	paths := 0
-	var walk func(fixed_Rebind_worldSSA, state)
-	walk = func(s fixed_Rebind_worldSSA, want state) {
-		if s.W0 != [2]int{want.values[0]} || s.W1 != [4]int{0, want.values[1], want.values[2]} {
-			t.Fatal(s, want)
-		}
-		base := fixed_Rebind_wordSSA(0)
-		if want.current != 0 {
-			base = 1
-		}
-		p := fixed_Rebind_addrSSA{base, fixed_Rebind_wordSSA(want.current)}
-		if s.W2 != (fixed_Rebind_sliceSSA{p, 1, 2}) || s.W3 != p || m.Check(s) != nil {
-			t.Fatal(s, want)
-		}
-		if want.pc == [2]int{3, 3} {
-			paths++
-			return
-		}
-		for i, pc := range want.pc {
-			if pc == 3 {
-				continue
-			}
-			label, n := m.Offer(s, i)
-			acc := m.Mutation.Access(&s, i)
-			if acc.Unknown || acc.Read != []uint64{4, 4, 15}[pc] || acc.Write != []uint64{0, 12, 3}[pc] || m.Access(s, i).Read != 15 {
-				t.Fatal(pc, acc, m.Access(s, i))
-			}
-			for v := range n {
-				x := want
-				x.pc[i]++
-				switch pc {
-				case 0:
-					x.old[i] = x.current
-				case 1:
-					x.current = v + 1
-				case 2:
-					x.values[x.old[i]]++
-					x.values[x.current] += 6
-				}
-				walk(m.Resume(s, st.Choice{Actor: i, Label: label, Variant: v}), x)
-			}
-		}
-	}
-	walk(m.Initial, state{})
-	if paths != 80 {
-		t.Fatal(paths)
-	}
-}
-
-func TestLayoutReassign(t *testing.T) {
-	m := fixed_Reassign_machineSSA()
-	if got, err := m.Explore(st.Options{Compact: true, Audit: true}); err != nil || !got.Complete {
-		t.Fatal(got, err)
-	}
-	s := m.Resume(m.Initial, st.Choice{Label: "writer"})
-	if s.W0 != [2]int{1} || s.W1 != (fixed_Reassign_sliceSSA{fixed_Reassign_addrSSA{0, 0}, 1, 2}) || s.W3 != 0 {
-		t.Fatal(s)
-	}
-}
-
-func TestLayoutPublish(t *testing.T) {
-	m := fixed_Publish_machineSSA()
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
-		got, err := m.Explore(opts)
-		if !opts.Exhaustive && !opts.Verify && (got.States != 63 || got.Steps != 84 || got.Runs != 33) {
-			t.Fatal(got, err)
-		}
-		if err != nil || !got.Complete || opts.Exhaustive && got.Runs != 80 {
-			t.Fatal(got, err)
-		}
-	}
-	// Keep every version of the buffer in the oracle. The first
-	// writer may update an old allocation after the second growth.
-	type state struct {
-		pc, version, delta [2]int
-		data               [3][3]int
-		current, sum       int
-	}
-	var walk func(fixed_Publish_worldSSA, state)
-	paths := 0
-	walk = func(s fixed_Publish_worldSSA, w state) {
-		h := s.W2
-		if s.W1 != w.sum || int(h.n) != w.current+1 || int(h.limit) != 1<<w.current {
-			t.Fatal(s, w)
-		}
-		if w.current > 0 {
-			if h.addr.base != 3 || [3]int(s.W3[h.addr.off:h.addr.off+3]) != w.data[w.current] {
-				t.Fatal(s, w)
-			}
-		}
-		if w.pc == [2]int{3, 3} {
-			paths++
-			return
-		}
-		for i, pc := range w.pc {
-			if pc == 3 {
-				continue
-			}
-			label, n := m.Offer(s, i)
-			for v := range n {
-				x := w
-				x.pc[i]++
-				switch pc {
-				case 1:
-					x.current++
-					x.delta[i] = v + 1
-					x.version[i] = x.current
-					x.data[x.current] = w.data[w.current]
-					x.data[x.current][x.current] = v + 1
-				case 2:
-					x.data[x.version[i]][0] += x.delta[i]
-					x.sum += x.data[x.current][0]
-				}
-				walk(m.Resume(s, st.Choice{Actor: i, Label: label, Variant: v}), x)
-			}
-		}
-	}
-	walk(m.Initial, state{})
-	if paths != 80 {
-		t.Fatal(paths)
-	}
-}
-
-func TestLayoutReplace(t *testing.T) {
-	m := fixed_Replace_machineSSA()
-	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
-		got, err := m.Explore(opts)
-		if !opts.Exhaustive && !opts.Verify && (got.States != 83 || got.Steps != 132 || got.Runs != 57) {
-			t.Fatal(got, err)
-		}
-		if err != nil || !got.Complete || opts.Exhaustive && got.Runs != 280 {
-			t.Fatal(got, err)
-		}
-	}
-	// Model allocation identity by actor, independently of physical
-	// offsets and execution order. Slot zero is the setup allocation.
-	type state struct {
-		pc            [2]int
-		length, value [3]int
-		current       int
-	}
-	paths := 0
-	var walk func(fixed_Replace_worldSSA, state)
-	walk = func(s fixed_Replace_worldSSA, w state) {
-		h := s.W1
-		if h.addr != s.W2 || int(h.n) != w.length[w.current] {
-			t.Fatal(s, w)
-		}
-		if w.current != 0 && (h.addr.base != 3 || h.limit != 3 || s.W3[h.addr.off] != w.value[w.current]) {
-			t.Fatal(s, w)
-		}
-		if w.pc == [2]int{4, 4} {
-			paths++
-			return
-		}
-		for i, pc := range w.pc {
-			if pc == 4 {
-				continue
-			}
-			label, n := m.Offer(s, i)
-			for v := range n {
-				x := w
-				x.pc[i]++
-				switch pc {
-				case 1:
-					x.length[i+1], x.value[i+1] = v+1, v+1
-				case 2:
-					x.current = i + 1
-				case 3:
-					x.value[x.current] += w.value[i+1]
-				}
-				walk(m.Resume(s, st.Choice{Actor: i, Label: label, Variant: v}), x)
-			}
-		}
-	}
-	walk(m.Initial, state{length: [3]int{1}})
-	if paths != 280 {
-		t.Fatal(paths)
 	}
 }

@@ -14,8 +14,7 @@ type divideOutcome struct {
 }
 
 func TestDeferredDivide(t *testing.T) {
-	t.Run("inline", func(t *testing.T) { checkDeferredDivide(t, fixed_DeferredDivide_machineSSA) })
-	t.Run("frame", func(t *testing.T) { checkDeferredDivide(t, frame_DeferredDivide_machineSSA) })
+	checkDeferredDivide(t, fixed_DeferredDivide_machineSSA)
 }
 
 // Either actor can park first. Follow every prefix through the handoff,

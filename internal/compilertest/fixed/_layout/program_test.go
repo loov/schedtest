@@ -31,11 +31,11 @@ func TestPageHits(t *testing.T) {
 	old := step(m.Initial, 0, "handler[0]")
 	one := step(step(step(m.Initial, 1, "handler[1]"), 1, "render"), 1, "store")
 	newer := step(one, 0, "handler[0]")
-	if finish(old).W0 != 1 || finish(newer).W0 != 2 || finish(old).W0 != 1 {
+	if finish(old).Shared.X0 != 1 || finish(newer).Shared.X0 != 2 || finish(old).Shared.X0 != 1 {
 		t.Fatal("wrong continuation")
 	}
 	m.Check = func(s fixed_PageHits_worldSSA) error {
-		if s.W0 != s.W1 {
+		if s.Shared.X0 != s.Shared.X1 {
 			return st.Violation("lost hit")
 		}
 		return nil

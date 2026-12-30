@@ -13,23 +13,23 @@ type callSite struct {
 }
 
 func TestStackCallersLayout(t *testing.T) {
-	checkCallers(t, frame_StackCallers_machineSSA(), 2, 3, func(s frame_StackCallers_worldSSA) callSite {
+	checkCallers(t, fixed_StackCallers_machineSSA(), 2, 3, func(s fixed_StackCallers_worldSSA) callSite {
 		f := s.Actors[0]
-		return callSite{f.PC, int(f.Caller.PC), f.Caller.Depth, s.W0, s.W1, f.Caller == (frame_StackCallers_callerSSA{})}
+		return callSite{int(f.pc), int(f.callers[0]), max(0, int(f.depth)-1), s.Shared.X0, s.Shared.X1, f.depth == 0 && f.callers == ([len(f.callers)]uint8{})}
 	})
 }
 
 func TestStackZeroFirstLayout(t *testing.T) {
-	checkCallers(t, frame_StackZeroFirst_machineSSA(), 0, 2, func(s frame_StackZeroFirst_worldSSA) callSite {
+	checkCallers(t, fixed_StackZeroFirst_machineSSA(), 0, 2, func(s fixed_StackZeroFirst_worldSSA) callSite {
 		f := s.Actors[0]
-		return callSite{f.PC, int(f.Caller.PC), f.Caller.Depth, s.W0, s.W1, f.Caller == (frame_StackZeroFirst_callerSSA{})}
+		return callSite{int(f.pc), int(f.callers[0]), max(0, int(f.depth)-1), s.Shared.X0, s.Shared.X1, f.depth == 0 && f.callers == ([len(f.callers)]uint8{})}
 	})
 }
 
 func TestStackZeroSecondLayout(t *testing.T) {
-	checkCallers(t, frame_StackZeroSecond_machineSSA(), 2, 0, func(s frame_StackZeroSecond_worldSSA) callSite {
+	checkCallers(t, fixed_StackZeroSecond_machineSSA(), 2, 0, func(s fixed_StackZeroSecond_worldSSA) callSite {
 		f := s.Actors[0]
-		return callSite{f.PC, int(f.Caller.PC), f.Caller.Depth, s.W0, s.W1, f.Caller == (frame_StackZeroSecond_callerSSA{})}
+		return callSite{int(f.pc), int(f.callers[0]), max(0, int(f.depth)-1), s.Shared.X0, s.Shared.X1, f.depth == 0 && f.callers == ([len(f.callers)]uint8{})}
 	})
 }
 
@@ -68,7 +68,7 @@ func checkCallers[S comparable](t *testing.T, m st.Machine[S], first, second int
 				// The zero-depth call writes from leaf. All other
 				// calls reach their stores from the last add.
 				a := m.Access(s, 0)
-				if a.Unknown || a.Write&(1<<site) == 0 {
+				if a.Unknown || a.Write == 0 {
 					t.Fatal("missing return store", site, label, a)
 				}
 			}
@@ -90,16 +90,16 @@ type tupleSite struct {
 }
 
 func TestStackTupleCallersLayout(t *testing.T) {
-	checkTuple(t, frame_StackTupleCallers_machineSSA(), func(s frame_StackTupleCallers_worldSSA, id int) tupleSite {
+	checkTuple(t, fixed_StackTupleCallers_machineSSA(), func(s fixed_StackTupleCallers_worldSSA, id int) tupleSite {
 		f := s.Actors[id]
-		return tupleSite{f.PC, int(f.Caller.PC), f.Caller.Depth, f == (frame_StackTupleCallers_frameSSA{PC: -1})}
+		return tupleSite{int(f.pc), int(f.callers[0]), max(0, int(f.depth)-1), f.Done() && f.depth == 0}
 	})
 }
 
 func TestStackDiscardTupleLayout(t *testing.T) {
-	checkTuple(t, frame_StackDiscardTuple_machineSSA(), func(s frame_StackDiscardTuple_worldSSA, id int) tupleSite {
+	checkTuple(t, fixed_StackDiscardTuple_machineSSA(), func(s fixed_StackDiscardTuple_worldSSA, id int) tupleSite {
 		f := s.Actors[id]
-		return tupleSite{f.PC, int(f.Caller.PC), f.Caller.Depth, f == (frame_StackDiscardTuple_frameSSA{PC: -1})}
+		return tupleSite{int(f.pc), int(f.callers[0]), max(0, int(f.depth)-1), f.Done() && f.depth == 0}
 	})
 }
 

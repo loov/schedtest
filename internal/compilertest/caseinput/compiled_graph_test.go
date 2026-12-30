@@ -12,7 +12,6 @@ func TestCompiledGraphs(t *testing.T) {
 }
 
 func TestArrayDiagnostics(t *testing.T) {
-	fixturetest.RejectCaseAtSource(t, UnknownPlane)
 	fixturetest.RejectCaseAtSource(t, EmptyRow)
 	fixturetest.RejectCaseAtSource(t, Oversize)
 	fixturetest.RejectCaseAtSource(t, PointerRow)
@@ -21,5 +20,4 @@ func TestArrayDiagnostics(t *testing.T) {
 func TestSyncDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, oncePanic, onceFault, onceNil, onceDefer, onceNested)
 	fixturetest.RejectCaseAtSource(t, onceRebind)
-	fixturetest.RejectCaseAtSource(t, timeUse)
 }

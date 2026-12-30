@@ -7,8 +7,7 @@ import (
 )
 
 func TestRecoverBool(t *testing.T) {
-	t.Run("inline", func(t *testing.T) { checkRecoverBool(t, fixed_RecoverBool_machineSSA) })
-	t.Run("frame", func(t *testing.T) { checkRecoverBool(t, frame_RecoverBool_machineSSA) })
+	checkRecoverBool(t, fixed_RecoverBool_machineSSA)
 }
 
 // Only index two returns normally. Zero panics explicitly, one

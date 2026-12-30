@@ -16,5 +16,6 @@ func TestCompiledGraphs(t *testing.T) {
 }
 
 func TestFixedDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, Mutable, ActorStore, Escaped, UnknownCapture, Blocking, Dynamic, Nil, Foreign)
+	fixturetest.RejectAtSource(t, Mutable, ActorStore, Escaped, Dynamic, Nil, Foreign)
+	fixturetest.RequireFixed(t, UnknownCapture, Blocking)
 }

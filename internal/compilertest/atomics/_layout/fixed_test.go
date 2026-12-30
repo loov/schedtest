@@ -19,12 +19,12 @@ func TestLayoutPanic(t *testing.T) {
 			if got != label || k <= c.Variant || f.Check(b) != nil {
 				t.Fatal(v, i, got, k, b)
 			}
-			if i == 3 && b.W0 != 4 {
+			if i == 3 && b.Shared.X0 != 4 {
 				t.Fatal("inner defer", b)
 			}
 			b = f.Resume(b, c)
 		}
-		if f.Check(b) == nil || b.W0 != int64(v) {
+		if f.Check(b) == nil || b.Shared.X0 != int64(v) {
 			t.Fatal("outer defer", v, b)
 		}
 	}
@@ -151,7 +151,7 @@ func TestLayoutCompete(t *testing.T) {
 			t.Fatal("extra merge", b, prev, a)
 		}
 		forward[a], reverse[b] = b, a
-		if a.total != b.W0 || a.flag != b.W1 || p.Check(a) != nil || f.Check(b) != nil {
+		if a.total != b.Shared.X0 || a.flag != b.Shared.X1 || p.Check(a) != nil || f.Check(b) != nil {
 			t.Fatal(a, b)
 		}
 		before := steps

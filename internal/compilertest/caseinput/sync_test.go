@@ -122,3 +122,9 @@ func setOnce(s *st.Scenario, x *syncInput) {
 		}
 	})
 }
+
+func onceRebind(s *st.Scenario, x *syncInput) {
+	s.Go("actor", func(*st.Actor) {
+		x.Once.Do(func() { x = nil })
+	})
+}

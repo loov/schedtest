@@ -9,8 +9,7 @@ import (
 )
 
 func TestDeferredReceivePanic(t *testing.T) {
-	t.Run("inline", func(t *testing.T) { checkDeferredReceivePanic(t, fixed_DeferredReceivePanic_machineSSA) })
-	t.Run("frame", func(t *testing.T) { checkDeferredReceivePanic(t, frame_DeferredReceivePanic_machineSSA) })
+	checkDeferredReceivePanic(t, fixed_DeferredReceivePanic_machineSSA)
 }
 
 func checkDeferredReceivePanic[S comparable](t *testing.T, fixed func() st.Machine[S]) {

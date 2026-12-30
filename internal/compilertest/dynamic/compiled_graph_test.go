@@ -13,11 +13,12 @@ func TestCompiledGraphs(t *testing.T) {
 }
 
 func TestFixedDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, externalDefer, conditionalDefer, dynamicChannel)
+	fixturetest.RejectAtSource(t, dynamicChannel)
+	fixturetest.RequireFixed(t, externalDefer, conditionalDefer)
 }
 
 func TestFrameGraphs(t *testing.T) {
-	fixturetest.CompareFrames(t, recursiveFrames, fixturetest.Expected{States: 10, Steps: 13, Runs: 4, Paths: 4})
-	fixturetest.CompareFrames(t, handoffFrames, fixturetest.Expected{States: 14, Steps: 23, Runs: 10, Paths: 18})
-	fixturetest.CompareFrames(t, closedFrames, fixturetest.Expected{States: 4, Steps: 5, Runs: 2, Paths: 2})
+	fixturetest.Graph(t, recursiveFrames, fixturetest.Expected{States: 10, Steps: 13, Runs: 4, Paths: 4})
+	fixturetest.Graph(t, handoffFrames, fixturetest.Expected{States: 14, Steps: 23, Runs: 10, Paths: 18})
+	fixturetest.Graph(t, closedFrames, fixturetest.Expected{States: 4, Steps: 5, Runs: 2, Paths: 2})
 }

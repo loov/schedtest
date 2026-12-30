@@ -33,5 +33,5 @@ func TestCompiledGraphs(t *testing.T) {
 func TestFixedDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, Rebound, Unsupported, NilWrite, CheckWrite, TooLarge, Growing)
 	fixturetest.RejectAtSource(t, UnknownSize, MapEscape, ChangedOperand, PausedOperand)
-	fixturetest.SharedRejectAtSource(t, Borrow, LocalRange)
+	fixturetest.RequireShared(t, Borrow, LocalRange)
 }

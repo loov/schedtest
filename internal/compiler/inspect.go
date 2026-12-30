@@ -6,7 +6,6 @@ import "golang.org/x/tools/go/ssa"
 // Bind can reserve a prefix for a concrete layout. An empty prefix lets
 // the linker share identical factories as usual.
 var TestHost interface {
-	Fixed(fn *ssa.Function, cfg FixedConfig) (Source, error)
 	Bind(fn *ssa.Function, layout TestLayout) string
 	Files() ([]Source, error)
 }

@@ -62,9 +62,3 @@ func onceNested(s *st.Scenario) {
 	var once sync.Once
 	s.Go("actor", func(*st.Actor) { once.Do(func() { once.Do(func() {}) }) })
 }
-
-func onceRebind(s *st.Scenario, x *syncInput) {
-	s.Go("actor", func(*st.Actor) {
-		x.Once.Do(func() { x = nil })
-	})
-}

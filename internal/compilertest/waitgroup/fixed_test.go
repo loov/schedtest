@@ -14,5 +14,6 @@ func TestFixedGraphs(t *testing.T) {
 }
 
 func TestFixedDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, LoopDefer, NoProgress, Spin, Extra, Duplicate, Underflow, Overflow, Add, Indirect, Repeated, DeferredWait)
+	fixturetest.RejectAtSource(t, LoopDefer, Underflow, Overflow, Indirect, DeferredWait)
+	fixturetest.RequireFixed(t, NoProgress, Spin, Extra, Duplicate, Add, Repeated)
 }

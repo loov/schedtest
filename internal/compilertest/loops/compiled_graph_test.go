@@ -22,8 +22,10 @@ func TestCompiledGraphs(t *testing.T) {
 }
 
 func TestFixedDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, changing, allocating, growingText, helperBudget)
-	fixturetest.RejectAtSource(t, loopUnmatched, loopInitial, loopWrong, loopPartial, loopPartialHelper, loopDeferred, loopRead)
+	fixturetest.RejectAtSource(t, allocating)
+	fixturetest.RequireFixed(t, changing, growingText, helperBudget)
+	fixturetest.RejectAtSource(t, loopDeferred)
+	fixturetest.RequireFixed(t, loopUnmatched, loopInitial, loopWrong, loopPartial, loopPartialHelper, loopRead)
 	fixturetest.RequireFixed(t, unlimited, descending, overBudget, skipIncrement, skipTest, wrapping)
 }
 

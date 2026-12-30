@@ -8,7 +8,7 @@ import (
 )
 
 func TestRecursionLayout(t *testing.T) {
-	m := frame_Recursion_machineSSA()
+	m := fixed_Recursion_machineSSA()
 	state := m.Initial
 	step := func(label string, variant int) {
 		t.Helper()
@@ -20,36 +20,36 @@ func TestRecursionLayout(t *testing.T) {
 	}
 	step("rec", 0)
 	step("depth", 3)
-	pc := state.Actors[0].PC
+	pc := state.Actors[0].pc
 	for i := range 3 {
 		f := state.Actors[0]
-		if f.PC != pc || f.Caller.Depth != i {
+		if f.pc != pc || int(f.depth) != i+1 {
 			t.Fatal("expected one recursive body", i, f)
 		}
 		step("bit", 1)
 	}
-	if state.Actors[0].Caller.Depth != 3 {
+	if state.Actors[0].depth != 4 {
 		t.Fatal("wrong depth at leaf", state)
 	}
 	step("leaf", 0)
-	pc = state.Actors[0].PC
+	pc = state.Actors[0].pc
 	for i := 2; i >= 0; i-- {
 		f := state.Actors[0]
-		if f.PC != pc || f.Caller.Depth != i || f.Caller.Stack[i] != (frame_Recursion_stackSSA{}) {
+		if f.pc != pc || int(f.depth) != i+1 || f.callers[i+1] != 0 || f.frame8_0[i] != 0 {
 			t.Fatal("wrong return or retained a dead frame", i, f)
 		}
 		step("back", 0)
 	}
-	if state.Actors[0].PC >= 0 {
+	if !state.Actors[0].Done() || m.Check(state) != nil {
 		t.Fatal("wrong sum", state)
 	}
 }
 
 func TestDeepSumLayout(t *testing.T) {
-	m := frame_DeepSum_machineSSA()
+	m := fixed_DeepSum_machineSSA()
 	s := m.Initial
-	if size := unsafe.Sizeof(s.Actors[0].Caller); size > unsafe.Sizeof(int(0)) {
-		t.Fatal("literal countdown retained per-level data", size)
+	if size := unsafe.Sizeof(s.Actors[0]); size > 32 {
+		t.Fatal("oversized countdown stack", size)
 	}
 	for depth := 16; depth >= 0; depth-- {
 		label, n := m.Offer(s, 0)
@@ -57,16 +57,16 @@ func TestDeepSumLayout(t *testing.T) {
 			t.Fatal(depth, label, n)
 		}
 		s = m.Resume(s, st.Choice{Label: label})
-		if got := s.Actors[0].Caller.Depth; got != depth {
+		if got := int(s.Actors[0].depth); got != depth+1 {
 			t.Fatal("expected depth", depth, "got", got)
 		}
 	}
 }
 
 func TestStackChoiceLayout(t *testing.T) {
-	m := frame_StackChoice_machineSSA()
+	m := fixed_StackChoice_machineSSA()
 	// The landing, depth and three live actor values suffice.
-	if size := unsafe.Sizeof(frame_StackChoice_callerSSA{}); size > 5*unsafe.Sizeof(int(0)) {
+	if size := unsafe.Sizeof(m.Initial.Actors[0]); size > 5*unsafe.Sizeof(int(0)) {
 		t.Fatal("duplicated a live countdown", size)
 	}
 	s := m.Initial
@@ -78,9 +78,9 @@ func TestStackChoiceLayout(t *testing.T) {
 		s = m.Resume(s, st.Choice{Label: label, Variant: variant})
 	}
 	step("caller", 0)
-	leaf := s.Actors[0].PC
+	leaf := s.Actors[0].pc
 	step("leaf", 0)
-	add := s.Actors[0].PC
+	add := s.Actors[0].pc
 	for range 3 {
 		step("add", 0)
 	}
@@ -88,21 +88,21 @@ func TestStackChoiceLayout(t *testing.T) {
 	for _, n := range []int{2, 0, 1} {
 		s = saved
 		step("depth", n)
-		if f := s.Actors[0]; f.PC != leaf || f.Caller.Depth != n {
+		if f := s.Actors[0]; f.pc != leaf || int(f.depth) != n+1 {
 			t.Fatal("wrong stack at chosen depth", n, f)
 		}
 		step("leaf", 0)
 		for d := n - 1; d >= 0; d-- {
-			if f := s.Actors[0]; f.PC != add || f.Caller.Depth != d {
+			if f := s.Actors[0]; f.pc != add || int(f.depth) != d+1 {
 				t.Fatal("wrong return", d, f)
 			}
 			step("add", 0)
 		}
-		if f := s.Actors[0]; f.PC != leaf || f.Caller.Depth != 0 {
+		if f := s.Actors[0]; f.pc != leaf || f.depth != 1 {
 			t.Fatal("wrong zero-depth call", f)
 		}
 		step("leaf", 0)
-		if f := s.Actors[0]; f.Caller != (frame_StackChoice_callerSSA{}) {
+		if f := s.Actors[0]; f.callers != m.Initial.Actors[0].callers || f.depth != 0 {
 			t.Fatal("retained caller", f)
 		}
 		step("done", 0)
@@ -110,7 +110,7 @@ func TestStackChoiceLayout(t *testing.T) {
 }
 
 func TestStackConsumedChoiceLayout(t *testing.T) {
-	m := frame_StackConsumedChoice_machineSSA()
+	m := fixed_StackConsumedChoice_machineSSA()
 	for n, want := range []int{6, 7, 9} {
 		s := m.Initial
 		for i := 0; i < 7+n; i++ {
@@ -126,13 +126,13 @@ func TestStackConsumedChoiceLayout(t *testing.T) {
 			}
 			s = m.Resume(s, c)
 			f := s.Actors[0]
-			for _, slot := range f.Caller.Stack[f.Caller.Depth:] {
-				if slot != (frame_StackConsumedChoice_stackSSA{}) {
+			for _, slot := range f.callers[f.depth:] {
+				if slot != 0 {
 					t.Fatal("retained depth", s)
 				}
 			}
 		}
-		if label, count := m.Offer(s, 0); label != "done" || count != 1 || s.W0 != want {
+		if label, count := m.Offer(s, 0); label != "done" || count != 1 || s.Shared.X0 != want {
 			t.Fatal("wrong sum", n, want, s)
 		}
 	}

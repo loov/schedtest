@@ -195,3 +195,23 @@ func expectedDrain(x input) (maxGot, runs int) {
 	}
 	return 12 + x.Count, 11
 }
+
+func TestPlaneInput(t *testing.T) {
+	m, err := fixed_UnknownPlane_machineSSA([2][3][4]int{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := m.Explore(st.Options{Exhaustive: true}); err != nil || !got.Complete || got.Runs != 2 {
+		t.Fatal(got, err)
+	}
+}
+
+func TestTimeInput(t *testing.T) {
+	m, err := fixed_timeUse_machineSSA(new(syncInput))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := m.Explore(st.Options{}); err != nil || !got.Complete || got.Runs != 1 {
+		t.Fatal(got, err)
+	}
+}

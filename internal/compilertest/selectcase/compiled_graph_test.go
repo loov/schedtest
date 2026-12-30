@@ -56,18 +56,16 @@ func TestSharedChannels(t *testing.T) {
 }
 
 func TestChannelDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, MixedClose, LoopClose, Records, Both, CloseFirst,
-		Twice, Later, Rebind, ReboundAlias, AliasClose, Missing, Pointers)
-	fixturetest.RejectAtSource(t, FullSetup, BlockedSetup, ClosedSetup,
-		ClosedTwiceSetup, SendAfterSetup, CloseAfterSetup, DisabledPointer)
-	fixturetest.RejectAtSource(t, DeferredEarly, DeferredOther, DeferredLater,
-		DeferredTwice, DeferredMix, DeferredLoop, DeferredNil, DeferredRebind,
-		DeferredPointer, DeferredClosure, OptionalStore)
+	fixturetest.RejectAtSource(t, Records, Rebind, Pointers)
+	fixturetest.RequireFixed(t, MixedClose, LoopClose, Both, CloseFirst, Twice, Later, ReboundAlias, AliasClose, Missing)
+	fixturetest.RejectAtSource(t, FullSetup, BlockedSetup, ClosedSetup, ClosedTwiceSetup, DisabledPointer)
+	fixturetest.RequireFixed(t, SendAfterSetup, CloseAfterSetup)
+	fixturetest.RejectAtSource(t, DeferredLoop, DeferredRebind, DeferredPointer, DeferredClosure)
+	fixturetest.RequireFixed(t, DeferredEarly, DeferredOther, DeferredLater, DeferredTwice, DeferredMix, DeferredNil, OptionalStore)
 }
 
 func TestPanicDiagnostics(t *testing.T) {
-	fixturetest.RejectAtSource(t, PointerPanic, BoxedPanic, RecoverBuiltin,
-		helperPointerPanic, MethodPanic)
-	fixturetest.RejectAtSource(t, LateEffect, LateCall, RepeatedPanic,
-		LatePointer, HelperReplacement, ConditionalReplacement)
+	fixturetest.RejectAtSource(t, PointerPanic, BoxedPanic, RecoverBuiltin, helperPointerPanic, MethodPanic)
+	fixturetest.RejectAtSource(t, LateEffect, LateCall, RepeatedPanic, LatePointer)
+	fixturetest.RequireFixed(t, HelperReplacement, ConditionalReplacement)
 }
