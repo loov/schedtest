@@ -559,3 +559,18 @@ func TestImporterWorkspace(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildCacheDir(t *testing.T) {
+	parent, child := t.TempDir(), t.TempDir()
+	t.Setenv("GOCACHE", parent)
+	for _, tc := range []struct{ dir, want string }{{child, child}, {"", parent}} {
+		b := Build{Context: t.Context(), CacheDir: tc.dir}
+		out, err := b.goCommand(".", "env", "GOCACHE")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(string(out)); got != tc.want {
+			t.Fatalf("GOCACHE = %q, want %q", got, tc.want)
+		}
+	}
+}

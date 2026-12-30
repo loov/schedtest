@@ -84,7 +84,7 @@ func TestCompiledFrameBoundary(t *testing.T) {
 	fixture := filepath.Join(t.TempDir(), "probe.go")
 	writeTestFile(t, fixture, probeFrameBoundary)
 	files[filepath.Join(meta.Dir, "frame_boundary_test.go")] = fixture
-	bin, err := buildOverlayTest(t, b, meta, tmp, files)
+	bin, err := buildOverlayTest(t, b, meta.Dir, tmp, files)
 	if err != nil {
 		t.Fatal(err)
 	}

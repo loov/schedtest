@@ -33,9 +33,10 @@ import (
 // The zero Build follows the environment and, unless Installed is set, the
 // flags this binary was built with.
 type Build struct {
-	Context context.Context // stops go list, or nil
-	Flags   []string        // go build flags, such as -tags=integration
-	Fuzz    bool            // instrument the test binary for coverage-guided fuzzing
+	Context  context.Context // stops the go command, or nil
+	CacheDir string          // override GOCACHE for an isolated build
+	Flags    []string        // go build flags, such as -tags=integration
+	Fuzz     bool            // instrument the test binary for coverage-guided fuzzing
 }
 
 // Installed marks a command that was built on its own, such as schedtest. It
@@ -647,6 +648,9 @@ func (b Build) goCommand(dir string, args ...string) ([]byte, error) {
 			cmd.Env = append(cmd.Env, "GOTOOLCHAIN="+toolchain)
 		}
 		cmd.Env = append(cmd.Env, envFrom(settings())...)
+	}
+	if b.CacheDir != "" {
+		cmd.Env = append(cmd.Env, "GOCACHE="+b.CacheDir)
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

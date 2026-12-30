@@ -93,7 +93,7 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 	if err := c.finishBlocks(); err != nil {
 		t.Fatal(err)
 	}
-	bin, err := buildOverlayTest(t, b, meta, tmp, files)
+	bin, err := buildOverlayTest(t, b, meta.Dir, tmp, files)
 	if err != nil {
 		results = append(results, inventoryResult{Package: meta.ImportPath, Config: "default", Fixture: "package-build", Outcome: "build-failure", Diagnostic: err.Error()})
 		t.Fatal(err)
@@ -371,8 +371,8 @@ func checkSelections(t *testing.T, dir, bin string, pkg *ssa.Package, results *t
 	}
 }
 
-func buildOverlayTest(t *testing.T, b gosource.Build, meta gosource.Package, tmp string, files map[string]string) (string, error) {
+func buildOverlayTest(t *testing.T, b gosource.Build, dir, tmp string, files map[string]string) (string, error) {
 	t.Helper()
 	bin := filepath.Join(tmp, "package.test")
-	return bin, b.TestBinary(meta.Dir, bin, filepath.Join(tmp, "overlay.json"), boundaryTag, files)
+	return bin, b.TestBinary(dir, bin, filepath.Join(tmp, "overlay.json"), boundaryTag, files)
 }

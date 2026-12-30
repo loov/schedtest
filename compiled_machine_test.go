@@ -2,7 +2,6 @@ package schedtest
 
 import (
 	_ "embed"
-	"encoding/json"
 	"fmt"
 	"go/format"
 	"os"
@@ -47,42 +46,19 @@ func writeTestFile(t *testing.T, name string, b []byte) {
 func buildMachineTest(t *testing.T, dir string, src []byte, extra map[string]string) string {
 	t.Helper()
 	tmp := t.TempDir()
-	dest, err := filepath.Abs(filepath.Join(dir, "study_ssa_test.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
-		t.Fatal("would shadow", dest)
-	}
-	path := filepath.Join(tmp, "study.go")
-	writeTestFile(t, path, src)
 	if extra == nil {
 		extra = map[string]string{}
 	}
-	extra[dest] = path
-	overlay := filepath.Join(tmp, "overlay.json")
-	b, err := json.Marshal(map[string]any{"Replace": extra})
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeTestFile(t, overlay, b)
-	bin := filepath.Join(tmp, "study.test")
-	build := gosource.Build{}
-	env, err := build.GOFLAGS()
-	if err != nil {
-		t.Fatal(err)
-	}
-	args := append([]string{"test", "-c"}, build.TestFlags(env, boundaryTag)...)
-	args = append(args, "-overlay="+overlay, "-o", bin, ".")
-	cmd := exec.CommandContext(t.Context(), "go", args...)
-	cmd.Dir = dir
+	addFixtureSource(t, dir, extra, "machine", src)
+	build := gosource.Build{Context: t.Context()}
 	if os.Getenv("SCHEDTEST_STUDY_COLD") != "" {
-		// Isolate each child build. The host already loaded the SSA and
-		// can otherwise warm much of the cache before timing starts.
-		cmd.Env = append(cmd.Environ(), "GOCACHE="+filepath.Join(tmp, "cache"))
+		// Isolate each child build. Loading the SSA can otherwise warm
+		// much of the cache before timing starts.
+		build.CacheDir = filepath.Join(tmp, "cache")
 	}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s\n%s", err, out, src)
+	bin, err := buildOverlayTest(t, build, dir, tmp, extra)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, src)
 	}
 	return bin
 }
@@ -211,14 +187,7 @@ func addManagedReference(t *testing.T, dir string, files map[string]string, root
 			}
 		}
 	}
-	dest, err := filepath.Abs(filepath.Join(dir, "reference_ssa_test.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	code := referenceSource(pkg.Pkg.Name(), c.blocks, c.index)
-	path := filepath.Join(t.TempDir(), "reference.go")
-	writeTestFile(t, path, code)
-	files[dest] = path
+	addFixtureSource(t, dir, files, "reference", referenceSource(pkg.Pkg.Name(), c.blocks, c.index))
 }
 
 func compileFixedSetup(fn *ssa.Function) ([]byte, error) {

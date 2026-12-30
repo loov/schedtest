@@ -209,7 +209,7 @@ func TestCompiledFrameCoverage(t *testing.T) {
 	tmp := t.TempDir()
 	file := filepath.Join(tmp, "frames.go")
 	writeTestFile(t, file, referenceSource(meta.Name, shapes, index))
-	bin, err := buildOverlayTest(t, b, meta, tmp, map[string]string{filepath.Join(meta.Dir, "zz_schedtest_frames_test.go"): file})
+	bin, err := buildOverlayTest(t, b, meta.Dir, tmp, map[string]string{filepath.Join(meta.Dir, "zz_schedtest_frames_test.go"): file})
 	if err != nil {
 		t.Fatal(err)
 	}

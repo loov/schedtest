@@ -7,7 +7,6 @@ import (
 	gobuild "go/build"
 	"go/parser"
 	"go/token"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -245,9 +244,6 @@ func addFixtureSource(t *testing.T, dir string, files map[string]string, name st
 	if _, ok := files[dest]; ok {
 		t.Fatalf("duplicate fixture file %s", dest)
 	}
-	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
-		t.Fatalf("would shadow %s", dest)
-	}
 	path := filepath.Join(t.TempDir(), name+".go")
 	writeTestFile(t, path, src)
 	files[dest] = path
@@ -266,8 +262,13 @@ func fixtureResult(t *testing.T, dir, bin, id string, leaves ...string) (string,
 
 func TestFixtureDispatch(t *testing.T) {
 	const dir = "internal/compiler/testdata/dispatch"
+	// A fixture can depend on declarations provided by the caller's overlay.
+	base := map[string]string{}
+	addFixtureSource(t, dir, base, "caller", []byte("package dispatch\nconst fromCaller = 42\n"))
+	setTestOverlay(t, base)
+
 	d := fixtureDriver{}
-	d.add("inline.1", `func(t *testingSSA.T){}`)
+	d.add("inline.1", `func(t *testingSSA.T){_ = fromCaller}`)
 	d.add("removed", `func(t *testingSSA.T){t.Run("compiled",func(t *testingSSA.T){})}`)
 	d.add("inlineX1", `func(t *testingSSA.T){t.Fatal("wrong sibling")}`)
 	d.add("frame", `func(t *testingSSA.T){t.Skip("probe")}`)
