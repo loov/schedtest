@@ -32,10 +32,6 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
   m := @st.Machine[@worldSSA]{
    Initial:initial,
    Unstarted:func(w @worldSSA,id int)bool{return w.Actors[id].pc==0},
-   Terminal:func(w @worldSSA)error{
-    for i:=range w.Actors{if !w.Actors[i].Done(){return @st.Deadlock(i)}}
-    return nil
-   },
    Actors: len(initial.Actors),
    Access: func(s @worldSSA,id int)@st.Access{return access(&s,id)},
    Mutation: &@st.Mutation[@worldSSA]{
@@ -49,22 +45,11 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
    },
    Offer: func(s @worldSSA, id int)(string,int){return s.Offer(id)},
    Resume: func(s @worldSSA,c @st.Choice) @worldSSA {s.Resume(c.Actor,c.Variant);return s},
-   Check: func(w @worldSSA)error {
-    for i:=range w.Actors{
-     s:=&w.Actors[i]
-     if s.Limited {return @st.Limitation("typed execution limit")}
-     msg,panicType,assertion:=s.Fault()
-     if assertion {return @st.Violation(msg)}
-     if panicType!="" {return @st.NewModelPanic(msg,panicType)}
-     if msg!=""{return @st.Fault(msg)}
-    }
-    if site:=w.Invariant();site!=""{return @st.Violation(site)}
-    return nil
-   },
   }
-  labels:=make([]string,m.Actors)
-  for i:=range labels{labels[i],_=m.Initial.Offer(i)}
-  @st.BindLabels(&m,labels)
+ `)
+	c.bindObservers(&src)
+	src.Line(`
+  @st.BindLabels(&m,@worldSSALabels[:])
   @st.BindEntry(&m,nil)
   initial.Predicates(func(name string,cover bool,f func(*@worldSSA)bool){
    @st.BindPredicate(&m,name,func(s @worldSSA)bool{return f(&s)},cover)
@@ -73,6 +58,46 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	cfg.observations(c, &src)
 	src.Line("return m}")
 	return src, nil
+}
+
+func (c *compiler) bindObservers(src *link.Source) {
+	canFail := c.metered || c.depth == c.limit || len(c.faults) > 0
+	check := canFail
+	for _, item := range c.checks {
+		check = check || item.name == ""
+	}
+	if !check && len(c.blocked) == 0 {
+		return
+	}
+	src.Line("var observe @st.Observers[@worldSSA]")
+	if check {
+		src.Line("check:=func(w *@worldSSA)error{")
+		if canFail {
+			src.Line(`for i:=range w.Actors{
+     s:=&w.Actors[i]
+     if s.pc<=%d {continue}
+     if s.Limited() {return @st.Limitation("typed execution limit")}
+     msg,panicType,assertion:=s.Fault()
+     if assertion {return @st.Violation(msg)}
+     if panicType!="" {return @st.NewModelPanic(msg,panicType)}
+     return @st.Fault(msg)
+    }`, len(c.pc)+1)
+		}
+		src.Line(`if site:=w.Invariant();site!=""{return @st.Violation(site)}
+    return nil
+   }
+   observe.Check=check
+   m.Check=func(w @worldSSA)error{return check(&w)}`)
+	}
+	if len(c.blocked) > 0 {
+		src.Line(`terminal:=func(w *@worldSSA)error{
+    for i:=range w.Actors{if !w.Actors[i].Done(){return @st.Deadlock(i)}}
+    return nil
+   }
+   observe.Terminal=terminal
+   m.Terminal=func(w @worldSSA)error{return terminal(&w)}`)
+	}
+	src.Line("m.BindObservers(observe)")
 }
 
 func (cfg Config) observations(c *compiler, src *link.Source) {

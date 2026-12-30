@@ -64,8 +64,8 @@ func (c *compiler) emitDefers() {
 		field := c.cells[d.Call.Args[0]].field
 		c.line("if pending&(1<<%d)!=0{", i)
 		c.line("if !w.Shared.%s{", field)
-		c.faults = append(c.faults, fault{text: fixed.AssertionPrefix(d.Parent(), d.Pos()) + "sync: unlock of unlocked mutex"})
-		c.line("*s=%s{fault:%d,pc:%d};return false}", c.name, len(c.faults), len(c.pc)+1)
+		c.recordFault(fault{text: fixed.AssertionPrefix(d.Parent(), d.Pos()) + "sync: unlock of unlocked mutex"})
+		c.line("return false}")
 		c.line("w.Shared.%s=false}", field)
 	}
 	c.line("return true}")

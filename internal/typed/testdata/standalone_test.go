@@ -6,7 +6,7 @@ func TestStackLimit(t *testing.T) {
 	// This call recurses without any intervening scheduling point.
 	var s Increasing
 	s.Resume(0, 0)
-	if _, n := s.Offer(0); n != 0 || !s.Actors[0].Limited || hasFault(&s.Actors[0]) {
+	if _, n := s.Offer(0); n != 0 || !s.Actors[0].Limited() || hasFault(&s.Actors[0]) {
 		t.Fatalf("unbounded recursion: %+v", s)
 	}
 }
@@ -24,7 +24,7 @@ func TestSnapshot(t *testing.T) {
 			t.Fatal(label, n)
 		}
 		s.Resume(0, 0)
-		if _, n := s.Offer(0); n != 0 || s.Actors[0].Limited != (depth > 0) || hasFault(&s.Actors[0]) {
+		if _, n := s.Offer(0); n != 0 || s.Actors[0].Limited() != (depth > 0) || hasFault(&s.Actors[0]) {
 			t.Fatalf("depth %d: %+v", depth, s)
 		}
 	}
@@ -33,7 +33,7 @@ func TestSnapshot(t *testing.T) {
 func TestFaults(t *testing.T) {
 	var a HelperArg
 	a.Resume(0, 0)
-	if msg, _, assertion := a.Actors[0].Fault(); !assertion || a.Actors[0].Limited || msg == "" {
+	if msg, _, assertion := a.Actors[0].Fault(); !assertion || a.Actors[0].Limited() || msg == "" {
 		t.Fatal(a)
 	}
 	var initial FramePairFault
@@ -45,7 +45,7 @@ func TestFaults(t *testing.T) {
 			t.Fatal(label, n)
 		}
 		s.Resume(0, 0)
-		if msg, _, assertion := s.Actors[0].Fault(); assertion || s.Actors[0].Limited || (msg != "") != (variant == 1) {
+		if msg, _, assertion := s.Actors[0].Fault(); assertion || s.Actors[0].Limited() || (msg != "") != (variant == 1) {
 			t.Fatal(s)
 		}
 	}
@@ -57,7 +57,7 @@ func TestSpin(t *testing.T) {
 	for variant := range 2 {
 		s := initial
 		s.Resume(0, variant)
-		if s.Actors[0].Limited != (variant == 1) || hasFault(&s.Actors[0]) {
+		if s.Actors[0].Limited() != (variant == 1) || hasFault(&s.Actors[0]) {
 			t.Fatal(s)
 		}
 	}
@@ -69,7 +69,7 @@ func TestInstructionLimit(t *testing.T) {
 	for variant := range 3 {
 		s := initial
 		s.Resume(0, variant)
-		if s.Actors[0].Limited != (variant > 0) || hasFault(&s.Actors[0]) {
+		if s.Actors[0].Limited() != (variant > 0) || hasFault(&s.Actors[0]) {
 			t.Fatal(variant, s)
 		}
 	}
@@ -156,7 +156,7 @@ func TestArithmeticFault(t *testing.T) {
 func TestLeafBudget(t *testing.T) {
 	var s helperBudget
 	s.Resume(0, 0)
-	if !s.Actors[0].Limited || hasFault(&s.Actors[0]) {
+	if !s.Actors[0].Limited() || hasFault(&s.Actors[0]) {
 		t.Fatal(s)
 	}
 }

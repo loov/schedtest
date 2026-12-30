@@ -51,17 +51,21 @@ func (c *compiler) line(format string, args ...any) {
 
 func (c *compiler) emit() []byte {
 	c.depth = c.stackDepth()
+	c.metered = c.needsMeter()
 	c.emitWorld()
 	c.emitLeaves()
 	c.emitChecks()
 	c.line("type %s struct{", c.name)
 	after := c.layout(c.liveAcross())
-	c.line("pc %s; depth %s; Limited bool", word(len(c.pc)+1), word(c.depth))
+	c.line("pc %sPC", c.name)
+	if c.depth > 0 || len(c.deferred) > 0 {
+		c.line("depth %s", word(c.depth))
+	}
 	if c.depth > 0 {
 		c.line("callers [%d]%s", c.depth, word(len(c.pc)))
 	}
 	c.pending()
-	c.line("fault %sFault", c.name)
+
 	c.line("}")
 	c.line("var %sLabels = [...]string{", c.world)
 	for _, actor := range c.entries {
@@ -78,7 +82,9 @@ func (c *compiler) emit() []byte {
 	}
 	c.line("}; return \"\",0 }")
 	c.line("func (w *%s) Resume(id,variant int){s:=&w.Actors[id]", c.world)
-	c.line("remaining:=1<<20; if s.pc!=0 {remaining--}")
+	if c.metered {
+		c.line("remaining:=%d; if s.pc!=0 {remaining--}", instructionLimit)
+	}
 	for _, v := range c.values {
 		if !c.observers[v.Parent()] {
 			c.line("var %s %s", c.vars[v], localType(v))
@@ -125,7 +131,9 @@ func (c *compiler) emit() []byte {
 						break
 					}
 				}
-				c.line("remaining-=%d;if remaining<0{*s=%s{Limited:true};s.pc=%d;return}", cost, c.name, len(c.pc)+1)
+				if c.metered {
+					c.line("remaining-=%d;if remaining<0{*s=%s{pc:%d};return}", cost, c.name, len(c.pc)+2)
+				}
 				for _, ins := range code[:n] {
 					c.instruction(ins, after)
 				}
@@ -135,11 +143,18 @@ func (c *compiler) emit() []byte {
 	}
 	c.line("}")
 	c.emitDefers()
-	c.line("type %sFault = %s", c.name, word(len(c.faults)))
-	c.line("func(s *%s) Done()bool{return s.pc==%d}", c.name, len(c.pc)+1)
-	c.line("func (s *%s) Fault()(string,string,bool){switch s.fault{", c.name)
+	// Finished actors have no continuation. Their terminal PC encodes
+	// success, a resource limit or the precise fault, in that order.
+	pcType := "int"
+	if c.depth > 0 {
+		pcType = word(len(c.pc) + 2 + len(c.faults))
+	}
+	c.line("type %sPC = %s", c.name, pcType)
+	c.line("func(s *%s) Done()bool{return s.pc>%d}", c.name, len(c.pc))
+	c.line("func(s *%s) Limited()bool{return s.pc==%d}", c.name, len(c.pc)+2)
+	c.line("func (s *%s) Fault()(string,string,bool){switch s.pc{", c.name)
 	for i, f := range c.faults {
-		c.line("case %d: return %q,%q,%t", i+1, f.text, f.panicType, f.assertion)
+		c.line("case %d: return %q,%q,%t", len(c.pc)+3+i, f.text, f.panicType, f.assertion)
 	}
 	c.line("};return \"\",\"\",false}")
 	return c.out.Bytes()
@@ -155,8 +170,13 @@ func (c *compiler) fail(f fault) {
 	if len(c.deferred) > 0 && (f.assertion || f.panicType != "") {
 		c.line("for {if !w.release(s){return};if s.depth==0{break};s.depth--}")
 	}
+	c.recordFault(f)
+	c.line("return")
+}
+
+func (c *compiler) recordFault(f fault) {
 	c.faults = append(c.faults, f)
-	c.line("*s=%s{fault:%d,pc:%d};return", c.name, len(c.faults), len(c.pc)+1)
+	c.line("*s=%s{pc:%d}", c.name, len(c.pc)+2+len(c.faults))
 }
 
 func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
@@ -261,7 +281,9 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		}
 		return
 	}
-	c.line("if int(s.depth) == len(s.callers) { *s=%s{Limited:true,pc:%d};return }", c.name, len(c.pc)+1)
+	if c.depth == c.limit {
+		c.line("if int(s.depth) == len(s.callers) { *s=%s{pc:%d};return }", c.name, len(c.pc)+2)
+	}
 	c.save(live)
 
 	c.line("s.callers[s.depth]=%d; s.depth++", pc)
@@ -294,7 +316,10 @@ func (c *compiler) emitReturn(x *ssa.Return) {
 		return
 	}
 	// A popped frame must not distinguish otherwise identical snapshots.
-	c.line("s.depth--; remaining--")
+	c.line("s.depth--")
+	if c.metered {
+		c.line("remaining--")
+	}
 	c.line("switch s.callers[s.depth] {")
 	for _, call := range c.calls[x.Parent()] {
 		c.line("case %d: s.callers[s.depth]=0", c.pc[call])

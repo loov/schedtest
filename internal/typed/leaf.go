@@ -104,7 +104,7 @@ func (c *compiler) emitLeaves() {
 
 func (c *compiler) emitLeaf(x *ssa.Call, i int) {
 	if !c.observers[x.Parent()] && c.depth == c.limit {
-		c.line("if int(s.depth)==%d{*s=%s{Limited:true,pc:%d};return}", c.limit, c.name, len(c.pc)+1)
+		c.line("if int(s.depth)==%d{*s=%s{pc:%d};return}", c.limit, c.name, len(c.pc)+2)
 	}
 	var args []string
 	for _, a := range x.Call.Args {

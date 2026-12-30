@@ -92,6 +92,7 @@ type offer struct {
 }
 
 type compiler struct {
+	metered  bool
 	pkg      *ssa.Package
 	limit    int
 	leaves   []*ssa.Function
