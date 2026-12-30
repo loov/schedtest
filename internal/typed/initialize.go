@@ -199,7 +199,7 @@ func setupConstant(v constant.Value, t types.Type) *ssa.Const {
 
 func (s *initializer) value(v ssa.Value) *cell {
 	if fn, ok := v.(*ssa.Function); ok {
-		if functionPackage(fn) != s.pkg || len(fn.FreeVars) != 0 {
+		if (functionPackage(fn) != s.pkg && !fixed.CondThunk(fn)) || len(fn.FreeVars) != 0 {
 			return nil
 		}
 		return &cell{typ: fn.Type(), body: closure{fn: fn}}

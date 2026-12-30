@@ -90,7 +90,7 @@ func (p *expansion) condHandle(v ssa.Value, c *condition) {
 // A method expression takes the condition as its only argument. Check
 // the thunk calls the original declaration directly before using its
 // method identity for a captured callback.
-func condThunk(fn *ssa.Function) bool {
+func CondThunk(fn *ssa.Function) bool {
 	if fn.Synthetic == "" || len(fn.Params) != 1 || len(fn.FreeVars) != 0 ||
 		len(fn.Blocks) != 1 || len(fn.Blocks[0].Instrs) != 2 {
 		return false
@@ -119,7 +119,7 @@ func (p *expansion) condCall(x *ssa.Call) bool {
 	if c == nil {
 		return false
 	}
-	if f, ok := p.bound[x.Call.Value].(*ssa.Function); ok && condThunk(f) {
+	if f, ok := p.bound[x.Call.Value].(*ssa.Function); ok && CondThunk(f) {
 		bound := *x
 		bound.Call.Value = f
 		x = &bound

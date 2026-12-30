@@ -9,7 +9,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// In an acyclic function each defer runs at most once per invocation.
+// Number only defers outside cycles. A loop between two registrations
+// does not change their order or cause either to run more than once.
 // A topological numbering lets a bit set encode both membership and
 // order, including conditional registrations which join before return.
 func (c *compiler) planDefers(fn *ssa.Function) error {
@@ -19,13 +20,10 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 	visited := map[*ssa.BasicBlock]bool{}
 	var visit func(*ssa.BasicBlock) error
 	visit = func(b *ssa.BasicBlock) error {
-		if done, seen := visited[b]; seen {
-			if !done {
-				return at(fn, b.Instrs[0].Pos(), "loop in function with deferred calls")
-			}
+		if visited[b] {
 			return nil
 		}
-		visited[b] = false
+		visited[b] = true
 		for _, next := range b.Succs {
 			if err := visit(next); err != nil {
 				return err
@@ -35,6 +33,9 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 			d, ok := ins.(*ssa.Defer)
 			if !ok {
 				continue
+			}
+			if !singleVisit(b) {
+				return at(fn, d.Pos(), "defer in a loop")
 			}
 			if d.DeferStack != nil {
 				return at(fn, d.Pos(), "need an ordinary defer stack")
@@ -57,7 +58,6 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 			}
 			c.deferred = append(c.deferred, d)
 		}
-		visited[b] = true
 		return nil
 	}
 	return visit(fn.Blocks[0])
@@ -65,7 +65,7 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 
 func (c *compiler) deferOffer(d *ssa.Defer, label string) {
 	c.suspends = true
-	pc := len(c.pc) + 1
+	pc := c.newPC()
 	c.pc[d] = pc
 	c.offers = append(c.offers, offer{d, pc, label, 1})
 }
@@ -140,7 +140,7 @@ func (c *compiler) emitDefers() {
 		}
 		c.line("s.pending[level]&^=1<<%d}", i)
 	}
-	c.line("if exit<=%d{return true}", len(c.pc))
+	c.line("if exit<=%d{return true}", c.lastPC)
 	c.line("if level==0{")
 	if c.payload || c.textPayload {
 		c.line("switch exit{")
@@ -150,7 +150,7 @@ func (c *compiler) emitDefers() {
 				if textType(f.value.Type()) {
 					field = "text"
 				}
-				c.line("case %d:*s=%s{pc:exit,%s:s.%s};return false", len(c.pc)+3+i, c.name, field, field)
+				c.line("case %d:*s=%s{pc:exit,%s:s.%s};return false", c.lastPC+3+i, c.name, field, field)
 			}
 		}
 		c.line("}")

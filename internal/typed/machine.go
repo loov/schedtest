@@ -96,7 +96,7 @@ func (c *compiler) bindObservers(src *link.Source) {
      if assertion {return @st.Violation(msg)}
      if panicType!="" {return @st.NewModelPanic(msg,panicType)}
      return @st.Fault(msg)
-    }`, len(c.pc)+1)
+    }`, c.lastPC+1)
 		}
 		src.Line(`if site:=w.Invariant();site!=""{return @st.Violation(site)}
     return nil

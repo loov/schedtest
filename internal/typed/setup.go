@@ -22,6 +22,7 @@ type entry struct {
 }
 
 type cell struct {
+	locker        *cell
 	input         string
 	body          closure
 	local, handle bool
@@ -97,6 +98,11 @@ func (c *compiler) setup(setup *ssa.Function, cfg Config, start, group types.Obj
 func (s *initializer) instruction(ins ssa.Instruction) error {
 	c, setup := s.compiler, ins.Parent()
 	switch x := ins.(type) {
+	case *ssa.MakeInterface:
+		if mu := c.cells[x.X]; mu != nil && c.cond.locker != nil && types.Identical(x.Type(), c.cond.locker) && types.Identical(mu.typ, c.mutex.typ) {
+			c.cells[x] = mu
+			return nil
+		}
 	case *ssa.Send:
 		if c.initialSend(x) {
 			return nil
@@ -141,6 +147,10 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 	case *ssa.Store:
 		v := c.cells[x.Addr]
 		if val := s.value(x.Val); v != nil && val != nil {
+			if c.cond.locker != nil && types.Identical(v.typ, c.cond.locker) && types.Identical(val.typ, c.mutex.typ) && v.target == nil {
+				v.target = val
+				return nil
+			}
 			if val.input != "" && types.Identical(val.typ, x.Val.Type()) && types.Identical(v.typ, x.Val.Type()) {
 				v.setInput(val.input)
 				return nil
@@ -178,7 +188,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		c.cells[x] = &cell{typ: x.Type(), body: closure{fn, env}}
 		return nil
 	case *ssa.Call:
-		if c.initialAtomic(x) || c.initialGroup(x) {
+		if c.initialAtomic(x) || c.initialGroup(x) || c.initCond(x) {
 			return nil
 		}
 		if op, ch := c.channelBuiltin(x); ch != nil && op == types.Universe.Lookup("close") && ch.id >= 0 && !ch.closed {
@@ -266,7 +276,9 @@ func (c *compiler) emitWorld() {
 			continue
 		}
 		t := v.typ.Underlying()
-		if word := fixed.AtomicScalar(v.typ); word != nil {
+		if v.locker != nil {
+			t = types.NewArray(types.Typ[types.Bool], int64(len(c.entries)))
+		} else if word := fixed.AtomicScalar(v.typ); word != nil {
 			t = word
 		} else if c.group.typ != nil && types.Identical(v.typ, c.group.typ) {
 			t = types.Typ[types.Int32]
@@ -310,6 +322,8 @@ func (c *compiler) emitWorld() {
 func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, error) {
 	v := &cell{typ: t, label: label}
 	switch {
+	case c.cond.typ != nil && types.Identical(t, c.cond.typ):
+		return c.newCond(label), nil
 	case scalar(t), fixed.AtomicScalar(t) != nil, c.group.typ != nil && types.Identical(t, c.group.typ), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
 		v.field = fmt.Sprintf("X%d", len(c.shared))
 		c.shared = append(c.shared, v)

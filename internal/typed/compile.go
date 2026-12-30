@@ -69,7 +69,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 	c := &compiler{
 		operands: cfg.Operands, ordered: map[*ssa.BasicBlock][]ssa.Instruction{}, moved: map[ssa.Instruction]*ssa.BasicBlock{},
 		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, panicType: cfg.PanicType, handles: map[ssa.Value]bool{},
-		group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
+		cond: condMethods(setup.Prog), group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
 		step: step, choose: choose, fatal: fatal, named: method("Actor", "ChooseNamed"),
 		options: map[ssa.Instruction][]string{}, dynamic: map[ssa.Instruction]ssa.Value{},
@@ -105,7 +105,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 	c.planUnlocks()
 	if c.suspends {
 		for _, x := range c.exits {
-			c.pc[x] = len(c.pc) + 1
+			c.pc[x] = c.newPC()
 		}
 	}
 	return c, nil
@@ -119,6 +119,8 @@ type offer struct {
 }
 
 type compiler struct {
+	lastPC               int
+	cond                 condOps
 	inputType            string
 	operands             func(*ssa.Function) (*flow.Order, error)
 	ordered              map[*ssa.BasicBlock][]ssa.Instruction
@@ -505,7 +507,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if c.observers[fn] {
 		return at(fn, x.Pos(), "need an arithmetic helper in scenario check")
 	}
-	if c.groupCall(x) || c.mutexCall(x) {
+	if c.groupCall(x) || c.mutexCall(x) || c.condCall(x) {
 		return nil
 	}
 	if (target.Object() == c.step || target.Object() == c.choose || c.options[x] != nil || target.Object() == c.index) && !c.handles[args[0]] {
@@ -573,7 +575,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		if !slices.Contains(c.functions, target) {
 			c.functions = append(c.functions, target)
 		}
-		c.pc[x] = len(c.pc) + 1
+		c.pc[x] = c.newPC()
 		c.calls[target] = append(c.calls[target], x)
 	}
 	if scalar(x.Type()) {
@@ -582,8 +584,13 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	return nil
 }
 
+func (c *compiler) newPC() int {
+	c.lastPC++
+	return c.lastPC
+}
+
 func (c *compiler) pause(ins ssa.Instruction, label string, count int) {
-	pc := len(c.pc) + 1
+	pc := c.newPC()
 	c.pc[ins] = pc
 	c.gates[ins] = true
 	c.offers = append(c.offers, offer{ins, pc, label, count})

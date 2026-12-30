@@ -124,7 +124,7 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 						e.memoryBody(b, impl, seen)
 						continue
 					}
-					if f, ok := b.bound[c.Call.Value].(*ssa.Function); ok && condThunk(f) {
+					if f, ok := b.bound[c.Call.Value].(*ssa.Function); ok && CondThunk(f) {
 						continue
 					}
 					if closure, ok := b.bound[c.Call.Value].(*ssa.MakeClosure); ok {

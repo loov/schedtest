@@ -70,6 +70,9 @@ func (c *compiler) emit() []byte {
 	c.line("}")
 	c.line("func (w *%s) Offer(id int)(string,int){ switch w.Actors[id].pc { case 0:return %sLabels[id],1", c.world, c.world)
 	for _, g := range c.offers {
+		if c.condOffer(g) {
+			continue
+		}
 		if c.dynamic[g.ins] != nil {
 			c.line("case %d:return %q,w.Actors[id].choices", g.pc, g.label)
 		} else if c.comm[g.ins] != nil {
@@ -143,7 +146,7 @@ func (c *compiler) emit() []byte {
 					}
 				}
 				if c.metered {
-					c.line("remaining-=%d;if remaining<0{*s=%s{pc:%d};return}", cost, c.name, len(c.pc)+2)
+					c.line("remaining-=%d;if remaining<0{*s=%s{pc:%d};return}", cost, c.name, c.lastPC+2)
 				}
 				for _, ins := range code[:n] {
 					c.instruction(ins, after)
@@ -158,15 +161,15 @@ func (c *compiler) emit() []byte {
 	// Finished actors have no continuation. Their terminal PC encodes
 	// success, a resource limit or the precise fault, in that order.
 	c.actorFields(fields)
-	c.line("func(s *%s) Done()bool{return s.pc>%d}", c.name, len(c.pc))
-	c.line("func(s *%s) Limited()bool{return s.pc==%d}", c.name, len(c.pc)+2)
+	c.line("func(s *%s) Done()bool{return s.pc>%d}", c.name, c.lastPC)
+	c.line("func(s *%s) Limited()bool{return s.pc==%d}", c.name, c.lastPC+2)
 	c.line("func (s *%s) Fault()(string,string,bool){switch s.pc{", c.name)
 	for i, f := range c.faults {
 		if f.value != nil {
-			c.payloadMessage(len(c.pc)+3+i, f)
+			c.payloadMessage(c.lastPC+3+i, f)
 			continue
 		}
-		c.line("case %d: return %q,%q,%t", len(c.pc)+3+i, f.text, f.panicType, f.assertion)
+		c.line("case %d: return %q,%q,%t", c.lastPC+3+i, f.text, f.panicType, f.assertion)
 	}
 	c.line("};return \"\",\"\",false}")
 	return c.out.Bytes()
@@ -191,7 +194,7 @@ func (c *compiler) fail(f fault) {
 
 func (c *compiler) faultPC(f fault) int {
 	c.faults = append(c.faults, f)
-	return len(c.pc) + 2 + len(c.faults)
+	return c.lastPC + 2 + len(c.faults)
 }
 
 func (c *compiler) recordFault(f fault) {
@@ -199,6 +202,10 @@ func (c *compiler) recordFault(f fault) {
 }
 
 func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
+	if c.cond.join[ins] != 0 {
+		c.emitWait(ins.(*ssa.Call), after[ins])
+		return
+	}
 	if op := c.comm[ins]; op != nil {
 		c.park(op)
 	}
@@ -316,6 +323,10 @@ func (c *compiler) restore(live []spill) {
 }
 
 func (c *compiler) emitCall(x *ssa.Call, live []spill) {
+	if v := c.cond.ops[x]; v != nil {
+		c.notify(x, v)
+		return
+	}
 	if op, v := c.groupOperation(x); v != nil {
 		c.emitGroup(x, op, v)
 		return
@@ -375,7 +386,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		return
 	}
 	if c.depth == c.limit {
-		c.line("if int(s.depth) == len(s.callers) { *s=%s{pc:%d};return }", c.name, len(c.pc)+2)
+		c.line("if int(s.depth) == len(s.callers) { *s=%s{pc:%d};return }", c.name, c.lastPC+2)
 	}
 	c.save(live)
 
@@ -407,7 +418,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 
 func (c *compiler) emitReturn(x *ssa.Return) {
 	if c.actors[x.Parent()] {
-		c.line("*s=%s{pc:%d};return", c.name, len(c.pc)+1)
+		c.line("*s=%s{pc:%d};return", c.name, c.lastPC+1)
 		return
 	}
 	if c.metered {

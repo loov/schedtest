@@ -100,7 +100,7 @@ func (s *setup) setupHelper(at *ssa.Call, args []ssa.Value) bool {
 			continue
 		}
 		if f, ok := arg.(*ssa.Function); ok {
-			if condThunk(f) {
+			if CondThunk(f) {
 				s.bindValue(p, f)
 				continue
 			}

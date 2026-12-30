@@ -31,7 +31,7 @@ func (c *compiler) fields(fields fields) {
 }
 
 func (c *compiler) actorFields(fields fields) {
-	pc := word(len(c.pc) + 2 + len(c.faults))
+	pc := word(c.lastPC + 2 + len(c.faults))
 	c.line("type %sPC = %s", c.name, pc)
 	fields["pc"] = pc
 	if len(c.dynamic) > 0 {
@@ -48,7 +48,7 @@ func (c *compiler) actorFields(fields fields) {
 	}
 	if c.levels == nil {
 		fields["depth"] = word(c.depth)
-		fields["callers"] = types.NewArray(word(len(c.pc)), int64(c.depth))
+		fields["callers"] = types.NewArray(word(c.lastPC), int64(c.depth))
 	}
 	c.pending(fields, pc)
 	if c.lanes != nil {

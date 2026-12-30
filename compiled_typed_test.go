@@ -139,6 +139,34 @@ func TestTypedGlobals(t *testing.T) {
 	})
 }
 
+func TestTypedConditions(t *testing.T) {
+	checkTyped(t, mutexDir, false, []typedFixture{
+		{"Distinct", graph(38, 77, 40, 168)},
+		{"FieldWait", graph(33, 66, 34, 156)},
+		{"FieldNoise", graph(38, 77, 40, 168)},
+		{"Drain", graph(19, 28, 10, 26)},
+		{"CondGap", graph(20, 28, 9, 10)},
+		{"SignalGap", graph(16, 23, 8, 9)},
+		{"Signals", graph(52, 98, 47, 280)},
+		{"Broadcast", graph(33, 66, 34, 156)},
+		{"Recheck", graph(17, 25, 9, 14)},
+		{"MethodWait", graph(12, 17, 6, 7)},
+		{"SelectWait", graph(16, 22, 7, 8)},
+	})
+	checkTyped(t, mutexDir, true, []typedFixture{
+		{"Distinct", graph(107, 225, 119, 0)},
+		{"FieldWait", graph(210, 438, 229, 0)},
+		{"Drain", graph(106, 130, 25, 0)},
+		{"CondGap", graph(25, 35, 11, 12)},
+		{"SignalGap", graph(29, 41, 13, 14)},
+		{"Signals", graph(132, 230, 99, 0)},
+		{"Broadcast", graph(104, 187, 84, 0)},
+		{"Recheck", graph(41, 62, 22, 85)},
+		{"MethodWait", graph(30, 42, 13, 14)},
+		{"SelectWait", graph(56, 82, 27, 128)},
+	})
+}
+
 func TestTypedMutex(t *testing.T) {
 	checkTyped(t, mutexDir, true, []typedFixture{{"TryDeferred", graph(16, 24, 9, 14)}})
 	checkTyped(t, mutexDir, false, []typedFixture{
