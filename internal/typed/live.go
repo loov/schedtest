@@ -36,14 +36,18 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 							live[tm.start] = true
 						}
 					}
-					if cell := c.cells[v]; cell != nil && cell.indexValue != nil {
-						if cell.indexValue.Parent() != fn {
-							return
+					// A checked offset can be relative to a dynamic row.
+					// Follow views and constant subscripts back to that row.
+					for {
+						if cell := c.cells[v]; cell != nil && cell.indexValue != nil {
+							if cell.indexValue.Parent() != fn {
+								return
+							}
+							v = cell.indexValue
 						}
-						v = cell.indexValue
-					}
-					// A matrix element uses both checked offsets.
-					for c.vars[v] != "" {
+						if c.vars[v] == "" {
+							break
+						}
 						live[v] = true
 						index, ok := v.(*ssa.IndexAddr)
 						if !ok {

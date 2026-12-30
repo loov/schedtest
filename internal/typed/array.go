@@ -45,11 +45,33 @@ func (c *compiler) recordArray(x ssa.Value, v *cell, a *types.Array, record *typ
 // followed by a separately scheduled write.
 func rowValue(t types.Type) bool {
 	a, ok := t.Underlying().(*types.Array)
-	if !ok || a.Len() > 64 {
-		return false
+	return ok && arrayElements(a, 64) != 0
+}
+
+// Limit the full product, including dimensions whose elements are
+// empty arrays. Their addressable rows still consume compiler storage.
+func arrayElements(a *types.Array, maxWidth int64) int64 {
+	n := int64(1)
+	for {
+		if a.Len() > maxWidth {
+			return 0
+		}
+		n *= max(a.Len(), 1)
+		if n > 4096 {
+			return 0
+		}
+		switch elem := a.Elem().(type) {
+		case *types.Basic:
+			if scalar(elem) {
+				return n
+			}
+			return 0
+		case *types.Array:
+			a = elem
+		default:
+			return 0
+		}
 	}
-	elem, ok := a.Elem().(*types.Basic)
-	return ok && scalar(elem)
 }
 
 func (v *cell) initArray(n int64) {
@@ -68,7 +90,7 @@ func (v *cell) member(i int) *cell {
 	i += v.offset
 	if a.members[i] == nil {
 		suffix := "[" + strconv.Itoa(i) + "]"
-		a.members[i] = &cell{typ: a.typ.Underlying().(*types.Array).Elem(), field: a.field + suffix, label: a.label + suffix, backing: a, subscript: strconv.Itoa(i)}
+		a.members[i] = &cell{typ: a.typ.Underlying().(*types.Array).Elem(), field: a.field + suffix, label: a.label + suffix, backing: a, indexValue: a.indexValue, subscript: strconv.Itoa(i)}
 		if rowValue(a.members[i].typ) {
 			a.members[i].initArray(a.members[i].typ.Underlying().(*types.Array).Len())
 		}
@@ -147,7 +169,7 @@ func (c *compiler) view(x *ssa.Slice) bool {
 	if lo < 0 || lo > hi || hi > end || end > cap(base.members) {
 		return false
 	}
-	c.cells[x] = &cell{typ: x.Type(), array: true, backing: base.backing, field: base.field, offset: base.offset + lo, members: base.members[lo:hi:end]}
+	c.cells[x] = &cell{typ: x.Type(), array: true, backing: base.backing, indexValue: base.indexValue, field: base.field, offset: base.offset + lo, members: base.members[lo:hi:end]}
 	return true
 }
 
@@ -229,6 +251,10 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 			}
 		case *ssa.FieldAddr:
 			if u.X != x || len(base.backing.columns) == 0 {
+				return false
+			}
+		case *ssa.Slice:
+			if u.X != x || !rowValue(elem) {
 				return false
 			}
 		case *ssa.IndexAddr:

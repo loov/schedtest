@@ -21,6 +21,7 @@ type journal struct {
 	fields            []string
 	shared, wait, all uint64
 	columns, first    uint64
+	rows              uint64
 }
 
 func (c *compiler) journal() journal {
@@ -62,6 +63,20 @@ func (c *compiler) journal() journal {
 				j.shared |= mask
 				continue
 			}
+			// Rows can be independent without being interchangeable.
+			// Keep each row together, including writes through a slice.
+			if v.array && len(v.members) > 0 && len(j.fields)+len(v.members) <= 64 && v.member(0).array {
+				var mask uint64
+				for _, row := range v.members {
+					bit := add("Shared." + row.field)
+					j.storage[row] = bit
+					mask |= bit
+				}
+				j.storage[v] = mask
+				j.rows |= mask
+				j.shared |= mask
+				continue
+			}
 			mask := add("Shared." + v.field)
 			j.shared |= mask
 			j.storage[v] = mask
@@ -78,10 +93,19 @@ func (c *compiler) journal() journal {
 	return j
 }
 
-func (c *compiler) storeMask(j journal, addr ssa.Value) uint64 {
+func (c *compiler) addressMask(j journal, addr ssa.Value, id int) uint64 {
 	v := c.cells[addr]
 	if v != nil && v.backing != nil {
 		v = v.backing
+	}
+	if v != nil && v.array && id >= 0 && j.rows != 0 {
+		if row, ok := v.indexValue.(*ssa.IndexAddr); ok {
+			if index, ok := row.Index.(*ssa.Call); ok && index.Call.StaticCallee() != nil && index.Call.StaticCallee().Object() == c.index {
+				if base := c.cells[row.X]; base != nil && id < len(base.members) {
+					v = base.member(id)
+				}
+			}
+		}
 	}
 	if mask := j.storage[v]; mask != 0 {
 		return mask
@@ -137,14 +161,24 @@ func (c *compiler) emitAccess(src *link.Source, j journal) {
 		return strconv.FormatUint(shared, 10)
 	}
 	if j.all != 0 {
-		// Include all possible reads, including the checks after each step.
-		var entry uint64
-		for fn := range c.actors {
-			entry |= c.writes(j, c.code(fn.Blocks[0])[0], false)
+		byMask := map[uint64][]string{}
+		if j.rows != 0 {
+			src.Line("if s.Actors[id].pc==0{switch id{")
+			for id, e := range c.entries {
+				read, write := c.effects(j, c.code(e.fn.Blocks[0])[0], false, id)
+				src.Line("case %d:return @st.Access{Read:%d,Write:%s}", id, read, maskExpr(write))
+			}
+			src.Line("}}")
+		} else {
+			var entry uint64
+			for fn := range c.actors {
+				_, write := c.effects(j, c.code(fn.Blocks[0])[0], false, -1)
+				entry |= write
+			}
+			byMask[entry] = []string{"0"}
 		}
-		byMask := map[uint64][]string{entry: {"0"}}
 		for _, g := range c.offers {
-			mask := c.writes(j, g.ins, true)
+			_, mask := c.effects(j, g.ins, true, -1)
 			byMask[mask] = append(byMask[mask], strconv.Itoa(g.pc))
 		}
 		delete(byMask, j.all)
@@ -162,9 +196,13 @@ func (c *compiler) emitAccess(src *link.Source, j journal) {
 // Follow execution from entry or the resumed instruction up to the
 // next gate. A conditional gap can be skipped. A return may resume
 // any caller. Account for all writes if an effect is unknown.
-func (c *compiler) writes(j journal, first ssa.Instruction, resume bool) uint64 {
+func (c *compiler) effects(j journal, first ssa.Instruction, resume bool, id int) (uint64, uint64) {
 	if _, d := first.(*ssa.Defer); d || c.cleanup(first.Parent()) {
-		return j.all
+		return j.all, j.all
+	}
+	read := j.all
+	if id >= 0 && len(c.checks) == 0 && len(c.deferred) == 0 {
+		read &^= j.rows
 	}
 	var mask uint64
 	seen := map[ssa.Instruction]bool{}
@@ -202,13 +240,21 @@ func (c *compiler) writes(j journal, first ssa.Instruction, resume bool) uint64 
 				}
 			case *ssa.UnOp:
 				switch x.Op {
-				case token.MUL, token.NOT, token.SUB, token.XOR:
+				case token.MUL:
+					if read != j.all {
+						read |= c.addressMask(j, x.X, id)
+					}
+				case token.NOT, token.SUB, token.XOR:
 				default:
 					mask = j.all
 				}
 			case *ssa.Store:
-				mask |= c.storeMask(j, x.Addr)
-			case *ssa.RunDefers, *ssa.Panic, *ssa.IndexAddr:
+				mask |= c.addressMask(j, x.Addr, id)
+			case *ssa.IndexAddr:
+				if len(c.deferred) > 0 {
+					mask |= j.shared
+				}
+			case *ssa.RunDefers, *ssa.Panic:
 				mask |= j.shared
 			case *ssa.Jump, *ssa.If:
 				for _, next := range x.Block().Succs {
@@ -269,5 +315,5 @@ func (c *compiler) writes(j journal, first ssa.Instruction, resume bool) uint64 
 	}
 	body := c.containing(first)
 	walk(body[slices.Index(body, first):])
-	return mask
+	return read | mask, mask
 }

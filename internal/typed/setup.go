@@ -426,8 +426,8 @@ func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, err
 				return c.recordArray(x, v, array, record)
 			}
 		}
-		if array, ok := t.Underlying().(*types.Array); ok && (array.Len() <= 65536 && scalar(array.Elem()) || array.Len() <= 64 && rowValue(array.Elem())) {
-			c.elements += array.Len()
+		if array, ok := t.Underlying().(*types.Array); ok && (array.Len() <= 65536 && scalar(array.Elem()) || arrayElements(array, 64) > 0) {
+			c.elements += max(array.Len(), arrayElements(array, 64))
 			if c.elements > 1<<20 {
 				return nil, at(x.Parent(), x.Pos(), "too many setup array elements")
 			}

@@ -60,7 +60,7 @@ func inputLayout(t types.Type) bool {
 	case *types.Basic:
 		return scalar(t)
 	case *types.Array:
-		return t.Len() <= 4096 && scalar(t.Elem()) && inputLayout(t.Elem())
+		return arrayElements(t, 4096) > 0
 	case *types.Struct:
 		for f := range t.Fields() {
 			if f.Embedded() || f.Name() == "_" || !inputLayout(f.Type()) {
