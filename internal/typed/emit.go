@@ -902,7 +902,11 @@ func (c *compiler) returnTo(x *ssa.Return, call *ssa.Call) {
 
 func (c *compiler) returns(fn *ssa.Function) bool {
 	return slices.ContainsFunc(fn.Blocks, func(b *ssa.BasicBlock) bool {
-		_, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
-		return ok && !c.skipRecovery(b) && len(c.code(b)) > 0
+		code := c.code(b)
+		if len(code) == 0 {
+			return false
+		}
+		_, ok := code[len(code)-1].(*ssa.Return)
+		return ok && !c.skipRecovery(b)
 	})
 }

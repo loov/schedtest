@@ -104,6 +104,15 @@ func (c *compiler) prune(fn *ssa.Function) {
 			return
 		}
 		live[b.Index] = true
+		// SSA can retain a continuation after Fatal or a local helper
+		// whose only exit is a panic. Drop it before allocating pause
+		// sites, otherwise Resume includes unreachable Go statements.
+		for i, ins := range c.code(b) {
+			if x, ok := ins.(*ssa.Call); ok && c.terminalCall(x) {
+				c.ordered[b] = c.code(b)[:i+1]
+				return
+			}
+		}
 		if test, ok := b.Instrs[len(b.Instrs)-1].(*ssa.If); ok {
 			if k, ok := test.Cond.(*ssa.Const); ok {
 				if constant.BoolVal(k.Value) {
@@ -127,4 +136,28 @@ func (c *compiler) prune(fn *ssa.Function) {
 			c.ordered[b] = nil
 		}
 	}
+}
+
+func (c *compiler) terminalCall(x *ssa.Call) bool {
+	if reject, ok := c.controls[x]; ok {
+		return reject != ""
+	}
+	fn := x.Call.StaticCallee()
+	if fn == nil {
+		return false
+	}
+	if obj := fn.Object(); obj != nil && (obj == c.fatal || obj == c.fatalf) {
+		return true
+	}
+	// A managed intrinsic or an alternative dispatch target can return
+	// even when the source declaration has no body or panics.
+	if fn.Pkg != c.pkg || fn != c.callee(x) || len(fn.Blocks) == 0 || fn.Recover != nil || c.intrinsic != nil && c.intrinsic(fn) {
+		return false
+	}
+	for _, b := range fn.Blocks {
+		if _, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return); ok {
+			return false
+		}
+	}
+	return true
 }
