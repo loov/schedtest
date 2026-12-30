@@ -63,12 +63,7 @@ func TestCompiledFrameBenchmarks(t *testing.T) {
 				t.Fatal("missing scenario or frame target")
 			}
 			var graph []byte
-			modes := []string{"inline", "explicit"}
-			switch tc.name {
-			case "FramedCalls", "Trees", "DeepTree", "DeepSum", "Recursion", "StackTreeChoice", "StackChoice":
-				modes = append(modes, "typed")
-			}
-			for _, mode := range modes {
+			for _, mode := range []string{"inline", "explicit", "typed"} {
 				a, err := analyze(fn, ModelConfig{})
 				if err != nil {
 					t.Fatal(err)
