@@ -137,6 +137,12 @@ func TestTypedLanes(t *testing.T) {
 		{"PeerColumns", partitions(24, 50, 14, 25)},
 		{"CallbackCollect", partitions(1124, 4000, 125, 280)},
 		{"PeerWrite", machineChecks{replay: &fixtureargs.Replay{Schedules: []string{"0,0,0", "1,1.1,1"}}}},
+		{"Records", partitions(143, 264, 77, 132)},
+		{"InferredFields", partitions(15, 24, 9, 12)},
+		{"InitialFields", partitions(8, 12, 8, 12)},
+		{"LockedCollect", partitions(1124, 4000, 125, 280)},
+		{"NestedLocks", partitions(23, 36, 13, 18)},
+		{"FieldObserver", machineChecks{replay: &fixtureargs.Replay{Invariant: true, Schedules: []string{"0", "1,0"}}}},
 	})
 }
 

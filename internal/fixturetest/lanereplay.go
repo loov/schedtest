@@ -16,12 +16,15 @@ type Replay[S comparable] struct {
 	fixtureargs.Replay
 }
 
-func escaped[S comparable](t *testing.T, m st.Machine[S], opts st.Options) *st.Failure {
+func escaped[S comparable](invariant bool, t *testing.T, m st.Machine[S], opts st.Options) *st.Failure {
 	t.Helper()
 	_, err := m.Explore(opts)
 	var f *st.Failure
-	var p st.ModelPanic
-	if !errors.As(err, &f) || !errors.As(f.Cause, &p) {
+	var cause any = new(st.ModelPanic)
+	if invariant {
+		cause = new(st.Violation)
+	}
+	if !errors.As(err, &f) || !errors.As(f.Cause, cause) {
 		t.Fatal(opts, err)
 	}
 	return f
@@ -37,7 +40,7 @@ func (c Replay[S]) Check(t *testing.T) {
 		}
 	}
 	for _, opts := range options {
-		f := escaped(t, m, opts)
+		f := escaped(c.Invariant, t, m, opts)
 		s := m.Initial
 		for _, c := range f.Path {
 			s = m.Resume(s, c)
@@ -46,7 +49,7 @@ func (c Replay[S]) Check(t *testing.T) {
 			t.Fatal(f, s)
 		}
 	}
-	if m.Actors == 2 {
+	if m.Actors == 2 && !c.Invariant {
 		if _, err := m.Explore(st.Options{Schedule: "0,1,0,1"}); err != nil {
 			t.Fatal(err)
 		}
@@ -71,9 +74,9 @@ func (c Replay[S]) Compare(t *testing.T) {
 			}
 		}
 		for _, schedule := range c.Schedules {
-			a := escaped(t, m, st.Options{Schedule: schedule})
-			b := escaped(t, f, st.Options{Schedule: st.Schedule(a.Path)})
-			c := escaped(t, m, st.Options{Schedule: st.Schedule(b.Path)})
+			a := escaped(c.Invariant, t, m, st.Options{Schedule: schedule})
+			b := escaped(c.Invariant, t, f, st.Options{Schedule: st.Schedule(a.Path)})
+			c := escaped(c.Invariant, t, m, st.Options{Schedule: st.Schedule(b.Path)})
 			if a.Cause != b.Cause || c.Cause != b.Cause || !slices.Equal(a.Path, b.Path) || !slices.Equal(c.Path, b.Path) {
 				t.Fatalf("%s: %#v %#v %#v", schedule, a, b, c)
 			}

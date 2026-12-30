@@ -16,4 +16,5 @@ type Lanes struct {
 
 type Replay struct {
 	Passing, Schedules []string
+	Invariant          bool
 }

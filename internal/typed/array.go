@@ -31,6 +31,17 @@ func (c *compiler) recordArray(x ssa.Value, v *cell, a *types.Array, record *typ
 		storage := f.Type()
 		if c.mutex.typ != nil && types.Identical(storage, c.mutex.typ) {
 			storage = types.Typ[types.Bool]
+		} else if nested, ok := storage.Underlying().(*types.Struct); ok {
+			t := types.NewArray(storage, a.Len())
+			child, err := c.recordArray(x, &cell{typ: t, label: v.label + "." + f.Name()}, t, nested)
+			if err != nil {
+				return nil, err
+			}
+			v.columns = append(v.columns, child.columns...)
+			for i, elem := range v.members {
+				elem.members = append(elem.members, child.members[i])
+			}
+			continue
 		} else if !scalar(storage) {
 			return nil, at(x.Parent(), x.Pos(), "need scalar or mutex record elements")
 		}
@@ -362,8 +373,25 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 		return &cell{typ: t, backing: a.backing, local: a.backing.local, subscript: c.vars[x], indexValue: x, field: fmt.Sprintf("%s[%s]", a.field, c.vars[x])}
 	}
 	dst := element(base, elem)
-	for i, column := range base.backing.columns {
-		dst.members = append(dst.members, element(column, elem.Underlying().(*types.Struct).Field(i).Type()))
+	if len(base.backing.columns) != 0 {
+		if len(base.backing.members) == 0 {
+			return false
+		}
+		// The static row has the field tree and the backing column of
+		// each leaf. Replace its constant offset with the checked index.
+		var fields func(*cell, *cell)
+		fields = func(dst, row *cell) {
+			for _, f := range row.members {
+				if f.backing != nil {
+					dst.members = append(dst.members, element(f.backing, f.typ))
+				} else {
+					child := &cell{typ: f.typ}
+					fields(child, f)
+					dst.members = append(dst.members, child)
+				}
+			}
+		}
+		fields(dst, base.backing.member(0))
 	}
 	if rowValue(elem) {
 		dst.initArray(elem.Underlying().(*types.Array).Len())

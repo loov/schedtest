@@ -129,7 +129,7 @@ func (c *compiler) bindLanes(src *fixed.Source) {
 // a helper or any other observer. Verification still tests the swaps.
 func (c *compiler) planRows() {
 	l := c.lanes
-	if l == nil || l.first != 0 || len(c.checks) > 0 || len(c.deferred) > 0 {
+	if l == nil || l.first != 0 || len(c.deferred) > 0 {
 		return
 	}
 	workers := c.entries[:l.count]
@@ -191,6 +191,15 @@ func (c *compiler) planRows() {
 	if len(l.columns) == 0 || l.inferred && index == nil {
 		return
 	}
+	// A check on a shared total cannot distinguish workers. A check
+	// that captures a row, a column or a worker index can.
+	for _, check := range c.checks {
+		for _, v := range check.captures {
+			if !slices.Contains(c.shared, v) || !scalar(v.typ) || positions[v] {
+				return
+			}
+		}
+	}
 	indices := map[ssa.Value]bool{}
 	peers := map[ssa.Value]bool{}
 	addresses := map[*ssa.IndexAddr]*cell{}
@@ -225,8 +234,7 @@ func (c *compiler) planRows() {
 				if c.localVariable(x.X) {
 					continue
 				}
-				a, ok := x.X.(*ssa.IndexAddr)
-				if !ok || addresses[a] == nil {
+				if addresses[rowIndex(x)] == nil {
 					return
 				}
 			case *ssa.Call:
@@ -244,8 +252,7 @@ func (c *compiler) planRows() {
 					if !ok {
 						return
 					}
-					a, ok := field.X.(*ssa.IndexAddr)
-					if !ok || addresses[a] == nil {
+					if addresses[rowIndex(field)] == nil {
 						return
 					}
 					continue
@@ -274,7 +281,7 @@ func (c *compiler) planRows() {
 					if c.localVariable(field.X) {
 						continue
 					}
-					if a, ok := field.X.(*ssa.IndexAddr); ok && addresses[a] != nil {
+					if addresses[rowIndex(field)] != nil {
 						continue
 					}
 				}
@@ -286,7 +293,7 @@ func (c *compiler) planRows() {
 				}
 			case *ssa.IndexAddr:
 				base := c.cells[x.X]
-				if !slices.Contains(l.columns, base) || !indices[x.Index] {
+				if !slices.Contains(l.columns, base) || !indices[x.Index] || c.cells[x].array {
 					return
 				}
 				addresses[x] = base
@@ -327,18 +334,12 @@ func (c *compiler) planRows() {
 	}
 	// Recompute the address from the actor position. Saving the old
 	// offset across a choice would keep it after a row permutation.
-	for a, col := range addresses {
+	for a := range addresses {
 		subscript := "id"
 		if peers[a.Index] {
 			subscript = "1-id"
 		}
-		c.cells[a].field = col.field + "[" + subscript + "]"
-		c.cells[a].subscript = subscript
-		for i := range col.backing.columns {
-			v := c.cells[a].members[i]
-			v.field = v.backing.field + "[" + subscript + "]"
-			v.subscript = subscript
-		}
+		c.cells[a].setRow(subscript)
 		c.omit[a] = true
 	}
 	for v := range indices {
@@ -367,6 +368,29 @@ func (c *compiler) planRows() {
 	l.indices = indices
 	l.index = index
 	l.exchange = true
+}
+
+func rowIndex(field *ssa.FieldAddr) *ssa.IndexAddr {
+	for {
+		switch x := field.X.(type) {
+		case *ssa.FieldAddr:
+			field = x
+		case *ssa.IndexAddr:
+			return x
+		default:
+			return nil
+		}
+	}
+}
+
+func (v *cell) setRow(subscript string) {
+	if v.backing != nil {
+		v.field = v.backing.field + "[" + subscript + "]"
+		v.subscript = subscript
+	}
+	for _, field := range v.members {
+		field.setRow(subscript)
+	}
 }
 
 type column struct {

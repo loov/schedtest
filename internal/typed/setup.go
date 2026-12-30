@@ -177,11 +177,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 			return nil
 		}
 		if val := s.value(x.Val); v != nil && val != nil {
-			if types.Identical(v.typ, x.Val.Type()) && c.valueRecord(v.typ) && len(val.members) == len(v.members) {
-				for i, src := range val.members {
-					dst := v.members[i]
-					dst.initial, dst.input = src.initial, src.input
-				}
+			if types.Identical(v.typ, x.Val.Type()) && c.copyInitialRecord(v, val) {
 				return nil
 			}
 			if c.cond.locker != nil && types.Identical(v.typ, c.cond.locker) && c.isLocker(val) && v.target == nil {

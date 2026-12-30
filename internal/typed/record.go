@@ -129,7 +129,7 @@ func (c *compiler) arguments(x *ssa.Call) []ssa.Value {
 // change either record and must preserve pointers into the destination.
 func (c *compiler) snapshotRecord(x *ssa.UnOp) bool {
 	src := c.cells[x.X]
-	if src == nil || !c.valueRecord(x.Type()) || len(src.members) != x.Type().Underlying().(*types.Struct).NumFields() {
+	if src == nil || !types.Identical(src.typ, x.Type()) {
 		return false
 	}
 	for _, use := range *x.Referrers() {
@@ -140,10 +140,39 @@ func (c *compiler) snapshotRecord(x *ssa.UnOp) bool {
 		}
 	}
 	dst := &cell{typ: x.Type()}
-	for _, v := range src.members {
-		dst.members = append(dst.members, &cell{typ: v.typ, initial: v.initial, input: v.input})
+	if !c.copyInitialRecord(dst, src) {
+		return false
 	}
 	c.cells[x] = dst
+	return true
+}
+
+// A setup copy can include nested records. Preserve the existing
+// destination cells so any field addresses still reach the copy.
+func (c *compiler) copyInitialRecord(dst, src *cell) bool {
+	record, ok := dst.typ.Underlying().(*types.Struct)
+	if !ok || !c.allowRecord(dst.typ) || len(src.members) == 0 || len(src.members) != record.NumFields() {
+		return false
+	}
+	if dst.members == nil {
+		for f := range record.Fields() {
+			dst.members = append(dst.members, &cell{typ: f.Type()})
+		}
+	}
+	if len(dst.members) != len(src.members) {
+		return false
+	}
+	for i, from := range src.members {
+		to := dst.members[i]
+		if !types.Identical(to.typ, from.typ) {
+			return false
+		}
+		if scalar(to.typ) {
+			to.initial, to.input = from.initial, from.input
+		} else if !c.copyInitialRecord(to, from) {
+			return false
+		}
+	}
 	return true
 }
 
