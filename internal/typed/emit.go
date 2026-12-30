@@ -40,6 +40,9 @@ func results(call ssa.Value) []ssa.Value {
 }
 
 func (c *compiler) expr(v ssa.Value) string {
+	if c.lanes != nil && c.lanes.indices[v] {
+		return "id"
+	}
 	if k := c.known(v); k != nil {
 		if fixed.IsTime(k.Type()) {
 			return "(" + zeroValue(c.instantType()) + ")"

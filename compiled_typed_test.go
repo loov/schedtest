@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/compiler"
+	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/typed"
 	"golang.org/x/tools/go/ssa"
@@ -889,4 +890,15 @@ func TestTypedLaneGraphs(t *testing.T) {
 
 func TestTypedChannelHistory(t *testing.T) {
 	runTypedProbes(t, []modelProbe{{"History", "TestChannelWaitHistory", "", fixedProbe("ChannelHistory")}})
+}
+
+func TestTypedLaneReaders(t *testing.T) {
+	var tests []modelProbe
+	for _, row := range []string{"slot", "slot by plain number", "slot after a check", "other slot", "other slot by remainder", "slot by slice", "slot by pointer", "slot by struct"} {
+		tests = append(tests, modelProbe{row, "TestLanesIndexUses", row, partitions(18, 28, 10, 14)})
+	}
+	for _, row := range []string{"constant", "remainder", "last"} {
+		tests = append(tests, modelProbe{row, "TestLanesIndexUses", row, machineChecks{replay: &fixtureargs.Replay{Schedules: []string{"1,1,1"}}}})
+	}
+	runTypedProbes(t, tests)
 }

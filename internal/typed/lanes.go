@@ -14,6 +14,7 @@ import (
 type actorGroup struct{ first, end int }
 
 type lanes struct {
+	indices      map[ssa.Value]bool
 	peers        bool
 	pins         []int
 	index        *ssa.FreeVar
@@ -128,7 +129,7 @@ func (c *compiler) bindLanes(src *fixed.Source) {
 // a helper or any other observer. Verification still tests the swaps.
 func (c *compiler) planRows() {
 	l := c.lanes
-	if l == nil || l.first != 0 || len(c.functions) != len(c.actors) || len(c.checks) > 0 || len(c.deferred) > 0 {
+	if l == nil || l.first != 0 || len(c.checks) > 0 || len(c.deferred) > 0 {
 		return
 	}
 	workers := c.entries[:l.count]
@@ -176,7 +177,7 @@ func (c *compiler) planRows() {
 		if col == nil {
 			return
 		}
-		if col.ch != nil || slices.Contains(l.columns, col) {
+		if col.ch != nil || col.body.fn != nil || slices.Contains(l.columns, col) {
 			continue
 		}
 		if !l.inferred || !col.array || col.offset != 0 || len(col.members) != l.count || cap(col.members) != len(col.backing.members) || l.count != len(col.backing.members) {
@@ -193,6 +194,7 @@ func (c *compiler) planRows() {
 	indices := map[ssa.Value]bool{}
 	peers := map[ssa.Value]bool{}
 	addresses := map[*ssa.IndexAddr]*cell{}
+	readers := map[*ssa.Call]bool{}
 	for _, b := range fn.Blocks {
 		for _, ins := range c.code(b) {
 			if c.omit[ins] {
@@ -206,13 +208,13 @@ func (c *compiler) planRows() {
 				}
 			}
 			switch x := ins.(type) {
-			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.Convert, *ssa.ChangeType:
+			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.Panic, *ssa.Convert, *ssa.ChangeType:
 			case *ssa.BinOp:
 				if l.count == 2 && !c.memory && len(c.ops) == 0 && len(c.rowChecks) == 0 && x.Op == token.SUB && nonnegative(x.X, -1) == 1 && indices[x.Y] && !peers[x.Y] {
 					indices[x], peers[x] = true, true
 				}
 			case *ssa.MakeInterface:
-				if c.concrete[x] == nil {
+				if c.concrete[x] == nil && !c.panicBox(x) {
 					return
 				}
 			case *ssa.Alloc:
@@ -246,6 +248,10 @@ func (c *compiler) planRows() {
 					if !ok || addresses[a] == nil {
 						return
 					}
+					continue
+				}
+				if c.rowReader(x, indices) {
+					readers[x] = true
 					continue
 				}
 				target := x.Call.StaticCallee()
@@ -292,6 +298,9 @@ func (c *compiler) planRows() {
 	for v := range indices {
 		for _, use := range *v.Referrers() {
 			if _, ok := use.(*ssa.DebugRef); ok {
+				continue
+			}
+			if call, ok := use.(*ssa.Call); ok && readers[call] && !peers[v] {
 				continue
 			}
 			if b, ok := use.(*ssa.BinOp); ok && peers[b] {
@@ -355,6 +364,7 @@ func (c *compiler) planRows() {
 		}
 		c.tables = nil
 	}
+	l.indices = indices
 	l.index = index
 	l.exchange = true
 }
