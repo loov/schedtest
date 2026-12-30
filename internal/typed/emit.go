@@ -51,6 +51,7 @@ func (c *compiler) line(format string, args ...any) {
 
 func (c *compiler) emit() []byte {
 	c.depth = c.stackDepth()
+	c.levels = c.staticStack()
 	c.metered = c.needsMeter()
 	c.emitWorld()
 	c.emitLeaves()
@@ -58,14 +59,11 @@ func (c *compiler) emit() []byte {
 	c.line("type %s struct{", c.name)
 	after := c.layout(c.liveAcross())
 	c.line("pc %sPC", c.name)
-	if c.depth > 0 || len(c.deferred) > 0 {
+	if c.levels == nil {
 		c.line("depth %s", word(c.depth))
-	}
-	if c.depth > 0 {
 		c.line("callers [%d]%s", c.depth, word(len(c.pc)))
 	}
 	c.pending()
-
 	c.line("}")
 	c.line("var %sLabels = [...]string{", c.world)
 	for _, actor := range c.entries {
@@ -91,7 +89,7 @@ func (c *compiler) emit() []byte {
 		}
 	}
 	c.line("switch s.pc {case 0:")
-	if len(c.entries) == 1 {
+	if len(c.actors) == 1 {
 		c.line("goto block%d", c.blocks[c.entries[0].fn.Blocks[0]])
 	} else {
 		c.line("switch id {")
@@ -146,7 +144,9 @@ func (c *compiler) emit() []byte {
 	// Finished actors have no continuation. Their terminal PC encodes
 	// success, a resource limit or the precise fault, in that order.
 	pcType := "int"
-	if c.depth > 0 {
+	if c.levels != nil && len(c.deferred) > 0 && len(c.deferred) <= 32 {
+		pcType = "uint32"
+	} else if c.levels == nil {
 		pcType = word(len(c.pc) + 2 + len(c.faults))
 	}
 	c.line("type %sPC = %s", c.name, pcType)
@@ -168,7 +168,9 @@ type fault struct {
 
 func (c *compiler) fail(f fault) {
 	if len(c.deferred) > 0 && (f.assertion || f.panicType != "") {
-		c.line("for {if !w.release(s){return};if s.depth==0{break};s.depth--}")
+		// Popped levels are cleared by release. Empty levels at the
+		// top of the stack have no effect during panic unwinding.
+		c.line("for i:=len(s.pending)-1;i>=0;i--{if !w.release(s,i){return}}")
 	}
 	c.recordFault(f)
 	c.line("return")
@@ -190,9 +192,9 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 	}
 	switch x := ins.(type) {
 	case *ssa.Defer:
-		c.line("s.pending[s.depth]|=1<<%d", slices.Index(c.deferred, x))
+		c.line("s.pending[%s]|=1<<%d", c.level(x.Parent()), slices.Index(c.deferred, x))
 	case *ssa.RunDefers:
-		c.line("if !w.release(s){return}")
+		c.line("if !w.release(s,%s){return}", c.level(x.Parent()))
 	case *ssa.Alloc:
 		c.line("%s=%s", c.vars[x], zeroValue(localType(x)))
 	case *ssa.Store:
@@ -286,7 +288,9 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	}
 	c.save(live)
 
-	c.line("s.callers[s.depth]=%d; s.depth++", pc)
+	if c.levels == nil {
+		c.line("s.callers[s.depth]=%d; s.depth++", pc)
+	}
 	// A recursive call can permute its arguments. Evaluate them together.
 	var lhs, rhs []string
 	for j, p := range target.Params {
@@ -315,27 +319,35 @@ func (c *compiler) emitReturn(x *ssa.Return) {
 		c.line("*s=%s{pc:%d};return", c.name, len(c.pc)+1)
 		return
 	}
-	// A popped frame must not distinguish otherwise identical snapshots.
-	c.line("s.depth--")
 	if c.metered {
 		c.line("remaining--")
 	}
-	c.line("switch s.callers[s.depth] {")
-	for _, call := range c.calls[x.Parent()] {
+	calls := c.calls[x.Parent()]
+	if c.levels != nil {
+		c.returnTo(x, calls[0])
+		return
+	}
+	// A popped frame must not distinguish otherwise identical snapshots.
+	c.line("s.depth--;switch s.callers[s.depth]{")
+	for _, call := range calls {
 		c.line("case %d: s.callers[s.depth]=0", c.pc[call])
-		var lhs, rhs []string
-		for _, result := range results(call) {
-			i := 0
-			if v, ok := result.(*ssa.Extract); ok {
-				i = v.Index
-			}
-			lhs = append(lhs, c.vars[result])
-			rhs = append(rhs, c.expr(x.Results[i]))
-		}
-		if len(lhs) > 0 {
-			c.line("%s=%s", strings.Join(lhs, ","), strings.Join(rhs, ","))
-		}
-		c.line("goto resume%d", c.pc[call])
+		c.returnTo(x, call)
 	}
 	c.line("default: panic(\"invalid caller\") }")
+}
+
+func (c *compiler) returnTo(x *ssa.Return, call *ssa.Call) {
+	var lhs, rhs []string
+	for _, result := range results(call) {
+		i := 0
+		if v, ok := result.(*ssa.Extract); ok {
+			i = v.Index
+		}
+		lhs = append(lhs, c.vars[result])
+		rhs = append(rhs, c.expr(x.Results[i]))
+	}
+	if len(lhs) > 0 {
+		c.line("%s=%s", strings.Join(lhs, ","), strings.Join(rhs, ","))
+	}
+	c.line("goto resume%d", c.pc[call])
 }

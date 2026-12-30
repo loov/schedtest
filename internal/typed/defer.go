@@ -3,6 +3,7 @@ package typed
 import (
 	"go/types"
 	"slices"
+	"strconv"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
@@ -58,8 +59,8 @@ func (c *compiler) emitDefers() {
 	if len(c.deferred) == 0 {
 		return
 	}
-	c.line("func(w *%s) release(s *%s)bool{", c.world, c.name)
-	c.line("pending:=s.pending[s.depth];s.pending[s.depth]=0")
+	c.line("func(w *%s) release(s *%s,level int)bool{", c.world, c.name)
+	c.line("pending:=s.pending[level];s.pending[level]=0")
 	for i, d := range c.deferred {
 		field := c.cells[d.Call.Args[0]].field
 		c.line("if pending&(1<<%d)!=0{", i)
@@ -74,9 +75,18 @@ func (c *compiler) emitDefers() {
 func (c *compiler) pending() {
 	if n := len(c.deferred); n > 0 {
 		width := 8
-		for width < n {
+		// The pending bits and the static continuation occupy at least
+		// one word together. Widen short arrays to avoid hash padding.
+		for width < n || (c.levels != nil && width*(c.depth+1) < 32) {
 			width *= 2
 		}
 		c.line("pending [%d]uint%d", c.depth+1, width)
 	}
+}
+
+func (c *compiler) level(fn *ssa.Function) string {
+	if c.levels != nil {
+		return strconv.Itoa(c.levels[fn])
+	}
+	return "int(s.depth)"
 }

@@ -128,6 +128,8 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) map[ssa.Instruction
 			group, index, size = "pause", "", ""
 		} else if c.actors[call.Parent()] {
 			group, index, size = "root", "", ""
+		} else if c.levels != nil {
+			index = fmt.Sprintf("[%d]", c.levels[call.Parent()]-1)
 		}
 		counts := map[types.BasicKind]int{}
 		for _, v := range c.values {
@@ -161,4 +163,25 @@ func word(n int) string {
 	default:
 		return "int"
 	}
+}
+
+// When each reachable helper has one incoming edge, its return
+// address and stack level are constants. Discovery visits each caller
+// before its children. A cycle would need a second incoming edge.
+func (c *compiler) staticStack() map[*ssa.Function]int {
+	if c.depth == c.limit {
+		return nil
+	}
+	levels := map[*ssa.Function]int{}
+	for _, fn := range c.functions {
+		if c.actors[fn] {
+			continue
+		}
+		incoming := c.calls[fn]
+		if len(incoming) != 1 {
+			return nil
+		}
+		levels[fn] = levels[incoming[0].Parent()] + 1
+	}
+	return levels
 }

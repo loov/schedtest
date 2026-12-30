@@ -30,6 +30,7 @@ func TestTypedRace(t *testing.T) {
 
 func TestTypedMutex(t *testing.T) {
 	checkTyped(t, mutexDir, false, []typedFixture{
+		{"NestedReleases", graph(17, 24, 8, 9)},
 		{"MethodCounter", graph(53, 99, 47, 168)},
 		{"Counter", graph(53, 99, 47, 168)},
 		{"Reset", graph(59, 139, 83, 630)},

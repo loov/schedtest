@@ -92,6 +92,7 @@ type offer struct {
 }
 
 type compiler struct {
+	levels   map[*ssa.Function]int
 	metered  bool
 	pkg      *ssa.Package
 	limit    int

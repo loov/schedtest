@@ -27,3 +27,20 @@ func LoopCounter(s *st.Scenario) {
 	}
 	s.Invariant(func() bool { return c.n <= 3 })
 }
+
+// NestedReleases must drop the inner lock before reacquiring it,
+// while the other actor remains blocked on the outer lock.
+func NestedReleases(s *st.Scenario) {
+	var outer, inner total
+	s.Go("nested", func(a *st.Actor) {
+		outer.mu.Lock()
+		defer outer.mu.Unlock()
+		inner.increment(a)
+		inner.mu.Lock()
+		inner.mu.Unlock()
+	})
+	s.Go("other", func(*st.Actor) {
+		outer.mu.Lock()
+		outer.mu.Unlock()
+	})
+}
