@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
-	"path/filepath"
 	"slices"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
@@ -53,17 +52,12 @@ func (s *initializer) makeChannel(x *ssa.MakeChan) bool {
 		ch.bound, ch.dynamic = fixed.CaseCapacity, true
 		s.dynamicBuffer = true
 		// Validate the full integer before narrowing to the reserved byte.
-		s.initCode = append(s.initCode, fixed.Fragment(`if uint64(%s)>%d{return 0,@fmt.Errorf("%%s: channel capacity %%d outside 0..%d",%q,%s)}`, size, ch.bound, ch.bound, channelSite(x), size),
+		s.initCode = append(s.initCode, fixed.Fragment(`if uint64(%s)>%d{return 0,@fmt.Errorf("%%s: channel capacity %%d outside 0..%d",%q,%s)}`, size, ch.bound, ch.bound, instructionSite(x), size),
 			fmt.Sprintf("w.Channels.Ch%d.Cap=uint8(%s)", ch.id, size))
 	}
 	s.channels = append(s.channels, ch)
 	s.cells[x] = &cell{typ: x.Type(), ch: ch}
 	return true
-}
-
-func channelSite(ins ssa.Instruction) string {
-	pos := ins.Parent().Prog.Fset.Position(ins.Pos())
-	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
 }
 
 func (ch *channel) capacity(base string) string {
@@ -351,7 +345,7 @@ func (s *initializer) initialSend(x *ssa.Send) bool {
 		return false
 	}
 	if ch.dynamic {
-		s.initCode = append(s.initCode, fixed.Fragment(`if %s<=%d{return 0,@fmt.Errorf("%%s: setup send would block",%q)}`, ch.capacity("w.Channels"), ch.initial, channelSite(x)))
+		s.initCode = append(s.initCode, fixed.Fragment(`if %s<=%d{return 0,@fmt.Errorf("%%s: setup send would block",%q)}`, ch.capacity("w.Channels"), ch.initial, instructionSite(x)))
 	}
 	if !signal(ch.elem) {
 		value := s.operand(x.X)

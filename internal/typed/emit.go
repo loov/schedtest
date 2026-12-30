@@ -322,6 +322,10 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 	c.execute(ins, after)
 }
 func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
+	if misuse := c.misuses[ins]; misuse != "" {
+		c.line("%s", misuse)
+		return
+	}
 	if m := c.mapOps[ins]; m != nil {
 		c.emitMap(m, ins)
 		return
@@ -460,7 +464,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	}
 	if c.observers[x.Parent()] {
 		if i := slices.Index(c.checkHelpers, c.callee(x)); i >= 0 {
-			c.line("%s=w.observer%d(id)", c.vars[x], i)
+			c.emitCheckCall(x, i)
 			return
 		}
 	}

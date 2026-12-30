@@ -5,7 +5,9 @@ import (
 	"go/types"
 	"path/filepath"
 	"slices"
+	"strings"
 
+	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -62,22 +64,38 @@ func (s *initializer) addCheck(call *ssa.Call, body closure, kind condition) err
 
 func (c *compiler) checkCall(x *ssa.Call, target *ssa.Function) error {
 	args := x.Call.Args
-	if functionPackage(target) != c.pkg || len(target.FreeVars) != 0 || len(target.Params) != 1 || len(args) != 1 || !types.Identical(x.Type(), types.Typ[types.Bool]) {
-		return at(x.Parent(), x.Pos(), "need a boolean check on a fixed receiver")
+	if c.linked && len(args) == 1 && target.Object() != nil {
+		if v := c.cells[args[0]]; v != nil && v.locker != nil {
+			switch target.Object() {
+			case c.cond.wait, c.cond.signal, c.cond.broadcast:
+				c.misuse(x, "condition operation in read-only check")
+				return nil
+			}
+		}
 	}
-	p := target.Params[0]
-	v := c.cells[args[0]]
-	if _, ok := p.Type().Underlying().(*types.Pointer); !ok || v == nil || v.indexValue != nil || c.cells[p] != nil && c.cells[p] != v {
-		return at(x.Parent(), x.Pos(), "need a single receiver in scenario check")
+	results := target.Signature.Results()
+	if functionPackage(target) != c.pkg || len(target.FreeVars) != 0 || len(target.Params) != len(args) || target.Signature.Variadic() || results.Len() > 1 || results.Len() == 1 && !types.Identical(x.Type(), types.Typ[types.Bool]) {
+		return at(x.Parent(), x.Pos(), "need a local check with a boolean or no result")
 	}
-	c.cells[p] = v
+	for i, p := range target.Params {
+		if scalar(p.Type()) {
+			continue
+		}
+		v := c.cells[args[i]]
+		if _, ok := p.Type().Underlying().(*types.Pointer); !ok || v == nil || v.indexValue != nil || c.cells[p] != nil && c.cells[p] != v {
+			return at(x.Parent(), x.Pos(), "need a single receiver in scenario check")
+		}
+		c.cells[p] = v
+	}
 	if err := c.checkBody(target); err != nil {
 		return err
 	}
 	if !slices.Contains(c.checkHelpers, target) {
 		c.checkHelpers = append(c.checkHelpers, target)
 	}
-	c.variable(x)
+	if results.Len() != 0 {
+		c.variable(x)
+	}
 	return nil
 }
 
@@ -95,6 +113,11 @@ func (c *compiler) checkBody(fn *ssa.Function) error {
 	for _, b := range fn.Blocks {
 		for _, ins := range b.Instrs {
 			switch ins.(type) {
+			case *ssa.Store:
+				if !c.linked {
+					return at(fn, ins.Pos(), "write in scenario check")
+				}
+				c.misuse(ins, "invariant changed shared state")
 			case *ssa.Lookup, *ssa.Extract, *ssa.ChangeType, *ssa.Slice, *ssa.Call, *ssa.FieldAddr, *ssa.IndexAddr, *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.BinOp, *ssa.UnOp, *ssa.Convert:
 			default:
 				return at(fn, ins.Pos(), "need a read-only scalar check")
@@ -130,7 +153,7 @@ func (c *compiler) checkBody(fn *ssa.Function) error {
 
 func (c *compiler) emitCheckBody(fn *ssa.Function) {
 	for _, v := range c.values {
-		if v.Parent() == fn {
+		if _, param := v.(*ssa.Parameter); v.Parent() == fn && !param {
 			c.line("var %s %s", c.vars[v], c.localType(v))
 		}
 	}
@@ -139,7 +162,11 @@ func (c *compiler) emitCheckBody(fn *ssa.Function) {
 		c.line("block%d:", c.blocks[b])
 		for _, ins := range c.code(b) {
 			if ret, ok := ins.(*ssa.Return); ok {
-				c.line("return %s", c.expr(ret.Results[0]))
+				if len(ret.Results) == 0 {
+					c.line("return")
+				} else {
+					c.line("return %s", c.expr(ret.Results[0]))
+				}
 			} else {
 				c.instruction(ins, nil)
 			}
@@ -150,7 +177,16 @@ func (c *compiler) emitCheckBody(fn *ssa.Function) {
 
 func (c *compiler) emitChecks() {
 	for i, fn := range c.checkHelpers {
-		c.line("func(w *%s) observer%d(id int)bool{", c.world, i)
+		params, result := "", ""
+		for _, p := range fn.Params {
+			if scalar(p.Type()) {
+				params += fmt.Sprintf(",%s %s", c.vars[p], c.localType(p))
+			}
+		}
+		if fn.Signature.Results().Len() != 0 {
+			result = "bool"
+		}
+		c.line("func(w *%s) observer%d(id int%s)%s{", c.world, i, params, result)
 		c.emitCheckBody(fn)
 	}
 	for i, item := range c.checks {
@@ -171,4 +207,27 @@ func (c *compiler) emitChecks() {
 		}
 	}
 	c.line("}")
+}
+
+// Checks can be unused or return before a forbidden operation. Report
+// misuse only when evaluation reaches it, without mutating the snapshot.
+func (c *compiler) misuse(ins ssa.Instruction, reason string) {
+	if c.misuses == nil {
+		c.misuses = map[ssa.Instruction]string{}
+	}
+	c.misuses[ins] = fixed.Fragment("@st.PredicateMisuse(%q,%q)", instructionSite(ins), reason)
+}
+
+func (c *compiler) emitCheckCall(x *ssa.Call, i int) {
+	args := []string{"id"}
+	for _, arg := range x.Call.Args {
+		if scalar(arg.Type()) {
+			args = append(args, c.expr(arg))
+		}
+	}
+	dst := ""
+	if c.vars[x] != "" {
+		dst = c.vars[x] + "="
+	}
+	c.line("%sw.observer%d(%s)", dst, i, strings.Join(args, ","))
 }

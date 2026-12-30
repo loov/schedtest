@@ -639,6 +639,10 @@ func TestTypedWorkflow(t *testing.T) {
 	t.Run("indexed", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/indexed", []string{"Latency"}, []string{"TestLatency"})
 	})
+	t.Run("readonly", func(t *testing.T) {
+		checkTypedPackage(t, choicesDir, "readonly_test.go", []string{"conditionalWrite", "invalidConditions", "WriteTrigger", "WriteResponse", "writeEventually", "writeCover"}, []string{"TestReadOnly"})
+		checkTypedPackage(t, modelDir, "progress_test.go", nil, []string{"TestEventuallyReadOnly", "TestEventuallyRejectsNotification"})
+	})
 	t.Run("progress", func(t *testing.T) {
 		checkTypedWorkflow(t, "internal/compilertest/progress", []string{"Change", "Responses"}, []string{"TestProgress"})
 	})

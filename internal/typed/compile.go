@@ -11,6 +11,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"go/types"
+	"path/filepath"
 	"slices"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
@@ -161,6 +162,7 @@ type offer struct {
 }
 
 type compiler struct {
+	misuses              map[ssa.Instruction]string
 	closing              map[*ssa.Defer]*channel
 	dynamicBuffer        bool
 	zeroInput            bool
@@ -288,6 +290,9 @@ func wordScalar(t types.Type) bool {
 // An ignored result still executes its call, but needs no local.
 func (c *compiler) variable(v ssa.Value) {
 	for _, use := range *v.Referrers() {
+		if c.misuses[use] != "" {
+			continue
+		}
 		if _, cell := v.(*ssa.Alloc); cell {
 			_, read := use.(*ssa.UnOp)
 			_, field := use.(*ssa.FieldAddr)
@@ -873,4 +878,9 @@ func (c *compiler) comparisonTarget(x *ssa.Call) *ssa.Function {
 		return nil
 	}
 	return c.callee(x)
+}
+
+func instructionSite(ins ssa.Instruction) string {
+	pos := ins.Parent().Prog.Fset.Position(ins.Pos())
+	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
 }
