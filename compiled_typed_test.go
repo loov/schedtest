@@ -53,6 +53,7 @@ func TestTypedChannels(t *testing.T) {
 	checkTyped(t, "examples/selectcase", false, []typedFixture{
 		{"Stream", graph(22, 34, 13, 122)},
 		{"QueuedResult", graph(20, 33, 16, 39)},
+		{"JobResult", graph(18, 32, 16, 39)},
 	})
 }
 
@@ -72,9 +73,11 @@ func TestTypedArrays(t *testing.T) {
 	checkTyped(t, sliceDir, false, []typedFixture{
 		{"Direct", graph(5, 5, 2, 2)}, {"Offset", graph(3, 3, 1, 1)},
 		{"SetupLoop", graph(1, 1, 1, 1)},
+		{"AppendPair", graph(7, 7, 4, 4)},
+		{"Reassign", graph(1, 1, 1, 1)},
 		{"Reinitialize", graph(1, 1, 1, 1)}, {"Observe", graph(3, 4, 2, 2)},
 	})
-	checkTyped(t, sliceDir, true, []typedFixture{{"Direct", graph(11, 11, 2, 2)}})
+	checkTyped(t, sliceDir, true, []typedFixture{{"Direct", graph(11, 11, 2, 2)}, {"Reassign", graph(4, 4, 1, 1)}})
 }
 
 func TestTypedLoops(t *testing.T) {
@@ -315,9 +318,16 @@ func TestTypedCoverage(t *testing.T) {
 }
 
 // Exercise the real child lookup and both public search entry points.
-// Only typed factories are registered for these two named setups.
+// Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
-	const dir = "examples/race"
+	t.Run("race", func(t *testing.T) {
+		checkTypedWorkflow(t, "examples/race", []string{"PageHits", "Restore"}, []string{"TestCheck", "TestCompact", "TestConfiguredReplay", "TestLostHit", "TestRestoreConflicts"})
+	})
+	t.Run("selectcase", func(t *testing.T) {
+		checkTypedWorkflow(t, "examples/selectcase", []string{"JobResult", "Stream", "QueuedResult"}, []string{"TestJobResult", "TestJobResultAgainstGo", "TestQueuedResult", "TestStream"})
+	})
+}
+func checkTypedWorkflow(t *testing.T, dir string, roots, tests []string) {
 	pkg := loadTestPackage(t, dir)
 	meta, err := gosource.List(dir)
 	if err != nil {
@@ -331,7 +341,7 @@ func TestTypedWorkflow(t *testing.T) {
 	}
 	c := link.compiler(pkg)
 
-	for _, name := range []string{"PageHits", "Restore"} {
+	for _, name := range roots {
 		fn := pkg.Func(name)
 		layout, err := (setupRequest{host: fn}).layout(link.blocks)
 		if err != nil {
@@ -362,7 +372,7 @@ func TestTypedWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"TestCheck", "TestCompact", "TestConfiguredReplay", "TestLostHit", "TestRestoreConflicts"} {
+	for _, name := range tests {
 		t.Run(name, func(t *testing.T) { requireTest(t, dir, bin, name) })
 	}
 }

@@ -77,7 +77,7 @@ func (c *compiler) emitChecks() {
 		c.line("func(w *%s) check%d()bool{", c.world, i)
 		for _, v := range c.values {
 			if v.Parent() == item.fn {
-				c.line("var %s %s", c.vars[v], v.Type().Underlying())
+				c.line("var %s %s", c.vars[v], localType(v))
 			}
 		}
 		c.line("goto block%d", c.blocks[item.fn.Blocks[0]])

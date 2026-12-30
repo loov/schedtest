@@ -41,7 +41,7 @@ func (c *compiler) bound(v ssa.Value, fallback int) int {
 // when a subsequent slice extends beyond the end of the current view.
 func (c *compiler) view(x *ssa.Slice) bool {
 	base := c.cells[x.X]
-	if base == nil || !base.array {
+	if base == nil || !base.array || base.length != nil {
 		return false
 	}
 	lo, hi, end := c.bound(x.Low, 0), c.bound(x.High, len(base.members)), c.bound(x.Max, cap(base.members))
@@ -61,10 +61,13 @@ func (c *compiler) size(x *ssa.Call) (int, bool) {
 	if v == nil || !v.array {
 		return 0, false
 	}
-	switch op.Name() {
-	case "len":
+	switch op.Object() {
+	case types.Universe.Lookup("len"):
+		if v.length != nil {
+			return 0, false
+		}
 		return len(v.members), true
-	case "cap":
+	case types.Universe.Lookup("cap"):
 		return cap(v.members), true
 	}
 	return 0, false
@@ -101,7 +104,7 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 		return true
 	}
 	base := c.cells[x.X]
-	if base == nil || !base.array || !scalar(x.Index.Type()) || c.observers[x.Parent()] {
+	if base == nil || !base.array || base.length != nil || !scalar(x.Index.Type()) || c.observers[x.Parent()] {
 		return false
 	}
 	for _, use := range *x.Referrers() {

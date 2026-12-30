@@ -246,10 +246,17 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 			c.line("%s=%s", c.vars[x.Addr], c.expr(x.Val))
 			return
 		}
-		c.line("w.Shared.%s=%s", c.cells[x.Addr].field, c.expr(x.Val))
+		dst := c.cells[x.Addr]
+		if call, ok := x.Val.(*ssa.Call); ok && c.appends[call] != nil {
+			dst = dst.target.length
+		}
+		c.line("w.Shared.%s=%s", dst.field, c.expr(x.Val))
 	case *ssa.UnOp:
 		if x.Op == token.MUL {
-			if c.cells[x] != nil {
+			if v := c.cells[x]; v != nil {
+				if v.length != nil && c.vars[x] != "" {
+					c.line("%s=w.Shared.%s", c.vars[x], v.length.field)
+				}
 				return
 			}
 			if _, ok := x.X.(*ssa.Alloc); ok {
@@ -306,6 +313,17 @@ func (c *compiler) restore(live []spill) {
 }
 
 func (c *compiler) emitCall(x *ssa.Call, live []spill) {
+	if stores := c.appends[x]; stores != nil {
+		c.emitAppend(x, stores)
+		return
+	}
+	if lengthOf(x) {
+		arg := x.Call.Args[0]
+		if v := c.cells[arg]; v != nil && v.length != nil {
+			c.line("%s=%s", c.vars[x], c.expr(arg))
+			return
+		}
+	}
 	if c.channelResult(x) {
 		return
 	}

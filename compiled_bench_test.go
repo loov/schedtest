@@ -142,6 +142,9 @@ func TestCompiledBenchmarks(t *testing.T) {
 			{dir: loopDir, name: "pointer", fixed: true},
 			{dir: loopDir, name: "slice", fixed: true},
 			{dir: loopDir, name: "nested", fixed: true},
+			{dir: "examples/selectcase", name: "JobResult", fixed: true},
+			{dir: "examples/selectcase", name: "QueuedResult", fixed: true},
+			{dir: "examples/selectcase", name: "Stream", fixed: true},
 		}
 	}
 	targets = slices.DeleteFunc(slices.Clone(targets), func(x benchmarkTarget) bool { return !x.fixed })

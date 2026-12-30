@@ -33,6 +33,9 @@ func privateScalar(a *ssa.Alloc) bool {
 }
 
 func localType(v ssa.Value) types.Type {
+	if _, ok := v.Type().Underlying().(*types.Slice); ok {
+		return types.Typ[types.Int]
+	}
 	if _, ok := v.(*ssa.IndexAddr); ok {
 		return types.Typ[types.Int]
 	}

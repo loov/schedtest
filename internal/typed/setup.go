@@ -16,6 +16,7 @@ type entry struct {
 }
 
 type cell struct {
+	length  *cell
 	ch      *channel
 	target  *cell
 	array   bool
@@ -165,6 +166,9 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 	if err != nil {
 		return err
 	}
+	if err := c.planAppends(); err != nil {
+		return err
+	}
 	// Checks observe the final bindings, including assignments after registration.
 	for _, item := range c.checks {
 		if err := c.checkBody(item.fn); err != nil {
@@ -279,6 +283,13 @@ func (c *compiler) address(addr ssa.Value) *cell {
 		return nil
 	}
 	base := c.address(parent)
+	if base != nil && index >= int64(len(base.members)) {
+		if x, ok := addr.(*ssa.IndexAddr); ok && c.guardedIndex(x, base, int(index)) {
+			v := base.members[:cap(base.members)][index]
+			c.cells[addr] = v
+			return v
+		}
+	}
 	if base == nil || index < 0 || index >= int64(len(base.members)) {
 		return nil
 	}

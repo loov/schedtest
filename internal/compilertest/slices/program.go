@@ -288,3 +288,16 @@ func SetupLoop(s *st.Scenario) {
 		})
 	}
 }
+
+// AppendPair suspends while evaluating the second element. The first
+// value and the original slice length must both survive the choice.
+func AppendPair(s *st.Scenario) {
+	buf := make([]int, 0, 2)
+	s.Go("pair", func(a *st.Actor) {
+		first := a.Choose("first", 2)
+		buf = append(buf, first, a.Choose("second", 2))
+	})
+	s.Invariant(func() bool {
+		return len(buf) == 0 || len(buf) == 2 && buf[0]+buf[1] <= 2
+	})
+}

@@ -92,6 +92,7 @@ type offer struct {
 }
 
 type compiler struct {
+	appends   map[*ssa.Call][]*ssa.Store
 	gaps      map[ssa.Instruction]bool
 	channels  []*channel
 	ops       []*communication
@@ -291,6 +292,10 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				if a, ok := x.Addr.(*ssa.Alloc); ok && privateScalar(a) {
 					continue
 				}
+				if call, ok := x.Val.(*ssa.Call); ok && c.appends[call] != nil {
+					c.access(x, "write")
+					continue
+				}
 				if c.cells[x.Addr] != nil && scalar(x.Val.Type()) {
 					c.access(x, "write")
 					continue
@@ -298,6 +303,14 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			case *ssa.UnOp:
 				if cell := c.cells[x.X]; x.Op == token.MUL && cell != nil && cell.target != nil {
 					c.cells[x] = cell.target
+					if cell.target.length != nil {
+						for _, use := range *x.Referrers() {
+							if call, ok := use.(*ssa.Call); ok && (lengthOf(call) || c.appends[call] != nil) {
+								c.variable(x)
+								break
+							}
+						}
+					}
 					c.access(x, "read")
 					continue
 				}
@@ -358,6 +371,16 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	args := x.Call.Args
 	if _, ok := c.failures[x]; ok {
 		return nil
+	}
+	if c.appends[x] != nil {
+		c.variable(x)
+		return nil
+	}
+	if lengthOf(x) {
+		if base := c.cells[args[0]]; base != nil && base.length != nil {
+			c.variable(x)
+			return nil
+		}
 	}
 	if op, ch := c.channelBuiltin(x); ch != nil {
 		if op == types.Universe.Lookup("close") {
@@ -430,7 +453,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 				c.handles[p] = true
 				continue
 			}
-			if v := c.cells[args[i]]; v != nil {
+			if v := c.cells[args[i]]; v != nil && v.length == nil {
 				if old := c.cells[p]; old != nil && old != v {
 					return at(fn, x.Pos(), "helper argument names different cells")
 				}

@@ -76,6 +76,11 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 					if consumed && c.pc[ins] != 0 {
 						after[ins] = maps.Clone(live)
 					}
+					if x, ok := ins.(*ssa.Call); ok {
+						for _, store := range c.appends[x] {
+							add(store.Val)
+						}
+					}
 					for _, p := range ins.Operands(nil) {
 						if p != nil {
 							add(*p)
