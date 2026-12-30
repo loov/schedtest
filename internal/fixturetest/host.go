@@ -45,6 +45,7 @@ func (h *host) Fixed(fn *ssa.Function, cfg ssac.FixedConfig) (ssac.Source, error
 	if cfg.SharedMemory || len(h.frames) == 0 || fn.Parent() != nil || fn.Signature.Recv() != nil {
 		return ssac.Fixed(fn, cfg)
 	}
+	var inline ssac.Source
 	for i := range h.frames {
 		spec := &h.frames[i]
 		if !spec.setup.matches(fn) {
@@ -54,7 +55,9 @@ func (h *host) Fixed(fn *ssa.Function, cfg ssac.FixedConfig) (ssac.Source, error
 		if err != nil {
 			return nil, err
 		}
-		inline, err := ssac.FixedCall(fn, cfg, helper, false)
+		// A setup can call multiple helpers. The ordinary layout must inline
+		// each one. Compile a separate alternative for each requested frame.
+		inline, err = ssac.FixedCall(fn, cfg, helper, false)
 		if err != nil {
 			return nil, err
 		}
@@ -62,11 +65,17 @@ func (h *host) Fixed(fn *ssa.Function, cfg ssac.FixedConfig) (ssac.Source, error
 		if err != nil {
 			return nil, err
 		}
-		h.files = append(h.files, frame.Bind("frame_"+fn.Name()+"_"))
-		spec.built = true
-		return inline, nil
+		spec.prefix = "frame_" + fn.Name() + "_"
+		if spec.index > 0 {
+			spec.prefix = fmt.Sprintf("frame%d_%s_", spec.index+1, fn.Name())
+		}
+		spec.name = helper.Name()
+		h.files = append(h.files, frame.Bind(spec.prefix))
 	}
-	return ssac.Fixed(fn, cfg)
+	if inline == nil {
+		return ssac.Fixed(fn, cfg)
+	}
+	return inline, nil
 }
 
 func (h *host) Bind(fn *ssa.Function, shared bool, rejected error) string {
@@ -100,6 +109,13 @@ func (h *host) Bind(fn *ssa.Function, shared bool, rejected error) string {
 	} else {
 		h.registrations.Line("@fixture.Register(%s,%t,%smachineSSA)", fn.Name(), shared, prefix)
 	}
+	if !shared && rejected == nil {
+		for _, spec := range h.frames {
+			if spec.prefix != "" && spec.setup.matches(fn) {
+				h.registrations.Line("@fixture.RegisterFrame(%s,%q,%smachineSSA)", fn.Name(), spec.name, spec.prefix)
+			}
+		}
+	}
 	return prefix
 }
 
@@ -108,7 +124,7 @@ func (h *host) Files() ([]ssac.Source, error) {
 		if spec.err != nil {
 			return nil, spec.err
 		}
-		if spec.built {
+		if spec.prefix != "" {
 			continue
 		}
 		pos := spec.setup

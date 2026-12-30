@@ -22,7 +22,13 @@ type key struct {
 	shared bool
 }
 
+type frameCheck struct {
+	name  string
+	check func(*testing.T, Expected)
+}
+
 type fixture struct {
+	frames    []frameCheck
 	check     func(*testing.T, Expected)
 	lanes     func(*testing.T, Partition)
 	replay    func(*testing.T, fixtureargs.Replay)
@@ -67,6 +73,21 @@ func SharedGraph(t *testing.T, setup Setup, want Expected) {
 func graph(t *testing.T, setup Setup, shared bool, want Expected) {
 	t.Helper()
 	run(t, setup, shared, func(t *testing.T, f fixture) { f.check(t, want) })
+}
+
+// CompareFrames checks each requested frame layout and the inline
+// expansion against the same graph and independent managed frames.
+func CompareFrames(t *testing.T, setup Setup, want Expected) {
+	t.Helper()
+	run(t, setup, false, func(t *testing.T, f fixture) {
+		if len(f.frames) == 0 {
+			t.Fatal("CompareFrames requires fixturetest.Frame in TestMain")
+		}
+		t.Run("inline", func(t *testing.T) { f.check(t, want) })
+		for _, frame := range f.frames {
+			t.Run("frame/"+frame.name, func(t *testing.T) { frame.check(t, want) })
+		}
+	})
 }
 
 // Partition checks the graph before and after symmetry reduction.

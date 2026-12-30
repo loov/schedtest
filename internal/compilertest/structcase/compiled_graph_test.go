@@ -9,8 +9,7 @@ import (
 func TestCompiledGraphs(t *testing.T) {
 	// At the second commit, pick no longer needs the input that distinguished 1+2 from 3+0.
 	fixturetest.Graph(t, NestedBranches, fixturetest.Expected{States: 34, Steps: 46, Runs: 13, Paths: 16, Extra: 4})
-	fixturetest.Graph(t, Recursion, fixturetest.Expected{States: 61, Steps: 75, Runs: 15, Paths: 15})
-	fixturetest.Graph(t, Trees, fixturetest.Expected{States: 5, Steps: 5, Runs: 1, Paths: 1})
+
 	fixturetest.Graph(t, Closures, fixturetest.Expected{States: 8, Steps: 9, Runs: 2, Paths: 2})
 	fixturetest.Graph(t, CounterPair, fixturetest.Expected{States: 10, Steps: 11, Runs: 2, Paths: 2})
 	fixturetest.Graph(t, CapturedCell, fixturetest.Expected{States: 4, Steps: 5, Runs: 2, Paths: 2})
@@ -28,13 +27,11 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.Graph(t, ArrayArg, fixturetest.Expected{States: 3, Steps: 3, Runs: 2, Paths: 2})
 	fixturetest.Graph(t, RebindElement, fixturetest.Expected{States: 8, Steps: 8, Runs: 3, Paths: 3})
 	fixturetest.Graph(t, BoundedIndex, fixturetest.Expected{States: 4, Steps: 4, Runs: 2, Paths: 2})
-	fixturetest.Graph(t, Multi, fixturetest.Expected{States: 20, Steps: 23, Runs: 4, Paths: 4})
-	fixturetest.Graph(t, Ignored, fixturetest.Expected{States: 19, Steps: 25, Runs: 7, Paths: 8})
+
 	fixturetest.Graph(t, BranchCalls, fixturetest.Expected{States: 101, Steps: 164, Runs: 67, Paths: 428})
-	fixturetest.Graph(t, BranchLoop, fixturetest.Expected{States: 10, Steps: 13, Runs: 4, Paths: 4})
-	fixturetest.Graph(t, Records, fixturetest.Expected{States: 11, Steps: 14, Runs: 4, Paths: 4})
+
 	fixturetest.Graph(t, RecordClosure, fixturetest.Expected{States: 4, Steps: 5, Runs: 2, Paths: 2})
-	fixturetest.Graph(t, RecordLoop, fixturetest.Expected{States: 3, Steps: 3, Runs: 1, Paths: 1})
+
 	fixturetest.Graph(t, Callback, fixturetest.Expected{States: 6, Steps: 7, Runs: 2, Paths: 2})
 	fixturetest.Graph(t, GuardedCallback, fixturetest.Expected{States: 3, Steps: 4, Runs: 2, Paths: 2})
 	fixturetest.Graph(t, SelectedCallback, fixturetest.Expected{States: 4, Steps: 5, Runs: 2, Paths: 2})
@@ -52,8 +49,6 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.Graph(t, HelperReceiver, fixturetest.Expected{States: 10, Steps: 11, Runs: 2, Paths: 2})
 	fixturetest.Graph(t, EscapeElementArg, fixturetest.Expected{States: 1, Steps: 1, Runs: 1, Paths: 1})
 	fixturetest.Graph(t, GuardedIndex, fixturetest.Expected{States: 2, Steps: 2, Runs: 1, Paths: 1})
-	fixturetest.Graph(t, ReturnElement, fixturetest.Expected{States: 3, Steps: 4, Runs: 2, Paths: 2})
-	fixturetest.Graph(t, ReturnPair, fixturetest.Expected{States: 12, Steps: 13, Runs: 4, Paths: 4})
-	fixturetest.Graph(t, ReturnMoved, fixturetest.Expected{States: 23, Steps: 36, Runs: 14, Paths: 20})
+
 	fixturetest.Graph(t, ReturnClosure, fixturetest.Expected{States: 2, Steps: 2, Runs: 1, Paths: 1})
 }

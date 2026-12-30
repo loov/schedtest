@@ -12,15 +12,18 @@ import (
 )
 
 type frameSpec struct {
-	built         bool
+	name, prefix  string
+	index         int
 	err           error
 	setup, helper declaration
 }
 
 // Frame requests both inline and framed layouts for calls to helper.
-func Frame(setup Setup, helper any) Option {
+func Frame(setup Setup, helper any, others ...any) Option {
 	return func(h *host) {
-		h.frames = append(h.frames, frameSpec{setup: location(setup), helper: location(helper)})
+		for i, target := range append([]any{helper}, others...) {
+			h.frames = append(h.frames, frameSpec{setup: location(setup), helper: location(target), index: i})
+		}
 	}
 }
 
@@ -41,7 +44,9 @@ func location(fn any) declaration {
 
 func (d declaration) matches(fn *ssa.Function) bool {
 	pos := fn.Prog.Fset.Position(fn.Pos())
-	if d.line != pos.Line {
+	// The PC at entry can point to the first instruction in the body,
+	// particularly when the compiler emits no prologue.
+	if d.line != pos.Line && (fn.Syntax() == nil || d.line < pos.Line || d.line > fn.Prog.Fset.Position(fn.Syntax().End()).Line) {
 		return false
 	}
 	// A -trimpath host records the import path in place of the directory.
@@ -62,5 +67,32 @@ func (d declaration) resolve(fn *ssa.Function) (*ssa.Function, error) {
 	if helper == nil {
 		return nil, fmt.Errorf("%s: no frame helper at %s:%d", fn, d.file, d.line)
 	}
-	return helper, nil
+	// The actor calls a concrete instantiation. The package member for
+	// a generic function is the origin and will never be expanded.
+	if helper.TypeParams().Len() == 0 {
+		return helper, nil
+	}
+	var instance *ssa.Function
+	for _, actor := range fn.AnonFuncs {
+		for _, block := range actor.Blocks {
+			for _, instr := range block.Instrs {
+				call, ok := instr.(*ssa.Call)
+				if !ok {
+					continue
+				}
+				f := call.Call.StaticCallee()
+				if f == nil || f.Origin() != helper {
+					continue
+				}
+				if instance != nil && instance != f {
+					return nil, fmt.Errorf("%s: multiple instantiations of frame helper %s", fn, helper)
+				}
+				instance = f
+			}
+		}
+	}
+	if instance == nil {
+		return nil, fmt.Errorf("%s: missing instantiation of frame helper %s", fn, helper)
+	}
+	return instance, nil
 }
