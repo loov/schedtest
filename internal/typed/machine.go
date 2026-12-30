@@ -108,7 +108,7 @@ func (c *compiler) bindObservers(src *link.Source) {
 			src.Line(`for i:=range w.Actors{
      s:=&w.Actors[i]
      if s.pc<=%d {continue}
-     if s.Limited() {return @st.Limitation("typed execution limit")}
+     if limit:=s.limit();limit!="" {return @st.Limitation(limit)}
      msg,panicType,assertion:=s.Fault()
      if assertion {return @st.Violation(msg)}
      if panicType!="" {return @st.NewModelPanic(msg,panicType)}

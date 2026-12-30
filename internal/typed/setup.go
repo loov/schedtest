@@ -22,6 +22,7 @@ type entry struct {
 }
 
 type cell struct {
+	initialNow             bool
 	columns                []*cell
 	indexValue             ssa.Value
 	backing                *cell
@@ -152,6 +153,10 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		}
 	case *ssa.Store:
 		v := c.cells[x.Addr]
+		if val := c.cells[x.Val]; v != nil && fixed.IsTime(v.typ) && val != nil && val.initialNow {
+			v.initialNow = true
+			return nil
+		}
 		if val := s.value(x.Val); v != nil && val != nil {
 			if c.cond.locker != nil && types.Identical(v.typ, c.cond.locker) && c.isLocker(val) && v.target == nil {
 				v.target = val
@@ -194,6 +199,10 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		c.cells[x] = &cell{typ: x.Type(), body: closure{fn, env}}
 		return nil
 	case *ssa.Call:
+		if fixed.ClockOperation(x).IsNow() {
+			c.cells[x] = &cell{typ: x.Type(), initialNow: true}
+			return nil
+		}
 		if c.readerView(x) != nil || c.initialLock(x) || c.initialAtomic(x) || c.initialGroup(x) || c.initCond(x) {
 			return nil
 		}
@@ -267,6 +276,9 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 
 func (c *compiler) storageType(v *cell) types.Type {
 	t := v.typ.Underlying()
+	if fixed.IsTime(v.typ) {
+		return c.instantType()
+	}
 	if v.locker != nil {
 		t = types.NewArray(types.Typ[types.Bool], int64(len(c.entries)))
 	} else if word := fixed.AtomicScalar(v.typ); word != nil {
@@ -336,7 +348,9 @@ func (c *compiler) emitWorld(actorSize int64) {
 			}
 			return
 		}
-		if c.isRW(v.typ) && v.initial != nil {
+		if v.initialNow {
+			c.line("w.Shared.%s=%s", v.field, c.now())
+		} else if c.isRW(v.typ) && v.initial != nil {
 			c.line("w.Shared.%s.Count=%s", v.field, c.expr(v.initial))
 		} else if v.input != "" {
 			c.line("w.Shared.%s=%s", v.field, v.input)
@@ -365,7 +379,7 @@ func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, err
 		return v, nil
 	case c.cond.typ != nil && types.Identical(t, c.cond.typ):
 		return c.newCond(label), nil
-	case c.isOnce(t), c.isRW(t), scalar(t), fixed.AtomicScalar(t) != nil, c.group.typ != nil && types.Identical(t, c.group.typ), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
+	case c.isOnce(t), c.isRW(t), registerType(t), fixed.AtomicScalar(t) != nil, c.group.typ != nil && types.Identical(t, c.group.typ), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
 		v.field = fmt.Sprintf("X%d", len(c.shared))
 		c.shared = append(c.shared, v)
 	default:

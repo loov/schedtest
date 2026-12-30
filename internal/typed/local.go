@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"slices"
 
+	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -41,7 +42,10 @@ func (c *compiler) localVariable(addr ssa.Value) bool {
 	return ok && c.vars[addr] != ""
 }
 
-func localType(v ssa.Value) types.Type {
+func (c *compiler) localType(v ssa.Value) types.Type {
+	if fixed.IsTime(v.Type()) {
+		return c.instantType()
+	}
 	if _, ok := v.Type().Underlying().(*types.Slice); ok {
 		return types.Typ[types.Int]
 	}
@@ -55,6 +59,9 @@ func localType(v ssa.Value) types.Type {
 }
 
 func zeroValue(t types.Type) string {
+	if _, ok := t.Underlying().(*types.Struct); ok {
+		return t.String() + "{}"
+	}
 	if rowValue(t) {
 		return t.Underlying().String() + "{}"
 	}

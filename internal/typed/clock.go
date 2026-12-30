@@ -1,6 +1,9 @@
 package typed
 
 import (
+	"fmt"
+	"go/types"
+
 	link "github.com/loov/schedtest/internal/compiler"
 	modelruntime "github.com/loov/schedtest/internal/runtime"
 	"golang.org/x/tools/go/ssa"
@@ -42,4 +45,41 @@ func (c *compiler) bindClock(src *link.Source) {
 	observe.Delay=delay
 	m.Delay=func(w @worldSSA)@time.Duration{return delay(&w)}
 	m.ClockAccess=func(@worldSSA)@st.Access{return @st.Access{Unknown:true}}`)
+}
+
+// An instant is a comparable value, including when spilled into a
+// recursive frame. Its physical fields also determine alignment.
+func (c *compiler) instantType() *types.Named {
+	if c.instant == nil {
+		name := c.world + "Time"
+		if c.linked {
+			name = link.Fragment("@st.ModelTime")
+		}
+		layout := types.NewStruct([]*types.Var{
+			types.NewField(0, nil, "Ticks", types.Typ[types.Uint64], false),
+			types.NewField(0, nil, "Clock", types.Typ[types.Bool], false),
+		}, nil)
+		c.instant = types.NewNamed(types.NewTypeName(0, nil, name, nil), layout, nil)
+	}
+	return c.instant
+}
+
+func (c *compiler) now() string {
+	t := "1"
+	if c.clock {
+		t = "w.Now"
+	}
+	if c.linked {
+		return link.Fragment("@st.ModelNow(%s)", t)
+	}
+	return fmt.Sprintf("%s{Ticks:uint64(%s+%d),Clock:true}", c.instantType(), t, modelruntime.TimeEpoch)
+}
+
+func (c *compiler) emitTime(x *ssa.Call, op link.ClockOp) {
+	op.Emit(c.line, x, c.expr, c.now(), func() {
+		c.fail(fault{limit: true, text: "time.Time.Add leaves the years the model can represent"})
+	})
+	if len(c.gaps) > 0 && op.ReadsClock() && !c.observers[x.Parent()] {
+		c.line("acted=true")
+	}
 }

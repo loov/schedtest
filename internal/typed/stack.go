@@ -149,7 +149,7 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) (map[ssa.Instructio
 				saved[call] = append(saved[call], spill{restore: local + "=" + expr})
 				continue
 			}
-			t := localType(v)
+			t := c.localType(v)
 			if counter {
 				t = word(c.depth)
 			}

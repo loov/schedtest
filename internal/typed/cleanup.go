@@ -75,7 +75,7 @@ func (c *compiler) emitCleanup(i int, d *ssa.Defer, after map[ssa.Instruction][]
 	}
 	for _, v := range c.values {
 		if v.Parent() == fn {
-			c.line("var %s %s", c.vars[v], localType(v))
+			c.line("var %s %s", c.vars[v], c.localType(v))
 		}
 	}
 	code := c.code(fn.Blocks[0])

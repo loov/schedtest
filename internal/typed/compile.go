@@ -134,6 +134,8 @@ type offer struct {
 }
 
 type compiler struct {
+	instant              *types.Named
+	clockOps             map[*ssa.Call]fixed.ClockOp
 	cleanups             []*ssa.Function
 	sleep                types.Object
 	clock                bool
@@ -224,8 +226,9 @@ func literal(x ssa.Value) (string, bool) {
 	return constant.StringVal(v.Value), true
 }
 
-func scalar(t types.Type) bool   { return wordScalar(t) || textType(t) }
-func textType(t types.Type) bool { return types.Identical(t.Underlying(), types.Typ[types.String]) }
+func registerType(t types.Type) bool { return scalar(t) || fixed.IsTime(t) }
+func scalar(t types.Type) bool       { return wordScalar(t) || textType(t) }
+func textType(t types.Type) bool     { return types.Identical(t.Underlying(), types.Typ[types.String]) }
 
 func wordScalar(t types.Type) bool {
 	b, ok := t.Underlying().(*types.Basic)
@@ -290,7 +293,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 		}
 	}
 	for _, p := range fn.Params {
-		if scalar(p.Type()) {
+		if registerType(p.Type()) {
 			c.variable(p)
 		}
 	}
@@ -345,7 +348,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Phi:
-				if scalar(x.Type()) {
+				if registerType(x.Type()) {
 					c.variable(x)
 					continue
 				}
@@ -355,7 +358,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				if c.comm[tuple] != nil && signal(x.Type()) {
 					continue
 				}
-				if (call || c.comm[tuple] != nil) && scalar(x.Type()) {
+				if (call || c.comm[tuple] != nil) && registerType(x.Type()) {
 					c.variable(x)
 					continue
 				}
@@ -383,7 +386,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.access(x, "write")
 					continue
 				}
-				if c.cells[x.Addr] != nil && (scalar(x.Val.Type()) || rowValue(x.Val.Type()) && c.vars[x.Val] != "") {
+				if c.cells[x.Addr] != nil && (registerType(x.Val.Type()) || rowValue(x.Val.Type()) && c.vars[x.Val] != "") {
 					c.access(x, "write")
 					continue
 				}
@@ -414,7 +417,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.variable(x)
 					continue
 				}
-				if x.Op == token.MUL && c.cells[x.X] != nil && (scalar(x.Type()) || rowValue(x.Type())) {
+				if x.Op == token.MUL && c.cells[x.X] != nil && (registerType(x.Type()) || rowValue(x.Type())) {
 					c.access(x, "read")
 					c.variable(x)
 					continue
@@ -531,6 +534,17 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if target == nil || c.actors[target] {
 		return at(fn, x.Pos(), "need a direct helper call")
 	}
+	if op := fixed.ClockOperation(x); op != 0 {
+		if op.CanFail() && c.observers[fn] {
+			return at(fn, x.Pos(), "time addition in scenario check")
+		}
+		if c.clockOps == nil {
+			c.clockOps = map[*ssa.Call]fixed.ClockOp{}
+		}
+		c.clockOps[x] = op
+		c.variable(x)
+		return nil
+	}
 	pkg := functionPackage(target)
 	if pkg == c.pkg && arithmeticLeaf(target) {
 		return c.leaf(x)
@@ -589,7 +603,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			return at(fn, x.Pos(), "need a non-variadic package helper")
 		}
 		for r := range target.Signature.Results().Variables() {
-			if !scalar(r.Type()) {
+			if !registerType(r.Type()) {
 				return at(fn, x.Pos(), "need scalar helper results")
 			}
 		}
@@ -614,7 +628,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 				c.cells[p] = v
 				continue
 			}
-			if !scalar(p.Type()) {
+			if !registerType(p.Type()) {
 				return at(fn, x.Pos(), "need scalar arguments or fixed cell addresses")
 			}
 		}
@@ -624,7 +638,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		c.pc[x] = c.newPC()
 		c.calls[target] = append(c.calls[target], x)
 	}
-	if scalar(x.Type()) {
+	if registerType(x.Type()) {
 		c.variable(x)
 	}
 	return nil

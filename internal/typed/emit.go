@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
+	modelruntime "github.com/loov/schedtest/internal/runtime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -40,6 +41,9 @@ func results(call ssa.Value) []ssa.Value {
 
 func (c *compiler) expr(v ssa.Value) string {
 	if k, ok := v.(*ssa.Const); ok {
+		if fixed.IsTime(k.Type()) {
+			return "(" + zeroValue(c.instantType()) + ")"
+		}
 		return normalized(k).Value.ExactString()
 	}
 	if call, ok := v.(*ssa.Call); ok {
@@ -113,7 +117,7 @@ func (c *compiler) emit() []byte {
 	}
 	for _, v := range c.values {
 		if !c.observers[v.Parent()] && !c.cleanup(v.Parent()) {
-			c.line("var %s %s", c.vars[v], localType(v))
+			c.line("var %s %s", c.vars[v], c.localType(v))
 		}
 	}
 	c.line("switch s.pc {case 0:")
@@ -178,9 +182,19 @@ func (c *compiler) emit() []byte {
 	// success, a resource limit or the precise fault, in that order.
 	c.emitWorld(c.actorFields(fields))
 	c.line("func(s *%s) Done()bool{return s.pc>%d}", c.name, c.lastPC)
-	c.line("func(s *%s) Limited()bool{return s.pc==%d}", c.name, c.lastPC+2)
+	c.line("func(s *%s) Limited()bool{return s.limit()!=\"\"}", c.name)
+	c.line(`func(s *%s) limit()string{switch s.pc{case %d:return "typed execution limit"`, c.name, c.lastPC+2)
+	for i, f := range c.faults {
+		if f.limit {
+			c.line("case %d:return %q", c.lastPC+3+i, f.text)
+		}
+	}
+	c.line(`};return ""}`)
 	c.line("func (s *%s) Fault()(string,string,bool){switch s.pc{", c.name)
 	for i, f := range c.faults {
+		if f.limit {
+			continue
+		}
 		if f.printed {
 			c.line(`case %d:return %q+s.text,"",true`, c.lastPC+3+i, f.text)
 			continue
@@ -192,10 +206,14 @@ func (c *compiler) emit() []byte {
 		c.line("case %d: return %q,%q,%t", c.lastPC+3+i, f.text, f.panicType, f.assertion)
 	}
 	c.line("};return \"\",\"\",false}")
+	if c.instant != nil && !c.linked {
+		c.line("%s", modelruntime.InstantDeclarations(c.instant.String()))
+	}
 	return c.out.Bytes()
 }
 
 type fault struct {
+	limit            bool
 	printed          bool
 	value            ssa.Value
 	suffix, negative string
@@ -291,7 +309,7 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 			}
 			return
 		}
-		c.line("%s=%s", c.vars[x], zeroValue(localType(x)))
+		c.line("%s=%s", c.vars[x], zeroValue(c.localType(x)))
 	case *ssa.Store:
 		if c.localVariable(x.Addr) {
 			c.line("%s=%s", c.vars[x.Addr], c.expr(x.Val))
@@ -376,6 +394,10 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 			c.line("%s=w.observer%d(id)", c.vars[x], i)
 			return
 		}
+	}
+	if op := c.clockOps[x]; op != 0 {
+		c.emitTime(x, op)
+		return
 	}
 	if v := c.cond.ops[x]; v != nil {
 		c.notify(x, v)

@@ -88,12 +88,12 @@ func (c *compiler) emitLeaves() {
 	for i, fn := range c.leaves {
 		var params []string
 		for _, p := range fn.Params {
-			params = append(params, fmt.Sprintf("%s %s", c.vars[p], localType(p)))
+			params = append(params, fmt.Sprintf("%s %s", c.vars[p], c.localType(p)))
 		}
 		c.line("func(w *%s) leaf%d(%s)%s{", c.world, i, strings.Join(params, ","), fn.Signature.Results().At(0).Type().Underlying())
 		for _, ins := range fn.Blocks[0].Instrs {
 			if v, ok := ins.(ssa.Value); ok && c.vars[v] != "_" {
-				c.line("var %s %s", c.vars[v], localType(v))
+				c.line("var %s %s", c.vars[v], c.localType(v))
 			}
 			if ret, ok := ins.(*ssa.Return); ok {
 				c.line("return %s", c.expr(ret.Results[0]))

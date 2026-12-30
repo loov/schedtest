@@ -131,7 +131,7 @@ func (c *compiler) checkBody(fn *ssa.Function) error {
 func (c *compiler) emitCheckBody(fn *ssa.Function) {
 	for _, v := range c.values {
 		if v.Parent() == fn {
-			c.line("var %s %s", c.vars[v], localType(v))
+			c.line("var %s %s", c.vars[v], c.localType(v))
 		}
 	}
 	c.line("goto block%d", c.blocks[fn.Blocks[0]])

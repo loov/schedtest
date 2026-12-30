@@ -237,10 +237,10 @@ type column struct {
 func (c *compiler) rowOrder(src *fixed.Source, groups []actorGroup, columns []column) {
 	src.Line("less:=func(w *@worldSSA,i,j int)bool{")
 	for _, name := range slices.Sorted(maps.Keys(c.frame)) {
-		less(src, "w.Actors[i]."+name, "w.Actors[j]."+name, c.frame[name], 0)
+		c.less(src, "w.Actors[i]."+name, "w.Actors[j]."+name, c.frame[name], 0)
 	}
 	for _, col := range columns {
-		less(src, "w.Shared."+col.field+"[i]", "w.Shared."+col.field+"[j]", col.typ, 0)
+		c.less(src, "w.Shared."+col.field+"[i]", "w.Shared."+col.field+"[j]", col.typ, 0)
 	}
 	src.Line("return false}")
 	src.Line("m.Canonical=func(w @worldSSA)@worldSSA{")
@@ -264,12 +264,16 @@ func (c *compiler) rowOrder(src *fixed.Source, groups []actorGroup, columns []co
 	src.Line("return true}")
 }
 
-func less(src *fixed.Source, left, right string, t types.Type, depth int) {
+func (c *compiler) less(src *fixed.Source, left, right string, t types.Type, depth int) {
+	if t == c.instant {
+		src.Line("if %s!=%s{return %s.Before(%s)}", left, right, left, right)
+		return
+	}
 	switch t := t.Underlying().(type) {
 	case *types.Array:
 		k := fmt.Sprintf("k%d", depth)
 		src.Line("for %s:=range %s{", k, left)
-		less(src, left+"["+k+"]", right+"["+k+"]", t.Elem(), depth+1)
+		c.less(src, left+"["+k+"]", right+"["+k+"]", t.Elem(), depth+1)
 		src.Line("}")
 	case *types.Basic:
 		if t.Kind() == types.Bool {
