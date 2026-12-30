@@ -2,7 +2,9 @@ package typed
 
 import (
 	"fmt"
+	"go/types"
 	"path/filepath"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -58,65 +60,102 @@ func (s *initializer) addCheck(call *ssa.Call, body closure, kind condition) err
 	return nil
 }
 
+func (c *compiler) checkCall(x *ssa.Call, target *ssa.Function) error {
+	args := x.Call.Args
+	if functionPackage(target) != c.pkg || len(target.FreeVars) != 0 || len(target.Params) != 1 || len(args) != 1 || !types.Identical(x.Type(), types.Typ[types.Bool]) {
+		return at(x.Parent(), x.Pos(), "need a boolean check on a fixed receiver")
+	}
+	p := target.Params[0]
+	v := c.cells[args[0]]
+	if _, ok := p.Type().Underlying().(*types.Pointer); !ok || v == nil || c.cells[p] != nil && c.cells[p] != v {
+		return at(x.Parent(), x.Pos(), "need a single receiver in scenario check")
+	}
+	c.cells[p] = v
+	if err := c.checkBody(target); err != nil {
+		return err
+	}
+	if !slices.Contains(c.checkHelpers, target) {
+		c.checkHelpers = append(c.checkHelpers, target)
+	}
+	c.variable(x)
+	return nil
+}
+
 func (c *compiler) checkBody(fn *ssa.Function) error {
-	if c.observers[fn] {
+	if c.checkCost[fn] != 0 {
 		return nil
 	}
+	if c.observers[fn] {
+		return at(fn, fn.Pos(), "recursive scenario check")
+	}
 	c.observers[fn] = true
-	visited := map[*ssa.BasicBlock]bool{}
-	var validate func(*ssa.BasicBlock) error
-	validate = func(b *ssa.BasicBlock) error {
-		if done, seen := visited[b]; seen {
-			if !done {
-				return at(fn, b.Instrs[0].Pos(), "loop in scenario check")
-			}
-			return nil
-		}
-		visited[b] = false
-		for _, ins := range c.code(b) {
+	if len(fn.Blocks) == 0 {
+		return at(fn, fn.Pos(), "missing check body")
+	}
+	for _, b := range fn.Blocks {
+		for _, ins := range b.Instrs {
 			switch ins.(type) {
 			case *ssa.ChangeType, *ssa.Slice, *ssa.Call, *ssa.FieldAddr, *ssa.IndexAddr, *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.BinOp, *ssa.UnOp, *ssa.Convert:
 			default:
 				return at(fn, ins.Pos(), "need a read-only scalar check")
 			}
 		}
-		for _, next := range b.Succs {
-			if err := validate(next); err != nil {
-				return err
-			}
-		}
-		visited[b] = true
-		return nil
 	}
-	if len(fn.Blocks) == 0 {
-		return at(fn, fn.Pos(), "missing check body")
-	}
-	if err := validate(fn.Blocks[0]); err != nil {
+	if err := c.scan(fn); err != nil {
 		return err
 	}
-	return c.scan(fn)
+	cost := 1
+	for _, b := range fn.Blocks {
+		for _, ins := range c.code(b) {
+			cost++
+			if x, ok := ins.(*ssa.Call); ok {
+				if i, ok := c.direct[x]; ok {
+					cost += leafCost(c.leaves[i])
+				} else {
+					cost += c.checkCost[c.callee(x)]
+				}
+			}
+			if cost >= instructionLimit {
+				return at(fn, ins.Pos(), "scenario check exceeds instruction limit")
+			}
+		}
+	}
+	cost = c.loopCost(fn, cost)
+	if cost >= instructionLimit {
+		return at(fn, fn.Pos(), "need a bounded scenario check")
+	}
+	c.checkCost[fn] = cost
+	return nil
+}
+
+func (c *compiler) emitCheckBody(fn *ssa.Function) {
+	for _, v := range c.values {
+		if v.Parent() == fn {
+			c.line("var %s %s", c.vars[v], localType(v))
+		}
+	}
+	c.line("goto block%d", c.blocks[fn.Blocks[0]])
+	for _, b := range fn.Blocks {
+		c.line("block%d:", c.blocks[b])
+		for _, ins := range c.code(b) {
+			if ret, ok := ins.(*ssa.Return); ok {
+				c.line("return %s", c.expr(ret.Results[0]))
+			} else {
+				c.instruction(ins, nil)
+			}
+		}
+	}
+	c.line("}")
 }
 
 func (c *compiler) emitChecks() {
+	for i, fn := range c.checkHelpers {
+		c.line("func(w *%s) observer%d(id int)bool{", c.world, i)
+		c.emitCheckBody(fn)
+	}
 	for i, item := range c.checks {
 		c.line("func(w *%s) check%d()bool{const id=%d", c.world, i, i)
-		for _, v := range c.values {
-			if v.Parent() == item.fn {
-				c.line("var %s %s", c.vars[v], localType(v))
-			}
-		}
-		c.line("goto block%d", c.blocks[item.fn.Blocks[0]])
-		for _, b := range item.fn.Blocks {
-			c.line("block%d:", c.blocks[b])
-			for _, ins := range c.code(b) {
-				if ret, ok := ins.(*ssa.Return); ok {
-					c.line("return %s", c.expr(ret.Results[0]))
-				} else {
-					c.instruction(ins, nil)
-				}
-			}
-		}
-		c.line("}")
+		c.emitCheckBody(item.fn)
 	}
 	c.line("func(w *%s) Invariant()string{", c.world)
 	for i, item := range c.checks {

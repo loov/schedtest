@@ -46,6 +46,7 @@ type cell struct {
 func (c *compiler) setup(setup *ssa.Function, cfg Config, start, group types.Object, conditions map[types.Object]condition) error {
 	c.cells = map[ssa.Value]*cell{}
 	c.observers = map[*ssa.Function]bool{}
+	c.checkCost = map[*ssa.Function]int{}
 	if len(setup.Blocks) == 0 || len(setup.Params) < 1 || len(setup.Params) > 2 || setup.Signature.Results().Len() != 0 || len(setup.FreeVars) != 0 || setup.TypeParams().Len() != 0 {
 		return at(setup, setup.Pos(), "need a closed scenario setup")
 	}

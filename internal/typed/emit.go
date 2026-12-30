@@ -356,6 +356,12 @@ func (c *compiler) restore(live []spill) {
 }
 
 func (c *compiler) emitCall(x *ssa.Call, live []spill) {
+	if c.observers[x.Parent()] {
+		if i := slices.Index(c.checkHelpers, c.callee(x)); i >= 0 {
+			c.line("%s=w.observer%d(id)", c.vars[x], i)
+			return
+		}
+	}
 	if v := c.cond.ops[x]; v != nil {
 		c.notify(x, v)
 		return

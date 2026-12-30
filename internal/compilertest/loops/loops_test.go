@@ -144,3 +144,52 @@ func integralSetup[T ~int](s *st.Scenario) {
 		}
 	})
 }
+
+func checkPastEnd(s *st.Scenario) {
+	var a [2]int
+	s.Go("set", func(*st.Actor) { a[0] = 1 })
+	s.Invariant(func() bool {
+		for i := 0; i < 3; i++ {
+			if a[i] < 0 {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+func checkAfterLoop(s *st.Scenario) {
+	var a [2]int
+	s.Go("set", func(*st.Actor) { a[0] = 1 })
+	s.Invariant(func() bool {
+		i := 0
+		for i < 2 {
+			i++
+		}
+		return a[i] == 0
+	})
+}
+
+func recursiveCheck(x *int) bool { return *x == 1 || recursiveCheck(x) }
+
+func checkRecurse(s *st.Scenario) {
+	var x int
+	s.Go("set", func(*st.Actor) { x = 1 })
+	s.Invariant(func() bool { return recursiveCheck(&x) })
+}
+
+func incrementCheck(x *int) bool { *x++; return true }
+
+func checkWrite(s *st.Scenario) {
+	var x int
+	s.Go("set", func(*st.Actor) { x = 1 })
+	s.Invariant(func() bool { return incrementCheck(&x) })
+}
+
+func zeroCheck(x *int) bool { return *x == 0 }
+
+func checkDifferentCells(s *st.Scenario) {
+	var x, y int
+	s.Go("set", func(*st.Actor) { x = 1 })
+	s.Invariant(func() bool { return zeroCheck(&x) && zeroCheck(&y) })
+}

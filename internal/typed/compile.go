@@ -177,6 +177,8 @@ type compiler struct {
 	tables                             []*captureTable
 	lanes                              *lanes
 	observers                          map[*ssa.Function]bool
+	checkCost                          map[*ssa.Function]int
+	checkHelpers                       []*ssa.Function
 	checks                             []check
 	actors                             map[*ssa.Function]bool
 	entries                            []entry
@@ -513,7 +515,10 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		return c.leaf(x)
 	}
 	if c.observers[fn] {
-		return at(fn, x.Pos(), "need an arithmetic helper in scenario check")
+		return c.checkCall(x, target)
+	}
+	if c.observers[target] {
+		return at(fn, x.Pos(), "helper shared between actor and scenario check")
 	}
 	if c.once.do != nil && target.Object() == c.once.do {
 		return c.onceCall(x)

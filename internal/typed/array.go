@@ -172,6 +172,14 @@ func (c *compiler) within(v ssa.Value, n int) bool {
 	return false
 }
 
+func (c *compiler) validIndex(x *ssa.IndexAddr, n int) bool {
+	if phi, ok := x.Index.(*ssa.Phi); ok {
+		limit := c.bound(fixed.LoopIndexLimit(phi, x.Block()), -1)
+		return limit >= 0 && limit <= n
+	}
+	return c.within(x.Index, n)
+}
+
 // A dynamic address is a checked offset. Keep the offset live across
 // a pause, never a Go pointer into the snapshot being copied.
 func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
@@ -179,7 +187,7 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 		return true
 	}
 	base := c.cells[x.X]
-	if base == nil || !base.array || base.length != nil || !scalar(x.Index.Type()) || c.observers[x.Parent()] {
+	if base == nil || !base.array || base.length != nil || !scalar(x.Index.Type()) || c.observers[x.Parent()] && !c.validIndex(x, len(base.members)) {
 		return false
 	}
 	elem := x.Type().Underlying().(*types.Pointer).Elem()
@@ -224,7 +232,7 @@ func (c *compiler) emitIndex(x *ssa.IndexAddr) {
 	base := c.cells[x.X]
 	c.line("{")
 	i := c.operand(x.Index, "index")
-	if !c.within(x.Index, len(base.members)) {
+	if !c.validIndex(x, len(base.members)) {
 		c.line("if uint64(%s)>=%d{", i, len(base.members))
 		f := fault{panicType: "runtime.boundsError", text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + "runtime error: index out of range [", suffix: "] with length " + strconv.Itoa(len(base.members)), negative: "]"}
 		c.payloadFault(f, x.Index, i)

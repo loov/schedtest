@@ -251,7 +251,7 @@ func TestTypedMatrix(t *testing.T) {
 }
 
 func TestTypedTransfer(t *testing.T) {
-	checkTyped(t, "examples/rowbuffer", false, []typedFixture{{"transferFixed", graph(1387, 4332, 2946, 0)}})
+	checkTyped(t, "examples/rowbuffer", false, []typedFixture{{"transferFixed", graph(1387, 4332, 2946, 0)}, {"Transfer", graph(1387, 4332, 2946, 0)}})
 }
 
 func TestTypedHistogram(t *testing.T) {
@@ -415,6 +415,7 @@ func TestTypedStandalone(t *testing.T) {
 }
 
 func TestTypedRejections(t *testing.T) {
+	rejectTyped(t, loopDir, "checkPastEnd", "checkAfterLoop", "checkRecurse", "checkWrite", "checkDifferentCells")
 	rejectTyped(t, caseDir, "oncePanic", "onceFault", "onceNil", "onceNested", "onceDefer")
 	rejectTyped(t, "internal/compilertest/fixed", "SharedArgs", "LateStore", "AliasArgs", "PointerArg", "DynamicWidth", "NamedError")
 	rejectTyped(t, rwDir, "EscapeLocker", "MutableLocker", "ReboundLocker")
@@ -564,7 +565,7 @@ func TestTypedWorkflow(t *testing.T) {
 		checkTypedWorkflow(t, "internal/compilertest/fixed", []string{"Assert", "HelperValues", "NamedAssertion"}, []string{"TestAssertionReplay"})
 	})
 	t.Run("transfer", func(t *testing.T) {
-		checkTypedWorkflow(t, "examples/rowbuffer", []string{"transferFixed"}, []string{"TestTransferCheckpoint", "TestTransferSymmetry"})
+		checkTypedWorkflow(t, "examples/rowbuffer", []string{"transferFixed", "Transfer"}, []string{"TestTransfer", "TestTransferCheckpoint", "TestTransferSymmetry"})
 	})
 	t.Run("indexed", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/indexed", []string{"Latency"}, []string{"TestLatency"})

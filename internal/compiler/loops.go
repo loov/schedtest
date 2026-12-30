@@ -65,7 +65,21 @@ func LoopLimit(tail, head *ssa.BasicBlock) ssa.Value {
 	return (backEdge{tail: tail, head: head}).counter().limit
 }
 
+// LoopIndexLimit returns the strict upper bound of a nonnegative loop
+// counter where the head test guards the given use.
+func LoopIndexLimit(p *ssa.Phi, use *ssa.BasicBlock) ssa.Value {
+	head := p.Block()
+	for _, tail := range head.Preds {
+		c := (backEdge{tail: tail, head: head}).counter()
+		if c.test == p && c.start == 0 && c.headTest && head.Succs[0].Dominates(use) {
+			return c.limit
+		}
+	}
+	return nil
+}
+
 type loopCounter struct {
+	test     ssa.Value
 	limit    ssa.Value // nil unless the induction proof succeeded
 	start    int
 	headTest bool
@@ -124,7 +138,7 @@ func (edge backEdge) counter() loopCounter {
 			} else if len(next.Preds) != 1 || !next.Dominates(tail) {
 				continue
 			}
-			return loopCounter{limit: cmp.Y, start: int(start), headTest: test != tail}
+			return loopCounter{test: cmp.X, limit: cmp.Y, start: int(start), headTest: test != tail}
 		}
 	}
 	return loopCounter{}
