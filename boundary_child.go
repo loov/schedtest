@@ -177,7 +177,8 @@ func (f typedFactory[S]) prepare(b *frameBinding) (Machine[S], bool, error) {
 		return src, false, err
 	}
 	src.editExecution().steps = b.scheduling()
-	if src.History == nil && b.features&implicitSteps != 0 {
+	// SharedMemory adds implicit steps even to plain loads and stores.
+	if src.History == nil && (b.cfg.SharedMemory || b.features&implicitSteps != 0) {
 		src.History = b.managedHistory
 	}
 	return src, b.cfg.Mode == ModelOptimized && needsManagedReductions(b, &src), nil

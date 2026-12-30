@@ -65,7 +65,9 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
   }
  `, apply, tracked)
 	c.bindObservers(&src)
-	c.bindGroups(&src)
+	if !c.memory {
+		c.bindGroups(&src)
+	}
 	c.bindChoices(&src)
 	c.bindLanes(&src)
 	src.Line(`
