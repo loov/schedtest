@@ -106,6 +106,11 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 			return nil, err
 		}
 	}
+	if cfg.Locks.Holders {
+		if err := c.localReleases(); err != nil {
+			return nil, err
+		}
+	}
 	if err := c.validateOnce(); err != nil {
 		return nil, err
 	}

@@ -2,6 +2,8 @@ package typed
 
 import (
 	"go/types"
+	"maps"
+	"slices"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
@@ -198,4 +200,65 @@ func (c *compiler) emitUnlock(x ssa.CallInstruction, use mutexUse, stop string) 
 	c.line("if %s{", invalid)
 	c.recordFault(fault{text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + msg})
 	c.line("%s};%s", stop, release)
+}
+
+// A lock order anywhere in the package enables owner tracking. Types
+// subject to that order have already been excluded at allocation.
+// The remaining releases need no owner choice when every incoming
+// path acquired the lock in this invocation. Unknown back edges and
+// calls that expect a caller's lock cannot establish ownership.
+func (c *compiler) localReleases() error {
+	if len(c.mutex.releases) == 0 && len(c.cond.join) == 0 {
+		return nil
+	}
+	for _, fn := range c.functions {
+		held := map[*ssa.BasicBlock]map[mutexUse]int{}
+		for _, b := range slices.Backward(postorder(fn)) {
+			owners := map[mutexUse]int{}
+			for i, pred := range b.Preds {
+				if i == 0 {
+					maps.Copy(owners, held[pred])
+					continue
+				}
+				for key, count := range owners {
+					owners[key] = min(count, held[pred][key])
+				}
+			}
+			for _, ins := range c.code(b) {
+				use, ok := c.mutex.uses[ins]
+				if c.cond.join[ins] != 0 {
+					mu := c.cond.ops[ins].locker.target
+					if mu.reader != nil {
+						use = mutexUse{c.rw.runlock, mu.reader}
+					} else if c.isRW(mu.typ) {
+						use = mutexUse{c.rw.unlock, mu}
+					} else {
+						use = mutexUse{c.mutex.unlock, mu}
+					}
+					if owners[use] == 0 {
+						return at(fn, ins.Pos(), "condition wait requires a local acquisition")
+					}
+					continue
+				}
+				if !ok {
+					continue
+				}
+				switch use.op {
+				case c.mutex.lock:
+					owners[mutexUse{c.mutex.unlock, use.cell}]++
+				case c.rw.write:
+					owners[mutexUse{c.rw.unlock, use.cell}]++
+				case c.rw.read:
+					owners[mutexUse{c.rw.runlock, use.cell}]++
+				case c.mutex.unlock, c.rw.unlock, c.rw.runlock:
+					if owners[use] == 0 {
+						return at(fn, ins.Pos(), "release requires lock owner tracking")
+					}
+					owners[use]--
+				}
+			}
+			held[b] = owners
+		}
+	}
+	return nil
 }

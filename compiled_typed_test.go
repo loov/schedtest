@@ -228,6 +228,27 @@ func TestTypedConditions(t *testing.T) {
 	})
 }
 
+func TestTypedHolderScope(t *testing.T) {
+	pkg := loadTestPackage(t, modelDir)
+	for _, name := range []string{"fusedSend", "queuedWriters", "fusedDeferredUnlock", "fusedReadUnlock", "tryBehindWriter"} {
+		t.Run(name, func(t *testing.T) {
+			fn := pkg.Func(name)
+			cfg, err := typedSettings(fn, false)
+			if err != nil || !cfg.Locks.Holders {
+				t.Fatalf("expected package lock order, got %v", err)
+			}
+			src, err := cfg.Machine(fn)
+			if name == "tryBehindWriter" {
+				if err == nil || src != nil {
+					t.Fatal("accepted a foreign release without tracking readers")
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestTypedMutex(t *testing.T) {
 	checkTyped(t, mutexDir, true, []typedFixture{{"TryDeferred", graph(16, 24, 9, 14)}})
 	checkTyped(t, mutexDir, false, []typedFixture{

@@ -53,7 +53,7 @@ func typedConfig(fn *ssa.Function, a *analysis) (typed.Config, error) {
 	}
 	// These observations and call substitutions require the general
 	// frame layout until typed calls can carry the same decisions.
-	if len(cfg.Controls) > 0 || len(cfg.Replacements) > 0 || cfg.Locks.Holders || cfg.Locks.SyncState || len(a.typeInvariants) > 0 {
+	if len(cfg.Controls) > 0 || len(cfg.Replacements) > 0 || cfg.Locks.SyncState || len(a.typeInvariants) > 0 {
 		pos := fn.Prog.Fset.Position(fn.Pos())
 		return typed.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: setup requires general frames", pos)}
 	}
