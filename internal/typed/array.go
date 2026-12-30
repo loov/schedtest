@@ -468,9 +468,9 @@ func (c *compiler) bindElement(p ssa.Value, v *cell) bool {
 	return true
 }
 
-func elementUses(p ssa.Value) bool { return addressUses(p, false) }
+func elementUses(p ssa.Value) bool { return addressUses(p, false, nil) }
 
-func addressUses(p ssa.Value, allowReturn bool) bool {
+func addressUses(p ssa.Value, allowReturn bool, slots map[ssa.Value]bool) bool {
 	_, lookup := p.(*ssa.Lookup)
 	for _, user := range *p.Referrers() {
 		switch x := user.(type) {
@@ -488,7 +488,7 @@ func addressUses(p ssa.Value, allowReturn bool) bool {
 				return false
 			}
 		case *ssa.Store:
-			if x.Addr != p {
+			if x.Addr != p && (lookup || !slots[x.Addr]) {
 				return false
 			}
 		case *ssa.UnOp:

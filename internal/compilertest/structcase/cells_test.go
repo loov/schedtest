@@ -153,3 +153,23 @@ func MixedBorrow(s *st.Scenario) {
 		}
 	})
 }
+
+// A nil assignment clears one slot without changing the address
+// in another. Dereferencing the cleared slot must fault before the
+// shared-memory write can be offered.
+func ClearSlot(s *st.Scenario) {
+	var slots [2]*int
+	s.Go("caller", func(a *st.Actor) {
+		x := 4
+		slots[0], slots[1] = &x, &x
+		if a.Choose("clear", 2) != 0 {
+			slots[1] = nil
+		}
+		a.Step("update")
+		*slots[0]++
+		*slots[1]++
+		if x != 6 {
+			panic("lost alias")
+		}
+	})
+}

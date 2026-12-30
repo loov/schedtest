@@ -44,7 +44,7 @@ func (c *compiler) arithmetic(ins ssa.Instruction) {
 			c.line("%s=%s.Kind %s 0", c.vars[x], c.vars[v], x.Op)
 			break
 		}
-		if v := nilOperand(x); c.mapPointer(v) {
+		if v := nilOperand(x); c.nullableReference(v) {
 			c.line("%s=%s %s 0", c.vars[x], c.vars[v], x.Op)
 			break
 		}

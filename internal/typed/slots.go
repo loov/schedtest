@@ -1,6 +1,7 @@
 package typed
 
 import (
+	"fmt"
 	"go/token"
 	"go/types"
 	"slices"
@@ -8,8 +9,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Only the group can observe this array. The actor scan still has to
-// prove that each member publishes and reads its own allocation.
+// Require a single registration to capture the array. Check which
+// elements the actor can access once all registrations are known.
 func (s *initializer) slotArray(a *ssa.Alloc, t types.Type) bool {
 	array, ok := t.Underlying().(*types.Array)
 	if !ok {
@@ -24,7 +25,7 @@ func (s *initializer) slotArray(a *ssa.Alloc, t types.Type) bool {
 		return false
 	}
 	call, ok := singleUser(lit).(*ssa.Call)
-	if !ok || call.Call.StaticCallee() == nil || call.Call.StaticCallee().Object() != s.group {
+	if !ok || call.Call.StaticCallee() == nil || call.Call.StaticCallee().Object() != s.group && call.Call.StaticCallee().Object() != s.start {
 		return false
 	}
 	if s.slots == nil {
@@ -195,13 +196,52 @@ func (c *compiler) pointerJoin(x *ssa.Phi) bool {
 func (c *compiler) nilCheck(ins ssa.Instruction) ssa.Value {
 	switch x := ins.(type) {
 	case *ssa.UnOp:
-		if c.optional[x.X] || c.mapPointer(x.X) {
+		if c.optional[x.X] || c.nullableReference(x.X) {
 			return x.X
 		}
 	case *ssa.Store:
-		if c.optional[x.Addr] || c.mapPointer(x.Addr) {
+		if c.optional[x.Addr] || c.nullableReference(x.Addr) {
 			return x.Addr
 		}
 	}
 	return nil
+}
+
+// An array captured by one actor can store the same cell numbers as
+// that actor's registers. Keep zero for a nil pointer. Two addresses
+// of one element must name the same slot, even across a pause.
+func (c *compiler) referenceSlots(base *ssa.FreeVar, n int64) bool {
+	if len(c.entries) != 1 || c.entries[0].fn != base.Parent() {
+		return false
+	}
+	var addresses []*ssa.IndexAddr
+	for _, use := range *base.Referrers() {
+		if _, debug := use.(*ssa.DebugRef); debug {
+			continue
+		}
+		addr, ok := use.(*ssa.IndexAddr)
+		if !ok || addr.X != base || !dereferencesOnly(addr) {
+			return false
+		}
+		i := nonnegative(addr.Index, -1)
+		if i < 0 || int64(i) >= n {
+			return false
+		}
+		addresses = append(addresses, addr)
+	}
+	if c.refs.slots == nil {
+		c.refs.slots = map[ssa.Value]bool{}
+	}
+	slots := map[int]*cell{}
+	for _, addr := range addresses {
+		i := nonnegative(addr.Index, -1)
+		if slots[i] == nil {
+			slots[i] = &cell{typ: types.Typ[types.Int], local: true, field: fmt.Sprintf("local%d", len(c.locals))}
+			c.locals = append(c.locals, slots[i])
+		}
+		c.cells[addr] = slots[i]
+		c.refs.slots[addr] = true
+		c.omit[addr] = true
+	}
+	return true
 }

@@ -381,7 +381,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 	}
 	c.prune(fn)
 	for _, base := range fn.FreeVars {
-		if n, ok := c.slots[base]; ok && !c.privateSlots(base, n) {
+		if n, ok := c.slots[base]; ok && !c.referenceSlots(base, n) && !c.privateSlots(base, n) {
 			return at(fn, base.Pos(), "need an allocation private to each group member")
 		}
 	}
@@ -576,6 +576,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Store:
+				if c.refs.slots[x.Addr] {
+					c.refs.stores = append(c.refs.stores, x)
+					c.access(x, "write")
+					continue
+				}
 				if h := c.views.headers[c.cells[x.Addr]]; h != nil {
 					if !c.viewStore(h, x) {
 						return at(fn, x.Pos(), "need a stable slice assignment")
@@ -601,7 +606,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.UnOp:
-				if c.loadView(x) {
+				if c.loadView(x) || x.Op == token.MUL && c.refs.slots[x.X] && dereferencesOnly(x) && c.bindReference(x) {
 					c.access(x, "read")
 					continue
 				}
@@ -693,11 +698,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			case *ssa.BinOp:
 				if x.Op == token.EQL || x.Op == token.NEQ {
-					if c.refs.values[x.X] && c.refs.values[x.Y] && !c.mapPointer(x.X) && !c.mapPointer(x.Y) {
+					if c.refs.values[x.X] && c.refs.values[x.Y] && !c.nullableReference(x.X) && !c.nullableReference(x.Y) {
 						c.variable(x)
 						continue
 					}
-					if v := nilOperand(x); c.mapPointer(v) || c.boxes[v] {
+					if v := nilOperand(x); c.nullableReference(v) || c.boxes[v] {
 						c.variable(x)
 						continue
 					}

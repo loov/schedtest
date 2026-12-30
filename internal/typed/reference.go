@@ -14,6 +14,8 @@ import (
 // Save a cell number in the frame and resolve it against the current
 // snapshot on each use. Forwarding a number across calls needs no remap.
 type references struct {
+	slots  map[ssa.Value]bool
+	stores []*ssa.Store
 	values map[ssa.Value]bool
 	roots  map[types.BasicKind][]*cell
 	fresh  map[*ssa.Alloc][]*cell
@@ -36,9 +38,15 @@ func (r *references) number(v *cell) int {
 	return len(r.roots[k]) - 1
 }
 
-func (c *compiler) mapPointer(v ssa.Value) bool {
-	_, lookup := v.(*ssa.Lookup)
-	return lookup && c.refs.values[v]
+func (c *compiler) nullableReference(v ssa.Value) bool {
+	if !c.refs.values[v] {
+		return false
+	}
+	switch v.(type) {
+	case *ssa.Lookup, *ssa.UnOp:
+		return true
+	}
+	return false
 }
 
 func nilOperand(x *ssa.BinOp) ssa.Value {
@@ -83,7 +91,7 @@ func (c *compiler) bindReference(v ssa.Value) bool {
 			return false
 		}
 	}
-	if !addressUses(v, true) {
+	if !addressUses(v, true, c.refs.slots) {
 		return false
 	}
 	c.refs.init()
@@ -124,7 +132,7 @@ func (c *compiler) referenceOperand(v ssa.Value) string {
 // bindings. Only a fixed scalar location that outlives the call can be
 // named by a frame. In particular a helper's own locals die on return.
 func (c *compiler) resolveReferences() error {
-	if len(c.refs.values) == 0 {
+	if len(c.refs.values) == 0 && len(c.refs.stores) == 0 {
 		return nil
 	}
 	if err := c.allocateResults(); err != nil {
@@ -159,6 +167,14 @@ func (c *compiler) resolveReferences() error {
 		}
 		c.refs.number(src)
 		return true
+	}
+	for _, store := range c.refs.stores {
+		if k, ok := store.Val.(*ssa.Const); ok && k.IsNil() {
+			continue
+		}
+		if c.nullableReference(store.Val) || !add(store.Val) {
+			return at(store.Parent(), store.Pos(), "need a stable address in a pointer slot")
+		}
 	}
 	for _, fn := range c.functions {
 		for _, call := range c.calls[fn] {
@@ -203,7 +219,7 @@ func (c *compiler) resolveReferences() error {
 			fmt.Fprintf(&expr, "&%s,", root.reference())
 		}
 		index := c.vars[v]
-		if c.mapPointer(v) {
+		if c.nullableReference(v) {
 			index += "-1"
 		}
 		fmt.Fprintf(&expr, "}[%s]))", index)

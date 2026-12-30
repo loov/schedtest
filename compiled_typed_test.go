@@ -436,6 +436,33 @@ func TestTypedAliases(t *testing.T) {
 	rejectTyped(t, structDir, "NilElementResult", "RepeatedCell")
 }
 
+func TestTypedPointerSlots(t *testing.T) {
+	// Only this actor can read its pointer slots. Dropping them at
+	// exit merges the two terminal states for the two private targets.
+	private := func(states, steps, runs int) machineChecks {
+		return machineChecks{graph: graphCheck(states, steps, runs, runs, 1)}
+	}
+	cleared := machineChecks{graph: &fixtureargs.Graph{Paths: 2, Panics: 1}}
+	checkTyped(t, structDir, false, []typedFixture{
+		{"ClearSlot", cleared},
+		{"PublishTuple", private(6, 7, 2)},
+		{"PublishScalar", graph(2, 2, 1, 1)},
+		{"PublishBorrow", private(4, 5, 2)},
+		{"SetupGetter", graph(3, 3, 1, 1)},
+		{"MixedBorrow", graph(5, 5, 2, 2)},
+		{"PublishDepth", private(7, 10, 4)},
+	})
+	checkTyped(t, structDir, true, []typedFixture{
+		{"ClearSlot", cleared},
+		{"PublishTuple", private(29, 30, 2)},
+		{"PublishScalar", graph(8, 8, 1, 1)},
+		{"PublishBorrow", private(20, 21, 2)},
+		{"SetupGetter", graph(11, 11, 1, 1)},
+		{"MixedBorrow", graph(20, 20, 2, 2)},
+		{"PublishDepth", private(22, 25, 4)},
+	})
+}
+
 func TestTypedAddressResults(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{
 		{"FreshCells", graph(8, 9, 2, 2)},
