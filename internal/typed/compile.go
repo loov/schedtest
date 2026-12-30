@@ -118,6 +118,9 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 		}
 	}
 	c.bindEnvironments()
+	if err := c.resolveReferences(); err != nil {
+		return nil, err
+	}
 	if err := c.validateLocals(); err != nil {
 		return nil, err
 	}
@@ -266,6 +269,7 @@ type compiler struct {
 	memory                             bool
 	gates                              map[ssa.Instruction]bool
 	cells                              map[ssa.Value]*cell
+	refs                               references
 	shared                             []*cell
 	locals                             []*cell
 	localOwners                        []*ssa.Alloc
@@ -893,6 +897,12 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 					}
 					continue
 				}
+				if c.referenceParam(p, i, args[i]) {
+					if !c.bindReference(p) {
+						return at(fn, x.Pos(), "need a stable pointer parameter")
+					}
+					continue
+				}
 				if v.indexValue != nil {
 					if !c.bindElement(p, v) {
 						return at(fn, x.Pos(), "need an element of a single backing array")
@@ -917,7 +927,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		}
 		for i := range target.Signature.Results().Len() {
 			r := target.Signature.Results().At(i)
-			if !c.resultType(r.Type()) && !c.aliasResult(x, target, i) && !c.elementResult(x, target) && !c.closureResult(x, target) {
+			if !c.resultType(r.Type()) && !c.aliasResult(x, target, i) && !c.elementResult(x, target) && !c.closureResult(x, target) && !c.referenceResult(x, target, i) {
 				return at(fn, x.Pos(), "need scalar, record, element or fixed closure results")
 			}
 		}

@@ -47,6 +47,13 @@ func results(call ssa.Value) []ssa.Value {
 	return values
 }
 
+func resultIndex(result ssa.Value) int {
+	if part, ok := result.(*ssa.Extract); ok {
+		return part.Index
+	}
+	return 0
+}
+
 func (c *compiler) expr(v ssa.Value) string {
 	if c.lanes != nil && c.lanes.indices[v] {
 		return c.lanes.row("id")
@@ -623,6 +630,10 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		}
 		lhs = append(lhs, c.vars[p])
 		arg := args[j]
+		if c.refs.values[p] {
+			rhs = append(rhs, c.referenceOperand(arg))
+			continue
+		}
 		if m := c.mapAt(p); m != nil && m.local == p {
 			rhs = append(rhs, fmt.Sprintf("%s(%s)", m.name, c.expr(arg)))
 			continue
@@ -707,12 +718,11 @@ func (c *compiler) returnTo(x *ssa.Return, call *ssa.Call) {
 		if v := c.cells[result]; v != nil && v.indexValue == nil {
 			continue
 		}
-		i := 0
-		if v, ok := result.(*ssa.Extract); ok {
-			i = v.Index
-		}
+		i := resultIndex(result)
 		lhs = append(lhs, c.vars[result])
-		if v := c.cells[result]; v != nil && v.indexValue == result {
+		if c.refs.values[result] {
+			rhs = append(rhs, c.referenceOperand(x.Results[i]))
+		} else if v := c.cells[result]; v != nil && v.indexValue == result {
 			rhs = append(rhs, c.cells[x.Results[i]].subscript)
 		} else {
 			rhs = append(rhs, c.expr(x.Results[i]))

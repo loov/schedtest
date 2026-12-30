@@ -391,10 +391,39 @@ func TestTypedAliases(t *testing.T) {
 	rejectTyped(t, structDir, "NilElementResult", "RepeatedCell")
 }
 
+func TestTypedAddressResults(t *testing.T) {
+	checkTyped(t, structDir, false, []typedFixture{
+		{"ReturnPair", graph(12, 13, 4, 4)},
+		{"StackDiscardTuple", graph(7, 7, 1, 1)},
+		{"DifferentBackings", graph(3, 3, 2, 2)},
+		{"FrameAddresses", graph(7, 9, 4, 4)},
+		{"StackFixedRoots", graph(27, 52, 26, 56)},
+		{"StackPrivateCallers", graph(7, 7, 1, 1)},
+		{"StackTreePrivate", graph(3, 3, 1, 1)},
+		{"ForwardTreeRoot", graph(18, 18, 1, 1)},
+		{"PointerDepth", graph(112, 116, 15, 15)},
+		{"PointerResults", graph(32, 38, 10, 10)},
+		{"SilentRoot", graph(6, 7, 3, 3)},
+	})
+	checkTyped(t, structDir, true, []typedFixture{
+		{"ReturnPair", graph(60, 61, 4, 4)},
+		{"StackDiscardTuple", graph(23, 23, 1, 1)},
+		{"DifferentBackings", graph(7, 7, 2, 2)},
+		{"FrameAddresses", graph(25, 27, 4, 4)},
+		{"StackFixedRoots", graph(782, 1540, 783, 0)}, // 775,200 schedules
+		{"StackPrivateCallers", graph(23, 23, 1, 1)},
+		{"StackTreePrivate", graph(9, 9, 1, 1)},
+		{"ForwardTreeRoot", graph(67, 67, 1, 1)},
+		{"PointerDepth", graph(1300, 1595, 340, 12341)},
+		{"PointerResults", graph(213, 304, 100, 2600)},
+		{"SilentRoot", graph(43, 55, 17, 45)},
+	})
+}
+
 func TestTypedElementArguments(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{{"PrivateSlots", graph(8, 12, 5, 6)}, {"ElementCopy", graph(5, 5, 2, 2)}, {"ElementView", graph(5, 5, 2, 2)}, {"ElementResult", graph(6, 6, 2, 2)}, {"ElementArg", graph(12, 13, 4, 4)}, {"ArrayArg", graph(3, 3, 2, 2)}, {"ArraySites", graph(4, 4, 1, 1)}})
 	checkTyped(t, structDir, true, []typedFixture{{"ArrayArg", graph(9, 9, 2, 2)}, {"ArraySites", graph(17, 17, 1, 1)}})
-	rejectTyped(t, structDir, "DifferentBackings", "RebindCopy", "SharedSlots")
+	rejectTyped(t, structDir, "RebindCopy", "SharedSlots")
 }
 
 func TestTypedRecords(t *testing.T) {
@@ -634,7 +663,7 @@ func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, rwDir, "EscapeLocker", "MutableLocker", "ReboundLocker")
 	rejectTyped(t, mutexDir, "RebindCond", "ChangeLocker", "ReplaceSignal")
 	rejectTyped(t, "internal/compilertest/progress", "Duplicate", "WriteTrigger", "WriteResponse", "WriteArray")
-	rejectTyped(t, structDir, "RepeatedClosure", "NilCallback", "ReplaceCallback", "EscapeCallback", "FrameAddresses", "RepeatedOutput", "RecordPointer", "ConditionalDefer", "Fields")
+	rejectTyped(t, structDir, "RepeatedClosure", "NilCallback", "ReplaceCallback", "EscapeCallback", "RepeatedOutput", "RecordPointer", "ConditionalDefer", "Fields")
 	rejectTyped(t, setupCallbackDir, "Mutable", "ActorStore", "Escaped", "Dynamic", "Nil", "Foreign")
 	rejectTyped(t, setupHelperDir, "Recursive", "Nil", "CapturedStore", "NilResult")
 	rejectTyped(t, waitGroupDir, "Underflow", "Overflow", "DeferredWait", "Indirect", "LoopDefer")

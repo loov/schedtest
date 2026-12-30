@@ -333,7 +333,7 @@ func (c *compiler) aliasResult(call *ssa.Call, fn *ssa.Function, index int) bool
 		return false
 	}
 	for _, result := range results(call) {
-		if part, ok := result.(*ssa.Extract); ok && part.Index != index {
+		if resultIndex(result) != index {
 			continue
 		}
 		c.cells[result] = same

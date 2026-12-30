@@ -468,10 +468,20 @@ func (c *compiler) bindElement(p ssa.Value, v *cell) bool {
 	return true
 }
 
-func elementUses(p ssa.Value) bool {
+func elementUses(p ssa.Value) bool { return addressUses(p, false) }
+
+func addressUses(p ssa.Value, allowReturn bool) bool {
 	for _, user := range *p.Referrers() {
 		switch x := user.(type) {
-		case *ssa.DebugRef, *ssa.Call:
+		case *ssa.DebugRef:
+		case *ssa.Call:
+			if allowReturn && x.Call.StaticCallee() == nil {
+				return false
+			}
+		case *ssa.Return:
+			if !allowReturn {
+				return false
+			}
 		case *ssa.Store:
 			if x.Addr != p {
 				return false

@@ -1,0 +1,169 @@
+package typed
+
+import (
+	"fmt"
+
+	"go/types"
+	"slices"
+	"strconv"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// A helper may permute its arguments or return one of several addresses.
+// Save a cell number in the frame and resolve it against the current
+// snapshot on each use. Forwarding a number across calls needs no remap.
+type references struct {
+	values map[ssa.Value]bool
+	roots  map[types.BasicKind][]*cell
+}
+
+// Bind changing arguments before scanning a recursive body. A later
+// call from another function cannot change an already compiled binding.
+func (c *compiler) referenceParam(p *ssa.Parameter, i int, arg ssa.Value) bool {
+	ptr, ok := p.Type().Underlying().(*types.Pointer)
+	if !ok || !scalar(ptr.Elem()) {
+		return false
+	}
+	if c.refs.values[p] || c.refs.values[arg] {
+		return true
+	}
+	if prev := c.cells[p]; prev != nil {
+		return prev != c.cells[arg] && prev.indexValue == nil
+	}
+	if c.cells[arg].indexValue != nil {
+		return false
+	}
+	for _, b := range p.Parent().Blocks {
+		for _, ins := range b.Instrs {
+			if call, ok := ins.(*ssa.Call); ok && call.Call.StaticCallee() == p.Parent() && call.Call.Args[i] != p {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *compiler) bindReference(v ssa.Value) bool {
+	if c.refs.values[v] {
+		return true
+	}
+	if _, param := v.(*ssa.Parameter); param {
+		if _, started := c.blocks[v.Parent().Blocks[0]]; started {
+			return false
+		}
+	}
+	if !addressUses(v, true) {
+		return false
+	}
+	if c.refs.values == nil {
+		c.refs.values = map[ssa.Value]bool{}
+		c.refs.roots = map[types.BasicKind][]*cell{}
+	}
+	c.refs.values[v] = true
+	c.variable(v)
+	c.cells[v] = &cell{typ: v.Type().Underlying().(*types.Pointer).Elem(), indexValue: v}
+	return true
+}
+
+func (c *compiler) referenceResult(call *ssa.Call, fn *ssa.Function, i int) bool {
+	ptr, ok := fn.Signature.Results().At(i).Type().Underlying().(*types.Pointer)
+	if !ok || !scalar(ptr.Elem()) || len(c.targets(call)) != 1 {
+		return false
+	}
+	for _, result := range results(call) {
+		if resultIndex(result) != i {
+			continue
+		}
+		if !c.bindReference(result) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *compiler) referenceOperand(v ssa.Value) string {
+	if c.refs.values[v] {
+		return c.vars[v]
+	}
+	src := c.cells[v]
+	return strconv.Itoa(slices.Index(c.refs.roots[src.typ.Underlying().(*types.Basic).Kind()], src))
+}
+
+// Collect actuals and returns in source order after all bodies have
+// bindings. Only a fixed scalar location that outlives the call can be
+// named by a frame. In particular a helper's own locals die on return.
+func (c *compiler) resolveReferences() error {
+	if len(c.refs.values) == 0 {
+		return nil
+	}
+	add := func(v ssa.Value) bool {
+		if c.refs.values[v] {
+			return true
+		}
+		src := c.cells[v]
+		if src == nil || !scalar(src.typ) || src.register != nil || src.indexValue != nil || src.selection != "" || src.private && c.memory || c.optional[v] {
+			return false
+		}
+		base := src
+		if src.backing != nil {
+			base = src.backing
+		}
+		if len(base.members) > 64 || !slices.Contains(c.shared, base) && !slices.Contains(c.locals, base) {
+			return false
+		}
+		for _, a := range c.localOwners {
+			if owner := c.cells[a]; base == owner || slices.Contains(owner.members, base) {
+				return false
+			}
+		}
+		k := src.typ.Underlying().(*types.Basic).Kind()
+		if !slices.Contains(c.refs.roots[k], src) {
+			c.refs.roots[k] = append(c.refs.roots[k], src)
+		}
+		return true
+	}
+	for _, fn := range c.functions {
+		for _, call := range c.calls[fn] {
+			for i, p := range fn.Params {
+				if c.refs.values[p] && !add(c.arguments(call)[i]) {
+					return at(call.Parent(), call.Pos(), "need a stable scalar address")
+				}
+			}
+			for _, result := range results(call) {
+				if !c.refs.values[result] {
+					continue
+				}
+				index := resultIndex(result)
+				for _, b := range fn.Blocks {
+					if c.skipRecovery(b) || len(c.code(b)) == 0 {
+						continue
+					}
+					if ret, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return); ok && !add(ret.Results[index]) {
+						return at(fn, ret.Pos(), "need a stable scalar result address")
+					}
+				}
+			}
+		}
+	}
+	for _, v := range c.values {
+		if !c.refs.values[v] {
+			continue
+		}
+		dst := c.cells[v]
+		t := dst.typ.Underlying().(*types.Basic)
+		roots := c.refs.roots[t.Kind()]
+		if len(roots) == 0 {
+			return at(v.Parent(), v.Pos(), "need a source for the address")
+		}
+		var expr strings.Builder
+		fmt.Fprintf(&expr, "(*([...]*%s{", t)
+		for _, root := range roots {
+			fmt.Fprintf(&expr, "&%s,", root.reference())
+		}
+		fmt.Fprintf(&expr, "}[%s]))", c.vars[v])
+		dst.selection = expr.String()
+	}
+	return nil
+}
