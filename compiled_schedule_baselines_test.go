@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 //go:embed examples/rowbuffer/_checks/row_buffer.go
@@ -69,13 +71,20 @@ func runSavedTests(t *testing.T, dir, test, fixture string, names ...string) {
 	t.Helper()
 	files := map[string]string{}
 	addSavedTests(t, dir, test, fixture, files)
-	bin := buildMachineTest(t, dir, []byte("package "+filepath.Base(dir)+"\n"), files)
+	// The saved tests replace the example's tests of the same name.
+	// Only the generated plan adds a new file to the package.
+	setTestOverlay(t, files)
+	plan := map[string]string{}
+	addExamplePlan(t, dir, plan)
+	bin, err := buildOverlayTest(t, gosource.Build{Context: t.Context()}, dir, t.TempDir(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
 	runSuite(t, dir, bin, names...)
 }
 
 func addSavedTests(t *testing.T, dir, test, fixture string, files map[string]string) {
 	t.Helper()
-	addExamplePlan(t, dir, files)
 	dest, err := filepath.Abs(filepath.Join(dir, test))
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +94,6 @@ func addSavedTests(t *testing.T, dir, test, fixture string, files map[string]str
 		t.Fatal(err)
 	}
 	files[dest] = frames
-
 }
 
 func runBaseline(t *testing.T, dir, name string) {
@@ -181,6 +189,7 @@ func TestCompiledRowBufferSchedules(t *testing.T) {
 	src := probeRowBuffer
 	files := map[string]string{}
 	addSavedTests(t, dir, "buffer_sched_test.go", "rowbuffer_checks.txt", files)
+	addExamplePlan(t, dir, files)
 	dest, err := filepath.Abs(filepath.Join(dir, "study_ssa_test.go"))
 	if err != nil {
 		t.Fatal(err)
