@@ -217,6 +217,8 @@ type compiler struct {
 	comm                 map[ssa.Instruction]*communication
 	constants            map[ssa.Value]*ssa.Const
 	payload, textPayload bool
+	boxes                map[ssa.Value]bool
+	literals             []*ssa.Const
 	levels               map[*ssa.Function]int
 	metered              bool
 	pkg                  *ssa.Package
@@ -481,13 +483,18 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.variable(x)
 					continue
 				}
+			case *ssa.TypeAssert:
+				if c.canUnbox(x) {
+					continue
+				}
 			case *ssa.Extract:
+				_, assertion := x.Tuple.(*ssa.TypeAssert)
 				_, call := x.Tuple.(*ssa.Call)
 				tuple, _ := x.Tuple.(ssa.Instruction)
 				if c.comm[tuple] != nil && signal(x.Type()) {
 					continue
 				}
-				if (call || c.comm[tuple] != nil || c.mapOps[tuple] != nil) && registerType(x.Type()) {
+				if (assertion || call || c.comm[tuple] != nil || c.mapOps[tuple] != nil) && registerType(x.Type()) {
 					c.variable(x)
 					continue
 				}
@@ -546,6 +553,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.variable(x)
 					continue
 				}
+				if x.Op == token.MUL && c.cells[x.X] != nil && c.cells[x.X].local && emptyInterface(x.Type()) {
+					c.access(x, "read")
+					c.box(x)
+					continue
+				}
 				if x.Op == token.MUL && c.cells[x.X] != nil && (registerType(x.Type()) || rowValue(x.Type())) {
 					c.access(x, "read")
 					c.variable(x)
@@ -563,6 +575,10 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Return:
 				continue
 			case *ssa.BinOp:
+				if (x.Op == token.EQL || x.Op == token.NEQ) && c.boxes[x.X] && c.boxes[x.Y] {
+					c.variable(x)
+					continue
+				}
 				if plainBinary(x) || c.linked && x.Op == token.ADD && textType(x.Type()) {
 					c.variable(x)
 					continue
@@ -575,6 +591,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					}
 				}
 			case *ssa.MakeInterface:
+				if comparisonBox(x) {
+					c.literalID(x.X.(*ssa.Const))
+					c.box(x)
+					continue
+				}
 				if c.valueRecord(x.X.Type()) {
 					c.concrete[x] = x.X.Type()
 					c.variable(x)

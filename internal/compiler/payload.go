@@ -69,7 +69,7 @@ func (p *expansion) bindPayload(cell *ssa.Alloc) bool {
 			continue
 		}
 		c, ok := onlyUser(fn.FreeVars[i]).(*ssa.MakeClosure)
-		if !ok || closure != nil || !storesRecovery(c) {
+		if !ok || closure != nil || !StoresRecovery(c) {
 			return false
 		}
 		d, ok := onlyUser(c).(*ssa.Defer)
@@ -97,7 +97,9 @@ func (p *expansion) bindPayload(cell *ssa.Alloc) bool {
 	return true
 }
 
-func storesRecovery(c *ssa.MakeClosure) bool {
+// StoresRecovery recognizes a deferred closure whose only effect is
+// to store the result of recover into its captured interface.
+func StoresRecovery(c *ssa.MakeClosure) bool {
 	fn := c.Fn.(*ssa.Function)
 	if len(fn.Blocks) != 1 || len(c.Bindings) != 1 || fn.Signature.Results().Len() != 0 {
 		return false

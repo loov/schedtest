@@ -585,7 +585,7 @@ func typedBenchmark(fn *ssa.Function) ([]byte, error) {
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
 	t.Run("recover", func(t *testing.T) {
-		checkTypedPackage(t, modelDir, "recover_test.go", nil, []string{"TestRecoverNested", "TestRecoverAfterPark"})
+		checkTypedPackage(t, modelDir, "recover_test.go", nil, []string{"TestRecoverNested", "TestRecoverAfterPark", "TestRecoverValue", "TestRecoverRepanic"})
 		checkTypedPackage(t, modelDir, "native_safety_test.go", nil, []string{"TestLegacyPanicNil"})
 	})
 	t.Run("maprange", func(t *testing.T) { checkTypedPackage(t, modelDir, "map_test.go", nil, []string{"TestRangeBlankKey"}) })
@@ -810,6 +810,20 @@ func TestTypedSetupLocks(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkCompiledGraph(t, modelDir, tc.fn, appendModelFactory(tc.fn, code), tc.states, tc.steps, tc.runs, tc.all, 0)
+		})
+	}
+}
+
+func TestTypedRecoveredValues(t *testing.T) {
+	pkg := loadTestPackage(t, modelDir)
+	for _, row := range []string{"recover panic of a nil error", "recover panic of a zero value"} {
+		t.Run(row, func(t *testing.T) {
+			fn := fixtureSetup(t, pkg.Func("TestGoBehavior"), row)
+			code, err := typedBenchmark(fn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkCompiledGraph(t, modelDir, fn, appendModelFactory(fn, code), 1, 1, 1, 1, 0)
 		})
 	}
 }

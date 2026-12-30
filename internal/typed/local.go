@@ -43,6 +43,9 @@ func (c *compiler) localVariable(addr ssa.Value) bool {
 }
 
 func (c *compiler) localType(v ssa.Value) types.Type {
+	if c.boxes[v] {
+		return types.Typ[types.Int]
+	}
 	switch x := v.(type) {
 	case *ssa.Range:
 		return c.mapOps[x].typ(true)
@@ -100,6 +103,9 @@ func (c *compiler) actorLocal(a *ssa.Alloc) bool {
 		v := &cell{typ: t, local: true, private: !a.Heap, field: fmt.Sprintf("local%d", len(c.locals))}
 		c.locals = append(c.locals, v)
 		return v
+	}
+	if c.actors[a.Parent()] && emptyInterface(t) {
+		t = types.Typ[types.Int]
 	}
 	if scalar(t) && a.Heap {
 		c.cells[a] = field(t)

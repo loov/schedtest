@@ -392,8 +392,12 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 		if scalar(x.Type()) {
 			c.line("%s=%s", c.vars[x], c.expr(x.X))
 		}
+	case *ssa.TypeAssert:
+		c.unbox(x)
 	case *ssa.MakeInterface:
-		if c.concrete[x] != nil {
+		if c.boxes[x] {
+			c.line("%s=%d", c.vars[x], c.literalID(x.X.(*ssa.Const)))
+		} else if c.concrete[x] != nil {
 			c.line("%s=%s", c.vars[x], c.expr(x.X))
 		}
 	case *ssa.Slice, *ssa.FieldAddr, *ssa.DebugRef, *ssa.Extract, *ssa.Phi:
