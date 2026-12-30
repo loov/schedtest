@@ -33,9 +33,10 @@ func (c *compiler) cleanupBody(d *ssa.Defer, lit *ssa.MakeClosure) error {
 				continue
 			}
 		case *ssa.UnOp:
-			if x.Op != token.ARROW {
-				continue
+			if x.Op == token.ARROW {
+				c.cleanupChoice = true
 			}
+			continue
 		case *ssa.BinOp:
 			if plainBinary(x) {
 				continue
@@ -106,6 +107,9 @@ func (c *compiler) emitCleanup(i int, d *ssa.Defer, after map[ssa.Instruction][]
 			continue
 		}
 		if c.gates[ins] {
+			if op := c.comm[ins]; op != nil {
+				c.park(op)
+			}
 			c.save(after[ins])
 			c.line("s.pc=%d;s.exit=exit;return false;resume%d:s.pc=0", c.pc[ins], c.pc[ins])
 			c.restore(after[ins])

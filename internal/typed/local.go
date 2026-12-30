@@ -183,7 +183,7 @@ func (v *cell) reference() string {
 func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 	t := a.Type().(*types.Pointer).Elem()
 	switch t.Underlying().(type) {
-	case *types.Pointer, *types.Signature:
+	case *types.Pointer, *types.Signature, *types.Chan:
 	default:
 		return false
 	}
@@ -226,6 +226,9 @@ func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 	p := store.Val
 	switch src := p.(type) {
 	case *ssa.Parameter:
+		if _, channel := t.Underlying().(*types.Chan); channel && (c.cells[p] == nil || c.cells[p].ch == nil) {
+			return false
+		}
 		if fn := c.callbacks[p]; fn != nil {
 			c.cells[p] = &cell{typ: t, body: closure{fn: fn}}
 		}

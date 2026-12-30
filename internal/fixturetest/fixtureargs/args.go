@@ -5,6 +5,7 @@ package fixtureargs
 
 type Graph struct {
 	States, Steps, Runs, Paths, Extra int
+	Panics                            int // paths ending in a model panic
 	CrosscheckSteps                   int // override the step budget for the managed reference
 }
 

@@ -1051,6 +1051,22 @@ func TestTypedSetupLocks(t *testing.T) {
 	}
 }
 
+func TestTypedDeferredReceives(t *testing.T) {
+	faults := func(paths, panics int) machineChecks {
+		return machineChecks{graph: &fixtureargs.Graph{Paths: paths, Panics: panics}}
+	}
+	checkTyped(t, structDir, false, []typedFixture{
+		{"DeferredReceive", graph(15, 23, 9, 18)},
+		{"DeferredReceivePanic", faults(18, 18)},
+		{"DeferredDivide", faults(36, 18)},
+	})
+	checkTyped(t, structDir, true, []typedFixture{
+		{"DeferredReceive", graph(73, 116, 44, 648)},
+		{"DeferredReceivePanic", faults(448, 448)},
+		{"DeferredDivide", faults(1096, 448)},
+	})
+}
+
 func TestTypedDeferredResults(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{
 		{"RecoverBool", graph(26, 35, 10, 16)},

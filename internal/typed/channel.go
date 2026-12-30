@@ -304,10 +304,14 @@ func (c *compiler) afterTransfer(ins ssa.Instruction) {
 	if len(c.gaps) == 0 {
 		return
 	}
-	c.line("acted=!handoff")
+	acted := "acted"
+	if c.cleanup(ins.Parent()) {
+		acted = "*acted"
+	}
+	c.line("%s=!handoff", acted)
 	for i, e := range c.comm[ins].endpoints {
 		if e.send == nil {
-			c.line("if r.index==%d && !r.ok{acted=false}", i)
+			c.line("if r.index==%d && !r.ok{%s=false}", i, acted)
 		}
 	}
 }

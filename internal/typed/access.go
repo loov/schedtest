@@ -238,6 +238,14 @@ func (c *compiler) effects(j journal, first ssa.Instruction, resume bool, id int
 	for _, ch := range c.closing {
 		mask |= channelMask(ch)
 	}
+	// Starting a deferred receive parks the actor. Only the later
+	// resumption of the cleanup can change a channel buffer.
+	for ins := range c.comm {
+		if c.cleanup(ins.Parent()) {
+			mask |= j.wait
+			break
+		}
+	}
 	seen := map[ssa.Instruction]bool{}
 	var walk func([]ssa.Instruction)
 	walk = func(code []ssa.Instruction) {

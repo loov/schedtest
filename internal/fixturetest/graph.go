@@ -3,6 +3,8 @@
 package fixturetest
 
 import (
+	"errors"
+	"slices"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -19,6 +21,12 @@ func (c GraphCheck[S]) Check(t *testing.T) {
 		// With billions of schedules, compare the state graph once
 		// per vertex and check copied and journaled searches.
 		if c.Paths == 0 && (opts.Exhaustive || opts.Verify) {
+			continue
+		}
+		if c.Panics != 0 {
+			// Explore stops at the first fault. Compare counts all
+			// failing and successful paths against the reference.
+			escaped(false, t, m, opts)
 			continue
 		}
 		got, err := m.Explore(opts)
@@ -53,7 +61,7 @@ func (c GraphCheck[S]) Compare(t *testing.T) {
 	}
 	forward := map[st.ModelState]S{}
 	reverse := map[S]st.ModelState{}
-	leaves := 0
+	leaves, panics := 0, 0
 	var walk func(st.ModelState, S, []st.Choice)
 	walk = func(a st.ModelState, b S, path []st.Choice) {
 		if old, ok := forward[a]; ok && old != b {
@@ -66,7 +74,20 @@ func (c GraphCheck[S]) Compare(t *testing.T) {
 			return
 		}
 		forward[a], reverse[b] = b, a
-		if m.Check(a) != nil || f.Check != nil && f.Check(b) != nil {
+		if want := m.Check(a); want != nil {
+			if _, ok := errors.AsType[st.ModelPanic](want); !ok || c.Panics == 0 || f.Check == nil || f.Check(b) != want {
+				t.Fatal(path, "unexpected failure", want, b)
+			}
+			_, err := f.Explore(st.Options{Schedule: st.Schedule(path)})
+			failure, ok := errors.AsType[*st.Failure](err)
+			if !ok || failure.Cause != want || !slices.Equal(failure.Path, path) {
+				t.Fatal(path, "replay", want, err)
+			}
+			panics++
+			leaves++
+			return
+		}
+		if f.Check != nil && f.Check(b) != nil {
 			t.Fatal(path, "invariant", b)
 		}
 		leaf := true
@@ -118,7 +139,7 @@ func (c GraphCheck[S]) Compare(t *testing.T) {
 	if len(forward)-len(reverse) != c.Extra {
 		t.Fatal("model and compiled state counts", len(forward), len(reverse))
 	}
-	if c.Paths != 0 && leaves != c.Paths {
-		t.Fatal(leaves)
+	if c.Paths != 0 && leaves != c.Paths || panics != c.Panics {
+		t.Fatal("paths", leaves, "panics", panics)
 	}
 }
