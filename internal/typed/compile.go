@@ -161,6 +161,7 @@ type offer struct {
 }
 
 type compiler struct {
+	dynamicBuffer        bool
 	zeroInput            bool
 	dynamicLabels        bool
 	sameError            fixed.ErrorIdentity
@@ -629,6 +630,9 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		if op == types.Universe.Lookup("close") {
 			if c.observers[fn] {
 				return at(fn, x.Pos(), "close in scenario check")
+			}
+			if ch.byActor != nil {
+				return at(fn, x.Pos(), "need a single channel for close")
 			}
 			ch.closes = true
 			c.pause(x, "close", 1)

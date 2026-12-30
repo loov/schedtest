@@ -123,11 +123,11 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 			return nil
 		}
 	case *ssa.Send:
-		if c.initialSend(x) {
+		if s.initialSend(x) {
 			return nil
 		}
 	case *ssa.MakeChan:
-		if c.makeChannel(x) {
+		if s.makeChannel(x) {
 			return nil
 		}
 	case *ssa.ChangeType:
@@ -225,9 +225,20 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		if c.readerView(x) != nil || c.initialLock(x) || c.initialAtomic(x) || c.initialGroup(x) || c.initCond(x) {
 			return nil
 		}
-		if op, ch := c.channelBuiltin(x); ch != nil && op == types.Universe.Lookup("close") && ch.id >= 0 && !ch.closed {
-			ch.closes, ch.closed = true, true
-			return nil
+		if op, ch := c.channelBuiltin(x); ch != nil {
+			switch op {
+			case types.Universe.Lookup("len"):
+				c.cells[x] = &cell{typ: x.Type(), input: fmt.Sprint(ch.initial)}
+				return nil
+			case types.Universe.Lookup("cap"):
+				c.cells[x] = &cell{typ: x.Type(), input: ch.capacity("w.Channels")}
+				return nil
+			case types.Universe.Lookup("close"):
+				if ch.id >= 0 && !ch.closed {
+					ch.closes, ch.closed = true, true
+					return nil
+				}
+			}
 		}
 		target := s.callee(x)
 		args := x.Call.Args

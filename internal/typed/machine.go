@@ -27,7 +27,7 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	if c.clock {
 		src.Line("import @time %q", "time")
 	}
-	if len(c.shared) > 0 || c.prints || c.formats.UsesFmt() || c.clock || c.groupSize != "" {
+	if c.dynamicBuffer || len(c.shared) > 0 || c.prints || c.formats.UsesFmt() || c.clock || c.groupSize != "" {
 		src.Line("import @fmt %q", "fmt")
 	}
 	c.formats.Declare(&src)

@@ -93,6 +93,19 @@ func (s *initializer) project(cells []*cell, depth int) *cell {
 		return s.project(next, depth+1)
 	}
 	switch {
+	case first.ch != nil:
+		// The same closure can capture a fresh channel on each trip
+		// through a setup loop. Preserve the binding for each registration.
+		result.ch = &channel{elem: first.ch.elem, byActor: make([]*channel, len(cells))}
+		for i, v := range cells {
+			if v == nil {
+				v = first
+			}
+			if v.ch == nil || v.ch.id < 0 || len(v.ch.byActor) != 0 {
+				return nil
+			}
+			result.ch.byActor[i] = v.ch
+		}
 	case first.body.fn != nil:
 		fn := first.body.fn
 		for _, v := range cells {

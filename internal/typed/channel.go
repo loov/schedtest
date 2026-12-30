@@ -2,18 +2,21 @@ package typed
 
 import (
 	"fmt"
-	"go/constant"
 	"go/token"
 	"go/types"
+	"path/filepath"
+	"slices"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
 type channel struct {
-	initial        []uint64
+	byActor        []*channel
+	initial        int
+	dynamic        bool
 	closes, closed bool
-	id, capacity   int
+	id, bound      int
 	elem           types.Type
 }
 
@@ -24,6 +27,7 @@ type endpoint struct {
 }
 
 type communication struct {
+	byActor   bool
 	id        int
 	endpoints []endpoint
 	fallback  bool
@@ -34,16 +38,39 @@ func signal(t types.Type) bool {
 	return ok && s.NumFields() == 0
 }
 
-func (c *compiler) makeChannel(x *ssa.MakeChan) bool {
-	n := c.bound(x.Size, -1)
+func (s *initializer) makeChannel(x *ssa.MakeChan) bool {
+	n := s.bound(x.Size, -1)
 	elem := x.Type().Underlying().(*types.Chan).Elem()
-	if n < 0 || n > 4096 || !(wordScalar(elem) || signal(elem)) || c.cells[x] != nil {
+	if n > 4096 || !(wordScalar(elem) || signal(elem)) || s.cells[x] != nil {
 		return false
 	}
-	ch := &channel{id: len(c.channels), capacity: n, elem: elem}
-	c.channels = append(c.channels, ch)
-	c.cells[x] = &cell{typ: x.Type(), ch: ch}
+	ch := &channel{id: len(s.channels), bound: n, elem: elem}
+	if n < 0 {
+		size := s.operand(x.Size)
+		if !s.linked || s.inputType == "" || size == "" || s.known(x.Size) != nil {
+			return false
+		}
+		ch.bound, ch.dynamic = fixed.CaseCapacity, true
+		s.dynamicBuffer = true
+		// Validate the full integer before narrowing to the reserved byte.
+		s.initCode = append(s.initCode, fixed.Fragment(`if uint64(%s)>%d{return 0,@fmt.Errorf("%%s: channel capacity %%d outside 0..%d",%q,%s)}`, size, ch.bound, ch.bound, channelSite(x), size),
+			fmt.Sprintf("w.Channels.Ch%d.Cap=uint8(%s)", ch.id, size))
+	}
+	s.channels = append(s.channels, ch)
+	s.cells[x] = &cell{typ: x.Type(), ch: ch}
 	return true
+}
+
+func channelSite(ins ssa.Instruction) string {
+	pos := ins.Parent().Prog.Fset.Position(ins.Pos())
+	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
+}
+
+func (ch *channel) capacity(base string) string {
+	if ch.dynamic {
+		return fmt.Sprintf("int(%s.Ch%d.Cap)", base, ch.id)
+	}
+	return fmt.Sprint(ch.bound)
 }
 
 func (c *compiler) channel(v ssa.Value) *channel {
@@ -91,7 +118,26 @@ func (c *compiler) communicate(ins ssa.Instruction) error {
 			sends++
 		}
 	}
-	c.ops = append(c.ops, op)
+	op.byActor = slices.ContainsFunc(op.endpoints, func(e endpoint) bool { return e.ch.byActor != nil })
+	if op.byActor {
+		// Resolve the actor's channel identities before parking. Peers
+		// then inspect the same static operation table as direct sends.
+		if len(c.ops)+len(c.entries) > 65535 || len(op.endpoints)*len(c.entries) > 65535 {
+			return at(ins.Parent(), ins.Pos(), "too many channel bindings")
+		}
+		for id := range c.entries {
+			row := *op
+			row.endpoints = slices.Clone(op.endpoints)
+			for j, e := range row.endpoints {
+				if e.ch.byActor != nil {
+					row.endpoints[j].ch = e.ch.byActor[id]
+				}
+			}
+			c.ops = append(c.ops, &row)
+		}
+	} else {
+		c.ops = append(c.ops, op)
+	}
 	c.comm[ins] = op
 	c.pause(ins, "channel", 1)
 	return nil
@@ -99,7 +145,7 @@ func (c *compiler) communicate(ins ssa.Instruction) error {
 
 func (c *compiler) channelFields() {
 	for _, ch := range c.channels {
-		c.line("Ch%d struct{Data [%d]uint64; N uint32; Closed bool; pad [3]byte}", ch.id, ch.capacity)
+		c.line("Ch%d struct{Data [%d]uint64; N uint32; Closed bool; Cap uint8; pad [2]byte}", ch.id, ch.bound)
 	}
 	if len(c.ops) > 0 {
 		c.line("Wait [%d]%spendingSSA", len(c.entries), c.world)
@@ -125,13 +171,17 @@ func (c *compiler) channelCode() {
 	c.line("type %spendingSSA struct{op,index uint16;done,ok bool;pad [2]byte;values [%d]uint64}", c.world, count)
 	c.line("func %sbufferAtSSA(s *%sChannels,id int)%sbufferSSA{switch id{", c.world, c.world, c.world)
 	for _, ch := range c.channels {
-		c.line("case %[1]d:return %[2]sbufferSSA{s.Ch%[1]d.Data[:],%[3]d,&s.Ch%[1]d.N,s.Ch%[1]d.Closed}", ch.id, c.world, ch.capacity)
+		c.line("case %[1]d:return %[2]sbufferSSA{s.Ch%[1]d.Data[:],%[3]s,&s.Ch%[1]d.N,s.Ch%[1]d.Closed}", ch.id, c.world, ch.capacity("s"))
 	}
 	c.line("};panic(\"invalid channel\")}")
 }
 
 func (c *compiler) park(op *communication) {
-	c.line("w.Channels.Wait[id]=%spendingSSA{op:%d}", c.world, op.id)
+	if op.byActor {
+		c.line("w.Channels.Wait[id]=%spendingSSA{op:uint16(%d+id)}", c.world, op.id)
+	} else {
+		c.line("w.Channels.Wait[id]=%spendingSSA{op:%d}", c.world, op.id)
+	}
 	for _, e := range op.endpoints {
 		if e.send == nil || signal(e.ch.elem) {
 			continue
@@ -221,15 +271,28 @@ func (c *compiler) channelResult(x *ssa.Call) bool {
 		c.line("};w.Channels.Ch%d.Closed=true;acted=true", ch.id)
 		return true
 	}
+	if ch.byActor != nil {
+		c.line("switch id{")
+		for id, actual := range ch.byActor {
+			c.line("case %d:", id)
+			c.channelSize(x, op, actual)
+		}
+		c.line("}")
+	} else {
+		c.channelSize(x, op, ch)
+	}
+	return true
+}
+
+func (c *compiler) channelSize(x *ssa.Call, op types.Object, ch *channel) {
 	if ch.id < 0 || op == types.Universe.Lookup("cap") {
-		c.line("%s=%d", c.vars[x], ch.capacity)
+		c.line("%s=%s", c.vars[x], ch.capacity("w.Channels"))
 	} else {
 		c.line("%s=int(w.Channels.Ch%d.N)", c.vars[x], ch.id)
 		if len(c.gaps) > 0 && !c.observers[x.Parent()] {
 			c.line("acted=true")
 		}
 	}
-	return true
 }
 
 func communicationOp(ins ssa.Instruction) bool {
@@ -257,12 +320,16 @@ func (c *compiler) afterTransfer(ins ssa.Instruction) {
 	}
 }
 
+func (ch *channel) canClose() bool {
+	return ch.closes || slices.ContainsFunc(ch.byActor, func(v *channel) bool { return v.closes })
+}
+
 func (c *compiler) checkSend(ins ssa.Instruction) {
 	for i, e := range c.comm[ins].endpoints {
-		if e.send == nil || !e.ch.closes {
+		if e.send == nil || !e.ch.canClose() {
 			continue
 		}
-		c.line("if !w.Channels.Wait[id].done && w.Channels.Ch%d.Closed{", e.ch.id)
+		c.line("if !w.Channels.Wait[id].done && %sbufferAtSSA(&w.Channels,%soperationsSSA[w.Channels.Wait[id].op].cases[%d].field).closed{", c.world, c.world, i)
 		c.line("if t,_:=%stransfersSSA(&w.Channels,id,variant);t.index==%d{", c.world, i)
 		c.line("w.Channels.Wait[id]=%spendingSSA{}", c.world)
 		c.channelPanic(ins, "send on closed channel")
@@ -274,33 +341,29 @@ func (c *compiler) channelPanic(ins ssa.Instruction, reason string) {
 	c.fail(fault{panicType: "runtime.plainError", text: fixed.AssertionPrefix(ins.Parent(), ins.Pos()) + reason})
 }
 
-func (c *compiler) initialSend(x *ssa.Send) bool {
-	ch := c.channel(x.Chan)
-	if ch == nil || ch.closed || len(ch.initial) >= ch.capacity {
+func (s *initializer) initialSend(x *ssa.Send) bool {
+	ch := s.channel(x.Chan)
+	if ch == nil || ch.closed || ch.initial >= ch.bound {
 		return false
 	}
-	var bits uint64
+	if ch.dynamic {
+		s.initCode = append(s.initCode, fixed.Fragment(`if %s<=%d{return 0,@fmt.Errorf("%%s: setup send would block",%q)}`, ch.capacity("w.Channels"), ch.initial, channelSite(x)))
+	}
 	if !signal(ch.elem) {
-		k := c.known(x.X)
-		if k == nil {
+		value := s.operand(x.X)
+		if value == "" {
 			return false
 		}
-		switch k.Value.Kind() {
-		case constant.Bool:
-			if constant.BoolVal(k.Value) {
-				bits = 1
-			}
-		case constant.Int:
-			if v, ok := constant.Int64Val(k.Value); ok {
-				bits = uint64(v)
-			} else {
-				bits, _ = constant.Uint64Val(k.Value)
-			}
-		default:
-			return false
+		dst := fmt.Sprintf("w.Channels.Ch%d.Data[%d]", ch.id, ch.initial)
+		if types.Identical(ch.elem.Underlying(), types.Typ[types.Bool]) {
+			s.initCode = append(s.initCode, "if "+value+"{"+dst+"=1}")
+		} else {
+			// Convert a typed variable so a negative literal wraps as a word.
+			temp := s.local(ch.elem)
+			s.initCode = append(s.initCode, temp+"="+value, dst+"=uint64("+temp+")")
 		}
 	}
-	ch.initial = append(ch.initial, bits)
+	ch.initial++
 	return true
 }
 
@@ -309,11 +372,8 @@ func (c *compiler) setupChannels() {
 		if ch.closed {
 			c.line("w.Channels.Ch%d.Closed=true", ch.id)
 		}
-		if len(ch.initial) != 0 {
-			c.line("w.Channels.Ch%d.N=%d", ch.id, len(ch.initial))
-			for i, v := range ch.initial {
-				c.line("w.Channels.Ch%d.Data[%d]=%d", ch.id, i, v)
-			}
+		if ch.initial != 0 {
+			c.line("w.Channels.Ch%d.N=%d", ch.id, ch.initial)
 		}
 	}
 }

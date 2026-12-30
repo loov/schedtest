@@ -86,14 +86,14 @@ func (ch *channel) words() int {
 	return ch.bound
 }
 
-// Keep small case-dependent buffers inside the comparable world.
+// CaseCapacity bounds case-dependent buffers in a comparable snapshot.
 // Charge the whole reservation against the layout budget even when
 // the caller supplies zero for a rendezvous channel.
-const caseCapacity = 64
+const CaseCapacity = 64
 
 func channelBound(x *ssa.MakeChan) (int, bool) {
 	if _, ok := x.Size.(*caseValue); ok {
-		return caseCapacity, true
+		return CaseCapacity, true
 	}
 	n, ok := staticIndex(x.Size)
 	return n, ok && n <= 1<<16
@@ -108,7 +108,7 @@ func (s *setup) channelSize(x *ssa.MakeChan, size *caseValue) {
 	s.printf = true
 	v := s.local(x, types.Typ[types.Uint8])
 	s.initCode = append(s.initCode,
-		Fragment(`if uint64(%s)>%d {return m,@fmt.Errorf("%%s: channel capacity %%d outside 0..%d",%q,%s)}`, size.expr, caseCapacity, caseCapacity, site(s.root, x.Pos()), size.expr),
+		Fragment(`if uint64(%s)>%d {return m,@fmt.Errorf("%%s: channel capacity %%d outside 0..%d",%q,%s)}`, size.expr, CaseCapacity, CaseCapacity, site(s.root, x.Pos()), size.expr),
 		fmt.Sprintf("%s=uint8(%s)", v.expr, size.expr))
 	x.Size = v
 }

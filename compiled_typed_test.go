@@ -572,6 +572,10 @@ func typedBenchmark(fn *ssa.Function) ([]byte, error) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("buffers", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "diagnose_test.go", nil, []string{"TestChannelWaitHistory"})
+		checkTypedPackage(t, "internal/compilertest/caseinput", "channel.go", []string{"Prefilled", "ChannelAlias", "Pipe", "Signals"}, []string{"TestPrefillSize", "TestChannelAlias", "TestChannelSize"})
+	})
 	t.Run("zero", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "case_sync_test.go", nil, []string{"TestCaseSyncFields", "TestCaseSyncFieldsInUse"})
 	})

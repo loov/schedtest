@@ -122,6 +122,13 @@ func (c *compiler) touch(v *cell) {
 }
 
 func channelMask(ch *channel) uint64 {
+	if ch.byActor != nil {
+		var mask uint64
+		for _, v := range ch.byActor {
+			mask |= channelMask(v)
+		}
+		return mask
+	}
 	if ch.id < 0 {
 		return 0
 	}
@@ -223,7 +230,7 @@ func (c *compiler) effects(j journal, first ssa.Instruction, resume bool, id int
 			if op != nil {
 				for _, e := range op.endpoints {
 					mask |= channelMask(e.ch)
-					if e.ch.closes && e.send != nil {
+					if e.ch.canClose() && e.send != nil {
 						mask |= j.shared
 					}
 				}
