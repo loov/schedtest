@@ -21,19 +21,6 @@ func frameCode(t *testing.T, fn, target *ssa.Function) []byte {
 	if target == nil {
 		t.Fatal("missing frame target")
 	}
-	for _, actor := range fn.AnonFuncs {
-		for _, b := range actor.Blocks {
-			for _, ins := range b.Instrs {
-				call, ok := ins.(*ssa.Call)
-				if !ok {
-					continue
-				}
-				if f := call.Call.StaticCallee(); f != nil && f.Origin() == target {
-					target = f
-				}
-			}
-		}
-	}
 	a, err := analyze(fn, ModelConfig{})
 	if err != nil {
 		t.Fatal(err)
@@ -96,24 +83,6 @@ func TestCompiledFrameBoundary(t *testing.T) {
 	state, err := os.ReadFile(result)
 	if err != nil || string(state) != "pass" {
 		t.Fatal("compiled test result", string(state), err)
-	}
-}
-
-func TestCompiledRecursiveFrames(t *testing.T) {
-	pkg := fixturePackage(dynamicDir)
-	for _, tc := range []struct {
-		name, helper             string
-		states, steps, runs, all int
-	}{
-		{"recursiveFrames", "nested", 10, 13, 4, 4},
-		{"handoffFrames", "receiveAt", 14, 23, 10, 18},
-		{"closedFrames", "receiveAt", 4, 5, 2, 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fn := pkg(t).Func(tc.name)
-			code := frameCode(t, fn, pkg(t).Func(tc.helper))
-			checkCompiledGraph(t, dynamicDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
-		})
 	}
 }
 

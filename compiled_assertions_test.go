@@ -51,11 +51,6 @@ func TestFixedFormatNames(t *testing.T) {
 }
 
 func TestFixedScript(t *testing.T) {
-	pkg := fixturePackage(progressDir)
-	t.Run("HelperOptions", func(t *testing.T) {
-		fn := pkg(t).Func("helperOptions")
-		checkCompiledGraph(t, progressDir, fn, frameCode(t, fn, pkg(t).Func("pick")), 4, 5, 2, 2, 0)
-	})
 	tests := fixturePackage(modelDir)
 	for _, name := range []string{"TestScriptPredicates", "TestScriptInitialPredicate", "TestScriptGeneratedPredicate", "TestScriptEntryLabel", "TestAmbiguousNames"} {
 		t.Run(name, func(t *testing.T) {

@@ -21,3 +21,7 @@ func TestFixedDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, sharedArrayDestination, sharedArraySource)
 	fixturetest.RejectCaseAtSource(t, Dynamic)
 }
+
+func TestFrameGraphs(t *testing.T) {
+	fixturetest.CompareFrames(t, helperOptions, fixturetest.Expected{States: 4, Steps: 5, Runs: 2, Paths: 2})
+}

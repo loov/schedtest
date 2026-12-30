@@ -85,18 +85,6 @@ func TestCompiledRecoverAfterPark(t *testing.T) {
 	})
 }
 
-func TestCompiledDeferredAcquire(t *testing.T) {
-	pkg := loadTestPackage(t, mutexDir)
-	fn := pkg.Func("DeferredAcquire")
-	t.Run("inline", func(t *testing.T) {
-		checkFixedGraph(t, mutexDir, fn, 4, 5, 2, 2)
-	})
-	t.Run("frame", func(t *testing.T) {
-		code := frameCode(t, fn, pkg.Func("acquireAfterRecover"))
-		checkCompiledGraph(t, mutexDir, fn, code, 4, 5, 2, 2, 0)
-	})
-}
-
 // The result can be synthesized only if the deferred closure directly
 // consumes the panic, has no other effects and writes the private bool.
 // Calling a function named recover does not prove any of those things.

@@ -65,3 +65,7 @@ func TestSharedConditionDiagnostics(t *testing.T) {
 	fixturetest.SharedRejectAtSource(t, ReplaceSignal, ChangeLocker, AssignFieldInActor, RebindCond,
 		WaitWriterWithReadLock, WaitReaderWithWriteLock)
 }
+
+func TestFrameGraphs(t *testing.T) {
+	fixturetest.CompareFrames(t, DeferredAcquire, fixturetest.Expected{States: 4, Steps: 5, Runs: 2, Paths: 2})
+}

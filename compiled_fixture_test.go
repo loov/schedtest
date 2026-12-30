@@ -26,7 +26,6 @@ const (
 	loopDir     = "internal/compilertest/loops"
 	modelDir    = "internal/modeltest"
 	mutexDir    = "internal/compilertest/mutex"
-	progressDir = "internal/compilertest/progress"
 	sliceDir    = "internal/compilertest/slices"
 	structDir   = "internal/compilertest/structcase"
 	variantsDir = "internal/compilertest/variants"
