@@ -89,17 +89,11 @@ func (c *compiler) emitAssertion(a assertion) {
 	if c.linked {
 		pkg = fixed.Fragment("@fmt")
 	}
-	if len(c.deferred) == 0 {
-		c.recordFault(f)
-	}
-	if a.format != nil {
-		c.line("s.text=%s.Sprintf(%s,[]any{%s}...)", pkg, c.expr(a.format), values)
-	} else {
-		c.line("s.text=%s.Sprintln(%s);s.text=s.text[:len(s.text)-1]", pkg, values)
-	}
-	if len(c.deferred) > 0 {
-		c.fail(f)
-	} else {
-		c.line("return")
-	}
+	c.saveFault(f, func() {
+		if a.format != nil {
+			c.line("s.text=%s.Sprintf(%s,[]any{%s}...)", pkg, c.expr(a.format), values)
+		} else {
+			c.line("s.text=%s.Sprintln(%s);s.text=s.text[:len(s.text)-1]", pkg, values)
+		}
+	})
 }

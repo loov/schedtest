@@ -213,16 +213,20 @@ func sliceOperands(x *ssa.Slice, arg func(ssa.Value) string) sliceBounds {
 		r.limit = "cap(" + arg(x.X) + ")"
 		r.capacity = true
 	}
+	return r.bind(x, func(v ssa.Value) string { return runtimeOperand(v, arg) })
+}
+
+func (r sliceBounds) bind(x *ssa.Slice, operand func(ssa.Value) string) sliceBounds {
 	r.low, r.most = "0", r.limit
 	if x.Low != nil {
-		r.low = runtimeOperand(x.Low, arg)
+		r.low = operand(x.Low)
 	}
 	if x.High != nil {
-		r.high = runtimeOperand(x.High, arg)
+		r.high = operand(x.High)
 	}
 	if x.Max != nil {
 		r.three = true
-		r.most = runtimeOperand(x.Max, arg)
+		r.most = operand(x.Max)
 	}
 	return r
 }
@@ -236,11 +240,11 @@ func (r sliceBounds) invalid() string {
 	return test
 }
 
-func (r sliceBounds) emitPanic(e *emitter, x *ssa.Slice, where string) {
+func (r sliceBounds) panicExpr(x *ssa.Slice, where string) string {
 	bound := func(v ssa.Value, value string) string {
 		unsigned := v != nil && v.Type().Underlying().(*types.Basic).Info()&types.IsUnsigned != 0
 		return Fragment("@st.SliceBound(int64(%s),%t)", value, unsigned)
 	}
-	e.line("s.Panic=@st.SlicePanic(%q,%s,%s,%s,int64(%s),%t,%t)", where,
+	return Fragment("@st.SlicePanic(%q,%s,%s,%s,int64(%s),%t,%t)", where,
 		bound(x.Low, r.low), bound(x.High, r.high), bound(x.Max, r.most), r.limit, r.capacity, r.three)
 }

@@ -72,7 +72,7 @@ func (c *compiler) payloadFault(f fault, v ssa.Value, expr string) {
 		c.payload = true
 	}
 	f.value = v
-	save := func() {
+	c.saveFault(f, func() {
 		if textType(v.Type()) {
 			c.line("s.text=%s", expr)
 		} else if v.Type().Underlying().(*types.Basic).Kind() == types.Bool {
@@ -80,7 +80,10 @@ func (c *compiler) payloadFault(f fault, v ssa.Value, expr string) {
 		} else {
 			c.line("s.payload=uint64(%s)", expr)
 		}
-	}
+	})
+}
+
+func (c *compiler) saveFault(f fault, save func()) {
 	if len(c.deferred) == 0 {
 		c.recordFault(f)
 		save()

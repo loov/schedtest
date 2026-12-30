@@ -569,3 +569,36 @@ func (c *compiler) emitElementView(x *ssa.Slice) {
 	c.line("}")
 	c.line("%s=%d+%s", c.vars[x], base.offset, lo)
 }
+
+// A discarded view still evaluates the bounds and can unwind a defer.
+// Its backing needs no new slice header in the snapshot.
+func (c *compiler) discardedSlice(x *ssa.Slice) bool {
+	base := c.cells[x.X]
+	if !c.linked || c.observers[x.Parent()] || base == nil || !base.array || base.length != nil {
+		return false
+	}
+	for _, use := range *x.Referrers() {
+		if _, debug := use.(*ssa.DebugRef); !debug {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *compiler) emitSliceGuard(x *ssa.Slice) {
+	base := c.cells[x.X]
+	c.line("{")
+	i := 0
+	bad, failure := fixed.SliceGuard(x, len(base.members), cap(base.members), func(v ssa.Value) string {
+		i++
+		return c.operand(v, "bound"+strconv.Itoa(i))
+	})
+	typ := "runtime.boundsError"
+	if fixed.IsMakeSlice(x) {
+		typ = "runtime.errorString"
+	}
+	c.line("if %s{", bad)
+	c.textPayload = true
+	c.saveFault(fault{printed: true, panicType: typ}, func() { c.line("s.text=%s.Error()", failure) })
+	c.line("}}")
+}

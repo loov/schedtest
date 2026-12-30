@@ -247,12 +247,10 @@ func (e *emitter) emitFault(b *body, op ssa.Instruction, arg func(ssa.Value) str
 		n, capacity := makeBounds(op)
 		if n == nil {
 			x := op.(*ssa.Slice)
-			sliceOperands(x, arg).emitPanic(e, x, where)
+			e.line("s.Panic=%s", sliceOperands(x, arg).panicExpr(x, where))
 			break
 		}
-		elem := op.(ssa.Value).Type().Underlying().(*types.Slice).Elem()
-		size := types.SizesFor("gc", runtime.GOARCH).Sizeof(elem)
-		e.line("s.Panic=@st.MakeSlicePanic(%q,int64(%s),%d,%d)", where, runtimeOperand(n, arg), capacity, size)
+		e.line("s.Panic=%s", makeSlicePanic(op.(ssa.Value), where, runtimeOperand(n, arg), capacity))
 	case *ssa.IndexAddr:
 		i, n := indexOperands(x, arg)
 		e.line("{text:=%q+@fmt.Sprint(%s)+\"]\"", prefix+"index out of range [", i)
@@ -268,4 +266,24 @@ func (e *emitter) emitFault(b *body, op ssa.Instruction, arg func(ssa.Value) str
 		e.line("s.Panic=@st.NewModelPanic(%q,\"runtime.errorString\")", prefix+why)
 	}
 	e.line("*f=@frame%sSSA{PC:-1};return", b.suffix)
+}
+
+func makeSlicePanic(op ssa.Value, where, n string, capacity int) string {
+	elem := op.Type().Underlying().(*types.Slice).Elem()
+	size := types.SizesFor("gc", runtime.GOARCH).Sizeof(elem)
+	return Fragment("@st.MakeSlicePanic(%q,int64(%s),%d,%d)", where, n, capacity, size)
+}
+
+// SliceGuard emits the failure condition and panic for a view whose
+// length and capacity are known at compile time. Operands must be
+// runtime values so unsigned bounds keep all of their bits.
+func SliceGuard(x *ssa.Slice, length, capacity int, operand func(ssa.Value) string) (condition, failure string) {
+	where := AssertionPrefix(x.Parent(), x.Pos())
+	if IsMakeSlice(x) {
+		n := operand(x.High)
+		return fmt.Sprintf("uint64(%s)>%d", n, capacity), makeSlicePanic(x, where, n, capacity)
+	}
+	_, slice := x.X.Type().Underlying().(*types.Slice)
+	r := sliceBounds{high: fmt.Sprint(length), limit: fmt.Sprint(capacity), capacity: slice}.bind(x, operand)
+	return r.invalid(), r.panicExpr(x, where)
 }

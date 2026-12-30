@@ -229,7 +229,7 @@ func (c *compiler) emit() []byte {
 			continue
 		}
 		if f.printed {
-			c.line(`case %d:return %q+s.text,"",true`, c.lastPC+3+i, f.text)
+			c.line(`case %d:return %q+s.text,%q,%t`, c.lastPC+3+i, f.text, f.panicType, f.assertion)
 			continue
 		}
 		if f.value != nil {
@@ -426,6 +426,8 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 	case *ssa.Slice:
 		if c.vars[x] != "" {
 			c.emitElementView(x)
+		} else if c.cells[x] == nil {
+			c.emitSliceGuard(x)
 		}
 	case *ssa.FieldAddr, *ssa.DebugRef, *ssa.Extract, *ssa.Phi:
 		// Literal panic payloads are emitted at the panic site.

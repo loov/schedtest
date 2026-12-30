@@ -701,6 +701,10 @@ func TestTypedWorkflow(t *testing.T) {
 	t.Run("entry", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "entry_test.go", nil, []string{"TestEntry", "TestEntryConflict", "TestEntryClock"})
 	})
+	t.Run("sliceFaults", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/effects", "fault_replay_test.go",
+			[]string{"runtimeDivide", "invalidLow", "invalidMax", "invalidHigh", "invalidMake"}, []string{"TestCompiledRuntimeFaultReplay"})
+	})
 	t.Run("records", func(t *testing.T) {
 		checkTypedPackage(t, "internal/compilertest/progress", "script_test.go",
 			[]string{"recordChanges", "TestRecordInputChanges"}, []string{"TestRecordChanges", "TestRecordInputChanges"})
