@@ -3,6 +3,7 @@ package typed
 import (
 	"fmt"
 	"go/format"
+	"go/token"
 	"go/types"
 	"path/filepath"
 	"slices"
@@ -51,7 +52,8 @@ func (c *compiler) line(format string, args ...any) {
 
 func (c *compiler) emit() ([]byte, error) {
 	c.depth = c.stackDepth()
-	c.line("type %s struct{Actors [%d]%s}", c.world, len(c.entries), c.name)
+	c.emitWorld()
+	c.emitChecks()
 	c.line("type %s struct{", c.name)
 	after := c.layout(c.liveAcross())
 	c.line("pc %s; depth %s; Limited bool", word(len(c.pc)+1), word(c.depth))
@@ -73,11 +75,13 @@ func (c *compiler) emit() ([]byte, error) {
 	c.line("func (w *%s) Resume(id,variant int){s:=&w.Actors[id]", c.world)
 	c.line("remaining:=1<<20; if s.pc!=0 {remaining--}")
 	for _, v := range c.values {
-		c.line("var %s %s", c.vars[v], types.Unalias(v.Type()))
+		if !c.observers[v.Parent()] {
+			c.line("var %s %s", c.vars[v], types.Unalias(v.Type()))
+		}
 	}
 	c.line("switch s.pc {case 0:")
 	if len(c.entries) == 1 {
-		c.line("goto block0")
+		c.line("goto block%d", c.blocks[c.entries[0].fn.Blocks[0]])
 	} else {
 		c.line("switch id {")
 		for i, actor := range c.entries {
@@ -140,7 +144,13 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[*ssa.Call][]spill)
 		return
 	}
 	switch x := ins.(type) {
+	case *ssa.Store:
+		c.line("w.Shared.%s=%s", c.cells[x.Addr].field, c.expr(x.Val))
 	case *ssa.UnOp:
+		if x.Op == token.MUL {
+			c.line("%s=w.Shared.%s", c.vars[x], c.cells[x.X].field)
+			return
+		}
 		c.line("%s=%s %s", c.vars[x], x.Op, c.expr(x.X))
 	case *ssa.DebugRef, *ssa.MakeInterface, *ssa.Extract, *ssa.Phi:
 		// Literal panic payloads are emitted at the panic site.

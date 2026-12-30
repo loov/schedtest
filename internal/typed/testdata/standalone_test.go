@@ -76,3 +76,43 @@ func TestInstructionLimit(t *testing.T) {
 }
 
 func hasFault(s interface{ Fault() (string, bool) }) bool { msg, _ := s.Fault(); return msg != "" }
+
+func TestSharedCounters(t *testing.T) {
+	var initial PageHits
+	initial.Init()
+	tests := map[string]func(*PageHits) bool{}
+	initial.Predicates(func(name string, cover bool, f func(*PageHits) bool) {
+		if cover {
+			t.Fatal(name)
+		}
+		tests[name] = f
+	})
+	if len(tests) != 5 || !tests["all recorded"](&initial) {
+		t.Fatal("missing initial predicates")
+	}
+	serial, lost := initial, initial
+	for i := range initial.Actors {
+		for range 3 {
+			serial.Resume(i, 0)
+		}
+		lost.Resume(i, 0)
+	}
+	for i := range initial.Actors {
+		lost.Resume(i, 0)
+		lost.Resume(i, 0)
+	}
+	if serial.Invariant() != "" || lost.Invariant() != "" || !tests["4"](&serial) || !tests["1"](&lost) || tests["all recorded"](&lost) || !tests["all recorded"](&initial) {
+		t.Fatal(initial, serial, lost)
+	}
+
+	var r Restore
+	r.Init()
+	r.Resume(1, 0)
+	if r.Invariant() != "" {
+		t.Fatal("premature failure")
+	}
+	r.Resume(0, 0)
+	if r.Invariant() == "" {
+		t.Fatal("missed overwrite")
+	}
+}

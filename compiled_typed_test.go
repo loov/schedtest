@@ -23,8 +23,14 @@ type typedFixture struct {
 	checks machineChecks
 }
 
+func TestTypedRace(t *testing.T) {
+	checkTyped(t, "examples/race", []typedFixture{{"PageHits", graph(1120, 2804, 1688, 0)}})
+}
+
 func TestTypedLoops(t *testing.T) {
 	checkTyped(t, loopDir, []typedFixture{
+		{"updates", graph(71, 118, 52, 140)},
+		{"capturedBound", graph(4, 4, 3, 3)},
 		{"branch", graph(11, 13, 3, 3)},
 		{"reset", graph(6, 7, 2, 2)},
 		{"word", graph(2, 2, 1, 1)},
@@ -34,6 +40,10 @@ func TestTypedLoops(t *testing.T) {
 
 func TestTypedContinuations(t *testing.T) {
 	checkTyped(t, structDir, []typedFixture{
+		{"StackWrite", graph(10, 13, 5, 5)},
+		{"SharedReturns", graph(35, 35, 8, 8)},
+		{"StackTreeChoice", graph(47, 68, 25, 27)},
+		{"StackCallers", graph(57, 97, 44, 110)},
 		{"ActorEntries", graph(17, 33, 17, 30)},
 		{"BranchLoop", graph(10, 13, 4, 4)},
 		{"FramedCalls", graph(29, 36, 8, 8)},
@@ -86,7 +96,12 @@ func TestTypedStandalone(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, "go.mod"), []byte("module standalone\n\ngo 1.26\n"))
 	loops := loadTestPackage(t, loopDir)
 	fixed := loadTestPackage(t, "internal/compilertest/fixed")
-	for _, fn := range []*ssa.Function{pkg.Func("GuardedTree"), pkg.Func("Increasing"), fixed.Func("HelperArg"), pkg.Func("FramePairFault"), loops.Func("spin"), loops.Func("limitEdge")} {
+	race := loadTestPackage(t, "examples/race")
+	for _, fn := range []*ssa.Function{
+		pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
+		fixed.Func("HelperArg"), loops.Func("spin"), loops.Func("limitEdge"),
+		race.Func("PageHits"), race.Func("Restore"),
+	} {
 		name := fn.Name()
 		code, err := typed.Compile(fn, name, 1)
 		if err != nil {
@@ -102,12 +117,12 @@ func TestTypedStandalone(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
-	checkOverlaySuite(t, dir, "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit")
+	checkOverlaySuite(t, dir, "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters")
 }
 
 func TestTypedRejections(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
-	for _, name := range []string{"StackWrite", "RecordPointer", "ConditionalDefer", "SharedReturns"} {
+	for _, name := range []string{"FrameAddresses", "RecordPointer", "ConditionalDefer", "Fields"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
 			src, err := typed.Compile(fn, "State", 8)
@@ -138,34 +153,48 @@ func typedMachine(fn *ssa.Function, code []byte) compiler.Source {
 	src.Line("import @st %q", "github.com/loov/schedtest")
 	src.Line("%s", code)
 	src.Line(`func @machineSSA() @st.Machine[@worldSSA] {
-			m := @st.Machine[@worldSSA]{
-				Actors: len((@worldSSA{}).Actors),
-				Access: func(@worldSSA,int)@st.Access{return @st.Access{}},
-				Mutation: &@st.Mutation[@worldSSA]{
-					Bind: func(j *@st.Journal,w *@worldSSA){for i:=range w.Actors{@st.TrackPart(j,&w.Actors[i])}},
-					Offer: func(s *@worldSSA, id int)(string,int){return s.Offer(id)},
-					Access: func(*@worldSSA,int)@st.Access{return @st.Access{}},
-					Apply: func(s *@worldSSA,c @st.Choice){s.Resume(c.Actor,c.Variant)},
-				},
-				Offer: func(s @worldSSA, id int)(string,int){return s.Offer(id)},
-				Resume: func(s @worldSSA,c @st.Choice) @worldSSA {s.Resume(c.Actor,c.Variant);return s},
-				Check: func(w @worldSSA)error {
- for i:=range w.Actors{s:=&w.Actors[i]
-					if s.Limited {return @st.Limitation("typed execution limit")}
-					msg,assertion:=s.Fault()
-					if assertion {return @st.Violation(msg)}
-					if msg!="" {return @st.NewModelPanic(msg,"string")}
- }
-					return nil
-				},
-			}
-			labels:=make([]string,m.Actors)
- for i:=range labels{labels[i],_=m.Initial.Offer(i)}
- @st.BindLabels(&m,labels)
-			@st.BindEntry(&m,nil)
-			return m
-		}`)
-
+  var initial @worldSSA
+  initial.Init()
+  access:=func(s *@worldSSA,id int)@st.Access{
+   if s.HasShared(){return @st.Access{Write:1}}
+   return @st.Access{}
+  }
+  m := @st.Machine[@worldSSA]{
+   Initial:initial,
+   Actors: len(initial.Actors),
+   Access: func(s @worldSSA,id int)@st.Access{return access(&s,id)},
+   Mutation: &@st.Mutation[@worldSSA]{
+    Bind: func(j *@st.Journal,w *@worldSSA){
+     if w.HasShared(){@st.TrackPart(j,&w.Shared)}
+     for i:=range w.Actors{@st.TrackPart(j,&w.Actors[i])}
+    },
+    Offer: (*@worldSSA).Offer,
+    Access: access,
+    Apply: func(s *@worldSSA,c @st.Choice){s.Resume(c.Actor,c.Variant)},
+   },
+   Offer: func(s @worldSSA, id int)(string,int){return s.Offer(id)},
+   Resume: func(s @worldSSA,c @st.Choice) @worldSSA {s.Resume(c.Actor,c.Variant);return s},
+   Check: func(w @worldSSA)error {
+    for i:=range w.Actors{
+     s:=&w.Actors[i]
+     if s.Limited {return @st.Limitation("typed execution limit")}
+     msg,assertion:=s.Fault()
+     if assertion {return @st.Violation(msg)}
+     if msg!="" {return @st.NewModelPanic(msg,"string")}
+    }
+    if site:=w.Invariant();site!=""{return @st.Violation(site)}
+    return nil
+   },
+  }
+  labels:=make([]string,m.Actors)
+  for i:=range labels{labels[i],_=m.Initial.Offer(i)}
+  @st.BindLabels(&m,labels)
+  @st.BindEntry(&m,nil)
+  initial.Predicates(func(name string,cover bool,f func(*@worldSSA)bool){
+   @st.BindPredicate(&m,name,func(s @worldSSA)bool{return f(&s)},cover)
+  })
+  return m
+ }`)
 	return src
 }
 

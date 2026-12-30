@@ -13,7 +13,15 @@ type entry struct {
 	label string
 }
 
-func (c *compiler) setup(setup *ssa.Function, start, group types.Object) error {
+type cell struct {
+	field   string
+	typ     types.Type
+	initial *ssa.Const
+}
+
+func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate, cover types.Object) error {
+	c.cells = map[ssa.Value]*cell{}
+	c.observers = map[*ssa.Function]bool{}
 	if len(setup.Blocks) != 1 || len(setup.Params) != 1 || setup.Signature.Results().Len() != 0 || len(setup.FreeVars) != 0 || setup.TypeParams().Len() != 0 {
 		return at(setup, setup.Pos(), "need a straight-line scenario setup")
 	}
@@ -21,16 +29,62 @@ func (c *compiler) setup(setup *ssa.Function, start, group types.Object) error {
 		switch x := ins.(type) {
 		case *ssa.DebugRef, *ssa.Return:
 			continue
+		case *ssa.Alloc:
+			typ := x.Type().(*types.Pointer).Elem()
+			if !scalar(typ) {
+				break
+			}
+			v := &cell{field: fmt.Sprintf("X%d", len(c.shared)), typ: typ}
+			c.shared = append(c.shared, v)
+			c.cells[x] = v
+			continue
+		case *ssa.Store:
+			v := c.cells[x.Addr]
+			init, ok := x.Val.(*ssa.Const)
+			if v == nil || !ok || !scalar(init.Type()) {
+				break
+			}
+			v.initial = init
+			continue
+		case *ssa.MakeClosure:
+			fn, ok := x.Fn.(*ssa.Function)
+			if !ok || fn.Pkg != setup.Pkg {
+				break
+			}
+			for i, src := range x.Bindings {
+				dst := fn.FreeVars[i]
+				if c.cells[src] == nil || (c.cells[dst] != nil && c.cells[dst] != c.cells[src]) {
+					return at(setup, x.Pos(), "need a stable captured cell")
+				}
+				c.cells[dst] = c.cells[src]
+			}
+			continue
 		case *ssa.Call:
 			target := x.Call.StaticCallee()
 			args := x.Call.Args
-			if target == nil || len(args) == 0 || args[0] != setup.Params[0] || (target.Object() != start && target.Object() != group) {
+			if target == nil || len(args) < 2 || args[0] != setup.Params[0] {
 				break
 			}
+			fn, _ := args[len(args)-1].(*ssa.Function)
+			if closure, ok := args[len(args)-1].(*ssa.MakeClosure); ok {
+				fn, _ = closure.Fn.(*ssa.Function)
+			}
+			if fn == nil || fn.Pkg != setup.Pkg {
+				break
+			}
+			switch target.Object() {
+			case invariant, predicate, cover:
+				if err := c.addCheck(x, fn, target.Object() != invariant, target.Object() == cover); err != nil {
+					return err
+				}
+				continue
+			case start, group:
+			default:
+				return at(setup, x.Pos(), "unsupported scenario registration")
+			}
 			label, ok := literal(args[1])
-			fn, direct := args[len(args)-1].(*ssa.Function)
-			if !ok || !direct || fn.Pkg != setup.Pkg || len(fn.FreeVars) != 0 {
-				return at(setup, x.Pos(), "need a constant name and a closed actor")
+			if !ok {
+				return at(setup, x.Pos(), "need a constant actor name")
 			}
 			if !c.actors[fn] {
 				c.actors[fn] = true
@@ -62,4 +116,20 @@ func (c *compiler) setup(setup *ssa.Function, start, group types.Object) error {
 		return at(setup, setup.Pos(), "missing actor")
 	}
 	return nil
+}
+
+func (c *compiler) emitWorld() {
+	c.line("type %s struct{Shared struct{", c.world)
+	for _, v := range c.shared {
+		c.line("%s %s", v.field, v.typ.Underlying())
+	}
+	c.line("};Actors [%d]%s}", len(c.entries), c.name)
+	c.line("func(w *%s) HasShared()bool{return %t}", c.world, len(c.shared) > 0)
+	c.line("func(w *%s) Init(){", c.world)
+	for _, v := range c.shared {
+		if v.initial != nil {
+			c.line("w.Shared.%s=%s", v.field, c.expr(v.initial))
+		}
+	}
+	c.line("}")
 }

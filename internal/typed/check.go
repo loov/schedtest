@@ -1,0 +1,106 @@
+package typed
+
+import (
+	"fmt"
+	"path/filepath"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+type check struct {
+	fn         *ssa.Function
+	name, site string
+	cover      bool
+}
+
+// A check runs in the caller's snapshot. It may read cells, but it
+// cannot write, pause or spin. Validate all branches before emission.
+func (c *compiler) addCheck(call *ssa.Call, fn *ssa.Function, named, cover bool) error {
+	pos := fn.Prog.Fset.Position(call.Pos())
+	item := check{fn: fn, site: fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line), cover: cover}
+	if named {
+		item.name, _ = literal(call.Call.Args[1])
+		if item.name == "" {
+			return at(call.Parent(), call.Pos(), "need a nonempty predicate name")
+		}
+	}
+	for _, old := range c.checks {
+		if named && item.name == old.name {
+			return at(call.Parent(), call.Pos(), "duplicate predicate")
+		}
+	}
+	c.checks = append(c.checks, item)
+	if c.observers[fn] {
+		return nil
+	}
+	c.observers[fn] = true
+	visited := map[*ssa.BasicBlock]bool{}
+	var validate func(*ssa.BasicBlock) error
+	validate = func(b *ssa.BasicBlock) error {
+		if done, seen := visited[b]; seen {
+			if !done {
+				return at(fn, b.Instrs[0].Pos(), "loop in scenario check")
+			}
+			return nil
+		}
+		visited[b] = false
+		for _, ins := range b.Instrs {
+			switch ins.(type) {
+			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.BinOp, *ssa.UnOp:
+			default:
+				return at(fn, ins.Pos(), "need a read-only scalar check")
+			}
+		}
+		for _, next := range b.Succs {
+			if err := validate(next); err != nil {
+				return err
+			}
+		}
+		visited[b] = true
+		return nil
+	}
+	if len(fn.Blocks) == 0 {
+		return at(fn, fn.Pos(), "missing check body")
+	}
+	if err := validate(fn.Blocks[0]); err != nil {
+		return err
+	}
+	return c.scan(fn)
+}
+
+func (c *compiler) emitChecks() {
+	for i, item := range c.checks {
+		c.line("func(w *%s) check%d()bool{", c.world, i)
+		for _, v := range c.values {
+			if v.Parent() == item.fn {
+				c.line("var %s %s", c.vars[v], v.Type().Underlying())
+			}
+		}
+		c.line("goto block%d", c.blocks[item.fn.Blocks[0]])
+		for _, b := range item.fn.Blocks {
+			c.line("block%d:", c.blocks[b])
+			for _, ins := range b.Instrs {
+				if ret, ok := ins.(*ssa.Return); ok {
+					c.line("return %s", c.expr(ret.Results[0]))
+				} else {
+					c.instruction(ins, nil)
+				}
+			}
+		}
+		c.line("}")
+	}
+	c.line("func(w *%s) Invariant()string{", c.world)
+	for i, item := range c.checks {
+		if item.name == "" {
+			c.line("if !w.check%d(){return %q}", i, item.site)
+		}
+	}
+	c.line("return \"\"}")
+	c.line("func(w *%s) Predicates(bind func(string,bool,func(*%s)bool)){", c.world, c.world)
+	for i, item := range c.checks {
+		if item.name != "" {
+			c.line("bind(%q,%t,(*%s).check%d)", item.name, item.cover, c.world, i)
+		}
+	}
+	c.line("}")
+}

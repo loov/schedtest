@@ -17,7 +17,7 @@ import (
 )
 
 // Compile emits declarations for a comparable snapshot named name. The
-// zero value offers each actor's entry. Resume runs until the next choice
+// Init method sets up captured cells. Resume runs until the next choice
 // or return. depth bounds the number of pending helper calls.
 func Compile(setup *ssa.Function, name string, depth int) ([]byte, error) {
 	if !token.IsIdentifier(name) || name == "_" || types.Universe.Lookup(name) != nil || depth < 1 || depth == int(^uint(0)>>1) {
@@ -50,7 +50,7 @@ func Compile(setup *ssa.Function, name string, depth int) ([]byte, error) {
 		calls:  make(map[*ssa.Function][]*ssa.Call),
 		pc:     make(map[*ssa.Call]int),
 	}
-	if err := c.setup(setup, start, group); err != nil {
+	if err := c.setup(setup, start, group, method("Scenario", "Invariant"), method("Scenario", "Predicate"), method("Scenario", "Cover")); err != nil {
 		return nil, err
 	}
 	for i := 0; i < len(c.functions); i++ {
@@ -68,6 +68,10 @@ type offer struct {
 }
 
 type compiler struct {
+	cells               map[ssa.Value]*cell
+	shared              []*cell
+	observers           map[*ssa.Function]bool
+	checks              []check
 	actors              map[*ssa.Function]bool
 	entries             []entry
 	world               string
@@ -175,7 +179,15 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.variable(x)
 					continue
 				}
+			case *ssa.Store:
+				if c.cells[x.Addr] != nil && scalar(x.Val.Type()) {
+					continue
+				}
 			case *ssa.UnOp:
+				if x.Op == token.MUL && c.cells[x.X] != nil && scalar(x.Type()) {
+					c.variable(x)
+					continue
+				}
 				if scalar(x.X.Type()) && (x.Op == token.NOT || x.Op == token.SUB || x.Op == token.XOR) {
 					c.variable(x)
 					continue
