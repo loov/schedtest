@@ -172,9 +172,9 @@ func TestFixtureRows(t *testing.T) {
 // Keep the names we ask the child to run together with the Go expressions
 // that implement them. Each child starts with fresh package variables.
 type fixtureDriver struct {
-	machine bool
-	ids     []string
-	entries []string
+	machines []string
+	ids      []string
+	entries  []string
 }
 
 func (d *fixtureDriver) add(id, expr string) {
@@ -189,8 +189,18 @@ func (d *fixtureDriver) run(t *testing.T, dir string, code []byte, files map[str
 		addManagedReference(t, dir, files, ref)
 		setup = ref.String()
 	}
-	bin := d.build(t, dir, code, files)
-	for _, id := range d.ids {
+	f, err := parser.ParseFile(token.NewFileSet(), "machine.go", code, parser.PackageClauseOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	addFixtureSource(t, dir, files, "layout", code)
+	bin := d.build(t, dir, f.Name.Name, files)
+	runChecks(t, dir, bin, setup, d.ids)
+}
+
+func runChecks(t *testing.T, dir, bin, setup string, ids []string) {
+	t.Helper()
+	for _, id := range ids {
 		if result, log := fixtureResult(t, dir, bin, id); result != "pass" {
 			t.Fatalf("%s %s [%s]: %s\n%s", dir, setup, id, result, log)
 		}
@@ -200,19 +210,14 @@ func (d *fixtureDriver) run(t *testing.T, dir string, code []byte, files map[str
 // A fixture binary also contains ordinary tests from the package under
 // study. Select the same entry point every time. The positional argument
 // is an exact key, never a regular expression or a subtest filter.
-func (d *fixtureDriver) build(t *testing.T, dir string, code []byte, files map[string]string) string {
+func (d *fixtureDriver) build(t *testing.T, dir, pkg string, files map[string]string) string {
 	t.Helper()
 	if len(d.ids) == 0 {
 		t.Fatal("missing fixture checks")
 	}
-	f, err := parser.ParseFile(token.NewFileSet(), "machine.go", code, parser.PackageClauseOnly)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var imports, setup string
-	if d.machine {
+	var imports string
+	if len(d.machines) > 0 {
 		imports = `"github.com/loov/schedtest/internal/fixturetest/fixtureargs"`
-		setup = `m := fixturetestSSA.Machine[worldSSA]{Fixed:machineSSA, Model:modelSSA}`
 	}
 	driver := fmt.Sprintf(`package %s
 
@@ -226,9 +231,8 @@ func TestSchedtestFixture(t *testingSSA.T) {
  %s
  fixturetestSSA.Run(t,map[string]func(*testingSSA.T){%s})
 }
-`, f.Name.Name, imports, setup, strings.Join(d.entries, "\n"))
-	addFixtureSource(t, dir, files, "driver", []byte(driver))
-	return buildMachineTest(t, dir, code, files)
+`, pkg, imports, strings.Join(d.machines, "\n"), strings.Join(d.entries, "\n"))
+	return buildMachineTest(t, dir, []byte(driver), files)
 }
 
 func addFixtureSource(t *testing.T, dir string, files map[string]string, name string, src []byte) {
@@ -269,7 +273,7 @@ func TestFixtureDispatch(t *testing.T) {
 	d.add("inlineX1", `func(t *testingSSA.T){t.Fatal("wrong sibling")}`)
 	d.add("frame", `func(t *testingSSA.T){t.Skip("probe")}`)
 	d.add("partial", `func(t *testingSSA.T){t.Run("child",func(t *testingSSA.T){t.Skip("probe")})}`)
-	bin := d.build(t, dir, []byte("package dispatch\n"), map[string]string{})
+	bin := d.build(t, dir, "dispatch", map[string]string{})
 	info, err := buildinfo.ReadFile(bin)
 	if err != nil {
 		t.Fatal(err)
@@ -316,15 +320,18 @@ func graphCheck(states, steps, runs, all, extra int) *fixtureargs.Graph {
 
 // Emit only the checks used by this layout. A check's arguments are
 // data-only Go literals from fixtureargs.
-func (checks machineChecks) driver() (fixtureDriver, bool) {
-	d := fixtureDriver{machine: true}
+func (d *fixtureDriver) bind(prefix string, checks machineChecks) ([]string, bool) {
+	start := len(d.ids)
+	var setup compiler.Source
+	setup.Line("@m := fixturetestSSA.Machine[@worldSSA]{Fixed:@machineSSA, Model:@modelSSA}")
+	d.machines = append(d.machines, string(setup.Bind(prefix)))
 	compare := false
 	add := func(name string, want any, withModel bool) {
-		call := fmt.Sprintf("m.%s(%#v)", name, want)
-		d.add(name+".Check", call+".Check")
+		call := fmt.Sprintf("%sm.%s(%#v)", prefix, name, want)
+		d.add(prefix+name+".Check", call+".Check")
 		if withModel {
 			compare = true
-			d.add(name+".Compare", call+".Compare")
+			d.add(prefix+name+".Compare", call+".Compare")
 		}
 	}
 	if c := checks.lanes; c != nil {
@@ -336,27 +343,29 @@ func (checks machineChecks) driver() (fixtureDriver, bool) {
 	if c := checks.replay; c != nil {
 		add("Replay", *c, true)
 	}
-	return d, compare
+	return d.ids[start:], compare
 }
 
 // A mismatch in lane partitioning can exclude the managed lane check
 // without excluding the managed graph comparison for the same machine.
 func TestMachineCheckSelection(t *testing.T) {
 	checks := machineChecks{lanes: &fixtureargs.Lanes{}, skipLaneCompare: true}
-	d, compare := checks.driver()
-	if compare || !slices.Equal(d.ids, []string{"Lanes.Check"}) {
+	var d fixtureDriver
+	ids, compare := d.bind("left_", checks)
+	if compare || !slices.Equal(ids, []string{"left_Lanes.Check"}) {
 		t.Fatalf("compiled only: %v, compare %v", d.ids, compare)
 	}
 	checks.graph = &fixtureargs.Graph{}
-	d, compare = checks.driver()
-	if !compare || !slices.Equal(d.ids, []string{"Lanes.Check", "Graph.Check", "Graph.Compare"}) {
+	ids, compare = d.bind("right_", checks)
+	if !compare || !slices.Equal(ids, []string{"right_Lanes.Check", "right_Graph.Check", "right_Graph.Compare"}) {
 		t.Fatalf("with graph: %v, compare %v", d.ids, compare)
 	}
 }
 
 func runMachineChecks(t *testing.T, dir string, fn *ssa.Function, code []byte, checks machineChecks) {
 	t.Helper()
-	d, compare := checks.driver()
+	var d fixtureDriver
+	_, compare := d.bind("", checks)
 	if !compare {
 		fn = nil
 	}

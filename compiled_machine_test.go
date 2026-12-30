@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
@@ -94,13 +95,20 @@ func fixedWithModel(t *testing.T, fn *ssa.Function) []byte {
 }
 
 func appendModelFactory(fn *ssa.Function, code []byte) []byte {
+	return append(code, modelFactory(fn).Bind("")...)
+}
+
+func modelFactory(fn *ssa.Function) compiler.Source {
+	var src compiler.Source
+	src.Line("\nfunc @modelSSA(cfg @st.ModelConfig)(@st.Machine[@st.ModelState],error){")
 	if fn.Parent() == nil {
-		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return cfg.Compile(%s)}\n", fn.Name())
+		src.Line("return cfg.Compile(%s)", fn.Name())
 	} else {
 		pos := offsetOf(fn)
-		code = fmt.Appendf(code, "\nfunc modelSSA(cfg st.ModelConfig)(st.Machine[st.ModelState],error){return st.CompileLiteral(cfg,%q,%d)}\n", pos.file, pos.offset)
+		src.Line("return @st.CompileLiteral(cfg,%q,%d)", pos.file, pos.offset)
 	}
-	return code
+	src.Line("}")
+	return src
 }
 
 func checkFixedGraph(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all int) {
@@ -178,7 +186,15 @@ func compileFixedSetup(fn *ssa.Function) ([]byte, error) {
 	return compileFixedMachine(fn, nil)
 }
 
-func compileFixedMachine(fn, frame *ssa.Function) (src []byte, err error) {
+func compileFixedMachine(fn, frame *ssa.Function) ([]byte, error) {
+	src, err := fixtureTemplate(fn, frame)
+	if err != nil {
+		return nil, err
+	}
+	return format.Source(src.Bind(""))
+}
+
+func fixtureTemplate(fn, frame *ssa.Function) (src compiler.Source, err error) {
 	defer recoverFixed(fn, &err)
 	if uninstantiated(fn) || len(fn.FreeVars) != 0 {
 		return nil, fmt.Errorf("%s: need a closed non-generic scenario", fn)
@@ -187,7 +203,7 @@ func compileFixedMachine(fn, frame *ssa.Function) (src []byte, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return emitFixedCalls(fn, &a, frame)
+	return emitFixedTemplate(fn, &a, frame)
 }
 
 func compileSharedMachine(fn *ssa.Function) (src []byte, err error) {
