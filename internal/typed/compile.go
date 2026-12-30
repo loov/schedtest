@@ -476,7 +476,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			if !ok {
 				return at(fn, x.Pos(), "need a constant choice count")
 			}
-			v, ok := constant.Int64Val(n.Value)
+			v, ok := constant.Int64Val(normalized(n).Value)
 			if !ok || v <= 0 || int64(int(v)) != v {
 				return at(fn, x.Pos(), "need a positive choice count")
 			}

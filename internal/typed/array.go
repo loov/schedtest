@@ -16,7 +16,7 @@ func nonnegative(v ssa.Value, fallback int) int {
 		return fallback
 	}
 	if k, ok := v.(*ssa.Const); ok {
-		if i, ok := constant.Int64Val(k.Value); ok && i >= 0 && int64(int(i)) == i {
+		if i, ok := constant.Int64Val(normalized(k).Value); ok && i >= 0 && int64(int(i)) == i {
 			return int(i)
 		}
 	}

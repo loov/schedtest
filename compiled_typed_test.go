@@ -124,6 +124,7 @@ func TestTypedLoops(t *testing.T) {
 	long := graph(2, 2, 1, 1)
 	long.graph.CrosscheckSteps = 8192
 	checkTyped(t, loopDir, false, []typedFixture{
+		{"integralConstants", graph(2, 3, 2, 2)},
 		{"namedWords", graph(5, 5, 2, 2)},
 		{"operandOrder", graph(2, 2, 1, 1)},
 		{"arithmetic", graph(3, 3, 1, 1)},

@@ -48,7 +48,7 @@ func (c *compiler) emitPanic(x *ssa.Panic) {
 		if text, ok := literal(k); ok {
 			f.text += text
 		} else {
-			f.text += k.Value.ExactString()
+			f.text += normalized(k).Value.ExactString()
 		}
 		c.fail(f)
 		return

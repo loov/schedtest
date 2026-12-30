@@ -125,3 +125,22 @@ func namedWords(s *st.Scenario) {
 		}
 	})
 }
+
+func integralConstants(s *st.Scenario) {
+	integralSetup[int](s)
+}
+
+func integralSetup[T ~int](s *st.Scenario) {
+	var data [3]int
+	data[T(1.0)] = int(T(3 + 0i))
+	s.Go("constants", func(a *st.Actor) {
+		v := a.Choose("pick", int(T(2.0)))
+		total := 0
+		for i := T(0.0); i < T(3+0i); i++ {
+			total += data[i]
+		}
+		if total != 3 || v<<(3+0i) != 8*v || data[T(1+0i)] != 3 {
+			panic("integral constants")
+		}
+	})
+}

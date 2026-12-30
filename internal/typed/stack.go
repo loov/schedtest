@@ -46,7 +46,7 @@ func (c *compiler) stackDepth() int {
 				arg := x.Call.Args[index]
 				switch v := arg.(type) {
 				case *ssa.Const:
-					n, ok := constant.Int64Val(v.Value)
+					n, ok := constant.Int64Val(normalized(v).Value)
 					if !ok || n < 0 || n >= int64(c.depth-children) {
 						return c.depth
 					}
@@ -55,7 +55,7 @@ func (c *compiler) stackDepth() int {
 					if !c.isChoice(v) {
 						return c.depth
 					}
-					n, _ := constant.Int64Val(v.Call.Args[2].(*ssa.Const).Value)
+					n, _ := constant.Int64Val(normalized(v.Call.Args[2].(*ssa.Const)).Value)
 					if n > int64(c.depth-children) {
 						return c.depth
 					}

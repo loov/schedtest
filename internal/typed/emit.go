@@ -40,7 +40,7 @@ func results(call ssa.Value) []ssa.Value {
 
 func (c *compiler) expr(v ssa.Value) string {
 	if k, ok := v.(*ssa.Const); ok {
-		return k.Value.ExactString()
+		return normalized(k).Value.ExactString()
 	}
 	if call, ok := v.(*ssa.Call); ok {
 		if n, ok := c.size(call); ok {

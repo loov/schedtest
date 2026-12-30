@@ -10,11 +10,23 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// Generic instantiation can leave an integral float or complex value
+// in an integer SSA constant. Use its Go type for folding, bounds,
+// emitted literals and panic reports.
+func normalized(k *ssa.Const) *ssa.Const {
+	if k != nil && k.Value != nil && k.Value.Kind() != constant.Int {
+		if b, ok := k.Type().Underlying().(*types.Basic); ok && b.Info()&types.IsInteger != 0 {
+			return ssa.NewConst(constant.ToInt(k.Value), k.Type())
+		}
+	}
+	return k
+}
+
 func (c *compiler) known(v ssa.Value) *ssa.Const {
 	if k, ok := v.(*ssa.Const); ok {
-		return k
+		return normalized(k)
 	}
-	return c.constants[v]
+	return normalized(c.constants[v])
 }
 
 // Setup calls share a budget. Acyclic calls can bind their parameters
