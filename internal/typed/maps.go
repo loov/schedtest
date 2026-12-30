@@ -23,6 +23,7 @@ type table struct {
 	storage   *cell
 	local     ssa.Value
 	inputs    []*table
+	updates   []*ssa.MapUpdate
 }
 
 func (c *compiler) makeTable(x ssa.Value, local bool) error {
@@ -78,6 +79,21 @@ func (c *compiler) mapArgument(p *ssa.Parameter, m *table) bool {
 // Later stores can increase a caller's capacity. Compare the finished
 // layouts before converting between named tables at a call.
 func (c *compiler) mapParameters() error {
+	// Count helper invocations only after discovery includes all callers.
+	for _, m := range c.maps {
+		for _, x := range m.updates {
+			n := 1
+			if _, constant := x.Key.(*ssa.Const); !constant {
+				n = c.mapVisits(x.Block(), m.local == nil, map[*ssa.Function]bool{})
+				if n == 0 {
+					return at(x.Parent(), x.Pos(), "need a bounded map insertion")
+				}
+			}
+			if err := m.reserve(x, n); err != nil {
+				return err
+			}
+		}
+	}
 	for _, m := range c.maps {
 		if len(m.inputs) == 0 {
 			continue
@@ -129,33 +145,50 @@ func (s *initializer) mapUpdate(x *ssa.MapUpdate) error {
 	return nil
 }
 
-// Size a snapshot by the maximum number of insertions. Repeated
-// assignments of a literal key can consume only one slot, even in a
-// recursive helper. For computed keys bound the entire actor invocation.
-func (c *compiler) insert(m *table, x *ssa.MapUpdate) error {
-	if _, constant := x.Key.(*ssa.Const); constant {
-		return m.reserve(x, 1)
+// A computed key can add a new entry every time the store executes.
+// Multiply nested loop trips and add distinct call sites. Each actor has
+// its own local map, but all actors can grow a captured map.
+func (c *compiler) mapVisits(b *ssa.BasicBlock, shared bool, active map[*ssa.Function]bool) int {
+	fn := b.Parent()
+	if active[fn] {
+		return 0
 	}
-	if !c.actors[x.Parent()] {
-		return at(x.Parent(), x.Pos(), "need a bounded map insertion")
-	}
-	n := 1
-	if !singleVisit(x.Block()) {
-		n = c.loopCost(x.Parent(), 1)
-	}
-	if m.local == nil {
-		count := 0
+	active[fn] = true
+	defer delete(active, fn)
+	n := 0
+	if c.actors[fn] {
 		for _, e := range c.entries {
-			if e.fn == x.Parent() {
-				count++
+			if e.fn == fn {
+				n++
+				if !shared {
+					break
+				}
 			}
 		}
-		if count > 1024/n {
-			return at(x.Parent(), x.Pos(), "need a bounded map insertion")
+	} else {
+		for _, call := range c.calls[fn] {
+			visits := c.mapVisits(call.Block(), shared, active)
+			if visits == 0 || visits > 1024-n {
+				return 0
+			}
+			n += visits
 		}
-		n *= count
 	}
-	return m.reserve(x, n)
+	if n == 0 || n > 1024 {
+		return 0
+	}
+	backEdges(fn, func(tail, head *ssa.BasicBlock) {
+		if n == 0 {
+			return
+		}
+		trips, ok := fixed.MapLoopTrips(tail, head, b)
+		if !ok || trips < 1 || trips > 1024/n {
+			n = 0
+			return
+		}
+		n *= trips
+	})
+	return n
 }
 
 func (c *compiler) mapOperation(ins ssa.Instruction) (bool, error) {
@@ -176,9 +209,7 @@ func (c *compiler) mapOperation(ins ssa.Instruction) (bool, error) {
 			if c.observers[x.Parent()] {
 				return false, nil
 			}
-			if err := c.insert(m, x); err != nil {
-				return true, err
-			}
+			m.updates = append(m.updates, x)
 		}
 	case *ssa.Range:
 		if m = c.mapAt(x.X); m != nil {

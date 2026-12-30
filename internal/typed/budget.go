@@ -64,6 +64,28 @@ func (c *compiler) needsMeter() bool {
 // edge needs an induction proof. Multiplying the whole body by every
 // bound overcounts disjoint loops but also covers nested ones.
 func (c *compiler) loopCost(fn *ssa.Function, cost int) int {
+	backEdges(fn, func(b, next *ssa.BasicBlock) {
+		limit := fixed.LoopLimit(b, next)
+		n := c.bound(limit, -1)
+		// A conditional fold can have two back edges with the same
+		// increment. Bound both by the full column length.
+		if n < 0 && c.lanes != nil {
+			if addr := fixed.LaneRangeIndex(fn, c.code); addr != nil && fn.Blocks[0].Succs[0] == next {
+				if v := c.cells[addr.X]; v != nil && v.array && v.length == nil {
+					n = len(v.members)
+				}
+			}
+		}
+		if n < 0 || n >= instructionLimit || cost > instructionLimit/(n+2) {
+			cost = instructionLimit
+			return
+		}
+		cost *= n + 2
+	})
+	return cost
+}
+
+func backEdges(fn *ssa.Function, edge func(tail, head *ssa.BasicBlock)) {
 	seen := make([]bool, len(fn.Blocks))
 	active := make([]bool, len(fn.Blocks))
 	var visit func(*ssa.BasicBlock)
@@ -77,25 +99,9 @@ func (c *compiler) loopCost(fn *ssa.Function, cost int) int {
 			if !active[next.Index] {
 				continue
 			}
-			limit := fixed.LoopLimit(b, next)
-			n := c.bound(limit, -1)
-			// A conditional fold can have two back edges with the same
-			// increment. Bound both by the full column length.
-			if n < 0 && c.lanes != nil {
-				if addr := fixed.LaneRangeIndex(fn, c.code); addr != nil && fn.Blocks[0].Succs[0] == next {
-					if v := c.cells[addr.X]; v != nil && v.array && v.length == nil {
-						n = len(v.members)
-					}
-				}
-			}
-			if n < 0 || n >= instructionLimit || cost > instructionLimit/(n+2) {
-				cost = instructionLimit
-				return
-			}
-			cost *= n + 2
+			edge(b, next)
 		}
 		active[b.Index] = false
 	}
 	visit(fn.Blocks[0])
-	return cost
 }

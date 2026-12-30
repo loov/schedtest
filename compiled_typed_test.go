@@ -996,10 +996,13 @@ func checkTypedPackage(t *testing.T, dir, source string, roots, tests []string) 
 
 func TestTypedMaps(t *testing.T) {
 	const dir = "internal/compilertest/maps"
+	full := graph(1, 1, 1, 1)
+	full.graph.CrosscheckSteps = 4096
 	checkTyped(t, dir, false, []typedFixture{
 		{"Erase", graph(3, 5, 3, 3)}, {"Alias", graph(6, 7, 2, 2)}, {"Merge", graph(8, 12, 6, 6)},
 		{"Range", graph(5, 5, 3, 3)}, {"Group", graph(26, 54, 29, 90)},
 		{"Repeated", graph(1, 1, 1, 1)}, {"LocalRange", graph(8, 12, 5, 6)}, {"LocalDead", graph(3, 4, 2, 2)},
+		{"Nested", graph(8, 12, 5, 6)}, {"FullTable", full},
 	})
 	checkTyped(t, dir, true, []typedFixture{
 		{"Alias", graph(21, 22, 2, 2)}, {"Merge", graph(30, 57, 29, 90)}, {"Range", graph(13, 13, 3, 3)},

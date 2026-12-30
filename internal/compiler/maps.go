@@ -114,6 +114,16 @@ func (edge backEdge) mapTrips() (int, bool) {
 	return max(1, n), true
 }
 
+// MapLoopTrips bounds the visits to block due to the loop closed by
+// tail -> head. An unrelated loop contributes a factor of one.
+func MapLoopTrips(tail, head, block *ssa.BasicBlock) (int, bool) {
+	edge := backEdge{tail: tail, head: head, from: tail, to: head}
+	if !edge.walk(func(*ssa.BasicBlock) {})[block] {
+		return 1, true
+	}
+	return edge.mapTrips()
+}
+
 // Size tables before computing iterator bounds. Only use constant
 // counting loops here. A bound based on a map's capacity could depend
 // on the very insertion we are sizing. A pause only bounds the work
