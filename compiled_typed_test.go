@@ -354,6 +354,7 @@ func TestTypedReaderOwners(t *testing.T) {
 		{"Stranded", graph(51, 114, 64, 448)},
 		{"Nested", graph(15, 27, 13, 22)},
 		{"Gap", graph(26, 43, 18, 86)},
+		{"Store", graph(9, 12, 4, 4)},
 	})
 }
 
@@ -729,7 +730,7 @@ func TestTypedWorkflow(t *testing.T) {
 			[]string{"sliceStringRead", "runeStringRead"}, []string{"TestCompiledStringAccess"})
 	})
 	t.Run("readerOwners", func(t *testing.T) {
-		checkTypedPackage(t, readerOwnerDir, "program_test.go", []string{"Grouped", "Stranded"}, []string{"TestCaseReaderOwner"})
+		checkTypedPackage(t, readerOwnerDir, "program_test.go", []string{"Grouped", "Stranded", "Nested", "Gap", "Store"}, []string{"TestCaseReaderOwner", "TestShared"})
 	})
 	t.Run("runtimeFaults", func(t *testing.T) {
 		checkTypedPackage(t, effectsDir, "runtime_faults_test.go",

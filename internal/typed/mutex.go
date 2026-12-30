@@ -1,6 +1,7 @@
 package typed
 
 import (
+	"go/constant"
 	"go/types"
 	"maps"
 	"slices"
@@ -152,7 +153,7 @@ func (c *compiler) mutexCall(x ssa.CallInstruction) bool {
 func (c *compiler) planUnlocks() {
 	for _, x := range c.mutex.releases {
 		use := c.mutex.uses[x]
-		if !c.mutex.observable && !(use.op == c.rw.runlock && c.rw.owners[use.cell]) {
+		if !c.mutex.observable && !c.gaps[x] && !(use.op == c.rw.runlock && c.rw.owners[use.cell]) {
 			continue
 		}
 		label := "Mutex.Unlock"
@@ -234,6 +235,31 @@ func (c *compiler) returnedLock(fn *ssa.Function) *cell {
 		}
 	}
 	return nil
+}
+
+// If setup holds the mutex, no actor can acquire it until the first
+// unmatched release. A single such release by one actor is necessarily
+// foreign. Later releases must all have their own local acquisition.
+func (c *compiler) setupRelease(ins ssa.Instruction, v *cell) bool {
+	if v.indexed || v.initial == nil || !constant.BoolVal(v.initial.Value) || !singleVisit(ins.Block()) {
+		return false
+	}
+	n := 0
+	for _, e := range c.entries {
+		if e.fn == ins.Parent() {
+			n++
+		}
+	}
+	if n != 1 {
+		return false
+	}
+	for _, other := range c.mutex.releases {
+		if other != ins && c.mutex.uses[other].cell == v && c.gaps[other] {
+			return false
+		}
+	}
+	c.gaps[ins] = true
+	return true
 }
 
 // A lock order anywhere in the package enables owner tracking. Types
@@ -322,6 +348,9 @@ func (c *compiler) localReleases() error {
 						// TryLock already splits every observable release.
 						// Only a read lock can have several possible owners.
 						if !c.mutex.observable && use.op != c.rw.runlock {
+							if use.op == c.mutex.unlock && c.setupRelease(ins, use.cell) {
+								continue
+							}
 							return at(fn, ins.Pos(), "release requires lock owner tracking")
 						}
 						if use.op == c.rw.runlock {
