@@ -35,6 +35,17 @@ func TestSnapshot(t *testing.T) {
 }
 
 func TestFaults(t *testing.T) {
+	var direct NilPanic
+	var converted ErrorNilPanic
+	direct.Resume(0, 0)
+	converted.Resume(0, 0)
+	for _, fault := range []func() (string, string, bool){direct.Actors[0].Fault, converted.Actors[0].Fault} {
+		message, typ, assert := fault()
+		if assert || typ != "*runtime.PanicNilError" || !strings.HasSuffix(message, "panic called with nil argument") {
+			t.Fatal(message, typ, assert)
+		}
+	}
+
 	var a HelperArg
 	a.Resume(0, 0)
 	if msg, _, assertion := a.Actors[0].Fault(); !assertion || a.Actors[0].Limited() || msg == "" {

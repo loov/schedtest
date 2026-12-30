@@ -446,8 +446,13 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				if c.address(x) != nil || c.panicBox(x) {
 					continue
 				}
+			case *ssa.ChangeInterface:
+				if fixed.NilPanicOperand(x) {
+					c.omit[x] = true
+					continue
+				}
 			case *ssa.Panic:
-				if _, ok := x.X.(*ssa.MakeInterface); ok {
+				if _, ok := x.X.(*ssa.MakeInterface); ok || fixed.IsNilPanic(x) {
 					continue
 				}
 			case *ssa.Call:

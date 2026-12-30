@@ -415,7 +415,7 @@ func TestTypedStandalone(t *testing.T) {
 		groups.Func("Blocked"), groups.Func("Duplicate"), rw.Func("WrongRead"), rw.Func("WrongWrite"),
 		pkg.Func("TreeBudget"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
 		fixed.Func("NamedAssertion"), fixed.Func("HelperValues"), fixed.Func("Assert"), fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
-		channels.Func("CloseFirst"), channels.Func("Twice"), arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
+		channels.Func("NilPanic"), channels.Func("ErrorNilPanic"), channels.Func("CloseFirst"), channels.Func("Twice"), arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
 	} {
 		name := fn.Name()
 		depth := 1
@@ -436,6 +436,7 @@ func TestTypedStandalone(t *testing.T) {
 }
 
 func TestTypedRejections(t *testing.T) {
+	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic")
 	rejectTyped(t, loopDir, "checkPastEnd", "checkAfterLoop", "checkRecurse", "checkWrite", "checkDifferentCells")
 	rejectTyped(t, caseDir, "oncePanic", "onceFault", "onceNil", "onceNested", "onceDefer")
 	rejectTyped(t, "internal/compilertest/fixed", "SharedArgs", "LateStore", "AliasArgs", "PointerArg", "DynamicWidth", "NamedError")
@@ -582,6 +583,9 @@ func TestTypedWorkflow(t *testing.T) {
 	t.Run("ledger", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/ledger", []string{"Payments", "Declined"}, []string{"TestLedger", "TestDeclined"})
 	})
+	t.Run("panicnil", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/boundary", "panicnil_test.go", []string{"nilArgument", "variable"}, []string{"TestPanicNilSetting"})
+	})
 	t.Run("barrier", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/barrier", []string{"Batch"}, []string{"TestBatch"})
 	})
@@ -617,8 +621,24 @@ func TestTypedWorkflow(t *testing.T) {
 	})
 }
 func checkTypedWorkflow(t *testing.T, dir string, roots, tests []string) {
-	pkg := loadTestPackage(t, dir)
+	t.Helper()
+	checkTypedPackage(t, dir, "", roots, tests)
+}
+
+func checkTypedPackage(t *testing.T, dir, source string, roots, tests []string) {
+	t.Helper()
 	meta, err := gosource.List(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if source == "" {
+		source = append(meta.GoFiles, meta.TestGoFiles...)[0]
+	}
+	paths, err := meta.TestFiles(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := loadPackage(meta, paths)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -632,6 +652,9 @@ func checkTypedWorkflow(t *testing.T, dir string, roots, tests []string) {
 
 	for _, name := range roots {
 		fn := pkg.Func(name)
+		if fn == nil {
+			t.Fatalf("missing setup %s in %s", name, dir)
+		}
 		for _, shared := range []bool{false, true} {
 			r := setupRequest{host: fn, shared: shared, specialize: emitTypedTemplate}
 			layout, err := r.layout(link.blocks)

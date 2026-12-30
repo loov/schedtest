@@ -193,3 +193,11 @@ func HelperRecover(s *st.Scenario) {
 		a.Step("continue")
 	})
 }
+
+func ErrorNilPanic(s *st.Scenario) {
+	s.Go("run", func(*st.Actor) { panic(error(nil)) })
+}
+
+func TypedNilPanic(s *st.Scenario) {
+	s.Go("run", func(*st.Actor) { panic((*int)(nil)) })
+}

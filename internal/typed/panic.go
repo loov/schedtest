@@ -1,9 +1,10 @@
 package typed
 
 import (
-	"fmt"
 	"go/types"
-	"path/filepath"
+	"runtime"
+
+	fixed "github.com/loov/schedtest/internal/compiler"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -34,10 +35,14 @@ func (c *compiler) panicBox(x *ssa.MakeInterface) bool {
 }
 
 func (c *compiler) emitPanic(x *ssa.Panic) {
+	prefix := fixed.AssertionPrefix(x.Parent(), x.Pos())
+	if fixed.IsNilPanic(x) {
+		c.fail(fault{text: prefix + new(runtime.PanicNilError).Error(), panicType: "*runtime.PanicNilError"})
+		return
+	}
 	v := x.X.(*ssa.MakeInterface).X
-	pos := x.Parent().Prog.Fset.Position(x.Pos())
 	typ := types.Typ[v.Type().Underlying().(*types.Basic).Kind()]
-	f := fault{text: fmt.Sprintf("%s:%d %s: panic: ", filepath.Base(pos.Filename), pos.Line, x.Parent().Name()), panicType: typ.Name()}
+	f := fault{text: prefix + "panic: ", panicType: typ.Name()}
 	if c.panicType != nil {
 		f.panicType = c.panicType(v.Type())
 	}
