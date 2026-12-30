@@ -11,7 +11,6 @@ import (
 	"go/scanner"
 	"go/token"
 	"go/types"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -521,63 +520,6 @@ func typedBenchmark(fn *ssa.Function) ([]byte, error) {
 		return nil, err
 	}
 	return format.Source(src.Bind(""))
-}
-
-// Compare the same source sites across compiler changes, independently
-// of the fixed layout selector. Emission alone is not a successful build.
-func TestTypedCoverage(t *testing.T) {
-	if os.Getenv("SCHEDTEST_STUDY_TYPED") == "" {
-		t.Skip("set SCHEDTEST_STUDY_TYPED to survey typed snapshots")
-	}
-	var results testInventory
-	t.Cleanup(func() { results.report(t, "typed") })
-	dirs, err := filepath.Glob("examples/*")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var built, analyzed int
-	for _, dir := range append(dirs, modelDir) {
-		info, err := os.Stat(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !info.IsDir() {
-			continue
-		}
-		t.Run(dir, func(t *testing.T) {
-			pkg := loadTestPackage(t, dir)
-			programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
-			defer programScopes.Delete(pkg.Prog)
-			visitScenarios(pkg, func(fn *ssa.Function) {
-				if len(fn.Params) < 1 || len(fn.Params) > 2 || fn.Signature.Variadic() || fn.Signature.Results().Len() != 0 || fn.TypeParams().Len() != 0 || len(fn.FreeVars) != 0 {
-					return
-				}
-				r := inventorySite(fn)
-				defer func() { results = append(results, r) }()
-				a, err := analyzeFixture(fn)
-				if err != nil {
-					r.Outcome, r.Diagnostic = "analysis-error", err.Error()
-					return
-				}
-				analyzed++
-				cfg, err := typedConfig(fn, &a)
-				if err != nil {
-					r.Outcome, r.Diagnostic = "rejected", err.Error()
-					return
-				}
-				code, err := cfg.Compile(fn, "Snapshot")
-				if err != nil {
-					r.Outcome, r.Diagnostic = "rejected", err.Error()
-					return
-				}
-				r.Outcome = "build-failure"
-				checkStandalone(t, fn, code)
-				r.Outcome = "built"
-				built++
-			})
-		})
-	}
-	t.Logf("%d source sites, %d analyzed, %d typed snapshots type-checked", len(results), analyzed, built)
 }
 
 // Exercise the real child lookup and both public search entry points.

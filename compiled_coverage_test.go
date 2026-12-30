@@ -29,6 +29,20 @@ func TestCompiledFixedCoverage(t *testing.T) {
 		params = 2
 		survey = "cases"
 	}
+	checkSnapshotCoverage(t, survey, emitFixedTemplate, params)
+}
+
+// Build the linked factory in the original package. Standalone Go
+// declarations cannot check the import bindings, named operands or
+// observation hooks that a test actually executes.
+func TestTypedCoverage(t *testing.T) {
+	if os.Getenv("SCHEDTEST_STUDY_TYPED") == "" {
+		t.Skip("set SCHEDTEST_STUDY_TYPED to survey typed snapshots")
+	}
+	checkSnapshotCoverage(t, "typed", emitTypedTemplate, 1, 2)
+}
+
+func checkSnapshotCoverage(t *testing.T, survey string, emit snapshotEmitter, params ...int) {
 	var results testInventory
 	t.Cleanup(func() { results.report(t, survey) })
 	dirs, err := filepath.Glob("examples/*")
@@ -41,18 +55,18 @@ func TestCompiledFixedCoverage(t *testing.T) {
 			t.Fatal(err)
 		}
 		if info.IsDir() {
-			t.Run(dir, func(t *testing.T) { checkFixedPackage(t, dir, params, &results) })
+			t.Run(dir, func(t *testing.T) { checkSnapshotPackage(t, dir, params, emit, &results) })
 		}
 	}
 }
 
-func checkFixedPackage(t *testing.T, dir string, params int, results *testInventory) {
+func checkSnapshotPackage(t *testing.T, dir string, params []int, emit snapshotEmitter, results *testInventory) {
 	pkg := loadTestPackage(t, dir)
 	programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
 	defer programScopes.Delete(pkg.Prog)
 	var roots []*ssa.Function
 	visitScenarios(pkg, func(fn *ssa.Function) {
-		if len(fn.Params) == params && !fn.Signature.Variadic() && fn.Signature.Results().Len() == 0 &&
+		if slices.Contains(params, len(fn.Params)) && !fn.Signature.Variadic() && fn.Signature.Results().Len() == 0 &&
 			fn.TypeParams().Len() == 0 && len(fn.FreeVars) == 0 {
 			roots = append(roots, fn)
 		}
@@ -84,7 +98,7 @@ func checkFixedPackage(t *testing.T, dir string, params int, results *testInvent
 					lanes++
 				}
 			}
-			src, err := emitFixedTemplate(fn, &a, nil)
+			src, err := emit(fn, &a, nil)
 			if err != nil {
 				r.Outcome, r.Diagnostic = "rejected", err.Error()
 				*results = append(*results, r)
