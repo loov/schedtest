@@ -96,6 +96,11 @@ func (h *host) Fixed(fn *ssa.Function, cfg compiler.FixedConfig) (compiler.Sourc
 }
 
 func (h *host) Bind(fn *ssa.Function, layout compiler.TestLayout) string {
+	// A generic helper may have the signature of a setup. Its callers
+	// supply type arguments, but a fixture registration has none.
+	if fn.TypeParams().Len() != 0 {
+		return ""
+	}
 	shared, rejected := layout.Shared, layout.Rejected
 	if h.requireAll && !shared {
 		h.seen = true
@@ -127,7 +132,7 @@ func (h *host) Bind(fn *ssa.Function, layout compiler.TestLayout) string {
 	}
 	// Cases use their own input-specific factories. Keep their source
 	// diagnostics, but never refer to an uninstantiated helper by name.
-	caseDiagnostic := len(fn.Params) == 2 && rejected != nil && fn.TypeParams().Len() == 0
+	caseDiagnostic := len(fn.Params) == 2 && rejected != nil
 	if len(fn.Params) != 1 && !caseDiagnostic {
 		return prefix
 	}
