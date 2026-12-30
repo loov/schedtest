@@ -127,6 +127,17 @@ func TestTypedWaitGroups(t *testing.T) {
 		{"Rearm", graph(6, 7, 2, 2)},
 	})
 }
+func TestTypedGlobals(t *testing.T) {
+	checkTyped(t, "internal/compilertest/setupglobal", false, []typedFixture{
+		{"Reset", graph(3, 3, 2, 2)},
+		{"Relay", graph(11, 20, 10, 10)},
+		{"Lanes", graph(3, 4, 2, 2)},
+		{"ActorOnly", graph(2, 48, 47, 47)},
+		{"Before", graph(2, 48, 47, 47)},
+		{"HelperOnly", graph(9, 198, 190, 283)},
+	})
+}
+
 func TestTypedMutex(t *testing.T) {
 	checkTyped(t, mutexDir, true, []typedFixture{{"TryDeferred", graph(16, 24, 9, 14)}})
 	checkTyped(t, mutexDir, false, []typedFixture{
@@ -343,7 +354,7 @@ func settingsFromAnalysis(fn *ssa.Function, a *analysis) (typed.Config, error) {
 	if err != nil {
 		return typed.Config{}, err
 	}
-	return typed.Config{Invariant: cfg.Invariant, PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
+	return typed.Config{Globals: cfg.Globals, Invariant: cfg.Invariant, PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
 }
 
 func typedBenchmark(fn *ssa.Function) ([]byte, error) {

@@ -38,7 +38,7 @@ type cell struct {
 	initial       *ssa.Const
 }
 
-func (c *compiler) setup(setup, caseInvariant *ssa.Function, start, group types.Object, conditions map[types.Object]condition) error {
+func (c *compiler) setup(setup *ssa.Function, cfg Config, start, group types.Object, conditions map[types.Object]condition) error {
 	c.cells = map[ssa.Value]*cell{}
 	c.observers = map[*ssa.Function]bool{}
 	if len(setup.Blocks) == 0 || len(setup.Params) < 1 || len(setup.Params) > 2 || setup.Signature.Results().Len() != 0 || len(setup.FreeVars) != 0 || setup.TypeParams().Len() != 0 {
@@ -52,8 +52,22 @@ func (c *compiler) setup(setup, caseInvariant *ssa.Function, start, group types.
 		scenario: map[ssa.Value]bool{setup.Params[0]: true},
 		start:    start, group: group, conditions: conditions,
 	}
+	// Analysis supplies the model's initial values. Never read a live
+	// host global, even when the actor is its only user.
+	for _, g := range cfg.Globals {
+		t := g.Addr.Type().(*types.Pointer).Elem()
+		if g.Addr.Pkg != setup.Pkg || !scalar(t) {
+			continue
+		}
+		v, err := c.allocate(g.Addr, t, g.Addr.Name())
+		if err != nil {
+			return err
+		}
+		v.initial = normalized(g.Value)
+		c.cells[g.Addr] = v
+	}
 	if len(setup.Params) == 2 {
-		if err := c.bindInput(setup.Params[1], caseInvariant); err != nil {
+		if err := c.bindInput(setup.Params[1], cfg.Invariant); err != nil {
 			return err
 		}
 	}

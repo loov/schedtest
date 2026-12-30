@@ -20,6 +20,7 @@ import (
 
 // Config controls stack capacity and scheduling between memory accesses.
 type Config struct {
+	Globals      []fixed.Global
 	Invariant    *ssa.Function
 	Operands     func(*ssa.Function) (*flow.Order, error)
 	Depth        int
@@ -83,7 +84,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 	if err := c.order(setup); err != nil {
 		return nil, err
 	}
-	if err := c.setup(setup, cfg.Invariant, start, group, map[types.Object]condition{
+	if err := c.setup(setup, cfg, start, group, map[types.Object]condition{
 		method("Scenario", "Invariant"):  invariantCheck,
 		method("Scenario", "Predicate"):  predicateCheck,
 		method("Scenario", "Cover"):      coverCheck,
