@@ -27,10 +27,10 @@ func (v *caseValue) element(i int) *caseValue {
 	return &caseValue{v.Value, v.typ.Underlying().(*types.Array).Elem(), fmt.Sprintf("%s[%d]", v.expr, i)}
 }
 
-// These library fields have a known all-zero representation in the
+// ZeroCaseField identifies library fields with an all-zero value in the
 // model. Importing their internal fields or copying a lock into the
 // snapshot would expose the host implementation.
-func zeroCaseField(t types.Type) bool {
+func ZeroCaseField(t types.Type) bool {
 	return isMutex(t) || isRWMutex(t) || isWaitGroup(t) || AtomicScalar(t) != nil || isOnce(t) || IsTime(t)
 }
 
@@ -100,7 +100,7 @@ func (s *setup) bindCase(param *ssa.Parameter) {
 				if field.Name() == "_" || spell && field.Embedded() && alias {
 					fail(s.root, nil, "need explicit case fields")
 				}
-				if indirect && named && visible(root) && zeroCaseField(field.Type()) {
+				if indirect && named && visible(root) && ZeroCaseField(field.Type()) {
 					s.charge(nil, 1)
 					continue
 				}
@@ -203,7 +203,7 @@ func (s *setup) bindValue(value, target ssa.Value) {
 func (s *setup) storeCase(x ssa.Instruction, addr ssa.Value, v *caseValue) {
 	var store func(*caseValue, int, *record)
 	store = func(v *caseValue, id int, r *record) {
-		if zeroCaseField(v.typ) {
+		if ZeroCaseField(v.typ) {
 			if x != nil {
 				fail(s.root, x, "cannot copy synchronization or time fields")
 			}

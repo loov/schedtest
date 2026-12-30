@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"path/filepath"
 
+	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -26,10 +27,16 @@ func (c *compiler) bindInput(p *ssa.Parameter, invariant *ssa.Function) error {
 		}
 	}
 	layout := t.Underlying()
-	if !inputLayout(layout) {
-		return at(p.Parent(), p.Pos(), "need a scalar or plain record case")
-	}
 	c.inputType = layout.String()
+	if !inputLayout(layout) {
+		// Library types can appear in a package-level case without
+		// importing or reconstructing their implementation fields.
+		named, ok := t.(*types.Named)
+		if !ok || !indirect || !c.linked || named.TypeArgs().Len() != 0 || named.Obj().Parent() != c.pkg.Pkg.Scope() || !c.checkInput(layout, "(*input)", p) {
+			return at(p.Parent(), p.Pos(), "need a scalar or plain record case")
+		}
+		c.inputType = named.Obj().Name()
+	}
 	if !indirect {
 		c.cells[p] = &cell{typ: t, input: "input"}
 		return nil
@@ -75,6 +82,9 @@ func inputLayout(t types.Type) bool {
 // Only leaves survive in the snapshot. Once copied, pointer aliases
 // address these cells and no longer depend on the caller's storage.
 func (v *cell) setInput(expr string) {
+	if fixed.ZeroCaseField(v.typ) {
+		return
+	}
 	switch t := v.typ.Underlying().(type) {
 	case *types.Array:
 		for i := range v.members {
@@ -87,4 +97,25 @@ func (v *cell) setInput(expr string) {
 	default:
 		v.input, v.initial = expr, nil
 	}
+}
+
+// Validate the original storage by address. Copying a used mutex or
+// atomic into an interface just to inspect it would itself be invalid.
+func (c *compiler) checkInput(t types.Type, expr string, p *ssa.Parameter) bool {
+	if fixed.ZeroCaseField(t) {
+		pos := p.Parent().Prog.Fset.Position(p.Parent().Pos())
+		site := fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
+		c.zeroInput = true
+		c.initCode = append(c.initCode, fixed.Fragment(`if !@reflect.ValueOf(&%s).Elem().IsZero(){return 0,@fmt.Errorf("%%s: case input %%s must be the zero value",%q,%q)}`, expr, site, types.Unalias(t).String()))
+		return true
+	}
+	if rec, ok := t.(*types.Struct); ok {
+		for f := range rec.Fields() {
+			if f.Embedded() || f.Name() == "_" || !c.checkInput(f.Type(), expr+"."+f.Name(), p) {
+				return false
+			}
+		}
+		return true
+	}
+	return inputLayout(t)
 }

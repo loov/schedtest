@@ -100,6 +100,12 @@ func (c *compiler) setup(setup *ssa.Function, cfg Config, start, group types.Obj
 		}
 	}
 	if len(c.entries) == 0 {
+		if c.zeroInput {
+			// Report invalid case storage before the missing registration.
+			pos := setup.Prog.Fset.Position(setup.Pos())
+			c.initCode = append(c.initCode, fixed.Fragment(`return 0,@fmt.Errorf("%%s: scenario registered no actors",%q)`, pos.String()))
+			return nil
+		}
 		return at(setup, setup.Pos(), "missing actor")
 	}
 	return nil
@@ -392,6 +398,10 @@ func (c *compiler) emitWorld(actorSize int64) {
 	}
 	for _, stmt := range c.initCode {
 		c.line("%s", stmt)
+	}
+	if len(c.entries) == 0 {
+		c.line("}")
+		return
 	}
 	c.setupChannels()
 	var assign func(*cell)
