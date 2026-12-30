@@ -601,6 +601,7 @@ func TestTypedWorkflow(t *testing.T) {
 		checkTypedPackage(t, modelDir, "diagnose_test.go", nil, []string{"TestLoopFieldChanges", "TestOneWordChanges", "TestFastLoopLimit"})
 	})
 	t.Run("receiver", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "loading_test.go", nil, []string{"TestAliasMethod", "TestCopyAlias"})
 		checkTypedPackage(t, variantsDir, "setup_test.go", []string{"copyReceiver"}, []string{"TestCopyReceiver"})
 	})
 	t.Run("clock", func(t *testing.T) {

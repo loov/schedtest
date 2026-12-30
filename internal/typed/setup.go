@@ -151,6 +151,9 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 			return nil
 		}
 	case *ssa.UnOp:
+		if x.Op == token.MUL && c.snapshotRecord(x) {
+			return nil
+		}
 		if v := c.cells[x.X]; x.Op == token.MUL && v != nil && v.input != "" && scalar(x.Type()) {
 			c.cells[x] = &cell{typ: x.Type(), input: v.input}
 			return nil
@@ -170,6 +173,13 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 			return nil
 		}
 		if val := s.value(x.Val); v != nil && val != nil {
+			if types.Identical(v.typ, x.Val.Type()) && c.valueRecord(v.typ) && len(val.members) == len(v.members) {
+				for i, src := range val.members {
+					dst := v.members[i]
+					dst.initial, dst.input = src.initial, src.input
+				}
+				return nil
+			}
 			if c.cond.locker != nil && types.Identical(v.typ, c.cond.locker) && c.isLocker(val) && v.target == nil {
 				v.target = val
 				return nil

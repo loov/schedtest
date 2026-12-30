@@ -124,3 +124,25 @@ func (c *compiler) arguments(x *ssa.Call) []ssa.Value {
 	}
 	return x.Call.Args
 }
+
+// Snapshot the scalar leaves at the load. A later assignment can
+// change either record and must preserve pointers into the destination.
+func (c *compiler) snapshotRecord(x *ssa.UnOp) bool {
+	src := c.cells[x.X]
+	if src == nil || !c.valueRecord(x.Type()) || len(src.members) != x.Type().Underlying().(*types.Struct).NumFields() {
+		return false
+	}
+	for _, use := range *x.Referrers() {
+		switch use.(type) {
+		case *ssa.DebugRef, *ssa.Store:
+		default:
+			return false
+		}
+	}
+	dst := &cell{typ: x.Type()}
+	for _, v := range src.members {
+		dst.members = append(dst.members, &cell{typ: v.typ, initial: v.initial, input: v.input})
+	}
+	c.cells[x] = dst
+	return true
+}

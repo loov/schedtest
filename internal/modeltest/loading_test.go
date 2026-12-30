@@ -237,3 +237,18 @@ func TestAmbiguousScenarios(t *testing.T) {
 		}
 	}
 }
+
+func TestCopyAlias(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		src := alias{n: 2}
+		var dst alias
+		p := &dst.n
+		dst = src
+		src.n = 4
+		s.Go("read", func(*schedtest.Actor) {
+			if src.n != 4 || dst.get() != 2 || *p != 2 {
+				panic("record copy changed an alias")
+			}
+		})
+	}, schedtest.Options{})
+}
