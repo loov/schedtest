@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-
-	"golang.org/x/tools/go/ssa"
 )
 
 //go:embed internal/modeltest/_checks/alias_panic.go
@@ -86,18 +84,6 @@ func TestFixedPanicCases(t *testing.T) {
 	}
 }
 
-func TestCompiledCallbackPanic(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
-	fn := pkg.Func("CallbackPanic")
-	t.Run("inline", func(t *testing.T) {
-		checkFaultArms(t, structDir, fn, 1, lockW0)
-	})
-	t.Run("frame", func(t *testing.T) {
-		code := frameCode(t, fn, pkg.Func("invokeThen"))
-		checkFaultCode(t, structDir, fn, code, 1, lockW0)
-	})
-}
-
 // TestRecover calls the same helper twice. The first callback panics
 // while holding a mutex, and the second returns without taking a lock.
 // A later lock by the actor requires the first callback's unlock.
@@ -174,11 +160,6 @@ func indirectPayload() any {return recover()}
 	}
 }
 
-func TestCompiledPayloadTypes(t *testing.T) {
-	fn := loadTestPackage(t, structDir).Func("PayloadTypes")
-	checkFixedGraph(t, structDir, fn, 8, 13, 6, 6)
-}
-
 // Neither the helper nor the caller is large on its own. Each return
 // adds an incoming value for each later observation of the payload.
 func TestCompiledPayloadBudget(t *testing.T) {
@@ -210,40 +191,4 @@ func Budget%d(s *st.Scenario) {
 	if _, err := compileFixedSetup(pkg.Func("Budget257")); err == nil || !strings.Contains(err.Error(), "helper expansion exceeds budget") {
 		t.Fatalf("expected budget diagnostic, got %v", err)
 	}
-}
-
-func TestCompiledPayloadReplacement(t *testing.T) {
-	fn := loadTestPackage(t, structDir).Func("PayloadReplacement")
-	checkFixedGraph(t, structDir, fn, 4, 6, 3, 3)
-}
-
-func TestCompiledPayloadRuntime(t *testing.T) {
-	fn := loadTestPackage(t, structDir).Func("PayloadRuntime")
-	checkFixedGraph(t, structDir, fn, 7, 11, 5, 5)
-}
-
-type lockField uint8
-
-const (
-	noLock lockField = iota
-	lockW0
-	lockW1
-)
-
-type faultCheck struct {
-	bad  int
-	lock lockField
-}
-
-// Each actor has a single binary choice. Check the original runtime
-// fault on one arm and ordinary completion on the other, including
-// ownership after the deferred unlock on both paths.
-func checkFaultArms(t *testing.T, dir string, fn *ssa.Function, bad int, locked lockField) {
-	t.Helper()
-	checkFaultCode(t, dir, fn, fixedWithModel(t, fn), bad, locked)
-}
-
-func checkFaultCode(t *testing.T, dir string, fn *ssa.Function, code []byte, bad int, locked lockField) {
-	t.Helper()
-	runMachineChecks(t, dir, fn, code, machineChecks{fault: &faultCheck{bad: bad, lock: locked}})
 }

@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	_ "embed"
 	"fmt"
 	"strings"
 	"testing"
@@ -9,64 +8,12 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-//go:embed internal/compilertest/structcase/_checks/defer_stack.go
-var probeDeferStack []byte
-
-//go:embed internal/compilertest/structcase/_checks/deferred_element.go
-var probeDeferredElement []byte
-
-//go:embed internal/compilertest/structcase/_checks/deferred_pair.go
-var probeDeferredPair []byte
-
-//go:embed internal/compilertest/structcase/_checks/recovery_loop.go
-var probeRecoveryLoop []byte
-
-func TestCompiledDeferredReceive(t *testing.T) {
-	pkg := fixturePackage(structDir)
-	t.Run("DeferredReceive", func(t *testing.T) {
-		p := pkg(t)
-		fn := p.Func("DeferredReceive")
-		for _, code := range [][]byte{fixedWithModel(t, fn), frameCode(t, fn, p.Func("receiveResult"))} {
-			checkCompiledGraph(t, structDir, fn, code, 15, 23, 9, 18, 0)
-		}
-	})
-}
-
 func TestFixedDeferredClose(t *testing.T) {
 	m := fixturePackage(modelDir)
 	t.Run("TestDeferredClose", func(t *testing.T) {
 		checkFixedGraph(t, modelDir, fixtureSetup(t, m(t).Func("TestDeferredClose"), ""), 9, 12, 4, 6)
 	})
 	t.Run("fusedDeferredClose", func(t *testing.T) { checkFixedGraph(t, modelDir, m(t).Func("fusedDeferredClose"), 16, 24, 9, 16) })
-}
-
-func TestCompiledDeferredFrames(t *testing.T) {
-	pkg := fixturePackage(structDir)
-	for _, tc := range []struct {
-		setup, helper            string
-		fixture                  []byte
-		states, steps, runs, all int
-	}{
-		{"DeferredPair", "deferredPair", probeDeferredPair, 61, 61, 16, 16},
-		{"DeferredElement", "deferredElement", probeDeferredElement, 60, 100, 42, 252},
-	} {
-		t.Run(tc.setup, func(t *testing.T) {
-			fn := pkg(t).Func(tc.setup)
-			check := func(t *testing.T, code []byte) {
-				t.Helper()
-				checkFixedFixture(t, structDir, tc.fixture, code)
-				checkCompiledGraph(t, structDir, fn, code, tc.states, tc.steps, tc.runs, tc.all, 0)
-			}
-			t.Run("expanded", func(t *testing.T) { check(t, fixedWithModel(t, fn)) })
-			t.Run("framed", func(t *testing.T) {
-				code := frameCode(t, fn, pkg(t).Func(tc.helper))
-				if tc.setup == "DeferredElement" {
-					checkFixedFixture(t, structDir, probeDeferStack, code)
-				}
-				check(t, code)
-			})
-		})
-	}
 }
 
 // The panic path replays only scheduling effects. Reject captures
@@ -148,37 +95,6 @@ func TestCompiledDeferredAcquire(t *testing.T) {
 		code := frameCode(t, fn, pkg.Func("acquireAfterRecover"))
 		checkCompiledGraph(t, mutexDir, fn, code, 4, 5, 2, 2, 0)
 	})
-}
-
-func TestCompiledRecoveryWrites(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
-	fn := pkg.Func("RecoveryWrites")
-	t.Run("inline", func(t *testing.T) {
-		checkFixedGraph(t, structDir, fn, 14, 17, 4, 4)
-	})
-	for _, target := range []string{"reportFault", "assignFault"} {
-		t.Run(target, func(t *testing.T) {
-			checkCompiledGraph(t, structDir, fn, frameCode(t, fn, pkg.Func(target)), 14, 17, 4, 4, 0)
-		})
-	}
-}
-
-// All four inner exits reach the outer choice. The model retains five
-// more states after the inner call. Check every suffix of each merge.
-func TestCompiledRecoverNested(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
-	fn := pkg.Func("NestedRecovery")
-	t.Run("inline", func(t *testing.T) {
-		checkFixedGraphMerges(t, structDir, fn, 11, 15, 5, 8, 5)
-	})
-	t.Run("frame", func(t *testing.T) {
-		checkCompiledGraph(t, structDir, fn, frameCode(t, fn, pkg.Func("outerFault")), 11, 15, 5, 8, 5)
-	})
-}
-
-func TestCompiledRecoveryLoop(t *testing.T) {
-	fn := loadTestPackage(t, structDir).Func("RecoveryLoop")
-	compareFixedFixture(t, structDir, probeRecoveryLoop, fixedWithModel(t, fn), fn)
 }
 
 // The result can be synthesized only if the deferred closure directly

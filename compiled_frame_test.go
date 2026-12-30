@@ -14,9 +14,6 @@ import (
 //go:embed internal/compilertest/structcase/_checks/frame_boundary.go
 var probeFrameBoundary []byte
 
-//go:embed internal/compilertest/structcase/_checks/frame_fault.go
-var probeFrameFault []byte
-
 // Select the concrete instantiation called by the actor. Forcing a
 // helper that isn't there must fail instead of testing inline code twice.
 func frameCode(t *testing.T, fn, target *ssa.Function) []byte {

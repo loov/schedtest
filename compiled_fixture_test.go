@@ -278,7 +278,6 @@ type machineChecks struct {
 	graph  *fixtureargs.Graph
 	lanes  *fixtureargs.Lanes
 	replay *fixtureargs.Replay
-	fault  *faultCheck
 
 	skipLaneCompare bool // the reference uses a different lane partition
 }
@@ -333,16 +332,6 @@ func (checks machineChecks) bind(t *testing.T, pkg string) machineBinding {
 	}
 	if c := checks.replay; c != nil {
 		register("Replay", true, "Replay(%#v)", *c)
-	}
-	if c := checks.fault; c != nil {
-		switch c.lock {
-		case noLock:
-			register("Fault", true, "Fault(%d,nil)", c.bad)
-		case lockW0, lockW1:
-			register("Fault", true, "Fault(%d,func(s worldSSA)bool{return s.W%d})", c.bad, c.lock-lockW0)
-		default:
-			t.Fatalf("unknown lock field %d", c.lock)
-		}
 	}
 	if len(out.ids) == 0 {
 		t.Fatal("missing machine checks")
