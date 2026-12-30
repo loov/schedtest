@@ -518,7 +518,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Slice:
-				if c.view(x) {
+				if c.view(x) || c.elementView(x) {
 					continue
 				}
 			case *ssa.IndexAddr:

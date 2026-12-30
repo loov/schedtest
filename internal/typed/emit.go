@@ -403,7 +403,11 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 		} else if c.concrete[x] != nil {
 			c.line("%s=%s", c.vars[x], c.expr(x.X))
 		}
-	case *ssa.Slice, *ssa.FieldAddr, *ssa.DebugRef, *ssa.Extract, *ssa.Phi:
+	case *ssa.Slice:
+		if c.vars[x] != "" {
+			c.emitElementView(x)
+		}
+	case *ssa.FieldAddr, *ssa.DebugRef, *ssa.Extract, *ssa.Phi:
 		// Literal panic payloads are emitted at the panic site.
 	case *ssa.BinOp, *ssa.Convert:
 		c.arithmetic(x)

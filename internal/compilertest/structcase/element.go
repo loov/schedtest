@@ -367,3 +367,24 @@ func DifferentBackings(s *st.Scenario) {
 		*eitherElement(a, x, y) = 3
 	})
 }
+
+func ElementView(s *st.Scenario) {
+	data := []int{1, 2, 3}
+	s.Go("caller", func(a *st.Actor) {
+		i := a.Choose("slot", 2)
+		view := data[1:][i : i+1 : i+1]
+		a.Step("held")
+		view[0]++
+		if data[i+1] != i+3 {
+			panic("lost slice offset")
+		}
+	})
+}
+
+func ViewBounds(s *st.Scenario) {
+	data := make([]int, 1, 2)
+	s.Go("caller", func(a *st.Actor) {
+		i := a.Choose("slot", 5) - 2
+		data[i : i+1 : i+1][0]++
+	})
+}

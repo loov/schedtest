@@ -335,6 +335,15 @@ func (c *compiler) bindElement(p ssa.Value, v *cell) bool {
 	if old := c.cells[p]; old != nil {
 		return old.indexValue == p && old.backing == v.backing
 	}
+	if !elementUses(p) {
+		return false
+	}
+	c.variable(p)
+	c.cells[p] = &cell{typ: v.typ, backing: v.backing, local: v.backing.local, indexValue: p, subscript: c.vars[p], field: fmt.Sprintf("%s[%s]", v.backing.field, c.vars[p])}
+	return true
+}
+
+func elementUses(p ssa.Value) bool {
 	for _, user := range *p.Referrers() {
 		switch x := user.(type) {
 		case *ssa.DebugRef, *ssa.Call:
@@ -350,8 +359,6 @@ func (c *compiler) bindElement(p ssa.Value, v *cell) bool {
 			return false
 		}
 	}
-	c.variable(p)
-	c.cells[p] = &cell{typ: v.typ, backing: v.backing, local: v.backing.local, indexValue: p, subscript: c.vars[p], field: fmt.Sprintf("%s[%s]", v.backing.field, c.vars[p])}
 	return true
 }
 
@@ -379,4 +386,61 @@ func (c *compiler) elementResult(call *ssa.Call, fn *ssa.Function) bool {
 		backing = base.backing
 	}
 	return backing != nil && c.bindElement(call, &cell{typ: ptr.Elem(), backing: backing})
+}
+
+// A one-element view used only through its first element needs one
+// saved offset. Check the slice at its own position, even when the
+// element access follows a suspension.
+func (c *compiler) elementView(x *ssa.Slice) bool {
+	base := c.cells[x.X]
+	if base == nil || !base.array || base.length != nil || base.backing.indexValue != nil || c.observers[x.Parent()] {
+		return false
+	}
+	if _, ok := x.X.Type().Underlying().(*types.Slice); !ok {
+		return false
+	}
+	t := x.Type().Underlying().(*types.Slice).Elem()
+	if !scalar(t) || x.Low == nil || !types.Identical(x.Low.Type().Underlying(), types.Typ[types.Int]) {
+		return false
+	}
+	for _, end := range []ssa.Value{x.High, x.Max} {
+		add, ok := end.(*ssa.BinOp)
+		if !ok || add.Op != token.ADD || add.X != x.Low || nonnegative(add.Y, -1) != 1 {
+			return false
+		}
+	}
+	var indices []*ssa.IndexAddr
+	for _, use := range *x.Referrers() {
+		if _, debug := use.(*ssa.DebugRef); debug {
+			continue
+		}
+		idx, ok := use.(*ssa.IndexAddr)
+		if !ok || idx.X != x || nonnegative(idx.Index, -1) != 0 || !elementUses(idx) {
+			return false
+		}
+		indices = append(indices, idx)
+	}
+	base.backing.indices = ^uint(0)
+	c.variable(x)
+	v := &cell{typ: t, backing: base.backing, local: base.local, indexValue: x, subscript: c.vars[x], field: fmt.Sprintf("%s[%s]", base.backing.field, c.vars[x])}
+	c.cells[x] = v
+	for _, idx := range indices {
+		c.cells[idx] = v
+	}
+	return true
+}
+
+func (c *compiler) emitElementView(x *ssa.Slice) {
+	base := c.cells[x.X]
+	limit := cap(base.members)
+	prefix := fixed.AssertionPrefix(x.Parent(), x.Pos()) + "runtime error: slice bounds out of range ["
+	lo, end := c.expr(x.Low), c.expr(x.Max)
+	c.line("_=%s", c.expr(x.High))
+	c.line("if uint(%s)>%d{", end, limit)
+	c.payloadFault(fault{panicType: "runtime.boundsError", text: prefix + "::", suffix: "] with capacity " + strconv.Itoa(limit), negative: "]"}, x.Max, end)
+	c.line("}")
+	c.line("if %s<0{", lo)
+	c.payloadFault(fault{panicType: "runtime.boundsError", text: prefix, negative: "::]"}, x.Low, lo)
+	c.line("}")
+	c.line("%s=%d+%s", c.vars[x], base.offset, lo)
 }

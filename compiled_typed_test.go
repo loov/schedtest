@@ -243,6 +243,7 @@ func TestTypedHolderScope(t *testing.T) {
 		fixtureSetup(t, pkg.Func("TestNativeNamedPanic"), ""),
 		fixtureSetup(t, pkg.Func("TestLitmus"), "default then close"),
 		fixtureSetup(t, pkg.Func("TestLanesIndexUses"), "slot by pointer"),
+		fixtureSetup(t, pkg.Func("TestLanesIndexUses"), "slot by slice"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "half"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "result by pointer"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "largest in memory"),
@@ -291,7 +292,7 @@ func TestTypedLedger(t *testing.T) {
 }
 
 func TestTypedElementArguments(t *testing.T) {
-	checkTyped(t, structDir, false, []typedFixture{{"ElementResult", graph(6, 6, 2, 2)}, {"ElementArg", graph(12, 13, 4, 4)}, {"ArrayArg", graph(3, 3, 2, 2)}})
+	checkTyped(t, structDir, false, []typedFixture{{"ElementView", graph(5, 5, 2, 2)}, {"ElementResult", graph(6, 6, 2, 2)}, {"ElementArg", graph(12, 13, 4, 4)}, {"ArrayArg", graph(3, 3, 2, 2)}})
 	checkTyped(t, structDir, true, []typedFixture{{"ArrayArg", graph(9, 9, 2, 2)}})
 	rejectTyped(t, structDir, "EscapeElementArg", "DifferentBackings")
 }
@@ -482,7 +483,7 @@ func TestTypedStandalone(t *testing.T) {
 	for _, fn := range []*ssa.Function{
 		loadTestPackage(t, "examples/indexed").Func("Latency"), loadTestPackage(t, laneDir).Func("Collect"), loadTestPackage(t, atomicDir).Func("Panic"),
 		groups.Func("Blocked"), groups.Func("Duplicate"), rw.Func("WrongRead"), rw.Func("WrongWrite"),
-		pkg.Func("TreeBudget"), pkg.Func("RecoveryLoop"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
+		pkg.Func("TreeBudget"), pkg.Func("ViewBounds"), pkg.Func("RecoveryLoop"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
 		fixed.Func("NamedAssertion"), fixed.Func("HelperValues"), fixed.Func("Assert"), fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
 		channels.Func("NilPanic"), channels.Func("ErrorNilPanic"), channels.Func("CloseFirst"), channels.Func("Twice"), channels.Func("DeferredTwice"), channels.Func("DeferredNil"), channels.Func("DeferredPanic"), arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
 	} {
