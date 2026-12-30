@@ -49,9 +49,9 @@ func (b *laneBody) counts(l *flow.Loop) *laneLoop {
 
 // fixedNumber returns a number that setup fixed, or -1.
 func (b *laneBody) fixedNumber(x ssa.Value) int64 {
-	vals := b.value(x).vals
+	vals := b.value(x).Values
 	if load, ok := x.(*ssa.UnOp); ok && load.Op == token.MUL && vals == nil {
-		if ptr := b.value(load.X).vals; b.fixedWords(ptr, 1) && !b.changes(ptr, 1) {
+		if ptr := b.value(load.X).Values; b.fixedWords(ptr, 1) && !b.changes(ptr, 1) {
 			for _, addr := range ptr {
 				vals = append(vals, b.load(addr))
 			}
@@ -111,7 +111,7 @@ func (b *laneBody) path(x ssa.Value) *lanePath {
 	if !ok {
 		return nil
 	}
-	if vals := b.value(x).vals; vals != nil {
+	if vals := b.value(x).Values; vals != nil {
 		if len(b.members) < b.indexed.n || slices.ContainsFunc(b.members, func(i int) bool {
 			return b.names(vals[slices.Index(b.members, i)], width(elem.Elem())) != 1<<i
 		}) {
@@ -131,7 +131,7 @@ func (b *laneBody) path(x ssa.Value) *lanePath {
 		size := width(x.Type().Underlying().(*types.Pointer).Elem())
 		if base, n := b.elements(x.X); base != nil && b.table(base, n, size) {
 			p = &lanePath{loop: b.counting(x.Index, x.Block())}
-			if p.loop == nil && b.value(x.Index).choice == 0 {
+			if p.loop == nil && b.value(x.Index).Choice == 0 {
 				return nil
 			}
 			for i := range n[0] {
@@ -143,7 +143,7 @@ func (b *laneBody) path(x ssa.Value) *lanePath {
 			return nil
 		}
 		if p = b.path(x.X); p != nil {
-			if vals := b.value(x.Index).vals; same(vals) {
+			if vals := b.value(x.Index).Values; same(vals) {
 				at = vals[0] * size
 			} else {
 				p.addrs = nil
@@ -219,7 +219,7 @@ func (b *laneBody) others(x *ssa.BinOp) *laneLoop {
 	}
 	own := func(v ssa.Value) bool {
 		f := b.value(v)
-		return f.index && slices.EqualFunc(f.vals, b.members, func(v int64, i int) bool { return v == int64(i) })
+		return f.Index && slices.EqualFunc(f.Values, b.members, func(v int64, i int) bool { return v == int64(i) })
 	}
 	for _, way := range [][2]ssa.Value{{x.X, x.Y}, {x.Y, x.X}} {
 		if l := b.counting(way[1], x.Block()); l != nil && own(way[0]) {
@@ -360,7 +360,7 @@ func (l *laneLoop) allows(ins ssa.Instruction, early bool) bool {
 			return true
 		}
 		f := l.value(x.X)
-		return l.lane(x.X) || f.object != nil || f.vals != nil || steady && !early
+		return l.lane(x.X) || f.Object != nil || f.Values != nil || steady && !early
 	case *ssa.Call:
 		if _, ok := x.Call.Value.(*ssa.Builtin); ok {
 			return !l.acting[ins]
@@ -392,7 +392,7 @@ func (l *laneLoop) memory(x ssa.Value) bool {
 func (b *laneBody) sameVariable(x, y ssa.Value) bool {
 	f, g := b.value(x), b.value(y)
 	return types.Identical(x.Type(), y.Type()) && width(x.Type().Underlying().(*types.Pointer).Elem()) == 1 &&
-		(f.object != nil && f.object == g.object && f.offset >= 0 && f.offset == g.offset || f.vals != nil && slices.Equal(f.vals, g.vals))
+		(f.Object != nil && f.Object == g.Object && f.Offset >= 0 && f.Offset == g.Offset || f.Values != nil && slices.Equal(f.Values, g.Values))
 }
 
 // spread finds everything that varies.
@@ -483,7 +483,7 @@ func (l *laneLoop) foldsPhi(x *ssa.Phi) bool {
 // address of everything else that it reads and writes.
 func (l *laneLoop) foldsMemory(store *ssa.Store) bool {
 	ptr, n := l.value(store.Addr), width(store.Val.Type())
-	if ptr.object == nil && (ptr.vals == nil || slices.ContainsFunc(ptr.vals, func(at int64) bool { return l.names(at, n) != 0 })) || ptr.object != nil && ptr.object.escaped {
+	if ptr.Object == nil && (ptr.Values == nil || slices.ContainsFunc(ptr.Values, func(at int64) bool { return l.names(at, n) != 0 })) || ptr.Object != nil && ptr.Object.Escaped {
 		return false
 	}
 	var loads []ssa.Value
@@ -636,7 +636,7 @@ func (s laneSetting) follows(x *ssa.If, way int) bool {
 // reads reports whether x and y are the same value, or the same word of the lane
 // that the loop selects.
 func (l *laneLoop) reads(x, y ssa.Value) bool {
-	if f, g := l.value(x), l.value(y); flow.EqualValue(x, y) || f.vals != nil && slices.Equal(f.vals, g.vals) {
+	if f, g := l.value(x), l.value(y); flow.EqualValue(x, y) || f.Values != nil && slices.Equal(f.Values, g.Values) {
 		return true
 	}
 	switch x := x.(type) {

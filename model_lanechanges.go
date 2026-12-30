@@ -4,6 +4,7 @@ import (
 	"go/types"
 	"slices"
 
+	"github.com/loov/schedtest/internal/lane"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -167,18 +168,18 @@ func (b *laneBody) readsTarget(ins ssa.Instruction, to laneTarget) {
 // readsBehind is readsTarget for an operation that can read everything that x
 // points to.
 func (b *laneBody) readsBehind(ins ssa.Instruction, x ssa.Value) {
-	if f := b.value(x); b.hidden && b.worker() && f.object == nil && f.vals == nil && !f.null {
+	if f := b.value(x); b.hidden && b.worker() && f.Object == nil && f.Values == nil && !f.Null {
 		b.pointees(x.Type(), func(to laneTarget) { b.readsTarget(ins, to) })
 	}
 }
 
 // writes records that an actor stores n words through a pointer, which leads to
 // the target if the scan does not know its value.
-func (b *laneBody) writes(ins ssa.Instruction, ptr *laneFact, n int64, to laneTarget) {
+func (b *laneBody) writes(ins ssa.Instruction, ptr *lane.Fact, n int64, to laneTarget) {
 	switch {
-	case b.quiet || ptr.object != nil || ptr.null:
-	case len(ptr.vals) > 0:
-		for _, addr := range ptr.vals {
+	case b.quiet || ptr.Object != nil || ptr.Null:
+	case len(ptr.Values) > 0:
+		for _, addr := range ptr.Values {
 			b.writesAt(ins, addr, n)
 		}
 	default:
@@ -209,13 +210,13 @@ func (b *laneBody) writesTo(ins ssa.Instruction, to laneTarget) {
 // elements between its length and its capacity.
 func (b *laneBody) fills(ins ssa.Instruction, x ssa.Value, spare bool) {
 	s, ok := x.Type().Underlying().(*types.Slice)
-	if f := b.value(x); !ok || b.quiet || f.object != nil || f.null {
+	if f := b.value(x); !ok || b.quiet || f.Object != nil || f.Null {
 		return // a map has no setup words that the scan trusts
-	} else if len(f.vals) == 0 {
+	} else if len(f.Values) == 0 {
 		b.writesTo(ins, b.elementsOf(s.Elem()))
 	} else {
 		size := width(s.Elem())
-		for _, id := range f.vals {
+		for _, id := range f.Values {
 			base, n, most := b.values[id][0], b.values[id][1], b.values[id][2]
 			if spare {
 				base, n = base+n*size, most-n
@@ -255,9 +256,9 @@ func (b *laneBody) writesArguments(ins ssa.Instruction, op *intrinsic, args []ss
 		f := b.value(x)
 		switch t := x.Type().Underlying().(type) {
 		case *types.Pointer:
-			if special(t.Elem()) == "sync.Cond" && len(f.vals) > 0 {
+			if special(t.Elem()) == "sync.Cond" && len(f.Values) > 0 {
 				// No operation changes L, which says what Wait runs.
-				for _, addr := range f.vals {
+				for _, addr := range f.Values {
 					b.writesAt(ins, addr, condLocker)
 					b.writesAt(ins, addr+condLocker+1, width(t.Elem())-condLocker-1)
 				}
@@ -267,7 +268,7 @@ func (b *laneBody) writesArguments(ins ssa.Instruction, op *intrinsic, args []ss
 		case *types.Slice:
 			b.fills(ins, x, false)
 		default:
-			if f.object == nil && !f.null {
+			if f.Object == nil && !f.Null {
 				b.pointees(x.Type(), func(to laneTarget) { b.writesTo(ins, to) })
 			}
 		}

@@ -14,6 +14,7 @@ import (
 	"time"
 	"weak"
 
+	"github.com/loov/schedtest/internal/lane"
 	"github.com/loov/schedtest/internal/runtime/memory"
 	"github.com/loov/schedtest/internal/symcheck"
 	"golang.org/x/tools/go/ssa"
@@ -546,26 +547,6 @@ func TestLaneRecursiveFacts(t *testing.T) {
 	}
 }
 
-func TestLaneIndexAfterCycle(t *testing.T) {
-	o := &laneObject{}
-	f := &laneFact{object: o}
-	other := &laneFact{}
-	o.cells = map[int64]*laneFact{0: {parts: []lanePart{{0, f}, {1, other}}}}
-	c := new(laneScan)
-	c.choices = []bool{false}
-	if f.holdsIndex() || c.carries(f) {
-		t.Fatal("cycle alone names no worker")
-	}
-	other.index, other.place = true, true
-	if !f.holdsIndex() || !c.carries(f) {
-		t.Fatal("missed worker after cycle")
-	}
-	o.escaped = true
-	if !f.holdsIndex() || c.carries(f) {
-		t.Fatal("escaped object")
-	}
-}
-
 func TestLaneSuspendedCallback(t *testing.T) {
 	m, err := Compile(func(s *Scenario) {
 		slots := make([]int, 2)
@@ -800,18 +781,6 @@ func TestLargeGroupOrder(t *testing.T) {
 	}
 }
 
-func BenchmarkLaneFact(b *testing.B) {
-	c := &laneScan{facts: map[factKey]*laneFact{}}
-	f := laneFact{vals: []int64{0, 1, 2, 3}}
-	want := c.fact(f)
-	b.ReportAllocs()
-	for b.Loop() {
-		if c.fact(f) != want {
-			b.Fatal("fact changed")
-		}
-	}
-}
-
 // A reserve hint is an optional SSA operand. None of these allocations
 // change the identity of the worker's slot.
 func TestLaneOptionalOperands(t *testing.T) {
@@ -834,16 +803,14 @@ func TestLaneOptionalOperands(t *testing.T) {
 }
 
 func TestLaneSiteIdentity(t *testing.T) {
-	scan := &laneScan{objects: map[laneAllocation]*laneObject{}}
-	scan.choices = []bool{false}
-	scan.choiceIDs = map[*ssa.Call]int{}
+	scan := &laneScan{Facts: lane.NewFacts(), objects: map[laneAllocation]*lane.Object{}}
 	b := &laneBody{laneScan: scan}
 	x, y := new(ssa.Alloc), new(ssa.Alloc)
 	if b.object(x) == b.object(y) || b.object(x) != b.object(x) {
 		t.Fatal("allocation sites conflated")
 	}
 	a, c := new(ssa.Call), new(ssa.Call)
-	if scan.choiceID(a) == scan.choiceID(c) || scan.choiceID(a) != scan.choiceID(a) {
+	if scan.ChoiceID(a) == scan.ChoiceID(c) || scan.ChoiceID(a) != scan.ChoiceID(a) {
 		t.Fatal("choice sites conflated")
 	}
 }

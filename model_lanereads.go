@@ -61,7 +61,7 @@ func (b *laneBody) elementReads(reads []ssa.Value, x ssa.Value) ([]ssa.Value, bo
 		return reads, plain(t)
 	case !plain(list.Elem()):
 		return nil, false
-	case b.value(x).null || b.fresh(x):
+	case b.value(x).Null || b.fresh(x):
 		return reads, true
 	}
 	if s, ok := x.(*ssa.Slice); ok {
@@ -92,7 +92,7 @@ type span struct{ addr, n int64 }
 // not fix the address.
 func (b *laneBody) spans(x ssa.Value) (out []span) {
 	if ptr, ok := x.Type().Underlying().(*types.Pointer); ok {
-		for _, addr := range b.value(x).vals {
+		for _, addr := range b.value(x).Values {
 			out = append(out, span{addr, width(ptr.Elem())})
 		}
 		return out
@@ -107,8 +107,8 @@ func (b *laneBody) spans(x ssa.Value) (out []span) {
 // overlaps reports whether two pointers or slices can lead to the same word.
 func (b *laneBody) overlaps(x, y ssa.Value) bool {
 	f, g := b.value(x), b.value(y)
-	if f.object != g.object || f.object != nil {
-		return f.object == g.object
+	if f.Object != g.Object || f.Object != nil {
+		return f.Object == g.Object
 	}
 	xs, ys := b.spans(x), b.spans(y)
 	return xs == nil || ys == nil || slices.ContainsFunc(xs, func(s span) bool {
@@ -125,7 +125,7 @@ func (l *laneLoop) settled(ins ssa.Instruction) bool {
 		return !l.lanes && len(l.stores) == 0
 	}
 	return !l.lanes || !slices.ContainsFunc(reads, func(x ssa.Value) bool {
-		if l.local(x) != nil || l.memory(x) || l.inLoop(x) || l.value(x).object != nil {
+		if l.local(x) != nil || l.memory(x) || l.inLoop(x) || l.value(x).Object != nil {
 			return false // what the code allocates is no lane
 		}
 		at := l.spans(x)

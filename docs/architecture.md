@@ -168,6 +168,11 @@ that something outside it refers to is pinned, which adds its position to
 its key, so only the other lanes trade places. Setup data that belongs to
 a lane stays in place as well. The key of a lane includes the words of it
 that changed, with references to the lane's own data given by position.
+The [lane analysis](../internal/lane/) tracks worker indices, choices,
+closures and writes to local objects. Each scan keeps its own facts.
+The [runtime](../model_lanescan.go) reads setup memory and follows
+calls until another pass finds no changes.
+
 No state shows how far an actor is through the slots, so a scan of the
 code looks for actors that keep an index or a value of one slot over a
 scheduling point, and for actors and invariants that check one position.
