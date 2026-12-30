@@ -1125,59 +1125,58 @@ func (c *compiler) bindFunction(dst, src ssa.Value) bool {
 		c.alternatives[p] = choices
 		return true
 	}
-	if c.alternatives[dst] != nil {
-		return false
-	}
-	var fn *ssa.Function
-	switch v := src.(type) {
-	case *ssa.Function:
-		fn = v
-	case *ssa.MakeClosure:
-		if !c.omit[v] {
-			return false
-		}
-		fn, _ = v.Fn.(*ssa.Function)
-	default:
-		fn = c.callbacks[src]
-	}
+	fn := c.functionBody(src)
 	if fn == nil || functionPackage(fn) != c.pkg || !types.Identical(dst.Type().Underlying(), fn.Signature.Underlying()) {
 		return false
 	}
 	prev := c.callbacks[dst]
-	if prev == nil {
+	choices := c.alternatives[dst]
+	if choices == nil && (prev == nil || prev == fn) {
 		c.callbacks[dst] = fn
 		return true
 	}
-	if prev == fn && c.dispatch == nil {
-		return true
-	}
-	// For a directly invoked callback, the helper's return PC already
-	// identifies which function its caller supplied.
+
+	// A second caller can supply another callback, possibly to a
+	// forwarding helper. Use the same selector as a function phi so
+	// it survives ordinary calls, returns and suspension.
 	p, ok := dst.(*ssa.Parameter)
-	if !ok {
-		return prev == fn
+	if !ok || fn.Signature.Variadic() {
+		return false
 	}
-	call, ok := singleUser(p).(*ssa.Call)
-	if !ok || call.Call.Value != p || len(fn.Params) != 0 || fn.Signature.Results().Len() != 0 {
-		return prev == fn
-	}
-	choices := c.dispatch[call]
-	if choices == nil && prev == fn {
-		return true
-	}
-	if _, scanned := c.blocks[call.Block()]; scanned {
+	if _, started := c.blocks[p.Parent().Blocks[0]]; started {
 		return false
 	}
 	if choices == nil {
-		for range c.calls[p.Parent()] {
-			choices = append(choices, prev)
+		choices = []*ssa.Function{prev}
+	}
+	for _, target := range []*ssa.Function{choices[0], fn} {
+		if c.replacements[target] != nil || c.intrinsic != nil && c.intrinsic(target) {
+			return false
 		}
 	}
-	if c.dispatch == nil {
-		c.dispatch = map[*ssa.Call][]*ssa.Function{}
+	if !slices.Contains(choices, fn) {
+		choices = append(choices, fn)
 	}
-	c.dispatch[call] = append(choices, fn)
+	if c.alternatives == nil {
+		c.alternatives = map[ssa.Value][]*ssa.Function{}
+	}
+	delete(c.callbacks, dst)
+	c.alternatives[p] = choices
 	return true
+}
+
+func (c *compiler) functionBody(src ssa.Value) *ssa.Function {
+	switch v := src.(type) {
+	case *ssa.Function:
+		return v
+	case *ssa.MakeClosure:
+		if !c.omit[v] {
+			return nil
+		}
+		fn, _ := v.Fn.(*ssa.Function)
+		return fn
+	}
+	return c.callbacks[src]
 }
 
 func (c *compiler) targets(x *ssa.Call) []*ssa.Function {

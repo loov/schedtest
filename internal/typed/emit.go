@@ -691,8 +691,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	if c.levels == nil {
 		c.line("s.callers[depth]=%d; depth++", pc)
 	}
-	if c.alternatives[x.Call.Value] != nil || c.receivers[x.Call.Value] != nil {
-		choices := c.dispatch[x]
+	if choices := c.dispatch[x]; choices != nil {
 		key := c.expr(x.Call.Value)
 		if x.Call.IsInvoke() {
 			key += ".Kind"
@@ -704,12 +703,6 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 			c.line("goto block%d", c.blocks[fn.Blocks[0]])
 		}
 		c.line("default:panic(\"invalid callback index\")}")
-	} else if choices := c.dispatch[x]; choices != nil {
-		c.line("switch s.callers[depth-2]{")
-		for i, caller := range c.calls[x.Parent()] {
-			c.line("case %d:goto block%d", c.pc[caller], c.blocks[choices[i].Blocks[0]])
-		}
-		c.line("default:panic(\"invalid callback caller\")}")
 	} else {
 		c.assignArguments(x, target)
 		c.line("goto block%d", c.blocks[target.Blocks[0]])
@@ -736,6 +729,10 @@ func (c *compiler) assignArguments(x *ssa.Call, target *ssa.Function) {
 		arg := args[j]
 		if r := c.receivers[arg]; j == 0 && x.Call.IsInvoke() && r != nil {
 			rhs = append(rhs, fmt.Sprintf("%s.V%d", c.expr(arg), r.index(p.Type())))
+			continue
+		}
+		if choices := c.alternatives[p]; choices != nil && c.alternatives[arg] == nil {
+			rhs = append(rhs, fmt.Sprint(slices.Index(choices, c.functionBody(arg))))
 			continue
 		}
 		if c.views.values[p] {
