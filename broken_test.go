@@ -210,7 +210,6 @@ func TestBrokenErrors(t *testing.T) {
 					t.Errorf("matches %v, want %v", !tt.panics, tt.panics)
 				}
 				failureSignature(f.Cause)
-				oldSignature(f.Cause)
 				tt.o.Schedule, tt.o.Checkpoint = Schedule(f.Reproducer()), nil
 				if _, again := tt.explore(tt.o); f.Matches(again) != tt.panics {
 					t.Errorf("replay: %v", again)

@@ -1,6 +1,0 @@
-{
-  "Package": "example.test/oldformat",
-  "Test": "TestFatal",
-  "Schedule": "0",
-  "Cause": "*fmt.wrapError actor 0: panic: invariant failed at boom"
-}

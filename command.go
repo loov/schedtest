@@ -69,9 +69,6 @@ func reportRun(t testing.TB, scheduling command.Scheduling, o Options, st Stats,
 	} else if p, ok := find[modelPanic](f.Cause); ok {
 		r.PanicType = p.typ
 	}
-	if command.Current.Legacy {
-		r.OldCause = prefix + oldSignature(f.Cause)
-	}
 	switch t.(type) {
 	case *testing.B:
 		r.Benchmark = true
@@ -162,54 +159,6 @@ func describeType(t reflect.Type, named func(reflect.Type) string) string {
 		b.WriteByte(')')
 	}
 	return b.String()
-}
-
-// oldSignature is the cause recorded before failureSignature dropped
-// wrapped detail and deadlocked actors. Failure files saved then hold it,
-// with the error text of that release. A violation always read "invariant
-// failed at", a native deadlock named the last step with "at", a stopped
-// progress path did not mention stuttering, and model limitations were
-// faults. testdata/oldformat in cmd/schedtest holds
-// records from that release.
-//
-// That release had no contracts. A failed contract gets the cause of the
-// later release that recorded the violation alone, before its text started
-// with the kind of contract.
-func oldSignature(err error) string {
-	if p, ok := err.(modelPanic); ok { //nolint:errorlint // Only the top-level type appears in the old record.
-		err = p.Fault
-	}
-	if v, ok := find[Violation](err); ok {
-		if strings.HasPrefix(string(v), directiveWait) {
-			return failureSignature(v)
-		}
-		if contractFailure(string(v)) {
-			_, rest, _ := strings.Cut(string(v), " failed at ")
-			return fmt.Sprintf("%T %s", v, rest)
-		}
-	}
-	text := err.Error()
-	if p, ok := find[*panicFailure](err); ok {
-		text = strings.TrimSuffix(text, "\n"+p.stack)
-		// Actor.Fatal panics with the violation's text.
-		text = strings.Replace(text, "panic: invariant failed: ", "panic: invariant failed at ", 1)
-	}
-	if v, ok := find[Violation](err); ok {
-		text = strings.Replace(text, v.Error(), "invariant failed at "+string(v), 1)
-	}
-	if d, ok := find[Deadlock](err); ok {
-		blocked := d.Error()
-		text = strings.Replace(text, blocked+" in a native wait before its first step", blocked+` at ""`, 1)
-		text = strings.Replace(text, blocked+" in a native wait after ", blocked+" at ", 1)
-	}
-	if p, ok := find[ProgressError](err); ok && p.CycleStart < 0 {
-		text = strings.Replace(text, p.Error(), "eventual condition unmet at terminal state", 1)
-	}
-	name := signatureType(err)
-	if name == fmt.Sprintf("%T", Limitation("")) {
-		name = fmt.Sprintf("%T", Fault(""))
-	}
-	return name + " " + text
 }
 
 // profileNative enables native profiling for command reports.

@@ -14,7 +14,7 @@ import (
 func TestReplayScheduling(t *testing.T) {
 	prev, path := replayFile, *replayFlag
 	t.Cleanup(func() { replayFile, *replayFlag = prev, path })
-	replayFile = &command.Record{Version: 2, Scheduling: command.SharedMemory, Schedule: "0"}
+	replayFile = &command.Record{Scheduling: command.SharedMemory, Schedule: "0"}
 	*replayFlag = replayFile.Schedule
 	steps := 0
 	m := Machine[ModelState]{
@@ -70,7 +70,7 @@ func TestReplayFlagOrder(t *testing.T) {
 	prev, path := replayFile, *replayFlag
 	t.Cleanup(func() { replayFile, *replayFlag = prev, path })
 	file := filepath.Join(t.TempDir(), "saved.json")
-	if err := (command.Record{Version: 2, Scheduling: command.SharedMemory, Schedule: "0"}).Save(file); err != nil {
+	if err := (command.Record{Scheduling: command.SharedMemory, Schedule: "0"}).Save(file); err != nil {
 		t.Fatal(err)
 	}
 	for _, raw := range []string{"1", "0", ""} {

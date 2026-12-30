@@ -24,7 +24,7 @@ func TestPass(t *testing.T) {}`})
 
 func checkTraceInput(t *testing.T, file string, flags ...string) {
 	t.Helper()
-	r := command.Record{Package: "example.test/paths/sub", Test: "TestPass", Schedule: "0", Cause: "boom"}
+	r := command.Record{Scheduling: command.Model, Package: "example.test/paths/sub", Test: "TestPass", Schedule: "0", Cause: "boom"}
 	if err := r.Save(file); err != nil {
 		t.Fatal(err)
 	}

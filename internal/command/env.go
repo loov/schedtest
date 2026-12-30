@@ -14,7 +14,6 @@ import (
 const (
 	reportEnv   = "SCHEDTEST_REPORT_DIR"
 	profilesEnv = "SCHEDTEST_CPU_DIR"
-	legacyEnv   = "SCHEDTEST_LEGACY_CAUSE"
 	minimizeEnv = "SCHEDTEST_MINIMIZE"
 	overlayEnv  = "SCHEDTEST_OVERLAY"
 	flagsEnv    = "SCHEDTEST_BUILDFLAGS"
@@ -30,8 +29,6 @@ type Request struct {
 	Profiles string
 	// Minimize asks for a shorter reproducer.
 	Minimize bool
-	// Legacy asks for the original failure signature of an unversioned file.
-	Legacy bool
 	// Overlay names a go build overlay for the model. It maps the
 	// generated files to their real path, so the model can read files
 	// that are not on disk.
@@ -73,12 +70,7 @@ func (r Request) Environ(env []string) []string {
 	if r.Minimize {
 		minimize = "1"
 	}
-	legacy := ""
-	if r.Legacy {
-		legacy = "1"
-	}
-	// Keep the original format for ordinary flags, since the test binary
-	// may use an older version of the package.
+	// Quote flags containing the separator or starting with a quote.
 	flags := slices.Clone(r.Flags)
 	for i, arg := range flags {
 		if strings.Contains(arg, "\n") || strings.HasPrefix(arg, `"`) {
@@ -90,7 +82,7 @@ func (r Request) Environ(env []string) []string {
 		linker, _ = json.Marshal(r.Linker) // strings always encode
 	}
 	return append(slices.Clone(env),
-		legacyEnv+"="+legacy, reportEnv+"="+r.Reports, profilesEnv+"="+r.Profiles,
+		reportEnv+"="+r.Reports, profilesEnv+"="+r.Profiles,
 		minimizeEnv+"="+minimize, overlayEnv+"="+r.Overlay,
 		flagsEnv+"="+strings.Join(flags, "\n"), linkerEnv+"="+string(linker))
 }
@@ -100,7 +92,6 @@ func (r Request) Environ(env []string) []string {
 // same request.
 func take() Request {
 	r := Request{
-		Legacy:   os.Getenv(legacyEnv) == "1",
 		Reports:  os.Getenv(reportEnv),
 		Profiles: os.Getenv(profilesEnv),
 		Minimize: os.Getenv(minimizeEnv) == "1",
@@ -126,7 +117,7 @@ func take() Request {
 	} else if fuzzing(os.Args[1:]) {
 		return r
 	}
-	for _, name := range []string{reportEnv, profilesEnv, legacyEnv, minimizeEnv, overlayEnv, flagsEnv, linkerEnv} {
+	for _, name := range []string{reportEnv, profilesEnv, minimizeEnv, overlayEnv, flagsEnv, linkerEnv} {
 		os.Unsetenv(name)
 	}
 	return r

@@ -450,23 +450,6 @@ func TestProgressMatch(t *testing.T) {
 	}
 }
 
-// TestOldSignature covers the old causes that the oldformat fixtures in
-// cmd/schedtest cannot produce.
-func TestOldSignature(t *testing.T) {
-	for err, want := range map[error]string{
-		Limitation("model: x"): "schedtest.Fault model: x",
-		fmt.Errorf("%w in a native wait before its first step", Deadlock(1)): `*fmt.wrapError deadlock: actor 1 is blocked at ""`,
-		Violation("a_test.go:3 x"):                                                  "schedtest.Violation invariant failed at a_test.go:3 x",
-		Violation("requires failed at a.go:3: f requires x > 0"):                    "schedtest.Violation a.go:3: f requires x > 0",
-		fmt.Errorf("wrapped: %w", Violation("assert failed at a.go:3: f assert x")): "schedtest.Violation a.go:3: f assert x",
-		Violation("lock order failed at a.go:3: took p.a.mu while holding p.b.mu"):  "schedtest.Violation a.go:3: took p.a.mu while holding p.b.mu",
-	} {
-		if got := oldSignature(err); got != want {
-			t.Errorf("got %q, want %q", got, want)
-		}
-	}
-}
-
 // TestHistoryLimit panics on the call that Linearize could not check.
 func TestHistoryLimit(t *testing.T) {
 	var h History[int, int]
@@ -528,9 +511,7 @@ func TestHistoryDiverged(t *testing.T) {
 	}
 }
 
-// TestPanicCause checks that a native failure keeps the error an actor
-// panicked with, while its recorded signatures stay the same so saved
-// failure files still match.
+// TestPanicCause checks the wrapped error and recorded panic text.
 func TestPanicCause(t *testing.T) {
 	custom := errors.New("custom")
 	var none *fs.PathError // its Unwrap panics
@@ -539,16 +520,12 @@ func TestPanicCause(t *testing.T) {
 		run       func(*Actor)
 		cause     error
 		signature string
-		old       string
 	}{
 		{"Fatal", func(a *Actor) { a.Fatal("boom") }, Violation("boom"),
-			"*fmt.wrapError actor 0: panic: invariant failed: boom",
-			"*fmt.wrapError actor 0: panic: invariant failed at boom"},
+			"*fmt.wrapError actor 0: panic: invariant failed: boom"},
 		{"error", func(*Actor) { panic(custom) }, custom,
-			"*fmt.wrapError actor 0: panic: custom",
 			"*fmt.wrapError actor 0: panic: custom"},
 		{"typed nil", func(*Actor) { panic(none) }, none,
-			"*fmt.wrapError actor 0: panic: <nil>",
 			"*fmt.wrapError actor 0: panic: <nil>"},
 	} {
 		_, err := Explore(t, func(s *Scenario) { s.Go("a", tt.run) }, Options{})
@@ -559,9 +536,6 @@ func TestPanicCause(t *testing.T) {
 		}
 		if got := failureSignature(f.Cause); got != tt.signature {
 			t.Errorf("%s: signature %q", tt.name, got)
-		}
-		if got := oldSignature(f.Cause); got != tt.old {
-			t.Errorf("%s: old signature %q", tt.name, got)
 		}
 	}
 }

@@ -1,6 +1,0 @@
-{
-  "Package": "example.test/oldformat",
-  "Test": "TestNativeDeadlock",
-  "Schedule": "0,0",
-  "Cause": "*fmt.wrapError deadlock: actor 0 is blocked at \"recv\""
-}

@@ -17,7 +17,7 @@ import (
 )
 
 func TestSameFailureDifferentSchedule(t *testing.T) {
-	replay := command.Record{Test: "TestA", Package: "p", Cause: "failure", Schedule: "0,1"}
+	replay := command.Record{Scheduling: command.Model, Test: "TestA", Package: "p", Cause: "failure", Schedule: "0,1"}
 	record := replay
 	record.Schedule = "0"
 	if err := finish(os.Stdout, []command.Record{record}, &replay, "", nil, false); exitCode(err) != statusNotReproduced {
@@ -29,39 +29,22 @@ func TestSameFailureDifferentSchedule(t *testing.T) {
 	}
 }
 
-func TestCauseCollision(t *testing.T) {
-	f := command.Record{Package: "p", Test: "TestA", Schedule: "0", Cause: "schedtest.Violation boom", OldCause: "schedtest.Violation invariant failed at boom"}
-	other := f
-	other.Scheduling = command.Machine
-	other.Cause, other.OldCause = f.OldCause, ""
-	t.Chdir(t.TempDir())
-	if err := other.Report("."); err != nil {
-		t.Fatal(err)
+func TestFailureIdentity(t *testing.T) {
+	f := command.Record{Scheduling: command.Machine, Package: "p", Test: "TestA", Schedule: "0", Cause: "panic: 1", PanicType: "int"}
+	if !reproduces(f, f) {
+		t.Fatal("identical records differ")
 	}
-	records, err := command.Reported(".")
-	if err != nil || len(records) != 1 {
-		t.Fatal(records, err)
-	}
-	if err := records[0].Save("failure.json"); err != nil {
-		t.Fatal(err)
-	}
-	saved, err := command.Load("failure.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := finish(os.Stdout, []command.Record{f}, &saved, "", nil, false); exitCode(err) != statusNotReproduced {
-		t.Fatalf("matched a different violation: %v", err)
-	}
-	// A temporary report from an older test binary has no version.
-	if err := other.Save("legacy.json"); err != nil {
-		t.Fatal(err)
-	}
-	legacy, err := command.Load("legacy.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := finish(os.Stdout, []command.Record{f}, &legacy, "", nil, false); exitCode(err) != 1 {
-		t.Fatalf("legacy cause: %v", err)
+	for _, change := range []func(*command.Record){
+		func(r *command.Record) { r.Cause = "panic: 2" },
+		func(r *command.Record) { r.PanicType = "" },
+		func(r *command.Record) { r.PanicType = "string" },
+		func(r *command.Record) { r.Scheduling = command.Model },
+	} {
+		other := f
+		change(&other)
+		if reproduces(f, other) || reproduces(other, f) {
+			t.Errorf("matched different failures: %+v and %+v", f, other)
+		}
 	}
 }
 
@@ -249,7 +232,7 @@ func TestFinishOutput(t *testing.T) {
 	read.Close()
 	defer write.Close()
 	runErr := errors.New("test failed")
-	f := command.Record{Test: "TestA", Schedule: "0", Cause: "x"}
+	f := command.Record{Scheduling: command.Model, Test: "TestA", Schedule: "0", Cause: "x"}
 	err := finish(write, []command.Record{f, {Test: "TestB"}}, &f, "saved.json", runErr, false)
 	if !errors.Is(err, io.ErrClosedPipe) || !errors.Is(err, runErr) {
 		t.Errorf("got %v", err)
@@ -266,8 +249,8 @@ func TestFinishSaveError(t *testing.T) {
 	if err := os.WriteFile("taken.json", nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	f := command.Record{Package: "p", Test: "TestA", Schedule: "0", Cause: "x"}
-	other := command.Record{Package: "p", Test: "TestB", Schedule: "1", Cause: "y"}
+	f := command.Record{Scheduling: command.Model, Package: "p", Test: "TestA", Schedule: "0", Cause: "x"}
+	other := command.Record{Scheduling: command.Model, Package: "p", Test: "TestB", Schedule: "1", Cause: "y"}
 	for _, replay := range []*command.Record{nil, &f} {
 		for _, result := range []error{errors.New("test failed"), errInterrupted, nil} {
 			var out strings.Builder
@@ -355,9 +338,9 @@ func TestMaskedFailure(t *testing.T) {
 // A closed stdout can kill the process as soon as the summary fills
 // the buffer. Unlike an io.Pipe error, SIGPIPE need not return to finish.
 func TestFinishClosedStdout(t *testing.T) {
-	f := command.Record{Test: "TestFirst", Schedule: "0", Cause: "first"}
+	f := command.Record{Scheduling: command.Model, Test: "TestFirst", Schedule: "0", Cause: "first"}
 	if path := os.Getenv("SCHEDTEST_PIPE_RECORD"); path != "" {
-		other := command.Record{Test: "TestOther", Schedule: strings.Repeat("0,", 3000) + "0"}
+		other := command.Record{Scheduling: command.Model, Test: "TestOther", Schedule: strings.Repeat("0,", 3000) + "0"}
 		_ = finish(os.Stdout, []command.Record{f, other}, nil, path, nil, false)
 		return
 	}
@@ -391,7 +374,7 @@ func TestLong(t *testing.T) {
 	if err := os.WriteFile("received", []byte(s), 0600); err != nil { t.Fatal(err) }
 }`,
 	})
-	record := command.Record{Package: "example.test/long", Test: "TestLong", Schedule: strings.Repeat("0,", 69999) + "1", Cause: "failure"}
+	record := command.Record{Scheduling: command.Model, Package: "example.test/long", Test: "TestLong", Schedule: strings.Repeat("0,", 69999) + "1", Cause: "failure"}
 	if err := record.Save("saved.json"); err != nil {
 		t.Fatal(err)
 	}
@@ -451,19 +434,6 @@ func TestBoom(t *testing.T) {
 	}
 }
 
-func TestLegacyPanicType(t *testing.T) {
-	f := command.Record{Version: 1, Test: "Test", Cause: "panic: 1", Schedule: "0", PanicType: "int"}
-	legacy := f
-	legacy.PanicType = ""
-	if !reproduces(f, legacy) || reproduces(legacy, f) {
-		t.Fatal("only a saved record without a panic type can match by text alone")
-	}
-	legacy.Version = 0
-	if !reproduces(f, legacy) {
-		t.Fatal("unversioned record did not match")
-	}
-}
-
 // Both go test and the test binary create output files before the
 // runner has a chance to save the failure record.
 func TestGoOutputCollisions(t *testing.T) {
@@ -473,7 +443,7 @@ func TestGoOutputCollisions(t *testing.T) {
 import ("testing";_ "github.com/loov/schedtest")
 func TestPass(t *testing.T) {}`,
 	})
-	record := command.Record{Package: "example.test/outputs/sub", Test: "TestPass", Schedule: "0", Cause: "boom"}
+	record := command.Record{Scheduling: command.Model, Package: "example.test/outputs/sub", Test: "TestPass", Schedule: "0", Cause: "boom"}
 	if err := record.Save("saved.json"); err != nil {
 		t.Fatal(err)
 	}
@@ -546,7 +516,7 @@ func TestPass(t *testing.T) {}`,
 func TestReplayAbsent(t *testing.T) {
 	fixtureModule(t, "absent")
 	for _, test := range []string{"TestRemoved", "TestSkipped"} {
-		record := command.Record{Package: "example.test/absent", Test: test, Schedule: "0", Cause: "failure"}
+		record := command.Record{Scheduling: command.Model, Package: "example.test/absent", Test: test, Schedule: "0", Cause: "failure"}
 		file := test + ".json"
 		if err := record.Save(file); err != nil {
 			t.Fatal(err)

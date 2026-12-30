@@ -1,6 +1,8 @@
 package command
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -8,7 +10,7 @@ import (
 
 func TestRecordBytes(t *testing.T) {
 	dir := t.TempDir()
-	r := Record{Version: version, Scheduling: Model, Package: "pkg", Test: "Test", Schedule: "0", Cause: "panic: \xff", OldCause: "panic: \xfe"}
+	r := Record{Scheduling: Model, Package: "pkg", Test: "Test", Schedule: "0", Cause: "panic: \xff"}
 	if err := r.Report(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +32,7 @@ func TestRecordBytes(t *testing.T) {
 func TestRecordScheduling(t *testing.T) {
 	kinds := []Scheduling{Machine, Native, Model, SharedMemory}
 	for _, saved := range kinds {
-		r := Record{Version: version, Scheduling: saved, Schedule: "[]"}
+		r := Record{Scheduling: saved, Schedule: "[]"}
 		path := filepath.Join(t.TempDir(), "failure.json")
 		if err := r.Save(path); err != nil {
 			t.Fatal(err)
@@ -45,21 +47,22 @@ func TestRecordScheduling(t *testing.T) {
 			}
 		}
 	}
-	for _, v := range []int{0, 1} {
-		r := Record{Version: v}
-		for _, current := range kinds {
-			if err := r.CheckScheduling(current); (err == nil) != (current == Machine || current == Native) {
-				t.Errorf("version %d, current %s: %v", v, current, err)
-			}
-		}
-	}
-	for _, bad := range []Record{{Version: version}, {Version: version, Scheduling: "future"}, {Version: version + 1, Scheduling: Model}, {Version: -1}} {
-		path := filepath.Join(t.TempDir(), "failure.json")
-		if err := bad.Save(path); err != nil {
+}
+
+func TestInvalidRecord(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "failure.json")
+	for _, data := range []string{
+		`{"Scheduling":"machine"}`,
+		fmt.Sprintf(`{"Version":%d,"Scheduling":"native"}`, version-1),
+		fmt.Sprintf(`{"Version":%d,"Scheduling":"model"}`, version+1),
+		fmt.Sprintf(`{"Version":%d}`, version),
+		fmt.Sprintf(`{"Version":%d,"Scheduling":"future"}`, version),
+	} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Load(path); err == nil {
-			t.Errorf("accepted %+v", bad)
+		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), path) {
+			t.Errorf("loading %s: %v", data, err)
 		}
 	}
 }

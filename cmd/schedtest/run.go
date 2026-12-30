@@ -96,7 +96,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		}
 	}
 	req := command.Request{
-		Reports: reports, Minimize: mode == "minimize", Legacy: replay != nil && replay.Version == 0,
+		Reports: reports, Minimize: mode == "minimize",
 		Overlay: nativeOverlay, Flags: build.Flags, Linker: linker,
 	}
 	// The marker is a -run flag too, so that go test ignores the pattern in
@@ -404,14 +404,12 @@ func summarize(ctx context.Context, kill <-chan struct{}, messages io.Writer, bi
 	return proctree.RunKill(cmd, kill)
 }
 
-// reproduces compares the requested schedule before minimization. A
-// record without a panic type uses the text-only match of older releases.
+// reproduces compares the requested schedule before minimization.
 func reproduces(f, want command.Record) bool {
 	return f.Test == want.Test && f.Package == want.Package &&
-		want.CheckScheduling(f.Scheduling) == nil &&
+		f.Scheduling == want.Scheduling &&
 		cmp.Or(f.Requested, f.Schedule) == want.Schedule &&
-		(want.PanicType == "" || f.PanicType == want.PanicType) &&
-		(f.Cause == want.Cause || want.Version == 0 && f.OldCause == want.Cause)
+		f.PanicType == want.PanicType && f.Cause == want.Cause
 }
 
 // finish prints the failures of a run and saves the one that replay asks
@@ -435,7 +433,7 @@ func finish(messages io.Writer, records []command.Record, replay *command.Record
 	saved := false
 	if chosen >= 0 {
 		f = records[chosen]
-		f.OldCause, f.Requested = "", ""
+		f.Requested = ""
 		if out != "" {
 			saveErr := f.Save(out)
 			saved = saveErr == nil

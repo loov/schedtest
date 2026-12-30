@@ -93,9 +93,6 @@ func TestCompiledBoundaryReplay(t *testing.T) {
 		path, out := filepath.Join(dir, "input.json"), filepath.Join(dir, "out.json")
 		other := want
 		other.Scheduling = kind
-		if kind == "" {
-			other.Version = 1
-		}
 		if err := other.Save(path); err != nil {
 			t.Fatal(err)
 		}

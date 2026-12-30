@@ -51,12 +51,8 @@ func module(t *testing.T, name string, files map[string]string) {
 // load reads a failure record written by the command.
 func load(t *testing.T, path string) command.Record {
 	t.Helper()
-	var f command.Record
-	data, err := os.ReadFile(path)
+	f, err := command.Load(path)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &f); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -137,7 +133,7 @@ func TestWorkflow(t *testing.T) {
 // running anything, and that flags of other commands are rejected.
 func TestUsage(t *testing.T) {
 	t.Chdir(t.TempDir())
-	if err := (command.Record{Package: ".", Test: "TestA", Schedule: "0", Cause: "x"}).Save("saved.json"); err != nil {
+	if err := (command.Record{Scheduling: command.Model, Package: ".", Test: "TestA", Schedule: "0", Cause: "x"}).Save("saved.json"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -204,7 +200,7 @@ func TestUsage(t *testing.T) {
 // running the test, and that flags with no effect stay allowed.
 func TestGoFlagsRefused(t *testing.T) {
 	t.Chdir(t.TempDir())
-	if err := (command.Record{Package: ".", Test: "TestA", Schedule: "0", Cause: "x"}).Save("saved.json"); err != nil {
+	if err := (command.Record{Scheduling: command.Model, Package: ".", Test: "TestA", Schedule: "0", Cause: "x"}).Save("saved.json"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -541,7 +537,7 @@ func TestSchedulingOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	reports := t.TempDir()
-	r := command.Record{Version: 2, Package: dir, Test: "TestOrder", Schedule: "[]", Cause: "initial"}
+	r := command.Record{Package: dir, Test: "TestOrder", Schedule: "[]", Cause: "initial"}
 	r.Scheduling = command.SharedMemory
 	if err := r.Save(filepath.Join(reports, "a.json")); err != nil {
 		t.Fatal(err)
@@ -602,76 +598,13 @@ func TestAlsoFailed(t *testing.T) {
 	}
 }
 
-// TestOldCause checks that a failure file saved before deadlocks dropped
-// their actor and changed the package name still reproduces.
-func TestOldCause(t *testing.T) {
-	module(t, "oldcause", map[string]string{
-		"model_test.go": `package example
- import("testing";"github.com/loov/schedtest")
- func TestStuck(t *testing.T){schedtest.Machine[int]{Actors:1,
- Offer:func(s,_ int)(string,int){if s==0{return "step",1};return "",0},
- Resume:func(int,schedtest.Choice)int{return 1},
- Terminal:func(int)error{return schedtest.Deadlock(0)}}.Search(t,schedtest.Options{})}`,
-	})
-	if err := run([]string{"explore", "."}); exitCode(err) != 1 {
-		t.Fatal("expected test failure", err)
-	}
-	f := load(t, "failure.json")
-	f.Version = 0
-	f.Cause = "scheduler.Deadlock deadlock: actor 0 is blocked"
-	data, err := json.Marshal(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile("old.json", data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := run([]string{"replay", "-out", "replayed.json", "old.json"}); exitCode(err) != 1 {
-		t.Fatal("expected reproduced failure", err)
-	}
-	if got := load(t, "replayed.json"); got.Cause != "schedtest.Deadlock" {
-		t.Fatalf("replayed %+v", got)
-	}
-}
-
-// TestOldFormat replays failure files written by the release before
-// failure signatures changed. testdata/oldformat holds the test file they
-// came from.
-func TestOldFormat(t *testing.T) {
-	dir, err := filepath.Abs("testdata/oldformat")
-	if err != nil {
-		t.Fatal(err)
-	}
-	source, err := os.ReadFile(filepath.Join(dir, "old_test.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	module(t, "oldformat", map[string]string{"old_test.go": string(source)})
-	for _, name := range []string{"fatal", "nativedeadlock", "linear", "reference", "progress", "cycle"} {
-		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(dir, name+".json")
-			out := name + ".json"
-			if err := run([]string{"replay", "-out", out, path}); exitCode(err) != 1 {
-				t.Fatal("expected reproduced failure", err)
-			}
-			want, got := load(t, path), load(t, out)
-			if got.Package != want.Package || got.Test != want.Test || got.Schedule != want.Schedule || got.Cause == "" {
-				t.Fatalf("replayed %+v for %+v", got, want)
-			}
-		})
-	}
-}
-
 // TestReplayBuildFailure exits with 1, not "did not reproduce", when go
 // test fails without writing a failure record, as when the package does
 // not build.
 func TestReplayBuildFailure(t *testing.T) {
 	module(t, "broken", map[string]string{"model_test.go": "package example\nfunc TestX(t *testing.T) { undefined() }\n"})
-	data, err := json.Marshal(command.Record{Package: "example.test/broken", Test: "TestX", Schedule: "0", Cause: "schedtest.Deadlock"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile("failure.json", data, 0600); err != nil {
+	r := command.Record{Scheduling: command.Model, Package: "example.test/broken", Test: "TestX", Schedule: "0", Cause: "schedtest.Deadlock"}
+	if err := r.Save("failure.json"); err != nil {
 		t.Fatal(err)
 	}
 	if err := run([]string{"replay", "failure.json"}); exitCode(err) != 1 {
