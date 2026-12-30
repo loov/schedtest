@@ -207,3 +207,28 @@ func StackLastOwner(s *st.Scenario) {
 	})
 	s.Invariant(func() bool { return data[0] == 1 })
 }
+
+// A writer can return through recovery. Its last publication must
+// survive when the scheduler drops the actor's stack.
+func PublishRecover(s *st.Scenario) {
+	data := []int{1}
+	s.Go("writer", func(a *st.Actor) {
+		defer func() { recover() }()
+		data = []int{2}
+		a.Step("published")
+		panic(1)
+	})
+	s.Invariant(func() bool { return data[0] != 0 })
+}
+
+// The same exit can pause after recovery in an earlier deferred call.
+func PublishCleanup(s *st.Scenario) {
+	data := []int{1}
+	s.Go("writer", func(a *st.Actor) {
+		defer func() { a.Step("cleanup") }()
+		defer func() { recover() }()
+		data = []int{2}
+		panic(1)
+	})
+	s.Invariant(func() bool { return data[0] != 0 })
+}

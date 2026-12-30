@@ -716,15 +716,21 @@ func (c *compiler) clearLocal(v *cell) {
 	}
 }
 
+// A return and a recovered panic both drop the actor's private storage.
+// The shared unwinder can finish any actor, so fn may be nil.
+func (c *compiler) finishActor(fn *ssa.Function) {
+	c.retainPublications(fn)
+	// Locks held at exit become anonymous. Their counts stay put.
+	for _, v := range c.shared {
+		if c.rw.owners[v] {
+			c.line("%s.Owners[id]=0", v.reference())
+		}
+	}
+}
+
 func (c *compiler) emitReturn(x *ssa.Return) {
 	if c.actors[x.Parent()] {
-		c.retainPublications(x.Parent())
-		// Locks held at exit become anonymous. Their counts stay put.
-		for _, v := range c.shared {
-			if c.rw.owners[v] {
-				c.line("%s.Owners[id]=0", v.reference())
-			}
-		}
+		c.finishActor(x.Parent())
 		c.line("*s=%s{pc:%d};return", c.name, c.lastPC+1)
 		return
 	}

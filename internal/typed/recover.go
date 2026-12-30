@@ -132,7 +132,7 @@ func (c *compiler) emitRecovery(r recovery, i int) {
 		c.line("if panicking{")
 	}
 	if r.landing == 0 {
-		c.line("*s=%s{pc:%d};return false}", c.name, c.lastPC+1)
+		c.line("exit=%d}", c.lastPC+1)
 		return
 	}
 	c.line("s.pending[level]&^=1<<%d;s.pc=%d", i, r.landing)

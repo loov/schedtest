@@ -223,6 +223,11 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 		}
 	}
 	c.line("if level==0{")
+	if len(c.views.publications) != 0 || len(c.rw.owners) != 0 {
+		c.line("if exit==%d{", c.lastPC+1)
+		c.finishActor(nil)
+		c.line("}")
+	}
 	if c.payload || c.textPayload {
 		c.line("switch exit{")
 		for i, f := range c.faults {

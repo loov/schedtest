@@ -82,7 +82,7 @@ func (c *compiler) emitViewStore(h *viewHeader, v ssa.Value) {
 
 func (c *compiler) retainPublications(fn *ssa.Function) {
 	for _, p := range c.views.publications {
-		if p.owner == fn {
+		if fn == nil || p.owner == fn {
 			c.line("if %s[0]==%d+id*%d{%s=%s;%s[0]=%d}", p.header.reference(), p.start+p.offset, len(p.array.members), p.saved.reference(), p.array.reference(), p.header.reference(), p.final+p.offset)
 		}
 	}

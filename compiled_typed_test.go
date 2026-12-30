@@ -477,6 +477,8 @@ func TestTypedHistogram(t *testing.T) {
 
 func TestTypedPublishedArrays(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{
+		{"PublishRecover", graph(2, 2, 1, 1)},
+		{"PublishCleanup", graph(2, 2, 1, 1)},
 		{"StackRoots", graph(40, 64, 26, 70)},
 		{"ReturnMoved", graph(23, 36, 14, 20)},
 		{"StackSwapRoots", graph(40, 64, 26, 70)},
@@ -491,6 +493,8 @@ func TestTypedPublishedArrays(t *testing.T) {
 	// In shared mode, walk the graph once per state. StackSwapRoots
 	// alone has over two billion schedules.
 	checkTyped(t, structDir, true, []typedFixture{
+		{"PublishRecover", graph(4, 4, 1, 1)},
+		{"PublishCleanup", graph(6, 6, 1, 1)},
 		{"DeepTreeRoots", graph(136, 136, 1, 1)},
 		{"ReturnMoved", graph(134, 240, 107, 0)},
 		{"StackLastOwner", graph(249, 456, 209, 0)},
