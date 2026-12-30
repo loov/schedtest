@@ -423,7 +423,7 @@ func (s *setup) fold(ins ssa.Instruction) ssa.Value {
 		}
 	}
 	if call, ok := ins.(*ssa.Call); ok {
-		if clockOperation(call) == nowOp {
+		if ClockOperation(call) == nowOp {
 			return call
 		}
 		if method(call, s.root.Params[0], "Group") || method(call, s.root.Params[0], "Go") {

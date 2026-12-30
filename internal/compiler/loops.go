@@ -202,7 +202,7 @@ func (b *body) repeatable(ins ssa.Instruction) bool {
 			return true
 		}
 		if b.results[x] != nil {
-			return isTime(x.Type()) || wordType(x.Type()) || elementPointer(x.Type())
+			return IsTime(x.Type()) || wordType(x.Type()) || elementPointer(x.Type())
 		}
 		if op := b.cond[x]; op != nil {
 			return op.kind == condWait || op.kind == condEntry || op.kind == condPark || op.kind == condBroadcast

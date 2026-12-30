@@ -26,7 +26,7 @@ func (e *emitter) record(at ssa.Instruction, t types.Type) *record {
 	if len(e.types) >= maxSharedFields {
 		fail(e.root, at, "too many shared fields")
 	}
-	if at == nil && isTime(t) {
+	if at == nil && IsTime(t) {
 		// No world slot. The constructor checks this field for zero,
 		// and bind rejects an attempt to address it.
 		return &record{slot: len(e.types), end: len(e.types)}

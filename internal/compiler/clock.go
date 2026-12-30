@@ -365,10 +365,10 @@ func (e *emitter) clockCode() {
 
 // Resolve the declared time operation before lowering. A method
 // promoted by a wrapper must go through its original receiver first.
-type clockOp uint8
+type ClockOp uint8
 
 const (
-	noClockOp clockOp = iota
+	noClockOp ClockOp = iota
 	nowOp
 	sinceOp
 	untilOp
@@ -384,7 +384,7 @@ const (
 	milliOp
 )
 
-func clockOperation(call *ssa.Call) clockOp {
+func ClockOperation(call *ssa.Call) ClockOp {
 	fn, ok := call.Call.Value.(*ssa.Function)
 	if !ok || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "time" || fn.Object() == nil {
 		return noClockOp
@@ -408,7 +408,7 @@ func clockOperation(call *ssa.Call) clockOp {
 	}
 	type binding struct {
 		name string
-		op   clockOp
+		op   ClockOp
 	}
 	var methods []binding
 	switch t.Obj() {
@@ -437,40 +437,21 @@ func (b *body) observesClock(ins ssa.Instruction) bool {
 		return ins == tm.start || b.timerChanges[ins] != nil || ok && u.Op == token.ARROW
 	}
 	if call, ok := ins.(*ssa.Call); ok {
-		switch b.clockOps[call] {
-		case nowOp, sinceOp, untilOp:
-			return true
-		}
+		return b.clockOps[call].ReadsClock()
 	}
 	return false
 }
 
-func (e *emitter) emitClockCall(b *body, call *ssa.Call, op clockOp, arg func(ssa.Value) string) {
-	dst := arg(call)
+func (op ClockOp) ReadsClock() bool { return op == nowOp || op == sinceOp || op == untilOp }
+func (op ClockOp) IsNow() bool      { return op == nowOp }
+func (op ClockOp) CanFail() bool    { return op == addOp }
+
+func (e *emitter) emitClockCall(b *body, call *ssa.Call, op ClockOp, arg func(ssa.Value) string) {
 	now := pattern("@st.ModelNow(1)")
 	if e.clock {
 		now = pattern("@st.ModelNow(s.Clock.Now)")
 	}
-	args := call.Call.Args
-	if op == nowOp {
-		e.line("%s=%s", dst, now)
-		return
-	}
-	v := arg(args[0])
-	switch op {
-	case sinceOp:
-		e.line("%s=%s.Sub(%s)", dst, now, v)
-	case untilOp:
-		e.line("%s=%s.Sub(%s)", dst, v, now)
-	case beforeOp, afterOp, equalOp, compareOp, subOp:
-		e.line("%s=%s.%s(%s)", dst, v, call.Call.StaticCallee().Name(), arg(args[1]))
-	case zeroOp:
-		e.line("%s=%s.IsZero()", dst, v)
-	case nanoOp, microOp, milliOp:
-		div := [...]int{1, 1000, 1000000}[op-nanoOp]
-		e.line("%s=int64(%s)/%d", dst, v, div)
-	case addOp:
-		e.line("if sum,ok:=%s.Add(%s);ok{%s=sum}else{", v, arg(args[1]), dst)
+	op.Emit(e.line, call, arg, now, func() {
 		if b.end != 0 {
 			e.line("s.TimeLimit=true;*f=@frame%sSSA{PC:-1};return", b.suffix)
 		} else if b.predicate {
@@ -478,15 +459,43 @@ func (e *emitter) emitClockCall(b *body, call *ssa.Call, op clockOp, arg func(ss
 		} else {
 			e.line("return %s", timeLimit)
 		}
-		e.line("}")
+	})
+}
+
+// Emit lowers a resolved time operation. The caller supplies the current
+// instant and the exit to take if an addition exceeds the model range.
+func (op ClockOp) Emit(line func(string, ...any), call *ssa.Call, arg func(ssa.Value) string, now string, limit func()) {
+	dst := arg(call)
+	args := call.Call.Args
+	if op == nowOp {
+		line("%s=%s", dst, now)
+		return
+	}
+	v := arg(args[0])
+	switch op {
+	case sinceOp:
+		line("%s=%s.Sub(%s)", dst, now, v)
+	case untilOp:
+		line("%s=%s.Sub(%s)", dst, v, now)
+	case beforeOp, afterOp, equalOp, compareOp, subOp:
+		line("%s=%s.%s(%s)", dst, v, call.Call.StaticCallee().Name(), arg(args[1]))
+	case zeroOp:
+		line("%s=%s.IsZero()", dst, v)
+	case nanoOp, microOp, milliOp:
+		div := [...]int{1, 1000, 1000000}[op-nanoOp]
+		line("%s=int64(%s)/%d", dst, v, div)
+	case addOp:
+		line("if sum,ok:=%s.Add(%s);ok{%s=sum}else{", v, arg(args[1]), dst)
+		limit()
+		line("}")
 	default:
-		fail(b.fn, call, "unsupported clock operation")
+		panic("unresolved clock operation")
 	}
 }
 
 var timeLimit = pattern(`@st.Limitation("time.Time.Add leaves the years the model can represent")`)
 
-func isTime(t types.Type) bool {
+func IsTime(t types.Type) bool {
 	n, ok := types.Unalias(t).(*types.Named)
 	if !ok {
 		return false

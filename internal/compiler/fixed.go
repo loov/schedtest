@@ -118,7 +118,7 @@ type body struct {
 	live         map[ssa.Instruction]map[ssa.Value]bool
 	tables       map[ssa.Instruction]*table
 	mapChecks    []*ssa.Lookup
-	clockOps     map[*ssa.Call]clockOp
+	clockOps     map[*ssa.Call]ClockOp
 	timer        map[ssa.Instruction]*channelTimer
 	timerChanges map[ssa.Instruction]*timerChange
 	staticCells  map[ssa.Value]*ssa.Alloc
@@ -374,7 +374,7 @@ func Fixed(root *ssa.Function, cfg FixedConfig) (src Source, err error) {
 			e.line("W%d [%d]bool", i, len(e.labels))
 			continue
 		}
-		if isTime(t) {
+		if IsTime(t) {
 			e.line("W%d @st.ModelTime", i)
 			continue
 		}
@@ -465,7 +465,7 @@ func method(call ssa.CallInstruction, param ssa.Value, name string) bool {
 	return fn != nil && obj != nil && len(idx) == 1 && fn.Object() == obj
 }
 
-func registerValue(t types.Type) bool { return registerScalar(t) || isTime(t) }
+func registerValue(t types.Type) bool { return registerScalar(t) || IsTime(t) }
 
 // Keep the declared integer type for SSA dispatch. Registers and
 // arithmetic use its underlying width, including after a suspension.
@@ -524,7 +524,7 @@ func (s *setup) emit(ins ssa.Instruction) {
 			e.conditions[id] = &condition{field: id, mutex: -1, site: x}
 			return
 		}
-		if isTime(t) || AtomicScalar(t) != nil || isWaitGroup(t) || isOnce(t) {
+		if IsTime(t) || AtomicScalar(t) != nil || isWaitGroup(t) || isOnce(t) {
 			e.fields[x] = len(e.types)
 			e.types = append(e.types, t)
 			return
@@ -582,10 +582,10 @@ func (s *setup) emit(ins ssa.Instruction) {
 			s.bindTable(x)
 		} else if id, ok := e.fields[x.Addr]; ok && e.conditions[id] != nil {
 			s.initCond(x, e.conditions[id])
-		} else if id, ok := e.fields[x.Addr]; ok && isTime(e.types[id]) {
+		} else if id, ok := e.fields[x.Addr]; ok && IsTime(e.types[id]) {
 			// Setup precedes every clock move, including a delay
 			// chosen before another actor's first step.
-			if call, ok := x.Val.(*ssa.Call); !ok || clockOperation(call) != nowOp {
+			if call, ok := x.Val.(*ssa.Call); !ok || ClockOperation(call) != nowOp {
 				fail(fn, x, "need a setup time.Now value")
 			}
 			s.initCode = append(s.initCode, Fragment("m.Initial.W%d=@st.ModelNow(1)", id))
@@ -1072,7 +1072,7 @@ func (e *emitter) lower(b *body) {
 			return "c.Actor"
 		}
 		if c, ok := v.(*ssa.Const); ok {
-			if c.Value == nil && isTime(c.Type()) {
+			if c.Value == nil && IsTime(c.Type()) {
 				return pattern("(@st.ModelTime{})")
 			}
 			if c.IsNil() {

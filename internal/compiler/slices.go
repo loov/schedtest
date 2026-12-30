@@ -433,7 +433,7 @@ func (l *layout) array(id int) string {
 }
 
 func (l *layout) frameType(v ssa.Value) string {
-	if isTime(v.Type()) {
+	if IsTime(v.Type()) {
 		return pattern("@st.ModelTime")
 	}
 	if l.recordRows[v] != nil {

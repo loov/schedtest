@@ -101,7 +101,7 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 				if t, ok := x.Type().(*types.Slice); ok && x.Op == token.MUL && scalar(t.Elem()) {
 					continue
 				}
-				if timerLoad(x) != nil || isTime(x.Type()) && (x.Op == token.MUL || afterCall(x) != nil) {
+				if timerLoad(x) != nil || IsTime(x.Type()) && (x.Op == token.MUL || afterCall(x) != nil) {
 					continue
 				}
 				if scalar(x.Type()) && (x.Op == token.MUL || x.Op == token.NOT || x.Op == token.XOR || x.Op == token.SUB) {
@@ -111,7 +111,7 @@ func (e *emitter) memoryBody(b *body, fn *ssa.Function, seen map[*ssa.Function]b
 				if t, ok := x.Val.Type().(*types.Slice); ok && scalar(t.Elem()) {
 					continue
 				}
-				if scalar(x.Val.Type()) || isTime(x.Val.Type()) {
+				if scalar(x.Val.Type()) || IsTime(x.Val.Type()) {
 					continue
 				}
 			case *ssa.Call, *ssa.Defer:
@@ -204,7 +204,7 @@ func (e *emitter) planMemory() {
 		if e.conditions[id] != nil && condLocker(v) {
 			continue
 		}
-		if !e.sharedStorage(v) || !(scalar(t) || e.conditions[id] != nil || AtomicScalar(t) != nil || e.channels[id] != nil || isTime(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t) || isRWMutex(t)) {
+		if !e.sharedStorage(v) || !(scalar(t) || e.conditions[id] != nil || AtomicScalar(t) != nil || e.channels[id] != nil || IsTime(t) || backing && scalar(array.Elem()) || isWaitGroup(t) || isMutex(t) || isRWMutex(t)) {
 			fail(e.root, nil, "SharedMemory needs captured scalar storage, a fixed channel, atomic, Mutex, RWMutex, Cond or WaitGroup")
 		}
 	}
@@ -312,7 +312,7 @@ func (e *emitter) memoryAddress(b *body, addr ssa.Value) (memoryWord, bool) {
 	if cell := b.staticCells[addr]; cell != nil {
 		return memoryWord{cell: cell}, true
 	}
-	if id, ok := b.captures[addr]; ok && (scalar(e.types[id]) || isTime(e.types[id])) {
+	if id, ok := b.captures[addr]; ok && (scalar(e.types[id]) || IsTime(e.types[id])) {
 		return memoryWord{field: id}, true
 	}
 	if r := b.views[addr]; r != nil && r.heap && !r.array && !r.element {

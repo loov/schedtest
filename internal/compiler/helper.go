@@ -266,12 +266,12 @@ func (p *expansion) emit(ins ssa.Instruction) {
 		if p.timerCall(x) {
 			return
 		}
-		if op := clockOperation(x); op != noClockOp {
+		if op := ClockOperation(x); op != noClockOp {
 			if p.e.lanes != nil {
 				fail(p.fn, x, "clock read needs fixed actors")
 			}
 			if p.clockOps == nil {
-				p.clockOps = make(map[*ssa.Call]clockOp)
+				p.clockOps = make(map[*ssa.Call]ClockOp)
 			}
 			p.clockOps[x] = op
 			if op == addOp && p.end != 0 {
