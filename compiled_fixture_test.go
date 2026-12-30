@@ -33,7 +33,7 @@ const (
 	progressDir = "internal/compilertest/progress"
 	sliceDir    = "internal/compilertest/slices"
 	structDir   = "internal/compilertest/structcase"
-	variantsDir = "internal/ssac/testdata/variants"
+	variantsDir = "internal/compilertest/variants"
 )
 
 // Each group uses its own package. A filter that selects only a diagnostic

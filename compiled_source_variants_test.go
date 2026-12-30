@@ -12,28 +12,27 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 )
 
-// Compare a model-only source variant with a whole-package Go overlay.
-// The first keeps the test callback and the default setup unchanged.
+// These tests replace the entire package's count declaration. Inject one
+// suite per build so the deliberately failing child is isolated.
 func TestCompiledSourceVariants(t *testing.T) {
-	t.Run("model", func(t *testing.T) {
-		setTestOverlay(t, map[string]string{})
-		runGoTests(t, variantsDir, "TestVariants", "TestEditedMachineLifetime", "TestMutation", "TestVariantHandles", "TestVariantHandleHelper", "TestUnusedVariantCallback", "TestReplacements", "TestReadOnlyReplacements", "TestOrdinary", "TestMoved", "TestEditedLiteral", "TestMethods", "TestControls", "TestWords", "TestSentinels")
-	})
-	t.Run("layout", func(t *testing.T) {
-		setTestOverlay(t, map[string]string{})
-		runGoTests(t, variantsDir, "TestLayout", "TestNestedLayout")
-	})
+	pkg, err := filepath.Abs("internal/ssac/testdata/variants")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "count.go")
+	writeTestFile(t, path, []byte("package variants\nimport \"strconv\"\nfunc count() int {return strconv.IntSize/32+3}\n"))
+	overlay := func(t *testing.T, suite string) {
+		t.Helper()
+		setTestOverlay(t, map[string]string{filepath.Join(pkg, "count.go"): path, filepath.Join(pkg, "suite_test.go"): filepath.Join(pkg, suite)})
+	}
 	t.Run("package", func(t *testing.T) {
-		pkg, err := filepath.Abs(variantsDir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(t.TempDir(), "count.go")
-		writeTestFile(t, path, []byte("package variants\nimport \"strconv\"\nfunc count() int {return strconv.IntSize/32+3}\n"))
-		setTestOverlay(t, map[string]string{filepath.Join(pkg, "count.go"): path, filepath.Join(pkg, "suite_test.go"): filepath.Join(pkg, "suite.txt")})
-		runGoTests(t, variantsDir, "TestChangedPackage")
-		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-json", "-run", "^TestChangedConfig$", ".")
-		result, log := collectTestResult(cmd, variantsDir, "TestChangedConfig")
+		overlay(t, "package.txt")
+		checkOverlaySuite(t, pkg, "TestChangedPackage")
+	})
+	t.Run("config", func(t *testing.T) {
+		overlay(t, "config.txt")
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-json", ".")
+		result, log := collectTestResult(cmd, pkg, "TestChangedConfig")
 		if result != "mismatch" || !strings.Contains(log, "declared source variants changed") || strings.Contains(log, "callback ran with changed declarations") {
 			t.Fatalf("%s\n%s", result, log)
 		}

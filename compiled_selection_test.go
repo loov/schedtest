@@ -44,16 +44,15 @@ func topLevelTests(t *testing.T, names []string) string {
 	return "^(" + strings.Join(names, "|") + ")$"
 }
 
-// A successful go test can also mean that the overlay failed to add
-// the requested test. Require matching run and pass events.
-func runGoTests(t *testing.T, dir string, names ...string) string {
+// Run every test in an overlaid package. The expected tests are assertions
+// about what the overlay added. A missing file can leave go test successful.
+func checkOverlaySuite(t *testing.T, dir string, names ...string) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-run", topLevelTests(t, names), ".")
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", ".")
 	result, log := collectTestResult(cmd, dir, names...)
 	if result != "pass" {
 		t.Fatalf("%s %v: %s\n%s", dir, names, result, log)
 	}
-	return log
 }
 
 func collectTestResult(cmd *exec.Cmd, dir string, names ...string) (outcome, diagnostic string) {

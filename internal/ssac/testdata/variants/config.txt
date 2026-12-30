@@ -1,21 +1,20 @@
 package variants
 
 import (
-	"strconv"
 	"testing"
 
 	st "github.com/loov/schedtest"
 )
 
-func TestChangedPackage(t *testing.T) {
-	st.Run(t, func(t *testing.T) { checkHost(t, strconv.IntSize/32+3) })
-}
+func three() int { return 3 }
+func four() int  { return 4 }
 
 func TestChangedConfig(t *testing.T) {
-	cfg := replace(three)
+	fn := three
 	if inChild {
-		cfg = replace(four)
+		fn = four
 	}
+	cfg := st.ModelConfig{Replace: map[string]string{"variants.count": st.Replacement(fn)}}
 	st.RunWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
 		t.Fatal("callback ran with changed declarations")
 	})

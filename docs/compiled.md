@@ -237,14 +237,14 @@ combination fails at compilation. The callback runs once.
   with its package function, method or named package variable.
   The compiler resolves the original declaration, matches the offset
   within it and checks the surrounding declaration byte for byte.
-  An edit inside the [setup body](../internal/ssac/testdata/variants/checked.go)
+  An edit inside the [setup body](../internal/compilertest/variants/checked.go)
   is allowed. Moving the setup to another variable or inheriting a
   method from an embedded type changes the declaration and fails
   [binding](../boundary_cache_test.go). Use a named setup for
   edits elsewhere in the enclosing declaration. When
   contract rewriting reparses a file, the check uses the rewritten
   bytes that the new offsets address.
-  A [named case input](../internal/ssac/testdata/variants/input_test.go)
+  A [named case input](../internal/compilertest/variants/input_test.go)
   can cross an overlay when both package scopes identify the same
   declaration and the type arguments and underlying types match.
   Ordinary and linear cases check pointer shape, field order, array
@@ -262,7 +262,7 @@ combination fails at compilation. The callback runs once.
   The failure includes its source location even if the caller uses
   the result. `Yield` replaces a direct call with no results with one
   scheduling point labeled `yield`, like `runtime.Gosched`. Both
-  evaluate their arguments first. These [tests](../internal/ssac/testdata/variants/control_test.go)
+  evaluate their arguments first. These [tests](../internal/compilertest/variants/control_test.go)
   check the choices and failure in a loop and a generic helper.
 * `Sentinels` declares error globals for identity comparisons. The
   [compiler](../internal/ssac/sentinel.go) can resolve direct
@@ -279,7 +279,7 @@ combination fails at compilation. The callback runs once.
 * Native replay cannot apply source overlays. Use compiled replay for
   edited sources.
 
-The [fixture](../internal/ssac/testdata/variants/setup_test.go)
+The [fixture](../internal/compilertest/variants/setup_test.go)
 runs parallel table rows, combines a replacement and a file edit,
 and compares direct and indirect calls before and after replacement.
 

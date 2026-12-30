@@ -189,7 +189,7 @@ func TestCompiledRowBufferSchedules(t *testing.T) {
 	writeTestFile(t, path, src)
 	files[dest] = path
 	setTestOverlay(t, files)
-	runGoTests(t, dir, "TestTransferGraph", "TestTransfer", "TestInterruptible", "TestDeadlineRace")
+	checkOverlaySuite(t, dir, "TestTransferGraph", "TestTransfer", "TestInterruptible", "TestDeadlineRace")
 }
 
 func TestCompiledRowBuffer(t *testing.T) {

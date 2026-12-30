@@ -92,7 +92,7 @@ func TestImportedSetupSignatures(t *testing.T) {
 }
 
 func TestVariantOwners(t *testing.T) {
-	const dir = "internal/ssac/testdata/variants"
+	const dir = variantsDir
 	pkg := loadTestPackage(t, dir)
 	meta := gosource.Package{ImportPath: pkg.Pkg.Path()}
 	owner := pkg.Func("literal")
