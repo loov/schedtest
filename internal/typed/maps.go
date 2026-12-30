@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -273,7 +273,7 @@ func (c *compiler) mapVisits(b *ssa.BasicBlock, shared bool, active map[*ssa.Fun
 		if n == 0 {
 			return
 		}
-		trips, ok := fixed.MapLoopTrips(tail, head, b)
+		trips, ok := codegen.MapLoopTrips(tail, head, b)
 		if !ok || trips < 1 || trips > 1024/n {
 			n = 0
 			return
@@ -393,7 +393,7 @@ func (m *table) emit(c *compiler) {
 	if m.iter {
 		cursor = m.name + "Iter"
 	}
-	fixed.EmitTable(c.line, m.name, cursor, m.key.String(), m.elem.String(), m.key.(*types.Basic).Info()&types.IsBoolean != 0, m.capacity)
+	codegen.EmitTable(c.line, m.name, cursor, m.key.String(), m.elem.String(), m.key.(*types.Basic).Info()&types.IsBoolean != 0, m.capacity)
 }
 
 // Mirror the generated types so layout and spills use their actual size.

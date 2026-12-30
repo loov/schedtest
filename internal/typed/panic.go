@@ -4,7 +4,7 @@ import (
 	"go/types"
 	"runtime"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -32,8 +32,8 @@ func (c *compiler) panicBox(x *ssa.MakeInterface) bool {
 }
 
 func (c *compiler) panicFault(x *ssa.Panic) fault {
-	prefix := fixed.AssertionPrefix(x.Parent(), x.Pos())
-	if fixed.IsNilPanic(x) {
+	prefix := codegen.AssertionPrefix(x.Parent(), x.Pos())
+	if codegen.IsNilPanic(x) {
 		return fault{text: prefix + new(runtime.PanicNilError).Error(), panicType: "*runtime.PanicNilError"}
 	}
 	v := x.X.(*ssa.MakeInterface).X

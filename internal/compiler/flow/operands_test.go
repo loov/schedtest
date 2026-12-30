@@ -99,20 +99,20 @@ func read(m map[int]int) int { return m[0] + change(m) }`).Func("read")
 		t.Fatal(err)
 	}
 	block := fn.Blocks[0]
-	fixed, checks := order.FixedBlocks(fn, false)
+	typed, checks := order.TypedBlocks(fn, false)
 	if len(checks) != 1 {
 		t.Fatalf("got %d checks, want one", len(checks))
 	}
 	lookup, ok := checks[0].(*ssa.Lookup)
-	if !ok || !slices.Contains(block.Instrs, checks[0]) || !slices.Contains(fixed[block], checks[0]) {
-		t.Fatal("fixed code must prove the original lookup stable")
+	if !ok || !slices.Contains(block.Instrs, checks[0]) || !slices.Contains(typed[block], checks[0]) {
+		t.Fatal("typed code must prove the original lookup stable")
 	}
 	var checked bool
 	order.EmitBlock(block, nil, func(ins ssa.Instruction) {
 		if c, ok := ins.(*OperandCheck); ok {
 			checked = c.Late == lookup && order.Copies[c.Early.(ssa.Instruction)] == lookup
-			if slices.Contains(fixed[block], c.Early.(ssa.Instruction)) || slices.Contains(fixed[block], ins) {
-				t.Fatal("fixed code contains a synthetic instruction")
+			if slices.Contains(typed[block], c.Early.(ssa.Instruction)) || slices.Contains(typed[block], ins) {
+				t.Fatal("typed code contains a synthetic instruction")
 			}
 		}
 	})

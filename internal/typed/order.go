@@ -29,7 +29,7 @@ func (c *compiler) order(fn *ssa.Function) error {
 	if err != nil {
 		return at(fn, fn.Pos(), err.Error())
 	}
-	blocks, checks := o.FixedBlocks(fn, c.memory)
+	blocks, checks := o.TypedBlocks(fn, c.memory)
 	if len(checks) > 0 && !c.actors[fn] {
 		return at(fn, checks[0].Pos(), "operand requires a runtime order check")
 	}

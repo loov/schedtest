@@ -6,7 +6,7 @@ import (
 	"go/types"
 	"slices"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -79,7 +79,7 @@ func (c *compiler) localType(v ssa.Value) types.Type {
 	if cell := c.cells[v]; cell != nil && cell.indexValue == v {
 		return types.Typ[types.Int]
 	}
-	if fixed.IsTime(v.Type()) {
+	if codegen.IsTime(v.Type()) {
 		return c.instantType()
 	}
 	if _, ok := v.Type().Underlying().(*types.Slice); ok {

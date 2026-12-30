@@ -5,13 +5,13 @@ import (
 	"go/types"
 	"path/filepath"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
 func (s *initializer) bindInput(p *ssa.Parameter, invariant *ssa.Function) error {
 	c := s.compiler
-	layout, err := fixed.CaseLayout(p, c.allow, &s.budget)
+	layout, err := codegen.CaseLayout(p, c.allow, &s.budget)
 	if err != nil {
 		return at(p.Parent(), p.Pos(), err.Error())
 	}
@@ -33,7 +33,7 @@ func (s *initializer) bindInput(p *ssa.Parameter, invariant *ssa.Function) error
 		pos := p.Parent().Prog.Fset.Position(p.Parent().Pos())
 		site := fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
 		c.zeroInput = true
-		c.initCode = append(c.initCode, fixed.Fragment(`if !@reflect.ValueOf(&%s).Elem().IsZero(){return 0,@fmt.Errorf("%%s: case input %%s must be the zero value",%q,%q)}`, expr, site, types.Unalias(t).String()))
+		c.initCode = append(c.initCode, codegen.Fragment(`if !@reflect.ValueOf(&%s).Elem().IsZero(){return 0,@fmt.Errorf("%%s: case input %%s must be the zero value",%q,%q)}`, expr, site, types.Unalias(t).String()))
 	})
 	if c.zeroInput && !c.linked {
 		return at(p.Parent(), p.Pos(), "need a linked factory for zero case fields")
@@ -56,7 +56,7 @@ func (s *initializer) bindInput(p *ssa.Parameter, invariant *ssa.Function) error
 // Only leaves survive in the snapshot. Once copied, pointer aliases
 // address these cells and no longer depend on the caller's storage.
 func (v *cell) setInput(expr string, zero func(types.Type, string)) {
-	if fixed.ZeroCaseField(v.typ) {
+	if codegen.ZeroCaseField(v.typ) {
 		if zero != nil {
 			zero(v.typ, expr)
 		}

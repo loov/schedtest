@@ -6,7 +6,7 @@ import (
 	"go/token"
 	"go/types"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -110,7 +110,7 @@ func (c *compiler) setup(setup *ssa.Function, cfg Config, start, group types.Obj
 		if c.zeroInput {
 			// Report invalid case storage before the missing registration.
 			pos := setup.Prog.Fset.Position(setup.Pos())
-			c.initCode = append(c.initCode, fixed.Fragment(`return 0,@fmt.Errorf("%%s: scenario registered no actors",%q)`, pos.String()))
+			c.initCode = append(c.initCode, codegen.Fragment(`return 0,@fmt.Errorf("%%s: scenario registered no actors",%q)`, pos.String()))
 			return nil
 		}
 		return at(setup, setup.Pos(), "missing actor")
@@ -184,7 +184,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 			}
 			return nil
 		}
-		if val := c.cells[x.Val]; v != nil && fixed.IsTime(v.typ) && val != nil && val.initialNow {
+		if val := c.cells[x.Val]; v != nil && codegen.IsTime(v.typ) && val != nil && val.initialNow {
 			v.initialNow = true
 			return nil
 		}
@@ -240,7 +240,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		c.cells[x] = &cell{typ: x.Type(), body: closure{fn, env}}
 		return nil
 	case *ssa.Call:
-		if fixed.ClockOperation(x).IsNow() {
+		if codegen.ClockOperation(x).IsNow() {
 			c.cells[x] = &cell{typ: x.Type(), initialNow: true}
 			return nil
 		}
@@ -358,12 +358,12 @@ func (c *compiler) storageType(v *cell) types.Type {
 		return v.table.typ(false)
 	}
 	t := v.typ.Underlying()
-	if fixed.IsTime(v.typ) {
+	if codegen.IsTime(v.typ) {
 		return c.instantType()
 	}
 	if c.cond.typ != nil && types.Identical(v.typ, c.cond.typ) {
 		t = types.NewArray(types.Typ[types.Bool], int64(len(c.entries)))
-	} else if word := fixed.AtomicScalar(v.typ); word != nil {
+	} else if word := codegen.AtomicScalar(v.typ); word != nil {
 		t = word
 	} else if c.group.typ != nil && types.Identical(v.typ, c.group.typ) {
 		t = types.Typ[types.Int32]
@@ -483,7 +483,7 @@ func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, err
 		return v, nil
 	case c.cond.typ != nil && types.Identical(t, c.cond.typ):
 		return c.newCond(label), nil
-	case c.isOnce(t), c.isRW(t), registerType(t), fixed.AtomicScalar(t) != nil, c.group.typ != nil && types.Identical(t, c.group.typ), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
+	case c.isOnce(t), c.isRW(t), registerType(t), codegen.AtomicScalar(t) != nil, c.group.typ != nil && types.Identical(t, c.group.typ), c.mutex.typ != nil && types.Identical(t, c.mutex.typ):
 		v.field = fmt.Sprintf("X%d", len(c.shared))
 		c.shared = append(c.shared, v)
 	default:

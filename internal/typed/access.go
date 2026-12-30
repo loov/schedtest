@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	link "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -153,7 +153,7 @@ func channelMask(ch *channel) uint64 {
 	return uint64(1) << ch.id
 }
 
-func (c *compiler) emitAccess(src *link.Source, j journal) {
+func (c *compiler) emitAccess(src *codegen.Source, j journal) {
 	src.Line("bind:=func(j *@st.Journal,w *@worldSSA){")
 	arrays := map[int]bool{}
 	for _, i := range c.tracked {

@@ -5,7 +5,7 @@ import (
 	"go/types"
 	"slices"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -27,7 +27,7 @@ func (c *compiler) rowObserver(e entry, positions map[*cell]bool) bool {
 }
 
 func (c *compiler) observesRows(fn *ssa.Function) bool {
-	fold := fixed.LaneRangeIndex(fn, c.code)
+	fold := codegen.LaneRangeIndex(fn, c.code)
 	for _, b := range fn.Blocks {
 		for _, ins := range c.code(b) {
 			if c.moved[ins] != nil {

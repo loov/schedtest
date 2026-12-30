@@ -1,7 +1,6 @@
 package compiler
 
 import (
-	"fmt"
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
@@ -36,28 +35,6 @@ func AtomicScalar(t types.Type) *types.Basic {
 	return nil
 }
 
-type atomicOp struct {
-	field       int
-	kind, label string
-}
-
-// Match direct methods and package functions by declaration. A dynamic
-// address cannot identify the world slot or the reduction mask.
-func (e *emitter) atomicCall(x ssa.CallInstruction, fields map[ssa.Value]int) *atomicOp {
-	if len(x.Common().Args) == 0 {
-		return nil
-	}
-	id, ok := fields[x.Common().Args[0]]
-	if !ok {
-		return nil
-	}
-	kind, label := MatchAtomic(x, e.types[id])
-	if kind == "" {
-		return nil
-	}
-	return &atomicOp{id, kind, label}
-}
-
 // MatchAtomic recognizes package functions and methods on an address
 // whose declared element type is t. An empty kind means no match.
 func MatchAtomic(x ssa.CallInstruction, t types.Type) (kind, label string) {
@@ -85,47 +62,6 @@ func MatchAtomic(x ssa.CallInstruction, t types.Type) (kind, label string) {
 		}
 	}
 	return "", ""
-}
-
-func (e *emitter) planAtomics(b *body) {
-	for _, ins := range b.code {
-		if x, ok := ins.(ssa.CallInstruction); ok {
-			if x.Value() != nil && b.results[x.Value()] != nil {
-				continue
-			}
-			if op := e.atomicCall(x, b.captures); op != nil {
-				if x.Value() == nil {
-					if _, ok := x.(*ssa.Defer); !ok || op.kind != "Store" || b.end == 0 {
-						fail(b.fn, x, "need direct call or deferred atomic store")
-					}
-				}
-				if b.end == 0 && op.kind != "Load" {
-					fail(b.fn, x, "atomic write in invariant")
-				}
-				if b.atomic == nil {
-					b.atomic = map[ssa.Instruction]*atomicOp{}
-				}
-				b.atomic[x] = op
-				continue
-			}
-		}
-		for _, v := range ins.Operands(nil) {
-			if id, ok := b.captures[*v]; ok && AtomicScalar(e.types[id]) != nil {
-				fail(b.fn, ins, "need a direct scalar atomic operation")
-			}
-		}
-	}
-}
-
-func (e *emitter) emitAtomic(g *gate, op *atomicOp, x ssa.CallInstruction, arg func(ssa.Value) string) {
-	dst := fmt.Sprintf("s.W%d", op.field)
-	if op.kind != "Store" {
-		g.read |= 1 << op.field
-	}
-	if op.kind != "Load" {
-		g.write |= 1 << op.field
-	}
-	EmitAtomic(e.line, op.kind, dst, x, arg)
 }
 
 // EmitAtomic applies one operation to an ordinary Go word. The caller

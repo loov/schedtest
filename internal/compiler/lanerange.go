@@ -2,56 +2,16 @@ package compiler
 
 import (
 	"go/token"
+	"go/types"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
 
-type laneFoldKind int
+type laneCode func(*ssa.BasicBlock) []ssa.Instruction
 
-const (
-	laneSum laneFoldKind = iota
-	laneCount
-	laneAny
-	laneMax
-)
-
-type laneResult interface {
-	ssa.Value
-	ssa.Instruction
-}
-
-// A fold reads the packed column in one step. The result has the type
-// and source position of the original accumulator. None of the loop's
-// temporaries survive, even when the caller pauses with the result.
-type laneFold struct {
-	laneResult
-	kind      laneFoldKind
-	slot      int
-	target    int64
-	increment int64
-}
-
-func (f *laneFold) Operands(dst []*ssa.Value) []*ssa.Value { return dst }
-
-func (f *laneFold) lower(e *emitter, result string) {
-	workers := e.lanes.workers.suffix
-	e.line("%s=0;for i:=range s.Actors%s {v:=s.Actors%s[i].slots.Slot%d", result, workers, workers, f.slot)
-	switch f.kind {
-	case laneSum:
-		e.line("%s+=v", result)
-	case laneCount:
-		e.line("if v==%d{%s+=%d}", f.target, result, f.increment)
-	case laneAny:
-		e.line("if v==%d{%s=1;break}", f.target, result)
-	case laneMax:
-		e.line("if v>%s{%s=v}", result, result)
-	}
-	e.line("}")
-}
-
-func laneInstructions(g *invocation, block *ssa.BasicBlock) []ssa.Instruction {
-	return slices.DeleteFunc(slices.Clone(g.code(block)), func(ins ssa.Instruction) bool {
+func (g laneCode) instructions(block *ssa.BasicBlock) []ssa.Instruction {
+	return slices.DeleteFunc(slices.Clone(g(block)), func(ins ssa.Instruction) bool {
 		_, debug := ins.(*ssa.DebugRef)
 		return debug
 	})
@@ -72,7 +32,7 @@ func laneIterator(head *ssa.BasicBlock, test, step []ssa.Instruction, limit *ssa
 	if (len(test) != 4 && len(test) != 5) || len(step) < 3 {
 		return nil, nil
 	}
-	column := limit.Call.Args[0]
+
 	inc, iok := test[len(test)-3].(*ssa.BinOp)
 	cmp, cok := test[len(test)-2].(*ssa.BinOp)
 	branch, bok := test[len(test)-1].(*ssa.If)
@@ -87,7 +47,7 @@ func laneIterator(head *ssa.BasicBlock, test, step []ssa.Instruction, limit *ssa
 	}
 	addr, aok := step[0].(*ssa.IndexAddr)
 	load, lok := step[1].(*ssa.UnOp)
-	if !aok || addr.X != column || addr.Index != inc || !lok || load.Op != token.MUL || load.X != addr || !wordType(load.Type()) {
+	if !aok || addr.X != limit.Call.Args[0] || addr.Index != inc || !lok || load.Op != token.MUL || load.X != addr || !wordType(load.Type()) {
 		return nil, nil
 	}
 	var acc *ssa.Phi
@@ -106,7 +66,12 @@ func laneIterator(head *ssa.BasicBlock, test, step []ssa.Instruction, limit *ssa
 
 // A comparison can update the accumulator and continue, or return
 // the same successful result for a match at any position.
-func (f *laneFold) conditional(g *invocation, body *ssa.BasicBlock, step []ssa.Instruction, load *ssa.UnOp, acc *ssa.Phi) bool {
+type laneFold struct {
+	result   ssa.Value
+	anyMatch bool
+}
+
+func (f *laneFold) conditional(g laneCode, body *ssa.BasicBlock, step []ssa.Instruction, load *ssa.UnOp, acc *ssa.Phi) bool {
 	if len(step) != 4 {
 		return false
 	}
@@ -119,29 +84,29 @@ func (f *laneFold) conditional(g *invocation, body *ssa.BasicBlock, step []ssa.I
 	if len(then.Preds) != 1 || len(then.Succs) != 1 {
 		return false
 	}
-	update := laneInstructions(g, then)
+	update := g.instructions(then)
 	if predicate.Op == token.EQL {
 		c, ok := predicate.Y.(*ssa.Const)
 		if !ok {
 			return false
 		}
-		f.target, ok = integerValue(c)
+		_, ok = integerValue(c)
 		if !ok {
 			return false
 		}
 	}
 	if acc == nil {
 		done := head.Succs[1]
-		f.kind = laneAny
+		f.anyMatch = true
 		return predicate.Op == token.EQL && len(update) == 1 && then.Succs[0] == done && len(done.Preds) == 2 && done.Preds[1] == then
 	}
 	if then.Succs[0] != head || len(head.Preds) != 3 || head.Preds[2] != then || acc.Edges[1] != acc {
 		return false
 	}
-	f.laneResult = acc
+	f.result = acc
 	switch predicate.Op {
 	case token.GTR:
-		f.kind = laneMax
+
 		return len(update) == 1 && predicate.Y == acc && acc.Edges[2] == load
 	case token.EQL:
 		if len(update) != 2 {
@@ -155,21 +120,11 @@ func (f *laneFold) conditional(g *invocation, body *ssa.BasicBlock, step []ssa.I
 		if !ok {
 			return false
 		}
-		f.kind = laneCount
-		f.increment, ok = integerValue(c)
+
+		_, ok = integerValue(c)
 		return ok
 	}
 	return false
-}
-
-type laneRange struct {
-	column             ssa.Value
-	addr               *ssa.IndexAddr
-	before, after      []ssa.Instruction
-	fold               *laneFold
-	store              *ssa.Store
-	done               *ssa.BasicBlock
-	testCost, stepCost int
 }
 
 // LaneRangeIndex identifies a complete, order-independent reduction.
@@ -179,18 +134,8 @@ func LaneRangeIndex(fn *ssa.Function, code func(*ssa.BasicBlock) []ssa.Instructi
 	if len(fn.Blocks) < 4 || len(fn.Blocks) > 5 {
 		return nil
 	}
-	g := &invocation{blocks: fn.Blocks, ordered: make(map[*ssa.BasicBlock][]ssa.Instruction)}
-	for _, b := range fn.Blocks {
-		g.ordered[b] = code(b)
-	}
-	if r := matchLaneRange(g); r != nil {
-		return r.addr
-	}
-	return nil
-}
-
-func matchLaneRange(g *invocation) *laneRange {
-	entry := g.blocks[0]
+	g := laneCode(code)
+	entry := fn.Blocks[0]
 	if len(entry.Succs) != 1 {
 		return nil
 	}
@@ -203,7 +148,7 @@ func matchLaneRange(g *invocation) *laneRange {
 		return nil
 	}
 
-	before, test, step := laneInstructions(g, entry), laneInstructions(g, head), laneInstructions(g, body)
+	before, test, step := g.instructions(entry), g.instructions(head), g.instructions(body)
 	if len(before) < 2 {
 		return nil
 	}
@@ -211,17 +156,17 @@ func matchLaneRange(g *invocation) *laneRange {
 	if !ok || builtin(limit) != "len" {
 		return nil
 	}
-	column := limit.Call.Args[0]
+
 	load, acc := laneIterator(head, test, step, limit)
 	if load == nil {
 		return nil
 	}
 	before = before[:len(before)-2]
-	after := laneInstructions(g, done)
+	after := g.instructions(done)
 	f := &laneFold{}
 	var store *ssa.Store
 	switch {
-	case len(g.blocks) == 4 && len(body.Succs) == 1 && body.Succs[0] == head:
+	case len(fn.Blocks) == 4 && len(body.Succs) == 1 && body.Succs[0] == head:
 		if acc != nil {
 			if len(step) != 4 {
 				return nil
@@ -230,7 +175,7 @@ func matchLaneRange(g *invocation) *laneRange {
 			if !ok || add.Op != token.ADD || add.X != acc || add.Y != load || acc.Edges[1] != add {
 				return nil
 			}
-			f.kind, f.laneResult = laneSum, acc
+			f.result = acc
 		} else {
 			// The accumulator lives in memory. An unconditional reset and
 			// a store to the same global enclose only the max operation.
@@ -238,13 +183,13 @@ func matchLaneRange(g *invocation) *laneRange {
 			if store == nil {
 				return nil
 			}
-			f.kind, f.laneResult = laneMax, store.Val.(*ssa.Call)
+			f.result = store.Val
 		}
-	case len(g.blocks) == 5 && len(body.Succs) == 2 && body.Succs[1] == head:
+	case len(fn.Blocks) == 5 && len(body.Succs) == 2 && body.Succs[1] == head:
 		if !f.conditional(g, body, step, load, acc) {
 			return nil
 		}
-		if f.kind == laneAny {
+		if f.anyMatch {
 			if len(after) < 2 {
 				return nil
 			}
@@ -252,7 +197,7 @@ func matchLaneRange(g *invocation) *laneRange {
 			if !ok || !laneConstant(result.Edges[0], 0) || !laneConstant(result.Edges[1], 1) {
 				return nil
 			}
-			f.laneResult = result
+			f.result = result
 			after = after[1:]
 		}
 
@@ -270,7 +215,7 @@ func matchLaneRange(g *invocation) *laneRange {
 	// In particular, a successful search must not expose its index.
 	for _, ins := range after {
 		for _, operand := range ins.Operands(nil) {
-			if operand == nil || *operand == f.laneResult {
+			if operand == nil || *operand == f.result {
 				continue
 			}
 			if def, ok := (*operand).(ssa.Instruction); ok && def.Block() != entry && def.Block() != done {
@@ -278,48 +223,7 @@ func matchLaneRange(g *invocation) *laneRange {
 			}
 		}
 	}
-	r := &laneRange{
-		column: column, addr: load.X.(*ssa.IndexAddr),
-		before: before, after: after, fold: f, store: store, done: done,
-		testCost: len(test), stepCost: len(step),
-	}
-	if len(body.Succs) == 2 {
-		r.stepCost += len(g.code(body.Succs[0]))
-	}
-	return r
-}
-
-// Replace a single range over a known column. Code before and
-// after the loop still goes through the inliner, including locks.
-func (p *expansion) expandLaneRange(g *invocation, args map[ssa.Value]ssa.Value, emit func(ssa.Instruction)) {
-	if len(p.observer.columns) == 0 || len(g.blocks) < 4 || len(g.blocks) > 5 || len(g.loops) == 0 {
-		return
-	}
-	r := matchLaneRange(g)
-	if r == nil {
-		return
-	}
-	slot, ok := p.observer.columns[args[r.column]]
-	if !ok {
-		return
-	}
-	f := r.fold
-	f.slot = slot
-	for _, ins := range r.before {
-		emit(ins)
-	}
-	// Charge even an early exit for visiting every row.
-	n := p.e.lanes.n
-	cost := 2 + (n+1)*r.testCost + n*r.stepCost
-	p.elided[p.block] += cost - 1 // the fold itself costs one
-	p.observer.rows = uint64(1)<<n - 1
-	p.code = append(p.code, f)
-	args[f.laneResult] = f
-	if r.store != nil {
-		emit(r.store)
-	}
-	g.blocks = []*ssa.BasicBlock{r.done}
-	g.ordered = map[*ssa.BasicBlock][]ssa.Instruction{r.done: r.after}
+	return load.X.(*ssa.IndexAddr)
 }
 
 func laneMaxStore(before, step []ssa.Instruction, load *ssa.UnOp) *ssa.Store {
@@ -346,4 +250,37 @@ func laneMaxStore(before, step []ssa.Instruction, load *ssa.UnOp) *ssa.Store {
 		return nil
 	}
 	return store
+}
+func scanIndex(head *ssa.BasicBlock, v ssa.Value) *ssa.Phi {
+	var index *ssa.Phi
+	var next *ssa.BinOp
+	switch x := v.(type) {
+	case *ssa.BinOp:
+		next = x
+		index, _ = x.X.(*ssa.Phi)
+		if index == nil || index.Block() != head || !laneConstant(index.Edges[0], -1) {
+			return nil
+		}
+	case *ssa.Phi:
+		index = x
+		if index.Block() != head || !laneConstant(index.Edges[0], 0) {
+			return nil
+		}
+		next, _ = index.Edges[1].(*ssa.BinOp)
+	default:
+		return nil
+	}
+	if next == nil || next.Op != token.ADD || next.X != index || !laneConstant(next.Y, 1) {
+		return nil
+	}
+	for _, edge := range index.Edges[1:] {
+		if edge != next {
+			return nil
+		}
+	}
+	return index
+}
+func wordType(t types.Type) bool {
+	b, ok := t.(*types.Basic)
+	return ok && b.Info()&(types.IsBoolean|types.IsInteger) != 0
 }

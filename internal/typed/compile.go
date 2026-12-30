@@ -14,19 +14,19 @@ import (
 	"path/filepath"
 	"slices"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/compiler/flow"
 	"golang.org/x/tools/go/ssa"
 )
 
 // Config controls stack capacity and scheduling between memory accesses.
 type Config struct {
-	SameError    fixed.ErrorIdentity
-	Controls     []fixed.CallControl
+	SameError    codegen.ErrorIdentity
+	Controls     []codegen.CallControl
 	Intrinsic    func(*ssa.Function) bool
 	Replacements map[*ssa.Function]*ssa.Function
-	Locks        fixed.LockObservations
-	Globals      []fixed.Global
+	Locks        codegen.LockObservations
+	Globals      []codegen.Global
 	Invariant    *ssa.Function
 	Operands     func(*ssa.Function) (*flow.Order, error)
 	Depth        int
@@ -203,7 +203,7 @@ type compiler struct {
 	dynamicBuffer        bool
 	zeroInput            bool
 	dynamicLabels        bool
-	sameError            fixed.ErrorIdentity
+	sameError            codegen.ErrorIdentity
 	controls             map[*ssa.Call]string
 	bits                 bool
 	intrinsic            func(*ssa.Function) bool
@@ -212,14 +212,14 @@ type compiler struct {
 	concrete             map[ssa.Value]types.Type
 	methods              map[*ssa.Call]*ssa.Function
 	replacements         map[*ssa.Function]*ssa.Function
-	formats              fixed.Formats
+	formats              codegen.Formats
 	timers               []*timer
 	timerOps             map[ssa.Instruction]*timer
 	timerReceive         map[ssa.Instruction]*timer
 	timerSlots           int
 	live                 map[ssa.Instruction]liveSet
 	instant              *types.Named
-	clockOps             map[*ssa.Call]fixed.ClockOp
+	clockOps             map[*ssa.Call]codegen.ClockOp
 	cleanups             []*ssa.Function
 	cleanupChoice        bool
 	stackedLocals        bool
@@ -342,7 +342,7 @@ func literal(x ssa.Value) (string, bool) {
 
 func (c *compiler) resultType(t types.Type) bool { return registerType(t) || c.valueRecord(t) }
 
-func registerType(t types.Type) bool { return scalar(t) || fixed.IsTime(t) }
+func registerType(t types.Type) bool { return scalar(t) || codegen.IsTime(t) }
 func scalar(t types.Type) bool       { return wordScalar(t) || textType(t) }
 func textType(t types.Type) bool     { return types.Identical(t.Underlying(), types.Typ[types.String]) }
 
@@ -466,7 +466,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 						c.pause(x, "yield", 1)
 						c.omit[x] = true
 					} else {
-						c.failures[x] = assertion{text: fixed.AssertionPrefix(fn, x.Pos()) + "unexpected call to " + reject}
+						c.failures[x] = assertion{text: codegen.AssertionPrefix(fn, x.Pos()) + "unexpected call to " + reject}
 					}
 					continue
 				}
@@ -585,7 +585,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Alloc:
-				if fixed.UnusedReceiver(x, c.callee) != nil && c.valueRecord(x.Type().(*types.Pointer).Elem()) {
+				if codegen.UnusedReceiver(x, c.callee) != nil && c.valueRecord(x.Type().(*types.Pointer).Elem()) {
 					c.omit[x] = true
 					continue
 				}
@@ -820,12 +820,12 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.ChangeInterface:
-				if fixed.NilPanicOperand(x) {
+				if codegen.NilPanicOperand(x) {
 					c.omit[x] = true
 					continue
 				}
 			case *ssa.Panic:
-				if box, ok := x.X.(*ssa.MakeInterface); ok && c.panicBox(box) || fixed.IsNilPanic(x) {
+				if box, ok := x.X.(*ssa.MakeInterface); ok && c.panicBox(box) || codegen.IsNilPanic(x) {
 					continue
 				}
 			case *ssa.Call:
@@ -860,7 +860,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		return nil
 	}
 	target := c.callee(x)
-	if target == x.Call.Value && fixed.BitCall(x) {
+	if target == x.Call.Value && codegen.BitCall(x) {
 		c.bits = true
 		if scalar(x.Type()) {
 			c.variable(x)
@@ -954,12 +954,12 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if target == nil || c.actors[target] {
 		return at(fn, x.Pos(), "need a direct helper call")
 	}
-	if op := fixed.ClockOperation(x); op != 0 {
+	if op := codegen.ClockOperation(x); op != 0 {
 		if op.CanFail() && c.observers[fn] {
 			return at(fn, x.Pos(), "time addition in scenario check")
 		}
 		if c.clockOps == nil {
-			c.clockOps = map[*ssa.Call]fixed.ClockOp{}
+			c.clockOps = map[*ssa.Call]codegen.ClockOp{}
 		}
 		c.clockOps[x] = op
 		c.variable(x)
@@ -1040,7 +1040,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			return at(fn, x.Pos(), "need a non-variadic package helper")
 		}
 		for i, p := range target.Params {
-			if a, ok := args[i].(*ssa.Alloc); i == 0 && ok && c.omit[a] && fixed.UnusedReceiver(a, c.callee) == target {
+			if a, ok := args[i].(*ssa.Alloc); i == 0 && ok && c.omit[a] && codegen.UnusedReceiver(a, c.callee) == target {
 				continue
 			}
 			if _, ok := p.Type().Underlying().(*types.Signature); ok {

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -18,24 +18,24 @@ type assertion struct {
 // themselves. A later argument can suspend after earlier evaluations.
 func (c *compiler) assertion(x *ssa.Call) error {
 	args := x.Call.Args
-	a := assertion{text: fixed.AssertionPrefix(x.Parent(), x.Pos())}
+	a := assertion{text: codegen.AssertionPrefix(x.Parent(), x.Pos())}
 	if x.Call.StaticCallee().Object() == c.fatalf {
 		format, ok := literal(args[1])
-		if !ok || !fixed.SimpleFormat(format) {
+		if !ok || !codegen.SimpleFormat(format) {
 			return at(x.Parent(), x.Pos(), "need a bounded assertion format")
 		}
 		a.format = args[1].(*ssa.Const)
 	}
 	last := args[len(args)-1]
 	if k, ok := last.(*ssa.Const); !ok || !k.IsNil() {
-		view, stores := fixed.LiteralArgs(last, x)
+		view, stores := codegen.LiteralArgs(last, x)
 		if view == nil {
 			return at(x.Parent(), x.Pos(), "need private assertion arguments")
 		}
-		fixed.OmitLiteral(view, stores, c.omit)
+		codegen.OmitLiteral(view, stores, c.omit)
 		size := 0
 		for _, store := range stores {
-			v := fixed.AssertionOperand(store)
+			v := codegen.AssertionOperand(store)
 			if v == nil || !scalar(v.Type()) {
 				return at(x.Parent(), x.Pos(), "need scalar assertion operands")
 			}
@@ -84,7 +84,7 @@ func (c *compiler) emitAssertion(a assertion) {
 	values := strings.Join(args, ",")
 	pkg := c.world + "Fmt"
 	if c.linked {
-		pkg = fixed.Fragment("@fmt")
+		pkg = codegen.Fragment("@fmt")
 	}
 	c.saveFault(f, func() {
 		if a.format != nil {

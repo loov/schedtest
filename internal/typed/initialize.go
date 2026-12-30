@@ -8,7 +8,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -231,13 +231,13 @@ func (c *compiler) fold(v ssa.Value) *ssa.Const {
 }
 
 func setupConstant(v constant.Value, t types.Type) *ssa.Const {
-	k := fixed.SetupConstant(v, t.Underlying())
+	k := codegen.SetupConstant(v, t.Underlying())
 	return ssa.NewConst(k.Value, t)
 }
 
 func (s *initializer) value(v ssa.Value) *cell {
 	if fn, ok := v.(*ssa.Function); ok {
-		if (functionPackage(fn) != s.pkg && !fixed.CondThunk(fn)) || len(fn.FreeVars) != 0 {
+		if (functionPackage(fn) != s.pkg && !codegen.CondThunk(fn)) || len(fn.FreeVars) != 0 {
 			return nil
 		}
 		return &cell{typ: fn.Type(), body: closure{fn: fn}}
@@ -299,7 +299,7 @@ func (s *initializer) expression(v ssa.Value) bool {
 				return false
 			}
 		} else if s.linked && s.inputType != "" && x.Op == token.ADD && textType(x.Type()) {
-			s.initCode = append(s.initCode, fixed.Fragment("if %s{return 0,@st.Limitation(%q)}", fixed.TextOverflow(a, b), fixed.ConcatLimit))
+			s.initCode = append(s.initCode, codegen.Fragment("if %s{return 0,@st.Limitation(%q)}", codegen.TextOverflow(a, b), codegen.ConcatLimit))
 		} else if !plainBinary(x) {
 			return false
 		}

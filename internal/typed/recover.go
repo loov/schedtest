@@ -7,7 +7,7 @@ import (
 	"go/types"
 	"strconv"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -21,7 +21,7 @@ type recovery struct {
 }
 
 func (c *compiler) discardsRecovery(body *ssa.Function) bool {
-	call := fixed.SoleCall(body)
+	call := codegen.SoleCall(body)
 	if call == nil {
 		return false
 	}
@@ -44,9 +44,9 @@ func (c *compiler) planRecovery(d *ssa.Defer) bool {
 		if !onlyDefer(lit, d) || c.intrinsic != nil && c.intrinsic(d.Call.StaticCallee()) {
 			return false
 		}
-		if assign, ok := fixed.RecoverBool(lit); ok {
+		if assign, ok := codegen.RecoverBool(lit); ok {
 			r.assign = assign
-		} else if fixed.StoresRecovery(lit) {
+		} else if codegen.StoresRecovery(lit) {
 			r.payload, r.assign = true, true
 			c.recoverValues = true
 		} else {
@@ -58,7 +58,7 @@ func (c *compiler) planRecovery(d *ssa.Defer) bool {
 		if body == nil {
 			return false
 		}
-		if site, test := fixed.DeferredPanic(body); site != nil && test == token.EQL {
+		if site, test := codegen.DeferredPanic(body); site != nil && test == token.EQL {
 			if !c.panicBox(site.X.(*ssa.MakeInterface)) {
 				return false
 			}
@@ -269,7 +269,7 @@ func (c *compiler) canUnbox(x *ssa.TypeAssert) bool {
 		return true
 	}
 	// Runtime errors never escape as Go interface values.
-	if !fixed.RuntimeAssertion(x) {
+	if !codegen.RuntimeAssertion(x) {
 		return false
 	}
 	for _, v := range results(x) {

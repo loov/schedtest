@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
 func (c *compiler) literalChoice(x *ssa.Call) {
-	view, stores := fixed.LiteralArgs(x.Call.Args[2], x)
+	view, stores := codegen.LiteralArgs(x.Call.Args[2], x)
 	if len(stores) == 0 {
 		return
 	}
@@ -25,7 +25,7 @@ func (c *compiler) literalChoice(x *ssa.Call) {
 		names[i] = name
 	}
 	c.options[x] = names
-	fixed.OmitLiteral(view, stores, c.omit)
+	codegen.OmitLiteral(view, stores, c.omit)
 	if view.X.(*ssa.Alloc).Heap {
 		for _, store := range stores {
 			c.access(store, "write")
@@ -104,13 +104,13 @@ func (c *compiler) saveChoices(ins ssa.Instruction, n ssa.Value) {
 	pos := ins.Parent().Prog.Fset.Position(ins.Pos())
 	site := fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
 	if c.linked {
-		c.line("s.choices=%s(%s,%q)", fixed.Fragment("@st.CheckChoiceCount"), c.expr(n), site)
+		c.line("s.choices=%s(%s,%q)", codegen.Fragment("@st.CheckChoiceCount"), c.expr(n), site)
 	} else {
 		c.line("s.choices=%s;if s.choices<1{panic(%q)}", c.expr(n), site+": invalid choice count")
 	}
 }
 
-func (c *compiler) bindChoices(src *fixed.Source) {
+func (c *compiler) bindChoices(src *codegen.Source) {
 	if len(c.options) == 0 && len(c.choiceArrays) == 0 {
 		return
 	}

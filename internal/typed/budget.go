@@ -1,7 +1,7 @@
 package typed
 
 import (
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -65,12 +65,12 @@ func (c *compiler) needsMeter() bool {
 // bound overcounts disjoint loops but also covers nested ones.
 func (c *compiler) loopCost(fn *ssa.Function, cost int) int {
 	backEdges(fn, func(b, next *ssa.BasicBlock) {
-		limit := fixed.LoopLimit(b, next)
+		limit := codegen.LoopLimit(b, next)
 		n := c.bound(limit, -1)
 		// A conditional fold can have two back edges with the same
 		// increment. Bound both by the full column length.
 		if n < 0 && c.lanes != nil {
-			if addr := fixed.LaneRangeIndex(fn, c.code); addr != nil && fn.Blocks[0].Succs[0] == next {
+			if addr := codegen.LaneRangeIndex(fn, c.code); addr != nil && fn.Blocks[0].Succs[0] == next {
 				if v := c.cells[addr.X]; v != nil && v.array && v.length == nil {
 					n = len(v.members)
 				}

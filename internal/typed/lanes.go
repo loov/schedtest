@@ -7,7 +7,7 @@ import (
 	"maps"
 	"slices"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -73,7 +73,7 @@ func (s *initializer) laneCall(x *ssa.Call, method types.Object) (bool, error) {
 	return false, nil
 }
 
-func (c *compiler) bindLanes(src *fixed.Source) {
+func (c *compiler) bindLanes(src *codegen.Source) {
 	if c.lanes == nil {
 		// Each Group registration has one closure and one set of
 		// captures. An index or a channel delivery can distinguish
@@ -444,7 +444,7 @@ type column struct {
 
 // Compare and permute the same fields. A notification can distinguish
 // otherwise equal waiters, so the ticket must travel with its frame.
-func (c *compiler) rowOrder(src *fixed.Source, groups []actorGroup, columns []column) {
+func (c *compiler) rowOrder(src *codegen.Source, groups []actorGroup, columns []column) {
 	src.Line("less:=func(w *@worldSSA,i,j int)bool{")
 	for _, name := range slices.Sorted(maps.Keys(c.frame)) {
 		c.less(src, "w.Actors[i]."+name, "w.Actors[j]."+name, c.frame[name], 0)
@@ -491,7 +491,7 @@ func (c *compiler) rowOrder(src *fixed.Source, groups []actorGroup, columns []co
 	src.Line("return true}")
 }
 
-func (c *compiler) less(src *fixed.Source, left, right string, t types.Type, depth int) {
+func (c *compiler) less(src *codegen.Source, left, right string, t types.Type, depth int) {
 	if t == c.instant {
 		src.Line("if %s!=%s{return %s.Before(%s)}", left, right, left, right)
 		return
@@ -567,7 +567,7 @@ func (c *compiler) channelPeer(e entry, positions map[*cell]bool) bool {
 	return true
 }
 
-// FixedBlocks places these loads after a receive or choice. Only the worker
+// TypedBlocks places these loads after a receive or choice. Only the worker
 // itself can write its row. Reject a move past a possible local write.
 func (c *compiler) stableRowRead(ins ssa.Instruction) bool {
 	x, ok := ins.(*ssa.UnOp)

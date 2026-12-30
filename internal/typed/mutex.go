@@ -6,7 +6,7 @@ import (
 	"maps"
 	"slices"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -211,7 +211,7 @@ func (c *compiler) emitUnlock(x ssa.CallInstruction, use mutexUse, stop string) 
 		invalid, release, msg = m+".Count!=-1", m+".Count=0", "sync: Unlock of unlocked RWMutex"
 	}
 	c.line("if %s{", invalid)
-	c.recordFault(fault{text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + msg})
+	c.recordFault(fault{text: codegen.AssertionPrefix(x.Parent(), x.Pos()) + msg})
 	c.line("%s};%s", stop, release)
 }
 

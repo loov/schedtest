@@ -4,7 +4,7 @@ import (
 	"go/token"
 	"go/types"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -60,11 +60,11 @@ func (c *compiler) arithmetic(ins ssa.Instruction) {
 		switch x.Op {
 		case token.ADD:
 			if textType(x.Type()) {
-				c.line("if %s{", fixed.TextOverflow(lhs, rhs))
+				c.line("if %s{", codegen.TextOverflow(lhs, rhs))
 				if c.observers[x.Parent()] {
-					c.line("panic(%s)", fixed.Fragment("@st.Limitation(%q)", fixed.ConcatLimit))
+					c.line("panic(%s)", codegen.Fragment("@st.Limitation(%q)", codegen.ConcatLimit))
 				} else {
-					c.fail(fault{limit: true, text: fixed.ConcatLimit})
+					c.fail(fault{limit: true, text: codegen.ConcatLimit})
 				}
 				c.line("}")
 			}
@@ -82,7 +82,7 @@ func (c *compiler) arithmetic(ins ssa.Instruction) {
 
 func (c *compiler) runtimeError(ins ssa.Instruction, condition, reason string) {
 	c.line("if %s{", condition)
-	c.fail(fault{text: fixed.AssertionPrefix(ins.Parent(), ins.Pos()) + "runtime error: " + reason, panicType: "runtime.errorString"})
+	c.fail(fault{text: codegen.AssertionPrefix(ins.Parent(), ins.Pos()) + "runtime error: " + reason, panicType: "runtime.errorString"})
 	c.line("}")
 }
 

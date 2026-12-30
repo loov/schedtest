@@ -5,7 +5,7 @@ import (
 	"go/token"
 	"go/types"
 
-	link "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	modelruntime "github.com/loov/schedtest/internal/runtime"
 	"golang.org/x/tools/go/ssa"
 )
@@ -20,7 +20,7 @@ func (tm *timer) due() string    { return fmt.Sprintf("w.Shared.timers[id][%d]",
 func (tm *timer) period() string { return fmt.Sprintf("w.Shared.timers[id][%d]", tm.slot+1) }
 
 func (c *compiler) timerOperation(ins ssa.Instruction) (bool, error) {
-	start, ticker := link.TimerSource(ins)
+	start, ticker := codegen.TimerSource(ins)
 	if start == nil {
 		return false, nil
 	}
@@ -205,7 +205,7 @@ func (c *compiler) expireTimers(live map[ssa.Instruction]liveSet) {
 	c.line("}}")
 }
 
-func (c *compiler) timerDelay(src *link.Source) {
+func (c *compiler) timerDelay(src *codegen.Source) {
 	for _, g := range c.offers {
 		if c.timerOps[g.ins] != nil && c.gaps[g.ins] {
 			src.Line("if w.Actors[i].pc==%d{return 0}", g.pc)

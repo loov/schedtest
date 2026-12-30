@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -218,7 +218,7 @@ func (c *compiler) misuse(ins ssa.Instruction, reason string) {
 	if c.misuses == nil {
 		c.misuses = map[ssa.Instruction]string{}
 	}
-	c.misuses[ins] = fixed.Fragment("@st.PredicateMisuse(%q,%q)", instructionSite(ins), reason)
+	c.misuses[ins] = codegen.Fragment("@st.PredicateMisuse(%q,%q)", instructionSite(ins), reason)
 }
 
 func (c *compiler) emitCheckCall(x *ssa.Call, i int) {

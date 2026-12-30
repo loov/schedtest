@@ -82,28 +82,3 @@ func (same ErrorIdentity) Fold(ins ssa.Instruction, callee func(*ssa.Call) *ssa.
 	}
 	return ssa.NewConst(constant.MakeBool(result), ins.(ssa.Value).Type()), true
 }
-
-func (p *expansion) sentinel(ins ssa.Instruction, args map[ssa.Value]ssa.Value) bool {
-	value, ok := p.e.sameError.Fold(ins, func(x *ssa.Call) *ssa.Function {
-		if p.e.controlled(x) {
-			return nil
-		}
-		return p.e.directTarget(x)
-	})
-	if !ok {
-		return false
-	}
-	if value == nil {
-		p.elided[p.block]++
-		return true
-	}
-	v := ins.(ssa.Value)
-	if args != nil {
-		args[v] = value
-		p.elided[p.block]++
-	} else {
-		p.results[v] = value
-		p.code = append(p.code, ins)
-	}
-	return true
-}

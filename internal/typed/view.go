@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"slices"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	modelruntime "github.com/loov/schedtest/internal/runtime"
 	"golang.org/x/tools/go/ssa"
 )
@@ -299,10 +299,10 @@ func (c *compiler) reslice(x *ssa.Slice) bool {
 	if c.observers[x.Parent()] {
 		return false
 	}
-	if _, ok := c.sliceSource(x); !ok && !(fixed.IsMakeSlice(x) && c.publishMake(x)) {
+	if _, ok := c.sliceSource(x); !ok && !(codegen.IsMakeSlice(x) && c.publishMake(x)) {
 		return false
 	}
-	if (x.Low != nil || x.High != nil) && !fixed.IsMakeSlice(x) {
+	if (x.Low != nil || x.High != nil) && !codegen.IsMakeSlice(x) {
 		c.prints = true
 	}
 	return c.bindView(x)
@@ -312,9 +312,9 @@ func (c *compiler) viewFault(ins ssa.Instruction, format string, args string) {
 	c.textPayload = true
 	pkg := c.world + "Fmt"
 	if c.linked {
-		pkg = fixed.Fragment("@fmt")
+		pkg = codegen.Fragment("@fmt")
 	}
-	prefix := fixed.AssertionPrefix(ins.Parent(), ins.Pos()) + "runtime error: "
+	prefix := codegen.AssertionPrefix(ins.Parent(), ins.Pos()) + "runtime error: "
 	c.saveFault(fault{printed: true, panicType: "runtime.boundsError"}, func() {
 		c.line("s.text=%q+%s.Sprintf(%q,%s)", prefix, pkg, format, args)
 	})
@@ -343,7 +343,7 @@ func (c *compiler) emitViewIndex(x *ssa.IndexAddr) {
 // unsigned index to the machine word used by the descriptor.
 func (c *compiler) emitReslice(x *ssa.Slice) {
 	base, _ := c.sliceSource(x)
-	if fixed.IsMakeSlice(x) {
+	if codegen.IsMakeSlice(x) {
 		elem := x.Type().Underlying().(*types.Slice).Elem()
 		size := types.SizesFor("gc", runtime.GOARCH).Sizeof(elem)
 		c.line("{view:=%s", base)
@@ -445,7 +445,7 @@ func (c *compiler) bindPublishedJoins(fn *ssa.Function) error {
 			}
 			for _, edge := range join.Edges {
 				view, ok := edge.(*ssa.Slice)
-				if !ok || !fixed.IsMakeSlice(view) || c.cells[view] != nil {
+				if !ok || !codegen.IsMakeSlice(view) || c.cells[view] != nil {
 					continue
 				}
 				a := view.X.(*ssa.Alloc)

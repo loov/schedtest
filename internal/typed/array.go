@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -23,7 +23,7 @@ func hasArrayField(r *types.Struct) bool {
 		case *types.Array:
 			return true
 		case *types.Struct:
-			if !fixed.ZeroCaseField(f.Type()) && hasArrayField(t) {
+			if !codegen.ZeroCaseField(f.Type()) && hasArrayField(t) {
 				return true
 			}
 		}
@@ -335,7 +335,7 @@ func (c *compiler) within(v ssa.Value, n int) bool {
 
 func (c *compiler) validIndex(x *ssa.IndexAddr, n int) bool {
 	if phi, ok := x.Index.(*ssa.Phi); ok {
-		limit := c.bound(fixed.LoopIndexLimit(phi, x.Block()), -1)
+		limit := c.bound(codegen.LoopIndexLimit(phi, x.Block()), -1)
 		return limit >= 0 && limit <= n
 	}
 	return c.within(x.Index, n)
@@ -442,7 +442,7 @@ func (c *compiler) emitIndex(x *ssa.IndexAddr) {
 	i := c.operand(x.Index, "index")
 	if !c.validIndex(x, len(base.members)) {
 		c.line("if uint64(%s)>=%d{", i, len(base.members))
-		f := fault{panicType: "runtime.boundsError", text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + "runtime error: index out of range [", suffix: "] with length " + strconv.Itoa(len(base.members)), negative: "]"}
+		f := fault{panicType: "runtime.boundsError", text: codegen.AssertionPrefix(x.Parent(), x.Pos()) + "runtime error: index out of range [", suffix: "] with length " + strconv.Itoa(len(base.members)), negative: "]"}
 		c.payloadFault(f, x.Index, i)
 		c.line("}")
 	}
@@ -573,7 +573,7 @@ func (c *compiler) elementView(x *ssa.Slice) bool {
 func (c *compiler) emitElementView(x *ssa.Slice) {
 	base := c.cells[x.X]
 	limit := cap(base.members)
-	prefix := fixed.AssertionPrefix(x.Parent(), x.Pos()) + "runtime error: slice bounds out of range ["
+	prefix := codegen.AssertionPrefix(x.Parent(), x.Pos()) + "runtime error: slice bounds out of range ["
 	lo, end := c.expr(x.Low), c.expr(x.Max)
 	c.line("_=%s", c.expr(x.High))
 	c.line("if uint(%s)>%d{", end, limit)
@@ -604,12 +604,12 @@ func (c *compiler) emitSliceGuard(x *ssa.Slice) {
 	base := c.cells[x.X]
 	c.line("{")
 	i := 0
-	bad, failure := fixed.SliceGuard(x, len(base.members), cap(base.members), func(v ssa.Value) string {
+	bad, failure := codegen.SliceGuard(x, len(base.members), cap(base.members), func(v ssa.Value) string {
 		i++
 		return c.operand(v, "bound"+strconv.Itoa(i))
 	})
 	typ := "runtime.boundsError"
-	if fixed.IsMakeSlice(x) {
+	if codegen.IsMakeSlice(x) {
 		typ = "runtime.errorString"
 	}
 	c.line("if %s{", bad)

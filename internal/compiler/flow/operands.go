@@ -84,15 +84,15 @@ func (o *Order) EmitBlock(block *ssa.BasicBlock, skip func(ssa.Instruction) bool
 	}
 }
 
-// FixedBlocks returns the instructions in evaluation order and
-// the operands the fixed emitter must prove stable.
+// TypedBlocks returns the instructions in evaluation order and
+// the operands the typed compiler must prove stable.
 //
-// The fixed emitter can omit an early copy only when it proves the
+// The typed compiler can omit an early copy only when it proves the
 // checked value cannot change. Keep the original SSA instruction as
-// the key for that proof, including inside an expanded helper.
+// the key for that proof, including inside a helper.
 // Shared-memory scheduling also needs early loads, even when their
 // values are redundant. Each load is a separate scheduling point.
-func (order *Order) FixedBlocks(fn *ssa.Function, keepLoads bool) (map[*ssa.BasicBlock][]ssa.Instruction, []ssa.Instruction) {
+func (order *Order) TypedBlocks(fn *ssa.Function, keepLoads bool) (map[*ssa.BasicBlock][]ssa.Instruction, []ssa.Instruction) {
 	if order == nil {
 		return nil, nil
 	}

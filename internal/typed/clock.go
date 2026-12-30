@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"go/types"
 
-	link "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	modelruntime "github.com/loov/schedtest/internal/runtime"
 	"golang.org/x/tools/go/ssa"
 )
@@ -35,7 +35,7 @@ func (c *compiler) emitSleep(x *ssa.Call, live []spill) {
 	c.line("awake%d:", c.pc[x])
 }
 
-func (c *compiler) bindClock(src *link.Source) {
+func (c *compiler) bindClock(src *codegen.Source) {
 	src.Line(`delay:=func(w *@worldSSA)@time.Duration{
 	var d int64
 	for i:=range w.Actors{`)
@@ -55,7 +55,7 @@ func (c *compiler) instantType() *types.Named {
 	if c.instant == nil {
 		name := c.world + "Time"
 		if c.linked {
-			name = link.Fragment("@st.ModelTime")
+			name = codegen.Fragment("@st.ModelTime")
 		}
 		layout := types.NewStruct([]*types.Var{
 			types.NewField(0, nil, "Ticks", types.Typ[types.Uint64], false),
@@ -75,12 +75,12 @@ func (c *compiler) now() string {
 }
 func (c *compiler) instantAt(t string) string {
 	if c.linked {
-		return link.Fragment("@st.ModelNow(%s)", t)
+		return codegen.Fragment("@st.ModelNow(%s)", t)
 	}
 	return fmt.Sprintf("%s{Ticks:uint64(%s+%d),Clock:true}", c.instantType(), t, modelruntime.TimeEpoch)
 }
 
-func (c *compiler) emitTime(x *ssa.Call, op link.ClockOp) {
+func (c *compiler) emitTime(x *ssa.Call, op codegen.ClockOp) {
 	op.Emit(c.line, x, c.expr, c.now(), func() {
 		c.fail(fault{limit: true, text: "time.Time.Add leaves the years the model can represent"})
 	})

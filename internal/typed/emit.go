@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	modelruntime "github.com/loov/schedtest/internal/runtime"
 	"golang.org/x/tools/go/ssa"
 )
@@ -85,7 +85,7 @@ func (c *compiler) expr(v ssa.Value) string {
 		return c.lanes.row("id")
 	}
 	if k := c.known(v); k != nil {
-		if fixed.IsTime(k.Type()) {
+		if codegen.IsTime(k.Type()) {
 			return "(" + zeroValue(c.instantType()) + ")"
 		}
 		if k.Value == nil && c.valueRecord(k.Type()) {
@@ -169,7 +169,7 @@ func (c *compiler) emit() []byte {
 	c.line("}; return \"\",0 }")
 	if len(c.tracked) != 0 {
 		c.line("func(w *%s) Resume(id,variant int){w.resume(id,variant,nil)}", c.world)
-		c.line("func(w *%s) resume(id,variant int,j *%s){s:=&w.Actors[id]", c.world, fixed.Fragment("@st.Journal"))
+		c.line("func(w *%s) resume(id,variant int,j *%s){s:=&w.Actors[id]", c.world, codegen.Fragment("@st.Journal"))
 	} else {
 		c.line("func (w *%s) Resume(id,variant int){s:=&w.Actors[id]", c.world)
 	}
@@ -618,10 +618,10 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		return
 	}
 	name := extremum(x)
-	if c.bits && c.callee(x) == x.Call.Value && fixed.BitCall(x) {
+	if c.bits && c.callee(x) == x.Call.Value && codegen.BitCall(x) {
 		pkg := c.world + "Bits"
 		if c.linked {
-			pkg = fixed.Fragment("@bits")
+			pkg = codegen.Fragment("@bits")
 		}
 		name = pkg + "." + x.Call.StaticCallee().Name()
 	}
@@ -657,7 +657,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		return
 	}
 	if kind, _, dst := c.atomicOp(x); kind != "" {
-		fixed.EmitAtomic(c.line, kind, dst.reference(), x, c.expr)
+		codegen.EmitAtomic(c.line, kind, dst.reference(), x, c.expr)
 		if kind != "Load" {
 			c.touch(dst)
 		}

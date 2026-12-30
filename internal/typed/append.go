@@ -6,7 +6,7 @@ import (
 	"go/token"
 	"go/types"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -56,12 +56,12 @@ func (c *compiler) planAppends() error {
 						continue
 					}
 				}
-				view, stores := fixed.LiteralArgs(args[1], x)
+				view, stores := codegen.LiteralArgs(args[1], x)
 				if len(stores) == 0 {
 					return at(fn, x.Pos(), "need individual append operands")
 				}
 				c.appends[x] = stores
-				fixed.OmitLiteral(view, stores, c.omit)
+				codegen.OmitLiteral(view, stores, c.omit)
 				if view.X.(*ssa.Alloc).Heap {
 					for _, s := range stores {
 						c.access(s, "write")

@@ -1,8 +1,6 @@
 package compiler
 
 import (
-	"go/types"
-
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -26,15 +24,4 @@ func BitCall(c *ssa.Call) bool {
 		return true
 	}
 	return false
-}
-
-// Both results have the same unsigned type. Keep them together until
-// the SSA extracts split them into independently live registers.
-func bitPair(v ssa.Value) bool {
-	c, ok := v.(*ssa.Call)
-	if !ok {
-		return false
-	}
-	t, ok := c.Type().(*types.Tuple)
-	return ok && t.Len() == 2 && BitCall(c)
 }

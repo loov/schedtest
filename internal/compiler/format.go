@@ -57,9 +57,7 @@ func (e *Formats) Plan(pkg *types.Package, call *ssa.Call, omit map[ssa.Instruct
 			panic(v)
 		}
 	}()
-	b := body{fn: call.Parent(), omit: omit, formats: e.calls}
-	e.planFormat(pkg, &b, call)
-	e.calls = b.formats
+	e.planFormat(pkg, omit, call)
 	return nil
 }
 
@@ -74,46 +72,45 @@ func (e *Formats) Expression(call *ssa.Call, arg func(ssa.Value) string) string 
 	return e.expression(e.calls[call], arg)
 }
 
-func (e *Formats) planFormat(pkg *types.Package, b *body, call *ssa.Call) bool {
+func (e *Formats) planFormat(pkg *types.Package, omit map[ssa.Instruction]bool, call *ssa.Call) {
 	fn, ok := call.Call.Value.(*ssa.Function)
 	if !ok || fn.Pkg == nil || fn.Object() == nil {
-		return false
+		return
 	}
 	args := call.Call.Args
 	var op formatOp
 	switch {
 	case fn.Pkg.Pkg.Path() == "fmt" && fn.Pkg.Pkg.Scope().Lookup("Sprintf") == fn.Object():
-		c := b.literalFormat(call, args[0])
+		c := literalFormat(omit, call, args[0])
 		if c == nil || !SimpleFormat(constant.StringVal(c.Value)) {
-			fail(b.fn, call, "need a bounded constant format")
+			fail(call.Parent(), call, "need a bounded constant format")
 		}
 		op.format = c
 		// No widths, precision or indexed arguments. Allow for missing
 		// verbs, extra arguments, type names and quoted string bytes.
 		var size int
-		op.args, size = e.formatArgs(pkg, b, call, true)
+		op.args, size = e.formatArgs(pkg, omit, call)
 		op.bound = 16*len(constant.StringVal(c.Value)) + 128*len(op.args) + 10*size
 		e.printf = true
 	case len(args) == 1 && errno(args[0].Type()) && method(call, args[0], "Error"):
 		if _, ok := args[0].(*ssa.Const); !ok {
-			return false
+			return
 		}
 		e.errno = true
 		op.args = args
 		op.bound = errnoText
 	default:
-		return false
+		return
 	}
-	if b.formats == nil {
-		b.formats = map[ssa.Value]*formatOp{}
+	if e.calls == nil {
+		e.calls = map[ssa.Value]*formatOp{}
 	}
-	b.formats[call] = &op
-	return true
+	e.calls[call] = &op
 }
 
 // Also accept a format selected at a constant index from a literal.
 // The backing must have no other users or writes.
-func (b *body) literalFormat(call *ssa.Call, v ssa.Value) *ssa.Const {
+func literalFormat(omit map[ssa.Instruction]bool, call *ssa.Call, v ssa.Value) *ssa.Const {
 	if c, ok := v.(*ssa.Const); ok {
 		return c
 	}
@@ -129,12 +126,12 @@ func (b *body) literalFormat(call *ssa.Call, v ssa.Value) *ssa.Const {
 	if !ok {
 		return nil
 	}
-	args := b.privateArgs(addr.X, addr, call)
+	args := privateArgs(omit, addr.X, addr, call)
 	if i >= len(args) {
 		return nil
 	}
 	c, _ := args[i].Val.(*ssa.Const)
-	b.omit[addr], b.omit[load] = true, true
+	omit[addr], omit[load] = true, true
 	return c
 }
 
@@ -152,11 +149,11 @@ func AssertionOperand(store *ssa.Store) ssa.Value {
 // Do not dispatch to a user method. Sprintf can keep the concrete
 // type of a named constant and report it on a verb mismatch. Actor
 // assertions use the model's underlying scalar representation.
-func (e *Formats) formatArgs(pkg *types.Package, b *body, call *ssa.Call, sprintf bool) ([]ssa.Value, int) {
-	stores := b.privateArgs(call.Call.Args[len(call.Call.Args)-1], call, call)
+func (e *Formats) formatArgs(pkg *types.Package, omit map[ssa.Instruction]bool, call *ssa.Call) ([]ssa.Value, int) {
+	stores := privateArgs(omit, call.Call.Args[len(call.Call.Args)-1], call, call)
 	args := make([]ssa.Value, len(stores))
 	text := 0
-	reject := func() { fail(b.fn, call, "need bounded scalar formatting arguments") }
+	reject := func() { fail(call.Parent(), call, "need bounded scalar formatting arguments") }
 	for i, store := range stores {
 		box, ok := store.Val.(*ssa.MakeInterface)
 		if !ok || onlyUser(box) != store || !scalar(box.X.Type().Underlying()) {
@@ -164,13 +161,7 @@ func (e *Formats) formatArgs(pkg *types.Package, b *body, call *ssa.Call, sprint
 		}
 		x := box.X
 		c, literal := x.(*ssa.Const)
-		if !sprintf {
-			// The model unboxes assertion arguments at their basic
-			// width. Error values have separate formatting rules.
-			if AssertionOperand(store) == nil {
-				reject()
-			}
-		} else if !scalar(x.Type()) {
+		if !scalar(x.Type()) {
 			t, ok := x.Type().(*types.Named)
 			if !literal || !ok {
 				reject()
@@ -191,7 +182,7 @@ func (e *Formats) formatArgs(pkg *types.Package, b *body, call *ssa.Call, sprint
 		if x.Type().Underlying().(*types.Basic).Info()&types.IsString != 0 {
 			if literal {
 				text += len(constant.StringVal(c.Value))
-			} else if op := b.formats[x]; op != nil {
+			} else if op := e.calls[x]; op != nil {
 				text += op.bound
 			} else {
 				reject()
@@ -201,7 +192,7 @@ func (e *Formats) formatArgs(pkg *types.Package, b *body, call *ssa.Call, sprint
 			reject()
 		}
 		args[i] = x
-		b.omit[box] = true
+		omit[box] = true
 	}
 	return args, text
 }

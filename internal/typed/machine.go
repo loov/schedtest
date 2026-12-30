@@ -4,18 +4,18 @@ import (
 	"fmt"
 	"path/filepath"
 
-	link "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
 // Machine builds the overlay factory around the same declarations as
 // Compile. Leave package-level identifiers for the linker to bind.
-func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
-	c, err := cfg.prepare(fn, link.Fragment("@worldSSA"), true)
+func (cfg Config) Machine(fn *ssa.Function) (codegen.Source, error) {
+	c, err := cfg.prepare(fn, codegen.Fragment("@worldSSA"), true)
 	if err != nil {
 		return nil, err
 	}
-	var src link.Source
+	var src codegen.Source
 	src.Line("package %s", fn.Pkg.Pkg.Name())
 	src.Line("import @st %q", "github.com/loov/schedtest")
 	if c.zeroInput {
@@ -34,7 +34,7 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	j := c.journal()
 	src.Line("%s", c.emit())
 	actors := "len(initial.Actors)"
-	labels, offer, valueOffer := link.Fragment("@worldSSALabels"), link.Fragment("(*@worldSSA).Offer"), "s.Offer(id)"
+	labels, offer, valueOffer := codegen.Fragment("@worldSSALabels"), codegen.Fragment("(*@worldSSA).Offer"), "s.Offer(id)"
 	if c.inputType == "" {
 		src.Line("func @machineSSA() @st.Machine[@worldSSA]{var initial @worldSSA;initial.Init()")
 	} else {
@@ -147,7 +147,7 @@ func (c *compiler) independentEntry(fn *ssa.Function) bool {
 	return false
 }
 
-func (c *compiler) bindEntry(src *link.Source) {
+func (c *compiler) bindEntry(src *codegen.Source) {
 	var ids []int
 	if !c.memory && !c.clock && len(c.checks) == 0 && len(c.ops) == 0 && c.lanes == nil {
 		for id, e := range c.entries {
@@ -167,7 +167,7 @@ func (c *compiler) bindEntry(src *link.Source) {
 	src.Line("};return false})")
 }
 
-func (c *compiler) bindObservers(src *link.Source) {
+func (c *compiler) bindObservers(src *codegen.Source) {
 	canFail := c.metered || c.depth == c.limit || len(c.faults) > 0
 	check := canFail
 	for _, item := range c.checks {
@@ -211,7 +211,7 @@ func (c *compiler) bindObservers(src *link.Source) {
 	src.Line("m.BindObservers(observe)")
 }
 
-func (cfg Config) observations(c *compiler, src *link.Source, labels string) {
+func (cfg Config) observations(c *compiler, src *codegen.Source, labels string) {
 	site := func(ins ssa.Instruction) string {
 		fset := ins.Parent().Prog.Fset
 		pos := fset.Position(ins.Pos())
@@ -243,9 +243,9 @@ func (cfg Config) observations(c *compiler, src *link.Source, labels string) {
 	for i, v := range c.shared {
 		fields[i] = v.label
 	}
-	link.DistinguishLabels(fields)
+	codegen.DistinguishLabels(fields)
 	for i, v := range c.shared {
-		link.EmitChange(src.Line, fields[i], "Shared."+v.field, v.typ.Underlying(), v.shift)
+		codegen.EmitChange(src.Line, fields[i], "Shared."+v.field, v.typ.Underlying(), v.shift)
 	}
 	src.Line("return diff}")
 }

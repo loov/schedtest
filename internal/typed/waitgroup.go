@@ -4,7 +4,7 @@ import (
 	"go/constant"
 	"go/types"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -116,10 +116,10 @@ func (c *compiler) emitGroup(x *ssa.Call, op types.Object, v *cell) {
 
 func groupPanic(x ssa.CallInstruction) fault {
 	const reason = "sync: negative WaitGroup counter"
-	return fault{text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + reason, panicType: "string", raised: ssa.NewConst(constant.MakeString(reason), types.Typ[types.String])}
+	return fault{text: codegen.AssertionPrefix(x.Parent(), x.Pos()) + reason, panicType: "string", raised: ssa.NewConst(constant.MakeString(reason), types.Typ[types.String])}
 }
 
-func (c *compiler) bindGroups(src *fixed.Source) {
+func (c *compiler) bindGroups(src *codegen.Source) {
 	started := false
 	for _, g := range c.offers {
 		v := c.blocked[g.pc]

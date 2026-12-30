@@ -5,7 +5,7 @@ import (
 	"go/constant"
 	"go/types"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -43,7 +43,7 @@ func (c *compiler) stackDepth() int {
 			}
 			extra := 0
 			if calls := self[target]; len(calls) > 0 {
-				index, _, bad := fixed.Countdown(target, calls)
+				index, _, bad := codegen.Countdown(target, calls)
 				if bad != nil {
 					return c.depth
 				}
@@ -97,7 +97,7 @@ func (c *compiler) countdowns() map[ssa.Value]string {
 		if len(self) == 0 {
 			continue
 		}
-		i, _, bad := fixed.Countdown(fn, self)
+		i, _, bad := codegen.Countdown(fn, self)
 		if bad != nil {
 			continue
 		}

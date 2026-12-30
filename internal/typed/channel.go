@@ -6,7 +6,7 @@ import (
 	"go/types"
 	"slices"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -52,10 +52,10 @@ func (s *initializer) makeChannel(x *ssa.MakeChan) bool {
 		if !s.linked || s.inputType == "" || size == "" || s.known(x.Size) != nil {
 			return false
 		}
-		ch.bound, ch.dynamic = fixed.CaseCapacity, true
+		ch.bound, ch.dynamic = codegen.CaseCapacity, true
 		s.dynamicBuffer = true
 		// Validate the full integer before narrowing to the reserved byte.
-		s.initCode = append(s.initCode, fixed.Fragment(`if uint64(%s)>%d{return 0,@fmt.Errorf("%%s: channel capacity %%d outside 0..%d",%q,%s)}`, size, ch.bound, ch.bound, instructionSite(x), size),
+		s.initCode = append(s.initCode, codegen.Fragment(`if uint64(%s)>%d{return 0,@fmt.Errorf("%%s: channel capacity %%d outside 0..%d",%q,%s)}`, size, ch.bound, ch.bound, instructionSite(x), size),
 			fmt.Sprintf("w.Channels.Ch%d.Cap=uint8(%s)", ch.id, size))
 	}
 	s.channels = append(s.channels, ch)
@@ -134,7 +134,7 @@ func (c *compiler) channelCode() {
 	if len(c.ops) == 0 {
 		return
 	}
-	c.line("%s", fixed.ChannelRuntime(c.world, c.world+"Channels"))
+	c.line("%s", codegen.ChannelRuntime(c.world, c.world+"Channels"))
 	c.line("var %soperationsSSA=[...]%soperationSSA{{},", c.world, c.world)
 	for _, op := range c.ops {
 		c.line("{fallback:%t,cases:[]%sendpointSSA{", op.fallback, c.world)
@@ -332,7 +332,7 @@ func (c *compiler) channelPanic(ins ssa.Instruction, reason string) {
 }
 
 func channelFault(ins ssa.Instruction, reason string) fault {
-	return fault{panicType: "runtime.plainError", text: fixed.AssertionPrefix(ins.Parent(), ins.Pos()) + reason}
+	return fault{panicType: "runtime.plainError", text: codegen.AssertionPrefix(ins.Parent(), ins.Pos()) + reason}
 }
 
 func (s *initializer) initialSend(x *ssa.Send) bool {
@@ -341,7 +341,7 @@ func (s *initializer) initialSend(x *ssa.Send) bool {
 		return false
 	}
 	if ch.dynamic {
-		s.initCode = append(s.initCode, fixed.Fragment(`if %s<=%d{return 0,@fmt.Errorf("%%s: setup send would block",%q)}`, ch.capacity("w.Channels"), ch.initial, instructionSite(x)))
+		s.initCode = append(s.initCode, codegen.Fragment(`if %s<=%d{return 0,@fmt.Errorf("%%s: setup send would block",%q)}`, ch.capacity("w.Channels"), ch.initial, instructionSite(x)))
 	}
 	if !signal(ch.elem) {
 		value := s.operand(x.X)
@@ -506,7 +506,7 @@ func (c *compiler) pendingType() types.Type {
 	return types.NewStruct(fields, nil)
 }
 
-func (c *compiler) bindChannelHistory(src *fixed.Source) {
+func (c *compiler) bindChannelHistory(src *codegen.Source) {
 	if len(c.channels) != 1 || len(c.ops) == 0 || len(c.shared) > 0 || c.clock || len(c.checks) > 0 || c.lanes != nil {
 		return
 	}
@@ -519,5 +519,5 @@ func (c *compiler) bindChannelHistory(src *fixed.Source) {
 			return
 		}
 	}
-	fixed.EmitChannelHistory(src, c.world, "&s.Channels")
+	codegen.EmitChannelHistory(src, c.world, "&s.Channels")
 }

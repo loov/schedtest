@@ -4,7 +4,7 @@ import (
 	"go/constant"
 	"go/types"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -17,7 +17,7 @@ func (c *compiler) atomicOp(x ssa.CallInstruction) (kind, label string, storage 
 	if v == nil {
 		return "", "", nil
 	}
-	kind, label = fixed.MatchAtomic(x, v.typ)
+	kind, label = codegen.MatchAtomic(x, v.typ)
 	return kind, label, v
 }
 

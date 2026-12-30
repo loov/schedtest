@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strconv"
 
-	fixed "github.com/loov/schedtest/internal/compiler"
+	codegen "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -349,13 +349,13 @@ func (c *compiler) planDeferredCall(d *ssa.Defer) bool {
 		return false
 	}
 	consume := c.actors[d.Parent()] && c.discardsRecovery(fn)
-	site, test := fixed.DeferredPanic(fn)
+	site, test := codegen.DeferredPanic(fn)
 	if site != nil {
 		if test == token.EQL || !c.panicBox(site.X.(*ssa.MakeInterface)) {
 			return false
 		}
 	} else if !consume {
-		outer := fixed.SoleCall(fn)
+		outer := codegen.SoleCall(fn)
 		if outer == nil {
 			return false
 		}
