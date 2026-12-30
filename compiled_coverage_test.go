@@ -3,6 +3,7 @@ package schedtest
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,8 +15,8 @@ import (
 )
 
 // TestCompiledFixedCoverage measures source coverage separately from
-// runtime agreement. Each accepted setup gets its own test binary
-// because the fixed emitter uses the same declarations for every world.
+// runtime agreement. Bind each layout under a private prefix so the
+// survey can link several setups in one test binary.
 func TestCompiledFixedCoverage(t *testing.T) {
 	mode := os.Getenv("SCHEDTEST_STUDY_COVERAGE")
 	if mode == "" {
@@ -58,44 +59,61 @@ func checkFixedPackage(t *testing.T, dir string, params int, results *testInvent
 	})
 	slices.SortFunc(roots, func(a, b *ssa.Function) int { return cmp.Compare(a.Pos(), b.Pos()) })
 	var analyzed, built, multi, lanes, compiledMulti int
-	for _, fn := range roots {
-		r := inventorySite(fn)
-		a, err := analyzeFixture(fn)
-		if err != nil {
-			r.Outcome, r.Diagnostic = "analysis-error", err.Error()
-			if errors.As(err, new(Limitation)) {
-				r.Outcome = "model-limit"
+	// Bound the size of the generated package. The model tests alone
+	// contain over a thousand setups.
+	const batchSize = 32
+	for batch := range slices.Chunk(roots, batchSize) {
+		files := map[string]string{}
+		var pending []int
+		var batchMulti int
+		for _, fn := range batch {
+			r := inventorySite(fn)
+			a, err := analyzeFixture(fn)
+			if err != nil {
+				r.Outcome, r.Diagnostic = "analysis-error", err.Error()
+				if errors.As(err, new(Limitation)) {
+					r.Outcome = "model-limit"
+				}
+				*results = append(*results, r)
+				continue
 			}
-			*results = append(*results, r)
-			continue
-		}
-		analyzed++
-		if len(fn.Blocks) > 1 {
-			multi++
-			if declaresLanes(fn) {
-				lanes++
-			}
-		}
-		src, err := emitFixed(fn, &a)
-		if err != nil {
-			r.Outcome, r.Diagnostic = "rejected", err.Error()
-			*results = append(*results, r)
-			t.Logf("rejected (setup blocks %d) %v", len(fn.Blocks), err)
-			continue
-		}
-		r.Outcome = "skip"
-		t.Run(fn.String(), func(t *testing.T) {
-			r.Outcome = "build-failure"
-			over := map[string]string{}
-
-			buildMachineTest(t, dir, src, over)
-			r.Outcome = "built"
-			built++
+			analyzed++
 			if len(fn.Blocks) > 1 {
-				compiledMulti++
+				multi++
+				if declaresLanes(fn) {
+					lanes++
+				}
 			}
-		})
-		*results = append(*results, r)
+			src, err := emitFixedTemplate(fn, &a, nil)
+			if err != nil {
+				r.Outcome, r.Diagnostic = "rejected", err.Error()
+				*results = append(*results, r)
+				t.Logf("rejected (setup blocks %d) %v", len(fn.Blocks), err)
+				continue
+			}
+			i := len(*results)
+			name := fmt.Sprintf("coverage%d", i)
+			addFixtureSource(t, dir, files, name, src.Bind(name+"_"))
+			pending = append(pending, i)
+			r.Outcome = "build-failure"
+			*results = append(*results, r)
+			if len(fn.Blocks) > 1 {
+				batchMulti++
+			}
+		}
+		if len(pending) == 0 {
+			continue
+		}
+		b := gosource.Build{Context: t.Context()}
+		if _, err := buildOverlayTest(t, b, dir, t.TempDir(), files); err != nil {
+			t.Errorf("%s: %v", dir, err)
+			continue
+		}
+		for _, i := range pending {
+			(*results)[i].Outcome = "built"
+		}
+		built += len(pending)
+		compiledMulti += batchMulti
 	}
 	if multi > 0 {
 		t.Logf("%s multi-block setups %d with lane declarations %d built %d", dir, multi, lanes, compiledMulti)
