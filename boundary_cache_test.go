@@ -313,7 +313,7 @@ func TestLiterals(t *testing.T) {
 // A line directive outside its directory still records an absolute path.
 func TestTrimmedImportAcrossCheckouts(t *testing.T) {
 	t.Setenv("SCHEDTEST_SSA_CACHE", "off")
-	const fixtures = "internal/ssac/testdata/linepaths"
+	const fixtures = "internal/compiler/testdata/linepaths"
 	for range 2 {
 		dir := docModule(t)
 		if err := os.CopyFS(filepath.Join(dir, "redirect"), os.DirFS(fixtures+"/redirect")); err != nil {

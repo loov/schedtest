@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"reflect"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/gosource"
-	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -292,7 +292,7 @@ func (v *variantBuild) reusesDefault(a *analysis) bool {
 	return false
 }
 
-func (v *variantBuild) emitFixed(fn *ssa.Function, a analysis) (ssac.Source, error) {
+func (v *variantBuild) emitFixed(fn *ssa.Function, a analysis) (compiler.Source, error) {
 	if len(v.config.Replace) > 0 {
 		if err := checkVariantCalls(fn, &a, v.config.Replace); err != nil {
 			return nil, err

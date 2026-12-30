@@ -15,9 +15,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
 	"github.com/loov/schedtest/internal/gosource"
-	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -234,7 +234,7 @@ func requireFixture(t *testing.T, dir, bin, setup, id string, leaves ...string) 
 }
 
 func TestFixtureDispatch(t *testing.T) {
-	const dir = "internal/ssac/testdata/dispatch"
+	const dir = "internal/compiler/testdata/dispatch"
 	bin := buildFixture(t, t.TempDir(), dir, []byte("package dispatch\n"), map[string]string{}, `
  "inline.1": func(t *testingSSA.T){},
  "removed":func(t *testingSSA.T){t.Run("compiled",func(t *testingSSA.T){})},
@@ -388,10 +388,10 @@ func TestFixtureAbsentHelper(t *testing.T) {
 		t.Fatal("missing unrelated helper")
 	}
 	for _, frame := range []bool{false, true} {
-		if _, err := ssac.FixedCall(fn, cfg, pkg.Func("divideResult"), frame); err != nil {
+		if _, err := compiler.FixedCall(fn, cfg, pkg.Func("divideResult"), frame); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ssac.FixedCall(fn, cfg, unused, frame); err == nil {
+		if _, err := compiler.FixedCall(fn, cfg, unused, frame); err == nil {
 			t.Fatalf("frame=%t: accepted unrelated helper %s", frame, unused)
 		}
 	}

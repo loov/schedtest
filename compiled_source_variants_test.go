@@ -15,7 +15,7 @@ import (
 // These tests replace the entire package's count declaration. Inject one
 // suite per build so the deliberately failing child is isolated.
 func TestCompiledSourceVariants(t *testing.T) {
-	pkg, err := filepath.Abs("internal/ssac/testdata/variants")
+	pkg, err := filepath.Abs("internal/compiler/testdata/variants")
 	if err != nil {
 		t.Fatal(err)
 	}

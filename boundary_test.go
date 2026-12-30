@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-const boundaryDir = "internal/ssac/testdata/boundary"
+const boundaryDir = "internal/compiler/testdata/boundary"
 
 func testBoundary(t *testing.T, args ...string) (string, error) {
 	t.Helper()

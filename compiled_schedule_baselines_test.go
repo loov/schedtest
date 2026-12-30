@@ -80,7 +80,7 @@ func addSavedTests(t *testing.T, dir, test, fixture string, files map[string]str
 	if err != nil {
 		t.Fatal(err)
 	}
-	frames, err := filepath.Abs(filepath.Join("internal/ssac/testdata/baseline", fixture))
+	frames, err := filepath.Abs(filepath.Join("internal/compiler/testdata/baseline", fixture))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func runBaseline(t *testing.T, dir, name string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		file, err := filepath.Abs("internal/ssac/testdata/baseline/" + name + ".txt")
+		file, err := filepath.Abs("internal/compiler/testdata/baseline/" + name + ".txt")
 		if err != nil {
 			t.Fatal(err)
 		}

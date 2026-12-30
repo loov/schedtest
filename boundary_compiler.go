@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"go/types"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/gosource"
-	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -18,7 +18,7 @@ type packageCompiler struct {
 	host      *ssa.Package
 	index     setupIndex
 	factories map[string]string
-	aliases   ssac.Source
+	aliases   compiler.Source
 }
 
 func (l *testLinker) compiler(host *ssa.Package) *packageCompiler {
@@ -29,7 +29,7 @@ func (c *packageCompiler) finish() error {
 	if len(c.index) == 0 {
 		return nil
 	}
-	var src ssac.Source
+	var src compiler.Source
 	src.Line("package %s\nimport @st %q", overlayPackage(c.host), "github.com/loov/schedtest")
 	src = append(src, c.aliases...)
 	return c.write(c.prefix+"_", append(src, c.index.source()...))
@@ -104,12 +104,12 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 	}
 	layout, err := r.layout(c.blocks)
 	var prefix string
-	if ssac.TestHost != nil && r.specialize && r.variant == nil && (err != nil || layout.fixed != nil || layout.rejection != nil) {
-		prefix = ssac.TestHost.Bind(r.host, r.shared, errors.Join(err, layout.rejection))
+	if compiler.TestHost != nil && r.specialize && r.variant == nil && (err != nil || layout.fixed != nil || layout.rejection != nil) {
+		prefix = compiler.TestHost.Bind(r.host, r.shared, errors.Join(err, layout.rejection))
 	}
 	if err != nil {
 		// Defer a source diagnostic until the test selects this setup.
-		c.index.add(addr, key, ssac.Fragment("@st.Rejected(%q,%s)", err.Error(), gosource.Bool(errors.As(err, new(Limitation)))))
+		c.index.add(addr, key, compiler.Fragment("@st.Rejected(%q,%s)", err.Error(), gosource.Bool(errors.As(err, new(Limitation)))))
 		return nil
 	}
 	if layout.fixed != nil {
@@ -132,7 +132,7 @@ type setupLayout struct {
 	offset, inputs    int
 	linear, unchanged bool
 	features          frameFeatures
-	fixed             ssac.Source
+	fixed             compiler.Source
 	rejection         error
 	native            nativeProjection
 }
@@ -186,7 +186,7 @@ func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 
 func (layout setupLayout) binding(c *packageCompiler, addr setupAddress, shared bool, prefix string) string {
 	if layout.unchanged {
-		return ssac.Fragment("@st.Unchanged()")
+		return compiler.Fragment("@st.Unchanged()")
 	}
 	if layout.fixed == nil {
 		return layout.managedExpr()
@@ -202,14 +202,14 @@ func (layout setupLayout) binding(c *packageCompiler, addr setupAddress, shared 
 		typ := types.TypeString(types.Unalias(v.Type()), func(*types.Package) string { return "" })
 		name := fmt.Sprintf("panicType%d", len(c.aliases))
 		c.aliases.Line("type @%s = %s", name, typ)
-		panicField = ssac.Fragment(",Panic:@%s(%s)", name, v.Value.ExactString())
+		panicField = compiler.Fragment(",Panic:@%s(%s)", name, v.Value.ExactString())
 	}
-	return ssac.Fragment("%s.At(%d,%d,@st.NativeProjection{Reject:%q,Invariant:%q,Assertion:%q,NilPanic:%s%s})", prefix+"factorySSA", layout.offset, layout.features, plan.Reject, plan.Invariant, plan.Assertion, gosource.Bool(plan.NilPanic), panicField)
+	return compiler.Fragment("%s.At(%d,%d,@st.NativeProjection{Reject:%q,Invariant:%q,Assertion:%q,NilPanic:%s%s})", prefix+"factorySSA", layout.offset, layout.features, plan.Reject, plan.Invariant, plan.Assertion, gosource.Bool(plan.NilPanic), panicField)
 }
 
 // Intern only complete, byte-identical Go artifacts. Each distinct
 // factory keeps its own import scope and its own private declarations.
-func (c *packageCompiler) factory(src ssac.Source, inputs int, prefix string) (string, error) {
+func (c *packageCompiler) factory(src compiler.Source, inputs int, prefix string) (string, error) {
 	// Layout probes refer to private fields by setup. Name those factories
 	// independently even if two setups produce identical source.
 	if prefix == "" {

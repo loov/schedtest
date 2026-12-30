@@ -1,0 +1,50 @@
+package race
+
+import (
+	"errors"
+	"testing"
+
+	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/compiler/testdata/baseline"
+)
+
+func TestBaseline(t *testing.T) {
+	p, f := newPageHits().Machine, machineSSA()
+	baseline.Match(t, p, f, func(a *pageHitsState, b *worldSSA) bool {
+		return a.World.hits == b.W0 && a.World.served == b.W1
+	}, 1120, 2804, 1688)
+
+	p.Check = func(a pageHitsState) error { return lost(a.World.hits, a.World.served) }
+	f.Check = func(b worldSSA) error { return lost(b.W0, b.W1) }
+	plan, compiled := witness(t, p, ""), witness(t, f, "")
+	witness(t, p, compiled)
+	witness(t, f, plan)
+	t.Log("lost hit", plan, compiled)
+}
+
+func lost(hits, served int) error {
+	if hits != served {
+		return st.Violation("lost hit")
+	}
+	return nil
+}
+
+func witness[S comparable](t *testing.T, m st.Machine[S], schedule string) string {
+	t.Helper()
+	_, err := m.Explore(st.Options{Schedule: schedule})
+	var f *st.Failure
+	if !errors.As(err, &f) || !errors.Is(err, st.Violation("lost hit")) {
+		t.Fatal(schedule, err)
+	}
+	path := f.Reproducer()
+	want := [...]int{2, 2, 3, 3, 3, 2}
+	if len(path) != len(want) {
+		t.Fatal("lost hit", path)
+	}
+	for i, id := range want {
+		if path[i].Actor != id || path[i].Variant != 0 {
+			t.Fatal("lost hit", path)
+		}
+	}
+	return st.Schedule(path)
+}

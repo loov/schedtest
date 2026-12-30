@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/compiler/flow"
-	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -109,14 +109,14 @@ func explicitProjection(a *analysis) nativeProjection {
 						return reject(x.Pos(), "needs package-visible scalar panic or assertion operands")
 					}
 				case *ssa.ChangeInterface:
-					if !ssac.NilPanicOperand(x) {
+					if !compiler.NilPanicOperand(x) {
 						return reject(x.Pos(), "needs a direct panic operand")
 					}
 				case *ssa.Panic:
 					if plan.Panic != nil || plan.NilPanic {
 						return reject(x.Pos(), "cannot distinguish multiple panic sites")
 					}
-					if ssac.IsNilPanic(x) {
+					if compiler.IsNilPanic(x) {
 						plan.NilPanic = true
 						break
 					}
@@ -143,7 +143,7 @@ func explicitProjection(a *analysis) nativeProjection {
 						if plan.Assertion != "" {
 							return reject(x.Pos(), "cannot distinguish multiple assertions")
 						}
-						plan.Assertion = ssac.AssertionPrefix(fn, x.Pos())
+						plan.Assertion = compiler.AssertionPrefix(fn, x.Pos())
 					case op == nil && bodies[callee] && x.Call.Value == callee && projectionLocal(callee, a.root):
 						if active[callee] {
 							return reject(x.Pos(), "cannot project recursive calls")

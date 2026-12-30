@@ -34,7 +34,7 @@ func TestVariantOwnerAcrossCheckouts(t *testing.T) {
 	t.Setenv("SCHEDTEST_SSA_CACHE", "off")
 	for range 2 {
 		dir := docModule(t)
-		if err := os.CopyFS(filepath.Join(dir, "redirect"), os.DirFS("internal/ssac/testdata/linepaths/redirect")); err != nil {
+		if err := os.CopyFS(filepath.Join(dir, "redirect"), os.DirFS("internal/compiler/testdata/linepaths/redirect")); err != nil {
 			t.Fatal(err)
 		}
 		writeOwnerTest(t, dir, "redirect.Imported", `

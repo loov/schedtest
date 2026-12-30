@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/loov/schedtest/internal/command"
-	"github.com/loov/schedtest/internal/compiler"
+	"github.com/loov/schedtest/internal/compiler/native"
 	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/proctree"
 )
@@ -85,9 +85,9 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		}
 		replay.Package = pkg.ImportPath
 	}
-	var native string
+	var nativeOverlay string
 	if c.overlay {
-		native, err = compiler.NativeOverlay(build, target, overlay)
+		nativeOverlay, err = native.Overlay(build, target, overlay)
 		if ctx.Err() != nil {
 			return errInterrupted
 		}
@@ -97,7 +97,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	}
 	req := command.Request{
 		Reports: reports, Minimize: mode == "minimize", Legacy: replay != nil && replay.Version == 0,
-		Overlay: native, Flags: build.Flags, Linker: linker,
+		Overlay: nativeOverlay, Flags: build.Flags, Linker: linker,
 	}
 	// The marker is a -run flag too, so that go test ignores the pattern in
 	// GOFLAGS. Pass it on when this command has none.
@@ -115,8 +115,8 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		// go test truncates an existing file. Give it a private path.
 		argv = append(argv, "-cpuprofile", profile, "-o", binary)
 	}
-	if native != "" {
-		c.goTest = withOverlay(c.goTest, native)
+	if nativeOverlay != "" {
+		c.goTest = withOverlay(c.goTest, nativeOverlay)
 	}
 	// A flag that go test does not know ends the list of packages, and an
 	// argument for the tests ends the flags.

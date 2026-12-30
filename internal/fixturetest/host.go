@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	st "github.com/loov/schedtest"
-	"github.com/loov/schedtest/internal/ssac"
+	"github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -19,7 +19,7 @@ func Main(opts ...Option) {
 	for _, opt := range opts {
 		opt(h)
 	}
-	ssac.TestHost = h
+	compiler.TestHost = h
 	st.CompiledTestMain(nil)
 }
 
@@ -41,17 +41,17 @@ func CompileSwap(setup Setup, left int) (st.Machine[st.ModelState], error) {
 type host struct {
 	lanes         bool
 	frames        []frameSpec
-	files         []ssac.Source
-	registrations ssac.Source
+	files         []compiler.Source
+	registrations compiler.Source
 }
 
 // Fixed shares the analysis and the ordinary inline factory with the
 // package build. A frame request must actually change the selected call.
-func (h *host) Fixed(fn *ssa.Function, cfg ssac.FixedConfig) (ssac.Source, error) {
+func (h *host) Fixed(fn *ssa.Function, cfg compiler.FixedConfig) (compiler.Source, error) {
 	if cfg.SharedMemory || len(h.frames) == 0 || fn.Parent() != nil || fn.Signature.Recv() != nil {
-		return ssac.Fixed(fn, cfg)
+		return compiler.Fixed(fn, cfg)
 	}
-	var inline ssac.Source
+	var inline compiler.Source
 	frameNumber := 0
 	for i := range h.frames {
 		spec := &h.frames[i]
@@ -64,11 +64,11 @@ func (h *host) Fixed(fn *ssa.Function, cfg ssac.FixedConfig) (ssac.Source, error
 		}
 		// A setup can call multiple helpers. The ordinary layout must inline
 		// each one. Compile a separate alternative for each requested frame.
-		inline, err = ssac.FixedCall(fn, cfg, helper, false)
+		inline, err = compiler.FixedCall(fn, cfg, helper, false)
 		if err != nil {
 			return nil, err
 		}
-		frame, err := ssac.FixedCall(fn, cfg, helper, true)
+		frame, err := compiler.FixedCall(fn, cfg, helper, true)
 		if err != nil {
 			return nil, err
 		}
@@ -81,7 +81,7 @@ func (h *host) Fixed(fn *ssa.Function, cfg ssac.FixedConfig) (ssac.Source, error
 		h.files = append(h.files, frame.Bind(spec.prefix))
 	}
 	if inline == nil {
-		return ssac.Fixed(fn, cfg)
+		return compiler.Fixed(fn, cfg)
 	}
 	return inline, nil
 }
@@ -127,7 +127,7 @@ func (h *host) Bind(fn *ssa.Function, shared bool, rejected error) string {
 	return prefix
 }
 
-func (h *host) Files() ([]ssac.Source, error) {
+func (h *host) Files() ([]compiler.Source, error) {
 	for _, spec := range h.frames {
 		if spec.err != nil {
 			return nil, spec.err

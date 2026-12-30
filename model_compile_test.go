@@ -132,7 +132,7 @@ func TestManagedBindingGraph(t *testing.T) {
 // edits must release the cache's reference to the old SSA program without
 // invalidating any machine still using it.
 func TestEditedGraphLifetime(t *testing.T) {
-	const dir = "internal/ssac/testdata/linepaths"
+	const dir = "internal/compiler/testdata/linepaths"
 	pkg := loadTestPackage(t, dir)
 	source := offsetOf(pkg.Func("first")).file
 	data, err := (gosource.Build{Context: t.Context()}).ReadFile(source)

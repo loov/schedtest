@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/compiler/flow"
-	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -50,15 +50,15 @@ func (p *programBuilder) frameTemplates(fn *ssa.Function) *sync.Map {
 
 // frameShape takes one straight-line prefix. Stop at a change of
 // continuation so unrelated successors can share their generated code.
-func frameShape(code []ssa.Instruction) (ssac.FrameShape, int, error) {
-	var shape ssac.FrameShape
+func frameShape(code []ssa.Instruction) (compiler.FrameShape, int, error) {
+	var shape compiler.FrameShape
 	n := min(len(code), len(shape))
 	for j, ins := range code[:n] {
 		if _, ok := ins.(*flow.OperandCheck); ok {
-			shape[j] = ssac.OperandCheckOp
+			shape[j] = compiler.OperandCheckOp
 			continue
 		}
-		op, err := ssac.FrameInstruction(ins)
+		op, err := compiler.FrameInstruction(ins)
 		if err != nil {
 			return shape, 0, err
 		}
@@ -70,7 +70,7 @@ func frameShape(code []ssa.Instruction) (ssac.FrameShape, int, error) {
 	return shape, n, nil
 }
 
-const frameSpan = len(ssac.FrameShape{})
+const frameSpan = len(compiler.FrameShape{})
 
 func (code compiledBlocks) bind(f *functionCode) {
 	f.bodies = make([]compiledBlock, len(f.code))

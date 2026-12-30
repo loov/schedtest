@@ -16,10 +16,10 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/compiler/flow"
 	"github.com/loov/schedtest/internal/gosource"
 	modelruntime "github.com/loov/schedtest/internal/runtime"
-	"github.com/loov/schedtest/internal/ssac"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -1568,7 +1568,7 @@ func (frameOps) Slice(v *Executor, i *ssa.Slice, op *operands) int64 {
 	if err := sliceError(lowBound, high, most, c, !array, i.Max != nil); err != nil {
 		// go/ssa lowers make([]T, n, constCap) to an allocation
 		// and a slice at the same source position.
-		if ssac.IsMakeSlice(i) {
+		if compiler.IsMakeSlice(i) {
 			checkMakeSlice(high.x, c, i.Type().Underlying().(*types.Slice).Elem())
 		}
 		panic(err)

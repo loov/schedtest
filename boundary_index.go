@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/gosource"
-	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -75,7 +75,7 @@ func (index setupIndex) spelling(name, alias string) *setupFile {
 func (index setupIndex) add(addr setupAddress, key selection, expr string) {
 	file := addr.reported
 	if file != addr.physical {
-		expr = ssac.Fragment("%s.From(file,%q,%q)", expr, addr.physical.path, addr.physical.absolute)
+		expr = compiler.Fragment("%s.From(file,%q,%q)", expr, addr.physical.path, addr.physical.absolute)
 	}
 	entry := setupEntry{key.literal, key.shared, expr, file.path}
 	index.spelling(file.path, file.absolute).trimmed.insert(addr.line, key.variant, entry)
@@ -95,7 +95,7 @@ func (lines *setupLines) insert(line int, variant string, entry setupEntry) {
 	entries := variants[variant]
 	for i, old := range entries {
 		if old.literal == entry.literal && old.shared == entry.shared {
-			entries[i].expr = ssac.Fragment("@st.AmbiguousSetup()")
+			entries[i].expr = compiler.Fragment("@st.AmbiguousSetup()")
 			return
 		}
 	}
@@ -103,13 +103,13 @@ func (lines *setupLines) insert(line int, variant string, entry setupEntry) {
 }
 
 func (l setupLayout) managedExpr() string {
-	return ssac.Fragment("@st.Managed(%d,%d,%s)", l.offset, l.inputs, gosource.Bool(l.linear))
+	return compiler.Fragment("@st.Managed(%d,%d,%s)", l.offset, l.inputs, gosource.Bool(l.linear))
 }
 
 // Resolve a source address directly in generated Go. The lookup is cold
 // and runs once per Compile, never when taking a step or resuming a frame.
-func (index setupIndex) source() ssac.Source {
-	var src ssac.Source
+func (index setupIndex) source() compiler.Source {
+	var src compiler.Source
 	src.Line("func init(){@st.LinkSetups(func(file @st.GoString,line @st.GoInt,variant @st.GoString,literal,shared @st.GoBool)(@st.Binding,@st.GoString){switch file{")
 	for _, name := range slices.Sorted(maps.Keys(index)) {
 		f := index[name]
@@ -140,7 +140,7 @@ func (index setupIndex) source() ssac.Source {
 	return src
 }
 
-func (lines setupLines) emit(src *ssac.Source) {
+func (lines setupLines) emit(src *compiler.Source) {
 	src.Line("switch line {")
 	for _, line := range slices.Sorted(maps.Keys(lines)) {
 		src.Line("case %d: switch variant {", line)

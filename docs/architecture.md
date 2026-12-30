@@ -13,12 +13,16 @@ The [builder](../boundary_build.go) loads the selected source into SSA.
 The [flow analysis](../internal/compiler/flow/) determines operand order
 and loop bounds. [Type queries](../internal/compiler/typeinfo/) track
 local declarations and generic arguments.
-The [compiler](../boundary_compiler.go) analyzes each setup once per
+The [package builder](../boundary_compiler.go) analyzes each setup once per
 configuration. It collects the resumable blocks needed for managed
 execution and, where possible, specializes the same graph into a
 typed machine. The original Go test controls the search. A package
 can compile all its tests at once with
 [CompiledTestMain](compiled.md#compile-a-test-package).
+
+The [native rewriter](../internal/compiler/native/) adds scheduling
+gates to method calls requested by the CLI. The host test and its
+compiled child see the same rewritten calls.
 
 A source variant changes the modeled code while the test itself runs
 as written. Declare edits with
@@ -34,7 +38,7 @@ to the package's `TestMain`.
 
 Both compiled layouts feed the [value search](../machine.go).
 Dynamic calls, allocation and explicit execution limits use managed
-frames. The [emitter](../internal/ssac/general.go) builds blocks for
+frames. The [emitter](../internal/compiler/general.go) builds blocks for
 the reachable operations. The [runtime](../model_compiled.go) invokes
 those blocks and accounts for suspension, instruction limits and
 panic recovery. Fixed layouts can use managed frames for detailed

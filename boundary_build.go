@@ -10,9 +10,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/contract"
 	"github.com/loov/schedtest/internal/gosource"
-	"github.com/loov/schedtest/internal/ssac"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -46,34 +46,34 @@ func (a *analysis) sameFixedError(left, right *ssa.Global) (bool, bool) {
 
 // Fixed layouts cannot yet run implicit checks on a setup object.
 // Use the model's own index, including directives on nested fields.
-func emitFixedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src ssac.Source, err error) {
+func emitFixedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src compiler.Source, err error) {
 	defer recoverFixed(fn, &err)
 	cfg, err := fixedConfig(fn, a, frame)
 	if err != nil {
 		return nil, err
 	}
-	if ssac.TestHost != nil && frame == nil {
-		return ssac.TestHost.Fixed(fn, cfg)
+	if compiler.TestHost != nil && frame == nil {
+		return compiler.TestHost.Fixed(fn, cfg)
 	}
-	return ssac.Fixed(fn, cfg)
+	return compiler.Fixed(fn, cfg)
 }
 
-func fixedConfig(fn *ssa.Function, a *analysis, frame *ssa.Function) (ssac.FixedConfig, error) {
+func fixedConfig(fn *ssa.Function, a *analysis, frame *ssa.Function) (compiler.FixedConfig, error) {
 	// Match initialize, including a directive that acquires a lock.
 	p := &modelExecution{compiledProgram: &compiledProgram{analysis: *a}}
 	holders := a.holders || p.directivesLock()
-	locks := ssac.LockObservations{TryLocks: a.tryLocks, TryWriter: a.tryWriter, Holders: holders, SyncState: a.syncState}
+	locks := compiler.LockObservations{TryLocks: a.tryLocks, TryWriter: a.tryWriter, Holders: holders, SyncState: a.syncState}
 	// FreshGlobals records zeroed cells and relies on executing the
 	// package initializer before setup. The overlay cannot omit it.
 	if a.pkgInit != nil {
-		return ssac.FixedConfig{}, fmt.Errorf("%s: cannot run package initialization in fixed setup", fn.Prog.Fset.Position(fn.Pos()))
+		return compiler.FixedConfig{}, fmt.Errorf("%s: cannot run package initialization in fixed setup", fn.Prog.Fset.Position(fn.Pos()))
 	}
 	// Use only values that analysis can recreate in the model. A
 	// mutable cell without an initializer starts at its zero value.
-	var globals []ssac.Global
+	var globals []compiler.Global
 	for _, init := range a.globals {
 		if init.value != nil || init.mutable && !init.hasValue() {
-			globals = append(globals, ssac.Global{Addr: init.global, Value: init.value})
+			globals = append(globals, compiler.Global{Addr: init.global, Value: init.value})
 		}
 	}
 	panicType := func(t types.Type) string { return p.writeType(t, true) }
@@ -101,11 +101,11 @@ func fixedConfig(fn *ssa.Function, a *analysis, frame *ssa.Function) (ssac.Fixed
 	}
 	// Analysis records original call sites. Redirecting f to g must
 	// not pick up a separate Reject or Yield for calls to g.
-	var controls []ssac.CallControl
+	var controls []compiler.CallControl
 	for _, call := range a.controls {
-		controls = append(controls, ssac.CallControl{Call: call, Reject: a.reject[call.Call.StaticCallee()]})
+		controls = append(controls, compiler.CallControl{Call: call, Reject: a.reject[call.Call.StaticCallee()]})
 	}
-	cfg := ssac.FixedConfig{
+	cfg := compiler.FixedConfig{
 		Invariant:    a.invariant,
 		Frame:        frame,
 		SharedMemory: a.sharedMemory,
@@ -193,8 +193,8 @@ func buildChild(b gosource.Build, dir string, sources sourceVariants) ([]byte, e
 			return nil, err
 		}
 	}
-	if ssac.TestHost != nil {
-		tests, err := ssac.TestHost.Files()
+	if compiler.TestHost != nil {
+		tests, err := compiler.TestHost.Files()
 		if err != nil {
 			return nil, err
 		}
@@ -302,7 +302,7 @@ func (v sourceVariant) selectRoots(meta gosource.Package, roots []*ssa.Function)
 	return out
 }
 
-func (l *testLinker) write(prefix string, src ssac.Source) error {
+func (l *testLinker) write(prefix string, src compiler.Source) error {
 	n := len(l.files)
 	// A bare decimal suffix can act as a GOARCH constraint at 386.
 	name := fmt.Sprintf("zz_schedtest_machine%d_test.go", n)

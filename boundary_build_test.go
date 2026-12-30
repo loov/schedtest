@@ -78,7 +78,7 @@ func TestBoundarySharedFactories(t *testing.T) {
 }
 
 func TestImportedSetupSignatures(t *testing.T) {
-	pkg := loadTestPackage(t, "internal/ssac/testdata/importsigs")
+	pkg := loadTestPackage(t, "internal/compiler/testdata/importsigs")
 	for name, want := range map[string]bool{
 		"ordinary": true, "withCase": true, "linear": true, "linearCase": true,
 		"empty": false, "other": false, "helper": false, "extra": false,
@@ -142,7 +142,7 @@ func writePackageMachines(pkg *ssa.Package, meta gosource.Package, dir string, f
 }
 
 func TestVariantOwnerLinePaths(t *testing.T) {
-	const dir = "internal/ssac/testdata/linepaths"
+	const dir = "internal/compiler/testdata/linepaths"
 	meta, err := gosource.List(dir)
 	if err != nil {
 		t.Fatal(err)

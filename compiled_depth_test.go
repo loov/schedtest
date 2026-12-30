@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/loov/schedtest/internal/ssac"
+	"github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -58,7 +58,7 @@ func TestCompiledDepthAnalysis(t *testing.T) {
 					}
 					return fixedOperands(f)
 				}
-				_, err := ssac.Fixed(fn, ssac.FixedConfig{
+				_, err := compiler.Fixed(fn, compiler.FixedConfig{
 					Invariant: a.invariant,
 					Frame:     mode.frame,
 					Operands:  order,

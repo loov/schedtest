@@ -56,7 +56,7 @@ func expectedCrossFailure(symbol string, overlay bool, model *modelExecution, pl
 		examples = "github.com/loov/schedtest/examples/"
 		fixtures = "github.com/loov/schedtest/internal/compilertest/"
 		tests    = "github.com/loov/schedtest/internal/modeltest"
-		batch    = "github.com/loov/schedtest/internal/ssac/testdata/boundary/batch"
+		batch    = "github.com/loov/schedtest/internal/compiler/testdata/boundary/batch"
 	)
 	if plain != nil {
 		f, ok := plain.(*Failure) //nolint:errorlint // Only a failure reported by this search counts.

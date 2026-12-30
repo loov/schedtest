@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	st "github.com/loov/schedtest"
-	"github.com/loov/schedtest/internal/ssac/testdata/baseline"
+	"github.com/loov/schedtest/internal/compiler/testdata/baseline"
 )
 
 type counts struct{ states, steps, paths, all int }

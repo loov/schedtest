@@ -1,0 +1,20 @@
+package selectcase
+
+import (
+	"testing"
+
+	"github.com/loov/schedtest/internal/compiler/testdata/baseline"
+)
+
+func TestBaseline(t *testing.T) {
+	type result struct{ value, count, buffered int }
+	baseline.Outcomes(t, newJobResult().Machine, machineSSA(),
+		func(s jobResultState) result {
+			return result{s.World.outcomes.Data[0], s.World.outcomes.N, s.World.results.N}
+		},
+		func(s worldSSA) result { return result{s.W2[0], int(s.W3.n), int(s.W0.N)} },
+		map[result]baseline.Paths{
+			{-1, 1, 1}: {Plan: 45, Compiled: 20},
+			{7, 1, 0}:  {Plan: 45, Compiled: 19},
+		})
+}

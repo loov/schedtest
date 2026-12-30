@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	st "github.com/loov/schedtest"
-	"github.com/loov/schedtest/internal/ssac/testdata/baseline"
+	"github.com/loov/schedtest/internal/compiler/testdata/baseline"
 )
 
 // The model starts before each method's first lock. The saved plan

@@ -209,7 +209,7 @@ func TestCrosscheckExemptions(t *testing.T) {
 		scratch  = "github.com/loov/schedtest/internal/modeltest.indexed"
 		waiters  = "github.com/loov/schedtest/internal/modeltest.TestWaiters.func1"
 		hits     = "github.com/loov/schedtest/examples/race.PageHits"
-		batch    = "github.com/loov/schedtest/internal/ssac/testdata/boundary/batch.hits"
+		batch    = "github.com/loov/schedtest/internal/compiler/testdata/boundary/batch.hits"
 		initial  = "github.com/loov/schedtest/internal/compilertest/slices.Initial"
 		ready    = "github.com/loov/schedtest/internal/compilertest/boundary_test.initialize"
 		snapshot = "github.com/loov/schedtest/internal/modeltest/testdata/snapshotprogram.Setup"

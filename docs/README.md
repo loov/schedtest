@@ -33,7 +33,7 @@
   how the model shares snapshots and preserves pointers.
 - [Search algorithms](search.md#equivalent-actors-and-independent-steps)
   show when it is safe to skip an ordering.
-- [The compiler](../internal/ssac/) emits resumable Go for the
+- [The compiler](../internal/compiler/) emits resumable Go for the
   [test overlay](../boundary_build.go).
 - [Compiler tests](../internal/compilertest/) show how to compare a
   specialized layout with managed frames.

@@ -5,11 +5,11 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/loov/schedtest/internal/ssac"
+	"github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
-type frameShapes map[uint64]ssac.FrameShape
+type frameShapes map[uint64]compiler.FrameShape
 
 // A fixed snapshot can omit data needed to explain a failure. Record
 // the relevant operations across the entire reachable graph, including
@@ -70,8 +70,8 @@ func (shapes frameShapes) collect(a analysis) (flags frameFeatures, err error) {
 	return flags, nil
 }
 
-func (shapes frameShapes) source(pkg string) ssac.Source {
-	var src ssac.Source
+func (shapes frameShapes) source(pkg string) compiler.Source {
+	var src compiler.Source
 	src.Line("package %s\nimport @st %q", pkg, "github.com/loov/schedtest")
 	src.Line("func init(){@st.LinkBlocks(func(key @st.GoUint64) @st.Block {switch key{")
 	for _, key := range slices.Sorted(maps.Keys(shapes)) {

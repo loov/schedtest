@@ -89,7 +89,7 @@ accepts absolute and trimmed paths and reports missing or ambiguous
 positions. An unsupported operation in one setup leaves the other
 scenarios available.
 
-The compiler emits [resumable Go](../internal/ssac/general.go) for the
+The compiler emits [resumable Go](../internal/compiler/general.go) for the
 reachable functions. It can also specialize a setup into a machine
 with a fixed layout. A normal search uses that specialization when
 available. Recursion, input-dependent setup, escaping closures and
@@ -265,7 +265,7 @@ combination fails at compilation. The callback runs once.
   evaluate their arguments first. These [tests](../internal/compilertest/variants/control_test.go)
   check the choices and failure in a loop and a generic helper.
 * `Sentinels` declares error globals for identity comparisons. The
-  [compiler](../internal/ssac/sentinel.go) can resolve direct
+  [compiler](../internal/compiler/sentinel.go) can resolve direct
   equality and `errors.Is` for known nil interfaces, fresh string
   errors and aliases, including `os` and `io/fs` aliases. Two calls
   to `errors.New` with the same text still give different identities.

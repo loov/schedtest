@@ -756,7 +756,7 @@ func TestLaneInstructions(t *testing.T) {
 func instructionKinds(t *testing.T) map[string]bool {
 	t.Helper()
 	kinds := map[string]bool{}
-	for _, name := range []string{"../../model_exec.go", "../ssac/general.go", "../../model_channel.go"} {
+	for _, name := range []string{"../../model_exec.go", "../compiler/general.go", "../../model_channel.go"} {
 		collectInstructions(t, kinds, name, nil)
 	}
 	for _, name := range []string{"Const", "Function", "Global", "Type"} {

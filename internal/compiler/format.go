@@ -1,0 +1,168 @@
+package compiler
+
+import (
+	"fmt"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// Only the resulting string can cross a later suspension. The
+// operands themselves may have been evaluated before an earlier one.
+type formatOp struct {
+	format *ssa.Const
+	args   []ssa.Value
+	bound  int
+}
+
+// Reserve more than the syscall error table's longest message or
+// the fallback decimal representation of an unknown error number.
+const errnoText = 4096
+
+func errno(t types.Type) bool {
+	n, ok := t.(*types.Named)
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "syscall" && n.Obj().Pkg().Scope().Lookup("Errno") == n.Obj()
+}
+
+func (e *emitter) planFormat(b *body, call *ssa.Call) bool {
+	fn, ok := call.Call.Value.(*ssa.Function)
+	if !ok || fn.Pkg == nil || fn.Object() == nil {
+		return false
+	}
+	args := call.Call.Args
+	var op formatOp
+	switch {
+	case fn.Pkg.Pkg.Path() == "fmt" && fn.Pkg.Pkg.Scope().Lookup("Sprintf") == fn.Object():
+		c := b.literalFormat(call, args[0])
+		if c == nil || !simpleFormat(constant.StringVal(c.Value)) {
+			fail(b.fn, call, "need a bounded constant format")
+		}
+		op.format = c
+		// No widths, precision or indexed arguments. Allow for missing
+		// verbs, extra arguments, type names and quoted string bytes.
+		var size int
+		op.args, size = e.formatArgs(b, call, true)
+		op.bound = 16*len(constant.StringVal(c.Value)) + 128*len(op.args) + 10*size
+		e.printf = true
+	case len(args) == 1 && errno(args[0].Type()) && method(call, args[0], "Error"):
+		if _, ok := args[0].(*ssa.Const); !ok {
+			return false
+		}
+		e.errno = true
+		op.args = args
+		op.bound = errnoText
+	default:
+		return false
+	}
+	if b.formats == nil {
+		b.formats = map[ssa.Value]*formatOp{}
+	}
+	b.formats[call] = &op
+	return true
+}
+
+// Also accept a format selected at a constant index from a literal.
+// The backing must have no other users or writes.
+func (b *body) literalFormat(call *ssa.Call, v ssa.Value) *ssa.Const {
+	if c, ok := v.(*ssa.Const); ok {
+		return c
+	}
+	load, ok := v.(*ssa.UnOp)
+	if !ok || load.Op != token.MUL || onlyUser(load) != call {
+		return nil
+	}
+	addr, ok := load.X.(*ssa.IndexAddr)
+	if !ok || onlyUser(addr) != load {
+		return nil
+	}
+	i, ok := staticIndex(addr.Index)
+	if !ok {
+		return nil
+	}
+	args := b.privateArgs(addr.X, addr, call)
+	if i >= len(args) {
+		return nil
+	}
+	c, _ := args[i].Val.(*ssa.Const)
+	b.omit[addr], b.omit[load] = true, true
+	return c
+}
+
+// Do not dispatch to a user method. Sprintf can keep the concrete
+// type of a named constant and report it on a verb mismatch. Actor
+// assertions use the model's underlying scalar representation.
+func (e *emitter) formatArgs(b *body, call *ssa.Call, sprintf bool) ([]ssa.Value, int) {
+	stores := b.privateArgs(call.Call.Args[len(call.Call.Args)-1], call, call)
+	args := make([]ssa.Value, len(stores))
+	text := 0
+	reject := func() { fail(b.fn, call, "need bounded scalar formatting arguments") }
+	for i, store := range stores {
+		box, ok := store.Val.(*ssa.MakeInterface)
+		if !ok || onlyUser(box) != store || !scalar(box.X.Type().Underlying()) {
+			reject()
+		}
+		x := box.X
+		c, literal := x.(*ssa.Const)
+		if !sprintf {
+			// The model unboxes assertion arguments at their basic
+			// width. Error values have separate formatting rules.
+			if !registerScalar(x.Type()) || types.Implements(x.Type(), types.Universe.Lookup("error").Type().Underlying().(*types.Interface)) {
+				reject()
+			}
+		} else if !scalar(x.Type()) {
+			t, ok := x.Type().(*types.Named)
+			if !literal || !ok {
+				reject()
+			}
+			switch {
+			case errno(t):
+				e.errno = true
+				text += errnoText
+			case t.Obj().Parent() == e.root.Pkg.Pkg.Scope() && t.TypeArgs().Len() == 0 && t.NumMethods() == 0:
+				if !slices.Contains(e.formatTypes, t) {
+					e.formatTypes = append(e.formatTypes, t)
+				}
+				text += len(t.Obj().Name()) + len(e.root.Pkg.Pkg.Name()) + 1
+			default:
+				reject()
+			}
+		}
+		if x.Type().Underlying().(*types.Basic).Info()&types.IsString != 0 {
+			if literal {
+				text += len(constant.StringVal(c.Value))
+			} else if op := b.formats[x]; op != nil {
+				text += op.bound
+			} else {
+				reject()
+			}
+		}
+		if text > 1<<20 {
+			reject()
+		}
+		args[i] = x
+		b.omit[box] = true
+	}
+	return args, text
+}
+
+func (e *emitter) emitFormat(op *formatOp, call *ssa.Call, arg func(ssa.Value) string) {
+	if op.format == nil {
+		e.line("%s=@syscall.Errno(%s).Error()", arg(call), arg(op.args[0]))
+		return
+	}
+	var args []string
+	for _, v := range op.args {
+		t := v.Type().String()
+		if errno(v.Type()) {
+			t = pattern("@syscall.Errno")
+		} else if n, ok := v.Type().(*types.Named); ok {
+			t = Fragment("@formatType%dSSA", slices.Index(e.formatTypes, n))
+		}
+		args = append(args, fmt.Sprintf("%s(%s)", t, arg(v)))
+	}
+	e.line("%s=@fmt.Sprintf(%s,[]any{%s}...)", arg(call), arg(op.format), strings.Join(args, ","))
+}
