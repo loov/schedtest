@@ -346,6 +346,17 @@ func TestTypedLedger(t *testing.T) {
 
 const effectsDir = "internal/compilertest/effects"
 
+const readerOwnerDir = "internal/compilertest/readerowner"
+
+func TestTypedReaderOwners(t *testing.T) {
+	checkTyped(t, readerOwnerDir, false, []typedFixture{
+		{"Grouped", graph(55, 122, 68, 492)},
+		{"Stranded", graph(51, 114, 64, 448)},
+		{"Nested", graph(15, 27, 13, 22)},
+		{"Gap", graph(26, 43, 18, 86)},
+	})
+}
+
 func TestTypedOptionalPointers(t *testing.T) {
 	checkTyped(t, effectsDir, true, []typedFixture{
 		{"runtimePointer", graph(4, 5, 2, 2)},
@@ -716,6 +727,9 @@ func TestTypedWorkflow(t *testing.T) {
 		checkTypedPackage(t, "internal/compilertest/boundary", "text_test.go", nil, []string{"TestStringSnapshot"})
 		checkTypedPackage(t, effectsDir, "string_access_test.go",
 			[]string{"sliceStringRead", "runeStringRead"}, []string{"TestCompiledStringAccess"})
+	})
+	t.Run("readerOwners", func(t *testing.T) {
+		checkTypedPackage(t, readerOwnerDir, "program_test.go", []string{"Grouped", "Stranded"}, []string{"TestCaseReaderOwner"})
 	})
 	t.Run("runtimeFaults", func(t *testing.T) {
 		checkTypedPackage(t, effectsDir, "runtime_faults_test.go",

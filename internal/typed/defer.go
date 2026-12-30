@@ -122,6 +122,9 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 	if len(c.gaps) > 0 {
 		extra = ",acted *bool"
 	}
+	if len(c.rw.foreign) > 0 {
+		extra += ",variant int"
+	}
 	c.line("func(w *%s) release(id int,s *%s,level int,exit %sPC%s)bool{", c.world, c.name, c.name, extra)
 	c.line("for {")
 	if c.suspends {
@@ -166,6 +169,8 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 			if len(c.gaps) > 0 {
 				c.line("if w.Shared.%s<=0{*acted=true}", field)
 			}
+		} else if c.rw.foreign[d] != 0 {
+			c.releaseReader(d, nil)
 		} else {
 			release := c.rw.release[d]
 			if release != 0 {
@@ -272,6 +277,9 @@ func (c *compiler) level(fn *ssa.Function) string {
 }
 
 func (c *compiler) passActed() string {
+	if len(c.rw.foreign) > 0 {
+		return ",&acted,variant"
+	}
 	if len(c.gaps) > 0 {
 		return ",&acted"
 	}

@@ -78,7 +78,7 @@ func (c *compiler) bindLanes(src *fixed.Source) {
 		// Each Group registration has one closure and one set of
 		// captures. An index or a channel delivery can distinguish
 		// peers independently of the fields in their frames.
-		if len(c.groups) > 0 && !c.usesIndex && len(c.ops) == 0 {
+		if len(c.groups) > 0 && !c.usesIndex && len(c.ops) == 0 && len(c.rw.owners) == 0 {
 			var columns []column
 			if len(c.timers) > 0 {
 				columns = append(columns, column{"timers", c.timerRow()})

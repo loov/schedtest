@@ -314,6 +314,9 @@ func (c *compiler) effects(j journal, first ssa.Instruction, resume bool, id int
 					walk(c.code(next))
 				}
 			case *ssa.Return:
+				if c.actors[x.Parent()] && len(c.rw.owners) > 0 {
+					mask |= j.shared
+				}
 				for _, call := range c.calls[x.Parent()] {
 					if c.once.calls[call].callback != nil {
 						mask |= j.shared

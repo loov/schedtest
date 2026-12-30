@@ -150,10 +150,11 @@ func (c *compiler) mutexCall(x ssa.CallInstruction) bool {
 // scanned before the try. Delay assigning those gates until all helpers
 // have been visited.
 func (c *compiler) planUnlocks() {
-	if !c.mutex.observable {
-		return
-	}
 	for _, x := range c.mutex.releases {
+		use := c.mutex.uses[x]
+		if !c.mutex.observable && !(use.op == c.rw.runlock && c.rw.owners[use.cell]) {
+			continue
+		}
 		label := "Mutex.Unlock"
 		switch c.mutex.uses[x].op {
 		case c.rw.unlock:
@@ -320,11 +321,11 @@ func (c *compiler) localReleases() error {
 					if n.available == 0 {
 						// TryLock already splits every observable release.
 						// Only a read lock can have several possible owners.
-						if !c.mutex.observable {
+						if !c.mutex.observable && use.op != c.rw.runlock {
 							return at(fn, ins.Pos(), "release requires lock owner tracking")
 						}
 						if use.op == c.rw.runlock {
-							if use.cell.indexed || use.cell.initial == nil || use.cell.initial.Int64() <= 0 || len(c.groups) != 0 || c.lanes != nil {
+							if use.cell.indexed || use.cell.initial == nil || use.cell.initial.Int64() <= 0 || c.lanes != nil {
 								return at(fn, ins.Pos(), "need a single setup read lock")
 							}
 							if c.rw.owners == nil {

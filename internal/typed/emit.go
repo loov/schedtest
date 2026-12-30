@@ -289,8 +289,8 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 		c.emitSleep(ins.(*ssa.Call), after[ins])
 		return
 	}
-	if c.rw.foreign[ins] != 0 {
-		c.releaseReader(ins.(*ssa.Call), after[ins])
+	if call, ok := ins.(*ssa.Call); ok && c.rw.foreign[ins] != 0 {
+		c.releaseReader(call, after[ins])
 		return
 	}
 	if c.cond.join[ins] != 0 {
@@ -656,6 +656,12 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 
 func (c *compiler) emitReturn(x *ssa.Return) {
 	if c.actors[x.Parent()] {
+		// Locks held at exit become anonymous. Their counts stay put.
+		for _, v := range c.shared {
+			if c.rw.owners[v] {
+				c.line("%s.Owners[id]=0", v.reference())
+			}
+		}
 		c.line("*s=%s{pc:%d};return", c.name, c.lastPC+1)
 		return
 	}

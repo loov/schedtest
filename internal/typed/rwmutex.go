@@ -204,7 +204,7 @@ func (c *compiler) planReaders() error {
 		if use.op != c.rw.runlock || !c.rw.owners[use.cell] {
 			continue
 		}
-		if _, ok := x.(*ssa.Call); !ok || c.cleanup(x.Parent()) {
+		if c.cleanup(x.Parent()) {
 			return at(x.Parent(), x.Pos(), "need a direct reader release")
 		}
 		pc := c.newPC()
@@ -220,20 +220,38 @@ func (c *compiler) readerOffer(g offer) {
 	m := c.mutex.uses[g.ins].cell.reference()
 	c.line("case %d:n,left:=0,%s.Count", g.pc, m)
 	c.line("for _,depth:=range %s.Owners{if depth>0{n++;left-=depth}}", m)
-	c.line("if left>0{n++};return %q,n", g.label)
+	c.line("if left>0{n++};return %q,max(1,n)", g.label)
 }
 
-func (c *compiler) releaseReader(x *ssa.Call, live []spill) {
+// A release can pause twice. The first pause lets other actors run
+// before an observable unlock. The second selects a current owner.
+// Only that second resume has an owner variant.
+func (c *compiler) releaseReader(x ssa.CallInstruction, live []spill) {
 	use := c.mutex.uses[x]
 	m := use.cell.reference()
 	pc, choice := c.pc[x], c.rw.foreign[x]
-	c.saveDepth()
-	c.save(live)
-	c.line("if acted{s.pc=%d;return};resume%d:", pc, pc)
-	c.line("if %[1]s.Owners[id]>0{%[1]s.Owners[id]--;goto released%[2]d}", m, pc)
-	c.line("if %s.Count>1{s.pc=%d;return};variant=0;resume%d:", m, choice, choice)
-	c.line("for i,n:=range %[1]s.Owners{if n!=0{if variant==0{%[1]s.Owners[i]--;break};variant--}}", m)
-	c.line("released%d:acted=true", pc)
-	c.emitUnlock(x, use, "return")
-	c.restore(live)
+	acted, park, stop := "acted", "return", "return"
+	_, deferred := x.(*ssa.Defer)
+	if deferred {
+		acted, park, stop = "*acted", "s.exit=exit;return false", "return false"
+	} else {
+		c.saveDepth()
+		c.save(live)
+	}
+	gap := acted
+	if !c.mutex.observable {
+		gap += "&&" + m + ".Owners[id]==0"
+	}
+	c.line("if %s{s.pc=%d;%s}", gap, pc, park)
+	if !deferred {
+		c.line("resume%d:resume%d:", pc, choice)
+	}
+	c.line("if s.pc!=%d&&%s.Owners[id]>0{%s.Owners[id]--}else{", choice, m, m)
+	c.line("if s.pc!=%d{if %s.Count>1{s.pc=%d;%s};variant=0}", choice, m, choice, park)
+	c.line("for i,n:=range %[1]s.Owners{if n!=0{if variant==0{%[1]s.Owners[i]--;break};variant--}}}", m)
+	c.line("s.pc=0;%s=true", acted)
+	c.emitUnlock(x, use, stop)
+	if !deferred {
+		c.restore(live)
+	}
 }
