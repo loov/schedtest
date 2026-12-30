@@ -62,7 +62,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
 	c := &compiler{
-		comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, handles: map[ssa.Value]bool{},
+		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, handles: map[ssa.Value]bool{},
 		mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
 		step: step, choose: choose, fatal: fatal,
@@ -92,6 +92,7 @@ type offer struct {
 }
 
 type compiler struct {
+	gaps      map[ssa.Instruction]bool
 	channels  []*channel
 	ops       []*communication
 	comm      map[ssa.Instruction]*communication
@@ -358,8 +359,17 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if _, ok := c.failures[x]; ok {
 		return nil
 	}
-	if _, ch := c.channelBuiltin(x); ch != nil {
-		c.variable(x)
+	if op, ch := c.channelBuiltin(x); ch != nil {
+		if op == types.Universe.Lookup("close") {
+			if c.observers[fn] {
+				return at(fn, x.Pos(), "close in scenario check")
+			}
+			ch.closes = true
+			c.pause(x, "close", 1)
+			c.gaps[x] = true
+		} else {
+			c.variable(x)
+		}
 		return nil
 	}
 	if _, ok := c.size(x); ok {

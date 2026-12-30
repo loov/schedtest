@@ -91,6 +91,9 @@ func (c *compiler) emit() []byte {
 	}
 	c.line("}; return \"\",0 }")
 	c.line("func (w *%s) Resume(id,variant int){s:=&w.Actors[id]", c.world)
+	if len(c.gaps) > 0 {
+		c.line("acted:=false")
+	}
 	if c.metered {
 		c.line("remaining:=%d; if s.pc!=0 {remaining--}", instructionLimit)
 	}
@@ -207,9 +210,19 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 		c.park(op)
 	}
 	if c.gates[ins] {
+		if c.gaps[ins] {
+			c.line("if !acted{goto execute%d}", c.pc[ins])
+		}
 		c.save(after[ins])
 		c.line("s.pc=%d;return;resume%d:", c.pc[ins], c.pc[ins])
 		c.restore(after[ins])
+		if c.gaps[ins] {
+			c.line("execute%d:", c.pc[ins])
+		} else if len(c.gaps) > 0 {
+			if _, call := ins.(*ssa.Call); !call && c.comm[ins] == nil {
+				c.line("acted=true")
+			}
+		}
 	}
 	if c.comm[ins] != nil {
 		c.transfer(ins)
@@ -222,6 +235,9 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 	case *ssa.Defer:
 		c.line("s.pending[%s]|=1<<%d", c.level(x.Parent()), slices.Index(c.deferred, x))
 	case *ssa.RunDefers:
+		if len(c.gaps) > 0 {
+			c.line("if s.pending[%s]!=0{acted=true}", c.level(x.Parent()))
+		}
 		c.line("if !w.release(s,%s){return}", c.level(x.Parent()))
 	case *ssa.Alloc:
 		c.line("%s=%s", c.vars[x], zeroValue(localType(x)))

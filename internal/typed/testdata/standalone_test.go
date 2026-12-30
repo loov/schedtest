@@ -183,3 +183,22 @@ func TestBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestClosedChannels(t *testing.T) {
+	var send CloseFirst
+	send.Resume(1, 0)
+	send.Resume(0, 0)
+	if label, n := send.Offer(1); label != "channel" || n != 1 {
+		t.Fatal(label, n)
+	}
+	send.Resume(1, 0)
+	if _, typ, assertion := send.Actors[1].Fault(); typ != "runtime.plainError" || assertion {
+		t.Fatal(send)
+	}
+	var twice Twice
+	twice.Resume(0, 0)
+	twice.Resume(1, 0)
+	if _, typ, assertion := twice.Actors[1].Fault(); typ != "runtime.plainError" || assertion {
+		t.Fatal(twice)
+	}
+}

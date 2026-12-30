@@ -35,6 +35,10 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 	}
 	err := c.walkSetup(setup, func(ins ssa.Instruction) error {
 		switch x := ins.(type) {
+		case *ssa.Send:
+			if c.initialSend(x) {
+				return nil
+			}
 		case *ssa.MakeChan:
 			if c.makeChannel(x) {
 				return nil
@@ -98,6 +102,10 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 			}
 			return nil
 		case *ssa.Call:
+			if op, ch := c.channelBuiltin(x); ch != nil && op == types.Universe.Lookup("close") && ch.id >= 0 && !ch.closed {
+				ch.closes, ch.closed = true, true
+				return nil
+			}
 			target := x.Call.StaticCallee()
 			args := x.Call.Args
 			if target == nil || len(args) < 2 || args[0] != setup.Params[0] {
@@ -184,6 +192,7 @@ func (c *compiler) emitWorld() {
 	c.line("};type %s struct{Shared %sShared;Actors [%d]%s}", c.world, c.world, len(c.entries), c.name)
 	c.line("func(w *%s) HasShared()bool{return %t}", c.world, len(c.shared) > 0 || len(c.channels) > 0 || len(c.ops) > 0)
 	c.line("func(w *%s) Init(){", c.world)
+	c.setupChannels()
 	for _, v := range c.shared {
 		if v.array {
 			for _, a := range v.members {
@@ -209,7 +218,14 @@ func (c *compiler) allocate(x *ssa.Alloc, t types.Type, label string) (*cell, er
 		c.shared = append(c.shared, v)
 	default:
 		switch t.Underlying().(type) {
-		case *types.Pointer, *types.Slice, *types.Chan:
+		case *types.Chan:
+			elem := t.Underlying().(*types.Chan).Elem()
+			if !scalar(elem) && !signal(elem) {
+				return nil, at(x.Parent(), x.Pos(), "need a scalar or signal channel")
+			}
+			v.target = &cell{typ: t, ch: &channel{id: -1, elem: elem}}
+			return v, nil
+		case *types.Pointer, *types.Slice:
 			return v, nil
 		}
 		if array, ok := t.Underlying().(*types.Array); ok && array.Len() <= 4096 && scalar(array.Elem()) {

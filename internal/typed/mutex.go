@@ -55,4 +55,7 @@ func (c *compiler) emitMutex(x *ssa.Call) {
 	c.line("if !w.Shared.%s{", field)
 	c.fail(fault{text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + "sync: unlock of unlocked mutex"})
 	c.line("};w.Shared.%s=false", field)
+	if len(c.gaps) > 0 {
+		c.line("acted=true")
+	}
 }

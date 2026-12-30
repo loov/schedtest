@@ -2,6 +2,7 @@ package typed
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
 	"go/types"
 
@@ -10,8 +11,10 @@ import (
 )
 
 type channel struct {
-	id, capacity int
-	elem         types.Type
+	initial        []uint64
+	closes, closed bool
+	id, capacity   int
+	elem           types.Type
 }
 
 type endpoint struct {
@@ -37,7 +40,7 @@ func (c *compiler) makeChannel(x *ssa.MakeChan) bool {
 	if n < 0 || n > 4096 || !(scalar(elem) || signal(elem)) || c.cells[x] != nil {
 		return false
 	}
-	ch := &channel{len(c.channels), n, elem}
+	ch := &channel{id: len(c.channels), capacity: n, elem: elem}
 	c.channels = append(c.channels, ch)
 	c.cells[x] = &cell{typ: x.Type(), ch: ch}
 	return true
@@ -152,7 +155,13 @@ func received(t types.Type) string {
 // Project the tuple at the transfer, so a later suspension need
 // only keep the individual results that are still live.
 func (c *compiler) transfer(ins ssa.Instruction) {
-	c.line("{r:=%stransferStepSSA(&w.Shared,id,variant);_=r", c.world)
+	c.checkSend(ins)
+	c.line("{")
+	if len(c.gaps) > 0 {
+		c.line("handoff:=w.Shared.Wait[id].done")
+	}
+	c.line("r:=%stransferStepSSA(&w.Shared,id,variant);_=r", c.world)
+	c.afterTransfer(ins)
 	if v, ok := ins.(ssa.Value); ok {
 		sel, selecting := ins.(*ssa.Select)
 		for _, result := range results(v) {
@@ -191,7 +200,7 @@ func (c *compiler) channelBuiltin(x *ssa.Call) (types.Object, *channel) {
 		return nil, nil
 	}
 	ch := c.channel(x.Call.Args[0])
-	if ch != nil && (op.Object() == types.Universe.Lookup("len") || op.Object() == types.Universe.Lookup("cap")) {
+	if ch != nil && (op.Object() == types.Universe.Lookup("close") || op.Object() == types.Universe.Lookup("len") || op.Object() == types.Universe.Lookup("cap")) {
 		return op.Object(), ch
 	}
 	return nil, nil
@@ -202,10 +211,23 @@ func (c *compiler) channelResult(x *ssa.Call) bool {
 	if ch == nil {
 		return false
 	}
+	if op == types.Universe.Lookup("close") {
+		if ch.id < 0 {
+			c.channelPanic(x, "close of nil channel")
+			return true
+		}
+		c.line("if w.Shared.Ch%d.Closed{", ch.id)
+		c.channelPanic(x, "close of closed channel")
+		c.line("};w.Shared.Ch%d.Closed=true;acted=true", ch.id)
+		return true
+	}
 	if ch.id < 0 || op == types.Universe.Lookup("cap") {
 		c.line("%s=%d", c.vars[x], ch.capacity)
 	} else {
 		c.line("%s=int(w.Shared.Ch%d.N)", c.vars[x], ch.id)
+		if len(c.gaps) > 0 && !c.observers[x.Parent()] {
+			c.line("acted=true")
+		}
 	}
 	return true
 }
@@ -218,4 +240,80 @@ func communicationOp(ins ssa.Instruction) bool {
 		return x.Op == token.ARROW
 	}
 	return false
+}
+
+// A close starts a new step only after an earlier observable operation.
+// A completed handoff resumes the peer in a fresh step. A receive on
+// an empty closed channel has no effect that another actor can see.
+func (c *compiler) afterTransfer(ins ssa.Instruction) {
+	if len(c.gaps) == 0 {
+		return
+	}
+	c.line("acted=!handoff")
+	for i, e := range c.comm[ins].endpoints {
+		if e.send == nil {
+			c.line("if r.index==%d && !r.ok{acted=false}", i)
+		}
+	}
+}
+
+func (c *compiler) checkSend(ins ssa.Instruction) {
+	for i, e := range c.comm[ins].endpoints {
+		if e.send == nil || !e.ch.closes {
+			continue
+		}
+		c.line("if !w.Shared.Wait[id].done && w.Shared.Ch%d.Closed{", e.ch.id)
+		c.line("if t,_:=%stransfersSSA(&w.Shared,id,variant);t.index==%d{", c.world, i)
+		c.line("w.Shared.Wait[id]=%spendingSSA{}", c.world)
+		c.channelPanic(ins, "send on closed channel")
+		c.line("}}")
+	}
+}
+
+func (c *compiler) channelPanic(ins ssa.Instruction, reason string) {
+	c.fail(fault{panicType: "runtime.plainError", text: fixed.AssertionPrefix(ins.Parent(), ins.Pos()) + reason})
+}
+
+func (c *compiler) initialSend(x *ssa.Send) bool {
+	ch := c.channel(x.Chan)
+	if ch == nil || ch.closed || len(ch.initial) >= ch.capacity {
+		return false
+	}
+	var bits uint64
+	if !signal(ch.elem) {
+		k := c.known(x.X)
+		if k == nil {
+			return false
+		}
+		switch k.Value.Kind() {
+		case constant.Bool:
+			if constant.BoolVal(k.Value) {
+				bits = 1
+			}
+		case constant.Int:
+			if v, ok := constant.Int64Val(k.Value); ok {
+				bits = uint64(v)
+			} else {
+				bits, _ = constant.Uint64Val(k.Value)
+			}
+		default:
+			return false
+		}
+	}
+	ch.initial = append(ch.initial, bits)
+	return true
+}
+
+func (c *compiler) setupChannels() {
+	for _, ch := range c.channels {
+		if ch.closed {
+			c.line("w.Shared.Ch%d.Closed=true", ch.id)
+		}
+		if len(ch.initial) != 0 {
+			c.line("w.Shared.Ch%d.N=%d", ch.id, len(ch.initial))
+			for i, v := range ch.initial {
+				c.line("w.Shared.Ch%d.Data[%d]=%d", ch.id, i, v)
+			}
+		}
+	}
 }

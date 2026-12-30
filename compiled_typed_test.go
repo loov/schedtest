@@ -31,10 +31,29 @@ func TestTypedRace(t *testing.T) {
 func TestTypedChannels(t *testing.T) {
 	const dir = "internal/compilertest/selectcase"
 	checkTyped(t, dir, false, []typedFixture{
-		{"Alias", graph(6, 8, 3, 4)}, {"Pair", graph(9, 12, 5, 8)}, {"Disabled", graph(4, 5, 2, 2)}, {"Relay", graph(23, 44, 22, 152)},
+		{"Alias", graph(6, 8, 3, 4)},
+		{"Pair", graph(9, 12, 5, 8)},
+		{"Closed", graph(4, 5, 2, 2)},
+		{"LateChannel", graph(2, 2, 1, 1)},
+		{"Deliver", graph(9, 12, 4, 6)},
+		{"Drain", graph(20, 32, 13, 39)},
+		{"Poll", graph(22, 35, 16, 28)},
+		{"Signals", graph(18, 28, 11, 32)},
+		{"SharedSelectClose", graph(7, 10, 4, 4)},
+		{"Disabled", graph(4, 5, 2, 2)},
+		{"Relay", graph(23, 44, 22, 152)},
 	})
-	checkTyped(t, dir, true, []typedFixture{{"Alias", graph(11, 16, 6, 12)}})
-	checkTyped(t, "examples/selectcase", false, []typedFixture{{"Stream", graph(22, 34, 13, 122)}})
+	checkTyped(t, dir, true, []typedFixture{
+		{"Alias", graph(11, 16, 6, 12)},
+		{"SharedClose", graph(17, 25, 10, 20)},
+		{"SharedSend", graph(13, 19, 7, 18)},
+		{"SharedSelectClose", graph(23, 38, 16, 56)},
+		{"LateChannel", graph(3, 3, 1, 1)},
+	})
+	checkTyped(t, "examples/selectcase", false, []typedFixture{
+		{"Stream", graph(22, 34, 13, 122)},
+		{"QueuedResult", graph(20, 33, 16, 39)},
+	})
 }
 
 func TestTypedMutex(t *testing.T) {
@@ -161,12 +180,13 @@ func TestTypedStandalone(t *testing.T) {
 	loops := loadTestPackage(t, loopDir)
 	fixed := loadTestPackage(t, "internal/compilertest/fixed")
 	mutex := loadTestPackage(t, mutexDir)
+	channels := loadTestPackage(t, "internal/compilertest/selectcase")
 	arrays := loadTestPackage(t, sliceDir)
 	race := loadTestPackage(t, "examples/race")
 	for _, fn := range []*ssa.Function{
 		pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
 		fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
-		arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
+		channels.Func("CloseFirst"), channels.Func("Twice"), arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
 	} {
 		name := fn.Name()
 		code, err := (typed.Config{Depth: 1}).Compile(fn, name)
@@ -179,7 +199,7 @@ func TestTypedStandalone(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
-	checkOverlaySuite(t, dir, "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
+	checkOverlaySuite(t, dir, "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
 }
 
 func TestTypedRejections(t *testing.T) {
