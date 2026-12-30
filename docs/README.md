@@ -23,7 +23,6 @@
 | Limit a search or continue it later | [Search options](search.md#limit-the-work) |
 | Check that something eventually happens | [Progress checks](search.md#check-progress) |
 | Explore a large number of schedules | [Search strategies](search.md#speed-up-a-value-search) and [model tuning](performance.md) |
-| Migrate generated files and direct model calls | [Migration guide](migration.md) |
 
 ## Internals and contributing
 

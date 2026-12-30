@@ -176,4 +176,3 @@ Ordinary loads and stores between them run together. Also run
 | Schedule real goroutines | [Native tests](docs/goroutines.md) |
 | Check results of overlapping calls | [Linearizability](docs/linear.md) |
 | Reduce search time | [Search options](docs/search.md) |
-| Replace generated tests | [Migration guide](docs/migration.md) |

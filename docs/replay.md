@@ -41,7 +41,7 @@ go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,0,1,1,1,0
 Use `-schedtest.replay='[]'` to replay the initial state alone. An empty
 schedule string requests a fresh search.
 
-### Saved schedule compatibility
+### Replay a saved schedule
 
 Use `-schedtest.replay-file=path/to/failure.json` with the same test
 filter to replay a saved failure. The flag checks the scheduling rules
@@ -50,21 +50,18 @@ commands also select the recorded test and check the failure. Both
 pass the complete record through a temporary file, including for
 short schedules and tests using `Run`.
 
-Version 2 files identify the scheduling rules in `Scheduling`.
+The `Scheduling` field identifies which operations create choices.
+Replay checks this field before running any steps.
 
 | Scheduling | Where the choices apply |
 | --- | --- |
 | `model` | Ordinary compiled SSA scenarios |
 | `shared-memory` | Scenarios compiled with `SharedMemory` enabled |
-| `machine` | Handwritten value machines and historical plan searches |
+| `machine` | Handwritten value machines |
 | `native` | Native goroutine searches and native plan replay |
 
-When migrating from schedgen, run `schedtest explore` again to record
-a model failure. A saved plan can finish early or take a different
-branch under model scheduling. Versions 0 and 1 lack this information,
-so model searches reject them. Handwritten machines and native searches
-still accept old files. The scheduling tag does not identify a source
-revision. Changing the scenario itself can still change its choices.
+Changing a scenario can change what its steps mean, even when
+`Scheduling` stays the same. Run a fresh search after editing the code.
 
 Explicit numeric schedules in `Options.Schedule` and
 `-schedtest.replay` use the current runner's numbering and can stop
@@ -203,15 +200,9 @@ A flag that `go test` does not know goes to the test binary, as in
 tests after `-args`. The package belongs before the `--`, since the
 command selects packages from that argument.
 
-The CLI and plain `go test` both require test sources that build
-without generated constructors. Move checks inside
-[Run](compiled.md) and
-[migrate saved plans](migration.md). No extra build tag is needed.
-
-The CLI still inserts [native gates](goroutines.md#schedule-native-calls-with-an-overlay)
+The CLI inserts [native gates](goroutines.md#schedule-native-calls-with-an-overlay)
 for files marked `//schedtest:native`.
-Use `-overlay=false` to run the files as written. This skips those
-gates and the check for saved plans.
+Use `-overlay=false` to run the files as written.
 
 | Exit status | Meaning |
 | --- | --- |
@@ -222,7 +213,7 @@ gates and the check for saved plans.
 
 If `go test` fails before recording a failure, for example during
 compilation, the runner exits with 1. For panics the runner checks the
-payload type and cause text. Older reports without a type match by text.
+payload type and cause text.
 
 Two functions can each declare a type with the same name. The
 model includes the declaration number in the type it records.

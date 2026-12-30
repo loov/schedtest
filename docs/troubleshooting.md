@@ -21,8 +21,7 @@ For an undeclared source variant, pass the config to
 [RunWithVariants](compiled.md#declaring-source-variants)
 and select it inside the callback. Keep the config deterministic across
 processes. In a package using [CompiledTestMain](compiled.md#compile-a-test-package),
-declare the variant and its owner in `TestMain`. For old generated
-constructors, [migrate the caller](migration.md) and remove the saved files.
+declare the variant and its owner in `TestMain`.
 
 ## The test passes but I know there is a bug
 

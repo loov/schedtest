@@ -446,8 +446,8 @@ failed type assertion or a write to a nil map. The recovered value is a
 `runtime.Error` with Go's text. Each failed type assertion yields a
 fresh `*runtime.TypeAssertionError`. Bounds errors, arithmetic errors
 and channel errors have distinct types. For `panic(nil)` the recovered
-value has type `*runtime.PanicNilError`. Both runners reject the legacy
-`GODEBUG=panicnil=1` setting. A misused library call, such as a negative
+value has type `*runtime.PanicNilError`. Both runners reject
+`GODEBUG=panicnil=1`. A misused library call, such as a negative
 `sync.WaitGroup` counter or a zero ticker interval, panics with a string
 as in Go. Errors that are fatal in Go, such as unlocking an unlocked
 mutex, end the path and cannot be recovered. Arbitrary external calls are outside this subset. Use the

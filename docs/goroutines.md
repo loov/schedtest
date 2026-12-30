@@ -162,12 +162,12 @@ setup. In the state callback, call
 `part.Append(s, func(s *schedtest.State) { s.Add("queue", q, "mu") })` for
 `q *Queue`. Call `part.Invalidate()` on every write.
 
-## Moving native helpers off schedgen
+## Include pending arguments in the snapshot
 
-Replace a generated state encoder with `State.Add` and a generated
-method wrapper with a helper that calls `Actor.Enter`. In this example
-the queue is empty at both calls to `Enter`. The two pending arguments
-must give different snapshots or the search can miss one result.
+Suppose an actor chooses between adding 0 and adding 1 to an empty
+queue. At the start of `Queue.Add`, the queue looks the same on both
+paths. Use `Actor.Enter` to record the pending argument so the search
+explores both results. Use `State.Add` to record the queue itself.
 
 ```go
 package queue
