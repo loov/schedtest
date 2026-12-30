@@ -61,3 +61,15 @@ func (c *compiler) runtimeError(ins ssa.Instruction, condition, reason string) {
 	c.fail(fault{text: fixed.AssertionPrefix(ins.Parent(), ins.Pos()) + "runtime error: " + reason, panicType: "runtime.errorString"})
 	c.line("}")
 }
+
+func extremum(x *ssa.Call) string {
+	b, ok := x.Call.Value.(*ssa.Builtin)
+	if !ok || !scalar(x.Type()) {
+		return ""
+	}
+	switch b.Object() {
+	case types.Universe.Lookup("min"), types.Universe.Lookup("max"):
+		return b.Name()
+	}
+	return ""
+}

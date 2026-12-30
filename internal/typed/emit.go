@@ -445,16 +445,20 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		c.emitAssertion(failure)
 		return
 	}
+	name := extremum(x)
 	if c.bits && c.callee(x) == x.Call.Value && fixed.BitCall(x) {
 		pkg := c.world + "Bits"
 		if c.linked {
 			pkg = fixed.Fragment("@bits")
 		}
+		name = pkg + "." + x.Call.StaticCallee().Name()
+	}
+	if name != "" {
 		args := make([]string, len(x.Call.Args))
 		for i, v := range x.Call.Args {
 			args[i] = c.expr(v)
 		}
-		call := fmt.Sprintf("%s.%s(%s)", pkg, x.Call.StaticCallee().Name(), strings.Join(args, ","))
+		call := fmt.Sprintf("%s(%s)", name, strings.Join(args, ","))
 		if scalar(x.Type()) {
 			c.line("%s=%s", c.vars[x], call)
 		} else {

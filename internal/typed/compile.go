@@ -602,6 +602,10 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if x.Call.IsInvoke() && c.concrete[x.Call.Value] != nil && !c.resolveMethod(x) {
 		return at(fn, x.Pos(), "need a direct concrete method")
 	}
+	if extremum(x) != "" {
+		c.variable(x)
+		return nil
+	}
 	target := c.callee(x)
 	if target == x.Call.Value && fixed.BitCall(x) {
 		c.bits = true

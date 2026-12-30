@@ -53,6 +53,7 @@ func TestTypedSetupHelpers(t *testing.T) {
 const choicesDir = "internal/compilertest/progress"
 
 func TestTypedChoices(t *testing.T) {
+	checkTyped(t, "internal/compilertest/fixed", false, []typedFixture{{"Extrema", graph(5, 6, 3, 3)}})
 	checkTyped(t, choicesDir, false, []typedFixture{{"computed", graph(4, 6, 3, 3)}})
 }
 
@@ -234,6 +235,7 @@ func TestTypedHolderScope(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
 	for _, fn := range []*ssa.Function{
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "half"),
+		fixtureSetup(t, pkg.Func("TestLaneKept"), "largest in memory"),
 		fixtureSetup(t, pkg.Func("TestWriterMutexWindows"), "TryLock"),
 	} {
 		cfg, err := typedSettings(fn, false)

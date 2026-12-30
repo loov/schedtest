@@ -303,7 +303,7 @@ func (c *compiler) effects(j journal, first ssa.Instruction, resume bool, id int
 					mask = j.all
 					return
 				}
-				if _, ok := c.direct[x]; ok {
+				if _, ok := c.direct[x]; ok || extremum(x) != "" {
 					continue
 				}
 				if builtin, ch := c.channelBuiltin(x); ch != nil {

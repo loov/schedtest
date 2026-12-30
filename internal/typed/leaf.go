@@ -23,6 +23,10 @@ func arithmeticLeaf(fn *ssa.Function) bool {
 	for _, ins := range fn.Blocks[0].Instrs {
 		switch x := ins.(type) {
 		case *ssa.DebugRef, *ssa.Return:
+		case *ssa.Call:
+			if extremum(x) == "" {
+				return false
+			}
 		case *ssa.Convert:
 			if !wordScalar(x.X.Type()) || !wordScalar(x.Type()) {
 				return false

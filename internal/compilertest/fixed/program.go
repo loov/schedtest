@@ -58,3 +58,28 @@ func Unsupported(s *schedtest.Scenario) {
 		f(a)
 	})
 }
+
+func clamp[T ~int8](v T) T { return min(max(v, -1), 0) }
+
+func Extrema(s *schedtest.Scenario) {
+	var n int8
+	s.Go("limit", func(a *schedtest.Actor) {
+		x := int8(a.Choose("number", 3)) - 1
+		n = clamp(x)
+		if (x < 0) != (n < 0) {
+			panic("wrong sign")
+		}
+		word := "a"
+		if n < 0 {
+			word = "b"
+		}
+		if max("a", word, "a") != word {
+			panic("wrong word")
+		}
+		a.Step("bounded")
+		if n > 0 {
+			panic("not clamped")
+		}
+	})
+	s.Invariant(func() bool { return min(n, 0) == n })
+}
