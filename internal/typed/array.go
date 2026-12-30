@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"math/bits"
 	"strconv"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
@@ -24,6 +25,40 @@ func (v *cell) member(i int) *cell {
 		a.members[i] = &cell{typ: a.typ.Underlying().(*types.Array).Elem(), field: a.field + suffix, label: a.label + suffix, backing: a, subscript: strconv.Itoa(i)}
 	}
 	return a.members[i]
+}
+
+func (v *cell) physicalLen() int {
+	return ((len(v.members) - 1) >> v.shift) + 1
+}
+
+// All element addresses are either materialized members or checked
+// offsets. The low bits common to both sets of offsets carry no
+// information. Preserve the logical index for bounds and reporting.
+func (c *compiler) packArrays() {
+	if len(c.appends) > 0 || c.lanes != nil {
+		return
+	}
+	for _, a := range c.shared {
+		if !a.array || len(a.members) <= 64 {
+			continue
+		}
+		indices := a.indices
+		for i, child := range a.members {
+			if child != nil {
+				indices |= uint(i)
+			}
+		}
+		if indices == 0 || indices&1 != 0 {
+			continue
+		}
+		a.shift = bits.TrailingZeros(indices)
+		for i, child := range a.members {
+			if child != nil {
+				child.subscript = strconv.Itoa(i >> a.shift)
+				child.field = a.field + "[" + child.subscript + "]"
+			}
+		}
+	}
 }
 
 func nonnegative(v ssa.Value, fallback int) int {
@@ -104,6 +139,11 @@ func (c *compiler) within(v ssa.Value, n int) bool {
 			}
 		}
 	case *ssa.BinOp:
+		if x.Op == token.MUL && n > 0 && types.Identical(x.Type().Underlying(), types.Typ[types.Int]) {
+			if factor := nonnegative(x.Y, -1); factor > 0 {
+				return c.within(x.X, (n-1)/factor+1)
+			}
+		}
 		if x.Op == token.AND {
 			mask := nonnegative(x.Y, -1)
 			return mask >= 0 && mask < n
@@ -137,6 +177,12 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 			return false
 		}
 	}
+	// An unknown multiplier sets every bit, disabling packing.
+	factor := -1
+	if mul, ok := x.Index.(*ssa.BinOp); ok && mul.Op == token.MUL {
+		factor = nonnegative(mul.Y, -1)
+	}
+	base.backing.indices |= uint(base.offset) | uint(factor)
 	c.variable(x)
 	c.cells[x] = &cell{typ: x.Type().Underlying().(*types.Pointer).Elem(), backing: base.backing, subscript: c.vars[x], field: fmt.Sprintf("%s[%s]", base.field, c.vars[x])}
 	return true
@@ -155,6 +201,6 @@ func (c *compiler) emitIndex(x *ssa.IndexAddr) {
 		c.payloadFault(f, x.Index, i)
 		c.line("}")
 	}
-	c.line("%s=%d+int(%s)", c.vars[x], base.offset, i)
+	c.line("%s=(%d+int(%s))>>%d", c.vars[x], base.offset, i, base.backing.shift)
 	c.line("}")
 }

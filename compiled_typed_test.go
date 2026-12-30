@@ -247,7 +247,7 @@ func TestTypedHistogram(t *testing.T) {
 
 func TestTypedArrays(t *testing.T) {
 	checkTyped(t, sliceDir, false, []typedFixture{
-		{"Direct", graph(5, 5, 2, 2)}, {"Offset", graph(3, 3, 1, 1)},
+		{"SparseAlias", graph(5, 5, 2, 2)}, {"Direct", graph(5, 5, 2, 2)}, {"Offset", graph(3, 3, 1, 1)},
 		{"SetupLoop", graph(1, 1, 1, 1)},
 		{"AppendPair", graph(7, 7, 4, 4)},
 		{"Reassign", graph(1, 1, 1, 1)},
@@ -377,7 +377,7 @@ func TestTypedStandalone(t *testing.T) {
 	arrays := loadTestPackage(t, sliceDir)
 	race := loadTestPackage(t, "examples/race")
 	for _, fn := range []*ssa.Function{
-		loadTestPackage(t, laneDir).Func("Collect"), loadTestPackage(t, atomicDir).Func("Panic"),
+		loadTestPackage(t, "examples/indexed").Func("Latency"), loadTestPackage(t, laneDir).Func("Collect"), loadTestPackage(t, atomicDir).Func("Panic"),
 		groups.Func("Blocked"), groups.Func("Duplicate"), rw.Func("WrongRead"), rw.Func("WrongWrite"),
 		pkg.Func("TreeBudget"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
 		fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
@@ -398,7 +398,7 @@ func TestTypedStandalone(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
-	checkOverlaySuite(t, dir, "TestWorkerSize", "TestTreeBudget", "TestTextPanic", "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
+	checkOverlaySuite(t, dir, "TestSparseSnapshot", "TestWorkerSize", "TestTreeBudget", "TestTextPanic", "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
 }
 
 func TestTypedRejections(t *testing.T) {

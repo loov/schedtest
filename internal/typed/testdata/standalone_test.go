@@ -275,3 +275,10 @@ func TestWorkerSize(t *testing.T) {
 		t.Fatal(size)
 	}
 }
+
+func TestSparseSnapshot(t *testing.T) {
+	var histogram Latency
+	if unsafe.Sizeof(histogram) > 128 {
+		t.Fatalf("sparse histogram uses %d bytes", unsafe.Sizeof(histogram))
+	}
+}

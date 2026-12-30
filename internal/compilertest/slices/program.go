@@ -301,3 +301,23 @@ func AppendPair(s *st.Scenario) {
 		return len(buf) == 0 || len(buf) == 2 && buf[0]+buf[1] <= 2
 	})
 }
+
+// A shifted view must retain its low offset even if every dynamic
+// index is a multiple of 128. A second write goes through a helper.
+func SparseAlias(s *st.Scenario) {
+	var data [257]int
+	window := data[1:]
+	data[0] = 7
+	s.Go("update", func(a *st.Actor) {
+		i := a.Choose("slot", 2)
+		p := &window[i*128]
+		a.Step("apply")
+		*p = 11
+		writeBucket(&data[256])
+		if data[0] != 7 || data[256] != 13 || *p != 11 {
+			panic("aliased buckets")
+		}
+	})
+}
+
+func writeBucket[T ~int](p *T) { *p = 13 }

@@ -59,7 +59,7 @@ func (c *compiler) journal() journal {
 			mask := add("Shared." + v.field)
 			j.shared |= mask
 			j.storage[v] = mask
-			if v.array && len(v.members) > 64 && len(c.appends) == 0 && len(c.deferred) == 0 {
+			if v.array && v.physicalLen() > 64 && len(c.appends) == 0 && len(c.deferred) == 0 {
 				if c.tracked == nil {
 					c.tracked = map[*cell]int{}
 				}

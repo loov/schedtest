@@ -146,6 +146,12 @@ func (cfg Config) observations(c *compiler, src *link.Source) {
 	}
 	src.Line("m.Changes=func(a,b @worldSSA)[]@st.Change{var diff []@st.Change")
 	for _, cell := range c.shared {
+		if cell.array {
+			src.Line(`for i,x:=range a.Shared.%s{if y:=b.Shared.%s[i];x!=y{
+				diff=append(diff,@st.Change{Field:@fmt.Sprint(%q,"[",i<<%d,"]"),Before:@fmt.Sprint(x),After:@fmt.Sprint(y)})
+			}}`, cell.field, cell.field, cell.label, cell.shift)
+			continue
+		}
 		src.Line("if a.Shared.%[1]s!=b.Shared.%[1]s{diff=append(diff,@st.Change{Field:%[2]q,Before:@fmt.Sprint(a.Shared.%[1]s),After:@fmt.Sprint(b.Shared.%[1]s)})}", cell.field, cell.label)
 	}
 	src.Line("return diff}")

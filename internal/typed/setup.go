@@ -23,6 +23,8 @@ type entry struct {
 
 type cell struct {
 	backing        *cell
+	indices        uint
+	shift          int
 	subscript      string
 	locker, reader *cell
 	input          string
@@ -270,7 +272,7 @@ func (c *compiler) storageType(v *cell) types.Type {
 	} else if c.mutex.typ != nil && types.Identical(v.typ, c.mutex.typ) {
 		t = types.Typ[types.Bool]
 	} else if v.array {
-		t = types.NewArray(t.(*types.Array).Elem().Underlying(), int64(len(v.members)))
+		t = types.NewArray(t.(*types.Array).Elem().Underlying(), int64(v.physicalLen()))
 	}
 	return t
 }

@@ -108,6 +108,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 			}
 		}
 	}
+	c.packArrays()
 	c.planRows()
 	c.planUnlocks()
 	c.planWriters()
