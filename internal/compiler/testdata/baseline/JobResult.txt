@@ -12,7 +12,7 @@ func TestBaseline(t *testing.T) {
 		func(s jobResultState) result {
 			return result{s.World.outcomes.Data[0], s.World.outcomes.N, s.World.results.N}
 		},
-		func(s worldSSA) result { return result{s.W2[0], int(s.W3.n), int(s.W0.N)} },
+		func(s worldSSA) result { return result{s.Shared.X0[0], s.Shared.X1, int(s.Channels.Ch0.N)} },
 		map[result]baseline.Paths{
 			{-1, 1, 1}: {Plan: 45, Compiled: 20},
 			{7, 1, 0}:  {Plan: 45, Compiled: 19},

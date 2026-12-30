@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"bytes"
 	_ "embed"
 	"fmt"
 	"os"
@@ -17,7 +16,7 @@ import (
 //go:embed internal/compilertest/structcase/_checks/frame_bench.go
 var probeFrameBench []byte
 
-// TestCompiledFrameBenchmarks retains matched binaries for benchstat and
+// TestCompiledFrameBenchmarks retains binaries for benchstat and
 // profiling. Set SCHEDTEST_STUDY_BUILD to stop after the graph checks.
 func TestCompiledFrameBenchmarks(t *testing.T) {
 	parent := os.Getenv("SCHEDTEST_STUDY_BENCH")
@@ -41,91 +40,61 @@ func TestCompiledFrameBenchmarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	type executable struct{ bin, mode string }
-	var binaries []executable
+	var binaries []string
 	for _, tc := range []struct {
-		name, helper string
-		steps        int
+		name  string
+		steps int
 	}{
-		{"FramedCalls", "pick", 36},
-		{"Trees", "twiceRec", 5},
-		{"DeepTree", "twiceRec", 66},
-		{"StackTreeChoice", "foldTree", 68},
-		{"StackTreeRoots", "treeEnds", 144},
-		{"DeepSum", "sumDepth", 18},
-		{"StackChoice", "sumDepth", 18},
-		{"StackTupleCallers", "tupleDepth", 196},
-		{"Recursion", "descend", 75},
+		{"FramedCalls", 36},
+		{"Trees", 5},
+		{"DeepTree", 66},
+		{"StackTreeChoice", 68},
+		{"StackTreeRoots", 144},
+		{"DeepSum", 18},
+		{"StackChoice", 18},
+		{"StackTupleCallers", 196},
+		{"Recursion", 75},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fn, target := pkg(t).Func(tc.name), pkg(t).Func(tc.helper)
-			if fn == nil || target == nil {
-				t.Fatal("missing scenario or frame target")
+			src, err := compileSnapshot(pkg(t).Func(tc.name))
+			if err != nil {
+				t.Fatal(err)
 			}
-			var graph []byte
-			for _, mode := range []string{"inline", "explicit", "typed"} {
-				a, err := analyze(fn, ModelConfig{})
-				if err != nil {
-					t.Fatal(err)
-				}
-				frame := target
-				if mode == "inline" {
-					frame = nil
-				}
-				var src []byte
-				if mode == "typed" {
-					src, err = typedBenchmark(fn)
-				} else {
-					src, err = emitFixedCalls(fn, &a, frame)
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				src = fmt.Appendf(src, "\nconst nameSSA,stepsSSA,sourceBytesSSA=%q,%d,%d\n", tc.name, tc.steps, len(src))
-				over := map[string]string{dest: fixture}
+			src = fmt.Appendf(src, "\nconst nameSSA,stepsSSA,sourceBytesSSA=%q,%d,%d\n", tc.name, tc.steps, len(src))
+			over := map[string]string{dest: fixture}
 
-				bin := buildMachineTest(t, structDir, src, over)
-				label := filepath.Join(out, tc.name+"."+mode)
-				// The child binaries must outlive the subtest, including
-				// when the output directory is on another filesystem.
-				saved := label + ".test"
-				if err := os.Link(bin, saved); err != nil {
-					data, err := os.ReadFile(bin)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(saved, data, 0700); err != nil {
-						t.Fatal(err)
-					}
-				}
-				path := label + ".json"
-				t.Log(mode, runTestCommand(t, structDir, bin, "-test.run=^$", bench, "-test.benchtime=1x", "-frame-graph="+path))
-				got, err := os.ReadFile(path)
+			bin := buildMachineTest(t, structDir, src, over)
+			label := filepath.Join(out, tc.name)
+			// The child binaries must outlive the subtest, including
+			// when the output directory is on another filesystem.
+			saved := label + ".test"
+			if err := os.Link(bin, saved); err != nil {
+				data, err := os.ReadFile(bin)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if graph != nil && !bytes.Equal(graph, got) {
-					t.Fatal("different reachable graphs, compare", tc.name, mode)
+				if err := os.WriteFile(saved, data, 0700); err != nil {
+					t.Fatal(err)
 				}
-				graph = got
-				binaries = append(binaries, executable{saved, mode})
 			}
+			path := label + ".json"
+			t.Log(runTestCommand(t, structDir, bin, "-test.run=^$", bench, "-test.benchtime=1x", "-frame-graph="+path))
+			binaries = append(binaries, saved)
+
 		})
 	}
 	if t.Failed() || os.Getenv("SCHEDTEST_STUDY_BUILD") != "" {
 		return
 	}
-	logs := map[string]*strings.Builder{"inline": {}, "explicit": {}, "typed": {}}
+	var log strings.Builder
 	for range 20 {
 		for _, run := range binaries {
-			data := runTestCommand(t, structDir, run.bin, "-test.run=^$", bench, "-test.benchtime=200ms", "-test.benchmem")
-			logs[run.mode].WriteString(data)
+			data := runTestCommand(t, structDir, run, "-test.run=^$", bench, "-test.benchtime=200ms", "-test.benchmem")
+			log.WriteString(data)
 		}
 		slices.Reverse(binaries)
 	}
-	for mode, log := range logs {
-		writeTestFile(t, filepath.Join(out, mode+".txt"), []byte(log.String()))
-	}
+	writeTestFile(t, filepath.Join(out, "typed.txt"), []byte(log.String()))
 }
 
 func depthPackage(t testing.TB, src []byte) *ssa.Package {
@@ -170,24 +139,16 @@ func Depth%[1]d(s *st.Scenario) {
 	return depthPackage(t, src)
 }
 
-// Each invocation charges 25 SSA instructions, including debug references.
-// The 2,047 calls at depth ten fit the 65,536 budget. The 4,095 at eleven
-// exceed it even when the emitted Go contains just one body.
+// Both trees used to require expanding every call during compilation.
 func TestCompiledFrameDepth(t *testing.T) {
 	pkg := depthFixtures(t, 10, 11)
-	target := pkg.Func("twiceRec")
-	fn := pkg.Func("Depth10")
-	code, err := compileFixedMachine(fn, target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Visit the entry and every leaf with both earlier runners disabled.
-	checkTransitionAllocs(t, structDir, code, len(fn.Params), 1+(1<<10))
-
-	for _, frame := range []*ssa.Function{nil, target} {
-		if _, err := compileFixedMachine(pkg.Func("Depth11"), frame); err == nil || !strings.Contains(err.Error(), "helper expansion exceeds budget") {
-			t.Fatalf("explicit=%t: want expansion budget error, got %v", frame != nil, err)
+	for _, depth := range []int{10, 11} {
+		fn := pkg.Func(fmt.Sprintf("Depth%d", depth))
+		code, err := compileSnapshot(fn)
+		if err != nil {
+			t.Fatal(err)
 		}
+		checkTransitionAllocs(t, structDir, code, len(fn.Params), 1+(1<<depth))
 	}
 }
 
@@ -202,14 +163,7 @@ func BenchmarkFrameDepth(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
-		for _, mode := range []struct {
-			name  string
-			frame *ssa.Function
-		}{{"inline", nil}, {"explicit", pkg.Func("twiceRec")}} {
-			b.Run(fmt.Sprintf("depth=%d/%s", depth, mode.name), func(b *testing.B) {
-				benchmarkFrameCompiler(b, fn, &a, mode.frame)
-			})
-		}
+		b.Run(fmt.Sprintf("depth=%d", depth), func(b *testing.B) { benchmarkFrameCompiler(b, fn, &a) })
 	}
 }
 
@@ -235,16 +189,16 @@ func BenchmarkFrameAnalysis(b *testing.B) {
 			b.Fatal(err)
 		}
 		b.Run(tc.setup, func(b *testing.B) {
-			benchmarkFrameCompiler(b, fn, &a, target)
+			benchmarkFrameCompiler(b, fn, &a)
 		})
 	}
 }
 
-func benchmarkFrameCompiler(b *testing.B, fn *ssa.Function, a *analysis, frame *ssa.Function) {
+func benchmarkFrameCompiler(b *testing.B, fn *ssa.Function, a *analysis) {
 	b.ReportAllocs()
 	var size int
 	for b.Loop() {
-		src, err := emitFixedCalls(fn, a, frame)
+		src, err := emitSnapshot(fn, a)
 		if err != nil {
 			b.Fatal(err)
 		}

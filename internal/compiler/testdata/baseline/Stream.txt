@@ -9,7 +9,7 @@ import (
 func TestBaseline(t *testing.T) {
 	baseline.Outcomes(t, newStream().Machine, machineSSA(),
 		func(s streamState) int { return s.World.order },
-		func(s worldSSA) int { return s.W2 },
+		func(s worldSSA) int { return s.Shared.X0 },
 		map[int]baseline.Paths{
 			123: {Plan: 270, Compiled: 122, Unmapped: 104},
 		})

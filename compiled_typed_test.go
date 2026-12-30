@@ -959,7 +959,7 @@ func typedSource(fn *ssa.Function) (compiler.Source, error) {
 	return cfg.Machine(fn)
 }
 
-func typedBenchmark(fn *ssa.Function) ([]byte, error) {
+func compileSnapshot(fn *ssa.Function) ([]byte, error) {
 	src, err := typedSource(fn)
 	if err != nil {
 		return nil, err
@@ -1171,7 +1171,7 @@ func checkTypedPackage(t *testing.T, dir, source string, roots, tests []string) 
 	}
 	for _, fn := range setups {
 		for _, shared := range []bool{false, true} {
-			r := setupRequest{host: fn, shared: shared, specialize: emitTypedTemplate}
+			r := setupRequest{host: fn, shared: shared, specialize: true}
 			layout, err := r.layout(link.blocks)
 			if err != nil {
 				t.Fatal(err)
@@ -1229,7 +1229,7 @@ func TestTypedContractStub(t *testing.T) {
 	pkg := loadTestPackage(t, variantsDir)
 	fn := pkg.Func("checkedLiteral").AnonFuncs[0]
 	for _, shared := range []bool{false, true} {
-		r := setupRequest{host: fn, shared: shared, specialize: emitTypedTemplate}
+		r := setupRequest{host: fn, shared: shared, specialize: true}
 		got, err := r.layout(frameShapes{})
 		if err != nil || got.fixed != nil || got.rejection == nil {
 			t.Errorf("shared=%t: want managed contract, got fixed=%t, rejection %v, error %v", shared, got.fixed != nil, got.rejection, err)
@@ -1248,7 +1248,7 @@ func TestTypedSetupLocks(t *testing.T) {
 		{fixtureSetup(t, pkg.Func("TestAnnouncedWriter"), ""), 21, 29, 9, 15},
 	} {
 		t.Run(tc.fn.Name(), func(t *testing.T) {
-			code, err := typedBenchmark(tc.fn)
+			code, err := compileSnapshot(tc.fn)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1319,7 +1319,7 @@ func TestTypedRecoveredValues(t *testing.T) {
 	for _, row := range []string{"recover panic of a nil error", "recover panic of a zero value"} {
 		t.Run(row, func(t *testing.T) {
 			fn := fixtureSetup(t, pkg.Func("TestGoBehavior"), row)
-			code, err := typedBenchmark(fn)
+			code, err := compileSnapshot(fn)
 			if err != nil {
 				t.Fatal(err)
 			}

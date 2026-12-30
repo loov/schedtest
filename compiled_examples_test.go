@@ -17,7 +17,7 @@ var probeChannels []byte
 func TestFixedIndexed(t *testing.T) {
 	const dir = "examples/indexed"
 	fn := loadTestPackage(t, dir).Func("Latency")
-	code, err := compileFixedSetup(fn)
+	code, err := compileSnapshot(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestFixedIndexed(t *testing.T) {
 func TestFixedRestore(t *testing.T) {
 	const dir = "examples/race"
 	fn := loadTestPackage(t, dir).Func("Restore")
-	src, err := compileFixedSetup(fn)
+	src, err := compileSnapshot(fn)
 	if err != nil {
 		t.Fatal(err)
 	}

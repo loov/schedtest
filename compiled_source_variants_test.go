@@ -69,13 +69,11 @@ func TestUnusedSentinelVariant(t *testing.T) {
 	}{
 		{"setup", true}, {"withInput", true}, {"identities", false},
 	} {
-		for _, emit := range []snapshotEmitter{emitFixedTemplate, emitTypedTemplate} {
-			r := setupRequest{host: pkg.Func(tc.name), variant: v, specialize: emit}
-			layout, err := r.layout(frameShapes{})
-			src, reuse := layout.fixed, layout.unchanged
-			if err != nil || reuse != tc.reuse || (len(src) == 0) != tc.reuse {
-				t.Fatal(tc.name, len(src), reuse, err, layout.rejection)
-			}
+		r := setupRequest{host: pkg.Func(tc.name), variant: v, specialize: true}
+		layout, err := r.layout(frameShapes{})
+		src, reuse := layout.fixed, layout.unchanged
+		if err != nil || reuse != tc.reuse || (len(src) == 0) != tc.reuse {
+			t.Fatal(tc.name, len(src), reuse, err, layout.rejection)
 		}
 	}
 }
@@ -85,7 +83,7 @@ func TestUnusedSentinelVariant(t *testing.T) {
 func TestVariantPackageReuse(t *testing.T) {
 	pkg := loadTestPackage(t, variantsDir)
 	fn := pkg.Func("setup")
-	before, err := compileFixedSetup(fn)
+	before, err := compileSnapshot(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,11 +96,11 @@ func TestVariantPackageReuse(t *testing.T) {
 		if v.pkg != pkg || v.sites != nil {
 			t.Fatal("reloaded or reindexed unedited package")
 		}
-		r := setupRequest{host: fn, variant: v, specialize: emitFixedTemplate}
+		r := setupRequest{host: fn, variant: v, specialize: true}
 		if layout, err := r.layout(frameShapes{}); err != nil || len(layout.fixed) == 0 {
 			t.Fatalf("specializing %s returned %d bytes, %v", replacement, len(layout.fixed), err)
 		}
-		after, err := compileFixedSetup(fn)
+		after, err := compileSnapshot(fn)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -129,21 +127,19 @@ func TestVariantConcurrentEmission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, emit := range []snapshotEmitter{emitFixedTemplate, emitTypedTemplate} {
-			want, err := v.emitFixed(fn, a, emit)
-			if err != nil {
-				t.Fatal(err)
-			}
-			emitters = append(emitters, func() {
-				for range 4 {
-					got, err := v.emitFixed(fn, a, emit)
-					if err != nil || !bytes.Equal(got, want) {
-						t.Errorf("replacement %s changed during emission: %v", name, err)
-						return
-					}
-				}
-			})
+		want, err := v.emitSnapshot(fn, a)
+		if err != nil {
+			t.Fatal(err)
 		}
+		emitters = append(emitters, func() {
+			for range 4 {
+				got, err := v.emitSnapshot(fn, a)
+				if err != nil || !bytes.Equal(got, want) {
+					t.Errorf("replacement %s changed during emission: %v", name, err)
+					return
+				}
+			}
+		})
 	}
 	var wg sync.WaitGroup
 	for _, emit := range emitters {
@@ -170,11 +166,9 @@ func TestFixedVariantReplacements(t *testing.T) {
 		cfg := ModelConfig{SharedMemory: tc.shared, Replace: tc.replace}
 		v := loadVariant(pkg, gosource.Package{}, nil, sourceVariant{config: cfg}, nil)
 		fn := pkg.Func(tc.name)
-		for _, emit := range []snapshotEmitter{emitFixedTemplate, emitTypedTemplate} {
-			r := setupRequest{host: fn, variant: v, specialize: emit}
-			if got, err := r.layout(frameShapes{}); err != nil || got.fixed == nil {
-				t.Errorf("%s shared=%t: missing specialization: %v, %v", tc.name, tc.shared, err, got.rejection)
-			}
+		r := setupRequest{host: fn, variant: v, specialize: true}
+		if got, err := r.layout(frameShapes{}); err != nil || got.fixed == nil {
+			t.Errorf("%s shared=%t: missing specialization: %v, %v", tc.name, tc.shared, err, got.rejection)
 		}
 	}
 }
@@ -300,7 +294,7 @@ func TestFixedLeafReplacement(t *testing.T) {
 	v := loadVariant(pkg, gosource.Package{}, nil, sourceVariant{config: cfg}, nil)
 	for _, name := range []string{"shallow", "deep"} {
 		for _, variant := range []*variantBuild{nil, v} {
-			r := setupRequest{host: pkg.Func(name), variant: variant, specialize: emitFixedTemplate}
+			r := setupRequest{host: pkg.Func(name), variant: variant, specialize: true}
 			layout, err := r.layout(frameShapes{})
 			if err != nil || len(layout.fixed) == 0 {
 				t.Errorf("%s replaced=%t: missing fixed specialization: %v", name, variant != nil, err)

@@ -379,31 +379,6 @@ func runMachineChecks(t *testing.T, dir string, fn *ssa.Function, code []byte, c
 	d.run(t, dir, code, map[string]string{}, fn)
 }
 
-func TestFixtureAbsentHelper(t *testing.T) {
-	pkg := loadTestPackage(t, structDir)
-	fn := pkg.Func("DeferredDivide")
-	a, err := analyze(fn, ModelConfig{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := fixedConfig(fn, &a)
-	if err != nil {
-		t.Fatal(err)
-	}
-	unused := pkg.Func("maybeFault")
-	if unused == nil {
-		t.Fatal("missing unrelated helper")
-	}
-	for _, frame := range []bool{false, true} {
-		if _, err := compiler.FixedCall(fn, cfg, pkg.Func("divideResult"), frame); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := compiler.FixedCall(fn, cfg, unused, frame); err == nil {
-			t.Fatalf("frame=%t: accepted unrelated helper %s", frame, unused)
-		}
-	}
-}
-
 // A missing embed fails at build time. Check the reverse direction too
 // so a new standalone probe cannot be left out of the test binary.
 func TestStandaloneProbes(t *testing.T) {

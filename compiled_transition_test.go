@@ -16,7 +16,7 @@ func TestCompiledTransitionAllocs(t *testing.T) {
 	check := func(dir, setup string, steps int) {
 		t.Run(setup, func(t *testing.T) {
 			fn := loadTestPackage(t, dir).Func(setup)
-			code, err := compileFixedSetup(fn)
+			code, err := compileSnapshot(fn)
 			if err != nil {
 				t.Fatal(err)
 			}

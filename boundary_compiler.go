@@ -16,7 +16,7 @@ type packageCompiler struct {
 	*testLinker
 	machineNames
 	host       *ssa.Package
-	specialize snapshotEmitter
+	specialize bool
 	index      setupIndex
 	factories  map[string]string
 	aliases    compiler.Source
@@ -25,9 +25,7 @@ type packageCompiler struct {
 func (l *testLinker) compiler(host *ssa.Package) *packageCompiler {
 	c := &packageCompiler{testLinker: l, host: host, machineNames: l.names(host), index: make(setupIndex), factories: make(map[string]string)}
 	// Generated factories use predeclared identifiers in the host scope.
-	if !testingSchedtest(host) && !c.shadow {
-		c.specialize = emitTypedTemplate
-	}
+	c.specialize = !testingSchedtest(host) && !c.shadow
 	return c
 }
 
@@ -82,10 +80,7 @@ func (c *packageCompiler) compile(meta gosource.Package, pkg *ssa.Package, v *va
 	}
 	programScopes.Store(prog, newScopes(prog))
 	defer programScopes.Delete(prog)
-	var specialize snapshotEmitter
-	if pkg == c.host {
-		specialize = c.specialize
-	}
+	specialize := pkg == c.host && c.specialize
 	for _, host := range roots {
 		r := setupRequest{host: host, variant: v, specialize: specialize}
 		if err := c.add(meta.ImportPath, r); err != nil {
@@ -112,7 +107,7 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 	}
 	layout, err := r.layout(c.blocks)
 	var prefix string
-	if compiler.TestHost != nil && r.specialize != nil && r.variant == nil {
+	if compiler.TestHost != nil && r.specialize && r.variant == nil {
 		prefix = compiler.TestHost.Bind(r.host, compiler.TestLayout{
 			Shared: r.shared, Fixed: layout.fixed != nil, Rejected: errors.Join(err, layout.rejection),
 		})
@@ -137,13 +132,11 @@ func (c *packageCompiler) register(addr setupAddress, key selection, layout setu
 	return nil
 }
 
-type snapshotEmitter func(fn *ssa.Function, a *analysis) (compiler.Source, error)
-
 type setupRequest struct {
 	host       *ssa.Function
 	variant    *variantBuild
 	shared     bool
-	specialize snapshotEmitter
+	specialize bool
 }
 
 type setupLayout struct {
@@ -157,7 +150,7 @@ type setupLayout struct {
 
 // Analyze exactly once per setup and configuration. The managed layout
 // is always required for budgets, diagnostics and replays. Specializing
-// the same graph is optional unless a test asks for a particular frame.
+// the same graph is optional.
 func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 	host, v := r.host, r.variant
 	defer recoverFixed(host, &err)
@@ -183,13 +176,13 @@ func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 	out.inputs = len(host.Params) - 1
 	out.linear = historyArgs(host) != nil
 	out.features, err = blocks.collect(a)
-	if err != nil || r.specialize == nil || out.linear || len(fn.FreeVars) != 0 || cfg.FreshGlobals || len(cfg.Pools) != 0 {
+	if err != nil || !r.specialize || out.linear || len(fn.FreeVars) != 0 || cfg.FreshGlobals || len(cfg.Pools) != 0 {
 		return out, err
 	}
 	if v != nil {
-		out.fixed, err = v.emitFixed(fn, a, r.specialize)
+		out.fixed, err = v.emitSnapshot(fn, a)
 	} else {
-		out.fixed, err = r.specialize(fn, &a)
+		out.fixed, err = emitTypedTemplate(fn, &a)
 	}
 	if err != nil {
 		out.rejection = err

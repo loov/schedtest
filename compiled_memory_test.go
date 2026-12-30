@@ -12,17 +12,15 @@ func TestCompiledSharedMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := emitFixed(fn, &a)
+	src, err := emitSnapshot(fn, &a)
 	if err != nil {
 		t.Fatal(err)
 	}
 	runMachineChecks(t, modelDir, fn, appendModelFactory(fn, src), pairedProbe("SharedMemory"))
 }
 
-// An address can reach a helper through a parameter or an alias.
-// Heap cells hidden by expansion, including a closure local and a
-// captured pointer, also need gates. Reject these until we can track
-// the actual address on every resume.
+// A scalar can reach the same operation through a parameter, a
+// captured pointer, a dynamic subscript or a local closure.
 func TestCompiledSharedMemoryLimits(t *testing.T) {
 	pkg := depthPackage(t, []byte(`package structcase
 
@@ -70,8 +68,8 @@ func LocalCapture(s *st.Scenario) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = emitFixed(fn, &a)
-			if name == "ScalarAlias" || name == "DynamicIndex" {
+			_, err = emitSnapshot(fn, &a)
+			if name != "NilResult" {
 				if err != nil {
 					t.Fatal(err)
 				}

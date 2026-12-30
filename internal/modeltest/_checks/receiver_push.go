@@ -13,11 +13,11 @@ func checkCompiled(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	label, n := m.Offer(m.Initial, 0)
-	if n != 1 || m.Initial.W0 != 0 {
+	if n != 1 || m.Initial.Shared.X0 != 0 {
 		t.Fatal(label, n, m.Initial)
 	}
 	s := m.Resume(m.Initial, st.Choice{Actor: 0, Label: label})
-	if s.W0 != 1 || m.Initial.W0 != 0 || m.Access(m.Initial, 0).Write == 0 {
+	if s.Shared.X0 != 1 || m.Initial.Shared.X0 != 0 || m.Access(m.Initial, 0).Write == 0 {
 		t.Fatal("missing global update", s)
 	}
 	if _, n := m.Offer(s, 0); n != 0 {

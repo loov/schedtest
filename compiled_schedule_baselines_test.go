@@ -100,7 +100,7 @@ func addSavedTests(t *testing.T, dir, test, fixture string, files map[string]str
 
 func runBaseline(t *testing.T, dir, name string) {
 	t.Run(name, func(t *testing.T) {
-		code, err := compileFixedSetup(loadTestPackage(t, dir).Func(name))
+		code, err := compileSnapshot(loadTestPackage(t, dir).Func(name))
 		if err != nil {
 			t.Fatal(err)
 		}

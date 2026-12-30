@@ -8,8 +8,8 @@ import (
 func checkCompiled(t *testing.T) {
 	m := machineSSA()
 	s := m.Initial
-	if len(s.W0) != 3 {
-		t.Fatalf("stored %d buckets, want 3", len(s.W0))
+	if len(s.Shared.X0) != 3 {
+		t.Fatalf("stored %d buckets, want 3", len(s.Shared.X0))
 	}
 	for step, want := range []uint64{0, 0, 1, 2} {
 		label, n := m.Offer(s, 0)
@@ -22,8 +22,8 @@ func checkCompiled(t *testing.T) {
 		if step == 2 {
 			diff := m.Changes(before, s)
 			want := st.Change{Field: "buckets[4096]", Before: "0", After: "1"}
-			if s.W0[2] != 1 || len(diff) != 1 || diff[0] != want {
-				t.Fatalf("buckets %v, changes %v", s.W0, diff)
+			if s.Shared.X0[2] != 1 || len(diff) != 1 || diff[0] != want {
+				t.Fatalf("buckets %v, changes %v", s.Shared.X0, diff)
 			}
 		}
 	}

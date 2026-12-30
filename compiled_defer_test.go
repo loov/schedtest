@@ -3,8 +3,6 @@ package schedtest
 import (
 	"fmt"
 	"testing"
-
-	"golang.org/x/tools/go/ssa"
 )
 
 func TestFixedDeferredClose(t *testing.T) {
@@ -57,15 +55,13 @@ func Use%[1]s(s *st.Scenario) {
 			t.Fatal("missing fixture", tc.name)
 		}
 		t.Run(tc.name, func(t *testing.T) {
-			for _, frame := range []*ssa.Function{nil, target} {
-				_, err := compileFixedMachine(fn, frame)
-				if tc.accepted {
-					if err != nil {
-						t.Errorf("explicit=%t: %v", frame != nil, err)
-					}
-				} else if !diagnosticAt(err, "depth_bench_test.go", 0) {
-					t.Errorf("explicit=%t: want a source diagnostic, got %v", frame != nil, err)
+			_, err := compileSnapshot(fn)
+			if tc.accepted {
+				if err != nil {
+					t.Errorf("%v", err)
 				}
+			} else if !diagnosticAt(err, "depth_bench_test.go", 0) {
+				t.Errorf("want a source diagnostic, got %v", err)
 			}
 		})
 	}
@@ -74,13 +70,7 @@ func Use%[1]s(s *st.Scenario) {
 func TestCompiledRecoverAfterPark(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
 	fn := fixtureSetup(t, pkg.Func("TestRecoverAfterPark"), "")
-	t.Run("inline", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fn, 11, 16, 6, 7)
-	})
-	t.Run("frame", func(t *testing.T) {
-		code := frameCode(t, fn, pkg.Func("lockAfterPanic"))
-		checkCompiledGraph(t, modelDir, fn, code, 11, 16, 6, 7, 0)
-	})
+	checkFixedGraph(t, modelDir, fn, 11, 16, 6, 7)
 }
 
 // The result can be synthesized only if the deferred closure directly
@@ -98,7 +88,7 @@ func TestCompiledRecoveryLimits(t *testing.T) {
 		{"CheckType", "defer func(){_,failed=recover().(string)}()", false},
 		{"SideEffect", "defer func(){if recover()!=nil{a.Step(\"extra\");failed=true}}()", false},
 		{"Second", "defer func(){failed=recover()!=nil}();defer func(){failed=recover()!=nil}()", false},
-		{"Rewrite", "defer func(){failed=false}();defer func(){failed=recover()!=nil}()", false},
+		{"Rewrite", "defer func(){failed=false}();defer func(){failed=recover()!=nil}()", true},
 		{"AnotherCell", "var other bool; defer func(){other=recover()!=nil}();failed=other", false},
 		{"ConditionalRegistration", "if a.Step(\"install\") {defer func(){failed=recover()!=nil}()}", false},
 	}
@@ -126,15 +116,13 @@ func Use%[1]s(s *st.Scenario) {
 			if fn == nil || helper == nil {
 				t.Fatal("missing recovery fixture")
 			}
-			for _, frame := range []*ssa.Function{nil, helper} {
-				_, err := compileFixedMachine(fn, frame)
-				if tc.accepted {
-					if err != nil {
-						t.Errorf("explicit=%t: %v", frame != nil, err)
-					}
-				} else if !diagnosticAt(err, "depth_bench_test.go", 0) {
-					t.Errorf("explicit=%t: want a source diagnostic, got %v", frame != nil, err)
+			_, err := compileSnapshot(fn)
+			if tc.accepted {
+				if err != nil {
+					t.Errorf("%v", err)
 				}
+			} else if !diagnosticAt(err, "depth_bench_test.go", 0) {
+				t.Errorf("want a source diagnostic, got %v", err)
 			}
 		})
 	}

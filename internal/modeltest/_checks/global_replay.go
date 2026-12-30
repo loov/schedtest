@@ -25,7 +25,7 @@ func checkCompiled(t *testing.T) {
 	m := machineSSA()
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 		f := firstAttempt(t, m, opts)
-		if m.Initial.W0 != 0 || m.Resume(m.Initial, f.Path[0]).W0 != 1 || nativeAttempts != 0 {
+		if m.Initial.Shared.X0 != 0 || m.Resume(m.Initial, f.Path[0]).Shared.X0 != 1 || nativeAttempts != 0 {
 			t.Fatal("wrong counter or host write")
 		}
 	}

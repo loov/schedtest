@@ -16,7 +16,7 @@ func TestFixedScript(t *testing.T) {
 	tests := fixturePackage(modelDir)
 	for _, name := range []string{"TestScriptPredicates", "TestScriptInitialPredicate", "TestScriptGeneratedPredicate", "TestScriptEntryLabel", "TestAmbiguousNames"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(fixtureSetup(t, tests(t).Func(name), "")); err != nil {
+			if _, err := compileSnapshot(fixtureSetup(t, tests(t).Func(name), "")); err != nil {
 				t.Fatal(err)
 			}
 		})

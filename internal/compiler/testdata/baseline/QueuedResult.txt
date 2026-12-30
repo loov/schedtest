@@ -10,7 +10,7 @@ func TestBaseline(t *testing.T) {
 	type result struct{ got, unread, buffered int }
 	p, f := newQueuedResult().Machine, machineSSA()
 	plan := func(s queuedResultState) result { return result{s.World.got, s.World.unread, s.World.results.N} }
-	compiled := func(s worldSSA) result { return result{s.W2, s.W3, int(s.W0.N)} }
+	compiled := func(s worldSSA) result { return result{s.Shared.X0, s.Shared.X1, int(s.Channels.Ch0.N)} }
 	baseline.Outcomes(t, p, f, plan, compiled,
 		map[result]baseline.Paths{
 			{-1, 1, 1}: {Plan: 78, Compiled: 20, Unmapped: 5, Ambiguous: 10},

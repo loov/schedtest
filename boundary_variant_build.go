@@ -292,7 +292,7 @@ func (v *variantBuild) reusesDefault(a *analysis) bool {
 	return false
 }
 
-func (v *variantBuild) emitFixed(fn *ssa.Function, a analysis, emit snapshotEmitter) (compiler.Source, error) {
+func (v *variantBuild) emitSnapshot(fn *ssa.Function, a analysis) (compiler.Source, error) {
 	if len(v.config.Replace) > 0 {
 		if err := checkVariantCalls(fn, &a, v.config.Replace); err != nil {
 			return nil, err
@@ -301,11 +301,11 @@ func (v *variantBuild) emitFixed(fn *ssa.Function, a analysis, emit snapshotEmit
 	// Replay sites embed source text at emission time. Share the
 	// selected lines across all the setups in this variant.
 	a.overlay = v.lines
-	return emit(fn, &a)
+	return emitTypedTemplate(fn, &a)
 }
 
 // Analysis has already checked each replacement's identity and signature.
-// The fixed emitter resolves direct calls and concrete interface methods
+// The typed compiler resolves direct calls and concrete interface methods
 // at their original call sites. Reject other uses before specialization.
 func checkVariantCalls(root *ssa.Function, a *analysis, replace map[string]string) error {
 	targets := map[*ssa.Function]bool{}

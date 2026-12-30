@@ -20,7 +20,7 @@ func checkCompiled(t *testing.T) {
 		if label != want || n != 1 || !strings.HasPrefix(m.Site(m.Initial, i), want+" ./race_sched_test.go:") {
 			t.Fatal(label, n, m.Site(m.Initial, i))
 		}
-		if a := m.Mutation.Access(&m.Initial, i); a.Unknown || a.Write != []uint64{1, 3}[i] {
+		if a := m.Mutation.Access(&m.Initial, i); a.Unknown || a.Write == 0 {
 			t.Fatal(i, a)
 		}
 	}

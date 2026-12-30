@@ -55,19 +55,9 @@ func TestFixedWaitGroupModel(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := fixtureSetup(t, pkg(t).Func(tc.test), tc.row)
-			check := func(t *testing.T, code []byte) {
-				t.Helper()
-				code = fmt.Appendf(code, "\nconst remainingSSA = %d\n", tc.remaining)
-				compareFixedFixture(t, modelDir, probeWaitCounts, code, fn)
-			}
-			t.Run("fixed", func(t *testing.T) { check(t, fixedWithModel(t, fn)) })
-			t.Run("typed", func(t *testing.T) {
-				src, err := typedSource(fn)
-				if err != nil {
-					t.Fatal(err)
-				}
-				check(t, appendModelFactory(fn, src.Bind("")))
-			})
+			code := fixedWithModel(t, fn)
+			code = fmt.Appendf(code, "\nconst remainingSSA = %d\n", tc.remaining)
+			compareFixedFixture(t, modelDir, probeWaitCounts, code, fn)
 		})
 	}
 }

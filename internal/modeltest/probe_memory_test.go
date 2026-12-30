@@ -72,8 +72,20 @@ func probeProjection[S comparable](pair fixturetest.Machine[S]) probeChecks {
 }
 
 func probeSharedMemory[S comparable](pair fixturetest.Machine[S]) probeChecks {
+	// The production binder gets shared-memory history from the managed
+	// replay. A standalone snapshot has no package binding.
+	machine := func(t *testing.T) st.Machine[S] {
+		t.Helper()
+		f := pair.Fixed()
+		model, err := pair.Model(st.ModelConfig{SharedMemory: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.History = model.History
+		return f
+	}
 	check := func(t *testing.T) {
-		m := pair.Fixed()
+		m := machine(t)
 		for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionEntry, Verify: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
 			_, err := m.Explore(opts)
 			f, ok := errors.AsType[*st.Failure](err)
@@ -86,7 +98,7 @@ func probeSharedMemory[S comparable](pair fixturetest.Machine[S]) probeChecks {
 	// Check all interleavings against both model layouts. The second
 	// writer can overwrite the first with the same value.
 	compare := func(t *testing.T) {
-		f := pair.Fixed()
+		f := machine(t)
 		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
 			m, err := pair.Model(st.ModelConfig{SharedMemory: true, Mode: mode})
 			if err != nil {

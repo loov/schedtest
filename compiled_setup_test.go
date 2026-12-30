@@ -23,9 +23,9 @@ func TestStableSetupEmission(t *testing.T) {
 					continue
 				}
 				t.Run(fn.Name(), func(t *testing.T) {
-					before, firstErr := compileFixedSetup(fn)
+					before, firstErr := compileSnapshot(fn)
 					managedReference(t, fn)
-					after, secondErr := compileFixedSetup(fn)
+					after, secondErr := compileSnapshot(fn)
 					if (firstErr == nil) != (secondErr == nil) || !bytes.Equal(before, after) {
 						t.Fatalf("unstable setup emission: before %v, after %v", firstErr, secondErr)
 					}
@@ -64,7 +64,7 @@ func TestFixedSetupGlobal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := emitFixed(fn, &a); !diagnosticAt(err, "operand_order_test.go", 0) {
+		if _, err := emitSnapshot(fn, &a); !diagnosticAt(err, "operand_order_test.go", 0) {
 			t.Fatalf("missing source diagnostic: %v", err)
 		}
 	})
@@ -76,7 +76,7 @@ func TestFixedSetupGlobal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := emitFixed(fn, &a); !diagnosticAt(err, "declared.go", 0) {
+		if _, err := emitSnapshot(fn, &a); !diagnosticAt(err, "declared.go", 0) {
 			t.Fatalf("missing initialization diagnostic: %v", err)
 		}
 	})
@@ -107,7 +107,7 @@ func TestFixedGlobalWrites(t *testing.T) {
 	// importing package's initializer. Neither is reproducible.
 	for _, name := range []string{"TestTestWritesGlobalThroughHelper", "TestImporterInitGlobal"} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(fixtureSetup(t, pkg.Func(name), "")); err == nil {
+			if _, err := compileSnapshot(fixtureSetup(t, pkg.Func(name), "")); err == nil {
 				t.Fatal("accepted a global with an outside writer")
 			}
 		})
@@ -134,7 +134,7 @@ func TestFixedStoreWithLockOrder(t *testing.T) {
 	// Model a package with a lock order. A foreign release can
 	// now park after Store even without a try-lock.
 	a.holders = true
-	if _, err := emitFixed(fn, &a); err != nil {
+	if _, err := emitSnapshot(fn, &a); err != nil {
 		t.Fatal(err)
 	}
 }

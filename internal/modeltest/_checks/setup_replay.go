@@ -26,16 +26,16 @@ func checkCompiled(t *testing.T) {
 	}
 	// Both closures run the same code and have the same entry label.
 	// Only the selected iteration's x changes alongside the shared clock.
-	if m.Initial.W0 != 0 || m.Initial.W1 != 0 || m.Initial.W2 != 1 {
+	if m.Initial.Shared.T0[0] != 0 || m.Initial.Shared.T0[1] != 0 || m.Initial.Shared.T0[2] != 1 {
 		t.Fatal(m.Initial)
 	}
 	for first := range 2 {
 		s := m.Resume(m.Initial, st.Choice{Actor: first, Label: "flip"})
-		if s.W0 != 1 || s.W1 != 1-first || s.W2 != 1-first || m.Check(s) != nil {
+		if s.Shared.T0[0] != 1 || s.Shared.T0[1] != 1-first || s.Shared.T0[2] != 1-first || m.Check(s) != nil {
 			t.Fatal(first, s)
 		}
 		s = m.Resume(s, st.Choice{Actor: 1 - first, Label: "flip"})
-		if s.W0 != 2 || s.W1 != 1 || s.W2 != 0 || m.Check(s) == nil {
+		if s.Shared.T0[0] != 2 || s.Shared.T0[1] != 1 || s.Shared.T0[2] != 0 || m.Check(s) == nil {
 			t.Fatal(first, s)
 		}
 	}

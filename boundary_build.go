@@ -46,39 +46,6 @@ func (a *analysis) sameFixedError(left, right *ssa.Global) (bool, bool) {
 	return x == y, ok && known
 }
 
-func typedConfig(fn *ssa.Function, a *analysis) (typed.Config, error) {
-	cfg, err := fixedConfig(fn, a)
-	if err != nil {
-		return typed.Config{}, err
-	}
-	// A built-in library model can have a direct lowering, such as
-	// RWMutex.RLocker. A user replacement must never take that path.
-	var replacements map[*ssa.Function]*ssa.Function
-	for target, impl := range cfg.Replacements {
-		if impl == libModel(target) {
-			continue
-		}
-		if target.Pkg != fn.Pkg || impl.Pkg != fn.Pkg {
-			pos := fn.Prog.Fset.Position(fn.Pos())
-			return typed.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: replacement of %s requires general frames", pos, target)}
-		}
-		if replacements == nil {
-			replacements = map[*ssa.Function]*ssa.Function{}
-		}
-		replacements[target] = impl
-	}
-	if cfg.Locks.SyncState || len(a.typeInvariants) > 0 {
-		pos := fn.Prog.Fset.Position(fn.Pos())
-		return typed.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: setup requires general frames", pos)}
-	}
-	return typed.Config{
-		SameError: cfg.SameError, Controls: cfg.Controls, Intrinsic: cfg.Intrinsic, Globals: cfg.Globals, Locks: cfg.Locks, Invariant: cfg.Invariant,
-		PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth,
-		SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source,
-		Replacements: replacements,
-	}, nil
-}
-
 func emitTypedTemplate(fn *ssa.Function, a *analysis) (src compiler.Source, err error) {
 	defer recoverFixed(fn, &err)
 	cfg, err := typedConfig(fn, a)
@@ -88,7 +55,7 @@ func emitTypedTemplate(fn *ssa.Function, a *analysis) (src compiler.Source, err 
 	return cfg.Machine(fn)
 }
 
-func fixedConfig(fn *ssa.Function, a *analysis) (compiler.FixedConfig, error) {
+func typedConfig(fn *ssa.Function, a *analysis) (typed.Config, error) {
 	// Match initialize, including a directive that acquires a lock.
 	p := &modelExecution{compiledProgram: &compiledProgram{analysis: *a}}
 	holders := a.holders || p.directivesLock()
@@ -97,7 +64,7 @@ func fixedConfig(fn *ssa.Function, a *analysis) (compiler.FixedConfig, error) {
 	// package initializer before setup. The overlay cannot omit it.
 	if a.pkgInit != nil {
 		pos := fn.Prog.Fset.Position(fn.Pos())
-		return compiler.FixedConfig{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: cannot run package initialization in fixed setup", pos)}
+		return typed.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: cannot run package initialization in fixed setup", pos)}
 	}
 	// Use only values that analysis can recreate in the model. A
 	// mutable cell without an initializer starts at its zero value.
@@ -136,31 +103,43 @@ func fixedConfig(fn *ssa.Function, a *analysis) (compiler.FixedConfig, error) {
 	for _, call := range a.controls {
 		controls = append(controls, compiler.CallControl{Call: call, Reject: a.reject[call.Call.StaticCallee()]})
 	}
-	cfg := compiler.FixedConfig{
+	// A built-in library model can have a direct lowering, such as
+	// RWMutex.RLocker. A user replacement must never take that path.
+	var replacements map[*ssa.Function]*ssa.Function
+	for target, impl := range a.replacements {
+		if impl == libModel(target) {
+			continue
+		}
+		if target.Pkg != fn.Pkg || impl.Pkg != fn.Pkg {
+			pos := fn.Prog.Fset.Position(fn.Pos())
+			return typed.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: replacement of %s requires general frames", pos, target)}
+		}
+		if replacements == nil {
+			replacements = map[*ssa.Function]*ssa.Function{}
+		}
+		replacements[target] = impl
+	}
+	if locks.SyncState || len(a.typeInvariants) > 0 {
+		pos := fn.Prog.Fset.Position(fn.Pos())
+		return typed.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: setup requires general frames", pos)}
+	}
+	cfg := typed.Config{
 		Invariant:    a.invariant,
 		SharedMemory: a.sharedMemory,
 		Globals:      globals,
 		Locks:        locks,
-		Operands:     fixedOperands,
+		Operands:     tryOrderOperands, Depth: maxCallDepth,
 		Source:       p.sourceAt,
 		PanicType:    panicType,
 		Controls:     controls,
 		Intrinsic:    func(f *ssa.Function) bool { return intrinsicOf(f) != nil },
 		AllowStruct:  allow,
-		Replacements: a.replacements,
+		Replacements: replacements,
 	}
 	if len(a.errorValues) != 0 {
 		cfg.SameError = a.sameFixedError
 	}
 	return cfg, nil
-}
-
-func fixedOperands(fn *ssa.Function) (map[*ssa.BasicBlock][]ssa.Instruction, []ssa.Instruction) {
-	order, err := tryOrderOperands(fn)
-	if err != nil {
-		panic(err)
-	}
-	return order.FixedBlocks(fn, false)
 }
 
 const boundaryTag = "schedtest_ssa"
@@ -366,7 +345,7 @@ func testingSchedtest(pkg *ssa.Package) bool {
 	return pkg.Pkg.Path() == "github.com/loov/schedtest"
 }
 
-// The coverage survey calls emitFixed directly after analysis. Report
+// The coverage survey calls emitTypedTemplate directly after analysis. Report
 // model limitations during either phase as source diagnostics.
 func recoverFixed(fn *ssa.Function, err *error) {
 	if v := recover(); v != nil {

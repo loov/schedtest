@@ -14,24 +14,6 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// TestCompiledFixedCoverage measures source coverage separately from
-// runtime agreement. Bind each layout under a private prefix so the
-// survey can link several setups in one test binary.
-func TestCompiledFixedCoverage(t *testing.T) {
-	mode := os.Getenv("SCHEDTEST_STUDY_COVERAGE")
-	if mode == "" {
-		t.Skip("set SCHEDTEST_STUDY_COVERAGE to build fixed snapshots for discovered scenarios")
-	}
-	// Keep the original one-parameter survey comparable across revisions.
-	params := 1
-	survey := "single"
-	if mode == "cases" {
-		params = 2
-		survey = "cases"
-	}
-	checkSnapshotCoverage(t, survey, []int{params}, "examples/*", modelDir)
-}
-
 // Build the linked factory in the original package. Standalone Go
 // declarations cannot check the import bindings, named operands or
 // observation hooks that a test actually executes.
@@ -39,14 +21,12 @@ func TestTypedCoverage(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_TYPED") == "" {
 		t.Skip("set SCHEDTEST_STUDY_TYPED to survey typed snapshots")
 	}
-	// Check the same SSA root on both paths. This also covers new
-	// scenarios and moved literals without an inventory from a prior run.
-	checkSnapshotCoverage(t, "typed", []int{1, 2}, "examples/*", modelDir, "internal/compilertest/*")
+	checkSnapshotCoverage(t, "examples/*", modelDir, "internal/compilertest/*")
 }
 
-func checkSnapshotCoverage(t *testing.T, survey string, params []int, patterns ...string) {
+func checkSnapshotCoverage(t *testing.T, patterns ...string) {
 	var results testInventory
-	t.Cleanup(func() { results.report(t, survey) })
+	t.Cleanup(func() { results.report(t, "typed") })
 	var dirs []string
 	for _, pattern := range patterns {
 		matches, err := filepath.Glob(pattern)
@@ -64,36 +44,31 @@ func checkSnapshotCoverage(t *testing.T, survey string, params []int, patterns .
 			t.Fatal(err)
 		}
 		if info.IsDir() {
-			t.Run(dir, func(t *testing.T) { checkSnapshotPackage(t, dir, params, survey == "typed", &results) })
+			t.Run(dir, func(t *testing.T) { checkSnapshotPackage(t, dir, &results) })
 		}
 	}
 }
 
-func checkSnapshotPackage(t *testing.T, dir string, params []int, typed bool, results *testInventory) {
+func checkSnapshotPackage(t *testing.T, dir string, results *testInventory) {
 	meta, pkg := testPackageSource(t, dir)
-	emit := emitFixedTemplate
 	reject := map[*ssa.Function]bool{}
-	shadow := false
-	if typed {
-		emit = emitTypedTemplate
-		linker, err := newTestLinker(meta, dir, nil)
-		if err != nil {
-			t.Fatal(err)
+	linker, err := newTestLinker(meta, dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shadow := linker.names(pkg).shadow
+	for _, name := range typedRejections[dir] {
+		fn := pkg.Func(name)
+		if fn == nil {
+			t.Fatalf("missing negative fixture %s", name)
 		}
-		shadow = linker.names(pkg).shadow
-		for _, name := range typedRejections[dir] {
-			fn := pkg.Func(name)
-			if fn == nil {
-				t.Fatalf("missing negative fixture %s", name)
-			}
-			reject[fn] = true
-		}
+		reject[fn] = true
 	}
 	programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
 	defer programScopes.Delete(pkg.Prog)
 	var roots []*ssa.Function
 	visitScenarios(pkg, func(fn *ssa.Function) {
-		if slices.Contains(params, len(fn.Params)) && !fn.Signature.Variadic() && fn.Signature.Results().Len() == 0 &&
+		if (len(fn.Params) == 1 || len(fn.Params) == 2) && !fn.Signature.Variadic() && fn.Signature.Results().Len() == 0 &&
 			fn.TypeParams().Len() == 0 && len(fn.FreeVars) == 0 {
 			roots = append(roots, fn)
 		}
@@ -125,7 +100,7 @@ func checkSnapshotPackage(t *testing.T, dir string, params []int, typed bool, re
 					lanes++
 				}
 			}
-			src, err := emit(fn, &a)
+			src, err := emitTypedTemplate(fn, &a)
 			if reject[fn] {
 				if err == nil {
 					t.Errorf("%s unexpectedly accepted", fn)
@@ -135,11 +110,6 @@ func checkSnapshotPackage(t *testing.T, dir string, params []int, typed bool, re
 				continue
 			}
 			if err != nil {
-				if typed {
-					if _, previous := emitFixedTemplate(fn, &a); previous == nil {
-						t.Errorf("%s has a fixed layout but no typed snapshot: %v", fn, err)
-					}
-				}
 				r.Outcome, r.Diagnostic = "rejected", err.Error()
 				*results = append(*results, r)
 				t.Logf("rejected (setup blocks %d) %v", len(fn.Blocks), err)
@@ -229,8 +199,7 @@ func analyzeFixture(fn *ssa.Function) (result analysis, err error) {
 	return analyze(fn, ModelConfig{})
 }
 
-// TestCompiledFrameCoverage uses the same source population as the two
-// fixed surveys. Compile the union of all blocks in one guarded binary.
+// TestCompiledFrameCoverage compiles the union of all blocks in one guarded binary.
 // Run selected model tests without any fixed factories in the binary.
 func TestCompiledFrameCoverage(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_PACKAGE") == "" {

@@ -2,7 +2,7 @@ package schedtest
 
 import (
 	_ "embed"
-	"strings"
+
 	"testing"
 )
 
@@ -21,7 +21,7 @@ func TestFixedModelCalls(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := fixtureSetup(t, pkg(t).Func(tc.name), tc.row)
-			if _, err := compileFixedSetup(fn); err == nil || !strings.Contains(err.Error(), "unsupported modeled helper") {
+			if _, err := compileSnapshot(fn); !diagnosticAt(err, "channel_test.go", 0) {
 				t.Fatalf("missing modeled call diagnostic: %v", err)
 			}
 		})
@@ -46,7 +46,7 @@ func TestCompiledLocalCase(t *testing.T) {
 		t.Fatal("expected two frame cases")
 	}
 	for _, setup := range setups {
-		if _, err := compileFixedSetup(setup); !diagnosticAt(err, "local_test.go", 0) {
+		if _, err := compileSnapshot(setup); !diagnosticAt(err, "local_test.go", 0) {
 			t.Errorf("%s: missing fixed layout diagnostic: %v", setup, err)
 		}
 	}

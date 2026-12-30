@@ -2,8 +2,8 @@ package schedtest
 
 import (
 	"errors"
-	"fmt"
 	"go/format"
+	"go/scanner"
 	"go/token"
 	"os"
 	"os/exec"
@@ -17,11 +17,13 @@ import (
 
 // An empty file or zero line leaves that part of the position unconstrained.
 func diagnosticAt(err error, file string, line int) bool {
-	d, ok := errors.AsType[*compiler.Diagnostic](err)
-	if !ok || !d.Pos.IsValid() || d.Pos.Filename == "" {
-		return false
+	var pos token.Position
+	if d, ok := errors.AsType[*compiler.Diagnostic](err); ok {
+		pos = d.Pos
+	} else if d, ok := errors.AsType[*scanner.Error](err); ok {
+		pos = d.Pos
 	}
-	return (file == "" || filepath.Base(d.Pos.Filename) == file) && (line == 0 || d.Pos.Line == line)
+	return pos.IsValid() && pos.Filename != "" && (file == "" || filepath.Base(pos.Filename) == file) && (line == 0 || pos.Line == line)
 }
 
 func TestDiagnosticAt(t *testing.T) {
@@ -110,7 +112,7 @@ func runTestCommand(t *testing.T, dir, bin string, args ...string) string {
 
 func fixedWithModel(t *testing.T, fn *ssa.Function) []byte {
 	t.Helper()
-	code, err := compileFixedSetup(fn)
+	code, err := compileSnapshot(fn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,63 +197,19 @@ func managedReference(t *testing.T, roots ...*ssa.Function) []byte {
 	return referenceSource(pkg.Pkg.Name(), c.blocks, c.index)
 }
 
-// Keep the original emitter available as a reference for layout tests,
-// coverage comparisons and benchmarks.
-func emitFixedTemplate(fn *ssa.Function, a *analysis) (compiler.Source, error) {
-	return emitFixedFrame(fn, a, nil)
-}
-
-func emitFixedFrame(fn *ssa.Function, a *analysis, frame *ssa.Function) (src compiler.Source, err error) {
-	defer recoverFixed(fn, &err)
-	cfg, err := fixedConfig(fn, a)
-	if err != nil {
-		return nil, err
-	}
-	cfg.Frame = frame
-	return compiler.Fixed(fn, cfg)
-}
-
-func compileFixedSetup(fn *ssa.Function) ([]byte, error) {
-	return compileFixedMachine(fn, nil)
-}
-
-func compileFixedMachine(fn, frame *ssa.Function) ([]byte, error) {
-	src, err := fixtureTemplate(fn, frame)
-	if err != nil {
-		return nil, err
-	}
-	return format.Source(src.Bind(""))
-}
-
-func fixtureTemplate(fn, frame *ssa.Function) (src compiler.Source, err error) {
-	defer recoverFixed(fn, &err)
-	if uninstantiated(fn) || len(fn.FreeVars) != 0 {
-		return nil, fmt.Errorf("%s: need a closed non-generic scenario", fn)
-	}
-	a, err := analyze(fn, ModelConfig{})
-	if err != nil {
-		return nil, err
-	}
-	return emitFixedFrame(fn, &a, frame)
-}
-
 func compileSharedMachine(fn *ssa.Function) (src []byte, err error) {
 	defer recoverFixed(fn, &err)
 	a, err := analyze(fn, ModelConfig{SharedMemory: true})
 	if err != nil {
 		return nil, err
 	}
-	return emitFixed(fn, &a)
+	return emitSnapshot(fn, &a)
 }
 
 // Standalone fixtures refer to unprefixed private declarations. Format
 // only these test inputs, where assertions compare Go source snippets.
-func emitFixed(fn *ssa.Function, a *analysis) ([]byte, error) {
-	return emitFixedCalls(fn, a, nil)
-}
-
-func emitFixedCalls(fn *ssa.Function, a *analysis, frame *ssa.Function) ([]byte, error) {
-	src, err := emitFixedFrame(fn, a, frame)
+func emitSnapshot(fn *ssa.Function, a *analysis) ([]byte, error) {
+	src, err := emitTypedTemplate(fn, a)
 	if err != nil {
 		return nil, err
 	}

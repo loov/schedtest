@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/search/visited"
 )
 
 func TestFrameBoundary(t *testing.T) {
@@ -39,19 +40,19 @@ func TestFrameBoundary(t *testing.T) {
 			name                string
 			setup               func(*st.Scenario)
 			states, steps, runs int
-			words               uintptr
+			size                uintptr
 		}{
-			{"pair", DeferredPair, 61, 61, 16, 0},
-			{"element", DeferredElement, 60, 100, 42, 0},
-			{"receive", DeferredReceive, 15, 23, 9, 0},
-			{"sum", DeepSum, 18, 18, 1, 7},
-			{"tree", DeepTree, 66, 66, 1, 11 + 8/unsafe.Sizeof(int(0))},
-			{"roots", StackTreeRoots, 84, 144, 62, 0},
-			{"deep-roots", DeepTreeRoots, 34, 34, 1, 0},
-			{"silent-root", SilentRoot, 6, 7, 3, 6 + 8/unsafe.Sizeof(int(0))},
-			{"exits", MixedExitDepths, 38, 63, 29, 7},
-			{"tuple", PointerResults, 32, 38, 10, 0},
-			{"inline", Trees, 5, 5, 1, 5},
+			{"pair", DeferredPair, 61, 61, 16, unsafe.Sizeof(fixed_DeferredPair_worldSSA{})},
+			{"element", DeferredElement, 60, 100, 42, unsafe.Sizeof(fixed_DeferredElement_worldSSA{})},
+			{"receive", DeferredReceive, 15, 23, 9, unsafe.Sizeof(fixed_DeferredReceive_worldSSA{})},
+			{"sum", DeepSum, 18, 18, 1, unsafe.Sizeof(fixed_DeepSum_worldSSA{})},
+			{"tree", DeepTree, 66, 66, 1, unsafe.Sizeof(fixed_DeepTree_worldSSA{})},
+			{"roots", StackTreeRoots, 84, 144, 62, unsafe.Sizeof(fixed_StackTreeRoots_worldSSA{})},
+			{"deep-roots", DeepTreeRoots, 34, 34, 1, unsafe.Sizeof(fixed_DeepTreeRoots_worldSSA{})},
+			{"silent-root", SilentRoot, 6, 7, 3, unsafe.Sizeof(fixed_SilentRoot_worldSSA{})},
+			{"exits", MixedExitDepths, 38, 63, 29, unsafe.Sizeof(fixed_MixedExitDepths_worldSSA{})},
+			{"tuple", PointerResults, 32, 38, 10, unsafe.Sizeof(fixed_PointerResults_worldSSA{})},
+			{"trees", Trees, 5, 5, 1, unsafe.Sizeof(fixed_Trees_worldSSA{})},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				st.Check(t, tc.setup, st.Options{Compact: true, Audit: true})
@@ -59,11 +60,14 @@ func TestFrameBoundary(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				// The ID view holds one copy in its table and one map
-				// key per snapshot. DeepTree packs the actor PC and
-				// six return PCs into eight bytes including padding.
-				if tc.words != 0 && m.StorageBytes() != int64(2*tc.words*unsafe.Sizeof(int(0))+unsafe.Sizeof(m.Initial)) {
-					t.Fatal("unexpected snapshot storage at registration", m.StorageBytes())
+				// Small snapshots are stored in both directions. Wide ones
+				// live in pages with one index slot per snapshot.
+				want := 2*tc.size + unsafe.Sizeof(m.Initial)
+				if tc.size > visited.MaxInlineKey {
+					want = tc.size + unsafe.Sizeof(visited.Slot[st.ModelState]{})
+				}
+				if m.StorageBytes() != int64(want) {
+					t.Fatalf("initial storage = %d, want %d", m.StorageBytes(), want)
 				}
 				for _, opts := range []st.Options{{}, {Storage: func(st.StorageStats) {}}} {
 					got, err := m.Explore(opts)

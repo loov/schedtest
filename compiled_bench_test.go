@@ -176,21 +176,11 @@ func TestCompiledBenchmarks(t *testing.T) {
 			}
 			return p
 		}
-		var modes []string
-		if target.plan != "" {
+		modes := []string{"typed"}
+		if rows || sliceBenchmark == "reserve" {
+			modes = append(modes, "reserved")
+		} else if target.plan != "" && !typed {
 			modes = append(modes, "plan")
-		}
-		if target.fixed {
-			modes = append(modes, "fixed")
-		}
-		if rows {
-			modes = []string{"fixed", "reserved"}
-		}
-		if sliceBenchmark == "reserve" && target.fixed {
-			modes = []string{"fixed", "reserved"}
-		}
-		if typed {
-			modes = []string{"fixed", "typed"}
 		}
 		for _, mode := range modes {
 			edits := map[string]string{}
@@ -209,20 +199,16 @@ func TestCompiledBenchmarks(t *testing.T) {
 				if plans != nil && target.plan == "newCountPlan" {
 					init += ";" + countCheck
 				}
-			case "fixed", "reserved", "typed":
+			case "typed", "reserved":
 				start := time.Now()
-				compile := compileFixedSetup
-				if mode == "typed" {
-					compile = typedBenchmark
-				}
-				src, err := compile(pkg.Func(target.name))
+				src, err := compileSnapshot(pkg.Func(target.name))
 				if err != nil {
 					t.Fatal(err)
 				}
 				t.Log(dir, "emit", mode, time.Since(start), "bytes", len(src))
-				tmp := filepath.Join(t.TempDir(), "fixed.go")
+				tmp := filepath.Join(t.TempDir(), "typed.go")
 				writeTestFile(t, tmp, src)
-				edits[path("fixed_ssa_test.go")] = tmp
+				edits[path("typed_ssa_test.go")] = tmp
 				init = "m:=machineSSA()"
 				if mode == "reserved" && rows {
 					expectedStates = 1387 // TestCompiledRowBuffer
@@ -235,9 +221,9 @@ func TestCompiledBenchmarks(t *testing.T) {
 			// Use the two-runner series for paired copied and compact
 			// searches. The general model exposes no compact journal.
 			paired := (plans != nil || target.name == "PageHits")
-			compact := (target.name == "Latency" || paired) && (mode == "fixed" || mode == "plan")
+			compact := (target.name == "Latency" || paired) && (mode == "typed" || mode == "plan")
 			if rows || dir == "examples/selectcase" {
-				compact = mode == "fixed" || mode == "reserved"
+				compact = mode == "typed" || mode == "reserved"
 			}
 			src := fmt.Sprintf(benchmarkSource, pkg.Pkg.Name(), target.name, init, compact || typed, "", "", expectedStates, dir == laneDir)
 			label := target.name + "." + mode

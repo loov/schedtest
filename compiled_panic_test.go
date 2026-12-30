@@ -2,7 +2,7 @@ package schedtest
 
 import (
 	"fmt"
-	"strings"
+
 	"testing"
 )
 
@@ -41,7 +41,7 @@ func consume(){recover()}
 	pkg := depthPackage(t, src)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := compileFixedSetup(pkg.Func("Expect" + tc.name))
+			_, err := compileSnapshot(pkg.Func("Expect" + tc.name))
 			if tc.ok {
 				if err != nil {
 					t.Fatal(err)
@@ -68,13 +68,7 @@ func TestFixedPanicCases(t *testing.T) {
 func TestCompiledRecoverCallback(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
 	fn := fixtureSetup(t, pkg.Func("TestRecover"), "")
-	t.Run("inline", func(t *testing.T) {
-		checkFixedGraph(t, modelDir, fn, 4, 4, 1, 1)
-	})
-	t.Run("frame", func(t *testing.T) {
-		code := frameCode(t, fn, pkg.Func("safely"))
-		checkCompiledGraph(t, modelDir, fn, code, 4, 4, 1, 1, 0)
-	})
+	checkFixedGraph(t, modelDir, fn, 4, 4, 1, 1)
 }
 
 func TestCompiledRecoverPayload(t *testing.T) {
@@ -84,17 +78,16 @@ func TestCompiledRecoverPayload(t *testing.T) {
 	})
 }
 
-// A call may publish a scalar only to a private cell read after the
-// call. Aliases, pointer escapes and untracked writes would make those
-// reads observe something other than the recovered value.
+// A private recovery cell starts nil and can be read before the
+// call or after a conditional call. Escapes still need managed frames.
 func TestCompiledRecoverPayloadLimits(t *testing.T) {
 	cases := []struct {
 		name, body string
 		ok         bool
 	}{
 		{"Alias", `var got box; func(){defer func(){got=recover()}();panic(1)}(); if got!=1{panic("bad")}`, true},
-		{"Before", `var got any; if got!=nil{panic("bad")};func(){defer func(){got=recover()}();panic(1)}()`, false},
-		{"Conditional", `var got any; if a.Step("take"){func(){defer func(){got=recover()}();panic(1)}()}; if got!=nil{a.Step("read")}`, false},
+		{"Before", `var got any; if got!=nil{panic("bad")};func(){defer func(){got=recover()}();panic(1)}()`, true},
+		{"Conditional", `var got any; if a.Step("take"){func(){defer func(){got=recover()}();panic(1)}()}; if got!=nil{a.Step("read")}`, true},
 		{"Escape", `var got any;func(){defer func(){got=recover()}();panic(1)}(); consumePayload(&got)`, false},
 		{"SideEffect", `var got any;func(){defer func(){a.Step("extra");got=recover()}();panic(1)}(); if got==nil{panic(1)}`, false},
 		{"Indirect", `var got any;func(){defer func(){got=indirectPayload()}();panic(1)}(); if got==nil{panic(1)}`, false},
@@ -118,7 +111,7 @@ func indirectPayload() any {return recover()}
 	pkg := depthPackage(t, src)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := compileFixedSetup(pkg.Func("Payload" + tc.name))
+			_, err := compileSnapshot(pkg.Func("Payload" + tc.name))
 			if tc.ok {
 				if err != nil {
 					t.Fatal(err)
@@ -130,8 +123,8 @@ func indirectPayload() any {return recover()}
 	}
 }
 
-// Neither the helper nor the caller is large on its own. Each return
-// adds an incoming value for each later observation of the payload.
+// A large number of exits used to multiply the work at each read of
+// the payload. Check that the generated source still builds.
 func TestCompiledPayloadBudget(t *testing.T) {
 	src := []byte(`package structcase
 import st "github.com/loov/schedtest"
@@ -155,10 +148,11 @@ func Budget%d(s *st.Scenario) {
 		src = append(src, "})\n}\n"...)
 	}
 	pkg := depthPackage(t, src)
-	if _, err := compileFixedSetup(pkg.Func("Budget4")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := compileFixedSetup(pkg.Func("Budget257")); err == nil || !strings.Contains(err.Error(), "helper expansion exceeds budget") {
-		t.Fatalf("expected budget diagnostic, got %v", err)
+	for _, name := range []string{"Budget4", "Budget257"} {
+		code, err := compileSnapshot(pkg.Func(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		buildMachineTest(t, structDir, code, nil)
 	}
 }

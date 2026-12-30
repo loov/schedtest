@@ -11,11 +11,11 @@ import (
 func TestBaseline(t *testing.T) {
 	p, f := newPageHits().Machine, machineSSA()
 	baseline.Match(t, p, f, func(a *pageHitsState, b *worldSSA) bool {
-		return a.World.hits == b.W0 && a.World.served == b.W1
+		return a.World.hits == b.Shared.X0 && a.World.served == b.Shared.X1
 	}, 1120, 2804, 1688)
 
 	p.Check = func(a pageHitsState) error { return lost(a.World.hits, a.World.served) }
-	f.Check = func(b worldSSA) error { return lost(b.W0, b.W1) }
+	f.Check = func(b worldSSA) error { return lost(b.Shared.X0, b.Shared.X1) }
 	plan, compiled := witness(t, p, ""), witness(t, f, "")
 	witness(t, p, compiled)
 	witness(t, f, plan)

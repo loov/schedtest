@@ -25,7 +25,7 @@ func TestBoundaryFileSelection(t *testing.T) {
 	}
 	tmp := t.TempDir()
 	pkg := loadTestPackage(t, dir)
-	if err := writePackageMachines(pkg, meta, tmp, files, nil, setupRoots(pkg)); err != nil {
+	if err := writePackageMachines(pkg, meta, tmp, files, setupRoots(pkg)); err != nil {
 		t.Fatal(err)
 	}
 	if len(files) < 388 {
@@ -66,7 +66,7 @@ func TestBoundarySharedFactories(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			files := map[string]string{}
 			roots := []*ssa.Function{pkg.Func(test.name)}
-			if err := writePackageMachines(pkg, meta, t.TempDir(), files, nil, roots); err != nil {
+			if err := writePackageMachines(pkg, meta, t.TempDir(), files, roots); err != nil {
 				t.Fatal(err)
 			}
 			// Allow one source lookup and one block library.
@@ -126,15 +126,12 @@ func TestVariantOwners(t *testing.T) {
 	}
 }
 
-func writePackageMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, emit snapshotEmitter, roots []*ssa.Function) error {
+func writePackageMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, roots []*ssa.Function) error {
 	link, err := newTestLinker(meta, dir, files)
 	if err != nil {
 		return err
 	}
 	c := link.compiler(pkg)
-	if emit != nil {
-		c.specialize = emit
-	}
 	if err := c.compile(link.meta, pkg, nil, roots); err != nil {
 		return err
 	}
