@@ -697,7 +697,7 @@ func TestTypedStandalone(t *testing.T) {
 }
 
 func TestTypedRejections(t *testing.T) {
-	rejectTyped(t, "internal/compilertest/maps", "Rebound", "Forward", "Unsupported", "NilWrite", "CheckWrite", "Growing", "TooLarge", "UnknownSize", "MapEscape", "ChangedOperand")
+	rejectTyped(t, "internal/compilertest/maps", "Rebound", "Unsupported", "NilWrite", "CheckWrite", "Growing", "TooLarge", "UnknownSize", "MapEscape", "ChangedOperand")
 	rejectTyped(t, variantsDir, "panicReceiver")
 	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic", "ChangingChannel", "DeferredLoop", "DeferredRebind", "DeferredPointer")
 	rejectTyped(t, loopDir, "checkPastEnd", "checkAfterLoop", "checkRecurse", "checkWrite", "checkDifferentCells")
@@ -1003,6 +1003,7 @@ func TestTypedMaps(t *testing.T) {
 		{"Range", graph(5, 5, 3, 3)}, {"Group", graph(26, 54, 29, 90)},
 		{"Repeated", graph(1, 1, 1, 1)}, {"LocalRange", graph(8, 12, 5, 6)}, {"LocalDead", graph(3, 4, 2, 2)},
 		{"Nested", graph(8, 12, 5, 6)}, {"FullTable", full},
+		{"Forward", graph(3, 3, 1, 1)}, {"Totals", graph(7, 7, 1, 1)},
 	})
 	checkTyped(t, dir, true, []typedFixture{
 		{"Alias", graph(21, 22, 2, 2)}, {"Merge", graph(30, 57, 29, 90)}, {"Range", graph(13, 13, 3, 3)},

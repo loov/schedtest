@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
@@ -24,19 +25,33 @@ type table struct {
 	local     ssa.Value
 	inputs    []*table
 	updates   []*ssa.MapUpdate
+	parameter *ssa.Parameter
 }
 
-func (c *compiler) makeTable(x ssa.Value, local bool) error {
+func (c *compiler) newTable(x ssa.Value) *table {
 	typ := x.Type().Underlying().(*types.Map)
-	if !scalar(typ.Key()) || !scalar(typ.Elem()) {
-		return at(x.Parent(), x.Pos(), "need scalar map keys and values")
-	}
 	t := &table{name: fmt.Sprintf("%sMap%d", c.world, len(c.maps)), key: typ.Key().Underlying(), elem: typ.Elem().Underlying()}
 	v := &cell{typ: x.Type(), table: t, label: "map"}
 	t.storage = v
 	c.maps = append(c.maps, t)
 	c.cells[x] = v
-	if local {
+	return t
+}
+
+func (c *compiler) makeTable(x *ssa.MakeMap, local bool) error {
+	typ := x.Type().Underlying().(*types.Map)
+	if !scalar(typ.Key()) || !scalar(typ.Elem()) {
+		return at(x.Parent(), x.Pos(), "need scalar map keys and values")
+	}
+	t := c.newTable(x)
+	v := t.storage
+	if local && c.actors[x.Parent()] && singleVisit(x.Block()) && passedMap(x) {
+		// A helper borrows this map by address. It must see the same table
+		// as its caller, even after either frame pauses.
+		v.local = true
+		v.field = fmt.Sprintf("local%d", len(c.locals))
+		c.locals = append(c.locals, v)
+	} else if local {
 		t.local = x
 		c.variable(x)
 	} else {
@@ -46,12 +61,16 @@ func (c *compiler) makeTable(x ssa.Value, local bool) error {
 	return nil
 }
 
-// Copying a private map into a helper register preserves its contents
-// only if the helper cannot change them, even through another argument.
-func (c *compiler) mapArgument(p *ssa.Parameter, m *table) bool {
-	if _, ok := m.local.(*ssa.MakeMap); !ok {
-		return false
+func passedMap(a *ssa.MakeMap) bool {
+	for _, use := range *a.Referrers() {
+		if call, ok := use.(*ssa.Call); ok && call.Call.StaticCallee() != nil {
+			return true
+		}
 	}
+	return false
+}
+
+func readOnlyMap(p *ssa.Parameter) bool {
 	for _, ins := range *p.Referrers() {
 		switch x := ins.(type) {
 		case *ssa.DebugRef, *ssa.Range, *ssa.Lookup:
@@ -63,10 +82,17 @@ func (c *compiler) mapArgument(p *ssa.Parameter, m *table) bool {
 			return false
 		}
 	}
+	return true
+}
+
+// Copying a register is valid only for a read-only parameter.
+func (c *compiler) mapArgument(p *ssa.Parameter, m *table) bool {
+	if _, ok := m.local.(*ssa.MakeMap); !ok || !readOnlyMap(p) {
+		return false
+	}
 	if c.cells[p] == nil {
-		if c.makeTable(p, true) != nil {
-			return false
-		}
+		c.newTable(p).local = p
+		c.variable(p)
 	}
 	dst := c.mapAt(p)
 	if dst == nil || dst.local != p {
@@ -74,6 +100,46 @@ func (c *compiler) mapArgument(p *ssa.Parameter, m *table) bool {
 	}
 	dst.inputs = append(dst.inputs, m)
 	return true
+}
+
+// A helper called on several addressable maps reads the one selected
+// by its caller. The saved return PC already records that choice.
+func (c *compiler) bindMaps(p *ssa.Parameter, old, next *table) bool {
+	if old == nil || next == nil || old.local != nil || next.local != nil || next.parameter != nil || !readOnlyMap(p) {
+		return false
+	}
+	if _, scanned := c.blocks[p.Parent().Blocks[0]]; scanned {
+		return false
+	}
+	if old.parameter == nil {
+		m := c.newTable(p)
+		m.parameter = p
+		m.inputs = []*table{old}
+		old = m
+	}
+	if old.parameter != p {
+		return false
+	}
+	old.inputs = append(old.inputs, next)
+	return true
+}
+
+func (c *compiler) selectMap(m *table) error {
+	p := m.parameter
+	fn := p.Parent()
+	index := slices.Index(fn.Params, p)
+	var selection strings.Builder
+	fmt.Fprintf(&selection, "(*([...]*%s{", m.name)
+	for _, call := range c.calls[fn] {
+		src := c.mapAt(c.arguments(call)[index])
+		if !c.actors[call.Parent()] || src == nil || src.parameter != nil || src.local != nil {
+			return at(call.Parent(), call.Pos(), "need an addressable map from an actor")
+		}
+		fmt.Fprintf(&selection, "%d:(*%s)(&%s),", c.pc[call], m.name, src.storage.reference())
+	}
+	selection.WriteString("}[s.callers[0]]))")
+	m.storage.selection = selection.String()
+	return nil
 }
 
 // Later stores can increase a caller's capacity. Compare the finished
@@ -84,7 +150,7 @@ func (c *compiler) mapParameters() error {
 		for _, x := range m.updates {
 			n := 1
 			if _, constant := x.Key.(*ssa.Const); !constant {
-				n = c.mapVisits(x.Block(), m.local == nil, map[*ssa.Function]bool{})
+				n = c.mapVisits(x.Block(), m.local == nil && !m.storage.local, map[*ssa.Function]bool{})
 				if n == 0 {
 					return at(x.Parent(), x.Pos(), "need a bounded map insertion")
 				}
@@ -95,13 +161,24 @@ func (c *compiler) mapParameters() error {
 		}
 	}
 	for _, m := range c.maps {
-		if len(m.inputs) == 0 {
-			continue
+		if m.parameter != nil {
+			if err := c.selectMap(m); err != nil {
+				return err
+			}
 		}
-		m.capacity = m.inputs[0].capacity
-		for _, in := range m.inputs[1:] {
-			if in.capacity != m.capacity {
-				return at(m.local.Parent(), m.local.Pos(), "map arguments need matching capacities")
+	}
+	// Map conversions require identical underlying table types. A
+	// table can be an argument of more than one such helper.
+	for changed := true; changed; {
+		changed = false
+		for _, m := range c.maps {
+			for _, src := range m.inputs {
+				src.keys = nil
+				if src.capacity != m.capacity {
+					m.capacity = max(m.capacity, src.capacity)
+					src.capacity = m.capacity
+					changed = true
+				}
 			}
 		}
 	}
@@ -326,11 +403,7 @@ func (c *compiler) tuple(v ssa.Value, count int, expr string) {
 		c.line("_=%s", n)
 	}
 	for _, result := range results(v) {
-		i := 0
-		if e, ok := result.(*ssa.Extract); ok {
-			i = e.Index
-		}
-		c.line("%s=%s", c.vars[result], names[i])
+		c.line("%s=%s", c.vars[result], names[resultIndex(result)])
 	}
 	c.line("}")
 }

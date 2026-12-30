@@ -368,7 +368,9 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 		return
 	}
 	if x, ok := ins.(*ssa.MakeMap); ok {
-		c.line("%s=%s{}", c.vars[x], c.mapAt(x).name)
+		if !c.cells[x].local {
+			c.line("%s=%s{}", c.vars[x], c.mapAt(x).name)
+		}
 		return
 	}
 	if tm := c.timerOps[ins]; tm != nil {

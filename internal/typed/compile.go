@@ -948,7 +948,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 					continue
 				}
 				if old := c.cells[p]; c.concrete[p] != nil || old != nil && old != v {
-					if old != nil && c.bindArray(p, old, v) {
+					if old != nil && (c.bindArray(p, old, v) || c.bindMaps(p, old.table, v.table)) {
 						continue
 					}
 					return at(fn, x.Pos(), "helper argument names different cells")
