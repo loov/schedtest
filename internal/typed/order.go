@@ -1,6 +1,7 @@
 package typed
 
 import (
+	"go/constant"
 	"go/types"
 	"maps"
 
@@ -54,4 +55,40 @@ func (c *compiler) containing(ins ssa.Instruction) []ssa.Instruction {
 		return c.code(b)
 	}
 	return c.code(ins.Block())
+}
+
+// SSA retains branches guarded by compile-time flags. A disabled path
+// may refer to a callback whose body was never included in the model.
+// Share the filtered instruction stream without modifying the SSA.
+func (c *compiler) prune(fn *ssa.Function) {
+	live := make([]bool, len(fn.Blocks))
+	var visit func(*ssa.BasicBlock)
+	visit = func(b *ssa.BasicBlock) {
+		if live[b.Index] {
+			return
+		}
+		live[b.Index] = true
+		if test, ok := b.Instrs[len(b.Instrs)-1].(*ssa.If); ok {
+			if k, ok := test.Cond.(*ssa.Const); ok {
+				if constant.BoolVal(k.Value) {
+					visit(b.Succs[0])
+				} else {
+					visit(b.Succs[1])
+				}
+				return
+			}
+		}
+		for _, next := range b.Succs {
+			visit(next)
+		}
+	}
+	visit(fn.Blocks[0])
+	if fn.Recover != nil {
+		visit(fn.Recover)
+	}
+	for _, b := range fn.Blocks {
+		if !live[b.Index] {
+			c.ordered[b] = nil
+		}
+	}
 }

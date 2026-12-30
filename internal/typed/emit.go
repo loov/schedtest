@@ -169,7 +169,7 @@ func (c *compiler) emit() []byte {
 
 	for _, fn := range c.functions {
 		for _, b := range fn.Blocks {
-			if b == fn.Recover && len(b.Preds) == 0 {
+			if len(c.code(b)) == 0 || b == fn.Recover && len(b.Preds) == 0 {
 				continue
 			}
 			c.line("block%d:", c.blocks[b])
@@ -401,6 +401,14 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 		c.arithmetic(x)
 	case *ssa.If:
 		next := x.Block().Succs
+		if len(c.code(next[0])) == 0 {
+			c.jump(x.Block(), next[1])
+			return
+		}
+		if len(c.code(next[1])) == 0 {
+			c.jump(x.Block(), next[0])
+			return
+		}
 		c.line("if %s {", c.expr(x.Cond))
 		c.jump(x.Block(), next[0])
 		c.line("}")
@@ -581,7 +589,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	c.line("goto block%d", c.blocks[target.Blocks[0]])
 	if once.state == nil && !slices.ContainsFunc(target.Blocks, func(b *ssa.BasicBlock) bool {
 		_, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
-		return ok && b != target.Recover
+		return ok && b != target.Recover && len(c.code(b)) > 0
 	}) {
 		return
 	}

@@ -60,6 +60,9 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 					}
 				}
 				for _, next := range b.Succs {
+					if len(c.code(next)) == 0 {
+						continue
+					}
 					maps.Copy(live, entry[next])
 					edgeMoves(b, next, func(_ *ssa.Phi, v ssa.Value) { add(v) })
 				}

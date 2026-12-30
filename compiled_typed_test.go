@@ -231,6 +231,10 @@ func TestTypedConditions(t *testing.T) {
 	})
 }
 
+func TestTypedUnusedCallback(t *testing.T) {
+	checkTyped(t, modelDir, false, []typedFixture{{"unusedLogCallback", graph(1, 1, 1, 1)}})
+}
+
 func TestTypedHolderScope(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
 	for _, fn := range []*ssa.Function{

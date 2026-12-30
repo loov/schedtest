@@ -297,7 +297,7 @@ func wordScalar(t types.Type) bool {
 // An ignored result still executes its call, but needs no local.
 func (c *compiler) variable(v ssa.Value) {
 	for _, use := range *v.Referrers() {
-		if c.misuses[use] != "" {
+		if c.misuses[use] != "" || len(c.containing(use)) == 0 {
 			continue
 		}
 		if _, cell := v.(*ssa.Alloc); cell {
@@ -323,6 +323,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 	if err := c.order(fn); err != nil {
 		return err
 	}
+	c.prune(fn)
 	for _, b := range fn.Blocks {
 		for _, ins := range c.code(b) {
 			if a, ok := ins.(*ssa.Alloc); ok {

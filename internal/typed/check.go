@@ -159,6 +159,9 @@ func (c *compiler) emitCheckBody(fn *ssa.Function) {
 	}
 	c.line("goto block%d", c.blocks[fn.Blocks[0]])
 	for _, b := range fn.Blocks {
+		if len(c.code(b)) == 0 {
+			continue
+		}
 		c.line("block%d:", c.blocks[b])
 		for _, ins := range c.code(b) {
 			if ret, ok := ins.(*ssa.Return); ok {

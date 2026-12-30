@@ -139,7 +139,9 @@ func (v *cell) reference() string {
 // dominating initialization lets every load reuse the caller's cell.
 func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 	t := a.Type().(*types.Pointer).Elem()
-	if _, ok := t.Underlying().(*types.Pointer); !ok {
+	switch t.Underlying().(type) {
+	case *types.Pointer, *types.Signature:
+	default:
 		return false
 	}
 	var store *ssa.Store
@@ -187,6 +189,9 @@ func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 	p := store.Val
 	switch src := p.(type) {
 	case *ssa.Parameter:
+		if fn := c.callbacks[p]; fn != nil {
+			c.cells[p] = &cell{typ: t, body: closure{fn: fn}}
+		}
 		if c.cells[p] == nil && !c.handles[p] {
 			return false
 		}
