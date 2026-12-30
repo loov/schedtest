@@ -105,6 +105,7 @@ type offer struct {
 
 type compiler struct {
 	out                 bytes.Buffer
+	faults              []fault
 	name                string
 	depth               int
 	step, choose, fatal types.Object

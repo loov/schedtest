@@ -150,8 +150,9 @@ func typedMachine(fn *ssa.Function, code []byte) compiler.Source {
 				Resume: func(s @worldSSA,c @st.Choice) @worldSSA {s.Resume(c.Variant);return s},
 				Check: func(s @worldSSA)error {
 					if s.Limited {return @st.Limitation("typed execution limit")}
-					if s.Assertion {return @st.Violation(s.Fault)}
-					if s.Fault!="" {return @st.NewModelPanic(s.Fault,"string")}
+					msg,assertion:=s.Fault()
+					if assertion {return @st.Violation(msg)}
+					if msg!="" {return @st.NewModelPanic(msg,"string")}
 					return nil
 				},
 			}

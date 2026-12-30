@@ -6,7 +6,7 @@ func TestStackLimit(t *testing.T) {
 	// This call recurses without any intervening scheduling point.
 	var s Increasing
 	s.Resume(0)
-	if _, n := s.Offer(); n != 0 || !s.Limited || s.Fault != "" {
+	if _, n := s.Offer(); n != 0 || !s.Limited || hasFault(&s) {
 		t.Fatalf("unbounded recursion: %+v", s)
 	}
 }
@@ -24,7 +24,7 @@ func TestSnapshot(t *testing.T) {
 			t.Fatal(label, n)
 		}
 		s.Resume(0)
-		if _, n := s.Offer(); n != 0 || s.Limited != (depth > 0) || s.Fault != "" {
+		if _, n := s.Offer(); n != 0 || s.Limited != (depth > 0) || hasFault(&s) {
 			t.Fatalf("depth %d: %+v", depth, s)
 		}
 	}
@@ -33,7 +33,7 @@ func TestSnapshot(t *testing.T) {
 func TestFaults(t *testing.T) {
 	var a HelperArg
 	a.Resume(0)
-	if !a.Assertion || a.Limited || a.Fault == "" {
+	if msg, assertion := a.Fault(); !assertion || a.Limited || msg == "" {
 		t.Fatal(a)
 	}
 	var initial FramePairFault
@@ -45,7 +45,7 @@ func TestFaults(t *testing.T) {
 			t.Fatal(label, n)
 		}
 		s.Resume(0)
-		if s.Assertion || s.Limited || (s.Fault != "") != (variant == 1) {
+		if msg, assertion := s.Fault(); assertion || s.Limited || (msg != "") != (variant == 1) {
 			t.Fatal(s)
 		}
 	}
@@ -57,7 +57,7 @@ func TestSpin(t *testing.T) {
 	for variant := range 2 {
 		s := initial
 		s.Resume(variant)
-		if s.Limited != (variant == 1) || s.Fault != "" {
+		if s.Limited != (variant == 1) || hasFault(&s) {
 			t.Fatal(s)
 		}
 	}
@@ -69,8 +69,10 @@ func TestInstructionLimit(t *testing.T) {
 	for variant := range 3 {
 		s := initial
 		s.Resume(variant)
-		if s.Limited != (variant > 0) || s.Fault != "" {
+		if s.Limited != (variant > 0) || hasFault(&s) {
 			t.Fatal(variant, s)
 		}
 	}
 }
+
+func hasFault(s interface{ Fault() (string, bool) }) bool { msg, _ := s.Fault(); return msg != "" }
