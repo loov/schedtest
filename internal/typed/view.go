@@ -15,9 +15,10 @@ import (
 // Always register the entire backing so two overlapping views agree on
 // the number of every element.
 type viewPlan struct {
-	headers map[*cell]*cell
-	values  map[ssa.Value]bool
-	starts  map[*cell]int
+	headers      map[*cell]*viewHeader
+	publications []*publication
+	values       map[ssa.Value]bool
+	starts       map[*cell]int
 }
 
 var descriptorType = types.NewArray(types.Typ[types.Int], 3)
@@ -45,7 +46,7 @@ func (c *compiler) fixedView(v *cell) (string, bool) {
 }
 
 func (c *compiler) planViews() error {
-	c.views = viewPlan{map[*cell]*cell{}, map[ssa.Value]bool{}, map[*cell]int{}}
+	c.views = viewPlan{headers: map[*cell]*viewHeader{}, values: map[ssa.Value]bool{}, starts: map[*cell]int{}}
 	for _, fn := range c.functions {
 		for _, b := range fn.Blocks {
 			for _, ins := range b.Instrs {
@@ -66,7 +67,7 @@ func (c *compiler) planViews() error {
 				}
 				field := &cell{typ: descriptorType, field: fmt.Sprintf("X%d", len(c.shared)), label: header.label, input: init}
 				c.shared = append(c.shared, field)
-				c.views.headers[header] = field
+				c.views.headers[header] = &viewHeader{cell: field, initialLen: len(header.target.members)}
 				header.target = nil
 			}
 		}
@@ -117,7 +118,17 @@ func (c *compiler) viewResult(call *ssa.Call, fn *ssa.Function, index int) bool 
 }
 
 func (c *compiler) loadView(x *ssa.UnOp) bool {
-	return x.Op == token.MUL && c.views.headers[c.cells[x.X]] != nil && c.bindView(x)
+	h := c.views.headers[c.cells[x.X]]
+	if x.Op != token.MUL || h == nil {
+		return false
+	}
+	if !c.observers[x.Parent()] {
+		if h.publish != nil {
+			return false
+		}
+		h.loaded = true
+	}
+	return c.bindView(x)
 }
 
 func (c *compiler) viewSize(x *ssa.Call) int {
@@ -135,11 +146,24 @@ func (c *compiler) viewSize(x *ssa.Call) int {
 }
 
 func (c *compiler) viewIndex(x *ssa.IndexAddr) bool {
-	if !c.views.values[x.X] || c.observers[x.Parent()] || !c.bindReference(x) {
+	if !c.views.values[x.X] {
 		return false
 	}
-	c.prints = true
-	return true
+	if c.observers[x.Parent()] {
+		load, ok := x.X.(*ssa.UnOp)
+		if !ok {
+			return false
+		}
+		h := c.views.headers[c.cells[load.X]]
+		i := nonnegative(x.Index, -1)
+		if h == nil || i < 0 || i >= h.initialLen {
+			return false
+		}
+		h.required = max(h.required, i+1)
+	} else {
+		c.prints = true
+	}
+	return c.bindReference(x)
 }
 
 func (c *compiler) reslice(x *ssa.Slice) bool {
@@ -164,6 +188,10 @@ func (c *compiler) viewFault(ins ssa.Instruction, format string, args string) {
 
 func (c *compiler) emitViewIndex(x *ssa.IndexAddr) {
 	base := c.vars[x.X]
+	if c.observers[x.Parent()] {
+		c.line("%s=%s[0]+%d", c.vars[x], base, nonnegative(x.Index, -1))
+		return
+	}
 	c.line("{")
 	i := c.operand(x.Index, "index")
 	c.line("if uint64(%s)>=uint64(%s[1]){", i, base)

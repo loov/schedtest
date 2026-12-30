@@ -82,3 +82,17 @@ func HeaderBounds(s *st.Scenario) {
 		saved[n-1]++
 	})
 }
+
+// An invariant may run before and after the assignment. Proving the
+// index against just one backing would read a different cell.
+func ShortInitial(s *st.Scenario) {
+	view := []int{1}
+	s.Go("writer", func(*st.Actor) { view = []int{1, 2} })
+	s.Invariant(func() bool { return view[1] == 2 })
+}
+
+func ShortPublication(s *st.Scenario) {
+	view := []int{1, 2}
+	s.Go("writer", func(*st.Actor) { view = []int{1} })
+	s.Invariant(func() bool { return view[1] == 2 })
+}

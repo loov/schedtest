@@ -1,0 +1,89 @@
+package typed
+
+import (
+	"fmt"
+	"go/types"
+	"golang.org/x/tools/go/ssa"
+	"slices"
+)
+
+type viewHeader struct {
+	*cell
+	initialLen int
+	required   int
+	loaded     bool
+	writes     int
+	publish    *publication
+}
+
+// A check borrows the current actor's array for the duration of the
+// check. When that actor exits, only the last publication can survive.
+// Reserve a single copy for it. Actors that can retain someone else's
+// view across a pause need longer-lived storage.
+type publication struct {
+	owner                    *ssa.Function
+	header                   *viewHeader
+	array, saved             *cell
+	start, final             int
+	offset, length, capacity int
+}
+
+func (c *compiler) viewStore(h *viewHeader, x *ssa.Store) bool {
+	if h.publish != nil {
+		return false
+	}
+	h.writes++
+	v := c.cells[x.Val]
+	if h.required > 0 && (v == nil || len(v.members) < h.required) {
+		return false
+	}
+	if v == nil || !v.local {
+		_, ok := c.viewOperand(x.Val)
+		return ok
+	}
+	a := v.backing
+	if !c.actors[x.Parent()] || c.lanes != nil || !v.array || a == nil || !slices.Contains(c.locals, a) || a.indexValue != nil || c.slotTargets[a] != nil || h.writes != 1 || h.loaded {
+		return false
+	}
+	n := len(a.members)
+	elem := a.typ.Underlying().(*types.Array).Elem()
+	if !scalar(elem) || n == 0 || len(c.entries)*n > 256 {
+		return false
+	}
+	saved := &cell{typ: a.typ, field: fmt.Sprintf("X%d", len(c.shared)), label: h.label}
+	saved.initArray(int64(n))
+	c.shared = append(c.shared, saved)
+	if _, ok := c.fixedView(saved); !ok {
+		return false
+	}
+	k := elem.Underlying().(*types.Basic).Kind()
+	p := &publication{owner: x.Parent(), header: h, array: a, saved: saved, start: len(c.refs.roots[k]), final: c.views.starts[saved], offset: v.offset, length: len(v.members), capacity: cap(v.members)}
+	for id := range c.entries {
+		for i := range n {
+			location := fmt.Sprintf("w.Actors[%d].%s[%d]", id, a.field, i)
+			c.refs.roots[k] = append(c.refs.roots[k], &cell{typ: elem, selection: location})
+		}
+	}
+	h.publish = p
+	c.views.publications = append(c.views.publications, p)
+	return true
+}
+
+func (c *compiler) emitViewStore(h *viewHeader, v ssa.Value) {
+	p := h.publish
+	if p == nil {
+		src, _ := c.viewOperand(v)
+		c.line("%s=%s", h.reference(), src)
+		return
+	}
+	c.line("%s=%s{}", p.saved.reference(), p.saved.typ)
+	c.line("%s=[3]int{%d+id*%d,%d,%d}", h.reference(), p.start+p.offset, len(p.array.members), p.length, p.capacity)
+}
+
+func (c *compiler) retainPublications(fn *ssa.Function) {
+	for _, p := range c.views.publications {
+		if p.owner == fn {
+			c.line("if %s[0]==%d+id*%d{%s=%s;%s[0]=%d}", p.header.reference(), p.start+p.offset, len(p.array.members), p.saved.reference(), p.array.reference(), p.header.reference(), p.final+p.offset)
+		}
+	}
+}

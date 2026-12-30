@@ -402,8 +402,7 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 		}
 		dst := c.cells[x.Addr]
 		if h := c.views.headers[dst]; h != nil {
-			src, _ := c.viewOperand(x.Val)
-			c.line("%s=%s", h.reference(), src)
+			c.emitViewStore(h, x.Val)
 			return
 		}
 		if c.slotBacking(x.Addr) != nil {
@@ -701,6 +700,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 
 func (c *compiler) emitReturn(x *ssa.Return) {
 	if c.actors[x.Parent()] {
+		c.retainPublications(x.Parent())
 		// Locks held at exit become anonymous. Their counts stay put.
 		for _, v := range c.shared {
 			if c.rw.owners[v] {

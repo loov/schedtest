@@ -571,8 +571,8 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Store:
-				if c.views.headers[c.cells[x.Addr]] != nil {
-					if _, ok := c.viewOperand(x.Val); !ok {
+				if h := c.views.headers[c.cells[x.Addr]]; h != nil {
+					if !c.viewStore(h, x) {
 						return at(fn, x.Pos(), "need a stable slice assignment")
 					}
 					c.access(x, "write")

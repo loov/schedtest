@@ -38,9 +38,6 @@ func (c *compiler) referenceParam(p *ssa.Parameter, i int, arg ssa.Value) bool {
 	if prev := c.cells[p]; prev != nil {
 		return prev != c.cells[arg] && prev.indexValue == nil
 	}
-	if c.cells[arg].indexValue != nil {
-		return false
-	}
 	for _, b := range p.Parent().Blocks {
 		for _, ins := range b.Instrs {
 			if call, ok := ins.(*ssa.Call); ok && call.Call.StaticCallee() == p.Parent() && call.Call.Args[i] != p {
@@ -91,6 +88,9 @@ func (c *compiler) referenceOperand(v ssa.Value) string {
 		return c.vars[v]
 	}
 	src := c.cells[v]
+	if src.indexValue != nil {
+		return fmt.Sprintf("(%d+%s)", c.views.starts[src.backing], src.subscript)
+	}
 	return strconv.Itoa(slices.Index(c.refs.roots[src.typ.Underlying().(*types.Basic).Kind()], src))
 }
 
@@ -106,8 +106,15 @@ func (c *compiler) resolveReferences() error {
 			return true
 		}
 		src := c.cells[v]
-		if src == nil || !scalar(src.typ) || src.register != nil || src.indexValue != nil || src.selection != "" || src.private && c.memory || c.optional[v] {
+		if src == nil || !scalar(src.typ) || src.register != nil || src.selection != "" || src.private && c.memory || c.optional[v] {
 			return false
+		}
+		if src.indexValue != nil {
+			if src.backing == nil || src.backing.indexValue != nil || src.indexValue.Parent() != v.Parent() {
+				return false
+			}
+			_, ok := c.fixedView(src.backing)
+			return ok
 		}
 		base := src
 		if src.backing != nil {
@@ -163,6 +170,10 @@ func (c *compiler) resolveReferences() error {
 		var expr strings.Builder
 		fmt.Fprintf(&expr, "(*([...]*%s{", t)
 		for _, root := range roots {
+			if c.observers[v.Parent()] && root.local {
+				expr.WriteString("nil,")
+				continue
+			}
 			fmt.Fprintf(&expr, "&%s,", root.reference())
 		}
 		fmt.Fprintf(&expr, "}[%s]))", c.vars[v])

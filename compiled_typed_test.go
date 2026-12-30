@@ -475,6 +475,37 @@ func TestTypedHistogram(t *testing.T) {
 	checkTyped(t, "examples/indexed", false, []typedFixture{{"Latency", graph(1014, 2994, 1990, 0)}})
 }
 
+func TestTypedPublishedArrays(t *testing.T) {
+	checkTyped(t, structDir, false, []typedFixture{
+		{"StackRoots", graph(40, 64, 26, 70)},
+		{"ReturnMoved", graph(23, 36, 14, 20)},
+		{"StackSwapRoots", graph(40, 64, 26, 70)},
+		{"StackMixed", graph(40, 64, 26, 70)},
+		{"DeepTreeRoots", graph(34, 34, 1, 1)},
+		{"StackLastOwner", graph(12, 16, 6, 6)},
+		{"StackResult", graph(60, 100, 42, 252)},
+		{"StackTreeRoots", graph(84, 144, 62, 924)},
+		{"StackPointerCallers", graph(112, 196, 86, 3432)},
+		{"StackTupleCallers", graph(112, 196, 86, 3432)},
+	})
+	// In shared mode, walk the graph once per state. StackSwapRoots
+	// alone has over two billion schedules.
+	checkTyped(t, structDir, true, []typedFixture{
+		{"DeepTreeRoots", graph(136, 136, 1, 1)},
+		{"ReturnMoved", graph(134, 240, 107, 0)},
+		{"StackLastOwner", graph(249, 456, 209, 0)},
+		{"StackMixed", graph(399, 744, 347, 0)},
+		{"StackPointerCallers", graph(1065, 2040, 977, 0)},
+		{"StackResult", graph(519, 976, 459, 0)},
+		{"StackRoots", graph(249, 456, 209, 0)},
+		{"StackSwapRoots", graph(519, 976, 459, 0)},
+		{"StackTreeRoots", graph(1024, 1960, 938, 0)},
+		{"StackTupleCallers", graph(1359, 2616, 1259, 0)},
+	})
+	rejectTyped(t, "internal/compilertest/indexmem", "ShortInitial", "ShortPublication")
+
+}
+
 func TestTypedSliceHeaders(t *testing.T) {
 	const dir = "internal/compilertest/indexmem"
 	checkTyped(t, dir, true, []typedFixture{
