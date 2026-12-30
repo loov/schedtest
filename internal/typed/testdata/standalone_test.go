@@ -29,3 +29,24 @@ func TestSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestFaults(t *testing.T) {
+	var a HelperArg
+	a.Resume(0)
+	if !a.Assertion || a.Limited || a.Fault == "" {
+		t.Fatal(a)
+	}
+	var initial FramePairFault
+	initial.Resume(0)
+	for variant := range 2 {
+		s := initial
+		s.Resume(variant)
+		if label, n := s.Offer(); label != "before fault" || n != 1 {
+			t.Fatal(label, n)
+		}
+		s.Resume(0)
+		if s.Assertion || s.Limited || (s.Fault != "") != (variant == 1) {
+			t.Fatal(s)
+		}
+	}
+}

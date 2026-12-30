@@ -12,14 +12,14 @@ import (
 // still pauses at each heap store, even though the arguments themselves
 // are already live at the call. Keep those stores in evaluation order.
 func (b *body) assertionMemory(call *ssa.Call) {
-	view, stores := literalArgs(call.Call.Args[len(call.Call.Args)-1], call)
+	view, stores := LiteralArgs(call.Call.Args[len(call.Call.Args)-1], call)
 	if view == nil {
 		return
 	}
 	if b.argWrites == nil {
 		b.argWrites = map[ssa.Instruction]bool{}
 	}
-	omitLiteral(view, stores, b.argWrites)
+	OmitLiteral(view, stores, b.argWrites)
 	if view.X.(*ssa.Alloc).Heap {
 		for _, store := range stores {
 			delete(b.omit, store)

@@ -38,13 +38,19 @@ func (c *compiler) liveAcross() (map[*ssa.Call]liveSet, error) {
 			maps.Copy(live, entry[next])
 		}
 		for _, ins := range slices.Backward(b.Instrs) {
-			if _, debug := ins.(*ssa.DebugRef); debug {
+			if _, debug := ins.(*ssa.DebugRef); debug || c.omit[ins] {
+				continue
+			}
+			if _, ok := ins.(*ssa.Extract); ok {
 				continue
 			}
 			if v, ok := ins.(ssa.Value); ok {
 				delete(live, v)
 			}
 			if call, ok := ins.(*ssa.Call); ok {
+				for _, result := range results(call) {
+					delete(live, result)
+				}
 				after[call] = maps.Clone(live)
 			}
 			for _, p := range ins.Operands(nil) {
@@ -62,6 +68,21 @@ func (c *compiler) liveAcross() (map[*ssa.Call]liveSet, error) {
 		}
 	}
 	return after, nil
+}
+
+// Tuple projections are definitions at the call. A recursive return
+// writes all its results together, even if some projections are unused.
+func results(call *ssa.Call) []ssa.Value {
+	if _, tuple := call.Type().(*types.Tuple); !tuple {
+		return []ssa.Value{call}
+	}
+	var values []ssa.Value
+	for _, user := range *call.Referrers() {
+		if v, ok := user.(*ssa.Extract); ok {
+			values = append(values, v)
+		}
+	}
+	return values
 }
 
 func (c *compiler) expr(v ssa.Value) string {
@@ -92,7 +113,7 @@ func (c *compiler) emit() ([]byte, error) {
 		}
 	}
 	c.line("}")
-	c.line("type %s struct{ stack [%d]%s; depth int; Fault string; Limited bool }", c.name, c.depth+1, frame)
+	c.line("type %s struct{ stack [%d]%s; depth int; Fault string; Limited, Assertion bool }", c.name, c.depth+1, frame)
 	c.line("func (s *%s) Offer()(string,int){ switch s.stack[s.depth].pc {", c.name)
 	for _, g := range c.offers {
 		c.line("case %d: return %q,%d", g.pc, g.label, g.count)
@@ -121,8 +142,13 @@ func (c *compiler) emit() ([]byte, error) {
 }
 
 func (c *compiler) instruction(ins ssa.Instruction, after map[*ssa.Call]liveSet) {
+	if c.omit[ins] {
+		return
+	}
 	switch x := ins.(type) {
-	case *ssa.DebugRef, *ssa.MakeInterface:
+	case *ssa.UnOp:
+		c.line("%s=%s %s", c.vars[x], x.Op, c.expr(x.X))
+	case *ssa.DebugRef, *ssa.MakeInterface, *ssa.Extract:
 		// Literal panic payloads are emitted at the panic site.
 	case *ssa.BinOp:
 		c.line("%s = %s %s %s", c.vars[x], c.expr(x.X), x.Op, c.expr(x.Y))
@@ -149,6 +175,10 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[*ssa.Call]liveSet)
 // body. Both resume at the instruction following the call with the
 // caller's live locals restored.
 func (c *compiler) emitCall(x *ssa.Call, live liveSet) {
+	if failure, ok := c.failures[x]; ok {
+		c.line("*s=%s{Fault:%q, Assertion:true}; s.stack[0].pc=-1;return", c.name, failure)
+		return
+	}
 	var fields []string
 	for v := range live {
 		fields = append(fields, c.vars[v])
@@ -172,9 +202,12 @@ func (c *compiler) emitCall(x *ssa.Call, live liveSet) {
 		c.line("s.depth++")
 		// A recursive call can permute its arguments. Evaluate them together.
 		var lhs, rhs []string
-		for j, p := range target.Params[1:] {
+		for j, p := range target.Params {
+			if c.vars[p] == "" {
+				continue
+			}
 			lhs = append(lhs, c.vars[p])
-			rhs = append(rhs, c.expr(x.Call.Args[j+1]))
+			rhs = append(rhs, c.expr(x.Call.Args[j]))
 		}
 		if len(lhs) > 0 {
 			c.line("%s=%s", strings.Join(lhs, ","), strings.Join(rhs, ","))
@@ -196,7 +229,20 @@ func (c *compiler) emitReturn(x *ssa.Return) {
 	c.line("s.stack[s.depth]=%sFrame{}; s.depth--", c.name)
 	c.line("switch s.stack[s.depth].pc {")
 	for _, call := range c.calls[x.Parent()] {
-		c.line("case %d: %s=%s;goto resume%d", c.pc[call], c.vars[call], c.expr(x.Results[0]), c.pc[call])
+		c.line("case %d:", c.pc[call])
+		var lhs, rhs []string
+		for _, result := range results(call) {
+			i := 0
+			if v, ok := result.(*ssa.Extract); ok {
+				i = v.Index
+			}
+			lhs = append(lhs, c.vars[result])
+			rhs = append(rhs, c.expr(x.Results[i]))
+		}
+		if len(lhs) > 0 {
+			c.line("%s=%s", strings.Join(lhs, ","), strings.Join(rhs, ","))
+		}
+		c.line("goto resume%d", c.pc[call])
 	}
 	c.line("default: panic(\"invalid caller\") }")
 }

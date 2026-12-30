@@ -119,18 +119,18 @@ func (b *body) privateArgs(operand ssa.Value, use ssa.Instruction, call *ssa.Cal
 	if c, ok := operand.(*ssa.Const); ok && c.IsNil() {
 		return nil
 	}
-	view, stores := literalArgs(operand, use)
+	view, stores := LiteralArgs(operand, use)
 	if view == nil {
 		fail(call.Parent(), call, "need private formatting arguments")
 	}
-	omitLiteral(view, stores, b.omit)
+	OmitLiteral(view, stores, b.omit)
 	return stores
 }
 
-// Recover a full slice with a private backing and one consuming
+// LiteralArgs recovers a full slice with a private backing and one consuming
 // instruction. Leave it intact until the caller has also checked
 // the stored values and decided to omit the literal.
-func literalArgs(operand ssa.Value, use ssa.Instruction) (*ssa.Slice, []*ssa.Store) {
+func LiteralArgs(operand ssa.Value, use ssa.Instruction) (*ssa.Slice, []*ssa.Store) {
 	view, ok := operand.(*ssa.Slice)
 	if !ok || view.Low != nil || view.High != nil || view.Max != nil || onlyUser(view) != use {
 		return nil, nil
@@ -172,7 +172,8 @@ func literalArgs(operand ssa.Value, use ssa.Instruction) (*ssa.Slice, []*ssa.Sto
 	return view, args
 }
 
-func omitLiteral(view *ssa.Slice, stores []*ssa.Store, omit map[ssa.Instruction]bool) {
+// OmitLiteral marks the private storage of a validated argument list.
+func OmitLiteral(view *ssa.Slice, stores []*ssa.Store, omit map[ssa.Instruction]bool) {
 	omit[view.X.(*ssa.Alloc)], omit[view] = true, true
 	for _, store := range stores {
 		omit[store.Addr.(*ssa.IndexAddr)], omit[store] = true, true

@@ -12,6 +12,7 @@ import (
 	"go/types"
 	"slices"
 
+	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -19,7 +20,7 @@ import (
 // zero value offers the actor's entry. Resume runs until the next choice
 // or return. depth bounds the number of pending helper calls.
 func Compile(setup *ssa.Function, name string, depth int) ([]byte, error) {
-	if !token.IsIdentifier(name) || name == "_" || depth < 1 {
+	if !token.IsIdentifier(name) || name == "_" || types.Universe.Lookup(name) != nil || depth < 1 || depth == int(^uint(0)>>1) {
 		return nil, fmt.Errorf("invalid snapshot name or stack depth")
 	}
 	lib := setup.Prog.ImportedPackage("github.com/loov/schedtest")
@@ -35,7 +36,8 @@ func Compile(setup *ssa.Function, name string, depth int) ([]byte, error) {
 		return m
 	}
 	start, step, choose := method("Scenario", "Go"), method("Actor", "Step"), method("Actor", "Choose")
-	if start == nil || step == nil || choose == nil {
+	fatal := method("Actor", "Fatal")
+	if start == nil || step == nil || choose == nil || fatal == nil {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
 	actor, label, err := singleActor(setup, start)
@@ -44,7 +46,8 @@ func Compile(setup *ssa.Function, name string, depth int) ([]byte, error) {
 	}
 	c := &compiler{
 		name: name, depth: depth,
-		step: step, choose: choose,
+		step: step, choose: choose, fatal: fatal,
+		omit: map[ssa.Instruction]bool{}, failures: map[*ssa.Call]string{},
 		functions: []*ssa.Function{actor},
 		offers:    []offer{{0, label, 1}},
 		vars:      make(map[ssa.Value]string),
@@ -101,17 +104,19 @@ type offer struct {
 }
 
 type compiler struct {
-	out          bytes.Buffer
-	name         string
-	depth        int
-	step, choose types.Object
-	functions    []*ssa.Function
-	blocks       map[*ssa.BasicBlock]int
-	vars         map[ssa.Value]string
-	values       []ssa.Value
-	pc           map[*ssa.Call]int
-	calls        map[*ssa.Function][]*ssa.Call
-	offers       []offer
+	out                 bytes.Buffer
+	name                string
+	depth               int
+	step, choose, fatal types.Object
+	omit                map[ssa.Instruction]bool
+	failures            map[*ssa.Call]string
+	functions           []*ssa.Function
+	blocks              map[*ssa.BasicBlock]int
+	vars                map[ssa.Value]string
+	values              []ssa.Value
+	pc                  map[*ssa.Call]int
+	calls               map[*ssa.Function][]*ssa.Call
+	offers              []offer
 }
 
 func at(fn *ssa.Function, pos token.Pos, why string) error {
@@ -149,13 +154,58 @@ func (c *compiler) scan(fn *ssa.Function) error {
 	if len(fn.Blocks) == 0 {
 		return at(fn, fn.Pos(), "missing actor body")
 	}
-	for _, p := range fn.Params[1:] {
-		c.variable(p)
+	// A private variadic literal can be folded before scanning its storage.
+	for _, b := range fn.Blocks {
+		for _, ins := range b.Instrs {
+			x, ok := ins.(*ssa.Call)
+			if !ok || x.Call.StaticCallee() == nil || x.Call.StaticCallee().Object() != c.fatal {
+				continue
+			}
+			args := x.Call.Args
+			if len(fn.Params) == 0 || args[0] != fn.Params[0] {
+				return at(fn, x.Pos(), "need the current actor")
+			}
+			message := ""
+			if v, ok := args[1].(*ssa.Const); !ok || !v.IsNil() {
+				view, stores := fixed.LiteralArgs(args[1], x)
+				if len(stores) != 1 {
+					return at(fn, x.Pos(), "need a literal assertion")
+				}
+				box, ok := stores[0].Val.(*ssa.MakeInterface)
+				if !ok || !types.Identical(box.X.Type(), types.Typ[types.String]) {
+					return at(fn, x.Pos(), "need a string assertion")
+				}
+				message, ok = literal(box.X)
+				if !ok {
+					return at(fn, x.Pos(), "need a literal assertion")
+				}
+				fixed.OmitLiteral(view, stores, c.omit)
+			}
+			c.failures[x] = fixed.AssertionPrefix(fn, x.Pos()) + message
+		}
+	}
+	for _, p := range fn.Params {
+		if scalar(p.Type()) {
+			c.variable(p)
+		}
 	}
 	for _, b := range fn.Blocks {
 		c.blocks[b] = len(c.blocks)
 		for _, ins := range b.Instrs {
+			if c.omit[ins] {
+				continue
+			}
 			switch x := ins.(type) {
+			case *ssa.Extract:
+				if _, ok := x.Tuple.(*ssa.Call); ok && scalar(x.Type()) {
+					c.variable(x)
+					continue
+				}
+			case *ssa.UnOp:
+				if scalar(x.X.Type()) && (x.Op == token.NOT || x.Op == token.SUB || x.Op == token.XOR) {
+					c.variable(x)
+					continue
+				}
 			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Return:
 				continue
 			case *ssa.BinOp:
@@ -199,7 +249,13 @@ func (c *compiler) isChoice(x *ssa.Call) bool {
 func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	target := x.Call.StaticCallee()
 	args := x.Call.Args
-	if target == nil || len(args) == 0 || args[0] != fn.Params[0] {
+	if _, ok := c.failures[x]; ok {
+		return nil
+	}
+	if target == nil || target == c.functions[0] {
+		return at(fn, x.Pos(), "need a direct helper call")
+	}
+	if (target.Object() == c.step || target.Object() == c.choose) && (len(fn.Params) == 0 || args[0] != fn.Params[0]) {
 		return at(fn, x.Pos(), "need a direct call with the current actor")
 	}
 	pc := len(c.pc) + 1
@@ -223,10 +279,22 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		}
 		c.offers = append(c.offers, offer{pc, label, count})
 	} else {
-		if target.Pkg != fn.Pkg || target.Signature.Recv() != nil || len(target.FreeVars) != 0 || !scalar(x.Type()) || target.Signature.Variadic() {
-			return at(fn, x.Pos(), "need a package helper with a single scalar result")
+		pkg := target.Pkg
+		if origin := target.Origin(); origin != nil {
+			pkg = origin.Pkg
 		}
-		for _, p := range target.Params[1:] {
+		if pkg != c.functions[0].Pkg || target.Signature.Recv() != nil || len(target.FreeVars) != 0 || target.Signature.Variadic() {
+			return at(fn, x.Pos(), "need a non-variadic package helper")
+		}
+		for r := range target.Signature.Results().Variables() {
+			if !scalar(r.Type()) {
+				return at(fn, x.Pos(), "need scalar helper results")
+			}
+		}
+		for i, p := range target.Params {
+			if i == 0 && len(fn.Params) > 0 && args[0] == fn.Params[0] && types.Identical(p.Type(), c.functions[0].Params[0].Type()) {
+				continue
+			}
 			if !scalar(p.Type()) {
 				return at(fn, x.Pos(), "need scalar helper arguments")
 			}
@@ -236,6 +304,8 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		}
 		c.calls[target] = append(c.calls[target], x)
 	}
-	c.variable(x)
+	if scalar(x.Type()) {
+		c.variable(x)
+	}
 	return nil
 }

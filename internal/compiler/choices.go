@@ -32,7 +32,7 @@ func (b *body) choiceLiterals(blocks []*ssa.BasicBlock) map[ssa.Instruction]bool
 				omit = make(map[ssa.Instruction]bool)
 			}
 			v := call.Call.Args[2]
-			view, stores := literalArgs(v, call)
+			view, stores := LiteralArgs(v, call)
 			if len(stores) == 0 {
 				continue
 			}
@@ -44,7 +44,7 @@ func (b *body) choiceLiterals(blocks []*ssa.BasicBlock) map[ssa.Instruction]bool
 				}
 				names[i] = constant.StringVal(c.Value)
 			}
-			omitLiteral(view, stores, omit)
+			OmitLiteral(view, stores, omit)
 			if b.named == nil {
 				b.named = make(map[ssa.Value][]string)
 			}

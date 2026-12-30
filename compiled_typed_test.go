@@ -26,6 +26,10 @@ func TestTypedContinuations(t *testing.T) {
 		checks machineChecks
 	}{
 		{"GuardedTree", graph(13, 15, 3, 3)},
+		{"Recursion", graph(61, 75, 15, 15)},
+		{"Trees", graph(5, 5, 1, 1)},
+		{"DeepTree", graph(66, 66, 1, 1)},
+		{"Multi", graph(20, 23, 4, 4)},
 		{"Mutual", graph(1, 1, 1, 1)},
 		{"DeepSum", graph(18, 18, 1, 1)},
 		{"SwapDepths", graph(5, 5, 1, 1)},
@@ -69,7 +73,8 @@ func TestTypedContinuations(t *testing.T) {
 				Resume: func(s @worldSSA,c @st.Choice) @worldSSA {s.Resume(c.Variant);return s},
 				Check: func(s @worldSSA)error {
 					if s.Limited {return @st.Limitation("typed call depth")}
-					if s.Fault!="" {return @st.NewModelPanic(s.Fault,"string")}
+					if s.Assertion {return @st.Violation(s.Fault)}
+ if s.Fault!="" {return @st.NewModelPanic(s.Fault,"string")}
 					return nil
 				},
 			}
@@ -94,8 +99,10 @@ func TestTypedStandalone(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "go.mod"), []byte("module standalone\n\ngo 1.26\n"))
-	for _, name := range []string{"GuardedTree", "Increasing"} {
-		code, err := typed.Compile(pkg.Func(name), name, 1)
+	fixed := loadTestPackage(t, "internal/compilertest/fixed")
+	for _, fn := range []*ssa.Function{pkg.Func("GuardedTree"), pkg.Func("Increasing"), fixed.Func("HelperArg"), pkg.Func("FramePairFault")} {
+		name := fn.Name()
+		code, err := typed.Compile(fn, name, 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,12 +116,12 @@ func TestTypedStandalone(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
-	checkOverlaySuite(t, dir, "TestStackLimit", "TestSnapshot")
+	checkOverlaySuite(t, dir, "TestStackLimit", "TestSnapshot", "TestFaults")
 }
 
 func TestTypedRejections(t *testing.T) {
 	pkg := loadTestPackage(t, structDir)
-	for _, name := range []string{"StackWrite", "Recursion", "BranchLoop", "SharedReturns"} {
+	for _, name := range []string{"StackWrite", "RecordPointer", "BranchLoop", "SharedReturns"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
 			src, err := typed.Compile(fn, "State", 8)
