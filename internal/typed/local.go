@@ -43,13 +43,13 @@ func (c *compiler) localVariable(addr ssa.Value) bool {
 }
 
 func (c *compiler) localType(v ssa.Value) types.Type {
+	if cell := c.cells[v]; cell != nil && cell.indexValue == v {
+		return types.Typ[types.Int]
+	}
 	if fixed.IsTime(v.Type()) {
 		return c.instantType()
 	}
 	if _, ok := v.Type().Underlying().(*types.Slice); ok {
-		return types.Typ[types.Int]
-	}
-	if _, ok := v.(*ssa.IndexAddr); ok {
 		return types.Typ[types.Int]
 	}
 	if a, ok := v.(*ssa.Alloc); ok {

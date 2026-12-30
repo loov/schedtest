@@ -223,6 +223,10 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 	for _, use := range *x.Referrers() {
 		switch u := use.(type) {
 		case *ssa.DebugRef:
+		case *ssa.Call:
+			if !scalar(elem) || u.Call.StaticCallee() == nil {
+				return false
+			}
 		case *ssa.FieldAddr:
 			if u.X != x || len(base.backing.columns) == 0 {
 				return false
@@ -284,4 +288,34 @@ func (c *compiler) emitIndex(x *ssa.IndexAddr) {
 	}
 	c.line("%s=(%d+int(%s))>>%d", c.vars[x], base.offset, i, base.backing.shift)
 	c.line("}")
+}
+
+// A helper that always points into the same backing needs only the
+// physical offset. Pass it by value so forwarding, aliasing and a
+// recursive call all use the ordinary argument and spill machinery.
+func (c *compiler) bindElement(p *ssa.Parameter, v *cell) bool {
+	if !scalar(v.typ) || v.backing == nil || v.backing.indexValue != nil {
+		return false
+	}
+	if old := c.cells[p]; old != nil {
+		return old.indexValue == p && old.backing == v.backing
+	}
+	for _, user := range *p.Referrers() {
+		switch x := user.(type) {
+		case *ssa.DebugRef, *ssa.Call:
+		case *ssa.Store:
+			if x.Addr != p {
+				return false
+			}
+		case *ssa.UnOp:
+			if x.Op != token.MUL {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	c.variable(p)
+	c.cells[p] = &cell{typ: v.typ, backing: v.backing, indexValue: p, subscript: c.vars[p], field: fmt.Sprintf("%s[%s]", v.backing.field, c.vars[p])}
+	return true
 }

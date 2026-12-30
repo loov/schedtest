@@ -250,6 +250,12 @@ func TestTypedLedger(t *testing.T) {
 	checkTyped(t, "examples/ledger", true, []typedFixture{{"Declined", graph(19, 19, 2, 2)}})
 }
 
+func TestTypedElementArguments(t *testing.T) {
+	checkTyped(t, structDir, false, []typedFixture{{"ElementArg", graph(12, 13, 4, 4)}, {"ArrayArg", graph(3, 3, 2, 2)}})
+	checkTyped(t, structDir, true, []typedFixture{{"ArrayArg", graph(9, 9, 2, 2)}})
+	rejectTyped(t, structDir, "EscapeElementArg")
+}
+
 func TestTypedRecords(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{{"LocalRecords", graph(4, 4, 1, 1)}})
 	checkTyped(t, structDir, true, []typedFixture{{"LocalRecords", graph(9, 9, 1, 1)}})

@@ -639,7 +639,10 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			}
 			if v := c.cells[args[i]]; v != nil && v.length == nil {
 				if v.indexValue != nil {
-					return at(fn, x.Pos(), "dynamic field passed to helper")
+					if !c.bindElement(p, v) {
+						return at(fn, x.Pos(), "need an element of a single backing array")
+					}
+					continue
 				}
 				if old := c.cells[p]; old != nil && old != v {
 					return at(fn, x.Pos(), "helper argument names different cells")

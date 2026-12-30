@@ -499,7 +499,11 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 			continue
 		}
 		lhs = append(lhs, c.vars[p])
-		rhs = append(rhs, c.expr(x.Call.Args[j]))
+		arg := x.Call.Args[j]
+		if cell := c.cells[arg]; cell != nil && cell.indexValue != nil {
+			arg = cell.indexValue
+		}
+		rhs = append(rhs, c.expr(arg))
 	}
 	if len(lhs) > 0 {
 		c.line("%s=%s", strings.Join(lhs, ","), strings.Join(rhs, ","))
