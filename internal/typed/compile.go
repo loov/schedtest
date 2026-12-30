@@ -568,6 +568,10 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Alloc:
+				if fixed.UnusedReceiver(x, c.callee) != nil && c.valueRecord(x.Type().(*types.Pointer).Elem()) {
+					c.omit[x] = true
+					continue
+				}
 				if c.privateScalar(x) {
 					c.variable(x)
 					continue
@@ -941,6 +945,9 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			return at(fn, x.Pos(), "need a non-variadic package helper")
 		}
 		for i, p := range target.Params {
+			if a, ok := args[i].(*ssa.Alloc); i == 0 && ok && c.omit[a] && fixed.UnusedReceiver(a, c.callee) == target {
+				continue
+			}
 			if _, ok := p.Type().Underlying().(*types.Signature); ok {
 				if !c.bindFunction(p, args[i]) {
 					return at(fn, x.Pos(), "need a single callback target")

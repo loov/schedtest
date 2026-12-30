@@ -298,6 +298,7 @@ func TestTypedWaitGroups(t *testing.T) {
 }
 func TestTypedGlobals(t *testing.T) {
 	checkTyped(t, "internal/compilertest/setupglobal", false, []typedFixture{
+		{"Push", graph(3, 3, 1, 1)},
 		{"Declared", graph(10, 17, 8, 9)},
 		{"Reset", graph(3, 3, 2, 2)},
 		{"Relay", graph(11, 20, 10, 10)},
@@ -306,6 +307,7 @@ func TestTypedGlobals(t *testing.T) {
 		{"Before", graph(2, 48, 47, 47)},
 		{"HelperOnly", graph(9, 198, 190, 283)},
 	})
+	checkTyped(t, "internal/compilertest/setupglobal", true, []typedFixture{{"Push", graph(19, 19, 1, 1)}})
 }
 
 func TestTypedConditions(t *testing.T) {
