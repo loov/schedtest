@@ -22,6 +22,7 @@ type entry struct {
 }
 
 type cell struct {
+	body          closure
 	local, handle bool
 	indexed       bool
 	length        *cell
@@ -47,7 +48,6 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 		compiler: c, budget: 1 << 16,
 		scenario: map[ssa.Value]bool{setup.Params[0]: true},
 		start:    start, group: group, invariant: invariant, predicate: predicate, cover: cover,
-		captures: map[*ssa.MakeClosure][]*cell{},
 	}
 	err := init.walk(setup, nil)
 	c.constants = nil
@@ -114,10 +114,16 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		}
 	case *ssa.Store:
 		v := c.cells[x.Addr]
-		if v != nil && c.cells[x.Val] != nil {
+		if val := s.value(x.Val); v != nil && val != nil {
 			switch v.typ.Underlying().(type) {
+			case *types.Signature:
+				if v.target != nil || val.body.fn == nil {
+					return at(setup, x.Pos(), "need an immutable callback")
+				}
+				v.target = val
+				return nil
 			case *types.Pointer, *types.Slice, *types.Chan:
-				v.target = c.cells[x.Val]
+				v.target = val
 				return nil
 			}
 		}
@@ -132,13 +138,14 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		if !ok || functionPackage(fn) != c.pkg {
 			break
 		}
-		s.captures[x] = make([]*cell, len(x.Bindings))
+		env := make([]*cell, len(x.Bindings))
 		for i, src := range x.Bindings {
 			if c.cells[src] == nil {
 				return at(setup, x.Pos(), "unknown setup capture")
 			}
-			s.captures[x][i] = c.cells[src]
+			env[i] = c.cells[src]
 		}
+		c.cells[x] = &cell{typ: x.Type(), body: closure{fn, env}}
 		return nil
 	case *ssa.Call:
 		if c.initialAtomic(x) || c.initialGroup(x) {
@@ -160,16 +167,12 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 		if target == nil || len(args) < 2 || !s.scenario[args[0]] {
 			break
 		}
-		fn, _ := args[len(args)-1].(*ssa.Function)
-		var captures []*cell
-		if closure, ok := args[len(args)-1].(*ssa.MakeClosure); ok {
-			captures = s.captures[closure]
-			fn, _ = closure.Fn.(*ssa.Function)
-		}
-		if fn == nil || functionPackage(fn) != c.pkg {
+		v := s.value(args[len(args)-1])
+		if v == nil || v.body.fn == nil {
 			break
 		}
-		body := closure{fn, captures}
+		body := v.body
+		fn := body.fn
 		switch target.Object() {
 		case s.invariant, s.predicate, s.cover:
 			return c.addCheck(x, body, target.Object() != s.invariant, target.Object() == s.cover)
@@ -282,7 +285,7 @@ func (c *compiler) allocate(x *ssa.Alloc, t types.Type, label string) (*cell, er
 			}
 			v.target = &cell{typ: t, ch: &channel{id: -1, elem: elem}}
 			return v, nil
-		case *types.Pointer, *types.Slice:
+		case *types.Pointer, *types.Slice, *types.Signature:
 			return v, nil
 		}
 		if array, ok := t.Underlying().(*types.Array); ok && array.Len() <= 4096 && scalar(array.Elem()) {

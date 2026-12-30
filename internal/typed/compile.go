@@ -362,6 +362,9 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				}
 				if cell := c.cells[x.X]; x.Op == token.MUL && cell != nil && cell.target != nil {
 					c.cells[x] = cell.target
+					if fn := cell.target.body.fn; fn != nil {
+						c.callbacks[x] = fn
+					}
 					if cell.target.length != nil {
 						for _, use := range *x.Referrers() {
 							if call, ok := use.(*ssa.Call); ok && (lengthOf(call) || c.appends[call] != nil) {

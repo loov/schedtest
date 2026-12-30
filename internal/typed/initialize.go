@@ -38,7 +38,6 @@ type initializer struct {
 	stack                                     []*ssa.Function
 	scenario                                  map[ssa.Value]bool
 	start, group, invariant, predicate, cover types.Object
-	captures                                  map[*ssa.MakeClosure][]*cell
 }
 
 func (s *initializer) helper(x *ssa.Call, fn *ssa.Function) error {
@@ -59,7 +58,7 @@ func (s *initializer) helper(x *ssa.Call, fn *ssa.Function) error {
 		p := fn.Params[i]
 		s.scenario[p] = s.scenario[arg]
 		s.constants[p] = s.known(arg)
-		s.cells[p] = s.cells[arg]
+		s.cells[p] = s.value(arg)
 		if !s.scenario[p] && s.constants[p] == nil && s.cells[p] == nil {
 			return at(x.Parent(), x.Pos(), "unknown setup argument")
 		}
@@ -183,4 +182,14 @@ func (c *compiler) fold(v ssa.Value) *ssa.Const {
 func setupConstant(v constant.Value, t types.Type) *ssa.Const {
 	k := fixed.SetupConstant(v, t.Underlying())
 	return ssa.NewConst(k.Value, t)
+}
+
+func (s *initializer) value(v ssa.Value) *cell {
+	if fn, ok := v.(*ssa.Function); ok {
+		if functionPackage(fn) != s.pkg || len(fn.FreeVars) != 0 {
+			return nil
+		}
+		return &cell{typ: fn.Type(), body: closure{fn: fn}}
+	}
+	return s.cells[v]
 }

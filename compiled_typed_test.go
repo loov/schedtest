@@ -30,6 +30,15 @@ func TestTypedRace(t *testing.T) {
 
 const setupHelperDir = "internal/compilertest/setuphelper"
 
+const setupCallbackDir = "internal/compilertest/setupcallback"
+
+func TestTypedSetupCallbacks(t *testing.T) {
+	checkTyped(t, setupCallbackDir, false, []typedFixture{
+		{"Loop", graph(8, 24, 17, 54)}, {"Pause", graph(4, 5, 2, 2)},
+		{"Captured", graph(2, 5, 4, 4)}, {"CapturedLoop", graph(8, 21, 14, 36)},
+	})
+}
+
 func TestTypedSetupHelpers(t *testing.T) {
 	checkTyped(t, setupHelperDir, false, []typedFixture{
 		{"Branch", graph(1, 1, 1, 1)},
@@ -260,6 +269,7 @@ func TestTypedStandalone(t *testing.T) {
 
 func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, structDir, "NilCallback", "ReplaceCallback", "EscapeCallback", "FrameAddresses", "RecordPointer", "ConditionalDefer", "Fields")
+	rejectTyped(t, setupCallbackDir, "Mutable", "ActorStore", "Escaped", "Dynamic", "Nil", "Foreign")
 	rejectTyped(t, setupHelperDir, "Recursive", "Nil", "CapturedStore", "NilResult")
 	rejectTyped(t, waitGroupDir, "Underflow", "Overflow", "DeferredWait", "Indirect", "LoopDefer")
 	rejectTyped(t, atomicDir, "LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown")

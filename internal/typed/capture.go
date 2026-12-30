@@ -75,7 +75,7 @@ func (s *initializer) project(cells []*cell, depth int) *cell {
 		}
 		same = same && first == v
 	}
-	if same {
+	if same && first.body.fn == nil && (first.target == nil || first.target.body.fn == nil) {
 		return first
 	}
 	result := &cell{typ: first.typ}
@@ -93,6 +93,21 @@ func (s *initializer) project(cells []*cell, depth int) *cell {
 		return s.project(next, depth+1)
 	}
 	switch {
+	case first.body.fn != nil:
+		fn := first.body.fn
+		for _, v := range cells {
+			if v != nil && v.body.fn != fn {
+				return nil
+			}
+		}
+		for i, dst := range fn.FreeVars {
+			selected := child(func(v *cell) *cell { return v.body.captures[i] })
+			if selected == nil || s.cells[dst] != nil && s.cells[dst] != selected {
+				return nil
+			}
+			s.cells[dst] = selected
+		}
+		result.body = first.body
 	case first.target != nil:
 		result.target = child(func(v *cell) *cell { return v.target })
 		if result.target == nil {
