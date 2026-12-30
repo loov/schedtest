@@ -25,10 +25,9 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	src.Line(`func @machineSSA() @st.Machine[@worldSSA] {
   var initial @worldSSA
   initial.Init()
-  access:=func(s *@worldSSA,id int)@st.Access{
-   if s.HasShared(){return @st.Access{Write:1}}
-   return @st.Access{}
-  }
+ `)
+	c.emitAccess(&src)
+	src.Line(`
   m := @st.Machine[@worldSSA]{
    Initial:initial,
    Unstarted:func(w @worldSSA,id int)bool{return w.Actors[id].pc==0},
@@ -42,6 +41,7 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
     Offer: (*@worldSSA).Offer,
     Access: access,
     Apply: func(s *@worldSSA,c @st.Choice){s.Resume(c.Actor,c.Variant)},
+    ApplyTracked: func(s *@worldSSA,c @st.Choice,_ *@st.Journal){s.Resume(c.Actor,c.Variant)},
    },
    Offer: func(s @worldSSA, id int)(string,int){return s.Offer(id)},
    Resume: func(s @worldSSA,c @st.Choice) @worldSSA {s.Resume(c.Actor,c.Variant);return s},
