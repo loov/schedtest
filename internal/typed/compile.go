@@ -20,6 +20,7 @@ import (
 
 // Config controls stack capacity and scheduling between memory accesses.
 type Config struct {
+	Locks        fixed.LockObservations
 	Globals      []fixed.Global
 	Invariant    *ssa.Function
 	Operands     func(*ssa.Function) (*flow.Order, error)
@@ -81,6 +82,10 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 		calls:     make(map[*ssa.Function][]*ssa.Call),
 		pc:        make(map[ssa.Instruction]int),
 	}
+	// Analysis includes branches skipped by the initializer. A try in
+	// any branch makes the corresponding release phases observable.
+	c.mutex.observable = cfg.Locks.TryLocks
+	c.rw.observable = cfg.Locks.TryWriter
 	if pkg := setup.Prog.ImportedPackage("time"); pkg != nil {
 		c.sleep = pkg.Pkg.Scope().Lookup("Sleep")
 	}

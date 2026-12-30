@@ -43,7 +43,7 @@ func (c *compiler) journal() journal {
 	// A slice backing and the scalar that summarizes it often change
 	// independently. Intern each part once instead of indexing every
 	// combination of their values. Captures in tables may alias.
-	if len(c.tables) == 0 && slices.ContainsFunc(c.shared, func(v *cell) bool { return v.array }) {
+	if len(c.tables) == 0 && (c.mutex.observable || slices.ContainsFunc(c.shared, func(v *cell) bool { return v.array })) {
 		j.storage = map[*cell]uint64{}
 		if len(c.timers) > 0 {
 			j.shared |= add("Shared.timers")
@@ -228,6 +228,10 @@ func (c *compiler) writes(j journal, first ssa.Instruction, resume bool) uint64 
 					if builtin == types.Universe.Lookup("close") {
 						mask |= channelMask(ch) | j.shared
 					}
+					continue
+				}
+				if use := c.mutex.uses[x]; use.cell != nil && j.storage[use.cell] != 0 {
+					mask |= j.storage[use.cell]
 					continue
 				}
 				if kind, _, _ := c.atomicOp(x); kind != "" {

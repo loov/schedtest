@@ -511,7 +511,7 @@ func settingsFromAnalysis(fn *ssa.Function, a *analysis) (typed.Config, error) {
 	if err != nil {
 		return typed.Config{}, err
 	}
-	return typed.Config{Globals: cfg.Globals, Invariant: cfg.Invariant, PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
+	return typed.Config{Globals: cfg.Globals, Locks: cfg.Locks, Invariant: cfg.Invariant, PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
 }
 
 func emitTypedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (compiler.Source, error) {
@@ -603,6 +603,9 @@ func TestTypedWorkflow(t *testing.T) {
 	t.Run("ledger", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/ledger", []string{"Payments", "Declined"}, []string{"TestLedger", "TestDeclined"})
 	})
+	t.Run("trylocks", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/boundary", "trylock_test.go", nil, []string{"TestCaseTryLock", "TestCaseTryLockAnalysis", "TestCaseTryLockAccess"})
+	})
 	t.Run("panicnil", func(t *testing.T) {
 		checkTypedPackage(t, "internal/compilertest/boundary", "panicnil_test.go", []string{"nilArgument", "variable"}, []string{"TestPanicNilSetting"})
 	})
@@ -670,11 +673,33 @@ func checkTypedPackage(t *testing.T, dir, source string, roots, tests []string) 
 	}
 	c := link.compiler(pkg)
 
+	var setups []*ssa.Function
 	for _, name := range roots {
 		fn := pkg.Func(name)
 		if fn == nil {
 			t.Fatalf("missing setup %s in %s", name, dir)
 		}
+		setups = append(setups, fn)
+	}
+	if len(roots) == 0 {
+		all := setupRoots(pkg)
+		for _, test := range tests {
+			n := len(setups)
+			for _, fn := range all {
+				owner := fn
+				for owner.Parent() != nil {
+					owner = owner.Parent()
+				}
+				if owner == pkg.Func(test) {
+					setups = append(setups, fn)
+				}
+			}
+			if len(setups) == n {
+				t.Fatalf("missing scenario in %s", test)
+			}
+		}
+	}
+	for _, fn := range setups {
 		for _, shared := range []bool{false, true} {
 			r := setupRequest{host: fn, shared: shared, specialize: emitTypedTemplate}
 			layout, err := r.layout(link.blocks)
@@ -685,7 +710,7 @@ func checkTypedPackage(t *testing.T, dir, source string, roots, tests []string) 
 				t.Fatalf("%s (shared=%t) has no typed snapshot: %v", fn, shared, layout.rejection)
 			}
 			addr := setupPosition(pkg.Pkg.Path(), fn)
-			if err := c.register(addr, selection{shared: shared}, layout, ""); err != nil {
+			if err := c.register(addr, selection{literal: fn.Parent() != nil, shared: shared}, layout, ""); err != nil {
 				t.Fatal(err)
 			}
 		}
