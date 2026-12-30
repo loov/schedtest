@@ -1,13 +1,11 @@
 package schedtest
 
 import (
-	"cmp"
 	"fmt"
 	"go/constant"
 	"go/token"
 	"go/types"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -19,16 +17,13 @@ import (
 // analysis records the functions, globals and call targets reachable from a
 // scenario.
 type analysis struct {
-	compiledBlocks        *compiledBlocks
-	depthLimit, stepLimit int
-	heapLimit             int64
-	preinitialized        map[ssa.Instruction]bool
-	unusedClosures        map[*ssa.MakeClosure]bool
+	compiledBlocks *compiledBlocks
+	preinitialized map[ssa.Instruction]bool
+	unusedClosures map[*ssa.MakeClosure]bool
 
 	root         *types.Package
 	overlay      map[string][]string
 	pools        map[*ssa.Global]*ssa.Function
-	reusePools   bool
 	resliced     [types.UnsafePointer + 1]bool
 	globalFuncs  map[*ssa.Global]*ssa.Function
 	globals      []initializer
@@ -58,13 +53,10 @@ type analysis struct {
 	tableIDs       typeutil.Map // types.Type → index in tables + 1
 	hasBacking     bool
 	guarded        bool
-	input          reflect.Value
-	historyTypes   []reflect.Type
 	invariant      *ssa.Function
 	timed          bool
 	dispatchTimers bool // Stop or Reset can observe a pending AfterFunc callback
 	spawns         bool
-	children       int
 	controls       []*ssa.Call // direct calls that reject or yield, before replacement
 	yields         map[*ssa.Function]bool
 	reject         map[*ssa.Function]string
@@ -111,27 +103,11 @@ func (cfg ModelConfig) validateLimits() error {
 	return nil
 }
 
-// Runtime policy belongs to one machine, including when its graph was
-// first bound by a different invocation with a different budget.
-func (a *analysis) configure(cfg ModelConfig) {
-	a.depthLimit = cmp.Or(cfg.MaxCallDepth, maxCallDepth)
-	a.stepLimit = cmp.Or(cfg.MaxInstructions, instructionLimit)
-	a.heapLimit = cmp.Or(cfg.MaxHeapWords, int64(maxWords))
-	a.reusePools = cfg.ReusePools
-	if a.spawns {
-		a.children = cmp.Or(cfg.Goroutines, 8)
-	}
-}
-
 func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	if err := cfg.validateLimits(); err != nil {
 		return analysis{}, err
 	}
-	a, err := analyzeSource(root, cfg)
-	if err == nil {
-		a.configure(cfg)
-	}
-	return a, err
+	return analyzeSource(root, cfg)
 }
 
 // analyzeSource follows function operands as well as direct calls to

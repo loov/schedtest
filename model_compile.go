@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -22,6 +23,17 @@ type modeCheck func(cfg ModelConfig, scenario, input any, linear bool, prepare f
 var errMissingBoundary = fmt.Errorf("schedtest: use Run or RunBenchmark around the model call")
 
 type terminalCheck func(Machine[ModelState], bool) func(ModelState) error
+
+// Every invocation supplies its own input and budgets, even when it
+// shares the scenario and generated code with another machine.
+type executionConfig struct {
+	depthLimit, stepLimit int
+	heapLimit             int64
+	children              int
+	reusePools            bool
+	input                 reflect.Value
+	historyTypes          []reflect.Type
+}
 
 func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoot, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine Machine[ModelState], err error) {
 	if compiled == nil || compiled.code == nil || *compiled.code == nil {
@@ -51,14 +63,22 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 	}
 	root := graph.root
 	a := graph.analysis
-	a.configure(cfg)
+	run := executionConfig{
+		depthLimit:   cmp.Or(cfg.MaxCallDepth, maxCallDepth),
+		stepLimit:    cmp.Or(cfg.MaxInstructions, instructionLimit),
+		heapLimit:    cmp.Or(cfg.MaxHeapWords, int64(maxWords)),
+		reusePools:   cfg.ReusePools,
+		input:        reflect.ValueOf(input),
+		historyTypes: history,
+	}
+	if a.spawns {
+		run.children = cmp.Or(cfg.Goroutines, 8)
+	}
 	for _, t := range history {
 		historyWidth(t)
 	}
 	a.compiledBlocks = compiled.code
-	a.historyTypes = history
-	a.input = reflect.ValueOf(input)
-	machine = build(root, cfg.Mode, a, terminal)
+	machine = run.build(root, cfg.Mode, a, terminal)
 	if check != nil {
 		err = check(cfg, scenario, input, len(history) != 0, func(shared bool) Machine[ModelState] {
 			// Reuse the loaded package, including any overlaid source.
@@ -66,7 +86,7 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 			if shared {
 				options.sharedMemory, options.guarded, options.uncached = true, true, true
 			}
-			return build(root, cfg.Mode, options, terminal)
+			return run.build(root, cfg.Mode, options, terminal)
 		})
 	}
 	return machine, err

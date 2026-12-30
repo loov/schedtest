@@ -48,6 +48,7 @@ type modelExecution struct {
 	reference     bool
 	retained      int64
 	analysis
+	executionConfig
 	mu              sync.RWMutex
 	scratch         []byte
 	parts, frameKey []int64
@@ -697,29 +698,30 @@ func (p *modelExecution) historyLayout(root *ssa.Function) bool {
 }
 
 // initialize creates the initial program and heap for a scenario.
-func initialize(root *ssa.Function, flat bool, a analysis) *image {
+func (run executionConfig) initialize(root *ssa.Function, flat bool, a analysis) *image {
 	p := &modelExecution{
-		reference:     flat,
-		capturesTest:  len(root.FreeVars) != 0,
-		analysis:      a,
-		funcs:         map[*ssa.Function]*function{},
-		frameRefs:     make(map[int64][]heapRef),
-		objectLayouts: make(map[int64][]object),
-		localLayouts:  make(map[int64][]object),
-		continuations: make(map[int64][]frame),
-		actorIDs:      make(map[actorKey]uint32),
-		strings:       map[string]int64{},
-		tuples:        map[string]int64{},
-		values:        [][]int64{nil},
-		sentinels:     map[*ssa.Global]int64{},
-		implements:    map[implementsKey]bool{},
+		executionConfig: run,
+		reference:       flat,
+		capturesTest:    len(root.FreeVars) != 0,
+		analysis:        a,
+		funcs:           map[*ssa.Function]*function{},
+		frameRefs:       make(map[int64][]heapRef),
+		objectLayouts:   make(map[int64][]object),
+		localLayouts:    make(map[int64][]object),
+		continuations:   make(map[int64][]frame),
+		actorIDs:        make(map[actorKey]uint32),
+		strings:         map[string]int64{},
+		tuples:          map[string]int64{},
+		values:          [][]int64{nil},
+		sentinels:       map[*ssa.Global]int64{},
+		implements:      map[implementsKey]bool{},
 	}
 	p.labels = make(map[int64]string)
 	p.layouts = make(map[types.Type]int64)
 	p.traceKinds = make(map[*types.TypeName]traceKind)
 	p.traceLayouts = make(map[types.Type]traceLayout)
 	p.str("")
-	if len(a.historyTypes) > 0 && !p.historyLayout(root) {
+	if len(p.historyTypes) > 0 && !p.historyLayout(root) {
 		panic(limitation(fmt.Sprintf("%s: history layout does not match the test binary", root.Prog.Fset.Position(root.Pos()))))
 	}
 	s := &image{modelExecution: p, now: 1}
@@ -773,12 +775,12 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	setup.Store(scenario, p.runAddr)
 	args = append(args, scenario)
 	for i, param := range root.Params[1:] {
-		if len(a.historyTypes) > 0 && i == 0 {
+		if len(p.historyTypes) > 0 && i == 0 {
 			setup.historyAddr = setup.allocate(1, types.Typ[types.Int])
 			args = append(args, setup.historyAddr)
 			continue
 		}
-		value := setup.input(param.Type(), a.input)
+		value := setup.input(param.Type(), p.input)
 		args = append(args, value)
 		if a.invariant != nil {
 			p.checks = append(p.checks, p.pack(p.function(a.invariant).id, value))
@@ -801,8 +803,8 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	p.fixedEnd = s.size
 	p.typeChecks = setup.findTypeChecks(a.typeInvariants)
 	s.initScratch()
-	if a.children > 0 {
-		s.actors = append(s.actors, make([]thread, a.children)...)
+	if p.children > 0 {
+		s.actors = append(s.actors, make([]thread, p.children)...)
 	}
 	if a.timed {
 		s.actors = append(s.actors, make([]thread, callbackSlots)...)
@@ -832,10 +834,10 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 }
 
 // build wires the selected execution mode into the search machine.
-func build(root *ssa.Function, mode ModelMode, a analysis, terminal terminalCheck) Machine[ModelState] {
-	s := initialize(root, mode != ModelOptimized, a)
+func (run executionConfig) build(root *ssa.Function, mode ModelMode, a analysis, terminal terminalCheck) Machine[ModelState] {
+	s := run.initialize(root, mode != ModelOptimized, a)
 	if mode == ModelCompare {
-		peer := initialize(root, false, a)
+		peer := run.initialize(root, false, a)
 		peer.freeze()
 		s.peer = peer
 		if msg := s.difference(peer); msg != "" {
@@ -858,7 +860,7 @@ func build(root *ssa.Function, mode ModelMode, a analysis, terminal terminalChec
 		defer p.mu.Unlock()
 		return p.view(state).offer(id)
 	}
-	p.fullCopy = func() Machine[ModelState] { return build(root, ModelReference, a, terminal) }
+	p.fullCopy = func() Machine[ModelState] { return run.build(root, ModelReference, a, terminal) }
 	peer := s.peer
 	m.StorageBytes = func() int64 {
 		p.mu.RLock()
