@@ -432,7 +432,9 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 		}
 		dst := c.cells[x.Addr]
 		if c.refs.slots[x.Addr] {
-			if k, ok := x.Val.(*ssa.Const); ok && k.IsNil() {
+			if c.refs.shared[dst] {
+				c.line("%s=%s", dst.reference(), c.referenceOperand(x.Val))
+			} else if k, ok := x.Val.(*ssa.Const); ok && k.IsNil() {
 				c.line("%s=0", dst.reference())
 			} else {
 				c.line("%s=1+%s", dst.reference(), c.referenceOperand(x.Val))

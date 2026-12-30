@@ -605,6 +605,9 @@ func TestTypedPublishedArrays(t *testing.T) {
 }
 
 func TestTypedSliceHeaders(t *testing.T) {
+	rejectTyped(t, "internal/compilertest/indexmem", "ShortDynamicView", "ClearSharedPointer")
+	checkTyped(t, sliceDir, false, []typedFixture{{"Rebind", graph(75, 112, 47, 80)}})
+	checkTyped(t, sliceDir, true, []typedFixture{{"Rebind", graph(5266, 9100, 3932, 0)}})
 	for _, shared := range []bool{false, true} {
 		bad := machineChecks{graph: &fixtureargs.Graph{Paths: 2, Panics: 1}}
 		checkTyped(t, structDir, shared, []typedFixture{{"BadReboundIndex", bad}})

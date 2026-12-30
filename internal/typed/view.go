@@ -66,6 +66,10 @@ func (c *compiler) planViews() error {
 				if header == nil || header.target == nil || header.target.length != nil {
 					continue
 				}
+				if _, ptr := header.typ.Underlying().(*types.Pointer); ptr {
+					c.sharedPointer(header)
+					continue
+				}
 				if _, slice := header.typ.Underlying().(*types.Slice); !slice {
 					continue
 				}

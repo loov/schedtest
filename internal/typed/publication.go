@@ -2,6 +2,7 @@ package typed
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 	"golang.org/x/tools/go/ssa"
 	"slices"
@@ -29,6 +30,25 @@ type publication struct {
 	offset, length, capacity int
 }
 
+// Once slicing succeeds, two bounds with the same base index have
+// a fixed difference. A failed bound never reaches the assignment.
+func (c *compiler) viewCovers(value ssa.Value, n int) bool {
+	if v := c.cells[value]; v != nil {
+		return len(v.members) >= n
+	}
+	x, ok := value.(*ssa.Slice)
+	if !ok {
+		return false
+	}
+	low, lok := x.Low.(*ssa.BinOp)
+	high, hok := x.High.(*ssa.BinOp)
+	if !lok || !hok || low.Op != token.ADD || high.Op != token.ADD || low.X != high.X {
+		return false
+	}
+	a, b := nonnegative(low.Y, -1), nonnegative(high.Y, -1)
+	return a >= 0 && b >= a && b-a >= n
+}
+
 func (c *compiler) viewStore(h *viewHeader, x *ssa.Store) bool {
 	if h.capacityLimit != 0 {
 		// A replacement from any other source invalidates the growth
@@ -45,7 +65,7 @@ func (c *compiler) viewStore(h *viewHeader, x *ssa.Store) bool {
 	}
 	h.writes++
 	v := c.cells[x.Val]
-	if h.required > 0 && (v == nil || len(v.members) < h.required) {
+	if h.required > 0 && !c.viewCovers(x.Val, h.required) {
 		return false
 	}
 	if v == nil || !v.local {

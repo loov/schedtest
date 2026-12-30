@@ -158,3 +158,22 @@ func DetachedAppend(s *st.Scenario) {
 		}
 	})
 }
+
+// Both bounds depend on the same variable but leave only one element.
+func ShortDynamicView(s *st.Scenario) {
+	var data [4]int
+	view := data[:2]
+	s.Go("move", func(a *st.Actor) {
+		i := a.Choose("base", 2)
+		view = data[i+1 : i+2]
+	})
+	s.Invariant(func() bool { return view[1] == 0 })
+}
+
+func ClearSharedPointer(s *st.Scenario) {
+	var data [2]int
+	p := &data[0]
+	s.Go("move", func(*st.Actor) { p = &data[1] })
+	s.Go("clear", func(*st.Actor) { p = nil })
+	s.Invariant(func() bool { return *p == 0 })
+}

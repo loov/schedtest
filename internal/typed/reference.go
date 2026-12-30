@@ -15,6 +15,7 @@ import (
 // Save a cell number in the frame and resolve it against the current
 // snapshot on each use. Forwarding a number across calls needs no remap.
 type references struct {
+	shared map[*cell]bool
 	slots  map[ssa.Value]bool
 	stores []*ssa.Store
 	values map[ssa.Value]bool
@@ -39,13 +40,60 @@ func (r *references) number(v *cell) int {
 	return len(r.roots[k]) - 1
 }
 
+// A captured pointer into a setup array can move between shared
+// elements. Use the same cell numbers as slice descriptors. Every
+// store must supply a non-nil address that survives the actor.
+func (c *compiler) sharedPointer(h *cell) bool {
+	v := h.target
+	if v == nil || v.backing == nil || v.local || v.indexValue != nil || !scalar(v.typ) {
+		return false
+	}
+	if _, ok := c.fixedView(v.backing); !ok {
+		return false
+	}
+	c.refs.sharedInit()
+	h.field = fmt.Sprintf("X%d", len(c.shared))
+	c.shared = append(c.shared, &cell{field: h.field, typ: types.Typ[types.Int], label: h.label, input: strconv.Itoa(c.refs.number(v))})
+	h.target = nil
+	c.refs.shared[h] = true
+	for key, cell := range c.cells {
+		if cell == h {
+			c.refs.slots[key] = true
+		}
+	}
+	return true
+}
+
+func (r *references) sharedInit() {
+	if r.slots == nil {
+		r.slots = map[ssa.Value]bool{}
+	}
+	if r.shared == nil {
+		r.shared = map[*cell]bool{}
+	}
+}
+
+func (c *compiler) sharedElement(v ssa.Value) bool {
+	index, ok := v.(*ssa.IndexAddr)
+	if !ok {
+		return false
+	}
+	if a := c.cells[index.X]; a != nil && a.array && slices.Contains(c.shared, a.backing) {
+		return true
+	}
+	load, ok := index.X.(*ssa.UnOp)
+	return ok && c.views.values[load] && c.views.headers[c.cells[load.X]] != nil
+}
+
 func (c *compiler) nullableReference(v ssa.Value) bool {
 	if !c.refs.values[v] {
 		return false
 	}
-	switch v.(type) {
-	case *ssa.Lookup, *ssa.UnOp:
+	switch x := v.(type) {
+	case *ssa.Lookup:
 		return true
+	case *ssa.UnOp:
+		return !c.refs.shared[c.cells[x.X]]
 	}
 	return false
 }
@@ -195,6 +243,9 @@ func (c *compiler) resolveReferences() error {
 		return true
 	}
 	for _, store := range c.refs.stores {
+		if c.refs.shared[c.cells[store.Addr]] && !c.sharedElement(store.Val) {
+			return at(store.Parent(), store.Pos(), "need an address into shared storage")
+		}
 		if k, ok := store.Val.(*ssa.Const); ok && k.IsNil() {
 			continue
 		}
