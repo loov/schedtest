@@ -58,6 +58,13 @@ func (edge backEdge) iterator() *ssa.Next {
 	return next
 }
 
+// LoopLimit returns the strict upper bound of a counter that advances
+// once per trip across tail -> head, or nil if no such proof holds.
+// The initial value can be -1. Allow one more visit for the exit test.
+func LoopLimit(tail, head *ssa.BasicBlock) ssa.Value {
+	return (backEdge{tail: tail, head: head}).counter().limit
+}
+
 type loopCounter struct {
 	limit    ssa.Value // nil unless the induction proof succeeded
 	start    int

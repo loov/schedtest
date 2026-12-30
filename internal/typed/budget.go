@@ -1,12 +1,14 @@
 package typed
 
-import "golang.org/x/tools/go/ssa"
+import (
+	fixed "github.com/loov/schedtest/internal/compiler"
+	"golang.org/x/tools/go/ssa"
+)
 
 const instructionLimit = 1 << 20
 
-// If the caller and all its callees are acyclic, the sum of all
-// instructions on both sides of every branch is an upper bound.
-// Include each callee once per call site and allow for the pop.
+// Bound the cost of the entire invocation, including every branch,
+// callee and return. A cycle in the call graph keeps the runtime meter.
 func (c *compiler) needsMeter() bool {
 	costs := map[*ssa.Function]int{}
 	var cost func(*ssa.Function) int
@@ -17,13 +19,6 @@ func (c *compiler) needsMeter() bool {
 		costs[fn] = instructionLimit
 		n := 1
 		for _, b := range fn.Blocks {
-			for _, next := range b.Succs {
-				// An acyclic function can also have backwards edges. Leave
-				// metering on when block order doesn't prove termination.
-				if next.Index <= b.Index {
-					return instructionLimit
-				}
-			}
 			for _, ins := range c.code(b) {
 				n++
 				if call, ok := ins.(*ssa.Call); ok {
@@ -38,8 +33,8 @@ func (c *compiler) needsMeter() bool {
 				}
 			}
 		}
-		costs[fn] = n
-		return n
+		costs[fn] = c.loopCost(fn, n)
+		return costs[fn]
 	}
 	for fn := range c.actors {
 		if cost(fn) >= instructionLimit {
@@ -47,4 +42,35 @@ func (c *compiler) needsMeter() bool {
 		}
 	}
 	return false
+}
+
+// Removing the DFS back edges leaves an acyclic graph. Each back
+// edge needs an induction proof. Multiplying the whole body by every
+// bound overcounts disjoint loops but also covers nested ones.
+func (c *compiler) loopCost(fn *ssa.Function, cost int) int {
+	seen := make([]bool, len(fn.Blocks))
+	active := make([]bool, len(fn.Blocks))
+	var visit func(*ssa.BasicBlock)
+	visit = func(b *ssa.BasicBlock) {
+		seen[b.Index], active[b.Index] = true, true
+		for _, next := range b.Succs {
+			if !seen[next.Index] {
+				visit(next)
+				continue
+			}
+			if !active[next.Index] {
+				continue
+			}
+			limit := fixed.LoopLimit(b, next)
+			n := c.bound(limit, -1)
+			if n < 0 || n >= instructionLimit || cost > instructionLimit/(n+2) {
+				cost = instructionLimit
+				return
+			}
+			cost *= n + 2
+		}
+		active[b.Index] = false
+	}
+	visit(fn.Blocks[0])
+	return cost
 }
