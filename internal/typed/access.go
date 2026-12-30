@@ -21,7 +21,7 @@ type journal struct {
 	fields            []string
 	shared, wait, all uint64
 	columns, first    uint64
-	rows              uint64
+	rows, keys        uint64
 }
 
 func (c *compiler) journal() journal {
@@ -44,12 +44,22 @@ func (c *compiler) journal() journal {
 	// A slice backing and the scalar that summarizes it often change
 	// independently. Intern each part once instead of indexing every
 	// combination of their values. Captures in tables may alias.
-	if len(c.tables) == 0 && (c.mutex.observable || slices.ContainsFunc(c.shared, func(v *cell) bool { return v.array })) {
+	if len(c.tables) == 0 && (c.mutex.observable || slices.ContainsFunc(c.shared, func(v *cell) bool { return v.array || v.table != nil && v.table.slots() })) {
 		j.storage = map[*cell]uint64{}
 		if len(c.timers) > 0 {
 			j.shared |= add("Shared.timers")
 		}
 		for _, v := range c.shared {
+			if m := v.table; m != nil && m.slots() && len(j.fields)+len(m.keys) <= 64 {
+				var mask uint64
+				for i := range m.keys {
+					mask |= add(fmt.Sprintf("Shared.%s[%d]", v.field, i))
+				}
+				j.storage[v] = mask
+				j.keys |= mask
+				j.shared |= mask
+				continue
+			}
 			// A proven private column changes only at the actor's index.
 			// Reserve consecutive bits so Access can select that one row.
 			if c.privateColumn(v) && len(j.fields)+len(v.members) <= 64 {
@@ -169,7 +179,7 @@ func (c *compiler) emitAccess(src *link.Source, j journal) {
 	}
 	if j.all != 0 {
 		byMask := map[uint64][]string{}
-		if j.rows != 0 {
+		if j.rows|j.keys != 0 {
 			src.Line("if s.Actors[id].pc==0{switch id{")
 			for id, e := range c.entries {
 				read, write := c.effects(j, c.code(e.fn.Blocks[0])[0], false, id)
@@ -209,7 +219,7 @@ func (c *compiler) effects(j journal, first ssa.Instruction, resume bool, id int
 	}
 	read := j.all
 	if id >= 0 && len(c.checks) == 0 && len(c.deferred) == 0 {
-		read &^= j.rows
+		read &^= j.rows | j.keys
 	}
 	var mask uint64
 	// A fault can start unwinding before the next explicit RunDefers.
@@ -241,6 +251,15 @@ func (c *compiler) effects(j journal, first ssa.Instruction, resume bool, id int
 				continue
 			}
 			if c.omit[ins] {
+				continue
+			}
+			if m := c.mapOps[ins]; m != nil && m.local == nil {
+				bits, write := j.mapAccess(m, ins)
+				if write {
+					mask |= bits
+				} else {
+					read |= bits
+				}
 				continue
 			}
 			switch x := ins.(type) {
@@ -327,4 +346,34 @@ func (c *compiler) effects(j journal, first ssa.Instruction, resume bool, id int
 	body := c.containing(first)
 	walk(body[slices.Index(body, first):])
 	return read | mask, mask
+}
+
+// Computed keys, len, clear and iteration can touch the whole map.
+func (j journal) mapAccess(m *table, ins ssa.Instruction) (uint64, bool) {
+	bits := j.storage[m.storage]
+
+	var key ssa.Value
+	var write bool
+	switch x := ins.(type) {
+	case *ssa.MapUpdate:
+		key, write = x.Key, true
+	case *ssa.Lookup:
+		key = x.Index
+	case *ssa.Call:
+		switch x.Call.Value.(*ssa.Builtin).Object() {
+		case types.Universe.Lookup("delete"):
+			key, write = x.Call.Args[1], true
+		case types.Universe.Lookup("clear"):
+			write = true
+		}
+	}
+	if bits == 0 {
+		return j.shared, write
+	}
+	if bits&j.keys != 0 {
+		if i := m.slot(key); i >= 0 {
+			bits = (bits & -bits) << i
+		}
+	}
+	return bits, write
 }

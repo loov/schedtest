@@ -2,6 +2,7 @@ package typed
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"strings"
@@ -16,6 +17,8 @@ type table struct {
 	name      string
 	key, elem types.Type
 	capacity  int
+	keys      []constant.Value
+	dynamic   bool
 	iter      bool
 	storage   *cell
 	local     *ssa.MakeMap
@@ -46,6 +49,15 @@ func (m *table) reserve(x *ssa.MapUpdate, n int) error {
 		return at(x.Parent(), x.Pos(), "map exceeds snapshot budget")
 	}
 	m.capacity += n
+	if m.local == nil && !m.dynamic {
+		k, ok := x.Key.(*ssa.Const)
+		if !ok || len(m.keys) >= 64 {
+			m.dynamic = true
+			m.keys = nil
+		} else if m.slot(k) < 0 {
+			m.keys = append(m.keys, normalized(k).Value)
+		}
+	}
 	return nil
 }
 
@@ -159,7 +171,43 @@ func (c *compiler) mapOperation(ins ssa.Instruction) (bool, error) {
 	return true, nil
 }
 
+// Constant insertions let us reserve one stable slot per key. A write
+// then changes just that journal part, regardless of insertion order.
+// A range needs the sorted cursor supplied by the general table.
+func (m *table) slots() bool { return !m.iter && len(m.keys) > 1 }
+
+func (m *table) slot(key ssa.Value) int {
+	k, ok := key.(*ssa.Const)
+	if ok {
+		for i, v := range m.keys {
+			if constant.Compare(v, token.EQL, normalized(k).Value) {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func (m *table) emitSlots(c *compiler) {
+	t := m.name
+	c.line("type %sEntry struct{v %s;ok bool}", t, m.elem)
+	c.line("type %s [%d]%sEntry", t, len(m.keys), t)
+	c.line("func(m *%s)find(k %s)*%sEntry{switch k{", t, m.key, t)
+	for i, k := range m.keys {
+		c.line("case %s:return &m[%d]", k.ExactString(), i)
+	}
+	c.line("};return nil}")
+	c.line("func(m *%s)get(k %s)(v %s,ok bool){if p:=m.find(k);p!=nil{return p.v,p.ok};return}", t, m.key, m.elem)
+	c.line("func(m *%s)put(k %s,v %s){*m.find(k)=%sEntry{v,true}}", t, m.key, m.elem, t)
+	c.line("func(m *%s)remove(k %s){if p:=m.find(k);p!=nil{*p=%sEntry{}}}", t, m.key, t)
+	c.line("func(m *%s)size()(n int){for i:=range m{if m[i].ok{n++}};return}", t)
+}
+
 func (m *table) emit(c *compiler) {
+	if m.slots() {
+		m.emitSlots(c)
+		return
+	}
 	cursor := ""
 	if m.iter {
 		cursor = m.name + "Iter"
@@ -170,6 +218,10 @@ func (m *table) emit(c *compiler) {
 // Mirror the generated types so layout and spills use their actual size.
 func (m *table) typ(cursor bool) types.Type {
 	name := m.name
+	if m.slots() {
+		entry := types.NewStruct([]*types.Var{types.NewField(token.NoPos, nil, "v", m.elem, false), types.NewField(token.NoPos, nil, "ok", types.Typ[types.Bool], false)}, nil)
+		return types.NewNamed(types.NewTypeName(token.NoPos, nil, name, nil), types.NewArray(entry, int64(len(m.keys))), nil)
+	}
 	keys := types.NewArray(m.key, int64(m.capacity))
 	fields := []types.Type{types.Typ[types.Int], keys, types.NewArray(m.elem, int64(m.capacity))}
 	if cursor {
@@ -228,7 +280,11 @@ func (c *compiler) emitMap(m *table, ins ssa.Instruction) {
 		case types.Universe.Lookup("clear"):
 			c.line("%s=%s{}", dst, m.name)
 		case types.Universe.Lookup("len"):
-			c.line("%s=%s.n", c.vars[x], dst)
+			if m.slots() {
+				c.line("%s=%s.size()", c.vars[x], dst)
+			} else {
+				c.line("%s=%s.n", c.vars[x], dst)
+			}
 		}
 	}
 }

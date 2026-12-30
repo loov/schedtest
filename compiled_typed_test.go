@@ -574,6 +574,9 @@ func typedBenchmark(fn *ssa.Function) ([]byte, error) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("dependencies", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "dependencies_test.go", nil, []string{"TestDependencies"})
+	})
 	t.Run("buffers", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "diagnose_test.go", nil, []string{"TestChannelWaitHistory"})
 		checkTypedPackage(t, "internal/compilertest/caseinput", "channel.go", []string{"Prefilled", "ChannelAlias", "Pipe", "Signals", "Drain"}, []string{"TestPrefillSize", "TestChannelAlias", "TestChannelSize", "TestPipeShared"})
@@ -752,7 +755,7 @@ func checkTypedPackage(t *testing.T, dir, source string, roots, tests []string) 
 func TestTypedMaps(t *testing.T) {
 	const dir = "internal/compilertest/maps"
 	checkTyped(t, dir, false, []typedFixture{
-		{"Alias", graph(6, 7, 2, 2)}, {"Merge", graph(8, 12, 6, 6)},
+		{"Erase", graph(3, 5, 3, 3)}, {"Alias", graph(6, 7, 2, 2)}, {"Merge", graph(8, 12, 6, 6)},
 		{"Range", graph(5, 5, 3, 3)}, {"Group", graph(26, 54, 29, 90)},
 		{"Repeated", graph(1, 1, 1, 1)}, {"LocalRange", graph(8, 12, 5, 6)}, {"LocalDead", graph(3, 4, 2, 2)},
 	})
