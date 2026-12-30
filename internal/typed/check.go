@@ -132,8 +132,8 @@ func (c *compiler) checkBody(fn *ssa.Function) error {
 		for _, ins := range c.code(b) {
 			cost++
 			if x, ok := ins.(*ssa.Call); ok {
-				if i, ok := c.direct[x]; ok {
-					cost += leafCost(c.leaves[i])
+				if _, ok := c.direct[x]; ok {
+					cost += leafCost(c.callee(x))
 				} else {
 					cost += c.checkCost[c.callee(x)]
 				}

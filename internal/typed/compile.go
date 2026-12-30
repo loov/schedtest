@@ -74,7 +74,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 	}
 	c := &compiler{sameError: cfg.SameError, intrinsic: cfg.Intrinsic, concrete: map[ssa.Value]types.Type{}, methods: map[*ssa.Call]*ssa.Function{}, linked: linked, replacements: cfg.Replacements,
 		operands: cfg.Operands, ordered: map[*ssa.BasicBlock][]ssa.Instruction{}, moved: map[ssa.Instruction]*ssa.BasicBlock{},
-		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, panicType: cfg.PanicType, handles: map[ssa.Value]bool{},
+		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]leafCall{}, allow: cfg.AllowStruct, panicType: cfg.PanicType, handles: map[ssa.Value]bool{},
 		once: onceMethods(setup.Prog), rw: rwMutexMethods(setup.Prog), cond: condMethods(setup.Prog), group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
 		step: step, choose: choose, fatal: fatal, fatalf: method("Actor", "Fatalf"), named: method("Actor", "ChooseNamed"),
@@ -249,7 +249,7 @@ type compiler struct {
 	pkg                  *ssa.Package
 	limit                int
 	leaves               []*ssa.Function
-	direct               map[*ssa.Call]int
+	direct               map[*ssa.Call]leafCall
 	allow                func(*types.Named) bool
 	panicType            func(types.Type) string
 	handles              map[ssa.Value]bool
@@ -822,6 +822,9 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		return nil
 	}
 	pkg := functionPackage(target)
+	if pkg == c.pkg && c.getter(x, target) {
+		return nil
+	}
 	if pkg == c.pkg && arithmeticLeaf(target) {
 		return c.leaf(x)
 	}

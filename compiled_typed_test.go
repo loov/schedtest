@@ -427,8 +427,8 @@ func TestTypedElementArguments(t *testing.T) {
 }
 
 func TestTypedRecords(t *testing.T) {
-	checkTyped(t, structDir, false, []typedFixture{{"LocalRecords", graph(4, 4, 1, 1)}})
-	checkTyped(t, structDir, true, []typedFixture{{"LocalRecords", graph(9, 9, 1, 1)}})
+	checkTyped(t, structDir, false, []typedFixture{{"LocalRecords", graph(4, 4, 1, 1)}, {"Results", graph(11, 11, 2, 2)}, {"Nested", graph(38, 52, 15, 16)}})
+	checkTyped(t, structDir, true, []typedFixture{{"LocalRecords", graph(9, 9, 1, 1)}, {"Results", graph(23, 23, 2, 2)}, {"Nested", graph(86, 116, 31, 32)}})
 	checkTyped(t, structDir, false, []typedFixture{{"IndexedFields", graph(5, 5, 2, 2)}, {"DeferredFields", graph(5, 5, 2, 2)}})
 	checkTyped(t, structDir, true, []typedFixture{{"IndexedFields", graph(11, 11, 2, 2)}, {"DeferredFields", graph(23, 23, 2, 2)}})
 }

@@ -202,7 +202,12 @@ func (c *compiler) emit() []byte {
 					call, ok := ins.(*ssa.Call)
 					if _, direct := c.direct[call]; direct {
 						cost += leafCost(c.callee(call))
-						continue
+						if !c.gates[call] {
+							continue
+						}
+						// A getter resumes at its load. Charge the
+						// return and pop after the pause.
+						cost -= 2
 					}
 					if ok || c.gates[ins] {
 						n = i + 1
@@ -289,6 +294,11 @@ func (c *compiler) recordFault(f fault) {
 }
 
 func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
+	if call, ok := ins.(*ssa.Call); ok && !c.observers[call.Parent()] && c.depth == c.limit {
+		if _, direct := c.direct[call]; direct {
+			c.line("if int(depth)==%d{*s=%s{pc:%d};return}", c.limit, c.name, c.lastPC+2)
+		}
+	}
 	if ptr := c.nilCheck(ins); ptr != nil {
 		c.runtimeError(ins, "!"+c.vars[ptr], "invalid memory address or nil pointer dereference")
 	}

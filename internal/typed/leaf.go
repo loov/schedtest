@@ -9,6 +9,52 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+type leafCall struct {
+	function int
+	read     *cell
+}
+
+// Resolve a getter against this call's receiver. The same method
+// may read several different fields in both actors and checks.
+func (c *compiler) getter(call *ssa.Call, fn *ssa.Function) bool {
+	if len(fn.Blocks) != 1 || len(fn.Params) != 1 || len(fn.FreeVars) != 0 || !scalar(call.Type()) || call.Call.StaticCallee() != fn {
+		return false
+	}
+	base := c.cells[call.Call.Args[0]]
+	if base == nil || base.indexValue != nil || c.optional[call.Call.Args[0]] {
+		return false
+	}
+	var addr ssa.Value = fn.Params[0]
+	var load *ssa.UnOp
+	for _, ins := range fn.Blocks[0].Instrs {
+		switch x := ins.(type) {
+		case *ssa.DebugRef:
+		case *ssa.FieldAddr:
+			if load != nil || x.X != addr || x.Field >= len(base.members) || base.members[x.Field] == nil {
+				return false
+			}
+			addr, base = x, base.members[x.Field]
+		case *ssa.UnOp:
+			if load != nil || x.Op != token.MUL || x.X != addr || addr == fn.Params[0] || base.register != nil || base.indexValue != nil || !scalar(base.typ) {
+				return false
+			}
+			load = x
+		case *ssa.Return:
+			if load == nil || x.Results[0] != load {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	c.direct[call] = leafCall{read: base}
+	c.variable(call)
+	if c.memory && !c.observers[call.Parent()] && !base.private {
+		c.pause(call, "read", 1)
+	}
+	return true
+}
+
 // Arithmetic leaves cannot suspend or fault. Keep them as Go calls so
 // the Go compiler can inline them in both loops and scenario checks.
 func arithmeticLeaf(fn *ssa.Function) bool {
@@ -72,7 +118,7 @@ func (c *compiler) leaf(x *ssa.Call) error {
 		}
 	}
 	c.variable(x)
-	c.direct[x] = i
+	c.direct[x] = leafCall{function: i}
 	return nil
 }
 
@@ -109,13 +155,22 @@ func (c *compiler) emitLeaves() {
 	}
 }
 
-func (c *compiler) emitLeaf(x *ssa.Call, i int) {
-	if !c.observers[x.Parent()] && c.depth == c.limit {
-		c.line("if int(depth)==%d{*s=%s{pc:%d};return}", c.limit, c.name, c.lastPC+2)
+func (c *compiler) emitLeaf(x *ssa.Call, leaf leafCall) {
+	if leaf.read != nil {
+		if c.gates[x] {
+			if c.metered {
+				c.line("remaining-=2")
+			}
+			if len(c.gaps) > 0 {
+				c.line("acted=true")
+			}
+		}
+		c.line("%s=%s", c.vars[x], leaf.read.reference())
+		return
 	}
 	var args []string
 	for _, a := range x.Call.Args {
 		args = append(args, c.expr(a))
 	}
-	c.line("%s=w.leaf%d(%s)", c.vars[x], i, strings.Join(args, ","))
+	c.line("%s=w.leaf%d(%s)", c.vars[x], leaf.function, strings.Join(args, ","))
 }
