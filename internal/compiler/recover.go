@@ -107,6 +107,15 @@ func (e *emitter) soleCall(c *ssa.CallCommon) *ssa.Call {
 	if !ok || len(c.Args) != 0 || fn.Pkg != e.root.Pkg || len(fn.FreeVars) != 0 || len(fn.Blocks) != 1 || fn.Signature.Results().Len() != 0 || e.intrinsic == nil || e.intrinsic(fn) {
 		return nil
 	}
+	return SoleCall(fn)
+}
+
+// SoleCall returns the only operation of a single-block function
+// when it calls another function and discards the result.
+func SoleCall(fn *ssa.Function) *ssa.Call {
+	if len(fn.Blocks) != 1 || fn.Signature.Results().Len() != 0 {
+		return nil
+	}
 	body := recoveryBody(fn.Blocks[0])
 	if len(body) != 2 {
 		return nil

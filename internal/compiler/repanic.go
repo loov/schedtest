@@ -65,6 +65,14 @@ func (e *emitter) replacementPanic(d *ssa.Defer) deferredPanic {
 	if decl.Pkg != e.root.Pkg || e.intrinsic == nil || e.intrinsic(fn) {
 		return deferredPanic{}
 	}
+	site, test := DeferredPanic(fn)
+	return deferredPanic{site: site, test: test}
+}
+
+// DeferredPanic recognizes a constant panic, optionally guarded by a
+// direct comparison of recover with nil. The caller resolves the body
+// and rules out configured operations before using the result.
+func DeferredPanic(fn *ssa.Function) (*ssa.Panic, token.Token) {
 	var block *ssa.BasicBlock
 	var test token.Token
 	switch len(fn.Blocks) {
@@ -73,28 +81,28 @@ func (e *emitter) replacementPanic(d *ssa.Defer) deferredPanic {
 	case 3:
 		cmp := panicComparison(fn)
 		if cmp == nil {
-			return deferredPanic{}
+			return nil, 0
 		}
 		test, block = cmp.Op, fn.Blocks[0].Succs[0]
 	default:
-		return deferredPanic{}
+		return nil, 0
 	}
 	code := recoveryBody(block)
 	if len(code) != 2 {
-		return deferredPanic{}
+		return nil, 0
 	}
 	box, ok := code[0].(*ssa.MakeInterface)
 	if !ok {
-		return deferredPanic{}
+		return nil, 0
 	}
 	if _, literal := box.X.(*ssa.Const); !literal || !panicScalar(box.X) {
-		return deferredPanic{}
+		return nil, 0
 	}
 	site, ok := code[1].(*ssa.Panic)
 	if !ok || site.X != box {
-		return deferredPanic{}
+		return nil, 0
 	}
-	return deferredPanic{site: site, test: test}
+	return site, test
 }
 
 func (b *body) copyPanic(site *ssa.Panic) *ssa.Panic {

@@ -238,6 +238,7 @@ func TestTypedUnusedCallback(t *testing.T) {
 func TestTypedHolderScope(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
 	for _, fn := range []*ssa.Function{
+		fixtureSetup(t, pkg.Func("TestNativeNamedPanic"), ""),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "half"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "result by pointer"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "largest in memory"),
@@ -582,6 +583,10 @@ func typedBenchmark(fn *ssa.Function) ([]byte, error) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("recover", func(t *testing.T) {
+		checkTypedPackage(t, modelDir, "recover_test.go", nil, []string{"TestRecoverNested"})
+		checkTypedPackage(t, modelDir, "native_safety_test.go", nil, []string{"TestLegacyPanicNil"})
+	})
 	t.Run("maprange", func(t *testing.T) { checkTypedPackage(t, modelDir, "map_test.go", nil, []string{"TestRangeBlankKey"}) })
 	t.Run("dependencies", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "dependencies_test.go", nil, []string{"TestDependencies"})

@@ -22,9 +22,6 @@ func (c *compiler) panicBox(x *ssa.MakeInterface) bool {
 			return false
 		}
 	}
-	if _, ok := literal(x.X); ok {
-		return types.Identical(x.X.Type(), types.Typ[types.String])
-	}
 	if !scalar(x.X.Type()) {
 		return false
 	}
@@ -34,11 +31,10 @@ func (c *compiler) panicBox(x *ssa.MakeInterface) bool {
 	return true
 }
 
-func (c *compiler) emitPanic(x *ssa.Panic) {
+func (c *compiler) panicFault(x *ssa.Panic) fault {
 	prefix := fixed.AssertionPrefix(x.Parent(), x.Pos())
 	if fixed.IsNilPanic(x) {
-		c.fail(fault{text: prefix + new(runtime.PanicNilError).Error(), panicType: "*runtime.PanicNilError"})
-		return
+		return fault{text: prefix + new(runtime.PanicNilError).Error(), panicType: "*runtime.PanicNilError"}
 	}
 	v := x.X.(*ssa.MakeInterface).X
 	typ := types.Typ[v.Type().Underlying().(*types.Basic).Kind()]
@@ -52,10 +48,19 @@ func (c *compiler) emitPanic(x *ssa.Panic) {
 		} else {
 			f.text += normalized(k).Value.ExactString()
 		}
+	} else {
+		f.value = v
+	}
+	return f
+}
+
+func (c *compiler) emitPanic(x *ssa.Panic) {
+	f := c.panicFault(x)
+	if f.value == nil {
 		c.fail(f)
 		return
 	}
-	c.payloadFault(f, v, c.expr(v))
+	c.payloadFault(f, f.value, c.expr(f.value))
 }
 
 func (c *compiler) payloadFault(f fault, v ssa.Value, expr string) {

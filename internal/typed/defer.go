@@ -1,10 +1,12 @@
 package typed
 
 import (
+	"go/token"
 	"go/types"
 	"slices"
 	"strconv"
 
+	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -41,7 +43,7 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 			} else if kind, label, _ := c.atomicOp(d); kind == "Store" {
 				c.deferOffer(d, label)
 			} else if op, v := c.groupOperation(d); v == nil || op != c.group.done {
-				if !c.mutexCall(d) {
+				if !c.mutexCall(d) && !c.planDeferredCall(d) {
 					return at(fn, d.Pos(), "need a direct deferred release")
 				}
 			}
@@ -117,7 +119,16 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 	}
 	for i, d := range c.deferred {
 		c.line("if s.pending[level]&(1<<%d)!=0{", i)
-		if _, literal := d.Call.Value.(*ssa.MakeClosure); literal {
+		if call, ok := c.deferredCalls[d]; ok {
+			if call.site != nil {
+				pc := c.faultPC(c.panicFault(call.site))
+				if call.conditional {
+					c.line("if s.panicking(exit){exit=%d}", pc)
+				} else {
+					c.line("exit=%d", pc)
+				}
+			}
+		} else if _, literal := d.Call.Value.(*ssa.MakeClosure); literal {
 			c.emitCleanup(i, d, after)
 		} else if pc := c.pc[d]; pc != 0 && !c.gaps[d] {
 			dst := c.cells[d.Call.Args[0]].reference()
@@ -182,6 +193,15 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 		c.line("}")
 	}
 	c.line("*s=%s{pc:exit};return false};level--}}", c.name)
+	if len(c.deferredCalls) > 0 {
+		c.line("func(s *%s)panicking(exit %sPC)bool{switch exit{", c.name, c.name)
+		for i, f := range c.faults {
+			if f.panicType != "" {
+				c.line("case %d:return true", c.lastPC+3+i)
+			}
+		}
+		c.line("};return false}")
+	}
 }
 
 func (c *compiler) registerDefer(x *ssa.Defer) {
@@ -239,4 +259,67 @@ func (c *compiler) passActed() string {
 		return ",&acted"
 	}
 	return ""
+}
+
+type deferredCall struct {
+	site        *ssa.Panic
+	conditional bool
+}
+
+func (c *compiler) closedFunction(call *ssa.CallCommon) *ssa.Function {
+	fn, ok := call.Value.(*ssa.Function)
+	if !ok || len(call.Args) != 0 {
+		return nil
+	}
+	if impl := c.replacements[fn]; impl != nil {
+		fn = impl
+	}
+	if functionPackage(fn) != c.pkg || len(fn.FreeVars) != 0 || fn.Signature.Results().Len() != 0 || c.intrinsic != nil && c.intrinsic(fn) {
+		return nil
+	}
+	return fn
+}
+
+// A panic from a deferred function replaces the pending panic. In
+// contrast, recover called one level below it has no effect, provided
+// the result is discarded and neither function does any other work.
+func (c *compiler) planDeferredCall(d *ssa.Defer) bool {
+	fn := c.closedFunction(&d.Call)
+	if fn == nil {
+		return false
+	}
+	site, test := fixed.DeferredPanic(fn)
+	if site != nil {
+		if test == token.EQL || !c.panicBox(site.X.(*ssa.MakeInterface)) {
+			return false
+		}
+	} else {
+		outer := fixed.SoleCall(fn)
+		if outer == nil {
+			return false
+		}
+		if _, controlled := c.controls[outer]; controlled {
+			return false
+		}
+		nested := c.closedFunction(&outer.Call)
+		if nested == nil {
+			return false
+		}
+		inner := fixed.SoleCall(nested)
+		if inner == nil {
+			return false
+		}
+		if _, controlled := c.controls[inner]; controlled {
+			return false
+		}
+		builtin, ok := inner.Call.Value.(*ssa.Builtin)
+		if !ok || builtin.Object() != types.Universe.Lookup("recover") {
+			return false
+		}
+	}
+	if c.deferredCalls == nil {
+		c.deferredCalls = map[*ssa.Defer]deferredCall{}
+	}
+	c.deferredCalls[d] = deferredCall{site: site, conditional: test == token.NEQ}
+	return true
 }

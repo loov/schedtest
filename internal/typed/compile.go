@@ -228,6 +228,7 @@ type compiler struct {
 	handles              map[ssa.Value]bool
 	callbacks            map[ssa.Value]*ssa.Function
 	deferred             []*ssa.Defer
+	deferredCalls        map[*ssa.Defer]deferredCall
 	suspends             bool
 	exits                []*ssa.RunDefers
 	mutex                mutexOps
