@@ -303,12 +303,18 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 			}
 			c.line("if %s{goto execute%d}", skip, c.pc[ins])
 		}
+		if v := c.choiceArrays[ins]; v != nil {
+			c.line("copy(s.names[:],%s[%d:%d])", v.backing.reference(), v.offset, v.offset+len(v.members))
+		}
 		if n := c.dynamic[ins]; n != nil {
 			c.saveChoices(ins, n)
 		}
 		c.saveDepth()
 		c.save(after[ins])
 		c.line("s.pc=%d;return;resume%d:", c.pc[ins], c.pc[ins])
+		if c.choiceArrays[ins] != nil {
+			c.line("s.names=[%d]string{}", c.maxNames)
+		}
 		if c.dynamic[ins] != nil {
 			c.line("s.choices=0")
 		}

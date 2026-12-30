@@ -57,6 +57,9 @@ func (c *compiler) actorFields(fields fields) int64 {
 	if c.clock {
 		fields["wake"] = types.Typ[types.Int64]
 	}
+	if c.maxNames > 0 {
+		fields["names"] = types.NewArray(types.Typ[types.String], int64(c.maxNames))
+	}
 	if len(c.dynamic) > 0 {
 		fields["choices"] = types.Typ[types.Int]
 	}

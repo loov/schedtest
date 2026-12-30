@@ -105,7 +105,7 @@ func (c *compiler) actorLocal(a *ssa.Alloc) bool {
 		c.locals = append(c.locals, v)
 		return v
 	}
-	if array, ok := t.Underlying().(*types.Array); ok && c.actors[a.Parent()] && a.Heap && array.Len() <= 64 {
+	if array, ok := t.Underlying().(*types.Array); ok && c.actors[a.Parent()] && singleVisit(a.Block()) && array.Len() <= 64 {
 		if _, basic := array.Elem().(*types.Basic); !basic || !scalar(array.Elem()) {
 			return false
 		}
@@ -143,6 +143,9 @@ func (c *compiler) actorLocal(a *ssa.Alloc) bool {
 }
 
 func (v *cell) reference() string {
+	if v.selection != "" {
+		return v.selection
+	}
 	if v.backing != nil && v.backing.selection != "" {
 		return v.backing.selection + "[" + v.subscript + "]"
 	}

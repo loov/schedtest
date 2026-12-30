@@ -56,7 +56,18 @@ const choicesDir = "internal/compilertest/progress"
 
 func TestTypedChoices(t *testing.T) {
 	checkTyped(t, "internal/compilertest/fixed", false, []typedFixture{{"Extrema", graph(5, 6, 3, 3)}})
-	checkTyped(t, choicesDir, false, []typedFixture{{"computed", graph(4, 6, 3, 3)}})
+	checkTyped(t, choicesDir, false, []typedFixture{
+		{"computed", graph(4, 6, 3, 3)},
+		{"mutableNames", graph(2, 2, 1, 1)},
+		{"partialNames", graph(2, 2, 1, 1)},
+		{"computedNames", graph(3, 3, 1, 1)},
+		{"helperOptions", graph(4, 5, 2, 2)},
+		{"snapshotOptions", graph(4, 7, 4, 4)},
+		{"sharedOptions", graph(15, 40, 26, 320)},
+		{"arrayOptions", graph(5, 7, 4, 4)},
+		{"copyOptions", graph(3, 4, 2, 2)},
+		{"arrayAcrossPause", graph(5, 6, 2, 2)},
+	})
 }
 
 const rwDir = "internal/compilertest/rwmutex"

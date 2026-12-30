@@ -8,16 +8,16 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func (c *compiler) namedChoice(x *ssa.Call) error {
+func (c *compiler) literalChoice(x *ssa.Call) {
 	view, stores := fixed.LiteralArgs(x.Call.Args[2], x)
 	if len(stores) == 0 {
-		return at(x.Parent(), x.Pos(), "need a nonempty choice literal")
+		return
 	}
 	names := make([]string, len(stores))
 	for i, store := range stores {
 		name, ok := literal(store.Val)
 		if !ok {
-			return at(x.Parent(), store.Pos(), "need a constant choice name")
+			return
 		}
 		names[i] = name
 	}
@@ -28,6 +28,20 @@ func (c *compiler) namedChoice(x *ssa.Call) error {
 			c.access(store, "write")
 		}
 	}
+}
+
+// A runtime choice takes its labels from the view at suspension. The
+// backing can change while another actor is running.
+func (c *compiler) choiceArray(x *ssa.Call) error {
+	v := c.cells[x.Call.Args[2]]
+	if v == nil || !v.array || v.length != nil || v.backing.indexValue != nil || len(v.members) == 0 || len(v.backing.members) > 64 || !textType(v.member(0).typ) {
+		return at(x.Parent(), x.Pos(), "need a nonempty bounded choice table")
+	}
+	if c.choiceArrays == nil {
+		c.choiceArrays = map[ssa.Instruction]*cell{}
+	}
+	c.choiceArrays[x] = v
+	c.maxNames = max(c.maxNames, len(v.members))
 	return nil
 }
 
@@ -44,13 +58,15 @@ func (c *compiler) saveChoices(ins ssa.Instruction, n ssa.Value) {
 }
 
 func (c *compiler) bindChoices(src *fixed.Source) {
-	if len(c.options) == 0 {
+	if len(c.options) == 0 && len(c.choiceArrays) == 0 {
 		return
 	}
 	src.Line("@st.BindChoices(&m,func(w @worldSSA,id int)[]string{switch w.Actors[id].pc{")
 	for _, g := range c.offers {
 		if names := c.options[g.ins]; len(names) > 0 {
 			src.Line("case %d:return %#v", g.pc, names)
+		} else if v := c.choiceArrays[g.ins]; v != nil {
+			src.Line("case %d:return w.Actors[id].names[:%d]", g.pc, len(v.members))
 		}
 	}
 	src.Line("};return nil})")

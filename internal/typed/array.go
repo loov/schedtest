@@ -167,7 +167,7 @@ func (v *cell) member(i int) *cell {
 	i += v.offset
 	if a.members[i] == nil {
 		suffix := "[" + strconv.Itoa(i) + "]"
-		a.members[i] = &cell{typ: a.typ.Underlying().(*types.Array).Elem(), field: a.field + suffix, label: a.label + suffix, backing: a, local: a.local, indexValue: a.indexValue, subscript: strconv.Itoa(i)}
+		a.members[i] = &cell{typ: a.typ.Underlying().(*types.Array).Elem(), field: a.field + suffix, label: a.label + suffix, backing: a, local: a.local, private: a.private, indexValue: a.indexValue, subscript: strconv.Itoa(i)}
 		if rowValue(a.members[i].typ) {
 			a.members[i].initArray(a.members[i].typ.Underlying().(*types.Array).Len())
 		}
@@ -370,7 +370,7 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 	base.backing.indices |= uint(base.offset) | uint(factor)
 	c.variable(x)
 	element := func(a *cell, t types.Type) *cell {
-		return &cell{typ: t, backing: a.backing, local: a.backing.local, subscript: c.vars[x], indexValue: x, field: fmt.Sprintf("%s[%s]", a.field, c.vars[x])}
+		return &cell{typ: t, backing: a.backing, local: a.backing.local, private: a.backing.private, subscript: c.vars[x], indexValue: x, field: fmt.Sprintf("%s[%s]", a.field, c.vars[x])}
 	}
 	dst := element(base, elem)
 	if len(base.backing.columns) != 0 {

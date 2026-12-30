@@ -283,6 +283,8 @@ type compiler struct {
 	depth                              int
 	step, choose, fatal, fatalf, named types.Object
 	options                            map[ssa.Instruction][]string
+	choiceArrays                       map[ssa.Instruction]*cell
+	maxNames                           int
 	dynamic                            map[ssa.Instruction]ssa.Value
 	linked                             bool
 	omit                               map[ssa.Instruction]bool
@@ -400,9 +402,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				}
 			}
 			if c.named != nil && x.Call.StaticCallee().Object() == c.named {
-				if err := c.namedChoice(x); err != nil {
-					return err
-				}
+				c.literalChoice(x)
 				continue
 			}
 			if op := x.Call.StaticCallee().Object(); op == c.fatal || c.fatalf != nil && op == c.fatalf {
@@ -808,7 +808,8 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if c.groupCall(x) || c.condCall(x) {
 		return nil
 	}
-	if (target.Object() == c.step || target.Object() == c.choose || c.options[x] != nil || target.Object() == c.index) && !c.handles[args[0]] {
+	named := c.named != nil && target.Object() == c.named
+	if (target.Object() == c.step || target.Object() == c.choose || named || target.Object() == c.index) && !c.handles[args[0]] {
 		return at(fn, x.Pos(), "need a direct call with the current actor")
 	}
 	if target.Object() == c.index {
@@ -816,7 +817,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		c.variable(x)
 		return nil
 	}
-	if target.Object() == c.step || target.Object() == c.choose || c.options[x] != nil {
+	if target.Object() == c.step || target.Object() == c.choose || named {
 		label, ok := literal(args[1])
 		if !ok {
 			return at(fn, x.Pos(), "need a constant label")
@@ -824,6 +825,11 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		count := 1
 		if c.options[x] != nil {
 			count = len(c.options[x])
+		} else if named {
+			if err := c.choiceArray(x); err != nil {
+				return err
+			}
+			count = len(c.choiceArrays[x].members)
 		} else if target.Object() == c.choose {
 			if n, ok := args[2].(*ssa.Const); ok {
 				v, ok := constant.Int64Val(normalized(n).Value)
