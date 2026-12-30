@@ -35,128 +35,19 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 	if len(setup.Blocks) == 0 || len(setup.Params) != 1 || setup.Signature.Results().Len() != 0 || len(setup.FreeVars) != 0 || setup.TypeParams().Len() != 0 {
 		return at(setup, setup.Pos(), "need a closed scenario setup")
 	}
-	err := c.walkSetup(setup, func(ins ssa.Instruction) error {
-		switch x := ins.(type) {
-		case *ssa.Send:
-			if c.initialSend(x) {
-				return nil
-			}
-		case *ssa.MakeChan:
-			if c.makeChannel(x) {
-				return nil
-			}
-		case *ssa.ChangeType:
-			if ch := c.channel(x.X); ch != nil {
-				c.cells[x] = &cell{typ: x.Type(), ch: ch}
-				return nil
-			}
-		case *ssa.Alloc:
-			if c.cells[x] != nil {
-				return at(setup, x.Pos(), "repeated allocation in setup loop")
-			}
-			typ := x.Type().(*types.Pointer).Elem()
-			v, err := c.allocate(x, typ, x.Comment)
-			if err != nil {
-				return err
-			}
-			c.cells[x] = v
-			return nil
-		case *ssa.FieldAddr, *ssa.IndexAddr:
-			delete(c.cells, x.(ssa.Value))
-			if c.address(x.(ssa.Value)) != nil {
-				return nil
-			}
-		case *ssa.UnOp:
-			if v := c.cells[x.X]; x.Op == token.MUL && v != nil && v.target != nil {
-				c.cells[x] = v.target
-				return nil
-			}
-		case *ssa.Slice:
-			if c.view(x) {
-				return nil
-			}
-		case *ssa.Store:
-			v := c.cells[x.Addr]
-			if v != nil && c.cells[x.Val] != nil {
-				switch v.typ.Underlying().(type) {
-				case *types.Pointer, *types.Slice, *types.Chan:
-					v.target = c.cells[x.Val]
-					return nil
-				}
-			}
-			init := c.known(x.Val)
-			if v == nil || init == nil || !scalar(init.Type()) {
-				break
-			}
-			v.initial = init
-			return nil
-		case *ssa.MakeClosure:
-			return c.bindClosure(x)
-		case *ssa.Call:
-			if c.initialAtomic(x) || c.initialGroup(x) {
-				return nil
-			}
-			if op, ch := c.channelBuiltin(x); ch != nil && op == types.Universe.Lookup("close") && ch.id >= 0 && !ch.closed {
-				ch.closes, ch.closed = true, true
-				return nil
-			}
-			target := x.Call.StaticCallee()
-			args := x.Call.Args
-			if target == nil || len(args) < 2 || args[0] != setup.Params[0] {
-				break
-			}
-			fn, _ := args[len(args)-1].(*ssa.Function)
-			if closure, ok := args[len(args)-1].(*ssa.MakeClosure); ok {
-				fn, _ = closure.Fn.(*ssa.Function)
-			}
-			if fn == nil || fn.Pkg != setup.Pkg {
-				break
-			}
-			switch target.Object() {
-			case invariant, predicate, cover:
-				return c.addCheck(x, fn, target.Object() != invariant, target.Object() == cover)
-			case start, group:
-			default:
-				return at(setup, x.Pos(), "unsupported scenario registration")
-			}
-			label, ok := literal(args[1])
-			if !ok {
-				return at(setup, x.Pos(), "need a constant actor name")
-			}
-			if !c.actors[fn] {
-				c.actors[fn] = true
-				c.handles[fn.Params[0]] = true
-				c.functions = append(c.functions, fn)
-			}
-			if len(c.entries) >= 4096 {
-				return at(setup, x.Pos(), "too many setup actors")
-			}
-			if target.Object() == start {
-				if label == "" {
-					label = fmt.Sprintf("actor%d", len(c.entries))
-				}
-				c.entries = append(c.entries, entry{x, fn, label})
-			} else {
-				n := c.known(args[2])
-				if n == nil {
-					return at(setup, x.Pos(), "need a constant group size")
-				}
-				size, ok := constant.Int64Val(n.Value)
-				if !ok || size < 1 || size > 1024 {
-					return at(setup, x.Pos(), "need 1..1024 actors per group")
-				}
-				if int(size) > 4096-len(c.entries) {
-					return at(setup, x.Pos(), "too many setup actors")
-				}
-				for i := range size {
-					c.entries = append(c.entries, entry{x, fn, fmt.Sprintf("%s[%d]", label, i)})
-				}
-			}
-			return nil
-		}
-		return at(setup, ins.Pos(), fmt.Sprintf("unsupported setup instruction %T", ins))
-	})
+	c.constants = map[ssa.Value]*ssa.Const{}
+	init := initializer{
+		compiler: c, budget: 1 << 16,
+		scenario: map[ssa.Value]bool{setup.Params[0]: true},
+		start:    start, group: group, invariant: invariant, predicate: predicate, cover: cover,
+		captures: map[*ssa.FreeVar][]*cell{},
+	}
+	err := init.walk(setup, nil)
+	c.constants = nil
 	if err != nil {
+		return err
+	}
+	if err := init.bind(); err != nil {
 		return err
 	}
 	if err := c.planAppends(); err != nil {
@@ -170,6 +61,159 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 	}
 	if len(c.entries) == 0 {
 		return at(setup, setup.Pos(), "missing actor")
+	}
+	return nil
+}
+
+func (s *initializer) instruction(ins ssa.Instruction) error {
+	c, setup := s.compiler, ins.Parent()
+	switch x := ins.(type) {
+	case *ssa.Send:
+		if c.initialSend(x) {
+			return nil
+		}
+	case *ssa.MakeChan:
+		if c.makeChannel(x) {
+			return nil
+		}
+	case *ssa.ChangeType:
+		if ch := c.channel(x.X); ch != nil {
+			c.cells[x] = &cell{typ: x.Type(), ch: ch}
+			return nil
+		}
+	case *ssa.Alloc:
+		if len(c.shared) >= 1<<16 {
+			return at(setup, x.Pos(), "too many setup cells")
+		}
+		typ := x.Type().(*types.Pointer).Elem()
+		v, err := c.allocate(x, typ, x.Comment)
+		if err != nil {
+			return err
+		}
+		c.cells[x] = v
+		return nil
+	case *ssa.FieldAddr, *ssa.IndexAddr:
+		if c.address(x.(ssa.Value)) != nil {
+			return nil
+		}
+	case *ssa.UnOp:
+		if v := c.cells[x.X]; x.Op == token.MUL && v != nil && v.target != nil {
+			c.cells[x] = v.target
+			return nil
+		}
+	case *ssa.Slice:
+		if c.view(x) {
+			return nil
+		}
+	case *ssa.Store:
+		v := c.cells[x.Addr]
+		if v != nil && c.cells[x.Val] != nil {
+			switch v.typ.Underlying().(type) {
+			case *types.Pointer, *types.Slice, *types.Chan:
+				v.target = c.cells[x.Val]
+				return nil
+			}
+		}
+		init := c.known(x.Val)
+		if v == nil || init == nil || !scalar(init.Type()) {
+			break
+		}
+		v.initial = init
+		return nil
+	case *ssa.MakeClosure:
+		fn, ok := x.Fn.(*ssa.Function)
+		if !ok || fn.Pkg != c.pkg {
+			break
+		}
+		for i, src := range x.Bindings {
+			if c.cells[src] == nil {
+				return at(setup, x.Pos(), "unknown setup capture")
+			}
+			dst := fn.FreeVars[i]
+			s.captures[dst] = append(s.captures[dst], c.cells[src])
+		}
+		return nil
+	case *ssa.Call:
+		if c.initialAtomic(x) || c.initialGroup(x) {
+			return nil
+		}
+		if op, ch := c.channelBuiltin(x); ch != nil && op == types.Universe.Lookup("close") && ch.id >= 0 && !ch.closed {
+			ch.closes, ch.closed = true, true
+			return nil
+		}
+		target := x.Call.StaticCallee()
+		args := x.Call.Args
+		if target != nil {
+			switch target.Object() {
+			case s.start, s.group, s.invariant, s.predicate, s.cover:
+			default:
+				return s.helper(x, target)
+			}
+		}
+		if target == nil || len(args) < 2 || !s.scenario[args[0]] {
+			break
+		}
+		fn, _ := args[len(args)-1].(*ssa.Function)
+		if closure, ok := args[len(args)-1].(*ssa.MakeClosure); ok {
+			fn, _ = closure.Fn.(*ssa.Function)
+		}
+		if fn == nil || fn.Pkg != c.pkg {
+			break
+		}
+		switch target.Object() {
+		case s.invariant, s.predicate, s.cover:
+			return c.addCheck(x, fn, target.Object() != s.invariant, target.Object() == s.cover)
+		case s.start, s.group:
+		default:
+			return at(setup, x.Pos(), "unsupported scenario registration")
+		}
+		label, ok := literal(c.known(args[1]))
+		if !ok {
+			return at(setup, x.Pos(), "need a constant actor name")
+		}
+		if !c.actors[fn] {
+			c.actors[fn] = true
+			c.handles[fn.Params[0]] = true
+			c.functions = append(c.functions, fn)
+		}
+		if len(c.entries) >= 4096 {
+			return at(setup, x.Pos(), "too many setup actors")
+		}
+		if target.Object() == s.start {
+			if label == "" {
+				label = fmt.Sprintf("actor%d", len(c.entries))
+			}
+			c.entries = append(c.entries, entry{x, fn, label})
+		} else {
+			n := c.known(args[2])
+			if n == nil {
+				return at(setup, x.Pos(), "need a constant group size")
+			}
+			size, ok := constant.Int64Val(n.Value)
+			if !ok || size < 1 || size > 1024 {
+				return at(setup, x.Pos(), "need 1..1024 actors per group")
+			}
+			if int(size) > 4096-len(c.entries) {
+				return at(setup, x.Pos(), "too many setup actors")
+			}
+			for i := range size {
+				c.entries = append(c.entries, entry{x, fn, fmt.Sprintf("%s[%d]", label, i)})
+			}
+		}
+		return nil
+	}
+	return at(setup, ins.Pos(), fmt.Sprintf("unsupported setup instruction %T", ins))
+}
+
+func (s *initializer) bind() error {
+	for dst, bindings := range s.captures {
+		first := bindings[0]
+		for _, v := range bindings[1:] {
+			if v != first && (first.target == nil || v.target != first.target) {
+				return at(dst.Parent(), dst.Pos(), "need stable setup captures")
+			}
+		}
+		s.cells[dst] = first
 	}
 	return nil
 }
@@ -271,6 +315,13 @@ func (c *compiler) address(addr ssa.Value) *cell {
 	var parent ssa.Value
 	var index int64
 	switch x := addr.(type) {
+	case *ssa.UnOp:
+		if x.Op == token.MUL {
+			if ptr := c.address(x.X); ptr != nil {
+				return ptr.target
+			}
+		}
+		return nil
 	case *ssa.FieldAddr:
 		parent, index = x.X, int64(x.Field)
 	case *ssa.IndexAddr:

@@ -4,6 +4,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
@@ -16,18 +17,53 @@ func (c *compiler) known(v ssa.Value) *ssa.Const {
 	return c.constants[v]
 }
 
-// Resolve setup before choosing the layout. Registration in a loop
-// produces one entry for each iteration, but each visit must use the
-// same bindings for a particular actor body.
-func (c *compiler) walkSetup(fn *ssa.Function, visit func(ssa.Instruction) error) error {
-	c.constants = map[ssa.Value]*ssa.Const{}
-	defer func() { c.constants = nil }()
-	budget := 1 << 16
+// Setup calls share a budget. Acyclic calls can bind their parameters
+// directly because each function has at most one active invocation.
+// Allocations are fresh even when the same helper runs multiple times.
+type initializer struct {
+	*compiler
+	budget                                    int
+	stack                                     []*ssa.Function
+	scenario                                  map[ssa.Value]bool
+	start, group, invariant, predicate, cover types.Object
+	captures                                  map[*ssa.FreeVar][]*cell
+}
+
+func (s *initializer) helper(x *ssa.Call, fn *ssa.Function) error {
+	decl := fn
+	if f := fn.Origin(); f != nil {
+		decl = f
+	}
+	if decl.Pkg != s.pkg || decl.Parent() != nil || len(fn.FreeVars) != 0 || len(fn.Blocks) == 0 || fn.Signature.Variadic() || fn.Signature.Results().Len() > 1 || len(fn.Params) != len(x.Call.Args) {
+		return at(x.Parent(), x.Pos(), "need a local setup helper")
+	}
+	if slices.Contains(s.stack, fn) || len(s.stack) >= 32 {
+		return at(x.Parent(), x.Pos(), "recursive or deep setup call")
+	}
+	if err := s.order(fn); err != nil {
+		return err
+	}
+	for i, arg := range x.Call.Args {
+		p := fn.Params[i]
+		s.scenario[p] = s.scenario[arg]
+		s.constants[p] = s.known(arg)
+		s.cells[p] = s.cells[arg]
+		if !s.scenario[p] && s.constants[p] == nil && s.cells[p] == nil {
+			return at(x.Parent(), x.Pos(), "unknown setup argument")
+		}
+	}
+	return s.walk(fn, x)
+}
+
+func (s *initializer) walk(fn *ssa.Function, call *ssa.Call) error {
+	c := s.compiler
+	s.stack = append(s.stack, fn)
+	defer func() { s.stack = s.stack[:len(s.stack)-1] }()
 	var pred *ssa.BasicBlock
 	block := fn.Blocks[0]
 	for {
-		budget -= len(block.Instrs)
-		if budget < 0 {
+		s.budget -= len(block.Instrs)
+		if s.budget < 0 {
 			return at(fn, block.Instrs[0].Pos(), "setup exceeds expansion budget")
 		}
 		if pred != nil {
@@ -47,6 +83,14 @@ func (c *compiler) walkSetup(fn *ssa.Function, visit func(ssa.Instruction) error
 			case *ssa.DebugRef, *ssa.Phi:
 				continue
 			case *ssa.Return:
+				if len(x.Results) == 1 {
+					v := x.Results[0]
+					c.cells[call] = c.cells[v]
+					c.constants[call] = c.known(v)
+					if c.cells[call] == nil && c.constants[call] == nil {
+						return at(fn, x.Pos(), "unknown setup result")
+					}
+				}
 				return nil
 			case *ssa.Jump:
 				block = pred.Succs[0]
@@ -61,12 +105,14 @@ func (c *compiler) walkSetup(fn *ssa.Function, visit func(ssa.Instruction) error
 				}
 			default:
 				if v, ok := ins.(ssa.Value); ok {
+					delete(c.cells, v)
+					delete(c.constants, v)
 					if k := c.fold(v); k != nil {
 						c.constants[v] = k
 						continue
 					}
 				}
-				if err := visit(ins); err != nil {
+				if err := s.instruction(ins); err != nil {
 					return err
 				}
 			}

@@ -163,7 +163,7 @@ func at(fn *ssa.Function, pos token.Pos, why string) error {
 
 func literal(x ssa.Value) (string, bool) {
 	v, ok := x.(*ssa.Const)
-	if !ok || v.Value == nil || v.Value.Kind() != constant.String {
+	if !ok || v == nil || v.Value == nil || v.Value.Kind() != constant.String {
 		return "", false
 	}
 	return constant.StringVal(v.Value), true

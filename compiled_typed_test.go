@@ -28,11 +28,20 @@ func TestTypedRace(t *testing.T) {
 	checkTyped(t, "examples/race", false, []typedFixture{{"PageHits", graph(1120, 2804, 1688, 0)}})
 }
 
+const setupHelperDir = "internal/compilertest/setuphelper"
+
+func TestTypedSetupHelpers(t *testing.T) {
+	checkTyped(t, setupHelperDir, false, []typedFixture{
+		{"Branch", graph(1, 1, 1, 1)}, {"Shared", graph(8, 12, 5, 6)}, {"ReturnedArgument", graph(8, 12, 5, 6)},
+	})
+}
+
 func TestTypedChannels(t *testing.T) {
 	const dir = "internal/compilertest/selectcase"
 	checkTyped(t, dir, false, []typedFixture{
 		{"Alias", graph(6, 8, 3, 4)},
 		{"Pair", graph(9, 12, 5, 8)},
+		{"Initial", graph(5, 5, 1, 1)},
 		{"Closed", graph(4, 5, 2, 2)},
 		{"LateChannel", graph(2, 2, 1, 1)},
 		{"Deliver", graph(9, 12, 4, 6)},
@@ -235,6 +244,7 @@ func TestTypedStandalone(t *testing.T) {
 
 func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, structDir, "FrameAddresses", "RecordPointer", "ConditionalDefer", "Fields")
+	rejectTyped(t, setupHelperDir, "Recursive", "Nil", "CapturedStore", "NilResult")
 	rejectTyped(t, waitGroupDir, "Underflow", "Overflow", "DeferredWait", "Indirect", "LoopDefer")
 	rejectTyped(t, atomicDir, "LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown")
 }
