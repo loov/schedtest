@@ -35,9 +35,6 @@ func TestSourceMutation(t *testing.T) {
 			t.Fatalf("%+v %v", r, err)
 		}
 	}
-	if _, err := search(missingOverlay()); err == nil || !strings.Contains(err.Error(), "missing.go") {
-		t.Fatalf("missing overlay file: %v", err)
-	}
 	change.Before = "want"
 	if _, err := change.Run(search); err == nil {
 		t.Fatal("ambiguous edit")
@@ -186,8 +183,6 @@ func changedResult() SourceMutation {
 func deeperRecursion() SourceMutation {
 	return SourceMutation{"source_mutation_test.go", "mutationDepth(n) != " + "n", "mutationDepth(n+200) != n+200"}
 }
-
-func missingOverlay() ModelConfig { return ModelConfig{Overlay: map[string][]byte{"missing.go": nil}} }
 
 func TestSourceMutationConfig(t *testing.T) {
 	t.Chdir(t.TempDir())

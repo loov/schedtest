@@ -276,3 +276,14 @@ func TestMutation(t *testing.T) {
 		checkHost(t, 2)
 	})
 }
+
+// An overlay with no source file cannot be cached. Keep it out of the
+// variants shared by the package host.
+func TestMissingOverlay(t *testing.T) {
+	cfg := st.ModelConfig{Overlay: map[string][]byte{"missing.go": nil}}
+	st.RunWithVariants(t, []st.ModelConfig{cfg}, func(t *testing.T) {
+		if _, err := st.CompileCaseWithConfig(cfg, 1, withInput); err == nil || !strings.Contains(err.Error(), "missing.go") {
+			t.Fatalf("missing overlay file: %v", err)
+		}
+	})
+}

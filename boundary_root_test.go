@@ -12,7 +12,6 @@ var crossVariant func() TestVariant
 
 func TestMain(*testing.M) {
 	variants := []TestVariant{
-		{overlayExample, missingOverlay()},
 		{nativePanicPair, ModelConfig{Replace: map[string]string{"schedtest.specLeft": Replacement(specRight)}}},
 		{TestPoolPolicies, ModelConfig{Pools: map[string]string{"schedtest.modelPool": Replacement(newBuffer)}}},
 		{TestPoolInterleavings, ModelConfig{Pools: map[string]string{"schedtest.modelPool": ""}}},
