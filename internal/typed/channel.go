@@ -27,6 +27,7 @@ type endpoint struct {
 
 type communication struct {
 	byActor   bool
+	actor     int
 	id        int
 	endpoints []endpoint
 	fallback  bool
@@ -121,12 +122,7 @@ func (c *compiler) communicate(ins ssa.Instruction) error {
 		}
 		for id := range c.entries {
 			row := *op
-			row.endpoints = slices.Clone(op.endpoints)
-			for j, e := range row.endpoints {
-				if e.ch.byActor != nil {
-					row.endpoints[j].ch = e.ch.byActor[id]
-				}
-			}
+			row.actor = id
 			c.ops = append(c.ops, &row)
 		}
 	} else {
@@ -156,7 +152,11 @@ func (c *compiler) channelCode() {
 	for _, op := range c.ops {
 		c.line("{fallback:%t,cases:[]%sendpointSSA{", op.fallback, c.world)
 		for _, e := range op.endpoints {
-			c.line("{%d,%t,%d},", e.ch.id, e.send != nil, e.slot)
+			ch := e.ch
+			if ch.byActor != nil {
+				ch = ch.byActor[op.actor]
+			}
+			c.line("{%d,%t,%d},", ch.id, e.send != nil, e.slot)
 			count = max(count, e.slot+1)
 		}
 		c.line("}},")
@@ -374,4 +374,78 @@ func (c *compiler) setupChannels() {
 			c.line("w.Channels.Ch%d.N=%d", ch.id, ch.initial)
 		}
 	}
+}
+
+// A helper shared by actors may see one channel per actor. Reserve
+// the operation rows before scanning the helper. Later calls must
+// not change the shape of an already planned communication.
+func (c *compiler) bindChannel(p *ssa.Parameter, old, next *channel) bool {
+	if old == next {
+		return true
+	}
+	if next.byActor != nil || old.id < 0 || next.id < 0 {
+		return false
+	}
+	if c.channelParams[p] != nil {
+		return true
+	}
+	fn := p.Parent()
+	if len(fn.Blocks) == 0 || old.byActor != nil {
+		return false
+	}
+	if _, scanned := c.blocks[fn.Blocks[0]]; scanned {
+		return false
+	}
+	if c.channelParams == nil {
+		c.channelParams = map[*ssa.Parameter]*channel{}
+	}
+	ch := &channel{elem: old.elem, byActor: make([]*channel, len(c.entries))}
+	c.channelParams[p] = ch
+	c.cells[p] = &cell{typ: p.Type(), ch: ch}
+	return true
+}
+
+// Walk back through the completed call graph. If two paths from the
+// same actor can supply different channels, the actor ID is insufficient.
+func (c *compiler) resolveChannels() error {
+	for p, ch := range c.channelParams {
+		fn := p.Parent()
+		index := slices.Index(fn.Params, p)
+		var fallback *channel
+		for _, call := range c.calls[fn] {
+			actual := c.channel(c.arguments(call)[index])
+			if actual == nil || actual.byActor != nil || actual.id < 0 {
+				return at(call.Parent(), call.Pos(), "need a direct channel argument")
+			}
+			fallback = actual
+			seen := map[*ssa.Function]bool{}
+			var visit func(*ssa.Function)
+			visit = func(f *ssa.Function) {
+				if seen[f] {
+					return
+				}
+				seen[f] = true
+				for _, caller := range c.calls[f] {
+					visit(caller.Parent())
+				}
+			}
+			visit(call.Parent())
+			for id, e := range c.entries {
+				if !seen[e.fn] {
+					continue
+				}
+				if prior := ch.byActor[id]; prior != nil && prior != actual {
+					return at(call.Parent(), call.Pos(), "actor supplies different channels to one helper")
+				}
+				ch.byActor[id] = actual
+			}
+		}
+		// Unreachable rows still need a valid operation table entry.
+		for i, v := range ch.byActor {
+			if v == nil {
+				ch.byActor[i] = fallback
+			}
+		}
+	}
+	return nil
 }

@@ -236,3 +236,32 @@ func AliasClose(s *st.Scenario) {
 	s.Go("one", func(*st.Actor) { close(alias) })
 	s.Go("two", func(*st.Actor) { close(ch) })
 }
+
+func readValue(ch chan int) int { return <-ch }
+
+func HelperChannels(s *st.Scenario) {
+	left, right := make(chan int, 1), make(chan int, 1)
+	left <- 1
+	right <- 2
+	s.Go("left", func(*st.Actor) {
+		if readValue(left) != 1 {
+			panic("wrong left value")
+		}
+	})
+	s.Go("right", func(*st.Actor) {
+		if readValue(right) != 2 {
+			panic("wrong right value")
+		}
+	})
+}
+
+func ChangingChannel(s *st.Scenario) {
+	left, right := make(chan int, 1), make(chan int, 1)
+	left <- 1
+	right <- 2
+	s.Go("both", func(*st.Actor) {
+		if readValue(left)+readValue(right) != 3 {
+			panic("wrong sum")
+		}
+	})
+}

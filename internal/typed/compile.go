@@ -120,6 +120,9 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 	if err := c.validateLocals(); err != nil {
 		return nil, err
 	}
+	if err := c.resolveChannels(); err != nil {
+		return nil, err
+	}
 	if err := c.mapParameters(); err != nil {
 		return nil, err
 	}
@@ -213,6 +216,7 @@ type compiler struct {
 	appends              map[*ssa.Call][]*ssa.Store
 	gaps                 map[ssa.Instruction]bool
 	channels             []*channel
+	channelParams        map[*ssa.Parameter]*channel
 	ops                  []*communication
 	comm                 map[ssa.Instruction]*communication
 	constants            map[ssa.Value]*ssa.Const
@@ -820,6 +824,9 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 					if !c.bindElement(p, v) {
 						return at(fn, x.Pos(), "need an element of a single backing array")
 					}
+					continue
+				}
+				if prior := c.cells[p]; prior != nil && prior.ch != nil && v.ch != nil && c.bindChannel(p, prior.ch, v.ch) {
 					continue
 				}
 				if old := c.cells[p]; c.concrete[p] != nil || old != nil && old != v {

@@ -136,6 +136,7 @@ func TestTypedChannels(t *testing.T) {
 		{"DeferredOnly", graph(4, 5, 2, 2)}, {"DeferredHelper", graph(12, 18, 7, 11)},
 		{"Alias", graph(6, 8, 3, 4)},
 		{"Pair", graph(9, 12, 5, 8)},
+		{"HelperChannels", graph(8, 12, 5, 6)},
 		{"Initial", graph(5, 5, 1, 1)},
 		{"Closed", graph(4, 5, 2, 2)},
 		{"LateChannel", graph(2, 2, 1, 1)},
@@ -151,6 +152,7 @@ func TestTypedChannels(t *testing.T) {
 		{"DeferredOnly", graph(12, 18, 7, 10)}, {"DeferredHelper", graph(21, 33, 13, 53)},
 		{"Alias", graph(11, 16, 6, 12)},
 		{"SharedClose", graph(17, 25, 10, 20)},
+		{"HelperChannels", graph(15, 24, 10, 20)},
 		{"SharedSend", graph(13, 19, 7, 18)},
 		{"SharedSelectClose", graph(23, 38, 16, 56)},
 		{"LateChannel", graph(3, 3, 1, 1)},
@@ -239,6 +241,7 @@ func TestTypedHolderScope(t *testing.T) {
 	pkg := loadTestPackage(t, modelDir)
 	for _, fn := range []*ssa.Function{
 		fixtureSetup(t, pkg.Func("TestNativeNamedPanic"), ""),
+		fixtureSetup(t, pkg.Func("TestLitmus"), "default then close"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "half"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "result by pointer"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "largest in memory"),
@@ -520,7 +523,7 @@ func TestTypedStandalone(t *testing.T) {
 func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, "internal/compilertest/maps", "Rebound", "Forward", "Unsupported", "NilWrite", "CheckWrite", "Growing", "TooLarge", "UnknownSize", "MapEscape", "ChangedOperand")
 	rejectTyped(t, variantsDir, "panicReceiver")
-	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic", "DeferredLoop", "DeferredRebind", "DeferredPointer")
+	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic", "ChangingChannel", "DeferredLoop", "DeferredRebind", "DeferredPointer")
 	rejectTyped(t, loopDir, "checkPastEnd", "checkAfterLoop", "checkRecurse", "checkWrite", "checkDifferentCells")
 	rejectTyped(t, caseDir, "oncePanic", "onceFault", "onceNil", "onceNested", "onceDefer")
 	rejectTyped(t, "internal/compilertest/fixed", "SharedArgs", "LateStore", "AliasArgs", "PointerArg", "DynamicWidth", "NamedError")
