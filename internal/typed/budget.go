@@ -23,9 +23,9 @@ func (c *compiler) needsMeter() bool {
 				n++
 				if call, ok := ins.(*ssa.Call); ok {
 					if _, direct := c.direct[call]; direct {
-						n += leafCost(call.Call.StaticCallee())
+						n += leafCost(c.callee(call))
 					} else if c.pc[call] != 0 && !c.gates[call] {
-						n += cost(call.Call.StaticCallee())
+						n += cost(c.callee(call))
 					}
 				}
 				if n >= instructionLimit {

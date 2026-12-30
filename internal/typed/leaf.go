@@ -54,7 +54,7 @@ func plainBinary(x *ssa.BinOp) bool {
 }
 
 func (c *compiler) leaf(x *ssa.Call) error {
-	fn := x.Call.StaticCallee()
+	fn := c.callee(x)
 	i := slices.Index(c.leaves, fn)
 	if i < 0 {
 		i = len(c.leaves)

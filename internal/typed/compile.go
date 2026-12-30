@@ -71,11 +71,12 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
 		step: step, choose: choose, fatal: fatal,
 		omit: map[ssa.Instruction]bool{}, failures: map[*ssa.Call]string{},
-		actors: map[*ssa.Function]bool{},
-		vars:   make(map[ssa.Value]string),
-		blocks: make(map[*ssa.BasicBlock]int),
-		calls:  make(map[*ssa.Function][]*ssa.Call),
-		pc:     make(map[ssa.Instruction]int),
+		actors:    map[*ssa.Function]bool{},
+		callbacks: map[ssa.Value]*ssa.Function{},
+		vars:      make(map[ssa.Value]string),
+		blocks:    make(map[*ssa.BasicBlock]int),
+		calls:     make(map[*ssa.Function][]*ssa.Call),
+		pc:        make(map[ssa.Instruction]int),
 	}
 	if err := c.order(setup); err != nil {
 		return nil, err
@@ -123,6 +124,7 @@ type compiler struct {
 	allow     func(*types.Named) bool
 	panicType func(types.Type) string
 	handles   map[ssa.Value]bool
+	callbacks map[ssa.Value]*ssa.Function
 	deferred  []*ssa.Defer
 	suspends  bool
 	exits     []*ssa.RunDefers
@@ -411,7 +413,7 @@ func (c *compiler) isChoice(x *ssa.Call) bool {
 }
 
 func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
-	target := x.Call.StaticCallee()
+	target := c.callee(x)
 	args := x.Call.Args
 	if _, ok := c.failures[x]; ok {
 		return nil
@@ -494,7 +496,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		}
 		c.pause(x, label, count)
 	} else {
-		if _, closure := x.Call.Value.(*ssa.MakeClosure); len(target.FreeVars) != 0 && !closure {
+		if _, closure := x.Call.Value.(*ssa.MakeClosure); len(target.FreeVars) != 0 && !closure && c.callbacks[x.Call.Value] == nil {
 			return at(fn, x.Pos(), "need a known closure environment")
 		}
 		if pkg != c.pkg || target.Signature.Variadic() {
@@ -506,6 +508,12 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			}
 		}
 		for i, p := range target.Params {
+			if _, ok := p.Type().Underlying().(*types.Signature); ok {
+				if !c.bindFunction(p, args[i]) {
+					return at(fn, x.Pos(), "need a single callback target")
+				}
+				continue
+			}
 			if c.handles[args[i]] && types.Identical(p.Type(), c.functions[0].Params[0].Type()) {
 				c.handles[p] = true
 				continue
@@ -558,4 +566,36 @@ func functionPackage(fn *ssa.Function) *ssa.Package {
 		}
 	}
 	return nil
+}
+
+// A forwarded function value needs no runtime slot if all callers
+// supply the same body and its capture bindings have been checked.
+func (c *compiler) bindFunction(dst, src ssa.Value) bool {
+	var fn *ssa.Function
+	switch v := src.(type) {
+	case *ssa.Function:
+		fn = v
+	case *ssa.MakeClosure:
+		if !c.omit[v] {
+			return false
+		}
+		fn, _ = v.Fn.(*ssa.Function)
+	default:
+		fn = c.callbacks[src]
+	}
+	if fn == nil || functionPackage(fn) != c.pkg || !types.Identical(dst.Type().Underlying(), fn.Signature.Underlying()) {
+		return false
+	}
+	if prev := c.callbacks[dst]; prev != nil && prev != fn {
+		return false
+	}
+	c.callbacks[dst] = fn
+	return true
+}
+
+func (c *compiler) callee(call *ssa.Call) *ssa.Function {
+	if fn := c.callbacks[call.Call.Value]; fn != nil {
+		return fn
+	}
+	return call.Call.StaticCallee()
 }

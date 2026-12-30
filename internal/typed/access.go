@@ -161,7 +161,7 @@ func (c *compiler) writes(j journal, first ssa.Instruction, resume bool) uint64 
 					mask |= j.shared
 					continue
 				}
-				fn := x.Call.StaticCallee()
+				fn := c.callee(x)
 				if fn != nil {
 					switch fn.Object() {
 					case c.step, c.choose, c.index:

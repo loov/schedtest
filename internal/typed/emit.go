@@ -132,7 +132,7 @@ func (c *compiler) emit() []byte {
 					cost++
 					call, ok := ins.(*ssa.Call)
 					if _, direct := c.direct[call]; direct {
-						cost += leafCost(call.Call.StaticCallee())
+						cost += leafCost(c.callee(call))
 						continue
 					}
 					if ok || c.gates[ins] {
@@ -340,11 +340,11 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		c.emitLeaf(x, i)
 		return
 	}
-	if obj := x.Call.StaticCallee().Object(); obj != nil && (obj == c.mutex.lock || obj == c.mutex.unlock) {
+	if obj := c.callee(x).Object(); obj != nil && (obj == c.mutex.lock || obj == c.mutex.unlock) {
 		c.emitMutex(x)
 		return
 	}
-	if x.Call.StaticCallee().Object() == c.index {
+	if c.callee(x).Object() == c.index {
 		c.line("%s=id", c.vars[x])
 		return
 	}
@@ -353,7 +353,7 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		return
 	}
 	pc := c.pc[x]
-	target := x.Call.StaticCallee()
+	target := c.callee(x)
 	if c.gates[x] {
 		if target.Object() == c.step {
 			c.line("%s=true", c.vars[x])

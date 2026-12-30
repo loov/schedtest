@@ -32,7 +32,7 @@ func (c *compiler) stackDepth() int {
 		seen[fn] = c.depth
 		depth := 0
 		for _, x := range edges[fn] {
-			target := x.Call.StaticCallee()
+			target := c.callee(x)
 			children := visit(target)
 			if children >= c.depth {
 				return c.depth

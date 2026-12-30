@@ -148,6 +148,7 @@ func TestTypedLoops(t *testing.T) {
 
 func TestTypedContinuations(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{
+		{"Callback", graph(6, 7, 2, 2)},
 		{"Loop", graph(3, 3, 1, 1)},
 		{"BranchCalls", graph(101, 164, 67, 428)},
 		{"Repeat", graph(3, 3, 1, 1)},
@@ -252,7 +253,7 @@ func TestTypedStandalone(t *testing.T) {
 }
 
 func TestTypedRejections(t *testing.T) {
-	rejectTyped(t, structDir, "FrameAddresses", "RecordPointer", "ConditionalDefer", "Fields")
+	rejectTyped(t, structDir, "NilCallback", "ReplaceCallback", "EscapeCallback", "FrameAddresses", "RecordPointer", "ConditionalDefer", "Fields")
 	rejectTyped(t, setupHelperDir, "Recursive", "Nil", "CapturedStore", "NilResult")
 	rejectTyped(t, waitGroupDir, "Underflow", "Overflow", "DeferredWait", "Indirect", "LoopDefer")
 	rejectTyped(t, atomicDir, "LoopDefer", "Pointer", "Box", "Address", "WriteCheck", "Unknown")

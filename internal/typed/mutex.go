@@ -29,7 +29,7 @@ func (c *compiler) mutexCall(x *ssa.Call) bool {
 	if v == nil || !types.Identical(v.typ, c.mutex.typ) {
 		return false
 	}
-	switch x.Call.StaticCallee().Object() {
+	switch c.callee(x).Object() {
 	case c.mutex.lock:
 		c.pause(x, "lock", 1)
 		c.blocked[c.pc[x]] = v
@@ -44,7 +44,7 @@ func (c *compiler) mutexCall(x *ssa.Call) bool {
 
 func (c *compiler) emitMutex(x *ssa.Call) {
 	field := c.cells[x.Call.Args[0]].field
-	if x.Call.StaticCallee().Object() == c.mutex.lock {
+	if c.callee(x).Object() == c.mutex.lock {
 		c.line("w.Shared.%s=true", field)
 		return
 	}
