@@ -195,15 +195,23 @@ func (c *compiler) pointerJoin(x *ssa.Phi) bool {
 }
 
 func (c *compiler) nilCheck(ins ssa.Instruction) ssa.Value {
+	var addr ssa.Value
 	switch x := ins.(type) {
 	case *ssa.UnOp:
-		if c.optional[x.X] || c.nullableReference(x.X) {
-			return x.X
+		if x.Op != token.MUL {
+			return nil
 		}
+		addr = x.X
 	case *ssa.Store:
-		if c.optional[x.Addr] || c.nullableReference(x.Addr) {
-			return x.Addr
-		}
+		addr = x.Addr
+	default:
+		return nil
+	}
+	if c.optional[addr] || c.nullableReference(addr) {
+		return addr
+	}
+	if _, load := addr.(*ssa.UnOp); load && c.nodes.values[addr] != nil {
+		return addr
 	}
 	return nil
 }

@@ -125,12 +125,19 @@ func (c *compiler) actorLocal(a *ssa.Alloc) bool {
 	}
 	if array, ok := t.Underlying().(*types.Array); ok && c.actors[a.Parent()] && singleVisit(a.Block()) && array.Len() <= 4096 {
 		slots := c.localSlots(a, array)
-		if slots {
+		k := c.nodes.element(array.Elem())
+		if k != nil {
+			slots = false
+			t = types.NewArray(types.Typ[types.Int], array.Len())
+		} else if slots {
 			t = types.NewArray(types.Typ[types.Bool], array.Len())
 		} else if _, basic := array.Elem().(*types.Basic); !basic || !scalar(array.Elem()) {
 			return false
 		}
 		v := field(t)
+		if k != nil {
+			c.nodes.roots[v] = k
+		}
 		if slots {
 			if c.slotTargets == nil {
 				c.slotTargets = map[*cell]*cell{}

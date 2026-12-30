@@ -111,7 +111,7 @@ func (c *compiler) bindView(v ssa.Value) bool {
 		return true
 	}
 	t, ok := v.Type().Underlying().(*types.Slice)
-	if !ok || !scalar(t.Elem()) || c.cells[v] != nil {
+	if !ok || !scalar(t.Elem()) && c.nodes.element(t.Elem()) == nil || c.cells[v] != nil {
 		return false
 	}
 	c.views.values[v] = true
@@ -194,7 +194,14 @@ func (c *compiler) viewIndex(x *ssa.IndexAddr) bool {
 	} else {
 		c.prints = true
 	}
-	return c.bindReference(x)
+	if !c.bindReference(x) {
+		return false
+	}
+	if k := c.nodes.element(x.Type().(*types.Pointer).Elem()); k != nil {
+		c.nodes.links[x] = k
+		c.cells[x].typ = types.Typ[types.Int]
+	}
+	return true
 }
 
 // A descriptor containing actor-local addresses must stay with this

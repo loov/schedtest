@@ -329,7 +329,7 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 	}
 	if ptr := c.nilCheck(ins); ptr != nil {
 		nilTest := "!" + c.vars[ptr]
-		if c.nullableReference(ptr) {
+		if c.nullableReference(ptr) || c.nodes.values[ptr] != nil {
 			nilTest = c.vars[ptr] + "==0"
 		}
 		c.runtimeError(ins, nilTest, "invalid memory address or nil pointer dereference")
@@ -488,7 +488,7 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 				c.line("%s=%s", c.vars[x], c.views.headers[c.cells[x.X]].reference())
 				return
 			}
-			if c.optional[x] || c.refs.slots[x.X] {
+			if c.optional[x] || c.refs.slots[x.X] || c.nodes.values[x] != nil {
 				c.line("%s=%s", c.vars[x], c.cells[x.X].reference())
 				return
 			}

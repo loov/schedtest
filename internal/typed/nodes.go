@@ -13,7 +13,9 @@ import (
 // Data and links live together so copying a node copies all its fields.
 type nodeKind struct {
 	id, count  int
-	typ        *types.Named
+	typ        types.Type
+	fields     []types.Type
+	indirect   bool
 	data, used *cell
 	edges      []*nodeKind
 }
@@ -26,43 +28,68 @@ type nodePlan struct {
 	saved  map[ssa.Instruction][]string
 }
 
-func (c *compiler) nodeType(t types.Type) *nodeKind {
-	n, ok := types.Unalias(t).(*types.Named)
-	if !ok {
-		return nil
-	}
-	rec, ok := n.Underlying().(*types.Struct)
-	if !ok || !c.allowRecord(n) {
-		return nil
-	}
-	g := &c.nodes
+func (g *nodePlan) lookup(t types.Type) *nodeKind {
 	for _, k := range g.kinds {
-		if types.Identical(k.typ, n) {
+		if types.Identical(k.typ, t) {
 			return k
 		}
 	}
-	// Enter the type first so a link can point back to its owner.
-	k := &nodeKind{id: len(g.kinds), typ: n, edges: make([]*nodeKind, rec.NumFields())}
-	g.kinds = append(g.kinds, k)
-	linked := false
-	for i := range rec.NumFields() {
-		f := rec.Field(i)
-		if scalar(f.Type()) {
-			continue
-		}
-		ptr, ok := f.Type().Underlying().(*types.Pointer)
-		if !ok || len(g.kinds) > 64 {
-			g.kinds = g.kinds[:k.id]
+	return nil
+}
+
+func (g *nodePlan) element(t types.Type) *nodeKind {
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		return g.lookup(p.Elem())
+	}
+	return nil
+}
+
+// Scalars and pointers reached through another pointer are one-field
+// objects. Their indices and the links of a recursive record use the
+// same representation.
+func (c *compiler) nodeType(t types.Type) *nodeKind {
+	g := &c.nodes
+	if k := g.lookup(t); k != nil {
+		return k
+	}
+	if len(g.kinds) >= 64 {
+		return nil
+	}
+	k := &nodeKind{id: len(g.kinds), typ: t}
+	switch rec := t.Underlying().(type) {
+	case *types.Struct:
+		if _, ok := types.Unalias(t).(*types.Named); !ok || !c.allowRecord(t) {
 			return nil
 		}
-		k.edges[i] = c.nodeType(ptr.Elem())
+		for f := range rec.Fields() {
+			k.fields = append(k.fields, f.Type())
+		}
+	default:
+		if _, ptr := rec.(*types.Pointer); !ptr && !scalar(t) {
+			return nil
+		}
+		k.indirect = true
+		k.fields = []types.Type{t}
+	}
+	// Enter the type first so a link can point back to its owner.
+	k.edges = make([]*nodeKind, len(k.fields))
+	g.kinds = append(g.kinds, k)
+	linked := false
+	for i, f := range k.fields {
+		if scalar(f) {
+			continue
+		}
+		ptr, ok := f.Underlying().(*types.Pointer)
+		if ok {
+			k.edges[i] = c.nodeType(ptr.Elem())
+		}
 		if k.edges[i] == nil {
 			g.kinds = g.kinds[:k.id]
 			return nil
 		}
 		linked = true
 	}
-	if !linked {
+	if !linked && !k.indirect {
 		g.kinds = g.kinds[:k.id]
 		return nil
 	}
@@ -93,11 +120,18 @@ func (c *compiler) nodeRoot(a *ssa.Alloc, t types.Type) bool {
 	if !ok {
 		return false
 	}
-	for _, use := range *a.Referrers() {
-		switch use.(type) {
-		case *ssa.DebugRef, *ssa.MakeClosure:
-		default:
+	_, slice := singleUser(a).(*ssa.Slice)
+	_, record := ptr.Elem().Underlying().(*types.Struct)
+	if !slice || !isArray {
+		if scalar(ptr.Elem()) || !isArray && !record {
 			return false
+		}
+		for _, use := range *a.Referrers() {
+			switch use.(type) {
+			case *ssa.DebugRef, *ssa.MakeClosure:
+			default:
+				return false
+			}
 		}
 	}
 	k := c.nodeType(ptr.Elem())
@@ -136,6 +170,9 @@ func (c *compiler) nodeSlot(v ssa.Value) *nodeKind {
 }
 
 func (c *compiler) nodeValue(v ssa.Value, k *nodeKind) bool {
+	if k.indirect && c.observers[v.Parent()] {
+		return false
+	}
 	ptr, ok := v.Type().Underlying().(*types.Pointer)
 	if !ok || !types.Identical(ptr.Elem(), k.typ) {
 		return false
@@ -143,8 +180,12 @@ func (c *compiler) nodeValue(v ssa.Value, k *nodeKind) bool {
 	for _, use := range *v.Referrers() {
 		switch x := use.(type) {
 		case *ssa.DebugRef, *ssa.BinOp, *ssa.FieldAddr:
+		case *ssa.UnOp:
+			if !k.indirect || x.Op != token.MUL {
+				return false
+			}
 		case *ssa.Store:
-			if x.Val != v {
+			if x.Val != v && !k.indirect {
 				return false
 			}
 		default:
@@ -153,6 +194,10 @@ func (c *compiler) nodeValue(v ssa.Value, k *nodeKind) bool {
 	}
 	c.nodes.values[v] = k
 	c.variable(v)
+	if k.indirect {
+		c.cells[v] = &cell{typ: k.typ, indexValue: v, selection: fmt.Sprintf("w.Shared.nodes%d[%s-1].F0", k.id, c.vars[v])}
+		c.nodes.links[v] = k.edges[0]
+	}
 	return true
 }
 
@@ -160,7 +205,11 @@ func (c *compiler) nodeAlloc(x *ssa.Alloc) bool {
 	if !c.actors[x.Parent()] || !singleVisit(x.Block()) {
 		return false
 	}
-	k := c.nodeType(x.Type().(*types.Pointer).Elem())
+	t := x.Type().(*types.Pointer).Elem()
+	k := c.nodes.lookup(t)
+	if _, record := t.Underlying().(*types.Struct); record && k == nil {
+		k = c.nodeType(t)
+	}
 	if k == nil {
 		return false
 	}
@@ -198,8 +247,19 @@ func (c *compiler) finishNodes() error {
 		return nil
 	}
 	fn := c.functions[0]
-	if len(c.calls) != 0 || len(c.deferred) != 0 || c.lanes != nil || len(c.timers) != 0 || c.views.pool != nil {
+	if len(c.calls) != 0 || len(c.deferred) != 0 || c.lanes != nil || len(c.timers) != 0 {
 		return at(fn, fn.Pos(), "need direct actors for linked records")
+	}
+	for _, local := range c.locals {
+		if kind := g.roots[local]; kind != nil {
+			p := c.views.pool
+			if p == nil || p.local != local {
+				return at(fn, fn.Pos(), "need a shared backing for linked elements")
+			}
+			for _, row := range p.rows {
+				g.roots[row] = kind
+			}
+		}
 	}
 	count := 0
 	for _, k := range g.kinds {
@@ -208,16 +268,14 @@ func (c *compiler) finishNodes() error {
 			return at(fn, fn.Pos(), "need bounded allocations for each linked record type")
 		}
 		var fields []*types.Var
-		rec := k.typ.Underlying().(*types.Struct)
-		for i := range rec.NumFields() {
-			f := rec.Field(i)
-			t := f.Type().Underlying()
+		for i, f := range k.fields {
+			t := f.Underlying()
 			if k.edges[i] != nil {
 				t = types.Typ[types.Int]
 			}
 			fields = append(fields, types.NewField(token.NoPos, nil, fmt.Sprintf("F%d", i), t, false))
 		}
-		k.data = c.nodeStorage(types.NewArray(types.NewStruct(fields, nil), int64(k.count)), k.typ.Obj().Name())
+		k.data = c.nodeStorage(types.NewArray(types.NewStruct(fields, nil), int64(k.count)), types.TypeString(k.typ, func(*types.Package) string { return "" }))
 		k.data.field = fmt.Sprintf("nodes%d", k.id)
 		k.used = c.nodeStorage(types.Typ[types.Int], k.data.label)
 	}
@@ -266,6 +324,9 @@ func (c *compiler) emitNodeCopy() {
 	}
 	c.line("for head:=0;head<tail;head++{item:=queue[head];switch item[0]{")
 	for _, k := range g.kinds {
+		if k.indirect && k.edges[0] == nil {
+			continue
+		}
 		c.line("case %d:node:=&%s[item[1]]", k.id, k.data.reference())
 		for i, edge := range k.edges {
 			if edge != nil {

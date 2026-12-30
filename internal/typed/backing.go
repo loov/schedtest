@@ -91,6 +91,9 @@ func (c *compiler) saveBacking(ins ssa.Instruction, v ssa.Value, field string) {
 	default:
 		return
 	}
+	if c.nodes.element(elem) != nil {
+		elem = types.Typ[types.Int]
+	}
 	if types.Identical(elem.Underlying(), p.rows[0].typ.(*types.Array).Elem().Underlying()) {
 		move := "move"
 		if c.nullableReference(v) {

@@ -656,6 +656,9 @@ func TestTypedLinkedRecords(t *testing.T) {
 	rejectTyped(t, sliceDir, "MapField", "EscapeField", "WrongRoot")
 	checkTyped(t, sliceDir, false, []typedFixture{
 		{"Recursive", graph(94, 148, 61, 280)},
+		{"Diamond", graph(4, 4, 1, 1)},
+		{"Relay", graph(89, 144, 61, 280)},
+		{"Deep", graph(4, 4, 1, 1)},
 		{"Mutual", graph(15, 24, 10, 20)},
 		{"Push", graph(151, 200, 73, 280)},
 		{"Drop", graph(3, 3, 1, 1)},
@@ -664,6 +667,9 @@ func TestTypedLinkedRecords(t *testing.T) {
 	})
 	checkTyped(t, sliceDir, true, []typedFixture{
 		{"Recursive", graph(1534, 2816, 1301, 0)},
+		{"Diamond", graph(23, 23, 1, 1)},
+		{"Relay", graph(1989, 3748, 1772, 0)},
+		{"Deep", graph(19, 19, 1, 1)},
 		{"Mutual", graph(143, 264, 122, 0)},
 		{"Push", graph(3182, 5478, 2369, 0)},
 		{"Drop", graph(8, 8, 1, 1)},
