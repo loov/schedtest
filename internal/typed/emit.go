@@ -116,6 +116,7 @@ func (c *compiler) emit() []byte {
 	}
 	after, fields := c.layout(c.live)
 	c.emitBackingCopy()
+	c.emitNodeCopy()
 	c.line("var %sLabels = [...]string{", c.world)
 	for _, actor := range c.entries {
 		c.line("%q,", actor.label)
@@ -163,6 +164,9 @@ func (c *compiler) emit() []byte {
 		c.line("func(w *%s) resume(id,variant int,j *%s){s:=&w.Actors[id]", c.world, fixed.Fragment("@st.Journal"))
 	} else {
 		c.line("func (w *%s) Resume(id,variant int){s:=&w.Actors[id]", c.world)
+	}
+	if len(c.nodes.kinds) > 0 {
+		c.line("defer w.compactNodes()")
 	}
 	if c.views.pool != nil {
 		c.line("defer w.compactBackings()")
@@ -418,6 +422,10 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 	case *ssa.RunDefers:
 		c.runDefers(x, after[x])
 	case *ssa.Alloc:
+		if k := c.nodes.values[x]; k != nil {
+			c.line("%s++;%s=%s", k.used.reference(), c.vars[x], k.used.reference())
+			return
+		}
 		if p := c.views.pool; p != nil && x == p.alloc {
 			c.line("%s=%d+%s*%d;%s++", c.vars[x], c.views.starts[p.rows[0]], p.used.reference(), len(p.rows[0].members), p.used.reference())
 			return
@@ -439,6 +447,10 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 			return
 		}
 		dst := c.cells[x.Addr]
+		if c.nodeSlot(x.Addr) != nil {
+			c.line("%s=%s", dst.reference(), c.nodeExpr(x.Val))
+			return
+		}
 		if c.refs.slots[x.Addr] {
 			if c.refs.shared[dst] || c.nullableReference(x.Val) {
 				c.line("%s=%s", dst.reference(), c.referenceOperand(x.Val))
@@ -531,7 +543,12 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 		} else if c.cells[x] == nil {
 			c.emitSliceGuard(x)
 		}
-	case *ssa.FieldAddr, *ssa.DebugRef, *ssa.Extract, *ssa.Phi:
+	case *ssa.FieldAddr:
+		if c.nodes.values[x.X] != nil && !c.observers[x.Parent()] {
+			c.runtimeError(x, c.vars[x.X]+"==0", "invalid memory address or nil pointer dereference")
+		}
+		return
+	case *ssa.DebugRef, *ssa.Extract, *ssa.Phi:
 		// Literal panic payloads are emitted at the panic site.
 	case *ssa.BinOp, *ssa.Convert:
 		c.arithmetic(x)

@@ -92,7 +92,7 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
    Resume: func(s @worldSSA,c @st.Choice) @worldSSA {%[1]s;return s},
   }
  `, apply, tracked, actors, offer, valueOffer)
-	if c.views.pool != nil {
+	if c.views.pool != nil || len(c.nodes.kinds) > 0 {
 		src.Line("m.Mutation.SharedFrames=true")
 	}
 	c.bindObservers(&src)

@@ -40,6 +40,10 @@ func (c *compiler) arithmetic(ins ssa.Instruction) {
 	case *ssa.UnOp:
 		c.line("%s=%s %s", c.vars[x], x.Op, c.operand(x.X, "input"))
 	case *ssa.BinOp:
+		if c.nodes.compare(x) {
+			c.line("%s=%s %s %s", c.vars[x], c.nodeExpr(x.X), x.Op, c.nodeExpr(x.Y))
+			break
+		}
 		if c.compareReferences(x) {
 			c.line("%s=&%s %s &%s", c.vars[x], c.cells[x.X].reference(), x.Op, c.cells[x.Y].reference())
 			break

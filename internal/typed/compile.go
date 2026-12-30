@@ -133,6 +133,9 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 	if err := c.mapParameters(); err != nil {
 		return nil, err
 	}
+	if err := c.finishNodes(); err != nil {
+		return nil, err
+	}
 	c.packArrays()
 	c.depth = c.stackDepth()
 	c.metered = c.needsMeter()
@@ -190,6 +193,7 @@ type offer struct {
 }
 
 type compiler struct {
+	nodes                nodePlan
 	operandChecks        []ssa.Instruction
 	slots                map[*ssa.FreeVar]int64
 	misuses              map[ssa.Instruction]string
@@ -359,7 +363,7 @@ func (c *compiler) variable(v ssa.Value) {
 		if c.misuses[use] != "" || len(c.containing(use)) == 0 {
 			continue
 		}
-		if _, cell := v.(*ssa.Alloc); cell && !c.refs.values[v] && (c.views.pool == nil || c.views.pool.alloc != v) {
+		if _, cell := v.(*ssa.Alloc); cell && c.nodes.values[v] == nil && !c.refs.values[v] && (c.views.pool == nil || c.views.pool.alloc != v) {
 			_, read := use.(*ssa.UnOp)
 			_, field := use.(*ssa.FieldAddr)
 			if (!read && !field) || use.Block() == v.Parent().Recover {
@@ -582,7 +586,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.variable(x)
 					continue
 				}
-				if c.recordLocal(x) || c.copyLocal(x) || c.freshResult(x) || c.actorLocal(x) {
+				if c.recordLocal(x) || c.copyLocal(x) || c.freshResult(x) || c.nodeAlloc(x) || c.actorLocal(x) {
 					continue
 				}
 			case *ssa.Store:
@@ -600,6 +604,13 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					}
 					h.target = v
 					c.omit[x] = true
+					c.access(x, "write")
+					continue
+				}
+				if k := c.nodeSlot(x.Addr); k != nil {
+					if n, ok := x.Val.(*ssa.Const); (!ok || !n.IsNil()) && c.nodes.values[x.Val] != k {
+						return at(fn, x.Pos(), "need a reference to a linked record")
+					}
 					c.access(x, "write")
 					continue
 				}
@@ -635,6 +646,13 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			case *ssa.UnOp:
 				if choices := c.storedCallbacks[c.cells[x.X]]; choices != nil && x.Op == token.MUL {
 					c.bindAlternatives(x, choices)
+					c.access(x, "read")
+					continue
+				}
+				if k := c.nodeSlot(x.X); k != nil && x.Op == token.MUL {
+					if !c.nodeValue(x, k) {
+						return at(fn, x.Pos(), "unsupported linked record use")
+					}
 					c.access(x, "read")
 					continue
 				}
@@ -715,6 +733,12 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.FieldAddr:
+				if k := c.nodes.values[x.X]; k != nil {
+					if !c.nodeField(x, k) {
+						return at(fn, x.Pos(), "need direct access to a linked field")
+					}
+					continue
+				}
 				v := c.address(x)
 				if v == nil {
 					return at(fn, x.Pos(), "need a fixed record field")
@@ -740,7 +764,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			case *ssa.BinOp:
 				if x.Op == token.EQL || x.Op == token.NEQ {
-					if c.compareReferences(x) {
+					if c.nodes.compare(x) || c.compareReferences(x) {
 						c.variable(x)
 						continue
 					}

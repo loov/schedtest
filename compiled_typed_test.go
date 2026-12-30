@@ -652,6 +652,26 @@ func TestTypedGrowth(t *testing.T) {
 	})
 }
 
+func TestTypedLinkedRecords(t *testing.T) {
+	rejectTyped(t, sliceDir, "MapField", "EscapeField", "WrongRoot")
+	checkTyped(t, sliceDir, false, []typedFixture{
+		{"Recursive", graph(94, 148, 61, 280)},
+		{"Mutual", graph(15, 24, 10, 20)},
+		{"Push", graph(151, 200, 73, 280)},
+		{"Drop", graph(3, 3, 1, 1)},
+		{"Pop", graph(91, 170, 89, 408)},
+		{"SaveField", graph(2, 2, 1, 1)},
+	})
+	checkTyped(t, sliceDir, true, []typedFixture{
+		{"Recursive", graph(1534, 2816, 1301, 0)},
+		{"Mutual", graph(143, 264, 122, 0)},
+		{"Push", graph(3182, 5478, 2369, 0)},
+		{"Drop", graph(8, 8, 1, 1)},
+		{"Pop", graph(1287, 2880, 1609, 0)},
+		{"SaveField", graph(4, 4, 1, 1)},
+	})
+}
+
 func TestTypedArrays(t *testing.T) {
 	rejectTyped(t, sliceDir, "ClearObservedSlot")
 	checkTyped(t, sliceDir, false, []typedFixture{{"Setup", graph(2, 2, 1, 1)}, {"Links", graph(94, 148, 61, 280)}, {"Wide", graph(8, 12, 5, 6)}})

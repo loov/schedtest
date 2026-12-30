@@ -127,3 +127,14 @@ func Drop(s *st.Scenario) {
 		empty[0] = head == nil
 	})
 }
+
+// A nil check on one root says nothing about a second root.
+func WrongRoot(s *st.Scenario) {
+	var first, second *node
+	s.Go("writer", func(a *st.Actor) {
+		first = new(node)
+		a.Step("only first")
+		second = first
+	})
+	s.Invariant(func() bool { return first == nil || second.value == 0 })
+}

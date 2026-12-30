@@ -182,6 +182,9 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) (map[ssa.Instructio
 			}
 			field := "s." + slot + index
 			c.saveBacking(call, v, field)
+			if k := c.nodes.values[v]; k != nil {
+				c.nodes.saved[call] = append(c.nodes.saved[call], fmt.Sprintf("move(%d,&%s)", k.id, field))
+			}
 			store, load := local, field
 			if counter {
 				store = t.String() + "(" + store + ")"

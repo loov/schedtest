@@ -40,10 +40,13 @@ func (c *compiler) privateScalar(a *ssa.Alloc) bool {
 // A write to a captured cell may suspend with its input still live.
 func (c *compiler) localVariable(addr ssa.Value) bool {
 	_, ok := addr.(*ssa.Alloc)
-	return ok && c.vars[addr] != "" && !c.refs.values[addr] && (c.views.pool == nil || c.views.pool.alloc != addr)
+	return ok && c.nodes.values[addr] == nil && c.vars[addr] != "" && !c.refs.values[addr] && (c.views.pool == nil || c.views.pool.alloc != addr)
 }
 
 func (c *compiler) localType(v ssa.Value) types.Type {
+	if c.nodes.values[v] != nil {
+		return types.Typ[types.Int]
+	}
 	if p := c.views.pool; p != nil && p.alloc == v {
 		return types.Typ[types.Int]
 	}
