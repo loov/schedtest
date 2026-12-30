@@ -438,6 +438,8 @@ func TestTypedAliases(t *testing.T) {
 
 func TestTypedAddressResults(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{
+		{"FreshCells", graph(8, 9, 2, 2)},
+		{"CellPair", graph(6, 9, 4, 4)},
 		{"ReturnPair", graph(12, 13, 4, 4)},
 		{"StackDiscardTuple", graph(7, 7, 1, 1)},
 		{"DifferentBackings", graph(3, 3, 2, 2)},
@@ -451,6 +453,8 @@ func TestTypedAddressResults(t *testing.T) {
 		{"SilentRoot", graph(6, 7, 3, 3)},
 	})
 	checkTyped(t, structDir, true, []typedFixture{
+		{"FreshCells", graph(20, 21, 2, 2)},
+		{"CellPair", graph(23, 26, 4, 4)},
 		{"ReturnPair", graph(60, 61, 4, 4)},
 		{"StackDiscardTuple", graph(23, 23, 1, 1)},
 		{"DifferentBackings", graph(7, 7, 2, 2)},
@@ -760,7 +764,7 @@ func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, rwDir, "EscapeLocker", "MutableLocker", "ReboundLocker")
 	rejectTyped(t, mutexDir, "RebindCond", "ChangeLocker", "ReplaceSignal")
 	rejectTyped(t, "internal/compilertest/progress", "Duplicate", "WriteTrigger", "WriteResponse", "WriteArray")
-	rejectTyped(t, structDir, "replaceActor", "writeActor", "leakActor")
+	rejectTyped(t, structDir, "replaceActor", "writeActor", "leakActor", "RepeatedCell")
 	rejectTyped(t, structDir, "NilInterface", "PointerInterface", "ReadInterface", "PartialSwitch", "PointerSwitch", "LoopReceiver", "ReadForward", "PointerForward")
 	rejectTyped(t, structDir, "RepeatedClosure", "NilCallback", "ReplaceCallback", "EscapeCallback", "RepeatedOutput", "RecordPointer", "ConditionalDefer", "Fields")
 	rejectTyped(t, setupCallbackDir, "Mutable", "ActorStore", "Escaped", "Dynamic", "Nil", "Foreign")

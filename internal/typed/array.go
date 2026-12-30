@@ -484,7 +484,7 @@ func addressUses(p ssa.Value, allowReturn bool) bool {
 				return false
 			}
 		case *ssa.BinOp:
-			if !lookup || (x.Op != token.EQL && x.Op != token.NEQ) || nilOperand(x) != p {
+			if (x.Op != token.EQL && x.Op != token.NEQ) || lookup && nilOperand(x) != p || !lookup && !allowReturn {
 				return false
 			}
 		case *ssa.Store:

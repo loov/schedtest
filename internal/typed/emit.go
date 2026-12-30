@@ -405,6 +405,10 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 	case *ssa.RunDefers:
 		c.runDefers(x, after[x])
 	case *ssa.Alloc:
+		if slots := c.refs.fresh[x]; slots != nil {
+			c.emitFreshResult(x, slots)
+			return
+		}
 		if v := c.cells[x]; v != nil {
 			for _, f := range v.members {
 				c.line("%s=%s", f.reference(), zeroValue(f.typ))
@@ -794,6 +798,9 @@ func (c *compiler) emitReturn(x *ssa.Return) {
 }
 
 func (c *compiler) returnTo(x *ssa.Return, call *ssa.Call) {
+	if len(c.refs.fresh) != 0 {
+		c.dropUnusedResults(x, call)
+	}
 	if c.factories[x.Parent()] != nil {
 		c.line("goto resume%d", c.pc[call])
 		return

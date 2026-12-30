@@ -16,6 +16,7 @@ import (
 type references struct {
 	values map[ssa.Value]bool
 	roots  map[types.BasicKind][]*cell
+	fresh  map[*ssa.Alloc][]*cell
 }
 
 func (r *references) init() {
@@ -126,6 +127,9 @@ func (c *compiler) resolveReferences() error {
 	if len(c.refs.values) == 0 {
 		return nil
 	}
+	if err := c.allocateResults(); err != nil {
+		return err
+	}
 	add := func(v ssa.Value) bool {
 		if c.refs.values[v] {
 			return true
@@ -206,4 +210,80 @@ func (c *compiler) resolveReferences() error {
 		dst.selection = expr.String()
 	}
 	return nil
+}
+
+// A returned scalar outlives the helper's stack frame. Give each
+// single-use call site its own slot. The reference number survives
+// arbitrary forwarding, just like an address into a setup array.
+func (c *compiler) freshResult(a *ssa.Alloc) bool {
+	if !a.Heap || !scalar(a.Type().(*types.Pointer).Elem()) || !singleVisit(a.Block()) {
+		return false
+	}
+	returned := false
+	for _, use := range *a.Referrers() {
+		switch use.(type) {
+		case *ssa.DebugRef, *ssa.Store, *ssa.UnOp:
+		case *ssa.Return:
+			returned = true
+		default:
+			return false
+		}
+	}
+	if !returned || !c.bindReference(a) {
+		return false
+	}
+	if c.refs.fresh == nil {
+		c.refs.fresh = map[*ssa.Alloc][]*cell{}
+	}
+	c.refs.fresh[a] = nil
+	return true
+}
+
+func (c *compiler) allocateResults() error {
+	for _, v := range c.values {
+		a, ok := v.(*ssa.Alloc)
+		if !ok || !c.refs.values[a] {
+			continue
+		}
+		for _, call := range c.calls[a.Parent()] {
+			if !c.actors[call.Parent()] || !singleVisit(call.Block()) {
+				return at(call.Parent(), call.Pos(), "need a single invocation for each returned allocation")
+			}
+			slot := &cell{typ: c.cells[a].typ, local: true, field: fmt.Sprintf("local%d", len(c.locals))}
+			c.locals = append(c.locals, slot)
+			c.refs.fresh[a] = append(c.refs.fresh[a], slot)
+			c.refs.number(slot)
+		}
+	}
+	return nil
+}
+
+func (c *compiler) emitFreshResult(a *ssa.Alloc, slots []*cell) {
+	if len(slots) == 1 {
+		c.line("%s=%d", c.vars[a], c.refs.number(slots[0]))
+		return
+	}
+	c.line("switch s.callers[depth-1]{")
+	for i, call := range c.calls[a.Parent()] {
+		c.line("case %d:%s=%d", c.pc[call], c.vars[a], c.refs.number(slots[i]))
+	}
+	c.line("default:panic(\"invalid allocation caller\")}")
+}
+
+// A discarded call still runs. Do not retain its unreachable cells in
+// subsequent snapshots, including unselected arms of a tuple return.
+func (c *compiler) dropUnusedResults(ret *ssa.Return, call *ssa.Call) {
+	for _, v := range c.values {
+		a, ok := v.(*ssa.Alloc)
+		if !ok || a.Parent() != ret.Parent() || len(c.refs.fresh[a]) == 0 {
+			continue
+		}
+		used := slices.ContainsFunc(results(call), func(r ssa.Value) bool {
+			return c.vars[r] != "" && c.vars[r] != "_" && ret.Results[resultIndex(r)] == a
+		})
+		if !used {
+			i := slices.Index(c.calls[a.Parent()], call)
+			c.clearLocal(c.refs.fresh[a][i])
+		}
+	}
 }

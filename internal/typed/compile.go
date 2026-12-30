@@ -353,7 +353,7 @@ func (c *compiler) variable(v ssa.Value) {
 		if c.misuses[use] != "" || len(c.containing(use)) == 0 {
 			continue
 		}
-		if _, cell := v.(*ssa.Alloc); cell {
+		if _, cell := v.(*ssa.Alloc); cell && !c.refs.values[v] {
 			_, read := use.(*ssa.UnOp)
 			_, field := use.(*ssa.FieldAddr)
 			if (!read && !field) || use.Block() == v.Parent().Recover {
@@ -572,7 +572,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.variable(x)
 					continue
 				}
-				if c.recordLocal(x) || c.copyLocal(x) || c.actorLocal(x) {
+				if c.recordLocal(x) || c.copyLocal(x) || c.freshResult(x) || c.actorLocal(x) {
 					continue
 				}
 			case *ssa.Store:
@@ -693,6 +693,10 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			case *ssa.BinOp:
 				if x.Op == token.EQL || x.Op == token.NEQ {
+					if c.refs.values[x.X] && c.refs.values[x.Y] && !c.mapPointer(x.X) && !c.mapPointer(x.Y) {
+						c.variable(x)
+						continue
+					}
 					if v := nilOperand(x); c.mapPointer(v) || c.boxes[v] {
 						c.variable(x)
 						continue
