@@ -68,9 +68,6 @@ func lockChildBuild(ctx context.Context, path string) (*os.File, error) {
 	if path == "" {
 		return nil, nil
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	for delay := 10 * time.Millisecond; ; delay = min(delay*2, 200*time.Millisecond) {
 		if err := ctx.Err(); err != nil {
 			return nil, err

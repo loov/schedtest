@@ -221,7 +221,7 @@ func TestChildBuildReuse(t *testing.T) {
 		}
 		return []byte{byte(attempts)}, nil
 	}
-	if _, err := cache.load("first", build); err == nil {
+	if _, err := cache.load(t.Context(), "first", build); err == nil {
 		t.Fatal("missing failure")
 	}
 	for _, tc := range []struct {
@@ -230,7 +230,7 @@ func TestChildBuildReuse(t *testing.T) {
 	}{
 		{"first", 2}, {"first", 2}, {"second", 3}, {"first", 4},
 	} {
-		got, err := cache.load(tc.key, build)
+		got, err := cache.load(t.Context(), tc.key, build)
 		if err != nil || len(got) != 1 || got[0] != tc.attempt {
 			t.Fatalf("%s: got %v, %v", tc.key, got, err)
 		}

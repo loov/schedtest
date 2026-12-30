@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -224,28 +225,57 @@ const boundarySources = "SCHEDTEST_SSA_SOURCES"
 // Coalesce simultaneous requests for each source set, then keep just
 // the last successful executable. Each variant can be many megabytes.
 type childCache struct {
-	builds sync.Map // key to shared build function, removed on completion
+	builds sync.Map // key to *childBuild, removed on completion
 	last   atomic.Pointer[compiledPackage]
+}
+
+type childBuild struct {
+	done   chan struct{}
+	result *compiledPackage
 }
 
 type compiledPackage struct {
 	key  string
 	code []byte
+	err  error
 }
 
-func (c *childCache) load(key string, build func() ([]byte, error)) ([]byte, error) {
-	value, _ := c.builds.LoadOrStore(key, sync.OnceValues(func() ([]byte, error) {
-		defer c.builds.Delete(key)
-		if last := c.last.Load(); last != nil && last.key == key {
-			return last.code, nil
+func (c *childCache) load(ctx context.Context, key string, build func() ([]byte, error)) ([]byte, error) {
+	own := &childBuild{done: make(chan struct{})}
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		code, err := build()
-		if err == nil {
-			c.last.Store(&compiledPackage{key, code})
+		v, waiting := c.builds.LoadOrStore(key, own)
+		if !waiting {
+			break
 		}
-		return code, err
-	}))
-	return value.(func() ([]byte, error))()
+		pending := v.(*childBuild)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-pending.done:
+			if result := pending.result; result != nil {
+				return result.code, result.err
+			}
+			// The previous owner was canceled. Compete for the next build.
+		}
+	}
+	defer close(own.done)
+	defer c.builds.Delete(key)
+	if last := c.last.Load(); last != nil && last.key == key {
+		own.result = last
+		return last.code, nil
+	}
+	code, err := build()
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	own.result = &compiledPackage{key, code, err}
+	if err == nil {
+		c.last.Store(own.result)
+	}
+	return code, err
 }
 
 func testBinaryForSources(t testing.TB, dir string, sources sourceVariants) (string, error) {
@@ -264,7 +294,10 @@ func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log 
 	if b.Fuzz {
 		key = "fuzz:" + key
 	}
-	code, err := compiledPackages.load(key, func() ([]byte, error) {
+	if b.Context == nil {
+		b.Context = context.Background()
+	}
+	code, err := compiledPackages.load(b.Context, key, func() ([]byte, error) {
 		lock, err := lockChildBuild(b.Context, childCachePath(sources))
 		if err != nil {
 			return nil, err
