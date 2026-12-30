@@ -15,14 +15,23 @@ import (
 type packageCompiler struct {
 	*testLinker
 	machineNames
-	host      *ssa.Package
-	index     setupIndex
-	factories map[string]string
-	aliases   compiler.Source
+	host       *ssa.Package
+	specialize snapshotEmitter
+	index      setupIndex
+	factories  map[string]string
+	aliases    compiler.Source
 }
 
 func (l *testLinker) compiler(host *ssa.Package) *packageCompiler {
-	return &packageCompiler{testLinker: l, host: host, machineNames: l.names(host), index: make(setupIndex), factories: make(map[string]string)}
+	c := &packageCompiler{testLinker: l, host: host, machineNames: l.names(host), index: make(setupIndex), factories: make(map[string]string)}
+	// Generated factories use predeclared identifiers in the host scope.
+	if !testingSchedtest(host) && !c.shadow {
+		c.specialize = emitTypedTemplate
+		if compiler.TestHost != nil {
+			c.specialize = emitFixtureTemplate
+		}
+	}
+	return c
 }
 
 func (c *packageCompiler) finish() error {
@@ -50,7 +59,7 @@ func (c *packageCompiler) compilePackage(pkg *ssa.Package, meta gosource.Package
 			return err
 		}
 	}
-	if err := c.compile(meta, pkg, nil, nil, roots); err != nil {
+	if err := c.compile(meta, pkg, nil, roots); err != nil {
 		return err
 	}
 	for _, source := range sources {
@@ -59,14 +68,14 @@ func (c *packageCompiler) compilePackage(pkg *ssa.Package, meta gosource.Package
 			continue
 		}
 		variant := loadVariant(pkg, meta, paths, source, inputs)
-		if err := c.compile(meta, pkg, nil, variant, selected); err != nil {
+		if err := c.compile(meta, pkg, variant, selected); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (c *packageCompiler) compile(meta gosource.Package, pkg *ssa.Package, frames map[*ssa.Function]*ssa.Function, v *variantBuild, roots []*ssa.Function) error {
+func (c *packageCompiler) compile(meta gosource.Package, pkg *ssa.Package, v *variantBuild, roots []*ssa.Function) error {
 	if len(roots) == 0 {
 		return nil
 	}
@@ -76,21 +85,16 @@ func (c *packageCompiler) compile(meta gosource.Package, pkg *ssa.Package, frame
 	}
 	programScopes.Store(prog, newScopes(prog))
 	defer programScopes.Delete(prog)
-	// Fixed factories use predeclared identifiers in the host scope.
 	var specialize snapshotEmitter
-	if pkg == c.host && !testingSchedtest(pkg) && !c.shadow {
-		specialize = emitTypedTemplate
-		// Layout fixtures name fields of the original generated structs.
-		if compiler.TestHost != nil || frames != nil {
-			specialize = emitFixedTemplate
-		}
+	if pkg == c.host {
+		specialize = c.specialize
 	}
 	for _, host := range roots {
-		r := setupRequest{host: host, frame: frames[host], variant: v, specialize: specialize}
+		r := setupRequest{host: host, variant: v, specialize: specialize}
 		if err := c.add(meta.ImportPath, r); err != nil {
 			return err
 		}
-		if v == nil && r.frame == nil {
+		if v == nil {
 			r.shared = true
 			if err := c.add(meta.ImportPath, r); err != nil {
 				return err
@@ -136,13 +140,13 @@ func (c *packageCompiler) register(addr setupAddress, key selection, layout setu
 	return nil
 }
 
-type snapshotEmitter func(fn *ssa.Function, a *analysis, frame *ssa.Function) (compiler.Source, error)
+type snapshotEmitter func(fn *ssa.Function, a *analysis) (compiler.Source, error)
 
 type setupRequest struct {
-	host, frame *ssa.Function
-	variant     *variantBuild
-	shared      bool
-	specialize  snapshotEmitter
+	host       *ssa.Function
+	variant    *variantBuild
+	shared     bool
+	specialize snapshotEmitter
 }
 
 type setupLayout struct {
@@ -188,17 +192,17 @@ func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 	if v != nil {
 		out.fixed, err = v.emitFixed(fn, a, r.specialize)
 	} else {
-		out.fixed, err = r.specialize(fn, &a, r.frame)
+		out.fixed, err = r.specialize(fn, &a)
 	}
-	if err != nil && r.frame == nil {
+	if err != nil {
 		out.rejection = err
 		out.fixed = nil
 		return out, nil
 	}
-	if err == nil && !cfg.SharedMemory && v == nil {
+	if !cfg.SharedMemory && v == nil {
 		out.native = explicitProjection(&a)
 	}
-	return out, err
+	return out, nil
 }
 
 func (layout setupLayout) binding(c *packageCompiler, addr setupAddress, shared bool, prefix string) string {

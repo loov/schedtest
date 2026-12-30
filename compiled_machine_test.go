@@ -195,6 +195,22 @@ func managedReference(t *testing.T, roots ...*ssa.Function) []byte {
 	return referenceSource(pkg.Pkg.Name(), c.blocks, c.index)
 }
 
+// Keep the original emitter available as a reference for layout tests,
+// coverage comparisons and benchmarks.
+func emitFixedTemplate(fn *ssa.Function, a *analysis) (compiler.Source, error) {
+	return emitFixedFrame(fn, a, nil)
+}
+
+func emitFixedFrame(fn *ssa.Function, a *analysis, frame *ssa.Function) (src compiler.Source, err error) {
+	defer recoverFixed(fn, &err)
+	cfg, err := fixedConfig(fn, a)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Frame = frame
+	return compiler.Fixed(fn, cfg)
+}
+
 func compileFixedSetup(fn *ssa.Function) ([]byte, error) {
 	return compileFixedMachine(fn, nil)
 }
@@ -216,7 +232,7 @@ func fixtureTemplate(fn, frame *ssa.Function) (src compiler.Source, err error) {
 	if err != nil {
 		return nil, err
 	}
-	return emitFixedTemplate(fn, &a, frame)
+	return emitFixedFrame(fn, &a, frame)
 }
 
 func compileSharedMachine(fn *ssa.Function) (src []byte, err error) {
@@ -235,7 +251,7 @@ func emitFixed(fn *ssa.Function, a *analysis) ([]byte, error) {
 }
 
 func emitFixedCalls(fn *ssa.Function, a *analysis, frame *ssa.Function) ([]byte, error) {
-	src, err := emitFixedTemplate(fn, a, frame)
+	src, err := emitFixedFrame(fn, a, frame)
 	if err != nil {
 		return nil, err
 	}

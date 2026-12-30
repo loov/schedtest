@@ -125,7 +125,7 @@ func checkSnapshotPackage(t *testing.T, dir string, params []int, typed bool, re
 					lanes++
 				}
 			}
-			src, err := emit(fn, &a, nil)
+			src, err := emit(fn, &a)
 			if reject[fn] {
 				if err == nil {
 					t.Errorf("%s unexpectedly accepted", fn)
@@ -136,7 +136,7 @@ func checkSnapshotPackage(t *testing.T, dir string, params []int, typed bool, re
 			}
 			if err != nil {
 				if typed {
-					if _, previous := emitFixedTemplate(fn, &a, nil); previous == nil {
+					if _, previous := emitFixedTemplate(fn, &a); previous == nil {
 						t.Errorf("%s has a fixed layout but no typed snapshot: %v", fn, err)
 					}
 				}

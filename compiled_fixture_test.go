@@ -386,7 +386,7 @@ func TestFixtureAbsentHelper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := fixedConfig(fn, &a, nil)
+	cfg, err := fixedConfig(fn, &a)
 	if err != nil {
 		t.Fatal(err)
 	}

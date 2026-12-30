@@ -126,13 +126,16 @@ func TestVariantOwners(t *testing.T) {
 	}
 }
 
-func writePackageMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, frames map[*ssa.Function]*ssa.Function, roots []*ssa.Function) error {
+func writePackageMachines(pkg *ssa.Package, meta gosource.Package, dir string, files map[string]string, emit snapshotEmitter, roots []*ssa.Function) error {
 	link, err := newTestLinker(meta, dir, files)
 	if err != nil {
 		return err
 	}
 	c := link.compiler(pkg)
-	if err := c.compile(link.meta, pkg, frames, nil, roots); err != nil {
+	if emit != nil {
+		c.specialize = emit
+	}
+	if err := c.compile(link.meta, pkg, nil, roots); err != nil {
 		return err
 	}
 	if err := c.finish(); err != nil {

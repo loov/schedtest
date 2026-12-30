@@ -47,7 +47,7 @@ func (a *analysis) sameFixedError(left, right *ssa.Global) (bool, bool) {
 }
 
 func typedConfig(fn *ssa.Function, a *analysis) (typed.Config, error) {
-	cfg, err := fixedConfig(fn, a, nil)
+	cfg, err := fixedConfig(fn, a)
 	if err != nil {
 		return typed.Config{}, err
 	}
@@ -79,11 +79,8 @@ func typedConfig(fn *ssa.Function, a *analysis) (typed.Config, error) {
 	}, nil
 }
 
-func emitTypedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src compiler.Source, err error) {
+func emitTypedTemplate(fn *ssa.Function, a *analysis) (src compiler.Source, err error) {
 	defer recoverFixed(fn, &err)
-	if frame != nil {
-		return nil, fmt.Errorf("%s: typed snapshots choose their own stack layout", fn)
-	}
 	cfg, err := typedConfig(fn, a)
 	if err != nil {
 		return nil, err
@@ -91,19 +88,16 @@ func emitTypedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src 
 	return cfg.Machine(fn)
 }
 
-func emitFixedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src compiler.Source, err error) {
+func emitFixtureTemplate(fn *ssa.Function, a *analysis) (src compiler.Source, err error) {
 	defer recoverFixed(fn, &err)
-	cfg, err := fixedConfig(fn, a, frame)
+	cfg, err := fixedConfig(fn, a)
 	if err != nil {
 		return nil, err
 	}
-	if compiler.TestHost != nil && frame == nil {
-		return compiler.TestHost.Fixed(fn, cfg)
-	}
-	return compiler.Fixed(fn, cfg)
+	return compiler.TestHost.Fixed(fn, cfg)
 }
 
-func fixedConfig(fn *ssa.Function, a *analysis, frame *ssa.Function) (compiler.FixedConfig, error) {
+func fixedConfig(fn *ssa.Function, a *analysis) (compiler.FixedConfig, error) {
 	// Match initialize, including a directive that acquires a lock.
 	p := &modelExecution{compiledProgram: &compiledProgram{analysis: *a}}
 	holders := a.holders || p.directivesLock()
@@ -153,7 +147,6 @@ func fixedConfig(fn *ssa.Function, a *analysis, frame *ssa.Function) (compiler.F
 	}
 	cfg := compiler.FixedConfig{
 		Invariant:    a.invariant,
-		Frame:        frame,
 		SharedMemory: a.sharedMemory,
 		Globals:      globals,
 		Locks:        locks,

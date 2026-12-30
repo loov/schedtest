@@ -42,7 +42,7 @@ func TestCompiledFixedPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := link.compiler(pkg)
-	if err := c.compile(link.meta, pkg, nil, nil, setupRoots(pkg)); err != nil {
+	if err := c.compile(link.meta, pkg, nil, setupRoots(pkg)); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("%d factory files", len(files))
@@ -58,7 +58,7 @@ func TestCompiledFixedPackage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := c.compile(link.meta, pkg, nil, loadVariant(pkg, meta, paths, source, nil), setupRoots(pkg)); err != nil {
+		if err := c.compile(link.meta, pkg, loadVariant(pkg, meta, paths, source, nil), setupRoots(pkg)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -84,7 +84,7 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 		t.Fatal("expected four imported sentinel setups")
 	}
 	variant := loadVariant(pkg, meta, paths, source, inputs)
-	if err := c.compile(link.meta, pkg, nil, variant, slices.Clone(owner.AnonFuncs)); err != nil {
+	if err := c.compile(link.meta, pkg, variant, slices.Clone(owner.AnonFuncs)); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.finish(); err != nil {

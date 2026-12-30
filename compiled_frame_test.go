@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
@@ -64,8 +65,23 @@ func TestCompiledFrameBoundary(t *testing.T) {
 	}
 	tmp := t.TempDir()
 	files := map[string]string{}
-	if err := writePackageMachines(pkg, meta, tmp, files, frames, setupRoots(pkg)); err != nil {
+	emit := func(fn *ssa.Function, a *analysis) (compiler.Source, error) {
+		frame := frames[fn]
+		if frame == nil || a.sharedMemory {
+			return emitFixedTemplate(fn, a)
+		}
+		src, err := emitFixedFrame(fn, a, frame)
+		if err != nil {
+			t.Fatalf("%s: %v", fn, err)
+		}
+		delete(frames, fn)
+		return src, nil
+	}
+	if err := writePackageMachines(pkg, meta, tmp, files, emit, setupRoots(pkg)); err != nil {
 		t.Fatal(err)
+	}
+	for fn := range frames {
+		t.Errorf("missing frame for %s", fn)
 	}
 	fixture := filepath.Join(t.TempDir(), "probe.go")
 	writeTestFile(t, fixture, probeFrameBoundary)
