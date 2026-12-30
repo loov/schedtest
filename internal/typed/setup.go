@@ -31,7 +31,7 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 			continue
 		case *ssa.Alloc:
 			typ := x.Type().(*types.Pointer).Elem()
-			if !scalar(typ) {
+			if !scalar(typ) && (c.mutex.typ == nil || !types.Identical(typ, c.mutex.typ)) {
 				break
 			}
 			v := &cell{field: fmt.Sprintf("X%d", len(c.shared)), typ: typ}
@@ -121,7 +121,11 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 func (c *compiler) emitWorld() {
 	c.line("type %s struct{Shared struct{", c.world)
 	for _, v := range c.shared {
-		c.line("%s %s", v.field, v.typ.Underlying())
+		if c.mutex.typ != nil && types.Identical(c.mutex.typ, v.typ) {
+			c.line("%s bool", v.field)
+		} else {
+			c.line("%s %s", v.field, v.typ.Underlying())
+		}
 	}
 	c.line("};Actors [%d]%s}", len(c.entries), c.name)
 	c.line("func(w *%s) HasShared()bool{return %t}", c.world, len(c.shared) > 0)

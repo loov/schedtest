@@ -48,6 +48,7 @@ func (cfg Config) Compile(setup *ssa.Function, name string) ([]byte, error) {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
 	c := &compiler{
+		mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
 		step: step, choose: choose, fatal: fatal,
 		omit: map[ssa.Instruction]bool{}, failures: map[*ssa.Call]string{},
@@ -75,6 +76,9 @@ type offer struct {
 }
 
 type compiler struct {
+	mutex               mutexOps
+	unlocks             int
+	blocked             map[int]*cell
 	memory              bool
 	gates               map[ssa.Instruction]bool
 	cells               map[ssa.Value]*cell
@@ -255,6 +259,9 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if target == nil || c.actors[target] {
 		return at(fn, x.Pos(), "need a direct helper call")
 	}
+	if c.mutexCall(x) {
+		return nil
+	}
 	if (target.Object() == c.step || target.Object() == c.choose || target.Object() == c.index) && (len(fn.Params) == 0 || args[0] != fn.Params[0]) {
 		return at(fn, x.Pos(), "need a direct call with the current actor")
 	}
@@ -297,8 +304,15 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			if i == 0 && len(fn.Params) > 0 && args[0] == fn.Params[0] && types.Identical(p.Type(), c.functions[0].Params[0].Type()) {
 				continue
 			}
+			if v := c.cells[args[i]]; v != nil {
+				if old := c.cells[p]; old != nil && old != v {
+					return at(fn, x.Pos(), "helper argument names different cells")
+				}
+				c.cells[p] = v
+				continue
+			}
 			if !scalar(p.Type()) {
-				return at(fn, x.Pos(), "need scalar helper arguments")
+				return at(fn, x.Pos(), "need scalar arguments or fixed cell addresses")
 			}
 		}
 		if !slices.Contains(c.functions, target) {

@@ -27,8 +27,14 @@ func TestTypedRace(t *testing.T) {
 	checkTyped(t, "examples/race", false, []typedFixture{{"PageHits", graph(1120, 2804, 1688, 0)}})
 }
 
+func TestTypedMutex(t *testing.T) {
+	checkTyped(t, mutexDir, false, []typedFixture{{"Counter", graph(53, 99, 47, 168)}, {"Reset", graph(59, 139, 83, 630)}})
+}
+
 func TestTypedLoops(t *testing.T) {
 	checkTyped(t, loopDir, false, []typedFixture{
+		{"writeHelper", graph(1, 1, 1, 1)},
+		{"paired", graph(15, 24, 10, 20)},
 		{"updates", graph(71, 118, 52, 140)},
 		{"capturedBound", graph(4, 4, 3, 3)},
 		{"branch", graph(11, 13, 3, 3)},
@@ -62,7 +68,7 @@ func TestTypedContinuations(t *testing.T) {
 }
 
 func TestTypedSharedMemory(t *testing.T) {
-	checkTyped(t, loopDir, true, []typedFixture{{"capturedBound", graph(16, 16, 3, 3)}})
+	checkTyped(t, loopDir, true, []typedFixture{{"paired", graph(47, 64, 18, 36)}, {"capturedBound", graph(16, 16, 3, 3)}})
 	checkTyped(t, structDir, true, []typedFixture{{"StackWrite", graph(18, 27, 11, 21)}})
 }
 
@@ -105,11 +111,12 @@ func TestTypedStandalone(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, "go.mod"), []byte("module standalone\n\ngo 1.26\n"))
 	loops := loadTestPackage(t, loopDir)
 	fixed := loadTestPackage(t, "internal/compilertest/fixed")
+	mutex := loadTestPackage(t, mutexDir)
 	race := loadTestPackage(t, "examples/race")
 	for _, fn := range []*ssa.Function{
 		pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
 		fixed.Func("HelperArg"), loops.Func("spin"), loops.Func("limitEdge"),
-		race.Func("PageHits"), race.Func("Restore"),
+		race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
 	} {
 		name := fn.Name()
 		code, err := (typed.Config{Depth: 1}).Compile(fn, name)
@@ -126,7 +133,7 @@ func TestTypedStandalone(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
-	checkOverlaySuite(t, dir, "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters")
+	checkOverlaySuite(t, dir, "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits")
 }
 
 func TestTypedRejections(t *testing.T) {
@@ -170,6 +177,10 @@ func typedMachine(fn *ssa.Function, code []byte) compiler.Source {
   }
   m := @st.Machine[@worldSSA]{
    Initial:initial,
+   Terminal:func(w @worldSSA)error{
+    for i:=range w.Actors{if !w.Actors[i].Done(){return @st.Deadlock(i)}}
+    return nil
+   },
    Actors: len(initial.Actors),
    Access: func(s @worldSSA,id int)@st.Access{return access(&s,id)},
    Mutation: &@st.Mutation[@worldSSA]{
@@ -187,9 +198,10 @@ func typedMachine(fn *ssa.Function, code []byte) compiler.Source {
     for i:=range w.Actors{
      s:=&w.Actors[i]
      if s.Limited {return @st.Limitation("typed execution limit")}
-     msg,assertion:=s.Fault()
+     msg,panicType,assertion:=s.Fault()
      if assertion {return @st.Violation(msg)}
-     if msg!="" {return @st.NewModelPanic(msg,"string")}
+     if panicType!="" {return @st.NewModelPanic(msg,panicType)}
+     if msg!=""{return @st.Fault(msg)}
     }
     if site:=w.Invariant();site!=""{return @st.Violation(site)}
     return nil

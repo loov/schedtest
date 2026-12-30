@@ -33,7 +33,7 @@ func TestSnapshot(t *testing.T) {
 func TestFaults(t *testing.T) {
 	var a HelperArg
 	a.Resume(0, 0)
-	if msg, assertion := a.Actors[0].Fault(); !assertion || a.Actors[0].Limited || msg == "" {
+	if msg, _, assertion := a.Actors[0].Fault(); !assertion || a.Actors[0].Limited || msg == "" {
 		t.Fatal(a)
 	}
 	var initial FramePairFault
@@ -45,7 +45,7 @@ func TestFaults(t *testing.T) {
 			t.Fatal(label, n)
 		}
 		s.Resume(0, 0)
-		if msg, assertion := s.Actors[0].Fault(); assertion || s.Actors[0].Limited || (msg != "") != (variant == 1) {
+		if msg, _, assertion := s.Actors[0].Fault(); assertion || s.Actors[0].Limited || (msg != "") != (variant == 1) {
 			t.Fatal(s)
 		}
 	}
@@ -75,7 +75,10 @@ func TestInstructionLimit(t *testing.T) {
 	}
 }
 
-func hasFault(s interface{ Fault() (string, bool) }) bool { msg, _ := s.Fault(); return msg != "" }
+func hasFault(s interface{ Fault() (string, string, bool) }) bool {
+	msg, _, _ := s.Fault()
+	return msg != ""
+}
 
 func TestSharedCounters(t *testing.T) {
 	var initial PageHits
@@ -114,5 +117,25 @@ func TestSharedCounters(t *testing.T) {
 	r.Resume(0, 0)
 	if r.Invariant() == "" {
 		t.Fatal("missed overwrite")
+	}
+}
+
+func TestMutexExits(t *testing.T) {
+	var cycle Cycle
+	for range 2 {
+		for id := range cycle.Actors {
+			cycle.Resume(id, 0)
+		}
+	}
+	for id := range cycle.Actors {
+		if label, n := cycle.Offer(id); label != "lock" || n != 0 || cycle.Actors[id].Done() {
+			t.Fatal(id, cycle)
+		}
+	}
+	var s Double
+	s.Resume(0, 0)
+	s.Resume(0, 0)
+	if msg, typ, assertion := s.Actors[0].Fault(); msg == "" || typ != "" || assertion || !s.Actors[0].Done() {
+		t.Fatal(s)
 	}
 }

@@ -60,7 +60,7 @@ func (c *compiler) emit() ([]byte, error) {
 	if c.depth > 0 {
 		c.line("callers [%d]%s", c.depth, word(len(c.pc)))
 	}
-	c.line("fault %s", word(len(c.blocks)+len(c.failures)))
+	c.line("fault %s", word(len(c.blocks)+len(c.failures)+c.unlocks))
 	c.line("}")
 	c.line("var %sLabels = [...]string{", c.world)
 	for _, actor := range c.entries {
@@ -69,7 +69,11 @@ func (c *compiler) emit() ([]byte, error) {
 	c.line("}")
 	c.line("func (w *%s) Offer(id int)(string,int){ switch w.Actors[id].pc { case 0:return %sLabels[id],1", c.world, c.world)
 	for _, g := range c.offers {
-		c.line("case %d: return %q,%d", g.pc, g.label, g.count)
+		if cell := c.blocked[g.pc]; cell != nil {
+			c.line("case %d: if w.Shared.%s{return %q,0};return %q,1", g.pc, cell.field, g.label, g.label)
+		} else {
+			c.line("case %d: return %q,%d", g.pc, g.label, g.count)
+		}
 	}
 	c.line("}; return \"\",0 }")
 	c.line("func (w *%s) Resume(id,variant int){s:=&w.Actors[id]", c.world)
@@ -121,21 +125,23 @@ func (c *compiler) emit() ([]byte, error) {
 		}
 	}
 	c.line("}")
-	c.line("func (s *%s) Fault()(string,bool){switch s.fault{", c.name)
+	c.line("func(s *%s) Done()bool{return s.pc==%d}", c.name, len(c.pc)+1)
+	c.line("func (s *%s) Fault()(string,string,bool){switch s.fault{", c.name)
 	for i, f := range c.faults {
-		c.line("case %d: return %q,%t", i+1, f.text, f.assertion)
+		c.line("case %d: return %q,%q,%t", i+1, f.text, f.panicType, f.assertion)
 	}
-	c.line("};return \"\",false}")
+	c.line("};return \"\",\"\",false}")
 	return format.Source(c.out.Bytes())
 }
 
 type fault struct {
+	panicType string
 	text      string
 	assertion bool
 }
 
-func (c *compiler) fail(text string, assertion bool) {
-	c.faults = append(c.faults, fault{text, assertion})
+func (c *compiler) fail(f fault) {
+	c.faults = append(c.faults, f)
 	c.line("*s=%s{fault:%d,pc:%d};return", c.name, len(c.faults), len(c.pc)+1)
 }
 
@@ -172,8 +178,8 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 	case *ssa.Panic:
 		msg, _ := literal(x.X.(*ssa.MakeInterface).X)
 		pos := x.Parent().Prog.Fset.Position(x.Pos())
-		fault := fmt.Sprintf("%s:%d %s: panic: %s", filepath.Base(pos.Filename), pos.Line, x.Parent().Name(), msg)
-		c.fail(fault, false)
+		message := fmt.Sprintf("%s:%d %s: panic: %s", filepath.Base(pos.Filename), pos.Line, x.Parent().Name(), msg)
+		c.fail(fault{text: message, panicType: "string"})
 	case *ssa.Call:
 		c.emitCall(x, after[x])
 	case *ssa.Return:
@@ -201,12 +207,16 @@ func (c *compiler) restore(live []spill) {
 }
 
 func (c *compiler) emitCall(x *ssa.Call, live []spill) {
+	if obj := x.Call.StaticCallee().Object(); obj != nil && (obj == c.mutex.lock || obj == c.mutex.unlock) {
+		c.emitMutex(x)
+		return
+	}
 	if x.Call.StaticCallee().Object() == c.index {
 		c.line("%s=id", c.vars[x])
 		return
 	}
 	if failure, ok := c.failures[x]; ok {
-		c.fail(failure, true)
+		c.fail(fault{text: failure, assertion: true})
 		return
 	}
 	pc := c.pc[x]
