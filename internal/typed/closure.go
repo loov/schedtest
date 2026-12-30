@@ -14,6 +14,7 @@ import (
 // captures. The constructor site identifies the instance even when a
 // helper forwards one callback and returns a pointer from another.
 type closureFactory struct {
+	borrowed bool
 	literals []*ssa.MakeClosure
 	bindings []ssa.Value
 	exposed  map[*ssa.Function]ssa.Value
@@ -109,10 +110,26 @@ func inspectFactory(ret *ssa.Return) *closureFactory {
 				f.bindings = append(f.bindings, b)
 			}
 			t := a.Type().(*types.Pointer).Elem()
-			if _, callback := t.Underlying().(*types.Signature); !scalar(t) && !callback {
-				return nil
-			}
 			free := body.FreeVars[i]
+			if _, callback := t.Underlying().(*types.Signature); !scalar(t) && !callback {
+				switch u := t.Underlying().(type) {
+				case *types.Pointer:
+					if !scalar(u.Elem()) {
+						return nil
+					}
+				case *types.Slice:
+					if !scalar(u.Elem()) {
+						return nil
+					}
+				default:
+					return nil
+				}
+				if !readOnlyCapture(free) {
+					return nil
+				}
+				f.borrowed = true
+				continue
+			}
 			for _, use := range *free.Referrers() {
 				switch x := use.(type) {
 				case *ssa.DebugRef:
@@ -217,6 +234,9 @@ func (c *compiler) bindEnvironments() error {
 		}
 		if len(calls) < 2 {
 			continue
+		}
+		if factory.borrowed {
+			return at(fn, fn.Pos(), "need one constructor for a borrowed capture")
 		}
 		var index strings.Builder
 		index.WriteString("[...]int{")
@@ -336,4 +356,52 @@ func (c *compiler) callSelected(x *ssa.Call, choices []*ssa.Function) error {
 		c.variable(x)
 	}
 	return c.linkCall(x)
+}
+
+// A callback can read through a captured slice or pointer and pass
+// that binding to a nested literal. Rebinding it would invalidate the
+// original array or element selected by the constructor.
+func readOnlyCapture(v *ssa.FreeVar) bool {
+	for _, use := range *v.Referrers() {
+		switch x := use.(type) {
+		case *ssa.DebugRef:
+		case *ssa.UnOp:
+			if x.Op != token.MUL {
+				return false
+			}
+		case *ssa.MakeClosure:
+			for i, b := range x.Bindings {
+				if b == v && !readOnlyCapture(x.Fn.(*ssa.Function).FreeVars[i]) {
+					return false
+				}
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// A checked offset returned by a helper has to survive the factory
+// frame. Save the reference in the actor like any other pointer slot.
+func (c *compiler) captureReference(p *ssa.Parameter) {
+	store, ok := singleUser(p).(*ssa.Store)
+	if !ok || store.Val != p || c.refs.slots[store.Addr] {
+		return
+	}
+	a, ok := store.Addr.(*ssa.Alloc)
+	if !ok || !a.Heap {
+		return
+	}
+	ret := singleReturn(p.Parent())
+	if ret == nil {
+		return
+	}
+	f := inspectFactory(ret)
+	if f == nil || !f.borrowed || !slices.Contains(f.bindings, ssa.Value(a)) {
+		return
+	}
+	c.cells[a] = c.referenceSlot()
+	c.refs.slots[a] = true
+	c.omit[a] = true
 }

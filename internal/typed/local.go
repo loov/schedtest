@@ -281,7 +281,17 @@ func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 		return true
 	}
 	if _, slice := t.Underlying().(*types.Slice); slice {
-		return false
+		if f := c.factories[a.Parent()]; f == nil || !f.borrowed {
+			return false
+		}
+		p, ok := store.Val.(*ssa.Parameter)
+		if !ok {
+			return false
+		}
+		v := c.cells[p]
+		if v == nil || !v.array || v.length != nil || v.indexValue != nil || v.backing == nil || v.backing.indexValue != nil {
+			return false
+		}
 	}
 	p := store.Val
 	switch src := p.(type) {

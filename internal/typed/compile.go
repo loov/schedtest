@@ -403,7 +403,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 	}
 	for _, b := range fn.Blocks {
 		for _, ins := range c.code(b) {
-			if a, ok := ins.(*ssa.Alloc); ok {
+			if a, ok := ins.(*ssa.Alloc); ok && !c.refs.slots[a] {
 				c.bindPointer(a)
 			}
 			if field, ok := ins.(*ssa.FieldAddr); ok {
@@ -1058,6 +1058,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 					continue
 				}
 				if c.referenceParam(p, i, args[i]) {
+					c.captureReference(p)
 					if !c.bindReference(p) {
 						return at(fn, x.Pos(), "need a stable pointer parameter")
 					}

@@ -56,9 +56,9 @@ func TestTypedValueMethods(t *testing.T) {
 }
 
 func TestTypedClosureResults(t *testing.T) {
-	rejectTyped(t, structDir, "nilClosureResult")
-	checkTyped(t, structDir, false, []typedFixture{{"CounterPair", graph(10, 11, 2, 2)}})
-	checkTyped(t, structDir, true, []typedFixture{{"CounterPair", graph(38, 39, 2, 2)}})
+	rejectTyped(t, structDir, "nilClosureResult", "ReplaceView", "RedirectPointer")
+	checkTyped(t, structDir, false, []typedFixture{{"CounterPair", graph(10, 11, 2, 2)}, {"ViewCallbacks", graph(60, 122, 64, 280)}})
+	checkTyped(t, structDir, true, []typedFixture{{"CounterPair", graph(38, 39, 2, 2)}, {"ViewCallbacks", graph(1359, 2720, 1363, 0)}})
 }
 
 func TestTypedLocalCaptures(t *testing.T) {
