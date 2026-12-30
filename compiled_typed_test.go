@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/typed"
 	"golang.org/x/tools/go/ssa"
@@ -391,6 +392,17 @@ func settingsFromAnalysis(fn *ssa.Function, a *analysis) (typed.Config, error) {
 	return typed.Config{Globals: cfg.Globals, Invariant: cfg.Invariant, PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
 }
 
+func emitTypedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (compiler.Source, error) {
+	if frame != nil {
+		return nil, fmt.Errorf("%s: typed snapshots choose their own stack layout", fn)
+	}
+	cfg, err := settingsFromAnalysis(fn, a)
+	if err != nil {
+		return nil, err
+	}
+	return cfg.Machine(fn)
+}
+
 func typedBenchmark(fn *ssa.Function) ([]byte, error) {
 	cfg, err := typedSettings(fn, false)
 	if err != nil {
@@ -498,24 +510,20 @@ func checkTypedWorkflow(t *testing.T, dir string, roots, tests []string) {
 
 	for _, name := range roots {
 		fn := pkg.Func(name)
-		layout, err := (setupRequest{host: fn}).layout(link.blocks)
-		if err != nil {
-			t.Fatal(err)
+		for _, shared := range []bool{false, true} {
+			r := setupRequest{host: fn, shared: shared, specialize: emitTypedTemplate}
+			layout, err := r.layout(link.blocks)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if layout.fixed == nil {
+				t.Fatalf("%s (shared=%t) has no typed snapshot: %v", fn, shared, layout.rejection)
+			}
+			addr := setupPosition(pkg.Pkg.Path(), fn)
+			if err := c.register(addr, selection{shared: shared}, layout, ""); err != nil {
+				t.Fatal(err)
+			}
 		}
-		cfg, err := typedSettings(fn, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		layout.fixed, err = cfg.Machine(fn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		prefix, err := c.factory(layout.fixed, layout.inputs, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		addr := setupPosition(pkg.Pkg.Path(), fn)
-		c.index.add(addr, selection{}, layout.binding(c, addr, false, prefix))
 	}
 	if err := c.finish(); err != nil {
 		t.Fatal(err)

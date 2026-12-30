@@ -29,6 +29,17 @@ func FromPointer(s *st.Scenario, n *int) {
 
 func TestCaseIsolation(t *testing.T) {
 	st.Run(t, func(t *testing.T) {
+		for _, mode := range []st.ModelMode{st.ModelOptimized, st.ModelReference, st.ModelCompare} {
+			p := 2
+			m, err := st.CompileCaseWithConfig(st.ModelConfig{Mode: mode, SharedMemory: true}, &p, FromPointer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stats, err := m.Explore(st.Options{Exhaustive: true})
+			if err != nil || !stats.Complete || stats.Runs != 5 || p != 2 {
+				t.Fatal(mode, p, stats, err)
+			}
+		}
 		x := &input{Count: 2, Next: 3, Limit: 2}
 		first, err := st.CompileCase(x, Pick)
 		if err != nil {

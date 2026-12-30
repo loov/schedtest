@@ -69,7 +69,7 @@ func TestUnusedSentinelVariant(t *testing.T) {
 	}{
 		{"setup", true}, {"withInput", true}, {"identities", false},
 	} {
-		r := setupRequest{host: pkg.Func(tc.name), variant: v, specialize: true}
+		r := setupRequest{host: pkg.Func(tc.name), variant: v, specialize: emitFixedTemplate}
 		layout, err := r.layout(frameShapes{})
 		src, reuse := layout.fixed, layout.unchanged
 		if err != nil || reuse != tc.reuse || (len(src) == 0) != tc.reuse {
@@ -96,7 +96,7 @@ func TestVariantPackageReuse(t *testing.T) {
 		if v.pkg != pkg || v.sites != nil {
 			t.Fatal("reloaded or reindexed unedited package")
 		}
-		r := setupRequest{host: fn, variant: v, specialize: true}
+		r := setupRequest{host: fn, variant: v, specialize: emitFixedTemplate}
 		if layout, err := r.layout(frameShapes{}); err != nil || len(layout.fixed) == 0 {
 			t.Fatalf("specializing %s returned %d bytes, %v", replacement, len(layout.fixed), err)
 		}
@@ -127,13 +127,13 @@ func TestVariantConcurrentEmission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := v.emitFixed(fn, a)
+		want, err := v.emitFixed(fn, a, emitFixedTemplate)
 		if err != nil {
 			t.Fatal(err)
 		}
 		emitters = append(emitters, func() {
 			for range 4 {
-				got, err := v.emitFixed(fn, a)
+				got, err := v.emitFixed(fn, a, emitFixedTemplate)
 				if err != nil || !bytes.Equal(got, want) {
 					t.Errorf("replacement %s changed during emission: %v", name, err)
 					return
@@ -166,7 +166,7 @@ func TestFixedVariantReplacements(t *testing.T) {
 		cfg := ModelConfig{SharedMemory: tc.shared, Replace: tc.replace}
 		v := loadVariant(pkg, gosource.Package{}, nil, sourceVariant{config: cfg}, nil)
 		fn := pkg.Func(tc.name)
-		r := setupRequest{host: fn, variant: v, specialize: true}
+		r := setupRequest{host: fn, variant: v, specialize: emitFixedTemplate}
 		layout, err := r.layout(frameShapes{})
 		if err != nil || len(layout.fixed) == 0 {
 			t.Errorf("%s shared=%t: got %d bytes of fixed code, %v", tc.name, tc.shared, len(layout.fixed), err)
@@ -295,7 +295,7 @@ func TestFixedLeafReplacement(t *testing.T) {
 	v := loadVariant(pkg, gosource.Package{}, nil, sourceVariant{config: cfg}, nil)
 	for _, name := range []string{"shallow", "deep"} {
 		for _, variant := range []*variantBuild{nil, v} {
-			r := setupRequest{host: pkg.Func(name), variant: variant, specialize: true}
+			r := setupRequest{host: pkg.Func(name), variant: variant, specialize: emitFixedTemplate}
 			layout, err := r.layout(frameShapes{})
 			if err != nil || len(layout.fixed) == 0 {
 				t.Errorf("%s replaced=%t: missing fixed specialization: %v", name, variant != nil, err)

@@ -77,7 +77,10 @@ func (c *packageCompiler) compile(meta gosource.Package, pkg *ssa.Package, frame
 	programScopes.Store(prog, newScopes(prog))
 	defer programScopes.Delete(prog)
 	// Fixed factories use predeclared identifiers in the host scope.
-	specialize := pkg == c.host && !testingSchedtest(pkg) && !c.shadow
+	var specialize snapshotEmitter
+	if pkg == c.host && !testingSchedtest(pkg) && !c.shadow {
+		specialize = emitFixedTemplate
+	}
 	for _, host := range roots {
 		r := setupRequest{host: host, frame: frames[host], variant: v, specialize: specialize}
 		if err := c.add(meta.ImportPath, r); err != nil {
@@ -104,7 +107,7 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 	}
 	layout, err := r.layout(c.blocks)
 	var prefix string
-	if compiler.TestHost != nil && r.specialize && r.variant == nil {
+	if compiler.TestHost != nil && r.specialize != nil && r.variant == nil {
 		prefix = compiler.TestHost.Bind(r.host, compiler.TestLayout{
 			Shared: r.shared, Fixed: layout.fixed != nil, Rejected: errors.Join(err, layout.rejection),
 		})
@@ -114,7 +117,12 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 		c.index.add(addr, key, compiler.Fragment("@st.Rejected(%q,%s)", err.Error(), gosource.Bool(errors.As(err, new(Limitation)))))
 		return nil
 	}
+	return c.register(addr, key, layout, prefix)
+}
+
+func (c *packageCompiler) register(addr setupAddress, key selection, layout setupLayout, prefix string) error {
 	if layout.fixed != nil {
+		var err error
 		prefix, err = c.factory(layout.fixed, layout.inputs, prefix)
 		if err != nil {
 			return err
@@ -124,10 +132,13 @@ func (c *packageCompiler) add(importPath string, r setupRequest) error {
 	return nil
 }
 
+type snapshotEmitter func(fn *ssa.Function, a *analysis, frame *ssa.Function) (compiler.Source, error)
+
 type setupRequest struct {
-	host, frame        *ssa.Function
-	variant            *variantBuild
-	shared, specialize bool
+	host, frame *ssa.Function
+	variant     *variantBuild
+	shared      bool
+	specialize  snapshotEmitter
 }
 
 type setupLayout struct {
@@ -167,13 +178,13 @@ func (r setupRequest) layout(blocks frameShapes) (out setupLayout, err error) {
 	out.inputs = len(host.Params) - 1
 	out.linear = historyArgs(host) != nil
 	out.features, err = blocks.collect(a)
-	if err != nil || !r.specialize || out.linear || len(fn.FreeVars) != 0 || cfg.FreshGlobals || len(cfg.Pools) != 0 {
+	if err != nil || r.specialize == nil || out.linear || len(fn.FreeVars) != 0 || cfg.FreshGlobals || len(cfg.Pools) != 0 {
 		return out, err
 	}
 	if v != nil {
-		out.fixed, err = v.emitFixed(fn, a)
+		out.fixed, err = v.emitFixed(fn, a, r.specialize)
 	} else {
-		out.fixed, err = emitFixedTemplate(fn, &a, r.frame)
+		out.fixed, err = r.specialize(fn, &a, r.frame)
 	}
 	if err != nil && r.frame == nil {
 		out.rejection = err
