@@ -127,6 +127,8 @@ type offer struct {
 }
 
 type compiler struct {
+	elements             int64
+	tracked              map[*cell]int
 	lastPC               int
 	cond                 condOps
 	inputType            string

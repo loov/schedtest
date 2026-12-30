@@ -241,6 +241,10 @@ func TestTypedMutex(t *testing.T) {
 	})
 }
 
+func TestTypedHistogram(t *testing.T) {
+	checkTyped(t, "examples/indexed", false, []typedFixture{{"Latency", graph(1014, 2994, 1990, 0)}})
+}
+
 func TestTypedArrays(t *testing.T) {
 	checkTyped(t, sliceDir, false, []typedFixture{
 		{"Direct", graph(5, 5, 2, 2)}, {"Offset", graph(3, 3, 1, 1)},

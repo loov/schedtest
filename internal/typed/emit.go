@@ -89,7 +89,12 @@ func (c *compiler) emit() []byte {
 		}
 	}
 	c.line("}; return \"\",0 }")
-	c.line("func (w *%s) Resume(id,variant int){s:=&w.Actors[id]", c.world)
+	if len(c.tracked) != 0 {
+		c.line("func(w *%s) Resume(id,variant int){w.resume(id,variant,nil)}", c.world)
+		c.line("func(w *%s) resume(id,variant int,j *%s){s:=&w.Actors[id]", c.world, fixed.Fragment("@st.Journal"))
+	} else {
+		c.line("func (w *%s) Resume(id,variant int){s:=&w.Actors[id]", c.world)
+	}
 	if c.levels == nil {
 		c.line("depth:=s.depth")
 	}
@@ -272,6 +277,7 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 			dst = dst.target.length
 		}
 		c.line("%s=%s", dst.reference(), c.expr(x.Val))
+		c.touch(dst)
 	case *ssa.UnOp:
 		if x.Op == token.MUL {
 			if v := c.cells[x]; v != nil {
@@ -350,6 +356,9 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	}
 	if kind, _, dst := c.atomicOp(x); kind != "" {
 		fixed.EmitAtomic(c.line, kind, dst.reference(), x, c.expr)
+		if kind != "Load" {
+			c.touch(dst)
+		}
 		if len(c.gaps) > 0 && !c.observers[x.Parent()] {
 			c.line("acted=true")
 		}

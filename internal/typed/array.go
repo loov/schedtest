@@ -11,6 +11,21 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// All views share the same element cells. Materialize them on demand
+// so a large histogram does not need a compiler object for each bucket.
+func (v *cell) member(i int) *cell {
+	if !v.array {
+		return v.members[i]
+	}
+	a := v.backing
+	i += v.offset
+	if a.members[i] == nil {
+		suffix := "[" + strconv.Itoa(i) + "]"
+		a.members[i] = &cell{typ: a.typ.Underlying().(*types.Array).Elem(), field: a.field + suffix, label: a.label + suffix, backing: a, subscript: strconv.Itoa(i)}
+	}
+	return a.members[i]
+}
+
 func nonnegative(v ssa.Value, fallback int) int {
 	if v == nil {
 		return fallback
@@ -48,7 +63,7 @@ func (c *compiler) view(x *ssa.Slice) bool {
 	if lo < 0 || lo > hi || hi > end || end > cap(base.members) {
 		return false
 	}
-	c.cells[x] = &cell{typ: x.Type(), array: true, field: base.field, offset: base.offset + lo, members: base.members[lo:hi:end]}
+	c.cells[x] = &cell{typ: x.Type(), array: true, backing: base.backing, field: base.field, offset: base.offset + lo, members: base.members[lo:hi:end]}
 	return true
 }
 
@@ -123,7 +138,7 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 		}
 	}
 	c.variable(x)
-	c.cells[x] = &cell{typ: x.Type().Underlying().(*types.Pointer).Elem(), field: fmt.Sprintf("%s[%s]", base.field, c.vars[x])}
+	c.cells[x] = &cell{typ: x.Type().Underlying().(*types.Pointer).Elem(), backing: base.backing, subscript: c.vars[x], field: fmt.Sprintf("%s[%s]", base.field, c.vars[x])}
 	return true
 }
 

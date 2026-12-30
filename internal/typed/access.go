@@ -50,7 +50,7 @@ func (c *compiler) journal() journal {
 				for _, member := range v.members {
 					mask |= add("Shared." + member.field)
 				}
-				j.storage[v.members[0]] = mask
+				j.storage[v] = mask
 				j.columns |= mask
 				j.first |= mask & -mask
 				j.shared |= mask
@@ -59,10 +59,11 @@ func (c *compiler) journal() journal {
 			mask := add("Shared." + v.field)
 			j.shared |= mask
 			j.storage[v] = mask
-			if v.array {
-				for _, child := range v.members {
-					j.storage[child] = mask
+			if v.array && len(v.members) > 64 && len(c.appends) == 0 && len(c.deferred) == 0 {
+				if c.tracked == nil {
+					c.tracked = map[*cell]int{}
 				}
+				c.tracked[v] = len(j.fields) - 1
 			}
 		}
 	} else if len(c.shared) > 0 {
@@ -72,22 +73,22 @@ func (c *compiler) journal() journal {
 }
 
 func (c *compiler) storeMask(j journal, addr ssa.Value) uint64 {
-	if j.storage == nil {
-		return j.shared
+	v := c.cells[addr]
+	if v != nil && v.backing != nil {
+		v = v.backing
 	}
-	if m := j.storage[c.cells[addr]]; m != 0 {
-		return m
-	}
-	if a, ok := addr.(*ssa.IndexAddr); ok {
-		// All elements of a view share one backing, including when
-		// the offset is chosen by a worker at run time.
-		if base := c.cells[a.X]; base != nil && base.array && len(base.members) > 0 {
-			if m := j.storage[base.members[0]]; m != 0 {
-				return m
-			}
-		}
+	if mask := j.storage[v]; mask != 0 {
+		return mask
 	}
 	return j.shared
+}
+
+// Once a field has one Touch the journal trusts every write to have
+// its own Touch, including writes through a slice or a helper argument.
+func (c *compiler) touch(v *cell) {
+	if field, ok := c.tracked[v.backing]; ok {
+		c.line("j.Touch(%d,%s)", field, v.subscript)
+	}
 }
 
 func channelMask(ch *channel) uint64 {
@@ -97,11 +98,18 @@ func channelMask(ch *channel) uint64 {
 	return uint64(1) << ch.id
 }
 
-func (c *compiler) emitAccess(src *link.Source) {
-	j := c.journal()
+func (c *compiler) emitAccess(src *link.Source, j journal) {
 	src.Line("bind:=func(j *@st.Journal,w *@worldSSA){")
-	for _, field := range j.fields {
-		src.Line("@st.TrackPart(j,&w.%s)", field)
+	arrays := map[int]bool{}
+	for _, i := range c.tracked {
+		arrays[i] = true
+	}
+	for i, field := range j.fields {
+		if arrays[i] {
+			src.Line("@st.TrackArray(j,w.%s[:])", field)
+		} else {
+			src.Line("@st.TrackPart(j,&w.%s)", field)
+		}
 	}
 	src.Line("for i:=range w.Actors{@st.TrackPart(j,&w.Actors[i])}}")
 	src.Line("access:=func(s *@worldSSA,id int)@st.Access{")

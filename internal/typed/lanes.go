@@ -47,7 +47,7 @@ func (s *initializer) declareLanes(x *ssa.Call, infer bool) error {
 		return at(x.Parent(), x.Pos(), "incompatible lane ranges")
 	}
 	if column != nil {
-		if slices.ContainsFunc(s.lanes.columns, func(v *cell) bool { return v.members[0] == column.members[0] }) {
+		if slices.ContainsFunc(s.lanes.columns, func(v *cell) bool { return v.backing == column.backing }) {
 			return at(x.Parent(), x.Pos(), "duplicate lane column")
 		}
 		s.lanes.columns = append(s.lanes.columns, column)
@@ -224,7 +224,7 @@ func (c *compiler) rowOrder(src *fixed.Source) {
 		compare("w.Actors[i]."+name, "w.Actors[j]."+name, l.fields[name])
 	}
 	for _, col := range l.columns {
-		compare("w.Shared."+col.field+"[i]", "w.Shared."+col.field+"[j]", col.members[0].typ)
+		compare("w.Shared."+col.field+"[i]", "w.Shared."+col.field+"[j]", col.member(0).typ)
 	}
 	src.Line("return false}")
 	src.Line("m.Canonical=func(w @worldSSA)@worldSSA{for k:=1;k<len(w.Actors);k++{for i:=k;i>0&&less(&w,i,i-1);i--{")
@@ -247,5 +247,5 @@ func (c *compiler) privateColumn(v *cell) bool {
 	if l == nil || !l.exchange || !v.array || len(v.members) != l.count {
 		return false
 	}
-	return slices.ContainsFunc(l.columns, func(col *cell) bool { return v.members[0] == col.members[0] })
+	return slices.ContainsFunc(l.columns, func(col *cell) bool { return v.backing == col.backing })
 }

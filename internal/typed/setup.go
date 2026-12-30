@@ -22,6 +22,8 @@ type entry struct {
 }
 
 type cell struct {
+	backing        *cell
+	subscript      string
 	locker, reader *cell
 	input          string
 	body           closure
@@ -317,7 +319,9 @@ func (c *compiler) emitWorld(actorSize int64) {
 	for _, v := range c.shared {
 		if v.array {
 			for _, child := range v.members {
-				assign(child)
+				if child != nil {
+					assign(child)
+				}
 			}
 		} else {
 			assign(v)
@@ -351,13 +355,20 @@ func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, err
 		case *types.Pointer, *types.Slice, *types.Signature:
 			return v, nil
 		}
-		if array, ok := t.Underlying().(*types.Array); ok && array.Len() <= 4096 && scalar(array.Elem()) {
+		if array, ok := t.Underlying().(*types.Array); ok && array.Len() <= 65536 && scalar(array.Elem()) {
+			c.elements += array.Len()
+			if c.elements > 1<<20 {
+				return nil, at(x.Parent(), x.Pos(), "too many setup array elements")
+			}
+			v.backing = v
 			v.array = true
 			v.field = fmt.Sprintf("X%d", len(c.shared))
 			c.shared = append(c.shared, v)
 			v.members = make([]*cell, array.Len())
-			for i := range v.members {
-				v.members[i] = &cell{typ: array.Elem(), field: fmt.Sprintf("%s[%d]", v.field, i), label: fmt.Sprintf("%s[%d]", label, i)}
+			if array.Len() <= 64 {
+				for i := range v.members {
+					v.member(i)
+				}
 			}
 			return v, nil
 		}
@@ -421,7 +432,7 @@ func (c *compiler) address(addr ssa.Value) *cell {
 	base := c.address(parent)
 	if base != nil && index >= int64(len(base.members)) {
 		if x, ok := addr.(*ssa.IndexAddr); ok && c.guardedIndex(x, base, int(index)) {
-			v := base.members[:cap(base.members)][index]
+			v := base.member(int(index))
 			c.cells[addr] = v
 			return v
 		}
@@ -429,7 +440,7 @@ func (c *compiler) address(addr ssa.Value) *cell {
 	if base == nil || index < 0 || index >= int64(len(base.members)) {
 		return nil
 	}
-	v := base.members[index]
+	v := base.member(int(index))
 	c.cells[addr] = v
 	return v
 }

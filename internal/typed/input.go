@@ -77,8 +77,8 @@ func inputLayout(t types.Type) bool {
 func (v *cell) setInput(expr string) {
 	switch t := v.typ.Underlying().(type) {
 	case *types.Array:
-		for i, child := range v.members {
-			child.setInput(fmt.Sprintf("%s[%d]", expr, i))
+		for i := range v.members {
+			v.member(i).setInput(fmt.Sprintf("%s[%d]", expr, i))
 		}
 	case *types.Struct:
 		for i, child := range v.members {
