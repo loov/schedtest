@@ -237,7 +237,7 @@ func TestCompiledDeclared(t *testing.T) {
 // every selection to start and pass, including each declared group in
 // the inventory. The corpus drivers build their own binaries.
 func runRemainingTests(t *testing.T, dir, bin string) {
-	list := exec.CommandContext(t.Context(), bin, "-test.list=^(Test|Fuzz)")
+	list := exec.CommandContext(t.Context(), bin, "-test.list="+modelTestList)
 	list.Dir = dir
 	out, err := list.Output()
 	if err != nil {
@@ -254,11 +254,7 @@ func runRemainingTests(t *testing.T, dir, bin string) {
 	}
 	var selected []string
 	var tests, fuzz int
-	for _, name := range strings.Fields(string(out)) {
-		switch name {
-		case "TestGoStdlib", "TestGoCorpus", "TestXSyncCorpus":
-			continue
-		}
+	for _, name := range modelWorkflows(string(out)) {
 		if strings.HasPrefix(name, "Fuzz") {
 			fuzz++
 		} else {

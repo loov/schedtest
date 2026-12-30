@@ -11,11 +11,13 @@ import (
 	"testing"
 )
 
+var corpusTests = []string{"TestGoCorpus", "TestGoStdlib", "TestXSyncCorpus"}
+
 func TestCompiledCorpus(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_CORPUS") == "" {
 		t.Skip("set SCHEDTEST_STUDY_CORPUS to compile the Go corpus")
 	}
-	for _, name := range []string{"TestGoCorpus", "TestGoStdlib", "TestXSyncCorpus"} {
+	for _, name := range corpusTests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			cmd := exec.CommandContext(t.Context(), "go", "test", "-tags="+boundaryTag, "-json", "-count=1", "-timeout=30m", "-run", "^"+name+"$", ".")
@@ -55,7 +57,28 @@ func TestCompiledCorpus(t *testing.T) {
 	}
 }
 
-const workflowPattern = "^Test.*(Binding|Case|Linear|History|Script|Overlay|Replac|Shared|Timer|Alias|Suspend|Contract|Replay|Panic|Cancel|Select|Recover|Channel|Mutex|Checkpoint|Reduce|Budget|Inline)"
+// The corpus drivers build their own binaries. Every other test and
+// fuzz seed belongs to the workflow audit, including newly added ones.
+const modelTestList = "^(Test|Fuzz)"
+
+func modelWorkflows(list string) []string {
+	var names []string
+	for line := range strings.Lines(list) {
+		name := strings.TrimSpace(line)
+		if (strings.HasPrefix(name, "Test") || strings.HasPrefix(name, "Fuzz")) && !slices.Contains(corpusTests, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func TestModelWorkflows(t *testing.T) {
+	list := "TestSum\nTestGoCorpus\nTestGoStdlib\nTestXSyncCorpus\nTestGoCorpusExtra\nFuzzSum\nok  pkg  0.1s\n"
+	want := []string{"TestSum", "TestGoCorpusExtra", "FuzzSum"}
+	if got := modelWorkflows(list); !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
 
 // Run the model workflows through the same variant builder as the
 // full package audit. The examples already call Run directly.
@@ -72,21 +95,12 @@ func TestCompiledWorkflows(t *testing.T) {
 		})
 	}
 	t.Run("model", func(t *testing.T) {
-		cmd := exec.CommandContext(t.Context(), "go", "test", "-tags="+boundaryTag, "-list", workflowPattern, "./internal/modeltest")
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-tags="+boundaryTag, "-list", modelTestList, "./internal/modeltest")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
-		var names []string
-		for line := range strings.Lines(string(out)) {
-			if strings.HasPrefix(line, "Test") {
-				names = append(names, strings.TrimSpace(line))
-			}
-		}
-		if len(names) == 0 {
-			t.Fatal("no model workflows")
-		}
-		for name := range runDeclaredVariants(t, names) {
+		for name := range runDeclaredVariants(t, modelWorkflows(string(out))) {
 			add("github.com/loov/schedtest/internal/modeltest", name, "pass")
 		}
 	})
@@ -115,7 +129,7 @@ type testWorkflow struct{ pkg, test string }
 
 func runTestWorkflows(t *testing.T, pkg string) map[testWorkflow]string {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-timeout=15m", "-run", workflowPattern, pkg)
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-timeout=15m", pkg)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	data, runErr := cmd.Output()
