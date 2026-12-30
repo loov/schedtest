@@ -22,6 +22,7 @@ type entry struct {
 }
 
 type cell struct {
+	table                  *table
 	register               *ssa.Alloc
 	initialNow             bool
 	columns                []*cell
@@ -107,6 +108,10 @@ func (c *compiler) setup(setup *ssa.Function, cfg Config, start, group types.Obj
 func (s *initializer) instruction(ins ssa.Instruction) error {
 	c, setup := s.compiler, ins.Parent()
 	switch x := ins.(type) {
+	case *ssa.MakeMap:
+		return c.makeTable(x, false)
+	case *ssa.MapUpdate:
+		return s.mapUpdate(x)
 	case *ssa.MakeInterface:
 		if c.address(x) != nil {
 			return nil
@@ -168,6 +173,13 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 				return nil
 			}
 			switch v.typ.Underlying().(type) {
+			case *types.Map:
+				if val.table == nil || v.target != nil {
+					return at(setup, x.Pos(), "need an immutable map binding")
+				}
+				v.target = val
+				val.label = v.label
+				return nil
 			case *types.Signature:
 				if v.target != nil || val.body.fn == nil {
 					return at(setup, x.Pos(), "need an immutable callback")
@@ -289,6 +301,9 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 }
 
 func (c *compiler) storageType(v *cell) types.Type {
+	if v.table != nil {
+		return v.table.typ(false)
+	}
 	t := v.typ.Underlying()
 	if fixed.IsTime(v.typ) {
 		return c.instantType()
@@ -419,7 +434,7 @@ func (c *compiler) allocate(x ssa.Value, t types.Type, label string) (*cell, err
 			}
 			v.target = &cell{typ: t, ch: &channel{id: -1, elem: elem}}
 			return v, nil
-		case *types.Pointer, *types.Slice, *types.Signature:
+		case *types.Map, *types.Pointer, *types.Slice, *types.Signature:
 			return v, nil
 		}
 		if array, ok := t.Underlying().(*types.Array); ok && array.Len() <= 64 {

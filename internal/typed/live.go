@@ -76,6 +76,10 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 					case *ssa.Phi:
 						delete(live, x)
 						continue
+					case *ssa.Next:
+						if m := c.mapOps[x]; m != nil && m.local != nil {
+							add(m.local)
+						}
 					case *ssa.Defer:
 						for _, v := range c.capturedOffsets(x) {
 							add(v)

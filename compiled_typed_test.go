@@ -493,6 +493,7 @@ func TestTypedStandalone(t *testing.T) {
 }
 
 func TestTypedRejections(t *testing.T) {
+	rejectTyped(t, "internal/compilertest/maps", "Rebound", "Unsupported", "NilWrite", "CheckWrite", "Growing", "TooLarge", "UnknownSize", "MapEscape", "ChangedOperand")
 	rejectTyped(t, variantsDir, "panicReceiver")
 	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic")
 	rejectTyped(t, loopDir, "checkPastEnd", "checkAfterLoop", "checkRecurse", "checkWrite", "checkDifferentCells")
@@ -708,4 +709,16 @@ func checkTypedPackage(t *testing.T, dir, source string, roots, tests []string) 
 	for _, name := range tests {
 		t.Run(name, func(t *testing.T) { requireTest(t, dir, bin, name) })
 	}
+}
+
+func TestTypedMaps(t *testing.T) {
+	const dir = "internal/compilertest/maps"
+	checkTyped(t, dir, false, []typedFixture{
+		{"Alias", graph(6, 7, 2, 2)}, {"Merge", graph(8, 12, 6, 6)},
+		{"Range", graph(5, 5, 3, 3)}, {"Group", graph(26, 54, 29, 90)},
+		{"Repeated", graph(1, 1, 1, 1)}, {"LocalRange", graph(8, 12, 5, 6)}, {"LocalDead", graph(3, 4, 2, 2)},
+	})
+	checkTyped(t, dir, true, []typedFixture{
+		{"Alias", graph(21, 22, 2, 2)}, {"Merge", graph(30, 57, 29, 90)}, {"Range", graph(13, 13, 3, 3)},
+	})
 }

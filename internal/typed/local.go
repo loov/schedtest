@@ -43,6 +43,12 @@ func (c *compiler) localVariable(addr ssa.Value) bool {
 }
 
 func (c *compiler) localType(v ssa.Value) types.Type {
+	switch x := v.(type) {
+	case *ssa.Range:
+		return c.mapOps[x].typ(true)
+	case *ssa.MakeMap:
+		return c.mapAt(x).typ(false)
+	}
 	if t := c.concrete[v]; t != nil {
 		return t.Underlying()
 	}

@@ -149,6 +149,8 @@ type offer struct {
 }
 
 type compiler struct {
+	maps                 []*table
+	mapOps               map[ssa.Instruction]*table
 	concrete             map[ssa.Value]types.Type
 	methods              map[*ssa.Call]*ssa.Function
 	replacements         map[*ssa.Function]*ssa.Function
@@ -338,6 +340,12 @@ func (c *compiler) scan(fn *ssa.Function) error {
 		}
 		c.blocks[b] = len(c.blocks)
 		for _, ins := range c.code(b) {
+			if ok, err := c.mapOperation(ins); ok {
+				if err != nil {
+					return err
+				}
+				continue
+			}
 			if ok, err := c.timerOperation(ins); err != nil {
 				return err
 			} else if ok {
@@ -398,7 +406,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				if c.comm[tuple] != nil && signal(x.Type()) {
 					continue
 				}
-				if (call || c.comm[tuple] != nil) && registerType(x.Type()) {
+				if (call || c.comm[tuple] != nil || c.mapOps[tuple] != nil) && registerType(x.Type()) {
 					c.variable(x)
 					continue
 				}
@@ -671,6 +679,9 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 				continue
 			}
 			if v := c.cells[args[i]]; v != nil && v.length == nil {
+				if v.table != nil && v.table.local != nil {
+					return at(fn, x.Pos(), "local map passed to helper")
+				}
 				if v.indexValue != nil {
 					if !c.bindElement(p, v) {
 						return at(fn, x.Pos(), "need an element of a single backing array")

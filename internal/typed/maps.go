@@ -1,0 +1,234 @@
+package typed
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"strings"
+
+	fixed "github.com/loov/schedtest/internal/compiler"
+	"golang.org/x/tools/go/ssa"
+)
+
+// Every alias refers to the same table. Only its contents can change.
+// A private table lives in an ordinary register and spills like an array.
+type table struct {
+	name      string
+	key, elem types.Type
+	capacity  int
+	iter      bool
+	storage   *cell
+	local     *ssa.MakeMap
+}
+
+func (c *compiler) makeTable(x *ssa.MakeMap, local bool) error {
+	typ := x.Type().Underlying().(*types.Map)
+	if !scalar(typ.Key()) || !scalar(typ.Elem()) {
+		return at(x.Parent(), x.Pos(), "need scalar map keys and values")
+	}
+	t := &table{name: fmt.Sprintf("%sMap%d", c.world, len(c.maps)), key: typ.Key().Underlying(), elem: typ.Elem().Underlying()}
+	v := &cell{typ: x.Type(), table: t, label: "map"}
+	t.storage = v
+	c.maps = append(c.maps, t)
+	c.cells[x] = v
+	if local {
+		t.local = x
+		c.variable(x)
+	} else {
+		v.field = fmt.Sprintf("X%d", len(c.shared))
+		c.shared = append(c.shared, v)
+	}
+	return nil
+}
+
+func (m *table) reserve(x *ssa.MapUpdate, n int) error {
+	if n > 1024-m.capacity {
+		return at(x.Parent(), x.Pos(), "map exceeds snapshot budget")
+	}
+	m.capacity += n
+	return nil
+}
+
+func (c *compiler) mapAt(x ssa.Value) *table {
+	if v := c.cells[x]; v != nil {
+		return v.table
+	}
+	return nil
+}
+
+func (s *initializer) mapUpdate(x *ssa.MapUpdate) error {
+	m := s.mapAt(x.Map)
+	key, val := s.operand(x.Key), s.operand(x.Value)
+	if m == nil || key == "" || val == "" {
+		return at(x.Parent(), x.Pos(), "need a known initial map entry")
+	}
+	if err := m.reserve(x, 1); err != nil {
+		return err
+	}
+	s.initCode = append(s.initCode, fmt.Sprintf("%s.put(%s,%s)", m.storage.reference(), key, val))
+	return nil
+}
+
+// Size a snapshot by the maximum number of insertions. Repeated
+// assignments of a literal key can consume only one slot, even in a
+// recursive helper. For computed keys bound the entire actor invocation.
+func (c *compiler) insert(m *table, x *ssa.MapUpdate) error {
+	if _, constant := x.Key.(*ssa.Const); constant {
+		return m.reserve(x, 1)
+	}
+	if !c.actors[x.Parent()] {
+		return at(x.Parent(), x.Pos(), "need a bounded map insertion")
+	}
+	n := 1
+	if !singleVisit(x.Block()) {
+		n = c.loopCost(x.Parent(), 1)
+	}
+	if m.local == nil {
+		count := 0
+		for _, e := range c.entries {
+			if e.fn == x.Parent() {
+				count++
+			}
+		}
+		if count > 1024/n {
+			return at(x.Parent(), x.Pos(), "need a bounded map insertion")
+		}
+		n *= count
+	}
+	return m.reserve(x, n)
+}
+
+func (c *compiler) mapOperation(ins ssa.Instruction) (bool, error) {
+	var m *table
+	switch x := ins.(type) {
+	case *ssa.MakeMap:
+		if c.observers[x.Parent()] {
+			return false, nil
+		}
+		return true, c.makeTable(x, true)
+	case *ssa.Lookup:
+		m = c.mapAt(x.X)
+		if m != nil && !x.CommaOk {
+			c.variable(x)
+		}
+	case *ssa.MapUpdate:
+		if m = c.mapAt(x.Map); m != nil {
+			if c.observers[x.Parent()] {
+				return false, nil
+			}
+			if err := c.insert(m, x); err != nil {
+				return true, err
+			}
+		}
+	case *ssa.Range:
+		if m = c.mapAt(x.X); m != nil {
+			c.variable(x)
+			m.iter = true
+		}
+	case *ssa.Next:
+		if it, ok := x.Iter.(*ssa.Range); ok && !x.IsString {
+			m = c.mapOps[it]
+		}
+	case *ssa.Call:
+		b, ok := x.Call.Value.(*ssa.Builtin)
+		if !ok || len(x.Call.Args) == 0 {
+			return false, nil
+		}
+		m = c.mapAt(x.Call.Args[0])
+		if m == nil {
+			return false, nil
+		}
+		switch b.Object() {
+		case types.Universe.Lookup("len"):
+			c.variable(x)
+		case types.Universe.Lookup("clear"), types.Universe.Lookup("delete"):
+			if c.observers[x.Parent()] {
+				return true, at(x.Parent(), x.Pos(), "map mutation in check")
+			}
+		default:
+			return false, nil
+		}
+	}
+	if m == nil {
+		return false, nil
+	}
+	if c.mapOps == nil {
+		c.mapOps = map[ssa.Instruction]*table{}
+	}
+	c.mapOps[ins] = m
+	return true, nil
+}
+
+func (m *table) emit(c *compiler) {
+	cursor := ""
+	if m.iter {
+		cursor = m.name + "Iter"
+	}
+	fixed.EmitTable(c.line, m.name, cursor, m.key.String(), m.elem.String(), m.key.(*types.Basic).Info()&types.IsBoolean != 0, m.capacity)
+}
+
+// Mirror the generated types so layout and spills use their actual size.
+func (m *table) typ(cursor bool) types.Type {
+	name := m.name
+	keys := types.NewArray(m.key, int64(m.capacity))
+	fields := []types.Type{types.Typ[types.Int], keys, types.NewArray(m.elem, int64(m.capacity))}
+	if cursor {
+		name += "Iter"
+		fields = []types.Type{keys, types.Typ[types.Int], types.Typ[types.Int]}
+	}
+	var vars []*types.Var
+	for i, t := range fields {
+		vars = append(vars, types.NewField(token.NoPos, nil, fmt.Sprintf("F%d", i), t, false))
+	}
+	return types.NewNamed(types.NewTypeName(token.NoPos, nil, name, nil), types.NewStruct(vars, nil), nil)
+}
+
+// The SSA extracts need not be consecutive. Assign all projections
+// where the tuple is produced, before a later instruction can suspend.
+func (c *compiler) tuple(v ssa.Value, count int, expr string) {
+	names := make([]string, count)
+	for i := range names {
+		names[i] = fmt.Sprintf("result%d", i)
+	}
+	c.line("{%s:=%s", strings.Join(names, ","), expr)
+	for _, n := range names {
+		c.line("_=%s", n)
+	}
+	for _, result := range results(v) {
+		i := 0
+		if e, ok := result.(*ssa.Extract); ok {
+			i = e.Index
+		}
+		c.line("%s=%s", c.vars[result], names[i])
+	}
+	c.line("}")
+}
+
+func (c *compiler) emitMap(m *table, ins ssa.Instruction) {
+	dst := m.storage.reference()
+	if m.local != nil {
+		dst = c.vars[m.local]
+	}
+	if c.memory && len(c.gaps) > 0 && !c.observers[ins.Parent()] {
+		c.line("acted=true")
+	}
+	switch x := ins.(type) {
+	case *ssa.Lookup:
+		c.tuple(x, 2, fmt.Sprintf("%s.get(%s)", dst, c.expr(x.Index)))
+	case *ssa.MapUpdate:
+		c.line("%s.put(%s,%s)", dst, c.expr(x.Key), c.expr(x.Value))
+	case *ssa.Range:
+		c.line("%s=%sIter{keys:%s.keys,n:%s.n}", c.vars[x], m.name, dst, dst)
+	case *ssa.Next:
+		c.tuple(x, 3, fmt.Sprintf("%s.next(&%s)", dst, c.vars[x.Iter]))
+	case *ssa.Call:
+		switch x.Call.Value.(*ssa.Builtin).Object() {
+		case types.Universe.Lookup("delete"):
+			c.line("%s.remove(%s)", dst, c.expr(x.Call.Args[1]))
+		case types.Universe.Lookup("clear"):
+			c.line("%s=%s{}", dst, m.name)
+		case types.Universe.Lookup("len"):
+			c.line("%s=%s.n", c.vars[x], dst)
+		}
+	}
+}

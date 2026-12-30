@@ -68,6 +68,9 @@ func (c *compiler) emit() []byte {
 	c.depth = c.stackDepth()
 	c.levels = c.staticStack()
 	c.metered = c.needsMeter()
+	for _, m := range c.maps {
+		m.emit(c)
+	}
 	c.channelCode()
 	c.emitLeaves()
 	c.emitChecks()
@@ -301,6 +304,14 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 	c.execute(ins, after)
 }
 func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
+	if m := c.mapOps[ins]; m != nil {
+		c.emitMap(m, ins)
+		return
+	}
+	if x, ok := ins.(*ssa.MakeMap); ok {
+		c.line("%s=%s{}", c.vars[x], c.mapAt(x).name)
+		return
+	}
 	if tm := c.timerOps[ins]; tm != nil {
 		c.emitTimer(ins, tm)
 		return
