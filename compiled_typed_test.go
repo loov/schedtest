@@ -1092,9 +1092,19 @@ func TestTypedDeferredResults(t *testing.T) {
 
 func TestTypedPanicPayloads(t *testing.T) {
 	checkTyped(t, "internal/compilertest/selectcase", false, []typedFixture{{"ExpectOuter", graph(5, 6, 2, 2)}, {"UnexpectedHelper", graph(5, 6, 2, 2)}})
-	checkTyped(t, structDir, false, []typedFixture{{"PayloadTypes", graph(8, 13, 6, 6)}, {"PayloadRuntime", graph(7, 11, 5, 5)}})
+	checkTyped(t, structDir, false, []typedFixture{
+		{"PayloadTypes", graph(8, 13, 6, 6)},
+		{"PayloadRuntime", graph(7, 11, 5, 5)},
+		{"PayloadReplacement", graph(4, 6, 3, 3)},
+		{"PayloadPaused", graph(4, 4, 1, 1)},
+	})
 	checkTyped(t, "internal/compilertest/selectcase", true, []typedFixture{{"ExpectOuter", graph(22, 23, 2, 2)}, {"UnexpectedHelper", graph(22, 23, 2, 2)}})
-	checkTyped(t, structDir, true, []typedFixture{{"PayloadTypes", graph(108, 113, 6, 6)}, {"PayloadRuntime", graph(52, 56, 5, 5)}})
+	checkTyped(t, structDir, true, []typedFixture{
+		{"PayloadTypes", graph(108, 113, 6, 6)},
+		{"PayloadRuntime", graph(52, 56, 5, 5)},
+		{"PayloadReplacement", machineChecks{graph: graphCheck(8, 10, 3, 3, 2)}},
+		{"PayloadPaused", graph(10, 10, 1, 1)},
+	})
 }
 
 func TestTypedRecoveredValues(t *testing.T) {

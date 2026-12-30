@@ -32,20 +32,12 @@ func (c *compiler) discardsRecovery(body *ssa.Function) bool {
 	return ok && b.Object() == types.Universe.Lookup("recover")
 }
 
-// The first registration runs last. On recovery there is no remaining
-// work in this frame, so we can branch directly to SSA's recovery block.
+// A successful recovery replaces the pending exit. Earlier defers may
+// still pause or raise a new panic before the implicit return.
 func (c *compiler) planRecovery(d *ssa.Defer) bool {
 	fn := d.Parent()
-	if d.Block() != fn.Blocks[0] || len(d.Call.Args) != 0 {
+	if d.Block() != fn.Blocks[0] || len(d.Call.Args) != 0 || c.recoveries[fn].d != nil {
 		return false
-	}
-	for _, ins := range c.code(d.Block()) {
-		if ins == d {
-			break
-		}
-		if _, earlier := ins.(*ssa.Defer); earlier {
-			return false
-		}
 	}
 	r := recovery{d: d}
 	if lit, ok := d.Call.Value.(*ssa.MakeClosure); ok {
@@ -105,7 +97,7 @@ func (c *compiler) skipRecovery(b *ssa.BasicBlock) bool {
 	return b == b.Parent().Recover && len(b.Preds) == 0 && c.recoveries[b.Parent()].landing == 0
 }
 
-func (c *compiler) emitRecovery(r recovery, i int) {
+func (c *compiler) emitRecovery(r recovery) {
 	c.line("panicking:=s.panicking(exit)")
 	if r.missing != nil {
 		// The defer consumes a panic, or raises its own on normal return.
@@ -135,7 +127,7 @@ func (c *compiler) emitRecovery(r recovery, i int) {
 		c.line("exit=%d}", c.lastPC+1)
 		return
 	}
-	c.line("s.pending[level]&^=1<<%d;s.pc=%d", i, r.landing)
+	c.line("exit=%d;s.pc=0", r.landing)
 	if c.levels == nil {
 		c.line("clear(s.callers[level:]);s.depth=%s(level)", word(c.depth).String())
 	}
@@ -145,7 +137,7 @@ func (c *compiler) emitRecovery(r recovery, i int) {
 	if c.payload {
 		c.line("s.payload=0")
 	}
-	c.line("return true}")
+	c.line("}")
 }
 
 // A recovered panic returns to the caller in the same scheduler step,

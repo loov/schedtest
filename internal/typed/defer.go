@@ -93,9 +93,15 @@ func (c *compiler) resumeDefers() {
 	for _, x := range c.exits {
 		c.line("case %d:goto resume%d", c.pc[x], c.pc[x])
 	}
+	for _, d := range c.deferred {
+		if r := c.recoveries[d.Parent()]; r.d == d && r.landing != 0 {
+			c.line("case %d:w.release(id,s,%s,s.exit%s)", r.landing, c.level(d.Parent()), c.passActed())
+		}
+	}
 	c.line("default:w.release(id,s,len(s.pending)-1,s.exit%s)", c.passActed())
+	c.line("}")
 	c.resumeRecovery()
-	c.line("return}")
+	c.line("return")
 }
 
 func (c *compiler) runDefers(x *ssa.RunDefers, live []spill) {
@@ -133,7 +139,7 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 	for i, d := range c.deferred {
 		c.line("if s.pending[level]&(1<<%d)!=0{", i)
 		if r := c.recoveries[d.Parent()]; r.d == d {
-			c.emitRecovery(r, i)
+			c.emitRecovery(r)
 		} else if call, ok := c.deferredCalls[d]; ok {
 			if call.consume {
 				// A later defer recovered the panic. Earlier registrations
@@ -203,7 +209,7 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 		}
 		c.line("s.pending[level]&^=1<<%d}", i)
 	}
-	c.line("if exit<=%d{return true}", c.lastPC)
+	c.line("if exit<=%d{s.pc=exit;return true}", c.lastPC)
 	// A panic skips the normal return. Drop the frame's private
 	// storage before a caller can recover and expose another snapshot.
 	for _, a := range c.localOwners {

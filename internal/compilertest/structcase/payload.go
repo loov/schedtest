@@ -121,3 +121,21 @@ func TextPanic(s *st.Scenario) {
 		}
 	})
 }
+
+// A paused cleanup must resume in the recovering helper even when its
+// caller has its own pending cleanup.
+func PayloadPaused(s *st.Scenario) {
+	s.Go("caller", func(a *st.Actor) {
+		defer func() { a.Step("outer") }()
+		var got any
+		func() {
+			defer func() { a.Step("inner") }()
+			defer func() { got = recover() }()
+			panic(3)
+		}()
+		if got != 3 {
+			panic("lost recovery")
+		}
+		a.Step("continued")
+	})
+}
