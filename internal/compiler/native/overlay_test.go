@@ -467,24 +467,6 @@ func start(r *sched.Scheduler) {
 	}
 }
 
-// TestOverlayDetachedDirective checks that the overlay and the generator agree
-// on which comments are directives.
-func TestOverlayDetachedDirective(t *testing.T) {
-	overlayModule(t, map[string]string{
-		"box.go": overlayBox,
-		"box_test.go": `package box
-import "github.com/loov/schedtest"
-//schedtest:scenario
-
-func Fill(s *schedtest.Scenario) {}
-`,
-	})
-	_, err := Overlay(gosource.Build{}, ".", t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), "box_test.go:3:1: //schedtest:scenario must be in the doc comment") {
-		t.Fatal("expected a detached directive error", err)
-	}
-}
-
 // TestOverlayLineComment checks that a //line comment does not hide that
 // a native directive is in a test file.
 func TestOverlayLineComment(t *testing.T) {
@@ -500,11 +482,10 @@ func TestOverlayLineComment(t *testing.T) {
 // TestExternalTestDirectiveScan distinguishes directives in external tests
 // from examples inside string literals.
 func TestExternalTestDirectiveScan(t *testing.T) {
-	const scenario = "package box\nimport (\"testing\"; \"github.com/loov/schedtest\")\n//schedtest:scenario Fill Box.put*2\nfunc TestFill(t *testing.T){ newFill().Test(t, schedtest.Options{}) }\n"
 	for _, tt := range []struct{ internal, xtest, want string }{
-		{scenario, "package box_test\nconst doc = `\n//schedtest:scenario Q Box.put\n`\n", ""},
-		{scenario, "package box_test\n//schedtest:scenario\n\nfunc Fill() {}\n", "external test"},
-		{"package box\n", "package box_test\n//schedtest:scenario\n\nfunc Fill() {}\n", "external test"},
+		{overlayNative, "package box_test\nconst doc = `\n//schedtest:native\n`\n", ""},
+		{overlayNative, "package box_test\n//schedtest:native\n", "external test"},
+		{"package box\n", "package box_test\n//schedtest:native\n", "external test"},
 	} {
 		overlayModule(t, map[string]string{"box.go": overlayBox, "box_test.go": tt.internal, "doc_test.go": tt.xtest})
 		_, err := Overlay(gosource.Build{}, ".", t.TempDir())
@@ -516,21 +497,15 @@ func TestExternalTestDirectiveScan(t *testing.T) {
 
 // TestDirectiveErrors checks for misplaced directives alongside valid ones.
 func TestDirectiveErrors(t *testing.T) {
-	const valid = "package box\nimport \"github.com/loov/schedtest\"\n//schedtest:scenario Fill Box.put*2\ntype num struct{ N int }\nvar _ schedtest.Options\n"
+	const valid = "package box\n//schedtest:requires n > 0\nfunc helper(n int) {}\n"
 	for _, tt := range []struct{ file, text, want string }{
-		{"box_test.go", "//schedtest:actor\n\nfunc Lost(a *schedtest.Actor, w *num){ a.Step(\"x\"); w.N++ }", ":6:1: //schedtest:actor must be in the doc comment"},
-		{"box_test.go", "//schedtest:actr\nfunc Lost(a *schedtest.Actor, w *num){ a.Step(\"x\"); w.N++ }", "unknown directive //schedtest:actr"},
-		{"box_test.go", "// schedtest:actor\nfunc Lost(a *schedtest.Actor, w *num){ a.Step(\"x\"); w.N++ }", "without a space"},
-		{"box_test.go", "///schedtest:actor\nfunc Lost(a *schedtest.Actor, w *num){ a.Step(\"x\"); w.N++ }", "write //schedtest:actor with two slashes"},
-		{"box_test.go", "//schedtest:actor Lost\nfunc Lost(a *schedtest.Actor, w *num){ a.Step(\"x\"); w.N++ }", "//schedtest:actor takes no arguments"},
-		{"box_test.go", "//schedtest:state\n\ntype other struct{ N int }", "//schedtest:state must be in the doc comment"},
-		{"box_test.go", "//schedtest:queued\n\n//schedtest:scenario\nfunc Lost(s *schedtest.Scenario){ ch := make(chan int, 1); s.Go(\"a\", func(a *schedtest.Actor){ ch <- 1 }) }", "//schedtest:queued must be next to //schedtest:scenario"},
-		{"box_test.go", "//schedtest:atomic\nfunc helper(a *schedtest.Actor,w *num){a.Step(\"x\");w.N++}", "//schedtest:atomic must be in the doc comment of a method"},
-		{"box_test.go", "//schedtest:atomic\n\nfunc (n *num) add(){ n.N++ }", "//schedtest:atomic must be in the doc comment"},
+		{"box_test.go", "//schedtest:nativ", ":4:1: unknown directive //schedtest:nativ"},
+		{"box_test.go", "// schedtest:native", "without a space"},
+		{"box_test.go", "///schedtest:native", "write //schedtest:native with two slashes"},
 		{"box_test.go", "//schedtest:native all\nfunc helper(){}", "//schedtest:native takes no arguments"},
 		{"native.go", "//schedtest:native\n", "//schedtest:native must be in a test file"},
-		{"x_test.go", "//schedtest:scenari\n", "unknown directive //schedtest:scenari"},
-		{"x_test.go", "//schedtest:atomic Box.put\n", "external test packages cannot hold //schedtest:atomic"},
+		{"x_test.go", "//schedtest:nativ\n", "unknown directive //schedtest:nativ"},
+		{"x_test.go", "//schedtest:native\n", "external test packages cannot hold //schedtest:native"},
 	} {
 		files := map[string]string{"box.go": overlayBox, "box_test.go": valid}
 		switch tt.file {
@@ -565,7 +540,7 @@ func (b *box) add(n int) {
 `
 	overlayModule(t, map[string]string{
 		"box.go":      overlayBox + contracts,
-		"box_test.go": "package box\n//schedtest:scenario\tFill\tBox.put*2\n//schedtest:requires n > 0\nfunc helper(n int) {}\n",
+		"box_test.go": "package box\n//schedtest:requires n > 0\nfunc helper(n int) {}\n",
 		"x_test.go":   "package box_test\nimport \"sync\"\n" + contracts,
 	})
 	if _, err := Overlay(gosource.Build{}, ".", t.TempDir()); err != nil {

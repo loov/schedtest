@@ -14,7 +14,14 @@ import (
 
 // nativeFile reports whether the file requests native method wrappers.
 func nativeFile(file *ast.File) bool {
-	return slices.ContainsFunc(file.Comments, func(group *ast.CommentGroup) bool { return marked(group, "native") })
+	for _, group := range file.Comments {
+		for _, c := range group.List {
+			if name, args, _ := gosource.Directive(c.Text); name == "native" && args == "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // nativeCalls saves the actor and wraps native calls. The receiver

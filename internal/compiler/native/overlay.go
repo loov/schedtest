@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/loov/schedtest/internal/gosource"
@@ -47,135 +45,37 @@ func stage(dir, dst string, code []byte, replace map[string]string) error {
 	return nil
 }
 
-// A generated encoder starts with pointers to the world and State.
-// A native wrapper starts with pointers to Actor and the receiver.
-// Both are ordinary functions. Plans also declare frames or register
-// themselves at package initialization.
-func helpersOnly(data []byte) bool {
-	file, err := parser.ParseFile(token.NewFileSet(), "", data, parser.SkipObjectResolution)
-	if err != nil {
-		return false
-	}
-	found := false
-	for _, decl := range file.Decls {
-		switch d := decl.(type) {
-		case *ast.GenDecl:
-			if d.Tok != token.IMPORT {
-				return false
-			}
-		case *ast.FuncDecl:
-			params := d.Type.Params.List
-			if d.Recv != nil || d.Type.TypeParams != nil || d.Body == nil || len(params) < 2 {
-				return false
-			}
-			for _, param := range params[:2] {
-				if _, ok := param.Type.(*ast.StarExpr); !ok {
-					return false
-				}
-			}
-			found = true
-		default:
-			return false
-		}
-	}
-	return found
-}
-
-// parseDirectives parses a source file and checks its directives. It
-// returns nil for a file without any, and for a file with a syntax error,
-// which go test reports with the rest of the build.
-func parseDirectives(name string, data []byte) (*token.FileSet, *ast.File) {
+// checkDirectives reports whether a file requests native gates. Leave
+// syntax errors to go test so it can report them with other build errors.
+func checkDirectives(name string, data []byte, external bool) (bool, error) {
 	if !bytes.Contains(data, []byte("schedtest:")) {
-		return nil, nil
+		return false, nil
 	}
 	fs := token.NewFileSet()
 	file, err := parser.ParseFile(fs, name, data, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
-		return nil, nil
+		return false, nil
 	}
-	return fs, file
-}
-
-// directives checks every //schedtest: comment in a file and reports
-// whether one asks for actors or plans, whether one asks for a state
-// encoder and whether the file wants native wrappers.
-func directives(fs *token.FileSet, file *ast.File) (plans, state, native bool, err error) {
 	if err := gosource.CheckDirectives(fs, file); err != nil {
-		return false, false, false, err
+		return false, err
 	}
-	// place maps the comments in declaration docs to the directives that
-	// have an effect there.
-	place := map[*ast.Comment][]string{}
-	attach := func(doc *ast.CommentGroup, tags ...string) {
-		if doc != nil {
-			for _, c := range doc.List {
-				place[c] = tags
-			}
-		}
-	}
-	for _, d := range file.Decls {
-		switch d := d.(type) {
-		case *ast.FuncDecl:
-			tags := []string{"actor", "scenario"}
-			if d.Recv != nil {
-				tags = append(tags, "atomic")
-			}
-			if marked(d.Doc, "scenario") {
-				tags = append(tags, "queued")
-			}
-			attach(d.Doc, tags...)
-		case *ast.GenDecl:
-			if d.Tok == token.TYPE {
-				attach(d.Doc, "state")
-				for _, spec := range d.Specs {
-					attach(spec.(*ast.TypeSpec).Doc, "state")
-				}
-			}
-		}
-	}
+	var gates bool
 	for _, group := range file.Comments {
 		for _, c := range group.List {
-			name, args, ok := gosource.Directive(c.Text)
-			if !ok {
+			tag, args, _ := gosource.Directive(c.Text)
+			if tag != "native" {
 				continue
 			}
-			fail := func(msg string) (bool, bool, bool, error) {
-				return false, false, false, fmt.Errorf("%v: //schedtest:%s %s", fs.Position(c.Pos()), name, msg)
+			switch {
+			case external:
+				return false, fmt.Errorf("%v: external test packages cannot hold //schedtest:native", fs.Position(c.Pos()))
+			case args != "":
+				return false, fmt.Errorf("%v: //schedtest:native takes no arguments", fs.Position(c.Pos()))
+			case !strings.HasSuffix(name, "_test.go"):
+				return false, fmt.Errorf("%v: //schedtest:native must be in a test file", fs.Position(c.Pos()))
 			}
-			switch name {
-			case "native":
-				if args != "" {
-					return fail("takes no arguments")
-				}
-				if !strings.HasSuffix(fs.File(c.Pos()).Name(), "_test.go") {
-					return fail("must be in a test file")
-				}
-				native = true
-			case "scenario", "atomic":
-				if args == "" && !slices.Contains(place[c], name) {
-					if name == "atomic" {
-						return fail("must be in the doc comment of a method")
-					}
-					return fail("must be in the doc comment of its declaration")
-				}
-				plans = plans || name == "scenario"
-			case "actor", "state", "queued":
-				if args != "" {
-					return fail("takes no arguments")
-				}
-				if !slices.Contains(place[c], name) {
-					if name == "queued" {
-						return fail("must be next to //schedtest:scenario in the doc comment of a function")
-					}
-					return fail("must be in the doc comment of its declaration")
-				}
-				if name == "state" {
-					state = true
-				} else {
-					plans = true
-				}
-			}
+			gates = true
 		}
 	}
-	return plans, state, native, nil
+	return gates, nil
 }

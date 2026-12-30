@@ -39,6 +39,12 @@ func Overlay(build gosource.Build, pattern, dir string) (string, error) {
 	return writeOverlay(filepath.Join(dir, "native.json"), replace)
 }
 
+// input pairs a source file with its name for package checking.
+type input struct {
+	name string
+	data []byte
+}
+
 func stageNative(pkg gosource.Package, dir string, replace map[string]string) (err error) {
 	defer catchDiagnostic(&err)
 	var inputs []input
@@ -49,23 +55,11 @@ func stageNative(pkg gosource.Package, dir string, replace map[string]string) (e
 		if err != nil {
 			return err
 		}
-		// Old commands replaced plans in the default file. Running that
-		// file unchanged can test a different version of the scenario.
-		if generatedFile(src) && !helpersOnly(src) {
-			return fmt.Errorf("%s:1: saved schedgen plan may be stale; migrate to Run or remove the generated file", name)
+		external := i >= len(pkg.GoFiles)+len(pkg.TestGoFiles)
+		if !external {
+			inputs = append(inputs, input{name, src})
 		}
-		if i >= len(pkg.GoFiles)+len(pkg.TestGoFiles) {
-			if err := checkExternalDirectives(name, src); err != nil {
-				return err
-			}
-			continue
-		}
-		inputs = append(inputs, input{name, src})
-		fs, file := parseDirectives(name, src)
-		if file == nil {
-			continue
-		}
-		_, _, gates, err := directives(fs, file)
+		gates, err := checkDirectives(name, src, external)
 		if err != nil {
 			return err
 		}

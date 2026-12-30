@@ -539,7 +539,7 @@ func directiveNamesCases() []loadCase {
 		{slashes + "schedtest:requires\tw > 0\nfunc f(v int) {}\n", "undefined: w"},
 		{slashes + "schedtest:requires\nfunc f(v int) {}\n", "requires: expected operand"},
 		{slashes + "schedtest:lockorder\tboundedQueue.mu\n", "write A.f < B.g or A.f by key"},
-		{slashes + "schedtest:actor\n" + slashes + "schedtest:requires v > 0\nfunc f(v int) {}\n", ""},
+		{slashes + "schedtest:ensures v > 0\n" + slashes + "schedtest:requires v > 0\nfunc f(v int) {}\n", ""},
 		{"func f(v int) {\n\t/*schedtest:assert v > 100*/\n}\n", "write //schedtest:assert as a line comment"},
 	}
 }

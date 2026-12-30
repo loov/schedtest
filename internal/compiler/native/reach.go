@@ -88,9 +88,6 @@ func (s *source) nativeReach() *nativeReach {
 	r.declared = s.methods()
 	var wrapped []functionValue // after the others, which name the code that runs
 	for _, file := range s.files {
-		if s.generated[file] {
-			continue
-		}
 		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
 			value, ok := n.(ast.Expr)
 			id, named := n.(*ast.Ident)

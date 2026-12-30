@@ -14,18 +14,15 @@ import (
 // directives names every //schedtest: directive. The model compiler and
 // native overlay both reject a name missing here.
 var directives = map[string]bool{
-	"actor": true, "atomic": true, "native": true, "queued": true, "scenario": true, "state": true,
+	"native": true,
 	"assert": true, "ensures": true, "invariant": true, "lockorder": true, "requires": true, "snapshot": true,
 }
 
 // IsContract reports whether the directive called name is a contract, which
 // only the model checks.
 func IsContract(name string) bool {
-	switch name {
-	case "assert", "ensures", "invariant", "lockorder", "requires", "snapshot":
-		return true
-	}
-	return false
+	return name != "native" && directives[name]
+
 }
 
 // Directive splits a //schedtest: comment into its name and arguments. Any
@@ -51,7 +48,7 @@ func directive(text string) (name, args string, ok bool) {
 
 // CheckDirectives rejects comments that look like a directive but that no
 // tool would read, because of a misspelled name, extra slashes or a space
-// after the slashes. Otherwise the check or actor they ask for would be missing
+// after the slashes. Otherwise the check or gate they ask for would be missing
 // without notice. With a space it can also be prose, so that is an error only
 // where the directive would have an effect.
 func CheckDirectives(fs *token.FileSet, file *ast.File) error {
@@ -121,30 +118,16 @@ func CheckDirectives(fs *token.FileSet, file *ast.File) error {
 // ident matches a Go identifier.
 const ident = `[\pL_][\pL_\p{Nd}]*`
 
-// methodArg matches Type.Method or Type.field, and actorArg an actor of a
-// scenario with its optional count or delay.
-var (
-	methodArg = regexp.MustCompile(`^` + ident + `\.` + ident + `$`)
-	actorArg  = regexp.MustCompile(`^` + ident + `(\.` + ident + `)?(\*\+?\d+|@\+?[\d.a-zµμ]+)?$`)
-)
+var methodArg = regexp.MustCompile(`^` + ident + `\.` + ident + `$`)
 
-// wellFormed reports whether args is empty or has the syntax of the
-// directive called name. A sentence that starts with the name of a directive
-// rarely does. Where it does, as in "scenario names actors", it counts as a
-// directive, since a missing check is worse than a comment to reword.
+// wellFormed distinguishes directive arguments from prose.
 func wellFormed(name, args string) bool {
 	if args == "" {
 		return true
 	}
 	switch name {
-	case "native", "actor", "queued", "state":
+	case "native":
 		return false
-	case "atomic":
-		return methodArg.MatchString(args)
-	case "scenario":
-		words := strings.Fields(args)
-		return len(words) > 1 && token.IsIdentifier(words[0]) &&
-			!slices.ContainsFunc(words[1:], func(word string) bool { return !actorArg.MatchString(word) })
 	case "lockorder":
 		args, _, _ = strings.Cut(args, "//")
 		words := strings.Fields(args)
@@ -174,13 +157,8 @@ func applies(file *ast.File, c *ast.Comment, name, args string) bool {
 	if !wellFormed(name, args) {
 		return false
 	}
-	switch name {
-	case "native":
+	if name == "native" {
 		return true
-	case "scenario", "atomic":
-		if args != "" {
-			return true
-		}
 	}
 	in := func(doc *ast.CommentGroup) bool { return doc != nil && slices.Contains(doc.List, c) }
 	for _, decl := range file.Decls {
@@ -193,7 +171,7 @@ func applies(file *ast.File, c *ast.Comment, name, args string) bool {
 			case d.Pos() <= c.Pos() && c.Pos() < d.End():
 				return false
 			case in(d.Doc):
-				return !slices.Contains([]string{"assert", "invariant", "snapshot", "state"}, name)
+				return name == "requires" || name == "ensures" || name == "lockorder"
 			}
 		case *ast.GenDecl:
 			if d.Tok != token.TYPE {
@@ -201,12 +179,12 @@ func applies(file *ast.File, c *ast.Comment, name, args string) bool {
 			}
 			for _, spec := range d.Specs {
 				if in(TypeDoc(d, spec.(*ast.TypeSpec))) {
-					return slices.Contains([]string{"invariant", "lockorder", "state"}, name)
+					return name == "invariant" || name == "lockorder"
 				}
 			}
 			if in(d.Doc) {
 				// The doc of a group belongs to none of its types.
-				return slices.Contains([]string{"lockorder", "state"}, name)
+				return name == "lockorder"
 			}
 		}
 	}
