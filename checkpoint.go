@@ -107,7 +107,7 @@ func (c *Checkpoint) UnmarshalBinary(b []byte) error {
 	}
 	defer c.release()
 	if !bytes.HasPrefix(b, []byte(checkpointHeader)) {
-		return fmt.Errorf("schedtest: incompatible checkpoint: the data has no checkpoint header, an older version may have saved it")
+		return fmt.Errorf("schedtest: missing checkpoint header")
 	}
 	// Damaged keys or frames could decode and resume to a complete result
 	// that skipped states.

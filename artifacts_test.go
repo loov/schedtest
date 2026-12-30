@@ -300,8 +300,11 @@ func TestSourceURLs(t *testing.T) {
 	}
 }
 
-func TestGeneratedSiteBoundary(t *testing.T) {
-	for site, name := range map[string]string{"actor name ./order test.go:42": "order test.go", "actor name file.go:23": "file.go", "load ./old.go:7 right.go:23": "right.go", "load ./old.go:7 ./right file.go:23": "right file.go"} {
+func TestLocationBoundary(t *testing.T) {
+	if got := Location("actor with spaces", struct{}{}); got != "actor with spaces {}" {
+		t.Errorf("changed actor label to %q", got)
+	}
+	for site, name := range map[string]string{"actor name ./order test.go:42": "order test.go", "actor name ./file.go:23": "file.go", "load ./old.go:7 ./right file.go:23": "right file.go"} {
 		if link := sourceLink(Location(site, struct{}{})); len(link) != 4 || link[1] != name {
 			t.Errorf("%q: %v", site, link)
 		}
@@ -480,17 +483,17 @@ func TestAmbiguousSourceLink(t *testing.T) {
 	runtime.Callers(1, pc[:])
 	native := sourceSite{"actor ./old.go:7 {PC:2}", pc[0]}
 	const label = "actor ./old.go:7 {label}"
-	legacy := Location(label+" right.go:23", struct{}{})
-	quoted, ok := strings.CutSuffix(legacy, " ./right.go:23 {}")
+	site := Location(label+" ./right.go:23", struct{}{})
+	quoted, ok := strings.CutSuffix(site, " ./right.go:23 {}")
 	if decoded, err := strconv.Unquote(quoted); !ok || err != nil || decoded != label {
-		t.Errorf("lost actor label in %q", legacy)
+		t.Errorf("lost actor label in %q", site)
 	}
 	for _, tt := range []struct {
 		site string
 		want string
 	}{
 		{native.String(), "artifacts_test.go#L"},
-		{legacy, "right.go#L23"},
+		{site, "right.go#L23"},
 		{Location("actor ./old.go:7 {label} ./right.go:23", struct{ PC int }{}), "right.go#L23"},
 		{Location("actor ./old.go:7 {PC:2} ./right.go:23", struct{ PC int }{}), "right.go#L23"},
 		{Location("actor ./right.go:23", struct{ Path string }{" ./old.go:7 {PC:2}"}), "right.go#L23"},

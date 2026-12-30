@@ -637,16 +637,10 @@ func (site sourceSite) String() string {
 }
 
 // Location renders the selected frame before a step, including unchanged
-// locals. Compiled machines call it only when explaining a failure.
+// locals. Separate the actor label from the source with " ./", as in
+// "worker ./queue.go:42".
 func Location(site string, frame any) string {
-	// Older plans join the label and base name with a space. The
-	// generator supplies an explicit boundary for names with spaces.
-	// A marker in the label need not belong to the trailing position.
 	mark := strings.LastIndex(site, " ./")
-	if i := strings.LastIndexByte(site, ' '); i >= 0 && (mark < 0 || strings.Contains(site[mark:i], ":")) {
-		site = site[:i+1] + "./" + site[i+1:]
-		mark = i
-	}
 	// A frame value can also contain a position. Escape a misleading
 	// label while we still know where the actual position starts.
 	if mark >= 0 && frameSource.MatchString(site[:mark]) {

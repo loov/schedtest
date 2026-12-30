@@ -1,8 +1,6 @@
 package schedtest
 
 import (
-	"bytes"
-	"encoding/gob"
 	"slices"
 	"strings"
 	"testing"
@@ -61,29 +59,11 @@ func TestCheckpointCorrupt(t *testing.T) {
 	if err := cp.UnmarshalBinary(data); err != nil {
 		t.Fatal(err)
 	}
-	if cp.UnmarshalBinary(data[1:]) == nil {
-		t.Error("accepted a missing byte")
+	if err := cp.UnmarshalBinary(data[len(checkpointHeader):]); err == nil || !strings.Contains(err.Error(), "missing checkpoint header") {
+		t.Errorf("checkpoint without a header: %v", err)
 	}
 	if st, err := m.Explore(Options{Checkpoint: cp}); err != nil || !st.Complete || st.States != 63 {
 		t.Errorf("%+v, %v", st, err)
-	}
-}
-
-// TestCheckpointOldVersion checks the message for a checkpoint from before
-// checksums, used or not. Its bytes end without one, which is not corruption.
-func TestCheckpointOldVersion(t *testing.T) {
-	for _, d := range []frontier{
-		{Version: 4, ID: "x", Seen: map[string]int{"a": 0}, Hits: map[Choice]int{{Label: "a"}: 1}},
-		{ID: "x"},
-	} {
-		var buf bytes.Buffer
-		if err := gob.NewEncoder(&buf).Encode(d); err != nil {
-			t.Fatal(err)
-		}
-		err := (&Checkpoint{ID: "x"}).UnmarshalBinary(buf.Bytes())
-		if err == nil || !strings.Contains(err.Error(), "incompatible checkpoint") {
-			t.Errorf("version %d: %v", d.Version, err)
-		}
 	}
 }
 
