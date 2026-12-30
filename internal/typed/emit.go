@@ -75,7 +75,9 @@ func (c *compiler) emit() []byte {
 		if c.condOffer(g) {
 			continue
 		}
-		if c.dynamic[g.ins] != nil {
+		if c.sleeping(g.ins) {
+			c.line(`case %d:if w.Actors[id].wake>w.Now{return "sleep",0};return "wake",1`, g.pc)
+		} else if c.dynamic[g.ins] != nil {
 			c.line("case %d:return %q,w.Actors[id].choices", g.pc, g.label)
 		} else if c.comm[g.ins] != nil {
 			c.line("case %d:return %schannelOfferSSA(&w.Channels,id)", g.pc, c.world)
@@ -224,6 +226,10 @@ func (c *compiler) recordFault(f fault) {
 }
 
 func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
+	if c.sleeping(ins) {
+		c.emitSleep(ins.(*ssa.Call), after[ins])
+		return
+	}
 	if c.cond.join[ins] != 0 {
 		c.emitWait(ins.(*ssa.Call), after[ins])
 		return

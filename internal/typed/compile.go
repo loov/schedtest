@@ -81,6 +81,9 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 		calls:     make(map[*ssa.Function][]*ssa.Call),
 		pc:        make(map[ssa.Instruction]int),
 	}
+	if pkg := setup.Prog.ImportedPackage("time"); pkg != nil {
+		c.sleep = pkg.Pkg.Scope().Lookup("Sleep")
+	}
 	if err := c.order(setup); err != nil {
 		return nil, err
 	}
@@ -131,6 +134,8 @@ type offer struct {
 }
 
 type compiler struct {
+	sleep                types.Object
+	clock                bool
 	once                 onceOps
 	groups               []actorGroup
 	frame                fields
@@ -519,6 +524,11 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	}
 	if c.observers[target] {
 		return at(fn, x.Pos(), "helper shared between actor and scenario check")
+	}
+	if c.sleep != nil && target.Object() == c.sleep {
+		c.clock = true
+		c.pause(x, "wake", 1)
+		return nil
 	}
 	if c.once.do != nil && target.Object() == c.once.do {
 		return c.onceCall(x)

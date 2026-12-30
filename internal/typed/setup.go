@@ -293,6 +293,9 @@ func (c *compiler) emitWorld(actorSize int64) {
 	if len(c.channels)+len(c.ops) > 0 {
 		c.line("Channels %sChannels", c.world)
 	}
+	if c.clock {
+		c.line("Now int64")
+	}
 	c.line("Shared struct{")
 	shared := fields{}
 	for _, table := range c.tables {
@@ -307,12 +310,18 @@ func (c *compiler) emitWorld(actorSize int64) {
 	sharedSize := c.fields(shared, wordAlign)
 	c.line("}; Actors [%d]%s", len(c.entries), c.name)
 	size := sharedSize + int64(len(c.entries))*actorSize
+	if c.clock {
+		size += 8
+	}
 	c.pad(size, c.copyAlign(size))
 	c.line("}")
 	if c.inputType == "" {
 		c.line("func(w *%s) Init(){", c.world)
 	} else {
 		c.line("func(w *%s) Init(input %s){", c.world, c.inputType)
+	}
+	if c.clock {
+		c.line("w.Now=1")
 	}
 	c.setupChannels()
 	var assign func(*cell)

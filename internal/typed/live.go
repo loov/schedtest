@@ -81,7 +81,7 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 					// Helper arguments already live in the callee and channel
 					// operands in the pending transfer when the actor pauses.
 					_, call := ins.(*ssa.Call)
-					consumed := call && !c.gates[ins] || c.comm[ins] != nil || c.dynamic[ins] != nil
+					consumed := call && !c.gates[ins] || c.sleeping(ins) || c.comm[ins] != nil || c.dynamic[ins] != nil
 					if consumed && c.pc[ins] != 0 {
 						after[ins] = maps.Clone(live)
 					}

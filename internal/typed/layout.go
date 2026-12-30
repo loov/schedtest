@@ -54,6 +54,9 @@ func (c *compiler) actorFields(fields fields) int64 {
 	pc := word(c.lastPC + 2 + len(c.faults))
 	c.line("type %sPC = %s", c.name, pc)
 	fields["pc"] = pc
+	if c.clock {
+		fields["wake"] = types.Typ[types.Int64]
+	}
 	if len(c.dynamic) > 0 {
 		fields["choices"] = types.Typ[types.Int]
 	}

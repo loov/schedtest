@@ -250,6 +250,17 @@ func TestTypedMatrix(t *testing.T) {
 	checkTyped(t, sliceDir, true, []typedFixture{{"MatrixCopy", graph(19, 19, 2, 2)}})
 }
 
+const clockDir = "internal/compilertest/clock"
+
+func TestTypedSleep(t *testing.T) {
+	checkTyped(t, clockDir, false, []typedFixture{
+		{"Sleepers", graph(67, 86, 27, 32)}, {"Saturate", graph(6, 6, 1, 1)},
+		{"Variable", machineChecks{graph: graphCheck(64, 104, 44, 124, 6)}},
+	})
+	checkTyped(t, clockDir, true, []typedFixture{{"Variable", machineChecks{graph: graphCheck(166, 288, 129, 3506, 10)}}})
+	checkTyped(t, "examples/mailbox", false, []typedFixture{{"Timed", graph(142, 308, 168, 3972)}})
+}
+
 func TestTypedTransfer(t *testing.T) {
 	checkTyped(t, "examples/rowbuffer", false, []typedFixture{{"transferFixed", graph(1387, 4332, 2946, 0)}, {"Transfer", graph(1387, 4332, 2946, 0)}})
 }
@@ -555,17 +566,20 @@ func TestTypedCoverage(t *testing.T) {
 // Exercise the real child lookup and both public search entry points.
 // Only typed factories are registered for the named setups.
 func TestTypedWorkflow(t *testing.T) {
+	t.Run("clock", func(t *testing.T) {
+		checkTypedWorkflow(t, clockDir, []string{"Sleepers", "DelayedWrite"}, []string{"TestClock", "TestClockHistory"})
+	})
 	t.Run("barrier", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/barrier", []string{"Batch"}, []string{"TestBatch"})
 	})
 	t.Run("mailbox", func(t *testing.T) {
-		checkTypedWorkflow(t, "examples/mailbox", []string{"Contended"}, []string{"TestWaiterSymmetry"})
+		checkTypedWorkflow(t, "examples/mailbox", []string{"Contended", "Timed"}, []string{"TestWaiterSymmetry", "TestReversibleWaits"})
 	})
 	t.Run("assertions", func(t *testing.T) {
 		checkTypedWorkflow(t, "internal/compilertest/fixed", []string{"Assert", "HelperValues", "NamedAssertion"}, []string{"TestAssertionReplay"})
 	})
 	t.Run("transfer", func(t *testing.T) {
-		checkTypedWorkflow(t, "examples/rowbuffer", []string{"transferFixed", "Transfer"}, []string{"TestTransfer", "TestTransferCheckpoint", "TestTransferSymmetry"})
+		checkTypedWorkflow(t, "examples/rowbuffer", []string{"transferFixed", "Transfer", "Interruptible"}, []string{"TestInterruptible", "TestDeadlineRace", "TestTransfer", "TestTransferCheckpoint", "TestTransferSymmetry"})
 	})
 	t.Run("indexed", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/indexed", []string{"Latency"}, []string{"TestLatency"})

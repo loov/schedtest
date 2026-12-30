@@ -37,6 +37,9 @@ func (c *compiler) journal() journal {
 	if len(c.ops) > 0 {
 		j.wait = add("Channels.Wait")
 	}
+	if c.clock {
+		add("Now")
+	}
 	// A slice backing and the scalar that summarizes it often change
 	// independently. Intern each part once instead of indexing every
 	// combination of their values. Captures in tables may alias.
@@ -167,7 +170,7 @@ func (c *compiler) writes(j journal, first ssa.Instruction, resume bool) uint64 
 			if op != nil {
 				mask |= j.wait
 			}
-			if c.gates[ins] && !c.gaps[ins] && !(resume && ins == first) {
+			if c.gates[ins] && !c.gaps[ins] && !c.sleeping(ins) && !(resume && ins == first) {
 				return
 			}
 			if op != nil {

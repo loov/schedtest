@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	modelruntime "github.com/loov/schedtest/internal/runtime"
 )
 
 // A machine needs a fixed actor count. Reserve slots for outstanding
@@ -122,15 +124,11 @@ func (s *image) deadline(d int64) int64 {
 	return s.now + d
 }
 
-// A Time word counts nanoseconds either side of Go's zero Time or
-// around the logical clock, two thousand years later. Reserve the top
-// words for interned times beyond the clock. Comparing those IDs would
-// order times by the order in which the actors computed them.
 const (
-	timeSplit = 1<<58 - 1 // nine years
-	timeEpoch = timeSplit * 2
-	lastTime  = math.MaxInt64 - 1<<32
-	lastClock = lastTime - timeEpoch
+	timeSplit = modelruntime.TimeSplit
+	timeEpoch = modelruntime.TimeEpoch
+	lastTime  = modelruntime.LastTime
+	lastClock = modelruntime.LastClock
 )
 
 func timeAt(clock int64) int64 {

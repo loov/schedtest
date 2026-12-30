@@ -18,7 +18,10 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	var src link.Source
 	src.Line("package %s", fn.Pkg.Pkg.Name())
 	src.Line("import @st %q", "github.com/loov/schedtest")
-	if len(c.shared) > 0 || c.prints {
+	if c.clock {
+		src.Line("import @time %q", "time")
+	}
+	if len(c.shared) > 0 || c.prints || c.clock {
 		src.Line("import @fmt %q", "fmt")
 	}
 	c.linked = true
@@ -30,9 +33,15 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 		src.Line("func @machineSSA(input %s)(@st.Machine[@worldSSA],error){var initial @worldSSA;initial.Init(input)", c.inputType)
 	}
 	c.emitAccess(&src, j)
-	tracked := "s.Resume(c.Actor,c.Variant)"
+	apply := "s.Resume(c.Actor,c.Variant)"
+	tracked := apply
 	if len(c.tracked) > 0 {
 		tracked = "s.resume(c.Actor,c.Variant,j)"
+	}
+	if c.clock {
+		const advance = "if c.Actor<0{s.Now+=int64(c.Delay)}else{"
+		apply = advance + apply + "}"
+		tracked = advance + tracked + "}"
 	}
 	src.Line(`
   m := @st.Machine[@worldSSA]{
@@ -44,13 +53,13 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
     Bind: bind,
     Offer: (*@worldSSA).Offer,
     Access: access,
-    Apply: func(s *@worldSSA,c @st.Choice){s.Resume(c.Actor,c.Variant)},
-    ApplyTracked: func(s *@worldSSA,c @st.Choice,j *@st.Journal){%s},
+    Apply: func(s *@worldSSA,c @st.Choice){%[1]s},
+    ApplyTracked: func(s *@worldSSA,c @st.Choice,j *@st.Journal){%[2]s},
    },
    Offer: func(s @worldSSA, id int)(string,int){return s.Offer(id)},
-   Resume: func(s @worldSSA,c @st.Choice) @worldSSA {s.Resume(c.Actor,c.Variant);return s},
+   Resume: func(s @worldSSA,c @st.Choice) @worldSSA {%[1]s;return s},
   }
- `, tracked)
+ `, apply, tracked)
 	c.bindObservers(&src)
 	c.bindGroups(&src)
 	c.bindChoices(&src)
@@ -86,10 +95,13 @@ func (c *compiler) bindObservers(src *link.Source) {
 		check = check || item.kind == invariantCheck
 	}
 	canBlock := len(c.blocked) > 0 || len(c.ops) > 0
-	if !check && !canBlock {
+	if !check && !canBlock && !c.clock {
 		return
 	}
 	src.Line("var observe @st.Observers[@worldSSA]")
+	if c.clock {
+		c.bindClock(src)
+	}
 	if check {
 		src.Line("check:=func(w *@worldSSA)error{")
 		if canFail {
@@ -141,10 +153,13 @@ func (cfg Config) observations(c *compiler, src *link.Source) {
 		src.Line("case %d:return label+%q", g.pc, site(g.ins))
 	}
 	src.Line("};return label}")
-	if len(c.shared) == 0 {
+	if len(c.shared) == 0 && !c.clock {
 		return
 	}
 	src.Line("m.Changes=func(a,b @worldSSA)[]@st.Change{var diff []@st.Change")
+	if c.clock {
+		src.Line(`if a.Now!=b.Now{diff=append(diff,@st.Change{Field:"clock",Before:@fmt.Sprint(a.Now),After:@fmt.Sprint(b.Now)})}`)
+	}
 	for _, cell := range c.shared {
 		if cell.array {
 			src.Line(`for i,x:=range a.Shared.%s{if y:=b.Shared.%s[i];x!=y{
