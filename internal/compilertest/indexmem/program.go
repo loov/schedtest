@@ -62,3 +62,23 @@ func Returned(s *st.Scenario) {
 	s.Go("right", func(*st.Actor) { second[1]++ })
 	s.Invariant(func() bool { return first[0] == 1 && second[0] == 3 && first[1] <= 3 && second[1] <= 7 })
 }
+
+// Both descriptors keep the original capacity limit. The earlier
+// view must still read the second element after the header moves.
+func HeaderBounds(s *st.Scenario) {
+	current := []int{1, 2, 3}[:2]
+	s.Go("writer", func(a *st.Actor) {
+		current = current[1:]
+		saved := current
+		current = current[1:]
+		n := a.Choose("index", 4)
+		if len(saved) != 1 || cap(saved) != 2 || len(current) != 0 || cap(current) != 1 || saved[0] != 2 {
+			panic("lost slice header")
+		}
+		if n == 3 {
+			_ = current[1:]
+			return
+		}
+		saved[n-1]++
+	})
+}

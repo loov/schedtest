@@ -401,6 +401,11 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 			return
 		}
 		dst := c.cells[x.Addr]
+		if h := c.views.headers[dst]; h != nil {
+			src, _ := c.viewOperand(x.Val)
+			c.line("%s=%s", h.reference(), src)
+			return
+		}
 		if c.slotBacking(x.Addr) != nil {
 			c.line("%s=%t", dst.reference(), c.cells[x.Val] != nil)
 			return
@@ -412,6 +417,10 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 		c.touch(dst)
 	case *ssa.UnOp:
 		if x.Op == token.MUL {
+			if c.views.values[x] {
+				c.line("%s=%s", c.vars[x], c.views.headers[c.cells[x.X]].reference())
+				return
+			}
 			if c.optional[x] {
 				c.line("%s=%s", c.vars[x], c.cells[x.X].reference())
 				return
@@ -442,7 +451,11 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 		f := x.X.Type().Underlying().(*types.Struct).Field(x.Field)
 		c.line("%s=%s.%s", c.vars[x], c.expr(x.X), f.Name())
 	case *ssa.IndexAddr:
-		c.emitIndex(x)
+		if c.views.values[x.X] {
+			c.emitViewIndex(x)
+		} else {
+			c.emitIndex(x)
+		}
 	case *ssa.ChangeType:
 		if scalar(x.Type()) {
 			c.line("%s=%s", c.vars[x], c.expr(x.X))
@@ -456,7 +469,9 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 			c.line("%s=%s", c.vars[x], c.expr(x.X))
 		}
 	case *ssa.Slice:
-		if c.vars[x] != "" {
+		if c.views.values[x] {
+			c.emitReslice(x)
+		} else if c.vars[x] != "" {
 			c.emitElementView(x)
 		} else if c.cells[x] == nil {
 			c.emitSliceGuard(x)
@@ -572,6 +587,10 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		c.emitAppend(x, stores)
 		return
 	}
+	if i := c.viewSize(x); i != 0 {
+		c.line("%s=%s[%d]", c.vars[x], c.vars[x.Call.Args[0]], i)
+		return
+	}
 	if lengthOf(x) {
 		arg := x.Call.Args[0]
 		if textType(arg.Type()) {
@@ -640,6 +659,11 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 		}
 		lhs = append(lhs, c.vars[p])
 		arg := args[j]
+		if c.views.values[p] {
+			src, _ := c.viewOperand(arg)
+			rhs = append(rhs, src)
+			continue
+		}
 		if c.refs.values[p] {
 			rhs = append(rhs, c.referenceOperand(arg))
 			continue
@@ -730,7 +754,10 @@ func (c *compiler) returnTo(x *ssa.Return, call *ssa.Call) {
 		}
 		i := resultIndex(result)
 		lhs = append(lhs, c.vars[result])
-		if c.refs.values[result] {
+		if c.views.values[result] {
+			src, _ := c.viewOperand(x.Results[i])
+			rhs = append(rhs, src)
+		} else if c.refs.values[result] {
 			rhs = append(rhs, c.referenceOperand(x.Results[i]))
 		} else if v := c.cells[result]; v != nil && v.indexValue == result {
 			rhs = append(rhs, c.cells[x.Results[i]].subscript)

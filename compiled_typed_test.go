@@ -475,6 +475,16 @@ func TestTypedHistogram(t *testing.T) {
 	checkTyped(t, "examples/indexed", false, []typedFixture{{"Latency", graph(1014, 2994, 1990, 0)}})
 }
 
+func TestTypedSliceHeaders(t *testing.T) {
+	const dir = "internal/compilertest/indexmem"
+	checkTyped(t, dir, true, []typedFixture{
+		{"Replace", graph(49, 77, 31, 210)},
+		{"Shift", graph(49, 77, 31, 210)},
+		{"Returned", graph(78, 132, 58, 825)},
+	})
+	checkTyped(t, dir, false, []typedFixture{{"Returned", graph(13, 19, 8, 9)}})
+}
+
 func TestTypedArrays(t *testing.T) {
 	checkTyped(t, sliceDir, false, []typedFixture{
 		{"SparseAlias", graph(5, 5, 2, 2)}, {"Direct", graph(5, 5, 2, 2)}, {"Offset", graph(3, 3, 1, 1)},
@@ -613,6 +623,7 @@ func TestTypedStandalone(t *testing.T) {
 	arrays := loadTestPackage(t, sliceDir)
 	race := loadTestPackage(t, "examples/race")
 	for _, fn := range []*ssa.Function{
+		loadTestPackage(t, "internal/compilertest/indexmem").Func("HeaderBounds"),
 		loadTestPackage(t, "examples/indexed").Func("Latency"), loadTestPackage(t, laneDir).Func("Collect"), loadTestPackage(t, atomicDir).Func("Panic"),
 		groups.Func("Blocked"), groups.Func("Duplicate"), rw.Func("WrongRead"), rw.Func("WrongWrite"),
 		pkg.Func("TreeBudget"), pkg.Func("ViewBounds"), pkg.Func("RecoveryLoop"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
@@ -769,6 +780,9 @@ func TestTypedWorkflow(t *testing.T) {
 		checkTypedPackage(t, "internal/compilertest/boundary", "text_test.go", nil, []string{"TestStringSnapshot"})
 		checkTypedPackage(t, effectsDir, "string_access_test.go",
 			[]string{"sliceStringRead", "runeStringRead"}, []string{"TestCompiledStringAccess"})
+	})
+	t.Run("replacement", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/boundary", "memory_test.go", nil, []string{"TestSharedReplacement"})
 	})
 	t.Run("setupBindings", func(t *testing.T) {
 		checkTypedPackage(t, setupCaseDir, "program_test.go", []string{"Bindings", "Branches", "Views", "DistinctViews", "DistinctRecords", "Rotate", "Width", "Nested", "Channels"}, []string{"TestSetupShared"})

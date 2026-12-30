@@ -270,6 +270,7 @@ type compiler struct {
 	gates                              map[ssa.Instruction]bool
 	cells                              map[ssa.Value]*cell
 	refs                               references
+	views                              viewPlan
 	shared                             []*cell
 	locals                             []*cell
 	localOwners                        []*ssa.Alloc
@@ -542,7 +543,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			case *ssa.Extract:
 				_, assertion := x.Tuple.(*ssa.TypeAssert)
 				_, call := x.Tuple.(*ssa.Call)
-				if call && c.cells[x] != nil {
+				if call && (c.cells[x] != nil || c.views.values[x]) {
 					continue
 				}
 				tuple, _ := x.Tuple.(ssa.Instruction)
@@ -554,11 +555,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Slice:
-				if c.view(x) || c.elementView(x) || c.discardedSlice(x) {
+				if c.reslice(x) || c.view(x) || c.elementView(x) || c.discardedSlice(x) {
 					continue
 				}
 			case *ssa.IndexAddr:
-				if c.indexAddress(x) {
+				if c.viewIndex(x) || c.indexAddress(x) {
 					continue
 				}
 			case *ssa.Alloc:
@@ -570,6 +571,13 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Store:
+				if c.views.headers[c.cells[x.Addr]] != nil {
+					if _, ok := c.viewOperand(x.Val); !ok {
+						return at(fn, x.Pos(), "need a stable slice assignment")
+					}
+					c.access(x, "write")
+					continue
+				}
 				if a := c.slotBacking(x.Addr); a != nil {
 					if !c.slotStore(a, x) {
 						return at(fn, x.Pos(), "need one scalar target for pointer slots")
@@ -588,6 +596,10 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.UnOp:
+				if c.loadView(x) {
+					c.access(x, "read")
+					continue
+				}
 				if a := c.slotBacking(x.X); a != nil && x.Op == token.MUL && c.optionalPointer(x, c.slotTargets[a]) {
 					continue
 				}
@@ -654,7 +666,16 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					}
 				}
 				continue
-			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Return:
+			case *ssa.Return:
+				for _, v := range x.Results {
+					if _, ok := v.Type().Underlying().(*types.Slice); ok {
+						if _, ok := c.viewOperand(v); !ok {
+							return at(fn, x.Pos(), "need a stable slice return")
+						}
+					}
+				}
+				continue
+			case *ssa.DebugRef, *ssa.If, *ssa.Jump:
 				continue
 			case *ssa.BinOp:
 				if x.Op == token.EQL || x.Op == token.NEQ {
@@ -767,7 +788,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		}
 		return nil
 	}
-	if c.appends[x] != nil {
+	if c.appends[x] != nil || c.viewSize(x) != 0 {
 		c.variable(x)
 		return nil
 	}
@@ -898,6 +919,12 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 				c.handles[p] = true
 				continue
 			}
+			if _, slice := p.Type().Underlying().(*types.Slice); slice && (c.views.values[p] || c.views.values[args[i]] || returnsView(target)) {
+				if _, ok := c.viewOperand(args[i]); !ok || !c.bindView(p) {
+					return at(fn, x.Pos(), "need a stable slice parameter")
+				}
+				continue
+			}
 			if v := c.cells[args[i]]; v != nil && v.length == nil {
 				if v.table != nil && v.table.local != nil {
 					if !c.mapArgument(p, v.table) {
@@ -935,7 +962,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		}
 		for i := range target.Signature.Results().Len() {
 			r := target.Signature.Results().At(i)
-			if !c.resultType(r.Type()) && !c.aliasResult(x, target, i) && !c.elementResult(x, target) && !c.closureResult(x, target) && !c.referenceResult(x, target, i) {
+			if !c.resultType(r.Type()) && !c.aliasResult(x, target, i) && !c.elementResult(x, target) && !c.closureResult(x, target) && !c.referenceResult(x, target, i) && !c.viewResult(x, target, i) {
 				return at(fn, x.Pos(), "need scalar, record, element or fixed closure results")
 			}
 		}

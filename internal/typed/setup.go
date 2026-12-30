@@ -94,6 +94,9 @@ func (c *compiler) setup(setup *ssa.Function, cfg Config, start, group types.Obj
 	if err := c.planAppends(); err != nil {
 		return err
 	}
+	if err := c.planViews(); err != nil {
+		return err
+	}
 	// Checks observe the final bindings, including assignments after registration.
 	for _, item := range c.checks {
 		if err := c.checkBody(item.fn); err != nil {

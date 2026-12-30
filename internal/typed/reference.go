@@ -2,7 +2,6 @@ package typed
 
 import (
 	"fmt"
-
 	"go/types"
 	"slices"
 	"strconv"
@@ -17,6 +16,13 @@ import (
 type references struct {
 	values map[ssa.Value]bool
 	roots  map[types.BasicKind][]*cell
+}
+
+func (r *references) init() {
+	if r.values == nil {
+		r.values = map[ssa.Value]bool{}
+		r.roots = map[types.BasicKind][]*cell{}
+	}
 }
 
 // Bind changing arguments before scanning a recursive body. A later
@@ -57,10 +63,7 @@ func (c *compiler) bindReference(v ssa.Value) bool {
 	if !addressUses(v, true) {
 		return false
 	}
-	if c.refs.values == nil {
-		c.refs.values = map[ssa.Value]bool{}
-		c.refs.roots = map[types.BasicKind][]*cell{}
-	}
+	c.refs.init()
 	c.refs.values[v] = true
 	c.variable(v)
 	c.cells[v] = &cell{typ: v.Type().Underlying().(*types.Pointer).Elem(), indexValue: v}

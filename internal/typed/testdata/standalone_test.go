@@ -188,6 +188,21 @@ func TestLeafBudget(t *testing.T) {
 }
 
 func TestBounds(t *testing.T) {
+	var header HeaderBounds
+	header.Init()
+	header.Resume(0, 0)
+	for variant, suffix := range []string{"[-1]", "", "[1] with length 1", "[1:0]"} {
+		s := header
+		s.Resume(0, variant)
+		if suffix == "" {
+			if !s.Actors[0].Done() || hasFault(&s.Actors[0]) {
+				t.Fatal(variant, s)
+			}
+		} else if msg, typ, assertion := s.Actors[0].Fault(); typ != "runtime.boundsError" || assertion || !strings.HasSuffix(msg, suffix) {
+			t.Fatal(variant, msg, typ)
+		}
+	}
+
 	var view ViewBounds
 	view.Resume(0, 0)
 	for variant, suffix := range []string{"[::-1]", "[-1::]", "", "", "[::3] with capacity 2"} {
