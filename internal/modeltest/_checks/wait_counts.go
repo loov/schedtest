@@ -3,6 +3,7 @@ package modeltest
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -10,17 +11,37 @@ import (
 
 func checkCompiled(t *testing.T) {
 	m := machineSSA()
-	if m.Initial.W0 != 2 {
-		t.Fatal(m.Initial)
+	// These scenarios contain a single int32, the WaitGroup counter.
+	// Locate it once without depending on the generated field names.
+	var fields [][]int
+	var visit func(reflect.Type, []int)
+	visit = func(typ reflect.Type, path []int) {
+		switch typ.Kind() {
+		case reflect.Int32:
+			fields = append(fields, append([]int(nil), path...))
+		case reflect.Struct:
+			for i := range typ.NumField() {
+				visit(typ.Field(i).Type, append(path, i))
+			}
+		}
 	}
+	visit(reflect.TypeOf(m.Initial), nil)
+	if len(fields) != 1 {
+		t.Fatalf("want a single counter, got %v", fields)
+	}
+	checkCount := func(s worldSSA, want int) {
+		t.Helper()
+		if n := reflect.ValueOf(s).FieldByIndex(fields[0]).Int(); n != int64(want) {
+			t.Fatalf("want counter %d, got %d", want, n)
+		}
+	}
+	checkCount(m.Initial, 2)
 	access := m.Access(m.Initial, 0)
 	if access.Unknown || (access.Write != 0) != (remainingSSA == 1) {
 		t.Fatal(access)
 	}
 	for _, opts := range []st.Options{{}, {Compact: true, Audit: true}, {Exhaustive: true}, {Reduction: st.ReductionPartialOrder, Verify: true}, {Reduction: st.ReductionDynamicOrder, Verify: true}, {Reduction: st.ReductionDPOR, Verify: true}} {
-		if s := blockedState(t, m, opts); s.W0 != remainingSSA {
-			t.Fatal(opts, s)
-		}
+		checkCount(blockedState(t, m, opts), remainingSSA)
 	}
 }
 
