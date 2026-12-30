@@ -3,6 +3,7 @@ package typed
 import (
 	"fmt"
 	"go/constant"
+	"go/token"
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
@@ -15,6 +16,9 @@ type entry struct {
 }
 
 type cell struct {
+	target  *cell
+	array   bool
+	offset  int
 	members []*cell
 	label   string
 	field   string
@@ -44,8 +48,24 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 			if c.address(x.(ssa.Value)) != nil {
 				continue
 			}
+		case *ssa.UnOp:
+			if v := c.cells[x.X]; x.Op == token.MUL && v != nil && v.target != nil {
+				c.cells[x] = v.target
+				continue
+			}
+		case *ssa.Slice:
+			if c.view(x) {
+				continue
+			}
 		case *ssa.Store:
 			v := c.cells[x.Addr]
+			if v != nil && c.cells[x.Val] != nil {
+				switch v.typ.Underlying().(type) {
+				case *types.Pointer, *types.Slice:
+					v.target = c.cells[x.Val]
+					continue
+				}
+			}
 			init, ok := x.Val.(*ssa.Const)
 			if v == nil || !ok || !scalar(init.Type()) {
 				break
@@ -119,6 +139,12 @@ func (c *compiler) setup(setup *ssa.Function, start, group, invariant, predicate
 		}
 		return at(setup, ins.Pos(), fmt.Sprintf("unsupported setup instruction %T", ins))
 	}
+	// Checks observe the final bindings, including assignments after registration.
+	for _, item := range c.checks {
+		if err := c.checkBody(item.fn); err != nil {
+			return err
+		}
+	}
 	if len(c.entries) == 0 {
 		return at(setup, setup.Pos(), "missing actor")
 	}
@@ -130,6 +156,8 @@ func (c *compiler) emitWorld() {
 	for _, v := range c.shared {
 		if c.mutex.typ != nil && types.Identical(c.mutex.typ, v.typ) {
 			c.line("%s bool", v.field)
+		} else if v.array {
+			c.line("%s [%d]%s", v.field, len(v.members), v.typ.Underlying().(*types.Array).Elem().Underlying())
 		} else {
 			c.line("%s %s", v.field, v.typ.Underlying())
 		}
@@ -138,7 +166,13 @@ func (c *compiler) emitWorld() {
 	c.line("func(w *%s) HasShared()bool{return %t}", c.world, len(c.shared) > 0)
 	c.line("func(w *%s) Init(){", c.world)
 	for _, v := range c.shared {
-		if v.initial != nil {
+		if v.array {
+			for _, a := range v.members {
+				if a.initial != nil {
+					c.line("w.Shared.%s=%s", a.field, c.expr(a.initial))
+				}
+			}
+		} else if v.initial != nil {
 			c.line("w.Shared.%s=%s", v.field, c.expr(v.initial))
 		}
 	}
@@ -155,13 +189,17 @@ func (c *compiler) allocate(x *ssa.Alloc, t types.Type, label string) (*cell, er
 		v.field = fmt.Sprintf("X%d", len(c.shared))
 		c.shared = append(c.shared, v)
 	default:
-		if array, ok := t.Underlying().(*types.Array); ok && array.Len() <= 256 && scalar(array.Elem()) {
-			for i := range array.Len() {
-				child, err := c.allocate(x, array.Elem(), fmt.Sprintf("%s[%d]", label, i))
-				if err != nil {
-					return nil, err
-				}
-				v.members = append(v.members, child)
+		switch t.Underlying().(type) {
+		case *types.Pointer, *types.Slice:
+			return v, nil
+		}
+		if array, ok := t.Underlying().(*types.Array); ok && array.Len() <= 4096 && scalar(array.Elem()) {
+			v.array = true
+			v.field = fmt.Sprintf("X%d", len(c.shared))
+			c.shared = append(c.shared, v)
+			v.members = make([]*cell, array.Len())
+			for i := range v.members {
+				v.members[i] = &cell{typ: array.Elem(), field: fmt.Sprintf("%s[%d]", v.field, i), label: fmt.Sprintf("%s[%d]", label, i)}
 			}
 			return v, nil
 		}

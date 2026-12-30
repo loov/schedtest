@@ -250,3 +250,23 @@ func Chain(s *st.Scenario) {
 	})
 	s.Invariant(func() bool { return result+len(view)+len(other) <= 441 })
 }
+
+// IndexCases checks the bounds of a view with a nonzero offset. The
+// backing has room for a third element, but the view has length two.
+func IndexCases(s *st.Scenario) {
+	var data [4]int
+	s.Go("index", func(a *st.Actor) {
+		view := data[1:3]
+		i := a.Choose("which", 5) - 1
+		if i == 3 {
+			_ = view[^uint64(i-3)]
+			return
+		}
+		p := &view[i]
+		a.Step("update")
+		*p = 9
+		if data[i+1] != 9 {
+			panic("wrong address")
+		}
+	})
+}

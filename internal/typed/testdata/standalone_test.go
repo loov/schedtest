@@ -1,6 +1,9 @@
 package standalone
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestStackLimit(t *testing.T) {
 	// This call recurses without any intervening scheduling point.
@@ -158,5 +161,25 @@ func TestLeafBudget(t *testing.T) {
 	s.Resume(0, 0)
 	if !s.Actors[0].Limited() || hasFault(&s.Actors[0]) {
 		t.Fatal(s)
+	}
+}
+
+func TestBounds(t *testing.T) {
+	var initial IndexCases
+	initial.Resume(0, 0)
+	for variant, suffix := range []string{"[-1]", "", "", "[2] with length 2", "[18446744073709551615] with length 2"} {
+		s := initial
+		s.Resume(0, variant)
+		if suffix == "" {
+			if label, n := s.Offer(0); label != "update" || n != 1 {
+				t.Fatal(variant, s)
+			}
+			s.Resume(0, 0)
+			if hasFault(&s.Actors[0]) || !s.Actors[0].Done() {
+				t.Fatal(variant, s)
+			}
+		} else if msg, typ, assertion := s.Actors[0].Fault(); typ != "runtime.boundsError" || assertion || !strings.HasSuffix(msg, suffix) {
+			t.Fatal(variant, msg, typ)
+		}
 	}
 }

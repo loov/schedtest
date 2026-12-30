@@ -92,6 +92,7 @@ type offer struct {
 }
 
 type compiler struct {
+	bounds   bool
 	levels   map[*ssa.Function]int
 	metered  bool
 	pkg      *ssa.Package
@@ -252,8 +253,12 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					c.variable(x)
 					continue
 				}
+			case *ssa.Slice:
+				if c.view(x) {
+					continue
+				}
 			case *ssa.IndexAddr:
-				if c.address(x) != nil {
+				if c.indexAddress(x) {
 					continue
 				}
 			case *ssa.Alloc:
@@ -270,6 +275,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.UnOp:
+				if cell := c.cells[x.X]; x.Op == token.MUL && cell != nil && cell.target != nil {
+					c.cells[x] = cell.target
+					c.access(x, "read")
+					continue
+				}
 				if a, ok := x.X.(*ssa.Alloc); ok && privateScalar(a) {
 					c.variable(x)
 					continue
@@ -326,6 +336,9 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	target := x.Call.StaticCallee()
 	args := x.Call.Args
 	if _, ok := c.failures[x]; ok {
+		return nil
+	}
+	if _, ok := c.size(x); ok {
 		return nil
 	}
 	if target == nil || c.actors[target] {

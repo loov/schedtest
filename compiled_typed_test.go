@@ -39,6 +39,14 @@ func TestTypedMutex(t *testing.T) {
 	})
 }
 
+func TestTypedArrays(t *testing.T) {
+	checkTyped(t, sliceDir, false, []typedFixture{
+		{"Direct", graph(5, 5, 2, 2)}, {"Offset", graph(3, 3, 1, 1)},
+		{"Reinitialize", graph(1, 1, 1, 1)}, {"Observe", graph(3, 4, 2, 2)},
+	})
+	checkTyped(t, sliceDir, true, []typedFixture{{"Direct", graph(11, 11, 2, 2)}})
+}
+
 func TestTypedLoops(t *testing.T) {
 	checkTyped(t, loopDir, false, []typedFixture{
 		{"arithmetic", graph(3, 3, 1, 1)},
@@ -50,6 +58,9 @@ func TestTypedLoops(t *testing.T) {
 		{"reset", graph(6, 7, 2, 2)},
 		{"narrow", graph(2, 2, 1, 1)},
 		{"wraps", graph(2, 2, 1, 1)},
+		{"pointer", graph(2, 2, 1, 1)},
+		{"slice", graph(2, 2, 1, 1)},
+		{"nested", graph(2, 2, 1, 1)},
 		{"word", graph(2, 2, 1, 1)},
 		{"helper", graph(2, 2, 1, 1)},
 	})
@@ -139,11 +150,12 @@ func TestTypedStandalone(t *testing.T) {
 	loops := loadTestPackage(t, loopDir)
 	fixed := loadTestPackage(t, "internal/compilertest/fixed")
 	mutex := loadTestPackage(t, mutexDir)
+	arrays := loadTestPackage(t, sliceDir)
 	race := loadTestPackage(t, "examples/race")
 	for _, fn := range []*ssa.Function{
 		pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
 		fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
-		race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
+		arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
 	} {
 		name := fn.Name()
 		code, err := (typed.Config{Depth: 1}).Compile(fn, name)
@@ -156,7 +168,7 @@ func TestTypedStandalone(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
-	checkOverlaySuite(t, dir, "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
+	checkOverlaySuite(t, dir, "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
 }
 
 func TestTypedRejections(t *testing.T) {

@@ -139,6 +139,9 @@ func TestCompiledBenchmarks(t *testing.T) {
 			{dir: loopDir, name: "word", fixed: true},
 			{dir: loopDir, name: "narrow", fixed: true},
 			{dir: loopDir, name: "helper", fixed: true},
+			{dir: loopDir, name: "pointer", fixed: true},
+			{dir: loopDir, name: "slice", fixed: true},
+			{dir: loopDir, name: "nested", fixed: true},
 		}
 	}
 	targets = slices.DeleteFunc(slices.Clone(targets), func(x benchmarkTarget) bool { return !x.fixed })

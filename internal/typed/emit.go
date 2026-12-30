@@ -42,6 +42,11 @@ func (c *compiler) expr(v ssa.Value) string {
 	if k, ok := v.(*ssa.Const); ok {
 		return k.Value.ExactString()
 	}
+	if call, ok := v.(*ssa.Call); ok {
+		if n, ok := c.size(call); ok {
+			return fmt.Sprintf("%d", n)
+		}
+	}
 	return c.vars[v]
 }
 
@@ -58,6 +63,9 @@ func (c *compiler) emit() []byte {
 	c.emitChecks()
 	c.line("type %s struct{", c.name)
 	after := c.layout(c.liveAcross())
+	if c.bounds {
+		c.line("badIndex uint64")
+	}
 	c.line("pc %sPC", c.name)
 	if c.levels == nil {
 		c.line("depth %s", word(c.depth))
@@ -154,6 +162,10 @@ func (c *compiler) emit() []byte {
 	c.line("func(s *%s) Limited()bool{return s.pc==%d}", c.name, len(c.pc)+2)
 	c.line("func (s *%s) Fault()(string,string,bool){switch s.pc{", c.name)
 	for i, f := range c.faults {
+		if f.index != nil {
+			c.indexMessage(len(c.pc)+3+i, f)
+			continue
+		}
 		c.line("case %d: return %q,%q,%t", len(c.pc)+3+i, f.text, f.panicType, f.assertion)
 	}
 	c.line("};return \"\",\"\",false}")
@@ -161,16 +173,22 @@ func (c *compiler) emit() []byte {
 }
 
 type fault struct {
+	index     *ssa.IndexAddr
 	panicType string
 	text      string
 	assertion bool
 }
 
-func (c *compiler) fail(f fault) {
-	if len(c.deferred) > 0 && (f.assertion || f.panicType != "") {
+func (c *compiler) unwind() {
+	if len(c.deferred) > 0 {
 		// Popped levels are cleared by release. Empty levels at the
 		// top of the stack have no effect during panic unwinding.
 		c.line("for i:=len(s.pending)-1;i>=0;i--{if !w.release(s,i){return}}")
+	}
+}
+func (c *compiler) fail(f fault) {
+	if f.assertion || f.panicType != "" {
+		c.unwind()
 	}
 	c.recordFault(f)
 	c.line("return")
@@ -205,6 +223,9 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 		c.line("w.Shared.%s=%s", c.cells[x.Addr].field, c.expr(x.Val))
 	case *ssa.UnOp:
 		if x.Op == token.MUL {
+			if c.cells[x] != nil {
+				return
+			}
 			if _, ok := x.X.(*ssa.Alloc); ok {
 				c.line("%s=%s", c.vars[x], c.vars[x.X])
 				return
@@ -213,7 +234,9 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 			return
 		}
 		c.arithmetic(x)
-	case *ssa.FieldAddr, *ssa.IndexAddr, *ssa.DebugRef, *ssa.MakeInterface, *ssa.Extract, *ssa.Phi:
+	case *ssa.IndexAddr:
+		c.emitIndex(x)
+	case *ssa.Slice, *ssa.FieldAddr, *ssa.DebugRef, *ssa.MakeInterface, *ssa.Extract, *ssa.Phi:
 		// Literal panic payloads are emitted at the panic site.
 	case *ssa.BinOp, *ssa.Convert:
 		c.arithmetic(x)
@@ -257,6 +280,9 @@ func (c *compiler) restore(live []spill) {
 }
 
 func (c *compiler) emitCall(x *ssa.Call, live []spill) {
+	if _, ok := c.size(x); ok {
+		return
+	}
 	if i, ok := c.direct[x]; ok {
 		c.emitLeaf(x, i)
 		return

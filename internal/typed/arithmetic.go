@@ -13,7 +13,11 @@ import (
 // converting out of range. Keep temporaries inside their own block so
 // a continuation never jumps over a declaration.
 func (c *compiler) operand(v ssa.Value, name string) string {
-	if _, ok := v.(*ssa.Const); !ok {
+	_, known := v.(*ssa.Const)
+	if call, ok := v.(*ssa.Call); ok {
+		_, known = c.size(call)
+	}
+	if !known {
 		return c.expr(v)
 	}
 	c.line("var %s %s=%s", name, v.Type().Underlying(), c.expr(v))
