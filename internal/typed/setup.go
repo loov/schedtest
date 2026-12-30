@@ -242,6 +242,9 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 			c.handles[fn.Params[0]] = true
 			c.functions = append(c.functions, fn)
 		}
+		if c.groupSize != "" {
+			return at(setup, x.Pos(), "case-sized group must be the last registration")
+		}
 		if len(c.entries) >= 4096 {
 			return at(setup, x.Pos(), "too many setup actors")
 		}
@@ -252,12 +255,22 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 			c.entries = append(c.entries, entry{body, x, label})
 		} else {
 			n := c.known(args[2])
+			var size int64
 			if n == nil {
-				return at(setup, x.Pos(), "need a constant group size")
-			}
-			size, ok := constant.Int64Val(n.Value)
-			if !ok || size < 1 || size > 1024 {
-				return at(setup, x.Pos(), "need 1..1024 actors per group")
+				// Reserve the remaining positions in the reduction mask.
+				// The factory validates the size before adding the prefix.
+				c.groupSize = s.operand(args[2])
+				c.groupStart = len(c.entries)
+				if c.groupSize == "" || c.groupStart >= 64 || c.lanes != nil {
+					return at(setup, x.Pos(), "need a bounded final group")
+				}
+				size = int64(64 - c.groupStart)
+			} else {
+				var valid bool
+				size, valid = constant.Int64Val(n.Value)
+				if !valid || size < 1 || size > 1024 {
+					return at(setup, x.Pos(), "need 1..1024 actors per group")
+				}
 			}
 			if int(size) > 4096-len(c.entries) {
 				return at(setup, x.Pos(), "too many setup actors")
@@ -334,6 +347,8 @@ func (c *compiler) emitWorld(actorSize int64) {
 	c.line("}")
 	if c.inputType == "" {
 		c.line("func(w *%s) Init(){", c.world)
+	} else if c.groupSize != "" {
+		c.line("func(w *%s) Init(input %s) int {", c.world, c.inputType)
 	} else {
 		c.line("func(w *%s) Init(input %s){", c.world, c.inputType)
 	}
@@ -369,6 +384,9 @@ func (c *compiler) emitWorld(actorSize int64) {
 	}
 	for _, v := range c.shared {
 		assign(v)
+	}
+	if c.groupSize != "" {
+		c.line("return %s", c.groupSize)
 	}
 	c.line("}")
 }

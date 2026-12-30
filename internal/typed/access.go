@@ -117,7 +117,13 @@ func (c *compiler) emitAccess(src *link.Source, j journal) {
 			src.Line("@st.TrackPart(j,&w.%s)", field)
 		}
 	}
-	src.Line("for i:=range w.Actors{@st.TrackPart(j,&w.Actors[i])}}")
+	// The last m.Actors parts are the actor frames. Inactive capacity
+	// must not shift those indices when a case selects a smaller group.
+	actors := "w.Actors"
+	if c.groupSize != "" {
+		actors = "active"
+	}
+	src.Line("for i:=range %s{@st.TrackPart(j,&w.Actors[i])}}", actors)
 	src.Line("access:=func(s *@worldSSA,id int)@st.Access{")
 	if len(j.fields) > 64 || len(c.timers) > 0 {
 		src.Line("return @st.Access{Unknown:true}}")

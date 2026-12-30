@@ -24,7 +24,7 @@ type lanes struct {
 // actor range even when an observer makes every position distinct.
 func (s *initializer) declareLanes(x *ssa.Call, infer bool) error {
 	args := x.Call.Args
-	if len(args) != 3 || !s.scenario[args[0]] {
+	if len(args) != 3 || !s.scenario[args[0]] || s.groupSize != "" {
 		return at(x.Parent(), x.Pos(), "need a lane declaration on the scenario")
 	}
 	first := s.bound(args[1], -1)
@@ -248,7 +248,11 @@ func (c *compiler) rowOrder(src *fixed.Source, groups []actorGroup, columns []co
 	src.Line("return false}")
 	src.Line("m.Canonical=func(w @worldSSA)@worldSSA{")
 	for _, g := range groups {
-		src.Line("for k:=%d;k<%d;k++{for i:=k;i>%d&&less(&w,i,i-1);i--{", g.first+1, g.end, g.first)
+		end := fmt.Sprint(g.end)
+		if c.groupSize != "" && g.first == c.groupStart {
+			end = "active"
+		}
+		src.Line("for k:=%d;k<%s;k++{for i:=k;i>%d&&less(&w,i,i-1);i--{", g.first+1, end, g.first)
 		src.Line("w.Actors[i],w.Actors[i-1]=w.Actors[i-1],w.Actors[i]")
 		for _, col := range columns {
 			src.Line("{v:=&w.Shared.%s;v[i],v[i-1]=v[i-1],v[i]}", col.field)

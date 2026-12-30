@@ -21,13 +21,23 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	if c.clock {
 		src.Line("import @time %q", "time")
 	}
-	if len(c.shared) > 0 || c.prints || c.clock {
+	if len(c.shared) > 0 || c.prints || c.clock || c.groupSize != "" {
 		src.Line("import @fmt %q", "fmt")
 	}
 	c.linked = true
 	j := c.journal()
 	src.Line("%s", c.emit())
-	if c.inputType == "" {
+	actors := "len(initial.Actors)"
+	if c.groupSize != "" {
+		call := c.entries[c.groupStart].call
+		pos := call.Parent().Prog.Fset.Position(call.Pos())
+		site := fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
+		limit := len(c.entries) - c.groupStart
+		src.Line("func @machineSSA(input %s)(@st.Machine[@worldSSA],error){var initial @worldSSA;count:=initial.Init(input)", c.inputType)
+		src.Line(`if count<1||count>%d{return @st.Machine[@worldSSA]{},@fmt.Errorf("%%s: group size %%d outside 1..%d",%q,count)}`, limit, limit, site)
+		src.Line("active:=%d+count;for i:=active;i<len(initial.Actors);i++{initial.Actors[i].pc=%d}", c.groupStart, c.lastPC+1)
+		actors = "active"
+	} else if c.inputType == "" {
 		src.Line("func @machineSSA() @st.Machine[@worldSSA]{var initial @worldSSA;initial.Init()")
 	} else {
 		src.Line("func @machineSSA(input %s)(@st.Machine[@worldSSA],error){var initial @worldSSA;initial.Init(input)", c.inputType)
@@ -51,7 +61,7 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
   m := @st.Machine[@worldSSA]{
    Initial:initial,
    Unstarted:func(w @worldSSA,id int)bool{return w.Actors[id].pc==0},
-   Actors: len(initial.Actors),
+   Actors: %[3]s,
    Access: func(s @worldSSA,id int)@st.Access{return access(&s,id)},
    Mutation: &@st.Mutation[@worldSSA]{
     Bind: bind,
@@ -63,7 +73,7 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
    Offer: func(s @worldSSA, id int)(string,int){return s.Offer(id)},
    Resume: func(s @worldSSA,c @st.Choice) @worldSSA {%[1]s;return s},
   }
- `, apply, tracked)
+ `, apply, tracked, actors)
 	c.bindObservers(&src)
 	if !c.memory {
 		c.bindGroups(&src)
@@ -71,7 +81,7 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	c.bindChoices(&src)
 	c.bindLanes(&src)
 	src.Line(`
-  @st.BindLabels(&m,@worldSSALabels[:])
+  @st.BindLabels(&m,@worldSSALabels[:m.Actors])
   @st.BindEntry(&m,nil)
   initial.Predicates(func(name string,cover bool,f func(*@worldSSA)bool){
    @st.BindPredicate(&m,name,func(s @worldSSA)bool{return f(&s)},cover)

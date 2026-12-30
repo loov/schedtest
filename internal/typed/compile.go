@@ -155,6 +155,8 @@ type compiler struct {
 	clock                bool
 	once                 onceOps
 	groups               []actorGroup
+	groupSize            string
+	groupStart           int
 	frame                fields
 	usesIndex            bool
 	prints               bool
