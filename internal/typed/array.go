@@ -139,9 +139,15 @@ func (c *compiler) emitIndex(x *ssa.IndexAddr) {
 	i := c.operand(x.Index, "index")
 	if !c.within(x.Index, len(base.members)) {
 		c.line("if uint64(%s)>=%d{", i, len(base.members))
-		c.unwind()
-		c.recordFault(fault{panicType: "runtime.boundsError", text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + "runtime error: index out of range [", index: x})
-		c.line("s.badIndex=uint64(%s);return}", i)
+		f := fault{panicType: "runtime.boundsError", text: fixed.AssertionPrefix(x.Parent(), x.Pos()) + "runtime error: index out of range [", index: x}
+		if len(c.deferred) == 0 {
+			c.recordFault(f)
+			c.line("s.badIndex=uint64(%s);return", i)
+		} else {
+			c.line("s.badIndex=uint64(%s)", i)
+			c.fail(f)
+		}
+		c.line("}")
 	}
 	c.line("%s=%d+int(%s)", c.vars[x], base.offset, i)
 	c.line("}")

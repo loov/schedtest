@@ -118,7 +118,11 @@ func (c *compiler) emit() []byte {
 		c.line("}")
 	}
 	for _, g := range c.offers {
-		c.line("case %d: goto resume%d", g.pc, g.pc)
+		if _, deferred := g.ins.(*ssa.Defer); deferred {
+			c.line("case %d:goto unwind", g.pc)
+		} else {
+			c.line("case %d: goto resume%d", g.pc, g.pc)
+		}
 	}
 	c.line("default: panic(\"invalid continuation\") }")
 
@@ -158,6 +162,7 @@ func (c *compiler) emit() []byte {
 			}
 		}
 	}
+	c.resumeDefers()
 	c.line("}")
 	c.emitDefers()
 	// Finished actors have no continuation. Their terminal PC encodes
@@ -190,24 +195,22 @@ type fault struct {
 	assertion bool
 }
 
-func (c *compiler) unwind() {
-	if len(c.deferred) > 0 {
-		// Popped levels are cleared by release. Empty levels at the
-		// top of the stack have no effect during panic unwinding.
-		c.line("for i:=len(s.pending)-1;i>=0;i--{if !w.release(s,i%s){return}}", c.passActed())
-	}
-}
 func (c *compiler) fail(f fault) {
-	if f.assertion || f.panicType != "" {
-		c.unwind()
+	if len(c.deferred) > 0 && (f.assertion || f.panicType != "") {
+		c.line("w.release(s,len(s.pending)-1,%d%s)", c.faultPC(f), c.passActed())
+	} else {
+		c.recordFault(f)
 	}
-	c.recordFault(f)
 	c.line("return")
 }
 
-func (c *compiler) recordFault(f fault) {
+func (c *compiler) faultPC(f fault) int {
 	c.faults = append(c.faults, f)
-	c.line("*s=%s{pc:%d}", c.name, len(c.pc)+2+len(c.faults))
+	return len(c.pc) + 2 + len(c.faults)
+}
+
+func (c *compiler) recordFault(f fault) {
+	c.line("*s=%s{pc:%d}", c.name, c.faultPC(f))
 }
 
 func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
@@ -244,9 +247,9 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 	}
 	switch x := ins.(type) {
 	case *ssa.Defer:
-		c.line("s.pending[%s]|=1<<%d", c.level(x.Parent()), slices.Index(c.deferred, x))
+		c.registerDefer(x)
 	case *ssa.RunDefers:
-		c.line("if !w.release(s,%s%s){return}", c.level(x.Parent()), c.passActed())
+		c.runDefers(x, after[x])
 	case *ssa.Alloc:
 		c.line("%s=%s", c.vars[x], zeroValue(localType(x)))
 	case *ssa.Store:

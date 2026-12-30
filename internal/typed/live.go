@@ -88,7 +88,7 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 					}
 					// Stores and atomic operations consume their inputs on resume,
 					// including values whose last use is this very instruction.
-					if !consumed && c.gates[ins] {
+					if !consumed && c.pauseSlot(ins) {
 						after[ins] = maps.Clone(live)
 					}
 				}
@@ -100,4 +100,9 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 		}
 	}
 	return after
+}
+
+func (c *compiler) pauseSlot(ins ssa.Instruction) bool {
+	_, exit := ins.(*ssa.RunDefers)
+	return c.gates[ins] || exit && c.suspends
 }

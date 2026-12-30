@@ -59,6 +59,9 @@ func TestTypedChannels(t *testing.T) {
 
 func TestTypedAtomics(t *testing.T) {
 	checkTyped(t, atomicDir, false, []typedFixture{
+		{"Deferred", graph(28, 42, 15, 44)},
+		{"ConditionalDefer", graph(6, 6, 2, 2)},
+		{"ConditionalStores", graph(71, 132, 62, 344)},
 		{"Compete", graph(31, 48, 19, 58)},
 		{"Words", graph(14, 14, 1, 1)},
 		{"Argument", graph(7, 8, 3, 3)},
@@ -71,6 +74,7 @@ const waitGroupDir = "internal/compilertest/waitgroup"
 
 func TestTypedWaitGroups(t *testing.T) {
 	checkTyped(t, waitGroupDir, false, []typedFixture{
+		{"Order", graph(7, 9, 3, 3)},
 		{"Join", graph(20, 40, 21, 60)},
 		{"Zero", graph(3, 3, 1, 1)},
 		{"Retry", graph(37, 72, 36, 164)},

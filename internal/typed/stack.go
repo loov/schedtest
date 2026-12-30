@@ -124,7 +124,7 @@ func (c *compiler) layout(after map[ssa.Instruction]liveSet) map[ssa.Instruction
 	saved := map[ssa.Instruction][]spill{}
 	for call, live := range after {
 		group, index, size := "frame", "[s.depth-1]", fmt.Sprintf("[%d]", max(1, c.depth-1))
-		if c.gates[call] {
+		if c.pauseSlot(call) {
 			group, index, size = "pause", "", ""
 		} else if c.actors[call.Parent()] {
 			group, index, size = "root", "", ""

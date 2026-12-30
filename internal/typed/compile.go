@@ -87,6 +87,11 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 			return nil, err
 		}
 	}
+	if c.suspends {
+		for _, x := range c.exits {
+			c.pc[x] = len(c.pc) + 1
+		}
+	}
 	return c, nil
 }
 
@@ -117,6 +122,8 @@ type compiler struct {
 	allow     func(*types.Named) bool
 	handles   map[ssa.Value]bool
 	deferred  []*ssa.Defer
+	suspends  bool
+	exits     []*ssa.RunDefers
 	mutex     mutexOps
 	group     groupOps
 
@@ -267,6 +274,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				}
 			case *ssa.RunDefers:
 				if len(c.deferred) > 0 {
+					c.exits = append(c.exits, x)
 					continue
 				}
 			case *ssa.ChangeType:

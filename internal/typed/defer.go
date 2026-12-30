@@ -39,7 +39,12 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 			if d.DeferStack != nil {
 				return at(fn, d.Pos(), "need an ordinary defer stack")
 			}
-			if op, v := c.groupOperation(d); v == nil || op != c.group.done {
+			if kind, label, _ := c.atomicOp(d); kind == "Store" {
+				c.suspends = true
+				pc := len(c.pc) + 1
+				c.pc[d] = pc
+				c.offers = append(c.offers, offer{d, pc, label, 1})
+			} else if op, v := c.groupOperation(d); v == nil || op != c.group.done {
 				callee := d.Call.StaticCallee()
 				if callee == nil || c.mutex.unlock == nil || callee.Object() != c.mutex.unlock || len(d.Call.Args) != 1 {
 					return at(fn, d.Pos(), "need a direct deferred release")
@@ -60,6 +65,28 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 	return visit(fn.Blocks[0])
 }
 
+// A deferred store stops before updating the word. Keep the return
+// site or panic in exit so the next Resume can finish unwinding.
+func (c *compiler) resumeDefers() {
+	if !c.suspends {
+		return
+	}
+	c.line("unwind: switch s.exit{")
+	for _, x := range c.exits {
+		c.line("case %d:goto resume%d", c.pc[x], c.pc[x])
+	}
+	c.line("default:w.release(s,len(s.pending)-1,s.exit%s);return}", c.passActed())
+}
+
+func (c *compiler) runDefers(x *ssa.RunDefers, live []spill) {
+	if c.suspends {
+		c.save(live)
+		c.line("resume%d:", c.pc[x])
+	}
+	c.line("if !w.release(s,%s,%d%s){return}", c.level(x.Parent()), c.pc[x], c.passActed())
+	c.restore(live)
+}
+
 func (c *compiler) emitDefers() {
 	if len(c.deferred) == 0 {
 		return
@@ -68,33 +95,81 @@ func (c *compiler) emitDefers() {
 	if len(c.gaps) > 0 {
 		extra = ",acted *bool"
 	}
-	c.line("func(w *%s) release(s *%s,level int%s)bool{", c.world, c.name, extra)
-	c.line("pending:=s.pending[level];s.pending[level]=0")
+	c.line("func(w *%s) release(s *%s,level int,exit %sPC%s)bool{", c.world, c.name, c.name, extra)
+	c.line("for {")
+	if c.suspends {
+		c.line("s.exit=0")
+	}
 	for i, d := range c.deferred {
 		field := c.cells[d.Call.Args[0]].field
-		c.line("if pending&(1<<%d)!=0{", i)
-		if op, v := c.groupOperation(d); v != nil && op == c.group.done {
-			c.line("w.Shared.%s--; if w.Shared.%s<0{", field, field)
-			c.recordFault(groupPanic(d))
-			c.line("return false}")
-			if len(c.gaps) > 0 {
-				c.line("if w.Shared.%s==0{*acted=true}", field)
+		c.line("if s.pending[level]&(1<<%d)!=0{", i)
+		if pc := c.pc[d]; pc != 0 {
+			c.line("if s.pc!=%d{s.pc=%d;s.exit=exit;return false}", pc, pc)
+			c.line("s.pc=0")
+			arg := d.Call.Args[1]
+			if _, ok := arg.(*ssa.Const); ok {
+				c.line("w.Shared.%s=%s", field, c.expr(arg))
+			} else {
+				c.line("w.Shared.%s=s.arg%d[level];s.arg%d[level]=%s", field, i, i, zeroValue(arg.Type()))
 			}
-			c.line("}")
-			continue
+			if len(c.gaps) > 0 {
+				c.line("*acted=true")
+			}
+		} else if op, v := c.groupOperation(d); v != nil && op == c.group.done {
+			c.line("w.Shared.%s--; if w.Shared.%s<0{exit=%d}", field, field, c.faultPC(groupPanic(d)))
+			if len(c.gaps) > 0 {
+				c.line("if w.Shared.%s<=0{*acted=true}", field)
+			}
+		} else {
+			if len(c.gaps) > 0 {
+				c.line("*acted=true")
+			}
+			c.line("if !w.Shared.%s{", field)
+			c.recordFault(fault{text: fixed.AssertionPrefix(d.Parent(), d.Pos()) + "sync: unlock of unlocked mutex"})
+			c.line("return false}")
+			c.line("w.Shared.%s=false", field)
 		}
-		if len(c.gaps) > 0 {
-			c.line("*acted=true")
-		}
-		c.line("if !w.Shared.%s{", field)
-		c.recordFault(fault{text: fixed.AssertionPrefix(d.Parent(), d.Pos()) + "sync: unlock of unlocked mutex"})
-		c.line("return false}")
-		c.line("w.Shared.%s=false}", field)
+		c.line("s.pending[level]&^=1<<%d}", i)
 	}
-	c.line("return true}")
+	c.line("if exit<=%d{return true}", len(c.pc))
+	c.line("if level==0{")
+	if c.bounds {
+		c.line("switch exit{")
+		for i, f := range c.faults {
+			if f.index != nil {
+				c.line("case %d:*s=%s{pc:exit,badIndex:s.badIndex};return false", len(c.pc)+3+i, c.name)
+			}
+		}
+		c.line("}")
+	}
+	c.line("*s=%s{pc:exit};return false};level--}}", c.name)
+}
+
+func (c *compiler) registerDefer(x *ssa.Defer) {
+	i := slices.Index(c.deferred, x)
+	level := c.level(x.Parent())
+	if c.pc[x] != 0 {
+		if arg := x.Call.Args[1]; !isLiteral(arg) {
+			c.line("s.arg%d[%s]=%s", i, level, c.expr(arg))
+		}
+	}
+	c.line("s.pending[%s]|=1<<%d", level, i)
+}
+
+func isLiteral(v ssa.Value) bool {
+	_, ok := v.(*ssa.Const)
+	return ok
 }
 
 func (c *compiler) pending() {
+	if c.suspends {
+		c.line("exit %sPC", c.name)
+		for i, d := range c.deferred {
+			if c.pc[d] != 0 && !isLiteral(d.Call.Args[1]) {
+				c.line("arg%d [%d]%s", i, c.depth+1, d.Call.Args[1].Type().Underlying())
+			}
+		}
+	}
 	if n := len(c.deferred); n > 0 {
 		width := 8
 		// The pending bits and the static continuation occupy at least
