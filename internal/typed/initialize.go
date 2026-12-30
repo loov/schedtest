@@ -105,7 +105,13 @@ func (s *initializer) walk(fn *ssa.Function, call *ssa.Call) error {
 				moves = append(moves, move{p, c.known(v), c.cells[v]})
 			})
 			for _, m := range moves {
-				if !scalar(m.dst.Type()) || m.constant == nil && (m.value == nil || m.value.input == "") {
+				// The static walk knows the incoming edge. A fresh loop
+				// variable may already have been captured by another actor.
+				if p, ok := m.dst.Type().Underlying().(*types.Pointer); ok {
+					if m.value == nil || !scalar(p.Elem()) || !types.Identical(p.Elem(), m.value.typ) {
+						return at(fn, m.dst.Pos(), "need a bound scalar address at setup join")
+					}
+				} else if !scalar(m.dst.Type()) || m.constant == nil && (m.value == nil || m.value.input == "") {
 					return at(fn, m.dst.Pos(), "need a scalar at setup join")
 				}
 				c.constants[m.dst], c.cells[m.dst] = m.constant, m.value
@@ -198,7 +204,20 @@ func (c *compiler) fold(v ssa.Value) *ssa.Const {
 		}
 	case *ssa.BinOp:
 		a, b := c.known(x.X), c.known(x.Y)
-		if a == nil || b == nil || !plainBinary(x) {
+		if a == nil || b == nil {
+			return nil
+		}
+		if x.Op == token.QUO || x.Op == token.REM {
+			if !wordScalar(x.Type()) || constant.Sign(b.Value) == 0 {
+				return nil
+			}
+			op := x.Op
+			if op == token.QUO {
+				op = token.QUO_ASSIGN
+			} // integer division
+			return setupConstant(constant.BinaryOp(a.Value, op, b.Value), x.Type())
+		}
+		if !plainBinary(x) {
 			return nil
 		}
 		switch x.Op {
@@ -277,11 +296,6 @@ func (s *initializer) expression(v ssa.Value) bool {
 			k := s.known(x.Y)
 			if k == nil || constant.Sign(k.Value) == 0 {
 				return false
-			}
-			if s.known(x.X) != nil {
-				temp := s.local(x.X.Type())
-				s.initCode = append(s.initCode, temp+"="+a)
-				a = temp
 			}
 		} else if s.linked && s.inputType != "" && x.Op == token.ADD && textType(x.Type()) {
 			s.initCode = append(s.initCode, fixed.Fragment("if %s{return 0,@st.Limitation(%q)}", fixed.TextOverflow(a, b), fixed.ConcatLimit))

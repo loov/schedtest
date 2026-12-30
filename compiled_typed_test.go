@@ -41,6 +41,16 @@ func TestTypedSetupCallbacks(t *testing.T) {
 	})
 }
 
+const setupCaseDir = "internal/compilertest/setupcase"
+
+func TestTypedSetupBindings(t *testing.T) {
+	checkTyped(t, setupCaseDir, false, []typedFixture{
+		{"Bindings", graph(15, 32, 18, 24)},
+		{"DistinctViews", graph(3, 4, 2, 2)},
+		{"Width", graph(1, 1, 1, 1)},
+	})
+}
+
 func TestTypedSetupHelpers(t *testing.T) {
 	checkTyped(t, setupHelperDir, false, []typedFixture{
 		{"Branch", graph(1, 1, 1, 1)},
@@ -728,6 +738,9 @@ func TestTypedWorkflow(t *testing.T) {
 		checkTypedPackage(t, "internal/compilertest/boundary", "text_test.go", nil, []string{"TestStringSnapshot"})
 		checkTypedPackage(t, effectsDir, "string_access_test.go",
 			[]string{"sliceStringRead", "runeStringRead"}, []string{"TestCompiledStringAccess"})
+	})
+	t.Run("setupBindings", func(t *testing.T) {
+		checkTypedPackage(t, setupCaseDir, "program_test.go", []string{"Bindings", "Branches", "Views", "DistinctViews", "DistinctRecords", "Rotate", "Width", "Nested", "Channels"}, []string{"TestSetupShared"})
 	})
 	t.Run("readerOwners", func(t *testing.T) {
 		checkTypedPackage(t, readerOwnerDir, "program_test.go", []string{"Grouped", "Stranded", "Nested", "Gap", "Store"}, []string{"TestCaseReaderOwner", "TestShared"})

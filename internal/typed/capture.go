@@ -126,14 +126,43 @@ func (s *initializer) project(cells []*cell, depth int) *cell {
 		if result.target == nil {
 			return nil
 		}
-	case !first.array && len(first.members) > 0:
+	case len(first.members) > 0:
+		// Different slices can share a backing but start at different
+		// positions. Project their constant elements like record fields.
+		// Keep the result without a backing for dynamic reslices.
+		if first.array {
+			view, ok := first.typ.Underlying().(*types.Slice)
+			if !ok || !scalar(view.Elem()) || len(first.members) > 64 {
+				return nil
+			}
+		}
 		for i := range first.members {
-			v := child(func(v *cell) *cell { return v.members[i] })
+			v := child(func(v *cell) *cell {
+				if len(v.members) != len(first.members) {
+					return nil
+				}
+				return v.member(i)
+			})
 			if v == nil {
 				return nil
 			}
 			result.members = append(result.members, v)
 		}
+	case first.backing != nil && scalar(first.typ):
+		var expr strings.Builder
+		fmt.Fprintf(&expr, "*([...]*%s{", first.typ.Underlying())
+		for i, v := range cells {
+			if v == nil {
+				continue
+			}
+			if v.backing == nil || v.backing.field == "" || v.indexValue != nil {
+				return nil
+			}
+			v.backing.indices = ^uint(0)
+			fmt.Fprintf(&expr, "%d:&%s,", i, v.reference())
+		}
+		expr.WriteString("}[id])")
+		result.selection = expr.String()
 	case scalar(first.typ), s.mutex.typ != nil && types.Identical(first.typ, s.mutex.typ), s.isRW(first.typ):
 		table := s.table(first.typ)
 		indices := make([]string, len(cells))
