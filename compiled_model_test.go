@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -12,6 +13,42 @@ import (
 type modelProbe struct {
 	name, owner, row string
 	checks           machineChecks
+}
+
+type probeCall struct {
+	name    string
+	args    []any
+	compare bool
+}
+
+func pairedProbe(name string, args ...any) machineChecks {
+	return machineChecks{probe: &probeCall{name: name, args: args, compare: true}}
+}
+
+func fixedProbe(name string, args ...any) machineChecks {
+	return machineChecks{probe: &probeCall{name: name, args: args}}
+}
+
+// Ordinary setups have paired factories. A case factory also needs an
+// input, so let its typed check choose the inputs and compile the model
+// from the original setup or the source position of its literal.
+func (p probeCall) call(fn *ssa.Function) string {
+	arg := compiler.Fragment("@m")
+	if !p.compare || len(fn.Params) == 2 {
+		arg = compiler.Fragment("@machineSSA")
+		if p.compare {
+			if fn.Parent() == nil {
+				arg += ", " + fn.Name()
+			} else {
+				pos := offsetOf(fn)
+				arg += fmt.Sprintf(", %q, %d", pos.file, pos.offset)
+			}
+		}
+	}
+	for _, v := range p.args {
+		arg += fmt.Sprintf(", %#v", v)
+	}
+	return "probe" + p.name + "(" + arg + ")"
 }
 
 func runModelProbes(t *testing.T, probes []modelProbe) {
@@ -33,7 +70,7 @@ func runProbes(t *testing.T, dir string, probes []modelProbe) {
 		if fn == nil {
 			t.Fatalf("%s: missing owner %s", probe.name, probe.owner)
 		}
-		if probe.row != "" || len(fn.Params) != 1 || !scenarioPointer(fn.Params[0].Type()) {
+		if probe.row != "" || len(fn.Params) == 0 || !scenarioPointer(fn.Params[0].Type()) {
 			fn = fixtureSetup(t, fn, probe.row)
 		}
 		src, err := fixtureTemplate(fn, nil)
@@ -41,9 +78,12 @@ func runProbes(t *testing.T, dir string, probes []modelProbe) {
 			t.Fatalf("%s: %v", probe.name, err)
 		}
 		prefix := fmt.Sprintf("probe%d_", i)
-		addFixtureSource(t, dir, files, prefix+"layout", append(src, modelFactory(fn)...).Bind(prefix))
+		if probe.checks.needsFactory(fn) {
+			src = append(src, modelFactory(fn)...)
+		}
+		addFixtureSource(t, dir, files, prefix+"layout", src.Bind(prefix))
 		var compare bool
-		ids[i], compare = driver.bind(prefix, probe.checks)
+		ids[i], compare = driver.bind(prefix, fn, probe.checks)
 		if compare {
 			refs = append(refs, fn)
 		}

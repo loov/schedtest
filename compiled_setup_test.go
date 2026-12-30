@@ -9,9 +9,6 @@ import (
 //go:embed internal/modeltest/_checks/global_replay.go
 var probeGlobalReplay []byte
 
-//go:embed internal/modeltest/_checks/litmus_replay.go
-var probeLitmusReplay []byte
-
 //go:embed internal/modeltest/_checks/setup_replay.go
 var probeSetupReplay []byte
 
@@ -48,14 +45,13 @@ func TestFixedSetupReplay(t *testing.T) {
 }
 
 func TestFixedSetupCaptureModel(t *testing.T) {
-	pkg := fixturePackage(modelDir)
-	t.Run("FusedClose", func(t *testing.T) { checkFixedGraph(t, modelDir, pkg(t).Func("fusedClose"), 16, 24, 9, 16) })
-	for name, row := range map[string]string{"Load": "load then close", "CAS": "failed CAS then close"} {
-		t.Run(name, func(t *testing.T) {
-			fn := fixtureSetup(t, pkg(t).Func("TestLitmus"), row)
-			compareFixedFixture(t, modelDir, probeLitmusReplay, fixedWithModel(t, fn), fn)
-		})
-	}
+	// Closing before stop checks the channel keeps quiet false.
+	closeFirst := pairedProbe("Litmus", "0,0,1,1,1,1,0,0", "0,0,0,0,1,1,1")
+	runModelProbes(t, []modelProbe{
+		{"FusedClose", "fusedClose", "", graph(16, 24, 9, 16)},
+		{"Load", "TestLitmus", "load then close", closeFirst},
+		{"CAS", "TestLitmus", "failed CAS then close", closeFirst},
+	})
 }
 
 func TestFixedSetupGlobal(t *testing.T) {

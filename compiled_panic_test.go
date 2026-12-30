@@ -1,17 +1,10 @@
 package schedtest
 
 import (
-	_ "embed"
 	"fmt"
 	"strings"
 	"testing"
 )
-
-//go:embed internal/modeltest/_checks/alias_panic.go
-var probeAliasPanic []byte
-
-//go:embed internal/modeltest/_checks/panic_cases.go
-var probePanicCases []byte
 
 // Check the whole deferred function. A wrapper receives nil from
 // recover, and a call, captured pointer or other side effect needs
@@ -61,27 +54,12 @@ func consume(){recover()}
 }
 
 func TestFixedPanicCases(t *testing.T) {
-	pkg := fixturePackage(modelDir)
-	t.Run("TestNativeAliasPanic", func(t *testing.T) {
-		fn := fixtureSetup(t, pkg(t).Func("TestNativeAliasPanic"), "")
-		compareFixedFixture(t, modelDir, probeAliasPanic, fixedWithModel(t, fn), fn)
+	runModelProbes(t, []modelProbe{
+		{"TestNativeAliasPanic", "TestNativeAliasPanic", "", pairedProbe("AliasPanic")},
+		{"TestNativeCasePanic", "TestNativeCasePanic", "", pairedProbe("PanicCases", []bool{false, true})},
+		{"TestNativeGenericIdentifier", "TestNativeGenericIdentifier", "", pairedProbe("PanicCases", []int{0, 1, 2, 3, 4, 5, 6})},
+		{"TestNativeNamedPanic", "TestNativeNamedPanic", "", pairedProbe("PanicCases", []int{0, 1, 2, 3, 4, 5})},
 	})
-	for _, tc := range []struct{ name, cases string }{
-		{"TestNativeCasePanic", "[]bool{false,true}"},
-		{"TestNativeGenericIdentifier", "[]int{0,1,2,3,4,5,6}"},
-		{"TestNativeNamedPanic", "[]int{0,1,2,3,4,5}"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fn := fixtureSetup(t, pkg(t).Func(tc.name), "")
-			code, err := compileFixedSetup(fn)
-			if err != nil {
-				t.Fatal(err)
-			}
-			pos := offsetOf(fn)
-			code = fmt.Appendf(code, "\nconst sourceSSA,offsetSSA=%q,%d\nvar casesSSA=%s\n", pos.file, pos.offset, tc.cases)
-			compareFixedFixture(t, modelDir, probePanicCases, code, fn)
-		})
-	}
 }
 
 // TestRecover calls the same helper twice. The first callback panics

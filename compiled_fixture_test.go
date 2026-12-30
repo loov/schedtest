@@ -160,6 +160,7 @@ func TestFixtureRows(t *testing.T) {
 // Keep the names we ask the child to run together with the Go expressions
 // that implement them. Each child starts with fresh package variables.
 type fixtureDriver struct {
+	usesArgs bool
 	machines []string
 	ids      []string
 	entries  []string
@@ -204,7 +205,7 @@ func (d *fixtureDriver) build(t *testing.T, dir, pkg string, files map[string]st
 		t.Fatal("missing fixture checks")
 	}
 	var imports string
-	if len(d.machines) > 0 {
+	if d.usesArgs {
 		imports = `"github.com/loov/schedtest/internal/fixturetest/fixtureargs"`
 	}
 	driver := fmt.Sprintf(`package %s
@@ -295,6 +296,7 @@ func TestFixtureDispatch(t *testing.T) {
 }
 
 type machineChecks struct {
+	probe  *probeCall
 	graph  *fixtureargs.Graph
 	lanes  *fixtureargs.Lanes
 	replay *fixtureargs.Replay
@@ -306,15 +308,32 @@ func graphCheck(states, steps, runs, all, extra int) *fixtureargs.Graph {
 	return &fixtureargs.Graph{States: states, Steps: steps, Runs: runs, Paths: all, Extra: extra}
 }
 
-// Emit only the checks used by this layout. A check's arguments are
-// data-only Go literals from fixtureargs.
-func (d *fixtureDriver) bind(prefix string, checks machineChecks) ([]string, bool) {
+func (c machineChecks) needsFactory(fn *ssa.Function) bool {
+	return c.probe == nil || c.probe.compare && len(fn.Params) == 1
+}
+
+// Emit only the checks used by this layout. Keep the arguments as data
+// until the linker has chosen names for the generated factories.
+func (d *fixtureDriver) bind(prefix string, fn *ssa.Function, checks machineChecks) ([]string, bool) {
 	start := len(d.ids)
 	var setup compiler.Source
-	setup.Line("@m := fixturetestSSA.Machine[@worldSSA]{Fixed:@machineSSA, Model:@modelSSA}")
-	d.machines = append(d.machines, string(setup.Bind(prefix)))
 	compare := false
+	if checks.needsFactory(fn) {
+		setup.Line("@m := fixturetestSSA.Machine[@worldSSA]{Fixed:@machineSSA, Model:@modelSSA}")
+	}
+	if p := checks.probe; p != nil {
+		setup.Line("@probe := %s", p.call(fn))
+		if p.compare {
+			d.add(prefix+p.name+".Check", prefix+"probe.check")
+			d.add(prefix+p.name+".Compare", prefix+"probe.compare")
+			compare = true
+		} else {
+			d.add(prefix+p.name+".Check", prefix+"probe")
+		}
+	}
+	d.machines = append(d.machines, string(setup.Bind(prefix)))
 	add := func(name string, want any, withModel bool) {
+		d.usesArgs = true
 		call := fmt.Sprintf("%sm.%s(%#v)", prefix, name, want)
 		d.add(prefix+name+".Check", call+".Check")
 		if withModel {
@@ -339,12 +358,12 @@ func (d *fixtureDriver) bind(prefix string, checks machineChecks) ([]string, boo
 func TestMachineCheckSelection(t *testing.T) {
 	checks := machineChecks{lanes: &fixtureargs.Lanes{}, skipLaneCompare: true}
 	var d fixtureDriver
-	ids, compare := d.bind("left_", checks)
+	ids, compare := d.bind("left_", nil, checks)
 	if compare || !slices.Equal(ids, []string{"left_Lanes.Check"}) {
 		t.Fatalf("compiled only: %v, compare %v", d.ids, compare)
 	}
 	checks.graph = &fixtureargs.Graph{}
-	ids, compare = d.bind("right_", checks)
+	ids, compare = d.bind("right_", nil, checks)
 	if !compare || !slices.Equal(ids, []string{"right_Lanes.Check", "right_Graph.Check", "right_Graph.Compare"}) {
 		t.Fatalf("with graph: %v, compare %v", d.ids, compare)
 	}
@@ -353,7 +372,7 @@ func TestMachineCheckSelection(t *testing.T) {
 func runMachineChecks(t *testing.T, dir string, fn *ssa.Function, code []byte, checks machineChecks) {
 	t.Helper()
 	var d fixtureDriver
-	_, compare := d.bind("", checks)
+	_, compare := d.bind("", fn, checks)
 	if !compare {
 		fn = nil
 	}

@@ -1,0 +1,94 @@
+//go:build schedtest_ssa
+
+package modeltest
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/fixturetest"
+)
+
+func aliasFault[S comparable](t *testing.T, m st.Machine[S]) st.ModelPanic {
+	t.Helper()
+	_, err := m.Explore(st.Options{Schedule: "0"})
+	fault, ok := errors.AsType[st.ModelPanic](err)
+	if !ok || m.Check(m.Resume(m.Initial, st.Choice{})) != fault {
+		t.Fatal(err)
+	}
+	return fault
+}
+
+func probeAliasPanic[S comparable](pair fixturetest.Machine[S]) probeChecks {
+	check := func(t *testing.T) {
+		aliasFault(t, pair.Fixed())
+	}
+
+	compare := func(t *testing.T) {
+		want := aliasFault(t, pair.Fixed())
+		for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
+			ref, err := pair.Model(cfg)
+			if err != nil {
+				t.Fatal(cfg, err)
+			}
+			if got := aliasFault(t, ref); got != want {
+				t.Fatalf("%v: %#v != %#v", cfg, got, want)
+			}
+		}
+	}
+	return probeChecks{check, compare}
+}
+
+func escapedPanic[S comparable](t *testing.T, m st.Machine[S], schedule string) *st.Failure {
+	t.Helper()
+	_, err := m.Explore(st.Options{Schedule: schedule})
+	var f *st.Failure
+	var p st.ModelPanic
+	if !errors.As(err, &f) || !errors.As(f.Cause, &p) {
+		t.Fatal(schedule, err)
+	}
+	return f
+}
+
+func probePanicCases[C any, S comparable](fixed func(C) (st.Machine[S], error), file string, offset int, inputs []C) probeChecks {
+	check := func(t *testing.T) {
+		for _, n := range inputs {
+			m, err := fixed(n)
+			if err != nil {
+				t.Fatal(n, err)
+			}
+			f := escapedPanic(t, m, "")
+			s := m.Initial
+			for _, c := range f.Path {
+				s = m.Resume(s, c)
+			}
+			if m.Check(s) != f.Cause {
+				t.Fatal(n, f, s)
+			}
+		}
+	}
+
+	compare := func(t *testing.T) {
+		for _, n := range inputs {
+			f, err := fixed(n)
+			if err != nil {
+				t.Fatal(n, err)
+			}
+			for _, cfg := range []st.ModelConfig{{}, {Mode: st.ModelCompare}} {
+				m, err := st.CompileLiteral(cfg, file, offset, n)
+				if err != nil {
+					t.Fatal(n, err)
+				}
+				a := escapedPanic(t, m, "")
+				b := escapedPanic(t, f, st.Schedule(a.Path))
+				c := escapedPanic(t, m, st.Schedule(b.Path))
+				if a.Cause != b.Cause || c.Cause != b.Cause || !slices.Equal(a.Path, b.Path) || !slices.Equal(c.Path, b.Path) {
+					t.Fatalf("%v: %#v %#v %#v", n, a, b, c)
+				}
+			}
+		}
+	}
+	return probeChecks{check, compare}
+}

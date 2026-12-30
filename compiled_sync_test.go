@@ -6,12 +6,6 @@ import (
 	"testing"
 )
 
-//go:embed internal/modeltest/_checks/atomic_projection.go
-var probeAtomicProjection []byte
-
-//go:embed internal/modeltest/_checks/publication.go
-var probePublication []byte
-
 //go:embed internal/modeltest/_checks/wait_counts.go
 var probeWaitCounts []byte
 
@@ -24,33 +18,19 @@ func TestFixedAtomicModel(t *testing.T) {
 }
 
 func TestFixedNativeProjection(t *testing.T) {
-	fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestNativeProjection"), "")
-	compareFixedFixture(t, modelDir, probeAtomicProjection, fixedWithModel(t, fn), fn)
+	runModelProbes(t, []modelProbe{
+		{"Projection", "TestNativeProjection", "", pairedProbe("Projection")},
+	})
 }
 
 func TestFixedMutation(t *testing.T) {
-	pkg := fixturePackage(modelDir)
-	for _, tc := range []struct {
-		name     string
-		deadlock bool
-	}{
-		{"publish", false},
-		{"reuse", false},
-		{"increment", false},
-		{"readCursor", false},
-		{"notification", true},
-	} {
-		name := tc.name
-		t.Run(name, func(t *testing.T) {
-			fn := pkg(t).Func(name)
-			code, err := compileFixedSetup(fn)
-			if err != nil {
-				t.Fatal(err)
-			}
-			code = fmt.Appendf(code, "\nvar mutationSSA = %s\nconst deadlockSSA = %t\n", name, tc.deadlock)
-			compareFixedFixture(t, modelDir, probePublication, code, fn)
-		})
-	}
+	runModelProbes(t, []modelProbe{
+		{"publish", "publish", "", pairedProbe("Publication", false)},
+		{"reuse", "reuse", "", pairedProbe("Publication", false)},
+		{"increment", "increment", "", pairedProbe("Publication", false)},
+		{"readCursor", "readCursor", "", pairedProbe("Publication", false)},
+		{"notification", "notification", "", pairedProbe("Publication", true)},
+	})
 }
 
 const atomicDir = "internal/compilertest/atomics"
@@ -82,15 +62,6 @@ func TestFixedWaitGroupModel(t *testing.T) {
 	}
 }
 
-//go:embed internal/modeltest/_checks/cond_replay.go
-var probeCondReplay []byte
-
-//go:embed internal/modeltest/_checks/lock_loop.go
-var probeLockLoop []byte
-
-//go:embed internal/modeltest/_checks/try_replay.go
-var probeTryReplay []byte
-
 func TestFixedConditionModel(t *testing.T) {
 	runModelProbes(t, []modelProbe{
 		modelGraph("TestSignalAndBroadcast", 7, 10, 4, 4),
@@ -103,27 +74,17 @@ func TestFixedConditionModel(t *testing.T) {
 // first, the last two panic instead. Check both orders, including a
 // channel rendezvous initiated by either side after Broadcast.
 func TestFixedConditionReplay(t *testing.T) {
-	pkg := fixturePackage(modelDir)
-	for _, tc := range []struct {
-		name, blocked string
-		awake         []string
-	}{
-		{"TestConditionWaitGraph", "0,0,0", nil},
-		{"TestWakeHistory", "1,1,0,0", []string{"0,0,1,1,0"}},
-		{"TestChannelAfterCondHistory", "1,1,1,0,0", []string{"0,0,1,1,0,1,1,0", "0,0,1,1,1,0,0"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			fn := fixtureSetup(t, pkg(t).Func(tc.name), "")
-			code := fixedWithModel(t, fn)
-			code = fmt.Appendf(code, "\nconst blockedSSA = %q\nvar awakeSSA = %#v\n", tc.blocked, tc.awake)
-			compareFixedFixture(t, modelDir, probeCondReplay, code, fn)
-		})
-	}
+	runModelProbes(t, []modelProbe{
+		{"TestConditionWaitGraph", "TestConditionWaitGraph", "", pairedProbe("Condition", "0,0,0", []string(nil))},
+		{"TestWakeHistory", "TestWakeHistory", "", pairedProbe("Condition", "1,1,0,0", []string{"0,0,1,1,0"})},
+		{"TestChannelAfterCondHistory", "TestChannelAfterCondHistory", "", pairedProbe("Condition", "1,1,1,0,0", []string{"0,0,1,1,0,1,1,0", "0,0,1,1,1,0,0"})},
+	})
 }
 
 func TestFixedLocalLockLoop(t *testing.T) {
-	fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestLoopLocal"), "")
-	compareFixedFixture(t, modelDir, probeLockLoop, fixedWithModel(t, fn), fn)
+	runModelProbes(t, []modelProbe{
+		{"LockLoop", "TestLoopLocal", "", pairedProbe("LockLoop")},
+	})
 }
 
 func TestFixedRWMutexModel(t *testing.T) {
@@ -136,9 +97,8 @@ func TestFixedRWMutexModel(t *testing.T) {
 }
 
 func TestFixedTryLockReplay(t *testing.T) {
-	pkg := loadTestPackage(t, modelDir)
-	// In "load then Unlock", TryLock can fail after the holder
-	// reads stopped but before the holder releases the lock.
-	fn := fixtureSetup(t, pkg.Func("TestLitmus"), "load then Unlock")
-	compareFixedFixture(t, modelDir, probeTryReplay, fixedWithModel(t, fn), fn)
+	// Moving the unlock before the try lets the second actor acquire the mutex.
+	runModelProbes(t, []modelProbe{
+		{"TryLock", "TestLitmus", "load then Unlock", pairedProbe("Litmus", "0,0,0,1,1,1,0,1,0", "0,0,0,1,1,0,1,0")},
+	})
 }
