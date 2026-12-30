@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
@@ -39,7 +40,17 @@ func TestTypedCoverage(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_TYPED") == "" {
 		t.Skip("set SCHEDTEST_STUDY_TYPED to survey typed snapshots")
 	}
-	checkSnapshotCoverage(t, "typed", emitTypedTemplate, 1, 2)
+	// Check the same SSA root on both paths. This also covers new
+	// scenarios and moved literals without an inventory from a prior run.
+	checkSnapshotCoverage(t, "typed", func(fn *ssa.Function, a *analysis, frame *ssa.Function) (compiler.Source, error) {
+		src, err := emitTypedTemplate(fn, a, frame)
+		if err != nil {
+			if _, previous := emitFixedTemplate(fn, a, frame); previous == nil {
+				t.Errorf("%s has a fixed layout but no typed snapshot: %v", fn, err)
+			}
+		}
+		return src, err
+	}, 1, 2)
 }
 
 func checkSnapshotCoverage(t *testing.T, survey string, emit snapshotEmitter, params ...int) {
