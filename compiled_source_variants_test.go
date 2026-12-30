@@ -32,9 +32,9 @@ func TestCompiledSourceVariants(t *testing.T) {
 	t.Run("config", func(t *testing.T) {
 		overlay(t, "config.txt")
 		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-json", ".")
-		result, log := collectTestResult(cmd, pkg, "TestChangedConfig")
-		if result != "mismatch" || !strings.Contains(log, "declared source variants changed") || strings.Contains(log, "callback ran with changed declarations") {
-			t.Fatalf("%s\n%s", result, log)
+		log := requireTestFailure(t, cmd, pkg, "TestChangedConfig")
+		if !strings.Contains(log, "declared source variants changed") || strings.Contains(log, "callback ran with changed declarations") {
+			t.Fatal(log)
 		}
 	})
 }
@@ -286,7 +286,7 @@ func runDeclaredVariants(t *testing.T, names []string) map[string]bool {
 	pattern := topLevelTests(t, names)
 	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-timeout=30m", "-run", pattern, ".")
 	passed := map[string]bool{}
-	if result, log := collectTestPasses(cmd, modelDir, passed, names...); result != "pass" {
+	if result, log := collectTestEvents(cmd, modelDir, "pass", passed, names...); result != "pass" {
 		t.Fatalf("%s: %s", result, log)
 	}
 	return passed

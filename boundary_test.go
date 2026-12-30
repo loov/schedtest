@@ -39,11 +39,18 @@ func TestRun(t *testing.T) {
 	}
 }
 
-func TestRunUnsupported(t *testing.T) {
+func failedBoundary(t *testing.T, name string) string {
+	t.Helper()
 	t.Setenv("BOUNDARY_NEGATIVE", "1")
-	out, err := testBoundary(t, "-run", "^TestUnsupported$", ".")
-	if err == nil || !strings.Contains(out, "boundary_test.go:") || !strings.Contains(out, "unsupported instruction") {
-		t.Fatal(err, out)
+	pattern := topLevelTests(t, []string{name})
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-run", pattern, ".")
+	return requireTestFailure(t, cmd, boundaryDir, name)
+}
+
+func TestRunUnsupported(t *testing.T) {
+	out := failedBoundary(t, "TestUnsupported")
+	if !strings.Contains(out, "boundary_test.go:") || !strings.Contains(out, "unsupported instruction") {
+		t.Fatal(out)
 	}
 }
 
@@ -139,9 +146,11 @@ func TestRunExternalOnly(t *testing.T) {
 
 func TestRunArguments(t *testing.T) {
 	t.Setenv("BOUNDARY_ARGS", "1")
-	out, err := testBoundary(t, "-run", "^TestArguments$", "-cpu=2", ".", "-args", "-enabled", "--value=first", "-value", "-test.run=other", "--", "plain", "-test.run=last")
-	if err != nil {
-		t.Fatal(err, out)
+	const name = "TestArguments"
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-run", "^"+name+"$", "-cpu=2", ".",
+		"-args", "-enabled", "--value=first", "-value", "-test.run=other", "--", "plain", "-test.run=last")
+	if outcome, log := collectTestResult(cmd, boundaryDir, name); outcome != "pass" {
+		t.Fatalf("%s\n%s", outcome, log)
 	}
 }
 
@@ -182,10 +191,9 @@ func TestBoundaryCacheEntry(t *testing.T) {
 }
 
 func TestRunInvalidBinding(t *testing.T) {
-	t.Setenv("BOUNDARY_NEGATIVE", "1")
-	out, err := testBoundary(t, "-run", "^TestInvalidBinding$", ".")
-	if err == nil || !strings.Contains(out, "nil case input") || strings.Contains(out, "schedtest: compiled scenarios") {
-		t.Fatal(err, out)
+	out := failedBoundary(t, "TestInvalidBinding")
+	if !strings.Contains(out, "nil case input") || strings.Contains(out, "schedtest: compiled scenarios") {
+		t.Fatal(out)
 	}
 }
 

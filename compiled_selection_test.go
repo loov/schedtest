@@ -56,10 +56,21 @@ func checkOverlaySuite(t *testing.T, dir string, names ...string) {
 }
 
 func collectTestResult(cmd *exec.Cmd, dir string, names ...string) (outcome, diagnostic string) {
-	return collectTestPasses(cmd, dir, map[string]bool{}, names...)
+	return collectTestEvents(cmd, dir, "pass", map[string]bool{}, names...)
 }
 
-func collectTestPasses(cmd *exec.Cmd, dir string, passed map[string]bool, names ...string) (outcome, diagnostic string) {
+// A failed build or a different test can produce the same diagnostic as
+// the expected failure. Require the named test to start and fail.
+func requireTestFailure(t *testing.T, cmd *exec.Cmd, dir, name string) string {
+	t.Helper()
+	outcome, log := collectTestEvents(cmd, dir, "fail", map[string]bool{}, name)
+	if outcome != "fail" {
+		t.Fatalf("%s %s: %s\n%s", dir, name, outcome, log)
+	}
+	return log
+}
+
+func collectTestEvents(cmd *exec.Cmd, dir, want string, matched map[string]bool, names ...string) (outcome, diagnostic string) {
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -79,9 +90,9 @@ func collectTestPasses(cmd *exec.Cmd, dir string, passed map[string]bool, names 
 		switch event.Action {
 		case "run":
 			ran[event.Test] = true
-		case "pass":
+		case want:
 			if event.Test != "" {
-				passed[event.Test] = true
+				matched[event.Test] = true
 			}
 		}
 		if event.Action == "skip" && event.Test != "" {
@@ -89,7 +100,7 @@ func collectTestPasses(cmd *exec.Cmd, dir string, passed map[string]bool, names 
 		}
 	}
 	switch {
-	case runErr != nil:
+	case (runErr != nil) != (want == "fail"):
 		return "mismatch", fmt.Sprintf("%v\n%s%s", runErr, stderr.String(), log.String())
 	case skipped:
 		return "skip", log.String()
@@ -98,11 +109,11 @@ func collectTestPasses(cmd *exec.Cmd, dir string, passed map[string]bool, names 
 		if !ran[name] {
 			return "missing", fmt.Sprintf("%s did not run\n%s", name, log.String())
 		}
-		if !passed[name] {
+		if !matched[name] {
 			return "mismatch", log.String()
 		}
 	}
-	return "pass", log.String()
+	return want, log.String()
 }
 
 func TestCompiledSelection(t *testing.T) {
@@ -137,6 +148,15 @@ func TestCompiledSelection(t *testing.T) {
 	bin, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
+	}
+	t.Setenv(key, "wrong")
+	for _, tc := range []struct{ name, want string }{
+		{t.Name(), "fail"}, {t.Name() + "Missing", "missing"},
+	} {
+		cmd := exec.CommandContext(t.Context(), "go", "tool", "test2json", bin, "-test.v=test2json", "-test.run=^"+t.Name()+"$")
+		if got, log := collectTestEvents(cmd, ".", "fail", map[string]bool{}, tc.name); got != tc.want {
+			t.Fatalf("%s: got %s, want %s\n%s", tc.name, got, tc.want, log)
+		}
 	}
 	for _, tc := range []struct{ probe, suffix, want, detail string }{
 		{"pass", "", "pass", ""},
