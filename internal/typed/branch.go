@@ -106,7 +106,7 @@ func (s *initializer) branch(start *ssa.BasicBlock) (*ssa.BasicBlock, error) {
 				s.initCode = append(s.initCode, writes[dst]+"="+expr)
 				continue
 			case *ssa.Call:
-				fn := x.Call.StaticCallee()
+				fn := s.callee(x)
 				if fn == nil || !arithmeticLeaf(fn) {
 					return nil, at(x.Parent(), x.Pos(), "need a pure arithmetic setup call")
 				}

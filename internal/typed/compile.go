@@ -20,6 +20,7 @@ import (
 
 // Config controls stack capacity and scheduling between memory accesses.
 type Config struct {
+	Replacements map[*ssa.Function]*ssa.Function
 	Locks        fixed.LockObservations
 	Globals      []fixed.Global
 	Invariant    *ssa.Function
@@ -67,7 +68,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 	if start == nil || step == nil || choose == nil || fatal == nil || index == nil || group == nil {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
-	c := &compiler{linked: linked,
+	c := &compiler{linked: linked, replacements: cfg.Replacements,
 		operands: cfg.Operands, ordered: map[*ssa.BasicBlock][]ssa.Instruction{}, moved: map[ssa.Instruction]*ssa.BasicBlock{},
 		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, panicType: cfg.PanicType, handles: map[ssa.Value]bool{},
 		once: onceMethods(setup.Prog), rw: rwMutexMethods(setup.Prog), cond: condMethods(setup.Prog), group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
@@ -148,6 +149,7 @@ type offer struct {
 }
 
 type compiler struct {
+	replacements         map[*ssa.Function]*ssa.Function
 	formats              fixed.Formats
 	timers               []*timer
 	timerOps             map[ssa.Instruction]*timer
@@ -759,5 +761,11 @@ func (c *compiler) callee(call *ssa.Call) *ssa.Function {
 	if fn := c.callbacks[call.Call.Value]; fn != nil {
 		return fn
 	}
-	return call.Call.StaticCallee()
+	// Resolve only the original declaration. A separate replacement
+	// of the implementation applies to its own call sites.
+	fn := call.Call.StaticCallee()
+	if impl := c.replacements[fn]; impl != nil {
+		return impl
+	}
+	return fn
 }

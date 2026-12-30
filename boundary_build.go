@@ -53,17 +53,30 @@ func typedConfig(fn *ssa.Function, a *analysis) (typed.Config, error) {
 	}
 	// A built-in library model can have a direct lowering, such as
 	// RWMutex.RLocker. A user replacement must never take that path.
+	var replacements map[*ssa.Function]*ssa.Function
 	for target, impl := range cfg.Replacements {
-		if impl != libModel(target) {
+		if impl == libModel(target) {
+			continue
+		}
+		if target.Pkg != fn.Pkg || impl.Pkg != fn.Pkg {
 			pos := fn.Prog.Fset.Position(fn.Pos())
 			return typed.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: replacement of %s requires general frames", pos, target)}
 		}
+		if replacements == nil {
+			replacements = map[*ssa.Function]*ssa.Function{}
+		}
+		replacements[target] = impl
 	}
 	if len(cfg.Controls) > 0 || cfg.Locks.SyncState || len(a.typeInvariants) > 0 {
 		pos := fn.Prog.Fset.Position(fn.Pos())
 		return typed.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: setup requires general frames", pos)}
 	}
-	return typed.Config{Globals: cfg.Globals, Locks: cfg.Locks, Invariant: cfg.Invariant, PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
+	return typed.Config{
+		Globals: cfg.Globals, Locks: cfg.Locks, Invariant: cfg.Invariant,
+		PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth,
+		SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source,
+		Replacements: replacements,
+	}, nil
 }
 
 func emitTypedTemplate(fn *ssa.Function, a *analysis, frame *ssa.Function) (src compiler.Source, err error) {

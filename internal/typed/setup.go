@@ -210,7 +210,7 @@ func (s *initializer) instruction(ins ssa.Instruction) error {
 			ch.closes, ch.closed = true, true
 			return nil
 		}
-		target := x.Call.StaticCallee()
+		target := s.callee(x)
 		args := x.Call.Args
 		if target != nil {
 			if ok, err := s.laneCall(x, target.Object()); ok {

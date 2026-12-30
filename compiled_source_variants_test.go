@@ -127,19 +127,21 @@ func TestVariantConcurrentEmission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := v.emitFixed(fn, a, emitFixedTemplate)
-		if err != nil {
-			t.Fatal(err)
-		}
-		emitters = append(emitters, func() {
-			for range 4 {
-				got, err := v.emitFixed(fn, a, emitFixedTemplate)
-				if err != nil || !bytes.Equal(got, want) {
-					t.Errorf("replacement %s changed during emission: %v", name, err)
-					return
-				}
+		for _, emit := range []snapshotEmitter{emitFixedTemplate, emitTypedTemplate} {
+			want, err := v.emitFixed(fn, a, emit)
+			if err != nil {
+				t.Fatal(err)
 			}
-		})
+			emitters = append(emitters, func() {
+				for range 4 {
+					got, err := v.emitFixed(fn, a, emit)
+					if err != nil || !bytes.Equal(got, want) {
+						t.Errorf("replacement %s changed during emission: %v", name, err)
+						return
+					}
+				}
+			})
+		}
 	}
 	var wg sync.WaitGroup
 	for _, emit := range emitters {
@@ -167,6 +169,13 @@ func TestFixedVariantReplacements(t *testing.T) {
 		v := loadVariant(pkg, gosource.Package{}, nil, sourceVariant{config: cfg}, nil)
 		fn := pkg.Func(tc.name)
 		r := setupRequest{host: fn, variant: v, specialize: emitFixedTemplate}
+		if tc.name != "methods" {
+			typed := r
+			typed.specialize = emitTypedTemplate
+			if got, err := typed.layout(frameShapes{}); err != nil || got.fixed == nil {
+				t.Errorf("%s shared=%t: missing typed specialization: %v, %v", tc.name, tc.shared, err, got.rejection)
+			}
+		}
 		layout, err := r.layout(frameShapes{})
 		if err != nil || len(layout.fixed) == 0 {
 			t.Errorf("%s shared=%t: got %d bytes of fixed code, %v", tc.name, tc.shared, len(layout.fixed), err)
