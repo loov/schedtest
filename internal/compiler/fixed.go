@@ -17,7 +17,7 @@ import (
 
 type emitter struct {
 	Formats
-	sameError       func(*ssa.Global, *ssa.Global) (bool, bool)
+	sameError       ErrorIdentity
 	controls        map[*ssa.Call]CallControl
 	loweredControls map[*ssa.Call]bool
 	metered         bool
@@ -230,9 +230,9 @@ type FixedConfig struct {
 	Globals      []Global
 	Locks        LockObservations
 	Operands     OperandOrder
-	Source       func(token.Position) string                 // text at a replay site
-	PanicType    func(types.Type) string                     // identity of a panic payload
-	SameError    func(*ssa.Global, *ssa.Global) (bool, bool) // identity and whether it is proven
+	Source       func(token.Position) string // text at a replay site
+	PanicType    func(types.Type) string     // identity of a panic payload
+	SameError    ErrorIdentity               // identity and whether it is proven
 	Controls     []CallControl
 	Intrinsic    func(*ssa.Function) bool        // the Go body omits modeled behavior
 	AllowStruct  func(*types.Named) bool         // no implicit contract checks

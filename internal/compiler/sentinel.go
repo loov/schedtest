@@ -21,7 +21,10 @@ func errorOperand(v ssa.Value) (*ssa.Global, bool) {
 	return nil, false
 }
 
-func (e *emitter) compareErrors(ins ssa.Instruction) (bool, bool) {
+// ErrorIdentity reports equality only for two proven error identities.
+type ErrorIdentity func(*ssa.Global, *ssa.Global) (equal, known bool)
+
+func (same ErrorIdentity) compare(ins ssa.Instruction, callee func(*ssa.Call) *ssa.Function) (bool, bool) {
 	var a, b ssa.Value
 	negate := false
 	switch x := ins.(type) {
@@ -31,8 +34,8 @@ func (e *emitter) compareErrors(ins ssa.Instruction) (bool, bool) {
 		}
 		a, b, negate = x.X, x.Y, x.Op == token.NEQ
 	case *ssa.Call:
-		fn := e.directTarget(x)
-		if fn == nil || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "errors" || fn.Object() == nil || fn.Pkg.Pkg.Scope().Lookup("Is") != fn.Object() || e.controlled(x) {
+		fn := callee(x)
+		if fn == nil || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "errors" || fn.Object() == nil || fn.Pkg.Pkg.Scope().Lookup("Is") != fn.Object() {
 			return false, false
 		}
 		a, b = x.Call.Args[0], x.Call.Args[1]
@@ -44,41 +47,57 @@ func (e *emitter) compareErrors(ins ssa.Instruction) (bool, bool) {
 	if !l || !r || left == nil && right == nil {
 		return false, false
 	}
-	equal, known := e.sameError(left, right)
+	equal, known := same(left, right)
 	return equal != negate, known
 }
 
-// Check the original use list before omitting a load. An error that
-// escapes a direct comparison still needs an interface representation.
-func (p *expansion) sentinel(ins ssa.Instruction, args map[ssa.Value]ssa.Value) bool {
-	if p.e.sameError == nil {
-		return false
+// Fold recognizes comparisons and the loads they consume. A nil
+// constant with ok set means the load has no other observable use.
+// A call redirected by a configuration must use its actual target.
+func (same ErrorIdentity) Fold(ins ssa.Instruction, callee func(*ssa.Call) *ssa.Function) (*ssa.Const, bool) {
+	if same == nil {
+		return nil, false
 	}
 	if load, ok := ins.(*ssa.UnOp); ok {
 		g, ok := errorOperand(load)
 		if !ok {
-			return false
+			return nil, false
 		}
-		if _, known := p.e.sameError(g, g); !known {
-			return false
+		if _, known := same(g, g); !known {
+			return nil, false
 		}
 		for _, use := range *load.Referrers() {
 			if _, debug := use.(*ssa.DebugRef); debug {
 				continue
 			}
-			if _, ok := p.e.compareErrors(use); !ok {
-				fail(load.Parent(), use, "unsupported sentinel use")
+			if _, ok := same.compare(use, callee); !ok {
+				return nil, false
 			}
 		}
-		p.elided[p.block]++
-		return true
+		return nil, true
 	}
-	result, ok := p.e.compareErrors(ins)
+	result, ok := same.compare(ins, callee)
+	if !ok {
+		return nil, false
+	}
+	return ssa.NewConst(constant.MakeBool(result), ins.(ssa.Value).Type()), true
+}
+
+func (p *expansion) sentinel(ins ssa.Instruction, args map[ssa.Value]ssa.Value) bool {
+	value, ok := p.e.sameError.Fold(ins, func(x *ssa.Call) *ssa.Function {
+		if p.e.controlled(x) {
+			return nil
+		}
+		return p.e.directTarget(x)
+	})
 	if !ok {
 		return false
 	}
+	if value == nil {
+		p.elided[p.block]++
+		return true
+	}
 	v := ins.(ssa.Value)
-	value := ssa.NewConst(constant.MakeBool(result), v.Type())
 	if args != nil {
 		args[v] = value
 		p.elided[p.block]++

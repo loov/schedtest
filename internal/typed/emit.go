@@ -40,7 +40,7 @@ func results(call ssa.Value) []ssa.Value {
 }
 
 func (c *compiler) expr(v ssa.Value) string {
-	if k, ok := v.(*ssa.Const); ok {
+	if k := c.known(v); k != nil {
 		if fixed.IsTime(k.Type()) {
 			return "(" + zeroValue(c.instantType()) + ")"
 		}

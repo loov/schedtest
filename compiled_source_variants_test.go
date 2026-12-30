@@ -69,11 +69,13 @@ func TestUnusedSentinelVariant(t *testing.T) {
 	}{
 		{"setup", true}, {"withInput", true}, {"identities", false},
 	} {
-		r := setupRequest{host: pkg.Func(tc.name), variant: v, specialize: emitFixedTemplate}
-		layout, err := r.layout(frameShapes{})
-		src, reuse := layout.fixed, layout.unchanged
-		if err != nil || reuse != tc.reuse || (len(src) == 0) != tc.reuse {
-			t.Fatal(tc.name, len(src), reuse, err)
+		for _, emit := range []snapshotEmitter{emitFixedTemplate, emitTypedTemplate} {
+			r := setupRequest{host: pkg.Func(tc.name), variant: v, specialize: emit}
+			layout, err := r.layout(frameShapes{})
+			src, reuse := layout.fixed, layout.unchanged
+			if err != nil || reuse != tc.reuse || (len(src) == 0) != tc.reuse {
+				t.Fatal(tc.name, len(src), reuse, err, layout.rejection)
+			}
 		}
 	}
 }

@@ -20,6 +20,7 @@ import (
 
 // Config controls stack capacity and scheduling between memory accesses.
 type Config struct {
+	SameError    fixed.ErrorIdentity
 	Controls     []fixed.CallControl
 	Intrinsic    func(*ssa.Function) bool
 	Replacements map[*ssa.Function]*ssa.Function
@@ -70,7 +71,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 	if start == nil || step == nil || choose == nil || fatal == nil || index == nil || group == nil {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
-	c := &compiler{intrinsic: cfg.Intrinsic, concrete: map[ssa.Value]types.Type{}, methods: map[*ssa.Call]*ssa.Function{}, linked: linked, replacements: cfg.Replacements,
+	c := &compiler{sameError: cfg.SameError, intrinsic: cfg.Intrinsic, concrete: map[ssa.Value]types.Type{}, methods: map[*ssa.Call]*ssa.Function{}, linked: linked, replacements: cfg.Replacements,
 		operands: cfg.Operands, ordered: map[*ssa.BasicBlock][]ssa.Instruction{}, moved: map[ssa.Instruction]*ssa.BasicBlock{},
 		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, panicType: cfg.PanicType, handles: map[ssa.Value]bool{},
 		once: onceMethods(setup.Prog), rw: rwMutexMethods(setup.Prog), cond: condMethods(setup.Prog), group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
@@ -157,6 +158,7 @@ type offer struct {
 }
 
 type compiler struct {
+	sameError            fixed.ErrorIdentity
 	controls             map[*ssa.Call]string
 	bits                 bool
 	intrinsic            func(*ssa.Function) bool
@@ -372,6 +374,16 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					}
 					continue
 				}
+			}
+			if k, ok := c.sameError.Fold(ins, c.comparisonTarget); ok {
+				if k != nil {
+					if c.constants == nil {
+						c.constants = map[ssa.Value]*ssa.Const{}
+					}
+					c.constants[ins.(ssa.Value)] = k
+				}
+				c.omit[ins] = true
+				continue
 			}
 			if ok, err := c.mapOperation(ins); ok {
 				if err != nil {
@@ -834,4 +846,11 @@ func (c *compiler) callee(call *ssa.Call) *ssa.Function {
 		return impl
 	}
 	return fn
+}
+
+func (c *compiler) comparisonTarget(x *ssa.Call) *ssa.Function {
+	if _, controlled := c.controls[x]; controlled {
+		return nil
+	}
+	return c.callee(x)
 }
