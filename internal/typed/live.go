@@ -25,13 +25,16 @@ func edgeMoves(from, to *ssa.BasicBlock, move func(*ssa.Phi, ssa.Value)) {
 func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 	after := map[ssa.Instruction]liveSet{}
 	entry := map[*ssa.BasicBlock]liveSet{}
-	for _, fn := range c.functions {
+	for _, fn := range slices.Concat(c.functions, c.cleanups) {
 		for changed := true; changed; {
 			changed = false
 			for _, b := range slices.Backward(fn.Blocks) {
 				live := liveSet{}
 				add := func(v ssa.Value) {
 					if cell := c.cells[v]; cell != nil && cell.indexValue != nil {
+						if cell.indexValue.Parent() != fn {
+							return
+						}
 						v = cell.indexValue
 					}
 					// A matrix element uses both checked offsets.
@@ -61,6 +64,10 @@ func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
 					case *ssa.Phi:
 						delete(live, x)
 						continue
+					case *ssa.Defer:
+						for _, v := range c.capturedOffsets(x) {
+							add(v)
+						}
 					case *ssa.Store:
 						if c.localVariable(x.Addr) {
 							delete(live, x.Addr)

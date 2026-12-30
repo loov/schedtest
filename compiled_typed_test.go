@@ -245,9 +245,14 @@ func TestTypedMutex(t *testing.T) {
 	})
 }
 
+func TestTypedLedger(t *testing.T) {
+	checkTyped(t, "examples/ledger", false, []typedFixture{{"Payments", graph(40, 68, 31, 80)}, {"Declined", graph(3, 3, 2, 2)}})
+	checkTyped(t, "examples/ledger", true, []typedFixture{{"Declined", graph(19, 19, 2, 2)}})
+}
+
 func TestTypedRecords(t *testing.T) {
-	checkTyped(t, structDir, false, []typedFixture{{"IndexedFields", graph(5, 5, 2, 2)}})
-	checkTyped(t, structDir, true, []typedFixture{{"IndexedFields", graph(11, 11, 2, 2)}})
+	checkTyped(t, structDir, false, []typedFixture{{"IndexedFields", graph(5, 5, 2, 2)}, {"DeferredFields", graph(5, 5, 2, 2)}})
+	checkTyped(t, structDir, true, []typedFixture{{"IndexedFields", graph(11, 11, 2, 2)}, {"DeferredFields", graph(23, 23, 2, 2)}})
 }
 
 func TestTypedMatrix(t *testing.T) {
@@ -573,6 +578,9 @@ func TestTypedCoverage(t *testing.T) {
 func TestTypedWorkflow(t *testing.T) {
 	t.Run("clock", func(t *testing.T) {
 		checkTypedWorkflow(t, clockDir, []string{"Sleepers", "DelayedWrite"}, []string{"TestClock", "TestClockHistory"})
+	})
+	t.Run("ledger", func(t *testing.T) {
+		checkTypedWorkflow(t, "examples/ledger", []string{"Payments", "Declined"}, []string{"TestLedger", "TestDeclined"})
 	})
 	t.Run("barrier", func(t *testing.T) {
 		checkTypedWorkflow(t, "examples/barrier", []string{"Batch"}, []string{"TestBatch"})

@@ -154,7 +154,7 @@ func (c *compiler) emitAccess(src *link.Source, j journal) {
 // next gate. A conditional gap can be skipped. A return may resume
 // any caller. Account for all writes if an effect is unknown.
 func (c *compiler) writes(j journal, first ssa.Instruction, resume bool) uint64 {
-	if _, d := first.(*ssa.Defer); d {
+	if _, d := first.(*ssa.Defer); d || c.cleanup(first.Parent()) {
 		return j.all
 	}
 	var mask uint64

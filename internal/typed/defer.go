@@ -39,7 +39,9 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 			if d.DeferStack != nil {
 				return at(fn, d.Pos(), "need an ordinary defer stack")
 			}
-			if kind, label, _ := c.atomicOp(d); kind == "Store" {
+			if _, literal := d.Call.Value.(*ssa.MakeClosure); literal {
+				// Bind captures when the scan reaches the registration.
+			} else if kind, label, _ := c.atomicOp(d); kind == "Store" {
 				c.deferOffer(d, label)
 			} else if op, v := c.groupOperation(d); v == nil || op != c.group.done {
 				if !c.mutexCall(d) {
@@ -86,7 +88,7 @@ func (c *compiler) runDefers(x *ssa.RunDefers, live []spill) {
 	c.restore(live)
 }
 
-func (c *compiler) emitDefers() {
+func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 	if len(c.deferred) == 0 {
 		return
 	}
@@ -101,7 +103,9 @@ func (c *compiler) emitDefers() {
 	}
 	for i, d := range c.deferred {
 		c.line("if s.pending[level]&(1<<%d)!=0{", i)
-		if pc := c.pc[d]; pc != 0 && !c.gaps[d] {
+		if _, literal := d.Call.Value.(*ssa.MakeClosure); literal {
+			c.emitCleanup(i, d, after)
+		} else if pc := c.pc[d]; pc != 0 && !c.gaps[d] {
 			dst := c.cells[d.Call.Args[0]].reference()
 			c.line("if s.pc!=%d{s.pc=%d;s.exit=exit;return false}", pc, pc)
 			c.line("s.pc=0")
@@ -159,6 +163,9 @@ func (c *compiler) emitDefers() {
 func (c *compiler) registerDefer(x *ssa.Defer) {
 	i := slices.Index(c.deferred, x)
 	level := c.level(x.Parent())
+	for _, v := range c.capturedOffsets(x) {
+		c.line("s.capture%d_%s[%s]=%s", i, c.vars[v], level, c.vars[v])
+	}
 	if c.pc[x] != 0 && !c.gaps[x] {
 		if arg := x.Call.Args[1]; !isLiteral(arg) {
 			c.line("s.arg%d[%s]=%s", i, level, c.expr(arg))
@@ -174,6 +181,11 @@ func isLiteral(v ssa.Value) bool {
 
 func (c *compiler) pending(fields fields, pc types.Type) {
 	levels := int64(c.depth + 1)
+	for i, d := range c.deferred {
+		for _, v := range c.capturedOffsets(d) {
+			fields["capture"+strconv.Itoa(i)+"_"+c.vars[v]] = types.NewArray(types.Typ[types.Int], levels)
+		}
+	}
 	if c.suspends {
 		fields["exit"] = pc
 		for i, d := range c.deferred {

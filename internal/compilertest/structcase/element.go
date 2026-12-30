@@ -284,3 +284,23 @@ func IndexedFields(s *st.Scenario) {
 		return (!slots[0].set || slots[0].n == 1) && (!slots[1].set || slots[1].n == 11)
 	})
 }
+
+// Both registrations must keep the original account index. The second
+// cleanup runs first and must leave the capture intact for the first.
+func auditTwice(a *st.Actor, slots *[2]slot[int], i int) {
+	p := &slots[i]
+	defer func() { p.n++ }()
+	defer func() { p.set = true }()
+	a.Step("hold")
+}
+
+func DeferredFields(s *st.Scenario) {
+	var slots [2]slot[int]
+	s.Go("mark", func(a *st.Actor) {
+		i := a.Choose("slot", 2)
+		auditTwice(a, &slots, i)
+		if slots[i].n != 1 || !slots[i].set || slots[1-i].n != 0 {
+			panic("wrong slot")
+		}
+	})
+}

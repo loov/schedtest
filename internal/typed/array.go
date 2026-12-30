@@ -212,7 +212,7 @@ func (c *compiler) validIndex(x *ssa.IndexAddr, n int) bool {
 // A dynamic address is a checked offset. Keep the offset live across
 // a pause, never a Go pointer into the snapshot being copied.
 func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
-	if c.vars[x.X] == "" && c.address(x) != nil {
+	if c.cells[x] != nil || c.vars[x.X] == "" && c.address(x) != nil {
 		return true
 	}
 	base := c.cells[x.X]
@@ -232,6 +232,11 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 				return false
 			}
 		case *ssa.Store:
+			if u.Val == x && len(base.backing.columns) > 0 {
+				if _, ok := u.Addr.(*ssa.Alloc); ok {
+					continue
+				}
+			}
 			if u.Addr != x {
 				return false
 			}

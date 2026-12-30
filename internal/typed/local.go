@@ -92,9 +92,9 @@ func (v *cell) reference() string {
 	return "w.Shared." + v.field
 }
 
-// A captured pointer parameter often has its own address in SSA. One
+// A captured pointer often has its own address in SSA. One
 // dominating initialization lets every load reuse the caller's cell.
-func (c *compiler) bindParameter(a *ssa.Alloc) bool {
+func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 	t := a.Type().(*types.Pointer).Elem()
 	if _, ok := t.Underlying().(*types.Pointer); !ok {
 		return false
@@ -115,7 +115,18 @@ func (c *compiler) bindParameter(a *ssa.Alloc) bool {
 		switch user.(type) {
 		case *ssa.DebugRef, *ssa.Store:
 			continue
-		case *ssa.UnOp, *ssa.MakeClosure:
+		case *ssa.UnOp:
+		case *ssa.MakeClosure:
+			if _, indexed := store.Val.(*ssa.IndexAddr); indexed {
+				lit := user.(*ssa.MakeClosure)
+				for _, use := range *lit.Referrers() {
+					switch use.(type) {
+					case *ssa.Defer, *ssa.DebugRef:
+					default:
+						return false
+					}
+				}
+			}
 		default:
 			return false
 		}
@@ -130,8 +141,17 @@ func (c *compiler) bindParameter(a *ssa.Alloc) bool {
 		}
 	}
 
-	p, ok := store.Val.(*ssa.Parameter)
-	if !ok || c.cells[p] == nil && !c.handles[p] {
+	p := store.Val
+	switch src := p.(type) {
+	case *ssa.Parameter:
+		if c.cells[p] == nil && !c.handles[p] {
+			return false
+		}
+	case *ssa.IndexAddr:
+		if c.address(src.X) == nil || !c.indexAddress(src) {
+			return false
+		}
+	default:
 		return false
 	}
 	c.cells[a] = &cell{typ: t, target: c.cells[p], handle: c.handles[p]}

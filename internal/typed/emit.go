@@ -112,7 +112,7 @@ func (c *compiler) emit() []byte {
 		c.line("remaining:=%d; if s.pc!=0 {remaining--}", instructionLimit)
 	}
 	for _, v := range c.values {
-		if !c.observers[v.Parent()] {
+		if !c.observers[v.Parent()] && !c.cleanup(v.Parent()) {
 			c.line("var %s %s", c.vars[v], localType(v))
 		}
 	}
@@ -127,7 +127,7 @@ func (c *compiler) emit() []byte {
 		c.line("}")
 	}
 	for _, g := range c.offers {
-		if _, deferred := g.ins.(*ssa.Defer); deferred {
+		if _, deferred := g.ins.(*ssa.Defer); deferred || c.cleanup(g.ins.Parent()) {
 			c.line("case %d:goto unwind", g.pc)
 		} else {
 			c.line("case %d: goto resume%d", g.pc, g.pc)
@@ -173,7 +173,7 @@ func (c *compiler) emit() []byte {
 	}
 	c.resumeDefers()
 	c.line("}")
-	c.emitDefers()
+	c.emitDefers(after)
 	// Finished actors have no continuation. Their terminal PC encodes
 	// success, a resource limit or the precise fault, in that order.
 	c.emitWorld(c.actorFields(fields))
@@ -269,6 +269,9 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 			}
 		}
 	}
+	c.execute(ins, after)
+}
+func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
 	if c.comm[ins] != nil {
 		c.transfer(ins)
 		return

@@ -134,6 +134,7 @@ type offer struct {
 }
 
 type compiler struct {
+	cleanups             []*ssa.Function
 	sleep                types.Object
 	clock                bool
 	once                 onceOps
@@ -258,7 +259,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 	for _, b := range fn.Blocks {
 		for _, ins := range c.code(b) {
 			if a, ok := ins.(*ssa.Alloc); ok {
-				c.bindParameter(a)
+				c.bindPointer(a)
 			}
 			if field, ok := ins.(*ssa.FieldAddr); ok {
 				c.address(field)
@@ -317,6 +318,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			case *ssa.Defer:
 				if slices.Contains(c.deferred, x) {
+					if lit, ok := x.Call.Value.(*ssa.MakeClosure); ok {
+						if err := c.cleanupBody(x, lit); err != nil {
+							return err
+						}
+					}
 					continue
 				}
 			case *ssa.RunDefers:
