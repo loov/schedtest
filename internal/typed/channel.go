@@ -338,7 +338,11 @@ func (c *compiler) checkSend(ins ssa.Instruction) {
 }
 
 func (c *compiler) channelPanic(ins ssa.Instruction, reason string) {
-	c.fail(fault{panicType: "runtime.plainError", text: fixed.AssertionPrefix(ins.Parent(), ins.Pos()) + reason})
+	c.fail(channelFault(ins, reason))
+}
+
+func channelFault(ins ssa.Instruction, reason string) fault {
+	return fault{panicType: "runtime.plainError", text: fixed.AssertionPrefix(ins.Parent(), ins.Pos()) + reason}
 }
 
 func (s *initializer) initialSend(x *ssa.Send) bool {

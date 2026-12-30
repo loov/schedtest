@@ -8,6 +8,11 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+func deferredClose(d *ssa.Defer) bool {
+	b, ok := d.Call.Value.(*ssa.Builtin)
+	return ok && b.Object() == types.Universe.Lookup("close")
+}
+
 // Number only defers outside cycles. A loop between two registrations
 // does not change their order or cause either to run more than once.
 // A topological numbering lets a bit set encode both membership and
@@ -30,6 +35,9 @@ func (c *compiler) planDefers(fn *ssa.Function) error {
 			}
 			if _, literal := d.Call.Value.(*ssa.MakeClosure); literal {
 				// Bind captures when the scan reaches the registration.
+			} else if deferredClose(d) {
+				c.deferOffer(d, "close")
+				c.gaps[d] = true
 			} else if kind, label, _ := c.atomicOp(d); kind == "Store" {
 				c.deferOffer(d, label)
 			} else if op, v := c.groupOperation(d); v == nil || op != c.group.done {
@@ -141,7 +149,17 @@ func (c *compiler) emitDefers(after map[ssa.Instruction][]spill) {
 			if len(c.gaps) > 0 {
 				c.line("*acted=true")
 			}
-			c.emitUnlock(d, c.mutex.uses[d], "return false")
+			if ch := c.closing[d]; ch != nil {
+				// A panic during unwinding replaces the pending panic. The
+				// remaining defers still run and may themselves suspend.
+				if ch.id < 0 {
+					c.line("exit=%d", c.faultPC(channelFault(d, "close of nil channel")))
+				} else {
+					c.line("if w.Channels.Ch%[1]d.Closed{exit=%[2]d};w.Channels.Ch%[1]d.Closed=true", ch.id, c.faultPC(channelFault(d, "close of closed channel")))
+				}
+			} else {
+				c.emitUnlock(d, c.mutex.uses[d], "return false")
+			}
 			if release != 0 {
 				c.line("%s.Writer=-1;s.pc=%d;s.exit=exit;return false}", c.mutex.uses[d].cell.reference(), release)
 			}

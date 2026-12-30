@@ -218,6 +218,30 @@ func TestClosedChannels(t *testing.T) {
 	if _, typ, assertion := send.Actors[1].Fault(); typ != "runtime.plainError" || assertion {
 		t.Fatal(send)
 	}
+	var twiceDeferred DeferredTwice
+	twiceDeferred.Resume(0, 0)
+	if label, n := twiceDeferred.Offer(0); label != "close" || n != 1 {
+		t.Fatal(label, n)
+	}
+	twiceDeferred.Resume(0, 0)
+	if msg, typ, _ := twiceDeferred.Actors[0].Fault(); typ != "runtime.plainError" || !strings.HasSuffix(msg, "close of closed channel") {
+		t.Fatal(twiceDeferred, msg)
+	}
+	var nilDeferred DeferredNil
+	nilDeferred.Resume(0, 0)
+	if msg, typ, _ := nilDeferred.Actors[0].Fault(); typ != "runtime.plainError" || !strings.HasSuffix(msg, "close of nil channel") {
+		t.Fatal(nilDeferred, msg)
+	}
+	var pending DeferredPanic
+	pending.Resume(0, 0)
+	pending.Resume(0, 0)
+	if label, n := pending.Offer(0); label != "close" || n != 1 {
+		t.Fatal(label, n)
+	}
+	pending.Resume(0, 0)
+	if msg, typ, _ := pending.Actors[0].Fault(); typ != "string" || !strings.HasSuffix(msg, "after send") || !pending.Channels.Ch0.Closed {
+		t.Fatal(pending, msg)
+	}
 	var twice Twice
 	twice.Resume(0, 0)
 	twice.Resume(1, 0)

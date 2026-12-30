@@ -212,6 +212,10 @@ func (c *compiler) effects(j journal, first ssa.Instruction, resume bool, id int
 		read &^= j.rows
 	}
 	var mask uint64
+	// A fault can start unwinding before the next explicit RunDefers.
+	for _, ch := range c.closing {
+		mask |= channelMask(ch)
+	}
 	seen := map[ssa.Instruction]bool{}
 	var walk func([]ssa.Instruction)
 	walk = func(code []ssa.Instruction) {

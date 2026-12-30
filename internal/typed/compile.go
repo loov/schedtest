@@ -161,6 +161,7 @@ type offer struct {
 }
 
 type compiler struct {
+	closing              map[*ssa.Defer]*channel
 	dynamicBuffer        bool
 	zeroInput            bool
 	dynamicLabels        bool
@@ -420,7 +421,17 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				continue
 			case *ssa.Defer:
 				if slices.Contains(c.deferred, x) {
-					if lit, ok := x.Call.Value.(*ssa.MakeClosure); ok {
+					if deferredClose(x) {
+						ch := c.channel(x.Call.Args[0])
+						if ch == nil || ch.byActor != nil {
+							return at(fn, x.Pos(), "need a fixed deferred channel")
+						}
+						ch.closes = true
+						if c.closing == nil {
+							c.closing = map[*ssa.Defer]*channel{}
+						}
+						c.closing[x] = ch
+					} else if lit, ok := x.Call.Value.(*ssa.MakeClosure); ok {
 						if err := c.cleanupBody(x, lit); err != nil {
 							return err
 						}

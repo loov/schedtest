@@ -132,6 +132,7 @@ func TestTypedLanes(t *testing.T) {
 func TestTypedChannels(t *testing.T) {
 	const dir = "internal/compilertest/selectcase"
 	checkTyped(t, dir, false, []typedFixture{
+		{"DeferredOnly", graph(4, 5, 2, 2)}, {"DeferredHelper", graph(12, 18, 7, 11)},
 		{"Alias", graph(6, 8, 3, 4)},
 		{"Pair", graph(9, 12, 5, 8)},
 		{"Initial", graph(5, 5, 1, 1)},
@@ -146,6 +147,7 @@ func TestTypedChannels(t *testing.T) {
 		{"Relay", graph(23, 44, 22, 152)},
 	})
 	checkTyped(t, dir, true, []typedFixture{
+		{"DeferredOnly", graph(12, 18, 7, 10)}, {"DeferredHelper", graph(21, 33, 13, 53)},
 		{"Alias", graph(11, 16, 6, 12)},
 		{"SharedClose", graph(17, 25, 10, 20)},
 		{"SharedSend", graph(13, 19, 7, 18)},
@@ -467,7 +469,7 @@ func TestTypedStandalone(t *testing.T) {
 		groups.Func("Blocked"), groups.Func("Duplicate"), rw.Func("WrongRead"), rw.Func("WrongWrite"),
 		pkg.Func("TreeBudget"), pkg.Func("TextPanic"), pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
 		fixed.Func("NamedAssertion"), fixed.Func("HelperValues"), fixed.Func("Assert"), fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
-		channels.Func("NilPanic"), channels.Func("ErrorNilPanic"), channels.Func("CloseFirst"), channels.Func("Twice"), arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
+		channels.Func("NilPanic"), channels.Func("ErrorNilPanic"), channels.Func("CloseFirst"), channels.Func("Twice"), channels.Func("DeferredTwice"), channels.Func("DeferredNil"), channels.Func("DeferredPanic"), arrays.Func("IndexCases"), race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
 	} {
 		name := fn.Name()
 		depth := 1
@@ -507,7 +509,7 @@ func TestTypedStandalone(t *testing.T) {
 func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, "internal/compilertest/maps", "Rebound", "Unsupported", "NilWrite", "CheckWrite", "Growing", "TooLarge", "UnknownSize", "MapEscape", "ChangedOperand")
 	rejectTyped(t, variantsDir, "panicReceiver")
-	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic")
+	rejectTyped(t, "internal/compilertest/selectcase", "TypedNilPanic", "DeferredLoop", "DeferredRebind", "DeferredPointer")
 	rejectTyped(t, loopDir, "checkPastEnd", "checkAfterLoop", "checkRecurse", "checkWrite", "checkDifferentCells")
 	rejectTyped(t, caseDir, "oncePanic", "onceFault", "onceNil", "onceNested", "onceDefer")
 	rejectTyped(t, "internal/compilertest/fixed", "SharedArgs", "LateStore", "AliasArgs", "PointerArg", "DynamicWidth", "NamedError")
@@ -574,7 +576,7 @@ func typedBenchmark(fn *ssa.Function) ([]byte, error) {
 func TestTypedWorkflow(t *testing.T) {
 	t.Run("buffers", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "diagnose_test.go", nil, []string{"TestChannelWaitHistory"})
-		checkTypedPackage(t, "internal/compilertest/caseinput", "channel.go", []string{"Prefilled", "ChannelAlias", "Pipe", "Signals"}, []string{"TestPrefillSize", "TestChannelAlias", "TestChannelSize"})
+		checkTypedPackage(t, "internal/compilertest/caseinput", "channel.go", []string{"Prefilled", "ChannelAlias", "Pipe", "Signals", "Drain"}, []string{"TestPrefillSize", "TestChannelAlias", "TestChannelSize", "TestPipeShared"})
 	})
 	t.Run("zero", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "case_sync_test.go", nil, []string{"TestCaseSyncFields", "TestCaseSyncFieldsInUse"})
