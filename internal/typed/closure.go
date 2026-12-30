@@ -39,7 +39,11 @@ func (c *compiler) closureResult(call *ssa.Call, fn *ssa.Function) bool {
 	body := lit.Fn.(*ssa.Function)
 	for i, b := range lit.Bindings {
 		a, ok := b.(*ssa.Alloc)
-		if !ok || !a.Heap || !scalar(a.Type().(*types.Pointer).Elem()) || slices.Contains(lit.Bindings[:i], b) {
+		if !ok || !a.Heap || slices.Contains(lit.Bindings[:i], b) {
+			return false
+		}
+		t := a.Type().(*types.Pointer).Elem()
+		if _, callback := t.Underlying().(*types.Signature); !scalar(t) && !callback {
 			return false
 		}
 		// The slot selector belongs to this constructor or callback.
@@ -109,6 +113,9 @@ func (c *compiler) bindEnvironments() {
 		index.WriteString("}[s.callers[depth-1]]")
 		for _, b := range lit.Bindings {
 			v := c.cells[b]
+			if v.target != nil {
+				continue
+			} // All callers supplied the same function.
 			i := slices.Index(c.locals, v)
 			c.locals[i] = &cell{field: v.field, typ: types.NewArray(v.typ.Underlying(), int64(len(calls)))}
 			v.field += "[" + index.String() + "]"

@@ -259,6 +259,7 @@ type compiler struct {
 	callbacks            map[ssa.Value]*ssa.Function
 	dispatch             map[*ssa.Call][]*ssa.Function
 	alternatives         map[ssa.Value][]*ssa.Function
+	storedCallbacks      map[*cell][]*ssa.Function
 	receivers            map[ssa.Value]*receivers
 	factories            map[*ssa.Function]*ssa.MakeClosure
 	deferred             []*ssa.Defer
@@ -580,6 +581,13 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Store:
+				if choices := c.storedCallbacks[c.cells[x.Addr]]; choices != nil {
+					if !slices.Equal(choices, c.alternatives[x.Val]) {
+						return at(fn, x.Pos(), "need the original callback selection")
+					}
+					c.access(x, "write")
+					continue
+				}
 				if h := c.views.captures[x]; h != nil {
 					v := c.cells[x.Val]
 					if v == nil || !v.array || v.indexValue != nil || v.length != nil || v.backing == nil || v.backing.indexValue != nil {
@@ -620,6 +628,11 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.UnOp:
+				if choices := c.storedCallbacks[c.cells[x.X]]; choices != nil && x.Op == token.MUL {
+					c.bindAlternatives(x, choices)
+					c.access(x, "read")
+					continue
+				}
 				if c.loadView(x) || x.Op == token.MUL && c.refs.slots[x.X] && dereferencesOnly(x) && c.bindReference(x) {
 					c.access(x, "read")
 					continue

@@ -273,6 +273,19 @@ func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 	p := store.Val
 	switch src := p.(type) {
 	case *ssa.Parameter:
+		if choices := c.alternatives[p]; choices != nil && c.factories[a.Parent()] != nil {
+			// A factory saves the callback index alongside its scalar
+			// captures. The returned function can forward it again.
+			v := &cell{typ: types.Typ[types.Int], local: true, field: fmt.Sprintf("local%d", len(c.locals))}
+			c.locals = append(c.locals, v)
+			c.cells[a] = v
+			if c.storedCallbacks == nil {
+				c.storedCallbacks = map[*cell][]*ssa.Function{}
+			}
+			c.storedCallbacks[v] = choices
+			c.omit[a] = true
+			return true
+		}
 		if _, channel := t.Underlying().(*types.Chan); channel && (c.cells[p] == nil || c.cells[p].ch == nil) {
 			return false
 		}

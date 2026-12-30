@@ -451,7 +451,11 @@ func (c *compiler) execute(ins ssa.Instruction, after map[ssa.Instruction][]spil
 	case *ssa.UnOp:
 		if x.Op == token.MUL {
 			if c.alternatives[x] != nil {
-				c.line("%s=id", c.vars[x])
+				if src := c.cells[x.X]; c.storedCallbacks[src] != nil {
+					c.line("%s=%s", c.vars[x], src.reference())
+				} else {
+					c.line("%s=id", c.vars[x])
+				}
 				return
 			}
 			if c.views.values[x] {

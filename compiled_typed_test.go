@@ -68,10 +68,12 @@ func TestTypedSelectedCallbacks(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{
 		{"SelectedCallback", graph(4, 5, 2, 2)},
 		{"ThreeCallbacks", graph(8, 10, 3, 3)},
+		{"WrappedCallback", graph(8, 9, 2, 2)},
 	})
 	checkTyped(t, structDir, true, []typedFixture{
 		{"SelectedCallback", graph(10, 11, 2, 2)},
 		{"ThreeCallbacks", graph(14, 16, 3, 3)},
+		{"WrappedCallback", graph(46, 47, 2, 2)},
 	})
 }
 
