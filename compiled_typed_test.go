@@ -242,6 +242,7 @@ func TestTypedHolderScope(t *testing.T) {
 	for _, fn := range []*ssa.Function{
 		fixtureSetup(t, pkg.Func("TestNativeNamedPanic"), ""),
 		fixtureSetup(t, pkg.Func("TestLitmus"), "default then close"),
+		fixtureSetup(t, pkg.Func("TestLanesIndexUses"), "slot by pointer"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "half"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "result by pointer"),
 		fixtureSetup(t, pkg.Func("TestLaneKept"), "largest in memory"),
@@ -290,9 +291,9 @@ func TestTypedLedger(t *testing.T) {
 }
 
 func TestTypedElementArguments(t *testing.T) {
-	checkTyped(t, structDir, false, []typedFixture{{"ElementArg", graph(12, 13, 4, 4)}, {"ArrayArg", graph(3, 3, 2, 2)}})
+	checkTyped(t, structDir, false, []typedFixture{{"ElementResult", graph(6, 6, 2, 2)}, {"ElementArg", graph(12, 13, 4, 4)}, {"ArrayArg", graph(3, 3, 2, 2)}})
 	checkTyped(t, structDir, true, []typedFixture{{"ArrayArg", graph(9, 9, 2, 2)}})
-	rejectTyped(t, structDir, "EscapeElementArg")
+	rejectTyped(t, structDir, "EscapeElementArg", "DifferentBackings")
 }
 
 func TestTypedRecords(t *testing.T) {

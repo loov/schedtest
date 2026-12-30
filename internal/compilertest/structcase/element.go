@@ -331,3 +331,39 @@ func LocalRecords(s *st.Scenario) {
 		}
 	})
 }
+
+func elementAt[T ~int](a *st.Actor, data []T, i int) *T {
+	if i == 0 {
+		return &data[0]
+	}
+	p := &data[i]
+	a.Step("held")
+	return p
+}
+
+func ElementResult(s *st.Scenario) {
+	data := []int{1, 2, 3}
+	s.Go("caller", func(a *st.Actor) {
+		i := a.Choose("slot", 2)
+		p := elementAt(a, data[1:], i)
+		a.Step("returned")
+		incrementSlot(p)
+		if data[i+1] != i+3 || data[2-i] != 3-i {
+			panic("wrong returned element")
+		}
+	})
+}
+
+func eitherElement(a *st.Actor, x, y []int) *int {
+	if a.Choose("slot", 2) == 0 {
+		return &x[0]
+	}
+	return &y[0]
+}
+
+func DifferentBackings(s *st.Scenario) {
+	x, y := []int{1}, []int{2}
+	s.Go("caller", func(a *st.Actor) {
+		*eitherElement(a, x, y) = 3
+	})
+}

@@ -802,11 +802,6 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		if pkg != c.pkg || target.Signature.Variadic() {
 			return at(fn, x.Pos(), "need a non-variadic package helper")
 		}
-		for r := range target.Signature.Results().Variables() {
-			if !c.resultType(r.Type()) {
-				return at(fn, x.Pos(), "need scalar or plain record results")
-			}
-		}
 		for i, p := range target.Params {
 			if _, ok := p.Type().Underlying().(*types.Signature); ok {
 				if !c.bindFunction(p, args[i]) {
@@ -842,6 +837,11 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			}
 			if !registerType(p.Type()) && !c.bindRecord(p, args[i]) {
 				return at(fn, x.Pos(), "need scalar arguments or fixed cell addresses")
+			}
+		}
+		for r := range target.Signature.Results().Variables() {
+			if !c.resultType(r.Type()) && !c.elementResult(x, target) {
+				return at(fn, x.Pos(), "need scalar, plain record or element results")
 			}
 		}
 		if !slices.Contains(c.functions, target) {

@@ -250,6 +250,10 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 	for _, use := range *x.Referrers() {
 		switch u := use.(type) {
 		case *ssa.DebugRef:
+		case *ssa.Return:
+			if !scalar(elem) || len(u.Results) != 1 {
+				return false
+			}
 		case *ssa.Call:
 			if !scalar(elem) || u.Call.StaticCallee() == nil {
 				return false
@@ -324,7 +328,7 @@ func (c *compiler) emitIndex(x *ssa.IndexAddr) {
 // A helper that always points into the same backing needs only the
 // physical offset. Pass it by value so forwarding, aliasing and a
 // recursive call all use the ordinary argument and spill machinery.
-func (c *compiler) bindElement(p *ssa.Parameter, v *cell) bool {
+func (c *compiler) bindElement(p ssa.Value, v *cell) bool {
 	if !scalar(v.typ) || v.backing == nil || v.backing.indexValue != nil {
 		return false
 	}
@@ -349,4 +353,30 @@ func (c *compiler) bindElement(p *ssa.Parameter, v *cell) bool {
 	c.variable(p)
 	c.cells[p] = &cell{typ: v.typ, backing: v.backing, local: v.backing.local, indexValue: p, subscript: c.vars[p], field: fmt.Sprintf("%s[%s]", v.backing.field, c.vars[p])}
 	return true
+}
+
+// A returned address is an offset when every exit indexes the same
+// backing array. Check this after binding the helper's parameters.
+func (c *compiler) elementResult(call *ssa.Call, fn *ssa.Function) bool {
+	ptr, ok := call.Type().Underlying().(*types.Pointer)
+	if !ok || !scalar(ptr.Elem()) {
+		return false
+	}
+	var backing *cell
+	for _, b := range fn.Blocks {
+		ret, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
+		if !ok {
+			continue
+		}
+		index, ok := ret.Results[0].(*ssa.IndexAddr)
+		if !ok {
+			return false
+		}
+		base := c.cells[index.X]
+		if base == nil || !base.array || base.length != nil || backing != nil && base.backing != backing {
+			return false
+		}
+		backing = base.backing
+	}
+	return backing != nil && c.bindElement(call, &cell{typ: ptr.Elem(), backing: backing})
 }

@@ -653,7 +653,11 @@ func (c *compiler) returnTo(x *ssa.Return, call *ssa.Call) {
 			i = v.Index
 		}
 		lhs = append(lhs, c.vars[result])
-		rhs = append(rhs, c.expr(x.Results[i]))
+		if v := c.cells[result]; v != nil && v.indexValue == result {
+			rhs = append(rhs, c.cells[x.Results[i]].subscript)
+		} else {
+			rhs = append(rhs, c.expr(x.Results[i]))
+		}
 	}
 	if len(lhs) > 0 {
 		c.line("%s=%s", strings.Join(lhs, ","), strings.Join(rhs, ","))
