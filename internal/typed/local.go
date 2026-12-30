@@ -184,12 +184,44 @@ func (v *cell) reference() string {
 	return "w.Shared." + v.field
 }
 
+// A slice literal or an element address may depend on an array
+// declared by the actor. Bind it when the scan reaches its store.
+func (c *compiler) bindActorCapture(a *ssa.Alloc, store *ssa.Store, t types.Type) bool {
+	switch typ := t.Underlying().(type) {
+	case *types.Slice:
+		if !scalar(typ.Elem()) {
+			return false
+		}
+		if c.views.captures == nil {
+			c.views.captures = map[*ssa.Store]*cell{}
+		}
+		h := &cell{typ: t, local: true}
+		c.views.captures[store] = h
+		c.cells[a] = h
+	case *types.Pointer:
+		if !scalar(typ.Elem()) {
+			return false
+		}
+		switch store.Val.(type) {
+		case *ssa.Call, *ssa.IndexAddr:
+			c.cells[a] = c.referenceSlot()
+			c.refs.slots[a] = true
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+	c.omit[a] = true
+	return true
+}
+
 // A captured pointer often has its own address in SSA. One
 // dominating initialization lets every load reuse the caller's cell.
 func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 	t := a.Type().(*types.Pointer).Elem()
 	switch t.Underlying().(type) {
-	case *types.Pointer, *types.Signature, *types.Chan:
+	case *types.Pointer, *types.Signature, *types.Chan, *types.Slice:
 	default:
 		return false
 	}
@@ -205,13 +237,16 @@ func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 	if store == nil {
 		return false
 	}
+	actorLocal := a.Heap && c.actors[a.Parent()] && singleVisit(a.Block()) && singleVisit(store.Block())
+	captured := false
 	for _, user := range *a.Referrers() {
 		switch user.(type) {
 		case *ssa.DebugRef, *ssa.Store:
 			continue
 		case *ssa.UnOp:
 		case *ssa.MakeClosure:
-			if _, indexed := store.Val.(*ssa.IndexAddr); indexed {
+			captured = true
+			if _, indexed := store.Val.(*ssa.IndexAddr); indexed && !actorLocal {
 				lit := user.(*ssa.MakeClosure)
 				for _, use := range *lit.Referrers() {
 					switch use.(type) {
@@ -229,6 +264,12 @@ func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 		}
 	}
 
+	if actorLocal && captured && c.bindActorCapture(a, store, t) {
+		return true
+	}
+	if _, slice := t.Underlying().(*types.Slice); slice {
+		return false
+	}
 	p := store.Val
 	switch src := p.(type) {
 	case *ssa.Parameter:

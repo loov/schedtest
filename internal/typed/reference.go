@@ -172,6 +172,10 @@ func (c *compiler) resolveReferences() error {
 			if src.backing == nil || src.backing.indexValue != nil || src.indexValue.Parent() != v.Parent() {
 				return false
 			}
+			if src.backing.local && c.actors[v.Parent()] && !src.backing.private && slices.Contains(c.locals, src.backing) {
+				_, ok := c.arrayDescriptor(src.backing)
+				return ok
+			}
 			_, ok := c.fixedView(src.backing)
 			return ok
 		}

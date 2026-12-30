@@ -229,19 +229,24 @@ func (c *compiler) referenceSlots(base *ssa.FreeVar, n int64) bool {
 		}
 		addresses = append(addresses, addr)
 	}
-	if c.refs.slots == nil {
-		c.refs.slots = map[ssa.Value]bool{}
-	}
 	slots := map[int]*cell{}
 	for _, addr := range addresses {
 		i := nonnegative(addr.Index, -1)
 		if slots[i] == nil {
-			slots[i] = &cell{typ: types.Typ[types.Int], local: true, field: fmt.Sprintf("local%d", len(c.locals))}
-			c.locals = append(c.locals, slots[i])
+			slots[i] = c.referenceSlot()
 		}
 		c.cells[addr] = slots[i]
 		c.refs.slots[addr] = true
 		c.omit[addr] = true
 	}
 	return true
+}
+
+func (c *compiler) referenceSlot() *cell {
+	if c.refs.slots == nil {
+		c.refs.slots = map[ssa.Value]bool{}
+	}
+	v := &cell{typ: types.Typ[types.Int], local: true, field: fmt.Sprintf("local%d", len(c.locals))}
+	c.locals = append(c.locals, v)
+	return v
 }

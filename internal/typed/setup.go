@@ -598,6 +598,16 @@ func (c *compiler) bindClosure(x *ssa.MakeClosure) error {
 		if v == nil || v.length != nil || c.vars[src] != "" || (c.cells[dst] != nil && c.cells[dst] != v) {
 			return at(x.Parent(), x.Pos(), "need a stable captured cell")
 		}
+		if c.refs.slots[src] {
+			for _, use := range *dst.Referrers() {
+				switch use.(type) {
+				case *ssa.DebugRef, *ssa.UnOp, *ssa.MakeClosure:
+				default:
+					return at(fn, use.Pos(), "need a read-only captured pointer")
+				}
+			}
+			c.refs.slots[dst] = true
+		}
 		c.cells[dst] = v
 	}
 	return nil

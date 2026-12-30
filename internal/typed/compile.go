@@ -580,6 +580,16 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Store:
+				if h := c.views.captures[x]; h != nil {
+					v := c.cells[x.Val]
+					if v == nil || !v.array || v.indexValue != nil || v.length != nil || v.backing == nil || v.backing.indexValue != nil {
+						return at(fn, x.Pos(), "need a stable slice for a local capture")
+					}
+					h.target = v
+					c.omit[x] = true
+					c.access(x, "write")
+					continue
+				}
 				if c.refs.slots[x.Addr] {
 					c.refs.stores = append(c.refs.stores, x)
 					c.access(x, "write")

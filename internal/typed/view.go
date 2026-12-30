@@ -17,6 +17,7 @@ import (
 // Always register the entire backing so two overlapping views agree on
 // the number of every element.
 type viewPlan struct {
+	captures     map[*ssa.Store]*cell
 	headers      map[*cell]*viewHeader
 	publications []*publication
 	values       map[ssa.Value]bool

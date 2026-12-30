@@ -55,6 +55,12 @@ func TestTypedValueMethods(t *testing.T) {
 	}
 }
 
+func TestTypedLocalCaptures(t *testing.T) {
+	checkTyped(t, structDir, false, []typedFixture{{"RepeatedLocalClosures", graph(6, 7, 2, 2)}})
+	checkTyped(t, structDir, true, []typedFixture{{"RepeatedLocalClosures", graph(63, 64, 2, 2)}})
+	rejectTyped(t, structDir, "LateLocalPointer", "ReplaceLocalView", "RedirectLocalPointer")
+}
+
 func TestTypedSelectedCallbacks(t *testing.T) {
 	for _, shared := range []bool{false, true} {
 		checkTyped(t, "internal/compilertest/fixed", shared, []typedFixture{{"SelectCall", graph(5, 7, 3, 3)}})

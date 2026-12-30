@@ -376,7 +376,7 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 				return false
 			}
 		case *ssa.Store:
-			if c.omit[u] {
+			if c.omit[u] || c.refs.slots[u.Addr] {
 				continue
 			}
 			if u.Val == x && len(base.backing.columns) > 0 {
