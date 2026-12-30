@@ -2,7 +2,10 @@ package typed
 
 import (
 	"fmt"
+	"go/token"
+	"go/types"
 	"path/filepath"
+	"strings"
 
 	fixed "github.com/loov/schedtest/internal/compiler"
 	"golang.org/x/tools/go/ssa"
@@ -30,6 +33,53 @@ func (c *compiler) literalChoice(x *ssa.Call) {
 	}
 }
 
+// A branch can select views of different lengths. Keep the incoming
+// edge as an integer and reconstruct the view from the actor's current
+// arrays. Only the matching choice result is known to index that view.
+func (c *compiler) choiceView(p *ssa.Phi) bool {
+	t, ok := p.Type().Underlying().(*types.Slice)
+	if !ok || !textType(t.Elem()) || !c.actors[p.Parent()] || c.named == nil {
+		return false
+	}
+	choice := func(x *ssa.Call) bool {
+		fn := x.Call.StaticCallee()
+		return fn != nil && fn.Object() == c.named && x.Call.Args[2] == p
+	}
+	for _, use := range *p.Referrers() {
+		switch x := use.(type) {
+		case *ssa.DebugRef:
+		case *ssa.Call:
+			if !choice(x) {
+				return false
+			}
+		case *ssa.IndexAddr:
+			call, ok := x.Index.(*ssa.Call)
+			load, read := singleUser(x).(*ssa.UnOp)
+			if !ok || !choice(call) || !read || load.Op != token.MUL {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	var views []string
+	n := 0
+	for _, edge := range p.Edges {
+		v := c.cells[edge]
+		if v == nil || !v.local || !v.array || v.length != nil || len(v.members) == 0 || v.backing.selection != "" || v.backing.indexValue != nil {
+			return false
+		}
+		n = max(n, len(v.members))
+		views = append(views, fmt.Sprintf("%s[%d:%d]", v.backing.reference(), v.offset, v.offset+len(v.members)))
+	}
+	c.variable(p)
+	v := &cell{local: true, typ: types.NewArray(t.Elem(), int64(n))}
+	v.initArray(int64(n))
+	v.selection = fmt.Sprintf("[...][]string{%s}[%s]", strings.Join(views, ","), c.vars[p])
+	c.cells[p] = v
+	return true
+}
+
 // A runtime choice takes its labels from the view at suspension. The
 // backing can change while another actor is running.
 func (c *compiler) choiceArray(x *ssa.Call) error {
@@ -41,6 +91,9 @@ func (c *compiler) choiceArray(x *ssa.Call) error {
 		c.choiceArrays = map[ssa.Instruction]*cell{}
 	}
 	c.choiceArrays[x] = v
+	if _, ok := x.Call.Args[2].(*ssa.Phi); ok {
+		c.dynamic[x] = x.Call.Args[2]
+	}
 	c.maxNames = max(c.maxNames, len(v.members))
 	return nil
 }
@@ -65,6 +118,8 @@ func (c *compiler) bindChoices(src *fixed.Source) {
 	for _, g := range c.offers {
 		if names := c.options[g.ins]; len(names) > 0 {
 			src.Line("case %d:return %#v", g.pc, names)
+		} else if c.choiceArrays[g.ins] != nil && c.dynamic[g.ins] != nil {
+			src.Line("case %d:return w.Actors[id].names[:w.Actors[id].choices]", g.pc)
 		} else if v := c.choiceArrays[g.ins]; v != nil {
 			src.Line("case %d:return w.Actors[id].names[:%d]", g.pc, len(v.members))
 		}

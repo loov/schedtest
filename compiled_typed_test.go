@@ -67,7 +67,9 @@ func TestTypedChoices(t *testing.T) {
 		{"arrayOptions", graph(5, 7, 4, 4)},
 		{"copyOptions", graph(3, 4, 2, 2)},
 		{"arrayAcrossPause", graph(5, 6, 2, 2)},
+		{"dynamicOptions", graph(5, 8, 5, 5)},
 	})
+	rejectTyped(t, choicesDir, "maybeEmpty", "emptyNames", "manyNames")
 }
 
 const rwDir = "internal/compilertest/rwmutex"
@@ -736,6 +738,12 @@ func TestTypedWorkflow(t *testing.T) {
 	})
 	t.Run("progress", func(t *testing.T) {
 		checkTypedWorkflow(t, "internal/compilertest/progress", []string{"Change", "Responses"}, []string{"TestProgress"})
+	})
+	t.Run("options", func(t *testing.T) {
+		checkTypedPackage(t, choicesDir, "options_test.go", []string{
+			"dynamicOptions", "mutableNames", "partialNames", "computedNames", "helperOptions",
+			"snapshotOptions", "arrayOptions", "copyOptions", "sharedOptions",
+		}, []string{"TestDynamicChoices"})
 	})
 	t.Run("case", func(t *testing.T) {
 		checkTypedWorkflow(t, caseDir, []string{"Pick", "FromValue", "FromScalar", "FromPointer"}, []string{"TestCaseIsolation"})

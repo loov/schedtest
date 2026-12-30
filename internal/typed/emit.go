@@ -16,6 +16,10 @@ func (c *compiler) jump(from, to *ssa.BasicBlock) {
 	var lhs, rhs []string
 	edgeMoves(from, to, func(phi *ssa.Phi, v ssa.Value) {
 		lhs = append(lhs, c.vars[phi])
+		if cell := c.cells[phi]; cell != nil && cell.array {
+			rhs = append(rhs, fmt.Sprint(slices.Index(phi.Edges, v)))
+			return
+		}
 		rhs = append(rhs, c.expr(v))
 	})
 	if len(lhs) > 0 {
@@ -303,10 +307,11 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 			}
 			c.line("if %s{goto execute%d}", skip, c.pc[ins])
 		}
-		if v := c.choiceArrays[ins]; v != nil {
+		if v := c.choiceArrays[ins]; v != nil && c.dynamic[ins] != nil {
+			c.line("s.choices=copy(s.names[:],%s)", v.reference())
+		} else if v != nil {
 			c.line("copy(s.names[:],%s[%d:%d])", v.backing.reference(), v.offset, v.offset+len(v.members))
-		}
-		if n := c.dynamic[ins]; n != nil {
+		} else if n := c.dynamic[ins]; n != nil {
 			c.saveChoices(ins, n)
 		}
 		c.saveDepth()

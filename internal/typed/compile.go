@@ -522,6 +522,9 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Phi:
+				if c.choiceView(x) {
+					continue
+				}
 				if c.resultType(x.Type()) {
 					c.variable(x)
 					continue
