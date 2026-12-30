@@ -289,9 +289,10 @@ func (c *compiler) emitWorld(actorSize int64) {
 		}
 		shared[v.field] = t
 	}
-	c.fields(shared, wordAlign)
+	sharedSize := c.fields(shared, wordAlign)
 	c.line("}; Actors [%d]%s", len(c.entries), c.name)
-	c.pad(int64(len(c.entries))*actorSize, wordAlign)
+	size := sharedSize + int64(len(c.entries))*actorSize
+	c.pad(size, c.copyAlign(size))
 	c.line("}")
 	if c.inputType == "" {
 		c.line("func(w *%s) Init(){", c.world)

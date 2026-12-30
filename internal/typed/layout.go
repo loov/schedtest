@@ -40,6 +40,16 @@ func (c *compiler) pad(n, align int64) int64 {
 	return n
 }
 
+// On amd64 copying a snapshot can end with two overlapping 16-byte
+// stores. Recursive calls repeatedly read the just-copied stack. Round
+// the whole snapshot up when we know its size to avoid that stall.
+func (c *compiler) copyAlign(size int64) int64 {
+	if runtime.GOARCH == "amd64" && c.levels == nil && size > 16 && len(c.channels)+len(c.ops) == 0 {
+		return 16
+	}
+	return wordAlign
+}
+
 func (c *compiler) actorFields(fields fields) int64 {
 	pc := word(c.lastPC + 2 + len(c.faults))
 	c.line("type %sPC = %s", c.name, pc)
