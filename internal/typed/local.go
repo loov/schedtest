@@ -104,6 +104,16 @@ func (c *compiler) actorLocal(a *ssa.Alloc) bool {
 		c.locals = append(c.locals, v)
 		return v
 	}
+	if array, ok := t.Underlying().(*types.Array); ok && c.actors[a.Parent()] && a.Heap && array.Len() <= 64 {
+		if _, basic := array.Elem().(*types.Basic); !basic || !scalar(array.Elem()) {
+			return false
+		}
+		v := field(t)
+		v.initArray(array.Len())
+		c.cells[a] = v
+		c.omit[a] = true
+		return true
+	}
 	if c.actors[a.Parent()] && emptyInterface(t) {
 		t = types.Typ[types.Int]
 	}

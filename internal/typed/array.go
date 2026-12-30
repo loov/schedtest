@@ -90,7 +90,7 @@ func (v *cell) member(i int) *cell {
 	i += v.offset
 	if a.members[i] == nil {
 		suffix := "[" + strconv.Itoa(i) + "]"
-		a.members[i] = &cell{typ: a.typ.Underlying().(*types.Array).Elem(), field: a.field + suffix, label: a.label + suffix, backing: a, indexValue: a.indexValue, subscript: strconv.Itoa(i)}
+		a.members[i] = &cell{typ: a.typ.Underlying().(*types.Array).Elem(), field: a.field + suffix, label: a.label + suffix, backing: a, local: a.local, indexValue: a.indexValue, subscript: strconv.Itoa(i)}
 		if rowValue(a.members[i].typ) {
 			a.members[i].initArray(a.members[i].typ.Underlying().(*types.Array).Len())
 		}
@@ -169,7 +169,7 @@ func (c *compiler) view(x *ssa.Slice) bool {
 	if lo < 0 || lo > hi || hi > end || end > cap(base.members) {
 		return false
 	}
-	c.cells[x] = &cell{typ: x.Type(), array: true, backing: base.backing, indexValue: base.indexValue, field: base.field, offset: base.offset + lo, members: base.members[lo:hi:end]}
+	c.cells[x] = &cell{typ: x.Type(), array: true, backing: base.backing, local: base.local, indexValue: base.indexValue, field: base.field, offset: base.offset + lo, members: base.members[lo:hi:end]}
 	return true
 }
 
@@ -286,7 +286,7 @@ func (c *compiler) indexAddress(x *ssa.IndexAddr) bool {
 	base.backing.indices |= uint(base.offset) | uint(factor)
 	c.variable(x)
 	element := func(a *cell, t types.Type) *cell {
-		return &cell{typ: t, backing: a.backing, subscript: c.vars[x], indexValue: x, field: fmt.Sprintf("%s[%s]", a.field, c.vars[x])}
+		return &cell{typ: t, backing: a.backing, local: a.backing.local, subscript: c.vars[x], indexValue: x, field: fmt.Sprintf("%s[%s]", a.field, c.vars[x])}
 	}
 	dst := element(base, elem)
 	for _, column := range base.backing.columns {
@@ -342,6 +342,6 @@ func (c *compiler) bindElement(p *ssa.Parameter, v *cell) bool {
 		}
 	}
 	c.variable(p)
-	c.cells[p] = &cell{typ: v.typ, backing: v.backing, indexValue: p, subscript: c.vars[p], field: fmt.Sprintf("%s[%s]", v.backing.field, c.vars[p])}
+	c.cells[p] = &cell{typ: v.typ, backing: v.backing, local: v.backing.local, indexValue: p, subscript: c.vars[p], field: fmt.Sprintf("%s[%s]", v.backing.field, c.vars[p])}
 	return true
 }
