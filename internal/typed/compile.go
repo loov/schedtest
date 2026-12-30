@@ -747,6 +747,11 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		return nil
 	}
 	if _, ok := c.failures[x]; ok {
+		// A load of a captured actor handle becomes known during the
+		// scan, after the assertion's variadic arguments were folded.
+		if !c.handles[args[0]] || c.observers[fn] {
+			return at(fn, x.Pos(), "need an assertion by the current actor")
+		}
 		return nil
 	}
 	if kind, label, _ := c.atomicOp(x); kind != "" {

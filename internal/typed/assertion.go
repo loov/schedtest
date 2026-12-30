@@ -18,9 +18,6 @@ type assertion struct {
 // themselves. A later argument can suspend after earlier evaluations.
 func (c *compiler) assertion(x *ssa.Call) error {
 	args := x.Call.Args
-	if !c.handles[args[0]] || c.observers[x.Parent()] {
-		return at(x.Parent(), x.Pos(), "need an assertion by the current actor")
-	}
 	a := assertion{text: fixed.AssertionPrefix(x.Parent(), x.Pos())}
 	if x.Call.StaticCallee().Object() == c.fatalf {
 		format, ok := literal(args[1])

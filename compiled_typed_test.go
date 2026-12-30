@@ -518,6 +518,7 @@ func TestTypedContinuations(t *testing.T) {
 		{"Callback", graph(6, 7, 2, 2)},
 		{"CallbackSites", graph(5, 5, 1, 1)},
 		{"InterleavedClosures", graph(2, 2, 1, 1)},
+		{"ActorCapture", graph(8, 9, 2, 2)},
 		{"Loop", graph(3, 3, 1, 1)},
 		{"BranchCalls", graph(101, 164, 67, 428)},
 		{"Repeat", graph(3, 3, 1, 1)},
@@ -547,7 +548,7 @@ func TestTypedContinuations(t *testing.T) {
 
 func TestTypedSharedMemory(t *testing.T) {
 	checkTyped(t, loopDir, true, []typedFixture{{"capturedHelper", graph(6, 7, 2, 2)}, {"operandOrder", graph(7, 7, 1, 1)}, {"paired", graph(47, 64, 18, 36)}, {"capturedBound", graph(16, 16, 3, 3)}})
-	checkTyped(t, structDir, true, []typedFixture{{"StackWrite", graph(18, 27, 11, 21)}, {"CatchDivision", graph(9, 10, 2, 2)}})
+	checkTyped(t, structDir, true, []typedFixture{{"ActorCapture", graph(34, 35, 2, 2)}, {"StackWrite", graph(18, 27, 11, 21)}, {"CatchDivision", graph(9, 10, 2, 2)}})
 }
 
 func checkTyped(t *testing.T, dir string, shared bool, fixtures []typedFixture) {
@@ -663,6 +664,7 @@ func TestTypedRejections(t *testing.T) {
 	rejectTyped(t, rwDir, "EscapeLocker", "MutableLocker", "ReboundLocker")
 	rejectTyped(t, mutexDir, "RebindCond", "ChangeLocker", "ReplaceSignal")
 	rejectTyped(t, "internal/compilertest/progress", "Duplicate", "WriteTrigger", "WriteResponse", "WriteArray")
+	rejectTyped(t, structDir, "replaceActor", "writeActor", "leakActor")
 	rejectTyped(t, structDir, "RepeatedClosure", "NilCallback", "ReplaceCallback", "EscapeCallback", "RepeatedOutput", "RecordPointer", "ConditionalDefer", "Fields")
 	rejectTyped(t, setupCallbackDir, "Mutable", "ActorStore", "Escaped", "Dynamic", "Nil", "Foreign")
 	rejectTyped(t, setupHelperDir, "Recursive", "Nil", "CapturedStore", "NilResult")
