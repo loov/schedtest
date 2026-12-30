@@ -687,6 +687,10 @@ func TestTypedWorkflow(t *testing.T) {
 	t.Run("entry", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "entry_test.go", nil, []string{"TestEntry", "TestEntryConflict", "TestEntryClock"})
 	})
+	t.Run("records", func(t *testing.T) {
+		checkTypedPackage(t, "internal/compilertest/progress", "script_test.go",
+			[]string{"recordChanges", "TestRecordInputChanges"}, []string{"TestRecordChanges", "TestRecordInputChanges"})
+	})
 	t.Run("reports", func(t *testing.T) {
 		checkTypedPackage(t, modelDir, "diagnose_test.go", nil, []string{"TestLoopFieldChanges", "TestOneWordChanges", "TestFastLoopLimit"})
 	})

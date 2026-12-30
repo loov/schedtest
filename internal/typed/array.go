@@ -14,6 +14,23 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// A record with an array field needs independent indices for the row
+// and its contents. Choose the layout for the entire record so nested
+// fields cannot mix a fixed row with a dynamically addressed column.
+func hasArrayField(r *types.Struct) bool {
+	for f := range r.Fields() {
+		switch t := f.Type().Underlying().(type) {
+		case *types.Array:
+			return true
+		case *types.Struct:
+			if !fixed.ZeroCaseField(f.Type()) && hasArrayField(t) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Keep each field of a record array in a scalar array. All fields of
 // an element share the same checked offset, even after a suspension.
 func (c *compiler) recordArray(x ssa.Value, v *cell, a *types.Array, record *types.Struct) (*cell, error) {
@@ -22,6 +39,22 @@ func (c *compiler) recordArray(x ssa.Value, v *cell, a *types.Array, record *typ
 	}
 	if record.NumFields() == 0 {
 		return nil, at(x.Parent(), x.Pos(), "need a nonempty record")
+	}
+	if hasArrayField(record) {
+		// Static row addresses can use ordinary records. Leave the
+		// backing unset so dynamic row accesses require general frames.
+		c.elements += a.Len()
+		if c.elements > 1<<20 {
+			return nil, at(x.Parent(), x.Pos(), "too many setup array elements")
+		}
+		for i := range a.Len() {
+			row, err := c.allocate(x, a.Elem(), fmt.Sprintf("%s[%d]", v.label, i))
+			if err != nil {
+				return nil, err
+			}
+			v.members = append(v.members, row)
+		}
+		return v, nil
 	}
 	v.initArray(a.Len())
 	for i := range v.members {
