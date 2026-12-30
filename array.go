@@ -52,11 +52,11 @@ type dictionary[T comparable] struct {
 
 // intern returns the existing ID for value or appends it to the restore table.
 // A value unequal to itself, such as a NaN, would get a new ID on every call,
-// so TrackPart and TrackArray reject types that can hold one.
+// so the journal rejects types that can hold one.
 func (d *dictionary[T]) intern(value T) uint32 {
 	// Flags and short-lived frames often have only two distinct values.
 	// Keep them in the restore slice until a lookup table pays for itself.
-	const small = 4
+	const small = 8
 	if d.ids == nil {
 		for i := range d.values {
 			if d.values[i] == value {

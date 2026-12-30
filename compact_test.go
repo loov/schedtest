@@ -61,6 +61,35 @@ func TestLargeWorld(t *testing.T) {
 	}
 }
 
+func TestCompactLane(t *testing.T) {
+	var j Journal
+	frames := [2]byte{1, 2}
+	rows := [2]int{10, 20}
+	for i := range frames {
+		TrackLane(&j, &frames[i], &rows[i])
+	}
+	seen := map[uint32]bool{}
+	for i := range 12 {
+		mark, hash := len(j.undo), j.hash
+		// Different row values at the same pause need distinct IDs.
+		frames[1], rows[1] = 3, i
+		j.updateStep(Access{}, Choice{Actor: 1}, 0, false)
+		if len(j.undo) != mark+1 || j.audit() != nil || seen[j.ids[1]] {
+			t.Fatalf("missed row %d", i)
+		}
+		seen[j.ids[1]] = true
+		j.rollback(mark, hash)
+		if frames[1] != 2 || rows[1] != 20 || j.audit() != nil {
+			t.Fatalf("rollback: %v %v", frames, rows)
+		}
+	}
+	rows[0]++
+	j.updateStep(Access{}, Choice{Actor: 1}, 0, false)
+	if j.audit() == nil {
+		t.Fatal("missed write to another actor's row")
+	}
+}
+
 func TestCompactSharedFrames(t *testing.T) {
 	m := tableMachine()
 	apply := func(s *tableState, c Choice) {

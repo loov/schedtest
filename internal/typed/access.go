@@ -18,6 +18,7 @@ import (
 // record would save another copy of every buffer on each park.
 type journal struct {
 	storage           map[*cell]uint64
+	lane              *cell
 	fields            []string
 	shared, wait, all uint64
 	columns, first    uint64
@@ -58,6 +59,13 @@ func (c *compiler) journal() journal {
 				j.storage[v] = mask
 				j.keys |= mask
 				j.shared |= mask
+				continue
+			}
+			// Keep a private row with its frame when the array covers
+			// all actors. A step already refreshes that frame.
+			if j.lane == nil && c.privateColumn(v) && len(v.members) == len(c.entries) && wordScalar(v.member(0).typ) {
+				j.lane = v
+				j.storage[v] = 0
 				continue
 			}
 			// A proven private column changes only at the actor's index.
@@ -117,7 +125,7 @@ func (c *compiler) addressMask(j journal, addr ssa.Value, id int) uint64 {
 			}
 		}
 	}
-	if mask := j.storage[v]; mask != 0 {
+	if mask, ok := j.storage[v]; ok {
 		return mask
 	}
 	return j.shared
@@ -164,7 +172,11 @@ func (c *compiler) emitAccess(src *link.Source, j journal) {
 	if c.groupSize != "" {
 		actors = "active"
 	}
-	src.Line("for i:=range %s{@st.TrackPart(j,&w.Actors[i])}}", actors)
+	if j.lane != nil {
+		src.Line("for i:=range %s{@st.TrackLane(j,&w.Actors[i],&w.Shared.%s[i])}}", actors, j.lane.field)
+	} else {
+		src.Line("for i:=range %s{@st.TrackPart(j,&w.Actors[i])}}", actors)
+	}
 	src.Line("access:=func(s *@worldSSA,id int)@st.Access{")
 	if len(j.fields) > 64 || len(c.timers) > 0 {
 		src.Line("return @st.Access{Unknown:true}}")

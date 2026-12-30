@@ -12,7 +12,7 @@ import (
 
 // Mutation describes a generated reversible transition for Options.Compact.
 //
-// Bind registers parts of the snapshot with TrackPart or TrackArray: first
+// Bind registers parts with TrackPart, TrackArray or TrackLane. Register
 // the shared parts, world fields in access-bit order followed by any timer
 // fields, then exactly one part per actor frame in actor order. Bit i of
 // Access.Write names shared part i. Parts past bit 63 are refreshed after
@@ -93,7 +93,29 @@ type change struct {
 func TrackPart[Value comparable](j *Journal, ptr *Value) {
 	checkSelfEqual(reflect.TypeFor[Value]())
 	var d dictionary[Value]
-	p := part{intern: func() uint32 { return d.intern(*ptr) }, restore: func(id uint32) { *ptr = d.values[id] }}
+	j.bind(part{intern: func() uint32 { return d.intern(*ptr) }, restore: func(id uint32) { *ptr = d.values[id] }})
+}
+
+// TrackLane registers an actor's frame and its private array element as
+// one part. Only that actor may access the element during a step. Both
+// values must meet the same requirements as TrackPart.
+func TrackLane[Frame, Elem comparable](j *Journal, frame *Frame, elem *Elem) {
+	type lane struct {
+		frame Frame
+		elem  Elem
+	}
+	checkSelfEqual(reflect.TypeFor[lane]())
+	var d dictionary[lane]
+	j.bind(part{
+		intern: func() uint32 { return d.intern(lane{*frame, *elem}) },
+		restore: func(id uint32) {
+			v := d.values[id]
+			*frame, *elem = v.frame, v.elem
+		},
+	})
+}
+
+func (j *Journal) bind(p part) {
 	j.parts = append(j.parts, p)
 	j.ids = append(j.ids, p.intern())
 }
