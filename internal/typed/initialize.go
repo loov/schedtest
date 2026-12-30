@@ -133,22 +133,26 @@ func (c *compiler) fold(v ssa.Value) *ssa.Const {
 		switch x.Op {
 		case token.SUB, token.NOT, token.XOR:
 			if k := c.known(x.X); k != nil {
-				return fixed.SetupConstant(constant.UnaryOp(x.Op, k.Value, 0), x.Type())
+				return setupConstant(constant.UnaryOp(x.Op, k.Value, 0), x.Type())
 			}
 		case token.MUL:
 			if storage := c.cells[x.X]; storage != nil {
 				if storage.initial != nil {
 					return storage.initial
 				}
-				if types.Identical(x.Type(), types.Typ[types.Bool]) {
+				if types.Identical(x.Type().Underlying(), types.Typ[types.Bool]) {
 					return ssa.NewConst(constant.MakeBool(false), x.Type())
 				}
 				return ssa.NewConst(constant.MakeInt64(0), x.Type())
 			}
 		}
+	case *ssa.ChangeType:
+		if k := c.known(x.X); k != nil {
+			return ssa.NewConst(k.Value, x.Type())
+		}
 	case *ssa.Convert:
 		if k := c.known(x.X); k != nil && scalar(x.X.Type()) {
-			return fixed.SetupConstant(k.Value, x.Type())
+			return setupConstant(k.Value, x.Type())
 		}
 	case *ssa.BinOp:
 		a, b := c.known(x.X), c.known(x.Y)
@@ -159,7 +163,12 @@ func (c *compiler) fold(v ssa.Value) *ssa.Const {
 		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 			return ssa.NewConst(constant.MakeBool(constant.Compare(a.Value, x.Op, b.Value)), x.Type())
 		}
-		return fixed.SetupConstant(constant.BinaryOp(a.Value, x.Op, b.Value), x.Type())
+		return setupConstant(constant.BinaryOp(a.Value, x.Op, b.Value), x.Type())
 	}
 	return nil
+}
+
+func setupConstant(v constant.Value, t types.Type) *ssa.Const {
+	k := fixed.SetupConstant(v, t.Underlying())
+	return ssa.NewConst(k.Value, t)
 }

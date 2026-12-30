@@ -27,6 +27,9 @@ func (c *compiler) panicBox(x *ssa.MakeInterface) bool {
 	if !scalar(x.X.Type()) {
 		return false
 	}
+	if n, ok := types.Unalias(x.X.Type()).(*types.Named); ok && (n.NumMethods() != 0 || c.panicType == nil) {
+		return false
+	}
 	if !isLiteral(x.X) {
 		c.payload = true
 	}
@@ -38,6 +41,9 @@ func (c *compiler) emitPanic(x *ssa.Panic) {
 	pos := x.Parent().Prog.Fset.Position(x.Pos())
 	typ := types.Typ[v.Type().Underlying().(*types.Basic).Kind()]
 	f := fault{text: fmt.Sprintf("%s:%d %s: panic: ", filepath.Base(pos.Filename), pos.Line, x.Parent().Name()), panicType: typ.Name()}
+	if c.panicType != nil {
+		f.panicType = c.panicType(v.Type())
+	}
 	if k, ok := v.(*ssa.Const); ok {
 		if text, ok := literal(k); ok {
 			f.text += text

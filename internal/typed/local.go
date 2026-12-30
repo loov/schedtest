@@ -40,13 +40,13 @@ func localType(v ssa.Value) types.Type {
 		return types.Typ[types.Int]
 	}
 	if a, ok := v.(*ssa.Alloc); ok {
-		return types.Unalias(a.Type().(*types.Pointer).Elem())
+		return a.Type().(*types.Pointer).Elem().Underlying()
 	}
-	return types.Unalias(v.Type())
+	return v.Type().Underlying()
 }
 
 func zeroValue(t types.Type) string {
-	if types.Identical(t, types.Typ[types.Bool]) {
+	if types.Identical(t.Underlying(), types.Typ[types.Bool]) {
 		return "false"
 	}
 	return "0"

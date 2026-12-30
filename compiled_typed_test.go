@@ -124,6 +124,7 @@ func TestTypedLoops(t *testing.T) {
 	long := graph(2, 2, 1, 1)
 	long.graph.CrosscheckSteps = 8192
 	checkTyped(t, loopDir, false, []typedFixture{
+		{"namedWords", graph(5, 5, 2, 2)},
 		{"operandOrder", graph(2, 2, 1, 1)},
 		{"arithmetic", graph(3, 3, 1, 1)},
 		{"writeHelper", graph(1, 1, 1, 1)},
@@ -295,7 +296,7 @@ func settingsFromAnalysis(fn *ssa.Function, a *analysis) (typed.Config, error) {
 	if err != nil {
 		return typed.Config{}, err
 	}
-	return typed.Config{Operands: tryOrderOperands, Depth: maxCallDepth, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
+	return typed.Config{PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth, SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source}, nil
 }
 
 func typedBenchmark(fn *ssa.Function) ([]byte, error) {

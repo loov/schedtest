@@ -281,7 +281,11 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]
 		c.arithmetic(x)
 	case *ssa.IndexAddr:
 		c.emitIndex(x)
-	case *ssa.ChangeType, *ssa.Slice, *ssa.FieldAddr, *ssa.DebugRef, *ssa.MakeInterface, *ssa.Extract, *ssa.Phi:
+	case *ssa.ChangeType:
+		if scalar(x.Type()) {
+			c.line("%s=%s", c.vars[x], c.expr(x.X))
+		}
+	case *ssa.Slice, *ssa.FieldAddr, *ssa.DebugRef, *ssa.MakeInterface, *ssa.Extract, *ssa.Phi:
 		// Literal panic payloads are emitted at the panic site.
 	case *ssa.BinOp, *ssa.Convert:
 		c.arithmetic(x)

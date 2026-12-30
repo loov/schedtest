@@ -109,3 +109,19 @@ func calibrate(s *st.Scenario, n int) {
 		}
 	})
 }
+
+func namedWords(s *st.Scenario) {
+	type index uint8
+	type flag bool
+	var plus flag
+	var last index = 255
+	last++
+	s.Go("named", func(a *st.Actor) {
+		v := index(a.Choose("pick", 2))
+		plus = flag(v != 0)
+		a.Step("keep")
+		if bool(plus) != (v != 0) || last != 0 || v-1 != index(int(v)-1) {
+			panic("named words")
+		}
+	})
+}

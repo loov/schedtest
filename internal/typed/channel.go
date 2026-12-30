@@ -137,7 +137,7 @@ func (c *compiler) park(op *communication) {
 			continue
 		}
 		t := e.ch.elem.Underlying()
-		if types.Identical(t, types.Typ[types.Bool]) {
+		if types.Identical(t.Underlying(), types.Typ[types.Bool]) {
 			c.line("if %s{w.Channels.Wait[id].values[%d]=1}", c.expr(e.send), e.slot)
 		} else {
 			c.line("w.Channels.Wait[id].values[%d]=%sbitsSSA(%s(%s))", e.slot, c.world, t, c.expr(e.send))
@@ -146,7 +146,7 @@ func (c *compiler) park(op *communication) {
 }
 
 func received(t types.Type) string {
-	if types.Identical(t, types.Typ[types.Bool]) {
+	if types.Identical(t.Underlying(), types.Typ[types.Bool]) {
 		return "r.value!=0"
 	}
 	return fmt.Sprintf("%s(r.value)", t.Underlying())

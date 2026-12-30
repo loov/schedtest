@@ -25,6 +25,7 @@ type Config struct {
 	SharedMemory bool
 	Source       func(token.Position) string
 	AllowStruct  func(*types.Named) bool
+	PanicType    func(types.Type) string
 }
 
 // Compile emits declarations for a comparable snapshot named name. The
@@ -65,7 +66,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 	}
 	c := &compiler{
 		operands: cfg.Operands, ordered: map[*ssa.BasicBlock][]ssa.Instruction{}, moved: map[ssa.Instruction]*ssa.BasicBlock{},
-		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, handles: map[ssa.Value]bool{},
+		gaps: map[ssa.Instruction]bool{}, comm: map[ssa.Instruction]*communication{}, pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, panicType: cfg.PanicType, handles: map[ssa.Value]bool{},
 		group: groupMethods(setup.Prog), mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
 		step: step, choose: choose, fatal: fatal,
@@ -120,6 +121,7 @@ type compiler struct {
 	leaves    []*ssa.Function
 	direct    map[*ssa.Call]int
 	allow     func(*types.Named) bool
+	panicType func(types.Type) string
 	handles   map[ssa.Value]bool
 	deferred  []*ssa.Defer
 	suspends  bool
@@ -171,7 +173,7 @@ func literal(x ssa.Value) (string, bool) {
 }
 
 func scalar(t types.Type) bool {
-	b, ok := types.Unalias(t).(*types.Basic)
+	b, ok := t.Underlying().(*types.Basic)
 	return ok && b.Info()&(types.IsBoolean|types.IsInteger) != 0 && b.Info()&types.IsUntyped == 0
 }
 
@@ -279,6 +281,10 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.ChangeType:
+				if scalar(x.Type()) && scalar(x.X.Type()) {
+					c.variable(x)
+					continue
+				}
 				if ch := c.channel(x.X); ch != nil {
 					c.cells[x] = &cell{typ: x.Type(), ch: ch}
 					continue
