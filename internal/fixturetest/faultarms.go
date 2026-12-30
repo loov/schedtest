@@ -20,7 +20,7 @@ func CheckFault[S comparable](t *testing.T, setup Setup, fixed func() st.Machine
 			return st.ManagedFixture(cfg, setup)
 		},
 	}
-	c := m.Fault(bad, held)
+	c := Fault[S]{Machine: m, Bad: bad, Held: held}
 	t.Run("compiled", c.Check)
 	t.Run("compare", c.Compare)
 }

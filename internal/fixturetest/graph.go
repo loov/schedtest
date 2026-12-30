@@ -1,4 +1,5 @@
-// Package fixturetest compares specialized machines with managed searches.
+//go:build schedtest_ssa
+
 package fixturetest
 
 import (
@@ -8,11 +9,8 @@ import (
 )
 
 type GraphCheck[S comparable] struct {
-	Fixed func() st.Machine[S]
-	Model func(st.ModelConfig) (st.Machine[st.ModelState], error)
+	Machine[S]
 	Expected
-	CallbackSlots int
-	EntryLabel    func(st.Machine[st.ModelState], st.ModelState, int) string
 }
 
 func (c GraphCheck[S]) Check(t *testing.T) {
@@ -48,7 +46,7 @@ func (c GraphCheck[S]) Compare(t *testing.T) {
 	// managed frame's reserved slots stay idle at every prefix.
 	wantActors := f.Actors
 	if f.Delay != nil {
-		wantActors += c.CallbackSlots
+		wantActors += st.CallbackSlots
 	}
 	if m.Actors != wantActors {
 		t.Fatal(m.Actors, f.Actors)
@@ -83,7 +81,7 @@ func (c GraphCheck[S]) Compare(t *testing.T) {
 			label, count := f.Offer(b, i)
 			want := l
 			if m.Unstarted(a, i) {
-				want = c.EntryLabel(m, a, i)
+				want = st.EntryLabel(m, a, i)
 			}
 			if n != count || n != 0 && want != label {
 				t.Fatal(path, i, want, n, label, count, b)

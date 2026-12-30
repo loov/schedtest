@@ -59,7 +59,7 @@ func RegisterLanes[S comparable](setup Setup, fixed func() st.Machine[S]) {
 	}
 	f.lanes = func(t *testing.T, w Partition) {
 		m := machine(w.RejectedSwap)
-		lanes := m.Lanes(fixtureargs.Lanes{States: w.States, Steps: w.Steps, Reduced: w.Reduced, Edges: w.Edges, RejectedSwap: w.RejectedSwap, DropLiteral: w.DropLiteral}, st.RejectedSwap)
+		lanes := m.Lanes(fixtureargs.Lanes{States: w.States, Steps: w.Steps, Reduced: w.Reduced, Edges: w.Edges, RejectedSwap: w.RejectedSwap, DropLiteral: w.DropLiteral})
 		t.Run("compiled", lanes.Check)
 		t.Run("compare", lanes.Compare)
 		if w.Runs != 0 {

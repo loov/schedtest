@@ -12,7 +12,6 @@ import (
 type Lanes[S comparable] struct {
 	Machine[S]
 	fixtureargs.Lanes
-	SwapIndex func(error) int
 }
 
 // A position-sensitive observer can invalidate the declared swap
@@ -33,7 +32,7 @@ func (c Lanes[S]) Check(t *testing.T) {
 	for _, opts := range options {
 		got, err := f.Explore(opts)
 		if opts.Verify && c.RejectedSwap >= 0 {
-			if got.Complete || c.SwapIndex(err) != c.RejectedSwap {
+			if got.Complete || st.RejectedSwap(err) != c.RejectedSwap {
 				t.Fatal("compiled swap", c.RejectedSwap, got, err)
 			}
 			continue
@@ -62,7 +61,7 @@ func (c Lanes[S]) Compare(t *testing.T) {
 	}
 	if c.RejectedSwap >= 0 {
 		got, err := m.Explore(st.Options{Symmetry: true, Verify: true})
-		if got.Complete || c.SwapIndex(err) != c.RejectedSwap {
+		if got.Complete || st.RejectedSwap(err) != c.RejectedSwap {
 			t.Fatal("model swap", c.RejectedSwap, got, err)
 		}
 	}

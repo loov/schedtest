@@ -1,3 +1,4 @@
+// Package fixturetest compares specialized machines with managed searches.
 package fixturetest
 
 import (

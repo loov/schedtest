@@ -15,20 +15,13 @@ type Machine[S comparable] struct {
 }
 
 func (m Machine[S]) Graph(want fixtureargs.Graph) GraphCheck[S] {
-	return GraphCheck[S]{
-		Fixed: m.Fixed, Model: m.Model, Expected: want,
-		CallbackSlots: st.CallbackSlots, EntryLabel: st.EntryLabel,
-	}
+	return GraphCheck[S]{Machine: m, Expected: want}
 }
 
-func (m Machine[S]) Lanes(want fixtureargs.Lanes, swapIndex func(error) int) Lanes[S] {
-	return Lanes[S]{Machine: m, Lanes: want, SwapIndex: swapIndex}
+func (m Machine[S]) Lanes(want fixtureargs.Lanes) Lanes[S] {
+	return Lanes[S]{Machine: m, Lanes: want}
 }
 
 func (m Machine[S]) Replay(want fixtureargs.Replay) Replay[S] {
 	return Replay[S]{Machine: m, Replay: want}
-}
-
-func (m Machine[S]) Fault(bad int, held func(S) bool) Fault[S] {
-	return Fault[S]{Machine: m, Bad: bad, Held: held}
 }

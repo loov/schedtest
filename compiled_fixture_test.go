@@ -303,9 +303,6 @@ func (checks machineChecks) bind(t *testing.T, pkg string) machineBinding {
 	if checks.graph != nil || checks.lanes != nil || checks.replay != nil {
 		fmt.Fprintln(&src, `import "github.com/loov/schedtest/internal/fixturetest/fixtureargs"`)
 	}
-	if checks.lanes != nil {
-		fmt.Fprintln(&src, `import st "github.com/loov/schedtest"`)
-	}
 	fmt.Fprintln(&src, "var checksSSA = fixturetestSSA.Machine[worldSSA]{Fixed:machineSSA, Model:modelSSA}")
 
 	var out machineBinding
@@ -325,7 +322,7 @@ func (checks machineChecks) bind(t *testing.T, pkg string) machineBinding {
 		}
 	}
 	if c := checks.lanes; c != nil {
-		register("Lanes", !checks.skipLaneCompare, "Lanes(%#v, st.RejectedSwap)", *c)
+		register("Lanes", !checks.skipLaneCompare, "Lanes(%#v)", *c)
 	}
 	if c := checks.graph; c != nil {
 		register("GraphCheck", true, "Graph(%#v)", *c)
