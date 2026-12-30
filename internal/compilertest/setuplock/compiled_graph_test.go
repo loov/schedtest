@@ -12,3 +12,8 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.Graph(t, Fresh, fixturetest.Expected{States: 24, Steps: 50, Runs: 27, Paths: 80})
 	fixturetest.Graph(t, Overlap, fixturetest.Expected{States: 27, Steps: 50, Runs: 24, Paths: 55})
 }
+
+func TestFixedDiagnostics(t *testing.T) {
+	fixturetest.RejectAtSource(t, Conflict, Group, Repeated, Duplicate, Joined)
+	fixturetest.RejectAtSource(t, WrongRead, WrongWrite, Different, Blocked, TwoReaders, SetupTry, Loop, Lanes)
+}

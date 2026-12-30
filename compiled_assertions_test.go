@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -57,26 +56,6 @@ func TestFixedScript(t *testing.T) {
 		fn := pkg(t).Func("helperOptions")
 		checkCompiledGraph(t, progressDir, fn, frameCode(t, fn, pkg(t).Func("pick")), 4, 5, 2, 2, 0)
 	})
-	for _, tc := range []struct{ name, file string }{
-		{"emptyNames", "names_test.go"},
-		{"maybeEmpty", "options_test.go"},
-		{"manyNames", "options_test.go"},
-		{"sharedArrayDestination", "array_options_test.go"},
-		{"sharedArraySource", "array_options_test.go"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(tc.name)); err == nil || !strings.Contains(err.Error(), tc.file+":") {
-				t.Fatal(err)
-			}
-		})
-	}
-	for _, name := range []string{"Invalid", "Empty", "Dynamic"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "script.go:") {
-				t.Fatal(err)
-			}
-		})
-	}
 	tests := fixturePackage(modelDir)
 	for _, name := range []string{"TestScriptPredicates", "TestScriptInitialPredicate", "TestScriptGeneratedPredicate", "TestScriptEntryLabel", "TestAmbiguousNames"} {
 		t.Run(name, func(t *testing.T) {

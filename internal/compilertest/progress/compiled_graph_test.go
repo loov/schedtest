@@ -14,3 +14,10 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.Graph(t, copyOptions, fixturetest.Expected{States: 3, Steps: 4, Runs: 2, Paths: 2})
 	fixturetest.Graph(t, arrayAcrossPause, fixturetest.Expected{States: 5, Steps: 6, Runs: 2, Paths: 2})
 }
+
+func TestFixedDiagnostics(t *testing.T) {
+	fixturetest.RejectAtSource(t, Duplicate, WriteArray, Invalid, Empty)
+	fixturetest.RejectAtSource(t, emptyNames, maybeEmpty, manyNames)
+	fixturetest.RejectAtSource(t, sharedArrayDestination, sharedArraySource)
+	fixturetest.RejectCaseAtSource(t, Dynamic)
+}

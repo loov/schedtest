@@ -26,3 +26,9 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.SharedGraph(t, Merge, fixturetest.Expected{States: 30, Steps: 57, Runs: 29, Paths: 90})
 	fixturetest.SharedGraph(t, Range, fixturetest.Expected{States: 13, Steps: 13, Runs: 3, Paths: 3})
 }
+
+func TestFixedDiagnostics(t *testing.T) {
+	fixturetest.RejectAtSource(t, Rebound, Unsupported, NilWrite, CheckWrite, TooLarge, Growing)
+	fixturetest.RejectAtSource(t, UnknownSize, MapEscape, ChangedOperand, PausedOperand)
+	fixturetest.SharedRejectAtSource(t, Borrow, LocalRange)
+}

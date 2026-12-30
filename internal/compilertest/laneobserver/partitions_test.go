@@ -1,8 +1,10 @@
 package laneobserver
 
 import (
-	"github.com/loov/schedtest/internal/fixturetest"
+	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/fixturetest"
 )
 
 func TestLanePartitions(t *testing.T) {
@@ -32,4 +34,15 @@ func TestObserverDiagnostics(t *testing.T) {
 	fixturetest.RejectAtSource(t, Write, CallbackWrite, Escape, Dynamic, Rebind, Alias, Inferred, Outside, MutatingRange, ShiftedRange)
 	fixturetest.RejectAtSource(t, ChangedStride, PastEnd, PauseInsideScan, SavedAddress, WriteThroughAlias)
 	fixturetest.RejectAtSource(t, VariableShift, VariableDivisor, CrossColumn, LockInScan, OtherGlobal)
+}
+
+func TestFixedDiagnostics(t *testing.T) {
+	fixturetest.RejectAtSource(t, RangeBudget, ScanBudget)
+
+	for _, setup := range []fixturetest.Setup{RangeBudget, ScanBudget} {
+		if reason := fixturetest.Reject(t, setup); !strings.Contains(reason, "instruction budget") {
+			t.Errorf("missing budget diagnostic: %s", reason)
+		}
+	}
+	fixturetest.RequireFixed(t, MultipleContinues)
 }

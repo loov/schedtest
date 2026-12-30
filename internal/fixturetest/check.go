@@ -139,6 +139,18 @@ func run(t *testing.T, setup Setup, shared bool, check func(*testing.T, fixture)
 	})
 }
 
+// RequireFixed checks that each setup has a specialized layout without
+// running it. Some fixtures intentionally contain unbounded loops.
+func RequireFixed(t *testing.T, setups ...Setup) {
+	t.Helper()
+	for _, setup := range setups {
+		k := identify(setup, false)
+		if f := lookup(t, k); f.check == nil {
+			t.Errorf("%s: %s", runtime.FuncForPC(k.pc).Name(), f.rejection)
+		}
+	}
+}
+
 // Reject requires the compiler to have attempted specialization.
 func Reject(t *testing.T, setup Setup) string {
 	t.Helper()

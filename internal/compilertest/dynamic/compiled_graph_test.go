@@ -14,3 +14,7 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.Graph(t, pausingDefer, fixturetest.Expected{States: 2, Steps: 2, Runs: 1, Paths: 1})
 	fixturetest.Graph(t, exercise, fixturetest.Expected{States: 7, Steps: 7, Runs: 2, Paths: 2})
 }
+
+func TestFixedDiagnostics(t *testing.T) {
+	fixturetest.RejectAtSource(t, externalDefer, conditionalDefer, dynamicChannel)
+}

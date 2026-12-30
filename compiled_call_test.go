@@ -34,17 +34,6 @@ func TestFixedModelCalls(t *testing.T) {
 	}
 }
 
-func TestFixedResultDefer(t *testing.T) {
-	pkg := fixturePackage(dynamicDir)
-	for _, name := range []string{"externalDefer", "conditionalDefer", "dynamicChannel"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "frames_test.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
-}
-
 func TestFixedCallback(t *testing.T) {
 	t.Run("Unused", func(t *testing.T) {
 		fn := loadTestPackage(t, modelDir).Func("unusedLogCallback")
@@ -52,28 +41,7 @@ func TestFixedCallback(t *testing.T) {
 	})
 }
 
-func TestFixedHelperFlow(t *testing.T) {
-	const dir = "internal/compilertest/helperflow"
-	pkg := fixturePackage(dir)
-	for _, name := range []string{"Taken", "Dynamic", "Endless", "OverBudget"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
-}
-
 func TestFixedUnusedReceiver(t *testing.T) {
-	const dir = "internal/compilertest/setupglobal"
-	pkg := fixturePackage(dir)
-	for _, name := range []string{"ReadsReceiver", "CapturesReceiver", "ReusesReceiver", "StoredReceiver", "ReadsInHelper"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "receiver.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
 	modelPkg := fixturePackage(modelDir)
 	for _, row := range []string{"printedCount", "loggedCount", "helpedCount", "readCount", "comparedCount", "assertedCount"} {
 		t.Run("TestGlobalPrinted/"+row, func(t *testing.T) {

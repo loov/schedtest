@@ -11,3 +11,8 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.Graph(t, Loop, fixturetest.Expected{States: 8, Steps: 12, Runs: 5, Paths: 6})
 	fixturetest.Graph(t, Repeated, fixturetest.Expected{States: 8, Steps: 12, Runs: 5, Paths: 6})
 }
+
+func TestFixedDiagnostics(t *testing.T) {
+	fixturetest.RejectAtSource(t, Taken, Endless, OverBudget)
+	fixturetest.RejectCaseAtSource(t, Dynamic)
+}

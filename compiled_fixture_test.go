@@ -28,7 +28,6 @@ const (
 	mapsDir     = "internal/compilertest/maps"
 	modelDir    = "internal/modeltest"
 	mutexDir    = "internal/compilertest/mutex"
-	observerDir = "internal/compilertest/laneobserver"
 	progressDir = "internal/compilertest/progress"
 	sliceDir    = "internal/compilertest/slices"
 	structDir   = "internal/compilertest/structcase"

@@ -17,3 +17,8 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.Graph(t, HelperOnly, fixturetest.Expected{States: 9, Steps: 198, Runs: 190, Paths: 283})
 	fixturetest.Graph(t, Declared, fixturetest.Expected{States: 10, Steps: 17, Runs: 8, Paths: 9})
 }
+
+func TestFixedDiagnostics(t *testing.T) {
+	fixturetest.RejectAtSource(t, EarlyCopy, Composite, Imported, FromInit)
+	fixturetest.RejectAtSource(t, ReadsReceiver, CapturesReceiver, ReusesReceiver, StoredReceiver, ReadsInHelper)
+}

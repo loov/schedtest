@@ -52,13 +52,6 @@ func TestFixedSetup(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"Endless", "OverBudget", "Large", "BadGroup", "Divide", "Bounds", "Taken", "Unknown"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
 	t.Run("ConcurrentExplore", func(t *testing.T) {
 		checkFixedGraph(t, modelDir, fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestConcurrentExplore"), ""), 255, 486, 237, 34650)
 	})
@@ -67,18 +60,6 @@ func TestFixedSetup(t *testing.T) {
 func TestFixedSetupReplay(t *testing.T) {
 	fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestLoopFieldChanges"), "")
 	compareFixedFixture(t, modelDir, probeSetupReplay, fixedWithModel(t, fn), fn)
-}
-
-func TestFixedSetupCallback(t *testing.T) {
-	const dir = "internal/compilertest/setupcallback"
-	pkg := fixturePackage(dir)
-	for _, name := range []string{"Mutable", "ActorStore", "Escaped", "UnknownCapture", "Blocking", "Dynamic", "Nil", "Foreign"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
 }
 
 func TestFixedSetupCaptureModel(t *testing.T) {
@@ -108,11 +89,6 @@ func TestFixedSetupGlobal(t *testing.T) {
 	})
 	const dir = "internal/compilertest/setupglobal"
 	pkg := fixturePackage(dir)
-	t.Run("EarlyCopy", func(t *testing.T) {
-		if _, err := compileFixedSetup(pkg(t).Func("EarlyCopy")); err == nil || !strings.Contains(err.Error(), "order.go:") {
-			t.Fatalf("missing source diagnostic: %v", err)
-		}
-	})
 	t.Run("FreshGlobals", func(t *testing.T) {
 		fn := pkg(t).Func("FromInit")
 		a, err := analyze(fn, ModelConfig{FreshGlobals: true})
@@ -123,13 +99,7 @@ func TestFixedSetupGlobal(t *testing.T) {
 			t.Fatalf("missing initialization diagnostic: %v", err)
 		}
 	})
-	for _, name := range []string{"Composite", "Imported", "FromInit"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") && !strings.Contains(err.Error(), "declared.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
+
 }
 
 func TestFixedGlobal(t *testing.T) {
@@ -182,17 +152,7 @@ func TestFixedSetupHelper(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{
-		"Mutable", "CapturedStore", "Recursive", "Nil",
-		"ReboundResult", "ReboundResultInActor", "NilResult",
-		"Lookalike", "Closure", "Rebound", "ReboundInActor", "NilReceiver", "WrongReceiver",
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
+
 }
 
 func TestFixedSetupHelperModel(t *testing.T) {
@@ -223,16 +183,7 @@ func TestFixedSetupLock(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	for _, name := range []string{
-		"Conflict", "Group", "Repeated", "Duplicate", "Joined",
-		"WrongRead", "WrongWrite", "Different", "Blocked", "TwoReaders", "SetupTry", "Loop", "Lanes",
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
+
 }
 
 func TestFixedSetupLockModel(t *testing.T) {

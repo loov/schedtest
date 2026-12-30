@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/fixturetest/fixtureargs"
@@ -158,17 +157,4 @@ func TestFixedLaneRange(t *testing.T) {
 		})
 	}
 
-	pkg := fixturePackage(observerDir)
-	for _, name := range []string{"RangeBudget", "ScanBudget"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") || !strings.Contains(err.Error(), "instruction budget") {
-				t.Fatalf("missing budget diagnostic: %v", err)
-			}
-		})
-	}
-	t.Run("MultipleContinues", func(t *testing.T) {
-		if _, err := compileFixedSetup(pkg(t).Func("MultipleContinues")); err != nil {
-			t.Fatal(err)
-		}
-	})
 }

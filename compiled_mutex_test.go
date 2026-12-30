@@ -3,7 +3,6 @@ package schedtest
 import (
 	_ "embed"
 	"fmt"
-	"strings"
 	"testing"
 )
 
@@ -63,17 +62,6 @@ func TestFixedLockLoop(t *testing.T) {
 		fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestLoopLocal"), "")
 		compareFixedFixture(t, modelDir, probeLockLoop, fixedWithModel(t, fn), fn)
 	})
-}
-
-func TestFixedLockLoopLimits(t *testing.T) {
-	pkg := fixturePackage(loopDir)
-	for _, name := range []string{"loopUnmatched", "loopInitial", "loopWrong", "loopPartial", "loopPartialHelper", "loopDeferred", "loopRead"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), ".go:") {
-				t.Fatal(err)
-			}
-		})
-	}
 }
 
 func TestFixedRWMutexModel(t *testing.T) {

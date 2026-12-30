@@ -15,3 +15,9 @@ func TestCompiledGraphs(t *testing.T) {
 	fixturetest.Graph(t, reset, fixturetest.Expected{States: 6, Steps: 7, Runs: 2, Paths: 2})
 	fixturetest.Graph(t, loopBranch, fixturetest.Expected{States: 5, Steps: 7, Runs: 3, Paths: 4})
 }
+
+func TestFixedDiagnostics(t *testing.T) {
+	fixturetest.RejectAtSource(t, changing, allocating, growingText, helperBudget)
+	fixturetest.RejectAtSource(t, loopUnmatched, loopInitial, loopWrong, loopPartial, loopPartialHelper, loopDeferred, loopRead)
+	fixturetest.RequireFixed(t, unlimited, descending, overBudget, skipIncrement, skipTest, wrapping)
+}

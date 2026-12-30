@@ -3,7 +3,6 @@ package schedtest
 import (
 	_ "embed"
 	"fmt"
-	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
@@ -27,13 +26,7 @@ func TestFixedLoop(t *testing.T) {
 			checkCompiledGraph(t, loopDir, fn, fixedWithBudget(t, fn, 8192), 2, 2, 1, 1, 0)
 		})
 	}
-	for _, name := range []string{"changing", "allocating", "growingText", "helperBudget"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg.Func(name)); err == nil || !strings.Contains(err.Error(), "control_test.go:") {
-				t.Fatalf("missing source diagnostic: %v", err)
-			}
-		})
-	}
+
 }
 
 func TestFixedInline(t *testing.T) {
@@ -72,13 +65,7 @@ func TestFixedLoopBudget(t *testing.T) {
 		checkFixedGraph(t, loopDir, fn, 4, 4, 3, 3)
 		checkSharedLoop(t, loopDir, fn, 16, 16, 3, 3)
 	})
-	for _, name := range []string{"unlimited", "descending", "overBudget", "skipIncrement", "skipTest", "wrapping"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
+
 }
 
 func checkSharedLoop(t *testing.T, dir string, fn *ssa.Function, states, steps, runs, all int) {
@@ -102,14 +89,6 @@ func modelSSA(cfg st.ModelConfig) (st.Machine[st.ModelState],error) {
 }
 
 func TestFixedProgress(t *testing.T) {
-	pkg := fixturePackage(progressDir)
-	for _, name := range []string{"Duplicate", "WriteArray"} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := compileFixedSetup(pkg(t).Func(name)); err == nil || !strings.Contains(err.Error(), "program.go:") {
-				t.Fatal(err)
-			}
-		})
-	}
 	tests := fixturePackage(modelDir)
 	for _, tc := range []struct{ name, misuse string }{
 		{"TestEventuallyReadOnly", "changed shared state"},
