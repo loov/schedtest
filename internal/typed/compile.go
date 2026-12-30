@@ -20,6 +20,7 @@ import (
 
 // Config controls stack capacity and scheduling between memory accesses.
 type Config struct {
+	Controls     []fixed.CallControl
 	Intrinsic    func(*ssa.Function) bool
 	Replacements map[*ssa.Function]*ssa.Function
 	Locks        fixed.LockObservations
@@ -86,6 +87,12 @@ func (cfg Config) prepare(setup *ssa.Function, name string, linked bool) (*compi
 	}
 	// Analysis includes branches skipped by the initializer. A try in
 	// any branch makes the corresponding release phases observable.
+	if len(cfg.Controls) > 0 {
+		c.controls = map[*ssa.Call]string{}
+		for _, op := range cfg.Controls {
+			c.controls[op.Call] = op.Reject
+		}
+	}
 	c.mutex.observable = cfg.Locks.TryLocks
 	c.rw.observable = cfg.Locks.TryWriter
 	if pkg := setup.Prog.ImportedPackage("time"); pkg != nil {
@@ -150,6 +157,8 @@ type offer struct {
 }
 
 type compiler struct {
+	controls             map[*ssa.Call]string
+	bits                 bool
 	intrinsic            func(*ssa.Function) bool
 	maps                 []*table
 	mapOps               map[ssa.Instruction]*table
@@ -313,6 +322,9 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			if !ok || x.Call.StaticCallee() == nil {
 				continue
 			}
+			if _, controlled := c.controls[x]; controlled {
+				continue
+			}
 			if c.linked {
 				if err := c.formats.Plan(c.pkg.Pkg, x, c.omit); err != nil {
 					return at(fn, x.Pos(), err.Error())
@@ -342,6 +354,25 @@ func (c *compiler) scan(fn *ssa.Function) error {
 		}
 		c.blocks[b] = len(c.blocks)
 		for _, ins := range c.code(b) {
+			if x, ok := ins.(*ssa.Call); ok {
+				if reject, controlled := c.controls[x]; controlled {
+					if c.observers[fn] {
+						return at(fn, x.Pos(), "configured call in check")
+					}
+					for _, use := range *x.Referrers() {
+						if _, debug := use.(*ssa.DebugRef); !debug {
+							return at(fn, x.Pos(), "result of configured call must be discarded")
+						}
+					}
+					if reject == "" {
+						c.pause(x, "yield", 1)
+						c.omit[x] = true
+					} else {
+						c.failures[x] = assertion{text: fixed.AssertionPrefix(fn, x.Pos()) + "unexpected call to " + reject}
+					}
+					continue
+				}
+			}
 			if ok, err := c.mapOperation(ins); ok {
 				if err != nil {
 					return err
@@ -535,6 +566,13 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		return at(fn, x.Pos(), "need a direct concrete method")
 	}
 	target := c.callee(x)
+	if target == x.Call.Value && fixed.BitCall(x) {
+		c.bits = true
+		if scalar(x.Type()) {
+			c.variable(x)
+		}
+		return nil
+	}
 	args := c.arguments(x)
 	if _, _, ok := c.formats.Lookup(x); ok {
 		c.variable(x)

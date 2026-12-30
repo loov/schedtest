@@ -322,3 +322,33 @@ func TestAssertions(t *testing.T) {
 		}
 	}
 }
+
+func TestDelay(t *testing.T) {
+	run := func(s interface {
+		Resume(int, int)
+		Offer(int) (string, int)
+	}, steps int) {
+		for i := range steps {
+			label, n := s.Offer(0)
+			if n != 1 || i > 0 && label != "yield" {
+				t.Fatalf("step %d: %s (%d)", i, label, n)
+			}
+			s.Resume(0, 0)
+		}
+		if label, n := s.Offer(0); n != 0 {
+			t.Fatal(label, n)
+		}
+	}
+	var plain RunDelay
+	run(&plain, 4)
+	var yield YieldDelay
+	run(&yield, 3)
+	if hasFault(&plain.Actors[0]) || hasFault(&yield.Actors[0]) {
+		t.Fatal(plain, yield)
+	}
+	var reject RejectDelay
+	run(&reject, 1)
+	if msg, _, assertion := reject.Actors[0].Fault(); !assertion || !strings.Contains(msg, "unexpected call to modeltest.retryDelay") {
+		t.Fatal(msg, assertion)
+	}
+}

@@ -287,6 +287,11 @@ func (s *initializer) expression(v ssa.Value) bool {
 }
 
 func (s *initializer) evaluate(ins ssa.Instruction) error {
+	if x, ok := ins.(*ssa.Call); ok {
+		if _, controlled := s.controls[x]; controlled {
+			return at(x.Parent(), x.Pos(), "configured call in setup")
+		}
+	}
 	if v, ok := ins.(ssa.Value); ok {
 		delete(s.cells, v)
 		delete(s.constants, v)

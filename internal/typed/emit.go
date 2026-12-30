@@ -62,6 +62,9 @@ func (c *compiler) line(format string, args ...any) {
 }
 
 func (c *compiler) emit() []byte {
+	if c.bits && !c.linked {
+		c.line(`import %sBits "math/bits"`, c.world)
+	}
 	if c.prints && !c.linked {
 		c.line(`import %sFmt "fmt"`, c.world)
 	}
@@ -421,6 +424,27 @@ func (c *compiler) restore(live []spill) {
 }
 
 func (c *compiler) emitCall(x *ssa.Call, live []spill) {
+	if failure, ok := c.failures[x]; ok {
+		c.emitAssertion(failure)
+		return
+	}
+	if c.bits && c.callee(x) == x.Call.Value && fixed.BitCall(x) {
+		pkg := c.world + "Bits"
+		if c.linked {
+			pkg = fixed.Fragment("@bits")
+		}
+		args := make([]string, len(x.Call.Args))
+		for i, v := range x.Call.Args {
+			args[i] = c.expr(v)
+		}
+		call := fmt.Sprintf("%s.%s(%s)", pkg, x.Call.StaticCallee().Name(), strings.Join(args, ","))
+		if scalar(x.Type()) {
+			c.line("%s=%s", c.vars[x], call)
+		} else {
+			c.tuple(x, 2, call)
+		}
+		return
+	}
 	if c.observers[x.Parent()] {
 		if i := slices.Index(c.checkHelpers, c.callee(x)); i >= 0 {
 			c.line("%s=w.observer%d(id)", c.vars[x], i)
@@ -484,10 +508,6 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	}
 	if _, _, ok := c.formats.Lookup(x); ok {
 		c.line("%s=%s", c.vars[x], c.formats.Expression(x, c.expr))
-		return
-	}
-	if failure, ok := c.failures[x]; ok {
-		c.emitAssertion(failure)
 		return
 	}
 	pc := c.pc[x]

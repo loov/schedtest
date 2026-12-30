@@ -67,12 +67,12 @@ func typedConfig(fn *ssa.Function, a *analysis) (typed.Config, error) {
 		}
 		replacements[target] = impl
 	}
-	if len(cfg.Controls) > 0 || cfg.Locks.SyncState || len(a.typeInvariants) > 0 {
+	if cfg.Locks.SyncState || len(a.typeInvariants) > 0 {
 		pos := fn.Prog.Fset.Position(fn.Pos())
 		return typed.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: setup requires general frames", pos)}
 	}
 	return typed.Config{
-		Intrinsic: cfg.Intrinsic, Globals: cfg.Globals, Locks: cfg.Locks, Invariant: cfg.Invariant,
+		Controls: cfg.Controls, Intrinsic: cfg.Intrinsic, Globals: cfg.Globals, Locks: cfg.Locks, Invariant: cfg.Invariant,
 		PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth,
 		SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source,
 		Replacements: replacements,

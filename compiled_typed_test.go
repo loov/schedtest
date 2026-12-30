@@ -485,11 +485,28 @@ func TestTypedStandalone(t *testing.T) {
 		}
 		writeTestFile(t, filepath.Join(dir, name+".go"), append([]byte("package standalone\n"), code...))
 	}
+	fn := fixtureSetup(t, loadTestPackage(t, modelDir).Func("TestYield"), "")
+	const delay = "modeltest.retryDelay"
+	for name, model := range map[string]ModelConfig{"RunDelay": {}, "YieldDelay": {Yield: []string{delay}}, "RejectDelay": {Reject: []string{delay}}} {
+		a, err := analyze(fn, model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := typedConfig(fn, &a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, err := cfg.Compile(fn, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, filepath.Join(dir, name+".go"), append([]byte("package standalone\n"), code...))
+	}
 	writeTestFile(t, filepath.Join(dir, "standalone_test.go"), standaloneDriver)
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
-	checkOverlaySuite(t, dir, "TestAssertions", "TestSparseSnapshot", "TestWorkerSize", "TestTreeBudget", "TestTextPanic", "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
+	checkOverlaySuite(t, dir, "TestDelay", "TestAssertions", "TestSparseSnapshot", "TestWorkerSize", "TestTreeBudget", "TestTextPanic", "TestClosedChannels", "TestBounds", "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
 }
 
 func TestTypedRejections(t *testing.T) {

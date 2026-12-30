@@ -14,7 +14,8 @@ func (c *compiler) sleeping(ins ssa.Instruction) bool {
 		return false
 	}
 	x, ok := ins.(*ssa.Call)
-	return ok && c.callee(x) != nil && c.callee(x).Object() == c.sleep
+	_, controlled := c.controls[x]
+	return ok && !controlled && c.callee(x) != nil && c.callee(x).Object() == c.sleep
 }
 
 // A positive duration becomes a deadline at the call. The scheduler

@@ -18,6 +18,9 @@ func (cfg Config) Machine(fn *ssa.Function) (link.Source, error) {
 	var src link.Source
 	src.Line("package %s", fn.Pkg.Pkg.Name())
 	src.Line("import @st %q", "github.com/loov/schedtest")
+	if c.bits {
+		src.Line("import @bits %q", "math/bits")
+	}
 	if c.clock {
 		src.Line("import @time %q", "time")
 	}

@@ -82,7 +82,7 @@ func (e *emitter) planLeaves(b *body) {
 		fn := e.directTarget(call)
 		var leaf leafCall
 		switch {
-		case fn == call.Call.Value && bitCall(call):
+		case fn == call.Call.Value && BitCall(call):
 			e.bits = true
 			leaf.name = pattern("@bits.") + fn.Name()
 		case e.leaf(fn):

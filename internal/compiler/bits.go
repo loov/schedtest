@@ -6,9 +6,9 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// These math/bits operations have no scheduling or panic edges. Division
+// BitCall reports whether a math/bits call cannot park or panic. Division
 // and remainder need the model's zero and overflow checks before the call.
-func bitCall(c *ssa.Call) bool {
+func BitCall(c *ssa.Call) bool {
 	fn, ok := c.Call.Value.(*ssa.Function)
 	if !ok || fn.Pkg == nil || fn.Pkg.Pkg.Path() != "math/bits" ||
 		fn.Object() == nil || fn.Object().Parent() != fn.Pkg.Pkg.Scope() {
@@ -36,5 +36,5 @@ func bitPair(v ssa.Value) bool {
 		return false
 	}
 	t, ok := c.Type().(*types.Tuple)
-	return ok && t.Len() == 2 && bitCall(c)
+	return ok && t.Len() == 2 && BitCall(c)
 }
