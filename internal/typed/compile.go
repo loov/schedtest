@@ -238,6 +238,7 @@ type compiler struct {
 	panicType            func(types.Type) string
 	handles              map[ssa.Value]bool
 	callbacks            map[ssa.Value]*ssa.Function
+	dispatch             map[*ssa.Call][]*ssa.Function
 	deferred             []*ssa.Defer
 	deferredCalls        map[*ssa.Defer]deferredCall
 	recoveries           map[*ssa.Function]recovery
@@ -852,11 +853,18 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 				return at(fn, x.Pos(), "need scalar, plain record or element results")
 			}
 		}
-		if !slices.Contains(c.functions, target) {
-			c.functions = append(c.functions, target)
+		for _, body := range c.targets(x) {
+			if c.observers[body] || c.actors[body] {
+				return at(fn, x.Pos(), "need a helper body separate from checks and actors")
+			}
+			if !slices.Contains(c.functions, body) {
+				c.functions = append(c.functions, body)
+			}
+			if !slices.Contains(c.calls[body], x) {
+				c.calls[body] = append(c.calls[body], x)
+			}
 		}
 		c.pc[x] = c.newPC()
-		c.calls[target] = append(c.calls[target], x)
 	}
 	if c.resultType(x.Type()) {
 		c.variable(x)
@@ -924,11 +932,48 @@ func (c *compiler) bindFunction(dst, src ssa.Value) bool {
 	if fn == nil || functionPackage(fn) != c.pkg || !types.Identical(dst.Type().Underlying(), fn.Signature.Underlying()) {
 		return false
 	}
-	if prev := c.callbacks[dst]; prev != nil && prev != fn {
+	prev := c.callbacks[dst]
+	if prev == nil {
+		c.callbacks[dst] = fn
+		return true
+	}
+	if prev == fn && c.dispatch == nil {
+		return true
+	}
+	// For a directly invoked callback, the helper's return PC already
+	// identifies which function its caller supplied.
+	p, ok := dst.(*ssa.Parameter)
+	if !ok {
+		return prev == fn
+	}
+	call, ok := singleUser(p).(*ssa.Call)
+	if !ok || call.Call.Value != p || len(fn.Params) != 0 || fn.Signature.Results().Len() != 0 {
+		return prev == fn
+	}
+	choices := c.dispatch[call]
+	if choices == nil && prev == fn {
+		return true
+	}
+	if _, scanned := c.blocks[call.Block()]; scanned {
 		return false
 	}
-	c.callbacks[dst] = fn
+	if choices == nil {
+		for range c.calls[p.Parent()] {
+			choices = append(choices, prev)
+		}
+	}
+	if c.dispatch == nil {
+		c.dispatch = map[*ssa.Call][]*ssa.Function{}
+	}
+	c.dispatch[call] = append(choices, fn)
 	return true
+}
+
+func (c *compiler) targets(x *ssa.Call) []*ssa.Function {
+	if fns := c.dispatch[x]; fns != nil {
+		return fns
+	}
+	return []*ssa.Function{c.callee(x)}
 }
 
 func (c *compiler) callee(call *ssa.Call) *ssa.Function {

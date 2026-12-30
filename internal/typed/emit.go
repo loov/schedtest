@@ -598,11 +598,16 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	if len(lhs) > 0 {
 		c.line("%s=%s", strings.Join(lhs, ","), strings.Join(rhs, ","))
 	}
-	c.line("goto block%d", c.blocks[target.Blocks[0]])
-	if once.state == nil && !slices.ContainsFunc(target.Blocks, func(b *ssa.BasicBlock) bool {
-		_, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
-		return ok && !c.skipRecovery(b) && len(c.code(b)) > 0
-	}) {
+	if choices := c.dispatch[x]; choices != nil {
+		c.line("switch s.callers[depth-2]{")
+		for i, caller := range c.calls[x.Parent()] {
+			c.line("case %d:goto block%d", c.pc[caller], c.blocks[choices[i].Blocks[0]])
+		}
+		c.line("default:panic(\"invalid callback caller\")}")
+	} else {
+		c.line("goto block%d", c.blocks[target.Blocks[0]])
+	}
+	if once.state == nil && !slices.ContainsFunc(c.targets(x), c.returns) {
 		return
 	}
 	c.line("resume%d:", pc)
@@ -667,4 +672,11 @@ func (c *compiler) returnTo(x *ssa.Return, call *ssa.Call) {
 		c.line("%s=%s", strings.Join(lhs, ","), strings.Join(rhs, ","))
 	}
 	c.line("goto resume%d", c.pc[call])
+}
+
+func (c *compiler) returns(fn *ssa.Function) bool {
+	return slices.ContainsFunc(fn.Blocks, func(b *ssa.BasicBlock) bool {
+		_, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
+		return ok && !c.skipRecovery(b) && len(c.code(b)) > 0
+	})
 }

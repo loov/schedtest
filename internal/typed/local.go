@@ -223,6 +223,11 @@ func (c *compiler) bindPointer(a *ssa.Alloc) bool {
 // so a second caller or a back edge cannot reuse a live address.
 func (c *compiler) validateLocals() error {
 	for _, a := range c.localOwners {
+		// emitReturn clears the captured recovery result on both exits.
+		// Calls directly from actors cannot overlap in the same frame.
+		if c.recoveries[a.Parent()].dest == a && !slices.ContainsFunc(c.calls[a.Parent()], func(call *ssa.Call) bool { return !c.actors[call.Parent()] }) {
+			continue
+		}
 		for fn := a.Parent(); !c.actors[fn]; {
 			calls := c.calls[fn]
 			if len(calls) != 1 || !singleVisit(calls[0].Block()) {

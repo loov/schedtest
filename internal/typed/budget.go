@@ -36,7 +36,11 @@ func (c *compiler) needsMeter() bool {
 					if _, direct := c.direct[call]; direct {
 						n += leafCost(c.callee(call))
 					} else if c.pc[call] != 0 && !c.gates[call] {
-						n += cost(c.callee(call), depth+1)
+						longest := 0
+						for _, child := range c.targets(call) {
+							longest = max(longest, cost(child, depth+1))
+						}
+						n += longest
 					}
 				}
 				if n >= instructionLimit {

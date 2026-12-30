@@ -333,7 +333,9 @@ func (c *compiler) effects(j journal, first ssa.Instruction, resume bool, id int
 						continue
 					}
 					if c.pc[x] != 0 && !c.gates[x] {
-						walk(c.code(fn.Blocks[0]))
+						for _, body := range c.targets(x) {
+							walk(c.code(body.Blocks[0]))
+						}
 						return
 					}
 				}

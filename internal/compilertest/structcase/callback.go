@@ -105,3 +105,18 @@ func GuardedCallback(s *st.Scenario) {
 		}
 	})
 }
+
+func CallbackSites(s *st.Scenario) {
+	n := 0
+	s.Go("caller", func(a *st.Actor) {
+		add := func() { n++; a.Step("add") }
+		for range 2 {
+			invokeThen(add, true)
+		}
+		invokeThen(func() { n *= 2; a.Step("double") }, false)
+		invokeThen(add, true)
+		if n != 5 {
+			panic("wrong callback")
+		}
+	})
+}

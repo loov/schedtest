@@ -388,6 +388,7 @@ func TestTypedLoops(t *testing.T) {
 func TestTypedContinuations(t *testing.T) {
 	checkTyped(t, structDir, false, []typedFixture{
 		{"Callback", graph(6, 7, 2, 2)},
+		{"CallbackSites", graph(5, 5, 1, 1)},
 		{"Loop", graph(3, 3, 1, 1)},
 		{"BranchCalls", graph(101, 164, 67, 428)},
 		{"Repeat", graph(3, 3, 1, 1)},
@@ -599,7 +600,7 @@ func TestTypedWorkflow(t *testing.T) {
 		checkTypedPackage(t, modelDir, "conversion_test.go", nil, []string{"TestConstantText", "TestIntegralConstants"})
 	})
 	t.Run("recover", func(t *testing.T) {
-		checkTypedPackage(t, modelDir, "recover_test.go", nil, []string{"TestRecoverNested", "TestRecoverAfterPark", "TestRecoverValue", "TestRecoverRepanic", "TestUnrecoveredRuntimeError"})
+		checkTypedPackage(t, modelDir, "recover_test.go", nil, []string{"TestRecover", "TestRecoverNested", "TestRecoverAfterPark", "TestRecoverValue", "TestRecoverRepanic", "TestUnrecoveredRuntimeError"})
 		checkTypedPackage(t, modelDir, "native_safety_test.go", nil, []string{"TestLegacyPanicNil"})
 	})
 	t.Run("maprange", func(t *testing.T) { checkTypedPackage(t, modelDir, "map_test.go", nil, []string{"TestRangeBlankKey"}) })

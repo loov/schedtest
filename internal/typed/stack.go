@@ -12,14 +12,18 @@ import (
 // Stack storage depends on simultaneous calls, not the number of call
 // sites. Unknown cycles retain the requested bound and the runtime test.
 func (c *compiler) stackDepth() int {
-	edges := map[*ssa.Function][]*ssa.Call{}
+	type edge struct {
+		call   *ssa.Call
+		target *ssa.Function
+	}
+	edges := map[*ssa.Function][]edge{}
 	self := map[*ssa.Function][]*ssa.Call{}
 	for target, calls := range c.calls {
 		for _, x := range calls {
 			if x.Parent() == target {
 				self[target] = append(self[target], x)
 			} else {
-				edges[x.Parent()] = append(edges[x.Parent()], x)
+				edges[x.Parent()] = append(edges[x.Parent()], edge{x, target})
 			}
 		}
 	}
@@ -31,8 +35,8 @@ func (c *compiler) stackDepth() int {
 		}
 		seen[fn] = c.depth
 		depth := 0
-		for _, x := range edges[fn] {
-			target := c.callee(x)
+		for _, edge := range edges[fn] {
+			x, target := edge.call, edge.target
 			children := visit(target)
 			if children >= c.depth {
 				return c.depth
