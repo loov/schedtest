@@ -107,7 +107,7 @@ func (c *compiler) emit() ([]byte, error) {
 						continue
 					}
 					cost++
-					if _, ok := ins.(*ssa.Call); ok {
+					if _, ok := ins.(*ssa.Call); ok || c.gates[ins] {
 						n = i + 1
 						break
 					}
@@ -139,7 +139,12 @@ func (c *compiler) fail(text string, assertion bool) {
 	c.line("*s=%s{fault:%d,pc:%d};return", c.name, len(c.faults), len(c.pc)+1)
 }
 
-func (c *compiler) instruction(ins ssa.Instruction, after map[*ssa.Call][]spill) {
+func (c *compiler) instruction(ins ssa.Instruction, after map[ssa.Instruction][]spill) {
+	if c.gates[ins] {
+		c.save(after[ins])
+		c.line("s.pc=%d;return;resume%d:", c.pc[ins], c.pc[ins])
+		c.restore(after[ins])
+	}
 	if c.omit[ins] {
 		return
 	}
@@ -178,9 +183,23 @@ func (c *compiler) instruction(ins ssa.Instruction, after map[*ssa.Call][]spill)
 	}
 }
 
-// A choice returns to the scheduler. A helper jumps directly to its
-// body. Both resume at the instruction following the call with the
-// caller's live locals restored.
+func (c *compiler) save(live []spill) {
+	for _, f := range live {
+		if f.zero != "" {
+			c.line("%s=%s", f.slot, f.local)
+		}
+	}
+}
+
+func (c *compiler) restore(live []spill) {
+	for _, f := range live {
+		c.line("%s=%s", f.local, f.slot)
+		if f.zero != "" {
+			c.line("%s=%s", f.slot, f.zero)
+		}
+	}
+}
+
 func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	if x.Call.StaticCallee().Object() == c.index {
 		c.line("%s=id", c.vars[x])
@@ -192,51 +211,39 @@ func (c *compiler) emitCall(x *ssa.Call, live []spill) {
 	}
 	pc := c.pc[x]
 	target := x.Call.StaticCallee()
-	gate := target.Object() == c.step || target.Object() == c.choose
-	if !gate {
-		c.line("if int(s.depth) == len(s.callers) { *s=%s{Limited:true,pc:%d};return }", c.name, len(c.pc)+1)
-	}
-	for _, f := range live {
-		if f.zero != "" {
-			c.line("%s=%s", f.slot, f.local)
-		}
-	}
-	if gate {
-		c.line("s.pc=%d;return;resume%d:", pc, pc)
+	if c.gates[x] {
 		if target.Object() == c.step {
 			c.line("%s=true", c.vars[x])
 		} else {
 			c.line("%s=variant", c.vars[x])
 		}
-	} else {
-		c.line("s.callers[s.depth]=%d; s.depth++", pc)
-		// A recursive call can permute its arguments. Evaluate them together.
-		var lhs, rhs []string
-		for j, p := range target.Params {
-			if c.vars[p] == "" {
-				continue
-			}
-			lhs = append(lhs, c.vars[p])
-			rhs = append(rhs, c.expr(x.Call.Args[j]))
-		}
-		if len(lhs) > 0 {
-			c.line("%s=%s", strings.Join(lhs, ","), strings.Join(rhs, ","))
-		}
-		c.line("goto block%d", c.blocks[target.Blocks[0]])
-		if !slices.ContainsFunc(target.Blocks, func(b *ssa.BasicBlock) bool {
-			_, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
-			return ok
-		}) {
-			return
-		}
-		c.line("resume%d:", pc)
+		return
 	}
-	for _, f := range live {
-		c.line("%s=%s", f.local, f.slot)
-		if f.zero != "" {
-			c.line("%s=%s", f.slot, f.zero)
+	c.line("if int(s.depth) == len(s.callers) { *s=%s{Limited:true,pc:%d};return }", c.name, len(c.pc)+1)
+	c.save(live)
+
+	c.line("s.callers[s.depth]=%d; s.depth++", pc)
+	// A recursive call can permute its arguments. Evaluate them together.
+	var lhs, rhs []string
+	for j, p := range target.Params {
+		if c.vars[p] == "" {
+			continue
 		}
+		lhs = append(lhs, c.vars[p])
+		rhs = append(rhs, c.expr(x.Call.Args[j]))
 	}
+	if len(lhs) > 0 {
+		c.line("%s=%s", strings.Join(lhs, ","), strings.Join(rhs, ","))
+	}
+	c.line("goto block%d", c.blocks[target.Blocks[0]])
+	if !slices.ContainsFunc(target.Blocks, func(b *ssa.BasicBlock) bool {
+		_, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
+		return ok
+	}) {
+		return
+	}
+	c.line("resume%d:", pc)
+	c.restore(live)
 }
 
 func (c *compiler) emitReturn(x *ssa.Return) {

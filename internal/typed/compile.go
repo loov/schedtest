@@ -16,10 +16,17 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// Config controls stack capacity and scheduling between memory accesses.
+type Config struct {
+	Depth        int
+	SharedMemory bool
+}
+
 // Compile emits declarations for a comparable snapshot named name. The
 // Init method sets up captured cells. Resume runs until the next choice
-// or return. depth bounds the number of pending helper calls.
-func Compile(setup *ssa.Function, name string, depth int) ([]byte, error) {
+// or return. Depth bounds the number of pending helper calls.
+func (cfg Config) Compile(setup *ssa.Function, name string) ([]byte, error) {
+	depth := cfg.Depth
 	if !token.IsIdentifier(name) || name == "_" || types.Universe.Lookup(name) != nil || depth < 1 || depth == int(^uint(0)>>1) {
 		return nil, fmt.Errorf("invalid snapshot name or stack depth")
 	}
@@ -41,14 +48,14 @@ func Compile(setup *ssa.Function, name string, depth int) ([]byte, error) {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
 	c := &compiler{
-		name: name + "Actor", world: name, depth: depth, index: index,
+		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
 		step: step, choose: choose, fatal: fatal,
 		omit: map[ssa.Instruction]bool{}, failures: map[*ssa.Call]string{},
 		actors: map[*ssa.Function]bool{},
 		vars:   make(map[ssa.Value]string),
 		blocks: make(map[*ssa.BasicBlock]int),
 		calls:  make(map[*ssa.Function][]*ssa.Call),
-		pc:     make(map[*ssa.Call]int),
+		pc:     make(map[ssa.Instruction]int),
 	}
 	if err := c.setup(setup, start, group, method("Scenario", "Invariant"), method("Scenario", "Predicate"), method("Scenario", "Cover")); err != nil {
 		return nil, err
@@ -68,6 +75,8 @@ type offer struct {
 }
 
 type compiler struct {
+	memory              bool
+	gates               map[ssa.Instruction]bool
 	cells               map[ssa.Value]*cell
 	shared              []*cell
 	observers           map[*ssa.Function]bool
@@ -87,7 +96,7 @@ type compiler struct {
 	blocks              map[*ssa.BasicBlock]int
 	vars                map[ssa.Value]string
 	values              []ssa.Value
-	pc                  map[*ssa.Call]int
+	pc                  map[ssa.Instruction]int
 	calls               map[*ssa.Function][]*ssa.Call
 	offers              []offer
 }
@@ -153,6 +162,9 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					return at(fn, x.Pos(), "need a literal assertion")
 				}
 				fixed.OmitLiteral(view, stores, c.omit)
+				if view.X.(*ssa.Alloc).Heap {
+					c.access(stores[0], "write")
+				}
 			}
 			c.failures[x] = fixed.AssertionPrefix(fn, x.Pos()) + message
 		}
@@ -181,10 +193,12 @@ func (c *compiler) scan(fn *ssa.Function) error {
 				}
 			case *ssa.Store:
 				if c.cells[x.Addr] != nil && scalar(x.Val.Type()) {
+					c.access(x, "write")
 					continue
 				}
 			case *ssa.UnOp:
 				if x.Op == token.MUL && c.cells[x.X] != nil && scalar(x.Type()) {
+					c.access(x, "read")
 					c.variable(x)
 					continue
 				}
@@ -248,8 +262,6 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		c.variable(x)
 		return nil
 	}
-	pc := len(c.pc) + 1
-	c.pc[x] = pc
 	if target.Object() == c.step || target.Object() == c.choose {
 		label, ok := literal(args[1])
 		if !ok {
@@ -267,7 +279,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 			}
 			count = int(v)
 		}
-		c.offers = append(c.offers, offer{pc, label, count})
+		c.pause(x, label, count)
 	} else {
 		pkg := target.Pkg
 		if origin := target.Origin(); origin != nil {
@@ -292,10 +304,24 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		if !slices.Contains(c.functions, target) {
 			c.functions = append(c.functions, target)
 		}
+		c.pc[x] = len(c.pc) + 1
 		c.calls[target] = append(c.calls[target], x)
 	}
 	if scalar(x.Type()) {
 		c.variable(x)
 	}
 	return nil
+}
+
+func (c *compiler) pause(ins ssa.Instruction, label string, count int) {
+	pc := len(c.pc) + 1
+	c.pc[ins] = pc
+	c.gates[ins] = true
+	c.offers = append(c.offers, offer{pc, label, count})
+}
+
+func (c *compiler) access(ins ssa.Instruction, kind string) {
+	if c.memory && !c.observers[ins.Parent()] {
+		c.pause(ins, kind, 1)
+	}
 }

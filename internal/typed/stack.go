@@ -118,17 +118,13 @@ type spill struct {
 // Calls sharing a stack level can use the same storage. A scheduler
 // pause only ever occupies the top level, and the actor only the bottom.
 // Clear each slot when reading it back to keep snapshots canonical.
-func (c *compiler) layout(after map[*ssa.Call]liveSet) map[*ssa.Call][]spill {
+func (c *compiler) layout(after map[ssa.Instruction]liveSet) map[ssa.Instruction][]spill {
 	derived := c.countdowns()
 	fields := map[string]string{}
-	saved := map[*ssa.Call][]spill{}
+	saved := map[ssa.Instruction][]spill{}
 	for call, live := range after {
-		target := call.Call.StaticCallee()
-		if c.pc[call] == 0 {
-			continue
-		}
 		group, index, size := "frame", "[s.depth-1]", fmt.Sprintf("[%d]", max(1, c.depth-1))
-		if target.Object() == c.step || target.Object() == c.choose {
+		if c.gates[call] {
 			group, index, size = "pause", "", ""
 		} else if c.actors[call.Parent()] {
 			group, index, size = "root", "", ""

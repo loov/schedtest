@@ -22,8 +22,8 @@ func edgeMoves(from, to *ssa.BasicBlock, move func(*ssa.Phi, ssa.Value)) {
 	}
 }
 
-func (c *compiler) liveAcross() map[*ssa.Call]liveSet {
-	after := map[*ssa.Call]liveSet{}
+func (c *compiler) liveAcross() map[ssa.Instruction]liveSet {
+	after := map[ssa.Instruction]liveSet{}
 	entry := map[*ssa.BasicBlock]liveSet{}
 	for _, fn := range c.functions {
 		for changed := true; changed; {
@@ -41,6 +41,9 @@ func (c *compiler) liveAcross() map[*ssa.Call]liveSet {
 				}
 				for _, ins := range slices.Backward(b.Instrs) {
 					if c.omit[ins] {
+						if c.gates[ins] {
+							after[ins] = maps.Clone(live)
+						}
 						continue
 					}
 					switch x := ins.(type) {
@@ -57,7 +60,9 @@ func (c *compiler) liveAcross() map[*ssa.Call]liveSet {
 						for _, result := range results(x) {
 							delete(live, result)
 						}
-						after[x] = maps.Clone(live)
+						if c.pc[x] != 0 {
+							after[x] = maps.Clone(live)
+						}
 					case ssa.Value:
 						delete(live, x)
 					}
@@ -65,6 +70,11 @@ func (c *compiler) liveAcross() map[*ssa.Call]liveSet {
 						if p != nil {
 							add(*p)
 						}
+					}
+					// A store consumes its value when resumed. Capture its inputs,
+					// including values whose last use is this very instruction.
+					if _, call := ins.(*ssa.Call); !call && c.gates[ins] {
+						after[ins] = maps.Clone(live)
 					}
 				}
 				if !maps.Equal(entry[b], live) {

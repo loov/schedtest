@@ -24,11 +24,11 @@ type typedFixture struct {
 }
 
 func TestTypedRace(t *testing.T) {
-	checkTyped(t, "examples/race", []typedFixture{{"PageHits", graph(1120, 2804, 1688, 0)}})
+	checkTyped(t, "examples/race", false, []typedFixture{{"PageHits", graph(1120, 2804, 1688, 0)}})
 }
 
 func TestTypedLoops(t *testing.T) {
-	checkTyped(t, loopDir, []typedFixture{
+	checkTyped(t, loopDir, false, []typedFixture{
 		{"updates", graph(71, 118, 52, 140)},
 		{"capturedBound", graph(4, 4, 3, 3)},
 		{"branch", graph(11, 13, 3, 3)},
@@ -39,7 +39,7 @@ func TestTypedLoops(t *testing.T) {
 }
 
 func TestTypedContinuations(t *testing.T) {
-	checkTyped(t, structDir, []typedFixture{
+	checkTyped(t, structDir, false, []typedFixture{
 		{"StackWrite", graph(10, 13, 5, 5)},
 		{"SharedReturns", graph(35, 35, 8, 8)},
 		{"StackTreeChoice", graph(47, 68, 25, 27)},
@@ -61,7 +61,12 @@ func TestTypedContinuations(t *testing.T) {
 	})
 }
 
-func checkTyped(t *testing.T, dir string, fixtures []typedFixture) {
+func TestTypedSharedMemory(t *testing.T) {
+	checkTyped(t, loopDir, true, []typedFixture{{"capturedBound", graph(16, 16, 3, 3)}})
+	checkTyped(t, structDir, true, []typedFixture{{"StackWrite", graph(18, 27, 11, 21)}})
+}
+
+func checkTyped(t *testing.T, dir string, shared bool, fixtures []typedFixture) {
 	pkg := loadTestPackage(t, dir)
 	files := map[string]string{}
 	var d fixtureDriver
@@ -70,13 +75,17 @@ func checkTyped(t *testing.T, dir string, fixtures []typedFixture) {
 	for i, tc := range fixtures {
 		fn := pkg.Func(tc.name)
 		prefix := fmt.Sprintf("typed%d_", i)
-		code, err := typed.Compile(fn, prefix+"worldSSA", 20)
+		code, err := (typed.Config{Depth: 20, SharedMemory: shared}).Compile(fn, prefix+"worldSSA")
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		checkStandalone(t, fn, code)
 		src := typedMachine(fn, code)
-		src = append(src, modelFactory(fn)...)
+		if shared {
+			src.Line("func @modelSSA(cfg @st.ModelConfig)(@st.Machine[@st.ModelState],error){cfg.SharedMemory=true;return cfg.Compile(%s)}", fn.Name())
+		} else {
+			src = append(src, modelFactory(fn)...)
+		}
 		addFixtureSource(t, dir, files, prefix+"layout", src.Bind(prefix))
 		ids[i], _ = d.bind(prefix, fn, tc.checks)
 		roots = append(roots, fn)
@@ -103,7 +112,7 @@ func TestTypedStandalone(t *testing.T) {
 		race.Func("PageHits"), race.Func("Restore"),
 	} {
 		name := fn.Name()
-		code, err := typed.Compile(fn, name, 1)
+		code, err := (typed.Config{Depth: 1}).Compile(fn, name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -125,7 +134,7 @@ func TestTypedRejections(t *testing.T) {
 	for _, name := range []string{"FrameAddresses", "RecordPointer", "ConditionalDefer", "Fields"} {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
-			src, err := typed.Compile(fn, "State", 8)
+			src, err := (typed.Config{Depth: 8}).Compile(fn, "State")
 			d, ok := errors.AsType[*scanner.Error](err)
 			if len(src) != 0 || !ok || !d.Pos.IsValid() || d.Pos.Filename == "" {
 				t.Fatalf("want source rejection for %s, got %v", fn, err)
@@ -199,7 +208,7 @@ func typedMachine(fn *ssa.Function, code []byte) compiler.Source {
 }
 
 func typedBenchmark(fn *ssa.Function) ([]byte, error) {
-	code, err := typed.Compile(fn, "worldSSA", 20)
+	code, err := (typed.Config{Depth: 20}).Compile(fn, "worldSSA")
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +251,7 @@ func TestTypedCoverage(t *testing.T) {
 					return
 				}
 				analyzed++
-				code, err := typed.Compile(fn, "Snapshot", 20)
+				code, err := (typed.Config{Depth: 20}).Compile(fn, "Snapshot")
 				if err != nil {
 					r.Outcome, r.Diagnostic = "rejected", err.Error()
 					return
