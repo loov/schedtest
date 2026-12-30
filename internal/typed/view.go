@@ -167,10 +167,15 @@ func (c *compiler) viewIndex(x *ssa.IndexAddr) bool {
 }
 
 func (c *compiler) reslice(x *ssa.Slice) bool {
-	if !c.views.values[x.X] || c.observers[x.Parent()] || x.High != nil || x.Max != nil || nonnegative(x.Low, 0) < 0 {
+	if c.observers[x.Parent()] || fixed.IsMakeSlice(x) {
 		return false
 	}
-	c.prints = true
+	if _, ok := c.viewOperand(x.X); !ok {
+		return false
+	}
+	if x.Low != nil || x.High != nil {
+		c.prints = true
+	}
 	return c.bindView(x)
 }
 
@@ -205,11 +210,44 @@ func (c *compiler) emitViewIndex(x *ssa.IndexAddr) {
 	c.line("%s=%s[0]+int(%s)}", c.vars[x], base, i)
 }
 
+// A slice checks bounds from right to left, before narrowing any
+// unsigned index to the machine word used by the descriptor.
 func (c *compiler) emitReslice(x *ssa.Slice) {
-	base := c.vars[x.X]
-	lo := nonnegative(x.Low, 0)
-	c.line("if %d>%s[1]{", lo, base)
-	c.viewFault(x, "slice bounds out of range [%d:%d]", fmt.Sprintf("%d,%s[1]", lo, base))
-	c.line("}")
-	c.line("%s=[3]int{%s[0]+%d,%s[1]-%d,%s[2]-%d}", c.vars[x], base, lo, base, lo, base, lo)
+	base, _ := c.viewOperand(x.X)
+	c.line("{base:=%s", base)
+	bound := func(v ssa.Value, name, fallback string) string {
+		if v == nil {
+			return fallback
+		}
+		return c.operand(v, name)
+	}
+	lo := bound(x.Low, "low", "0")
+	hi := bound(x.High, "high", "base[1]")
+	end := bound(x.Max, "most", "base[2]")
+	limit := "capacity"
+	if _, array := x.X.Type().Underlying().(*types.Pointer); array {
+		limit = "length"
+	}
+	check := func(v ssa.Value, index, max, negative, overflow string) {
+		if v == nil {
+			return
+		}
+		if v.Type().Underlying().(*types.Basic).Info()&types.IsUnsigned == 0 {
+			c.line("if %s<0{", index)
+			c.viewFault(x, "slice bounds out of range "+negative, index)
+			c.line("}")
+		}
+		c.line("if uint64(%s)>uint64(%s){", index, max)
+		c.viewFault(x, "slice bounds out of range "+overflow, index+","+max)
+		c.line("}")
+	}
+	if x.Max != nil {
+		check(x.Max, end, "base[2]", "[::%d]", "[::%d] with "+limit+" %d")
+		check(x.High, hi, end, "[:%d:]", "[:%d:%d]")
+		check(x.Low, lo, hi, "[%d::]", "[%d:%d:]")
+	} else {
+		check(x.High, hi, end, "[:%d]", "[:%d] with "+limit+" %d")
+		check(x.Low, lo, hi, "[%d:]", "[%d:%d]")
+	}
+	c.line("%s=[3]int{base[0]+int(%s),int(%s)-int(%s),int(%s)-int(%s)}}", c.vars[x], lo, hi, lo, end, lo)
 }

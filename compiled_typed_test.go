@@ -595,6 +595,14 @@ func TestTypedPublishedArrays(t *testing.T) {
 }
 
 func TestTypedSliceHeaders(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		bad := machineChecks{graph: &fixtureargs.Graph{Paths: 2, Panics: 1}}
+		checkTyped(t, structDir, shared, []typedFixture{{"BadReboundIndex", bad}})
+		checkTyped(t, "internal/compilertest/indexmem", shared, []typedFixture{
+			{"RangeBounds", machineChecks{graph: &fixtureargs.Graph{Paths: 6, Panics: 4}}},
+			{"UnsignedBound", bad},
+		})
+	}
 	const dir = "internal/compilertest/indexmem"
 	checkTyped(t, dir, true, []typedFixture{
 		{"Replace", graph(49, 77, 31, 210)},

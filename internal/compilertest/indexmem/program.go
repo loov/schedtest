@@ -96,3 +96,29 @@ func ShortPublication(s *st.Scenario) {
 	s.Go("writer", func(*st.Actor) { view = []int{1} })
 	s.Invariant(func() bool { return view[1] == 2 })
 }
+
+// A three-index slice can extend beyond len. The most restrictive
+// bound wins when more than one index is out of range.
+func RangeBounds(s *st.Scenario) {
+	current := []int{1, 2, 3}[:1]
+	s.Go("writer", func(a *st.Actor) {
+		n := a.Choose("bound", 6) - 2
+		current = current[1 : n : n+1]
+		a.Step("use")
+		if len(current) != n-1 || cap(current) != n || current[:n][0] != 2 {
+			panic("lost slice bounds")
+		}
+	})
+}
+
+func UnsignedBound(s *st.Scenario) {
+	var data [2]int
+	s.Go("writer", func(a *st.Actor) {
+		end := uint64(a.Choose("end", 2) - 1)
+		view := data[:end]
+		a.Step("use")
+		if len(view) != 0 || cap(view) != 2 {
+			panic("lost array bounds")
+		}
+	})
+}

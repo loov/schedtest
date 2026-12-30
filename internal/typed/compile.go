@@ -187,7 +187,7 @@ type offer struct {
 }
 
 type compiler struct {
-	operandChecks            []ssa.Instruction
+	operandChecks        []ssa.Instruction
 	slots                map[*ssa.FreeVar]int64
 	misuses              map[ssa.Instruction]string
 	closing              map[*ssa.Defer]*channel
@@ -560,7 +560,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 					continue
 				}
 			case *ssa.Slice:
-				if c.reslice(x) || c.view(x) || c.elementView(x) || c.discardedSlice(x) {
+				if c.view(x) || c.elementView(x) || c.discardedSlice(x) || c.reslice(x) {
 					continue
 				}
 			case *ssa.IndexAddr:
