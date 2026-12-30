@@ -78,3 +78,8 @@ func CompileLiteral(cfg ModelConfig, source string, offset int, input ...any) (M
 	}
 	return cfg.prepareMachine(nil, value, &root, nil, nil)
 }
+
+// ReplayFixtureHistory uses the same history callback as failure reporting.
+func ReplayFixtureHistory(m Machine[ModelState], events []Event) {
+	m.replayHistory()(events)
+}

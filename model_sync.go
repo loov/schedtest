@@ -287,9 +287,11 @@ func (v *Executor) tryRWMutex(addr int64, write, take bool) bool {
 	}
 	if write {
 		v.Store(addr, -1)
+		v.note("lock", addr)
 		v.holdTried(addr)
 	} else {
 		v.Store(addr, n+1)
+		v.note("rlock", addr)
 		v.holdTried(-addr)
 	}
 	return true
@@ -308,6 +310,7 @@ func (v *Executor) tryWrite(how behavior, _ *ssa.CallCommon, a words) (int64, ou
 		v.t.variants = 0
 		if v.Load(addr) == 0 {
 			v.Store(addr, -1)
+			v.note("lock", addr)
 			v.holdTried(addr)
 			return 1, finished
 		}
@@ -346,6 +349,7 @@ func (v *Executor) unlockWrite(how behavior, a words) bool {
 		panic(fatalUnlock("sync: Unlock of unlocked RWMutex"))
 	}
 	v.Store(addr, 0)
+	v.note("unlock", addr)
 	v.drop(addr)
 	if v.tryWriter && v.mode == inActor {
 		v.parkWriter(addr, writerReleasing)
@@ -411,6 +415,7 @@ func (v *Executor) unlockRead(how behavior, a words) bool {
 		panic(fatalUnlock("sync: RUnlock of unlocked RWMutex"))
 	}
 	v.Store(addr, n-1)
+	v.note("runlock", addr)
 	return false
 }
 
@@ -419,6 +424,7 @@ func (v *Executor) lockWrite(how behavior, addr int64) bool {
 		return true
 	}
 	v.Store(addr, -1)
+	v.note("lock", addr)
 	v.hold(addr)
 	return false
 }
@@ -428,6 +434,7 @@ func (v *Executor) lockRead(how behavior, addr int64) bool {
 		return true
 	}
 	v.Store(addr, v.Load(addr)+1)
+	v.note("rlock", addr)
 	v.hold(-addr)
 	return false
 }

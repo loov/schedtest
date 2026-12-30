@@ -12,15 +12,16 @@ import (
 // allocation order so resource addresses remain stable.
 type history struct {
 	eventHistory
-	writes   map[int64]int
-	old      map[int64]int64 // values before the current step wrote them
-	reads    map[int]map[int64]int
-	locks    map[int64]int
-	releases map[int64]int // Cond reacquires a mutex without loading it
-	waits    map[int]int
-	signals  map[int64]int
-	contract int // causes of the event before the running contract
-	olds     []oldRead
+	writes         map[int64]int
+	old            map[int64]int64 // values before the current step wrote them
+	reads          map[int]map[int64]int
+	locks          map[int64]int
+	readerReleases map[int64][]int
+	releases       map[int64]int // Cond reacquires a mutex without loading it
+	waits          map[int]int
+	signals        map[int64]int
+	contract       int // causes of the event before the running contract
+	olds           []oldRead
 }
 
 // Both replay engines record the preceding step of an actor and the
@@ -143,8 +144,19 @@ func (s *image) note(action string, addr int64) {
 	case "read", "write":
 		h.memory(action, addr, s.resource(addr))
 		return
+	case "rlock":
+		h.after(h.releases[addr])
+	case "runlock":
+		if h.readerReleases == nil {
+			h.readerReleases = map[int64][]int{}
+		}
+		h.readerReleases[addr] = append(h.readerReleases[addr], e.Step)
 	case "lock":
 		h.after(h.releases[addr])
+		for _, step := range h.readerReleases[addr] {
+			h.after(step)
+		}
+		delete(h.readerReleases, addr)
 		h.locks[addr] = id
 	case "unlock":
 		h.releases[addr] = e.Step

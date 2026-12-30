@@ -3,6 +3,7 @@ package rwmutex
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	st "github.com/loov/schedtest"
@@ -64,7 +65,10 @@ func TestRecursiveReadReplay(t *testing.T) {
 }
 
 func TestSharedFieldHistory(t *testing.T) {
-	m := shared_SharedField_machineSSA()
+	m, err := (st.ModelConfig{SharedMemory: true}).Compile(SharedField)
+	if err != nil {
+		t.Fatal(err)
+	}
 	s := m.Initial
 	var events []st.Event
 	for _, id := range []int{0, 0, 2, 2, 0, 0, 0, 2, 2, 2} {
@@ -76,11 +80,11 @@ func TestSharedFieldHistory(t *testing.T) {
 		events = append(events, st.Event{Step: len(events) + 1, Choice: c})
 		s = m.Resume(s, c)
 	}
-	m.History(events)
+	st.ReplayFixtureHistory(m, events)
 	// The first attempt merely announces the writer. Only the
 	// second one acquires the lock after the reader exits.
-	for i, want := range map[int]string{2: "rlock W0", 7: "runlock W0", 8: "lock W0", 10: "unlock W0"} {
-		if !slices.Contains(events[i-1].Sync, want) {
+	for i, want := range map[int]string{2: "rlock state.mu@", 7: "runlock state.mu@", 8: "lock state.mu@", 10: "unlock state.mu@"} {
+		if !slices.ContainsFunc(events[i-1].Sync, func(note string) bool { return strings.HasPrefix(note, want) }) {
 			t.Fatal(i, want, events)
 		}
 	}

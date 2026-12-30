@@ -2,13 +2,17 @@ package trylock
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	st "github.com/loov/schedtest"
 )
 
 func TestTryLockHistory(t *testing.T) {
-	m := shared_TryShared_machineSSA()
+	m, err := (st.ModelConfig{SharedMemory: true}).Compile(TryShared)
+	if err != nil {
+		t.Fatal(err)
+	}
 	check := func(actors []int, want ...string) {
 		t.Helper()
 		s := m.Initial
@@ -22,10 +26,13 @@ func TestTryLockHistory(t *testing.T) {
 			events = append(events, st.Event{Step: i + 1, Choice: c})
 			s = m.Resume(s, c)
 		}
-		m.History(events)
+		st.ReplayFixtureHistory(m, events)
 		var got []string
 		for _, event := range events {
-			got = append(got, event.Sync...)
+			for _, note := range event.Sync {
+				name, _, _ := strings.Cut(note, "@")
+				got = append(got, name)
+			}
 		}
 		if !slices.Equal(got, want) {
 			t.Fatal(events)
@@ -35,9 +42,9 @@ func TestTryLockHistory(t *testing.T) {
 	// Reserving the writer mutex does not acquire the write lock.
 	check([]int{0, 0})
 	// A reader can enter while the reservation is outstanding.
-	check([]int{0, 0, 1, 1}, "rlock W0")
+	check([]int{0, 0, 1, 1}, "rlock rw")
 	// The writer owns the lock. Both attempts fail.
-	check([]int{0, 0, 0, 1, 1, 1}, "lock W0")
+	check([]int{0, 0, 0, 1, 1, 1}, "lock rw")
 	// With the writer gone, the second attempt takes the lock.
-	check([]int{0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1}, "lock W0", "read word[0]", "write word[0]", "unlock W0", "lock W0")
+	check([]int{0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1}, "lock rw", "read n", "write n", "unlock rw", "lock rw")
 }
