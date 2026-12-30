@@ -63,7 +63,9 @@ func (c *compiler) planRecovery(d *ssa.Defer) bool {
 				return false
 			}
 			r.missing = site
-		} else if !c.discardsRecovery(body) {
+		} else if c.actors[fn] || !c.discardsRecovery(body) {
+			// A bare recover in an actor is an ordinary deferred call.
+			// Reserve the recovery record for a defer that uses the value.
 			return false
 		}
 	}

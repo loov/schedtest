@@ -1199,6 +1199,11 @@ func TestTypedPanicPayloads(t *testing.T) {
 }
 
 func TestTypedRecoveredValues(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		checkTyped(t, "internal/compilertest/selectcase", shared, []typedFixture{
+			{"ExpectAfterRecovery", machineChecks{graph: &fixtureargs.Graph{Paths: 2, Panics: 1}}},
+		})
+	}
 	pkg := loadTestPackage(t, modelDir)
 	for _, row := range []string{"recover panic of a nil error", "recover panic of a zero value"} {
 		t.Run(row, func(t *testing.T) {
