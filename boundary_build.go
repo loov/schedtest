@@ -72,7 +72,7 @@ func typedConfig(fn *ssa.Function, a *analysis) (typed.Config, error) {
 		return typed.Config{}, &compiler.Diagnostic{Pos: pos, Err: fmt.Errorf("%s: setup requires general frames", pos)}
 	}
 	return typed.Config{
-		Globals: cfg.Globals, Locks: cfg.Locks, Invariant: cfg.Invariant,
+		Intrinsic: cfg.Intrinsic, Globals: cfg.Globals, Locks: cfg.Locks, Invariant: cfg.Invariant,
 		PanicType: cfg.PanicType, Operands: tryOrderOperands, Depth: maxCallDepth,
 		SharedMemory: a.sharedMemory, AllowStruct: cfg.AllowStruct, Source: cfg.Source,
 		Replacements: replacements,

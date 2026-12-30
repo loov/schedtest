@@ -12,6 +12,11 @@ import (
 // operand of the same expression. Use one instruction stream for
 // scheduling, liveness, code generation and journal analysis.
 func (c *compiler) order(fn *ssa.Function) error {
+	// Inspect the body only after ruling out a modeled operation. Local
+	// contract stubs also have ordinary, compilable Go bodies.
+	if c.intrinsic != nil && c.intrinsic(fn) {
+		return at(fn, fn.Pos(), "modeled operation requires a dedicated implementation")
+	}
 	var o *flow.Order
 	var err error
 	if c.operands != nil {

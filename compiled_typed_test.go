@@ -722,3 +722,17 @@ func TestTypedMaps(t *testing.T) {
 		{"Alias", graph(21, 22, 2, 2)}, {"Merge", graph(30, 57, 29, 90)}, {"Range", graph(13, 13, 3, 3)},
 	})
 }
+
+// A contract inserts local Go stubs. Their bodies are inert outside
+// the model, so emitting them as helpers would erase the precondition.
+func TestTypedContractStub(t *testing.T) {
+	pkg := loadTestPackage(t, variantsDir)
+	fn := pkg.Func("checkedLiteral").AnonFuncs[0]
+	for _, shared := range []bool{false, true} {
+		r := setupRequest{host: fn, shared: shared, specialize: emitTypedTemplate}
+		got, err := r.layout(frameShapes{})
+		if err != nil || got.fixed != nil || got.rejection == nil {
+			t.Errorf("shared=%t: want managed contract, got fixed=%t, rejection %v, error %v", shared, got.fixed != nil, got.rejection, err)
+		}
+	}
+}
