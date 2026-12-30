@@ -52,6 +52,7 @@ func (c *compiler) line(format string, args ...any) {
 func (c *compiler) emit() []byte {
 	c.depth = c.stackDepth()
 	c.emitWorld()
+	c.emitLeaves()
 	c.emitChecks()
 	c.line("type %s struct{", c.name)
 	after := c.layout(c.liveAcross())
@@ -114,7 +115,12 @@ func (c *compiler) emit() []byte {
 						continue
 					}
 					cost++
-					if _, ok := ins.(*ssa.Call); ok || c.gates[ins] {
+					call, ok := ins.(*ssa.Call)
+					if _, direct := c.direct[call]; direct {
+						cost += leafCost(call.Call.StaticCallee())
+						continue
+					}
+					if ok || c.gates[ins] {
 						n = i + 1
 						break
 					}
@@ -229,6 +235,10 @@ func (c *compiler) restore(live []spill) {
 }
 
 func (c *compiler) emitCall(x *ssa.Call, live []spill) {
+	if i, ok := c.direct[x]; ok {
+		c.emitLeaf(x, i)
+		return
+	}
 	if obj := x.Call.StaticCallee().Object(); obj != nil && (obj == c.mutex.lock || obj == c.mutex.unlock) {
 		c.emitMutex(x)
 		return

@@ -46,7 +46,7 @@ func (c *compiler) addCheck(call *ssa.Call, fn *ssa.Function, named, cover bool)
 		visited[b] = false
 		for _, ins := range b.Instrs {
 			switch ins.(type) {
-			case *ssa.FieldAddr, *ssa.IndexAddr, *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.BinOp, *ssa.UnOp, *ssa.Convert:
+			case *ssa.Call, *ssa.FieldAddr, *ssa.IndexAddr, *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Phi, *ssa.Return, *ssa.BinOp, *ssa.UnOp, *ssa.Convert:
 			default:
 				return at(fn, ins.Pos(), "need a read-only scalar check")
 			}

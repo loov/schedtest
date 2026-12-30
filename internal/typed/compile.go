@@ -62,7 +62,7 @@ func (cfg Config) prepare(setup *ssa.Function, name string) (*compiler, error) {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
 	c := &compiler{
-		allow: cfg.AllowStruct, handles: map[ssa.Value]bool{},
+		pkg: setup.Pkg, limit: depth, direct: map[*ssa.Call]int{}, allow: cfg.AllowStruct, handles: map[ssa.Value]bool{},
 		mutex: mutexMethods(setup.Prog), blocked: map[int]*cell{},
 		memory: cfg.SharedMemory, gates: map[ssa.Instruction]bool{}, name: name + "Actor", world: name, depth: depth, index: index,
 		step: step, choose: choose, fatal: fatal,
@@ -92,6 +92,10 @@ type offer struct {
 }
 
 type compiler struct {
+	pkg      *ssa.Package
+	limit    int
+	leaves   []*ssa.Function
+	direct   map[*ssa.Call]int
 	allow    func(*types.Named) bool
 	handles  map[ssa.Value]bool
 	deferred []*ssa.Defer
@@ -280,16 +284,15 @@ func (c *compiler) scan(fn *ssa.Function) error {
 			case *ssa.DebugRef, *ssa.If, *ssa.Jump, *ssa.Return, *ssa.FieldAddr:
 				continue
 			case *ssa.BinOp:
-				if scalar(x.X.Type()) && scalar(x.Y.Type()) {
+				if plainBinary(x) {
+					c.variable(x)
+					continue
+				}
+				if !c.observers[fn] && scalar(x.X.Type()) && scalar(x.Y.Type()) {
 					switch x.Op {
-					case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+					case token.SHL, token.SHR, token.QUO, token.REM:
 						c.variable(x)
 						continue
-					case token.SHL, token.SHR, token.QUO, token.REM:
-						if !c.observers[fn] {
-							c.variable(x)
-							continue
-						}
 					}
 				}
 			case *ssa.MakeInterface:
@@ -326,6 +329,16 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 	if target == nil || c.actors[target] {
 		return at(fn, x.Pos(), "need a direct helper call")
 	}
+	pkg := target.Pkg
+	if origin := target.Origin(); origin != nil {
+		pkg = origin.Pkg
+	}
+	if pkg == c.pkg && arithmeticLeaf(target) {
+		return c.leaf(x)
+	}
+	if c.observers[fn] {
+		return at(fn, x.Pos(), "need an arithmetic helper in scenario check")
+	}
 	if c.mutexCall(x) {
 		return nil
 	}
@@ -355,11 +368,7 @@ func (c *compiler) call(fn *ssa.Function, x *ssa.Call) error {
 		}
 		c.pause(x, label, count)
 	} else {
-		pkg := target.Pkg
-		if origin := target.Origin(); origin != nil {
-			pkg = origin.Pkg
-		}
-		if pkg != c.functions[0].Pkg || len(target.FreeVars) != 0 || target.Signature.Variadic() {
+		if pkg != c.pkg || len(target.FreeVars) != 0 || target.Signature.Variadic() {
 			return at(fn, x.Pos(), "need a non-variadic package helper")
 		}
 		for r := range target.Signature.Results().Variables() {

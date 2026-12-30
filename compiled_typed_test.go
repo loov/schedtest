@@ -40,6 +40,7 @@ func TestTypedMutex(t *testing.T) {
 
 func TestTypedLoops(t *testing.T) {
 	checkTyped(t, loopDir, false, []typedFixture{
+		{"arithmetic", graph(3, 3, 1, 1)},
 		{"writeHelper", graph(1, 1, 1, 1)},
 		{"paired", graph(15, 24, 10, 20)},
 		{"updates", graph(71, 118, 52, 140)},
@@ -140,7 +141,7 @@ func TestTypedStandalone(t *testing.T) {
 	race := loadTestPackage(t, "examples/race")
 	for _, fn := range []*ssa.Function{
 		pkg.Func("GuardedTree"), pkg.Func("Increasing"), pkg.Func("FramePairFault"),
-		fixed.Func("HelperArg"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
+		fixed.Func("HelperArg"), loops.Func("helperBudget"), loops.Func("spin"), loops.Func("limitEdge"), loops.Func("division"),
 		race.Func("PageHits"), race.Func("Restore"), mutex.Func("Double"), mutex.Func("Cycle"),
 	} {
 		name := fn.Name()
@@ -154,7 +155,7 @@ func TestTypedStandalone(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
 	t.Setenv("GOPROXY", "off")
-	checkOverlaySuite(t, dir, "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
+	checkOverlaySuite(t, dir, "TestLeafBudget", "TestStackLimit", "TestSnapshot", "TestFaults", "TestSpin", "TestInstructionLimit", "TestSharedCounters", "TestMutexExits", "TestArithmeticFault")
 }
 
 func TestTypedRejections(t *testing.T) {

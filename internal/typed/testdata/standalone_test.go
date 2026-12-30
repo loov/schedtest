@@ -152,3 +152,11 @@ func TestArithmeticFault(t *testing.T) {
 		}
 	}
 }
+
+func TestLeafBudget(t *testing.T) {
+	var s helperBudget
+	s.Resume(0, 0)
+	if !s.Actors[0].Limited || hasFault(&s.Actors[0]) {
+		t.Fatal(s)
+	}
+}
