@@ -1,6 +1,7 @@
 package standalone
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 	"unsafe"
@@ -527,6 +528,9 @@ func TestChoiceWidths(t *testing.T) {
 	// Reset needs only a program counter and a three-way choice per actor.
 	if size := unsafe.Sizeof(Reset{}.Actors[0]); size > 2 {
 		t.Fatalf("Reset actor uses %d bytes", size)
+	}
+	if size := unsafe.Sizeof(Reset{}); runtime.GOARCH == "amd64" && size > 16 && size%16 != 0 {
+		t.Fatalf("Reset snapshot needs a partial vector copy: %d bytes", size)
 	}
 	var s choiceWidths
 	s.Resume(0, 0)

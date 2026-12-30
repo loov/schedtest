@@ -40,11 +40,12 @@ func (c *compiler) pad(n, align int64) int64 {
 	return n
 }
 
-// On amd64 copying a snapshot can end with two overlapping 16-byte
-// stores. Recursive calls repeatedly read the just-copied stack. Round
-// the whole snapshot up when we know its size to avoid that stall.
+// On amd64 a 24-byte snapshot takes two overlapping 16-byte stores.
+// A step immediately reads the copy, which can stall on that overlap.
+// Avoid a partial last store for these small copies and for recursive
+// stacks, where calls repeatedly read the just-copied stack.
 func (c *compiler) copyAlign(size int64) int64 {
-	if runtime.GOARCH == "amd64" && c.levels == nil && size > 16 && len(c.channels)+len(c.ops) == 0 {
+	if runtime.GOARCH == "amd64" && size > 16 && (size <= 24 || c.levels == nil) && len(c.channels)+len(c.ops) == 0 {
 		return 16
 	}
 	return wordAlign
