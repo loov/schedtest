@@ -37,12 +37,17 @@ to the package's `TestMain`.
 | Native Go | A fresh run that replays the prefix |
 
 Both compiled layouts feed the [value search](../machine.go).
-Dynamic calls, allocation and explicit execution limits use managed
-frames. The [emitter](../internal/compiler/general.go) builds blocks for
-the reachable operations. The [runtime](../model_compiled.go) invokes
-those blocks and accounts for suspension, instruction limits and
-panic recovery. Fixed layouts can use managed frames for detailed
-replay and reduction checks.
+The [typed compiler](../internal/typed/) emits Go for each step. An
+actor saves its program counter and the values it needs after the
+next choice. A helper can suspend too. The [stack layout](../internal/typed/stack.go)
+shares slots between calls that cannot be active at the same time.
+
+When the compiler cannot determine a fixed layout, the search uses
+managed frames. The [block emitter](../internal/compiler/general.go)
+builds the reachable operations. The [runtime](../model_compiled.go)
+invokes those blocks and handles suspension, instruction limits and
+panic recovery. A machine with a fixed layout can also use managed
+frames for detailed replay and reduction checks.
 
 The [native search](../search.go) explores schedules over real Go
 code. Native and compiled steps can differ. Compare outcomes when
@@ -249,6 +254,12 @@ Compact search keeps one state and a journal of writes. A rolling hash
 selects a bucket in the visited table, and the search compares all
 component IDs to resolve collisions. A point update in a fixed array
 changes only the nodes from the element to the root.
+
+The [typed compiler](../internal/typed/access.go) assigns a bit to
+each shared part that a step can change. When each worker owns one
+element of a column, the [journal](../compact.go) can save that element
+and its owner's frame under one ID. If a peer can access the element,
+the journal tracks it separately.
 
 ## Checks for changes
 

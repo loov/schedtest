@@ -6,6 +6,30 @@ builds one child binary for all its scenarios. The `variants`
 tests run separate children with `RunWithVariants` and `Run` to check
 that one test's declared configurations cannot leak into another.
 
+## Choosing a comparison
+
+Ordinary `schedtest.Run` tests exercise the [typed compiler](../typed/)
+when the setup has a fixed layout. A test can pass through managed
+frames alone. To require a typed layout, add the setup to a
+[typed graph test](../../compiled_typed_test.go). These tests compile
+the declarations in isolation, link the machine in its package and
+compare its behavior with managed frames.
+
+Packages that install `fixturetest.Main` use the original emitter to
+test specific layouts, including explicit helper frames. Keep those
+tests when changing the reference used by the compiler comparisons.
+
+To check which setups still compile, run the [coverage test](../../compiled_coverage_test.go)
+from the module root.
+
+```sh
+SCHEDTEST_STUDY_TYPED=1 go test -count=1 -tags schedtest_ssa -run '^TestTypedCoverage$' -timeout 30m .
+```
+
+The test checks examples, model tests and compiler fixtures. It flags
+lost specializations and unexpected successes for known negative cases.
+It checks generated Go without running each scenario.
+
 ## Adding a scenario
 
 Write an ordinary Go test beside the setup to check the public API.
