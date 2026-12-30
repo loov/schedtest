@@ -101,6 +101,24 @@ func TestCrosscheckLarge(t *testing.T) {
 	}
 }
 
+func TestCrosscheckProbe(t *testing.T) {
+	m := crossMachine()
+	m.Offer = func(s ModelState, i int) (string, int) {
+		if s == 0 {
+			return "go", 2
+		}
+		return "", 0
+	}
+	probe := crossOptions{probe: true}
+	if fail, complete, wrong := probe.compareModes(m); fail != nil || complete || len(wrong) != 0 {
+		t.Fatal(fail, complete, wrong)
+	}
+	m.Access = func(ModelState, int) Access { panic("broken reduction") }
+	if _, _, wrong := probe.compareModes(m); len(wrong) == 0 {
+		t.Fatal("bounded probe missed a reduction failure")
+	}
+}
+
 func TestCrosscheckLinearOverlay(t *testing.T) {
 	setup := func(s *Scenario, h *History[int, int]) {
 		s.Go("actor", func(*Actor) { h.End(h.Begin(17), 17) })

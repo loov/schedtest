@@ -27,6 +27,12 @@ func Main(opts ...Option) {
 // them. Other fixtures avoid instantiating the extra code for every layout.
 func WithLanes() Option { return func(h *host) { h.lanes = true } }
 
+// CompileCaseProbe compiles a setup for inspecting initial offers. Under
+// crosscheck each search probes one path through the group.
+func CompileCaseProbe[C any](input C, setup func(*st.Scenario, C)) (st.Machine[st.ModelState], error) {
+	return st.CompileCase(input, setup)
+}
+
 // CompileSwap uses the normal factory for a declared invalid worker swap.
 func CompileSwap(setup Setup, left int) (st.Machine[st.ModelState], error) {
 	return st.Compile(setup)

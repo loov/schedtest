@@ -29,9 +29,10 @@ import (
 // timers, shared memory or a reduction.
 func crossCheck() modeCheck { return crossOptions{}.checkModes }
 
-// Private compiler tests can exercise a path longer than the default
-// search budget, or deliberately declare an invalid actor swap.
+// Private compiler tests can request one path per mode, exercise a path
+// longer than the default budget, or declare an invalid actor swap.
 type crossOptions struct {
+	probe        bool
 	maxSteps     int
 	rejectedSwap *int
 }
@@ -225,7 +226,11 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 	if m.walkFactory != nil && m.walkFactory(m).seenOnResume == nil {
 		wrong = append(wrong, errors.New("symmetry does not use the lane walk"))
 	}
-	limit := Options{MaxRuns: crossRuns, MaxSteps: o.maxSteps}
+	runs, verifyRuns := crossRuns, crossVerify
+	if o.probe {
+		runs, verifyRuns = 1, 1
+	}
+	limit := Options{MaxRuns: runs, MaxSteps: o.maxSteps}
 	if m.validate(limit) != nil {
 		// A progress condition needs the whole graph.
 		limit = Options{}
@@ -243,7 +248,7 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 	}
 	full, fail := explore(m, limit)
 	complete = fail != nil || full.Complete
-	all, err := explore(m, Options{Exhaustive: true, MaxRuns: crossVerify, MaxSteps: crossSteps})
+	all, err := explore(m, Options{Exhaustive: true, MaxRuns: verifyRuns, MaxSteps: crossSteps})
 	// A bounded exhaustive walk can find a failure even when every
 	// merged search lost its path. A path limit alone proves no bug.
 	if fail == nil && full.Complete && has[*Failure](err) && !has[pathLimit](err) {
@@ -274,7 +279,7 @@ func (o crossOptions) compareModes(m Machine[ModelState]) (fail error, complete 
 		mode.opts.MaxSteps = o.maxSteps
 		if !complete {
 			// A different traversal can find a real failure beyond the baseline budget.
-			mode.opts.MaxRuns = crossVerify
+			mode.opts.MaxRuns = verifyRuns
 			if mode.opts.Workers > 1 {
 				continue
 			}

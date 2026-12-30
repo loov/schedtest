@@ -14,3 +14,5 @@ func fixtureCheck(steps, swap int) modeCheck {
 	}
 	return opts.checkModes
 }
+
+func probeCheck() modeCheck { return (crossOptions{probe: true}).checkModes }

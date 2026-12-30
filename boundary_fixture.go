@@ -19,6 +19,12 @@ func CompileFixture(cfg ModelConfig, setup func(*Scenario), steps, swap int) (Ma
 	return managedFixture(cfg, setup, nil, fixtureCheck(steps, swap))
 }
 
+// CompileCaseProbe uses the ordinary factory and bounds crosscheck to
+// one path per mode for tests of the initial state of a large group.
+func CompileCaseProbe[C any](input C, setup func(*Scenario, C)) (Machine[ModelState], error) {
+	return (ModelConfig{}).compileScenario(setup, bindCase(input, setup), probeCheck())
+}
+
 // CompileSwapFixture tests the ordinary factory for a deliberately
 // invalid actor swap. Verify must identify the requested actor.
 func CompileSwapFixture(setup func(*Scenario), left int) (Machine[ModelState], error) {

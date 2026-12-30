@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	st "github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/fixturetest"
 )
 
 func offset(x uint8) int { return int(x+1) & 3 }
@@ -177,7 +178,12 @@ func TestCaseSetupSize(t *testing.T) {
 		}
 		// Reuse the compiled setup with a smaller group after the largest.
 		for _, n := range append(counts, 2) {
-			m, err := st.CompileCase(n, workers)
+			compile := st.CompileCase[int]
+			if n > 3 {
+				// Check the initial offer without walking all 3^n states.
+				compile = fixturetest.CompileCaseProbe[int]
+			}
+			m, err := compile(n, workers)
 			if err != nil || m.Actors != n {
 				t.Fatal(n, m.Actors, err)
 			}

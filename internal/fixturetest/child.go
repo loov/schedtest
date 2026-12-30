@@ -42,6 +42,10 @@ func graphFixture[S comparable](setup Setup, shared bool, fixed func() st.Machin
 	}}
 }
 
+func CompileCaseProbe[C any](input C, setup func(*st.Scenario, C)) (st.Machine[st.ModelState], error) {
+	return st.CompileCaseProbe(input, setup)
+}
+
 func CompileSwap(setup Setup, left int) (st.Machine[st.ModelState], error) {
 	return st.CompileSwapFixture(setup, left)
 }
