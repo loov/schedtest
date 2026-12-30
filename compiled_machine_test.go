@@ -64,15 +64,6 @@ func buildMachineIn(t *testing.T, tmp, dir string, src []byte, extra map[string]
 		extra = map[string]string{}
 	}
 	extra[dest] = path
-	support, err := filepath.Abs("internal/fixturetest/_overlay/runtime.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	runtimeFile, err := filepath.Abs("study_runtime.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	extra[runtimeFile] = support
 	overlay := filepath.Join(tmp, "overlay.json")
 	b, err := json.Marshal(map[string]any{"Replace": extra})
 	if err != nil {
