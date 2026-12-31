@@ -70,15 +70,22 @@ func TestProduct(t *testing.T) {
 // subtest name are rejected before any case runs.
 func TestCaseNames(t *testing.T) {
 	id := func(s string) string { return s }
+	opts := Options{Checkpoint: new(Checkpoint)}
+	if _, err := validateCases([]string{"a", "b"}, id, opts); err == nil {
+		t.Fatal("accepted a shared checkpoint")
+	}
+	if _, err := validateCases([]string{"a"}, id, opts); err != nil {
+		t.Fatal(err)
+	}
 	for _, pair := range [][]string{{"a b", "a_b"}, {"a\tb", "a_b"}, {"a\x00", `a\x00`}} {
-		if _, err := caseNames(pair, id); err == nil {
+		if _, err := validateCases(pair, id, Options{}); err == nil {
 			t.Errorf("accepted %q, which collide after rewriting", pair)
 		}
 	}
-	if _, err := caseNames([]string{"a", ""}, id); err == nil {
+	if _, err := validateCases([]string{"a", ""}, id, Options{}); err == nil {
 		t.Fatal("accepted an empty name")
 	}
-	if got, err := caseNames([]string{"a", "b"}, id); err != nil || !slices.Equal(got, []string{"a", "b"}) {
+	if got, err := validateCases([]string{"a", "b"}, id, Options{}); err != nil || !slices.Equal(got, []string{"a", "b"}) {
 		t.Fatal(got, err)
 	}
 }

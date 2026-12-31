@@ -96,11 +96,11 @@ func Pairwise[T any](cases []T, factors func(T) []int) []T {
 // CheckCases runs each input as a separately replayable subtest.
 // Names must be unique after go test replaces spaces with underscores.
 // Pass all valid inputs or a subset chosen by Pairwise. Every case shares
-// opts, including what its pointer fields such as Checkpoint, Graph and
-// Profile refer to.
+// opts, including Graph and Profile. A checkpoint belongs to a single
+// machine. Use separate CheckCase calls to checkpoint multiple cases.
 func CheckCases[T any](t *testing.T, cases []T, name func(T) string, setup func(*Scenario, T), opts Options) {
 	t.Helper()
-	labels, err := caseNames(cases, name)
+	labels, err := validateCases(cases, name, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,9 +109,11 @@ func CheckCases[T any](t *testing.T, cases []T, name func(T) string, setup func(
 	}
 }
 
-// caseNames checks every name before any case runs, so a duplicate fails
-// the matrix instead of a run part way through it.
-func caseNames[T any](cases []T, name func(T) string) ([]string, error) {
+// validateCases checks the whole matrix before starting the first subtest.
+func validateCases[T any](cases []T, name func(T) string, opts Options) ([]string, error) {
+	if len(cases) > 1 && opts.Checkpoint != nil {
+		return nil, fmt.Errorf("schedtest: multiple cases cannot share a checkpoint")
+	}
 	if len(cases) == 0 {
 		return nil, fmt.Errorf("schedtest: empty scenario matrix")
 	}
