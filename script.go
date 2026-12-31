@@ -103,12 +103,13 @@ func (s *Script) Until(actor, name string) {
 }
 
 // Check runs one prefix on a compiled scenario, checking its transitions,
-// terminal state and Eventually condition. Other actors may remain runnable.
+// terminal state, eventual conditions and recurring responses. Other actors
+// may remain runnable.
 // It returns the executed steps for use with Schedule.
 func (s Script) Check(t testing.TB, m Machine[ModelState]) []Choice {
 	t.Helper()
 	path, err := s.execute(m, true)
-	reportRun(t, m.scheduling(), Options{}, Stats{Runs: 1, Steps: len(path), Replayed: flagSchedule() != ""}, err)
+	reportRun(t, m.scheduling(), Options{}, Stats{Runs: 1, Steps: len(path)}, err)
 	if err != nil {
 		t.Fatal(err)
 	}
