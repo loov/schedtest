@@ -225,11 +225,8 @@ func (o crossOptions) compareModes(m modelMachine) (fail error, complete bool, w
 	// finding it.
 	m.Site = nil
 	// The lane walk only runs for a machine without changes that affect it.
-	if factory := search.Bind(&m).WalkFactory; factory != nil {
-		walk := factory(m)
-		if search.Bind(&walk).SeenOnResume == nil {
-			wrong = append(wrong, errors.New("symmetry does not use the lane walk"))
-		}
+	if !search.CheckWalk(m) {
+		wrong = append(wrong, errors.New("symmetry does not use the lane walk"))
 	}
 	runs, verifyRuns := crossRuns, crossVerify
 	if o.probe {
@@ -267,7 +264,7 @@ func (o crossOptions) compareModes(m modelMachine) (fail error, complete bool, w
 	// Compare the searches without the test of the symmetry, which would hide
 	// a wrong merge by starting over.
 	raw := m
-	search.Bind(&raw).Untested = true
+	search.SkipSymmetryCheck(&raw)
 	for _, mode := range []struct {
 		name  string
 		opts  Options

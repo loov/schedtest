@@ -94,10 +94,10 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 	}
 	p := managed(m)
 	names := cfg.replacementNames()
-	search.Bind(&m).Native = func(t *testing.T, f *Failure) (NativeReplay, error) {
+	search.BindNative(&m, func(t *testing.T, f *Failure) (NativeReplay, error) {
 		h := new(History[I, O])
 		return nativeRunner(p, names, func(s *Scenario) { setup(s, h) }, func() error { return check(h.Operations()) })(t, f)
-	}
+	})
 	return Compiled(m), nil
 }
 

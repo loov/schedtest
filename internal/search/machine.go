@@ -67,62 +67,6 @@ type Machine[Snapshot comparable] struct {
 	bind Bindings[Snapshot]
 }
 
-// Bind returns the compiler and search metadata for this machine copy.
-// A value copy must not share subsequent changes to its bindings.
-func Bind[S comparable](m *Machine[S]) *Bindings[S] { return &m.bind }
-
-// Settings preserves observer and exchange declarations across value
-// copies of a handwritten machine. Compiler state stays in the engine.
-type Settings[Snapshot comparable] struct {
-	// symmetryReason describes the symmetry found when Canonical is set,
-	// or why symmetry is unavailable when Canonical is nil.
-	SymmetryReason    string
-	describesExchange bool // Interchangeable supplied the reason
-	Exchange          []ActorRange
-	firstEntry        func(Snapshot, int) bool // only the declared registration order
-	bound             *boundObservers[Snapshot]
-}
-
-func SettingsOf[S comparable](m *Machine[S]) Settings[S]       { return m.bind.Settings }
-func ApplySettings[S comparable](m *Machine[S], s Settings[S]) { m.bind.Settings = s }
-
-type Bindings[Snapshot comparable] struct {
-	// untested searches skip the symmetry test because the caller
-	// compares them with the full search.
-	Untested bool
-	// isolate keeps callbacks off the goroutine of the caller, see isolated.
-	isolate   bool
-	Execution compiledExecution[Snapshot]
-	Managed   Managed
-	Goals     []Goal[Snapshot]
-	// reached holds the witnesses of an earlier search with a reduction.
-	reached       []Witness
-	Native        ReplayFunc
-	compiledLanes *laneVerification[Snapshot]
-	// built is the compiled machine before the caller could change it.
-	Built *Machine[Snapshot]
-	// testSymmetry returns a test of the assumption behind Symmetry for the
-	// states of one search. It returns nil if the machine runs the test in
-	// Resume or merges nothing.
-	TestSymmetry func(deadline time.Time) func(Snapshot) error
-	Settings[Snapshot]
-	SeenOnResume func(Snapshot) bool
-	StateID      func(Snapshot) uint32
-	instance     uint64 // distinguishes machines whose state IDs are local
-	WalkFactory  func(Machine[Snapshot]) Machine[Snapshot]
-	// recordResume returns a Resume that writes each step's accesses to
-	// the record, or nil if the caller replaced Resume, Access or Offer in
-	// the given machine. Partial order reduction uses it instead of
-	// Access for steps the search runs anyway.
-	RecordResume  func(Machine[Snapshot], *StepRecord) func(Snapshot, Choice) Snapshot
-	Entry         func(Machine[Snapshot]) ([]Choice, func(Snapshot) bool)
-	StartTogether func() bool
-	StartConflict func() bool
-	ForkWalk      func(Snapshot) Machine[Snapshot]
-	Leave         func(Snapshot)
-	Storage       func() (int64, int64, int64)
-}
-
 // Search explores m and fails t on the first error. By default it copies
 // the state at each branch and skips states that compare equal. Steps
 // counts transitions, so a shared prefix counts only once.

@@ -63,7 +63,7 @@ func RejectedSwap(err error) int {
 // WorkspaceCapacity reports idle backing capacity for one search layout.
 // This is separate from allocated bytes per search and live model data.
 func WorkspaceCapacity[S comparable](m search.Machine[S], compact bool) int {
-	held := search.Bind(&m).Execution.Scratch().Retained()
+	held := search.WorkspaceUsage(&m)
 	if compact {
 		return held.CompactBytes
 	}

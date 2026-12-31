@@ -623,9 +623,9 @@ func TestLaneForkChecks(t *testing.T) {
 	}
 	for forks := range 3 {
 		w := managed(m).laneWalk()
-		search.Bind(&w).TestSymmetry(time.Unix(1, 0))
+		search.TestingBindings(&w).TestSymmetry(time.Unix(1, 0))
 		for range forks {
-			w = search.Bind(&w).ForkWalk(w.Initial)
+			w = search.TestingBindings(&w).ForkWalk(w.Initial)
 		}
 		err := w.Check(w.Resume(w.Initial, Choice{}))
 		if e, ok := err.(*search.Asymmetry); !ok || !e.Cut {
@@ -662,7 +662,7 @@ func TestOversizedLanes(t *testing.T) {
 	p := &modelExecution{compiledProgram: &compiledProgram{reference: true}, fixedEnd: 10000, indexed: &lanes{n: 65}}
 	p.copies = []*image{{modelExecution: p, actors: make([]thread, 65)}}
 	var m modelMachine
-	p.indexedReduction(&m)
+	p.indexedReduction(&m, new(search.ModelHooks))
 	if m.Canonical != nil || len(p.indexed.shared) != 0 || len(p.indexed.captures) != 0 {
 		t.Fatal("scanned oversized lanes")
 	}
@@ -865,7 +865,7 @@ func TestLaneCacheContexts(t *testing.T) {
 		t.Errorf("Explain %q Explore %v", m.Explain(opts), err)
 	}
 	walk := managed(m).laneWalk()
-	if search.Bind(&walk).StartTogether() {
+	if search.TestingBindings(&walk).StartTogether() {
 		t.Fatal("lane walk caches steps of a scenario with contexts")
 	}
 }

@@ -224,5 +224,5 @@ func TestScriptCommandErrors(t *testing.T) {
 }
 
 func testBindings(m *Compiled) *search.Bindings[ModelState] {
-	return search.Bind((*modelMachine)(m))
+	return search.TestingBindings((*modelMachine)(m))
 }

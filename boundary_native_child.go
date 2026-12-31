@@ -56,7 +56,7 @@ func (b *frameBinding) compiledNative(m modelMachine, setup func(*Scenario)) sea
 			if err != nil {
 				return result, err
 			}
-			return search.Bind(&ref).Native(t, f)
+			return ref.ReplayNative(t, f)
 		}
 		switch cause := want.(type) { //nolint:errorlint // Compare the exact result of the compiled step.
 		case Violation, search.ModelPanic:

@@ -29,8 +29,8 @@ func TestRecordingStandsAside(t *testing.T) {
 	reduced := Options{Reduction: ReductionPartialOrder}
 	full := m.Search(t, Options{})
 	records := false
-	record := search.Bind(&m).RecordResume
-	search.Bind(&m).RecordResume = func(current modelMachine, rec *search.StepRecord) func(ModelState, Choice) ModelState {
+	record := search.TestingBindings(&m).RecordResume
+	search.TestingBindings(&m).RecordResume = func(current modelMachine, rec *search.StepRecord) func(ModelState, Choice) ModelState {
 		resume := record(current, rec)
 		records = resume != nil
 		return resume

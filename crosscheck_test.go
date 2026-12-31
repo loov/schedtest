@@ -67,7 +67,7 @@ func TestCrosscheckReductions(t *testing.T) {
 		return "", 0
 	}
 	entry, dpor := false, false
-	search.Bind(&m).Entry = func(modelMachine) ([]Choice, func(ModelState) bool) { entry = true; return nil, nil }
+	search.TestingBindings(&m).Entry = func(modelMachine) ([]Choice, func(ModelState) bool) { entry = true; return nil, nil }
 	m.Canonical = func(s ModelState) ModelState {
 		if s == 0 {
 			dpor = true
@@ -342,7 +342,7 @@ func TestCrosscheckExhaustiveFailure(t *testing.T) {
 		return "", 0
 	}
 	m.Resume = func(s ModelState, c Choice) ModelState { return s + 1 + ModelState(c.Variant) }
-	search.Bind(&m).StateID = func(ModelState) uint32 { return 1 }
+	search.TestingBindings(&m).StateID = func(ModelState) uint32 { return 1 }
 	m.Terminal = func(s ModelState) error {
 		if s == 3 {
 			return Violation("hidden")
@@ -353,7 +353,7 @@ func TestCrosscheckExhaustiveFailure(t *testing.T) {
 	if fail != nil || !complete || !slices.ContainsFunc(wrong, func(err error) bool { return errors.Is(err, Violation("hidden")) }) {
 		t.Error(fail, complete, wrong)
 	}
-	search.Bind(&m).StateID = nil
+	search.TestingBindings(&m).StateID = nil
 	if fail, complete, wrong := (crossOptions{}).compareModes(m); !errors.Is(fail, Violation("hidden")) || !complete || len(wrong) != 0 {
 		t.Error(fail, complete, wrong)
 	}

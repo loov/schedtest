@@ -67,9 +67,9 @@ func BindEntry[S comparable](m *Machine[S], independent func(int) bool) {
 
 // Managed frames and ordinary machines leave this nil. Keep the typed
 // search and script bindings out of the copies made by every Explore.
-type compiledExecution[S comparable] = *ExecutionData[S]
+type compiledExecution[S comparable] = *executionData[S]
 
-type ExecutionData[S comparable] struct {
+type executionData[S comparable] struct {
 	workspace        *visited.Scratch[S]
 	Steps            command.Scheduling
 	mode             ModelMode
@@ -80,27 +80,27 @@ type ExecutionData[S comparable] struct {
 	Bindings         compiledScript[S]
 }
 
-func (e *ExecutionData[S]) Scratch() *visited.Scratch[S] {
+func (e *executionData[S]) Scratch() *visited.Scratch[S] {
 	if e == nil {
 		return nil
 	}
 	return e.workspace
 }
 
-func (e *ExecutionData[S]) scheduling() command.Scheduling {
+func (e *executionData[S]) scheduling() command.Scheduling {
 	if e == nil || e.Steps == "" {
 		return command.Machine
 	}
 	return e.Steps
 }
 
-func (e *ExecutionData[S]) specialized() bool { return e != nil && e.Typed != nil }
+func (e *executionData[S]) specialized() bool { return e != nil && e.Typed != nil }
 
-func (e *ExecutionData[S]) reference() bool {
+func (e *executionData[S]) reference() bool {
 	return e != nil && (e.mode == ModelReference || e.mode == ModelCompare)
 }
 
-func (e *ExecutionData[S]) script() *compiledScript[S] {
+func (e *executionData[S]) script() *compiledScript[S] {
 	if e == nil {
 		return nil
 	}
@@ -109,8 +109,8 @@ func (e *ExecutionData[S]) script() *compiledScript[S] {
 
 // Machines are values. Rebinding one copy must leave existing searches
 // and the original machine used for replay unchanged.
-func EditExecution[S comparable](m *Machine[S]) *ExecutionData[S] {
-	var next ExecutionData[S]
+func editExecution[S comparable](m *Machine[S]) *executionData[S] {
+	var next executionData[S]
 	if m.bind.Execution != nil {
 		next = *m.bind.Execution
 	}
@@ -121,7 +121,7 @@ func EditExecution[S comparable](m *Machine[S]) *ExecutionData[S] {
 // BindLabels initializes a typed machine with the active actor names
 // for scripts and replay and an empty workspace for repeated searches.
 func BindLabels[S comparable](m *Machine[S], labels []string) {
-	e := EditExecution(m)
+	e := editExecution(m)
 	e.Bindings.labels = labels
 	e.workspace = new(visited.Scratch[S])
 }
@@ -129,7 +129,7 @@ func BindLabels[S comparable](m *Machine[S], labels []string) {
 // BindChoices associates each suspended ChooseNamed with its options.
 // Entry, numeric choices and ordinary steps have no option names.
 func BindChoices[S comparable](m *Machine[S], options func(S, int) []string) {
-	EditExecution(m).Bindings.options = options
+	editExecution(m).Bindings.options = options
 }
 
 func (m *Machine[S]) bindPredicate(name string, holds func(S) bool, cover bool) {
@@ -145,7 +145,7 @@ func (m *Machine[S]) bindPredicate(name string, holds func(S) bool, cover bool) 
 }
 
 func BindPredicate[S comparable](m *Machine[S], name string, holds func(S) bool, cover bool) {
-	e := EditExecution(m)
+	e := editExecution(m)
 	e.Bindings.Predicates = maps.Clone(e.Bindings.Predicates)
 	m.bindPredicate(name, holds, cover)
 }
@@ -202,7 +202,7 @@ func (m *Machine[S]) bindExchange(source searchMethods, first, count int) {
 	if m.bind.Execution.reference() {
 		return
 	}
-	EditExecution(m).Typed = source.withExchange(first, count)
+	editExecution(m).Typed = source.withExchange(first, count)
 	m.bind.Execution.explicitExchange = true
 	built := *m
 	built.bind.Built = nil
@@ -215,7 +215,7 @@ func (m *Machine[S]) bindExchange(source searchMethods, first, count int) {
 // even when two choices produce equal snapshots.
 func IndexTypedSnapshots[S comparable](src Machine[S], mode ModelMode) (Machine[ModelState], error) {
 	m := NewModelMachine(src.Actors)
-	m.bind.Execution = &ExecutionData[ModelState]{mode: mode, Steps: src.scheduling()}
+	m.bind.Execution = &executionData[ModelState]{mode: mode, Steps: src.scheduling()}
 	load, save, storage := snapshotIDs(src.Initial, mode)
 	m.StorageBytes = storage
 	m.Offer = func(id ModelState, a int) (string, int) { return src.Offer(load(id), a) }
@@ -347,4 +347,25 @@ func compiledObserver[S comparable](check func(ModelState) error, save func(S) M
 		return nil
 	}
 	return func(s S) error { return check(save(s)) }
+}
+
+// BindTyped uses a typed traversal while the managed callbacks are intact.
+func BindTyped[S comparable](m *Machine[ModelState], src Machine[S]) {
+	m.bind.Execution = &executionData[ModelState]{Typed: src, Responses: slices.Clone(m.Responses)}
+	original := *m
+	original.bind.Built = nil
+	m.bind.Built = &original
+}
+
+func BindScheduling[S comparable](m *Machine[S], steps command.Scheduling) {
+	editExecution(m).Steps = steps
+}
+
+func HasPredicates[S comparable](m *Machine[S]) bool {
+	b := m.bind.Execution.script()
+	return b != nil && len(b.Predicates) > 0
+}
+
+func WorkspaceUsage[S comparable](m *Machine[S]) visited.Retained {
+	return m.bind.Execution.Scratch().Retained()
 }

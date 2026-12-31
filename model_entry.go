@@ -2,20 +2,6 @@ package schedtest
 
 import "github.com/loov/schedtest/internal/search"
 
-// bindEntry keeps the proof about entry steps local to the model that
-// provided them, see machineHooks.
-func (p *modelExecution) bindEntry(m *modelMachine) {
-	original := *m
-	search.Bind(m).Entry = func(current modelMachine) ([]Choice, func(ModelState) bool) {
-		if !search.Unchanged(&current, &original, search.InEntry) {
-			return nil, nil
-		}
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		return p.entryPlan(p.view(original.Initial))
-	}
-}
-
 // entryPlan moves a read-only first step to the front of the schedule.
 // Until the actor takes its second step, a pending mutex acquisition or
 // explicit choice is invisible to the other actors. A step that changes

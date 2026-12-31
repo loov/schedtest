@@ -172,7 +172,7 @@ func (f typedFactory[S]) prepare(b *frameBinding) (search.Machine[S], bool, erro
 	if err != nil {
 		return src, false, err
 	}
-	search.EditExecution(&src).Steps = b.scheduling()
+	search.BindScheduling(&src, b.scheduling())
 	// SharedMemory adds implicit steps even to plain loads and stores.
 	if src.History == nil && (b.cfg.SharedMemory || b.features&implicitSteps != 0) {
 		src.History = b.managedHistory
@@ -198,7 +198,7 @@ func (f typedFactory[S]) machine(b frameBinding) (modelMachine, error) {
 	} else {
 		setup = b.setup.(func(*Scenario))
 	}
-	search.Bind(&m).Native = b.compiledNative(m, setup)
+	search.BindNative(&m, b.compiledNative(m, setup))
 	return m, nil
 }
 

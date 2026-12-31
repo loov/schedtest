@@ -90,7 +90,7 @@ func TestStoragePanic(t *testing.T) {
 			o := Options{MaxBytes: 10}
 			switch when {
 			case "coverage":
-				search.Bind(&m).Goals = []search.Goal[int]{search.NewGoal("two", func(s int) bool { return s == 2 })}
+				search.TestingBindings(&m).Goals = []search.Goal[int]{search.NewGoal("two", func(s int) bool { return s == 2 })}
 				o.OnCover = func(Witness) { t.Error("published witness after accounting failed") }
 			case "report":
 				o = Options{Storage: func(StorageStats) { t.Error("reported invalid storage") }}

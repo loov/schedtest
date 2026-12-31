@@ -377,9 +377,9 @@ func (s *image) laneIDs(e, parent *laneEntry) {
 
 // indexedReduction installs symmetry reduction for the declared group of
 // indexed actors.
-func (p *modelExecution) indexedReduction(m *modelMachine) {
+func (p *modelExecution) indexedReduction(m *modelMachine, hooks *search.ModelHooks) {
 	l := p.indexed
-	hooks := search.Bind(m)
+
 	if l.n > 64 {
 		hooks.SymmetryReason = "Lanes: more than 64 workers"
 		return
@@ -559,7 +559,7 @@ func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, 
 	var keys [65]int64
 	key := root.orbitKey(&path[0], nil, keys[:0])
 	m := search.NewModelMachine(len(root.actors))
-	hooks := search.Bind(&m)
+	var hooks search.LaneWalk[ModelState]
 	hooks.TestSymmetry = func(deadline time.Time) func(ModelState) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -569,8 +569,7 @@ func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, 
 		}
 		return nil // Resume records the result for Check.
 	}
-	// Snapshots here are path depths, so they cannot serve as state IDs.
-	hooks.StateID = nil
+
 	// Every cached write first runs through Store on a cache miss.
 	// Group corresponding lane fields so renaming actors cannot
 	// hide a write to an input of an earlier reduction.
@@ -741,7 +740,7 @@ func (p *modelExecution) walkFrom(root *image, seen *orbitSet, work *workspace, 
 		defer p.mu.Unlock()
 		return p.retained, seen.bytes, work.cache.payload
 	}
-	m.StorageBytes = func() int64 { a, b, c := hooks.Storage(); return a + b + c }
+	search.BindWalk(&m, hooks)
 	if p.timed {
 		m.Delay = func(d ModelState) time.Duration {
 			// A paged heap refers to the shared page table. Checking

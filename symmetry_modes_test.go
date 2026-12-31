@@ -162,7 +162,7 @@ func TestSymmetryModes(t *testing.T) {
 		return modelMachine(m)
 	}
 	missed := compiled()
-	search.Bind(&missed).Untested = true
+	search.TestingBindings(&missed).Untested = true
 	if _, err := missed.Explore(Options{Symmetry: true}); err != nil {
 		t.Fatal("the fault hides no failure:", err)
 	}
@@ -199,11 +199,11 @@ func TestSymmetryModes(t *testing.T) {
 	picked.Canonical = func(s swapped) swapped { return s }
 	picked.Representative = func(s swapped, i int) bool { return s.Done != 0 || i == 0 }
 	for kind, m := range map[string]search.Machine[swapped]{"Interchangeable": hand, "Canonical": keyed, "Representative": picked} {
-		search.Bind(&m).Untested = true
+		search.TestingBindings(&m).Untested = true
 		if _, err := m.Explore(Options{Symmetry: true}); err != nil {
 			t.Fatal(kind, "hides no failure:", err)
 		}
-		search.Bind(&m).Untested = false
+		search.TestingBindings(&m).Untested = false
 		for i, o := range modes {
 			runSymmetryMode(t, ran, kind, labels[i], m, o)
 		}
@@ -394,7 +394,7 @@ func TestSymmetryReplacedCheck(t *testing.T) {
 		if err == nil && reduction == ReductionNone || !strings.Contains(st.SymmetryDropped, "Machine.Check") {
 			t.Errorf("reduction %d: %+v %v", reduction, st, err)
 		}
-		search.Bind(&m).Untested, o.Reduction = true, ReductionNone
+		search.TestingBindings(&m).Untested, o.Reduction = true, ReductionNone
 		if _, err := m.Explore(o); err != nil {
 			t.Error("the merged search finds the failure:", err)
 		}

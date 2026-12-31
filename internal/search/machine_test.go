@@ -149,7 +149,7 @@ func TestTransitionBeforeMerge(t *testing.T) {
 // in different states, so the depth alone must not prune the second.
 func TestClaimSeenOnResume(t *testing.T) {
 	m := Machine[int]{bind: Bindings[int]{StateID: func(d int) uint32 { return uint32(d) },
-		SeenOnResume: func(int) bool { return false }},
+		LaneWalk: LaneWalk[int]{SeenOnResume: func(int) bool { return false }}},
 	}
 	x := traversal[int]{machine: m, copies: visited.NewCopies[int](0)}
 	for range 2 {
@@ -226,10 +226,10 @@ func TestReductionRetryStats(t *testing.T) {
 	for _, reduction := range []Reduction{ReductionEntry, ReductionPartialOrder} {
 		for _, fail := range []bool{false, true} {
 			m := Machine[int]{bind: Bindings[int]{Entry: func(Machine[int]) ([]Choice, func(int) bool) { return nil, func(n int) bool { return n != 2 } },
-				WalkFactory:   func(m Machine[int]) Machine[int] { return m },
-				StartTogether: func() bool { return true },
-				StartConflict: func() bool { return true },
-				Untested:      true},
+				WalkFactory: func(m Machine[int]) Machine[int] { return m },
+				LaneWalk: LaneWalk[int]{StartTogether: func() bool { return true },
+					StartConflict: func() bool { return true }},
+				Untested: true},
 				Actors: 1,
 				Offer: func(n, _ int) (string, int) {
 					if n == 0 {

@@ -153,8 +153,7 @@ func (p *modelExecution) groupChecker(g group, deadline time.Time) *laneChecker 
 // when their initial continuations match within the same Group, since a
 // live actor index distinguishes their registers. When symmetry is limited
 // or unavailable, symmetryReason says why for Explain and Explore.
-func (p *modelExecution) reductions(m *modelMachine) {
-	hooks := search.Bind(m)
+func (p *modelExecution) reductions(m *modelMachine, hooks *search.ModelHooks) {
 	m.Access = func(state ModelState, id int) search.Access {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -177,7 +176,7 @@ func (p *modelExecution) reductions(m *modelMachine) {
 		return
 	}
 	if p.indexed != nil {
-		p.indexedReduction(m)
+		p.indexedReduction(m, hooks)
 		return
 	}
 	var groups []group
