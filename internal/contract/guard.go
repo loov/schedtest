@@ -174,7 +174,10 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock
 	find := func(variables bool) ast.Expr {
 		read := c.guardedRead(t.checked, t, views, variables)
 		for pos, state := range t.states {
-			if t.entry[pos] {
+			// Inspecting a lock in place does not copy it. A pointer
+			// receiver can still read a reassigned pointer.
+			_, direct := ast.Unparen(state.recv).(*ast.Ident)
+			if t.entry[pos] || direct && !state.pointer {
 				continue
 			}
 			if x := c.guardedRead(state.recv, t, views, variables); x != nil && (read == nil || x.Pos() < read.Pos()) {
@@ -340,8 +343,7 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews, variables
 			return false
 		}
 		if id, ok := n.(*ast.Ident); ok && variables && !part[id] && !t.entry[id.Pos()] {
-			// The lock state methods read a mutex in place.
-			if v := c.packageVar(info, id); v != nil && syncType(v.Type()) == "" && c.guarded.overlaps([]*types.Var{v}, views, reads[id]) {
+			if v := c.packageVar(info, id); v != nil && c.guarded.overlaps([]*types.Var{v}, views, reads[id]) {
 				read = id
 				return false
 			}
