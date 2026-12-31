@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/loov/schedtest"
 )
@@ -12,7 +13,7 @@ import (
 // A larger heap still has the same limit on one slice.
 func TestStringSliceLimit(t *testing.T) {
 	cfg := schedtest.ModelConfig{MaxHeapWords: 2 << 20}
-	for i := range 4 {
+	for i := range 7 {
 		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
 			s.Go("split", func(*schedtest.Actor) {
 				const n = 1<<20 + 2
@@ -25,6 +26,12 @@ func TestStringSliceLimit(t *testing.T) {
 					_ = strings.Fields(strings.Repeat("a ", n))
 				case 3:
 					_ = strings.SplitN(strings.Repeat("a", n), ",", n)
+				case 4:
+					_ = []byte(strings.Repeat("x", n))
+				case 5:
+					_ = []rune(strings.Repeat("x", n))
+				case 6:
+					_ = unsafe.StringData(strings.Repeat("x", n))
 				}
 			})
 		})

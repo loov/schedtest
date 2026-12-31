@@ -1530,7 +1530,7 @@ func (frameOps) MakeSlice(v *Executor, i *ssa.MakeSlice, op *operands) int64 {
 	if size == 0 {
 		return v.zeroSizeSlice(elem, n, c)
 	}
-	return v.pack(v.allocate(c*size, elem), n, c)
+	return v.pack(v.allocateSlice(c*size, elem), n, c)
 }
 
 func (frameOps) Slice(v *Executor, i *ssa.Slice, op *operands) int64 {

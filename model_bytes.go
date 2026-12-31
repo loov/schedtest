@@ -60,7 +60,7 @@ func (v *Executor) convertText(i *ssa.Convert) int64 {
 	var base int64
 	if elem.Underlying().(*types.Basic).Kind() == types.Int32 {
 		n = int64(utf8.RuneCountInString(text))
-		base = v.allocate(n, elem)
+		base = v.allocateSlice(n, elem)
 		j := base
 		for _, r := range text {
 			v.Store(j, int64(r))
@@ -73,7 +73,7 @@ func (v *Executor) convertText(i *ssa.Convert) int64 {
 }
 
 func (v *Executor) bytes(text string, elem types.Type) int64 {
-	base := v.allocate(int64(len(text)), elem)
+	base := v.allocateSlice(int64(len(text)), elem)
 	for i := 0; i < len(text); i++ {
 		v.Store(base+int64(i), int64(text[i]))
 	}

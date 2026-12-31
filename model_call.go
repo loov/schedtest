@@ -195,7 +195,7 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 				if c > maxWords/size {
 					panic(limitation("append exceeds model allocation limit"))
 				}
-				a := v.allocate(c*size, x.Type().Underlying().(*types.Slice).Elem())
+				a := v.allocateSlice(c*size, x.Type().Underlying().(*types.Slice).Elem())
 				for i := range n * size {
 					v.Store(a+i, v.Load(dst+i))
 				}
@@ -904,7 +904,7 @@ func (v *Executor) growSlice(_ behavior, c *ssa.CallCommon, a words) (int64, out
 		panic(limitation("slices.Grow exceeds model allocation limit"))
 	}
 	grown := max(n+a[1], min(2*capacity, maxWords/size))
-	addr := v.allocate(grown*size, elem)
+	addr := v.allocateSlice(grown*size, elem)
 	for j := range capacity * size {
 		v.Store(addr+j, v.Load(base+j))
 	}
