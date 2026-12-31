@@ -29,6 +29,7 @@ type lowered struct{ n int64 }
 type code int64
 type lowering interface{ lower() }
 type hooked struct{ p *int64 }
+type pointerHook hooked
 type rings struct{ words []int64 }
 
 func (*lowered) Error() string  { return "" }
@@ -38,6 +39,7 @@ func (h hooked) Error() string  { *h.p = 0; return "" }
 func (h hooked) As(any) bool    { *h.p = 0; return false }
 func (h hooked) Is(error) bool  { *h.p = 0; return false }
 func (h hooked) Unwrap() error  { *h.p = 0; return nil }
+func (h *pointerHook) Error() string { *h.p = 0; return "" }
 func set(p *int64)              { *p = 0 }
 func put[T any](p *T, v T)      { *p = v }
 func fill[T any](x []T, v T)    { x[1] = v }
@@ -101,7 +103,8 @@ var boundWrites = map[string][]string{
 		"x := hooked{mp[0]}; *x.p = 0",
 		"_ = fmt.Sprintln(&hooked{mp[0]})",
 		"_ = fmt.Sprintf(\"%v\", &hooked{mp[0]})",
-		"_ = fmt.Errorf(\"%w\", &hooked{mp[0]})",
+		"_ = fmt.Errorf(\"%w\", hooked{mp[0]})",
+		"_ = fmt.Errorf(\"%w\", &pointerHook{mp[0]})",
 		"_ = errors.Is(hooked{mp[0]}, errors.New(\"\"))",
 		"_ = errors.As(hooked{mp[0]}, new(*lowered))",
 		"_ = errors.Unwrap(hooked{mp[0]})",
