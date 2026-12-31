@@ -307,3 +307,57 @@ func TestShortenRepeated(t *testing.T) {
 		t.Fatalf("replay allocated %g times", allocs)
 	}
 }
+
+func TestShortenRepeatedAction(t *testing.T) {
+	m := Model[int]{Next: func(s int, n *Steps[int]) {
+		switch s {
+		case 0:
+			n.Add("wait", 1, true)
+			n.Add("finish", 2, true)
+			n.Add("finish", 3, true)
+		case 1:
+			n.Add("finish", 3, true)
+		}
+	}, Check: func(s int) string {
+		if s == 3 {
+			return "bad"
+		}
+		return ""
+	}}
+	path := []Step{{"wait", 0}, {"finish", 0}}
+	got := m.Shorten(path, "bad")
+	if len(got) != 1 || got[0].Index != 2 || !m.Witness(got, "bad") || !m.Witness(path, "bad") {
+		t.Fatal(got)
+	}
+}
+
+func TestShortenMovedOffer(t *testing.T) {
+	// After removing wait, the original index can still have the
+	// right name but take the witness to a different state.
+	for _, target := range []int{1, 64, 65} {
+		m := Model[int]{Next: func(s int, n *Steps[int]) {
+			switch s {
+			case 0:
+				for i := range target + 1 {
+					n.Add("finish", 2+i, true)
+				}
+				n.Add("wait", 1, true)
+			case 1:
+				n.Add("finish", 2+target, true)
+			}
+		}, Check: func(s int) string {
+			if s == 2+target {
+				return "bad"
+			}
+			return ""
+		}}
+		path := []Step{{"wait", target + 1}, {"finish", 0}}
+		got := m.Shorten(path, "bad")
+		if m.Witness(path[1:], "bad") || !m.Witness(path, "bad") || !m.Witness(got, "bad") {
+			t.Fatalf("strict replay changed for %v, shortened to %v", path, got)
+		}
+		if (len(got) == 1) != (target <= 64) {
+			t.Errorf("target %d: got %v", target, got)
+		}
+	}
+}

@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
-	"slices"
 )
 
 // Encode stores offer indices for replay on the same model and configuration.
@@ -53,7 +52,7 @@ func (m Model[S]) Decode(code string) ([]Step, error) {
 // deadlock or fair stutter with an outstanding response.
 func (m Model[S]) Witness(path []Step, name string) bool {
 	var out Steps[S]
-	return m.validate(63) == nil && m.witness(path, name, m.response(name), &out, false)
+	return m.validate(63) == nil && m.witness(path, name, m.response(name), &out, 0, nil)
 }
 
 // Response names are unique in a validated model.
@@ -68,7 +67,7 @@ func (m Model[S]) response(name string) *Response[S] {
 
 // Removing steps can move a later offer to a different position. Only
 // repair private candidates, never a path supplied for strict replay.
-func (m Model[S]) witness(path []Step, name string, p *Response[S], out *Steps[S], repair bool) bool {
+func (m Model[S]) witness(path []Step, name string, p *Response[S], out *Steps[S], repairFrom int, retries *int) bool {
 	s := m.Initial
 	pending := false
 	for depth := 0; ; depth++ {
@@ -92,23 +91,53 @@ func (m Model[S]) witness(path []Step, name string, p *Response[S], out *Steps[S
 			}
 			return !out.required && pending
 		}
-		p := &path[depth]
-		if repair && (p.Index >= len(out.edges) || out.edges[p.Index].action != p.Action) {
-			p.Index = slices.IndexFunc(out.edges, func(e edge[S]) bool { return e.action == p.Action })
+		step := &path[depth]
+		preferred := step.Index
+		match := preferred >= 0 && preferred < len(out.edges) && out.edges[preferred].action == step.Action
+		if retries == nil || depth < repairFrom {
+			if !match {
+				return false
+			}
+			s = out.edges[preferred].state
+			continue
 		}
-		if p.Index < 0 || p.Index >= len(out.edges) || out.edges[p.Index].action != p.Action {
+		// Try the original position first if it still has the same
+		// name. It may now lead to a different state. Lock this choice
+		// and all earlier ones while trying the rest of the path.
+		if !match {
+			step.Index = -1
+		}
+		var trial Steps[S]
+		for i, edge := range out.edges {
+			if i == preferred || edge.action != step.Action {
+				continue
+			}
+			if step.Index >= 0 {
+				if *retries == 0 {
+					break
+				}
+				*retries--
+				if m.witness(path, name, p, &trial, depth+1, retries) {
+					return true
+				}
+			}
+			step.Index = i
+		}
+		if step.Index < 0 {
 			return false
 		}
-		s = out.edges[p.Index].state
+		s = out.edges[step.Index].state
 	}
 }
 
 // Shorten removes contiguous runs of steps while preserving the violation.
+// It tries up to 64 alternative offers per cut if indices shift and
+// several offers share an action name.
 // It returns the original path if the failure is not a replayable witness.
 func (m Model[S]) Shorten(path []Step, name string) []Step {
 	var out Steps[S]
 	p := m.response(name)
-	if m.validate(63) != nil || !m.witness(path, name, p, &out, false) {
+	if m.validate(63) != nil || !m.witness(path, name, p, &out, 0, nil) {
 		return path
 	}
 	// Index repair can change any later offer. Keep the candidate separate
@@ -119,7 +148,9 @@ func (m Model[S]) Shorten(path []Step, name string) []Step {
 		for i := 0; i+size <= len(path); {
 			candidate := append(scratch[:0], path[:i]...)
 			candidate = append(candidate, path[i+size:]...)
-			if m.witness(candidate, name, p, &out, true) {
+			// Bound backtracking when several steps have ambiguous names.
+			retries := 64
+			if m.witness(candidate, name, p, &out, i, &retries) {
 				shorter = append(shorter[:0], candidate...)
 				path = shorter
 				continue
