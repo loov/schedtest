@@ -19,6 +19,14 @@ func(x *box) unlock(){x.mu.Unlock()}
 		want             bool
 	}{
 		{"mu sync.Mutex;n int", "n>0", "mu.Lock();n++;mu.Unlock()", true},
+		{"mu sync.Mutex;n int", "n>0", "mu.Lock();n++;(*sync.Mutex).Unlock(&mu)", true},
+		{"mu sync.Mutex;n int", "n>0", "defer (*sync.Mutex).Unlock(&mu);n++", true},
+		{"mu sync.Mutex;n int", "n>0", "u:=(*sync.Mutex).Unlock;n++;u(&mu)", true},
+		{"mu sync.Mutex;n int", "n>0", "u:=(*sync.Mutex).Unlock;p:=&mu;n++;func(){u(p)}()", true},
+		{"mu sync.Mutex;n int", "n>0", "n++;sync.Locker.Unlock(&mu)", true},
+		{"mu sync.RWMutex;n int", "n>0", "n++;(*sync.RWMutex).RUnlock(&mu)", true},
+		{"mu sync.Mutex;n int", "n>0", "var local sync.Mutex;n++;(*sync.Mutex).Unlock(&local)", false},
+		{"mu sync.Mutex;n int", "n>0", "var local sync.Mutex;u:=(*sync.Mutex).Unlock;n++;u(&local)", false},
 		{"mu sync.Mutex;n int", "n>0", "mu.Lock();defer mu.Unlock();n=1", true},
 		{"mu sync.RWMutex;n int", "n>0", "mu.Lock();bump(&n);mu.Unlock()", true},
 		{"mu sync.RWMutex;n int", "(n)>0", "mu.RLock();mu.RUnlock();if x==nil{n=1}", true},

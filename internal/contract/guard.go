@@ -122,7 +122,22 @@ func (c *Rewriter) packageLock(sel *ast.SelectorExpr) bool {
 			}, single(x))
 		}
 	}
-	visit(sel.X, nil)
+	if s != nil && s.Kind() == types.MethodExpr {
+		receivers := c.unlockReceivers[sel]
+		if len(receivers) == 0 {
+			return true // an opaque caller can supply a package lock
+		}
+		for _, b := range receivers {
+			if addr, ok := ast.Unparen(b.x).(*ast.UnaryExpr); ok && addr.Op == token.AND {
+				// (*sync.Mutex).Unlock(&m) has the same receiver as m.Unlock().
+				visit(addr.X, nil)
+			} else {
+				visit(b.x, c.bindingType(b))
+			}
+		}
+	} else {
+		visit(sel.X, nil)
+	}
 	return found
 }
 

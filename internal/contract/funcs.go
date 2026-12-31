@@ -295,6 +295,17 @@ func (c *Rewriter) bindingType(b binding) types.Type {
 // Bind to the parameters of the actual function. A variable declared
 // with an explicit function type has unrelated parameter positions.
 func (c *Rewriter) bindArgs(target ast.Expr, args []binding, spread bool) bool {
+	if sel, ok := ast.Unparen(target).(*ast.SelectorExpr); ok && c.unlocks(sel) &&
+		c.info.Selections[sel].Kind() == types.MethodExpr && len(args) > 0 && args[0].x != nil {
+		// Imported methods have no local parameter to bind. Keep the
+		// receiver on the expression, including calls through aliases.
+		if c.unlockReceivers == nil {
+			c.unlockReceivers = make(map[*ast.SelectorExpr][]binding)
+		}
+		if !slices.Contains(c.unlockReceivers[sel], args[0]) {
+			c.unlockReceivers[sel] = append(c.unlockReceivers[sel], args[0])
+		}
+	}
 	if sel := c.interfaceMethod(target); sel != nil {
 		skip := 0
 		if sel.Kind() == types.MethodExpr {
