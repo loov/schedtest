@@ -12,6 +12,15 @@ import (
 
 type actorGroup struct{ first, end int }
 
+// A case-sized group reserves space for the largest input. Verification,
+// ordering and representative selection must all stop at the active end.
+func (c *compiler) groupEnd(g actorGroup) string {
+	if c.groupSize != "" && g.first == c.groupStart {
+		return "active"
+	}
+	return fmt.Sprint(g.end)
+}
+
 type lanes struct {
 	indices      map[ssa.Value]bool
 	sharedRows   bool
@@ -89,7 +98,7 @@ func (c *compiler) bindLanes(src *Source) {
 			}
 			c.rowOrder(src, c.groups, columns)
 			for _, g := range c.groups {
-				src.Line("@st.BindLanes(&m,%d,%d,nil,nil)", g.first, g.end-g.first)
+				src.Line("@st.BindLanes(&m,%d,%s-%d,nil,nil)", g.first, c.groupEnd(g), g.first)
 			}
 		}
 		return
@@ -458,11 +467,7 @@ func (c *compiler) rowOrder(src *Source, groups []actorGroup, columns []column) 
 	src.Line("return false}")
 	src.Line("m.Canonical=func(w @worldSSA)@worldSSA{")
 	for _, g := range groups {
-		end := fmt.Sprint(g.end)
-		if c.groupSize != "" && g.first == c.groupStart {
-			end = "active"
-		}
-		src.Line("for k:=%d;k<%s;k++{for i:=k;i>%d&&less(&w,i,i-1);i--{", g.first+1, end, g.first)
+		src.Line("for k:=%d;k<%s;k++{for i:=k;i>%d&&less(&w,i,i-1);i--{", g.first+1, c.groupEnd(g), g.first)
 		src.Line("w.Actors[i],w.Actors[i-1]=w.Actors[i-1],w.Actors[i]")
 		if len(c.ops) > 0 {
 			src.Line("{v:=&w.Channels.Wait;v[i],v[i-1]=v[i-1],v[i]}")
@@ -478,7 +483,7 @@ func (c *compiler) rowOrder(src *Source, groups []actorGroup, columns []column) 
 		src.Line("if pinned(&w){return true}")
 	}
 	for _, g := range groups {
-		src.Line("if id>=%d && id<%d {for i:=%d;i<id;i++{if w.Actors[i]!=w.Actors[id]{continue}", g.first, g.end, g.first)
+		src.Line("if id>=%d && id<%s {for i:=%d;i<id;i++{if w.Actors[i]!=w.Actors[id]{continue}", g.first, c.groupEnd(g), g.first)
 		if len(c.ops) > 0 {
 			src.Line("if w.Channels.Wait[i]!=w.Channels.Wait[id]{continue}")
 		}
