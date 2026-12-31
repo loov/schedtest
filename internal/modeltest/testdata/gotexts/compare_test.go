@@ -299,7 +299,7 @@ func TestCrashes(t *testing.T) {
 			continue
 		}
 		accepted[p.pattern] = true
-		if err == nil || !strings.Contains(err.Error(), want[i]) {
+		if !matchesCrash(err, want[i]) {
 			t.Errorf("%s\n\tGo:    %s\n\tmodel: %v", p.text, want[i], err)
 		}
 	}
@@ -324,5 +324,27 @@ func TestDistinctResults(t *testing.T) {
 			}
 			seen[s] = true
 		}
+	}
+}
+
+func matchesCrash(err error, want string) bool {
+	failure, ok := errors.AsType[*schedtest.Failure](err)
+	if !ok {
+		return false
+	}
+	fault, ok := errors.AsType[schedtest.Fault](failure.Cause)
+	if !ok {
+		return false
+	}
+	// The driver records the runtime message without its panic prefix.
+	// Compare the payload after the source site, never the replay trace.
+	_, message, found := strings.Cut(string(fault), ": ")
+	return found && strings.TrimPrefix(message, "panic: ") == want
+}
+
+func TestCrashCause(t *testing.T) {
+	f := &schedtest.Failure{Cause: schedtest.Fault("example.go:1 f: panic: another"), Details: "panic(\"other\")"}
+	if matchesCrash(f, "other") || !matchesCrash(f, "another") {
+		t.Fatal("crash comparison used the source or part of the message")
 	}
 }
