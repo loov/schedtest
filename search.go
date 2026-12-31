@@ -11,8 +11,10 @@ import (
 	"github.com/loov/schedtest/internal/command"
 )
 
-// Search calls setup once per path, starts the actors and fails t on the
-// first error. The failure includes the steps that led to it.
+// Search gives setup direct access to the goroutine [Scheduler]. It calls
+// setup once per path, starts the actors and fails t on the first error.
+// The failure includes the steps that led to it. Use [Test] for the same
+// search with a [Scenario].
 //
 // Create fresh mutable state in setup. Search temporarily sets GOMAXPROCS
 // to 1, so run these tests serially. Restoring the old value counts as an

@@ -36,7 +36,12 @@ to the package's `TestMain`.
 | Handwritten machine | The value returned by the transition function |
 | Native Go | A fresh run that replays the prefix |
 
-Both compiled layouts feed the [value search](../machine.go).
+Both compiled layouts feed the same search.
+[Machine.Explore](../machine.go) checks the [options](../options.go)
+and starts a [traversal](../traversal.go). If a reduction skips a
+coverage goal or merges states that differ, the search can retry
+before [replaying a failure](../machine_failure.go).
+
 The [compiler](../internal/compiler/compile.go) emits Go for each step. An
 actor saves its program counter and the values it needs after the
 next choice. A helper can suspend too. The [stack layout](../internal/compiler/stack.go)
@@ -44,10 +49,11 @@ shares slots between calls that cannot be active at the same time.
 
 When the compiler cannot bound snapshot storage, the search uses
 managed frames. The [block emitter](../internal/compiler/general.go)
-builds the reachable operations. The [runtime](../model_compiled.go)
-invokes those blocks and handles suspension, instruction limits and
-panic recovery. A machine with a typed layout can also use managed
-frames for detailed replay and reduction checks.
+builds the reachable operations. The [execution loop](../model_exec.go)
+runs [compiled blocks](../model_compiled.go) until an actor suspends
+or exits. [Frame unwinding](../model_unwind.go) runs deferred
+calls and handles recovery. A typed machine can also use managed frames
+for detailed replay and reduction checks.
 
 The [native search](../search.go) explores schedules over real Go
 code. Native and compiled steps can differ. Compare outcomes when
@@ -56,7 +62,10 @@ step counts only when both explore the same choices.
 
 ## Binding compiled code
 
-When a selected test needs a build, the [builder](../boundary_build.go)
+For a per-test child, [Run](../boundary.go) narrows the
+[test filter](../internal/command/testargs.go) to the current test
+and looks up the [cached binary](../boundary_cache.go).
+On a cache miss the [builder](../boundary_build.go)
 runs `go test -c` with an overlay and the private `schedtest_ssa` tag.
 Tests with the same declared source variants can reuse the
 [compiled binary](compiled.md#when-does-go-test-rebuild).
@@ -101,8 +110,9 @@ alive and can still replay after eviction.
 The graph binds each [compiled program](../model_program.go) once per
 block table and execution mode. Optimized and reference execution have
 separate bindings. Machines share the instructions and deferred call
-descriptors. Each [execution](../model_state.go) owns its input, limits,
-heap, stacks, saved registers and snapshots.
+descriptors. The [binding](../model_binding.go) gives each
+[execution](../model_state.go) its own input, limits, heap, stacks,
+saved registers and snapshots.
 
 A program counter selects a block and entry offset, so a return or
 wakeup can resume partway through a block. Each instruction checks its

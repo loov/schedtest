@@ -83,6 +83,8 @@ func (s *Scenario) Invariant(ok func() bool) {
 }
 
 // Test runs the scenario with goroutines in a fresh synctest bubble per path.
+// Use [Actor.Step] to mark scheduling points. For a compiled search that
+// can also switch actors at synchronization operations, use [Check] inside [Run].
 func Test(t *testing.T, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
 	opts.profileNative()

@@ -3,7 +3,9 @@ package schedtest
 import "testing"
 
 // Check explores a named or inline scenario and fails t on a compilation
-// or search error. Like [Compile], it requires a compiled test binary.
+// or search error. Call it inside [Run] or [RunBenchmark], or use
+// [CompiledTestMain] for the whole package. To search the same scenario
+// with several sets of options, use [Compile].
 func Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
 	return ModelConfig{}.Check(t, setup, opts)
