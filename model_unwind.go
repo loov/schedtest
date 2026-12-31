@@ -46,7 +46,7 @@ func (v *executor) recoverFailure(unwound *bool) {
 	if msg, table, typ, ok := v.recoverable(e); ok {
 		if unwound != nil && v.unwinds && len(v.t.frames) > 0 && (v.mode != inContract || len(v.t.frames) > v.contractDepth) {
 			f := v.t.top()
-			f.unwind, f.panicText = f.unwind.panicked(), v.str(site+": "+msg)
+			f.unwind = f.unwind.panicked()
 			value := v.str(msg)
 			storage := sharedBox
 			switch e := e.(type) {
@@ -65,6 +65,12 @@ func (v *executor) recoverFailure(unwound *bool) {
 				value = addr
 			}
 			f.panicValue = v.interfaceBox(table, value, storage)
+			// A string panic from a library call follows the same path
+			// as panic(s). escapedPanic appends its payload on escape.
+			if v.delayedPanic(f.panicValue) {
+				msg = ""
+			}
+			f.panicText = v.str(site + ": " + msg)
 			// An instruction can panic before it reaches the gate that the
 			// actor resumes from. The deferred functions park on their own.
 			v.resuming = false

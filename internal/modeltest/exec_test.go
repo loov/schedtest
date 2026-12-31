@@ -61,8 +61,53 @@ func TestWaitGroupGoExtraDone(t *testing.T) {
 	}
 	_, err = m.Explore(schedtest.Options{})
 	var fault schedtest.Fault
-	if !errors.As(err, &fault) || !strings.Contains(err.Error(), "negative WaitGroup counter") {
+	if !errors.As(err, &fault) || !strings.HasSuffix(fault.Error(), ": sync: negative WaitGroup counter") {
 		t.Fatalf("expected negative counter fault, got %v", err)
+	}
+}
+
+// A library panic has a string payload like an explicit panic. Its
+// diagnostic includes the message once, even across a deferred call.
+func TestDeferredLibraryPanic(t *testing.T) {
+	const want = "sync: negative WaitGroup counter"
+	for _, tc := range []struct {
+		setup  func(*schedtest.Scenario)
+		suffix string
+	}{
+		{func(s *schedtest.Scenario) {
+			s.Go("direct", func(*schedtest.Actor) {
+				var wg sync.WaitGroup
+				wg.Done()
+			})
+		}, ": " + want},
+		{func(s *schedtest.Scenario) {
+			s.Go("unwind", func(a *schedtest.Actor) {
+				var wg sync.WaitGroup
+				defer func() { a.Step("cleanup") }()
+				wg.Done()
+			})
+		}, ": " + want},
+		{func(s *schedtest.Scenario) {
+			s.Go("deferred", func(*schedtest.Actor) {
+				var wg sync.WaitGroup
+				defer wg.Done()
+			})
+		}, ": " + want},
+		{func(s *schedtest.Scenario) {
+			s.Go("explicit", func(*schedtest.Actor) {
+				defer func() {}()
+				panic(want)
+			})
+		}, ": panic: " + want},
+	} {
+		m, err := (schedtest.ModelConfig{MaxInstructions: 10000}).Compile(tc.setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if fault, ok := errors.AsType[schedtest.Fault](err); !ok || !strings.HasSuffix(fault.Error(), tc.suffix) {
+			t.Errorf("want suffix %q, got %v", tc.suffix, err)
+		}
 	}
 }
 
