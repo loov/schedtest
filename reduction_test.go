@@ -190,10 +190,22 @@ func TestRevisitSkipsExplored(t *testing.T) {
 		if p.probes {
 			continue // a probe runs steps in both orders
 		}
-		for _, tt := range []struct{ workers, actors int }{{1, 3}, {3, 3}, {1, 64}} {
+		for _, tt := range []struct {
+			workers, actors int
+			ids             bool
+		}{{1, 3, false}, {1, 3, true}, {3, 3, false}, {1, 64, false}} {
 			var mu sync.Mutex
 			steps := map[step]int{}
 			m := p.machine()
+			if tt.ids {
+				ids := map[randomState]uint32{}
+				m.stateID = func(s randomState) uint32 {
+					if _, ok := ids[s]; !ok {
+						ids[s] = uint32(len(ids))
+					}
+					return ids[s]
+				}
+			}
 			resume, offer, access := m.Resume, m.Offer, m.Access
 			m.Actors = tt.actors
 			m.Offer = func(s randomState, i int) (string, int) {

@@ -180,8 +180,6 @@ type traversal[S comparable] struct {
 	// sleepIDs replaces sleeps, indexed by state ID, with ids marking
 	// the states seen.
 	sleepIDs []uint64
-	// done is the done set of claim's last revisit, see visit.
-	done uint64
 	// sleepAccess holds, by path depth, the accesses of each sleeping or
 	// explored actor when the machine records them from real steps.
 	sleepAccess [][64]Access
@@ -984,8 +982,7 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 				key = x.machine.Canonical(next)
 				x.callback = noCallback
 			}
-			pending, known := x.claim(key, child)
-			done := x.done
+			pending, done, known := x.claim(key, child)
 			if x.step != nil && !known {
 				for e := pending; e != 0; e &= e - 1 {
 					i := bits.TrailingZeros64(e)
@@ -1074,51 +1071,50 @@ func joinField(parent, path string) string {
 	return parent + path
 }
 
-// claim records a visited key and returns the remaining sleep set and whether
-// to prune the path. A machine with seenOnResume decides this itself
-// because its snapshots name path positions, not states.
-func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
+// claim records a visited key and returns the remaining sleep set, the
+// actors already explored here, and whether to prune the entire path.
+// A machine with seenOnResume decides pruning itself because its
+// snapshots name path positions, not states.
+func (x *traversal[S]) claim(key S, child uint64) (pending, done uint64, known bool) {
 	if seen := x.machine.seenOnResume; seen != nil {
 		known := seen(key)
 		if !known {
 			x.stats.States++
 		}
-		return child, known
+		return child, 0, known
 	}
-	x.done = 0
 	if x.sleepIDs != nil {
 		id := x.machine.stateID(key)
 		if int(id) >= len(x.sleepIDs) {
 			x.sleepIDs = append(x.sleepIDs, make([]uint64, int(id)+1-len(x.sleepIDs))...)
 		}
 		if x.ids.Mark(id, nil) {
-			return x.revisit(&x.sleepIDs[id], child)
+			return revisit(&x.sleepIDs[id], child)
 		}
 		x.stats.States++
 		x.sleepIDs[id] = child
-		return child, false
+		return child, 0, false
 	}
 	if x.ids.Enabled() {
 		known := x.ids.Mark(x.machine.stateID(key), x.pool.visitLock())
 		if !known {
 			x.stats.States++
 		}
-		return 0, known
+		return 0, 0, known
 	}
 	if x.pool != nil {
 		x.pool.visited.Lock()
 		defer x.pool.visited.Unlock()
 	}
 	if x.sleeps != nil {
-		prior, known := x.sleeps[key]
-		if known {
-			child, known = x.revisit(&prior, child)
+		if prior, seen := x.sleeps[key]; seen {
+			child, done, known = revisit(&prior, child)
 			if known {
-				return child, true
+				return child, 0, true
 			}
 		}
 		x.sleeps[key] = child
-		return child, known
+		return child, done, false
 	}
 	if x.progressSeen != nil {
 		pos, known := x.progressSeen[key]
@@ -1128,26 +1124,26 @@ func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
 		case pos == unclaimedRoot:
 			x.progressSeen[key] = 0
 		default:
-			return 0, true
+			return 0, 0, true
 		}
 		x.stats.States++
-		return 0, false
+		return 0, 0, false
 	}
-	return 0, x.copies.Known(&key) && !x.opts.Exhaustive
+	return 0, 0, x.copies.Known(&key) && !x.opts.Exhaustive
 }
 
 // revisit handles a state seen before with sleep set *prior. An earlier
 // visit may have skipped an actor that can now run. Skip only actors
 // that slept on both visits, and explore only those that slept on the
 // earlier one (Godefroid's sleep sets with state caching).
-func (x *traversal[S]) revisit(prior *uint64, child uint64) (uint64, bool) {
+func revisit(prior *uint64, child uint64) (pending, done uint64, known bool) {
 	child &= *prior
 	if child == *prior {
-		return child, true
+		return child, 0, true
 	}
-	x.done = ^*prior
+	done = ^*prior
 	*prior = child
-	return child, false
+	return child, done, false
 }
 
 // checkStep reports a failed operation before inspecting its result.

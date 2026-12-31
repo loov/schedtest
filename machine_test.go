@@ -156,13 +156,13 @@ func TestClaimSeenOnResume(t *testing.T) {
 	}
 	x := traversal[int]{machine: m, copies: visited.NewCopies[int](0)}
 	for range 2 {
-		if _, known := x.claim(1, 0); known {
+		if _, _, known := x.claim(1, 0); known {
 			t.Fatal("pruned a new state by its depth")
 		}
 	}
 	x = traversal[int]{machine: m, ids: visited.NewIDs()}
 	for range 2 {
-		if _, known := x.claim(1, 0); known {
+		if _, _, known := x.claim(1, 0); known {
 			t.Fatal("pruned a new state by its depth ID")
 		}
 	}

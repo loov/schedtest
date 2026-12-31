@@ -129,7 +129,7 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 				if err := p.machine.checkStep(state, c, next); err != nil {
 					return 0, err
 				}
-				_, known = p.claim(next, 0)
+				_, _, known = p.claim(next, 0)
 			}
 			to, visited := p.position[next]
 			switch {
