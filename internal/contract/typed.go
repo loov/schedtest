@@ -38,7 +38,7 @@ type typed struct {
 	uses    map[types.Object]bool       // what the check reads outside old, including lock receivers
 	states  map[token.Pos]lockState     // by the closing parenthesis of the call
 	results map[token.Pos]bool          // result uses passed by address to an ensures
-	entry   map[token.Pos]bool          // identifiers used inside old
+	entry   map[token.Pos]bool          // identifiers and calls inside old
 	olds    map[token.Pos]*ast.CallExpr // likewise, with old in the way
 }
 
@@ -104,8 +104,11 @@ func (c *Rewriter) typed(parsed ast.Expr, src string, start token.Pos, in scope)
 						return false
 					}
 					for node := range ast.Preorder(call) {
-						if id, ok := node.(*ast.Ident); ok {
-							t.entry[id.Pos()] = true
+						switch x := node.(type) {
+						case *ast.Ident:
+							t.entry[x.Pos()] = true
+						case *ast.CallExpr:
+							t.entry[x.Rparen] = true
 						}
 					}
 					return false

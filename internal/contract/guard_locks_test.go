@@ -77,3 +77,18 @@ func(x *Box)` + tc.name + `(f func()){x.Mu.Lock();x.n++;` + tc.body
 		t.Run(tc.name+tc.body, func(t *testing.T) { checkGuard(t, src, tc.want) })
 	}
 }
+
+// A receiver hidden by the lock-state stub still reads the aggregate
+// passed to lock. Inside old that copy happens before the unlock.
+func TestOldLockReceiver(t *testing.T) {
+	const prefix = `type box struct{mu *sync.Mutex; n int}
+func lock(b box) *sync.Mutex { return b.mu }
+//schedtest:ensures `
+	for _, receiver := range []string{"lock(*x)", "lock(xs[0])"} {
+		const fn = "\nfunc(x *box)test(xs []box){x.n++;x.mu.Unlock()"
+		state := receiver + ".Locked()"
+		checkGuard(t, prefix+state+fn, true)
+		checkGuard(t, prefix+"old("+state+")"+fn, false)
+		checkGuard(t, prefix+"old("+state+")=="+state+fn, true)
+	}
+}

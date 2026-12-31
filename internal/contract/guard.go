@@ -173,7 +173,10 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock
 	views := c.views.with(t.info)
 	find := func(variables bool) ast.Expr {
 		read := c.guardedRead(t.checked, t, views, variables)
-		for _, state := range t.states {
+		for pos, state := range t.states {
+			if t.entry[pos] {
+				continue
+			}
 			if x := c.guardedRead(state.recv, t, views, variables); x != nil && (read == nil || x.Pos() < read.Pos()) {
 				read = x
 			}
