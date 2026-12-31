@@ -23,8 +23,8 @@ points. Do not copy the Actor. Register actors and checks on the
 Scenario that setup receives. The compiled model treats its
 embedded `*Scheduler` as an opaque handle.
 
-Call `Check` or `ModelConfig.Check` inside `Run`. Both use compiled SSA.
-Choose the boundary according to which settings you need.
+Use `Check` for the defaults or `ModelConfig.Check` to configure the
+model. Choose where to declare the settings before running the test.
 
 | Settings | Where to select them |
 | --- | --- |
@@ -43,19 +43,21 @@ whether the argument is nil. If the scenario compares an unknown
 handle or captures a reassigned one, compilation fails. Move
 the comparison into the test or pass its result as a case input.
 
-The compiled model stops at the first failure,
-so `Error` and `Errorf` end the actor like `Fatal`. Messages show the
-values of numbers, strings and booleans. For composite values, pointers
-and channels they show the type name. The model does not call String
-or Error methods written in Go. Built-in errors, such as those from
-`errors.New` or `fmt.Errorf`, print their text. A custom error prints
-its type name, such as `(*example.com/pkg.MyError)`, and a configured
-sentinel whose text the model cannot find prints its configured name. A
-named type such as `time.Duration` prints its underlying integer. A
-mistake in the format prints Go's diagnostic, such as `%!d(BADINDEX)`. A
-message too large to build prints its format or the type names of the
-large operands. For tests shared with the native runner, use the [actor
-methods](goroutines.md).
+The model stops at the first failure, so `Error` and `Errorf` end the
+actor like `Fatal`. For tests shared with the native runner, use the
+[actor methods](goroutines.md).
+
+Assertion messages show numbers, strings and booleans by value.
+For example, `%d` prints the integer behind a `time.Duration`, while
+`%T` prints its declared type. Composite values, pointers and channels
+usually show their type. The model skips user-defined `String` and
+`Error` methods. Errors from `errors.New` and `fmt.Errorf` show their
+text. Custom errors show a type such as `(*example.com/pkg.MyError)`.
+A configured sentinel with unknown text shows its configured name.
+
+An invalid format produces a Go diagnostic such as `%!d(BADINDEX)`.
+If a message would be too large, the report shows its format or
+the types of the large operands.
 
 ## Table tests
 
@@ -75,20 +77,18 @@ for direct control over the search.
 
 Keep the Go source available when running a test binary. The model
 loads the package, runs setup and saves the state at each scheduling
-point. See [how it copies state](architecture.md#managed-state-storage)
-for details.
+point. See [how it copies state](architecture.md#managed-state-storage).
 
-The model reads the files the test binary was built from. It takes
-the build tags, the race detector and the platform from the binary. The
-binary does not record `-modfile` or `-mod=mod`, so set them for plain
-`go test` with `GOFLAGS` and an absolute path, for example
-`GOFLAGS=-modfile=$PWD/ci.mod go test ./...`. The
-[schedtest command](replay.md) passes its flags on. With plain `go test`,
-put `-overlay` in `GOFLAGS` with an absolute path to the overlay file
-and use absolute paths in its replacement map. The go command also takes
-relative ones and resolves them in the directory it was started in, but a
-test binary does not know that directory, so the model refuses
-them. The model cannot see an `-overlay` passed only on the command line.
+The binary records build tags, race instrumentation and the target
+platform. To pass `-modfile` or `-mod=mod` through plain `go test`,
+use `GOFLAGS`, for example `GOFLAGS=-modfile=$PWD/ci.mod go test ./...`.
+For `-overlay`, set `GOFLAGS` with an absolute path to the overlay
+file and use absolute paths in its replacement map. The child may
+start in a different directory and cannot recover flags supplied
+only on the `go test` command line. The [schedtest command](replay.md#save-a-failing-run)
+forwards its build flags.
+
+### Where actors can switch
 
 Each actor waits for the scheduler to start it. The scheduler can
 switch actors at a lock attempt, a try-lock, a condition wait, a choice
@@ -98,30 +98,36 @@ explicit `Step` or `Choose`, or the end of the actor. It can also switch
 right after a `go` statement or `WaitGroup.Go`, and at `Get` and `Put` of
 a `sync.Pool` with `ReusePools`.
 
-Some operations get a switch point before them only when the actor has
-already acted in the same step. These are `close`, a context cancel, the
-stop function of `context.AfterFunc`, `Cond.Wait`, `Broadcast`, `Stop`
-and `Reset` of a `Timer` or `Ticker`, `WaitGroup.Go`, a `WaitGroup.Add`
-that raises the counter and `History.Begin`. It makes no difference
-whether the call is deferred. The clock does not move while an actor
-waits to stop or reset a timer or to stop a context callback, so one
-that is started and stopped in one go never expires in between. An act
-is anything that others can observe, such as an atomic store, an unlock
-or starting a timer. It is also anything whose result others can change,
-such as an atomic load, a failed try-lock, passing `WaitGroup.Wait`, a
-select that takes its default, `len(ch)`, a nil `ctx.Err()` or
-`time.Now`. A read by a [snapshot or `old`](contracts.md#evaluation) is no
-different. After `if !stopped.Load() { close(ch) }`, another actor can set
-`stopped` and still find the channel open.
+Consider `if !stopped.Load() { close(ch) }`. Another actor can set
+`stopped` after the load and still find the channel open. To cover
+this order, the scheduler can pause before `close` if the step has
+already done something another actor can observe or influence.
+Otherwise it can delay the whole step.
 
-An operation that only lets others run gets the same switch point when
-something can observe it. For `Unlock` and `RUnlock` that is a call of
-`TryLock` or `TryRLock` in the scenario or a contract that reads the
-state of a lock. With `Held`, `RHeld` or a [lock
-order](contracts.md#lock-order), only the release of a lock that another
-actor holds gets one. `Done`, any other `Add`, the end of a function
-that `WaitGroup.Go` runs and the end of `Once.Do` get one if a contract
-calls `Count`, `Done` or `Waiters`.
+Examples of earlier operations that matter include atomic loads and
+stores, unlocking, a failed try-lock, passing `WaitGroup.Wait`,
+starting a timer, taking the default branch of a select, reading
+`len(ch)`, getting a nil `ctx.Err()` and calling `time.Now`. Reads
+by [snapshots and `old`](contracts.md#evaluation) count too.
+
+The same rule applies before these operations, even in a deferred call.
+
+- Closing a channel, canceling a context or stopping a `context.AfterFunc`
+  callback
+- Calling `Cond.Wait`, `Cond.Broadcast` or `History.Begin`
+- Calling `WaitGroup.Go` or increasing the counter with `WaitGroup.Add`
+- Stopping or resetting a timer or ticker
+
+The clock stays fixed during the gap before stopping or resetting a
+timer or stopping a context callback. A timer started and stopped in
+one step cannot expire in that gap.
+
+Some releases need a switch point only when code can observe them.
+
+| Operation | What makes the release observable |
+| --- | --- |
+| `Unlock` or `RUnlock` | A try-lock or a contract that reads lock state. With only `Held`, `RHeld` or [lock order](contracts.md#lock-order), the actor must be releasing another actor's lock. |
+| `WaitGroup.Done`, a nonpositive `Add`, the end of a `WaitGroup.Go` function or completion of `Once.Do` | A contract calls `Count`, `Done` or `Waiters`. |
 
 When `RWMutex.TryLock` is reachable, the model can switch actors
 while `Lock` or `TryLock` holds the internal writer mutex before it
@@ -129,21 +135,24 @@ checks for readers. It can also switch after `Unlock` admits readers
 but before it releases the writer mutex. In both windows `TryLock`
 can fail while `TryRLock` succeeds.
 
-Passing `Once.Do` and receiving from a closed channel are not acts,
-since the step could as well start later. Neither is taking a lock,
-unless a try-lock or a contract can see it, so `mu.Lock(); close(ch)`
-stays one step in most scenarios. Enable `SharedMemory` to schedule ordinary
-loads and stores separately.
+### What stays in one step
 
-Some combinations still run as one step. A `ctx.Err()`, `context.Cause`,
-`len(ch)` or `s.Waiters` reads its value in the same step as the
-operation before it. The same goes for calls that read the clock, which
-include those that start a timer or derive a context with a deadline. An
-`Unlock` that only `s.Can` could observe gets no switch point. A contract
-gets one after an act if it [may](contracts.md#evaluation) take a lock, read
-an atomic or, with `SharedMemory`, read a shared variable. Otherwise it runs
-in the step of the operation before it, up to a lock that another actor
-holds, where it waits.
+Passing `Once.Do` or receiving from a closed channel lets the scheduler
+delay the whole step. Taking a lock usually works the same way.
+For example, `mu.Lock(); close(ch)` stays together unless a try-lock
+or contract can observe the acquisition.
+
+Reads of `ctx.Err()`, `context.Cause`, `len(ch)`, `s.Waiters` and the
+clock run in the same step as the preceding operation. This includes
+clock reads that start a timer or set a context deadline. An `Unlock`
+visible only to `s.Can` adds no switch point.
+
+After an observable operation, a contract can start a new step if it
+[may](contracts.md#evaluation) take a lock, read an atomic or, with
+`SharedMemory`, read a shared variable. Otherwise it continues in the
+current step until it has to wait for a lock.
+
+### Ordinary loads and stores
 
 Use `ModelConfig{SharedMemory: true}` to also stop before ordinary loads
 and stores on the modeled heap. For example, two increments can both
@@ -159,6 +168,8 @@ this mode. This mode checks assertions under sequentially consistent
 interleavings. Run `go test -race` on [tests that use real
 goroutines](troubleshooting.md#when-should-i-run-the-race-detector).
 
+### Condition variables and timers
+
 A condition wait releases the mutex and must reacquire it after a wake.
 Signal can select any current waiter. Broadcast wakes them all.
 Use `s.Waiters(cond)` to count actors still waiting for a notification.
@@ -171,6 +182,8 @@ run. An expired AfterFunc callback runs as a separate actor. Stop and
 Reset report whether the timer was still pending. If a callback is
 due immediately, its dispatch races with Stop and Reset even without
 a clock advance. Reset can overlap a previous invocation.
+
+### Inspecting the result
 
 On failure, the replay shows call sites, named live scalar locals,
 blocked calls and changes to setup fields. Objects allocated later can move in

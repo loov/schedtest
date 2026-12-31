@@ -339,7 +339,7 @@ go test ./examples/race -run '^$' -bench . -benchmem
 The race and indexed examples use
 [`RunBenchmark`](compiled.md#running-benchmarks).
 The child measures each search after setup. The histogram's `copy`,
-`rescan` and `indexed` cases use the same compiled SSA machine.
+`rescan` and `indexed` cases use the same compiled machine.
 All three check that the search visits 1,014 states.
 
 ## Check a reduction

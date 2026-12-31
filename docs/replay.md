@@ -25,14 +25,15 @@ from three to two. The `steps` line, numbered list and `replay` flag
 all show the reduced schedule.
 
 Read `1:lock/0` as actor 1 taking the lock step with choice 0. Both
-actors read zero before either wrote a new value. Step 5 changes `c.n` from 0 to 1. Step 6 writes 1 again,
-so only `done` changes. That leaves two completed calls and one increment.
+actors read zero before either wrote a new value. Step 5 changes `c.n`
+from 0 to 1. Step 6 writes 1 again, so only `done` changes. That
+leaves two completed calls and one increment.
 
 Run one scenario in one test. Each number is the actor's zero-based
 scheduler slot. In a compiled scenario, goroutines started during
 setup also take slots. Use `m.ActorID(name)` to look up a named actor.
-`a.Index()` counts only registered actors. Use `2.1` for actor 2, variant 1, and `@10ms` to
-advance the clock by 10 ms.
+`a.Index()` counts only registered actors. Use `2.1` for actor 2,
+variant 1, and `@10ms` to advance the clock by 10 ms.
 
 ```sh
 go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,0,1,1,1,0
@@ -55,7 +56,7 @@ Replay checks this field before running any steps.
 
 | Scheduling | Where the choices apply |
 | --- | --- |
-| `model` | Ordinary compiled SSA scenarios |
+| `model` | Compiled scenarios with the default memory settings |
 | `shared-memory` | Scenarios compiled with `SharedMemory` enabled |
 | `machine` | Handwritten value machines |
 | `native` | Native goroutine searches and native plan replay |
