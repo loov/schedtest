@@ -18,19 +18,22 @@ For small finite examples,
 `schedtest.Options{Verify: true}` compares the reached states or failure
 with exhaustive execution.
 
-- `schedtest.ReductionEntry` tries read-only actor starts in registration
-  order. This helps when many actors begin by taking the same mutex.
-  The acquisitions still run in every order. If a later step changes
-  an input of an early start, the search restarts without the reduction.
-  Use an unlimited serial safety search with the original model callbacks.
-- `schedtest.ReductionDynamicOrder` compares successors in both orders. It also
-  works with timers. Every clock advance clears the sleep set.
-- `schedtest.ReductionPartialOrder` infers which heap words and clock reads and
-  writes each step makes. Probing can cost more than it saves. With
-  `Symmetry` and [indexed slices](#indexed-slices) it needs cacheable
-  steps, no tracing and an unlimited path count. [How the compiled
-  runner reorders steps](architecture.md#managed-reductions)
-  describes the details.
+- `schedtest.ReductionEntry` tries independent actor starts in
+  registration order. If actors start by taking the same mutex,
+  acquisitions still run in every order. For typed snapshots the
+  compiler must prove independence. Managed frames track what each
+  start reads and restart the search without the reduction if those
+  inputs change. See [entry reduction](search.md#equivalent-actors-and-independent-steps)
+  for the search options it supports.
+- `schedtest.ReductionDynamicOrder` compares successors in both orders.
+  Every clock advance clears the sleep set.
+- `schedtest.ReductionPartialOrder` skips an ordering when the steps
+  have independent effects. For typed snapshots the compiler tracks
+  accesses to parts of the snapshot. An unknown access counts as a
+  conflict. Managed frames track heap and clock accesses at runtime.
+  Probing can cost more than it saves. With `Symmetry` and
+  [indexed slices](#indexed-slices), the [managed search](architecture.md#managed-reductions)
+  needs cacheable steps, no tracing and an unlimited path count.
 - `schedtest.ReductionDPOR` uses [dynamic backtracking](search.md#equivalent-actors-and-independent-steps)
   including on timed models. A clock advance wakes all sleeping choices.
   Try it when actors update disjoint slots.
@@ -253,8 +256,7 @@ time schedtest explore -out= -run '^TestCounter$' .
 
 Both commands can reuse the Go build cache. For search time alone,
 use [RunBenchmark](compiled.md#running-benchmarks).
-Compile the machine inside the callback before `b.Loop()`. The child
-reports its measurements and the parent skips its own benchmark.
+Compile the machine inside the callback before `b.Loop()`.
 Run the [histogram benchmark](../examples/indexed/indexed_test.go)
 from the repository root to compare three search options.
 

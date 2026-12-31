@@ -130,12 +130,11 @@ The compiled child runs Go's benchmark harness. It handles `b.Loop`,
 after setup. Go can call the callback repeatedly during calibration.
 Compilation and child startup are outside the measured interval.
 
-The parent forwards the child's result lines, then skips its own
-measurement. Verbose and JSON output show that skip even when the
-child succeeds. A missing child, incomplete run or failed benchmark
-fails the parent. Profile flags on `go test` measure the launcher.
-Use [schedtest profile](replay.md#profile-a-search) for CPU profiles
-that include the child.
+With a child per benchmark, the parent prints the child's results and
+skips its own measurement. Verbose and JSON output show that skip.
+A missing child, incomplete run or failed benchmark fails the parent.
+With [CompiledTestMain](#compile-a-test-package), the child reports
+results directly.
 
 ## Passing case inputs
 
@@ -218,7 +217,7 @@ func TestWidths(t *testing.T) {
 }
 ```
 
-The parent and child both construct the configurations. A changed set
+With a child per test, both processes construct the configurations. A changed set
 fails before the callback starts. Order and duplicate entries do not
 matter. Each combination of `Overlay`, `Replace`, `Reject`, `Yield`,
 `Sentinels`, `FreshGlobals`, `Pools` and `SharedMemory` selects a layout.
@@ -324,60 +323,52 @@ the tests. See [the package-wide tests](../internal/modeltest/boundary_test.go).
 
 ## When does go test rebuild?
 
-The [binary cache](../boundary_cache.go) keeps one successful build
-per package directory and set of source variants. A different test
-filter can reuse that binary.
-Each invocation still runs the selected callback unless Go reuses the
-whole test result. Use `go test -count=1 -v .` to run the test again
-and see whether schedtest builds or reuses the binary.
+Go can reuse a passing test result without running any tests.
+Separately, schedtest can reuse the compiled binary and still run the
+selected tests. Use `go test -count=1 -v .` to force a run. With a
+child per test, the log says whether schedtest built or reused it.
 
-The [input check](../internal/gosource/testinputs.go) asks
-`go list -test -deps -export` for Go build IDs with and without the
-private tag. It includes the source directories, module information,
-build settings and overlay mappings. An edit in a dependency or in
-a file selected only by the child can force a rebuild. A new build
-replaces the previous entry only if a second check sees the same
-inputs.
+### Compiled binaries
 
-Where file locking is available, processes using the same cache entry
-take turns checking inputs and building the child. Waiting processes
-can reuse the first successful build if their inputs still match.
-Exiting the process releases the lock, including after a crash. If the
-cache cannot lock the entry, concurrent processes can both build on a
-miss.
+The [binary cache](../boundary_cache.go) keeps the last successful
+build for each package directory and set of source variants. Changing
+`-run` alone lets you reuse the binary.
 
-The CLI stages native wrappers in a fresh directory for each command.
-For these overlays the key uses the logical names and build IDs in
-both graphs. A replay can reuse the binary when only the staging
-directory or wrappers outside this package's dependencies changed.
-The build and Go test log still use the real overlay paths.
+The [builder](../internal/gosource/testinputs.go) compares build
+settings, including coverage mode, and asks `go list -test -deps -export`
+for the build IDs of the parent, the child and their dependencies.
+It also checks each edited package so an import used only by an
+[overlay](../boundary_cache_test.go) can trigger a rebuild. For CLI
+wrappers, the logical filenames and build IDs matter. The temporary
+directory used to stage the wrappers can change on every run.
 
-A relative edit can target a file in a dependency that declares the
-setup. The [cache](../internal/gosource/testinputs.go) requires a
-unique directory in the analysis graph for the selected filename.
-An ambiguous or unresolved root skips the disk cache. The builder
-still checks the variant separately in each package.
+If the dependency list is incomplete or a relative edit could refer
+to several packages, schedtest builds without the disk cache. It
+checks the inputs again before saving a build. On filesystems with
+locking, concurrent builds for one entry wait for each other and
+can reuse the first successful result.
 
-A model overlay can introduce imports outside both host graphs.
-For each such variant, the builder also checks the edited graph's
-build IDs. It discards the temporary overlay after listing and skips
-binary reuse if the graph is incomplete. The [cache test](../boundary_cache_test.go)
-edits a dependency used only by the modeled code.
+The default location is `schedtest/ssa-v1` under the user cache
+directory. Set `SCHEDTEST_SSA_CACHE` to an absolute path to put
+`ssa-v1` there, or to `off` to disable binary reuse across processes.
+Use a private directory you trust. The cache holds executables, and
+anyone who can replace one can also replace its checksum. A damaged
+or unavailable entry triggers a fresh build. Delete `ssa-v1` to
+reclaim the space. `go clean -cache` manages Go's own cache.
 
-By default, the cache lives under `schedtest/ssa-v1` in the user cache
-directory. Set `SCHEDTEST_SSA_CACHE` to an absolute directory to put
-`ssa-v1` there, or to `off` to disable reuse across processes. Use a
-trusted private directory because it holds executables. The checksum
-detects damage. Anyone who can replace an entry can also replace its
-checksum. An unavailable cache or a damaged entry falls back to a
-fresh build. To reclaim the space, delete the `ssa-v1` directory.
-`go clean -cache` manages Go's own cache separately.
+### Go test results
 
-Go caches the parent's test result. The [input tracker](../boundary_inputs.go)
-uses the child test log to repeat file and environment observations
-in the parent. Without this step, changing a variable read only inside
-the callback could reuse a stale pass. This relies on Go's internal
-test log format. An unrecognized log causes a test failure.
+With a child per test, the [parent](../boundary_inputs.go) repeats
+the file and environment lookups from the child's test log. An
+unrecognized log fails the test. With [CompiledTestMain](../boundary_package.go),
+the child writes the test log and the parent adds the build inputs.
+
+Both paths track files used only by the child, including directories
+where a new file could match a `go:embed` pattern. If Go cannot track
+all the build inputs, schedtest prevents reuse of the test result.
+For example, a child may import a local replacement outside the
+parent module or use an overlay file outside it. The binary can
+still be reused if its build inputs match.
 
 ## Supported setups and build limits
 
@@ -392,9 +383,9 @@ test log format. An unrecognized log causes a test failure.
   supplied only by the importing package has no visible initializer.
   Use [declared variants](#declaring-source-variants) for changes
   to the call graph.
-* The parent narrows each matching `-run` alternative, forwards
-  `-skip`, package flags and positional arguments, and controls
-  repetition and CPU selection. Output from the child appears under
+* With a child per test, the parent narrows each matching `-run`
+  alternative. It forwards `-skip`, package flags and positional
+  arguments, and controls repetition and CPU selection. Output from the child appears under
   its parent test. Child subtests do not have separate parent JSON
   events.
 * Build tags, race instrumentation, trimmed paths and absolute
@@ -403,8 +394,9 @@ test log format. An unrecognized log causes a test failure.
   particular, direct source overlays and linker overrides can change
   the code seen by the child. Use the same on-disk source for both
   builds. The Go toolchain and source tree must be available.
-* Coverage and profiling flags on plain `go test` apply to the parent.
-  A debugger attached to the parent needs to follow the child.
-  The CLI [combines CPU profiles](../cmd/schedtest/profile_test.go)
-  and [checks failure reports, replay and minimization](../cmd/schedtest/boundary_test.go)
-  with native and compiled tests in the same package.
+* With a child per test or benchmark, coverage and profiling flags
+  on `go test` measure the parent. Use [schedtest profile](replay.md#profile-a-search)
+  to include CPU samples from the child. `CompiledTestMain` forwards
+  the test arguments to its single child and builds it with the
+  requested [coverage mode](../boundary_fuzz_test.go). In both cases,
+  attach a debugger to the child to step through the scenario.

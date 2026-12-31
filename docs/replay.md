@@ -211,9 +211,13 @@ Use `-overlay=false` to run the files as written.
 | 2 | Invalid command arguments. |
 | 3 | Replay or minimization did not reproduce the failure. This includes skipped, renamed and missing tests. |
 
-If `go test` fails before recording a failure, for example during
-compilation, the runner exits with 1. For panics the runner checks the
-payload type and cause text.
+A build failure exits with 1 even if the runner has no schedule to
+save. For a panic, replay checks the value's type and the cause text.
+For native Go it also checks where the panic came from. An actor
+panic, an actor assertion, a callback panic and a cleanup panic are
+distinct even if they print the same message. The CLI skips saving
+a schedule if it has only a placeholder for a cyclic or oversized
+panic value.
 
 Two functions can each declare a type with the same name. The
 model includes the declaration number in the type it records.
@@ -301,14 +305,17 @@ of calls can differ. See
   to get the options as Go source.
 - `schedtest.MinimizeInputs(input, smaller, run)` tries up to 256 smaller
   inputs, such as fewer readers. Return candidates in preference order
-  from `smaller`. Rebuild the machine in `run` and return its exploration error.
-  Searches called synchronously by `run` ignore `-schedtest.replay`, which holds a schedule
-  for a single input. A candidate is kept when `failure.Matches(err)`.
-  That accepts the same violation or fault, a panic whose value has the
-  same type and text, or any deadlock. It ignores detail such as a
-  linearizability history. Option errors and exceeded step limits never
-  match. Schedule minimization and [`linear.Spec.Minimize`](linear.md#reducing-a-failure)
-  use the same test.
+  from `smaller`. Rebuild the machine in `run` and return the search
+  error. Searches called synchronously by `run` ignore `-schedtest.replay`,
+  which holds a schedule for one input. The minimizer keeps a candidate
+  when `failure.Matches(err)` returns true.
+  [Matches](../report.go) accepts another deadlock or the same violation,
+  fault, lost wakeup or progress failure. It ignores details such as a
+  linearizability history. A panic must match in type, origin and full
+  text. A placeholder never matches. If formatting a zero-sized value
+  panics, its type suffices to identify the value. Invalid options and
+  exceeded step limits never match. Schedule minimization and
+  [`linear.Spec.Minimize`](linear.md#reducing-a-failure) use the same test.
 
 ## Inspect a search
 
@@ -348,17 +355,17 @@ schedtest profile -cpu rowbuffer.cpu -run '^TestInterruptible$' ./examples/rowbu
 go tool pprof rowbuffer.cpu
 ```
 
-The CLI combines CPU samples from the host and the children started
-by `Run` and `RunBenchmark`. For a benchmark use
-`schedtest profile -cpu bench.cpu -run '^$' ./examples/rowbuffer -- -bench '^BenchmarkInterruptible$'`.
-The combined profile includes setup and the work of the host.
-Time spent waiting for a build has little CPU cost in the test
-processes. Measure build latency separately.
+With a child per test or benchmark, `go test -cpuprofile` measures
+the parent. The CLI combines CPU samples from the parent and its
+children. With [CompiledTestMain](compiled.md#compile-a-test-package),
+the single child runs the test driver and writes the profile directly.
+Measure build latency separately.
 
+For a benchmark, run
+`schedtest profile -cpu bench.cpu -run '^$' ./examples/rowbuffer -- -bench '^BenchmarkInterruptible$'`.
 An abrupt exit can leave a profile incomplete. In that case the
 command reports an error and leaves the destination free. A short
-run can produce a valid profile with no samples. Plain
-`go test -cpuprofile` only profiles the host.
+run can produce a valid profile with no samples.
 
 Profile one package at a time. The runner prints search counts and a CPU
 summary. For a native test, pass `Options{Profile: &profile}` with a
@@ -367,35 +374,46 @@ snapshots and bytes in the outer snapshot.
 
 ## Native comparison
 
-For a failure from the compiled model, call
-`result, err := m.ReplayNative(t, failure)`. This reruns the path with
-full state copies, then runs the real Go scenario with actor entry,
-Step and Choose in the recorded order. For a linearizability test it
-also checks the native history against the same sequential step.
+Call `result, err := m.ReplayNative(t, failure)` on the compiled
+machine that found the failure. Keep its initial state and callbacks
+unchanged. This applies to typed snapshots and managed frames alike.
 
-An error means the comparison could not finish. Inspect
-`result.Reference` for the full-copy outcome. On success,
-`result.Reproduced` reports whether Go reached the same failure.
+Replay first checks the schedule against the model. A typed machine
+can check simple paths directly. Managed replay uses full state copies
+to check implicit steps, deferred calls and panic values. If the model
+reproduces the failure and the path can run in Go, replay starts the
+real actors and schedules their entries, `Step` and `Choose` calls in
+order. A linearizability test checks the native history against the
+same sequential specification.
+
+An error means the comparison could not finish. `result.Reference`
+holds the model outcome if replay reached that point. On success,
+`result.Reproduced` reports whether Go reached the same failure and
 `result.Native` holds the native error, if any.
 
 Native replay bypasses the functions listed in `result.Replacements`
 and runs their original implementations. Use it only when those calls
 are safe in a test and actors can stop at explicit steps. Go controls
 locks, atomics and channels between steps. A different outcome can
-come from scheduling or a replacement. Replay rejects clock-driven
-scenarios, dynamic goroutines, automatic memory steps, deadlocks,
-failures from `Stutter` and paths with no visible native step.
+come from scheduling or a replacement. Replay rejects source overlays,
+captured `*testing.T` handles, clock-driven scenarios, dynamic
+goroutines, automatic memory steps, deadlocks, progress cycles and
+paths with no visible native step. It cannot check `Cover`, `LeadsTo`
+or `Can` probes.
+
 Replay only skips an implicit step when it has a single choice and
 continues the current actor. If the model switches actors or stops at
 an implicit step, Go could run past that point before the scheduler
-could stop the actor. Put an explicit Step there to control the order.
-It rejects mutable modeled globals, including maps and channels the
-scenario could change, because native runs share those with the test.
+could stop the actor. Put an explicit `Step` there to control the order.
+
+Native runs share globals with the test, so replay rejects mutable
+modeled globals, including maps and channels the scenario could change.
 Replay also checks pending defers on a copy of the last state before
 running Go. The failing actor unwinds first. Replay cancels parked
-actors one at a time in registration order. It stops if the full-copy run or cleanup encounters an
-invalid mutex unlock, which would terminate the test process. Cleanup
-must finish without blocking or requiring another explicit step.
+actors one at a time in registration order. An invalid mutex unlock
+during full-copy replay or cleanup stops the comparison, since it
+would terminate the test process in Go. Cleanup must finish without
+blocking or requiring another explicit step.
 
 A contract, rejected call or instruction limit can end an actor inside
 a step. Replay refuses to run past such a stop. When comparing a
