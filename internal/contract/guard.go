@@ -1046,15 +1046,22 @@ func (c *Rewriter) typeArguments(p *types.TypeParam) []types.Type {
 // holdsParts reports whether guardedPaths tracks a field or element
 // as part of the enclosing value.
 func holdsParts(t types.Type) bool {
-	switch t.Underlying().(type) {
+	switch u := t.Underlying().(type) {
 	case *types.Struct, *types.Array, *types.Slice:
 		return true
 	case *types.Interface:
-		// An index on a type parameter still selects part of each
-		// array or slice in its constraint.
-		switch literalContainer(t).(type) {
-		case *types.Array, *types.Slice:
-			return true
+		// Indexing permits a mix of slices and arrays even when
+		// the constraint has no single underlying literal type.
+		for e := range u.EmbeddedTypes() {
+			if holdsParts(e) {
+				return true
+			}
+		}
+	case *types.Union:
+		for term := range u.Terms() {
+			if holdsParts(term.Type()) {
+				return true
+			}
 		}
 	}
 	return false
