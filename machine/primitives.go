@@ -1,4 +1,4 @@
-package schedtest
+package machine
 
 // RWLockState is a copyable, writer-preferring lock for value machines.
 // Each writer announces its intent before competing for exclusive access.

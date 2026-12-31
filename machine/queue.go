@@ -1,4 +1,4 @@
-package schedtest
+package machine
 
 // ChannelSlot is one actor's registration or completed handoff in a
 // generated channel. Case numbers and FIFO positions start at one.

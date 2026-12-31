@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/machine"
 )
 
 // TestWakeOrders checks both arrival and wake orders under Signal and
@@ -220,10 +221,10 @@ func TestSyncMisuse(t *testing.T) {
 // report the same misuse as package sync.
 func TestStateMisuse(t *testing.T) {
 	for want, misuse := range map[string]func(){
-		"sync: unlock of unlocked mutex":    new(schedtest.LockState).Unlock,
-		"sync: Unlock of unlocked RWMutex":  new(schedtest.RWLockState).Unlock,
-		"sync: RUnlock of unlocked RWMutex": new(schedtest.RWLockState).RUnlock,
-		"sync: negative WaitGroup counter":  new(schedtest.CounterState).Done,
+		"sync: unlock of unlocked mutex":    new(machine.LockState).Unlock,
+		"sync: Unlock of unlocked RWMutex":  new(machine.RWLockState).Unlock,
+		"sync: RUnlock of unlocked RWMutex": new(machine.RWLockState).RUnlock,
+		"sync: negative WaitGroup counter":  new(machine.CounterState).Done,
 	} {
 		func() {
 			defer func() {
@@ -322,7 +323,7 @@ func TestTeardownCorpus(t *testing.T) {
 }
 
 func TestCounterStateOverflow(t *testing.T) {
-	var count schedtest.CounterState
+	var count machine.CounterState
 	count.Add(1<<31 - 1)
 	defer func() {
 		if got := recover(); got != "sync: negative WaitGroup counter" || count != -1<<31 {
@@ -350,7 +351,7 @@ func TestCounterStateWaitGroup(t *testing.T) {
 	for _, a := range deltas {
 		for _, b := range deltas {
 			var want sync.WaitGroup
-			var got schedtest.CounterState
+			var got machine.CounterState
 			if n, m := panics(want.Add, a, b, -1), panics(got.Add, a, b, -1); n != m {
 				t.Errorf("Add(%d), Add(%d), Add(-1): sync.WaitGroup returned %d times, CounterState %d", a, b, n, m)
 			}
