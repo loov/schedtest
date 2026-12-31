@@ -226,31 +226,30 @@ import (
  "testing"
  "github.com/loov/schedtest"
 )
-type S = *schedtest.Scenario
-func New() func(S) {
+func New() func(*schedtest.Scenario) {
  var optional *testing.T
- return func(s S) {
+ return func(s *schedtest.Scenario) {
   s.Go("actor",func(a *schedtest.Actor){if optional!=nil {a.Fatal("non-nil")};a.Choose("pick",2)})
  }
 }
-var Case = func(s S,n *int) {
+var Case = func(s *schedtest.Scenario,n *int) {
  s.Go("case",func(a *schedtest.Actor){a.Choose("pick",*n)})
 }
 type Base struct{}
 type Factory struct{Base}
-func (*Factory) Setup() func(S) {
- return func(s S) { s.Go("method",func(a *schedtest.Actor){a.Choose("pick",3)}) }
+func (*Factory) Setup() func(*schedtest.Scenario) {
+ return func(s *schedtest.Scenario) { s.Go("method",func(a *schedtest.Actor){a.Choose("pick",3)}) }
 }
-func Handle(t *testing.T) func(S) {
- return func(s S){ s.Go("helper",func(*schedtest.Actor){t.Helper()}) }
+func Handle(t *testing.T) func(*schedtest.Scenario) {
+ return func(s *schedtest.Scenario){ s.Go("helper",func(*schedtest.Actor){t.Helper()}) }
 }
-func Capture(n int) func(S) {
- return func(s S){ s.Go("capture",func(a *schedtest.Actor){a.Choose("pick",n)}) }
+func Capture(n int) func(*schedtest.Scenario) {
+ return func(s *schedtest.Scenario){ s.Go("capture",func(a *schedtest.Actor){a.Choose("pick",n)}) }
 }
-func Generic[T any]() func(S) {
- return func(s S){}
+func Generic[T any]() func(*schedtest.Scenario) {
+ return func(s *schedtest.Scenario){}
 }
-var Pair = []func(S){func(s S){},func(s S){}}
+var Pair = []func(*schedtest.Scenario){func(s *schedtest.Scenario){},func(s *schedtest.Scenario){}}
 `
 	const host = `package example
 import (

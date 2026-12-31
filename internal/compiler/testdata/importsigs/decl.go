@@ -3,17 +3,20 @@ package importsigs
 
 import "github.com/loov/schedtest"
 
-type S = *schedtest.Scenario
-type H = *schedtest.History[int, int]
+func ordinary(*schedtest.Scenario)                                        {}
+func withCase(*schedtest.Scenario, *int)                                  {}
+func linear(*schedtest.Scenario, *schedtest.History[int, int])            {}
+func linearCase(*schedtest.Scenario, *schedtest.History[int, int], *int)  {}
+func empty()                                                              {}
+func other(*int)                                                          {}
+func helper(*schedtest.Scenario, int, int)                                {}
+func extra(*schedtest.Scenario, *schedtest.History[int, int], *int, *int) {}
+func generic[T any](*schedtest.Scenario, T)                               {}
+func variadic(*schedtest.Scenario, ...int)                                {}
+func result(*schedtest.Scenario) int                                      { return 0 }
 
-func ordinary(S)             {}
-func withCase(S, *int)       {}
-func linear(S, H)            {}
-func linearCase(S, H, *int)  {}
-func empty()                 {}
-func other(*int)             {}
-func helper(S, int, int)     {}
-func extra(S, H, *int, *int) {}
-func generic[T any](S, T)    {}
-func variadic(S, ...int)     {}
-func result(S) int           { return 0 }
+// Imported setups may spell either parameter through an alias.
+type setupContext = *schedtest.Scenario
+type history = *schedtest.History[int, int]
+
+func aliased(setupContext, history) {}

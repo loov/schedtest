@@ -80,7 +80,7 @@ func TestBoundarySharedFactories(t *testing.T) {
 func TestImportedSetupSignatures(t *testing.T) {
 	pkg := loadTestPackage(t, "internal/compiler/testdata/importsigs")
 	for name, want := range map[string]bool{
-		"ordinary": true, "withCase": true, "linear": true, "linearCase": true,
+		"ordinary": true, "withCase": true, "linear": true, "linearCase": true, "aliased": true,
 		"empty": false, "other": false, "helper": false, "extra": false,
 		"generic": false, "variadic": false, "result": false,
 	} {

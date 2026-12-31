@@ -127,34 +127,33 @@ func TestScenarioHelperScope(t *testing.T) {
 import "github.com/loov/schedtest"
 var g, h, k, l, m, n int
 var inactive, closure, active, activeArray, unknown int
-func unused(*S) { inactive++ }
-func used(*S) { active++ }
-func maybe(*S) { unknown++ }
+func unused(*schedtest.Scenario) { inactive++ }
+func used(*schedtest.Scenario) { active++ }
+func maybe(*schedtest.Scenario) { unknown++ }
 func table(i int) {
-	fs := []func(*S){unused, used}
+	fs := []func(*schedtest.Scenario){unused, used}
 	pass(fs[1])
-	type setup func(*S)
-	a := [...]setup{func(*S){ closure += i }, func(*S){ activeArray += i }}
+	type setup func(*schedtest.Scenario)
+	a := [...]setup{func(*schedtest.Scenario){ closure += i }, func(*schedtest.Scenario){ activeArray += i }}
 	pass(a[1])
-	other := []func(*S){maybe, used}
+	other := []func(*schedtest.Scenario){maybe, used}
 	pass(other[i])
 }
-type S = schedtest.Scenario
 func init() { initialize(nil) }
-func initialize(*S) { g++ }
-func direct(*S) { h++ }
-func pass(f func(*S)) { f(nil) }
-func indirect(*S) { k++ }
-func generic[T any](*S, T) { l++ }
+func initialize(*schedtest.Scenario) { g++ }
+func direct(*schedtest.Scenario) { h++ }
+func pass(f func(*schedtest.Scenario)) { f(nil) }
+func indirect(*schedtest.Scenario) { k++ }
+func generic[T any](*schedtest.Scenario, T) { l++ }
 type worker int
-func (worker) update(*S) { m++ }
+func (worker) update(*schedtest.Scenario) { m++ }
 func TestHelpers() {
 	table(0)
 	direct(nil)
 	pass(indirect)
 	generic(nil, 1)
 	worker(0).update(nil)
-	schedtest.Compile(func(s *S) { n++ })
+	schedtest.Compile(func(s *schedtest.Scenario) { n++ })
 }
 `
 	pkg, err := loadOverlay(meta, []string{file}, map[string][]byte{file: []byte(source)})
@@ -200,8 +199,7 @@ import "github.com/loov/schedtest"
 type Counter[T any] struct{ n int }
 func (c *Counter[T]) Inc(){ c.n++ }
 func (c *Counter[T]) Read() Counter[T] { return *c }
-type Ints = Counter[int]
-var c Ints
+var c Counter[int]
 func TestRead(){_ = c.Read()}
 func original(){}
 func replacement(){}
@@ -258,25 +256,24 @@ import (
 	"reflect"
 	"github.com/loov/schedtest"
 )
-type S = schedtest.Scenario
-type setup func(*S)
+type setup func(*schedtest.Scenario)
 var direct, captured, forwarded, linked, opaque, compiled, printed int
-func preset(*S) { direct++ }
-func through(*S) { forwarded++ }
-func global(*S) { linked++ }
+func preset(*schedtest.Scenario) { direct++ }
+func through(*schedtest.Scenario) { forwarded++ }
+func global(*schedtest.Scenario) { linked++ }
 var stored = global
-func outside(*S) { opaque++ }
-func external(func(*S))
-func expose(f func(*S)) { reflect.ValueOf(f).Call([]reflect.Value{reflect.ValueOf((*S)(nil))}) }
+func outside(*schedtest.Scenario) { opaque++ }
+func external(func(*schedtest.Scenario))
+func expose(f func(*schedtest.Scenario)) { reflect.ValueOf(f).Call([]reflect.Value{reflect.ValueOf((*schedtest.Scenario)(nil))}) }
 func TestReflect() {
-	arg := []reflect.Value{reflect.ValueOf((*S)(nil))}
+	arg := []reflect.Value{reflect.ValueOf((*schedtest.Scenario)(nil))}
 	reflect.ValueOf(preset).Call(arg)
-	reflect.ValueOf(setup(func(*S){ captured += len(arg) })).Call(arg)
+	reflect.ValueOf(setup(func(*schedtest.Scenario){ captured += len(arg) })).Call(arg)
 	expose(through)
 	reflect.ValueOf(stored).Call(arg)
 	external(outside)
-	schedtest.Compile(func(*S){ compiled++ })
-	_ = fmt.Sprint(func(*S){ printed++ })
+	schedtest.Compile(func(*schedtest.Scenario){ compiled++ })
+	_ = fmt.Sprint(func(*schedtest.Scenario){ printed++ })
 }
 `)
 	s := newScope(pkg)
