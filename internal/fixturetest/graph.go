@@ -57,7 +57,7 @@ func (c GraphCheck[S]) Compare(t *testing.T) {
 		wantActors += st.CallbackSlots
 	}
 	if m.Actors != wantActors {
-		t.Fatal(m.Actors, f.Actors)
+		t.Fatalf("managed actors = %d, want %d", m.Actors, wantActors)
 	}
 	forward := map[st.ModelState]S{}
 	reverse := map[S]st.ModelState{}
