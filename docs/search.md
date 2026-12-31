@@ -479,11 +479,15 @@ names, pass a function that combines the two successors and rejects
 conflicts. Check the full and reduced models separately for safety
 and progress. Commuting steps can still hide an intermediate state.
 
-`m.Shorten(path, name)` removes steps that the named failure does not need.
-Save the result with `protocol.Encode`. On the same configuration, use
-`m.Decode` and `m.Witness` to check that the path still fails. The encoding
-stores positions in the offer list, so a change in offer order can change
-the path.
+`m.Witness(path, name)` confirms invariant violations, deadlocks and
+pending responses where the environment can stutter forever. For these
+failures, use `m.Shorten(path, name)` to remove unnecessary steps. For a
+cycle or a state limit, use `m.Replay(path)` to inspect the final state
+and rerun the search to check the failure.
+
+Save a path with `protocol.Encode` and restore it with `m.Decode` on
+the same configuration. The encoding stores positions in the offer
+list, so a change in offer order can change the path.
 
 For up to seven responses, `protocol.Explore64` stores a lossless 64-bit
 key and the response bits in one word per occupied slot. A hash alone can
