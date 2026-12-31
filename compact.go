@@ -287,12 +287,15 @@ func (x *traversal[S]) mutate(s *S, j *Journal, views *Observers[S]) (bool, erro
 	fields := len(j.ids) - m.Actors
 	leaf := true
 	for id := 0; id <= m.Actors; id++ {
+		if id == m.Actors && views.Delay == nil {
+			break
+		}
+		if x.outOfRuns() {
+			return false, nil
+		}
 		var c Choice
 		var n int
 		if id == m.Actors {
-			if views.Delay == nil {
-				break
-			}
 			c.Actor = -1
 			c.Delay = views.Delay(s)
 			if x.opts.Audit {

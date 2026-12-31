@@ -830,11 +830,13 @@ func (x *traversal[S]) walk() (err error) {
 	return err
 }
 
-// exhausted reports whether the search has spent its path or time budget.
-func (x *traversal[S]) exhausted() bool {
-	return x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns ||
-		past(x.deadline)
+// Check before polling the next actor or clock as well as before
+// taking a step. An offer can itself fail and finish another path.
+func (x *traversal[S]) outOfRuns() bool {
+	return x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns
 }
+
+func (x *traversal[S]) exhausted() bool { return x.outOfRuns() || past(x.deadline) }
 
 // beginStep records the next choice unless a budget stops the search.
 // Exceeding the depth limit is an error.
@@ -882,12 +884,15 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 	// search. The random tests in differential_test.go replay the paths
 	// that searches report, which catches the two drifting apart.
 	for actor := 0; actor <= x.machine.Actors; actor++ {
+		if actor == x.machine.Actors && x.machine.Delay == nil {
+			break
+		}
+		if x.outOfRuns() {
+			return false, nil
+		}
 		var c Choice
 		var count int
 		if actor == x.machine.Actors {
-			if x.machine.Delay == nil {
-				break
-			}
 			d := x.machine.Delay(state)
 			if d <= 0 {
 				break

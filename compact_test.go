@@ -574,3 +574,44 @@ func TestCompactCapacity(t *testing.T) {
 		t.Fatalf("want ExpectedStates error, got %v", err)
 	}
 }
+
+// A sibling offer can panic before beginStep has a chance to check the
+// budget. The first path must be the only one counted and traced.
+func TestMaxRunsBeforeSibling(t *testing.T) {
+	for _, compact := range []bool{false, true} {
+		for _, sibling := range []string{"actor", "delay", "none"} {
+			m := tableMachine()
+			pick := m.Actors - 1
+			if sibling == "actor" {
+				pick--
+			}
+			offer := func(s *tableState, id int) (string, int) {
+				if s.Done[pick] {
+					return "", 0
+				}
+				if id < pick {
+					return "", 0
+				}
+				if id > pick {
+					panic("offered sibling")
+				}
+				return "one", 1
+			}
+			m.Offer = func(s tableState, id int) (string, int) { return offer(&s, id) }
+			m.Mutation.Offer = offer
+			if sibling == "delay" {
+				m.Delay = func(s tableState) time.Duration {
+					if !s.Done[pick] {
+						panic("offered delay")
+					}
+					return 0
+				}
+			}
+			traces := 0
+			stats, err := m.Explore(Options{Compact: compact, MaxRuns: 1, Trace: func([]Choice) { traces++ }})
+			if err != nil || stats.Runs != 1 || traces != 1 || stats.Complete != (sibling == "none") {
+				t.Errorf("compact=%t sibling=%s: %d traces, %+v, %v", compact, sibling, traces, stats, err)
+			}
+		}
+	}
+}
