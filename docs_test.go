@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"io"
 	"io/fs"
@@ -205,6 +206,16 @@ func snippetPackage(code string) string {
 	return f.Name.Name
 }
 
+// A malformed package clause still starts a complete example. Use the
+// first token so license comments and leading blank lines are harmless.
+func startsPackage(code string) bool {
+	var scan scanner.Scanner
+	file := token.NewFileSet().AddFile("", -1, len(code))
+	scan.Init(file, []byte(code), nil, 0)
+	_, tok, _ := scan.Scan()
+	return tok == token.PACKAGE
+}
+
 // goSnippets assembles Go examples from fenced blocks and applies any function
 // replacements.
 func goSnippets(t *testing.T) []snippet {
@@ -267,8 +278,8 @@ func parseSnippets(file string, f io.Reader) ([]snippet, error) {
 					return nil, fmt.Errorf("%s:%d: %v", file, cur.line, err)
 				}
 				cur.code, cur.pkg = code, base.pkg
-			case len(flags) != 0:
-				return nil, fmt.Errorf("%s:%d: annotated example needs a valid package clause", file, cur.line)
+			case len(flags) != 0 || startsPackage(cur.code):
+				return nil, fmt.Errorf("%s:%d: example needs a valid package clause", file, cur.line)
 			default:
 				cur = nil
 			}
@@ -291,7 +302,7 @@ func parseSnippets(file string, f io.Reader) ([]snippet, error) {
 	if err := scan.Err(); err != nil {
 		return nil, err
 	}
-	if cur != nil && len(flags) != 0 {
+	if cur != nil {
 		return nil, fmt.Errorf("%s:%d: unclosed Go example", file, cur.line)
 	}
 	if log != nil {
@@ -553,6 +564,14 @@ func TestSnippetPackage(t *testing.T) {
 	for code, want := range map[string]string{"package queue // example": "queue", "package\tqueue  ": "queue", "\npackage queue": "queue", "q := 1": ""} {
 		if got := snippetPackage(code); got != want {
 			t.Errorf("%q: got %q, want %q", code, got, want)
+		}
+	}
+}
+
+func TestUnannotatedExamples(t *testing.T) {
+	for _, block := range []string{"package 123\n```", "// comment\npackage !\n```", "package q", "x := 1"} {
+		if _, err := parseSnippets("lesson.md", strings.NewReader("```go\n"+block)); err == nil || !strings.Contains(err.Error(), "lesson.md:2:") {
+			t.Errorf("%q: expected source error, got %v", block, err)
 		}
 	}
 }
