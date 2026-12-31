@@ -82,14 +82,13 @@ func rewrite(build gosource.Build, inputs []input, dir string) (edits map[string
 		s.files = append(s.files, f)
 	}
 	s.info = types.Info{
-		FileVersions: make(map[*ast.File]string),
-		Defs:         make(map[*ast.Ident]types.Object),
-		Uses:         make(map[*ast.Ident]types.Object),
-		Types:        make(map[ast.Expr]types.TypeAndValue),
-		Selections:   make(map[*ast.SelectorExpr]*types.Selection),
-		Instances:    make(map[*ast.Ident]types.Instance),
-		Scopes:       make(map[ast.Node]*types.Scope),
-		Implicits:    make(map[ast.Node]types.Object),
+		Defs:       make(map[*ast.Ident]types.Object),
+		Uses:       make(map[*ast.Ident]types.Object),
+		Types:      make(map[ast.Expr]types.TypeAndValue),
+		Selections: make(map[*ast.SelectorExpr]*types.Selection),
+		Instances:  make(map[*ast.Ident]types.Instance),
+		Scopes:     make(map[ast.Node]*types.Scope),
+		Implicits:  make(map[ast.Node]types.Object),
 	}
 	s.importer = build.Importer(dir, s.fs, s.files)
 	sizes, err := build.Sizes(dir)
