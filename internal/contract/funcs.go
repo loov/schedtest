@@ -893,18 +893,34 @@ func nestedReference(t types.Type) bool {
 
 // A copied struct or array can retain references in any of its parts.
 func storedReference(t types.Type) bool {
-	switch u := t.Underlying().(type) {
-	case *types.Array:
-		return storedReference(u.Elem())
-	case *types.Struct:
-		for field := range u.Fields() {
-			if storedReference(field.Type()) {
-				return true
-			}
+	return copiedPart(t, nil, func(t types.Type) bool { return sharesStorage(t) || holdsFunc(t) })
+}
+
+// copiedPart searches the fields and leaves copied with a value. The
+// same struct can occur at exponentially many paths. Check every field
+// declaration but descend into each type only once.
+func copiedPart(t types.Type, field func(*types.Var) bool, leaf func(types.Type) bool) bool {
+	seen := map[types.Type]bool{}
+	var visit func(types.Type) bool
+	visit = func(t types.Type) bool {
+		if seen[t] {
+			return false
 		}
-		return false
+		seen[t] = true
+		switch u := t.Underlying().(type) {
+		case *types.Array:
+			return u.Len() > 0 && visit(u.Elem())
+		case *types.Struct:
+			for f := range u.Fields() {
+				if field != nil && field(f) || visit(f.Type()) {
+					return true
+				}
+			}
+			return false
+		}
+		return leaf != nil && leaf(t)
 	}
-	return sharesStorage(t) || holdsFunc(t)
+	return visit(t)
 }
 
 // sliceValues describes the elements written by append or copy. A

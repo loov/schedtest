@@ -763,7 +763,7 @@ func (f *countedField) Underlying() types.Type {
 	return f.Type.Underlying()
 }
 
-// TestRepeatedFields checks old and snapshot on repeated nested structs.
+// Repeated nested structs should need work proportional to the type graph.
 func TestRepeatedFields(t *testing.T) {
 	leaf := &countedField{Type: types.Typ[types.Int]}
 	var tree types.Type = leaf
@@ -773,8 +773,27 @@ func TestRepeatedFields(t *testing.T) {
 			types.NewField(0, nil, "B", tree, false),
 		}, nil)
 	}
-	if !copiesWhole(tree) || leaf.visits != 1 {
-		t.Fatalf("visited the same field %d times", leaf.visits)
+	for _, tc := range []struct {
+		name  string
+		check func(types.Type) bool
+		want  bool
+	}{
+		{"copies", copiesWhole, true},
+		{"reference", storedReference, false},
+		{"aggregate", func(t types.Type) bool { return newWrites().aggregate(t, fieldViews{}) }, false},
+	} {
+		leaf.visits = 0
+		tc.check(leaf)
+		wantVisits := leaf.visits
+		leaf.visits = 0
+		if got := tc.check(tree); got != tc.want || leaf.visits != wantVisits {
+			t.Errorf("%s returned %t with %d leaf visits, want %t with %d", tc.name, got, leaf.visits, tc.want, wantVisits)
+		}
+	}
+	writes := newWrites()
+	writes.fields.add([]*types.Var{tree.(*types.Struct).Field(1)})
+	if !writes.aggregate(tree, fieldViews{}) {
+		t.Error("missed a write to the second field of the same type")
 	}
 }
 

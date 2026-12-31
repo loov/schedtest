@@ -412,18 +412,9 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews, variables
 // Copying a whole value reads its inline fields even if no selector
 // names them. A pointer or slice inside it only copies a reference.
 func (w *guardedWrites) aggregate(t types.Type, views fieldViews) bool {
-	switch u := t.Underlying().(type) {
-	case *types.Array:
-		return u.Len() > 0 && w.aggregate(u.Elem(), views)
-	case *types.Struct:
-		for f := range u.Fields() {
-			path := []*types.Var{f.Origin()}
-			if w.overlaps(path, views, access{}) || w.aggregate(f.Type(), views) {
-				return true
-			}
-		}
-	}
-	return false
+	return copiedPart(t, func(f *types.Var) bool {
+		return w.overlaps([]*types.Var{f.Origin()}, views, access{})
+	}, nil)
 }
 
 // fieldWrites indexes writes by the fields leading to them. A nil
