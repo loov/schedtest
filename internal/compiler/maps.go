@@ -370,8 +370,6 @@ func (m *table) slot(key ssa.Value) int {
 
 func (m *table) emitSlots(c *compiler) {
 	t := m.name
-	c.line("type %sEntry struct{v %s;ok bool}", t, m.elem)
-	c.line("type %s [%d]%sEntry", t, len(m.keys), t)
 	c.line("func(m *%s)find(k %s)*%sEntry{switch k{", t, m.key, t)
 	for i, k := range m.keys {
 		c.line("case %s:return &m[%d]", k.ExactString(), i)
@@ -384,35 +382,42 @@ func (m *table) emitSlots(c *compiler) {
 }
 
 func (m *table) emit(c *compiler) {
+	t := m.typ(false)
+	if m.slots() {
+		entry := t.Underlying().(*types.Array).Elem()
+		c.line("type %s %s", entry, entry.Underlying())
+	}
+	c.line("type %s %s", t, t.Underlying())
 	if m.slots() {
 		m.emitSlots(c)
 		return
 	}
-	cursor := ""
 	if m.iter {
-		cursor = m.name + "Iter"
+		cursor := m.typ(true)
+		c.line("type %s %s", cursor, cursor.Underlying())
 	}
-	emitTable(c.line, m.name, cursor, m.key.String(), m.elem.String(), m.key.(*types.Basic).Info()&types.IsBoolean != 0, m.capacity)
+	m.emitTable(c.line)
 }
 
-// Mirror the generated types so layout and spills use their actual size.
+// Use one schema for declarations, spill layout and lane comparisons.
 func (m *table) typ(cursor bool) types.Type {
-	name := m.name
+	field := func(name string, t types.Type) *types.Var {
+		return types.NewField(token.NoPos, nil, name, t, false)
+	}
+	named := func(suffix string, t types.Type) types.Type {
+		return types.NewNamed(types.NewTypeName(token.NoPos, nil, m.name+suffix, nil), t, nil)
+	}
 	if m.slots() {
-		entry := types.NewStruct([]*types.Var{types.NewField(token.NoPos, nil, "v", m.elem, false), types.NewField(token.NoPos, nil, "ok", types.Typ[types.Bool], false)}, nil)
-		return types.NewNamed(types.NewTypeName(token.NoPos, nil, name, nil), types.NewArray(entry, int64(len(m.keys))), nil)
+		entry := named("Entry", types.NewStruct([]*types.Var{field("v", m.elem), field("ok", types.Typ[types.Bool])}, nil))
+		return named("", types.NewArray(entry, int64(len(m.keys))))
 	}
-	keys := types.NewArray(m.key, int64(m.capacity))
-	fields := []types.Type{types.Typ[types.Int], keys, types.NewArray(m.elem, int64(m.capacity))}
+	keys := field("keys", types.NewArray(m.key, int64(m.capacity)))
+	n := field("n", types.Typ[types.Int])
 	if cursor {
-		name += "Iter"
-		fields = []types.Type{keys, types.Typ[types.Int], types.Typ[types.Int]}
+		return named("Iter", types.NewStruct([]*types.Var{keys, n, field("i", types.Typ[types.Int])}, nil))
 	}
-	var vars []*types.Var
-	for i, t := range fields {
-		vars = append(vars, types.NewField(token.NoPos, nil, fmt.Sprintf("F%d", i), t, false))
-	}
-	return types.NewNamed(types.NewTypeName(token.NoPos, nil, name, nil), types.NewStruct(vars, nil), nil)
+	values := field("values", types.NewArray(m.elem, int64(m.capacity)))
+	return named("", types.NewStruct([]*types.Var{n, keys, values}, nil))
 }
 
 // The SSA extracts need not be consecutive. Assign all projections
@@ -501,11 +506,11 @@ func mapLoopTrips(tail, head, block *ssa.BasicBlock) (int, bool) {
 
 // emitTable writes a sorted, comparable map and an optional iterator.
 // The caller bounds the number of distinct keys across every schedule.
-func emitTable(line func(string, ...any), t, cursor, k, v string, boolean bool, capacity int) {
-	line("type %s struct{n int; keys [%d]%s; values [%d]%s}", t, capacity, k, capacity, v)
+func (m *table) emitTable(line func(string, ...any)) {
+	t, k, v := m.name, m.key, m.elem
 	line("func(m *%s)find(k %s)(int,bool){", t, k)
 	less := "m.keys[i]<k"
-	if boolean {
+	if m.key.(*types.Basic).Info()&types.IsBoolean != 0 {
 		less = "!m.keys[i] && k"
 	}
 	line("i:=0;for i<m.n && %s{i++}", less)
@@ -528,12 +533,11 @@ func emitTable(line func(string, ...any), t, cursor, k, v string, boolean bool, 
 	// reserved capacity is already zero, even on a sparse table.
 	line("clear(m.keys[m.n:m.n+1])")
 	line("clear(m.values[m.n:m.n+1])}")
-	if cursor == "" {
+	if !m.iter {
 		return
 	}
 	// Range freezes the key list only. A resumed Next must see the
 	// current value of a key and skip keys that have disappeared.
-	line("type %s struct{keys [%d]%s; n,i int}", cursor, capacity, k)
-	line("func(m *%s)next(it *%s)(ok bool,k %s,v %s){", t, cursor, k, v)
+	line("func(m *%s)next(it *%sIter)(ok bool,k %s,v %s){", t, t, k, v)
 	line("for it.i<it.n{key:=it.keys[it.i];it.i++;if val,found:=m.get(key);found{return true,key,val}};return}")
 }
