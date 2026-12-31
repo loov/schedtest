@@ -116,3 +116,66 @@ func TestSharedOperandOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestScenarioHelperScope(t *testing.T) {
+	meta, err := gosource.List("internal/modeltest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(meta.Dir, "helpers_test.go")
+	const source = `package modeltest
+import st "github.com/loov/schedtest"
+var g, h, k, l, m, n int
+var inactive, closure, active, activeArray, unknown int
+func unused(*S) { inactive++ }
+func used(*S) { active++ }
+func maybe(*S) { unknown++ }
+func table(i int) {
+	fs := []func(*S){unused, used}
+	pass(fs[1])
+	type setup func(*S)
+	a := [...]setup{func(*S){ closure += i }, func(*S){ activeArray += i }}
+	pass(a[1])
+	other := []func(*S){maybe, used}
+	pass(other[i])
+}
+type S = st.Scenario
+func init() { initialize(nil) }
+func initialize(*S) { g++ }
+func direct(*S) { h++ }
+func pass(f func(*S)) { f(nil) }
+func indirect(*S) { k++ }
+func generic[T any](*S, T) { l++ }
+type worker int
+func (worker) update(*S) { m++ }
+func TestHelpers() {
+	table(0)
+	direct(nil)
+	pass(indirect)
+	generic(nil, 1)
+	worker(0).update(nil)
+	st.Compile(func(s *S) { n++ })
+}
+`
+	pkg, err := loadOverlay(meta, []string{file}, map[string][]byte{file: []byte(source)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newScope(pkg)
+	if !slices.Contains(s.initUsers[pkg.Var("g")], pkg.Func("initialize")) {
+		t.Error("missed initializer")
+	}
+	for _, name := range []string{"h", "k", "l", "m", "active", "activeArray", "unknown"} {
+		if len(s.preRunUsers[pkg.Var(name)]) == 0 {
+			t.Errorf("missed write to %s", name)
+		}
+	}
+	for _, name := range []string{"inactive", "closure"} {
+		if len(s.preRunUsers[pkg.Var(name)]) != 0 {
+			t.Errorf("followed unread setup writing %s", name)
+		}
+	}
+	if len(s.preRunUsers[pkg.Var("n")]) != 0 {
+		t.Error("followed the setup passed to Compile")
+	}
+}

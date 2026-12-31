@@ -17,8 +17,7 @@ import (
 // testCode returns the functions that test, benchmark, fuzz and example
 // functions in scope, or main in a program, can run outside a scenario:
 // everything they name, the methods of the values they convert to
-// interfaces, and those methods of values boxed by initialization that they
-// can call, except functions that take a *Scenario and what only those name.
+// interfaces, and the methods they can call on values boxed by initialization.
 func (s *initScope) testCode() []*ssa.Function {
 	var roots []*ssa.Function
 	for _, fn := range s.other {
@@ -54,10 +53,10 @@ func testEntry(fn *ssa.Function) bool {
 	return false
 }
 
-// takesScenario reports whether fn has a *Scenario parameter, as the
+// takesScenario reports whether sig has a *Scenario parameter, as the
 // scenario functions passed to Compile and Check do.
-func takesScenario(fn *ssa.Function) bool {
-	for param := range fn.Signature.Params().Variables() {
+func takesScenario(sig *types.Signature) bool {
+	for param := range sig.Params().Variables() {
 		if scenarioPointer(param.Type()) {
 			return true
 		}
@@ -282,8 +281,8 @@ type boxedMethod struct {
 // methods that the code can call on the values it converts to interfaces
 // and on those in s.boxed, and what those methods name in turn. The last
 // result lists all methods of the values the code converts. It leaves out
-// functions that take a *Scenario, and those that initialization only
-// assigns to a package variable, which it records in s.stored.
+// setups only passed to the compiler and functions that initialization
+// only assigns to a package variable, which it records in s.stored.
 //
 // A method counts when an interface call in the code uses its name. Test
 // code can also hand a value to a library such as net/http, whose calls are
@@ -296,7 +295,7 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 	var list []*ssa.Function
 	seen := map[*ssa.Function]bool{}
 	add := func(fn *ssa.Function) {
-		if fn == nil || seen[fn] || takesScenario(fn) {
+		if fn == nil || seen[fn] {
 			return
 		}
 		// Only importers can name the global during their own init.
@@ -312,6 +311,29 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		}
 		seen[fn] = true
 		list = append(list, fn)
+	}
+	// A test can store a setup in a table without running it. Follow
+	// direct calls unconditionally. For indirect calls remember only
+	// functions matching a signature the host actually invokes.
+	var setups []*ssa.Function
+	var invokes []*types.Signature
+	tables := setupTables{}
+	mention := func(fn, callee *ssa.Function, use ssa.Instruction) {
+		if seen[fn] {
+			return
+		}
+		if !takesScenario(fn.Signature) {
+			add(fn)
+			return
+		}
+		// Passing a setup directly to the schedtest API does not
+		// expose it to indirect calls in test helpers.
+		if callee != nil && callee.Pkg != nil && callee.Pkg.Pkg.Path() == "github.com/loov/schedtest" {
+			return
+		}
+		if !tables.unread(use) {
+			setups = append(setups, fn)
+		}
 	}
 	// Both initializer and test roots come from maps. Visit them in
 	// source order within each package so the first reported writer
@@ -400,8 +422,18 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 			var mentioned, stored []*ssa.Function
 			for _, block := range list[next].Blocks {
 				for _, ins := range block.Instrs {
-					if call, ok := ins.(ssa.CallInstruction); ok && call.Common().IsInvoke() {
-						called[call.Common().Method.Name()] = true
+					var callee *ssa.Function
+					if call, ok := ins.(ssa.CallInstruction); ok {
+						c := call.Common()
+						callee = c.StaticCallee()
+						switch {
+						case c.IsInvoke():
+							called[c.Method.Name()] = true
+						case callee != nil:
+							add(callee)
+						case takesScenario(c.Signature()):
+							invokes = append(invokes, c.Signature())
+						}
 					}
 					if box, ok := ins.(*ssa.MakeInterface); ok {
 						c := conversion{t: box.X.Type()}
@@ -423,13 +455,10 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 					if g, fn := storedFunction(ins); fn != nil && !test && !reads[g] {
 						s.stored[g] = append(s.stored[g], fn)
 						stored = append(stored, fn)
-						if call, ok := ins.(*ssa.Call); ok {
-							add(call.Call.StaticCallee())
-						}
 						continue
 					}
 					if ref, ok := ins.(*ssa.DebugRef); ok {
-						if fn, ok := ref.X.(*ssa.Function); ok {
+						if fn, ok := ref.X.(*ssa.Function); ok && !takesScenario(fn.Signature) {
 							mentioned = append(mentioned, fn)
 						}
 						continue
@@ -446,7 +475,7 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 							if obj := x.Object(); obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "reflect" && obj.Name() == "TypeFor" && len(x.TypeArgs()) == 1 {
 								record(x.Prog, conversion{t: x.TypeArgs()[0], addressable: true})
 							}
-							add(x)
+							mention(x, callee, ins)
 						case *ssa.Global:
 							if store == nil || store.Addr != x {
 								reads[x] = true
@@ -455,7 +484,7 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 									escapes[x] = !ok || boxUsage(load, load.Type(), map[ssa.Value]bool{}) != boxPrinted
 								}
 								for _, fn := range s.stored[x] {
-									add(fn)
+									mention(fn, nil, ins)
 								}
 							}
 						}
@@ -466,6 +495,11 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 				if !slices.Contains(stored, fn) {
 					add(fn)
 				}
+			}
+		}
+		for _, fn := range setups {
+			if slices.ContainsFunc(invokes, func(sig *types.Signature) bool { return types.Identical(fn.Signature, sig) }) {
+				add(fn)
 			}
 		}
 		if named == 0 {
@@ -493,6 +527,94 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		}
 	}
 	return list[:named:named], list[named:], boxed
+}
+
+// setupTables records the slots read from each local callback table.
+// A nil set means the table escapes or an index is unknown.
+type setupTables map[*ssa.Alloc]map[int64]bool
+
+// unread reports whether this use only stores a setup in unread slots.
+// Include closures and conversions to named function types in the proof.
+func (tables setupTables) unread(use ssa.Instruction) bool {
+	switch op := use.(type) {
+	case *ssa.DebugRef:
+		return true
+	case *ssa.MakeClosure, *ssa.ChangeType:
+		for _, ref := range *op.(ssa.Value).Referrers() {
+			if !tables.unread(ref) {
+				return false
+			}
+		}
+		return true
+	case *ssa.Store:
+		addr, ok := op.Addr.(*ssa.IndexAddr)
+		if !ok {
+			return false
+		}
+		array, ok := addr.X.(*ssa.Alloc)
+		index, constant := addr.Index.(*ssa.Const)
+		if !ok || !constant {
+			return false
+		}
+		read, seen := tables[array]
+		if !seen {
+			read = tableReads(array)
+			tables[array] = read
+		}
+		return read != nil && !read[index.Int64()]
+	}
+	return false
+}
+
+func tableReads(array *ssa.Alloc) map[int64]bool {
+	read := map[int64]bool{}
+	seen := map[ssa.Value]bool{}
+	work := []ssa.Value{array}
+	for i := 0; i < len(work); i++ {
+		x := work[i]
+		if seen[x] {
+			continue
+		}
+		seen[x] = true
+		for _, ref := range *x.Referrers() {
+			switch op := ref.(type) {
+			case *ssa.DebugRef:
+			case *ssa.UnOp:
+				// An array literal can be copied into a local variable.
+				if _, ok := op.Type().Underlying().(*types.Array); !ok {
+					return nil
+				}
+				work = append(work, op)
+			case *ssa.Store:
+				if op.Val == x {
+					dst, ok := op.Addr.(*ssa.Alloc)
+					if !ok {
+						return nil
+					}
+					work = append(work, dst)
+				}
+			case *ssa.Slice:
+				if op.Low != nil {
+					return nil
+				}
+				work = append(work, op)
+			case *ssa.IndexAddr:
+				index, ok := op.Index.(*ssa.Const)
+				if !ok {
+					return nil
+				}
+				for _, use := range *op.Referrers() {
+					if store, ok := use.(*ssa.Store); !ok || store.Addr != op {
+						read[index.Int64()] = true
+						break
+					}
+				}
+			default:
+				return nil
+			}
+		}
+	}
+	return read
 }
 
 // boxedGlobal returns the sole destination of a box stored directly
