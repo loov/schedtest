@@ -61,7 +61,7 @@ func (b Build) TestInputs(dir, tag string, observe func(string), variants ...map
 	if err != nil {
 		return zero, err
 	}
-	if err := json.NewEncoder(h).Encode([]any{runtime.Version(), root, settings(), linked, env, keyFlags, keyOverlay, b.Fuzz}); err != nil {
+	if err := json.NewEncoder(h).Encode([]any{runtime.Version(), root, settings(), linked, env, keyFlags, keyOverlay, b.Fuzz, b.CoverMode}); err != nil {
 		return zero, err
 	}
 	// Ordinary test binaries omit VCS stamping. A standalone

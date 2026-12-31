@@ -33,10 +33,11 @@ import (
 // The zero Build follows the environment and, unless Installed is set, the
 // flags this binary was built with.
 type Build struct {
-	Context  context.Context // stops the go command, or nil
-	CacheDir string          // override GOCACHE for an isolated build
-	Flags    []string        // go build flags, such as -tags=integration
-	Fuzz     bool            // instrument the test binary for coverage-guided fuzzing
+	Context   context.Context // stops the go command, or nil
+	CacheDir  string          // override GOCACHE for an isolated build
+	Flags     []string        // go build flags, such as -tags=integration
+	Fuzz      bool            // instrument the test binary for coverage-guided fuzzing
+	CoverMode string          // testing.CoverMode of the package test host
 }
 
 // Installed marks a command that was built on its own, such as schedtest. It
@@ -251,14 +252,15 @@ func (b Build) listKey(dir, path string) (listKey, error) {
 // it assumes unchanged files and go env defaults for that lifetime.
 type TestKey struct {
 	listKey
-	fuzz bool
+	fuzz      bool
+	coverMode string
 }
 
 // TestKey includes the settings used for package selection and any
 // additional instrumentation requested by the test driver.
 func (b Build) TestKey(dir string) (TestKey, error) {
 	k, err := b.listKey(dir, ".")
-	return TestKey{k, b.Fuzz}, err
+	return TestKey{k, b.Fuzz, b.CoverMode}, err
 }
 
 // Match lists the packages that a pattern names in the working directory.
@@ -855,6 +857,11 @@ func (b Build) TestBinary(dir, out, overlay, tag string, files map[string]string
 		return err
 	}
 	args := append([]string{"test", "-c"}, b.TestFlags(env, tag)...)
+	if b.CoverMode != "" {
+		// The host delegates its coverage directory and profile to this
+		// binary. Instrument only go test, not the go list for its inputs.
+		args = append(args, "-cover", "-covermode="+b.CoverMode)
+	}
 	if b.Fuzz {
 		// Only the presence of -fuzz affects instrumentation. The test
 		// driver receives the original selector when the binary runs.

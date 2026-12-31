@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/loov/schedtest/internal/command"
@@ -127,6 +128,10 @@ func packageTestBinary(ctx context.Context, dir string, variants []TestVariant, 
 		slices.SortFunc(sites, func(x, y variantOwner) int { return cmp.Or(cmp.Compare(x.file, y.file), cmp.Compare(x.line, y.line)) })
 		sources[i].owners = slices.Compact(sites)
 	}
-	b := gosource.Build{Context: ctx, Fuzz: packageFlag(os.Args[1:], "test.fuzz") != ""}
+	b := gosource.Build{
+		Context:   ctx,
+		Fuzz:      packageFlag(os.Args[1:], "test.fuzz") != "",
+		CoverMode: testing.CoverMode(),
+	}
 	return loadOrBuildChild(b, dir, sources, func(...any) {}, inputs)
 }
