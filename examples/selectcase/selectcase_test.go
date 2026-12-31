@@ -7,22 +7,23 @@ import (
 )
 
 // expectAtEnd checks a named predicate at the end of each path.
-// Starting the script at the terminal state avoids replaying its steps.
 func expectAtEnd(t *testing.T, m schedtest.Machine[schedtest.ModelState], name string, opts schedtest.Options) {
 	t.Helper()
 	done := false
-	var script schedtest.Script
-	script.Expect(name)
+	holds, ok := schedtest.LookupPredicate(m, name)
+	if !ok {
+		t.Fatalf("missing predicate %q", name)
+	}
 	checked := m
 	checked.Terminal = func(s schedtest.ModelState) error {
 		if err := m.Terminal(s); err != nil {
 			return err
 		}
 		done = true
-		view := m
-		view.Initial = s
-		_, err := script.Resolve(view)
-		return err
+		if !holds(s) {
+			return schedtest.Violation(name)
+		}
+		return nil
 	}
 	checked.Search(t, opts)
 	if opts.Schedule != "" && !done {
