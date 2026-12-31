@@ -238,6 +238,7 @@ type compiler struct {
 	initCode             []string
 	operands             func(*ssa.Function) (*flow.Order, error)
 	ordered              map[*ssa.BasicBlock][]ssa.Instruction
+	pruned               map[ssa.Instruction]bool
 	moved                map[ssa.Instruction]*ssa.BasicBlock
 	appends              map[*ssa.Call][]*ssa.Store
 	growing              map[*cell]int
@@ -360,7 +361,7 @@ func (c *compiler) variable(v ssa.Value) {
 		if _, index := use.(*ssa.IndexAddr); index && c.omit[use] {
 			continue
 		}
-		if c.misuses[use] != "" || len(c.containing(use)) == 0 {
+		if c.misuses[use] != "" || c.pruned[use] {
 			continue
 		}
 		if _, cell := v.(*ssa.Alloc); cell && c.nodes.values[v] == nil && !c.refs.values[v] && (c.views.pool == nil || c.views.pool.alloc != v) {
@@ -452,7 +453,7 @@ func (c *compiler) scan(fn *ssa.Function) error {
 						return at(fn, x.Pos(), "configured call in check")
 					}
 					for _, use := range *x.Referrers() {
-						if _, debug := use.(*ssa.DebugRef); !debug {
+						if _, debug := use.(*ssa.DebugRef); !debug && !c.pruned[use] {
 							return at(fn, x.Pos(), "result of configured call must be discarded")
 						}
 					}

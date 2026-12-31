@@ -93,6 +93,19 @@ func (c *compiler) containing(ins ssa.Instruction) []ssa.Instruction {
 	return c.code(ins.Block())
 }
 
+// Keep the SSA intact. Referrers still lists uses in the discarded
+// suffix, so record which instructions no longer need their operands.
+func (c *compiler) truncate(b *ssa.BasicBlock, n int) {
+	code := c.code(b)
+	for _, ins := range code[n:] {
+		if c.pruned == nil {
+			c.pruned = make(map[ssa.Instruction]bool)
+		}
+		c.pruned[ins] = true
+	}
+	c.ordered[b] = code[:n]
+}
+
 // SSA retains branches guarded by compile-time flags. A disabled path
 // may refer to a callback whose body was never included in the model.
 // Share the filtered instruction stream without modifying the SSA.
@@ -109,7 +122,7 @@ func (c *compiler) prune(fn *ssa.Function) {
 		// sites, otherwise Resume includes unreachable Go statements.
 		for i, ins := range c.code(b) {
 			if x, ok := ins.(*ssa.Call); ok && c.terminalCall(x) {
-				c.ordered[b] = c.code(b)[:i+1]
+				c.truncate(b, i+1)
 				return
 			}
 		}
@@ -133,7 +146,7 @@ func (c *compiler) prune(fn *ssa.Function) {
 	}
 	for _, b := range fn.Blocks {
 		if !live[b.Index] {
-			c.ordered[b] = nil
+			c.truncate(b, 0)
 		}
 	}
 }
