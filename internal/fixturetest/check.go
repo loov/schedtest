@@ -68,12 +68,8 @@ func graph(t *testing.T, setup Setup, shared bool, want Expected) {
 // Partition checks the graph before and after symmetry reduction.
 // Set RejectedSwap to -1 for a valid symmetry. A nonzero Runs count
 // requests the ordinary graph check as well.
-type Partition struct {
-	States, Steps, Reduced, Edges int
-	Runs, Paths                   int
-	RejectedSwap                  int
-	DropLiteral                   bool
-}
+type Partition = fixtureargs.Lanes
+type Counts = fixtureargs.Counts
 
 func LaneGraph(t *testing.T, setup Setup, want Partition) {
 	t.Helper()

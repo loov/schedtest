@@ -9,9 +9,14 @@ type Graph struct {
 	CrosscheckSteps                   int // override the step budget for the managed reference
 }
 
+type Counts struct {
+	States, Steps, Reduced, Edges int
+}
+
 type Lanes struct {
 	States, Steps, Reduced, Edges int
-	DropLiteral                   bool
+	Runs, Paths                   int
+	ManagedCounts                 Counts // nonzero when the snapshot merges additional states
 	RejectedSwap                  int
 }
 

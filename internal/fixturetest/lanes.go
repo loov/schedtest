@@ -65,6 +65,8 @@ func (c Lanes[S]) Compare(t *testing.T) {
 			t.Fatal("model swap", c.RejectedSwap, got, err)
 		}
 	}
+	managed := c.ManagedCounts
+	projection := managed != (fixtureargs.Counts{})
 	type pair struct {
 		a st.ModelState
 		b S
@@ -85,7 +87,7 @@ func (c Lanes[S]) Compare(t *testing.T) {
 			}
 			continue
 		}
-		if old, ok := reverse[b]; ok && !c.DropLiteral {
+		if old, ok := reverse[b]; ok && !projection {
 			t.Fatal("extra merge", old, a, b)
 		}
 		forward[a], reverse[b] = b, a
@@ -93,7 +95,7 @@ func (c Lanes[S]) Compare(t *testing.T) {
 		if old, ok := reduced[ca]; ok && old != cb {
 			t.Fatal("lost symmetry", old, cb)
 		}
-		if old, ok := classes[cb]; ok && old != ca && !c.DropLiteral {
+		if old, ok := classes[cb]; ok && old != ca && !projection {
 			t.Fatal("extra symmetry", old, ca, cb)
 		}
 		reduced[ca], classes[cb] = cb, ca
@@ -103,7 +105,7 @@ func (c Lanes[S]) Compare(t *testing.T) {
 		leaf := true
 		for i := range m.Actors {
 			ma, fb := m.Representative(a, i), f.Representative(b, i)
-			if ma != fb && (!c.DropLiteral || fb) {
+			if ma != fb && (!projection || fb) {
 				t.Fatal("representative", i, b)
 			}
 			l, n := m.Offer(a, i)
@@ -130,8 +132,9 @@ func (c Lanes[S]) Compare(t *testing.T) {
 	// Traverse every model state above, including both sides of
 	// each extra merge. The same compiled state must match all
 	// offers and successors of every state that maps to it.
-	if c.DropLiteral && (len(forward) != 81 || len(reverse) != 49 || len(reduced) != 45 || len(classes) != 28) {
-		t.Fatal("literal projection", len(forward), len(reverse), len(reduced), len(classes))
+	if projection && (len(forward) != managed.States+1 || len(reverse) != c.States+1 ||
+		len(reduced) != managed.Reduced+1 || len(classes) != c.Reduced+1) {
+		t.Fatal("state projection", len(forward), len(reverse), len(reduced), len(classes))
 	}
 	for _, sym := range []bool{false, true} {
 		want, err := m.Explore(st.Options{Symmetry: sym, Graph: new(st.StateGraph)})
@@ -139,12 +142,12 @@ func (c Lanes[S]) Compare(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := f.Explore(st.Options{Symmetry: sym, Graph: new(st.StateGraph)})
-		if c.DropLiteral {
-			states, steps := 80, 198
+		if projection {
+			states, steps := managed.States, managed.Steps
 			if sym {
-				states, steps = 44, 99
+				states, steps = managed.Reduced, managed.Edges
 			}
-			if err != nil || !got.Complete || want.States != states || want.Steps != steps {
+			if err != nil || !got.Complete || !want.Complete || want.States != states || want.Steps != steps {
 				t.Fatal(sym, got, want, err)
 			}
 			continue

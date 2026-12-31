@@ -335,7 +335,7 @@ func TestTypedLaneChannels(t *testing.T) {
 
 func TestTypedLaneComparisons(t *testing.T) {
 	compared := partitions(48, 126, 27, 63)
-	compared.lanes.DropLiteral = true
+	compared.lanes.ManagedCounts = fixtureargs.Counts{States: 80, Steps: 198, Reduced: 44, Edges: 99}
 	checkTyped(t, laneDir, false, []typedFixture{
 		{"Compared", compared},
 		{"ComparedLoop", partitions(48, 98, 27, 49)},

@@ -24,7 +24,7 @@ func TestLanePartitions(t *testing.T) {
 	fixturetest.LaneGraph(t, Select, fixturetest.Partition{States: 79, Steps: 144, Reduced: 41, Edges: 75, RejectedSwap: -1})
 	fixturetest.LaneGraph(t, CloseAfterSend, fixturetest.Partition{States: 35, Steps: 70, Reduced: 21, Edges: 39, RejectedSwap: -1})
 	// Only the managed frame retains the literal at the next Step.
-	fixturetest.LaneGraph(t, Compared, fixturetest.Partition{States: 48, Steps: 126, Reduced: 27, Edges: 63, RejectedSwap: -1, DropLiteral: true})
+	fixturetest.LaneGraph(t, Compared, fixturetest.Partition{States: 48, Steps: 126, Reduced: 27, Edges: 63, RejectedSwap: -1, ManagedCounts: fixturetest.Counts{States: 80, Steps: 198, Reduced: 44, Edges: 99}})
 	fixturetest.LaneGraph(t, ComparedLoop, fixturetest.Partition{States: 48, Steps: 98, Reduced: 27, Edges: 49, RejectedSwap: -1})
 	fixturetest.LaneGraph(t, Pairs, fixturetest.Partition{States: 143, Steps: 264, Reduced: 77, Edges: 132, RejectedSwap: -1})
 	fixturetest.LaneGraph(t, Shapes, fixturetest.Partition{States: 63, Steps: 144, Reduced: 35, Edges: 75, RejectedSwap: -1})
