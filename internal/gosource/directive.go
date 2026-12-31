@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // directives names every //schedtest: directive. The model compiler and
@@ -40,7 +41,7 @@ func directive(text string) (name, args string, ok bool) {
 	if !ok {
 		return "", "", false
 	}
-	if i := strings.IndexAny(rest, " \t\r\n"); i >= 0 {
+	if i := strings.IndexFunc(rest, unicode.IsSpace); i >= 0 {
 		return rest[:i], strings.TrimSpace(rest[i:]), true
 	}
 	return rest, "", true

@@ -155,6 +155,8 @@ func TestDirective(t *testing.T) {
 	}{
 		{"//schedtest:assert x == 2", "assert", "x == 2", true},
 		{"//schedtest:requires\t n > 0 ", "requires", "n > 0", true},
+		{"//schedtest:assert\u2003true", "assert", "true", true},
+		{"//schedtest:assert\ftrue", "assert", "true", true},
 		{"//schedtest:native", "native", "", true},
 		{"// schedtest:native", "", "", false},
 	} {
