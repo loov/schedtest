@@ -260,18 +260,22 @@ lanes](performance.md#indexed-slices), as long as the search is serial and has
 no path limit, time limit, trace, graph or verification. Dynamic order runs
 without Symmetry.
 
-- Entry reduction puts read-only starts before the other actors, up to
-  the first mutex acquisition, Step or Choose. It checks the words these
-  starts read after every step. A change restarts the search in full.
-  Use a managed serial search without path or time limits, tracing,
-  graph recording or symmetry.
+- Entry reduction runs independent actor starts first. For a typed
+  snapshot the compiler proves which starts can move ahead. If the
+  proof is missing or the machine has changed, search explores all
+  orders. The managed model checks the words read by the starts after
+  every step and restarts in full if any change. Use a serial search
+  without a run limit, time budget, tracing, graph recording or symmetry.
+  See the [lock groups test](../internal/compilertest/mutex/_layout/groups_test.go).
 - Partial order uses access sets. A clock advance wakes every sleeping
   actor, so timed machines need no `ClockAccess`. Include every variant
   and every effect on readiness through the next scheduling point.
   Omitting a dependency can hide a failure. Use `Access{Unknown: true}`
-  when unsure. Generated sets cover up to 64 shared fields without
-  timers, locks or channels. An indexed store counts as a write to the
-  whole field.
+  when unsure. The compiler can track up to 64 parts of a snapshot,
+  including channels, wait sets and the clock. It can distinguish
+  [independent rows](../internal/compilertest/lanes/peer_test.go)
+  of an array. When it cannot isolate an indexed access, it counts
+  the whole field or treats the access as unknown.
 - Dynamic order runs the steps in both orders on copies. It checks that
   choices stay enabled and outcomes agree. Keep `Resume` free of side
   effects. A clock advance clears the sleep set. These extra calls
