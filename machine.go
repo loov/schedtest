@@ -1,15 +1,12 @@
 package schedtest
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"runtime"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/loov/schedtest/internal/search/visited"
 )
 
 // Machine explores schedules by copying Snapshot, which holds the shared state and
@@ -159,23 +156,14 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		opts.Workers = min(opts.Workers, runtime.GOMAXPROCS(0))
 	}
 	if opts.Iterative {
-		// Report the storage of the last pass, which holds the most states.
-		report := opts.Storage
-		var last *StorageStats
-		if report != nil {
-			opts.Storage = func(s StorageStats) { last = &s }
-		}
-		st, err := opts.iterate(m.Explore)
-		if last != nil {
-			report(*last)
-		}
-		return st, err
+		return m.iterative(opts)
 	}
 	together := opts.Reduction == ReductionPartialOrder && opts.Symmetry
 	deadline := opts.deadline()
 	if opts.Verify {
 		return m.verify(opts)
 	}
+
 	original := m
 	if opts.Symmetry {
 		if why := m.untestable(); why != "" {
@@ -194,49 +182,17 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		}
 	}
 	if opts.Symmetry && !original.untested && m.testSymmetry != nil {
-		if test := m.testSymmetry(deadline); test != nil {
-			// The test keeps what it finds in the initial state for the
-			// next call.
-			test(m.Initial)
-			check := m.Check
-			m.Check = func(s Snapshot) error {
-				if err := test(s); err != nil || check == nil {
-					return err
-				}
-				return check(s)
-			}
-		}
+		m.guardSymmetry(deadline)
 	}
 	var prefix []Choice
 	var changed bool
 	if opts.Reduction == ReductionEntry {
-		var stable func(Snapshot) bool
-		prefix, stable = m.entry(m)
-		if stable != nil {
-			check := m.Check
-			m.Check = func(s Snapshot) error {
-				if !stable(s) {
-					changed = true
-					return errors.New("actor entry depends on mutable state")
-				}
-				if check == nil {
-					return nil
-				}
-				return check(s)
-			}
-		}
+		prefix = m.guardEntry(&changed)
 	}
+
 	storage := storageBudget{read: m.StorageBytes, limit: opts.MaxBytes}
 	if opts.MaxBytes != 0 {
-		check := m.Check
-		m.Check = func(s Snapshot) error {
-			if check != nil {
-				if err := check(s); err != nil {
-					return err
-				}
-			}
-			return storage.check()
-		}
+		m.limitStorage(&storage)
 	}
 	x := traversal[Snapshot]{path: []Choice{}, prefix: prefix, deadline: deadline, machine: m, opts: opts}
 	if opts.MaxBytes != 0 {
@@ -248,30 +204,13 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 			x.step, x.machine.Resume = rec, resume
 		}
 	}
-	// Only walk, parallel and progress call claim. Replay, DPOR, budgets
-	// and compact search keep their own records.
-	switch {
-	case (opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder) && m.stateID != nil && opts.Workers <= 1:
-		x.ids = visited.NewIDs()
-		x.sleepIDs = []uint64{}
-	case opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder:
-		x.sleeps = make(map[Snapshot]uint64, opts.ExpectedStates)
-	case opts.Schedule != "" || opts.Reduction == ReductionDPOR || opts.policy() || opts.Compact || m.seenOnResume != nil:
-	case m.stateID != nil && !opts.Exhaustive:
-		x.ids = visited.NewIDs()
-	case m.Eventually != nil && opts.Workers <= 1:
-		x.progressSeen = make(map[Snapshot]int, opts.ExpectedStates)
-	default:
-		if scratch := m.execution.scratch(); scratch != nil && opts.Workers <= 1 {
-			x.copies = scratch.TakeCopies(opts.ExpectedStates)
-			defer scratch.PutCopies(&x.copies)
-		} else {
-			x.copies = visited.NewCopies[Snapshot](opts.ExpectedStates)
-		}
+	if scratch := x.initVisited(); scratch != nil {
+		defer scratch.PutCopies(&x.copies)
 	}
 	if opts.Graph != nil {
 		x.machine = recordGraph(m, opts.Graph)
 	}
+
 	// Claim the checkpoint before reading its coverage and hold it until
 	// the coverage is written back.
 	var cp *Checkpoint
@@ -298,6 +237,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 			}
 		}
 	}
+
 	// Report storage once the options are accepted. A retry reports its
 	// own run, and verify reports through the searches it starts.
 	if opts.Storage != nil {
@@ -307,15 +247,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 			}
 			var failure error
 			exit := original.isolated(func() {
-				if m.storage != nil {
-					modelExecution, visited, cache := m.storage()
-					opts.Storage(StorageStats{modelExecution, visited, cache})
-					return
-				}
-				var used int64
-				if used, failure = readStorage(m.StorageBytes); failure == nil {
-					opts.Storage(StorageStats{Snapshots: used})
-				}
+				failure = m.reportStorage(opts.Storage)
 			})
 			if exit != nil {
 				if f, ok := result.(*Failure); ok { //nolint:errorlint // Explore returns its own failure without wrapping it.
@@ -335,55 +267,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		}
 		return x.stats, err
 	}
-	if covered != nil && route == nil {
-		err = covered.attach(&x.machine, &x.path)
-		if err != nil && cp != nil {
-			cp.data.Failed = true
-		}
-	}
-	if err != nil {
-		// A coverage goal failed in the initial state.
-	} else if route != nil {
-		x.stats.Replayed = true
-		r := x.machine.newReplay(opts)
-		err = original.isolatedError(func() error { return sound(r.run(route)) })
-		x.path, x.stats.Steps, covered = r.path, len(r.path), r.covered
-		if failed := original.isolatedError(x.finishLast); err == nil {
-			err = failed
-		} else {
-			x.callback = noCallback // The replay failed before Trace ran.
-		}
-	} else if exit := original.isolated(func() {
-		switch {
-		case opts.Reduction == ReductionDPOR:
-			err = x.dpor()
-		case cp != nil:
-			err = x.budget(cp)
-		case opts.Compact:
-			err = x.compact()
-		case opts.Workers > 1 && opts.MaxRuns <= 0:
-			err = x.parallel()
-			if err == nil && x.stats.Complete && m.Eventually != nil {
-				x.counted = true
-				err = x.progress(true)
-			}
-		case m.Eventually != nil:
-			err = x.progress(false)
-		default:
-			err = x.walk()
-		}
-		err = sound(err)
-	}); exit != nil {
-		err = exit
-	}
-	x.stats.States += x.copies.Count() + len(x.sleeps)
-	if err == nil && len(m.Responses) > 0 && x.stats.Complete {
-		x.counted = true
-		err = original.isolatedError(x.responses)
-		if err != nil {
-			x.stats.Complete = false
-		}
-	}
+
+	covered, err = x.execute(&original, cp, covered, route)
 	// The steps of the sample can add to what the search stored.
 	full := err == nil && storage.check() != nil
 	if err == nil && !full && x.stats.Complete && opts.Symmetry && !original.untested && original.model == nil && route == nil {
@@ -402,6 +287,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		x.stats.Complete, x.stats.BoundComplete = false, false
 		return x.stats, storage.err
 	}
+
 	// A reduction can omit an intermediate state observed by a goal.
 	// Positive witnesses use actual transitions, so keep them. Before
 	// rejecting a goal, retry without ordering constraints within what is
@@ -422,34 +308,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		opts.Reduction, opts.Auto = ReductionNone, false
 		return original.retry(opts, x.stats)
 	}
-	// Even after sound, inspecting an error can call a user method
-	// that exits its goroutine. Keep classification with the callbacks.
-	var wrong *asymmetry
-	var plan, exited, limited bool
-	if err != nil {
-		if exit := original.isolated(func() {
-			if opts.Symmetry {
-				wrong, _ = find[*asymmetry](err)
-			}
-			if wrong != nil {
-				return
-			}
-			plan = planIssue(err)
-			if plan {
-				return
-			}
-			if p, ok := find[*panicFailure](err); ok {
-				if x.callback != noCallback {
-					p.callback = x.callback
-				}
-				exited = p.exited
-			}
-			limited = has[pathLimit](err)
-		}); exit != nil {
-			err, exited = exit, true
-		}
-	}
-	if wrong != nil {
+
+	issue := original.classify(err, opts.Symmetry, x.callback)
+	if wrong := issue.asymmetry; wrong != nil {
 		why := wrong.what
 		if wrong.cut {
 			// No limit is left for another search.
@@ -474,6 +335,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		// symmetry search explores every ordering of actor registration.
 		return original.retry(opts, x.stats)
 	}
+
 	// Save the witnesses before any return. A resumed search does not
 	// revisit the states that reached them.
 	if covered != nil && opts.Checkpoint != nil {
@@ -487,60 +349,11 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		x.stats.BoundComplete = false
 		return x.stats, ErrStorageLimit
 	}
-	if plan {
-		return x.stats, err
+	if issue.planError {
+		return x.stats, issue.cause
 	}
-	if err != nil {
-		// A merge can reach Trace before the search polls every actor
-		// and the clock. Give a failure on the path precedence over Trace.
-		trace := x.callback == traceCallback
-		// Calling an exiting callback again would end the caller's goroutine.
-		if exited {
-			x.stats.Complete, x.stats.BoundComplete = false, false
-		}
-		// An exit from here on must not hide err.
-		var exit error
-		if route == nil && (x.callback == noCallback || trace) {
-			// Workers check safety before Eventually, a response search
-			// does not repeat a condition in a merged state, and a goal is
-			// not asked again once it holds. At the step limit, a plain
-			// search does not ask the actors after the first ready one.
-			// The path shows none of this, so report what its replay
-			// finds first.
-			if !exited && (trace || limited || opts.Workers > 1 && m.Eventually != nil || len(m.Responses) > 0 || len(m.goals) > 0) {
-				r := original.newReplay(opts)
-				exit = original.isolated(func() {
-					first := r.run(x.path)
-					// A path of a wrong Mutation may not replay at all.
-					if modelFailure(first) || has[*panicFailure](first) || has[pathLimit](first) {
-						err, x.path = first, r.path
-					}
-				})
-			}
-			if !trace && !x.counted {
-				exit = cmp.Or(exit, original.isolated(func() { x.finishLast() })) // err came first
-			}
-		}
-		if x.path == nil {
-			x.path = []Choice{}
-		}
-		f := &Failure{Run: x.stats.Runs, Cause: err, Path: x.path, requested: route,
-			stutter: opts.Stutter, weakFair: opts.WeakFair, customFair: len(opts.FairActions) > 0}
-		if len(route) > opts.MaxSteps {
-			f.requestLimit = opts.MaxSteps
-		}
-		if opts.Graph != nil {
-			opts.Graph.highlight(x.path)
-			g := *opts.Graph
-			f.Graph = &g
-		}
-		if !exited {
-			exit = cmp.Or(original.isolated(func() { original.diagnose(f, opts, route == nil || minimizing()) }), exit)
-			if exit != nil {
-				f.incomplete(exit)
-			}
-		}
-		return x.stats, f
+	if issue.cause != nil {
+		return x.failure(&original, opts, route, issue)
 	}
 	if covered != nil {
 		if opts.Checkpoint != nil && !cp.data.Completed {
@@ -604,4 +417,41 @@ func (m *Machine[S]) checkStep(before S, choice Choice, after S) error {
 		return m.CheckTransition(before, choice, after)
 	}
 	return nil
+}
+
+// guardSymmetry checks the assumption behind state merging before the
+// caller's own Check. A counterexample makes Explore retry the search.
+func (m *Machine[S]) guardSymmetry(deadline time.Time) {
+	if test := m.testSymmetry(deadline); test != nil {
+		// The test keeps what it finds in the initial state for the
+		// next call.
+		test(m.Initial)
+		check := m.Check
+		m.Check = func(s S) error {
+			if err := test(s); err != nil || check == nil {
+				return err
+			}
+			return check(s)
+		}
+	}
+}
+
+// guardEntry watches for changes to the entry choices that we ran as
+// a fixed prefix. If they change, Explore retries without the prefix.
+func (m *Machine[S]) guardEntry(changed *bool) []Choice {
+	prefix, stable := m.entry(*m)
+	if stable != nil {
+		check := m.Check
+		m.Check = func(s S) error {
+			if !stable(s) {
+				*changed = true
+				return errors.New("actor entry depends on mutable state")
+			}
+			if check == nil {
+				return nil
+			}
+			return check(s)
+		}
+	}
+	return prefix
 }

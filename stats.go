@@ -73,3 +73,28 @@ func (b *storageBudget) check() error {
 	}
 	return b.err
 }
+
+func (m *Machine[S]) limitStorage(storage *storageBudget) {
+	check := m.Check
+	m.Check = func(s S) error {
+		if check != nil {
+			if err := check(s); err != nil {
+				return err
+			}
+		}
+		return storage.check()
+	}
+}
+
+func (m *Machine[S]) reportStorage(report func(StorageStats)) error {
+	if m.storage != nil {
+		snapshots, orbits, transitions := m.storage()
+		report(StorageStats{snapshots, orbits, transitions})
+		return nil
+	}
+	used, err := readStorage(m.StorageBytes)
+	if err == nil {
+		report(StorageStats{Snapshots: used})
+	}
+	return err
+}

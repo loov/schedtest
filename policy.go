@@ -167,6 +167,20 @@ func mixChoice(key uint64, c Choice) uint64 {
 	return key
 }
 
+func (m *Machine[S]) iterative(opts Options) (Stats, error) {
+	// Report the storage of the last pass, which holds the most states.
+	report := opts.Storage
+	var last *StorageStats
+	if report != nil {
+		opts.Storage = func(s StorageStats) { last = &s }
+	}
+	st, err := opts.iterate(m.Explore)
+	if last != nil {
+		report(*last)
+	}
+	return st, err
+}
+
 // iterate raises the preemption limit from zero, sharing the path and time
 // budgets across passes. The caller validates o first.
 func (o Options) iterate(run func(Options) (Stats, error)) (Stats, error) {

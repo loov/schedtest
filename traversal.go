@@ -40,6 +40,93 @@ type traversal[S comparable] struct {
 	counted       bool // reporting a witness from paths already counted and traced
 }
 
+// initVisited selects the visited set for this walk. If it borrows a
+// table from a compiled machine, the caller must return it after use.
+func (x *traversal[S]) initVisited() *visited.Scratch[S] {
+	m, opts := &x.machine, &x.opts
+	// Only walk, parallel and progress call claim. Replay, DPOR, budgets
+	// and compact search keep their own records.
+	switch {
+	case (opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder) && m.stateID != nil && opts.Workers <= 1:
+		x.ids = visited.NewIDs()
+		x.sleepIDs = []uint64{}
+	case opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder:
+		x.sleeps = make(map[S]uint64, opts.ExpectedStates)
+	case opts.Schedule != "" || opts.Reduction == ReductionDPOR || opts.policy() || opts.Compact || m.seenOnResume != nil:
+	case m.stateID != nil && !opts.Exhaustive:
+		x.ids = visited.NewIDs()
+	case m.Eventually != nil && opts.Workers <= 1:
+		x.progressSeen = make(map[S]int, opts.ExpectedStates)
+	default:
+		if scratch := m.execution.scratch(); scratch != nil && opts.Workers <= 1 {
+			x.copies = scratch.TakeCopies(opts.ExpectedStates)
+			return scratch
+		}
+		x.copies = visited.NewCopies[S](opts.ExpectedStates)
+	}
+
+	return nil
+}
+
+// execute runs the requested path or searches for one. Replay collects
+// its own witnesses and resolves the labels on the requested path.
+func (x *traversal[S]) execute(original *Machine[S], cp *Checkpoint, covered *coverage[S], route []Choice) (*coverage[S], error) {
+	var err error
+	if route != nil {
+		x.stats.Replayed = true
+		r := x.machine.newReplay(x.opts)
+		err = original.isolatedError(func() error { return sound(r.run(route)) })
+		x.path, x.stats.Steps, covered = r.path, len(r.path), r.covered
+		if failed := original.isolatedError(x.finishLast); err == nil {
+			err = failed
+		} else {
+			x.callback = noCallback // The replay failed before Trace ran.
+		}
+	} else {
+		if covered != nil {
+			err = covered.attach(&x.machine, &x.path)
+			if err != nil && cp != nil {
+				cp.data.Failed = true
+			}
+		}
+		if err == nil {
+			if exit := original.isolated(func() { err = sound(x.run(cp)) }); exit != nil {
+				err = exit
+			}
+		}
+	}
+	x.stats.States += x.copies.Count() + len(x.sleeps)
+	if err == nil && len(x.machine.Responses) > 0 && x.stats.Complete {
+		x.counted = true
+		err = original.isolatedError(x.responses)
+		if err != nil {
+			x.stats.Complete = false
+		}
+	}
+	return covered, err
+}
+
+func (x *traversal[S]) run(cp *Checkpoint) error {
+	switch {
+	case x.opts.Reduction == ReductionDPOR:
+		return x.dpor()
+	case cp != nil:
+		return x.budget(cp)
+	case x.opts.Compact:
+		return x.compact()
+	case x.opts.Workers > 1 && x.opts.MaxRuns <= 0:
+		if err := x.parallel(); err != nil || !x.stats.Complete || x.machine.Eventually == nil {
+			return err
+		}
+		x.counted = true
+		return x.progress(true)
+	case x.machine.Eventually != nil:
+		return x.progress(false)
+	default:
+		return x.walk()
+	}
+}
+
 // walk starts depth-first exploration at the initial state and preserves the
 // path on panic.
 func (x *traversal[S]) walk() (err error) {
