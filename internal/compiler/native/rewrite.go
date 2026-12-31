@@ -270,8 +270,14 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 			return
 		}
 		if _, obj := scope.LookupParent(cast, recv.Pos()); obj != types.Universe.Lookup(cast) {
-			// A local declaration shadows the conversion.
-			fmt.Fprintf(&encode, "%sState.Add(%q,%s);", prefix, name, name)
+			// A local declaration shadows the conversion. State.Add
+			// accepts all our scalars except uintptr. Convert it to
+			// int64 to preserve every bit, checking the spelling too.
+			value := name
+			if types.Identical(t.Underlying(), types.Typ[types.Uintptr]) {
+				value = spell(types.Typ[types.Int64]) + "(" + name + ")"
+			}
+			fmt.Fprintf(&encode, "%sState.Add(%q,%s);", prefix, name, value)
 			return
 		}
 		fmt.Fprintf(&encode, "%sState.%s(%s(%s));", prefix, method, cast, name)

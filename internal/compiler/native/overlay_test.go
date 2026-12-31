@@ -120,6 +120,7 @@ func TestNativeRewriteRejects(t *testing.T) {
 		"go indirect":    {"type AP = *st.Actor\n", "worker := func(a AP){ b.Add(1) }; go func(){ worker(a) }()", "nested function literals"},
 		"go loop":        {"", "f := func(){for range 2 { func(a *st.Actor){ b.Add(1) }(a) }}; go f()", "nested function literals"},
 		"dot":            {"", `b.Add(1)`, "by name"},
+		"uintptr":        {"", `uint64, int64 := 1, 2; v := uintptr(uint64 + int64); b.Add(int(v))`, "int64 is shadowed"},
 		"shadowed":       {"", `st := 1; _ = st; b.Add(1)`, "shadowed"},
 		"generic": {"type G[T any] struct{ mu sync.Mutex }\nfunc (g *G[T]) Add(){ g.mu.Lock(); g.mu.Unlock() }\n",
 			`_ = b; var g G[int]; g.Add()`, "non-generic"},
@@ -449,20 +450,33 @@ func TestX(t *testing.T) {
 // TestNativeShadowedConversion checks that a local declaration cannot
 // intercept conversions in a generated scalar encoder.
 func TestNativeShadowedConversion(t *testing.T) {
-	out, err := rewriteNative(`package box
-import sched "github.com/loov/schedtest"
+	overlayModule(t, map[string]string{
+		"box.go": overlayBox + `
+type Index uintptr
+func (b *Box) Put(n uintptr, i Index) { b.Add(int(n) + int(i)) }
+`,
+		"box_test.go": `package box
+import ("testing"; sched "github.com/loov/schedtest")
 //schedtest:native
-func start(r *sched.Scheduler) {
-	var b Box
-	r.Go(func(a *sched.Actor) {
-		type label string
-		text := label("x")
-		uint64 := len(text)
-		b.Add(uint64)
-	})
+func TestShadow(t *testing.T) {
+	gated := false
+	sched.Search(t, func(r *sched.Scheduler) {
+		var b Box
+		r.Before = func(c sched.Choice) { if c.Label == "Box.Put" { gated = true } }
+		r.State = func(s *sched.State) { s.Int(b.n) }
+		r.Go(func(a *sched.Actor) {
+			type label string
+			text := label("x")
+			uint64 := len(text)
+			index := Index(uint64)
+			b.Put(uintptr(uint64), index)
+		})
+	}, sched.Options{})
+	if !gated { t.Fatal("native call was not wrapped") }
 }
-`)
-	if err != nil || !strings.Contains(out, `_schedState.String(string(text))`) || !strings.Contains(out, `_schedState.Add("uint64",uint64)`) {
+`,
+	})
+	if out, err := testOverlay(t); err != nil {
 		t.Fatal(err, out)
 	}
 }
