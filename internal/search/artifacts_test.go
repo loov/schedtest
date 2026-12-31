@@ -130,7 +130,7 @@ func TestScriptRegression(t *testing.T) {
 	s.Advance(time.Second)
 	s.Until("reader", "held")
 	s.Expect("done")
-	f := Failure{script: &scriptFailure{commands: s, maxSteps: 12, weakFair: true, check: true}}
+	f := Failure{script: &scriptFailure{commands: s.ordered(), maxSteps: 12, weakFair: true, check: true}}
 	var buf bytes.Buffer
 	if err := f.WriteRegression(&buf, "demo", "TestFound", "plan"); err == nil {
 		t.Fatal("plan dropped script assertions")

@@ -8,7 +8,9 @@ import (
 )
 
 // Script describes a regression path by actor, operation and predicate
-// names. The zero value is an empty script.
+// names. The zero value is an empty script. You can copy a prefix and
+// add commands independently to each copy. Copies share the FairActions
+// slice until you replace or clone it.
 type Script struct {
 	MaxSteps    int      // default 1000
 	WeakFair    bool     // require continuously ready actors to run

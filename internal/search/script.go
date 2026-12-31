@@ -7,8 +7,30 @@ import (
 	"time"
 )
 
-// Commands records the steps of a scenario script in execution order.
-type Commands []scriptCommand
+// Commands shares an immutable prefix when a caller copies a script.
+// Append at the head so extending either copy takes constant time.
+type Commands struct {
+	last  *commandLink
+	count int
+}
+
+type commandLink struct {
+	prev *commandLink
+	cmd  scriptCommand
+}
+
+func (s *Commands) add(cmd scriptCommand) {
+	s.last = &commandLink{s.last, cmd}
+	s.count++
+}
+
+func (s Commands) ordered() []scriptCommand {
+	cmds := make([]scriptCommand, s.count)
+	for link, i := s.last, s.count; link != nil; link, i = link.prev, i-1 {
+		cmds[i-1] = link.cmd
+	}
+	return cmds
+}
 
 type commandKind uint8
 
@@ -30,23 +52,23 @@ type scriptCommand struct {
 // Run executes one actor until it blocks or returns. It must take at
 // least one step. Use Choose for a step with multiple alternatives.
 func (s *Commands) Run(actor string) {
-	*s = append(*s, scriptCommand{kind: runActor, actor: actor})
+	s.add(scriptCommand{kind: runActor, actor: actor})
 }
 
 // Through runs actor up to and including the next step with this label.
 // The initial actor entry does not count as a step with that label.
 func (s *Commands) Through(actor, label string) {
-	*s = append(*s, scriptCommand{kind: throughStep, actor: actor, label: label})
+	s.add(scriptCommand{kind: throughStep, actor: actor, label: label})
 }
 
 // Choose runs actor through a ChooseNamed call and selects option.
 func (s *Commands) Choose(actor, label, option string) {
-	*s = append(*s, scriptCommand{kind: chooseOption, actor: actor, label: label, option: option})
+	s.add(scriptCommand{kind: chooseOption, actor: actor, label: label, option: option})
 }
 
 // Advance requires the next clock jump to have the given duration.
 func (s *Commands) Advance(delay time.Duration) {
-	*s = append(*s, scriptCommand{kind: advanceClock, delay: delay})
+	s.add(scriptCommand{kind: advanceClock, delay: delay})
 }
 
 // LookupPredicate returns the condition registered by Scenario.Predicate
@@ -65,13 +87,13 @@ func LookupPredicate(m Machine[ModelState], name string) (func(ModelState) bool,
 
 // Expect checks a named predicate without advancing the schedule.
 func (s *Commands) Expect(name string) {
-	*s = append(*s, scriptCommand{kind: expectState, label: name})
+	s.add(scriptCommand{kind: expectState, label: name})
 }
 
 // Until runs actor until the named predicate becomes true. It must be
 // false on entry, so the script witnesses the transition.
 func (s *Commands) Until(actor, name string) {
-	*s = append(*s, scriptCommand{kind: untilState, actor: actor, label: name})
+	s.add(scriptCommand{kind: untilState, actor: actor, label: name})
 }
 
 // Check runs one prefix on a compiled scenario, checking its transitions,
@@ -112,7 +134,7 @@ func (r *scriptRun) expect(err error) error {
 
 func (s Commands) Execute(m Machine[ModelState], opts Options, check bool) (path []Choice, err error) {
 	bindings := m.bind.Execution.script()
-	if len(s) == 0 || m.bind.Managed == nil && (bindings == nil || bindings.labels == nil) {
+	if s.count == 0 || m.bind.Managed == nil && (bindings == nil || bindings.labels == nil) {
 		return nil, fmt.Errorf("schedtest: a script needs a compiled scenario and at least one command")
 	}
 
@@ -144,12 +166,13 @@ func (s Commands) Execute(m Machine[ModelState], opts Options, check bool) (path
 			return nil, err
 		}
 	}
-	err = r.play(s, check)
+	commands := s.ordered()
+	err = r.play(commands, check)
 	if r.mismatch != nil {
 		return r.Path, r.mismatch
 	}
 	if err != nil {
-		return r.Path, r.failure(s, check, Sound(err))
+		return r.Path, r.failure(commands, check, Sound(err))
 	}
 	if r.route != nil && len(r.Path) != len(r.route) {
 		return r.Path, r.shortReplay()
@@ -316,7 +339,7 @@ type scriptFailure struct {
 	predicate bool
 }
 
-func (r *scriptRun) failure(s Commands, check bool, err error) *Failure {
+func (r *scriptRun) failure(s []scriptCommand, check bool, err error) *Failure {
 	commands := s
 	context := "script completion"
 	switch {
@@ -331,7 +354,7 @@ func (r *scriptRun) failure(s Commands, check bool, err error) *Failure {
 		context += fmt.Sprintf(" (%v)", r.shortReplay())
 	}
 	f := &Failure{Run: 1, Path: r.Path, Cause: err, requested: r.route, script: &scriptFailure{
-		commands: append([]scriptCommand(nil), s...), context: context,
+		commands: s, context: context,
 		check: check, weakFair: r.opts.WeakFair, maxSteps: r.maxSteps,
 		Missed: r.missed, predicate: r.predicate,
 	}}

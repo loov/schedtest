@@ -556,3 +556,27 @@ func TestGroupEntryLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestScriptBranches(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("reader", func(*schedtest.Actor) {})
+		s.Go("writer", func(*schedtest.Actor) {})
+		s.Predicate("ready", func() bool { return true })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prefix schedtest.Script
+	for range 10 {
+		prefix.Expect("ready")
+		read, write := prefix, prefix
+		read.Run("reader")
+		write.Run("writer")
+		for id, branch := range []schedtest.Script{read, write} {
+			path, err := branch.Resolve(m)
+			if err != nil || len(path) != 1 || path[0].Actor != id {
+				t.Fatalf("branch %d: got %v, %v", id, path, err)
+			}
+		}
+	}
+}
