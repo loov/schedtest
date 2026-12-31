@@ -131,3 +131,12 @@ func read(p, q bool) byte { return text()[index(p && q)] }`).Func("read")
 		t.Fatalf("got (%v, %v), want an error for an index across a branch", order, err)
 	}
 }
+
+func TestUsesWithoutReferrers(t *testing.T) {
+	// go/ssa does not track referrers of constants or globals.
+	for _, x := range []ssa.Value{new(ssa.Const), new(ssa.Global)} {
+		if uses := Uses(x); len(uses) != 0 {
+			t.Errorf("%T has %d uses", x, len(uses))
+		}
+	}
+}

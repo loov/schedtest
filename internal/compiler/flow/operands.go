@@ -513,19 +513,6 @@ func (o *orderer) literal(addr ssa.Value) *ssa.Alloc {
 	return nil
 }
 
-// uses returns the instructions that use x, without debug references.
-func (o *orderer) uses(x ssa.Value) []ssa.Instruction {
-	var list []ssa.Instruction
-	if refs := x.Referrers(); refs != nil {
-		for _, ref := range *refs {
-			if _, debug := ref.(*ssa.DebugRef); !debug {
-				list = append(list, ref)
-			}
-		}
-	}
-	return list
-}
-
 // operand returns the expression that ins evaluates, or nil for one that
 // is not an operand in the source.
 func (o *orderer) operand(ins ssa.Instruction) ast.Node {
@@ -547,7 +534,7 @@ func (o *orderer) operand(ins ssa.Instruction) ast.Node {
 		}
 		return nil
 	}
-	uses := o.uses(x)
+	uses := Uses(x)
 	if len(uses) != 1 {
 		return nil
 	}
@@ -802,14 +789,14 @@ func (o *orderer) dependents(ins ssa.Instruction) []ssa.Instruction {
 		}
 		return nil
 	}
-	return o.uses(ins.(ssa.Value))
+	return Uses(ins.(ssa.Value))
 }
 
 // literalUses returns the instructions that read or pass on the storage of a
 // literal, and the stores that fill it.
 func (o *orderer) literalUses(x ssa.Value) []ssa.Instruction {
 	var list []ssa.Instruction
-	for _, use := range o.uses(x) {
+	for _, use := range Uses(x) {
 		switch use := use.(type) {
 		case *ssa.FieldAddr:
 			list = append(list, o.literalUses(use)...)
@@ -843,7 +830,7 @@ func (o *orderer) moveAddresses() {
 			continue
 		}
 		var last ssa.Instruction
-		uses := o.uses(x)
+		uses := Uses(x)
 		for _, use := range uses {
 			to := o.to[use]
 			if to == nil {
@@ -1071,7 +1058,7 @@ func (c *earlyCopies) addLiteral(lit *ssa.Alloc, end int) {
 	c.of[lit] = true
 	var fill func(x ssa.Value)
 	fill = func(x ssa.Value) {
-		for _, use := range c.o.uses(x) {
+		for _, use := range Uses(x) {
 			if c.o.seq[use] >= end {
 				continue
 			}
