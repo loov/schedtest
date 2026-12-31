@@ -30,6 +30,7 @@ type Global struct {
 
 // Config controls stack capacity and scheduling between memory accesses.
 type Config struct {
+	Host         *types.Package // package linking the snapshot when model sources differ
 	SameError    errorIdentity
 	Controls     []CallControl
 	Intrinsic    func(*ssa.Function) bool
@@ -69,12 +70,13 @@ func (cfg Config) prepare(setup *ssa.Function) (*compiler, error) {
 		return nil, at(setup, setup.Pos(), "missing schedtest actor methods")
 	}
 	c := &compiler{
-		pkg:    setup.Pkg,
-		name:   name + "Actor",
-		world:  name,
-		limit:  depth,
-		depth:  depth,
-		memory: cfg.SharedMemory,
+		pkg:     setup.Pkg,
+		formats: formats{host: cfg.Host},
+		name:    name + "Actor",
+		world:   name,
+		limit:   depth,
+		depth:   depth,
+		memory:  cfg.SharedMemory,
 
 		sameError:    cfg.SameError,
 		intrinsic:    cfg.Intrinsic,

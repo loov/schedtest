@@ -49,6 +49,7 @@ func (inputs overlayInputs) variable(pkg *ssa.Package, pos token.Pos) *ast.Value
 // for runtime registration positions and the generated file namespace.
 type variantBuild struct {
 	sourceVariant
+	host   *types.Package
 	pkg    *ssa.Package
 	err    error
 	sites  map[scenarioOffset]*ssa.Function
@@ -59,7 +60,7 @@ type variantBuild struct {
 func loadVariant(host *ssa.Package, meta gosource.Package, paths []string, source sourceVariant, inputs overlayInputs) *variantBuild {
 	// Only an overlay changes the Go files. Directives and replacements
 	// use the same immutable SSA program as the unedited setup.
-	v := &variantBuild{sourceVariant: source, pkg: host}
+	v := &variantBuild{sourceVariant: source, host: host.Pkg, pkg: host}
 	if len(source.config.Overlay) == 0 {
 		return v
 	}
@@ -308,7 +309,12 @@ func (v *variantBuild) emitSnapshot(fn *ssa.Function, a analysis) (compiler.Sour
 	// Replay sites embed source text at emission time. Share the
 	// selected lines across all the setups in this variant.
 	a.overlay = v.lines
-	return emitTypedTemplate(fn, &a)
+	cfg, err := typedConfig(fn, &a)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Host = v.host
+	return cfg.Machine(fn)
 }
 
 // Analysis has already checked each replacement's identity and signature.

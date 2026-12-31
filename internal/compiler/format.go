@@ -31,6 +31,7 @@ func errno(t types.Type) bool {
 // formats retains the operands and result bounds of private formatting
 // calls. A linked file declares one alias for each named scalar type.
 type formats struct {
+	host          *types.Package
 	printf, errno bool
 	formatTypes   []*types.Named
 	calls         map[ssa.Value]*formatOp
@@ -146,6 +147,24 @@ func assertionOperand(store *ssa.Store) ssa.Value {
 	return box.X
 }
 
+// The generated alias resolves in the original package. An overlay can
+// introduce a type, change its representation or remove a String method.
+func (e *formats) canAlias(pkg *types.Package, t *types.Named) bool {
+	if t.Obj().Parent() != pkg.Scope() || t.TypeArgs().Len() != 0 || t.NumMethods() != 0 {
+		return false
+	}
+	if e.host == nil || e.host == pkg {
+		return true
+	}
+	obj, ok := e.host.Scope().Lookup(t.Obj().Name()).(*types.TypeName)
+	if !ok || obj.IsAlias() {
+		return false
+	}
+	host, ok := obj.Type().(*types.Named)
+	return ok && host.TypeParams().Len() == 0 && host.NumMethods() == 0 &&
+		types.Identical(host.Underlying(), t.Underlying())
+}
+
 // Do not dispatch to a user method. Sprintf can keep the concrete
 // type of a named constant and report it on a verb mismatch. Actor
 // assertions use the model's underlying scalar representation.
@@ -170,7 +189,7 @@ func (e *formats) formatArgs(pkg *types.Package, omit map[ssa.Instruction]bool, 
 			case errno(t):
 				e.errno = true
 				text += errnoText
-			case t.Obj().Parent() == pkg.Scope() && t.TypeArgs().Len() == 0 && t.NumMethods() == 0:
+			case e.canAlias(pkg, t):
 				if !slices.Contains(e.formatTypes, t) {
 					e.formatTypes = append(e.formatTypes, t)
 				}
