@@ -282,27 +282,41 @@ func (v *Executor) assertionOperand(x int64) any {
 	return "(" + v.dynamicType(x).String() + ")"
 }
 
-// assertionText formats the message of a failed assertion. checkFormat
-// refuses a misplaced operand index because it cannot count the padding
-// after one. fmt describes the mistake in its result, which is safe to
-// build if the largest possible fields fit the limit. Otherwise the format
-// itself has to do.
-func assertionText(format string, values []any) (text string) {
-	if withinLimits(func() { text = checkedSprintf(format, values) }) {
-		return text
-	}
-	var size int64
-	for _, x := range values {
-		size = checkOperand(size, x)
-	}
-	// fmt limits a width and a precision to a million each, and a complex
-	// number has both twice. Quoting takes at most 10 bytes for one.
-	const field = 4_100_000
-	verbs := int64(strings.Count(format, "%"))
-	if (verbs+1)*(field+10*size)+100*int64(len(values))+int64(len(format)) <= maxText {
-		return fmt.Sprintf(format, values...)
-	}
-	return format
+// A bad index is part of the assertion diagnostic. Let fmt describe it
+// only if even the largest possible fields fit. Never retry a formatting
+// operation that already exceeded a model limit.
+func assertionText(format string, values []any) string {
+	text := format
+	withinLimits(func() {
+		if !checkPadding(format, values) {
+			var size int64
+			for _, x := range values {
+				size = checkOperand(size, x)
+			}
+			// Dynamic widths and precisions are at most a million. fmt
+			// checks literal numbers before consuming their last digit.
+			// Decline the fallback for larger literals anywhere, since
+			// a broken index can change how fmt reads subsequent verbs.
+			fieldSize := 0
+			for i := 0; i < len(format); i++ {
+				if c := format[i]; c >= '0' && c <= '9' {
+					fieldSize = fieldSize*10 + int(c-'0')
+					if fieldSize > 1e6 {
+						return
+					}
+				} else {
+					fieldSize = 0
+				}
+			}
+			const field = 4_100_000 // width and precision twice for a complex number
+			verbs := int64(strings.Count(format, "%"))
+			checkText("assertion", (verbs+1)*(field+10*size)+100*int64(len(values))+int64(len(format)))
+		}
+		s := fmt.Sprintf(format, values...)
+		checkText("a string", int64(len(s)))
+		text = s
+	})
+	return text
 }
 
 // withinLimits runs f and reports false if it hit a model limitation.

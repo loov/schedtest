@@ -327,6 +327,15 @@ func checkedSprintf(format string, values []any) string {
 // fmt limits individual fields, but a loop can request many wide fields.
 // Assertions also accept indexes, which can reuse the same operand.
 func checkFormat(format string, values []any) {
+	if !checkPadding(format, values) {
+		panic(limitation("invalid fmt operand index"))
+	}
+}
+
+// checkPadding returns false when an invalid index makes it impossible
+// to associate the remaining fields with their operands.
+func checkPadding(format string, values []any) bool {
+	valid := true
 	arg := 0
 	var size int64
 	for i := 0; i < len(format); i++ {
@@ -337,7 +346,8 @@ func checkFormat(format string, values []any) {
 		i++
 		width, prec := formatFields(format, &i, func(n int64) {
 			if n < 1 || n > int64(len(values)) {
-				panic(limitation("invalid fmt operand index"))
+				valid = false
+				return
 			}
 			arg = int(n) - 1
 		}, func() int64 {
@@ -356,6 +366,9 @@ func checkFormat(format string, values []any) {
 			}
 			return 0
 		})
+		if !valid {
+			return false
+		}
 		if i == len(format) {
 			break
 		}
@@ -377,6 +390,7 @@ func checkFormat(format string, values []any) {
 			arg++
 		}
 	}
+	return true
 }
 
 // formatFields leaves i at the verb. Both operand selection and the
@@ -402,7 +416,8 @@ func formatFields(format string, i *int, index func(int64), star func() int64) (
 		}
 		n := formatNumber(format, i)
 		if !take(']') {
-			panic(limitation("invalid fmt operand index"))
+			index(0)
+			return true
 		}
 		index(n)
 		return true
@@ -417,12 +432,12 @@ func formatFields(format string, i *int, index func(int64), star func() int64) (
 		start := *i
 		width = formatNumber(format, i)
 		if indexed && *i != start {
-			panic(limitation("invalid fmt operand index before width"))
+			index(0)
 		}
 	}
 	if *i+1 < len(format) && take('.') {
 		if indexed {
-			panic(limitation("invalid fmt operand index before precision"))
+			index(0)
 		}
 		indexed = position()
 		if take('*') {

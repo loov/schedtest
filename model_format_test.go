@@ -180,3 +180,23 @@ func TestPrintsUnknownCall(t *testing.T) {
 		}
 	}
 }
+
+// A literal width may have one more digit than a dynamic width. A bad
+// index before or after it must not bypass the padding limit.
+func TestAssertionPaddingLimit(t *testing.T) {
+	wide := strings.Repeat("%9999999d", 7)
+	for _, format := range []string{wide, "%[9]d" + wide, wide + "%[9]d"} {
+		if got := assertionText(format, []any{1, 2, 3, 4, 5, 6, 7}); got != format {
+			t.Errorf("built %d bytes for %q", len(got), format)
+		}
+	}
+}
+
+func TestAssertionIncompleteIndex(t *testing.T) {
+	values := []any{2, "b"}
+	for _, format := range []string{"got %[1", "%[0]d 123", "%[1]*.[2", "%[1]d %[00000000001"} {
+		if got, want := assertionText(format, values), fmt.Sprintf(format, values...); got != want {
+			t.Errorf("%q: got %q, want %q", format, got, want)
+		}
+	}
+}
