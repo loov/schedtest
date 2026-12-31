@@ -174,3 +174,29 @@ func TestChildOutsideRoot(t *testing.T) {
 		}
 	}
 }
+
+func TestChildEmbedDirectories(t *testing.T) {
+	dir := writeModule(t, map[string]string{
+		"go.mod":           "module m\n\ngo 1.26\n",
+		"x.go":             "package m\n",
+		"y_test.go":        "//go:build child\n\npackage m\nimport \"embed\"\n//go:embed all:assets data/*/readme*\nvar f embed.FS\n",
+		"assets/one":       "one",
+		"data/docs/readme": "text",
+	})
+	empty := []string{"assets/deep/sub", "data/more", "assets/.hidden/more"}
+	for _, name := range empty {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[string]bool{}
+	log := &TestLog{Observe: func(path string) { seen[path] = true }}
+	if _, err := (Build{}).TestInputs(dir, "child", log); err != nil || log.Incomplete {
+		t.Fatalf("incomplete test log %v, %v", log.Incomplete, err)
+	}
+	for _, name := range empty {
+		if !seen[filepath.Join(dir, name)] {
+			t.Errorf("missing %s", name)
+		}
+	}
+}

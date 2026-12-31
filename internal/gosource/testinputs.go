@@ -76,7 +76,7 @@ func (b Build) TestInputs(dir, tag string, log *TestLog, variants ...map[string]
 	// go list -test can otherwise require a working VCS.
 	list := func(f []string) ([]byte, error) {
 		args := append([]string{"list", "-test", "-deps", "-export", "-buildvcs=false"}, f...)
-		args = append(args, "-json=ImportPath,BuildID,Dir,Root,Module,DefaultGODEBUG,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,EmbedFiles,Standard", ".")
+		args = append(args, "-json=ImportPath,BuildID,Dir,Root,Module,DefaultGODEBUG,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,EmbedFiles,EmbedPatterns,TestEmbedPatterns,XTestEmbedPatterns,Standard", ".")
 		return b.goCommand(dir, args...)
 	}
 	var lists [2][]byte
@@ -92,6 +92,7 @@ func (b Build) TestInputs(dir, tag string, log *TestLog, variants ...map[string]
 		}
 	}
 	seen := map[string]bool{}
+	seenPatterns := map[[2]string]bool{}
 	var hostRoot string
 	child := false
 	// Let Go's separate result cache observe files and directory
@@ -133,6 +134,20 @@ func (b Build) TestInputs(dir, tag string, log *TestLog, variants ...map[string]
 				continue
 			}
 			record(p.Dir)
+			if log != nil && !log.Incomplete {
+				for _, group := range [][]string{p.EmbedPatterns, p.TestEmbedPatterns, p.XTestEmbedPatterns} {
+					for _, pattern := range group {
+						key := [2]string{p.Dir, pattern}
+						if seenPatterns[key] {
+							continue
+						}
+						seenPatterns[key] = true
+						if child && recordEmbedDirs(p.Dir, pattern, record) != nil {
+							log.Incomplete = true
+						}
+					}
+				}
+			}
 			// The -test graph includes internal and external test sources
 			// in the GoFiles and EmbedFiles of their respective packages.
 			for i, group := range [][]string{p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles, p.SwigFiles, p.SwigCXXFiles, p.SysoFiles, p.EmbedFiles} {
@@ -201,12 +216,38 @@ func (b Build) TestInputs(dir, tag string, log *TestLog, variants ...map[string]
 	return [32]byte(h.Sum(nil)), nil
 }
 
+// EmbedFiles omits empty directories. The first file in one of
+// them can change the set of matches without changing any ancestor
+// entry that Go hashes. Start at the fixed prefix of each new pattern
+// so a wildcard can also acquire matches in a previously empty tree.
+func recordEmbedDirs(dir, pattern string, record func(string)) error {
+	pattern = strings.TrimPrefix(pattern, "all:")
+	if i := strings.IndexAny(pattern, `*?[\`); i >= 0 {
+		pattern = pattern[:strings.LastIndexByte(pattern[:i], '/')+1]
+	}
+	root := filepath.Join(dir, filepath.FromSlash(pattern))
+	return filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", ".hg", ".bzr", ".svn":
+				return filepath.SkipDir
+			}
+			record(path)
+		}
+		return nil
+	})
+}
+
 type inputPackage struct {
-	ImportPath, BuildID, Dir, Root                   string
-	Standard                                         bool
-	GoFiles, CgoFiles                                []string
-	CFiles, CXXFiles, MFiles, HFiles, FFiles, SFiles []string
-	SwigFiles, SwigCXXFiles, SysoFiles, EmbedFiles   []string
+	EmbedPatterns, TestEmbedPatterns, XTestEmbedPatterns []string
+	ImportPath, BuildID, Dir, Root                       string
+	Standard                                             bool
+	GoFiles, CgoFiles                                    []string
+	CFiles, CXXFiles, MFiles, HFiles, FFiles, SFiles     []string
+	SwigFiles, SwigCXXFiles, SysoFiles, EmbedFiles       []string
 }
 
 func inputGraph(data []byte) ([]inputPackage, error) {

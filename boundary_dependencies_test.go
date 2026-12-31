@@ -14,7 +14,7 @@ import (
 // Run real go test commands to exercise the outer result cache. The
 // compiled binary cache has its own key and cannot catch a stale pass.
 func TestChildBuildDependencies(t *testing.T) {
-	for _, mode := range []string{"off", "invalid", "package", "variant", "run-variant", "sibling", "package-sibling", "embed", "assembly"} {
+	for _, mode := range []string{"off", "invalid", "package", "variant", "run-variant", "sibling", "package-sibling", "empty-embed", "embed", "assembly"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := docModule(t)
 			cache := t.TempDir()
@@ -76,6 +76,19 @@ func TestInput(t *testing.T) {
 				write(file, "package sibling\nfunc N()int{return 1}\n")
 				change = "package sibling\nfunc N()int{return 2}\n"
 				write("child_test.go", tagged+"import \"sibling\"\nfunc init(){n=sibling.N()}\n")
+			case "empty-embed":
+				write("child_test.go", tagged+"import \"doccheck/lib\"\nfunc init(){n=lib.N()}\n")
+				write("lib/lib.go", `package lib
+import "embed"
+//go:embed assets
+var f embed.FS
+func N()int { e,_:=f.ReadDir("assets");return len(e) }
+`)
+				write("lib/assets/one", "one")
+				if err := os.MkdirAll(filepath.Join(dir, "lib/assets/deep/sub"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				file, change = "lib/assets/deep/sub/new", "two"
 			case "variant":
 				// Without a filename in the setup directory, the build
 				// cache cannot resolve this relative overlay. Go still
