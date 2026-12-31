@@ -60,7 +60,11 @@ func reportRun(t testing.TB, scheduling command.Scheduling, o Options, st Stats,
 	}
 	r := command.Record{Scheduling: scheduling, Package: startDir, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: prefix + failureSignature(f.Cause)}
 	if p, ok := find[*panicFailure](f.Cause); ok {
-		key := p.key()
+		key, complete := p.key()
+		if !complete {
+			t.Log("schedtest: no schedule saved because the panic text is incomplete")
+			return
+		}
 		typ, err := recordedType(key.typ)
 		if err != nil {
 			t.Errorf("schedtest: cannot identify the panic type for replay: %v", err)
@@ -203,6 +207,7 @@ type panicFailure struct {
 	raw            any // value recovered by Go
 	payload        any // value normalized for native projection
 	message, stack string
+	incomplete     bool // the message includes a placeholder for the panic value
 	value          error
 	misuse         bool
 	exited         bool // a callback ended the goroutine of a worker, so never replay the path
@@ -222,18 +227,28 @@ func (p *panicFailure) Unwrap() error { return p.value }
 // but panics itself if the panic value cannot be formatted either.
 func valueText(v any) string { return formatValue("%v", v) }
 
-func formatValue(format string, v any) (text string) {
+func formatValue(format string, v any) string {
+	text, _ := formatText(format, v)
+	return text
+}
+
+// formatText reports whether the result can identify a panic on replay.
+func formatText(format string, v any) (text string, complete bool) {
 	defer func() {
 		if recover() != nil {
 			text = fmt.Sprintf("%T that cannot be formatted", v)
+			// A zero-sized value carries no data beyond its type.
+			// The separate panic type key identifies it even when
+			// its Error method panics with the same value.
+			complete = v != nil && reflect.TypeOf(v).Size() == 0
 		}
 	}()
 	walk := formatWalk{active: make(map[panicRef]bool), left: 1 << 16}
 	if walk.unsafe(reflect.Indirect(reflect.ValueOf(v))) {
 		if walk.left < 0 {
-			return fmt.Sprintf("%T too large to format", v)
+			return fmt.Sprintf("%T too large to format", v), false
 		}
-		return fmt.Sprintf("%T containing a cycle", v)
+		return fmt.Sprintf("%T containing a cycle", v), false
 	}
-	return fmt.Sprintf(format, v)
+	return fmt.Sprintf(format, v), true
 }

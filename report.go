@@ -464,7 +464,7 @@ func failureSignature(err error) string {
 func samePanic(a, b error) bool {
 	p, ok := find[*panicFailure](a)
 	q, both := find[*panicFailure](b)
-	if !ok || !both || p.message != q.message || reflect.TypeOf(p.raw) != reflect.TypeOf(q.raw) {
+	if !ok || !both || p.incomplete || q.incomplete || p.message != q.message || reflect.TypeOf(p.raw) != reflect.TypeOf(q.raw) {
 		return false
 	}
 	// A diagnostic replay runs the actor body in a Resume callback.
@@ -482,8 +482,8 @@ type nativePanicKey struct {
 	typ    reflect.Type
 }
 
-func (p *panicFailure) key() nativePanicKey {
-	return nativePanicKey{p.origin, reflect.TypeOf(p.raw)}
+func (p *panicFailure) key() (nativePanicKey, bool) {
+	return nativePanicKey{p.origin, reflect.TypeOf(p.raw)}, !p.incomplete
 }
 
 // samePanicType reports whether two panics have values of one type, which
@@ -492,7 +492,12 @@ func samePanicType(a, b error) bool {
 	p, ok := find[*panicFailure](a)
 	q, both := find[*panicFailure](b)
 	if ok || both {
-		return ok && both && p.key() == q.key()
+		if !ok || !both {
+			return false
+		}
+		x, left := p.key()
+		y, right := q.key()
+		return left && right && x == y
 	}
 	x, left := find[modelPanic](a)
 	y, right := find[modelPanic](b)
@@ -518,7 +523,9 @@ func searchFailure(err error) (*Failure, bool) {
 
 // Matches reports whether err is a Failure with the same violation,
 // fault, panic, lost wakeup or progress failure as f, or another deadlock.
-// Two panics match if their values have the same type, origin and text.
+// Two panics match if their values have the same type, origin and
+// complete text. A placeholder for a cyclic or oversized value never matches.
+// If formatting panics, the type alone identifies a zero-sized value.
 // Detail wrapped around a violation, such as a linearizability history,
 // is ignored so a smaller input can match. Errors from verification, invalid
 // options, a Trace callback, misuse of the schedtest API or step limits

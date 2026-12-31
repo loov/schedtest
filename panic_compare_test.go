@@ -314,3 +314,32 @@ func TestLongPanicText(t *testing.T) {
 		}
 	}
 }
+
+type unprintableInt int
+
+func (u unprintableInt) Error() string { panic(u) }
+
+// A formatting placeholder says nothing about the values outside the
+// formatting budget, including the contents of a cycle.
+func TestIncompletePanicMatch(t *testing.T) {
+	prefix := strings.Repeat("x", 1<<16)
+	cycle := func(x string) []any {
+		v := []any{nil, x}
+		v[0] = v
+		return v
+	}
+	for _, values := range [][2]any{
+		{[]string{prefix, prefix + "a"}, []string{prefix, prefix + "b"}},
+		{cycle("a"), cycle("b")},
+		{unprintableInt(1), unprintableInt(2)},
+	} {
+		a := &Failure{Cause: panicError(values[0])}
+		b := &Failure{Cause: panicError(values[1])}
+		if _, ok := a.Cause.(*panicFailure).key(); ok {
+			t.Errorf("incomplete %T has a replay key", values[0])
+		}
+		if a.Matches(b) || samePanic(a.Cause, b.Cause) {
+			t.Errorf("matched incomplete %T panic", values[0])
+		}
+	}
+}
