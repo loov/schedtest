@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -1058,23 +1059,13 @@ func (c *Rewriter) typeArguments(p *types.TypeParam) []types.Type {
 // holdsParts reports whether guardedPaths tracks a field or element
 // as part of the enclosing value.
 func holdsParts(t types.Type) bool {
-	switch u := t.Underlying().(type) {
-	case *types.Struct, *types.Array, *types.Slice:
-		return true
-	case *types.Interface:
-		// Indexing permits a mix of slices and arrays even when
-		// the constraint has no single underlying literal type.
-		for e := range u.EmbeddedTypes() {
-			if holdsParts(e) {
-				return true
-			}
+	// Indexing permits a mix of slices and arrays even when
+	// the constraint has no single underlying literal type.
+	return gosource.SomeTerm(t, func(u types.Type) bool {
+		switch u.(type) {
+		case *types.Struct, *types.Array, *types.Slice:
+			return true
 		}
-	case *types.Union:
-		for term := range u.Terms() {
-			if holdsParts(term.Type()) {
-				return true
-			}
-		}
-	}
-	return false
+		return false
+	})
 }

@@ -1248,33 +1248,22 @@ func literalContainer(t types.Type) elementType {
 // Ask go/types whether every type allowed by the full constraint has
 // the candidate underlying type, including through nested interfaces.
 func literalShape(t types.Type) types.Type {
-	return literalCandidate(t, t)
-}
-
-func literalCandidate(t, candidate types.Type) types.Type {
-	switch u := candidate.Underlying().(type) {
-	case *types.Interface:
-		for e := range u.EmbeddedTypes() {
-			if v := literalCandidate(t, e); v != nil {
-				return v
+	var found types.Type
+	gosource.SomeTerm(t, func(u types.Type) bool {
+		switch u.(type) {
+		case *types.Array, *types.Slice, *types.Map, *types.Struct:
+			if u != t.Underlying() {
+				shape := types.NewUnion([]*types.Term{types.NewTerm(true, u)})
+				if !types.Satisfies(t, types.NewInterfaceType(nil, []types.Type{shape}).Complete()) {
+					return false
+				}
 			}
+			found = u
+			return true
 		}
-	case *types.Union:
-		for term := range u.Terms() {
-			if v := literalCandidate(t, term.Type()); v != nil {
-				return v
-			}
-		}
-	case *types.Array, *types.Slice, *types.Map, *types.Struct:
-		if candidate == t {
-			return u
-		}
-		shape := types.NewUnion([]*types.Term{types.NewTerm(true, u)})
-		if types.Satisfies(t, types.NewInterfaceType(nil, []types.Type{shape}).Complete()) {
-			return u
-		}
-	}
-	return nil
+		return false
+	})
+	return found
 }
 
 // A range assigns a map key, channel receive or container element.
