@@ -264,9 +264,10 @@ func (c *Conn) Write(p []byte) (int, error) {
 		d.buf = append(d.buf, p[n:n+size]...)
 		d.notify()
 		if d.limit == 0 {
-			// Readers can consume any prefix. Withdraw the rest on interruption.
-			d.accepted = 0
-			for len(d.buf) > 0 && !d.readClosed && !d.writeClosed && !expired(d.writeDeadline) && !(d.failure != nil && d.remaining == 0) {
+			// Closing either side withdraws the offer. FailWrite trims
+			// it to the remaining budget and reads consume both together.
+			// Only a deadline can interrupt a nonempty offer.
+			for len(d.buf) > 0 && !expired(d.writeDeadline) {
 				d.wait(&d.writeDeadline)
 			}
 			d.buf = nil
