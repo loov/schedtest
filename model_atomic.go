@@ -18,13 +18,8 @@ func atomicName(fn *ssa.Function) string {
 		}
 		name += t.Elem().(*types.Named).Obj().Name()
 	}
-	for _, op := range []string{"Load", "Store", "Swap", "CompareAndSwap", "Add", "And", "Or"} {
-		if typ, ok := strings.CutPrefix(name, op); ok {
-			switch typ {
-			case "Int32", "Uint32", "Int64", "Uint64", "Uintptr", "Bool", "Pointer", "Value":
-				return "atomic." + name
-			}
-		}
+	if name = "atomic." + name; intrinsics[name] != nil {
+		return name
 	}
 	return ""
 }

@@ -83,3 +83,16 @@ func uses() {
 		}
 	}
 }
+
+func TestAtomicPolicies(t *testing.T) {
+	for _, name := range []string{"atomic.AddBool", "atomic.OrPointer", "atomic.SwapCounter", "atomic.AndValue"} {
+		if intrinsics[name] != nil {
+			t.Errorf("registered unsupported %s", name)
+		}
+	}
+	for name, op := range intrinsics {
+		if op.has(writesNone) && op.has(writesFirst|writesSecond) {
+			t.Errorf("%s has conflicting write policies", name)
+		}
+	}
+}

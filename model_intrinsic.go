@@ -499,16 +499,22 @@ func init() {
 			intrinsics[name] = &intrinsic{run: compute(f), use: use, gap: noGap, in: anywhere}
 		}
 	}
-	for _, op := range []string{"Load", "Store", "Swap", "CompareAndSwap", "Add", "And", "Or"} {
-		for _, typ := range []string{"Int32", "Uint32", "Int64", "Uint64", "Uintptr", "Bool", "Pointer", "Value", "Counter"} {
+	basic := []string{"Load", "Store", "Swap", "CompareAndSwap"}
+	integer := append(slices.Clone(basic), "Add", "And", "Or")
+	for typ, ops := range map[string][]string{
+		"Int32": integer, "Uint32": integer, "Int64": integer, "Uint64": integer, "Uintptr": integer,
+		"Bool": basic, "Pointer": basic, "Value": basic,
+		"Counter": {"Load", "Add"},
+	} {
+		for _, op := range ops {
 			name := "atomic." + op + typ
 			in := modes(parks, runs, fails, runs, fails)
+			use := deferrable | unordered
 			if op == "Load" {
 				in = modes(parks, runs, runs, runs, runs)
-			}
-			use := deferrable | unordered | writesFirst
-			if op == "Load" {
 				use |= writesNone
+			} else {
+				use |= writesFirst
 			}
 			if op == "CompareAndSwap" {
 				use |= comparesWord
