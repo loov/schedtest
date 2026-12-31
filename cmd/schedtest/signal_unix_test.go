@@ -28,8 +28,7 @@ func TestSignal(t *testing.T) {
 	}
 	module(t, "hang", map[string]string{
 		"hang_test.go": `package hang
-import "github.com/loov/schedtest/native"
-import ("os";"strconv";"testing";"time";"github.com/loov/schedtest")
+import ("os";"strconv";"testing";"time";"github.com/loov/schedtest"; "github.com/loov/schedtest/native")
 func TestFails(t *testing.T){native.Check(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){panic("broken")})},schedtest.Options{})}
 func TestHangs(t *testing.T){
  if os.Getenv("COMPILED")=="yes"{schedtest.Run(t,hang)}else{hang(t)}

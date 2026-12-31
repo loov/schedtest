@@ -403,7 +403,7 @@ func TestReplayPanicType(t *testing.T) {
 		"a/item.go": "package item; type Code int",
 		"b/item.go": "package item; type Code int",
 		"panic_test.go": `package payload
-import("os";"testing"; "github.com/loov/schedtest"; a "example.test/payload/a"; b "example.test/payload/b")
+import ("os";"testing"; "github.com/loov/schedtest"; a "example.test/payload/a"; b "example.test/payload/b"; "github.com/loov/schedtest/native")
 func TestBoom(t *testing.T) {
  native.Check(t, func(s *schedtest.Scenario) {
   s.Go("boom", func(*schedtest.Actor) {

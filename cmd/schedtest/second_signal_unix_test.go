@@ -29,8 +29,7 @@ func TestSecondSignal(t *testing.T) {
 	}
 	module(t, "second", map[string]string{
 		"second_test.go": `package second
-import "github.com/loov/schedtest/native"
-import ("os";"os/exec";"os/signal";"testing";"time";"github.com/loov/schedtest")
+import ("os";"os/exec";"os/signal";"testing";"time";"github.com/loov/schedtest"; "github.com/loov/schedtest/native")
 func fail(t *testing.T){native.Check(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){panic("broken")})},schedtest.Options{})}
 func TestA(t *testing.T){fail(t)}
 func TestB(t *testing.T){fail(t)}

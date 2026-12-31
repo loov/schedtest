@@ -63,7 +63,7 @@ func load(t *testing.T, path string) command.Record {
 func TestWorkflow(t *testing.T) {
 	module(t, "cli", map[string]string{
 		"model_test.go": `package example
- import("testing";"github.com/loov/schedtest")
+ import ("testing";"github.com/loov/schedtest"; "github.com/loov/schedtest/native")
  func Lost(s *schedtest.Scenario){
  var x int
  var done bool
@@ -267,8 +267,7 @@ func TestGoTestFlags(t *testing.T) {
 func TestProfile(t *testing.T) {
 	module(t, "profile", map[string]string{
 		"p_test.go": `package p
-import "github.com/loov/schedtest/native"
-import ("testing";"github.com/loov/schedtest")
+import ("testing";"github.com/loov/schedtest"; "github.com/loov/schedtest/native")
 func TestPass(t *testing.T){native.Check(t,func(s *schedtest.Scenario){s.Go("ok",func(a *schedtest.Actor){})},schedtest.Options{})}`,
 	})
 	if err := run([]string{"profile", "-cpu", "p.cpu", "."}); err != nil {
@@ -297,8 +296,7 @@ func TestPass(t *testing.T){native.Check(t,func(s *schedtest.Scenario){s.Go("ok"
 // once and exposes the expected gates.
 func TestNativeOverlay(t *testing.T) {
 	const source = `package box
-import "github.com/loov/schedtest/native"
-import ("testing"; st "github.com/loov/schedtest")
+import ("testing"; st "github.com/loov/schedtest"; "github.com/loov/schedtest/native")
 //schedtest:native
 func TestBox(t *testing.T) {
 	var seen, gates int
@@ -513,7 +511,7 @@ func checkPredicate(t *testing.T){
 func TestRecordDirectory(t *testing.T) {
 	module(t, "moved", map[string]string{
 		"moved_test.go": `package moved
-import("testing";"github.com/loov/schedtest")
+import ("testing";"github.com/loov/schedtest"; "github.com/loov/schedtest/native")
 func setup(s *schedtest.Scenario){s.Go("a",func(*schedtest.Actor){panic("bad")})}
 func TestA(t *testing.T){t.Chdir("other");native.Check(t,setup,schedtest.Options{})}
 func TestB(t *testing.T){schedtest.Run(t, func(t *testing.T){t.Chdir(t.TempDir());schedtest.Check(t,setup,schedtest.Options{})})}`,
@@ -731,8 +729,7 @@ func TestOwnFlags(t *testing.T) {
 	module(t, "own", map[string]string{
 		"own.go": "package own\n",
 		"sub/sub_test.go": `package sub
-import "github.com/loov/schedtest/native"
-import ("flag";"os";"strings";"testing";"github.com/loov/schedtest")
+import ("flag";"os";"strings";"testing";"github.com/loov/schedtest"; "github.com/loov/schedtest/native")
 var mine = flag.String("myflag","","")
 var bad = flag.Bool("bad",false,"")
 func TestMine(t *testing.T){
@@ -841,8 +838,7 @@ func TestInner(t *testing.T){schedtest.Run(t, func(t *testing.T){schedtest.Check
 func TestNativeAndCompiled(t *testing.T) {
 	module(t, "mixed", map[string]string{
 		"mixed_test.go": `package mixed
-import "github.com/loov/schedtest/native"
-import ("sync";"testing";"github.com/loov/schedtest")
+import ("sync";"testing";"github.com/loov/schedtest"; "github.com/loov/schedtest/native")
 //schedtest:native
 type box struct{mu sync.Mutex; n int}
 func (b *box) put(){b.mu.Lock();b.n++;b.mu.Unlock()}

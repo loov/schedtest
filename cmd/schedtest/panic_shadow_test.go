@@ -12,8 +12,7 @@ type Box[T any] int`,
 		"local_test.go": `//go:build shadow
 
 package shadow
-import "github.com/loov/schedtest/native"
-import ("os";"testing";st "github.com/loov/schedtest")
+import ("os";"testing";st "github.com/loov/schedtest"; "github.com/loov/schedtest/native")
 func one() any { type Code int; return Box[Code](1) }
 func two() any { type Code int; return Box[Code](1) }
 func TestBoom(t *testing.T) {

@@ -8,8 +8,7 @@ import (
 
 func TestReplayLocalPanicType(t *testing.T) {
 	const source = `package localpanic
-import "github.com/loov/schedtest/native"
-import ("os"; "testing"; st "github.com/loov/schedtest")
+import ("os"; "testing"; st "github.com/loov/schedtest"; "github.com/loov/schedtest/native")
 type Global int
 func first() any { type Code int; type alias = Code; return []alias{1} }
 func second() any { type Code int; return []Code{1} }
