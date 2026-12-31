@@ -3,6 +3,7 @@ package schedtest
 import (
 	"bytes"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search/visited"
 )
 
@@ -10,12 +11,10 @@ import (
 // Slots hold only a fingerprint and an ID. A match always checks the
 // original bytes, which also supply the decoder when revisiting a state.
 type snapshotIndex struct {
-	slots  []snapshotSlot
+	slots  []visited.Slot[ModelState]
 	chunks []*snapshotKeys
 	count  int
 }
-
-type snapshotSlot = visited.Slot[ModelState]
 
 // Bound the amount of key data copied when an append needs more space.
 const snapshotChunk = 256
@@ -34,7 +33,7 @@ func (t *snapshotIndex) key(id ModelState) []byte {
 func stateID(n int) ModelState {
 	id := ModelState(n)
 	if int(id) != n {
-		panic(limitation("too many model states"))
+		panic(modelruntime.Limitation("too many model states"))
 	}
 	return id
 }
@@ -44,7 +43,7 @@ func (t *snapshotIndex) intern(key []byte, hash uint32) (ModelState, bool) {
 		hash = 1
 	}
 	if len(t.slots) == 0 {
-		t.slots = make([]snapshotSlot, 16)
+		t.slots = make([]visited.Slot[ModelState], 16)
 	}
 	slot := t.find(key, hash)
 	if slot.Hash != 0 {
@@ -65,12 +64,12 @@ func (t *snapshotIndex) intern(key []byte, hash uint32) (ModelState, bool) {
 	c := t.chunks[id/snapshotChunk]
 	c.data = append(c.data, key...)
 	c.ends[i+1] = len(c.data)
-	*slot = snapshotSlot{Hash: hash, ID: id}
+	*slot = visited.Slot[ModelState]{Hash: hash, ID: id}
 	t.count++
 	return id, true
 }
 
-func (t *snapshotIndex) find(key []byte, hash uint32) *snapshotSlot {
+func (t *snapshotIndex) find(key []byte, hash uint32) *visited.Slot[ModelState] {
 	slots := t.slots
 	mask := len(slots) - 1
 	for i := int(hash) & mask; ; i = (i + 1) & mask {

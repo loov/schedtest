@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/loov/schedtest/internal/runtime"
+	"github.com/loov/schedtest/internal/modelruntime"
 )
 
 // MaxWords is the default heap size and the limit for a single value.
@@ -134,7 +134,7 @@ func (p *Store) intern(data page) int64 {
 	}
 	id := t.count
 	if uint64(id) > math.MaxUint32 {
-		panic(runtime.Limitation("too many model pages"))
+		panic(modelruntime.Limitation("too many model pages"))
 	}
 	p.blocks.add(data)
 	t.slots[i] = pageSlot{hash, uint32(id)}

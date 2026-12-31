@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -26,7 +27,7 @@ func (v *executor) operation(args []int64) int64 {
 	if len(args) == 2 {
 		id = int64(len(data) / 4)
 		if id == 64 {
-			panic(limitation("history exceeds 64 calls"))
+			panic(modelruntime.Limitation("history exceeds 64 calls"))
 		}
 		data = append(data, data[0], 0, args[1], 0)
 	} else {
@@ -62,7 +63,7 @@ func historyWidth(t reflect.Type) int {
 	case reflect.Bool, reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		return 1
 	default:
-		panic(limitation(fmt.Sprintf("unsupported history value %s", t)))
+		panic(modelruntime.Limitation(fmt.Sprintf("unsupported history value %s", t)))
 	}
 }
 

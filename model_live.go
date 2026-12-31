@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/loov/schedtest/internal/runtime"
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -17,7 +17,7 @@ func (f *functionLayout) liveness() {
 	// multiplying dimensions or allocating any rows.
 	const maxLiveWords = (64 << 20) / 8
 	if len(f.code) > maxLiveWords/(n+3) {
-		panic(limitation(fmt.Sprintf("%s: liveness table for %s exceeds 64 MiB", f.fn.Prog.Fset.Position(f.fn.Pos()), f.fn)))
+		panic(modelruntime.Limitation(fmt.Sprintf("%s: liveness table for %s exceeds 64 MiB", f.fn.Prog.Fset.Position(f.fn.Pos()), f.fn)))
 	}
 	f.live = make([][]uint64, len(f.code))
 	storage := make([]uint64, n*len(f.code))
@@ -89,7 +89,7 @@ func (f *functionLayout) liveness() {
 // registerLayout couples a gate's saved registers to its collector roots
 // and the IDs assigned by this program.
 type registerLayout struct {
-	runtime.Registers
+	modelruntime.Registers
 	roots     []rootCell
 	baseID    int64
 	lastActor uint32 // index in modelExecution.savedActors plus one, for the next save at this PC
@@ -100,7 +100,7 @@ func (f *frame) registerLayout() *registerLayout {
 	if l == nil {
 		l = &registerLayout{}
 		if len(f.regs) != 0 {
-			l.Registers = runtime.LiveRegisters(f.live[f.pc], len(f.regs))
+			l.Registers = modelruntime.LiveRegisters(f.live[f.pc], len(f.regs))
 		}
 		f.keep[f.pc] = l
 	}

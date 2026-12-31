@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -40,7 +41,7 @@ func (v *executor) sentinel(g *ssa.Global) int64 {
 		return 0
 	}
 	if known && value.typ == nil && value.presence != nonNilSentinel {
-		panic(limitation(needsValue("whether the error is nil", g)))
+		panic(modelruntime.Limitation(needsValue("whether the error is nil", g)))
 	}
 	if id, ok := v.sentinels[g]; ok {
 		return id
@@ -107,7 +108,7 @@ func (v *executor) builtin(name string, args []ssa.Value) int64 {
 		case "delete":
 			v.update(x, args[1], nil)
 		default:
-			panic(limitation("unsupported map builtin"))
+			panic(modelruntime.Limitation("unsupported map builtin"))
 		}
 		return 0
 	}
@@ -192,7 +193,7 @@ func (v *executor) builtin(name string, args []ssa.Value) int64 {
 				// that fits is not refused because of spare capacity.
 				c = max(n+m, min(2*c, maxWords/size))
 				if c > maxWords/size {
-					panic(limitation("append exceeds model allocation limit"))
+					panic(modelruntime.Limitation("append exceeds model allocation limit"))
 				}
 				a := v.allocateSlice(c*size, x.Type().Underlying().(*types.Slice).Elem())
 				for i := range n * size {
@@ -272,13 +273,13 @@ func (v *executor) builtin(name string, args []ssa.Value) int64 {
 		}
 		return p
 	}
-	panic(limitation("unsupported builtin " + name))
+	panic(modelruntime.Limitation("unsupported builtin " + name))
 }
 
 // lock reports whether the actor parked before acquiring the mutex.
 func (v *executor) lock(how behavior, addr int64) bool {
 	if addr >= stackBase {
-		panic(limitation("internal error: expected shared mutex"))
+		panic(modelruntime.Limitation("internal error: expected shared mutex"))
 	}
 	// Parking records only a local intent. The guard and the resumed
 	// acquisition read the mutex, so they conflict with a release.
@@ -365,7 +366,7 @@ func (f *frame) skipSnapshot(n int64) {
 			return
 		}
 	}
-	panic(limitation("internal error: snapshot without an end"))
+	panic(modelruntime.Limitation("internal error: snapshot without an end"))
 }
 
 // park offers n choices on first entry and lets the instruction proceed on
@@ -375,7 +376,7 @@ func (v *executor) park(label string, n int) bool {
 	switch {
 	case v.mode == inActor:
 	case v.runsIn(inProbe):
-		panic(limitation("unsupported scheduling point in Can: " + label))
+		panic(modelruntime.Limitation("unsupported scheduling point in Can: " + label))
 	case v.mode == inContract:
 		panic(search.Misuse("scheduling point in contract: " + label))
 	default:
@@ -383,7 +384,7 @@ func (v *executor) park(label string, n int) bool {
 	}
 	if v.resuming {
 		if label != v.resumes {
-			panic(limitation("internal error: " + label + " resumed from " + v.resumes))
+			panic(modelruntime.Limitation("internal error: " + label + " resumed from " + v.resumes))
 		}
 		v.resuming, v.acted = false, true
 		return false
@@ -490,7 +491,7 @@ func (v *executor) waitMutex(how behavior, addr int64) bool {
 			// Wait takes its ticket before calling L.Unlock. A panic
 			// from L.Lock after a wakeup leaves no ticket behind.
 			if v.waiters(addr) != 0 {
-				panic(limitation("nil Cond.L while other actors wait"))
+				panic(modelruntime.Limitation("nil Cond.L while other actors wait"))
 			}
 			v.Store(addr+condSkipped, v.Load(addr+condSkipped)+1)
 			v.act()
@@ -500,10 +501,10 @@ func (v *executor) waitMutex(how behavior, addr int64) bool {
 	if v.resuming && v.Load(mu) != 0 {
 		// The wakeup read L, see wake. Another actor gave it a held
 		// lock after that, which races with this read in Go.
-		panic(limitation("sync.Cond.L changed after the wakeup"))
+		panic(modelruntime.Limitation("sync.Cond.L changed after the wakeup"))
 	}
 	if mu < 0 || mu >= v.size {
-		panic(limitation("internal error: expected shared condition mutex"))
+		panic(modelruntime.Limitation("internal error: expected shared condition mutex"))
 	}
 	if how == blocks || v.park("reacquire", 1) {
 		v.mustNotWait()
@@ -592,7 +593,7 @@ func (t *thread) waiting() bool {
 // the actor on the list.
 func (v *executor) mustNotWait() {
 	if v.t.cond != 0 {
-		panic(limitation("Cond.Wait before the Locker.Unlock of an earlier Wait returned"))
+		panic(modelruntime.Limitation("Cond.Wait before the Locker.Unlock of an earlier Wait returned"))
 	}
 }
 
@@ -712,7 +713,7 @@ func (v *executor) operate(op *intrinsic, gap gapRule, c *ssa.CallCommon, a word
 		return 0, stopped
 	}
 	if op.use&needsContexts != 0 && kindOf(a[0]) == wordBox {
-		panic(limitation("custom context parent is unsupported"))
+		panic(modelruntime.Limitation("custom context parent is unsupported"))
 	}
 	how := op.in[v.mode]
 	if how == asAround {
@@ -791,10 +792,10 @@ func (v *executor) choose(handle, label, n int64) (int64, outcome) {
 	slot := notNil(handle) - actorRef - 1
 	if v.mode == inActor {
 		if slot < 0 || slot >= int64(len(v.actors)) {
-			panic(limitation("scheduling with an unregistered Actor"))
+			panic(modelruntime.Limitation("scheduling with an unregistered Actor"))
 		}
 		if v.t != &v.actors[slot] {
-			panic(limitation("scheduling with another actor's handle"))
+			panic(modelruntime.Limitation("scheduling with another actor's handle"))
 		}
 	}
 	if v.park(v.text[label], int(n)) {

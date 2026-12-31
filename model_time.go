@@ -1,7 +1,7 @@
 package schedtest
 
-import "github.com/loov/schedtest/internal/runtime"
+import "github.com/loov/schedtest/internal/modelruntime"
 
-type modelTime = runtime.Instant
-
-func modelNow(now int64) modelTime { return modelTime{Ticks: uint64(timeAt(now)), Clock: true} }
+func modelNow(now int64) modelruntime.Instant {
+	return modelruntime.Instant{Ticks: uint64(timeAt(now)), Clock: true}
+}

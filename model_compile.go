@@ -15,6 +15,7 @@ import (
 
 	"github.com/loov/schedtest/internal/compiler/flow"
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -53,7 +54,7 @@ func (cfg ModelConfig) prepareMachine(scenario, input any, compiled *compiledRoo
 	defer func() {
 		switch e := recover().(type) {
 		case nil:
-		case limitation:
+		case modelruntime.Limitation:
 			err = Limitation("model: " + string(e))
 		default:
 			err = fmt.Errorf("model: %v", e)
@@ -367,7 +368,7 @@ func (p *analysis) resolveFunction(fn *ssa.Function) *ssa.Function {
 func (p *modelExecution) compiledFunction(fn *ssa.Function) *function {
 	code := p.funcs[fn]
 	if code == nil {
-		panic(limitation(fmt.Sprintf("%s: missing compiled function %s", fn.Prog.Fset.Position(fn.Pos()), fn)))
+		panic(modelruntime.Limitation(fmt.Sprintf("%s: missing compiled function %s", fn.Prog.Fset.Position(fn.Pos()), fn)))
 	}
 	return &p.list[code.id]
 }
@@ -387,7 +388,7 @@ func (a *analysis) callOperation(c *ssa.CallCommon) *intrinsic {
 	}
 	op := operationOf(c)
 	if op != nil && len(c.Args) > len(words{}) {
-		panic(limitation("internal error: too many operands for " + op.name))
+		panic(modelruntime.Limitation("internal error: too many operands for " + op.name))
 	}
 	return op
 }
@@ -532,7 +533,7 @@ func buildLayout(fn *ssa.Function, init *analysis) functionLayout {
 func (f *functionLayout) orderCode(init *analysis) {
 	fn := f.fn
 	if len(fn.Blocks) == 0 {
-		panic(limitation("unsupported external call " + fn.String()))
+		panic(modelruntime.Limitation("unsupported external call " + fn.String()))
 	}
 	appends, order := orderMapAppends(fn), orderOperands(fn)
 	emit := func(ins ssa.Instruction) {
@@ -565,7 +566,7 @@ func (f *functionLayout) orderCode(init *analysis) {
 func orderOperands(fn *ssa.Function) *flow.Order {
 	order, err := tryOrderOperands(fn)
 	if err != nil {
-		panic(limitation(err.Error()))
+		panic(modelruntime.Limitation(err.Error()))
 	}
 	return order
 }

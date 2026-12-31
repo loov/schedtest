@@ -4,6 +4,7 @@ import (
 	"go/types"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/modelruntime"
 )
 
 // special returns the qualified name only for the packages selected below.
@@ -104,7 +105,7 @@ func width(t types.Type) int64 {
 		}
 		size := width(u.Elem())
 		if u.Len() > maxWords/size {
-			panic(limitation("array exceeds model allocation limit"))
+			panic(modelruntime.Limitation("array exceeds model allocation limit"))
 		}
 		return max(1, u.Len()*size)
 	}
@@ -117,7 +118,7 @@ func offset(t *types.Struct, field int) int64 {
 	for i := range field {
 		n += width(t.Field(i).Type())
 		if n > maxWords {
-			panic(limitation("struct exceeds model allocation limit"))
+			panic(modelruntime.Limitation("struct exceeds model allocation limit"))
 		}
 	}
 	return n

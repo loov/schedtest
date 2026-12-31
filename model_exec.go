@@ -9,7 +9,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	"github.com/loov/schedtest/internal/runtime"
+	"github.com/loov/schedtest/internal/modelruntime"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -83,10 +83,10 @@ func (f *frame) site() string {
 // push puts captured values and arguments in consecutive registers.
 func (v *executor) push(f *function, captures, args []int64) {
 	if len(v.t.frames) > v.depthLimit {
-		panic(limitation(fmt.Sprintf("call depth exceeds %d frames", v.depthLimit)))
+		panic(modelruntime.Limitation(fmt.Sprintf("call depth exceeds %d frames", v.depthLimit)))
 	}
 	if len(captures)+len(args) != len(f.fn.Params)+len(f.fn.FreeVars) {
-		panic(limitation("internal error: invalid argument count for " + f.fn.String()))
+		panic(modelruntime.Limitation("internal error: invalid argument count for " + f.fn.String()))
 	}
 	regs := v.work.regs(len(v.t.frames), len(f.slots))
 	copy(regs, captures)
@@ -169,7 +169,7 @@ func (p *modelExecution) constant(x *ssa.Const) int64 {
 			return int64(n)
 		}
 	}
-	panic(limitation("unsupported constant " + x.String()))
+	panic(modelruntime.Limitation("unsupported constant " + x.String()))
 }
 
 func (op *operands) input(v *executor, slot int32, x ssa.Value) int64 {
@@ -201,7 +201,7 @@ func (v *executor) eval(x ssa.Value) int64 {
 		if addr := v.receivers[x]; addr != 0 {
 			return addr
 		}
-		panic(limitation("unsupported mutable global " + x.String()))
+		panic(modelruntime.Limitation("unsupported mutable global " + x.String()))
 	}
 	f := v.t.top()
 	for _, input := range f.ops[f.pc].inputs {
@@ -212,7 +212,7 @@ func (v *executor) eval(x ssa.Value) int64 {
 	// Phi inputs on slow edges use the function-wide register map.
 	i, ok := f.slots[x]
 	if !ok {
-		panic(limitation("internal error: unknown operand " + x.String()))
+		panic(modelruntime.Limitation("internal error: unknown operand " + x.String()))
 	}
 	return f.regs[i]
 }
@@ -398,7 +398,7 @@ func (*executor) Integer(op token.Token, x, y int64) int64 {
 		}
 		return x >> y
 	}
-	panic(limitation("unsupported operator " + op.String()))
+	panic(modelruntime.Limitation("unsupported operator " + op.String()))
 }
 
 // branch stages all phi inputs before assigning registers so a loop edge can
@@ -517,10 +517,6 @@ const instructionLimit = 1 << 20
 // maxCallDepth bounds the frames of one actor. Go grows stacks on demand,
 // so exceeding it is a model limitation rather than a stack overflow.
 const maxCallDepth = 128
-
-// limitation is a panic value for unsupported Go behavior.
-// It reports a gap in schedtest.
-type limitation = runtime.Limitation
 
 // openOrder is the limitation for an operand whose value depends on how the
 // compiler orders the statement.

@@ -1,5 +1,5 @@
-// Package runtime provides storage for suspended model execution.
-package runtime
+// Package modelruntime provides storage for suspended model execution.
+package modelruntime
 
 import (
 	"go/build"

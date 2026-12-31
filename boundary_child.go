@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 )
 
@@ -328,7 +329,7 @@ func PredicateMisuse(site, reason string) {
 	panic(search.Misuse(site + ": " + reason))
 }
 
-type ModelTime = modelTime
+type ModelTime = modelruntime.Instant
 
 func ModelNow(now int64) ModelTime { return modelNow(now) }
 

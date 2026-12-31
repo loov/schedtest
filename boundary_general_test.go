@@ -3,6 +3,7 @@ package schedtest
 import (
 	"testing"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -22,7 +23,7 @@ func TestFrameShapeValidation(t *testing.T) {
 			a := analysis{functions: []*ssa.Function{fn}}
 			defer func() {
 				r := recover()
-				if _, ok := r.(limitation); !ok && r != nil {
+				if _, ok := r.(modelruntime.Limitation); !ok && r != nil {
 					panic(r)
 				}
 				if (r != nil) != tc.limited {

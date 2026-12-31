@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/tools/go/ssa"
 
-	"github.com/loov/schedtest/internal/runtime/memory"
+	"github.com/loov/schedtest/internal/modelruntime/memory"
 	"github.com/loov/schedtest/internal/search"
 	"github.com/loov/schedtest/internal/symcheck"
 )

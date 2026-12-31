@@ -6,7 +6,7 @@ import (
 	"math"
 
 	"github.com/loov/schedtest/internal/gosource"
-	"github.com/loov/schedtest/internal/runtime"
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -33,7 +33,7 @@ func (v *executor) growSlice(_ behavior, c *ssa.CallCommon, a words) (int64, out
 		return v.zeroSizeSlice(elem, n, n+a[1]), finished
 	}
 	if n+a[1] > maxWords/size {
-		panic(limitation("slices.Grow exceeds model allocation limit"))
+		panic(modelruntime.Limitation("slices.Grow exceeds model allocation limit"))
 	}
 	grown := max(n+a[1], min(2*capacity, maxWords/size))
 	addr := v.allocateSlice(grown*size, elem)
@@ -54,7 +54,7 @@ func (v *executor) containsElement(_ behavior, c *ssa.CallCommon, a words) (int6
 }
 
 func makeOverflow(n, size, header int64) bool {
-	return n < 0 || n > runtime.MaxElements(size, header)
+	return n < 0 || n > modelruntime.MaxElements(size, header)
 }
 
 // appendOfMake returns s when the compiler fuses append(s, make([]T, n)...)
@@ -160,5 +160,5 @@ func (v *executor) slice(x ssa.Value) (base, n, c, size int64) {
 		d := v.values[id]
 		return d[0], d[1], d[2], size
 	}
-	panic(limitation("internal error: expected slice or pointer to array"))
+	panic(modelruntime.Limitation("internal error: expected slice or pointer to array"))
 }

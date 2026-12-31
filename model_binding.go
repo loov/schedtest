@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -38,7 +39,7 @@ func (b modelBinding) initialize(reference bool) *image {
 	p.traceLayouts = make(map[types.Type]traceLayout)
 	p.str("")
 	if len(p.historyTypes) > 0 && !p.historyLayout(root) {
-		panic(limitation(fmt.Sprintf("%s: history layout does not match the test binary", root.Prog.Fset.Position(root.Pos()))))
+		panic(modelruntime.Limitation(fmt.Sprintf("%s: history layout does not match the test binary", root.Prog.Fset.Position(root.Pos()))))
 	}
 	s := &image{modelExecution: p, now: 1}
 	if reference {
@@ -74,7 +75,7 @@ func (b modelBinding) initialize(reference bool) *image {
 			s.raise()
 		}
 		if len(setup.t.frames) != 0 {
-			panic(limitation("package initialization blocked"))
+			panic(modelruntime.Limitation("package initialization blocked"))
 		}
 	}
 	args := setup.testCaptures(root)
@@ -134,7 +135,7 @@ func (b modelBinding) initialize(reference bool) *image {
 	s.checkTypes()
 	if err := s.checkError(); err != nil {
 		if s.limited {
-			panic(limitation("after setup: " + strings.TrimPrefix(s.failure, "model: ")))
+			panic(modelruntime.Limitation("after setup: " + strings.TrimPrefix(s.failure, "model: ")))
 		}
 		panic("after setup: " + err.Error())
 	}

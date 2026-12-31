@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"unicode/utf8"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -108,24 +109,24 @@ func (v *executor) unsafeSlice(x ssa.Value, n int64) int64 {
 		panic(search.RuntimeError("runtime error: unsafe.Slice: len out of range"))
 	}
 	if bytes == 0 {
-		panic(limitation("unsafe.Slice of zero-size elements is unsupported"))
+		panic(modelruntime.Limitation("unsafe.Slice of zero-size elements is unsupported"))
 	}
 	if obj := v.objectAt(base); obj != nil {
 		t := obj.elem
 		for !types.Identical(t, elem) {
 			arr, ok := t.Underlying().(*types.Array)
 			if !ok {
-				panic(limitation("unsafe.Slice element type " + elem.String() + " differs from the allocation's " + obj.elem.String()))
+				panic(modelruntime.Limitation("unsafe.Slice element type " + elem.String() + " differs from the allocation's " + obj.elem.String()))
 			}
 			t = arr.Elem()
 		}
 		size := width(elem)
 		if (base-obj.base)%size != 0 {
-			panic(limitation("unsafe.Slice pointer is not at an element boundary"))
+			panic(modelruntime.Limitation("unsafe.Slice pointer is not at an element boundary"))
 		}
 		if n > (obj.base+obj.size-base)/size {
 			if span > math.MaxInt {
-				panic(limitation("unsafe.Slice overflow depends on the native address"))
+				panic(modelruntime.Limitation("unsafe.Slice overflow depends on the native address"))
 			}
 			panic(fmt.Sprintf("unsafe.Slice length %d runs past the end of the allocation", n))
 		}
@@ -135,7 +136,7 @@ func (v *executor) unsafeSlice(x ssa.Value, n int64) int64 {
 		}
 		return v.pack(base, n, n)
 	}
-	panic(limitation("unsafe.Slice outside a modeled allocation"))
+	panic(modelruntime.Limitation("unsafe.Slice outside a modeled allocation"))
 }
 
 // gcSizes gives int, uint and pointers the width they have in the test

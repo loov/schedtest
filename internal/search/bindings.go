@@ -22,8 +22,10 @@ type Bindings[Snapshot comparable] struct {
 	// compares them with the full search.
 	Untested bool
 	// isolate keeps callbacks off the goroutine of the caller, see isolated.
-	isolate   bool
-	Execution compiledExecution[Snapshot]
+	isolate bool
+	// Managed frames and ordinary machines leave this nil. Keep the typed
+	// search and script bindings out of the copies made by every Explore.
+	Execution *executionData[Snapshot]
 	Managed   Managed
 	Goals     []Goal[Snapshot]
 	// reached holds the witnesses of an earlier search with a reduction.

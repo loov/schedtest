@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -198,11 +199,11 @@ func TestGraphCache(t *testing.T) {
 	for range 2 {
 		func() {
 			defer func() {
-				if _, ok := recover().(limitation); !ok {
+				if _, ok := recover().(modelruntime.Limitation); !ok {
 					t.Error("lost limitation")
 				}
 			}()
-			cache.get("bad", func() (*int, error) { panic(limitation("bad instruction")) })
+			cache.get("bad", func() (*int, error) { panic(modelruntime.Limitation("bad instruction")) })
 		}()
 	}
 }

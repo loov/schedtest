@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"reflect"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/statekey"
 	"golang.org/x/tools/go/ssa"
 )
@@ -51,7 +52,7 @@ func (v *executor) input(t types.Type, input reflect.Value) int64 {
 	}
 	// A source overlay can change the fields or widths of the input.
 	if !v.sameType(t, input.Type()) {
-		panic(limitation(fmt.Sprintf("case input %s does not match the layout of %s", input.Type(), t)))
+		panic(modelruntime.Limitation(fmt.Sprintf("case input %s does not match the layout of %s", input.Type(), t)))
 	}
 	n := width(t)
 	addr := v.allocate(n, t)
@@ -121,9 +122,9 @@ func (v *executor) copyFields(addr int64, t types.Type, x reflect.Value) {
 		case u.Info()&types.IsInteger != 0:
 			v.Store(addr, x.Int())
 		default:
-			panic(limitation("unsupported case scalar " + t.String()))
+			panic(modelruntime.Limitation("unsupported case scalar " + t.String()))
 		}
 		return
 	}
-	panic(limitation(fmt.Sprintf("unsupported case input %s", t)))
+	panic(modelruntime.Limitation(fmt.Sprintf("unsupported case input %s", t)))
 }

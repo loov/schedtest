@@ -65,10 +65,6 @@ func BindEntry[S comparable](m *Machine[S], independent func(int) bool) {
 	}
 }
 
-// Managed frames and ordinary machines leave this nil. Keep the typed
-// search and script bindings out of the copies made by every Explore.
-type compiledExecution[S comparable] = *executionData[S]
-
 type executionData[S comparable] struct {
 	workspace        *visited.Scratch[S]
 	Steps            command.Scheduling

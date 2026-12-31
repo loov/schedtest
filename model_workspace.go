@@ -1,6 +1,10 @@
 package schedtest
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/loov/schedtest/internal/modelruntime"
+)
 
 // workspace reuses one mutable stack per serial walk. Each gate saves live
 // values before the next actor starts. Invariants and timer callbacks use
@@ -69,7 +73,7 @@ func (w *workspace) addLocal(depth int, locals []object, next object) []object {
 // restore expands a suspended thread's live registers into the workspace.
 func (w *workspace) restore(t *thread) {
 	if t.frameID == 0 && len(t.frames) > 0 {
-		panic(limitation("internal error: restore of a running thread"))
+		panic(modelruntime.Limitation("internal error: restore of a running thread"))
 	}
 	w.frames = append(w.frames[:0], t.frames...)
 	w.stack = append(w.stack[:0], t.stack...)

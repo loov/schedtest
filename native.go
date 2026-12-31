@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"github.com/loov/schedtest/native"
 	"golang.org/x/tools/go/ssa"
@@ -627,6 +628,6 @@ func (v *executor) projectPanic(x int64) {
 			v.projectPayload(v.panicPayload(v.dynamicType(x), box[1]))
 		}
 	default:
-		panic(limitation("cannot project panic payload"))
+		panic(modelruntime.Limitation("cannot project panic payload"))
 	}
 }

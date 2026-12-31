@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"slices"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -95,7 +96,7 @@ func afterDirective(begin ssa.CallInstruction) ([]ssa.Instruction, []*ssa.BasicB
 		block := begin.Block()
 		branch, ok := block.Instrs[len(block.Instrs)-1].(*ssa.If)
 		if !ok || branch.Cond != begin.Value() {
-			panic(limitation("internal error: contract without a branch"))
+			panic(modelruntime.Limitation("internal error: contract without a branch"))
 		}
 		return nil, block.Succs[1:]
 	}
@@ -107,7 +108,7 @@ func afterDirective(begin ssa.CallInstruction) ([]ssa.Instruction, []*ssa.BasicB
 			}
 		}
 	}
-	panic(limitation("internal error: snapshot without an end"))
+	panic(modelruntime.Limitation("internal error: snapshot without an end"))
 }
 
 // memoryParks reports whether the program may stop before ins, as memoryGate

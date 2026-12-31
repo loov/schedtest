@@ -5,8 +5,10 @@ import (
 	"hash/maphash"
 	"reflect"
 
-	"github.com/loov/schedtest/internal/runtime/memory"
+	"github.com/loov/schedtest/internal/modelruntime"
+	"github.com/loov/schedtest/internal/modelruntime/memory"
 	"github.com/loov/schedtest/internal/search"
+	"github.com/loov/schedtest/internal/search/visited"
 )
 
 // actorKey identifies an actor's state. Every cache, order and symmetry key
@@ -33,7 +35,7 @@ func (k actorKey) words() [6]int64 {
 func (p *modelExecution) actorID(t *thread) uint32 {
 	// Frame ID zero stands for an actor with no frames.
 	if t.frameID == 0 && len(t.frames) > 0 {
-		panic(limitation("internal error: snapshot of an unsaved thread"))
+		panic(modelruntime.Limitation("internal error: snapshot of an unsaved thread"))
 	}
 	key := t.key()
 	if t.savedID != 0 && key == t.savedKey {
@@ -43,7 +45,7 @@ func (p *modelExecution) actorID(t *thread) uint32 {
 	if !ok {
 		id = uint32(len(p.savedActors))
 		if int(id) != len(p.savedActors) {
-			panic(limitation("too many actor states"))
+			panic(modelruntime.Limitation("too many actor states"))
 		}
 		p.actorIDs[key] = id
 	}
@@ -77,7 +79,7 @@ func (s *image) freeze() ModelState {
 	id, added := s.states.intern(k, uint32(maphash.Bytes(search.Seed, k)))
 	if added {
 		s.closedStates = append(s.closedStates, s.closed)
-		indexBytes := reflect.TypeFor[snapshotSlot]().Size() + reflect.TypeFor[int]().Size()
+		indexBytes := reflect.TypeFor[visited.Slot[ModelState]]().Size() + reflect.TypeFor[int]().Size()
 		s.retained += int64(len(k)) + int64(indexBytes)
 	}
 	return id
@@ -148,7 +150,7 @@ func (s *image) decode(p *modelExecution, data []byte) {
 	read := func() int64 {
 		n, size := binary.Uvarint(data)
 		if size <= 0 {
-			panic(limitation("internal error: invalid snapshot key"))
+			panic(modelruntime.Limitation("internal error: invalid snapshot key"))
 		}
 		data = data[size:]
 		return int64(n)
@@ -174,6 +176,6 @@ func (s *image) decode(p *modelExecution, data []byte) {
 		s.timers = append(s.timers, timer{callback: read(), due: read(), handle: read(), period: read(), ctx: read()})
 	}
 	if len(data) != 0 {
-		panic(limitation("internal error: invalid snapshot key"))
+		panic(modelruntime.Limitation("internal error: invalid snapshot key"))
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -249,7 +250,7 @@ func (p *modelExecution) history(events []Event, resume func(ModelState, Choice)
 			// The events come from replaying the same machine, so a
 			// choice it no longer offers is a model bug.
 			if _, n := s.offer(c.Actor); c.Variant < 0 || c.Variant >= n {
-				panic(limitation(fmt.Sprintf("internal error: history replay diverged at step %d", events[i].Step)))
+				panic(modelruntime.Limitation(fmt.Sprintf("internal error: history replay diverged at step %d", events[i].Step)))
 			}
 		}
 		s.uncounted = s.size - live[i]

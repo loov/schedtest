@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -145,7 +146,7 @@ func (b frameBinding) scheduling() command.Scheduling {
 func (b *frameBinding) managedHistory(events []Event) []WaitEdge {
 	m, err := b.managed(nil)
 	if err != nil {
-		panic(limitation(err.Error()))
+		panic(modelruntime.Limitation(err.Error()))
 	}
 	return m.History(events)
 }

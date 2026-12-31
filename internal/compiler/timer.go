@@ -5,7 +5,7 @@ import (
 	"go/token"
 	"go/types"
 
-	"github.com/loov/schedtest/internal/runtime"
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -128,7 +128,7 @@ func (c *compiler) validateTimers(live map[ssa.Instruction]liveSet) error {
 func (c *compiler) emitTimer(ins ssa.Instruction, tm *timer) {
 	slot := tm.due()
 	deadline := func(d string) {
-		c.line("%s=w.Now+min(max(int64(0),%s),%d-w.Now)", slot, d, runtime.LastClock)
+		c.line("%s=w.Now+min(max(int64(0),%s),%d-w.Now)", slot, d, modelruntime.LastClock)
 	}
 	switch x := ins.(type) {
 	case *ssa.FieldAddr:
@@ -141,7 +141,7 @@ func (c *compiler) emitTimer(ins ssa.Instruction, tm *timer) {
 		if !tm.ticker {
 			c.line("%s=0", slot)
 		} else {
-			c.line("if w.Now==%d{%s=0}else{", runtime.LastClock, slot)
+			c.line("if w.Now==%d{%s=0}else{", modelruntime.LastClock, slot)
 			period := tm.period()
 			deadline(period + "-(w.Now-" + slot + ")%" + period)
 			c.line("}")

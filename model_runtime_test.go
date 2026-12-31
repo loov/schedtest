@@ -5,6 +5,8 @@ import (
 	"math"
 	"slices"
 	"testing"
+
+	"github.com/loov/schedtest/internal/modelruntime"
 )
 
 func TestAssertionPackages(t *testing.T) {
@@ -46,7 +48,7 @@ func TestHostArithmeticPanic(t *testing.T) {
 }
 
 func TestModelInstant(t *testing.T) {
-	times := []modelTime{{}, modelNow(1), modelNow(lastClock)}
+	times := []modelruntime.Instant{{}, modelNow(1), modelNow(lastClock)}
 	p := modelExecution{tuples: map[string]int64{}, values: [][]int64{nil}}
 	words := []int64{0, timeAt(1), timeAt(lastClock)}
 	for i, base := range times {
@@ -78,7 +80,7 @@ func TestModelInstant(t *testing.T) {
 	if v, ok := modelNow(lastClock).Add(math.MaxInt64); !ok || v.Sub(modelNow(1)) != math.MaxInt64 || modelNow(1).Sub(v) != math.MinInt64 {
 		t.Fatal(v, ok)
 	}
-	if _, ok := (modelTime{}).Add(timeSplit); ok {
+	if _, ok := (modelruntime.Instant{}).Add(timeSplit); ok {
 		t.Fatal("crossed zero range")
 	}
 	if _, ok := modelNow(1).Add(math.MinInt64); ok {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/compiler/flow"
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -77,11 +78,11 @@ func (code compiledBlocks) bind(f *functionCode) {
 	for start := 0; start < len(f.code); {
 		shape, n, err := frameShape(f.code[start:])
 		if err != nil {
-			panic(limitation(err.Error()))
+			panic(modelruntime.Limitation(err.Error()))
 		}
 		block := code(shape.Key())
 		if block == nil {
-			panic(limitation(fmt.Sprintf("%s: missing compiled block for %s at pc %d", f.fn.Prog.Fset.Position(f.fn.Pos()), f.fn, start)))
+			panic(modelruntime.Limitation(fmt.Sprintf("%s: missing compiled block for %s at pc %d", f.fn.Prog.Fset.Position(f.fn.Pos()), f.fn, start)))
 		}
 		for j := range n {
 			f.bodies[start+j] = block
@@ -95,7 +96,7 @@ func (code compiledBlocks) bind(f *functionCode) {
 // with the remaining budget and the PC still at the faulting operation.
 func (v *executor) chargeBlock() {
 	if v.compiledPrefix >= v.stepLimit {
-		panic(limitation(fmt.Sprintf("no scheduling point within %d instructions", v.stepLimit)))
+		panic(modelruntime.Limitation(fmt.Sprintf("no scheduling point within %d instructions", v.stepLimit)))
 	}
 	v.compiledPrefix++
 }

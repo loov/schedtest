@@ -3,6 +3,7 @@ package schedtest
 import (
 	"fmt"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -17,7 +18,7 @@ func (s *image) child(t thread) {
 	// Setup runs before scheduling and can register actors directly.
 	if s.fixedEnd == 0 {
 		if len(s.setupChildren) >= s.children {
-			panic(limitation(fmt.Sprintf("exceeded %d concurrent goroutines", s.children)))
+			panic(modelruntime.Limitation(fmt.Sprintf("exceeded %d concurrent goroutines", s.children)))
 		}
 		if s.setupChildren == nil {
 			s.setupChildren = make(map[int]bool)
@@ -44,7 +45,7 @@ func (s *image) child(t thread) {
 			return
 		}
 	}
-	panic(limitation(fmt.Sprintf("exceeded %d concurrent goroutines", s.children)))
+	panic(modelruntime.Limitation(fmt.Sprintf("exceeded %d concurrent goroutines", s.children)))
 }
 
 // spawn starts a closure as a new actor with an optional WaitGroup to release
@@ -127,7 +128,7 @@ func (v *executor) runBuiltin() {
 		if out == stopped && op.is("context.cancel") {
 			return
 		}
-		panic(limitation("internal error: a goroutine cannot start with " + op.name))
+		panic(modelruntime.Limitation("internal error: a goroutine cannot start with " + op.name))
 	}
 	*v.t = thread{}
 }

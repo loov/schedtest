@@ -1,4 +1,4 @@
-package runtime
+package modelruntime
 
 // InstantSplit separates the two ranges used by the logical clock.
 const InstantSplit = 1<<58 - 1

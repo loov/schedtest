@@ -12,6 +12,7 @@ import (
 
 	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/compiler/flow"
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -175,7 +176,7 @@ func (frameOps) Panic(v *executor, f *frame, i *ssa.Panic) bool {
 	}
 	if !v.unwinds {
 		if v.formatting() {
-			panic(limitation(formatPanic))
+			panic(modelruntime.Limitation(formatPanic))
 		}
 		if v.projectedPanic != nil {
 			if x, ok := i.X.(*ssa.MakeInterface); ok {
@@ -197,7 +198,7 @@ func (frameOps) Panic(v *executor, f *frame, i *ssa.Panic) bool {
 
 func (frameOps) OperandCheck(v *executor, f *frame, i *flow.OperandCheck) bool {
 	if v.eval(i.Late) != v.eval(i.Early) {
-		panic(limitation(openOrder))
+		panic(modelruntime.Limitation(openOrder))
 	}
 	f.pc++
 	return false
@@ -218,7 +219,7 @@ func (frameOps) Alloc(v *executor, i *ssa.Alloc, op *operands) int64 {
 	f := v.t.top()
 	base := int64(f.base) + op.offset
 	if n < 0 || base+n > maxWords {
-		panic(limitation("stack allocation limit"))
+		panic(modelruntime.Limitation("stack allocation limit"))
 	}
 	if end := base + n; end > int64(len(v.t.stack)) {
 		v.t.stack = append(v.t.stack, make([]int64, end-int64(len(v.t.stack)))...)
@@ -375,7 +376,7 @@ func (frameOps) Convert(v *executor, i *ssa.Convert, op *operands) int64 {
 	from, ok := i.X.Type().Underlying().(*types.Basic)
 	to, ok2 := i.Type().Underlying().(*types.Basic)
 	if !ok || !ok2 || from.Info()&types.IsNumeric == 0 || to.Info()&types.IsNumeric == 0 {
-		panic(limitation("unsupported conversion " + i.String()))
+		panic(modelruntime.Limitation("unsupported conversion " + i.String()))
 	}
 	if (from.Info()|to.Info())&(types.IsFloat|types.IsComplex) != 0 {
 		return v.convertNumber(from, to, v.eval(i.X))
@@ -417,7 +418,7 @@ func (frameOps) UnOp(v *executor, i *ssa.UnOp, op *operands) int64 {
 		return narrow(^a, i.Type())
 	}
 
-	panic(limitation(fmt.Sprintf("unsupported %T: %s", i, i)))
+	panic(modelruntime.Limitation(fmt.Sprintf("unsupported %T: %s", i, i)))
 }
 
 func (frameOps) BinOp(v *executor, i *ssa.BinOp, op *operands) int64 {
@@ -474,7 +475,7 @@ func (frameOps) Index(v *executor, i *ssa.Index, op *operands) int64 {
 	}
 	t, ok := i.X.Type().Underlying().(*types.Array)
 	if !ok {
-		panic(limitation("internal error: expected array"))
+		panic(modelruntime.Limitation("internal error: expected array"))
 	}
 	j := v.eval(i.Index)
 	if j < 0 || j >= t.Len() {
@@ -497,7 +498,7 @@ func (frameOps) MakeSlice(v *executor, i *ssa.MakeSlice, op *operands) int64 {
 			}
 		}
 		checkMakeSlice(n, c, elem)
-		panic(limitation("slice exceeds model allocation limit"))
+		panic(modelruntime.Limitation("slice exceeds model allocation limit"))
 	}
 	if size == 0 {
 		return v.zeroSizeSlice(elem, n, c)

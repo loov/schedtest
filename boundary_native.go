@@ -21,8 +21,6 @@ type projection[P any] struct {
 	NilPanic                     bool
 }
 
-type nativeProjection = projection[*ssa.Const]
-
 // Generic instances may have no package on the SSA function. Consult
 // the declaration only for ownership. The call graph and instruction
 // checks must still use the body for the concrete type arguments.
@@ -37,8 +35,8 @@ func projectionLocal(fn *ssa.Function, pkg *types.Package) bool {
 // same boundaries in Go. Check every reachable function, including setup
 // and callbacks. In particular a channel, a lock, or a deferred cleanup
 // can block Go without returning control to the scheduler.
-func explicitProjection(a *analysis) nativeProjection {
-	var plan nativeProjection
+func explicitProjection(a *analysis) projection[*ssa.Const] {
+	var plan projection[*ssa.Const]
 	var fault ssa.Instruction
 	hasInvariant := a.invariant != nil
 	bodies := make(map[*ssa.Function]bool)
@@ -49,18 +47,18 @@ func explicitProjection(a *analysis) nativeProjection {
 	// function still on the current path needs a termination proof.
 	active := make(map[*ssa.Function]bool)
 	checked := make(map[*ssa.Function]bool)
-	var check func(*ssa.Function) nativeProjection
-	check = func(fn *ssa.Function) nativeProjection {
+	var check func(*ssa.Function) projection[*ssa.Const]
+	check = func(fn *ssa.Function) projection[*ssa.Const] {
 		if checked[fn] {
-			return nativeProjection{}
+			return projection[*ssa.Const]{}
 		}
 		active[fn] = true
-		reject := func(pos token.Pos, reason string) nativeProjection {
+		reject := func(pos token.Pos, reason string) projection[*ssa.Const] {
 			if !pos.IsValid() {
 				pos = fn.Pos()
 			}
 			p := fn.Prog.Fset.Position(pos)
-			return nativeProjection{Reject: fmt.Sprintf("%s:%d: native projection %s", filepath.Base(p.Filename), p.Line, reason)}
+			return projection[*ssa.Const]{Reject: fmt.Sprintf("%s:%d: native projection %s", filepath.Base(p.Filename), p.Line, reason)}
 		}
 		if !bodies[fn] {
 			return reject(fn.Pos(), "needs a function body")
@@ -175,7 +173,7 @@ func explicitProjection(a *analysis) nativeProjection {
 		}
 		delete(active, fn)
 		checked[fn] = true
-		return nativeProjection{}
+		return projection[*ssa.Const]{}
 	}
 	for _, fn := range a.functions {
 		if failure := check(fn); failure.Reject != "" {
@@ -186,7 +184,7 @@ func explicitProjection(a *analysis) nativeProjection {
 	// Require a unique source so no diagnostic text needs decoding.
 	if (plan.Panic != nil || plan.NilPanic) && fault != nil {
 		p := fault.Parent().Prog.Fset.Position(fault.Pos())
-		return nativeProjection{Reject: fmt.Sprintf("%s:%d: native projection cannot distinguish a runtime fault from an explicit panic", filepath.Base(p.Filename), p.Line)}
+		return projection[*ssa.Const]{Reject: fmt.Sprintf("%s:%d: native projection cannot distinguish a runtime fault from an explicit panic", filepath.Base(p.Filename), p.Line)}
 	}
 	if inv := a.invariant; inv != nil {
 		p := inv.Prog.Fset.Position(inv.Pos())

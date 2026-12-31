@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -165,7 +166,7 @@ func TestLivenessBudget(t *testing.T) {
 	defer func() {
 		if v := recover(); v == nil {
 			t.Error("accepted oversized liveness table")
-		} else if _, ok := v.(limitation); !ok {
+		} else if _, ok := v.(modelruntime.Limitation); !ok {
 			panic(v)
 		}
 		if f.live != nil {

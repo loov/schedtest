@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"runtime"
 	"runtime/debug"
+
+	"github.com/loov/schedtest/internal/modelruntime"
 )
 
 func nativePayload(value any, text string) any {
@@ -98,7 +100,7 @@ func PanicError(v any) error {
 	if msg, ok := v.(ContractViolation); ok {
 		return Violation(msg)
 	}
-	if msg, ok := v.(limitation); ok {
+	if msg, ok := v.(modelruntime.Limitation); ok {
 		return Limitation("model: " + string(msg))
 	}
 	_, misused := v.(Misuse)

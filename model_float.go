@@ -5,6 +5,8 @@ import (
 	"go/token"
 	"go/types"
 	"math"
+
+	"github.com/loov/schedtest/internal/modelruntime"
 )
 
 var floatFunctions = map[string]wordOperation{
@@ -77,7 +79,7 @@ func arithmetic[T float32 | float64 | complex64 | complex128](op token.Token, x,
 	case token.QUO:
 		return x / y
 	}
-	panic(limitation("invalid floating-point operation"))
+	panic(modelruntime.Limitation("invalid floating-point operation"))
 }
 
 func (p *modelExecution) numberBinary(k types.BasicKind, op token.Token, x, y int64) int64 {

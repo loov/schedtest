@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -193,7 +194,7 @@ func declaresLanes(fn *ssa.Function) bool {
 func analyzeFixture(fn *ssa.Function) (result analysis, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			l, ok := r.(limitation)
+			l, ok := r.(modelruntime.Limitation)
 			if !ok {
 				panic(r)
 			}

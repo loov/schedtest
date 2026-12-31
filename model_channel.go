@@ -6,6 +6,7 @@ import (
 	"math/bits"
 	"slices"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -22,7 +23,7 @@ func (v *executor) channel(capacity int64, elem types.Type) int64 {
 		if makeOverflow(capacity, gcSizes.Sizeof(elem), header) {
 			panic(plainPanic("makechan: size out of range"))
 		}
-		panic(limitation("channel capacity exceeds model allocation limit"))
+		panic(modelruntime.Limitation("channel capacity exceeds model allocation limit"))
 	}
 	addr := v.backingStore(3+capacity, queueStorage, elem)
 	v.Store(addr, capacity)
@@ -88,7 +89,7 @@ func (v *executor) endpoints(dst []endpoint) ([]endpoint, bool) {
 		}
 		return dst, !i.Blocking
 	}
-	panic(limitation("internal error: expected channel operation"))
+	panic(modelruntime.Limitation("internal error: expected channel operation"))
 }
 
 func (s *image) parked(t *thread) *executor {
@@ -191,7 +192,7 @@ func (v *executor) communicate() bool {
 		panic("blocked channel operation in setup")
 	}
 	if len(ready) > 1 && v.mode == inSetup {
-		panic(limitation("select with multiple ready cases in setup"))
+		panic(modelruntime.Limitation("select with multiple ready cases in setup"))
 	}
 	r := ready[v.variant]
 	c := r.op

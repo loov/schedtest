@@ -11,6 +11,7 @@ import (
 
 	"github.com/loov/schedtest/internal/contract"
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -175,7 +176,7 @@ type handler func(v *executor, how behavior, c *ssa.CallCommon, a words) (int64,
 
 // words holds the operands of an operation. It is an array, so that the
 // caller's copy does not escape through the table.
-type words = [4]int64
+type words [4]int64
 
 // outcome says how an operation left the actor.
 type outcome uint8
@@ -239,7 +240,7 @@ func init() {
 			use: comparesNone, gap: noGap, in: setupOnly, refusal: "registration in %s",
 			run: func(v *executor, how behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 				if notNil(v.Load(a[0])) != v.runAddr {
-					panic(limitation("registration on another Scheduler"))
+					panic(modelruntime.Limitation("registration on another Scheduler"))
 				}
 				return run(v, how, c, a)
 			},

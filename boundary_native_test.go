@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/native"
+	"golang.org/x/tools/go/ssa"
 
 	"github.com/loov/schedtest/internal/search"
 )
@@ -39,7 +40,7 @@ func TestNativeScalarPanicPayload(t *testing.T) {
 }
 
 func TestNativeAssertionPayload(t *testing.T) {
-	plan := nativeProjection{Assertion: "step.go:5 worker: "}
+	plan := projection[*ssa.Const]{Assertion: "step.go:5 worker: "}
 	want := Violation("step.go:5 worker: value 7")
 	for _, tt := range []struct {
 		origin search.PanicOrigin
@@ -85,7 +86,7 @@ func TestNativeAssertionOrigin(t *testing.T) {
 	} {
 		_, err := native.ExploreScheduler(t, func(r *native.Scheduler) { r.Go(body) }, Options{})
 		failures[i] = err
-		if got := (nativeProjection{Assertion: "site: "}).matchesAssertion("site: oops", err); got != (i == 0) {
+		if got := (projection[*ssa.Const]{Assertion: "site: "}).matchesAssertion("site: oops", err); got != (i == 0) {
 			t.Errorf("actor %d assertion match %t", i, got)
 		}
 		if got := matchesNativePanic(projection[any]{Panic: value}, err); got != (i == 1) {

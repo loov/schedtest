@@ -4,6 +4,7 @@ import (
 	"iter"
 	"slices"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -56,7 +57,7 @@ func (v *executor) guard(how behavior, addr int64, name string, guard int) bool 
 		panic(nilDereference)
 	}
 	if addr < 0 || addr >= stackBase {
-		panic(limitation("internal error: expected shared synchronization object"))
+		panic(modelruntime.Limitation("internal error: expected shared synchronization object"))
 	}
 	if how == runs {
 		if !v.ready(&thread{mutex: addr, variants: guard}) {
@@ -151,7 +152,7 @@ func (v *executor) waitLock(addr int64, mode int) bool {
 	}
 	r, t := v.restart, v.t
 	if r == nil {
-		panic(limitation("internal error: unexpected lock in a contract"))
+		panic(modelruntime.Limitation("internal error: unexpected lock in a contract"))
 	}
 	t.frames = t.frames[:v.contractDepth]
 	f := t.top()

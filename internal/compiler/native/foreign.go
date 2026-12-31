@@ -16,21 +16,19 @@ type assertion struct {
 	params, results int
 }
 
+type packageAssertions struct {
+	methods []assertion
+	prints  bool
+}
+
 // asserts describes the packages whose source shows which methods they look
 // for. Those with prints also visit the exported fields and the elements of a
 // value. A package that is not here may look for any method, and use
 // reflection on everything that a value leads to.
-var asserts = func() map[string]struct {
-	methods []assertion
-	prints  bool
-} {
-	type entry = struct {
-		methods []assertion
-		prints  bool
-	}
+var asserts = func() map[string]packageAssertions {
 	printed := []assertion{{"Format", 2, 0}, {"String", 0, 1}, {"GoString", 0, 1}, {"Error", 0, 1}}
 	writers := []assertion{{"ReadFrom", 1, 2}, {"WriteTo", 1, 2}, {"WriteString", 1, 2}}
-	list := map[string]entry{
+	list := map[string]packageAssertions{
 		"fmt":           {append(printed, assertion{"Scan", 2, 1}, assertion{"ReadRune", 0, 3}, assertion{"UnreadRune", 0, 1}), true},
 		"log":           {printed, true},
 		"testing":       {printed, true},
@@ -42,13 +40,13 @@ var asserts = func() map[string]struct {
 		"context":       {[]assertion{{"AfterFunc", 1, 1}, {"String", 0, 1}}, false},
 	}
 	for _, path := range []string{"", "/internal/search", "/native", "/machine", "/linear", "/protocol", "/transport"} {
-		list["github.com/loov/schedtest"+path] = entry{printed, true}
+		list["github.com/loov/schedtest"+path] = packageAssertions{printed, true}
 	}
 	for _, path := range []string{
 		"bytes", "cmp", "container/heap", "container/list", "container/ring", "iter", "maps", "math", "math/bits",
 		"reflect", "runtime", "slices", "sort", "strconv", "sync", "sync/atomic", "time", "unicode", "unicode/utf8", "unique",
 	} {
-		list[path] = entry{}
+		list[path] = packageAssertions{}
 	}
 	return list
 }()

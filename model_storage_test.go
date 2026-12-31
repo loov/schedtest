@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 )
 
@@ -66,7 +67,7 @@ func TestSnapshotLargeFailure(t *testing.T) {
 		t.Fatal("lost panic diagnostic")
 	}
 	defer func() {
-		if _, ok := recover().(limitation); !ok {
+		if _, ok := recover().(modelruntime.Limitation); !ok {
 			t.Fatal("diagnostic bypassed program string limit")
 		}
 	}()
@@ -79,7 +80,7 @@ func TestInternLimit(t *testing.T) {
 		t.Fatal("charged a duplicate string")
 	}
 	defer func() {
-		if _, ok := recover().(limitation); !ok || len(p.strings) != 1 {
+		if _, ok := recover().(modelruntime.Limitation); !ok || len(p.strings) != 1 {
 			t.Fatal("kept an over-budget string")
 		}
 	}()

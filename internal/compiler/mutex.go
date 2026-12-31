@@ -274,7 +274,7 @@ func (c *compiler) localReleases() error {
 	// A defer reserves an acquisition immediately, but the actor
 	// still holds it while entering a later condition wait.
 	type count struct{ held, available int }
-	type locks = map[mutexUse]count
+	type locks map[mutexUse]count
 	acquire := func(m locks, key mutexUse) {
 		v := m[key]
 		v.held++

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -43,7 +44,7 @@ func (v *executor) isErrno(x int64) bool {
 func (v *executor) errorText(x int64) string {
 	text, ok := v.readErrorText(x, v.leafText)
 	if !ok {
-		panic(limitation(formatPanic))
+		panic(modelruntime.Limitation(formatPanic))
 	}
 	return text
 }
@@ -94,7 +95,7 @@ func (v *executor) writeError(b *strings.Builder, x int64, active map[int64]bool
 		return true
 	}
 	if active[x] {
-		panic(limitation("cycle in joined errors"))
+		panic(modelruntime.Limitation("cycle in joined errors"))
 	}
 	active[x] = true
 	for i := range n {
@@ -121,7 +122,7 @@ func (v *executor) leafText(x int64) string {
 	case osDeadlineExceeded:
 		return "i/o timeout"
 	case 0:
-		panic(limitation("internal error: text of a nil error"))
+		panic(modelruntime.Limitation("internal error: text of a nil error"))
 	}
 	if kindOf(x) == wordError {
 		return v.text[v.Load(errorTag-x)]
@@ -131,10 +132,10 @@ func (v *executor) leafText(x int64) string {
 	}
 	g, value := v.sentinelOf(x)
 	if g == nil {
-		panic(limitation("cannot call the Error method of " + v.dynamicType(x).String()))
+		panic(modelruntime.Limitation("cannot call the Error method of " + v.dynamicType(x).String()))
 	}
 	if !value.hasText {
-		panic(limitation("the model does not know the text of the sentinel " + g.String()))
+		panic(modelruntime.Limitation("the model does not know the text of the sentinel " + g.String()))
 	}
 	return value.text
 }
@@ -197,7 +198,7 @@ func (v *executor) opaqueHolds(x int64, t types.Type) bool {
 	case value.typ != nil && !types.AssignableTo(value.typ, t):
 		return false
 	}
-	panic(limitation(needsValue("an assertion to "+t.String(), g)))
+	panic(modelruntime.Limitation(needsValue("an assertion to "+t.String(), g)))
 }
 
 // valueType is dynamicType for a comparison of types. It also gives the
@@ -226,7 +227,7 @@ func (v *executor) equalSentinels(x, y int64) bool {
 		// Interface fields can hide slices. Floats can hold NaNs.
 		// Both need the value, even if the outer type is comparable.
 		if value.typ == nil || !types.Comparable(value.typ) || needsGoEquality(value.typ) {
-			panic(limitation(needsValue("self-comparison", g)))
+			panic(modelruntime.Limitation(needsValue("self-comparison", g)))
 		}
 		return true
 	}
@@ -247,7 +248,7 @@ func (v *executor) equalSentinels(x, y int64) bool {
 			names = append(names, o.root.String())
 		}
 	}
-	panic(limitation("the model does not know whether " + strings.Join(names, " and ") + " equals the value it is compared with (initialize one variable from the other, or both with errors.New)"))
+	panic(modelruntime.Limitation("the model does not know whether " + strings.Join(names, " and ") + " equals the value it is compared with (initialize one variable from the other, or both with errors.New)"))
 }
 
 // errorOrigin tells where the value of an interface word comes from.
@@ -454,7 +455,7 @@ func (v *executor) errorMethod(x int64, name string) int64 {
 		text, ok := v.readErrorText(x, v.leafText)
 		if !ok {
 			if formatsErrors(v.t.top().fn) {
-				panic(limitation(formatPanic))
+				panic(modelruntime.Limitation(formatPanic))
 			}
 			panic(nilDereference)
 		}
@@ -471,7 +472,7 @@ func (v *executor) errorMethod(x int64, name string) int64 {
 		// Both deadline errors report true for each.
 		return boolWord(true)
 	}
-	panic(limitation("unsupported method " + name + " of a built-in error"))
+	panic(modelruntime.Limitation("unsupported method " + name + " of a built-in error"))
 }
 
 // walkErrors visits a built-in error graph in preorder. Join can point to
@@ -497,7 +498,7 @@ func (v *executor) walkErrors(root int64, match func(int64) bool) (found, custom
 		}
 		if done, ok := seen[err]; ok {
 			if !done {
-				panic(limitation("cycle in joined errors"))
+				panic(modelruntime.Limitation("cycle in joined errors"))
 			}
 			return false
 		}
@@ -540,7 +541,7 @@ func (v *executor) errnoIs(code, target int64) bool {
 	}
 	if value.typ == nil {
 		// The sentinel can be another name for one of these.
-		panic(limitation(needsValue("errors.Is of a syscall.Errno", g)))
+		panic(modelruntime.Limitation(needsValue("errors.Is of a syscall.Errno", g)))
 	}
 	return false
 }
@@ -617,7 +618,7 @@ func (v *executor) customError(err int64) bool {
 	g, value := v.opaque(err)
 	switch {
 	case g != nil && (value.typ == nil || hasErrorHooks(value.typ)):
-		panic(limitation(needsValue("an Is, As or Unwrap method", g)))
+		panic(modelruntime.Limitation(needsValue("an Is, As or Unwrap method", g)))
 	case kindOf(err) != wordBox:
 		return false
 	}

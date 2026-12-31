@@ -145,7 +145,7 @@ type setupLayout struct {
 	features          frameFeatures
 	snapshot          compiler.Source
 	rejection         error
-	native            nativeProjection
+	native            projection[*ssa.Const]
 }
 
 // Analyze exactly once per setup and configuration. The managed layout

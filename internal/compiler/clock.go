@@ -4,7 +4,7 @@ import (
 	"go/token"
 	"go/types"
 
-	"github.com/loov/schedtest/internal/runtime"
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -22,7 +22,7 @@ func (c *compiler) sleeping(ins ssa.Instruction) bool {
 func (c *compiler) emitSleep(x *ssa.Call, live []spill) {
 	d := c.expr(x.Call.Args[0])
 	c.line("if %s<=0{goto awake%d}", d, c.pc[x])
-	c.line("s.wake=w.Now+min(int64(%s),%d-w.Now)", d, runtime.LastClock)
+	c.line("s.wake=w.Now+min(int64(%s),%d-w.Now)", d, modelruntime.LastClock)
 	c.saveDepth()
 	c.save(live)
 	c.line("s.pc=%d;return;resume%d:", c.pc[x], c.pc[x])

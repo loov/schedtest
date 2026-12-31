@@ -1,9 +1,5 @@
 package search
 
-import "github.com/loov/schedtest/internal/runtime"
-
-type limitation = runtime.Limitation
-
 // Managed provides the operations that require access to a managed heap.
 // Ordinary machines and generated typed snapshots leave it nil.
 type Managed interface {

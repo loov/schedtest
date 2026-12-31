@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/loov/schedtest/internal/modelruntime"
 )
 
 // wordFunc computes a register word from the operands, without waiting.
@@ -23,7 +25,7 @@ const maxText = 1 << 26
 // n bytes on the host.
 func checkText(what string, n int64) {
 	if n > maxText {
-		panic(limitation(what + " exceeds model allocation limit"))
+		panic(modelruntime.Limitation(what + " exceeds model allocation limit"))
 	}
 }
 

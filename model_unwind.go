@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -114,7 +115,7 @@ func (v *executor) recoverFailure(unwound *bool) {
 	case search.ContractViolation:
 		v.failure = string(e)
 		v.violation = true
-	case limitation:
+	case modelruntime.Limitation:
 		v.limit(site + ": " + string(e))
 	case runtime.Error:
 		v.limit(fmt.Sprintf("internal error at %s: %v", site, e))
@@ -229,7 +230,7 @@ func (v *executor) unwind(f *frame) bool {
 		}
 	}
 	if f.unwind.panics() && formatsErrors(v.t.frames[len(v.t.frames)-2].fn) {
-		panic(limitation(formatPanic))
+		panic(modelruntime.Limitation(formatPanic))
 	}
 	if v.mode == inContract && len(v.t.frames)-1 <= v.contractDepth {
 		// The program must not recover a panic of the contract.

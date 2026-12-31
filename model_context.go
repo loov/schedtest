@@ -3,6 +3,7 @@ package schedtest
 import (
 	"go/types"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 )
 
@@ -235,7 +236,7 @@ func (v *executor) finishCancellation(parent int64) {
 		if v.runsIn(inProbe) {
 			panic(blockedProbe{})
 		}
-		panic(limitation("waiting for context cancellation in " + v.mode.String()))
+		panic(modelruntime.Limitation("waiting for context cancellation in " + v.mode.String()))
 	}
 }
 
@@ -409,7 +410,7 @@ func (v *executor) contextMethod(a int64, name string) int64 {
 		}
 		return v.pack(0, 0)
 	default:
-		panic(limitation("unsupported context method " + name))
+		panic(modelruntime.Limitation("unsupported context method " + name))
 	}
 	return 0
 }

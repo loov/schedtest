@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"slices"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -204,13 +205,13 @@ func (v *executor) dynamicType(x int64) types.Type {
 			return osDeadlineErr
 		}
 		if g, _ := v.opaque(x); g != nil {
-			panic(limitation(needsValue("a type", g)))
+			panic(modelruntime.Limitation(needsValue("a type", g)))
 		}
 		return stringError
 	case wordContext:
 		return v.contextTypes[v.contextKind(x)]
 	}
-	panic(limitation("internal error: missing dynamic type"))
+	panic(modelruntime.Limitation("internal error: missing dynamic type"))
 }
 
 // lockerBox boxes a sync.Locker word that holds a *sync.Mutex address.
@@ -411,14 +412,14 @@ func (v *executor) method(c *ssa.CallCommon) (int64, []int64) {
 	}
 	if kindOf(x) != wordBox {
 		if v.builtinError(x) {
-			panic(limitation("method " + c.Method.Name() + " of a built-in error is supported only in a direct call"))
+			panic(modelruntime.Limitation("method " + c.Method.Name() + " of a built-in error is supported only in a direct call"))
 		}
-		panic(limitation("unsupported method " + c.Method.Name() + " on a built-in value"))
+		panic(modelruntime.Limitation("unsupported method " + c.Method.Name() + " on a built-in value"))
 	}
 	box := v.values[-stackBase-x]
 	fn := v.tables[box[0]-1].methods[c.Method.Id()]
 	if fn == nil {
-		panic(limitation("unsupported method " + c.Method.Name() + " on " + v.runtimeTypeName(v.dynamicType(x))))
+		panic(modelruntime.Limitation("unsupported method " + c.Method.Name() + " on " + v.runtimeTypeName(v.dynamicType(x))))
 	}
 	return v.pack(v.compiledFunction(fn).id), v.arguments([]int64{box[1]}, c.Args)
 }

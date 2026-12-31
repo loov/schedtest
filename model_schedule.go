@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/loov/schedtest/internal/runtime"
+	"github.com/loov/schedtest/internal/modelruntime"
 )
 
 // A machine needs a fixed actor count. Reserve slots for outstanding
@@ -42,7 +42,7 @@ func (s *image) expire(root, dispatch int64) {
 		case nil:
 		case string:
 			s.failure = e
-		case limitation:
+		case modelruntime.Limitation:
 			s.limit(string(e))
 		default:
 			panic(e)
@@ -74,7 +74,7 @@ func (s *image) expire(root, dispatch int64) {
 		}
 		index := s.freeCallback()
 		if index < 0 {
-			panic(limitation("too many simultaneous timer callbacks"))
+			panic(modelruntime.Limitation("too many simultaneous timer callbacks"))
 		}
 		if s.tracking != nil {
 			s.tracking.Unknown = true
@@ -125,10 +125,10 @@ func (s *image) deadline(d int64) int64 {
 }
 
 const (
-	timeSplit = runtime.InstantSplit
-	timeEpoch = runtime.TimeEpoch
-	lastTime  = runtime.LastTime
-	lastClock = runtime.LastClock
+	timeSplit = modelruntime.InstantSplit
+	timeEpoch = modelruntime.TimeEpoch
+	lastTime  = modelruntime.LastTime
+	lastClock = modelruntime.LastClock
 )
 
 func timeAt(clock int64) int64 {
@@ -144,8 +144,8 @@ func (p *modelExecution) instant(t int64) uint64 {
 	return uint64(t)
 }
 
-func (p *modelExecution) unpackTime(t int64) modelTime {
-	return modelTime{Ticks: p.instant(t), Clock: t >= timeSplit}
+func (p *modelExecution) unpackTime(t int64) modelruntime.Instant {
+	return modelruntime.Instant{Ticks: p.instant(t), Clock: t >= timeSplit}
 }
 
 func (p *modelExecution) addTime(t, d int64) int64 {
@@ -157,7 +157,7 @@ func (p *modelExecution) addTime(t, d int64) int64 {
 			return lastTime + id
 		}
 	}
-	panic(limitation("time.Time.Add leaves the years the model can represent"))
+	panic(modelruntime.Limitation("time.Time.Add leaves the years the model can represent"))
 }
 
 func (p *modelExecution) subTime(t, u int64) int64 {
@@ -175,7 +175,7 @@ func (v *executor) changeTimer(name string, handle, d int64) int64 {
 	if init == 0 || tm == nil || timerSelf && init != handle {
 		kind, method, _ := strings.Cut(strings.TrimPrefix(name, "time."), ".")
 		if init != 0 && !timerSelf {
-			panic(limitation("operation on a copied time." + kind))
+			panic(modelruntime.Limitation("operation on a copied time." + kind))
 		}
 		if name == "time.Ticker.Stop" {
 			// Go tolerates this one.

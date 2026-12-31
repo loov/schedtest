@@ -14,6 +14,7 @@ import (
 	"github.com/loov/schedtest/internal/compiler/flow"
 	"github.com/loov/schedtest/internal/contract"
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/modelruntime"
 
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
@@ -356,7 +357,7 @@ func testingSchedtest(pkg *ssa.Package) bool {
 func recoverCompilation(fn *ssa.Function, err *error) {
 	if v := recover(); v != nil {
 		switch l := v.(type) {
-		case limitation:
+		case modelruntime.Limitation:
 			*err = fmt.Errorf("%s: %w", fn, Limitation(l))
 		case *flow.Refusal:
 			*err = &compiler.Diagnostic{Pos: l.Pos, Err: fmt.Errorf("%s: %w", fn, Limitation(l.Error()))}

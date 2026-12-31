@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -23,7 +24,7 @@ type object struct {
 // before computing the word count.
 func (v *executor) allocateSlice(words int64, elem types.Type) int64 {
 	if words > maxWords {
-		panic(limitation("model allocation limit exceeded"))
+		panic(modelruntime.Limitation("model allocation limit exceeded"))
 	}
 	return v.allocate(words, elem)
 }
@@ -128,7 +129,7 @@ func (g *collector) relocate(addr, words int64) int64 {
 	}
 	i := objectIndex(g.objects, addr)
 	if i < 0 {
-		panic(limitation("internal error: invalid heap reference"))
+		panic(modelruntime.Limitation("internal error: invalid heap reference"))
 	}
 	obj := g.objects[i]
 	if words >= 0 {

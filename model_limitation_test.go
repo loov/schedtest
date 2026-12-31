@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/modelruntime"
 )
 
 // faults lists the messages that the model may pass to panic as
@@ -156,7 +157,7 @@ func TestStateID(t *testing.T) {
 		t.Fatalf("last ID = %d", id)
 	}
 	defer func() {
-		if e := recover(); e != limitation("too many model states") {
+		if e := recover(); e != modelruntime.Limitation("too many model states") {
 			t.Fatalf("expected state limit, got %v", e)
 		}
 	}()

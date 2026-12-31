@@ -12,6 +12,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/modelruntime"
 )
 
 // mapKey selects one of eight dependency bits per map. Whole-map operations
@@ -467,5 +468,5 @@ func (v *executor) nextNaN(it, ordinal int64, typ types.Type, data []int64) int6
 			}
 		}
 	}
-	panic(limitation("internal error: missing NaN map entry"))
+	panic(modelruntime.Limitation("internal error: missing NaN map entry"))
 }

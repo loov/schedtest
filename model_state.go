@@ -8,7 +8,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/loov/schedtest/internal/runtime/memory"
+	"github.com/loov/schedtest/internal/modelruntime"
+	"github.com/loov/schedtest/internal/modelruntime/memory"
 
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
@@ -129,7 +130,7 @@ func (p *modelExecution) internText(s string, diagnostic bool) int64 {
 	}
 	if !diagnostic {
 		if int64(len(s)) > maxInternedText-p.textBytes {
-			panic(limitation("interned strings exceed model allocation limit"))
+			panic(modelruntime.Limitation("interned strings exceed model allocation limit"))
 		}
 		p.textBytes += int64(len(s))
 	}
@@ -293,7 +294,7 @@ func (s *image) fork(id int) *image {
 // stores.
 func (s *image) mustBeSealed() {
 	if s.tree.Pending() {
-		panic(limitation("internal error: fork of an image with uncommitted writes"))
+		panic(modelruntime.Limitation("internal error: fork of an image with uncommitted writes"))
 	}
 }
 
@@ -377,7 +378,7 @@ func (s *image) alloc(size int64) int64 {
 		limit = s.heapLimit
 	}
 	if size < 0 || size > limit-(s.size-s.uncounted) {
-		panic(limitation("model allocation limit exceeded"))
+		panic(modelruntime.Limitation("model allocation limit exceeded"))
 	}
 	base := s.size
 	s.size += size
@@ -396,7 +397,7 @@ func (s *image) alloc(size int64) int64 {
 func (v *executor) Load(addr int64) int64 {
 	if addr >= stackBase {
 		if addr-stackBase >= int64(len(v.t.stack)) {
-			panic(limitation("internal error: invalid stack read"))
+			panic(modelruntime.Limitation("internal error: invalid stack read"))
 		}
 		return v.t.stack[addr-stackBase]
 	}
@@ -404,7 +405,7 @@ func (v *executor) Load(addr int64) int64 {
 		panic(nilDereference)
 	}
 	if addr < 0 || addr >= v.size {
-		panic(limitation("internal error: invalid memory read"))
+		panic(modelruntime.Limitation("internal error: invalid memory read"))
 	}
 	if v.work != nil && v.work.record != nil {
 		v.work.record.touch(addr)
@@ -433,7 +434,7 @@ func (v *executor) Load(addr int64) int64 {
 func (v *executor) Store(addr, x int64) {
 	if addr >= stackBase {
 		if addr-stackBase >= int64(len(v.t.stack)) {
-			panic(limitation("internal error: invalid stack write"))
+			panic(modelruntime.Limitation("internal error: invalid stack write"))
 		}
 		v.t.stack[addr-stackBase] = x
 		return
@@ -452,7 +453,7 @@ func (v *executor) Store(addr, x int64) {
 		panic(search.Misuse(v.mode.String() + " changed shared state"))
 	}
 	if addr < 0 || addr >= v.size {
-		panic(limitation("internal error: invalid memory write"))
+		panic(modelruntime.Limitation("internal error: invalid memory write"))
 	}
 	if v.receiverWords[addr] {
 		panic("write to global receiver")
@@ -565,7 +566,7 @@ func (s *image) raise() {
 		panic(search.Misuse(s.failure))
 	}
 	if s.limited {
-		panic(limitation(strings.TrimPrefix(s.failure, "model: ")))
+		panic(modelruntime.Limitation(strings.TrimPrefix(s.failure, "model: ")))
 	}
 	if s.panicType != "" {
 		panic(search.ModelPanic{Fault: Fault(s.failure), Type: s.panicType})

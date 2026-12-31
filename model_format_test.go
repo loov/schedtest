@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -29,7 +30,7 @@ func TestFormatPaddingLimit(t *testing.T) {
 				args = append(args, tc.args...)
 			}
 			defer func() {
-				if _, ok := recover().(limitation); !ok {
+				if _, ok := recover().(modelruntime.Limitation); !ok {
 					t.Fatal("expected a model limit before formatting")
 				}
 			}()
@@ -46,7 +47,7 @@ func TestStringConstantLimit(t *testing.T) {
 	literal := func(text string) { p.constant(ssa.NewConst(constant.MakeString(text), types.Typ[types.String])) }
 	literal(value[:maxText])
 	defer func() {
-		if _, ok := recover().(limitation); !ok || len(p.text) != 1 {
+		if _, ok := recover().(modelruntime.Limitation); !ok || len(p.text) != 1 {
 			t.Fatal("expected a model limit before interning the oversized constant")
 		}
 	}()
@@ -74,7 +75,7 @@ func TestFormatInvalidIndex(t *testing.T) {
 	for _, format := range []string{"%[1]1s%1000000s", "%[1].1s%1000000s", "%[1]0s%1000000s"} {
 		t.Run(format, func(t *testing.T) {
 			defer func() {
-				if _, ok := recover().(limitation); !ok {
+				if _, ok := recover().(modelruntime.Limitation); !ok {
 					t.Fatal("accepted invalid index before padding")
 				}
 			}()

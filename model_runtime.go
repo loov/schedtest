@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/loov/schedtest/internal/compiler/typeinfo"
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search"
 	"golang.org/x/tools/go/ssa"
 )
@@ -363,7 +364,7 @@ func (v *executor) builtinErrorType(x int64) reflect.Type {
 	case osDeadlineErr:
 		return reflect.TypeOf(os.ErrDeadlineExceeded)
 	}
-	panic(limitation("unsupported built-in error type"))
+	panic(modelruntime.Limitation("unsupported built-in error type"))
 }
 
 // dynamicTypeName returns the name the runtime prints for the dynamic type
@@ -372,7 +373,7 @@ func (v *executor) dynamicTypeName(x int64) string {
 	switch kindOf(x) {
 	case wordSentinel:
 		if g, _ := v.opaque(x); g != nil {
-			panic(limitation(needsValue("a type name", g)))
+			panic(modelruntime.Limitation(needsValue("a type name", g)))
 		}
 		fallthrough
 	case wordError:

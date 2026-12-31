@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -40,11 +41,11 @@ func (v *executor) formatArgs(slice ssa.Value, operands []formatOperand) []any {
 			t := v.dynamicType(x)
 			b, ok := t.Underlying().(*types.Basic)
 			if !ok || b.Info()&(types.IsString|types.IsBoolean|types.IsNumeric) == 0 || types.NewMethodSet(t).Len() > 0 {
-				panic(limitation("unsupported fmt operand of type " + t.String()))
+				panic(modelruntime.Limitation("unsupported fmt operand of type " + t.String()))
 			}
 			values[i] = v.formatArg(t, v.values[-stackBase-x][1])
 		default:
-			panic(limitation("unsupported fmt operand of type " + v.dynamicType(x).String()))
+			panic(modelruntime.Limitation("unsupported fmt operand of type " + v.dynamicType(x).String()))
 		}
 		size = checkOperand(size, values[i])
 	}
@@ -108,19 +109,19 @@ func (v *executor) customOperand(x int64, verb byte, sprint bool) bool {
 		return false
 	}
 	if sprint && !v.isErrno(x) {
-		panic(limitation("unsupported fmt.Sprint operand of type " + v.dynamicType(x).String()))
+		panic(modelruntime.Limitation("unsupported fmt.Sprint operand of type " + v.dynamicType(x).String()))
 	}
 	t := v.dynamicType(x)
 	_, pointer := t.Underlying().(*types.Pointer)
 	switch {
 	case verb == 0:
-		panic(limitation("fmt operand of type " + t.String() + " without a verb"))
+		panic(modelruntime.Limitation("fmt operand of type " + t.String() + " without a verb"))
 	case !strings.ContainsRune("vsqxXw", rune(verb)):
-		panic(limitation(fmt.Sprintf("unsupported fmt verb %%%c for an error of type %s", verb, t)))
+		panic(modelruntime.Limitation(fmt.Sprintf("unsupported fmt verb %%%c for an error of type %s", verb, t)))
 	case types.NewMethodSet(t).Lookup(nil, "Format") != nil:
-		panic(limitation("unsupported fmt operand of type " + t.String() + " with a Format method"))
+		panic(modelruntime.Limitation("unsupported fmt operand of type " + t.String() + " with a Format method"))
 	case pointer && v.values[-stackBase-x][1] == 0:
-		panic(limitation("unsupported fmt operand, a nil error of type " + t.String()))
+		panic(modelruntime.Limitation("unsupported fmt operand, a nil error of type " + t.String()))
 	}
 	return true
 }
@@ -181,7 +182,7 @@ func (v *executor) sprintf(plan formatPlan, textArgs, original ssa.Value) string
 		if values[wrap] == nil {
 			values[wrap] = "%!w(<nil>)"
 		} else if _, ok := values[wrap].(error); !ok {
-			panic(limitation(fmt.Sprintf("%%w with an operand of type %T, which is not an error", values[wrap])))
+			panic(modelruntime.Limitation(fmt.Sprintf("%%w with an operand of type %T, which is not an error", values[wrap])))
 		}
 	}
 	if extra == "" {
@@ -252,7 +253,7 @@ func (v *executor) formatNames(textArgs, original ssa.Value, operands []formatOp
 			continue
 		}
 		if !op.plain || op.verb >= 0x80 || !hasInfo(t, types.IsBoolean|types.IsNumeric|types.IsString) {
-			panic(limitation("unsupported fmt diagnostic for an operand of type " + t.String()))
+			panic(modelruntime.Limitation("unsupported fmt diagnostic for an operand of type " + t.String()))
 		}
 		values[i] = badFormatVerb{v.dynamicTypeName(x), values[i]}
 	}
@@ -303,13 +304,13 @@ func parseFormat(format string, errorf bool) formatPlan {
 		case verb == '%':
 			continue
 		case verb == 'T' || verb == 'p' || verb == 'v' && strings.Contains(flags, "#"):
-			panic(limitation(fmt.Sprintf("unsupported fmt verb %%%s%c", flags, verb)))
+			panic(modelruntime.Limitation(fmt.Sprintf("unsupported fmt verb %%%s%c", flags, verb)))
 		case verb == 'w':
 			if !errorf {
-				panic(limitation("%w outside fmt.Errorf"))
+				panic(modelruntime.Limitation("%w outside fmt.Errorf"))
 			}
 			if plan.wrap >= 0 || flags != "" {
-				panic(limitation("fmt.Errorf supports a single plain %w"))
+				panic(modelruntime.Limitation("fmt.Errorf supports a single plain %w"))
 			}
 			plan.wrap, plan.at = len(plan.operands), i
 		}
@@ -330,7 +331,7 @@ func checkedSprintf(format string, values []any) string {
 // Assertions also accept indexes, which can reuse the same operand.
 func checkFormat(format string, values []any) {
 	if !checkPadding(format, values) {
-		panic(limitation("invalid fmt operand index"))
+		panic(modelruntime.Limitation("invalid fmt operand index"))
 	}
 }
 
@@ -500,7 +501,7 @@ func formatFields(format string, i *int, index func(int, int64), star func(preci
 			return false
 		}
 		if index == nil {
-			panic(limitation("explicit fmt operand indexes are unsupported"))
+			panic(modelruntime.Limitation("explicit fmt operand indexes are unsupported"))
 		}
 		n := formatNumber(format, i)
 		if *i == start+1 || !take(']') {

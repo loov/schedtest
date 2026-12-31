@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"sync"
 
+	"github.com/loov/schedtest/internal/modelruntime"
 	"github.com/loov/schedtest/internal/search/visited"
 )
 
@@ -44,7 +45,7 @@ func snapshotIDs[S comparable](initial S, mode ModelMode) (func(ModelState) S, f
 		}
 		id := ModelState(len(states))
 		if int(id) != len(states) {
-			panic(limitation("compiled state ID limit exceeded"))
+			panic(modelruntime.Limitation("compiled state ID limit exceeded"))
 		}
 		if ids != nil {
 			ids[s] = id
@@ -79,7 +80,7 @@ func (t *wideSnapshots[S]) save(s S) ModelState {
 	defer t.mu.Unlock()
 	id, _, ok := t.pages.Claim(uint32(h), s)
 	if !ok {
-		panic(limitation("compiled state ID limit exceeded"))
+		panic(modelruntime.Limitation("compiled state ID limit exceeded"))
 	}
 	return ModelState(id)
 }

@@ -259,7 +259,7 @@ For managed frames, a state key stores the heap layout and page roots,
 actor IDs, clock, timers and failure status. Each actor ID identifies
 a suspended stack and its wait and join addresses. Actors share
 immutable frames. Sparse register changes refer to the
-[base set](../internal/runtime/registers.go) for the suspension point.
+[base set](../internal/modelruntime/registers.go) for the suspension point.
 
 The model appends keys to byte buffers in groups of 256 states.
 A hash table maps 32-bit fingerprints to candidate state IDs. A lookup
@@ -269,7 +269,7 @@ only fingerprints and IDs.
 The model keeps two decoded states for stepping and comparing
 neighbors. Backtracking or replay can reload any earlier state by ID.
 The machine retains keys, actor records and pages for its lifetime.
-Changing a [heap page](../internal/runtime/memory/) updates the path
+Changing a [heap page](../internal/modelruntime/memory/) updates the path
 to the root. The tree grows with the highest written page and shrinks
 when high pages return to zero.
 

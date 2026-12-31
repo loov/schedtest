@@ -15,7 +15,8 @@ import (
 	"weak"
 
 	"github.com/loov/schedtest/internal/lane"
-	"github.com/loov/schedtest/internal/runtime/memory"
+	"github.com/loov/schedtest/internal/modelruntime"
+	"github.com/loov/schedtest/internal/modelruntime/memory"
 	"github.com/loov/schedtest/internal/search"
 	"github.com/loov/schedtest/internal/symcheck"
 	"golang.org/x/tools/go/ssa"
@@ -87,7 +88,7 @@ func TestTotal(t *testing.T) {
 			case nil:
 			case search.RuntimeError, plainPanic:
 				failed = true
-			case limitation, libraryPanic:
+			case modelruntime.Limitation, libraryPanic:
 				failed = true
 			case runtime.Error:
 				// A text that does not exist is no argument of a program.

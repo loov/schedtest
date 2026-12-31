@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/loov/schedtest/internal/compiler/flow"
+	"github.com/loov/schedtest/internal/modelruntime"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -34,7 +35,7 @@ func (v *executor) testCaptures(root *ssa.Function) []int64 {
 	for _, free := range root.FreeVars {
 		param, ok := v.testOrigin(free, free, map[ssa.Value]bool{})
 		if !ok {
-			panic(limitation(fmt.Sprintf("%s: cannot determine captured testing handle %s", root.Prog.Fset.Position(free.Pos()), free.Name())))
+			panic(modelruntime.Limitation(fmt.Sprintf("%s: cannot determine captured testing handle %s", root.Prog.Fset.Position(free.Pos()), free.Name())))
 		}
 		if param != nil && handles[param] == 0 {
 			handles[param] = v.allocate(1, param.Type().Underlying().(*types.Pointer).Elem())
@@ -405,7 +406,7 @@ func assertionText(format string, values []any) string {
 func withinLimits(f func()) (ok bool) {
 	defer func() {
 		switch e := recover().(type) {
-		case nil, limitation:
+		case nil, modelruntime.Limitation:
 		default:
 			panic(e)
 		}
