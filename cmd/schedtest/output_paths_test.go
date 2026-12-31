@@ -161,3 +161,38 @@ func TestPass(t *testing.T) {
 		})
 	}
 }
+
+// go test joins a relative binary target to the working directory. It
+// checks for a directory before that join, and leaves absolute files alone.
+func TestBinaryParentLink(t *testing.T) {
+	outputModule(t)
+	if err := os.Mkdir("sub/nested", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.FromSlash("sub/nested"), "alias"); err != nil {
+		t.Skip(err)
+	}
+	const path = "alias/../saved.json"
+	checkTraceInput(t, "saved.json", "-o="+path)
+	t.Setenv("GOFLAGS", "-mod=mod -o=alias/../failure.json")
+	if err := run([]string{"explore", "./sub"}); exitCode(err) != 2 {
+		t.Fatalf("binary collision via GOFLAGS: %v", err)
+	}
+	if _, err := os.Stat("failure.json"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("binary used the report path", err)
+	}
+	if runtime.GOOS != "windows" {
+		dir, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := config{input: "sub/saved.json", goTest: []string{"-o=" + path}}
+		if err := checkGoOutputs(gosource.Build{}, "replay", "./sub", c, nil); err != nil {
+			t.Fatal("relative target:", err)
+		}
+		c.goTest = []string{"-o=" + dir + "/" + path}
+		if err := checkGoOutputs(gosource.Build{}, "replay", "./sub", c, nil); exitCode(err) != 2 {
+			t.Fatal("absolute target:", err)
+		}
+	}
+}

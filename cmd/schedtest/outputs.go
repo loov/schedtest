@@ -81,7 +81,19 @@ func goOutputs(build gosource.Build, mode, target string, env map[string]string,
 			driver[f.name] = f.value
 		}
 	}
-	if err := check("o", driver["o"]); err != nil {
+	// cmd/go tests the raw -o for a directory before joining relative
+	// paths to its working directory. That join removes .. before the
+	// OS can follow a preceding symlink. An absolute file stays as is.
+	out := driver["o"]
+	directory := outputDirectory(out)
+	if out != "" && !filepath.IsAbs(out) {
+		var err error
+		out, err = filepath.Abs(out)
+		if err != nil {
+			return err
+		}
+	}
+	if err := check("o", out); err != nil {
 		return err
 	}
 	for _, name := range debugOutputs {
@@ -117,7 +129,7 @@ func goOutputs(build gosource.Build, mode, target string, env map[string]string,
 	// independent of -outputdir. With -o set to a directory, go test
 	// chooses a name there for each package.
 	var pkgs []gosource.Package
-	if out := driver["o"]; mode != "profile" && (out == "" && keepBinary || outputDirectory(out)) {
+	if mode != "profile" && (out == "" && keepBinary || directory) {
 		var err error
 		pkgs, err = build.Match(target)
 		if err != nil {
