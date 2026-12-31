@@ -93,3 +93,44 @@ func TestReplayClockSnapshot(t *testing.T) {
 		}
 	}
 }
+
+// One branch reaches target in one step and the other takes two. A
+// search that merges the second visit can still fail while stopping
+// the actor. Replay checks the step limit before running that cleanup.
+func TestCleanupAtMergedLimit(t *testing.T) {
+	for _, actor := range []bool{false, true} {
+		setup := func(s *Scheduler) {
+			atTarget := false
+			s.State = func(st *State) { st.Bool(atTarget) }
+			fail := func() {
+				if atTarget {
+					panic("cleanup")
+				}
+			}
+			if !actor {
+				s.Stop = fail
+			}
+			s.Go(func(a *Actor) {
+				if actor {
+					defer fail()
+				}
+				first := a.Choose("one", 2)
+				if first < 0 || first == 1 && a.Choose("two", 2) != 1 {
+					return
+				}
+				atTarget = true
+				if a.Step("target") {
+					atTarget = false
+				}
+			})
+		}
+		for _, limit := range []int{2, 3} {
+			for _, route := range []string{"", "0.1,0.1"} {
+				_, err := ExploreScheduler(t, setup, Options{Schedule: route, MaxSteps: limit})
+				if limit == 2 && !search.Has[PathLimit](err) || limit == 3 && !search.Has[*PanicFailure](err) {
+					t.Errorf("actor %v limit %d schedule %q: %.100v", actor, limit, route, err)
+				}
+			}
+		}
+	}
+}

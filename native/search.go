@@ -141,12 +141,13 @@ func searchPaths(t *testing.T, setup func(*Scheduler), opts Options) (Stats, err
 			if err == nil {
 				search.MarkTrace(failed)
 				err = failed
-				if failed != nil && x.openAtLimit {
-					err = PathLimit(opts.MaxSteps)
-				}
 			}
 		}
 		if err != nil {
+			if x.openAtLimit {
+				// Replay hits the limit before either cleanup or Trace.
+				err = PathLimit(opts.MaxSteps)
+			}
 			path := x.choices()
 			if route == nil && x.beforeClock {
 				// A replay of path alone ends before the snapshot.
@@ -412,9 +413,9 @@ func (x *explorer) run(r *Scheduler, limit int, setup func(*Scheduler)) (err err
 			break
 		}
 	}
-	// A merged state ends this search path successfully. If Trace
-	// panics, report the path limit first as a replay would.
-	x.openAtLimit = x.opts.Trace != nil && x.depth == limit && len(r.choices(x.scratch[:0])) > 0
+	// A merge ends a successful path. Save the pre-cleanup state
+	// in case a later failure needs to replay this prefix.
+	x.openAtLimit = x.depth == limit && len(r.choices(x.scratch[:0])) > 0
 	return nil
 }
 
