@@ -131,6 +131,11 @@ func TestNativeUnknownElements(t *testing.T) {
 		name, expr string
 		safe       bool
 	}{
+		{"callback", "other.Call(func() other.Adder{return b})", false},
+		{"stored callback", "f:=func() other.Adder{return b};other.Call(f)", false},
+		{"nested callback", "other.More(func() func() other.Adder{return func() other.Adder{return b}})", false},
+		{"boxed callback", "other.Boxed(func() other.Adder{return b})", false},
+		{"safe callback", "other.Count(func() int{return 1})", true},
 		{"slice", "other.Slice([]other.Adder{b})", false},
 		{"slice variable", "list := []other.Adder{b}; other.Slice(list)", false},
 		{"variadic slices", "other.Slices([]other.Adder{b})", false},
@@ -149,6 +154,10 @@ func TestNativeUnknownElements(t *testing.T) {
 			"other/other.go": `package other
 type Adder interface{ Add(int) int }
 type Namer interface{ Name() string }
+func Call(f func() Adder){f().Add(1)}
+func More(f func() func() Adder){f()().Add(1)}
+func Boxed(i any){i.(func()Adder)().Add(1)}
+func Count(f func()int){f()}
 func Slice(xs []Adder) { xs[0].Add(1) }
 func Slices(xs ...[]Adder) { xs[0][0].Add(1) }
 func Map(xs map[string]Adder) { xs["a"].Add(1) }

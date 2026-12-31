@@ -153,6 +153,12 @@ func (s *source) foreignMethods(call *ast.CallExpr, fn *types.Func, id *ast.Iden
 			case *types.Map:
 				visit(u.Key(), false)
 				visit(u.Elem(), false)
+			case *types.Signature:
+				if !listed {
+					for result := range u.Results().Variables() {
+						visit(result.Type(), false)
+					}
+				}
 			case *types.Chan:
 				if !listed {
 					visit(u.Elem(), false)
@@ -265,6 +271,13 @@ func elementArgs(t types.Type, seen map[types.Type]bool) (args []foreignArg) {
 	}
 	seen[t] = true
 	switch u := t.Underlying().(type) {
+	case *types.Signature:
+		// A callback can return a local value behind an interface,
+		// even when the callback itself never synchronizes.
+		for result := range u.Results().Variables() {
+			args = append(args, elementArgs(result.Type(), seen)...)
+		}
+		return args
 	case *types.Interface:
 		return []foreignArg{{u, t}}
 	case *types.Struct:
