@@ -365,8 +365,7 @@ func (l *laneLoop) allows(ins ssa.Instruction, early bool) bool {
 		if _, ok := x.Call.Value.(*ssa.Builtin); ok {
 			return !l.acting[ins]
 		}
-		fn, _ := l.callee(&x.Call)
-		return !l.acting[ins] && (l.pure(intrinsicOf(fn)) && !l.failing[ins] || steady && !l.lanes && len(l.stores) == 0 && (!early || !l.failing[ins]))
+		return !l.acting[ins] && (l.pure(l.callOperation(&x.Call)) && !l.failing[ins] || steady && !l.lanes && len(l.stores) == 0 && (!early || !l.failing[ins]))
 	case *ssa.Range, *ssa.Next:
 		return false
 	}

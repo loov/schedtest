@@ -3,6 +3,7 @@ package modeltest
 import (
 	"math/bits"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -40,4 +41,36 @@ func TestYield(t *testing.T) {
 
 func yieldConfig() schedtest.ModelConfig {
 	return schedtest.ModelConfig{Yield: []string{"modeltest.retryDelay"}}
+}
+
+func lanePause() { panic("ran the original helper") }
+
+var laneControls = []schedtest.ModelConfig{
+	{Yield: []string{"modeltest.lanePause"}},
+	{Reject: []string{"modeltest.lanePause"}},
+}
+
+func TestLaneControl(t *testing.T) {
+	for _, cfg := range laneControls {
+		cfg.MaxInstructions = 10000 // exercise managed lane analysis
+		m, err := cfg.Compile(func(s *schedtest.Scenario) {
+			rows := make([]int, 2)
+			s.Group("work", 2, func(a *schedtest.Actor) {
+				rows[a.Index()]++
+				lanePause()
+			})
+			schedtest.Lanes(s, 0, rows)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stats, err := m.Explore(schedtest.Options{Symmetry: true})
+		if len(cfg.Reject) > 0 {
+			if err == nil || !strings.Contains(err.Error(), "unexpected call to modeltest.lanePause") {
+				t.Errorf("expected a rejected call, got %v", err)
+			}
+		} else if err != nil || !stats.Complete {
+			t.Error(stats, err)
+		}
+	}
 }

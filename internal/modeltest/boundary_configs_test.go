@@ -79,6 +79,9 @@ func (v *testVariants) nativeReplay() error {
 }
 
 func (v *testVariants) configurations() {
+	for _, cfg := range laneControls {
+		v.add(TestLaneControl, cfg)
+	}
 	v.add(fresh.Setup, schedtest.ModelConfig{FreshGlobals: true})
 	v.add(TestGenericPoolFactory, schedtest.ModelConfig{Pools: map[string]string{"modeltest.genericPool": "genericFactory"}})
 	v.add(TestSentinelTypes, sentinelConfig)

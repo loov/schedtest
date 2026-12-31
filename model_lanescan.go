@@ -876,7 +876,7 @@ func (b *laneBody) reports(v ssa.Value) bool {
 		if !ok {
 			return false
 		}
-		op := intrinsicOf(x.Call.StaticCallee())
+		op := b.callOperation(&x.Call)
 		switch op.String() {
 		case "fmt.Sprint", "fmt.Sprintf", "fmt.Sprintln", "fmt.Errorf", "errors.New":
 			return b.pure(intrinsics["fmt.Sprintf"]) && b.reports(x)
@@ -1632,23 +1632,18 @@ func (b *laneBody) callOf(pc int, ins ssa.CallInstruction) *lane.Fact {
 			b.deferred = true
 		}
 	}
-	fn, free := b.callee(com)
-	op := intrinsicOf(fn)
-	if fn == nil || cancelFunc(com.Value.Type()) {
-		op = operationOf(com)
-	}
+	op := b.callOperation(com)
 	if b.suspends(ins, op) {
 		stop()
 	}
 	if fn, ok := com.Value.(*ssa.Builtin); ok {
 		return b.builtin(ins, fn.Name(), com.Args)
 	}
-	switch {
-	case op != nil:
-		if b.yields[fn] {
-			stop()
-		}
+	if op != nil {
 		return b.modeled(ins, op, com.Args)
+	}
+	fn, free := b.callee(com)
+	switch {
 	case fn == nil && b.value(com.Value).Null && !com.IsInvoke():
 		return b.Clean // it panics
 	case fn == nil || len(fn.Blocks) == 0:
@@ -1665,7 +1660,7 @@ func (b *laneBody) callOf(pc int, ins ssa.CallInstruction) *lane.Fact {
 		b.reject(ins, com.Args...) // no register shows where a saved argument comes from
 	}
 	r := b.call(fn, free, args, false)
-	if r.Parks || b.yields[fn] {
+	if r.Parks {
 		stop()
 	}
 	b.acting[ins], b.failing[ins] = r.Acts, r.Fails

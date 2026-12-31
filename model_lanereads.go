@@ -34,7 +34,7 @@ func (b *laneBody) memoryReads(ins ssa.Instruction) ([]ssa.Value, bool) {
 		if fn, ok := x.Call.Value.(*ssa.Builtin); ok {
 			return nil, slices.Contains([]string{"len", "cap", "min", "max"}, fn.Name())
 		}
-		if fn, _ := b.callee(&x.Call); !b.pure(intrinsicOf(fn)) {
+		if !b.pure(b.callOperation(&x.Call)) {
 			return nil, false
 		}
 		var reads []ssa.Value
@@ -79,8 +79,7 @@ func (b *laneBody) fresh(x ssa.Value) bool {
 	case *ssa.Convert:
 		return isText(x.X.Type())
 	case *ssa.Call:
-		fn, _ := b.callee(&x.Call)
-		return b.pure(intrinsicOf(fn))
+		return b.pure(b.callOperation(&x.Call))
 	}
 	return false
 }

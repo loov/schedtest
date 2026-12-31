@@ -381,22 +381,32 @@ func (p *modelExecution) compiledFunction(fn *ssa.Function) *function {
 	return &p.list[code.id]
 }
 
+// callOperation is the operation that replaces the call after resolving
+// the source configuration. Both the lane scan and the executable must
+// see the same operation. A configured replacement runs its own body.
+func (a *analysis) callOperation(c *ssa.CallCommon) *intrinsic {
+	fn := c.StaticCallee()
+	switch {
+	case a.reject[fn] != "":
+		return rejected
+	case a.yields[fn]:
+		return intrinsics["runtime.Gosched"]
+	case a.replacements[fn] != nil:
+		return nil
+	}
+	op := operationOf(c)
+	if op != nil && len(c.Args) > len(words{}) {
+		panic(limitation("internal error: too many operands for " + op.name))
+	}
+	return op
+}
+
 // describe resolves the operation and checks storage widths in both
 // compiler and child. Only the child binds registers and program IDs.
 func (op *operands) describe(a *analysis, ins ssa.Instruction) {
 	switch i := ins.(type) {
 	case ssa.CallInstruction:
-		c := i.Common()
-		if fn := c.StaticCallee(); a.reject[fn] != "" {
-			op.op = rejected
-		} else if a.yields[fn] {
-			op.op = intrinsics["runtime.Gosched"]
-		} else if a.replacements[fn] == nil {
-			op.op = operationOf(c)
-			if op.op != nil && len(c.Args) > len(words{}) {
-				panic(limitation("internal error: too many operands for " + op.op.name))
-			}
-		}
+		op.op = a.callOperation(i.Common())
 	case *ssa.Alloc:
 		op.size = width(i.Type().Underlying().(*types.Pointer).Elem())
 	case *ssa.UnOp:

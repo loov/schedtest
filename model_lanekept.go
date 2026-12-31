@@ -607,7 +607,7 @@ func (b *laneBody) follows(ins ssa.Instruction) bool {
 			return fn.Name() == "append" || fn.Name() == "copy" // see visitBulk
 		}
 		fn, _ := b.callee(x.Common())
-		return fn != nil && len(fn.Blocks) > 0 && intrinsicOf(fn) == nil
+		return fn != nil && len(fn.Blocks) > 0 && b.callOperation(x.Common()) == nil
 	}
 	return false
 }
@@ -646,8 +646,7 @@ func (b *laneBody) breaks(ins ssa.Instruction, fails bool) bool {
 	case *ssa.Panic:
 		return false
 	case ssa.CallInstruction:
-		fn, _ := b.callee(x.Common())
-		op := intrinsicOf(fn)
+		op := b.callOperation(x.Common())
 		if _, builtin := x.Common().Value.(*ssa.Builtin); !builtin && (op == nil || op.has(asserts|describes)) {
 			return false
 		}
@@ -667,7 +666,7 @@ func (b *laneBody) unpacks(ins ssa.Instruction) bool {
 	case *ssa.Select, *ssa.Lookup, *ssa.Next:
 	case *ssa.Call:
 		fn, _ := b.callee(&x.Call)
-		if op := intrinsicOf(fn); op != nil && b.compares(op, x) {
+		if op := b.callOperation(&x.Call); op != nil && b.compares(op, x) {
 			return true
 		} else if op == nil && fn != nil && len(fn.Blocks) > 0 || op.is("fmt.Errorf") || b.pure(op) {
 			return false
@@ -998,7 +997,7 @@ func (b *laneBody) visitCall(x ssa.CallInstruction, returned bool, f *lane.Fact)
 		return all, true, true
 	}
 	fn, _ := b.callee(com)
-	op := intrinsicOf(fn)
+	op := b.callOperation(com)
 	switch name := op.String(); {
 	case name == "schedtest.Actor.Choose", name == "schedtest.Actor.ChooseNamed":
 		n := b.value(com.Args[2]).Values
@@ -1127,8 +1126,7 @@ func (b *laneBody) panics(ins ssa.Instruction) bool {
 			}
 			return true
 		}
-		fn, _ := b.callee(&x.Call)
-		op := intrinsicOf(fn)
+		op := b.callOperation(&x.Call)
 		if op.has(comparesAny) {
 			return !b.comparable(anything)
 		}

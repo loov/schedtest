@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"golang.org/x/tools/go/ssa"
 )
 
 // These tests replace the entire package's count declaration. Inject one
@@ -204,7 +205,7 @@ var declaredStudies = []struct{ name, tests string }{
  `},
 	{"reference", `
  TestArrayRanges TestConstantText TestConstantReal TestIntegralConstants
- TestIntegralLaneCounter TestNarrowConstant TestRoundedConstant TestTruncatedConstant
+ TestIntegralLaneCounter TestLaneControl TestNarrowConstant TestRoundedConstant TestTruncatedConstant
  TestReusedSlotHistory TestReusedSlotAcquirer TestIODiscard TestNativeBoundsPanic
  TestNativeFaultIdentity TestNativeCancellationPanic TestNativeCheckPanic
  TestNativeSpecPanicValue TestNativeSpecPanicGraph TestNativeLinearCompletion
@@ -220,6 +221,61 @@ var declaredStudies = []struct{ name, tests string }{
  `},
 	{"locks", `TestDirectiveLocksRandom TestDirectiveLocksTable TestDirectiveWaits TestDirectiveCan`},
 	{"starts", `TestDirectiveStarts`},
+}
+
+// A test that owns variants must run with those declarations. Follow
+// function references from the host, including tables and helpers, to
+// catch missing assignments without building the full package survey.
+func TestDeclaredStudyOwners(t *testing.T) {
+	b := gosource.Build{Context: t.Context(), Flags: []string{"-tags="}}
+	meta, err := b.List(modelDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := meta.TestFiles("boundary_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := loadPackage(meta, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := pkg.Func("declaredVariants")
+	if root == nil {
+		t.Fatal("missing host variant declarations")
+	}
+
+	// TestSnapshotPackage builds these configurations itself.
+	covered := map[string]bool{"TestYield": true, "TestFSSentinelAliases": true, "TestImportedSentinel": true}
+	for _, group := range declaredStudies {
+		for _, name := range strings.Fields(group.tests) {
+			covered[name] = true
+		}
+	}
+	seen := map[*ssa.Function]bool{}
+	var visit func(*ssa.Function)
+	visit = func(fn *ssa.Function) {
+		if fn.Pkg != pkg || seen[fn] {
+			return
+		}
+		seen[fn] = true
+		if testEntry(fn) {
+			if !covered[fn.Name()] {
+				t.Errorf("variant owner %s missing from declaredStudies", fn)
+			}
+			return
+		}
+		for _, block := range fn.Blocks {
+			for _, ins := range block.Instrs {
+				for _, op := range ins.Operands(nil) {
+					if target, ok := (*op).(*ssa.Function); ok {
+						visit(target)
+					}
+				}
+			}
+		}
+	}
+	visit(root)
 }
 
 // Use the same declarations as go test. Running all groups in one child
