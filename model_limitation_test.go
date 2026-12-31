@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"math"
+	"reflect"
 	"regexp"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/internal/modelruntime"
+	"github.com/loov/schedtest/internal/search"
 )
 
 // faults lists the messages that the model may pass to panic as
@@ -43,7 +45,7 @@ var setupFiles = map[string]bool{
 // TestPanicClassification checks that every message the model
 // panics with has one of the types recoverFailure tells apart, or is
 // listed in faults. A new one needs a decision: runtimeError or
-// libraryPanic when Go lets a deferred function recover it, limitation
+// libraryPanic when Go lets a deferred function recover it, Limitation
 // when the model falls short, misuse for invalid API calls, fatalUnlock
 // for an unlock that would kill native replay, and an entry in faults
 // otherwise. A plain panic that describes a gap in the model would come
@@ -70,16 +72,25 @@ func TestPanicClassification(t *testing.T) {
 	}
 	// Check the actual conversion types. Their spellings depend on the
 	// import name, and a local declaration can shadow a type.
-	known := make(map[types.Type]bool)
-	for _, name := range []string{"limitation", "plainPanic", "libraryPanic", "fatalUnlock"} {
-		known[types.Unalias(pkg.Scope().Lookup(name).Type())] = true
-	}
+	packages := map[string]*types.Package{pkg.Path(): pkg}
 	for _, imp := range pkg.Imports() {
-		if imp.Path() == gosource.SearchPath {
-			for _, name := range []string{"RuntimeError", "ContractViolation", "Misuse"} {
-				known[types.Unalias(imp.Scope().Lookup(name).Type())] = true
-			}
+		packages[imp.Path()] = imp
+	}
+	known := make(map[types.Type]bool)
+	for _, typ := range []reflect.Type{
+		reflect.TypeFor[plainPanic](), reflect.TypeFor[libraryPanic](), reflect.TypeFor[fatalUnlock](),
+		reflect.TypeFor[modelruntime.Limitation](), reflect.TypeFor[search.RuntimeError](),
+		reflect.TypeFor[search.ContractViolation](), reflect.TypeFor[search.Misuse](),
+	} {
+		owner := packages[typ.PkgPath()]
+		if owner == nil {
+			t.Fatalf("missing package %q for %v", typ.PkgPath(), typ)
 		}
+		obj, ok := owner.Scope().Lookup(typ.Name()).(*types.TypeName)
+		if !ok {
+			t.Fatalf("missing panic type %v in %s", typ, owner.Path())
+		}
+		known[types.Unalias(obj.Type())] = true
 	}
 	limits := regexp.MustCompile(`(?i)supported|limit|exceed`)
 	used := map[string]bool{}
