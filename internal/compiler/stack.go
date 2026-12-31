@@ -42,8 +42,8 @@ func (c *compiler) stackDepth() int {
 			}
 			extra := 0
 			if calls := self[target]; len(calls) > 0 {
-				index, _, bad := countdown(target, calls)
-				if bad != nil {
+				index, ok := countdown(target, calls)
+				if !ok {
 					return c.depth
 				}
 				arg := c.arguments(x)[index]
@@ -96,8 +96,8 @@ func (c *compiler) countdowns() map[ssa.Value]string {
 		if len(self) == 0 {
 			continue
 		}
-		i, _, bad := countdown(fn, self)
-		if bad != nil {
+		i, ok := countdown(fn, self)
+		if !ok {
 			continue
 		}
 		param := fn.Params[i]
