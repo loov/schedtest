@@ -51,23 +51,19 @@ func (m Model[S]) CheckReduction(s S, reduced func(S, *Steps[S]), join func(a, b
 	// Recompute larger deterministic prefixes without keeping every
 	// successor of every omitted action live at the same time.
 	budget := 8 * len(full.edges)
-	var saved []Steps[S]
+	var saved [][]edge[S]
 	if n > 1 {
-		saved = make([]Steps[S], len(full.edges)-n)
+		saved = make([][]edge[S], len(full.edges)-n)
 	}
 	for i, a := range kept.edges {
-		ab.edges = ab.edges[:0]
-		ab.required = false
-		m.Next(a.state, &ab)
+		ab.collect(a.state, m.Next)
 		if err := ab.validateStates(check); err != nil {
 			return pairs, fmt.Errorf("after %v: %w", Step{a.action, i}, err)
 		}
 		for j, b := range full.edges[n:] {
 			if i == 0 {
-				ba.edges, original.edges = ba.edges[:0], original.edges[:0]
-				ba.required, original.required = false, false
-				reduced(b.state, &ba)
-				m.Next(b.state, &original)
+				ba.collect(b.state, reduced)
+				original.collect(b.state, m.Next)
 				if err := checkPrefix(&original, &ba, check); err != nil {
 					return pairs, fmt.Errorf("after %v: %w", Step{b.action, n + j}, err)
 				}
@@ -78,14 +74,13 @@ func (m Model[S]) CheckReduction(s S, reduced func(S, *Steps[S]), join func(a, b
 				}
 				if saved != nil && len(ba.edges) <= budget {
 					budget -= len(ba.edges)
-					saved[j].edges = slices.Clone(ba.edges)
+					saved[j] = slices.Clone(ba.edges)
 				}
-			} else if saved[j].edges == nil {
-				ba.edges, ba.required = ba.edges[:0], false
-				reduced(b.state, &ba)
+			} else if saved[j] == nil {
+				ba.collect(b.state, reduced)
 			}
-			after := ba
-			if i > 0 && saved[j].edges != nil {
+			after := ba.edges
+			if i > 0 && saved[j] != nil {
 				after = saved[j]
 			}
 			conflict := func() error {
@@ -102,7 +97,7 @@ func (m Model[S]) CheckReduction(s S, reduced func(S, *Steps[S]), join func(a, b
 					return pairs, fmt.Errorf("protocol: join state must be comparable and contain no NaN")
 				}
 			}
-			left, ok1, ambiguous1 := successor(ab, b, want, join != nil, check)
+			left, ok1, ambiguous1 := successor(ab.edges, b, want, join != nil, check)
 			// The reduced prefix has unique names, or join identified
 			// the exact state to find.
 			right, ok2, _ := successor(after, a, want, join != nil, check)
@@ -185,8 +180,8 @@ func checkPrefix[S comparable](full, kept *Steps[S], check bool) error {
 
 // successor finds the unique offer matching step. It reports ambiguous
 // when several matching offers lead to different states.
-func successor[S comparable](steps Steps[S], step edge[S], want S, exact, check bool) (result S, found, ambiguous bool) {
-	for _, e := range steps.edges {
+func successor[S comparable](steps []edge[S], step edge[S], want S, exact, check bool) (result S, found, ambiguous bool) {
+	for _, e := range steps {
 		if e.action != step.action || e.required != step.required || exact && !sameState(e.state, want, check) {
 			continue
 		}

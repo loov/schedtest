@@ -71,6 +71,13 @@ type Steps[S comparable] struct {
 	required bool
 }
 
+// collect reuses the buffer for one state. Whether stuttering is
+// permitted depends only on the steps offered for that state.
+func (s *Steps[S]) collect(state S, next func(S, *Steps[S])) {
+	*s = Steps[S]{edges: s.edges[:0]}
+	next(state, s)
+}
+
 // Add offers a transition. A state with any required transition cannot
 // stutter forever. Otherwise the environment may decline every offer.
 func (s *Steps[S]) Add(action string, next S, required bool) {
@@ -259,9 +266,7 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 			levels = append(levels, new(Steps[S]))
 		}
 		out := levels[depth]
-		out.edges = out.edges[:0]
-		out.required = false
-		m.Next(*s, out)
+		out.collect(*s, m.Next)
 		if len(out.edges) == 0 && m.Terminal != nil && !m.Terminal(*s) {
 			return 0, fail(deadlockName)
 		}
@@ -302,9 +307,7 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 					var zero K
 					if value, ok := memo.get(key(nil, zero, &out.edges[j].state)); ok && value&bit != 0 {
 						path = append(path, Step{e.action, j})
-						out.edges = out.edges[:0]
-						out.required = false
-						m.Next(e.state, out)
+						out.collect(e.state, m.Next)
 						break
 					}
 				}
@@ -349,7 +352,7 @@ func (m Model[S]) Successors(s S) iter.Seq2[Step, S] {
 	}
 	return func(yield func(Step, S) bool) {
 		var out Steps[S]
-		m.Next(s, &out)
+		out.collect(s, m.Next)
 		for i, e := range out.edges {
 			if !yield(Step{e.action, i}, e.state) {
 				return
@@ -366,9 +369,7 @@ func (m Model[S]) Replay(path []Step) (S, error) {
 	}
 	var out Steps[S]
 	for i, p := range path {
-		out.edges = out.edges[:0]
-		out.required = false
-		m.Next(s, &out)
+		out.collect(s, m.Next)
 		if p.Index < 0 || p.Index >= len(out.edges) || out.edges[p.Index].action != p.Action {
 			return s, fmt.Errorf("protocol: step %d does not offer %v", i, p)
 		}

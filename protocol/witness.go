@@ -37,9 +37,7 @@ func (m Model[S]) Decode(code string) ([]Step, error) {
 		if n <= 0 {
 			return nil, fmt.Errorf("protocol: invalid offer at step %d", len(path))
 		}
-		out.edges = out.edges[:0]
-		out.required = false
-		m.Next(s, &out)
+		out.collect(s, m.Next)
 		if i >= uint64(len(out.edges)) {
 			return nil, fmt.Errorf("protocol: invalid offer at step %d", len(path))
 		}
@@ -87,9 +85,7 @@ func (m Model[S]) witness(path []Step, name string, p *Response[S], out *Steps[S
 				pending = false
 			}
 		}
-		out.edges = out.edges[:0]
-		out.required = false
-		m.Next(s, out)
+		out.collect(s, m.Next)
 		if depth == len(path) {
 			if len(out.edges) == 0 && m.Terminal != nil && !m.Terminal(s) {
 				return name == deadlockName
