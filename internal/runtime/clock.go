@@ -9,5 +9,5 @@ import "math"
 const (
 	TimeEpoch = InstantSplit * 2
 	LastTime  = math.MaxInt64 - 1<<32
-	LastClock = LastTime - TimeEpoch
+	LastClock = int64(LastTime - TimeEpoch)
 )
