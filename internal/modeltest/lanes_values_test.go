@@ -212,7 +212,7 @@ var panicking = map[string][]string{
 	"index out of range":                     {"_ = []int{1, 2}[X]", "_ = [2]int{1, 2}[X]", `_ = "ab"[X]`, "l := make([]int, 2); l[X]++", "l := [2]int{}; _ = &l[X]"},
 	"slice bounds out of range":              {"_ = []int{1, 2}[X:]", "_ = []int{1, 2}[:X]", `_ = "ab"[X:]`, "_ = make([]int, 2)[0:1:X]"},
 	"nil pointer dereference": {"var p *entry; if X > 0 { p = new(entry) }; _ = p.n", "var p *entry; if X > 0 { p = new(entry) }; _ = &p.n", "var p *int; if X > 0 { p = new(int) }; *p = 1",
-		"var p *[2]int; if X > 0 { p = new([2]int) }; _ = p[:]", "var f func(); if X > 0 { f = func() {} }; f()", "var e error; if X > 0 { e = errors.New(\"x\") }; _ = e.Error()",
+		"var p *[2]int; if X > 0 { p = new([2]int) }; _ = p[:]", "var p *[2]int; if X > 0 { p = new([2]int) }; q := p; _ = &q[0]", "var f func(); if X > 0 { f = func() {} }; f()", "var e error; if X > 0 { e = errors.New(\"x\") }; _ = e.Error()",
 		"var e error; if X > 0 { e = errors.New(\"x\") }; _ = e.Error", "var m *sync.Mutex; if X > 0 { m = new(sync.Mutex) }; _ = m.TryLock()"},
 	"called using nil *":                              {"var p *number; if X > 0 { p = new(number) }; var g interface{ get() int } = p; _ = g.get()"},
 	"strconv: illegal AppendInt/FormatInt base":       {"_ = strconv.FormatUint(1, X+2)", "_ = strconv.FormatUint(1, 36-X)"},

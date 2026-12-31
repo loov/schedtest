@@ -1378,3 +1378,49 @@ func TestLaneOwnReferences(t *testing.T) {
 		t.Log(kind, full.States, got.States)
 	}
 }
+
+// The first worker to finish stops the scan. Reading the other row first
+// panics even though the index into its array is a valid constant.
+func TestLaneArrayPointer(t *testing.T) {
+	m, err := (schedtest.ModelConfig{MaxInstructions: 10000}).Compile(func(s *schedtest.Scenario) {
+		type row struct {
+			ready bool
+			p     *[1]byte
+		}
+		rows := make([]row, 2)
+		done := 0
+		for id := range worker(2) {
+			s.Go("worker", func(*schedtest.Actor) {
+				rows[id].ready = done == 0
+				done++
+			})
+		}
+		s.Go("reader", func(*schedtest.Actor) {
+			if done != 2 {
+				return
+			}
+			for i := range rows {
+				if rows[i].ready || &rows[i].p[0] == nil {
+					break
+				}
+			}
+		})
+		s.Lanes(0, rows)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{Schedule: "0,1,2"}); err != nil {
+		t.Fatal(err)
+	}
+	_, want := m.Explore(schedtest.Options{Schedule: "1,0,2"})
+	if want == nil || !strings.Contains(want.Error(), "nil pointer dereference") {
+		t.Fatalf("reversed workers: %v", want)
+	}
+	for _, opts := range []schedtest.Options{{}, {Symmetry: true}, {Symmetry: true, Verify: true}} {
+		stats, err := m.Explore(opts)
+		if mismatch := checkSearch(m, stats, err, want); mismatch != nil {
+			t.Error(mismatch)
+		}
+	}
+}
