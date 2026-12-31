@@ -562,3 +562,11 @@ func TestDictionaryIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactCapacity(t *testing.T) {
+	m := tableMachine()
+	_, err := m.Explore(Options{Compact: true, ExpectedStates: math.MaxInt})
+	if err == nil || has[*Failure](err) || !strings.Contains(err.Error(), "ExpectedStates") {
+		t.Fatalf("want ExpectedStates error, got %v", err)
+	}
+}

@@ -1,7 +1,9 @@
 package visited
 
 import (
+	"errors"
 	"fmt"
+	"math"
 	"math/bits"
 	"slices"
 )
@@ -16,12 +18,21 @@ type Rows struct {
 	width int // IDs per row, fixed by Reserve
 }
 
+// ErrCapacity reports a reservation too large to represent in bytes.
+var ErrCapacity = errors.New("schedtest: ExpectedStates too large for compact storage")
+
 // Reserve allocates slots and rows for the expected number of states and
 // component IDs.
-func (v *Rows) Reserve(states, width int) {
+func (v *Rows) Reserve(states, width int) error {
 	// Keep at least a quarter of the slots free for probing.
 	states = max(12, states)
-	n := 1 << bits.Len(uint(states+(states-1)/3))
+	// Compute the slot count unsigned so a shift past the high bit
+	// gives zero. Check both byte counts before allocating either slice.
+	slots := uint(1) << bits.Len(uint(states)+uint(states-1)/3)
+	if slots == 0 || slots > math.MaxInt/(bits.UintSize/8) || width < 0 || width >= math.MaxInt/4/states {
+		return ErrCapacity
+	}
+	n := int(slots)
 	if n > len(v.slots) {
 		v.slots = make([]int, n)
 	} else {
@@ -33,6 +44,7 @@ func (v *Rows) Reserve(states, width int) {
 	v.rows = v.rows[:0]
 	v.count = 0
 	v.width = width
+	return nil
 }
 
 // grow doubles the table and rebuilds the probe chains from the stored hash

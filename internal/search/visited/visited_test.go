@@ -1,13 +1,32 @@
 package visited
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
+
+func TestReserveOverflow(t *testing.T) {
+	var v Rows
+	for _, c := range []struct{ states, width int }{
+		{math.MaxInt, 1},       // slot count rounds up past the high bit
+		{math.MaxInt / 8, 0},   // bytes for the rounded slot count
+		{12, math.MaxInt},      // header plus IDs
+		{12, math.MaxInt / 32}, // bytes across all rows
+	} {
+		if err := v.Reserve(c.states, c.width); err != ErrCapacity {
+			t.Errorf("Reserve(%d, %d) = %v", c.states, c.width, err)
+		}
+	}
+}
 
 // TestVisitedCollisions forces a cluster of identical hashes across the table
 // boundary and checks full state equality.
 func TestVisitedCollisions(t *testing.T) {
 	for _, hint := range []int{0, 5, 500} {
 		var v Rows
-		v.Reserve(hint, 3)
+		if err := v.Reserve(hint, 3); err != nil {
+			t.Fatal(err)
+		}
 		ids := []uint32{0, 42, 0}
 		for i := range 500 {
 			ids[0] = uint32(i)
@@ -33,7 +52,9 @@ func TestVisitedCollisions(t *testing.T) {
 // repeated visits.
 func TestVisitedEmptyState(t *testing.T) {
 	var v Rows
-	v.Reserve(0, 0)
+	if err := v.Reserve(0, 0); err != nil {
+		t.Fatal(err)
+	}
 	if v.Known(0, nil) || !v.Known(0, nil) || v.Count() != 1 {
 		t.Fatal(v)
 	}
@@ -54,7 +75,9 @@ func TestVisitedWidth(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var v Rows
 			if tc.reserve {
-				v.Reserve(0, 2)
+				if err := v.Reserve(0, 2); err != nil {
+					t.Fatal(err)
+				}
 				v.Known(0, []uint32{1, 2})
 			}
 			defer func() {
@@ -73,7 +96,9 @@ func TestVisitedReuse(t *testing.T) {
 	var scratch Scratch[int]
 	for _, width := range []int{2, 0, 3, 1} {
 		v := scratch.TakeCompact()
-		v.Reserve(0, width)
+		if err := v.Reserve(0, width); err != nil {
+			t.Fatal(err)
+		}
 		ids := make([]uint32, width)
 		for i := range 50 {
 			if width > 0 {
@@ -85,7 +110,9 @@ func TestVisitedReuse(t *testing.T) {
 		}
 		scratch.PutCompact(v)
 		next := scratch.TakeCompact()
-		next.Reserve(0, width)
+		if err := next.Reserve(0, width); err != nil {
+			t.Fatal(err)
+		}
 		if &next.slots[0] != &v.slots[0] || &next.rows[:1][0] != &v.rows[0] {
 			t.Fatal("lost table capacity")
 		}
@@ -95,7 +122,9 @@ func TestVisitedReuse(t *testing.T) {
 		scratch.PutCompact(next)
 	}
 	v := scratch.TakeCompact()
-	v.Reserve(1<<15, 8)
+	if err := v.Reserve(1<<15, 8); err != nil {
+		t.Fatal(err)
+	}
 	scratch.PutCompact(v)
 	if got := scratch.TakeCompact(); got.rows != nil || got.slots != nil {
 		t.Fatal("kept oversized table")

@@ -40,10 +40,9 @@ type Mutation[Snapshot comparable] struct {
 	WritePercent int
 }
 
-// A failed plan check has no replayable schedule, even if the check
-// itself was inconclusive.
+// A failed reservation or plan check has no replayable schedule.
 func planIssue(err error) bool {
-	return has[*planError](err) || wraps(err, errPanicComparison)
+	return has[*planError](err) || wraps(err, errPanicComparison) || wraps(err, visited.ErrCapacity)
 }
 
 // planError reports a Mutation that disagrees with its Machine. Explore
@@ -266,7 +265,9 @@ func (x *traversal[S]) compact() (err error) {
 	if scratch != nil {
 		j.seen = scratch.TakeCompact()
 	}
-	j.seen.Reserve(x.opts.ExpectedStates, len(j.ids))
+	if err := j.seen.Reserve(x.opts.ExpectedStates, len(j.ids)); err != nil {
+		return err
+	}
 	defer func() {
 		x.stats.States = j.seen.Count()
 		if scratch != nil {
