@@ -4,7 +4,87 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"time"
+
+	"github.com/loov/schedtest/internal/command"
 )
+
+// Options controls the search. By default a path may take up to 1000 steps.
+// The test fails if the path needs another step.
+type Options struct {
+	// Stutter permits indefinite waiting when no fair action is enabled.
+	Stutter bool
+	// OnCover receives the first witness for each Scenario.Cover predicate.
+	// It requires at least one.
+	OnCover         func(Witness)
+	Storage         func(StorageStats)  // called at the end of searches with storage accounting
+	Graph           *StateGraph         // optional serial value search graph
+	Auto            bool                // let the machine select a search mode
+	Reduction       Reduction           // how to prune independent orderings
+	Exact           bool                // native: compare encoded snapshots
+	Audit           bool                // native: check state keys without pruning; value: check Compact rollback
+	Profile         *Profile            // native: count work across runs
+	Iterative       bool                // try each bound from zero through PreemptionBound
+	TimeLimit       time.Duration       // wall-clock budget between steps or paths
+	Seed            int64               // shuffle choices, zero for registration order
+	Coverage        bool                // try less frequent actor, label and variant combinations first
+	PreemptionBound *int                // maximum switches away from a runnable actor, nil for no limit
+	Checkpoint      *Checkpoint         // save or resume a serial value search
+	FairActions     []Action            // each continuously enabled action must run
+	WeakFair        bool                // require continuously ready actors to run
+	Compact         bool                // use the mutation journal
+	Rescan          bool                // in Compact mode, ignore Touch and rescan each written array
+	ExpectedStates  int                 // initial size of the visited table
+	Verify          bool                // compare reductions with exhaustive search
+	Workers         int                 // parallel traversals up to GOMAXPROCS, requires concurrency-safe callbacks; serial when MaxRuns is set
+	Symmetry        bool                // use Machine.Canonical for visited states
+	Schedule        string              // run only these choices; a value machine then ignores search strategy and budgets
+	Exhaustive      bool                // disable state merging
+	MaxBytes        int64               // limit for what StorageBytes reports, zero for no limit
+	MaxRuns         int                 // maximum paths to try, zero for no limit
+	MaxSteps        int                 // maximum steps per path, default 1000
+	Trace           func(path []Choice) // called after each path
+}
+
+// Reduction selects how a value search skips equivalent orderings.
+// Options.Symmetry can also be used with DPOR and indexed partial order.
+type Reduction uint8
+
+const (
+	// ReductionNone leaves order reduction off unless Auto selects it.
+	ReductionNone Reduction = iota
+	// ReductionPartialOrder uses the machine's declared access sets.
+	ReductionPartialOrder
+	// ReductionDynamicOrder compares both orders of a pair of steps.
+	// Resume must have no side effects outside its return value.
+	ReductionDynamicOrder
+	// ReductionDPOR backtracks on conflicts. Access must include disabled
+	// actors' guard reads, every variant and reads by safety checks. DPOR
+	// treats Access.Probe as Unknown, so probed steps always backtrack.
+	ReductionDPOR
+	// ReductionEntry runs independent actor starts first in a safety
+	// search. If an input changes, the search retries without it.
+	ReductionEntry
+)
+
+const defaultMaxSteps = 1000
+
+// defaults applies the step limit and replay flag when the caller leaves them
+// unset.
+func (o *Options) defaults(scheduling command.Scheduling) error {
+	if o.MaxSteps == 0 {
+		o.MaxSteps = defaultMaxSteps
+	}
+	if o.Schedule == "" {
+		o.Schedule = flagSchedule()
+		if o.Schedule != "" && replayFile != nil {
+			if err := replayFile.CheckScheduling(scheduling); err != nil {
+				return fmt.Errorf("schedtest: %w", err)
+			}
+		}
+	}
+	return nil
+}
 
 // optionUse says where an option applies.
 type optionUse uint8
