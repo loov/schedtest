@@ -6,18 +6,18 @@ import "github.com/loov/schedtest/internal/search"
 
 // ManagedFixture bypasses the selected factory so compiler tests can
 // compare its states against independent managed frames.
-func ManagedFixture(cfg ModelConfig, setup func(*Scenario)) (Compiled, error) {
+func ManagedFixture(cfg ModelConfig, setup func(*Scenario)) (modelMachine, error) {
 	return CompileFixture(cfg, setup, 0, -1)
 }
 
 // ManagedCaseFixture uses the same input snapshot as CompileCaseWithConfig.
-func ManagedCaseFixture[C any](cfg ModelConfig, input C, setup func(*Scenario, C)) (Compiled, error) {
+func ManagedCaseFixture[C any](cfg ModelConfig, input C, setup func(*Scenario, C)) (modelMachine, error) {
 	return managedFixture(cfg, setup, bindCase(input, setup), crossCheck())
 }
 
 // CompileFixture compares the managed reference with the requested
 // search budget and the expected first actor in a rejected swap.
-func CompileFixture(cfg ModelConfig, setup func(*Scenario), steps, swap int) (Compiled, error) {
+func CompileFixture(cfg ModelConfig, setup func(*Scenario), steps, swap int) (modelMachine, error) {
 	return managedFixture(cfg, setup, nil, fixtureCheck(steps, swap))
 }
 
@@ -33,18 +33,18 @@ func CompileSwapFixture(setup func(*Scenario), left int) (Compiled, error) {
 	return compiledResult((ModelConfig{}).compileScenario(setup, nil, fixtureCheck(0, left)))
 }
 
-func managedFixture(cfg ModelConfig, setup any, input *compiledCase, check modeCheck) (Compiled, error) {
+func managedFixture(cfg ModelConfig, setup any, input *compiledCase, check modeCheck) (modelMachine, error) {
 	b, err := cfg.bindScenario(setup, input)
 	if err != nil {
-		return Compiled{}, err
+		return modelMachine{}, err
 	}
-	return compiledResult(b.managed(check))
+	return b.managed(check)
 }
 
 const CallbackSlots = callbackSlots
 
-func EntryLabel(m Compiled, s ModelState, id int) string {
-	label, ok := managed(modelMachine(m)).nativeStep(s, id)
+func EntryLabel(m modelMachine, s ModelState, id int) string {
+	label, ok := managed(m).nativeStep(s, id)
 	if !ok {
 		panic("missing native entry")
 	}
@@ -72,13 +72,13 @@ func WorkspaceCapacity[S comparable](m search.Machine[S], compact bool) int {
 
 // An anonymous setup inside a test has no package-level Go name.
 // Use the physical setup address from the compiler, even for a line directive.
-func CompileLiteral(cfg ModelConfig, source string, offset int, input ...any) (Compiled, error) {
+func CompileLiteral(cfg ModelConfig, source string, offset int, input ...any) (modelMachine, error) {
 	root := compiledRoot{code: &generatedBlocks, source: source, offset: offset, inputs: len(input)}
 	var value any
 	if len(input) == 1 {
 		value = input[0]
 	}
-	return compiledResult(cfg.prepareMachine(nil, value, &root, nil, nil))
+	return cfg.prepareMachine(nil, value, &root, nil, nil)
 }
 
 // ReplayFixtureHistory uses the same history callback as failure reporting.

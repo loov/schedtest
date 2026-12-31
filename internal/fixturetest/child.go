@@ -28,7 +28,7 @@ func Register[S comparable](setup Setup, shared bool, snapshot func() st.Machine
 
 func graphFixture[S comparable](setup Setup, shared bool, snapshot func() st.Machine[S]) fixture {
 	return fixture{check: func(t *testing.T, want Expected, measure bool) {
-		machine := Machine[S]{Snapshot: snapshot, Managed: func(cfg st.ModelConfig) (st.Compiled, error) {
+		machine := Machine[S]{Snapshot: snapshot, Managed: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
 			cfg.SharedMemory = shared
 			return st.CompileFixture(cfg, setup, want.CrosscheckSteps, -1)
 		}}
@@ -52,7 +52,7 @@ func CompileSwap(setup Setup, left int) (st.Compiled, error) {
 func RegisterLanes[S comparable](setup Setup, snapshot func() st.Machine[S]) {
 	f := graphFixture(setup, false, snapshot)
 	machine := func(swap int) Machine[S] {
-		return Machine[S]{Snapshot: snapshot, Managed: func(cfg st.ModelConfig) (st.Compiled, error) {
+		return Machine[S]{Snapshot: snapshot, Managed: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
 			return st.CompileFixture(cfg, setup, 0, swap)
 		}}
 	}
@@ -88,7 +88,7 @@ func SharedCaseGraph[C any, S comparable](t *testing.T, setup func(*st.Scenario,
 				}
 				return m
 			},
-			Managed: func(cfg st.ModelConfig) (st.Compiled, error) {
+			Managed: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
 				cfg.SharedMemory = true
 				return st.ManagedCaseFixture(cfg, input(), setup)
 			},

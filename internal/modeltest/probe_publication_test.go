@@ -90,7 +90,7 @@ func probePublication[S comparable](fixed func(bool) (st.Machine[S], error), set
 						name, k := f.Offer(b, i)
 						want := label
 						if m.Unstarted(a, i) {
-							want = st.EntryLabel(m, a, i)
+							want = st.EntryLabel(st.Machine[st.ModelState](m), a, i)
 						}
 						if n != k || n > 0 && want != name {
 							t.Fatal(cfg, path, i, want, n, name, k)

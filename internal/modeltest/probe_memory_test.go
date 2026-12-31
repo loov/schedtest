@@ -135,7 +135,7 @@ func probeSharedMemory[S comparable](pair fixturetest.Machine[S]) probeChecks {
 					label, count := f.Offer(b, i)
 					want := l
 					if m.Unstarted(a, i) {
-						want = st.EntryLabel(m, a, i)
+						want = st.EntryLabel(st.Machine[st.ModelState](m), a, i)
 					}
 					if count != n || n != 0 && label != want {
 						t.Fatal(mode, path, i, l, n, label, count)

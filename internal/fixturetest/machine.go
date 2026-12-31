@@ -11,7 +11,7 @@ import (
 // factories. Each check starts with fresh machine and package state.
 type Machine[S comparable] struct {
 	Snapshot func() st.Machine[S]
-	Managed  func(st.ModelConfig) (st.Compiled, error)
+	Managed  func(st.ModelConfig) (st.Machine[st.ModelState], error)
 }
 
 func (m Machine[S]) Graph(want fixtureargs.Graph) GraphCheck[S] {

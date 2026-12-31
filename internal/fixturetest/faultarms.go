@@ -16,7 +16,7 @@ func CheckFault[S comparable](t *testing.T, setup Setup, snapshot func() st.Mach
 	t.Helper()
 	m := Machine[S]{
 		Snapshot: snapshot,
-		Managed: func(cfg st.ModelConfig) (st.Compiled, error) {
+		Managed: func(cfg st.ModelConfig) (st.Machine[st.ModelState], error) {
 			return st.ManagedFixture(cfg, setup)
 		},
 	}
@@ -88,7 +88,7 @@ func (c Fault[S]) Compare(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := faultArms(t, st.Machine[st.ModelState](m), c.Bad, nil)
+		got := faultArms(t, m, c.Bad, nil)
 		if got.Cause != want.Cause || !slices.Equal(got.Path, want.Path) {
 			t.Fatalf("%#v != %#v", got, want)
 		}
