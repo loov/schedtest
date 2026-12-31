@@ -349,7 +349,7 @@ func (r *fileContracts) stubs(t *typed, names ...string) error {
 func (r *fileContracts) check(cm *ast.Comment, kind, name string, t *typed, old oldFunc) (string, error) {
 	pos := r.fs.Position(cm.Slash)
 	msg := fmt.Sprintf("%s:%d: %s %s %s", filepath.Base(pos.Filename), pos.Line, name, kind, t.src)
-	usesOld := len(t.olds) > 0 || r.snapshotIn(t) != ""
+	usesOld := len(t.olds) > 0 || r.usesSnapshot(t)
 	if typ := t.info.TypeOf(t.checked); !types.AssignableTo(typ, types.Typ[types.Bool]) {
 		return "", fmt.Errorf("%s: %s is not a bool", r.fs.Position(t.start), t.src)
 	}
@@ -373,14 +373,13 @@ func (r *fileContracts) check(cm *ast.Comment, kind, name string, t *typed, old 
 	return stmt, nil
 }
 
-// snapshotIn returns the name of a snapshot that t uses, or an empty string.
-func (r *fileContracts) snapshotIn(t *typed) string {
+func (r *fileContracts) usesSnapshot(t *typed) bool {
 	for obj := range t.uses {
 		if r.snapshots[obj] {
-			return obj.Name()
+			return true
 		}
 	}
-	return ""
+	return false
 }
 
 // function rewrites the requires and ensures directives of fn into code
