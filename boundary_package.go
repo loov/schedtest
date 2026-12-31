@@ -63,9 +63,9 @@ func runCompiledTests(variants []TestVariant) error {
 		log = ""
 	}
 	var entries strings.Builder
-	var inputs *buildInputs
+	var inputs *gosource.TestLog
 	if log != "" {
-		inputs = &buildInputs{observe: func(path string) {
+		inputs = &gosource.TestLog{Observe: func(path string) {
 			fmt.Fprintln(&entries, "open", path)
 		}}
 	}
@@ -87,7 +87,7 @@ func runCompiledTests(variants []TestVariant) error {
 	if err != nil || log == "" {
 		return err
 	}
-	if inputs.incomplete {
+	if inputs.Incomplete {
 		// The driver skips an empty test log. A partial log could
 		// reuse a pass after a dependency of the edit changed.
 		return os.Truncate(log, 0)
@@ -100,7 +100,7 @@ func runCompiledTests(variants []TestVariant) error {
 	return errors.Join(err, f.Close())
 }
 
-func packageTestBinary(ctx context.Context, dir string, variants []TestVariant, inputs *buildInputs) (string, error) {
+func packageTestBinary(ctx context.Context, dir string, variants []TestVariant, inputs *gosource.TestLog) (string, error) {
 	var sources sourceVariants
 	owners := map[string][]variantOwner{}
 	for i, v := range variants {

@@ -285,13 +285,13 @@ func (c *childCache) load(ctx context.Context, key childKey, build func() ([]byt
 
 func testBinaryForSources(t testing.TB, dir string, sources sourceVariants) (string, error) {
 	t.Helper()
-	var inputs *buildInputs
+	var inputs *gosource.TestLog
 	log := flag.Lookup("test.testlogfile")
 	if log != nil && log.Value.String() != "" {
-		inputs = &buildInputs{observe: observeFile}
+		inputs = &gosource.TestLog{Observe: observeFile}
 	}
 	bin, err := loadOrBuildChild(gosource.Build{Context: t.Context()}, dir, sources, t.Log, inputs)
-	if err == nil && inputs != nil && inputs.incomplete {
+	if err == nil && inputs != nil && inputs.Incomplete {
 		err = discardTestLog(log.Value.String())
 	}
 	return bin, err
@@ -315,7 +315,7 @@ func discardTestLog(path string) error {
 	return err
 }
 
-func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log func(...any), inputs *buildInputs) (string, error) {
+func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log func(...any), inputs *gosource.TestLog) (string, error) {
 	bin := filepath.Join(dir, "compiled.test")
 	built := false
 	settings, err := b.TestKey(startDir)

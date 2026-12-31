@@ -14,7 +14,7 @@ import (
 // Run real go test commands to exercise the outer result cache. The
 // compiled binary cache has its own key and cannot catch a stale pass.
 func TestChildBuildDependencies(t *testing.T) {
-	for _, mode := range []string{"off", "invalid", "package", "variant", "run-variant", "embed", "assembly"} {
+	for _, mode := range []string{"off", "invalid", "package", "variant", "run-variant", "sibling", "package-sibling", "embed", "assembly"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := docModule(t)
 			cache := t.TempDir()
@@ -57,6 +57,25 @@ func TestInput(t *testing.T) {
 }
 `)
 				file, change = "other/deep/new.go", "package deep\nvar _=broken\n"
+			case "sibling", "package-sibling":
+				if mode == "package-sibling" {
+					write("host_test.go", packageHost)
+				}
+				sibling := t.TempDir()
+				rel, err := filepath.Rel(dir, sibling)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				write("go.mod", string(mod)+"\nrequire sibling v0.0.0\nreplace sibling => "+filepath.ToSlash(rel)+"\n")
+				write(filepath.Join(rel, "go.mod"), "module sibling\ngo 1.26\n")
+				file = filepath.Join(rel, "count.go")
+				write(file, "package sibling\nfunc N()int{return 1}\n")
+				change = "package sibling\nfunc N()int{return 2}\n"
+				write("child_test.go", tagged+"import \"sibling\"\nfunc init(){n=sibling.N()}\n")
 			case "variant":
 				// Without a filename in the setup directory, the build
 				// cache cannot resolve this relative overlay. Go still

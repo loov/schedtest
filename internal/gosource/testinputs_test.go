@@ -122,7 +122,7 @@ func TestChildFileKinds(t *testing.T) {
 		"x.h":    "// header dependency\n",
 	})
 	seen := map[string]bool{}
-	_, err := (Build{}).TestInputs(dir, "child", func(path string) { seen[path] = true })
+	_, err := (Build{}).TestInputs(dir, "child", &TestLog{Observe: func(path string) { seen[path] = true }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,13 +140,37 @@ func TestUnresolvedOverlayInputs(t *testing.T) {
 		"y.go":   "//go:build child\n\npackage m\n",
 	})
 	seen := map[string]bool{}
-	_, err := (Build{}).TestInputs(dir, "child", func(path string) { seen[path] = true }, map[string][]byte{"lib/count.go": nil})
+	_, err := (Build{}).TestInputs(dir, "child", &TestLog{Observe: func(path string) { seen[path] = true }}, map[string][]byte{"lib/count.go": nil})
 	if err == nil {
 		t.Error("cached an unresolved overlay")
 	}
 	for _, name := range []string{"x.go", "y.go"} {
 		if !seen[filepath.Join(dir, name)] {
 			t.Errorf("missing %s", name)
+		}
+	}
+}
+
+func TestChildOutsideRoot(t *testing.T) {
+	sibling := writeModule(t, map[string]string{
+		"go.mod": "module other\n\ngo 1.26\n",
+		"x.go":   "package other\n",
+		"tag.go": "//go:build child\n\npackage other\n",
+	})
+	dir := writeModule(t, map[string]string{
+		"go.mod":    "module m\n\ngo 1.26\nrequire other v0.0.0\nreplace other => " + filepath.ToSlash(sibling) + "\n",
+		"x.go":      "package m\nimport _ \"other\"\n",
+		"x_test.go": "//go:build !child\n\npackage m\nimport \"testing\"\nfunc TestX(*testing.T){}\n",
+		"y_test.go": "//go:build child\n\npackage m\nimport \"testing\"\nfunc TestY(*testing.T){}\n",
+	})
+	for _, tag := range []string{"plain", "child"} {
+		log := &TestLog{Observe: func(string) {}}
+		key, err := (Build{}).TestInputs(dir, tag, log)
+		if err != nil || key == [32]byte{} {
+			t.Fatalf("%s: missing binary key: %v", tag, err)
+		}
+		if log.Incomplete != (tag == "child") {
+			t.Errorf("%s: incomplete %v", tag, log.Incomplete)
 		}
 	}
 }

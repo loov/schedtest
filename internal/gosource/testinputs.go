@@ -8,10 +8,19 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 
 	"github.com/loov/schedtest/internal/command"
 )
+
+// TestLog records dependencies for Go's result cache. Incomplete
+// means a successful run must skip that cache, even when the binary
+// cache has a complete key.
+type TestLog struct {
+	Observe    func(string)
+	Incomplete bool
+}
 
 // TestInputs identifies the inputs to analysis and TestBinary. The
 // private tag can both add and remove files. Ask Go for both graphs and
@@ -19,8 +28,7 @@ import (
 // without changing the export data used to compile an importer.
 // Include the untagged analysis graph of each model-only overlay.
 // The caller keys the declarations and file contents separately.
-// If observe is non-nil it receives the paths needed by Go's result cache.
-func (b Build) TestInputs(dir, tag string, observe func(string), variants ...map[string][]byte) ([32]byte, error) {
+func (b Build) TestInputs(dir, tag string, log *TestLog, variants ...map[string][]byte) ([32]byte, error) {
 	var zero [32]byte
 	env, err := b.GOFLAGS()
 	if err != nil {
@@ -68,7 +76,7 @@ func (b Build) TestInputs(dir, tag string, observe func(string), variants ...map
 	// go list -test can otherwise require a working VCS.
 	list := func(f []string) ([]byte, error) {
 		args := append([]string{"list", "-test", "-deps", "-export", "-buildvcs=false"}, f...)
-		args = append(args, "-json=ImportPath,BuildID,Dir,Module,DefaultGODEBUG,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,EmbedFiles,Standard", ".")
+		args = append(args, "-json=ImportPath,BuildID,Dir,Root,Module,DefaultGODEBUG,GoFiles,CgoFiles,CFiles,CXXFiles,MFiles,HFiles,FFiles,SFiles,SwigFiles,SwigCXXFiles,SysoFiles,EmbedFiles,Standard", ".")
 		return b.goCommand(dir, args...)
 	}
 	var lists [2][]byte
@@ -84,10 +92,12 @@ func (b Build) TestInputs(dir, tag string, observe func(string), variants ...map
 		}
 	}
 	seen := map[string]bool{}
+	var hostRoot string
+	child := false
 	// Let Go's separate result cache observe files and directory
 	// entries that may be visible only in the tagged build.
 	record := func(path string) {
-		if observe == nil {
+		if log == nil {
 			return
 		}
 		if repl, ok := overlay[path]; ok {
@@ -95,7 +105,16 @@ func (b Build) TestInputs(dir, tag string, observe func(string), variants ...map
 		}
 		if path != "" && !seen[path] {
 			seen[path] = true
-			observe(path)
+			// Go ignores test log entries outside the host root.
+			// Its own build covers ordinary dependencies, but not
+			// files added by a tag or an overlay.
+			if child {
+				rel, err := filepath.Rel(hostRoot, path)
+				if hostRoot == "" || err != nil || !filepath.IsLocal(rel) {
+					log.Incomplete = true
+				}
+			}
+			log.Observe(path)
 		}
 	}
 	// Process both ordinary graphs before resolving edits. The go test
@@ -118,6 +137,11 @@ func (b Build) TestInputs(dir, tag string, observe func(string), variants ...map
 			// in the GoFiles and EmbedFiles of their respective packages.
 			for i, group := range [][]string{p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles, p.SwigFiles, p.SwigCXXFiles, p.SysoFiles, p.EmbedFiles} {
 				for _, path := range group {
+					// The generated test main lives in the Go build
+					// cache. Its inputs are already in this graph.
+					if i == 0 && filepath.IsAbs(path) && strings.HasSuffix(p.ImportPath, ".test") {
+						continue
+					}
 					if !filepath.IsAbs(path) {
 						path = filepath.Join(p.Dir, path)
 					}
@@ -147,6 +171,13 @@ func (b Build) TestInputs(dir, tag string, observe func(string), variants ...map
 	if err != nil {
 		return zero, err
 	}
+	child = true
+	for _, p := range base {
+		if p.Dir == dir {
+			hostRoot = p.Root
+			break
+		}
+	}
 	if _, err := add(lists[1], nil); err != nil {
 		return zero, err
 	}
@@ -171,7 +202,7 @@ func (b Build) TestInputs(dir, tag string, observe func(string), variants ...map
 }
 
 type inputPackage struct {
-	ImportPath, BuildID, Dir                         string
+	ImportPath, BuildID, Dir, Root                   string
 	Standard                                         bool
 	GoFiles, CgoFiles                                []string
 	CFiles, CXXFiles, MFiles, HFiles, FFiles, SFiles []string
