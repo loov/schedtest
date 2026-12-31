@@ -74,8 +74,8 @@ func TestCaseNames(t *testing.T) {
 	if _, err := validateCases([]string{"a", "b"}, id, opts); err == nil {
 		t.Fatal("accepted a shared checkpoint")
 	}
-	if _, err := validateCases([]string{"a"}, id, opts); err != nil {
-		t.Fatal(err)
+	if _, err := validateCases([]string{"a"}, id, opts); err == nil {
+		t.Fatal("accepted a checkpoint for a one-shot search")
 	}
 	for _, pair := range [][]string{{"a b", "a_b"}, {"a\tb", "a_b"}, {"a\x00", `a\x00`}} {
 		if _, err := validateCases(pair, id, Options{}); err == nil {

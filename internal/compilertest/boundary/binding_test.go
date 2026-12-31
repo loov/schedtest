@@ -55,11 +55,14 @@ func TestBinding(t *testing.T) {
 				t.Fatalf("CheckCase(%d) returned %+v, want %+v", n, got, want)
 			}
 			saved := &st.Checkpoint{ID: "choice"}
-			checked := &st.Checkpoint{ID: "choice"}
-			want = m.Search(t, st.Options{Checkpoint: saved})
-			got := st.CheckCase(t, n, setup, st.Options{Checkpoint: checked})
-			if got != want || !saved.Done() || !checked.Done() {
-				t.Fatalf("CheckCase(%d) checkpoint returned %+v, want %+v", n, got, want)
+			for chunks := 0; !saved.Done(); chunks++ {
+				if chunks > n {
+					t.Fatalf("CompileCase(%d) failed to finish", n)
+				}
+				m.Search(t, st.Options{Checkpoint: saved, MaxRuns: 1})
+				if chunks == 0 && saved.Done() {
+					t.Fatalf("CompileCase(%d) did not pause after one run", n)
+				}
 			}
 			observed := false
 			st.CheckCase(t, n, setup, st.Options{Storage: func(st.StorageStats) { observed = true }})

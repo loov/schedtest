@@ -220,9 +220,11 @@ allocation hint and the `Trace`, `Storage` and `OnCover` callbacks.
 Failed searches and iterative passes cannot resume. Omit the checkpoint
 when replaying a schedule with `Options.Schedule` or `-schedtest.replay`.
 
-A scenario on the [compiled model](model.md) numbers its states
-inside the machine that visited them. Resume it with the same `Machine` value in the same process.
-A checkpoint passed to a recompiled machine fails with an error.
+For a [compiled scenario](model.md), keep the `Compiled` value returned by
+`Compile` or `CompileCase` and resume it in the same process. Each machine
+numbers its own states. For a table of inputs, keep one machine and one
+checkpoint per input. The one-shot helpers `Check`, `CheckCase` and
+`CheckCases` discard their machines and reject checkpoints.
 
 ## Speed up a value search
 

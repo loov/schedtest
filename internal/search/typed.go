@@ -150,8 +150,8 @@ func BindPredicate[S comparable](m *Machine[S], name string, holds func(S) bool,
 	m.bindPredicate(name, holds, cover)
 }
 
-// Both Check and a reusable machine need the same state table as manual
-// Resume calls for checkpoints, storage reports and memory limits.
+// Checkpoints, storage reports and memory limits need the same state
+// table as manual Resume calls.
 func NeedsSnapshotIDs(opts Options) bool {
 	return opts.Checkpoint != nil || opts.Storage != nil || opts.MaxBytes != 0
 }
