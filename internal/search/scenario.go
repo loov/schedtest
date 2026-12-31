@@ -7,8 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/loov/schedtest/internal/command"
 )
 
 // Scenario groups actors and invariants for one run. When the search ends a
@@ -82,28 +80,19 @@ func (s *Scenario) Invariant(ok func() bool) {
 	}
 }
 
-// Test runs the scenario with goroutines in a fresh synctest bubble per path.
-// Use [Actor.Step] to mark scheduling points. For a compiled search that
-// can also switch actors at synchronization operations, use [Check] inside [Run].
-func Test(t *testing.T, setup func(*Scenario), opts Options) Stats {
-	t.Helper()
-	opts.profileNative()
-	stats, err := Explore(t, setup, opts)
-	ReportRun(t, command.Native, opts, stats, err)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return stats
-}
-
-// Explore runs a native scenario like Test and returns its first failure.
-// Use it to compare outcomes with Machine.Explore.
-func Explore(t *testing.T, setup func(*Scenario), opts Options) (Stats, error) {
-	t.Helper()
-	return RunScenario(t, func(r *Scheduler) {
+// ForScenario makes actors exit on cancellation after running their
+// defers. Direct Scheduler users handle the return from Step themselves.
+func ForScenario(setup func(*Scenario)) func(*Scheduler) {
+	return func(r *Scheduler) {
 		r.scenario = true
 		setup(&Scenario{r})
-	}, opts)
+	}
+}
+
+// Explore runs a native scenario and returns its first failure.
+func Explore(t *testing.T, setup func(*Scenario), opts Options) (Stats, error) {
+	t.Helper()
+	return RunScenario(t, ForScenario(setup), opts)
 }
 
 // Eventually requires the condition to hold initially or after some step

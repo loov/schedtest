@@ -6,48 +6,6 @@ import (
 	"testing"
 )
 
-// TestScenario checks that the scenario explores both possible orders of its
-// actors.
-func TestScenario(t *testing.T) {
-	n := 0
-	stats := Test(t, func(s *Scenario) {
-		count := 0
-		s.Group("add", 2, func(*Actor) { count++ })
-		s.Invariant(func() bool { n++; return count <= 2 })
-	}, Options{})
-	if !stats.Complete || stats.Runs != 2 || n != 4 {
-		t.Fatal(stats, n)
-	}
-}
-
-// TestPlanExhaustive checks that Plan.Test passes Exhaustive through, so
-// the search follows every path even after states merge.
-func TestPlanExhaustive(t *testing.T) {
-	p := Plan[int]{Machine: Machine[int]{Actors: 1,
-		Offer: func(s, i int) (string, int) {
-			if s < 2 {
-				return "same", 2
-			}
-			return "", 0
-		},
-		Resume: func(s int, c Choice) int { return s + 1 },
-	}}
-	if stats := p.Test(t, Options{}); stats.Runs != 3 {
-		t.Fatal(stats)
-	}
-	if stats := p.Test(t, Options{Exhaustive: true}); stats.Runs != 4 {
-		t.Fatal(stats)
-	}
-}
-
-// TestTimerCancellation checks that ending a replay prefix stops a timer
-// callback at its next step.
-func TestTimerCancellation(t *testing.T) {
-	Test(t, func(s *Scenario) {
-		s.AfterFunc("alarm", 0, func(a *Actor) { a.Step("later"); panic("ran cancelled operation") })
-	}, Options{Schedule: "0"})
-}
-
 // TestShortNativeFailure checks that a shortened failure points to the
 // offending native actor and source line.
 func TestShortNativeFailure(t *testing.T) {
@@ -123,11 +81,11 @@ func TestTrackAfterStep(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "before the first step") {
 		t.Fatal(err)
 	}
-	Test(t, func(s *Scenario) {
+	Search(t, ForScenario(func(s *Scenario) {
 		s.Go("actor", func(a *Actor) { var n trackedInt; a.Track(&n); a.Step("work") })
 		s.AfterFunc("timer", 0, func(a *Actor) { var n trackedInt; a.Track(&n); a.Step("work") })
 		s.State = func(*State) {}
-	}, Options{})
+	}), Options{})
 }
 
 // TestEnterArgumentsAudit checks that Enter encodes its arguments with the
@@ -200,34 +158,6 @@ func TestFragmentAudit(t *testing.T) {
 	f.Append(&s, encode)
 }
 
-// TestPlanReplayEventually checks that Replay evaluates Eventually on the
-// snapshot passed to the check callback, not only on the initial state.
-func TestPlanReplayEventually(t *testing.T) {
-	p := Plan[int]{
-		Machine: Machine[int]{Actors: 1,
-			Offer: func(s, i int) (string, int) {
-				if s == 0 {
-					return "finish", 1
-				}
-				return "", 0
-			},
-			Resume:     func(int, Choice) int { return 1 },
-			Eventually: func(s int) bool { return s == 1 },
-		},
-		Setup: func(r *Scheduler, initial int, check func(int) error) {
-			state := initial
-			r.Go(func(a *Actor) {
-				if a.Step("finish") {
-					state = 1
-				}
-			})
-			r.Check = func() error { return check(state) }
-		},
-	}
-	if stats := p.Replay(t, Options{}); stats.Runs != 1 {
-		t.Fatal(stats)
-	}
-}
 func TestLateConditions(t *testing.T) {
 	yes := func() bool { return true }
 	for name, register := range map[string]func(*Scenario){

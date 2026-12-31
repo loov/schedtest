@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/search"
+	"github.com/loov/schedtest/native"
 )
 
 // ModelConfig controls compilation. Its zero value uses optimized state
@@ -147,6 +148,6 @@ func Scratch[Elem any](s *Scenario, data []Elem) {}
 // Use scenarios with the same clock assumptions in both runners.
 func Both(t *testing.T, setup func(*Scenario)) {
 	t.Helper()
-	t.Run("native", func(t *testing.T) { search.Test(t, setup, Options{}) })
+	t.Run("native", func(t *testing.T) { native.Check(t, setup, Options{}) })
 	t.Run("model", func(t *testing.T) { ModelConfig{}.Check(t, setup, Options{}) })
 }

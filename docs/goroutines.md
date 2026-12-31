@@ -104,7 +104,7 @@ disables automatic `GOMAXPROCS` updates for the rest of the process.
 
 ## Blocking calls
 
-Use [`native.Search(t, setup, opts)`](../example_test.go) for direct control over each run.
+Use [`native.Search(t, setup, opts)`](../native/native_test.go) for direct control over each run.
 Register actors and set callbacks in `func(r *native.Scheduler)`. A Scenario
 exits cancelled actors at their scheduling points and runs their defers.
 With `r.Go`, return when `Step` returns false or `Choose` returns `-1`.

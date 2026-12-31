@@ -7,20 +7,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 )
 
 var Seed = maphash.MakeSeed()
-
-// Locked holds mu while taking a native snapshot. Use the same mutex
-// that protects the fields read by encode.
-func Locked(mu sync.Locker, encode func(*State)) func(*State) {
-	return func(s *State) {
-		mu.Lock()
-		defer mu.Unlock()
-		encode(s)
-	}
-}
 
 // State collects the values that identify a goroutine snapshot. Use it only
 // in Scheduler.State. Omitting a value that affects later steps can hide

@@ -69,7 +69,7 @@ type Failure = search.Failure
 // Use the same setup with schedtest.Check to compare compiled execution.
 func Check(t *testing.T, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
-	return search.Test(t, setup, opts)
+	return Search(t, search.ForScenario(setup), opts)
 }
 
 // Explore runs the same search as Check and returns its first failure.
@@ -86,7 +86,12 @@ func Search(t *testing.T, setup func(*Scheduler), opts Options) Stats {
 	return search.Search(t, setup, opts)
 }
 
-// Locked runs encode under mu when the scheduler takes a snapshot.
+// Locked holds mu while taking a native snapshot. Use the same mutex
+// that protects the fields read by encode.
 func Locked(mu sync.Locker, encode func(*State)) func(*State) {
-	return search.Locked(mu, encode)
+	return func(s *State) {
+		mu.Lock()
+		defer mu.Unlock()
+		encode(s)
+	}
 }

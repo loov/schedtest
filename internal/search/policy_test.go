@@ -30,7 +30,7 @@ func TestBound(t *testing.T) {
 		o.PreemptionBound = new(0)
 		var stats Stats
 		if native {
-			stats = Test(t, func(s *Scenario) { s.Group("worker", 2, func(a *Actor) { a.Step("write") }) }, o)
+			stats = Search(t, ForScenario(func(s *Scenario) { s.Group("worker", 2, func(a *Actor) { a.Step("write") }) }), o)
 		} else {
 			stats = twoWriters().Search(t, o)
 		}
@@ -220,7 +220,7 @@ func TestSeedOrdersVariants(t *testing.T) {
 				seen[p[len(p)-1].Variant] = true
 			}}
 			if native {
-				Test(t, func(s *Scenario) { s.Go("actor", func(a *Actor) { a.Choose("pick", 3) }) }, opts)
+				Search(t, ForScenario(func(s *Scenario) { s.Go("actor", func(a *Actor) { a.Choose("pick", 3) }) }), opts)
 			} else {
 				m.Search(t, opts)
 			}

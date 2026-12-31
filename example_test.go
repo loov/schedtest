@@ -4,10 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-	"testing"
 
 	"github.com/loov/schedtest"
-	"github.com/loov/schedtest/native"
 )
 
 // ExampleCheck explores both orders in which two callers can claim a job.
@@ -31,60 +29,6 @@ func ExampleCheck() {
 	stats, err := m.Explore(schedtest.Options{})
 	fmt.Println(stats.Complete, err)
 	// Output: true <nil>
-}
-
-// TestMailbox checks both orders of a send and a blocking receive.
-// Removing Signal leaves a receiver asleep when the send happens second.
-func TestMailbox(t *testing.T) {
-	delivered := 0
-	stats := native.Search(t, func(r *native.Scheduler) {
-		cond := sync.NewCond(new(sync.Mutex))
-		var sent, received, stopped bool
-
-		r.Go(func(a *schedtest.Actor) {
-			if !a.Step("receive") {
-				return
-			}
-			cond.L.Lock()
-			defer cond.L.Unlock()
-			for !sent && !stopped {
-				cond.Wait()
-			}
-			received = sent
-			if received {
-				delivered++
-			}
-		})
-		r.Go(func(a *schedtest.Actor) {
-			if a.Step("send") {
-				cond.L.Lock()
-				sent = true
-				cond.Signal()
-				cond.L.Unlock()
-			}
-		})
-
-		r.State = func(s *native.State) {
-			s.Add("sent", sent)
-			s.Add("received", received)
-		}
-		r.Check = func() error {
-			if received && !sent {
-				return fmt.Errorf("received before send")
-			}
-			return nil
-		}
-		r.Nudge = cond.Broadcast
-		r.Stop = func() {
-			cond.L.Lock()
-			stopped = true
-			cond.Broadcast()
-			cond.L.Unlock()
-		}
-	}, schedtest.Options{})
-	if !stats.Complete || stats.Runs != 2 || delivered != 2 {
-		t.Fatalf("expected delivery in both orders, got %d deliveries, %+v", delivered, stats)
-	}
 }
 
 // splitCounter allows an intervening update between the locked read and write.
