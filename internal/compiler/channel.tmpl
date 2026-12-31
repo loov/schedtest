@@ -3,12 +3,6 @@
 func @bitsSSA[T ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr](x T) uint64 {
 	return uint64(x)
 }
-func @boolBitsSSA(x bool) uint64 {
-	if x {
-		return 1
-	}
-	return 0
-}
 
 type @bufferSSA struct {
 	data     []uint64
