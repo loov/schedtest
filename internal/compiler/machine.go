@@ -3,7 +3,6 @@ package compiler
 import (
 	"fmt"
 	"go/types"
-	"path/filepath"
 	"strconv"
 
 	"golang.org/x/tools/go/ssa"
@@ -54,8 +53,7 @@ func (cfg Config) Machine(fn *ssa.Function) (Source, error) {
 	}
 	if c.groupSize != "" {
 		call := c.entries[c.groupStart].call
-		pos := call.Parent().Prog.Fset.Position(call.Pos())
-		site := fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
+		site := instructionSite(call)
 		limit := len(c.entries) - c.groupStart
 		src.Line(`if count<1||count>%d{return @st.Machine[@worldSSA]{},@fmt.Errorf("%%s: group size %%d outside 1..%d",%q,count)}`, limit, limit, site)
 		src.Line("active:=%d+count;for i:=active;i<len(initial.Actors);i++{initial.Actors[i].pc=%d}", c.groupStart, c.lastPC+1)
@@ -214,10 +212,9 @@ func (c *compiler) bindObservers(src *Source) {
 
 func (cfg Config) observations(c *compiler, src *Source, labels string) {
 	site := func(ins ssa.Instruction) string {
-		fset := ins.Parent().Prog.Fset
-		pos := fset.Position(ins.Pos())
-		text := fmt.Sprintf(" ./%s:%d", filepath.Base(pos.Filename), pos.Line)
+		text := " ./" + instructionSite(ins)
 		if cfg.Source != nil {
+			fset := ins.Parent().Prog.Fset
 			if line := cfg.Source(fset.PositionFor(ins.Pos(), false)); line != "" {
 				text += "  " + line
 			}

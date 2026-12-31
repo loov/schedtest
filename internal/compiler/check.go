@@ -3,7 +3,6 @@ package compiler
 import (
 	"fmt"
 	"go/types"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -32,8 +31,7 @@ type check struct {
 // A check runs in the caller's snapshot. It may read cells, but it
 // cannot write, pause or spin. Validate all branches before emission.
 func (s *initializer) addCheck(call *ssa.Call, body closure, kind condition) error {
-	pos := call.Parent().Prog.Fset.Position(call.Pos())
-	item := check{closure: body, kind: kind, site: fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)}
+	item := check{closure: body, kind: kind, site: instructionSite(call)}
 	args := call.Call.Args
 	switch kind {
 	case predicateCheck, coverCheck, responseCheck:

@@ -3,7 +3,6 @@ package compiler
 import (
 	"fmt"
 	"go/types"
-	"path/filepath"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -29,10 +28,9 @@ func (s *initializer) bindInput(p *ssa.Parameter, invariant *ssa.Function) error
 	v.setInput("(*input)", func(t types.Type, expr string) {
 		// Check the original storage by address. Copying a used mutex
 		// or atomic into an interface to inspect it is itself invalid.
-		pos := p.Parent().Prog.Fset.Position(p.Parent().Pos())
-		site := fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
+		where := site(p.Parent(), p.Parent().Pos())
 		c.zeroInput = true
-		c.initCode = append(c.initCode, Fragment(`if !@reflect.ValueOf(&%s).Elem().IsZero(){return 0,@fmt.Errorf("%%s: case input %%s must be the zero value",%q,%q)}`, expr, site, types.Unalias(t).String()))
+		c.initCode = append(c.initCode, Fragment(`if !@reflect.ValueOf(&%s).Elem().IsZero(){return 0,@fmt.Errorf("%%s: case input %%s must be the zero value",%q,%q)}`, expr, where, types.Unalias(t).String()))
 	})
 	c.cells[p] = v
 	if invariant == nil && types.NewMethodSet(p.Type()).Lookup(nil, "Invariant") != nil {
@@ -43,8 +41,7 @@ func (s *initializer) bindInput(p *ssa.Parameter, invariant *ssa.Function) error
 			return at(p.Parent(), p.Pos(), "need a direct case invariant")
 		}
 		c.cells[invariant.Params[0]] = v
-		pos := invariant.Prog.Fset.Position(invariant.Pos())
-		c.checks = append(c.checks, check{closure: closure{fn: invariant}, site: fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)})
+		c.checks = append(c.checks, check{closure: closure{fn: invariant}, site: site(invariant, invariant.Pos())})
 	}
 	return nil
 }

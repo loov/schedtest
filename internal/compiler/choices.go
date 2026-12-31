@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
-	"path/filepath"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -100,8 +99,7 @@ func (c *compiler) choiceArray(x *ssa.Call) error {
 // The count belongs to this suspension. Resume consumes it even when
 // the same instruction executes again with a different count.
 func (c *compiler) saveChoices(ins ssa.Instruction, n ssa.Value) {
-	pos := ins.Parent().Prog.Fset.Position(ins.Pos())
-	site := fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
+	site := instructionSite(ins)
 	c.line("s.choices=%s(%s,%q)", Fragment("@st.CheckChoiceCount"), c.expr(n), site)
 }
 

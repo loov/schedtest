@@ -7,7 +7,6 @@ import (
 	"go/scanner"
 	"go/token"
 	"go/types"
-	"path/filepath"
 	"slices"
 
 	"github.com/loov/schedtest/internal/compiler/flow"
@@ -1272,6 +1271,5 @@ func (c *compiler) comparisonTarget(x *ssa.Call) *ssa.Function {
 }
 
 func instructionSite(ins ssa.Instruction) string {
-	pos := ins.Parent().Prog.Fset.Position(ins.Pos())
-	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
+	return site(ins.Parent(), ins.Pos())
 }
