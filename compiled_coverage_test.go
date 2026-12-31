@@ -57,7 +57,8 @@ func checkSnapshotPackage(t *testing.T, dir string, results *testInventory) {
 		t.Fatal(err)
 	}
 	shadow := linker.names(pkg).shadow
-	for _, name := range typedRejections[dir] {
+	rejections := expectedRejections(dir)
+	for _, name := range rejections {
 		fn := pkg.Func(name)
 		if fn == nil {
 			t.Fatalf("missing negative fixture %s", name)
@@ -90,6 +91,10 @@ func checkSnapshotPackage(t *testing.T, dir string, results *testInventory) {
 				if errors.As(err, new(Limitation)) {
 					r.Outcome = "model-limit"
 				}
+				if reject[fn] {
+					delete(reject, fn)
+					t.Errorf("%s: analysis bypassed the expected rejection: %v", fn, err)
+				}
 				*results = append(*results, r)
 				continue
 			}
@@ -102,10 +107,12 @@ func checkSnapshotPackage(t *testing.T, dir string, results *testInventory) {
 			}
 			src, err := emitTypedTemplate(fn, &a)
 			if reject[fn] {
-				if err == nil {
-					t.Errorf("%s unexpectedly accepted", fn)
+				delete(reject, fn)
+				r.Outcome = rejectionOutcome(src, err)
+				if r.Outcome != "expected-rejection" {
+					r.Diagnostic = fmt.Sprintf("%d source bytes, error %v", len(src), err)
+					t.Errorf("%s: %s (%s)", fn, r.Outcome, r.Diagnostic)
 				}
-				r.Outcome = "expected-rejection"
 				*results = append(*results, r)
 				continue
 			}
@@ -150,6 +157,14 @@ func checkSnapshotPackage(t *testing.T, dir string, results *testInventory) {
 		}
 		built += len(pending)
 		compiledMulti += batchMulti
+	}
+	for _, name := range rejections {
+		if fn := pkg.Func(name); reject[fn] {
+			r := inventorySite(fn)
+			r.Outcome, r.Diagnostic = "missing", "negative fixture never reached the compiler"
+			*results = append(*results, r)
+			t.Errorf("%s: %s", fn, r.Diagnostic)
+		}
 	}
 	if multi > 0 {
 		t.Logf("%s multi-block setups %d with lane declarations %d built %d", dir, multi, lanes, compiledMulti)
@@ -346,7 +361,8 @@ func (results testInventory) index() (map[inventoryKey]string, error) {
 		}
 		switch r.Outcome {
 		case "built", "standalone", "pass", "expected-rejection", "expected-violation",
-			"analysis-error", "model-limit", "rejected", "build-failure", "missing", "skip", "mismatch":
+			"analysis-error", "model-limit", "rejected", "build-failure", "missing", "skip", "mismatch",
+			"unexpected-acceptance", "invalid-rejection":
 		default:
 			return nil, fmt.Errorf("unknown study outcome %q for %+v", r.Outcome, k)
 		}

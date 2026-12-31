@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"go/scanner"
+	"go/token"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/loov/schedtest/internal/compiler"
@@ -372,9 +375,19 @@ var typedRejections = map[string][]string{
 	structDir:                        {"SharedSlots"},
 }
 
+func expectedRejections(dir string) []string {
+	return typedRejections[filepath.ToSlash(filepath.Clean(dir))]
+}
+
 func TestTypedSafety(t *testing.T) {
 	for dir, names := range typedRejections {
-		t.Run(dir, func(t *testing.T) { rejectTyped(t, dir, names...) })
+		t.Run(dir, func(t *testing.T) {
+			native := "." + string(filepath.Separator) + filepath.FromSlash(dir)
+			if !slices.Equal(expectedRejections(native), names) {
+				t.Fatalf("coverage survey missed rejections for %q", native)
+			}
+			rejectTyped(t, dir, names...)
+		})
 	}
 }
 
@@ -385,11 +398,43 @@ func rejectTyped(t *testing.T, dir string, names ...string) {
 		t.Run(name, func(t *testing.T) {
 			fn := pkg.Func(name)
 			src, err := (compiler.Config{Depth: 8}).Machine(fn)
-			d, ok := errors.AsType[*scanner.Error](err)
-			if len(src) != 0 || !ok || !d.Pos.IsValid() || d.Pos.Filename == "" {
-				t.Fatalf("want source rejection for %s, got %v", fn, err)
+			if outcome := rejectionOutcome(src, err); outcome != "expected-rejection" {
+				t.Fatalf("%s: %s (%d source bytes, error %v)", fn, outcome, len(src), err)
 			}
 		})
+	}
+}
+
+// Both the direct compiler checks and the coverage survey require a
+// source diagnostic without a partial snapshot.
+func rejectionOutcome(src compiler.Source, err error) string {
+	if err == nil {
+		return "unexpected-acceptance"
+	}
+	d, ok := errors.AsType[*scanner.Error](err)
+	if len(src) != 0 || !ok || d == nil || !d.Pos.IsValid() || d.Pos.Filename == "" {
+		return "invalid-rejection"
+	}
+	return "expected-rejection"
+}
+
+func TestTypedRejectionOutcome(t *testing.T) {
+	located := &scanner.Error{Pos: token.Position{Filename: "setup.go", Line: 5}}
+	for _, tt := range []struct {
+		src  compiler.Source
+		err  error
+		want string
+	}{
+		{nil, fmt.Errorf("wrapped: %w", located), "expected-rejection"},
+		{compiler.Source("package p"), nil, "unexpected-acceptance"},
+		{compiler.Source("package p"), located, "invalid-rejection"},
+		{nil, errors.New("unrelated failure"), "invalid-rejection"},
+		{nil, &scanner.Error{Pos: token.Position{Line: 5}}, "invalid-rejection"},
+		{nil, &scanner.Error{Pos: token.Position{Filename: "setup.go"}}, "invalid-rejection"},
+	} {
+		if got := rejectionOutcome(tt.src, tt.err); got != tt.want {
+			t.Errorf("%d source bytes, error %v: got %s, want %s", len(tt.src), tt.err, got, tt.want)
+		}
 	}
 }
 
