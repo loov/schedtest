@@ -9,11 +9,27 @@ This queue requires a nonnegative input. On return, `ok` must say
 whether the queue had room when the caller held its lock.
 
 ```go
+package queue
+
+import (
+	"sync"
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
 //schedtest:invariant q.valid()
 type Queue struct {
 	mu    sync.Mutex
+	ready *sync.Cond
 	items []int
 	cap   int
+}
+
+func NewQueue(capacity int) *Queue {
+	q := &Queue{cap: capacity}
+	q.ready = sync.NewCond(&q.mu)
+	return q
 }
 
 func (q *Queue) valid() bool { return len(q.items) <= q.cap }
@@ -30,8 +46,36 @@ func (q *Queue) TryPut(v int) (n int, ok bool) {
 	}
 	//schedtest:snapshot before = len(q.items)
 	q.items = append(q.items, v)
+	q.ready.Signal()
 	//schedtest:assert len(q.items) == before+1
 	return n, true
+}
+
+func (q *Queue) Take() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for len(q.items) == 0 {
+		q.ready.Wait()
+	}
+	//schedtest:snapshot before = len(q.items)
+	v := q.items[0]
+	q.items = q.items[1:]
+	//schedtest:assert len(q.items) == before-1
+	return v
+}
+
+func TestQueue(t *testing.T) {
+	schedtest.Run(t, func(t *testing.T) {
+		schedtest.Check(t, func(s *schedtest.Scenario) {
+			q := NewQueue(1)
+			s.Go("put", func(*schedtest.Actor) { q.TryPut(42) })
+			s.Go("take", func(a *schedtest.Actor) {
+				if q.Take() != 42 {
+					a.Fatal("wrong item")
+				}
+			})
+		}, schedtest.Options{})
+	})
 }
 ```
 
@@ -106,23 +150,9 @@ func (c *Counter) Add(k int) {
 ```
 
 The function computes the expression each time control passes the line.
-Place the snapshot where the value counts. After a `Cond.Wait` that is
-behind the loop, because other actors change the state during the wait:
-
-```go
-func (q *Queue) Take() int {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	for len(q.items) == 0 {
-		q.ready.Wait()
-	}
-	//schedtest:snapshot before = len(q.items)
-	v := q.items[0]
-	q.items = q.items[1:]
-	//schedtest:assert len(q.items) == before-1
-	return v
-}
-```
+In [the queue example](#contracts-in-the-implementation), `Take` saves
+the length after the wait loop. Another actor can change the queue
+while `Wait` has released the lock.
 
 The name works like a variable that Go code declares at that line. Later
 directives of the same block see it, as do those in the blocks and
