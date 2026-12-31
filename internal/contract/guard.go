@@ -12,12 +12,13 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-// firstUnlock locates the release to report for any ensures of this body.
-func (c *Rewriter) firstUnlock(body *ast.BlockStmt) ast.Expr {
-	var unlock *ast.SelectorExpr
+// firstUnlock returns the first matching release or, failing that, a
+// call that might release a lock. A nil filter accepts every release.
+func (c *Rewriter) firstUnlock(body *ast.BlockStmt, accept func(*ast.SelectorExpr) bool) ast.Expr {
+	var unlock ast.Expr
 	f := newFuncs(c, body)
 	f.unlockCalls(body, func(sel *ast.SelectorExpr) {
-		if unlock == nil {
+		if unlock == nil && (accept == nil || accept(sel)) {
 			unlock = sel
 		}
 	})
@@ -33,17 +34,7 @@ func (c *Rewriter) packageUnlock(body *ast.BlockStmt) ast.Expr {
 	if !c.packageHolds(isLock) {
 		return nil
 	}
-	var unlock *ast.SelectorExpr
-	f := newFuncs(c, body)
-	f.unlockCalls(body, func(sel *ast.SelectorExpr) {
-		if unlock == nil && c.packageLock(sel) {
-			unlock = sel
-		}
-	})
-	if unlock != nil {
-		return unlock
-	}
-	return f.unknown
+	return c.firstUnlock(body, c.packageLock)
 }
 
 // isLock reports whether a variable of type t is a lock itself, not only a

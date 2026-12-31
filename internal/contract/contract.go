@@ -432,7 +432,7 @@ func (r *fileContracts) function(fn *ast.FuncDecl) error {
 	}
 	var unlock ast.Expr
 	if len(ensures) > 0 {
-		unlock = r.firstUnlock(fn.Body)
+		unlock = r.firstUnlock(fn.Body, nil)
 	}
 	for _, cm := range ensures {
 		stmt, err := r.ensures(fn, cm, name, recvName, unlock)
