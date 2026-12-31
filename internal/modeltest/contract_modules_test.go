@@ -39,12 +39,12 @@ func TestContractModules(t *testing.T) {
 	}
 	modules := []string{"broken", "dep", "mid", "native", "plain"}
 	needs := map[string]string{"dep": "require plain v0.0.0\n", "mid": "require dep v0.0.0\nrequire app v0.0.0\n"}
-	const header = "module app\n\ngo 1.26.0\n"
+	const header = "module app\n\ngo 1.27.0\n"
 	app := header + "require github.com/loov/schedtest v0.0.0\n"
 	replace := fmt.Sprintf("replace github.com/loov/schedtest => %q\n", root)
-	work := fmt.Sprintf("go 1.26.0\nuse ./app\nuse %q\n", root)
+	work := fmt.Sprintf("go 1.27.0\nuse ./app\nuse %q\n", root)
 	for _, name := range modules {
-		write(name+"/go.mod", "module "+name+"\n\ngo 1.26.0\n"+needs[name])
+		write(name+"/go.mod", "module "+name+"\n\ngo 1.27.0\n"+needs[name])
 		app += "require " + name + " v0.0.0\n"
 		replace += "replace " + name + " => ../" + name + "\n"
 		work += "use ./" + name + "\n"
@@ -143,7 +143,7 @@ func check(t *testing.T) {
 	_, requires, _ := bytes.Cut(mod, []byte("require"))
 	write("app/go.mod", header+"require"+string(requires))
 	for _, name := range modules {
-		write(name+"/go.mod", "module "+name+"\n\ngo 1.26.0\n")
+		write(name+"/go.mod", "module "+name+"\n\ngo 1.27.0\n")
 	}
 	write("go.work", work)
 	write("go.work.sum", string(sums))

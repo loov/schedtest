@@ -425,7 +425,7 @@ func TestTypedRejectionOutcome(t *testing.T) {
 		err  error
 		want string
 	}{
-		{nil, fmt.Errorf("wrapped: %w", located), "expected-rejection"},
+		{nil, errors.Join(located), "expected-rejection"},
 		{compiler.Source("package p"), nil, "unexpected-acceptance"},
 		{compiler.Source("package p"), located, "invalid-rejection"},
 		{nil, errors.New("unrelated failure"), "invalid-rejection"},

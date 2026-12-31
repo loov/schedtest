@@ -862,7 +862,7 @@ func testLanePrograms(t *testing.T, programs []string, config schedtest.ModelCon
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	mod := fmt.Sprintf("module probe\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
+	mod := fmt.Sprintf("module probe\n\ngo 1.27.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
 	// Pool configuration names the package as well as the variable.
 	// Keep every generated file in probe, including the shared checks.
 	checks, ok := strings.CutPrefix(searchResultSource, "package modeltest\n")

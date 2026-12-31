@@ -4,7 +4,7 @@ schedtest tries different orders of execution in Go concurrency tests.
 If a check fails or the goroutines deadlock, it prints the steps and a
 flag you can pass to `go test` to replay them.
 
-Requires Go 1.26 or later.
+Requires Go 1.27 or later.
 
 ```sh
 go get github.com/loov/schedtest

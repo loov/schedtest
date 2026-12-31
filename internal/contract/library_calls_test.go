@@ -275,7 +275,7 @@ func TestLibraryCalls(t *testing.T) {
 		}
 	}
 	if _, err := sources.Import("encoding/json/jsontext"); err != nil {
-		t.Skip("the exceptions are for Go 1.27 and later:", err)
+		t.Skip("jsonv2 is disabled:", err)
 	}
 	for name := range unlistedCalls {
 		if !used[name] {
@@ -330,7 +330,7 @@ type item struct{X *box}
 		t.Run(tt.pre+" "+tt.code, func(t *testing.T) {
 			text := strings.Contains(tt.pre, "jsontext.")
 			if text && err != nil {
-				t.Skip(err) // needs Go 1.27
+				t.Skip(err) // jsonv2 is disabled
 			}
 			src := strings.ReplaceAll(box, "JSONTEXT", imports[text]) + tt.pre + "\n//schedtest:ensures x.n>0\nfunc(x *box) f(){x.n++;" + tt.code
 			checkGuardSource(t, strings.ReplaceAll(src, "UNLOCK", "x.mu.Unlock()"), true)

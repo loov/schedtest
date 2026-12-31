@@ -28,7 +28,7 @@ func TestLoading(t *testing.T) {
 	if err := os.CopyFS(dir, os.DirFS("testdata/loading")); err != nil {
 		t.Fatal(err)
 	}
-	mod := fmt.Sprintf("module loading\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\nreplace golang.org/x/sync => ./sync\n", root)
+	mod := fmt.Sprintf("module loading\n\ngo 1.27.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\nreplace golang.org/x/sync => ./sync\n", root)
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o600); err != nil {
 		t.Fatal(err)
 	}

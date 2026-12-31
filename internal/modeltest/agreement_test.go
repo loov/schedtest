@@ -36,7 +36,7 @@ func FuzzRunnerAgreement(f *testing.F) {
 				t.Fatal(err)
 			}
 		}
-		write("go.mod", fmt.Sprintf("module agreement\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root))
+		write("go.mod", fmt.Sprintf("module agreement\n\ngo 1.27.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root))
 		expr := func(x byte) string { return fmt.Sprintf("n %c %d", "+-*^|&"[int(x)%6], x/6) }
 		program := fmt.Sprintf(agreementProgram, input[2], expr(input[0]), input[3], expr(input[1]))
 		write("program_test.go", program)

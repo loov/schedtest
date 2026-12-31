@@ -337,7 +337,7 @@ func TestRandomOperandOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	mod := fmt.Sprintf("module probe\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
+	mod := fmt.Sprintf("module probe\n\ngo 1.27.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
 	for path, data := range map[string]string{"go.mod": mod, "go.sum": string(sums), "probe_test.go": src.String()} {
 		if err := os.WriteFile(filepath.Join(dir, path), []byte(data), 0600); err != nil {
 			t.Fatal(err)

@@ -335,7 +335,7 @@ func setup%[1]d(s *schedtest.Scenario, want string) { check(s, want, run%[1]d) }
 	}
 
 	dir := t.TempDir()
-	mod := fmt.Sprintf("module gotexts\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
+	mod := fmt.Sprintf("module gotexts\n\ngo 1.27.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
 	for path, data := range map[string][]byte{
 		"go.mod":           []byte(mod),
 		"go.sum":           sums,

@@ -149,8 +149,8 @@ func TestSourceDependencyIdentity(t *testing.T) {
 	}
 	dir := t.TempDir()
 	for name, text := range map[string]string{
-		"go.mod":         "module app\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nrequire dep v0.0.0\nreplace github.com/loov/schedtest => " + strconv.Quote(root) + "\nreplace dep => ./dep\n",
-		"dep/go.mod":     "module dep\n\ngo 1.26.0\n",
+		"go.mod":         "module app\n\ngo 1.27.0\nrequire github.com/loov/schedtest v0.0.0\nrequire dep v0.0.0\nreplace github.com/loov/schedtest => " + strconv.Quote(root) + "\nreplace dep => ./dep\n",
+		"dep/go.mod":     "module dep\n\ngo 1.27.0\n",
 		"dep/dep.go":     "package dep\nimport \"app/local\"\nimport \"github.com/loov/schedtest/transport\"\nfunc Accept(*transport.Conn, local.Value) {}",
 		"local/value.go": "package local\ntype Value int",
 		"app.go":         "package app",

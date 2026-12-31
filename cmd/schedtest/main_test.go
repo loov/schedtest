@@ -37,7 +37,7 @@ func module(t *testing.T, name string, files map[string]string) {
 		t.Fatal(err)
 	}
 	t.Chdir(t.TempDir())
-	files["go.mod"] = fmt.Sprintf("module example.test/%s\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", name, root)
+	files["go.mod"] = fmt.Sprintf("module example.test/%s\n\ngo 1.27.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", name, root)
 	for path, body := range files {
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			t.Fatal(err)
@@ -643,9 +643,9 @@ func TestLost(t *testing.T){schedtest.Run(t, func(t *testing.T){schedtest.Check(
 // module when the tests are built with another go.mod or overlay file.
 func TestModfile(t *testing.T) {
 	module(t, "modfile", map[string]string{
-		"one/go.mod":  "module example.test/dep\n\ngo 1.26.0\n",
+		"one/go.mod":  "module example.test/dep\n\ngo 1.27.0\n",
 		"one/dep.go":  "package dep\nconst Version = 1\n",
-		"two/go.mod":  "module example.test/dep\n\ngo 1.26.0\n",
+		"two/go.mod":  "module example.test/dep\n\ngo 1.27.0\n",
 		"two/dep.go":  "package dep\nconst Version = 2\n",
 		"sub/want.go": "package sub\nconst want = 1\n",
 		"want2":       "package sub\nconst want = 2\n",

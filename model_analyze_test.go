@@ -71,10 +71,10 @@ func TestLibraryVersions(t *testing.T) {
 	for _, version := range []string{"One", "Two"} {
 		dir := t.TempDir()
 		for name, text := range map[string]string{
-			"go.mod": "module example.test/lib\n\ngo 1.26.0\nrequire (\n\tgithub.com/loov/schedtest v0.0.0\n\tgolang.org/x/sync v0.0.0\n)\n" +
+			"go.mod": "module example.test/lib\n\ngo 1.27.0\nrequire (\n\tgithub.com/loov/schedtest v0.0.0\n\tgolang.org/x/sync v0.0.0\n)\n" +
 				"replace github.com/loov/schedtest => " + strconv.Quote(root) + "\nreplace golang.org/x/sync => ./sync\n",
 			"lib.go":                      "package lib\nimport \"golang.org/x/sync/semaphore\"\nimport _ \"github.com/loov/schedtest\"\nvar _ = semaphore." + version + "\n",
-			"sync/go.mod":                 "module golang.org/x/sync\n\ngo 1.26.0\n",
+			"sync/go.mod":                 "module golang.org/x/sync\n\ngo 1.27.0\n",
 			"sync/semaphore/semaphore.go": "package semaphore\nconst " + version + " = 1\n",
 		} {
 			path := filepath.Join(dir, name)

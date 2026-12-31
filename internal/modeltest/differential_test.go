@@ -178,7 +178,7 @@ func FuzzIntegerSchedules(f *testing.F) {
 			expr = "x " + operator + " T(kv)"
 		}
 		src := fmt.Sprintf(probe, typ, k, expr, 1+op%3, 1+k%3, 2+k%4)
-		mod := fmt.Sprintf("module probe\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
+		mod := fmt.Sprintf("module probe\n\ngo 1.27.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
 		sums, err := os.ReadFile("../../go.sum")
 		if err != nil {
 			t.Fatal(err)

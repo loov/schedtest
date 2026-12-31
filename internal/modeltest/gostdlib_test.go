@@ -27,7 +27,6 @@ var wireErrorTests = []string{"ConsumeLiteral", "ConsumeString", "ConsumeNumber"
 
 // These tests first appeared after the oldest supported Go.
 var newerTests = map[string]string{
-	jsonScanner:              "IndentPrefix",
 	"encoding/base32/base32": "DecodeCorruptOffset",
 	"unicode/utf16/utf16":    "EncodeCapacity",
 	"maps/maps-extra":        "CopyNilDst",
@@ -80,7 +79,7 @@ var stdlibTests = []struct{ file, required, extra string }{
 		DecodeWithWrongPadding EncodedLen DecodedLen`, ""},
 	{"encoding/base64/base64", "Encode Decode DecodeCorrupt EncodedLen DecodedLen NewLineCharacters", "DecodeBounds"},
 	{"encoding/json/internal/jsonwire/wire", "QuoteRune CompareUTF16 TruncatePointer", ""},
-	{jsonScanner, "Valid CompactAndIndent CompactSeparators IndentErrors", ""},
+	{jsonScanner, "Valid CompactAndIndent CompactSeparators IndentErrors IndentPrefix", ""},
 	{"encoding/json/encode", "HTMLEscape", ""},
 	{"encoding/json/tags", "TagParsing", ""},
 	{wireDecode, "ConsumeWhitespace ParseHexUint16 ParseUint", ""},
@@ -230,9 +229,7 @@ func TestGoStdlib(t *testing.T) {
 				dir += "-extra"
 			}
 			tests := strings.Fields(names)
-			// Go 1.26 uses errors.New instead of the comparable wire error.
-			wire := dir == wireDecode && code.pkg.Scope().Lookup("InvalidTextError") != nil
-			if wire {
+			if dir == wireDecode {
 				tests = append(tests, wireErrorTests...)
 			}
 			if name := newerTests[dir]; name != "" && code.pkg.Scope().Lookup("Test"+name) != nil {
@@ -244,7 +241,7 @@ func TestGoStdlib(t *testing.T) {
 				}
 				add(dir, tests[j], optional)
 			}
-			if wire {
+			if dir == wireDecode {
 				fmt.Fprintf(drivers[dir], errorDriver, "InvalidTextError")
 			}
 			if dir == jsonScanner {
