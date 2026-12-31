@@ -137,25 +137,50 @@ func runTestWorkflows(t *testing.T, pkg string) map[testWorkflow]string {
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	data, runErr := cmd.Output()
+	result, failures := workflowResults(t, pkg, data)
+	for _, f := range failures {
+		t.Log(f.key, f.log)
+	}
+	if runErr != nil {
+		t.Fatal(pkg, runErr, stderr.String())
+	}
+	return result
+}
+
+type workflowFailure struct {
+	key testWorkflow
+	log string
+}
+
+func workflowResults(t *testing.T, pkg string, data []byte) (map[testWorkflow]string, []workflowFailure) {
+	t.Helper()
 	dec := json.NewDecoder(bytes.NewReader(data))
 	result := map[testWorkflow]string{}
+	var failures []workflowFailure
 	records := map[testWorkflow]*strings.Builder{}
+	builds := map[testWorkflow]*strings.Builder{}
 	var passed, skipped int
 	for dec.More() {
-		var ev struct{ Package, Action, Test, Output string }
+		var ev struct{ Package, ImportPath, Action, Test, Output string }
 		if err := dec.Decode(&ev); err != nil {
 			t.Fatal(err)
 		}
-		key := testWorkflow{ev.Package, ev.Test}
+		key, logs := testWorkflow{ev.Package, ev.Test}, records
+		// Build events have their own stream keyed by ImportPath.
+		// A package can also emit test output under the same name.
+		if action, build := strings.CutPrefix(ev.Action, "build-"); build {
+			ev.Action = action
+			key, logs = testWorkflow{pkg: ev.ImportPath}, builds
+		}
 		switch ev.Action {
-		case "output", "build-output":
-			if records[key] == nil {
-				records[key] = new(strings.Builder)
+		case "output":
+			if logs[key] == nil {
+				logs[key] = new(strings.Builder)
 			}
-			records[key].WriteString(ev.Output)
+			logs[key].WriteString(ev.Output)
 		case "fail":
-			if log := records[key]; log != nil {
-				t.Log(key, log.String())
+			if log := logs[key]; log != nil {
+				failures = append(failures, workflowFailure{key, log.String()})
 			}
 		case "skip", "pass":
 			if ev.Test != "" {
@@ -170,11 +195,36 @@ func runTestWorkflows(t *testing.T, pkg string) map[testWorkflow]string {
 			}
 		}
 	}
-	if runErr != nil {
-		t.Fatal(pkg, runErr, stderr.String())
-	}
 	t.Log(pkg, "top-level passes", passed, "skips", skipped)
-	return result
+	return result, failures
+}
+
+func TestWorkflowBuildFailures(t *testing.T) {
+	const events = `
+{"Action":"build-output","ImportPath":"p","Output":"p.go:"}
+{"Action":"build-output","ImportPath":"q [q.test]","Output":"q_test.go: failure"}
+{"Action":"output","Package":"p","Output":"package failed"}
+{"Action":"output","Package":"q","Test":"TestQ","Output":"test failed"}
+{"Action":"build-output","ImportPath":"p","Output":" failure"}
+{"Action":"build-fail","ImportPath":"q [q.test]"}
+{"Action":"fail","Package":"q","Test":"TestQ"}
+{"Action":"build-fail","ImportPath":"p"}
+{"Action":"fail","Package":"p"}
+{"Action":"pass","Package":"r","Test":"TestR"}
+`
+	want := []workflowFailure{
+		{testWorkflow{"q [q.test]", ""}, "q_test.go: failure"},
+		{testWorkflow{"q", "TestQ"}, "test failed"},
+		{testWorkflow{"p", ""}, "p.go: failure"},
+		{testWorkflow{"p", ""}, "package failed"},
+	}
+	results, failures := workflowResults(t, "./...", []byte(events))
+	if !slices.Equal(failures, want) {
+		t.Fatalf("got failures %v, want %v", failures, want)
+	}
+	if len(results) != 1 || results[testWorkflow{"r", "TestR"}] != "pass" {
+		t.Fatalf("test results %v", results)
+	}
 }
 
 // Exercise the real child lookup and both public search entry points.
