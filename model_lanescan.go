@@ -211,7 +211,8 @@ func (c *laneScan) scanActors() {
 			c.visits(position(r.fn.Blocks[0].Instrs[0]))
 		}
 	}
-	for _, ids := range c.checkGroups() {
+	for _, group := range c.checkGroups() {
+		ids := group.ids
 		r := &root{fn: c.list[c.values[ids[0]][0]].fn}
 		for k, id := range ids {
 			r.regs = append(r.regs, c.values[id][1:])
@@ -219,10 +220,7 @@ func (c *laneScan) scanActors() {
 				r.members = append(r.members, k)
 			}
 		}
-		c.checkIndex = nil
-		if len(ids) > 1 {
-			c.checkIndex = c.lanesOf(ids)
-		}
+		c.checkIndex = group.index
 		free := enter(r)
 		c.check = len(ids) > 1
 		check(r, free, nil)
@@ -279,61 +277,63 @@ func (c *laneScan) scanActors() {
 	}
 }
 
-// checkGroups returns the invariants to scan together. Setup can register the
-// same one once for every lane. If lanes trade places, one of them still fails if
-// one did before, and the report can only name another lane. The list of such a
-// group is in the order of the lanes. Any other invariant is alone.
-func (c *laneScan) checkGroups() [][]int64 {
-	var groups [][]int64
-	same := map[int64][]int{} // indices of the invariants by function
-	for i, id := range c.checks {
+type checkGroup struct {
+	ids   []int64       // invariant closures in lane order, or one standalone check
+	index map[int64]int // captured index variable to lane
+}
+
+// checkGroups keeps registration order except for a set of checks that
+// differ only by lane and cover every lane exactly once. Swapping lanes
+// can then only change which check reports a failure.
+func (c *laneScan) checkGroups() []checkGroup {
+	same := map[int64][]int64{}
+	for _, id := range c.checks {
 		fn := c.values[id][0]
-		same[fn] = append(same[fn], i)
+		same[fn] = append(same[fn], id)
 	}
-	for i, id := range c.checks {
-		if c.values[id][0] == stopCallback {
-			continue // the invariant reports misuse without running actor code
+	var groups []checkGroup
+	for _, id := range c.checks {
+		fn := c.values[id][0]
+		ids, pending := same[fn]
+		if !pending || fn == stopCallback {
+			continue
 		}
-		all := same[c.values[id][0]]
-		ids := make([]int64, len(all))
-		for k, at := range all {
-			ids[k] = c.checks[at]
+		if len(ids) == c.indexed.n {
+			if group, ok := c.groupChecks(ids); ok {
+				groups = append(groups, group)
+				delete(same, fn)
+				continue
+			}
+			same[fn] = nil // keep the remaining checks separate
 		}
-		if len(all) != c.indexed.n || c.lanesOf(ids) == nil {
-			groups = append(groups, []int64{id})
-		} else if i == all[0] {
-			slices.SortFunc(ids, func(a, b int64) int { return c.laneOf(ids, a) - c.laneOf(ids, b) })
-			groups = append(groups, ids)
-		}
+		groups = append(groups, checkGroup{ids: []int64{id}})
 	}
 	return groups
 }
 
-// lanesOf returns the variables that hold the numbers of the lanes that some
-// closures of one function captured, or nil if the closures differ in more than
-// the lane or do not cover each lane once.
-func (c *laneScan) lanesOf(ids []int64) map[int64]int {
-	index := map[int64]int{}
-	seen := make([]bool, c.indexed.n)
-	for _, id := range ids {
-		lane := c.laneOf(ids, id)
-		if lane < 0 || seen[lane] {
-			return nil
+func (c *laneScan) groupChecks(ids []int64) (checkGroup, bool) {
+	first := c.values[ids[0]]
+	free := c.list[first[0]].fn.FreeVars
+	var varying []int
+	for j := range free {
+		if slices.ContainsFunc(ids, func(id int64) bool { return c.values[id][1+j] != first[1+j] }) {
+			varying = append(varying, j)
 		}
-		seen[lane] = true
-		fn := c.list[c.values[id][0]].fn
-		for j, v := range fn.FreeVars {
-			if x := c.values[id][1+j]; c.differs(ids, j) && c.numberAt(v.Type(), x) {
-				index[x] = lane
+	}
+	group := checkGroup{ids: make([]int64, len(ids)), index: map[int64]int{}}
+	for _, id := range ids {
+		lane := c.laneOf(first, c.values[id], varying)
+		if lane < 0 || group.ids[lane] != 0 {
+			return checkGroup{}, false
+		}
+		group.ids[lane] = id
+		for _, j := range varying {
+			if x := c.values[id][1+j]; c.numberAt(free[j].Type(), x) {
+				group.index[x] = lane
 			}
 		}
 	}
-	return index
-}
-
-// differs reports whether closures captured different values at j.
-func (c *laneScan) differs(ids []int64, j int) bool {
-	return slices.ContainsFunc(ids, func(id int64) bool { return c.values[id][1+j] != c.values[ids[0]][1+j] })
+	return group, true
 }
 
 // numberAt reports whether t is a pointer to an integer variable and x the
@@ -346,14 +346,12 @@ func (c *laneScan) numberAt(t types.Type, x int64) bool {
 // laneOf returns the lane that one of some closures is for, or -1. Whatever the
 // closures do not share is the number of the lane, a pointer to one word of the
 // lane, or a variable that holds one of them and never changes.
-func (c *laneScan) laneOf(ids []int64, id int64) int {
+func (c *laneScan) laneOf(base, values []int64, varying []int) int {
 	lane := -1
-	for j, v := range c.list[c.values[id][0]].fn.FreeVars {
-		if !c.differs(ids, j) {
-			continue
-		}
-		at, first := c.values[id][1+j], c.values[ids[0]][1+j]
-		ptr, ok := v.Type().Underlying().(*types.Pointer)
+	free := c.list[base[0]].fn.FreeVars
+	for _, j := range varying {
+		at, first := values[1+j], base[1+j]
+		ptr, ok := free[j].Type().Underlying().(*types.Pointer)
 		if !ok {
 			return -1
 		}
