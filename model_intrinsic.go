@@ -668,12 +668,13 @@ func operationOf(c *ssa.CallCommon) *intrinsic {
 // intrinsicName spells a recognized Go function the way the model names
 // its operations, whether or not the model implements it.
 func intrinsicName(fn *ssa.Function) string {
-	if fn != nil {
-		base := fn
-		if orig := fn.Origin(); orig != nil {
-			base = orig
-		}
-		if base.Pkg != nil && base.Pkg.Pkg.Path() == "github.com/loov/schedtest" {
+	if fn == nil {
+		return ""
+	}
+	base := cmp.Or(fn.Origin(), fn)
+	if base.Pkg != nil {
+		switch base.Pkg.Pkg.Path() {
+		case "github.com/loov/schedtest":
 			if recv := base.Signature.Recv(); recv != nil {
 				if ptr, ok := recv.Type().(*types.Pointer); ok && isSpecial(ptr.Elem(), "github.com/loov/schedtest", "History") {
 					return "schedtest.History." + base.Name()
@@ -684,36 +685,30 @@ func intrinsicName(fn *ssa.Function) string {
 					return "schedtest." + base.Name()
 				}
 			}
-		}
-		if base.Pkg != nil && base.Pkg.Pkg.Path() == "slices" && base.Name() == "Grow" {
-			return "slices.Grow"
-		}
-		if base.Pkg != nil && base.Pkg.Pkg.Path() == "slices" && base.Name() == "Contains" {
-			if t, ok := fn.Signature.Params().At(1).Type().Underlying().(*types.Basic); ok && t.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0 {
-				return "slices.Contains"
+		case "slices":
+			switch base.Name() {
+			case "Grow":
+				return "slices.Grow"
+			case "Contains":
+				if t, ok := fn.Signature.Params().At(1).Type().Underlying().(*types.Basic); ok && t.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0 {
+					return "slices.Contains"
+				}
 			}
-		}
-		if base.Pkg != nil && base.Pkg.Pkg.Path() == "sync/atomic" {
+		case "sync/atomic":
 			return atomicName(base)
-		}
-		if base.Pkg != nil && base.Pkg.Pkg.Path() == "sync" {
+		case "sync":
 			if name := counterName(fn); name != "" {
 				return name
 			}
 		}
 	}
-	// The lock state stubs are generic, and their instances have no
-	// package.
-	if fn != nil && fn.Signature.Recv() == nil {
-		base := fn
-		if orig := fn.Origin(); orig != nil {
-			base = orig
-		}
+	// The lock state stubs are generic, and their instances have no package.
+	if fn.Signature.Recv() == nil {
 		if op := contract.Operations[base.Name()]; op != "" && contractFunc(base) {
 			return "contract." + op
 		}
 	}
-	if fn == nil || fn.Pkg == nil {
+	if fn.Pkg == nil {
 		return ""
 	}
 	pkg := fn.Pkg.Pkg.Path()
