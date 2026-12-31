@@ -3,14 +3,157 @@ package schedtest
 import (
 	"context"
 	"crypto/sha256"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
+	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/loov/schedtest/internal/gosource"
 )
+
+func testBinaryForSources(t testing.TB, dir string, sources sourceVariants) (string, error) {
+	t.Helper()
+	var inputs *gosource.TestLog
+	log := flag.Lookup("test.testlogfile")
+	if log != nil && log.Value.String() != "" {
+		inputs = &gosource.TestLog{Observe: observeFile}
+	}
+	bin, err := loadOrBuildChild(gosource.Build{Context: t.Context()}, dir, sources, t.Log, inputs)
+	if err == nil && inputs != nil && inputs.Incomplete {
+		err = discardTestLog(log.Value.String())
+	}
+	return bin, err
+}
+
+// Go must skip its result cache if an edit has untracked inputs.
+// Clear the header without moving the testing driver's write offset.
+// If the header is still buffered, discard the file instead.
+func discardTestLog(path string) error {
+	info, err := os.Stat(path)
+	if err == nil {
+		if info.Size() == 0 {
+			err = os.Remove(path)
+		} else {
+			err = os.Truncate(path, 0)
+		}
+	}
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
+func loadOrBuildChild(b gosource.Build, dir string, sources sourceVariants, log func(...any), inputs *gosource.TestLog) (string, error) {
+	bin := filepath.Join(dir, "compiled.test")
+	built := false
+	settings, err := b.TestKey(startDir)
+	if err != nil {
+		return "", err
+	}
+	key := childKey{sources.key(), settings}
+	if b.Context == nil {
+		b.Context = context.Background()
+	}
+	code, err := compiledPackages.load(b.Context, key, func() ([]byte, error) {
+		lock, err := lockChildBuild(b.Context, childCachePath(sources))
+		if err != nil {
+			return nil, err
+		}
+		if lock != nil {
+			defer lock.Close()
+		}
+		cache := lookupBuildCache(b, sources, inputs)
+		if code := cache.read(); code != nil {
+			log("schedtest: reusing compiled tests")
+			return code, nil
+		}
+		log("schedtest: building compiled tests")
+		built = true
+		code, err := buildChild(b, dir, sources)
+		// Avoid caching a build if its inputs changed during compilation.
+		if err == nil && cache.path != "" && lookupBuildCache(b, sources, nil) == cache {
+			cache.write(code)
+		}
+		return code, err
+	})
+	if err != nil {
+		return "", err
+	}
+	if !built {
+		if err := os.WriteFile(bin, code, 0700); err != nil {
+			return "", err
+		}
+	}
+	return bin, nil
+}
+
+var compiledPackages childCache
+
+type childKey struct {
+	sources string
+	build   gosource.TestKey
+}
+
+// Coalesce simultaneous requests for each build, then keep just
+// the last successful executable. Each variant can be many megabytes.
+type childCache struct {
+	builds sync.Map // key to *childBuild, removed on completion
+	last   atomic.Pointer[compiledPackage]
+}
+
+type childBuild struct {
+	done   chan struct{}
+	result *compiledPackage
+}
+
+type compiledPackage struct {
+	key  childKey
+	code []byte
+	err  error
+}
+
+func (c *childCache) load(ctx context.Context, key childKey, build func() ([]byte, error)) ([]byte, error) {
+	own := &childBuild{done: make(chan struct{})}
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		v, waiting := c.builds.LoadOrStore(key, own)
+		if !waiting {
+			break
+		}
+		pending := v.(*childBuild)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-pending.done:
+			if result := pending.result; result != nil {
+				return result.code, result.err
+			}
+			// The previous owner was canceled. Compete for the next build.
+		}
+	}
+	defer close(own.done)
+	defer c.builds.Delete(key)
+	if last := c.last.Load(); last != nil && last.key == key {
+		own.result = last
+		return last.code, nil
+	}
+	code, err := build()
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	own.result = &compiledPackage{key, code, err}
+	if err == nil {
+		c.last.Store(own.result)
+	}
+	return code, err
+}
 
 // Keep the last successful build per checkout and package. Cache errors
 // only cost a rebuild. The caller still reports errors from the real build.

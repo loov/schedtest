@@ -455,3 +455,27 @@ func (m *Machine[S]) guardEntry(changed *bool) []Choice {
 	}
 	return prefix
 }
+
+// searchMethods lets a Machine[ModelState] delegate to a compiled
+// machine whose snapshot type only exists in the generated test binary.
+type searchMethods interface {
+	withExchange(first, count int) searchMethods
+	Explore(Options) (Stats, error)
+	Explain(Options) string
+	replayHistory() func([]Event) []WaitEdge
+}
+
+func (m Machine[S]) withExchange(first, count int) searchMethods {
+	return m.Interchangeable(first, count)
+}
+
+// Storage accounting and checkpoints run on state IDs. Reuse typed
+// history only while the original callbacks and initial state match.
+func (m Machine[S]) replayHistory() func([]Event) []WaitEdge {
+	if m.History == nil {
+		if direct := m.unmodifiedTypedMachine(); direct != nil {
+			return direct.replayHistory()
+		}
+	}
+	return m.History
+}
